@@ -141,12 +141,7 @@ impl LogonView {
         self.part_at(pos).is_some()
             || (self.layout.as_ref())
                 .filter(|_| !self.hidden)
-                .is_some_and(|l| {
-                    [l.dialog, l.media]
-                        .iter()
-                        .flatten()
-                        .any(|d| d.contains(x, y))
-                })
+                .is_some_and(|l| [l.dialog, l.media].iter().flatten().any(|d| d.contains(x, y)))
     }
 }
 
@@ -326,8 +321,7 @@ pub fn repeat_backspace(state: &mut State, host: &Host) {
     let Some((v, _)) = (host.view)(state) else {
         return;
     };
-    v.model
-        .key(LogonKey::Edit(EditKey::Backspace { word: false }));
+    v.model.key(LogonKey::Edit(EditKey::Backspace { word: false }));
     update(state, host);
 }
 
@@ -377,11 +371,7 @@ pub fn wheel(state: &mut State, host: &Host, frame: &AxisFrame) {
     if notches == 0 {
         return;
     }
-    let key = if notches < 0 {
-        LogonKey::Up
-    } else {
-        LogonKey::Down
-    };
+    let key = if notches < 0 { LogonKey::Up } else { LogonKey::Down };
     v.end_sequence();
     for _ in 0..notches.unsigned_abs() {
         v.model.key(key.clone());
@@ -402,9 +392,7 @@ pub fn open_power_menu(state: &mut State, host: &Host, items: Vec<MenuItem>, kin
         return;
     };
     let keyed = v.keyed;
-    let Some(output) = (v.covers.iter())
-        .find(|c| c.screen.is_some())
-        .map(|c| c.output.clone())
+    let Some(output) = (v.covers.iter()).find(|c| c.screen.is_some()).map(|c| c.output.clone())
     else {
         return;
     };
@@ -504,13 +492,7 @@ pub fn refit(state: &mut State, host: &Host, fit: Fit<'_>) -> Refit {
             None => {
                 let tree = state.scene.tree_create(fit.layer);
                 let rect = state.scene.rect_create(tree, (b.width, b.height), [0.0; 4]);
-                covers.push(Cover {
-                    output: output.clone(),
-                    tree,
-                    rect,
-                    wall: None,
-                    screen: None,
-                });
+                covers.push(Cover { output: output.clone(), tree, rect, wall: None, screen: None });
                 changed.added.push(output.clone());
                 covers.len() - 1
             }
@@ -701,27 +683,12 @@ fn draw_touched(state: &mut State, host: &Host) -> bool {
         }
         p => p,
     };
-    let d = Drawn {
-        m: &v.model,
-        l: &l,
-        theme: &theme,
-        text,
-        s: scale,
-    };
-    let fresh = |t, motion| Play {
-        t,
-        since: None,
-        size,
-        motion,
-        relaid: false,
-    };
+    let d = Drawn { m: &v.model, l: &l, theme: &theme, text, s: scale };
+    let fresh = |t, motion| Play { t, since: None, size, motion, relaid: false };
     let (play, mut drawn) = match (motion, prev) {
         (None, None) => {
             let drawn = (&theme, text.for_output(scale), scale);
-            (
-                None,
-                redraw_logon_within(&mut c, &v.model, &l, drawn, &rects),
-            )
+            (None, redraw_logon_within(&mut c, &v.model, &l, drawn, &rects))
         }
         (Some(m), None) => {
             let (t, drawn) = Transition::begin_within(&m, &d, &rects, &mut c);
@@ -777,20 +744,8 @@ fn play(
     };
     let shown = v.shown.take();
     if !v.hidden && v.model.moves == Moves::Full {
-        let d = Drawn {
-            m: &v.model,
-            l,
-            theme,
-            text,
-            s,
-        };
-        let fresh = |t, motion| Play {
-            t,
-            since: None,
-            size,
-            motion,
-            relaid: false,
-        };
+        let d = Drawn { m: &v.model, l, theme, text, s };
+        let fresh = |t, motion| Play { t, since: None, size, motion, relaid: false };
         // The frames of what plays drew into the canvas shown: a change carries on over it.
         let shown = shown.filter(|c| (c.width, c.height) == size);
         v.play = match (motion, prev) {
@@ -806,12 +761,7 @@ fn play(
             }),
             (None, None) => relaid.and_then(|p| {
                 let t = Transition::begin(&p.motion, &d)?;
-                Some(Play {
-                    t,
-                    size,
-                    relaid: false,
-                    ..p
-                })
+                Some(Play { t, size, relaid: false, ..p })
             }),
         };
     }
@@ -839,9 +789,7 @@ pub fn frame(state: &mut State, host: &Host, output: &Output) {
     let Some((v, _)) = (host.view)(state) else {
         return;
     };
-    let Some(buffer) = (v.covers.iter())
-        .find(|c| c.output == *output)
-        .and_then(|c| c.screen)
+    let Some(buffer) = (v.covers.iter()).find(|c| c.output == *output).and_then(|c| c.screen)
     else {
         return;
     };

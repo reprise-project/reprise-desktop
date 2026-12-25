@@ -71,21 +71,12 @@ fn chrome(theme: &Theme, output: Rect, cw: i32, ch: i32) -> Chrome {
     let caption_h = theme.metrics.caption_height / s;
     let cw = u.len(cw);
     let (w, h) = (cw + 2 * frame, ch + 2 * frame + caption_h);
-    let dialog = Rect::new(
-        output.x + (output.width - w) / 2,
-        output.y + (output.height - h) / 2,
-        w,
-        h,
-    );
+    let dialog =
+        Rect::new(output.x + (output.width - w) / 2, output.y + (output.height - h) / 2, w, h);
     let caption = Rect::new(dialog.x + frame, dialog.y + frame, cw, caption_h);
     let client = Rect::new(caption.x, caption.bottom(), cw, ch);
     let band = Rect::new(client.x, client.y + BAND_Y, cw, u.len(BAND_H));
-    Chrome {
-        dialog,
-        caption,
-        client,
-        band,
-    }
+    Chrome { dialog, caption, client, band }
 }
 
 fn geometry(theme: &Theme, output: Rect, rows: usize) -> Geometry {
@@ -160,10 +151,7 @@ fn said_lines(
 ) -> Vec<crate::text::Cut<'static>> {
     let mut lines = Vec::new();
     if m.caps_lock {
-        lines.push(
-            text.ellipsize(&strings::caps_lock(), width, false, px)
-                .into_owned(),
-        );
+        lines.push(text.ellipsize(&strings::caps_lock(), width, false, px).into_owned());
     }
     if let Some(msg) = m.said() {
         let room = rows - lines.len();
@@ -237,22 +225,13 @@ fn laid_out(
         parts.extend(media::buttons(u, panel.inset(pad)));
         panel
     });
-    LogonLayout {
-        output,
-        parts,
-        dialog: Some(g.chrome.dialog),
-        said: Some(g.message),
-        media,
-    }
+    LogonLayout { output, parts, dialog: Some(g.chrome.dialog), said: Some(g.message), media }
 }
 
 /// The badge's note covers the message rows too, as they narrow when the badge comes or goes.
 pub fn notes(theme: &Theme, l: &LogonLayout) -> Notes {
     let g = geometry(theme, l.output, laid_rows(theme, l));
-    Notes {
-        said: Some(g.message),
-        badge: l.rect(Part::Layout).map(|_| g.message),
-    }
+    Notes { said: Some(g.message), badge: l.rect(Part::Layout).map(|_| g.message) }
 }
 
 /// Where [`draw`] paints from the model while the dialog stays where `l` puts it.
@@ -282,11 +261,7 @@ pub fn draw(
     let o = l.output;
     let at = |r: Rect| Rect::new(r.x - o.x, r.y - o.y, r.width, r.height).scaled(s);
     let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
-    let p = Paint {
-        s,
-        access_keys: theme.access_keys || m.underlined,
-        ..theme.paint()
-    };
+    let p = Paint { s, access_keys: theme.access_keys || m.underlined, ..theme.paint() };
     let cs = &theme.colors;
     draw_chrome(c, &g.chrome, &m.title(), m.over_picture, theme, text, o, s);
 
@@ -318,16 +293,11 @@ pub fn draw(
         Some(q) => {
             let asked = text.ellipsize(&q.text, label_w, false, px);
             let r = label_at(password);
-            text.pinned(asked.lang)
-                .draw(c, r, &asked.text, false, cs.button_text, Align::Left, px);
+            text.pinned(asked.lang).draw(c, r, &asked.text, false, cs.button_text, Align::Left, px);
         }
         None => label(c, password, &strings::password()),
     }
-    let shown = if m.password.is_secret() {
-        m.password.masked()
-    } else {
-        m.password.clone()
-    };
+    let shown = if m.password.is_secret() { m.password.masked() } else { m.password.clone() };
     field(c, text, &p, password, &shown, caret(Part::Password), px);
 
     let message = at(g.message);
@@ -338,12 +308,7 @@ pub fn draw(
     for (i, line) in lines.iter().enumerate() {
         let r = Rect::new(message.x, message.y + i as i32 * line_h, width, line_h);
         let r = text.line_box(r, false, px);
-        let room = Rect::new(
-            r.x,
-            password.bottom(),
-            r.width,
-            r.bottom() - password.bottom(),
-        );
+        let room = Rect::new(r.x, password.bottom(), r.width, r.bottom() - password.bottom());
         (text.pinned(line.lang)).draw_tall(
             c,
             r,
@@ -371,10 +336,7 @@ pub fn draw(
         _ => Part::Submit,
     };
     // No Alt chord presses a button, so their access keys stay hidden.
-    let buttons = Paint {
-        access_keys: false,
-        ..p
-    };
+    let buttons = Paint { access_keys: false, ..p };
     for (part, caption) in [
         (Part::Submit, strings::ok()),
         (Part::Cancel, strings::cancel()),
@@ -456,33 +418,15 @@ fn draw_chrome(
     let caption = at(ch.caption);
     c.fill_rect(caption, cs.gradient_active_title);
     let ramp = widgets::caption_ramp(caption.width, 0, s);
-    c.hgradient_stepped(
-        Rect {
-            width: ramp,
-            ..caption
-        },
-        cs.active_title,
-        cs.gradient_active_title,
-    );
-    let title_at = Rect::new(
-        caption.x + 4 * s,
-        caption.y,
-        caption.width - 8 * s,
-        caption.height,
-    );
+    c.hgradient_stepped(Rect { width: ramp, ..caption }, cs.active_title, cs.gradient_active_title);
+    let title_at = Rect::new(caption.x + 4 * s, caption.y, caption.width - 8 * s, caption.height);
     text.draw(c, title_at, title, true, cs.title_text, Align::Left, px);
 
     let band = at(ch.band);
     c.hgradient_stepped(band, cs.active_title, cs.gradient_active_title);
     let rule = Rect::new(band.x, band.bottom(), band.width, s);
     c.fill_rect(rule, cs.button_shadow);
-    c.fill_rect(
-        Rect {
-            y: rule.bottom(),
-            ..rule
-        },
-        cs.button_hilight,
-    );
+    c.fill_rect(Rect { y: rule.bottom(), ..rule }, cs.button_hilight);
     let pad = theme.text.len(PAD) * s;
     let mark_x = band.x + pad;
     let mark_y = band.y + (band.height - LOGO * s) / 2;

@@ -11,10 +11,7 @@ fn rend() -> (TextRenderer, u32) {
 
 fn sheet(stage: Stage) -> Sheet {
     let mut icon = Canvas::new(32, 32);
-    icon.fill_rect(
-        Rect::new(4, 4, 24, 24),
-        crate::theme::Color::rgb(52, 120, 200),
-    );
+    icon.fill_rect(Rect::new(4, 4, 24, 24), crate::theme::Color::rgb(52, 120, 200));
     Sheet {
         verb: Verb::Uninstall,
         name: "Foot".into(),
@@ -55,11 +52,7 @@ const REFUSAL: &str = "Uninstalling it would remove glibc, pacman (needed by the
                        reprise (part of Reprise).";
 
 fn running(cancellable: bool) -> Stage {
-    Stage::Running {
-        fraction: Some(0.4),
-        doing: "Removing foot".into(),
-        cancellable,
-    }
+    Stage::Running { fraction: Some(0.4), doing: "Removing foot".into(), cancellable }
 }
 
 fn buttons(f: &Form) -> Vec<(&'static str, bool)> {
@@ -95,13 +88,9 @@ fn the_sheet_lays_out_on_its_grid_and_keeps_its_size_through_the_stages() {
     let (act, cancel) = (r(&f, ACT), r(&f, CANCEL));
     assert_eq!((cancel.right(), cancel.bottom()), (w - 12, h - 12));
     assert_eq!(act.right() + 6, cancel.x);
-    for stage in [
-        Stage::Reading,
-        running(true),
-        Stage::Done,
-        Stage::Failed("x".into()),
-        Stage::Refused,
-    ] {
+    for stage in
+        [Stage::Reading, running(true), Stage::Done, Stage::Failed("x".into()), Stage::Refused]
+    {
         assert_eq!(client(&sheet(stage.clone())), (w, h), "{stage:?}");
     }
     let done = form(&sheet(Stage::Done), &text, px, TextUnits::ONE);
@@ -117,15 +106,9 @@ fn each_stage_says_where_it_stands_and_offers_its_buttons() {
     assert_eq!(buttons(&reading), [(ACT, false), (CANCEL, true)]);
     let asking = f(Stage::Asking { ready: true });
     assert_eq!(lines(&asking, HEAD), ["Do you want to uninstall Foot?"]);
-    assert_eq!(
-        lines(&asking, NOTE),
-        ["Uninstalling it also removes foot-terminfo."]
-    );
+    assert_eq!(lines(&asking, NOTE), ["Uninstalling it also removes foot-terminfo."]);
     assert_eq!(buttons(&asking), [(ACT, true), (CANCEL, true)]);
-    assert_eq!(
-        buttons(&f(Stage::Asking { ready: false })),
-        [(ACT, false), (CANCEL, true)]
-    );
+    assert_eq!(buttons(&f(Stage::Asking { ready: false })), [(ACT, false), (CANCEL, true)]);
     let run = f(running(false));
     assert_eq!(lines(&run, HEAD), ["Uninstalling Foot..."]);
     assert_eq!(lines(&run, DOING), ["Removing foot"]);
@@ -163,10 +146,7 @@ fn installing_a_package_file_says_what_is_installed_of_it() {
     );
     assert_eq!(act(&same), "&Reinstall");
     let update = Sheet {
-        installed: Installed::Update {
-            from: "1.27.0-1".into(),
-            to: "1.28.0-2".into(),
-        },
+        installed: Installed::Update { from: "1.27.0-1".into(), to: "1.28.0-2".into() },
         ..reinstalling()
     };
     let update = f(&update);
@@ -176,20 +156,14 @@ fn installing_a_package_file_says_what_is_installed_of_it() {
     );
     assert_eq!(act(&update), "&Install");
     let downgrade = Sheet {
-        installed: Installed::Downgrade {
-            from: "1.29.0-1".into(),
-            to: "1.28.0-2".into(),
-        },
+        installed: Installed::Downgrade { from: "1.29.0-1".into(), to: "1.28.0-2".into() },
         ..reinstalling()
     };
     assert_eq!(
         lines(&f(&downgrade), HEAD).join(" "),
         "Do you want to replace Foot 1.29.0-1 with the older version 1.28.0-2?"
     );
-    let new = Sheet {
-        installed: Installed::No,
-        ..reinstalling()
-    };
+    let new = Sheet { installed: Installed::No, ..reinstalling() };
     assert_eq!(lines(&f(&new), HEAD), ["Do you want to install Foot?"]);
 }
 
@@ -202,10 +176,7 @@ fn a_long_note_shows_its_first_lines_and_ends_in_an_ellipsis() {
     let note = lines(&form(&refused, &text, px, TextUnits::ONE), NOTE);
     assert_eq!(note.len(), NOTE_LINES);
     assert!(note[0].starts_with("error: failed"), "{note:?}");
-    assert!(
-        note[NOTE_LINES - 1].ends_with("..."),
-        "{note:?} ends in ..."
-    );
+    assert!(note[NOTE_LINES - 1].ends_with("..."), "{note:?} ends in ...");
 }
 
 #[test]
@@ -241,10 +212,7 @@ fn a_word_shows_whole_only_where_no_row_or_note_with_it_is_cut() {
     };
     let mut s = sheet(Stage::Asking { ready: true });
     s.note = "It comes from dl.example.org & stays. ".repeat(2);
-    assert!(
-        shows(&s, "dl.example.org"),
-        "a wrapped note is not a cut one"
-    );
+    assert!(shows(&s, "dl.example.org"), "a wrapped note is not a cut one");
     s.facts[3].1 = host.clone();
     assert!(!shows(&s, &host), "the row is cut");
     assert!(shows(&s, "CachyOS"), "a word it does not hold");
@@ -290,17 +258,11 @@ fn enter_never_goes_ahead_and_the_focus_rests_on_the_way_out() {
 #[test]
 fn a_sheet_whose_work_goes_on_without_it_closes_while_it_runs() {
     let (text, px) = rend();
-    let s = Sheet {
-        runs_on: true,
-        ..sheet(running(false))
-    };
+    let s = Sheet { runs_on: true, ..sheet(running(false)) };
     let f = form(&s, &text, px, TextUnits::ONE);
     assert_eq!(buttons(&f), [(CLOSE, true)]);
     assert_eq!(s.choice(&Event::Cancel), Some(Choice::Close));
-    let asking = Sheet {
-        stage: Stage::Asking { ready: true },
-        ..s
-    };
+    let asking = Sheet { stage: Stage::Asking { ready: true }, ..s };
     assert_eq!(asking.choice(&Event::Cancel), Some(Choice::Cancel));
 }
 
@@ -336,16 +298,10 @@ fn drawn(s: &Sheet, look: &Theme, scale: i32) -> Canvas {
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), Theme::default()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
     ];
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -362,10 +318,7 @@ fn the_sheet_pins_its_pixels_in_every_stage_and_look() {
         ("running", running(true)),
         ("uncancellable", running(false)),
         ("done", Stage::Done),
-        (
-            "failed",
-            Stage::Failed("Failed to obtain authentication.".into()),
-        ),
+        ("failed", Stage::Failed("Failed to obtain authentication.".into())),
         ("refused", Stage::Refused),
     ];
     let mut got = Vec::new();
@@ -398,21 +351,16 @@ fn the_sheet_pins_its_pixels_in_every_stage_and_look() {
 fn a_shielded_act_button_widens_for_its_shield_and_reads_it_out() {
     let (text, px) = rend();
     let u = TextUnits::ONE;
-    for (s, label) in [
-        (reinstalling(), "Reinstall"),
-        (sheet(Stage::Asking { ready: true }), "Uninstall"),
-    ] {
+    for (s, label) in
+        [(reinstalling(), "Reinstall"), (sheet(Stage::Asking { ready: true }), "Uninstall")]
+    {
         let s = Sheet { shield: true, ..s };
         let f = form(&s, &text, px, u);
         let (act, cancel) = (f.item(ACT).expect("act"), f.item(CANCEL).expect("Cancel"));
         assert!(act.shield, "{label} wears the shield");
         assert!(!cancel.shield);
         let need = text.measure(label, false, px) + 2 * BUTTON_PAD + SHIELD_LEAD;
-        assert!(
-            act.rect.width >= need,
-            "{label}: {} holds {need}",
-            act.rect.width
-        );
+        assert!(act.rect.width >= need, "{label}: {} holds {need}", act.rect.width);
         assert_eq!(act.rect.right() + BUTTON_GAP, cancel.rect.x);
         let mut tree = Tree::window("", client(&s));
         access(&f, &mut tree, &text, px);
@@ -420,36 +368,21 @@ fn a_shielded_act_button_widens_for_its_shield_and_reads_it_out() {
             .filter(|(_, n)| n.role() == Role::Button && n.description().is_some())
             .map(|(_, n)| n.description().map(str::to_string))
             .collect();
-        assert_eq!(
-            described,
-            [Some("Needs an administrator's password".to_string())]
-        );
+        assert_eq!(described, [Some("Needs an administrator's password".to_string())]);
     }
 }
 
 #[test]
 fn only_for_me_shows_left_of_the_buttons_while_the_sheet_waits_for_the_answer() {
     let (text, px) = rend();
-    let s = |stage| Sheet {
-        only_me: Some(true),
-        shield: true,
-        ..sheet(stage)
-    };
+    let s = |stage| Sheet { only_me: Some(true), shield: true, ..sheet(stage) };
     let asking = form(&s(Stage::Asking { ready: true }), &text, px, TextUnits::ONE);
     assert_eq!(asking.checked(ONLY_ME), Some(true));
     let label = text.measure("Only for me", false, px);
-    let (check, act) = (
-        asking.item(ONLY_ME).unwrap().rect,
-        asking.item(ACT).unwrap().rect,
-    );
+    let (check, act) = (asking.item(ONLY_ME).unwrap().rect, asking.item(ACT).unwrap().rect);
     assert!(check.right() + label + 8 < act.x, "clear of Install");
     assert_eq!(asking.focus().map(|i| asking.items[i].id), Some(CANCEL));
-    for stage in [
-        Stage::Asking { ready: false },
-        running(true),
-        Stage::Done,
-        Stage::Refused,
-    ] {
+    for stage in [Stage::Asking { ready: false }, running(true), Stage::Done, Stage::Refused] {
         let f = form(&s(stage.clone()), &text, px, TextUnits::ONE);
         assert!(f.item(ONLY_ME).is_none(), "{stage:?}");
     }
@@ -458,10 +391,7 @@ fn only_for_me_shows_left_of_the_buttons_while_the_sheet_waits_for_the_answer() 
 #[test]
 fn run_stands_beside_close_once_a_program_is_installed_and_is_never_the_default() {
     let (text, px) = rend();
-    let s = |stage| Sheet {
-        run: true,
-        ..sheet(stage)
-    };
+    let s = |stage| Sheet { run: true, ..sheet(stage) };
     let done = s(Stage::Done);
     let f = form(&done, &text, px, TextUnits::ONE);
     assert_eq!(buttons(&f), [(RUN, true), (CLOSE, true)]);
@@ -480,11 +410,8 @@ fn run_stands_beside_close_once_a_program_is_installed_and_is_never_the_default(
 fn what_a_finished_job_offers_stands_beside_close_and_is_never_the_default() {
     let (text, px) = rend();
     for (id, choice) in [(CLEAN_UP, Choice::CleanUp), (UNINSTALL, Choice::Uninstall)] {
-        let s = |stage| Sheet {
-            clean_up: id == CLEAN_UP,
-            uninstall: id == UNINSTALL,
-            ..sheet(stage)
-        };
+        let s =
+            |stage| Sheet { clean_up: id == CLEAN_UP, uninstall: id == UNINSTALL, ..sheet(stage) };
         let done = s(Stage::Done);
         let f = form(&done, &text, px, TextUnits::ONE);
         assert_eq!(buttons(&f), [(id, true), (CLOSE, true)]);
@@ -500,27 +427,18 @@ fn what_a_finished_job_offers_stands_beside_close_and_is_never_the_default() {
 #[test]
 fn the_question_says_when_the_program_to_uninstall_is_open() {
     let (text, px) = rend();
-    let s = |stage| Sheet {
-        open: Some("Foot Server".into()),
-        ..sheet(stage)
-    };
+    let s = |stage| Sheet { open: Some("Foot Server".into()), ..sheet(stage) };
     let asking = s(Stage::Asking { ready: true });
     let f = form(&asking, &text, px, TextUnits::ONE);
     assert_eq!(lines(&f, HEAD), ["Do you want to uninstall Foot?"]);
     assert_eq!(lines(&f, OPEN), ["Still open, and stays open: Foot Server"]);
-    let closed = Sheet {
-        open: None,
-        ..asking.clone()
-    };
+    let closed = Sheet { open: None, ..asking.clone() };
     assert_ne!(asking.question(), closed.question());
     for stage in [Stage::Asking { ready: false }, Stage::Done] {
         let f = form(&s(stage), &text, px, TextUnits::ONE);
         assert!(f.item(OPEN).is_none());
     }
-    let snap = Sheet {
-        save_first: true,
-        ..asking
-    };
+    let snap = Sheet { save_first: true, ..asking };
     let f = form(&snap, &text, px, TextUnits::ONE);
     let said = ["Still open. Save your work first: Foot Server"];
     assert_eq!(lines(&f, OPEN), said);
@@ -529,19 +447,12 @@ fn the_question_says_when_the_program_to_uninstall_is_open() {
 #[test]
 fn its_settings_too_shows_while_asking_and_greys_while_the_program_is_open() {
     let (text, px) = rend();
-    let s = |stage| Sheet {
-        settings: Some(true),
-        shield: true,
-        ..sheet(stage)
-    };
+    let s = |stage| Sheet { settings: Some(true), shield: true, ..sheet(stage) };
     let asking = s(Stage::Asking { ready: true });
     let f = form(&asking, &text, px, TextUnits::ONE);
     assert_eq!(f.checked(SETTINGS), Some(true));
     assert!(f.can_focus(SETTINGS));
-    let open = Sheet {
-        open: Some("Foot Server".into()),
-        ..asking
-    };
+    let open = Sheet { open: Some("Foot Server".into()), ..asking };
     let f = form(&open, &text, px, TextUnits::ONE);
     assert!(!f.can_focus(SETTINGS));
     for stage in [Stage::Asking { ready: false }, Stage::Done, Stage::Refused] {
@@ -554,16 +465,10 @@ fn its_settings_too_shows_while_asking_and_greys_while_the_program_is_open() {
 fn a_long_name_does_not_hide_that_the_program_is_open() {
     let (text, px) = rend();
     let long = "A Program With a Name of Many Words ".repeat(5);
-    let s = Sheet {
-        name: long.clone(),
-        open: Some(long),
-        ..sheet(Stage::Asking { ready: true })
-    };
+    let s = Sheet { name: long.clone(), open: Some(long), ..sheet(Stage::Asking { ready: true }) };
     let f = form(&s, &text, px, TextUnits::ONE);
     assert_eq!(lines(&f, HEAD).len(), 1);
-    let [open] = &lines(&f, OPEN)[..] else {
-        panic!("one line")
-    };
+    let [open] = &lines(&f, OPEN)[..] else { panic!("one line") };
     assert!(open.starts_with("Still open, and stays open: A Program"));
     let head = f.item(HEAD).unwrap().rect;
     let open = f.item(OPEN).unwrap().rect;
@@ -591,32 +496,16 @@ fn the_page_with_run_pins_its_pixels_in_every_look() {
 #[test]
 fn an_open_programs_question_and_the_page_with_clean_up_pin_their_pixels_in_every_look() {
     crate::pins::fonts();
-    let open = Sheet {
-        open: Some("Foot Server".into()),
-        ..sheet(Stage::Asking { ready: true })
-    };
-    let clean_up = Sheet {
-        clean_up: true,
-        ..sheet(Stage::Done)
-    };
-    let settings = Sheet {
-        settings: Some(true),
-        shield: true,
-        ..sheet(Stage::Asking { ready: true })
-    };
-    let states = [
-        ("open", &open),
-        ("clean up", &clean_up),
-        ("settings", &settings),
-    ];
+    let open = Sheet { open: Some("Foot Server".into()), ..sheet(Stage::Asking { ready: true }) };
+    let clean_up = Sheet { clean_up: true, ..sheet(Stage::Done) };
+    let settings =
+        Sheet { settings: Some(true), shield: true, ..sheet(Stage::Asking { ready: true }) };
+    let states = [("open", &open), ("clean up", &clean_up), ("settings", &settings)];
     let mut got = Vec::new();
     for (look, base) in interfaces::every_look() {
         for scale in [1, 2] {
             for (state, s) in states {
-                got.push((
-                    format!("{look} {state} {scale}"),
-                    fnv(&drawn(s, &base, scale)),
-                ));
+                got.push((format!("{look} {state} {scale}"), fnv(&drawn(s, &base, scale))));
             }
         }
     }

@@ -99,11 +99,7 @@ pub fn desktop_names(xdg_current_desktop: Option<&str>) -> Vec<String> {
         .filter(|v| !v.is_empty())
         .map(str::to_string)
         .collect();
-    if names.is_empty() {
-        vec!["reprise".to_string()]
-    } else {
-        names
-    }
+    if names.is_empty() { vec!["reprise".to_string()] } else { names }
 }
 
 /// An empty list stands for no such key. `desktops` come from [`desktop_names`].
@@ -149,9 +145,7 @@ impl Entry {
     }
 
     fn command(&self) -> Vec<OsString> {
-        (exec_argv(&self.exec_line).into_iter())
-            .map(OsString::from)
-            .collect()
+        (exec_argv(&self.exec_line).into_iter()).map(OsString::from).collect()
     }
 
     pub fn document(&self) -> Result<Option<crate::apps::Document>, crate::apps::Refusal> {
@@ -170,11 +164,7 @@ pub fn opens_at_login(
     terminal: &str,
 ) -> Option<crate::props::Opening> {
     use crate::program::{Asked, Confirm, program};
-    let bare = |argv| crate::props::Opening {
-        argv,
-        app: None,
-        dir: None,
-    };
+    let bare = |argv| crate::props::Opening { argv, app: None, dir: None };
     let file = doc.file.as_path();
     if file.is_dir() {
         return Some(bare(crate::apps::open_folder_argv(file)));
@@ -226,9 +216,7 @@ fn parse_in(id: &str, text: &str, user: bool, locales: &[String]) -> Option<Entr
     }
     Some(Entry {
         id: id.to_string(),
-        name: crate::apps::localized(&kv, "Name", locales)
-            .unwrap_or(id)
-            .to_string(),
+        name: crate::apps::localized(&kv, "Name", locales).unwrap_or(id).to_string(),
         exec,
         exec_line,
         hidden,
@@ -344,9 +332,7 @@ pub fn copy_text(e: &Entry) -> String {
 }
 
 pub fn is_override(text: &str) -> bool {
-    desktop_entry_kv(text)
-        .get("X-Reprise-Override")
-        .is_some_and(|v| v == "true")
+    desktop_entry_kv(text).get("X-Reprise-Override").is_some_and(|v| v == "true")
 }
 
 /// The key GNOME's startup settings turn an entry off with, `false` for off.
@@ -393,12 +379,8 @@ fn set_key(text: &str, key: &str, value: Option<&str>) -> String {
         .map(|i| header + 1 + i)
         .unwrap_or(lines.len());
 
-    let line = (header + 1..group_end).find(|&i| {
-        lines[i]
-            .split_once('=')
-            .map(|(k, _)| k.trim() == key)
-            .unwrap_or(false)
-    });
+    let line = (header + 1..group_end)
+        .find(|&i| lines[i].split_once('=').map(|(k, _)| k.trim() == key).unwrap_or(false));
 
     match (line, value) {
         (Some(i), Some(v)) => lines[i] = format!("{key}={v}"),
@@ -499,21 +481,11 @@ mod tests {
             "other.desktop",
             "[Desktop Entry]\nName=Other\nExec=/system/other\n",
         );
-        write(
-            &root.join("home/autostart"),
-            "applet.desktop",
-            "[Desktop Entry]\nHidden=true\n",
-        );
-        write(
-            &root.join("home/autostart"),
-            "gone.desktop",
-            "[Desktop Entry]\nHidden=true\n",
-        );
+        write(&root.join("home/autostart"), "applet.desktop", "[Desktop Entry]\nHidden=true\n");
+        write(&root.join("home/autostart"), "gone.desktop", "[Desktop Entry]\nHidden=true\n");
         let found = scan(&[root.join("etc/xdg")], &root.join("home"));
-        let ids: Vec<(&str, &str, bool, bool)> = found
-            .iter()
-            .map(|e| (e.id.as_str(), e.exec.as_str(), e.hidden, e.user))
-            .collect();
+        let ids: Vec<(&str, &str, bool, bool)> =
+            found.iter().map(|e| (e.id.as_str(), e.exec.as_str(), e.hidden, e.user)).collect();
         assert_eq!(
             ids,
             vec![
@@ -538,10 +510,7 @@ mod tests {
             "applet.desktop",
             "[Desktop Entry]\nName=Applet\nExec=/second/applet\n",
         );
-        let found = scan(
-            &[root.join("first"), root.join("second")],
-            &root.join("home"),
-        );
+        let found = scan(&[root.join("first"), root.join("second")], &root.join("home"));
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].exec, "/first/applet");
         let _ = std::fs::remove_dir_all(&root);
@@ -605,11 +574,7 @@ mod tests {
     #[test]
     fn an_entrys_name_is_in_the_ui_language() {
         let text = "[Desktop Entry]\nName=Applet\nName[de]=Helfer\nExec=applet\n";
-        let name = |l: &str| {
-            parse_in("applet", text, false, &[l.to_string()])
-                .unwrap()
-                .name
-        };
+        let name = |l: &str| parse_in("applet", text, false, &[l.to_string()]).unwrap().name;
         assert_eq!(name("de_DE.UTF-8"), "Helfer");
         assert_eq!(name("C"), "Applet");
     }
@@ -654,35 +619,23 @@ mod tests {
         for key in ["X-systemd-skip", "X-GNOME-HiddenUnderSystemd"] {
             let marked = format!("[Desktop Entry]\nExec=spice-vdagent\n{key}=true\n");
             let e = parse("spice-vdagent", &marked, false).unwrap();
-            assert!(
-                left_to_systemd(&e, &units, find),
-                "{key} with its unit in the session"
-            );
+            assert!(left_to_systemd(&e, &units, find), "{key} with its unit in the session");
             assert!(
                 !left_to_systemd(&e, &HashSet::new(), find),
                 "{key} with no unit of the session behind it starts"
             );
         }
-        let unmarked = parse(
-            "spice-vdagent",
-            "[Desktop Entry]\nExec=/usr/bin/spice-vdagent\n",
-            false,
-        )
-        .unwrap();
-        assert!(
-            !left_to_systemd(&unmarked, &units, find),
-            "an unmarked entry starts"
-        );
+        let unmarked =
+            parse("spice-vdagent", "[Desktop Entry]\nExec=/usr/bin/spice-vdagent\n", false)
+                .unwrap();
+        assert!(!left_to_systemd(&unmarked, &units, find), "an unmarked entry starts");
         let other = parse(
             "kwallet",
             "[Desktop Entry]\nExec=/usr/lib/pam_kwallet_init\nX-systemd-skip=true\n",
             false,
         )
         .unwrap();
-        assert!(
-            !left_to_systemd(&other, &units, find),
-            "another program's unit is not its own"
-        );
+        assert!(!left_to_systemd(&other, &units, find), "another program's unit is not its own");
         let marked = parse(
             "spice-vdagent",
             "[Desktop Entry]\nExec=spice-vdagent\nX-systemd-skip=true\n",
@@ -712,11 +665,7 @@ mod tests {
             Some(std::fs::canonicalize(&file).unwrap()),
             "a symlink resolves to its target"
         );
-        assert_eq!(
-            find_program(dir.path().to_str().unwrap()),
-            None,
-            "a directory"
-        );
+        assert_eq!(find_program(dir.path().to_str().unwrap()), None, "a directory");
     }
 
     #[test]
@@ -738,10 +687,7 @@ mod tests {
 
     #[test]
     fn desktop_names_take_every_entry_or_reprise() {
-        assert_eq!(
-            desktop_names(Some("reprise:wlroots")),
-            vec!["reprise", "wlroots"]
-        );
+        assert_eq!(desktop_names(Some("reprise:wlroots")), vec!["reprise", "wlroots"]);
         assert_eq!(desktop_names(Some("GNOME")), vec!["GNOME"]);
         assert_eq!(desktop_names(Some(":")), vec!["reprise"]);
         assert_eq!(desktop_names(None), vec!["reprise"]);
@@ -788,12 +734,9 @@ mod tests {
 
     #[test]
     fn override_text_matches_the_spec_format() {
-        let e = parse(
-            "a",
-            "[Desktop Entry]\nName=Applet\nExec=/usr/bin/applet\nHidden=true\n",
-            true,
-        )
-        .unwrap();
+        let e =
+            parse("a", "[Desktop Entry]\nName=Applet\nExec=/usr/bin/applet\nHidden=true\n", true)
+                .unwrap();
         assert_eq!(
             override_text(&e),
             "[Desktop Entry]\nType=Application\nName=Applet\nExec=/usr/bin/applet\nHidden=true\nX-Reprise-Override=true\n"
@@ -830,20 +773,11 @@ mod tests {
         assert!(open.runs_on(&here));
         assert!(!open.runs_in("GNOME"), "still fenced off other desktops");
 
-        let not = parse(
-            "n",
-            "[Desktop Entry]\nExec=n\nNotShowIn=reprise;GNOME;\n",
-            false,
-        )
-        .unwrap();
+        let not = parse("n", "[Desktop Entry]\nExec=n\nNotShowIn=reprise;GNOME;\n", false).unwrap();
         assert_eq!(not.admitted(&here).not_show_in, ["GNOME"]);
 
         let ours = parse("o", "[Desktop Entry]\nExec=o\nOnlyShowIn=reprise;\n", false).unwrap();
-        assert_eq!(
-            ours.admitted(&here),
-            ours,
-            "an entry that runs here is unchanged"
-        );
+        assert_eq!(ours.admitted(&here), ours, "an entry that runs here is unchanged");
     }
 
     #[test]
@@ -868,10 +802,7 @@ mod tests {
         };
         let (argv, file) = opens("a b.note", b"n", 0o644).expect("a document opens");
         assert_eq!(argv, [OsString::from("viewer"), file]);
-        assert!(
-            opens("fat.note", b"n", 0o755).is_some(),
-            "the execute bit alone makes no program"
-        );
+        assert!(opens("fat.note", b"n", 0o755).is_some(), "the execute bit alone makes no program");
         for (name, bytes, mode) in [
             ("run.note", &b"#!/bin/sh\n"[..], 0o755),
             ("tool.note", b"\x7fELF", 0o755),
@@ -905,21 +836,13 @@ mod tests {
 
     #[test]
     fn copy_text_is_override_text_without_the_marker() {
-        let e = parse(
-            "a",
-            "[Desktop Entry]\nName=A\nExec=a\nOnlyShowIn=KDE;\n",
-            false,
-        )
-        .unwrap();
+        let e = parse("a", "[Desktop Entry]\nName=A\nExec=a\nOnlyShowIn=KDE;\n", false).unwrap();
         assert_eq!(
             copy_text(&e),
             "[Desktop Entry]\nType=Application\nName=A\nExec=a\nHidden=false\nOnlyShowIn=KDE;\n"
         );
         assert!(!is_override(&copy_text(&e)));
-        assert_eq!(
-            override_text(&e),
-            copy_text(&e) + "X-Reprise-Override=true\n"
-        );
+        assert_eq!(override_text(&e), copy_text(&e) + "X-Reprise-Override=true\n");
     }
 
     #[test]
@@ -928,12 +851,7 @@ mod tests {
         let plain = parse("a", text, false).unwrap();
         assert_eq!(plain.argv("foot").unwrap(), ["top", "-d", "1 2", "100%"]);
         assert_eq!(plain.path, None);
-        let term = parse(
-            "a",
-            "[Desktop Entry]\nExec=top -d 1\nTerminal=true\n",
-            false,
-        )
-        .unwrap();
+        let term = parse("a", "[Desktop Entry]\nExec=top -d 1\nTerminal=true\n", false).unwrap();
         assert_eq!(
             term.argv("foot --app-id x").unwrap(),
             ["foot", "--app-id", "x", "-e", "top", "-d", "1"]
@@ -960,9 +878,7 @@ mod tests {
 
     #[test]
     fn is_override_reads_the_marker() {
-        assert!(is_override(
-            "[Desktop Entry]\nExec=a\nX-Reprise-Override=true\n"
-        ));
+        assert!(is_override("[Desktop Entry]\nExec=a\nX-Reprise-Override=true\n"));
         assert!(!is_override("[Desktop Entry]\nExec=a\n"));
     }
 
@@ -970,10 +886,7 @@ mod tests {
     fn set_hidden_inserts_when_absent() {
         let text = "[Desktop Entry]\nType=Application\nExec=a\n";
         let out = set_hidden(text, true);
-        assert_eq!(
-            out,
-            "[Desktop Entry]\nHidden=true\nType=Application\nExec=a\n"
-        );
+        assert_eq!(out, "[Desktop Entry]\nHidden=true\nType=Application\nExec=a\n");
     }
 
     #[test]
@@ -994,10 +907,7 @@ mod tests {
             "an emptied list drops its line; other groups keep theirs"
         );
         let plain = parse("b", "[Desktop Entry]\nExec=b\n", true).unwrap();
-        let fenced = Entry {
-            only_show_in: vec!["reprise".into()],
-            ..plain
-        };
+        let fenced = Entry { only_show_in: vec!["reprise".into()], ..plain };
         assert_eq!(
             set_show_in("[Desktop Entry]\nExec=b\n", &fenced),
             "[Desktop Entry]\nOnlyShowIn=reprise;\nExec=b\n"
@@ -1008,26 +918,10 @@ mod tests {
     fn system_entry_is_the_first_config_dir_holding_the_id() {
         let root = tree("system-entry");
         let (a, b) = (root.join("a"), root.join("b"));
-        write(
-            &a.join("autostart"),
-            "x.desktop",
-            "[Desktop Entry]\nType=Link\n",
-        );
-        write(
-            &b.join("autostart"),
-            "x.desktop",
-            "[Desktop Entry]\nExec=from-b\n",
-        );
-        write(
-            &a.join("autostart"),
-            "y.desktop",
-            "[Desktop Entry]\nExec=from-a\n",
-        );
-        write(
-            &b.join("autostart"),
-            "y.desktop",
-            "[Desktop Entry]\nExec=from-b\n",
-        );
+        write(&a.join("autostart"), "x.desktop", "[Desktop Entry]\nType=Link\n");
+        write(&b.join("autostart"), "x.desktop", "[Desktop Entry]\nExec=from-b\n");
+        write(&a.join("autostart"), "y.desktop", "[Desktop Entry]\nExec=from-a\n");
+        write(&b.join("autostart"), "y.desktop", "[Desktop Entry]\nExec=from-b\n");
         let dirs = [a, b];
         let exec = |id: &str| system_entry(&dirs, id).map(|e| e.exec);
         assert_eq!(

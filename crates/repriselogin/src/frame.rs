@@ -48,10 +48,7 @@ impl From<io::Error> for FrameError {
 pub fn encode<T: Serialize>(msg: &T) -> Result<Zeroizing<Vec<u8>>, FrameError> {
     let mut frame = Zeroizing::new(Vec::with_capacity(PREFIX + MAX_FRAME));
     frame.extend_from_slice(&[0; PREFIX]);
-    let mut w = Bounded {
-        frame: &mut frame,
-        over: 0,
-    };
+    let mut w = Bounded { frame: &mut frame, over: 0 };
     if let Err(e) = serde_json::to_writer(&mut w, msg) {
         return Err(match w.over {
             0 => json_error(&e),
@@ -69,12 +66,7 @@ pub fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, FrameError> {
 
 /// The error's category and place only: serde_json's text can quote the message, a secret too.
 fn json_error(e: &serde_json::Error) -> FrameError {
-    FrameError::Json(format!(
-        "{:?} error at line {} column {}",
-        e.classify(),
-        e.line(),
-        e.column()
-    ))
+    FrameError::Json(format!("{:?} error at line {} column {}", e.classify(), e.line(), e.column()))
 }
 
 /// Refuses a write past `MAX_FRAME` instead of reallocating; `over` is the body length it asked
@@ -239,11 +231,7 @@ pub mod hex {
         }
         let mut out = Zeroizing::new(vec![0; hex.len() / 2]);
         for (o, [hi, lo]) in out.iter_mut().zip(hex.as_bytes().as_chunks().0) {
-            let digit = |c: u8| {
-                char::from(c)
-                    .to_digit(16)
-                    .ok_or_else(|| E::custom("not hex"))
-            };
+            let digit = |c: u8| char::from(c).to_digit(16).ok_or_else(|| E::custom("not hex"));
             *o = (digit(*hi)? << 4 | digit(*lo)?) as u8;
         }
         Ok(out)
@@ -386,14 +374,8 @@ mod tests {
         let first = reader.next_frame().unwrap();
         let second = reader.next_frame().unwrap();
         assert_eq!(reader.next_frame(), None);
-        assert_eq!(
-            decode::<SessionRequest>(&first).unwrap(),
-            SessionRequest::SwitchUser
-        );
-        assert_eq!(
-            decode::<GreeterRequest>(&second).unwrap(),
-            GreeterRequest::StartSession
-        );
+        assert_eq!(decode::<SessionRequest>(&first).unwrap(), SessionRequest::SwitchUser);
+        assert_eq!(decode::<GreeterRequest>(&second).unwrap(), GreeterRequest::StartSession);
     }
 
     #[test]
@@ -415,12 +397,8 @@ mod tests {
 
     #[test]
     fn a_message_of_exactly_max_frame_is_encoded() {
-        let overhead = encode(&GreeterRequest::CreateSession {
-            user: String::new(),
-        })
-        .unwrap()
-        .len()
-            - PREFIX;
+        let overhead =
+            encode(&GreeterRequest::CreateSession { user: String::new() }).unwrap().len() - PREFIX;
         let user = "a".repeat(MAX_FRAME - overhead);
         let frame = encode(&GreeterRequest::CreateSession { user: user.clone() }).unwrap();
         assert_eq!(frame.len(), PREFIX + MAX_FRAME);
@@ -437,10 +415,7 @@ mod tests {
         );
         let mut at_limit = (MAX_FRAME as u32).to_le_bytes().to_vec();
         at_limit.resize(PREFIX + MAX_FRAME, b' ');
-        assert!(matches!(
-            read_msg::<SessionRequest>(&mut &at_limit[..]),
-            Err(FrameError::Json(_))
-        ));
+        assert!(matches!(read_msg::<SessionRequest>(&mut &at_limit[..]), Err(FrameError::Json(_))));
     }
 
     #[test]
@@ -472,10 +447,7 @@ mod tests {
         ));
         assert_eq!(
             decode::<Step>(br#"{"pdu":{"input":"0A0b","output":""}}"#).unwrap(),
-            Step::Pdu {
-                input: Zeroizing::new(vec![10, 11]),
-                output: Zeroizing::new(vec![]),
-            }
+            Step::Pdu { input: Zeroizing::new(vec![10, 11]), output: Zeroizing::new(vec![]) }
         );
     }
 
@@ -489,18 +461,13 @@ mod tests {
 
     #[test]
     fn read_msg_reports_closed_on_eof() {
-        assert_eq!(
-            read_msg::<SessionRequest>(&mut &b""[..]),
-            Err(FrameError::Closed)
-        );
+        assert_eq!(read_msg::<SessionRequest>(&mut &b""[..]), Err(FrameError::Closed));
     }
 
     #[test]
     fn write_msg_and_read_msg_round_trip() {
         let mut wire = Vec::new();
-        let sent = SessionRequest::Hello {
-            interface: Interface::Glass,
-        };
+        let sent = SessionRequest::Hello { interface: Interface::Glass };
         write_msg(&mut wire, &sent).unwrap();
         assert_eq!(read_msg::<SessionRequest>(&mut &wire[..]).unwrap(), sent);
         assert_eq!(

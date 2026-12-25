@@ -14,10 +14,7 @@ pub const CLIENT: (i32, i32) = (340, 319);
 
 const GENERIC_ICON: &str = "application-x-executable";
 
-const ROWS: Rows = Rows {
-    client: CLIENT,
-    label_w: 64,
-};
+const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
 const LIST: Rect = Rect::new(MARGIN, 30, ROWS.inner_w(), 10 * listbox::ROW_H + 4);
 const ROW_Y: [i32; 2] = [LIST.y + LIST.height + 14, LIST.y + LIST.height + 42];
 
@@ -95,10 +92,8 @@ fn program_for<'a>(apps: &'a [AppEntry], command: &str, terminal: &str) -> Optio
     };
     let reach = |a: &AppEntry| {
         let run = starts(&apps::exec_argv(&a.exec_line));
-        let in_terminal = a
-            .terminal
-            .then(|| launch_args(a, terminal))
-            .and_then(|argv| starts(&argv));
+        let in_terminal =
+            a.terminal.then(|| launch_args(a, terminal)).and_then(|argv| starts(&argv));
         run.max(in_terminal)
     };
     let reaches: Vec<Option<usize>> = apps.iter().map(reach).collect();
@@ -117,11 +112,7 @@ fn program_for<'a>(apps: &'a [AppEntry], command: &str, terminal: &str) -> Optio
     if launcher(first) {
         return None;
     }
-    only(
-        apps.iter()
-            .filter(|a| program(&a.exec_line) == first)
-            .collect(),
-    )
+    only(apps.iter().filter(|a| program(&a.exec_line) == first).collect())
 }
 
 impl AddItemDialog {
@@ -138,10 +129,7 @@ impl AddItemDialog {
             Item::new(
                 PROGRAMS,
                 LIST,
-                Control::ListBox {
-                    list: ListBox::new(rows, None),
-                    icons: Vec::new(),
-                },
+                Control::ListBox { list: ListBox::new(rows, None), icons: Vec::new() },
             ),
             ROWS.label("name_l", ROW_Y[0], &tr!("additem-name")),
             ROWS.edit(NAME, ROW_Y[0], "", true),
@@ -204,9 +192,7 @@ impl AddItemDialog {
         if name.is_empty() || command.is_empty() {
             return None;
         }
-        let app = self
-            .picked()
-            .filter(|a| command_for(a, &self.terminal) == command);
+        let app = self.picked().filter(|a| command_for(a, &self.terminal) == command);
         let icon = (app.or_else(|| program_for(&self.apps, command, &self.terminal)))
             .and_then(|a| a.icon.clone());
         Some(NewItem {
@@ -258,18 +244,12 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName={name}\nExec={exec}\nIcon={}\nTerminal={terminal}\n",
             name.to_lowercase()
         );
-        apps::parse_desktop(
-            &text,
-            &format!("{}.desktop", name.to_lowercase()).parse().unwrap(),
-        )
-        .unwrap()
+        apps::parse_desktop(&text, &format!("{}.desktop", name.to_lowercase()).parse().unwrap())
+            .unwrap()
     }
 
     fn dialog() -> AddItemDialog {
-        AddItemDialog::new(
-            vec![app("Editor", "gedit %U", false), app("Top", "htop", true)],
-            "foot",
-        )
+        AddItemDialog::new(vec![app("Editor", "gedit %U", false), app("Top", "htop", true)], "foot")
     }
 
     fn pick(d: &mut AddItemDialog, i: usize) -> Outcome {
@@ -290,22 +270,14 @@ mod tests {
     #[test]
     fn a_picked_program_fills_the_name_and_its_command() {
         let mut d = dialog();
-        assert_eq!(
-            d.event(form::Event::Default),
-            Outcome::None,
-            "OK waits for both fields"
-        );
+        assert_eq!(d.event(form::Event::Default), Outcome::None, "OK waits for both fields");
         pick(&mut d, 0);
         let v = d.value().unwrap();
         assert_eq!((v.name.as_str(), v.command.as_str()), ("Editor", "gedit"));
         assert_eq!(v.icon.as_deref(), Some("editor"));
         assert_eq!(v.app.map(|a| a.id), Some("editor.desktop".parse().unwrap()));
         pick(&mut d, 1);
-        assert_eq!(
-            d.value().unwrap().command,
-            "foot -e htop",
-            "in the terminal"
-        );
+        assert_eq!(d.value().unwrap().command, "foot -e htop", "in the terminal");
     }
 
     #[test]
@@ -339,11 +311,7 @@ mod tests {
     fn a_launched_command_takes_the_icon_of_the_program_it_launches_and_no_other() {
         let apps = [
             app("Kalk", "flatpak run org.kde.kalk", false),
-            app(
-                "Firefox",
-                "flatpak run --branch=stable org.mozilla.firefox %u",
-                false,
-            ),
+            app("Firefox", "flatpak run --branch=stable org.mozilla.firefox %u", false),
             app("Top", "htop", true),
             app("Foot", "foot", false),
             app("Editor", "gedit --standalone %U", false),
@@ -351,37 +319,19 @@ mod tests {
             app("Steam", "prime-run steam %U", false),
         ];
         let icon = |c| icon_of(&apps, c);
-        assert_eq!(
-            icon("flatpak run org.kde.kalk --foo").as_deref(),
-            Some("kalk")
-        );
-        assert_eq!(
-            icon("/usr/bin/flatpak run org.kde.kalk").as_deref(),
-            Some("kalk")
-        );
+        assert_eq!(icon("flatpak run org.kde.kalk --foo").as_deref(), Some("kalk"));
+        assert_eq!(icon("/usr/bin/flatpak run org.kde.kalk").as_deref(), Some("kalk"));
         assert_eq!(icon("flatpak run org.gnome.Maps"), None, "another flatpak");
         assert_eq!(icon("flatpak"), None);
-        assert_eq!(
-            icon("foot -e htop --tree").as_deref(),
-            Some("top"),
-            "in the terminal"
-        );
-        assert_eq!(
-            icon("foot -e nvim"),
-            None,
-            "the terminal alone runs something else"
-        );
+        assert_eq!(icon("foot -e htop --tree").as_deref(), Some("top"), "in the terminal");
+        assert_eq!(icon("foot -e nvim"), None, "the terminal alone runs something else");
         assert_eq!(icon("foot").as_deref(), Some("foot"));
         assert_eq!(icon("env FOO=1 gedit"), None);
         assert_eq!(icon("sh -c gedit"), None);
         assert_eq!(icon("gtk-launch kalk"), None);
         assert_eq!(icon("xdg-open notes.txt"), None);
         assert_eq!(icon("java -jar other.jar"), None, "another jar");
-        assert_eq!(
-            icon("prime-run blender"),
-            None,
-            "another program on the GPU"
-        );
+        assert_eq!(icon("prime-run blender"), None, "another program on the GPU");
         assert_eq!(
             icon("gedit notes.txt").as_deref(),
             Some("editor"),
@@ -400,10 +350,7 @@ mod tests {
             app("Double", "twin --x", false),
         ];
         let icon = |c| icon_of(&apps, c);
-        assert_eq!(
-            icon("reprise-settings --page display --raise").as_deref(),
-            Some("display")
-        );
+        assert_eq!(icon("reprise-settings --page display --raise").as_deref(), Some("display"));
         assert_eq!(icon("reprise-settings"), None, "two programs start it");
         assert_eq!(icon("twin --x"), None, "a tie");
         assert_eq!(icon("twin"), None, "two programs start it");
@@ -417,21 +364,14 @@ mod tests {
         kalk.id = "org.kde.kalk.desktop".parse().unwrap();
         let mut own = app("Calculator", "/usr/bin/reprise-calc", false);
         own.id = "reprise-calc.desktop".parse().unwrap();
-        let d = AddItemDialog::new(
-            vec![own, flatpak, kalk, app("Editor", "gedit %U", false)],
-            "foot",
-        );
+        let d =
+            AddItemDialog::new(vec![own, flatpak, kalk, app("Editor", "gedit %U", false)], "foot");
         let Some(Control::ListBox { list, .. }) = d.form.item(PROGRAMS).map(|i| &i.control) else {
             panic!("the program list");
         };
         assert_eq!(
             list.items,
-            [
-                "Calculator (Reprise)",
-                "Calculator (GNOME)",
-                "Calculator (KDE)",
-                "Editor",
-            ]
+            ["Calculator (Reprise)", "Calculator (GNOME)", "Calculator (KDE)", "Editor",]
         );
     }
 
@@ -443,11 +383,7 @@ mod tests {
         )
         .unwrap();
         let mut d = AddItemDialog::new(
-            vec![
-                app("Editor", "gedit %U", false),
-                helper,
-                app("Top", "htop", false),
-            ],
+            vec![app("Editor", "gedit %U", false), helper, app("Top", "htop", false)],
             "foot",
         );
         let Some(Control::ListBox { list, .. }) = d.form.item(PROGRAMS).map(|i| &i.control) else {

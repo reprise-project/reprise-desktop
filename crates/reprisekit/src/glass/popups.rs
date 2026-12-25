@@ -64,17 +64,10 @@ fn tooltip(d: i32) -> Canvas {
     ];
     let body = f64::from(TIP_BOX - 3);
     let line = pre(TIP_LINE, 255);
-    let tip = ringed(
-        TIP_BOX,
-        TIP_BOX,
-        TIP_RADIUS,
-        1,
-        d,
-        |_, y, ring| match ring {
-            0 => line,
-            _ => Stops(&fill).at((y - 1.0) / body),
-        },
-    );
+    let tip = ringed(TIP_BOX, TIP_BOX, TIP_RADIUS, 1, d, |_, y, ring| match ring {
+        0 => line,
+        _ => Stops(&fill).at((y - 1.0) / body),
+    });
     let wide = (TIP_BOX * d) as usize;
     draw(n, n, d, |x, y| {
         let (ix, iy) = (x as i32, y as i32);
@@ -158,11 +151,7 @@ pub fn preview_close(d: i32) -> PartImage {
     let canvas = draw(CLOSE, CLOSE, d, |x, y| {
         let face = px[y as usize * wide + x as usize];
         let line = scale(c(CLOSE_X_LINE), x_cover(x, y, 1.0));
-        let ink = if centre(y as i32, d) < CLOSE_X_SPLIT {
-            CLOSE_X_TOP
-        } else {
-            CLOSE_X_FOOT
-        };
+        let ink = if centre(y as i32, d) < CLOSE_X_SPLIT { CLOSE_X_TOP } else { CLOSE_X_FOOT };
         over(scale(c(ink), x_cover(x, y, 0.0)), over(line, face))
     });
     PartImage::new(canvas, &[State::Normal], Layout::Vertical).at_scale(d)
@@ -188,11 +177,8 @@ fn band() -> PartImage {
         let top = i as i32 * h;
         for y in top..top + h {
             for x in 0..w {
-                let px = if y == top + h - 1 && x == BAND_RULE_INSET {
-                    Some(BAND_RULE)
-                } else {
-                    fill
-                };
+                let px =
+                    if y == top + h - 1 && x == BAND_RULE_INSET { Some(BAND_RULE) } else { fill };
                 a.put_raw(x, y, px.map_or(0, |c| c.argb()));
             }
         }
@@ -233,11 +219,7 @@ mod tests {
 
     #[track_caller]
     fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(
-            c.get(x, y),
-            0xFF00_0000 | rgb,
-            "{what}: ({x}, {y}) is {rgb:06X}"
-        );
+        assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
     fn tip_over(theme: &Theme, label: &str, back: u32) -> (Canvas, (i32, i32)) {
@@ -259,13 +241,7 @@ mod tests {
         for x in [0, w - 1] {
             assert!(c.get(x, 0) & 0xFF >= 0xF8, "the top corner at {x} is round");
         }
-        pin(
-            &c,
-            w - 1,
-            h - 1,
-            0x8F8F8F,
-            "the shadow shows through the bottom-right corner",
-        );
+        pin(&c, w - 1, h - 1, 0x8F8F8F, "the shadow shows through the bottom-right corner");
         pin(&c, 5, 0, 0x727373, "the top edge");
         pin(&c, 0, 10, 0x727373, "the left edge");
         pin(&c, w - 1, 10, 0x727373, "the right edge");
@@ -318,10 +294,9 @@ mod tests {
     fn the_glass_weekday_band_is_white_over_one_f5f5f5_row() {
         let theme = theme_for(Interface::Glass);
         let r = Rect::new(2, 2, 158, 18);
-        for (enabled, fill, letters) in [
-            (true, 0xFFFFFF, theme.colors.window_text),
-            (false, 0xEFEEEF, theme.colors.gray_text),
-        ] {
+        for (enabled, fill, letters) in
+            [(true, 0xFFFFFF, theme.colors.window_text), (false, 0xEFEEEF, theme.colors.gray_text)]
+        {
             let mut c = Canvas::new(162, 22);
             c.fill_rect(c.bounds(), theme.colors.button_face);
             let ink = draw_calendar_band(&mut c, &theme.paint(), r, enabled);
@@ -334,11 +309,7 @@ mod tests {
             pin(&c, r.right() - 6, foot, 0xF4F5F5, "the row's last pixel");
             pin(&c, r.right() - 5, foot, fill, "the row stops 5 px short");
         }
-        assert_eq!(
-            theme.colors.window_text.argb(),
-            0xFF00_0000,
-            "the letters are black"
-        );
+        assert_eq!(theme.colors.window_text.argb(), 0xFF00_0000, "the letters are black");
     }
 
     #[test]
@@ -363,16 +334,9 @@ mod tests {
             let r = Rect::new(2, 2, 162, 130);
             c.fill_rect(r, theme.colors.window);
             draw_calendar_frame(&mut c, &theme.paint(), r, enabled);
-            for (x, y) in [
-                (2, 2),
-                (80, 2),
-                (163, 2),
-                (2, 60),
-                (163, 60),
-                (2, 131),
-                (80, 131),
-                (163, 131),
-            ] {
+            for (x, y) in
+                [(2, 2), (80, 2), (163, 2), (2, 60), (163, 60), (2, 131), (80, 131), (163, 131)]
+            {
                 pin(&c, x, y, 0x949595, "the line");
             }
             for (x, y) in [(3, 3), (80, 3), (162, 60), (80, 130)] {
@@ -403,17 +367,9 @@ mod tests {
     fn drawn(d: i32) -> Vec<(&'static str, PartImage)> {
         let tip = |dark: bool| {
             let img = parts(d).into_iter().next().unwrap().1;
-            if dark {
-                crate::glass::dark::remap_part(img)
-            } else {
-                img
-            }
+            if dark { crate::glass::dark::remap_part(img) } else { img }
         };
-        vec![
-            ("tooltip", tip(false)),
-            ("dark tooltip", tip(true)),
-            ("close", preview_close(d)),
-        ]
+        vec![("tooltip", tip(false)), ("dark tooltip", tip(true)), ("close", preview_close(d))]
     }
 
     use crate::pins::fnv;
@@ -433,10 +389,7 @@ mod tests {
                 (b.sizing, b.content, b.outset),
                 "{name}: the same design-px insets"
             );
-            assert!(
-                a.atlas.get(0, 0) >> 24 < 0x60,
-                "{name}: a mostly clear corner"
-            );
+            assert!(a.atlas.get(0, 0) >> 24 < 0x60, "{name}: a mostly clear corner");
             let soft = (0..6).any(|y| {
                 (0..6).any(|x| {
                     let al = b.atlas.get(x, y) >> 24;
@@ -446,11 +399,7 @@ mod tests {
             assert!(soft, "{name}: the corner is soft at 2");
         }
         for (name, img) in one.iter().chain(&two).filter(|(n, _)| !n.contains("dark")) {
-            let line = if *name == "close" {
-                CLOSE_RIM
-            } else {
-                TIP_LINE
-            };
+            let line = if *name == "close" { CLOSE_RIM } else { TIP_LINE };
             let n = img.atlas.width as i32 / if *name == "close" { 3 } else { 4 };
             for y in 0..n {
                 for x in 0..n {
@@ -481,9 +430,7 @@ mod tests {
         let got: Vec<_> = [1, 2]
             .into_iter()
             .flat_map(|d| {
-                drawn(d)
-                    .into_iter()
-                    .map(move |(n, img)| (format!("{n} @{d}"), fnv(&img.atlas)))
+                drawn(d).into_iter().map(move |(n, img)| (format!("{n} @{d}"), fnv(&img.atlas)))
             })
             .collect();
         crate::pins::check("glass/tooltip_and_close", &got);

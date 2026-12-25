@@ -37,13 +37,7 @@ pub struct Options {
 
 impl Options {
     pub fn new(view: View) -> Options {
-        Options {
-            view,
-            device: None,
-            hidden: BTreeSet::new(),
-            advanced: false,
-            boost: false,
-        }
+        Options { view, device: None, hidden: BTreeSet::new(), advanced: false, boost: false }
     }
 }
 
@@ -57,9 +51,7 @@ pub fn source_key(name: &str) -> String {
 
 /// The output device Playback sets: `device`, else the default, else the first.
 pub fn sink<'a>(snap: &'a Snapshot, device: Option<&str>) -> Option<&'a Device> {
-    device
-        .and_then(|n| snap.sinks.iter().find(|d| d.name == n))
-        .or_else(|| snap.default_output())
+    device.and_then(|n| snap.sinks.iter().find(|d| d.name == n)).or_else(|| snap.default_output())
 }
 
 pub fn source(snap: &Snapshot) -> Option<&Device> {
@@ -113,10 +105,7 @@ pub fn all_lines(snap: &Snapshot, o: &Options) -> Vec<Line> {
                     checked: a.mute,
                     live: true,
                     boost: o.boost,
-                    output: Some(Route {
-                        outputs: outputs.clone(),
-                        picked: snap.output_of(a),
-                    }),
+                    output: Some(Route { outputs: outputs.clone(), picked: snap.output_of(a) }),
                 }
             }));
             v
@@ -143,10 +132,8 @@ pub fn all_lines(snap: &Snapshot, o: &Options) -> Vec<Line> {
 
 /// [`all_lines`] less the hidden ones; a recent write stands in for the snapshot until it settles.
 pub fn lines(snap: &Snapshot, o: &Options, recent: &Recent) -> Vec<Line> {
-    let mut v: Vec<Line> = all_lines(snap, o)
-        .into_iter()
-        .filter(|l| !o.hidden.contains(&l.key))
-        .collect();
+    let mut v: Vec<Line> =
+        all_lines(snap, o).into_iter().filter(|l| !o.hidden.contains(&l.key)).collect();
     for l in &mut v {
         if let Some((volume, balance)) = recent.get(&l.key) {
             l.volume = volume;
@@ -183,12 +170,7 @@ pub fn nodes<'a>(snap: &'a Snapshot, o: &Options, key: &str) -> Vec<(u32, &'a Ch
             .unwrap_or_default();
     }
     if let Some(n) = key.strip_prefix("source:") {
-        return snap
-            .sources
-            .iter()
-            .filter(|d| d.name == n)
-            .map(|d| (d.id, &d.channels))
-            .collect();
+        return snap.sources.iter().filter(|d| d.name == n).map(|d| (d.id, &d.channels)).collect();
     }
     Vec::new()
 }
@@ -239,10 +221,7 @@ mod tests {
             running: false,
         };
         Snapshot {
-            sinks: vec![
-                dev(40, "hdmi", &[0.5, 0.5]),
-                dev(41, "speakers", &[0.8, 0.4]),
-            ],
+            sinks: vec![dev(40, "hdmi", &[0.5, 0.5]), dev(41, "speakers", &[0.8, 0.4])],
             sources: vec![dev(50, "mic", &[0.6]), dev(51, "line", &[0.3, 0.3])],
             default_sink: Some("speakers".into()),
             default_source: Some("line".into()),
@@ -293,11 +272,7 @@ mod tests {
         assert!(line.checked, "the default input");
         assert_eq!(status(&s, &o), "Monitor of speakers label");
         let ids: Vec<u32> = nodes(&s, &o, &line.key).iter().map(|n| n.0).collect();
-        assert_eq!(
-            ids,
-            [repriseaudio::monitor_id(41)],
-            "its writes go to the monitor"
-        );
+        assert_eq!(ids, [repriseaudio::monitor_id(41)], "its writes go to the monitor");
     }
 
     #[test]
@@ -363,11 +338,7 @@ mod tests {
         let ls = lines(&snap(), &Options::new(View::Playback), &r);
         assert_eq!((ls[0].volume, ls[0].balance), (3, Some(14)));
         let mut old = Recent::default();
-        old.note(
-            MASTER.into(),
-            (3, 14),
-            Instant::now() - repriseaudio::SETTLE,
-        );
+        old.note(MASTER.into(), (3, 14), Instant::now() - repriseaudio::SETTLE);
         let ls = lines(&snap(), &Options::new(View::Playback), &old);
         assert_eq!(ls[0].volume, 48);
     }
@@ -375,10 +346,7 @@ mod tests {
     #[test]
     fn a_program_line_writes_to_each_stream() {
         let o = Options::new(View::Playback);
-        let ids: Vec<u32> = nodes(&snap(), &o, &app_key("firefox"))
-            .iter()
-            .map(|n| n.0)
-            .collect();
+        let ids: Vec<u32> = nodes(&snap(), &o, &app_key("firefox")).iter().map(|n| n.0).collect();
         assert_eq!(ids, [90, 91]);
         assert_eq!(nodes(&snap(), &o, &source_key("mic"))[0].0, 50);
         assert!(nodes(&snap(), &o, "app:gone").is_empty());

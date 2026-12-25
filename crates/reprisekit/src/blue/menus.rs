@@ -19,12 +19,7 @@ const GREYED_LIT: f64 = 0.7;
 
 /// Soft and short: strongest just past the menu's right and bottom edges, gone 5 px out, fading in
 /// over the first few px down the right and along the bottom.
-const SHADOW: DropShadow = DropShadow {
-    opacity: 0.6,
-    blur: 1.2,
-    spread: 1.5,
-    inset: 5.0,
-};
+const SHADOW: DropShadow = DropShadow { opacity: 0.6, blur: 1.2, spread: 1.5, inset: 5.0 };
 
 pub fn look(s: &Scheme) -> MenuLook {
     let face = s.system.menu;
@@ -63,9 +58,7 @@ fn opaque(c: Color) -> Px {
 
 fn frame(s: &Scheme, d: i32) -> PartImage {
     let m = &s.start_menu;
-    let band: Vec<(f64, Px)> = (m.band.iter())
-        .map(|&(t, c)| (f64::from(t), opaque(c)))
-        .collect();
+    let band: Vec<(f64, Px)> = (m.band.iter()).map(|&(t, c)| (f64::from(t), opaque(c))).collect();
     let band = Stops(&band);
     let (edge, face) = (opaque(m.edge), opaque(s.system.menu));
     let (w, h) = (INSET.left + 1 + INSET.right, INSET.top + 1 + INSET.bottom);
@@ -80,15 +73,9 @@ fn frame(s: &Scheme, d: i32) -> PartImage {
             return face;
         }
         let strip = band.at(STRIP_BAND.0 + (STRIP_BAND.1 - STRIP_BAND.0) * across);
-        if u < line + 1.0 {
-            mix(strip, face, SHEEN)
-        } else {
-            strip
-        }
+        if u < line + 1.0 { mix(strip, face, SHEEN) } else { strip }
     });
-    PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .at_scale(d)
-        .sizing(INSET)
+    PartImage::new(c, &[State::Normal], Layout::Vertical).at_scale(d).sizing(INSET)
 }
 
 fn lit(s: &Scheme, d: i32) -> PartImage {

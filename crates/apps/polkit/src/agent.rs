@@ -69,16 +69,8 @@ const ACCOUNTS: &[&str] = &["reprise-accounts"];
 /// them, and the programs with such a box.
 const FOLLOWING: [(&str, Checker, &[&str]); 5] = [
     (UNLOCK_ACTIONS, UDISKS, UNLOCKERS),
-    (
-        "org.freedesktop.udisks2.filesystem-mount",
-        UDISKS,
-        UNLOCKERS,
-    ),
-    (
-        "org.freedesktop.accounts.",
-        Checker::Service("org.freedesktop.Accounts"),
-        ACCOUNTS,
-    ),
+    ("org.freedesktop.udisks2.filesystem-mount", UDISKS, UNLOCKERS),
+    ("org.freedesktop.accounts.", Checker::Service("org.freedesktop.Accounts"), ACCOUNTS),
     ("org.reprise.accounts.", Checker::Pkexec, ACCOUNTS),
     (
         "org.freedesktop.NetworkManager.",
@@ -138,11 +130,7 @@ fn asked(
         log::warn!("cannot tell whether {action_id} follows a password box: {e}");
         false
     });
-    Some(Asked {
-        pid,
-        typed,
-        unlock: action_id.starts_with(UNLOCK_ACTIONS),
-    })
+    Some(Asked { pid, typed, unlock: action_id.starts_with(UNLOCK_ACTIONS) })
 }
 
 /// The process behind system bus name `name`; None when the bus gives no answer.
@@ -153,8 +141,7 @@ fn service_pid(conn: &zbus::Connection, name: &str) -> Option<u32> {
         Ok(bus.get_connection_unix_process_id(name).await?)
     };
     let pid = zbus::block_on(reprisebus::within(reprisebus::METHOD_TIMEOUT, asked));
-    pid.inspect_err(|e| log::warn!("cannot tell {name}'s process: {e}"))
-        .ok()
+    pid.inspect_err(|e| log::warn!("cannot tell {name}'s process: {e}")).ok()
 }
 
 fn purpose(action_id: &str, users: &[String], me: Option<&str>) -> Purpose {
@@ -169,11 +156,7 @@ fn purpose(action_id: &str, users: &[String], me: Option<&str>) -> Purpose {
 
 /// The box's text for opening a disk image; None for any other action.
 fn image_message(action_id: &str, purpose: Purpose) -> Option<String> {
-    let own = if purpose == Purpose::OwnPassword {
-        "yes"
-    } else {
-        "no"
-    };
+    let own = if purpose == Purpose::OwnPassword { "yes" } else { "no" };
     (action_id == IMAGE_ACTION).then(|| crate::tr!("polkit-disk-image", own = own))
 }
 
@@ -232,9 +215,7 @@ fn passwd_name(uid: u32, len: usize) -> Option<String> {
         }
         // SAFETY: success, so `pw_name` is NUL-terminated inside `buf`.
         return Some(
-            unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }
-                .to_string_lossy()
-                .into_owned(),
+            unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }.to_string_lossy().into_owned(),
         );
     }
 }
@@ -284,9 +265,7 @@ async fn check_caller(conn: &zbus::Connection, hdr: &Header<'_>) -> Result<(), E
         return Ok(());
     }
     log::warn!("refusing an agent call from {sender:?}, which is not {POLKITD}");
-    Err(Error::AccessDenied(format!(
-        "only {POLKITD} may call the agent"
-    )))
+    Err(Error::AccessDenied(format!("only {POLKITD} may call the agent")))
 }
 
 /// How long a dismissal waits for its program to ask about it.
@@ -311,8 +290,7 @@ impl Dismissed {
     }
 
     fn forget_old(&mut self, now: Instant) {
-        self.0
-            .retain(|(_, at)| now.saturating_duration_since(*at) < DISMISSAL_TTL);
+        self.0.retain(|(_, at)| now.saturating_duration_since(*at) < DISMISSAL_TTL);
     }
 }
 
@@ -338,16 +316,12 @@ impl Open {
     /// `pid` withdrew its prompts within [`WITHDRAWN_FOR`] of `now`.
     fn add(&self, cookie: &str, pid: u32, now: Instant) -> Option<Entry> {
         let mut r = lock(&self.0);
-        r.withdrawn
-            .retain(|(_, at)| now.saturating_duration_since(*at) < WITHDRAWN_FOR);
+        r.withdrawn.retain(|(_, at)| now.saturating_duration_since(*at) < WITHDRAWN_FOR);
         if r.withdrawn.iter().any(|(p, _)| *p == pid) {
             return None;
         }
         r.open.push((cookie.to_string(), pid));
-        Some(Entry {
-            open: self.clone(),
-            cookie: cookie.to_string(),
-        })
+        Some(Entry { open: self.clone(), cookie: cookie.to_string() })
     }
 
     /// Runs `post`, which opens the prompt, unless request `cookie` was withdrawn meanwhile.
@@ -415,9 +389,7 @@ impl Agent {
         #[zbus(header)] hdr: Header<'_>,
     ) -> Result<(), Error> {
         check_caller(conn, &hdr).await?;
-        let pid: Option<u32> = details
-            .get("polkit.subject-pid")
-            .and_then(|p| p.parse().ok());
+        let pid: Option<u32> = details.get("polkit.subject-pid").and_then(|p| p.parse().ok());
         if pid == Some(std::process::id()) {
             // A box for the agent itself would queue behind the box whose work asked for it.
             log::warn!("refusing {action_id}: its subject is the agent itself");
@@ -447,9 +419,7 @@ impl Agent {
             )));
         }
         let (action, policy_message) = (action_id.to_string(), message.to_string());
-        let caller: Option<u32> = details
-            .get("polkit.caller-pid")
-            .and_then(|p| p.parse().ok());
+        let caller: Option<u32> = details.get("polkit.caller-pid").and_then(|p| p.parse().ok());
         let asked = {
             let (conn, action) = (conn.clone(), action.clone());
             blocking::unblock(move || asked(&conn, &action, caller, pid)).await
@@ -470,9 +440,8 @@ impl Agent {
         }
         let selected = preselect(&users, me.as_deref());
         let purpose = purpose(action_id, &users, me.as_deref());
-        let users = (users.into_iter().zip(names))
-            .map(|(login, shown)| User { login, shown })
-            .collect();
+        let users =
+            (users.into_iter().zip(names)).map(|(login, shown)| User { login, shown }).collect();
         let (done, wait) = async_channel::bounded(1);
         let request = Request {
             cookie: cookie.to_string(),
@@ -532,9 +501,7 @@ struct DismissalsIface {
 }
 
 async fn caller_pid(conn: &zbus::Connection, hdr: &Header<'_>) -> zbus::fdo::Result<u32> {
-    let sender = hdr
-        .sender()
-        .ok_or_else(|| zbus::fdo::Error::Failed("no sender".into()))?;
+    let sender = hdr.sender().ok_or_else(|| zbus::fdo::Error::Failed("no sender".into()))?;
     zbus::fdo::DBusProxy::new(conn)
         .await?
         .get_connection_unix_process_id(sender.clone().into())
@@ -609,10 +576,7 @@ fn served_session(xdg: Option<&str>, judged: Option<&str>) -> Result<Served, Str
     }
     let name = reprisebus::polkit::name(own)
         .ok_or_else(|| format!("session {own:?} has no reprise-polkit name"))?;
-    Ok(Served {
-        session: own.to_owned(),
-        name,
-    })
+    Ok(Served { session: own.to_owned(), name })
 }
 
 /// The logind session other than `session` a prompt's subject belongs to, by its cgroup: its
@@ -632,11 +596,7 @@ async fn single_instance(served: &Served, iface: DismissalsIface) {
     };
     // Served before the name is taken, so no call to the name finds it
     // missing; a second instance exits before anyone calls it.
-    if let Err(e) = conn
-        .object_server()
-        .at(reprisebus::polkit::PATH, iface)
-        .await
-    {
+    if let Err(e) = conn.object_server().at(reprisebus::polkit::PATH, iface).await {
         log::warn!("cannot serve {}: {e}", reprisebus::polkit::INTERFACE);
     }
     let owned = conn
@@ -692,12 +652,7 @@ async fn run(poster: repriseapp::Poster<Msg>, ready: Sender<bool>) {
             return;
         }
     };
-    let agent = Agent {
-        poster: poster.clone(),
-        dismissed,
-        open,
-        session: session.clone(),
-    };
+    let agent = Agent { poster: poster.clone(), dismissed, open, session: session.clone() };
     if let Err(e) = conn.object_server().at(PATH, agent).await {
         log::warn!("cannot serve the agent: {e}");
         let _ = ready.send(false);
@@ -808,22 +763,10 @@ mod tests {
     fn the_box_is_for_running_a_program_for_its_own_user_or_for_an_administrator() {
         let users = |u: &[&str]| u.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let set_time = "org.freedesktop.timedate1.set-ntp";
-        assert_eq!(
-            purpose(EXEC_ACTION, &users(&["emma"]), Some("emma")),
-            Purpose::RunAs
-        );
-        assert_eq!(
-            purpose(set_time, &users(&["emma"]), Some("emma")),
-            Purpose::OwnPassword
-        );
-        assert_eq!(
-            purpose(set_time, &users(&["jan"]), Some("emma")),
-            Purpose::Admin
-        );
-        assert_eq!(
-            purpose(set_time, &users(&["jan", "emma"]), Some("emma")),
-            Purpose::Admin
-        );
+        assert_eq!(purpose(EXEC_ACTION, &users(&["emma"]), Some("emma")), Purpose::RunAs);
+        assert_eq!(purpose(set_time, &users(&["emma"]), Some("emma")), Purpose::OwnPassword);
+        assert_eq!(purpose(set_time, &users(&["jan"]), Some("emma")), Purpose::Admin);
+        assert_eq!(purpose(set_time, &users(&["jan", "emma"]), Some("emma")), Purpose::Admin);
         assert_eq!(purpose(set_time, &users(&["jan"]), None), Purpose::Admin);
     }
 
@@ -867,54 +810,17 @@ mod tests {
             ("Explorer's mount", MOUNT, udisks, explorer, true),
             ("the tray's mount", MOUNT, udisks, drives, true),
             ("an eject", EJECT, udisks, explorer, false),
-            (
-                "a new password",
-                SET_PASSWORD,
-                accounts_daemon,
-                accounts,
-                true,
-            ),
-            (
-                "UDisks2 for an account",
-                SET_PASSWORD,
-                udisks,
-                accounts,
-                false,
-            ),
-            (
-                "the tray's account",
-                SET_PASSWORD,
-                accounts_daemon,
-                drives,
-                false,
-            ),
+            ("a new password", SET_PASSWORD, accounts_daemon, accounts, true),
+            ("UDisks2 for an account", SET_PASSWORD, udisks, accounts, false),
+            ("the tray's account", SET_PASSWORD, accounts_daemon, drives, false),
             ("Create", ADD, by_accounts, accounts, true),
-            (
-                "pkcheck naming User Accounts",
-                ADD,
-                pkcheck,
-                accounts,
-                false,
-            ),
+            ("pkcheck naming User Accounts", ADD, pkcheck, accounts, false),
             ("another program's pkexec", ADD, by_other, accounts, false),
-            (
-                "a pkexec Explorer started",
-                ADD,
-                by_explorer,
-                explorer,
-                false,
-            ),
+            ("a pkexec Explorer started", ADD, by_explorer, explorer, false),
             ("a network", SAVE, nm, network, true),
             ("the network agent", SAVE, nm, netagent, false),
         ] {
-            let got = asked_itself(
-                action,
-                Some(caller),
-                Some(subject),
-                owner,
-                root_parent,
-                runs,
-            );
+            let got = asked_itself(action, Some(caller), Some(subject), owner, root_parent, runs);
             assert_eq!(got, itself.then_some(subject), "{what}");
         }
     }
@@ -942,10 +848,7 @@ mod tests {
         assert!(!d.take(30, t0), "no prompt of pid 30 was dismissed");
         assert!(d.take(10, t0));
         assert!(!d.take(10, t0), "the answer is given once");
-        assert!(
-            !d.take(20, t0 + DISMISSAL_TTL),
-            "a dismissal nobody asked about lapses"
-        );
+        assert!(!d.take(20, t0 + DISMISSAL_TTL), "a dismissal nobody asked about lapses");
     }
 
     #[test]
@@ -967,9 +870,7 @@ mod tests {
         let open = Open::default();
         let t0 = Instant::now();
         assert_eq!(open.withdraw(10, None, |_| ()), 0, "nothing open yet");
-        let retry = open
-            .add("retry", 10, t0)
-            .expect("a plain withdrawal marks nothing");
+        let retry = open.add("retry", 10, t0).expect("a plain withdrawal marks nothing");
         drop(retry);
         assert_eq!(open.withdraw(10, Some(t0), |_| ()), 0, "the session ends");
         assert!(open.add("late", 10, t0 + Duration::from_secs(1)).is_none());
@@ -978,10 +879,7 @@ mod tests {
         let entry = open.add("next", 10, after).expect("a later request opens");
         assert!(open.post_unless_withdrawn("next", || ()));
         drop(entry);
-        assert!(
-            !open.post_unless_withdrawn("next", || ()),
-            "ended requests leave"
-        );
+        assert!(!open.post_unless_withdrawn("next", || ()), "ended requests leave");
     }
 
     #[test]
@@ -1039,10 +937,7 @@ mod tests {
         let tty = judged("0::/user.slice/user-1000.slice/session-7.scope\n");
         assert!(served_session(Some("3"), tty).is_err());
         assert!(served_session(Some(""), tty).is_err());
-        assert!(
-            served_session(Some("3.1"), Some("3.1")).is_err(),
-            "an id with no bus name"
-        );
+        assert!(served_session(Some("3.1"), Some("3.1")).is_err(), "an id with no bus name");
     }
 
     #[test]
@@ -1061,11 +956,7 @@ mod tests {
         assert_eq!(foreign_session(&session("7"), "3"), Some("7"));
         assert_eq!(foreign_session(&app("s3x"), "3"), None);
         assert_eq!(foreign_session(&session("3"), "3"), None);
-        assert_eq!(
-            foreign_session(&app(""), "3"),
-            None,
-            "an app scope with no session"
-        );
+        assert_eq!(foreign_session(&app(""), "3"), None, "an app scope with no session");
         let unit = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/x.service\n";
         assert_eq!(foreign_session(unit, "3"), None, "a user service");
     }
@@ -1131,8 +1022,7 @@ mod tests {
         }
 
         fn next(seen: &Receiver<Registration>, what: &str) -> Registration {
-            seen.recv_timeout(Duration::from_secs(5))
-                .unwrap_or_else(|_| panic!("{what}"))
+            seen.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| panic!("{what}"))
         }
 
         #[test]
@@ -1148,9 +1038,8 @@ mod tests {
             std::thread::spawn(move || {
                 zbus::block_on(async {
                     let conn = connect(&address).await;
-                    let authority = zbus_polkit::policykit1::AuthorityProxy::new(&conn)
-                        .await
-                        .unwrap();
+                    let authority =
+                        zbus_polkit::policykit1::AuthorityProxy::new(&conn).await.unwrap();
                     let (session, locale) = ("7", "de_DE.UTF-8");
                     keep_registered(authority.inner(), session, locale, ready_tx, &poster).await;
                 })
@@ -1221,10 +1110,7 @@ mod tests {
                 })
                 .collect();
             assert_eq!(cancelled, ["mine"]);
-            assert!(
-                open.post_unless_withdrawn("theirs", || ()),
-                "another program's prompt stays"
-            );
+            assert!(open.post_unless_withdrawn("theirs", || ()), "another program's prompt stays");
         }
 
         #[test]
@@ -1269,10 +1155,7 @@ mod tests {
             };
             assert_eq!(
                 refused,
-                (
-                    "org.freedesktop.PolicyKit1.Error.Failed",
-                    "the subject is the agent itself"
-                ),
+                ("org.freedesktop.PolicyKit1.Error.Failed", "the subject is the agent itself"),
                 "{reply:?}"
             );
         }

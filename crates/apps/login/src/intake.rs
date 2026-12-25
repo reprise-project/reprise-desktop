@@ -43,10 +43,7 @@ const DRAIN_READS: usize = 16;
 pub const VIEWERS_EVERY: Duration = Duration::from_millis(250);
 /// Reports a link may send within one `VIEWERS_EVERY`; a server past it is dropped.
 const MAX_REPORTS: u32 = 1024;
-pub const REOPEN: Retry = Retry {
-    every: Duration::from_secs(1),
-    within: Duration::from_secs(30),
-};
+pub const REOPEN: Retry = Retry { every: Duration::from_secs(1), within: Duration::from_secs(30) };
 
 #[derive(Clone, Copy, Debug)]
 pub struct Retry {
@@ -67,13 +64,11 @@ pub async fn open_at(dir: &Path, uid: u32) -> io::Result<UnixStream> {
     let opening = Opening::begin(dir)?;
     let (tx, rx) = oneshot::channel();
     let dir = dir.to_owned();
-    std::thread::Builder::new()
-        .name("intake-open".into())
-        .spawn(move || {
-            let opened = socket_at(&dir, uid).and_then(|socket| connect_to(&socket, uid));
-            drop(opening);
-            let _ = tx.send(opened);
-        })?;
+    std::thread::Builder::new().name("intake-open".into()).spawn(move || {
+        let opened = socket_at(&dir, uid).and_then(|socket| connect_to(&socket, uid));
+        drop(opening);
+        let _ = tx.send(opened);
+    })?;
     UnixStream::from_std(rx.await.map_err(io::Error::other)??)
 }
 
@@ -158,10 +153,7 @@ fn open_owned(
     }
     let shared = kind == libc::S_IFDIR && st.st_mode & 0o022 != 0;
     if st.st_mode & libc::S_IFMT != kind || st.st_uid != uid || shared {
-        return Err(refused(format!(
-            "{} is not uid {uid}'s alone",
-            path.display()
-        )));
+        return Err(refused(format!("{} is not uid {uid}'s alone", path.display())));
     }
     Ok(fd)
 }
@@ -197,31 +189,21 @@ fn connect(path: &Path, uid: u32) -> io::Result<StdStream> {
     let len = std::mem::size_of::<libc::sa_family_t>() + bytes.len() + 1;
     // SAFETY: `addr` outlives the call and `len` is within it.
     let r = unsafe {
-        libc::connect(
-            stream.as_raw_fd(),
-            (&raw const addr).cast(),
-            len as libc::socklen_t,
-        )
+        libc::connect(stream.as_raw_fd(), (&raw const addr).cast(), len as libc::socklen_t)
     };
     if r != 0 {
         return Err(io::Error::last_os_error());
     }
     let peer = peer_uid(&stream)?;
     if peer != uid {
-        return Err(refused(format!(
-            "the hand-over socket's peer is uid {peer}"
-        )));
+        return Err(refused(format!("the hand-over socket's peer is uid {peer}")));
     }
     Ok(stream)
 }
 
 /// The uid of the process that connected `stream`'s peer end (`SO_PEERCRED`).
 fn peer_uid(stream: &StdStream) -> io::Result<u32> {
-    let mut cred = libc::ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: getsockopt writes at most `len` bytes into `cred`.
     let r = unsafe {
@@ -395,13 +377,7 @@ struct Forward {
 
 impl Links {
     pub fn new(input: mpsc::Sender<Input>, open: Opener, deadline: Duration) -> Links {
-        Links {
-            state: Rc::default(),
-            input,
-            open,
-            deadline,
-            reopen: REOPEN,
-        }
+        Links { state: Rc::default(), input, open, deadline, reopen: REOPEN }
     }
 
     pub fn reopening(self, reopen: Retry) -> Links {
@@ -411,10 +387,7 @@ impl Links {
     /// Opens `uid`'s link, trying every [`RETRY`]; answered once by `IntakeOpen` after the server's
     /// first report or by `IntakeLost`, and at once by `IntakeOpen` when the link is up.
     pub fn open(&self, uid: u32) {
-        let retry = Retry {
-            every: RETRY,
-            within: self.deadline,
-        };
+        let retry = Retry { every: RETRY, within: self.deadline };
         self.open_with(uid, retry);
     }
 
@@ -426,9 +399,7 @@ impl Links {
     fn open_with(&self, uid: u32, retry: Retry) {
         let mut st = self.state.borrow_mut();
         match st.links.get(&uid) {
-            Some(Link {
-                up: true, serial, ..
-            }) => {
+            Some(Link { up: true, serial, .. }) => {
                 let (input, state, serial) = (self.input.clone(), self.state.clone(), *serial);
                 // A link that drops before this runs has sent its IntakeLost, the answer.
                 tokio::task::spawn_local(async move {
@@ -463,13 +434,7 @@ impl Links {
             state: self.state.clone(),
         };
         let task = tokio::task::spawn_local(run.run()).abort_handle();
-        let link = Link {
-            serial,
-            up: false,
-            queue,
-            pace,
-            task,
-        };
+        let link = Link { serial, up: false, queue, pace, task };
         st.links.insert(uid, link);
     }
 
@@ -545,16 +510,7 @@ impl LinkTask {
     /// socket activation starts, until `deadline` passes with no server taking one or, for a
     /// hand-over queued since, until its own deadline.
     async fn run(self) {
-        let LinkTask {
-            uid,
-            serial,
-            queue,
-            open,
-            pace,
-            deadline,
-            input,
-            state,
-        } = self;
+        let LinkTask { uid, serial, queue, open, pace, deadline, input, state } = self;
         let mut opened = false;
         let mut give_up: Option<Instant> = None;
         loop {
@@ -606,11 +562,7 @@ impl LinkTask {
         state.borrow_mut().links.remove(&uid);
         let failed: Vec<_> = queue.waiting.take().into_iter().map(|f| f.conn).collect();
         for conn in failed {
-            if input
-                .send(Input::Forwarded { conn, ok: false })
-                .await
-                .is_err()
-            {
+            if input.send(Input::Forwarded { conn, ok: false }).await.is_err() {
                 return;
             }
         }
@@ -661,9 +613,7 @@ async fn first_report(stream: &UnixStream) -> io::Result<(FdFrameReader, u32)> {
         match next_report(&mut reader)? {
             Some(IntakeReport::Viewers { count }) => return Ok((reader, count)),
             Some(IntakeReport::Took { conn }) => {
-                return Err(io::Error::other(format!(
-                    "conn {conn} reported taken on a new link"
-                )));
+                return Err(io::Error::other(format!("conn {conn} reported taken on a new link")));
             }
             None => {}
         }
@@ -693,10 +643,8 @@ async fn relay(
     let mut counts = Counts::new();
     let relayed = relay_until_broken(uid, stream, &mut reader, queue, &mut counts, input).await;
     let mut reads = 0;
-    while matches!(
-        feed(uid, &mut reader, queue, &mut counts, input).await,
-        Ok(true)
-    ) && reads < DRAIN_READS
+    while matches!(feed(uid, &mut reader, queue, &mut counts, input).await, Ok(true))
+        && reads < DRAIN_READS
         && matches!(reader.read_from(stream.as_fd()), Ok(1..))
     {
         reads += 1;
@@ -759,11 +707,7 @@ async fn relay_until_broken(
                 Ok(false) => {
                     let conn = f.conn;
                     drop(f);
-                    if input
-                        .send(Input::Forwarded { conn, ok: false })
-                        .await
-                        .is_err()
-                    {
+                    if input.send(Input::Forwarded { conn, ok: false }).await.is_err() {
                         return Ok(());
                     }
                     return Err(io::Error::new(
@@ -816,9 +760,7 @@ async fn send_with_fd(stream: &UnixStream, frame: &[u8], fd: BorrowedFd<'_>) -> 
         stream.writable().await?;
         let pass = (sent == 0).then_some(fd);
         let rest = &frame[sent..];
-        match stream.try_io(Interest::WRITABLE, || {
-            fdpass::send(stream.as_fd(), rest, pass)
-        }) {
+        match stream.try_io(Interest::WRITABLE, || fdpass::send(stream.as_fd(), rest, pass)) {
             Ok(n) => sent += n,
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
             Err(e) => return Err(e),
@@ -897,10 +839,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn intake_refuses_a_socket_not_owned_by_the_user() {
         let (dir, _l) = runtime_dir();
-        assert!(
-            open_at(dir.path(), own_uid()).await.is_ok(),
-            "the owner's own socket opens"
-        );
+        assert!(open_at(dir.path(), own_uid()).await.is_ok(), "the owner's own socket opens");
         let e = open_at(dir.path(), own_uid() + 1).await.unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{e}");
 
@@ -979,10 +918,7 @@ pub(crate) mod tests {
         assert_eq!(e.kind(), io::ErrorKind::WouldBlock, "{e}");
         drop(held);
         assert!(open_at(dir.path(), own_uid()).await.is_ok());
-        assert!(
-            open_at(dir.path(), own_uid()).await.is_ok(),
-            "a finished open leaves no mark"
-        );
+        assert!(open_at(dir.path(), own_uid()).await.is_ok(), "a finished open leaves no mark");
     }
 
     #[tokio::test]
@@ -1045,10 +981,7 @@ pub(crate) mod tests {
             if let Some(got) = reader.next().unwrap() {
                 break got;
             }
-            tokio::time::timeout(WAIT, rdp.readable())
-                .await
-                .expect("a hand-over in time")
-                .unwrap();
+            tokio::time::timeout(WAIT, rdp.readable()).await.expect("a hand-over in time").unwrap();
             let read = rdp.try_io(Interest::READABLE, || reader.read_from(rdp.as_fd()));
             match read {
                 Ok(n) => assert_ne!(n, 0, "the link stays open"),
@@ -1069,20 +1002,11 @@ pub(crate) mod tests {
     ) -> (Links, Receiver<Input>, UnixStream) {
         let (links, mut rx) = links_at(dir, deadline);
         let uid = own_uid();
-        links.open_with(
-            uid,
-            Retry {
-                every: RETRY,
-                within: WAIT,
-            },
-        );
+        links.open_with(uid, Retry { every: RETRY, within: WAIT });
         let (rdp, _) = listener.accept().await.unwrap();
         report(&rdp, 0).await;
         opened(&mut rx, uid).await;
-        links.state.borrow().links[&uid]
-            .pace
-            .until
-            .set(Instant::now());
+        links.state.borrow().links[&uid].pace.until.set(Instant::now());
         (links, rx, rdp)
     }
 
@@ -1331,10 +1255,8 @@ pub(crate) mod tests {
                         Box::pin(async { Err(io::ErrorKind::NotFound.into()) })
                     })
                 };
-                let retry = Retry {
-                    every: Duration::from_millis(100),
-                    within: Duration::from_millis(450),
-                };
+                let retry =
+                    Retry { every: Duration::from_millis(100), within: Duration::from_millis(450) };
                 let links = Links::new(tx, open, WAIT).reopening(retry);
                 let uid = own_uid();
                 let asked = Instant::now();
@@ -1360,10 +1282,7 @@ pub(crate) mod tests {
                         Box::pin(async { Err(io::ErrorKind::NotFound.into()) })
                     })
                 };
-                let retry = Retry {
-                    every: Duration::from_secs(1),
-                    within: WAIT,
-                };
+                let retry = Retry { every: Duration::from_secs(1), within: WAIT };
                 let links = Links::new(tx, open, WAIT).reopening(retry);
                 let uid = own_uid();
                 links.reopen(uid);
@@ -1392,10 +1311,7 @@ pub(crate) mod tests {
                     let at = at.clone();
                     Box::pin(async move { open_at(&at, uid).await })
                 });
-                let retry = Retry {
-                    every: Duration::from_millis(100),
-                    within: WAIT,
-                };
+                let retry = Retry { every: Duration::from_millis(100), within: WAIT };
                 let links = Links::new(tx, open, Duration::from_millis(100)).reopening(retry);
                 let uid = own_uid();
                 links.reopen(uid);
@@ -1438,11 +1354,7 @@ pub(crate) mod tests {
                 let (pipe, _w) = watched_pipe();
                 assert!(links.forward(uid + 1, 2, pipe, Box::new(hand_over(2))));
                 opened(&mut rx, uid + 1).await;
-                assert_eq!(
-                    peers.borrow().len(),
-                    3,
-                    "the closed link's uid gets a new one"
-                );
+                assert_eq!(peers.borrow().len(), 3, "the closed link's uid gets a new one");
                 drop(peers);
             })
             .await;
@@ -1581,10 +1493,7 @@ pub(crate) mod tests {
                     .expect("the reopens end within the deadline");
                 assert_eq!(
                     ends,
-                    [
-                        Input::Forwarded { conn: 9, ok: false },
-                        Input::IntakeLost { uid }
-                    ]
+                    [Input::Forwarded { conn: 9, ok: false }, Input::IntakeLost { uid }]
                 );
                 assert!(started.elapsed() >= deadline - Duration::from_millis(50));
                 assert_closed(&mut pipe_w);
@@ -1684,10 +1593,7 @@ pub(crate) mod tests {
                     "hand-overs written but not taken count toward MAX_FORWARDS"
                 );
                 assert_closed(&mut refused);
-                assert!(
-                    is_open(&mut ends[1]),
-                    "an untaken hand-over's socket is held"
-                );
+                assert!(is_open(&mut ends[1]), "an untaken hand-over's socket is held");
 
                 links.drop_conn(1);
                 assert_closed(&mut ends[1]);
@@ -1768,10 +1674,7 @@ pub(crate) mod tests {
                 let (dir, listener) = runtime_dir();
                 let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
                 let (open, up) = gated_opener(dir.path());
-                let retry = Retry {
-                    every: Duration::from_secs(1),
-                    within: WAIT,
-                };
+                let retry = Retry { every: Duration::from_secs(1), within: WAIT };
                 let links = Links::new(tx, open, WAIT).reopening(retry);
                 let uid = own_uid();
                 links.reopen(uid);
@@ -1811,25 +1714,17 @@ pub(crate) mod tests {
                 assert!(links.forward(uid, 10, pipe, Box::new(hand_over(10))));
                 tokio::time::sleep(Duration::from_millis(1500)).await;
                 links.drop_conn(9);
-                let (second, _) = tokio::time::timeout(WAIT, listener.accept())
-                    .await
-                    .unwrap()
-                    .unwrap();
+                let (second, _) =
+                    tokio::time::timeout(WAIT, listener.accept()).await.unwrap().unwrap();
                 report(&second, 0).await;
                 drop(second);
 
                 tokio::time::sleep(Duration::from_millis(300)).await;
-                let (third, _) = tokio::time::timeout(WAIT, listener.accept())
-                    .await
-                    .unwrap()
-                    .unwrap();
+                let (third, _) =
+                    tokio::time::timeout(WAIT, listener.accept()).await.unwrap().unwrap();
                 report(&third, 0).await;
                 let (got, _fd) = read_hand_over(&third).await;
-                assert_eq!(
-                    got,
-                    hand_over(10),
-                    "hand-over 10 waits until 3000 ms after it came"
-                );
+                assert_eq!(got, hand_over(10), "hand-over 10 waits until 3000 ms after it came");
             })
             .await;
     }
@@ -1860,10 +1755,7 @@ pub(crate) mod tests {
                 let (dir, listener) = runtime_dir();
                 let (tx, mut rx) = mpsc::channel(ipc::QUEUE);
                 let (open, up) = gated_opener(dir.path());
-                let retry = Retry {
-                    every: Duration::from_secs(1),
-                    within: WAIT,
-                };
+                let retry = Retry { every: Duration::from_secs(1), within: WAIT };
                 let links = Links::new(tx, open, Duration::from_millis(300)).reopening(retry);
                 let uid = own_uid();
                 let (pipe, _w) = watched_pipe();
@@ -1901,10 +1793,7 @@ pub(crate) mod tests {
         });
         let (tick, ticks) = std::sync::mpsc::channel();
         let daemon = std::thread::spawn(move || {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             let local = tokio::task::LocalSet::new();
             local.block_on(&rt, async move {
                 tokio::task::spawn_local(async move {
@@ -1944,13 +1833,8 @@ pub(crate) mod tests {
         stop.store(true, Ordering::Relaxed);
         writer.join().unwrap();
         drop(ticks);
-        daemon
-            .join()
-            .expect("the relay ends at the server's hang-up");
-        assert_eq!(
-            ticked, 3,
-            "the loop ticks 3 times within 30 s while the server floods"
-        );
+        daemon.join().expect("the relay ends at the server's hang-up");
+        assert_eq!(ticked, 3, "the loop ticks 3 times within 30 s while the server floods");
     }
 
     #[tokio::test(start_paused = true)]
@@ -1958,9 +1842,7 @@ pub(crate) mod tests {
         let (ours, theirs) = StdStream::pair().unwrap();
         ours.set_nonblocking(true).unwrap();
         let took = frame::encode(&IntakeReport::Took { conn: 0 }).unwrap();
-        (&theirs)
-            .write_all(&took.repeat(MAX_REPORTS as usize))
-            .unwrap();
+        (&theirs).write_all(&took.repeat(MAX_REPORTS as usize)).unwrap();
         let stream = UnixStream::from_std(ours).unwrap();
         let (tx, _rx) = mpsc::channel(ipc::QUEUE);
         let queue = Queue::default();

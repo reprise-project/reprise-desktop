@@ -18,19 +18,15 @@ pub fn follow(
 ) -> io::Result<()> {
     let inotify = Inotify::init()?;
     // The directory, not the files: shadow-utils and systemd-sysusers replace them by rename.
-    inotify
-        .watches()
-        .add(dir, WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO)?;
-    std::thread::Builder::new()
-        .name("accounts".into())
-        .spawn(move || {
-            if let Err(e) = watch(inotify, files, written) {
-                log::warn!(
-                    "stopped watching the account files ({e}); group changes reach the front's \
+    inotify.watches().add(dir, WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO)?;
+    std::thread::Builder::new().name("accounts".into()).spawn(move || {
+        if let Err(e) = watch(inotify, files, written) {
+            log::warn!(
+                "stopped watching the account files ({e}); group changes reach the front's \
                      list only at a link, a reload, a password set or a disagreeing look-up"
-                );
-            }
-        })?;
+            );
+        }
+    })?;
     Ok(())
 }
 
@@ -46,8 +42,7 @@ fn watch(mut inotify: Inotify, files: &[&str], written: impl Fn() -> bool) -> io
         for e in events {
             removed |= e.mask.contains(EventMask::IGNORED);
             changed |= e.mask.contains(EventMask::Q_OVERFLOW)
-                || e.name
-                    .is_some_and(|n| files.iter().any(|f| n == OsStr::new(f)));
+                || e.name.is_some_and(|n| files.iter().any(|f| n == OsStr::new(f)));
         }
         if changed && !written() {
             return Ok(());
@@ -82,10 +77,7 @@ mod tests {
         std::fs::write(dir.path().join("group+"), "x").unwrap();
         std::fs::rename(dir.path().join("group+"), dir.path().join("group")).unwrap();
         assert_eq!(rx.recv_timeout(WAIT), Ok(()));
-        assert!(
-            rx.recv_timeout(QUIET).is_err(),
-            "hosts, group- and group+ wake nothing"
-        );
+        assert!(rx.recv_timeout(QUIET).is_err(), "hosts, group- and group+ wake nothing");
     }
 
     #[test]
@@ -99,9 +91,6 @@ mod tests {
     fn a_removed_watch_ends_the_watcher() {
         let (dir, rx) = watched();
         dir.close().unwrap();
-        assert_eq!(
-            rx.recv_timeout(WAIT),
-            Err(mpsc::RecvTimeoutError::Disconnected)
-        );
+        assert_eq!(rx.recv_timeout(WAIT), Err(mpsc::RecvTimeoutError::Disconnected));
     }
 }

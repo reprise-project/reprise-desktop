@@ -55,11 +55,7 @@ impl Daemon {
         out: &mut Vec<Effect>,
     ) {
         let Some(Conversation {
-            phase:
-                Phase::Admin {
-                    worker: w,
-                    uid: pam_uid,
-                },
+            phase: Phase::Admin { worker: w, uid: pam_uid },
             purpose: Purpose::Power(action),
             ref user,
             ..
@@ -85,10 +81,7 @@ impl Daemon {
             PowerAction::PowerOff => "turns the computer off",
             PowerAction::Reboot => "restarts the computer",
         };
-        out.push(Effect::Log(
-            Level::Info,
-            format!("{} {what} as an administrator", c.user),
-        ));
+        out.push(Effect::Log(Level::Info, format!("{} {what} as an administrator", c.user)));
         if self.greeter_runs(c.greeter) {
             out.push(Effect::Reply(GreeterReply::Success));
         }
@@ -127,11 +120,8 @@ impl Daemon {
         worker: WorkerId,
         out: &mut Vec<Effect>,
     ) {
-        let Some(Conversation {
-            phase: Phase::Refusing { worker: w },
-            heard,
-            ..
-        }) = self.conversation
+        let Some(Conversation { phase: Phase::Refusing { worker: w }, heard, .. }) =
+            self.conversation
         else {
             return;
         };
@@ -140,10 +130,7 @@ impl Daemon {
         }
         let left = ADMIN_REFUSE_DELAY.saturating_sub(now.saturating_duration_since(heard));
         if !left.is_zero() {
-            return out.push(Effect::Arm {
-                timer: Timer::AdminRefuse(worker),
-                after: left,
-            });
+            return out.push(Effect::Arm { timer: Timer::AdminRefuse(worker), after: left });
         }
         self.fail_conversation(ErrorKind::Auth, AUTH_FAILED.into(), out);
     }

@@ -184,9 +184,8 @@ pub struct Route {
 
 impl Route {
     fn rows(&self) -> (Vec<String>, Option<usize>) {
-        let rows = std::iter::once(default().to_string())
-            .chain(self.outputs.iter().cloned())
-            .collect();
+        let rows =
+            std::iter::once(default().to_string()).chain(self.outputs.iter().cloned()).collect();
         (rows, Some(self.picked.map_or(0, |i| i + 1)))
     }
 
@@ -212,9 +211,8 @@ pub struct Column {
 impl Column {
     fn new(l: &Line) -> Column {
         let count = if l.boost { BOOST_STEPS } else { STEPS };
-        let mut volume = TrackBar::new(l.volume, count)
-            .paged(12, 10)
-            .boosted(l.boost.then_some(STEPS - 1));
+        let mut volume =
+            TrackBar::new(l.volume, count).paged(12, 10).boosted(l.boost.then_some(STEPS - 1));
         volume.enabled = l.live;
         let mut balance =
             TrackBar::new(l.balance.unwrap_or(BALANCE_CENTRE), BALANCE_STEPS).paged(5, 10);
@@ -477,11 +475,7 @@ impl Dims {
 
     /// A column's width, with its slot.
     fn extent(&self, c: &Column) -> i32 {
-        if is_device(c) {
-            self.device_w
-        } else {
-            self.col_w
-        }
+        if is_device(c) { self.device_w } else { self.col_w }
     }
 }
 
@@ -521,11 +515,7 @@ fn column_layout(
         return glass_column_layout(col, text, px, cm, d, (x, y), track_h, h, body);
     }
     let device = is_device(col);
-    let (w, mid) = if device {
-        (d.device_w, d.device_mid)
-    } else {
-        (d.col_w - SLOT, d.mid)
-    };
+    let (w, mid) = if device { (d.device_w, d.device_mid) } else { (d.col_w - SLOT, d.mid) };
     let label_w = w - 2 * d.pad;
     let check_y = y + d.track_y + track_h + d.check_gap;
     let check_w = text.measure(&col.check.label(), false, px);
@@ -579,11 +569,7 @@ fn column_layout(
 
 /// Greyed while the line is muted or has no device.
 fn column_meter(col: &Column, cl: &ColumnLayout, level: f64) -> PeakMeter {
-    PeakMeter {
-        level,
-        hold: None,
-        enabled: col.live && !(cl.button && col.checked),
-    }
+    PeakMeter { level, hold: None, enabled: col.live && !(cl.button && col.checked) }
 }
 
 /// The edge the host loads a Glass column's icon at.
@@ -600,10 +586,7 @@ pub fn speaker_px(u: TextUnits) -> i32 {
 fn speakers(x: i32, y: i32, w: i32, k: i32) -> [Rect; 2] {
     let (edge, gap) = (k * SPEAKER, k * SPEAKER_GAP);
     let y = y + k * SPEAKER_Y;
-    [
-        Rect::new(x - gap - edge, y, edge, edge),
-        Rect::new(x + w + gap, y, edge, edge),
-    ]
+    [Rect::new(x - gap - edge, y, edge, edge), Rect::new(x + w + gap, y, edge, edge)]
 }
 
 /// [`column_layout`] under Glass.
@@ -758,14 +741,7 @@ pub fn layout(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect) -> Layo
     let title_line = (columns.iter().flatten())
         .find(|cl| cl.underline.is_none())
         .filter(|_| !d.glass)
-        .map(|cl| {
-            Rect::new(
-                cl.title.x,
-                body.y + d.underline_y,
-                body.right() - cl.title.x,
-                2,
-            )
-        });
+        .map(|cl| Rect::new(cl.title.x, body.y + d.underline_y, body.right() - cl.title.x, 2));
     let advanced = match columns.first() {
         Some(Some(cl)) if m.advanced => Some(Rect::new(
             match d.glass {
@@ -786,12 +762,7 @@ pub fn layout(m: &Mixer, theme: &Theme, text: &TextRenderer, body: Rect) -> Layo
         body,
         columns,
         beyond,
-        view: Rect::new(
-            body.x,
-            body.y,
-            (right + d.inset - body.x).min(body.width),
-            h,
-        ),
+        view: Rect::new(body.x, body.y, (right + d.inset - body.x).min(body.width), h),
         title_line,
         advanced,
         shown,
@@ -833,25 +804,13 @@ fn groups(
                 text.measure(&title, false, px),
                 d.row_h,
             );
-            Group {
-                frame,
-                label,
-                title,
-            }
+            Group { frame, label, title }
         })
         .collect()
 }
 
 fn bar_parts(m: &Mixer, lay: &Layout, bar: Rect) -> ScrollParts {
-    scrollbar_parts(
-        bar,
-        1,
-        m.first,
-        lay.shown,
-        m.columns.len(),
-        true,
-        lay.bar_thumb_min,
-    )
+    scrollbar_parts(bar, 1, m.first, lay.shown, m.columns.len(), true, lay.bar_thumb_min)
 }
 
 pub fn hit(m: &Mixer, lay: &Layout, x: i32, y: i32) -> Hit {
@@ -907,10 +866,7 @@ pub fn hit(m: &Mixer, lay: &Layout, x: i32, y: i32) -> Hit {
 pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: &Layout) {
     m.hover.styled.set(theme.look.lights_pointer());
     let text = text.dialog(DialogFont::ShellDlg);
-    let p = &Paint {
-        s: 1,
-        ..theme.paint()
-    };
+    let p = &Paint { s: 1, ..theme.paint() };
     let cs = p.cs;
     let px = theme.fonts.size_px;
     let b = lay.body;
@@ -944,18 +900,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, m: &Mixer, lay: 
     if let Some(r) = lay.advanced {
         let live = m.first_live();
         let focus = m.cues && m.focus == Focus::Advanced;
-        draw_button(
-            c,
-            text,
-            p,
-            r,
-            &advanced(),
-            false,
-            m.ptr.of(Part::Advanced),
-            live,
-            focus,
-            px,
-        );
+        draw_button(c, text, p, r, &advanced(), false, m.ptr.of(Part::Advanced), live, focus, px);
     }
     if let Some(bar) = lay.bar {
         let lit = match m.ptr.lit() {
@@ -992,21 +937,11 @@ impl Layout {
 }
 
 fn balance_ring(t: &trackbar::Layout) -> Rect {
-    Rect::new(
-        t.channel.x - 8,
-        t.bounds.y - 2,
-        t.channel.width + 16,
-        t.bounds.height + 2,
-    )
+    Rect::new(t.channel.x - 8, t.bounds.y - 2, t.channel.width + 16, t.bounds.height + 2)
 }
 
 fn volume_ring(t: &trackbar::Layout) -> Rect {
-    Rect::new(
-        t.bounds.x - 5,
-        t.channel.y - 8,
-        t.bounds.width + 14,
-        t.channel.height + 16,
-    )
+    Rect::new(t.bounds.x - 5, t.channel.y - 8, t.bounds.width + 14, t.channel.height + 16)
 }
 
 fn check_ring(label: Rect) -> Rect {
@@ -1102,10 +1037,7 @@ fn draw_column(
     }
     // An `&` in a program's name is no access key.
     let (lines, align) = match cl.icon {
-        Some(_) => (
-            title_lines(text, &col.title, cl.title.width, px).0,
-            Align::Center,
-        ),
+        Some(_) => (title_lines(text, &col.title, cl.title.width, px).0, Align::Center),
         None => (
             vec![row.unwrap_or_else(|| text.ellipsize(&col.title, cl.title.width, false, px))],
             Align::Left,
@@ -1114,12 +1046,7 @@ fn draw_column(
     let row_h = cl.title.height / if cl.icon.is_some() { 2 } else { 1 };
     let top = cl.icon.map_or(cl.rect.y, |r| r.bottom());
     for (n, line) in lines.iter().enumerate() {
-        let row = Rect::new(
-            cl.title.x,
-            cl.title.y + n as i32 * row_h,
-            cl.title.width,
-            row_h,
-        );
+        let row = Rect::new(cl.title.x, cl.title.y + n as i32 * row_h, cl.title.width, row_h);
         let title_r = text.line_box(row, false, px);
         let room = Rect::new(title_r.x, top, title_r.width, title_r.bottom() - top);
         let text = text.pinned(line.lang);
@@ -1216,10 +1143,7 @@ fn draw_column(
             m.focus == Focus::Output(i),
             m.cues,
             Caret::default(),
-            ComboLit {
-                frame: lit,
-                drop: lit,
-            },
+            ComboLit { frame: lit, drop: lit },
             px,
         );
     }
@@ -1257,10 +1181,7 @@ impl Mixer {
         let d = Dims::new(theme);
         let device = self.columns.first().is_some_and(is_device);
         let others = self.columns.len() - usize::from(device);
-        (
-            width(device, others, &d),
-            d.body_h + d.below(self.advanced, has_outputs(self)),
-        )
+        (width(device, others, &d), d.body_h + d.below(self.advanced, has_outputs(self)))
     }
 
     /// With the volume trackbars at their shortest; a shorter body scrolls down.
@@ -1426,10 +1347,8 @@ impl Mixer {
             return ev;
         }
         let part = self.part_at(lay, x, y);
-        let sticky = matches!(
-            part,
-            Some(Part::Volume(_) | Part::Balance(_) | Part::Bar(ScrollHit::Thumb))
-        );
+        let sticky =
+            matches!(part, Some(Part::Volume(_) | Part::Balance(_) | Part::Bar(ScrollHit::Thumb)));
         let changed = self.ptr.press(part, sticky);
         match hit(self, lay, x, y) {
             Hit::Balance(i, h) if self.columns[i].balance.enabled => {
@@ -1604,13 +1523,7 @@ impl Mixer {
             let bal = trackbar::access(&col.balance, &cl.balance, tree, g, "balance");
             let vol = trackbar::access(&col.volume, &cl.volume, tree, g, "volume");
             let sliders = [
-                (
-                    bal,
-                    "balance-label",
-                    cl.balance_label,
-                    balance(),
-                    col.balance.enabled,
-                ),
+                (bal, "balance-label", cl.balance_label, balance(), col.balance.enabled),
                 (vol, "volume-label", cl.volume_label, volume(), col.live),
             ];
             for (slider, key, r, name, live) in sliders {
@@ -1630,11 +1543,7 @@ impl Mixer {
                 let m = column_meter(col, cl, level);
                 peakmeter::access(&m, &peakmeter::layout(r), tree, g);
             }
-            let role = if cl.button {
-                Role::Button
-            } else {
-                Role::CheckBox
-            };
+            let role = if cl.button { Role::Button } else { Role::CheckBox };
             let check = tree.push(
                 g,
                 "check",
@@ -1661,11 +1570,7 @@ impl Mixer {
         }
         if let Some(r) = lay.advanced {
             let live = self.first_live();
-            let b = tree.push(
-                parent,
-                "advanced",
-                access::button(r, &advanced(), live, false),
-            );
+            let b = tree.push(parent, "advanced", access::button(r, &advanced(), live, false));
             if self.focus == Focus::Advanced {
                 focus = b;
             }
@@ -1734,10 +1639,7 @@ impl Strip for Mixer {
                 })
             })
             .collect();
-        Layout {
-            columns,
-            ..lay.clone()
-        }
+        Layout { columns, ..lay.clone() }
     }
 
     fn part_at(&self, lay: &Layout, x: i32, y: i32) -> Option<Part> {
@@ -1819,9 +1721,7 @@ impl Strip for Mixer {
 /// `b` is -1 to 1.
 pub fn balance_pos(b: f64) -> usize {
     let half = BALANCE_CENTRE as f64;
-    (half + b * half)
-        .round()
-        .clamp(0.0, (BALANCE_STEPS - 1) as f64) as usize
+    (half + b * half).round().clamp(0.0, (BALANCE_STEPS - 1) as f64) as usize
 }
 
 /// -1 to 1.

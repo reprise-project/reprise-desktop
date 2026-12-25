@@ -51,11 +51,7 @@ pub fn read_installed(dirs: &[PathBuf], app_dirs: &[PathBuf]) -> Vec<Installed> 
     (providers.into_iter())
         .filter_map(|provider| {
             let e = (apps.iter()).find(|a| a.shown && a.id == provider.desktop_id)?;
-            Some(Installed {
-                name: e.name.clone(),
-                icon: e.icon.clone(),
-                provider,
-            })
+            Some(Installed { name: e.name.clone(), icon: e.icon.clone(), provider })
         })
         .collect()
 }
@@ -87,12 +83,7 @@ pub fn write(rows: &[Row], s: &mut Settings) -> bool {
         .chain(s.launcher_providers.iter().filter(|id| !shown(id)).cloned())
         .collect();
     let off: Vec<String> = (rows.iter().filter(|r| !r.on).map(|r| r.id.clone()))
-        .chain(
-            s.launcher_providers_off
-                .iter()
-                .filter(|id| !shown(id))
-                .cloned(),
-        )
+        .chain(s.launcher_providers_off.iter().filter(|id| !shown(id)).cloned())
         .collect();
     let changed = order != s.launcher_providers || off != s.launcher_providers_off;
     s.launcher_providers = order;
@@ -120,9 +111,7 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, pick: Option<usize>) -> bool 
         return false;
     };
     let items: Vec<String> = match rows {
-        Some([]) => vec![tr!(
-            "providerpage-no-installed-program-offers-search-results"
-        )],
+        Some([]) => vec![tr!("providerpage-no-installed-program-offers-search-results")],
         Some(rows) => rows.iter().map(|r| r.name.clone()).collect(),
         None => vec![tr!("providerpage-loading")],
     };
@@ -152,10 +141,7 @@ pub fn fill(form: &mut Form, rows: Option<&[Row]>, pick: Option<usize>) -> bool 
 }
 
 fn lit(form: &Form, id: &str) -> bool {
-    matches!(
-        form.item(id).map(|i| &i.control),
-        Some(Control::Button { enabled: true, .. })
-    )
+    matches!(form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
 }
 
 /// The picked row, and whether a tick changed.
@@ -312,10 +298,7 @@ mod tests {
     #[test]
     fn rows_come_by_name_ticked_unless_off_by_default() {
         let rows = rows(&all(), &Settings::default());
-        assert_eq!(
-            summary(&rows),
-            [("Calculator", true), ("Files", true), ("Web", false)]
-        );
+        assert_eq!(summary(&rows), [("Calculator", true), ("Files", true), ("Web", false)]);
     }
 
     #[test]
@@ -332,12 +315,7 @@ mod tests {
         assert!(write(&r, &mut s));
         assert_eq!(
             s.launcher_providers,
-            [
-                "web.desktop",
-                "files.desktop",
-                "calc.desktop",
-                "gone.desktop"
-            ]
+            ["web.desktop", "files.desktop", "calc.desktop", "gone.desktop"]
         );
         assert_eq!(s.launcher_providers_off, ["files.desktop", "gone.desktop"]);
         assert_eq!(
@@ -374,10 +352,7 @@ mod tests {
         let pair = |n: &str, h| (n.to_string(), h);
         let off = Settings::default();
         assert_eq!(held(&off), [pair("Calculator", false), pair("Files", true)]);
-        let on = Settings {
-            launcher_contents: true,
-            ..Settings::default()
-        };
+        let on = Settings { launcher_contents: true, ..Settings::default() };
         assert_eq!(held(&on), [pair("Calculator", false), pair("Files", false)]);
         let mut f = search(Area::MIN);
         fill(&mut f, Some(&rows(&[files, calc], &off)), None);

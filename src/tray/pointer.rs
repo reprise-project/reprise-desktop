@@ -59,10 +59,7 @@ pub(crate) fn bar_cell(shown: Rect, r: Rect) -> Rect {
 /// A press on tray cell `index` of `bar`: a left press on an item, in the row or the open run,
 /// holds it for [`super::drag`], which activates it on the release; any other press acts at once.
 pub fn press(state: &mut State, bar: TreeId, index: usize, button: u32) {
-    let item = matches!(
-        cell_at(state, bar, index),
-        Some(Cell::Item(_) | Cell::Hidden(_))
-    );
+    let item = matches!(cell_at(state, bar, index), Some(Cell::Item(_) | Cell::Hidden(_)));
     if button == BTN_LEFT && item {
         crate::notifycenter::close(state);
         let row = row(state, bar);
@@ -99,11 +96,7 @@ pub(super) fn click(state: &mut State, bar: TreeId, index: usize, button: u32) {
         return;
     }
     crate::notifycenter::close(state);
-    let Some(id) = state
-        .tray
-        .as_ref()
-        .and_then(|t| t.item_at(&row, index))
-        .map(|i| i.id.clone())
+    let Some(id) = state.tray.as_ref().and_then(|t| t.item_at(&row, index)).map(|i| i.id.clone())
     else {
         return;
     };
@@ -135,28 +128,19 @@ pub fn click_item(
         false => button,
     };
     let by_key = state.key_input.last_key_input;
-    let Some(command) = click_command(id.clone(), at, button, has_menu, by_key, || {
-        state.new_activation_token()
-    }) else {
+    let Some(command) =
+        click_command(id.clone(), at, button, has_menu, by_key, || state.new_activation_token())
+    else {
         return;
     };
     if let Some(tray) = state.tray.as_mut() {
-        let clicked = Some(Clicked {
-            id,
-            output,
-            icon,
-            at,
-            inputs: state.turns.inputs(),
-        });
+        let clicked = Some(Clicked { id, output, icon, at, inputs: state.turns.inputs() });
         match &command {
             TrayCommand::GetLayout { .. } => {
                 tray.pending_menu = clicked;
                 tray.submenus.clear();
             }
-            TrayCommand::Click {
-                kind: ClickKind::Activate,
-                ..
-            } => tray.activated = clicked,
+            TrayCommand::Click { kind: ClickKind::Activate, .. } => tray.activated = clicked,
             _ => {}
         }
     }
@@ -192,14 +176,7 @@ pub(super) fn click_command(
         _ => return None,
     };
     let token = (kind != ClickKind::ContextMenu).then(mint);
-    Some(TrayCommand::Click {
-        id,
-        x,
-        y,
-        kind,
-        token,
-        by_key,
-    })
+    Some(TrayCommand::Click { id, x, y, kind, token, by_key })
 }
 
 /// `discrete` and `continuous` are the axis event's ([`reprisekit::pointer::WheelCarry::notches`]).
@@ -262,10 +239,7 @@ impl State {
             return true;
         }
         let (on_bar, in_flyout) = match hit {
-            Hit::Taskbar {
-                bar,
-                hit: TaskbarHit::Tray(i),
-            } => (Some((bar, i)), None),
+            Hit::Taskbar { bar, hit: TaskbarHit::Tray(i) } => (Some((bar, i)), None),
             Hit::TrayFlyout { cell } => (None, Some(cell)),
             _ => {
                 wheel_left(self);
@@ -295,17 +269,6 @@ pub fn scroll_item(state: &mut State, id: String, delta: i32, horizontal: bool) 
     if delta == 0 {
         return;
     }
-    let orientation = if horizontal {
-        Orientation::Horizontal
-    } else {
-        Orientation::Vertical
-    };
-    send(
-        state,
-        TrayCommand::Scroll {
-            id,
-            delta,
-            orientation,
-        },
-    );
+    let orientation = if horizontal { Orientation::Horizontal } else { Orientation::Vertical };
+    send(state, TrayCommand::Scroll { id, delta, orientation });
 }

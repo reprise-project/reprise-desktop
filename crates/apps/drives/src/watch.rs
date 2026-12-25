@@ -126,9 +126,8 @@ impl Calls {
     /// False when no answer will come.
     pub fn unmount(&self, at: PathBuf, force: bool) -> bool {
         let p = self.poster.clone();
-        let ran = std::thread::Builder::new()
-            .name("reprise-drives-unmount".into())
-            .spawn(move || {
+        let ran =
+            std::thread::Builder::new().name("reprise-drives-unmount".into()).spawn(move || {
                 let slow = || p.post(Msg::Slow(Target::Mount(at.clone())));
                 let result = udisks::telling_when_slow(|| netshare::unmount(&at, force), slow);
                 p.post(Msg::Unmounted { at, result });
@@ -199,10 +198,7 @@ fn session_locked(u: &Udisks) -> bool {
 
 pub fn watch(waker: repriseapp::Waker) -> (Receiver<Msg>, Calls) {
     let (poster, rx) = Poster::channel(waker);
-    let calls = Calls {
-        udisks: Udisks::system(),
-        poster: poster.clone(),
-    };
+    let calls = Calls { udisks: Udisks::system(), poster: poster.clone() };
     let shares = poster.clone();
     netshare::follow(move |s| {
         shares.post(Msg::Shares(s.shares));
@@ -237,10 +233,7 @@ mod tests {
     #[test]
     fn a_mount_and_an_unlock_that_cannot_run_still_end() {
         let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
-        let calls = Calls {
-            udisks: None,
-            poster,
-        };
+        let calls = Calls { udisks: None, poster };
         calls.mount("sdc1".into());
         calls.unlock("sdd".into(), Zeroizing::new("secret".into()));
         assert!(matches!(
@@ -269,10 +262,7 @@ mod tests {
         );
         let client = connect(zbus::connection::Builder::address(bus.1.as_str()));
         let (poster, rx) = Poster::channel(repriseapp::Waker::noop());
-        let calls = Calls {
-            udisks: Some(Udisks::on(client)),
-            poster,
-        };
+        let calls = Calls { udisks: Some(Udisks::on(client)), poster };
         assert!(calls.remove(Target::Disk("stick".into())));
         let first = rx.recv_timeout(std::time::Duration::from_secs(60));
         go.send(()).expect("the service waits");

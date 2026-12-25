@@ -239,9 +239,8 @@ pub(crate) mod testfs {
         pub fn over(dir: &Path) -> Option<StoppedMount> {
             use std::os::fd::AsRawFd;
             use std::os::unix::ffi::OsStrExt;
-            let device = (std::fs::OpenOptions::new().read(true).write(true))
-                .open("/dev/fuse")
-                .ok();
+            let device =
+                (std::fs::OpenOptions::new().read(true).write(true)).open("/dev/fuse").ok();
             let target = std::ffi::CString::new(dir.as_os_str().as_bytes()).unwrap();
             let mounted = device.filter(|d| {
                 let options = format!("fd={},rootmode=40000,user_id=0,group_id=0\0", d.as_raw_fd());
@@ -260,10 +259,7 @@ pub(crate) mod testfs {
             if mounted.is_none() {
                 skipped("no FUSE mount here");
             }
-            Some(StoppedMount {
-                dir: target,
-                device: Some(mounted?),
-            })
+            Some(StoppedMount { dir: target, device: Some(mounted?) })
         }
 
         /// Ends its server and keeps the mount: every call at it fails with `ENOTCONN`.
@@ -287,8 +283,7 @@ pub(crate) mod testfs {
         std::thread::spawn(move || {
             let _ = tx.send(f());
         });
-        rx.recv_timeout(std::time::Duration::from_secs(5))
-            .expect("returns without blocking")
+        rx.recv_timeout(std::time::Duration::from_secs(5)).expect("returns without blocking")
     }
 
     /// Whether every sender of `rx` is dropped within `bound`: a job's threads have all returned.
@@ -339,9 +334,7 @@ pub(crate) mod testfs {
         }
 
         pub fn let_go(step: &'static str, path: &Path) {
-            HELD.lock()
-                .unwrap()
-                .retain(|(s, p)| (*s, p.as_path()) != (step, path));
+            HELD.lock().unwrap().retain(|(s, p)| (*s, p.as_path()) != (step, path));
             LET_GO.notify_all();
         }
 
@@ -363,10 +356,7 @@ pub(crate) mod testfs {
         /// Waits until a call is held at `step` on `path`.
         pub fn reached(step: &'static str, path: &Path) {
             let mut reached = REACHED.lock().unwrap();
-            while !reached
-                .iter()
-                .any(|(s, p)| (*s, p.as_path()) == (step, path))
-            {
+            while !reached.iter().any(|(s, p)| (*s, p.as_path()) == (step, path)) {
                 reached = ARRIVED.wait(reached).unwrap();
             }
         }
@@ -375,16 +365,9 @@ pub(crate) mod testfs {
         pub fn reached_soon(step: &'static str, path: &Path) {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
             let mut reached = REACHED.lock().unwrap();
-            while !reached
-                .iter()
-                .any(|(s, p)| (*s, p.as_path()) == (step, path))
-            {
+            while !reached.iter().any(|(s, p)| (*s, p.as_path()) == (step, path)) {
                 let left = until.saturating_duration_since(std::time::Instant::now());
-                assert!(
-                    !left.is_zero(),
-                    "nothing reached {step} on {}",
-                    path.display()
-                );
+                assert!(!left.is_zero(), "nothing reached {step} on {}", path.display());
                 reached = ARRIVED.wait_timeout(reached, left).unwrap().0;
             }
         }

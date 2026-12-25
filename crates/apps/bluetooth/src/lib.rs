@@ -210,12 +210,7 @@ impl BtApp {
         }
         // Properties closes once its device is gone or unpaired, or its adapter went away.
         let live = self.props.as_ref().and_then(|p| {
-            self.snapshot
-                .adapter
-                .as_ref()
-                .and(self.device(&p.path))
-                .filter(|d| d.paired)
-                .cloned()
+            self.snapshot.adapter.as_ref().and(self.device(&p.path)).filter(|d| d.paired).cloned()
         });
         match live {
             Some(d) => {
@@ -232,12 +227,9 @@ impl BtApp {
         }
         let devs = &self.snapshot.devices;
         let lost = self.snapshot.adapter.is_none();
-        self.remove
-            .withdraw(|p| lost || !devs.iter().any(|d| d.path == *p));
-        self.connecting
-            .retain(|p| devs.iter().any(|d| d.path == *p && !d.connected));
-        self.disconnected
-            .retain(|p| devs.iter().any(|d| d.path == *p));
+        self.remove.withdraw(|p| lost || !devs.iter().any(|d| d.path == *p));
+        self.connecting.retain(|p| devs.iter().any(|d| d.path == *p && !d.connected));
+        self.disconnected.retain(|p| devs.iter().any(|d| d.path == *p));
         self.push_state();
     }
 
@@ -346,8 +338,7 @@ impl BtApp {
 
     fn withdraw_orphans(&mut self) {
         let (props, wizard) = (self.props.is_some(), self.wizard.is_some());
-        self.error
-            .withdraw(|w| (w == PROPS && !props) || (w == WIZARD && !wizard));
+        self.error.withdraw(|w| (w == PROPS && !props) || (w == WIZARD && !wizard));
     }
 
     /// Asked for by the bus messages that may show a box: login leaves the icon theme unread.
@@ -371,10 +362,7 @@ impl BtApp {
                 bz::BzMsg::Failed { cmd, body } => self.failed(&cmd, body),
                 bz::BzMsg::Ran { cmd, answer } => self.ran(&cmd, answer),
                 bz::BzMsg::Connected { device, error } => self.connected(device, error),
-                bz::BzMsg::Paired {
-                    device,
-                    connect_error,
-                } => {
+                bz::BzMsg::Paired { device, connect_error } => {
                     let (text, forms) = self.text_forms();
                     if let Some(w) = &mut self.wizard {
                         w.paired(&device, connect_error, &text, &forms);
@@ -397,10 +385,7 @@ impl BtApp {
                 bz::BzMsg::Obex(present) => {
                     self.devices.set_obex(present);
                     if present && repriseconf::current().bluetooth.receive_files {
-                        self.send(bz::Cmd::Receive {
-                            on: true,
-                            asked: false,
-                        });
+                        self.send(bz::Cmd::Receive { on: true, asked: false });
                     }
                 }
                 bz::BzMsg::ReceiveRefused(why) => self.devices.set_refused(why),
@@ -486,10 +471,7 @@ impl BtApp {
                 tray::TrayMsg::AirplaneNote => {}
                 tray::TrayMsg::TogglePower => {
                     if let Some(a) = &self.snapshot.adapter {
-                        self.send(bz::Cmd::SetPowered {
-                            adapter: a.path.clone(),
-                            on: !a.powered,
-                        });
+                        self.send(bz::Cmd::SetPowered { adapter: a.path.clone(), on: !a.powered });
                     }
                 }
             }
@@ -514,10 +496,7 @@ impl BtApp {
 
     fn quit(&mut self) -> Reply {
         self.leave();
-        Reply {
-            quit: true,
-            ..Reply::none()
-        }
+        Reply { quit: true, ..Reply::none() }
     }
 
     /// Hides the sheet if the tray icon can bring it back, else quits.
@@ -572,41 +551,26 @@ impl BtApp {
             if let Err(e) = repriseconf::save_bt_receive_files(o.receive) {
                 log::warn!("could not save Receive files: {e}");
             }
-            self.send(bz::Cmd::Receive {
-                on: o.receive,
-                asked: true,
-            });
+            self.send(bz::Cmd::Receive { on: o.receive, asked: true });
         }
         let Some(a) = &self.snapshot.adapter else {
             return;
         };
         if o.powered != a.powered {
-            self.send(bz::Cmd::SetPowered {
-                adapter: a.path.clone(),
-                on: o.powered,
-            });
+            self.send(bz::Cmd::SetPowered { adapter: a.path.clone(), on: o.powered });
         }
         if o.discoverable != a.discoverable {
-            self.send(bz::Cmd::SetDiscoverable {
-                adapter: a.path.clone(),
-                on: o.discoverable,
-            });
+            self.send(bz::Cmd::SetDiscoverable { adapter: a.path.clone(), on: o.discoverable });
         }
     }
 
     fn apply_change(&mut self, path: &str, c: props::Change) {
         if let Some(alias) = c.alias {
-            self.send(bz::Cmd::SetAlias {
-                device: path.into(),
-                alias,
-            });
+            self.send(bz::Cmd::SetAlias { device: path.into(), alias });
             self.setting.push(path.into());
         }
         if let Some(on) = c.trusted {
-            self.send(bz::Cmd::SetTrusted {
-                device: path.into(),
-                on,
-            });
+            self.send(bz::Cmd::SetTrusted { device: path.into(), on });
             self.setting.push(path.into());
         }
         self.sync_props_busy();
@@ -620,11 +584,7 @@ impl BtApp {
             if let Some(p) = self.props.as_mut().filter(|p| &p.path == device) {
                 p.answered(answer);
             }
-            if self
-                .props
-                .as_ref()
-                .is_some_and(|p| p.leaving && !self.setting.contains(&p.path))
-            {
+            if self.props.as_ref().is_some_and(|p| p.leaving && !self.setting.contains(&p.path)) {
                 self.props = None;
             }
             self.sync_props_busy();
@@ -638,9 +598,7 @@ impl BtApp {
     }
 
     fn ask_remove(&mut self, path: String, ctx: &mut Ctx) {
-        let alias = self
-            .device(&path)
-            .map_or_else(|| path.clone(), |d| d.alias.clone());
+        let alias = self.device(&path).map_or_else(|| path.clone(), |d| d.alias.clone());
         let b = MsgBox::new(
             tr!("remove-title"),
             Fields {
@@ -666,13 +624,7 @@ impl BtApp {
                 && self.devices.sheet.reaches_page(x, y, &ctx.text, px)
         };
         match ev {
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. }) => {
                 if on_list(*x, *y) {
                     let at = metrics.click(*x, *y, *time);
                     return Some(self.devices.list_press(at, cm));
@@ -680,11 +632,9 @@ impl BtApp {
                 self.devices.list_focus = false;
                 None
             }
-            Event::Pointer(PointerInput::Motion { y, .. }) => self
-                .devices
-                .list
-                .drag(list, *y, cm)
-                .then_some(devices::Outcome::Redraw),
+            Event::Pointer(PointerInput::Motion { y, .. }) => {
+                self.devices.list.drag(list, *y, cm).then_some(devices::Outcome::Redraw)
+            }
 
             Event::Pointer(PointerInput::Scroll { x, y, rows }) if on_list(*x, *y) => {
                 let live = self.devices.blank_text().is_none();
@@ -726,9 +676,7 @@ impl BtApp {
                 list.hover(rect, *x, *y, &cm)
             }
             Event::Pointer(PointerInput::Motion { .. } | PointerInput::Leave) => list.leave(),
-            Event::Pointer(PointerInput::Release {
-                button: BTN_LEFT, ..
-            }) => list.release(),
+            Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => list.release(),
             _ => false,
         };
         changed && ctx.styled()
@@ -800,9 +748,7 @@ impl BtApp {
                     w.list.hover(r, *x, *y, &ctx.theme.controls())
                 }
                 Event::Pointer(PointerInput::Motion { .. } | PointerInput::Leave) => w.list.leave(),
-                Event::Pointer(PointerInput::Release {
-                    button: BTN_LEFT, ..
-                }) => w.list.release(),
+                Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => w.list.release(),
                 _ => false,
             };
             changed && ctx.styled()
@@ -846,13 +792,9 @@ impl BtApp {
                 let e = w.page.form.paste(t);
                 w.event(e, &text, &forms)
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                ..
-            }) if searching && w.on_list(x, y) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. })
+                if searching && w.on_list(x, y) =>
+            {
                 let at = ctx.theme.metrics.click(x, y, time);
                 w.list_press(at, &text, &forms, &ctx.theme.controls())
             }
@@ -1020,15 +962,9 @@ impl BtApp {
             pairdlg::Outcome::Answered(a) => {
                 if let Some(d) = self.pair.take()
                     && d.trusts()
-                    && matches!(
-                        a,
-                        bz::Answer::Accept | bz::Answer::Pin(_) | bz::Answer::Passkey(_)
-                    )
+                    && matches!(a, bz::Answer::Accept | bz::Answer::Pin(_) | bz::Answer::Passkey(_))
                 {
-                    self.send(bz::Cmd::SetTrusted {
-                        device: d.req.device,
-                        on: true,
-                    });
+                    self.send(bz::Cmd::SetTrusted { device: d.req.device, on: true });
                 }
                 self.next_pair();
                 Reply::redraw_all()
@@ -1063,10 +999,7 @@ impl BtApp {
                     if self.props.as_ref().is_some_and(|p| p.path == path) {
                         self.props = None;
                     }
-                    self.send(bz::Cmd::Remove {
-                        adapter,
-                        device: path,
-                    });
+                    self.send(bz::Cmd::Remove { adapter, device: path });
                 }
                 Reply::redraw_all()
             }
@@ -1117,11 +1050,7 @@ impl BtApp {
     /// obexd gave up on `transfer`'s offer, or it was answered: its prompt closes, declining.
     fn offer_gone(&mut self, transfer: &str, ctx: &mut Ctx) {
         self.offer_queue.retain(|o| o.transfer != transfer);
-        if self
-            .offer
-            .as_ref()
-            .is_some_and(|(o, _)| o.transfer == transfer)
-        {
+        if self.offer.as_ref().is_some_and(|(o, _)| o.transfer == transfer) {
             self.offer = None;
             self.next_offer(ctx);
         }
@@ -1175,14 +1104,7 @@ impl BtApp {
             },
         );
         let path = path.to_path_buf();
-        self.run.ask(
-            b,
-            Received {
-                path,
-                open,
-                question,
-            },
-        );
+        self.run.ask(b, Received { path, open, question });
     }
 
     fn run_event(&mut self, win: WinId, ev: Event) -> Reply {
@@ -1192,10 +1114,7 @@ impl BtApp {
             Answer::Redraw => Reply::redraw(),
             Answer::Closed(received, Some(0)) => {
                 self.running.push_back(received);
-                Reply {
-                    handoffs: 1,
-                    ..Reply::redraw_all()
-                }
+                Reply { handoffs: 1, ..Reply::redraw_all() }
             }
             Answer::Closed(_, _) => Reply::redraw_all(),
         }
@@ -1347,10 +1266,7 @@ impl App for BtApp {
                     propsheet::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         &p.sheet,
                         true,
                         px,
@@ -1360,17 +1276,7 @@ impl App for BtApp {
             PAIR => {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &self.pair {
-                    form::draw(
-                        c,
-                        &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
-                        &d.form,
-                        true,
-                        px,
-                    );
+                    form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &d.form, true, px);
                 }
             }
             w if self.remove.owns(w) => self.remove.draw(c, &forms, &ctx.text),
@@ -1541,10 +1447,7 @@ mod tests {
         let w = a.wizard.as_mut().unwrap();
         w.page.form.set_check("ready", true);
         w.event(form::Event::Changed("ready"), &text, &forms);
-        assert_eq!(
-            w.event(form::Event::Default, &text, &forms),
-            addwiz::Outcome::StartDiscovery
-        );
+        assert_eq!(w.event(form::Event::Default, &text, &forms), addwiz::Outcome::StartDiscovery);
         let (done, wait) = async_channel::bounded(1);
         a.agent(bz::AgentRequest {
             device: "/a/other".into(),
@@ -1593,11 +1496,7 @@ mod tests {
         let mut a = app();
         a.snapshot_in(snap(true), 0);
         let (d1, w1) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest {
-            device: "/a/cans".into(),
-            ask: Ask::Authorize,
-            done: Some(d1),
-        });
+        a.agent(bz::AgentRequest { device: "/a/cans".into(), ask: Ask::Authorize, done: Some(d1) });
         assert!(a.pair.is_some(), "no wizard: the dialog opens");
         let (d2, _w2) = async_channel::bounded(1);
         a.agent(bz::AgentRequest {
@@ -1610,11 +1509,7 @@ mod tests {
         assert_eq!(shown(&a), Some(Ask::Authorize));
         a.pair_outcome(pairdlg::Outcome::Done);
         assert!(w1.is_closed(), "closed unanswered");
-        assert_eq!(
-            shown(&a),
-            Some(Ask::Confirm(1)),
-            "the queued one opens next"
-        );
+        assert_eq!(shown(&a), Some(Ask::Confirm(1)), "the queued one opens next");
         let now = std::time::Instant::now();
         let f = &a.pair.as_ref().unwrap().form;
         assert!(!f.consent_press(now), "in the same window, it waits again");
@@ -1638,10 +1533,7 @@ mod tests {
             form::Control::Lines(l) => l.join(" "),
             other => panic!("sentence is {other:?}"),
         };
-        assert!(
-            said.contains("Cans") && said.contains("AA:BB:CC:DD:EE:FF"),
-            "{said}"
-        );
+        assert!(said.contains("Cans") && said.contains("AA:BB:CC:DD:EE:FF"), "{said}");
     }
 
     #[test]
@@ -1662,10 +1554,7 @@ mod tests {
             form::Control::Lines(l) => l.clone(),
             other => panic!("sentence is {other:?}"),
         };
-        assert!(
-            lines[0].starts_with("Cans 999999 (AA:BB:CC:DD:EE:FF)"),
-            "{lines:?}"
-        );
+        assert!(lines[0].starts_with("Cans 999999 (AA:BB:CC:DD:EE:FF)"), "{lines:?}");
     }
 
     #[test]
@@ -1703,21 +1592,14 @@ mod tests {
     fn refusing_an_unsolicited_shown_code_cancels_it_then_ends_the_link() {
         for ask in [Ask::ShowPasskey(123_456), Ask::ShowPin("0000".into())] {
             let (mut a, rx) = wired();
-            a.agent(bz::AgentRequest {
-                device: "/a/cans".into(),
-                ask: ask.clone(),
-                done: None,
-            });
+            a.agent(bz::AgentRequest { device: "/a/cans".into(), ask: ask.clone(), done: None });
             let out = a.pair.as_ref().unwrap().close();
             a.pair_outcome(out);
             assert!(a.pair.is_none());
             let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
             assert_eq!(
                 sent,
-                [
-                    bz::Cmd::CancelPair("/a/cans".into()),
-                    bz::Cmd::EndLink("/a/cans".into())
-                ],
+                [bz::Cmd::CancelPair("/a/cans".into()), bz::Cmd::EndLink("/a/cans".into())],
                 "{ask:?}"
             );
         }
@@ -1744,16 +1626,9 @@ mod tests {
         let mut a = app();
         a.snapshot_in(snap(true), 0);
         let (done, _wait) = async_channel::bounded(1);
-        a.agent(bz::AgentRequest {
-            device: "/a/cans".into(),
-            ask: Ask::PinCode,
-            done: Some(done),
-        });
+        a.agent(bz::AgentRequest { device: "/a/cans".into(), ask: Ask::PinCode, done: Some(done) });
         let paste = Event::Pasted("1234".into());
-        assert!(
-            !a.holds_back(PAIR, &Event::Focus(true)),
-            "getting the keyboard starts the wait"
-        );
+        assert!(!a.holds_back(PAIR, &Event::Focus(true)), "getting the keyboard starts the wait");
         assert!(a.holds_back(PAIR, &paste));
         assert!(!a.holds_back(MAIN, &paste));
     }
@@ -1779,10 +1654,7 @@ mod tests {
         a.toggle("/a/cans");
         assert_eq!(connects(&rx), 1, "the second waits on the first");
         a.connected("/a/cans".into(), None);
-        assert!(
-            !a.error.is_shown(),
-            "a Connect that went through shows no box"
-        );
+        assert!(!a.error.is_shown(), "a Connect that went through shows no box");
         a.toggle("/a/cans");
         assert_eq!(connects(&rx), 1, "finished, so the next one is sent");
     }
@@ -1818,10 +1690,7 @@ mod tests {
         a.snapshot_in(snap(true), 0);
         a.toggle("/a/cans");
         a.connected("/a/cans".into(), Some("timed out".into()));
-        assert_eq!(
-            a.error.shown().and_then(|b| b.fields.icon.clone()),
-            Some(error)
-        );
+        assert_eq!(a.error.shown().and_then(|b| b.fields.icon.clone()), Some(error));
     }
 
     #[test]
@@ -1840,18 +1709,11 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         a.bz_rx = Some(rx);
         let snapshot = snap(true);
-        tx.send(bz::BzMsg::Snapshot {
-            snapshot,
-            answered: 0,
-        })
-        .unwrap();
+        tx.send(bz::BzMsg::Snapshot { snapshot, answered: 0 }).unwrap();
         a.event(MAIN, Event::Wake, &mut ctx);
         assert_eq!(reads.load(Ordering::Relaxed), 0);
         tx.send(bz::BzMsg::Failed {
-            cmd: bz::Cmd::SetTrusted {
-                device: "/a/cans".into(),
-                on: true,
-            },
+            cmd: bz::Cmd::SetTrusted { device: "/a/cans".into(), on: true },
             body: "no".into(),
         })
         .unwrap();
@@ -1879,18 +1741,9 @@ mod tests {
         a.snapshot_in(snap(true), 0);
         a.open_props("/a/cans");
         a.open_wizard();
-        let failed = |cmd| bz::BzMsg::Failed {
-            cmd,
-            body: "Not ready".into(),
-        };
-        let alias = bz::Cmd::SetAlias {
-            device: "/a/cans".into(),
-            alias: "Mine".into(),
-        };
-        let power = bz::Cmd::SetPowered {
-            adapter: "/a".into(),
-            on: true,
-        };
+        let failed = |cmd| bz::BzMsg::Failed { cmd, body: "Not ready".into() };
+        let alias = bz::Cmd::SetAlias { device: "/a/cans".into(), alias: "Mine".into() };
+        let power = bz::Cmd::SetPowered { adapter: "/a".into(), on: true };
         let search = || bz::Cmd::StartDiscovery("/a".into());
         bus_says(&mut a, [failed(alias), failed(search()), failed(power)]);
         a.connected("/a/cans".into(), Some("timed out".into()));
@@ -1917,19 +1770,11 @@ mod tests {
         sheet.key(form::Key::Edit(EditKey::SelectAll), None);
         sheet.key(form::Key::Edit(EditKey::Paste), None);
         a.event(PROPS, Event::Pasted("Mine".into()), ctx);
-        bz::Cmd::SetAlias {
-            device: "/a/cans".into(),
-            alias: "Mine".into(),
-        }
+        bz::Cmd::SetAlias { device: "/a/cans".into(), alias: "Mine".into() }
     }
 
     fn sheet_button_enabled(a: &BtApp, id: &str) -> bool {
-        match a
-            .props
-            .as_ref()
-            .and_then(|p| p.sheet.open().item(id))
-            .map(|i| &i.control)
-        {
+        match a.props.as_ref().and_then(|p| p.sheet.open().item(id)).map(|i| &i.control) {
             Some(form::Control::Button { enabled, .. }) => *enabled,
             other => panic!("{id} is {other:?}"),
         }
@@ -1958,20 +1803,14 @@ mod tests {
         a.open_props("/a/cans");
         let alias = rename_to_mine(&mut a, &mut ctx);
         a.event(PROPS, key(keysym::RETURN, false), &mut ctx);
-        let failed = bz::BzMsg::Failed {
-            cmd: alias.clone(),
-            body: "I/O error: timed out".into(),
-        };
+        let failed = bz::BzMsg::Failed { cmd: alias.clone(), body: "I/O error: timed out".into() };
         bus_says(&mut a, [failed, ran(alias, 1)]);
 
         let p = a.props.as_ref().expect("the sheet stays");
         assert_eq!(p.sheet.open().edit_text(props::NAME), "Mine");
         assert_eq!(p.window_title(), "Cans Properties");
         assert_eq!(a.error.win().and_then(|w| a.parent(w)), Some(PROPS));
-        assert!(
-            sheet_button_enabled(&a, propsheet::APPLY),
-            "the rename can be sent again"
-        );
+        assert!(sheet_button_enabled(&a, propsheet::APPLY), "the rename can be sent again");
         assert!(sheet_button_enabled(&a, propsheet::OK));
     }
 
@@ -2003,30 +1842,18 @@ mod tests {
         let alias = rename_to_mine(&mut a, &mut ctx);
         a.event(PROPS, key(u32::from(b'a'), true), &mut ctx);
         assert_eq!(rx.try_recv().ok(), Some(alias.clone()));
-        assert!(
-            !sheet_button_enabled(&a, propsheet::OK),
-            "OK greys while the rename waits"
-        );
+        assert!(!sheet_button_enabled(&a, propsheet::OK), "OK greys while the rename waits");
         assert!(!sheet_button_enabled(&a, propsheet::APPLY));
         let p = a.props.as_mut().unwrap();
         assert_eq!(p.event(propsheet::Event::Ok), props::Outcome::None);
 
         bus_says(&mut a, [ran(alias, 1)]);
-        assert!(
-            sheet_button_enabled(&a, propsheet::OK),
-            "OK is back once BlueZ answers"
-        );
-        assert!(
-            !sheet_button_enabled(&a, propsheet::APPLY),
-            "nothing left to apply"
-        );
+        assert!(sheet_button_enabled(&a, propsheet::OK), "OK is back once BlueZ answers");
+        assert!(!sheet_button_enabled(&a, propsheet::APPLY), "nothing left to apply");
     }
 
     fn props_title(a: &BtApp) -> Option<String> {
-        a.children()
-            .into_iter()
-            .find(|c| c.id == PROPS)
-            .map(|c| c.title)
+        a.children().into_iter().find(|c| c.id == PROPS).map(|c| c.title)
     }
 
     fn cans_as(alias: &str, trusted: bool, battery: u8, answered: u64) -> bz::BzMsg {
@@ -2034,10 +1861,7 @@ mod tests {
         s.devices[0].alias = alias.into();
         s.devices[0].trusted = trusted;
         s.devices[0].battery = Some(battery);
-        bz::BzMsg::Snapshot {
-            snapshot: s,
-            answered,
-        }
+        bz::BzMsg::Snapshot { snapshot: s, answered }
     }
 
     #[test]
@@ -2074,10 +1898,7 @@ mod tests {
             let alias = rename_to_mine(&mut a, &mut ctx);
             a.event(PROPS, key(u32::from(b'm'), true), &mut ctx);
             a.event(PROPS, key(u32::from(b'a'), true), &mut ctx);
-            let trust = bz::Cmd::SetTrusted {
-                device: "/a/cans".into(),
-                on: true,
-            };
+            let trust = bz::Cmd::SetTrusted { device: "/a/cans".into(), on: true };
             let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
             assert_eq!(sent, [alias.clone(), trust.clone()]);
 
@@ -2090,16 +1911,8 @@ mod tests {
                 bus_says(&mut a, [stale]);
             }
             let page = a.props.as_ref().unwrap().sheet.open();
-            assert_eq!(
-                page.edit_text(props::NAME),
-                "Mine",
-                "in one wake: {in_one_wake}"
-            );
-            assert_eq!(
-                page.checked(props::AUTO),
-                Some(true),
-                "in one wake: {in_one_wake}"
-            );
+            assert_eq!(page.edit_text(props::NAME), "Mine", "in one wake: {in_one_wake}");
+            assert_eq!(page.checked(props::AUTO), Some(true), "in one wake: {in_one_wake}");
             assert!(!sheet_button_enabled(&a, propsheet::APPLY));
 
             bus_says(&mut a, [cans_as("Other", false, 70, 2)]);
@@ -2117,10 +1930,7 @@ mod tests {
         let alias = rename_to_mine(&mut a, &mut ctx);
         a.event(PROPS, key(u32::from(b'm'), true), &mut ctx);
         a.event(PROPS, key(u32::from(b'a'), true), &mut ctx);
-        let trust = bz::Cmd::SetTrusted {
-            device: "/a/cans".into(),
-            on: true,
-        };
+        let trust = bz::Cmd::SetTrusted { device: "/a/cans".into(), on: true };
         let sent: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
         assert_eq!(sent, [alias.clone(), trust.clone()]);
 
@@ -2133,17 +1943,11 @@ mod tests {
             cmd: cmd.clone(),
             body: "I/O error: timed out".into(),
         };
-        bus_says(
-            &mut a,
-            [failed(&alias), ran(alias, 1), failed(&trust), ran(trust, 2)],
-        );
+        bus_says(&mut a, [failed(&alias), ran(alias, 1), failed(&trust), ran(trust, 2)]);
         let page = a.props.as_ref().unwrap().sheet.open();
         assert_eq!(page.edit_text(props::NAME), "Mine");
         assert_eq!(page.checked(props::AUTO), Some(true));
-        assert!(
-            sheet_button_enabled(&a, propsheet::APPLY),
-            "the change can be sent again"
-        );
+        assert!(sheet_button_enabled(&a, propsheet::APPLY), "the change can be sent again");
     }
 
     #[test]
@@ -2165,10 +1969,7 @@ mod tests {
             }
         }
         a.event(repriseapp::MAIN, key(keysym::DELETE, false), &mut ctx);
-        assert!(
-            !a.remove.is_empty(),
-            "a bare Delete asks to remove the device"
-        );
+        assert!(!a.remove.is_empty(), "a bare Delete asks to remove the device");
     }
 
     #[test]
@@ -2224,11 +2025,7 @@ mod tests {
         let _wait = confirm(&mut a);
         accept(&mut a, false);
         assert!(a.pair.is_none());
-        assert_eq!(
-            trusted(&rx),
-            0,
-            "nobody here started it: paired, not trusted"
-        );
+        assert_eq!(trusted(&rx), 0, "nobody here started it: paired, not trusted");
 
         let _wait = confirm(&mut a);
         accept(&mut a, true);
@@ -2267,14 +2064,8 @@ mod tests {
             .expect("20 devices overflow the list");
         let (x, y) = (sb.x + 8, sb.y + 2);
         let ptr = |e| Event::Pointer(e);
-        assert!(
-            a.main_event(ptr(PointerInput::Motion { x, y }), &mut ctx)
-                .redraw
-        );
-        assert!(matches!(
-            a.devices.list.bar_lit(),
-            Some((_, Interaction::Hot))
-        ));
+        assert!(a.main_event(ptr(PointerInput::Motion { x, y }), &mut ctx).redraw);
+        assert!(matches!(a.devices.list.bar_lit(), Some((_, Interaction::Hot))));
         let press = PointerInput::Press {
             x,
             y,
@@ -2283,22 +2074,12 @@ mod tests {
             mods: repriseapp::Mods::default(),
         };
         a.main_event(ptr(press), &mut ctx);
-        assert!(matches!(
-            a.devices.list.bar_lit(),
-            Some((_, Interaction::Pressed))
-        ));
-        let release = PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: repriseapp::Mods::default(),
-        };
+        assert!(matches!(a.devices.list.bar_lit(), Some((_, Interaction::Pressed))));
+        let release =
+            PointerInput::Release { x, y, button: BTN_LEFT, mods: repriseapp::Mods::default() };
         assert!(a.main_event(ptr(release), &mut ctx).redraw, "held to hot");
         let (ox, oy) = (devices::LIST.x + 20, devices::LIST.y + 20);
-        assert!(
-            a.main_event(ptr(PointerInput::Motion { x: ox, y: oy }), &mut ctx)
-                .redraw
-        );
+        assert!(a.main_event(ptr(PointerInput::Motion { x: ox, y: oy }), &mut ctx).redraw);
         assert_eq!(a.devices.list.bar_lit(), None, "moved off the bar");
         a.main_event(ptr(PointerInput::Motion { x, y }), &mut ctx);
         assert!(a.main_event(ptr(PointerInput::Leave), &mut ctx).redraw);
@@ -2324,10 +2105,7 @@ mod tests {
         let (x, y) = (sb.x + 8, sb.y + 2);
         let ptr = |e| Event::Pointer(e);
         let lit = |a: &BtApp| a.wizard.as_ref().unwrap().list.bar_lit();
-        assert!(
-            a.wizard_event(ptr(PointerInput::Motion { x, y }), &ctx)
-                .redraw
-        );
+        assert!(a.wizard_event(ptr(PointerInput::Motion { x, y }), &ctx).redraw);
         assert!(lit(&a).is_some());
         let press = PointerInput::Press {
             x,
@@ -2337,12 +2115,8 @@ mod tests {
             mods: repriseapp::Mods::default(),
         };
         a.wizard_event(ptr(press), &ctx);
-        let release = PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: repriseapp::Mods::default(),
-        };
+        let release =
+            PointerInput::Release { x, y, button: BTN_LEFT, mods: repriseapp::Mods::default() };
         assert!(a.wizard_event(ptr(release), &ctx).redraw);
         assert!(a.wizard_event(ptr(PointerInput::Leave), &ctx).redraw);
         assert_eq!(lit(&a), None, "nothing stays lit");
@@ -2361,10 +2135,7 @@ mod tests {
             Event::Key(KeyInput {
                 sym: u32::from(ch),
                 utf8: None,
-                mods: repriseapp::Mods {
-                    ctrl: true,
-                    ..Default::default()
-                },
+                mods: repriseapp::Mods { ctrl: true, ..Default::default() },
                 edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
             })
         };
@@ -2422,26 +2193,14 @@ mod tests {
         ctx.size = (devices::CLIENT.0, 150);
         a.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         let px = ctx.theme.fonts.size_px;
-        let bar = a
-            .devices
-            .sheet
-            .layout(&ctx.text, px)
-            .bar
-            .expect("the page scrolls");
-        let wheel = PointerInput::Scroll {
-            x: bar.x + 2,
-            y: bar.y + bar.height / 2,
-            rows: 3,
-        };
+        let bar = a.devices.sheet.layout(&ctx.text, px).bar.expect("the page scrolls");
+        let wheel = PointerInput::Scroll { x: bar.x + 2, y: bar.y + bar.height / 2, rows: 3 };
         a.event(MAIN, Event::Pointer(wheel), &mut ctx);
         let (_, dy) = a.devices.sheet.page_offset();
         assert!(dy < 0, "the page scrolled");
         assert_eq!(a.devices.list_rect().y, devices::LIST.y + dy);
         let clip = a.devices.sheet.page_clip(&ctx.text, px).unwrap();
-        assert!(
-            a.devices.list_rect().y < clip.y,
-            "the list runs above the page"
-        );
+        assert!(a.devices.list_rect().y < clip.y, "the list runs above the page");
 
         let draw = |a: &mut BtApp| {
             let mut c = Canvas::new(ctx.size.0 as u32, ctx.size.1 as u32);
@@ -2450,9 +2209,7 @@ mod tests {
         };
         let first = draw(&mut a);
         let list = a.devices.list_rect();
-        a.devices
-            .list
-            .scroll(2, list, reprisekit::theme::TextUnits::ONE);
+        a.devices.list.scroll(2, list, reprisekit::theme::TextUnits::ONE);
         let scrolled = draw(&mut a);
         let outside = |x: i32, y: i32| !clip.contains(x, y);
         let (w, h) = (ctx.size.0, ctx.size.1);
@@ -2494,25 +2251,12 @@ mod tests {
         a.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
         let px = ctx.forms().fonts.size_px;
         let lay = a.devices.sheet.layout(&ctx.text, px);
-        assert_eq!(
-            lay.page.bottom(),
-            ctx.size.1 - u.len(36),
-            "the page is cut short"
-        );
+        assert_eq!(lay.page.bottom(), ctx.size.1 - u.len(36), "the page is cut short");
         assert_eq!(lay.bar, None, "the Devices page does not scroll");
         let page = &a.devices.sheet.pages[devices::TAB_DEVICES];
-        for id in [
-            devices::ADD,
-            devices::REMOVE,
-            devices::CONNECT,
-            devices::PROPS,
-        ] {
+        for id in [devices::ADD, devices::REMOVE, devices::CONNECT, devices::PROPS] {
             let r = page.rect(id).unwrap();
-            assert!(
-                r.bottom() <= lay.page.bottom() - 2,
-                "{id} {r:?} on {:?}",
-                lay.page
-            );
+            assert!(r.bottom() <= lay.page.bottom() - 2, "{id} {r:?} on {:?}", lay.page);
         }
         let list = a.devices.list_rect();
         assert!(list.y > lay.page.y && list.bottom() < page.rect(devices::ADD).unwrap().y);
@@ -2591,14 +2335,8 @@ mod tests {
 
     fn holding_tray(
         a: &mut BtApp,
-    ) -> (
-        reprisebus::instance::Handoff,
-        std::sync::mpsc::Sender<reprisetray::Msg>,
-    ) {
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: false,
-        };
+    ) -> (reprisebus::instance::Handoff, std::sync::mpsc::Sender<reprisetray::Msg>) {
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         a.tray = Some(reprisetray::TrayHandle::holding(handoff.clone()));
         a.msgs = Some(rx);
@@ -2621,10 +2359,7 @@ mod tests {
         Event::Key(KeyInput {
             sym,
             utf8: None,
-            mods: repriseapp::Mods {
-                alt,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { alt, ..Default::default() },
             edit: alt.then(|| EditKey::Insert(char::from_u32(sym).unwrap_or('?').to_string())),
         })
     }
@@ -2636,25 +2371,13 @@ mod tests {
         a.snapshot_in(snap(true), 0);
         a.open_props("/a/cans");
         a.open_wizard();
-        a.agent(bz::AgentRequest {
-            device: "/a/other".into(),
-            ask: Ask::Authorize,
-            done: None,
-        });
+        a.agent(bz::AgentRequest { device: "/a/other".into(), ask: Ask::Authorize, done: None });
         let (o, _wait) = offer("/t/0");
         a.offer_in(o, &mut ctx);
-        let prompts: Vec<_> = (a.children().into_iter())
-            .filter(|c| a.device_prompt(c.id))
-            .map(|c| c.title)
-            .collect();
-        assert_eq!(
-            prompts,
-            ["Bluetooth Pairing Request", "Bluetooth File Transfer"]
-        );
-        assert!(
-            !a.device_prompt(repriseapp::MAIN),
-            "the devices window stacks as usual"
-        );
+        let prompts: Vec<_> =
+            (a.children().into_iter()).filter(|c| a.device_prompt(c.id)).map(|c| c.title).collect();
+        assert_eq!(prompts, ["Bluetooth Pairing Request", "Bluetooth File Transfer"]);
+        assert!(!a.device_prompt(repriseapp::MAIN), "the devices window stacks as usual");
     }
 
     #[test]
@@ -2667,11 +2390,7 @@ mod tests {
         let ran = dir.join("ran");
         let mut ctx = test_ctx();
         let mut a = app();
-        let open = Opening {
-            argv: vec!["touch".into(), ran.clone().into()],
-            app: None,
-            dir: None,
-        };
+        let open = Opening { argv: vec!["touch".into(), ran.clone().into()], app: None, dir: None };
         let pick_run = |a: &mut BtApp, ctx: &mut Ctx| {
             a.ask_run(&path, open.clone(), ctx);
             let win = a.run.win().expect("its window");
@@ -2766,10 +2485,7 @@ mod tests {
         a.offer_in(o, &mut ctx);
         a.offer_event(Event::Focus(true), &mut ctx);
         a.offer_event(key(u32::from('a'), true), &mut ctx);
-        assert!(
-            a.offer.is_some(),
-            "Alt+A right after the box took the keyboard"
-        );
+        assert!(a.offer.is_some(), "Alt+A right after the box took the keyboard");
         armed_offer(&mut a);
         a.offer_event(bare('a'), &mut ctx);
         assert!(a.offer.is_some(), "a bare a");
@@ -2789,9 +2505,7 @@ mod tests {
         assert_eq!(w1.try_recv(), Ok(false), "Alt+D declines the first");
         a.offer_event(key(u32::from('a'), true), &mut ctx);
         assert!(w2.try_recv().is_err(), "the second ignores Alt+A at once");
-        let Event::Key(k) = key(u32::from('a'), true) else {
-            unreachable!()
-        };
+        let Event::Key(k) = key(u32::from('a'), true) else { unreachable!() };
         a.offer_event(Event::KeyUp(k), &mut ctx);
         armed_offer(&mut a);
         a.offer_event(key(u32::from('a'), true), &mut ctx);
@@ -2808,10 +2522,7 @@ mod tests {
         a.offer_in(second, &mut ctx);
         assert_eq!(a.offer_queue.len(), 1);
         a.offer_gone("/t/0", &mut ctx);
-        assert_eq!(
-            a.offer.as_ref().map(|(o, _)| o.transfer.as_str()),
-            Some("/t/1")
-        );
+        assert_eq!(a.offer.as_ref().map(|(o, _)| o.transfer.as_str()), Some("/t/1"));
         a.offer_gone("/t/1", &mut ctx);
         assert!(a.offer.is_none());
         assert!(w2.try_recv().is_err(), "closed unanswered declines");
@@ -2841,16 +2552,9 @@ mod tests {
             size,
             got: 40,
         };
-        let list = vec![
-            on_its_way("holiday.mp4", Some(100)),
-            on_its_way("notes", None),
-        ];
+        let list = vec![on_its_way("holiday.mp4", Some(100)), on_its_way("notes", None)];
         tx.send(bz::BzMsg::Receiving(list)).unwrap();
-        tx.send(bz::BzMsg::Snapshot {
-            snapshot: snap(true),
-            answered: 0,
-        })
-        .unwrap();
+        tx.send(bz::BzMsg::Snapshot { snapshot: snap(true), answered: 0 }).unwrap();
         a.wake(&mut test_ctx());
         let shown = a.tray_state.clone().unwrap();
         let rows: Vec<&str> = shown.nodes.iter().map(|n| n.label.as_str()).collect();
@@ -2909,8 +2613,7 @@ mod tests {
         let mut a = app();
         a.snapshot_in(snap(true), 0);
         let (handoff, tx) = holding_tray(&mut a);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Add))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Add)).unwrap();
         assert_eq!(a.wake(&mut test_ctx()).activate, Some((WIZARD, handoff)));
     }
 
@@ -2919,8 +2622,7 @@ mod tests {
         let mut a = app();
         a.snapshot_in(snap(true), 0);
         let (_, tx) = holding_tray(&mut a);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::TogglePower))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::TogglePower)).unwrap();
         assert_eq!(a.wake(&mut test_ctx()).activate, None);
         assert_eq!(a.tray.as_ref().unwrap().take_handoff(), None);
     }

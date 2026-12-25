@@ -67,11 +67,7 @@ pub(super) fn read_pictures(paths: &[PathBuf], sizes: &[i32]) -> Vec<(i32, Optio
             .ok()
     });
     match found {
-        Some(found) => sizes
-            .iter()
-            .copied()
-            .zip(found.into_iter().map(Some))
-            .collect(),
+        Some(found) => sizes.iter().copied().zip(found.into_iter().map(Some)).collect(),
         None => sizes.iter().map(|&px| (px, None)).collect(),
     }
 }
@@ -102,9 +98,7 @@ impl UserPictures {
     }
 
     pub(crate) fn largest(&self) -> Option<Canvas> {
-        (self.read.values().flatten())
-            .max_by_key(|c| c.width)
-            .cloned()
+        (self.read.values().flatten()).max_by_key(|c| c.width).cloned()
     }
 
     /// None while a read runs and is not stuck.

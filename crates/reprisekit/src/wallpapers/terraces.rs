@@ -37,13 +37,7 @@ struct Terraces {
 
 fn variant(var: &str) -> Terraces {
     let base = Terraces {
-        fields: [
-            hex(0x93BE64),
-            hex(0x7FAE5A),
-            hex(0xA2C76E),
-            hex(0x8AB862),
-            hex(0xD8CC66),
-        ],
+        fields: [hex(0x93BE64), hex(0x7FAE5A), hex(0xA2C76E), hex(0x8AB862), hex(0xD8CC66)],
         flood: hex(0x7DB6C6),
         flood_hi: hex(0xC8E2E0),
         flood_amt: 0.5,
@@ -62,13 +56,7 @@ fn variant(var: &str) -> Terraces {
     };
     match var {
         "harvest" => Terraces {
-            fields: [
-                hex(0xDDAA4E),
-                hex(0xD39E48),
-                hex(0xE4BC66),
-                hex(0xC99446),
-                hex(0xB0623A),
-            ],
+            fields: [hex(0xDDAA4E), hex(0xD39E48), hex(0xE4BC66), hex(0xC99446), hex(0xB0623A)],
             flood: hex(0x86AAAA),
             flood_hi: hex(0xD4DECE),
             flood_amt: 0.2,
@@ -83,13 +71,7 @@ fn variant(var: &str) -> Terraces {
             ..base
         },
         "dusk" => Terraces {
-            fields: [
-                hex(0x8A6CA0),
-                hex(0x7E6298),
-                hex(0x967AA8),
-                hex(0x8466A0),
-                hex(0xC08AA4),
-            ],
+            fields: [hex(0x8A6CA0), hex(0x7E6298), hex(0x967AA8), hex(0x8466A0), hex(0xC08AA4)],
             flood: hex(0xC88A8C),
             flood_hi: hex(0xF0B08A),
             flood_amt: 0.25,
@@ -107,13 +89,7 @@ fn variant(var: &str) -> Terraces {
             ..base
         },
         "frost" => Terraces {
-            fields: [
-                hex(0xE6ECF4),
-                hex(0xDCE4EF),
-                hex(0xEEF2F8),
-                hex(0xE0E8F2),
-                hex(0xC8D4E6),
-            ],
+            fields: [hex(0xE6ECF4), hex(0xDCE4EF), hex(0xEEF2F8), hex(0xE0E8F2), hex(0xC8D4E6)],
             flood: hex(0x9FB4D2),
             flood_hi: hex(0xDCE6F4),
             flood_amt: 0.35,
@@ -130,13 +106,7 @@ fn variant(var: &str) -> Terraces {
             ..base
         },
         "blue" => Terraces {
-            fields: [
-                hex(0x2D60CC),
-                hex(0x2858C0),
-                hex(0x3468D6),
-                hex(0x2F5FC8),
-                hex(0x6E9AE6),
-            ],
+            fields: [hex(0x2D60CC), hex(0x2858C0), hex(0x3468D6), hex(0x2F5FC8), hex(0x6E9AE6)],
             flood: hex(0x6A96E2),
             flood_hi: hex(0xC0D2F2),
             flood_amt: 0.35,
@@ -157,12 +127,7 @@ fn variant(var: &str) -> Terraces {
 fn draw(w: usize, h: usize, p: &Terraces, seed: u32) -> Img {
     let mut img = Img::new(w, h);
     let hf = h as f32;
-    let uv = |x: usize, y: usize| {
-        (
-            (x as f32 + 0.5 - w as f32 * 0.5) / hf,
-            (y as f32 + 0.5) / hf,
-        )
-    };
+    let uv = |x: usize, y: usize| ((x as f32 + 0.5 - w as f32 * 0.5) / hf, (y as f32 + 0.5) / hf);
     let px = 1.0 / hf;
     let step = (hf / 300.0).max(2.0);
     let half = w as f32 * 0.5;
@@ -187,12 +152,7 @@ fn draw(w: usize, h: usize, p: &Terraces, seed: u32) -> Img {
     });
     let clouds = Field::new(w, h, step * 2.0, |x, y| {
         let (u, v) = ((x - half) / hf, y / hf);
-        let n = fbm(
-            u * 1.0 + 0.3 * fbm(u, v, 2, seed + 331),
-            v * 1.5,
-            4,
-            seed + 330,
-        );
+        let n = fbm(u * 1.0 + 0.3 * fbm(u, v, 2, seed + 331), v * 1.5, 4, seed + 330);
         smooth(0.08, 0.4, n)
     });
     let mut hb = vec![0f32; w * h];
@@ -261,11 +221,7 @@ fn draw(w: usize, h: usize, p: &Terraces, seed: u32) -> Img {
                 c = mul(c, 1.0 - 0.06 * fade * tri);
             }
             let broad = facing * smooth(0.0, 2.5, gm);
-            c = mix(
-                c,
-                if broad > 0.0 { p.lit } else { p.shade },
-                broad.abs() * 0.3,
-            );
+            c = mix(c, if broad > 0.0 { p.lit } else { p.shade }, broad.abs() * 0.3);
             let hl = sat((hedge_w - d_hedge) / px + 0.5);
             c = mix(c, p.hedge, hl * 0.75);
             if facing < 0.0 {

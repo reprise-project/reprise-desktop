@@ -194,12 +194,7 @@ pub(crate) fn read_link_at(dir: BorrowedFd, name: &CStr) -> io::Result<CString> 
     let mut buf = vec![0u8; libc::PATH_MAX as usize];
     // SAFETY: `name` is NUL-terminated, `dir` is open and `buf` is writable for its length.
     let n = unsafe {
-        libc::readlinkat(
-            dir.as_raw_fd(),
-            name.as_ptr(),
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-        )
+        libc::readlinkat(dir.as_raw_fd(), name.as_ptr(), buf.as_mut_ptr().cast(), buf.len())
     };
     let n = usize::try_from(n).map_err(|_| io::Error::last_os_error())?;
     if n >= buf.len() {
@@ -245,19 +240,10 @@ pub(crate) fn id_now(dir: BorrowedFd, name: &CStr) -> io::Result<crate::undo::Fi
     let flags = libc::AT_EMPTY_PATH | libc::AT_SYMLINK_NOFOLLOW | libc::AT_STATX_FORCE_SYNC;
     // SAFETY: `dir` is open, `name` is NUL-terminated and `st` outlives the call.
     let r = unsafe {
-        libc::statx(
-            dir.as_raw_fd(),
-            name.as_ptr(),
-            flags,
-            libc::STATX_BASIC_STATS,
-            &mut st,
-        )
+        libc::statx(dir.as_raw_fd(), name.as_ptr(), flags, libc::STATX_BASIC_STATS, &mut st)
     };
     match r {
-        0 => Ok((
-            libc::makedev(st.stx_dev_major, st.stx_dev_minor),
-            st.stx_ino,
-        )),
+        0 => Ok((libc::makedev(st.stx_dev_major, st.stx_dev_minor), st.stx_ino)),
         _ => Err(io::Error::last_os_error()),
     }
 }

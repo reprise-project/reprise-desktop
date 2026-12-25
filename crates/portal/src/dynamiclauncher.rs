@@ -52,11 +52,7 @@ impl DynamicLauncher {
         let (code, results) = reply(&out, &ask, &icon_v);
         log::info!(
             "PrepareInstall for {app_id:?}: {}",
-            if code == crate::RESPONSE_OK {
-                "installing"
-            } else {
-                "cancelled"
-            }
+            if code == crate::RESPONSE_OK { "installing" } else { "cancelled" }
         );
         Ok((code, results))
     }
@@ -72,9 +68,7 @@ impl DynamicLauncher {
         let allowed = blocking::unblock(move || {
             let own_file =
                 reprisefs::apps::AppId::new(&id).and_then(|a| a.desktop_ids().first().cloned());
-            let entry = own_file
-                .and_then(|d| reprisefs::apps::find_file(&d))
-                .is_some();
+            let entry = own_file.and_then(|d| reprisefs::apps::find_file(&d)).is_some();
             let flatpak = (reprisefs::flatpak::installations().iter())
                 .any(|i| i.join("app").join(&id).exists());
             own_program(&id, entry, flatpak)
@@ -178,10 +172,7 @@ fn address(target: &str) -> Option<String> {
         matches!(c, '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
             | '\u{2060}'..='\u{2069}' | '\u{feff}')
     };
-    if target
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || format(c))
-    {
+    if target.chars().any(|c| c.is_control() || c.is_whitespace() || format(c)) {
         return None;
     }
     if target.chars().count() <= ADDRESS_CHARS {
@@ -196,10 +187,7 @@ fn address(target: &str) -> Option<String> {
 /// Install and Cancel.
 fn input(who: &str, parent: Option<String>, ask: &Ask) -> access::Input {
     let (title, subtitle) = if ask.webapp {
-        (
-            tr!("launcher-webapp-title"),
-            tr!("launcher-webapp-prompt", who = who),
-        )
+        (tr!("launcher-webapp-title"), tr!("launcher-webapp-prompt", who = who))
     } else {
         (tr!("launcher-title"), tr!("launcher-prompt", who = who))
     };
@@ -239,17 +227,13 @@ fn reply(out: &access::Output, ask: &Ask, icon_v: &Variant<'_>) -> (u32, crate::
     if !out.granted {
         return (crate::RESPONSE_CANCELLED, r);
     }
-    let edited = (out.name.as_deref())
-        .filter(|_| ask.editable)
-        .map(str::trim)
-        .filter(|n| !n.is_empty());
+    let edited =
+        (out.name.as_deref()).filter(|_| ask.editable).map(str::trim).filter(|n| !n.is_empty());
     let name = edited.unwrap_or(&ask.name);
     let Ok(icon) = Variant::Variant(Box::new(icon_v.clone())).try_to_owned() else {
         return (crate::RESPONSE_OTHER, r);
     };
-    let name = Variant::from(name)
-        .try_to_owned()
-        .expect("a string has no fd");
+    let name = Variant::from(name).try_to_owned().expect("a string has no fd");
     r.insert("name".into(), name);
     r.insert("icon".into(), icon);
     (crate::RESPONSE_OK, r)
@@ -318,25 +302,16 @@ mod tests {
         let l = i.launcher.unwrap();
         assert_eq!((l.name.as_str(), l.editable), ("Maps", true));
         assert_eq!(l.icon, b"\x89PNG");
-        let app = Ask {
-            webapp: false,
-            ..maps()
-        };
+        let app = Ask { webapp: false, ..maps() };
         let i = input("Store", None, &app);
-        assert_eq!(
-            i.subtitle,
-            "Store wants to add a launcher to the Start menu."
-        );
+        assert_eq!(i.subtitle, "Store wants to add a launcher to the Start menu.");
         assert!(!i.body.contains("opens"));
     }
 
     #[test]
     fn a_web_apps_address_shows_only_as_one_plain_url() {
         let body = |target: &str| {
-            let ask = Ask {
-                target: target.into(),
-                ..maps()
-            };
+            let ask = Ask { target: target.into(), ..maps() };
             input("Web", None, &ask).body
         };
         let hint = "You can uninstall it from its right-click menu in All Programs.";
@@ -353,10 +328,7 @@ mod tests {
         let shown = address(&long).unwrap();
         assert_eq!(shown.chars().count(), ADDRESS_CHARS);
         assert!(shown.starts_with("https://maps.example.org/aaa") && shown.ends_with('\u{2026}'));
-        assert_eq!(
-            address("HTTP://Example.org/").as_deref(),
-            Some("HTTP://Example.org/")
-        );
+        assert_eq!(address("HTTP://Example.org/").as_deref(), Some("HTTP://Example.org/"));
     }
 
     #[test]
@@ -371,23 +343,10 @@ mod tests {
         assert_eq!(code, crate::RESPONSE_OK);
         assert_eq!(text(&r, "name"), "My maps");
         let back = Variant::from(r["icon"].try_clone().unwrap());
-        assert_eq!(
-            back,
-            Variant::Variant(Box::new(icon.clone())),
-            "the icon unchanged"
-        );
-        assert_eq!(
-            text(&reply(&out(Some(" ")), &maps(), &icon).1, "name"),
-            "Maps"
-        );
-        let fixed = Ask {
-            editable: false,
-            ..maps()
-        };
-        assert_eq!(
-            text(&reply(&out(Some("Other")), &fixed, &icon).1, "name"),
-            "Maps"
-        );
+        assert_eq!(back, Variant::Variant(Box::new(icon.clone())), "the icon unchanged");
+        assert_eq!(text(&reply(&out(Some(" ")), &maps(), &icon).1, "name"), "Maps");
+        let fixed = Ask { editable: false, ..maps() };
+        assert_eq!(text(&reply(&out(Some("Other")), &fixed, &icon).1, "name"), "Maps");
     }
 
     #[test]
@@ -401,23 +360,10 @@ mod tests {
     fn only_reprises_own_installed_programs_skip_the_prompt() {
         assert!(own_program("reprise-explorer", true, false));
         assert!(own_program("org.reprise.RemoteDesktop", true, false));
-        assert!(
-            !own_program("org.gnome.Epiphany", true, false),
-            "another program"
-        );
-        assert!(
-            !own_program("org.reprise.Fake", true, true),
-            "a Flatpak of that id"
-        );
-        assert!(
-            !own_program("reprise-calc", false, false),
-            "no desktop entry"
-        );
-        for written in [
-            "reprise-appimage-0a1b",
-            "reprise-userapp-tool",
-            "start-entry-0a1b",
-        ] {
+        assert!(!own_program("org.gnome.Epiphany", true, false), "another program");
+        assert!(!own_program("org.reprise.Fake", true, true), "a Flatpak of that id");
+        assert!(!own_program("reprise-calc", false, false), "no desktop entry");
+        for written in ["reprise-appimage-0a1b", "reprise-userapp-tool", "start-entry-0a1b"] {
             assert!(!own_program(written, true, false), "{written}");
         }
     }
@@ -450,14 +396,8 @@ mod tests {
             let handle = format!("{}{}/l", crate::REQUEST_PREFIX, sender.replace('.', "_"));
             let path = ObjectPath::try_from(handle.as_str()).unwrap();
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            let body = (
-                path,
-                "org.example.App",
-                "x11:3a00007",
-                "Maps",
-                serialized(b"\x89PNG"),
-                none,
-            );
+            let body =
+                (path, "org.example.App", "x11:3a00007", "Maps", serialized(b"\x89PNG"), none);
             let call = crate::tests::call_portal(
                 &client,
                 &portal,
@@ -472,10 +412,7 @@ mod tests {
                 crate::tests::close_request(&client, &portal, &handle).await
             };
             let (reply, closed) = futures_lite::future::zip(call, close).await;
-            assert!(
-                closed.is_ok(),
-                "the Close lands on the served request: {closed:?}"
-            );
+            assert!(closed.is_ok(), "the Close lands on the served request: {closed:?}");
             let (code, results): (u32, HashMap<String, zbus::zvariant::OwnedVariant>) =
                 reply.unwrap().body().deserialize().unwrap();
             assert_eq!(code, crate::RESPONSE_CANCELLED);

@@ -30,23 +30,13 @@ fn begin(h: &mut Harness) -> (TestClient, LockScreen) {
 }
 
 fn last_layer(h: &Harness) -> (String, (i32, i32)) {
-    let l = h
-        .state
-        .layers_shell
-        .surfaces
-        .last()
-        .expect("a layer surface");
+    let l = h.state.layers_shell.surfaces.last().expect("a layer surface");
     let size = l.surface.with_pending_state(|s| s.size.unwrap_or_default());
     (l.output.name(), (size.w, size.h))
 }
 
 fn last_layer_wl(h: &Harness) -> WlSurface {
-    let l = h
-        .state
-        .layers_shell
-        .surfaces
-        .last()
-        .expect("a layer surface");
+    let l = h.state.layers_shell.surfaces.last().expect("a layer surface");
     l.surface.wl_surface().clone()
 }
 
@@ -55,12 +45,7 @@ fn keyboard(h: &Harness) -> Option<WlSurface> {
 }
 
 fn pointer(h: &Harness) -> Option<WlSurface> {
-    h.state
-        .seat
-        .get_pointer()?
-        .current_focus()?
-        .surface()
-        .cloned()
+    h.state.seat.get_pointer()?.current_focus()?.surface().cloned()
 }
 
 /// A window on REMOTE-1 the remote side clicked, so it holds the keyboard.
@@ -71,11 +56,7 @@ fn remote_window(h: &mut Harness, c: &mut TestClient) -> (Toplevel, WlSurface) {
     h.remote_click(2300.0, 350.0);
     h.roundtrip(c);
     let s = h.state.win(t.id).unwrap().wl_surface().clone();
-    assert_eq!(
-        keyboard(h),
-        Some(s.clone()),
-        "the window takes the keyboard"
-    );
+    assert_eq!(keyboard(h), Some(s.clone()), "the window takes the keyboard");
     (t, s)
 }
 
@@ -92,11 +73,7 @@ fn in_lock_mode_a_layer_surface_naming_a_console_output_opens_under_the_remote_p
     let mut late = h.connect();
     let remote_1 = h.bound_output(&late, "REMOTE-1");
     h.map_exclusive_layer_on(&mut late, Some(&remote_1), Layer::Top);
-    assert_eq!(
-        last_layer(&h).0,
-        "REMOTE-1",
-        "a named Remote output keeps it"
-    );
+    assert_eq!(last_layer(&h).0, "REMOTE-1", "a named Remote output keeps it");
 }
 
 #[test]
@@ -148,11 +125,7 @@ fn a_console_layer_surface_from_before_lock_mode_never_takes_the_remote_keyboard
     console_layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
     wl.commit();
     h.roundtrip(&mut console);
-    assert_eq!(
-        keyboard(&h),
-        Some(window.clone()),
-        "asking for the keyboard again takes nothing"
-    );
+    assert_eq!(keyboard(&h), Some(window.clone()), "asking for the keyboard again takes nothing");
 
     console.side.key_log.clear();
     c.side.key_log.clear();
@@ -160,11 +133,7 @@ fn a_console_layer_surface_from_before_lock_mode_never_takes_the_remote_keyboard
     h.remote_key(A, false);
     h.roundtrip(&mut c);
     h.roundtrip(&mut console);
-    assert!(
-        console.side.key_log.is_empty(),
-        "{:?}",
-        console.side.key_log
-    );
+    assert!(console.side.key_log.is_empty(), "{:?}", console.side.key_log);
     assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
 }
 
@@ -178,11 +147,7 @@ fn a_console_panels_menu_never_takes_the_remote_keyboard_with_its_grab() {
     let mut c = h.connect();
     let (_, window) = remote_window(&mut h, &mut c);
     let menu = h.panel_popup(&mut console, &panel, 120, 90, true);
-    assert_eq!(
-        keyboard(&h),
-        Some(window.clone()),
-        "the menu's grab takes nothing"
-    );
+    assert_eq!(keyboard(&h), Some(window.clone()), "the menu's grab takes nothing");
 
     console.side.key_log.clear();
     c.side.key_log.clear();
@@ -190,20 +155,12 @@ fn a_console_panels_menu_never_takes_the_remote_keyboard_with_its_grab() {
     h.remote_key(A, false);
     h.roundtrip(&mut c);
     h.roundtrip(&mut console);
-    assert!(
-        console.side.key_log.is_empty(),
-        "{:?}",
-        console.side.key_log
-    );
+    assert!(console.side.key_log.is_empty(), "{:?}", console.side.key_log);
     assert_eq!(keys_heard(&c), [(A, true), (A, false)]);
 
     console.hide_popup(&menu);
     h.roundtrip(&mut console);
-    assert_eq!(
-        keyboard(&h),
-        Some(window),
-        "the menu closing hands its panel nothing"
-    );
+    assert_eq!(keyboard(&h), Some(window), "the menu closing hands its panel nothing");
 }
 
 #[test]
@@ -306,16 +263,8 @@ fn in_lock_mode_the_console_cover_draws_over_its_layer_surfaces() {
     let mut console = h.connect();
     h.map_exclusive_layer(&mut console, Layer::Overlay);
     let (_portal, _lock) = begin(&mut h);
-    let l = h
-        .state
-        .layers_shell
-        .surfaces
-        .last()
-        .expect("a layer surface");
-    assert!(
-        l.mapped && l.output.name() == "eDP-1",
-        "it stays mapped on eDP-1"
-    );
+    let l = h.state.layers_shell.surfaces.last().expect("a layer surface");
+    assert!(l.mapped && l.output.name() == "eDP-1", "it stays mapped on eDP-1");
     let area = reprisescene::output_rect(&h.state.scene.outputs()[0]).unwrap();
     let leaves = h.state.scene.leaves_in(area);
     assert!(

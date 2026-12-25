@@ -1,12 +1,6 @@
 //! Reprise's private `reprise_reopen_v1` protocol, for
 //! [`Extended::reopen`](crate::Extended::reopen).
-#![allow(
-    non_upper_case_globals,
-    non_camel_case_types,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(non_upper_case_globals, non_camel_case_types, unused_imports, dead_code, clippy::all)]
 
 // File::open in the scanner macros leaves cargo no dependency edge on the XML.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-reopen-v1.xml");

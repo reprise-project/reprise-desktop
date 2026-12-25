@@ -44,34 +44,10 @@ pub fn advanced(a: Area) -> Form {
     let half = (gw - 8) / 2;
     let command = |label_id, id, x, y, text: &str| field(label_id, id, x, y, half, text);
     let right = GX + half + 8;
-    items.push(group(
-        a,
-        "turnoff_group",
-        112,
-        95,
-        &tr!("pages-system-turn-off-computer"),
-    ));
-    items.extend(command(
-        "standby_label",
-        "standby",
-        GX,
-        128,
-        &tr!("pages-system-stand-by"),
-    ));
-    items.extend(command(
-        "poweroff_label",
-        "poweroff",
-        right,
-        128,
-        &tr!("pages-system-turn-off"),
-    ));
-    items.extend(command(
-        "reboot_label",
-        "reboot",
-        GX,
-        166,
-        &tr!("pages-system-restart"),
-    ));
+    items.push(group(a, "turnoff_group", 112, 95, &tr!("pages-system-turn-off-computer")));
+    items.extend(command("standby_label", "standby", GX, 128, &tr!("pages-system-stand-by")));
+    items.extend(command("poweroff_label", "poweroff", right, 128, &tr!("pages-system-turn-off")));
+    items.extend(command("reboot_label", "reboot", GX, 166, &tr!("pages-system-restart")));
     items.extend(command(
         "hibernate_label",
         "hibernate",
@@ -80,13 +56,7 @@ pub fn advanced(a: Area) -> Form {
         &tr!("pages-system-hibernate"),
     ));
 
-    items.push(group(
-        a,
-        "storage_group",
-        213,
-        66,
-        &tr!("pages-system-low-disk-space"),
-    ));
+    items.push(group(a, "storage_group", 213, 66, &tr!("pages-system-low-disk-space")));
     items.extend(spin(
         "low_space_label",
         "low_space_percent",
@@ -111,27 +81,10 @@ pub fn advanced(a: Area) -> Form {
         &tr!("pages-system-for-the-disks-of-your-home"),
     ));
 
-    items.push(group(
-        a,
-        "thumbs_group",
-        287,
-        92,
-        &tr!("pages-system-thumbnails"),
-    ));
-    items.push(Item::check(
-        THUMBS,
-        GX,
-        309,
-        &tr!("pages-system-keep-thumbnails-of-pictures"),
-    ));
+    items.push(group(a, "thumbs_group", 287, 92, &tr!("pages-system-thumbnails")));
+    items.push(Item::check(THUMBS, GX, 309, &tr!("pages-system-keep-thumbnails-of-pictures")));
     let cleared_x = GX + 184;
-    items.push(Item::value_at(
-        THUMBS_CLEARED,
-        cleared_x,
-        309,
-        a.gright() - cleared_x,
-        "",
-    ));
+    items.push(Item::value_at(THUMBS_CLEARED, cleared_x, 309, a.gright() - cleared_x, ""));
     let mb = ThumbnailCache::MAX_MB;
     items.extend(
         spin(
@@ -148,12 +101,7 @@ pub fn advanced(a: Area) -> Form {
     items.push(
         Item::label_at(THUMBS_SIZE[2], GX + 98, 333, 20, &tr!("pages-system-mb")).under_check(),
     );
-    items.push(button(
-        THUMBS_CLEAR,
-        a.gright() - BUTTON_W,
-        327,
-        &tr!("pages-system-clear"),
-    ));
+    items.push(button(THUMBS_CLEAR, a.gright() - BUTTON_W, 327, &tr!("pages-system-clear")));
     items.push(Item::check(
         THUMBNAILERS,
         GX,
@@ -183,24 +131,14 @@ pub fn advanced(a: Area) -> Form {
         &tr!("pages-system-copy-windows-on-the-graphics-card"),
     ));
     items.push(Item::label_at(SHM_GPU_COPY_WHY, X + 18, 435, a.w - 18, ""));
-    items.push(Item::check(
-        X11_NATIVE_SCALE,
-        X,
-        451,
-        &tr!("pages-system-draw-x11-programs-sharp"),
-    ));
+    items.push(Item::check(X11_NATIVE_SCALE, X, 451, &tr!("pages-system-draw-x11-programs-sharp")));
 
     items.push(Item::new(
         "note",
         Rect::new(X, 466, a.w - BUTTON_W - 8, 2 * LINE_H),
         Control::Lines(vec![tr!("pages-system-keys-no-page-sets-are-edited")]),
     ));
-    items.push(button(
-        EDIT_FILE,
-        a.right() - BUTTON_W,
-        466,
-        &tr!("pages-system-edit-file"),
-    ));
+    items.push(button(EDIT_FILE, a.right() - BUTTON_W, 466, &tr!("pages-system-edit-file")));
     Form::new(items)
 }
 
@@ -210,10 +148,9 @@ pub(super) const SESSION_EXCLUDE: [&str; 2] = ["session_exclude_label", "session
 
 pub(super) fn clipboard_label(binds: &[Shortcut]) -> String {
     match keys_for(binds, "clipboard-history") {
-        Some(k) => tr!(
-            "pages-system-clipboard-history-keys",
-            keys = reprisekit::text::escape_mnemonic(&k)
-        ),
+        Some(k) => {
+            tr!("pages-system-clipboard-history-keys", keys = reprisekit::text::escape_mnemonic(&k))
+        }
         None => tr!("pages-system-keep-a-clipboard-history"),
     }
 }
@@ -242,12 +179,7 @@ pub fn privacy(a: Area) -> Form {
             66,
             &tr!("pages-system-let-programs-ask-for-your-location"),
         ),
-        button(
-            FORGET,
-            a.gright() - BUTTON_W,
-            61,
-            &tr!("pages-system-forget"),
-        ),
+        button(FORGET, a.gright() - BUTTON_W, 61, &tr!("pages-system-forget")),
         Item::button(
             PASSWORD_PROMPTS,
             Rect::new(a.gright() - PROMPTS_W, prompts_y, PROMPTS_W, BUTTON_H),
@@ -270,10 +202,7 @@ pub fn privacy(a: Area) -> Form {
         Item::new(
             clipaccess::LIST,
             Rect::new(GX, list_y, a.gw(), list_h),
-            Control::ListBox {
-                list: ListBox::new(Vec::new(), None),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
         )
         .named(tr!("pages-system-clipboard-access")),
         group(a, "history_group", y, 88, &tr!("pages-system-history")),
@@ -296,13 +225,7 @@ pub fn privacy(a: Area) -> Form {
         )
         .under_check(),
         edit(TERMINAL_APPS[1], GX + 162, y + 60, a.gw() - 180).under_check(),
-        group(
-            a,
-            "sharing_group",
-            y + 98,
-            48,
-            &tr!("pages-system-screen-sharing"),
-        ),
+        group(a, "sharing_group", y + 98, 48, &tr!("pages-system-screen-sharing")),
         Item::check(
             "capture_border",
             GX,
@@ -336,17 +259,10 @@ pub fn backup(a: Area) -> Form {
         Item::new(
             "backup_left_out",
             Rect::new(X, note_y, a.w, 3 * LINE_H),
-            Control::Lines(vec![tr!(
-                "pages-system-not-included-the-programs-a-session"
-            )]),
+            Control::Lines(vec![tr!("pages-system-not-included-the-programs-a-session")]),
         ),
         button(BACKUP_EXPORT, X, buttons_y, &tr!("pages-system-export")),
-        button(
-            BACKUP_IMPORT,
-            X + BUTTON_W + BUTTON_GAP,
-            buttons_y,
-            &tr!("pages-system-import"),
-        ),
+        button(BACKUP_IMPORT, X + BUTTON_W + BUTTON_GAP, buttons_y, &tr!("pages-system-import")),
         Item::new(
             BACKUP_STATUS,
             Rect::new(X, status_y, a.w, 2 * LINE_H),
@@ -392,18 +308,9 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
         Item::new(
             "audio_devices_note",
             Rect::new(X, 44, a.w, 2 * LINE_H),
-            Control::Lines(vec![tr!(
-                "pages-system-to-pick-speakers-and-microphones-or"
-            )]),
+            Control::Lines(vec![tr!("pages-system-to-pick-speakers-and-microphones-or")]),
         ),
-        Item::button_at(
-            AUDIO_DEVICES,
-            X,
-            button_y,
-            110,
-            &tr!("pages-system-audio-devices"),
-            true,
-        ),
+        Item::button_at(AUDIO_DEVICES, X, button_y, 110, &tr!("pages-system-audio-devices"), true),
         group(
             a,
             "sound_theme_group",
@@ -411,13 +318,7 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
             theme_end - (80 + dy),
             &tr!("pages-system-sound-theme"),
         ),
-        Item::label_at(
-            SOUND_CONTROLS[0],
-            GX,
-            106 + dy,
-            80,
-            &tr!("pages-system-sound-theme-2"),
-        ),
+        Item::label_at(SOUND_CONTROLS[0], GX, 106 + dy, 80, &tr!("pages-system-sound-theme-2")),
         combo(SOUND_CONTROLS[1], GX + 84, 102 + dy, a.combo(200), rows, 8),
         Item::new(
             SOUND_THEME_NOTE,
@@ -444,44 +345,17 @@ pub fn sound(a: Area, sound_themes: &[String]) -> Form {
             },
         )
         .named(tr!("pages-system-sound-events-list")),
-        button(
-            SOUND_PLAY,
-            a.gright() - BUTTON_W,
-            events_y,
-            &tr!("pages-system-sound-play"),
-        ),
-        group(
-            a,
-            "sound_events_group",
-            142 + below,
-            72,
-            &tr!("pages-system-play-sounds"),
-        ),
-        Item::check(
-            BELL,
-            GX,
-            164 + below,
-            &tr!("pages-system-play-a-sound-when-a-program"),
-        ),
+        button(SOUND_PLAY, a.gright() - BUTTON_W, events_y, &tr!("pages-system-sound-play")),
+        group(a, "sound_events_group", 142 + below, 72, &tr!("pages-system-play-sounds")),
+        Item::check(BELL, GX, 164 + below, &tr!("pages-system-play-a-sound-when-a-program")),
         Item::check(
             SOUND_EVENTS,
             GX,
             188 + below,
             &tr!("pages-system-play-sounds-for-desktop-events"),
         ),
-        group(
-            a,
-            "volume_group",
-            224 + below,
-            74,
-            &tr!("pages-system-volume"),
-        ),
-        Item::check(
-            ALLOW_BOOST,
-            GX,
-            246 + below,
-            &tr!("pages-system-allow-volume-above-100"),
-        ),
+        group(a, "volume_group", 224 + below, 74, &tr!("pages-system-volume")),
+        Item::check(ALLOW_BOOST, GX, 246 + below, &tr!("pages-system-allow-volume-above-100")),
         Item::label_at(
             "allow_boost_note",
             GX + 18,
@@ -522,9 +396,7 @@ pub fn show_sound_events(page: &mut Form, have: Option<&EventSounds>) {
             Some(have) => have.iter().map(Option::is_none).collect(),
             None => vec![true; Event::ALL.len()],
         };
-        playable = list
-            .selected
-            .is_some_and(|i| list.greyed.get(i) == Some(&false));
+        playable = list.selected.is_some_and(|i| list.greyed.get(i) == Some(&false));
     }
     page.set_enabled(SOUND_PLAY, playable);
 }
@@ -547,10 +419,7 @@ pub fn show_sound_themes(page: &mut Form, installed: bool) {
     }
     let missing = match installed {
         true => Vec::new(),
-        false => vec![tr!(
-            "pages-system-sound-theme-missing",
-            package = "sound-theme-freedesktop"
-        )],
+        false => vec![tr!("pages-system-sound-theme-missing", package = "sound-theme-freedesktop")],
     };
     page.set_lines(SOUND_THEME_NOTE, &missing);
 }
@@ -564,20 +433,8 @@ pub fn notifications(a: Area) -> Form {
             66,
             &tr!("pages-system-play-a-sound-for-notifications"),
         ),
-        Item::label_at(
-            "notify_style_label",
-            GX,
-            92,
-            84,
-            &tr!("pages-system-balloon-style"),
-        ),
-        choice(
-            "glass_notification_style",
-            GX + 88,
-            88,
-            120,
-            GLASS_NOTIFY_STYLES,
-        ),
+        Item::label_at("notify_style_label", GX, 92, 84, &tr!("pages-system-balloon-style")),
+        choice("glass_notification_style", GX + 88, 88, 120, GLASS_NOTIFY_STYLES),
         Item::label_at(
             notifypage::STYLE_NOTE,
             GX,
@@ -585,13 +442,7 @@ pub fn notifications(a: Area) -> Form {
             a.gw(),
             &tr!("pages-system-only-glass-draws-balloons-in-a"),
         ),
-        group(
-            a,
-            "dnd_group",
-            146,
-            116,
-            &tr!("pages-system-do-not-disturb"),
-        ),
+        group(a, "dnd_group", 146, 116, &tr!("pages-system-do-not-disturb")),
         Item::check(
             notifypage::AUTO_DND,
             GX,
@@ -608,14 +459,7 @@ pub fn notifications(a: Area) -> Form {
     let [from_label, from, to_label, to] = notifypage::QUIET_TIMES;
     let times = time(from_label, from, GX, 216, 36, &tr!("pages-system-from"))
         .into_iter()
-        .chain(time(
-            to_label,
-            to,
-            GX + 132,
-            216,
-            24,
-            &tr!("pages-system-to"),
-        ));
+        .chain(time(to_label, to, GX + 132, 216, 24, &tr!("pages-system-to")));
     items.extend(times.map(Item::under_check));
     items.extend([
         Item::label_at(
@@ -625,41 +469,17 @@ pub fn notifications(a: Area) -> Form {
             a.gw(),
             &tr!("pages-system-held-balloons-show-afterwards-critical-ones"),
         ),
-        group(
-            a,
-            "notify_group",
-            272,
-            144 + a.dh,
-            &tr!("pages-system-program-notifications"),
-        ),
+        group(a, "notify_group", 272, 144 + a.dh, &tr!("pages-system-program-notifications")),
         Item::new(
             notifypage::PROGRAMS,
-            Rect::new(
-                GX,
-                292,
-                a.gw(),
-                notifypage::ROWS as i32 * listbox::ROW_H + 4 + a.dh,
-            ),
-            Control::ListBox {
-                list: ListBox::new(Vec::new(), None),
-                icons: Vec::new(),
-            },
+            Rect::new(GX, 292, a.gw(), notifypage::ROWS as i32 * listbox::ROW_H + 4 + a.dh),
+            Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
         )
         .named(tr!("pages-system-program-notifications")),
-        Item::check(
-            notifypage::BALLOONS,
-            GX,
-            389 + a.dh,
-            &tr!("pages-system-show-balloons"),
-        )
-        .enabled(false),
-        Item::check(
-            notifypage::SOUNDS,
-            GX + 140,
-            389 + a.dh,
-            &tr!("pages-system-play-sounds-2"),
-        )
-        .enabled(false),
+        Item::check(notifypage::BALLOONS, GX, 389 + a.dh, &tr!("pages-system-show-balloons"))
+            .enabled(false),
+        Item::check(notifypage::SOUNDS, GX + 140, 389 + a.dh, &tr!("pages-system-play-sounds-2"))
+            .enabled(false),
     ]);
     Form::new(items)
 }
@@ -680,39 +500,17 @@ pub fn startup(a: Area) -> Form {
     let list = list(a);
     let (y, dh) = (list.bottom() + 8, a.dh);
     Form::new(vec![
-        button(
-            ADD,
-            list.right() - 2 * BUTTON_W - BUTTON_GAP,
-            y,
-            &tr!("pages-system-add"),
-        ),
-        button(
-            REMOVE,
-            list.right() - BUTTON_W,
-            y,
-            &tr!("pages-system-remove"),
-        ),
-        group(
-            a,
-            "session_group",
-            343 + dh,
-            92,
-            &tr!("pages-system-session"),
-        ),
+        button(ADD, list.right() - 2 * BUTTON_W - BUTTON_GAP, y, &tr!("pages-system-add")),
+        button(REMOVE, list.right() - BUTTON_W, y, &tr!("pages-system-remove")),
+        group(a, "session_group", 343 + dh, 92, &tr!("pages-system-session")),
         Item::check(
             "session_restore",
             GX,
             365 + dh,
             &tr!("pages-system-reopen-the-programs-that-were-open"),
         ),
-        Item::label_at(
-            SESSION_EXCLUDE[0],
-            GX,
-            389 + dh,
-            90,
-            &tr!("pages-system-except-app-ids"),
-        )
-        .under_check(),
+        Item::label_at(SESSION_EXCLUDE[0], GX, 389 + dh, 90, &tr!("pages-system-except-app-ids"))
+            .under_check(),
         edit(SESSION_EXCLUDE[1], GX + 94, 385 + dh, a.gw() - 112).under_check(),
         Item::check(
             "session_end_processes",
@@ -757,10 +555,8 @@ pub const REMOTE_PRINT: &str = "print";
 /// The print [`REMOTE_PRINT`] picks, in a read-only block, so it can be selected and copied.
 const REMOTE_FINGERPRINT: &str = "fingerprint";
 /// Each is also the print's access name.
-const PRINTS: [(u8, Label); 2] = [
-    (0, || tr!("pages-system-sha-256-fingerprint")),
-    (1, || tr!("pages-system-sha-1-thumbprint")),
-];
+const PRINTS: [(u8, Label); 2] =
+    [(0, || tr!("pages-system-sha-256-fingerprint")), (1, || tr!("pages-system-sha-1-thumbprint"))];
 const PRINT_W: i32 = 120;
 /// A SHA-256 print's 32 pairs fill three rows of [`PRINT_PAIRS`].
 const PRINT_ROWS: i32 = 3;
@@ -886,12 +682,7 @@ pub fn remote_desktop(
         Some(_) => MANAGED_DY,
         None => 0,
     };
-    items.extend(print_items(
-        REMOTE_PRINT,
-        REMOTE_FINGERPRINT,
-        (X, 98 + dy),
-        a.right(),
-    ));
+    items.extend(print_items(REMOTE_PRINT, REMOTE_FINGERPRINT, (X, 98 + dy), a.right()));
     items.push(Item::button_at(
         REMOTE_REGENERATE,
         X,
@@ -910,12 +701,7 @@ pub fn remote_desktop(
     let (left, right) = ((REMOTE_QUALITIES[0].1)(), (REMOTE_QUALITIES[2].1)());
     items.extend(ends_track(
         a,
-        [
-            "quality_speed",
-            REMOTE_QUALITY,
-            "quality_sharp",
-            QUALITY_VALUE,
-        ],
+        ["quality_speed", REMOTE_QUALITY, "quality_sharp", QUALITY_VALUE],
         Some(&tr!("pages-system-picture-quality-2")),
         174 + dy,
         27,
@@ -924,13 +710,7 @@ pub fn remote_desktop(
         TrackBar::new(1, REMOTE_QUALITIES.len()),
     ));
     items.extend([
-        Item::label_at(
-            "frame_rate_label",
-            X,
-            201 + dy,
-            160,
-            &tr!("pages-system-frame-rate"),
-        ),
+        Item::label_at("frame_rate_label", X, 201 + dy, 160, &tr!("pages-system-frame-rate")),
         combo_of(REMOTE_FRAME_RATE, X, 217 + dy, 160, FRAME_RATES),
         Item::label_at(
             "video_encoder_label",
@@ -939,13 +719,7 @@ pub fn remote_desktop(
             ENCODER_W - a.under_min(),
             &tr!("pages-system-video-encoder"),
         ),
-        combo_of(
-            REMOTE_ENCODER,
-            ENCODER_X,
-            217 + dy,
-            ENCODER_W - a.under_min(),
-            REMOTE_ENCODERS,
-        ),
+        combo_of(REMOTE_ENCODER, ENCODER_X, 217 + dy, ENCODER_W - a.under_min(), REMOTE_ENCODERS),
         Item::check(
             REMOTE_SOUND,
             X,
@@ -953,27 +727,13 @@ pub fn remote_desktop(
             &tr!("pages-system-play-sound-on-the-remote-computer"),
         ),
         Item::label_at(ENCODER, ENCODER_X, 263 + dy, a.right() - ENCODER_X, ""),
-        Item::label_at(
-            "clients_label",
-            X,
-            263 + dy,
-            200,
-            &tr!("pages-system-connected-computers"),
-        ),
+        Item::label_at("clients_label", X, 263 + dy, 200, &tr!("pages-system-connected-computers")),
         Item::new(
             CLIENTS,
             Rect::new(X, 279 + dy, a.w - BUTTON_W - 6, 2 * listbox::ROW_H + 4),
-            Control::ListBox {
-                list: ListBox::new(Vec::new(), None),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
         ),
-        button(
-            REMOTE_DISCONNECT,
-            a.right() - BUTTON_W,
-            279 + dy,
-            &tr!("pages-system-disconnect"),
-        ),
+        button(REMOTE_DISCONNECT, a.right() - BUTTON_W, 279 + dy, &tr!("pages-system-disconnect")),
         Item::check(
             REMOTE_LOCK_ON_LEAVE,
             X,
@@ -991,19 +751,8 @@ pub fn remote_desktop(
             &tr!("pages-system-wait-before-locking-on-a-screen"),
         )
         .under_check(),
-        combo_of(
-            REMOTE_LOCK_GRACE,
-            grace_x,
-            340 + dy,
-            LOCK_GRACE_W,
-            LOCK_GRACES,
-        ),
-        Item::check(
-            REMOTE_BORDER,
-            X,
-            366 + dy,
-            &tr!("pages-system-show-a-red-border-while-a"),
-        ),
+        combo_of(REMOTE_LOCK_GRACE, grace_x, 340 + dy, LOCK_GRACE_W, LOCK_GRACES),
+        Item::check(REMOTE_BORDER, X, 366 + dy, &tr!("pages-system-show-a-red-border-while-a")),
         Item::label_at(
             "remote_screen_label",
             X,
@@ -1011,13 +760,7 @@ pub fn remote_desktop(
             a.w,
             &tr!("pages-system-while-connected-this-computers-screen"),
         ),
-        radio(
-            REMOTE_SCREEN_SHOW,
-            "remote_screen",
-            X,
-            403 + dy,
-            &tr!("pages-system-stays-on"),
-        ),
+        radio(REMOTE_SCREEN_SHOW, "remote_screen", X, 403 + dy, &tr!("pages-system-stays-on")),
         radio(
             REMOTE_SCREEN_LOCK,
             "remote_screen",
@@ -1150,19 +893,15 @@ pub fn show_remote(
     };
     page.set_text(REMOTE_STATUS, &line);
     let shown = status.filter(|_| on);
-    let encoder = shown.map_or(String::new(), |s| {
-        tr!("pages-system-video", encoder = s.encoder.to_string())
-    });
+    let encoder =
+        shown.map_or(String::new(), |s| tr!("pages-system-video", encoder = s.encoder.to_string()));
     page.set_text(ENCODER, &encoder);
     let refused = shown.and_then(|s| s.last_refused.as_ref());
-    let sign_in = refused.map_or_else(
-        || tr!("pages-system-clients-sign-in-with-tls"),
-        refused_text,
-    );
+    let sign_in =
+        refused.map_or_else(|| tr!("pages-system-clients-sign-in-with-tls"), refused_text);
     page.set_text(SIGN_IN_NOTE, &sign_in);
-    let offered: Vec<&str> = shown.map_or(Vec::new(), |s| {
-        s.encoders.iter().map(String::as_str).collect()
-    });
+    let offered: Vec<&str> =
+        shown.map_or(Vec::new(), |s| s.encoders.iter().map(String::as_str).collect());
     grey_choices(page, REMOTE_ENCODER, REMOTE_ENCODERS, &offered, &["auto"]);
     let own = shown.map(|s| super::Prints {
         fingerprint: s.fingerprint.clone(),
@@ -1171,19 +910,12 @@ pub fn show_remote(
     let prints = machine.cloned().or(own).unwrap_or_default();
     show_print(page, REMOTE_PRINT, REMOTE_FINGERPRINT, &prints);
     let clients = shown.map_or(&[][..], |s| s.clients.as_slice());
-    let items: Vec<String> = clients
-        .iter()
-        .map(|c| client_address(&c.address, clients))
-        .collect();
+    let items: Vec<String> = clients.iter().map(|c| client_address(&c.address, clients)).collect();
     let detail: Vec<String> = clients
         .iter()
         .map(|c| {
             let since = reprisefs::listing::date_text(c.since as i64, reprisefs::locale::is_12h());
-            tr!(
-                "pages-system-client-since",
-                user = c.user.to_string(),
-                since = since
-            )
+            tr!("pages-system-client-since", user = c.user.to_string(), since = since)
         })
         .collect();
     let mut picked = false;
@@ -1206,9 +938,7 @@ pub fn show_remote(
 /// [`follow_screen`] set.
 pub(super) fn follow_lock(page: &mut Form) {
     let radio = |id| match page.item(id).map(|i| &i.control) {
-        Some(Control::Radio {
-            checked, enabled, ..
-        }) => (*checked, *enabled),
+        Some(Control::Radio { checked, enabled, .. }) => (*checked, *enabled),
         _ => (false, false),
     };
     let on = radio(REMOTE_SCREEN_SHOW).1;
@@ -1216,11 +946,7 @@ pub(super) fn follow_lock(page: &mut Form) {
     page.set_enabled(REMOTE_LOCK_ON_LEAVE, on && !lock_mode);
     let lit = matches!(
         page.item(REMOTE_LOCK_ON_LEAVE).map(|i| &i.control),
-        Some(Control::Check {
-            checked: true,
-            enabled: true,
-            ..
-        })
+        Some(Control::Check { checked: true, enabled: true, .. })
     );
     for id in LOCK_GRACE_CONTROLS {
         page.set_enabled(id, lit);
@@ -1260,11 +986,9 @@ pub fn show_logins(page: &mut Form, logins: Option<Logins>, address: Option<&str
         (None, _) => String::new(),
         (Some(Logins { enabled: false, .. }), _) => tr!("pages-system-logins-off"),
         (Some(Logins { running: false, .. }), _) => tr!("pages-system-logins-not-running"),
-        (Some(Logins { port, .. }), Some(at)) => tr!(
-            "pages-system-logins-on-at",
-            at = at.to_string(),
-            port = port.to_string()
-        ),
+        (Some(Logins { port, .. }), Some(at)) => {
+            tr!("pages-system-logins-on-at", at = at.to_string(), port = port.to_string())
+        }
         (Some(Logins { port, .. }), None) => {
             tr!("pages-system-logins-on", port = port.to_string())
         }
@@ -1274,10 +998,7 @@ pub fn show_logins(page: &mut Form, logins: Option<Logins>, address: Option<&str
 
 /// For a unit that failed, in place of "Not answering".
 pub fn show_remote_stopped(page: &mut Form, why: &str) {
-    page.set_text(
-        REMOTE_STATUS,
-        &tr!("pages-system-not-running", why = why.to_string()),
-    );
+    page.set_text(REMOTE_STATUS, &tr!("pages-system-not-running", why = why.to_string()));
 }
 
 pub(super) fn remote_status(
@@ -1286,22 +1007,14 @@ pub(super) fn remote_status(
     address: Option<&str>,
 ) -> String {
     let Some(s) = status.filter(|_| enabled) else {
-        return if enabled {
-            tr!("pages-system-not-answering")
-        } else {
-            tr!("pages-system-off")
-        };
+        return if enabled { tr!("pages-system-not-answering") } else { tr!("pages-system-off") };
     };
     if let Some(why) = s.listening.strip_prefix("error: ") {
         return tr!("pages-system-not-listening", why = why.to_string());
     }
     let port = s.listening.rsplit_once(':').map_or("", |(_, p)| p);
     match address {
-        Some(at) => tr!(
-            "pages-system-listening-at",
-            port = port.to_string(),
-            at = at.to_string()
-        ),
+        Some(at) => tr!("pages-system-listening-at", port = port.to_string(), at = at.to_string()),
         None => tr!("pages-system-listening", port = port.to_string()),
     }
 }
@@ -1309,12 +1022,7 @@ pub(super) fn remote_status(
 /// "192.0.2.7 was refused on 12/16/2026 23:05: the password was wrong."
 fn refused_text(r: &Refused) -> String {
     let when = reprisefs::listing::date_text(r.at as i64, reprisefs::locale::is_12h());
-    tr!(
-        "pages-system-last-refused",
-        address = r.address.clone(),
-        when = when,
-        why = r.why.name()
-    )
+    tr!("pages-system-last-refused", address = r.address.clone(), when = when, why = r.why.name())
 }
 
 /// Without its port unless another of `clients` has the same IP.
@@ -1323,14 +1031,6 @@ fn client_address(address: &str, clients: &[Client]) -> String {
     let Some(own) = ip(address) else {
         return address.to_string();
     };
-    let shared = clients
-        .iter()
-        .filter(|c| ip(&c.address) == Some(own))
-        .count()
-        > 1;
-    if shared {
-        address.to_string()
-    } else {
-        own.to_string()
-    }
+    let shared = clients.iter().filter(|c| ip(&c.address) == Some(own)).count() > 1;
+    if shared { address.to_string() } else { own.to_string() }
 }

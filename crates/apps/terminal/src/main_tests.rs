@@ -31,15 +31,8 @@ fn everything_after_dash_e_is_the_command() {
 #[test]
 fn working_directory_names_the_first_tab_s_folder_before_any_dash_e() {
     let dir = |a: &[&str]| working_directory(&argv(a));
-    assert_eq!(
-        dir(&["--working-directory=/u v", "-e", "cat"]),
-        Some("/u v".into())
-    );
-    assert_eq!(
-        dir(&["-e", "x", "--working-directory=/usr"]),
-        None,
-        "the program's own argument"
-    );
+    assert_eq!(dir(&["--working-directory=/u v", "-e", "cat"]), Some("/u v".into()));
+    assert_eq!(dir(&["-e", "x", "--working-directory=/usr"]), None, "the program's own argument");
     assert_eq!(dir(&["--working-directory="]), None);
 }
 
@@ -111,10 +104,7 @@ fn terminal(cmd: &[&str]) -> Terminal {
 
 /// [`terminal`] with `settings` but for the shell.
 fn terminal_with(settings: Settings, cmd: &[&str]) -> Terminal {
-    let settings = Settings {
-        shell: "/bin/sh".into(),
-        ..settings
-    };
+    let settings = Settings { shell: "/bin/sh".into(), ..settings };
     let nowhere = Path::new(NOWHERE);
     let mut t = Terminal::with_state(settings, Some(argv(cmd)), nowhere.join("state.toml"), 100);
     t.config = nowhere.join("terminal.toml");
@@ -153,23 +143,11 @@ fn settle(t: &mut Terminal, root: WinId) {
 }
 
 fn launch(cmd: &[&str]) -> Launch {
-    Launch {
-        argv: Some(argv(cmd)),
-        ..Launch::default()
-    }
+    Launch { argv: Some(argv(cmd)), ..Launch::default() }
 }
 
 fn key(sym: u32, ctrl: bool, shift: bool) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods {
-            ctrl,
-            shift,
-            alt: false,
-        },
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: Mods { ctrl, shift, alt: false }, edit: None })
 }
 
 fn centre(r: Rect) -> (i32, i32) {
@@ -177,13 +155,7 @@ fn centre(r: Rect) -> (i32, i32) {
 }
 
 fn press(x: i32, y: i32, button: u32) -> Event {
-    Event::Pointer(PointerInput::Press {
-        x,
-        y,
-        button,
-        time: 0,
-        mods: Mods::default(),
-    })
+    Event::Pointer(PointerInput::Press { x, y, button, time: 0, mods: Mods::default() })
 }
 
 fn pids(t: &Terminal) -> Vec<u32> {
@@ -204,11 +176,7 @@ fn resize_reflows_all_tabs() {
         let (cols, rows) = termgrid::grid_size(&m, chrome::grid_rect(&ctx, false), 1);
         let want = (cols.max(2), rows.max(1));
         for tab in &t.w.tabs.list {
-            assert_eq!(
-                tab.size(),
-                want,
-                "every tab takes the {size:?} window's grid"
-            );
+            assert_eq!(tab.size(), want, "every tab takes the {size:?} window's grid");
         }
     }
     let mut c = Canvas::new(120, 90);
@@ -235,10 +203,7 @@ fn exit_at_once_closes() {
 
 /// Its first tab as `reprise-terminal` with `cmd` after `-e` starts it.
 fn started(shell: &str, cmd: Option<&[&str]>) -> Terminal {
-    let settings = Settings {
-        shell: shell.into(),
-        ..Settings::default()
-    };
+    let settings = Settings { shell: shell.into(), ..Settings::default() };
     let nowhere = Path::new(NOWHERE);
     let mut t = Terminal::with_state(settings, cmd.map(argv), nowhere.join("state.toml"), 100);
     t.config = nowhere.join("terminal.toml");
@@ -306,10 +271,7 @@ fn options_keeps_a_shell_that_names_no_program_until_it_does() {
     fill(&mut t, "sh -l");
     t.event(OPTIONS, key(keysym::RETURN, false, false), &mut ctx);
     let o = t.options.as_ref().expect("the sheet stays open");
-    assert_eq!(
-        (o.settings().shell.as_str(), o.sheet.tabs.open),
-        ("sh -l", 0)
-    );
+    assert_eq!((o.settings().shell.as_str(), o.sheet.tabs.open), ("sh -l", 0));
     assert_eq!(t.settings.shell, "/bin/sh", "nothing is taken");
     let told = o.told.win().expect("a box says why");
     assert_eq!(t.parent(told), Some(OPTIONS));
@@ -350,10 +312,7 @@ fn a_new_window_and_a_clicked_address_start_from_the_reply() {
         t.w.tabs.current().and_then(Tab::cwd).as_deref() == Some(Path::new("/"))
     });
     let r = t.event(MAIN, key(0x6e, true, true), &mut ctx);
-    assert_eq!(
-        (r.spawn, r.spawn_dir),
-        (vec![argv(&["reprise-terminal"])], Some("/".into()))
-    );
+    assert_eq!((r.spawn, r.spawn_dir), (vec![argv(&["reprise-terminal"])], Some("/".into())));
 
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
     let (x, y) = cell_point(&mut t, &ctx, 6, 0, false);
@@ -362,19 +321,11 @@ fn a_new_window_and_a_clicked_address_start_from_the_reply() {
         y,
         button: BTN_LEFT,
         time: 0,
-        mods: Mods {
-            ctrl,
-            ..Mods::default()
-        },
+        mods: Mods { ctrl, ..Mods::default() },
     };
     let r = pointer(&mut t, &mut ctx, click(true));
     assert_eq!(r.spawn, [argv(&["xdg-open", "https://example.org/a"])]);
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     pointer(&mut t, &mut ctx, release);
     assert!(pointer(&mut t, &mut ctx, click(false)).spawn.is_empty());
 }
@@ -386,31 +337,22 @@ fn new_tab_inherits_cwd() {
     until("the first tab is in /", || {
         t.w.tabs.current().and_then(Tab::cwd).as_deref() == Some(Path::new("/"))
     });
-    assert_eq!(
-        t.new_window(),
-        (argv(&["reprise-terminal"]), Some("/".into()))
-    );
+    assert_eq!(t.new_window(), (argv(&["reprise-terminal"]), Some("/".into())));
     t.event(MAIN, key(0x54, true, true), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 2, "Ctrl+Shift+T opens a tab");
     assert_eq!(t.w.tabs.strip.open, 1);
-    until("the new tab starts in /", || {
-        t.w.tabs.list[1].cwd().as_deref() == Some(Path::new("/"))
-    });
+    until("the new tab starts in /", || t.w.tabs.list[1].cwd().as_deref() == Some(Path::new("/")));
 
     let tmp = tempfile::tempdir().unwrap();
     let link = tmp.path().join("usr");
     std::os::unix::fs::symlink("/usr", &link).unwrap();
     let l = link.display();
     let osc7 = format!("cd {l} && printf '\\033]7;file://localhost{l}\\007'; exec cat");
-    t.spawn_tab(&launch(&["/bin/sh", "-c", &osc7]), None)
-        .unwrap();
+    t.spawn_tab(&launch(&["/bin/sh", "-c", &osc7]), None).unwrap();
     until("the shell reports its directory by the link's name", || {
         t.w.tabs.list[2].cwd() == Some(link.clone())
     });
-    assert_eq!(
-        cwd::cwd_of(t.w.tabs.list[2].pid()).as_deref(),
-        Some(Path::new("/usr"))
-    );
+    assert_eq!(cwd::cwd_of(t.w.tabs.list[2].pid()).as_deref(), Some(Path::new("/usr")));
     t.new_tab(&Choice::Shell, &mut ctx);
     until("the tab opened from it starts in /usr", || {
         t.w.tabs.list[3].cwd().as_deref() == Some(Path::new("/usr"))
@@ -435,11 +377,7 @@ fn an_osc7_from_a_program_other_than_the_shell_is_ignored() {
     let child = format!("printf '\\033]7;file://{l}\\007\\033]0;done\\007'; sleep 5");
     let mut t = terminal(&["/bin/sh", "-c", &format!("set -m; sh -c \"{child}\"")]);
     let shell = cwd::cwd_of(t.w.tabs.list[0].pid());
-    assert_eq!(
-        cwd_when_done(&mut t, &mut ctx, 0),
-        shell,
-        "not the link's name"
-    );
+    assert_eq!(cwd_when_done(&mut t, &mut ctx, 0), shell, "not the link's name");
 }
 
 #[test]
@@ -538,17 +476,13 @@ fn screen(t: &Terminal, tab: usize) -> String {
 fn a_host_that_fails_keeps_its_tab_until_enter() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.spawn_tab(&host_tab(&["sh", "-c", "echo no route; exit 255"]), None)
-        .unwrap();
+    t.spawn_tab(&host_tab(&["sh", "-c", "echo no route; exit 255"]), None).unwrap();
     until("the wait shows", || {
         t.event(MAIN, Event::Wake, &mut ctx);
         screen(&t, 1).contains("Press Enter to close")
     });
     let shown = screen(&t, 1);
-    assert!(
-        shown.starts_with("no route") && shown.contains("status 255"),
-        "{shown}"
-    );
+    assert!(shown.starts_with("no route") && shown.contains("status 255"), "{shown}");
     assert!(!t.w.tabs.list[1].busy(), "a wait asks nothing");
     t.w.tabs.list[1].write(b"\r".as_slice().into());
     until("Enter closes the tab", || {
@@ -567,10 +501,7 @@ fn a_host_s_tab_asks_first_while_its_session_runs() {
     let (x, y) = centre(t.chrome_layout(&ctx).strip.tabs[1]);
     t.event(MAIN, press(x, y, 0x112), &mut ctx);
     let pid = t.w.tabs.list[1].pid();
-    assert_eq!(
-        question(&t, MAIN).map(|(what, _)| what),
-        Some(Asking::Tab(pid))
-    );
+    assert_eq!(question(&t, MAIN).map(|(what, _)| what), Some(Asking::Tab(pid)));
 }
 
 #[test]
@@ -606,10 +537,9 @@ fn a_profile_s_shell_counts_as_the_tab_s() {
 
     // Any other program shares the wrapper's group.
     t.new_tab(&Choice::Profile(1), &mut ctx);
-    until(
-        "a tab opened from it starts in the program's folder",
-        || t.w.tabs.list[2].cwd().as_deref() == Some(Path::new("/etc")),
-    );
+    until("a tab opened from it starts in the program's folder", || {
+        t.w.tabs.list[2].cwd().as_deref() == Some(Path::new("/etc"))
+    });
     assert!(t.w.tabs.list[2].busy(), "it may hold unsaved work");
 
     t.new_tab(&Choice::Profile(2), &mut ctx);
@@ -635,9 +565,7 @@ fn a_command_after_e_asks_first_unless_it_is_a_shell_at_its_prompt() {
         let mut t = in_dir(Path::new(NOWHERE), Settings::default());
         t.cmd = Some(cmd.clone());
         t.start(repriseapp::Waker::noop());
-        until("the program is under way", || {
-            t.w.tabs.list[0].busy() == asks
-        });
+        until("the program is under way", || t.w.tabs.list[0].busy() == asks);
         let quits = t.event(MAIN, Event::CloseRequest, &mut ctx).quit;
         let asked = question(&t, MAIN).is_some();
         assert_eq!((quits, asked), (!asks, asks), "{cmd:?}");
@@ -655,24 +583,12 @@ fn tab_drag_never_moves_window() {
     let x1 = lay.strip.tabs[1].right() + 10;
     let mut replies = vec![t.event(MAIN, press(x0, y, BTN_LEFT), &mut ctx)];
     for x in [x0 + 2, x0 + 30, x1] {
-        replies.push(t.event(
-            MAIN,
-            Event::Pointer(PointerInput::Motion { x, y }),
-            &mut ctx,
-        ));
-        assert!(
-            t.w.tabs.strip.dragging.is_some() || x == x0 + 2,
-            "dragging past the threshold"
-        );
+        replies.push(t.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), &mut ctx));
+        assert!(t.w.tabs.strip.dragging.is_some() || x == x0 + 2, "dragging past the threshold");
     }
     replies.push(t.event(
         MAIN,
-        Event::Pointer(PointerInput::Release {
-            x: x1,
-            y,
-            button: BTN_LEFT,
-            mods: Mods::default(),
-        }),
+        Event::Pointer(PointerInput::Release { x: x1, y, button: BTN_LEFT, mods: Mods::default() }),
         &mut ctx,
     ));
     assert_eq!(pids(&t), [before[1], before[0]], "the tabs swapped");
@@ -690,12 +606,7 @@ fn the_add_button_and_its_menu_open_tabs() {
     let lay = t.chrome_layout(&ctx);
     let (x, y) = centre(lay.strip.add);
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     t.event(MAIN, Event::Pointer(release), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 2, "+ opens the shell");
     let lay = t.chrome_layout(&ctx);
@@ -720,14 +631,8 @@ fn the_new_tab_menu_has_menu_item_nodes_and_focus_follows_the_highlight() {
     let mut tree = Tree::window("Terminal", ctx.size);
     t.access(MAIN, &mut tree, &ctx);
     let menu = tree.focus();
-    assert_eq!(
-        tree.get(menu).map(|n| n.role()),
-        Some(Role::Menu),
-        "the open menu takes the focus"
-    );
-    let row = tree
-        .find(Role::MenuItem, "sh")
-        .expect("the shell row is a menu item");
+    assert_eq!(tree.get(menu).map(|n| n.role()), Some(Role::Menu), "the open menu takes the focus");
+    let row = tree.find(Role::MenuItem, "sh").expect("the shell row is a menu item");
     t.event(MAIN, key(keysym::DOWN, false, false), &mut ctx);
     let mut tree = Tree::window("Terminal", ctx.size);
     t.access(MAIN, &mut tree, &ctx);
@@ -735,15 +640,8 @@ fn the_new_tab_menu_has_menu_item_nodes_and_focus_follows_the_highlight() {
     t.event(MAIN, key(keysym::ESCAPE, false, false), &mut ctx);
     let mut tree = Tree::window("Terminal", ctx.size);
     t.access(MAIN, &mut tree, &ctx);
-    assert_eq!(
-        tree.find(Role::MenuItem, "sh"),
-        None,
-        "a closed menu leaves no nodes"
-    );
-    assert_eq!(
-        tree.get(tree.focus()).map(|n| n.role()),
-        Some(Role::Terminal)
-    );
+    assert_eq!(tree.find(Role::MenuItem, "sh"), None, "a closed menu leaves no nodes");
+    assert_eq!(tree.get(tree.focus()).map(|n| n.role()), Some(Role::Terminal));
 }
 
 #[test]
@@ -751,10 +649,7 @@ fn the_new_tab_menu_opens_while_home_does_not_answer() {
     use reprisekit::access::accesskit::Role;
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
-    t.settings.profiles = vec![settings::Profile {
-        name: "Work".into(),
-        command: "htop".into(),
-    }];
+    t.settings.profiles = vec![settings::Profile { name: "Work".into(), command: "htop".into() }];
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("config"), "Host box\n").unwrap();
     assert_eq!(t.home.ssh_hosts(dir.path().into()), ["box"]);
@@ -782,11 +677,7 @@ fn closing_a_tab_mid_press_drops_the_press() {
     t.event(MAIN, key(0x57, true, true), &mut ctx);
     assert_eq!(pids(&t), before[..2], "Ctrl+Shift+W closed the held tab");
     for x in [x - 2, x - 6, x - 200] {
-        t.event(
-            MAIN,
-            Event::Pointer(PointerInput::Motion { x, y }),
-            &mut ctx,
-        );
+        t.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), &mut ctx);
     }
     assert!(t.w.tabs.strip.dragging.is_none(), "no tab is dragged");
     assert_eq!(pids(&t), before[..2], "no tab moved");
@@ -827,20 +718,13 @@ fn ctrl_shift_comma_opens_options_and_ctrl_shift_space_the_new_tab_menu() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
     t.follow_scale(MAIN, 1, &mut ctx);
-    assert!(
-        t.event(MAIN, key(u32::from(b'<'), true, true), &mut ctx)
-            .redraw_all
-    );
+    assert!(t.event(MAIN, key(u32::from(b'<'), true, true), &mut ctx).redraw_all);
     assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS));
     t.event(MAIN, key(u32::from(b' '), true, true), &mut ctx);
     assert!(t.w.chrome.menu.is_some(), "the menu opens");
     t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
     assert!(t.w.chrome.menu.is_none());
-    assert_eq!(
-        t.w.tabs.list.len(),
-        2,
-        "its first row is lit and Enter opens it"
-    );
+    assert_eq!(t.w.tabs.list.len(), 2, "its first row is lit and Enter opens it");
 }
 
 #[test]
@@ -859,15 +743,9 @@ fn a_toolbar_button_s_tip_names_its_key() {
     };
     let lay = t.chrome_layout(&ctx);
     let settings = centre(*lay.fit.rects.last().unwrap());
-    assert_eq!(
-        rested(&mut t, &mut ctx, settings).as_deref(),
-        Some("Settings (Ctrl+Shift+,)")
-    );
+    assert_eq!(rested(&mut t, &mut ctx, settings).as_deref(), Some("Settings (Ctrl+Shift+,)"));
     let menu = centre(lay.strip.menu);
-    assert_eq!(
-        rested(&mut t, &mut ctx, menu).as_deref(),
-        Some("New Tab Menu (Ctrl+Shift+Space)")
-    );
+    assert_eq!(rested(&mut t, &mut ctx, menu).as_deref(), Some("New Tab Menu (Ctrl+Shift+Space)"));
 }
 
 #[test]
@@ -909,10 +787,7 @@ fn the_font_box_opens_over_options_and_its_pick_sets_the_cells_in_points() {
     assert!(t.children().iter().any(|c| c.id == FONT));
     assert_eq!(t.parent(FONT), Some(OPTIONS));
     t.event(FONT, key(keysym::ESCAPE, false, false), &mut ctx);
-    assert!(
-        t.options.as_ref().unwrap().font_box.is_none(),
-        "Escape closes it"
-    );
+    assert!(t.options.as_ref().unwrap().font_box.is_none(), "Escape closes it");
 
     let o = t.options.as_mut().unwrap();
     o.event(propsheet::Event::Page(1, form::Event::Pressed("font")));
@@ -933,12 +808,7 @@ fn the_settings_button_opens_options() {
     let lay = t.chrome_layout(&ctx);
     let (x, y) = centre(*lay.fit.rects.last().unwrap());
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     assert!(t.event(MAIN, Event::Pointer(release), &mut ctx).redraw_all);
     assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS));
 }
@@ -952,11 +822,7 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu() {
     assert_eq!(wide.fit.more, None, "800 px shows every button");
     let settings = *wide.fit.rects.last().unwrap();
     let lead = wide.fit.rects[0].x;
-    assert_eq!(
-        settings.right(),
-        800 - lead,
-        "Settings sits at the right end"
-    );
+    assert_eq!(settings.right(), 800 - lead, "Settings sits at the right end");
 
     let mut ctx = ctx.with_size((120, 300));
     let lay = t.chrome_layout(&ctx);
@@ -967,19 +833,12 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu() {
     assert_eq!(folded.last(), Some(&(t.w.chrome.bar.items.len() - 1)));
 
     t.event(MAIN, press(more.x + 4, more.y + 4, BTN_LEFT), &mut ctx);
-    assert!(
-        t.w.chrome.bar.more_held,
-        "the » stays down while its menu is open"
-    );
+    assert!(t.w.chrome.bar.more_held, "the » stays down while its menu is open");
     let rows = menu_rows(&mut t, &ctx);
     let rows: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
     let named = ["Copy", "Paste", "Find...", "Settings..."];
     assert_eq!(rows.len(), folded.len(), "a row for each folded button");
-    assert_eq!(
-        rows,
-        named[named.len() - rows.len()..],
-        "worded as the menus word them"
-    );
+    assert_eq!(rows, named[named.len() - rows.len()..], "worded as the menus word them");
     t.event(MAIN, key(keysym::UP, false, false), &mut ctx);
     t.event(MAIN, key(keysym::RETURN, false, false), &mut ctx);
     assert!(t.w.chrome.menu.is_none());
@@ -1007,14 +866,7 @@ fn in_dir(dir: &std::path::Path, settings: Settings) -> Terminal {
 #[test]
 fn see_through_solid_outside_glass() {
     let dir = tempfile::tempdir().unwrap();
-    let t = in_dir(
-        dir.path(),
-        Settings {
-            see_through: true,
-            opacity: 50,
-            ..Settings::default()
-        },
-    );
+    let t = in_dir(dir.path(), Settings { see_through: true, opacity: 50, ..Settings::default() });
     for i in [Interface::Classic, Interface::Blue] {
         let ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
         let mut t = in_dir(dir.path(), t.settings.clone());
@@ -1051,18 +903,11 @@ fn a_font_landing_draws_the_whole_window_again() {
     let (x, y) = (toolbar.width / 2, toolbar.height / 2);
     c.pixels.fill(0);
     t.draw(repriseapp::MAIN, &mut c, &ctx);
-    assert_eq!(
-        c.get(x, y),
-        0,
-        "a draw with nothing changed keeps the chrome"
-    );
+    assert_eq!(c.get(x, y), 0, "a draw with nothing changed keeps the chrome");
     repriseapp::Extended::fonts_landed(&mut t, &mut ctx);
     c.pixels.fill(0);
     t.draw(repriseapp::MAIN, &mut c, &ctx);
-    assert!(
-        c.pixels == whole,
-        "the chrome and every cell are drawn again"
-    );
+    assert!(c.pixels == whole, "the chrome and every cell are drawn again");
 }
 
 #[test]
@@ -1075,11 +920,7 @@ fn the_toolbar_band_is_opaque_outside_glass() {
         t.draw(repriseapp::MAIN, &mut c, &ctx);
         let lay = t.chrome_layout(&ctx);
         let (x, y) = (lay.toolbar.width / 2, lay.toolbar.height / 2);
-        assert_eq!(
-            c.get(x, y) >> 24,
-            0xFF,
-            "{i:?} fills the toolbar between its buttons"
-        );
+        assert_eq!(c.get(x, y) >> 24, 0xFF, "{i:?} fills the toolbar between its buttons");
     }
 }
 
@@ -1090,8 +931,7 @@ fn apply_updates_open_tabs() {
     let cmd = ["sh", "-c", "seq 1 200; sleep 5"].map(OsString::from);
     t.cmd = Some(cmd.to_vec());
     t.start(repriseapp::Waker::noop());
-    t.spawn_tab(&launch(&["sh", "-c", "seq 1 200; sleep 5"]), None)
-        .unwrap();
+    t.spawn_tab(&launch(&["sh", "-c", "seq 1 200; sleep 5"]), None).unwrap();
     assert_eq!(t.w.tabs.list.len(), 2);
     until("the output reached every scrollback", || {
         t.w.tabs.list.iter().all(|tab| tab.history() >= 100)
@@ -1162,19 +1002,10 @@ fn focus_reloads_changed_settings() {
     let mut ctx = themed_ctx(Theme::default());
     let config = dir.path().join("config.toml");
     let write = |scrollback, secs| {
-        let s = Settings {
-            scrollback,
-            scheme: "dark".into(),
-            ..Settings::default()
-        };
+        let s = Settings { scrollback, scheme: "dark".into(), ..Settings::default() };
         settings::save(&config, &s).unwrap();
         let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs);
-        std::fs::File::options()
-            .write(true)
-            .open(&config)
-            .unwrap()
-            .set_modified(at)
-            .unwrap();
+        std::fs::File::options().write(true).open(&config).unwrap().set_modified(at).unwrap();
     };
     write(300, 1_000_000);
     t.event(repriseapp::MAIN, Event::Focus(true), &mut ctx);
@@ -1202,10 +1033,7 @@ fn wake_until(t: &mut Terminal, what: &str, done: impl Fn(&Terminal) -> bool) {
 fn a_start_on_a_home_that_does_not_answer_runs_on_the_defaults_until_the_file_lands() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("terminal.toml");
-    let s = Settings {
-        scrollback: 300,
-        ..Settings::default()
-    };
+    let s = Settings { scrollback: 300, ..Settings::default() };
     settings::save(&config, &s).unwrap();
     let home = home::Home::new();
     let go = home.stop();
@@ -1214,15 +1042,10 @@ fn a_start_on_a_home_that_does_not_answer_runs_on_the_defaults_until_the_file_la
     let state = dir.path().join("state.toml");
     let mut t = Terminal::open(home, config, state, cmd, None);
     t.start(repriseapp::Waker::noop());
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(5),
-        "the start waited on home"
-    );
+    assert!(start.elapsed() < std::time::Duration::from_secs(5), "the start waited on home");
     assert_eq!(t.settings, Settings::default());
     go.send(()).unwrap();
-    wake_until(&mut t, "the settings never landed", |t| {
-        t.settings.scrollback == 300
-    });
+    wake_until(&mut t, "the settings never landed", |t| t.settings.scrollback == 300);
     t.window = Some((500, 400));
     t.quit();
     assert!(
@@ -1235,11 +1058,7 @@ fn a_start_on_a_home_that_does_not_answer_runs_on_the_defaults_until_the_file_la
 fn an_apply_before_the_start_read_lands_writes_only_its_fields_onto_the_file() {
     let dir = tempfile::tempdir().unwrap();
     let config = dir.path().join("terminal.toml");
-    let kept = Settings {
-        scheme: "light".into(),
-        scrollback: 300,
-        ..Settings::default()
-    };
+    let kept = Settings { scheme: "light".into(), scrollback: 300, ..Settings::default() };
     settings::save(&config, &kept).unwrap();
     let home = home::Home::new();
     let go = home.stop();
@@ -1249,11 +1068,7 @@ fn an_apply_before_the_start_read_lands_writes_only_its_fields_onto_the_file() {
     t.start(repriseapp::Waker::noop());
     apply(&mut t, |s| s.size = 15);
     assert_eq!(t.settings.size, 15);
-    assert_eq!(
-        settings::load(&config),
-        kept,
-        "nothing is written before the read"
-    );
+    assert_eq!(settings::load(&config), kept, "nothing is written before the read");
     go.send(()).unwrap();
     let want = Settings { size: 15, ..kept };
     wake_until(&mut t, "the settings never landed", |t| t.settings == want);
@@ -1265,17 +1080,11 @@ fn a_settings_read_that_lands_after_an_apply_leaves_the_applied_settings() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
     let config = dir.path().join("config.toml");
-    let s = Settings {
-        scrollback: 300,
-        ..Settings::default()
-    };
+    let s = Settings { scrollback: 300, ..Settings::default() };
     settings::save(&config, &s).unwrap();
     let go = t.home.stop();
     assert!(!t.reload(), "nothing is taken before the read lands");
-    let applied = Settings {
-        scrollback: 20,
-        ..Settings::default()
-    };
+    let applied = Settings { scrollback: 20, ..Settings::default() };
     apply(&mut t, |s| *s = applied.clone());
     go.send(()).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -1299,20 +1108,14 @@ fn a_close_while_home_holds_a_write_hides_the_windows_and_quits_once_it_is_writt
     ctx.size = (900, 500);
     t.event(MAIN, Event::Resized, &mut ctx);
     let go = t.home.stop();
-    let applied = Settings {
-        scrollback: 20,
-        ..Settings::default()
-    };
+    let applied = Settings { scrollback: 20, ..Settings::default() };
     apply(&mut t, |s| *s = applied.clone());
     t.open_options();
     let reply = t.event(MAIN, Event::CloseRequest, &mut ctx);
     assert!(!reply.quit, "the settings are still out");
     assert!(t.children().is_empty(), "the Options sheet is hidden");
     assert!(repriseapp::Extended::hidden(&t), "the window is hidden");
-    assert!(
-        t.w.tabs.list.is_empty(),
-        "the tabs' programs are hung up on"
-    );
+    assert!(t.w.tabs.list.is_empty(), "the tabs' programs are hung up on");
     let config = dir.path().join("config.toml");
     go.send(()).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -1356,22 +1159,13 @@ fn apply_draws_every_row_again() {
     t.draw(MAIN, &mut c, &ctx);
     c.take_damage();
     t.draw(MAIN, &mut c, &ctx);
-    assert!(
-        c.take_damage().is_some(),
-        "an unchanged frame reports its rects"
-    );
-    t.take(Settings {
-        scheme: "light".into(),
-        ..t.settings.clone()
-    });
+    assert!(c.take_damage().is_some(), "an unchanged frame reports its rects");
+    t.take(Settings { scheme: "light".into(), ..t.settings.clone() });
     t.draw(MAIN, &mut c, &ctx);
     assert_eq!(c.take_damage(), None, "the whole canvas changed");
     let bg = schemes::scheme("light", Interface::Classic).bg;
     let px = c.get(w / 2, h - 5);
-    assert_eq!(
-        px & 0xFFFFFF,
-        u32::from(bg.r) << 16 | u32::from(bg.g) << 8 | u32::from(bg.b)
-    );
+    assert_eq!(px & 0xFFFFFF, u32::from(bg.r) << 16 | u32::from(bg.g) << 8 | u32::from(bg.b));
 }
 
 #[test]
@@ -1394,24 +1188,14 @@ fn leaving_glass_draws_a_see_through_grid_solid() {
 fn cell_point(t: &mut Terminal, ctx: &Ctx, col: i32, row: i32, right: bool) -> (i32, i32) {
     let m = t.metrics(1);
     let g = chrome::grid_rect(ctx, false);
-    let x = if right {
-        m.cell_w * 3 / 4
-    } else {
-        m.cell_w / 4
-    };
-    (
-        g.x + col * m.cell_w + x,
-        g.y + row * m.cell_h + m.cell_h / 2,
-    )
+    let x = if right { m.cell_w * 3 / 4 } else { m.cell_w / 4 };
+    (g.x + col * m.cell_w + x, g.y + row * m.cell_h + m.cell_h / 2)
 }
 
 fn row_text(t: &Terminal, row: usize) -> String {
     let mut snap = Snapshot::new(0, 0, Color::rgb(0, 0, 0), Color::rgb(0, 0, 0));
     let scheme = schemes::scheme("reprise", Interface::Classic);
-    t.w.tabs
-        .current()
-        .unwrap()
-        .snapshot(&scheme, None, &mut snap);
+    t.w.tabs.current().unwrap().snapshot(&scheme, None, &mut snap);
     snap.row_text(row)
 }
 
@@ -1421,22 +1205,11 @@ fn pointer(t: &mut Terminal, ctx: &mut Ctx, p: PointerInput) -> Reply {
 
 fn drag(t: &mut Terminal, ctx: &mut Ctx, from: (i32, i32), to: (i32, i32), mods: Mods) -> Reply {
     let (x, y) = cell_point(t, ctx, from.0, from.1, false);
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods,
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods };
     pointer(t, ctx, press);
     let (x, y) = cell_point(t, ctx, to.0, to.1, true);
     pointer(t, ctx, PointerInput::Motion { x, y });
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods,
-    };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods };
     pointer(t, ctx, release)
 }
 
@@ -1450,27 +1223,16 @@ fn a_selection_copies_to_primary_and_shift_overrides_mouse_mode() {
     assert_eq!(reply.copy_primary.as_deref(), Some("bc de"));
     assert!(!reply.paste_primary);
 
-    let mut t = terminal(&[
-        "sh",
-        "-c",
-        "printf '\\033[?1000h\\033[?1006habc def'; sleep 5",
-    ]);
+    let mut t = terminal(&["sh", "-c", "printf '\\033[?1000h\\033[?1006habc def'; sleep 5"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the program takes the mouse", || {
-        t.w.tabs
-            .current()
-            .unwrap()
-            .mode()
-            .contains(TermMode::SGR_MOUSE)
+        t.w.tabs.current().unwrap().mode().contains(TermMode::SGR_MOUSE)
             && row_text(&t, 0) == "abc def"
     });
     let reply = drag(&mut t, &mut ctx, (1, 0), (5, 0), Mods::default());
     assert_eq!(reply.copy_primary, None, "the press went to the program");
     assert_eq!(t.w.tabs.current().unwrap().selection(), None);
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let shift = Mods { shift: true, ..Mods::default() };
     let reply = drag(&mut t, &mut ctx, (1, 0), (5, 0), shift);
     assert_eq!(reply.copy_primary.as_deref(), Some("bc de"));
 }
@@ -1499,12 +1261,8 @@ fn the_wheel_moves_the_scrollback() {
     });
     let (x, y) = cell_point(&mut t, &ctx, 0, 0, false);
     pointer(&mut t, &mut ctx, PointerInput::Scroll { x, y, rows: -3 });
-    let offset = |t: &Terminal| {
-        t.w.tabs
-            .current()
-            .unwrap()
-            .with_term(|term| term.grid().display_offset())
-    };
+    let offset =
+        |t: &Terminal| t.w.tabs.current().unwrap().with_term(|term| term.grid().display_offset());
     assert_eq!(offset(&t), 3);
     pointer(&mut t, &mut ctx, PointerInput::Scroll { x, y, rows: 3 });
     assert_eq!(offset(&t), 0);
@@ -1515,10 +1273,7 @@ fn the_grid_leaves_the_scrollback_bar_its_columns() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
     t.follow_scale(MAIN, 1, &mut ctx);
-    let (grid, bar) = (
-        chrome::grid_rect(&ctx, false),
-        chrome::bar_rect(&ctx, false),
-    );
+    let (grid, bar) = (chrome::grid_rect(&ctx, false), chrome::bar_rect(&ctx, false));
     let w = ctx.theme.controls().scroll;
     assert_eq!((bar.x, bar.right()), (800 - w, 800));
     assert_eq!(grid.right(), bar.x);
@@ -1533,11 +1288,7 @@ fn the_grid_leaves_the_scrollback_bar_its_columns() {
     t.draw(MAIN, &mut c, &ctx);
     let face = ctx.theme.colors.button_face.argb();
     let (x, y) = centre(bar);
-    assert_eq!(
-        c.pixels[(y * 800 + x) as usize],
-        face,
-        "the up arrow's face"
-    );
+    assert_eq!(c.pixels[(y * 800 + x) as usize], face, "the up arrow's face");
 }
 
 /// A terminal at scale 1 that printed 100 lines, most of them scrolled off.
@@ -1561,11 +1312,7 @@ fn the_bars_track_pages_its_arrow_steps_and_its_thumb_drags_through_the_scrollba
     let thumb = |t: &Terminal| at(t).at().parts(bar, thumb_min).thumb.unwrap();
     let (x, sb) = (bar.x + bar.width / 2, at(&t));
     assert_eq!(sb.offset, 0);
-    assert_eq!(
-        thumb(&t).bottom(),
-        bar.bottom() - bar.width,
-        "at the newest rows"
-    );
+    assert_eq!(thumb(&t).bottom(), bar.bottom() - bar.width, "at the newest rows");
 
     let above = thumb(&t).y - 2;
     t.event(MAIN, press(x, above, BTN_LEFT), &mut ctx);
@@ -1580,25 +1327,14 @@ fn the_bars_track_pages_its_arrow_steps_and_its_thumb_drags_through_the_scrollba
 
     let grab = thumb(&t).y + 2;
     t.event(MAIN, press(x, grab, BTN_LEFT), &mut ctx);
-    let far = PointerInput::Motion {
-        x: x - 300,
-        y: -500,
-    };
+    let far = PointerInput::Motion { x: x - 300, y: -500 };
     assert!(pointer(&mut t, &mut ctx, far).redraw);
-    assert_eq!(
-        at(&t).offset,
-        sb.history,
-        "dragged off the bar past its top: the oldest rows"
-    );
+    assert_eq!(at(&t).offset, sb.history, "dragged off the bar past its top: the oldest rows");
     t.event(MAIN, release(x - 300, -500), &mut ctx);
     pointer(&mut t, &mut ctx, PointerInput::Motion { x, y: 590 });
     assert_eq!(at(&t).offset, sb.history, "released, the thumb stays");
 
-    let wheel = PointerInput::Scroll {
-        x,
-        y: bar.y + 40,
-        rows: 3,
-    };
+    let wheel = PointerInput::Scroll { x, y: bar.y + 40, rows: 3 };
     pointer(&mut t, &mut ctx, wheel);
     assert_eq!(at(&t).offset, sb.history - 3, "the wheel over the bar");
     t.event(MAIN, key(keysym::DOWN, false, false), &mut ctx);
@@ -1616,27 +1352,15 @@ fn a_toolbar_press_survives_a_closed_tab() {
     t.event(MAIN, key(0x57, true, true), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 1, "Ctrl+Shift+W closed a tab");
     assert_eq!(t.w.chrome.bar.pressed, Some(t.w.chrome.bar.items.len() - 1));
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     t.event(MAIN, Event::Pointer(release), &mut ctx);
     assert_eq!(t.w.chrome.bar.pressed, None);
-    assert_eq!(
-        t.children().first().map(|c| c.id),
-        Some(OPTIONS),
-        "the click still opens Options"
-    );
+    assert_eq!(t.children().first().map(|c| c.id), Some(OPTIONS), "the click still opens Options");
 }
 
 /// The calling thread's CPU time, which a busy host does not stretch the way it does wall time.
 fn thread_cpu_time() -> std::time::Duration {
-    let mut t = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `t` is a valid timespec to write to.
     let r = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
     assert_eq!(r, 0);
@@ -1649,11 +1373,7 @@ fn paste_arrives(bracketed: bool) {
     let marks = if bracketed { 12 } else { 0 };
     let script = format!(
         "{} stty raw -echo; echo ready; head -c {} | wc -c; sleep 5",
-        if bracketed {
-            "printf '\\033[?2004h';"
-        } else {
-            ""
-        },
+        if bracketed { "printf '\\033[?2004h';" } else { "" },
         MB + marks
     );
     let mut ctx = test_ctx();
@@ -1670,24 +1390,12 @@ fn paste_arrives(bracketed: bool) {
     t.event(MAIN, Event::Pasted(text), &mut ctx);
     // Only an O(n^2) pass gets near this; a linear one takes a few ms even unoptimised.
     let took = thread_cpu_time() - start;
-    assert!(
-        took < std::time::Duration::from_millis(250),
-        "the paste took {took:?} of CPU"
-    );
+    assert!(took < std::time::Duration::from_millis(250), "the paste took {took:?} of CPU");
     let lens: Vec<usize> =
-        t.w.tabs
-            .current()
-            .unwrap()
-            .written
-            .borrow()
-            .iter()
-            .map(Vec::len)
-            .collect();
+        t.w.tabs.current().unwrap().written.borrow().iter().map(Vec::len).collect();
     assert_eq!(lens, [MB + marks], "one write of the whole paste");
     let count = (MB + marks).to_string();
-    until("every byte arrives", || {
-        (0..4).any(|r| row_text(&t, r).trim() == count)
-    });
+    until("every byte arrives", || (0..4).any(|r| row_text(&t, r).trim() == count));
 }
 
 #[test]
@@ -1704,11 +1412,7 @@ fn a_multi_line_paste_asks_first() {
     let Some((b, Asking::Paste { .. })) = t.asks(MAIN).and_then(|a| a.up()) else {
         panic!("the paste asks");
     };
-    assert!(
-        b.fields.text.contains("echo a\necho b"),
-        "{}",
-        b.fields.text
-    );
+    assert!(b.fields.text.contains("echo a\necho b"), "{}", b.fields.text);
     settle(&mut t, MAIN);
     t.event(box_win(&t), key(keysym::ESCAPE, false, false), &mut ctx);
     assert!(question(&t, MAIN).is_none());
@@ -1720,9 +1424,7 @@ fn a_multi_line_paste_asks_first() {
         question(&t, MAIN).is_some() && written(&t).is_empty(),
         "an Enter right after the paste answers nothing"
     );
-    let Event::Key(enter) = key(keysym::RETURN, false, false) else {
-        unreachable!()
-    };
+    let Event::Key(enter) = key(keysym::RETURN, false, false) else { unreachable!() };
     t.event(box_win(&t), Event::KeyUp(enter), &mut ctx);
     settle(&mut t, MAIN);
     t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
@@ -1731,10 +1433,7 @@ fn a_multi_line_paste_asks_first() {
 
     t.settings.confirm_multiline_paste = false;
     t.event(MAIN, Event::Pasted("x\ny".into()), &mut ctx);
-    assert!(
-        question(&t, MAIN).is_none(),
-        "the setting turns the question off"
-    );
+    assert!(question(&t, MAIN).is_none(), "the setting turns the question off");
     assert_eq!(written(&t), b"x\ry");
 }
 
@@ -1745,10 +1444,7 @@ fn a_paste_question_shows_the_first_lines() {
     let shown: Vec<&str> = q.lines().filter(|l| l.starts_with('x')).collect();
     assert_eq!(shown.len(), PASTE_SHOWN.0);
     assert_eq!(shown[0], format!("{}...", "x".repeat(PASTE_SHOWN.1)));
-    assert!(
-        q.contains("\n...\n"),
-        "more lines than shown end in an ellipsis"
-    );
+    assert!(q.contains("\n...\n"), "more lines than shown end in an ellipsis");
 }
 
 #[test]
@@ -1795,10 +1491,7 @@ fn a_miss_says_so() {
     t.last_find.text = "zzqq-not-there".into();
     t.event(MAIN, key(0x46, true, true), &mut ctx);
     t.event(FIND, key(0xff0d, false, false), &mut ctx);
-    assert_eq!(
-        t.last_find.text, "zzqq-not-there",
-        "Find Next searched for the seeded query"
-    );
+    assert_eq!(t.last_find.text, "zzqq-not-there", "Find Next searched for the seeded query");
     assert_eq!(question(&t, MAIN).map(|(w, _)| w), Some(Asking::NotFound));
     let notfound = box_win(&t);
     assert!(t.children().iter().any(|c| c.id == notfound));
@@ -1816,18 +1509,14 @@ fn switching_tabs_moves_the_search() {
     assert!(t.w.tabs.list[0].searching());
     t.event(MAIN, key(0xff09, true, false), &mut ctx);
     assert_eq!(t.w.tabs.strip.open, 1);
-    assert!(
-        !t.w.tabs.list[0].searching(),
-        "the old tab stops highlighting"
-    );
+    assert!(!t.w.tabs.list[0].searching(), "the old tab stops highlighting");
 }
 
 #[test]
 fn a_held_selection_ends_with_its_tab() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 5"]);
-    t.spawn_tab(&launch(&["sh", "-c", "printf 'uvw xyz'; sleep 5"]), None)
-        .unwrap();
+    t.spawn_tab(&launch(&["sh", "-c", "printf 'uvw xyz'; sleep 5"]), None).unwrap();
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the text shows", || row_text(&t, 0) == "uvw xyz");
     // Presses far apart in time, so none pairs into a double click.
@@ -1845,12 +1534,7 @@ fn a_held_selection_ends_with_its_tab() {
                 time: clock.replace(clock.get() + 10_000),
                 mods: Mods::default(),
             },
-            false => PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                mods: Mods::default(),
-            },
+            false => PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() },
         };
         pointer(t, ctx, p)
     };
@@ -1884,10 +1568,7 @@ fn a_held_selection_ends_with_its_tab() {
     t.event(MAIN, key(0x57, true, true), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 1, "Ctrl+Shift+W closed the held tab");
     let reply = left(&mut t, &mut ctx, 5, false);
-    assert_eq!(
-        reply.copy_primary, None,
-        "closing the open tab ended the drag"
-    );
+    assert_eq!(reply.copy_primary, None, "closing the open tab ended the drag");
 }
 
 #[test]
@@ -1896,21 +1577,11 @@ fn every_reported_press_reports_its_release() {
     let mut t = terminal(&["sh", "-c", "printf '\\033[?1000h\\033[?1006h'; sleep 5"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the program takes the mouse", || {
-        t.w.tabs
-            .current()
-            .unwrap()
-            .mode()
-            .contains(TermMode::SGR_MOUSE)
+        t.w.tabs.current().unwrap().mode().contains(TermMode::SGR_MOUSE)
     });
     let (x, y) = cell_point(&mut t, &ctx, 0, 0, false);
-    let release = |button| {
-        Event::Pointer(PointerInput::Release {
-            x,
-            y,
-            button,
-            mods: Mods::default(),
-        })
-    };
+    let release =
+        |button| Event::Pointer(PointerInput::Release { x, y, button, mods: Mods::default() });
     t.w.tabs.current().unwrap().written.borrow_mut().clear();
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
     t.event(MAIN, press(x, y, repriseapp::BTN_RIGHT), &mut ctx);
@@ -1929,11 +1600,7 @@ fn a_covered_window_reports_the_held_button_released_and_offers_the_ended_sweep(
     let mut t = terminal(&["sh", "-c", "printf '\\033[?1002h\\033[?1006h'; sleep 5"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the program takes the mouse", || {
-        t.w.tabs
-            .current()
-            .unwrap()
-            .mode()
-            .contains(TermMode::SGR_MOUSE)
+        t.w.tabs.current().unwrap().mode().contains(TermMode::SGR_MOUSE)
     });
     let motion = |t: &mut Terminal, ctx: &mut Ctx, col| {
         let (x, y) = cell_point(t, ctx, col, 0, false);
@@ -1946,10 +1613,7 @@ fn a_covered_window_reports_the_held_button_released_and_offers_the_ended_sweep(
     repriseapp::cover(&mut t, MAIN, &ctx);
     motion(&mut t, &mut ctx, 4);
     let written = t.w.tabs.current().unwrap().written.borrow().concat();
-    assert_eq!(
-        String::from_utf8(written).unwrap(),
-        "\x1b[<0;1;1M\x1b[<32;3;1M\x1b[<0;3;1m"
-    );
+    assert_eq!(String::from_utf8(written).unwrap(), "\x1b[<0;1;1M\x1b[<32;3;1M\x1b[<0;3;1m");
 
     let mut t = terminal(&["sh", "-c", "printf 'abc def'; sleep 5"]);
     t.follow_scale(MAIN, 1, &mut ctx);
@@ -1962,10 +1626,7 @@ fn a_covered_window_reports_the_held_button_released_and_offers_the_ended_sweep(
     let reply = motion(&mut t, &mut ctx, 6);
     assert_eq!(t.w.tabs.current().unwrap().selection(), swept);
     assert_eq!(reply.copy_primary, swept, "the next reply offers the sweep");
-    assert!(
-        swept.is_some_and(|s| !s.is_empty()),
-        "the sweep selected text"
-    );
+    assert!(swept.is_some_and(|s| !s.is_empty()), "the sweep selected text");
     let reply = motion(&mut t, &mut ctx, 5);
     assert_eq!(reply.copy_primary, None, "the sweep is offered once");
 }
@@ -1983,10 +1644,7 @@ fn a_file_with_a_wrong_value_is_named_at_the_start_and_kept_by_the_next_change()
     t.start(repriseapp::Waker::noop());
     t.event(MAIN, Event::Focus(true), &mut ctx);
     let said = box_text(&t);
-    assert!(
-        said.starts_with("The value of size in /") && said.contains("terminal.toml"),
-        "{said}"
-    );
+    assert!(said.starts_with("The value of size in /") && said.contains("terminal.toml"), "{said}");
     t.event(box_win(&t), key(keysym::RETURN, false, false), &mut ctx);
     apply(&mut t, |s| s.scrollback = 300);
     let bad = dir.path().join("terminal.toml.bad");
@@ -2021,12 +1679,8 @@ fn a_file_with_a_wrong_value_is_named_at_the_start_and_kept_by_the_next_change()
         assert_eq!(left, text, "nothing is written without a copy");
     }
 
-    let mut want = Settings {
-        scheme: "light".into(),
-        blink: false,
-        opacity: 50,
-        ..Settings::default()
-    };
+    let mut want =
+        Settings { scheme: "light".into(), blink: false, opacity: 50, ..Settings::default() };
     t.event(MAIN, Event::Focus(true), &mut ctx);
     assert_eq!(t.settings, want, "what was not written stays in force");
     apply(&mut t, |s| s.scrollback = 301);
@@ -2050,9 +1704,7 @@ fn a_change_that_was_not_written_gives_way_to_what_came_after_it() {
     apply(&mut t, |s| s.opacity = 80);
     mode(dir.path(), 0o500);
     drop(first);
-    wake_until(&mut t, "the first write never failed", |t| {
-        question(t, MAIN).is_some()
-    });
+    wake_until(&mut t, "the first write never failed", |t| question(t, MAIN).is_some());
     mode(dir.path(), 0o700);
     drop(second);
     until("the second write lands", || t.home.idle());
@@ -2074,22 +1726,14 @@ fn a_change_that_was_not_written_gives_way_to_what_came_after_it() {
     until("the write fails", || t.home.idle());
     mode(dir.path(), 0o700);
     apply(&mut t, |s| s.scrollback = 300);
-    let want = Settings {
-        opacity: 60,
-        blink: false,
-        scrollback: 300,
-        ..Settings::default()
-    };
+    let want = Settings { opacity: 60, blink: false, scrollback: 300, ..Settings::default() };
     assert_eq!(settings::load(&config), want, "it goes out with the next");
 }
 
 #[test]
 fn a_file_that_was_shut_at_the_start_keeps_its_settings_when_one_is_changed() {
     let mut ctx = test_ctx();
-    let top = settings::Profile {
-        name: "Top".into(),
-        command: "htop".into(),
-    };
+    let top = settings::Profile { name: "Top".into(), command: "htop".into() };
     let kept = Settings {
         shell: "/bin/sh".into(),
         scheme: "light".into(),
@@ -2148,10 +1792,7 @@ fn a_broken_file_keeps_the_live_settings() {
     let dir = tempfile::tempdir().unwrap();
     let live = Settings {
         scrollback: 300,
-        profiles: vec![settings::Profile {
-            name: "Top".into(),
-            command: "htop".into(),
-        }],
+        profiles: vec![settings::Profile { name: "Top".into(), command: "htop".into() }],
         ..Settings::default()
     };
     let mut t = in_dir(dir.path(), live.clone());
@@ -2167,11 +1808,7 @@ fn a_broken_file_keeps_the_live_settings() {
         assert_eq!(t.settings, live, "{text}");
     }
     apply(&mut t, |s| s.blink = false);
-    let want = Settings {
-        scrollback: 500,
-        blink: false,
-        ..live
-    };
+    let want = Settings { scrollback: 500, blink: false, ..live };
     assert_eq!(settings::load(&t.config), want, "the live profiles stay");
     assert_eq!(t.settings, want);
 }
@@ -2214,19 +1851,10 @@ fn the_window_opens_at_80_by_24_cells_of_the_text_size() {
 #[test]
 fn the_text_size_from_the_file_stays_in_the_zoom_range() {
     let dir = tempfile::tempdir().unwrap();
-    let mut t = in_dir(
-        dir.path(),
-        Settings {
-            size: 0,
-            ..Settings::default()
-        },
-    );
+    let mut t = in_dir(dir.path(), Settings { size: 0, ..Settings::default() });
     let px = fontdlg::px;
     assert_eq!((t.px, t.settings.size), (px(SIZE_PT.0), SIZE_PT.0));
-    t.take(Settings {
-        size: 5000,
-        ..Settings::default()
-    });
+    t.take(Settings { size: 5000, ..Settings::default() });
     assert_eq!((t.px, t.settings.size), (px(SIZE_PT.1), SIZE_PT.1));
     assert!(ZOOM.0 <= px(SIZE_PT.0) && px(SIZE_PT.1) <= ZOOM.1);
     assert!(px(SIZE_PT.0 - 1) < ZOOM.0 && px(SIZE_PT.1 + 1) > ZOOM.1);
@@ -2237,14 +1865,8 @@ fn a_reload_from_a_child_window_redraws_the_main_one() {
     let dir = tempfile::tempdir().unwrap();
     let mut t = in_dir(dir.path(), Settings::default());
     let mut ctx = themed_ctx(Theme::default());
-    assert!(
-        !t.event(FIND, Event::Focus(true), &mut ctx).redraw_all,
-        "nothing changed"
-    );
-    let s = Settings {
-        scheme: "dark".into(),
-        ..Settings::default()
-    };
+    assert!(!t.event(FIND, Event::Focus(true), &mut ctx).redraw_all, "nothing changed");
+    let s = Settings { scheme: "dark".into(), ..Settings::default() };
     settings::save(&dir.path().join("config.toml"), &s).unwrap();
     assert!(t.event(FIND, Event::Focus(true), &mut ctx).redraw_all);
     assert_eq!(t.settings.scheme, "dark");
@@ -2259,10 +1881,7 @@ fn only_a_switch_ends_the_search() {
     t.w.tabs.list[0].find("x", false, true);
     let (x, y) = centre(t.chrome_layout(&ctx).strip.tabs[0]);
     t.event(MAIN, press(x, y, BTN_LEFT), &mut ctx);
-    assert!(
-        t.w.tabs.list[0].searching(),
-        "a click on the open tab keeps it"
-    );
+    assert!(t.w.tabs.list[0].searching(), "a click on the open tab keeps it");
     t.waker = None;
     t.event(MAIN, key(0x54, true, true), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 2, "no tab could start");
@@ -2272,11 +1891,7 @@ fn only_a_switch_ends_the_search() {
 #[test]
 fn a_palette_query_answers_the_palette_colour() {
     let ctx = test_ctx();
-    let mut t = terminal(&[
-        "sh",
-        "-c",
-        "printf '\\033]4;196;?\\007\\033]4;244;?\\007'; sleep 5",
-    ]);
+    let mut t = terminal(&["sh", "-c", "printf '\\033]4;196;?\\007\\033]4;244;?\\007'; sleep 5"]);
     let scheme = t.scheme(&ctx.theme);
     let answers =
         |t: &Terminal| String::from_utf8(t.w.tabs.list[0].written.borrow().concat()).unwrap();
@@ -2285,14 +1900,8 @@ fn a_palette_query_answers_the_palette_colour() {
         answers(&t).matches("\x1b]4;").count() == 2
     });
     let text = answers(&t);
-    assert!(
-        text.contains("4;196;rgb:ffff/0000/0000"),
-        "196 is the cube's red: {text:?}"
-    );
-    assert!(
-        text.contains("4;244;rgb:8080/8080/8080"),
-        "244 is a grey ramp step: {text:?}"
-    );
+    assert!(text.contains("4;196;rgb:ffff/0000/0000"), "196 is the cube's red: {text:?}");
+    assert!(text.contains("4;244;rgb:8080/8080/8080"), "244 is a grey ramp step: {text:?}");
 }
 
 #[test]
@@ -2335,9 +1944,8 @@ fn a_program_in_the_foreground_names_its_tab_and_the_shell_s_title_returns_after
     title_until(&mut t, &mut ctx, "the job names the tab", "cat fifo");
     until("the job opens the fifo", || {
         use std::os::unix::fs::OpenOptionsExt;
-        let opened = (std::fs::OpenOptions::new().write(true))
-            .custom_flags(libc::O_NONBLOCK)
-            .open(&fifo);
+        let opened =
+            (std::fs::OpenOptions::new().write(true)).custom_flags(libc::O_NONBLOCK).open(&fifo);
         match opened {
             Ok(_) => true,
             Err(e) if e.raw_os_error() == Some(libc::ENXIO) => false,
@@ -2375,10 +1983,7 @@ fn a_program_s_clipboard_store_is_copied() {
     });
     assert_eq!(copy.as_deref(), Some("hello"));
     assert_eq!(primary.as_deref(), Some("world"));
-    assert!(
-        t.w.tabs.list[0].written.borrow().is_empty(),
-        "a load request is not answered"
-    );
+    assert!(t.w.tabs.list[0].written.borrow().is_empty(), "a load request is not answered");
 }
 
 const STORE_THEN_DONE: &str = "printf '\\033]52;c;aGVsbG8=\\007\\033]0;done\\007'; sleep 5";
@@ -2420,25 +2025,16 @@ fn partial_damage_is_exact() {
     t.draw(MAIN, &mut c, &ctx);
     assert_eq!(c.take_damage(), None, "the first frame is drawn whole");
     t.draw(MAIN, &mut c, &ctx);
-    assert_eq!(
-        c.take_damage(),
-        Some(vec![Rect::default()]),
-        "an unchanged frame damages nothing"
-    );
+    assert_eq!(c.take_damage(), Some(vec![Rect::default()]), "an unchanged frame damages nothing");
 
     let m = t.metrics(1);
     let grid = chrome::grid_rect(&ctx, false);
     let row = |r: i32| Rect::new(grid.x, grid.y + r * m.cell_h, grid.width, m.cell_h);
     let cursor_row = |t: &Terminal| {
-        t.w.tabs
-            .current()
-            .unwrap()
-            .with_term(|term| term.grid().cursor.point.line.0)
+        t.w.tabs.current().unwrap().with_term(|term| term.grid().cursor.point.line.0)
     };
     t.w.tabs.current().unwrap().write(b"x".as_slice().into());
-    until("cat's echo shows", || {
-        row_text(&t, 0) == "x" && cursor_row(&t) == 0
-    });
+    until("cat's echo shows", || row_text(&t, 0) == "x" && cursor_row(&t) == 0);
     t.draw(MAIN, &mut c, &ctx);
     let gap = t.chrome_layout(&ctx).gap;
     assert_eq!(
@@ -2448,9 +2044,7 @@ fn partial_damage_is_exact() {
     );
 
     t.w.tabs.current().unwrap().write(b"\n".as_slice().into());
-    until("cat writes the line back", || {
-        row_text(&t, 1) == "x" && cursor_row(&t) == 2
-    });
+    until("cat writes the line back", || row_text(&t, 1) == "x" && cursor_row(&t) == 2);
     t.draw(MAIN, &mut c, &ctx);
     assert_eq!(
         c.take_damage(),
@@ -2473,17 +2067,9 @@ fn partial_damage_is_exact() {
     let band = chrome::band_height(&ctx.theme, false);
     for frame in 0..3 {
         t.draw(MAIN, &mut c, &ctx);
-        assert_eq!(
-            c.take_glass_top(),
-            band,
-            "frame {frame} reports the glass band"
-        );
+        assert_eq!(c.take_glass_top(), band, "frame {frame} reports the glass band");
         if frame > 0 {
-            assert_eq!(
-                c.take_damage(),
-                Some(vec![Rect::default()]),
-                "frame {frame} is kept"
-            );
+            assert_eq!(c.take_damage(), Some(vec![Rect::default()]), "frame {frame} is kept");
         } else {
             c.take_damage();
         }
@@ -2514,25 +2100,14 @@ fn keys(k: (u32, bool, bool)) -> Event {
 fn in_caption_mode_a_new_tab_is_a_window_that_joins_this_ones_group() {
     let mut ctx = test_ctx();
     let mut t = captioned(&["cat"]);
-    let (second, third, fourth) = (
-        repriseapp::window_id(1),
-        repriseapp::window_id(2),
-        repriseapp::window_id(3),
-    );
+    let (second, third, fourth) =
+        (repriseapp::window_id(1), repriseapp::window_id(2), repriseapp::window_id(3));
     t.event(MAIN, keys(NEW_TAB), &mut ctx);
     assert_eq!(t.order, [MAIN, second]);
     assert_eq!(t.parent(second), None, "a window of its own");
     assert_eq!(t.tab_with(second), Some(MAIN));
-    assert!(
-        t.children()
-            .iter()
-            .any(|c| c.id == second && !c.fixed && !c.modal)
-    );
-    assert_eq!(
-        t.pane(MAIN).unwrap().tabs.list.len(),
-        1,
-        "the first window keeps one tab"
-    );
+    assert!(t.children().iter().any(|c| c.id == second && !c.fixed && !c.modal));
+    assert_eq!(t.pane(MAIN).unwrap().tabs.list.len(), 1, "the first window keeps one tab");
     assert_eq!(t.pane(second).unwrap().tabs.list.len(), 1);
     t.event(second, keys(NEW_TAB), &mut ctx);
     assert_eq!(t.order, [MAIN, second, third]);
@@ -2556,11 +2131,7 @@ fn ctrl_tab_in_caption_mode_raises_the_next_window_going_round() {
         t.event(win, key(0xff09, true, shift), ctx).raise
     };
     assert_eq!(next(&mut t, &mut ctx, MAIN, false), Some(second));
-    assert_eq!(
-        next(&mut t, &mut ctx, MAIN, true),
-        Some(third),
-        "back round"
-    );
+    assert_eq!(next(&mut t, &mut ctx, MAIN, true), Some(third), "back round");
     assert_eq!(next(&mut t, &mut ctx, third, false), Some(MAIN));
     assert_eq!(t.order.len(), 3, "raising opens and closes nothing");
 }
@@ -2588,22 +2159,14 @@ fn find_and_options_open_over_the_window_that_asked() {
     t.event(second, keys(FIND_KEY), &mut ctx);
     assert_eq!(t.parent(FIND), Some(second));
     t.event(MAIN, keys(FIND_KEY), &mut ctx);
-    assert_eq!(
-        t.parent(FIND),
-        Some(MAIN),
-        "an open Find moves to the window that asks"
-    );
+    assert_eq!(t.parent(FIND), Some(MAIN), "an open Find moves to the window that asks");
     assert!(t.enter(second));
     t.open_options();
     assert_eq!(t.parent(OPTIONS), Some(second));
     assert_eq!(t.parent(PROFILE), Some(OPTIONS));
     assert_eq!(t.parent(FONT), Some(OPTIONS));
     t.event(second, keys(CLOSE_TAB), &mut ctx);
-    assert_eq!(
-        t.parent(OPTIONS),
-        Some(MAIN),
-        "Options moves to a window still open"
-    );
+    assert_eq!(t.parent(OPTIONS), Some(MAIN), "Options moves to a window still open");
     assert!(t.find.is_some(), "Find over the other window stays");
 }
 
@@ -2618,20 +2181,13 @@ fn the_shortcut_again_brings_an_open_options_or_find_forward() {
     assert_eq!(again.raise, Some(OPTIONS));
     let add = propsheet::Event::Page(2, form::Event::Pressed("add"));
     t.options.as_mut().unwrap().event(add);
-    assert_eq!(
-        t.open_options().raise,
-        Some(PROFILE),
-        "the box open over it"
-    );
+    assert_eq!(t.open_options().raise, Some(PROFILE), "the box open over it");
 
     assert_eq!(t.event(MAIN, keys(FIND_KEY), &mut ctx).raise, None);
     t.find.as_mut().unwrap().set_focus(None);
     let again = t.event(MAIN, keys(FIND_KEY), &mut ctx);
     assert_eq!(again.raise, Some(FIND));
-    assert!(
-        t.find.as_ref().unwrap().focus().is_some(),
-        "Find what takes the keyboard"
-    );
+    assert!(t.find.as_ref().unwrap().focus().is_some(), "Find what takes the keyboard");
 }
 
 #[test]
@@ -2642,17 +2198,11 @@ fn in_caption_mode_a_close_request_asks_about_its_tab_over_its_window() {
     let second = repriseapp::window_id(1);
     assert!(t.enter(second));
     t.w.tabs.list[0].write(b"sleep 30\n".as_slice().into());
-    until("sleep holds the foreground", || {
-        t.pane(second).unwrap().tabs.list[0].busy()
-    });
+    until("sleep holds the foreground", || t.pane(second).unwrap().tabs.list[0].busy());
     let pid = t.pane(second).unwrap().tabs.list[0].pid();
     t.event(second, Event::CloseRequest, &mut ctx);
     let (what, asking) = question(&t, second).expect("the close asks");
-    assert_eq!(
-        what,
-        Asking::Tab(pid),
-        "the question names the tab it closes"
-    );
+    assert_eq!(what, Asking::Tab(pid), "the question names the tab it closes");
     assert_eq!(t.parent(asking), Some(second));
     t.event(asking, key(keysym::RETURN, false, false), &mut ctx);
     assert_eq!(t.order, [MAIN], "Close closes that window alone");
@@ -2666,9 +2216,7 @@ fn each_window_asks_its_own_question_while_another_is_up() {
     let second = repriseapp::window_id(1);
     assert!(t.enter(second));
     t.w.tabs.list[0].write(b"sleep 30\n".as_slice().into());
-    until("sleep holds the foreground", || {
-        t.pane(second).unwrap().tabs.list[0].busy()
-    });
+    until("sleep holds the foreground", || t.pane(second).unwrap().tabs.list[0].busy());
     let pid = t.pane(second).unwrap().tabs.list[0].pid();
     t.event(second, keys(CLOSE_TAB), &mut ctx);
     t.event(MAIN, Event::Pasted("echo a\necho b\n".into()), &mut ctx);
@@ -2696,14 +2244,8 @@ fn a_tab_position_change_reaches_new_windows_only() {
     let mut ctx = test_ctx();
     let mut t = terminal(&["cat"]);
     t.tab_groups = true;
-    t.take(Settings {
-        tab_position: TabPosition::Caption,
-        ..t.settings.clone()
-    });
-    assert!(
-        t.caption_mode(),
-        "a window opened now keeps its tabs in the caption"
-    );
+    t.take(Settings { tab_position: TabPosition::Caption, ..t.settings.clone() });
+    assert!(t.caption_mode(), "a window opened now keeps its tabs in the caption");
     assert!(!t.w.caption);
     t.event(MAIN, keys(NEW_TAB), &mut ctx);
     assert_eq!(t.w.tabs.list.len(), 2, "the open window keeps its strip");
@@ -2718,23 +2260,14 @@ fn without_the_compositor_s_tab_groups_the_tabs_stay_below_the_toolbar() {
         tab_position: TabPosition::Caption,
         ..Settings::default()
     };
-    let mut t = Terminal::with_state(
-        settings,
-        Some(argv(&["cat"])),
-        nowhere.join("state.toml"),
-        100,
-    );
+    let mut t =
+        Terminal::with_state(settings, Some(argv(&["cat"])), nowhere.join("state.toml"), 100);
     t.start(repriseapp::Waker::noop());
     assert!(!t.w.caption);
 }
 
 fn release(x: i32, y: i32) -> Event {
-    Event::Pointer(PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    })
+    Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() })
 }
 
 #[test]
@@ -2768,18 +2301,9 @@ fn in_caption_mode_the_toolbar_leads_with_new_tab_and_the_grid_takes_the_strip()
     let lay = t.chrome_layout(&ctx);
     assert_eq!(lay.band, lay.toolbar.height, "no strip under the toolbar");
     assert_eq!(lay.grid.y, lay.toolbar.height + chrome::GRID_GAP);
-    assert!(matches!(
-        t.w.chrome.bar.items[0],
-        toolbar::Item::DropButton {
-            id: chrome::NEW,
-            ..
-        }
-    ));
+    assert!(matches!(t.w.chrome.bar.items[0], toolbar::Item::DropButton { id: chrome::NEW, .. }));
     let r = lay.fit.rects[0];
-    let (arrow, main) = (
-        (r.right() - 3, r.y + r.height / 2),
-        (r.x + 4, r.y + r.height / 2),
-    );
+    let (arrow, main) = ((r.right() - 3, r.y + r.height / 2), (r.x + 4, r.y + r.height / 2));
     t.event(MAIN, press(arrow.0, arrow.1, BTN_LEFT), &mut ctx);
     assert!(t.w.chrome.menu.is_some(), "the arrow opens the menu");
     t.event(MAIN, key(keysym::ESCAPE, false, false), &mut ctx);
@@ -2798,10 +2322,7 @@ use reprisekit::pins::{fnv, fnv_in};
 fn the_caption_mode_toolbar_pins_in_every_interface() {
     reprisekit::pins::fonts();
     // DejaVu Sans Mono is in the test fonts; the faces tried before it are the machine's.
-    let mono = || Settings {
-        font: "DejaVu Sans Mono".into(),
-        ..Settings::default()
-    };
+    let mono = || Settings { font: "DejaVu Sans Mono".into(), ..Settings::default() };
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
@@ -2867,16 +2388,10 @@ fn output_in_one_caption_tab_redraws_only_its_window() {
     let alt_a = Event::Key(KeyInput {
         sym: u32::from(b'a'),
         utf8: None,
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
     });
-    assert!(
-        t.event(OPTIONS, alt_a, &mut ctx).redraw_all,
-        "Apply draws every window"
-    );
+    assert!(t.event(OPTIONS, alt_a, &mut ctx).redraw_all, "Apply draws every window");
     assert!(!t.settings.blink, "Apply took the settings");
     for w in [MAIN, second, third] {
         assert!(t.pane(w).unwrap().full, "{w:?} draws whole");
@@ -2889,11 +2404,7 @@ fn a_drop_types_its_paths_as_a_bracketed_paste_and_raises_the_window() {
     let mut t = terminal(&["sh", "-c", "printf '\\033[?2004h'; echo ready; sleep 5"]);
     t.follow_scale(MAIN, 1, &mut ctx);
     until("the program asks for bracketed paste", || {
-        t.w.tabs
-            .current()
-            .unwrap()
-            .mode()
-            .contains(TermMode::BRACKETED_PASTE)
+        t.w.tabs.current().unwrap().mode().contains(TermMode::BRACKETED_PASTE)
     });
     t.w.tabs.list[0].written.borrow_mut().clear();
     let reply = t.event(
@@ -2903,11 +2414,7 @@ fn a_drop_types_its_paths_as_a_bracketed_paste_and_raises_the_window() {
             y: 10,
             data: repriseapp::Dropped::Files(vec!["/home/u/a b".into(), "/home/u/c".into()]),
             action: repriseapp::DragAction::Ask,
-            source: repriseapp::Actions {
-                copy: true,
-                move_: false,
-                ask: true,
-            },
+            source: repriseapp::Actions { copy: true, move_: false, ask: true },
             drop: repriseapp::DropId(0),
         },
         &mut ctx,
@@ -2952,24 +2459,10 @@ fn linked(settings: Settings, uri: &str, text: &str, ctx: &mut Ctx) -> Terminal 
 
 fn ctrl_click(t: &mut Terminal, ctx: &mut Ctx, col: i32) -> Reply {
     let (x, y) = cell_point(t, ctx, col, 0, false);
-    let ctrl = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: ctrl,
-    };
+    let ctrl = Mods { ctrl: true, ..Mods::default() };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: ctrl };
     let reply = pointer(t, ctx, press);
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: ctrl,
-    };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: ctrl };
     pointer(t, ctx, release);
     reply
 }
@@ -2977,32 +2470,16 @@ fn ctrl_click(t: &mut Terminal, ctx: &mut Ctx, col: i32) -> Reply {
 #[test]
 fn ctrl_click_opens_a_link_whose_scheme_opens_and_ignores_any_other() {
     let mut ctx = test_ctx();
-    let mut t = linked(
-        Settings::default(),
-        "https://example.org/a",
-        "here",
-        &mut ctx,
-    );
+    let mut t = linked(Settings::default(), "https://example.org/a", "here", &mut ctx);
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
     let r = ctrl_click(&mut t, &mut ctx, 5);
     assert_eq!(r.spawn, [argv(&["xdg-open", "https://example.org/a"])]);
-    assert!(
-        ctrl_click(&mut t, &mut ctx, 1).spawn.is_empty(),
-        "the text before it"
-    );
+    assert!(ctrl_click(&mut t, &mut ctx, 1).spawn.is_empty(), "the text before it");
 
-    let mut t = linked(
-        Settings::default(),
-        "ftp://x/y",
-        "https://shown.example",
-        &mut ctx,
-    );
+    let mut t = linked(Settings::default(), "ftp://x/y", "https://shown.example", &mut ctx);
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
     let r = ctrl_click(&mut t, &mut ctx, 8);
-    assert!(
-        r.spawn.is_empty(),
-        "the link's scheme opens nothing, nor its text"
-    );
+    assert!(r.spawn.is_empty(), "the link's scheme opens nothing, nor its text");
 
     let mut t = linked(Settings::default(), "file:///tmp/x.jar", "here", &mut ctx);
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
@@ -3018,27 +2495,14 @@ fn ctrl_click_opens_a_link_whose_scheme_opens_and_ignores_any_other() {
 #[test]
 fn the_right_click_menu_over_a_link_copies_its_address() {
     let mut ctx = test_ctx();
-    let mut t = linked(
-        Settings::default(),
-        "https://example.org/a",
-        "here",
-        &mut ctx,
-    );
+    let mut t = linked(Settings::default(), "https://example.org/a", "here", &mut ctx);
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
     let (x, y) = cell_point(&mut t, &ctx, 6, 0, false);
     t.event(MAIN, press(x, y, BTN_RIGHT), &mut ctx);
     let rows: Vec<String> = menu_rows(&mut t, &ctx).into_iter().map(|r| r.0).collect();
     assert_eq!(
         rows,
-        [
-            "Open Link",
-            "Copy Link Address",
-            "Copy",
-            "Paste",
-            "Select All",
-            "Find...",
-            "New Tab"
-        ],
+        ["Open Link", "Copy Link Address", "Copy", "Paste", "Select All", "Find...", "New Tab"],
         "the link's rows lead"
     );
     for k in [keysym::DOWN, keysym::DOWN] {
@@ -3082,9 +2546,7 @@ fn an_address_over_two_rows_or_with_wide_characters_is_whole() {
     let mut t = terminal(&["sh", "-c", &script]);
     t.follow_scale(MAIN, 1, &mut ctx);
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
-    until("the long line takes two rows", || {
-        row_text(&t, 2).starts_with("http://example.org/写")
-    });
+    until("the long line takes two rows", || row_text(&t, 2).starts_with("http://example.org/写"));
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
     let uri = |cell| t.address_at(cell).map(|found| found.uri);
     for cell in [(4, 0), (t.w.snap.cols - 1, 0), (0, 1)] {
@@ -3119,12 +2581,7 @@ fn letter(c: char) -> Event {
 #[test]
 fn the_right_click_menu_off_a_link_copies_pastes_and_selects_all() {
     let mut ctx = test_ctx();
-    let mut t = linked(
-        Settings::default(),
-        "https://example.org/a",
-        "here",
-        &mut ctx,
-    );
+    let mut t = linked(Settings::default(), "https://example.org/a", "here", &mut ctx);
     t.draw(MAIN, &mut Canvas::new(640, 400), &ctx);
     let (x, y) = cell_point(&mut t, &ctx, 1, 0, false);
     t.event(MAIN, press(x, y, BTN_RIGHT), &mut ctx);
@@ -3142,9 +2599,7 @@ fn the_right_click_menu_off_a_link_copies_pastes_and_selects_all() {
     );
     let r = t.event(MAIN, letter('a'), &mut ctx);
     assert!(t.w.chrome.menu.is_none());
-    let all = r
-        .copy_primary
-        .expect("Select All offers the primary selection");
+    let all = r.copy_primary.expect("Select All offers the primary selection");
     assert_eq!(all.trim_end(), "see here now");
 
     t.event(MAIN, press(x, y, BTN_RIGHT), &mut ctx);
@@ -3159,25 +2614,16 @@ fn the_right_click_menu_off_a_link_copies_pastes_and_selects_all() {
 #[test]
 fn hovering_a_link_underlines_it_and_a_rest_shows_its_uri() {
     let mut ctx = test_ctx();
-    let mut t = linked(
-        Settings::default(),
-        "https://example.org/a",
-        "here",
-        &mut ctx,
-    );
+    let mut t = linked(Settings::default(), "https://example.org/a", "here", &mut ctx);
     let mut c = Canvas::new(640, 400);
     t.draw(MAIN, &mut c, &ctx);
     let underlined = |t: &Terminal| -> Vec<bool> {
         let row = t.w.snap.row(0);
-        (0..12)
-            .map(|i| row[i].flags.contains(termgrid::Flags::UNDERLINE))
-            .collect()
+        (0..12).map(|i| row[i].flags.contains(termgrid::Flags::UNDERLINE)).collect()
     };
     let linked: Vec<bool> = (0..12).map(|i| (4..8).contains(&i)).collect();
     let row = t.w.snap.row(0);
-    let dotted: Vec<bool> = (0..12)
-        .map(|i| row[i].flags.contains(termgrid::Flags::LINK))
-        .collect();
+    let dotted: Vec<bool> = (0..12).map(|i| row[i].flags.contains(termgrid::Flags::LINK)).collect();
     assert_eq!(dotted, linked);
     assert_eq!(underlined(&t), [false; 12]);
 
@@ -3215,10 +2661,7 @@ fn hovering_a_link_underlines_it_and_a_rest_shows_its_uri() {
 #[test]
 fn a_linked_line_pins_plain_and_hovered_in_every_interface() {
     reprisekit::pins::fonts();
-    let mono = Settings {
-        font: "DejaVu Sans Mono".into(),
-        ..Settings::default()
-    };
+    let mono = Settings { font: "DejaVu Sans Mono".into(), ..Settings::default() };
     let mut got = Vec::new();
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let mut ctx = themed_ctx(reprisekit::interfaces::theme_for(i));
@@ -3231,10 +2674,7 @@ fn a_linked_line_pins_plain_and_hovered_in_every_interface() {
             let g = chrome::grid_rect(&ctx, false);
             let row = Rect::new(0, g.y, 640, (m.cell_h + s - 1) / s);
             got.push((format!("{i:?} {s}"), fnv_in(&c, row)));
-            let (x, y) = (
-                g.x + (5 * m.cell_w + m.cell_w / 2) / s,
-                g.y + m.cell_h / 2 / s,
-            );
+            let (x, y) = (g.x + (5 * m.cell_w + m.cell_w / 2) / s, g.y + m.cell_h / 2 / s);
             pointer(&mut t, &mut ctx, PointerInput::Motion { x, y });
             t.draw(MAIN, &mut c, &ctx);
             got.push((format!("{i:?} hover {s}"), fnv_in(&c, row)));
@@ -3266,13 +2706,8 @@ fn a_dark_console_draws_its_scrollbar_in_the_looks_dark_mode() {
     let blue = blue_theme_in(reprisekit::blue::Variant::Blue, false);
     let ctx = themed_ctx(blue.clone());
     let bar_of = |scheme: &str, dark: fn() -> Option<Theme>| {
-        let mut t = terminal_with(
-            Settings {
-                scheme: scheme.into(),
-                ..Settings::default()
-            },
-            &["cat"],
-        );
+        let mut t =
+            terminal_with(Settings { scheme: scheme.into(), ..Settings::default() }, &["cat"]);
         t.dark_theme = dark;
         let mut c = Canvas::new(640, 400);
         t.draw(MAIN, &mut c, &ctx);
@@ -3283,12 +2718,7 @@ fn a_dark_console_draws_its_scrollbar_in_the_looks_dark_mode() {
     let (got, bar, sb) = bar_of("dark", night);
     let dark = night().unwrap();
     let mut want = Canvas::new(640, 400);
-    let paint = Paint {
-        s: 1,
-        cs: &dark.colors,
-        look: &dark.look,
-        ..blue.paint()
-    };
+    let paint = Paint { s: 1, cs: &dark.colors, look: &dark.look, ..blue.paint() };
     termgrid::draw_bar(&mut want, &paint, bar, sb, None);
     assert_eq!(got, fnv_in(&want, bar), "the dark twin's bar");
     assert_ne!(got, bar_of("dark", || None).0, "the light bar differs");
@@ -3357,11 +2787,7 @@ fn closing_find_leaves_its_match_selected_for_copy() {
     assert!(t.children().iter().all(|c| c.id != FIND));
     assert_eq!(r.copy_primary.as_deref(), Some("col2"));
     let r = t.event(MAIN, key(0x43, true, true), &mut ctx);
-    assert_eq!(
-        r.copy.as_deref(),
-        Some("col2"),
-        "Ctrl+Shift+C copies the match"
-    );
+    assert_eq!(r.copy.as_deref(), Some("col2"), "Ctrl+Shift+C copies the match");
 }
 
 #[test]

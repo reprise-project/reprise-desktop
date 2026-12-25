@@ -33,11 +33,7 @@ fn dests() -> Dests {
 }
 
 fn pdf_alone(why: NoDest) -> Dests {
-    Dests::new(Dest {
-        name: "Save as PDF".into(),
-        info: why.text(),
-        ..Default::default()
-    })
+    Dests::new(Dest { name: "Save as PDF".into(), info: why.text(), ..Default::default() })
 }
 
 fn states() -> Vec<(&'static str, Form)> {
@@ -46,10 +42,7 @@ fn states() -> Vec<(&'static str, Form)> {
         ("two printers", form(Some(&d), 1, 12)),
         ("one page", form(Some(&d), 0, 1)),
         ("looking", form(None, 0, 1)),
-        (
-            "save as pdf alone",
-            form(Some(&pdf_alone(NoDest::NotRunning)), 0, 3),
-        ),
+        ("save as pdf alone", form(Some(&pdf_alone(NoDest::NotRunning)), 0, 3)),
     ]
 }
 
@@ -65,11 +58,7 @@ fn the_dialog_fits_its_text_under_every_interface() {
     let over = interfaces::form_overflows(|_, _, _| {
         let reasons = [NoDest::NoneInstalled, NoDest::Unlisted]
             .map(|why| (format!("{why:?}"), form(Some(&pdf_alone(why)), 0, 3)));
-        states()
-            .into_iter()
-            .map(|(n, f)| (n.to_string(), f))
-            .chain(reasons)
-            .collect()
+        states().into_iter().map(|(n, f)| (n.to_string(), f)).chain(reasons).collect()
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
@@ -81,10 +70,7 @@ fn the_dialog_pins_its_pixels_in_every_state_and_look() {
     for (look, base) in looks() {
         for (state, f) in states() {
             for s in [1, 2] {
-                got.push((
-                    format!("{look} {state} {s}"),
-                    hash_form(&base, &f, CLIENT, s),
-                ));
+                got.push((format!("{look} {state} {s}"), hash_form(&base, &f, CLIENT, s)));
             }
         }
     }
@@ -104,10 +90,7 @@ fn the_rows_under_the_name_follow_the_printer_picked() {
 }
 
 fn enabled(f: &Form, id: &str) -> bool {
-    matches!(
-        f.item(id).map(|i| &i.control),
-        Some(Control::Button { enabled: true, .. })
-    )
+    matches!(f.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
 }
 
 #[test]
@@ -130,14 +113,7 @@ fn print_reads_all_pages_and_the_copies() {
     f.focus_id(COPIES);
     f.key(Key::Up);
     f.key(Key::Up);
-    assert_eq!(
-        read(&f, 5),
-        Ok(Choice {
-            dest: 1,
-            copies: 3,
-            range: Range::All
-        })
-    );
+    assert_eq!(read(&f, 5), Ok(Choice { dest: 1, copies: 3, range: Range::All }));
     assert_eq!(Range::All.of(5), 0..5);
 }
 
@@ -179,10 +155,7 @@ fn a_one_page_document_greys_pages_and_its_boxes() {
     let f = form(Some(&d), 0, 1);
     for id in [FROM, TO] {
         assert!(
-            matches!(
-                f.item(id).map(|i| &i.control),
-                Some(Control::Edit { enabled: false, .. })
-            ),
+            matches!(f.item(id).map(|i| &i.control), Some(Control::Edit { enabled: false, .. })),
             "{id} is greyed"
         );
     }
@@ -209,11 +182,7 @@ fn more_pages_than_one_job_prints_are_refused_and_a_range_of_them_goes() {
         Ok(Range::Pages(21, many)),
         "exactly MAX_PAGES pages"
     );
-    assert_eq!(
-        Range::Pages(0, 3).of(5),
-        0..3,
-        "a page 0 reads as the first"
-    );
+    assert_eq!(Range::Pages(0, 3).of(5), 0..3, "a page 0 reads as the first");
 }
 
 #[test]

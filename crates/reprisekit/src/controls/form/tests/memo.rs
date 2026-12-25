@@ -29,22 +29,11 @@ fn a_memo_edits_lines_and_keeps_its_scrollbar() {
     f.key(edge(true));
     f.key(Key::Char('>'));
     assert_eq!(memo(&f), "<a X\nb\ncd>", "Ctrl+Home and Ctrl+End");
-    let select_left = Key::Edit(EditKey::Left {
-        select: true,
-        word: false,
-    });
-    assert_eq!(
-        f.key(select_left),
-        Event::Redraw,
-        "a selection is no change"
-    );
+    let select_left = Key::Edit(EditKey::Left { select: true, word: false });
+    assert_eq!(f.key(select_left), Event::Redraw, "a selection is no change");
     assert_eq!(f.key(Key::Tab { back: false }), Event::Redraw);
     assert_eq!(f.focus(), Some(1));
-    assert_eq!(
-        f.key(Key::NewLine),
-        Event::Pressed("ok"),
-        "off the memo it is Enter"
-    );
+    assert_eq!(f.key(Key::NewLine), Event::Pressed("ok"), "off the memo it is Enter");
 
     let mut c = Canvas::new(263, 80);
     c.fill_rect(c.bounds(), cs.button_face);
@@ -66,10 +55,7 @@ fn an_enter_breaks_memo_takes_enter_as_a_line_break_and_ctrl_enter_as_the_defaul
         Item::memo("m", Rect::new(0, 0, 263, 80), "a", true).enter_breaks(),
         Item::button("ok", Rect::new(0, 90, 75, 23), "OK", true, true),
     ]);
-    f.key(Key::DocEdge {
-        end: true,
-        select: false,
-    });
+    f.key(Key::DocEdge { end: true, select: false });
     assert_eq!(f.key(Key::Enter), Event::Changed("m"));
     f.key(Key::Char('b'));
     match &f.items[0].control {
@@ -98,9 +84,8 @@ fn an_enter_breaks_memo_takes_enter_as_a_line_break_and_ctrl_enter_as_the_defaul
 
 #[test]
 fn a_read_only_memo_moves_and_selects_but_keeps_its_text() {
-    let mut f = Form::new(vec![
-        Item::memo("m", Rect::new(0, 0, 263, 80), "one\ntwo", true).read_only(),
-    ]);
+    let mut f =
+        Form::new(vec![Item::memo("m", Rect::new(0, 0, 263, 80), "one\ntwo", true).read_only()]);
     let memo = |f: &Form| match &f.items[0].control {
         Control::Memo(m) => (m.edit.text(), m.edit.caret()),
         _ => unreachable!(),
@@ -120,10 +105,7 @@ fn a_read_only_memo_moves_and_selects_but_keeps_its_text() {
     let (text, caret) = memo(&f);
     assert_eq!(text, "one\ntwo");
     assert_eq!(caret.line, 1, "the caret still moves");
-    assert!(
-        f.focused_edit()
-            .is_some_and(|e| e.copy_text().as_deref() == Some("one\ntwo"))
-    );
+    assert!(f.focused_edit().is_some_and(|e| e.copy_text().as_deref() == Some("one\ntwo")));
 }
 
 #[test]
@@ -141,31 +123,17 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
     let c = shot(&f);
     let x0 = 4 + 2;
     let row = 4 + 2 + 6;
-    let lit: Vec<i32> = (0..240)
-        .filter(|&x| c.get(x, row) == cs.hilight.argb())
-        .collect();
+    let lit: Vec<i32> = (0..240).filter(|&x| c.get(x, row) == cs.hilight.argb()).collect();
     let w = t.measure("abc", false, 2 * PX);
-    assert_eq!(
-        lit.first(),
-        Some(&(x0 - 1)),
-        "from the inset left of the text"
-    );
+    assert_eq!(lit.first(), Some(&(x0 - 1)), "from the inset left of the text");
     assert_eq!(lit.last(), Some(&(x0 + w - 1)), "the run is {w} px wide");
 
     // The view scrolls the long line left to its caret, so a click at the box's left lands far from
     // its start.
     let long = "m".repeat(80);
-    let Control::Memo(m) = &mut f.items[0].control else {
-        unreachable!()
-    };
+    let Control::Memo(m) = &mut f.items[0].control else { unreachable!() };
     m.edit = multiedit::MultiEdit::new(&long);
-    m.edit.place(
-        multiedit::Pos {
-            line: 0,
-            col: long.len(),
-        },
-        false,
-    );
+    m.edit.place(multiedit::Pos { line: 0, col: long.len() }, false);
     shot(&f);
     let left = match &f.items[0].control {
         Control::Memo(m) => m.view.get().left,
@@ -173,9 +141,7 @@ fn a_memo_at_scale_two_lines_its_selection_and_clicks_up_with_its_text() {
     };
     let cell = t.measure("m", false, PX);
     let hit = f.hit(3 + cell / 2, 10, &t, PX).expect("the memo");
-    let Part::Memo(at) = hit.part else {
-        panic!("a text position, not {:?}", hit.part)
-    };
+    let Part::Memo(at) = hit.part else { panic!("a text position, not {:?}", hit.part) };
     let want = (left / 2 / cell) as usize;
     assert!(
         at.col.abs_diff(want) <= 1,
@@ -216,9 +182,7 @@ fn a_press_on_a_memos_scrollbar_scrolls_without_moving_the_caret() {
         &t,
         &Memo::new("", true).metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE),
         &{
-            let Control::Memo(m) = &f.items[0].control else {
-                unreachable!()
-            };
+            let Control::Memo(m) = &f.items[0].control else { unreachable!() };
             m.edit.clone()
         },
         r,
@@ -251,61 +215,35 @@ fn a_memos_thumb_drags_its_view() {
         _ => unreachable!(),
     };
     let parts = |f: &Form, bar| {
-        let Control::Memo(m) = &f.items[0].control else {
-            unreachable!()
-        };
+        let Control::Memo(m) = &f.items[0].control else { unreachable!() };
         let mm = m.metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE);
         let lay = multiedit::layout(&t, &mm, &m.edit, r, 1);
         let v = f.memo_view_1x(m);
-        (
-            lay.rows,
-            multiedit::bar_parts(&t, &mm, &m.edit, &lay, v, bar).unwrap(),
-        )
+        (lay.rows, multiedit::bar_parts(&t, &mm, &m.edit, &lay, v, bar).unwrap())
     };
     shot(&f, 1);
     let (rows, p) = parts(&f, multiedit::ScrollBar::Vertical);
     let thumb = p.thumb.expect("12 lines overflow the box");
     let (gx, gy) = (thumb.x + 4, thumb.y + 3);
-    assert_eq!(
-        f.click(f.hit(gx, gy, &t, PX)),
-        Event::None,
-        "the press moves nothing"
-    );
-    assert!(
-        matches!(f.drag, Some(Drag::Memo { .. })),
-        "the press grabs the thumb"
-    );
+    assert_eq!(f.click(f.hit(gx, gy, &t, PX)), Event::None, "the press moves nothing");
+    assert!(matches!(f.drag, Some(Drag::Memo { .. })), "the press grabs the thumb");
     let dy = p.track.height - thumb.height;
     assert_eq!(f.motion(gx, gy + dy, None), Event::Redraw);
-    assert_eq!(
-        memo(&f).1.top,
-        12 - rows,
-        "the track's end shows the last page"
-    );
+    assert_eq!(memo(&f).1.top, 12 - rows, "the track's end shows the last page");
     assert_eq!(f.motion(gx - 300, gy, None), Event::Redraw);
     assert_eq!(memo(&f).1.top, 0, "off the bar its y still steers");
     f.release();
     assert_eq!(f.motion(gx, gy + dy, None), Event::None, "let go, it stays");
-    assert_eq!(
-        memo(&f),
-        (multiedit::Pos::default(), multiedit::View::default())
-    );
+    assert_eq!(memo(&f), (multiedit::Pos::default(), multiedit::View::default()));
 
-    let Control::Memo(m) = &mut f.items[0].control else {
-        unreachable!()
-    };
+    let Control::Memo(m) = &mut f.items[0].control else { unreachable!() };
     m.edit = multiedit::MultiEdit::new(&"m".repeat(80));
     shot(&f, 2);
     let (_, p) = parts(&f, multiedit::ScrollBar::Horizontal);
     let thumb = p.thumb.expect("the line overflows the box");
     f.click(f.hit(thumb.x + 2, thumb.y + 4, &t, PX));
-    assert_eq!(
-        f.motion(p.track.right() + 50, thumb.y + 4, None),
-        Event::Redraw
-    );
-    let Control::Memo(m) = &f.items[0].control else {
-        unreachable!()
-    };
+    assert_eq!(f.motion(p.track.right() + 50, thumb.y + 4, None), Event::Redraw);
+    let Control::Memo(m) = &f.items[0].control else { unreachable!() };
     let mm = m.metrics(PX, &ControlMetrics::CLASSIC, TextUnits::ONE);
     let lay = multiedit::layout(&t, &mm, &m.edit, r, 1);
     let total = multiedit::widest_px(&t, &mm, &m.edit) + 2;
@@ -348,21 +286,14 @@ fn the_wheel_scrolls_a_memos_view_and_not_its_caret() {
     };
     shot(&f);
     let rows = memo(&f).2;
-    assert!(
-        rows > 1 && rows < 12,
-        "the box shows part of the text: {rows}"
-    );
+    assert!(rows > 1 && rows < 12, "the box shows part of the text: {rows}");
     let on = at(&f, 20, 20);
     assert!(matches!(on.map(|h| h.part), Some(Part::Memo(_))));
     let start = multiedit::Pos::default();
     assert_eq!(f.wheel(on, WHEEL_ROWS), Event::Redraw);
     assert_eq!(memo(&f), (start, 3, rows), "three lines a notch");
     shot(&f);
-    assert_eq!(
-        memo(&f).1,
-        3,
-        "the draw leaves the view where the wheel put it"
-    );
+    assert_eq!(memo(&f).1, 3, "the draw leaves the view where the wheel put it");
     f.wheel(on, 20 * WHEEL_ROWS);
     assert_eq!(memo(&f).1, 12 - rows, "the last line stops at the bottom");
     assert_eq!(f.wheel(on, WHEEL_ROWS), Event::None, "at the bottom");
@@ -391,14 +322,8 @@ fn page_keys_move_a_memos_caret_a_page() {
     assert_eq!(f.paste(text.join("\n")), Event::Changed("m"));
     shot(&f);
     let rows = memo(&f).2;
-    assert!(
-        rows > 1 && rows < 20,
-        "the box shows part of the text: {rows}"
-    );
-    f.key(Key::DocEdge {
-        end: false,
-        select: false,
-    });
+    assert!(rows > 1 && rows < 20, "the box shows part of the text: {rows}");
+    f.key(Key::DocEdge { end: false, select: false });
     shot(&f);
     assert_eq!(memo(&f).1, 0, "Ctrl+Home shows the first line");
     assert_eq!(f.key(Key::PageDown), Event::Redraw);
@@ -411,10 +336,7 @@ fn page_keys_move_a_memos_caret_a_page() {
     }
     assert_eq!(memo(&f).0.line, 19, "held to the last line");
     assert_eq!(f.key(Key::PageDown), Event::None, "at the last line");
-    f.key(Key::DocEdge {
-        end: false,
-        select: false,
-    });
+    f.key(Key::DocEdge { end: false, select: false });
     f.key(Key::PageDown);
     assert_eq!(f.key(Key::PageUp), Event::Redraw);
     assert_eq!(memo(&f).0.line, 0, "Page Up takes it back");
@@ -466,10 +388,7 @@ fn a_read_only_memo_reads_as_read_only_and_copies_soft_rows_as_one_line() {
     )]);
     f.focus_id("print");
     f.key(Key::Edit(EditKey::SelectAll));
-    assert_eq!(
-        f.focused_edit().and_then(|e| e.copy_text()).as_deref(),
-        Some("3F:9A:0C:51")
-    );
+    assert_eq!(f.focused_edit().and_then(|e| e.copy_text()).as_deref(), Some("3F:9A:0C:51"));
     let mut tree = crate::access::Tree::window("Print", (220, 70));
     f.access(&mut tree, crate::access::ROOT, &t, 11);
     let node = tree

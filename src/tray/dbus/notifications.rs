@@ -65,8 +65,7 @@ impl Senders {
                 }
             },
         };
-        self.0
-            .insert(id, (sender.to_string(), app.to_string(), pid));
+        self.0.insert(id, (sender.to_string(), app.to_string(), pid));
         id
     }
 
@@ -187,40 +186,26 @@ impl Notifications {
         });
         let sound = hints.balloon_sound();
         let entry = (hints.desktop_entry.as_deref()).and_then(|h| desktop_entry(&apps, h));
-        let (app_icon, image) = notification_icons(
-            &self.icons,
-            &DECODERS,
-            &sender,
-            &hints,
-            app_icon,
-            entry.as_ref(),
-        )
-        .await;
-        let key = clip(
-            notify::program_key(hints.desktop_entry.as_deref(), &app_name),
-            notify::KEY_CHARS,
-        );
+        let (app_icon, image) =
+            notification_icons(&self.icons, &DECODERS, &sender, &hints, app_icon, entry.as_ref())
+                .await;
+        let key =
+            clip(notify::program_key(hints.desktop_entry.as_deref(), &app_name), notify::KEY_CHARS);
         let actions = notify::actions(&actions.0);
-        let action_icons = if hints.action_icons {
-            action_icons(&self.icons, &actions)
-        } else {
-            HashMap::new()
-        };
-        let reply = actions
-            .iter()
-            .any(|(k, _)| k == notify::INLINE_REPLY)
-            .then(|| {
-                Box::new(Reply {
-                    placeholder: shown_line(
-                        &hints.reply_placeholder.unwrap_or_default(),
-                        notify::ACTION_LABEL_CHARS,
-                    ),
-                    send: shown_line(
-                        &hints.reply_send.unwrap_or_else(reply_send),
-                        notify::ACTION_LABEL_CHARS,
-                    ),
-                })
-            });
+        let action_icons =
+            if hints.action_icons { action_icons(&self.icons, &actions) } else { HashMap::new() };
+        let reply = actions.iter().any(|(k, _)| k == notify::INLINE_REPLY).then(|| {
+            Box::new(Reply {
+                placeholder: shown_line(
+                    &hints.reply_placeholder.unwrap_or_default(),
+                    notify::ACTION_LABEL_CHARS,
+                ),
+                send: shown_line(
+                    &hints.reply_send.unwrap_or_else(reply_send),
+                    notify::ACTION_LABEL_CHARS,
+                ),
+            })
+        });
         // Held until the notice is sent, so a first index landing meanwhile renames it after.
         let mut programs = lock(&self.programs);
         let hinted = hints.desktop_entry.as_deref() == Some(key.as_str());

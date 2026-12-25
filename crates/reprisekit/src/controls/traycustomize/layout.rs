@@ -21,27 +21,13 @@ impl TrayCustomize {
         let frame = at(g.list);
         let inner = frame.inset(2);
         let header_h = cm.list_header - g.header_under;
-        let full = Rect::new(
-            inner.x,
-            inner.y + header_h,
-            inner.width,
-            inner.height - header_h,
-        );
+        let full = Rect::new(inner.x, inner.y + header_h, inner.width, inner.height - header_h);
         let slots = self.slots();
         let content: i32 = (0..slots.len()).map(|k| self.slot_h(&slots, k)).sum();
         let vbar = content > full.height;
-        let body = Rect::new(
-            full.x,
-            full.y,
-            full.width - if vbar { cm.scroll } else { 0 },
-            full.height,
-        );
-        let header = Rect::new(
-            inner.x,
-            inner.y - g.header_under,
-            body.width,
-            cm.list_header,
-        );
+        let body =
+            Rect::new(full.x, full.y, full.width - if vbar { cm.scroll } else { 0 }, full.height);
+        let header = Rect::new(inner.x, inner.y - g.header_under, body.width, cm.list_header);
         let mut columns = [Rect::default(); 2];
         let mut x = body.x;
         for (i, w) in g.columns.into_iter().enumerate() {
@@ -72,12 +58,8 @@ impl TrayCustomize {
         let (check, check_label) = match g.check {
             Some((cx, cy)) => {
                 let line = at(Rect::new(cx, cy, cm.check_100(), cm.check_100()));
-                let b = Rect::new(
-                    line.x,
-                    line.y + (line.height - cm.check) / 2,
-                    cm.check,
-                    cm.check,
-                );
+                let b =
+                    Rect::new(line.x, line.y + (line.height - cm.check) / 2, cm.check, cm.check);
                 let (plain, _) = split_mnemonic(&all_icons());
                 let l = Rect::new(
                     b.x + cm.check_label,
@@ -139,21 +121,13 @@ impl TrayCustomize {
         );
         let behaviours = frame.x + u.len(g.behaviours_x());
         // A stacked page has no Behaviors column: its first title takes the header.
-        let split = if g.stacked() {
-            header.right()
-        } else {
-            behaviours
-        };
+        let split = if g.stacked() { header.right() } else { behaviours };
         let columns = [
             Rect::new(header.x, header.y, split - header.x, header.height),
             Rect::new(split, header.y, header.right() - split, header.height),
         ];
         let row_h = u.len(g.row_h());
-        let field = u.rect(Rect {
-            y: g.combo_y(),
-            width: g.combo_w(),
-            ..PAGE_COMBO
-        });
+        let field = u.rect(Rect { y: g.combo_y(), width: g.combo_w(), ..PAGE_COMBO });
         let slots = self.slots();
         let top = self.top.min(slots.len());
         let mut placed = Vec::new();
@@ -176,12 +150,7 @@ impl TrayCustomize {
             .and_then(|i| fields.iter().find(|(j, _)| *j == i))
             .map(|&(i, f)| (i, combo::layout(&self.combo, f, cm)));
         let row = on_page(g.check(cm.check_100()));
-        let check = Rect::new(
-            row.x,
-            row.y + (row.height - cm.check) / 2,
-            cm.check,
-            cm.check,
-        );
+        let check = Rect::new(row.x, row.y + (row.height - cm.check) / 2, cm.check, cm.check);
         let (plain, _) = split_mnemonic(&all_icons());
         let check_label = Rect::new(
             check.x + cm.text.len(PAGE_CHECK_LABEL),
@@ -236,9 +205,7 @@ impl TrayCustomize {
         }
         if let Some(bar) = lay.page_bar.filter(|b| b.contains(x, y)) {
             let g = self.page_geo();
-            let parts = self
-                .page_scroll
-                .parts(bar, g.view_h(), g.content_h(), lay.thumb_min);
+            let parts = self.page_scroll.parts(bar, g.view_h(), g.content_h(), lay.thumb_min);
             return Some(Hit::PageBar(bar_hit(&parts, x, y, false)));
         }
         for (r, h) in [(lay.ok, Hit::Ok), (lay.cancel, Hit::Cancel)] {
@@ -266,10 +233,7 @@ impl TrayCustomize {
             return Some(Hit::Bar(bar_hit(&parts, x, y, false)));
         }
         if self.is_page() && lay.body.contains(x, y) {
-            let row = lay
-                .fields
-                .iter()
-                .find_map(|&(i, f)| f.contains(x, y).then_some(i));
+            let row = lay.fields.iter().find_map(|&(i, f)| f.contains(x, y).then_some(i));
             return Some(row.map_or(Hit::List, Hit::Row));
         }
         if lay.body.contains(x, y) {
@@ -318,10 +282,7 @@ impl TrayCustomize {
             };
             put("intro", intro - lay.intro.width);
             let right = lay.client.right();
-            put(
-                "all icons",
-                lay.check_label.map_or(0, |l| l.right() - right),
-            );
+            put("all icons", lay.check_label.map_or(0, |l| l.right() - right));
             put("restore", lay.restore.right() - right);
             put("system", lay.system.map_or(0, |r| r.right() - right));
             for (r, title) in lay.columns.iter().zip(w.columns()) {
@@ -335,19 +296,14 @@ impl TrayCustomize {
         }
         let line_h = u.len(LINE_H);
         let lines = text::wrap(text, &w.intro(), lay.intro.width, px).len() as i32;
-        put(
-            "intro",
-            (lines - rows_in(lay.intro.height, line_h)) * line_h,
-        );
+        put("intro", (lines - rows_in(lay.intro.height, line_h)) * line_h);
         put("prompt", width(&w.prompt(), false, px) - lay.prompt.width);
         put("restore", button(&w.restore(), lay.restore));
         if let Some(r) = lay.system {
             put("system", button(&w.system(), r));
             put("system meets restore", r.right() + u.len(6) - lay.restore.x);
         }
-        let check = lay
-            .check_label
-            .map_or(0, |l| l.right() - lay.client.right());
+        let check = lay.check_label.map_or(0, |l| l.right() - lay.client.right());
         put("all icons", check);
         over
     }

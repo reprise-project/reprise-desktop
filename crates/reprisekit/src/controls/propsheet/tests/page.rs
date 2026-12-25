@@ -6,18 +6,12 @@ use crate::look::widgets::page;
 
 fn glass_themes() -> [(&'static str, Theme); 2] {
     [glass::Mode::Light, glass::Mode::Dark].map(|mode| {
-        let g = glass::Settings {
-            mode,
-            ..glass::Settings::default()
-        };
+        let g = glass::Settings { mode, ..glass::Settings::default() };
         let name = match mode {
             glass::Mode::Light => "light",
             glass::Mode::Dark => "dark",
         };
-        (
-            name,
-            theme_with(Interface::Glass, Default::default(), false, &g),
-        )
+        (name, theme_with(Interface::Glass, Default::default(), false, &g))
     })
 }
 
@@ -67,29 +61,16 @@ fn a_glass_list_sheet_is_a_settings_page() {
                 );
             }
             assert_eq!(at(0, 2), at(frame.right() + 1, 2), "{name} x{k}: one row");
-            assert_eq!(
-                at(l.page.x, y),
-                cs.window.argb(),
-                "{name} x{k}: no page frame"
-            );
+            assert_eq!(at(l.page.x, y), cs.window.argb(), "{name} x{k}: no page frame");
             let t = l.title.scaled(k);
             let heading = (t.y..t.bottom())
                 .any(|y| (t.x..t.x + 80 * k).any(|x| c.get(x, y) == inks.heading.argb()));
             assert!(heading, "{name} x{k}: the heading ink");
-            let g = Rect::new(
-                GROUP.x + s.list_advance(),
-                GROUP.y,
-                GROUP.width,
-                GROUP.height,
-            );
+            let g = Rect::new(GROUP.x + s.list_advance(), GROUP.y, GROUP.width, GROUP.height);
             let rule = (g.y - 8..g.y + 4).any(|y| at(g.right() - 2, y) == inks.rule.argb());
             assert!(rule, "{name} x{k}: the section's rule");
             for (x, y) in [(g.x, g.bottom() - 1), (g.right() - 1, g.y + 30)] {
-                assert_eq!(
-                    at(x, y),
-                    cs.window.argb(),
-                    "{name} x{k}: no box at ({x}, {y})"
-                );
+                assert_eq!(at(x, y), cs.window.argb(), "{name} x{k}: no box at ({x}, {y})");
             }
         }
     }
@@ -108,11 +89,7 @@ fn the_pointer_underlines_a_pane_row_and_a_page_link() {
         let link = s.open().item("link").unwrap().rect;
         let hot_row = (rows[2].x + 20, rows[2].y + 5);
         let hot_link = (link.x + 4, link.y + 5);
-        for (state, spot) in [
-            ("idle", None),
-            ("row", Some(hot_row)),
-            ("link", Some(hot_link)),
-        ] {
+        for (state, spot) in [("idle", None), ("row", Some(hot_row)), ("link", Some(hot_link))] {
             match spot {
                 Some((x, y)) => {
                     let hit = s.hit(x, y, &text, px);
@@ -135,11 +112,7 @@ fn the_pointer_underlines_a_pane_row_and_a_page_link() {
             }
         }
         s.leave();
-        assert_eq!(
-            s.list_mut().unwrap().hot,
-            None,
-            "{name}: leaving clears the row"
-        );
+        assert_eq!(s.list_mut().unwrap().hot, None, "{name}: leaving clears the row");
     }
     crate::pins::check("controls/settings_page_hot", &got);
 }

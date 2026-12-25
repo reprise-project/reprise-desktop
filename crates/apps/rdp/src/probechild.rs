@@ -68,10 +68,7 @@ mod tests {
     }
 
     fn software() -> Found {
-        Found {
-            working: vec![(Backend::Software, vec![0])],
-            ..Found::default()
-        }
+        Found { working: vec![(Backend::Software, vec![0])], ..Found::default() }
     }
 
     #[test]

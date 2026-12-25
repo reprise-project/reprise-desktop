@@ -48,9 +48,7 @@ pub fn translate(msg: Msg, entries: &[Entry]) -> Option<TrayMsg> {
     Some(match msg {
         Msg::Activate(x, y) => TrayMsg::Open(x, y),
         Msg::Clicked(_) => {
-            return rows(entries)
-                .translate(msg)
-                .filter(|m| *m != TrayMsg::Nothing);
+            return rows(entries).translate(msg).filter(|m| *m != TrayMsg::Nothing);
         }
         Msg::BalloonClicked(tag) => TrayMsg::Balloon(tag),
         Msg::BalloonButton(tag, i) => TrayMsg::Button(tag, i),
@@ -64,10 +62,7 @@ pub fn nothing_to_remove() -> String {
 
 pub fn shown(entries: &[Entry]) -> Shown {
     Shown {
-        icon: Icon::Art(
-            TrayArt::Eject.id(),
-            Box::new(Icon::Name("media-eject".into())),
-        ),
+        icon: Icon::Art(TrayArt::Eject.id(), Box::new(Icon::Name("media-eject".into()))),
         tip: tip().into(),
         active: !entries.is_empty(),
         nodes: rows(entries).into_nodes(),
@@ -118,10 +113,7 @@ mod tests {
         assert_eq!(translate(Msg::Clicked(0)), None);
         assert_eq!(translate(Msg::Activate(5, 6)), Some(TrayMsg::Open(5, 6)));
         assert_eq!(translate(Msg::BalloonClicked(3)), Some(TrayMsg::Balloon(3)));
-        assert_eq!(
-            translate(Msg::BalloonButton(3, 1)),
-            Some(TrayMsg::Button(3, 1))
-        );
+        assert_eq!(translate(Msg::BalloonButton(3, 1)), Some(TrayMsg::Button(3, 1)));
     }
 
     #[test]
@@ -147,11 +139,7 @@ mod tests {
         assert_eq!(none.nodes.len(), 1);
         assert!(!none.nodes[0].enabled, "the menu's one row is greyed");
         assert_eq!(translate(Msg::Clicked(none.nodes[0].id), &[]), None);
-        let one = [Entry {
-            target: Target::Disk("a".into()),
-            label: "x".into(),
-            removing: false,
-        }];
+        let one = [Entry { target: Target::Disk("a".into()), label: "x".into(), removing: false }];
         assert!(shown(&one).active);
         assert_eq!(shown(&one).tip, "Safely Remove Hardware");
     }

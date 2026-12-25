@@ -15,13 +15,7 @@ use crate::window::WindowId;
 
 use proto::reprise_tool_window_v1::{self, RepriseToolWindowV1};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros open the XML with File::open, which leaves cargo no
     // dependency edge; this keeps an edit to the protocol rebuilding us.
@@ -155,10 +149,7 @@ mod tests {
 
     /// As the compositor holds them.
     fn relative(h: &Harness, tool: Toplevel, owner: Toplevel) -> Rect {
-        let (t, o) = (
-            h.state.win(tool.id).unwrap(),
-            h.state.win(owner.id).unwrap(),
-        );
+        let (t, o) = (h.state.win(tool.id).unwrap(), h.state.win(owner.id).unwrap());
         let f = t.frame_rect();
         let (ox, oy) = (o.x + o.geom.client.x, o.y + o.geom.client.y);
         Rect::new(f.x - ox, f.y - oy, f.width, f.height)
@@ -192,25 +183,14 @@ mod tests {
         h.roundtrip(&mut c);
         let moved = relative(&h, tool, owner);
         assert_eq!(last(&c), Some(moved), "a move of the tool window");
-        assert!(
-            moved.x < 400 && moved.y < 300,
-            "now over the owner: {moved:?}"
-        );
+        assert!(moved.x < 400 && moved.y < 300, "now over the owner: {moved:?}");
 
         h.state.move_to(owner.id, 300, 120);
         h.roundtrip(&mut c);
-        assert_eq!(
-            last(&c),
-            Some(relative(&h, tool, owner)),
-            "a move of the owner"
-        );
+        assert_eq!(last(&c), Some(relative(&h, tool, owner)), "a move of the owner");
         h.state.set_maximized(owner.id, true);
         h.roundtrip(&mut c);
-        assert_eq!(
-            last(&c),
-            Some(relative(&h, tool, owner)),
-            "a maximize of the owner"
-        );
+        assert_eq!(last(&c), Some(relative(&h, tool, owner)), "a maximize of the owner");
         let heard = c.side.tool_frames.len();
         h.roundtrip(&mut c);
         assert_eq!(c.side.tool_frames.len(), heard, "nothing again unchanged");
@@ -277,13 +257,8 @@ mod tests {
         let _m = c.bind_tool_window();
         let mut other = h.connect();
         let theirs = h.map_toplevel(&mut other, "other.app", 400, 300);
-        let tool = h.map_dialog(
-            &mut c,
-            "test.app",
-            None,
-            crate::window::TOOL_WINDOW_TAG,
-            (200, 80),
-        );
+        let tool =
+            h.map_dialog(&mut c, "test.app", None, crate::window::TOOL_WINDOW_TAG, (200, 80));
         let parent = h.state.win(theirs.id).unwrap().wl_surface().clone();
         let child = h.state.win(tool.id).unwrap().wl_surface().clone();
         // What xdg-foreign's set_parent_of does with an imported handle.
@@ -295,10 +270,6 @@ mod tests {
         assert_eq!(h.state.owner(tool.id), Some(theirs.id));
         h.state.move_to(theirs.id, 200, 150);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.tool_frames,
-            [],
-            "the other client's place stays its own"
-        );
+        assert_eq!(c.side.tool_frames, [], "the other client's place stays its own");
     }
 }

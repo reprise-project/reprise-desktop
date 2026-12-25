@@ -34,10 +34,7 @@ fn scheduled(
         AppearanceMode::Night => {
             crate::nightlight::plan_of(&cfg.night_light, &mut dm.zone, &mut dm.told_no_place)
         }
-        AppearanceMode::Hours => Plan::Fixed {
-            from: cfg.mode.from,
-            to: cfg.mode.to,
-        },
+        AppearanceMode::Hours => Plan::Fixed { from: cfg.mode.from, to: cfg.mode.to },
     };
     Some(schedule::inside(now, &schedule::nights(plan, now, clock)))
 }
@@ -53,9 +50,8 @@ fn with_dark(cfg: Config, table: &toml::Table, dark: bool) -> Config {
         return cfg;
     }
     let mut t = table.clone();
-    let appearance = t
-        .entry("appearance")
-        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    let appearance =
+        t.entry("appearance").or_insert_with(|| toml::Value::Table(toml::Table::new()));
     if let Some(a) = appearance.as_table_mut() {
         a.insert("mode".into(), toml::Value::String(name(dark).into()));
     }
@@ -94,15 +90,13 @@ pub fn config_changed(state: &mut State) {
     if scheduled(&state.config, &mut state.dark_mode, now, &Local).is_none() {
         return;
     }
-    let timer = state
-        .handle
-        .insert_source(Timer::immediate(), |_, _, state| match tick(state) {
-            Some(wait) => TimeoutAction::ToDuration(wait),
-            None => {
-                state.dark_mode.timer = None;
-                TimeoutAction::Drop
-            }
-        });
+    let timer = state.handle.insert_source(Timer::immediate(), |_, _, state| match tick(state) {
+        Some(wait) => TimeoutAction::ToDuration(wait),
+        None => {
+            state.dark_mode.timer = None;
+            TimeoutAction::Drop
+        }
+    });
     match timer {
         Ok(t) => state.dark_mode.timer = Some((t, keys)),
         Err(e) => log::warn!("dark mode: no timer: {}", e.error),
@@ -177,26 +171,17 @@ mod tests {
         h.state.config.mode.from = 21 * 60;
         config_changed(&mut h.state);
         let second = h.state.dark_mode.timer.as_ref().map(|t| t.0);
-        assert!(
-            second.is_some() && second != first,
-            "other hours: a new tick"
-        );
+        assert!(second.is_some() && second != first, "other hours: a new tick");
         h.state.config = read("[appearance]\nmode = \"light\"\n").0;
         config_changed(&mut h.state);
-        assert!(
-            h.state.dark_mode.timer.is_none(),
-            "a fixed mode cancels the tick"
-        );
+        assert!(h.state.dark_mode.timer.is_none(), "a fixed mode cancels the tick");
     }
 
     #[test]
     fn a_moved_clock_reads_the_schedule_at_once() {
         let mut h = crate::harness::Harness::new();
         clock_moved(&mut h.state);
-        assert!(
-            h.state.dark_mode.timer.is_none(),
-            "no schedule: nothing to read"
-        );
+        assert!(h.state.dark_mode.timer.is_none(), "no schedule: nothing to read");
         h.state.config = read(HOURS).0;
         config_changed(&mut h.state);
         let first = h.state.dark_mode.timer.as_ref().map(|t| t.0);
@@ -212,10 +197,7 @@ mod tests {
         let at =
             |dm: &mut DarkMode, h: i64, m: i64| scheduled(&cfg, dm, DAY0 + h * 3600 + m * 60, &Utc);
         assert_eq!(at(&mut dm, 21, 59), Some((false, Some(DAY0 + 22 * 3600))));
-        assert_eq!(
-            at(&mut dm, 22, 0),
-            Some((true, Some(DAY0 + 86_400 + 6 * 3600 + 1800)))
-        );
+        assert_eq!(at(&mut dm, 22, 0), Some((true, Some(DAY0 + 86_400 + 6 * 3600 + 1800))));
         assert_eq!(at(&mut dm, 3, 0).map(|s| s.0), Some(true));
         assert_eq!(at(&mut dm, 6, 30).map(|s| s.0), Some(false));
     }
@@ -238,10 +220,7 @@ mod tests {
         let (fixed, _) = read("[appearance]\nmode = \"dark\"\n");
         assert_eq!(scheduled(&fixed, &mut dm, DAY0, &Utc), None);
         let (old, _) = read("[appearance]\ninterface = \"glass\"\n[glass]\nmode = \"hours\"\n");
-        assert_eq!(
-            scheduled(&old, &mut dm, DAY0 + 3600, &Utc).map(|s| s.0),
-            Some(true)
-        );
+        assert_eq!(scheduled(&old, &mut dm, DAY0 + 3600, &Utc).map(|s| s.0), Some(true));
     }
 
     #[test]

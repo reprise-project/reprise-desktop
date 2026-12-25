@@ -130,19 +130,13 @@ mod tests {
         apps::write_launcher(&allowed, app).unwrap();
         assert_eq!(add_in(&data, &allowed).unwrap().name, "Report");
         let entry = entry_of(&data, &allowed);
-        assert_eq!(
-            (&*entry.exec_line, entry.icon.as_deref()),
-            ("report %f", Some("pie"))
-        );
+        assert_eq!((&*entry.exec_line, entry.icon.as_deref()), ("report %f", Some("pie")));
         assert!(entry.terminal);
         assert!(entry.mime_types.is_empty(), "it opens no file type");
         assert_eq!(entry.origin, None, "nor says a key of the file's");
         assert_eq!(entry.added_from.as_ref(), Some(&allowed));
         assert!(listed(std::slice::from_ref(&entry), &allowed));
-        assert!(!listed(
-            std::slice::from_ref(&entry),
-            Path::new("/usr/bin/report")
-        ));
+        assert!(!listed(std::slice::from_ref(&entry), Path::new("/usr/bin/report")));
         assert_eq!(entry.path.as_deref(), Some(Path::new("/srv")));
 
         let forged = dir.path().join("forged.desktop");
@@ -187,19 +181,12 @@ mod tests {
         assert_eq!(names[4], "Steam (zsteam)");
         assert_eq!(names[5], format!("Steam ({})", a.display()));
         assert_eq!(apps::one_per_name(&all)[3..], [true, false, false]);
-        assert_eq!(
-            apps::named(&all, "steam"),
-            Some(3),
-            "Run starts the program"
-        );
+        assert_eq!(apps::named(&all, "steam"), Some(3), "Run starts the program");
         names.truncate(3);
         names.sort();
         let file = |f: &Path| format!("run ({})", f.display());
         let folder = format!("run ({})", b.display());
-        assert_eq!(
-            names,
-            [file(&a.join("run.py")), file(&a.join("run.sh")), folder]
-        );
+        assert_eq!(names, [file(&a.join("run.py")), file(&a.join("run.sh")), folder]);
     }
 
     #[test]

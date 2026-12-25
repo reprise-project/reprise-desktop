@@ -22,10 +22,7 @@ pub fn focus(form: &Form) -> Focus {
 
 pub fn refit(fit: &mut FormScroll, form: &mut Form, ctx: &Ctx) {
     let forms = ctx.forms();
-    form.drawn_with(&Paint {
-        s: 1,
-        ..forms.paint()
-    });
+    form.drawn_with(&Paint { s: 1, ..forms.paint() });
     fit.fit(form, ctx.size, &ctx.text, forms.fonts.size_px);
     if !fit.scrolls(form) {
         form.follow_trees();
@@ -48,23 +45,18 @@ pub fn bar_input(fit: &mut FormScroll, form: &mut Form, ev: &Event) -> Option<Re
         return None;
     }
     let moved = match *ev {
-        Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            ..
-        }) if fit.press(form, x, y) => true,
+        Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. })
+            if fit.press(form, x, y) =>
+        {
+            true
+        }
         Event::Pointer(PointerInput::Motion { x, y }) if fit.holding() => fit.motion(form, x, y),
-        Event::Pointer(PointerInput::Release {
-            button: BTN_LEFT, ..
-        }) if fit.holding() => fit.release(),
+        Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) if fit.holding() => {
+            fit.release()
+        }
         _ => return None,
     };
-    Some(Reply {
-        redraw: moved,
-        tick: fit.ticking(),
-        ..Default::default()
-    })
+    Some(Reply { redraw: moved, tick: fit.ticking(), ..Default::default() })
 }
 
 /// After the form took `ev`; `before` is what [`focus`] gave before that. The wheel the form's
@@ -86,15 +78,11 @@ pub fn after_input(
         Event::Pointer(PointerInput::Scroll { rows, .. }) if !reply.redraw => fit.wheel(form, rows),
         Event::Tick if fit.ticking() => fit.tick(form, std::time::Instant::now()),
         Event::Key(_) if focus(form) != before => fit.reveal_focus(form),
-        Event::Pointer(PointerInput::Press {
-            button: BTN_LEFT, ..
-        }) => {
+        Event::Pointer(PointerInput::Press { button: BTN_LEFT, .. }) => {
             fit.pressed(focus(form) != before);
             false
         }
-        Event::Pointer(PointerInput::Release {
-            button: BTN_LEFT, ..
-        }) => fit.released(form),
+        Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => fit.released(form),
         _ => false,
     };
     reply.tick |= fit.ticking();
@@ -106,12 +94,7 @@ pub fn after_input(
 pub fn reader(fit: Option<&mut FormScroll>, form: &mut Form, act: Reader, ctx: &Ctx) -> bool {
     let (px, text) = (form.units().px(ctx.base_px()), &ctx.text);
     match act {
-        Reader::Reveal {
-            at: (x, y),
-            row,
-            node,
-            view,
-        } => {
+        Reader::Reveal { at: (x, y), row, node, view } => {
             (!view && form.reveal(x, y, row, text, px) != form::Event::None)
                 || fit.is_some_and(|f| f.show(form, node))
         }
@@ -148,19 +131,8 @@ mod tests {
 
     fn button(button: u32, press: bool) -> Event {
         Event::Pointer(match press {
-            true => PointerInput::Press {
-                x: 50,
-                y: 40,
-                button,
-                time: 0,
-                mods: Mods::default(),
-            },
-            false => PointerInput::Release {
-                x: 50,
-                y: 40,
-                button,
-                mods: Mods::default(),
-            },
+            true => PointerInput::Press { x: 50, y: 40, button, time: 0, mods: Mods::default() },
+            false => PointerInput::Release { x: 50, y: 40, button, mods: Mods::default() },
         })
     }
 
@@ -187,11 +159,7 @@ mod tests {
         fit.wheel(&mut form, -1);
         let at = fit.offset();
         assert!(!after_input(&mut fit, &mut form, &key, before, Reply::default()).redraw);
-        assert_eq!(
-            fit.offset(),
-            at,
-            "the key's own scroll stays, the focus out of view"
-        );
+        assert_eq!(fit.offset(), at, "the key's own scroll stays, the focus out of view");
         assert!(take(&mut fit, &mut form, key, Some("b")));
         assert_ne!(fit.offset(), at, "a key that moved the focus shows it");
     }
@@ -203,32 +171,14 @@ mod tests {
         let end = fit.offset();
         assert!(!take(&mut fit, &mut form, button(BTN_LEFT, true), None));
         assert!(!take(&mut fit, &mut form, button(BTN_LEFT, false), None));
-        assert!(!take(
-            &mut fit,
-            &mut form,
-            button(BTN_RIGHT, true),
-            Some("a")
-        ));
+        assert!(!take(&mut fit, &mut form, button(BTN_RIGHT, true), Some("a")));
         assert!(!take(&mut fit, &mut form, button(BTN_LEFT, false), None));
-        assert_eq!(
-            fit.offset(),
-            end,
-            "a press that kept the focus, and a right press"
-        );
+        assert_eq!(fit.offset(), end, "a press that kept the focus, and a right press");
         form.focus_id("h");
-        assert!(!take(
-            &mut fit,
-            &mut form,
-            button(BTN_LEFT, true),
-            Some("a")
-        ));
+        assert!(!take(&mut fit, &mut form, button(BTN_LEFT, true), Some("a")));
         assert_eq!(fit.offset(), end, "the press itself scrolls nothing");
         assert!(take(&mut fit, &mut form, button(BTN_LEFT, false), None));
         let (clip, part) = (fit.clip(&form), form.focus_part_px().unwrap());
-        assert_eq!(
-            clip.intersect(&part),
-            part,
-            "the release shows the control it focused"
-        );
+        assert_eq!(clip.intersect(&part), part, "the release shows the control it focused");
     }
 }

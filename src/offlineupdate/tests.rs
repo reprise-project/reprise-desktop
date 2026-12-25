@@ -22,10 +22,7 @@ struct Fake {
 impl Fake {
     /// An update prepared, `triggered` elsewhere or not, and Trigger and Cancel answering `answer`.
     fn new(triggered: bool, answer: Answer) -> Arc<Fake> {
-        let status = Some(Status {
-            prepared: true,
-            triggered,
-        });
+        let status = Some(Status { prepared: true, triggered });
         Fake::with(status, answer.clone(), answer)
     }
 
@@ -66,11 +63,7 @@ impl Bus for Fake {
         self.down.load(Ordering::SeqCst)
     }
     fn withdraw(&self, ending: bool) {
-        self.call(if ending {
-            "withdraw-ending"
-        } else {
-            "withdraw"
-        });
+        self.call(if ending { "withdraw-ending" } else { "withdraw" });
     }
 }
 
@@ -79,9 +72,7 @@ type Ran = (Result<Option<&'static str>, Held<&'static str>>, bool);
 /// [`around`] for attempt 1 on `fake` with a power action that fails when `power_fails`, while
 /// `still` holds; the answer and whether the power action ran.
 fn run(fake: &Fake, updates: Updates, still: &dyn Fn() -> bool, power_fails: bool) -> Ran {
-    run_on(fake, &Made::default(), updates, still, || {
-        power_fails.then_some("refused")
-    })
+    run_on(fake, &Made::default(), updates, still, || power_fails.then_some("refused"))
 }
 
 fn run_on(
@@ -105,16 +96,8 @@ fn install_triggers_just_before_the_power_action_and_takes_it_back_when_that_fai
     let made = Made::default();
     let went = run_on(&fake, &made, Updates::Install, &|| true, || None);
     assert_eq!(went, (Ok(None), true));
-    assert_eq!(
-        fake.calls(),
-        ["status", "reboot"],
-        "restarts after the install"
-    );
-    assert_eq!(
-        made.by(),
-        None,
-        "a trigger whose action went through is not taken back later"
-    );
+    assert_eq!(fake.calls(), ["status", "reboot"], "restarts after the install");
+    assert_eq!(made.by(), None, "a trigger whose action went through is not taken back later");
     let fake = Fake::new(false, Ok(()));
     let failed = run(&fake, Updates::Install, &|| true, true);
     assert_eq!(failed, (Ok(Some("refused")), true));
@@ -133,10 +116,7 @@ fn install_over_a_trigger_made_elsewhere_neither_triggers_again_nor_takes_it_bac
 fn install_with_nothing_prepared_any_more_runs_a_plain_power_action() {
     let stale = Some(Status::default());
     let fake = Fake::with(stale, Err(Some("Prepared update not found".into())), Ok(()));
-    assert_eq!(
-        run(&fake, Updates::Install, &|| true, false),
-        (Ok(None), true)
-    );
+    assert_eq!(run(&fake, Updates::Install, &|| true, false), (Ok(None), true));
     assert_eq!(fake.calls(), ["status"]);
 }
 
@@ -148,19 +128,12 @@ fn a_status_that_does_not_come_counts_a_trigger_as_another_programs() {
     assert_eq!(fake.calls(), ["status", "reboot"], "not taken back");
     let fake = Fake::with(None, Ok(()), Ok(()));
     assert_eq!(run(&fake, Updates::Skip, &|| true, false), (Ok(None), true));
-    assert_eq!(
-        fake.calls(),
-        ["status", "cancel"],
-        "an untick still cancels"
-    );
+    assert_eq!(fake.calls(), ["status", "cancel"], "an untick still cancels");
 }
 
 #[test]
 fn a_trigger_that_will_not_come_back_after_a_failed_action_is_told() {
-    let ready = Some(Status {
-        prepared: true,
-        triggered: false,
-    });
+    let ready = Some(Status { prepared: true, triggered: false });
     let fake = Fake::with(ready, Ok(()), Err(Some("Not allowed.".into())));
     let failed = run(&fake, Updates::Install, &|| true, true);
     assert_eq!(failed, (Err(Held::Stays("refused")), true));
@@ -180,16 +153,9 @@ fn an_attempt_given_up_on_triggers_nothing_or_takes_its_trigger_back() {
         asked.get() == 1
     };
     let late = run(&fake, Updates::Install, &still, false);
-    assert_eq!(
-        late,
-        (Err(Held::Dismissed), false),
-        "given up during Trigger"
-    );
+    assert_eq!(late, (Err(Held::Dismissed), false), "given up during Trigger");
     assert_eq!(fake.calls(), ["status", "reboot", "down", "cancel"]);
-    let prepared = Some(Status {
-        prepared: true,
-        triggered: false,
-    });
+    let prepared = Some(Status { prepared: true, triggered: false });
     let stuck = Fake::with(prepared, Ok(()), Err(Some("no".into())));
     asked.set(0);
     let stays = run(&stuck, Updates::Install, &still, false);
@@ -207,9 +173,7 @@ fn a_trigger_left_while_its_action_runs_is_taken_back_by_the_next_attempt_or_the
     let next = || {
         // Attempt 2 (a critical battery's Turn Off) starts while attempt 1's Reboot waits.
         assert_eq!(made.by(), Some(1));
-        let mine = around(&*fake, &made, 2, Updates::Leave, false, &|| true, || {
-            None::<()>
-        });
+        let mine = around(&*fake, &made, 2, Updates::Leave, false, &|| true, || None::<()>);
         assert_eq!(mine, Ok(None));
         Some("given up")
     };
@@ -228,11 +192,7 @@ fn a_trigger_left_while_its_action_runs_is_taken_back_by_the_next_attempt_or_the
     };
     let first = run_on(&fake, &made, Updates::Install, &|| true, end);
     assert_eq!(first, (Ok(Some("given up")), true));
-    assert_eq!(
-        fake.calls(),
-        ["status", "reboot", "down", "cancel"],
-        "Log Off took it back"
-    );
+    assert_eq!(fake.calls(), ["status", "reboot", "down", "cancel"], "Log Off took it back");
 }
 
 #[test]
@@ -242,15 +202,9 @@ fn a_left_trigger_that_will_not_come_back_is_told_when_the_next_action_fails() {
         let made = Made::default();
         made.set(Some(1));
         let power = || power_fails.then_some("refused");
-        (
-            around(&*fake, &made, 2, updates, false, &|| true, power),
-            made.by(),
-        )
+        (around(&*fake, &made, 2, updates, false, &|| true, power), made.by())
     };
-    assert_eq!(
-        next(Updates::Leave, true, true),
-        (Err(Held::Stays("refused")), None)
-    );
+    assert_eq!(next(Updates::Leave, true, true), (Err(Held::Stays("refused")), None));
     assert_eq!(next(Updates::Leave, true, false), (Ok(None), None));
     assert_eq!(
         next(Updates::Install, true, true),
@@ -260,9 +214,7 @@ fn a_left_trigger_that_will_not_come_back_is_told_when_the_next_action_fails() {
     let fake = Fake::with(None, Ok(()), Ok(()));
     let made = Made::default();
     made.set(Some(1));
-    let failed = around(&*fake, &made, 2, Updates::Leave, false, &|| true, || {
-        Some("refused")
-    });
+    let failed = around(&*fake, &made, 2, Updates::Leave, false, &|| true, || Some("refused"));
     assert_eq!(failed, Ok(Some("refused")), "taken back");
 }
 
@@ -277,9 +229,7 @@ fn a_trigger_handed_over_after_a_late_action_is_taken_back_by_nothing() {
     drop(held);
     assert_eq!(made.hand_over(1), Some(true));
     assert_eq!(made.take_back(&*fake, None), Left::Nothing, "Log Off");
-    let next = around(&*fake, &made, 2, Updates::Leave, false, &|| true, || {
-        None::<()>
-    });
+    let next = around(&*fake, &made, 2, Updates::Leave, false, &|| true, || None::<()>);
     assert_eq!(next, Ok(None));
     assert!(fake.calls().is_empty(), "asked nothing, cancelled nothing");
 }
@@ -297,11 +247,7 @@ fn the_session_ending_during_a_shutdown_keeps_a_trigger_an_attempt_left() {
     fake.down.store(true, Ordering::SeqCst);
     *made.lock() = Some(1);
     made.take_back(&*fake, None);
-    assert_eq!(
-        fake.calls(),
-        ["down"],
-        "the update installs at this restart"
-    );
+    assert_eq!(fake.calls(), ["down"], "the update installs at this restart");
     assert_eq!(made.by(), None);
 }
 
@@ -367,11 +313,7 @@ fn panel_updates(h: &Harness) -> Option<UpdatesBox> {
 fn a_box_that_arrives_after_the_panel_opened_shows_unticked_and_the_next_panel_ticked() {
     let fake = Fake::new(false, Ok(()));
     let mut h = harness(&fake);
-    crate::power::run_action(
-        &mut h.state,
-        crate::config::PowerAction::Ask,
-        Origin::Desktop,
-    );
+    crate::power::run_action(&mut h.state, crate::config::PowerAction::Ask, Origin::Desktop);
     assert_eq!(panel_updates(&h), None, "nothing known yet");
     h.until("the answer", |s| s.offline.known.prepared);
     let late = panel_updates(&h).map(|b| b.checked);
@@ -380,11 +322,7 @@ fn a_box_that_arrives_after_the_panel_opened_shows_unticked_and_the_next_panel_t
     h.state.blue_turn_off();
     let next = panel_updates(&h).map(|b| b.checked);
     assert_eq!(next, Some(true), "from its first frame");
-    assert_eq!(
-        fake.calls(),
-        ["status"],
-        "a fresh answer is not asked again"
-    );
+    assert_eq!(fake.calls(), ["status"], "a fresh answer is not asked again");
 }
 
 #[test]
@@ -411,11 +349,7 @@ fn nothing_prepared_leaves_the_panel_and_the_log_off_panel_alone() {
     h.state.offline.known.prepared = true;
     h.state.blue_turn_off();
     h.until("the answer", |s| !s.offline.known.prepared);
-    assert_eq!(
-        panel_updates(&h),
-        None,
-        "hidden once PackageKit says nothing is prepared"
-    );
+    assert_eq!(panel_updates(&h), None, "hidden once PackageKit says nothing is prepared");
     h.state.close_dialog_at(0);
     h.state.offline.known.prepared = true;
     h.state.run_action(&crate::config::Action::LogOff, 0);
@@ -435,16 +369,9 @@ fn a_turn_off_that_installs_triggers_at_its_power_action_and_runs_the_poweroff_c
     let install = Updates::Install;
     crate::sessionend::begin_updates(&mut h.state, Goal::TurnOff, "false".into(), install);
     answered(&mut h);
-    assert_eq!(
-        fake.calls(),
-        ["status", "reboot", "down", "cancel"],
-        "taken back"
-    );
+    assert_eq!(fake.calls(), ["status", "reboot", "down", "cancel"], "taken back");
     let d = &h.state.dialogs.views.last().unwrap().dialog;
-    assert_eq!(
-        d.title, "Turn Off Computer",
-        "the poweroff command's refusal"
-    );
+    assert_eq!(d.title, "Turn Off Computer", "the poweroff command's refusal");
 }
 
 #[test]
@@ -466,11 +393,7 @@ fn a_power_key_turn_off_leaves_a_trigger_made_elsewhere() {
     let fake = Fake::new(true, Ok(()));
     let mut h = harness(&fake);
     h.state.config.power.poweroff = "true".into();
-    crate::power::run_action(
-        &mut h.state,
-        crate::config::PowerAction::TurnOff,
-        Origin::Desktop,
-    );
+    crate::power::run_action(&mut h.state, crate::config::PowerAction::TurnOff, Origin::Desktop);
     answered(&mut h);
     assert!(fake.calls().is_empty());
 }
@@ -485,8 +408,7 @@ fn an_unticked_trigger_that_will_not_cancel_asks_whether_to_turn_off_anyway() {
     assert_eq!(fake.calls(), ["status", "cancel"]);
     let d = &h.state.dialogs.views.last().unwrap().dialog;
     assert!(
-        d.text
-            .starts_with("Updates will install the next time the computer starts"),
+        d.text.starts_with("Updates will install the next time the computer starts"),
         "{}",
         d.text
     );
@@ -547,14 +469,8 @@ fn log_off_keeps_the_loop_turning_while_a_trigger_holds_the_lock_then_takes_back
     h.until("the take-back under way", |s| s.offline.ends.is_some());
     let took = started.elapsed();
     let bound = Duration::from_secs(5);
-    assert!(
-        took < bound,
-        "the loop turns on past the end within {bound:?}, took {took:?}"
-    );
-    assert!(
-        fake.calls().is_empty(),
-        "nothing asked while the lock is held"
-    );
+    assert!(took < bound, "the loop turns on past the end within {bound:?}, took {took:?}");
+    assert!(fake.calls().is_empty(), "nothing asked while the lock is held");
     release.send(()).unwrap();
     trigger.join().unwrap();
     h.until("the end", |s| s.offline.ends.is_none());
@@ -576,9 +492,7 @@ fn a_take_back_past_its_deadline_ends_the_session_once() {
     trigger.join().unwrap();
     h.until("the take-back", |_| fake.calls() == ["down", "cancel"]);
     let after = Instant::now();
-    h.until("its answer", |_| {
-        after.elapsed() > Duration::from_millis(200)
-    });
+    h.until("its answer", |_| after.elapsed() > Duration::from_millis(200));
     assert_eq!(ENDS.load(Ordering::SeqCst), 1, "the session ends once");
 }
 
@@ -615,9 +529,7 @@ fn a_session_end_that_gives_up_the_power_action_withdraws_its_prompts_and_runs_n
     type End = fn(&mut State);
     let ends: [(&str, End); 2] = [
         ("quit", crate::sessionend::quit),
-        ("log-off", |s| {
-            crate::sessionend::begin(s, Goal::LogOff, None, Origin::Desktop)
-        }),
+        ("log-off", |s| crate::sessionend::begin(s, Goal::LogOff, None, Origin::Desktop)),
     ];
     for (how, end) in ends {
         let fake = Fake::new(false, Ok(()));
@@ -627,11 +539,7 @@ fn a_session_end_that_gives_up_the_power_action_withdraws_its_prompts_and_runs_n
         let _ = std::fs::remove_file(&ran);
         let stand_by = format!("touch '{}'", ran.display());
         let attempt_done = |_: &State| Arc::strong_count(&fake) == 2;
-        crate::sessionend::sleep(
-            &mut h.state,
-            crate::sessionend::Act::StandBy,
-            stand_by.clone(),
-        );
+        crate::sessionend::sleep(&mut h.state, crate::sessionend::Act::StandBy, stand_by.clone());
         h.until("the Stand By command", |_| ran.exists());
         h.until("its attempt's thread", attempt_done);
         std::fs::remove_file(&ran).unwrap();
@@ -640,9 +548,7 @@ fn a_session_end_that_gives_up_the_power_action_withdraws_its_prompts_and_runs_n
         crate::sessionend::sleep(&mut h.state, crate::sessionend::Act::StandBy, stand_by);
         h.until("the attempt", |s| s.powering.busy());
         end(&mut h.state);
-        h.until("the withdrawal", |_| {
-            fake.calls().iter().any(|c| c == "withdraw-ending")
-        });
+        h.until("the withdrawal", |_| fake.calls().iter().any(|c| c == "withdraw-ending"));
         release.send(()).unwrap();
         trigger.join().unwrap();
         h.until("its attempt's thread", attempt_done);

@@ -89,9 +89,8 @@ fn retrying(away: &Away, retry: Duration, mut follow: impl FnMut(&Away) -> zbus:
 /// The seat `follow` reads on a thread of its own.
 fn on_thread(follow: impl FnOnce(&Away) + Send + 'static) -> Seat {
     let (away, seat) = watch::channel(None);
-    let spawned = std::thread::Builder::new()
-        .name("reprise-rdp-seat".into())
-        .spawn(move || follow(&away));
+    let spawned =
+        std::thread::Builder::new().name("reprise-rdp-seat".into()).spawn(move || follow(&away));
     if let Err(e) = spawned {
         log::warn!("no seat thread: {e}");
     }
@@ -121,10 +120,7 @@ async fn follow(conn: &Connection, compositors: Option<&str>, away: &Away) -> zb
     let owners = zbus::MessageStream::for_match_rule(owner_rule, conn, None).await?;
     let session = &session;
     let reads = futures_util::stream::once(std::future::ready(()))
-        .chain(futures_util::stream::select(
-            changes.map(drop),
-            owners.map(drop),
-        ))
+        .chain(futures_util::stream::select(changes.map(drop), owners.map(drop)))
         .then(move |()| active(conn, session));
     fold(away, reads).await;
     Ok(())
@@ -186,14 +182,8 @@ mod tests {
 
     #[test]
     fn a_failed_seat_read_keeps_following() {
-        assert!(
-            folded(vec![Ok(true), failed(), Ok(false)]),
-            "on seat, then away"
-        );
-        assert!(
-            !folded(vec![Ok(false), failed(), Ok(true)]),
-            "away, then on seat"
-        );
+        assert!(folded(vec![Ok(true), failed(), Ok(false)]), "on seat, then away");
+        assert!(!folded(vec![Ok(false), failed(), Ok(true)]), "away, then on seat");
     }
 
     #[test]
@@ -235,11 +225,7 @@ mod tests {
                 });
             });
             seat.read().await;
-            assert_eq!(
-                seat.away(),
-                off_seat,
-                "the compositor's session: {compositors:?}"
-            );
+            assert_eq!(seat.away(), off_seat, "the compositor's session: {compositors:?}");
         }
     }
 

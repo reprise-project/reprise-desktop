@@ -118,12 +118,7 @@ fn submit(fd: OwnedFd, bytes: Arc<[u8]>, timeout: Duration) {
     let Some(writer) = WRITER.get_or_init(start_writer) else {
         return;
     };
-    let job = Job {
-        fd,
-        bytes,
-        sent: 0,
-        deadline: Instant::now() + timeout,
-    };
+    let job = Job { fd, bytes, sent: 0, deadline: Instant::now() + timeout };
     match writer.jobs.try_send(job) {
         Ok(()) => {}
         Err(mpsc::TrySendError::Full(_)) => {
@@ -184,11 +179,7 @@ fn run_writer(woken: &OwnedFd, rx: &mpsc::Receiver<Job>) {
             (d.saturating_duration_since(now).as_millis() + 1).min(i32::MAX as u128) as i32
         });
         pfds.clear();
-        pfds.push(libc::pollfd {
-            fd: woken.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        });
+        pfds.push(libc::pollfd { fd: woken.as_raw_fd(), events: libc::POLLIN, revents: 0 });
         pfds.extend(jobs.iter().map(|j| libc::pollfd {
             fd: j.fd.as_raw_fd(),
             events: libc::POLLOUT,
@@ -262,21 +253,13 @@ fn write_nowait(fd: BorrowedFd, bytes: &[u8]) -> std::io::Result<usize> {
     let w = match file_type(fd)? {
         // SAFETY: `ptr` is `len` readable bytes, and `fd` is open while borrowed.
         libc::S_IFSOCK => unsafe {
-            libc::send(
-                raw,
-                ptr.cast(),
-                len,
-                libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL,
-            )
+            libc::send(raw, ptr.cast(), len, libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL)
         },
         // A local file does not wait on its reader, and buffered RWF_NOWAIT writes fail on most.
         // SAFETY: as above.
         libc::S_IFREG => unsafe { libc::write(raw, ptr.cast(), len) },
         _ => {
-            let iov = libc::iovec {
-                iov_base: ptr.cast_mut().cast(),
-                iov_len: len,
-            };
+            let iov = libc::iovec { iov_base: ptr.cast_mut().cast(), iov_len: len };
             // SAFETY: `iov` is one buffer of `len` readable bytes, and `fd` is open.
             unsafe { libc::pwritev2(raw, &iov, 1, -1, libc::RWF_NOWAIT) }
         }
@@ -298,10 +281,7 @@ pub fn read_nowait(fd: BorrowedFd, buf: &mut [u8]) -> std::io::Result<usize> {
         // SAFETY: as above.
         libc::S_IFREG => unsafe { libc::read(raw, ptr.cast(), len) },
         _ => {
-            let iov = libc::iovec {
-                iov_base: ptr.cast(),
-                iov_len: len,
-            };
+            let iov = libc::iovec { iov_base: ptr.cast(), iov_len: len };
             // SAFETY: `iov` is one buffer of `len` writable bytes, and `fd` is open.
             unsafe { libc::preadv2(raw, &iov, 1, -1, libc::RWF_NOWAIT) }
         }
@@ -329,11 +309,7 @@ fn set_nonblocking(fd: &OwnedFd) -> std::io::Result<()> {
         let flags = libc::fcntl(fd.as_raw_fd(), libc::F_GETFL);
         flags >= 0 && libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) >= 0
     };
-    if ok {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
+    if ok { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 /// Writes all of `bytes` on the caller's thread, failing once the reader left or `timeout` passed.
@@ -344,16 +320,9 @@ pub fn write_bounded(fd: &OwnedFd, bytes: &[u8], timeout: Duration) -> std::io::
     while sent < bytes.len() {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "reader stalled",
-            ));
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "reader stalled"));
         }
-        let mut pfd = libc::pollfd {
-            fd: fd.as_raw_fd(),
-            events: libc::POLLOUT,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLOUT, revents: 0 };
         let ms = (left.as_millis() + 1).min(i32::MAX as u128) as i32;
         // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
         let n = unsafe { libc::poll(&mut pfd, 1, ms) };
@@ -389,16 +358,9 @@ pub fn read_bounded(fd: &OwnedFd, max: usize, timeout: Duration) -> std::io::Res
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "writer stalled",
-            ));
+            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "writer stalled"));
         }
-        let mut pfd = libc::pollfd {
-            fd: fd.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         let ms = left.as_millis().min(i32::MAX as u128) as i32;
         // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
         let n = unsafe { libc::poll(&mut pfd, 1, ms) };
@@ -415,11 +377,7 @@ pub fn read_bounded(fd: &OwnedFd, max: usize, timeout: Duration) -> std::io::Res
         // SAFETY: `chunk` is `chunk.len()` writable bytes, and `fd` is open
         // while borrowed.
         let r = unsafe {
-            libc::read(
-                fd.as_raw_fd(),
-                chunk.as_mut_ptr() as *mut libc::c_void,
-                chunk.len(),
-            )
+            libc::read(fd.as_raw_fd(), chunk.as_mut_ptr() as *mut libc::c_void, chunk.len())
         };
         match r {
             0 => return Ok(out),
@@ -463,13 +421,8 @@ mod tests {
     fn a_bounded_read_ends_at_eof_the_timeout_or_the_cap() {
         use std::io::Write;
         let (read, write) = pipe();
-        std::fs::File::from(write)
-            .write_all(b"file:///a\r\n")
-            .unwrap();
-        assert_eq!(
-            read_bounded(&read, 64, Duration::from_secs(5)).unwrap(),
-            b"file:///a\r\n"
-        );
+        std::fs::File::from(write).write_all(b"file:///a\r\n").unwrap();
+        assert_eq!(read_bounded(&read, 64, Duration::from_secs(5)).unwrap(), b"file:///a\r\n");
         let (read, _open) = pipe();
         let err = read_bounded(&read, 64, Duration::from_millis(50)).unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
@@ -526,17 +479,9 @@ mod tests {
             .collect();
         let (other, write) = pipe();
         write_detached(write, big.clone());
-        assert_eq!(
-            read_all(other).len(),
-            big.len(),
-            "another reader gets it all"
-        );
+        assert_eq!(read_all(other).len(), big.len(), "another reader gets it all");
         let last = stalled.into_iter().last().unwrap();
-        assert_eq!(
-            read_all(last).len(),
-            big.len(),
-            "the 17th reader gets it all"
-        );
+        assert_eq!(read_all(last).len(), big.len(), "the 17th reader gets it all");
     }
 
     #[test]
@@ -594,11 +539,7 @@ mod tests {
 
     /// Whether `read`'s writer closed within `wait`, data still unread or not.
     fn hung_up(read: &OwnedFd, wait: Duration) -> bool {
-        let mut pfd = libc::pollfd {
-            fd: read.as_raw_fd(),
-            events: 0,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd: read.as_raw_fd(), events: 0, revents: 0 };
         let ms = wait.as_millis() as i32;
         // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
         unsafe { libc::poll(&mut pfd, 1, ms) == 1 && pfd.revents & libc::POLLHUP != 0 }
@@ -616,15 +557,9 @@ mod tests {
             })
             .collect();
         for (i, read) in reads[..10].iter().enumerate() {
-            assert!(
-                hung_up(read, Duration::from_secs(1)),
-                "reader {i} of the 10 oldest is closed"
-            );
+            assert!(hung_up(read, Duration::from_secs(1)), "reader {i} of the 10 oldest is closed");
         }
-        assert!(
-            !hung_up(reads.last().unwrap(), Duration::ZERO),
-            "the newest reader stays open"
-        );
+        assert!(!hung_up(reads.last().unwrap(), Duration::ZERO), "the newest reader stays open");
     }
 
     #[test]
@@ -647,19 +582,11 @@ mod tests {
         let (other, write) = pipe();
         let small: Arc<[u8]> = vec![b'o'; 1000].into();
         write_detached(write, small.clone());
-        let mut pfd = libc::pollfd {
-            fd: other.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd: other.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // SAFETY: `pfd` is one live `pollfd`, matching the count of 1.
         let ready = unsafe { libc::poll(&mut pfd, 1, 5000) };
         assert_eq!(ready, 1, "the other reader gets its bytes within 5 s");
-        assert_eq!(
-            read_all(other),
-            &small[..],
-            "the other reader gets them all"
-        );
+        assert_eq!(read_all(other), &small[..], "the other reader gets them all");
         assert!(
             hung_up(&read, Duration::from_secs(5)),
             "the stalled reader is closed at its deadline"
@@ -710,9 +637,6 @@ mod tests {
         assert!(!text.push(&vec![0; MAX_PASTE_BYTES + 1]));
         let mut picture = PasteBuf::capped(MAX_PASTE_BYTES + 2);
         assert!(picture.push(&vec![0; MAX_PASTE_BYTES + 1]));
-        assert!(
-            !picture.push(&[0, 0]),
-            "a capped buffer stops at its own cap"
-        );
+        assert!(!picture.push(&[0, 0]), "a capped buffer stops at its own cap");
     }
 }

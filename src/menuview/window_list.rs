@@ -15,11 +15,7 @@ impl State {
     pub fn open_window_list(&mut self, tree: TreeId, i: usize) {
         let Some((output, btn, mut wins)) = self.bar(tree).map(|b| {
             let btn = list_anchor(&b.layout, i);
-            let wins = b
-                .slots
-                .get(i)
-                .map(|s| s.windows.clone())
-                .unwrap_or_default();
+            let wins = b.slots.get(i).map(|s| s.windows.clone()).unwrap_or_default();
             (b.output.clone(), btn, wins)
         }) else {
             return;
@@ -56,18 +52,10 @@ impl State {
             usable,
         );
         let p = self.bar_placement(&output);
-        let at = p.anchor_point(Rect::new(
-            p.shown.x + btn.x,
-            p.shown.y + btn.y,
-            btn.width,
-            btn.height,
-        ));
+        let at =
+            p.anchor_point(Rect::new(p.shown.x + btn.x, p.shown.y + btn.y, btn.width, btn.height));
         let pos = place_popup(at, (layout.width, layout.height), usable);
-        let kind = MenuKind::WindowList {
-            windows: wins,
-            rows,
-            button: i,
-        };
+        let kind = MenuKind::WindowList { windows: wins, rows, button: i };
         self.push_menu(0, pos, layout, items, output, kind, MenuFrom::Bar);
         self.set_row_icons(0, waits);
         self.redraw_menu(0);
@@ -138,13 +126,7 @@ impl State {
         let hidden: Vec<(String, String, Option<String>)> = (self.quicklaunch)
             .iter()
             .skip(b.layout.quick.len())
-            .map(|q| {
-                (
-                    q.file.clone(),
-                    q.name(&self.app_index),
-                    q.entry.icon.clone(),
-                )
-            })
+            .map(|q| (q.file.clone(), q.name(&self.app_index), q.entry.icon.clone()))
             .collect();
         if hidden.is_empty() {
             return;
@@ -187,12 +169,7 @@ impl State {
             usable,
         );
         let p = self.bar_placement(&output);
-        let cell = Rect::new(
-            p.shown.x + cell.x,
-            p.shown.y + cell.y,
-            cell.width,
-            cell.height,
-        );
+        let cell = Rect::new(p.shown.x + cell.x, p.shown.y + cell.y, cell.width, cell.height);
         let pos = place_popup(p.anchor_point(cell), (layout.width, layout.height), usable);
         self.push_menu(0, pos, layout, items, output, kind, MenuFrom::Bar);
         self.set_row_icons(0, waits);
@@ -202,11 +179,7 @@ impl State {
 
     pub(super) fn window_list_activate(&mut self, windows: &[WindowId], row: WindowListRow) {
         let all = self.task_windows();
-        let live: Vec<WindowId> = windows
-            .iter()
-            .copied()
-            .filter(|w| all.contains(w))
-            .collect();
+        let live: Vec<WindowId> = windows.iter().copied().filter(|w| all.contains(w)).collect();
         match row {
             WindowListRow::Window(k) => {
                 if let Some(&w) = windows.get(k)

@@ -28,10 +28,7 @@ impl State {
                     .map(|d| reprisefs::complete::entries(&d))
                     .unwrap_or_default()
                     .into_iter()
-                    .map(|e| Entry {
-                        name: e.name,
-                        dir: e.dir,
-                    })
+                    .map(|e| Entry { name: e.name, dir: e.dir })
                     .collect();
                 Box::new(move |state: &mut State| state.path_listing(id, want, entries))
             });

@@ -35,11 +35,7 @@ pub fn clip_sources(entries: &[DesktopEntry], paths: &[PathBuf]) -> Vec<DragSour
             },
             None => DragSource::File {
                 path: p.clone(),
-                name: p
-                    .file_name()
-                    .unwrap_or_default()
-                    .to_string_lossy()
-                    .into_owned(),
+                name: p.file_name().unwrap_or_default().to_string_lossy().into_owned(),
             },
         })
         .collect()
@@ -55,11 +51,7 @@ fn after_move(mut clip: FileClip, moved: &[PathBuf]) -> Option<FileClip> {
 
 pub fn properties_row(commands: &[Option<DesktopCommand>]) -> Option<DesktopCommand> {
     use DesktopCommand::*;
-    commands
-        .iter()
-        .flatten()
-        .find(|c| matches!(c, IconProperties | BinProperties))
-        .cloned()
+    commands.iter().flatten().find(|c| matches!(c, IconProperties | BinProperties)).cloned()
 }
 
 /// For `DesktopView::rename_serial`.
@@ -101,10 +93,7 @@ impl State {
             v.selection.focus = desktop::free_order(&v.cells).first().copied();
         }
         if let Some(i) = v.selection.focus {
-            let ctrl = Mods {
-                ctrl: true,
-                shift: false,
-            };
+            let ctrl = Mods { ctrl: true, shift: false };
             v.selection.click(i, ctrl);
         }
         self.relayout_desktop();
@@ -144,11 +133,7 @@ impl State {
 
     /// Alt+Enter: nothing for an icon whose menu has no Properties row.
     pub(crate) fn properties_key(&mut self, index: usize) {
-        let Some(id) = self
-            .desktop
-            .as_ref()
-            .and_then(|d| d.entries.get(index))
-            .map(|e| e.id())
+        let Some(id) = self.desktop.as_ref().and_then(|d| d.entries.get(index)).map(|e| e.id())
         else {
             return;
         };
@@ -163,12 +148,7 @@ impl State {
     /// As a right-drag "Create Shortcuts Here" onto the icon's own cell would: each takes the free
     /// cell nearest it.
     pub fn shortcuts_beside(&mut self, index: usize, sources: &[DragSource]) {
-        let Some(cell) = self
-            .desktop
-            .as_ref()
-            .and_then(|v| v.cells.get(index))
-            .copied()
-        else {
+        let Some(cell) = self.desktop.as_ref().and_then(|v| v.cells.get(index)).copied() else {
             return;
         };
         if let Some(target) = self.desktop_drop_at(cell.x, cell.y) {
@@ -210,9 +190,7 @@ impl State {
         if self.desktop_locked() || paths.is_empty() {
             return;
         }
-        self.clip_copy(&reprisefs::ops::shell_paths(
-            paths.iter().map(|p| p.as_path()),
-        ));
+        self.clip_copy(&reprisefs::ops::shell_paths(paths.iter().map(|p| p.as_path())));
     }
 
     /// From the first free cell at the top left; a cut icon already on the desktop keeps its cell.
@@ -255,11 +233,7 @@ impl State {
         }
         if let Some(image) = reprisefs::appimage::of_entry(&app) {
             let how = reprisefs::program::Confirm::on_open(self.config.confirm_scripts);
-            let open = crate::dialog::InImage {
-                image,
-                docs: paths,
-                recent: false,
-            };
+            let open = crate::dialog::InImage { image, docs: paths, recent: false };
             return self.open_in_image(open, how);
         }
         let terminal = self.config.terminal.clone();
@@ -321,10 +295,8 @@ impl State {
         };
         self.put_all(&sources, target, op, found);
         if op == DropOp::Move && matches!(target, DropTarget::Desktop(_)) {
-            let in_place: Vec<PathBuf> = paths
-                .into_iter()
-                .filter(|p| found.here.contains(p))
-                .collect();
+            let in_place: Vec<PathBuf> =
+                paths.into_iter().filter(|p| found.here.contains(p)).collect();
             self.cut_moved(&in_place);
         }
     }
@@ -463,10 +435,7 @@ impl State {
         }
         let i = b.index_at(&self.text, lx, ly);
         let theme = &self.config.theme;
-        let shift = self
-            .seat
-            .get_keyboard()
-            .is_some_and(|k| k.modifier_state().shift);
+        let shift = self.seat.get_keyboard().is_some_and(|k| k.modifier_state().shift);
         let click = theme.metrics.click(lx as i32, ly as i32, time_msec);
         let mut double = false;
         if let Some(d) = self.desktop.as_mut() {
@@ -604,15 +573,15 @@ impl State {
             let done = if entry.label_is_name_key() {
                 history.iter().for_each(SharedUndo::clear);
                 // A launcher's or a link's label; the file keeps its name.
-                (reprisefs::apps::set_launcher_name(&entry.path, &typed))
-                    .map(|()| None)
-                    .map_err(|e| {
+                (reprisefs::apps::set_launcher_name(&entry.path, &typed)).map(|()| None).map_err(
+                    |e| {
                         tr!(
                             "dlg-edit-rename-failed",
                             name = entry.label.as_str(),
                             error = e.to_string()
                         )
-                    })
+                    },
+                )
             } else {
                 desktop::rename_file(&entry, &typed, &ext)
             };
@@ -762,9 +731,7 @@ impl State {
                     _ => None,
                 })
                 .collect();
-            let question = (error.as_ref())
-                .and_then(NoBin::of)
-                .map(|n| n.question(false));
+            let question = (error.as_ref()).and_then(NoBin::of).map(|n| n.question(false));
             let filled = reversed.filled();
             let left = history.put_back(undo, running, done, error.as_ref(), reversed);
             if let Some(bins) = &bins {
@@ -851,10 +818,7 @@ fn follow_rename(view: &mut crate::desktopview::DesktopView, from: &Path, to: &P
 
 /// Of the items reversing `undo` puts back in `dir`.
 fn restored_in(undo: &Undoable, dir: &Path) -> Vec<String> {
-    (undo.restores().into_iter())
-        .filter(|p| p.parent() == Some(dir))
-        .map(file_name)
-        .collect()
+    (undo.restores().into_iter()).filter(|p| p.parent() == Some(dir)).map(file_name).collect()
 }
 
 /// With its output.
@@ -873,9 +837,7 @@ fn move_cell(view: &mut crate::desktopview::DesktopView, from: &str, to: &str) {
 }
 
 fn file_name(path: &Path) -> String {
-    (path.file_name())
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    (path.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -905,23 +867,14 @@ mod tests {
     #[test]
     fn a_cut_leaves_the_clipboard_only_once_it_moved() {
         let (a, b) = (PathBuf::from("/d/a"), PathBuf::from("/d/b"));
-        let cut = FileClip {
-            paths: vec![a.clone(), b.clone()],
-            cut: true,
-        };
+        let cut = FileClip { paths: vec![a.clone(), b.clone()], cut: true };
         assert_eq!(after_move(cut.clone(), &[]), Some(cut.clone()));
         assert_eq!(
             after_move(cut.clone(), std::slice::from_ref(&a)),
-            Some(FileClip {
-                paths: vec![b.clone()],
-                cut: true
-            })
+            Some(FileClip { paths: vec![b.clone()], cut: true })
         );
         assert_eq!(after_move(cut, &[a.clone(), b.clone()]), None);
-        let copy = FileClip {
-            paths: vec![a.clone()],
-            cut: false,
-        };
+        let copy = FileClip { paths: vec![a.clone()], cut: false };
         assert_eq!(after_move(copy.clone(), &[a]), Some(copy));
     }
 
@@ -930,11 +883,8 @@ mod tests {
         let docs = desktop::place("documents").unwrap();
         let docs_path = docs.path.clone();
         let entries = vec![docs, file("a.txt")];
-        let paths = [
-            PathBuf::from("/d/a.txt"),
-            PathBuf::from("/elsewhere/b.txt"),
-            docs_path.clone(),
-        ];
+        let paths =
+            [PathBuf::from("/d/a.txt"), PathBuf::from("/elsewhere/b.txt"), docs_path.clone()];
         assert_eq!(
             clip_sources(&entries, &paths),
             vec![
@@ -943,10 +893,7 @@ mod tests {
                     path: "/d/a.txt".into(),
                     name: "a.txt".into(),
                 },
-                DragSource::File {
-                    path: "/elsewhere/b.txt".into(),
-                    name: "b.txt".into(),
-                },
+                DragSource::File { path: "/elsewhere/b.txt".into(), name: "b.txt".into() },
                 DragSource::Icon {
                     id: desktop::IconId::System(desktop::Kind::Place(desktop::Place::Documents)),
                     path: docs_path,
@@ -965,14 +912,8 @@ mod tests {
         assert_eq!(row(icon_menu(IconMenu::default())), Some(IconProperties));
         assert_eq!(row(bin_menu(false)), Some(BinProperties));
         assert_eq!(row(place_menu(desktop::Place::Computer, false, None)), None);
-        assert_eq!(
-            row(place_menu(desktop::Place::Documents, true, None)),
-            Some(IconProperties)
-        );
-        assert_eq!(
-            row(place_menu(desktop::Place::Home, true, None)),
-            Some(IconProperties)
-        );
+        assert_eq!(row(place_menu(desktop::Place::Documents, true, None)), Some(IconProperties));
+        assert_eq!(row(place_menu(desktop::Place::Home, true, None)), Some(IconProperties));
     }
 
     #[test]
@@ -1004,11 +945,7 @@ mod tests {
         });
         std::fs::set_permissions(&desk, std::fs::Permissions::from_mode(0o755)).unwrap();
         let shown = &h.state.dialogs.views.last().unwrap().dialog;
-        assert!(
-            shown.text.starts_with("Cannot rename App: "),
-            "{}",
-            shown.text
-        );
+        assert!(shown.text.starts_with("Cannot rename App: "), "{}", shown.text);
         assert_eq!(std::fs::read_to_string(&launcher).unwrap(), text);
     }
 
@@ -1023,9 +960,7 @@ mod tests {
         std::fs::write(desk.join("a.txt"), "").unwrap();
         crate::desktopview::create(&mut h.state, desk, Default::default(), None);
         h.state.rescan_desktop();
-        h.until("the file listed", |s| {
-            s.desktop.as_ref().is_some_and(|d| !d.entries.is_empty())
-        });
+        h.until("the file listed", |s| s.desktop.as_ref().is_some_and(|d| !d.entries.is_empty()));
         h.state.begin_rename(0);
         h.until("drawn with the keyboard", keyed);
     }
@@ -1057,14 +992,7 @@ mod tests {
         assert_eq!(view.selection.focus, Some(i), "b.txt has the focus");
         h.key(F2, true);
         h.key(F2, false);
-        let renaming = h
-            .state
-            .desktop
-            .as_ref()
-            .unwrap()
-            .rename
-            .as_ref()
-            .map(|r| r.0);
+        let renaming = h.state.desktop.as_ref().unwrap().rename.as_ref().map(|r| r.0);
         assert_eq!(renaming, Some(i), "F2 renames b.txt again");
     }
 
@@ -1101,9 +1029,7 @@ mod tests {
         h.key(TAB, true);
         h.key(TAB, false);
         assert!(h.state.switcher.is_open());
-        h.until("drawn without the keyboard under the switcher", |s| {
-            !keyed(s)
-        });
+        h.until("drawn without the keyboard under the switcher", |s| !keyed(s));
         h.key(ESC, true);
         h.key(ESC, false);
         h.key(ALT, false);
@@ -1152,16 +1078,10 @@ mod tests {
         h.map_flyout(&mut applet);
         h.until("drawn without the keyboard under the flyout", |s| !keyed(s));
         tap(&mut h, ESC);
-        assert!(
-            h.state.is_renaming(),
-            "the flyout's Esc leaves the rename open"
-        );
+        assert!(h.state.is_renaming(), "the flyout's Esc leaves the rename open");
         applet.hang_up();
         h.dispatch();
-        assert!(
-            h.state.layers_shell.surfaces.is_empty(),
-            "the flyout is gone"
-        );
+        assert!(h.state.layers_shell.surfaces.is_empty(), "the flyout is gone");
         assert!(h.state.focused.is_none(), "no window takes the keyboard");
         let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
         assert!(held.is_none(), "the desktop holds the keyboard");

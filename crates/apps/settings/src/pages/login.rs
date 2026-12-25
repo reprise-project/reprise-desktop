@@ -52,25 +52,17 @@ impl Prints {
         let mut lines = text.lines().map(str::trim);
         let fingerprint = lines.next().filter(|l| !l.is_empty())?.to_string();
         let thumbprint = lines.next().unwrap_or_default().to_string();
-        Some(Prints {
-            fingerprint,
-            thumbprint,
-        })
+        Some(Prints { fingerprint, thumbprint })
     }
 
     pub fn not_running() -> Prints {
-        Prints {
-            fingerprint: not_running(),
-            thumbprint: String::new(),
-        }
+        Prints { fingerprint: not_running(), thumbprint: String::new() }
     }
 }
 
 /// `None` shows the login screen in the last interface used.
 const INTERFACES: [(Option<Interface>, Label); 4] = [
-    (Some(Interface::Classic), || {
-        tr!("choices-interfaces-classic")
-    }),
+    (Some(Interface::Classic), || tr!("choices-interfaces-classic")),
     (Some(Interface::Blue), || tr!("choices-interfaces-blue")),
     (Some(Interface::Glass), || tr!("choices-interfaces-glass")),
     (None, || tr!("pages-login-the-last-one-used")),
@@ -119,43 +111,13 @@ const COMBO_W: i32 = 150;
 /// The page before the machine settings are read; [`show_login`] fills it in.
 pub fn login_manager(a: Area) -> Form {
     let mut items = vec![
-        group(
-            a,
-            "login_screen_group",
-            44,
-            98 + REMOTE_DY,
-            &tr!("pages-login-login-screen"),
-        ),
-        Item::label_at(
-            "login_interface_label",
-            GX,
-            70,
-            LABEL_W,
-            &tr!("pages-login-interface"),
-        ),
+        group(a, "login_screen_group", 44, 98 + REMOTE_DY, &tr!("pages-login-login-screen")),
+        Item::label_at("login_interface_label", GX, 70, LABEL_W, &tr!("pages-login-interface")),
         combo_of(LOGIN_INTERFACE, COMBO_X, 66, a.combo(COMBO_W), &INTERFACES),
-        Item::label_at(
-            "login_scheme_label",
-            GX,
-            96,
-            LABEL_W,
-            &tr!("pages-login-color-scheme"),
-        ),
-        Item::combo(
-            LOGIN_SCHEME,
-            COMBO_X,
-            92,
-            a.combo(COMBO_W),
-            &[&default_row()],
-            1,
-        ),
+        Item::label_at("login_scheme_label", GX, 96, LABEL_W, &tr!("pages-login-color-scheme")),
+        Item::combo(LOGIN_SCHEME, COMBO_X, 92, a.combo(COMBO_W), &[&default_row()], 1),
         Item::check(LOGIN_SHOW_USERS, GX, 118, &tr!("pages-login-show-users")),
-        Item::check(
-            LOGIN_ANIMATION,
-            COMBO_X,
-            118,
-            &tr!("pages-login-animate-the-screen"),
-        ),
+        Item::check(LOGIN_ANIMATION, COMBO_X, 118, &tr!("pages-login-animate-the-screen")),
         Item::label_at(
             "login_autologin_label",
             GX,
@@ -163,29 +125,9 @@ pub fn login_manager(a: Area) -> Form {
             LABEL_W,
             &tr!("pages-login-log-on-automatically-as"),
         ),
-        Item::combo(
-            LOGIN_AUTOLOGIN,
-            COMBO_X,
-            138,
-            a.combo(COMBO_W),
-            &[&nobody()],
-            1,
-        ),
-        Item::label_at(
-            "login_background_label",
-            GX,
-            172,
-            LABEL_W,
-            &tr!("pages-login-background"),
-        ),
-        Item::combo(
-            LOGIN_BACKGROUND,
-            COMBO_X,
-            168,
-            a.combo(COMBO_W),
-            &[&default_row()],
-            1,
-        ),
+        Item::combo(LOGIN_AUTOLOGIN, COMBO_X, 138, a.combo(COMBO_W), &[&nobody()], 1),
+        Item::label_at("login_background_label", GX, 172, LABEL_W, &tr!("pages-login-background")),
+        Item::combo(LOGIN_BACKGROUND, COMBO_X, 168, a.combo(COMBO_W), &[&default_row()], 1),
         Item::button_at(
             LOGIN_BROWSE,
             a.gright() - BUTTON_W,
@@ -211,13 +153,7 @@ pub fn login_manager(a: Area) -> Form {
             &tr!("pages-login-reset"),
             false,
         ),
-        group(
-            a,
-            "login_remote_group",
-            152 + REMOTE_DY,
-            182,
-            &tr!("pages-login-remote-logins"),
-        ),
+        group(a, "login_remote_group", 152 + REMOTE_DY, 182, &tr!("pages-login-remote-logins")),
         Item::check(
             LOGIN_REMOTE,
             GX,
@@ -259,40 +195,19 @@ pub fn login_manager(a: Area) -> Form {
             LABEL_W + 60,
             &tr!("pages-login-end-disconnected-sessions-after"),
         ),
-        combo_of(
-            LOGIN_END_AFTER,
-            COMBO_X + 60,
-            252 + REMOTE_DY,
-            a.combo(COMBO_W - 60),
-            &END_AFTER,
-        ),
+        combo_of(LOGIN_END_AFTER, COMBO_X + 60, 252 + REMOTE_DY, a.combo(COMBO_W - 60), &END_AFTER),
     ]);
-    items.extend(print_items(
-        LOGIN_PRINT,
-        LOGIN_FINGERPRINT,
-        (GX, 278 + REMOTE_DY),
-        a.gright(),
-    ));
+    items.extend(print_items(LOGIN_PRINT, LOGIN_FINGERPRINT, (GX, 278 + REMOTE_DY), a.gright()));
     for it in &mut items {
         it.rect.y += NOTE_H;
     }
     items.insert(
         0,
-        Item::new(
-            LOGIN_OTHER_MANAGER,
-            Rect::new(X, 38, a.w, NOTE_H),
-            Control::Lines(Vec::new()),
-        )
-        .shrinks(),
+        Item::new(LOGIN_OTHER_MANAGER, Rect::new(X, 38, a.w, NOTE_H), Control::Lines(Vec::new()))
+            .shrinks(),
     );
     let mut page = Form::new(items);
-    show_login(
-        &mut page,
-        &MachineConfig::default(),
-        &[],
-        None,
-        Picture::default(),
-    );
+    show_login(&mut page, &MachineConfig::default(), &[], None, Picture::default());
     page
 }
 
@@ -302,10 +217,7 @@ fn background_rows(c: &MachineConfig, picture: Picture<'_>) -> Vec<(Option<Backg
     rows.extend(Design::ALL.iter().flat_map(|&d| {
         (d.variants().iter()).filter_map(move |v| {
             let b = Builtin::named(d, v)?;
-            Some((
-                Some(Background::Builtin(b.uri())),
-                crate::backgroundpage::builtin_label(b),
-            ))
+            Some((Some(Background::Builtin(b.uri())), crate::backgroundpage::builtin_label(b)))
         })
     }));
     if let Some(b @ Background::Builtin(uri)) = &c.login.background
@@ -361,11 +273,7 @@ fn screens_note(c: &MachineConfig) -> String {
     let mut floored = c.outputs.iter().filter(|o| o.floored());
     if let Some(first) = floored.next() {
         let more = floored.count();
-        return tr!(
-            "pages-login-screens-at-100",
-            output = first.name.as_str(),
-            more = more
-        );
+        return tr!("pages-login-screens-at-100", output = first.name.as_str(), more = more);
     }
     match c.outputs.len() {
         0 => tr!("pages-login-screens-automatic"),
@@ -425,16 +333,12 @@ pub fn show_login(
     prints: Option<&Prints>,
     picture: Picture<'_>,
 ) {
-    let interface = INTERFACES
-        .iter()
-        .position(|i| i.0 == c.login.interface)
-        .unwrap_or(INTERFACES.len() - 1);
+    let interface =
+        INTERFACES.iter().position(|i| i.0 == c.login.interface).unwrap_or(INTERFACES.len() - 1);
     page.set_combo(LOGIN_INTERFACE, interface);
     page.set_check(LOGIN_ANIMATION, c.login.animation);
     let schemes = scheme_rows(c);
-    let scheme = (schemes.iter())
-        .position(|r| r.0 == c.login.color_scheme)
-        .unwrap_or(0);
+    let scheme = (schemes.iter()).position(|r| r.0 == c.login.color_scheme).unwrap_or(0);
     let labels: Vec<String> = schemes.into_iter().map(|r| r.1).collect();
     page.set_combo_rows(LOGIN_SCHEME, &labels, scheme, DROP_ROWS);
     let rows = autologin_rows(c, users);
@@ -449,9 +353,7 @@ pub fn show_login(
         }
     }
     let backgrounds = background_rows(c, picture);
-    let shown = (backgrounds.iter())
-        .position(|r| r.0 == c.login.background)
-        .unwrap_or(0);
+    let shown = (backgrounds.iter()).position(|r| r.0 == c.login.background).unwrap_or(0);
     let labels: Vec<String> = backgrounds.into_iter().map(|r| r.1).collect();
     page.set_combo_rows(LOGIN_BACKGROUND, &labels, shown, DROP_ROWS);
     page.set_text(LOGIN_SCREENS, &screens_note(c));
@@ -467,10 +369,7 @@ pub fn show_login(
     page.set_lines(LOGIN_GROUP_NOTE, &[note]);
     set_updown(page, LOGIN_SESSIONS, r.max_sessions);
     let ends = end_rows(c);
-    let end = ends
-        .iter()
-        .position(|e| e.0 == r.end_disconnected_after_min)
-        .unwrap_or(0);
+    let end = ends.iter().position(|e| e.0 == r.end_disconnected_after_min).unwrap_or(0);
     let labels: Vec<String> = ends.into_iter().map(|e| e.1).collect();
     page.set_combo_rows(LOGIN_END_AFTER, &labels, end, DROP_ROWS);
     let prints = prints.cloned().unwrap_or_else(Prints::not_running);
@@ -570,10 +469,7 @@ pub fn read_login(page: &Form, id: &str, c: &mut MachineConfig, users: &[AutoUse
             if let Some((row, text)) = combo(id) {
                 let minutes = match END_AFTER.get(row) {
                     Some(e) => Ok(e.0),
-                    None => text
-                        .trim_end_matches(&tr!("pages-login-minutes"))
-                        .parse()
-                        .map(Some),
+                    None => text.trim_end_matches(&tr!("pages-login-minutes")).parse().map(Some),
                 };
                 if let Ok(m) = minutes {
                     c.remote.end_disconnected_after_min = m;

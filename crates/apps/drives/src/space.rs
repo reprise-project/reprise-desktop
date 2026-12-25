@@ -100,13 +100,10 @@ pub fn buttons(r: &Reading) -> Vec<String> {
 fn watched() -> Vec<PathBuf> {
     match std::env::var_os(PATHS_ENV) {
         Some(v) => std::env::split_paths(&v).collect(),
-        None => [
-            std::env::var_os("HOME").map(PathBuf::from),
-            Some("/".into()),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
+        None => [std::env::var_os("HOME").map(PathBuf::from), Some("/".into())]
+            .into_iter()
+            .flatten()
+            .collect(),
     }
 }
 
@@ -142,13 +139,7 @@ fn read(mut paths: Vec<PathBuf>, read_only: impl Fn(&Path) -> bool) -> Vec<Readi
     (disks(&paths, reprisefs::ops::file_system_of).into_iter())
         .filter_map(|(dev, mount, path)| {
             let (total, free) = reprisefs::places::statvfs_totals(path)?;
-            Some(Reading {
-                dev,
-                mount,
-                free,
-                total,
-                bin: false,
-            })
+            Some(Reading { dev, mount, free, total, bin: false })
         })
         .collect()
 }
@@ -164,10 +155,7 @@ pub fn watch(poster: repriseapp::Poster<Round>) {
             std::thread::sleep(INTERVAL);
         }
     };
-    if let Err(e) = std::thread::Builder::new()
-        .name("low-space".into())
-        .spawn(run)
-    {
+    if let Err(e) = std::thread::Builder::new().name("low-space".into()).spawn(run) {
         log::warn!("low disk space warning off: {e}");
     }
 }
@@ -179,24 +167,14 @@ mod tests {
     const GB: u64 = 1 << 30;
 
     fn disk(dev: u64, free: u64, total: u64) -> Reading {
-        Reading {
-            dev,
-            mount: "/".into(),
-            free,
-            total,
-            bin: false,
-        }
+        Reading { dev, mount: "/".into(), free, total, bin: false }
     }
 
     #[test]
     fn a_disk_is_low_below_its_share_or_the_floor() {
         assert_eq!(limit(2000 * GB, 5), Some(100 * GB));
         assert_eq!(limit(16 * GB, 5), Some(GB), "the floor on a small disk");
-        assert_eq!(
-            limit(64 << 20, 5),
-            Some((64 << 20) / 10),
-            "a tenth on a tiny one"
-        );
+        assert_eq!(limit(64 << 20, 5), Some((64 << 20) / 10), "a tenth on a tiny one");
         assert_eq!(limit(2000 * GB, 0), None, "0 turns it off");
     }
 
@@ -232,11 +210,7 @@ mod tests {
         assert_eq!(at(&mut w, 4 * GB), 1, "it fell below 5 %");
         assert_eq!(at(&mut w, 3 * GB), 0, "still low: once");
         assert_eq!(at(&mut w, 5 * GB + GB / 2), 0, "above 5 % but under 6 %");
-        assert_eq!(
-            at(&mut w, 4 * GB),
-            0,
-            "not climbed far enough to warn again"
-        );
+        assert_eq!(at(&mut w, 4 * GB), 0, "not climbed far enough to warn again");
         assert_eq!(at(&mut w, 6 * GB), 0, "6 % re-arms it");
         assert_eq!(at(&mut w, 4 * GB), 1, "the next fall warns");
     }
@@ -260,11 +234,7 @@ mod tests {
         let mut off = w.feed(&both, 0, || false);
         off.over.sort();
         assert_eq!((off.warn.len(), off.over), (0, vec![1, 2]));
-        assert_eq!(
-            w.feed(&both, 5, || false).warn.len(),
-            2,
-            "turned back on, both warn"
-        );
+        assert_eq!(w.feed(&both, 5, || false).warn.len(), 2, "turned back on, both warn");
     }
 
     #[test]
@@ -275,10 +245,7 @@ mod tests {
             "/" => Some((35, "/".into())),
             _ => None,
         };
-        assert_eq!(
-            disks(&paths, fs),
-            [(35, PathBuf::from("/"), Path::new("/home/u"))]
-        );
+        assert_eq!(disks(&paths, fs), [(35, PathBuf::from("/"), Path::new("/home/u"))]);
         let apart = |p: &Path| Some((p.as_os_str().len() as u64, p.to_path_buf()));
         assert_eq!(disks(&paths, apart).len(), 3);
     }
@@ -325,9 +292,8 @@ mod tests {
                 let lay = sheet_layout(&theme, &text, shape, &c, true).unwrap();
                 let whole: Vec<Option<String>> =
                     actions.iter().map(|a| Some(a.to_string())).collect();
-                let labels: Vec<_> = (lay.labels.iter())
-                    .map(|l| l.clone().map(String::from))
-                    .collect();
+                let labels: Vec<_> =
+                    (lay.labels.iter()).map(|l| l.clone().map(String::from)).collect();
                 assert_eq!(labels, whole, "{shape:?}, bin {bin}");
             }
         }

@@ -11,19 +11,13 @@ fn a_config_written_elsewhere_shows_on_the_open_sheet_and_apply_keeps_it() {
     let pointer = &a.sheet.pages[Page::PointerAlerts.index()];
     assert_eq!(pointer.checked("mouse_keys"), Some(true));
     let speed = &pointer.item("mouse_keys_speed").unwrap().control;
-    assert!(
-        matches!(speed, form::Control::TrackBar(t) if t.enabled),
-        "its controls ungrey"
-    );
+    assert!(matches!(speed, form::Control::TrackBar(t) if t.enabled), "its controls ungrey");
     let ax = &a.sheet.pages[Page::TextKeys.index()];
     assert_eq!(ax.checked("slow_keys"), Some(true), "a pending check stays");
     assert!(!a.config_changed(), "a file read as before changes nothing");
     assert!(a.apply());
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        text.contains("mouse_keys = true") && text.contains("slow_keys = true"),
-        "{text}"
-    );
+    assert!(text.contains("mouse_keys = true") && text.contains("slow_keys = true"), "{text}");
 }
 
 #[test]
@@ -32,9 +26,7 @@ fn a_config_written_elsewhere_keeps_the_selection_of_an_edit_typed_in() {
     std::fs::write(&path, "").unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let id = "task_manager";
-    let p = (0..a.sheet.pages.len())
-        .find(|&i| a.sheet.pages[i].item(id).is_some())
-        .unwrap();
+    let p = (0..a.sheet.pages.len()).find(|&i| a.sheet.pages[i].item(id).is_some()).unwrap();
     fn edit<'a>(f: &'a mut form::Form, id: &str) -> &'a mut reprisekit::textedit::TextEdit {
         match &mut f.item_mut(id).unwrap().control {
             form::Control::Edit { edit, .. } => edit,
@@ -75,10 +67,7 @@ fn a_save_that_fails_shows_why_and_does_not_quit() {
 fn a_missing_config_opens_on_the_defaults_without_an_error() {
     let dir = tmp("missing");
     assert_eq!(
-        read_config(
-            &dir.join("config.toml"),
-            config_text(&dir.join("config.toml"))
-        ),
+        read_config(&dir.join("config.toml"), config_text(&dir.join("config.toml"))),
         (String::new(), None)
     );
 }
@@ -125,27 +114,14 @@ fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
         None => panic!("{p:?} has no Restore Defaults"),
     };
     assert!(lit(&a, Page::Sound) && lit(&a, Page::Taskbar));
-    let at = a.sheet.pages[Page::Sound.index()]
-        .item(propsheet::RESTORE)
-        .unwrap()
-        .rect;
-    let ok = a.sheet.pages[Page::Sound.index()]
-        .item(propsheet::OK)
-        .unwrap()
-        .rect;
-    assert_eq!(
-        at,
-        reprisekit::raster::Rect::new(164, 498, 96, 23),
-        "under the page's left edge"
-    );
+    let at = a.sheet.pages[Page::Sound.index()].item(propsheet::RESTORE).unwrap().rect;
+    let ok = a.sheet.pages[Page::Sound.index()].item(propsheet::OK).unwrap().rect;
+    assert_eq!(at, reprisekit::raster::Rect::new(164, 498, 96, 23), "under the page's left edge");
     assert_eq!(at.y, ok.y, "on the button row");
     assert!(!lit(&a, Page::Cursor), "nothing there is off its default");
     assert!(!lit(&a, Page::StartMenu), "the file sets no Start Menu key");
     for p in [Page::Display, Page::Tablet, Page::Backup] {
-        assert!(
-            a.sheet.pages[p.index()].item(propsheet::RESTORE).is_none(),
-            "{p:?}"
-        );
+        assert!(a.sheet.pages[p.index()].item(propsheet::RESTORE).is_none(), "{p:?}");
     }
     a.want.cursor_size = 48;
     a.sync_apply();
@@ -163,15 +139,9 @@ fn restore_defaults_takes_only_the_pages_keys_out_of_the_file() {
     assert!(!a.asking.is_empty(), "it asks first");
     a.asking.close();
     a.restore_defaults(Page::Sound);
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        "# mine\n\n[taskbar]\nauto_hide = true\n"
-    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "# mine\n\n[taskbar]\nauto_hide = true\n");
     let def = model::Settings::default();
-    assert_eq!(
-        (&a.want.sound_theme, a.want.bell),
-        (&def.sound_theme, def.bell)
-    );
+    assert_eq!((&a.want.sound_theme, a.want.bell), (&def.sound_theme, def.bell));
     assert!(!lit(&a, Page::Sound), "greyed once at the defaults");
     assert_eq!(a.want.cursor_size, 48, "the Cursor change is still pending");
     assert!(a.dirty());
@@ -195,10 +165,7 @@ fn the_start_menu_saves_its_changes_and_restore_defaults_takes_them_out() {
     assert!(lit(&a), "an unapplied change counts");
     assert!(a.apply());
     let text = || std::fs::read_to_string(&path).unwrap();
-    assert_eq!(
-        text(),
-        "[[startmenu_changes]]\ndefault = \"help\"\nhidden = true\n"
-    );
+    assert_eq!(text(), "[[startmenu_changes]]\ndefault = \"help\"\nhidden = true\n");
     assert_eq!(
         apply::restore_question(Page::StartMenu, &a.restorable(Page::StartMenu)),
         "Restore the defaults on the Start Menu page?\n\

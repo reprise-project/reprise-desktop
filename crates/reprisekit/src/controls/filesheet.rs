@@ -212,11 +212,7 @@ pub enum Subject {
 
 impl Subject {
     pub fn single(is_dir: bool) -> Subject {
-        if is_dir {
-            Subject::Folder
-        } else {
-            Subject::File
-        }
+        if is_dir { Subject::Folder } else { Subject::File }
     }
 
     pub fn reaches_folders(self) -> bool {
@@ -307,11 +303,7 @@ fn check_enabled(
 
 /// From `SEP_X` to `right`.
 fn sep(id: &'static str, y: i32, right: i32) -> Item {
-    Item::new(
-        id,
-        Rect::new(SEP_X, y, right - SEP_X, 2),
-        Control::Separator,
-    )
+    Item::new(id, Rect::new(SEP_X, y, right - SEP_X, 2), Control::Separator)
 }
 
 /// Empty for a field the page lacks.
@@ -324,10 +316,7 @@ fn field_texts<const N: usize>(page: &Form, ids: [&str; N]) -> [String; N] {
 }
 
 fn moves<const N: usize>(now: [String; N], opened: &[String; N]) -> Vec<(usize, String)> {
-    now.into_iter()
-        .enumerate()
-        .filter(|(k, now)| *now != opened[*k])
-        .collect()
+    now.into_iter().enumerate().filter(|(k, now)| *now != opened[*k]).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,12 +382,7 @@ pub fn sheet_tabs(over: Over) -> Vec<Tab> {
         Over::Symlink { runs: false } => vec![Tab::Shortcut],
         Over::WebLink => vec![Tab::WebDocument],
         Over::Folder => vec![Tab::Sharing, Tab::Customize],
-        Over::Set {
-            document,
-            shortcut,
-            program,
-            folder,
-        } => {
+        Over::Set { document, shortcut, program, folder } => {
             let mut tabs = Vec::new();
             if program {
                 tabs.push(Tab::Compatibility);
@@ -438,19 +422,14 @@ pub fn sheet(
         h = h.max(tab.height());
     }
     let mut s = crate::controls::propsheet::PropSheet::new(&labels, pages, (SHEET_W, h));
-    if let Some(k) = tabs
-        .iter()
-        .position(|&t| matches!(t, Tab::Shortcut | Tab::WebDocument))
-    {
+    if let Some(k) = tabs.iter().position(|&t| matches!(t, Tab::Shortcut | Tab::WebDocument)) {
         s.open_tab(k + 1);
     }
     s
 }
 
-pub const PAGE_ICONS: [(&str, &str); 2] = [
-    ("sh_local", "computer"),
-    ("sh_network", "network-workgroup"),
-];
+pub const PAGE_ICONS: [(&str, &str); 2] =
+    [("sh_local", "computer"), ("sh_network", "network-workgroup")];
 
 pub fn fill_pictures(
     sheet: &mut crate::controls::propsheet::PropSheet,

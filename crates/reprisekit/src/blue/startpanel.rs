@@ -74,38 +74,21 @@ pub fn draw(
     let panel = at(l.panel);
     let pane = at(l.pane);
     let edge = pane.x - panel.x;
-    let places = Rect::new(
-        pane.right(),
-        pane.y,
-        panel.right() - edge - pane.right(),
-        pane.height,
-    );
+    let places = Rect::new(pane.right(), pane.y, panel.right() - edge - pane.right(), pane.height);
 
     let band = Rect::new(panel.x, panel.y, panel.width, pane.y - panel.y);
     canvas.blit_over(band.x, band.y, &top_band(m, band.width, band.height, d));
-    let foot = Rect::new(
-        panel.x,
-        pane.bottom(),
-        panel.width,
-        panel.bottom() - pane.bottom(),
-    );
+    let foot = Rect::new(panel.x, pane.bottom(), panel.width, panel.bottom() - pane.bottom());
     canvas.blit_over(foot.x, foot.y, &foot_band(m, foot.width, foot.height, d));
     canvas.fill_rect(Rect::new(panel.x, pane.y, edge, pane.height), m.edge);
     canvas.fill_rect(Rect::new(places.right(), pane.y, edge, pane.height), m.edge);
     canvas.fill_rect(pane, s.system.window);
     canvas.fill_rect(places, m.places);
-    canvas.fill_rect(
-        Rect::new(places.x, places.y, d, places.height),
-        m.places_edge,
-    );
+    canvas.fill_rect(Rect::new(places.x, places.y, d, places.height), m.places_edge);
 
     for &r in &l.rules {
         let r = at(r);
-        let colour = if r.x >= places.x {
-            m.places_edge
-        } else {
-            m.rule
-        };
+        let colour = if r.x >= places.x { m.places_edge } else { m.rule };
         rule(canvas, r, colour);
     }
 
@@ -118,16 +101,7 @@ pub fn draw(
         let shown = text.ellipsize(&p.user, clip.width, true, size);
         let text = text.pinned(shown.lang);
         canvas.without_lcd(|canvas| {
-            text.draw_run(
-                canvas,
-                x + d,
-                y + d,
-                clip,
-                &shown.text,
-                true,
-                m.band_shadow,
-                size,
-            );
+            text.draw_run(canvas, x + d, y + d, clip, &shown.text, true, m.band_shadow, size);
         });
         text.draw_run(canvas, x, y, clip, &shown.text, true, m.band_ink, size);
     }
@@ -138,12 +112,8 @@ pub fn draw(
         let (w, h) = (c.width as i32, c.height as i32);
         (r.x + g.centred(dx, size, w), r.y + g.centred(dy, size, h))
     };
-    let first_rule = p
-        .places
-        .iter()
-        .skip(1)
-        .position(|pl| pl.rule_before)
-        .map_or(p.places.len(), |k| k + 1);
+    let first_rule =
+        p.places.iter().skip(1).position(|pl| pl.rule_before).map_or(p.places.len(), |k| k + 1);
     let hot = s.system.menu_hilight;
     let hot_ink = s.system.hilight_text;
     for &(spot, r) in &l.spots {
@@ -155,22 +125,10 @@ pub fn draw(
             let clip = Rect::new(x, r.y, r.right() - x - 2 * d, r.height);
             let shown = text.ellipsize(label, clip.width, bold, size);
             let base = r.y + g.len(base);
-            text.pinned(shown.lang)
-                .draw_run(canvas, x, base, clip, &shown.text, bold, ink, size);
+            text.pinned(shown.lang).draw_run(canvas, x, base, clip, &shown.text, bold, ink, size);
             if keyed && p.keys && shown.text.chars().next() == label.chars().next() {
                 let text = text.pinned(shown.lang);
-                key_mark(
-                    canvas,
-                    text,
-                    x,
-                    base,
-                    clip,
-                    (&shown.text, 0),
-                    bold,
-                    ink,
-                    size,
-                    d,
-                );
+                key_mark(canvas, text, x, base, clip, (&shown.text, 0), bold, ink, size, d);
             }
         };
         match spot {
@@ -190,29 +148,13 @@ pub fn draw(
                 match row.detail.as_deref().filter(|_| pinned) {
                     Some(detail) => {
                         let name = &row.name;
-                        line(
-                            canvas,
-                            at::PROGRAM_PEN,
-                            at::NAME_LINE,
-                            name,
-                            true,
-                            ink,
-                            true,
-                        );
+                        line(canvas, at::PROGRAM_PEN, at::NAME_LINE, name, true, ink, true);
                         let grey = if is_lit {
                             hot_ink
                         } else {
                             s.system.menu_text.toward(s.system.window, DETAIL)
                         };
-                        line(
-                            canvas,
-                            at::PROGRAM_PEN,
-                            at::DETAIL_LINE,
-                            detail,
-                            false,
-                            grey,
-                            false,
-                        );
+                        line(canvas, at::PROGRAM_PEN, at::DETAIL_LINE, detail, false, grey, false);
                     }
                     None => line(
                         canvas,
@@ -239,18 +181,7 @@ pub fn draw(
                 let y = r.y + g.len(at::ALL_BASE);
                 text.draw_run(canvas, x, y, clip, &all_programs(), true, ink, size);
                 if p.keys {
-                    key_mark(
-                        canvas,
-                        text,
-                        x,
-                        y,
-                        clip,
-                        (&all_programs(), 0),
-                        true,
-                        ink,
-                        size,
-                        d,
-                    );
+                    key_mark(canvas, text, x, y, clip, (&all_programs(), 0), true, ink, size, d);
                 }
                 let ay = r.y + (r.height - ah) / 2;
                 canvas.blit_over(x + w + gap, ay, &arrow(s, ad));
@@ -280,13 +211,8 @@ pub fn draw(
                 if place.submenu {
                     let (ax, ay) = at::PLACE_ARROW;
                     let ad = d * p.text.small();
-                    let mark = shape::glyph(
-                        shape::Glyph::ArrowRight,
-                        7,
-                        ad,
-                        1.0,
-                        shape::premul(ink, 255),
-                    );
+                    let mark =
+                        shape::glyph(shape::Glyph::ArrowRight, 7, ad, 1.0, shape::premul(ink, 255));
                     let x = r.right() - g.len(ax);
                     canvas.blit_over(x, r.y + g.stepped(ay - 3, 7), &mark);
                 }
@@ -352,10 +278,7 @@ fn key_mark(
 }
 
 fn stops(m: &StartMenu) -> Vec<(f64, Px)> {
-    m.band
-        .iter()
-        .map(|&(t, c)| (f64::from(t), shape::premul(c, 255)))
-        .collect()
+    m.band.iter().map(|&(t, c)| (f64::from(t), shape::premul(c, 255))).collect()
 }
 
 fn top_band(m: &StartMenu, w: i32, h: i32, d: i32) -> Canvas {
@@ -439,11 +362,7 @@ fn arrow(s: &Scheme, d: i32) -> Canvas {
     let (light, dark) = (shape::premul(f.inner, 255), shape::premul(f.rim, 255));
     let k = f64::from(d);
     let (w, h) = (f64::from(ARROW.0), f64::from(ARROW.1));
-    let pts = [
-        (1.0 * k, 1.0 * k),
-        ((w - 1.0) * k, h / 2.0 * k),
-        (1.0 * k, (h - 1.0) * k),
-    ];
+    let pts = [(1.0 * k, 1.0 * k), ((w - 1.0) * k, h / 2.0 * k), (1.0 * k, (h - 1.0) * k)];
     let edge = shape::premul(Color::rgb(0x2E, 0x6E, 0x32), 255);
     shape::draw(ARROW.0, ARROW.1, d, |x, y| {
         let outer = shape::polygon(x, y, &pts);
@@ -453,11 +372,7 @@ fn arrow(s: &Scheme, d: i32) -> Canvas {
         let inner = shape::polygon(
             x,
             y,
-            &[
-                (2.2 * k, 2.8 * k),
-                ((w - 3.2) * k, h / 2.0 * k),
-                (2.2 * k, (h - 2.8) * k),
-            ],
+            &[(2.2 * k, 2.8 * k), ((w - 3.2) * k, h / 2.0 * k), (2.2 * k, (h - 2.8) * k)],
         );
         let cx = shape::centre(x as i32, d) / w;
         let cy = shape::centre(y as i32, d) / h;
@@ -474,9 +389,7 @@ fn button_light(r: Rect, d: i32, state: State) -> Canvas {
     };
     let (w, h) = (f64::from(r.width), f64::from(r.height));
     let corner = 3.0 * f64::from(d);
-    shape::draw(r.width, r.height, 1, |x, y| {
-        shape::scale(fill, shape::rounded(x, y, w, h, corner))
-    })
+    shape::draw(r.width, r.height, 1, |x, y| shape::scale(fill, shape::rounded(x, y, w, h, corner)))
 }
 
 /// `size` is in design px.
@@ -512,9 +425,7 @@ mod tests {
         p.shape = Shape::Blue;
         p.user = "user".into();
         p.pinned = vec![prog("Browser", Some("Web Browser"))];
-        p.frequent = (0..6)
-            .map(|k| prog(&format!("Program {k}"), None))
-            .collect();
+        p.frequent = (0..6).map(|k| prog(&format!("Program {k}"), None)).collect();
         p.places = [
             ("Documents", false),
             ("Recent Items", false),
@@ -563,10 +474,7 @@ mod tests {
     ];
 
     fn hashes(v: Tone, d: i32) -> Vec<u64> {
-        STATES
-            .iter()
-            .map(|&(hot, pressed)| fnv(&render(v, &sample(hot), d, pressed).0))
-            .collect()
+        STATES.iter().map(|&(hot, pressed)| fnv(&render(v, &sample(hot), d, pressed).0)).collect()
     }
 
     #[test]
@@ -575,11 +483,7 @@ mod tests {
             let mut p = sample(None);
             p.text = u;
             let (c, l) = render(Variant::Blue, &p, d, None);
-            let (_, r) = *l
-                .spots
-                .iter()
-                .find(|(s, _)| *s == Spot::AllPrograms)
-                .unwrap();
+            let (_, r) = *l.spots.iter().find(|(s, _)| *s == Spot::AllPrograms).unwrap();
             let r = Rect::new(r.x - l.canvas.x, r.y - l.canvas.y, r.width, r.height);
             let green: Vec<(i32, i32)> = (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -702,10 +606,7 @@ mod tests {
             let c = &states[0];
             assert_eq!((c.width, c.height), (48, 48));
             assert_eq!(c.get(0, 0) >> 24, 0, "{tile:?} corner");
-            assert!(
-                (0..6).any(|k| (1..255).contains(&(c.get(k, 1) >> 24))),
-                "{tile:?} curve"
-            );
+            assert!((0..6).any(|k| (1..255).contains(&(c.get(k, 1) >> 24))), "{tile:?} curve");
             let one = tile_image(tile, TILE_PX, 1, State::Normal);
             assert_eq!((one.width, one.height), (24, 24));
         }
@@ -725,31 +626,13 @@ mod tests {
             let (marked, l) = render(Variant::Blue, &keyed, d, None);
             let under = |spot: Spot, pen: i32, base: i32| {
                 let r = l.rect(spot).unwrap();
-                let (x, y) = (
-                    r.x - l.canvas.x + g.len(pen),
-                    r.y - l.canvas.y + g.len(base) + d,
-                );
+                let (x, y) = (r.x - l.canvas.x + g.len(pen), r.y - l.canvas.y + g.len(base) + d);
                 Rect::new(x, y, 6, d)
             };
             for (spot, pen, base, ink) in [
-                (
-                    Spot::Place(0),
-                    at::PLACE_PEN,
-                    at::PLACE_BASE,
-                    s.start_menu.places_ink,
-                ),
-                (
-                    Spot::Place(2),
-                    at::PLACE_PEN,
-                    at::PLACE_BASE,
-                    s.system.hilight_text,
-                ),
-                (
-                    Spot::Program(3),
-                    at::PROGRAM_PEN,
-                    at::PROGRAM_BASE,
-                    s.system.menu_text,
-                ),
+                (Spot::Place(0), at::PLACE_PEN, at::PLACE_BASE, s.start_menu.places_ink),
+                (Spot::Place(2), at::PLACE_PEN, at::PLACE_BASE, s.system.hilight_text),
+                (Spot::Program(3), at::PROGRAM_PEN, at::PROGRAM_BASE, s.system.menu_text),
             ] {
                 let u = under(spot, pen, base);
                 for y in u.y..u.bottom() {
@@ -758,11 +641,7 @@ mod tests {
                     }
                 }
                 assert_ne!(plain.get(u.x, u.y), px(ink), "@{d} {spot:?} bare");
-                assert_ne!(
-                    marked.get(u.right(), u.y),
-                    px(ink),
-                    "@{d} {spot:?} one letter"
-                );
+                assert_ne!(marked.get(u.right(), u.y), px(ink), "@{d} {spot:?} one letter");
             }
             let moved = (plain.pixels.iter().zip(&marked.pixels)).filter(|(a, b)| a != b);
             let marks = 1 + 6 + 1 + 5;
@@ -804,10 +683,7 @@ mod tests {
         };
         let (white, black) = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
         let shadow = Variant::Blue.scheme().start_menu.band_shadow;
-        let on = (
-            paint(Some(Lcd::Rgb), white, shadow),
-            paint(Some(Lcd::Rgb), black, shadow),
-        );
+        let on = (paint(Some(Lcd::Rgb), white, shadow), paint(Some(Lcd::Rgb), black, shadow));
         let off = (paint(None, white, shadow), paint(None, black, shadow));
         assert_ne!(on.0, off.0, "the band's text draws per subpixel");
         let moved = paint(None, white, Color::rgb(0xFF, 0, 0));

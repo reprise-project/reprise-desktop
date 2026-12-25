@@ -127,11 +127,7 @@ fn a_colliding_rename_is_refused_with_a_box() {
         _ => panic!("the refused rename raises a message box"),
     }
     let (i, edit) = ex.sv.edit.as_mut().expect("the rename box is open again");
-    assert_eq!(
-        (*i, edit.text()),
-        (0, "two.txt"),
-        "the box holds the typed name"
-    );
+    assert_eq!((*i, edit.text()), (0, "two.txt"), "the box holds the typed name");
     edit.key(reprisekit::textedit::EditKey::Insert("three.txt".into()));
     assert_eq!(edit.text(), "three.txt", "the typed name opens selected");
 }
@@ -174,20 +170,14 @@ fn a_new_name_of_another_type_is_asked_about_before_the_file_takes_it() {
         ex.sv.edit = Some((0, TextEdit::new("Sunset.txt", false)));
         ex.commit_rename(ctx);
         let text = asked(ex).expect("the question is up");
-        assert!(
-            text.starts_with("'Sunset.txt' does not end in .png"),
-            "{text}"
-        );
+        assert!(text.starts_with("'Sunset.txt' does not end in .png"), "{text}");
         assert!(dir.path().join("Sunset.png").is_file());
     };
 
     type_name(&mut ex, &mut ctx);
     ex.dialog_outcome(reprisekit::controls::form::Event::Default, &mut ctx);
     assert!(asked(&ex).is_none());
-    assert!(
-        dir.path().join("Sunset.png").is_file(),
-        "Enter presses No, which renames nothing"
-    );
+    assert!(dir.path().join("Sunset.png").is_file(), "Enter presses No, which renames nothing");
     let (i, edit) = ex.sv.edit.clone().expect("the rename box is open again");
     assert_eq!((i, edit.text()), (0, "Sunset.txt"));
 
@@ -231,19 +221,9 @@ fn a_rename_onto_a_name_taken_since_the_listing_is_refused() {
         _ => panic!("the refused rename raises a message box"),
     }
     let (i, edit) = ex.sv.edit.as_ref().expect("the rename box is open again");
-    assert_eq!(
-        (*i, edit.text()),
-        (0, "b.txt"),
-        "the box holds the typed name"
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("b.txt")).expect("read"),
-        "someone else"
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("a.txt")).expect("read"),
-        "mine"
-    );
+    assert_eq!((*i, edit.text()), (0, "b.txt"), "the box holds the typed name");
+    assert_eq!(std::fs::read_to_string(dir.path().join("b.txt")).expect("read"), "someone else");
+    assert_eq!(std::fs::read_to_string(dir.path().join("a.txt")).expect("read"), "mine");
 }
 
 #[test]
@@ -268,11 +248,7 @@ fn renaming_a_folder_relabels_its_row_in_the_tree() {
     };
     assert_eq!(labels(&ex, &path), ["sub"]);
 
-    let i = ex
-        .items
-        .iter()
-        .position(|it| it.name == "sub")
-        .expect("sub");
+    let i = ex.items.iter().position(|it| it.name == "sub").expect("sub");
     ex.sv.selection.set_only(Some(i));
     ex.sv.edit = Some((i, reprisekit::textedit::TextEdit::new("renamed", false)));
     ex.commit_rename(&mut ctx);
@@ -282,14 +258,8 @@ fn renaming_a_folder_relabels_its_row_in_the_tree() {
     assert_eq!(labels(&ex, &path), ["renamed"], "the row follows the name");
     let mut child = path.clone();
     child.push(0);
-    assert_eq!(
-        ex.place_of(&child),
-        Some(Place::Folder(dir.path().join("renamed")))
-    );
-    assert_eq!(
-        ex.tree_path_of(&Place::Folder(dir.path().join("sub"))),
-        None
-    );
+    assert_eq!(ex.place_of(&child), Some(Place::Folder(dir.path().join("renamed"))));
+    assert_eq!(ex.tree_path_of(&Place::Folder(dir.path().join("sub"))), None);
 }
 
 /// Types `text` into whatever holds the keyboard, as one key carrying it.
@@ -366,19 +336,12 @@ fn f2_in_the_folders_tree_refuses_a_taken_or_invalid_name_and_escape_keeps_the_o
     ex.focus = Focus::Tree;
     press(&mut ex, keysym::F2, &mut ctx);
     let boxed = |ex: &Explorer| ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
-    assert_eq!(
-        boxed(&ex).as_deref(),
-        Some("A"),
-        "the node's box, not the view's"
-    );
+    assert_eq!(boxed(&ex).as_deref(), Some("A"), "the node's box, not the view's");
     assert!(ex.sv.edit.is_none());
     let mut tree = reprisekit::access::Tree::window("", ctx.size);
     crate::window::access(&ex, &mut tree, &ctx);
     let focused = tree.get(tree.focus()).expect("the focused node");
-    assert_eq!(
-        focused.role(),
-        reprisekit::access::accesskit::Role::TextInput
-    );
+    assert_eq!(focused.role(), reprisekit::access::accesskit::Role::TextInput);
 
     for typed in ["B", "x/y"] {
         type_text(&mut ex, typed, &mut ctx);
@@ -432,11 +395,7 @@ fn undo_and_redo_of_a_folder_rename_move_the_history_and_tabs_with_it() {
     assert!(work.is_dir(), "Undo names it back");
     at(&ex, &work);
     ex.run(Command::Forward, &mut ctx);
-    assert_eq!(
-        ex.place,
-        Place::Folder(work.join("Inner")),
-        "Forward lands on the old name"
-    );
+    assert_eq!(ex.place, Place::Folder(work.join("Inner")), "Forward lands on the old name");
     ex.run(Command::Back, &mut ctx);
 
     ex.run(Command::Redo, &mut ctx);
@@ -463,17 +422,11 @@ fn only_an_undo_renaming_a_folders_node_holds_the_tree_refills() {
     let done = dir.path().join("Done");
 
     let file = [(a.as_path(), b.as_path())];
-    assert!(
-        !renames_a_node(file.into_iter(), &ex.tree_places),
-        "a file holds no node"
-    );
+    assert!(!renames_a_node(file.into_iter(), &ex.tree_places), "a file holds no node");
     let folder = [(a.as_path(), b.as_path()), (work.as_path(), done.as_path())];
     assert!(renames_a_node(folder.into_iter(), &ex.tree_places));
     let inner = [Place::Folder(work.join("Inner"))];
-    assert!(
-        renames_a_node(folder.into_iter(), &inner),
-        "a folder holding a node"
-    );
+    assert!(renames_a_node(folder.into_iter(), &inner), "a folder holding a node");
 }
 
 #[test]
@@ -496,11 +449,7 @@ fn a_new_folder_landing_leaves_the_open_tree_rename_box_alone() {
     ex.item_made("New folder", Ok(made), true, &mut ctx);
     assert!(ex.sv.edit.is_none(), "no box on the list");
     let boxed = ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
-    assert_eq!(
-        boxed.as_deref(),
-        Some("B"),
-        "the tree's box keeps what was typed"
-    );
+    assert_eq!(boxed.as_deref(), Some("B"), "the tree's box keeps what was typed");
     assert_eq!(ex.focus, Focus::Tree);
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
@@ -521,19 +470,13 @@ fn the_menu_bars_rename_leaves_the_open_tree_rename_box_alone() {
     ex.focus = Focus::Tree;
     press(&mut ex, keysym::F2, &mut ctx);
     type_text(&mut ex, "B", &mut ctx);
-    let i = ex
-        .index_of(&dir.path().join("b.txt"))
-        .expect("b.txt is listed");
+    let i = ex.index_of(&dir.path().join("b.txt")).expect("b.txt is listed");
     ex.sv.selection.set_only(Some(i));
 
     ex.run(Command::Rename, &mut ctx);
     assert!(ex.sv.edit.is_none(), "no box on the list");
     let boxed = ex.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
-    assert_eq!(
-        boxed.as_deref(),
-        Some("B"),
-        "the tree's box keeps what was typed"
-    );
+    assert_eq!(boxed.as_deref(), Some("B"), "the tree's box keeps what was typed");
 }
 
 #[test]
@@ -568,10 +511,7 @@ fn a_key_that_arms_the_menu_bar_commits_the_rename_box_instead() {
     let events = |name: &str| match name {
         "F10" => vec![Event::Key(key_in(keysym::F10))],
         "Alt+F" => vec![alt('f')],
-        _ => vec![
-            Event::Key(key_in(keysym::ALT_L)),
-            Event::KeyUp(key_in(keysym::ALT_L)),
-        ],
+        _ => vec![Event::Key(key_in(keysym::ALT_L)), Event::KeyUp(key_in(keysym::ALT_L))],
     };
     let arm = |ex: &mut Explorer, name: &str, ctx: &mut Ctx| {
         for ev in events(name) {
@@ -593,10 +533,7 @@ fn a_key_that_arms_the_menu_bar_commits_the_rename_box_instead() {
         type_text(&mut ex, "b", &mut ctx);
         arm(&mut ex, name, &mut ctx);
         assert!(ex.sv.edit.is_none(), "{name} ends the list's box");
-        assert!(
-            !ex.bar.is_active(),
-            "{name} leaves the bar idle over the list"
-        );
+        assert!(!ex.bar.is_active(), "{name} leaves the bar idle over the list");
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         assert!(dir.path().join("b.txt").is_file(), "{name} commits b.txt");
 
@@ -607,10 +544,7 @@ fn a_key_that_arms_the_menu_bar_commits_the_rename_box_instead() {
         type_text(&mut ex, "B", &mut ctx);
         arm(&mut ex, name, &mut ctx);
         assert!(ex.tree.edit.is_none(), "{name} ends the tree's box");
-        assert!(
-            !ex.bar.is_active(),
-            "{name} leaves the bar idle over the tree"
-        );
+        assert!(!ex.bar.is_active(), "{name} leaves the bar idle over the tree");
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         assert!(dir.path().join("B").is_dir(), "{name} commits B");
     }

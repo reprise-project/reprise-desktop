@@ -117,8 +117,7 @@ pub(crate) fn draw_taskbar_on(
     }
 
     let popup_ink = |lit: Option<State>| {
-        lit.and_then(|st| style.text_color(Part::TaskButton, st))
-            .unwrap_or(style.bar_text)
+        lit.and_then(|st| style.text_color(Part::TaskButton, st)).unwrap_or(style.bar_text)
     };
     let mut fallback: Option<Canvas> = None;
     for (i, r) in layout.quick.iter().enumerate() {
@@ -134,15 +133,7 @@ pub(crate) fn draw_taskbar_on(
         } else {
             (state.quick_hot == Some(i)).then_some(State::Hot)
         };
-        blit_icon(
-            canvas,
-            theme,
-            ic,
-            &mut fallback,
-            icon_px,
-            at,
-            popup_ink(lit),
-        );
+        blit_icon(canvas, theme, ic, &mut fallback, icon_px, at, popup_ink(lit));
     }
     if let Some(r) = layout.quick_more {
         let lit = popup_state(state.quick_more);
@@ -152,9 +143,8 @@ pub(crate) fn draw_taskbar_on(
         crate::taskbar::draw_more(canvas, r, popup_ink(lit), s);
     }
     let lights = lights_slots(style);
-    let tile_asks = style
-        .part(Part::PagerTile)
-        .is_some_and(|p| p.states.contains(&State::Attention));
+    let tile_asks =
+        style.part(Part::PagerTile).is_some_and(|p| p.states.contains(&State::Attention));
     for (i, (r, b)) in layout.pager.iter().zip(&state.pager).enumerate() {
         let drop = state.pager_drop == Some(i);
         let hot = state.pager_hot == Some(i) || drop;
@@ -271,9 +261,7 @@ pub(crate) fn draw_taskbar_on(
     };
     let pointer = |r: Rect| state.task_hot_x.map(|x| r.x + x * s);
     let strength = state.task_spot_fade.unwrap_or(1.0);
-    let order = (0..count)
-        .filter(|&i| !floated(i))
-        .chain(float.map(|(f, _)| f));
+    let order = (0..count).filter(|&i| !floated(i)).chain(float.map(|(f, _)| f));
     crate::taskbar::draw_ghosts(canvas, state);
     let mut fade = crate::taskbar::ButtonFade::default();
     for i in order {
@@ -305,22 +293,14 @@ pub(crate) fn draw_taskbar_on(
             if let Some(st) = bare
                 && !draw_slot_light(canvas, style, *r, st, s, layout.edge)
             {
-                let span = Span {
-                    x: r.x,
-                    right: r.right(),
-                    pointer: pointer(*r),
-                    strength,
-                };
+                let span = Span { x: r.x, right: r.right(), pointer: pointer(*r), strength };
                 draw_task_button(canvas, style, task, Part::TaskButton, *r, st, span, s);
             }
             if bare == Some(State::Hot) {
                 ring_hovered(canvas, style, *r, s);
             }
             let o = if held { s } else { 0 };
-            let at = (
-                r.x + (r.width - task_px) / 2 + o,
-                r.y + (r.height - task_px) / 2 + o,
-            );
+            let at = (r.x + (r.width - task_px) / 2 + o, r.y + (r.height - task_px) / 2 + o);
             let ic = task.icon.as_deref();
             let ink = popup_ink(bare);
             blit_icon(canvas, theme, ic, &mut task_fallback, task_px, at, ink);
@@ -329,11 +309,7 @@ pub(crate) fn draw_taskbar_on(
         }
         let button_state = states[i];
         let edges_in = edge_state(style, button_state);
-        let pair = if labelled {
-            label_pair(style, *r, s)
-        } else {
-            0
-        };
+        let pair = if labelled { label_pair(style, *r, s) } else { 0 };
         let span = Span {
             x: r.x + pair,
             right: edges.last().map_or(r.right() - pair, |e| e.right()),
@@ -348,11 +324,7 @@ pub(crate) fn draw_taskbar_on(
         for (k, e) in edges.iter().enumerate() {
             match lit_edges {
                 Some((fit, f)) => {
-                    let spot = Spot {
-                        fit,
-                        span,
-                        glow: task.glow,
-                    };
+                    let spot = Spot { fit, span, glow: task.glow };
                     draw_spot(canvas, &spot, f, *e, edges_in, k, s);
                 }
                 None => style.draw_nth(canvas, *e, Part::TaskStack, edges_in, k, s),
@@ -369,27 +341,20 @@ pub(crate) fn draw_taskbar_on(
         if button_state == State::Hot {
             ring_hovered(canvas, style, whole, s);
         }
-        if let (Some(paint), Some(pr)) = (
-            &style.task_progress,
-            state.task_progress.get(i).copied().flatten(),
-        ) {
+        if let (Some(paint), Some(pr)) =
+            (&style.task_progress, state.task_progress.get(i).copied().flatten())
+        {
             let art = paint(&pr, &theme.colors, r.width / s, r.height / s, s);
             canvas.blit_over(r.x, r.y, &art);
         }
-        let pushed = matches!(
-            button_state,
-            State::Checked | State::CheckedHot | State::Attention
-        ) && style.task_nudge;
+        let pushed = matches!(button_state, State::Checked | State::CheckedHot | State::Attention)
+            && style.task_nudge;
         let o = if pushed || held { s } else { 0 };
         let lb = shape.labelled;
         let label = (!layout.icons_only).then(|| {
             let label_x = r.x + lb.text_x * s + o;
-            let mut label = Rect::new(
-                label_x,
-                r.y + o,
-                (r.right() - 4 * s - label_x).max(0),
-                r.height,
-            );
+            let mut label =
+                Rect::new(label_x, r.y + o, (r.right() - 4 * s - label_x).max(0), r.height);
             if let Some((_, (x, _))) = badge {
                 label = crate::taskbar::label_before_badge(label, x, s);
             }
@@ -406,9 +371,7 @@ pub(crate) fn draw_taskbar_on(
         };
         let icon_at = (icon_x + o, r.y + (r.height - task_px) / 2 + o);
         // A look may ink the label per button state; the bar's own ink otherwise.
-        let ink = style
-            .text_color(Part::TaskButton, button_state)
-            .unwrap_or(style.bar_text);
+        let ink = style.text_color(Part::TaskButton, button_state).unwrap_or(style.bar_text);
         if !(narrow && r.width < task_px + 2 * o) {
             let ic = task.icon.as_deref();
             blit_icon(canvas, theme, ic, &mut task_fallback, task_px, icon_at, ink);
@@ -417,18 +380,13 @@ pub(crate) fn draw_taskbar_on(
         let Some(Some((label, title))) = label else {
             continue;
         };
-        text.pinned(title.lang)
-            .draw(canvas, label, &title.text, false, ink, Align::Left, size);
+        text.pinned(title.lang).draw(canvas, label, &title.text, false, ink, Align::Left, size);
     }
     fade.end(canvas);
 
     if let Some(r) = layout.more {
         let asks = state.more.attention.lit() && !state.more.open;
-        let lit = if asks {
-            Some(attention_state(style))
-        } else {
-            popup_state(state.more)
-        };
+        let lit = if asks { Some(attention_state(style)) } else { popup_state(state.more) };
         let st = lit.unwrap_or(State::Normal);
         draw_cell(canvas, style, r, st, s);
         crate::taskbar::draw_more(canvas, r, popup_ink(lit), s);
@@ -449,9 +407,7 @@ pub(crate) fn draw_taskbar_on(
             }
             let ink = popup_ink(lit);
             let q = crate::taskbar::mark_px(r.width, s);
-            layout.edge.draw_art(canvas, r, |c, at| {
-                crate::taskbar::draw_chevron(c, at, ink, q)
-            });
+            layout.edge.draw_art(canvas, r, |c, at| crate::taskbar::draw_chevron(c, at, ink, q));
         }
     }
 
@@ -482,16 +438,10 @@ pub(crate) fn draw_taskbar_on(
         crate::netmeter::draw(canvas, text, r, lines, style.bar_text, px);
     }
     if let Some(r) = layout.show_desktop {
-        let st = if state.show_desktop_hot {
-            State::Hot
-        } else {
-            State::Normal
-        };
+        let st = if state.show_desktop_hot { State::Hot } else { State::Normal };
         if style.part(Part::ShowDesktop).is_some() {
             canvas.clear_rect(r);
-            layout.edge.draw_art(canvas, r, |c, at| {
-                style.draw(c, at, Part::ShowDesktop, st, s)
-            });
+            layout.edge.draw_art(canvas, r, |c, at| style.draw(c, at, Part::ShowDesktop, st, s));
         } else {
             draw_cell(canvas, style, r, st, s);
         }
@@ -530,10 +480,7 @@ fn draw_background(
 /// The edge rows give way to the glass inside them by a see-through disc's cover, so the orb covers
 /// the edge instead of showing it through.
 fn clear_edge_under_disc(canvas: &mut Canvas, layout: &TaskbarLayout, s: i32) {
-    let Some(d) = layout
-        .start_disc
-        .filter(|_| layout.disc_past_bar().is_some())
-    else {
+    let Some(d) = layout.start_disc.filter(|_| layout.disc_past_bar().is_some()) else {
         return;
     };
     let (rows, h) = (GLASS_BAR_EDGE_ROWS * s, layout.height);
@@ -654,11 +601,7 @@ fn blit_icon(
 }
 
 fn edge_state(style: &Style, button: State) -> State {
-    let has = |st| {
-        style
-            .part(Part::TaskStack)
-            .is_some_and(|p| p.states.contains(&st))
-    };
+    let has = |st| style.part(Part::TaskStack).is_some_and(|p| p.states.contains(&st));
     let order: &[State] = match button {
         State::Pressed => &[State::Pressed, State::CheckedHot, State::Checked],
         State::CheckedHot => &[State::CheckedHot, State::Checked],
@@ -666,11 +609,7 @@ fn edge_state(style: &Style, button: State) -> State {
         State::Hot => &[State::Hot],
         _ => &[],
     };
-    order
-        .iter()
-        .copied()
-        .find(|&st| has(st))
-        .unwrap_or(State::Normal)
+    order.iter().copied().find(|&st| has(st)).unwrap_or(State::Normal)
 }
 
 fn task_state(style: &Style, state: &TaskbarState, i: usize) -> State {
@@ -693,14 +632,8 @@ fn task_state(style: &Style, state: &TaskbarState, i: usize) -> State {
 
 /// [`State::Attention`] where the look draws one, else checked.
 fn attention_state(style: &Style) -> State {
-    let has = style
-        .part(Part::TaskButton)
-        .is_some_and(|p| p.states.contains(&State::Attention));
-    if has {
-        State::Attention
-    } else {
-        State::Checked
-    }
+    let has = style.part(Part::TaskButton).is_some_and(|p| p.states.contains(&State::Attention));
+    if has { State::Attention } else { State::Checked }
 }
 
 /// The look's button frame centred in cell `r`: ‹ while the hidden icons are folded away, › while

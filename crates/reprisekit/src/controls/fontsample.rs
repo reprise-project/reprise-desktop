@@ -13,11 +13,8 @@ pub const SIZES: [u32; 6] = [12, 18, 24, 36, 48, 72];
 pub fn pangram() -> String {
     tr!("fontsample-pangram")
 }
-const CHARSET: [&str; 3] = [
-    "abcdefghijklmnopqrstuvwxyz",
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-    "1234567890.:,;(\"*!?')",
-];
+const CHARSET: [&str; 3] =
+    ["abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "1234567890.:,;(\"*!?')"];
 const CHARSET_PX: u32 = 18;
 const PAD: i32 = 8;
 /// The size numbers' column.
@@ -41,9 +38,7 @@ struct Rows {
 
 fn rows(sample: &TextRenderer, top: i32, s: i32) -> Rows {
     let height = |px: u32| {
-        sample
-            .line(Rect::new(0, 0, 0, 0), false, px)
-            .map_or(px as i32 * 5 / 4, |(_, h)| h.max(1))
+        sample.line(Rect::new(0, 0, 0, 0), false, px).map_or(px as i32 * 5 / 4, |(_, h)| h.max(1))
     };
     let mut y = top + PAD * s;
     let charset: Vec<Row> = CHARSET
@@ -66,11 +61,7 @@ fn rows(sample: &TextRenderer, top: i32, s: i32) -> Rows {
             row
         })
         .collect();
-    Rows {
-        charset,
-        rule,
-        sizes,
-    }
+    Rows { charset, rule, sizes }
 }
 
 /// At 100%, its pangrams cut at [`MAX_W`].
@@ -80,11 +71,7 @@ pub fn size(sample: &TextRenderer) -> (i32, i32) {
     let widest = SIZES
         .iter()
         .map(|&px| sample.measure(&pangram(), false, px))
-        .chain(
-            CHARSET
-                .iter()
-                .map(|t| sample.measure(t, false, CHARSET_PX) - SIZE_COL),
-        )
+        .chain(CHARSET.iter().map(|t| sample.measure(t, false, CHARSET_PX) - SIZE_COL))
         .max()
         .unwrap_or(0);
     ((2 * PAD + SIZE_COL + widest).min(MAX_W), bottom)
@@ -103,11 +90,7 @@ pub fn draw_rows(
     r: Rect,
     s: i32,
 ) {
-    let Rows {
-        charset,
-        rule: rule_y,
-        sizes,
-    } = rows(sample, r.y, s);
+    let Rows { charset, rule: rule_y, sizes } = rows(sample, r.y, s);
     let x = r.x + PAD * s;
     // A sample line inks past its line box and off the well's right edge; only the well clips it.
     let line = |c: &mut Canvas, x: i32, (y, h): Row, t: &str, px: u32| {
@@ -118,23 +101,11 @@ pub fn draw_rows(
     for (t, row) in CHARSET.iter().zip(charset) {
         line(c, x, row, t, CHARSET_PX * s as u32);
     }
-    c.fill_rect(
-        Rect::new(x, rule_y, (r.width - 2 * PAD * s).max(0), s).intersect(&r),
-        rule,
-    );
+    c.fill_rect(Rect::new(x, rule_y, (r.width - 2 * PAD * s).max(0), s).intersect(&r), rule);
     for (&px, (y, h)) in SIZES.iter().zip(sizes) {
         let px = px * s as u32;
         if let Some(base) = sample.baseline(Rect::new(x, y, 0, h), false, px) {
-            ui.draw_run(
-                c,
-                x,
-                base,
-                r,
-                &(px / s as u32).to_string(),
-                false,
-                ink,
-                ui_px,
-            );
+            ui.draw_run(c, x, base, r, &(px / s as u32).to_string(), false, ink, ui_px);
         }
         line(c, x + SIZE_COL * s, (y, h), &pangram(), px);
     }
@@ -154,16 +125,7 @@ pub fn draw(
     let inner = r.inset(2 * s);
     c.fill_rect(inner, p.cs.window);
     c.with_clip(inner, |c| {
-        draw_rows(
-            c,
-            ui,
-            ui_px,
-            sample,
-            p.cs.window_text,
-            p.cs.button_shadow,
-            inner,
-            s,
-        )
+        draw_rows(c, ui, ui_px, sample, p.cs.window_text, p.cs.button_shadow, inner, s)
     });
 }
 
@@ -227,19 +189,10 @@ mod tests {
         let t = tahoma();
         let ui = TextRenderer::load(&Theme::default().fonts);
         let cs = Theme::default().colors;
-        let pic = picture(
-            &ui,
-            11,
-            &t,
-            (cs.window_text, cs.window, cs.button_shadow),
-            (400, 300),
-            2,
-        );
+        let pic =
+            picture(&ui, 11, &t, (cs.window_text, cs.window, cs.button_shadow), (400, 300), 2);
         assert_eq!((pic.width, pic.height), (200, 150));
         assert_eq!(pic.device_size(), (400, 300));
-        assert!(
-            pic.pixels.iter().any(|&p| p != cs.window.argb()),
-            "the sample inks"
-        );
+        assert!(pic.pixels.iter().any(|&p| p != cs.window.argb()), "the sample inks");
     }
 }

@@ -41,15 +41,11 @@ impl Arm {
     /// An arm built at `now` that takes the click which gives its window the keyboard, once up for
     /// [`ARM`]. A prompt in which a program asks to be granted something has [`Arm::default`].
     pub fn prompt(now: Instant) -> Arm {
-        Arm {
-            built: Some(now),
-            ..Arm::default()
-        }
+        Arm { built: Some(now), ..Arm::default() }
     }
 
     fn open(&self, now: Instant) -> bool {
-        self.since
-            .is_some_and(|t| now.saturating_duration_since(t) >= ARM)
+        self.since.is_some_and(|t| now.saturating_duration_since(t) >= ARM)
     }
 
     /// Starts the wait again. Keys held from before were released somewhere this window never
@@ -64,9 +60,7 @@ impl Arm {
     /// The keyboard came with a click on the window: on an [`Arm::prompt`] up for [`ARM`], that
     /// click and later presses count. Keys still wait.
     pub fn clicked_in(&mut self, now: Instant) {
-        self.clicked = self
-            .built
-            .is_some_and(|t| now.saturating_duration_since(t) >= ARM);
+        self.clicked = self.built.is_some_and(|t| now.saturating_duration_since(t) >= ARM);
     }
 
     /// True when what the prompt draws changed.
@@ -158,9 +152,7 @@ impl Form {
     /// Whether the last Enter came after dropped keys, which may be missing from the field it went
     /// to. Asking clears it.
     pub fn take_retype(&mut self) -> bool {
-        self.arm
-            .as_mut()
-            .is_some_and(|a| std::mem::take(&mut a.retype))
+        self.arm.as_mut().is_some_and(|a| std::mem::take(&mut a.retype))
     }
 
     /// Notes an Enter or default-button click after dropped keys for [`Form::take_retype`].

@@ -7,49 +7,22 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
     let mut d = yes_no("x");
     let l = laid(&theme, &text, &mut d);
     let close = l.close.unwrap();
-    assert_eq!(
-        close,
-        Rect::new(l.caption.right() - 18, l.caption.y + 2, 16, 14)
-    );
+    assert_eq!(close, Rect::new(l.caption.right() - 18, l.caption.y + 2, 16, 14));
     assert_eq!(
         l.hit(&d, close.x + 5, close.y + 5, &text, theme.fonts.size_px),
         Some(DialogHit::Close)
     );
     assert_eq!(
-        l.hit(
-            &d,
-            l.caption.x + 20,
-            l.caption.y + 5,
-            &text,
-            theme.fonts.size_px
-        ),
+        l.hit(&d, l.caption.x + 20, l.caption.y + 5, &text, theme.fonts.size_px),
         Some(DialogHit::Caption)
     );
     assert_eq!(
-        l.hit(
-            &d,
-            l.caption.x + 20,
-            l.caption.bottom() + 4,
-            &text,
-            theme.fonts.size_px
-        ),
+        l.hit(&d, l.caption.x + 20, l.caption.bottom() + 4, &text, theme.fonts.size_px),
         None,
         "below the caption is the body, not a grip"
     );
     assert!(l.help.is_none(), "only Run has the ? button");
-    let c = draw_at(
-        &theme,
-        &text,
-        &l,
-        None,
-        None,
-        &d,
-        None,
-        Cues::ALL,
-        true,
-        None,
-        None,
-    );
+    let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, true, None, None);
     let cs = &theme.colors;
     assert_eq!(c.get(close.x, close.y + 7), cs.button_hilight.argb());
     assert_eq!(c.get(close.x + 7, close.y + 6), cs.button_text.argb());
@@ -61,19 +34,7 @@ fn classic_dialog_has_a_close_button_and_a_focus_ring() {
     assert_ne!(c.get(no.x, no.y), cs.button_text.argb());
     let mut run = Dialog::run(&[]);
     let rl = laid(&theme, &text, &mut run);
-    let rc = draw_at(
-        &theme,
-        &text,
-        &rl,
-        None,
-        None,
-        &run,
-        None,
-        Cues::ALL,
-        true,
-        None,
-        None,
-    );
+    let rc = draw_at(&theme, &text, &rl, None, None, &run, None, Cues::ALL, true, None, None);
     let ok = rl.buttons[0].inset(4);
     assert_ne!(rc.get(ok.x + 1, ok.y), cs.button_text.argb());
     assert!(DialogLayout::compute(&theme, &log_off()).close.is_none());
@@ -86,10 +47,7 @@ fn a_classic_button_lights_under_the_pointer_and_a_leave_clears_it() {
     assert!(d.hover(on, (0, 0), true));
     assert_eq!(d.lit(), Some((1, Interaction::Hot)));
     assert!(!d.hover(on, (0, 0), true), "still on it");
-    assert!(
-        d.hover(Some(DialogHit::Button(0)), (0, 0), true),
-        "onto a greyed one"
-    );
+    assert!(d.hover(Some(DialogHit::Button(0)), (0, 0), true), "onto a greyed one");
     assert_eq!(d.lit(), None, "a greyed button does not light");
     d.hover(on, (0, 0), true);
     assert!(d.leave(true));
@@ -216,23 +174,8 @@ fn an_inactive_dialog_has_a_grey_caption_and_no_default_ring() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut d = Dialog::run(&[]);
     let l = laid(&theme, &text, &mut d);
-    let c = draw_at(
-        &theme,
-        &text,
-        &l,
-        None,
-        None,
-        &d,
-        None,
-        Cues::ALL,
-        false,
-        None,
-        None,
-    );
-    assert_eq!(
-        c.get(l.caption.x, l.caption.bottom() - 2),
-        Color::rgb(128, 128, 128).argb()
-    );
+    let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, false, None, None);
+    assert_eq!(c.get(l.caption.x, l.caption.bottom() - 2), Color::rgb(128, 128, 128).argb());
     let ok = l.buttons[0];
     assert_eq!(
         c.get(ok.x, ok.y + ok.height / 2),
@@ -260,19 +203,7 @@ fn an_inactive_glass_form_dialog_draws_its_default_button_plain() {
         })
         .expect("a default button");
     let top = |active| {
-        let c = draw_at(
-            &theme,
-            &text,
-            &l,
-            None,
-            None,
-            &d,
-            None,
-            Cues::NONE,
-            active,
-            None,
-            None,
-        );
+        let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::NONE, active, None, None);
         c.get(ok.x + 10, ok.y + 1)
     };
     assert_eq!(top(true), 0xFF3B_76AD, "active, the default frame");
@@ -293,38 +224,17 @@ fn a_blue_dialog_is_framed_by_the_style() {
     assert_eq!(bl.size, (cl.size.0, cl.size.1 + 8));
     let down = |r: Rect| Rect::new(r.x, r.y + 8, r.width, r.height);
     assert_eq!(bl.icon, cl.icon.map(down));
-    assert_eq!(
-        bl.buttons,
-        cl.buttons.iter().copied().map(down).collect::<Vec<_>>()
-    );
+    assert_eq!(bl.buttons, cl.buttons.iter().copied().map(down).collect::<Vec<_>>());
     assert_eq!(bl.lines[0].0, down(cl.lines[0].0));
     let close = bl.close.unwrap();
     assert_eq!(close, Rect::new(bl.caption.right() - 23, 5, 21, 21));
-    assert_eq!(
-        bl.hit(&d, close.x + 10, close.y + 10, &text, px),
-        Some(DialogHit::Close)
-    );
-    assert_eq!(
-        bl.hit(&d, 40, bl.caption.bottom() - 1, &text, px),
-        Some(DialogHit::Caption)
-    );
+    assert_eq!(bl.hit(&d, close.x + 10, close.y + 10, &text, px), Some(DialogHit::Close));
+    assert_eq!(bl.hit(&d, 40, bl.caption.bottom() - 1, &text, px), Some(DialogHit::Caption));
 
     let style = blue.look.style().unwrap();
     let top = Rect::new(0, 0, bl.size.0, bl.caption.bottom());
     for (active, state) in [(true, State::Normal), (false, State::Inactive)] {
-        let c = draw_at(
-            &blue,
-            &text,
-            &bl,
-            None,
-            None,
-            &d,
-            None,
-            Cues::NONE,
-            active,
-            None,
-            None,
-        );
+        let c = draw_at(&blue, &text, &bl, None, None, &d, None, Cues::NONE, active, None, None);
         let mut want = Canvas::new(bl.size.0 as u32, top.height as u32);
         style.draw(&mut want, top, Part::Caption, state, 1);
         assert_eq!(c.get(12, 2), want.get(12, 2), "active {active}");
@@ -355,38 +265,19 @@ fn a_glass_dialog_wears_the_window_frame_with_a_lone_close_box() {
     assert_eq!(f.buttons[2], Rect::new(w - 55, 1, 49, 20));
     let down = |r: Rect| Rect::new(r.x + 5, r.y + 9, r.width, r.height);
     assert_eq!(gl.icon, cl.icon.map(down));
-    assert_eq!(
-        gl.hit(&d, w - 30, 10, &text, px),
-        Some(DialogHit::Close),
-        "the close box"
-    );
+    assert_eq!(gl.hit(&d, w - 30, 10, &text, px), Some(DialogHit::Close), "the close box");
     assert_eq!(
         gl.hit(&d, w - 70, 10, &text, px),
         Some(DialogHit::Caption),
         "left of the close box is caption"
     );
-    let c = draw_at(
-        &glass,
-        &text,
-        &gl,
-        None,
-        None,
-        &d,
-        None,
-        Cues::NONE,
-        true,
-        None,
-        None,
-    );
+    let c = draw_at(&glass, &text, &gl, None, None, &d, None, Cues::NONE, true, None, None);
     for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
         assert_eq!(c.get(x, y) >> 24, 0, "corner ({x}, {y}) is clear");
     }
     let band = c.get(w / 2, 15) >> 24;
     assert!(band > 0 && band < 0xFF, "the top band is glass: {band:#x}");
-    assert!(
-        c.get(0, 15) >> 24 > band,
-        "the outline is denser than glass"
-    );
+    assert!(c.get(0, 15) >> 24 > band, "the outline is denser than glass");
     assert_eq!(
         c.get(20, f.client.y + 2),
         glass.colors.window.argb(),
@@ -402,19 +293,7 @@ fn a_blue_dialogs_close_box_draws_hot() {
     let mut d = yes_no("x");
     d.caption_hot = Some(CaptionButton::Close);
     let l = laid(&blue, &text, &mut d);
-    let c = draw_at(
-        &blue,
-        &text,
-        &l,
-        None,
-        None,
-        &d,
-        None,
-        Cues::NONE,
-        true,
-        None,
-        None,
-    );
+    let c = draw_at(&blue, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
     let r = l.close.unwrap();
     let mut want = Canvas::new(l.size.0 as u32, l.size.1 as u32);
     let style = blue.look.style().unwrap();
@@ -432,20 +311,14 @@ fn the_close_box_closes_only_on_a_release_over_it() {
     assert_eq!(d.caption_box.of(CaptionButton::Close), Interaction::Pressed);
     assert!(d.drag_caption(None), "dragged off");
     assert_eq!(d.caption_box.of(CaptionButton::Close), Interaction::Idle);
-    assert!(
-        d.release_caption().is_none(),
-        "a release off the box does not close"
-    );
+    assert!(d.release_caption().is_none(), "a release off the box does not close");
     assert!(!d.caption_box.holding());
     d.press_caption(CaptionButton::Close);
     assert!(!d.drag_caption(Some(DialogHit::Close)), "still on it");
     assert!(d.release_caption().is_some(), "a release on the box closes");
     d.press_caption(CaptionButton::Close);
     d.cancel_press();
-    assert!(
-        !d.caption_box.holding(),
-        "a taken pointer lets go of the close box"
-    );
+    assert!(!d.caption_box.holding(), "a taken pointer lets go of the close box");
 }
 
 #[test]
@@ -458,19 +331,7 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
         d.caption_hot = Some(CaptionButton::Close);
         let l = laid(theme, &text, &mut d);
         let shot = |d: &Dialog| {
-            draw_at(
-                theme,
-                &text,
-                &l,
-                None,
-                None,
-                d,
-                None,
-                Cues::NONE,
-                true,
-                None,
-                None,
-            )
+            draw_at(theme, &text, &l, None, None, d, None, Cues::NONE, true, None, None)
         };
         let r = l.close.unwrap();
         let pixels = |c: &Canvas| -> Vec<u32> {
@@ -487,54 +348,24 @@ fn a_held_close_box_draws_pushed_only_while_the_pointer_is_on_it() {
         let hot = pixels(&shot(&d));
         d.press_caption(CaptionButton::Close);
         let held = pixels(&shot(&d));
-        assert_ne!(
-            held, hot,
-            "{:?}: the held close box draws pushed",
-            theme.look
-        );
+        assert_ne!(held, hot, "{:?}: the held close box draws pushed", theme.look);
         d.drag_caption(None);
-        assert_eq!(
-            pixels(&shot(&d)),
-            plain,
-            "{:?}: dragged off, it draws plain",
-            theme.look
-        );
+        assert_eq!(pixels(&shot(&d)), plain, "{:?}: dragged off, it draws plain", theme.look);
     }
     let mut d = yes_no("x");
     let l = laid(&classic, &text, &mut d);
     d.press_caption(CaptionButton::Close);
-    let c = draw_at(
-        &classic,
-        &text,
-        &l,
-        None,
-        None,
-        &d,
-        None,
-        Cues::NONE,
-        true,
-        None,
-        None,
-    );
+    let c = draw_at(&classic, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
     let r = l.close.unwrap();
     let cs = &classic.colors;
-    assert_eq!(
-        c.get(r.x, r.y),
-        cs.button_shadow.argb(),
-        "sunken: shadow outer top-left"
-    );
+    assert_eq!(c.get(r.x, r.y), cs.button_shadow.argb(), "sunken: shadow outer top-left");
     assert_eq!(c.get(r.x + 1, r.y + 1), cs.button_dk_shadow.argb());
-    assert_eq!(
-        c.get(r.right() - 1, r.bottom() - 1),
-        cs.button_hilight.argb()
-    );
+    assert_eq!(c.get(r.right() - 1, r.bottom() - 1), cs.button_hilight.argb());
 }
 
 fn location_prompt(theme: &Theme, text: &TextRenderer) -> Dialog {
-    let fields = reprisekit::controls::locationprompt::Fields {
-        program: "Maps".into(),
-        icon: None,
-    };
+    let fields =
+        reprisekit::controls::locationprompt::Fields { program: "Maps".into(), icon: None };
     let (px, u) = (theme.fonts.size_px, theme.text);
     let mut d = Dialog::location_prompt(&fields, "maps.desktop".into(), text, px, u);
     d.fit(theme, text, 1);
@@ -558,14 +389,8 @@ fn a_form_dialog_fits_the_frame_it_is_shown_in() {
     assert_eq!(bl.size, (cl.size.0, cl.size.1 + 8));
     assert_eq!(bl.caption.height, 26);
     let moved = page(&d).unwrap();
-    assert_eq!(
-        moved,
-        Rect::new(deny.x, deny.y + 8, deny.width, deny.height)
-    );
-    assert!(matches!(
-        bl.hit(&d, moved.x + 3, moved.y + 3, &text, px),
-        Some(DialogHit::Control(_))
-    ));
+    assert_eq!(moved, Rect::new(deny.x, deny.y + 8, deny.width, deny.height));
+    assert!(matches!(bl.hit(&d, moved.x + 3, moved.y + 3, &text, px), Some(DialogHit::Control(_))));
     d.fit(&classic, &text, 1);
     assert_eq!(DialogLayout::compute(&classic, &d), cl);
     assert_eq!(page(&d).unwrap(), deny);

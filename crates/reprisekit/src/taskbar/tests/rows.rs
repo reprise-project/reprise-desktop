@@ -7,29 +7,14 @@ use crate::theme::Theme;
 /// Locked, on an 800 px bar with a 30 px clock.
 fn classic_rows(edge: Edge, rows: i32, c: TaskbarCounts) -> TaskbarLayout {
     let m = Metrics::default();
-    let span = BarSpan {
-        edge,
-        length: 800,
-        thickness: rows * m.taskbar_height,
-    };
+    let span = BarSpan { edge, length: 800, thickness: rows * m.taskbar_height };
     let clock = ClockText { time: 30, date: 30 };
-    TaskbarLayout::compute_on(
-        &m,
-        &TaskbarShape::CLASSIC,
-        span,
-        true,
-        c,
-        clock,
-        Bands::default(),
-    )
+    TaskbarLayout::compute_on(&m, &TaskbarShape::CLASSIC, span, true, c, clock, Bands::default())
 }
 
 /// Glass and Onyx also with small icons.
 pub(super) fn every_bar() -> Vec<(&'static str, Theme)> {
-    let onyx = glass::Settings {
-        style: glass::Style::Onyx,
-        ..glass::Settings::default()
-    };
+    let onyx = glass::Settings { style: glass::Style::Onyx, ..glass::Settings::default() };
     let mut small = theme_for(Interface::Glass);
     small_bar(&mut small, &glass::Settings::default());
     let onyx_theme = theme_with(Interface::Glass, Default::default(), false, &onyx);
@@ -46,22 +31,11 @@ pub(super) fn every_bar() -> Vec<(&'static str, Theme)> {
 }
 
 pub(super) fn bar_of(theme: &Theme, rows: i32, c: TaskbarCounts, locked: bool) -> TaskbarLayout {
-    let span = BarSpan {
-        edge: Edge::Bottom,
-        length: 900,
-        thickness: rows * theme.metrics.taskbar_height,
-    };
+    let span =
+        BarSpan { edge: Edge::Bottom, length: 900, thickness: rows * theme.metrics.taskbar_height };
     let clock = ClockText { time: 40, date: 60 };
     let shape = theme.taskbar_shape();
-    TaskbarLayout::compute_on(
-        &theme.metrics,
-        &shape,
-        span,
-        locked,
-        c,
-        clock,
-        Bands::default(),
-    )
+    TaskbarLayout::compute_on(&theme.metrics, &shape, span, locked, c, clock, Bands::default())
 }
 
 #[test]
@@ -79,40 +53,25 @@ fn task_buttons_keep_their_width_and_fill_the_top_row_before_the_next() {
     let one = classic_rows(Edge::Bottom, 1, counts(0, 3, 0));
     let two = classic_rows(Edge::Bottom, 2, counts(0, 3, 0));
     assert_eq!(two.rows(), 2);
-    assert_eq!(
-        two.tasks, one.tasks,
-        "three buttons fit the top row at their widest"
-    );
+    assert_eq!(two.tasks, one.tasks, "three buttons fit the top row at their widest");
     let many = classic_rows(Edge::Bottom, 2, counts(0, 12, 0));
     let top = many.tasks[0].y;
     let in_top = many.tasks.iter().filter(|r| r.y == top).count();
     assert_eq!(many.tasks.len(), 12, "two rows hold twelve");
     assert!(in_top >= 6, "the top row fills first");
     assert!(
-        many.tasks
-            .windows(2)
-            .all(|p| p[1].y > p[0].y || p[1].x > p[0].x),
+        many.tasks.windows(2).all(|p| p[1].y > p[0].y || p[1].x > p[0].x),
         "row by row, left to right"
     );
-    assert_eq!(
-        many.tasks[in_top].y,
-        top + 28,
-        "the next row is one bar row down"
-    );
-    assert_eq!(
-        many.tasks[in_top].x, many.tasks[0].x,
-        "each row starts where the first does"
-    );
+    assert_eq!(many.tasks[in_top].y, top + 28, "the next row is one bar row down");
+    assert_eq!(many.tasks[in_top].x, many.tasks[0].x, "each row starts where the first does");
 }
 
 #[test]
 fn buttons_shrink_only_once_every_row_is_full_and_the_rest_wait_behind_the_last_rows_more() {
     let two = classic_rows(Edge::Bottom, 2, counts(0, 20, 0));
     let one = classic_rows(Edge::Bottom, 1, counts(0, 10, 0));
-    assert_eq!(
-        two.tasks[0].width, one.tasks[0].width,
-        "twenty over two rows: ten a row"
-    );
+    assert_eq!(two.tasks[0].width, one.tasks[0].width, "twenty over two rows: ten a row");
     assert_eq!(two.more, None);
     let two = classic_rows(Edge::Bottom, 2, counts(0, 60, 0));
     let more = two.more.expect("a » once the rows are full");
@@ -126,19 +85,9 @@ fn a_top_bar_of_rows_is_the_bottom_one_turned_over() {
     let bottom = classic_rows(Edge::Bottom, 2, counts(2, 12, 3));
     let top = classic_rows(Edge::Top, 2, counts(2, 12, 3));
     let turn = |r: Rect| Rect::new(r.x, 56 - r.bottom(), r.width, r.height);
-    assert_eq!(
-        top.start,
-        turn(bottom.start),
-        "Start sits in the row by the windows"
-    );
-    assert_eq!(
-        top.tasks,
-        bottom.tasks.iter().map(|&r| turn(r)).collect::<Vec<_>>()
-    );
-    assert_eq!(
-        top.tray,
-        bottom.tray.iter().map(|&r| turn(r)).collect::<Vec<_>>()
-    );
+    assert_eq!(top.start, turn(bottom.start), "Start sits in the row by the windows");
+    assert_eq!(top.tasks, bottom.tasks.iter().map(|&r| turn(r)).collect::<Vec<_>>());
+    assert_eq!(top.tray, bottom.tray.iter().map(|&r| turn(r)).collect::<Vec<_>>());
 }
 
 #[test]
@@ -152,30 +101,13 @@ fn classic_start_keeps_its_one_row_size_in_the_top_row() {
 fn the_tray_takes_one_row_of_icons_per_bar_row_in_as_few_columns_as_hold_them() {
     let l = classic_rows(Edge::Bottom, 2, counts(0, 1, 5));
     let ys: Vec<i32> = l.tray.iter().map(|r| r.y).collect();
-    assert_eq!(
-        ys,
-        [ys[0], ys[0], ys[0], ys[0] + 28, ys[0] + 28],
-        "three, then two"
-    );
-    assert_eq!(
-        l.tray[3].x, l.tray[0].x,
-        "the second row starts under the first"
-    );
-    assert!(
-        l.tray[2].right() <= l.clock.x,
-        "the grid ends before the clock"
-    );
+    assert_eq!(ys, [ys[0], ys[0], ys[0], ys[0] + 28, ys[0] + 28], "three, then two");
+    assert_eq!(l.tray[3].x, l.tray[0].x, "the second row starts under the first");
+    assert!(l.tray[2].right() <= l.clock.x, "the grid ends before the clock");
     let one = classic_rows(Edge::Bottom, 1, counts(0, 1, 5));
-    assert_eq!(
-        l.tray[2].right(),
-        one.tray[4].right(),
-        "it ends where the row did"
-    );
+    assert_eq!(l.tray[2].right(), one.tray[4].right(), "it ends where the row did");
     assert_eq!(l.clock.height, 56 - 4 - 2, "the clock spans every row");
-    assert_eq!(
-        l.notification.height, l.clock.height,
-        "and so does its well"
-    );
+    assert_eq!(l.notification.height, l.clock.height, "and so does its well");
 }
 
 #[test]
@@ -187,10 +119,7 @@ fn quick_launch_takes_every_row_in_as_few_columns_as_hold_it() {
     assert_eq!(l.quick[3].x, l.quick[0].x);
     assert_eq!(l.quick_more, None);
     let one = classic_rows(Edge::Bottom, 1, counts(5, 1, 0));
-    assert!(
-        l.tasks[0].x < one.tasks[0].x,
-        "the narrower band leaves the tasks more room"
-    );
+    assert!(l.tasks[0].x < one.tasks[0].x, "the narrower band leaves the tasks more room");
 }
 
 #[test]
@@ -198,11 +127,7 @@ fn a_dropped_quick_launch_button_counts_the_cells_before_it_row_by_row() {
     let l = classic_rows(Edge::Bottom, 2, counts(4, 1, 0));
     let [a, _, c, _] = [l.quick[0], l.quick[1], l.quick[2], l.quick[3]];
     assert_eq!(l.drop_slot(a.x + 1, a.y + 1), 0);
-    assert_eq!(
-        l.drop_slot(c.x + 1, c.y + 1),
-        2,
-        "the second row follows the first"
-    );
+    assert_eq!(l.drop_slot(c.x + 1, c.y + 1), 2, "the second row follows the first");
     assert_eq!(l.drop_slot(c.right() - 1, c.y + 1), 3);
 }
 
@@ -229,11 +154,7 @@ fn a_press_in_an_empty_spot_of_a_row_hits_nothing_and_the_margin_past_the_last_r
         "an empty Quick Launch cell"
     );
     let many = classic_rows(Edge::Bottom, 2, counts(0, 12, 0));
-    let k = many
-        .tasks
-        .iter()
-        .position(|r| r.y > many.tasks[0].y)
-        .unwrap();
+    let k = many.tasks.iter().position(|r| r.y > many.tasks[0].y).unwrap();
     let b = many.tasks[k];
     assert_eq!(
         many.hit(b.x + 2, many.height - 1),
@@ -242,11 +163,7 @@ fn a_press_in_an_empty_spot_of_a_row_hits_nothing_and_the_margin_past_the_last_r
     );
     let top = classic_rows(Edge::Top, 2, counts(0, 3, 0));
     let t = top.tasks[0];
-    assert_eq!(
-        top.hit(t.x + 5, t.y - 28 + 2),
-        TaskbarHit::Nothing,
-        "a top bar too"
-    );
+    assert_eq!(top.hit(t.x + 5, t.y - 28 + 2), TaskbarHit::Nothing, "a top bar too");
     assert_eq!(top.hit(t.x + 5, 0), TaskbarHit::Nothing);
 }
 
@@ -256,10 +173,7 @@ fn along_the_task_buttons_of_rows_counts_only_the_pointers_row() {
     let k = l.tasks.iter().position(|r| r.y > l.tasks[0].y).unwrap();
     let b = l.tasks[k];
     assert_eq!(l.along_tasks(b.x + 1, b.y + 1), Some(AlongTasks::Button(k)));
-    assert_eq!(
-        l.along_tasks(b.x + 1, l.tasks[0].y + 1),
-        Some(AlongTasks::Button(0))
-    );
+    assert_eq!(l.along_tasks(b.x + 1, l.tasks[0].y + 1), Some(AlongTasks::Button(0)));
     let last = l.tasks.last().unwrap();
     assert_eq!(
         l.along_tasks(last.right() + 4, last.y + 1),
@@ -274,11 +188,8 @@ fn the_screen_edge_under_start_opens_start_on_a_bar_of_rows_as_on_one_row() {
     for (name, theme) in every_bar() {
         for edge in [Edge::Bottom, Edge::Top] {
             let bar = |rows: i32| {
-                let span = BarSpan {
-                    edge,
-                    length: 900,
-                    thickness: rows * theme.metrics.taskbar_height,
-                };
+                let span =
+                    BarSpan { edge, length: 900, thickness: rows * theme.metrics.taskbar_height };
                 let clock = ClockText { time: 40, date: 60 };
                 let shape = theme.taskbar_shape();
                 TaskbarLayout::compute_on(
@@ -294,16 +205,8 @@ fn the_screen_edge_under_start_opens_start_on_a_bar_of_rows_as_on_one_row() {
             let one = bar(1);
             for rows in [2, 3] {
                 let l = bar(rows);
-                let rim = if edge == Edge::Bottom {
-                    l.height - 1
-                } else {
-                    0
-                };
-                let rim1 = if edge == Edge::Bottom {
-                    one.height - 1
-                } else {
-                    0
-                };
+                let rim = if edge == Edge::Bottom { l.height - 1 } else { 0 };
+                let rim1 = if edge == Edge::Bottom { one.height - 1 } else { 0 };
                 assert_eq!(
                     l.hit(l.start.x + 1, rim),
                     TaskbarHit::Start,
@@ -334,11 +237,7 @@ fn a_gap_among_rows_of_units_counts_the_earlier_rows_then_the_centres_passed() {
         in_top,
         "the second row starts after every unit of the first"
     );
-    assert_eq!(
-        rows.gap(&units, r1.x, l.height + 40),
-        in_top,
-        "past the bar: the last row"
-    );
+    assert_eq!(rows.gap(&units, r1.x, l.height + 40), in_top, "past the bar: the last row");
     let one = classic_rows(Edge::Bottom, 1, counts(0, 4, 0));
     let units = one.along_rects(&one.tasks);
     for at in [0, units[1].x + units[1].width / 2, 900] {
@@ -351,11 +250,7 @@ fn a_gap_among_rows_of_units_counts_the_earlier_rows_then_the_centres_passed() {
 fn a_tray_of_rows_holds_as_many_cells_as_its_columns_do_on_every_row() {
     let narrow = |rows: i32| {
         let m = Metrics::default();
-        let span = BarSpan {
-            edge: Edge::Bottom,
-            length: 260,
-            thickness: rows * m.taskbar_height,
-        };
+        let span = BarSpan { edge: Edge::Bottom, length: 260, thickness: rows * m.taskbar_height };
         let clock = ClockText { time: 30, date: 30 };
         let c = counts(0, 1, 16);
         TaskbarLayout::compute_on(
@@ -377,11 +272,7 @@ fn a_tray_of_rows_holds_as_many_cells_as_its_columns_do_on_every_row() {
         xs.dedup();
         xs.len()
     };
-    assert_eq!(
-        two.tray.len(),
-        (2 * one.tray.len()).min(16),
-        "two rows hold the cells of two"
-    );
+    assert_eq!(two.tray.len(), (2 * one.tray.len()).min(16), "two rows hold the cells of two");
     assert!(cols(&two) <= one.tray.len());
     assert!(two.tray.iter().all(|r| r.right() <= two.clock.x));
 }
@@ -389,27 +280,14 @@ fn a_tray_of_rows_holds_as_many_cells_as_its_columns_do_on_every_row() {
 #[test]
 fn the_glass_up_cell_stands_before_the_tray_grid_centred_down_the_rows() {
     let theme = theme_for(Interface::Glass);
-    let c = TaskbarCounts {
-        tasks: 2,
-        tray: 4,
-        chevron: true,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { tasks: 2, tray: 4, chevron: true, ..TaskbarCounts::default() };
     let l = bar_of(&theme, 2, c, true);
     let up = l.chevron.expect("the ^ cell");
     let one = bar_of(&theme, 1, c, true);
     let up1 = one.chevron.unwrap();
     assert_eq!(l.tray.len(), 4, "every icon in the grid");
-    assert_eq!(
-        l.tray[0].x - up.x,
-        one.tray[0].x - up1.x,
-        "its gap before the grid"
-    );
-    assert_eq!(
-        up.y - up1.y,
-        theme.metrics.taskbar_height / 2,
-        "between the two rows"
-    );
+    assert_eq!(l.tray[0].x - up.x, one.tray[0].x - up1.x, "its gap before the grid");
+    assert_eq!(up.y - up1.y, theme.metrics.taskbar_height / 2, "between the two rows");
 }
 
 #[test]
@@ -424,15 +302,9 @@ fn the_up_cell_offered_in_a_tray_drag_stands_where_it_is_laid_down_the_rows() {
                     hide_offer,
                     ..TaskbarCounts::default()
                 };
-                bar_of(&theme, rows, c, true)
-                    .chevron
-                    .expect("the ^ cell or arrow")
+                bar_of(&theme, rows, c, true).chevron.expect("the ^ cell or arrow")
             };
-            assert_eq!(
-                with(false, true).y,
-                with(true, false).y,
-                "{name}, {rows} rows"
-            );
+            assert_eq!(with(false, true).y, with(true, false).y, "{name}, {rows} rows");
         }
     }
 }
@@ -542,18 +414,10 @@ fn a_bar_of_rows_shows_the_weekday_and_the_date_under_the_time_when_they_fit() {
     let lines = two.clock_lines.expect("lines at two rows");
     let [time, date] = lines.baselines;
     let day = lines.weekday.expect("room for the weekday");
-    assert!(
-        time < day && day < date,
-        "time, weekday, date down the clock"
-    );
+    assert!(time < day && day < date, "time, weekday, date down the clock");
     assert!(lines.height <= two.clock.height);
-    let grown = TaskbarShape {
-        line_growth: 6,
-        ..TaskbarShape::CLASSIC
-    };
-    let tall = grown
-        .row_clock_lines(two.clock.height)
-        .expect("two grown lines fit");
+    let grown = TaskbarShape { line_growth: 6, ..TaskbarShape::CLASSIC };
+    let tall = grown.row_clock_lines(two.clock.height).expect("two grown lines fit");
     assert_eq!(tall.weekday, None, "grown text drops the weekday first");
     assert_eq!(grown.row_clock_lines(20), None, "and then the date");
     for (name, theme) in every_bar() {
@@ -572,10 +436,7 @@ fn a_bar_of_one_two_and_three_rows_pins_in_every_interface_at_scale_1_and_2() {
             let mut seen = Vec::new();
             for rows in 1..=3 {
                 let h = crate::pins::fnv(&drawn_rows(&theme, rows, s));
-                assert!(
-                    !seen.contains(&h),
-                    "{name} {rows} rows at {s}: a bar of its own"
-                );
+                assert!(!seen.contains(&h), "{name} {rows} rows at {s}: a bar of its own");
                 seen.push(h);
                 got.push((format!("{name} {rows} rows {s}"), h));
             }
@@ -588,30 +449,19 @@ fn a_bar_of_one_two_and_three_rows_pins_in_every_interface_at_scale_1_and_2() {
 fn an_unlocked_bar_drags_its_rows_by_its_inner_edge_past_start() {
     let m = Metrics::default();
     let c = counts(0, 2, 0);
-    let span = |edge| BarSpan {
-        edge,
-        length: 800,
-        thickness: 56,
-    };
+    let span = |edge| BarSpan { edge, length: 800, thickness: 56 };
     let lay = |edge, locked| {
         let clock = ClockText { time: 30, date: 30 };
         let shape = TaskbarShape::CLASSIC;
         TaskbarLayout::compute_on(&m, &shape, span(edge), locked, c, clock, Bands::default())
     };
-    assert_eq!(
-        lay(Edge::Bottom, true).resize,
-        None,
-        "a locked bar keeps its size"
-    );
+    assert_eq!(lay(Edge::Bottom, true).resize, None, "a locked bar keeps its size");
     let bottom = lay(Edge::Bottom, false);
     let r = bottom.resize.expect("an unlocked bar's edge");
     assert_eq!((r.y, r.height, r.right()), (0, RESIZE_W, 800));
     assert_eq!(r.x, bottom.start.right());
     assert_eq!(bottom.hit(400, 1), TaskbarHit::Resize);
-    assert_eq!(
-        bottom.hit(bottom.start.x + 2, bottom.start.y + 1),
-        TaskbarHit::Start
-    );
+    assert_eq!(bottom.hit(bottom.start.x + 2, bottom.start.y + 1), TaskbarHit::Start);
     let top = lay(Edge::Top, false);
     assert_eq!(top.resize.map(|r| r.bottom()), Some(56), "a top bar's foot");
     assert_eq!(top.hit(400, 54), TaskbarHit::Resize);

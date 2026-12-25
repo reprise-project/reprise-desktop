@@ -69,22 +69,14 @@ fn the_switcher_takes_the_keyboard_from_the_window_and_gives_it_back_with_alt_up
     settle(&mut h, &mut c);
     assert!(!h.state.switcher.is_open());
     assert_eq!(c.side.keyboard_focus.as_ref(), Some(&window));
-    assert_eq!(
-        c.side.enters,
-        enters + 1,
-        "one enter when the switcher closes"
-    );
+    assert_eq!(c.side.enters, enters + 1, "one enter when the switcher closes");
     assert!(c.side.enter_keys.is_empty(), "it enters with no key held");
     assert_eq!(last_mods(&c), Some(0), "Alt is up once it is released");
 
     c.side.key_log.clear();
     keys(&mut h, &[(A, true), (A, false)]);
     settle(&mut h, &mut c);
-    assert_eq!(
-        keys_heard(&c),
-        [(A, true), (A, false)],
-        "typing reaches it again"
-    );
+    assert_eq!(keys_heard(&c), [(A, true), (A, false)], "typing reaches it again");
 }
 
 #[test]
@@ -102,11 +94,7 @@ fn a_window_of_another_client_picked_in_the_switcher_alone_hears_an_enter() {
     let b_leaves = cb.side.leaves;
     keys(&mut h, &[(ALT, true), (TAB, true), (TAB, false)]);
     settle(&mut h, &mut cb);
-    assert_eq!(
-        cb.side.leaves,
-        b_leaves + 1,
-        "the focused window hears a leave"
-    );
+    assert_eq!(cb.side.leaves, b_leaves + 1, "the focused window hears a leave");
 
     h.key(ALT, false);
     settle(&mut h, &mut ca);
@@ -118,11 +106,7 @@ fn a_window_of_another_client_picked_in_the_switcher_alone_hears_an_enter() {
         (a_heard.0 + 1, a_heard.1),
         "the picked window hears one enter"
     );
-    assert_eq!(
-        cb.side.leaves,
-        b_leaves + 1,
-        "the window left behind hears no second leave"
-    );
+    assert_eq!(cb.side.leaves, b_leaves + 1, "the window left behind hears no second leave");
     assert_eq!(last_mods(&ca), Some(0), "Alt is up");
 }
 
@@ -160,10 +144,7 @@ fn picked_reaches_the_window(open: fn(&mut Harness), want: [(u32, bool); 2]) {
     c.side.key_log.clear();
     keys(&mut h, &[(ENTER, true), (ENTER, false)]);
     settle(&mut h, &mut c);
-    assert!(
-        c.side.keyboard_focus.is_some(),
-        "the window has the keyboard back"
-    );
+    assert!(c.side.keyboard_focus.is_some(), "the window has the keyboard back");
     assert_eq!(keys_heard(&c), want);
 }
 
@@ -201,10 +182,8 @@ fn remote_keys_under_a_local_capture_reach_the_window_without_a_leave() {
     h.map_toplevel(&mut c, "test.app", 300, 200);
     settle(&mut h, &mut c);
     let capture = h.state.inputproto.capture.next_id();
-    h.state.inputproto.capture.active = Some(crate::inputcapture::Active {
-        capture,
-        activation_id: 1,
-    });
+    h.state.inputproto.capture.active =
+        Some(crate::inputcapture::Active { capture, activation_id: 1 });
     let heard = (c.side.enters, c.side.leaves);
     c.side.key_log.clear();
     for _ in 0..2 {
@@ -212,15 +191,8 @@ fn remote_keys_under_a_local_capture_reach_the_window_without_a_leave() {
         h.remote_key(A, false);
     }
     settle(&mut h, &mut c);
-    assert_eq!(
-        keys_heard(&c),
-        [(A, true), (A, false), (A, true), (A, false)]
-    );
-    assert_eq!(
-        (c.side.enters, c.side.leaves),
-        heard,
-        "the window keeps the keyboard"
-    );
+    assert_eq!(keys_heard(&c), [(A, true), (A, false), (A, true), (A, false)]);
+    assert_eq!((c.side.enters, c.side.leaves), heard, "the window keeps the keyboard");
 }
 
 #[test]
@@ -262,17 +234,11 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
     settle(&mut h, &mut c);
     assert!(h.state.key_modes().menus_open, "Start is open");
     assert_eq!(c.side.keyboard_focus, None, "the client hears a leave");
-    assert!(
-        !crate::popupgrab::open(&h.state),
-        "the client's menu closed"
-    );
+    assert!(!crate::popupgrab::open(&h.state), "the client's menu closed");
 
     keys(&mut h, &[(ESC, true), (ESC, false)]);
     settle(&mut h, &mut c);
-    assert!(
-        c.side.keyboard_focus.is_some(),
-        "the client has the keyboard back"
-    );
+    assert!(c.side.keyboard_focus.is_some(), "the client has the keyboard back");
     c.side.key_log.clear();
     keys(&mut h, &[(A, true), (A, false)]);
     settle(&mut h, &mut c);
@@ -283,15 +249,9 @@ fn a_client_menu_holding_the_keyboard_hears_a_leave_under_start_and_its_window_t
 fn a_popup_that_takes_every_key_withholds_the_window_and_escape_gives_one_enter() {
     type Open = fn(&mut Harness, crate::window::WindowId);
     let openers: [(&str, &str, Open); 6] = [
-        ("Classic Start", "classic", |h, _| {
-            h.state.toggle_start_from_keys()
-        }),
-        ("Glass Start", "glass", |h, _| {
-            h.state.toggle_start_from_keys()
-        }),
-        ("a window menu", "classic", |h, w| {
-            h.state.open_window_menu_below(w, false)
-        }),
+        ("Classic Start", "classic", |h, _| h.state.toggle_start_from_keys()),
+        ("Glass Start", "glass", |h, _| h.state.toggle_start_from_keys()),
+        ("a window menu", "classic", |h, w| h.state.open_window_menu_below(w, false)),
         ("the launcher", "classic", |h, _| h.state.toggle_launcher()),
         ("the overview", "classic", |h, _| h.state.open_overview()),
         ("the calendar", "classic", |h, _| {
@@ -338,11 +298,7 @@ fn a_popup_that_takes_every_key_withholds_the_window_and_escape_gives_one_enter(
         c.side.key_log.clear();
         keys(&mut h, &[(A, true), (A, false)]);
         settle(&mut h, &mut c);
-        assert_eq!(
-            keys_heard(&c),
-            [(A, true), (A, false)],
-            "{name}: typing reaches it"
-        );
+        assert_eq!(keys_heard(&c), [(A, true), (A, false)], "{name}: typing reaches it");
     }
 }
 
@@ -375,10 +331,7 @@ fn escape_from_start_over_a_bars_closed_menu_gives_the_window_the_keyboard() {
     h.roundtrip(&mut bar);
     h.panel_popup(&mut bar, &panel, 120, 90, true);
     settle(&mut h, &mut c);
-    assert!(
-        crate::popupgrab::open(&h.state),
-        "the bar's menu holds the grab"
-    );
+    assert!(crate::popupgrab::open(&h.state), "the bar's menu holds the grab");
     assert_eq!(h.state.focused, Some(t.id));
 
     keys(&mut h, &[(SUPER, true), (SUPER, false)]);
@@ -442,35 +395,15 @@ fn a_windows_own_window_menu_leaves_its_caption_active() {
             h.state.open_window_menu_below(t.id, from_taskbar);
             settle(&mut h, &mut c);
             let at = format!("{look}, from the taskbar {from_taskbar}");
-            assert!(
-                h.state.key_modes().menus_open,
-                "{at}: the window menu is open"
-            );
-            assert!(
-                h.state.draws_active(t.id),
-                "{at}: active under its window menu"
-            );
-            assert_eq!(
-                caption(&h, t.id),
-                active,
-                "{at}: drawn active under its window menu"
-            );
+            assert!(h.state.key_modes().menus_open, "{at}: the window menu is open");
+            assert!(h.state.draws_active(t.id), "{at}: active under its window menu");
+            assert_eq!(caption(&h, t.id), active, "{at}: drawn active under its window menu");
 
             keys(&mut h, &[(ESC, true), (ESC, false)]);
             settle(&mut h, &mut c);
-            assert!(
-                !h.state.key_modes().menus_open,
-                "{at}: the window menu closed"
-            );
-            assert!(
-                h.state.draws_active(t.id),
-                "{at}: active after the menu closed"
-            );
-            assert_eq!(
-                caption(&h, t.id),
-                active,
-                "{at}: drawn active after the menu closed"
-            );
+            assert!(!h.state.key_modes().menus_open, "{at}: the window menu closed");
+            assert!(h.state.draws_active(t.id), "{at}: active after the menu closed");
+            assert_eq!(caption(&h, t.id), active, "{at}: drawn active after the menu closed");
         }
     }
 }
@@ -495,10 +428,7 @@ fn a_keyboard_move_or_size_leaves_its_windows_caption_active() {
             settle(&mut h, &mut c);
             let at = format!("{look}, size {size}");
             assert!(h.state.interaction.is_keyboard(), "{at}: under way");
-            assert_eq!(
-                c.side.keyboard_focus, None,
-                "{at}: the window hears no keys"
-            );
+            assert_eq!(c.side.keyboard_focus, None, "{at}: the window hears no keys");
             assert!(h.state.draws_active(t.id), "{at}: active meanwhile");
             assert_eq!(caption(&h, t.id), active, "{at}: drawn active meanwhile");
 
@@ -609,10 +539,7 @@ fn another_windows_window_menu_leaves_the_focused_caption_inactive() {
 
     h.state.open_window_menu_below(back.id, true);
     settle(&mut h, &mut c);
-    assert!(
-        !h.state.draws_active(t.id),
-        "inactive under another window's menu"
-    );
+    assert!(!h.state.draws_active(t.id), "inactive under another window's menu");
     assert_ne!(caption(&h, t.id), active, "redrawn inactive");
 }
 
@@ -658,10 +585,7 @@ fn the_caption_draws_inactive_while_a_layer_surface_holds_the_keys() {
     s.destroy();
     h.roundtrip(&mut flyout);
     settle(&mut h, &mut c);
-    assert!(
-        c.side.keyboard_focus.is_some(),
-        "the window has the keys back"
-    );
+    assert!(c.side.keyboard_focus.is_some(), "the window has the keys back");
     assert!(h.state.draws_active(t.id));
     assert_eq!(caption(&h, t.id), active, "redrawn active");
 }
@@ -710,10 +634,7 @@ fn an_area_shot_of_the_focused_window_takes_its_caption_active() {
     h.state.region_button(BTN_LEFT, true);
     h.state.region_button(BTN_LEFT, false);
     assert!(
-        matches!(
-            h.state.shots.taken[..],
-            [crate::screenshot::Take::Picked(_)]
-        ),
+        matches!(h.state.shots.taken[..], [crate::screenshot::Take::Picked(_)]),
         "{:?}",
         h.state.shots.taken
     );

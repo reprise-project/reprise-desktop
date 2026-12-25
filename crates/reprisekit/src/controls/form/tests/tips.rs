@@ -21,11 +21,7 @@ fn a_label_wider_than_its_rect_tips_its_whole_text_after_a_blink() {
         false,
         PX,
     );
-    assert_eq!(
-        *form.rendered.ellipsized.borrow(),
-        vec![(1, None)],
-        "only the long label is cut"
-    );
+    assert_eq!(*form.rendered.ellipsized.borrow(), vec![(1, None)], "only the long label is cut");
 
     assert_eq!(form.motion(20, 15, None), Event::None);
     assert!(!form.tip_tick(), "a label that fits has no tip");
@@ -36,18 +32,10 @@ fn a_label_wider_than_its_rect_tips_its_whole_text_after_a_blink() {
     assert!(form.tip_tick());
     assert_eq!(form.label_tip().as_deref(), Some(LONG));
     assert!(!form.tip_tick());
-    assert_eq!(
-        form.motion(25, 35, None),
-        Event::None,
-        "moving on the label keeps it up"
-    );
+    assert_eq!(form.motion(25, 35, None), Event::None, "moving on the label keeps it up");
     assert_eq!(form.label_tip().as_deref(), Some(LONG));
 
-    assert_eq!(
-        form.motion(20, 15, None),
-        Event::Redraw,
-        "moving off takes it down"
-    );
+    assert_eq!(form.motion(20, 15, None), Event::Redraw, "moving off takes it down");
     assert_eq!(form.label_tip(), None);
     form.motion(20, 35, None);
     form.tip_tick();
@@ -56,11 +44,7 @@ fn a_label_wider_than_its_rect_tips_its_whole_text_after_a_blink() {
 
     form.motion(20, 35, None);
     let ups: Vec<bool> = (0..=TIP_TICKS).map(|_| form.tip_tick()).collect();
-    assert_eq!(
-        ups.iter().filter(|&&b| b).count(),
-        2,
-        "it comes up and pops after a while"
-    );
+    assert_eq!(ups.iter().filter(|&&b| b).count(), 2, "it comes up and pops after a while");
     assert_eq!(form.label_tip(), None);
 }
 
@@ -94,16 +78,9 @@ fn a_label_running_past_its_window_ends_in_an_ellipsis_at_the_edge() {
     let theme = Theme::default();
     let p = classic_paint(&theme.colors, 1);
     draw(&mut Canvas::new(500, 40), &text, &p, &form, false, PX);
-    assert!(
-        form.rendered.ellipsized.borrow().is_empty(),
-        "fits in a wide window"
-    );
+    assert!(form.rendered.ellipsized.borrow().is_empty(), "fits in a wide window");
     draw(&mut Canvas::new(120, 40), &text, &p, &form, false, PX);
-    assert_eq!(
-        *form.rendered.ellipsized.borrow(),
-        vec![(0, None)],
-        "cut at the window's edge"
-    );
+    assert_eq!(*form.rendered.ellipsized.borrow(), vec![(0, None)], "cut at the window's edge");
 }
 
 #[test]
@@ -159,11 +136,7 @@ fn the_audit_reports_a_check_box_label_cut_at_its_own_edge() {
     let theme = Theme::default();
     let p = classic_paint(&theme.colors, 1);
     draw(&mut Canvas::new(500, 100), &text, &p, &form, false, 11);
-    assert_eq!(
-        *form.rendered.ellipsized.borrow(),
-        vec![(0, None)],
-        "the label draws cut"
-    );
+    assert_eq!(*form.rendered.ellipsized.borrow(), vec![(0, None)], "the label draws cut");
     assert!(
         matches!(form.overflows(&text, 11)[..], [("narrow", by)] if by > 0),
         "the audit reports the cut label, got {:?}",
@@ -182,10 +155,7 @@ fn a_grown_box_sized_check_or_radio_keeps_its_whole_label() {
         wide,
     ]);
     let theme = Theme::default();
-    let p = Paint {
-        text: TextUnits::new(22, 11),
-        ..classic_paint(&theme.colors, 1)
-    };
+    let p = Paint { text: TextUnits::new(22, 11), ..classic_paint(&theme.colors, 1) };
     draw(&mut Canvas::new(800, 200), &text, &p, &form, false, 22);
     assert_eq!(
         *form.rendered.ellipsized.borrow(),
@@ -240,14 +210,7 @@ fn a_tip_wider_than_the_window_wraps_inside_it() {
     let theme = Theme::default();
     let mut form = long_label_form();
     let mut c = Canvas::new(150, 120);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        &form,
-        false,
-        PX,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &form, false, PX);
     form.motion(125, 35, None);
     form.tip_tick();
     let mut blank = Canvas::new(150, 120);
@@ -257,28 +220,15 @@ fn a_tip_wider_than_the_window_wraps_inside_it() {
     let inked = |y: i32| (0..150).any(|x| c.get(x, y) != blank.get(x, y));
     let rows: Vec<i32> = (0..120).filter(|&y| inked(y)).collect();
     assert!(!rows.is_empty());
-    assert!(
-        rows.last().unwrap() - rows[0] > 2 * PX as i32,
-        "the text runs onto more lines"
-    );
-    assert!(
-        (0..120).all(|y| c.get(149, y) == blank.get(149, y)),
-        "clear of the right edge"
-    );
+    assert!(rows.last().unwrap() - rows[0] > 2 * PX as i32, "the text runs onto more lines");
+    assert!((0..120).all(|y| c.get(149, y) == blank.get(149, y)), "clear of the right edge");
 }
 
 /// Hands `form`'s tip to `c`, leaving `c`'s pixels as they are.
 fn report_tip(c: &mut Canvas, text: &TextRenderer, form: &Form) {
     let mut aside = Canvas::with_scale(c.width, c.height, c.scale());
     let theme = Theme::default();
-    draw(
-        &mut aside,
-        text,
-        &classic_paint(&theme.colors, 1),
-        form,
-        false,
-        PX,
-    );
+    draw(&mut aside, text, &classic_paint(&theme.colors, 1), form, false, PX);
     if let Some(tip) = aside.take_tip() {
         c.report_tip(tip);
     }
@@ -319,10 +269,7 @@ fn a_glass_tip_returns_the_rect_its_shadow_reaches() {
     let text = tr();
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let mut c = Canvas::new(300, 120);
-    c.report_tip(crate::raster::ReportedTip {
-        text: "Model".into(),
-        at: (40, 40),
-    });
+    c.report_tip(crate::raster::ReportedTip { text: "Model".into(), at: (40, 40) });
     let r = draw_tip(&mut c, &text, &theme).expect("the host draws it");
     let w = c.width as usize;
     let (mut right, mut bottom) = (0, 0);
@@ -345,10 +292,7 @@ fn list_form() -> Form {
     Form::new(vec![Item::new(
         "apps",
         Rect::new(10, 10, 140, 60),
-        Control::ListBox {
-            list: ListBox::new(rows, Some(0)),
-            icons: Vec::new(),
-        },
+        Control::ListBox { list: ListBox::new(rows, Some(0)), icons: Vec::new() },
     )])
 }
 
@@ -369,18 +313,10 @@ fn a_list_rows_own_tip_shows_whether_or_not_the_row_is_cut() {
     form.motion(40, 18, None);
     assert_eq!(tip(&form), None, "nothing before a blink");
     form.tip_tick();
-    assert_eq!(
-        tip(&form).as_deref(),
-        Some("/usr/bin/firefox"),
-        "a row drawn whole"
-    );
+    assert_eq!(tip(&form).as_deref(), Some("/usr/bin/firefox"), "a row drawn whole");
     form.motion(40, 36, None);
     form.tip_tick();
-    assert_eq!(
-        tip(&form).as_deref(),
-        Some("/opt/firefox/firefox"),
-        "a cut row"
-    );
+    assert_eq!(tip(&form).as_deref(), Some("/opt/firefox/firefox"), "a cut row");
 }
 
 #[test]
@@ -393,14 +329,7 @@ fn a_list_scrolled_under_the_pointer_tips_the_row_there_now() {
         list.tips = rows.iter().map(|n| format!("row {n}")).collect();
         list.items = rows;
     }
-    draw(
-        &mut Canvas::new(200, 100),
-        &text,
-        &theme.paint(),
-        &form,
-        false,
-        PX,
-    );
+    draw(&mut Canvas::new(200, 100), &text, &theme.paint(), &form, false, PX);
     form.motion(40, 36, None);
     form.tip_tick();
     assert_eq!(form.label_tip().as_deref(), Some("row 1"));
@@ -488,11 +417,7 @@ fn a_tip_that_is_up_stays_on_its_label_when_the_label_moves_in_tab_order() {
     form.tip_tick();
     assert_eq!(form.label_tip().as_deref(), Some(LONG));
     form.move_item("long", 0);
-    assert_eq!(
-        form.label_tip().as_deref(),
-        Some(LONG),
-        "still the long label's"
-    );
+    assert_eq!(form.label_tip().as_deref(), Some(LONG), "still the long label's");
 }
 
 #[test]
@@ -556,14 +481,7 @@ fn a_drop_down_whose_pick_is_cut_tips_its_whole_text_until_its_list_opens_and_a_
 fn a_drop_down_list_opened_and_closed_between_two_blinks_still_waits_a_blink_to_tip() {
     let text = tr();
     let theme = Theme::default();
-    let mut form = Form::new(vec![Item::combo(
-        "long",
-        10,
-        40,
-        120,
-        &["Generic PC", LONG],
-        4,
-    )]);
+    let mut form = Form::new(vec![Item::combo("long", 10, 40, 120, &["Generic PC", LONG], 4)]);
     if let Some(Control::Combo(c)) = form.item_mut("long").map(|i| &mut i.control) {
         c.selected = 1;
     }
@@ -581,21 +499,14 @@ fn a_drop_down_list_opened_and_closed_between_two_blinks_still_waits_a_blink_to_
     assert!(form.popup_open());
     form.key(Key::Escape);
     assert!(!form.popup_open());
-    assert_eq!(
-        tip(&form),
-        None,
-        "the list closed without a blink waits one again"
-    );
+    assert_eq!(tip(&form), None, "the list closed without a blink waits one again");
     form.tip_tick();
     assert_eq!(tip(&form).as_deref(), Some(LONG));
 }
 
 #[test]
 fn an_offered_tip_shows_from_the_next_blink_and_another_offer_starts_again() {
-    let at = |x| crate::raster::ReportedTip {
-        text: LONG.into(),
-        at: (x, 5),
-    };
+    let at = |x| crate::raster::ReportedTip { text: LONG.into(), at: (x, 5) };
     let mut o = OfferedTip::follow(None, Some(at(10))).unwrap();
     assert_eq!(o.shown(), None, "no tip before a blink");
     let ups: Vec<bool> = (0..=TIP_TICKS).map(|_| o.tick()).collect();
@@ -606,11 +517,7 @@ fn an_offered_tip_shows_from_the_next_blink_and_another_offer_starts_again() {
     let mut o = OfferedTip::follow(None, Some(at(10))).unwrap();
     o.tick();
     let same = OfferedTip::follow(Some(o.clone()), Some(at(10))).unwrap();
-    assert_eq!(
-        same.shown(),
-        Some(&at(10)),
-        "the same offer keeps its count"
-    );
+    assert_eq!(same.shown(), Some(&at(10)), "the same offer keeps its count");
     let other = OfferedTip::follow(Some(o), Some(at(40))).unwrap();
     assert_eq!(other.shown(), None, "another offer waits a blink again");
     assert_eq!(OfferedTip::follow(Some(other), None), None);

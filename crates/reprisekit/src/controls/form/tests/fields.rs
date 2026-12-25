@@ -14,18 +14,10 @@ fn typing_reaches_a_focused_edit_instead_of_an_access_key() {
 fn moving_the_caret_in_a_field_is_no_change() {
     let mut f = edit_form();
     f.key(Key::Char('o'));
-    let left = |select| {
-        Key::Edit(EditKey::Left {
-            select,
-            word: false,
-        })
-    };
+    let left = |select| Key::Edit(EditKey::Left { select, word: false });
     assert_eq!(f.key(left(true)), Event::Redraw, "a selection");
     assert_eq!(f.key(left(false)), Event::Redraw, "a caret move");
-    assert_eq!(
-        f.key(Key::Edit(EditKey::Delete { word: false })),
-        Event::Changed("find")
-    );
+    assert_eq!(f.key(Key::Edit(EditKey::Delete { word: false })), Event::Changed("find"));
 }
 
 #[test]
@@ -94,11 +86,7 @@ fn a_paste_asked_before_a_rebuild_lands_in_the_rebuilt_field() {
         Item::new(
             "hint",
             Rect::new(10, 0, 60, 13),
-            Control::Label {
-                text: "Hint".into(),
-                enabled: true,
-                align: Align::Left,
-            },
+            Control::Label { text: "Hint".into(), enabled: true, align: Align::Left },
         ),
     );
     let mut f = Form::new(items);
@@ -147,10 +135,7 @@ fn edit_keys_reach_the_field_and_dialog_keys_still_do_not() {
     let mut f = edit_form();
     f.key(Key::Char('a'));
     f.key(Key::Char('b'));
-    assert_eq!(
-        f.key(Key::Edit(EditKey::Backspace { word: false })),
-        Event::Changed("find")
-    );
+    assert_eq!(f.key(Key::Edit(EditKey::Backspace { word: false })), Event::Changed("find"));
     assert!(matches!(&f.items[1].control, Control::Edit { edit, .. } if edit.text() == "a"));
     assert_eq!(
         f.key(Key::Edit(EditKey::Home { select: true })),
@@ -173,17 +158,13 @@ fn a_trees_thumb_drags() {
     use crate::controls::treeview::{self, Node, TreeView};
     let t = tr();
     let mut root = Node::new("root", true);
-    root.children = (0..30)
-        .map(|i| Node::new(&format!("n{i}"), false))
-        .collect();
+    root.children = (0..30).map(|i| Node::new(&format!("n{i}"), false)).collect();
     root.expanded = true;
     let tv = TreeView::new(vec![root], treeview::Style::Classic);
     let rect = Rect::new(0, 0, 150, 100);
     let mut f = Form::new(vec![Item::new("tree", rect, Control::Tree(tv))]);
     let (sb, rows, grab_y) = {
-        let Control::Tree(tv) = &f.items[0].control else {
-            panic!()
-        };
+        let Control::Tree(tv) = &f.items[0].control else { panic!() };
         let lay = treeview::layout_without_text(tv, rect, &ControlMetrics::CLASSIC);
         let sb = lay.scrollbar.expect("31 rows overflow 100 px");
         let p =
@@ -191,12 +172,7 @@ fn a_trees_thumb_drags() {
         (sb, lay.rows, p.thumb.expect("a thumb").y + 2)
     };
     let h = f.hit(sb.x + 8, grab_y, &t, PX).expect("the thumb");
-    assert_eq!(
-        h.part,
-        Part::Tree(treeview::Hit::VBar(crate::classic::widgets::BarHit::Thumb(
-            2
-        )))
-    );
+    assert_eq!(h.part, Part::Tree(treeview::Hit::VBar(crate::classic::widgets::BarHit::Thumb(2))));
     assert_eq!(f.click(Some(h)), Event::Redraw);
     let held = match f.drag {
         Some(Drag::Bar { item: 0, thumb }) => thumb.grab(Axis::Vertical),
@@ -204,9 +180,7 @@ fn a_trees_thumb_drags() {
     };
     assert_eq!(held, Some(2), "the tree's thumb, grabbed 2 px in");
     assert_eq!(f.motion(sb.x + 8, sb.bottom(), None), Event::Redraw);
-    let Control::Tree(tv) = &f.items[0].control else {
-        panic!()
-    };
+    let Control::Tree(tv) = &f.items[0].control else { panic!() };
     assert_eq!(tv.top, 31 - rows, "dragged to the end: the last page");
     f.release();
     assert_eq!(f.drag, None);
@@ -235,9 +209,7 @@ fn closing_a_forms_tree_node_over_the_selection_picks_it_and_reports_a_change() 
         .find(|h| h.part == Part::Tree(treeview::Hit::Expander(1)))
         .expect("a's minus box");
     assert_eq!(f.click(Some(h)), Event::Changed("tree"));
-    let Control::Tree(tv) = &f.items[0].control else {
-        panic!()
-    };
+    let Control::Tree(tv) = &f.items[0].control else { panic!() };
     assert_eq!(tv.selected, Some(vec![0, 0]), "a, the closed node");
 }
 
@@ -252,22 +224,14 @@ fn clicking_an_edit_places_the_caret_and_dragging_extends_it() {
     let x = 80 + crate::classic::widgets::FIELD_PAD + 30;
     let h = f.hit(x, 15, &t, PX).expect("the edit is hit");
     assert_eq!(h.item, 1);
-    let Part::Edit(at) = h.part else {
-        panic!("{:?} is not an edit hit", h.part)
-    };
+    let Part::Edit(at) = h.part else { panic!("{:?} is not an edit hit", h.part) };
     assert_eq!(at, crate::textedit::index_at(&t, "Hello world", 30, PX));
     assert!(at > 0 && at < "Hello world".len(), "a boundary inside it");
     assert!(f.hit(300, 300, &t, PX).is_none());
 
     assert_eq!(f.click(Some(h)), Event::Redraw);
-    let Control::Edit { edit, .. } = &f.items[1].control else {
-        panic!()
-    };
-    assert_eq!(
-        edit.caret(),
-        at,
-        "the click put the caret under the pointer"
-    );
+    let Control::Edit { edit, .. } = &f.items[1].control else { panic!() };
+    assert_eq!(edit.caret(), at, "the click put the caret under the pointer");
     assert!(!edit.has_selection(), "and dropped the selection");
     assert_eq!(f.drag, Some(Drag::Edit(1)), "the press armed a sweep");
 
@@ -278,9 +242,7 @@ fn clicking_an_edit_places_the_caret_and_dragging_extends_it() {
     };
     assert!(to < at);
     assert_eq!(f.motion(back, 15, over), Event::Redraw);
-    let Control::Edit { edit, .. } = &f.items[1].control else {
-        panic!()
-    };
+    let Control::Edit { edit, .. } = &f.items[1].control else { panic!() };
     assert_eq!(edit.selection(), to..at, "the drag swept back to `to`");
 }
 
@@ -299,26 +261,15 @@ fn a_right_press_focuses_a_field_and_keeps_a_selection_under_it() {
     let inside = at(&f, 8);
     assert_eq!(f.right_press(inside), Event::Redraw);
     assert_eq!(f.focus, Some(1), "the field takes the focus");
-    assert_eq!(
-        field(&f).0.selection(),
-        0..5,
-        "a press inside the selection keeps it"
-    );
+    assert_eq!(field(&f).0.selection(), 0..5, "a press inside the selection keeps it");
     assert_eq!(f.drag, None, "a right press starts no drag");
 
     let outside = at(&f, 60);
-    let Some(Hit {
-        part: Part::Edit(i),
-        ..
-    }) = outside
-    else {
+    let Some(Hit { part: Part::Edit(i), .. }) = outside else {
         panic!("the press lands in the field");
     };
     f.right_press(outside);
-    assert!(
-        !field(&f).0.has_selection(),
-        "a press off the selection drops it"
-    );
+    assert!(!field(&f).0.has_selection(), "a press off the selection drops it");
     assert_eq!(field(&f).0.caret(), i);
 
     let ok = f.hit(20, 50, &t, PX);
@@ -362,11 +313,8 @@ fn a_drag_over_a_field_drops_its_text_at_the_drop_caret() {
 fn a_masked_or_greyed_field_takes_no_drop() {
     let t = tr();
     let mut f = edit_form();
-    f.items[1].control = Control::Edit {
-        edit: TextEdit::secret(),
-        first: Cell::new(0),
-        enabled: true,
-    };
+    f.items[1].control =
+        Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true };
     assert!(!f.drag_over(120, 15, &t, PX));
     let mut f = edit_form();
     f.set_enabled("find", false);
@@ -393,10 +341,7 @@ fn a_read_only_field_takes_the_focus_and_copies_but_no_typing_paste_or_drop() {
         Event::Redraw,
         "the selection moves"
     );
-    assert_eq!(
-        f.focused_edit().and_then(|e| e.copy_text()).as_deref(),
-        Some("3F:9A")
-    );
+    assert_eq!(f.focused_edit().and_then(|e| e.copy_text()).as_deref(), Some("3F:9A"));
     assert!(!f.drag_over(120, 15, &t, PX), "a drag gets no drop caret");
     assert_eq!(f.edit_text("find"), "3F:9A");
     let mut tree = crate::access::Tree::window("Find", (220, 170));
@@ -427,10 +372,7 @@ fn a_read_only_field_pixels() {
     let field = edit_form().items[1].rect;
     assert_eq!(shown.get(field.right() - 4, field.y + 3), cs.window.argb());
     let h = crate::pins::fnv(&shown);
-    crate::pins::check(
-        "form/read_only_field",
-        &[("focused with its caret".into(), h)],
-    );
+    crate::pins::check("form/read_only_field", &[("focused with its caret".into(), h)]);
 }
 
 #[test]
@@ -447,11 +389,7 @@ fn a_drag_resting_at_a_fields_edge_scrolls_it_without_moving_the_caret() {
     assert!(f.drag_over(130, 15, &t, PX));
     assert_eq!(f.drag_scroll(&t, PX), None, "the middle rests still");
     assert!(f.drag_over(82, 15, &t, PX));
-    assert_eq!(
-        f.drag_scroll(&t, PX),
-        Some(end - 1),
-        "nothing moves before the tick"
-    );
+    assert_eq!(f.drag_scroll(&t, PX), Some(end - 1), "nothing moves before the tick");
     for k in 1..=3 {
         assert!(f.drag_tick(&t, PX));
         draw(&mut c, &t, &classic_paint(&theme.colors, 1), &f, true, PX);
@@ -464,11 +402,7 @@ fn a_drag_resting_at_a_fields_edge_scrolls_it_without_moving_the_caret() {
     assert!(f.drag_leave());
     assert!(!f.drag_tick(&t, PX), "no drag, no step");
     draw(&mut c, &t, &classic_paint(&theme.colors, 1), &f, true, PX);
-    assert_eq!(
-        field(&f).1,
-        end,
-        "without a drag the caret pins the view again"
-    );
+    assert_eq!(field(&f).1, end, "without a drag the caret pins the view again");
     assert_eq!(field(&f).0.caret(), caret);
 }
 
@@ -497,15 +431,8 @@ fn the_drop_caret_is_a_bar_where_the_text_would_land() {
         .filter(|&(x, y)| before.get(x, y) != after.get(x, y))
         .collect();
     assert!(!changed.is_empty());
-    assert!(
-        changed.iter().all(|&(cx, _)| cx == x),
-        "one column at the drop caret: {changed:?}"
-    );
-    assert!(
-        changed
-            .iter()
-            .all(|&(cx, cy)| after.get(cx, cy) == cs.button_text.argb())
-    );
+    assert!(changed.iter().all(|&(cx, _)| cx == x), "one column at the drop caret: {changed:?}");
+    assert!(changed.iter().all(|&(cx, cy)| after.get(cx, cy) == cs.button_text.argb()));
     assert!(changed.len() >= 8, "a line tall");
 }
 
@@ -530,9 +457,7 @@ fn typing_past_the_right_edge_scrolls_the_value_into_view() {
     let from = first(&f);
     assert!(from > 0, "the value scrolled to follow the caret");
     // What shows fits the text area, caret included.
-    let Control::Edit { edit, .. } = &f.items[1].control else {
-        panic!()
-    };
+    let Control::Edit { edit, .. } = &f.items[1].control else { panic!() };
     let inner_w = f.items[1].rect.width - 2 * crate::classic::widgets::FIELD_PAD;
     assert!(t.measure(&edit.text()[from..edit.caret()], false, PX) <= inner_w);
 
@@ -557,18 +482,11 @@ fn a_field_without_the_focus_shows_the_start_of_a_long_value() {
 
     f.set_focus(Some(2));
     frame(&f);
-    assert_eq!(
-        first(&f),
-        0,
-        "the caret at the end does not scroll a field without the focus"
-    );
+    assert_eq!(first(&f), 0, "the caret at the end does not scroll a field without the focus");
 
     f.set_focus(Some(1));
     frame(&f);
-    assert!(
-        first(&f) > 0,
-        "the focused field scrolls to its caret at the end"
-    );
+    assert!(first(&f) > 0, "the focused field scrolls to its caret at the end");
 
     f.set_focus(Some(2));
     frame(&f);
@@ -611,11 +529,7 @@ fn masked_edit_draws_bullets() {
         let Control::Edit { edit, .. } = &mut f.items[1].control else {
             panic!("the fixture's second item is the edit")
         };
-        *edit = if masked {
-            TextEdit::secret()
-        } else {
-            TextEdit::new("", false)
-        };
+        *edit = if masked { TextEdit::secret() } else { TextEdit::new("", false) };
         edit.paste(value, &[]);
         // The caret blink would differ with the bullets' width.
         f.caret = false;
@@ -654,11 +568,7 @@ fn a_shown_secret_draws_its_value_and_stays_secret() {
         let Control::Edit { edit, .. } = &mut f.items[1].control else {
             panic!("the fixture's second item is the edit")
         };
-        *edit = if secret {
-            TextEdit::secret()
-        } else {
-            TextEdit::new("", false)
-        };
+        *edit = if secret { TextEdit::secret() } else { TextEdit::new("", false) };
         edit.set_shown(shown);
         edit.paste("hunter22", &[]);
         f.caret = false;
@@ -676,23 +586,16 @@ fn a_shown_secret_draws_its_value_and_stays_secret() {
     assert_ne!(drawn.pixels, shot(&form(true, false)).pixels);
     let field = shown.items[1].rect;
     let end = shown.hit(field.right() - 3, field.y + 10, &t, PX);
-    assert_eq!(
-        end.map(|h| h.part),
-        Some(Part::Edit(8)),
-        "a click counts in the value"
-    );
+    assert_eq!(end.map(|h| h.part), Some(Part::Edit(8)), "a click counts in the value");
     let edit = shown.focused_edit().expect("the field has the focus");
     assert_eq!(edit.copy_text(), None, "no copy");
-    let Control::Edit { edit, .. } = &shown.items[1].control else {
-        unreachable!()
-    };
+    let Control::Edit { edit, .. } = &shown.items[1].control else { unreachable!() };
     assert!(edit.is_secret() && !edit.is_masked());
     assert!(!edit.can_undo(), "no undo");
     let mut tree = crate::access::Tree::window("Key", (220, 170));
     shown.access(&mut tree, crate::access::ROOT, &t, PX);
     assert!(
-        tree.nodes()
-            .all(|(_, n)| !n.value().is_some_and(|v| v.contains("hunter"))),
+        tree.nodes().all(|(_, n)| !n.value().is_some_and(|v| v.contains("hunter"))),
         "its access value is bullets"
     );
     assert!(tree.nodes().any(|(_, n)| n.role() == Role::PasswordInput));
@@ -712,9 +615,7 @@ fn showing_a_secret_scrolls_its_field_back_to_the_left() {
     edit.paste("hunter22", &[]);
     first.set(4);
     f.set_shown("find", true);
-    let Control::Edit { edit, first, .. } = &f.items[1].control else {
-        unreachable!()
-    };
+    let Control::Edit { edit, first, .. } = &f.items[1].control else { unreachable!() };
     assert!(edit.is_shown());
     assert_eq!(first.get(), 0, "the offset counted in bullets");
 }
@@ -731,11 +632,7 @@ fn an_empty_edit_draws_its_cue_in_grey() {
         let Control::Edit { edit, .. } = &mut f.items[1].control else {
             panic!("the fixture's second item is the edit")
         };
-        *edit = if secret {
-            TextEdit::secret()
-        } else {
-            TextEdit::new("", false)
-        };
+        *edit = if secret { TextEdit::secret() } else { TextEdit::new("", false) };
         edit.set_cue("Unchanged");
         edit.paste(value, &[]);
         f.caret = false;
@@ -801,9 +698,7 @@ fn a_disabled_edit_hits_as_body() {
     if let Control::Edit { enabled, .. } = &mut f.items[1].control {
         *enabled = false;
     }
-    let dead = f
-        .hit(x, y, &t, PX)
-        .expect("the rect is still under the pointer");
+    let dead = f.hit(x, y, &t, PX).expect("the rect is still under the pointer");
     assert_eq!(dead.item, 1, "the same item is still hit");
     assert_eq!(dead.part, Part::Body);
 }
@@ -812,11 +707,8 @@ fn a_disabled_edit_hits_as_body() {
 fn set_combo_rows_replaces_the_rows_and_keeps_a_greyed_combo_greyed() {
     let mut combo = Combo::new(&["one"], 0, 4);
     combo.enabled = false;
-    let mut f = Form::new(vec![Item::new(
-        "pick",
-        Rect::new(10, 10, 100, 21),
-        Control::Combo(combo),
-    )]);
+    let mut f =
+        Form::new(vec![Item::new("pick", Rect::new(10, 10, 100, 21), Control::Combo(combo))]);
     let rows: Vec<String> = (0..6).map(|i| format!("row {i}")).collect();
     f.set_combo_rows("pick", &rows, 2, 4);
     let Control::Combo(c) = &f.items[0].control else {
@@ -850,18 +742,12 @@ fn a_focused_field_hides_its_selection_and_caret_while_its_window_is_inactive() 
     let shot = |f: &Form, active: bool| {
         let mut c = Canvas::new(200, 40);
         c.fill_rect(c.bounds(), cs.button_face);
-        let p = Paint {
-            active,
-            ..classic_paint(cs, 1)
-        };
+        let p = Paint { active, ..classic_paint(cs, 1) };
         draw(&mut c, &t, &p, f, false, PX);
         c
     };
     let hl = cs.hilight.argb();
-    assert!(
-        shot(&f, true).pixels.contains(&hl),
-        "active, the selection shows"
-    );
+    assert!(shot(&f, true).pixels.contains(&hl), "active, the selection shows");
     assert!(!shot(&f, false).pixels.contains(&hl), "inactive, it hides");
 }
 
@@ -876,16 +762,10 @@ fn a_middle_press_on_a_number_field_pastes_the_primary_selection_at_its_point() 
         ),
     ]);
     assert_eq!(f.focus, Some(0), "the other field holds the focus");
-    let hit = Hit {
-        item: 1,
-        part: Part::UpDown(crate::controls::updown::Hit::Edit(1)),
-        x: 0,
-    };
+    let hit = Hit { item: 1, part: Part::UpDown(crate::controls::updown::Hit::Edit(1)), x: 0 };
     assert!(f.middle_press(Some(hit)));
     assert_eq!(f.focus, Some(1));
     assert_eq!(f.paste("7".into()), Event::Changed("copies"));
-    let Control::UpDown(u) = &f.items[1].control else {
-        unreachable!()
-    };
+    let Control::UpDown(u) = &f.items[1].control else { unreachable!() };
     assert_eq!(u.value(), 175, "the digit lands where the press was");
 }

@@ -300,9 +300,7 @@ fn version() -> &'static str {
 fn exe() -> &'static str {
     static EXE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     EXE.get_or_init(|| {
-        std::env::current_exe()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default()
+        std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default()
     })
 }
 
@@ -376,16 +374,10 @@ fn main() {
         std::process::exit(lockfinger::child_main(user));
     }
     if let Some(user) = cli.password_conversation.as_deref() {
-        std::process::exit(lockfinger::password_main(
-            user,
-            lockfinger::PasswordFor::Unlock,
-        ));
+        std::process::exit(lockfinger::password_main(user, lockfinger::PasswordFor::Unlock));
     }
     if let Some(user) = cli.rdp_password_conversation.as_deref() {
-        std::process::exit(lockfinger::password_main(
-            user,
-            lockfinger::PasswordFor::RemoteDesktop,
-        ));
+        std::process::exit(lockfinger::password_main(user, lockfinger::PasswordFor::RemoteDesktop));
     }
     if cli.remote_desktop_failed {
         std::process::exit(reprisebus::remote::tell_failed());
@@ -409,10 +401,7 @@ fn main() {
     if let Some(n) = cli.after_crash {
         log::warn!("starting after crash {n} of this login");
     }
-    let config_path = cli
-        .config
-        .clone()
-        .unwrap_or_else(config::Config::default_path);
+    let config_path = cli.config.clone().unwrap_or_else(config::Config::default_path);
     // Absolute, since children get it as REPRISE_CONFIG and may start in another directory.
     let config_path = std::path::absolute(&config_path).unwrap_or(config_path);
     reprisefs::configfile::set_path(Some(config_path.clone()));
@@ -423,15 +412,9 @@ fn main() {
     if let Some(notice) = &config_notice {
         log::warn!("{}", notice.body);
     }
-    if let Err(e) = run(
-        config,
-        config_file,
-        config_path,
-        config_stamp,
-        config_notice,
-        first_login,
-        &cli,
-    ) {
+    if let Err(e) =
+        run(config, config_file, config_path, config_stamp, config_notice, first_login, &cli)
+    {
         log::error!("{e}");
         std::process::exit(1);
     }
@@ -506,12 +489,7 @@ fn run(
     lockback::read(&mut state);
     // After the seat is ours (headless: after `headless::refused_here`): a start that cannot
     // take it never stops the scopes.
-    spawn::stop_stale_scopes(
-        &state.env,
-        state.config.session.end_processes,
-        others,
-        after_crash,
-    );
+    spawn::stop_stale_scopes(&state.env, state.config.session.end_processes, others, after_crash);
     if spawn::drops_undo_history(after_crash, state.env.defers_user_units, others) {
         reprisefs::undo::SharedUndo::session().forget();
     }
@@ -570,10 +548,7 @@ fn run(
         cli.config.is_none() && config::Config::read_whole(config_notice.as_ref(), &config_file);
     state.keep_wallpaper_files(whole);
 
-    log::info!(
-        "running on WAYLAND_DISPLAY={}",
-        state.socket().to_string_lossy()
-    );
+    log::info!("running on WAYLAND_DISPLAY={}", state.socket().to_string_lossy());
     let begun = takeback::setup(&mut state);
     let bus_wait = (state.access.bus_wait.take()).map(|w| w.start_by(access::BUS_WAIT_AT_MOST));
     let session_begun = spawn::begin_session(&state.env, move || {
@@ -582,10 +557,7 @@ fn run(
             start();
         }
     });
-    spawn::theme_portal_gtk(
-        &state.env,
-        tray::settings::Appearance::live(&state).gtk_theme(),
-    );
+    spawn::theme_portal_gtk(&state.env, tray::settings::Appearance::live(&state).gtk_theme());
     if let Some(cmd) = startup {
         let bare = spawn::Launch::at_login();
         spawn::spawn(cmd, &state.env, Some(&bare));
@@ -594,9 +566,7 @@ fn run(
     darkmode::config_changed(&mut state);
     reprisefs::binage::start();
     if let Some(notice) = config_notice {
-        event_loop
-            .handle()
-            .insert_idle(move |state| configwatch::announce(state, Some(notice)));
+        event_loop.handle().insert_idle(move |state| configwatch::announce(state, Some(notice)));
     }
     if !after_crash {
         state.event_sound(repriseaudio::sounds::Event::Login);
@@ -604,9 +574,7 @@ fn run(
     eventsound::watch_usb(&mut state);
     autostart::start(&mut state, session_begun, after_crash);
 
-    event_loop
-        .handle()
-        .insert_idle(|_| log::info!("session up"));
+    event_loop.handle().insert_idle(|_| log::info!("session up"));
     let ran = event_loop.run(None, &mut state, State::turn_end);
     crash::ending();
     tray::shutdown(&mut state);
@@ -644,41 +612,25 @@ mod cli_tests {
     fn version_flags_print_the_package_version_and_build() {
         for flag in ["--version", "-V"] {
             let shown = super::Cli::try_parse_from(["reprise", flag]).err().unwrap();
-            assert_eq!(
-                shown.kind(),
-                clap::error::ErrorKind::DisplayVersion,
-                "{flag}"
-            );
+            assert_eq!(shown.kind(), clap::error::ErrorKind::DisplayVersion, "{flag}");
             assert_eq!(shown.to_string(), format!("reprise {}\n", super::version()));
         }
     }
 
     #[test]
     fn the_version_names_the_build_a_package_compiles_in() {
-        assert_eq!(
-            super::version_line("0.1.0", Some("c46251825")),
-            "0.1.0 (c46251825)"
-        );
-        assert_eq!(
-            super::version_line("0.1.0", None),
-            "0.1.0",
-            "a plain cargo build"
-        );
+        assert_eq!(super::version_line("0.1.0", Some("c46251825")), "0.1.0 (c46251825)");
+        assert_eq!(super::version_line("0.1.0", None), "0.1.0", "a plain cargo build");
         assert_eq!(super::version_line("0.1.0", Some("")), "0.1.0");
     }
 
     #[test]
     fn only_the_hidden_flag_starts_headless() {
         let parse = |args: &[&str]| super::Cli::try_parse_from(args).map(|c| c.headless);
-        assert!(
-            !parse(&["reprise"]).unwrap(),
-            "a plain start drives the seat"
-        );
+        assert!(!parse(&["reprise"]).unwrap(), "a plain start drives the seat");
         assert!(parse(&["reprise", "--headless"]).unwrap());
         assert!(parse(&["reprise", "--greeter", "--headless"]).is_err());
-        let help = <super::Cli as clap::CommandFactory>::command()
-            .render_long_help()
-            .to_string();
+        let help = <super::Cli as clap::CommandFactory>::command().render_long_help().to_string();
         assert!(!help.contains("headless"), "--help leaves it out: {help}");
     }
 }

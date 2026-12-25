@@ -245,21 +245,14 @@ impl Calendar {
     /// changed.
     pub fn popup_key(&mut self, key: PopupKey) -> bool {
         let before = (self.year, self.month, self.day);
-        let arrow = matches!(
-            key,
-            PopupKey::Left | PopupKey::Right | PopupKey::Up | PopupKey::Down
-        );
+        let arrow = matches!(key, PopupKey::Left | PopupKey::Right | PopupKey::Up | PopupKey::Down);
         if arrow && self.stop != PopupStop::Grid {
             return false;
         }
         let delta = match key {
             PopupKey::Tab { back } => {
-                const ORDER: [PopupStop; 4] = [
-                    PopupStop::Grid,
-                    PopupStop::Settings,
-                    PopupStop::Prev,
-                    PopupStop::Next,
-                ];
+                const ORDER: [PopupStop; 4] =
+                    [PopupStop::Grid, PopupStop::Settings, PopupStop::Prev, PopupStop::Next];
                 let at = ORDER.iter().position(|&s| s == self.stop).unwrap_or(0);
                 let next = if back { at + ORDER.len() - 1 } else { at + 1 };
                 self.stop = ORDER[next % ORDER.len()];
@@ -405,11 +398,7 @@ impl Layout {
     pub fn cell(&self, k: usize) -> Rect {
         let (col, row) = (k % 7, k / 7);
         let x = self.col_x(col);
-        let right = if col == 6 {
-            self.inner.right()
-        } else {
-            self.col_x(col + 1)
-        };
+        let right = if col == 6 { self.inner.right() } else { self.col_x(col + 1) };
         let y = self.row_y(row);
         Rect::new(x, y, right - x, self.row_y(row + 1) - y)
     }
@@ -453,9 +442,7 @@ pub fn hit(cal: &Calendar, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if !lay.frame.contains(x, y) {
         return None;
     }
-    let day = (0..7 * ROWS)
-        .find(|&k| lay.cell(k).contains(x, y))
-        .and_then(|k| cal.day_at(k));
+    let day = (0..7 * ROWS).find(|&k| lay.cell(k).contains(x, y)).and_then(|k| cal.day_at(k));
     Some(day.map_or(Hit::Body, Hit::Day))
 }
 
@@ -484,25 +471,10 @@ pub fn draw(
     for i in 0..7 {
         let letter = &cal.names.letters[(i as u32 + cal.first_weekday) as usize % 7];
         let w = (text.measure(letter, false, px) + s - 1) / s.max(1);
-        text.draw(
-            c,
-            lay.head_box(i, w).scaled(s),
-            letter,
-            false,
-            letters,
-            Align::Left,
-            px,
-        );
+        text.draw(c, lay.head_box(i, w).scaled(s), letter, false, letters, Align::Left, px);
     }
-    let ink = if cal.enabled {
-        cs.window_text
-    } else {
-        cs.gray_text
-    };
-    let today = cal
-        .today
-        .filter(|&(y, m, _)| (y, m) == (cal.year, cal.month))
-        .map(|(_, _, d)| d);
+    let ink = if cal.enabled { cs.window_text } else { cs.gray_text };
+    let today = cal.today.filter(|&(y, m, _)| (y, m) == (cal.year, cal.month)).map(|(_, _, d)| d);
     for d in 1..=days_in_month(cal.year, cal.month) {
         let k = cal.cell_of(d);
         let label = d.to_string();
@@ -575,10 +547,7 @@ pub fn popup_size(cm: &ControlMetrics, agenda: bool) -> (i32, i32) {
         false => 0,
     };
     let rows = cm.text.len(DATE_H) + PAD + cm.text.len(TITLE_H) + PAD + cm.text.len(LINK_H);
-    (
-        w + clock + 2 * (e + PAD),
-        rows + h + time + list + 2 * (e + PAD) + PAD,
-    )
+    (w + clock + 2 * (e + PAD), rows + h + time + list + 2 * (e + PAD) + PAD)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -606,12 +575,7 @@ pub fn popup_layout(cm: &ControlMetrics, with_agenda: bool) -> PopupLayout {
     let grid = Rect::new(x, y + title_h + PAD, w, h);
     let side = clock_side(cm);
     let clock = (side > 0).then(|| {
-        Rect::new(
-            grid.right() + cm.text.len(CLOCK_GAP),
-            grid.y + (h - side) / 2,
-            side,
-            side,
-        )
+        Rect::new(grid.right() + cm.text.len(CLOCK_GAP), grid.y + (h - side) / 2, side, side)
     });
     let time = clock.map(|r| Rect::new(r.x, grid.bottom() + PAD, r.width, cm.text.len(TIME_H)));
     let top = time.map_or(grid.bottom(), |t| t.bottom()) + PAD;
@@ -716,27 +680,9 @@ pub fn draw_popup_base(
     let (w, h) = popup_size(&cm, cal.agenda.is_some());
     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
     let all = c.bounds();
-    flyout::draw_panel(
-        theme,
-        &mut c,
-        all,
-        cs.button_face,
-        flyout::Backdrop::Blurred,
-    );
-    draw_calendar_arrow(
-        &mut c,
-        p,
-        lay.prev.scaled(s),
-        Arrow::Left,
-        hot == PopupHit::Prev,
-    );
-    draw_calendar_arrow(
-        &mut c,
-        p,
-        lay.next.scaled(s),
-        Arrow::Right,
-        hot == PopupHit::Next,
-    );
+    flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
+    draw_calendar_arrow(&mut c, p, lay.prev.scaled(s), Arrow::Left, hot == PopupHit::Prev);
+    draw_calendar_arrow(&mut c, p, lay.next.scaled(s), Arrow::Right, hot == PopupHit::Next);
     let ring = match cal.stop {
         PopupStop::Prev => Some(lay.prev),
         PopupStop::Next => Some(lay.next),
@@ -771,21 +717,8 @@ pub fn draw_popup_base(
     }
     let link = lay.settings.scaled(s);
     let lw = text.measure(&settings(), false, px);
-    let at = Rect::new(
-        link.x + (link.width - lw).max(0) / 2,
-        link.y,
-        lw,
-        link.height,
-    );
-    draw_link(
-        &mut c,
-        text,
-        p,
-        at,
-        &settings(),
-        hot == PopupHit::Settings,
-        px,
-    );
+    let at = Rect::new(link.x + (link.width - lw).max(0) / 2, link.y, lw, link.height);
+    draw_link(&mut c, text, p, at, &settings(), hot == PopupHit::Settings, px);
     if cal.stop == PopupStop::Settings {
         let ring = Rect::new(at.x - s, at.y, at.width + 2 * s, at.height);
         draw_focus_ring(&mut c, p, ring, cs.button_text);
@@ -810,15 +743,7 @@ pub fn draw_popup_base(
     }
     if let (Some(r), Some(time)) = (lay.time, &cal.time) {
         let size = cm.text.px(TIME_PX) * s as u32;
-        text.draw(
-            &mut c,
-            r.scaled(s),
-            time,
-            false,
-            cs.button_text,
-            Align::Center,
-            size,
-        );
+        text.draw(&mut c, r.scaled(s), time, false, cs.button_text, Align::Center, size);
     }
     flyout::shadowed(theme, c)
 }
@@ -907,11 +832,7 @@ pub fn popup_access(
         buttons.push(tree.push(parent, key, n));
     }
     if let Some(r) = lay.clock {
-        tree.push(
-            parent,
-            "clock",
-            access::named(Role::Image, r, &tr!("calendar-clock")),
-        );
+        tree.push(parent, "clock", access::named(Role::Image, r, &tr!("calendar-clock")));
     }
     if let (Some(r), Some(time)) = (lay.time, &cal.time) {
         tree.push(parent, "time", access::static_text(r, time, true));
@@ -984,16 +905,7 @@ mod tests {
             let mut cal = Calendar::new(2026, 9, Some(28), 0);
             cal.enabled = enabled;
             let mut on_page = bare.clone();
-            draw(
-                &mut on_page,
-                &text,
-                &p.on_page(page),
-                &cal,
-                &lay,
-                false,
-                None,
-                11,
-            );
+            draw(&mut on_page, &text, &p.on_page(page), &cal, &lay, false, None, 11);
             for (x, y, argb) in [
                 (f.x + 20, f.y, cs.button_shadow.argb()),
                 (f.x, f.y + 60, cs.button_shadow.argb()),
@@ -1006,27 +918,15 @@ mod tests {
             ] {
                 assert_eq!(on_page.get(x, y), argb, "({x}, {y}), enabled {enabled}");
             }
-            let inside = if enabled {
-                0xFFFF_FFFF
-            } else {
-                bare.get(body.0, body.1)
-            };
-            assert_eq!(
-                on_page.get(body.0, body.1),
-                inside,
-                "inside the edge, enabled {enabled}"
-            );
+            let inside = if enabled { 0xFFFF_FFFF } else { bare.get(body.0, body.1) };
+            assert_eq!(on_page.get(body.0, body.1), inside, "inside the edge, enabled {enabled}");
         }
         let mut cal = Calendar::new(2026, 9, Some(28), 0);
         cal.enabled = false;
         let mut on_dialog = Canvas::new(398, 317);
         on_dialog.fill_rect(on_dialog.bounds(), face);
         draw(&mut on_dialog, &text, &p, &cal, &lay, false, None, 11);
-        assert_eq!(
-            on_dialog.get(body.0, body.1),
-            face.argb(),
-            "greyed on the dialog: the face"
-        );
+        assert_eq!(on_dialog.get(body.0, body.1), face.argb(), "greyed on the dialog: the face");
     }
 
     #[test]
@@ -1037,11 +937,7 @@ mod tests {
         let p = theme.paint();
         let lay = layout(Rect::new(27, 90, W, H), &ControlMetrics::CLASSIC);
         let b = lay.band;
-        let letters = crate::blue::Variant::Blue
-            .scheme()
-            .inks
-            .calendar_letters
-            .argb();
+        let letters = crate::blue::Variant::Blue.scheme().inks.calendar_letters.argb();
         for enabled in [true, false] {
             let mut cal = Calendar::new(2026, 9, Some(29), 0);
             cal.enabled = enabled;
@@ -1144,17 +1040,9 @@ mod tests {
         cal.popup_key(PopupKey::PageDown);
         cal.day = None;
         cal.popup_key(PopupKey::Right);
-        assert_eq!(
-            (cal.month, cal.day),
-            (12, Some(1)),
-            "a month without today starts on the 1st"
-        );
+        assert_eq!((cal.month, cal.day), (12, Some(1)), "a month without today starts on the 1st");
         assert!(cal.show_today());
-        assert_eq!(
-            (cal.month, cal.day),
-            (11, None),
-            "the date line shows today unfocused"
-        );
+        assert_eq!((cal.month, cal.day), (11, None), "the date line shows today unfocused");
         let mut listed = Calendar::new(2026, 11, None, 0);
         listed.today = Some((2026, 11, 30));
         listed.agenda = Some(agenda::Agenda::new((2026, 11, 14), false));
@@ -1172,11 +1060,7 @@ mod tests {
         let mut t = Tree::window("", popup_size(&cm, false));
         popup_access(&cal, &cm, &text, 11, &mut t, access::ROOT);
         let date = t.find(Role::Label, "Thursday, November 26, 2026").unwrap();
-        assert!(
-            t.get(date)
-                .unwrap()
-                .supports_action(accesskit::Action::Click)
-        );
+        assert!(t.get(date).unwrap().supports_action(accesskit::Action::Click));
     }
 
     #[test]
@@ -1211,11 +1095,7 @@ mod tests {
             assert!(cal.popup_key(PopupKey::Tab { back }));
             cal.stop
         };
-        assert_eq!(
-            cal.popup_activate(),
-            None,
-            "Enter on the grid clicks nothing"
-        );
+        assert_eq!(cal.popup_activate(), None, "Enter on the grid clicks nothing");
         assert_eq!(tab(&mut cal, false), PopupStop::Settings);
         assert_eq!(cal.popup_activate(), Some(PopupHit::Settings));
         assert_eq!(tab(&mut cal, false), PopupStop::Prev);
@@ -1243,10 +1123,7 @@ mod tests {
         let lay = popup_layout(&cm, false);
         let k = cal.cell_of(12);
         let c = lay.grid.cell(k);
-        assert_eq!(
-            popup_hit(&cm, &cal, c.x + c.width / 2, c.y + c.height / 2),
-            PopupHit::Day(12)
-        );
+        assert_eq!(popup_hit(&cm, &cal, c.x + c.width / 2, c.y + c.height / 2), PopupHit::Day(12));
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for s in [1, 2] {
@@ -1282,10 +1159,7 @@ mod tests {
                     let c = draw_popup(
                         &theme,
                         &text,
-                        &Calendar {
-                            stop,
-                            ..cal.clone()
-                        },
+                        &Calendar { stop, ..cal.clone() },
                         PopupHit::Panel,
                     );
                     let hash = crate::pins::fnv(&c);
@@ -1351,9 +1225,7 @@ mod tests {
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for s in [1, 2] {
-                let big = crate::interfaces::theme_for(i)
-                    .with_text_size(200)
-                    .scaled(s);
+                let big = crate::interfaces::theme_for(i).with_text_size(200).scaled(s);
                 let doubled = crate::interfaces::theme_for(i).scaled(2 * s);
                 let lay = popup_layout(&big.controls(), false);
                 for (arrow, r) in [(Arrow::Left, lay.prev), (Arrow::Right, lay.next)] {
@@ -1403,14 +1275,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let cm = ControlMetrics::CLASSIC;
         let mut t = Tree::window("", popup_size(&cm, false));
-        popup_access(
-            &Calendar::new(2026, 9, None, 0),
-            &cm,
-            &text,
-            11,
-            &mut t,
-            access::ROOT,
-        );
+        popup_access(&Calendar::new(2026, 9, None, 0), &cm, &text, 11, &mut t, access::ROOT);
         for name in ["Previous month", "Next month"] {
             let id = t.find(Role::Button, name).unwrap();
             assert!(
@@ -1489,16 +1354,7 @@ mod tests {
         cal.today = Some((2026, 9, 3));
         let mut c = Canvas::new(200, 230);
         c.fill_rect(c.bounds(), cs.button_face);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &cal,
-            &l,
-            false,
-            None,
-            11,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &cal, &l, false, None, 11);
         assert_eq!(c.get(27, 87), cs.button_shadow.argb());
         assert_eq!(c.get(28, 88), cs.button_dk_shadow.argb());
         assert_eq!(c.get(188, 216), cs.button_hilight.argb());
@@ -1539,9 +1395,7 @@ mod tests {
                 c.fill_rect(c.bounds(), cs.button_face);
                 let p = theme.paint();
                 draw(&mut c, &text, &p, &cal, &l, false, None, px);
-                let b = l
-                    .number_box(cal.cell_of(24), text.measure("24", false, px) / s)
-                    .scaled(s);
+                let b = l.number_box(cal.cell_of(24), text.measure("24", false, px) / s).scaled(s);
                 assert_eq!(
                     c.get(b.x, b.y),
                     cs.gray_text.argb(),
@@ -1565,10 +1419,7 @@ mod tests {
             year_first: Some(". ".into()),
             ..DateNames::english().clone()
         }));
-        let cal = Calendar {
-            names,
-            ..Calendar::new(2026, 11, None, 1)
-        };
+        let cal = Calendar { names, ..Calendar::new(2026, 11, None, 1) };
         assert_eq!(cal.title(), "2026. m11");
     }
 
@@ -1582,17 +1433,8 @@ mod tests {
             }))
         };
         let today = Some((2026, 11, 13));
-        let (sat, next_year) = (
-            Agenda::new((2026, 11, 14), true),
-            Agenda::new((2027, 1, 1), true),
-        );
-        let picked = |names| {
-            Calendar {
-                names,
-                ..Calendar::new(2026, 11, None, 0)
-            }
-            .date_text(14)
-        };
+        let (sat, next_year) = (Agenda::new((2026, 11, 14), true), Agenda::new((2027, 1, 1), true));
+        let picked = |names| Calendar { names, ..Calendar::new(2026, 11, None, 0) }.date_text(14);
 
         let mdy = with(DateOrder::Mdy, None);
         assert_eq!(sat.heading(today, mdy), "Saturday, November 14");
@@ -1620,10 +1462,7 @@ mod tests {
             order: DateOrder::Mdy,
         }));
         let en = Calendar::new(2026, 11, Some(27), 0);
-        let local = Calendar {
-            names,
-            ..en.clone()
-        };
+        let local = Calendar { names, ..en.clone() };
         assert_eq!(local.title(), "m11 2026");
         let a = Agenda::new((2026, 11, 28), true);
         assert_eq!(a.heading(None, names), "w6, m11 28");
@@ -1634,16 +1473,7 @@ mod tests {
         let l = layout(Rect::new(0, 0, W, H), &ControlMetrics::CLASSIC);
         let drawn = |cal: &Calendar| {
             let mut c = Canvas::new(W as u32, H as u32);
-            draw(
-                &mut c,
-                &text,
-                &classic_paint(cs, 1),
-                cal,
-                &l,
-                false,
-                None,
-                11,
-            );
+            draw(&mut c, &text, &classic_paint(cs, 1), cal, &l, false, None, 11);
             c
         };
         let (en, local) = (drawn(&en), drawn(&local));
@@ -1664,9 +1494,8 @@ mod tests {
     #[test]
     fn short_weekday_heads_fit_their_boxes_in_every_look_and_text_size() {
         use crate::interface::Interface;
-        let heads = [
-            "Sze", "Szo", "Cs", "Ħm", "Ġm", "Mz", "Mc", "CN", "T7", "Ня", "Мя", "Пү", "Kh", "Dg.",
-        ];
+        let heads =
+            ["Sze", "Szo", "Cs", "Ħm", "Ġm", "Mz", "Mc", "CN", "T7", "Ня", "Мя", "Пү", "Kh", "Dg."];
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100, 125, 150, 200] {
                 let theme = crate::interfaces::theme_for(i).with_text_size(pct);
@@ -1681,15 +1510,9 @@ mod tests {
                 }
                 for col in 0..6 {
                     let (a, b) = (l.head_box(col, room), l.head_box(col + 1, room));
-                    assert!(
-                        a.right() < b.x,
-                        "column {col} clears the next, {i:?} at {pct}%"
-                    );
+                    assert!(a.right() < b.x, "column {col} clears the next, {i:?} at {pct}%");
                 }
-                assert!(
-                    l.head_box(6, room).right() <= l.band.right(),
-                    "{i:?} at {pct}%"
-                );
+                assert!(l.head_box(6, room).right() <= l.band.right(), "{i:?} at {pct}%");
             }
         }
     }
@@ -1731,32 +1554,19 @@ mod tests {
             cal.today = Some((2026, 9, 3));
             let mut c = Canvas::new(500, 500);
             c.fill_rect(c.bounds(), cs.button_face);
-            let p = Paint {
-                text: u,
-                ..classic_paint(cs, 1)
-            };
+            let p = Paint { text: u, ..classic_paint(cs, 1) };
             draw(&mut c, &text, &p, &cal, &l, false, None, px);
             assert_eq!(c.get(frame.x, frame.y), cs.button_shadow.argb());
             assert_eq!(c.get(frame.x + 1, frame.y + 1), cs.button_dk_shadow.argb());
-            assert_eq!(
-                c.get(l.inner.x + 1, l.band.bottom() - 1),
-                cs.button_shadow.argb()
-            );
+            assert_eq!(c.get(l.inner.x + 1, l.band.bottom() - 1), cs.button_shadow.argb());
             assert_eq!(c.get(l.inner.x + 1, l.band.bottom()), cs.window.argb());
             let b = l.number_box(cal.cell_of(24), text.measure("24", false, px));
             assert_eq!(b.height, u.len(LINE_H), "{pct}%");
             assert_eq!(c.get(b.x, b.y), cs.hilight.argb(), "{pct}%");
-            assert_eq!(
-                c.get(b.right() - 1, b.bottom() - 1),
-                cs.hilight.argb(),
-                "{pct}%"
-            );
+            assert_eq!(c.get(b.right() - 1, b.bottom() - 1), cs.hilight.argb(), "{pct}%");
             assert_eq!(c.get(b.x, b.bottom()), cs.window.argb(), "{pct}%");
             let cell = l.cell(cal.cell_of(24));
-            assert_eq!(
-                hit(&cal, &l, cell.x + 2, cell.bottom() - 1),
-                Some(Hit::Day(24))
-            );
+            assert_eq!(hit(&cal, &l, cell.x + 2, cell.bottom() - 1), Some(Hit::Day(24)));
         }
     }
 
@@ -1765,20 +1575,14 @@ mod tests {
         let u = crate::theme::TextUnits::new(22, 11);
         let cm = ControlMetrics::CLASSIC.grown(u);
         let lay = popup_layout(&cm, false);
-        assert_eq!(
-            popup_size(&cm, false),
-            (2 * W + 12, 2 * 16 + 2 * H + 16 + 2 * (32 + 4))
-        );
+        assert_eq!(popup_size(&cm, false), (2 * W + 12, 2 * 16 + 2 * H + 16 + 2 * (32 + 4)));
         assert_eq!(lay.date, Rect::new(6, 6, 2 * W, 32));
         assert_eq!(lay.prev, Rect::new(6, 42, 32, 32));
         assert_eq!(lay.next, Rect::new(6 + 2 * W - 32, 42, 32, 32));
         assert_eq!(lay.title, Rect::new(38, 42, 2 * W - 64, 32));
         assert_eq!(lay.grid.frame, Rect::new(6, 78, 2 * W, 2 * H));
         assert_eq!(lay.settings.height, 32);
-        assert_eq!(
-            popup_hit(&cm, &bare(), lay.next.x + 2, lay.next.y + 30),
-            PopupHit::Next
-        );
+        assert_eq!(popup_hit(&cm, &bare(), lay.next.x + 2, lay.next.y + 30), PopupHit::Next);
     }
 
     #[test]
@@ -1786,21 +1590,12 @@ mod tests {
         let cm = ControlMetrics::CLASSIC;
         let lay = popup_layout(&cm, false);
         assert_eq!(popup_size(&cm, false), (174, 202));
-        assert_eq!(
-            popup_hit(&cm, &bare(), lay.prev.x + 2, lay.prev.y + 2),
-            PopupHit::Prev
-        );
-        assert_eq!(
-            popup_hit(&cm, &bare(), lay.next.x + 2, lay.next.y + 2),
-            PopupHit::Next
-        );
+        assert_eq!(popup_hit(&cm, &bare(), lay.prev.x + 2, lay.prev.y + 2), PopupHit::Prev);
+        assert_eq!(popup_hit(&cm, &bare(), lay.next.x + 2, lay.next.y + 2), PopupHit::Next);
         let title = (lay.title.x + lay.title.width / 2, lay.title.y + 2);
         assert_eq!(popup_hit(&cm, &bare(), title.0, title.1), PopupHit::Panel);
         // Inside an 8 px border everything moves 6 px in.
-        let glass = ControlMetrics {
-            flyout_border: 8,
-            ..cm
-        };
+        let glass = ControlMetrics { flyout_border: 8, ..cm };
         assert_eq!(popup_size(&glass, false), (186, 214));
         assert_eq!(popup_layout(&glass, false).prev, Rect::new(12, 32, 16, 16));
         assert_eq!(popup_hit(&glass, &bare(), 13, 33), PopupHit::Prev);
@@ -1828,11 +1623,7 @@ mod tests {
         let bare = draw_popup(&glass, &text, &cal, PopupHit::Panel);
         cal.now = Some((0, 0, 0));
         let ticking = draw_popup(&glass, &text, &cal, PopupHit::Panel);
-        assert_eq!(
-            bare.get(mid.0, mid.1),
-            bare.get(mid.0, mid.1 - 20),
-            "no clock without a time"
-        );
+        assert_eq!(bare.get(mid.0, mid.1), bare.get(mid.0, mid.1 - 20), "no clock without a time");
         assert_ne!(
             ticking.get(mid.0, mid.1),
             bare.get(mid.0, mid.1),
@@ -1840,10 +1631,7 @@ mod tests {
         );
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 327, 202)));
         popup_access(&cal, &cm, &text, 11, &mut tree, crate::access::ROOT);
-        assert!(
-            tree.nodes().any(|(_, n)| n.label() == Some("Clock")),
-            "the clock is named"
-        );
+        assert!(tree.nodes().any(|(_, n)| n.label() == Some("Clock")), "the clock is named");
     }
 
     #[test]
@@ -1862,17 +1650,10 @@ mod tests {
         assert!(!inked.is_empty(), "the time is written");
         assert_eq!(inked.intersect(&row), inked, "inside its row");
         let w = text.measure("14:05", false, TIME_PX);
-        assert!(
-            inked.width <= w && inked.width >= w * 3 / 4,
-            "{inked:?} for {w} px of text"
-        );
+        assert!(inked.width <= w && inked.width >= w * 3 / 4, "{inked:?} for {w} px of text");
         let (left, right) = (inked.x - row.x, row.right() - inked.right());
         assert!((left - right).abs() <= 2, "centred: {left} and {right}");
-        assert!(
-            inked.height >= 12,
-            "a size up from the title: {} rows",
-            inked.height
-        );
+        assert!(inked.height >= 12, "a size up from the title: {} rows", inked.height);
         let ink = glass.colors.button_text.argb();
         assert!(
             timed.pixels.iter().filter(|&&px| px == ink).count()
@@ -1880,14 +1661,7 @@ mod tests {
             "in the title's ink"
         );
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 327, 202)));
-        popup_access(
-            &cal,
-            &glass.controls(),
-            &text,
-            11,
-            &mut tree,
-            crate::access::ROOT,
-        );
+        popup_access(&cal, &glass.controls(), &text, 11, &mut tree, crate::access::ROOT);
         assert!(tree.find(Role::Label, "14:05").is_some());
     }
 
@@ -1901,16 +1675,10 @@ mod tests {
         assert_eq!((grid.width, grid.height), (2 * W, 2 * H));
         let clock = lay.clock.unwrap();
         assert_eq!(clock, Rect::new(grid.right() + 24, grid.y, 259, 259));
-        assert_eq!(
-            lay.time,
-            Some(Rect::new(clock.x, grid.bottom() + 4, 259, 48))
-        );
+        assert_eq!(lay.time, Some(Rect::new(clock.x, grid.bottom() + 4, 259, 48)));
         assert_eq!(
             popup_size(&cm, false),
-            (
-                2 * W + 24 + 259 + 24,
-                2 * 16 + 2 * H + 48 + 4 + 28 + 2 * (32 + 4)
-            )
+            (2 * W + 24 + 259 + 24, 2 * 16 + 2 * H + 48 + 4 + 28 + 2 * (32 + 4))
         );
         let text = TextRenderer::load(&FontConfig::default());
         let mut cal = Calendar::new(2026, 10, None, 0);
@@ -1919,10 +1687,7 @@ mod tests {
         let c = draw_popup(&glass, &text, &cal, PopupHit::Panel);
         let m = crate::flyout::margin(&glass);
         let (w, h) = popup_size(&cm, false);
-        assert_eq!(
-            (c.width as i32, c.height as i32),
-            (w + m.left + m.right, h + m.top + m.bottom)
-        );
+        assert_eq!((c.width as i32, c.height as i32), (w + m.left + m.right, h + m.top + m.bottom));
         let mut small = Calendar::new(2026, 10, None, 0);
         small.time = cal.time.clone();
         let g100 = crate::interfaces::theme_for(Interface::Glass);
@@ -1934,10 +1699,7 @@ mod tests {
             a.differing_rect(&b).height
         };
         let (at_100, at_200) = (ink_h(&g100, &small), ink_h(&glass, &small));
-        assert!(
-            at_100 > 0 && at_200 >= 2 * at_100 - 2,
-            "{at_200} rows at 200%, {at_100} at 100%"
-        );
+        assert!(at_100 > 0 && at_200 >= 2 * at_100 - 2, "{at_200} rows at 200%, {at_100} at 100%");
     }
 
     #[test]
@@ -1949,9 +1711,8 @@ mod tests {
         let mut got = Vec::new();
         for pct in [150, 200] {
             for s in [1, 2] {
-                let theme = crate::interfaces::theme_for(Interface::Glass)
-                    .with_text_size(pct)
-                    .scaled(s);
+                let theme =
+                    crate::interfaces::theme_for(Interface::Glass).with_text_size(pct).scaled(s);
                 let cm = theme.controls();
                 let (w, h) = size(&cm);
                 let lay = layout(Rect::new(0, 0, w, h), &cm);
@@ -1965,9 +1726,8 @@ mod tests {
                 let plain = grid(&cal);
                 cal.today = Some((2026, 11, 30));
                 let boxed = grid(&cal);
-                let number = lay
-                    .number_box(cal.cell_of(30), text.measure("30", false, px) / s)
-                    .scaled(s);
+                let number =
+                    lay.number_box(cal.cell_of(30), text.measure("30", false, px) / s).scaled(s);
                 let ink = plain.differing_rect(&boxed);
                 assert!(
                     ink.y < number.y && ink.bottom() > number.bottom(),
@@ -1984,10 +1744,7 @@ mod tests {
         use crate::interface::Interface;
         let glass = crate::interfaces::theme_for(Interface::Glass);
         let m = crate::flyout::margin(&glass);
-        assert_eq!(
-            popup_clock(&glass),
-            Some(Rect::new(m.left + 186, m.top + 52, 129, 129))
-        );
+        assert_eq!(popup_clock(&glass), Some(Rect::new(m.left + 186, m.top + 52, 129, 129)));
         assert_eq!(popup_clock(&Theme::default()), None);
         let text = TextRenderer::load(&FontConfig::default());
         for s in [1, 2] {
@@ -2075,21 +1832,13 @@ mod tests {
         );
         let undated = draw_popup(&theme, &text, &bare(), PopupHit::Panel);
         let date = plain.differing_rect(&undated);
-        assert!(
-            lay.date.contains(date.x, date.y),
-            "the date line draws in its row"
-        );
+        assert!(lay.date.contains(date.x, date.y), "the date line draws in its row");
         let mut tree = Tree::new(access::node(Role::Window, Rect::new(0, 0, 174, 202)));
         popup_access(&cal, &cm, &text, 11, &mut tree, crate::access::ROOT);
         let link = tree.find(Role::Link, &settings()).expect("the link's node");
+        assert!(tree.get(link).unwrap().supports_action(accesskit::Action::Click));
         assert!(
-            tree.get(link)
-                .unwrap()
-                .supports_action(accesskit::Action::Click)
-        );
-        assert!(
-            tree.find(Role::Label, "Thursday, November 26, 2026")
-                .is_some(),
+            tree.find(Role::Label, "Thursday, November 26, 2026").is_some(),
             "the date line reads"
         );
     }

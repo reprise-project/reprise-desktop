@@ -18,13 +18,7 @@ pub fn group<'a>(text: &'a str, header: &str) -> Group<'a> {
 
 /// `None` when `header` or a key in its group appears more than once.
 pub fn sole_group<'a>(text: &'a str, header: &str) -> Option<Group<'a>> {
-    if text
-        .lines()
-        .filter_map(header_line)
-        .filter(|h| *h == header)
-        .count()
-        > 1
-    {
+    if text.lines().filter_map(header_line).filter(|h| *h == header).count() > 1 {
         return None;
     }
     let mut kv = Group::new();
@@ -70,10 +64,7 @@ fn header_line(line: &str) -> Option<&str> {
         return None;
     }
     let end = line.find(']')? + 1;
-    line[end..]
-        .bytes()
-        .all(|b| b == b' ' || b == b'\t')
-        .then(|| &line[..end])
+    line[end..].bytes().all(|b| b == b' ' || b == b'\t').then(|| &line[..end])
 }
 
 fn trim_ascii(s: &str) -> &str {
@@ -132,10 +123,7 @@ mod tests {
         assert_eq!(group(text, "[A]")["Exec"], "three");
         assert_eq!(groups(text)["[A]"]["Exec"], "three");
         assert_eq!(group("[A]\nExec=a\nExec\u{a0}=b\n", "[A]")["Exec"], "a");
-        assert_eq!(
-            group("[A]\nExec=a\n\u{3000}[x]=y\nExec=b\n", "[A]")["Exec"],
-            "b"
-        );
+        assert_eq!(group("[A]\nExec=a\n\u{3000}[x]=y\nExec=b\n", "[A]")["Exec"], "b");
         assert_eq!(group("[A]\nExec=a\n [B] \t\nExec=b\n", "[A]")["Exec"], "a");
     }
 

@@ -212,10 +212,8 @@ mod tests {
 
     #[test]
     fn the_argv_has_no_external_ui_mode_and_the_environment_has_the_display_and_a11y_bus() {
-        let a: Vec<String> = argv(&req(), false)
-            .into_iter()
-            .map(|a| a.into_string().unwrap())
-            .collect();
+        let a: Vec<String> =
+            argv(&req(), false).into_iter().map(|a| a.into_string().unwrap()).collect();
         assert_eq!(
             a,
             [
@@ -238,9 +236,7 @@ mod tests {
         ]
         .map(|(k, v)| (OsString::from(k), OsString::from(v)));
         let a11y = "unix:path=/run/user/1000/at-spi/bus";
-        let kept: Vec<_> = env(vars.clone().into_iter(), Some(a11y))
-            .into_iter()
-            .collect();
+        let kept: Vec<_> = env(vars.clone().into_iter(), Some(a11y)).into_iter().collect();
         let want = [
             ("LANG", "C"),
             ("WAYLAND_DISPLAY", "wayland-1"),
@@ -250,19 +246,8 @@ mod tests {
         ]
         .map(|(k, v)| (OsString::from(k), OsString::from(v)));
         assert_eq!(kept, want);
-        let without: Vec<_> = env(vars.into_iter(), None)
-            .into_iter()
-            .map(|(k, _)| k)
-            .collect();
-        assert_eq!(
-            without,
-            [
-                "LANG",
-                "WAYLAND_DISPLAY",
-                "DISPLAY",
-                "DBUS_SESSION_BUS_ADDRESS"
-            ]
-        );
+        let without: Vec<_> = env(vars.into_iter(), None).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(without, ["LANG", "WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS"]);
     }
 
     #[test]
@@ -278,11 +263,7 @@ mod tests {
         assert!(r.feed(&out));
         let s = r.finish(&out).unwrap();
         assert_eq!(s.get("cookie"), Some("abc"));
-        assert_eq!(
-            s.0.len(),
-            1,
-            "the empty gateway is no secret, nothing past the end is read"
-        );
+        assert_eq!(s.0.len(), 1, "the empty gateway is no secret, nothing past the end is read");
     }
 
     #[test]
@@ -315,17 +296,10 @@ mod tests {
 
     fn run_script(d: &TestDir, body: &str) -> Result<Zeroizing<Vec<u8>>, Failed> {
         let script = d.script("auth-dialog", body);
-        let program = crate::vpn::testdir::trusting(&[], d.path())
-            .open(&script)
-            .unwrap();
+        let program = crate::vpn::testdir::trusting(&[], d.path()).open(&script).unwrap();
         let env = env(std::env::vars_os(), None);
         let a = argv(&req(), false);
-        zbus::block_on(run(
-            &program,
-            &a,
-            &env,
-            b"DATA_KEY=a\nDATA_VAL=b\n\nDONE\n\n",
-        ))
+        zbus::block_on(run(&program, &a, &env, b"DATA_KEY=a\nDATA_VAL=b\n\nDONE\n\n"))
     }
 
     #[test]

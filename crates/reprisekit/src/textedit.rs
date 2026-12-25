@@ -213,12 +213,7 @@ impl<P: Spot> Undo<P> {
                     Op::Insert { at, .. } | Op::Delete { at, .. } => (*at, *at),
                 });
                 self.next_id += 1;
-                self.done.push_back(Step {
-                    id: self.next_id - 1,
-                    ops: Vec::new(),
-                    caret,
-                    anchor,
-                });
+                self.done.push_back(Step { id: self.next_id - 1, ops: Vec::new(), caret, anchor });
                 self.done.back_mut().expect("just pushed")
             }
         };
@@ -352,11 +347,7 @@ pub mod words {
 
     /// The grapheme cluster boundary before `i`, so the caret never rests inside a cluster.
     pub fn prev_cluster(text: &str, i: usize) -> usize {
-        GraphemeCursor::new(i, text.len(), true)
-            .prev_boundary(text, 0)
-            .ok()
-            .flatten()
-            .unwrap_or(0)
+        GraphemeCursor::new(i, text.len(), true).prev_boundary(text, 0).ok().flatten().unwrap_or(0)
     }
 
     pub fn next_cluster(text: &str, i: usize) -> usize {
@@ -370,10 +361,7 @@ pub mod words {
     /// Whether `i` is a char boundary that no grapheme cluster straddles.
     pub fn is_cluster_boundary(text: &str, i: usize) -> bool {
         text.is_char_boundary(i)
-            && !matches!(
-                GraphemeCursor::new(i, text.len(), true).is_boundary(text, 0),
-                Ok(false)
-            )
+            && !matches!(GraphemeCursor::new(i, text.len(), true).is_boundary(text, 0), Ok(false))
     }
 
     /// `i` moved back to the start of the cluster it falls inside.
@@ -412,18 +400,12 @@ pub mod words {
 
     /// The cluster ending at `i`: its start and class.
     fn before(text: &str, i: usize) -> Option<(usize, Class)> {
-        text[..i]
-            .grapheme_indices(true)
-            .next_back()
-            .map(|(j, g)| (j, class(g)))
+        text[..i].grapheme_indices(true).next_back().map(|(j, g)| (j, class(g)))
     }
 
     /// The cluster starting at `i`: its end and class.
     fn after(text: &str, i: usize) -> Option<(usize, Class)> {
-        text[i..]
-            .graphemes(true)
-            .next()
-            .map(|g| (i + g.len(), class(g)))
+        text[i..].graphemes(true).next().map(|g| (i + g.len(), class(g)))
     }
 
     fn back_over(text: &str, mut i: usize, k: Class) -> usize {
@@ -612,11 +594,7 @@ impl Preedit {
         if text.is_empty() {
             return None;
         }
-        let at = |i: i32| {
-            usize::try_from(i)
-                .ok()
-                .filter(|&c| text.is_char_boundary(c))
-        };
+        let at = |i: i32| usize::try_from(i).ok().filter(|&c| text.is_char_boundary(c));
         let cursor = at(begin).map(|b| at(end).filter(|&e| e >= b).unwrap_or(b));
         Some(Preedit { text, cursor })
     }
@@ -664,11 +642,7 @@ impl Surrounding {
         let cursor = words::cluster_floor(text, cursor);
         let anchor = words::cluster_floor(text, anchor);
         let (lo, hi) = (cursor.min(anchor), cursor.max(anchor));
-        let anchor = if hi - lo <= SURROUNDING_MAX {
-            anchor
-        } else {
-            cursor
-        };
+        let anchor = if hi - lo <= SURROUNDING_MAX { anchor } else { cursor };
         let (lo, hi) = (cursor.min(anchor), cursor.max(anchor));
         // The room past the selection goes half to each side; a side short of text gives the rest to the other.
         let spare = SURROUNDING_MAX - (hi - lo);
@@ -753,10 +727,7 @@ impl TextEdit {
         if whole {
             return ed;
         }
-        let stem = std::path::Path::new(name)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or(name);
+        let stem = std::path::Path::new(name).file_stem().and_then(|s| s.to_str()).unwrap_or(name);
         if !stem.is_empty() && stem.len() < name.len() {
             ed.set_selection(0, stem.len());
         }
@@ -1091,9 +1062,7 @@ impl TextEdit {
             }
             EditKey::DeleteSurrounding { before, after } => {
                 let sel = self.selection();
-                let from = self
-                    .text
-                    .floor_char_boundary(sel.start.saturating_sub(before));
+                let from = self.text.floor_char_boundary(sel.start.saturating_sub(before));
                 let to = self
                     .text
                     .ceil_char_boundary(sel.end.saturating_add(after).min(self.text.len()));
@@ -1111,11 +1080,7 @@ impl TextEdit {
             Took::Edited
         } else {
             self.undo.last = Edit::None;
-            if (self.caret, self.anchor) != (caret, anchor) {
-                Took::Moved
-            } else {
-                Took::Same
-            }
+            if (self.caret, self.anchor) != (caret, anchor) { Took::Moved } else { Took::Same }
         }
     }
 
@@ -1223,10 +1188,7 @@ impl TextEdit {
         let (lead, trail) = match line {
             DropLine::Paths(p) if !p.is_empty() => {
                 let apart = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
-                (
-                    apart(self.text[..at].chars().next_back()),
-                    apart(self.text[at..].chars().next()),
-                )
+                (apart(self.text[..at].chars().next_back()), apart(self.text[at..].chars().next()))
             }
             _ => (false, false),
         };
@@ -1260,14 +1222,8 @@ impl TextEdit {
     fn replace(&mut self, range: std::ops::Range<usize>, s: &str) {
         if !self.secret {
             let at = range.start;
-            self.undo.record(Op::Delete {
-                at,
-                text: self.text[range.clone()].to_string(),
-            });
-            self.undo.record(Op::Insert {
-                at,
-                text: s.to_string(),
-            });
+            self.undo.record(Op::Delete { at, text: self.text[range.clone()].to_string() });
+            self.undo.record(Op::Insert { at, text: s.to_string() });
         }
         self.splice(range, s);
     }
@@ -1359,11 +1315,7 @@ pub mod keysym {
 pub fn key_for(sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>) -> Option<EditKey> {
     use keysym::*;
     let (select, word) = (shift, ctrl);
-    let lower = if (0x41..=0x5a).contains(&sym) {
-        sym + 0x20
-    } else {
-        sym
-    };
+    let lower = if (0x41..=0x5a).contains(&sym) { sym + 0x20 } else { sym };
     let special = match sym {
         BACKSPACE => Some(EditKey::Backspace { word }),
         INSERT | KP_INSERT => match (ctrl, shift) {
@@ -1535,10 +1487,7 @@ pub fn field_shown<'s>(
         true => 0,
         false => words::cluster_floor(s, first),
     };
-    let cut = crate::text::Cut {
-        text: s[from..].into(),
-        lang: text.lang_for(s),
-    };
+    let cut = crate::text::Cut { text: s[from..].into(), lang: text.lang_for(s) };
     (cut, from)
 }
 
@@ -1656,11 +1605,7 @@ mod tests {
         assert_eq!((&*shown.text, from), ("漢字", 3));
         assert_eq!(shown.lang, Some(crate::text::Lang::Ja));
         assert_eq!(r.pinned(shown.lang).measure(&shown.text, false, 11), 24);
-        assert_eq!(
-            field_index_at(&r, "の漢字", 3, 16, 11),
-            6,
-            "nearest a 12 px kanji"
-        );
+        assert_eq!(field_index_at(&r, "の漢字", 3, 16, 11), 6, "nearest a 12 px kanji");
     }
 
     #[test]
@@ -1676,12 +1621,7 @@ mod tests {
 
     #[test]
     fn a_field_press_places_extends_sweeps_and_takes_a_word() {
-        let click = |time| Click {
-            x: 10,
-            y: 10,
-            time,
-            double_ms: 500,
-        };
+        let click = |time| Click { x: 10, y: 10, time, double_ms: 500 };
         let mut e = TextEdit::new("alpha beta", true);
         let mut p = FieldPress::default();
         assert!(!p.motion(&mut e, 3), "nothing is held");
@@ -1713,10 +1653,7 @@ mod tests {
         let s = e.spot(r, r);
         assert!(!s.can_undo && !s.selected);
         e.key(EditKey::Backspace { word: false });
-        e.key(EditKey::Left {
-            select: true,
-            word: false,
-        });
+        e.key(EditKey::Left { select: true, word: false });
         let s = e.spot(r, r);
         assert!(s.can_undo && s.selected);
     }
@@ -1744,26 +1681,13 @@ mod tests {
         let text = format!("a{FAMILY}b");
         let mut e = TextEdit::new(text.clone(), false);
         e.key(EditKey::Home { select: false });
-        let right = EditKey::Right {
-            select: false,
-            word: false,
-        };
+        let right = EditKey::Right { select: false, word: false };
         e.key(right.clone());
         e.key(right);
         assert_eq!(e.caret(), 1 + FAMILY.len(), "past the family");
-        e.key(EditKey::Left {
-            select: true,
-            word: false,
-        });
-        assert_eq!(
-            e.selection(),
-            1..1 + FAMILY.len(),
-            "shift+Left selects it whole"
-        );
-        e.key(EditKey::Left {
-            select: false,
-            word: false,
-        });
+        e.key(EditKey::Left { select: true, word: false });
+        assert_eq!(e.selection(), 1..1 + FAMILY.len(), "shift+Left selects it whole");
+        e.key(EditKey::Left { select: false, word: false });
         e.key(EditKey::Delete { word: false });
         assert_eq!(e.text, "ab");
     }
@@ -1776,16 +1700,10 @@ mod tests {
             for at in (2..end).filter(|&i| text.is_char_boundary(i)) {
                 let mut e = TextEdit::new(text.clone(), false);
                 (e.caret, e.anchor) = (at, at);
-                e.key(EditKey::Left {
-                    select: false,
-                    word: false,
-                });
+                e.key(EditKey::Left { select: false, word: false });
                 assert_eq!(e.caret(), 1, "{seq} byte {at}: Left to its start");
                 (e.caret, e.anchor) = (at, at);
-                e.key(EditKey::Right {
-                    select: true,
-                    word: false,
-                });
+                e.key(EditKey::Right { select: true, word: false });
                 assert_eq!(e.caret(), end, "{seq} byte {at}: shift+Right to its end");
             }
         }
@@ -1817,10 +1735,9 @@ mod tests {
     #[test]
     fn words_stop_where_space_punctuation_and_letters_meet() {
         let t = "a.b c";
-        let rights: Vec<usize> = std::iter::successors(Some(0), |&i| {
-            Some(words::word_right(t, i)).filter(|&j| j != i)
-        })
-        .collect();
+        let rights: Vec<usize> =
+            std::iter::successors(Some(0), |&i| Some(words::word_right(t, i)).filter(|&j| j != i))
+                .collect();
         assert_eq!(rights, [0, 1, 2, 4, 5]);
         let lefts: Vec<usize> = std::iter::successors(Some(t.len()), |&i| {
             Some(words::word_left(t, i)).filter(|&j| j != i)
@@ -1849,11 +1766,7 @@ mod tests {
         assert_eq!(words::word_span_at(t, 3), 3..4, "the dot alone");
         assert_eq!(words::word_span_at(t, 5), 4..7);
         assert_eq!(words::word_span_at("a.b c", 2), 2..4, "b and its space");
-        assert_eq!(
-            words::word_span_at("e\u{301}x y", 1),
-            0..5,
-            "a combining mark stays"
-        );
+        assert_eq!(words::word_span_at("e\u{301}x y", 1), 0..5, "a combining mark stays");
     }
 
     #[test]
@@ -1862,10 +1775,7 @@ mod tests {
         assert!(TextEdit::rename("Reports.d", true).all_selected());
         assert!(TextEdit::rename("README", false).all_selected());
         assert!(TextEdit::rename(".bashrc", false).all_selected());
-        assert_eq!(
-            TextEdit::rename("a.tar.gz", false).selection(),
-            0.."a.tar".len()
-        );
+        assert_eq!(TextEdit::rename("a.tar.gz", false).selection(), 0.."a.tar".len());
     }
 
     fn e(text: &str) -> TextEdit {
@@ -1893,30 +1803,19 @@ mod tests {
             EditKey::Backspace { word: false },
             EditKey::Delete { word: true },
             EditKey::Undo,
-            EditKey::DeleteSurrounding {
-                before: 1,
-                after: 0,
-            },
+            EditKey::DeleteSurrounding { before: 1, after: 0 },
         ] {
             assert!(!t.key(k.clone()).changed(), "{k:?} is refused");
         }
         assert!(!t.paste("pasted", &[]));
         assert!(!t.drop_text(0, &DropLine::Text("dropped".into())));
         assert_eq!(t.text, "ab cde");
-        assert!(
-            t.key(EditKey::Left {
-                select: true,
-                word: true
-            }) == Took::Moved
-        );
+        assert!(t.key(EditKey::Left { select: true, word: true }) == Took::Moved);
         assert_eq!(t.selected_text(), "cde");
         assert!(!t.key(EditKey::Cut).changed(), "a cut keeps the text");
         assert_eq!(t.text, "ab cde");
         t.set_selected("new");
-        assert!(
-            t.is_read_only(),
-            "replacing the text keeps the field read-only"
-        );
+        assert!(t.is_read_only(), "replacing the text keeps the field read-only");
     }
 
     #[test]
@@ -1929,26 +1828,14 @@ mod tests {
         assert_eq!(t.text, "");
         assert!(!t.key(EditKey::Backspace { word: false }).changed());
         assert!(!t.key(EditKey::Delete { word: false }).changed());
-        assert!(
-            !t.key(EditKey::Left {
-                select: false,
-                word: false
-            })
-            .changed()
-        );
+        assert!(!t.key(EditKey::Left { select: false, word: false }).changed());
     }
 
     #[test]
     fn arrows_move_shift_extends_and_a_plain_arrow_collapses() {
         let mut t = e("abc");
-        t.key(EditKey::Left {
-            select: true,
-            word: false,
-        });
-        t.key(EditKey::Left {
-            select: true,
-            word: false,
-        });
+        t.key(EditKey::Left { select: true, word: false });
+        t.key(EditKey::Left { select: true, word: false });
         assert_eq!((t.caret, t.anchor), (1, 3));
         assert_eq!(t.selection(), 1..3);
         t.key(EditKey::Insert("X".into()));
@@ -1959,26 +1846,17 @@ mod tests {
         assert!(!t.has_selection());
         assert_eq!(t.caret, 2);
         t.key(EditKey::SelectAll);
-        t.key(EditKey::Left {
-            select: false,
-            word: false,
-        });
+        t.key(EditKey::Left { select: false, word: false });
         assert_eq!((t.caret, t.anchor), (0, 0));
         t.key(EditKey::SelectAll);
-        t.key(EditKey::Right {
-            select: false,
-            word: false,
-        });
+        t.key(EditKey::Right { select: false, word: false });
         assert_eq!((t.caret, t.anchor), (2, 2));
     }
 
     #[test]
     fn insert_and_delete_in_the_middle() {
         let mut t = e("ac");
-        t.key(EditKey::Left {
-            select: false,
-            word: false,
-        });
+        t.key(EditKey::Left { select: false, word: false });
         t.key(EditKey::Insert("b".into()));
         assert_eq!((t.text.as_str(), t.caret), ("abc", 2));
         t.key(EditKey::Delete { word: false });
@@ -1991,21 +1869,12 @@ mod tests {
     #[test]
     fn ctrl_moves_and_deletes_by_word() {
         let mut t = e("foo  bar baz");
-        t.key(EditKey::Left {
-            select: false,
-            word: true,
-        });
+        t.key(EditKey::Left { select: false, word: true });
         assert_eq!(t.caret, 9);
-        t.key(EditKey::Left {
-            select: true,
-            word: true,
-        });
+        t.key(EditKey::Left { select: true, word: true });
         assert_eq!(t.selection(), 5..9);
         t.key(EditKey::Home { select: false });
-        t.key(EditKey::Right {
-            select: false,
-            word: true,
-        });
+        t.key(EditKey::Right { select: false, word: true });
         assert_eq!(t.caret, 5);
         t.key(EditKey::Delete { word: true });
         assert_eq!(t.text, "foo  baz");
@@ -2034,21 +1903,14 @@ mod tests {
     fn a_pick_by_shift_or_the_pointer_is_offered_once_it_settles() {
         let mut t = e("hello world");
         t.place(0, false);
-        let right = EditKey::Right {
-            select: true,
-            word: false,
-        };
+        let right = EditKey::Right { select: true, word: false };
         t.key(right.clone());
         t.key(right);
         assert_eq!(t.settle_pick().as_deref(), Some("he"), "Shift let go");
         assert_eq!(t.settle_pick(), None, "offered once");
         t.place(6, false);
         t.place(11, true);
-        assert_eq!(
-            t.settle_pick().as_deref(),
-            Some("world"),
-            "the drag's release"
-        );
+        assert_eq!(t.settle_pick().as_deref(), Some("world"), "the drag's release");
         t.select_word_at(1);
         assert_eq!(t.settle_pick().as_deref(), Some("hello "), "a double click");
         t.key(EditKey::SelectAll);
@@ -2121,10 +1983,7 @@ mod tests {
         assert!(t.key(EditKey::Insert("ü".into())).edited());
         assert_eq!(t.text, "ééü");
         assert!(!t.paste("x", &[]));
-        t.key(EditKey::Left {
-            select: true,
-            word: false,
-        });
+        t.key(EditKey::Left { select: true, word: false });
         assert!(t.paste("xy", &[]), "a selected unit makes room for one");
         assert_eq!(t.text, "ééx");
     }
@@ -2133,37 +1992,14 @@ mod tests {
     fn a_paste_tells_when_the_limit_cut_it_short() {
         let mut t = e("");
         t.set_limit(Limit::Bytes(4));
-        let whole = Pasted {
-            edited: true,
-            cut: false,
-        };
-        assert_eq!(
-            t.paste_cut("ab\tc\nrest", &['/']),
-            whole,
-            "a tab and the next line drop"
-        );
-        assert_eq!(
-            t.paste_cut("de", &[]),
-            Pasted {
-                edited: true,
-                cut: true
-            }
-        );
+        let whole = Pasted { edited: true, cut: false };
+        assert_eq!(t.paste_cut("ab\tc\nrest", &['/']), whole, "a tab and the next line drop");
+        assert_eq!(t.paste_cut("de", &[]), Pasted { edited: true, cut: true });
         assert_eq!(t.text, "abcd");
-        assert_eq!(
-            t.paste_cut("f", &[]),
-            Pasted {
-                edited: false,
-                cut: true
-            }
-        );
+        assert_eq!(t.paste_cut("f", &[]), Pasted { edited: false, cut: true });
         let mut t = e("");
         t.set_limit(Limit::Bytes(2));
-        assert_eq!(
-            t.paste_cut("ab\t\t//", &['/']),
-            whole,
-            "only dropped chars past the cap"
-        );
+        assert_eq!(t.paste_cut("ab\t\t//", &['/']), whole, "only dropped chars past the cap");
         let mut t = e("");
         t.set_limit(Limit::Bytes(2));
         assert!(t.paste_cut("ab\tc", &[]).cut, "a kept char past the cap");
@@ -2179,10 +2015,7 @@ mod tests {
         assert!(!t.key(EditKey::Insert("b".into())).changed());
         assert!(!t.paste("more", &[]));
         assert_eq!(t.text.len(), MAX_LEN);
-        t.key(EditKey::Left {
-            select: true,
-            word: false,
-        });
+        t.key(EditKey::Left { select: true, word: false });
         assert!(t.key(EditKey::Insert("c".into())).edited());
         assert!(t.text.ends_with('c'));
     }
@@ -2229,17 +2062,9 @@ mod tests {
         t.set_selection(0, 4);
         assert_eq!(t.selected_text(), THUMB);
         t.set_selection(16, 4);
-        assert_eq!(
-            (t.anchor(), t.caret()),
-            (27, 0),
-            "anchor at the family's end"
-        );
+        assert_eq!((t.anchor(), t.caret()), (27, 0), "anchor at the family's end");
         t.set_selection(13, 13);
-        assert_eq!(
-            (t.anchor(), t.caret()),
-            (9, 9),
-            "a bare caret goes to the family's start"
-        );
+        assert_eq!((t.anchor(), t.caret()), (9, 9), "a bare caret goes to the family's start");
     }
 
     #[test]
@@ -2252,10 +2077,7 @@ mod tests {
         assert!(t.key(EditKey::Undo).edited());
         assert_eq!(t.text, "notepad");
         assert!(t.all_selected());
-        assert!(
-            !t.key(EditKey::Undo).changed(),
-            "one step back is all there is"
-        );
+        assert!(!t.key(EditKey::Undo).changed(), "one step back is all there is");
         assert!(t.can_redo());
         assert!(t.key(EditKey::Redo).edited());
         assert_eq!((t.text.as_str(), t.caret, t.anchor), ("cal", 3, 3));
@@ -2389,10 +2211,7 @@ mod tests {
         for i in 0..UNDO_STEPS + 5 {
             u.checkpoint(Edit::None, i, i);
             doc.push('x');
-            u.record(Op::Insert {
-                at: i,
-                text: "x".into(),
-            });
+            u.record(Op::Insert { at: i, text: "x".into() });
         }
         assert_eq!(u.held(), (UNDO_STEPS, UNDO_STEPS));
         while u.undo(&mut doc).is_some() {}
@@ -2402,16 +2221,9 @@ mod tests {
         let big = "y".repeat(UNDO_BYTES / 2 + 1);
         for at in [0, big.len()] {
             u.checkpoint(Edit::None, at, at);
-            u.record(Op::Insert {
-                at,
-                text: big.clone(),
-            });
+            u.record(Op::Insert { at, text: big.clone() });
         }
-        assert_eq!(
-            u.held(),
-            (1, big.len()),
-            "over the byte bound the newest step stays"
-        );
+        assert_eq!(u.held(), (1, big.len()), "over the byte bound the newest step stays");
     }
 
     #[test]
@@ -2433,35 +2245,19 @@ mod tests {
     #[test]
     fn key_for_folds_the_modifiers_in() {
         use keysym::*;
-        assert_eq!(
-            key_for(0x61, true, false, Some("\u{1}")),
-            Some(EditKey::SelectAll)
-        );
+        assert_eq!(key_for(0x61, true, false, Some("\u{1}")), Some(EditKey::SelectAll));
         assert_eq!(key_for(0x41, true, true, None), Some(EditKey::SelectAll));
         assert_eq!(key_for(0x7a, true, false, None), Some(EditKey::Undo));
         assert_eq!(key_for(0x79, true, false, None), Some(EditKey::Redo));
         assert_eq!(key_for(0x5a, true, true, None), Some(EditKey::Redo));
         assert_eq!(
             key_for(LEFT, true, true, None),
-            Some(EditKey::Left {
-                select: true,
-                word: true
-            })
+            Some(EditKey::Left { select: true, word: true })
         );
-        assert_eq!(
-            key_for(KP_END, false, false, None),
-            Some(EditKey::End { select: false })
-        );
-        assert_eq!(
-            key_for(0x61, false, false, Some("a")),
-            Some(EditKey::Insert("a".into()))
-        );
+        assert_eq!(key_for(KP_END, false, false, None), Some(EditKey::End { select: false }));
+        assert_eq!(key_for(0x61, false, false, Some("a")), Some(EditKey::Insert("a".into())));
         assert_eq!(key_for(RETURN, false, false, Some("\r")), None);
-        assert_eq!(
-            key_for(0x62, true, false, Some("b")),
-            None,
-            "Ctrl+B is nothing"
-        );
+        assert_eq!(key_for(0x62, true, false, Some("b")), None, "Ctrl+B is nothing");
         assert_eq!(key_for(F10, false, false, None), None);
         for sym in [INSERT, KP_INSERT] {
             assert_eq!(key_for(sym, false, true, None), Some(EditKey::Paste));
@@ -2533,25 +2329,11 @@ mod tests {
         let px = crate::theme::Theme::default().fonts.size_px;
         for seq in ["\u{1F44D}\u{1F3FD}", FAMILY, "\u{1F1ED}\u{1F1FA}"] {
             let s = format!("a{seq}b");
-            let (start, end) = (
-                text.measure("a", false, px),
-                text.measure(&s[..1 + seq.len()], false, px),
-            );
-            assert_eq!(
-                index_at(&text, &s, start + 1, px),
-                1,
-                "{seq}: its left half"
-            );
-            assert_eq!(
-                index_at(&text, &s, end - 1, px),
-                1 + seq.len(),
-                "{seq}: its right half"
-            );
-            assert_eq!(
-                index_at(&text, &s, end, px),
-                1 + seq.len(),
-                "{seq}: its right edge"
-            );
+            let (start, end) =
+                (text.measure("a", false, px), text.measure(&s[..1 + seq.len()], false, px));
+            assert_eq!(index_at(&text, &s, start + 1, px), 1, "{seq}: its left half");
+            assert_eq!(index_at(&text, &s, end - 1, px), 1 + seq.len(), "{seq}: its right half");
+            assert_eq!(index_at(&text, &s, end, px), 1 + seq.len(), "{seq}: its right edge");
         }
     }
 
@@ -2559,39 +2341,15 @@ mod tests {
     fn delete_surrounding_takes_bytes_around_the_selection_and_keeps_it() {
         let mut t = e("ni hao ma");
         t.set_selection(3, 6);
-        assert!(
-            t.key(EditKey::DeleteSurrounding {
-                before: 3,
-                after: 1
-            })
-            .edited()
-        );
+        assert!(t.key(EditKey::DeleteSurrounding { before: 3, after: 1 }).edited());
         assert_eq!(t.text, "haoma");
         assert_eq!(t.selected_text(), "hao");
         let mut t = e("ab");
-        assert!(
-            t.key(EditKey::DeleteSurrounding {
-                before: 9,
-                after: 9
-            })
-            .edited()
-        );
+        assert!(t.key(EditKey::DeleteSurrounding { before: 9, after: 9 }).edited());
         assert_eq!((t.text.as_str(), t.caret()), ("", 0));
-        assert!(
-            !t.key(EditKey::DeleteSurrounding {
-                before: 1,
-                after: 0
-            })
-            .changed()
-        );
+        assert!(!t.key(EditKey::DeleteSurrounding { before: 1, after: 0 }).changed());
         let mut t = e("a你");
-        assert!(
-            t.key(EditKey::DeleteSurrounding {
-                before: 1,
-                after: 0
-            })
-            .edited()
-        );
+        assert!(t.key(EditKey::DeleteSurrounding { before: 1, after: 0 }).edited());
         assert_eq!(t.text, "a");
     }
 
@@ -2664,15 +2422,9 @@ mod tests {
     #[test]
     fn steps_whole_utf8_chars() {
         let mut t = e("aé");
-        t.key(EditKey::Left {
-            select: false,
-            word: false,
-        });
+        t.key(EditKey::Left { select: false, word: false });
         assert_eq!(t.caret, 1);
-        t.key(EditKey::Right {
-            select: true,
-            word: false,
-        });
+        t.key(EditKey::Right { select: true, word: false });
         assert_eq!(t.selection(), 1..3);
         t.key(EditKey::Backspace { word: false });
         assert_eq!(t.text, "a");
@@ -2693,11 +2445,7 @@ mod tests {
         assert_eq!(step(end, w - 2), None, "the end is in view");
         assert_eq!(drag_scroll(&text, "ab", 0, w, 8, w - 2, px), None);
         let e = "aé";
-        assert_eq!(
-            drag_scroll(&text, e, e.len(), 0, 8, 0, px),
-            Some(1),
-            "back a whole char"
-        );
+        assert_eq!(drag_scroll(&text, e, e.len(), 0, 8, 0, px), Some(1), "back a whole char");
     }
 
     #[test]
@@ -2713,11 +2461,7 @@ mod tests {
         );
         let first = first_visible_at(&text, s, 15, w, px, 0);
         assert!(text.measure(&s[first..15], false, px) <= w && first > 0);
-        assert_eq!(
-            first_visible_at(&text, s, 12, w, px, 10),
-            10,
-            "an index in view leaves it"
-        );
+        assert_eq!(first_visible_at(&text, s, 12, w, px, 10), 10, "an index in view leaves it");
         let caret = e("0123456789abcdefghij");
         assert_eq!(
             edit_first_visible(&text, &caret, w, px, 0),
@@ -2734,10 +2478,7 @@ mod tests {
         let s = format!("é{FAMILY}e\u{301}\u{1F1ED}\u{1F1FA}b");
         for first in 0..s.len() + 3 {
             let (shown, from) = field_shown(&text, &s, first);
-            assert_eq!(
-                (from, &*shown.text),
-                (words::cluster_floor(&s, first), &s[from..])
-            );
+            assert_eq!((from, &*shown.text), (words::cluster_floor(&s, first), &s[from..]));
             drag_scroll(&text, &s, first, 0, 8, 100, px);
             field_index_at(&text, &s, first, 5, px);
         }
@@ -2750,11 +2491,7 @@ mod tests {
         let px = crate::theme::Theme::default().fonts.size_px;
         let three = FAMILY.repeat(3);
         let room = 4 * text.measure(FAMILY, false, px);
-        assert_eq!(
-            first_visible_at(&text, &three, three.len(), room, px, 0),
-            0,
-            "all three fit"
-        );
+        assert_eq!(first_visible_at(&text, &three, three.len(), room, px, 0), 0, "all three fit");
         for s in ["\u{1F1ED}\u{1F1FA}".repeat(9), "e\u{301}".repeat(9)] {
             for (w, at) in (0..60).flat_map(|w| (0..=s.len()).map(move |at| (w, at))) {
                 let first = first_visible_at(&text, &s, at, w, px, s.len() / 2);
@@ -2789,31 +2526,11 @@ mod tests {
     #[test]
     fn dropped_paths_get_a_space_from_the_text_they_touch() {
         let sel = "'/tmp/a b'".to_string();
-        assert_eq!(
-            drop_paths("cat", 3),
-            ("cat '/tmp/a b'".into(), sel.clone()),
-            "at the end"
-        );
-        assert_eq!(
-            drop_paths("cat", 0),
-            ("'/tmp/a b' cat".into(), sel.clone()),
-            "at the start"
-        );
-        assert_eq!(
-            drop_paths("ab", 1),
-            ("a '/tmp/a b' b".into(), sel.clone()),
-            "mid-word"
-        );
-        assert_eq!(
-            drop_paths("", 0),
-            (sel.clone(), sel.clone()),
-            "an empty field"
-        );
-        assert_eq!(
-            drop_paths("a  b", 2),
-            ("a '/tmp/a b' b".into(), sel),
-            "between spaces"
-        );
+        assert_eq!(drop_paths("cat", 3), ("cat '/tmp/a b'".into(), sel.clone()), "at the end");
+        assert_eq!(drop_paths("cat", 0), ("'/tmp/a b' cat".into(), sel.clone()), "at the start");
+        assert_eq!(drop_paths("ab", 1), ("a '/tmp/a b' b".into(), sel.clone()), "mid-word");
+        assert_eq!(drop_paths("", 0), (sel.clone(), sel.clone()), "an empty field");
+        assert_eq!(drop_paths("a  b", 2), ("a '/tmp/a b' b".into(), sel), "between spaces");
     }
 
     #[test]

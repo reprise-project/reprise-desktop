@@ -10,9 +10,8 @@ use reprisekit::theme::{Color, FontConfig};
 use std::cell::RefCell;
 use std::cmp::Ordering;
 
-pub const SIZES: [u32; 18] = [
-    8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72, 96, 144, 200, 300,
-];
+pub const SIZES: [u32; 18] =
+    [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72, 96, 144, 200, 300];
 
 /// The largest size the toolbar's Size field takes: a headline on a camera's picture.
 pub const MAX_SIZE: u32 = 999;
@@ -107,10 +106,7 @@ impl TextBox {
 
     fn load_renderer(&self) {
         let mut slot = self.renderer.borrow_mut();
-        if slot
-            .as_ref()
-            .is_none_or(|(fam, _)| *fam != self.font.family)
-        {
+        if slot.as_ref().is_none_or(|(fam, _)| *fam != self.font.family) {
             let r = TextRenderer::load(&FontConfig {
                 family: vec![self.font.family.clone()],
                 size_px: self.font.px,
@@ -151,12 +147,7 @@ impl TextBox {
         }
         self.composed = preedit.map(|p| {
             let (edit, run, caret_shows) = self.edit.compose(p);
-            Composed {
-                preedit: p.clone(),
-                edit,
-                run,
-                caret_shows,
-            }
+            Composed { preedit: p.clone(), edit, run, caret_shows }
         });
         true
     }
@@ -271,9 +262,7 @@ impl TextBox {
             let lay = Self::laid(r, &m, edit, w);
             let shown = ((h.max(1) + lh - 1) / lh) as usize;
             for i in 0..shown.min(lay.total) {
-                let multiedit::Row {
-                    line, start, end, ..
-                } = edit.row(r, &m, lay.wrap, i);
+                let multiedit::Row { line, start, end, .. } = edit.row(r, &m, lay.wrap, i);
                 let rect = Rect::new(0, i as i32 * lh, w, lh);
                 let text = &lines[line][start..end];
                 let r = multiedit::line_text(r, &lines[line]);
@@ -313,9 +302,7 @@ impl TextBox {
         self.with_renderer(|r| {
             let wrap = Self::laid(r, &m, edit, w).wrap;
             let row = edit.row_of(r, &m, wrap, pos);
-            let multiedit::Row {
-                line, start, end, ..
-            } = edit.row(r, &m, wrap, row);
+            let multiedit::Row { line, start, end, .. } = edit.row(r, &m, wrap, row);
             let col = pos.col.clamp(start, lines[line].len());
             let rt = multiedit::line_text(r, &lines[line]);
             let hook = rt.hook_room(&lines[line][start..end], bold, px, w);

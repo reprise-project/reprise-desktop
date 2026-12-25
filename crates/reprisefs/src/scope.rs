@@ -14,14 +14,10 @@ use std::time::Duration;
 /// With its path: a bare name is looked up along `PATH`, whose first folder may be in a home that
 /// does not answer.
 static SYSTEMD_RUN: LazyLock<&str> = LazyLock::new(|| {
-    [
-        "/usr/bin/systemd-run",
-        "/bin/systemd-run",
-        "/usr/local/bin/systemd-run",
-    ]
-    .into_iter()
-    .find(|p| Path::new(p).is_file())
-    .unwrap_or("systemd-run")
+    ["/usr/bin/systemd-run", "/bin/systemd-run", "/usr/local/bin/systemd-run"]
+        .into_iter()
+        .find(|p| Path::new(p).is_file())
+        .unwrap_or("systemd-run")
 });
 
 /// A `systemctl` pattern for every app scope.
@@ -217,9 +213,9 @@ fn fd_named(name: &[u8]) -> Option<RawFd> {
     if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
         return None;
     }
-    digits.iter().try_fold(0 as RawFd, |n, &d| {
-        n.checked_mul(10)?.checked_add(RawFd::from(d - b'0'))
-    })
+    digits
+        .iter()
+        .try_fold(0 as RawFd, |n, &d| n.checked_mul(10)?.checked_add(RawFd::from(d - b'0')))
 }
 
 /// False for std's exec-error channel, which must stay open until the exec.
@@ -243,14 +239,7 @@ fn exec_closes(fd: RawFd) -> bool {
 /// Closes fds `lo` to `hi`; false where the kernel has no `close_range` (ENOSYS, EINVAL).
 fn close_range(lo: RawFd, hi: RawFd) -> bool {
     // SAFETY: close_range takes two fd numbers and flags; closed numbers in the range are skipped.
-    unsafe {
-        libc::syscall(
-            libc::SYS_close_range,
-            lo as libc::c_uint,
-            hi as libc::c_uint,
-            0,
-        ) == 0
-    }
+    unsafe { libc::syscall(libc::SYS_close_range, lo as libc::c_uint, hi as libc::c_uint, 0) == 0 }
 }
 
 fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
@@ -276,11 +265,8 @@ fn adopt(pid: u32, unit: &str) -> zbus::Result<()> {
         .member("JobRemoved")
         .arg(2, unit)
         .build()?;
-    let removed = reprisebus::wait(zbus::MessageStream::for_match_rule(
-        rule,
-        &conn,
-        NonZeroUsize::new(4),
-    ))?;
+    let removed =
+        reprisebus::wait(zbus::MessageStream::for_match_rule(rule, &conn, NonZeroUsize::new(4)))?;
     let aux: Vec<(&str, Vec<(&str, zbus::Variant)>)> = Vec::new();
     let job: zbus::OwnedObjectPath = reprisebus::wait(conn.call_method(
         Some("org.freedesktop.systemd1"),
@@ -379,10 +365,7 @@ fn unit_suffix() -> String {
 }
 
 fn monotonic_us() -> u64 {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: clock_gettime writes only the timespec it is given.
     unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
     (ts.tv_sec as u64) * 1_000_000 + (ts.tv_nsec as u64) / 1_000
@@ -409,10 +392,7 @@ fn user_manager_running() -> bool {
 fn session_kept() -> bool {
     use reprisebus::logind;
     let (own, user) = (logind::own_cgroup(), logind::own_user_record());
-    keeps_session(
-        logind::session_of_cgroup(&own),
-        logind::display_of_user(&user),
-    )
+    keeps_session(logind::session_of_cgroup(&own), logind::display_of_user(&user))
 }
 
 fn keeps_session(own: Option<&str>, display: Option<&str>) -> bool {
@@ -438,11 +418,7 @@ mod tests {
         .unwrap();
         assert!(c.spawn().unwrap().wait().unwrap().success());
         let exe = rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(
-            exe,
-            std::env::current_exe().ok(),
-            "still this program when settled"
-        );
+        assert_eq!(exe, std::env::current_exe().ok(), "still this program when settled");
     }
 
     #[test]
@@ -465,11 +441,8 @@ mod tests {
         let mut c = std::process::Command::new("true");
         hold_with(&mut c, Duration::from_secs(5), move |_| {
             drop(file);
-            let mut poll = libc::pollfd {
-                fd: inotify.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            };
+            let mut poll =
+                libc::pollfd { fd: inotify.as_raw_fd(), events: libc::POLLIN, revents: 0 };
             // SAFETY: polls the one pollfd given.
             let _ = tx.send(unsafe { libc::poll(&mut poll, 1, 3000) } == 1);
         })
@@ -499,11 +472,7 @@ mod tests {
         .unwrap();
         let t = std::time::Instant::now();
         assert!(c.spawn().unwrap().wait().unwrap().success());
-        assert!(
-            t.elapsed() < Duration::from_secs(2),
-            "ran after {:?}",
-            t.elapsed()
-        );
+        assert!(t.elapsed() < Duration::from_secs(2), "ran after {:?}", t.elapsed());
     }
 
     #[test]
@@ -515,10 +484,7 @@ mod tests {
         );
         assert_eq!(
             scope_argv(
-                &"org.deskflow.deskflow.desktop"
-                    .parse::<DesktopId>()
-                    .unwrap()
-                    .app_id(),
+                &"org.deskflow.deskflow.desktop".parse::<DesktopId>().unwrap().app_id(),
                 "1a"
             )
             .unwrap(),
@@ -549,9 +515,7 @@ mod tests {
     #[test]
     fn in_scope_with_a_long_cyrillic_id_names_no_unit_longer_than_systemd_takes() {
         let argv = in_scope(&["true"], Some(&id(&"д".repeat(60))));
-        let unit = argv
-            .iter()
-            .find_map(|a| a.to_str()?.strip_prefix("--unit="));
+        let unit = argv.iter().find_map(|a| a.to_str()?.strip_prefix("--unit="));
         assert!(unit.is_none_or(|u| u.len() <= 249), "{argv:?}");
         assert_eq!(argv.last().map(|a| a.as_os_str()), Some(OsStr::new("true")));
     }
@@ -570,16 +534,10 @@ mod tests {
 
     #[test]
     fn the_program_of_a_scoped_launch_is_the_one_after_the_prefix() {
-        let scoped = [
-            scope_argv(&id("notepad"), "1a").unwrap(),
-            vec!["/usr/bin/notepad".into()],
-        ]
-        .concat();
+        let scoped =
+            [scope_argv(&id("notepad"), "1a").unwrap(), vec!["/usr/bin/notepad".into()]].concat();
         assert_eq!(program(&scoped), Some(OsStr::new("/usr/bin/notepad")));
-        assert_eq!(
-            program(&["notepad", "--", "a"]),
-            Some(OsStr::new("notepad"))
-        );
+        assert_eq!(program(&["notepad", "--", "a"]), Some(OsStr::new("notepad")));
         assert_eq!(program::<&str>(&[]), None);
     }
 
@@ -609,26 +567,11 @@ mod tests {
 
     #[test]
     fn an_app_scope_is_told_apart_from_another_apps_with_a_longer_id() {
-        assert!(is_app_scope(
-            "app-reprise-syncthing-1ax2.scope",
-            &id("syncthing")
-        ));
-        assert!(is_app_scope(
-            "app-reprise-run\\x2dme.sh-1a.scope",
-            &id("run-me.sh")
-        ));
-        assert!(!is_app_scope(
-            "app-reprise-syncthing\\x2dgtk-1ax2.scope",
-            &id("syncthing")
-        ));
-        assert!(!is_app_scope(
-            "app-reprise-syncthing-.scope",
-            &id("syncthing")
-        ));
-        assert!(!is_app_scope(
-            "app-reprise-syncthing-1ax2.service",
-            &id("syncthing")
-        ));
+        assert!(is_app_scope("app-reprise-syncthing-1ax2.scope", &id("syncthing")));
+        assert!(is_app_scope("app-reprise-run\\x2dme.sh-1a.scope", &id("run-me.sh")));
+        assert!(!is_app_scope("app-reprise-syncthing\\x2dgtk-1ax2.scope", &id("syncthing")));
+        assert!(!is_app_scope("app-reprise-syncthing-.scope", &id("syncthing")));
+        assert!(!is_app_scope("app-reprise-syncthing-1ax2.service", &id("syncthing")));
     }
 
     #[test]
@@ -666,22 +609,10 @@ mod tests {
     #[test]
     fn a_scope_names_the_session_it_was_launched_from_and_its_pattern_finds_only_that_sessions() {
         assert_eq!(suffix(Some("7"), 0x1a, 0x5, 0x23), "s7x1ax5x23");
-        let own = format!(
-            "{}.scope",
-            unit_name(&id("foot"), &suffix(Some("7"), 0x1a, 0x5, 0))
-        );
-        let escaped = format!(
-            "{}.scope",
-            unit_name(&id("a-s7x"), &suffix(Some("8"), 1, 2, 3))
-        );
-        let other = format!(
-            "{}.scope",
-            unit_name(&id("foot"), &suffix(Some("71"), 0x1a, 0x5, 0))
-        );
-        let sessionless = format!(
-            "{}.scope",
-            unit_name(&id("s7x"), &suffix(None, 0x1a, 0x5, 0))
-        );
+        let own = format!("{}.scope", unit_name(&id("foot"), &suffix(Some("7"), 0x1a, 0x5, 0)));
+        let escaped = format!("{}.scope", unit_name(&id("a-s7x"), &suffix(Some("8"), 1, 2, 3)));
+        let other = format!("{}.scope", unit_name(&id("foot"), &suffix(Some("71"), 0x1a, 0x5, 0)));
+        let sessionless = format!("{}.scope", unit_name(&id("s7x"), &suffix(None, 0x1a, 0x5, 0)));
         let pattern = session_pattern("7");
         assert!(glob(&pattern, &own), "{pattern} {own}");
         assert!(!glob(&pattern, &escaped), "{pattern} {escaped}");
@@ -696,21 +627,14 @@ mod tests {
         let cgroup = |unit: String| {
             format!("0::/user.slice/user-1000.slice/user@1000.service/app.slice/{unit}.scope\n")
         };
-        let polkit = cgroup(unit_name(
-            &id("reprise-polkit"),
-            &suffix(Some("7"), 0x1a, 0x5, 0),
-        ));
+        let polkit = cgroup(unit_name(&id("reprise-polkit"), &suffix(Some("7"), 0x1a, 0x5, 0)));
         assert_eq!(launch_session_of_cgroup(&polkit), Some("7"));
         let escaped = cgroup(unit_name(&id("a-s7x"), &suffix(Some("c2"), 1, 2, 3)));
         assert_eq!(launch_session_of_cgroup(&escaped), Some("c2"));
         let sessionless = cgroup(unit_name(&id("s7x"), &suffix(None, 0x1a, 0x5, 0)));
         assert_eq!(launch_session_of_cgroup(&sessionless), None);
         let foreign = cgroup("app-foot-s7x1ax5x0".into());
-        assert_eq!(
-            launch_session_of_cgroup(&foreign),
-            None,
-            "not a Reprise scope"
-        );
+        assert_eq!(launch_session_of_cgroup(&foreign), None, "not a Reprise scope");
         let tty = "0::/user.slice/user-1000.slice/session-7.scope\n";
         assert_eq!(launch_session_of_cgroup(tty), None);
     }
@@ -720,11 +644,7 @@ mod tests {
         assert_eq!(launch_session_of(Some("7")), Some("7"));
         assert_eq!(launch_session_of(Some("c2")), Some("c2"));
         assert_eq!(launch_session_of(Some("")), None);
-        assert_eq!(
-            launch_session_of(Some("7x")),
-            None,
-            "x ends the session field"
-        );
+        assert_eq!(launch_session_of(Some("7x")), None, "x ends the session field");
         assert_eq!(launch_session_of(Some("3*")), None);
         assert_eq!(launch_session_of(None), None);
     }
@@ -740,9 +660,6 @@ mod tests {
 
     #[test]
     fn a_command_without_an_app_runs_as_it_is() {
-        assert_eq!(
-            in_scope(&["foot", "-e", "top"], None),
-            ["foot", "-e", "top"]
-        );
+        assert_eq!(in_scope(&["foot", "-e", "top"], None), ["foot", "-e", "top"]);
     }
 }

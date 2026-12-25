@@ -8,13 +8,7 @@ use wayland_client::{Connection, QueueHandle};
 
 use crate::Host;
 
-#[allow(
-    non_upper_case_globals,
-    non_camel_case_types,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#[allow(non_upper_case_globals, non_camel_case_types, unused_imports, dead_code, clippy::all)]
 pub(crate) mod proto {
     // The scanner macros leave cargo no dependency edge on the XML; this one rebuilds us on an
     // edit.
@@ -102,11 +96,7 @@ mod tests {
         let pane = t.push(ROOT, "pane", pane);
         let check = node(accesskit::Role::CheckBox, Rect::new(5, 6, 80, 20));
         let check = t.push(pane, "check", check);
-        assert_eq!(
-            focus_rect(&t),
-            Some(Rect::new(0, 0, 400, 300)),
-            "the window"
-        );
+        assert_eq!(focus_rect(&t), Some(Rect::new(0, 0, 400, 300)), "the window");
         t.set_focus(check);
         assert_eq!(focus_rect(&t), Some(Rect::new(5, 6, 81, 21)));
     }

@@ -56,18 +56,9 @@ pub fn toggle(state: &mut State, output: &Output, cell: Rect) {
 fn rows(state: &State) -> (Vec<Row>, Vec<String>) {
     let rows = (state.displays.lines(Value::Brightness).lines)
         .into_iter()
-        .map(|l| Row {
-            label: l.label,
-            icon: l.icon,
-            level: l.level,
-        })
+        .map(|l| Row { label: l.label, icon: l.icon, level: l.level })
         .collect();
-    let connectors = state
-        .displays
-        .list
-        .iter()
-        .map(|d| d.connector.clone())
-        .collect();
+    let connectors = state.displays.list.iter().map(|d| d.connector.clone()).collect();
     (rows, connectors)
 }
 
@@ -340,11 +331,7 @@ mod tests {
     use reprisekit::text::TextRenderer;
 
     fn press(sym: u32, mods: u32) -> Option<Key> {
-        key_of(&DialogKey {
-            syms: vec![sym],
-            mods,
-            edit: None,
-        })
+        key_of(&DialogKey { syms: vec![sym], mods, edit: None })
     }
 
     #[test]
@@ -365,15 +352,9 @@ mod tests {
             icon: &icons::MONITOR,
             level: Level::At(level),
         };
-        let night = Night {
-            enabled: true,
-            on: true,
-            state: String::new(),
-        };
-        let model = DisplayPanel::new(
-            vec![row("Built-in display", 60), row("DELL U2720Q", 40)],
-            night,
-        );
+        let night = Night { enabled: true, on: true, state: String::new() };
+        let model =
+            DisplayPanel::new(vec![row("Built-in display", 60), row("DELL U2720Q", 40)], night);
         let lay = displaypanel::layout(&ControlMetrics::CLASSIC, &model, &text, 11);
         let t = panel_tree(&model, &lay, (1500, 700));
         let root = t.get(ROOT).expect("root");

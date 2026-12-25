@@ -139,9 +139,7 @@ fn arm(state: &mut State, ms: u64) {
 /// The same target as before changes nothing, so the tip stays up while the pointer wanders within
 /// one button.
 pub fn hover(state: &mut State, bar: TreeId, hit: TaskbarHit) {
-    rest_on(state, Target::Taskbar { bar, hit }, |s| {
-        label_for(s, bar, hit).map(Tip::Label)
-    });
+    rest_on(state, Target::Taskbar { bar, hit }, |s| label_for(s, bar, hit).map(Tip::Label));
 }
 
 pub fn hover_dialog(state: &mut State, d: usize, i: Option<usize>) {
@@ -184,11 +182,7 @@ pub fn hover_caption(state: &mut State, window: WindowId, hit: FrameHit) {
         let snap = (button == CaptionButton::Maximize && win.snappable())
             .then(|| snap_layouts_keys(&s.config.keybinds))
             .flatten();
-        Some(Tip::Label(caption_tip(
-            button,
-            win.maximized,
-            snap.as_deref(),
-        )))
+        Some(Tip::Label(caption_tip(button, win.maximized, snap.as_deref())))
     });
 }
 
@@ -200,9 +194,7 @@ pub fn hover_notify(state: &mut State, icon: Option<(u32, usize, String)>) {
         }
         return;
     };
-    rest_on(state, Target::Notify(id, button), |_| {
-        Some(Tip::Label(label))
-    });
+    rest_on(state, Target::Notify(id, button), |_| Some(Tip::Label(label)));
 }
 
 /// The bind's first chord, as the key sheet spells it.
@@ -214,10 +206,7 @@ fn snap_layouts_keys(binds: &[crate::config::Keybind]) -> Option<String> {
 
 pub fn hover_menu(state: &mut State, depth: usize, row: Option<usize>) {
     let Some(row) = row else {
-        if state
-            .tooltip
-            .any(|t| matches!(t, Target::Menu { depth: d, .. } if *d == depth))
-        {
+        if state.tooltip.any(|t| matches!(t, Target::Menu { depth: d, .. } if *d == depth)) {
             hide(state);
         }
         return;
@@ -263,16 +252,11 @@ pub fn hover_start_panel(state: &mut State, spot: Option<Spot>) {
         }
         return;
     };
-    rest_on(state, Target::StartPanel(spot), |s| {
-        s.start_panel_tip(spot).map(Tip::Info)
-    });
+    rest_on(state, Target::StartPanel(spot), |s| s.start_panel_tip(spot).map(Tip::Info));
 }
 
 pub fn menus_closed_above(state: &mut State, depth: usize) {
-    if state
-        .tooltip
-        .any(|t| matches!(t, Target::Menu { depth: d, .. } if *d > depth))
-    {
+    if state.tooltip.any(|t| matches!(t, Target::Menu { depth: d, .. } if *d > depth)) {
         hide(state);
     }
 }
@@ -295,9 +279,7 @@ pub fn output_gone(state: &mut State) {
         state.destroy_redrawn(l.tree);
     }
     if dead
-        || state
-            .tooltip
-            .any(|t| matches!(t, Target::Taskbar { bar, .. } if !bars.contains(bar)))
+        || state.tooltip.any(|t| matches!(t, Target::Taskbar { bar, .. } if !bars.contains(bar)))
     {
         hide(state);
     }
@@ -354,11 +336,7 @@ fn take_down(state: &mut State) {
 
 /// (in, out); both 0 with `tooltip_fade` off.
 fn fade_ms(state: &State) -> (u32, u32) {
-    if state.config.effects.tooltip_fade {
-        (FADE_IN_MS, FADE_OUT_MS)
-    } else {
-        (0, 0)
-    }
+    if state.config.effects.tooltip_fade { (FADE_IN_MS, FADE_OUT_MS) } else { (0, 0) }
 }
 
 /// From where its fade is.
@@ -371,11 +349,7 @@ fn fade_out(state: &mut State, shown: Shown) {
         state.destroy_redrawn(shown.tree);
         return;
     }
-    state.tooltip.leaving.push(Leaving {
-        tree: shown.tree,
-        output: shown.output,
-        fade,
-    });
+    state.tooltip.leaving.push(Leaving { tree: shown.tree, output: shown.output, fade });
     state.animate(crate::animclock::Anim::TipFade);
 }
 
@@ -519,13 +493,7 @@ fn show_tip(
     scene.set_position(tree, x, y);
     scene.set_opacity(tree, fade.level(now));
     upload_scaled(scene, buffer, &canvas, scale);
-    state.tooltip.shown = Some(Shown {
-        target,
-        tree,
-        tip,
-        output,
-        fade,
-    });
+    state.tooltip.shown = Some(Shown { target, tree, tip, output, fade });
     state.redraw_nodes(Vec::new(), &[tree.into()]);
     if !fade.settled(now) {
         state.animate(crate::animclock::Anim::TipFade);
@@ -572,11 +540,7 @@ fn drawn_tip(
         }
         Tip::Balloon { title, body } => (
             draw_balloon_tip(&theme, text, title, body),
-            place_balloon(
-                cursor,
-                layout(balloon_size(text, &theme, title, body)),
-                screen,
-            ),
+            place_balloon(cursor, layout(balloon_size(text, &theme, title, body)), screen),
         ),
         Tip::Info(body) => {
             let row = match target {
@@ -721,16 +685,10 @@ mod tests {
     #[test]
     fn a_pressed_target_gets_no_tip_until_the_pointer_moves_on() {
         let (arrow, icon) = (Target::Desktop(0), Target::Desktop(1));
-        let mut v = TooltipView {
-            resting: Some(arrow),
-            ..TooltipView::default()
-        };
+        let mut v = TooltipView { resting: Some(arrow), ..TooltipView::default() };
         v.note_press();
         assert!(v.holds_back(arrow), "the pressed target stays quiet");
-        assert!(
-            v.holds_back(arrow),
-            "for as long as the pointer stays on it"
-        );
+        assert!(v.holds_back(arrow), "for as long as the pointer stays on it");
         assert!(!v.holds_back(icon), "another target gets its tip");
         assert!(!v.holds_back(arrow), "and the pressed one again after that");
     }
@@ -748,25 +706,15 @@ mod tests {
         h.pointer_to(at.0, at.1);
         dropped(&mut h.state);
         assert!(h.state.tooltip.holds_back(button), "the target dropped on");
-        assert!(
-            h.state.tooltip.holds_back(button),
-            "while the pointer stays"
-        );
-        assert!(
-            !h.state.tooltip.holds_back(Target::Desktop(0)),
-            "not another"
-        );
+        assert!(h.state.tooltip.holds_back(button), "while the pointer stays");
+        assert!(!h.state.tooltip.holds_back(Target::Desktop(0)), "not another");
         assert!(!h.state.tooltip.holds_back(button), "nor it after that");
 
         let mut c = h.connect();
         h.map_toplevel(&mut c, "test.app", 300, 200);
         let on_window = (0..768)
             .step_by(8)
-            .flat_map(|y| {
-                (0..1024)
-                    .step_by(8)
-                    .map(move |x| (f64::from(x), f64::from(y)))
-            })
+            .flat_map(|y| (0..1024).step_by(8).map(move |x| (f64::from(x), f64::from(y))))
             .find(|&p| matches!(h.state.scene_hit(Point::from(p)), Hit::Surface { .. }))
             .expect("the window");
         h.pointer_to(on_window.0, on_window.1);
@@ -785,22 +733,11 @@ mod tests {
         let bar = &h.state.bars[0];
         let (tree, start, output) = (bar.tree, bar.layout.start, bar.output.clone());
         let p = h.state.bar_placement(&output);
-        let at = (
-            p.shown.x + start.x + start.width / 2,
-            p.shown.y + start.y + start.height / 2,
-        );
+        let at = (p.shown.x + start.x + start.width / 2, p.shown.y + start.y + start.height / 2);
         h.pointer_to(f64::from(at.0), f64::from(at.1));
         h.run_for(u64::from(SHOW_MS) + 200);
-        let shown = h
-            .state
-            .tooltip
-            .shown
-            .as_ref()
-            .expect("the Start button's tip shows");
-        let target = Target::Taskbar {
-            bar: tree,
-            hit: TaskbarHit::Start,
-        };
+        let shown = h.state.tooltip.shown.as_ref().expect("the Start button's tip shows");
+        let target = Target::Taskbar { bar: tree, hit: TaskbarHit::Start };
         assert_eq!(shown.target, target);
         let (old, tip) = (shown.tree, shown.tip.clone());
         let before = h.state.scene.extents(old).expect("drawn");
@@ -811,19 +748,9 @@ mod tests {
         let after = h.state.scene.extents(shown.tree).expect("drawn");
         let (wanted, at) = drawn_tip(&h.state, target, &tip, &output, at);
         assert_eq!(after.size.w, wanted.width as i32, "drawn in the new face");
-        assert!(
-            after.size.w > before.size.w,
-            "DejaVu Sans runs wider than Tahoma"
-        );
-        assert_eq!(
-            (after.loc.x, after.loc.y),
-            at,
-            "placed from where it opened"
-        );
-        assert!(
-            h.state.scene.extents(old).is_none(),
-            "the old picture is gone"
-        );
+        assert!(after.size.w > before.size.w, "DejaVu Sans runs wider than Tahoma");
+        assert_eq!((after.loc.x, after.loc.y), at, "placed from where it opened");
+        assert!(h.state.scene.extents(old).is_none(), "the old picture is gone");
     }
 
     #[test]
@@ -836,11 +763,7 @@ mod tests {
             let bar = h.state.bars[0].tree;
             hover(&mut h.state, bar, TaskbarHit::ShowDesktop);
             crate::peek::show_desktop_hover(&mut h.state, true);
-            assert_eq!(
-                h.state.tooltip.pending.is_some(),
-                tip,
-                "peek {peek}: a tip is armed"
-            );
+            assert_eq!(h.state.tooltip.pending.is_some(), tip, "peek {peek}: a tip is armed");
             for _ in 0..16 {
                 h.run_for(50);
                 assert!(
@@ -849,11 +772,7 @@ mod tests {
                 );
             }
             assert_eq!(h.state.peek.active(), peek, "peek {peek}: the peek runs");
-            assert_eq!(
-                h.state.tooltip.shown.is_some(),
-                tip,
-                "peek {peek}: the tip shows"
-            );
+            assert_eq!(h.state.tooltip.shown.is_some(), tip, "peek {peek}: the tip shows");
         }
     }
 
@@ -864,14 +783,9 @@ mod tests {
         h.pointer_to(40.0, 40.0);
         h.state.open_desktop_menu((60, 40));
         assert!(!h.state.menus.is_empty());
-        rest_on(&mut h.state, Target::Desktop(0), |_| {
-            Some(Tip::Icon(vec!["Recycle Bin".into()]))
-        });
+        rest_on(&mut h.state, Target::Desktop(0), |_| Some(Tip::Icon(vec!["Recycle Bin".into()])));
         h.run_for(u64::from(SHOW_MS) + 200);
-        assert!(
-            h.state.tooltip.shown.is_none(),
-            "only the open menu's rows tip"
-        );
+        assert!(h.state.tooltip.shown.is_none(), "only the open menu's rows tip");
     }
 
     #[test]
@@ -899,10 +813,7 @@ mod tests {
         assert!(h.state.menus[depth].kind.tip(network).is_some());
         h.state.menu_hover(depth, Some(network));
         h.run_for(u64::from(SHOW_MS) + 200);
-        assert!(
-            h.state.tooltip.shown.is_some(),
-            "the pointer resting on a row does"
-        );
+        assert!(h.state.tooltip.shown.is_some(), "the pointer resting on a row does");
         h.state.menu_key(crate::keys::KEY_Down);
         assert!(!up(&h), "a key moving on takes it down");
     }
@@ -911,10 +822,7 @@ mod tests {
     fn the_maximize_tip_names_the_snap_layouts_keys_when_bound() {
         use CaptionButton::{Close, Maximize, Minimize};
         let keys = Some("Super+Z");
-        assert_eq!(
-            caption_tip(Maximize, false, keys),
-            "Maximize\nSnap layouts: Super+Z"
-        );
+        assert_eq!(caption_tip(Maximize, false, keys), "Maximize\nSnap layouts: Super+Z");
         assert_eq!(
             caption_tip(Maximize, true, Some("Ctrl+Alt+L")),
             "Restore Down\nSnap layouts: Ctrl+Alt+L",
@@ -933,11 +841,7 @@ mod tests {
         let on = (1870, 14);
         let at = place_caption(on, size, screen, max, true);
         let tip = Rect::new(at.0, at.1, size.0, size.1);
-        assert_eq!(
-            at,
-            (1738, 0),
-            "left of the maximize button of a maximized window"
-        );
+        assert_eq!(at, (1738, 0), "left of the maximize button of a maximized window");
         assert!(!tip.intersects(max), "the button stays clear");
         let low = Rect::new(900, 300, 21, 21);
         assert_eq!(
@@ -971,13 +875,8 @@ mod tests {
         let area = h.state.usable_area(Some(&out));
         let (cx, cy) = (area.x + area.width / 2, area.y + area.height / 2);
         h.pointer_to(f64::from(cx), f64::from(cy));
-        rest_on(&mut h.state, Target::Desktop(0), |_| {
-            Some(Tip::Icon(vec!["Recycle Bin".into()]))
-        });
-        h.state.open_dialog(crate::dialog::Dialog::error(
-            "Error",
-            "Under the pointer.".into(),
-        ));
+        rest_on(&mut h.state, Target::Desktop(0), |_| Some(Tip::Icon(vec!["Recycle Bin".into()])));
+        h.state.open_dialog(crate::dialog::Dialog::error("Error", "Under the pointer.".into()));
         h.run_for(u64::from(SHOW_MS) + 200);
         assert!(
             h.state.tooltip.shown.is_none() && h.state.tooltip.pending.is_none(),
@@ -990,13 +889,8 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let bar = h.state.bars[0].tree;
-        let meter = Target::Taskbar {
-            bar,
-            hit: TaskbarHit::Meter,
-        };
-        rest_on(&mut h.state, meter, |s| {
-            label_for(s, bar, TaskbarHit::Meter).map(Tip::Label)
-        });
+        let meter = Target::Taskbar { bar, hit: TaskbarHit::Meter };
+        rest_on(&mut h.state, meter, |s| label_for(s, bar, TaskbarHit::Meter).map(Tip::Label));
         assert!(crate::netspeed::sampling(&h.state), "pending");
         h.run_for(u64::from(SHOW_MS) + 200);
         assert!(h.state.tooltip.shown.is_some());
@@ -1084,11 +978,7 @@ mod tests {
         crate::animclock::hold_clock_at(pressed);
         press(&mut h.state);
         crate::animclock::step(&mut h.state, pressed);
-        assert_eq!(
-            h.state.scene.opacity(tree),
-            Some(0.5),
-            "it starts out from half shown"
-        );
+        assert_eq!(h.state.scene.opacity(tree), Some(0.5), "it starts out from half shown");
         let out_ms = u64::from(FADE_OUT_MS);
         crate::animclock::step(&mut h.state, pressed + Duration::from_millis(out_ms / 8));
         let level = h.state.scene.opacity(tree).unwrap();

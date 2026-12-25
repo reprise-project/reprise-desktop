@@ -45,10 +45,7 @@ pub async fn connect_to(path: &Path) -> io::Result<(LinkSender, Events)> {
     tokio::spawn(write_frames(sock.clone(), outgoing));
     let sender = LinkSender { queue };
     sender.send(&FrontRequest::Hello, None)?;
-    let events = Events {
-        sock,
-        reader: FdFrameReader::new(),
-    };
+    let events = Events { sock, reader: FdFrameReader::new() };
     Ok((sender, events))
 }
 
@@ -108,9 +105,8 @@ fn shut_down(sock: &UnixStream) {
 async fn write(sock: &UnixStream, frame: &[u8], mut fd: Option<BorrowedFd<'_>>) -> io::Result<()> {
     let mut sent = 0;
     while sent < frame.len() {
-        let wrote = sock.try_io(Interest::WRITABLE, || {
-            fdpass::send(sock.as_fd(), &frame[sent..], fd)
-        });
+        let wrote =
+            sock.try_io(Interest::WRITABLE, || fdpass::send(sock.as_fd(), &frame[sent..], fd));
         match wrote {
             Ok(n) => {
                 sent += n;
@@ -153,9 +149,8 @@ impl Events {
             if self.sock.readable().await.is_err() {
                 return None;
             }
-            let read = (self.sock).try_io(Interest::READABLE, || {
-                self.reader.read_from(self.sock.as_fd())
-            });
+            let read =
+                (self.sock).try_io(Interest::READABLE, || self.reader.read_from(self.sock.as_fd()));
             match read {
                 Ok(0) => return None,
                 Ok(_) => {}
@@ -207,9 +202,8 @@ mod tests {
 
         let (pipe, _w) = io::pipe().unwrap();
         let pipe = OwnedFd::from(pipe);
-        let written = sender
-            .send_tracked(&FrontRequest::Gone { conn: 3 }, Some(pipe.as_fd()))
-            .unwrap();
+        let written =
+            sender.send_tracked(&FrontRequest::Gone { conn: 3 }, Some(pipe.as_fd())).unwrap();
         let (gone, fd) = next(&peer, &mut reader).await;
         assert_eq!(gone, FrontRequest::Gone { conn: 3 });
         assert!(fd.is_some(), "the fd travels with its frame");
@@ -219,14 +213,9 @@ mod tests {
             user: "anna".into(),
             nt_hash: Zeroizing::new("8846F7EAEE8FB117AD06BDD830B7586C".into()),
         }];
-        peer.write_all(
-            &frame::encode(&FrontEvent::Passwords {
-                users: users.clone(),
-            })
-            .unwrap(),
-        )
-        .await
-        .unwrap();
+        peer.write_all(&frame::encode(&FrontEvent::Passwords { users: users.clone() }).unwrap())
+            .await
+            .unwrap();
         assert_eq!(events.next().await, Some(FrontEvent::Passwords { users }));
         drop(peer);
         assert_eq!(events.next().await, None, "a closed link ends the events");
@@ -276,19 +265,14 @@ mod tests {
 
         let (pipe, mut w) = io::pipe().unwrap();
         let pipe = OwnedFd::from(pipe);
-        sender
-            .send(&FrontRequest::Gone { conn: 3 }, Some(pipe.as_fd()))
-            .unwrap();
+        sender.send(&FrontRequest::Gone { conn: 3 }, Some(pipe.as_fd())).unwrap();
         drop(pipe);
         let (_, fd) = next(&peer, &mut reader).await;
         let mut received = std::fs::File::from(fd.expect("the fd travels with its frame"));
         w.write_all(b"x").unwrap();
         let mut got = [0; 1];
         received.read_exact(&mut got).unwrap();
-        assert_eq!(
-            &got, b"x",
-            "the received fd is the caller's pipe, still open"
-        );
+        assert_eq!(&got, b"x", "the received fd is the caller's pipe, still open");
     }
 
     /// Shrinks a socket buffer so that a few frames fill it whatever the host's default.
@@ -332,11 +316,7 @@ mod tests {
             "sends to a daemon that never reads return at once"
         );
         let lost = tokio::time::timeout(SEND_WAIT * 4, events.next()).await;
-        assert_eq!(
-            lost,
-            Ok(None),
-            "the link is closed once a send waits SEND_WAIT"
-        );
+        assert_eq!(lost, Ok(None), "the link is closed once a send waits SEND_WAIT");
         assert!(last.await.is_err(), "a frame never written says so");
         assert!(sender.send(&FrontRequest::Gone { conn: 1 }, None).is_err());
     }

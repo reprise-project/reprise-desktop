@@ -22,10 +22,7 @@ fn list(
     may: bool,
 ) {
     let rows = users::rows(s, full_name, None, None);
-    let may = May {
-        log_off: may,
-        lock: may,
-    };
+    let may = May { log_off: may, lock: may };
     (t.users.tx.send(users::Msg::Listed { rows, may })).unwrap();
     t.event(MAIN, Event::Wake, ctx);
 }
@@ -54,13 +51,7 @@ fn enabled(t: &TaskMgr, id: &str) -> bool {
 }
 
 fn job(verb: Verb, id: &str, user: &str, route: Route) -> Job {
-    Job {
-        verb,
-        id: id.into(),
-        user: user.into(),
-        route,
-        mine: user.contains("(user)"),
-    }
+    Job { verb, id: id.into(), user: user.into(), route, mine: user.contains("(user)") }
 }
 
 #[test]
@@ -75,11 +66,7 @@ fn the_buttons_follow_the_selected_session_and_polkit() {
     assert!(!enabled(&t, pages::DISCONNECT), "emma's session is locked");
     list_users(&mut t, &mut ctx, false);
     pages::follow_form(&mut t, &ctx);
-    assert_eq!(
-        t.selected_session().unwrap().session.id,
-        "5",
-        "kept selected"
-    );
+    assert_eq!(t.selected_session().unwrap().session.id, "5", "kept selected");
     assert!(!enabled(&t, pages::LOG_OFF), "a standard user");
     select(&mut t, &ctx, "2");
     assert!(enabled(&t, pages::LOG_OFF), "their own session");
@@ -96,20 +83,14 @@ fn log_off_asks_first_and_disconnect_runs_at_once() {
         panic!("Log Off asks first");
     };
     let asked = asked.clone();
-    assert_eq!(
-        asked,
-        job(Verb::LogOff, "5", "Emma Kid (emma)", Route::Logind)
-    );
+    assert_eq!(asked, job(Verb::LogOff, "5", "Emma Kid (emma)", Route::Logind));
     t.asks.close();
     t.answered(Ask::LogOff(asked.clone()), Some(1), &ctx);
     assert!(JOBS.take().is_empty(), "No logs no one off");
     t.answered(Ask::LogOff(asked.clone()), Some(0), &ctx);
     assert_eq!(JOBS.take(), std::slice::from_ref(&asked));
     pages::follow_form(&mut t, &ctx);
-    assert!(
-        !enabled(&t, pages::LOG_OFF),
-        "a session a job is under way on takes no other"
-    );
+    assert!(!enabled(&t, pages::LOG_OFF), "a session a job is under way on takes no other");
     (t.users.tx.send(users::Msg::Done(asked, Ok(())))).unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     assert!(t.users.busy.is_empty());
@@ -118,12 +99,7 @@ fn log_off_asks_first_and_disconnect_runs_at_once() {
     t.form_event(form::Event::Pressed(pages::DISCONNECT), &mut ctx);
     assert_eq!(
         JOBS.take(),
-        [job(
-            Verb::Disconnect,
-            "2",
-            "Sam User (user)",
-            Route::Compositor
-        )],
+        [job(Verb::Disconnect, "2", "Sam User (user)", Route::Compositor)],
         "the own session goes to the login screen through the compositor"
     );
 }
@@ -141,10 +117,7 @@ fn a_failed_log_off_says_why_and_a_dismissed_prompt_says_nothing() {
     (t.users.tx.send(users::Msg::Done(asked, Err(Some(told))))).unwrap();
     t.event(MAIN, Event::Wake, &mut ctx);
     let text = t.errors.shown().map(|b| b.fields.text.clone()).unwrap();
-    assert!(
-        text.starts_with("Emma Kid (emma) could not be logged off."),
-        "{text}"
-    );
+    assert!(text.starts_with("Emma Kid (emma) could not be logged off."), "{text}");
 }
 
 fn log_off_asked(t: &mut TaskMgr, ctx: &mut repriseapp::Ctx, id: &str) -> (String, Job) {
@@ -178,12 +151,9 @@ fn log_off_wears_the_shield_for_a_standard_account_on_another_user_s_session_onl
 fn another_user_s_session_shields_disconnect_and_log_off_for_a_standard_account() {
     let mut ctx = ctx();
     let mut t = users_mgr(&mut ctx, true);
-    for (id, admin, want) in [
-        ("5", false, true),
-        ("5", true, false),
-        ("12", false, false),
-        ("2", false, false),
-    ] {
+    for (id, admin, want) in
+        [("5", false, true), ("5", true, false), ("12", false, false), ("2", false, false)]
+    {
         t.admin = admin;
         select(&mut t, &ctx, id);
         for button in [pages::DISCONNECT, pages::LOG_OFF] {
@@ -198,21 +168,12 @@ fn the_user_s_other_session_logs_off_through_logind_and_is_named_as_theirs() {
     let mut ctx = ctx();
     let mut t = users_mgr(&mut ctx, false);
     let (text, asked) = log_off_asked(&mut t, &mut ctx, "12");
-    assert_eq!(
-        asked,
-        job(Verb::LogOff, "12", "Sam User (user)", Route::Logind)
-    );
-    assert!(
-        text.starts_with("Logging off your session 12 ends its programs"),
-        "{text}"
-    );
+    assert_eq!(asked, job(Verb::LogOff, "12", "Sam User (user)", Route::Logind));
+    assert!(text.starts_with("Logging off your session 12 ends its programs"), "{text}");
     t.asks.close();
     let (text, asked) = log_off_asked(&mut t, &mut ctx, "2");
     assert_eq!(asked.route, Route::Compositor, "the desktop's own session");
-    assert!(
-        text.starts_with("Your programs are asked to close first"),
-        "{text}"
-    );
+    assert!(text.starts_with("Your programs are asked to close first"), "{text}");
 }
 
 #[test]
@@ -222,10 +183,7 @@ fn with_no_own_session_found_the_user_s_sessions_are_not_logged_off() {
     t.users.own = None;
     for id in ["2", "12"] {
         select(&mut t, &ctx, id);
-        assert!(
-            !enabled(&t, pages::LOG_OFF),
-            "session {id} may be the desktop"
-        );
+        assert!(!enabled(&t, pages::LOG_OFF), "session {id} may be the desktop");
     }
     select(&mut t, &ctx, "5");
     assert!(enabled(&t, pages::LOG_OFF), "another user's session");

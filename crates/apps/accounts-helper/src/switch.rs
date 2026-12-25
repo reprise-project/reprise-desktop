@@ -130,11 +130,7 @@ impl System<'static> {
 
 impl Switch {
     pub fn args(&self) -> [OsString; 3] {
-        [
-            SWITCH.into(),
-            self.login.as_str().into(),
-            self.to.word().into(),
-        ]
+        [SWITCH.into(), self.login.as_str().into(), self.to.word().into()]
     }
 
     pub(crate) fn parse(args: &[OsString]) -> Result<Switch, String> {
@@ -145,10 +141,7 @@ impl Switch {
             .find(|t| to.to_str() == Some(t.word()))
             .ok_or_else(|| format!("{to:?} is not on, off or new-password"))?;
         match login.to_str() {
-            Some(l) if plain_login(l) => Ok(Switch {
-                login: l.into(),
-                to,
-            }),
+            Some(l) if plain_login(l) => Ok(Switch { login: l.into(), to }),
             _ => Err(format!("login {login:?} is not a plain user name")),
         }
     }
@@ -268,20 +261,11 @@ pub fn shadow(login: &str) -> io::Result<Option<Shadow>> {
         // SAFETY: getspnam_r writes only through the pointers passed, which point at live locals
         // and `buf`, `buf.len()` bytes long; `name` is NUL-terminated.
         |entry, buf, result| unsafe {
-            libc::getspnam_r(
-                name.as_ptr(),
-                entry,
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-                result,
-            )
+            libc::getspnam_r(name.as_ptr(), entry, buf.as_mut_ptr().cast(), buf.len(), result)
         },
         |entry| {
             // SAFETY: a found entry's password is NUL-terminated in the live buffer.
-            Shadow::of(
-                &unsafe { crate::remote::text(entry.sp_pwdp) },
-                entry.sp_expire,
-            )
+            Shadow::of(&unsafe { crate::remote::text(entry.sp_pwdp) }, entry.sp_expire)
         },
     )
 }
@@ -295,28 +279,13 @@ mod tests {
     use crate::Task;
 
     const HASH: &str = "$y$j9T$aBc./1$dEf";
-    const ON: Shadow = Shadow {
-        locked: false,
-        password: true,
-        expires: None,
-    };
-    const OFF: Shadow = Shadow {
-        locked: true,
-        password: true,
-        expires: Some(1),
-    };
+    const ON: Shadow = Shadow { locked: false, password: true, expires: None };
+    const OFF: Shadow = Shadow { locked: true, password: true, expires: Some(1) };
     /// Made without a password: locked, and open to keys.
-    const BARE: Shadow = Shadow {
-        locked: true,
-        password: false,
-        expires: None,
-    };
+    const BARE: Shadow = Shadow { locked: true, password: false, expires: None };
 
     fn switch(login: &str, on: bool) -> Switch {
-        Switch {
-            login: login.into(),
-            to: if on { Turn::On } else { Turn::Off },
-        }
+        Switch { login: login.into(), to: if on { Turn::On } else { Turn::Off } }
     }
 
     fn told(done: Result<(), Failed>) -> String {
@@ -358,11 +327,7 @@ mod tests {
         };
         let system = System {
             account: &|name| {
-                Ok(uid(name).map(|uid| Account {
-                    name: name.to_lowercase(),
-                    uid,
-                    gid: uid,
-                }))
+                Ok(uid(name).map(|uid| Account { name: name.to_lowercase(), uid, gid: uid }))
             },
             group: &|name| {
                 Ok((name == "wheel").then(|| Group {
@@ -421,16 +386,9 @@ mod tests {
             let c = Switch { login, to };
             assert_eq!(Task::parse(&c.args()), Ok(Task::Switch(c)));
         }
-        for bad in [
-            &["mia"][..],
-            &["-L", "off"],
-            &["mia", "OFF"],
-            &["mia", "off", "leo"],
-        ] {
-            let args: Vec<OsString> = std::iter::once(SWITCH)
-                .chain(bad.iter().copied())
-                .map(Into::into)
-                .collect();
+        for bad in [&["mia"][..], &["-L", "off"], &["mia", "OFF"], &["mia", "off", "leo"]] {
+            let args: Vec<OsString> =
+                std::iter::once(SWITCH).chain(bad.iter().copied()).map(Into::into).collect();
             assert!(Task::parse(&args).is_err(), "{bad:?}");
         }
     }
@@ -447,18 +405,12 @@ mod tests {
 
     #[test]
     fn an_account_without_a_password_is_switched_on_only_with_a_new_one_in_the_same_run() {
-        let expired = Shadow {
-            expires: Some(1),
-            ..BARE
-        };
+        let expired = Shadow { expires: Some(1), ..BARE };
         for was in [BARE, expired] {
             let (done, calls) = run(&switch("mia", true), &[("mia", was)], &[], Some(1000), true);
             assert_eq!((done, calls), (Err(Failed::NoPassword), Vec::new()));
         }
-        let c = Switch {
-            login: "mia".into(),
-            to: Turn::NewPassword,
-        };
+        let c = Switch { login: "mia".into(), to: Turn::NewPassword };
         for was in [BARE, expired, OFF] {
             let (done, calls) = run(&c, &[("mia", was)], &[], Some(1000), true);
             assert_eq!(done, Ok(()), "{was:?}");
@@ -506,15 +458,9 @@ mod tests {
             assert_eq!(done.is_ok(), !calls.is_empty());
             done.is_ok()
         };
-        let expired = Shadow {
-            expires: Some(19999),
-            ..ON
-        };
+        let expired = Shadow { expires: Some(19999), ..ON };
         let locked = Shadow { locked: true, ..ON };
-        let later = Shadow {
-            expires: Some(20001),
-            ..ON
-        };
+        let later = Shadow { expires: Some(20001), ..ON };
         assert!(off(&[], &["root"]), "a standard account");
         assert!(off(&[("leo", ON)], &["mia", "leo"]));
         assert!(off(&[("leo", later)], &["mia", "leo"]));

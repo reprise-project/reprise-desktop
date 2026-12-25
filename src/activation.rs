@@ -59,9 +59,7 @@ impl Minter {
 
     /// Whether its connection is still open.
     pub(crate) fn connected(&self, dh: &DisplayHandle) -> bool {
-        dh.backend_handle()
-            .get_client_data(self.client.clone())
-            .is_ok()
+        dh.backend_handle().get_client_data(self.client.clone()).is_ok()
     }
 }
 
@@ -73,10 +71,7 @@ impl Minter {
 pub enum Hold {
     Lifetime,
     WhileTurns(u64),
-    OwnWhileTurns {
-        turns: u64,
-        over: Option<crate::window::WindowId>,
-    },
+    OwnWhileTurns { turns: u64, over: Option<crate::window::WindowId> },
 }
 
 impl Hold {
@@ -128,9 +123,7 @@ fn token_raises(
     match trust.filter(|_| live)? {
         Trust::Input { minter, .. }
             if !mapped
-                && minter
-                    .as_ref()
-                    .is_none_or(|m| !window.is_some_and(|w| m.same_program(w))) =>
+                && minter.as_ref().is_none_or(|m| !window.is_some_and(|w| m.same_program(w))) =>
         {
             Some(Hold::Lifetime)
         }
@@ -232,9 +225,7 @@ impl KeyboardTurn {
 
     /// The enter that started `client`'s turn, when the turn is its.
     fn since(&self, client: Option<&ClientId>) -> Option<Serial> {
-        (self.turn.as_ref())
-            .filter(|(held, _)| Some(held) == client)
-            .map(|(_, s)| *s)
+        (self.turn.as_ref()).filter(|(held, _)| Some(held) == client).map(|(_, s)| *s)
     }
 
     /// The enter that gave window `w` the keyboard, while `w`'s surface or popup has it.
@@ -392,10 +383,7 @@ impl Turns {
     }
 
     pub fn mark(&self) -> Mark {
-        Mark {
-            count: self.count,
-            others: self.others,
-        }
+        Mark { count: self.count, others: self.others }
     }
 
     /// How many presses, touches, taps and keys the user made, turns or not: it moves also as they
@@ -434,11 +422,7 @@ impl Turns {
 
     /// Where the turns stand as a job is queued.
     pub fn queued(&self) -> Queued {
-        Queued {
-            act: self.at_act(),
-            count: self.count,
-            prompts: self.prompts,
-        }
+        Queued { act: self.at_act(), count: self.count, prompts: self.prompts }
     }
 
     /// The count the answer of a job queued at `q` acts as of: the act's, moved on past the turns
@@ -462,14 +446,12 @@ impl Turns {
 
     /// Whether the user pressed or typed into a client within `within` before `now`.
     pub fn client_input_within(&self, within: Duration, now: Instant) -> bool {
-        self.client_input
-            .is_some_and(|at| now.saturating_duration_since(at) < within)
+        self.client_input.is_some_and(|at| now.saturating_duration_since(at) < within)
     }
 
     /// Whether the user pressed or typed anything within `within` before `now`.
     pub fn input_within(&self, within: Duration, now: Instant) -> bool {
-        self.input
-            .is_some_and(|at| now.saturating_duration_since(at) < within)
+        self.input.is_some_and(|at| now.saturating_duration_since(at) < within)
     }
 }
 
@@ -533,29 +515,16 @@ struct Press {
 impl LastPress {
     /// `client` heard a press on `serial`; None, a press Reprise kept, ends the last.
     pub fn heard(&mut self, client: Option<ClientId>, serial: Serial) {
-        self.press = client.map(|client| Press {
-            client,
-            serial,
-            at: Instant::now(),
-            spent: 0,
-        });
+        self.press = client.map(|client| Press { client, serial, at: Instant::now(), spent: 0 });
     }
 
     /// Input went to `client`, or to Reprise itself for None: a press or drop on any other client
     /// is over.
     pub fn input_to(&mut self, client: Option<&ClientId>) {
-        if self
-            .press
-            .as_ref()
-            .is_some_and(|p| Some(&p.client) != client)
-        {
+        if self.press.as_ref().is_some_and(|p| Some(&p.client) != client) {
             self.press = None;
         }
-        if self
-            .took_drop
-            .as_ref()
-            .is_some_and(|t| Some(&t.client) != client)
-        {
+        if self.took_drop.as_ref().is_some_and(|t| Some(&t.client) != client) {
             self.took_drop = None;
         }
     }
@@ -593,8 +562,7 @@ impl LastPress {
     ) -> bool {
         self.took_drop.as_ref().is_some_and(|t| {
             &t.client == client
-                && t.from
-                    .is_some_and(|(from, s)| from == w && s.is_no_older_than(&since))
+                && t.from.is_some_and(|(from, s)| from == w && s.is_no_older_than(&since))
         })
     }
 
@@ -723,15 +691,7 @@ impl Raises {
         }
         let live = |g: &Grant| now.saturating_duration_since(g.at) < TOKEN_LIFETIME;
         (self.grants).retain(|g| !g.names(app.as_ref(), pid) && live(g));
-        (self.grants).push(Grant {
-            app,
-            pid,
-            turns,
-            over,
-            at: now,
-            stamp,
-            starting: false,
-        });
+        (self.grants).push(Grant { app, pid, turns, over, at: now, stamp, starting: false });
         stamp
     }
 
@@ -757,10 +717,7 @@ impl Raises {
             if !window.mapped && launched(g) {
                 Some(Hold::Lifetime)
             } else {
-                (g.turns == turns).then_some(Hold::OwnWhileTurns {
-                    turns,
-                    over: g.over,
-                })
+                (g.turns == turns).then_some(Hold::OwnWhileTurns { turns, over: g.over })
             }
         };
         let by_app = (window.app).and_then(|app| {
@@ -773,11 +730,7 @@ impl Raises {
             })
         };
         let g = self.grants.remove(by_app.or_else(by_pid)?);
-        Some(Ask {
-            made: g.at,
-            hold: hold(&g)?,
-            drop: None,
-        })
+        Some(Ask { made: g.at, hold: hold(&g)?, drop: None })
     }
 
     pub fn clear(&mut self) {
@@ -812,11 +765,7 @@ impl XdgActivationHandler for State {
         // the desktop, so the desktop's lock decides.
         let pressed = !self.desktop_locked()
             && (self.last_press).trusts(serial, data.client_id.as_ref(), now);
-        let token_client = data
-            .surface
-            .as_ref()
-            .and_then(|s| s.client())
-            .map(|c| c.id());
+        let token_client = data.surface.as_ref().and_then(|s| s.client()).map(|c| c.id());
         let input = pressed || client_token_trusted(serial_ok, token_client.clone(), focus_client);
         let dropped = match input {
             true => None,
@@ -828,8 +777,7 @@ impl XdgActivationHandler for State {
         if input || dropped.is_some() {
             let turns = self.turns.count();
             let minter = (data.client_id.as_ref()).map(|id| self.program_of(id));
-            data.user_data
-                .insert_if_missing(|| Trust::Input { turns, minter });
+            data.user_data.insert_if_missing(|| Trust::Input { turns, minter });
         }
         true
     }
@@ -899,16 +847,9 @@ impl State {
         });
         let pid = self.client_pid(w);
         let sandboxed = crate::sandbox::resource_sandboxed(&root);
-        let window = Asking {
-            app: app.as_ref(),
-            pid,
-            sandboxed,
-            mapped,
-        };
-        let ask = by_token.or_else(|| {
-            live.then(|| (self.raises).take(&window, turns, Instant::now()))
-                .flatten()
-        });
+        let window = Asking { app: app.as_ref(), pid, sandboxed, mapped };
+        let ask = by_token
+            .or_else(|| live.then(|| (self.raises).take(&window, turns, Instant::now())).flatten());
         let prompt = self.keyboard_prompt(w);
         let trusted =
             ask.is_some_and(|a| a.hold.holds(turns, prompt)) && !(mapped && self.queues_behind(w));
@@ -1029,9 +970,7 @@ impl State {
         Minter {
             client: id.clone(),
             pid: state.and_then(|_| self.pid_of_client(id)),
-            app: state
-                .map(|s| &s.sandbox)
-                .and_then(|s| s.flatpak_app().filter(|_| s.sandboxed())),
+            app: state.map(|s| &s.sandbox).and_then(|s| s.flatpak_app().filter(|_| s.sandboxed())),
         }
     }
 
@@ -1055,10 +994,7 @@ impl State {
         program.same_program(other)
             || (program.pid.zip(other.pid)).is_some_and(|(parent, pid)| {
                 let (lineage, session) = crate::mapfocus::lineage(pid);
-                let holder = crate::mapfocus::Holder {
-                    pid: Some(parent),
-                    ..Default::default()
-                };
+                let holder = crate::mapfocus::Holder { pid: Some(parent), ..Default::default() };
                 crate::mapfocus::holds_focus(&lineage, session, Some(holder))
             })
     }
@@ -1112,9 +1048,8 @@ impl State {
             self.note_start(app, &launch);
         }
         if let Some((app, entry)) = app.as_ref().and_then(|a| Some((a, self.bus_entry(a)?))) {
-            let argv: Vec<std::ffi::OsString> = (reprisefs::apps::exec_argv(cmd).into_iter())
-                .map(Into::into)
-                .collect();
+            let argv: Vec<std::ffi::OsString> =
+                (reprisefs::apps::exec_argv(cmd).into_iter()).map(Into::into).collect();
             let shell = OffBus::Shell(cmd.to_string());
             self.start_on_bus(entry, argv, app.clone(), None, launch, shell);
             return true;
@@ -1157,9 +1092,8 @@ impl State {
         {
             return self.run_line_checked(&address, from, line);
         }
-        let cmd = &file.map_or(typed.clone(), |p| {
-            format!("'{}'", p.to_string_lossy().replace('\'', r"'\''"))
-        });
+        let cmd = &file
+            .map_or(typed.clone(), |p| format!("'{}'", p.to_string_lossy().replace('\'', r"'\''")));
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
         let folder = crate::spawn::command_folder(cmd, home.as_deref());
         let program = crate::spawn::command_program(cmd, home.as_deref());
@@ -1167,9 +1101,7 @@ impl State {
         let whole = (folder.clone()).or_else(|| reprisefs::apps::typed_path(cmd, home.as_deref()));
         let mime = (whole.as_ref().and_then(|d| d.file_name()))
             .and_then(|n| self.with_mime(|db| db.mime_of_name(&n.to_string_lossy())));
-        let archives = folder
-            .as_deref()
-            .map_or_else(Vec::new, |d| self.archives_above(d));
+        let archives = folder.as_deref().map_or_else(Vec::new, |d| self.archives_above(d));
         let apps = match archives.is_empty() {
             true => Vec::new(),
             false => self.app_index.clone(),
@@ -1241,9 +1173,8 @@ impl State {
     /// completion lists.
     pub fn open_run_box(&mut self, mut d: crate::dialog::Dialog) {
         let listed = reprisefs::apps::one_per_name(&self.app_index);
-        let names = (self.app_index.iter().zip(listed))
-            .filter(|(_, l)| *l)
-            .map(|(a, _)| a.name.clone());
+        let names =
+            (self.app_index.iter().zip(listed)).filter(|(_, l)| *l).map(|(a, _)| a.name.clone());
         d.set_run_names(names.collect());
         self.open_dialog(d);
     }
@@ -1370,18 +1301,10 @@ impl State {
         launch: crate::spawn::Launch,
         off: OffBus,
     ) {
-        let handoff = reprisebus::instance::Handoff {
-            token: launch.token.clone(),
-            by_key: launch.by_key,
-        };
+        let handoff =
+            reprisebus::instance::Handoff { token: launch.token.clone(), by_key: launch.by_key };
         let terminal = self.config.terminal.clone();
-        let inline = (
-            argv.clone(),
-            app.clone(),
-            dir.clone(),
-            launch.clone(),
-            off.clone(),
-        );
+        let inline = (argv.clone(), app.clone(), dir.clone(), launch.clone(), off.clone());
         let started = self.spawn_job(move || {
             use reprisebus::application::Outcome;
             let files = off == OffBus::Exec;
@@ -1428,10 +1351,7 @@ impl State {
         let asker = *lineage.first().filter(|_| !self.desktop_locked())?;
         let own =
             crate::mapfocus::waiting_launch(asker, self.turns.count()).filter(|l| !l.at_login())?;
-        Some(crate::spawn::Launch {
-            output: own.output,
-            ..self.new_launch()
-        })
+        Some(crate::spawn::Launch { output: own.output, ..self.new_launch() })
     }
 
     /// Makes `start` off the loop as a launch while the asker may hand one on
@@ -1453,22 +1373,15 @@ impl State {
             self.note_start(app, launch);
         }
         let entry = (app.as_ref().filter(|_| start.entry)).and_then(|a| self.bus_entry(a));
-        let app = app.or_else(|| {
-            start
-                .argv
-                .first()
-                .and_then(|p| crate::spawn::program_app(p))
-        });
+        let app = app.or_else(|| start.argv.first().and_then(|p| crate::spawn::program_app(p)));
         let launch = launch.map(|launch| crate::spawn::Launch {
             tells: Some(self.start_name(app.as_ref(), &start.argv)),
             ..launch
         });
         let (env, terminal) = (self.env.clone(), self.config.terminal.clone());
         let (argv, dir) = (start.argv, start.dir);
-        let asked = std::sync::Arc::new(std::sync::Mutex::new(Asked {
-            done: Some(done),
-            began: false,
-        }));
+        let asked =
+            std::sync::Arc::new(std::sync::Mutex::new(Asked { done: Some(done), began: false }));
         let timer = self.time_out_start(&asked, argv.first().cloned());
         let answer = asked.clone();
         let unanswered = asked.clone();
@@ -1553,9 +1466,7 @@ impl State {
             }
             TimeoutAction::Drop
         });
-        armed
-            .inspect_err(|e| log::warn!("no wait limit for a start: {}", e.error))
-            .ok()
+        armed.inspect_err(|e| log::warn!("no wait limit for a start: {}", e.error)).ok()
     }
 
     /// Starts `argv` as the desktop entry `app` by its `Exec`, as [`State::spawn_app_activated`]
@@ -1650,9 +1561,7 @@ impl State {
         if !queued {
             log::error!("start {program:?}: no thread to start it on");
             gate.land();
-            tell(self, &|name| {
-                reprisekit::tr!("start-no-thread", name = name)
-            });
+            tell(self, &|name| reprisekit::tr!("start-no-thread", name = name));
         }
     }
 
@@ -1816,9 +1725,7 @@ fn address_line(line: &str) -> Option<RunLine> {
     use reprisefs::{dropdata, netshare};
     if let Some(server) = netshare::Address::parse(line) {
         let uri = server.uri();
-        return Some(RunLine::Address(reprisefs::apps::open_folder_argv(
-            uri.as_ref(),
-        )));
+        return Some(RunLine::Address(reprisefs::apps::open_folder_argv(uri.as_ref())));
     }
     if dropdata::is_web_url(line) {
         return Some(RunLine::Address(vec!["xdg-open".into(), line.into()]));
@@ -1880,9 +1787,7 @@ fn bare_address(line: &str) -> Option<String> {
     // An id's last part is a program's name, mostly in capitals and small letters.
     let app_id = |e: &str| {
         let title = e.starts_with(char::is_uppercase) && e.contains(char::is_lowercase);
-        let starts = APP_ID_STARTS
-            .iter()
-            .any(|s| labels[0].eq_ignore_ascii_case(s));
+        let starts = APP_ID_STARTS.iter().any(|s| labels[0].eq_ignore_ascii_case(s));
         labels.len() > 2 && (title || starts)
     };
     let domain = |e: &&str| {
@@ -1992,9 +1897,7 @@ fn names_a_compressed_folder(
     let Some((file, _)) = reprisefs::archive::address(path) else {
         return false;
     };
-    archives
-        .iter()
-        .any(|(p, mime)| *p == file && reprisefs::archive::opens_as_folder(mime, apps))
+    archives.iter().any(|(p, mime)| *p == file && reprisefs::archive::opens_as_folder(mime, apps))
 }
 
 /// Whether a Run line's path is a document to record as opened: a regular file with no execute
@@ -2025,9 +1928,7 @@ pub(crate) mod tests {
         let mut dh = display.handle();
         let mut id = || {
             let (a, _b) = std::os::unix::net::UnixStream::pair().expect("pair");
-            dh.insert_client(a, std::sync::Arc::new(NoData))
-                .expect("client")
-                .id()
+            dh.insert_client(a, std::sync::Arc::new(NoData)).expect("client").id()
         };
         (id(), id())
     }
@@ -2039,12 +1940,7 @@ pub(crate) mod tests {
 
     /// An unsandboxed window of `app`, run by `pid`.
     fn asking(app: Option<&DesktopId>, pid: Option<i32>, mapped: bool) -> Asking<'_> {
-        Asking {
-            app,
-            pid,
-            sandboxed: false,
-            mapped,
-        }
+        Asking { app, pid, sandboxed: false, mapped }
     }
 
     #[test]
@@ -2059,18 +1955,12 @@ pub(crate) mod tests {
     #[test]
     fn token_from_a_client_without_keyboard_focus_is_not_trusted() {
         let (focused, hovered) = two_clients();
-        assert!(
-            !client_token_trusted(true, Some(hovered), Some(focused)),
-            "expected untrusted"
-        );
+        assert!(!client_token_trusted(true, Some(hovered), Some(focused)), "expected untrusted");
     }
 
     #[test]
     fn token_without_a_surface_is_not_trusted_even_when_nothing_has_focus() {
-        assert!(
-            !client_token_trusted(true, None, None),
-            "expected untrusted"
-        );
+        assert!(!client_token_trusted(true, None, None), "expected untrusted");
     }
 
     #[test]
@@ -2088,17 +1978,10 @@ pub(crate) mod tests {
     fn a_pressed_client_is_picked_only_within_the_grace() {
         let at = Instant::now();
         let picked = Some(&(1, at));
-        assert!(picked_trusted(
-            picked,
-            Some(&1),
-            at + Duration::from_secs(1)
-        ));
+        assert!(picked_trusted(picked, Some(&1), at + Duration::from_secs(1)));
         assert!(!picked_trusted(picked, Some(&2), at), "another client");
         assert!(!picked_trusted(picked, None, at), "no client");
-        assert!(
-            !picked_trusted(picked, Some(&1), at + PICK_GRACE),
-            "the moment has passed"
-        );
+        assert!(!picked_trusted(picked, Some(&1), at + PICK_GRACE), "the moment has passed");
         assert!(!picked_trusted::<i32>(None, Some(&1), at));
     }
 
@@ -2109,8 +1992,7 @@ pub(crate) mod tests {
         let id = |n: &str| Some(DesktopId::from_file_name(n).unwrap());
         r.grant(id("calc.desktop"), None, 0, None, at);
         assert!(
-            !r.take(&asking(id("chars.desktop").as_ref(), None, MAPPED), 0, at)
-                .is_some(),
+            !r.take(&asking(id("chars.desktop").as_ref(), None, MAPPED), 0, at).is_some(),
             "another program"
         );
         assert!(
@@ -2118,24 +2000,16 @@ pub(crate) mod tests {
             "a window of no known program"
         );
         assert!(
-            !r.take(
-                &asking(id("calc.desktop").as_ref(), None, MAPPED),
-                0,
-                at + TOKEN_LIFETIME
-            )
-            .is_some(),
+            !r.take(&asking(id("calc.desktop").as_ref(), None, MAPPED), 0, at + TOKEN_LIFETIME)
+                .is_some(),
             "expired"
         );
         r.grant(id("calc.desktop"), None, 0, None, at);
         r.grant(id("calc.desktop"), None, 0, None, at);
         let later = at + Duration::from_secs(1);
+        assert!(r.take(&asking(id("calc.desktop").as_ref(), None, MAPPED), 0, later).is_some());
         assert!(
-            r.take(&asking(id("calc.desktop").as_ref(), None, MAPPED), 0, later)
-                .is_some()
-        );
-        assert!(
-            !r.take(&asking(id("calc.desktop").as_ref(), None, MAPPED), 0, later)
-                .is_some(),
+            !r.take(&asking(id("calc.desktop").as_ref(), None, MAPPED), 0, later).is_some(),
             "a second pick of the same program renews its grant, it doesn't add one"
         );
     }
@@ -2146,23 +2020,16 @@ pub(crate) mod tests {
         let (pid, other) = (i32::MAX - 406, i32::MAX - 407);
         let mut r = Raises::default();
         r.grant(None, Some(pid), 0, None, at);
-        assert!(
-            !r.take(&asking(None, Some(other), MAPPED), 0, at).is_some(),
-            "another process"
-        );
+        assert!(!r.take(&asking(None, Some(other), MAPPED), 0, at).is_some(), "another process");
         assert!(
             !r.take(&asking(None, None, MAPPED), 0, at).is_some(),
             "a window of no known process"
         );
         assert!(r.take(&asking(None, Some(pid), MAPPED), 0, at).is_some());
-        assert!(
-            !r.take(&asking(None, Some(pid), MAPPED), 0, at).is_some(),
-            "once"
-        );
+        assert!(!r.take(&asking(None, Some(pid), MAPPED), 0, at).is_some(), "once");
         r.grant(None, Some(pid), 0, None, at);
         assert!(
-            !r.take(&asking(None, Some(pid), MAPPED), 0, at + TOKEN_LIFETIME)
-                .is_some(),
+            !r.take(&asking(None, Some(pid), MAPPED), 0, at + TOKEN_LIFETIME).is_some(),
             "expired"
         );
     }
@@ -2174,19 +2041,13 @@ pub(crate) mod tests {
         let chat = id("chat.desktop");
         let mut r = Raises::default();
         r.grant(chat.clone(), Some(7), 3, None, at);
+        assert!(!r.take(&asking(chat.as_ref(), Some(7), MAPPED), 4, at).is_some(), "moved");
         assert!(
-            !r.take(&asking(chat.as_ref(), Some(7), MAPPED), 4, at)
-                .is_some(),
-            "moved"
-        );
-        assert!(
-            !r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
-                .is_some(),
+            !r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at).is_some(),
             "a first map by the granted process follows the turns"
         );
         assert!(
-            !r.take(&asking(chat.as_ref(), None, !MAPPED), 4, at)
-                .is_some(),
+            !r.take(&asking(chat.as_ref(), None, !MAPPED), 4, at).is_some(),
             "a first map by a process not known"
         );
         let hold = |r: &mut Raises, pid: Option<i32>, turns: u64| {
@@ -2205,8 +2066,7 @@ pub(crate) mod tests {
         );
         r.grant(chat.clone(), None, 3, None, at);
         assert!(
-            r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
-                .is_none(),
+            r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at).is_none(),
             "a grant naming no process: the program is the one asked"
         );
         let picked = r.grant(chat.clone(), None, 3, None, at);
@@ -2226,8 +2086,7 @@ pub(crate) mod tests {
         r.grant(id("chat.desktop"), Some(7), 0, None, at);
         r.grant(None, Some(7), 0, None, at);
         assert!(
-            !r.take(&asking(id("chat.desktop").as_ref(), None, MAPPED), 0, at)
-                .is_some(),
+            !r.take(&asking(id("chat.desktop").as_ref(), None, MAPPED), 0, at).is_some(),
             "the newer grant names no app"
         );
         assert!(r.take(&asking(None, Some(7), MAPPED), 0, at).is_some());
@@ -2242,18 +2101,13 @@ pub(crate) mod tests {
         r.grant(chat.clone(), Some(7), 3, None, at);
         r.heard(picked, None);
         assert!(
-            r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at)
-                .is_none(),
+            r.take(&asking(chat.as_ref(), Some(7), !MAPPED), 4, at).is_none(),
             "the tray's grant to process 7 still follows the turns"
         );
     }
 
     fn program(client: &ClientId, pid: Option<i32>, app: Option<&str>) -> Minter {
-        Minter {
-            client: client.clone(),
-            pid,
-            app: app.map(String::from),
-        }
+        Minter { client: client.clone(), pid, app: app.map(String::from) }
     }
 
     #[test]
@@ -2261,10 +2115,7 @@ pub(crate) mod tests {
         let (minter, launched) = two_clients();
         let own = program(&minter, Some(7), None);
         let other = program(&launched, Some(8), None);
-        let input = Trust::Input {
-            turns: 4,
-            minter: Some(own.clone()),
-        };
+        let input = Trust::Input { turns: 4, minter: Some(own.clone()) };
         let reprise = Trust::Reprise { turns: 4 };
         let (live, mapped) = (true, true);
         let (own, other) = (Some(&own), Some(&other));
@@ -2307,50 +2158,23 @@ pub(crate) mod tests {
                 "Reprise's token after the user turned, for a launch's first map too"
             );
         }
-        assert_eq!(
-            token_raises(Some(&input), !live, mapped, own, 4),
-            None,
-            "expired"
-        );
-        assert_eq!(
-            token_raises(Some(&reprise), !live, !mapped, own, 4),
-            None,
-            "expired"
-        );
-        assert_eq!(
-            token_raises(None, live, !mapped, other, 4),
-            None,
-            "untrusted"
-        );
+        assert_eq!(token_raises(Some(&input), !live, mapped, own, 4), None, "expired");
+        assert_eq!(token_raises(Some(&reprise), !live, !mapped, own, 4), None, "expired");
+        assert_eq!(token_raises(None, live, !mapped, other, 4), None, "untrusted");
     }
 
     #[test]
     fn only_a_programs_own_raise_yields_to_another_programs_prompt() {
-        let (prompt, later) = (
-            crate::window::WindowId::next(),
-            crate::window::WindowId::next(),
-        );
+        let (prompt, later) = (crate::window::WindowId::next(), crate::window::WindowId::next());
         assert!(Hold::own(4).holds(4, None));
         assert!(!Hold::own(4).holds(4, Some(prompt)));
         assert!(!Hold::own(4).holds(5, None), "turned");
-        let granted = Hold::OwnWhileTurns {
-            turns: 4,
-            over: Some(prompt),
-        };
+        let granted = Hold::OwnWhileTurns { turns: 4, over: Some(prompt) };
         assert!(granted.holds(4, Some(prompt)), "granted over that prompt");
-        assert!(
-            !granted.holds(4, Some(later)),
-            "another prompt took the keyboard since"
-        );
-        assert!(
-            Hold::WhileTurns(4).holds(4, Some(prompt)),
-            "Reprise's token"
-        );
+        assert!(!granted.holds(4, Some(later)), "another prompt took the keyboard since");
+        assert!(Hold::WhileTurns(4).holds(4, Some(prompt)), "Reprise's token");
         assert!(!Hold::WhileTurns(4).holds(5, None), "turned");
-        assert!(
-            Hold::Lifetime.holds(5, Some(prompt)),
-            "a launch's first map"
-        );
+        assert!(Hold::Lifetime.holds(5, Some(prompt)), "a launch's first map");
     }
 
     #[test]
@@ -2363,10 +2187,7 @@ pub(crate) mod tests {
             !program(&a, Some(7), None).same_program(&program(&b, Some(8), None)),
             "a helper process"
         );
-        assert!(
-            !program(&a, None, None).same_program(&program(&b, None, None)),
-            "neither known"
-        );
+        assert!(!program(&a, None, None).same_program(&program(&b, None, None)), "neither known");
     }
 
     #[test]
@@ -2376,18 +2197,11 @@ pub(crate) mod tests {
         let mut connect = || {
             let (a, b) = std::os::unix::net::UnixStream::pair().expect("pair");
             sockets.push(b);
-            h.state
-                .dh
-                .insert_client(a, std::sync::Arc::new(NoData))
-                .expect("client")
-                .id()
+            h.state.dh.insert_client(a, std::sync::Arc::new(NoData)).expect("client").id()
         };
         let (x, y) = (connect(), connect());
         let own = h.state.program_of(&x);
-        let input = Trust::Input {
-            turns: 4,
-            minter: Some(own.clone()),
-        };
+        let input = Trust::Input { turns: 4, minter: Some(own.clone()) };
         assert_eq!(
             token_raises(Some(&input), true, false, Some(&h.state.program_of(&x)), 5),
             None,
@@ -2442,15 +2256,7 @@ pub(crate) mod tests {
         a.token_on(click, folder);
         h.roundtrip(&mut a);
         let token = a.side.tokens.last().expect("a token").clone();
-        Minted {
-            h,
-            a,
-            sheet,
-            folder,
-            b,
-            other,
-            token,
-        }
+        Minted { h, a, sheet, folder, b, other, token }
     }
 
     impl Minted {
@@ -2519,11 +2325,7 @@ pub(crate) mod tests {
         fn prompt_maps(&mut self) -> (TestClient, Toplevel) {
             let mut p = self.h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
             let prompt = self.h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
-            assert_eq!(
-                self.h.state.focused,
-                Some(prompt.id),
-                "the box takes the keyboard"
-            );
+            assert_eq!(self.h.state.focused, Some(prompt.id), "the box takes the keyboard");
             (p, prompt)
         }
     }
@@ -2564,11 +2366,7 @@ pub(crate) mod tests {
         }
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(prompt.id),
-            "the box takes the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(prompt.id), "the box takes the keyboard");
         if !before {
             h.state.grant_raise(None, Some(pid));
         }
@@ -2627,13 +2425,7 @@ pub(crate) mod tests {
         a.token_on(click, folder);
         h.roundtrip(&mut a);
         let token = a.side.tokens.last().expect("a token").clone();
-        Left {
-            h,
-            a,
-            folder,
-            b: (b, other),
-            token,
-        }
+        Left { h, a, folder, b: (b, other), token }
     }
 
     /// [`mint_in`] for program `a` running as `a_pid`, after which the user clicked into `other`.
@@ -2686,11 +2478,7 @@ pub(crate) mod tests {
         }
 
         fn flashed(&self, t: Toplevel) -> bool {
-            assert_eq!(
-                self.h.state.focused,
-                Some(self.b.1.id),
-                "the other keeps it"
-            );
+            assert_eq!(self.h.state.focused, Some(self.b.1.id), "the other keeps it");
             (self.h.state.win(t.id)).is_some_and(|w| w.attention.is_some())
         }
     }
@@ -2794,11 +2582,7 @@ pub(crate) mod tests {
         l.h.state.focus_window(l.folder.id);
         l.h.roundtrip(&mut l.a);
         l.hide_folder();
-        assert_eq!(
-            l.h.state.focused,
-            Some(second.id),
-            "the keyboard falls back"
-        );
+        assert_eq!(l.h.state.focused, Some(second.id), "the keyboard falls back");
         // A key into the other program, then one into `second`: two turns.
         for (w, c) in [(l.b.1, &mut l.b.0), (second, &mut l.a)] {
             l.h.state.focus_window(w.id);
@@ -2818,11 +2602,7 @@ pub(crate) mod tests {
         /// `folder` hides with the keyboard, which falls to `other`.
         fn hide_to_other(&mut self) {
             self.hide_folder();
-            assert_eq!(
-                self.h.state.focused,
-                Some(self.b.1.id),
-                "the keyboard falls"
-            );
+            assert_eq!(self.h.state.focused, Some(self.b.1.id), "the keyboard falls");
         }
 
         fn key_into_other(&mut self) {
@@ -2897,11 +2677,7 @@ pub(crate) mod tests {
             self.a.destroy(self.folder);
             self.h.roundtrip(&mut self.a);
             assert!(self.h.state.win(self.folder.id).is_none(), "gone");
-            assert_eq!(
-                self.h.state.focused,
-                Some(self.b.1.id),
-                "the keyboard falls"
-            );
+            assert_eq!(self.h.state.focused, Some(self.b.1.id), "the keyboard falls");
         }
 
         /// `a` makes its `folder` again as a new toplevel.
@@ -2943,8 +2719,7 @@ pub(crate) mod tests {
         let mut l = holding(i32::MAX - 956, i32::MAX - 957);
         l.drop_folder();
         l.key_into_other();
-        let dialog =
-            l.h.map_titled(&mut l.a, "test.folder", "Saving", (200, 100));
+        let dialog = l.h.map_titled(&mut l.a, "test.folder", "Saving", (200, 100));
         assert!(l.flashed(dialog), "another title is another window");
         let again = l.remake_folder();
         assert_eq!(l.h.state.focused, Some(again.id));
@@ -2971,11 +2746,7 @@ pub(crate) mod tests {
         l.a.destroy(second);
         l.h.roundtrip(&mut l.a);
         let again = l.h.map_toplevel(&mut l.a, "test.second", 300, 200);
-        assert_eq!(
-            l.h.state.focused,
-            Some(again.id),
-            "a window of the focused program takes it"
-        );
+        assert_eq!(l.h.state.focused, Some(again.id), "a window of the focused program takes it");
     }
 
     #[test]
@@ -3071,23 +2842,13 @@ pub(crate) mod tests {
         turns.moved(Some(b.clone()), true, app);
         turns.moved(Some(b.clone()), true, app);
         assert!(turns.only_keys_into(m, Some(&b)), "keys into b");
-        assert!(
-            !turns.only_keys_into(m, Some(&a)),
-            "keys into another than a"
-        );
-        assert!(
-            !turns.only_keys_into(m, None),
-            "keys into a client, not Reprise"
-        );
+        assert!(!turns.only_keys_into(m, Some(&a)), "keys into another than a");
+        assert!(!turns.only_keys_into(m, None), "keys into a client, not Reprise");
         let mut pressed = Turns::default();
         pressed.moved(Some(a.clone()), false, app);
         let m = pressed.mark();
         pressed.moved(Some(a.clone()), false, app);
-        assert_eq!(
-            pressed.count(),
-            m.count,
-            "a press into the same client is no turn"
-        );
+        assert_eq!(pressed.count(), m.count, "a press into the same client is no turn");
         assert!(!pressed.only_keys_into(m, Some(&a)), "but it is no key");
         let mut reprise = Turns::default();
         let m = reprise.mark();
@@ -3133,10 +2894,8 @@ pub(crate) mod tests {
         c.activate(&token, new);
         m.h.roundtrip(&mut c);
         let win = m.h.state.win_mut(new.id).expect("the new window");
-        win.activate_on_map = (win.activate_on_map).map(|a| Ask {
-            made: a.made - TOKEN_LIFETIME,
-            ..a
-        });
+        win.activate_on_map =
+            (win.activate_on_map).map(|a| Ask { made: a.made - TOKEN_LIFETIME, ..a });
         m.h.resize_self(&mut c, new, 300, 200);
         assert_eq!(m.h.state.focused, Some(m.other.id), "the other keeps it");
         assert!((m.h.state.win(new.id)).is_some_and(|w| w.attention.is_some()));
@@ -3160,11 +2919,7 @@ pub(crate) mod tests {
         m.a.destroy(m.folder);
         m.a.destroy(m.sheet);
         m.h.roundtrip(&mut m.a);
-        assert_eq!(
-            m.h.state.focused,
-            Some(m.other.id),
-            "the keyboard falls back"
-        );
+        assert_eq!(m.h.state.focused, Some(m.other.id), "the keyboard falls back");
         let mut c = m.h.connect();
         let running = m.h.map_toplevel(&mut c, "test.running", 300, 200);
         m.h.state.focus_window(m.other.id);
@@ -3243,11 +2998,7 @@ pub(crate) mod tests {
         assert!(!over.contains(x, y), "the tap lands beside the dialog");
         m.h.tap(f64::from(x), f64::from(y));
         m.h.roundtrip(&mut m.b);
-        assert_eq!(
-            m.h.state.focused,
-            Some(modal.id),
-            "the modal dialog comes up"
-        );
+        assert_eq!(m.h.state.focused, Some(modal.id), "the modal dialog comes up");
         let token = m.token.clone();
         m.present(&token, m.sheet);
         assert!(m.sheet_flashed());
@@ -3302,13 +3053,7 @@ pub(crate) mod tests {
         app.token_on(serial, chat);
         h.roundtrip(&mut app);
         let token = app.side.tokens.last().expect("a token").clone();
-        Behind {
-            h,
-            app,
-            chat,
-            busy: (other, busy),
-            token,
-        }
+        Behind { h, app, chat, busy: (other, busy), token }
     }
 
     impl Behind {
@@ -3318,11 +3063,7 @@ pub(crate) mod tests {
         }
 
         fn flashed(&self) -> bool {
-            assert_eq!(
-                self.h.state.focused,
-                Some(self.busy.1.id),
-                "busy keeps the keyboard"
-            );
+            assert_eq!(self.h.state.focused, Some(self.busy.1.id), "busy keeps the keyboard");
             (self.h.state.win(self.chat.id)).is_some_and(|w| w.attention.is_some())
         }
     }
@@ -3409,10 +3150,8 @@ pub(crate) mod tests {
     fn a_tray_click_lets_no_other_process_of_its_program_raise_a_window() {
         let mut b = own_token_behind(i32::MAX - 473, false);
         b.h.state.app_index = vec![chat_entry("test.chat.desktop")];
-        let item = crate::tray::TrayItem {
-            app_id: Some("test.chat".into()),
-            ..chat_item(i32::MAX - 474)
-        };
+        let item =
+            crate::tray::TrayItem { app_id: Some("test.chat".into()), ..chat_item(i32::MAX - 474) };
         click_item(&mut b.h, item);
         b.present();
         assert!(b.flashed());
@@ -3482,8 +3221,7 @@ pub(crate) mod tests {
     /// Run, opened over `busy`, runs `true` as process `pid` on Enter.
     fn run_by_enter(pid: i32) -> (Harness, (TestClient, Toplevel)) {
         let (mut h, busy) = busy_then_record(pid);
-        h.state
-            .open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
+        h.state.open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
         tap(&mut h, ENTER);
         h.until("the line runs", |_| !crate::spawn::recorded().is_empty());
         (h, busy)
@@ -3526,8 +3264,7 @@ pub(crate) mod tests {
         const PID: i32 = i32::MAX - 952;
         let (mut h, _busy) = busy_then_record(PID);
         click_desktop(&mut h);
-        h.state
-            .open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
+        h.state.open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
         tap(&mut h, ENTER);
         h.until("the line runs", |_| !crate::spawn::recorded().is_empty());
         assert!(first_window_focused(&mut h, PID));
@@ -3552,8 +3289,7 @@ pub(crate) mod tests {
         let mut c = h.connect_as(i32::MAX - 962);
         let new = h.map_toplevel(&mut c, "test.new", 300, 200);
         assert_eq!(h.state.focus_order.first(), Some(&new.id), "last in line");
-        h.state
-            .open_dialog(crate::dialog::Dialog::error("Test", "A box.".into()));
+        h.state.open_dialog(crate::dialog::Dialog::error("Test", "A box.".into()));
         click_ok(&mut h);
         assert!(h.state.dialogs.views.is_empty(), "the box closed");
         assert_eq!(h.state.focused, None, "the desktop keeps the keyboard");
@@ -3587,11 +3323,7 @@ pub(crate) mod tests {
             .unwrap_or_else(|| panic!("the menu has {label}"));
         let (x, y) = (0..768)
             .step_by(2)
-            .flat_map(|y| {
-                (0..1024)
-                    .step_by(2)
-                    .map(move |x| (f64::from(x), f64::from(y)))
-            })
+            .flat_map(|y| (0..1024).step_by(2).map(move |x| (f64::from(x), f64::from(y))))
             .find(|&(x, y)| h.state.menu_row_at(depth, x, y) == Some(row))
             .unwrap_or_else(|| panic!("{label} lies on TEST-1"));
         h.click(x, y);
@@ -3629,11 +3361,7 @@ pub(crate) mod tests {
         assert!(h.state.win(new.id).is_some_and(|w| w.attention.is_some()));
         tap(&mut h, A);
         h.dispatch();
-        assert_eq!(
-            renaming(&h).as_deref(),
-            Some("a"),
-            "the key went into the name"
-        );
+        assert_eq!(renaming(&h).as_deref(), Some("a"), "the key went into the name");
     }
 
     #[test]
@@ -3644,8 +3372,7 @@ pub(crate) mod tests {
         click_desktop(&mut h);
         right_click_desktop(&mut h);
         pick_row(&mut h, 0, "Refresh");
-        h.state
-            .open_dialog(crate::dialog::Dialog::error("Test", "A box.".into()));
+        h.state.open_dialog(crate::dialog::Dialog::error("Test", "A box.".into()));
         let mut c = h.connect_as(i32::MAX - 970);
         let new = h.map_toplevel(&mut c, "test.new", 300, 200);
         assert_ne!(h.state.focused, Some(new.id), "the box keeps it");
@@ -3732,11 +3459,7 @@ pub(crate) mod tests {
         h.map_flyout(&mut launcher);
         let mut c = h.connect_as(i32::MAX - 966);
         let new = h.map_toplevel(&mut c, "test.new", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(new.id),
-            "the launcher took the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(new.id), "the launcher took the keyboard");
     }
 
     #[test]
@@ -3751,11 +3474,7 @@ pub(crate) mod tests {
         assert_eq!(h.state.focused, None, "the keyboard falls nowhere");
         let mut c = h.connect_as(i32::MAX - 955);
         let new = h.map_toplevel(&mut c, "test.new", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(new.id),
-            "no window and no click on the desktop"
-        );
+        assert_eq!(h.state.focused, Some(new.id), "no window and no click on the desktop");
     }
 
     #[test]
@@ -3803,10 +3522,7 @@ pub(crate) mod tests {
         const PID: i32 = i32::MAX - 902;
         let (mut h, (mut other, busy)) = run_by_enter(PID);
         let w = h.state.win(busy.id).expect("busy");
-        let (x, y) = (
-            w.x + w.geom.client.width / 2,
-            w.y + w.geom.client.height / 2,
-        );
+        let (x, y) = (w.x + w.geom.client.width / 2, w.y + w.geom.client.height / 2);
         h.pointer_to(f64::from(x), f64::from(y));
         h.pointer_to(f64::from(x + 20), f64::from(y + 10));
         h.roundtrip(&mut other);
@@ -3820,11 +3536,7 @@ pub(crate) mod tests {
         h.key(KEY_LEFTMETA, true);
         tap(&mut h, ENTER);
         h.key(KEY_LEFTMETA, false);
-        assert_eq!(
-            crate::spawn::recorded(),
-            ["reprise-terminal"],
-            "Super+Return"
-        );
+        assert_eq!(crate::spawn::recorded(), ["reprise-terminal"], "Super+Return");
         assert!(first_window_focused(&mut h, PID));
     }
 
@@ -3844,8 +3556,7 @@ pub(crate) mod tests {
     fn a_program_run_starts_maps_behind_after_a_click_while_its_line_is_checked() {
         const PID: i32 = i32::MAX - 913;
         let (mut h, (mut other, busy)) = busy_then_record(PID);
-        h.state
-            .open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
+        h.state.open_dialog(crate::dialog::Dialog::run(&["true".to_string()]));
         tap(&mut h, ENTER);
         assert!(!h.state.dialogs.checking.is_empty(), "the line is checked");
         click_unturned(&mut h, busy);
@@ -3867,11 +3578,7 @@ pub(crate) mod tests {
         });
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, "reprise.polkit", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(prompt.id),
-            "the box takes the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(prompt.id), "the box takes the keyboard");
         tap(h, ENTER);
         p.destroy(prompt);
         h.roundtrip(&mut p);
@@ -3906,18 +3613,14 @@ pub(crate) mod tests {
         use smithay::backend::input::{ButtonState, InputTime};
         let w = h.state.win(t.id).expect("the window");
         let r = w.geom.client;
-        let at = (
-            f64::from(w.x + r.x + r.width - 8),
-            f64::from(w.y + r.y + r.height - 8),
-        );
-        h.state
-            .with_source(crate::inputproto::InputSource::Physical, |s| {
-                s.pointer_to(at.into(), InputTime::now());
-                s.settle_pointer();
-                for state in [ButtonState::Pressed, ButtonState::Released] {
-                    s.handle_button(crate::input::BTN_LEFT, state, InputTime::now());
-                }
-            });
+        let at = (f64::from(w.x + r.x + r.width - 8), f64::from(w.y + r.y + r.height - 8));
+        h.state.with_source(crate::inputproto::InputSource::Physical, |s| {
+            s.pointer_to(at.into(), InputTime::now());
+            s.settle_pointer();
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                s.handle_button(crate::input::BTN_LEFT, state, InputTime::now());
+            }
+        });
     }
 
     #[test]
@@ -3960,10 +3663,7 @@ pub(crate) mod tests {
         assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
         press_chord(&mut h, &[KEY_A]);
         h.roundtrip(&mut other);
-        assert!(
-            !first_window_focused(&mut h, PID),
-            "typing on into busy is a turn"
-        );
+        assert!(!first_window_focused(&mut h, PID), "typing on into busy is a turn");
     }
 
     #[test]
@@ -3979,10 +3679,7 @@ pub(crate) mod tests {
         assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
         press_chord(&mut h, &[KEY_A]);
         h.roundtrip(&mut other);
-        assert!(
-            !first_window_focused(&mut h, PID),
-            "typing on into busy is a turn"
-        );
+        assert!(!first_window_focused(&mut h, PID), "typing on into busy is a turn");
     }
 
     #[test]
@@ -3993,10 +3690,7 @@ pub(crate) mod tests {
         assert_eq!(crate::spawn::recorded(), ["reprise-terminal"]);
         press_chord(&mut h, &[KEY_A]);
         h.roundtrip(&mut other);
-        assert!(
-            !first_window_focused(&mut h, PID),
-            "typing on into busy is a turn"
-        );
+        assert!(!first_window_focused(&mut h, PID), "typing on into busy is a turn");
     }
 
     #[test]
@@ -4027,11 +3721,7 @@ pub(crate) mod tests {
         h.state.focus_window(explorer.id);
         h.roundtrip(&mut ex);
         tap(&mut h, KEY_A);
-        assert_eq!(
-            h.state.focused,
-            Some(explorer.id),
-            "Explorer has the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(explorer.id), "Explorer has the keyboard");
         crate::spawn::record_as(pid);
         (h, (other, busy), (ex, explorer))
     }
@@ -4044,11 +3734,7 @@ pub(crate) mod tests {
     ) {
         ex.destroy(explorer);
         h.roundtrip(ex);
-        assert_eq!(
-            h.state.focused,
-            Some(busy.id),
-            "the keyboard falls back to busy"
-        );
+        assert_eq!(h.state.focused, Some(busy.id), "the keyboard falls back to busy");
     }
 
     /// `org.reprise.Tray.Launch` of `true` from the process lineage `asker`: its answer.
@@ -4059,16 +3745,8 @@ pub(crate) mod tests {
     /// [`explorer_starts`] by the process `lineage` names first, below the rest.
     fn explorer_starts_in(h: &mut Harness, lineage: Vec<i32>) -> reprisebus::tray::StartedWire {
         let (reply, answer) = async_channel::bounded(1);
-        let start = reprisebus::tray::Start {
-            argv: vec!["true".into()],
-            ..Default::default()
-        };
-        let ev = crate::tray::TrayEvent::Launch {
-            start,
-            lineage,
-            session: None,
-            reply,
-        };
+        let start = reprisebus::tray::Start { argv: vec!["true".into()], ..Default::default() };
+        let ev = crate::tray::TrayEvent::Launch { start, lineage, session: None, reply };
         tray_event(h, ev);
         assert_eq!(crate::spawn::recorded(), ["true"]);
         answer.try_recv().expect("answered")
@@ -4131,11 +3809,7 @@ pub(crate) mod tests {
         user_click(&mut h, &mut dock, bar, Corner::TopLeft);
         h.state.focus_window(busy.id);
         h.roundtrip(&mut other);
-        assert_eq!(
-            h.state.turns.last_pid(),
-            Some(DOCK),
-            "the dock heard the last press"
-        );
+        assert_eq!(h.state.turns.last_pid(), Some(DOCK), "the dock heard the last press");
         explorer_starts_in(&mut h, vec![own_pid(), DOCK]);
         assert!(!first_window_focused(&mut h, PID));
     }
@@ -4215,19 +3889,12 @@ pub(crate) mod tests {
     ) -> async_channel::Receiver<reprisebus::tray::StartedWire> {
         crate::fsjobs::setup(&mut h.state);
         h.state.env.refuses_programs = true;
-        let wait = if held {
-            HELD_START_WAIT
-        } else {
-            FREE_START_WAIT
-        };
+        let wait = if held { HELD_START_WAIT } else { FREE_START_WAIT };
         h.state.fsjobs.start_wait = Some(wait);
         h.state.fsjobs.hold_start_threads(held);
         let (reply, answer) = async_channel::bounded(2);
         let ev = crate::tray::TrayEvent::Launch {
-            start: reprisebus::tray::Start {
-                argv: vec![program.into()],
-                ..Default::default()
-            },
+            start: reprisebus::tray::Start { argv: vec![program.into()], ..Default::default() },
             lineage: vec![own_pid()],
             session: None,
             reply,
@@ -4259,11 +3926,7 @@ pub(crate) mod tests {
         h.state.config.terminal = terminal.into();
         h.state.fsjobs.hold_start_threads(true);
         h.state.spawn_terminal_in(&std::env::temp_dir());
-        assert_eq!(
-            h.state.fsjobs.folder_starts_waiting(),
-            0,
-            "it waits for no thread"
-        );
+        assert_eq!(h.state.fsjobs.folder_starts_waiting(), 0, "it waits for no thread");
         h.until("the terminal", |_| crate::spawn::refused(terminal));
         h.state.fsjobs.hold_start_threads(false);
     }
@@ -4278,9 +3941,7 @@ pub(crate) mod tests {
         assert_eq!(errno, libc::ETIMEDOUT);
         assert_eq!(h.state.fsjobs.starts_waiting(), 0, "it left the queue");
         h.state.fsjobs.hold_start_threads(false);
-        h.until("the waiting start's thread ends", |s| {
-            s.fsjobs.starts_idle()
-        });
+        h.until("the waiting start's thread ends", |s| s.fsjobs.starts_idle());
         assert!(!crate::spawn::refused(program), "the start was dropped");
         assert!(answer.is_empty(), "answered once");
     }
@@ -4295,11 +3956,7 @@ pub(crate) mod tests {
         assert!(crate::spawn::refused(program), "the start was made");
         h.run_for(FREE_START_WAIT.as_millis() as u64 + 200);
         assert!(answer.is_empty(), "answered once");
-        assert_eq!(
-            START_TIMERS_FIRED.get(),
-            0,
-            "its wait limit went with the start"
-        );
+        assert_eq!(START_TIMERS_FIRED.get(), 0, "its wait limit went with the start");
     }
 
     /// An entry `id` running a program the session refuses, in folder `dir`.
@@ -4333,25 +3990,13 @@ pub(crate) mod tests {
         h.state.fsjobs.hold_folder_start_threads(true);
         h.state.launch_entry(&entry);
         h.state.spawn_terminal_in(&std::env::temp_dir());
-        assert_eq!(
-            h.state.fsjobs.folder_starts_waiting(),
-            2,
-            "both wait for a thread"
-        );
+        assert_eq!(h.state.fsjobs.folder_starts_waiting(), 2, "both wait for a thread");
         let app = entry.id.app_id().to_string();
         let terminal = "reprise-test-folder-terminal";
-        assert!(
-            !crate::spawn::refused(&app),
-            "the entry was not started on the loop"
-        );
-        assert!(
-            !crate::spawn::refused(terminal),
-            "the terminal was not started on the loop"
-        );
+        assert!(!crate::spawn::refused(&app), "the entry was not started on the loop");
+        assert!(!crate::spawn::refused(terminal), "the terminal was not started on the loop");
         h.state.fsjobs.hold_folder_start_threads(false);
-        h.until("both starts", |_| {
-            crate::spawn::refused(&app) && crate::spawn::refused(terminal)
-        });
+        h.until("both starts", |_| crate::spawn::refused(&app) && crate::spawn::refused(terminal));
     }
 
     #[test]
@@ -4365,15 +4010,9 @@ pub(crate) mod tests {
         h.state.launch_entry(&entry);
         h.until("the box", |s| !s.dialogs.views.is_empty());
         let shown = &h.state.dialogs.views[0].dialog.title;
-        assert_eq!(
-            shown, "reprise-test-gone-folder-entry entry",
-            "titled by the entry"
-        );
+        assert_eq!(shown, "reprise-test-gone-folder-entry entry", "titled by the entry");
         h.until("the start thread ends", |s| s.fsjobs.folder_starts_idle());
-        assert!(
-            !crate::spawn::refused(&entry.id.app_id().to_string()),
-            "nothing started"
-        );
+        assert!(!crate::spawn::refused(&entry.id.app_id().to_string()), "nothing started");
     }
 
     fn box_texts(h: &Harness) -> Vec<String> {
@@ -4390,22 +4029,12 @@ pub(crate) mod tests {
         let entry = entry_in("reprise-test-late-folder-entry", &std::env::temp_dir());
         h.state.fsjobs.hold_folder_start_threads(true);
         h.state.launch_entry(&entry);
-        assert_eq!(
-            h.state.fsjobs.folder_starts_waiting(),
-            1,
-            "it waits for a thread"
-        );
+        assert_eq!(h.state.fsjobs.folder_starts_waiting(), 1, "it waits for a thread");
         h.until("the box", |s| !s.dialogs.views.is_empty());
         assert!(box_texts(&h)[0].contains("is not responding"));
         h.state.fsjobs.hold_folder_start_threads(false);
-        assert!(
-            h.state.fsjobs.folder_starts_idle(),
-            "the late start is dropped"
-        );
-        assert!(
-            !crate::spawn::refused(&entry.id.app_id().to_string()),
-            "nothing started"
-        );
+        assert!(h.state.fsjobs.folder_starts_idle(), "the late start is dropped");
+        assert!(!crate::spawn::refused(&entry.id.app_id().to_string()), "nothing started");
 
         h.state.close_all_dialogs();
         h.state.fsjobs.refuse_threads = true;
@@ -4445,10 +4074,7 @@ pub(crate) mod tests {
         h.state.spawn_argv_activated(&[late]);
         h.until("the box", |s| !s.dialogs.views.is_empty());
         let told = box_texts(&h);
-        assert!(
-            told[0].starts_with("reprise-late did not start: "),
-            "{told:?}"
-        );
+        assert!(told[0].starts_with("reprise-late did not start: "), "{told:?}");
         let answer = explorer_asks_on_threads(&mut h, asked, false);
         h.until("Explorer's answer", |_| !answer.is_empty());
         assert_eq!(answer.try_recv().expect("answered").0, libc::ETIMEDOUT);
@@ -4463,9 +4089,7 @@ pub(crate) mod tests {
         h.until("the pin's box", |s| !s.dialogs.views.is_empty());
         assert!(box_texts(&h)[0].starts_with("reprise-pinned entry did not start: "));
         drop(stopped);
-        h.until("the lookups end", |s| {
-            s.fsjobs.folder_starts_idle() && s.fsjobs.starts_idle()
-        });
+        h.until("the lookups end", |s| s.fsjobs.folder_starts_idle() && s.fsjobs.starts_idle());
         h.dispatch();
         assert!(!crate::spawn::refused(late) && !crate::spawn::refused(asked));
         assert!(!pinned.load(std::sync::atomic::Ordering::Acquire));
@@ -4616,11 +4240,7 @@ pub(crate) mod tests {
         let tray_token = b.h.state.new_activation_token();
         b.app.activate(&tray_token, b.chat);
         b.h.roundtrip(&mut b.app);
-        assert_eq!(
-            b.h.state.focused,
-            Some(b.chat.id),
-            "the tray's token raises"
-        );
+        assert_eq!(b.h.state.focused, Some(b.chat.id), "the tray's token raises");
         b
     }
 
@@ -4645,10 +4265,7 @@ pub(crate) mod tests {
         b.h.roundtrip(&mut b.app);
         back_to_busy(&mut b);
         b.present();
-        assert!(
-            b.flashed(),
-            "a key into the program is a turn from the tray"
-        );
+        assert!(b.flashed(), "a key into the program is a turn from the tray");
     }
 
     #[test]
@@ -4729,13 +4346,7 @@ pub(crate) mod tests {
         h.roundtrip(&mut launcher);
         h.state.focus_window(busy.id);
         h.roundtrip(&mut other);
-        Launcher {
-            h,
-            launcher,
-            app,
-            target,
-            busy: (other, busy),
-        }
+        Launcher { h, launcher, app, target, busy: (other, busy) }
     }
 
     impl Launcher {
@@ -4794,17 +4405,9 @@ pub(crate) mod tests {
         let mut l = launcher();
         let down = l.tap_panel();
         assert_ne!(down, 0, "the panel hears the finger");
-        assert_eq!(
-            l.h.state.focused,
-            Some(l.busy.1.id),
-            "the panel takes no keyboard"
-        );
+        assert_eq!(l.h.state.focused, Some(l.busy.1.id), "the panel takes no keyboard");
         l.raise_on(down);
-        assert_eq!(
-            l.h.state.focused,
-            Some(l.target.id),
-            "the window takes the keyboard"
-        );
+        assert_eq!(l.h.state.focused, Some(l.target.id), "the window takes the keyboard");
     }
 
     #[test]
@@ -4819,16 +4422,8 @@ pub(crate) mod tests {
         let (x, y) = (w.x + w.geom.client.x + 20, w.y + w.geom.client.y + 20);
         l.h.tap(f64::from(x), f64::from(y));
         l.raise_on(second);
-        assert_eq!(
-            l.h.state.focused,
-            Some(l.busy.1.id),
-            "after a finger landed elsewhere"
-        );
-        assert!(
-            l.h.state
-                .win(l.target.id)
-                .is_some_and(|w| w.attention.is_some())
-        );
+        assert_eq!(l.h.state.focused, Some(l.busy.1.id), "after a finger landed elsewhere");
+        assert!(l.h.state.win(l.target.id).is_some_and(|w| w.attention.is_some()));
     }
 
     #[test]
@@ -4840,11 +4435,7 @@ pub(crate) mod tests {
         let token = l.app.side.tokens.last().expect("a token").clone();
         l.app.activate(&token, l.target);
         l.h.roundtrip(&mut l.app);
-        assert_eq!(
-            l.h.state.focused,
-            Some(l.busy.1.id),
-            "busy keeps the keyboard"
-        );
+        assert_eq!(l.h.state.focused, Some(l.busy.1.id), "busy keeps the keyboard");
     }
 
     #[test]
@@ -4864,10 +4455,7 @@ pub(crate) mod tests {
 
         l.h.finger_down(1, 100.0, 15.0);
         l.h.roundtrip(&mut l.launcher);
-        assert_eq!(
-            l.launcher.side.touch_down_serial, 0,
-            "the panel hears no down"
-        );
+        assert_eq!(l.launcher.side.touch_down_serial, 0, "the panel hears no down");
         let down = (l.h.state.seat.get_touch())
             .and_then(|t| t.last_down())
             .expect("the second finger's down");
@@ -5022,9 +4610,7 @@ pub(crate) mod tests {
         l.present(&token);
         assert!(l.keyboard_on_busy());
         assert!(
-            l.h.state
-                .win(l.target.id)
-                .is_some_and(|w| w.attention.is_some()),
+            l.h.state.win(l.target.id).is_some_and(|w| w.attention.is_some()),
             "the window asks for attention"
         );
     }
@@ -5034,10 +4620,7 @@ pub(crate) mod tests {
         let mut l = launcher();
         let (press, _) = l.click_panel();
         l.h.state.open_region(false);
-        assert!(
-            l.h.state.panels.region.is_some(),
-            "the region overlay is up"
-        );
+        assert!(l.h.state.panels.region.is_some(), "the region overlay is up");
         l.h.button(crate::harness::LEFT, true);
         l.raise_on(press);
         assert_ne!(l.h.state.focused, Some(l.target.id));
@@ -5070,11 +4653,7 @@ pub(crate) mod tests {
         h.roundtrip(&mut launcher);
         let press = launcher.side.button_serial;
         assert_ne!(press, 0, "the panel on the remote side hears the button");
-        assert_eq!(
-            h.state.focused,
-            Some(busy.id),
-            "the panel takes no keyboard"
-        );
+        assert_eq!(h.state.focused, Some(busy.id), "the panel takes no keyboard");
         launcher.token_from(press, None);
         h.roundtrip(&mut launcher);
         let token = launcher.side.tokens.last().expect("a token").clone();
@@ -5108,33 +4687,18 @@ pub(crate) mod tests {
     #[test]
     fn a_drop_counts_from_a_window_only_for_a_drag_begun_there_on_a_later_press() {
         let (a, b) = two_clients();
-        let (w, other) = (
-            crate::window::WindowId::next(),
-            crate::window::WindowId::next(),
-        );
+        let (w, other) = (crate::window::WindowId::next(), crate::window::WindowId::next());
         let mut p = LastPress::default();
         p.took_drop(a.clone(), Some((w, Serial::from(7))));
-        assert!(
-            p.took_drop_from(&a, w, Serial::from(7)),
-            "a press on the enter"
-        );
+        assert!(p.took_drop_from(&a, w, Serial::from(7)), "a press on the enter");
         assert!(p.took_drop_from(&a, w, Serial::from(6)), "a press after it");
-        assert!(
-            !p.took_drop_from(&a, w, Serial::from(8)),
-            "a press before it"
-        );
-        assert!(
-            !p.took_drop_from(&a, other, Serial::from(6)),
-            "another window"
-        );
+        assert!(!p.took_drop_from(&a, w, Serial::from(8)), "a press before it");
+        assert!(!p.took_drop_from(&a, other, Serial::from(6)), "another window");
         assert!(!p.took_drop_from(&b, w, Serial::from(6)), "another client");
         p.input_to(Some(&b));
         assert!(!p.took_drop_from(&a, w, Serial::from(6)), "input elsewhere");
         p.took_drop(a.clone(), None);
-        assert!(
-            !p.took_drop_from(&a, w, Serial::from(6)),
-            "a drag of no window"
-        );
+        assert!(!p.took_drop_from(&a, w, Serial::from(6)), "a drag of no window");
     }
 
     #[test]
@@ -5147,10 +4711,7 @@ pub(crate) mod tests {
         assert!(p.heard_by(&a, Serial::from(8), now), "its release");
         assert!(!p.heard_by(&a, Serial::from(6), now), "an older serial");
         assert!(!p.heard_by(&b, Serial::from(7), now), "another client");
-        assert!(
-            !p.heard_by(&a, Serial::from(8), now + PICK_GRACE),
-            "the moment has passed"
-        );
+        assert!(!p.heard_by(&a, Serial::from(8), now + PICK_GRACE), "the moment has passed");
     }
 
     /// A click in the middle of window `t`, given the keyboard first; the serial `c` heard for it.
@@ -5159,10 +4720,7 @@ pub(crate) mod tests {
         h.roundtrip(c);
         let w = h.state.win(t.id).expect("the window");
         let (client, x, y) = (w.geom.client, w.x, w.y);
-        let (x, y) = (
-            x + client.x + client.width / 2,
-            y + client.y + client.height / 2,
-        );
+        let (x, y) = (x + client.x + client.width / 2, y + client.y + client.height / 2);
         h.click(f64::from(x), f64::from(y));
         h.roundtrip(c);
         c.side.button_serial
@@ -5200,9 +4758,7 @@ pub(crate) mod tests {
                 let id = h.state.new_activation_token();
                 h.state.present_startup_id(t.id, &id);
             }),
-            ("its own restore", |h, _, t| {
-                h.state.restore_on_request(t.id)
-            }),
+            ("its own restore", |h, _, t| h.state.restore_on_request(t.id)),
         ];
         for (how, raise) in raises {
             for minimized in [true, false] {
@@ -5213,11 +4769,7 @@ pub(crate) mod tests {
                 h.state.set_minimized(sheet.id, minimized);
                 h.state.focus_window(folder.id);
                 raise(&mut h, &mut c, sheet);
-                assert_eq!(
-                    h.state.focused,
-                    Some(sheet.id),
-                    "{how}, minimized: {minimized}"
-                );
+                assert_eq!(h.state.focused, Some(sheet.id), "{how}, minimized: {minimized}");
             }
         }
 
@@ -5248,17 +4800,9 @@ pub(crate) mod tests {
         let enters = c.side.enters;
         c.hide_popup(&menu);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.enters,
-            enters + 1,
-            "the keyboard comes back to the folder"
-        );
+        assert_eq!(c.side.enters, enters + 1, "the keyboard comes back to the folder");
         raise_on(&mut h, &mut c, pick, folder, sheet);
-        assert_eq!(
-            h.state.focused,
-            Some(sheet.id),
-            "the sheet takes the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(sheet.id), "the sheet takes the keyboard");
     }
 
     #[test]
@@ -5272,17 +4816,9 @@ pub(crate) mod tests {
         let ok = click_on(&mut h, &mut c, dialog);
         c.destroy(dialog);
         h.roundtrip(&mut c);
-        assert_eq!(
-            h.state.focused,
-            Some(folder.id),
-            "the keyboard is back on the folder"
-        );
+        assert_eq!(h.state.focused, Some(folder.id), "the keyboard is back on the folder");
         raise_on(&mut h, &mut c, ok, folder, sheet);
-        assert_eq!(
-            h.state.focused,
-            Some(sheet.id),
-            "the sheet takes the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(sheet.id), "the sheet takes the keyboard");
     }
 
     #[test]
@@ -5318,16 +4854,8 @@ pub(crate) mod tests {
         let folder = h.map_toplevel(&mut c, "test.folder", 300, 200);
         let click = click_on(&mut h, &mut c, folder);
         raise_on(&mut h, &mut other, click, behind, second);
-        assert_eq!(
-            h.state.focused,
-            Some(folder.id),
-            "the folder keeps the keyboard"
-        );
-        assert!(
-            h.state
-                .win(second.id)
-                .is_some_and(|w| w.attention.is_some())
-        );
+        assert_eq!(h.state.focused, Some(folder.id), "the folder keeps the keyboard");
+        assert!(h.state.win(second.id).is_some_and(|w| w.attention.is_some()));
     }
 
     #[test]
@@ -5344,11 +4872,7 @@ pub(crate) mod tests {
         h.state.focus_window(folder.id);
         h.roundtrip(&mut c);
         raise_on(&mut h, &mut c, before, folder, sheet);
-        assert_eq!(
-            h.state.focused,
-            Some(folder.id),
-            "after another program had it"
-        );
+        assert_eq!(h.state.focused, Some(folder.id), "after another program had it");
 
         let before = click_on(&mut h, &mut c, folder);
         h.state.focus_desktop();
@@ -5378,23 +4902,15 @@ pub(crate) mod tests {
         };
         crate::spawn::record();
         let from = run(&mut h);
-        h.state
-            .run_line_activated("reprise-no-such-program --flag", from);
+        h.state.run_line_activated("reprise-no-such-program --flag", from);
         h.until("the notice", |s| s.dialogs.views.len() == 2);
-        assert!(
-            h.state.dialog_index(from).is_some(),
-            "the Run box stays open"
-        );
+        assert!(h.state.dialog_index(from).is_some(), "the Run box stays open");
         assert!(
             (h.state.dialogs.views[1].dialog.text)
                 .starts_with("Reprise cannot find 'reprise-no-such-program --flag'."),
             "the notice names the whole line"
         );
-        assert_eq!(
-            crate::spawn::recorded(),
-            Vec::<String>::new(),
-            "nothing runs"
-        );
+        assert_eq!(crate::spawn::recorded(), Vec::<String>::new(), "nothing runs");
         h.state.close_all_dialogs();
 
         let dir = crate::harness::scratch().join("run-line");
@@ -5419,8 +4935,7 @@ pub(crate) mod tests {
         let mut h = crate::harness::Harness::new();
         crate::fsjobs::setup(&mut h.state);
         h.output("o", 800, 600);
-        h.state
-            .open_dialog(crate::dialog::Dialog::run(&[line.to_string()]));
+        h.state.open_dialog(crate::dialog::Dialog::run(&[line.to_string()]));
         crate::spawn::record();
         h
     }
@@ -5446,23 +4961,15 @@ pub(crate) mod tests {
             (crate::spawn::recorded(), said.unwrap_or_default())
         };
         let (dir, open) = (dir.display(), ["reprise-explorer".to_string()]);
-        for line in [
-            format!("\"{dir}/my notes\""),
-            format!("'{dir}/my notes'"),
-            format!("{dir}/my notes"),
-        ] {
+        for line in
+            [format!("\"{dir}/my notes\""), format!("'{dir}/my notes'"), format!("{dir}/my notes")]
+        {
             assert_eq!(run(line.clone()).0, open, "{line}: the folder opens");
         }
-        for line in [
-            format!("\"{dir}/my tool\""),
-            format!("{dir}/my tool"),
-            format!("'{dir}/my tool'"),
-        ] {
-            assert_eq!(
-                run(line.clone()).0,
-                ["my tool"],
-                "{line}: the program starts"
-            );
+        for line in
+            [format!("\"{dir}/my tool\""), format!("{dir}/my tool"), format!("'{dir}/my tool'")]
+        {
+            assert_eq!(run(line.clone()).0, ["my tool"], "{line}: the program starts");
         }
         for quote in ['"', '\''] {
             for name in ["no notes", "a loop/x"] {
@@ -5525,10 +5032,7 @@ pub(crate) mod tests {
         };
         let web = "https://example.com/a?b=c&d";
         assert_eq!(opened(web), *format!("xdg-open {web}"));
-        assert_eq!(
-            opened("smb://bob:pw@nas/a"),
-            "reprise-explorer smb://bob@nas/a"
-        );
+        assert_eq!(opened("smb://bob:pw@nas/a"), "reprise-explorer smb://bob@nas/a");
         for line in ["/tmp", "firefox", "javascript:x", "A=smb://bob:pw@nas/a b"] {
             assert_eq!(address_line(line), None, "{line}");
         }
@@ -5538,10 +5042,7 @@ pub(crate) mod tests {
     fn a_run_address_nothing_opens_stays_in_the_box_without_its_password() {
         for (line, word) in [
             ("webdav://bob:pw@nas/a", "webdav://bob@nas/a"),
-            (
-                "https://bob:pw@example.com and more",
-                "https://bob@example.com",
-            ),
+            ("https://bob:pw@example.com and more", "https://bob@example.com"),
             ("file://localhost", "file://localhost"),
         ] {
             let missing = RunLine::Missing(word.into());
@@ -5682,10 +5183,7 @@ pub(crate) mod tests {
         }
         let folder = RunLine::Folder(home.join("my.project"));
         assert_eq!(place("my.project/"), Some(folder));
-        assert!(matches!(
-            place("my.project/none"),
-            Some(RunLine::Address(_))
-        ));
+        assert!(matches!(place("my.project/none"), Some(RunLine::Address(_))));
     }
 
     #[test]
@@ -5746,10 +5244,9 @@ pub(crate) mod tests {
     fn tap(h: &mut crate::harness::Harness, code: u32) {
         use smithay::backend::input::InputTime;
         for pressed in [true, false] {
-            h.state
-                .with_source(crate::inputproto::InputSource::Physical, |s| {
-                    s.handle_key((code + 8).into(), pressed, InputTime::now())
-                });
+            h.state.with_source(crate::inputproto::InputSource::Physical, |s| {
+                s.handle_key((code + 8).into(), pressed, InputTime::now())
+            });
         }
     }
 
@@ -5783,10 +5280,7 @@ pub(crate) mod tests {
         let habit = |l: &str| RunLine::Instead(l.into());
         assert_eq!(line("Notepad", false), habit("reprise-notepad"));
         assert_eq!(line("notepad", true), habit("reprise-notepad"));
-        assert_eq!(
-            line("notepad /tmp/a.txt", false),
-            habit("reprise-notepad /tmp/a.txt")
-        );
+        assert_eq!(line("notepad /tmp/a.txt", false), habit("reprise-notepad /tmp/a.txt"));
         assert_eq!(line("CMD.exe -e top", true), habit("foot -e top"));
         assert_eq!(line("firefox", false), RunLine::Command);
         assert_eq!(line("fooberx", true), RunLine::Missing("fooberx".into()));
@@ -5816,29 +5310,16 @@ pub(crate) mod tests {
             program_line(cmd, word, missing, "foot", Some(paint.clone()))
         };
         let named = RunLine::Named(Box::new(paint.clone()));
-        assert_eq!(
-            line("mspaint", true),
-            RunLine::Instead("reprise-paint".into())
-        );
+        assert_eq!(line("mspaint", true), RunLine::Instead("reprise-paint".into()));
         assert_eq!(line("paint", false), RunLine::Command, "a program on PATH");
         assert_eq!(line("paint", true), named);
-        assert_eq!(
-            line("Paint Shop", false),
-            named,
-            "a longer name before its first word on PATH"
-        );
-        let kens = reprisefs::apps::AppEntry {
-            name: "Ken's Paint".into(),
-            ..paint.clone()
-        };
+        assert_eq!(line("Paint Shop", false), named, "a longer name before its first word on PATH");
+        let kens = reprisefs::apps::AppEntry { name: "Ken's Paint".into(), ..paint.clone() };
         assert_eq!(
             shell_line("Ken's Paint", "foot", Some(kens.clone())),
             RunLine::Named(Box::new(kens))
         );
-        let notepad = reprisefs::apps::AppEntry {
-            name: "notepad \"x\"".into(),
-            ..paint.clone()
-        };
+        let notepad = reprisefs::apps::AppEntry { name: "notepad \"x\"".into(), ..paint.clone() };
         assert_eq!(
             shell_line("notepad \"x\"", "foot", Some(notepad)),
             RunLine::Instead("reprise-notepad \"x\"".into()),
@@ -5928,10 +5409,7 @@ pub(crate) mod tests {
             RunLine::Instead("reprise-notepad \"my notes.txt\"".into())
         );
         assert_eq!(shell_line("notepad;true", "foot", None), RunLine::Command);
-        assert_eq!(
-            shell_line("echo \"notepad\"", "foot", None),
-            RunLine::Command
-        );
+        assert_eq!(shell_line("echo \"notepad\"", "foot", None), RunLine::Command);
     }
 
     #[test]
@@ -5942,11 +5420,7 @@ pub(crate) mod tests {
         tap(&mut h, ESCAPE);
         assert!(h.state.dialogs.views.is_empty(), "Escape closes Run");
         h.until("the line is checked", |s| s.dialogs.checking.is_empty());
-        assert_eq!(
-            crate::spawn::recorded(),
-            Vec::<String>::new(),
-            "nothing runs"
-        );
+        assert_eq!(crate::spawn::recorded(), Vec::<String>::new(), "nothing runs");
     }
 
     #[test]
@@ -5960,14 +5434,8 @@ pub(crate) mod tests {
         std::fs::set_permissions(&doc, std::fs::Permissions::from_mode(0o644)).unwrap();
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
         let meta = |p: &std::path::Path| std::fs::metadata(p).unwrap();
-        assert!(
-            names_a_document(&meta(&doc), None, false),
-            "a 0644 file is recorded"
-        );
-        assert!(
-            !names_a_document(&meta(&prog), None, false),
-            "a 0755 file is not"
-        );
+        assert!(names_a_document(&meta(&doc), None, false), "a 0644 file is recorded");
+        assert!(!names_a_document(&meta(&prog), None, false), "a 0755 file is not");
         let py = dir.join("x.py");
         std::fs::write(&py, "").unwrap();
         std::fs::set_permissions(&py, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -5985,10 +5453,7 @@ pub(crate) mod tests {
             names_a_document(&meta(&doc), Some("text/plain"), true),
             "a 0777 document where modes are fixed, as on vfat, is recorded"
         );
-        assert!(
-            !names_a_document(&meta(&dir), Some("text/plain"), true),
-            "a folder is not"
-        );
+        assert!(!names_a_document(&meta(&dir), Some("text/plain"), true), "a folder is not");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -6039,9 +5504,7 @@ pub(crate) mod tests {
 
     /// A click in the middle of the focused window, the drag's source.
     fn click_source(h: &mut Harness, a: &mut TestClient) {
-        let w = (h.state.focused)
-            .and_then(|id| h.state.win(id))
-            .expect("the source");
+        let w = (h.state.focused).and_then(|id| h.state.win(id)).expect("the source");
         let c = w.geom.client;
         let (x, y) = (w.x + c.x + c.width / 2, w.y + c.y + c.height / 2);
         h.click(f64::from(x), f64::from(y));
@@ -6053,18 +5516,12 @@ pub(crate) mod tests {
         use crate::harness::{drop_from_a_onto_b, drop_from_a_onto_b_declined};
         let (mut h, _a, mut b, target) = drop_from_a_onto_b();
         let token = drop_token(&mut h, &mut b, target);
-        assert!(
-            raised(&mut h, &mut b, &token, target),
-            "right after the drop"
-        );
+        assert!(raised(&mut h, &mut b, &token, target), "right after the drop");
 
         let (mut h, mut a, mut b, target) = drop_from_a_onto_b();
         type_into(&mut h, &mut a);
         let token = drop_token(&mut h, &mut b, target);
-        assert!(
-            !raised(&mut h, &mut b, &token, target),
-            "minted after a key into the source"
-        );
+        assert!(!raised(&mut h, &mut b, &token, target), "minted after a key into the source");
 
         let (mut h, mut a, mut b, target) = drop_from_a_onto_b();
         let token = drop_token(&mut h, &mut b, target);
@@ -6077,36 +5534,21 @@ pub(crate) mod tests {
         let (mut h, _a, mut b, target) = drop_from_a_onto_b();
         h.state.last_press.age_drop(PICK_GRACE);
         let token = drop_token(&mut h, &mut b, target);
-        assert!(
-            !raised(&mut h, &mut b, &token, target),
-            "minted past the grace"
-        );
+        assert!(!raised(&mut h, &mut b, &token, target), "minted past the grace");
 
         let (mut h, _a, mut b, target) = drop_from_a_onto_b();
         let first = drop_token(&mut h, &mut b, target);
         let second = drop_token(&mut h, &mut b, target);
-        assert!(
-            !raised(&mut h, &mut b, &second, target),
-            "a second token on the same drop"
-        );
-        assert!(
-            raised(&mut h, &mut b, &first, target),
-            "the first still raises"
-        );
+        assert!(!raised(&mut h, &mut b, &second, target), "a second token on the same drop");
+        assert!(raised(&mut h, &mut b, &first, target), "the first still raises");
 
         let (mut h, _a, mut b, target) = crate::harness::drop_from_a_onto_b_taking(false);
         let token = drop_token(&mut h, &mut b, target);
-        assert!(
-            !raised(&mut h, &mut b, &token, target),
-            "a drop the target never answered"
-        );
+        assert!(!raised(&mut h, &mut b, &token, target), "a drop the target never answered");
 
         let (mut h, _a, mut b, target) = drop_from_a_onto_b_declined();
         let token = drop_token(&mut h, &mut b, target);
-        assert!(
-            !raised(&mut h, &mut b, &token, target),
-            "a drop the target declined"
-        );
+        assert!(!raised(&mut h, &mut b, &token, target), "a drop the target declined");
     }
 
     #[test]

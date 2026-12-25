@@ -44,16 +44,10 @@ pub(crate) fn box_size(
     let s = theme.scale.max(1);
     let size = theme.fonts.size_px;
     let (m, line_h) = text_frame(theme, pad, line_h);
-    let widest = lines
-        .iter()
-        .map(|l| text.pinned(l.lang).measure(&l.text, false, size))
-        .max()
-        .unwrap_or(0);
+    let widest =
+        lines.iter().map(|l| text.pinned(l.lang).measure(&l.text, false, size)).max().unwrap_or(0);
     let n = lines.len().max(1) as i32;
-    (
-        widest + (m.left + m.right) * s,
-        line_h + (n - 1) * line_pitch(theme) + (m.top + m.bottom) * s,
-    )
+    (widest + (m.left + m.right) * s, line_h + (n - 1) * line_pitch(theme) + (m.top + m.bottom) * s)
 }
 
 /// Classic's plain tip boxes its text at the font size, so its ink sits a pixel lower than centred.
@@ -142,21 +136,12 @@ pub fn task_tip(
 fn tip_lines<'t>(text: &TextRenderer, label: &'t str) -> Vec<Cut<'t>> {
     let lang = text.lang_for(label);
     (label.split('\n').take(TIP_LINES))
-        .map(|l| Cut {
-            text: l.chars().take(TIP_CHARS).collect::<String>().into(),
-            lang,
-        })
+        .map(|l| Cut { text: l.chars().take(TIP_CHARS).collect::<String>().into(), lang })
         .collect()
 }
 
 pub fn tip_size(text: &TextRenderer, theme: &Theme, label: &str) -> (i32, i32) {
-    box_size(
-        text,
-        theme,
-        &tip_lines(text, label),
-        PAD,
-        theme.fonts.size_px as i32,
-    )
+    box_size(text, theme, &tip_lines(text, label), PAD, theme.fonts.size_px as i32)
 }
 
 pub fn draw_tip(theme: &Theme, text: &TextRenderer, label: &str) -> Canvas {
@@ -164,13 +149,7 @@ pub fn draw_tip(theme: &Theme, text: &TextRenderer, label: &str) -> Canvas {
 }
 
 pub fn draw_tip_at(theme: &Theme, text: &TextRenderer, label: &str, canvas_scale: i32) -> Canvas {
-    draw_box(
-        theme,
-        text,
-        &tip_lines(text, label),
-        (PAD, theme.fonts.size_px as i32),
-        canvas_scale,
-    )
+    draw_box(theme, text, &tip_lines(text, label), (PAD, theme.fonts.size_px as i32), canvas_scale)
 }
 
 /// Above the pointer, or under it with `below`; kept on `screen`, one pixel clear of its right
@@ -191,12 +170,7 @@ pub fn place(cursor: (i32, i32), size: (i32, i32), screen: Rect, below: bool) ->
 pub fn shadow_room(theme: &Theme, screen: Rect) -> Rect {
     let s = theme.scale.max(1);
     let o = tooltip::insets(&theme.paint()).map_or(Insets::ZERO, |(_, o)| o.scaled(s));
-    Rect::new(
-        screen.x,
-        screen.y,
-        screen.width - o.right,
-        screen.height - o.bottom,
-    )
+    Rect::new(screen.x, screen.y, screen.width - o.right, screen.height - o.bottom)
 }
 
 /// For a side bar whose facing edge is at x `edge`: right of a left bar (`right`), left of a right
@@ -215,10 +189,7 @@ pub fn place_beside(
 
 /// A pixel clear of `screen`'s right edge.
 fn keep_in(screen: Rect, at: (i32, i32), (w, h): (i32, i32)) -> (i32, i32) {
-    (
-        at.0.min(screen.right() - 1 - w).max(screen.x),
-        at.1.min(screen.bottom() - h).max(screen.y),
-    )
+    (at.0.min(screen.right() - 1 - w).max(screen.x), at.1.min(screen.bottom() - h).max(screen.y))
 }
 
 /// `width` is in design px.
@@ -233,24 +204,12 @@ fn info_lines(text: &TextRenderer, theme: &Theme, body: &str) -> Vec<Cut<'static
 
 pub fn info_size(text: &TextRenderer, theme: &Theme, body: &str) -> (i32, i32) {
     let line_h = line_pitch(theme);
-    box_size(
-        text,
-        theme,
-        &info_lines(text, theme, body),
-        INFO_PAD,
-        line_h,
-    )
+    box_size(text, theme, &info_lines(text, theme, body), INFO_PAD, line_h)
 }
 
 pub fn draw_info_tip(theme: &Theme, text: &TextRenderer, body: &str) -> Canvas {
     let line_h = line_pitch(theme);
-    draw_box(
-        theme,
-        text,
-        &info_lines(text, theme, body),
-        (INFO_PAD, line_h),
-        1,
-    )
+    draw_box(theme, text, &info_lines(text, theme, body), (INFO_PAD, line_h), 1)
 }
 
 pub fn place_below(anchor: (i32, i32), size: (i32, i32), screen: Rect) -> (i32, i32) {
@@ -325,11 +284,7 @@ pub fn draw_balloon_tip_at(
         let stem_h = b.tail.2 * s;
         let top = if down { 0 } else { stem_h };
         let bubble = Rect::new(0, top, w - shadow, h - stem_h - shadow);
-        let tail = styled::balloon::Tail {
-            x: STEM_X * s,
-            right: true,
-            down,
-        };
+        let tail = styled::balloon::Tail { x: STEM_X * s, right: true, down };
         styled::balloon::draw_bubble(&b, &mut c, bubble, tail, s);
         let tx = b.icon_at.0 * s;
         let tw = bubble.width - 2 * tx;
@@ -337,23 +292,12 @@ pub fn draw_balloon_tip_at(
         let th = (b.title_px as i32 + 4) * s;
         let title_box = Rect::new(tx, top + b.title_y * s, tw, th);
         let title_box = text.ink_box(title_box, title, false, title_px, c.scale());
-        text.draw(
-            &mut c,
-            title_box,
-            title,
-            false,
-            b.title,
-            Align::Left,
-            title_px,
-        );
+        text.draw(&mut c, title_box, title, false, b.title, Align::Left, title_px);
         let mut y = top + b.body_y * s;
         for line in balloon_lines(text, theme, body) {
             let r = Rect::new(tx, y, tw, b.line_h * s);
-            let r = text
-                .pinned(line.lang)
-                .ink_box(r, &line.text, false, size, c.scale());
-            text.pinned(line.lang)
-                .draw(&mut c, r, &line.text, false, b.text, Align::Left, size);
+            let r = text.pinned(line.lang).ink_box(r, &line.text, false, size, c.scale());
+            text.pinned(line.lang).draw(&mut c, r, &line.text, false, b.text, Align::Left, size);
             y += b.line_h * s;
         }
         return c;
@@ -385,11 +329,8 @@ pub fn draw_balloon_tip_at(
     let mut y = top + (BALLOON_BODY_Y + theme.line_growth()) * s;
     for line in balloon_lines(text, theme, body) {
         let r = Rect::new(tx, y, tw, line_h);
-        let r = text
-            .pinned(line.lang)
-            .ink_box(r, &line.text, false, size, c.scale());
-        text.pinned(line.lang)
-            .draw(&mut c, r, &line.text, false, ink, Align::Left, size);
+        let r = text.pinned(line.lang).ink_box(r, &line.text, false, size, c.scale());
+        text.pinned(line.lang).draw(&mut c, r, &line.text, false, ink, Align::Left, size);
         y += line_h;
     }
     c
@@ -622,15 +563,7 @@ pub fn notify_layout(
         ),
         None => {
             let text_x = pad + theme.icon_size() + pad;
-            (
-                (pad, pad),
-                text_x,
-                w - text_x - pad,
-                size,
-                size as i32 + 4 * s,
-                NOTIFY_TAIL_H * s,
-                0,
-            )
+            ((pad, pad), text_x, w - text_x - pad, size, size as i32 + 4 * s, NOTIFY_TAIL_H * s, 0)
         }
     };
     let mut lines = wrap(text, body, text_w, size);
@@ -651,10 +584,7 @@ pub fn notify_layout(
     let text_bottom = body_y + n * line_h;
 
     let flow = flow_buttons(&widths, w - 2 * pad, gap);
-    let (bh, y0) = (
-        theme.text.len(BUTTON_H) * s,
-        text_bottom + NOTIFY_ROW_GAP * s,
-    );
+    let (bh, y0) = (theme.text.len(BUTTON_H) * s, text_bottom + NOTIFY_ROW_GAP * s);
     let row_y = |row: i32| y0 + row * (bh + gap);
     let rows = flow_rows(&flow).max(i32::from(reply.is_some()));
     let (mut buttons, mut labels, mut more_box) = (Vec::new(), Vec::new(), None);
@@ -682,11 +612,7 @@ pub fn notify_layout(
             );
         }
     }
-    let bubble_h = if rows == 0 {
-        text_bottom + end_pad
-    } else {
-        row_y(rows - 1) + bh + pad
-    };
+    let bubble_h = if rows == 0 { text_bottom + end_pad } else { row_y(rows - 1) + bh + pad };
     NotifyLayout {
         width: w + shadow,
         height: bubble_h + tail_h + shadow,
@@ -729,10 +655,7 @@ fn notify_width(
     let s = theme.scale.max(1);
     let size = theme.fonts.size_px;
     let pad = NOTIFY_PAD * s;
-    let (most, least) = (
-        theme.text.len(NOTIFY_W) * s,
-        theme.text.len(NOTIFY_MIN_W) * s,
-    );
+    let (most, least) = (theme.text.len(NOTIFY_W) * s, theme.text.len(NOTIFY_MIN_W) * s);
     let (text_x, right, title_px, bold) = match look {
         Some(b) => (b.text_x * s, b.right * s, b.title_px * s as u32, false),
         None => (pad + theme.icon_size() + pad, pad, size, true),
@@ -740,9 +663,7 @@ fn notify_width(
     let title_right = -title_end(look, close_box(look, 0, theme), theme);
     let mut lines = wrap(text, body, most - text_x - right, size);
     lines.truncate(NOTIFY_BODY_LINES);
-    let widest = (lines.iter())
-        .map(|l| text.pinned(l.lang).measure(&l.text, false, size))
-        .max();
+    let widest = (lines.iter()).map(|l| text.pinned(l.lang).measure(&l.text, false, size)).max();
     let row = widths.iter().sum::<i32>() + (widths.len() as i32 - 1).max(0) * BUTTON_GAP * s;
     [
         text_x + text.measure(title, bold, title_px) + title_right,
@@ -785,11 +706,7 @@ pub(crate) fn flow_buttons(widths: &[i32], room: i32, gap: i32) -> Vec<Flowed> {
         let ws: Vec<i32> = widths[r].iter().map(|w| (*w).min(room)).collect();
         let mut x = room - ws.iter().sum::<i32>() - (ws.len() as i32 - 1) * gap;
         for width in ws {
-            out.push(Flowed {
-                x,
-                width,
-                row: row as i32,
-            });
+            out.push(Flowed { x, width, row: row as i32 });
             x += width + gap;
         }
     }
@@ -842,12 +759,7 @@ impl NotifyLayout {
         NotifyParts {
             bubble: Rect::new(0, top, self.bubble_w, self.bubble_h),
             title: Rect::new(tb.x, top + tb.y, tb.width, title_h),
-            body: Rect::new(
-                self.text_x,
-                top + self.body_y,
-                self.text_w,
-                lines * self.line_h,
-            ),
+            body: Rect::new(self.text_x, top + self.body_y, self.text_w, lines * self.line_h),
             close: self.close,
             buttons: self.buttons.clone(),
             more: self.more,
@@ -867,11 +779,7 @@ impl NotifyLayout {
         };
         let dy = to - self.bubble_y;
         let moved = |r: Rect| Rect::new(r.x, r.y + dy, r.width, r.height);
-        let below = if to > 0 {
-            self.shadow
-        } else {
-            self.tail_h + self.shadow
-        };
+        let below = if to > 0 { self.shadow } else { self.tail_h + self.shadow };
         NotifyLayout {
             bubble_y: to,
             height: to + self.bubble_h + below,
@@ -965,11 +873,8 @@ pub fn draw_notify_balloon(
     let bubble = Rect::new(0, top, w, body_h);
     let (title_ink, ink) = match (&look, style) {
         (Some(b), Some(st)) => {
-            let tail = styled::balloon::Tail {
-                x: w - s - b.tail.0 * s,
-                right: false,
-                down: top == 0,
-            };
+            let tail =
+                styled::balloon::Tail { x: w - s - b.tail.0 * s, right: false, down: top == 0 };
             styled::balloon::draw_bubble(b, &mut c, bubble, tail, s);
             let lit = hot == Some(NotifyHit::Close);
             let u = s * theme.text.small();
@@ -981,11 +886,8 @@ pub fn draw_notify_balloon(
             rounded_fill(&mut c, bubble, NOTIFY_RADIUS * s, bg);
             rounded_border(&mut c, bubble, NOTIFY_RADIUS * s, ink, s);
             // The tail narrows away from the body to a point at its left edge.
-            let (x0, tail_w, tail_h) = (
-                w - pad - NOTIFY_TAIL_W * s,
-                NOTIFY_TAIL_W * s,
-                NOTIFY_TAIL_H * s,
-            );
+            let (x0, tail_w, tail_h) =
+                (w - pad - NOTIFY_TAIL_W * s, NOTIFY_TAIL_W * s, NOTIFY_TAIL_H * s);
             for r in 0..tail_h {
                 let width = (tail_w * (tail_h - r) / tail_h).max(1);
                 let y = if top > 0 { top - 1 - r } else { body_h + r };
@@ -1013,8 +915,7 @@ pub fn draw_notify_balloon(
     for (i, line) in lay.title.iter().enumerate() {
         let r = Rect::new(tb.x, top + tb.y + i as i32 * tb.height, tb.width, tb.height);
         let r =
-            text.pinned(line.lang)
-                .ink_box(r, &line.text, look.is_none(), lay.title_px, c.scale());
+            text.pinned(line.lang).ink_box(r, &line.text, look.is_none(), lay.title_px, c.scale());
         text.pinned(line.lang).draw(
             &mut c,
             r,
@@ -1028,31 +929,19 @@ pub fn draw_notify_balloon(
     let mut y = top + lay.body_y;
     for line in &lay.lines {
         let r = Rect::new(lay.text_x, y, lay.text_w, lay.line_h);
-        let r = text
-            .pinned(line.lang)
-            .ink_box(r, &line.text, false, size, c.scale());
-        text.pinned(line.lang)
-            .draw(&mut c, r, &line.text, false, ink, Align::Left, size);
+        let r = text.pinned(line.lang).ink_box(r, &line.text, false, size, c.scale());
+        text.pinned(line.lang).draw(&mut c, r, &line.text, false, ink, Align::Left, size);
         y += lay.line_h;
     }
     let none = TextEdit::default();
     let (edit, caret, preedit) = reply.unwrap_or((&none, Caret::Unfocused, None));
     c.set_preedit(preedit.cloned());
     if let Some(f) = lay.field {
-        let ptr = if hot == Some(NotifyHit::Field) {
-            Interaction::Hot
-        } else {
-            Interaction::Idle
-        };
+        let ptr = if hot == Some(NotifyHit::Field) { Interaction::Hot } else { Interaction::Idle };
         let inner = draw_edit_field(&mut c, p, f, cs.window, caret.focused(), ptr);
         let composing = preedit.is_some() && caret.focused();
         if edit.text().is_empty() && !composing && !lay.placeholder.is_empty() {
-            let hint = Rect::new(
-                inner.x + NOTIFY_HINT_X * s,
-                inner.y,
-                inner.width,
-                inner.height,
-            );
+            let hint = Rect::new(inner.x + NOTIFY_HINT_X * s, inner.y, inner.width, inner.height);
             let shown = text.ellipsize(&lay.placeholder, hint.width, false, size);
             text.pinned(shown.lang).draw(
                 &mut c,
@@ -1096,22 +985,13 @@ pub fn draw_notify_balloon(
         }
     }
     if let Some(r) = lay.more {
-        let more = Cut {
-            text: NOTIFY_MORE.into(),
-            lang: None,
-        };
+        let more = Cut { text: NOTIFY_MORE.into(), lang: None };
         button(&mut c, r, &more, NotifyHit::More, true);
     }
     if let Some(r) = lay.send {
         let room = r.width - 2 * NOTIFY_LABEL_PAD * s;
         let label = text.ellipsize(&lay.send_label, room, false, size);
-        button(
-            &mut c,
-            r,
-            &label,
-            NotifyHit::Send,
-            !edit.text().trim().is_empty(),
-        );
+        button(&mut c, r, &label, NotifyHit::Send, !edit.text().trim().is_empty());
     }
     c
 }
@@ -1190,14 +1070,8 @@ impl ReplyField {
 
     pub fn click_in(&mut self, theme: &Theme, text: &TextRenderer, field: Option<Rect>, x: i32) {
         let s = theme.scale.max(1);
-        let inner = field.map(|f| {
-            Rect::new(
-                f.x + FIELD_PAD * s,
-                f.y,
-                f.width - 2 * FIELD_PAD * s,
-                f.height,
-            )
-        });
+        let inner = field
+            .map(|f| Rect::new(f.x + FIELD_PAD * s, f.y, f.width - 2 * FIELD_PAD * s, f.height));
         self.click_text(text, inner, theme.fonts.size_px, x);
     }
 
@@ -1205,11 +1079,7 @@ impl ReplyField {
     /// press inside the selection keeps it.
     pub fn press_for_menu(&mut self, press: impl FnOnce(&mut ReplyField)) {
         let (sel, caret) = (self.edit.selection(), self.edit.caret());
-        let anchor = if caret == sel.start {
-            sel.end
-        } else {
-            sel.start
-        };
+        let anchor = if caret == sel.start { sel.end } else { sel.start };
         press(self);
         let at = self.edit.caret();
         self.edit.set_selection(anchor, caret);
@@ -1269,11 +1139,7 @@ impl NotifySays<'_> {
             (false, false) => tr!("tooltip-app-said", app = self.app, text = text.as_str()),
         };
         match self.answer_key {
-            Some(key) => tr!(
-                "tooltip-answer-with",
-                said = said.as_str(),
-                key = key.to_string()
-            ),
+            Some(key) => tr!("tooltip-answer-with", said = said.as_str(), key = key.to_string()),
             None => said,
         }
     }
@@ -1321,11 +1187,7 @@ pub fn access_parts(
     let plain = crate::text::escape_mnemonic;
     let mut alert = access::node(Role::Alert, p.bubble);
     alert.set_label(says.spoken());
-    alert.set_live(if says.urgent {
-        Live::Assertive
-    } else {
-        Live::Polite
-    });
+    alert.set_live(if says.urgent { Live::Assertive } else { Live::Polite });
     let id = tree.push(parent, ("alert", key), alert);
     if !says.shown_title().is_empty() {
         let title = access::label(p.title, &plain(says.title), true);
@@ -1343,11 +1205,7 @@ pub fn access_parts(
         tree.push(id, ("button", i), access::button(r, &name, true, false));
     }
     if let Some(r) = p.more {
-        tree.push(
-            id,
-            "more",
-            access::button(r, &notify_more_name(), true, false),
-        );
+        tree.push(id, "more", access::button(r, &notify_more_name(), true, false));
     }
     let mut focus = id;
     if let (Some(f), Some(field)) = (p.field, reply) {
@@ -1378,16 +1236,9 @@ pub fn access_parts(
         let name = plain(&p.send_label);
         tree.push(id, "send", access::button(r, &name, can, false));
     }
-    tree.push(
-        id,
-        "close",
-        access::button(p.close, &tr!("close"), true, false),
-    );
+    tree.push(id, "close", access::button(p.close, &tr!("close"), true, false));
     // Liveness is inherited: the parts would each be announced too.
-    let parts = tree
-        .get(id)
-        .map(|n| n.children().to_vec())
-        .unwrap_or_default();
+    let parts = tree.get(id).map(|n| n.children().to_vec()).unwrap_or_default();
     for k in parts {
         if let Some(n) = tree.get_mut(k) {
             n.set_live(Live::Off);

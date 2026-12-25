@@ -460,11 +460,7 @@ impl NetApp {
         log::info!("opening the sign-in page through {uri}");
         let mut cmd = std::process::Command::new("xdg-open");
         cmd.arg(uri);
-        reprisebus::instance::Handoff {
-            token,
-            by_key: false,
-        }
-        .apply(&mut cmd);
+        reprisebus::instance::Handoff { token, by_key: false }.apply(&mut cmd);
         match cmd.spawn() {
             // Reaped on a thread so it leaves no zombie behind.
             Ok(mut child) => {
@@ -578,11 +574,7 @@ impl NetApp {
             [one] => rules::network_name(&ssid.to_string(), &one.id),
             _ => ssid.to_string(),
         };
-        let shared = if row.profiles.iter().any(|p| p.shared) {
-            "yes"
-        } else {
-            "no"
-        };
+        let shared = if row.profiles.iter().any(|p| p.shared) { "yes" } else { "no" };
         let secret = match row.security {
             nm::Security::Enterprise => "password",
             nm::Security::Open | nm::Security::Owe => "none",
@@ -606,8 +598,7 @@ impl NetApp {
                 ..Default::default()
             },
         );
-        self.notices
-            .ask_over(CHOOSER, b, Notice::Forget { device, ssid });
+        self.notices.ask_over(CHOOSER, b, Notice::Forget { device, ssid });
     }
 
     fn toggle_vpn(&mut self, key: u64) {
@@ -626,22 +617,15 @@ impl NetApp {
     /// An open dialog that holds typed input stays. One that was open comes back as the window to
     /// raise, since it is already mapped.
     fn open_hotspot(&mut self, device: &str) -> Option<WinId> {
-        if self
-            .hotspot
-            .as_ref()
-            .is_some_and(hotspot::HotspotDialog::edited)
-        {
+        if self.hotspot.as_ref().is_some_and(hotspot::HotspotDialog::edited) {
             return Some(HOTSPOT);
         }
         let joined = (self.snapshot.devices.iter())
             .find(|d| d.path == device)
             .and_then(|d| d.wifi.as_ref()?.active_ssid.clone());
         let was_open = self.hotspot.is_some();
-        self.hotspot = Some(hotspot::HotspotDialog::new(
-            device,
-            &hotspot::default_ssid(),
-            joined.as_deref(),
-        ));
+        self.hotspot =
+            Some(hotspot::HotspotDialog::new(device, &hotspot::default_ssid(), joined.as_deref()));
         was_open.then_some(HOTSPOT)
     }
 
@@ -706,9 +690,7 @@ impl NetApp {
     /// tunnels are not in the snapshot.
     fn ifaces(&self) -> Vec<String> {
         let kernel = std::fs::read_dir("/sys/class/net").into_iter().flatten();
-        let kernel = kernel
-            .flatten()
-            .map(|e| e.file_name().to_string_lossy().into_owned());
+        let kernel = kernel.flatten().map(|e| e.file_name().to_string_lossy().into_owned());
         let saved = self.snapshot.vpns.iter().map(|v| v.iface.clone());
         saved.chain(kernel).collect()
     }
@@ -746,11 +728,7 @@ impl NetApp {
                 return None;
             }
         };
-        match import::plan(
-            &path,
-            std::str::from_utf8(&bytes).ok(),
-            &import::installed_plugins(),
-        ) {
+        match import::plan(&path, std::str::from_utf8(&bytes).ok(), &import::installed_plugins()) {
             Ok(import::Plan::WireGuard(mut cfg, skipped)) => {
                 cfg.iface = wg::free_iface(&cfg.iface, &self.ifaces());
                 let raise = self.show_vpn(VpnWin::WireGuard(vpnsheet::WgSheet::new(&cfg, None)));
@@ -777,10 +755,7 @@ impl NetApp {
             if s.nm_running { "up" } else { "down" }
         );
         self.snapshot = s;
-        if let Some((device, ssid)) = self
-            .eap
-            .as_ref()
-            .map(|d| (d.device.clone(), d.ssid.clone()))
+        if let Some((device, ssid)) = self.eap.as_ref().map(|d| (d.device.clone(), d.ssid.clone()))
         {
             let agent = self.asked_by_agent(&device, &ssid);
             if let Some(d) = self.eap.as_mut() {
@@ -799,12 +774,11 @@ impl NetApp {
         }
         self.folder.refresh(&self.snapshot, self.vpn_icon.clone());
         self.refit = true;
-        match self.chooser.as_ref().and_then(|c| {
-            self.snapshot
-                .devices
-                .iter()
-                .find(|d| d.path == c.device_path)
-        }) {
+        match self
+            .chooser
+            .as_ref()
+            .and_then(|c| self.snapshot.devices.iter().find(|d| d.path == c.device_path))
+        {
             Some(d) => {
                 let d = d.clone();
                 if let Some(c) = &mut self.chooser {
@@ -813,12 +787,11 @@ impl NetApp {
             }
             None => self.close_chooser(),
         }
-        match self.status.as_ref().and_then(|s| {
-            self.snapshot
-                .devices
-                .iter()
-                .find(|d| d.path == s.device_path)
-        }) {
+        match self
+            .status
+            .as_ref()
+            .and_then(|s| self.snapshot.devices.iter().find(|d| d.path == s.device_path))
+        {
             Some(d) => {
                 let d = d.clone();
                 if let Some(s) = &mut self.status {
@@ -862,18 +835,13 @@ impl NetApp {
                         t.notify(&title, &body);
                     }
                 }
-                nm::NmMsg::WifiSaved {
-                    conn_path,
-                    why,
-                    note,
-                } => self.wifi_saved(&conn_path, why, note),
+                nm::NmMsg::WifiSaved { conn_path, why, note } => {
+                    self.wifi_saved(&conn_path, why, note)
+                }
                 nm::NmMsg::Ip4Saved { conn_path, why } => self.ip4_saved(&conn_path, why),
-                nm::NmMsg::VpnSaved {
-                    sheet,
-                    name,
-                    why,
-                    note,
-                } => self.vpn_saved(sheet, &name, why, note),
+                nm::NmMsg::VpnSaved { sheet, name, why, note } => {
+                    self.vpn_saved(sheet, &name, why, note)
+                }
                 nm::NmMsg::Keys { list, why } => {
                     if let Some(d) = &mut self.keys {
                         d.show(list, why);
@@ -886,10 +854,8 @@ impl NetApp {
                     self.tell(&tr!("network-rename-refused", name = title), &why);
                 }
                 nm::NmMsg::KeyRefused(ssid) => {
-                    if let Some(c) = self
-                        .chooser
-                        .as_mut()
-                        .filter(|c| c.connecting == Some(ssid.clone()))
+                    if let Some(c) =
+                        self.chooser.as_mut().filter(|c| c.connecting == Some(ssid.clone()))
                     {
                         c.connecting = None;
                     }
@@ -901,28 +867,17 @@ impl NetApp {
                         nm::VpnEdit::WireGuard { conn_path, cfg } => {
                             VpnWin::WireGuard(vpnsheet::WgSheet::new(&cfg, Some(conn_path)))
                         }
-                        nm::VpnEdit::Plugin {
-                            conn_path,
-                            name,
-                            kind,
-                            data,
-                            held,
-                        } if kind == "openvpn" => VpnWin::OpenVpn(vpnsheet::OvpnSheet::new(
-                            &conn_path,
-                            &ovpn::Config {
-                                held,
-                                ..ovpn::from_data(&name, &data)
-                            },
-                        )),
-                        nm::VpnEdit::Plugin {
-                            conn_path,
-                            name,
-                            kind,
-                            data,
-                            ..
-                        } => VpnWin::Plugin(vpnsheet::PluginSheet::new(
-                            &conn_path, &name, &kind, &data,
-                        )),
+                        nm::VpnEdit::Plugin { conn_path, name, kind, data, held }
+                            if kind == "openvpn" =>
+                        {
+                            VpnWin::OpenVpn(vpnsheet::OvpnSheet::new(
+                                &conn_path,
+                                &ovpn::Config { held, ..ovpn::from_data(&name, &data) },
+                            ))
+                        }
+                        nm::VpnEdit::Plugin { conn_path, name, kind, data, .. } => VpnWin::Plugin(
+                            vpnsheet::PluginSheet::new(&conn_path, &name, &kind, &data),
+                        ),
                     }));
                     self.hidden = false;
                 }
@@ -1020,10 +975,7 @@ impl NetApp {
         if let Some(h) = &self.nm {
             h.quit();
         }
-        Reply {
-            quit: true,
-            ..Reply::none()
-        }
+        Reply { quit: true, ..Reply::none() }
     }
     fn folder_event(&mut self, ev: Event, ctx: &Ctx) -> Reply {
         if self.folder.follow_look(&self.snapshot, ctx) {
@@ -1068,9 +1020,7 @@ impl NetApp {
                 return Reply::redraw();
             }
             Event::Key(k) => self.folder.key(&k, &self.snapshot, ctx),
-            Event::Pointer(PointerInput::Press {
-                x, y, button, time, ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
                 let at = ctx.theme.metrics.click(x, y, time);
                 self.folder.press(at, button, &self.snapshot, ctx)
             }
@@ -1097,14 +1047,12 @@ impl NetApp {
         match out {
             folder::Outcome::None => Reply::none(),
             folder::Outcome::Redraw => Reply::redraw(),
-            folder::Outcome::OpenStatus(p) => Reply {
-                raise: self.open_status(&p),
-                ..Reply::redraw_all()
-            },
-            folder::Outcome::ViewWireless(p) => Reply {
-                raise: self.open_chooser(&p),
-                ..Reply::redraw_all()
-            },
+            folder::Outcome::OpenStatus(p) => {
+                Reply { raise: self.open_status(&p), ..Reply::redraw_all() }
+            }
+            folder::Outcome::ViewWireless(p) => {
+                Reply { raise: self.open_chooser(&p), ..Reply::redraw_all() }
+            }
             folder::Outcome::Toggle(p) => {
                 self.toggle(&p);
                 Reply::redraw()
@@ -1131,31 +1079,21 @@ impl NetApp {
             }
             folder::Outcome::NewWireGuard => {
                 let fresh = vpnsheet::WgSheet::fresh(&self.snapshot.vpns, &self.ifaces());
-                Reply {
-                    raise: self.show_vpn(VpnWin::WireGuard(fresh)),
-                    ..Reply::redraw_all()
-                }
+                Reply { raise: self.show_vpn(VpnWin::WireGuard(fresh)), ..Reply::redraw_all() }
             }
             folder::Outcome::Import => {
                 self.open_import(ctx.forms().text);
                 Reply::redraw_all()
             }
-            folder::Outcome::CreateHotspot(p) => Reply {
-                raise: self.open_hotspot(&p),
-                ..Reply::redraw_all()
-            },
+            folder::Outcome::CreateHotspot(p) => {
+                Reply { raise: self.open_hotspot(&p), ..Reply::redraw_all() }
+            }
             folder::Outcome::StopHotspot(p) => {
                 self.send(nm::Cmd::StopHotspot(p));
                 Reply::redraw()
             }
-            folder::Outcome::SavedKeys => Reply {
-                raise: self.open_keys(),
-                ..Reply::redraw_all()
-            },
-            folder::Outcome::Spawn(argv) => Reply {
-                spawn: vec![argv],
-                ..Reply::none()
-            },
+            folder::Outcome::SavedKeys => Reply { raise: self.open_keys(), ..Reply::redraw_all() },
+            folder::Outcome::Spawn(argv) => Reply { spawn: vec![argv], ..Reply::none() },
             folder::Outcome::NotFound(typed) => {
                 let text = repriseapp::navrow::panel::not_found(&typed);
                 let nav = &mut self.folder.shell.nav;
@@ -1169,16 +1107,8 @@ impl NetApp {
                 Reply::none()
             }
             folder::Outcome::Rename(_) => Reply::redraw(),
-            folder::Outcome::RenameProfile {
-                device,
-                conn_path,
-                name,
-            } => {
-                self.send(nm::Cmd::RenameProfile {
-                    device,
-                    conn_path,
-                    name,
-                });
+            folder::Outcome::RenameProfile { device, conn_path, name } => {
+                self.send(nm::Cmd::RenameProfile { device, conn_path, name });
                 Reply::redraw()
             }
         }
@@ -1224,11 +1154,7 @@ impl NetApp {
                     _ => return Reply::none(),
                 };
                 let sheet = self.vpn_opened;
-                self.save_vpn(nm::Cmd::SaveWireGuard {
-                    sheet,
-                    conn_path,
-                    cfg,
-                })
+                self.save_vpn(nm::Cmd::SaveWireGuard { sheet, conn_path, cfg })
             }
             vpnsheet::Outcome::SavePlugin { name, data } => {
                 let conn_path = match &self.vpn {
@@ -1301,11 +1227,7 @@ impl NetApp {
                 self.props = None;
                 Reply::redraw_all()
             }
-            wifiprops::Outcome::Save {
-                autoconnect,
-                remember,
-                key,
-            } => {
+            wifiprops::Outcome::Save { autoconnect, remember, key } => {
                 let Some(p) = self.props.as_mut() else {
                     return Reply::none();
                 };
@@ -1375,10 +1297,7 @@ impl NetApp {
     fn saving(&self, win: WinId) -> bool {
         match win {
             VPN => self.vpn.as_ref().is_some_and(VpnWin::saving),
-            PROPS => self
-                .props
-                .as_ref()
-                .is_some_and(wifiprops::WifiProps::saving),
+            PROPS => self.props.as_ref().is_some_and(wifiprops::WifiProps::saving),
             STATUS_BOX => matches!(&self.status_box, Some(StatusBox::Ip4(p)) if p.saving()),
             _ => false,
         }
@@ -1492,20 +1411,9 @@ impl NetApp {
                 self.hotspot = None;
                 Reply::redraw_all()
             }
-            hotspot::Outcome::Start {
-                ssid,
-                psk,
-                wpa3,
-                band,
-            } => {
+            hotspot::Outcome::Start { ssid, psk, wpa3, band } => {
                 if let Some(d) = self.hotspot.take() {
-                    self.send(nm::Cmd::Hotspot {
-                        device: d.device,
-                        ssid,
-                        psk,
-                        wpa3,
-                        band,
-                    });
+                    self.send(nm::Cmd::Hotspot { device: d.device, ssid, psk, wpa3, band });
                 }
                 Reply::redraw_all()
             }
@@ -1618,12 +1526,12 @@ impl NetApp {
             c.fit(ctx);
             match ev {
                 Event::CloseRequest => chooser::Outcome::Close,
-                Event::Key(k) => c
-                    .menu_key(&k, ctx)
-                    .unwrap_or_else(|| c.key(&k, &ctx.theme.controls())),
-                Event::Pointer(PointerInput::Press {
-                    x, y, button, time, ..
-                }) => c.press(ctx.theme.metrics.click(x, y, time), button, ctx),
+                Event::Key(k) => {
+                    c.menu_key(&k, ctx).unwrap_or_else(|| c.key(&k, &ctx.theme.controls()))
+                }
+                Event::Pointer(PointerInput::Press { x, y, button, time, .. }) => {
+                    c.press(ctx.theme.metrics.click(x, y, time), button, ctx)
+                }
                 Event::Pointer(PointerInput::Motion { x, y }) => c.motion(x, y, ctx),
                 Event::Pointer(PointerInput::Release { .. }) => c.release(ctx),
                 Event::Pointer(PointerInput::Leave) => c.leave(ctx),
@@ -1644,10 +1552,7 @@ impl NetApp {
             chooser::Outcome::Forget(_)
                 | chooser::Outcome::Properties(_)
                 | chooser::Outcome::Hidden
-                | chooser::Outcome::Connect {
-                    needs_key: true,
-                    ..
-                }
+                | chooser::Outcome::Connect { needs_key: true, .. }
         );
         let reply = match out {
             chooser::Outcome::None => Reply::none(),
@@ -1687,18 +1592,11 @@ impl NetApp {
                 self.eap = Some(d.asked_by_agent(agent));
                 Reply::redraw_all()
             }
-            chooser::Outcome::Connect {
-                ap,
-                ssid,
-                security,
-                needs_key: true,
-            } => {
+            chooser::Outcome::Connect { ap, ssid, security, needs_key: true } => {
                 let (shared, remembered) = self.shared_profile(&device, &ssid);
                 let c = self.chooser.as_ref();
                 let row = c.and_then(|c| c.rows.iter().find(|r| r.ssid == ssid));
-                let wep_kind = row
-                    .and_then(|r| r.profiles.first())
-                    .map_or(0, |p| p.wep_key_type);
+                let wep_kind = row.and_then(|r| r.profiles.first()).map_or(0, |p| p.wep_key_type);
                 let d = keydlg::KeyDialog::new(&device, &ssid, &ap, security).wep_kind(wep_kind);
                 self.key = Some(d.shared(shared, remembered));
                 Reply::redraw_all()
@@ -1748,14 +1646,7 @@ impl NetApp {
                     return Reply::redraw_all();
                 };
                 let unsaved = key.is_some() && !k.remembered();
-                self.dial(
-                    k.device.clone(),
-                    k.ap.clone(),
-                    k.ssid(),
-                    key,
-                    k.hidden,
-                    unsaved,
-                );
+                self.dial(k.device.clone(), k.ap.clone(), k.ssid(), key, k.hidden, unsaved);
                 Reply::redraw_all()
             }
             keydlg::Outcome::Enterprise => {
@@ -1865,10 +1756,9 @@ impl NetApp {
                 self.send(nm::Cmd::Repair(device));
                 Reply::redraw()
             }
-            status::Outcome::ViewWireless => Reply {
-                raise: self.open_chooser(&device),
-                ..Reply::redraw_all()
-            },
+            status::Outcome::ViewWireless => {
+                Reply { raise: self.open_chooser(&device), ..Reply::redraw_all() }
+            }
             status::Outcome::Details | status::Outcome::Properties => {
                 let d = self.snapshot.devices.iter().find(|d| d.path == device);
                 self.status_box = match (out, d) {
@@ -1905,14 +1795,7 @@ impl NetApp {
         if key.is_some() && self.refused.remove(&ssid) {
             self.sync_refused();
         }
-        self.send(nm::Cmd::Connect {
-            device,
-            ap,
-            ssid,
-            key,
-            hidden,
-            unsaved,
-        });
+        self.send(nm::Cmd::Connect { device, ap, ssid, key, hidden, unsaved });
     }
 
     /// Runs on the first event with a [`Ctx`], which `Event::Wake` does not carry, and before each
@@ -1925,8 +1808,7 @@ impl NetApp {
             return;
         }
         let pane_px = taskpane::icon_px(ctx.theme.text);
-        self.folder
-            .wear_icons(pane_px, |name, px| ctx.icons.get(name, px));
+        self.folder.wear_icons(pane_px, |name, px| ctx.icons.get(name, px));
         self.icons_at = at;
         self.warn_icon = Some(ctx.box_icon(repriseapp::WARNING_ICON));
         self.question_icon = Some(ctx.box_icon(repriseapp::QUESTION_ICON));
@@ -2121,18 +2003,12 @@ impl App for NetApp {
             }
             STATUS => self.status_event(ev, ctx),
             STATUS_BOX => {
-                let field = self
-                    .status_box
-                    .as_ref()
-                    .and_then(|b| b.form().focused_edit());
+                let field = self.status_box.as_ref().and_then(|b| b.form().focused_edit());
                 let clip = form_clipboard(field, &ev);
                 self.status_box_event(ev, ctx).with_clipboard(clip)
             }
             VPN => {
-                let field = self
-                    .vpn
-                    .as_ref()
-                    .and_then(|w| w.sheet().open().focused_edit());
+                let field = self.vpn.as_ref().and_then(|w| w.sheet().open().focused_edit());
                 let clip = form_clipboard(field, &ev);
                 self.vpn_event(ev, ctx).with_clipboard(clip)
             }
@@ -2169,10 +2045,7 @@ impl App for NetApp {
                     form::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         &k.form,
                         true,
                         form_px,
@@ -2185,10 +2058,7 @@ impl App for NetApp {
                     form::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         &p.form,
                         true,
                         form_px,
@@ -2199,10 +2069,7 @@ impl App for NetApp {
                 c.fill_rect(c.bounds(), cs.button_face);
                 if let Some(d) = &mut self.eap {
                     follow_eap(d, ctx);
-                    let paint = Paint {
-                        s: 1,
-                        ..forms.paint()
-                    };
+                    let paint = Paint { s: 1, ..forms.paint() };
                     form::draw(c, &ctx.text, &paint, &d.form, true, form_px);
                     d.fit.draw(c, &paint, &d.form);
                 }
@@ -2213,10 +2080,7 @@ impl App for NetApp {
                     propsheet::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         &s.sheet,
                         true,
                         form_px,
@@ -2229,10 +2093,7 @@ impl App for NetApp {
                     form::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         b.form(),
                         true,
                         form_px,
@@ -2245,10 +2106,7 @@ impl App for NetApp {
                     propsheet::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         w.sheet(),
                         true,
                         form_px,
@@ -2261,10 +2119,7 @@ impl App for NetApp {
                     form::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         &d.form,
                         true,
                         form_px,
@@ -2277,10 +2132,7 @@ impl App for NetApp {
                     form::draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         &d.form,
                         true,
                         form_px,
@@ -2292,10 +2144,7 @@ impl App for NetApp {
                     d.draw(
                         c,
                         &ctx.text,
-                        &Paint {
-                            s: 1,
-                            ..forms.paint()
-                        },
+                        &Paint { s: 1, ..forms.paint() },
                         Rect::new(0, 0, d.client().0, d.client().1),
                         form_px,
                     );
@@ -2469,10 +2318,8 @@ impl repriseapp::Extended for NetApp {
     }
 
     fn drop_file_dialog(&mut self, win: WinId) -> Option<FileDrop<'_>> {
-        (win == IMPORT).then_some(FileDrop {
-            dlg: self.import.as_mut()?,
-            host: &mut self.import_host,
-        })
+        (win == IMPORT)
+            .then_some(FileDrop { dlg: self.import.as_mut()?, host: &mut self.import_host })
     }
 }
 
@@ -2518,9 +2365,7 @@ fn ok_box(title: &str, text: &str, icon: Option<Canvas>) -> MsgBox {
 }
 
 fn home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn hotspot_clients(d: &nm::Device) -> Option<usize> {
@@ -2558,10 +2403,7 @@ mod tests {
         Event::Key(KeyInput {
             sym,
             utf8: None,
-            mods: repriseapp::Mods {
-                ctrl: true,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
             edit: reprisekit::textedit::key_for(sym, true, false, None),
         })
     }
@@ -2584,12 +2426,7 @@ mod tests {
     fn the_key_field_pastes_and_copies_nothing() {
         let mut ctx = test_ctx(keydlg::CLIENT);
         let mut app = NetApp {
-            key: Some(keydlg::KeyDialog::new(
-                "/dev/1",
-                &"Lab".into(),
-                "/ap/7",
-                nm::Security::Psk,
-            )),
+            key: Some(keydlg::KeyDialog::new("/dev/1", &"Lab".into(), "/ap/7", nm::Security::Psk)),
             ..NetApp::default()
         };
         app.key.as_mut().unwrap().form.focus_id("key");
@@ -2598,10 +2435,7 @@ mod tests {
             Event::Key(KeyInput {
                 sym: u32::from(ch),
                 utf8: None,
-                mods: repriseapp::Mods {
-                    ctrl: true,
-                    ..Default::default()
-                },
+                mods: repriseapp::Mods { ctrl: true, ..Default::default() },
                 edit: reprisekit::textedit::key_for(u32::from(ch), true, false, None),
             })
         };
@@ -2666,10 +2500,7 @@ mod tests {
 
     fn with_vpns(paths: &[&str]) -> (NetApp, async_channel::Receiver<nm::Cmd>) {
         let (nm, sent) = nm::NmHandle::channel();
-        let mut app = NetApp {
-            nm: Some(nm),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm: Some(nm), ..NetApp::default() };
         for (i, p) in paths.iter().enumerate() {
             app.snapshot.vpns.push(nm::Vpn {
                 conn_path: p.to_string(),
@@ -2707,10 +2538,7 @@ mod tests {
         assert!(matches!(app.notices.up(), Some((_, Notice::Delete(p)))if p == "/conn/a"));
         let (_, win) = shown(&app).unwrap();
         app.event(win, Event::CloseRequest, &mut ctx);
-        assert!(
-            next_cmd(&sent).is_err(),
-            "closing the question deletes nothing"
-        );
+        assert!(next_cmd(&sent).is_err(), "closing the question deletes nothing");
         assert_eq!(shown(&app).map(|(t, _)| t).as_deref(), Some("unreadable"));
     }
 
@@ -2768,11 +2596,7 @@ mod tests {
         app.show_vpn(ovpn_sheet("/conn/b"));
         assert_eq!(app.parent(IMPORT), Some(repriseapp::MAIN));
         app.picked(Some("/certs/other.crt".into()));
-        assert_eq!(
-            ca_of(&app),
-            None,
-            "the sheet that replaced it keeps its field"
-        );
+        assert_eq!(ca_of(&app), None, "the sheet that replaced it keeps its field");
 
         let sheet = app.vpn_opened;
         app.open_browse(Browse::Ovpn { field: "ca", sheet }, u);
@@ -2800,10 +2624,7 @@ mod tests {
         let conf = "[Interface]\nPostUp = a\nPreDown = b\n";
         let file = dir.file("wg0.conf", conf, 0o600);
         let mut app = NetApp::default();
-        app.snapshot.vpns.push(nm::Vpn {
-            iface: "wg0".into(),
-            ..nm::Vpn::default()
-        });
+        app.snapshot.vpns.push(nm::Vpn { iface: "wg0".into(), ..nm::Vpn::default() });
         let import = |app: &mut NetApp, file| {
             app.import_file(file);
             let start = std::time::Instant::now();
@@ -2836,10 +2657,7 @@ mod tests {
     #[test]
     fn a_rename_networkmanager_refuses_is_told_in_a_box_over_the_folder() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            nm_rx: Some(rx),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };
         tx.send(nm::NmMsg::RenameRefused {
             device: "/dev/1".into(),
             why: "Insufficient privileges.".into(),
@@ -2855,10 +2673,7 @@ mod tests {
     #[test]
     fn a_vpn_saved_with_its_secret_in_the_profile_says_so_in_a_box_named_for_it() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            nm_rx: Some(rx),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };
         tx.send(nm::NmMsg::VpnSaved {
             sheet: 1,
             name: "Office".into(),
@@ -2900,11 +2715,7 @@ mod tests {
             let mut ctx = test_ctx(folder::CLIENT);
             let (nm, sent) = nm::NmHandle::channel();
             let (tx, rx) = std::sync::mpsc::channel();
-            let mut app = NetApp {
-                nm: Some(nm),
-                nm_rx: Some(rx),
-                ..NetApp::default()
-            };
+            let mut app = NetApp { nm: Some(nm), nm_rx: Some(rx), ..NetApp::default() };
             app.show_vpn(w);
             app.event(VPN, ctrl_v(), &mut ctx);
             app.event(VPN, Event::Pasted("2".into()), &mut ctx);
@@ -2964,10 +2775,7 @@ mod tests {
     fn properties_on_another_vpn_replace_an_untouched_sheet_and_bring_an_edited_one_forward() {
         let mut ctx = test_ctx(folder::CLIENT);
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            nm_rx: Some(rx),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };
         let title = |app: &NetApp| app.vpn.as_ref().map(VpnWin::title);
         loaded(&mut app, &tx, "/conn/office");
         assert_eq!(loaded(&mut app, &tx, "/conn/lab").raise, None);
@@ -2976,11 +2784,7 @@ mod tests {
         app.event(VPN, ctrl_v(), &mut ctx);
         app.event(VPN, Event::Pasted("2".into()), &mut ctx);
         let edited = title(&app);
-        assert_ne!(
-            edited.as_deref(),
-            Some("lab Properties"),
-            "the name took the paste"
-        );
+        assert_ne!(edited.as_deref(), Some("lab Properties"), "the name took the paste");
         let r = loaded(&mut app, &tx, "/conn/office");
         assert_eq!(r.raise, Some(VPN), "the edited sheet comes forward");
         assert_eq!(title(&app), edited, "with its edit");
@@ -3014,17 +2818,15 @@ mod tests {
         let remember =
             |form: &reprisekit::controls::form::Form| match &form.item("remember").unwrap().control
             {
-                reprisekit::controls::form::Control::Check {
-                    checked, enabled, ..
-                } => (*checked, *enabled),
+                reprisekit::controls::form::Control::Check { checked, enabled, .. } => {
+                    (*checked, *enabled)
+                }
                 other => panic!("remember is {other:?}"),
             };
         // (mine, remembered by the profile, Remember checked, Remember live)
-        for (mine, remembered, checked, live) in [
-            (false, true, true, false),
-            (false, false, false, false),
-            (true, false, true, true),
-        ] {
+        for (mine, remembered, checked, live) in
+            [(false, true, true, false), (false, false, false, false), (true, false, true, true)]
+        {
             let mut snapshot = radios(&["/dev/1"]);
             snapshot.devices[0].wifi = Some(nm::Wifi {
                 saved: saved_lab(nm::SavedProfile {
@@ -3034,11 +2836,7 @@ mod tests {
                 }),
                 ..nm::Wifi::default()
             });
-            let mut app = NetApp {
-                snapshot,
-                netagent: Some(true),
-                ..NetApp::default()
-            };
+            let mut app = NetApp { snapshot, netagent: Some(true), ..NetApp::default() };
             app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
             app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
             let k = app.key.as_mut().unwrap();
@@ -3055,11 +2853,7 @@ mod tests {
 
     /// `profile` as the one saved for Lab.
     fn saved_lab(profile: nm::SavedProfile) -> std::collections::HashMap<nm::Ssid, nm::Saved> {
-        let saved = nm::Saved {
-            has_key: true,
-            manual: false,
-            profiles: vec![profile],
-        };
+        let saved = nm::Saved { has_key: true, manual: false, profiles: vec![profile] };
         std::collections::HashMap::from([("Lab".into(), saved)])
     }
 
@@ -3067,10 +2861,7 @@ mod tests {
     fn asked_password() -> nm::SavedProfile {
         nm::SavedProfile {
             key_mgmt: "wpa-eap".into(),
-            agent_login: nm::AgentLogin {
-                password: true,
-                key_password: false,
-            },
+            agent_login: nm::AgentLogin { password: true, key_password: false },
             remembered: true,
             ..nm::SavedProfile::default()
         }
@@ -3088,26 +2879,18 @@ mod tests {
     fn a_login_greys_the_password_only_while_the_agent_runs_and_keeps_it() {
         let ctx = test_ctx(folder::CLIENT);
         let mut snapshot = radios(&["/dev/1"]);
-        snapshot.devices[0].wifi = Some(nm::Wifi {
-            saved: saved_lab(asked_password()),
-            ..nm::Wifi::default()
-        });
+        snapshot.devices[0].wifi =
+            Some(nm::Wifi { saved: saved_lab(asked_password()), ..nm::Wifi::default() });
         for (runs, greyed) in [(true, true), (false, false)] {
-            let mut app = NetApp {
-                snapshot: snapshot.clone(),
-                netagent: Some(runs),
-                ..NetApp::default()
-            };
+            let mut app =
+                NetApp { snapshot: snapshot.clone(), netagent: Some(runs), ..NetApp::default() };
             app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
             app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
             assert_eq!(!live(&app, "password"), greyed, "the agent runs: {runs}");
             assert!(live(&app, "user"));
         }
-        let mut app = NetApp {
-            snapshot: snapshot.clone(),
-            netagent: Some(true),
-            ..NetApp::default()
-        };
+        let mut app =
+            NetApp { snapshot: snapshot.clone(), netagent: Some(true), ..NetApp::default() };
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
         let mut kept = snapshot.clone();
         kept.devices[0].wifi.as_mut().unwrap().saved = saved_lab(nm::SavedProfile {
@@ -3180,12 +2963,7 @@ mod tests {
             ..nm::Wifi::default()
         });
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            nm: Some(nm),
-            nm_rx: Some(rx),
-            snapshot,
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm: Some(nm), nm_rx: Some(rx), snapshot, ..NetApp::default() };
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
         assert_eq!(
@@ -3198,10 +2976,7 @@ mod tests {
         assert_eq!(child.map(|c| c.title).as_deref(), Some("k6ap Properties"));
         assert_eq!(app.parent(PROPS), Some(CHOOSER));
         app.event(PROPS, enter(), &mut ctx);
-        assert!(
-            app.props.is_none(),
-            "OK with nothing changed closes at once"
-        );
+        assert!(app.props.is_none(), "OK with nothing changed closes at once");
         app.chooser_outcome(chooser::Outcome::Properties("k6ap".into()));
         let p = app.props.as_mut().unwrap();
         for id in ["key", "confirm"] {
@@ -3277,12 +3052,7 @@ mod tests {
             ..nm::Wifi::default()
         });
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            nm: Some(nm),
-            nm_rx: Some(rx),
-            snapshot,
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm: Some(nm), nm_rx: Some(rx), snapshot, ..NetApp::default() };
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
         app.chooser_outcome(chooser::Outcome::Properties("home".into()));
@@ -3302,8 +3072,7 @@ mod tests {
             let ssid = if path.ends_with('1') { "home" } else { "cafe" };
             app.chooser_outcome(chooser::Outcome::Properties(ssid.into()));
             tx.send(reply("/settings/1", None)).unwrap();
-            tx.send(reply("/settings/1", Some("Not authorized.")))
-                .unwrap();
+            tx.send(reply("/settings/1", Some("Not authorized."))).unwrap();
             app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
             assert_eq!(
                 app.props.as_ref().map(|p| p.conn_path.as_str()),
@@ -3352,10 +3121,7 @@ mod tests {
             iface: "wlan0".into(),
             kind: nm::Kind::Wifi,
             shell_name: "Wireless Network Connection".into(),
-            wifi: Some(nm::Wifi {
-                active_ssid: Some("Home".into()),
-                ..Default::default()
-            }),
+            wifi: Some(nm::Wifi { active_ssid: Some("Home".into()), ..Default::default() }),
             profile: None,
             active_wifi: Some(nm::Profile {
                 path: "/settings/4".into(),
@@ -3367,10 +3133,7 @@ mod tests {
         };
         let mut app = NetApp {
             nm: Some(nm),
-            snapshot: nm::Snapshot {
-                devices: vec![radio],
-                ..Default::default()
-            },
+            snapshot: nm::Snapshot { devices: vec![radio], ..Default::default() },
             ..NetApp::default()
         };
         app.open_status("/dev/2");
@@ -3410,10 +3173,7 @@ mod tests {
         let mut app = NetApp {
             nm: Some(nm),
             nm_rx: Some(rx),
-            snapshot: nm::Snapshot {
-                devices: vec![wired_on_dhcp()],
-                ..Default::default()
-            },
+            snapshot: nm::Snapshot { devices: vec![wired_on_dhcp()], ..Default::default() },
             ..NetApp::default()
         };
         app.open_status("/dev/1");
@@ -3460,10 +3220,7 @@ mod tests {
             },
         };
         assert_eq!(next_cmd(&sent), Ok(save()));
-        assert!(
-            app.status_box.is_some(),
-            "the sheet waits for NetworkManager"
-        );
+        assert!(app.status_box.is_some(), "the sheet waits for NetworkManager");
         typed_in(&mut app, &mut ctx, STATUS_BOX, "9");
         assert!(app.drop_form(STATUS_BOX).is_none());
         tx.send(nm::NmMsg::Ip4Saved {
@@ -3473,18 +3230,11 @@ mod tests {
         .unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.status_box.is_some(), "a refusal keeps what was typed");
-        let boxes = app
-            .children()
-            .into_iter()
-            .filter(|c| app.notices.owns(c.id));
+        let boxes = app.children().into_iter().filter(|c| app.notices.owns(c.id));
         assert_eq!(boxes.count(), 1, "under a box saying why");
         app.event(STATUS_BOX, enter(), &mut ctx);
         assert_eq!(next_cmd(&sent), Ok(save()), "typed while it waited: gone");
-        tx.send(nm::NmMsg::Ip4Saved {
-            conn_path: "/settings/1".into(),
-            why: None,
-        })
-        .unwrap();
+        tx.send(nm::NmMsg::Ip4Saved { conn_path: "/settings/1".into(), why: None }).unwrap();
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
         assert!(app.status_box.is_none(), "saved closes the sheet");
         app.status_outcome(status::Outcome::Close);
@@ -3494,10 +3244,7 @@ mod tests {
     #[test]
     fn closing_the_status_sheet_closes_its_box() {
         let mut app = NetApp {
-            snapshot: nm::Snapshot {
-                devices: vec![wired_on_dhcp()],
-                ..Default::default()
-            },
+            snapshot: nm::Snapshot { devices: vec![wired_on_dhcp()], ..Default::default() },
             ..NetApp::default()
         };
         app.open_status("/dev/1");
@@ -3533,10 +3280,7 @@ mod tests {
         let mut got = Vec::new();
         for (name, b) in boxes {
             let size = b.client();
-            let mut app = NetApp {
-                status_box: Some(b),
-                ..NetApp::default()
-            };
+            let mut app = NetApp { status_box: Some(b), ..NetApp::default() };
             for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
                 let theme = reprisekit::interfaces::theme_for(i);
                 let mut ctx = test_ctx(size);
@@ -3549,10 +3293,7 @@ mod tests {
                 for d in [1, 2] {
                     let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, d);
                     ctx.at_scale(d, |ctx| app.draw(STATUS_BOX, &mut c, ctx));
-                    got.push((
-                        format!("{name} {} @{d}", i.as_str()),
-                        reprisekit::pins::fnv(&c),
-                    ));
+                    got.push((format!("{name} {} @{d}", i.as_str()), reprisekit::pins::fnv(&c)));
                 }
             }
         }
@@ -3570,20 +3311,14 @@ mod tests {
             ..nm::ProfileIp4::default()
         };
         for (name, b) in [
-            (
-                "status-details.png",
-                StatusBox::Details(details::Details::new(&d)),
-            ),
+            ("status-details.png", StatusBox::Details(details::Details::new(&d))),
             (
                 "status-tcpip.png",
                 StatusBox::Ip4(ipprops::IpProps::new("/dev/1", "/settings/1", &ip4)),
             ),
         ] {
             let size = b.client();
-            let mut app = NetApp {
-                status_box: Some(b),
-                ..NetApp::default()
-            };
+            let mut app = NetApp { status_box: Some(b), ..NetApp::default() };
             let ctx = test_ctx(size);
             let mut c = Canvas::new(size.0 as u32, size.1 as u32);
             app.draw(STATUS_BOX, &mut c, &ctx);
@@ -3614,10 +3349,8 @@ mod tests {
             active: false,
             tag: String::new(),
         };
-        let mut app = NetApp {
-            props: wifiprops::WifiProps::new("/dev/1", &row),
-            ..NetApp::default()
-        };
+        let mut app =
+            NetApp { props: wifiprops::WifiProps::new("/dev/1", &row), ..NetApp::default() };
         let size = app.props.as_ref().unwrap().client;
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -3659,28 +3392,18 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         let (nm, sent) = nm::NmHandle::channel();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            nm: Some(nm),
-            nm_rx: Some(rx),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm: Some(nm), nm_rx: Some(rx), ..NetApp::default() };
         let r = app.folder_outcome(folder::Outcome::SavedKeys, &ctx);
         assert_eq!(r.raise, None, "a new window maps itself");
         assert_eq!(sent.try_recv(), Ok(nm::Cmd::LoadKeys));
         let child = app.children().into_iter().find(|c| c.id == KEYS);
-        assert_eq!(
-            child.map(|c| c.title).as_deref(),
-            Some("Saved Network Keys")
-        );
+        assert_eq!(child.map(|c| c.title).as_deref(), Some("Saved Network Keys"));
         let r = app.folder_outcome(folder::Outcome::SavedKeys, &ctx);
         assert_eq!(r.raise, Some(KEYS), "an open one comes forward");
         assert!(sent.try_recv().is_err(), "without reading again");
 
         tx.send(nm::NmMsg::Keys {
-            list: Ok(nm::KeptList {
-                keys: kept_keys(),
-                partly_locked: false,
-            }),
+            list: Ok(nm::KeptList { keys: kept_keys(), partly_locked: false }),
             why: None,
         })
         .unwrap();
@@ -3700,10 +3423,7 @@ mod tests {
         app.event(KEYS, enter(), &mut ctx);
         assert!(sent.try_recv().is_err(), "Remove asks first");
         let (text, win) = shown(&app).unwrap();
-        assert_eq!(
-            text,
-            "Remove the saved key of a connection that no longer exists?"
-        );
+        assert_eq!(text, "Remove the saved key of a connection that no longer exists?");
         assert_eq!(app.parent(win), Some(KEYS));
         let b = app.notices.up_mut().unwrap();
         b.consent_focused(std::time::Instant::now() - form::CONSENT_ARM);
@@ -3711,10 +3431,7 @@ mod tests {
             Event::Key(KeyInput {
                 sym: 'y' as u32,
                 utf8: Some("y".into()),
-                mods: repriseapp::Mods {
-                    alt,
-                    ..Default::default()
-                },
+                mods: repriseapp::Mods { alt, ..Default::default() },
                 edit: Some(reprisekit::textedit::EditKey::Insert("y".into())),
             })
         };
@@ -3729,19 +3446,10 @@ mod tests {
     #[test]
     fn saved_network_keys_pins() {
         use reprisekit::interface::Interface;
-        let mut app = NetApp {
-            keys: Some(savedkeys::SavedKeys::new()),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { keys: Some(savedkeys::SavedKeys::new()), ..NetApp::default() };
         let mut got = Vec::new();
         for (state, list) in [
-            (
-                "listed",
-                Ok(nm::KeptList {
-                    keys: kept_keys(),
-                    partly_locked: false,
-                }),
-            ),
+            ("listed", Ok(nm::KeptList { keys: kept_keys(), partly_locked: false })),
             ("locked", Err(nm::KeysWhy::Locked)),
         ] {
             let d = app.keys.as_mut().unwrap();
@@ -3805,10 +3513,7 @@ mod tests {
         let forget = || chooser::Outcome::Forget("k6ap".into());
         app.chooser_outcome(forget());
         let (text, win) = shown(&app).expect("Forget asks first");
-        assert_eq!(
-            text,
-            "Forget k6ap (k6-ask)? Its saved key and settings are deleted."
-        );
+        assert_eq!(text, "Forget k6ap (k6-ask)? Its saved key and settings are deleted.");
         let icon = app.notices.up().and_then(|(b, _)| b.fields.icon.as_ref());
         assert!(icon.is_some(), "the Forget box wears the warning icon");
         assert_eq!(app.parent(win), Some(CHOOSER));
@@ -3844,20 +3549,14 @@ mod tests {
         app.event(win, yes, &mut ctx);
         assert_eq!(
             next_cmd(&sent),
-            Ok(nm::Cmd::Forget {
-                device: "/dev/1".into(),
-                ssid: "k6ap".into()
-            })
+            Ok(nm::Cmd::Forget { device: "/dev/1".into(), ssid: "k6ap".into() })
         );
     }
 
     #[test]
     fn a_box_raised_from_the_chooser_covers_it_and_leaves_with_it() {
         let mut ctx = test_ctx(folder::CLIENT);
-        let mut app = NetApp {
-            snapshot: radios(&["/dev/1"]),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { snapshot: radios(&["/dev/1"]), ..NetApp::default() };
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
         let connect = |security| chooser::Outcome::Connect {
             ap: "/ap/1".into(),
@@ -3866,24 +3565,12 @@ mod tests {
             needs_key: true,
         };
         app.chooser_outcome(connect(nm::Security::Psk));
-        assert_eq!(
-            app.parent(KEY),
-            Some(CHOOSER),
-            "the key prompt covers the chooser"
-        );
+        assert_eq!(app.parent(KEY), Some(CHOOSER), "the key prompt covers the chooser");
         app.event(KEY, Event::CloseRequest, &mut ctx);
         app.chooser_outcome(connect(nm::Security::Enterprise));
-        assert_eq!(
-            app.parent(EAP),
-            Some(CHOOSER),
-            "the login dialog covers the chooser"
-        );
+        assert_eq!(app.parent(EAP), Some(CHOOSER), "the login dialog covers the chooser");
         app.open_browse(Browse::Eap("ca"), ctx.theme.text);
-        assert_eq!(
-            app.parent(IMPORT),
-            Some(EAP),
-            "Browse covers the login dialog"
-        );
+        assert_eq!(app.parent(IMPORT), Some(EAP), "Browse covers the login dialog");
 
         app.event(CHOOSER, Event::CloseRequest, &mut ctx);
         assert!(app.eap.is_none(), "the login dialog left with the chooser");
@@ -3892,21 +3579,12 @@ mod tests {
 
     fn with_radios(paths: &[&str]) -> (NetApp, async_channel::Receiver<nm::Cmd>) {
         let (nm, sent) = nm::NmHandle::channel();
-        let app = NetApp {
-            nm: Some(nm),
-            snapshot: radios(paths),
-            ..NetApp::default()
-        };
+        let app = NetApp { nm: Some(nm), snapshot: radios(paths), ..NetApp::default() };
         (app, sent)
     }
 
     fn needs_key(ap: &str, security: nm::Security) -> chooser::Outcome {
-        chooser::Outcome::Connect {
-            ap: ap.into(),
-            ssid: "Lab".into(),
-            security,
-            needs_key: true,
-        }
+        chooser::Outcome::Connect { ap: ap.into(), ssid: "Lab".into(), security, needs_key: true }
     }
 
     /// The key prompt's arm, as if it got the keyboard [`form::CONSENT_ARM`] ago.
@@ -3974,11 +3652,7 @@ mod tests {
         to(&mut app, &mut ctx, EAP, Event::Focus(true));
         typed_in(&mut app, &mut ctx, EAP, "hun");
         let d = app.eap.as_ref().unwrap();
-        assert_eq!(
-            d.form.edit_text("password"),
-            "",
-            "no password lands during the wait"
-        );
+        assert_eq!(d.form.edit_text("password"), "", "no password lands during the wait");
         login_ready(&mut app);
         let d = app.eap.as_mut().unwrap();
         d.form.set_check("no_ca", true);
@@ -3991,11 +3665,7 @@ mod tests {
         assert!(sent.try_recv().is_err(), "nothing dialled");
         let d = app.eap.as_ref().unwrap();
         assert_eq!(d.form.edit_text("password"), "");
-        assert_eq!(
-            d.form.edit_text("user"),
-            "alice",
-            "only the secrets are cleared"
-        );
+        assert_eq!(d.form.edit_text("user"), "alice", "only the secrets are cleared");
         let status = match d.form.item("status").map(|i| &i.control) {
             Some(reprisekit::controls::form::Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
@@ -4007,10 +3677,7 @@ mod tests {
         assert!(
             matches!(
                 sent.try_recv(),
-                Ok(nm::Cmd::Connect {
-                    key: Some(nm::Key::Enterprise(_)),
-                    ..
-                })
+                Ok(nm::Cmd::Connect { key: Some(nm::Key::Enterprise(_)), .. })
             ),
             "the retyped login dials"
         );
@@ -4190,10 +3857,7 @@ mod tests {
         app.chooser_outcome(needs_key("/ap/2", nm::Security::Psk));
         type_key(&mut app, &mut ctx, "radio2key");
         app.event(KEY, enter(), &mut ctx);
-        assert_eq!(
-            next_cmd(&sent),
-            Ok(psk_dial("/dev/2", "/ap/2", "radio2key"))
-        );
+        assert_eq!(next_cmd(&sent), Ok(psk_dial("/dev/2", "/ap/2", "radio2key")));
     }
 
     #[test]
@@ -4204,21 +3868,11 @@ mod tests {
         for (d, name) in snapshot.devices.iter_mut().zip(nm::shell_names(&kinds)) {
             d.shell_name = name;
         }
-        let mut app = NetApp {
-            snapshot,
-            ..NetApp::default()
-        };
-        let title = |app: &NetApp| {
-            app.children()
-                .into_iter()
-                .find(|c| c.id == CHOOSER)
-                .map(|c| c.title)
-        };
+        let mut app = NetApp { snapshot, ..NetApp::default() };
+        let title =
+            |app: &NetApp| app.children().into_iter().find(|c| c.id == CHOOSER).map(|c| c.title);
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/2".into()), &ctx);
-        assert_eq!(
-            title(&app).as_deref(),
-            Some("Wireless Network Connection 2")
-        );
+        assert_eq!(title(&app).as_deref(), Some("Wireless Network Connection 2"));
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
         assert_eq!(title(&app).as_deref(), Some("Wireless Network Connection"));
     }
@@ -4235,15 +3889,8 @@ mod tests {
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
         type_key(&mut app, &mut ctx, "hunter22");
         assert_eq!(view(&mut app, "/dev/1"), Some(CHOOSER));
-        let typed = app
-            .key
-            .as_ref()
-            .map(|k| k.form.edit_text("key").to_string());
-        assert_eq!(
-            typed.as_deref(),
-            Some("hunter22"),
-            "the prompt stays with its key"
-        );
+        let typed = app.key.as_ref().map(|k| k.form.edit_text("key").to_string());
+        assert_eq!(typed.as_deref(), Some("hunter22"), "the prompt stays with its key");
         app.chooser.as_mut().unwrap().list.select_row(Some(0));
         app.event(KEY, enter(), &mut ctx);
         assert_eq!(next_cmd(&sent), Ok(psk_dial("/dev/1", "/ap/1", "hunter22")));
@@ -4364,10 +4011,7 @@ mod tests {
     #[test]
     fn a_notice_or_browse_from_a_vpn_sheet_leaves_when_another_sheet_takes_its_place() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut app = NetApp {
-            nm_rx: Some(rx),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { nm_rx: Some(rx), ..NetApp::default() };
         loaded(&mut app, &tx, "/conn/a");
         app.tell_from_sheet("a Properties", "The gateway is missing.");
         let sheet = app.vpn_opened;
@@ -4384,11 +4028,7 @@ mod tests {
         let mut app = NetApp::default();
         app.open_hotspot("/dev/1");
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        let child = app
-            .children()
-            .into_iter()
-            .find(|c| c.id == HOTSPOT)
-            .unwrap();
+        let child = app.children().into_iter().find(|c| c.id == HOTSPOT).unwrap();
         let u = reprisekit::theme::TextUnits::new(17, 11);
         assert_eq!(child.size, u.size(hotspot::CLIENT));
         assert_eq!(child.size, (556, 331));
@@ -4406,23 +4046,13 @@ mod tests {
         app.snapshot.devices.push(nm::Device {
             path: "/dev/1".into(),
             kind: nm::Kind::Wifi,
-            wifi: Some(nm::Wifi {
-                active_ssid: Some("Home".into()),
-                ..nm::Wifi::default()
-            }),
+            wifi: Some(nm::Wifi { active_ssid: Some("Home".into()), ..nm::Wifi::default() }),
             ..nm::Device::default()
         });
         app.open_hotspot("/dev/1");
         let warned = app.hotspot.as_ref().unwrap().form.item("warning");
         assert!(warned.is_some(), "the dialog says it leaves Home");
-        assert!(
-            bare.hotspot
-                .as_ref()
-                .unwrap()
-                .form
-                .item("warning")
-                .is_none()
-        );
+        assert!(bare.hotspot.as_ref().unwrap().form.item("warning").is_none());
         assert!(size(&app).1 > size(&bare).1);
     }
 
@@ -4431,10 +4061,7 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         ctx.theme = reprisekit::interfaces::theme_for(look).with_text_size(text);
         ctx.text_size = text;
-        let mut app = NetApp {
-            snapshot: radios(&["/dev/1"]),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { snapshot: radios(&["/dev/1"]), ..NetApp::default() };
         app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/1".into()), &ctx);
         app.chooser_outcome(chooser::Outcome::Connect {
@@ -4443,10 +4070,8 @@ mod tests {
             security: nm::Security::Enterprise,
             needs_key: true,
         });
-        let asked = (app.children().into_iter())
-            .find(|c| c.id == EAP)
-            .expect("the login dialog")
-            .size;
+        let asked =
+            (app.children().into_iter()).find(|c| c.id == EAP).expect("the login dialog").size;
         (app, ctx, asked)
     }
 
@@ -4462,10 +4087,7 @@ mod tests {
             false,
             Chrome::DIALOG,
         );
-        assert!(
-            asked.1 > room.1,
-            "{look:?}: {asked:?} is taller than {room:?}"
-        );
+        assert!(asked.1 > room.1, "{look:?}: {asked:?} is taller than {room:?}");
         ctx.size = (asked.0, room.1);
         app.event(EAP, Event::Resized, &mut ctx);
         (app, ctx, room)
@@ -4553,18 +4175,11 @@ mod tests {
     #[test]
     fn a_key_that_clears_the_status_leaves_the_short_login_where_it_was() {
         use reprisekit::interface::Interface;
-        let status = |app: &NetApp| match &app
-            .eap
-            .as_ref()
-            .unwrap()
-            .form
-            .item("status")
-            .unwrap()
-            .control
-        {
-            reprisekit::controls::form::Control::Lines(l) => l.clone(),
-            _ => panic!("the status is lines"),
-        };
+        let status =
+            |app: &NetApp| match &app.eap.as_ref().unwrap().form.item("status").unwrap().control {
+                reprisekit::controls::form::Control::Lines(l) => l.clone(),
+                _ => panic!("the status is lines"),
+            };
         for look in [Interface::Classic, Interface::Glass] {
             let (mut app, mut ctx, _) = short_login(look);
             let d = app.eap.as_mut().unwrap();
@@ -4603,19 +4218,13 @@ mod tests {
             managed: true,
             ..nm::Device::default()
         };
-        nm::Snapshot {
-            devices: paths.iter().map(radio).collect(),
-            ..Default::default()
-        }
+        nm::Snapshot { devices: paths.iter().map(radio).collect(), ..Default::default() }
     }
 
     #[test]
     fn create_a_hotspot_picked_again_replaces_an_untouched_dialog_and_brings_a_typed_one_forward() {
         let mut ctx = test_ctx(folder::CLIENT);
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: false,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = NetApp {
             tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
@@ -4642,8 +4251,7 @@ mod tests {
         assert_ne!(typed.1, hotspot::default_ssid(), "the name took the paste");
         assert_eq!(create(&mut app, &ctx, "/dev/1"), Some(HOTSPOT));
         assert_eq!(dialog(&app), typed, "the typed dialog stays with its name");
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Hotspot))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Hotspot)).unwrap();
         assert_eq!(app.wake().activate, Some((HOTSPOT, handoff)));
         assert_eq!(dialog(&app), typed, "and so from the tray");
     }
@@ -4651,41 +4259,25 @@ mod tests {
     #[test]
     fn status_and_the_chooser_picked_again_for_their_radio_come_forward_as_they_are() {
         let ctx = test_ctx(folder::CLIENT);
-        let mut app = NetApp {
-            snapshot: radios(&["/dev/1", "/dev/2"]),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { snapshot: radios(&["/dev/1", "/dev/2"]), ..NetApp::default() };
         let mut pick = |out| app.folder_outcome(out, &ctx).raise;
         assert_eq!(pick(folder::Outcome::OpenStatus("/dev/1".into())), None);
-        assert_eq!(
-            pick(folder::Outcome::OpenStatus("/dev/1".into())),
-            Some(STATUS)
-        );
+        assert_eq!(pick(folder::Outcome::OpenStatus("/dev/1".into())), Some(STATUS));
         assert_eq!(pick(folder::Outcome::ViewWireless("/dev/1".into())), None);
         app.chooser.as_mut().unwrap().connecting = Some("Neighbour".into());
         let mut pick = |out| app.folder_outcome(out, &ctx).raise;
-        assert_eq!(
-            pick(folder::Outcome::ViewWireless("/dev/1".into())),
-            Some(CHOOSER)
-        );
+        assert_eq!(pick(folder::Outcome::ViewWireless("/dev/1".into())), Some(CHOOSER));
         let connecting = app.chooser.as_ref().and_then(|c| c.connecting.clone());
         assert_eq!(connecting, Some("Neighbour".into()), "the chooser stays");
         app.folder_outcome(folder::Outcome::ViewWireless("/dev/2".into()), &ctx);
         let radio = app.chooser.as_ref().map(|c| c.device_path.clone());
-        assert_eq!(
-            radio.as_deref(),
-            Some("/dev/2"),
-            "another radio replaces it"
-        );
+        assert_eq!(radio.as_deref(), Some("/dev/2"), "another radio replaces it");
     }
 
     #[test]
     fn a_status_sheet_moved_to_another_device_comes_forward() {
         let ctx = test_ctx(folder::CLIENT);
-        let mut app = NetApp {
-            snapshot: radios(&["/dev/1", "/dev/2"]),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { snapshot: radios(&["/dev/1", "/dev/2"]), ..NetApp::default() };
         let open = |device: &str| folder::Outcome::OpenStatus(device.into());
         assert_eq!(app.folder_outcome(open("/dev/1"), &ctx).raise, None);
         assert_eq!(app.folder_outcome(open("/dev/2"), &ctx).raise, Some(STATUS));
@@ -4696,16 +4288,10 @@ mod tests {
     #[test]
     fn a_chooser_moved_to_another_radio_comes_forward() {
         let ctx = test_ctx(folder::CLIENT);
-        let mut app = NetApp {
-            snapshot: radios(&["/dev/1", "/dev/2"]),
-            ..NetApp::default()
-        };
+        let mut app = NetApp { snapshot: radios(&["/dev/1", "/dev/2"]), ..NetApp::default() };
         let view = |radio: &str| folder::Outcome::ViewWireless(radio.into());
         assert_eq!(app.folder_outcome(view("/dev/1"), &ctx).raise, None);
-        assert_eq!(
-            app.folder_outcome(view("/dev/2"), &ctx).raise,
-            Some(CHOOSER)
-        );
+        assert_eq!(app.folder_outcome(view("/dev/2"), &ctx).raise, Some(CHOOSER));
     }
 
     #[test]
@@ -4715,18 +4301,12 @@ mod tests {
         let mut ctx = test_ctx(folder::CLIENT);
         ctx.text_size = 200;
         app.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-        assert_eq!(
-            app.initial_size(),
-            (2 * folder::CLIENT.0, 2 * folder::CLIENT.1)
-        );
+        assert_eq!(app.initial_size(), (2 * folder::CLIENT.0, 2 * folder::CLIENT.1));
     }
 
     #[test]
     fn the_handoff_waits_for_the_wake_that_shows_the_window() {
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: true,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = NetApp {
             tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
@@ -4735,17 +4315,13 @@ mod tests {
             ..NetApp::default()
         };
         assert_eq!(app.wake().activate, None);
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Folder))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Folder)).unwrap();
         assert_eq!(app.wake().activate, Some((repriseapp::MAIN, handoff)));
     }
 
     #[test]
     fn a_raise_that_opens_status_hands_its_token_to_the_status_window() {
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: false,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: false };
         let (tx, rx) = std::sync::mpsc::channel();
         let mut app = NetApp {
             tray: Some(reprisetray::TrayHandle::holding(handoff.clone())),
@@ -4763,8 +4339,7 @@ mod tests {
             },
             ..NetApp::default()
         };
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Status))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Status)).unwrap();
         assert_eq!(app.wake().activate, Some((STATUS, handoff)));
     }
 
@@ -4791,8 +4366,7 @@ mod tests {
             },
             ..NetApp::default()
         };
-        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Repair))
-            .unwrap();
+        tx.send(reprisetray::Rows::clicked(&tray::TrayMsg::Repair)).unwrap();
         assert_eq!(app.wake().activate, None);
         assert_eq!(app.tray.as_ref().unwrap().take_handoff(), None);
     }
@@ -4821,11 +4395,7 @@ mod tests {
                 found.extend(tree.unnamed().into_iter().map(|n| format!("{win:?}: {n}")));
             }
         };
-        check(
-            &mut app,
-            &mut found,
-            &[CHOOSER, STATUS, HOTSPOT, KEYS, IMPORT],
-        );
+        check(&mut app, &mut found, &[CHOOSER, STATUS, HOTSPOT, KEYS, IMPORT]);
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Psk));
         check(&mut app, &mut found, &[KEY]);
         app.chooser_outcome(needs_key("/ap/1", nm::Security::Enterprise));
@@ -4850,10 +4420,7 @@ mod tests {
         };
         app.props = wifiprops::WifiProps::new("/dev/1", &row);
         check(&mut app, &mut found, &[PROPS]);
-        app.snapshot.devices.push(nm::Device {
-            path: "/dev/9".into(),
-            ..wired_on_dhcp()
-        });
+        app.snapshot.devices.push(nm::Device { path: "/dev/9".into(), ..wired_on_dhcp() });
         app.open_status("/dev/9");
         app.status_outcome(status::Outcome::Details);
         check(&mut app, &mut found, &[STATUS_BOX]);
@@ -4865,30 +4432,16 @@ mod tests {
             let mut tree = Tree::window("Network Connections", ctx.size);
             app.access(repriseapp::MAIN, &mut tree, &ctx);
             assert!(tree.pushed() > 1, "the {i:?} folder pushes its controls");
-            found.extend(
-                tree.unnamed()
-                    .into_iter()
-                    .map(|n| format!("{i:?} folder: {n}")),
-            );
+            found.extend(tree.unnamed().into_iter().map(|n| format!("{i:?} folder: {n}")));
         }
         let px = ctx.forms().fonts.size_px;
         let st = app.status.as_mut().expect("the status sheet");
-        found.extend(
-            st.sheet
-                .unnamed(&ctx.text, px)
-                .into_iter()
-                .map(|n| format!("status {n}")),
-        );
+        found.extend(st.sheet.unnamed(&ctx.text, px).into_iter().map(|n| format!("status {n}")));
         let ovpn = ovpn::from_data("Office", &[]);
         for mut vpn in [
             VpnWin::WireGuard(vpnsheet::WgSheet::new(&wg::Config::default(), None)),
             VpnWin::OpenVpn(vpnsheet::OvpnSheet::new("/Settings/5", &ovpn)),
-            VpnWin::Plugin(vpnsheet::PluginSheet::new(
-                "/Settings/3",
-                "Work",
-                "vpnc",
-                &[],
-            )),
+            VpnWin::Plugin(vpnsheet::PluginSheet::new("/Settings/3", "Work", "vpnc", &[])),
         ] {
             let title = vpn.title();
             let unnamed = vpn.sheet_mut().unnamed(&ctx.text, px);

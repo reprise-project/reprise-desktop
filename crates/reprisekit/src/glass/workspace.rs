@@ -26,10 +26,7 @@ mod tests {
     use crate::theme::Theme;
 
     fn glass(mode: Mode) -> Theme {
-        let g = Settings {
-            mode,
-            ..Settings::default()
-        };
+        let g = Settings { mode, ..Settings::default() };
         theme_with(Interface::Glass, Default::default(), false, &g)
     }
 
@@ -51,10 +48,7 @@ mod tests {
             assert_eq!(c.get(0, 20), c.get(59, 20), "{mode:?}: each row is one ink");
         }
         let blue = |v: u32| (v & 0xFF) > (v >> 16 & 0xFF);
-        assert!(
-            blue(area(&glass(Mode::Light), 1).get(30, 20)),
-            "a blue tint"
-        );
+        assert!(blue(area(&glass(Mode::Light), 1).get(30, 20)), "a blue tint");
     }
 
     #[test]

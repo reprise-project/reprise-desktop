@@ -264,11 +264,7 @@ pub fn signal(fd: &OwnedFd, sig: i32) -> std::io::Result<()> {
             0,
         )
     };
-    if r == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
+    if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 #[cfg(test)]
@@ -293,30 +289,17 @@ mod tests {
 
     #[test]
     fn a_process_is_signalled_only_as_the_one_the_box_was_opened_for() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         let pid = child.id() as i32;
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
         let start = crate::procfs::parse_stat(&stat).unwrap().start;
-        assert!(
-            open_process(pid, start + 1).is_err(),
-            "another start is another process"
-        );
+        assert!(open_process(pid, start + 1).is_err(), "another start is another process");
         let fd = open_process(pid, start).unwrap();
         signal(&fd, libc::SIGTERM).unwrap();
         let status = child.wait().unwrap();
-        assert_eq!(
-            std::os::unix::process::ExitStatusExt::signal(&status),
-            Some(libc::SIGTERM)
-        );
+        assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(libc::SIGTERM));
         let gone = signal(&fd, libc::SIGTERM).unwrap_err();
-        assert_eq!(
-            gone.raw_os_error(),
-            Some(libc::ESRCH),
-            "a reaped process takes no signal"
-        );
+        assert_eq!(gone.raw_os_error(), Some(libc::ESRCH), "a reaped process takes no signal");
     }
 
     #[test]
@@ -341,10 +324,7 @@ mod tests {
         let fd = open_process(pid, stat.start).unwrap();
         signal(&fd, libc::SIGTERM).unwrap();
         let status = child.wait().unwrap();
-        assert_eq!(
-            std::os::unix::process::ExitStatusExt::signal(&status),
-            Some(libc::SIGTERM)
-        );
+        assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(libc::SIGTERM));
     }
 
     #[test]
@@ -367,9 +347,8 @@ mod tests {
         in_order(move || {
             let _ = tx.send(2);
         });
-        let got: Vec<i32> = (0..2)
-            .map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap())
-            .collect();
+        let got: Vec<i32> =
+            (0..2).map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap()).collect();
         assert_eq!(got, [1, 2]);
     }
 
@@ -410,26 +389,13 @@ mod tests {
         std::fs::write(root.path().join("stat"), "cpu 1 0 0 1 0 0 0 0\n").unwrap();
         let s = Sampler::new(root.path(), None, HashMap::new());
         let h = spawn(s, || {});
-        assert!(
-            h.rx.recv_timeout(Duration::from_millis(100)).is_err(),
-            "paused at start"
-        );
-        h.tx.send(Cmd::Every(Some(Duration::from_millis(20))))
-            .unwrap();
-        assert!(
-            h.rx.recv_timeout(Duration::from_secs(2)).is_ok(),
-            "resuming samples at once"
-        );
-        assert!(
-            h.rx.recv_timeout(Duration::from_secs(2)).is_ok(),
-            "and again each interval"
-        );
+        assert!(h.rx.recv_timeout(Duration::from_millis(100)).is_err(), "paused at start");
+        h.tx.send(Cmd::Every(Some(Duration::from_millis(20)))).unwrap();
+        assert!(h.rx.recv_timeout(Duration::from_secs(2)).is_ok(), "resuming samples at once");
+        assert!(h.rx.recv_timeout(Duration::from_secs(2)).is_ok(), "and again each interval");
         h.tx.send(Cmd::Every(None)).unwrap();
         while h.rx.recv_timeout(Duration::from_millis(100)).is_ok() {}
         h.tx.send(Cmd::Now).unwrap();
-        assert!(
-            h.rx.recv_timeout(Duration::from_secs(2)).is_ok(),
-            "Refresh Now while paused"
-        );
+        assert!(h.rx.recv_timeout(Duration::from_secs(2)).is_ok(), "Refresh Now while paused");
     }
 }

@@ -17,18 +17,10 @@ pub static WELL_CORNER: [i32; 14] = crate::backdrop::round_corner();
 pub static DROPLET_CORNER: [i32; 33] = crate::backdrop::round_corner();
 
 /// The sheet's shadows fade out inside it.
-const LOZENGE_MARGIN: Insets = Insets {
-    left: 28,
-    top: 20,
-    right: 28,
-    bottom: 40,
-};
+const LOZENGE_MARGIN: Insets = Insets { left: 28, top: 20, right: 28, bottom: 40 };
 
 /// Room for the well's glow over the sheet.
-const HALO_MARGIN: Insets = Insets {
-    top: 36,
-    ..LOZENGE_MARGIN
-};
+const HALO_MARGIN: Insets = Insets { top: 36, ..LOZENGE_MARGIN };
 
 /// Alphas of the icon's tint toned by `tone` ([`toned`]). Dark deepens it, so the light inks keep
 /// their contrast over a bright backdrop.
@@ -39,18 +31,8 @@ struct Wash {
     foot: u8,
 }
 
-const LIGHT_WASH: Wash = Wash {
-    tone: 0.35,
-    top: 195,
-    mid: 115,
-    foot: 60,
-};
-const DARK_WASH: Wash = Wash {
-    tone: -0.6,
-    top: 200,
-    mid: 80,
-    foot: 30,
-};
+const LIGHT_WASH: Wash = Wash { tone: 0.35, top: 195, mid: 115, foot: 60 };
+const DARK_WASH: Wash = Wash { tone: -0.6, top: 200, mid: 80, foot: 30 };
 const WASH_MID: f64 = 0.55;
 
 const HALO_GLOW: u8 = 191;
@@ -77,16 +59,8 @@ struct Cast {
 }
 
 /// Lifts the sheet; the ambient shadow lies close under it.
-const KEY_SHADOW: Cast = Cast {
-    drop: 10.0,
-    spread: 8.0,
-    sigma: 12.0,
-};
-const AMBIENT_SHADOW: Cast = Cast {
-    drop: 3.0,
-    spread: 0.0,
-    sigma: 5.0,
-};
+const KEY_SHADOW: Cast = Cast { drop: 10.0, spread: 8.0, sigma: 12.0 };
+const AMBIENT_SHADOW: Cast = Cast { drop: 3.0, spread: 0.0, sigma: 5.0 };
 
 /// The share of its reach out to which the pool is whole.
 const POOL_CORE: f64 = 0.35;
@@ -177,15 +151,7 @@ const APP_CONTRAST: f64 = 3.0;
 /// `veil` over `glass` at the least alpha, from the veil's own up, at which `inks` read over the
 /// sheet laid on [`READ_OVER`].
 fn veiled(glass: Px, (veil, least): Ink, inks: &NotifyInks) -> Px {
-    let at = |a: f64| {
-        over(
-            (
-                a,
-                [veil.r, veil.g, veil.b].map(|v| f64::from(v) * a / 255.0),
-            ),
-            glass,
-        )
-    };
+    let at = |a: f64| over((a, [veil.r, veil.g, veil.b].map(|v| f64::from(v) * a / 255.0)), glass);
     let reads = |a: f64| {
         let c = seen(at(a));
         c.contrast(inks.title) >= TEXT_CONTRAST
@@ -317,13 +283,7 @@ impl Blur {
 /// `how`'s shadow of `body` along the row `uy`, design px.
 fn cast_row(how: &Cast, uy: f64, (x, y, w, h, r): (f64, f64, f64, f64, f64)) -> Blur {
     let s = how.spread;
-    let shape = (
-        x + s,
-        y + how.drop + s,
-        w - 2.0 * s,
-        h - 2.0 * s,
-        (r - s).max(0.0),
-    );
+    let shape = (x + s, y + how.drop + s, w - 2.0 * s, h - 2.0 * s, (r - s).max(0.0));
     Blur::row(uy, shape, how.sigma)
 }
 
@@ -370,11 +330,7 @@ impl Halo {
             f64::from(b.height),
             SQUIRCLE_ROUND * side,
         );
-        let (w, ring) = if l.dark {
-            (&DARK_WASH, HALO_RING.1)
-        } else {
-            (&LIGHT_WASH, HALO_RING.0)
-        };
+        let (w, ring) = if l.dark { (&DARK_WASH, HALO_RING.1) } else { (&LIGHT_WASH, HALO_RING.0) };
         let ring = premul(WHITE, ring);
         let (fill, pool) = (l.fill, px(sheet_glass(l).pool));
         Some(match spec.tint {
@@ -425,12 +381,7 @@ fn sheet(l: &NotifyLook, spec: &SheetSpec, d: i32) -> Canvas {
 }
 
 /// The shadow's room, the same on every side so the bead centres in its canvas.
-const BEAD_MARGIN: Insets = Insets {
-    left: 20,
-    top: 20,
-    right: 20,
-    bottom: 20,
-};
+const BEAD_MARGIN: Insets = Insets { left: 20, top: 20, right: 20, bottom: 20 };
 
 fn bead(l: &NotifyLook, size: i32, d: i32) -> Canvas {
     let spec = SheetSpec {
@@ -532,11 +483,7 @@ const DARK_WELL: WellGlass = WellGlass {
     shadow: 90,
 };
 
-const WELL_SHADOW: Cast = Cast {
-    drop: 1.0,
-    spread: 0.0,
-    sigma: 1.2,
-};
+const WELL_SHADOW: Cast = Cast { drop: 1.0, spread: 0.0, sigma: 1.2 };
 const BADGE_RING: f64 = 1.5;
 
 fn well(l: &NotifyLook, kind: Well, size: i32, d: i32) -> Canvas {
@@ -552,13 +499,7 @@ fn well(l: &NotifyLook, kind: Well, size: i32, d: i32) -> Canvas {
         Well::Badge => (g.badge, g.ring, BADGE_RING * k),
         Well::Squircle | Well::Round => (g.fill, g.rim, k),
     };
-    let glass = Lit {
-        fill: px(fill),
-        rim: px(rim),
-        rim_w,
-        top: px(g.top),
-        foot: CLEAR,
-    };
+    let glass = Lit { fill: px(fill), rim: px(rim), rim_w, top: px(g.top), foot: CLEAR };
     let shade = premul(BLACK, g.shadow);
     let side = size + 2 * WELL_PAD;
     draw(side, side, d, |x, y| {
@@ -593,11 +534,7 @@ struct Face {
 }
 
 const fn face(top: Ink, foot: Ink, rim: Ink, edge: Ink) -> Face {
-    Face {
-        fill: (top, foot),
-        rim,
-        top: edge,
-    }
+    Face { fill: (top, foot), rim, top: edge }
 }
 
 const DIM: Color = Color::rgb(0xDC, 0xE2, 0xEB);
@@ -633,13 +570,8 @@ fn lozenge(f: &Face, (w, h): (i32, i32), d: i32) -> Canvas {
     let (top, foot) = (px(f.fill.0), px(f.fill.1));
     draw(w, h, d, |x, y| {
         let t = ((centre(y as i32, d) + 0.5) / fh).clamp(0.0, 1.0);
-        let glass = Lit {
-            fill: mix(top, foot, t),
-            rim: px(f.rim),
-            rim_w: k,
-            top: px(f.top),
-            foot: CLEAR,
-        };
+        let glass =
+            Lit { fill: mix(top, foot, t), rim: px(f.rim), rim_w: k, top: px(f.top), foot: CLEAR };
         let cov = |inset: f64, dy: f64| {
             rounded(
                 x - inset,
@@ -698,10 +630,7 @@ const LIGHT_CLOSE: [(Face, Ink); 4] = [
         face((WHITE, 230), (WHITE, 200), (BLACK, 26), (WHITE, 255)),
         (Color::rgb(0x0F, 0x16, 0x26), 255),
     ),
-    (
-        face((DIM, 230), (DIM, 210), (BLACK, 32), (WHITE, 80)),
-        (Color::rgb(0x0F, 0x16, 0x26), 255),
-    ),
+    (face((DIM, 230), (DIM, 210), (BLACK, 32), (WHITE, 80)), (Color::rgb(0x0F, 0x16, 0x26), 255)),
     (
         face((WHITE, 90), (WHITE, 70), (BLACK, 10), (WHITE, 120)),
         (Color::rgb(0x3A, 0x42, 0x50), 110),
@@ -713,18 +642,9 @@ const DARK_CLOSE: [(Face, Ink); 4] = [
         face((WHITE, 60), (WHITE, 40), (WHITE, 90), (WHITE, 120)),
         (Color::rgb(0xE3, 0xE7, 0xEE), 255),
     ),
-    (
-        face((WHITE, 96), (WHITE, 70), (WHITE, 120), (WHITE, 170)),
-        (WHITE, 255),
-    ),
-    (
-        face((WHITE, 30), (WHITE, 26), (WHITE, 70), (WHITE, 40)),
-        (Color::rgb(0xC8, 0xCD, 0xD6), 255),
-    ),
-    (
-        face((WHITE, 30), (WHITE, 20), (WHITE, 40), (WHITE, 50)),
-        (Color::rgb(0xE3, 0xE7, 0xEE), 110),
-    ),
+    (face((WHITE, 96), (WHITE, 70), (WHITE, 120), (WHITE, 170)), (WHITE, 255)),
+    (face((WHITE, 30), (WHITE, 26), (WHITE, 70), (WHITE, 40)), (Color::rgb(0xC8, 0xCD, 0xD6), 255)),
+    (face((WHITE, 30), (WHITE, 20), (WHITE, 40), (WHITE, 50)), (Color::rgb(0xE3, 0xE7, 0xEE), 110)),
 ];
 
 fn close(l: &NotifyLook, state: State, d: i32) -> Canvas {
@@ -735,16 +655,10 @@ fn close(l: &NotifyLook, state: State, d: i32) -> Canvas {
     let mut c = lozenge(f, (CLOSE, CLOSE), d);
     let mid = f64::from(CLOSE) / 2.0 * k;
     let a = CROSS_ARM * k;
-    let arms = [
-        [(mid - a, mid - a), (mid + a, mid + a)],
-        [(mid + a, mid - a), (mid - a, mid + a)],
-    ];
+    let arms = [[(mid - a, mid - a), (mid + a, mid + a)], [(mid + a, mid - a), (mid - a, mid + a)]];
     let ink = px(*ink);
     let cross = draw(CLOSE, CLOSE, d, |x, y| {
-        let cov = arms
-            .iter()
-            .map(|pts| stroke(x, y, pts, CROSS_WIDTH * k))
-            .fold(0.0, f64::max);
+        let cov = arms.iter().map(|pts| stroke(x, y, pts, CROSS_WIDTH * k)).fold(0.0, f64::max);
         scale(ink, cov)
     });
     for (p, q) in c.pixels.iter_mut().zip(&cross.pixels) {
@@ -783,10 +697,7 @@ mod tests {
     }
 
     fn look(m: Mode) -> NotifyLook {
-        super::look(&Settings {
-            mode: m,
-            ..Settings::default()
-        })
+        super::look(&Settings { mode: m, ..Settings::default() })
     }
 
     const M: Insets = LOZENGE_MARGIN;
@@ -794,21 +705,12 @@ mod tests {
     #[test]
     fn sheet_pins_per_state_mode_and_scale() {
         let cases = [1, 2].into_iter().flat_map(|d| {
-            [false, true]
-                .into_iter()
-                .flat_map(move |dark| [false, true].map(|hot| (dark, hot, d)))
+            [false, true].into_iter().flat_map(move |dark| [false, true].map(|hot| (dark, hot, d)))
         });
         let got: Vec<_> = cases
             .map(|(dark, hot, d)| {
                 let l = look(mode(dark));
-                let c = (l.sheet)(
-                    &l,
-                    &SheetSpec {
-                        hot_close: hot,
-                        ..spec(360, 96)
-                    },
-                    d,
-                );
+                let c = (l.sheet)(&l, &SheetSpec { hot_close: hot, ..spec(360, 96) }, d);
                 (format!("dark={dark} hot_close={hot} {d}"), fnv(&c))
             })
             .collect();
@@ -816,12 +718,7 @@ mod tests {
     }
 
     fn glass(color: Color, intensity: u8, m: Mode) -> Settings {
-        Settings {
-            color,
-            intensity,
-            mode: m,
-            ..Settings::default()
-        }
+        Settings { color, intensity, mode: m, ..Settings::default() }
     }
 
     fn ruby(m: Mode) -> Settings {
@@ -843,10 +740,7 @@ mod tests {
             for i in [own, 0, 100] {
                 for m in Mode::ALL {
                     for material in Material::ALL {
-                        all.push(Settings {
-                            material,
-                            ..glass(c, i, m)
-                        });
+                        all.push(Settings { material, ..glass(c, i, m) });
                     }
                 }
             }
@@ -920,10 +814,7 @@ mod tests {
 
     #[test]
     fn smoked_glass_takes_the_dark_sheet_in_light_mode() {
-        let smoked = Settings {
-            material: super::super::Material::Smoked,
-            ..Settings::default()
-        };
+        let smoked = Settings { material: super::super::Material::Smoked, ..Settings::default() };
         let l = super::look(&smoked);
         assert!(l.dark);
         assert_eq!(l.inks.title, DARK_INKS.title);
@@ -940,10 +831,7 @@ mod tests {
                 0,
                 "{m:?}: outside the 26 px corner only shadow"
             );
-            assert!(
-                c.get(M.left + 180, M.top + 48) >> 24 > 0,
-                "{m:?}: the middle is glass"
-            );
+            assert!(c.get(M.left + 180, M.top + 48) >> 24 > 0, "{m:?}: the middle is glass");
         }
     }
 
@@ -956,10 +844,7 @@ mod tests {
             let under = c.get(M.left + 180, M.top + 96 + 6) >> 24;
             let above = c.get(M.left + 180, M.top - 6) >> 24;
             assert!(under >= 40, "{m:?}: the shade under the foot is {under}");
-            assert!(
-                under > 2 * above,
-                "{m:?}: deeper under ({under}) than above ({above})"
-            );
+            assert!(under > 2 * above, "{m:?}: deeper under ({under}) than above ({above})");
             let (w, h) = (c.width as i32, c.height as i32);
             let rim = (0..w)
                 .flat_map(|x| [(x, 0), (x, h - 1)])
@@ -1018,9 +903,7 @@ mod tests {
     #[test]
     fn well_pill_close_and_chip_pins_per_mode_and_scale() {
         let states = [State::Normal, State::Hot, State::Pressed, State::Disabled];
-        let cases = [1, 2]
-            .into_iter()
-            .flat_map(|d| [false, true].map(|dark| (dark, d)));
+        let cases = [1, 2].into_iter().flat_map(|d| [false, true].map(|dark| (dark, d)));
         let got: Vec<_> = cases
             .map(|(dark, d)| {
                 let l = look(mode(dark));
@@ -1042,16 +925,10 @@ mod tests {
         let l = look(Mode::Light);
         let c = (l.well)(&l, Well::Squircle, 46, 1);
         let pad = (c.width as i32 - 46) / 2;
-        assert_eq!(
-            (c.width, c.height),
-            (46 + 2 * pad as u32, 46 + 2 * pad as u32)
-        );
+        assert_eq!((c.width, c.height), (46 + 2 * pad as u32, 46 + 2 * pad as u32));
         assert!(pad > 0, "room for the shadow");
         let (mid, foot) = (pad + 23, pad + 46);
-        assert!(
-            c.get(mid, foot) >> 24 > c.get(mid, pad - 1) >> 24,
-            "darker below than above"
-        );
+        assert!(c.get(mid, foot) >> 24 > c.get(mid, pad - 1) >> 24, "darker below than above");
     }
 
     #[test]
@@ -1060,11 +937,7 @@ mod tests {
             let l = look(m);
             let c = (l.close)(&l, State::Normal, 2);
             assert_eq!((c.width, c.height), (40, 40));
-            let ink = if m == Mode::Light {
-                0xFF3A_4250
-            } else {
-                0xFFE3_E7EE
-            };
+            let ink = if m == Mode::Light { 0xFF3A_4250 } else { 0xFFE3_E7EE };
             assert_eq!(c.get(19, 19), ink, "{m:?}: the cross's middle");
             assert!(c.get(0, 0) >> 24 < 0x10, "{m:?}: a round button");
         }
@@ -1084,12 +957,7 @@ mod tests {
     const HALO_WELL: Rect = Rect::new(9, -25, 50, 50);
 
     fn halo_spec(tint: Option<Color>) -> SheetSpec {
-        SheetSpec {
-            shape: SheetShape::Halo,
-            tint,
-            breakout: Some(HALO_WELL),
-            ..spec(360, 96)
-        }
+        SheetSpec { shape: SheetShape::Halo, tint, breakout: Some(HALO_WELL), ..spec(360, 96) }
     }
 
     /// Grey glass, so the sheet shows only the icon's wash.
@@ -1130,17 +998,13 @@ mod tests {
     #[test]
     fn halo_tints_differ_and_untinted_differs_from_tinted() {
         let (red, blue) = (Color::rgb(0xD0, 0x30, 0x30), Color::rgb(0x30, 0x60, 0xD0));
-        let hashes: HashSet<u64> = [Some(red), Some(blue), None]
-            .map(|t| fnv(&halo_sheet(t)))
-            .into();
+        let hashes: HashSet<u64> =
+            [Some(red), Some(blue), None].map(|t| fnv(&halo_sheet(t))).into();
         assert_eq!(hashes.len(), 3);
         let (r, b) = (centre_rgb(Some(red)), centre_rgb(Some(blue)));
         assert!(r.0 > r.2 && b.2 > b.0, "the wash takes the icon's colour");
         let plain = centre_rgb(None);
-        assert!(
-            plain.0.abs_diff(plain.2) <= 2,
-            "no wash without a tint: {plain:?}"
-        );
+        assert!(plain.0.abs_diff(plain.2) <= 2, "no wash without a tint: {plain:?}");
     }
 
     #[test]
@@ -1162,10 +1026,7 @@ mod tests {
                 let mm = margin(SheetShape::Halo);
                 assert_eq!(
                     (c.width as i32, c.height as i32),
-                    (
-                        (360 + mm.left + mm.right) * d,
-                        (96 + 25 + mm.top + mm.bottom) * d
-                    )
+                    ((360 + mm.left + mm.right) * d, (96 + 25 + mm.top + mm.bottom) * d)
                 );
                 let (w, h) = (c.width as i32, c.height as i32);
                 let rim = (0..w)
@@ -1202,14 +1063,9 @@ mod tests {
             let at = |up: i32| c.get(mid, y + HALO_WELL.y - up) >> 24;
             assert!(at(8) >= 140, "{m:?}: 8 px out the glow is {}", at(8));
             assert!(at(20) >= 30, "{m:?}: 20 px out the glow is {}", at(20));
-            let (above, over_sheet) = (
-                c.get(mid, y + HALO_WELL.y + 12),
-                c.get(mid, y + HALO_WELL.y + 38),
-            );
-            assert_eq!(
-                above, over_sheet,
-                "{m:?}: one glass under the well, no glow"
-            );
+            let (above, over_sheet) =
+                (c.get(mid, y + HALO_WELL.y + 12), c.get(mid, y + HALO_WELL.y + 38));
+            assert_eq!(above, over_sheet, "{m:?}: one glass under the well, no glow");
             let (r, _, b) = over_grey(above);
             assert!(
                 matches!(above >> 24, 60..=250) && r > b,
@@ -1273,19 +1129,7 @@ mod tests {
 
     #[test]
     fn the_glass_style_carries_a_notify_look() {
-        assert!(
-            theme_for(Interface::Glass)
-                .look
-                .style()
-                .unwrap()
-                .notify
-                .is_some()
-        );
-        assert!(
-            theme_for(Interface::Blue)
-                .look
-                .style()
-                .is_none_or(|s| s.notify.is_none())
-        );
+        assert!(theme_for(Interface::Glass).look.style().unwrap().notify.is_some());
+        assert!(theme_for(Interface::Blue).look.style().is_none_or(|s| s.notify.is_none()));
     }
 }

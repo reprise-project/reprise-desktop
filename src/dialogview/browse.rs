@@ -27,10 +27,7 @@ pub struct Browsing {
 /// The child's input: Programs (files with an execute bit, which wear the program icon) and All
 /// Files, starting in the folder the last Browse dialog was confirmed in.
 pub fn input() -> Input {
-    let filter = |label: &str, p: Pattern| Filter {
-        label: label.into(),
-        patterns: vec![p],
-    };
+    let filter = |label: &str, p: Pattern| Filter { label: label.into(), patterns: vec![p] };
     Input {
         kind: Some(Kind::Open),
         title: tr!("dlg-browse-title"),
@@ -98,11 +95,7 @@ impl State {
         if self.dialogs.browsing.iter().any(|b| b.over == over) {
             return;
         }
-        self.dialogs.browsing.push(Browsing {
-            pid: None,
-            over,
-            pidfd: None,
-        });
+        self.dialogs.browsing.push(Browsing { pid: None, over, pidfd: None });
         let input = input();
         let (env, turns) = (self.env.clone(), self.turns.at_act());
         let to_loop = self.fsjobs.sender();
@@ -113,11 +106,7 @@ impl State {
                     .map_err(|e| log::warn!("browse: no pidfd for pid {p}: {e}"))
                     .ok()
                     .map(Arc::new);
-                let b = Browsing {
-                    pid: Some(p),
-                    over,
-                    pidfd,
-                };
+                let b = Browsing { pid: Some(p), over, pidfd };
                 if let Some(tx) = &to_loop {
                     let _ = tx.send(Box::new(move |state: &mut State| state.browse_started(b)));
                 }
@@ -178,9 +167,7 @@ impl State {
     /// The dialog a window of process `pid` stands over: the one its Browse... started it from.
     pub(crate) fn browse_over(&self, pid: Option<i32>) -> Option<u64> {
         let pid = pid?;
-        (self.dialogs.browsing.iter())
-            .find(|b| b.pid == Some(pid))
-            .map(|b| b.over)
+        (self.dialogs.browsing.iter()).find(|b| b.pid == Some(pid)).map(|b| b.over)
     }
 
     /// Whether dialog `id` waits on a Browse child, starting or up: it takes no key or press but
@@ -193,10 +180,7 @@ impl State {
     pub(crate) fn window_over_dialog(&self, id: u64) -> Option<WindowId> {
         (self.focus_order.iter().rev().copied())
             .chain(self.windows.iter().map(|w| w.id))
-            .find(|&w| {
-                self.win(w)
-                    .is_some_and(|x| x.mapped && x.over_dialog == Some(id))
-            })
+            .find(|&w| self.win(w).is_some_and(|x| x.mapped && x.over_dialog == Some(id)))
     }
 
     /// The child over dialog `over` exited with `out`, or never started: the dialog comes back up
@@ -224,10 +208,9 @@ impl State {
                 self.dialogs.views[i].dialog.set_field(&quoted)
             }
             // The field holds text, so a non-UTF-8 name cannot go into it.
-            None => Outcome::Notice(Box::new(Dialog::not_utf8_program(
-                &tr!("dlg-run-title"),
-                &path,
-            ))),
+            None => {
+                Outcome::Notice(Box::new(Dialog::not_utf8_program(&tr!("dlg-run-title"), &path)))
+            }
         };
         match outcome {
             Outcome::Redraw => {
@@ -258,14 +241,8 @@ mod tests {
         assert_eq!(
             run.filters,
             [
-                Filter {
-                    label: "Programs".into(),
-                    patterns: vec![Pattern::Exec],
-                },
-                Filter {
-                    label: "All Files".into(),
-                    patterns: vec![Pattern::Glob("*".into())],
-                },
+                Filter { label: "Programs".into(), patterns: vec![Pattern::Exec] },
+                Filter { label: "All Files".into(), patterns: vec![Pattern::Glob("*".into())] },
             ]
         );
         assert_eq!(run.filter, 0, "it opens on Programs");
@@ -281,11 +258,7 @@ mod tests {
         h.output("o", 1024, 768);
         h.state.open_dialog(Dialog::run(&[]));
         let run = h.state.dialogs.views[0].id;
-        h.state.browse_started(Browsing {
-            pid: Some(pid),
-            over: run,
-            pidfd: None,
-        });
+        h.state.browse_started(Browsing { pid: Some(pid), over: run, pidfd: None });
         crate::mapfocus::grant(pid, h.state.turns.count());
         let mut c = h.connect_as(pid);
         let t = h.map_toplevel(&mut c, "reprise", 400, 300);
@@ -299,19 +272,12 @@ mod tests {
         let s = &h.state;
         assert_eq!(s.win(t.id).and_then(|w| w.over_dialog), Some(run));
         let tree = s.win(t.id).unwrap().tree;
-        assert_eq!(
-            s.scene.parent(tree),
-            Some(s.layers.menu),
-            "over the dialogs"
-        );
+        assert_eq!(s.scene.parent(tree), Some(s.layers.menu), "over the dialogs");
         assert_eq!(s.focused, Some(t.id), "the child has the keyboard");
         assert!(!s.dialogs.active, "Run lacks the keyboard");
         assert!(!s.task_windows().contains(&t.id), "no task button");
         h.state.set_minimized(t.id, true);
-        assert!(
-            !h.state.win(t.id).unwrap().minimized,
-            "it does not minimize"
-        );
+        assert!(!h.state.win(t.id).unwrap().minimized, "it does not minimize");
         let ok = Some(crate::dialog::DialogHit::Button(0));
         h.state.dialog_press(0, ok, 0);
         h.state.dialog_release_button();
@@ -325,11 +291,7 @@ mod tests {
         h.output("o", 1024, 768);
         h.state.open_dialog(Dialog::run(&[line.to_string()]));
         let run = h.state.dialogs.views[0].id;
-        h.state.dialogs.browsing.push(Browsing {
-            pid: None,
-            over: run,
-            pidfd: None,
-        });
+        h.state.dialogs.browsing.push(Browsing { pid: None, over: run, pidfd: None });
         crate::spawn::record();
         (h, run)
     }
@@ -337,9 +299,7 @@ mod tests {
     fn click_button(h: &mut Harness, i: usize) {
         let v = &h.state.dialogs.views[0];
         let form = &v.dialog.form().expect("Run's form").form;
-        let r = form
-            .rect(reprisekit::controls::dlgtemplate::BUTTON_IDS[i])
-            .expect("a button");
+        let r = form.rect(reprisekit::controls::dlgtemplate::BUTTON_IDS[i]).expect("a button");
         let (x, y) = (v.x + r.x + r.width / 2, v.y + r.y + r.height / 2);
         h.click(f64::from(x), f64::from(y));
     }
@@ -354,11 +314,7 @@ mod tests {
         click_button(&mut h, 0);
         h.wait_out(200);
         assert!(h.state.dialogs.checking.is_empty(), "no line is checked");
-        assert_eq!(
-            crate::spawn::recorded(),
-            Vec::<String>::new(),
-            "nothing runs"
-        );
+        assert_eq!(crate::spawn::recorded(), Vec::<String>::new(), "nothing runs");
         assert_eq!(h.state.dialogs.views.len(), 1, "Run stays up");
         assert!(h.state.dialogs.browsing.iter().any(|b| b.over == run));
 
@@ -394,10 +350,7 @@ mod tests {
         assert_eq!(h.state.focused, None);
         h.state.browse_answered(
             run,
-            Output {
-                paths: vec![b"/home/u/bin/my tool".to_vec()],
-                ..Default::default()
-            },
+            Output { paths: vec![b"/home/u/bin/my tool".to_vec()], ..Default::default() },
         );
         assert!(h.state.dialogs.browsing.is_empty());
         let v = &h.state.dialogs.views[0];
@@ -428,16 +381,12 @@ mod tests {
     fn a_welcome_panel_clearing_run_lets_its_child_go() {
         let mut h = Harness::new();
         let (_run, _c, t) = run_under_child(&mut h, CHILD + 3);
-        h.state
-            .open_dialog(Dialog::log_off(reprisekit::powerpanel::Leave::SwitchUser {
-                live: false,
-            }));
+        h.state.open_dialog(Dialog::log_off(reprisekit::powerpanel::Leave::SwitchUser {
+            live: false,
+        }));
         assert!(h.state.dialogs.browsing.is_empty());
         assert_eq!(h.state.win(t.id).and_then(|w| w.over_dialog), None);
-        assert!(
-            h.state.task_windows().contains(&t.id),
-            "its window is a window of its own again"
-        );
+        assert!(h.state.task_windows().contains(&t.id), "its window is a window of its own again");
     }
 
     const ALT: u32 = 56;
@@ -455,10 +404,7 @@ mod tests {
         let started = dir.join("started");
         let _ = std::fs::remove_file(&started);
         let portal = dir.join("reprise-portal");
-        let script = format!(
-            "#!/bin/sh\necho $$ >> '{}'\nexec sleep 30\n",
-            started.display()
-        );
+        let script = format!("#!/bin/sh\necho $$ >> '{}'\nexec sleep 30\n", started.display());
         std::fs::write(&portal, script).unwrap();
         std::fs::set_permissions(&portal, std::fs::Permissions::from_mode(0o755)).unwrap();
         let path = std::env::var("PATH").unwrap_or_default();
@@ -475,9 +421,7 @@ mod tests {
         let at_press = h.state.turns.count();
         h.key(B, false);
         h.key(ALT, false);
-        h.until("the child starts", |s| {
-            s.dialogs.browsing.first().and_then(|b| b.pid).is_some()
-        });
+        h.until("the child starts", |s| s.dialogs.browsing.first().and_then(|b| b.pid).is_some());
         let pid = h.state.dialogs.browsing[0].pid.expect("its pid");
         let launch = crate::mapfocus::take_recorded_launch(&[pid], None, None, at_press);
         assert_eq!(launch.map(|l| l.turns), Some(at_press));
@@ -488,11 +432,7 @@ mod tests {
     #[test]
     fn browse_pressed_twice_before_the_child_maps_starts_one_child() {
         let (mut h, dir, started) = sleeping_portal("browse-twice");
-        let starts = || {
-            std::fs::read_to_string(&started)
-                .map(|s| s.lines().count())
-                .unwrap_or(0)
-        };
+        let starts = || std::fs::read_to_string(&started).map(|s| s.lines().count()).unwrap_or(0);
 
         h.state.open_dialog(Dialog::run(&[]));
         h.key(ALT, true);
@@ -501,9 +441,7 @@ mod tests {
             h.key(B, false);
         }
         h.key(ALT, false);
-        h.until("the child is tracked", |s| {
-            !s.dialogs.browsing.is_empty() && starts() > 0
-        });
+        h.until("the child is tracked", |s| !s.dialogs.browsing.is_empty() && starts() > 0);
         h.run_for(300);
         assert_eq!(starts(), 1, "one file dialog starts");
         assert_eq!(h.state.dialogs.browsing.len(), 1, "one child is tracked");
@@ -519,17 +457,10 @@ mod tests {
         h.output("o", 1024, 768);
         h.state.open_dialog(Dialog::run(&["notepad".to_string()]));
         let run = h.state.dialogs.views[0].id;
-        h.state.browse_started(Browsing {
-            pid: Some(CHILD + 2),
-            over: run,
-            pidfd: None,
-        });
+        h.state.browse_started(Browsing { pid: Some(CHILD + 2), over: run, pidfd: None });
         let before = h.state.dialogs.views[0].dialog.field_edit().cloned();
         h.state.browse_answered(run, Output::default());
-        assert_eq!(
-            h.state.dialogs.views[0].dialog.field_edit().cloned(),
-            before
-        );
+        assert_eq!(h.state.dialogs.views[0].dialog.field_edit().cloned(), before);
         assert!(h.state.dialogs.active, "Run has the keyboard");
     }
 }

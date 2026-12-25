@@ -34,10 +34,7 @@ pub struct Request {
 pub fn serve() -> zbus::Result<Receiver<Option<Request>>> {
     let conn = crate::session()?;
     let (tx, rx) = channel();
-    let fm = FileManager {
-        tx: tx.clone(),
-        host_only: HostOnly::default(),
-    };
+    let fm = FileManager { tx: tx.clone(), host_only: HostOnly::default() };
     crate::wait(conn.object_server().at(PATH, fm))?;
     match crate::wait(conn.request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE))? {
         RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner => {
@@ -56,9 +53,7 @@ fn tell_closed(conn: &Connection, tx: Sender<Option<Request>>) -> zbus::Result<(
         while messages.next().await.is_some() {}
         let _ = tx.send(None);
     };
-    zruntime::SharedRuntime::current()?
-        .spawn("filemanager1 closed", closed)
-        .detach();
+    zruntime::SharedRuntime::current()?.spawn("filemanager1 closed", closed).detach();
     Ok(())
 }
 
@@ -83,15 +78,9 @@ impl FileManager {
             Some(caller) => crate::tray::activation_for(conn, caller).await,
             None => None,
         };
-        let handoff = Handoff {
-            token: minted.or(crate::instance::usable_token(startup_id)),
-            by_key: false,
-        };
-        let _ = self.tx.send(Some(Request {
-            show,
-            uris,
-            handoff,
-        }));
+        let handoff =
+            Handoff { token: minted.or(crate::instance::usable_token(startup_id)), by_key: false };
+        let _ = self.tx.send(Some(Request { show, uris, handoff }));
         Ok(())
     }
 }
@@ -105,8 +94,7 @@ impl FileManager {
         uris: Vec<String>,
         startup_id: String,
     ) -> zbus::fdo::Result<()> {
-        self.take(conn, &header, Show::Folders, uris, startup_id)
-            .await
+        self.take(conn, &header, Show::Folders, uris, startup_id).await
     }
 
     async fn show_items(
@@ -116,8 +104,7 @@ impl FileManager {
         uris: Vec<String>,
         startup_id: String,
     ) -> zbus::fdo::Result<()> {
-        self.take(conn, &header, Show::Items, uris, startup_id)
-            .await
+        self.take(conn, &header, Show::Items, uris, startup_id).await
     }
 
     async fn show_item_properties(
@@ -127,8 +114,7 @@ impl FileManager {
         uris: Vec<String>,
         startup_id: String,
     ) -> zbus::fdo::Result<()> {
-        self.take(conn, &header, Show::ItemProperties, uris, startup_id)
-            .await
+        self.take(conn, &header, Show::ItemProperties, uris, startup_id).await
     }
 }
 
@@ -148,22 +134,13 @@ mod tests {
         let connect = || zbus::block_on(crate::testbus::connect(&bus.1));
         let (server, caller) = (connect(), connect());
         let (tx, rx) = channel();
-        let fm = FileManager {
-            tx,
-            host_only: HostOnly::under(proc),
-        };
+        let fm = FileManager { tx, host_only: HostOnly::under(proc) };
         let to = server.unique_name().unwrap().to_string();
         let uris: Vec<String> = uris.iter().map(|u| u.to_string()).collect();
         let reply = zbus::block_on(async {
             crate::testbus::serve(&server, PATH, fm).await;
             caller
-                .call_method(
-                    Some(to.as_str()),
-                    PATH,
-                    Some(NAME),
-                    member,
-                    &(uris, startup_id),
-                )
+                .call_method(Some(to.as_str()), PATH, Some(NAME), member, &(uris, startup_id))
                 .await
                 .map(drop)
         });
@@ -188,19 +165,13 @@ mod tests {
                 [Request {
                     show,
                     uris: vec!["file:///a".into(), "file:///b".into()],
-                    handoff: Handoff {
-                        token: Some("t-1".into()),
-                        by_key: false,
-                    },
+                    handoff: Handoff { token: Some("t-1".into()), by_key: false },
                 }],
                 "{member}"
             );
         }
         let (_, requests) = called(&bus, host, "ShowItems", &["file:///a"], "");
-        assert_eq!(
-            requests[0].handoff.token, None,
-            "an empty startup_id carries no token"
-        );
+        assert_eq!(requests[0].handoff.token, None, "an empty startup_id carries no token");
         let (_, requests) = called(&bus, host, "ShowItems", &["file:///a"], &"a".repeat(5000));
         assert_eq!(
             requests[0].handoff.token, None,

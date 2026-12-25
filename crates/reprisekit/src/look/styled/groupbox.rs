@@ -26,28 +26,13 @@ pub fn draw_group_box(
     let s = p.s;
     st.draw(c, g, Part::GroupBox, State::Normal, p.s);
     // The break shows what sits behind the box: the dialog face or the page's own pixels.
-    let GroupLabel {
-        nudge: (dx, dy),
-        before,
-        after,
-        rows,
-    } = st.group_label;
-    let label_r = Rect::new(
-        label_r.x + dx * s,
-        label_r.y + dy * s,
-        label_r.width,
-        label_r.height,
-    );
+    let GroupLabel { nudge: (dx, dy), before, after, rows } = st.group_label;
+    let label_r = Rect::new(label_r.x + dx * s, label_r.y + dy * s, label_r.width, label_r.height);
     let drawn = text.measure(&split_mnemonic(label).0, false, px);
     if drawn == 0 {
         return true;
     }
-    let gap = Rect::new(
-        label_r.x - before * s,
-        g.y,
-        drawn + (before + after) * s,
-        rows * s,
-    );
+    let gap = Rect::new(label_r.x - before * s, g.y, drawn + (before + after) * s, rows * s);
     p.fill_back(c, gap);
     let (text, ink) = match enabled {
         true => (text, crate::look::widgets::group_label_ink(p)),
@@ -77,16 +62,7 @@ mod tests {
         let g = Rect::new(2, 20, 150, 50);
         let label_r = Rect::new(10, 15, 50, 13);
         let (mut a, mut b) = (Canvas::new(160, 80), Canvas::new(160, 80));
-        draw_group_box(
-            &mut a,
-            &text,
-            &theme.paint(),
-            g,
-            label_r,
-            "&Group",
-            true,
-            px,
-        );
+        draw_group_box(&mut a, &text, &theme.paint(), g, label_r, "&Group", true, px);
         classic::widgets::draw_group_box(
             &mut b,
             &text,
@@ -115,22 +91,11 @@ mod tests {
         let near = |a: u32, b: u32| {
             (0..4).all(|i| (a >> (8 * i) & 0xFF).abs_diff(b >> (8 * i) & 0xFF) <= 2)
         };
-        assert!(
-            near(at(0, 0), none),
-            "the corner's outer tip is all but open"
-        );
+        assert!(near(at(0, 0), none), "the corner's outer tip is all but open");
         assert_ne!(at(1, 1), none, "the corner turns through its diagonal");
         assert_eq!(at(2, 2), none, "the line has closed by two steps in");
-        assert_eq!(
-            at(15, 0),
-            border,
-            "the top line runs straight past the corner"
-        );
-        assert_eq!(
-            at(0, 15),
-            border,
-            "the left line runs straight past the corner"
-        );
+        assert_eq!(at(15, 0), border, "the top line runs straight past the corner");
+        assert_eq!(at(0, 15), border, "the left line runs straight past the corner");
         assert_eq!(at(15, 15), none, "a group box frame has nothing behind it");
     }
 
@@ -164,33 +129,12 @@ mod tests {
         let label_r = Rect::new(10, 15, 50, 13);
         let mut c = Canvas::new(160, 80);
         c.fill_rect(Rect::new(0, 0, 160, 80), cs.button_face);
-        draw_group_box(
-            &mut c,
-            &text,
-            &theme.paint(),
-            g,
-            label_r,
-            "&Group",
-            true,
-            px,
-        );
+        draw_group_box(&mut c, &text, &theme.paint(), g, label_r, "&Group", true, px);
         let (face, border) = (cs.button_face.argb(), line(Variant::Blue));
-        assert_eq!(
-            c.get(g.x + 4, g.y),
-            border,
-            "the top line runs up to the label"
-        );
-        assert_eq!(
-            c.get(g.right() - 10, g.y),
-            border,
-            "the top line resumes past the label"
-        );
+        assert_eq!(c.get(g.x + 4, g.y), border, "the top line runs up to the label");
+        assert_eq!(c.get(g.right() - 10, g.y), border, "the top line resumes past the label");
         // One pixel before the label text, still inside the break.
-        assert_eq!(
-            c.get(label_r.x - 1, g.y),
-            face,
-            "the top line breaks behind the label"
-        );
+        assert_eq!(c.get(label_r.x - 1, g.y), face, "the top line breaks behind the label");
         assert!(
             (label_r.x..label_r.right()).any(|x| (label_r.y..label_r.bottom()).any(|y| c
                 .get(x, y)
@@ -260,34 +204,13 @@ mod tests {
         bare.fill_rect(bare.bounds(), theme.colors.button_face);
         crate::look::widgets::draw_page(&mut bare, &p, page);
         let mut c = bare.clone();
-        draw_group_box(
-            &mut c,
-            &text,
-            &p.on_page(page),
-            g,
-            label_r,
-            "&Screen saver",
-            true,
-            px,
-        );
+        draw_group_box(&mut c, &text, &p.on_page(page), g, label_r, "&Screen saver", true, px);
         let x = label_r.x;
         for dx in [-3, -2, -1, drawn] {
-            assert_eq!(
-                c.get(x + dx, g.y),
-                0xFFF7_F7F3,
-                "the page's row at gap {dx}"
-            );
-            assert_eq!(
-                c.get(x + dx, g.y),
-                bare.get(x + dx, g.y),
-                "gap {dx} is the page"
-            );
+            assert_eq!(c.get(x + dx, g.y), 0xFFF7_F7F3, "the page's row at gap {dx}");
+            assert_eq!(c.get(x + dx, g.y), bare.get(x + dx, g.y), "gap {dx} is the page");
         }
-        assert_eq!(
-            c.get(x - 4, g.y),
-            line(Variant::Blue),
-            "the line runs up to the gap"
-        );
+        assert_eq!(c.get(x - 4, g.y), line(Variant::Blue), "the line runs up to the gap");
     }
 
     /// Drawn on a scale-2 canvas, and at paint scale 2 on a scale-1 canvas.
@@ -297,44 +220,20 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let (g, label_r) = (Rect::new(2, 20, 150, 50), Rect::new(10, 15, 50, 13));
         let mut canvas2 = Canvas::with_scale(160, 80, 2);
-        draw_group_box(
-            &mut canvas2,
-            &text,
-            &theme.paint(),
-            g,
-            label_r,
-            "",
-            true,
-            11,
-        );
+        draw_group_box(&mut canvas2, &text, &theme.paint(), g, label_r, "", true, 11);
         theme.scale = 2;
         let mut paint2 = Canvas::new(320, 160);
         let p = theme.paint();
-        draw_group_box(
-            &mut paint2,
-            &text,
-            &p,
-            g.scaled(2),
-            label_r.scaled(2),
-            "",
-            true,
-            22,
-        );
+        draw_group_box(&mut paint2, &text, &p, g.scaled(2), label_r.scaled(2), "", true, 22);
         assert!(canvas2.pixels == paint2.pixels, "both scale-2 paths agree");
         let (x0, y0) = (2 * g.x, 2 * g.y);
         for i in 0..2 {
-            assert_eq!(
-                paint2.get(x0 + 100, y0 + i),
-                line(Variant::Blue),
-                "top line row {i}"
-            );
+            assert_eq!(paint2.get(x0 + 100, y0 + i), line(Variant::Blue), "top line row {i}");
         }
         assert_eq!(paint2.get(x0 + 100, y0 + 2), 0, "under the top line");
         let corner = (0..6).flat_map(|y| (0..6).map(move |x| (x, y)));
         assert!(
-            corner
-                .map(|(x, y)| paint2.get(x0 + x, y0 + y) >> 24)
-                .any(|a| a > 0 && a < 0xFF),
+            corner.map(|(x, y)| paint2.get(x0 + x, y0 + y) >> 24).any(|a| a > 0 && a < 0xFF),
             "the corner is smooth at 2"
         );
     }
@@ -358,26 +257,16 @@ mod tests {
             for (x, y) in [(5, 5), (20, 20), (7, 7)] {
                 assert_eq!(c.get(x, y), navy.get(x, y), "{v:?}: ({x}, {y}) is bare");
             }
-            assert!(
-                variant_frame(v, State::Disabled) == c,
-                "{v:?} disabled repeats normal"
-            );
+            assert!(variant_frame(v, State::Disabled) == c, "{v:?} disabled repeats normal");
         }
     }
 
     #[test]
     fn a_group_box_label_is_blue_in_silver_and_brown_in_olive_green() {
         let ink = |v: Variant| {
-            crate::blue::style_for(v)
-                .text_color(Part::GroupBox, State::Normal)
-                .unwrap()
+            crate::blue::style_for(v).text_color(Part::GroupBox, State::Normal).unwrap()
         };
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             assert_eq!(ink(v), v.scheme().inks.group_label, "{v:?} label ink");
         }
         let (navy, olive) = (ink(Variant::Blue), ink(Variant::Olive));

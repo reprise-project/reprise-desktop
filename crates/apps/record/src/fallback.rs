@@ -38,11 +38,7 @@ pub struct Backends {
 
 impl Backends {
     pub fn new(codec: Codec, left: Vec<(Backend, Vec<u64>)>) -> Backends {
-        Backends {
-            codec,
-            left,
-            asked: None,
-        }
+        Backends { codec, left, asked: None }
     }
 
     /// What to do with a frame that came at `now`; `reads` says whether a backend mapping the
@@ -58,11 +54,7 @@ impl Backends {
             }
             let ask = |again| {
                 let modifiers = modifiers.clone();
-                Step::Wait(Some(Ask {
-                    backend,
-                    modifiers,
-                    again,
-                }))
+                Step::Wait(Some(Ask { backend, modifiers, again }))
             };
             let Some((since, again)) = self.asked else {
                 self.asked = Some((now, false));
@@ -116,11 +108,7 @@ mod tests {
     }
 
     fn ask(backend: Backend, again: bool) -> Step {
-        Step::Wait(Some(Ask {
-            backend,
-            modifiers: vec![DRM_FORMAT_MOD_LINEAR],
-            again,
-        }))
+        Step::Wait(Some(Ask { backend, modifiers: vec![DRM_FORMAT_MOD_LINEAR], again }))
     }
 
     #[test]
@@ -155,11 +143,7 @@ mod tests {
         let at = |ms| t0 + Duration::from_millis(ms);
         assert_eq!(backends.next(at(999), tiled), Step::Wait(None));
         assert_eq!(backends.next(at(1000), tiled), ask(Backend::Software, true));
-        assert_eq!(
-            backends.next(at(1500), tiled),
-            Step::Wait(None),
-            "asked once again"
-        );
+        assert_eq!(backends.next(at(1500), tiled), Step::Wait(None), "asked once again");
         assert_eq!(
             backends.next(at(2000), tiled),
             Step::Exhausted,

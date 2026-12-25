@@ -157,10 +157,7 @@ mod tests {
 
     #[test]
     fn a_picked_family_goes_first_and_the_fallbacks_stay() {
-        assert_eq!(
-            put_first("Verdana, DejaVu Sans", "Tahoma"),
-            "Tahoma, Verdana, DejaVu Sans"
-        );
+        assert_eq!(put_first("Verdana, DejaVu Sans", "Tahoma"), "Tahoma, Verdana, DejaVu Sans");
         assert_eq!(
             put_first("Verdana, tahoma, DejaVu Sans", "Tahoma"),
             "Tahoma, Verdana, DejaVu Sans"

@@ -31,9 +31,7 @@ impl Water {
     ];
 
     pub fn parse(s: &str) -> Option<Water> {
-        Water::ALL
-            .into_iter()
-            .find(|w| w.name().eq_ignore_ascii_case(s))
+        Water::ALL.into_iter().find(|w| w.name().eq_ignore_ascii_case(s))
     }
 
     pub fn name(self) -> &'static str {
@@ -50,13 +48,7 @@ impl Water {
     }
 
     pub fn preset(self) -> Option<Preset> {
-        let calm = Preset {
-            damping: 0.985,
-            refraction: 14.0,
-            gain: 1.0,
-            shine: 0.2,
-            rain: None,
-        };
+        let calm = Preset { damping: 0.985, refraction: 14.0, gain: 1.0, shine: 0.2, rain: None };
         match self {
             Water::Off | Water::Ink | Water::Glow | Water::Sparks | Water::Neon => None,
             Water::Calm => Some(calm),
@@ -67,10 +59,7 @@ impl Water {
                 shine: 0.26,
                 ..calm
             }),
-            Water::Rain => Some(Preset {
-                rain: Some((0.4, 1.2)),
-                ..calm
-            }),
+            Water::Rain => Some(Preset { rain: Some((0.4, 1.2)), ..calm }),
         }
     }
 
@@ -104,10 +93,7 @@ impl Rate {
         if s.eq_ignore_ascii_case("refresh") {
             return Some(Rate::Refresh);
         }
-        s.parse()
-            .ok()
-            .filter(|hz| (30..=240).contains(hz))
-            .map(Rate::Fixed)
+        s.parse().ok().filter(|hz| (30..=240).contains(hz)).map(Rate::Fixed)
     }
 
     pub fn hz(self, refresh_hz: f32) -> f32 {
@@ -167,21 +153,11 @@ pub struct Splash {
 
 impl Splash {
     pub fn disc(at: (f32, f32), radius: f32, depth: f32) -> Splash {
-        Splash {
-            from: at,
-            to: at,
-            radius,
-            depth,
-        }
+        Splash { from: at, to: at, radius, depth }
     }
 
     pub fn segment(from: (f32, f32), to: (f32, f32), radius: f32, depth: f32) -> Splash {
-        Splash {
-            from,
-            to,
-            radius,
-            depth,
-        }
+        Splash { from, to, radius, depth }
     }
 
     /// [`Queue::take`] sets a wake's depth for the step rate.
@@ -217,17 +193,9 @@ pub fn wake(from: (f64, f64), to: (f64, f64), scale: f64) -> Option<Splash> {
     if (to.0 - from.0).hypot(to.1 - from.1) > WAKE_JUMP {
         return None;
     }
-    let s = Splash::segment(
-        field_point(from, scale),
-        field_point(to, scale),
-        WAKE_RADIUS,
-        0.0,
-    );
+    let s = Splash::segment(field_point(from, scale), field_point(to, scale), WAKE_RADIUS, 0.0);
     let len = s.length();
-    (len > 0.0).then(|| Splash {
-        depth: wake_depth(len, REFERENCE_HZ),
-        ..s
-    })
+    (len > 0.0).then(|| Splash { depth: wake_depth(len, REFERENCE_HZ), ..s })
 }
 
 /// For a wake `len` texels long, the pointer's travel over one step at `hz`. A texel on the path
@@ -281,12 +249,7 @@ pub fn edge(
         let ey = if dy > 0.0 { y + h } else { y };
         ((x, ey), (x + w, ey))
     };
-    Some(Splash::segment(
-        field_point(a, scale),
-        field_point(b, scale),
-        RING_RADIUS,
-        depth,
-    ))
+    Some(Splash::segment(field_point(a, scale), field_point(b, scale), RING_RADIUS, depth))
 }
 
 /// Splashes waiting for the next step, oldest first. A wake that starts where the last ended,
@@ -331,14 +294,7 @@ impl Queue {
         let rest = (n - usize::from(edge.is_some())).min(self.splashes.len());
         edge.into_iter()
             .chain(self.splashes.drain(..rest).map(|s| {
-                if s.is_wake() {
-                    Splash {
-                        depth: wake_depth(s.length(), hz),
-                        ..s
-                    }
-                } else {
-                    s
-                }
+                if s.is_wake() { Splash { depth: wake_depth(s.length(), hz), ..s } } else { s }
             }))
             .collect()
     }
@@ -395,10 +351,7 @@ pub struct Step {
 impl Step {
     pub fn new(damping: f32, hz: f32) -> Step {
         let k = REFERENCE_HZ / hz;
-        Step {
-            damping: damping.powf(k),
-            c2: (0.5 * k * k).min(0.5),
-        }
+        Step { damping: damping.powf(k), c2: (0.5 * k * k).min(0.5) }
     }
 }
 
@@ -465,10 +418,7 @@ pub struct Rain {
 
 impl Rain {
     pub fn new(seed: u32) -> Rain {
-        Rain {
-            rng: Rng::new(seed),
-            wait: 0.0,
-        }
+        Rain { rng: Rng::new(seed), wait: 0.0 }
     }
 
     pub fn tick(&mut self, dt: f32, range: (f32, f32), field: (i32, i32)) -> Option<Splash> {
@@ -477,10 +427,7 @@ impl Rain {
             return None;
         }
         self.wait = self.rng.range(range.0, range.1);
-        let at = (
-            self.rng.range(0.0, field.0 as f32),
-            self.rng.range(0.0, field.1 as f32),
-        );
+        let at = (self.rng.range(0.0, field.0 as f32), self.rng.range(0.0, field.1 as f32));
         Some(Splash::disc(at, DROP_RADIUS, DROP_DEPTH))
     }
 }
@@ -549,15 +496,9 @@ mod tests {
     #[test]
     fn a_click_settles_in_each_presets_time() {
         let calm = settle(&Water::Calm.preset().unwrap(), REFERENCE_HZ);
-        assert!(
-            (1.5..=2.5).contains(&calm),
-            "calm settles in about 2 s: {calm}"
-        );
+        assert!((1.5..=2.5).contains(&calm), "calm settles in about 2 s: {calm}");
         let lively = settle(&Water::Lively.preset().unwrap(), REFERENCE_HZ);
-        assert!(
-            (4.5..=6.5).contains(&lively),
-            "lively settles in about 5 s: {lively}"
-        );
+        assert!((4.5..=6.5).contains(&lively), "lively settles in about 5 s: {lively}");
     }
 
     #[test]
@@ -583,11 +524,7 @@ mod tests {
         let fast = Step::new(0.985, 120.0);
         assert!((fast.damping - 0.985f32.sqrt()).abs() < 1e-6);
         assert_eq!(fast.c2, 0.125, "a quarter: waves cross half as far a step");
-        assert_eq!(
-            Step::new(0.985, 30.0).c2,
-            0.5,
-            "no faster below the reference rate"
-        );
+        assert_eq!(Step::new(0.985, 30.0).c2, 0.5, "no faster below the reference rate");
     }
 
     #[test]
@@ -608,10 +545,7 @@ mod tests {
     fn the_clock_steps_at_its_rate() {
         let mut c = Clock::default();
         let n: u32 = (0..144).map(|_| c.steps(1.0 / 144.0, 60.0)).sum();
-        assert!(
-            (59..=61).contains(&n),
-            "60 Hz steps under 144 Hz frames: {n}"
-        );
+        assert!((59..=61).contains(&n), "60 Hz steps under 144 Hz frames: {n}");
         let mut c = Clock::default();
         let n: Vec<u32> = (0..144).map(|_| c.steps(1.0 / 144.0, 144.0)).collect();
         assert_eq!(n.iter().sum::<u32>(), 144, "144 Hz: 144 steps in a second");
@@ -642,23 +576,10 @@ mod tests {
     fn a_late_frame_runs_one_step_without_catch_up() {
         let mut c = Clock::default();
         assert_eq!(c.steps_no_catch_up(1.0 / 60.0, 60.0, 60.0), 1);
-        assert_eq!(
-            c.steps_no_catch_up(2.0 / 60.0, 60.0, 60.0),
-            1,
-            "one frame late"
-        );
-        assert_eq!(
-            c.steps_no_catch_up(1.0 / 60.0, 60.0, 60.0),
-            1,
-            "the late time is dropped"
-        );
-        let n: Vec<u32> = (0..30)
-            .map(|_| c.steps_no_catch_up(1.0 / 30.0, 60.0, 60.0))
-            .collect();
-        assert!(
-            n.iter().all(|&k| k == 1),
-            "30 fps frames at a 60 Hz rate: {n:?}"
-        );
+        assert_eq!(c.steps_no_catch_up(2.0 / 60.0, 60.0, 60.0), 1, "one frame late");
+        assert_eq!(c.steps_no_catch_up(1.0 / 60.0, 60.0, 60.0), 1, "the late time is dropped");
+        let n: Vec<u32> = (0..30).map(|_| c.steps_no_catch_up(1.0 / 30.0, 60.0, 60.0)).collect();
+        assert!(n.iter().all(|&k| k == 1), "30 fps frames at a 60 Hz rate: {n:?}");
         assert_eq!(c.steps_no_catch_up(5.0, 60.0, 60.0), 1, "a stall");
         assert_eq!(c.steps_no_catch_up(0.0, 60.0, 60.0), 0, "drops the rest");
     }
@@ -666,30 +587,20 @@ mod tests {
     #[test]
     fn a_rate_above_refresh_runs_two_steps_a_frame_at_most() {
         let mut c = Clock::default();
-        let n: Vec<u32> = (0..60)
-            .map(|_| c.steps_no_catch_up(1.0 / 60.0, 120.0, 60.0))
-            .collect();
+        let n: Vec<u32> = (0..60).map(|_| c.steps_no_catch_up(1.0 / 60.0, 120.0, 60.0)).collect();
         assert!(n.iter().all(|&k| k == 2), "120 Hz on 60 Hz frames: {n:?}");
-        let n: u32 = (0..60)
-            .map(|_| c.steps_no_catch_up(1.0 / 60.0, 240.0, 60.0))
-            .sum();
-        assert_eq!(
-            n, 60,
-            "240 Hz on 60 Hz frames: four due is too many, one a frame"
-        );
+        let n: u32 = (0..60).map(|_| c.steps_no_catch_up(1.0 / 60.0, 240.0, 60.0)).sum();
+        assert_eq!(n, 60, "240 Hz on 60 Hz frames: four due is too many, one a frame");
         let mut c = Clock::default();
-        let n: Vec<u32> = (0..4)
-            .map(|_| c.steps_no_catch_up(1.0 / 60.0, 30.0, 60.0))
-            .collect();
+        let n: Vec<u32> = (0..4).map(|_| c.steps_no_catch_up(1.0 / 60.0, 30.0, 60.0)).collect();
         assert_eq!(n, [1, 0, 1, 0], "a 30 Hz rate steps every other frame");
     }
 
     #[test]
     fn the_clock_keeps_every_step_through_a_missed_frame() {
         let mut c = Clock::default();
-        let n: u32 = (0..60)
-            .map(|i| c.steps(if i % 3 == 0 { 2.0 } else { 1.0 } / 60.0, 240.0))
-            .sum();
+        let n: u32 =
+            (0..60).map(|i| c.steps(if i % 3 == 0 { 2.0 } else { 1.0 } / 60.0, 240.0)).sum();
         assert_eq!(n, 320, "240 Hz on 60 Hz frames, every third one late");
     }
 
@@ -708,22 +619,14 @@ mod tests {
         let mut c = Clock::default();
         c.steps(0.0, 30.0);
         assert_eq!(c.until_step(30.0), 0.5 / 30.0, "half a step in hand");
-        assert_eq!(
-            c.steps(0.4 / 30.0, 30.0),
-            0,
-            "a frame before it steps nothing"
-        );
+        assert_eq!(c.steps(0.4 / 30.0, 30.0), 0, "a frame before it steps nothing");
     }
 
     #[test]
     fn rain_frames_run_the_steps_of_rain_fps() {
         assert_eq!(rain_steps_per_frame(60.0), 2);
         assert_eq!(rain_steps_per_frame(120.0), 4);
-        assert_eq!(
-            rain_steps_per_frame(144.0),
-            4,
-            "36 frames a second, not under 30"
-        );
+        assert_eq!(rain_steps_per_frame(144.0), 4, "36 frames a second, not under 30");
         assert_eq!(rain_steps_per_frame(30.0), 1);
         assert_eq!(rain_steps_per_frame(45.0), 1);
         for hz in [60.0, 120.0, 144.0] {
@@ -732,10 +635,7 @@ mod tests {
             let mut dt = 0.0;
             for i in 0..200 {
                 let ran = c.steps(dt, hz);
-                assert!(
-                    i == 0 || ran == n,
-                    "{hz} Hz frame {i} ran {ran} steps, not {n}"
-                );
+                assert!(i == 0 || ran == n, "{hz} Hz frame {i} ran {ran} steps, not {n}");
                 dt = c.until_steps(n, hz) + 1e-4;
             }
         }
@@ -777,10 +677,7 @@ mod tests {
         assert_eq!(r[0].from, (10.0, 10.0));
         assert_eq!(r[0].to, (30.0, 10.0));
         assert_eq!(r[2].from, (30.0, 20.0));
-        assert!(
-            r.iter()
-                .all(|s| s.depth.abs() < click((0.0, 0.0), 1.0).depth.abs())
-        );
+        assert!(r.iter().all(|s| s.depth.abs() < click((0.0, 0.0), 1.0).depth.abs()));
     }
 
     #[test]
@@ -818,11 +715,8 @@ mod tests {
                 let ab = (s.to.0 - s.from.0, s.to.1 - s.from.1);
                 let l = ab.0 * ab.0 + ab.1 * ab.1;
                 let ap = (p.0 - s.from.0, p.1 - s.from.1);
-                let t = if l > 0.0 {
-                    ((ap.0 * ab.0 + ap.1 * ab.1) / l).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
+                let t =
+                    if l > 0.0 { ((ap.0 * ab.0 + ap.1 * ab.1) / l).clamp(0.0, 1.0) } else { 0.0 };
                 let d = (ap.0 - ab.0 * t).hypot(ap.1 - ab.1 * t);
                 let k = (d / s.radius).min(1.0);
                 s.depth * 0.5 * (1.0 + (std::f32::consts::PI * k).cos())
@@ -906,10 +800,7 @@ mod tests {
             ("two outputs' frames", vec![0.002, 1.0 / 60.0 - 0.002]),
         ] {
             let d = edge_wake_at(&gaps);
-            assert!(
-                (d / at60 - 1.0).abs() < 0.15,
-                "{at60} at 60 Hz and {d} at {what}"
-            );
+            assert!((d / at60 - 1.0).abs() < 0.15, "{at60} at 60 Hz and {d} at {what}");
         }
     }
 
@@ -957,10 +848,7 @@ mod tests {
     fn a_click_is_laid_once_at_any_rate() {
         let mut q = Queue::default();
         q.push(click((40.0, 40.0), 1.0));
-        assert_eq!(
-            q.take(SPLASHES_PER_STEP, 144.0),
-            vec![click((40.0, 40.0), 1.0)]
-        );
+        assert_eq!(q.take(SPLASHES_PER_STEP, 144.0), vec![click((40.0, 40.0), 1.0)]);
         assert!(q.take(SPLASHES_PER_STEP, 144.0).is_empty());
     }
 
@@ -979,25 +867,12 @@ mod tests {
         // Steps of 1/8 texel, exact in binary, so each segment starts exactly where the last ended.
         for i in 0..1000 {
             let x = i as f32 * 0.125;
-            q.push(Splash::segment(
-                (x, 0.0),
-                (x + 0.125, 0.0),
-                WAKE_RADIUS,
-                -0.01,
-            ));
+            q.push(Splash::segment((x, 0.0), (x + 0.125, 0.0), WAKE_RADIUS, -0.01));
         }
         assert!(q.len() <= QUEUE_MAX);
         let all = q.take(QUEUE_MAX, REFERENCE_HZ);
-        assert_eq!(
-            all.first().unwrap().from,
-            (0.0, 0.0),
-            "the path still starts where it did"
-        );
-        assert_eq!(
-            all.last().unwrap().to,
-            (125.0, 0.0),
-            "and ends where it did"
-        );
+        assert_eq!(all.first().unwrap().from, (0.0, 0.0), "the path still starts where it did");
+        assert_eq!(all.last().unwrap().to, (125.0, 0.0), "and ends where it did");
     }
 
     #[test]

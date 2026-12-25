@@ -46,15 +46,8 @@ fn fitted(src: &Canvas, w: i32, h: i32, grow: bool) -> Canvas {
         return src.clone();
     }
     let (kx, ky) = (f64::from(w) / f64::from(sw), f64::from(h) / f64::from(sh));
-    let k = if grow {
-        kx.min(ky)
-    } else {
-        kx.min(ky).min(1.0)
-    };
-    let (nw, nh) = (
-        (f64::from(sw) * k).round() as i32,
-        (f64::from(sh) * k).round() as i32,
-    );
+    let k = if grow { kx.min(ky) } else { kx.min(ky).min(1.0) };
+    let (nw, nh) = ((f64::from(sw) * k).round() as i32, (f64::from(sh) * k).round() as i32);
     src.resample_box(nw.clamp(1, w.max(1)) as u32, nh.clamp(1, h.max(1)) as u32)
 }
 
@@ -182,19 +175,12 @@ pub(super) fn draw_parts(
     let title_h = tb.height / lay.title.len().max(1) as i32;
     for (i, line) in lay.title.iter().enumerate() {
         let r = Rect::new(tb.x, tb.y + i as i32 * title_h, tb.width, title_h);
-        text.pinned(line.lang)
-            .draw(c, r, &line.text, true, inks.title, left, lay.title_px);
+        text.pinned(line.lang).draw(c, r, &line.text, true, inks.title, left, lay.title_px);
     }
     let body = lay.parts.body;
     for (i, line) in lay.lines.iter().enumerate() {
-        let r = Rect::new(
-            body.x,
-            body.y + i as i32 * lay.line_h,
-            body.width,
-            lay.line_h,
-        );
-        text.pinned(line.lang)
-            .draw(c, r, &line.text, false, inks.text, left, lay.body_px);
+        let r = Rect::new(body.x, body.y + i as i32 * lay.line_h, body.width, lay.line_h);
+        text.pinned(line.lang).draw(c, r, &line.text, false, inks.text, left, lay.body_px);
     }
 
     let none = TextEdit::default();
@@ -205,36 +191,22 @@ pub(super) fn draw_parts(
         c.blit_over(f.x, f.y, &face);
         let mut cs = theme.colors.clone();
         (cs.button_text, cs.gray_text) = (inks.title, inks.app);
-        let p = &Paint {
-            cs: &cs,
-            ..theme.paint()
-        };
+        let p = &Paint { cs: &cs, ..theme.paint() };
         let px = lay.body_px;
         let composing = preedit.is_some() && caret.focused();
         if edit.text().is_empty() && !composing && !lay.parts.placeholder.is_empty() {
             let shown = text.ellipsize(&lay.parts.placeholder, inner.width, false, px);
-            text.pinned(shown.lang)
-                .draw(c, inner, &shown.text, false, inks.app, left, px);
+            text.pinned(shown.lang).draw(c, inner, &shown.text, false, inks.app, left, px);
         }
         let first = edit_first_visible(text, edit, inner.width, px, 0);
         draw_edit_text(c, text, edit, inner, px, p, caret, first);
     }
 
     let edit_empty = edit.text().trim().is_empty();
-    for (i, (r, label, state)) in pill_row(text, lay, edit_empty, pushed, hot, s)
-        .into_iter()
-        .enumerate()
+    for (i, (r, label, state)) in
+        pill_row(text, lay, edit_empty, pushed, hot, s).into_iter().enumerate()
     {
-        draw_pill(
-            c,
-            text,
-            look,
-            lay,
-            r,
-            face(&label, icons.actions, i),
-            state,
-            s,
-        );
+        draw_pill(c, text, look, lay, r, face(&label, icons.actions, i), state, s);
     }
     if hot.is_some() {
         draw_close(c, look, lay, pushed, hot, s);
@@ -270,30 +242,18 @@ fn pill_row(
         .iter()
         .zip(&lay.labels)
         .enumerate()
-        .map(|(i, (r, label))| {
-            (
-                *r,
-                label.clone(),
-                pill_state(NotifyHit::Button(i), pushed, hot),
-            )
-        })
+        .map(|(i, (r, label))| (*r, label.clone(), pill_state(NotifyHit::Button(i), pushed, hot)))
         .collect();
     if let Some(r) = lay.parts.more {
         row.push((
             r,
-            Some(Cut {
-                text: NOTIFY_MORE.into(),
-                lang: None,
-            }),
+            Some(Cut { text: NOTIFY_MORE.into(), lang: None }),
             pill_state(NotifyHit::More, pushed, hot),
         ));
     }
     if let Some(r) = lay.parts.send {
-        let state = if edit_empty {
-            State::Disabled
-        } else {
-            pill_state(NotifyHit::Send, pushed, hot)
-        };
+        let state =
+            if edit_empty { State::Disabled } else { pill_state(NotifyHit::Send, pushed, hot) };
         let room = r.width - 2 * PILL_PAD * s;
         let label = text.ellipsize(&lay.parts.send_label, room, true, lay.pill_px);
         row.push((r, Some(label.into_owned()), state));
@@ -314,11 +274,7 @@ fn draw_pill(
 ) {
     let pill = (look.pill)(look, (r.width / s, r.height / s), state, s);
     c.blit_over(r.x, r.y, &pill);
-    let ink = if state == State::Disabled {
-        look.inks.app
-    } else {
-        look.inks.title
-    };
+    let ink = if state == State::Disabled { look.inks.app } else { look.inks.title };
     match face {
         Face::Label(label) => {
             let text = text.pinned(label.lang);
@@ -366,16 +322,7 @@ pub(super) fn relight(
             continue;
         }
         parts.clear_rect(r);
-        draw_pill(
-            parts,
-            text,
-            look,
-            lay,
-            r,
-            face(&label, actions, i),
-            state,
-            s,
-        );
+        draw_pill(parts, text, look, lay, r, face(&label, actions, i), state, s);
     }
     if hot.is_some() {
         draw_close(parts, look, lay, pushed, hot, s);

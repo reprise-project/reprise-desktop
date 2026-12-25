@@ -25,11 +25,7 @@ struct Tint {
 fn with<T>(output: &Output, f: impl FnOnce(&mut Tint) -> T) -> T {
     let data = output.user_data();
     data.insert_if_missing_threadsafe(|| {
-        Mutex::new(Tint {
-            id: Id::new(),
-            commit: CommitCounter::default(),
-            gains: None,
-        })
+        Mutex::new(Tint { id: Id::new(), commit: CommitCounter::default(), gains: None })
     });
     let tint = data.get::<Mutex<Tint>>().expect("inserted above");
     f(&mut lock(tint))
@@ -54,15 +50,8 @@ pub fn element(output: &Output, origin: Point<i32, Physical>) -> Option<TintElem
         let t = lock(tint);
         (t.id.clone(), t.commit, t.gains?)
     };
-    let size = output
-        .current_transform()
-        .transform_size(output.current_mode()?.size);
-    Some(TintElement {
-        id,
-        commit,
-        geo: Rectangle::new(Point::default() - origin, size),
-        gains,
-    })
+    let size = output.current_transform().transform_size(output.current_mode()?.size);
+    Some(TintElement { id, commit, geo: Rectangle::new(Point::default() - origin, size), gains })
 }
 
 pub struct TintElement {

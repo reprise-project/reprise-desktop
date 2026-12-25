@@ -49,12 +49,7 @@ impl State {
                     self.bar_shared.quick_shown,
                     self.config.taskbar.pinned,
                 );
-                return Some((
-                    items,
-                    MenuKind::Taskbar { commands },
-                    true,
-                    RowIcons::default(),
-                ));
+                return Some((items, MenuKind::Taskbar { commands }, true, RowIcons::default()));
             }
             MenuKind::Window { window, rows }
                 if rows.get(row).copied().flatten() == Some(WindowMenuRow::MoveToMenu)
@@ -72,12 +67,7 @@ impl State {
                     names,
                     WindowMenuRow::MoveTo,
                 );
-                return Some((
-                    items,
-                    MenuKind::Window { window, rows },
-                    true,
-                    RowIcons::default(),
-                ));
+                return Some((items, MenuKind::Window { window, rows }, true, RowIcons::default()));
             }
             MenuKind::Window { window, rows }
                 if rows.get(row).copied().flatten() == Some(WindowMenuRow::ScreenMenu) =>
@@ -92,9 +82,8 @@ impl State {
                 let all = self.scene.outputs();
                 let connected = crate::backend::heads(self);
                 // Named among the connected heads, as Display settings names them.
-                let heads: Vec<_> = (connected.iter())
-                    .map(|h| crate::displays::Head::of(&h.output))
-                    .collect();
+                let heads: Vec<_> =
+                    (connected.iter()).map(|h| crate::displays::Head::of(&h.output)).collect();
                 let names = crate::displays::labels(&heads);
                 let at =
                     |o: &smithay::output::Output| connected.iter().position(|h| h.output == *o);
@@ -107,12 +96,7 @@ impl State {
                     })
                     .collect();
                 let (items, rows) = crate::winmenu::move_to_screen_menu(screens);
-                return Some((
-                    items,
-                    MenuKind::Window { window, rows },
-                    true,
-                    RowIcons::default(),
-                ));
+                return Some((items, MenuKind::Window { window, rows }, true, RowIcons::default()));
             }
             MenuKind::Window { window, rows }
                 if rows.get(row).copied().flatten() == Some(WindowMenuRow::TabsOfMenu)
@@ -138,69 +122,43 @@ impl State {
             {
                 let (target, button) = self.jump_target_of(*window)?;
                 let (items, rows, waits) = self.recent_menu(&target, &output);
-                let kind = MenuKind::JumpList {
-                    rows,
-                    target: Box::new(target),
-                    button,
-                };
+                let kind = MenuKind::JumpList { rows, target: Box::new(target), button };
                 return Some((items, kind, true, waits));
             }
-            MenuKind::WindowList {
-                windows,
-                rows,
-                button,
-            } if rows.get(row).copied().flatten() == Some(WindowListRow::RecentMenu) => {
+            MenuKind::WindowList { windows, rows, button }
+                if rows.get(row).copied().flatten() == Some(WindowListRow::RecentMenu) =>
+            {
                 let button = *button;
                 let (target, _) = self.jump_target_of(*windows.first()?)?;
                 let (items, rows, waits) = self.recent_menu(&target, &output);
-                let kind = MenuKind::JumpList {
-                    rows,
-                    target: Box::new(target),
-                    button,
-                };
+                let kind = MenuKind::JumpList { rows, target: Box::new(target), button };
                 return Some((items, kind, true, waits));
             }
-            MenuKind::JumpList {
-                rows,
-                target,
-                button,
-            } if rows.get(row).cloned().flatten() == Some(JumpRow::MoveToMenu) => {
+            MenuKind::JumpList { rows, target, button }
+                if rows.get(row).cloned().flatten() == Some(JumpRow::MoveToMenu) =>
+            {
                 let d = self.desktops;
                 let names = &self.config.workspace_names;
                 let (items, rows) =
                     crate::winmenu::move_to_menu(d.count, d.current, names, JumpRow::MoveTo);
-                let kind = MenuKind::JumpList {
-                    rows,
-                    target: target.clone(),
-                    button: *button,
-                };
+                let kind = MenuKind::JumpList { rows, target: target.clone(), button: *button };
                 return Some((items, kind, true, RowIcons::default()));
             }
-            MenuKind::WindowList {
-                windows,
-                rows,
-                button,
-            } if rows.get(row).copied().flatten() == Some(WindowListRow::MoveToMenu) => {
+            MenuKind::WindowList { windows, rows, button }
+                if rows.get(row).copied().flatten() == Some(WindowListRow::MoveToMenu) =>
+            {
                 let d = self.desktops;
                 let names = &self.config.workspace_names;
                 let (items, rows) =
                     crate::winmenu::move_to_menu(d.count, d.current, names, WindowListRow::MoveTo);
-                let kind = MenuKind::WindowList {
-                    windows: windows.clone(),
-                    rows,
-                    button: *button,
-                };
+                let kind = MenuKind::WindowList { windows: windows.clone(), rows, button: *button };
                 return Some((items, kind, true, RowIcons::default()));
             }
             MenuKind::Desktop { commands, target } => {
                 let target = target.clone();
                 let command = commands.get(row).cloned().flatten()?;
-                let apps = |s: &mut Self| {
-                    target
-                        .as_ref()
-                        .map(|t| s.open_with_apps(t))
-                        .unwrap_or_default()
-                };
+                let apps =
+                    |s: &mut Self| target.as_ref().map(|t| s.open_with_apps(t)).unwrap_or_default();
                 let folder = (target.as_ref())
                     .and_then(|t| crate::desktop::find(&self.desktop.as_ref()?.entries, t))
                     .is_some_and(|i| self.sends_folder(i));
@@ -208,21 +166,13 @@ impl State {
                     self.desktop_submenu(command, &output, folder, apps)?;
                 return Some((items, MenuKind::Desktop { commands, target }, true, waits));
             }
-            MenuKind::File {
-                commands,
-                path,
-                facts,
-            } => {
+            MenuKind::File { commands, path, facts } => {
                 let (path, facts) = (path.clone(), facts.clone());
                 let command = commands.get(row).cloned().flatten()?;
                 let apps = |s: &mut Self| s.open_with_apps_for(&path);
                 let (items, commands, waits) =
                     self.desktop_submenu(command, &output, facts.is_dir, apps)?;
-                let kind = MenuKind::File {
-                    commands,
-                    path,
-                    facts,
-                };
+                let kind = MenuKind::File { commands, path, facts };
                 return Some((items, kind, true, waits));
             }
             _ => {}
@@ -320,17 +270,9 @@ impl State {
         px: i32,
         with_dirs: bool,
     ) -> (Vec<MenuItem>, MenuKind, RowIcons) {
-        let dirs = if with_dirs {
-            self.recent.document_dirs()
-        } else {
-            Vec::new()
-        };
+        let dirs = if with_dirs { self.recent.document_dirs() } else { Vec::new() };
         let show_recent = self.config.recent_files || !with_dirs;
-        let recent = if show_recent {
-            self.recent.current(RECENT_DOCUMENTS)
-        } else {
-            Vec::new()
-        };
+        let recent = if show_recent { self.recent.current(RECENT_DOCUMENTS) } else { Vec::new() };
         let mut items: Vec<MenuItem> = Vec::new();
         let mut paths: Vec<Option<PathBuf>> = Vec::new();
         let mut tips: Vec<Option<String>> = Vec::new();
@@ -355,10 +297,7 @@ impl State {
         let dirs = self.recent.user_dirs().clone();
         for (file, shown) in recent.iter().zip(&names) {
             // A theme without the type's icon (Adwaita has no application-pdf) shows the generic.
-            let looks = [
-                reprisefs::icons::drawn_icon_for_file(file),
-                "text-x-generic",
-            ];
+            let looks = [reprisefs::icons::drawn_icon_for_file(file), "text-x-generic"];
             let art = self.menu_icon_first(items.len(), looks, px, &mut icons);
             let twin = names.iter().filter(|n| *n == shown).count() > 1;
             let folder = (file.parent()).filter(|_| twin).map(|d| dirs.shown(d));
@@ -447,13 +386,7 @@ impl State {
                 let (mut items, commands) = crate::desktopview::send_to_menu(&rows);
                 let has = |n: &&str| self.icons.has_unread(n);
                 let names: Vec<&'static str> = (rows.iter())
-                    .map(|r| {
-                        self.icons
-                            .rank(r.icons)
-                            .into_iter()
-                            .find(has)
-                            .unwrap_or(r.icons[0])
-                    })
+                    .map(|r| self.icons.rank(r.icons).into_iter().find(has).unwrap_or(r.icons[0]))
                     .collect();
                 view.send_to = rows;
                 for (row, (item, name)) in items.iter_mut().zip(names).enumerate() {
@@ -505,10 +438,7 @@ impl State {
             return;
         };
         let floor = self.submenu_shadow_floor(&output, y);
-        let from = self
-            .menus
-            .get(depth)
-            .map_or(MenuFrom::Elsewhere, |m| m.from);
+        let from = self.menus.get(depth).map_or(MenuFrom::Elsewhere, |m| m.from);
         self.push_menu(depth + 1, (x, y), layout, items, output, kind, from);
         if let Some(m) = self.menus.last_mut() {
             m.parent_row = Some(row);
@@ -574,8 +504,7 @@ impl State {
         if let MenuKind::Documents { grows_left, .. } = &mut m.kind {
             *grows_left = x < parent_x;
         }
-        self.scene
-            .set_position(m.tree, x + m.shift.0, y + m.shift.1);
+        self.scene.set_position(m.tree, x + m.shift.0, y + m.shift.1);
     }
 }
 
@@ -615,13 +544,7 @@ pub(super) fn control_panel_rows(index: &[AppEntry], shown: Option<&[String]>) -
     rows.sort_by_cached_key(|&i| apps[i].name.to_lowercase());
     let listed: Vec<AppEntry> = rows.iter().map(|&i| apps[i].clone()).collect();
     let names = reprisefs::apps::shown_names(&listed, &(0..listed.len()).collect::<Vec<_>>());
-    AppRows {
-        apps: Rc::from(apps),
-        rows,
-        names,
-        programs: index.len(),
-        pages,
-    }
+    AppRows { apps: Rc::from(apps), rows, names, programs: index.len(), pages }
 }
 
 fn menu_rect(m: &Menu) -> Rect {

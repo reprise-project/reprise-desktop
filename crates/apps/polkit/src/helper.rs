@@ -194,10 +194,7 @@ pub fn converse<R: BufRead, W: Write>(
             }
             Some(Line::PromptEchoOff(t) | Line::PromptEchoOn(t)) => {
                 prompted = true;
-                report(Report::Prompt {
-                    text: t.trim_end().to_string(),
-                    echo,
-                });
+                report(Report::Prompt { text: t.trim_end().to_string(), echo });
                 let Some(p) = password() else {
                     break None;
                 };
@@ -215,11 +212,7 @@ pub fn converse<R: BufRead, W: Write>(
     };
     // No verdict line: once any answer went out, PAM may have judged it (and a second prompt
     // would tell a guesser the password was right), so it counts.
-    let verdict = verdict.unwrap_or(if answered {
-        Verdict::Failed
-    } else {
-        Verdict::Unreachable
-    });
+    let verdict = verdict.unwrap_or(if answered { Verdict::Failed } else { Verdict::Unreachable });
     report(Report::Done(verdict));
 }
 
@@ -257,10 +250,7 @@ fn send(writer: &mut dyn Write, answer: &str) -> Result<(), Unsent> {
     };
     written.map_err(|e| {
         log::warn!("cannot write to the polkit helper: {e}");
-        Unsent {
-            partly: sent > 0,
-            hung_up: matches!(e.kind(), BrokenPipe | ConnectionReset),
-        }
+        Unsent { partly: sent > 0, hung_up: matches!(e.kind(), BrokenPipe | ConnectionReset) }
     })
 }
 
@@ -334,10 +324,7 @@ pub struct Prompt {
 impl Prompt {
     /// What `pam_unix` asks on an untranslated system: the box's own Password field.
     pub fn password() -> Prompt {
-        Prompt {
-            text: "Password:".into(),
-            echo: false,
-        }
+        Prompt { text: "Password:".into(), echo: false }
     }
 }
 
@@ -419,11 +406,7 @@ fn connect_at(
         // Only a missing socket means an older polkit: from 125 on the
         // binary is not setuid, so spawning it would only fail PAM.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            log::info!(
-                "no {} ({e}); spawning {}",
-                socket.display(),
-                helper.display()
-            );
+            log::info!("no {} ({e}); spawning {}", socket.display(), helper.display());
             let mut child = std::process::Command::new(helper)
                 .arg(user)
                 .stdin(std::process::Stdio::piped())
@@ -511,14 +494,7 @@ fn converse_child(
         let mut deadline = |on: bool| {
             let _ = watch_tx.send(if on { Watch::Resume } else { Watch::Pause });
         };
-        converse(
-            &mut stdout,
-            &mut stdin,
-            user,
-            &mut paused_password,
-            &mut deadline,
-            report,
-        );
+        converse(&mut stdout, &mut stdin, user, &mut paused_password, &mut deadline, report);
         drop(watch_tx);
     });
     kill();
@@ -576,10 +552,7 @@ struct Counted {
 
 impl Failures {
     const fn new() -> Failures {
-        Failures(Mutex::new(Counted {
-            open: 0,
-            last: None,
-        }))
+        Failures(Mutex::new(Counted { open: 0, last: None }))
     }
 
     fn may_add_up(&self, now: Instant) -> bool {
@@ -682,10 +655,7 @@ fn auth_first(dirs: &[&Path], rest: &str, depth: u32, seen: &mut Vec<String>) ->
     let Some((module, args)) = pam_token(rest) else {
         return First::MayAsk;
     };
-    if ["include", "substack"]
-        .iter()
-        .any(|c| control.eq_ignore_ascii_case(c))
-    {
+    if ["include", "substack"].iter().any(|c| control.eq_ignore_ascii_case(c)) {
         return file_first(dirs, module, depth + 1, seen);
     }
     let module = module.rsplit('/').next().unwrap_or_default();
@@ -782,9 +752,8 @@ fn authenticate_at(
     let (password_tx, password_rx) = mpsc::channel::<Answer>();
     let stop = Arc::new(Stop::default());
     let thread_stop = stop.clone();
-    let spawned = std::thread::Builder::new()
-        .name("reprise-polkit-helper".into())
-        .spawn(move || {
+    let spawned =
+        std::thread::Builder::new().name("reprise-polkit-helper".into()).spawn(move || {
             let mut report = |r: Report| {
                 if tx.send(r).is_ok() {
                     wake();
@@ -807,10 +776,7 @@ fn authenticate_at(
             );
         });
     match spawned {
-        Ok(_) => Some(Session {
-            password: password_tx,
-            stop,
-        }),
+        Ok(_) => Some(Session { password: password_tx, stop }),
         Err(e) => {
             log::error!("cannot start the helper thread: {e}");
             None
@@ -845,18 +811,12 @@ fn run(
     if stop.stopped() {
         return;
     }
-    let asked = RefCell::new(Tag {
-        n: 0,
-        prompt: Prompt::password(),
-    });
+    let asked = RefCell::new(Tag { n: 0, prompt: Prompt::password() });
     let report = &mut |r: Report| {
         if let Report::Prompt { text, echo } = &r {
             let mut asked = asked.borrow_mut();
             asked.n += 1;
-            asked.prompt = Prompt {
-                text: text.clone(),
-                echo: *echo,
-            };
+            asked.prompt = Prompt { text: text.clone(), echo: *echo };
         }
         report(r);
     };
@@ -942,18 +902,11 @@ mod tests {
             parse_line(r"PAM_ERROR_MSG Authentication failure\n"),
             Some(Line::Error("Authentication failure\n".into()))
         );
-        assert_eq!(
-            parse_line("PAM_TEXT_INFO hello"),
-            Some(Line::Info("hello".into()))
-        );
+        assert_eq!(parse_line("PAM_TEXT_INFO hello"), Some(Line::Info("hello".into())));
         assert_eq!(parse_line("SUCCESS"), Some(Line::Success));
         assert_eq!(parse_line("FAILURE"), Some(Line::Failure));
         assert_eq!(parse_line("SUCCESS\n"), Some(Line::Success));
-        assert_eq!(
-            parse_line("PAM_PROMPT_ECHO_OFF"),
-            None,
-            "a prompt needs its space"
-        );
+        assert_eq!(parse_line("PAM_PROMPT_ECHO_OFF"), None, "a prompt needs its space");
         assert_eq!(parse_line("garbage"), None);
         assert_eq!(parse_line("SUCCESSFUL"), None, "not just a prefix match");
     }
@@ -975,10 +928,7 @@ mod tests {
                 got.push(line.trim_end().to_string());
             }
             w.write_all(b"PAM_TEXT_INFO hi\n").unwrap();
-            for prompt in [
-                "PAM_PROMPT_ECHO_ON login: ",
-                "PAM_PROMPT_ECHO_OFF Password: ",
-            ] {
+            for prompt in ["PAM_PROMPT_ECHO_ON login: ", "PAM_PROMPT_ECHO_OFF Password: "] {
                 writeln!(w, "{prompt}").unwrap();
                 line.clear();
                 r.read_line(&mut line).unwrap();
@@ -1007,26 +957,15 @@ mod tests {
         let mut w = ours;
         w.write_all(b"alice\ncookie-1\n").unwrap();
         let mut asked = 0;
-        converse(
-            reader,
-            w,
-            "alice",
-            &mut answers("hunter2", &mut asked),
-            &mut |_| {},
-            &mut |r| reports.push(r),
-        );
-        assert_eq!(
-            helper.join().unwrap(),
-            ["alice", "cookie-1", "alice", "hunter2"]
-        );
+        converse(reader, w, "alice", &mut answers("hunter2", &mut asked), &mut |_| {}, &mut |r| {
+            reports.push(r)
+        });
+        assert_eq!(helper.join().unwrap(), ["alice", "cookie-1", "alice", "hunter2"]);
         assert_eq!(
             reports,
             [
                 Report::Info("hi".into()),
-                Report::Prompt {
-                    text: "Password:".into(),
-                    echo: false,
-                },
+                Report::Prompt { text: "Password:".into(), echo: false },
                 Report::Done(Verdict::Success)
             ]
         );
@@ -1042,14 +981,9 @@ mod tests {
         let mut w = ours;
         w.write_all(b"bob\nc\n").unwrap();
         let mut asked = 0;
-        converse(
-            reader,
-            w,
-            "bob",
-            &mut answers("x", &mut asked),
-            &mut |_| {},
-            &mut |r| reports.push(r),
-        );
+        converse(reader, w, "bob", &mut answers("x", &mut asked), &mut |_| {}, &mut |r| {
+            reports.push(r)
+        });
         helper.join().unwrap();
         assert_eq!(reports.last(), Some(&Report::Done(Verdict::Failed)));
 
@@ -1064,22 +998,14 @@ mod tests {
         });
         let mut reports = Vec::new();
         let reader = BufReader::new(ours.try_clone().unwrap());
-        converse(
-            reader,
-            ours,
-            "bob",
-            &mut answers("x", &mut asked),
-            &mut |_| {},
-            &mut |r| reports.push(r),
-        );
+        converse(reader, ours, "bob", &mut answers("x", &mut asked), &mut |_| {}, &mut |r| {
+            reports.push(r)
+        });
         helper.join().unwrap();
         assert_eq!(
             reports,
             [
-                Report::Prompt {
-                    text: "Password:".into(),
-                    echo: false,
-                },
+                Report::Prompt { text: "Password:".into(), echo: false },
                 Report::Done(Verdict::Failed)
             ]
         );
@@ -1092,8 +1018,7 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let helper = std::thread::spawn(move || {
             let mut w = theirs;
-            w.write_all(b"PAM_TEXT_INFO Place your finger on the fingerprint reader\n")
-                .unwrap();
+            w.write_all(b"PAM_TEXT_INFO Place your finger on the fingerprint reader\n").unwrap();
             w.write_all(b"SUCCESS\n").unwrap();
         });
         let mut reports = Vec::new();
@@ -1149,14 +1074,8 @@ mod tests {
         assert_eq!(
             reports,
             [
-                Report::Prompt {
-                    text: "Password:".into(),
-                    echo: false,
-                },
-                Report::Prompt {
-                    text: "Verification code:".into(),
-                    echo: false,
-                },
+                Report::Prompt { text: "Password:".into(), echo: false },
+                Report::Prompt { text: "Verification code:".into(), echo: false },
                 Report::Done(Verdict::Success)
             ]
         );
@@ -1171,10 +1090,7 @@ mod tests {
             let mut r = BufReader::new(theirs.try_clone().unwrap());
             let mut w = theirs;
             let mut got = Vec::new();
-            for prompt in [
-                "PAM_PROMPT_ECHO_OFF Password: ",
-                "PAM_PROMPT_ECHO_ON Passcode: ",
-            ] {
+            for prompt in ["PAM_PROMPT_ECHO_OFF Password: ", "PAM_PROMPT_ECHO_ON Passcode: "] {
                 writeln!(w, "{prompt}").unwrap();
                 let mut line = String::new();
                 r.read_line(&mut line).unwrap();
@@ -1194,13 +1110,7 @@ mod tests {
             &mut |r| reports.push(r),
         );
         assert_eq!(helper.join().unwrap(), ["hunter2", "123456"]);
-        assert_eq!(
-            reports[1],
-            Report::Prompt {
-                text: "Passcode:".into(),
-                echo: true,
-            }
-        );
+        assert_eq!(reports[1], Report::Prompt { text: "Passcode:".into(), echo: true });
     }
 
     /// The reader's info line before any prompt lifts the deadline; the next line puts it back.
@@ -1210,13 +1120,11 @@ mod tests {
         let helper = std::thread::spawn(move || {
             let mut r = BufReader::new(theirs.try_clone().unwrap());
             let mut w = theirs;
-            w.write_all(b"PAM_TEXT_INFO Place your finger on the fingerprint reader\n")
-                .unwrap();
+            w.write_all(b"PAM_TEXT_INFO Place your finger on the fingerprint reader\n").unwrap();
             w.write_all(b"PAM_PROMPT_ECHO_OFF Password: \n").unwrap();
             let mut line = String::new();
             r.read_line(&mut line).unwrap();
-            w.write_all(b"PAM_TEXT_INFO Account expires soon\nSUCCESS\n")
-                .unwrap();
+            w.write_all(b"PAM_TEXT_INFO Account expires soon\nSUCCESS\n").unwrap();
         });
         let mut deadlines = Vec::new();
         let mut asked = 0;
@@ -1229,11 +1137,7 @@ mod tests {
             &mut |_| {},
         );
         helper.join().unwrap();
-        assert_eq!(
-            deadlines,
-            [false, true],
-            "an info line after the password waits on the helper"
-        );
+        assert_eq!(deadlines, [false, true], "an info line after the password waits on the helper");
     }
 
     /// A hang-up before any password judged nothing, and no password
@@ -1269,10 +1173,7 @@ mod tests {
         assert_eq!(
             reports,
             [
-                Report::Prompt {
-                    text: "Password:".into(),
-                    echo: false,
-                },
+                Report::Prompt { text: "Password:".into(), echo: false },
                 Report::Done(Verdict::Unreachable)
             ]
         );
@@ -1461,14 +1362,9 @@ mod tests {
             Box::new(|| {}),
         )
         .expect("the thread starts");
-        accepted
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the thread connects");
+        accepted.recv_timeout(Duration::from_secs(5)).expect("the thread connects");
         drop(session);
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Done(Verdict::Unreachable))
-        );
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1558,16 +1454,12 @@ mod tests {
         got.push(line.trim_end().to_string());
         w.write_all(b"SUCCESS\n").unwrap();
         assert_eq!(got, ["alice", "c-8", "hunter2"]);
-        let reports: Vec<Report> = (0..2)
-            .map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap())
-            .collect();
+        let reports: Vec<Report> =
+            (0..2).map(|_| rx.recv_timeout(Duration::from_secs(5)).unwrap()).collect();
         assert_eq!(
             reports,
             [
-                Report::Prompt {
-                    text: "Password:".into(),
-                    echo: false,
-                },
+                Report::Prompt { text: "Password:".into(), echo: false },
                 Report::Done(Verdict::Success)
             ]
         );
@@ -1615,13 +1507,7 @@ mod tests {
     }
 
     fn tag(n: u32, text: &str, echo: bool) -> Tag {
-        Tag {
-            n,
-            prompt: Prompt {
-                text: text.into(),
-                echo,
-            },
-        }
+        Tag { n, prompt: Prompt { text: text.into(), echo } }
     }
 
     /// Accept the agent's connection, failing after 5 s instead of waiting for ever.
@@ -1687,21 +1573,12 @@ mod tests {
         for (echo, finger) in [(true, false), (true, true), (false, false), (false, true)] {
             let dir = scratch(&format!("code-{echo}-{finger}"));
             let prompts: &[&str] = if echo {
-                &[
-                    "PAM_PROMPT_ECHO_ON Verification code: ",
-                    "PAM_PROMPT_ECHO_OFF Password: ",
-                ]
+                &["PAM_PROMPT_ECHO_ON Verification code: ", "PAM_PROMPT_ECHO_OFF Password: "]
             } else {
-                &[
-                    "PAM_PROMPT_ECHO_OFF Verification code: ",
-                    "PAM_PROMPT_ECHO_OFF Password: ",
-                ]
+                &["PAM_PROMPT_ECHO_OFF Verification code: ", "PAM_PROMPT_ECHO_OFF Password: "]
             };
-            let (helper, go) = prompting_helper(
-                dir.join("agent-helper.socket"),
-                prompts,
-                &["424242", "hunter2"],
-            );
+            let (helper, go) =
+                prompting_helper(dir.join("agent-helper.socket"), prompts, &["424242", "hunter2"]);
             let (tx, rx) = mpsc::channel();
             let session = authenticate_at(
                 dir.join("agent-helper.socket"),
@@ -1721,24 +1598,13 @@ mod tests {
             let case = format!("echo {echo}, finger {finger}");
             assert_eq!(
                 next(),
-                Report::Prompt {
-                    text: "Verification code:".into(),
-                    echo,
-                },
+                Report::Prompt { text: "Verification code:".into(), echo },
                 "{case}"
             );
-            assert!(session.answer(
-                tag(1, "Verification code:", echo),
-                Zeroizing::new("424242".into())
-            ));
-            assert_eq!(
-                next(),
-                Report::Prompt {
-                    text: "Password:".into(),
-                    echo: false,
-                },
-                "{case}"
+            assert!(
+                session.answer(tag(1, "Verification code:", echo), Zeroizing::new("424242".into()))
             );
+            assert_eq!(next(), Report::Prompt { text: "Password:".into(), echo: false }, "{case}");
             assert!(session.answer(tag(2, "Password:", false), Zeroizing::new("hunter2".into())));
             assert_eq!(next(), Report::Done(Verdict::Success), "{case}");
             assert_eq!(
@@ -1778,10 +1644,9 @@ mod tests {
             Box::new(|| {}),
         )
         .expect("the thread starts");
-        assert!(session.answer(
-            tag(1, "Verification code:", echo),
-            Zeroizing::new("424242".into())
-        ));
+        assert!(
+            session.answer(tag(1, "Verification code:", echo), Zeroizing::new("424242".into()))
+        );
         go.send(()).unwrap();
         let next = || rx.recv_timeout(Duration::from_secs(5)).unwrap();
         assert!(matches!(next(), Report::Prompt { .. }));
@@ -1797,10 +1662,7 @@ mod tests {
         let dir = scratch("stale");
         let (helper, go) = prompting_helper(
             dir.join("agent-helper.socket"),
-            &[
-                "PAM_PROMPT_ECHO_OFF Password: ",
-                "PAM_PROMPT_ECHO_OFF Password: ",
-            ],
+            &["PAM_PROMPT_ECHO_OFF Password: ", "PAM_PROMPT_ECHO_OFF Password: "],
             &["first", "second"],
         );
         let (tx, rx) = mpsc::channel();
@@ -1851,17 +1713,9 @@ mod tests {
         /// A name, the files as path and text, and whether the stack reads a finger.
         type Case = (&'static str, &'static [(&'static str, &'static str)], bool);
         let cases: &[Case] = &[
-            (
-                "stock",
-                &[("lib/polkit-1", STOCK), ("etc/system-auth", UNIX)],
-                false,
-            ),
+            ("stock", &[("lib/polkit-1", STOCK), ("etc/system-auth", UNIX)], false),
             ("direct", &[("etc/polkit-1", READER)], true),
-            (
-                "included",
-                &[("lib/polkit-1", STOCK), ("etc/system-auth", READER)],
-                true,
-            ),
+            ("included", &[("lib/polkit-1", STOCK), ("etc/system-auth", READER)], true),
             (
                 "included from the second folder",
                 &[("etc/polkit-1", STOCK), ("lib/system-auth", READER)],
@@ -1869,31 +1723,18 @@ mod tests {
             ),
             (
                 "substack",
-                &[
-                    ("etc/polkit-1", "auth substack finger\n"),
-                    ("etc/finger", READER),
-                ],
+                &[("etc/polkit-1", "auth substack finger\n"), ("etc/finger", READER)],
                 true,
             ),
             (
                 "@include",
-                &[
-                    ("etc/polkit-1", "@include common-auth\n"),
-                    ("etc/common-auth", READER),
-                ],
+                &[("etc/polkit-1", "@include common-auth\n"), ("etc/common-auth", READER)],
                 true,
             ),
-            (
-                "commented out",
-                &[("etc/polkit-1", "#auth sufficient pam_fprintd.so\n")],
-                false,
-            ),
+            ("commented out", &[("etc/polkit-1", "#auth sufficient pam_fprintd.so\n")], false),
             (
                 "behind a comment",
-                &[(
-                    "etc/polkit-1",
-                    "auth required pam_unix.so # not pam_fprintd.so\n",
-                )],
+                &[("etc/polkit-1", "auth required pam_unix.so # not pam_fprintd.so\n")],
                 false,
             ),
             (
@@ -1909,17 +1750,10 @@ mod tests {
                 &[("etc/polkit-1", "auth sufficient \\\n  pam_fprintd.so\n")],
                 true,
             ),
-            (
-                "another type",
-                &[("etc/polkit-1", "account required pam_fprintd.so\n")],
-                false,
-            ),
+            ("another type", &[("etc/polkit-1", "account required pam_fprintd.so\n")], false),
             (
                 "another type's include",
-                &[
-                    ("etc/polkit-1", "account include finger\n"),
-                    ("etc/finger", READER),
-                ],
+                &[("etc/polkit-1", "account include finger\n"), ("etc/finger", READER)],
                 false,
             ),
             (
@@ -1931,27 +1765,18 @@ mod tests {
             ("missing include", &[("etc/polkit-1", STOCK)], false),
             (
                 "reader, then a password",
-                &[(
-                    "etc/polkit-1",
-                    "auth sufficient pam_fprintd.so\nauth required pam_unix.so\n",
-                )],
+                &[("etc/polkit-1", "auth sufficient pam_fprintd.so\nauth required pam_unix.so\n")],
                 true,
             ),
             (
                 "password, then the reader",
-                &[(
-                    "etc/polkit-1",
-                    "auth sufficient pam_unix.so\nauth required pam_fprintd.so\n",
-                )],
+                &[("etc/polkit-1", "auth sufficient pam_unix.so\nauth required pam_fprintd.so\n")],
                 false,
             ),
             (
                 "an included password, then the reader",
                 &[
-                    (
-                        "etc/polkit-1",
-                        "auth include system-auth\nauth sufficient pam_fprintd.so\n",
-                    ),
+                    ("etc/polkit-1", "auth include system-auth\nauth sufficient pam_fprintd.so\n"),
                     ("etc/system-auth", UNIX),
                 ],
                 false,
@@ -1959,10 +1784,7 @@ mod tests {
             (
                 "a substack's password, then the reader",
                 &[
-                    (
-                        "etc/polkit-1",
-                        "auth substack system-auth\nauth sufficient pam_fprintd.so\n",
-                    ),
+                    ("etc/polkit-1", "auth substack system-auth\nauth sufficient pam_fprintd.so\n"),
                     ("etc/system-auth", UNIX),
                 ],
                 false,
@@ -1970,14 +1792,8 @@ mod tests {
             (
                 "an include that asks nothing, then the reader",
                 &[
-                    (
-                        "etc/polkit-1",
-                        "auth include env\nauth sufficient pam_fprintd.so\n",
-                    ),
-                    (
-                        "etc/env",
-                        "auth required pam_env.so\naccount required pam_unix.so\n",
-                    ),
+                    ("etc/polkit-1", "auth include env\nauth sufficient pam_fprintd.so\n"),
+                    ("etc/env", "auth required pam_env.so\naccount required pam_unix.so\n"),
                 ],
                 true,
             ),
@@ -2024,26 +1840,17 @@ mod tests {
             ),
             (
                 "the reader named by another module's argument",
-                &[(
-                    "etc/polkit-1",
-                    "auth required pam_exec.so /opt/pam_fprintd.so\n",
-                )],
+                &[("etc/polkit-1", "auth required pam_exec.so /opt/pam_fprintd.so\n")],
                 false,
             ),
             (
                 "a missing include, then the reader",
-                &[(
-                    "etc/polkit-1",
-                    "auth include gone\nauth sufficient pam_fprintd.so\n",
-                )],
+                &[("etc/polkit-1", "auth include gone\nauth sufficient pam_fprintd.so\n")],
                 false,
             ),
             (
                 "a line without a module, then the reader",
-                &[(
-                    "etc/polkit-1",
-                    "auth required\nauth sufficient pam_fprintd.so\n",
-                )],
+                &[("etc/polkit-1", "auth required\nauth sufficient pam_fprintd.so\n")],
                 false,
             ),
             (
@@ -2058,10 +1865,7 @@ mod tests {
             (
                 "an include loop, then the reader",
                 &[
-                    (
-                        "etc/polkit-1",
-                        "auth include a\nauth sufficient pam_fprintd.so\n",
-                    ),
+                    ("etc/polkit-1", "auth include a\nauth sufficient pam_fprintd.so\n"),
                     ("etc/a", "auth include polkit-1\n"),
                 ],
                 false,
@@ -2156,10 +1960,7 @@ mod tests {
             Some(HELPER_TIMEOUT),
             "a silent helper times the read out"
         );
-        assert_eq!(
-            server.join().unwrap(),
-            ("alice\n".to_string(), "c-1\n".to_string())
-        );
+        assert_eq!(server.join().unwrap(), ("alice\n".to_string(), "c-1\n".to_string()));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2177,9 +1978,7 @@ mod tests {
             panic!("expected the spawned helper");
         };
         let mut out = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut out)
-            .unwrap();
+        BufReader::new(child.stdout.take().unwrap()).read_line(&mut out).unwrap();
         let _ = child.wait();
         assert_eq!(out, "bob c-2\n");
         let _ = std::fs::remove_dir_all(dir);
@@ -2268,21 +2067,13 @@ mod tests {
             std::thread::sleep(PAST_HELPER_WAIT);
             Some(Zeroizing::new("hunter2".to_string()))
         };
-        converse_child(
-            child,
-            "bob",
-            &mut slow,
-            HELPER_WAIT,
-            &Stop::default(),
-            &mut |r| reports.push(r),
-        );
+        converse_child(child, "bob", &mut slow, HELPER_WAIT, &Stop::default(), &mut |r| {
+            reports.push(r)
+        });
         assert_eq!(
             reports,
             [
-                Report::Prompt {
-                    text: "Password:".into(),
-                    echo: false,
-                },
+                Report::Prompt { text: "Password:".into(), echo: false },
                 Report::Done(Verdict::Success)
             ]
         );
@@ -2306,14 +2097,9 @@ mod tests {
             panic!("expected the spawned helper");
         };
         let mut reports = Vec::new();
-        converse_child(
-            child,
-            "bob",
-            &mut || None,
-            HELPER_WAIT,
-            &Stop::default(),
-            &mut |r| reports.push(r),
-        );
+        converse_child(child, "bob", &mut || None, HELPER_WAIT, &Stop::default(), &mut |r| {
+            reports.push(r)
+        });
         assert_eq!(
             reports,
             [
@@ -2343,14 +2129,7 @@ mod tests {
         });
         let start = std::time::Instant::now();
         let mut reports = Vec::new();
-        converse_child(
-            child,
-            "bob",
-            &mut || None,
-            HELPER_TIMEOUT,
-            &stop,
-            &mut |r| reports.push(r),
-        );
+        converse_child(child, "bob", &mut || None, HELPER_TIMEOUT, &stop, &mut |r| reports.push(r));
         t.join().unwrap();
         assert!(start.elapsed() < Duration::from_secs(10));
         assert_eq!(reports, [Report::Done(Verdict::Unreachable)]);
@@ -2445,10 +2224,7 @@ mod tests {
         session.stop.fire();
         assert!(!sleeps(&pid), "the signal is out while the pipe is open");
         drop(session);
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Done(Verdict::Unreachable))
-        );
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
         assert_eq!(
             rx.recv_timeout(Duration::from_secs(5)),
             Err(RecvTimeoutError::Disconnected),
@@ -2472,14 +2248,9 @@ mod tests {
         };
         let start = Instant::now();
         let mut reports = Vec::new();
-        converse_child(
-            child,
-            "bob",
-            &mut || None,
-            HELPER_TIMEOUT,
-            &Stop::default(),
-            &mut |r| reports.push(r),
-        );
+        converse_child(child, "bob", &mut || None, HELPER_TIMEOUT, &Stop::default(), &mut |r| {
+            reports.push(r)
+        });
         assert!(start.elapsed() < Duration::from_secs(10));
         assert_eq!(reports, [Report::Done(Verdict::Failed)]);
         let _ = std::fs::remove_dir_all(dir);
@@ -2504,23 +2275,12 @@ mod tests {
         )
         .expect("the thread starts");
         let mut helper = accept(&listener);
-        helper
-            .write_all(b"PAM_TEXT_INFO Place your finger on the reader\n")
-            .unwrap();
-        assert!(matches!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Info(_))
-        ));
+        helper.write_all(b"PAM_TEXT_INFO Place your finger on the reader\n").unwrap();
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Info(_))));
         drop(session);
         assert!(helper.write_all(b"SUCCESS\n").is_err(), "hung up");
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Done(Verdict::Unreachable))
-        );
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Err(RecvTimeoutError::Disconnected)
-        );
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Err(RecvTimeoutError::Disconnected));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2569,17 +2329,9 @@ mod tests {
         let (session, rx) = start();
         assert!(session.answer(own_field(), Zeroizing::new("hunter2".into())));
         let mut helper = accept(&listener);
-        helper
-            .write_all(b"PAM_PROMPT_ECHO_OFF Password: \nSUCCESS\n")
-            .unwrap();
-        assert!(matches!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Prompt { .. })
-        ));
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Done(Verdict::Success))
-        );
+        helper.write_all(b"PAM_PROMPT_ECHO_OFF Password: \nSUCCESS\n").unwrap();
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Prompt { .. })));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Success)));
         let (_session, _rx) = start();
         accept(&listener);
         let _ = std::fs::remove_dir_all(dir);
@@ -2632,10 +2384,7 @@ mod tests {
         let (cancelled, rx) = start();
         let _helper = accept(&listener);
         drop(cancelled);
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Done(Verdict::Unreachable))
-        );
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Unreachable)));
 
         let (session, rx) = start();
         assert!(session.answer(own_field(), Zeroizing::new("typed".into())));
@@ -2680,17 +2429,9 @@ mod tests {
         let (session, rx) = start();
         assert!(session.answer(own_field(), Zeroizing::new("wrong".into())));
         let mut helper = accept(&listener);
-        helper
-            .write_all(b"PAM_PROMPT_ECHO_OFF Password: \nFAILURE\n")
-            .unwrap();
-        assert!(matches!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Prompt { .. })
-        ));
-        assert_eq!(
-            rx.recv_timeout(Duration::from_secs(5)),
-            Ok(Report::Done(Verdict::Failed))
-        );
+        helper.write_all(b"PAM_PROMPT_ECHO_OFF Password: \nFAILURE\n").unwrap();
+        assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Prompt { .. })));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Report::Done(Verdict::Failed)));
         let (_retry, _rx) = start();
         accept(&listener);
         let _ = std::fs::remove_dir_all(dir);

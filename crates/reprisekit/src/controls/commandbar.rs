@@ -70,13 +70,7 @@ pub struct Item {
 
 impl Item {
     pub fn new(label: impl Into<String>, command: u32) -> Item {
-        Item {
-            label: label.into(),
-            command,
-            drop: Drop::None,
-            enabled: true,
-            shield: false,
-        }
+        Item { label: label.into(), command, drop: Drop::None, enabled: true, shield: false }
     }
 
     pub fn drop(self, drop: Drop) -> Item {
@@ -286,11 +280,7 @@ pub fn layout(
                 views = Some((Rect::new(right, y, u.len(VIEWS_W), box_h), drop));
             }
             RightItem::Room(w) => {
-                let more = if bar.left.is_empty() {
-                    0
-                } else {
-                    u.len(MORE_W)
-                };
+                let more = if bar.left.is_empty() { 0 } else { u.len(MORE_W) };
                 if right - w - u.len(CLEAR) < lead + more {
                     continue;
                 }
@@ -300,18 +290,14 @@ pub fn layout(
         }
         right -= u.len(CLEAR);
     }
-    let widths: Vec<(i32, i32)> = (bar.left.iter())
-        .map(|item| item_width(item, text, px, cm))
-        .collect();
+    let widths: Vec<(i32, i32)> =
+        (bar.left.iter()).map(|item| item_width(item, text, px, cm)).collect();
     let end_of = |n: usize| lead + widths[..n].iter().map(|(m, d)| m + d).sum::<i32>();
     let all = widths.len();
     let shown = if end_of(all) <= right {
         all
     } else {
-        (0..all)
-            .rev()
-            .find(|&n| end_of(n) + u.len(MORE_W) <= right)
-            .unwrap_or(0)
+        (0..all).rev().find(|&n| end_of(n) + u.len(MORE_W) <= right).unwrap_or(0)
     };
     let mut x = lead;
     let items = widths[..shown]
@@ -326,15 +312,7 @@ pub fn layout(
         })
         .collect();
     let more = (shown < all).then(|| Rect::new(x, y, u.len(MORE_W), box_h));
-    Layout {
-        bar: r,
-        items,
-        more,
-        views,
-        pane,
-        help,
-        room,
-    }
+    Layout { bar: r, items, more, views, pane, help, room }
 }
 
 /// A box's columns count over the bar's whole height; a greyed command is no part.
@@ -415,30 +393,15 @@ fn ink_on(p: &Paint, state: State) -> Color {
 
 fn held_ink(p: &Paint, state: State) -> Option<Color> {
     (state == State::Pressed)
-        .then(|| {
-            p.look
-                .style()?
-                .text_color(Part::CommandButton, State::Pressed)
-        })
+        .then(|| p.look.style()?.text_color(Part::CommandButton, State::Pressed))
         .flatten()
 }
 
 /// For a label a host draws into [`Layout::room`].
 pub fn ink(p: &Paint, enabled: bool) -> Color {
-    let state = if enabled {
-        State::Normal
-    } else {
-        State::Disabled
-    };
-    let styled = p
-        .look
-        .style()
-        .and_then(|st| st.text_color(Part::CommandButton, state));
-    styled.unwrap_or(if enabled {
-        p.cs.button_text
-    } else {
-        p.cs.gray_text
-    })
+    let state = if enabled { State::Normal } else { State::Disabled };
+    let styled = p.look.style().and_then(|st| st.text_color(Part::CommandButton, state));
+    styled.unwrap_or(if enabled { p.cs.button_text } else { p.cs.gray_text })
 }
 
 /// `mark` (`w` x `h` design px, a coverage function of device px at `d`) inked `ink`, grown by
@@ -455,9 +418,7 @@ fn draw_mark(
     let g = p.s * p.text.small();
     let d = g * cs;
     let k = f64::from(d);
-    let art = shape::draw(w, h, d, |x, y| {
-        shape::scale(premul(ink, 0xFF), mark(x, y, k))
-    });
+    let art = shape::draw(w, h, d, |x, y| shape::scale(premul(ink, 0xFF), mark(x, y, k)));
     let (x, y) = (r.x + (r.width - w * g) / 2, r.y + (r.height - h * g) / 2);
     c.blit_over(x, y, &art.at_scale(cs));
 }
@@ -559,11 +520,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
         draw_box(c, p, drop, drop_state, bar.focus == Some(Hit::ViewsDrop));
         let cs = c.scale();
         let art = viewsicon::draw16_at(s * p.text.small() * cs).at_scale(cs);
-        c.blit_over(
-            cycle.x + (cycle.width - icon) / 2,
-            cycle.y + (cycle.height - icon) / 2,
-            &art,
-        );
+        c.blit_over(cycle.x + (cycle.width - icon) / 2, cycle.y + (cycle.height - icon) / 2, &art);
         draw_mark(c, p, drop, (ARROW_W, ARROW_H), ink_on(p, drop_state), arrow);
     }
     if let Some(pane) = l.pane {
@@ -575,25 +532,14 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
         draw_box(c, p, r, state, bar.focus == Some(Hit::PreviewPane));
         let cs = c.scale();
         let ink = held_ink(p, state).or_else(|| {
-            p.look
-                .style()
-                .and_then(|st| st.text_color(Part::CommandBar, State::Normal))
+            p.look.style().and_then(|st| st.text_color(Part::CommandBar, State::Normal))
         });
         let glyph = cmdglyph::canvas_inked(CmdGlyph::PreviewPane, icon, cs, ink);
-        c.blit_over(
-            r.x + (r.width - icon) / 2,
-            r.y + (r.height - icon) / 2,
-            &glyph,
-        );
+        c.blit_over(r.x + (r.width - icon) / 2, r.y + (r.height - icon) / 2, &glyph);
     }
     if let Some(help) = l.help {
         let r = help.scaled(s);
-        let at = Rect::new(
-            r.x + (r.width - icon) / 2,
-            r.y + (r.height - icon) / 2,
-            icon,
-            icon,
-        );
+        let at = Rect::new(r.x + (r.width - icon) / 2, r.y + (r.height - icon) / 2, icon, icon);
         let look = p.small_look(c);
         let grown = p.small(&look);
         if let Some(st) = grown.look.style() {
@@ -603,12 +549,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, bar: &Commandbar, l:
 }
 
 pub fn name(bar: &Commandbar, h: Hit) -> String {
-    let label = |i: usize| {
-        bar.left
-            .get(i)
-            .map_or("", |it| it.label.as_str())
-            .to_string()
-    };
+    let label = |i: usize| bar.left.get(i).map_or("", |it| it.label.as_str()).to_string();
     match h {
         Hit::Item(i) => label(i),
         Hit::ItemDrop(i) => tr!("commandbar-more-options", command = label(i)),
@@ -746,10 +687,7 @@ mod tests {
         assert_eq!(l.items.len(), 4, "everything fits");
         assert_eq!(l.more, None);
         assert_eq!(l.items[0].main.x, LEAD);
-        assert_eq!(
-            (l.items[0].main.y, l.items[0].main.height),
-            (BOX_TOP, BOX_H)
-        );
+        assert_eq!((l.items[0].main.y, l.items[0].main.height), (BOX_TOP, BOX_H));
         for w in l.items.windows(2) {
             let end = w[0].drop.unwrap_or(w[0].main).right();
             assert_eq!(w[1].main.x, end, "boxes side by side");
@@ -787,12 +725,7 @@ mod tests {
         let mut bar = sample();
         let wide = laid(&bar, 700, &cm);
         let right_end = 700 - wide.views.unwrap().0.x + CLEAR;
-        let need = |n: usize| {
-            wide.items[n - 1]
-                .drop
-                .unwrap_or(wide.items[n - 1].main)
-                .right()
-        };
+        let need = |n: usize| wide.items[n - 1].drop.unwrap_or(wide.items[n - 1].main).right();
         // Room for Organize and Open only.
         let w = need(2) + MORE_W + right_end;
         let l = laid(&bar, w, &cm);
@@ -800,21 +733,9 @@ mod tests {
         assert_eq!(bar.folded(&l), 2..4, "the last commands fold first");
         let more = l.more.expect("»");
         assert_eq!(more.x, need(2), "» follows the last shown command");
-        assert_eq!(
-            more.right() + CLEAR,
-            l.views.unwrap().0.x,
-            "» stays clear of Views"
-        );
-        assert_eq!(
-            laid(&bar, w - 1, &cm).items.len(),
-            1,
-            "a px less folds Open too"
-        );
-        assert_eq!(
-            l.help.unwrap().right(),
-            w - TRAIL,
-            "the right end always shows"
-        );
+        assert_eq!(more.right() + CLEAR, l.views.unwrap().0.x, "» stays clear of Views");
+        assert_eq!(laid(&bar, w - 1, &cm).items.len(), 1, "a px less folds Open too");
+        assert_eq!(l.help.unwrap().right(), w - TRAIL, "the right end always shows");
         assert_eq!(hit(&bar, &l, more.x + 2, 10), Some(Hit::More));
         bar.focus = Some(Hit::More);
         assert_eq!(bar.key(Key::Activate, &l), Some(Hit::More));
@@ -847,11 +768,7 @@ mod tests {
         assert_eq!(at(mid(l.views.unwrap().1)), Some(Hit::ViewsDrop));
         assert_eq!(at(mid(l.help.unwrap())), Some(Hit::Help));
         let last = l.items[3].main.right();
-        assert_eq!(
-            at((last + 2, 5)),
-            None,
-            "the room between the commands and Views"
-        );
+        assert_eq!(at((last + 2, 5)), None, "the room between the commands and Views");
         assert_eq!(hit(&bar, &l, 20, HEIGHT), None, "below the bar");
     }
 
@@ -864,26 +781,15 @@ mod tests {
         assert_eq!(hit(&bar, &l, drop.right() - 1, 10), Some(Hit::ViewsDrop));
         let mut bar = bar;
         bar.focus = Some(Hit::ViewsCycle);
-        assert_eq!(
-            bar.key(Key::Activate, &l),
-            Some(Hit::ViewsCycle),
-            "Enter cycles"
-        );
-        assert_eq!(
-            bar.key(Key::Drop, &l),
-            Some(Hit::ViewsDrop),
-            "Down opens the list"
-        );
+        assert_eq!(bar.key(Key::Activate, &l), Some(Hit::ViewsCycle), "Enter cycles");
+        assert_eq!(bar.key(Key::Drop, &l), Some(Hit::ViewsDrop), "Down opens the list");
     }
 
     #[test]
     fn help_is_drawn_and_inert() {
         let mut bar = sample();
         let l = laid(&bar, 700, &ControlMetrics::CLASSIC);
-        assert!(
-            !bar.stops(&l).contains(&Hit::Help),
-            "the keyboard passes it by"
-        );
+        assert!(!bar.stops(&l).contains(&Hit::Help), "the keyboard passes it by");
         bar.hot = Some(Hit::Help);
         bar.pressed = Some(Hit::Help);
         let (lit, _) = render(&bar, Mode::Light, 1);
@@ -900,13 +806,8 @@ mod tests {
         assert!(mark > 40, "the blue mark is drawn: {mark} px");
         let mut t = Tree::window("Explorer", (700, 31));
         access(&bar, &l, &mut t, access::ROOT, "cmd");
-        let help = t
-            .find(Role::Button, &tr!("commandbar-help"))
-            .expect("help node");
-        assert!(
-            t.get(help).unwrap().is_disabled(),
-            "a reader hears it greyed"
-        );
+        let help = t.find(Role::Button, &tr!("commandbar-help")).expect("help node");
+        assert!(t.get(help).unwrap().is_disabled(), "a reader hears it greyed");
     }
 
     #[test]
@@ -921,35 +822,19 @@ mod tests {
         assert_eq!(bar.key(Key::Next, &l), None);
         assert_eq!(bar.focus, Some(Hit::Item(0)));
         bar.key(Key::Next, &l);
-        assert_eq!(
-            bar.key(Key::Activate, &l),
-            Some(Hit::Item(1)),
-            "Enter runs Open"
-        );
-        assert_eq!(
-            bar.key(Key::Drop, &l),
-            Some(Hit::ItemDrop(1)),
-            "Down opens Open with"
-        );
+        assert_eq!(bar.key(Key::Activate, &l), Some(Hit::Item(1)), "Enter runs Open");
+        assert_eq!(bar.key(Key::Drop, &l), Some(Hit::ItemDrop(1)), "Down opens Open with");
         bar.key(Key::Last, &l);
         assert_eq!(bar.focus, Some(Hit::ViewsCycle));
         bar.key(Key::Next, &l);
         assert_eq!(bar.focus, Some(Hit::ViewsCycle), "the end holds");
         bar.key(Key::First, &l);
-        assert_eq!(
-            bar.key(Key::Drop, &l),
-            Some(Hit::Item(0)),
-            "Organize's menu"
-        );
+        assert_eq!(bar.key(Key::Drop, &l), Some(Hit::Item(0)), "Organize's menu");
         bar.key(Key::Prev, &l);
         assert_eq!(bar.focus, Some(Hit::Item(0)));
         bar.focus = Some(Hit::Item(2));
         bar.set_left(vec![Item::new("Open", 1)]);
-        assert_eq!(
-            bar.focus,
-            Some(Hit::Item(0)),
-            "a gone command hands the keyboard on"
-        );
+        assert_eq!(bar.focus, Some(Hit::Item(0)), "a gone command hands the keyboard on");
     }
 
     #[test]
@@ -960,28 +845,18 @@ mod tests {
         let id = access(&bar, &l, &mut t, access::ROOT, "cmd");
         assert_eq!(t.get(id).unwrap().role(), Role::Toolbar);
         let org = t.find(Role::Button, "Organize").expect("Organize");
-        assert_eq!(
-            t.get(org).unwrap().has_popup(),
-            Some(accesskit::HasPopup::Menu)
-        );
+        assert_eq!(t.get(org).unwrap().has_popup(), Some(accesskit::HasPopup::Menu));
         let open = t.find(Role::Button, "Open").expect("Open");
         assert_eq!(t.get(open).unwrap().has_popup(), None, "Open runs");
         let more = tr!("commandbar-more-options", command = "Open");
-        assert!(
-            t.find(Role::Button, &more).is_some(),
-            "its drop part is named"
-        );
+        assert!(t.find(Role::Button, &more).is_some(), "its drop part is named");
         let eject = t.find(Role::Button, "Eject").expect("Eject");
         assert!(t.get(eject).unwrap().is_disabled());
         assert!(t.find(Role::Button, &tr!("toolbar-views")).is_some());
     }
 
     fn glass_in(style: crate::glass::Style, mode: Mode) -> Theme {
-        let g = crate::glass::Settings {
-            mode,
-            style,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, style, ..Default::default() };
         theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &g)
     }
 
@@ -1076,10 +951,7 @@ mod tests {
         with_pane(&mut bar);
         let l = laid(&bar, 600, &ControlMetrics::CLASSIC);
         let (views, pane, help) = (l.views.unwrap().1, l.pane.unwrap(), l.help.unwrap());
-        assert!(
-            views.right() < pane.x && pane.right() < help.x,
-            "{views:?} {pane:?} {help:?}"
-        );
+        assert!(views.right() < pane.x && pane.right() < help.x, "{views:?} {pane:?} {help:?}");
         let mid = pane.x + pane.width / 2;
         assert_eq!(hit(&bar, &l, mid, 10), Some(Hit::PreviewPane));
         assert_eq!(bar.stops(&l).last(), Some(&Hit::PreviewPane));
@@ -1113,11 +985,7 @@ mod tests {
         let help = laid(&bar, 700, &ControlMetrics::CLASSIC).help.unwrap();
         let least = LEAD + MORE_W + CLEAR + 120 + CLEAR + (700 - help.x);
         let l = laid(&bar, least, &ControlMetrics::CLASSIC);
-        assert_eq!(
-            l.more.unwrap().right() + CLEAR,
-            l.room.unwrap().x,
-            "» meets the room"
-        );
+        assert_eq!(l.more.unwrap().right() + CLEAR, l.room.unwrap().x, "» meets the room");
         let l = laid(&bar, least - 1, &ControlMetrics::CLASSIC);
         assert_eq!(l.room, None, "a pixel narrower, the room goes");
         let (more, help) = (l.more.expect("»"), l.help.unwrap());
@@ -1274,11 +1142,7 @@ mod tests {
                 assert_ne!(drawn(&hot), drawn(&keyed), "{at}: hot and keyed");
                 assert_ne!(drawn(&keyed), drawn(&sample()), "{at}: keyed and at rest");
                 if style == Style::Glass {
-                    assert_ne!(
-                        drawn(&both),
-                        drawn(&hot),
-                        "{at}: hot keeps the keyboard's mark"
-                    );
+                    assert_ne!(drawn(&both), drawn(&hot), "{at}: hot keeps the keyboard's mark");
                 }
             }
         }
@@ -1302,16 +1166,8 @@ mod tests {
         let r = l.items[2].main.inset(FOCUS_INSET);
         let ink = theme.colors.button_text.argb();
         let dots = (r.x..r.right()).filter(|&x| c.get(x, r.y) == ink).count() as i32;
-        assert!(
-            dots > r.width / 3,
-            "a dotted top edge: {dots} of {}",
-            r.width
-        );
-        assert_ne!(
-            c.get(r.x + 1, r.y + 1),
-            ink,
-            "the ring leaves the box face alone"
-        );
+        assert!(dots > r.width / 3, "a dotted top edge: {dots} of {}", r.width);
+        assert_ne!(c.get(r.x + 1, r.y + 1), ink, "the ring leaves the box face alone");
     }
 
     #[test]
@@ -1344,11 +1200,7 @@ mod tests {
         let mut hot = sample();
         hot.hot = Some(Hit::Item(3));
         let (c, _) = render(&hot, Mode::Light, 1);
-        assert_eq!(
-            c.get(eject.x + 1, 20),
-            band,
-            "a greyed command lights nothing"
-        );
+        assert_eq!(c.get(eject.x + 1, 20), band, "a greyed command lights nothing");
         let ink = |c: &Canvas, r: Rect| {
             (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -1364,10 +1216,7 @@ mod tests {
         let (light, l) = render(&sample(), Mode::Light, 1);
         let (dark, _) = render(&sample(), Mode::Dark, 1);
         let lum = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-        assert!(
-            lum(dark.get(300, 20)) < lum(light.get(300, 20)) / 2,
-            "a dark band"
-        );
+        assert!(lum(dark.get(300, 20)) < lum(light.get(300, 20)) / 2, "a dark band");
         let brightest = |c: &Canvas, r: Rect| {
             (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -1376,10 +1225,7 @@ mod tests {
                 .unwrap()
         };
         let label = l.items[0].main;
-        assert!(
-            brightest(&dark, label) > lum(dark.get(300, 20)) + 300,
-            "light labels on it"
-        );
+        assert!(brightest(&dark, label) > lum(dark.get(300, 20)) + 300, "light labels on it");
     }
 
     #[test]
@@ -1388,21 +1234,11 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let mut bar = sample();
         bar.hot = Some(Hit::Item(0));
-        let l = layout(
-            &bar,
-            Rect::new(0, 0, 700, HEIGHT),
-            &text,
-            11,
-            &theme.controls(),
-        );
+        let l = layout(&bar, Rect::new(0, 0, 700, HEIGHT), &text, 11, &theme.controls());
         let mut c = Canvas::new(700, HEIGHT as u32);
         draw(&mut c, &text, &theme.paint(), &bar, &l, 11);
         assert_eq!(c.get(300, 20), theme.colors.button_face.argb());
         let o = l.items[0].main;
-        assert_eq!(
-            c.get(o.x, o.y),
-            theme.colors.button_hilight.argb(),
-            "a raised box"
-        );
+        assert_eq!(c.get(o.x, o.y), theme.colors.button_hilight.argb(), "a raised box");
     }
 }

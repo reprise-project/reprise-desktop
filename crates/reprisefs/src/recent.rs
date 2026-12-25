@@ -30,11 +30,7 @@ impl RecentFiles {
     }
 
     pub fn at(path: Option<PathBuf>) -> RecentFiles {
-        RecentFiles {
-            path,
-            stamp: None,
-            parsed: Vec::new(),
-        }
+        RecentFiles { path, stamp: None, parsed: Vec::new() }
     }
 
     pub fn current(&mut self, limit: usize) -> Vec<PathBuf> {
@@ -62,13 +58,9 @@ impl RecentFiles {
         };
         // Stat before reading: a write in between leaves an old stamp, so
         // the next call parses again.
-        let stamp = std::fs::metadata(path)
-            .ok()
-            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        let stamp = std::fs::metadata(path).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
         if stamp.is_none() || stamp != self.stamp {
-            self.parsed = std::fs::read_to_string(path)
-                .map(|t| parse_xbel(&t))
-                .unwrap_or_default();
+            self.parsed = std::fs::read_to_string(path).map(|t| parse_xbel(&t)).unwrap_or_default();
             self.stamp = stamp;
         }
         &self.parsed
@@ -76,9 +68,7 @@ impl RecentFiles {
 }
 
 pub fn used_by_entry(b: &Bookmark, entry: &AppEntry) -> bool {
-    b.apps
-        .iter()
-        .any(|(name, exec)| used_by_app(name, exec, entry))
+    b.apps.iter().any(|(name, exec)| used_by_app(name, exec, entry))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,9 +95,7 @@ pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
         };
         let tag = &tag_start[..end];
         // This bookmark's body runs to the next one.
-        let body_end = tag_start[end..]
-            .find("<bookmark ")
-            .map_or(tag_start.len(), |j| end + j);
+        let body_end = tag_start[end..].find("<bookmark ").map_or(tag_start.len(), |j| end + j);
         let body = &tag_start[end..body_end];
         if let Some(path) = bookmark_file(tag) {
             let modified = attr(tag, "modified").unwrap_or_default();
@@ -134,9 +122,8 @@ pub fn parse_xbel(text: &str) -> Vec<Bookmark> {
 /// An ISO 8601 stamp as a key that sorts by time: whole seconds, then nanoseconds if any.
 fn stamp_order(stamp: &str) -> (&str, String) {
     let end = stamp.find(['.', 'Z']).unwrap_or(stamp.len());
-    let digits = (stamp[end..].strip_prefix('.')).map_or("", |f| {
-        &f[..f.find(|c: char| !c.is_ascii_digit()).unwrap_or(f.len())]
-    });
+    let digits = (stamp[end..].strip_prefix('.'))
+        .map_or("", |f| &f[..f.find(|c: char| !c.is_ascii_digit()).unwrap_or(f.len())]);
     (&stamp[..end], format!("{digits:0<9}"))
 }
 
@@ -178,10 +165,7 @@ fn xml_unescape(v: &str) -> String {
 pub fn used_by_app(name: &str, exec: &str, entry: &AppEntry) -> bool {
     // GLib records exec shell-quoted as a whole: 'gedit %u'.
     let exec = exec.trim();
-    let exec = exec
-        .strip_prefix('\'')
-        .and_then(|e| e.strip_suffix('\''))
-        .unwrap_or(exec);
+    let exec = exec.strip_prefix('\'').and_then(|e| e.strip_suffix('\'')).unwrap_or(exec);
     let recorded = program_of(&apps::exec_argv(exec));
     let program = program_of(&apps::exec_argv(&entry.exec_line));
     let label = entry.name.to_lowercase();
@@ -239,10 +223,7 @@ pub fn record_at(xbel: &Path, opened: &[Opening]) -> std::io::Result<()> {
     if absolute.is_empty() {
         return Ok(());
     }
-    let opened: Vec<Opening> = absolute
-        .iter()
-        .map(|(p, a, m)| (p.as_path(), *a, *m))
-        .collect();
+    let opened: Vec<Opening> = absolute.iter().map(|(p, a, m)| (p.as_path(), *a, *m)).collect();
     record_in(xbel, &opened, std::time::SystemTime::now)
 }
 
@@ -298,21 +279,13 @@ fn record_locked(
         }
         Some(new)
     };
-    rewrite_locked(xbel, Missing::Create, patience, busy, |held| {
-        edited(held, edit)
-    })
+    rewrite_locked(xbel, Missing::Create, patience, busy, |held| edited(held, edit))
 }
 
 /// Takes `path` off `entry`'s jump list; its bookmark goes once no program is left on it.
 pub fn forget_at(xbel: &Path, path: &Path, entry: &AppEntry) -> std::io::Result<()> {
     let edit = |old: String| forgotten(&old, path, |name, exec| used_by_app(name, exec, entry));
-    rewrite_locked(
-        xbel,
-        Missing::Leave,
-        LOCK_PATIENCE,
-        || {},
-        |held| edited(held, edit),
-    )
+    rewrite_locked(xbel, Missing::Leave, LOCK_PATIENCE, || {}, |held| edited(held, edit))
 }
 
 /// `old` with the application entries `used` picks (by name and exec) taken off `path`'s
@@ -335,9 +308,7 @@ pub fn forgotten(old: &str, path: &Path, used: impl Fn(&str, &str) -> bool) -> O
             let name = tag_attr(entry, "name").unwrap_or_default();
             let exec = tag_attr(entry, "exec").unwrap_or_default();
             if used(&name, &exec) {
-                let line = kept[..start]
-                    .rfind('\n')
-                    .filter(|&n| kept[n..start].trim().is_empty());
+                let line = kept[..start].rfind('\n').filter(|&n| kept[n..start].trim().is_empty());
                 kept.replace_range(line.unwrap_or(start)..end, "");
                 from = line.unwrap_or(start);
                 taken += 1;
@@ -366,13 +337,7 @@ pub fn forgotten(old: &str, path: &Path, used: impl Fn(&str, &str) -> bool) -> O
 /// Take `path` off the recent files for every program: each bookmark of it goes whole.
 pub fn remove_at(xbel: &Path, path: &Path) -> std::io::Result<()> {
     let edit = |old: String| removed(&old, path);
-    rewrite_locked(
-        xbel,
-        Missing::Leave,
-        LOCK_PATIENCE,
-        || {},
-        |held| edited(held, edit),
-    )
+    rewrite_locked(xbel, Missing::Leave, LOCK_PATIENCE, || {}, |held| edited(held, edit))
 }
 
 /// `old` with every bookmark of `path` taken out whole, every other byte kept; None for no xbel.
@@ -448,10 +413,7 @@ fn edited(
     let old = String::from_utf8(bytes)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
     let new = edit(old.clone()).ok_or_else(|| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "unreadable recently-used.xbel",
-        )
+        std::io::Error::new(std::io::ErrorKind::InvalidData, "unreadable recently-used.xbel")
     })?;
     Ok((new != old).then_some(new))
 }
@@ -465,13 +427,7 @@ pub fn clear() -> std::io::Result<()> {
 /// [`clear`] for the file at `xbel`, under its lock; what it held is not read.
 pub fn clear_at(xbel: &Path) -> std::io::Result<()> {
     let empty = format!("{XBEL_HEAD}\n</xbel>\n");
-    rewrite_locked(
-        xbel,
-        Missing::Create,
-        LOCK_PATIENCE,
-        || {},
-        |_| Ok(Some(empty)),
-    )
+    rewrite_locked(xbel, Missing::Create, LOCK_PATIENCE, || {}, |_| Ok(Some(empty)))
 }
 
 fn replace(xbel: &Path, mode: std::fs::Permissions, text: &str) -> std::io::Result<()> {
@@ -571,9 +527,7 @@ fn sweep_temps(xbel: &Path) {
         if !ours {
             continue;
         }
-        let stale = e
-            .metadata()
-            .is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t < old));
+        let stale = e.metadata().is_ok_and(|m| m.is_file() && m.modified().is_ok_and(|t| t < old));
         if stale {
             let _ = std::fs::remove_file(e.path());
         }
@@ -647,10 +601,7 @@ fn bookmark_spans(text: &str) -> Option<Vec<std::ops::Range<usize>>> {
 const FREEDESKTOP_METADATA: &str = "<metadata owner=\"http://freedesktop.org\">";
 
 fn mime_entry(mime: &str) -> String {
-    format!(
-        "\n          <mime:mime-type type=\"{}\"/>",
-        xml_escape(mime)
-    )
+    format!("\n          <mime:mime-type type=\"{}\"/>", xml_escape(mime))
 }
 
 fn app_entry(name: &str, exec: &str, stamp: &str, count: u64) -> String {
@@ -730,15 +681,11 @@ fn spliced(el: &str, app: Option<(&str, &str)>, mime: Option<&str>, stamp: &str)
     }
     if let Some((name, exec)) = app {
         if let Some(r) = app_span(&body, name)? {
-            let count: u64 = tag_attr(&body[r.clone()], "count")
-                .and_then(|c| c.parse().ok())
-                .unwrap_or(0);
+            let count: u64 =
+                tag_attr(&body[r.clone()], "count").and_then(|c| c.parse().ok()).unwrap_or(0);
             body.replace_range(r, &app_entry(name, exec, stamp, count + 1));
         } else if let Some(i) = body.find("</bookmark:applications>") {
-            body.insert_str(
-                i,
-                &format!("  {}\n          ", app_entry(name, exec, stamp, 1)),
-            );
+            body.insert_str(i, &format!("  {}\n          ", app_entry(name, exec, stamp, 1)));
         } else {
             meta.push_str(&format!(
                 "\n          <bookmark:applications>\n            {}\n          </bookmark:applications>",
@@ -750,10 +697,7 @@ fn spliced(el: &str, app: Option<(&str, &str)>, mime: Option<&str>, stamp: &str)
         if let Some(i) = body.find(FREEDESKTOP_METADATA) {
             body.insert_str(i + FREEDESKTOP_METADATA.len(), &meta);
         } else if let Some(i) = body.find("</info>") {
-            body.insert_str(
-                i,
-                &format!("  {FREEDESKTOP_METADATA}{meta}\n      </metadata>\n    "),
-            );
+            body.insert_str(i, &format!("  {FREEDESKTOP_METADATA}{meta}\n      </metadata>\n    "));
         } else {
             let i = body.rfind("</bookmark>")?;
             body.insert_str(
@@ -886,10 +830,7 @@ mod tests {
         std::fs::write(&b, "").unwrap();
         let xbel = dir.join("recently-used.xbel");
         let mark = |p: &Path, t: &str| {
-            format!(
-                r#"<bookmark href="file://{}" modified="{t}"/>"#,
-                p.display()
-            )
+            format!(r#"<bookmark href="file://{}" modified="{t}"/>"#, p.display())
         };
         std::fs::write(&xbel, mark(&a, "1")).unwrap();
         let mut recent = RecentFiles::at(Some(xbel.clone()));
@@ -924,20 +865,14 @@ mod tests {
     fn clearing_leaves_an_xbel_with_no_bookmarks_and_its_mode() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let (a, xbel) = (
-            dir.path().join("a.txt"),
-            dir.path().join("recently-used.xbel"),
-        );
+        let (a, xbel) = (dir.path().join("a.txt"), dir.path().join("recently-used.xbel"));
         std::fs::write(&a, "").unwrap();
         record_at(&xbel, &[(&a, None, Some("text/plain"))]).unwrap();
         assert_eq!(RecentFiles::at(Some(xbel.clone())).current(10), [a]);
         clear_at(&xbel).unwrap();
         assert!(RecentFiles::at(Some(xbel.clone())).current(10).is_empty());
         let text = std::fs::read_to_string(&xbel).unwrap();
-        assert!(
-            text.starts_with(XBEL_HEAD) && !text.contains("<bookmark "),
-            "{text}"
-        );
+        assert!(text.starts_with(XBEL_HEAD) && !text.contains("<bookmark "), "{text}");
         let mode = std::fs::metadata(&xbel).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
@@ -952,12 +887,8 @@ mod tests {
             std::fs::write(&p, "").unwrap();
             p
         };
-        let (notes, todo, pic, both) = (
-            file("notes.txt"),
-            file("todo.txt"),
-            file("pic.png"),
-            file("both.txt"),
-        );
+        let (notes, todo, pic, both) =
+            (file("notes.txt"), file("todo.txt"), file("pic.png"), file("both.txt"));
         let mark = |p: &Path, t: &str, apps: &[(&str, &str)]| {
             let apps: String = apps
                 .iter()
@@ -976,23 +907,14 @@ mod tests {
             )
         };
         let xbel = dir.join("recently-used.xbel");
-        let text = mark(
-            &notes,
-            "2026-01-01T00:00:00Z",
-            &[("gedit", "&apos;gedit %u&apos;")],
-        ) + &mark(
-            &pic,
-            "2026-01-02T00:00:00Z",
-            &[("Image Viewer", "&apos;/usr/bin/eog %U&apos;")],
-        ) + &mark(
-            &todo,
-            "2026-01-03T00:00:00Z",
-            &[("org.gnome.gedit", "&apos;gedit %u&apos;")],
-        ) + &mark(
-            &both,
-            "2026-01-04T00:00:00Z",
-            &[("Image Viewer", "eog"), ("gedit", "gedit")],
-        );
+        let text = mark(&notes, "2026-01-01T00:00:00Z", &[("gedit", "&apos;gedit %u&apos;")])
+            + &mark(
+                &pic,
+                "2026-01-02T00:00:00Z",
+                &[("Image Viewer", "&apos;/usr/bin/eog %U&apos;")],
+            )
+            + &mark(&todo, "2026-01-03T00:00:00Z", &[("org.gnome.gedit", "&apos;gedit %u&apos;")])
+            + &mark(&both, "2026-01-04T00:00:00Z", &[("Image Viewer", "eog"), ("gedit", "gedit")]);
         std::fs::write(&xbel, text).unwrap();
         let entry = |name: &str, exec: &str| {
             apps::parse_desktop(
@@ -1004,10 +926,7 @@ mod tests {
         let gedit = entry("Text Editor", "gedit %U");
         let eog = entry("Image Viewer", "eog-wrapper %U");
         let mut recent = RecentFiles::at(Some(xbel));
-        assert_eq!(
-            recent.for_app(10, &gedit),
-            [both.clone(), todo.clone(), notes.clone()]
-        );
+        assert_eq!(recent.for_app(10, &gedit), [both.clone(), todo.clone(), notes.clone()]);
         assert_eq!(recent.for_app(1, &gedit), std::slice::from_ref(&both));
         // By Name: the recorded exec's program differs from the entry's.
         assert_eq!(recent.for_app(10, &eog), [both, pic]);
@@ -1048,24 +967,16 @@ mod tests {
         let xbel = dir.join("share/recently-used.xbel");
         let at = |s: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(s);
         let notes = editor();
-        record_in(&xbel, &[(&doc, Some(&notes), Some("text/plain"))], || {
-            at(1_800_000_000)
-        })
-        .unwrap();
+        record_in(&xbel, &[(&doc, Some(&notes), Some("text/plain"))], || at(1_800_000_000))
+            .unwrap();
         let text = std::fs::read_to_string(&xbel).unwrap();
         assert!(
             text.contains("href=\"file://") && text.contains("Fish%20&amp;%20chips.txt\""),
             "the space is percent-encoded and the & escaped: {text}"
         );
         assert!(text.contains("name=\"Text &amp; Notes\""), "{text}");
-        assert!(
-            text.contains("<mime:mime-type type=\"text/plain\"/>"),
-            "{text}"
-        );
-        assert!(
-            text.contains("modified=\"2027-01-15T08:00:00.000000Z\""),
-            "{text}"
-        );
+        assert!(text.contains("<mime:mime-type type=\"text/plain\"/>"), "{text}");
+        assert!(text.contains("modified=\"2027-01-15T08:00:00.000000Z\""), "{text}");
         let mut recent = RecentFiles::at(Some(xbel.clone()));
         assert_eq!(recent.current(10), vec![doc.clone()]);
         assert_eq!(recent.for_app(10, &notes), vec![doc.clone()]);
@@ -1075,19 +986,9 @@ mod tests {
         record_in(&xbel, &[(&other, None, None)], || at(1_800_000_100)).unwrap();
         record_in(&xbel, &[(&doc, Some(&notes), None)], || at(1_800_000_200)).unwrap();
         let text = std::fs::read_to_string(&xbel).unwrap();
-        assert_eq!(
-            text.matches("<bookmark ").count(),
-            2,
-            "one bookmark per file: {text}"
-        );
-        assert!(
-            text.contains("count=\"2\""),
-            "a second open counts up: {text}"
-        );
-        assert!(
-            text.contains("added=\"2027-01-15T08:00:00.000000Z\""),
-            "{text}"
-        );
+        assert_eq!(text.matches("<bookmark ").count(), 2, "one bookmark per file: {text}");
+        assert!(text.contains("count=\"2\""), "a second open counts up: {text}");
+        assert!(text.contains("added=\"2027-01-15T08:00:00.000000Z\""), "{text}");
         assert_eq!(recent.current(10), [doc.clone(), other.clone()]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1103,12 +1004,7 @@ mod tests {
         let xbel = dir.join("recently-used.xbel");
         let notes = editor();
         let now = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
-        record_in(
-            &xbel,
-            &[(&a, Some(&notes), None), (&b, Some(&notes), None)],
-            || now,
-        )
-        .unwrap();
+        record_in(&xbel, &[(&a, Some(&notes), None), (&b, Some(&notes), None)], || now).unwrap();
         let mut recent = RecentFiles::at(Some(xbel));
         let mut got = recent.for_app(10, &notes);
         got.sort();
@@ -1153,21 +1049,11 @@ mod tests {
             many.push_str(&mark);
         }
         let doc = format!("{}\n{many}</xbel>", XBEL_HEAD);
-        let out = recorded(
-            &doc,
-            Path::new("/f/new"),
-            None,
-            None,
-            "2027-01-01T00:00:00Z",
-        )
-        .unwrap();
+        let out = recorded(&doc, Path::new("/f/new"), None, None, "2027-01-01T00:00:00Z").unwrap();
         let marks = parse_xbel(&out);
         assert_eq!(marks.len(), MAX_BOOKMARKS);
         assert_eq!(marks[0].path, Path::new("/f/new"));
-        assert!(
-            marks.iter().all(|b| b.path != Path::new("/f/5")),
-            "the oldest go"
-        );
+        assert!(marks.iter().all(|b| b.path != Path::new("/f/5")), "the oldest go");
         assert!(marks.iter().any(|b| b.path == Path::new("/f/6")));
         assert!(recorded("<xbel><bookmark href=\"x\">", a, None, None, "t").is_none());
     }
@@ -1230,11 +1116,7 @@ mod tests {
         let mode = std::os::unix::fs::PermissionsExt::mode(
             &std::fs::metadata(&xbel).unwrap().permissions(),
         );
-        assert_eq!(
-            mode & 0o777,
-            0o640,
-            "the replaced file's mode stays: {mode:o}"
-        );
+        assert_eq!(mode & 0o777, 0o640, "the replaced file's mode stays: {mode:o}");
     }
 
     #[test]
@@ -1258,12 +1140,8 @@ mod tests {
         let dir = std::fs::canonicalize(dir.path()).unwrap();
         let doc = dir.join("a.txt");
         std::fs::write(&doc, "").unwrap();
-        let up: PathBuf = std::env::current_dir()
-            .unwrap()
-            .components()
-            .skip(1)
-            .map(|_| "..")
-            .collect();
+        let up: PathBuf =
+            std::env::current_dir().unwrap().components().skip(1).map(|_| "..").collect();
         let relative = up.join(doc.strip_prefix("/").unwrap());
         std::fs::create_dir_all(dir.join("deep/inner")).unwrap();
         std::fs::write(dir.join("deep/b.txt"), "").unwrap();
@@ -1272,14 +1150,8 @@ mod tests {
         let past_link = dir.join("link/../b.txt");
         let xbel = dir.join("recently-used.xbel");
         let notes = editor();
-        record_at(
-            &xbel,
-            &[
-                (&relative, Some(&notes), None),
-                (&past_link, Some(&notes), None),
-            ],
-        )
-        .unwrap();
+        record_at(&xbel, &[(&relative, Some(&notes), None), (&past_link, Some(&notes), None)])
+            .unwrap();
         let mut paths: Vec<_> = parse_xbel(&std::fs::read_to_string(&xbel).unwrap())
             .into_iter()
             .map(|b| b.path)
@@ -1297,8 +1169,7 @@ mod tests {
         let file = |n: &str, age: u64| {
             let p = dir.path().join(n);
             let f = std::fs::File::create(&p).unwrap();
-            f.set_modified(SystemTime::now() - std::time::Duration::from_secs(age))
-                .unwrap();
+            f.set_modified(SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
             p
         };
         let stale = file(".recently-used.xbel.0123456789abcdef.tmp", 120);
@@ -1361,14 +1232,8 @@ mod tests {
         ] {
             assert!(out.contains(kept), "{kept} is kept: {out}");
         }
-        assert!(
-            !out.contains("text/plain"),
-            "an existing mime type stays: {out}"
-        );
-        assert!(
-            out.contains("count=\"5\""),
-            "our count goes from 4 to 5: {out}"
-        );
+        assert!(!out.contains("text/plain"), "an existing mime type stays: {out}");
+        assert!(out.contains("count=\"5\""), "our count goes from 4 to 5: {out}");
         assert!(out.contains("visited=\"2026-02-01T00:00:00Z\""), "{out}");
         let marks = parse_xbel(&out);
         assert_eq!(marks.len(), 1);
@@ -1377,11 +1242,7 @@ mod tests {
 
         let other = Some(("Viewer", "'viewer %f'"));
         let out = recorded(&gimp, p, other, None, "2026-02-01T00:00:00Z").unwrap();
-        let names: Vec<String> = parse_xbel(&out)[0]
-            .apps
-            .iter()
-            .map(|(n, _)| n.clone())
-            .collect();
+        let names: Vec<String> = parse_xbel(&out)[0].apps.iter().map(|(n, _)| n.clone()).collect();
         assert_eq!(names.len(), 3, "a new program joins the list: {out}");
         assert!(out.contains("<bookmark:private/>"));
     }
@@ -1453,14 +1314,8 @@ mod tests {
         assert_eq!(marks.len(), 1, "{out}");
         let names: Vec<&str> = marks[0].apps.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["Viewer", "Gimp"], "{out}");
-        assert!(
-            out.contains(r#"name="Viewer" exec="'Viewer'" modified="1" count="4""#),
-            "{out}"
-        );
-        assert!(
-            out.contains(r#"count="7""#),
-            "Gimp's 2 + 4 + this use: {out}"
-        );
+        assert!(out.contains(r#"name="Viewer" exec="'Viewer'" modified="1" count="4""#), "{out}");
+        assert!(out.contains(r#"count="7""#), "Gimp's 2 + 4 + this use: {out}");
     }
 
     #[test]
@@ -1477,11 +1332,7 @@ mod tests {
         let old = doc(&(mark("a.txt", &format!("\n            {mail}")) + &mark("b.png", &both)));
         let is_mail = |name: &str, _: &str| name == "Mail";
         let a = forgotten(&old, Path::new("/home/u/a.txt"), is_mail).unwrap();
-        assert_eq!(
-            a,
-            doc(&mark("b.png", &both)),
-            "a bookmark left with no program goes whole"
-        );
+        assert_eq!(a, doc(&mark("b.png", &both)), "a bookmark left with no program goes whole");
         let b = forgotten(&old, Path::new("/home/u/b.png"), is_mail).unwrap();
         assert_eq!(
             b,
@@ -1489,20 +1340,9 @@ mod tests {
             "another program's entry stays"
         );
         let parsed = parse_xbel(&b);
-        assert_eq!(
-            parsed
-                .iter()
-                .find(|m| m.path.ends_with("b.png"))
-                .unwrap()
-                .apps
-                .len(),
-            1
-        );
+        assert_eq!(parsed.iter().find(|m| m.path.ends_with("b.png")).unwrap().apps.len(), 1);
         let none = forgotten(&old, Path::new("/home/u/c.txt"), is_mail).unwrap();
-        assert_eq!(
-            none, old,
-            "a file it holds no bookmark of leaves every byte"
-        );
+        assert_eq!(none, old, "a file it holds no bookmark of leaves every byte");
         let other = forgotten(&old, Path::new("/home/u/a.txt"), |n, _| n == "Paint").unwrap();
         assert_eq!(other, old, "a program that never used the file leaves it");
         let spelled = old.replace("file:///home/u/a.txt", "file:///home/u/a%2Etxt");
@@ -1557,10 +1397,7 @@ mod tests {
         record_at(&xbel, &[(&a, None, None), (&b, None, None)]).unwrap();
         std::fs::set_permissions(&xbel, std::fs::Permissions::from_mode(0o640)).unwrap();
         remove_at(&xbel, &a).unwrap();
-        assert_eq!(
-            RecentFiles::at(Some(xbel.clone())).current(10),
-            std::slice::from_ref(&b)
-        );
+        assert_eq!(RecentFiles::at(Some(xbel.clone())).current(10), std::slice::from_ref(&b));
         let mode = std::fs::metadata(&xbel).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o640);
         use std::os::unix::fs::MetadataExt;

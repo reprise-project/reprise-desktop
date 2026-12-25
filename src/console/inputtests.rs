@@ -65,10 +65,7 @@ fn a_physical_key_held_across_lock_mode_start_never_reaches_the_remote() {
     h.state.move_to(t.id, 2100, 200);
     h.state.enter_keyboard(Some(s));
     h.roundtrip(&mut c);
-    assert!(
-        c.side.enter_keys.is_empty(),
-        "the window enters with no key held"
-    );
+    assert!(c.side.enter_keys.is_empty(), "the window enters with no key held");
     c.side.key_log.clear();
     h.key(SHIFT, false);
     h.remote_key(A, true);
@@ -128,12 +125,7 @@ fn in_lock_mode_an_apps_keys_reach_the_remote_window_until_the_remote_side_locks
     h.state.keys_key(keys, A, false);
     h.roundtrip(&mut c);
     assert_eq!(keys_heard(&c), [], "the remote side's lock holds it back");
-    let remote = h
-        .state
-        .lock
-        .remote
-        .as_ref()
-        .expect("the remote side is locked");
+    let remote = h.state.lock.remote.as_ref().expect("the remote side is locked");
     assert_eq!(remote.input(), "", "and its screen hears nothing");
 }
 
@@ -152,18 +144,13 @@ fn in_lock_mode_the_remote_pointer_stays_on_the_remote_screens() {
     let console = h.state.console.pointer;
     h.remote_pointer_to(100.0, 100.0);
     assert_eq!(h.state.pointer_location(), (1920.0, 100.0).into());
-    assert_eq!(
-        h.state.console.pointer, console,
-        "the computer's pointer stays"
-    );
+    assert_eq!(h.state.console.pointer, console, "the computer's pointer stays");
 }
 
 #[test]
 fn in_lock_mode_eis_regions_cover_the_remote_screens_only() {
     let names = |h: &Harness| -> Vec<String> {
-        (h.state.eis_regions().into_iter())
-            .map(|(name, ..)| name)
-            .collect()
+        (h.state.eis_regions().into_iter()).map(|(name, ..)| name).collect()
     };
     let mut h = Harness::new();
     h.output("eDP-1", 1920, 1080);
@@ -181,19 +168,13 @@ fn remote_activity_does_not_wake_the_physical_monitors_in_lock_mode() {
     config.idle.lock_after = 0;
     let (mut h, _portal, _lock) = in_lock_mode_with(config);
     h.run_for(2500);
-    assert!(
-        crate::idle::console_dark(&h.state),
-        "the panel goes off at 2 s"
-    );
+    assert!(crate::idle::console_dark(&h.state), "the panel goes off at 2 s");
     assert!(h.state.idle.steps.screen_off, "so do the remote screens");
     h.from(InputSource::Remote, crate::idle::notify_activity);
     assert!(!h.state.idle.steps.screen_off, "the remote screens wake");
     assert!(crate::idle::console_dark(&h.state), "the panel stays off");
     h.from(InputSource::Physical, crate::idle::notify_activity);
-    assert!(
-        !crate::idle::console_dark(&h.state),
-        "the computer's input wakes it"
-    );
+    assert!(!crate::idle::console_dark(&h.state), "the computer's input wakes it");
 }
 
 #[test]
@@ -252,10 +233,7 @@ fn in_lock_mode_the_remote_hot_corner_opens_the_overview_and_the_physical_one_do
     assert!(h.state.overview.view.is_none());
     h.remote_pointer_to(1925.0, 5.0);
     h.remote_pointer_to(1920.0, 0.0);
-    assert!(
-        h.state.overview.view.is_some(),
-        "the remote side's corner opens it"
-    );
+    assert!(h.state.overview.view.is_some(), "the remote side's corner opens it");
 }
 
 #[test]
@@ -278,16 +256,10 @@ fn in_lock_mode_the_remote_power_key_asks_the_desktop_and_the_physical_one_does_
     let (mut h, _portal, _lock) = in_lock_mode_with(config.clone());
     h.key(POWER, true);
     h.key(POWER, false);
-    assert!(
-        h.state.active_dialog_id().is_none(),
-        "the console stays locked"
-    );
+    assert!(h.state.active_dialog_id().is_none(), "the console stays locked");
     h.remote_key(POWER, true);
     h.remote_key(POWER, false);
-    assert!(
-        h.state.active_dialog_id().is_some(),
-        "the Turn Off dialog opens"
-    );
+    assert!(h.state.active_dialog_id().is_some(), "the Turn Off dialog opens");
 }
 
 #[test]
@@ -366,14 +338,8 @@ fn in_lock_mode_a_wlr_virtual_pointer_moves_the_remote_pointer_not_the_console()
     vp.motion(0, 50.0, 20.0);
     vp.frame();
     h.roundtrip(&mut c);
-    assert_eq!(
-        h.state.pointer_location(),
-        (seat.x + 50.0, seat.y + 20.0).into()
-    );
-    assert_eq!(
-        h.state.console.pointer, console,
-        "the computer's pointer stays"
-    );
+    assert_eq!(h.state.pointer_location(), (seat.x + 50.0, seat.y + 20.0).into());
+    assert_eq!(h.state.console.pointer, console, "the computer's pointer stays");
 }
 
 #[test]

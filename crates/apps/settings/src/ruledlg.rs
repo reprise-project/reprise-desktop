@@ -81,12 +81,7 @@ pub struct RuleDialog {
 pub fn screens(heads: &[Head]) -> Vec<String> {
     let enabled: Vec<&Head> = heads.iter().filter(|h| h.enabled).collect();
     let monitors: Vec<Monitor> = (enabled.iter())
-        .map(|h| Monitor {
-            connector: &h.name,
-            make: &h.make,
-            model: &h.model,
-            serial: &h.serial,
-        })
+        .map(|h| Monitor { connector: &h.name, make: &h.make, model: &h.model, serial: &h.serial })
         .collect();
     let ids = monitor_ids(&monitors);
     let mut out = Vec::new();
@@ -109,12 +104,7 @@ impl RuleDialog {
         };
         let label = |id, y, text| Item::label_at(id, GX, y + 4, FIELD_X - GX - 4, text);
         let edit = |id, y, text: &Option<String>| {
-            Item::edit(
-                id,
-                Rect::new(FIELD_X, y, FIELD_W, 20),
-                text.as_deref().unwrap_or(""),
-                true,
-            )
+            Item::edit(id, Rect::new(FIELD_X, y, FIELD_W, 20), text.as_deref().unwrap_or(""), true)
         };
         let spin = |id, x, y, v: i64, (lo, hi): (i32, i32)| {
             Item::new(
@@ -130,9 +120,7 @@ impl RuleDialog {
         let size = (1, 32767);
         let place = (-32768, 32767);
         let row = |i: i32| SETS_Y + 20 + 26 * i;
-        let state = (STATES.iter())
-            .position(|(v, _)| Some(*v) == r.state.as_deref())
-            .unwrap_or(0);
+        let state = (STATES.iter()).position(|(v, _)| Some(*v) == r.state.as_deref()).unwrap_or(0);
         let states: Vec<String> = STATES.iter().map(|(_, l)| l()).collect();
         let states: Vec<&str> = states.iter().map(String::as_str).collect();
         if let Some(o) = &r.output
@@ -140,9 +128,8 @@ impl RuleDialog {
         {
             outputs.push(o.clone());
         }
-        let output = (r.output.as_ref())
-            .and_then(|o| outputs.iter().position(|n| n == o))
-            .unwrap_or(0);
+        let output =
+            (r.output.as_ref()).and_then(|o| outputs.iter().position(|n| n == o)).unwrap_or(0);
         let labels: Vec<String> = outputs.iter().map(|o| screen(o)).collect();
         let screens: Vec<&str> = labels.iter().map(String::as_str).collect();
         let mut items = vec![
@@ -151,11 +138,7 @@ impl RuleDialog {
                 Rect::new(MARGIN, MATCH_Y, W - 2 * MARGIN, 126 + LINE_H),
                 &tr!("ruledlg-windows"),
             ),
-            label(
-                "wr_windows_label",
-                MATCH_Y + 20,
-                &tr!("ruledlg-from-a-window"),
-            ),
+            label("wr_windows_label", MATCH_Y + 20, &tr!("ruledlg-from-a-window")),
             Item::combo(WINDOWS, FIELD_X, MATCH_Y + 20, FIELD_W, &[&no_window()], 1),
             label("wr_app_id_label", MATCH_Y + 46, &tr!("ruledlg-app-id")),
             edit(APP_ID, MATCH_Y + 46, &Some(r.app_id.clone())),
@@ -179,40 +162,17 @@ impl RuleDialog {
             unit("wr_wide", FIELD_X, row(0), "wide"),
             spin(HEIGHT, SECOND_X, row(0), h, size),
             unit("wr_high", SECOND_X, row(0), "high"),
-            tick(
-                POSITION,
-                row(1),
-                &tr!("ruledlg-position"),
-                r.position.is_some(),
-            ),
+            tick(POSITION, row(1), &tr!("ruledlg-position"), r.position.is_some()),
             spin(LEFT, FIELD_X, row(1), x, place),
             unit("wr_from_left", FIELD_X, row(1), &tr!("ruledlg-from-left")),
             spin(TOP, SECOND_X, row(1), y, place),
             unit("wr_from_top", SECOND_X, row(1), &tr!("ruledlg-from-top")),
             tick(OUTPUT, row(2), &tr!("ruledlg-screen"), r.output.is_some()),
-            Item::combo(
-                OUTPUT_NAME,
-                FIELD_X,
-                row(2),
-                FIELD_W,
-                &screens,
-                screens.len().clamp(1, 8),
-            ),
+            Item::combo(OUTPUT_NAME, FIELD_X, row(2), FIELD_W, &screens, screens.len().clamp(1, 8)),
             label("wr_state_label", row(3), &tr!("ruledlg-state")),
             Item::combo(STATE, FIELD_X, row(3), FIELD_W, &states, states.len()),
-            tick(
-                DESKTOP,
-                row(4),
-                &tr!("ruledlg-desktop"),
-                r.desktop.is_some(),
-            ),
-            spin(
-                DESKTOP_N,
-                FIELD_X,
-                row(4),
-                r.desktop.unwrap_or(1),
-                (1, DESKTOPS_MAX as i32),
-            ),
+            tick(DESKTOP, row(4), &tr!("ruledlg-desktop"), r.desktop.is_some()),
+            spin(DESKTOP_N, FIELD_X, row(4), r.desktop.unwrap_or(1), (1, DESKTOPS_MAX as i32)),
             Item::check(ON_TOP, GX, row(5) + 3, &tr!("ruledlg-always-on-top"))
                 .checked(r.always_on_top == Some(true)),
             Item::check(STICKY, GX, row(6) + 3, &tr!("ruledlg-on-every-desktop"))
@@ -223,12 +183,7 @@ impl RuleDialog {
         let cancel_x = W - MARGIN - BUTTON_W;
         items.push(Item::button(
             OK,
-            Rect::new(
-                cancel_x - BUTTON_GAP - BUTTON_W,
-                BUTTON_Y,
-                BUTTON_W,
-                BUTTON_H,
-            ),
+            Rect::new(cancel_x - BUTTON_GAP - BUTTON_W, BUTTON_Y, BUTTON_W, BUTTON_H),
             &tr!("ruledlg-ok"),
             true,
             true,
@@ -246,13 +201,7 @@ impl RuleDialog {
         form.set_enabled(OUTPUT, !outputs.is_empty());
         form.set_focus(Some(0));
         form.focus_id(APP_ID);
-        let mut d = RuleDialog {
-            form,
-            title,
-            was: r,
-            windows: Vec::new(),
-            outputs,
-        };
+        let mut d = RuleDialog { form, title, was: r, windows: Vec::new(), outputs };
         d.offer_windows(Vec::new());
         d
     }
@@ -281,10 +230,7 @@ impl RuleDialog {
         match ev {
             form::Event::Changed(WINDOWS) => {
                 let pick = self.form.combo_selected(WINDOWS).unwrap_or(0);
-                if let Some(id) = pick
-                    .checked_sub(1)
-                    .and_then(|i| self.windows.get(i))
-                    .cloned()
+                if let Some(id) = pick.checked_sub(1).and_then(|i| self.windows.get(i)).cloned()
                     && let Some(Control::Edit { edit, first, .. }) =
                         self.form.item_mut(APP_ID).map(|i| &mut i.control)
                 {
@@ -405,19 +351,12 @@ mod tests {
         assert_eq!(d.event(form::Event::Default), Outcome::None);
         assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::None);
         type_into(&mut d, APP_ID, "   ");
-        assert_eq!(
-            d.event(form::Event::Default),
-            Outcome::None,
-            "blanks are empty"
-        );
+        assert_eq!(d.event(form::Event::Default), Outcome::None, "blanks are empty");
         type_into(&mut d, APP_ID, " foot ");
         assert!(lit(&d, OK));
         assert_eq!(
             d.event(form::Event::Default),
-            Outcome::Accept(Rule {
-                app_id: "foot".into(),
-                ..Rule::default()
-            })
+            Outcome::Accept(Rule { app_id: "foot".into(), ..Rule::default() })
         );
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);
     }
@@ -429,16 +368,9 @@ mod tests {
         assert_eq!(d.value(), full());
         let plain = Rule {
             always_on_top: Some(false),
-            ..Rule {
-                app_id: "kitty".into(),
-                ..Rule::default()
-            }
+            ..Rule { app_id: "kitty".into(), ..Rule::default() }
         };
-        assert_eq!(
-            RuleDialog::new(Some(&plain), Vec::new()).value(),
-            plain,
-            "a false stays false"
-        );
+        assert_eq!(RuleDialog::new(Some(&plain), Vec::new()).value(), plain, "a false stays false");
     }
 
     #[test]
@@ -468,23 +400,13 @@ mod tests {
         let menu = Rule {
             size: Some([800, 600]),
             from_menu: true,
-            ..Rule {
-                app_id: "firefox".into(),
-                ..Rule::default()
-            }
+            ..Rule { app_id: "firefox".into(), ..Rule::default() }
         };
         let mut d = RuleDialog::new(Some(&menu), Vec::new());
         assert_eq!(d.value(), menu, "OK on it as it was keeps it the menu's");
         d.form.set_check(DESKTOP, true);
         d.event(form::Event::Changed(DESKTOP));
-        assert_eq!(
-            d.value(),
-            Rule {
-                desktop: Some(1),
-                from_menu: false,
-                ..menu
-            }
-        );
+        assert_eq!(d.value(), Rule { desktop: Some(1), from_menu: false, ..menu });
     }
 
     #[test]
@@ -505,10 +427,7 @@ mod tests {
         let d = RuleDialog::new(Some(&full()), running());
         assert_eq!(screens(&d), ["DP-1", "HDMI-A-1"]);
         assert_eq!(d.value(), full());
-        let gone = Rule {
-            output: Some("eDP-1".into()),
-            ..full()
-        };
+        let gone = Rule { output: Some("eDP-1".into()), ..full() };
         let d = RuleDialog::new(Some(&gone), running());
         assert_eq!(screens(&d), ["DP-1", "HDMI-A-1", "eDP-1"]);
         assert_eq!(d.value(), gone, "an output not running stays picked");
@@ -543,12 +462,7 @@ mod tests {
         let twins = [test_head("DP-1"), test_head("DP-2")];
         assert_eq!(
             screens(&twins),
-            [
-                "DP-1",
-                "Dell Inc.|DELL U2412M||DP-1",
-                "DP-2",
-                "Dell Inc.|DELL U2412M||DP-2"
-            ]
+            ["DP-1", "Dell Inc.|DELL U2412M||DP-1", "DP-2", "Dell Inc.|DELL U2412M||DP-2"]
         );
 
         let mut d = RuleDialog::new(None, screens(&heads));
@@ -556,36 +470,20 @@ mod tests {
             Some(Control::Combo(c)) => c.items.iter().map(|i| i.text.clone()).collect::<Vec<_>>(),
             _ => panic!("Screen is a combo"),
         };
-        assert_eq!(
-            shown,
-            ["DP-1", "Dell Inc. DELL U2412M (ABC)", "eDP-1", "HDMI-A-1"]
-        );
+        assert_eq!(shown, ["DP-1", "Dell Inc. DELL U2412M (ABC)", "eDP-1", "HDMI-A-1"]);
         d.form.set_check(OUTPUT, true);
         d.form.set_combo(OUTPUT_NAME, 1);
         type_into(&mut d, APP_ID, "foot");
-        assert_eq!(
-            d.value().output.as_deref(),
-            Some("Dell Inc.|DELL U2412M|ABC")
-        );
-        let menu = Rule {
-            output: Some("Dell Inc.|DELL U2412M|ABC".into()),
-            ..full()
-        };
+        assert_eq!(d.value().output.as_deref(), Some("Dell Inc.|DELL U2412M|ABC"));
+        let menu = Rule { output: Some("Dell Inc.|DELL U2412M|ABC".into()), ..full() };
         let d = RuleDialog::new(Some(&menu), screens(&heads));
         assert_eq!(d.form.combo_selected(OUTPUT_NAME), Some(1));
-        assert_eq!(
-            d.value(),
-            menu,
-            "an Always Open Here rule stays on its monitor"
-        );
+        assert_eq!(d.value(), menu, "an Always Open Here rule stays on its monitor");
     }
 
     #[test]
     fn a_title_keeps_its_spaces() {
-        let spaced = Rule {
-            title: Some("*build* ".into()),
-            ..full()
-        };
+        let spaced = Rule { title: Some("*build* ".into()), ..full() };
         assert_eq!(RuleDialog::new(Some(&spaced), Vec::new()).value(), spaced);
     }
 

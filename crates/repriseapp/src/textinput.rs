@@ -17,11 +17,7 @@ pub(crate) struct TextInput {
 
 impl TextInput {
     pub fn new(ti: ZwpTextInputV3) -> TextInput {
-        TextInput {
-            ti,
-            entered: None,
-            client: ImeClient::default(),
-        }
+        TextInput { ti, entered: None, client: ImeClient::default() }
     }
 
     pub fn preedit(&self) -> Option<&Preedit> {
@@ -46,16 +42,12 @@ impl TextInput {
             Request::Enable => self.ti.enable(),
             Request::Disable => self.ti.disable(),
             Request::Surrounding(s) => {
-                self.ti
-                    .set_surrounding_text(s.text, s.cursor as i32, s.anchor as i32);
+                self.ti.set_surrounding_text(s.text, s.cursor as i32, s.anchor as i32);
             }
             Request::CausedElsewhere => self.ti.set_text_change_cause(ChangeCause::Other),
             Request::ContentType { secret, multiline } => {
                 let (hint, purpose) = if secret {
-                    (
-                        ContentHint::SensitiveData | ContentHint::HiddenText,
-                        ContentPurpose::Password,
-                    )
+                    (ContentHint::SensitiveData | ContentHint::HiddenText, ContentPurpose::Password)
                 } else if multiline {
                     (ContentHint::Multiline, ContentPurpose::Normal)
                 } else {

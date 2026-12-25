@@ -228,10 +228,9 @@ impl std::fmt::Display for Failure {
 impl Failure {
     fn balloon(&self, who: &str) -> (String, String) {
         match self {
-            Failure::NoProgram => (
-                tr!("email-no-program"),
-                tr!("email-no-program-body", who = who),
-            ),
+            Failure::NoProgram => {
+                (tr!("email-no-program"), tr!("email-no-program-body", who = who))
+            }
             Failure::CannotAttach(name) => (
                 tr!("email-not-opened"),
                 tr!("email-cannot-attach-body", who = who, name = name.as_str()),
@@ -239,11 +238,7 @@ impl Failure {
             Failure::Refused(e) => (tr!("email-not-opened"), e.to_string()),
             Failure::Start { name, error } => (
                 tr!("email-not-opened"),
-                tr!(
-                    "email-start-failed",
-                    name = name.as_str(),
-                    error = error.to_string()
-                ),
+                tr!("email-start-failed", name = name.as_str(), error = error.to_string()),
             ),
         }
     }
@@ -258,10 +253,8 @@ fn compose(mail: &Mail, token: Option<&str>) -> Result<String, Failure> {
     let (argv, as_uri) = compose_argv(entry, mail, &terminal)?;
     if let Some(bus) = reprisefs::apps::bus_start(entry, &as_uri, &terminal) {
         use reprisebus::application::{Outcome, activate_blocking};
-        let handoff = reprisebus::instance::Handoff {
-            token: token.map(str::to_string),
-            by_key: false,
-        };
+        let handoff =
+            reprisebus::instance::Handoff { token: token.map(str::to_string), by_key: false };
         if activate_blocking(&bus.name, &bus.uris, &handoff) == Outcome::Handed {
             return Ok(entry.name.clone());
         }
@@ -273,10 +266,7 @@ fn compose(mail: &Mail, token: Option<&str>) -> Result<String, Failure> {
         }
         r => r,
     };
-    started.map_err(|error| Failure::Start {
-        name: entry.name.clone(),
-        error,
-    })?;
+    started.map_err(|error| Failure::Start { name: entry.name.clone(), error })?;
     Ok(entry.name.clone())
 }
 
@@ -309,8 +299,7 @@ pub(crate) fn start(argv: &[OsString], app: &AppId, token: Option<&str>) -> std:
     let mut c = std::process::Command::new(program);
     c.args(args).stdin(std::process::Stdio::null());
     if let Some(t) = token {
-        c.env("XDG_ACTIVATION_TOKEN", t)
-            .env("DESKTOP_STARTUP_ID", t);
+        c.env("XDG_ACTIVATION_TOKEN", t).env("DESKTOP_STARTUP_ID", t);
     }
     reprisefs::scope::hold(&mut c, app)?;
     let mut child = c.spawn()?;
@@ -358,12 +347,8 @@ fn compose_fields(m: &Mail) -> String {
 /// RFC 6068's `mailto:` with each attachment's path in an `attach=`.
 fn mailto(m: &Mail) -> String {
     use std::os::unix::ffi::OsStrExt;
-    let list = |l: &[String]| {
-        (l.iter())
-            .map(|a| encode(a.as_bytes()))
-            .collect::<Vec<_>>()
-            .join(",")
-    };
+    let list =
+        |l: &[String]| (l.iter()).map(|a| encode(a.as_bytes())).collect::<Vec<_>>().join(",");
     let mut query: Vec<String> = Vec::new();
     for (k, v) in [("cc", list(&m.cc)), ("bcc", list(&m.bcc))] {
         if !v.is_empty() {
@@ -424,9 +409,7 @@ mod tests {
     }
 
     fn options<'a>(pairs: &[(&str, Variant<'a>)]) -> HashMap<String, Variant<'a>> {
-        (pairs.iter())
-            .map(|(k, v)| (k.to_string(), v.try_clone().unwrap()))
-            .collect()
+        (pairs.iter()).map(|(k, v)| (k.to_string(), v.try_clone().unwrap())).collect()
     }
 
     fn strings(v: &[&str]) -> Variant<'static> {
@@ -452,10 +435,7 @@ mod tests {
             ("cc", strings(&["cy@example.org"])),
             ("subject", Variant::from("Q3, \"final\"")),
             ("body", Variant::from("Hi,\nit's attached.")),
-            (
-                "attachments",
-                strings(&["file:///run/user/1000/doc/3f2a/q3%2C%20final.pdf"]),
-            ),
+            ("attachments", strings(&["file:///run/user/1000/doc/3f2a/q3%2C%20final.pdf"])),
         ]);
         assert_eq!(Mail::from_options(&o), Ok(report()));
         let path = options(&[("attachments", strings(&["/home/u/a b.pdf"]))]);
@@ -525,10 +505,7 @@ mod tests {
 
     #[test]
     fn xdg_email_gets_every_address_behind_a_flag() {
-        let argv = xdg_email_argv(&Mail {
-            to: vec!["-x@y.org".into()],
-            ..report()
-        });
+        let argv = xdg_email_argv(&Mail { to: vec!["-x@y.org".into()], ..report() });
         assert_eq!(
             argv,
             [
@@ -557,10 +534,7 @@ mod tests {
         };
         let flatpak =
             "/usr/bin/flatpak run --command=thunderbird org.mozilla.Thunderbird @@u %u @@";
-        assert_eq!(
-            client_of(&entry("thunderbird.desktop", "thunderbird %u")),
-            Client::Thunderbird
-        );
+        assert_eq!(client_of(&entry("thunderbird.desktop", "thunderbird %u")), Client::Thunderbird);
         assert_eq!(
             client_of(&entry("org.mozilla.Thunderbird.desktop", flatpak)),
             Client::Thunderbird
@@ -569,10 +543,7 @@ mod tests {
             client_of(&entry("org.gnome.Evolution.desktop", "evolution %U")),
             Client::Evolution
         );
-        assert_eq!(
-            client_of(&entry("org.gnome.Geary.desktop", "geary %U")),
-            Client::Other
-        );
+        assert_eq!(client_of(&entry("org.gnome.Geary.desktop", "geary %U")), Client::Other);
     }
 
     #[test]
@@ -601,10 +572,7 @@ mod tests {
             ),
             "a mail with an attachment is refused"
         );
-        let bare = Mail {
-            attachments: Vec::new(),
-            ..report()
-        };
+        let bare = Mail { attachments: Vec::new(), ..report() };
         assert!(compose_argv(&entry, &bare, "foot").is_ok());
     }
 

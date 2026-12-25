@@ -56,11 +56,7 @@ pub struct Shell {
 /// Add a printer, then the selected printer's tasks as the task pane lists them, less those
 /// Organize holds.
 fn commands(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool, Option<Act>)> {
-    let mut c = vec![(
-        tr!("folder-cmd-add"),
-        s.running,
-        Some(Act::Out(Outcome::Add)),
-    )];
+    let mut c = vec![(tr!("folder-cmd-add"), s.running, Some(Act::Out(Outcome::Add)))];
     let Some(p) = p else {
         return c;
     };
@@ -95,11 +91,7 @@ fn organize(name: Option<&str>, prompts: cups::Prompts) -> Vec<(MenuItem, Option
 fn facts(p: Option<&Printer>, s: &Snapshot, shown: usize, icon: Option<&Canvas>) -> Facts {
     let icon = icon.cloned();
     if !s.running {
-        return Facts {
-            icon,
-            title: tr!("folder-cups-not-running"),
-            ..Facts::default()
-        };
+        return Facts { icon, title: tr!("folder-cups-not-running"), ..Facts::default() };
     }
     let Some(p) = p else {
         return Facts {
@@ -124,12 +116,7 @@ fn facts(p: Option<&Printer>, s: &Snapshot, shown: usize, icon: Option<&Canvas>)
     if !p.location.is_empty() {
         rows.push((tr!("folder-fact-location"), p.location.clone()));
     }
-    Facts {
-        icon,
-        title: p.name.clone(),
-        subtitle,
-        rows,
-    }
+    Facts { icon, title: p.name.clone(), subtitle, rows }
 }
 
 fn scanner_pane_facts(d: &Device, label: String, icon: Option<&Canvas>) -> Facts {
@@ -144,12 +131,7 @@ fn scanner_pane_facts(d: &Device, label: String, icon: Option<&Canvas>) -> Facts
             Some((name, value.to_string()))
         })
         .collect();
-    Facts {
-        icon: icon.cloned(),
-        title: label,
-        subtitle: d.kind.trim().to_string(),
-        rows,
-    }
+    Facts { icon: icon.cloned(), title: label, subtitle: d.kind.trim().to_string(), rows }
 }
 
 impl Folder {
@@ -164,18 +146,8 @@ impl Folder {
         let command = Rect::new(0, top, w, cmdbar::height(&ctx.theme));
         let dh = detailspane::height(cm.text).min((h - command.bottom()).max(0));
         let details = Rect::new(0, h - dh, w, dh);
-        let list = Rect::new(
-            0,
-            command.bottom(),
-            w,
-            (details.y - command.bottom()).max(1),
-        );
-        Some(ShellLayout {
-            nav,
-            command,
-            list,
-            details,
-        })
+        let list = Rect::new(0, command.bottom(), w, (details.y - command.bottom()).max(1));
+        Some(ShellLayout { nav, command, list, details })
     }
 
     fn cmdbar_layout(&self, r: Rect, ctx: &Ctx) -> reprisekit::controls::commandbar::Layout {
@@ -275,9 +247,7 @@ impl Folder {
             }
             cmdbar::Out::Menu(..) => Outcome::None,
             cmdbar::Out::More(under) => {
-                let l = self
-                    .shell_layout(ctx)
-                    .map(|sl| self.cmdbar_layout(sl.command, ctx));
+                let l = self.shell_layout(ctx).map(|sl| self.cmdbar_layout(sl.command, ctx));
                 let Some(l) = l else {
                     return Outcome::None;
                 };
@@ -483,11 +453,7 @@ impl Folder {
     /// Ctrl+V or middle press asked for.
     pub fn paste(&mut self, text: &str, s: &Snapshot) -> Outcome {
         if let Some(changed) = self.list.rename_paste(text, &[]) {
-            return if changed {
-                Outcome::Redraw
-            } else {
-                Outcome::None
-            };
+            return if changed { Outcome::Redraw } else { Outcome::None };
         }
         match self.shell.nav.paste(text) {
             Some(nav::Out::Search) => {
@@ -530,10 +496,7 @@ impl Folder {
             let name = keep_scanner?;
             Some(printers + self.shown_scanners.iter().position(|d| d.name == name)?)
         });
-        let icon = self
-            .scanner_icon
-            .as_ref()
-            .map(|i| std::rc::Rc::new(i.clone()));
+        let icon = self.scanner_icon.as_ref().map(|i| std::rc::Rc::new(i.clone()));
         let scanner_rows: Vec<listview::Row> = (self.shown_scanners.iter())
             .map(|d| listview::Row {
                 icon: icon.clone(),
@@ -572,12 +535,8 @@ impl Folder {
         let (pad, line_h) = (u.len(DOWN_PAD), u.len(DOWN_LINE_H));
         let w = (body.width - 2 * pad).max(1);
         let wrap = |t: String, bold| reprisekit::text::wrap_bold(&ctx.text, &t, w, px, bold);
-        let head = wrap(tr!("folder-cups-not-running"), true)
-            .into_iter()
-            .map(|l| (l, true));
-        let tail = wrap(tr!("folder-cups-install"), false)
-            .into_iter()
-            .map(|l| (l, false));
+        let head = wrap(tr!("folder-cups-not-running"), true).into_iter().map(|l| (l, true));
+        let tail = wrap(tr!("folder-cups-install"), false).into_iter().map(|l| (l, false));
         let lines: Vec<(Cut, bool)> = head.collect();
         let gap = lines.len() + 1;
         (lines.into_iter().enumerate())
@@ -591,10 +550,7 @@ impl Folder {
 
     pub(super) fn draw_shell(&self, c: &mut Canvas, sl: &ShellLayout, ctx: &Ctx) {
         let px = ctx.theme.fonts.size_px;
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         let cs = &ctx.theme.colors;
         c.fill_rect(c.bounds(), cs.window);
         self.list.draw(c, sl.list, ctx);

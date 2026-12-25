@@ -60,32 +60,15 @@ async fn send_with(
     hints: HashMap<&'static str, Variant<'static>>,
 ) -> zbus::Result<u32> {
     let actions: Vec<&str> = b.actions.iter().flat_map(|(k, l)| [*k, *l]).collect();
-    let body = (
-        b.app,
-        0u32,
-        b.icon,
-        b.summary,
-        escape(b.body),
-        actions,
-        hints,
-        -1i32,
-    );
-    let reply = conn
-        .call_method(Some(NAME), PATH, Some(NAME), "Notify", &body)
-        .await?;
+    let body = (b.app, 0u32, b.icon, b.summary, escape(b.body), actions, hints, -1i32);
+    let reply = conn.call_method(Some(NAME), PATH, Some(NAME), "Notify", &body).await?;
     reply.body().deserialize::<u32>()
 }
 
 /// [`send`] for a one-off without actions; blocks for at most [`crate::METHOD_TIMEOUT`].
 pub fn notify(app: &str, icon: &str, summary: &str, body: &str) -> zbus::Result<()> {
     let conn = crate::session()?;
-    let b = Balloon {
-        app,
-        icon,
-        summary,
-        body,
-        actions: &[],
-    };
+    let b = Balloon { app, icon, summary, body, actions: &[] };
     crate::wait(send(&conn, &b))?;
     Ok(())
 }
@@ -104,13 +87,7 @@ async fn send_urgent(
     summary: &str,
     body: &str,
 ) -> zbus::Result<u32> {
-    let b = Balloon {
-        app,
-        icon,
-        summary,
-        body,
-        actions: &[],
-    };
+    let b = Balloon { app, icon, summary, body, actions: &[] };
     send_with(conn, &b, HashMap::from([("urgency", Variant::U8(2))])).await
 }
 
@@ -212,9 +189,7 @@ pub fn follow(b: &Balloon<'_>, mut pressed: impl FnMut(&str, Option<String>)) ->
 
 /// `s` as a body reads it literally: the spec lets a daemon read a markup subset.
 fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 #[cfg(test)]
@@ -249,10 +224,7 @@ mod tests {
     #[test]
     fn a_tray_balloons_hints_carry_its_desktop_entry_art_and_flags() {
         let plain = tray_hints("reprise-printers", None, false, false);
-        assert_eq!(
-            plain,
-            HashMap::from([("desktop-entry", Variant::from("reprise-printers"))])
-        );
+        assert_eq!(plain, HashMap::from([("desktop-entry", Variant::from("reprise-printers"))]));
         let full = tray_hints("reprise-printers", Some("printer+error".into()), true, true);
         assert_eq!(full.get(ART_HINT), Some(&Variant::from("printer+error")));
         assert_eq!(full.get("resident"), Some(&Variant::from(true)));
@@ -283,18 +255,9 @@ mod tests {
             let emitter = zbus::object_server::SignalEmitter::new(&server, PATH)
                 .unwrap()
                 .set_destination(zbus::names::BusName::try_from(to).unwrap());
-            emitter
-                .emit(NAME, "ActionInvoked", &(41u32, "connect"))
-                .await
-                .unwrap();
-            emitter
-                .emit(NAME, "NotificationClosed", &(41u32, 2u32))
-                .await
-                .unwrap();
-            let invoked = Event::Invoked {
-                id: 41,
-                key: "connect".into(),
-            };
+            emitter.emit(NAME, "ActionInvoked", &(41u32, "connect")).await.unwrap();
+            emitter.emit(NAME, "NotificationClosed", &(41u32, 2u32)).await.unwrap();
+            let invoked = Event::Invoked { id: 41, key: "connect".into() };
             assert_eq!(events.next().await, Some(invoked));
             assert_eq!(events.next().await, Some(Event::Closed(41)));
         });

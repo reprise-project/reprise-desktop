@@ -17,19 +17,10 @@ const M: i32 = 8;
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), interfaces::classic()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(reprisekit::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])),
     ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -37,18 +28,11 @@ fn looks() -> Vec<(String, Theme)> {
 }
 
 fn yours(reader: Reader) -> Facts {
-    Facts {
-        reader,
-        yours: true,
-        busy: false,
-    }
+    Facts { reader, yours: true, busy: false }
 }
 
 fn found(fingers: &[Finger]) -> Reader {
-    Reader::Found {
-        name: "Synaptics Sensors".into(),
-        fingers: fingers.to_vec(),
-    }
+    Reader::Found { name: "Synaptics Sensors".into(), fingers: fingers.to_vec() }
 }
 
 /// Each page state and dialog step as a form at `(M, M)`, with the canvas it draws on.
@@ -58,10 +42,7 @@ fn forms() -> Vec<(Form, (i32, i32))> {
         yours(Reader::NoReader),
         yours(found(&[])),
         yours(found(&[Finger::LeftThumb, Finger::RightIndex])),
-        Facts {
-            yours: false,
-            ..yours(found(&[Finger::RightIndex]))
-        },
+        Facts { yours: false, ..yours(found(&[Finger::RightIndex])) },
     ];
     let mut out: Vec<(Form, (i32, i32))> = pages
         .iter()

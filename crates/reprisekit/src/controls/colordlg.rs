@@ -93,11 +93,7 @@ pub fn hsl_of(c: Color) -> Hsl {
     let (sum, span) = (max + min, max - min);
     let l = (sum * HLS_MAX + RGB_MAX) / (2 * RGB_MAX);
     if span == 0 {
-        return Hsl {
-            h: GREY_HUE,
-            s: 0,
-            l,
-        };
+        return Hsl { h: GREY_HUE, s: 0, l };
     }
     let s = if l <= HLS_MAX / 2 {
         (span * HLS_MAX + sum / 2) / sum
@@ -114,11 +110,7 @@ pub fn hsl_of(c: Color) -> Hsl {
     } else {
         2 * HLS_MAX / 3 + dg - dr
     };
-    Hsl {
-        h: h.rem_euclid(HLS_MAX),
-        s,
-        l,
-    }
+    Hsl { h: h.rem_euclid(HLS_MAX), s, l }
 }
 
 /// Each channel is rounded to the nearest.
@@ -162,11 +154,7 @@ fn channel(lo: i32, hi: i32, hue: i32) -> i32 {
 pub fn rgb_at(h: f64, s: f64, l: f64) -> Color {
     let max = f64::from(HLS_MAX);
     let (s, l) = ((s / max).clamp(0.0, 1.0), (l / max).clamp(0.0, 1.0));
-    let hi = if l <= 0.5 {
-        l * (1.0 + s)
-    } else {
-        l + s - l * s
-    };
+    let hi = if l <= 0.5 { l * (1.0 + s) } else { l + s - l * s };
     let lo = 2.0 * l - hi;
     let ch = |hue: f64| {
         let t = (hue / max).rem_euclid(1.0) * 6.0;
@@ -247,19 +235,10 @@ pub struct ColorDlg {
 impl ColorDlg {
     /// Picks `color`'s well if it has one.
     pub fn new(color: Color, custom: [Color; CUSTOM]) -> ColorDlg {
-        let picked = BASIC
-            .iter()
-            .position(|&c| c == color)
-            .map(|i| Well {
-                grid: Grid::Basic,
-                i,
-            })
-            .or_else(|| {
-                custom.iter().position(|&c| c == color).map(|i| Well {
-                    grid: Grid::Custom,
-                    i,
-                })
-            });
+        let picked =
+            BASIC.iter().position(|&c| c == color).map(|i| Well { grid: Grid::Basic, i }).or_else(
+                || custom.iter().position(|&c| c == color).map(|i| Well { grid: Grid::Custom, i }),
+            );
         let mut cursor = [0; 2];
         if let Some(w) = picked {
             cursor[w.grid.index()] = w.i;
@@ -365,10 +344,7 @@ impl ColorDlg {
     /// The picked custom well takes the colour, else the next one in turn, which becomes the pick.
     pub fn add_custom(&mut self) {
         let i = match self.picked {
-            Some(Well {
-                grid: Grid::Custom,
-                i,
-            }) => i,
+            Some(Well { grid: Grid::Custom, i }) => i,
             _ => {
                 let i = self.next_custom;
                 self.next_custom = (i + 1) % CUSTOM;
@@ -376,10 +352,7 @@ impl ColorDlg {
             }
         };
         self.custom[i] = self.color;
-        self.picked = Some(Well {
-            grid: Grid::Custom,
-            i,
-        });
+        self.picked = Some(Well { grid: Grid::Custom, i });
         self.cursor[Grid::Custom.index()] = i;
     }
 
@@ -498,11 +471,7 @@ impl ColorDlg {
             form::Event::Changed(id) => {
                 let v = |id| spin_value(f, id).unwrap_or(0);
                 let changed = match id {
-                    HUE | SAT | LUM => self.set_hsl(Hsl {
-                        h: v(HUE),
-                        s: v(SAT),
-                        l: v(LUM),
-                    }),
+                    HUE | SAT | LUM => self.set_hsl(Hsl { h: v(HUE), s: v(SAT), l: v(LUM) }),
                     RED | GREEN | BLUE => {
                         let ch = |id| v(id).clamp(0, RGB_MAX) as u8;
                         self.set_rgb(Color::rgb(ch(RED), ch(GREEN), ch(BLUE)))

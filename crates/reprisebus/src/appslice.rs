@@ -59,9 +59,7 @@ pub fn own_slice() -> PathBuf {
 /// or outside the user's tree) of the one logind starts for `uid`, which may come only later.
 pub fn user_slice(cgroup: &str, uid: u32, root: &Path) -> PathBuf {
     app_slice(cgroup, root).unwrap_or_else(|| {
-        root.join(format!(
-            "user.slice/user-{uid}.slice/user@{uid}.service/app.slice"
-        ))
+        root.join(format!("user.slice/user-{uid}.slice/user@{uid}.service/app.slice"))
     })
 }
 
@@ -71,10 +69,7 @@ mod tests {
 
     #[test]
     fn a_scope_unit_names_its_app() {
-        assert_eq!(
-            app_of("app-reprise-org.kde.ark-1ax2x3.scope").as_deref(),
-            Some("org.kde.ark")
-        );
+        assert_eq!(app_of("app-reprise-org.kde.ark-1ax2x3.scope").as_deref(), Some("org.kde.ark"));
         assert_eq!(
             app_of("app-reprise-reprise\\x2dnotepad-1ax2x3.scope").as_deref(),
             Some("reprise-notepad")
@@ -103,26 +98,20 @@ mod tests {
                 "/sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/app.slice"
             ))
         );
-        assert_eq!(
-            app_slice("0::/system.slice/sshd.service\n", Path::new("/")),
-            None
-        );
+        assert_eq!(app_slice("0::/system.slice/sshd.service\n", Path::new("/")), None);
     }
 
     #[test]
     fn a_process_outside_the_user_manager_reads_its_users_app_slice() {
         let root = tempfile::tempdir().unwrap();
-        let slice = root
-            .path()
-            .join("user.slice/user-1000.slice/user@1000.service/app.slice");
+        let slice = root.path().join("user.slice/user-1000.slice/user@1000.service/app.slice");
         std::fs::create_dir_all(&slice).unwrap();
         let session = "0::/user.slice/user-1000.slice/session-55.scope\n";
         assert_eq!(user_slice(session, 1000, root.path()), slice);
         assert_eq!(user_slice("", 1000, root.path()), slice, "no cgroup read");
         assert_eq!(
             user_slice(session, 1001, root.path()),
-            root.path()
-                .join("user.slice/user-1001.slice/user@1001.service/app.slice"),
+            root.path().join("user.slice/user-1001.slice/user@1001.service/app.slice"),
             "a manager that starts with a later login"
         );
         let own =
@@ -157,10 +146,7 @@ mod tests {
             apps,
             [
                 plain("com.github.tchx84.Flatseal"),
-                (
-                    "gnome-characters_gnome-characters".into(),
-                    Some("gnome-characters".into())
-                ),
+                ("gnome-characters_gnome-characters".into(), Some("gnome-characters".into())),
                 plain("xfce4-terminal"),
             ],
             "nothing is in org.kde.ark's scope"

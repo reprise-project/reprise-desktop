@@ -16,60 +16,32 @@ pub fn to_logical(p: (u16, u16), stream: (u32, u32), region: Region) -> (f64, f6
         let p = f64::from(u32::from(p).min(pixels.saturating_sub(1)));
         f64::from(origin) + p * f64::from(logical) / f64::from(pixels.max(1))
     };
-    (
-        axis(p.0, stream.0, region.x, region.width),
-        axis(p.1, stream.1, region.y, region.height),
-    )
+    (axis(p.0, stream.0, region.x, region.width), axis(p.1, stream.1, region.y, region.height))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const RIGHT_OF_A_LAPTOP: Region = Region {
-        x: 1920,
-        y: 0,
-        width: 1920,
-        height: 1080,
-    };
+    const RIGHT_OF_A_LAPTOP: Region = Region { x: 1920, y: 0, width: 1920, height: 1080 };
 
     #[test]
     fn a_scale_2_output_maps_to_logical() {
-        assert_eq!(
-            to_logical((1000, 500), (3840, 2160), RIGHT_OF_A_LAPTOP),
-            (2420.0, 250.0)
-        );
+        assert_eq!(to_logical((1000, 500), (3840, 2160), RIGHT_OF_A_LAPTOP), (2420.0, 250.0));
     }
 
     #[test]
     fn the_far_corner_stays_inside() {
         let (x, y) = to_logical((3839, 2159), (3840, 2160), RIGHT_OF_A_LAPTOP);
-        assert!(
-            x < 3840.0 && y < 1080.0,
-            "({x}, {y}) is inside (3840, 1080)"
-        );
+        assert!(x < 3840.0 && y < 1080.0, "({x}, {y}) is inside (3840, 1080)");
         let (x, y) = to_logical((5000, 3000), (3840, 2160), RIGHT_OF_A_LAPTOP);
-        assert!(
-            x < 3840.0 && y < 1080.0,
-            "({x}, {y}) past the edge clamps inside"
-        );
+        assert!(x < 3840.0 && y < 1080.0, "({x}, {y}) past the edge clamps inside");
     }
 
     #[test]
     fn a_size_change_maps_with_the_new_size() {
-        let region = Region {
-            x: 0,
-            y: 0,
-            width: 1920,
-            height: 1080,
-        };
-        assert_eq!(
-            to_logical((1000, 500), (1920, 1080), region),
-            (1000.0, 500.0)
-        );
-        assert_eq!(
-            to_logical((1000, 500), (3840, 2160), region),
-            (500.0, 250.0)
-        );
+        let region = Region { x: 0, y: 0, width: 1920, height: 1080 };
+        assert_eq!(to_logical((1000, 500), (1920, 1080), region), (1000.0, 500.0));
+        assert_eq!(to_logical((1000, 500), (3840, 2160), region), (500.0, 250.0));
     }
 }

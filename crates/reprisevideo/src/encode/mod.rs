@@ -99,12 +99,9 @@ pub fn reads(backend: Option<Backend>, frame: &Frame) -> bool {
     match (&frame.buffer, backend.and_then(Backend::gpu)) {
         (FrameBuffer::Shm { .. }, gpu) => gpu.is_none(),
         (FrameBuffer::Dmabuf { modifier, .. }, None) => *modifier == DRM_FORMAT_MOD_LINEAR,
-        (
-            FrameBuffer::Dmabuf {
-                modifier, planes, ..
-            },
-            Some(Gpu::Vaapi),
-        ) if *modifier == DRM_FORMAT_MOD_LINEAR => {
+        (FrameBuffer::Dmabuf { modifier, planes, .. }, Some(Gpu::Vaapi))
+            if *modifier == DRM_FORMAT_MOD_LINEAR =>
+        {
             (planes.iter()).all(|p| p.stride.is_multiple_of(split::PITCH_ALIGN))
         }
         (FrameBuffer::Dmabuf { .. }, Some(_)) => true,
@@ -130,19 +127,13 @@ mod tests {
         const Y_TILED: u64 = 0x0100_0000_0000_0002;
         let mut tiled = Frame::detached(Vec::new(), (4, 2), Vec::new());
         tiled.buffer = FrameBuffer::Dmabuf {
-            objects: vec![std::sync::Arc::new(
-                std::fs::File::open("/dev/null").unwrap().into(),
-            )],
+            objects: vec![std::sync::Arc::new(std::fs::File::open("/dev/null").unwrap().into())],
             fourcc: crate::stream::XRGB8888,
             modifier: Y_TILED,
             planes: Vec::new(),
         };
         let vulkan = Some(Backend::Vulkan);
-        assert!(reads_offered(
-            vulkan,
-            &[DRM_FORMAT_MOD_LINEAR, Y_TILED],
-            &tiled
-        ));
+        assert!(reads_offered(vulkan, &[DRM_FORMAT_MOD_LINEAR, Y_TILED], &tiled));
         assert!(!reads_offered(vulkan, &[DRM_FORMAT_MOD_LINEAR], &tiled));
         let shm = Frame::detached(vec![0; 4 * 2 * 4], (4, 2), Vec::new());
         assert!(reads_offered(Some(Backend::Software), &[], &shm));
@@ -191,10 +182,7 @@ mod tests {
         );
         assert_eq!(
             cut(Gpu::Vulkan, (101, 51), (1061, 591), (960, 540)),
-            format!(
-                "{}:crop_x=101:crop_y=51:crop_w=960:crop_h=540",
-                options(Gpu::Vulkan, half)
-            ),
+            format!("{}:crop_x=101:crop_y=51:crop_w=960:crop_h=540", options(Gpu::Vulkan, half)),
             "libplacebo is told the part, at its odd origin"
         );
         let swapped = |gpu: Gpu| {
@@ -203,9 +191,7 @@ mod tests {
         };
         let shader = (swapped(Gpu::Vulkan).strip_prefix(&format!(
             "{}:custom_shader_bin=",
-            options(Gpu::Vulkan, source)
-                .strip_prefix("libplacebo=")
-                .unwrap()
+            options(Gpu::Vulkan, source).strip_prefix("libplacebo=").unwrap()
         )))
         .map(|hex| {
             let byte = |i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap();
@@ -218,9 +204,7 @@ mod tests {
         );
         assert_eq!(
             swapped(Gpu::Vaapi),
-            options(Gpu::Vaapi, source)
-                .strip_prefix("scale_vaapi=")
-                .unwrap(),
+            options(Gpu::Vaapi, source).strip_prefix("scale_vaapi=").unwrap(),
             "VA-API reads the channels in order"
         );
         for pass in 0..split::PASSES {

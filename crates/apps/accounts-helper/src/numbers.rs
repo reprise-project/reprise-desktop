@@ -50,10 +50,7 @@ impl Numbers {
         };
         owned_alone(&file, owner).map_err(|e| self.told(&e))?;
         let mut text = String::new();
-        (&mut file)
-            .take(32)
-            .read_to_string(&mut text)
-            .map_err(told)?;
+        (&mut file).take(32).read_to_string(&mut text).map_err(told)?;
         text.strip_suffix('\n')
             .filter(|t| t.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|t| t.parse().ok())
@@ -61,9 +58,7 @@ impl Numbers {
             .map(Some)
             .ok_or_else(|| {
                 let (first, last) = (IDS.start(), IDS.end());
-                self.told(&format!(
-                    "not one line with a number from {first} to {last}"
-                ))
+                self.told(&format!("not one line with a number from {first} to {last}"))
             })
     }
 
@@ -78,12 +73,7 @@ impl Numbers {
         // SAFETY: `NEW` is NUL-terminated and `dir` open; a non-negative return is a new
         // descriptor we own.
         let mut file = unsafe {
-            let fd = cvt(libc::openat(
-                dir,
-                NEW.as_ptr(),
-                flags | libc::O_CLOEXEC,
-                0o600,
-            ))?;
+            let fd = cvt(libc::openat(dir, NEW.as_ptr(), flags | libc::O_CLOEXEC, 0o600))?;
             <File as std::os::fd::FromRawFd>::from_raw_fd(fd)
         };
         file.write_all(format!("{n}\n").as_bytes())?;
@@ -124,10 +114,7 @@ impl Numbers {
         loop {
             n += 1;
             if !IDS.contains(&n) {
-                return Err(format!(
-                    "every account number up to {} was given out",
-                    IDS.end()
-                ));
+                return Err(format!("every account number up to {} was given out", IDS.end()));
             }
             if free(n).map_err(|e| format!("id {n}: {}", why(&e)))? {
                 break;
@@ -149,11 +136,7 @@ fn highest_in(text: &str) -> u32 {
 
 fn owned_alone(file: &File, owner: u32) -> Result<(), String> {
     let m = file.metadata().map_err(|e| why(&e))?;
-    if m.uid() == owner && m.mode() & 0o077 == 0 {
-        Ok(())
-    } else {
-        Err("not root's alone".into())
-    }
+    if m.uid() == owner && m.mode() & 0o077 == 0 { Ok(()) } else { Err("not root's alone".into()) }
 }
 
 #[cfg(test)]
@@ -250,15 +233,7 @@ mod tests {
 
     #[test]
     fn a_kept_number_that_cannot_be_trusted_stops_the_run() {
-        for bad in [
-            "",
-            "1005",
-            "x\n",
-            "999\n",
-            "60000\n",
-            "1005\n1006\n",
-            "+1005\n",
-        ] {
+        for bad in ["", "1005", "x\n", "999\n", "60000\n", "1005\n1006\n", "+1005\n"] {
             let c = Computer::new(&[1000]);
             c.next().unwrap();
             std::fs::write(c.state(), bad).unwrap();

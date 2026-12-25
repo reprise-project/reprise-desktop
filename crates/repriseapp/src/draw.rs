@@ -36,10 +36,7 @@ impl Host {
             buffer_scale: self.output_scale,
             drawn: 0,
             layers: self.subcompositor.is_some(),
-            viewport: self
-                .viewporter
-                .as_ref()
-                .map(|v| v.get_viewport(surface, &self.qh, NoEvents)),
+            viewport: self.viewporter.as_ref().map(|v| v.get_viewport(surface, &self.qh, NoEvents)),
             fraction: self
                 .fractional
                 .as_ref()
@@ -89,12 +86,7 @@ impl Host {
         let targets = on.iter().map(|o| {
             let info = self.output_state.info(o)?;
             let order = order(info.subpixel);
-            Some(Target::client(
-                self.look.subpixel,
-                order,
-                turn(info.transform),
-                fractional,
-            ))
+            Some(Target::client(self.look.subpixel, order, turn(info.transform), fractional))
         });
         shared(targets, scale)
     }
@@ -138,9 +130,8 @@ impl Host {
         }
         s.blur = rects;
         let surface = s.window.wl_surface();
-        let effect = s
-            .glass
-            .get_or_insert_with(|| effects.get_background_effect(surface, qh, NoEvents));
+        let effect =
+            s.glass.get_or_insert_with(|| effects.get_background_effect(surface, qh, NoEvents));
         if s.blur.is_empty() {
             effect.set_blur_region(None);
             return true;
@@ -163,9 +154,7 @@ impl Host {
         let s = &self.slots[i];
         let (w, h) = s.size;
         if s.window.toplevel().is_none() {
-            let panel = (self.app.flyout())
-                .filter(|f| f.id == s.id)
-                .and_then(|f| f.panel);
+            let panel = (self.app.flyout()).filter(|f| f.id == s.id).and_then(|f| f.panel);
             return match (panel, self.ctx.flyout_backdrop()) {
                 (Some(p), reprisekit::flyout::Backdrop::Blurred) => {
                     ring(p, reprisekit::flyout::border(&self.ctx.theme))
@@ -307,9 +296,7 @@ impl Host {
             (drawn, moving) = self.draw_app(i, &mut canvas, scale, None, false, at);
         }
         let areas = start.areas().filter(|_| fresh);
-        let Drawn {
-            spot, caret, sides, ..
-        } = drawn;
+        let Drawn { spot, caret, sides, .. } = drawn;
         if self.focus == Some(id) && caret_moved(self.slots[i].spot.as_ref(), spot.as_ref()) {
             self.xkb.end_sequence();
         }
@@ -352,9 +339,7 @@ impl Host {
         self.publish(id);
         let slot = &mut self.slots[i];
         let pool = slot.pool.as_mut().expect("ready_buffer made the pool");
-        let buffer = slot.buffers[k]
-            .as_ref()
-            .expect("ready_buffer made the buffer");
+        let buffer = slot.buffers[k].as_ref().expect("ready_buffer made the buffer");
         let last = last_frame(slot.attached, (k, made), slot.mapped, glass_moved)
             .and_then(|a| slot.buffers[a].as_ref());
         let damage = surface_damage(damage, start.keeps_pixels() && fresh, scale, || {
@@ -387,11 +372,7 @@ impl Host {
         }
         surface.frame(qh, FrameCallbackData(surface.clone()));
         s.frame_pending = true;
-        s.buffers[k]
-            .as_ref()
-            .expect("buffer")
-            .attach_to(surface)
-            .expect("attach");
+        s.buffers[k].as_ref().expect("buffer").attach_to(surface).expect("attach");
         s.window.commit();
         if !std::mem::replace(&mut s.mapped, true) {
             self.sync_children();
@@ -461,12 +442,8 @@ impl Host {
                 *last_tip = tip;
             }
             let spot = canvas.take_spot();
-            let cx = MenuCtx {
-                text: &ctx.text,
-                theme: &ctx.theme,
-                px: ctx.theme.fonts.size_px,
-                within,
-            };
+            let cx =
+                MenuCtx { text: &ctx.text, theme: &ctx.theme, px: ctx.theme.fonts.size_px, within };
             menu.drawn(id, spot.as_ref(), paste, &cx);
             spot
         });
@@ -532,12 +509,10 @@ impl Host {
         }
         if !self.shm_retry {
             let timer = Timer::from_duration(SHM_RETRY);
-            let armed = self
-                .loop_handle
-                .insert_source(timer, |_, _, host: &mut Host| {
-                    host.shm_retry = false;
-                    TimeoutAction::Drop
-                });
+            let armed = self.loop_handle.insert_source(timer, |_, _, host: &mut Host| {
+                host.shm_retry = false;
+                TimeoutAction::Drop
+            });
             self.shm_retry = armed.is_ok();
         }
         if tell {
@@ -616,9 +591,7 @@ pub(crate) fn ready_buffer(
         *pool = Some(made);
     }
     let pool = pool.as_mut().expect("made above");
-    let free = buffers
-        .each_ref()
-        .map(|b| b.as_ref().map(|b| b.canvas(pool).is_some()));
+    let free = buffers.each_ref().map(|b| b.as_ref().map(|b| b.canvas(pool).is_some()));
     let (k, make) = next_buffer(free, attached);
     if make {
         let (buffer, _) =
@@ -659,12 +632,7 @@ fn joined(a: Stale, b: Stale) -> Stale {
     let (x0, y0, x1, y1) = rects.iter().fold(
         (i32::MAX, i32::MAX, i32::MIN, i32::MIN),
         |(x0, y0, x1, y1), &(x, y, w, h)| {
-            (
-                x0.min(x),
-                y0.min(y),
-                x1.max(x.saturating_add(w)),
-                y1.max(y.saturating_add(h)),
-            )
+            (x0.min(x), y0.min(y), x1.max(x.saturating_add(w)), y1.max(y.saturating_add(h)))
         },
     );
     Some(vec![(x0, y0, x1.saturating_sub(x0), y1.saturating_sub(y0))])
@@ -692,10 +660,8 @@ pub(crate) fn copy_rects(
         let clamp = |v: i32| (v.max(0) as usize).min(end);
         (clamp(at), clamp(at.saturating_add(len)))
     };
-    let spans: Vec<_> = rects
-        .iter()
-        .map(|&(x, y, w, h)| (span(x, w, width), span(y, h, height)))
-        .collect();
+    let spans: Vec<_> =
+        rects.iter().map(|&(x, y, w, h)| (span(x, w, width), span(y, h, height))).collect();
     let area: usize = spans
         .iter()
         .map(|&((x0, x1), (y0, y1))| x1.saturating_sub(x0) * y1.saturating_sub(y0))
@@ -727,10 +693,7 @@ pub(crate) fn next_buffer(free: [Option<bool>; 2], attached: usize) -> (usize, b
 }
 
 pub(crate) fn buffer_damage(rects: &[Rect], scale: i32) -> Vec<(i32, i32, i32, i32)> {
-    rects
-        .iter()
-        .map(|r| (r.x * scale, r.y * scale, r.width * scale, r.height * scale))
-        .collect()
+    rects.iter().map(|r| (r.x * scale, r.y * scale, r.width * scale, r.height * scale)).collect()
 }
 
 /// What the canvas reported (None: all of it) and where moving parts moved.
@@ -777,11 +740,7 @@ fn count_frame(
     off: Option<Rect>,
     missed: bool,
 ) {
-    static COUNT: Mutex<FrameCount> = Mutex::new(FrameCount {
-        all: 0,
-        wrong: 0,
-        whole: 0,
-    });
+    static COUNT: Mutex<FrameCount> = Mutex::new(FrameCount { all: 0, wrong: 0, whole: 0 });
     let off = off.filter(|r| !r.is_empty());
     let FrameCount { all, wrong, whole } = {
         let mut count = COUNT.lock().unwrap_or_else(|e| e.into_inner());
@@ -848,11 +807,7 @@ pub(crate) fn changed_rects(shown: &[u8], pixels: &[u32], width: usize) -> Stale
         }
         let differs = |px| diff(px) != 0;
         let x0 = was.iter().zip(now).position(differs).unwrap_or(0);
-        let x1 = was
-            .iter()
-            .zip(now)
-            .rposition(differs)
-            .map_or(width, |x| x + 1);
+        let x1 = was.iter().zip(now).rposition(differs).map_or(width, |x| x + 1);
         match bands.last_mut() {
             Some(b) if y - b[3] < ROW_GAP => {
                 covered += y + 1 - b[3];
@@ -946,20 +901,14 @@ impl CompositorHandler for Host {
         }
         let info = self.output_state.info(output);
         if let Some(size) = info.as_ref().and_then(|i| i.logical_size)
-            && self
-                .slots
-                .iter()
-                .any(|s| s.id == MAIN && s.window.wl_surface() == surface)
+            && self.slots.iter().any(|s| s.id == MAIN && s.window.wl_surface() == surface)
         {
             CAPTION_FIT.with_borrow_mut(|(_, w)| *w = Some(size.0));
             self.send(MAIN, Event::Output(size));
         }
         if let Some((origin, size)) =
             info.and_then(|i| Some((i.logical_position?, i.logical_size?)))
-            && let Some(s) = self
-                .slots
-                .iter_mut()
-                .find(|s| s.window.wl_surface() == surface)
+            && let Some(s) = self.slots.iter_mut().find(|s| s.window.wl_surface() == surface)
             && let Some(p) = &mut s.flyout
             && p.entered(origin, size)
         {
@@ -1104,10 +1053,7 @@ mod tests {
 
     #[test]
     fn a_window_across_outputs_whose_orders_differ_draws_grey() {
-        assert_eq!(
-            shared([on(Order::Rgb), on(Order::Bgr)], 1),
-            Target::plain(1)
-        );
+        assert_eq!(shared([on(Order::Rgb), on(Order::Bgr)], 1), Target::plain(1));
         assert_eq!(shared([on(Order::Rgb), None], 1), Target::plain(1));
     }
 

@@ -30,14 +30,8 @@ fn a_flatpak_path_opens_inside_its_root() {
     let files = root_of(root.path());
     assert_eq!(files.read(Path::new(icon), MAX).unwrap(), b"inside");
     let listed = files.list(Path::new("/app/share/icons/hicolor/16x16/apps"), 8);
-    assert_eq!(
-        listed,
-        HashSet::from([OsString::from("org.example.App.png")])
-    );
-    assert!(
-        files.read(Path::new("app/share/x.png"), MAX).is_err(),
-        "a relative path"
-    );
+    assert_eq!(listed, HashSet::from([OsString::from("org.example.App.png")]));
+    assert!(files.read(Path::new("app/share/x.png"), MAX).is_err(), "a relative path");
 }
 
 #[test]
@@ -57,10 +51,7 @@ fn a_link_or_dotdot_out_of_a_flatpak_root_stays_inside_it() {
             secret.display()
         );
     }
-    write(
-        &root.path().join(secret.strip_prefix("/").unwrap()),
-        "sandbox",
-    );
+    write(&root.path().join(secret.strip_prefix("/").unwrap()), "sandbox");
     for path in ["/link.png", up.as_str()] {
         assert_eq!(
             files.read(Path::new(path), MAX).unwrap(),
@@ -110,17 +101,10 @@ fn a_fifo_is_never_opened_for_reading() {
     });
     let settle = || std::thread::sleep(std::time::Duration::from_millis(200));
     settle();
-    assert!(
-        root_of(root.path())
-            .read(Path::new("/fifo.png"), MAX)
-            .is_err()
-    );
+    assert!(root_of(root.path()).read(Path::new("/fifo.png"), MAX).is_err());
     assert!(crate::ops::read_regular(&fifo, MAX).is_err());
     settle();
-    assert!(
-        !opened.load(std::sync::atomic::Ordering::SeqCst),
-        "the FIFO was opened"
-    );
+    assert!(!opened.load(std::sync::atomic::Ordering::SeqCst), "the FIFO was opened");
     let _r = fs::File::open(&fifo).unwrap();
     writer.join().unwrap();
 }
@@ -139,11 +123,8 @@ fn a_list_keeps_at_most_max_names() {
 #[test]
 fn a_parallel_snaps_paths_by_its_name_open_beneath_its_instance() {
     let top = tempfile::tempdir().unwrap();
-    let (mounted, home, runtime) = (
-        top.path().join("snap"),
-        top.path().join("home"),
-        top.path().join("run"),
-    );
+    let (mounted, home, runtime) =
+        (top.path().join("snap"), top.path().join("home"), top.path().join("run"));
     write(&mounted.join("chat_beta/1/icon.png"), "instance");
     write(&mounted.join("chat/1/icon.png"), "other instance");
     write(&home.join("chat_beta/common/x.png"), "home");
@@ -158,11 +139,7 @@ fn a_parallel_snaps_paths_by_its_name_open_beneath_its_instance() {
     reads(runtime.join("snap.chat/x.png"), "runtime");
     let plain = Confined::snap_under("chat", &mounted, Some(&home), Some(&runtime));
     let read = |p: PathBuf| plain.read(&p, MAX).ok();
-    assert_eq!(
-        read(mounted.join("chat_beta/1/icon.png")),
-        None,
-        "an instance's own folder"
-    );
+    assert_eq!(read(mounted.join("chat_beta/1/icon.png")), None, "an instance's own folder");
 }
 
 #[test]
@@ -175,15 +152,8 @@ fn a_snap_path_opens_only_beneath_its_own_folders() {
     symlink("current/meta/gui/icon.png", own.join("in.png")).unwrap();
     let files = beneath(std::slice::from_ref(&own));
     let read = |p: PathBuf| files.read(&p, MAX).ok();
-    assert_eq!(
-        read(own.join("current/meta/gui/icon.png")).as_deref(),
-        Some(&b"own"[..])
-    );
-    assert_eq!(
-        read(own.join("in.png")).as_deref(),
-        Some(&b"own"[..]),
-        "a link that stays beneath"
-    );
+    assert_eq!(read(own.join("current/meta/gui/icon.png")).as_deref(), Some(&b"own"[..]));
+    assert_eq!(read(own.join("in.png")).as_deref(), Some(&b"own"[..]), "a link that stays beneath");
     assert_eq!(read(other.join("x.png")), None, "another folder");
     assert_eq!(read(own.join("../../other/x.png")), None, "a .. out");
     assert_eq!(read(own.join("out.png")), None, "a link out");
@@ -201,8 +171,5 @@ fn a_snap_folder_that_is_a_link_is_not_opened() {
     let Confined::Beneath(dirs) = Confined::snap("../app") else {
         panic!("a snap's files open beneath folders");
     };
-    assert!(
-        dirs.is_empty(),
-        "a snap name holding a slash names no folder"
-    );
+    assert!(dirs.is_empty(), "a snap name holding a slash names no folder");
 }

@@ -44,8 +44,7 @@ impl<T: Copy + Eq> Groups<T> {
     }
 
     pub fn members_of(&self, w: T) -> Vec<T> {
-        self.group_of(w)
-            .map_or_else(|| vec![w], |g| g.members.clone())
+        self.group_of(w).map_or_else(|| vec![w], |g| g.members.clone())
     }
 
     /// Empty when `w` is not its group's shown window.
@@ -67,11 +66,7 @@ impl<T: Copy + Eq> Groups<T> {
     pub fn step(&self, w: T, backwards: bool) -> Option<T> {
         let g = self.group_of(w)?;
         let n = g.members.len();
-        let i = if backwards {
-            (g.shown + n - 1) % n
-        } else {
-            (g.shown + 1) % n
-        };
+        let i = if backwards { (g.shown + n - 1) % n } else { (g.shown + 1) % n };
         Some(g.members[i])
     }
 
@@ -85,10 +80,7 @@ impl<T: Copy + Eq> Groups<T> {
     /// The member that shows once `w` leaves, when `w` is its group's shown window.
     pub fn heir(&self, w: T) -> Option<T> {
         let g = self.group_of(w).filter(|g| g.shown() == w)?;
-        Groups {
-            groups: vec![g.clone()],
-        }
-        .leave(w)
+        Groups { groups: vec![g.clone()] }.leave(w)
     }
 
     pub fn leave(&mut self, w: T) -> Option<T> {
@@ -133,10 +125,7 @@ impl<T: Copy + Eq> Groups<T> {
         let gi = match self.index_of(target) {
             Some(gi) => gi,
             None => {
-                self.groups.push(Group {
-                    members: vec![target],
-                    shown: 0,
-                });
+                self.groups.push(Group { members: vec![target], shown: 0 });
                 self.groups.len() - 1
             }
         };
@@ -171,10 +160,7 @@ mod tests {
         Groups {
             groups: spec
                 .iter()
-                .map(|(m, shown)| Group {
-                    members: m.to_vec(),
-                    shown: *shown,
-                })
+                .map(|(m, shown)| Group { members: m.to_vec(), shown: *shown })
                 .collect(),
         }
     }
@@ -264,11 +250,7 @@ mod tests {
         let mut g = groups(&[(&[1, 2, 3], 2)]);
         assert_eq!(g.leave(3), Some(2));
         let mut g = groups(&[(&[1, 2, 3], 2)]);
-        assert_eq!(
-            g.leave(1),
-            Some(3),
-            "a hidden tab leaving keeps the shown one"
-        );
+        assert_eq!(g.leave(1), Some(3), "a hidden tab leaving keeps the shown one");
         assert_eq!(g.members_of(3), vec![2, 3]);
         assert_eq!(g.leave(9), None);
     }

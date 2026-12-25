@@ -46,10 +46,7 @@ fn restore_defaults_holds_d_only_where_the_page_leaves_it_free() {
     s.set_restore(0, true);
     s.set_restore(1, true);
     assert_eq!(held(&s, 0), Some('d'));
-    assert_eq!(
-        s.key(form::Key::Access('d'), None),
-        Event::Page(0, form::Event::Pressed(RESTORE))
-    );
+    assert_eq!(s.key(form::Key::Access('d'), None), Event::Page(0, form::Event::Pressed(RESTORE)));
     assert_eq!(held(&s, 1), None, "the page's own D stays put");
     assert_eq!(label(&s, 1), "Restore Defaults");
     assert_eq!(s.pages[1].item("check").unwrap().access_letter(), Some('d'));
@@ -61,11 +58,7 @@ fn restore_defaults_holds_d_only_where_the_page_leaves_it_free() {
     assert_eq!(held(&s, 1), Some('d'), "a rebuilt page without D frees it");
 
     s.set_row(true, &Theme::default().controls());
-    assert_eq!(
-        (held(&s, 0), held(&s, 1)),
-        (None, None),
-        "the nav row's Alt+D edits the address"
-    );
+    assert_eq!((held(&s, 0), held(&s, 1)), (None, None), "the nav row's Alt+D edits the address");
     s.set_row(false, &Theme::default().controls());
     assert_eq!(held(&s, 0), Some('d'));
 }

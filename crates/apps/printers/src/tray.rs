@@ -63,11 +63,7 @@ pub fn tip(s: &Snapshot, user: &str) -> String {
         [] => title(),
         [one] if one.state == JobState::Printing => {
             match s.printer(&one.printer).and_then(|p| p.printing_message()) {
-                Some(m) => tr!(
-                    "tray-printing-message",
-                    name = one.name.as_str(),
-                    message = m
-                ),
+                Some(m) => tr!("tray-printing-message", name = one.name.as_str(), message = m),
                 None => tr!("tray-printing", name = one.name.as_str()),
             }
         }
@@ -97,10 +93,7 @@ pub fn shown(s: &Snapshot, user: &str) -> Shown {
     let error = failed(s, user).next().is_some();
     let name = if error { ERROR_ICON } else { ICON };
     Shown {
-        icon: Icon::Art(
-            TrayArt::Printer { error }.id(),
-            Box::new(Icon::Name(name.into())),
-        ),
+        icon: Icon::Art(TrayArt::Printer { error }.id(), Box::new(Icon::Name(name.into()))),
         tip: tip(s, user),
         active: !busy_printers(s, user).is_empty(),
         nodes: menu(s, user).into_nodes(),
@@ -128,10 +121,7 @@ mod tests {
     use crate::cups::{Job, Printer, PrinterState};
 
     fn snap() -> Snapshot {
-        let printer = |n: &str| Printer {
-            name: n.into(),
-            ..Default::default()
-        };
+        let printer = |n: &str| Printer { name: n.into(), ..Default::default() };
         let job = |id, p: &str, owner: &str, state| Job {
             id,
             printer: p.into(),
@@ -175,11 +165,7 @@ mod tests {
         let mut s = snap();
         s.jobs.retain(|j| j.id == 1);
         s.printers[1].message = "The printer may not exist or is unavailable at this time.".into();
-        assert_eq!(
-            tip(&s, "ann"),
-            "Printing doc1",
-            "an idle printer's message is stale"
-        );
+        assert_eq!(tip(&s, "ann"), "Printing doc1", "an idle printer's message is stale");
         s.printers[1].state = PrinterState::Printing;
         assert_eq!(
             tip(&s, "ann"),
@@ -206,10 +192,7 @@ mod tests {
         assert_eq!(sh.icon, icon("printer+error", ERROR_ICON));
         assert_eq!(sh.tip, "doc7 could not be printed");
         assert_eq!(shown(&s, "ann").icon, icon("printer", ICON));
-        s.aborted.push(Job {
-            id: 8,
-            ..s.aborted[0].clone()
-        });
+        s.aborted.push(Job { id: 8, ..s.aborted[0].clone() });
         assert_eq!(tip(&s, "carol"), "2 documents could not be printed");
     }
 
@@ -218,14 +201,8 @@ mod tests {
         let s = snap();
         let translate = |msg| translate(msg, &s, "ann");
         assert_eq!(translate(Msg::Activate(0, 0)), Some(TrayMsg::Open));
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::Folder)),
-            Some(TrayMsg::Folder)
-        );
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::Queue(1))),
-            Some(TrayMsg::Queue(1))
-        );
+        assert_eq!(translate(Rows::clicked(&TrayMsg::Folder)), Some(TrayMsg::Folder));
+        assert_eq!(translate(Rows::clicked(&TrayMsg::Queue(1))), Some(TrayMsg::Queue(1)));
         assert_eq!(translate(Msg::BalloonClicked(4)), Some(TrayMsg::Balloon(4)));
         assert_eq!(translate(Msg::Scroll(1)), None);
     }

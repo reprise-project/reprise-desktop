@@ -97,10 +97,7 @@ pub(crate) fn assert_follows_contrast(what: &str, draw: impl Fn(Contrast, Color)
     let (black, white) = (Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF));
     let off = green(draw(Contrast::Off, black));
     let strong = green(draw(Contrast::Strong, black));
-    assert!(
-        strong < off,
-        "{what}: black at strong ({strong}) is darker than at off ({off})"
-    );
+    assert!(strong < off, "{what}: black at strong ({strong}) is darker than at off ({off})");
     assert!(
         draw(Contrast::Off, white) == draw(Contrast::Strong, white),
         "{what}: white draws the same at strong as at off"

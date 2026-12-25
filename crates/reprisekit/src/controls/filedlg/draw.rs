@@ -76,15 +76,7 @@ impl FileDlg {
             );
         }
 
-        toolbar::draw(
-            c,
-            text,
-            p,
-            &self.toolbar,
-            lay.toolbar,
-            &lay.toolbar_rects,
-            px,
-        );
+        toolbar::draw(c, text, p, &self.toolbar, lay.toolbar, &lay.toolbar_rects, px);
         if self.focus == Focus::ToolBar
             && let Some(r) = self.toolbar_stop().and_then(|i| lay.toolbar_rects.get(i))
         {
@@ -126,14 +118,8 @@ impl FileDlg {
         );
         // Its frame shows the focus; the field tracks no pointer.
         let focused = self.focus == Focus::FileName;
-        let inner = draw_edit_field(
-            c,
-            p,
-            lay.filename.scaled(s),
-            cs.window,
-            focused,
-            Interaction::Idle,
-        );
+        let inner =
+            draw_edit_field(c, p, lay.filename.scaled(s), cs.window, focused, Interaction::Idle);
         let first = match self.name_drop {
             Some((_, first)) => first,
             None if focused => {
@@ -317,17 +303,11 @@ impl FileDlg {
             put("toolbar", lay.lookin.field.right() - lay.toolbar.x);
             put("view beside places", lay.places.right() - view.x);
             put("look in field", u.len(FIELD_LEAST) - lay.lookin.field.width);
-            put(
-                "accept over the fields",
-                lay.filename.right() - lay.accept.x,
-            );
+            put("accept over the fields", lay.filename.right() - lay.accept.x);
         }
         if self.has_types() {
             placed.push(("files of type in client", lay.filetype.field));
-            put(
-                "files of type field",
-                u.len(FIELD_LEAST) - lay.filetype.field.width,
-            );
+            put("files of type field", u.len(FIELD_LEAST) - lay.filetype.field.width);
         }
         for (name, r) in placed {
             put(name, (r.right() - client.right()).max(-r.x));
@@ -335,29 +315,17 @@ impl FileDlg {
         }
         put("file name field", u.len(FIELD_LEAST) - lay.filename.width);
         if !chrome {
-            put(
-                "look in label",
-                lay.lookin_label.right() - lay.lookin.field.x,
-            );
+            put("look in label", lay.lookin_label.right() - lay.lookin.field.x);
         }
-        put(
-            "file name label",
-            lay.filename_label.right() - lay.filename.x,
-        );
+        put("file name label", lay.filename_label.right() - lay.filename.x);
         if self.has_types() && !chrome {
-            put(
-                "files of type label",
-                lay.filetype_label.right() - lay.filetype.field.x,
-            );
+            put("files of type label", lay.filetype_label.right() - lay.filetype.field.x);
         }
         let button = |label: &str, r: Rect| width(label) - (r.width - u.len(6));
         put("accept", button(&self.accept_label(), lay.accept));
         put("cancel", button(&cancel_label(), lay.cancel));
         if !chrome {
-            put(
-                "places",
-                placesbar::overflow(&self.places, text, lay.places, &cm, px),
-            );
+            put("places", placesbar::overflow(&self.places, text, lay.places, &cm, px));
         }
         if let Some((f, _)) = &self.extra {
             let mut f = f.clone();

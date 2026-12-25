@@ -59,12 +59,7 @@ pub fn rounded4(x: f64, y: f64, w: f64, h: f64, r: [f64; 4]) -> f64 {
         return 0.0;
     }
     let r = r.map(|r| r.min(w / 2.0).min(h / 2.0).max(0.0));
-    let centres = [
-        (r[0], r[0]),
-        (w - r[1], r[1]),
-        (w - r[2], h - r[2]),
-        (r[3], h - r[3]),
-    ];
+    let centres = [(r[0], r[0]), (w - r[1], r[1]), (w - r[2], h - r[2]), (r[3], h - r[3])];
     let in_corner = |i: usize, px: f64, py: f64| match i {
         0 => px < centres[0].0 && py < centres[0].1,
         1 => px > centres[1].0 && py < centres[1].1,
@@ -74,11 +69,7 @@ pub fn rounded4(x: f64, y: f64, w: f64, h: f64, r: [f64; 4]) -> f64 {
     let whole = x >= 0.0 && y >= 0.0 && x + 1.0 <= w && y + 1.0 <= h;
     let touches = |i: usize| {
         let (cx, cy) = centres[i];
-        let xs = if i == 0 || i == 3 {
-            x < cx
-        } else {
-            x + 1.0 > cx
-        };
+        let xs = if i == 0 || i == 3 { x < cx } else { x + 1.0 > cx };
         let ys = if i < 2 { y < cy } else { y + 1.0 > cy };
         r[i] > 0.0 && xs && ys
     };
@@ -127,10 +118,9 @@ fn in_polygon(px: f64, py: f64, pts: &[(f64, f64)]) -> bool {
 }
 
 fn bounds(pts: &[(f64, f64)], m: f64) -> (f64, f64, f64, f64) {
-    pts.iter().fold(
-        (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
-        |(x0, y0, x1, y1), &(x, y)| (x0.min(x - m), y0.min(y - m), x1.max(x + m), y1.max(y + m)),
-    )
+    pts.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |(x0, y0, x1, y1), &(x, y)| {
+        (x0.min(x - m), y0.min(y - m), x1.max(x + m), y1.max(y + m))
+    })
 }
 
 fn segment_distance2(px: f64, py: f64, a: (f64, f64), b: (f64, f64)) -> f64 {
@@ -226,11 +216,8 @@ where
         return 0.0;
     }
     grid_share(x, y, |px, py| {
-        segs.clone()
-            .any(|(a, b, w)| on_segment(px, py, a, b, w / 2.0))
-            || joins
-                .clone()
-                .any(|((jx, jy), r)| (px - jx).powi(2) + (py - jy).powi(2) <= r * r)
+        segs.clone().any(|(a, b, w)| on_segment(px, py, a, b, w / 2.0))
+            || joins.clone().any(|((jx, jy), r)| (px - jx).powi(2) + (py - jy).powi(2) <= r * r)
     })
 }
 
@@ -311,9 +298,7 @@ mod tests {
     use super::*;
 
     fn grid(w: i32, h: i32, f: impl Fn(f64, f64) -> f64) -> Vec<f64> {
-        (0..w * h)
-            .map(|i| f(f64::from(i % w), f64::from(i / w)))
-            .collect()
+        (0..w * h).map(|i| f(f64::from(i % w), f64::from(i / w))).collect()
     }
 
     #[test]
@@ -326,32 +311,18 @@ mod tests {
     #[test]
     fn a_ring_covers_its_band_whole_and_its_curve_in_part() {
         let band = |x, y| ring(x, y, (20.0, 10.0), 4.0, (1.0, 3.0));
-        assert_eq!(
-            [band(10.0, 0.0), band(10.0, 1.0), band(10.0, 2.0)],
-            [0.0, 1.0, 1.0]
-        );
+        assert_eq!([band(10.0, 0.0), band(10.0, 1.0), band(10.0, 2.0)], [0.0, 1.0, 1.0]);
         assert_eq!([band(10.0, 3.0), band(10.0, 5.0)], [0.0, 0.0]);
-        assert_eq!(
-            [band(0.0, 5.0), band(1.0, 5.0), band(3.0, 5.0)],
-            [0.0, 1.0, 0.0]
-        );
+        assert_eq!([band(0.0, 5.0), band(1.0, 5.0), band(3.0, 5.0)], [0.0, 1.0, 0.0]);
         let corner = band(1.0, 2.0);
-        assert!(
-            0.0 < corner && corner < 1.0,
-            "the curve is part covered, {corner}"
-        );
-        let whole: f64 = (0..20 * 10)
-            .map(|i| band(f64::from(i % 20), f64::from(i / 20)))
-            .sum();
+        assert!(0.0 < corner && corner < 1.0, "the curve is part covered, {corner}");
+        let whole: f64 = (0..20 * 10).map(|i| band(f64::from(i % 20), f64::from(i / 20))).sum();
         let area = |i: f64, r: f64| {
             let (w, h) = (20.0 - 2.0 * i, 10.0 - 2.0 * i);
             w * h - (4.0 - std::f64::consts::PI) * r * r
         };
         let want = area(1.0, 3.0) - area(3.0, 1.0);
-        assert!(
-            (whole - want).abs() < 0.5,
-            "the band's area, {whole} for {want}"
-        );
+        assert!((whole - want).abs() < 0.5, "the band's area, {whole} for {want}");
     }
 
     #[test]
@@ -400,9 +371,7 @@ mod tests {
 
     #[test]
     fn a_disc_of_radius_10_covers_its_area() {
-        let sum: f64 = grid(24, 24, |x, y| ellipse(x, y, 12.0, 12.0, 10.0, 10.0))
-            .iter()
-            .sum();
+        let sum: f64 = grid(24, 24, |x, y| ellipse(x, y, 12.0, 12.0, 10.0, 10.0)).iter().sum();
         let area = std::f64::consts::PI * 100.0;
         assert!((sum - area).abs() / area < 0.01, "{sum} against {area}");
     }
@@ -439,9 +408,7 @@ mod tests {
     #[test]
     fn a_horizontal_2_px_stroke_covers_exactly_2_rows() {
         let line = [(1.0, 5.0), (9.0, 5.0)];
-        let rows: Vec<f64> = (0..10)
-            .map(|y| stroke(4.0, f64::from(y), &line, 2.0))
-            .collect();
+        let rows: Vec<f64> = (0..10).map(|y| stroke(4.0, f64::from(y), &line, 2.0)).collect();
         assert_eq!(rows, [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0]);
         assert_eq!(stroke(0.0, 4.0, &line, 2.0), 0.0);
         assert_eq!(stroke(9.0, 4.0, &line, 2.0), 0.0);
@@ -450,18 +417,19 @@ mod tests {
 
     #[test]
     fn ringed_splits_a_pixel_between_ring_and_fill() {
-        let out = ringed(10, 10, 3.0, 1, 1, |_, _, i| {
-            if i == 0 {
-                (255.0, [0.0; 3])
-            } else {
-                (255.0, [255.0; 3])
-            }
-        });
+        let out =
+            ringed(
+                10,
+                10,
+                3.0,
+                1,
+                1,
+                |_, _, i| {
+                    if i == 0 { (255.0, [0.0; 3]) } else { (255.0, [255.0; 3]) }
+                },
+            );
         let corner = rounded(0.0, 0.0, 10.0, 10.0, 3.0);
-        assert!(
-            (out[0].0 - 255.0 * corner).abs() < 1e-9,
-            "the corner pixel's share"
-        );
+        assert!((out[0].0 - 255.0 * corner).abs() < 1e-9, "the corner pixel's share");
         assert_eq!(out[5 * 10 + 5], (255.0, [255.0; 3]), "the fill inside");
         assert_eq!(out[5 * 10], (255.0, [0.0; 3]), "the ring on the edge");
     }
@@ -472,9 +440,7 @@ mod tests {
         let all = ringed(9, 7, 3.0, 2, 2, paint);
         let skip = |y: i32| y..2 * y;
         let mut got = Vec::new();
-        ringed_each(9, 7, 3.0, 2, 2, skip, paint, |x, y, px| {
-            got.push((x, y, px))
-        });
+        ringed_each(9, 7, 3.0, 2, 2, skip, paint, |x, y, px| got.push((x, y, px)));
         let want: Vec<_> = (all.iter().enumerate())
             .map(|(i, &px)| (i as i32 % 18, i as i32 / 18, px))
             .filter(|&(x, y, _)| !skip(y).contains(&x))

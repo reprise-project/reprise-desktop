@@ -259,17 +259,9 @@ impl Sound {
                 unsafe { (*ctx.as_mut_ptr()).compression_level = i32::from(flac_compression) };
             }
         }
-        let encoder = ctx
-            .open_as_with(found, options)
-            .map_err(|e| format!("{label}: {e}"))?;
+        let encoder = ctx.open_as_with(found, options).map_err(|e| format!("{label}: {e}"))?;
         let frame_size = (encoder.frame_size() as usize).max(1);
-        Ok(Sound {
-            codec,
-            encoder,
-            frame_size,
-            played: Lane::default(),
-            mic: None,
-        })
+        Ok(Sound { codec, encoder, frame_size, played: Lane::default(), mic: None })
     }
 
     pub fn with_microphone(mut self) -> Sound {
@@ -393,10 +385,9 @@ impl Sound {
             let mut packet = Packet::empty();
             match self.encoder.receive_packet(&mut packet) {
                 Ok(()) => out.push(packet),
-                Err(ffmpeg::Error::Other {
-                    errno: libc::EAGAIN,
-                })
-                | Err(ffmpeg::Error::Eof) => return Ok(()),
+                Err(ffmpeg::Error::Other { errno: libc::EAGAIN }) | Err(ffmpeg::Error::Eof) => {
+                    return Ok(());
+                }
                 Err(e) => return Err(format!("{}: {e}", self.codec.label())),
             }
         }
@@ -417,16 +408,13 @@ mod tests {
     }
 
     fn flat(samples: usize, v: i16) -> Vec<u8> {
-        (0..samples)
-            .flat_map(|_| [v.to_le_bytes(), v.to_le_bytes()].concat())
-            .collect()
+        (0..samples).flat_map(|_| [v.to_le_bytes(), v.to_le_bytes()].concat()).collect()
     }
 
     fn decoded(sound: &Sound, packets: &[Packet]) -> Vec<i16> {
         let codec = ffmpeg::decoder::find(ffmpeg::codec::Id::FLAC).unwrap();
         let mut ctx = ffmpeg::codec::Context::new_with_codec(codec);
-        ctx.set_parameters(ffmpeg::codec::Parameters::from(sound.encoder()))
-            .unwrap();
+        ctx.set_parameters(ffmpeg::codec::Parameters::from(sound.encoder())).unwrap();
         let mut decoder = ctx.decoder().audio().unwrap();
         let (mut got, mut frame) = (Vec::new(), frame::Audio::empty());
         let mut take = |decoder: &mut ffmpeg::decoder::Audio| {
@@ -447,12 +435,8 @@ mod tests {
     fn a_gap_in_the_capture_is_filled_with_silence() {
         let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap();
         let mut out = Vec::new();
-        sound
-            .code(Source::Played, &flat(4800, 1000), 0, &mut out)
-            .unwrap();
-        sound
-            .code(Source::Played, &flat(960, 2000), 1000, &mut out)
-            .unwrap();
+        sound.code(Source::Played, &flat(4800, 1000), 0, &mut out).unwrap();
+        sound.code(Source::Played, &flat(960, 2000), 1000, &mut out).unwrap();
         sound.finish(&mut out).unwrap();
         let got = decoded(&sound, &out);
         assert_eq!(got.len(), 48_000 + 960);
@@ -464,21 +448,13 @@ mod tests {
     fn a_gap_of_a_minute_is_filled_a_second_a_chunk() {
         let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap();
         let mut out = Vec::new();
-        sound
-            .code(Source::Played, &flat(960, 1000), 0, &mut out)
-            .unwrap();
-        sound
-            .code(Source::Played, &flat(960, 2000), 60_000, &mut out)
-            .unwrap();
-        sound
-            .code(Source::Played, &flat(960, 3000), 60_020, &mut out)
-            .unwrap();
+        sound.code(Source::Played, &flat(960, 1000), 0, &mut out).unwrap();
+        sound.code(Source::Played, &flat(960, 2000), 60_000, &mut out).unwrap();
+        sound.code(Source::Played, &flat(960, 3000), 60_020, &mut out).unwrap();
         let coded = decoded(&sound, &out).len();
         assert!(coded <= 960 + 48_000, "{coded} samples coded at once");
         for i in 2..80 {
-            sound
-                .code(Source::Played, &flat(960, 3000), 60_000 + 20 * i, &mut out)
-                .unwrap();
+            sound.code(Source::Played, &flat(960, 3000), 60_000 + 20 * i, &mut out).unwrap();
         }
         sound.finish(&mut out).unwrap();
         let got = decoded(&sound, &out);
@@ -495,12 +471,7 @@ mod tests {
         for i in 0..20 {
             let jitter = [0, 1, -1, 2][i as usize % 4];
             sound
-                .code(
-                    Source::Played,
-                    &flat(960, 1000 + i as i16),
-                    20 * i + jitter,
-                    &mut out,
-                )
+                .code(Source::Played, &flat(960, 1000 + i as i16), 20 * i + jitter, &mut out)
                 .unwrap();
         }
         sound.finish(&mut out).unwrap();
@@ -513,15 +484,9 @@ mod tests {
     fn a_chunk_delivered_late_is_not_a_gap() {
         let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap();
         let mut out = Vec::new();
-        sound
-            .code(Source::Played, &flat(960, 1000), 0, &mut out)
-            .unwrap();
-        sound
-            .code(Source::Played, &flat(960, 2000), 80, &mut out)
-            .unwrap();
-        sound
-            .code(Source::Played, &flat(960, 3000), 40, &mut out)
-            .unwrap();
+        sound.code(Source::Played, &flat(960, 1000), 0, &mut out).unwrap();
+        sound.code(Source::Played, &flat(960, 2000), 80, &mut out).unwrap();
+        sound.code(Source::Played, &flat(960, 3000), 40, &mut out).unwrap();
         sound.finish(&mut out).unwrap();
         let got = decoded(&sound, &out);
         assert_eq!(got.len(), 3 * 960, "nothing filled in or trimmed");
@@ -534,21 +499,13 @@ mod tests {
         let mut out = Vec::new();
         // Each chunk is 970 samples a 20 ms (960 samples) apart: 1% ahead, 100 ms over 10 s.
         for i in 0..500 {
-            sound
-                .code(Source::Played, &flat(970, 1000), 20 * i, &mut out)
-                .unwrap();
+            sound.code(Source::Played, &flat(970, 1000), 20 * i, &mut out).unwrap();
             let lead = sound.played.end() - (960 * i + 970);
-            assert!(
-                (0..=SLACK + 10).contains(&lead),
-                "chunk {i}: {lead} samples ahead"
-            );
+            assert!((0..=SLACK + 10).contains(&lead), "chunk {i}: {lead} samples ahead");
         }
         sound.finish(&mut out).unwrap();
         let got = decoded(&sound, &out).len() as i64;
-        assert!(
-            (got - 480_000).abs() <= SLACK + 10,
-            "{got} samples for 10 s"
-        );
+        assert!((got - 480_000).abs() <= SLACK + 10, "{got} samples for 10 s");
     }
 
     #[test]
@@ -557,17 +514,11 @@ mod tests {
             let mut sound = Sound::open(codec, 160, true, 5).unwrap();
             let n = sound.frame_size;
             let mut out = Vec::new();
-            sound
-                .code(Source::Played, &tone(n * 3), 500, &mut out)
-                .unwrap();
+            sound.code(Source::Played, &tone(n * 3), 500, &mut out).unwrap();
             sound.finish(&mut out).unwrap();
             let first = out.iter().filter_map(|p| p.pts()).min().unwrap();
             // AAC's priming and Opus's pre-skip move the first packet up to a frame earlier.
-            assert!(
-                (-(n as i64)..=0).contains(&first),
-                "{}: got {first}",
-                codec.label()
-            );
+            assert!((-(n as i64)..=0).contains(&first), "{}: got {first}", codec.label());
             let coded: i64 = out.iter().map(|p| p.duration()).sum();
             assert!(coded >= 24_000 + 3 * n as i64, "{}: {coded}", codec.label());
         }
@@ -590,8 +541,7 @@ mod tests {
         sound.finish(&mut out).unwrap();
         let codec = ffmpeg::decoder::find(ffmpeg::codec::Id::FLAC).unwrap();
         let mut ctx = ffmpeg::codec::Context::new_with_codec(codec);
-        ctx.set_parameters(ffmpeg::codec::Parameters::from(sound.encoder()))
-            .unwrap();
+        ctx.set_parameters(ffmpeg::codec::Parameters::from(sound.encoder())).unwrap();
         let mut decoder = ctx.decoder().audio().unwrap();
         let (mut got, mut decoded) = (Vec::new(), frame::Audio::empty());
         let mut take = |decoder: &mut ffmpeg::decoder::Audio| {
@@ -607,11 +557,7 @@ mod tests {
         }
         decoder.send_eof().unwrap();
         take(&mut decoder);
-        assert_eq!(
-            got.len(),
-            pcm.len(),
-            "a whole frame and the last 100 samples"
-        );
+        assert_eq!(got.len(), pcm.len(), "a whole frame and the last 100 samples");
         assert_eq!(got, pcm);
     }
 
@@ -626,11 +572,7 @@ mod tests {
     fn the_mix_adds_quiet_sound_exactly_and_bends_loud_peaks_under_full_scale() {
         assert_eq!(mix(1000, 500), 1500);
         assert_eq!(mix(-20000, 5000), -15000);
-        assert_eq!(
-            mix(20000, 9000),
-            29000,
-            "under the knee, 0.885 of full scale"
-        );
+        assert_eq!(mix(20000, 9000), 29000, "under the knee, 0.885 of full scale");
         assert_eq!(mix(1000, -1000), 0);
         for a in [i16::MIN, -32000, 30000, i16::MAX] {
             assert_eq!(mix(a, 0), a, "a silent microphone leaves {a} as it is");
@@ -650,66 +592,44 @@ mod tests {
         for a in i16::MIN..=i16::MAX {
             for b in [-1, 1] {
                 let got = mix(a, b);
-                assert!(
-                    (i32::from(got) - i32::from(a)).abs() <= 1,
-                    "mix({a}, {b}) = {got}"
-                );
+                assert!((i32::from(got) - i32::from(a)).abs() <= 1, "mix({a}, {b}) = {got}");
             }
         }
         for a in [i16::MIN, -32000, -30000, 29500, 30000, 32000, i16::MAX] {
             let row: Vec<i16> = (i16::MIN..=i16::MAX).map(|b| mix(a, b)).collect();
-            assert!(
-                row.is_sorted(),
-                "a louder microphone never makes {a} quieter"
-            );
+            assert!(row.is_sorted(), "a louder microphone never makes {a} quieter");
         }
     }
 
     #[test]
     fn the_microphone_is_added_to_what_plays_at_the_same_times() {
-        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5)
-            .unwrap()
-            .with_microphone();
+        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap().with_microphone();
         let mut out = Vec::new();
         for at in (0..500).step_by(20) {
-            sound
-                .code(Source::Played, &flat(960, 1000), at, &mut out)
-                .unwrap();
+            sound.code(Source::Played, &flat(960, 1000), at, &mut out).unwrap();
             if (100..300).contains(&at) {
-                sound
-                    .code(Source::Microphone, &flat(960, 300), at, &mut out)
-                    .unwrap();
+                sound.code(Source::Microphone, &flat(960, 300), at, &mut out).unwrap();
             }
         }
         sound.finish(&mut out).unwrap();
         let got = decoded(&sound, &out);
         assert_eq!(got.len(), 24_000, "what plays sets the length");
-        assert!(
-            got[..4800].iter().all(|&v| v == 1000),
-            "before the microphone"
-        );
+        assert!(got[..4800].iter().all(|&v| v == 1000), "before the microphone");
         assert!(got[4800..14_400].iter().all(|&v| v == 1300), "both");
         assert!(got[14_400..].iter().all(|&v| v == 1000), "after it stopped");
     }
 
     #[test]
     fn a_silent_microphone_holds_coding_back_no_more_than_the_hold() {
-        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5)
-            .unwrap()
-            .with_microphone();
+        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap().with_microphone();
         let mut out = Vec::new();
         for at in (0..2000).step_by(20) {
-            sound
-                .code(Source::Played, &flat(960, 1000), at, &mut out)
-                .unwrap();
+            sound.code(Source::Played, &flat(960, 1000), at, &mut out).unwrap();
         }
         let coded = decoded(&sound, &out).len() as i64;
         let behind = 96_000 - coded;
         let n = sound.frame_size as i64;
-        assert!(
-            (HOLD..HOLD + 2 * n).contains(&behind),
-            "{behind} samples not coded"
-        );
+        assert!((HOLD..HOLD + 2 * n).contains(&behind), "{behind} samples not coded");
         sound.finish(&mut out).unwrap();
         let got = decoded(&sound, &out);
         assert_eq!(got.len(), 96_000);
@@ -719,9 +639,7 @@ mod tests {
 
     #[test]
     fn microphone_sound_for_a_time_already_coded_is_dropped() {
-        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5)
-            .unwrap()
-            .with_microphone();
+        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap().with_microphone();
         let mut out = Vec::new();
         feed(&mut sound, Source::Played, 1000, (0, 1000), &mut out);
         feed(&mut sound, Source::Microphone, 300, (100, 120), &mut out);
@@ -768,15 +686,11 @@ mod tests {
 
     #[test]
     fn a_long_gap_in_both_captures_is_laid_a_step_at_a_time_as_the_recording_finishes() {
-        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5)
-            .unwrap()
-            .with_microphone();
+        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap().with_microphone();
         let mut out = Vec::new();
         for (source, v) in [(Source::Played, 1000), (Source::Microphone, 300)] {
             sound.code(source, &flat(960, v), 0, &mut out).unwrap();
-            sound
-                .code(source, &flat(960, v), 120_000, &mut out)
-                .unwrap();
+            sound.code(source, &flat(960, v), 120_000, &mut out).unwrap();
         }
         sound.finish(&mut out).unwrap();
         let mic = sound.mic.as_ref().unwrap();
@@ -789,29 +703,16 @@ mod tests {
         assert_eq!(got.len(), 120 * 48_000 + 960);
         assert!(got[..960].iter().all(|&v| v == 1300), "both at the start");
         assert!(got[960..120 * 48_000].iter().all(|&v| v == 0), "the gap");
-        assert!(
-            got[120 * 48_000..].iter().all(|&v| v == 1300),
-            "both after it"
-        );
+        assert!(got[120 * 48_000..].iter().all(|&v| v == 1300), "both after it");
     }
 
     #[test]
     fn the_microphone_past_the_end_of_what_plays_is_not_laid() {
-        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5)
-            .unwrap()
-            .with_microphone();
+        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap().with_microphone();
         let mut out = Vec::new();
-        sound
-            .code(Source::Played, &flat(960, 1000), 0, &mut out)
-            .unwrap();
+        sound.code(Source::Played, &flat(960, 1000), 0, &mut out).unwrap();
         feed(&mut sound, Source::Microphone, 300, (0, 20), &mut out);
-        feed(
-            &mut sound,
-            Source::Microphone,
-            300,
-            (3_600_000, 3_600_040),
-            &mut out,
-        );
+        feed(&mut sound, Source::Microphone, 300, (3_600_000, 3_600_040), &mut out);
         sound.finish(&mut out).unwrap();
         let mic = sound.mic.as_ref().unwrap();
         assert!(mic.samples.capacity() <= 8 * FILL_STEP as usize);
@@ -820,16 +721,8 @@ mod tests {
 
     #[test]
     fn microphone_sound_waits_ten_seconds_at_most_for_what_plays() {
-        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5)
-            .unwrap()
-            .with_microphone();
-        feed(
-            &mut sound,
-            Source::Microphone,
-            300,
-            (0, 20_000),
-            &mut Vec::new(),
-        );
+        let mut sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap().with_microphone();
+        feed(&mut sound, Source::Microphone, 300, (0, 20_000), &mut Vec::new());
         let mic = sound.mic.as_ref().unwrap();
         assert!((mic.samples.len() / 2) as i64 <= MIC_LEAD);
         assert_eq!(mic.end(), 20 * 48_000);

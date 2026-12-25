@@ -35,10 +35,7 @@ fn tmp(tag: &str) -> PathBuf {
 }
 
 fn key(sym: u32, ctrl: bool, utf8: Option<&str>) -> Event {
-    let mods = crate::Mods {
-        ctrl,
-        ..Default::default()
-    };
+    let mods = crate::Mods { ctrl, ..Default::default() };
     Event::Key(crate::KeyInput {
         sym,
         utf8: utf8.map(str::to_string),
@@ -59,10 +56,7 @@ fn the_next_dialog_opens_in_the_view_and_sort_the_last_one_left() {
         multiple: false,
     };
     let host = || Host {
-        memory: Some(Memory {
-            file: file.clone(),
-            app: "test.app".into(),
-        }),
+        memory: Some(Memory { file: file.clone(), app: "test.app".into() }),
         ..Host::default()
     };
     let theme = Theme::default();
@@ -76,11 +70,7 @@ fn the_next_dialog_opens_in_the_view_and_sort_the_last_one_left() {
     dlg.click(r, Some(Hit::ToolBar(3)), Mods::default());
     dlg.click(r, Some(Hit::ViewsItem(5)), Mods::default());
     for _ in 0..2 {
-        dlg.click(
-            r,
-            Some(Hit::Shell(shellview::Hit::Header(3))),
-            Mods::default(),
-        );
+        dlg.click(r, Some(Hit::Shell(shellview::Hit::Header(3))), Mods::default());
         dlg.release();
     }
     h.event(&mut dlg, &Event::Tick, &text, &theme, CLIENT, &metrics);
@@ -122,10 +112,7 @@ fn ctrl_h_lists_hidden_entries_faded_and_the_next_dialog_opens_with_them() {
     let ctrl_h = key(u32::from(b'h'), true, None);
     h.event(&mut dlg, &ctrl_h, &text, &theme, CLIENT, &metrics);
     until(&mut h, &mut dlg, &mut icons, |d| has(d, ".x"));
-    assert!(
-        dlg.entries().iter().any(|e| e.name == ".x" && e.hidden),
-        "the dot file draws faded"
-    );
+    assert!(dlg.entries().iter().any(|e| e.name == ".x" && e.hidden), "the dot file draws faded");
 
     let mut h = host_of(&file, "test.app");
     let mut dlg = h.open(&dir, open_fields(), theme.text);
@@ -146,13 +133,7 @@ fn open_fields() -> Fields {
 }
 
 fn host_of(file: &Path, app: &str) -> Host {
-    Host {
-        memory: Some(Memory {
-            file: file.to_path_buf(),
-            app: app.into(),
-        }),
-        ..Host::default()
-    }
+    Host { memory: Some(Memory { file: file.to_path_buf(), app: app.into() }), ..Host::default() }
 }
 
 fn at(p: &Path) -> impl FnOnce() -> PathBuf + Send + 'static {
@@ -183,24 +164,15 @@ fn each_app_opens_in_its_own_last_folder_and_view() {
     let mut editor = host_of(&file, "org.example.Editor");
     editor.open_last(at(t.path()), open_fields(), u);
     editor.folder = Some(editor.folders.id(&docs));
-    assert_eq!(
-        editor.resolve("a.txt"),
-        Ok(Resolved::File(docs.join("a.txt")))
-    );
+    assert_eq!(editor.resolve("a.txt"), Ok(Resolved::File(docs.join("a.txt"))));
     let mut dlg = editor.open_last(at(t.path()), open_fields(), u);
-    dlg.restore(Remembered {
-        mode: Mode::Icons,
-        ..Remembered::default()
-    });
+    dlg.restore(Remembered { mode: Mode::Icons, ..Remembered::default() });
     editor.remember(&dlg);
 
     let mut player = host_of(&file, "org.example.Player");
     player.open_last(at(t.path()), open_fields(), u);
     player.folder = Some(player.folders.id(&music));
-    assert_eq!(
-        player.resolve("b.ogg"),
-        Ok(Resolved::File(music.join("b.ogg")))
-    );
+    assert_eq!(player.resolve("b.ogg"), Ok(Resolved::File(music.join("b.ogg"))));
 
     let mut editor = host_of(&file, "org.example.Editor");
     let dlg = editor.open_last(at(t.path()), open_fields(), u);
@@ -212,11 +184,7 @@ fn each_app_opens_in_its_own_last_folder_and_view() {
     assert_eq!(dlg.remembered(), Remembered::default(), "and its own view");
     let mut fresh = host_of(&file, "org.example.New");
     fresh.open_last(at(t.path()), open_fields(), u);
-    assert_eq!(
-        shown(&fresh),
-        t.path(),
-        "an app with nothing kept opens at the fallback"
-    );
+    assert_eq!(shown(&fresh), t.path(), "an app with nothing kept opens at the fallback");
 }
 
 #[test]
@@ -246,11 +214,7 @@ fn a_start_folder_the_caller_names_wins_over_the_last_one() {
 fn a_document_folder_since_removed_opens_where_a_fresh_dialog_does() {
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("filedialog.toml");
-    let (doc, last, own) = (
-        t.path().join("doc"),
-        t.path().join("last"),
-        t.path().join("own"),
-    );
+    let (doc, last, own) = (t.path().join("doc"), t.path().join("last"), t.path().join("own"));
     for d in [&doc, &last, &own] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -260,11 +224,7 @@ fn a_document_folder_since_removed_opens_where_a_fresh_dialog_does() {
     assert_eq!(shown(&h), doc);
     std::fs::remove_dir(&doc).unwrap();
     h.open_at(Some(&doc), at(&own), open_fields(), u);
-    assert_eq!(
-        shown(&h),
-        own,
-        "no last folder: the fallback, not the folder above"
-    );
+    assert_eq!(shown(&h), own, "no last folder: the fallback, not the folder above");
     h.keep_folder(&last);
     h.open_at(Some(&doc), at(&own), open_fields(), u);
     assert_eq!(shown(&h), last);
@@ -291,13 +251,7 @@ fn a_document_folder_that_does_not_answer_lists_without_waiting_again() {
     let listed = doc.clone();
     let hung = Job::spawn(None, move || {
         read_gate.recv().ok();
-        read(
-            listed,
-            false,
-            |_: &Item| true,
-            1,
-            reprisekit::icontheme::LISTING_PX,
-        )
+        read(listed, false, |_: &Item| true, 1, reprisekit::icontheme::LISTING_PX)
     });
     h.reading = Some((ReadKey::of(&dlg, id, icons.scale()), hung));
     let start = Instant::now();
@@ -335,9 +289,7 @@ fn a_last_folder_that_does_not_answer_opens_on_home() {
 
     h.open(&own, open_fields(), u);
     assert!(
-        h.last_probe
-            .as_ref()
-            .is_some_and(|(p, _)| *p == Some(docs.clone())),
+        h.last_probe.as_ref().is_some_and(|(p, _)| *p == Some(docs.clone())),
         "a named folder leaves the last one's check alone"
     );
 
@@ -349,10 +301,7 @@ fn a_last_folder_that_does_not_answer_opens_on_home() {
             break;
         }
         assert!(h.last_probe.is_some(), "the check is kept until it answers");
-        assert!(
-            std::time::Instant::now() < until,
-            "the check never answered"
-        );
+        assert!(std::time::Instant::now() < until, "the check never answered");
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(h.last_probe.is_none(), "an open takes the check's answer");
@@ -380,9 +329,7 @@ fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
     let made = std::process::Command::new("mkfifo").arg(&file).status();
     assert!(made.is_ok_and(|s| s.success()), "mkfifo");
     let fifo = file.clone();
-    let out = h
-        .home_files()
-        .send(move || repriseconf::filedialog::load_from(&fifo));
+    let out = h.home_files().send(move || repriseconf::filedialog::load_from(&fifo));
     assert_eq!(out.wait(Duration::ZERO), None);
     let (opened, ended) = std::sync::mpsc::channel::<()>();
     let fifo = file.clone();
@@ -393,10 +340,7 @@ fn a_memory_file_that_does_not_answer_keeps_the_last_read() {
     });
     let start = std::time::Instant::now();
     let dlg = h.open_last(at(&own), open_fields(), u);
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "the open waited on the memory file"
-    );
+    assert!(start.elapsed() < Duration::from_secs(5), "the open waited on the memory file");
     assert_eq!(dlg.remembered(), list, "the last read");
     assert_eq!(shown(&h), own);
     opened.send(()).unwrap();
@@ -469,10 +413,7 @@ fn a_user_dirs_file_that_does_not_answer_leaves_listing_alone() {
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let id = h.folder.expect("a folder");
     h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
-    assert!(
-        start.elapsed() < HANG / 4,
-        "the open waited on user-dirs.dirs"
-    );
+    assert!(start.elapsed() < HANG / 4, "the open waited on user-dirs.dirs");
     assert!(has(&dlg, "sub"), "the folder listed");
     assert_eq!(shown(&h), own);
 }
@@ -524,22 +465,14 @@ fn a_fallback_that_does_not_answer_is_waited_for_off_the_loop() {
     });
     assert_eq!(job.wait(std::time::Duration::from_millis(20)), None);
     answer.send(()).unwrap();
-    assert_eq!(
-        job.wait(std::time::Duration::from_secs(30)),
-        Some(PathBuf::from("/fallback"))
-    );
+    assert_eq!(job.wait(std::time::Duration::from_secs(30)), Some(PathBuf::from("/fallback")));
 }
 
 #[test]
 fn a_last_folder_still_there_skips_the_fallback() {
     let t = tempfile::tempdir().unwrap();
-    let job = folder_or(Some(t.path().to_path_buf()), || {
-        panic!("the fallback is not looked up")
-    });
-    assert_eq!(
-        job.wait(std::time::Duration::from_secs(30)),
-        Some(t.path().to_path_buf())
-    );
+    let job = folder_or(Some(t.path().to_path_buf()), || panic!("the fallback is not looked up"));
+    assert_eq!(job.wait(std::time::Duration::from_secs(30)), Some(t.path().to_path_buf()));
 }
 
 #[test]
@@ -560,11 +493,7 @@ fn a_text_size_change_lays_the_dialog_out_for_the_new_size() {
     let step = h.event(&mut dlg, &Event::Resized, &text, &grown, CLIENT, &metrics);
     assert!(matches!(step, Step::Refit), "a refit, got {step:?}");
     let big = grown.text.size(CLIENT);
-    assert_eq!(
-        dlg.client(),
-        big,
-        "the old window size does not hold it back"
-    );
+    assert_eq!(dlg.client(), big, "the old window size does not hold it back");
     let held = (CLIENT.0 + 100, CLIENT.1 + 50);
     h.event(&mut dlg, &Event::Resized, &text, &grown, held, &metrics);
     assert_eq!(dlg.client(), held, "a window its screen holds back");
@@ -589,12 +518,7 @@ fn thumb_buttons_step_back_and_forward() {
     let listing = |id| Folder {
         id,
         parent: None,
-        crumbs: vec![Crumb {
-            id,
-            label: "Folder".into(),
-            depth: 0,
-            icon: None,
-        }],
+        crumbs: vec![Crumb { id, label: "Folder".into(), depth: 0, icon: None }],
         entries: vec![],
     };
     let mut h = Host::default();
@@ -618,26 +542,12 @@ fn thumb_buttons_step_back_and_forward() {
         })
     };
     assert!(matches!(
-        h.event(
-            &mut dlg,
-            &thumb(0x113),
-            &text,
-            &Theme::default(),
-            CLIENT,
-            &Metrics::default()
-        ),
+        h.event(&mut dlg, &thumb(0x113), &text, &Theme::default(), CLIENT, &Metrics::default()),
         Step::Out(E::NeedListing(1))
     ));
     dlg.set_listing(listing(1));
     assert!(matches!(
-        h.event(
-            &mut dlg,
-            &thumb(0x114),
-            &text,
-            &Theme::default(),
-            CLIENT,
-            &Metrics::default()
-        ),
+        h.event(&mut dlg, &thumb(0x114), &text, &Theme::default(), CLIENT, &Metrics::default()),
         Step::Out(E::NeedListing(2))
     ));
 }
@@ -656,28 +566,16 @@ fn ctrl_space_toggles_a_file_into_a_multiple_pick() {
         },
         vec![],
     );
-    let file = |name: &str| Entry {
-        name: name.into(),
-        ..Default::default()
-    };
+    let file = |name: &str| Entry { name: name.into(), ..Default::default() };
     dlg.set_listing(Folder {
         id: 1,
         parent: None,
-        crumbs: vec![Crumb {
-            id: 1,
-            label: "Folder".into(),
-            depth: 0,
-            icon: None,
-        }],
+        crumbs: vec![Crumb { id: 1, label: "Folder".into(), depth: 0, icon: None }],
         entries: vec![file("a.txt"), file("b.txt")],
     });
     let (w, h) = dlg.client();
     let r = Rect::new(0, 0, w, h);
-    dlg.click(
-        r,
-        Some(Hit::Shell(shellview::Hit::Entry(0))),
-        Mods::default(),
-    );
+    dlg.click(r, Some(Hit::Shell(shellview::Hit::Entry(0))), Mods::default());
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let mut host = Host::default();
     host.event(
@@ -703,10 +601,7 @@ fn ctrl_space_toggles_a_file_into_a_multiple_pick() {
 #[test]
 fn resolve_a_plain_name_in_the_open_folder() {
     let t = tmp("plain");
-    assert_eq!(
-        host_in(&t).resolve("new.txt"),
-        Ok(Resolved::File(t.join("new.txt")))
-    );
+    assert_eq!(host_in(&t).resolve("new.txt"), Ok(Resolved::File(t.join("new.txt"))));
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -730,15 +625,9 @@ fn resolve_relative_parent_and_absolute_paths() {
     let t = tmp("rel");
     let mut h = host_in(&t.join("sub"));
     assert_eq!(h.resolve("../a.txt"), Ok(Resolved::File(t.join("a.txt"))));
-    assert_eq!(
-        h.resolve("../sub/x.txt"),
-        Ok(Resolved::File(t.join("sub/x.txt")))
-    );
+    assert_eq!(h.resolve("../sub/x.txt"), Ok(Resolved::File(t.join("sub/x.txt"))));
     let abs = t.join("a.txt");
-    assert_eq!(
-        h.resolve(abs.to_str().unwrap()),
-        Ok(Resolved::File(abs.clone()))
-    );
+    assert_eq!(h.resolve(abs.to_str().unwrap()), Ok(Resolved::File(abs.clone())));
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -760,18 +649,11 @@ fn a_typed_path_that_does_not_answer_is_checked_once() {
         t.join("gone"),
         Job::spawn(None, move || {
             gate.recv().ok();
-            Probed {
-                folder: true,
-                parent: true,
-                file: Some(true),
-            }
+            Probed { folder: true, parent: true, file: Some(true) }
         }),
     ));
     let start = std::time::Instant::now();
-    assert_eq!(
-        h.resolve("gone"),
-        Err(format!("{} is not responding.", t.join("gone").display()))
-    );
+    assert_eq!(h.resolve("gone"), Err(format!("{} is not responding.", t.join("gone").display())));
     assert!(start.elapsed() < std::time::Duration::from_secs(30));
     answer.send(()).unwrap();
     assert!(
@@ -828,23 +710,13 @@ fn a_listed_name_that_is_not_utf8_resolves_to_its_real_bytes() {
         multiple: false,
     });
     h.list(&mut dlg, id, &mut icons, &|_| true);
-    let shown = dlg
-        .entries()
-        .iter()
-        .find(|e| e.name.starts_with("caf"))
-        .expect("listed")
-        .name
-        .clone();
+    let shown =
+        dlg.entries().iter().find(|e| e.name.starts_with("caf")).expect("listed").name.clone();
     assert_eq!(h.resolve(&shown), Ok(Resolved::File(raw.clone())));
-    h.alias(
-        "caf?.pdf".into(),
-        std::ffi::OsString::from_vec(b"caf\xe9.pdf".to_vec()),
-    );
+    h.alias("caf?.pdf".into(), std::ffi::OsString::from_vec(b"caf\xe9.pdf".to_vec()));
     assert_eq!(
         h.resolve("caf?.pdf"),
-        Ok(Resolved::File(
-            t.join(std::ffi::OsStr::from_bytes(b"caf\xe9.pdf"))
-        ))
+        Ok(Resolved::File(t.join(std::ffi::OsStr::from_bytes(b"caf\xe9.pdf"))))
     );
     std::fs::remove_dir_all(&t).ok();
 }
@@ -867,11 +739,7 @@ fn a_filter_keeps_folders_and_folder_mode_keeps_only_folders() {
     let names = |f: Folder| f.entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>();
     let none = |_: &reprisefs::listing::Item| false;
     let f = listed(&mut folders, id, &mut icons, false, none);
-    assert_eq!(
-        names(f),
-        vec!["sub"],
-        "a filter that keeps nothing still keeps folders"
-    );
+    assert_eq!(names(f), vec!["sub"], "a filter that keeps nothing still keeps folders");
     let all = |_: &reprisefs::listing::Item| true;
     let f = listed(&mut folders, id, &mut icons, true, all);
     assert_eq!(names(f), vec!["sub"], "folder mode lists folders only");
@@ -925,12 +793,7 @@ fn a_paste_that_moves_files_of_type_lists_its_rows_before_the_next_event() {
         mode: DlgMode::Save,
         multiple: false,
     });
-    let names = |d: &FileDlg| {
-        d.entries()
-            .iter()
-            .map(|e| e.name.clone())
-            .collect::<Vec<_>>()
-    };
+    let names = |d: &FileDlg| d.entries().iter().map(|e| e.name.clone()).collect::<Vec<_>>();
     let keep = type_keep(&dlg);
     h.ensure_listed(&mut dlg, &mut ctx.icons, &keep);
     assert!(names(&dlg).contains(&"a.png".to_string()));
@@ -947,10 +810,7 @@ fn a_paste_that_moves_files_of_type_lists_its_rows_before_the_next_event() {
     assert!(!h.type_moved(&dlg));
     let rows = names(&dlg);
     assert!(!rows.iter().any(|n| n.ends_with(".png")), "{rows:?}");
-    let jpg = rows
-        .iter()
-        .position(|n| n == "c.jpg")
-        .expect("c.jpg listed");
+    let jpg = rows.iter().position(|n| n == "c.jpg").expect("c.jpg listed");
     let (w, hh) = dlg.client();
     let hit = Some(Hit::Shell(shellview::Hit::Entry(jpg)));
     dlg.click(Rect::new(0, 0, w, hh), hit, Mods::default());
@@ -972,16 +832,10 @@ fn a_metadata_change_in_the_folder_shown_reads_it_again() {
     });
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     let none = BTreeSet::new();
-    h.read_again(
-        &none,
-        &BTreeSet::from([PathBuf::from("/srv/elsewhere/sub")]),
-    );
+    h.read_again(&none, &BTreeSet::from([PathBuf::from("/srv/elsewhere/sub")]));
     assert!(h.reading.is_none(), "a change in another folder is left");
     h.read_again(&none, &BTreeSet::from([t.join("sub")]));
-    assert!(
-        h.reading.is_some(),
-        "a change to a subfolder reads the folder again"
-    );
+    assert!(h.reading.is_some(), "a change to a subfolder reads the folder again");
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -1047,10 +901,7 @@ fn a_typed_pattern_lists_through_it() {
 #[test]
 fn place_icons_land_on_the_tiles_in_order() {
     let one = || Some(Canvas::new(1, 1));
-    let icons = Icons {
-        places: [one(), None, one(), None, one(), None],
-        ..Icons::default()
-    };
+    let icons = Icons { places: [one(), None, one(), None, one(), None], ..Icons::default() };
     let places = icons.places();
     let got: Vec<bool> = places.iter().map(|p| p.icon.is_some()).collect();
     assert_eq!(got, [true, false, true, false, true, false]);
@@ -1075,10 +926,7 @@ fn a_listed_subfolder_carries_a_resolvable_id_and_hidden_entries_are_left_out() 
     let mut h = Host::default();
     let mut dlg = open_dlg(&mut h);
     h.list(&mut dlg, 99, &mut icons, &|_: &Item| true);
-    assert!(
-        dlg.folder().is_none(),
-        "an id that does not resolve lists nothing"
-    );
+    assert!(dlg.folder().is_none(), "an id that does not resolve lists nothing");
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -1100,17 +948,9 @@ fn the_wheel_scrolls_the_view_under_the_pointer() {
     dlg.set_listing(Folder {
         id: 1,
         parent: None,
-        crumbs: vec![Crumb {
-            id: 1,
-            label: "Folder".into(),
-            depth: 0,
-            icon: None,
-        }],
+        crumbs: vec![Crumb { id: 1, label: "Folder".into(), depth: 0, icon: None }],
         entries: (0..60)
-            .map(|i| Entry {
-                name: format!("f{i:02}.txt"),
-                ..Default::default()
-            })
+            .map(|i| Entry { name: format!("f{i:02}.txt"), ..Default::default() })
             .collect(),
     });
     let (w, h) = dlg.client();
@@ -1122,10 +962,7 @@ fn the_wheel_scrolls_the_view_under_the_pointer() {
         .step_by(4)
         .flat_map(|y| (0..w).step_by(4).map(move |x| (x, y)))
         .find(|&(x, y)| {
-            matches!(
-                dlg.hit(&text, 11, r, x, y),
-                Some(Hit::Shell(shellview::Hit::Entry(_)))
-            )
+            matches!(dlg.hit(&text, 11, r, x, y), Some(Hit::Shell(shellview::Hit::Entry(_))))
         })
         .expect("an entry is on screen");
     let wheel = |x, y, rows| Event::Pointer(PointerInput::Scroll { x, y, rows });
@@ -1175,9 +1012,7 @@ const PROGRAM: u32 = 0xff80_80ff;
 
 fn png(path: &Path, w: u32, h: u32, argb: u32) {
     let [a, r, g, b] = argb.to_be_bytes();
-    image::RgbaImage::from_pixel(w, h, image::Rgba([r, g, b, a]))
-        .save(path)
-        .unwrap();
+    image::RgbaImage::from_pixel(w, h, image::Rgba([r, g, b, a])).save(path).unwrap();
 }
 
 /// A theme of flat colours at 16, 32 and 48 px.
@@ -1230,8 +1065,7 @@ fn entry<'a>(dlg: &'a FileDlg, name: &str) -> &'a Entry {
 }
 
 fn colour(icon: &Option<std::rc::Rc<Canvas>>) -> Option<(u32, u32)> {
-    icon.as_ref()
-        .map(|c| (c.width, c.get(c.width as i32 / 2, c.height as i32 / 2)))
+    icon.as_ref().map(|c| (c.width, c.get(c.width as i32 / 2, c.height as i32 / 2)))
 }
 
 fn view(h: &mut Host, dlg: &mut FileDlg, mode: Mode) {
@@ -1282,26 +1116,13 @@ fn a_listing_gives_entries_their_icons_at_every_size_and_tiles_lines() {
     h.ensure_listed(&mut dlg, &mut icons, &|_| true);
     let sizes = |e: &Entry| [&e.icon, &e.icon32, &e.icon48].map(colour);
     let folder = entry(&dlg, "sub");
-    assert_eq!(
-        sizes(folder),
-        [Some((16, FOLDER)), Some((32, FOLDER)), Some((48, FOLDER))]
-    );
+    assert_eq!(sizes(folder), [Some((16, FOLDER)), Some((32, FOLDER)), Some((48, FOLDER))]);
     assert!(folder.detail.is_empty(), "a folder's tile names it alone");
     let notes = entry(&dlg, "notes.txt");
-    assert_eq!(
-        sizes(notes),
-        [Some((16, TEXT)), Some((32, TEXT)), Some((48, TEXT))]
-    );
+    assert_eq!(sizes(notes), [Some((16, TEXT)), Some((32, TEXT)), Some((48, TEXT))]);
     assert_eq!(notes.detail, [notes.kind.clone(), "2 KB".into()]);
     let pic = entry(&dlg, "pic.png");
-    assert_eq!(
-        sizes(pic),
-        [
-            Some((16, PICTURE)),
-            Some((32, PICTURE)),
-            Some((48, PICTURE))
-        ]
-    );
+    assert_eq!(sizes(pic), [Some((16, PICTURE)), Some((32, PICTURE)), Some((48, PICTURE))]);
     assert!(pic.thumb.is_none(), "no thumbnail before it is decoded");
     assert_eq!(pic.detail[0], pic.kind);
 }
@@ -1393,14 +1214,8 @@ fn cold_svg_icons_land_on_the_dialog_and_a_broken_own_icon_gives_way() {
     assert_eq!(up(&h), Some(FOLDER));
     let want = open_dlg(&mut h);
     assert_eq!(
-        dlg.places()
-            .iter()
-            .map(|p| p.icon.clone())
-            .collect::<Vec<_>>(),
-        want.places()
-            .iter()
-            .map(|p| p.icon.clone())
-            .collect::<Vec<_>>(),
+        dlg.places().iter().map(|p| p.icon.clone()).collect::<Vec<_>>(),
+        want.places().iter().map(|p| p.icon.clone()).collect::<Vec<_>>(),
         "the places wear their landed icons"
     );
     assert!(!h.icons.waiting);
@@ -1414,19 +1229,11 @@ fn a_place_icon_the_program_fetched_first_still_lands_on_the_dialog() {
     let mut h = host_in(&t.path().join("list"));
     h.icons.prime(&mut icons);
     let mut dlg = open_dlg(&mut h);
-    let worn = |dlg: &FileDlg| {
-        dlg.places()
-            .iter()
-            .map(|p| p.icon.clone())
-            .collect::<Vec<_>>()
-    };
+    let worn = |dlg: &FileDlg| dlg.places().iter().map(|p| p.icon.clone()).collect::<Vec<_>>();
     let blank = worn(&dlg);
     assert!(crate::iconjobs::decode_now(&mut icons));
     h.icons.prime(&mut icons);
-    assert!(
-        h.take_thumbs(&mut dlg, &mut icons),
-        "the landed icons are taken"
-    );
+    assert!(h.take_thumbs(&mut dlg, &mut icons), "the landed icons are taken");
     assert_ne!(worn(&dlg), blank);
     assert_eq!(worn(&dlg), worn(&open_dlg(&mut h)));
 }
@@ -1435,9 +1242,7 @@ fn a_place_icon_the_program_fetched_first_still_lands_on_the_dialog() {
 fn a_box_icon_lands_off_the_loop_and_a_broken_one_leaves_none() {
     let t = tempfile::tempdir().unwrap();
     let mut icons = svg_icons(t.path(), &[("user-trash-full", TEXT)]);
-    let broken = t
-        .path()
-        .join("svgicons/svg/scalable/places/dialog-error.svg");
+    let broken = t.path().join("svgicons/svg/scalable/places/dialog-error.svg");
     std::fs::write(broken, "<svg").unwrap();
     let mut h = host_in(t.path());
     let mid = |h: &Host| {
@@ -1451,10 +1256,7 @@ fn a_box_icon_lands_off_the_loop_and_a_broken_one_leaves_none() {
         assert_eq!(mid(&h), Some(0), "{icon}: a blank stand-in");
         assert!(!h.prime_box(&mut icons) && !h.box_landed(&mut icons));
         assert!(crate::iconjobs::decode_now(&mut icons));
-        assert!(
-            h.box_landed(&mut icons),
-            "{icon}: the landing asks for the box"
-        );
+        assert!(h.box_landed(&mut icons), "{icon}: the landing asks for the box");
         assert!(h.prime_box(&mut icons));
         assert_eq!(mid(&h), want, "{icon}");
         assert!(!h.box_landed(&mut icons));
@@ -1479,11 +1281,7 @@ fn a_new_icon_theme_gives_the_listed_entries_its_icons() {
         [&e.icon, &e.icon32, &e.icon48].map(colour)
     };
     assert_eq!(sizes(&dlg, "sub")[0], Some((16, FOLDER)));
-    assert_eq!(
-        sizes(&dlg, "music")[0],
-        Some((16, FOLDER)),
-        "flat has no folder-music"
-    );
+    assert_eq!(sizes(&dlg, "music")[0], Some((16, FOLDER)), "flat has no folder-music");
     view(&mut h, &mut dlg, Mode::List);
     let shown = dlg.entries().to_vec();
 
@@ -1564,10 +1362,7 @@ fn a_relist_in_tiles_keeps_a_pictures_size() {
     assert!(has(&dlg, "new.txt"), "the folder is listed again");
     assert_eq!(entry(&dlg, "pic.png").detail[0], "40 x 30");
     let path = t.path().join("list/pic.png");
-    assert!(
-        !h.thumbs.as_ref().unwrap().asked(&path, 1),
-        "the size is not asked for again"
-    );
+    assert!(!h.thumbs.as_ref().unwrap().asked(&path, 1), "the size is not asked for again");
 }
 
 #[test]
@@ -1588,10 +1383,7 @@ fn thumbnail_requests_follow_the_dialogs_view() {
     assert_eq!(paths.len(), PICTURES);
     let asked = |h: &Host| -> Vec<PathBuf> {
         let worker = h.thumbs.as_ref().unwrap();
-        (paths.iter())
-            .filter(|p| worker.asked(p, 1))
-            .cloned()
-            .collect()
+        (paths.iter()).filter(|p| worker.asked(p, 1)).cloned().collect()
     };
     let near = dlg.near_view().len();
     assert!(near < PICTURES / 10, "{near} entries near the view");
@@ -1621,10 +1413,7 @@ fn thumbnail_requests_follow_the_dialogs_view() {
         h.take_thumbs(&mut dlg, &mut icons);
         held_most = held_most.max(held(&dlg));
         let hit = Some(Hit::Shell(shellview::Hit::Background));
-        if matches!(
-            dlg.wheel(r, hit, 4 * reprisekit::pointer::WHEEL_ROWS),
-            E::None
-        ) {
+        if matches!(dlg.wheel(r, hit, 4 * reprisekit::pointer::WHEEL_ROWS), E::None) {
             break;
         }
         h.ask_thumbs(&dlg);
@@ -1633,14 +1422,8 @@ fn thumbnail_requests_follow_the_dialogs_view() {
     }
     let last = &dlg.entries()[PICTURES - 1];
     assert!(last.thumb.is_some(), "the last picture shows");
-    assert!(
-        held_most <= shellview::THUMB_BUDGET,
-        "{held_most} bytes of thumbnails held"
-    );
-    assert!(
-        dlg.entries()[1].thumb.is_none(),
-        "the second picture's went"
-    );
+    assert!(held_most <= shellview::THUMB_BUDGET, "{held_most} bytes of thumbnails held");
+    assert!(dlg.entries()[1].thumb.is_none(), "the second picture's went");
 }
 
 #[test]
@@ -1761,26 +1544,15 @@ fn a_look_in_drive_wears_its_kinds_icon() {
         *icon = Some(Canvas::new(i as u32 + 1, 1));
     }
     let width = |d: DriveKind| icons.link(LinkKind::Drive(d)).map(|c| c.width);
-    let at = |name: &str| {
-        LINK_ICONS
-            .iter()
-            .position(|&n| n == name)
-            .map(|i| i as u32 + 1)
-    };
+    let at = |name: &str| LINK_ICONS.iter().position(|&n| n == name).map(|i| i as u32 + 1);
     assert_eq!(width(DriveKind::Local), at("drive-harddisk"));
     assert_eq!(width(DriveKind::Optical), at("media-optical"));
     assert_eq!(width(DriveKind::Network), at("folder-remote"));
     assert_eq!(width(DriveKind::Removable), at("drive-removable-media"));
     assert_eq!(width(DriveKind::Server), at("network-server"));
     assert_eq!(width(DriveKind::Portable(Gadget::Phone)), at("phone"));
-    assert_eq!(
-        width(DriveKind::Portable(Gadget::Camera)),
-        at("camera-photo")
-    );
-    assert_eq!(
-        width(DriveKind::Portable(Gadget::Player)),
-        at("multimedia-player")
-    );
+    assert_eq!(width(DriveKind::Portable(Gadget::Camera)), at("camera-photo"));
+    assert_eq!(width(DriveKind::Portable(Gadget::Player)), at("multimedia-player"));
 }
 
 #[test]
@@ -1806,11 +1578,7 @@ fn a_new_icon_theme_gives_the_places_and_toolbar_its_icons() {
     let mut fresh = Host::default();
     fresh.icons.prime(&mut icons);
     let computer = fresh.icons.places[5].as_ref().expect("the dark Computer");
-    assert_eq!(
-        computer.get(16, 16),
-        TEXT,
-        "Computer's tile from the dark theme"
-    );
+    assert_eq!(computer.get(16, 16), TEXT, "Computer's tile from the dark theme");
     assert!(fresh.icons.toolbar[1].is_none(), "the dark theme has no Up");
     let mut want = open_dlg(&mut fresh);
     h.wear_drives(&mut want);
@@ -1844,22 +1612,14 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
     let wake = crate::Waker::noop();
     assert_eq!(
         icon_sizes(entry(&dlg, "notes.txt")),
-        [
-            Some((1, 16, TEXT)),
-            Some((1, 32, TEXT)),
-            Some((1, 48, TEXT))
-        ]
+        [Some((1, 16, TEXT)), Some((1, 32, TEXT)), Some((1, 48, TEXT))]
     );
 
     icons.set_scale(2);
     h.follow_scale(&mut dlg, 2, &mut icons, &wake);
     assert_eq!(
         icon_sizes(entry(&dlg, "notes.txt")),
-        [
-            Some((2, 32, TEXT)),
-            Some((2, 64, TEXT)),
-            Some((2, 96, TEXT))
-        ]
+        [Some((2, 32, TEXT)), Some((2, 64, TEXT)), Some((2, 96, TEXT))]
     );
     assert_eq!(
         icon_sizes(entry(&dlg, "sub"))[0],
@@ -1871,10 +1631,7 @@ fn a_new_draw_scale_swaps_the_list_icons_without_listing_again() {
         icon_sizes(entry(&dlg, "sub")),
         [Some((2, 32, OWN)), Some((2, 64, OWN)), Some((2, 96, OWN))]
     );
-    assert_eq!(
-        h.pictures.generation, listing,
-        "the folder is not listed again"
-    );
+    assert_eq!(h.pictures.generation, listing, "the folder is not listed again");
 
     icons.set_scale(1);
     h.follow_scale(&mut dlg, 1, &mut icons, &wake);
@@ -1915,10 +1672,7 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
     let list = |dlg: &FileDlg, name: &str| icon_sizes(entry(dlg, name))[0];
     assert_eq!(list(&dlg, "notes.txt"), Some((1, 16, TEXT)));
 
-    for (u, side, grid) in [
-        (TextUnits::new(14, 11), 20, 41),
-        (TextUnits::new(17, 11), 25, 49),
-    ] {
+    for (u, side, grid) in [(TextUnits::new(14, 11), 20, 41), (TextUnits::new(17, 11), 25, 49)] {
         dlg.set_text(u);
         h.follow_scale(&mut dlg, 1, &mut icons, &wake);
         assert_eq!(list(&dlg, "notes.txt"), Some((1, side, TEXT)));
@@ -1926,17 +1680,10 @@ fn a_text_size_change_fetches_the_list_icons_at_the_grown_column() {
         assert_eq!(list(&dlg, "sub"), Some((1, side, OWN)), "the icon file");
         assert_eq!(icon_sizes(entry(&dlg, "sub"))[1], Some((1, grid, OWN)));
     }
-    assert_eq!(
-        h.pictures.generation, listing,
-        "the folder is not listed again"
-    );
+    assert_eq!(h.pictures.generation, listing, "the folder is not listed again");
 
     h.list(&mut dlg, h.folder.unwrap(), &mut icons, &|_| true);
-    assert_eq!(
-        list(&dlg, "notes.txt"),
-        Some((1, 25, TEXT)),
-        "listed at 150%"
-    );
+    assert_eq!(list(&dlg, "notes.txt"), Some((1, 25, TEXT)), "listed at 150%");
     assert_eq!(list(&dlg, "sub"), Some((1, 25, OWN)));
 
     dlg.set_text(TextUnits::ONE);
@@ -1958,13 +1705,8 @@ fn a_late_listing_lands_with_the_icons_its_thread_read() {
     let mut h = host_in(&dir);
     let mut dlg = open_dlg(&mut h);
     let id = h.folder.unwrap();
-    let read = read(
-        dir.clone(),
-        false,
-        |_: &Item| true,
-        icons.scale(),
-        reprisekit::icontheme::LISTING_PX,
-    );
+    let read =
+        read(dir.clone(), false, |_: &Item| true, icons.scale(), reprisekit::icontheme::LISTING_PX);
     std::fs::remove_file(dir.join("sub/.directory")).unwrap();
     std::fs::remove_file(&own).unwrap();
     let (answer, gate) = std::sync::mpsc::channel::<()>();
@@ -1998,13 +1740,7 @@ fn a_relist_of_a_folder_being_read_waits_on_that_read() {
     let mut dlg = open_dlg(&mut h);
     let id = h.folder.unwrap();
     let in_flight = |h: &mut Host, key: ReadKey| {
-        let before = read(
-            t.clone(),
-            false,
-            |_: &Item| true,
-            1,
-            reprisekit::icontheme::LISTING_PX,
-        );
+        let before = read(t.clone(), false, |_: &Item| true, 1, reprisekit::icontheme::LISTING_PX);
         h.reading = Some((key, Job::spawn(None, move || before)));
     };
     let names =
@@ -2018,11 +1754,7 @@ fn a_relist_of_a_folder_being_read_waits_on_that_read() {
 
     in_flight(&mut h, ReadKey::of(&dlg, id, icons.scale() + 1));
     h.list(&mut dlg, id, &mut icons, &|_| true);
-    assert_eq!(
-        names(&dlg),
-        ["sub", "a.txt", "late.txt"],
-        "another scale reads again"
-    );
+    assert_eq!(names(&dlg), ["sub", "a.txt", "late.txt"], "another scale reads again");
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -2061,10 +1793,8 @@ impl crate::App for Program {
 
 impl crate::Extended for Program {
     fn drop_file_dialog(&mut self, win: crate::WinId) -> Option<crate::fielddrop::FileDrop<'_>> {
-        (win == DLG && !self.closed).then_some(crate::fielddrop::FileDrop {
-            dlg: &mut self.dlg,
-            host: &mut self.host,
-        })
+        (win == DLG && !self.closed)
+            .then_some(crate::fielddrop::FileDrop { dlg: &mut self.dlg, host: &mut self.host })
     }
 }
 
@@ -2075,11 +1805,7 @@ fn the_dialogs_caret_blinks_alone_in_file_name_and_in_a_rename_box() {
     let mut host = host_in(&t);
     let mut dlg = open_dlg(&mut host);
     host.ensure_listed(&mut dlg, &mut ctx.icons, &|_| true);
-    let mut app = Program {
-        host,
-        dlg,
-        closed: false,
-    };
+    let mut app = Program { host, dlg, closed: false };
     let (whole, blink) = crate::check_blink_for_tests(&mut app, DLG, &mut ctx);
     assert!(blink * 50 < whole, "File name: {blink} of {whole} px");
 
@@ -2095,21 +1821,11 @@ fn every_programs_file_dialog_shows_thumbnails_without_wiring() {
     let mut icons = flat_icons(t.path());
     let mut host = host_in(&t.path().join("list"));
     let dlg = open_dlg(&mut host);
-    let mut app = Program {
-        host,
-        dlg,
-        closed: false,
-    };
+    let mut app = Program { host, dlg, closed: false };
     thumbs_on(&mut app, crate::MAIN, &crate::Waker::noop());
-    assert!(
-        app.host.thumbs.is_none(),
-        "a window without a dialog starts nothing"
-    );
+    assert!(app.host.thumbs.is_none(), "a window without a dialog starts nothing");
     thumbs_on(&mut app, DLG, &crate::Waker::noop());
-    assert!(
-        app.host.thumbs.is_some(),
-        "the dialog's window starts the worker"
-    );
+    assert!(app.host.thumbs.is_some(), "the dialog's window starts the worker");
     thumbs_without_cache(&mut app.host);
     thumbs_on(&mut app, DLG, &crate::Waker::noop());
     let Program { host, dlg, .. } = &mut app;
@@ -2125,19 +1841,13 @@ fn every_programs_file_dialog_shows_thumbnails_without_wiring() {
     }
     assert_eq!(redrawn, [DLG], "the dialog's window redraws");
     assert!(entry(&app.dlg, "pic.png").thumb.is_some());
-    assert!(
-        take_thumbs(&mut app, [DLG], &mut icons).is_empty(),
-        "nothing new to show"
-    );
+    assert!(take_thumbs(&mut app, [DLG], &mut icons).is_empty(), "nothing new to show");
 }
 
 #[test]
 fn a_changed_cache_setting_restarts_the_worker_at_the_next_dialog() {
     use repriseconf::ThumbnailCache;
-    let off = ThumbnailCache {
-        enabled: false,
-        ..ThumbnailCache::DEFAULT
-    };
+    let off = ThumbnailCache { enabled: false, ..ThumbnailCache::DEFAULT };
     let mut h = Host::default();
     h.follow_cache(off);
     thumbs_without_cache(&mut h);
@@ -2169,13 +1879,7 @@ fn drawn(dlg: &FileDlg) -> Canvas {
     let mut c = Canvas::new(w as u32, h as u32);
     let theme = reprisekit::theme::Theme::default();
     let text = TextRenderer::load(&theme.fonts);
-    dlg.draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        Rect::new(0, 0, w, h),
-        theme.fonts.size_px,
-    );
+    dlg.draw(&mut c, &text, &theme.paint(), Rect::new(0, 0, w, h), theme.fonts.size_px);
     c
 }
 
@@ -2199,10 +1903,7 @@ fn the_dialog_draws_tiles_icons_and_thumbnails_pictures() {
     }
     assert_ne!(drawn(&bare), tiles, "the kind and size lines are drawn");
     settle_thumbs(&mut h, &mut dlg, &mut icons);
-    assert!(
-        found(&drawn(&dlg), PICTURE).is_some(),
-        "Tiles keeps the icon"
-    );
+    assert!(found(&drawn(&dlg), PICTURE).is_some(), "Tiles keeps the icon");
     assert!(
         dlg.entries().iter().all(|e| e.thumb_icon.is_none()),
         "no theme icon is held at the Thumbnails frame's size outside Thumbnails"
@@ -2213,10 +1914,7 @@ fn the_dialog_draws_tiles_icons_and_thumbnails_pictures() {
     let thumbnails = drawn(&dlg);
     let pic = found(&thumbnails, PIXELS).expect("the picture");
     assert_eq!((pic.width, pic.height), (40, 30), "at its own size");
-    assert!(
-        found(&thumbnails, PICTURE).is_none(),
-        "the picture stands for its icon"
-    );
+    assert!(found(&thumbnails, PICTURE).is_none(), "the picture stands for its icon");
     let r = found(&thumbnails, TEXT).expect("an icon filling the frame");
     assert_eq!((r.width, r.height), (94, 94));
 }
@@ -2238,10 +1936,7 @@ fn until(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache, done: impl Fn(&
 fn until_watched(h: &Host) {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !h.watch.as_ref().is_some_and(|w| w.added()) {
-        assert!(
-            std::time::Instant::now() < until,
-            "the folder was never watched"
-        );
+        assert!(std::time::Instant::now() < until, "the folder was never watched");
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
 }
@@ -2271,9 +1966,7 @@ fn a_folder_made_or_removed_in_the_folder_shown_lists_without_a_refresh() {
     std::fs::remove_file(t.path().join("a.txt")).unwrap();
     until(&mut h, &mut dlg, &mut icons, |d| !has(d, "a.txt"));
     std::fs::rename(t.path().join("made"), t.path().join("renamed")).unwrap();
-    until(&mut h, &mut dlg, &mut icons, |d| {
-        has(d, "renamed") && !has(d, "made")
-    });
+    until(&mut h, &mut dlg, &mut icons, |d| has(d, "renamed") && !has(d, "made"));
 }
 
 #[test]
@@ -2367,11 +2060,7 @@ fn press(sym: u32, ctrl: bool, shift: bool, utf8: Option<&str>) -> Event {
     Event::Key(crate::KeyInput {
         sym,
         utf8: utf8.map(str::to_string),
-        mods: crate::Mods {
-            ctrl,
-            shift,
-            alt: false,
-        },
+        mods: crate::Mods { ctrl, shift, alt: false },
         edit: reprisekit::textedit::key_for(sym, ctrl, shift, utf8),
     })
 }
@@ -2425,10 +2114,7 @@ fn asked(h: &mut Host, dlg: &mut FileDlg, icons: &mut IconCache) -> (String, Str
         }
         let woke = h.take_thumbs(dlg, icons);
         if h.asking().is_some() {
-            assert!(
-                woke,
-                "the step that put the box up asks for the window again"
-            );
+            assert!(woke, "the step that put the box up asks for the window again");
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -2463,9 +2149,7 @@ fn answer(h: &mut Host, sym: u32) -> Outcome {
 
 /// Alt+Y: Yes, whichever button Enter presses.
 fn answer_yes(h: &mut Host) -> Outcome {
-    let Event::Key(mut k) = press('y' as u32, false, false, Some("y")) else {
-        unreachable!()
-    };
+    let Event::Key(mut k) = press('y' as u32, false, false, Some("y")) else { unreachable!() };
     k.mods.alt = true;
     box_key(h, Event::Key(k))
 }
@@ -2495,19 +2179,12 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
 
     send(&mut h, &mut dlg, &press('N' as u32, true, true, Some("N")));
-    assert!(
-        dir.join("New Folder").is_dir(),
-        "Ctrl+Shift+N makes the folder"
-    );
+    assert!(dir.join("New Folder").is_dir(), "Ctrl+Shift+N makes the folder");
     until(&mut h, &mut dlg, &mut icons, |d| {
         d.focused_edit().is_some_and(|e| e.text() == "New Folder")
     });
     for ch in ["P", "a", "p", "e", "r", "s"] {
-        send(
-            &mut h,
-            &mut dlg,
-            &press(ch.chars().next().unwrap() as u32, false, false, Some(ch)),
-        );
+        send(&mut h, &mut dlg, &press(ch.chars().next().unwrap() as u32, false, false, Some(ch)));
     }
     send(&mut h, &mut dlg, &press(keysym::RETURN, false, false, None));
     assert!(dir.join("Papers").is_dir(), "Enter renames it");
@@ -2525,26 +2202,16 @@ fn new_folder_rename_and_delete_work_on_the_folder_shown() {
                 .to_string()
         )
     );
-    assert!(matches!(
-        answer(&mut h, keysym::RETURN),
-        Outcome::Closed(Some(0))
-    ));
+    assert!(matches!(answer(&mut h, keysym::RETURN), Outcome::Closed(Some(0))));
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
     assert!(!dir.join("Papers").exists());
-    assert!(
-        t.path().join("trash/files/Papers").is_dir(),
-        "Yes moves it to the Recycle Bin"
-    );
+    assert!(t.path().join("trash/files/Papers").is_dir(), "Yes moves it to the Recycle Bin");
     until(&mut h, &mut dlg, &mut icons, |d| !has(d, "Papers"));
 
     assert!(dlg.select_named("a.txt"));
     send(&mut h, &mut dlg, &press(keysym::F2, false, false, None));
     send(&mut h, &mut dlg, &press(keysym::END, false, false, None));
-    send(
-        &mut h,
-        &mut dlg,
-        &press('/' as u32, false, false, Some("/")),
-    );
+    send(&mut h, &mut dlg, &press('/' as u32, false, false, Some("/")));
     send(&mut h, &mut dlg, &press(keysym::RETURN, false, false, None));
     assert_eq!(
         dlg.focused_edit().map(|e| e.text()),
@@ -2563,11 +2230,8 @@ fn delete_of_a_folder_says_whose_files_it_holds_and_that_the_settings_cannot_be_
     let mut h = host_in(t.path());
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut dlg = open_dlg(&mut h);
-    let others = reprisefs::owners::Others {
-        people: vec!["Anna".into()],
-        files: 3,
-        ..Default::default()
-    };
+    let others =
+        reprisefs::owners::Others { people: vec!["Anna".into()], files: 3, ..Default::default() };
     let mut mode = bincap::delete_mode(others.ask(), &[bincap::Fate::Recycle], false);
     mode.unread = Some("The settings cannot be read.".into());
     h.deleted(Deleting::Mode {
@@ -2627,10 +2291,7 @@ fn shift_delete_asks_then_deletes_for_good_and_a_failure_says_why() {
     answer_yes(&mut h);
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
     assert!(!dir.join("a.txt").exists());
-    assert!(
-        !t.path().join("trash/files/a.txt").exists(),
-        "Yes deletes it for good"
-    );
+    assert!(!t.path().join("trash/files/a.txt").exists(), "Yes deletes it for good");
 
     assert!(dlg.select_named("b.txt"));
     send(&mut h, &mut dlg, &shift_delete);
@@ -2669,10 +2330,7 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
     asked(&mut h, &mut dlg, &mut icons);
     answer(&mut h, keysym::RETURN);
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
-    assert!(
-        t.path().join("big.iso").is_file(),
-        "Enter presses No and keeps it"
-    );
+    assert!(t.path().join("big.iso").is_file(), "Enter presses No and keeps it");
     send(&mut h, &mut dlg, &delete);
     asked(&mut h, &mut dlg, &mut icons);
     answer_yes(&mut h);
@@ -2680,11 +2338,8 @@ fn delete_asks_before_deleting_for_good_what_the_recycle_bin_cannot_take() {
     assert!(!t.path().join("big.iso").exists(), "Yes deletes it");
     assert!(!t.path().join("trash/files/big.iso").exists());
 
-    std::fs::write(
-        t.path().join("config.toml"),
-        "[recycle_bin]\nremove_immediately = true\n",
-    )
-    .unwrap();
+    std::fs::write(t.path().join("config.toml"), "[recycle_bin]\nremove_immediately = true\n")
+        .unwrap();
     assert!(dlg.select_named("now.txt"));
     send(&mut h, &mut dlg, &delete);
     assert_eq!(
@@ -2714,18 +2369,10 @@ fn a_question_raised_while_an_error_is_up_waits_behind_it_and_each_answer_runs_i
     for key in [keysym::F2, keysym::END] {
         send(&mut h, &mut dlg, &press(key, false, false, None));
     }
-    send(
-        &mut h,
-        &mut dlg,
-        &press('/' as u32, false, false, Some("/")),
-    );
+    send(&mut h, &mut dlg, &press('/' as u32, false, false, Some("/")));
     send(&mut h, &mut dlg, &press(keysym::RETURN, false, false, None));
     let rename = h.asking().map(|m| m.title.clone());
-    assert_eq!(
-        rename.as_deref(),
-        Some("Rename"),
-        "the refused name says why"
-    );
+    assert_eq!(rename.as_deref(), Some("Rename"), "the refused name says why");
     let error_win = h.ask.win();
 
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
@@ -2735,25 +2382,15 @@ fn a_question_raised_while_an_error_is_up_waits_behind_it_and_each_answer_runs_i
         "the question about big.iso waits behind the error"
     );
     assert_eq!(answer(&mut h, keysym::RETURN), Outcome::Closed(Some(0)));
-    assert!(
-        t.path().join("big.iso").is_file(),
-        "OK on the error deletes nothing"
-    );
+    assert!(t.path().join("big.iso").is_file(), "OK on the error deletes nothing");
     assert_eq!(
         asked(&mut h, &mut dlg, &mut icons).1,
         "'big.iso' is too big for the Recycle Bin. Do you want to delete it permanently?"
     );
-    assert_ne!(
-        h.ask.win(),
-        error_win,
-        "the question maps a window of its own"
-    );
+    assert_ne!(h.ask.win(), error_win, "the question maps a window of its own");
     answer_yes(&mut h);
     settle(&mut h, &mut dlg, &mut icons, |h| h.deleting.is_none());
-    assert!(
-        !t.path().join("big.iso").exists(),
-        "Yes deletes it for good"
-    );
+    assert!(!t.path().join("big.iso").exists(), "Yes deletes it for good");
     assert!(h.asking().is_none());
 }
 
@@ -2773,11 +2410,7 @@ fn two_boxes(t: &Path) -> Program {
     let dlg = open_dlg(&mut host);
     host.tell("First", "first".into());
     host.tell("Second", "second".into());
-    Program {
-        host,
-        dlg,
-        closed: false,
-    }
+    Program { host, dlg, closed: false }
 }
 
 #[test]
@@ -2796,19 +2429,13 @@ fn the_box_after_another_takes_the_other_window_over_the_dialog_and_gets_its_eve
     assert!(filebox::owns(first.id) && !filebox::owns(DLG) && !filebox::owns(crate::MAIN));
     let shown = Some((DLG, first.clone()));
     assert_eq!(filebox::owner(&shown, first.id), Some(DLG));
-    assert_eq!(
-        filebox::owner(&shown, DLG),
-        None,
-        "the dialog is the program's"
-    );
+    assert_eq!(filebox::owner(&shown, DLG), None, "the dialog is the program's");
     assert_eq!(
         filebox::event(&mut app, DLG, first.id, &key(keysym::RETURN), &ctx),
         Outcome::Closed(Some(0))
     );
 
-    let second = filebox::follow(&mut app, DLG, &mut ctx)
-        .0
-        .expect("the next box");
+    let second = filebox::follow(&mut app, DLG, &mut ctx).0.expect("the next box");
     assert_eq!(second.title, "Second");
     assert_ne!(second.id, first.id, "the next box maps a window of its own");
     let shown = Some((DLG, second.clone()));
@@ -2866,10 +2493,7 @@ fn f5_and_ctrl_r_read_the_folder_again_and_a_right_press_opens_the_list_menu() {
     let mut dlg = open_dlg(&mut h);
     h.ensure_listed(&mut dlg, &mut icons, &|_: &Item| true);
     std::fs::write(t.path().join("b.txt"), "").unwrap();
-    for key in [
-        press(keysym::F5, false, false, None),
-        press('r' as u32, true, false, Some("r")),
-    ] {
+    for key in [press(keysym::F5, false, false, None), press('r' as u32, true, false, Some("r"))] {
         send(&mut h, &mut dlg, &key);
         assert!(h.reading.is_some(), "{key:?} reads the folder again");
         for _ in 0..1000 {
@@ -2920,20 +2544,11 @@ fn a_host_given_its_owners_pins_reads_and_edits_through_them() {
     h.share_pins(owner.share());
     let mut dlg = h.open(&t, open_fields(), TextUnits::ONE);
     let built_in = places().len();
-    assert_eq!(
-        dlg.places().get(built_in).map(|p| p.label.as_str()),
-        Some("sub")
-    );
-    h.outcome(
-        &mut dlg,
-        reprisekit::controls::filedlg::Event::UnpinPlace(built_in),
-    );
+    assert_eq!(dlg.places().get(built_in).map(|p| p.label.as_str()), Some("sub"));
+    h.outcome(&mut dlg, reprisekit::controls::filedlg::Event::UnpinPlace(built_in));
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while owner.busy() {
-        assert!(
-            std::time::Instant::now() < end,
-            "the owner's thread writes it"
-        );
+        assert!(std::time::Instant::now() < end, "the owner's thread writes it");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(!reprisefs::pins::load(&file).has(&work));
@@ -2962,9 +2577,8 @@ fn a_connected_share_is_listed_and_opens_from_its_address() {
     let rows: Vec<String> = (h.computer_drives().iter().map(|d| d.name())).collect();
     assert_eq!(rows.last().map(String::as_str), Some("public on nas"));
     let chain = reprisefs::places::dialog_chain(&share.join("Letters"), None, &h.computer_drives());
-    let way: Vec<(&str, usize)> = (chain.iter().rev().take(2))
-        .map(|l| (l.label.as_str(), l.depth))
-        .collect();
+    let way: Vec<(&str, usize)> =
+        (chain.iter().rev().take(2)).map(|l| (l.label.as_str(), l.depth)).collect();
     assert_eq!(way, [("Letters", 2), ("public on nas", 1)]);
 
     let Ok(Resolved::Folder(_, path)) = h.resolve("smb://NAS/public/Letters/") else {
@@ -3013,55 +2627,29 @@ fn pinned_folders_tile_after_the_built_in_places() {
     h.pins_at = Some(file.clone());
     let mut dlg = h.open(&t, open_fields(), TextUnits::ONE);
     let built_in = places().len();
-    let tiles: Vec<(&str, bool, bool)> = (dlg.places().iter())
-        .map(|p| (p.label.as_str(), p.enabled, p.pinned))
-        .collect();
+    let tiles: Vec<(&str, bool, bool)> =
+        (dlg.places().iter()).map(|p| (p.label.as_str(), p.enabled, p.pinned)).collect();
     assert_eq!(tiles.len(), built_in + 2);
-    assert_eq!(
-        tiles[built_in..],
-        [("sub", true, true), ("gone", false, true)]
-    );
+    assert_eq!(tiles[built_in..], [("sub", true, true), ("gone", false, true)]);
     assert_eq!(h.place(built_in), Some(h.folders.id(&work)));
-    assert_eq!(
-        h.place(built_in + 1),
-        None,
-        "a missing folder does not open"
-    );
+    assert_eq!(h.place(built_in + 1), None, "a missing folder does not open");
 
     let read = || reprisefs::pins::load(&file);
     let written = |h: &Host| {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while h.pins.as_ref().is_some_and(|p| p.busy()) {
-            assert!(
-                std::time::Instant::now() < end,
-                "the pins thread writes the edit"
-            );
+            assert!(std::time::Instant::now() < end, "the pins thread writes the edit");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     };
-    h.outcome(
-        &mut dlg,
-        E::ShiftPlace {
-            tile: built_in,
-            up: false,
-        },
-    );
+    h.outcome(&mut dlg, E::ShiftPlace { tile: built_in, up: false });
     written(&h);
     let order: Vec<PathBuf> = read().folders().map(|(p, _)| p.to_path_buf()).collect();
     assert_eq!(order, [gone.clone(), work.clone()]);
     h.outcome(&mut dlg, E::UnpinPlace(built_in + 1));
     written(&h);
-    assert!(
-        !read().has(&gone),
-        "the tile read before the move still names its folder"
-    );
-    h.outcome(
-        &mut dlg,
-        E::PinEntry {
-            name: "a.txt".into(),
-            pin: true,
-        },
-    );
+    assert!(!read().has(&gone), "the tile read before the move still names its folder");
+    h.outcome(&mut dlg, E::PinEntry { name: "a.txt".into(), pin: true });
     written(&h);
     assert!(read().has(&t.join("a.txt")));
     let _ = std::fs::remove_dir_all(&t);
@@ -3111,20 +2699,11 @@ fn open_on_a_name_that_is_not_there_says_so_and_stays_up_while_save_picks_it() {
         Driven::Reply(Box::new(crate::Reply::redraw()))
     );
     let msg = h.asking().expect("a box over the dialog");
-    assert_eq!(
-        msg.fields.text,
-        reprisefs::dialogops::not_found_text(&t.join("g"))
-    );
+    assert_eq!(msg.fields.text, reprisefs::dialogops::not_found_text(&t.join("g")));
     let mut h = host_in(&t);
-    let mut save = h.icons.dialog(Fields {
-        mode: DlgMode::Save,
-        ..open_fields()
-    });
+    let mut save = h.icons.dialog(Fields { mode: DlgMode::Save, ..open_fields() });
     h.ensure_listed(&mut save, &mut icons, &keep);
-    assert_eq!(
-        h.accept(&mut save, "g", &mut icons, &keep),
-        Driven::Picked(t.join("g"))
-    );
+    assert_eq!(h.accept(&mut save, "g", &mut icons, &keep), Driven::Picked(t.join("g")));
     assert!(h.asking().is_none());
     std::fs::remove_dir_all(&t).ok();
 }
@@ -3153,10 +2732,7 @@ fn save_refuses_a_name_the_types_extension_takes_past_the_disks_limit() {
         Driven::Reply(Box::new(crate::Reply::redraw()))
     );
     let msg = h.asking().expect("a box over the dialog");
-    assert_eq!(
-        msg.fields.text,
-        "The file name is too long. Type a shorter name."
-    );
+    assert_eq!(msg.fields.text, "The file name is too long. Type a shorter name.");
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -3178,10 +2754,7 @@ fn a_folder_that_cannot_be_read_says_why_and_leaves_the_one_shown() {
     std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
     let msg = h.asking().expect("a box over the dialog");
     let denied = std::io::Error::from_raw_os_error(libc::EACCES);
-    assert_eq!(
-        msg.fields.text,
-        reprisefs::dialogops::unreadable_text(&shut, &denied)
-    );
+    assert_eq!(msg.fields.text, reprisefs::dialogops::unreadable_text(&shut, &denied));
     assert_eq!(dlg.folder(), Some(id), "the folder shown stays");
     assert!(has(&dlg, "a.txt"));
     std::fs::remove_dir_all(&t).ok();
@@ -3243,11 +2816,7 @@ fn open_on_a_path_that_does_not_answer_says_so_without_waiting() {
         t.join("slow.png"),
         Job::spawn(None, move || {
             gate.recv().ok();
-            Probed {
-                folder: false,
-                parent: true,
-                file: Some(false),
-            }
+            Probed { folder: false, parent: true, file: Some(false) }
         }),
     ));
     let start = std::time::Instant::now();
@@ -3257,10 +2826,7 @@ fn open_on_a_path_that_does_not_answer_says_so_without_waiting() {
     );
     assert!(start.elapsed() < std::time::Duration::from_secs(30));
     let msg = h.asking().expect("a box over the dialog");
-    assert_eq!(
-        msg.fields.text,
-        format!("{} is not responding.", t.join("slow.png").display())
-    );
+    assert_eq!(msg.fields.text, format!("{} is not responding.", t.join("slow.png").display()));
     answer.send(()).unwrap();
     std::fs::remove_dir_all(&t).ok();
 }
@@ -3272,19 +2838,10 @@ fn accept_in_folder_mode_picks_a_folder_and_closes_on_a_file() {
     std::fs::write(t.join("a.txt"), "").unwrap();
     let mut h = host_in(&t);
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
-    let mut dlg = h.icons.dialog(Fields {
-        mode: DlgMode::Folder,
-        ..open_fields()
-    });
+    let mut dlg = h.icons.dialog(Fields { mode: DlgMode::Folder, ..open_fields() });
     let keep = type_keep(&dlg);
-    assert_eq!(
-        h.accept(&mut dlg, "sub", &mut icons, &keep),
-        Driven::Picked(t.join("sub"))
-    );
-    assert_eq!(
-        h.accept(&mut dlg, "a.txt", &mut icons, &keep),
-        Driven::Cancelled
-    );
+    assert_eq!(h.accept(&mut dlg, "sub", &mut icons, &keep), Driven::Picked(t.join("sub")));
+    assert_eq!(h.accept(&mut dlg, "a.txt", &mut icons, &keep), Driven::Cancelled);
     std::fs::remove_dir_all(&t).ok();
 }
 
@@ -3314,28 +2871,15 @@ fn a_folder_with_a_picture_wears_it_in_thumbnails_view_only() {
 
     view(&mut h, &mut dlg, Mode::Thumbnails);
     assert!(asked(&h));
-    until(&mut h, &mut dlg, &mut icons, |d| {
-        entry(d, "sub").thumb.is_some()
-    });
+    until(&mut h, &mut dlg, &mut icons, |d| entry(d, "sub").thumb.is_some());
     let e = entry(&dlg, "sub");
     let thumb = e.thumb.as_ref().unwrap();
     let inner = shellview::THUMB_INNER;
-    assert_eq!(
-        (thumb.width, thumb.height),
-        (inner, inner),
-        "the folder fills the square"
-    );
-    assert!(
-        e.detail.iter().all(|l| !l.contains(" x ")),
-        "no picture size"
-    );
+    assert_eq!((thumb.width, thumb.height), (inner, inner), "the folder fills the square");
+    assert!(e.detail.iter().all(|l| !l.contains(" x ")), "no picture size");
     let c = drawn(&dlg);
     let cover = found(&c, COVER).expect("the folder's picture is drawn");
-    assert_eq!(
-        (cover.width, cover.height),
-        (50, 20),
-        "the picture at its own size"
-    );
+    assert_eq!((cover.width, cover.height), (50, 20), "the picture at its own size");
     let frame = shellview::THUMB_FRAME;
     let (cx, cy) = (cover.x + cover.width / 2, cover.y + cover.height / 2);
     let (x0, y0) = (cx - frame / 2, cy - frame / 2);
@@ -3360,10 +2904,7 @@ fn a_chevrons_folders_land_off_the_loop_and_a_held_read_holds_nothing_up() {
     h.list_chevron(id, false);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while h.chevron.is_some() {
-        assert!(
-            !h.land_chevron(&mut dlg),
-            "no chevron is open on the folder"
-        );
+        assert!(!h.land_chevron(&mut dlg), "no chevron is open on the folder");
         assert!(std::time::Instant::now() < end, "the read answers");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -3377,10 +2918,7 @@ fn a_chevrons_folders_land_off_the_loop_and_a_held_read_holds_nothing_up() {
         }),
     ));
     let started = std::time::Instant::now();
-    assert!(
-        !h.land_chevron(&mut dlg) && h.chevron.is_some(),
-        "still reading"
-    );
+    assert!(!h.land_chevron(&mut dlg) && h.chevron.is_some(), "still reading");
     drop(dlg);
     drop(h);
     assert!(started.elapsed() < std::time::Duration::from_secs(1));
@@ -3403,10 +2941,7 @@ fn a_typed_address_goes_to_its_folder_or_selects_its_file() {
     assert!(
         matches!(h.outcome(&mut dlg, E::GoTo(typed)), Step::Out(E::NeedListing(id)) if id == dir)
     );
-    assert!(matches!(
-        h.outcome(&mut dlg, E::GoTo("nowhere/x".into())),
-        Step::Redraw
-    ));
+    assert!(matches!(h.outcome(&mut dlg, E::GoTo("nowhere/x".into())), Step::Redraw));
     assert!(h.asking().is_some());
     let _ = std::fs::remove_dir_all(&t);
 }
@@ -3446,45 +2981,24 @@ fn a_drop_on_the_list_goes_to_the_folder_or_names_the_file_there() {
     for mode in [DlgMode::Save, DlgMode::Open] {
         let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
         let mut h = host_in(&at("docs"));
-        let mut dlg = h.open(
-            &at("docs"),
-            Fields {
-                mode,
-                ..open_fields()
-            },
-            TextUnits::ONE,
-        );
+        let mut dlg = h.open(&at("docs"), Fields { mode, ..open_fields() }, TextUnits::ONE);
         let id = h.folder.expect("a folder");
         h.list(&mut dlg, id, &mut icons, &|_: &Item| true);
         dlg.set_file_name("typed.txt");
         let mut drop = |h: &mut Host, dlg: &mut FileDlg, paths: &[PathBuf]| {
             h.go_to_dropped(paths);
-            settle(h, dlg, &mut icons, |h| {
-                h.went.is_none() && h.reading.is_none()
-            });
-            let shown = dlg
-                .folder()
-                .and_then(|id| h.folders.path(id))
-                .expect("a folder");
+            settle(h, dlg, &mut icons, |h| h.went.is_none() && h.reading.is_none());
+            let shown = dlg.folder().and_then(|id| h.folders.path(id)).expect("a folder");
             let shown = shown.strip_prefix(t.path()).expect("below").to_path_buf();
             (shown, dlg.file_name().to_string())
         };
         let said = |dir: &str, name: &str| (PathBuf::from(dir), name.to_string());
-        assert_eq!(
-            drop(&mut h, &mut dlg, &[at("docs/here.txt")]),
-            said("docs", "here.txt")
-        );
+        assert_eq!(drop(&mut h, &mut dlg, &[at("docs/here.txt")]), said("docs", "here.txt"));
         let two = [at("other/one.txt"), at("other/two.txt")];
         assert_eq!(drop(&mut h, &mut dlg, &two), said("other", "one.txt"));
-        assert_eq!(
-            drop(&mut h, &mut dlg, &[at("docs")]),
-            said("docs", "one.txt")
-        );
+        assert_eq!(drop(&mut h, &mut dlg, &[at("docs")]), said("docs", "one.txt"));
         assert!(h.asking().is_none(), "the drop accepts nothing");
-        assert_eq!(
-            std::fs::read_to_string(at("other/one.txt")).unwrap(),
-            "mine"
-        );
+        assert_eq!(std::fs::read_to_string(at("other/one.txt")).unwrap(), "mine");
     }
 }
 
@@ -3502,10 +3016,7 @@ fn a_drop_on_the_list_that_leads_nowhere_says_so_and_stays() {
         dlg.set_file_name("typed.txt");
         h.go_to_dropped(std::slice::from_ref(&dropped));
         let said = reprisefs::dialogops::not_found_text(&dropped);
-        assert_eq!(
-            asked(&mut h, &mut dlg, &mut icons),
-            ("Open".to_string(), said)
-        );
+        assert_eq!(asked(&mut h, &mut dlg, &mut icons), ("Open".to_string(), said));
         assert_eq!((dlg.folder(), dlg.file_name()), (Some(id), "typed.txt"));
     }
 }
@@ -3565,10 +3076,7 @@ fn a_first_view_opens_the_dialog_until_a_view_is_kept() {
     h.first_view = Some(Mode::Thumbnails);
     let mut dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
     assert_eq!(dlg.view(), Mode::Thumbnails);
-    dlg.restore(Remembered {
-        mode: Mode::List,
-        ..Remembered::default()
-    });
+    dlg.restore(Remembered { mode: Mode::List, ..Remembered::default() });
     h.remember(&dlg);
     let dlg = h.open(t.path(), open_fields(), TextUnits::ONE);
     assert_eq!(dlg.view(), Mode::List, "the kept view wins");
@@ -3637,14 +3145,9 @@ fn enter_in_the_search_lists_what_the_search_tool_finds_below_the_folder() {
         Some(vec![found.clone()])
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
-    enter_search(
-        &mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan",
-    );
+    enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
     until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
-    assert_eq!(
-        *asked.lock().unwrap(),
-        Some((t.clone(), "plan".to_string()))
-    );
+    assert_eq!(*asked.lock().unwrap(), Some((t.clone(), "plan".to_string())));
     let e = dlg.entries().iter().find(|e| e.name == "plan.txt").unwrap();
     assert_eq!(e.folder, t.join("sub/deeper").display().to_string());
     assert_eq!(dlg.entries().len(), 1, "the folder's own entries give way");
@@ -3687,15 +3190,8 @@ fn a_press_before_and_one_after_search_results_are_no_double_click() {
     assert_eq!(picked(&dlg).as_deref(), Some("m.txt"));
 
     answer.send(()).unwrap();
-    until(&mut h, &mut dlg, &mut icons, |d| {
-        has(d, "z.txt") && !has(d, "m.txt")
-    });
-    let accepts = |s: Step| {
-        matches!(
-            s,
-            Step::Out(reprisekit::controls::filedlg::Event::Accept(_))
-        )
-    };
+    until(&mut h, &mut dlg, &mut icons, |d| has(d, "z.txt") && !has(d, "m.txt"));
+    let accepts = |s: Step| matches!(s, Step::Out(reprisekit::controls::filedlg::Event::Accept(_)));
     let step = h.event(&mut dlg, &click, &text, &forms, CLIENT, &metrics);
     assert!(!accepts(step), "the first press was on m.txt");
     assert_eq!(picked(&dlg).as_deref(), Some("z.txt"));
@@ -3715,9 +3211,7 @@ fn a_look_switch_through_one_without_the_search_runs_the_search_again() {
         Some(vec![found.clone()])
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
-    enter_search(
-        &mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan",
-    );
+    enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
     until(&mut h, &mut dlg, &mut icons, |d| has(d, "plan.txt"));
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     h.event(&mut dlg, &Event::Tick, &text, &blue, CLIENT, &metrics);
@@ -3744,21 +3238,12 @@ fn closing_the_dialog_stops_the_search_under_way() {
         None
     });
     let (mut h, mut dlg, mut icons, text, forms, metrics) = glass_search(&t, run);
-    enter_search(
-        &mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan",
-    );
+    enter_search(&mut h, &mut dlg, &mut icons, &text, &forms, &metrics, "plan");
     assert!(dlg.searching().is_some(), "the dialog waits for the search");
-    settle(&mut h, &mut dlg, &mut icons, |_| {
-        started.load(Ordering::Relaxed)
-    });
+    settle(&mut h, &mut dlg, &mut icons, |_| started.load(Ordering::Relaxed));
     let cancel = reprisekit::controls::filedlg::Event::Cancel;
-    assert!(matches!(
-        h.handle(&mut dlg, cancel, &mut icons),
-        Driven::Cancelled
-    ));
-    settle(&mut h, &mut dlg, &mut icons, |_| {
-        stopped.load(Ordering::Relaxed)
-    });
+    assert!(matches!(h.handle(&mut dlg, cancel, &mut icons), Driven::Cancelled));
+    settle(&mut h, &mut dlg, &mut icons, |_| stopped.load(Ordering::Relaxed));
     assert_eq!(dlg.searching(), None);
     let _ = std::fs::remove_dir_all(&t);
 }
@@ -3768,9 +3253,7 @@ fn a_relist_behind_results_keeps_the_results_lossy_names_pickable() {
     use std::os::unix::ffi::OsStrExt;
     let t = tmp("deep-search-relist");
     std::fs::create_dir_all(t.join("sub")).unwrap();
-    let raw = t
-        .join("sub")
-        .join(std::ffi::OsStr::from_bytes(b"pl\xffan.txt"));
+    let raw = t.join("sub").join(std::ffi::OsStr::from_bytes(b"pl\xffan.txt"));
     std::fs::write(&raw, "").unwrap();
     let found = raw.clone();
     let run: Runner = Arc::new(move |_: &Query, _: &AtomicBool| Some(vec![found.clone()]));
@@ -3805,19 +3288,11 @@ fn after_a_look_switch_and_back_the_dialog_lays_out_at_its_windows_size() {
     assert_ne!(glass.text, blue.text, "the looks' dialog fonts differ");
     h.set_forms(glass.clone());
     let mut dlg = h.open(&t, open_fields(), glass.text);
-    let (text, metrics) = (
-        TextRenderer::load(&reprisekit::theme::FontConfig::default()),
-        Metrics::default(),
-    );
+    let (text, metrics) =
+        (TextRenderer::load(&reprisekit::theme::FontConfig::default()), Metrics::default());
     let given = (1000, 850);
     for (forms, size) in [(&glass, Some(given)), (&blue, None), (&glass, Some(given))] {
-        h.follow_look(
-            &mut dlg,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
-        );
+        h.follow_look(&mut dlg, &Paint { s: 1, ..forms.paint() });
         let size = size.unwrap_or(dlg.client());
         h.event(&mut dlg, &Event::Resized, &text, forms, size, &metrics);
         assert_eq!(dlg.client(), size, "the window's client size");
@@ -3834,10 +3309,8 @@ fn a_dialog_relaid_outside_a_relook_refits_its_window_instead_of_dragging_its_gr
     let (glass, blue) = (look(Interface::Glass), look(Interface::Blue));
     h.set_forms(glass.clone());
     let mut dlg = h.open(&t, open_fields(), glass.text);
-    let (text, metrics) = (
-        TextRenderer::load(&reprisekit::theme::FontConfig::default()),
-        Metrics::default(),
-    );
+    let (text, metrics) =
+        (TextRenderer::load(&reprisekit::theme::FontConfig::default()), Metrics::default());
     let size = dlg.client();
     let step = h.event(&mut dlg, &Event::Tick, &text, &blue, size, &metrics);
     assert!(matches!(step, Step::Refit), "a refit, got {step:?}");
@@ -3874,15 +3347,8 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
         .flat_map(|y| (0..CLIENT.0).map(move |x| (x, y)))
         .find(|&(x, y)| dlg.hit(&text, 11, r, x, y) == Some(Hit::FileName))
         .expect("File name is drawn");
-    let shift = crate::Mods {
-        shift: true,
-        ..crate::Mods::default()
-    };
-    dlg.click(
-        r,
-        Some(Hit::FileName),
-        reprisekit::selection::Mods::default(),
-    );
+    let shift = crate::Mods { shift: true, ..crate::Mods::default() };
+    dlg.click(r, Some(Hit::FileName), reprisekit::selection::Mods::default());
     let end = reprisekit::textedit::EditKey::End { select: false };
     let plain = reprisekit::selection::Mods::default();
     dlg.key(r, reprisekit::controls::form::Key::Edit(end), None, plain);
@@ -3890,17 +3356,10 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
         r,
         reprisekit::controls::form::Key::Edit(reprisekit::textedit::EditKey::Home { select: true }),
         None,
-        reprisekit::selection::Mods {
-            ctrl: false,
-            shift: true,
-        },
+        reprisekit::selection::Mods { ctrl: false, shift: true },
     );
-    let up = Event::KeyUp(crate::KeyInput {
-        sym: keysym::SHIFT_L,
-        utf8: None,
-        mods: shift,
-        edit: None,
-    });
+    let up =
+        Event::KeyUp(crate::KeyInput { sym: keysym::SHIFT_L, utf8: None, mods: shift, edit: None });
     assert!(matches!(send(&mut h, &mut dlg, &up), Step::None));
     let offered = crate::keys::take_clipboard_for_tests().copy_primary;
     assert_eq!(offered.as_deref(), Some("report.pdf"));
@@ -3922,11 +3381,7 @@ fn a_file_name_pick_is_offered_on_shift_up_and_a_middle_press_asks_for_the_prima
 fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     let t = tempfile::tempdir().unwrap();
     let file = t.path().join("filedialog.toml");
-    let (first, slow, doc) = (
-        t.path().join("first"),
-        t.path().join("slow"),
-        t.path().join("doc"),
-    );
+    let (first, slow, doc) = (t.path().join("first"), t.path().join("slow"), t.path().join("doc"));
     for d in [&first, &slow, &doc] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -3936,15 +3391,8 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     let mut icons = IconCache::new(reprisekit::icontheme::IconTheme::load("test", &[]));
     let mut h = host_of(&file, "test.app");
     let keep = |_: &Item| true;
-    let read_of = |dir: &Path| {
-        read(
-            dir.to_path_buf(),
-            false,
-            keep,
-            1,
-            reprisekit::icontheme::LISTING_PX,
-        )
-    };
+    let read_of =
+        |dir: &Path| read(dir.to_path_buf(), false, keep, 1, reprisekit::icontheme::LISTING_PX);
 
     let mut cancelled = h.open(&first, open_fields(), u);
     h.ensure_listed(&mut cancelled, &mut icons, &keep);
@@ -3952,9 +3400,7 @@ fn a_cancelled_dialogs_read_does_not_replace_the_next() {
     let (answer, job) = Job::pair();
     let start: StartRead = Box::new(move |path: &Path, _| {
         let path = path.to_path_buf();
-        Job::spawn(None, move || {
-            read(path, false, keep, 1, reprisekit::icontheme::LISTING_PX)
-        })
+        Job::spawn(None, move || read(path, false, keep, 1, reprisekit::icontheme::LISTING_PX))
     });
     h.again = Some((key.clone(), slow.clone(), start));
     h.reading = Some((key, job));
@@ -3994,29 +3440,14 @@ fn tab_round_the_dialog_keeps_the_lists_focus_mark_in_step() {
     dlg.set_listing(Folder {
         id: 1,
         parent: None,
-        crumbs: vec![Crumb {
-            id: 1,
-            label: "Folder".into(),
-            depth: 0,
-            icon: None,
-        }],
-        entries: vec![Entry {
-            name: "a.txt".into(),
-            ..Default::default()
-        }],
+        crumbs: vec![Crumb { id: 1, label: "Folder".into(), depth: 0, icon: None }],
+        entries: vec![Entry { name: "a.txt".into(), ..Default::default() }],
     });
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let mut host = Host::default();
     for _ in 0..12 {
         let tab = key(keysym::TAB, false, None);
-        host.event(
-            &mut dlg,
-            &tab,
-            &text,
-            &Theme::default(),
-            CLIENT,
-            &Metrics::default(),
-        );
+        host.event(&mut dlg, &tab, &text, &Theme::default(), CLIENT, &Metrics::default());
         assert!(!dlg.hold_list_keys(), "the host brought the list in line");
     }
 }
@@ -4029,28 +3460,13 @@ fn the_windows_keyboard_reaches_the_dialog_at_every_tab_stop() {
     dlg.set_listing(Folder {
         id: 1,
         parent: None,
-        crumbs: vec![Crumb {
-            id: 1,
-            label: "Folder".into(),
-            depth: 0,
-            icon: None,
-        }],
-        entries: vec![Entry {
-            name: "a.txt".into(),
-            ..Default::default()
-        }],
+        crumbs: vec![Crumb { id: 1, label: "Folder".into(), depth: 0, icon: None }],
+        entries: vec![Entry { name: "a.txt".into(), ..Default::default() }],
     });
     let text = TextRenderer::load(&reprisekit::theme::FontConfig::default());
     let mut host = Host::default();
     let mut deliver = |dlg: &mut FileDlg, ev: &Event| {
-        host.event(
-            dlg,
-            ev,
-            &text,
-            &Theme::default(),
-            CLIENT,
-            &Metrics::default(),
-        );
+        host.event(dlg, ev, &text, &Theme::default(), CLIENT, &Metrics::default());
     };
     for _ in 0..12 {
         deliver(&mut dlg, &key(keysym::TAB, false, None));
@@ -4089,10 +3505,6 @@ fn a_click_behind_the_suggested_name_lets_a_key_add_to_it() {
         mods: crate::Mods::default(),
     });
     send(&mut h, &mut dlg, &left);
-    send(
-        &mut h,
-        &mut dlg,
-        &press('x' as u32, false, false, Some("x")),
-    );
+    send(&mut h, &mut dlg, &press('x' as u32, false, false, Some("x")));
     assert_eq!(dlg.file_name(), "report.pdfx");
 }

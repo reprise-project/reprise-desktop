@@ -17,11 +17,7 @@ pub const CLIENT: (i32, i32) = (398, 317);
 pub const PROFILE_CLIENT: (i32, i32) = (300, 112);
 
 fn tabs() -> [String; 3] {
-    [
-        tr!("tab-general"),
-        tr!("tab-appearance"),
-        tr!("tab-profiles"),
-    ]
+    [tr!("tab-general"), tr!("tab-appearance"), tr!("tab-profiles")]
 }
 const GENERAL: usize = 0;
 const APPEARANCE: usize = 1;
@@ -29,10 +25,8 @@ const PROFILES: usize = 2;
 
 const SCROLLBACK: (i32, i32) = (0, SCROLLBACK_MAX as i32);
 /// The tab position combo's rows, in [`TabPosition`] order.
-const TAB_POSITIONS: [(fn() -> String, TabPosition); 2] = [
-    (|| tr!("tabs-below"), TabPosition::Below),
-    (|| tr!("tabs-caption"), TabPosition::Caption),
-];
+const TAB_POSITIONS: [(fn() -> String, TabPosition); 2] =
+    [(|| tr!("tabs-below"), TabPosition::Below), (|| tr!("tabs-caption"), TabPosition::Caption)];
 /// The trackbar's first position is this opacity, in percent.
 const OPACITY_MIN: usize = 10;
 const OPACITY_STEPS: usize = 91;
@@ -83,11 +77,7 @@ impl Options {
 
     /// The sheet on `s`; an empty family shows as `default_face`.
     pub fn new(s: &Settings, default_face: &str) -> Options {
-        let pages = vec![
-            general_page(s),
-            appearance_page(s),
-            profiles_page(&s.profiles),
-        ];
+        let pages = vec![general_page(s), appearance_page(s), profiles_page(&s.profiles)];
         let mut o = Options {
             sheet: PropSheet::new(&tabs().each_ref().map(String::as_str), pages, CLIENT),
             editing: None,
@@ -128,9 +118,7 @@ impl Options {
             confirm_multiline_paste: general.checked("confirm_paste").unwrap_or(true),
             font: self.font.clone(),
             size: self.size,
-            scheme: schemes::NAMES[scheme.min(schemes::NAMES.len() - 1)]
-                .0
-                .into(),
+            scheme: schemes::NAMES[scheme.min(schemes::NAMES.len() - 1)].0.into(),
             see_through: look.checked("see_through").unwrap_or(false),
             opacity: (look.track_pos("opacity").unwrap_or(70) + OPACITY_MIN) as u8,
             profiles: self.profiles.clone(),
@@ -274,19 +262,13 @@ impl Options {
     }
 
     fn show_font(&mut self) {
-        let line = tr!(
-            "font-current",
-            family = self.face().to_owned(),
-            size = i64::from(self.size)
-        );
+        let line =
+            tr!("font-current", family = self.face().to_owned(), size = i64::from(self.size));
         self.sheet.pages[APPEARANCE].set_text("font_value", &line);
     }
 
     fn picked(&self) -> Option<usize> {
-        match self.sheet.pages[PROFILES]
-            .item("profiles")
-            .map(|i| &i.control)
-        {
+        match self.sheet.pages[PROFILES].item("profiles").map(|i| &i.control) {
             Some(Control::ListBox { list, .. }) => list.selected,
             _ => None,
         }
@@ -323,32 +305,12 @@ impl ProfileForm {
     fn new(at: Option<usize>, p: &Profile) -> ProfileForm {
         let mut f = ProfileForm {
             form: Form::new(vec![
-                Item::label(
-                    "name_label",
-                    Rect::new(12, 16, 60, 13),
-                    &tr!("profile-name"),
-                ),
+                Item::label("name_label", Rect::new(12, 16, 60, 13), &tr!("profile-name")),
                 Item::edit("name", Rect::new(76, 12, 212, 21), &p.name, true),
-                Item::label(
-                    "command_label",
-                    Rect::new(12, 46, 60, 13),
-                    &tr!("profile-command"),
-                ),
+                Item::label("command_label", Rect::new(12, 46, 60, 13), &tr!("profile-command")),
                 Item::edit("command", Rect::new(76, 42, 212, 21), &p.command, true),
-                Item::button(
-                    "ok",
-                    Rect::new(132, 80, 75, 23),
-                    &kit_tr!("ok"),
-                    false,
-                    true,
-                ),
-                Item::button(
-                    "cancel",
-                    Rect::new(213, 80, 75, 23),
-                    &kit_tr!("cancel"),
-                    true,
-                    false,
-                ),
+                Item::button("ok", Rect::new(132, 80, 75, 23), &kit_tr!("ok"), false, true),
+                Item::button("cancel", Rect::new(213, 80, 75, 23), &kit_tr!("cancel"), true, false),
             ]),
             at,
         };
@@ -357,10 +319,7 @@ impl ProfileForm {
     }
 
     fn profile(&self) -> Profile {
-        Profile {
-            name: edit_text(&self.form, "name"),
-            command: edit_text(&self.form, "command"),
-        }
+        Profile { name: edit_text(&self.form, "name"), command: edit_text(&self.form, "command") }
     }
 
     fn valid(&self) -> bool {
@@ -391,11 +350,7 @@ fn number(page: &Form, id: &str) -> i32 {
 }
 
 fn spin(id: &'static str, rect: Rect, value: i32, (lo, hi): (i32, i32)) -> Item {
-    Item::new(
-        id,
-        rect,
-        Control::UpDown(UpDown::new(value.clamp(lo, hi), lo, hi).with_buddy()),
-    )
+    Item::new(id, rect, Control::UpDown(UpDown::new(value.clamp(lo, hi), lo, hi).with_buddy()))
 }
 
 fn general_page(s: &Settings) -> Form {
@@ -403,23 +358,12 @@ fn general_page(s: &Settings) -> Form {
     let positions: Vec<&str> = positions.iter().map(String::as_str).collect();
     let mut tabs = Item::combo("tab_position", 140, 236, 160, &positions, positions.len());
     if let Control::Combo(c) = &mut tabs.control {
-        c.selected = TAB_POSITIONS
-            .iter()
-            .position(|p| p.1 == s.tab_position)
-            .unwrap_or(0);
+        c.selected = TAB_POSITIONS.iter().position(|p| p.1 == s.tab_position).unwrap_or(0);
     }
     Form::new(vec![
-        Item::label(
-            "shell_label",
-            Rect::new(16, 40, 366, 13),
-            &tr!("shell-label"),
-        ),
+        Item::label("shell_label", Rect::new(16, 40, 366, 13), &tr!("shell-label")),
         Item::edit("shell", Rect::new(16, 56, 366, 21), &s.shell, true),
-        Item::group(
-            "cursor_group",
-            Rect::new(16, 90, 366, 52),
-            &tr!("cursor-group"),
-        ),
+        Item::group("cursor_group", Rect::new(16, 90, 366, 52), &tr!("cursor-group")),
         Item::radio("block", 30, 110, &tr!("cursor-block"), "cursor")
             .checked(s.cursor == Cursor::Block),
         Item::radio("bar", 140, 110, &tr!("cursor-bar"), "cursor").checked(s.cursor == Cursor::Bar),
@@ -428,22 +372,14 @@ fn general_page(s: &Settings) -> Form {
         Item::check("blink", 16, 156, &tr!("blink")).checked(s.blink),
         Item::check("confirm_paste", 200, 156, &tr!("confirm-paste"))
             .checked(s.confirm_multiline_paste),
-        Item::label(
-            "scrollback_label",
-            Rect::new(16, 186, 200, 13),
-            &tr!("scrollback"),
-        ),
+        Item::label("scrollback_label", Rect::new(16, 186, 200, 13), &tr!("scrollback")),
         spin(
             "scrollback",
             Rect::new(16, 202, 90, 21),
             s.scrollback.min(SCROLLBACK.1 as usize) as i32,
             SCROLLBACK,
         ),
-        Item::label(
-            "tab_position_label",
-            Rect::new(16, 240, 120, 13),
-            &tr!("tabs-position"),
-        ),
+        Item::label("tab_position_label", Rect::new(16, 240, 120, 13), &tr!("tabs-position")),
         tabs,
     ])
 }
@@ -455,17 +391,9 @@ fn appearance_page(s: &Settings) -> Form {
         Item::label("font_label", Rect::new(16, 40, 250, 13), &tr!("font-label")),
         Item::label("font_value", Rect::new(16, 61, 270, 13), ""),
         Item::button_at("font", 298, 56, 84, &tr!("font-button"), true),
-        Item::label(
-            "scheme_label",
-            Rect::new(16, 92, 250, 13),
-            &tr!("scheme-label"),
-        ),
+        Item::label("scheme_label", Rect::new(16, 92, 250, 13), &tr!("scheme-label")),
         Item::combo("scheme", 16, 108, 200, &labels, labels.len()),
-        Item::group(
-            "background",
-            Rect::new(16, 146, 366, 96),
-            &tr!("background-group"),
-        ),
+        Item::group("background", Rect::new(16, 146, 366, 96), &tr!("background-group")),
         Item::check("see_through", 30, 168, &tr!("see-through")).checked(s.see_through),
         Item::label("opacity_label", Rect::new(30, 200, 56, 13), &tr!("opacity")),
         Item::new(
@@ -476,24 +404,16 @@ fn appearance_page(s: &Settings) -> Form {
         .valued_by("opacity_pct"),
         Item::label("opacity_pct", Rect::new(326, 200, 44, 13), ""),
     ];
-    if let Some(Item {
-        control: Control::Combo(c),
-        ..
-    }) = items.iter_mut().find(|i| i.id == "scheme")
+    if let Some(Item { control: Control::Combo(c), .. }) =
+        items.iter_mut().find(|i| i.id == "scheme")
     {
-        c.selected = schemes::NAMES
-            .iter()
-            .position(|n| n.0 == s.scheme)
-            .unwrap_or(0);
+        c.selected = schemes::NAMES.iter().position(|n| n.0 == s.scheme).unwrap_or(0);
     }
     Form::new(items)
 }
 
 fn opacity_bar(opacity: u8) -> TrackBar {
-    let mut bar = TrackBar::new(
-        usize::from(opacity).saturating_sub(OPACITY_MIN),
-        OPACITY_STEPS,
-    );
+    let mut bar = TrackBar::new(usize::from(opacity).saturating_sub(OPACITY_MIN), OPACITY_STEPS);
     bar.page = 10;
     bar.tick_every = 10;
     bar
@@ -502,11 +422,7 @@ fn opacity_bar(opacity: u8) -> TrackBar {
 fn profiles_page(profiles: &[Profile]) -> Form {
     let lines = profiles.iter().map(profile_line).collect();
     Form::new(vec![
-        Item::label(
-            "profiles_label",
-            Rect::new(16, 40, 366, 13),
-            &tr!("profiles-intro"),
-        ),
+        Item::label("profiles_label", Rect::new(16, 40, 366, 13), &tr!("profiles-intro")),
         Item::new(
             "profiles",
             Rect::new(16, 62, 270, 180),
@@ -552,10 +468,7 @@ mod tests {
         let mut o = Options::new(&Settings::default(), FACE);
         let theme = reprisekit::theme::Theme::default();
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        assert_eq!(
-            o.sheet.unnamed(&text, theme.fonts.size_px),
-            Vec::<String>::new()
-        );
+        assert_eq!(o.sheet.unnamed(&text, theme.fonts.size_px), Vec::<String>::new());
     }
 
     #[test]
@@ -567,19 +480,13 @@ mod tests {
         let form = &o.editing.as_ref().expect("the editor").form;
         form.drawn_with(&theme.paint());
         let mut tree = reprisekit::access::Tree::window("Profile", (400, 300));
-        form.access(
-            &mut tree,
-            reprisekit::access::ROOT,
-            &text,
-            theme.fonts.size_px,
-        );
+        form.access(&mut tree, reprisekit::access::ROOT, &text, theme.fonts.size_px);
         assert_eq!(tree.unnamed(), Vec::<String>::new());
     }
 
     fn pick(o: &mut Options, i: usize) {
-        if let Some(Control::ListBox { list, .. }) = o.sheet.pages[PROFILES]
-            .item_mut("profiles")
-            .map(|i| &mut i.control)
+        if let Some(Control::ListBox { list, .. }) =
+            o.sheet.pages[PROFILES].item_mut("profiles").map(|i| &mut i.control)
         {
             list.selected = Some(i);
         }
@@ -599,10 +506,7 @@ mod tests {
             scheme: "dark".into(),
             see_through: true,
             opacity: 35,
-            profiles: vec![Profile {
-                name: "Top".into(),
-                command: "htop".into(),
-            }],
+            profiles: vec![Profile { name: "Top".into(), command: "htop".into() }],
         }
     }
 
@@ -614,11 +518,7 @@ mod tests {
     }
 
     fn font_line(o: &Options) -> String {
-        match &o.sheet.pages[APPEARANCE]
-            .item("font_value")
-            .unwrap()
-            .control
-        {
+        match &o.sheet.pages[APPEARANCE].item("font_value").unwrap().control {
             Control::Label { text, .. } => text.clone(),
             _ => String::new(),
         }
@@ -634,15 +534,9 @@ mod tests {
     #[test]
     fn the_font_box_opens_on_the_settings_and_ok_takes_its_pick() {
         let mut o = Options::new(&Settings::default(), FACE);
-        o.event(propsheet::Event::Page(
-            APPEARANCE,
-            form::Event::Pressed("font"),
-        ));
+        o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
         let b = o.font_box.as_mut().expect("Font... opens the Font box");
-        assert!(
-            b.form.item(fontdlg::STYLE).is_none(),
-            "a terminal sets no style"
-        );
+        assert!(b.form.item(fontdlg::STYLE).is_none(), "a terminal sets no style");
         assert_eq!(b.form.edit_text(fontdlg::SIZE), "10", "the size in points");
         assert_eq!(b.form.edit_text(fontdlg::FAMILY), FACE);
         let families = vec!["DejaVu Sans Mono".to_string(), FACE.to_string()];
@@ -654,62 +548,32 @@ mod tests {
         assert_eq!((s.font.as_str(), s.size), ("DejaVu Sans Mono", 14));
         assert!(o.dirty());
 
-        o.event(propsheet::Event::Page(
-            APPEARANCE,
-            form::Event::Pressed("font"),
-        ));
+        o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
         o.font_box.as_mut().unwrap().form = fontdlg::size_form(&families, FACE, 10);
         o.font_event(form::Event::Default);
-        assert_eq!(
-            o.settings().font,
-            "",
-            "the face an empty family draws in is kept as empty"
-        );
+        assert_eq!(o.settings().font, "", "the face an empty family draws in is kept as empty");
         assert!(!o.dirty());
 
-        o.event(propsheet::Event::Page(
-            APPEARANCE,
-            form::Event::Pressed("font"),
-        ));
+        o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
         o.font_box.as_mut().unwrap().form = fontdlg::size_form(&families, FACE, 300);
         o.font_event(form::Event::Default);
-        assert_eq!(
-            o.settings().size,
-            crate::SIZE_PT.1,
-            "a size past the largest is cut to it"
-        );
+        assert_eq!(o.settings().size, crate::SIZE_PT.1, "a size past the largest is cut to it");
 
-        o.event(propsheet::Event::Page(
-            APPEARANCE,
-            form::Event::Pressed("font"),
-        ));
+        o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
         assert!(o.font_event(form::Event::Cancel));
         assert!(o.font_box.is_none());
-        assert_eq!(
-            o.settings().size,
-            crate::SIZE_PT.1,
-            "Cancel changes nothing"
-        );
+        assert_eq!(o.settings().size, crate::SIZE_PT.1, "Cancel changes nothing");
     }
 
     fn ok_on_the_font_box_unchanged(o: &mut Options) {
-        o.event(propsheet::Event::Page(
-            APPEARANCE,
-            form::Event::Pressed("font"),
-        ));
+        o.event(propsheet::Event::Page(APPEARANCE, form::Event::Pressed("font")));
         assert!(o.font_event(form::Event::Pressed(fontdlg::OK)));
     }
 
     #[test]
     fn ok_unchanged_takes_a_face_the_fixed_pitch_list_lacks() {
         let face = "Not An Installed Face Mono";
-        let mut o = Options::new(
-            &Settings {
-                font: face.into(),
-                ..Settings::default()
-            },
-            FACE,
-        );
+        let mut o = Options::new(&Settings { font: face.into(), ..Settings::default() }, FACE);
         ok_on_the_font_box_unchanged(&mut o);
         assert!(o.font_box.is_none(), "OK closes the box");
         assert_eq!(o.settings().font, face);
@@ -718,13 +582,7 @@ mod tests {
 
     #[test]
     fn ok_unchanged_keeps_a_named_default_face_named() {
-        let mut o = Options::new(
-            &Settings {
-                font: FACE.into(),
-                ..Settings::default()
-            },
-            FACE,
-        );
+        let mut o = Options::new(&Settings { font: FACE.into(), ..Settings::default() }, FACE);
         ok_on_the_font_box_unchanged(&mut o);
         assert_eq!(o.settings().font, FACE);
         assert!(!o.dirty());
@@ -736,10 +594,7 @@ mod tests {
             let o = Options::new(&other(), FACE);
             let sheet = o.sheet;
             let mut forms: Vec<_> = sheet.tabs.labels.into_iter().zip(sheet.pages).collect();
-            forms.push((
-                "Profile".into(),
-                ProfileForm::new(None, &Profile::default()).form,
-            ));
+            forms.push(("Profile".into(), ProfileForm::new(None, &Profile::default()).form));
             forms
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
@@ -748,18 +603,11 @@ mod tests {
     #[test]
     fn apply_wakes_on_a_change_and_greys_after() {
         let mut o = Options::new(&Settings::default(), FACE);
-        assert_eq!(
-            o.event(propsheet::Event::Ok),
-            Outcome::Close,
-            "nothing changed"
-        );
+        assert_eq!(o.event(propsheet::Event::Ok), Outcome::Close, "nothing changed");
         o.sheet.pages[GENERAL].set_check("blink", false);
         changed(&mut o, GENERAL, "blink");
         assert!(o.dirty());
-        let want = Settings {
-            blink: false,
-            ..Settings::default()
-        };
+        let want = Settings { blink: false, ..Settings::default() };
         assert_eq!(
             o.event(propsheet::Event::Apply),
             Outcome::Apply(Change::new(Settings::default(), want.clone()))
@@ -771,10 +619,7 @@ mod tests {
             o.event(propsheet::Event::Ok),
             Outcome::ApplyAndClose(Change::new(
                 want.clone(),
-                Settings {
-                    scheme: "light".into(),
-                    ..want
-                }
+                Settings { scheme: "light".into(), ..want }
             ))
         );
         assert_eq!(o.event(propsheet::Event::Cancel), Outcome::Close);
@@ -821,10 +666,7 @@ mod tests {
         assert!(o.editing.is_none());
         assert_eq!(
             o.settings().profiles,
-            vec![Profile {
-                name: "Top".into(),
-                command: "htop".into()
-            }]
+            vec![Profile { name: "Top".into(), command: "htop".into() }]
         );
         assert!(o.dirty());
 
@@ -865,10 +707,7 @@ mod tests {
         use reprisekit::raster::Canvas;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let mut o = Options::new(&other(), FACE);
         let (w, h) = CLIENT;
@@ -886,11 +725,7 @@ mod tests {
     #[test]
     fn a_fresh_sheet_with_an_out_of_range_value_is_clean() {
         let o = Options::new(
-            &Settings {
-                size: 500,
-                scrollback: 9_999_999,
-                ..Settings::default()
-            },
+            &Settings { size: 500, scrollback: 9_999_999, ..Settings::default() },
             FACE,
         );
         assert!(!o.dirty());

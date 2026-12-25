@@ -23,10 +23,7 @@ mod tests {
         let mut got = Vec::new();
         for art in crate::trayart::every() {
             for px in [16, 20, 24, 32] {
-                got.push((
-                    format!("{} {px}", art.id()),
-                    crate::pins::fnv(&draw(art, px)),
-                ));
+                got.push((format!("{} {px}", art.id()), crate::pins::fnv(&draw(art, px))));
             }
         }
         crate::pins::check("glass/trayart", &got);

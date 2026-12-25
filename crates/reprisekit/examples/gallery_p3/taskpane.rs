@@ -21,10 +21,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
                 "File and Folder Tasks",
                 vec![
                     Row::new("Make a new folder", icon(Color::rgb(255, 204, 0))),
-                    Row::new(
-                        "Publish this folder to the Web",
-                        icon(Color::rgb(0, 128, 0)),
-                    ),
+                    Row::new("Publish this folder to the Web", icon(Color::rgb(0, 128, 0))),
                 ],
             ),
             folded,
@@ -39,11 +36,6 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         let pane = Rect::new(r.x + 10 + i as i32 * 220, r.y, 200, r.height);
         let lay = taskpane::layout(&tp, text, px, pane, &theme.look.controls_at_100());
         taskpane::draw(c, text, &p, &tp, &lay, px);
-        taskpane::draw_gap(
-            c,
-            &p,
-            &lay,
-            Rect::new(pane.right(), pane.y, 10, pane.height),
-        );
+        taskpane::draw_gap(c, &p, &lay, Rect::new(pane.right(), pane.y, 10, pane.height));
     }
 }

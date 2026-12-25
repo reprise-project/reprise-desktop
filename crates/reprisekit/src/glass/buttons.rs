@@ -18,39 +18,22 @@ struct Strip {
 
 const GROUP: Strip = Strip {
     width: 105,
-    cells: &[
-        (2, 28, Glyph::Minimize),
-        (30, 55, Glyph::Maximize),
-        (57, 102, Glyph::Close),
-    ],
+    cells: &[(2, 28, Glyph::Minimize), (30, 55, Glyph::Maximize), (57, 102, Glyph::Close)],
     dividers: &[29, 56],
 };
 
 const MAX_GROUP: Strip = Strip {
-    cells: &[
-        (2, 28, Glyph::Minimize),
-        (30, 55, Glyph::Restore),
-        (57, 102, Glyph::Close),
-    ],
+    cells: &[(2, 28, Glyph::Minimize), (30, 55, Glyph::Restore), (57, 102, Glyph::Close)],
     ..GROUP
 };
 
-const DIALOG_CLOSE: Strip = Strip {
-    width: 49,
-    cells: &[(2, 46, Glyph::Close)],
-    dividers: &[],
-};
+const DIALOG_CLOSE: Strip = Strip { width: 49, cells: &[(2, 46, Glyph::Close)], dividers: &[] };
 
-const HELP: Strip = Strip {
-    width: 78,
-    cells: &[(2, 28, Glyph::Help), (30, 75, Glyph::Close)],
-    dividers: &[29],
-};
+const HELP: Strip =
+    Strip { width: 78, cells: &[(2, 28, Glyph::Help), (30, 75, Glyph::Close)], dividers: &[29] };
 
-const MIN_CLOSE: Strip = Strip {
-    cells: &[(2, 28, Glyph::Minimize), (30, 75, Glyph::Close)],
-    ..HELP
-};
+const MIN_CLOSE: Strip =
+    Strip { cells: &[(2, 28, Glyph::Minimize), (30, 75, Glyph::Close)], ..HELP };
 
 /// A restored strip hangs from the caption's light line (row 0): bodies on rows 1 to 16, light line
 /// 17, outline 18, halo 19. A maximized one omits row 0.
@@ -71,10 +54,8 @@ const FILL_ROWS: [i32; 9] = [1, 3, 8, 9, 13, 16, 17, 18, 19];
 const RADIUS: f64 = 6.07;
 
 /// Caption sheen each body row carries at [`BODY_ROWS`]: a focused window's, then another's (flat).
-const SHEEN: [[f64; 5]; 2] = [
-    [1.911, 1.91, 1.445, 0.692, 1.1],
-    [1.037, 1.026, 1.022, 1.025, 1.009],
-];
+const SHEEN: [[f64; 5]; 2] =
+    [[1.911, 1.91, 1.445, 0.692, 1.1], [1.037, 1.026, 1.022, 1.025, 1.009]];
 
 /// Alpha gained (levels) over that, in the same order.
 const DEEPEN: [[f64; 5]; 2] = [[1.874, 1.409, 15.6, 36.8, 21.9], [0.0; 5]];
@@ -268,11 +249,7 @@ fn banded(vals: &[Px; 5], r: i32, t: f64) -> Px {
     let r = r.min(16);
     let t = body_row(r, t);
     let stops: [(f64, Px); 5] = std::array::from_fn(|i| (f64::from(BODY_ROWS[i]), vals[i]));
-    if r < 9 {
-        Stops(&stops[..3]).at(t)
-    } else {
-        Stops(&stops[3..]).at(t)
-    }
+    if r < 9 { Stops(&stops[..3]).at(t) } else { Stops(&stops[3..]).at(t) }
 }
 
 fn lay(alpha: f64, rgb: [f64; 3]) -> Px {
@@ -325,15 +302,9 @@ impl Hue {
         let of = |c: Color| hsv([c.r, c.g, c.b].map(f64::from));
         let ((h0, s0, _), (h1, s1, _)) = (of(SWATCHES[0].color), of(c));
         if c == SWATCHES[0].color {
-            return Hue {
-                turn: 0.0,
-                scale: 1.0,
-            };
+            return Hue { turn: 0.0, scale: 1.0 };
         }
-        Hue {
-            turn: if s1 == 0.0 { 0.0 } else { h1 - h0 },
-            scale: s1 / s0,
-        }
+        Hue { turn: if s1 == 0.0 { 0.0 } else { h1 - h0 }, scale: s1 / s0 }
     }
 
     pub(super) fn colour(&self, c: [f64; 3]) -> [f64; 3] {
@@ -393,11 +364,8 @@ impl Paint {
 
     fn glow(&self, g: Glyph, how: Lit) -> Shine {
         let i = usize::from(how == Lit::Held);
-        let (src, hue) = if g == Glyph::Close {
-            (&CLOSE_LIT[i], None)
-        } else {
-            (&LIT[i], Some(self.hue))
-        };
+        let (src, hue) =
+            if g == Glyph::Close { (&CLOSE_LIT[i], None) } else { (&LIT[i], Some(self.hue)) };
         let turn = |p: Px| hue.map_or(p, |h| h.layer(p));
         let colour = |c: [f64; 3]| hue.map_or(c, |h| h.colour(c));
         Shine {
@@ -547,12 +515,7 @@ impl Shape {
                 }
             }
         }
-        Shape {
-            n,
-            laid,
-            cov,
-            glyphs,
-        }
+        Shape { n, laid, cov, glyphs }
     }
 
     fn glyph(&self, x: i32, y: i32) -> [f64; 3] {
@@ -591,12 +554,7 @@ fn draw(
     let w = layout.width;
     let skip = i32::from(maximized);
     let last = layout.cells.len() - 1;
-    let cell_of = |x: i32| {
-        layout
-            .cells
-            .iter()
-            .position(|&(x0, x1, _)| (x0..=x1).contains(&x))
-    };
+    let cell_of = |x: i32| layout.cells.iter().position(|&(x0, x1, _)| (x0..=x1).contains(&x));
     let near = |x: i32| cell_of(x).unwrap_or(if x < w / 2 { 0 } else { last });
     let lit_cell = lit.map(|(i, _)| i);
     let glow = lit.map(|(i, how)| (i, layout.cells[i], p.glow(layout.cells[i].2, how)));
@@ -618,11 +576,7 @@ fn draw(
             let (ring, inside) = if r == 0 {
                 // The light line's row: the halo, the outline and the
                 // dividers reach up through it.
-                let inside = if divider {
-                    over(DIVIDER[k], band)
-                } else {
-                    band
-                };
+                let inside = if divider { over(DIVIDER[k], band) } else { band };
                 (band, inside)
             } else if divider && r <= 17 {
                 let d = over(DIVIDER[k], body(near(x + 1), r));
@@ -637,10 +591,7 @@ fn draw(
             let mut parts: Parts = [
                 (band, 1.0 - cov[0]),
                 (over(HALO[k], band), cov[0] - cov[1]),
-                (
-                    over(OUTLINE[k], body(near(x), r.clamp(1, 16))),
-                    cov[1] - cov[2],
-                ),
+                (over(OUTLINE[k], body(near(x), r.clamp(1, 16))), cov[1] - cov[2]),
                 (ring, cov[2] - cov[3]),
                 (inside, cov[3]),
             ];
@@ -668,12 +619,7 @@ fn draw(
                 } else {
                     // Columns past the cell, from 1 for the pixel beside
                     // it: a finer pixel's middle, never nearer than that.
-                    let d = if x < x0 {
-                        f64::from(x0) - cx
-                    } else {
-                        cx - f64::from(x1)
-                    }
-                    .max(1.0);
+                    let d = if x < x0 { f64::from(x0) - cx } else { cx - f64::from(x1) }.max(1.0);
                     let (edge, keep) = g.bleed;
                     let (from, to) = BLEED_ENDS;
                     let fade = 1.0 - smooth((d - f64::from(from)) / f64::from(to - from));
@@ -731,21 +677,11 @@ fn frames_of_shape(
     let (n, layout) = (shape.n, &shape.laid);
     let h = (layout.rows - i32::from(maximized)) * n;
     let mut c = Canvas::new((layout.width * n) as u32, (h * list.len() as i32) as u32);
-    let paints = [
-        Paint::new(s, Surface::Active),
-        Paint::new(s, Surface::Inactive),
-    ];
+    let paints = [Paint::new(s, Surface::Active), Paint::new(s, Surface::Inactive)];
     for (i, &(state, lit)) in list.iter().enumerate() {
         let (surface, how) = surface_of(state);
         let p = &paints[usize::from(surface == Surface::Inactive)];
-        draw(
-            &mut c,
-            i as i32 * h,
-            shape,
-            p,
-            lit.map(|i| (i, how)),
-            maximized,
-        );
+        draw(&mut c, i as i32 * h, shape, p, lit.map(|i| (i, how)), maximized);
     }
     let states: Vec<State> = list.iter().map(|&(st, _)| st).collect();
     PartImage::new(c, &states, Layout::Vertical).at_scale(n)
@@ -772,13 +708,7 @@ pub fn caption_group(s: &Settings, n: i32) -> PartImage {
 
 /// On a maximized window: no row 0, drawn as its band ([`frame::maximized`]).
 pub fn max_caption_group(s: &Settings, n: i32) -> PartImage {
-    frames(
-        &frame::maximized(s),
-        &MAX_GROUP,
-        &GROUP_FRAMES,
-        true,
-        (0, n),
-    )
+    frames(&frame::maximized(s), &MAX_GROUP, &GROUP_FRAMES, true, (0, n))
 }
 
 pub fn dialog_close(s: &Settings, n: i32) -> PartImage {
@@ -819,23 +749,11 @@ const HELP_FRAMES: [(State, Option<usize>); 8] = [
 pub fn sided(s: &Settings, n: i32, side: i32) -> Vec<(Part, PartImage)> {
     let at = (side - ROWS, n);
     vec![
-        (
-            Part::CaptionGroup,
-            frames(s, &GROUP, &GROUP_FRAMES, false, at),
-        ),
-        (
-            Part::MaxCaptionGroup,
-            frames(s, &MAX_GROUP, &GROUP_FRAMES, true, at),
-        ),
-        (
-            Part::CloseButton,
-            frames(s, &DIALOG_CLOSE, &CLOSE_FRAMES, false, at),
-        ),
+        (Part::CaptionGroup, frames(s, &GROUP, &GROUP_FRAMES, false, at)),
+        (Part::MaxCaptionGroup, frames(s, &MAX_GROUP, &GROUP_FRAMES, true, at)),
+        (Part::CloseButton, frames(s, &DIALOG_CLOSE, &CLOSE_FRAMES, false, at)),
         (Part::HelpButton, frames(s, &HELP, &HELP_FRAMES, false, at)),
-        (
-            Part::MinCloseGroup,
-            frames(s, &MIN_CLOSE, &HELP_FRAMES, false, at),
-        ),
+        (Part::MinCloseGroup, frames(s, &MIN_CLOSE, &HELP_FRAMES, false, at)),
     ]
 }
 
@@ -859,10 +777,7 @@ fn contrast_frames(
         let held = state == State::Pressed;
         for xn in 0..w {
             let x = xn / n;
-            let cell = laid
-                .cells
-                .iter()
-                .position(|&(x0, x1, _)| (x0..=x1).contains(&x));
+            let cell = laid.cells.iter().position(|&(x0, x1, _)| (x0..=x1).contains(&x));
             let lit = cell.is_some() && cell == lit;
             let (ground, glyph) = match lit {
                 true => (cs.hilight, cs.hilight_text),

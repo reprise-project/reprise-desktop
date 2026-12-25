@@ -52,12 +52,7 @@ impl HelperDecoder {
         helper: Result<PathBuf, String>,
         deadline: Duration,
     ) -> HelperDecoder {
-        HelperDecoder {
-            format,
-            helper,
-            deadline,
-            slack: SLACK,
-        }
+        HelperDecoder { format, helper, deadline, slack: SLACK }
     }
 
     fn name(&self) -> &'static str {
@@ -82,10 +77,7 @@ impl HelperDecoder {
             return Err(Unread::TooLarge);
         }
         let mut head = Vec::new();
-        (&mut f)
-            .take(HEAD.min(len))
-            .read_to_end(&mut head)
-            .map_err(|_| Unread::Unreadable)?;
+        (&mut f).take(HEAD.min(len)).read_to_end(&mut head).map_err(|_| Unread::Unreadable)?;
         if too_large(&head, budget) {
             return Err(Unread::TooLarge);
         }
@@ -99,15 +91,9 @@ impl HelperDecoder {
             log::warn!("{name} not decoded: {why}");
             Unread::Unreadable
         })?;
-        let limits = Limits {
-            file: budget.file.max(len),
-            pixels: budget.pixels,
-            deadline: self.deadline,
-        };
-        let request = Request {
-            format: self.format,
-            len,
-        };
+        let limits =
+            Limits { file: budget.file.max(len), pixels: budget.pixels, deadline: self.deadline };
+        let request = Request { format: self.format, len };
         let kill_after = self.deadline + self.slack;
         client::decode(path, request, file, limits, kill_after, &|| false).map_err(|no| match no {
             NoPicture::NoDecoder => Unread::NoDecoder,
@@ -259,10 +245,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let body = r#"for last; do :; done; [ "$last" = --hevc ] && printf '\004'"#;
         let mut viewer = Decoders { list: Vec::new() };
-        viewer.register(Box::new(HelperDecoder::at(
-            Format::Heic,
-            fake_at(dir.path(), body),
-        )));
+        viewer.register(Box::new(HelperDecoder::at(Format::Heic, fake_at(dir.path(), body))));
         let got = viewer.decode(HEIC, (96, 96), Budget::THUMBNAIL);
         assert_eq!(got.err(), Some(Unread::NoDecoder));
     }
@@ -306,11 +289,8 @@ pub(crate) mod tests {
         let missing = dir.path().join("none");
         let d = HelperDecoder::new(Format::Jxl, Ok(missing), HELPER_TIME_LIMIT);
         assert_eq!(decode(&d).err(), Some(Unread::Unreadable));
-        let unfound = HelperDecoder::new(
-            Format::Jxl,
-            Err("no reprise-decode".into()),
-            HELPER_TIME_LIMIT,
-        );
+        let unfound =
+            HelperDecoder::new(Format::Jxl, Err("no reprise-decode".into()), HELPER_TIME_LIMIT);
         assert_eq!(decode(&unfound).err(), Some(Unread::Unreadable));
     }
 
@@ -340,10 +320,8 @@ pub(crate) mod tests {
         );
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let file: Vec<u8> = [0xff, 0x0a]
-            .into_iter()
-            .chain((0..200_000u32).map(|i| i as u8))
-            .collect();
+        let file: Vec<u8> =
+            [0xff, 0x0a].into_iter().chain((0..200_000u32).map(|i| i as u8)).collect();
         let src = dir.path().join("a.jxl");
         std::fs::write(&src, &file).unwrap();
         let d = HelperDecoder::at(Format::Jxl, path);
@@ -352,19 +330,10 @@ pub(crate) mod tests {
             d.decode_file(open(), (96, 96), Budget::THUMBNAIL).err(),
             Some(Unread::TooLarge)
         );
-        assert!(
-            std::fs::read(&seen).unwrap() == file,
-            "the file as it is on disk"
-        );
-        let small = Budget {
-            file: file.len() as u64 - 1,
-            ..Budget::THUMBNAIL
-        };
+        assert!(std::fs::read(&seen).unwrap() == file, "the file as it is on disk");
+        let small = Budget { file: file.len() as u64 - 1, ..Budget::THUMBNAIL };
         std::fs::remove_file(&seen).unwrap();
-        assert_eq!(
-            d.decode_file(open(), (96, 96), small).err(),
-            Some(Unread::TooLarge)
-        );
+        assert_eq!(d.decode_file(open(), (96, 96), small).err(), Some(Unread::TooLarge));
         assert!(!seen.exists(), "a file past the budget is not sent");
     }
 
@@ -372,15 +341,9 @@ pub(crate) mod tests {
     fn a_header_past_the_budget_is_refused_without_the_helper() {
         // A codestream whose SizeHeader claims 20000x20000 (the 18-bit height form, ratio 1:1).
         let big = [0xff, 0x0a, 0xfc, 0x70, 0x22, 0x01];
-        assert_eq!(
-            reprisefs::imagesize::dimensions(&big),
-            Some((20_000, 20_000))
-        );
+        assert_eq!(reprisefs::imagesize::dimensions(&big), Some((20_000, 20_000)));
         let d = HelperDecoder::new(Format::Jxl, Err("never run".into()), HELPER_TIME_LIMIT);
         assert!(d.probe(&big));
-        assert_eq!(
-            d.decode(&big, (96, 96), Budget::THUMBNAIL).err(),
-            Some(Unread::TooLarge)
-        );
+        assert_eq!(d.decode(&big, (96, 96), Budget::THUMBNAIL).err(), Some(Unread::TooLarge));
     }
 }

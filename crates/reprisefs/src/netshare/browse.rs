@@ -66,11 +66,8 @@ pub fn list(uri: &str) -> Result<(Vec<Entry>, Option<Missing>), Problem> {
     let mut missing = None;
     let mut out = if uri == ROOT {
         let avahi = std::thread::spawn(avahi);
-        let listed = run_gio(
-            &["list", "-l", "-d", "-a", "standard::target-uri", ROOT],
-            GIO_WAIT,
-        )
-        .map(|o| parse_list(&o));
+        let listed = run_gio(&["list", "-l", "-d", "-a", "standard::target-uri", ROOT], GIO_WAIT)
+            .map(|o| parse_list(&o));
         missing = match listed.as_ref().err().cloned().map(without_gvfs) {
             Some(Problem::NoGio) => Some(Missing::Gvfs),
             Some(_) => None,
@@ -140,11 +137,7 @@ fn parse_list(out: &str) -> Vec<Entry> {
             let attrs = cols.nth(2)?;
             let at = attrs.find("standard::target-uri=")? + "standard::target-uri=".len();
             let uri = attrs[at..].split(" standard::").next()?.trim().to_string();
-            (!uri.is_empty() && !name.is_empty()).then(|| Entry {
-                kind: Kind::of(&uri),
-                name,
-                uri,
-            })
+            (!uri.is_empty() && !name.is_empty()).then(|| Entry { kind: Kind::of(&uri), name, uri })
         })
         .collect()
 }
@@ -177,18 +170,15 @@ fn named(
         let ok = |c: char| c.is_ascii_alphanumeric() || "-._".contains(c);
         host.starts_with(|c: char| c.is_ascii_alphanumeric()) && host.chars().all(ok)
     };
-    let hosts: BTreeSet<&str> = (found.iter().map(|s| s.host.as_str()))
-        .filter(|h| plain(h))
-        .collect();
+    let hosts: BTreeSet<&str> =
+        (found.iter().map(|s| s.host.as_str())).filter(|h| plain(h)).collect();
     let (tx, rx) = std::sync::mpsc::channel();
     for host in hosts.into_iter().take(NAMES_MOST) {
         let (tx, resolve, host) = (tx.clone(), resolve.clone(), host.to_string());
-        let _ = std::thread::Builder::new()
-            .name("resolve".into())
-            .spawn(move || {
-                let at = resolve(&host);
-                tx.send((host, at))
-            });
+        let _ = std::thread::Builder::new().name("resolve".into()).spawn(move || {
+            let at = resolve(&host);
+            tx.send((host, at))
+        });
     }
     drop(tx);
     let answers = std::iter::from_fn(|| {
@@ -209,22 +199,14 @@ fn entries(found: &[Service], named: &HashSet<(String, String)>) -> Vec<Entry> {
             "_sftp-ssh._tcp" => ("sftp", 22),
             _ => ("smb", 445),
         };
-        let port = if s.port != default {
-            format!(":{}", s.port)
-        } else {
-            String::new()
-        };
+        let port = if s.port != default { format!(":{}", s.port) } else { String::new() };
         let host = match named.contains(&(s.host.clone(), s.address.clone())) {
             true => &s.host,
             false => &s.address,
         };
         let uri = format!("{scheme}://{host}{port}/");
         if !out.iter().any(|e| e.uri == uri) {
-            out.push(Entry {
-                name: s.name.clone(),
-                kind: Kind::of(&uri),
-                uri,
-            });
+            out.push(Entry { name: s.name.clone(), kind: Kind::of(&uri), uri });
         }
     }
     out
@@ -237,10 +219,7 @@ mod tests {
     #[test]
     fn a_network_address_gio_does_not_support_means_no_gvfs() {
         let says = |text| without_gvfs(Problem::of_gio(text));
-        assert_eq!(
-            says("gio: network:///: Operation not supported\n"),
-            Problem::NoGio
-        );
+        assert_eq!(says("gio: network:///: Operation not supported\n"), Problem::NoGio);
         let other = Problem::Other("Input/output error".into());
         assert_eq!(says("gio: network:///: Input/output error\n"), other);
     }
@@ -268,21 +247,11 @@ mod tests {
             name: format!("Asleep {i}"),
             at: None,
         });
-        let nas = Announced {
-            kind: "_smb._tcp",
-            name: "NAS".into(),
-            at: Some(("10.0.0.5", 445)),
-        };
-        let pi = Announced {
-            kind: "_sftp-ssh._tcp",
-            name: "Pi".into(),
-            at: Some(("10.0.0.6", 2222)),
-        };
-        let bad = Announced {
-            kind: "_smb._tcp",
-            name: "a/b@evil".into(),
-            at: Some(("10.0.0.7", 445)),
-        };
+        let nas = Announced { kind: "_smb._tcp", name: "NAS".into(), at: Some(("10.0.0.5", 445)) };
+        let pi =
+            Announced { kind: "_sftp-ssh._tcp", name: "Pi".into(), at: Some(("10.0.0.6", 2222)) };
+        let bad =
+            Announced { kind: "_smb._tcp", name: "a/b@evil".into(), at: Some(("10.0.0.7", 445)) };
         let (_hold, wait) = std::sync::mpsc::channel::<()>();
         let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
         let resolve = move |host: &str| -> Vec<IpAddr> {
@@ -296,11 +265,8 @@ mod tests {
                 _ => vec!["10.0.0.7".parse().unwrap()],
             }
         };
-        let other = Announced {
-            kind: "_smb._tcp",
-            name: "Other".into(),
-            at: Some(("10.0.0.8", 445)),
-        };
+        let other =
+            Announced { kind: "_smb._tcp", name: "Other".into(), at: Some(("10.0.0.8", 445)) };
         let budget = NAMES_WAIT + Duration::from_millis(1500);
         let (got, took) = zbus::block_on(async {
             let avahi = testbus::connect(&bus.1).await;
@@ -315,12 +281,7 @@ mod tests {
         uris.sort_unstable();
         assert_eq!(
             uris,
-            [
-                "sftp://10.0.0.6:2222/",
-                "smb://10.0.0.7/",
-                "smb://10.0.0.8/",
-                "smb://nas.local/"
-            ],
+            ["sftp://10.0.0.6:2222/", "smb://10.0.0.7/", "smb://10.0.0.8/", "smb://nas.local/"],
             "by number: a name that never resolves, one no host has, another machine's"
         );
         assert!(

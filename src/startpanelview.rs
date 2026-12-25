@@ -82,10 +82,7 @@ impl StartPanelView {
 
     /// Global `(x, y)` in layout coordinates.
     fn local(&self, x: f64, y: f64) -> (i32, i32) {
-        (
-            x.floor() as i32 - self.at.0 - self.shift.0,
-            y.floor() as i32 - self.at.1 - self.shift.1,
-        )
+        (x.floor() as i32 - self.at.0 - self.shift.0, y.floor() as i32 - self.at.1 - self.shift.1)
     }
 }
 
@@ -213,10 +210,7 @@ impl State {
             at: (0, 0),
             tree,
             glass_tree,
-            backdrop: self
-                .start_backdrop
-                .take()
-                .unwrap_or_else(|| Backdrop::new(&self.glass)),
+            backdrop: self.start_backdrop.take().unwrap_or_else(|| Backdrop::new(&self.glass)),
             buffer,
             drawn: None,
             rasters: Rasters::default(),
@@ -226,11 +220,7 @@ impl State {
         self.read_user_pictures(vec![px]);
         self.list_start_programs();
         // The Blue menu has no field to blink a caret in.
-        if self
-            .start_panel
-            .as_ref()
-            .is_some_and(|v| v.model.shape != Shape::Blue)
-        {
+        if self.start_panel.as_ref().is_some_and(|v| v.model.shape != Shape::Blue) {
             self.restart_caret();
         } else {
             self.stop_caret();

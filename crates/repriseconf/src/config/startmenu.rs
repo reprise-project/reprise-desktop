@@ -46,14 +46,9 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
         action: Some(name.into()),
         ..row(id, label, icon)
     };
-    let folder = |id, label, icon, items| FileMenuEntry {
-        items: Some(items),
-        ..row(id, label, icon)
-    };
-    let tipped = |e: FileMenuEntry, tip: &str| FileMenuEntry {
-        tip: Some(tip.into()),
-        ..e
-    };
+    let folder =
+        |id, label, icon, items| FileMenuEntry { items: Some(items), ..row(id, label, icon) };
+    let tipped = |e: FileMenuEntry, tip: &str| FileMenuEntry { tip: Some(tip.into()), ..e };
     let separator = |id: &str| FileMenuEntry {
         separator: Some(true),
         id: Some(id.into()),
@@ -70,12 +65,7 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
                 FileMenuEntry {
                     fixed: Some(page_rows()),
                     ..tipped(
-                        submenu(
-                            "control-panel",
-                            "&Control Panel",
-                            "preferences-other",
-                            "settings",
-                        ),
+                        submenu("control-panel", "&Control Panel", "preferences-other", "settings"),
                         CONTROL_PANEL_TIP,
                     )
                 },
@@ -90,10 +80,7 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
                     "Displays existing network connections on this computer and helps you \
                      create new ones",
                 ),
-                tipped(
-                    command("printers", "&Printers", "printer", PRINTERS),
-                    PRINTERS_TIP,
-                ),
+                tipped(command("printers", "&Printers", "printer", PRINTERS), PRINTERS_TIP),
                 tipped(
                     command(
                         "taskbar",
@@ -129,12 +116,7 @@ pub fn default_startmenu_entries() -> Vec<FileMenuEntry> {
         action("run", "&Run...", RUN_ICON, "run"),
         separator("separator"),
         action("logoff", "&Log Off {user}...", "system-log-out", "logoff"),
-        action(
-            "turnoff",
-            "T&urn Off Computer...",
-            "system-shutdown",
-            "turnoff",
-        ),
+        action("turnoff", "T&urn Off Computer...", "system-shutdown", "turnoff"),
     ]
 }
 
@@ -289,10 +271,7 @@ impl FileMenuChange {
                      of your own is left out by removing its change",
                     self.label.as_deref().unwrap_or("-")
                 )),
-                None => self
-                    .entry()
-                    .check()
-                    .map_err(|e| format!("startmenu_changes: {e}")),
+                None => self.entry().check().map_err(|e| format!("startmenu_changes: {e}")),
             };
         };
         let look = self.label.is_some()
@@ -374,9 +353,7 @@ fn folder_with(
     let n = defaults.len();
     let slot = |after: &str| match after {
         "" => Some(0),
-        id => (defaults.iter())
-            .position(|d| d.id.as_deref() == Some(id))
-            .map(|i| i + 1),
+        id => (defaults.iter()).position(|d| d.id.as_deref() == Some(id)).map(|i| i + 1),
     };
     let mut slots: Vec<Vec<(usize, FileMenuEntry)>> = vec![Vec::new(); n + 2];
     let mut stay: Vec<Option<FileMenuEntry>> = vec![None; n];
@@ -435,9 +412,7 @@ mod tests {
     }
 
     fn labels(rows: &[FileMenuEntry]) -> Vec<&str> {
-        (rows.iter())
-            .map(|e| e.label.as_deref().unwrap_or("-"))
-            .collect()
+        (rows.iter()).map(|e| e.label.as_deref().unwrap_or("-")).collect()
     }
 
     #[test]
@@ -571,19 +546,14 @@ after = "gone"
         );
         let menu = startmenu_with(&saved);
         let cp = &menu[2].items.as_ref().unwrap()[0];
-        let shown: Vec<&str> = (cp.fixed.iter().flatten())
-            .filter_map(|f| f.id.as_deref())
-            .collect();
+        let shown: Vec<&str> =
+            (cp.fixed.iter().flatten()).filter_map(|f| f.id.as_deref()).collect();
         assert_eq!(shown.len(), 7);
         assert!(!shown.contains(&"control-panel-mouse"));
         assert_eq!(page_of_row("control-panel-mouse"), Some(Page::Mouse));
         let mine = menu.iter().find(|e| e.label.as_deref() == Some("Panel"));
         let fixed = mine.and_then(|e| e.fixed.as_ref());
-        assert_eq!(
-            fixed.map(Vec::len),
-            Some(7),
-            "a row of the user's own hides it too"
-        );
+        assert_eq!(fixed.map(Vec::len), Some(7), "a row of the user's own hides it too");
         assert_eq!(idle_changes(&saved, &[], true), [false, false]);
         assert_eq!(idle_changes(&saved, &[], false), [true, false]);
     }
@@ -687,11 +657,7 @@ label = "Find"
         assert_eq!(stray_rows(&saved), [&saved[1]]);
         assert_eq!(
             labels(now[3].items.as_deref().unwrap()),
-            [
-                "&For Files or Folders...",
-                "In search",
-                "On the &Internet..."
-            ]
+            ["&For Files or Folders...", "In search", "On the &Internet..."]
         );
     }
 
@@ -767,15 +733,8 @@ command = "mine"
 folder = "inner"
 "#,
         );
-        assert_eq!(
-            idle_in(&defaults, &saved, &["outer".into()], true),
-            [false, true]
-        );
-        assert_eq!(
-            menu_with(defaults.clone(), &saved),
-            [],
-            "Start shows it nowhere"
-        );
+        assert_eq!(idle_in(&defaults, &saved, &["outer".into()], true), [false, true]);
+        assert_eq!(menu_with(defaults.clone(), &saved), [], "Start shows it nowhere");
         assert_eq!(idle_in(&defaults, &saved, &[], true), [false, false]);
     }
 
@@ -792,15 +751,9 @@ folder = "inner"
             ),
             ("command = \"c\"\n", "needs a label"),
             ("label = \"B\"\naction = \"bogus\"\n", "unknown action"),
-            (
-                "label = \"B\"\naction = \"spawn\"\n",
-                "spawn needs a command",
-            ),
+            ("label = \"B\"\naction = \"spawn\"\n", "spawn needs a command"),
             ("label = \"B\"\nsubmenu = \"bogus\"\n", "unknown submenu"),
-            (
-                "label = \"F\"\n[[startmenu_changes.items]]\nicon = \"x\"\n",
-                "needs a label",
-            ),
+            ("label = \"F\"\n[[startmenu_changes.items]]\nicon = \"x\"\n", "needs a label"),
         ];
         for (body, why) in refused {
             let c = changes(&format!("[[startmenu_changes]]\n{body}"));

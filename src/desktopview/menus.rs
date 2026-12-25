@@ -69,26 +69,13 @@ pub fn desktop_menu(
             PasteShortcut => paste == Pastable::Files,
             _ => paste != Pastable::Nothing,
         };
-        if live && show_files {
-            (entry(label), Some(cmd))
-        } else {
-            (disabled_row(label), None)
-        }
+        if live && show_files { (entry(label), Some(cmd)) } else { (disabled_row(label), None) }
     };
     let mut rows = vec![
-        (
-            entry(&tr!("desk-menu-arrange-icons-by")).submenu(true),
-            Some(ArrangeIcons),
-        ),
-        (
-            entry(&tr!("desk-menu-widgets")).submenu(true),
-            Some(Widgets),
-        ),
+        (entry(&tr!("desk-menu-arrange-icons-by")).submenu(true), Some(ArrangeIcons)),
+        (entry(&tr!("desk-menu-widgets")).submenu(true), Some(Widgets)),
         (entry(&tr!("desk-menu-refresh")), Some(Refresh)),
-        (
-            entry(&reprisefs::itemmenu::open_in_terminal()),
-            Some(OpenTerminal),
-        ),
+        (entry(&reprisefs::itemmenu::open_in_terminal()), Some(OpenTerminal)),
         SEP,
         paste(&tr!("desk-menu-paste"), Paste),
         paste(&tr!("desk-menu-paste-shortcut"), PasteShortcut),
@@ -96,22 +83,13 @@ pub fn desktop_menu(
         SEP,
         new,
         SEP,
-        (
-            entry(&tr!("desk-menu-reprise-settings")),
-            Some(RepriseSettings),
-        ),
+        (entry(&tr!("desk-menu-reprise-settings")), Some(RepriseSettings)),
         (entry(&tr!("desk-menu-about-reprise")), Some(AboutReprise)),
         SEP,
         (entry(&tr!("desk-menu-properties")), Some(DesktopProperties)),
     ];
     if slideshow {
-        rows.insert(
-            3,
-            (
-                entry(&tr!("desk-menu-next-desktop-background")),
-                Some(NextBackground),
-            ),
-        );
+        rows.insert(3, (entry(&tr!("desk-menu-next-desktop-background")), Some(NextBackground)));
     }
     split(rows)
 }
@@ -139,19 +117,13 @@ pub fn new_menu(
         (entry(&tr!("desk-menu-folder")), Some(NewFolder)),
         (entry(&tr!("desk-menu-shortcut")), Some(NewShortcut)),
         SEP,
-        (
-            entry(&tr!("desk-menu-text-document")),
-            Some(NewTextDocument),
-        ),
+        (entry(&tr!("desk-menu-text-document")), Some(NewTextDocument)),
     ];
     for t in templates {
         let label = escape_mnemonic(&t.label);
         rows.push((entry(&label), Some(NewFrom(t.path.clone()))));
     }
-    rows.push((
-        entry(&tr!("desk-menu-compressed-folder")),
-        Some(NewCompressedFolder),
-    ));
+    rows.push((entry(&tr!("desk-menu-compressed-folder")), Some(NewCompressedFolder)));
     split(rows)
 }
 
@@ -171,22 +143,13 @@ pub fn arrange_menu(
                 ArrangeBy::Type => tr!("desk-menu-type"),
                 ArrangeBy::Modified => tr!("desk-menu-modified"),
             };
-            (
-                entry(&label).radio(true).checked(by == sort),
-                Some(ArrangeBy(by)),
-            )
+            (entry(&label).radio(true).checked(by == sort), Some(ArrangeBy(by)))
         })
         .collect();
     rows.extend([
         SEP,
-        (
-            entry(&tr!("desk-menu-auto-arrange")).checked(auto_arrange),
-            Some(AutoArrange),
-        ),
-        (
-            disabled_row(&tr!("desk-menu-align-to-grid")).checked(true),
-            None,
-        ),
+        (entry(&tr!("desk-menu-auto-arrange")).checked(auto_arrange), Some(AutoArrange)),
+        (disabled_row(&tr!("desk-menu-align-to-grid")).checked(true), None),
     ]);
     split(rows)
 }
@@ -209,17 +172,13 @@ pub fn drop_menu(
     let mut rows = Rows::new();
     if !system {
         rows.push((
-            entry(&tr!("desk-menu-copy-here"))
-                .bold(default == DropOp::Copy)
-                .enabled(allowed.copy),
+            entry(&tr!("desk-menu-copy-here")).bold(default == DropOp::Copy).enabled(allowed.copy),
             Some(DropCopy),
         ));
     }
     rows.extend([
         (
-            entry(&tr!("desk-menu-move-here"))
-                .bold(default == DropOp::Move)
-                .enabled(allowed.moves),
+            entry(&tr!("desk-menu-move-here")).bold(default == DropOp::Move).enabled(allowed.moves),
             Some(DropMove),
         ),
         (
@@ -396,19 +355,13 @@ pub fn open_with_menu(
     let mut rows: Rows = apps
         .iter()
         .map(|(id, name)| {
-            (
-                entry(&escape_mnemonic(name)),
-                Some(DesktopCommand::OpenWithApp(id.clone())),
-            )
+            (entry(&escape_mnemonic(name)), Some(DesktopCommand::OpenWithApp(id.clone())))
         })
         .collect();
     if !apps.is_empty() {
         rows.push(SEP);
     }
-    rows.push((
-        entry(&tr!("desk-menu-choose-program")),
-        Some(DesktopCommand::ChooseProgram),
-    ));
+    rows.push((entry(&tr!("desk-menu-choose-program")), Some(DesktopCommand::ChooseProgram)));
     split(rows)
 }
 
@@ -426,38 +379,26 @@ pub fn place_menu(
     if !computer {
         rows.extend([
             (entry(&tr!("desk-menu-explore")), Some(Explore)),
-            (
-                entry(&reprisefs::itemmenu::open_in_terminal()),
-                Some(OpenTerminal),
-            ),
+            (entry(&reprisefs::itemmenu::open_in_terminal()), Some(OpenTerminal)),
         ]);
         rows.extend(pin_row(pinned));
         rows.extend([SEP, (entry(&tr!("desk-menu-copy")), Some(Copy))]);
     }
     rows.extend([
         SEP,
-        (
-            entry(&tr!("desk-menu-create-shortcut")),
-            Some(CreateShortcut),
-        ),
+        (entry(&tr!("desk-menu-create-shortcut")), Some(CreateShortcut)),
         (entry(&tr!("desk-menu-delete")), Some(Trash)),
         (entry(&tr!("desk-menu-rename")), Some(Rename)),
     ]);
     if computer {
         rows.extend([
             SEP,
-            (
-                entry(&tr!("desk-menu-reprise-settings")),
-                Some(RepriseSettings),
-            ),
+            (entry(&tr!("desk-menu-reprise-settings")), Some(RepriseSettings)),
             (entry(&tr!("desk-menu-about-reprise")), Some(AboutReprise)),
         ]);
     }
     if sheet {
-        rows.extend([
-            SEP,
-            (entry(&tr!("desk-menu-properties")), Some(IconProperties)),
-        ]);
+        rows.extend([SEP, (entry(&tr!("desk-menu-properties")), Some(IconProperties))]);
     }
     split(rows)
 }
@@ -474,10 +415,7 @@ pub fn bin_menu(empty: bool) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
         (entry(&tr!("desk-menu-explore")), Some(Explore)),
         empty_bin,
         SEP,
-        (
-            entry(&tr!("desk-menu-create-shortcut")),
-            Some(CreateShortcut),
-        ),
+        (entry(&tr!("desk-menu-create-shortcut")), Some(CreateShortcut)),
         SEP,
         (entry(&tr!("desk-menu-properties")), Some(BinProperties)),
     ])
@@ -510,15 +448,11 @@ impl State {
             }
             Kind::File => {
                 let is_dir = entry.is_dir;
-                let mime = (!is_dir)
-                    .then(|| view.mime.mime_of_name(&entry.name))
-                    .flatten();
+                let mime = (!is_dir).then(|| view.mime.mime_of_name(&entry.name)).flatten();
                 let lone = self.selection_around(index).len() <= 1;
                 let extract = self.extract_label(index);
-                let starts = matches!(
-                    entry.target,
-                    Target::Launch(_) | Target::Uri(_) | Target::Run(..)
-                );
+                let starts =
+                    matches!(entry.target, Target::Launch(_) | Target::Uri(_) | Target::Run(..));
                 let start_menu = (starts && lone)
                     .then(|| reprisefs::startentry::listed(&self.app_index, &entry.path));
                 icon_menu(IconMenu {
@@ -610,16 +544,10 @@ impl State {
         if aimed.iter().all(zip) {
             return None;
         }
-        let paths: Vec<_> = aimed
-            .iter()
-            .map(|&i| view.entries[i].path.clone())
-            .collect();
+        let paths: Vec<_> = aimed.iter().map(|&i| view.entries[i].path.clone()).collect();
         let one_folder = matches!(aimed.as_slice(), [i] if view.entries[*i].is_dir);
-        let taken = |name: &std::ffi::OsStr| {
-            view.entries
-                .iter()
-                .any(|e| e.path.file_name() == Some(name))
-        };
+        let taken =
+            |name: &std::ffi::OsStr| view.entries.iter().any(|e| e.path.file_name() == Some(name));
         let c = reprisefs::compress::target(&paths, one_folder, taken)?;
         Some(c.zip.file_name()?.to_string_lossy().into_owned())
     }
@@ -676,8 +604,6 @@ impl State {
         let removed = |id: &apps::DesktopId| lists.removed(&mime, id);
         let picks = apps::open_with_in(index, &lists.tree(), &mime, default, &removed);
         let names = apps::shown_names(index, &picks);
-        (picks.iter().zip(names))
-            .map(|(&i, name)| (index[i].id.clone(), name))
-            .collect()
+        (picks.iter().zip(names)).map(|(&i, name)| (index[i].id.clone(), name)).collect()
     }
 }

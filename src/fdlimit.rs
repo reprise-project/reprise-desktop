@@ -6,10 +6,7 @@ static ORIGINAL: std::sync::OnceLock<libc::rlimit> = std::sync::OnceLock::new();
 /// Programs the compositor starts get the original back ([`original`]): `select()` cannot take a
 /// descriptor past 1023.
 pub fn raise() -> std::io::Result<libc::rlim_t> {
-    let mut limit = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: `limit` is a valid rlimit for getrlimit to fill and setrlimit to read.
     unsafe {
         if libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) != 0 {
@@ -37,18 +34,10 @@ pub fn restore(pid: u32) {
     let Some(limit) = original() else { return };
     // SAFETY: `limit` is a valid rlimit and the old-limit out-param may be null.
     let r = unsafe {
-        libc::prlimit(
-            pid as libc::pid_t,
-            libc::RLIMIT_NOFILE,
-            &limit,
-            std::ptr::null_mut(),
-        )
+        libc::prlimit(pid as libc::pid_t, libc::RLIMIT_NOFILE, &limit, std::ptr::null_mut())
     };
     if r != 0 {
-        log::debug!(
-            "open-file limit of {pid}: {}",
-            std::io::Error::last_os_error()
-        );
+        log::debug!("open-file limit of {pid}: {}", std::io::Error::last_os_error());
     }
 }
 
@@ -70,10 +59,7 @@ mod tests {
     use super::*;
 
     fn nofile() -> libc::rlimit {
-        let mut limit = libc::rlimit {
-            rlim_cur: 0,
-            rlim_max: 0,
-        };
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
         // SAFETY: as in `raise`.
         let r = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) };
         assert_eq!(r, 0);
@@ -96,24 +82,13 @@ mod tests {
             return;
         }
         let hard = nofile().rlim_max;
-        let low = libc::rlimit {
-            rlim_cur: 64.min(hard),
-            rlim_max: hard,
-        };
+        let low = libc::rlimit { rlim_cur: 64.min(hard), rlim_max: hard };
         // SAFETY: as in `raise`.
         let r = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &low) };
         assert_eq!(r, 0);
-        assert_eq!(
-            raise().unwrap(),
-            hard,
-            "the soft limit rises to the hard one"
-        );
+        assert_eq!(raise().unwrap(), hard, "the soft limit rises to the hard one");
         assert_eq!(nofile().rlim_cur, hard);
-        assert_eq!(
-            raise().unwrap(),
-            hard,
-            "a second raise keeps the soft limit at the hard one"
-        );
+        assert_eq!(raise().unwrap(), hard, "a second raise keeps the soft limit at the hard one");
         assert_eq!(nofile().rlim_max, hard, "the hard limit stays");
     }
 }

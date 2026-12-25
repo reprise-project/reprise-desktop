@@ -48,37 +48,12 @@ pub fn page(a: Area) -> Form {
         Item::label_at("saver_label", RX, 44, rw, &tr!("saverpage-screen-saver")),
         Item::combo(SAVER, RX, 60, rw, &rows, rows.len()),
         Item::button_at(SETTINGS, RX, 89, bw, &tr!("saverpage-settings"), true),
-        Item::button_at(
-            PREVIEW,
-            RX + rw - bw,
-            89,
-            bw,
-            &tr!("saverpage-preview"),
-            true,
-        ),
+        Item::button_at(PREVIEW, RX + rw - bw, 89, bw, &tr!("saverpage-preview"), true),
     ];
-    items.extend(spin(
-        "wait_label",
-        WAIT,
-        RX,
-        126,
-        40,
-        &tr!("saverpage-wait"),
-        (1, 1440),
-    ));
-    items.push(Item::label_at(
-        "wait_units",
-        RX + 100,
-        126,
-        rw - 100,
-        &tr!("units-minutes"),
-    ));
+    items.extend(spin("wait_label", WAIT, RX, 126, 40, &tr!("saverpage-wait"), (1, 1440)));
+    items.push(Item::label_at("wait_units", RX + 100, 126, rw - 100, &tr!("units-minutes")));
 
-    items.push(Item::group(
-        "lock_group",
-        Rect::new(X, 222, a.w, 166),
-        &tr!("saverpage-lock"),
-    ));
+    items.push(Item::group("lock_group", Rect::new(X, 222, a.w, 166), &tr!("saverpage-lock")));
     let gw = a.gw();
     let units = |id, y, text: String| Item::label_at(id, GX + 174, y, gw - 174, &text);
     items.extend(spin(
@@ -124,20 +99,8 @@ pub fn page(a: Area) -> Form {
         &tr!("saverpage-after"),
         (0, 3600),
     ));
-    items.push(Item::label_at(
-        "away_units",
-        GX + 260,
-        332,
-        60,
-        &tr!("units-seconds"),
-    ));
-    items.push(Item::label_at(
-        "lock_media_label",
-        GX,
-        360,
-        90,
-        &tr!("saverpage-now-playing"),
-    ));
+    items.push(Item::label_at("away_units", GX + 260, 332, 60, &tr!("units-seconds")));
+    items.push(Item::label_at("lock_media_label", GX, 360, 90, &tr!("saverpage-now-playing")));
     items.push(choice(LOCK_MEDIA_ID, GX + 90, 356, 170, LOCK_MEDIA));
     Form::new(items)
 }
@@ -228,11 +191,7 @@ pub fn away_row(devices: &[Device], s: &Settings) -> usize {
     if s.away_device.is_empty() {
         return 0;
     }
-    devices
-        .iter()
-        .position(|d| d.is(&s.away_device))
-        .unwrap_or(devices.len())
-        + 1
+    devices.iter().position(|d| d.is(&s.away_device)).unwrap_or(devices.len()) + 1
 }
 
 /// A device stores its address; the unlisted row keeps the value.
@@ -365,18 +324,11 @@ mod tests {
         let mut s = Settings::default();
         assert_eq!(row(&s), 0, "blank_after 0 shows (None)");
         pick(&mut s, 2);
-        assert_eq!(
-            (s.saver.as_str(), s.blank_after),
-            ("starfield", WAIT_DEFAULT)
-        );
+        assert_eq!((s.saver.as_str(), s.blank_after), ("starfield", WAIT_DEFAULT));
         assert_eq!(row(&s), 2);
         s.blank_after = 120;
         pick(&mut s, 3);
-        assert_eq!(
-            (s.saver.as_str(), s.blank_after),
-            ("mystify", 120),
-            "a wait set stays"
-        );
+        assert_eq!((s.saver.as_str(), s.blank_after), ("mystify", 120), "a wait set stays");
         pick(&mut s, 0);
         assert_eq!((s.saver.as_str(), s.blank_after), ("mystify", 0));
         set_wait(&mut s, 15);
@@ -396,10 +348,7 @@ mod tests {
         s.blank_after = 300;
         follow(&mut f, &s);
         assert_eq!(f.combo_selected(SAVER), Some(1), "Blank");
-        assert!(
-            !on(&f, SETTINGS) && on(&f, PREVIEW),
-            "Blank has no settings"
-        );
+        assert!(!on(&f, SETTINGS) && on(&f, PREVIEW), "Blank has no settings");
         s.saver = "logo".into();
         follow(&mut f, &s);
         assert!(on(&f, SETTINGS) && on(&f, PREVIEW));
@@ -424,10 +373,7 @@ mod tests {
     fn the_away_list_is_none_then_the_paired_devices() {
         let devices = paired();
         let mut s = Settings::default();
-        assert_eq!(
-            away_rows(&devices, &s),
-            ["(None)", "Phone", "AA:BB:CC:DD:EE:02"]
-        );
+        assert_eq!(away_rows(&devices, &s), ["(None)", "Phone", "AA:BB:CC:DD:EE:02"]);
         assert_eq!(away_row(&devices, &s), 0);
         pick_away(&devices, &mut s, 1);
         assert_eq!(s.away_device, "AA:BB:CC:DD:EE:01");
@@ -440,10 +386,7 @@ mod tests {
 
     #[test]
     fn a_device_bluez_does_not_list_keeps_its_row() {
-        let s = Settings {
-            away_device: "11:22:33:44:55:66".into(),
-            ..Settings::default()
-        };
+        let s = Settings { away_device: "11:22:33:44:55:66".into(), ..Settings::default() };
         assert_eq!(away_rows(&[], &s), ["(None)", "11:22:33:44:55:66"]);
         assert_eq!(away_row(&[], &s), 1);
         let mut kept = s.clone();
@@ -471,9 +414,8 @@ mod tests {
 
     #[test]
     fn photos_shows_every_picture_in_the_folder_before_one_comes_again() {
-        let files: Vec<PathBuf> = ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"]
-            .map(PathBuf::from)
-            .to_vec();
+        let files: Vec<PathBuf> =
+            ["a.jpg", "b.jpg", "c.jpg", "d.jpg", "e.jpg"].map(PathBuf::from).to_vec();
         let decode = |_: &Path| Some(Canvas::new(1, 1));
         let order = Mutex::default();
         let mut current: Option<PathBuf> = None;
@@ -519,10 +461,7 @@ mod tests {
         }
         let mut c = Canvas::new(152, 112);
         want.draw(&mut c);
-        assert_eq!(
-            frame.pixels, c.pixels,
-            "the page's frame is the kit's at seed 7"
-        );
+        assert_eq!(frame.pixels, c.pixels, "the page's frame is the kit's at seed 7");
     }
     #[test]
     fn a_photos_folder_edit_starts_the_monitor_over() {
@@ -557,10 +496,7 @@ mod tests {
         assert_eq!((p.speed, p.photo_seconds), (8, 30));
         assert_eq!(p.stars, Options::STARS.1, "stars clamped to 1000");
         assert!(!p.cycle_colors);
-        let pictures = preview(&Settings {
-            saver_folder: String::new(),
-            ..s
-        });
+        let pictures = preview(&Settings { saver_folder: String::new(), ..s });
         assert_eq!(pictures.folder, "", "no folder is Pictures");
     }
 }

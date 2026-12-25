@@ -46,9 +46,7 @@ pub fn key_char(sym: u32) -> Option<char> {
 /// bind on "F22" still fires from the key named F22.
 pub fn function_key_for(xkb_code: u32) -> Option<u32> {
     // evdev KEY_F13..=KEY_F24 is 183..=194; xkb codes are evdev + 8.
-    (191..=202)
-        .contains(&xkb_code)
-        .then(|| KEY_F13 + (xkb_code - 191))
+    (191..=202).contains(&xkb_code).then(|| KEY_F13 + (xkb_code - 191))
 }
 
 /// For the key above Tab (evdev `KEY_GRAVE`), which other layouts give another keysym: a bind on
@@ -105,12 +103,7 @@ mod tests {
 
     #[test]
     fn mask_sets_one_bit_per_modifier() {
-        let m = ModifiersState {
-            ctrl: true,
-            alt: true,
-            logo: true,
-            ..Default::default()
-        };
+        let m = ModifiersState { ctrl: true, alt: true, logo: true, ..Default::default() };
         assert_eq!(mask(&m), MOD_CTRL | MOD_ALT | MOD_LOGO);
         assert_eq!(mask(&ModifiersState::default()), 0);
     }

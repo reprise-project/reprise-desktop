@@ -21,10 +21,7 @@ pub(crate) struct Passed {
 
 impl Passed {
     pub(super) fn meet(self, other: Passed) -> Passed {
-        Passed {
-            group: self.group & other.group,
-            others: self.others & other.others,
-        }
+        Passed { group: self.group & other.group, others: self.others & other.others }
     }
 
     /// Whether it gives somebody what `other` does not.
@@ -33,19 +30,12 @@ impl Passed {
     }
 
     pub(super) fn by_umask(umask: u32) -> Passed {
-        Passed {
-            group: (!umask >> 3 & 7) as u8,
-            others: (!umask & 7) as u8,
-        }
+        Passed { group: (!umask >> 3 & 7) as u8, others: (!umask & 7) as u8 }
     }
 
     pub(super) fn bytes(self) -> Vec<u8> {
         let mut acl = 2u32.to_le_bytes().to_vec();
-        for (tag, rights) in [
-            (USER_OBJ, 7),
-            (super::GROUP_OBJ, self.group),
-            (OTHER, self.others),
-        ] {
+        for (tag, rights) in [(USER_OBJ, 7), (super::GROUP_OBJ, self.group), (OTHER, self.others)] {
             acl.extend(tag.to_le_bytes());
             acl.extend(u16::from(rights).to_le_bytes());
             acl.extend(u32::MAX.to_le_bytes());
@@ -151,13 +141,8 @@ impl Stand {
 
     pub(crate) fn of(number: u32) -> Option<Stand> {
         let bits = |shift: u32| (number >> shift & 7) as u8;
-        let passed = (number >> 18 == 1).then(|| Passed {
-            group: bits(15),
-            others: bits(12),
-        });
-        (passed.is_some() || number <= super::change::MODE).then_some(Stand {
-            mode: number & super::change::MODE,
-            passed,
-        })
+        let passed = (number >> 18 == 1).then(|| Passed { group: bits(15), others: bits(12) });
+        (passed.is_some() || number <= super::change::MODE)
+            .then_some(Stand { mode: number & super::change::MODE, passed })
     }
 }

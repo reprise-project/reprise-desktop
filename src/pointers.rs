@@ -200,19 +200,12 @@ pub struct Plan {
 }
 
 pub fn plan(cfg: &Config, caps: &Caps) -> Plan {
-    let pointer: &PointerConfig = if caps.is_touchpad() {
-        &cfg.touchpad.pointer
-    } else {
-        &cfg.mouse
-    };
+    let pointer: &PointerConfig =
+        if caps.is_touchpad() { &cfg.touchpad.pointer } else { &cfg.mouse };
     let mut plan = Plan::default();
     if caps.accel {
         plan.speed = Some(pointer.speed);
-        let want = if pointer.acceleration {
-            AccelProfile::Adaptive
-        } else {
-            AccelProfile::Flat
-        };
+        let want = if pointer.acceleration { AccelProfile::Adaptive } else { AccelProfile::Flat };
         if caps.accel_profiles.contains(&want) {
             plan.profile = Some(want);
         }
@@ -255,11 +248,7 @@ pub fn plan(cfg: &Config, caps: &Caps) -> Plan {
                 TapButtonMap::LeftMiddleRight
             });
         }
-        let want = if tp.two_finger_scroll {
-            ScrollMethod::TwoFinger
-        } else {
-            ScrollMethod::Edge
-        };
+        let want = if tp.two_finger_scroll { ScrollMethod::TwoFinger } else { ScrollMethod::Edge };
         if caps.scroll_methods.contains(&want) {
             plan.scroll = Some(want);
         }
@@ -306,15 +295,7 @@ fn apply(cfg: &Config, d: &mut Device) {
     if let Some(v) = plan.send_events {
         let _ = d.config_send_events_set_mode(v);
     }
-    log::info!(
-        "{} {}: {plan:?}",
-        if caps.is_touchpad() {
-            "touchpad"
-        } else {
-            "mouse"
-        },
-        d.name()
-    );
+    log::info!("{} {}: {plan:?}", if caps.is_touchpad() { "touchpad" } else { "mouse" }, d.name());
 }
 
 /// A finger's scroll takes the touchpad's `scroll_speed`, a wheel's or a button scroll the mouse's.
@@ -350,18 +331,11 @@ impl V120Carry {
                 *rest = total - total.round();
             }
         }
-        *self = V120Carry {
-            source: Some(source),
-            rest,
-        };
+        *self = V120Carry { source: Some(source), rest };
     }
 
     fn rest_for(&self, source: AxisSource) -> [f64; 2] {
-        if self.source == Some(source) {
-            self.rest
-        } else {
-            [0.0; 2]
-        }
+        if self.source == Some(source) { self.rest } else { [0.0; 2] }
     }
 }
 
@@ -500,30 +474,15 @@ impl State {
         let time = smithay::backend::input::InputTime::now();
         let cancelled = true;
         match kind {
-            Gesture::Swipe => pointer.gesture_swipe_end(
-                self,
-                &GestureSwipeEndEvent {
-                    serial,
-                    time,
-                    cancelled,
-                },
-            ),
-            Gesture::Pinch => pointer.gesture_pinch_end(
-                self,
-                &GesturePinchEndEvent {
-                    serial,
-                    time,
-                    cancelled,
-                },
-            ),
-            Gesture::Hold => pointer.gesture_hold_end(
-                self,
-                &GestureHoldEndEvent {
-                    serial,
-                    time,
-                    cancelled,
-                },
-            ),
+            Gesture::Swipe => {
+                pointer.gesture_swipe_end(self, &GestureSwipeEndEvent { serial, time, cancelled })
+            }
+            Gesture::Pinch => {
+                pointer.gesture_pinch_end(self, &GesturePinchEndEvent { serial, time, cancelled })
+            }
+            Gesture::Hold => {
+                pointer.gesture_hold_end(self, &GestureHoldEndEvent { serial, time, cancelled })
+            }
         }
     }
 
@@ -554,9 +513,7 @@ impl State {
             InputEvent::GestureSwipeUpdate { event } => match self.pointers.swipe.as_mut() {
                 Some(k) => {
                     let d = GestureSwipeUpdateEvent::delta(event);
-                    let moved = k
-                        .tracker
-                        .update(d.x, d.y, u64::from(Event::time(event).millis()));
+                    let moved = k.tracker.update(d.x, d.y, u64::from(Event::time(event).millis()));
                     let was_open = k.overview_was_open;
                     if let Some((axis, p)) = moved {
                         self.swipe_moved(axis, p, was_open);
@@ -619,11 +576,7 @@ impl State {
                 }
             }
             Axis::Vertical => {
-                let close = if was_open {
-                    commit && p < 0.0
-                } else {
-                    !(commit && p > 0.0)
-                };
+                let close = if was_open { commit && p < 0.0 } else { !(commit && p > 0.0) };
                 self.overview_fade_to(!close);
             }
         }
@@ -675,11 +628,7 @@ mod tests {
             assert_eq!(c.peek(wheel, 1, 60.4), 61, "a bound notch is only peeked");
         }
         c.commit(wheel, [None, Some(60.4)]);
-        assert_eq!(
-            c.peek(wheel, 1, 60.4),
-            60,
-            "two sent notches of 60.4 left -0.2"
-        );
+        assert_eq!(c.peek(wheel, 1, 60.4), 60, "two sent notches of 60.4 left -0.2");
         assert_eq!(c.peek(wheel, 0, 0.4), 0, "the other axis owes nothing");
     }
 
@@ -804,31 +753,16 @@ mod tests {
         assert_eq!(t.tap_map, None, "one finger has no map");
         assert_eq!(t.scroll, None, "no edge scrolling to fall back on");
         assert_eq!(t.dwt, None, "no keyboard paired with the pad");
-        let caps = Caps {
-            accel_profiles: vec![AccelProfile::Adaptive],
-            ..mouse()
-        };
+        let caps = Caps { accel_profiles: vec![AccelProfile::Adaptive], ..mouse() };
         assert_eq!(plan(&cfg, &caps).profile, None);
-        let caps = Caps {
-            accel: false,
-            natural: false,
-            middle: false,
-            left_handed: false,
-            ..mouse()
-        };
+        let caps =
+            Caps { accel: false, natural: false, middle: false, left_handed: false, ..mouse() };
         assert_eq!(plan(&cfg, &caps), Plan::default());
         cfg.touchpad.enabled = false;
         cfg.touchpad.click_method = config::ClickMethod::Clickfinger;
-        let pad = Caps {
-            tap_fingers: 1,
-            send_events: SendEventsMode::empty(),
-            ..caps
-        };
+        let pad = Caps { tap_fingers: 1, send_events: SendEventsMode::empty(), ..caps };
         let t = plan(&cfg, &pad);
-        assert_eq!(
-            t.send_events, None,
-            "a pad libinput cannot turn off stays on"
-        );
+        assert_eq!(t.send_events, None, "a pad libinput cannot turn off stays on");
         assert_eq!(t.click, None, "a pad without clickfinger keeps its click");
     }
 
@@ -848,10 +782,7 @@ mod tests {
         );
         assert_eq!(plan(&cfg, &mouse()).send_events, None, "a mouse stays on");
         cfg.touchpad.enabled = true;
-        let only_off = Caps {
-            send_events: SendEventsMode::DISABLED,
-            ..touchpad()
-        };
+        let only_off = Caps { send_events: SendEventsMode::DISABLED, ..touchpad() };
         assert_eq!(
             plan(&cfg, &only_off).send_events,
             Some(SendEventsMode::ENABLED),
@@ -863,15 +794,9 @@ mod tests {
     fn the_click_method_is_set_or_goes_back_to_the_pads_default() {
         let mut cfg = Config::default();
         cfg.touchpad.click_method = config::ClickMethod::Clickfinger;
-        assert_eq!(
-            plan(&cfg, &touchpad()).click,
-            Some(ClickMethod::Clickfinger)
-        );
+        assert_eq!(plan(&cfg, &touchpad()).click, Some(ClickMethod::Clickfinger));
         cfg.touchpad.click_method = config::ClickMethod::Areas;
-        let apple = Caps {
-            click_default: Some(ClickMethod::Clickfinger),
-            ..touchpad()
-        };
+        let apple = Caps { click_default: Some(ClickMethod::Clickfinger), ..touchpad() };
         assert_eq!(plan(&cfg, &apple).click, Some(ClickMethod::ButtonAreas));
         cfg.touchpad.click_method = config::ClickMethod::Default;
         assert_eq!(plan(&cfg, &apple).click, Some(ClickMethod::Clickfinger));
@@ -881,10 +806,7 @@ mod tests {
     fn middle_emulation_follows_each_section() {
         let mut cfg = Config::default();
         cfg.mouse.middle_emulation = true;
-        let pad = Caps {
-            middle: true,
-            ..touchpad()
-        };
+        let pad = Caps { middle: true, ..touchpad() };
         assert_eq!(plan(&cfg, &mouse()).middle, Some(true));
         assert_eq!(plan(&cfg, &pad).middle, Some(false));
         cfg.touchpad.pointer.middle_emulation = true;
@@ -899,15 +821,8 @@ mod tests {
         assert_eq!(plan(&cfg, &touchpad()).left_handed, Some(false));
         cfg.touchpad.pointer.left_handed = true;
         assert_eq!(plan(&cfg, &touchpad()).left_handed, Some(true));
-        let fixed = Caps {
-            left_handed: false,
-            ..mouse()
-        };
-        assert_eq!(
-            plan(&cfg, &fixed).left_handed,
-            None,
-            "a device without the swap is left alone"
-        );
+        let fixed = Caps { left_handed: false, ..mouse() };
+        assert_eq!(plan(&cfg, &fixed).left_handed, None, "a device without the swap is left alone");
     }
 
     #[test]
@@ -916,21 +831,14 @@ mod tests {
         cfg.mouse.scroll_speed = 2.0;
         cfg.touchpad.pointer.scroll_speed = 0.5;
         assert_eq!(scroll_speed(&cfg, AxisSource::Finger), 0.5);
-        for source in [
-            AxisSource::Wheel,
-            AxisSource::WheelTilt,
-            AxisSource::Continuous,
-        ] {
+        for source in [AxisSource::Wheel, AxisSource::WheelTilt, AxisSource::Continuous] {
             assert_eq!(scroll_speed(&cfg, source), 2.0, "{source:?}");
         }
     }
 
     fn four_desktops(natural: bool) -> crate::config::Config {
         let mut cfg = crate::config::Config {
-            base: repriseconf::config::Config {
-                workspaces: 4,
-                ..Default::default()
-            },
+            base: repriseconf::config::Config { workspaces: 4, ..Default::default() },
             ..Default::default()
         };
         cfg.touchpad.pointer.natural_scroll = natural;
@@ -947,10 +855,9 @@ mod tests {
 
     #[test]
     fn a_desktop_swipe_goes_the_way_two_finger_scrolling_does() {
-        for (natural, next, prev) in [
-            (false, rightward(), leftward()),
-            (true, leftward(), rightward()),
-        ] {
+        for (natural, next, prev) in
+            [(false, rightward(), leftward()), (true, leftward(), rightward())]
+        {
             let mut h = crate::harness::Harness::with_config(four_desktops(natural));
             h.output("TEST-1", 1024, 768);
             h.swipe(3, &prev);
@@ -959,20 +866,11 @@ mod tests {
                 "natural_scroll {natural}: no desktop before the first"
             );
             h.swipe(3, &next);
-            assert_eq!(
-                h.state.desktops.current, 1,
-                "natural_scroll {natural}: the next desktop"
-            );
+            assert_eq!(h.state.desktops.current, 1, "natural_scroll {natural}: the next desktop");
             h.swipe(3, &next);
-            assert_eq!(
-                h.state.desktops.current, 2,
-                "natural_scroll {natural}: the one after"
-            );
+            assert_eq!(h.state.desktops.current, 2, "natural_scroll {natural}: the one after");
             h.swipe(3, &prev);
-            assert_eq!(
-                h.state.desktops.current, 1,
-                "natural_scroll {natural}: back one"
-            );
+            assert_eq!(h.state.desktops.current, 1, "natural_scroll {natural}: back one");
             h.swipe(3, &[(0.0, -60.0); 6]);
             assert!(
                 h.state.overview.view.is_some(),
@@ -991,10 +889,7 @@ mod tests {
             h.state.open_overview();
             assert!(h.state.overview.view.is_some(), "the overview opens");
             h.swipe(3, &next);
-            assert_eq!(
-                h.state.desktops.current, 1,
-                "natural_scroll {natural}: the next desktop"
-            );
+            assert_eq!(h.state.desktops.current, 1, "natural_scroll {natural}: the next desktop");
             assert!(
                 h.state.overview.view.is_some(),
                 "natural_scroll {natural}: the overview stays open"
@@ -1010,10 +905,7 @@ mod tests {
         assert_eq!(h.state.desktops.current, 1);
         crate::configwatch::reload(&mut h.state, four_desktops(true));
         h.swipe(3, &rightward());
-        assert_eq!(
-            h.state.desktops.current, 0,
-            "right now goes to the desktop before"
-        );
+        assert_eq!(h.state.desktops.current, 0, "right now goes to the desktop before");
     }
 
     #[test]
@@ -1025,10 +917,7 @@ mod tests {
         h.state.set_touchpad(Some(false));
         assert!(!h.state.config.touchpad.enabled, "off stays off");
         h.state.set_touchpad(None);
-        assert!(
-            h.state.config.touchpad.enabled,
-            "the toggle turns it back on"
-        );
+        assert!(h.state.config.touchpad.enabled, "the toggle turns it back on");
         h.state.set_touchpad(Some(true));
         assert!(h.state.config.touchpad.enabled);
     }

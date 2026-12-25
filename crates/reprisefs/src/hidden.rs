@@ -31,13 +31,7 @@ impl Listed {
     }
 
     fn parse(text: &[u8]) -> Listed {
-        Listed(
-            lines(text)
-                .into_iter()
-                .filter(|l| !l.is_empty())
-                .map(<[u8]>::to_vec)
-                .collect(),
-        )
+        Listed(lines(text).into_iter().filter(|l| !l.is_empty()).map(<[u8]>::to_vec).collect())
     }
 
     pub fn contains(&self, name: &OsStr) -> bool {
@@ -57,9 +51,7 @@ pub fn is_listed(path: &Path) -> bool {
 }
 
 pub fn is_hidden(path: &Path) -> bool {
-    path.file_name()
-        .is_some_and(|n| n.as_bytes().starts_with(b"."))
-        || is_listed(path)
+    path.file_name().is_some_and(|n| n.as_bytes().starts_with(b".")) || is_listed(path)
 }
 
 /// The dot stands for Hidden, except on an item its folder's list hides without one, which keeps
@@ -129,10 +121,7 @@ pub fn edit(dir: &Path, add: &[&OsStr], remove: &[&OsStr]) -> std::io::Result<()
 pub(crate) fn edit_at(dir: &std::fs::File, add: &[&[u8]], remove: &[&[u8]]) -> std::io::Result<()> {
     let old = read_at(dir)?;
     let text = old.as_ref().map(|o| o.text.as_slice()).unwrap_or_default();
-    let mut kept: Vec<&[u8]> = lines(text)
-        .into_iter()
-        .filter(|l| !remove.contains(l))
-        .collect();
+    let mut kept: Vec<&[u8]> = lines(text).into_iter().filter(|l| !remove.contains(l)).collect();
     let dropped = kept.len() != lines(text).len();
     let mut added = false;
     for name in add {
@@ -195,11 +184,7 @@ fn read_at(dir: &std::fs::File) -> std::io::Result<Option<Old>> {
     // query writes nothing.
     let created =
         unsafe { libc::fgetxattr(fd, CREATED_XATTR.as_ptr(), std::ptr::null_mut(), 0) } >= 0;
-    Ok(Some(Old {
-        text,
-        mode,
-        created,
-    }))
+    Ok(Some(Old { text, mode, created }))
 }
 
 fn remove_at(dir: &std::fs::File) -> std::io::Result<()> {
@@ -278,10 +263,7 @@ mod tests {
         for n in ["a b", "c", "d", ".x"] {
             assert!(l.hides(os(n)), "{n} is hidden");
         }
-        assert!(
-            !l.hides(os("a")) && !l.hides(os("")),
-            "a blank line lists nothing"
-        );
+        assert!(!l.hides(os("a")) && !l.hides(os("")), "a blank line lists nothing");
         assert!(is_listed(&t.path().join("c")));
         assert!(is_hidden(&t.path().join(".y")) && !is_hidden(&t.path().join("y")));
         assert_eq!(Listed::read(&t.path().join("none")), Listed::default());
@@ -291,10 +273,7 @@ mod tests {
     fn a_dot_stands_for_hidden_unless_the_list_hides_the_item() {
         assert!(wants_dot(true, false, false), "hiding puts a dot on");
         assert!(wants_dot(true, true, true), "a dotted name keeps its dot");
-        assert!(
-            !wants_dot(true, false, true),
-            "a listed name keeps its name"
-        );
+        assert!(!wants_dot(true, false, true), "a listed name keeps its name");
         assert!(!wants_dot(false, true, false), "showing takes the dot off");
     }
 
@@ -308,16 +287,9 @@ mod tests {
         let before = std::fs::metadata(&file).unwrap().modified().unwrap();
         std::thread::sleep(std::time::Duration::from_millis(10));
         edit(t.path(), &[os("zeta")], &[os("gone")]).unwrap();
-        assert_eq!(
-            std::fs::metadata(&file).unwrap().modified().unwrap(),
-            before
-        );
+        assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), before);
         edit(t.path(), &[os("a\nb")], &[]).unwrap();
-        assert_eq!(
-            read(t.path()),
-            "zeta\n\nalpha\nnew\n",
-            "a name with a newline"
-        );
+        assert_eq!(read(t.path()), "zeta\n\nalpha\nnew\n", "a name with a newline");
         let names: Vec<_> = std::fs::read_dir(t.path()).unwrap().flatten().collect();
         assert_eq!(names.len(), 1, "no temporary file is left");
     }
@@ -379,10 +351,7 @@ mod tests {
         crate::testfs::mkfifo(&fifo.join(FILE));
         std::os::unix::fs::symlink("/dev/zero", zero.join(FILE)).unwrap();
         for d in [fifo.clone(), zero] {
-            assert_eq!(
-                crate::testfs::within(move || Listed::read(&d)),
-                Listed::default()
-            );
+            assert_eq!(crate::testfs::within(move || Listed::read(&d)), Listed::default());
         }
         let edited = crate::testfs::within(move || edit(&fifo, &[os("a")], &[]).is_err());
         assert!(edited, "a FIFO list is refused");
@@ -394,10 +363,7 @@ mod tests {
         std::fs::write(t.path().join("real"), "a\n").unwrap();
         std::os::unix::fs::symlink("real", t.path().join(FILE)).unwrap();
         assert!(edit(t.path(), &[os("b")], &[]).is_err());
-        assert_eq!(
-            std::fs::read_to_string(t.path().join("real")).unwrap(),
-            "a\n"
-        );
+        assert_eq!(std::fs::read_to_string(t.path().join("real")).unwrap(), "a\n");
         assert!(is_listed(&t.path().join("a")), "reading follows the link");
     }
 
@@ -414,11 +380,7 @@ mod tests {
         assert_eq!(read(t.path()), "b\nA 2\n");
         assert!(is_hidden(&t.path().join("A 2")));
         rename(&t.path().join("c"), &t.path().join("d")).unwrap();
-        assert_eq!(
-            read(t.path()),
-            "b\nA 2\n",
-            "an unlisted rename lists nothing"
-        );
+        assert_eq!(read(t.path()), "b\nA 2\n", "an unlisted rename lists nothing");
         rename(&t.path().join("b"), &sub.join("b")).unwrap();
         assert_eq!(read(t.path()), "A 2\n", "a move leaves the old list");
         assert!(!sub.join(FILE).exists(), "and adds to no new one");

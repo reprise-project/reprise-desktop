@@ -10,11 +10,8 @@ use reprisekit::text::{Align, TextRenderer};
 use reprisekit::theme::{Color, FontConfig};
 
 pub fn render(s: i32) -> Canvas {
-    let looks = [
-        ("Classic", Interface::Classic),
-        ("Blue", Interface::Blue),
-        ("Glass", Interface::Glass),
-    ];
+    let looks =
+        [("Classic", Interface::Classic), ("Blue", Interface::Blue), ("Glass", Interface::Glass)];
     let grown = looks.map(|(_, i)| interfaces::theme_for(i).text.size(welcome::CLIENT));
     let cw = grown.iter().map(|g| g.0).max().unwrap_or(welcome::CLIENT.0);
     let ch = grown.iter().map(|g| g.1).max().unwrap_or(welcome::CLIENT.1);
@@ -22,10 +19,7 @@ pub fn render(s: i32) -> Canvas {
     let mut pages = Page::ALL;
     pages.rotate_left(1);
     let label_w = 70;
-    let (w, h) = (
-        label_w + pages.len() as i32 * (cw + 10),
-        looks.len() as i32 * (ch + 10),
-    );
+    let (w, h) = (label_w + pages.len() as i32 * (cw + 10), looks.len() as i32 * (ch + 10));
     let mut c = super::blurred_stripes(w * s, h * s);
     let head = TextRenderer::load(&FontConfig::default());
     for (i, (name, interface)) in looks.into_iter().enumerate() {
@@ -42,16 +36,8 @@ pub fn render(s: i32) -> Canvas {
         let base = super::cued(interfaces::theme_for(interface));
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);
-        let picks = Picks {
-            interface,
-            dark: false,
-            text_size: 100,
-            wallpaper: None,
-        };
-        let links = vec![Link {
-            id: "settings",
-            label: "Open &Settings".into(),
-        }];
+        let picks = Picks { interface, dark: false, text_size: 100, wallpaper: None };
+        let links = vec![Link { id: "settings", label: "Open &Settings".into() }];
         let sample = super::cued(reprisekit::interfaces::theme_for(interface));
         let mut wiz = Welcome::new(picks, sample, links, &text, &theme);
         let rows = ["(None)", "Tarn (blue)", "Flow (glass color)"];
@@ -64,24 +50,14 @@ pub fn render(s: i32) -> Canvas {
         for (j, page) in pages.into_iter().enumerate() {
             match page {
                 Page::Import => {
-                    let link = Link {
-                        id: "import",
-                        label: "&Import from Another Desktop".into(),
-                    };
+                    let link = Link { id: "import", label: "&Import from Another Desktop".into() };
                     wiz.offer_import(link, "GNOME".into(), true, &text, &theme);
                 }
                 page => wiz.go(page, &text, &theme),
             }
             let (dw, dh) = base.text.size(welcome::CLIENT);
             let mut d = Canvas::new((dw * s) as u32, (dh * s) as u32);
-            welcome::draw(
-                &mut d,
-                &text,
-                &theme.paint(),
-                &wiz,
-                true,
-                theme.fonts.size_px,
-            );
+            welcome::draw(&mut d, &text, &theme.paint(), &wiz, true, theme.fonts.size_px);
             c.blit_canvas((label_w + j as i32 * (cw + 10)) * s, y * s, &d);
         }
     }

@@ -35,12 +35,7 @@ impl WaterFx {
     pub fn new(renderer: &mut GlesRenderer) -> Result<WaterFx, GlesError> {
         let (step, normals, draw) = shaders::compile_water(renderer)?;
         let rest = renderer.import_memory(&REST, Fourcc::Abgr8888, (1, 1).into(), false)?;
-        Ok(WaterFx {
-            step,
-            normals,
-            draw,
-            rest,
-        })
+        Ok(WaterFx { step, normals, draw, rest })
     }
 }
 
@@ -227,11 +222,7 @@ impl Pool {
             .iter()
             .map(|p| {
                 let u = u32::from(p[0]) * 256 + u32::from(p[1]);
-                if u == 32768 {
-                    0.0
-                } else {
-                    u as f32 / 65535.0 * 2.0 - 1.0
-                }
+                if u == 32768 { 0.0 } else { u as f32 / 65535.0 * 2.0 - 1.0 }
             })
             .collect())
     }
@@ -273,10 +264,7 @@ fn inside(
     size: Size<i32, Buffer>,
 ) -> Vec<Rectangle<i32, Physical>> {
     let full = Rectangle::from_size((size.w, size.h).into());
-    obstacles
-        .iter()
-        .filter_map(|o| o.intersection(full))
-        .collect()
+    obstacles.iter().filter_map(|o| o.intersection(full)).collect()
 }
 
 /// One step of the field in `from` with `splashes` laid in, drawn whole into the frame's
@@ -335,10 +323,8 @@ fn draw_normals(
     gain: f32,
 ) -> Result<(), GlesError> {
     let size = from.size();
-    let uniforms = [
-        Uniform::new("size", [size.w as f32, size.h as f32]),
-        Uniform::new("gain", gain),
-    ];
+    let uniforms =
+        [Uniform::new("size", [size.w as f32, size.h as f32]), Uniform::new("gain", gain)];
     let src = Rectangle::from_size(size.to_f64());
     let full = Rectangle::from_size((size.w, size.h).into());
     frame.render_texture_from_to(
@@ -377,10 +363,7 @@ fn rest_in(
         return Ok(());
     };
     // One draw over the parts' bounds, clipped to the parts.
-    let local: Vec<_> = parts
-        .iter()
-        .map(|p| Rectangle::new(p.loc - bounds.loc, p.size))
-        .collect();
+    let local: Vec<_> = parts.iter().map(|p| Rectangle::new(p.loc - bounds.loc, p.size)).collect();
     frame.render_texture_from_to(
         rest,
         Rectangle::from_size((1.0, 1.0).into()),
@@ -418,10 +401,7 @@ impl Pool {
             wallpaper: wallpaper.clone(),
             normals,
             geometry,
-            refraction: [
-                refraction / size.w.max(1) as f32,
-                refraction / size.h.max(1) as f32,
-            ],
+            refraction: [refraction / size.w.max(1) as f32, refraction / size.h.max(1) as f32],
             shine,
             alpha,
         })

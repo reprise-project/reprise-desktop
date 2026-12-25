@@ -94,11 +94,7 @@ pub(crate) fn draw_thumb(c: &mut Canvas, cs: &ColorScheme, t: Rect, enabled: boo
         }
         for x in l..=r {
             let colour = if y == 0 {
-                if x == r {
-                    cs.button_dk_shadow
-                } else {
-                    cs.lit_edge()
-                }
+                if x == r { cs.button_dk_shadow } else { cs.lit_edge() }
             } else if x == l && l < r {
                 cs.lit_edge()
             } else if x == r {

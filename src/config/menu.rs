@@ -22,16 +22,8 @@ pub(super) fn default_quicklaunch() -> Vec<QuickLaunchEntry> {
             "web-browser",
             Action::Spawn("xdg-open https://duckduckgo.com/".into()),
         ),
-        entry(
-            tr!("misc-quicklaunch-show-desktop"),
-            SEEDED_SHOW_DESKTOP,
-            Action::ShowDesktop,
-        ),
-        entry(
-            tr!("misc-quicklaunch-terminal"),
-            "utilities-terminal",
-            Action::Terminal,
-        ),
+        entry(tr!("misc-quicklaunch-show-desktop"), SEEDED_SHOW_DESKTOP, Action::ShowDesktop),
+        entry(tr!("misc-quicklaunch-terminal"), "utilities-terminal", Action::Terminal),
     ]
 }
 
@@ -49,22 +41,12 @@ pub enum MenuTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuEntry {
     Separator,
-    Item {
-        label: String,
-        icon: Option<String>,
-        target: MenuTarget,
-        tip: Option<String>,
-    },
+    Item { label: String, icon: Option<String>, target: MenuTarget, tip: Option<String> },
 }
 
 impl MenuEntry {
     pub(crate) fn item(label: &str, icon: &str, target: MenuTarget) -> MenuEntry {
-        MenuEntry::Item {
-            label: label.into(),
-            icon: Some(icon.into()),
-            target,
-            tip: None,
-        }
+        MenuEntry::Item { label: label.into(), icon: Some(icon.into()), target, tip: None }
     }
 
     pub(crate) fn spawn(label: &str, icon: &str, cmd: &str) -> MenuEntry {
@@ -73,17 +55,9 @@ impl MenuEntry {
 
     pub(crate) fn tipped(self, tip: &str) -> MenuEntry {
         match self {
-            MenuEntry::Item {
-                label,
-                icon,
-                target,
-                ..
-            } => MenuEntry::Item {
-                label,
-                icon,
-                target,
-                tip: Some(tip.into()),
-            },
+            MenuEntry::Item { label, icon, target, .. } => {
+                MenuEntry::Item { label, icon, target, tip: Some(tip.into()) }
+            }
             sep => sep,
         }
     }
@@ -111,11 +85,7 @@ impl MenuEntry {
     pub fn opens_submenu(&self) -> bool {
         !matches!(
             self,
-            MenuEntry::Separator
-                | MenuEntry::Item {
-                    target: MenuTarget::Action(_),
-                    ..
-                }
+            MenuEntry::Separator | MenuEntry::Item { target: MenuTarget::Action(_), .. }
         )
     }
 }

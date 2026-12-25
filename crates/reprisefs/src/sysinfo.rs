@@ -37,9 +37,7 @@ pub fn read() -> Facts {
     let max_khz = read("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq");
     // SAFETY: getuid cannot fail and touches no memory.
     let uid = unsafe { libc::getuid() };
-    let user = full_name(uid)
-        .or_else(|| std::env::var("USER").ok())
-        .unwrap_or_default();
+    let user = full_name(uid).or_else(|| std::env::var("USER").ok()).unwrap_or_default();
     Facts {
         os: os_release(&os),
         kernel: read("/proc/sys/kernel/osrelease").trim().to_string(),
@@ -99,10 +97,7 @@ impl Family {
 
 /// Reads `ID` and `ID_LIKE`.
 pub fn family_of(os_release: &str) -> Family {
-    let ids = [
-        env_value(os_release, "ID"),
-        env_value(os_release, "ID_LIKE"),
-    ];
+    let ids = [env_value(os_release, "ID"), env_value(os_release, "ID_LIKE")];
     let debian = (ids.iter().flatten())
         .flat_map(|v| v.split_whitespace())
         .any(|id| id == "debian" || id == "ubuntu");
@@ -146,18 +141,13 @@ pub fn mem_total() -> Option<u64> {
 }
 
 pub fn mem_total_kb(meminfo: &str) -> Option<u64> {
-    field(meminfo, "MemTotal")?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()
+    field(meminfo, "MemTotal")?.split_whitespace().next()?.parse().ok()
 }
 
 /// cpufreq's `cpuinfo_max_freq`, else the first `cpu MHz` in `/proc/cpuinfo`, all a VM has.
 pub fn cpu_mhz(max_freq_khz: &str, cpuinfo: &str) -> Option<f64> {
     let khz = max_freq_khz.trim().parse::<f64>().ok().map(|k| k / 1000.0);
-    khz.or_else(|| field(cpuinfo, "cpu MHz")?.parse().ok())
-        .filter(|m| *m > 0.0)
+    khz.or_else(|| field(cpuinfo, "cpu MHz")?.parse().ok()).filter(|m| *m > 0.0)
 }
 
 pub fn pretty_name(os_release: &str) -> Option<String> {
@@ -186,11 +176,7 @@ pub fn cpu_topology(cpuinfo: &str) -> (Option<usize>, usize) {
 }
 
 pub fn mem_available_kb(meminfo: &str) -> Option<u64> {
-    field(meminfo, "MemAvailable")?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()
+    field(meminfo, "MemAvailable")?.split_whitespace().next()?.parse().ok()
 }
 
 pub fn uptime_secs(proc_uptime: &str) -> Option<u64> {
@@ -224,9 +210,7 @@ fn dmi_placeholder(s: &str) -> bool {
 pub fn hardware_model(vendor: &str, name: &str, version: &str) -> Option<String> {
     let clean = |s: &str| Some(s.trim().to_string()).filter(|s| !dmi_placeholder(s));
     let vendor = clean(vendor);
-    let lenovo = vendor
-        .as_deref()
-        .is_some_and(|v| v.eq_ignore_ascii_case("lenovo"));
+    let lenovo = vendor.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("lenovo"));
     let model = match (lenovo, clean(version)) {
         (true, Some(v)) => Some(v),
         _ => clean(name),
@@ -235,11 +219,7 @@ pub fn hardware_model(vendor: &str, name: &str, version: &str) -> Option<String>
     match (vendor, model) {
         (Some(v), Some(m)) => {
             let first = v.split_whitespace().next().unwrap_or(&v).to_lowercase();
-            if m.to_lowercase().starts_with(&first) {
-                Some(m)
-            } else {
-                Some(format!("{v} {m}"))
-            }
+            if m.to_lowercase().starts_with(&first) { Some(m) } else { Some(format!("{v} {m}")) }
         }
         (v, m) => v.or(m),
     }
@@ -248,10 +228,7 @@ pub fn hardware_model(vendor: &str, name: &str, version: &str) -> Option<String>
 pub fn pci_id(uevent: &str) -> Option<(u16, u16)> {
     let id = uevent.lines().find_map(|l| l.strip_prefix("PCI_ID="))?;
     let (v, d) = id.trim().split_once(':')?;
-    Some((
-        u16::from_str_radix(v, 16).ok()?,
-        u16::from_str_radix(d, 16).ok()?,
-    ))
+    Some((u16::from_str_radix(v, 16).ok()?, u16::from_str_radix(d, 16).ok()?))
 }
 
 /// From hwdata's `pci.ids`: the bracketed short name where the entry has one, after the vendor's
@@ -298,12 +275,7 @@ fn vendor_short(name: &str) -> String {
     if let (Some(a), Some(b)) = (name.find('['), name.rfind(']'))
         && a < b
     {
-        return name[a + 1..b]
-            .split('/')
-            .next()
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        return name[a + 1..b].split('/').next().unwrap_or("").trim().to_string();
     }
     let name = name.split(',').next().unwrap_or(name).trim();
     [" Corporation", " Corp.", " Inc.", " INC.", " Ltd.", " LTD."]
@@ -366,11 +338,7 @@ fn uevent_driver(uevent: &str) -> Option<String> {
 pub fn read_hardware_model() -> Option<String> {
     let read =
         |f: &str| std::fs::read_to_string(format!("/sys/class/dmi/id/{f}")).unwrap_or_default();
-    hardware_model(
-        &read("sys_vendor"),
-        &read("product_name"),
-        &read("product_version"),
-    )
+    hardware_model(&read("sys_vendor"), &read("product_name"), &read("product_version"))
 }
 
 static OWN_NAME: std::sync::Mutex<Option<Option<String>>> = std::sync::Mutex::new(None);
@@ -423,13 +391,7 @@ pub fn group_name(gid: u32) -> Option<String> {
         // SAFETY: getgrgid_r writes only through the pointers, each to a live local; `buf`
         // outlives the read of `group.gr_name` below, which points into it.
         let rc = unsafe {
-            libc::getgrgid_r(
-                gid,
-                &mut group,
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-                &mut result,
-            )
+            libc::getgrgid_r(gid, &mut group, buf.as_mut_ptr().cast(), buf.len(), &mut result)
         };
         // A group's members fill the buffer too.
         if rc == libc::ERANGE && buf.len() < 1 << 22 {
@@ -498,13 +460,7 @@ fn passwd(uid: u32) -> Option<Passwd> {
         // to a live local; `buf` outlives the reads of `pwd` below, whose
         // strings point into it.
         let rc = unsafe {
-            libc::getpwuid_r(
-                uid,
-                &mut pwd,
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-                &mut result,
-            )
+            libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr().cast(), buf.len(), &mut result)
         };
         if rc == libc::ERANGE && buf.len() < 64 * 1024 {
             buf.resize(buf.len() * 2, 0);
@@ -547,10 +503,7 @@ mod tests {
             ("ann:x:1000:sam\n", "a member"),
             ("ann:x:1000:ann,sam\n", "a member beside the user"),
             ("staff:x:1000:\n", "another name"),
-            (
-                "ann:x:1000:\nstaff:x:1000:sam\n",
-                "a second group of the number",
-            ),
+            ("ann:x:1000:\nstaff:x:1000:sam\n", "a second group of the number"),
             ("ann:x:1001:\n", "not in the file"),
         ] {
             assert!(!private_group_in(passwd, group, ann), "{why}");
@@ -621,10 +574,7 @@ mod tests {
 
     #[test]
     fn the_full_name_is_the_gecos_up_to_its_first_comma() {
-        assert_eq!(
-            display_name("jo", "Jo Doe,Room 1,,").as_deref(),
-            Some("Jo Doe")
-        );
+        assert_eq!(display_name("jo", "Jo Doe,Room 1,,").as_deref(), Some("Jo Doe"));
         assert_eq!(display_name("sam", " ").as_deref(), Some("sam"));
         assert_eq!(display_name("", ""), None);
     }
@@ -648,26 +598,16 @@ mod tests {
     #[test]
     fn the_pretty_name_is_os_releases_one_line() {
         let debian = "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nNAME=\"Debian GNU/Linux\"\n";
-        assert_eq!(
-            pretty_name(debian).as_deref(),
-            Some("Debian GNU/Linux 12 (bookworm)")
-        );
+        assert_eq!(pretty_name(debian).as_deref(), Some("Debian GNU/Linux 12 (bookworm)"));
         assert_eq!(pretty_name("NAME=Arch\n"), None);
     }
 
     #[test]
     fn counts_cores_and_threads() {
         let mut s = String::new();
-        for (cpu, pkg, core) in [
-            (0, 0, 0),
-            (1, 0, 1),
-            (2, 1, 0),
-            (3, 1, 1),
-            (4, 0, 0),
-            (5, 0, 1),
-            (6, 1, 0),
-            (7, 1, 1),
-        ] {
+        for (cpu, pkg, core) in
+            [(0, 0, 0), (1, 0, 1), (2, 1, 0), (3, 1, 1), (4, 0, 0), (5, 0, 1), (6, 1, 0), (7, 1, 1)]
+        {
             s += &format!("processor\t: {cpu}\nphysical id\t: {pkg}\ncore id\t\t: {core}\n\n");
         }
         assert_eq!(cpu_topology(&s), (Some(4), 8));
@@ -699,17 +639,10 @@ mod tests {
             Some("Dell Latitude 7420")
         );
         assert_eq!(
-            hardware_model(
-                "System manufacturer",
-                "System Product Name",
-                "System Version"
-            ),
+            hardware_model("System manufacturer", "System Product Name", "System Version"),
             None
         );
-        assert_eq!(
-            hardware_model("ASUS", "To be filled by O.E.M.", "").as_deref(),
-            Some("ASUS")
-        );
+        assert_eq!(hardware_model("ASUS", "To be filled by O.E.M.", "").as_deref(), Some("ASUS"));
         assert_eq!(hardware_model("", "", ""), None);
     }
 
@@ -738,24 +671,11 @@ mod tests {
             pci_name(ids, 0x1002, 0x1638).as_deref(),
             Some("AMD Radeon Vega Series / Radeon Vega Mobile Series")
         );
-        assert_eq!(
-            pci_name(ids, 0x10de, 0x2684).as_deref(),
-            Some("NVIDIA GeForce RTX 4090")
-        );
-        assert_eq!(
-            pci_name(ids, 0x1af4, 0x1050).as_deref(),
-            Some("Red Hat Virtio 1.0 GPU")
-        );
-        assert_eq!(
-            pci_name(ids, 0x8086, 0x46a6).as_deref(),
-            Some("Intel Iris Xe Graphics")
-        );
+        assert_eq!(pci_name(ids, 0x10de, 0x2684).as_deref(), Some("NVIDIA GeForce RTX 4090"));
+        assert_eq!(pci_name(ids, 0x1af4, 0x1050).as_deref(), Some("Red Hat Virtio 1.0 GPU"));
+        assert_eq!(pci_name(ids, 0x8086, 0x46a6).as_deref(), Some("Intel Iris Xe Graphics"));
         assert_eq!(pci_name(ids, 0x1002, 0x9999), None, "not under AMD");
-        assert_eq!(
-            pci_name(ids, 0x17aa, 0x509b),
-            None,
-            "a subsystem is no device"
-        );
+        assert_eq!(pci_name(ids, 0x17aa, 0x509b), None, "a subsystem is no device");
         assert_eq!(pci_name("", 0x1002, 0x1638), None);
     }
 

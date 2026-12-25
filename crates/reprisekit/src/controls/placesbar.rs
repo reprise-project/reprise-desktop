@@ -52,12 +52,7 @@ pub struct PlacesBar {
 fn fitted(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> (PlacesMetrics, Option<Rect>, usize) {
     let pm = cm.places.fit(pb.places.len(), r.height);
     let bar = scrolls(pb, r.height, cm).then(|| {
-        Rect::new(
-            r.right() - BORDER - cm.scroll,
-            r.y + BORDER,
-            cm.scroll,
-            r.height - 2 * BORDER,
-        )
+        Rect::new(r.right() - BORDER - cm.scroll, r.y + BORDER, cm.scroll, r.height - 2 * BORDER)
     });
     let top = pb.top.min(last_top(pb, &pm, bar, r));
     (pm, bar, top)
@@ -175,15 +170,7 @@ impl PlacesBar {
 pub fn bar_parts(pb: &PlacesBar, r: Rect, cm: &ControlMetrics) -> Option<ScrollParts> {
     let (pm, bar, top) = fitted(pb, r, cm);
     let n = pb.places.len();
-    Some(scrollbar_parts(
-        bar?,
-        1,
-        top,
-        in_view(&pm, r),
-        n,
-        false,
-        cm.thumb_min,
-    ))
+    Some(scrollbar_parts(bar?, 1, top, in_view(&pm, r), n, false, cm.thumb_min))
 }
 
 /// Each tile's rect cut to `r`, empty when scrolled out. It spans the panel's border, so a click
@@ -228,12 +215,7 @@ pub fn draw_focused(
     let band_w = sr.width - bar.map_or(0, |b| (b.width + BORDER) * s);
     let step = px as i32 + 2 * s;
     let stride = px as i32 + pm.line_lead * s;
-    let inner = Rect::new(
-        sr.x,
-        sr.y + BORDER * s,
-        sr.width,
-        sr.height - 2 * BORDER * s,
-    );
+    let inner = Rect::new(sr.x, sr.y + BORDER * s, sr.width, sr.height - 2 * BORDER * s);
     let tiles = |c: &mut Canvas| {
         for (i, place) in pb.places.iter().enumerate().skip(top) {
             let tile_y = sr.y + (i - top) as i32 * pm.tile * s;
@@ -395,10 +377,7 @@ mod tests {
         };
         let (disabled_hilight, disabled_ink) = band(rects[0]);
         let (enabled_hilight, enabled_ink) = band(rects[1]);
-        assert!(
-            disabled_hilight > 0,
-            "the disabled label's white copy is what makes it readable"
-        );
+        assert!(disabled_hilight > 0, "the disabled label's white copy is what makes it readable");
         assert_eq!(disabled_ink, 0, "and none of it is drawn in button_text");
         assert!(enabled_ink > 0, "an enabled tile draws its label normally");
         assert_eq!(enabled_hilight, 0, "and needs no white copy");
@@ -490,10 +469,7 @@ mod tests {
             "a label wraps onto two lines"
         );
         let cm = theme.look.controls_at_100();
-        assert!(
-            overflow(&pb, &text, r, &cm, px) <= 0,
-            "two-line labels fit a 67 px tile"
-        );
+        assert!(overflow(&pb, &text, r, &cm, px) <= 0, "two-line labels fit a 67 px tile");
     }
 
     #[test]
@@ -508,10 +484,7 @@ mod tests {
         }
         let pm = cm.places;
         let r = Rect::new(0, 0, WIDTH, 4 * pm.tile + pm.icon_top + pm.icon + 4);
-        assert!(
-            bar_parts(&pb, r, &cm).is_some(),
-            "the fifth label needs a scrollbar"
-        );
+        assert!(bar_parts(&pb, r, &cm).is_some(), "the fifth label needs a scrollbar");
         let mut c = Canvas::new(WIDTH as u32, (r.height + 20) as u32);
         draw(&mut c, &text, &theme.paint(), &pb, r, theme.fonts.size_px);
         for y in r.bottom()..r.bottom() + 20 {
@@ -608,10 +581,7 @@ mod tests {
         const ICON: Color = Color::rgb(1, 2, 3);
         let u = TextUnits::new(22, 11);
         let theme = Theme::default();
-        let p = Paint {
-            text: u,
-            ..classic_paint(&theme.colors, 1)
-        };
+        let p = Paint { text: u, ..classic_paint(&theme.colors, 1) };
         let cm = p.look.controls_at_100().grown(u);
         let pm = cm.places;
         assert_eq!((pm.tile, pm.icon), (127, 64));
@@ -631,23 +601,11 @@ mod tests {
             assert_eq!(c.get(x, 127 + y) == ICON.argb(), want, "row {y}");
         }
         let ink = |y: i32| (0..w).any(|x| c.get(x, y) == theme.colors.button_text.argb());
-        let label_top = (127..2 * 127)
-            .find(|&y| ink(y))
-            .expect("the label is drawn");
-        assert!(
-            label_top >= 127 + 3 + 64 + 3,
-            "the label starts at {label_top}, under the icon"
-        );
-        assert!(
-            overflow(&pb, &text, r, &cm, 22) <= 0,
-            "the labels fit their tiles"
-        );
+        let label_top = (127..2 * 127).find(|&y| ink(y)).expect("the label is drawn");
+        assert!(label_top >= 127 + 3 + 64 + 3, "the label starts at {label_top}, under the icon");
+        assert!(overflow(&pb, &text, r, &cm, 22) <= 0, "the labels fit their tiles");
 
-        let squeezed = PlacesMetrics {
-            tile: 100,
-            icon: 37,
-            ..pm
-        };
+        let squeezed = PlacesMetrics { tile: 100, icon: 37, ..pm };
         assert_eq!(pm.fit(5, 500), squeezed, "five tiles in 500 px");
         assert_eq!(pm.fit(5, 10).icon, 32, "never under 32 px");
         let mut c = Canvas::new(w as u32, 500);
@@ -677,16 +635,8 @@ mod tests {
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_placesbar_glass() {
         let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-        icon.fill_rect(
-            Rect::new(3, 5, 26, 22),
-            crate::theme::Color::rgb(0xE8, 0xC0, 0x50),
-        );
-        let mut pb = PlacesBar {
-            selected: Some(2),
-            hot: Some(0),
-            pressed: Some(3),
-            ..sample()
-        };
+        icon.fill_rect(Rect::new(3, 5, 26, 22), crate::theme::Color::rgb(0xE8, 0xC0, 0x50));
+        let mut pb = PlacesBar { selected: Some(2), hot: Some(0), pressed: Some(3), ..sample() };
         for p in &mut pb.places {
             p.icon = Some(icon.clone());
         }
@@ -714,26 +664,16 @@ mod tests {
             let r = Rect::new(0, 0, 2 * WIDTH, 5 * tile);
             for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
                 let (ps, cs_) = if by_canvas { (1, s) } else { (s, 1) };
-                let p = Paint {
-                    text: u,
-                    ..classic_paint(cs, ps)
-                };
+                let p = Paint { text: u, ..classic_paint(cs, ps) };
                 let (w, h) = (r.width * ps, r.height * ps);
                 let mut c = Canvas::with_scale(w as u32, h as u32, cs_);
                 let ((), cuts) = crate::pins::clipped_ink(|| {
                     draw(&mut c, &text, &p, &pb, r, px * ps as u32);
                 });
-                cut.extend(
-                    cuts.into_iter()
-                        .map(|c| (pct, s, by_canvas, c.text, c.rows)),
-                );
+                cut.extend(cuts.into_iter().map(|c| (pct, s, by_canvas, c.text, c.rows)));
             }
         }
-        assert_eq!(
-            cut,
-            Vec::new(),
-            "(text size, scale, by the canvas, line, ink rows cut)"
-        );
+        assert_eq!(cut, Vec::new(), "(text size, scale, by the canvas, line, ink rows cut)");
     }
 
     fn sample() -> PlacesBar {
@@ -746,12 +686,7 @@ mod tests {
                 "My Network Places",
             ]
             .iter()
-            .map(|l| Place {
-                label: (*l).into(),
-                icon: None,
-                enabled: true,
-                pinned: false,
-            })
+            .map(|l| Place { label: (*l).into(), icon: None, enabled: true, pinned: false })
             .collect(),
             ..PlacesBar::default()
         }
@@ -778,11 +713,7 @@ mod tests {
     /// The six built-in tiles and `pins` pinned folders, the last pinned one missing.
     fn with_pins(pins: usize) -> PlacesBar {
         let mut pb = sample();
-        pb.places.push(Place {
-            label: "Computer".into(),
-            enabled: true,
-            ..Place::default()
-        });
+        pb.places.push(Place { label: "Computer".into(), enabled: true, ..Place::default() });
         for i in 0..pins {
             pb.places.push(Place {
                 label: format!("Pin {i}"),
@@ -802,16 +733,8 @@ mod tests {
         let mut pb = with_pins(4);
         let rects = layout(&pb, BAR, &cm);
         let bar_x = WIDTH - BORDER - cm.scroll;
-        assert_eq!(
-            rects[0],
-            Rect::new(0, 0, bar_x, 65),
-            "tiles stop at the bar"
-        );
-        assert_eq!(
-            rects[6],
-            Rect::new(0, 390, bar_x, 13),
-            "the seventh shows cut"
-        );
+        assert_eq!(rects[0], Rect::new(0, 0, bar_x, 65), "tiles stop at the bar");
+        assert_eq!(rects[6], Rect::new(0, 390, bar_x, 13), "the seventh shows cut");
         assert!(rects[7].is_empty(), "the eighth is out of view");
         let parts = bar_parts(&pb, BAR, &cm).expect("a scrollbar");
         assert_eq!(parts.back.x, bar_x);
@@ -883,18 +806,11 @@ mod tests {
             draw(&mut c, &text, &p, &pb, BAR, theme.fonts.size_px);
             let bar = bar_parts(&pb, BAR, &cm).expect("a scrollbar");
             let thumb = bar.thumb.expect("a thumb");
-            assert!(
-                thumb.y > bar.track.y,
-                "{i:?}@{scale}: scrolled down, the thumb is low"
-            );
+            assert!(thumb.y > bar.track.y, "{i:?}@{scale}: scrolled down, the thumb is low");
             let tile = layout(&pb, BAR, &cm)[pb.top];
             assert_eq!(tile.y, 0, "{i:?}@{scale}");
             let ink = c.get((tile.x + tile.width / 2) * scale, (tile.y + 10) * scale);
-            assert_eq!(
-                ink,
-                ICON.argb(),
-                "{i:?}@{scale}: the first tile in view tops it"
-            );
+            assert_eq!(ink, ICON.argb(), "{i:?}@{scale}: the first tile in view tops it");
             got.push((format!("{i:?} @{scale}"), fnv(&c)));
         }
         crate::pins::check("controls/places_bar_scrolled", &got);
@@ -911,11 +827,7 @@ mod tests {
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
             let cm = p.look.controls_at_100().grown(p.text);
-            let pb = PlacesBar {
-                selected: Some(2),
-                cursor: Some(3),
-                ..sample()
-            };
+            let pb = PlacesBar { selected: Some(2), cursor: Some(3), ..sample() };
             let r = Rect::new(0, 0, WIDTH, 5 * cm.places.tile);
             let paint = |ring| {
                 let mut c = Canvas::new((WIDTH * scale) as u32, (r.height * scale) as u32);
@@ -942,11 +854,7 @@ mod tests {
     fn the_focus_mark_steps_over_greyed_tiles_and_leaves_the_selection() {
         let mut pb = sample();
         pb.places[1].enabled = false;
-        assert_eq!(
-            pb.keyed(),
-            Some(0),
-            "nothing selected marks the first live tile"
-        );
+        assert_eq!(pb.keyed(), Some(0), "nothing selected marks the first live tile");
         pb.selected = Some(2);
         assert_eq!(pb.keyed(), Some(2), "else the selected one");
         assert_eq!(pb.step(false), Some(0), "Up skips the greyed tile");
@@ -994,9 +902,8 @@ mod tests {
     fn render_placesbar_pinned() {
         use crate::interface::Interface;
         let mut out = Canvas::new((3 * WIDTH + 20) as u32, 403);
-        for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass]
-            .into_iter()
-            .enumerate()
+        for (k, i) in
+            [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
         {
             let theme = crate::interfaces::theme_for(i);
             let text = TextRenderer::load(&theme.fonts);
@@ -1004,10 +911,7 @@ mod tests {
             let cm = p.look.controls_at_100().grown(p.text);
             let mut pb = with_pins(3);
             let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-            icon.fill_rect(
-                Rect::new(3, 5, 26, 22),
-                crate::theme::Color::rgb(0xE8, 0xC0, 0x50),
-            );
+            icon.fill_rect(Rect::new(3, 5, 26, 22), crate::theme::Color::rgb(0xE8, 0xC0, 0x50));
             for place in &mut pb.places {
                 place.icon = Some(icon.clone());
             }

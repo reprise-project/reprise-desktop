@@ -8,17 +8,11 @@ const FILE: u32 = libc::S_IFREG;
 const DIR: u32 = libc::S_IFDIR;
 
 fn others(access: Access) -> Change {
-    Change {
-        others: Some(access),
-        ..Default::default()
-    }
+    Change { others: Some(access), ..Default::default() }
 }
 
 fn both(access: Access) -> Change {
-    Change {
-        group: Some(access),
-        others: Some(access),
-    }
+    Change { group: Some(access), others: Some(access) }
 }
 
 /// With everything inside, outside of any home folder.
@@ -74,15 +68,8 @@ fn give_list(p: &Path, named: u8, mask: u8) -> bool {
     }
     let (path, name) = (at::c_path(p).unwrap(), c"system.posix_acl_access");
     // SAFETY: both names are NUL-terminated and `acl` is readable for its length.
-    let rc = unsafe {
-        libc::setxattr(
-            path.as_ptr(),
-            name.as_ptr(),
-            acl.as_ptr().cast(),
-            acl.len(),
-            0,
-        )
-    };
+    let rc =
+        unsafe { libc::setxattr(path.as_ptr(), name.as_ptr(), acl.as_ptr().cast(), acl.len(), 0) };
     if rc != 0 {
         eprintln!("SKIPPED: no ACLs ({})", io::Error::last_os_error());
     }
@@ -144,20 +131,12 @@ fn each_choice_writes_its_bits_and_no_more_than_the_owner_has() {
         assert_eq!(both(access).applied(was), left, "{was:o} {access:?}");
     }
     assert_eq!(others(Open).applied(FILE | 0o660), 0o664);
-    let group = Change {
-        group: Some(No),
-        others: None,
-    };
+    let group = Change { group: Some(No), others: None };
     assert_eq!(group.applied(FILE | 0o666), 0o606);
 }
 
 fn choices(modes: &[(u32, u32)]) -> Choices {
-    let item = |&(mode, back): &(u32, u32)| Item {
-        mode,
-        back,
-        group: 7,
-        for_new: ForNew::Umask,
-    };
+    let item = |&(mode, back): &(u32, u32)| Item { mode, back, group: 7, for_new: ForNew::Umask };
     Choices {
         items: modes.iter().map(item).collect(),
         ids: Arc::default(),
@@ -188,10 +167,7 @@ fn a_choice_shows_the_mode_with_read_only_as_the_page_has_it() {
         ),
         (
             FILE | 0o621,
-            [
-                Shown::Other("change, but not open".into()),
-                Shown::Other("run, but not open".into()),
-            ],
+            [Shown::Other("change, but not open".into()), Shown::Other("run, but not open".into())],
         ),
     ] {
         assert_eq!(choices(&[(mode, 0)]).shown(None), want, "{mode:o}");
@@ -217,10 +193,7 @@ fn a_file_of_another_person_and_a_link_keep_their_rights() {
         let rights = Rights::read(theirs).unwrap();
         let choices = rights.choices().unwrap();
         assert_eq!(choices.enabled(), [false; 2]);
-        assert_eq!(
-            choices.notes(),
-            [("Only the owner can change this.".into(), 0)]
-        );
+        assert_eq!(choices.notes(), [("Only the owner can change this.".into(), 0)]);
     }
     let (target, link) = (t.path().join("target"), t.path().join("link"));
     file(&target, 0o600);
@@ -287,10 +260,7 @@ fn a_link_among_the_items_greys_the_choices() {
         let choices = rights.choices().unwrap();
         assert_eq!(choices.enabled(), [false; 2]);
         let notes = choices.notes();
-        assert_eq!(
-            notes[0].0,
-            "A link among them has no permissions of its own."
-        );
+        assert_eq!(notes[0].0, "A link among them has no permissions of its own.");
     }
     assert_eq!(Rights::shared([link]).unwrap().choices(), None);
 }
@@ -331,10 +301,7 @@ fn hidden_items_of_the_home_folder_get_nothing_and_lose_what_everything_loses() 
     assert_eq!(done.kept, []);
     assert_eq!(modes(&hidden), [0o705, 0o604, 0o600]);
 
-    let mixed = Change {
-        group: Some(Access::Open),
-        others: Some(Access::None),
-    };
+    let mixed = Change { group: Some(Access::Open), others: Some(Access::None) };
     assert_eq!(change("data/me", mixed).kept.len(), 2);
     assert_eq!(modes(&hidden), [0o705, 0o604, 0o600]);
     assert_eq!(change("data/me", both(Access::None)).kept, []);
@@ -347,12 +314,7 @@ fn what_snaps_keep_and_what_hidden_links_of_the_home_folder_lead_to_stays_too() 
     let at = |name: &str| t.path().join("me").join(name);
     let folders = ["", "snap", "dotfiles", "dotfiles/ssh", "Work", "Work/snap"];
     folders.iter().for_each(|dir| folder(&at(dir), 0o700));
-    let stay = [
-        "snap/profile",
-        "dotfiles/ssh",
-        "dotfiles/ssh/key",
-        "dotfiles/vimrc",
-    ];
+    let stay = ["snap/profile", "dotfiles/ssh", "dotfiles/ssh/key", "dotfiles/vimrc"];
     let go = ["dotfiles/notes", "Work/snap/plan", "Work/linked"];
     for f in [&stay[..1], &stay[2..], &go[..]].concat() {
         file(&at(f), 0o600);
@@ -376,9 +338,8 @@ fn what_snaps_keep_and_what_hidden_links_of_the_home_folder_lead_to_stays_too() 
     assert_eq!(modes(&stay), [0o600, 0o700, 0o600, 0o600]);
     assert_eq!(mode(&at("snap")), 0o700);
     assert_eq!(modes(&go), [0o604; 3]);
-    let named: Vec<_> = (names(&done.kept).into_iter())
-        .filter(|(_, why)| **why != Kept::Hidden)
-        .collect();
+    let named: Vec<_> =
+        (names(&done.kept).into_iter()).filter(|(_, why)| **why != Kept::Hidden).collect();
     let want = [
         ("me/dotfiles/ssh", &Kept::LinkedAtHome),
         ("me/dotfiles/vimrc", &Kept::LinkedAtHome),
@@ -415,9 +376,8 @@ fn a_second_name_and_a_link_in_a_hidden_folder_open_nothing_hidden() {
     let done = change("", others(Access::Open));
     assert_eq!(modes(), [0o600, 0o600, 0o600, 0o604, 0o604]);
     assert_eq!(mode(&at("dot/nvim")), 0o700);
-    let named: Vec<_> = (names(&done.kept).into_iter())
-        .filter(|(_, why)| **why != Kept::Hidden)
-        .collect();
+    let named: Vec<_> =
+        (names(&done.kept).into_iter()).filter(|(_, why)| **why != Kept::Hidden).collect();
     let want = [
         ("me/Docs/token", &Kept::LinkedMaybeHidden),
         ("me/backup/key", &Kept::LinkedMaybeHidden),
@@ -436,17 +396,10 @@ fn a_second_name_and_a_link_in_a_hidden_folder_open_nothing_hidden() {
 
     // One folder of several chosen, then by itself.
     let mut picked = pick(&at("Docs"), others(Access::Open));
-    picked.items = Arc::new(
-        [at("Docs"), at("backup")]
-            .map(|f| id_of(&f).unwrap())
-            .into(),
-    );
+    picked.items = Arc::new([at("Docs"), at("backup")].map(|f| id_of(&f).unwrap()).into());
     let picked = picked.at_home(&at(""));
     let done = super::allow_inside(&at("Docs"), &picked, true, &Meter::default()).unwrap();
-    assert_eq!(
-        names(&done.kept),
-        [("Docs/token", &Kept::LinkedMaybeHidden)]
-    );
+    assert_eq!(names(&done.kept), [("Docs/token", &Kept::LinkedMaybeHidden)]);
     assert_eq!(mode(&at(".token")), 0o600);
     assert_eq!(change("Docs", others(Access::Open)).kept, []);
     assert_eq!(modes(), [0o600, 0o604, 0o600, 0o604, 0o604]);
@@ -482,10 +435,7 @@ fn a_hidden_link_into_a_dead_mount_is_passed_over() {
 
 #[test]
 fn the_home_folders_page_says_what_becomes_of_its_hidden_items() {
-    let home = Choices {
-        home: true,
-        ..choices(&[(DIR | 0o700, 0)])
-    };
+    let home = Choices { home: true, ..choices(&[(DIR | 0o700, 0)]) };
     let stay = "Hidden items directly in your home folder get no new rights; only those in other folders do.";
     let open = "Others can then open Documents, Pictures and hidden items too, if only this folder kept them closed.";
     let new = "With the box ticked, what is made later in the folders inside gets the same rights.";
@@ -493,10 +443,7 @@ fn the_home_folders_page_says_what_becomes_of_its_hidden_items() {
     for change in closing {
         assert_eq!(home.home(change), Some(vec![stay.into()]));
     }
-    let group = Change {
-        group: Some(Access::Change),
-        others: Some(Access::None),
-    };
+    let group = Change { group: Some(Access::Change), others: Some(Access::None) };
     for change in [others(Access::Open), group] {
         // The umask would not give the group's.
         let also = (change == group).then_some(new);
@@ -508,20 +455,15 @@ fn the_home_folders_page_says_what_becomes_of_its_hidden_items() {
         assert_eq!(one.with(&home).home(change), want);
     }
     assert!(!home.home_may_pass());
-    let strict = Choices {
-        umask: 0o077,
-        ..home.clone()
-    };
+    let strict = Choices { umask: 0o077, ..home.clone() };
     assert!(strict.home_may_pass());
     let want = [stay, open, new].map(String::from).to_vec();
     assert_eq!(strict.home(others(Access::Open)), Some(want));
     assert_eq!(strict.home(Change::default()), Some(vec![stay.into()]));
     assert_eq!(home.offered(), [Access::None, Access::Open]);
     assert_eq!(choices(&[(DIR | 0o700, 0)]).offered(), Access::ALL);
-    let given = [(DIR | 0o707, 0), (DIR | 0o555, 0o020)].map(|one| Choices {
-        home: true,
-        ..choices(&[one])
-    });
+    let given = [(DIR | 0o707, 0), (DIR | 0o555, 0o020)]
+        .map(|one| Choices { home: true, ..choices(&[one]) });
     assert!(given.iter().all(|c| c.offered() == Access::ALL), "as it is");
     assert_eq!(home.beside_a_link().home(group), None);
 }
@@ -539,10 +481,7 @@ fn an_item_that_took_the_name_since_the_page_read_it_is_left_alone() {
     another(super::allow(&at("plan"), &picked).unwrap_err());
     let moves = AttrMoves {
         read_only: Some(true),
-        allow: Some(Picked {
-            inside: false,
-            ..picked.clone()
-        }),
+        allow: Some(Picked { inside: false, ..picked.clone() }),
         ..Default::default()
     };
     let w = crate::props::write_set(vec![at("plan")], moves, None, false);
@@ -572,10 +511,7 @@ fn clearing_read_only_gives_nothing_back_that_a_choice_took() {
         eprintln!("SKIPPED: {} takes no user xattrs ({e})", t.path().display());
         return;
     }
-    let group = |access| Change {
-        group: Some(access),
-        others: None,
-    };
+    let group = |access| Change { group: Some(access), others: None };
     let f = t.path().join("top/plan");
     folder(&t.path().join("top"), 0o755);
     for (was, changes, after) in [
@@ -664,10 +600,7 @@ fn a_deep_tree_changes_to_the_bottom_and_back_to_the_top() {
     let bytes: u64 = items.iter().map(crate::undo::moded_bytes).sum();
     assert_eq!(room.taken.load(Ordering::Relaxed), bytes);
     assert!(room.is_enough());
-    let less = Room {
-        most: bytes - 1,
-        ..room
-    };
+    let less = Room { most: bytes - 1, ..room };
     assert!(!less.is_enough());
     undone(&done.undo.unwrap());
     assert!(all(0o700, 0o600));
@@ -765,9 +698,7 @@ fn a_cancel_leaves_the_rest_and_its_undo_covers_what_was_written() {
     folder(&top, 0o755);
     file(&top.join("a"), 0o644);
     let meter = Meter::default();
-    meter
-        .cancel
-        .store(true, std::sync::atomic::Ordering::Relaxed);
+    meter.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
     let done = allow_inside(&top, both(Access::None), &meter).unwrap();
     assert_eq!((mode(&top), mode(&top.join("a"))), (0o700, 0o644));
     undone(&done.undo.unwrap());
@@ -793,11 +724,7 @@ fn an_undo_leaves_another_item_that_took_the_name_and_goes_through_no_link() {
     let [told] = &out.unmerged[..] else {
         panic!("{:?}", out.unmerged);
     };
-    assert!(
-        told.contains("top/c: It is no longer there"),
-        "{}",
-        told.text
-    );
+    assert!(told.contains("top/c: It is no longer there"), "{}", told.text);
     assert_eq!(mode(&at("top")), 0o700);
     assert_eq!(mode(&at("moved/a")), 0o604);
     assert_eq!((mode(&at("b")), mode(&at("top/b"))), (0o604, 0o604));
@@ -855,11 +782,7 @@ fn the_innermost_closed_folder_above_is_named_and_an_open_one_is_not() {
     let each = [named("open", Out::Group), named("home", Out::Others)];
     assert_eq!(closed(gid), each);
     let own = [named("home", Out::AllButItsGroup)];
-    assert_eq!(
-        closed(gid + 1),
-        own,
-        "the group comes in as everyone else, where that is open"
-    );
+    assert_eq!(closed(gid + 1), own, "the group comes in as everyone else, where that is open");
     chmod(t.path(), 0o700);
     assert_eq!(closed(gid + 1), [named(&top, Out::Both)]);
     chmod(t.path(), 0o755);
@@ -896,28 +819,10 @@ fn only_what_the_umask_would_not_give_is_passed_on() {
         (change(None, Some(Edit)), 0o555, None, 0o022, None),
         (change(None, Some(Open)), 0o755, passed(5, 7), 0o022, None),
         (change(None, Some(No)), 0o750, passed(5, 7), 0o022, None),
-        (
-            change(None, Some(No)),
-            0o770,
-            passed(7, 7),
-            0o022,
-            passed(7, 0),
-        ),
+        (change(None, Some(No)), 0o770, passed(7, 7), 0o022, passed(7, 0)),
         // New items closed to everyone else by hand stay so.
-        (
-            change(Some(Edit), None),
-            0o775,
-            passed(5, 0),
-            0o022,
-            passed(7, 0),
-        ),
-        (
-            change(Some(Open), None),
-            0o755,
-            passed(5, 0),
-            0o022,
-            passed(5, 0),
-        ),
+        (change(Some(Edit), None), 0o775, passed(5, 0), 0o022, passed(7, 0)),
+        (change(Some(Open), None), 0o755, passed(5, 0), 0o022, passed(5, 0)),
     ] {
         let got = picked.passes(DIR | mode, now, umask);
         assert_eq!(got, want, "{picked:?} {mode:o} {now:?} {umask:o}");
@@ -963,11 +868,7 @@ fn what_is_made_in_a_folder_gets_its_choice_until_that_is_taken_back() {
         ForNew::read(&at(to))
     };
     folder(&at("copy"), 0o755);
-    assert_eq!(
-        copied("copy"),
-        ForNew::Umask,
-        "the choice was made for the folder"
-    );
+    assert_eq!(copied("copy"), ForNew::Umask, "the choice was made for the folder");
 
     allow(&at("flat"), others(Access::Open)).unwrap();
     assert_eq!(ForNew::read(&at("flat")), ForNew::Umask);
@@ -1022,13 +923,7 @@ fn everything_inside_passes_the_choice_on_and_undo_and_redo_carry_it() {
     assert_eq!(names(&done.kept), [("top/own", &Kept::OwnRulesForNew)]);
     assert_eq!(mode(&at("top/own")), 0o707, "the choice itself goes to it");
     let all = ["top", "top/in"].map(of);
-    assert_eq!(
-        all,
-        [ForNew::Passed(Passed {
-            group: 5,
-            others: 7
-        }); 2]
-    );
+    assert_eq!(all, [ForNew::Passed(Passed { group: 5, others: 7 }); 2]);
 
     let redo = undone(&done.undo.expect("an Undo"));
     assert_eq!(["top", "top/in"].map(of), [ForNew::Umask; 2]);
@@ -1071,18 +966,12 @@ fn the_page_says_what_becomes_of_new_items() {
         one
     };
     let says = |c: &Choices, change: Change| c.new_items(change, None);
-    let ours = ForNew::Passed(Passed {
-        group: 5,
-        others: 7,
-    });
+    let ours = ForNew::Passed(Passed { group: 5, others: 7 });
     let (pass, end) = (tr!("rights-new-passed"), tr!("rights-new-end"));
     let (drive, own) = (tr!("rights-new-drive"), tr!("rights-new-own-rules"));
     let (more, not_yet) = (tr!("rights-new-more"), tr!("rights-new-not-yet"));
     let nothing = Change::default();
-    let group = |access| Change {
-        group: Some(access),
-        ..Default::default()
-    };
+    let group = |access| Change { group: Some(access), ..Default::default() };
     for (mode, for_new, change, want) in [
         (0o755, ForNew::Umask, nothing, String::new()),
         (0o755, ForNew::Umask, others(Access::Open), String::new()),
@@ -1099,38 +988,18 @@ fn the_page_says_what_becomes_of_new_items() {
         (0o755, ours, group(Access::Open), more),
         (0o755, ours, others(Access::Open), tr!("rights-new-end")),
         // The group changes the folder, and nobody picked that for new items.
-        (
-            0o775,
-            ForNew::Umask,
-            others(Access::Change),
-            not_yet.clone(),
-        ),
+        (0o775, ForNew::Umask, others(Access::Change), not_yet.clone()),
         (0o777, ours, nothing, not_yet),
         (0o777, ours, group(Access::Change), tr!("rights-new-passed")),
         // The folder keeps everyone else out.
-        (
-            0o750,
-            ForNew::Umask,
-            group(Access::Change),
-            tr!("rights-new-passed"),
-        ),
+        (0o750, ForNew::Umask, group(Access::Change), tr!("rights-new-passed")),
     ] {
         let page = of(mode, for_new);
-        assert_eq!(
-            says(&page, change),
-            Some(want),
-            "{mode:o} {for_new:?} {change:?}"
-        );
+        assert_eq!(says(&page, change), Some(want), "{mode:o} {for_new:?} {change:?}");
     }
-    let home = Choices {
-        home: true,
-        ..of(0o700, ForNew::Umask)
-    };
+    let home = Choices { home: true, ..of(0o700, ForNew::Umask) };
     assert_eq!(says(&home, others(Access::Open)), None);
-    assert_eq!(
-        says(&choices(&[(FILE | 0o644, 0)]), others(Access::Change)),
-        None
-    );
+    assert_eq!(says(&choices(&[(FILE | 0o644, 0)]), others(Access::Change)), None);
 
     let open = of(0o757, ForNew::Umask);
     assert!(open.renews(1, Access::Change), "picked again, it passes on");
@@ -1161,9 +1030,5 @@ fn a_copy_of_a_folder_keeps_what_closes_new_items_and_not_what_opens_them() {
         assert_eq!(copy, want.map(Passed::bytes), "{from:?} {umask:o}");
     }
     let own = [2u32.to_le_bytes().to_vec(), vec![0; 8]].concat();
-    assert_eq!(
-        passing::for_a_copy(own.clone(), 0o022),
-        Some(own),
-        "not a choice's"
-    );
+    assert_eq!(passing::for_a_copy(own.clone(), 0o022), Some(own), "not a choice's");
 }

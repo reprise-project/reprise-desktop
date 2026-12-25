@@ -206,12 +206,7 @@ fn variant(var: &str, seed: u32) -> Tarn {
 fn draw(w: usize, h: usize, p: &Tarn, seed: u32) -> Img {
     let mut img = Img::new(w, h);
     let hf = h as f32;
-    let uv = |x: usize, y: usize| {
-        (
-            (x as f32 + 0.5 - w as f32 * 0.5) / hf,
-            (y as f32 + 0.5) / hf,
-        )
-    };
+    let uv = |x: usize, y: usize| ((x as f32 + 0.5 - w as f32 * 0.5) / hf, (y as f32 + 0.5) / hf);
     let px = 1.0 / hf;
     let v0 = 0.585f32;
     let y0 = v0 * hf;
@@ -248,12 +243,7 @@ fn draw(w: usize, h: usize, p: &Tarn, seed: u32) -> Img {
     let light = if sun_u > peak_u { 1.0 } else { -1.0 };
     let wisps = Field::new(w, h, (hf / 270.0).max(2.0), |x, y| {
         let (u, v) = ((x - w as f32 * 0.5) / hf, y / hf);
-        let n = fbm(
-            u * 1.8 + fbm(u * 0.8, v * 5.0, 2, seed + 231) * 0.6,
-            v * 30.0,
-            4,
-            seed + 230,
-        );
+        let n = fbm(u * 1.8 + fbm(u * 0.8, v * 5.0, 2, seed + 231) * 0.6, v * 30.0, 4, seed + 230);
         smooth(-0.05, 0.5, n)
     });
     let snow_line = |u: f32| v0 - 0.15 + 0.02 * fbm(u * 6.0, 0.0, 3, seed + 240);
@@ -263,12 +253,7 @@ fn draw(w: usize, h: usize, p: &Tarn, seed: u32) -> Img {
         let (du, dv) = (u - peak_u, v - pv + 0.04);
         let a = du.atan2(dv);
         let r = (du * du + dv * dv).sqrt();
-        ridged(
-            a * 6.0 + 0.6 * fbm(r * 6.0, a, 2, seed + 243),
-            r * 4.0,
-            4,
-            seed + 241,
-        )
+        ridged(a * 6.0 + 0.6 * fbm(r * 6.0, a, 2, seed + 243), r * 4.0, 4, seed + 241)
     };
     let fstep = (hf / 540.0).max(2.0);
     let rows = (y0 as usize + 4).min(h);
@@ -278,12 +263,8 @@ fn draw(w: usize, h: usize, p: &Tarn, seed: u32) -> Img {
         // Raw slope: a thresholded field would interpolate into steps.
         (face(u + e, v) - face(u - e, v)) * light
     });
-    let relief = Field::new(w, rows, fstep, |x, y| {
-        face((x - w as f32 * 0.5) / hf, y / hf)
-    });
-    let hz_col: Vec<C> = (0..w)
-        .map(|x| p.sky.base(img.uv(x, 0).0, p.sky.hor_v * 0.97))
-        .collect();
+    let relief = Field::new(w, rows, fstep, |x, y| face((x - w as f32 * 0.5) / hf, y / hf));
+    let hz_col: Vec<C> = (0..w).map(|x| p.sky.base(img.uv(x, 0).0, p.sky.hor_v * 0.97)).collect();
     let ymax = (y0.ceil() as usize + 1).min(h);
     par_rows(&mut img.px[..ymax * w], w, |y, row| {
         for x in 0..w {
@@ -322,18 +303,10 @@ fn draw(w: usize, h: usize, p: &Tarn, seed: u32) -> Img {
     let calm_f = Field::new(w, h, (hf / 270.0).max(2.0), |x, y| {
         let (u, v) = ((x - w as f32 * 0.5) / hf, y / hf);
         let wv = (v - v0).max(0.002);
-        smooth(
-            0.2,
-            0.6,
-            fbm(u / wv * 0.06, 0.22 / wv, 3, seed + 250) * 0.5 + 0.5,
-        )
+        smooth(0.2, 0.6, fbm(u / wv * 0.06, 0.22 / wv, 3, seed + 250) * 0.5 + 0.5)
     });
     let (top, bottom) = img.px.split_at_mut(ymax * w);
-    let above = Img {
-        w,
-        h,
-        px: top.to_vec(),
-    };
+    let above = Img { w, h, px: top.to_vec() };
     par_rows(bottom, w, |k, row| {
         let y = ymax + k;
         for (x, out) in row.iter_mut().enumerate() {

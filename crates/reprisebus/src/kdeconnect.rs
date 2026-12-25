@@ -45,10 +45,8 @@ fn device_path(id: &str) -> String {
 }
 
 async fn get_all(conn: &Connection, path: &str, iface: &str) -> Option<Props> {
-    let reply = conn
-        .call_method(Some(NAME), path, Some(PROPERTIES), "GetAll", &(iface,))
-        .await
-        .ok()?;
+    let reply =
+        conn.call_method(Some(NAME), path, Some(PROPERTIES), "GetAll", &(iface,)).await.ok()?;
     reply.body().deserialize().ok()
 }
 
@@ -70,20 +68,12 @@ async fn device(conn: &Connection, id: String) -> Option<Device> {
         return None;
     }
     let plugins: Vec<String> = conn
-        .call_method(
-            Some(NAME),
-            path.as_str(),
-            Some(DEVICE),
-            "loadedPlugins",
-            &(),
-        )
+        .call_method(Some(NAME), path.as_str(), Some(DEVICE), "loadedPlugins", &())
         .await
         .and_then(|m| m.body().deserialize())
         .unwrap_or_default();
     let battery = match plugins.iter().any(|p| p == "kdeconnect_battery") {
-        true => get_all(conn, &format!("{path}/battery"), BATTERY)
-            .await
-            .and_then(|p| battery(&p)),
+        true => get_all(conn, &format!("{path}/battery"), BATTERY).await.and_then(|p| battery(&p)),
         false => None,
     };
     Some(Device {
@@ -101,13 +91,7 @@ pub async fn read(conn: &Connection) -> Option<Vec<Device>> {
     crate::name_owner(conn, NAME).await?;
     // `devices` is overloaded; (onlyReachable, onlyPaired) picks the two-flag one.
     let ids: Vec<String> = match conn
-        .call_method(
-            Some(NAME),
-            DAEMON_PATH,
-            Some(DAEMON),
-            "devices",
-            &(true, true),
-        )
+        .call_method(Some(NAME), DAEMON_PATH, Some(DAEMON), "devices", &(true, true))
         .await
         .and_then(|m| m.body().deserialize())
     {
@@ -142,12 +126,12 @@ fn rules() -> Vec<OwnedMatchRule> {
 /// Hands `on` the devices at once and after each change, kdeconnectd's start and exit included, on
 /// its own thread.
 pub fn follow(on: impl FnMut(Option<Vec<Device>>) + Send + 'static) {
-    let spawned = std::thread::Builder::new()
-        .name("reprise-kdeconnect".into())
-        .spawn(move || match crate::session() {
+    let spawned = std::thread::Builder::new().name("reprise-kdeconnect".into()).spawn(move || {
+        match crate::session() {
             Ok(conn) => follow_on(&conn, on),
             Err(e) => log::info!("kdeconnect: no session bus ({e})"),
-        });
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("kdeconnect: cannot start its thread: {e}");
     }
@@ -183,23 +167,13 @@ pub fn follow_on(conn: &Connection, mut on: impl FnMut(Option<Vec<Device>>)) {
 /// Rings device `id`, loud even when it is on silent.
 pub async fn ring(conn: &Connection, id: &str) -> zbus::Result<()> {
     let path = format!("{}/findmyphone", device_path(id));
-    conn.call_method(Some(NAME), path.as_str(), Some(FIND), "ring", &())
-        .await
-        .map(drop)
+    conn.call_method(Some(NAME), path.as_str(), Some(FIND), "ring", &()).await.map(drop)
 }
 
 /// `urls` are file URIs.
 pub async fn share(conn: &Connection, id: &str, urls: &[String]) -> zbus::Result<()> {
     let path = format!("{}/share", device_path(id));
-    conn.call_method(
-        Some(NAME),
-        path.as_str(),
-        Some(SHARE),
-        "shareUrls",
-        &(urls,),
-    )
-    .await
-    .map(drop)
+    conn.call_method(Some(NAME), path.as_str(), Some(SHARE), "shareUrls", &(urls,)).await.map(drop)
 }
 
 #[cfg(test)]
@@ -234,10 +208,7 @@ mod tests {
             only_paired: bool,
             #[zbus(signal_emitter)] e: SignalEmitter<'_>,
         ) -> Vec<String> {
-            assert!(
-                only_reachable && only_paired,
-                "asks for reachable paired ones"
-            );
+            assert!(only_reachable && only_paired, "asks for reachable paired ones");
             for _ in 0..self.burst.swap(0, Ordering::SeqCst) {
                 Self::device_list_changed(&e).await.unwrap();
             }
@@ -319,20 +290,10 @@ mod tests {
         }
     }
 
-    const ALL: [&str; 3] = [
-        "kdeconnect_battery",
-        "kdeconnect_findmyphone",
-        "kdeconnect_share",
-    ];
+    const ALL: [&str; 3] = ["kdeconnect_battery", "kdeconnect_findmyphone", "kdeconnect_share"];
 
     /// Id, name, reachable, loaded plugins and battery.
-    type Fake<'a> = (
-        &'a str,
-        &'a str,
-        bool,
-        &'a [&'static str],
-        Option<(i32, bool)>,
-    );
+    type Fake<'a> = (&'a str, &'a str, bool, &'a [&'static str], Option<(i32, bool)>);
 
     fn daemon(address: &str, devices: &[Fake<'_>], calls: &Calls) -> Connection {
         let c = connect(address);
@@ -386,21 +347,13 @@ mod tests {
             id: "p1".into(),
             name: "Pixel".into(),
             kind: "smartphone".into(),
-            battery: Some(Battery {
-                charge: 80,
-                charging: true,
-            }),
+            battery: Some(Battery { charge: 80, charging: true }),
             ring: true,
             share: true,
         };
         assert_eq!(devices[0], pixel);
         assert_eq!(
-            (
-                devices[1].name.as_str(),
-                devices[1].battery,
-                devices[1].ring,
-                devices[1].share
-            ),
+            (devices[1].name.as_str(), devices[1].battery, devices[1].ring, devices[1].share),
             ("Tab", None, false, true),
             "no battery plugin, no find-my-phone"
         );
@@ -418,10 +371,7 @@ mod tests {
         let _d = daemon(&bus.1, &[("p1", "Pixel", true, &ALL, None)], &calls);
         let me = connect(&bus.1);
         crate::wait(ring(&me, "p1")).unwrap();
-        let urls = [
-            "file:///home/u/a.jpg".to_string(),
-            "file:///home/u/b%20c.txt".to_string(),
-        ];
+        let urls = ["file:///home/u/a.jpg".to_string(), "file:///home/u/b%20c.txt".to_string()];
         crate::wait(share(&me, "p1", &urls)).unwrap();
         assert_eq!(
             *calls.lock().unwrap(),
@@ -446,15 +396,11 @@ mod tests {
 
         crate::wait(async {
             let server = d.object_server();
-            let device = server
-                .interface::<_, FakeDevice>(device_path("p1").as_str())
-                .await
-                .unwrap();
+            let device =
+                server.interface::<_, FakeDevice>(device_path("p1").as_str()).await.unwrap();
             device.get_mut().await.name = "Renamed".into();
             let daemon = server.interface::<_, Daemon>(DAEMON_PATH).await.unwrap();
-            Daemon::device_list_changed(daemon.signal_emitter())
-                .await
-                .unwrap();
+            Daemon::device_list_changed(daemon.signal_emitter()).await.unwrap();
         });
         let renamed = next().expect("still up");
         assert_eq!(renamed[0].name, "Renamed", "a signal reads the list again");
@@ -478,16 +424,12 @@ mod tests {
 
         crate::wait(async {
             let server = d.object_server();
-            let device = server
-                .interface::<_, FakeDevice>(device_path("p1").as_str())
-                .await
-                .unwrap();
+            let device =
+                server.interface::<_, FakeDevice>(device_path("p1").as_str()).await.unwrap();
             device.get_mut().await.name = "Renamed".into();
             let daemon = server.interface::<_, Daemon>(DAEMON_PATH).await.unwrap();
             daemon.get().await.burst.store(100, Ordering::SeqCst);
-            Daemon::device_list_changed(daemon.signal_emitter())
-                .await
-                .unwrap();
+            Daemon::device_list_changed(daemon.signal_emitter()).await.unwrap();
         });
         let renamed = rx
             .recv_timeout(Duration::from_secs(2))

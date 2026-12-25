@@ -82,18 +82,12 @@ impl KConfig {
         (self.groups.iter().rev())
             .filter(|(g, _)| g.iter().map(String::as_str).eq(group.iter().copied()))
             .find_map(|(_, entries)| {
-                entries
-                    .iter()
-                    .rev()
-                    .find(|(k, _)| k == key)
-                    .map(|(_, v)| v.as_str())
+                entries.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
             })
     }
 
     fn groups(&self) -> impl Iterator<Item = (&[String], &[(String, String)])> {
-        self.groups
-            .iter()
-            .map(|(g, e)| (g.as_slice(), e.as_slice()))
+        self.groups.iter().map(|(g, e)| (g.as_slice(), e.as_slice()))
     }
 }
 
@@ -167,9 +161,7 @@ fn wallpaper(applets: &KConfig, dark: bool) -> Option<Setting> {
         None => image,
     };
     let path = match Path::new(&path).is_dir() {
-        true => package_picture(Path::new(&path), dark)?
-            .to_string_lossy()
-            .into_owned(),
+        true => package_picture(Path::new(&path), dark)?.to_string_lossy().into_owned(),
         false => path,
     };
     // Plasma's FillMode: 0 stretched, 1 scaled, 2 scaled and cropped (its default), 3 to 5
@@ -200,9 +192,7 @@ fn launchers(applets: &KConfig) -> Vec<Launcher> {
         {
             return None;
         }
-        applets
-            .get(&[c, id, a, aid, conf, general], "launchers")
-            .filter(|l| !l.is_empty())
+        applets.get(&[c, id, a, aid, conf, general], "launchers").filter(|l| !l.is_empty())
     });
     let Some(list) = list else {
         return Vec::new();
@@ -292,10 +282,7 @@ pub(super) fn settings(config: &Path, home: &str) -> Vec<Setting> {
     if flag(xkb.get(&["Layout"], "Use")) == Some(true) {
         if let Some(l) = xkb.get(&["Layout"], "LayoutList").filter(|l| !l.is_empty()) {
             let variant = xkb.get(&["Layout"], "VariantList").unwrap_or("");
-            out.push(Setting::Layouts {
-                layout: l.to_string(),
-                variant: variant.to_string(),
-            });
+            out.push(Setting::Layouts { layout: l.to_string(), variant: variant.to_string() });
         }
         if let Some(m) = xkb.get(&["Layout"], "Model").filter(|m| !m.is_empty()) {
             out.push(Setting::KbModel(m.to_string()));
@@ -311,11 +298,7 @@ pub(super) fn settings(config: &Path, home: &str) -> Vec<Setting> {
         out.push(Setting::KbOptions(opts.to_string()));
     }
     if input.get(&["Keyboard"], "KeyRepeat") == Some("nothing") {
-        out.push(other(
-            &tr!("import-key-repeat"),
-            &tr!("import-off"),
-            super::no_setting(),
-        ));
+        out.push(other(&tr!("import-key-repeat"), &tr!("import-off"), super::no_setting()));
     }
     if let Some(r) = num(input.get(&["Keyboard"], "RepeatRate")) {
         out.push(Setting::RepeatRate(r.round() as i64));
@@ -325,12 +308,7 @@ pub(super) fn settings(config: &Path, home: &str) -> Vec<Setting> {
     }
 
     for (dev, entries) in devices(&input) {
-        let get = |key: &str| {
-            entries
-                .iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v.as_str())
-        };
+        let get = |key: &str| entries.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
         if let Some(v) = num(get("PointerAcceleration")) {
             out.push(Setting::Speed(dev, super::tenths(v)));
         }

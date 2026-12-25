@@ -11,10 +11,8 @@ use zbus::{DeserializeDict, ObjectPath, OwnedVariant, Type};
 
 /// Remembered Allows: the app id maps to `yes` and the devices allowed (see [`grant`]). Reprise's
 /// own entry: xdg-desktop-portal's `usb` table takes a single word per app.
-const STORE: crate::permit::Store = crate::permit::Store {
-    table: "usb-devices",
-    id: "usb-devices",
-};
+const STORE: crate::permit::Store =
+    crate::permit::Store { table: "usb-devices", id: "usb-devices" };
 
 const MAX_DEVICES: usize = 64;
 
@@ -92,9 +90,7 @@ impl Usb {
     ) -> zbus::fdo::Result<(u32, crate::Results)> {
         let asker = self.frontend.check(&hdr).await?;
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let granted = self
-            .acquire(&request, &handle, parent_window, app_id, devices)
-            .await;
+        let granted = self.acquire(&request, &handle, parent_window, app_id, devices).await;
         request.end().await;
         let code = match &granted {
             Ok(_) => crate::RESPONSE_OK,
@@ -115,10 +111,7 @@ impl Usb {
         devices: Vec<(String, Info, Access)>,
     ) -> Result<Vec<Device>, u32> {
         if devices.is_empty() || devices.len() > MAX_DEVICES {
-            log::info!(
-                "AcquireDevices for {app_id:?}: refused {} devices",
-                devices.len()
-            );
+            log::info!("AcquireDevices for {app_id:?}: refused {} devices", devices.len());
             return Err(crate::RESPONSE_OTHER);
         }
         let devices: Vec<Device> = devices.into_iter().map(device).collect();
@@ -132,9 +125,7 @@ impl Usb {
                 })
                 .await
             }
-            None => Consent::Ask {
-                offer_remember: false,
-            },
+            None => Consent::Ask { offer_remember: false },
         };
         let allowed = match consent {
             Consent::Remembered => Some(true),
@@ -257,12 +248,7 @@ fn device((id, info, access): (String, Info, Access)) -> Device {
     let key = ids
         .filter(|_| serial.chars().count() <= SERIAL_CHARS)
         .map(|(v, p)| format!("usb:{v}/{p}/{serial}"));
-    Device {
-        id,
-        line,
-        key,
-        writable,
-    }
+    Device { id, line, key, writable }
 }
 
 /// `s` cut to `chars` characters, ending in "..." when cut.
@@ -280,14 +266,8 @@ fn unescape(s: &str) -> String {
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
     while i < b.len() {
-        let hex = b
-            .get(i + 2..i + 4)
-            .and_then(|h| std::str::from_utf8(h).ok());
-        match (
-            b[i],
-            b.get(i + 1),
-            hex.and_then(|h| u8::from_str_radix(h, 16).ok()),
-        ) {
+        let hex = b.get(i + 2..i + 4).and_then(|h| std::str::from_utf8(h).ok());
+        match (b[i], b.get(i + 1), hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
             (b'\\', Some(b'x'), Some(byte)) => {
                 out.push(byte);
                 i += 4;
@@ -311,15 +291,11 @@ mod tests {
         let map = (pairs.iter())
             .map(|(k, v)| (k.to_string(), OwnedVariant::from(zbus::Str::from(*v))))
             .collect();
-        Info {
-            properties: Some(map),
-        }
+        Info { properties: Some(map) }
     }
 
     fn asked(pairs: &[(&str, &str)], writable: bool) -> Device {
-        let access = Access {
-            writable: Some(writable),
-        };
+        let access = Access { writable: Some(writable) };
         device(("dev1".into(), props(pairs), access))
     }
 
@@ -335,10 +311,7 @@ mod tests {
     fn a_device_is_listed_by_its_database_name_and_numbers() {
         let d = asked(&STICK, true);
         assert_eq!(d.line, "SanDisk Corp. Cruzer Blade (0781:5567)");
-        assert_eq!(
-            d.key.as_deref(),
-            Some("usb:0781/5567/SanDisk_Cruzer_Blade_4C53")
-        );
+        assert_eq!(d.key.as_deref(), Some("usb:0781/5567/SanDisk_Cruzer_Blade_4C53"));
     }
 
     #[test]
@@ -408,9 +381,7 @@ mod tests {
             let need: Vec<&str> = need.iter().map(String::as_str).collect();
             consent(app, &need, stored(kept))
         };
-        let ask = Consent::Ask {
-            offer_remember: true,
-        };
+        let ask = Consent::Ask { offer_remember: true };
         assert_eq!(check(&read, &write), Consent::Remembered);
         assert_eq!(check(&write, &write), Consent::Remembered);
         assert_eq!(check(&write, &read), ask, "a read Allow grants no write");
@@ -432,11 +403,7 @@ mod tests {
 
     static ASKED: std::sync::Mutex<Option<Asked>> = std::sync::Mutex::new(None);
 
-    type Wire = (
-        String,
-        HashMap<String, OwnedVariant>,
-        HashMap<String, OwnedVariant>,
-    );
+    type Wire = (String, HashMap<String, OwnedVariant>, HashMap<String, OwnedVariant>);
 
     fn wire(id: &str, writable: Option<bool>) -> Wire {
         let access = writable
@@ -485,13 +452,9 @@ mod tests {
             return None;
         };
         zbus::block_on(async {
-            let (client, portal) = crate::tests::portal_with(&bus, |frontend| Usb {
-                frontend,
-                link,
-                ask,
-                stored,
-            })
-            .await;
+            let (client, portal) =
+                crate::tests::portal_with(&bus, |frontend| Usb { frontend, link, ask, stored })
+                    .await;
             let sender = client.unique_name().unwrap().trim_start_matches(':');
             let handle = format!("{}{}/usb0", crate::REQUEST_PREFIX, sender.replace('.', "_"));
             let handle = handle.as_str();
@@ -547,9 +510,7 @@ mod tests {
 
     #[test]
     fn a_call_for_no_device_or_too_many_is_refused_without_a_prompt() {
-        let too_many = (0..=MAX_DEVICES)
-            .map(|i| wire(&format!("d{i}"), None))
-            .collect();
+        let too_many = (0..=MAX_DEVICES).map(|i| wire(&format!("d{i}"), None)).collect();
         for devices in [Vec::new(), too_many] {
             let Some((code, replied)) = acquire(|_, _| panic!("prompted"), devices) else {
                 return;
@@ -568,13 +529,9 @@ mod tests {
         let link = link_on(ours);
         let devices = vec![wire("dev1", Some(false))];
         let prompted = |_: Asked, _: &AtomicBool| panic!("prompted");
-        let Some(replied) = acquire_with(
-            prompted,
-            the_stick_stored,
-            Some(link.clone()),
-            "x11:3a00007",
-            devices,
-        ) else {
+        let Some(replied) =
+            acquire_with(prompted, the_stick_stored, Some(link.clone()), "x11:3a00007", devices)
+        else {
             return;
         };
         assert_eq!(replied, (crate::RESPONSE_OK, vec![("dev1".into(), false)]));

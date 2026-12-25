@@ -121,12 +121,7 @@ impl StreakRow {
         let uniforms = [
             Uniform::new(
                 "cap",
-                [
-                    -shown.loc.x as f32,
-                    -shown.loc.y as f32,
-                    size.w as f32,
-                    size.h as f32,
-                ],
+                [-shown.loc.x as f32, -shown.loc.y as f32, size.w as f32, size.h as f32],
             ),
             Uniform::new("size", [shown.size.w as f32, shown.size.h as f32]),
             Uniform::new("radii", radii),
@@ -155,10 +150,7 @@ pub struct Shape {
 
 impl Shape {
     pub fn rect(rect: Rectangle<i32, Physical>) -> Shape {
-        Shape {
-            rect,
-            radii: [0.0; 4],
-        }
+        Shape { rect, radii: [0.0; 4] }
     }
 }
 
@@ -237,11 +229,8 @@ impl Glass {
             return None;
         }
         let material = f.settings.material;
-        let lenses: Vec<Option<Lens>> = f
-            .shapes
-            .iter()
-            .map(|s| Lens::new(material, s.rect, f.output, f.scale))
-            .collect();
+        let lenses: Vec<Option<Lens>> =
+            f.shapes.iter().map(|s| Lens::new(material, s.rect, f.output, f.scale)).collect();
         let bend = lenses.iter().flatten().map(Lens::reach).max().unwrap_or(0);
         let plan = Plan::new(f.settings.blur, material, f.quality, f.scale);
         let keep = match (f.source, f.holes.first()) {
@@ -377,10 +366,7 @@ fn shrink(r: Rectangle<i32, Physical>, k: i32) -> Rectangle<i32, Physical> {
 fn shrink_in(r: Rectangle<i32, Physical>, k: i32) -> Rectangle<i32, Physical> {
     let x0 = (r.loc.x + k - 1).div_euclid(k);
     let y0 = (r.loc.y + k - 1).div_euclid(k);
-    let (x1, y1) = (
-        (r.loc.x + r.size.w).div_euclid(k),
-        (r.loc.y + r.size.h).div_euclid(k),
-    );
+    let (x1, y1) = ((r.loc.x + r.size.w).div_euclid(k), (r.loc.y + r.size.h).div_euclid(k));
     Rectangle::new((x0, y0).into(), ((x1 - x0).max(0), (y1 - y0).max(0)).into())
 }
 
@@ -416,15 +402,7 @@ fn key(
     }
     lift.colour.map(f32::to_bits).hash(&mut h);
     lift.transmit.map(f32::to_bits).hash(&mut h);
-    [
-        lift.mean,
-        lift.gain,
-        lift.boost,
-        lift.dim.knee,
-        lift.dim.keep,
-    ]
-    .map(f32::to_bits)
-    .hash(&mut h);
+    [lift.mean, lift.gain, lift.boost, lift.dim.knee, lift.dim.keep].map(f32::to_bits).hash(&mut h);
     (plan.factor, plan.sigma.to_bits(), plan.pairs.to_bits()).hash(&mut h);
     let s = f.settings;
     (
@@ -481,11 +459,7 @@ impl Element for GlassElement {
 
     fn src(&self) -> Rectangle<f64, Buffer> {
         Rectangle::from_size(
-            (
-                f64::from(self.geometry.size.w),
-                f64::from(self.geometry.size.h),
-            )
-                .into(),
+            (f64::from(self.geometry.size.w), f64::from(self.geometry.size.h)).into(),
         )
     }
 
@@ -671,11 +645,7 @@ impl RenderElement<GlesRenderer> for GlassElement {
                 }
             };
             let src = Rectangle::new(
-                (
-                    f64::from(span.loc.x - c.loc.x) * kx,
-                    f64::from(span.loc.y - c.loc.y) * ky,
-                )
-                    .into(),
+                (f64::from(span.loc.x - c.loc.x) * kx, f64::from(span.loc.y - c.loc.y) * ky).into(),
                 (f64::from(span.size.w) * kx, f64::from(span.size.h) * ky).into(),
             );
             let uniforms = [
@@ -698,9 +668,7 @@ impl RenderElement<GlesRenderer> for GlassElement {
                 Uniform::new("material", material),
                 Uniform::new(
                     "lens",
-                    lens.map_or([0.0, 0.0, 0.0, 1.0], |l| {
-                        [l.band, l.strength, l.rim, l.scale]
-                    }),
+                    lens.map_or([0.0, 0.0, 0.0, 1.0], |l| [l.band, l.strength, l.rim, l.scale]),
                 ),
                 Uniform::new("lens_box", lens.map_or([0.0; 4], |l| l.area)),
                 Uniform::new("keep", keep.map_or([0.0; 4], |h| local(h, b))),

@@ -33,10 +33,7 @@ pub(crate) fn start(
 ) -> Result<Arc<dyn Operation>, String> {
     let (replies, answers) = async_channel::unbounded();
     let cancellable = gio::Cancellable::new();
-    let mounting = Mounting {
-        replies,
-        cancellable: cancellable.clone(),
-    };
+    let mounting = Mounting { replies, cancellable: cancellable.clone() };
     let uri = uri.to_string();
     context()?.invoke(move || begin(&uri, post, answers, cancellable));
     Ok(Arc::new(mounting))
@@ -49,25 +46,22 @@ fn context() -> Result<&'static glib::MainContext, String> {
         .get_or_init(|| {
             let context = glib::MainContext::new();
             let owned = context.clone();
-            let started = std::thread::Builder::new()
-                .name("glib".into())
-                .spawn(move || {
-                    let ran = owned.with_thread_default(|| {
-                        // gvfs mounts over this shared connection, which by default SIGTERMs the
-                        // whole process when the session bus goes away. GIO keeps it only weakly, so
-                        // the setting lasts while this thread holds it.
-                        let bus =
-                            gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok();
-                        if let Some(bus) = &bus {
-                            bus.set_exit_on_close(false);
-                        }
-                        glib::MainLoop::new(Some(&owned), false).run();
-                        drop(bus);
-                    });
-                    if let Err(e) = ran {
-                        log::warn!("the GLib thread could not own its context: {e}");
+            let started = std::thread::Builder::new().name("glib".into()).spawn(move || {
+                let ran = owned.with_thread_default(|| {
+                    // gvfs mounts over this shared connection, which by default SIGTERMs the
+                    // whole process when the session bus goes away. GIO keeps it only weakly, so
+                    // the setting lasts while this thread holds it.
+                    let bus = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE).ok();
+                    if let Some(bus) = &bus {
+                        bus.set_exit_on_close(false);
                     }
+                    glib::MainLoop::new(Some(&owned), false).run();
+                    drop(bus);
                 });
+                if let Err(e) = ran {
+                    log::warn!("the GLib thread could not own its context: {e}");
+                }
+            });
             started.map(|_| context).map_err(|e| e.to_string())
         })
         .as_ref()
@@ -144,9 +138,7 @@ fn wire(
         o.set(Open::Question);
         p(Event::Question {
             message: message.unwrap_or_default(),
-            choices: choices
-                .map(|c| c.iter().map(|s| s.to_string()).collect())
-                .unwrap_or_default(),
+            choices: choices.map(|c| c.iter().map(|s| s.to_string()).collect()).unwrap_or_default(),
         });
         None
     });
@@ -207,10 +199,7 @@ fn answer(op: &gio::MountOperation, open: Open, r: Reply) {
 }
 
 fn failure(e: &glib::Error) -> Failure {
-    Failure {
-        code: code(e),
-        message: e.message().to_string(),
-    }
+    Failure { code: code(e), message: e.message().to_string() }
 }
 
 fn code(e: &glib::Error) -> Code {
@@ -264,18 +253,9 @@ mod tests {
         assert_eq!(of(E::InvalidArgument), Code::Other);
         let resolver = |e| code(&glib::Error::new(e, ""));
         assert_eq!(resolver(gio::ResolverError::NotFound), Code::HostNotFound);
-        assert_eq!(
-            resolver(gio::ResolverError::TemporaryFailure),
-            Code::TimedOut
-        );
+        assert_eq!(resolver(gio::ResolverError::TemporaryFailure), Code::TimedOut);
         let f = failure(&glib::Error::new(E::Failed, "Verbindung fehlgeschlagen"));
-        assert_eq!(
-            f,
-            Failure {
-                code: Code::Other,
-                message: "Verbindung fehlgeschlagen".into()
-            }
-        );
+        assert_eq!(f, Failure { code: Code::Other, message: "Verbindung fehlgeschlagen".into() });
     }
 
     #[test]
@@ -311,12 +291,7 @@ mod tests {
     fn ask_password(op: &gio::MountOperation) {
         op.emit_by_name::<()>(
             "ask-password",
-            &[
-                &"Password required",
-                &"alice",
-                &"WORKGROUP",
-                &gio::AskPasswordFlags::NEED_PASSWORD,
-            ],
+            &[&"Password required", &"alice", &"WORKGROUP", &gio::AskPasswordFlags::NEED_PASSWORD],
         );
     }
 
@@ -364,11 +339,7 @@ mod tests {
                     let (answer, answers) = async_channel::unbounded::<Reply>();
                     drop(answer);
                     serve(op.clone(), open, answers).await;
-                    assert_eq!(
-                        *replies.borrow(),
-                        [R::Aborted],
-                        "left open when the answers end"
-                    );
+                    assert_eq!(*replies.borrow(), [R::Aborted], "left open when the answers end");
                     cancellable.cancel();
                     ask_password(&op);
                     assert_eq!(*replies.borrow(), [R::Aborted, R::Aborted]);
@@ -405,15 +376,7 @@ mod tests {
         answer(&op, Open::Question, Reply::Guest);
         assert_eq!(
             *replies.borrow(),
-            [
-                R::Handled,
-                R::Handled,
-                R::Aborted,
-                R::Handled,
-                R::Aborted,
-                R::Handled,
-                R::Aborted
-            ],
+            [R::Handled, R::Handled, R::Aborted, R::Handled, R::Aborted, R::Handled, R::Aborted],
             "no reply where no request is open"
         );
     }

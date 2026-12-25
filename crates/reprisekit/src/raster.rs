@@ -157,10 +157,8 @@ fn screen_px(s: u32, d: u32) -> u32 {
 fn mix_px(a: u32, moves: impl Iterator<Item = (u32, u32)> + Clone) -> u32 {
     let ch = |shift: u32| {
         let x = ((a >> shift) & 0xFF) as i32;
-        let moved: i32 = moves
-            .clone()
-            .map(|(b, l)| l as i32 * (((b >> shift) & 0xFF) as i32 - x))
-            .sum();
+        let moved: i32 =
+            moves.clone().map(|(b, l)| l as i32 * (((b >> shift) & 0xFF) as i32 - x)).sum();
         (255 * x + moved + 127).div_euclid(255).clamp(0, 255) as u32
     };
     let (r, g, b) = (ch(16), ch(8), ch(0));
@@ -242,15 +240,8 @@ impl Canvas {
     /// `frames`, all one size, top to bottom: a vertical part atlas.
     pub fn stacked(frames: &[Canvas]) -> Canvas {
         let (w, h) = (frames[0].width, frames[0].height);
-        debug_assert!(
-            frames
-                .iter()
-                .all(|f| (f.width, f.height, f.scale) == (w, h, 1))
-        );
-        let pixels = frames
-            .iter()
-            .flat_map(|f| f.pixels.iter().copied())
-            .collect();
+        debug_assert!(frames.iter().all(|f| (f.width, f.height, f.scale) == (w, h, 1)));
+        let pixels = frames.iter().flat_map(|f| f.pixels.iter().copied()).collect();
         Canvas::from_pixels(w, h * frames.len() as u32, pixels)
     }
 
@@ -468,12 +459,7 @@ impl Canvas {
                 a.after = a.after.min(after);
                 a.rects.push(r);
             }
-            None => {
-                m.asked = Some(FrameAsk {
-                    after,
-                    rects: vec![r],
-                })
-            }
+            None => m.asked = Some(FrameAsk { after, rects: vec![r] }),
         }
     }
 
@@ -704,10 +690,7 @@ impl Canvas {
     /// order.
     pub fn mix_all(&mut self, others: &[(&Canvas, f32)], r: Rect) {
         for (c, _) in others {
-            debug_assert_eq!(
-                (self.width, self.height, self.scale),
-                (c.width, c.height, c.scale)
-            );
+            debug_assert_eq!((self.width, self.height, self.scale), (c.width, c.height, c.scale));
         }
         self.mix_all_at(others, r, (0, 0));
     }
@@ -818,12 +801,7 @@ impl Canvas {
         let s = self.scale;
         let dw = (self.width as i32 * s).max(1) as usize;
         let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, -1, -1);
-        for (y, (a, b)) in self
-            .pixels
-            .chunks(dw)
-            .zip(other.pixels.chunks(dw))
-            .enumerate()
-        {
+        for (y, (a, b)) in self.pixels.chunks(dw).zip(other.pixels.chunks(dw)).enumerate() {
             let Some(first) = a.iter().zip(b).position(|(p, q)| p != q) else {
                 continue;
             };
@@ -845,10 +823,7 @@ impl Canvas {
         if inside.is_empty() {
             return c;
         }
-        let (sw, cw) = (
-            (self.width as i32 * s) as usize,
-            (c.width as i32 * s) as usize,
-        );
+        let (sw, cw) = ((self.width as i32 * s) as usize, (c.width as i32 * s) as usize);
         let n = inside.width as usize;
         for y in inside.y..inside.bottom() {
             let from = y as usize * sw + inside.x as usize;

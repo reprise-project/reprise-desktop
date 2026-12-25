@@ -5,20 +5,9 @@ use reprisekit::controls::breadcrumb;
 /// search after it.
 fn click(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
     let mods = Default::default();
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods,
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods };
     ex.event(MAIN, Event::Pointer(press), ctx);
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods,
-    };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods };
     ex.event(MAIN, Event::Pointer(release), ctx);
 }
 
@@ -27,19 +16,11 @@ fn crumb_at(ex: &Explorer, i: usize, ctx: &Ctx) -> (i32, i32) {
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
     let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
-    (
-        seg.button.x + seg.button.width / 2,
-        seg.button.y + seg.button.height / 2,
-    )
+    (seg.button.x + seg.button.width / 2, seg.button.y + seg.button.height / 2)
 }
 
 fn labels(ex: &Explorer) -> Vec<&str> {
-    ex.navrow
-        .crumbs
-        .crumbs
-        .iter()
-        .map(|c| c.label.as_str())
-        .collect()
+    ex.navrow.crumbs.crumbs.iter().map(|c| c.label.as_str()).collect()
 }
 
 /// A folder `Documents` with report.txt and other.txt, Explorer in it under Glass light and
@@ -58,9 +39,7 @@ fn searching_docs() -> (tempfile::TempDir, Explorer, Ctx) {
         find.arg(&q.root).arg("-print0");
         Some(reprisefs::search::collect(find, q, cancel))
     };
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     ex.focus = Focus::Search;
     ex.event(MAIN, Event::Key(key(keysym::RETURN, None, false)), &mut ctx);
     assert_eq!(ex.items.len(), 1, "the hit alone");
@@ -71,10 +50,7 @@ fn searching_docs() -> (tempfile::TempDir, Explorer, Ctx) {
 fn a_search_shows_one_segment_behind_the_magnifier_and_back_leaves_it() {
     let (dir, mut ex, mut ctx) = searching_docs();
     assert_eq!(labels(&ex), ["Search results in Documents"]);
-    assert!(
-        ex.navrow.crumbs.searching,
-        "the magnifier for the folder's icon"
-    );
+    assert!(ex.navrow.crumbs.searching, "the magnifier for the folder's icon");
     assert_eq!(
         ex.search.caption(&[]).as_deref(),
         Some("Search results in Documents"),
@@ -91,11 +67,7 @@ fn a_search_shows_one_segment_behind_the_magnifier_and_back_leaves_it() {
     assert_eq!(ex.items.len(), 2, "the folder is back");
     assert_eq!(ex.place, Place::Folder(dir.path().join("Documents")));
     assert!(!ex.navrow.crumbs.searching);
-    assert_eq!(
-        labels(&ex).last(),
-        Some(&"Documents"),
-        "the folder's crumbs"
-    );
+    assert_eq!(labels(&ex).last(), Some(&"Documents"), "the folder's crumbs");
 }
 
 #[test]
@@ -128,16 +100,8 @@ fn escape_in_the_search_box_leaves_the_search_for_the_file_list() {
     assert!(!ex.navrow.crumbs.searching);
     assert_eq!(labels(&ex).last(), Some(&"Documents"));
     assert_eq!(ex.focus, Focus::View);
-    ex.event(
-        MAIN,
-        Event::Key(key('r' as u32, Some("r"), false)),
-        &mut ctx,
-    );
-    assert_eq!(
-        ex.navrow.search.text(),
-        "",
-        "the letter is not a new search"
-    );
+    ex.event(MAIN, Event::Key(key('r' as u32, Some("r"), false)), &mut ctx);
+    assert_eq!(ex.navrow.search.text(), "", "the letter is not a new search");
     let picked = ex.sv.selection.picked().map(|i| ex.items[i].name.as_str());
     assert_eq!(picked, Some("report.txt"));
 }
@@ -149,9 +113,7 @@ fn escape_on_narrowing_text_returns_to_the_file_list() {
     let mut ctx = glass(false);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.focus = Focus::Search;
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("a".into()));
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("a".into()));
     ex.event(MAIN, Event::Key(key(keysym::ESCAPE, None, false)), &mut ctx);
     assert_eq!(ex.navrow.search.text(), "");
     assert_eq!(ex.focus, Focus::View);
@@ -196,15 +158,11 @@ fn the_search_crumb_pins_light_and_dark_at_scale_1_and_2() {
         let docs = dir.path().join("Documents");
         std::fs::create_dir(&docs).expect("mkdir");
         let mut ex = test_explorer(Place::Folder(docs.clone()), &mut ctx);
-        ex.search
-            .start(&Place::Folder(docs), "notes", false, &Default::default());
+        ex.search.start(&Place::Folder(docs), "notes", false, &Default::default());
         ex.sync_search_crumb();
         let look = if dark { "dark" } else { "light" };
         let n = ex.navrow.crumbs.crumbs.len();
-        for (state, hot) in [
-            ("rest", None),
-            ("hot", Some(breadcrumb::Part::Segment(n - 1))),
-        ] {
+        for (state, hot) in [("rest", None), ("hot", Some(breadcrumb::Part::Segment(n - 1)))] {
             ex.navrow.crumbs.hot = hot;
             let r = shell(&ex, &ctx).address;
             for s in [1, 2] {
@@ -227,10 +185,7 @@ fn the_search_crumbs_chevron_lists_the_searched_folders_subfolders() {
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
     let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
     let chevron = bl.segments[0].chevron;
-    let (x, y) = (
-        chevron.x + chevron.width / 2,
-        chevron.y + chevron.height / 2,
-    );
+    let (x, y) = (chevron.x + chevron.width / 2, chevron.y + chevron.height / 2);
     click(&mut ex, x, y, &mut ctx);
     let popup = ex.popup.as_ref().expect("the chevron's menu opens");
     let rows: Vec<(String, bool)> = (popup.tree().items().iter())

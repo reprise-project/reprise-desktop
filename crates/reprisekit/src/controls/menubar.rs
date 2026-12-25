@@ -73,11 +73,7 @@ impl Layout {
             })
             .collect();
         let within = Rect::new(bar.x, bar.y, bar.width, i32::MAX / 4);
-        Layout {
-            bar,
-            frames,
-            within,
-        }
+        Layout { bar, frames, within }
     }
 
     /// For a host showing the menus on popups: `within` is the area a popup may cover.
@@ -110,9 +106,7 @@ pub fn draw(
     banded: bool,
     px: u32,
 ) {
-    draw_on(
-        c, text, p, lay, titles, open, hot, underline, banded, None, px,
-    );
+    draw_on(c, text, p, lay, titles, open, hot, underline, banded, None, px);
 }
 
 /// [`draw`]; with `glass`, over clear glass: no strip, and titles at rest inked in it.
@@ -139,9 +133,7 @@ fn draw_on(
     if let Some(st) = p.look.style()
         && st.has_parts(&[Part::MenuBar, Part::MenuBarItem])
     {
-        return draw_framed(
-            c, text, p, st, lay, titles, open, hot, underline, banded, glass, px,
-        );
+        return draw_framed(c, text, p, st, lay, titles, open, hot, underline, banded, glass, px);
     }
     if strip {
         let face = if flat { cs.menu_bar } else { cs.button_face };
@@ -168,12 +160,7 @@ fn draw_on(
             c.edge_t(r, EdgeStyle::ButtonSunken, cs, s);
             o = s;
         }
-        let tr = Rect::new(
-            r.x + pad * s + o,
-            r.y + dy * s + o,
-            r.width - 2 * pad * s,
-            r.height,
-        );
+        let tr = Rect::new(r.x + pad * s + o, r.y + dy * s + o, r.width - 2 * pad * s, r.height);
         text.draw(c, tr, &t.label, false, ink, Align::Left, px);
         if let (true, Some(m)) = (underline, t.mnemonic)
             && let Some(baseline) = text.baseline(tr, false, px)
@@ -219,12 +206,7 @@ fn draw_framed(
         } else {
             glass.unwrap_or(rest)
         };
-        let tr = Rect::new(
-            r.x + m.pad * s,
-            r.y + m.text_dy * s,
-            r.width - 2 * m.pad * s,
-            r.height,
-        );
+        let tr = Rect::new(r.x + m.pad * s, r.y + m.text_dy * s, r.width - 2 * m.pad * s, r.height);
         text.draw(c, tr, &t.label, false, ink, Align::Left, px);
         if let (true, Some(m)) = (underline, t.mnemonic)
             && let Some(baseline) = text.baseline(tr, false, px)
@@ -245,19 +227,12 @@ mod tests {
     fn titles_sit_side_by_side_from_two_px_in() {
         let text = TextRenderer::load(&FontConfig::default());
         let px = Theme::default().fonts.size_px;
-        let titles: Vec<Title> = ["&File", "&Edit", "F&ormat", "&View", "&Help"]
-            .iter()
-            .map(|t| Title::new(t))
-            .collect();
+        let titles: Vec<Title> =
+            ["&File", "&Edit", "F&ormat", "&View", "&Help"].iter().map(|t| Title::new(t)).collect();
         assert_eq!(titles[2].mnemonic, Some(1));
         assert_eq!(titles[2].access_key(), Some('o'));
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &titles, &MenuTitles::CLASSIC);
         assert_eq!(lay.bar, Rect::new(0, 0, 300, BAR_H));
         let file = lay.frames[0];
         assert_eq!((file.x, file.y, file.height), (2, 1, 18));
@@ -290,24 +265,10 @@ mod tests {
         assert_eq!(lay.popup_origin(0), (2, 39));
         let theme = Theme::default().with_form_text(200);
         let mut c = Canvas::new(300, 40);
-        draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &lay,
-            &titles,
-            Some(0),
-            None,
-            false,
-            false,
-            22,
-        );
+        draw(&mut c, &text, &theme.paint(), &lay, &titles, Some(0), None, false, false, 22);
         let cs = &theme.colors;
         assert_eq!(c.get(file.x, file.y), cs.button_shadow.argb());
-        assert_eq!(
-            c.get(file.x + 2, file.bottom() - 1),
-            cs.button_hilight.argb()
-        );
+        assert_eq!(c.get(file.x + 2, file.bottom() - 1), cs.button_hilight.argb());
         assert_eq!(c.get(file.x, file.bottom()), cs.button_face.argb());
         assert_eq!(bar_h(&ControlMetrics::CLASSIC), BAR_H);
     }
@@ -329,13 +290,8 @@ mod tests {
             );
             let mut c = Canvas::new(200, BAR_H as u32);
             c.fill_rect(c.bounds(), Color::rgb(1, 2, 3));
-            let p = Paint {
-                active,
-                ..theme.paint()
-            };
-            draw(
-                &mut c, &text, &p, &lay, &titles, None, None, false, banded, px,
-            );
+            let p = Paint { active, ..theme.paint() };
+            draw(&mut c, &text, &p, &lay, &titles, None, None, false, banded, px);
             let mut seen = std::collections::HashSet::new();
             for y in 0..BAR_H {
                 for x in 0..200 {
@@ -344,12 +300,7 @@ mod tests {
             }
             seen
         };
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let theme = crate::interfaces::blue_theme(v);
             let grey = theme.colors.button_shadow;
             for banded in [false, true] {
@@ -373,13 +324,8 @@ mod tests {
         let cs = &theme.colors;
         let px = theme.fonts.size_px;
         let titles = vec![Title::new("&File"), Title::new("&Edit")];
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 200, 40),
-            &titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 200, 40), &titles, &MenuTitles::CLASSIC);
         let mut closed = Canvas::new(200, 40);
         draw(
             &mut closed,
@@ -409,10 +355,7 @@ mod tests {
         let f = lay.frames[0];
         assert_eq!(closed.get(f.x, f.y), cs.button_face.argb());
         assert_eq!(open.get(f.x, f.y), cs.button_shadow.argb());
-        assert_eq!(
-            open.get(f.right() - 1, f.bottom() - 1),
-            cs.button_hilight.argb()
-        );
+        assert_eq!(open.get(f.right() - 1, f.bottom() - 1), cs.button_hilight.argb());
         let ink = |c: &Canvas| {
             (f.x..f.right())
                 .flat_map(|x| (f.y..f.bottom()).map(move |y| (x, y)))
@@ -426,10 +369,7 @@ mod tests {
         let under = |c: &Canvas| {
             (f.y..f.bottom())
                 .filter(|&y| {
-                    (f.x..f.right())
-                        .filter(|&x| c.get(x, y) == cs.menu_text.argb())
-                        .count()
-                        >= 5
+                    (f.x..f.right()).filter(|&x| c.get(x, y) == cs.menu_text.argb()).count() >= 5
                 })
                 .count()
         };
@@ -444,42 +384,19 @@ mod tests {
             let theme = crate::interfaces::blue_theme(v);
             let (cs, px) = (&theme.colors, theme.fonts.size_px);
             let titles = vec![Title::new("&File"), Title::new("&View")];
-            let lay = Layout::compute(
-                &text,
-                px,
-                Rect::new(0, 0, 200, 40),
-                &titles,
-                &MenuTitles::CLASSIC,
-            );
+            let lay =
+                Layout::compute(&text, px, Rect::new(0, 0, 200, 40), &titles, &MenuTitles::CLASSIC);
             let band = crate::theme::Color::rgb(0xF3, 0xF4, 0xF5);
             let paint_in = |open, hot, banded| {
                 let mut c = Canvas::new(200, 40);
                 c.fill_rect(Rect::new(0, 0, 200, 40), band);
-                draw(
-                    &mut c,
-                    &text,
-                    &theme.paint(),
-                    &lay,
-                    &titles,
-                    open,
-                    hot,
-                    false,
-                    banded,
-                    px,
-                );
+                draw(&mut c, &text, &theme.paint(), &lay, &titles, open, hot, false, banded, px);
                 c
             };
             let paint = |open, hot| paint_in(open, hot, false);
             let banded = paint_in(None, Some(1), true);
-            assert_eq!(
-                banded.get(0, 0),
-                band.argb(),
-                "{v:?}: a banded bar leaves the band"
-            );
-            assert_eq!(
-                banded.get(lay.frames[1].x, lay.frames[1].y),
-                cs.hilight.argb()
-            );
+            assert_eq!(banded.get(0, 0), band.argb(), "{v:?}: a banded bar leaves the band");
+            assert_eq!(banded.get(lay.frames[1].x, lay.frames[1].y), cs.hilight.argb());
             let f = lay.frames[1];
             let ink = |c: &Canvas, col: crate::theme::Color| {
                 (f.x..f.right())
@@ -489,19 +406,11 @@ mod tests {
             };
             let rest = paint(None, None);
             assert_eq!(rest.get(0, 0), cs.menu_bar.argb(), "{v:?}: the bar");
-            assert_eq!(
-                rest.get(f.x, f.y),
-                cs.menu_bar.argb(),
-                "{v:?}: a title at rest"
-            );
+            assert_eq!(rest.get(f.x, f.y), cs.menu_bar.argb(), "{v:?}: a title at rest");
             for (open, hot) in [(None, Some(1)), (Some(1), None), (Some(1), Some(0))] {
                 let c = paint(open, hot);
                 for (x, y) in [(f.x, f.y), (f.right() - 1, f.bottom() - 1)] {
-                    assert_eq!(
-                        c.get(x, y),
-                        cs.hilight.argb(),
-                        "{v:?} {open:?} {hot:?} at {x},{y}"
-                    );
+                    assert_eq!(c.get(x, y), cs.hilight.argb(), "{v:?} {open:?} {hot:?} at {x},{y}");
                 }
                 assert_eq!(
                     ink(&c, cs.hilight_text),
@@ -509,11 +418,7 @@ mod tests {
                     "{v:?} {open:?} {hot:?}: the ink stays put"
                 );
                 let file = lay.frames[0];
-                assert_eq!(
-                    c.get(file.x, file.y),
-                    cs.menu_bar.argb(),
-                    "{v:?}: File stays unlit"
-                );
+                assert_eq!(c.get(file.x, file.y), cs.menu_bar.argb(), "{v:?}: File stays unlit");
             }
         }
     }
@@ -524,19 +429,12 @@ mod tests {
         let theme = Theme::default();
         let px = theme.fonts.size_px;
         let titles = vec![Title::new("&File"), Title::new("&View")];
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 200, 40),
-            &titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 200, 40), &titles, &MenuTitles::CLASSIC);
         let paint = |hot| {
             let mut c = Canvas::new(200, 40);
             let p = classic_paint(&theme.colors, 1);
-            draw(
-                &mut c, &text, &p, &lay, &titles, None, hot, false, false, px,
-            );
+            draw(&mut c, &text, &p, &lay, &titles, None, hot, false, false, px);
             c
         };
         assert!(paint(None) == paint(Some(1)));
@@ -567,11 +465,7 @@ mod tests {
             let mut c = Canvas::new(200, 40);
             c.fill_rect(c.bounds(), cs.button_face);
             bar.draw(&mut c, &text, &theme, &lay);
-            assert_eq!(
-                c.get(100, BAR_H - 1),
-                cs.button_face.argb(),
-                "{v:?}: no line"
-            );
+            assert_eq!(c.get(100, BAR_H - 1), cs.button_face.argb(), "{v:?}: no line");
         }
     }
 
@@ -591,9 +485,7 @@ mod tests {
             (0..100)
                 .flat_map(|x| (0..20).map(move |y| (x, y)))
                 .filter(|&(x, y)| c.get(x, y) == cs.menu_text.argb())
-                .fold((i32::MAX, i32::MAX), |(ax, ay), (x, y)| {
-                    (ax.min(x), ay.min(y))
-                })
+                .fold((i32::MAX, i32::MAX), |(ax, ay), (x, y)| (ax.min(x), ay.min(y)))
         };
         assert_eq!(ink(false), (6, 4));
         assert_eq!(ink(true), (10, 6));
@@ -612,9 +504,7 @@ mod tests {
         let draw = |c: &mut Canvas, p: &Paint| {
             draw(c, &text, p, &lay, &titles, None, Some(1), false, false, 11)
         };
-        assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(
-            66, 26, draw
-        ));
+        assert!(crate::look::styled::fixture::blue_doubles_at_paint_scale_2(66, 26, draw));
     }
 }
 
@@ -687,11 +577,7 @@ pub struct Bar {
 }
 
 fn chosen(title: usize, path: Vec<usize>) -> Action {
-    Action::Chosen {
-        title,
-        row: path[0],
-        path,
-    }
+    Action::Chosen { title, row: path[0], path }
 }
 
 impl Bar {
@@ -703,10 +589,7 @@ impl Bar {
         r: usize,
     ) -> (crate::controls::menu::MenuItem, Option<(usize, usize)>) {
         let item = self.menus[t][r].clone();
-        let live = matches!(
-            item,
-            crate::controls::menu::MenuItem::Entry { enabled: true, .. }
-        );
+        let live = matches!(item, crate::controls::menu::MenuItem::Entry { enabled: true, .. });
         (item, live.then_some((t, r)))
     }
 
@@ -721,10 +604,7 @@ impl Bar {
 
     pub fn with_trees<S: AsRef<str>>(entries: Vec<(S, crate::controls::menu::MenuTree)>) -> Bar {
         Bar {
-            titles: entries
-                .iter()
-                .map(|(t, _)| Title::new(t.as_ref()))
-                .collect(),
+            titles: entries.iter().map(|(t, _)| Title::new(t.as_ref())).collect(),
             menus: entries.into_iter().map(|(_, m)| m).collect(),
             open: None,
             active: None,
@@ -785,12 +665,7 @@ impl Bar {
         theme: &'a crate::theme::Theme,
         px: u32,
     ) -> crate::controls::menu::MenuCtx<'a> {
-        crate::controls::menu::MenuCtx {
-            text,
-            theme,
-            px,
-            within: lay.within,
-        }
+        crate::controls::menu::MenuCtx { text, theme, px, within: lay.within }
     }
 
     pub fn open_title(
@@ -866,11 +741,8 @@ impl Bar {
                 }
                 MenuAction::None => match key {
                     Key::Left | Key::Right => {
-                        let next = if key == Key::Left {
-                            (open + n - 1) % n
-                        } else {
-                            (open + 1) % n
-                        };
+                        let next =
+                            if key == Key::Left { (open + n - 1) % n } else { (open + 1) % n };
                         self.open_title(next, lay, text, m, px, true);
                         return Action::Redraw;
                     }
@@ -896,11 +768,7 @@ impl Bar {
                         self.open_title(i, lay, text, m, px, true);
                         return Action::Redraw;
                     }
-                    return if self.is_active() {
-                        Action::Redraw
-                    } else {
-                        Action::Ignored
-                    };
+                    return if self.is_active() { Action::Redraw } else { Action::Ignored };
                 }
                 Action::Ignored
             }
@@ -911,11 +779,8 @@ impl Bar {
             }
             Key::Left | Key::Right => {
                 let cur = self.active.unwrap_or(0);
-                self.active = Some(if key == Key::Left {
-                    (cur + n - 1) % n
-                } else {
-                    (cur + 1) % n
-                });
+                self.active =
+                    Some(if key == Key::Left { (cur + n - 1) % n } else { (cur + 1) % n });
                 Action::Redraw
             }
             Key::Down | Key::Up | Key::Enter => {
@@ -939,10 +804,9 @@ impl Bar {
     ) -> Action {
         use crate::controls::menu::MenuAction;
         self.pointer = Some((x, y));
-        if let (Some(open), true) = (
-            self.open,
-            self.popup.as_ref().is_some_and(|p| p.contains(x, y)),
-        ) {
+        if let (Some(open), true) =
+            (self.open, self.popup.as_ref().is_some_and(|p| p.contains(x, y)))
+        {
             let cx = Bar::ctx(lay, text, m, px);
             let tree = &self.menus[open];
             let popup = self.popup.as_mut().expect("checked above");
@@ -1004,11 +868,7 @@ impl Bar {
 
     pub fn hover(&mut self, x: i32, y: i32, lay: &Layout) -> bool {
         self.pointer = Some((x, y));
-        let hot = if self.open.is_some() {
-            None
-        } else {
-            lay.hit(x, y)
-        };
+        let hot = if self.open.is_some() { None } else { lay.hit(x, y) };
         std::mem::replace(&mut self.hot, hot) != hot
     }
 
@@ -1091,10 +951,7 @@ impl Bar {
 /// The open title's menu; dismissing it closes the bar.
 impl Hosted for Bar {
     fn spots(&self) -> Vec<Spot> {
-        self.popup
-            .as_ref()
-            .map(crate::controls::menu::PopupMenu::spots)
-            .unwrap_or_default()
+        self.popup.as_ref().map(crate::controls::menu::PopupMenu::spots).unwrap_or_default()
     }
     fn place(&mut self, level: usize, origin: (i32, i32)) {
         if let Some(p) = self.popup.as_mut() {
@@ -1167,23 +1024,13 @@ mod bar_tests {
 
     fn bar() -> Bar {
         Bar::new(vec![
-            (
-                "&File",
-                vec![
-                    MenuItem::item("&New"),
-                    MenuItem::Separator,
-                    MenuItem::item("E&xit"),
-                ],
-            ),
+            ("&File", vec![MenuItem::item("&New"), MenuItem::Separator, MenuItem::item("E&xit")]),
             ("&Edit", vec![MenuItem::item("&Undo")]),
         ])
     }
 
     fn nested_bar() -> Bar {
-        let new = MenuTree::flat(vec![
-            MenuItem::item("&Folder"),
-            MenuItem::item("&Text Document"),
-        ]);
+        let new = MenuTree::flat(vec![MenuItem::item("&Folder"), MenuItem::item("&Text Document")]);
         let mut file = MenuTree::new();
         file.push_sub(MenuItem::item("Ne&w"), new);
         file.push(MenuItem::Separator);
@@ -1200,13 +1047,8 @@ mod bar_tests {
         let theme = Theme::default();
         let px = theme.fonts.size_px;
         let b = bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 40),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 40), &b.titles, &MenuTitles::CLASSIC);
         let mut armed = bar();
         armed.key(Key::Activate, &lay, &text, &theme, px);
         let keys = [
@@ -1240,13 +1082,8 @@ mod bar_tests {
         let theme = Theme::default();
         let px = theme.fonts.size_px;
         let mut b = bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 40),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 40), &b.titles, &MenuTitles::CLASSIC);
         let drawn = |b: &Bar| {
             let mut c = Canvas::new(300, 200);
             b.draw(&mut c, &text, &theme, &lay);
@@ -1285,32 +1122,19 @@ mod bar_tests {
             .map(|i| MenuItem::item(&format!("Test Program Number {i:02} With A Long Name")))
             .collect();
         let mut b = Bar::new(vec![("&File", rows)]);
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 40),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        )
-        .reaching(Rect::new(0, 0, 300, 200));
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 40), &b.titles, &MenuTitles::CLASSIC)
+                .reaching(Rect::new(0, 0, 300, 200));
         b.open_title(0, &lay, &text, &theme, px, false);
         b.host();
-        let first = |b: &Bar| {
-            b.popup.as_ref().unwrap().levels()[0]
-                .layout
-                .scroll
-                .map(|s| s.first)
-        };
+        let first = |b: &Bar| b.popup.as_ref().unwrap().levels()[0].layout.scroll.map(|s| s.first);
         assert_eq!(first(&b), Some(0));
         let r = b.spots()[0].rect;
         let (x, y) = (r.x + 20, r.y + r.height / 2);
         assert!(!b.wheel(x, y, -3), "the first row is already at the top");
         assert!(b.wheel(x, y, 3));
         assert_eq!(first(&b), Some(3));
-        assert!(
-            !b.wheel(r.right() + 20, y, 3),
-            "off the menu nothing scrolls"
-        );
+        assert!(!b.wheel(r.right() + 20, y, 3), "off the menu nothing scrolls");
         let mut none: Option<crate::controls::menu::PopupMenu> = None;
         assert!(!none.wheel(x, y, 3));
     }
@@ -1322,37 +1146,20 @@ mod bar_tests {
         let px = theme.fonts.size_px;
         let mut b = Bar::new(vec![(
             "&File",
-            vec![MenuItem::item(
-                "&Open the most recently saved document again",
-            )],
+            vec![MenuItem::item("&Open the most recently saved document again")],
         )]);
         let titles = b.titles.clone();
         let width = |b: &mut Bar, lay: &Layout| {
             b.open_title(0, lay, &text, &theme, px, false);
             b.popup.as_ref().expect("open").rect().width
         };
-        let at = |w| {
-            Layout::compute(
-                &text,
-                px,
-                Rect::new(0, 0, w, 40),
-                &titles,
-                &MenuTitles::CLASSIC,
-            )
-        };
+        let at =
+            |w| Layout::compute(&text, px, Rect::new(0, 0, w, 40), &titles, &MenuTitles::CLASSIC);
         let natural = width(&mut b, &at(1920));
         assert!(natural > 120, "the row needs {natural} px");
-        assert_eq!(
-            width(&mut b, &at(120)),
-            120,
-            "a menu under a narrow bar fits it"
-        );
+        assert_eq!(width(&mut b, &at(120)), 120, "a menu under a narrow bar fits it");
         let reaching = at(120).reaching(Rect::new(0, 0, 1920, 1080));
-        assert_eq!(
-            width(&mut b, &reaching),
-            natural,
-            "a reaching bar's menu keeps its rows whole"
-        );
+        assert_eq!(width(&mut b, &reaching), natural, "a reaching bar's menu keeps its rows whole");
     }
 
     #[test]
@@ -1361,13 +1168,8 @@ mod bar_tests {
         let theme = Theme::default();
         let (m, px) = (&theme, theme.fonts.size_px);
         let mut b = bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         assert_eq!(b.key(Key::Down, &lay, &text, m, px), Action::Ignored);
         assert_eq!(b.key(Key::Activate, &lay, &text, m, px), Action::Redraw);
         assert!(b.underline && b.active == Some(0) && b.open.is_none());
@@ -1381,25 +1183,14 @@ mod bar_tests {
         assert_eq!(b.hovered(), Some(2), "skips the separator");
         assert_eq!(
             b.key(Key::Enter, &lay, &text, m, px),
-            Action::Chosen {
-                title: 0,
-                row: 2,
-                path: vec![2]
-            }
+            Action::Chosen { title: 0, row: 2, path: vec![2] }
         );
         assert!(!b.is_active());
-        assert_eq!(
-            b.key(Key::Char('e', true), &lay, &text, m, px),
-            Action::Redraw
-        );
+        assert_eq!(b.key(Key::Char('e', true), &lay, &text, m, px), Action::Redraw);
         assert_eq!(b.open, Some(1));
         assert_eq!(
             b.key(Key::Char('U', false), &lay, &text, m, px),
-            Action::Chosen {
-                title: 1,
-                row: 0,
-                path: vec![0]
-            }
+            Action::Chosen { title: 1, row: 0, path: vec![0] }
         );
         b.key(Key::Char('f', true), &lay, &text, m, px);
         b.key(Key::Escape, &lay, &text, m, px);
@@ -1414,13 +1205,8 @@ mod bar_tests {
         let theme = Theme::default();
         let (m, px) = (&theme, theme.fonts.size_px);
         let mut b = nested_bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         b.key(Key::Char('f', true), &lay, &text, m, px);
         assert_eq!(b.hovered(), Some(0));
         assert_eq!(b.key(Key::Right, &lay, &text, m, px), Action::Redraw);
@@ -1428,11 +1214,7 @@ mod bar_tests {
         b.key(Key::Down, &lay, &text, m, px);
         assert_eq!(
             b.key(Key::Enter, &lay, &text, m, px),
-            Action::Chosen {
-                title: 0,
-                row: 0,
-                path: vec![0, 1]
-            }
+            Action::Chosen { title: 0, row: 0, path: vec![0, 1] }
         );
         b.key(Key::Char('f', true), &lay, &text, m, px);
         b.key(Key::Right, &lay, &text, m, px);
@@ -1464,10 +1246,7 @@ mod bar_tests {
             let mut c = Canvas::new(300, 200);
             b.draw_popup(&mut c, &text, &theme);
             let mut keys = Canvas::new(300, 200);
-            b.popup
-                .as_ref()
-                .unwrap()
-                .draw(&mut keys, &theme, &text, true);
+            b.popup.as_ref().unwrap().draw(&mut keys, &theme, &text, true);
             (c.pixels, keys.pixels)
         };
         let mut by_pointer = bar();
@@ -1519,10 +1298,7 @@ mod bar_tests {
                 form::draw(&mut c, &text, &t.paint(), &f, false, 11);
                 c.pixels
             };
-            let cued = Theme {
-                access_keys: true,
-                ..theme.clone()
-            };
+            let cued = Theme { access_keys: true, ..theme.clone() };
             assert!(
                 titles(&theme, "&File") == titles(&theme, "File"),
                 "the title draws as one without a key"
@@ -1531,14 +1307,8 @@ mod bar_tests {
                 label(&theme, "&Name:") == label(&theme, "Name:"),
                 "the label draws as one without a key"
             );
-            assert!(
-                titles(&cued, "&File") != titles(&cued, "File"),
-                "cued: underlined"
-            );
-            assert!(
-                label(&cued, "&Name:") != label(&cued, "Name:"),
-                "cued: underlined"
-            );
+            assert!(titles(&cued, "&File") != titles(&cued, "File"), "cued: underlined");
+            assert!(label(&cued, "&Name:") != label(&cued, "Name:"), "cued: underlined");
         }
     }
 
@@ -1546,10 +1316,7 @@ mod bar_tests {
     fn the_titles_underline_while_the_window_shows_its_cues() {
         let text = TextRenderer::load(&FontConfig::default());
         let hidden = Theme::default();
-        let cued = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let cued = Theme { access_keys: true, ..Theme::default() };
         let px = cued.fonts.size_px;
         let lay = Layout::compute(
             &text,
@@ -1573,10 +1340,7 @@ mod bar_tests {
         );
         b.key(Key::Escape, &lay, &text, &hidden, px);
         assert!(drawn(&b, &hidden) == plain, "Esc with cues hidden: none");
-        assert!(
-            drawn(&b, &cued) == keys,
-            "Esc with cues shown: still underlined"
-        );
+        assert!(drawn(&b, &cued) == keys, "Esc with cues shown: still underlined");
     }
 
     #[test]
@@ -1585,46 +1349,20 @@ mod bar_tests {
         let theme = Theme::default();
         let (m, px) = (&theme, theme.fonts.size_px);
         let mut b = bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let f = lay.frames[0];
-        assert_eq!(
-            b.press(f.x + 3, f.y + 3, &lay, &text, m, px),
-            Action::Redraw
-        );
+        assert_eq!(b.press(f.x + 3, f.y + 3, &lay, &text, m, px), Action::Redraw);
         assert_eq!(b.open, Some(0));
         let popup = b.popup.clone().unwrap();
         let (px0, py0) = popup.levels()[0].origin;
         assert_eq!((px0, py0), lay.popup_origin(0));
         let exit_row = popup.levels()[0].layout.rows[2];
-        b.motion(
-            px0 + exit_row.x + 5,
-            py0 + exit_row.y + 5,
-            &lay,
-            &text,
-            m,
-            px,
-        );
+        b.motion(px0 + exit_row.x + 5, py0 + exit_row.y + 5, &lay, &text, m, px);
         assert_eq!(b.hovered(), Some(2));
         assert_eq!(
-            b.press(
-                px0 + exit_row.x + 5,
-                py0 + exit_row.y + 5,
-                &lay,
-                &text,
-                m,
-                px
-            ),
-            Action::Chosen {
-                title: 0,
-                row: 2,
-                path: vec![2]
-            }
+            b.press(px0 + exit_row.x + 5, py0 + exit_row.y + 5, &lay, &text, m, px),
+            Action::Chosen { title: 0, row: 2, path: vec![2] }
         );
         b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
         b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
@@ -1633,11 +1371,7 @@ mod bar_tests {
         let mut c = Canvas::new(300, 200);
         b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
         b.draw(&mut c, &text, &theme, &lay);
-        assert_eq!(
-            c.get(px0 + 1, py0 + 1),
-            theme.colors.button_hilight.argb(),
-            "popup edge"
-        );
+        assert_eq!(c.get(px0 + 1, py0 + 1), theme.colors.button_hilight.argb(), "popup edge");
     }
 
     #[test]
@@ -1646,13 +1380,8 @@ mod bar_tests {
         let theme = Theme::default();
         let (m, px) = (&theme, theme.fonts.size_px);
         let mut b = bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         b.key(Key::Char('e', true), &lay, &text, m, px);
         b.key(Key::Escape, &lay, &text, m, px);
         assert_eq!(b.active, Some(1), "Esc leaves Edit lit");
@@ -1675,13 +1404,8 @@ mod bar_tests {
         let theme = Theme::default();
         let (m, px) = (&theme, theme.fonts.size_px);
         let mut b = bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let (f, e) = (lay.frames[0], lay.frames[1]);
         b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
         b.motion(e.x + 3, e.y + 3, &lay, &text, m, px);
@@ -1696,11 +1420,7 @@ mod bar_tests {
         b.hover(e.x + 4, e.y + 3, &lay);
         b.key(Key::Char('f', true), &lay, &text, m, px);
         b.motion(e.x + 4, e.y + 3, &lay, &text, m, px);
-        assert_eq!(
-            b.open,
-            Some(0),
-            "File opened from the keyboard over a still Edit"
-        );
+        assert_eq!(b.open, Some(0), "File opened from the keyboard over a still Edit");
     }
 
     #[test]
@@ -1709,26 +1429,14 @@ mod bar_tests {
         let theme = Theme::default();
         let (m, px) = (&theme, theme.fonts.size_px);
         let mut b = nested_bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let f = lay.frames[0];
         b.press(f.x + 3, f.y + 3, &lay, &text, m, px);
         let popup = b.popup.clone().unwrap();
         let (ox, oy) = popup.levels()[0].origin;
         let new_row = popup.levels()[0].layout.rows[0];
-        b.motion(
-            ox + new_row.x + 5,
-            oy + new_row.y + new_row.height / 2,
-            &lay,
-            &text,
-            m,
-            px,
-        );
+        b.motion(ox + new_row.x + 5, oy + new_row.y + new_row.height / 2, &lay, &text, m, px);
         let due = b.due().expect("the submenu waits out the hover delay");
         assert!(b.settle(due));
         let popup = b.popup.clone().unwrap();
@@ -1736,19 +1444,8 @@ mod bar_tests {
         let child = &popup.levels()[1];
         let row = child.layout.rows[0];
         assert_eq!(
-            b.press(
-                child.origin.0 + row.x + 5,
-                child.origin.1 + row.y + 5,
-                &lay,
-                &text,
-                m,
-                px
-            ),
-            Action::Chosen {
-                title: 0,
-                row: 0,
-                path: vec![0, 0]
-            }
+            b.press(child.origin.0 + row.x + 5, child.origin.1 + row.y + 5, &lay, &text, m, px),
+            Action::Chosen { title: 0, row: 0, path: vec![0, 0] }
         );
     }
 
@@ -1759,13 +1456,8 @@ mod bar_tests {
         let theme = Theme::default();
         let (m, px) = (&theme, theme.fonts.size_px);
         let mut b = nested_bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let mut tree = Tree::window("T", (300, 200));
         assert_eq!(b.access(&lay, &mut tree, ROOT), None);
 
@@ -1773,9 +1465,7 @@ mod bar_tests {
         b.key(Key::Down, &lay, &text, m, px);
         b.key(Key::Right, &lay, &text, m, px);
         let mut tree = Tree::window("T", (300, 200));
-        let focus = b
-            .access(&lay, &mut tree, ROOT)
-            .expect("the menus hold the focus");
+        let focus = b.access(&lay, &mut tree, ROOT).expect("the menus hold the focus");
         let row = tree.get(focus).unwrap();
         assert_eq!((row.role(), row.label()), (Role::MenuItem, Some("Folder")));
         let new = tree.find(Role::Menu, "New").expect("the New row is a menu");
@@ -1788,10 +1478,7 @@ mod bar_tests {
         assert_eq!(tree.get(file).unwrap().is_expanded(), Some(true));
         let menu = tree.get(file).unwrap().children()[0];
         assert_eq!(
-            (
-                tree.get(menu).unwrap().role(),
-                tree.get(menu).unwrap().label()
-            ),
+            (tree.get(menu).unwrap().role(), tree.get(menu).unwrap().label()),
             (Role::Menu, Some("File")),
             "the drop-down is named by its title"
         );
@@ -1803,13 +1490,8 @@ mod bar_tests {
         let theme = Theme::default();
         let px = theme.fonts.size_px;
         let mut b = bar();
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 200),
-            &b.titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 300, 200), &b.titles, &MenuTitles::CLASSIC);
         let (f, e) = (lay.frames[0], lay.frames[1]);
         assert!(b.hover(f.x + 2, f.y + 2, &lay));
         assert_eq!(b.hot, Some(0));
@@ -1824,10 +1506,7 @@ mod bar_tests {
         b.hover(f.x + 2, f.y + 2, &lay);
         b.open_title(0, &lay, &text, &theme, px, false);
         assert_eq!(b.hot, None, "an open menu leaves no title hot");
-        assert!(
-            !b.hover(e.x + 2, e.y + 2, &lay),
-            "nor does hovering while it is down"
-        );
+        assert!(!b.hover(e.x + 2, e.y + 2, &lay), "nor does hovering while it is down");
     }
 
     #[test]
@@ -1837,20 +1516,11 @@ mod bar_tests {
         let text = TextRenderer::load(&FontConfig::default());
         let b = bar();
         let theme = theme_for(Interface::Glass);
-        let lay = b.layout(
-            &text,
-            theme.fonts.size_px,
-            Rect::new(0, 0, 200, 60),
-            &theme.controls(),
-        );
+        let lay = b.layout(&text, theme.fonts.size_px, Rect::new(0, 0, 200, 60), &theme.controls());
         let mut c = Canvas::new(200, 60);
         c.fill_rect(c.bounds(), crate::theme::Color::rgb(1, 2, 3));
         b.draw(&mut c, &text, &theme, &lay);
-        assert_eq!(
-            c.take_glass_top(),
-            0,
-            "the frame's glass ends above the bar"
-        );
+        assert_eq!(c.take_glass_top(), 0, "the frame's glass ends above the bar");
         let past = c.get(190, lay.bar.y + 2);
         assert_eq!(past >> 24, 0xFF, "the band is opaque past the titles");
         assert_ne!(past, 0xFF01_0203, "and covers the client");
@@ -1864,16 +1534,8 @@ mod bar_tests {
     fn glass_title(b: &Bar, i: usize, s: i32) -> Vec<u32> {
         let text = TextRenderer::load(&FontConfig::default());
         let base = crate::interfaces::theme_for(crate::interface::Interface::Glass);
-        let theme = Theme {
-            look: base.look.at_scale(s),
-            ..base
-        };
-        let lay = b.layout(
-            &text,
-            theme.fonts.size_px,
-            Rect::new(0, 0, 200, 40),
-            &theme.controls(),
-        );
+        let theme = Theme { look: base.look.at_scale(s), ..base };
+        let lay = b.layout(&text, theme.fonts.size_px, Rect::new(0, 0, 200, 40), &theme.controls());
         let mut c = Canvas::with_scale(200, 40, s);
         b.draw_titles(&mut c, &text, &theme, &lay);
         let f = lay.frames[i].scaled(s);
@@ -1892,11 +1554,7 @@ mod bar_tests {
         let text = TextRenderer::load(&FontConfig::default());
         for look in [Style::Glass, Style::Onyx] {
             for c in Contrast::ALL {
-                let settings = Settings {
-                    style: look,
-                    contrast: Some(c),
-                    ..Settings::default()
-                };
+                let settings = Settings { style: look, contrast: Some(c), ..Settings::default() };
                 let theme = crate::interfaces::theme_with(
                     Interface::Glass,
                     crate::blue::Variant::default(),
@@ -1934,12 +1592,7 @@ mod bar_tests {
     }
 
     fn b_layout(text: &TextRenderer, theme: &Theme) -> Layout {
-        bar().layout(
-            text,
-            theme.fonts.size_px,
-            Rect::new(0, 0, 200, 40),
-            &theme.controls(),
-        )
+        bar().layout(text, theme.fonts.size_px, Rect::new(0, 0, 200, 40), &theme.controls())
     }
 
     #[test]
@@ -1948,17 +1601,9 @@ mod bar_tests {
             let mut b = bar();
             let rest = glass_title(&b, 1, s);
             b.hot = Some(1);
-            assert_ne!(
-                glass_title(&b, 1, s),
-                rest,
-                "at {s}: a hovered title lights"
-            );
+            assert_ne!(glass_title(&b, 1, s), rest, "at {s}: a hovered title lights");
             b.active = Some(0);
-            assert_eq!(
-                glass_title(&b, 1, s),
-                rest,
-                "at {s}: not while the keyboard has File lit"
-            );
+            assert_eq!(glass_title(&b, 1, s), rest, "at {s}: not while the keyboard has File lit");
         }
     }
 
@@ -1973,11 +1618,7 @@ mod bar_tests {
             (Material::Smoked, Mode::Light),
             (Material::Smoked, Mode::Dark),
         ] {
-            let settings = Settings {
-                material,
-                mode,
-                ..Settings::default()
-            };
+            let settings = Settings { material, mode, ..Settings::default() };
             let base = crate::interfaces::theme_with(
                 Interface::Glass,
                 crate::blue::Variant::default(),
@@ -1987,11 +1628,7 @@ mod bar_tests {
             let ([focused, unfocused], _) = caption_ink(material, mode);
             for s in [1, 2] {
                 for (active, ink) in [(true, focused), (false, unfocused)] {
-                    let theme = Theme {
-                        active,
-                        look: base.look.at_scale(s),
-                        ..base.clone()
-                    };
+                    let theme = Theme { active, look: base.look.at_scale(s), ..base.clone() };
                     let client = Rect::new(0, 0, 200, 40);
                     let lay = b.layout(&text, theme.fonts.size_px, client, &theme.controls());
                     let mut c = Canvas::with_scale(200, 40, s);

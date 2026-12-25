@@ -28,17 +28,11 @@ pub struct Bell {
 
 impl Bell {
     pub fn new(dh: &DisplayHandle) -> Self {
-        Self {
-            _global: XdgSystemBellState::new::<State>(dh),
-            last: None,
-        }
+        Self { _global: XdgSystemBellState::new::<State>(dh), last: None }
     }
 
     fn sounds(&mut self, now: Instant) -> bool {
-        if self
-            .last
-            .is_some_and(|t| now.saturating_duration_since(t) < MIN_GAP)
-        {
+        if self.last.is_some_and(|t| now.saturating_duration_since(t) < MIN_GAP) {
             return false;
         }
         self.last = Some(now);
@@ -53,15 +47,12 @@ impl State {
         while let Some(parent) = get_parent(&root) {
             root = parent;
         }
-        let w = self
-            .window_for_surface(&root)
-            .or_else(|| self.window_for_popup(&root))?;
+        let w = self.window_for_surface(&root).or_else(|| self.window_for_popup(&root))?;
         self.win(w).is_some_and(|win| win.mapped).then_some(w)
     }
 
     fn bell_window(&self, surface: &WlSurface) -> Option<WindowId> {
-        self.ringing_window(surface)
-            .filter(|&w| self.focused != Some(w))
+        self.ringing_window(surface).filter(|&w| self.focused != Some(w))
     }
 
     /// Whether the bell sounds. A window whose button still flashes from an earlier ask is not
@@ -106,10 +97,7 @@ mod tests {
         assert!(bell.sounds(t), "the first ring sounds");
         assert!(!bell.sounds(t + MIN_GAP / 2), "inside the gap");
         assert!(bell.sounds(t + MIN_GAP), "the gap has passed");
-        assert!(
-            !bell.sounds(t + MIN_GAP + MIN_GAP / 2),
-            "the gap runs from the last sounded ring"
-        );
+        assert!(!bell.sounds(t + MIN_GAP + MIN_GAP / 2), "the gap runs from the last sounded ring");
     }
 
     #[test]
@@ -155,17 +143,10 @@ mod tests {
         h.state.ring_at(Some(sa.clone()), t);
         let first = asked(&h).expect("the first ring asks");
         h.state.ring_at(Some(sa.clone()), t + MIN_GAP * 3);
-        assert_eq!(
-            asked(&h),
-            Some(first),
-            "the flash runs on from the first ask"
-        );
+        assert_eq!(asked(&h), Some(first), "the flash runs on from the first ask");
         let flash_for = crate::attention::flash_for(&h.state);
         h.state.win_mut(a.id).unwrap().attention = Some(first - flash_for);
         h.state.ring_at(Some(sa), t + MIN_GAP * 6);
-        assert!(
-            asked(&h).is_some_and(|t| t > first),
-            "a ring after the flash ended flashes again"
-        );
+        assert!(asked(&h).is_some_and(|t| t > first), "a ring after the flash ended flashes again");
     }
 }

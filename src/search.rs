@@ -50,14 +50,7 @@ pub fn rank_apps(
     let by_names = rank_programs(query, apps, |i| apps[i].search_names());
     let (by_starts, loose): (Vec<usize>, Vec<usize>) = (by_names.into_iter())
         .partition(|&i| apps[i].search_names().any(|n| word_starts(query, n)));
-    with_terms(
-        by_starts.into_iter(),
-        loose.into_iter(),
-        query,
-        apps,
-        files,
-        max,
-    )
+    with_terms(by_starts.into_iter(), loose.into_iter(), query, apps, files, max)
 }
 
 /// Whether every one of `programs` was found only by letters scattered over a name.
@@ -86,11 +79,7 @@ pub(crate) fn rank_programs<'a, N: Iterator<Item = &'a str>>(
     found.sort_by_cached_key(|&i| {
         let tier = names(i).filter_map(|n| reprisekit::fuzzy::tier(query, n));
         let named = apps[i].search_names().any(|n| fold(n) == typed);
-        (
-            std::cmp::Reverse(tier.max()),
-            !named,
-            !reprisefs::apps::is_own(&apps[i]),
-        )
+        (std::cmp::Reverse(tier.max()), !named, !reprisefs::apps::is_own(&apps[i]))
     });
     found
 }
@@ -123,10 +112,8 @@ pub(crate) fn with_terms(
 /// Moves each entry the menus list first before the others of its name.
 fn listed_first(found: Vec<usize>, apps: &[AppEntry]) -> Vec<usize> {
     let listed = reprisefs::apps::one_per_name(apps);
-    let leads: HashMap<&str, usize> = (found.iter())
-        .filter(|&&j| listed[j])
-        .map(|&j| (apps[j].name.as_str(), j))
-        .collect();
+    let leads: HashMap<&str, usize> =
+        (found.iter()).filter(|&&j| listed[j]).map(|&j| (apps[j].name.as_str(), j)).collect();
     let mut placed = vec![false; apps.len()];
     let mut ordered = Vec::with_capacity(found.len());
     for i in found {
@@ -148,12 +135,9 @@ fn terms<'a>(
     file: Option<&'a EntryFile>,
     with_id: bool,
 ) -> impl Iterator<Item = &'a str> {
-    let words = file.into_iter().flat_map(|f| {
-        f.generic_names
-            .iter()
-            .chain(&f.keywords)
-            .map(String::as_str)
-    });
+    let words = file
+        .into_iter()
+        .flat_map(|f| f.generic_names.iter().chain(&f.keywords).map(String::as_str));
     (words.chain(job_words(a))).chain((with_id && !a.is_added()).then(|| id_words(&a.id)))
 }
 
@@ -169,11 +153,8 @@ fn id_words(id: &DesktopId) -> &str {
     if parts.len() < 3 {
         return stem;
     }
-    let skip = if FORGES.contains(&parts[1].to_lowercase().as_str()) && parts.len() > 3 {
-        3
-    } else {
-        1
-    };
+    let skip =
+        if FORGES.contains(&parts[1].to_lowercase().as_str()) && parts.len() > 3 { 3 } else { 1 };
     let at: usize = parts[..skip].iter().map(|p| p.len() + 1).sum();
     &stem[at..]
 }
@@ -291,13 +272,7 @@ pub enum Act {
 }
 
 impl Act {
-    const ALL: [Act; 5] = [
-        Act::Restart,
-        Act::ShutDown,
-        Act::LogOff,
-        Act::Lock,
-        Act::SwitchUser,
-    ];
+    const ALL: [Act; 5] = [Act::Restart, Act::ShutDown, Act::LogOff, Act::Lock, Act::SwitchUser];
 
     fn label(self) -> String {
         let label = match self {
@@ -372,12 +347,8 @@ impl Setting {
 }
 
 /// A query starts one of these, or begins with one before more words.
-const UNINSTALL_WORDS: [&str; 4] = [
-    "uninstall",
-    "remove programs",
-    "delete programs",
-    "add or remove programs",
-];
+const UNINSTALL_WORDS: [&str; 4] =
+    ["uninstall", "remove programs", "delete programs", "add or remove programs"];
 const UNINSTALL_MIN_CHARS: usize = 4;
 /// As [`UNINSTALL_WORDS`], but only whole: "install" asks for something else.
 const LIST_WORDS: [&str; 2] = ["programs", "installed"];
@@ -390,9 +361,7 @@ fn asks_uninstall(query: &str) -> bool {
     let q = plain_words(query);
     let begins = |w: &str| (q.strip_prefix(w)).is_some_and(|r| r.is_empty() || r.starts_with(' '));
     q.chars().count() >= UNINSTALL_MIN_CHARS
-        && (UNINSTALL_WORDS
-            .iter()
-            .any(|w| w.starts_with(&q) || begins(w))
+        && (UNINSTALL_WORDS.iter().any(|w| w.starts_with(&q) || begins(w))
             || LIST_WORDS.iter().any(|w| begins(w)))
 }
 
@@ -410,9 +379,7 @@ fn plain_words(query: &str) -> String {
 fn asks_bin(query: &str) -> bool {
     let words = tr!("start-search-words-recycle-bin");
     query.trim().chars().count() >= BIN_MIN_CHARS
-        && [tr!("desk-recycle-bin"), words]
-            .iter()
-            .any(|w| word_starts(query, w))
+        && [tr!("desk-recycle-bin"), words].iter().any(|w| word_starts(query, w))
 }
 
 pub fn found_settings(
@@ -444,11 +411,7 @@ pub fn rank_settings(
     let uninstall = asks_uninstall(query).then_some(Setting::Uninstall);
     let pages = Page::all().filter(|&p| page_installed(p)).filter_map(|p| {
         let hit = p.find(query)?;
-        Some((
-            hit,
-            hit.focus()
-                .map_or(Setting::Page(p), |id| Setting::Control(p, id)),
-        ))
+        Some((hit, hit.focus().map_or(Setting::Page(p), |id| Setting::Control(p, id))))
     });
     let installed = PROGRAMS.iter().filter_map(|p| {
         let i = apps.iter().position(|a| a.id == p.id)?;
@@ -460,10 +423,7 @@ pub fn rank_settings(
     });
     let mut found: Vec<(Hit, Setting)> = pages.chain(installed).collect();
     found.sort_by_key(|&(hit, _)| hit.rank());
-    (uninstall.into_iter())
-        .chain(found.into_iter().map(|(_, s)| s))
-        .take(max)
-        .collect()
+    (uninstall.into_iter()).chain(found.into_iter().map(|(_, s)| s)).take(max).collect()
 }
 
 /// Under test the Login Manager is never installed, whatever the host has.
@@ -511,10 +471,7 @@ fn calc_row_in(query: &str, seps: &Separators) -> Option<(String, String)> {
         Some(answer) => (format!("= {answer}"), answer),
         None => reprisekit::units::answer(&query)?,
     };
-    Some((
-        calc::with_decimal(&row, seps),
-        calc::with_decimal(&copy, seps),
-    ))
+    Some((calc::with_decimal(&row, seps), calc::with_decimal(&copy, seps)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -603,11 +560,9 @@ const CONTENTS_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Empty when localsearch is not installed.
 fn contents(query: &str, max: usize, cancel: &AtomicBool) -> Vec<PathBuf> {
-    let found = reprisebus::session()
-        .map_err(|e| e.to_string())
-        .and_then(|conn| {
-            reprisebus::localsearch::search(&conn, query, max, CONTENTS_TIMEOUT, cancel)
-        });
+    let found = reprisebus::session().map_err(|e| e.to_string()).and_then(|conn| {
+        reprisebus::localsearch::search(&conn, query, max, CONTENTS_TIMEOUT, cancel)
+    });
     match found {
         Ok(urls) => urls.iter().filter_map(|u| file_path(u)).collect(),
         Err(e) => {
@@ -644,9 +599,9 @@ impl Found {
     /// A row shows [`FileSearch::name`] instead.
     pub(crate) fn name(&self) -> String {
         match self {
-            Found::Path(p) => (p.file_name())
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            Found::Path(p) => {
+                (p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            }
             Found::Result(m) => m.name.clone(),
             Found::Note(text) => text.clone(),
         }
@@ -883,9 +838,7 @@ fn file_icon_name(
     if is_dir {
         return "folder".to_string();
     }
-    let m = p
-        .file_name()
-        .and_then(|n| mime.mime_of_name(&n.to_string_lossy()));
+    let m = p.file_name().and_then(|n| mime.mime_of_name(&n.to_string_lossy()));
     if m.as_deref() == Some(reprisefs::appimage::MIME) {
         return "application-x-executable".to_string();
     }
@@ -909,9 +862,7 @@ pub(crate) fn file_row_icon(
 /// The file may not be there.
 fn entry_icon(p: &Path, is_dir: bool) -> Option<String> {
     let image = !is_dir && reprisefs::appimage::has_ending(p);
-    let icon = image
-        .then(|| reprisefs::appimage::entry_icon(p))
-        .flatten()?;
+    let icon = image.then(|| reprisefs::appimage::entry_icon(p)).flatten()?;
     icon.into_os_string().into_string().ok()
 }
 
@@ -1042,14 +993,13 @@ impl State {
         }
         let query = query.to_string();
         let token =
-            self.handle
-                .insert_source(Timer::from_duration(DEBOUNCE), move |_, _, state| {
-                    if let Some(f) = state.file_search_mut(o) {
-                        f.timer = None;
-                    }
-                    state.file_search_fire(o, &query, max);
-                    TimeoutAction::Drop
-                });
+            self.handle.insert_source(Timer::from_duration(DEBOUNCE), move |_, _, state| {
+                if let Some(f) = state.file_search_mut(o) {
+                    f.timer = None;
+                }
+                state.file_search_fire(o, &query, max);
+                TimeoutAction::Drop
+            });
         match token {
             Ok(t) => {
                 if let Some(f) = self.file_search_mut(o) {
@@ -1155,10 +1105,7 @@ mod tests {
     use super::*;
 
     fn win(title: &str, app: &str) -> WindowName {
-        WindowName {
-            title: title.into(),
-            app: app.into(),
-        }
+        WindowName { title: title.into(), app: app.into() }
     }
 
     #[test]
@@ -1170,10 +1117,7 @@ mod tests {
         ];
         let found: Vec<usize> = rank_windows("fire", &wins, 5).iter().map(|h| h.0).collect();
         assert_eq!(found, [1], "the program's name finds Firefox");
-        let found: Vec<usize> = rank_windows("notes", &wins, 5)
-            .iter()
-            .map(|h| h.0)
-            .collect();
+        let found: Vec<usize> = rank_windows("notes", &wins, 5).iter().map(|h| h.0).collect();
         assert_eq!(found, [0], "the title finds the editor");
         let found: Vec<usize> = rank_windows("te", &wins, 5).iter().map(|h| h.0).collect();
         assert_eq!(found, [0, 2], "equal matches in the given order");
@@ -1202,10 +1146,7 @@ mod tests {
         let open = win("cube.scad", "OpenSCAD");
         let app = name_tier("openscad", "OpenSCAD");
         let best = |wins: &[WindowName]| rank_windows("openscad", wins, 5)[0];
-        assert!(!windows_first(
-            Some(best(std::slice::from_ref(&page)).1),
-            app
-        ));
+        assert!(!windows_first(Some(best(std::slice::from_ref(&page)).1), app));
         let (first, tier) = best(&[page, open]);
         assert_eq!(first, 1, "its own window before the page");
         assert!(windows_first(Some(tier), app));
@@ -1263,11 +1204,7 @@ mod tests {
         let row = |icons: &mut _| file_row_icon(&image, false, &mime, icons, 16);
         let mut plain = Canvas::new(16, 16);
         plain.pixels.fill(0xff00_00ff);
-        icons.put_files(vec![(
-            own.to_str().unwrap().into(),
-            16,
-            Some(plain.clone()),
-        )]);
+        icons.put_files(vec![(own.to_str().unwrap().into(), 16, Some(plain.clone()))]);
         assert_eq!(row(&mut icons).map(|c| c.pixels), Some(plain.pixels));
         icons.put_files(vec![(own.to_str().unwrap().into(), 16, None)]);
         let generic = crate::icon::unread(&mut icons, "application-x-executable", 16);
@@ -1301,11 +1238,7 @@ mod tests {
     #[test]
     fn rank_apps_drops_hidden_entries_keeps_each_of_a_shared_name_and_caps() {
         let none = HashMap::new();
-        let apps = [
-            app("Notepad", true),
-            app("Notes hidden", false),
-            app("Nautilus", true),
-        ];
+        let apps = [app("Notepad", true), app("Notes hidden", false), app("Nautilus", true)];
         assert_eq!(rank_apps("n", &apps, &none, 1).len(), 1);
         assert!(!rank_apps("notes", &apps, &none, 8).contains(&1));
         let twice = [app("Notepad", true), app("Notepad", true)];
@@ -1314,10 +1247,7 @@ mod tests {
 
     #[test]
     fn rank_apps_finds_a_translated_entry_by_its_plain_name_too() {
-        let apps = [AppEntry {
-            plain_name: Some("Calculator".into()),
-            ..app("Rechner", true)
-        }];
+        let apps = [AppEntry { plain_name: Some("Calculator".into()), ..app("Rechner", true) }];
         let none = HashMap::new();
         assert_eq!(rank_apps("calc", &apps, &none, 8), [0]);
         assert_eq!(rank_apps("rech", &apps, &none, 8), [0]);
@@ -1356,10 +1286,7 @@ mod tests {
 
     #[test]
     fn programs_are_loose_when_none_holds_the_query_from_the_start_of_a_word() {
-        let apps = [
-            app("Import from Another Desktop", true),
-            app("Todoist", true),
-        ];
+        let apps = [app("Import from Another Desktop", true), app("Todoist", true)];
         let none = HashMap::new();
         let loose = |query: &str, apps: &[AppEntry]| {
             let programs = rank_apps(query, apps, &none, 8);
@@ -1436,10 +1363,7 @@ mod tests {
         assert_eq!(found("movie"), ["mpv"], "an editor plays none");
         assert_eq!(found("music"), ["mpv"]);
         assert_eq!(found("letter"), ["Writer"]);
-        assert!(
-            rank_settings("letter", &[], &[], 8).is_empty(),
-            "no settings page"
-        );
+        assert!(rank_settings("letter", &[], &[], 8).is_empty(), "no settings page");
         let email = rank_settings("email", &[], &[], 8);
         assert_eq!(
             email.first(),
@@ -1465,15 +1389,7 @@ mod tests {
             assert_eq!(first(q), Some(Setting::Act(act)), "{q}");
             assert!(settings_first(q, &[], &[], &[Setting::Act(act)]), "{q}");
         }
-        for q in [
-            "restar",
-            "re",
-            "shut",
-            "turn",
-            "loc",
-            "log",
-            "restart notes",
-        ] {
+        for q in ["restar", "re", "shut", "turn", "loc", "log", "restart notes"] {
             assert!(!matches!(first(q), Some(Setting::Act(_))), "{q}");
         }
         let alone = found_settings("switch user", &[], &[], 8, false);
@@ -1494,14 +1410,8 @@ mod tests {
             h.output("TEST-1", 1024, 768);
             let power = h.state.config.power.clone();
             for (act, does) in [
-                (
-                    Act::Restart,
-                    Outcome::EndSession(Goal::Restart, power.reboot),
-                ),
-                (
-                    Act::ShutDown,
-                    Outcome::EndSession(Goal::TurnOff, power.poweroff),
-                ),
+                (Act::Restart, Outcome::EndSession(Goal::Restart, power.reboot)),
+                (Act::ShutDown, Outcome::EndSession(Goal::TurnOff, power.poweroff)),
                 (Act::LogOff, Outcome::Act(crate::config::Action::Exit)),
             ] {
                 (h.state).run_search_pick(Picked::Setting(Setting::Act(act)), "");
@@ -1570,10 +1480,7 @@ mod tests {
 
     #[test]
     fn of_programs_found_by_an_equal_keyword_reprises_own_lead() {
-        let apps = [
-            app("Vim", true),
-            installed("reprise-notepad.desktop", "Notepad"),
-        ];
+        let apps = [app("Vim", true), installed("reprise-notepad.desktop", "Notepad")];
         let file = |keyword: &str| EntryFile {
             path: "/x.desktop".into(),
             subtitle: None,
@@ -1603,10 +1510,7 @@ mod tests {
     }
 
     fn installed(id: &str, name: &str) -> AppEntry {
-        AppEntry {
-            id: id.parse().unwrap(),
-            ..app(name, true)
-        }
+        AppEntry { id: id.parse().unwrap(), ..app(name, true) }
     }
 
     fn as_pages(found: Vec<Setting>) -> Vec<Setting> {
@@ -1662,10 +1566,7 @@ mod tests {
         assert_eq!(rank("touchpad"), [Setting::Page(Page::Touchpad)]);
         assert_eq!(
             rank("cursor"),
-            [
-                Setting::Page(Page::Cursor),
-                Setting::Page(Page::MagnifierFilters)
-            ],
+            [Setting::Page(Page::Cursor), Setting::Page(Page::MagnifierFilters)],
             "Mouse Pointer by its cursor theme, then Magnifier and Filters by its text cursor check"
         );
         assert_eq!(
@@ -1706,10 +1607,7 @@ mod tests {
         assert_eq!(rank("print queue"), [Setting::App(2)]);
         assert_eq!(rank("firmware"), [Setting::App(3)]);
         assert_eq!(rank("grayscale"), [Setting::Page(Page::MagnifierFilters)]);
-        assert_eq!(
-            rank("colour blind"),
-            [Setting::Page(Page::MagnifierFilters)]
-        );
+        assert_eq!(rank("colour blind"), [Setting::Page(Page::MagnifierFilters)]);
         assert_eq!(rank("magnifier"), [Setting::Page(Page::MagnifierFilters)]);
         assert!(rank("w").is_empty(), "one character finds nothing");
         assert!(rank("notepad").is_empty());
@@ -1750,10 +1648,7 @@ mod tests {
         }
         assert_eq!(
             rank("remote"),
-            [
-                Setting::Page(Page::RemoteDesktop),
-                Setting::Page(Page::Privacy)
-            ],
+            [Setting::Page(Page::RemoteDesktop), Setting::Page(Page::Privacy)],
             "remote: the Remote Desktop page, then Privacy's remote control grants"
         );
     }
@@ -1763,10 +1658,9 @@ mod tests {
         let rank = |q: &str| rank_settings(q, &[], &[], 8);
         // Read back from the page's own hit.
         let tier = |q: &str, s: &Setting| match s {
-            Setting::Page(p) | Setting::Control(p, _) => p
-                .find(q)
-                .unwrap_or_else(|| panic!("{p:?} is listed for {q:?}"))
-                .rank(),
+            Setting::Page(p) | Setting::Control(p, _) => {
+                p.find(q).unwrap_or_else(|| panic!("{p:?} is listed for {q:?}")).rank()
+            }
             Setting::App(_) => panic!("no programs installed"),
             s => panic!("{q:?} does not ask for {s:?}"),
         };
@@ -1775,10 +1669,7 @@ mod tests {
             let tiers: Vec<u8> = rank(q).iter().map(|s| tier(q, s)).collect();
             assert!(tiers.is_sorted(), "{q}: {tiers:?}");
         }
-        assert_eq!(
-            rank("keyboard").first(),
-            Some(&Setting::Page(Page::Keyboard))
-        );
+        assert_eq!(rank("keyboard").first(), Some(&Setting::Page(Page::Keyboard)));
         assert_eq!(
             rank("hours")[..2],
             [
@@ -1825,14 +1716,8 @@ mod tests {
             let detail = s.detail(q, &apps);
             (s, detail.unwrap_or_default())
         };
-        assert_eq!(
-            first("disk"),
-            (Setting::Page(Page::Advanced), "low disk space".into())
-        );
-        assert_eq!(
-            first("keyboard"),
-            (Setting::Page(Page::Keyboard), "".into())
-        );
+        assert_eq!(first("disk"), (Setting::Page(Page::Advanced), "low disk space".into()));
+        assert_eq!(first("keyboard"), (Setting::Page(Page::Keyboard), "".into()));
         assert_eq!(
             first("quiet hours"),
             (
@@ -1848,13 +1733,7 @@ mod tests {
     fn a_control_row_opens_its_page_focused() {
         assert_eq!(
             page_argv(Page::Keyboard, Some("repeat_delay")),
-            [
-                "reprise-settings",
-                "--page",
-                "keyboard",
-                "--focus",
-                "repeat_delay"
-            ]
+            ["reprise-settings", "--page", "keyboard", "--focus", "repeat_delay"]
         );
         assert_eq!(
             page_argv(Page::NightLight, None),
@@ -1887,34 +1766,21 @@ mod tests {
         ] {
             assert_eq!(calc_row(sum).map(|r| r.1).as_deref(), Some(answer));
         }
-        assert_eq!(
-            calc_row("5 km in mi"),
-            Some(("5 km = 3.10686 mi".into(), "3.10686".into()))
-        );
+        assert_eq!(calc_row("5 km in mi"), Some(("5 km = 3.10686 mi".into(), "3.10686".into())));
     }
 
     #[test]
     fn a_comma_decimal_locale_reads_writes_and_copies_its_comma() {
-        let seps = Separators {
-            group: ".".into(),
-            decimal: ",".into(),
-        };
+        let seps = Separators { group: ".".into(), decimal: ",".into() };
         let row = |q| calc_row_in(q, &seps);
         assert_eq!(row("1,5+1"), Some(("= 2,5".into(), "2,5".into())));
-        assert_eq!(
-            row("2.5*2"),
-            Some(("= 5".into(), "5".into())),
-            "a point too"
-        );
+        assert_eq!(row("2.5*2"), Some(("= 5".into(), "5".into())), "a point too");
         assert_eq!(
             row("1.000+0,5"),
             Some(("= 1000,5".into(), "1000,5".into())),
             "a group separator before three digits"
         );
-        assert_eq!(
-            row("2,5 km in m"),
-            Some(("2,5 km = 2500 m".into(), "2500".into()))
-        );
+        assert_eq!(row("2,5 km in m"), Some(("2,5 km = 2500 m".into(), "2500".into())));
         assert_eq!(row("1,5"), None);
     }
 
@@ -1976,10 +1842,7 @@ mod tests {
         };
         assert_eq!(
             shown(&f),
-            [
-                (Source::Names, vec![]),
-                (Source::Contents, found(&["/h/a.txt", "/h/b.pdf"]))
-            ]
+            [(Source::Names, vec![]), (Source::Contents, found(&["/h/a.txt", "/h/b.pdf"]))]
         );
         f.set(0, found(&["/h/b.pdf", "/h/c.md"]));
         assert_eq!(
@@ -1992,39 +1855,26 @@ mod tests {
         assert_eq!(f.path(1, 0), Some(Path::new("/h/a.txt")));
         assert_eq!(f.path(1, 1), None);
         f.set(0, Vec::new());
-        assert_eq!(
-            f.path(1, 1),
-            Some(Path::new("/h/b.pdf")),
-            "back once names drop it"
-        );
+        assert_eq!(f.path(1, 1), Some(Path::new("/h/b.pdf")), "back once names drop it");
     }
 
     #[test]
     fn the_no_tool_note_reads_as_a_row_that_picks_nothing() {
         let mut f = FileSearch::new(false, Vec::new());
         f.set(0, vec![Found::Note(reprisefs::search::no_tool())]);
-        let rows: Vec<String> = f
-            .sections()
-            .flat_map(|(_, r)| r.iter().map(Found::name))
-            .collect();
+        let rows: Vec<String> = f.sections().flat_map(|(_, r)| r.iter().map(Found::name)).collect();
         assert_eq!(rows, ["File search needs plocate or fd."]);
         assert!(f.picked(0, 0).is_none());
         assert!(f.path(0, 0).is_none());
         assert!(!f.open_now(0, 0), "a pick on it leaves the panel up");
-        assert!(
-            Source::Names.kept("notes", &f.sections[0].found).is_empty(),
-            "new text drops it"
-        );
+        assert!(Source::Names.kept("notes", &f.sections[0].found).is_empty(), "new text drops it");
     }
 
     #[test]
     fn each_provider_gets_a_section_after_the_files_with_its_results() {
         let p = calc();
         let mut f = FileSearch::new(true, vec![p.clone()]);
-        let heads: Vec<String> = f
-            .sections()
-            .map(|(s, _)| s.heading().into_owned())
-            .collect();
+        let heads: Vec<String> = f.sections().map(|(s, _)| s.heading().into_owned()).collect();
         assert_eq!(heads, ["Files", "Contents", "Calculator"]);
         f.set(2, vec![result("a"), result("b")]);
         let (provider, meta) = f.result(2, 1).expect("a program's result");
@@ -2036,33 +1886,22 @@ mod tests {
     #[test]
     fn content_search_off_has_no_contents_section_and_asks_only_names_and_programs() {
         let off = FileSearch::new(false, vec![calc()]);
-        let heads: Vec<String> = off
-            .sections()
-            .map(|(s, _)| s.heading().into_owned())
-            .collect();
+        let heads: Vec<String> = off.sections().map(|(s, _)| s.heading().into_owned()).collect();
         assert_eq!(heads, ["Files", "Calculator"]);
-        let asked: Vec<Source> = (off.asked("quarterly", true).into_iter())
-            .map(|(_, s)| s)
-            .collect();
+        let asked: Vec<Source> =
+            (off.asked("quarterly", true).into_iter()).map(|(_, s)| s).collect();
         assert_eq!(asked, [Source::Names, Source::Provider(calc())]);
         let on = FileSearch::new(true, vec![calc()]);
-        let asked: Vec<Source> = (on.asked("quarterly", true).into_iter())
-            .map(|(_, s)| s)
-            .collect();
-        assert_eq!(
-            asked,
-            [Source::Names, Source::Contents, Source::Provider(calc())]
-        );
+        let asked: Vec<Source> =
+            (on.asked("quarterly", true).into_iter()).map(|(_, s)| s).collect();
+        assert_eq!(asked, [Source::Names, Source::Contents, Source::Provider(calc())]);
     }
 
     #[test]
     fn new_text_keeps_the_names_that_still_match_and_every_content_and_program_row() {
         let rows = found(&["/h/notes.txt", "/h/budget.ods"]);
         assert_eq!(Source::Names.kept("note", &rows), found(&["/h/notes.txt"]));
-        assert_eq!(
-            Source::Names.kept("txt not", &rows),
-            found(&["/h/notes.txt"])
-        );
+        assert_eq!(Source::Names.kept("txt not", &rows), found(&["/h/notes.txt"]));
         assert_eq!(Source::Contents.kept("note", &rows), rows);
         let results = vec![result("a")];
         assert_eq!(Source::Provider(calc()).kept("x", &results), results);
@@ -2094,18 +1933,10 @@ mod tests {
         f.keep(1, vec![result("2+4")]);
         assert!(!f.open_now(1, 0));
         f.bump();
-        assert_eq!(
-            f.landed(1, vec![result("2+45")]),
-            None,
-            "newer text drops the pick"
-        );
+        assert_eq!(f.landed(1, vec![result("2+45")]), None, "newer text drops the pick");
         f.keep(1, vec![result("2+45")]);
         assert!(!f.open_now(1, 0));
-        assert_eq!(
-            f.landed(1, Vec::new()),
-            None,
-            "no row to open in the answer"
-        );
+        assert_eq!(f.landed(1, Vec::new()), None, "no row to open in the answer");
     }
 
     #[test]

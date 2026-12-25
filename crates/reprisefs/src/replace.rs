@@ -84,12 +84,7 @@ impl Seen {
     pub(crate) fn still_as(&self, now: Option<Seen>) -> bool {
         match now {
             Some(now) if self.dir => now.dir && now.id() == self.id(),
-            Some(now) => {
-                Seen {
-                    ino: self.ino,
-                    ..now
-                } == *self
-            }
+            Some(now) => Seen { ino: self.ino, ..now } == *self,
             None => false,
         }
     }
@@ -97,10 +92,7 @@ impl Seen {
     /// This as FAT shows the same file after its inode left the cache.
     #[cfg(test)]
     pub(crate) fn renumbered(self) -> Seen {
-        Seen {
-            ino: self.ino ^ (1 << 40),
-            ..self
-        }
+        Seen { ino: self.ino ^ (1 << 40), ..self }
     }
 
     /// Like [`Seen::still`], but a new link to the file or other rights on it do not count.
@@ -115,11 +107,7 @@ impl Seen {
 
     /// `now`, when it is this file with only its ctime moved, as a rename away and back moves it.
     pub(crate) fn renamed(&self, now: Seen) -> Option<Seen> {
-        (Seen {
-            ctime: now.ctime,
-            ..*self
-        } == now)
-            .then_some(now)
+        (Seen { ctime: now.ctime, ..*self } == now).then_some(now)
     }
 }
 
@@ -162,10 +150,7 @@ impl Replacing {
     /// This, with everything it goes over gone for good.
     pub(crate) fn for_good(&self) -> Replacing {
         let files = self.files.keys().cloned();
-        Replacing {
-            gone: files.chain([PathBuf::new()]).collect(),
-            ..self.clone()
-        }
+        Replacing { gone: files.chain([PathBuf::new()]).collect(), ..self.clone() }
     }
 }
 
@@ -221,12 +206,7 @@ fn clash_among(
         Clash::Folder => crate::ops::merge_clashes(src, &dest, op == DropOp::Move),
         Clash::File => Vec::new(),
     };
-    Some(Found {
-        clash,
-        seen: Seen::of(&dest)?,
-        inside,
-        folder: dir.canonicalize().ok(),
-    })
+    Some(Found { clash, seen: Seen::of(&dest)?, inside, folder: dir.canonicalize().ok() })
 }
 
 /// [`clash_at`] for each item of one batch into `dir`, as `(source, op,
@@ -268,12 +248,7 @@ pub fn restore_clashes<'a>(
             Clash::Folder => crate::ops::merge_clashes(files, original, true),
             Clash::File => Vec::new(),
         };
-        Some(Found {
-            clash,
-            seen: Seen::of(original)?,
-            inside,
-            folder: None,
-        })
+        Some(Found { clash, seen: Seen::of(original)?, inside, folder: None })
     };
     items
         .into_iter()
@@ -364,11 +339,9 @@ impl Same {
         run: impl Fn(&Path, PartRead) -> std::io::Result<Part>,
     ) -> Option<Same> {
         match same_within(src, dest, stop, (SAME_MAX, SAME_WITHIN), run) {
-            Ok(Bytes::Same(seen)) => Some(Same {
-                src: src.to_path_buf(),
-                dest: dest.to_path_buf(),
-                seen,
-            }),
+            Ok(Bytes::Same(seen)) => {
+                Some(Same { src: src.to_path_buf(), dest: dest.to_path_buf(), seen })
+            }
             _ => None,
         }
     }
@@ -441,10 +414,7 @@ impl Clashes {
         into: impl Fn(usize) -> PathBuf,
     ) -> Clashes {
         if found.iter().all(Option::is_none) {
-            return Clashes {
-                found,
-                ..Clashes::default()
-            };
+            return Clashes { found, ..Clashes::default() };
         }
         let bins = bins();
         let puts: Vec<Put> = (items.into_iter().enumerate())
@@ -563,9 +533,8 @@ fn past_free_room(
         /// What the old files kept so far need.
         kept: u64,
     }
-    let old: BTreeMap<&FileAt, u64> = (there.iter().chain(lost))
-        .map(|(at, seen)| (at, on_disk(seen.len)))
-        .collect();
+    let old: BTreeMap<&FileAt, u64> =
+        (there.iter().chain(lost)).map(|(at, seen)| (at, on_disk(seen.len))).collect();
     let mut drives: BTreeMap<u64, Drive> = BTreeMap::new();
     let mut costs: BTreeMap<FileAt, (u64, u64)> = BTreeMap::new();
     for (i, (src, op, dest)) in puts.iter().enumerate() {
@@ -578,10 +547,8 @@ fn past_free_room(
         if *op == DropOp::Shortcut || renamed() {
             continue;
         }
-        let drive = drives.entry(dev).or_insert_with(|| Drive {
-            free: free(&folder),
-            ..Drive::default()
-        });
+        let drive =
+            drives.entry(dev).or_insert_with(|| Drive { free: free(&folder), ..Drive::default() });
         let counted = written(src, Path::new(""), end, &mut |under, new| {
             let under = (!under.as_os_str().is_empty()).then(|| under.to_path_buf());
             let at = (i, under);
@@ -726,11 +693,7 @@ impl Asker {
     /// nothing was answered of yet.
     pub fn together(self, along: Vec<bool>) -> Asker {
         let verdicts = Vec::with_capacity(self.clashes.len());
-        let mut asker = Asker {
-            along,
-            verdicts,
-            ..self
-        };
+        let mut asker = Asker { along, verdicts, ..self };
         asker.settle();
         asker
     }
@@ -744,16 +707,13 @@ impl Asker {
 
     /// The clashes of the unit asked about.
     fn clashing(&self) -> impl Iterator<Item = (usize, &Found)> {
-        self.unit()
-            .filter_map(move |i| Some((i, self.clashes.get(i)?.as_ref()?)))
+        self.unit().filter_map(move |i| Some((i, self.clashes.get(i)?.as_ref()?)))
     }
 
     /// The item asked about: the first of its unit that clashes and is not known to be the same as
     /// what holds its name, else the first that clashes.
     fn asking(&self) -> Option<(usize, &Found)> {
-        let mut others = self
-            .clashing()
-            .filter(|(i, _)| self.alike.get(i) != Some(&true));
+        let mut others = self.clashing().filter(|(i, _)| self.alike.get(i) != Some(&true));
         others.next().or_else(|| self.clashing().next())
     }
 
@@ -810,8 +770,7 @@ impl Asker {
     /// The answer for all that stands for the files inside a folder, but for those
     /// [`Asker::asks_for_good`] tells of.
     pub fn files_answer(&self) -> Option<Answer> {
-        self.files
-            .filter(|&a| a != Answer::KeepBoth || self.keep == KeepBoth::Always)
+        self.files.filter(|&a| a != Answer::KeepBoth || self.keep == KeepBoth::Always)
     }
 
     /// Whether the folder asked about holds a file that is asked about though a Yes for all files
@@ -935,10 +894,7 @@ impl Asker {
         let over = |i: usize, found: &Found| Replacing {
             seen: found.seen,
             folder: found.folder.clone(),
-            gone: (self.gone.contains(&(i, None)))
-                .then(PathBuf::new)
-                .into_iter()
-                .collect(),
+            gone: (self.gone.contains(&(i, None))).then(PathBuf::new).into_iter().collect(),
             keeps: found.clash == Clash::Folder && self.files == Some(Answer::No),
             ..Replacing::default()
         };
@@ -993,16 +949,10 @@ impl Asker {
             return Step::Cancelled;
         }
         match (self.asking(), &self.merging) {
-            (Some((index, found)), Some((_, k))) => Step::Ask {
-                index,
-                clash: Clash::File,
-                inside: Some(found.inside[*k].0.clone()),
-            },
-            (Some((index, found)), None) => Step::Ask {
-                index,
-                clash: found.clash,
-                inside: None,
-            },
+            (Some((index, found)), Some((_, k))) => {
+                Step::Ask { index, clash: Clash::File, inside: Some(found.inside[*k].0.clone()) }
+            }
+            (Some((index, found)), None) => Step::Ask { index, clash: found.clash, inside: None },
             (None, _) => Step::Done(self.verdicts.clone()),
         }
     }
@@ -1062,10 +1012,7 @@ pub fn merge_folder(item: &Path, under: &Path) -> String {
 pub fn facts(path: &Path, is_12h: bool) -> (String, String) {
     use std::os::unix::fs::MetadataExt;
     match std::fs::symlink_metadata(path) {
-        Ok(m) => (
-            size_text(m.len()),
-            crate::props::format_time(m.mtime(), is_12h),
-        ),
+        Ok(m) => (size_text(m.len()), crate::props::format_time(m.mtime(), is_12h)),
         Err(_) => (String::new(), String::new()),
     }
 }
@@ -1174,11 +1121,7 @@ fn same_within(
 impl Part {
     fn open(path: &Path) -> std::io::Result<Part> {
         let seen = Seen::of(path).ok_or(std::io::ErrorKind::NotFound)?;
-        Ok(Part {
-            file: crate::ops::open_regular_nofollow(path)?,
-            seen,
-            bytes: Vec::new(),
-        })
+        Ok(Part { file: crate::ops::open_regular_nofollow(path)?, seen, bytes: Vec::new() })
     }
 
     /// The next bytes; at the end, an error when `path` changed since [`Part::open`].
@@ -1202,10 +1145,7 @@ mod tests {
     fn a_merged_file_is_named_from_the_merged_folder_down() {
         let item = Path::new("/srv/src/Reports");
         assert_eq!(merge_folder(item, Path::new("r.txt")), "Reports");
-        assert_eq!(
-            merge_folder(item, Path::new("2024/q1/r.txt")),
-            "Reports/2024/q1"
-        );
+        assert_eq!(merge_folder(item, Path::new("2024/q1/r.txt")), "Reports/2024/q1");
     }
 
     /// The clashes a copy and a Restore of a folder of 40 files, half of them in one inside, meet
@@ -1252,23 +1192,11 @@ mod tests {
 
     /// A clash of `kind` over a file seen as `Seen::default()`.
     fn c(kind: Clash) -> Option<Found> {
-        Some(Found {
-            clash: kind,
-            seen: Seen::default(),
-            inside: Vec::new(),
-            folder: None,
-        })
+        Some(Found { clash: kind, seen: Seen::default(), inside: Vec::new(), folder: None })
     }
 
     const R: Verdict = Verdict::Replace(Replacing {
-        seen: Seen {
-            dev: 0,
-            ino: 0,
-            mtime: (0, 0),
-            ctime: (0, 0),
-            len: 0,
-            dir: false,
-        },
+        seen: Seen { dev: 0, ino: 0, mtime: (0, 0), ctime: (0, 0), len: 0, dir: false },
         keeps: false,
         files: BTreeMap::new(),
         beside: BTreeSet::new(),
@@ -1280,20 +1208,13 @@ mod tests {
     /// A folder clash whose merge would put files `names` over files.
     fn merging(names: &[&str]) -> Option<Found> {
         Some(Found {
-            inside: names
-                .iter()
-                .map(|n| (PathBuf::from(n), Seen::default()))
-                .collect(),
+            inside: names.iter().map(|n| (PathBuf::from(n), Seen::default())).collect(),
             ..c(Clash::Folder)?
         })
     }
 
     fn ask(index: usize, clash: Clash, inside: Option<&str>) -> Step {
-        Step::Ask {
-            index,
-            clash,
-            inside: inside.map(PathBuf::from),
-        }
+        Step::Ask { index, clash, inside: inside.map(PathBuf::from) }
     }
 
     /// A merge's Replace with `yes` answered Yes and `no` answered No inside it.
@@ -1301,10 +1222,7 @@ mod tests {
         Verdict::Replace(Replacing {
             seen: Seen::default(),
             keeps: false,
-            files: yes
-                .iter()
-                .map(|n| (PathBuf::from(n), Seen::default()))
-                .collect(),
+            files: yes.iter().map(|n| (PathBuf::from(n), Seen::default())).collect(),
             beside: BTreeSet::new(),
             skipped: no.iter().map(PathBuf::from).collect(),
             gone: BTreeSet::new(),
@@ -1315,14 +1233,8 @@ mod tests {
     #[test]
     fn only_a_copy_or_move_elsewhere_onto_the_same_kind_asks() {
         let c = |op, app, same, src, dest| clash(op, app, same, src, dest);
-        assert_eq!(
-            c(DropOp::Copy, false, false, false, Some(false)),
-            Some(Clash::File)
-        );
-        assert_eq!(
-            c(DropOp::Move, false, false, true, Some(true)),
-            Some(Clash::Folder)
-        );
+        assert_eq!(c(DropOp::Copy, false, false, false, Some(false)), Some(Clash::File));
+        assert_eq!(c(DropOp::Move, false, false, true, Some(true)), Some(Clash::Folder));
         assert_eq!(c(DropOp::Copy, false, false, false, None), None, "free");
         assert_eq!(
             c(DropOp::Copy, false, true, false, Some(false)),
@@ -1385,30 +1297,18 @@ mod tests {
     #[test]
     fn a_batch_asks_once_per_name() {
         let t = tempfile::tempdir().unwrap();
-        let (a, b, dest) = (
-            t.path().join("a"),
-            t.path().join("b"),
-            t.path().join("dest"),
-        );
+        let (a, b, dest) = (t.path().join("a"), t.path().join("b"), t.path().join("dest"));
         for d in [&a, &b] {
             std::fs::create_dir_all(d.join("Reports")).unwrap();
             std::fs::write(d.join("x.txt"), "").unwrap();
         }
         std::fs::create_dir_all(dest.join("Reports")).unwrap();
         std::fs::write(dest.join("x.txt"), "").unwrap();
-        let paths = [
-            a.join("x.txt"),
-            b.join("x.txt"),
-            a.join("Reports"),
-            b.join("Reports"),
-        ];
-        let got: Vec<_> = clashes(
-            paths.iter().map(|p| (p.as_path(), DropOp::Copy, false)),
-            &dest,
-        )
-        .into_iter()
-        .map(|f| f.map(|f| f.clash))
-        .collect();
+        let paths = [a.join("x.txt"), b.join("x.txt"), a.join("Reports"), b.join("Reports")];
+        let got: Vec<_> = clashes(paths.iter().map(|p| (p.as_path(), DropOp::Copy, false)), &dest)
+            .into_iter()
+            .map(|f| f.map(|f| f.clash))
+            .collect();
         assert_eq!(got, [Some(Clash::File), None, Some(Clash::Folder), None]);
     }
 
@@ -1494,26 +1394,14 @@ mod tests {
     fn keep_both_puts_the_item_beside_the_one_there() {
         let mut a = Asker::new(vec![c(Clash::File), c(Clash::File)]);
         assert_eq!(a.answer(Answer::KeepBoth), ask(1, Clash::File, None));
-        assert_eq!(
-            a.answer(Answer::No),
-            Step::Done(vec![Verdict::Beside, Verdict::Skip])
-        );
+        assert_eq!(a.answer(Answer::No), Step::Done(vec![Verdict::Beside, Verdict::Skip]));
     }
 
     /// Two photos with two files each: the first's raw file and edits are there, then the second's
     /// photo and raw file. Then a photo alone, and one alone whose name is free.
     fn photos() -> Asker {
         let taken = || c(Clash::File);
-        let clashes = vec![
-            None,
-            taken(),
-            taken(),
-            taken(),
-            taken(),
-            None,
-            taken(),
-            None,
-        ];
+        let clashes = vec![None, taken(), taken(), taken(), taken(), None, taken(), None];
         let along = [false, true, true, false, true, true, false, false];
         Asker::new(clashes).together(along.into())
     }
@@ -1585,15 +1473,8 @@ mod tests {
             of.iter().map(same).collect::<BTreeMap<_, _>>()
         };
         a.skip_same(same(&[3, 6]));
-        assert_eq!(
-            a.answer(Answer::Yes),
-            ask(3, Clash::File, None),
-            "4 differs"
-        );
-        assert_eq!(
-            a.answer(Answer::Yes),
-            Step::Done(vec![Put, R, R, R, R, Put, Skip, Put])
-        );
+        assert_eq!(a.answer(Answer::Yes), ask(3, Clash::File, None), "4 differs");
+        assert_eq!(a.answer(Answer::Yes), Step::Done(vec![Put, R, R, R, R, Put, Skip, Put]));
         assert_eq!(a.into_skipped().len(), 1);
 
         let mut a = photos();
@@ -1618,10 +1499,7 @@ mod tests {
     fn keep_both_inside_a_merge_puts_that_file_beside() {
         let mut a = Asker::new(vec![merging(&["a.txt", "q1/b.txt"]), c(Clash::File)]);
         a.answer(Answer::Yes);
-        assert_eq!(
-            a.answer(Answer::KeepBoth),
-            ask(0, Clash::File, Some("q1/b.txt"))
-        );
+        assert_eq!(a.answer(Answer::KeepBoth), ask(0, Clash::File, Some("q1/b.txt")));
         assert_eq!(a.answer(Answer::Yes), ask(1, Clash::File, None));
         let Step::Done(v) = a.answer(Answer::No) else {
             panic!("all asked");
@@ -1638,10 +1516,7 @@ mod tests {
     /// the files answered Yes are replaced; a folder's No asks nothing inside.
     #[test]
     fn a_merged_folder_asks_for_each_file_inside() {
-        let mut a = Asker::new(vec![
-            merging(&["a.txt", "q1/b.txt", "c.txt"]),
-            c(Clash::File),
-        ]);
+        let mut a = Asker::new(vec![merging(&["a.txt", "q1/b.txt", "c.txt"]), c(Clash::File)]);
         assert_eq!(a.step(), ask(0, Clash::Folder, None));
         assert_eq!(a.answer(Answer::Yes), ask(0, Clash::File, Some("a.txt")));
         assert_eq!(a.answer(Answer::Yes), ask(0, Clash::File, Some("q1/b.txt")));
@@ -1649,18 +1524,11 @@ mod tests {
         assert_eq!(a.answer(Answer::Yes), ask(1, Clash::File, None));
         assert_eq!(
             a.answer(Answer::No),
-            Step::Done(vec![
-                merged(&["a.txt", "c.txt"], &["q1/b.txt"]),
-                Verdict::Skip
-            ])
+            Step::Done(vec![merged(&["a.txt", "c.txt"], &["q1/b.txt"]), Verdict::Skip])
         );
 
         let mut a = Asker::new(vec![merging(&["a.txt"]), c(Clash::File)]);
-        assert_eq!(
-            a.answer(Answer::No),
-            ask(1, Clash::File, None),
-            "no file asked"
-        );
+        assert_eq!(a.answer(Answer::No), ask(1, Clash::File, None), "no file asked");
     }
 
     /// An answer for all on a file inside a merge stands for the files still to come there, on
@@ -1668,12 +1536,7 @@ mod tests {
     #[test]
     fn an_answer_for_all_files_leaves_the_folders_to_be_asked() {
         let batch = || {
-            vec![
-                merging(&["a.txt", "b.txt", "c.txt"]),
-                c(Clash::File),
-                None,
-                merging(&["d.txt"]),
-            ]
+            vec![merging(&["a.txt", "b.txt", "c.txt"]), c(Clash::File), None, merging(&["d.txt"])]
         };
         let beside = |names: &[&str], no: &[&str]| {
             let Verdict::Replace(mut r) = merged(&[], no) else {
@@ -1687,12 +1550,7 @@ mod tests {
             other => other,
         };
         for (all, first, file, last) in [
-            (
-                Answer::Yes,
-                merged(&["b.txt", "c.txt"], &["a.txt"]),
-                R,
-                merged(&["d.txt"], &[]),
-            ),
+            (Answer::Yes, merged(&["b.txt", "c.txt"], &["a.txt"]), R, merged(&["d.txt"], &[])),
             (
                 Answer::No,
                 merged(&[], &["a.txt", "b.txt", "c.txt"]),
@@ -1727,32 +1585,18 @@ mod tests {
     /// and each file of the batch, is still asked about.
     #[test]
     fn an_answer_for_all_folders_answers_no_file() {
-        let mut a = Asker::new(vec![
-            merging(&["a.txt"]),
-            merging(&["b.txt"]),
-            c(Clash::File),
-        ]);
-        assert_eq!(
-            a.answer_all(Answer::Yes),
-            ask(0, Clash::File, Some("a.txt"))
-        );
+        let mut a = Asker::new(vec![merging(&["a.txt"]), merging(&["b.txt"]), c(Clash::File)]);
+        assert_eq!(a.answer_all(Answer::Yes), ask(0, Clash::File, Some("a.txt")));
         assert_eq!(a.answer(Answer::No), ask(1, Clash::File, Some("b.txt")));
         assert_eq!(a.answer(Answer::Yes), ask(2, Clash::File, None));
         assert_eq!(
             a.answer(Answer::No),
-            Step::Done(vec![
-                merged(&[], &["a.txt"]),
-                merged(&["b.txt"], &[]),
-                Verdict::Skip
-            ])
+            Step::Done(vec![merged(&[], &["a.txt"]), merged(&["b.txt"], &[]), Verdict::Skip])
         );
 
         let mut a = Asker::new(vec![merging(&["a.txt"]), c(Clash::File), c(Clash::Folder)]);
         assert_eq!(a.answer_all(Answer::No), ask(1, Clash::File, None));
-        assert_eq!(
-            a.answer(Answer::Yes),
-            Step::Done(vec![Verdict::Skip, R, Verdict::Skip])
-        );
+        assert_eq!(a.answer(Answer::Yes), Step::Done(vec![Verdict::Skip, R, Verdict::Skip]));
     }
 
     /// Keep both for all stops at a question that does not take it, which is asked; there it is no
@@ -1766,18 +1610,11 @@ mod tests {
         assert_eq!(a.answer(Answer::Yes), ask(1, Clash::File, Some("a.txt")));
         assert!(!a.takes_both());
         for refused in [Asker::answer, Asker::answer_all] {
-            assert_eq!(
-                refused(&mut a, Answer::KeepBoth),
-                ask(1, Clash::File, Some("a.txt"))
-            );
+            assert_eq!(refused(&mut a, Answer::KeepBoth), ask(1, Clash::File, Some("a.txt")));
         }
         assert_eq!(
             a.answer(Answer::No),
-            Step::Done(vec![
-                Verdict::Beside,
-                merged(&[], &["a.txt"]),
-                Verdict::Beside
-            ]),
+            Step::Done(vec![Verdict::Beside, merged(&[], &["a.txt"]), Verdict::Beside]),
             "the last file takes the answer that stands"
         );
         assert!(!Asker::new(batch).keeping(KeepBoth::Never).takes_both());
@@ -1785,14 +1622,7 @@ mod tests {
 
     #[test]
     fn a_yes_for_all_covers_a_file_gone_for_good_only_once_a_question_said_so() {
-        let files = || {
-            vec![
-                c(Clash::File),
-                c(Clash::File),
-                c(Clash::File),
-                c(Clash::File),
-            ]
-        };
+        let files = || vec![c(Clash::File), c(Clash::File), c(Clash::File), c(Clash::File)];
         let gone = BTreeSet::from([(1, None), (3, None)]);
         let mut a = Asker::new(files()).losing(gone);
         assert!(!a.for_good());
@@ -1847,13 +1677,7 @@ mod tests {
             }
             found
         };
-        for (len, kept) in [
-            (cap / 4, 4),
-            (cap / 3, 3),
-            (cap / 2, 2),
-            (cap, 1),
-            (cap + 1, 0),
-        ] {
+        for (len, kept) in [(cap / 4, 4), (cap / 3, 3), (cap / 2, 2), (cap, 1), (cap + 1, 0)] {
             let gone = gone_for_good(
                 &sized(len),
                 &puts(DropOp::Move),
@@ -1861,11 +1685,7 @@ mod tests {
                 |_| None,
                 COUNT_WITHIN,
             );
-            assert_eq!(
-                gone,
-                BTreeSet::from_iter(all().split_off(kept)),
-                "{kept} fit the bin"
-            );
+            assert_eq!(gone, BTreeSet::from_iter(all().split_off(kept)), "{kept} fit the bin");
         }
         // 20 KiB for R/new and three folders (R, in, S), 8 KiB more while a file is written, and
         // 8 KiB for each old file kept.
@@ -1874,19 +1694,10 @@ mod tests {
             gone_for_good(&found, &puts(DropOp::Copy), Some(&bins), room, COUNT_WITHIN)
         };
         for (kib, kept) in [(28 + 32, 4), (28 + 31, 3), (28 + 8, 1), (28 + 7, 0), (1, 0)] {
-            assert_eq!(
-                free(kib),
-                BTreeSet::from_iter(all().split_off(kept)),
-                "{kib} KiB free"
-            );
+            assert_eq!(free(kib), BTreeSet::from_iter(all().split_off(kept)), "{kib} KiB free");
         }
-        let renames = gone_for_good(
-            &found,
-            &puts(DropOp::Move),
-            Some(&bins),
-            |_| Some(0),
-            COUNT_WITHIN,
-        );
+        let renames =
+            gone_for_good(&found, &puts(DropOp::Move), Some(&bins), |_| Some(0), COUNT_WITHIN);
         // Those past the limit of the bin give up their room, so only R/a is to be kept beside.
         let (large, copies) = (sized(cap), puts(DropOp::Copy));
         let beside = |free: u64| {
@@ -1900,10 +1711,7 @@ mod tests {
         let within = std::time::Duration::from_millis(120);
         let slow = gone_for_good(&found, &copies, Some(&bins), |_| Some(0), within);
         SLOW_LOOK.set(std::time::Duration::ZERO);
-        assert!(
-            started.elapsed() < std::time::Duration::from_millis(400),
-            "of 9 looks"
-        );
+        assert!(started.elapsed() < std::time::Duration::from_millis(400), "of 9 looks");
         assert_eq!(slow, [].into(), "there is taken to be room");
 
         assert_eq!(renames, [].into(), "a rename needs no room");
@@ -1912,15 +1720,8 @@ mod tests {
         asker.answer_all(Answer::Yes);
         assert!(!asker.for_good(), "the first file goes to the bin");
         asker.answer_all(Answer::Yes);
-        assert!(
-            asker.for_good(),
-            "a Yes for all stops at the next, whose box says so"
-        );
-        assert_eq!(
-            every_file(&found),
-            BTreeSet::from_iter(all()),
-            "in a zip each is"
-        );
+        assert!(asker.for_good(), "a Yes for all stops at the next, whose box says so");
+        assert_eq!(every_file(&found), BTreeSet::from_iter(all()), "in a zip each is");
     }
 
     /// The room of the drive that a link leads to counts, not that of the drive the link is on.
@@ -1938,18 +1739,13 @@ mod tests {
             [t.path(), far.path()].map(Path::to_path_buf).into(),
         );
         let lost = |src: PathBuf, dest: PathBuf| {
-            let found = vec![c(Clash::File).map(|found| Found {
-                seen: Seen::of(&dest).unwrap(),
-                ..found
-            })];
+            let found =
+                vec![c(Clash::File).map(|found| Found { seen: Seen::of(&dest).unwrap(), ..found })];
             let puts = [(src.as_path(), DropOp::Move, dest)];
             !gone_for_good(&found, &puts, Some(&bins), |_| Some(0), COUNT_WITHIN).is_empty()
         };
         let through = |name: &str| t.path().join("link").join(name);
-        assert!(
-            lost(near.join("a"), through("a")),
-            "a copy to the far drive"
-        );
+        assert!(lost(near.join("a"), through("a")), "a copy to the far drive");
         assert!(!lost(far.path().join("b"), through("a")), "a rename there");
     }
 
@@ -1984,33 +1780,21 @@ mod tests {
             found.seen.len = len;
             found.inside = match clash {
                 Clash::File => Vec::new(),
-                Clash::Folder => vec![
-                    ("sub/big".into(), found.seen),
-                    ("a".into(), Seen::default()),
-                ],
+                Clash::Folder => {
+                    vec![("sub/big".into(), found.seen), ("a".into(), Seen::default())]
+                }
             };
             Some(found)
         };
-        let clashes = [
-            sized(Clash::File, 1 << 50),
-            None,
-            sized(Clash::Folder, 1 << 50),
-        ];
+        let clashes = [sized(Clash::File, 1 << 50), None, sized(Clash::Folder, 1 << 50)];
         let lost = |bins: &crate::trash::Bins, bin: &Path, at: &Path| {
             let to = [at.join("x"), at.join("y"), at.join("D")];
             let files = ["x", "y", "D"].map(|n| bin.join("files").join(n));
             let items = files.iter().zip(&to);
-            losses_in(
-                bins,
-                &clashes,
-                items.map(|(f, to)| (f.as_path(), Some(to.as_path()))),
-            )
+            losses_in(bins, &clashes, items.map(|(f, to)| (f.as_path(), Some(to.as_path()))))
         };
         let inside = |under: &str| (2, Some(PathBuf::from(under)));
-        assert_eq!(
-            lost(&bins, &home, t.path()),
-            [(0, None), inside("sub/big")].into()
-        );
+        assert_eq!(lost(&bins, &home, t.path()), [(0, None), inside("sub/big")].into());
         let stick = drive.join(".Trash-1");
         assert!(lost(&bins, &stick, &drive).is_empty());
         bins.policy.global.remove_immediately = true;
@@ -2026,10 +1810,7 @@ mod tests {
         let puts = ["a/x", "b/x", "b/y"].map(|n| (Path::new(n), DropOp::Copy, t.path().join(n)));
         let clashes = [0; 3].map(|_| {
             let found = c(Clash::File)?;
-            let seen = Seen {
-                len: 1 << 50,
-                ..found.seen
-            };
+            let seen = Seen { len: 1 << 50, ..found.seen };
             Some(Found { seen, ..found })
         });
         let meter = std::sync::Arc::new(crate::progress::Meter::default());
@@ -2102,18 +1883,12 @@ mod tests {
         std::fs::create_dir(b.join("odd")).unwrap();
         let found = clash_at(&a, &t.path().join("b"), DropOp::Copy, false).expect("a clash");
         assert_eq!(found.clash, Clash::Folder);
-        let inside: Vec<(PathBuf, Option<Seen>)> = found
-            .inside
-            .into_iter()
-            .map(|(p, seen)| (p, Some(seen)))
-            .collect();
+        let inside: Vec<(PathBuf, Option<Seen>)> =
+            found.inside.into_iter().map(|(p, seen)| (p, Some(seen))).collect();
         assert_eq!(
             inside,
             [
-                (
-                    "q1/deep/low.txt".into(),
-                    Seen::of(&b.join("q1/deep/low.txt"))
-                ),
+                ("q1/deep/low.txt".into(), Seen::of(&b.join("q1/deep/low.txt"))),
                 ("same.txt".into(), Seen::of(&b.join("same.txt"))),
             ]
         );
@@ -2138,10 +1913,7 @@ mod tests {
         let (sf, sd) = (Seen::of(&f).unwrap(), Seen::of(&d).unwrap());
         assert!(sf.still(&f) && sd.still(&d));
         std::fs::write(d.join("new.txt"), "").unwrap();
-        assert!(
-            sd.still(&d),
-            "a folder whose contents changed is the same folder"
-        );
+        assert!(sd.still(&d), "a folder whose contents changed is the same folder");
         assert_eq!(
             sf.renumbered().now(&f),
             Some(sf),
@@ -2153,10 +1925,7 @@ mod tests {
         assert!(!sf.renumbered().still(&f));
         std::fs::remove_dir_all(&d).unwrap();
         std::fs::write(&d, "a file now").unwrap();
-        assert!(
-            !sd.still(&d),
-            "a file where the folder was is not the folder"
-        );
+        assert!(!sd.still(&d), "a file where the folder was is not the folder");
         std::fs::remove_file(&d).unwrap();
         assert!(!sd.still(&d), "nothing there is not the folder");
     }
@@ -2206,10 +1975,7 @@ mod tests {
         assert!(within(len, time));
         assert!(!within(len - 1, time), "over the size read");
         assert!(!within(len, Duration::ZERO), "out of time");
-        assert!(
-            !same_contents(&a, &b, &AtomicBool::new(true), run),
-            "stopped"
-        );
+        assert!(!same_contents(&a, &b, &AtomicBool::new(true), run), "stopped");
 
         let ends_early = |_: &Path, read: PartRead| {
             use std::io::Seek;
@@ -2236,11 +2002,7 @@ mod tests {
     /// `src` and `dest` as they are, taken for the same.
     fn same(src: &Path, dest: &Path) -> Same {
         let seen = [src, dest].map(|p| Seen::of(p).unwrap_or_default());
-        Same {
-            src: src.to_path_buf(),
-            dest: dest.to_path_buf(),
-            seen,
-        }
+        Same { src: src.to_path_buf(), dest: dest.to_path_buf(), seen }
     }
 
     /// The later files found the same are answered No without being asked about, whatever answer
@@ -2250,22 +2012,14 @@ mod tests {
         let file = |i: usize| (i, None);
         let inside = |p: &str| (2, Some(PathBuf::from(p)));
         let batch = || {
-            Asker::new(vec![
-                c(Clash::File),
-                c(Clash::File),
-                merging(&["x", "y"]),
-                c(Clash::File),
-            ])
+            Asker::new(vec![c(Clash::File), c(Clash::File), merging(&["x", "y"]), c(Clash::File)])
         };
         let found = || {
             let of = |n: &str| same(Path::new(n), Path::new("there"));
             BTreeMap::from([(file(1), of("b")), (inside("x"), of("x"))])
         };
         let mut a = batch();
-        assert_eq!(
-            a.later_files(),
-            [file(1), inside("x"), inside("y"), file(3)]
-        );
+        assert_eq!(a.later_files(), [file(1), inside("x"), inside("y"), file(3)]);
         assert!(!a.skips_same());
         a.skip_same(found());
         assert!(a.skips_same());
@@ -2275,12 +2029,7 @@ mod tests {
         assert_eq!(a.answer(Answer::Yes), ask(3, Clash::File, None));
         assert_eq!(
             a.answer(Answer::No),
-            Step::Done(vec![
-                Verdict::Skip,
-                Verdict::Skip,
-                merged(&["y"], &["x"]),
-                Verdict::Skip
-            ])
+            Step::Done(vec![Verdict::Skip, Verdict::Skip, merged(&["y"], &["x"]), Verdict::Skip])
         );
         let skipped: Vec<_> = a.into_skipped().into_iter().map(|s| s.src).collect();
         assert_eq!(skipped, [PathBuf::from("b"), PathBuf::from("x")]);

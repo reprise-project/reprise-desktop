@@ -12,11 +12,7 @@ impl OwnBin {
         let turn = crate::tests::TRASH_ENV.lock();
         let turn = turn.unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = tempfile::tempdir().expect("a temp dir");
-        OwnBin {
-            _home: DataHome::set(&dir.path().join("home")),
-            _turn: turn,
-            dir,
-        }
+        OwnBin { _home: DataHome::set(&dir.path().join("home")), _turn: turn, dir }
     }
 
     fn names(&self) -> Vec<String> {
@@ -55,10 +51,7 @@ pub(super) fn paste_onto_taken_names(
     ex.pasted(
         FileClip {
             cut: false,
-            paths: ["a.txt", "b.txt", "Reports"]
-                .iter()
-                .map(|n| src.join(n))
-                .collect(),
+            paths: ["a.txt", "b.txt", "Reports"].iter().map(|n| src.join(n)).collect(),
         },
         ctx,
     );
@@ -81,29 +74,17 @@ fn a_paste_whose_clash_check_answers_late_asks_on_a_later_wake() {
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
     for name in ["Reports", "a.txt"] {
-        ex.put_all(
-            &[src.join(name)],
-            &dest,
-            &|_| Some(DropOp::Copy),
-            false,
-            &mut ctx,
-        );
+        ex.put_all(&[src.join(name)], &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
     }
     assert_eq!(asked(&ex), None, "no prompt before the check answers");
     assert!(ex.busy(), "a close waits for the check");
     drop(closed);
     ex.held = None;
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm Folder Replace".to_string(), "Reports".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "Reports".to_string())));
     ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
 }
 
 #[test]
@@ -120,21 +101,12 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
-    ex.put_all(
-        &[src.join("a.txt")],
-        &dest,
-        &|_| Some(DropOp::Copy),
-        false,
-        &mut ctx,
-    );
+    ex.put_all(&[src.join("a.txt")], &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     match ex.dialog() {
         Some(Dialog::Message { title, text, .. }) => assert_eq!(
             (title.as_str(), &**text),
-            (
-                "Error Copying File or Folder",
-                "The location is not responding."
-            )
+            ("Error Copying File or Folder", "The location is not responding.")
         ),
         _ => panic!("the give-up box is up"),
     }
@@ -143,10 +115,7 @@ fn a_paste_whose_clash_check_passes_the_deadline_gives_up_and_copies_nothing() {
     ex.held = None;
     std::thread::sleep(std::time::Duration::from_millis(100));
     ex.wake(&mut ctx);
-    assert!(
-        !dest.join("a.txt").exists(),
-        "the late check starts no copy"
-    );
+    assert!(!dest.join("a.txt").exists(), "the late check starts no copy");
 }
 
 #[test]
@@ -164,13 +133,7 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
     let checking = check.write().expect("lock");
     ex.held = Some(check.clone());
     for name in ["a.txt", "b.txt"] {
-        ex.put_all(
-            &[src.join(name)],
-            &dest,
-            &|_| Some(DropOp::Copy),
-            false,
-            &mut ctx,
-        );
+        ex.put_all(&[src.join(name)], &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
     }
     let stat = std::sync::Arc::new(std::sync::RwLock::new(()));
     let statting = stat.write().expect("lock");
@@ -182,27 +145,18 @@ fn a_replace_prompt_whose_files_answer_late_comes_up_on_a_later_wake() {
     drop(statting);
     ex.held = None;
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     match ex.dialog() {
         Some(Dialog::Replace(r)) => match &r.fields.subject {
             replacebox::Subject::File { existing, incoming } => {
-                assert_eq!(
-                    (existing.size.as_str(), incoming.size.as_str()),
-                    ("3 bytes", "1 byte")
-                );
+                assert_eq!((existing.size.as_str(), incoming.size.as_str()), ("3 bytes", "1 byte"));
             }
             replacebox::Subject::Folder(_) => panic!("a file clash shows both files"),
         },
         _ => panic!("the replace prompt is up"),
     }
     ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "b.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
 }
 
 #[test]
@@ -218,13 +172,7 @@ fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
     let check = std::sync::Arc::new(std::sync::RwLock::new(()));
     let checking = check.write().expect("lock");
     ex.held = Some(check.clone());
-    ex.put_all(
-        &[src.join("a.txt")],
-        &dest,
-        &|_| Some(DropOp::Copy),
-        false,
-        &mut ctx,
-    );
+    ex.put_all(&[src.join("a.txt")], &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
     let stat = std::sync::Arc::new(std::sync::RwLock::new(()));
     let statting = stat.write().expect("lock");
     ex.held = Some(stat.clone());
@@ -239,10 +187,7 @@ fn a_failure_raised_while_a_prompts_files_are_read_comes_up_after_the_prompt() {
     drop(statting);
     ex.held = None;
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     ex.event(crate::DIALOG, key_event_alt('s'), &mut ctx);
     assert!(ex.holds_a_job(), "the failure is up after the prompt");
 }
@@ -286,14 +231,8 @@ fn a_paste_whose_clash_check_answers_after_close_keeps_the_clashes_puts_the_rest
     };
     assert_eq!(asked(&ex), None, "no prompt on the hidden window");
     assert!(quit, "the closed window quits once the paste is done");
-    assert_eq!(
-        std::fs::read_to_string(dest.join("a.txt")).ok().as_deref(),
-        Some("old")
-    );
-    assert!(
-        dest.join("b.txt").exists(),
-        "b.txt, which did not clash, is copied"
-    );
+    assert_eq!(std::fs::read_to_string(dest.join("a.txt")).ok().as_deref(), Some("old"));
+    assert!(dest.join("b.txt").exists(), "b.txt, which did not clash, is copied");
 }
 
 #[test]
@@ -313,10 +252,7 @@ fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_res
     let check = std::sync::Arc::new(std::sync::RwLock::new(()));
     let checking = check.write().expect("lock");
     ex.held = Some(check.clone());
-    for batch in [
-        &[src.join("a.txt"), src.join("c.txt")][..],
-        &[src.join("b.txt")],
-    ] {
+    for batch in [&[src.join("a.txt"), src.join("c.txt")][..], &[src.join("b.txt")]] {
         ex.put_all(batch, &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
     }
     let stat = std::sync::Arc::new(std::sync::RwLock::new(()));
@@ -325,10 +261,7 @@ fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_res
     drop(checking);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty());
     assert!(ex.reading() && ex.pastes_waiting() == 1);
-    assert!(
-        !ex.run(Command::Close, &mut ctx).quit,
-        "the prompt's read is out"
-    );
+    assert!(!ex.run(Command::Close, &mut ctx).quit, "the prompt's read is out");
     drop(statting);
     ex.held = None;
 
@@ -351,10 +284,7 @@ fn a_paste_whose_prompt_is_still_reading_at_close_keeps_the_clashes_puts_the_res
             "{name} is kept"
         );
     }
-    assert!(
-        dest.join("c.txt").exists(),
-        "c.txt, which did not clash, is copied"
-    );
+    assert!(dest.join("c.txt").exists(), "c.txt, which did not clash, is copied");
 }
 
 /// The prompt whose files land after Close answers No and opens no box of its own, so a box a
@@ -377,10 +307,7 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
     let check = std::sync::Arc::new(std::sync::RwLock::new(()));
     let checking = check.write().expect("lock");
     ex.held = Some(check.clone());
-    for batch in [
-        &[src.join("a.txt")][..],
-        &[src.join("b.txt"), src.join("d.txt")],
-    ] {
+    for batch in [&[src.join("a.txt")][..], &[src.join("b.txt"), src.join("d.txt")]] {
         ex.put_all(batch, &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
     }
     let stat = std::sync::Arc::new(std::sync::RwLock::new(()));
@@ -407,8 +334,7 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
     );
     ex.event(ex.dialog_win(), key_event_escape(), &mut ctx);
     assert!(
-        ex.event(repriseapp::MAIN, repriseapp::Event::Wake, &mut ctx)
-            .quit,
+        ex.event(repriseapp::MAIN, repriseapp::Event::Wake, &mut ctx).quit,
         "the closed window quits once its box is answered"
     );
     for name in ["a.txt", "b.txt"] {
@@ -418,10 +344,7 @@ fn a_box_raised_after_a_prompts_read_lands_at_close_waits_behind_the_next_paste(
             "{name} is kept"
         );
     }
-    assert!(
-        dest.join("d.txt").exists(),
-        "d.txt, which did not clash, is copied"
-    );
+    assert!(dest.join("d.txt").exists(), "d.txt, which did not clash, is copied");
 }
 
 #[test]
@@ -438,20 +361,12 @@ fn closing_with_the_replace_prompt_up_answers_no_puts_the_rest_and_quits() {
     }
     std::fs::write(src.join("c.txt"), "c").expect("write");
     let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
-    for batch in [
-        &[src.join("a.txt"), src.join("c.txt")][..],
-        &[src.join("b.txt")],
-    ] {
+    for batch in [&[src.join("a.txt"), src.join("c.txt")][..], &[src.join("b.txt")]] {
         ex.put_all(batch, &dest, &|_| Some(DropOp::Copy), false, &mut ctx);
     }
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        ex.clashing.is_empty() && !ex.reading()
-    });
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.clashing.is_empty() && !ex.reading());
     assert!(asked(&ex).is_some() && ex.pastes_waiting() == 1);
-    assert!(
-        !ex.run(Command::Close, &mut ctx).quit,
-        "the window waits for the rest of the paste"
-    );
+    assert!(!ex.run(Command::Close, &mut ctx).quit, "the window waits for the rest of the paste");
     assert_eq!(asked(&ex), None, "no prompt on the hidden window");
 
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -472,35 +387,20 @@ fn closing_with_the_replace_prompt_up_answers_no_puts_the_rest_and_quits() {
             "{name} is kept"
         );
     }
-    assert!(
-        dest.join("c.txt").exists(),
-        "c.txt, which did not clash, is copied"
-    );
+    assert!(dest.join("c.txt").exists(), "c.txt, which did not clash, is copied");
 }
 
 #[test]
 fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
     let mut ctx = test_ctx();
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     ex.dialog_event(key_event_alt('y'), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "b.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "b.txt".to_string())));
     ex.dialog_event(key_event_alt('s'), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm Folder Replace".to_string(), "Reports".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "Reports".to_string())));
     ex.dialog_event(key_event_alt('y'), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "r.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
     assert!(
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.for_all.is_none()),
         "the last question has none to answer with it"
@@ -516,10 +416,7 @@ fn the_replace_prompt_asks_per_clash_and_carries_out_each_answer() {
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
     assert_eq!(read("a.txt"), "new a");
     assert_eq!(read("b.txt"), "old");
-    assert!(
-        read("Reports/r.txt").ends_with("src"),
-        "the merge replaced r.txt"
-    );
+    assert!(read("Reports/r.txt").ends_with("src"), "the merge replaced r.txt");
     assert!(!dest.join("a (2).txt").exists() && !dest.join("Copy of a.txt").exists());
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
 }
@@ -530,8 +427,7 @@ fn copied_earlier(dest: &std::path::Path, ex: &mut Explorer) -> std::path::PathB
     use reprisefs::undo::{Undoable, landed};
     let earlier = dest.join("earlier.txt");
     std::fs::write(&earlier, "earlier").expect("write");
-    ex.undos
-        .push(Undoable::Copied(earlier.clone(), landed(&earlier)));
+    ex.undos.push(Undoable::Copied(earlier.clone(), landed(&earlier)));
     ex.sync_undo();
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy));
     earlier
@@ -584,8 +480,7 @@ fn a_paste_and_its_redo_each_make_room_in_the_bin() {
     };
     let fill = || {
         let bins = reprisefs::trash::Bins::system().expect("a bin");
-        bins.trash(&sized(t.path().join("0older"), 4))
-            .expect("trashed");
+        bins.trash(&sized(t.path().join("0older"), 4)).expect("trashed");
     };
     sized(dest.join("a.txt"), 3);
     fill();
@@ -634,12 +529,7 @@ fn a_paste_over_a_file_gone_for_good_says_so_and_leaves_nothing_earlier_to_undo(
 fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
     use reprisefs::jobs::{PutEvent, PutItem, PutJob};
     use reprisefs::ops::{Over, PutError};
-    let gone = || {
-        PutEvent::Did(Over {
-            gone: true,
-            ..Over::default()
-        })
-    };
+    let gone = || PutEvent::Did(Over { gone: true, ..Over::default() });
     let failed = |merged: bool| PutEvent::Failed {
         index: 0,
         error: std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
@@ -684,20 +574,10 @@ fn a_failed_merge_with_a_file_gone_for_good_leaves_nothing_earlier_to_undo() {
         assert!(ex.put.is_none(), "the put ended");
         ex.undo
     };
-    assert_eq!(
-        undo_after(vec![gone(), failed(true), PutEvent::Finished]),
-        None
-    );
-    let gave_up = PutEvent::Failed {
-        index: 0,
-        error: PutError::NotResponding,
-        merged: false,
-        inside: false,
-    };
-    assert_eq!(
-        undo_after(vec![gave_up, PutEvent::Finished, gone(), failed(true)]),
-        None
-    );
+    assert_eq!(undo_after(vec![gone(), failed(true), PutEvent::Finished]), None);
+    let gave_up =
+        PutEvent::Failed { index: 0, error: PutError::NotResponding, merged: false, inside: false };
+    assert_eq!(undo_after(vec![gave_up, PutEvent::Finished, gone(), failed(true)]), None);
     assert_eq!(
         undo_after(vec![failed(false), PutEvent::Finished]),
         Some(reprisefs::undo::Label::Copy)
@@ -712,10 +592,7 @@ fn no_on_a_file_inside_a_merge_keeps_it() {
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.dialog_event(key_event_alt('y'), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "r.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
@@ -731,10 +608,7 @@ fn keep_both_on_a_file_inside_a_merge_puts_it_beside_the_one_there() {
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.dialog_event(key_event_alt('y'), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "r.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "r.txt".to_string())));
     assert!(
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.keep_both),
         "a file inside a merge offers Keep both"
@@ -743,14 +617,8 @@ fn keep_both_on_a_file_inside_a_merge_puts_it_beside_the_one_there() {
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert!(
-        read("Reports/r.txt").ends_with("dest"),
-        "the file there is kept"
-    );
-    assert!(
-        read("Reports/r (2).txt").ends_with("src"),
-        "the copy lands beside it"
-    );
+    assert!(read("Reports/r.txt").ends_with("dest"), "the file there is kept");
+    assert!(read("Reports/r (2).txt").ends_with("src"), "the copy lands beside it");
 }
 
 #[test]
@@ -759,10 +627,7 @@ fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
     let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.dialog_event(key_event_alt('s'), &mut ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm Folder Replace".to_string(), "Reports".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm Folder Replace".to_string(), "Reports".to_string())));
     assert!(
         matches!(ex.dialog(), Some(Dialog::Replace(r)) if r.fields.keep_both),
         "a folder offers Keep both"
@@ -771,14 +636,8 @@ fn keep_both_on_a_folder_copies_it_beside_the_one_there() {
     assert!(ex.dialog().is_none(), "nothing inside it is asked about");
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert!(
-        read("Reports/r.txt").ends_with("dest"),
-        "the folder there is kept"
-    );
-    assert!(
-        read("Reports (2)/r.txt").ends_with("src"),
-        "the copy lands beside it"
-    );
+    assert!(read("Reports/r.txt").ends_with("dest"), "the folder there is kept");
+    assert!(read("Reports (2)/r.txt").ends_with("src"), "the copy lands beside it");
 }
 
 #[test]
@@ -805,10 +664,7 @@ fn arrows_move_the_replace_prompt_s_focus_and_enter_presses_it() {
     );
     ex.dialog_event(key_event_alt('y'), &mut ctx);
     ex.dialog_event(key_event_alt('y'), &mut ctx);
-    assert!(
-        ex.dialog().is_none(),
-        "the folder and r.txt inside it answered"
-    );
+    assert!(ex.dialog().is_none(), "the folder and r.txt inside it answered");
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
     assert_eq!(read("a.txt"), "old", "Keep both kept a.txt");
@@ -837,24 +693,15 @@ fn a_folders_box_says_which_of_its_files_are_asked_about() {
     use reprisefs::replace::{Answer, Asker, Clash, Found, KeepBoth, Same, Step};
     use reprisekit::controls::replacebox::Inside;
     let found = |clash, inside: &[&str]| {
-        let inside = inside
-            .iter()
-            .map(|n| (PathBuf::from(n), Default::default()));
-        Some(Found {
-            clash,
-            seen: Default::default(),
-            inside: inside.collect(),
-            folder: None,
-        })
+        let inside = inside.iter().map(|n| (PathBuf::from(n), Default::default()));
+        Some(Found { clash, seen: Default::default(), inside: inside.collect(), folder: None })
     };
     let batch = || {
         let folder = found(Clash::Folder, &["a.txt", "b.txt"]);
         Asker::new(vec![found(Clash::File, &[]), folder])
     };
     let gone = |files: &[(usize, Option<&str>)]| {
-        let files = files
-            .iter()
-            .map(|(i, under)| (*i, under.map(PathBuf::from)));
+        let files = files.iter().map(|(i, under)| (*i, under.map(PathBuf::from)));
         batch().losing(files.collect())
     };
     let b = (1, Some("b.txt"));
@@ -877,20 +724,8 @@ fn a_folders_box_says_which_of_its_files_are_asked_about() {
     for (what, mut asker, all, says, follow) in [
         ("a Yes to one file", batch(), None, Inside::Asked, 2),
         ("same ones skipped", same, None, Inside::AskedUnlessSame, 1),
-        (
-            "a Yes for all",
-            batch(),
-            Some(Answer::Yes),
-            Inside::Answered,
-            0,
-        ),
-        (
-            "a Skip for all",
-            gone(&[b]),
-            Some(Answer::No),
-            Inside::Answered,
-            0,
-        ),
+        ("a Yes for all", batch(), Some(Answer::Yes), Inside::Answered, 0),
+        ("a Skip for all", gone(&[b]), Some(Answer::No), Inside::Answered, 0),
         (
             "a Yes for all that said nothing of b.txt",
             gone(&[b]),
@@ -912,13 +747,7 @@ fn a_folders_box_says_which_of_its_files_are_asked_about() {
             Inside::AnsweredUnlessSame,
             0,
         ),
-        (
-            "a Skip for all, same ones skipped",
-            same_no,
-            Some(Answer::No),
-            Inside::Answered,
-            0,
-        ),
+        ("a Skip for all, same ones skipped", same_no, Some(Answer::No), Inside::Answered, 0),
         (
             "a Yes for all that said nothing of b.txt, same ones skipped",
             same_gone,
@@ -962,17 +791,9 @@ fn do_this_for_all_gives_the_next_button_to_every_file_and_no_folder() {
     use reprisekit::controls::replacebox;
     let mut ctx = test_ctx();
     for (key, id, [a, a2, r, r2]) in [
-        (
-            'y',
-            replacebox::YES,
-            [Some("new a"), None, Some("src"), None],
-        ),
+        ('y', replacebox::YES, [Some("new a"), None, Some("src"), None]),
         ('s', replacebox::NO, [Some("old"), None, Some("dest"), None]),
-        (
-            'k',
-            replacebox::KEEP_BOTH,
-            [Some("old"), Some("new a"), Some("dest"), Some("src")],
-        ),
+        ('k', replacebox::KEEP_BOTH, [Some("old"), Some("new a"), Some("dest"), Some("src")]),
     ] {
         for pointer in [false, true] {
             let (_t, dest, mut ex) = paste_onto_taken_names(&mut ctx);
@@ -1017,10 +838,7 @@ fn do_this_for_all_ends_with_its_paste() {
     }
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: false,
-            paths: ["a.txt", "b.txt"].map(|n| other.path().join(n)).into(),
-        },
+        FileClip { cut: false, paths: ["a.txt", "b.txt"].map(|n| other.path().join(n)).into() },
         &mut ctx,
     );
     ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
@@ -1040,10 +858,7 @@ fn do_this_for_all_ends_with_its_paste() {
     ex.event(ex.dialog_win(), key_event_escape(), &mut ctx);
     ex.finish_puts(&mut ctx);
     let read = |n: &str| std::fs::read_to_string(dest.join(n)).expect("read");
-    assert_eq!(
-        (read("a.txt"), read("b.txt")),
-        ("new a".into(), "new b".into())
-    );
+    assert_eq!((read("a.txt"), read("b.txt")), ("new a".into(), "new b".into()));
 }
 
 #[test]
@@ -1091,10 +906,7 @@ fn cancel_puts_nothing() {
     ex.dialog_event(key_event_alt('y'), &mut ctx);
     ex.dialog_event(key_event_escape(), &mut ctx);
     assert!(ex.dialog().is_none() && ex.put.is_none());
-    assert_eq!(
-        std::fs::read_to_string(dest.join("a.txt")).expect("read"),
-        "old"
-    );
+    assert_eq!(std::fs::read_to_string(dest.join("a.txt")).expect("read"), "old");
     // It holds the bin the next one takes.
     drop(t);
 
@@ -1104,10 +916,7 @@ fn cancel_puts_nothing() {
         ex.dialog_event(right(), &mut ctx);
     }
     ex.dialog_event(enter(), &mut ctx);
-    assert!(
-        ex.dialog().is_none() && ex.put.is_none(),
-        "Cancel puts nothing"
-    );
+    assert!(ex.dialog().is_none() && ex.put.is_none(), "Cancel puts nothing");
     assert!(!dest.join("a (2).txt").exists(), "not even a's Keep both");
 }
 
@@ -1125,16 +934,10 @@ fn keep_both_on_a_cut_numbers_past_the_batch_s_own_names() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: true,
-            paths: vec![src.join("a.txt"), src.join("a (2).txt")],
-        },
+        FileClip { cut: true, paths: vec![src.join("a.txt"), src.join("a (2).txt")] },
         &mut ctx,
     );
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     ex.dialog_event(key_event_alt('k'), &mut ctx);
     assert!(ex.dialog().is_none());
     ex.finish_puts(&mut ctx);
@@ -1155,13 +958,7 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
     let other = tempfile::tempdir().expect("a temp dir");
     std::fs::write(other.path().join("a.txt"), "other a").expect("write");
     ex.run(Command::Paste, &mut ctx);
-    ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![other.path().join("a.txt")],
-        },
-        &mut ctx,
-    );
+    ex.pasted(FileClip { cut: false, paths: vec![other.path().join("a.txt")] }, &mut ctx);
     assert_eq!(
         asked(&ex),
         Some(("Confirm File Replace".to_string(), "a.txt".to_string())),
@@ -1180,10 +977,7 @@ fn a_box_or_a_second_prompt_waits_for_the_prompt_up() {
         _ => panic!("the waiting box comes last"),
     }
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(dest.join("a.txt")).expect("read"),
-        "other a"
-    );
+    assert_eq!(std::fs::read_to_string(dest.join("a.txt")).expect("read"), "other a");
 }
 
 #[test]
@@ -1196,19 +990,9 @@ fn a_stale_yes_lands_numbered_with_its_undo() {
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.dialog_event(key_event_alt('s'), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(dest.join("a.txt")).expect("read"),
-        "another batch's"
-    );
-    assert_eq!(
-        std::fs::read_to_string(dest.join("a (2).txt")).expect("read"),
-        "new a"
-    );
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::Copy),
-        "the numbered copy can be undone"
-    );
+    assert_eq!(std::fs::read_to_string(dest.join("a.txt")).expect("read"), "another batch's");
+    assert_eq!(std::fs::read_to_string(dest.join("a (2).txt")).expect("read"), "new a");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy), "the numbered copy can be undone");
     match ex.dialog() {
         Some(Dialog::Message { title, text, .. }) => {
             assert_eq!(title, "Some Items Were Not Replaced");
@@ -1265,10 +1049,7 @@ fn merging_albums(
     let paths = [albums[0].clone()].into();
     ex.pasted(FileClip { cut, paths }, ctx);
     ex.dialog_event(key_event_alt('y'), ctx);
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), names[0].to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), names[0].to_string())));
     (t, albums, ex)
 }
 
@@ -1336,10 +1117,7 @@ fn the_same_files_are_skipped_and_the_others_asked_about() {
         ex.finish_puts(&mut ctx);
         let d = if changes { "d.txt: new" } else { "d.txt: one" };
         assert_eq!(there(&src), ["b.txt: one", d], "they stay");
-        assert_eq!(
-            there(&dest),
-            ["a.txt: new", "b.txt: one", "c.txt: two", "d.txt: one"]
-        );
+        assert_eq!(there(&dest), ["a.txt: new", "b.txt: one", "c.txt: two", "d.txt: one"]);
         match ex.dialog() {
             Some(Dialog::Message { title, text, .. }) if changes => {
                 assert_eq!(title, "Some Files May Differ");

@@ -29,9 +29,7 @@ pub fn to_value(f: &Filter) -> OwnedVariant {
             Pattern::Exec => None,
         })
         .collect();
-    Variant::new((f.label.clone(), pats))
-        .try_to_owned()
-        .expect("plain strings")
+    Variant::new((f.label.clone(), pats)).try_to_owned().expect("plain strings")
 }
 
 /// One filter from its `(sa(us))` value; None, logged, when it has no label or no usable pattern.
@@ -65,10 +63,7 @@ pub fn parse_filter(v: &Variant<'_>) -> Option<Filter> {
         log::warn!("filter {label}: no usable pattern, dropped");
         return None;
     }
-    Some(Filter {
-        label: label.to_string(),
-        patterns,
-    })
+    Some(Filter { label: label.to_string(), patterns })
 }
 
 pub fn parse_filters(v: &Variant<'_>) -> Vec<Filter> {
@@ -101,10 +96,7 @@ mod tests {
     use zbus::Variant;
 
     fn f(label: &str, pats: Vec<Pattern>) -> Filter {
-        Filter {
-            label: label.into(),
-            patterns: pats,
-        }
+        Filter { label: label.into(), patterns: pats }
     }
 
     fn item(name: &str, mime: Option<&str>, exec: bool) -> Item {
@@ -143,10 +135,7 @@ mod tests {
         let v = Variant::new(vec![
             (
                 "Images".to_string(),
-                vec![
-                    (0u32, "*.png".to_string()),
-                    (1u32, "image/jpeg".to_string()),
-                ],
+                vec![(0u32, "*.png".to_string()), (1u32, "image/jpeg".to_string())],
             ),
             ("Text".to_string(), vec![(0u32, "*.txt".to_string())]),
         ]);
@@ -156,10 +145,7 @@ mod tests {
             vec![
                 f(
                     "Images",
-                    vec![
-                        Pattern::Glob("*.png".into()),
-                        Pattern::Mime("image/jpeg".into())
-                    ]
+                    vec![Pattern::Glob("*.png".into()), Pattern::Mime("image/jpeg".into())]
                 ),
                 f("Text", vec![Pattern::Glob("*.txt".into())]),
             ]
@@ -172,10 +158,7 @@ mod tests {
             "Odd".to_string(),
             vec![(7u32, "x".to_string()), (0u32, "*.a".to_string())],
         )]);
-        assert_eq!(
-            parse_filters(&v),
-            vec![f("Odd", vec![Pattern::Glob("*.a".into())])]
-        );
+        assert_eq!(parse_filters(&v), vec![f("Odd", vec![Pattern::Glob("*.a".into())])]);
         assert!(parse_filters(&Variant::new(3u32)).is_empty());
     }
 
@@ -189,14 +172,8 @@ mod tests {
         assert!(!kept(&jpeg, "a.png", Some("image/png"), &t));
         let glob = f("C", vec![Pattern::Glob("*.[ch]".into())]);
         assert!(kept(&glob, "main.C", None, &t));
-        let bin = f(
-            "Binary",
-            vec![Pattern::Mime("application/octet-stream".into())],
-        );
-        assert!(
-            kept(&bin, "blob", None, &t),
-            "an unknown type counts as octet-stream"
-        );
+        let bin = f("Binary", vec![Pattern::Mime("application/octet-stream".into())]);
+        assert!(kept(&bin, "blob", None, &t), "an unknown type counts as octet-stream");
         assert!(!kept(&jpeg, "blob", None, &t));
     }
 
@@ -225,10 +202,7 @@ mod tests {
             (vec![a.clone(), b.clone()], 1)
         );
         let c = f("C", vec![Pattern::Glob("*.c".into())]);
-        assert_eq!(
-            with_current(vec![a.clone()], Some(c.clone())),
-            (vec![a, c], 1)
-        );
+        assert_eq!(with_current(vec![a.clone()], Some(c.clone())), (vec![a, c], 1));
     }
 
     #[test]
@@ -238,13 +212,8 @@ mod tests {
 
     #[test]
     fn a_filter_goes_back_on_the_bus_as_its_own_type() {
-        let v = f(
-            "Images",
-            vec![
-                Pattern::Glob("*.png".into()),
-                Pattern::Mime("image/jpeg".into()),
-            ],
-        );
+        let v =
+            f("Images", vec![Pattern::Glob("*.png".into()), Pattern::Mime("image/jpeg".into())]);
         assert_eq!(to_value(&v).value_signature().to_string(), "(sa(us))");
     }
 
@@ -253,20 +222,13 @@ mod tests {
         let t = MimeTree::default();
         let programs = f("Programs", vec![Pattern::Exec]);
         assert!(keeps(&programs, &item("tool", None, true), &t));
-        assert!(keeps(
-            &programs,
-            &item("notes.txt", Some("text/plain"), true),
-            &t
-        ));
+        assert!(keeps(&programs, &item("notes.txt", Some("text/plain"), true), &t));
         assert!(!keeps(&programs, &item("tool", None, false), &t));
     }
 
     #[test]
     fn an_exec_pattern_stays_off_the_bus() {
-        let v = to_value(&f(
-            "Programs",
-            vec![Pattern::Exec, Pattern::Glob("*.sh".into())],
-        ));
+        let v = to_value(&f("Programs", vec![Pattern::Exec, Pattern::Glob("*.sh".into())]));
         let (_, pats): (String, Vec<(u32, String)>) = v.try_into().unwrap();
         assert_eq!(pats, [(0, "*.sh".to_string())]);
     }

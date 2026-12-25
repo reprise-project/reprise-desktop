@@ -98,10 +98,7 @@ impl From<io::Error> for Uncleaned {
 
 impl Found {
     fn nothing(removable: bool) -> Found {
-        Found {
-            removable,
-            ..Found::default()
-        }
+        Found { removable, ..Found::default() }
     }
 
     /// The names of the cache folder's entries it holds.
@@ -133,16 +130,10 @@ impl Cache {
 /// `entries` largest first: the [`CACHE_ROWS`] largest that take space, then the rest as one.
 fn caches(mut entries: Vec<(OsString, u64)>) -> Vec<Cache> {
     entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let own = (entries.iter().take(CACHE_ROWS))
-        .take_while(|(_, size)| *size > 0)
-        .count();
+    let own = (entries.iter().take(CACHE_ROWS)).take_while(|(_, size)| *size > 0).count();
     let rest = entries.split_off(own);
-    let mut caches: Vec<Cache> = (entries.into_iter())
-        .map(|(name, size)| Cache {
-            names: vec![name],
-            size,
-        })
-        .collect();
+    let mut caches: Vec<Cache> =
+        (entries.into_iter()).map(|(name, size)| Cache { names: vec![name], size }).collect();
     if !rest.is_empty() {
         caches.push(Cache {
             size: rest.iter().map(|(_, size)| size).sum(),
@@ -199,12 +190,8 @@ const CACHES_KEEP: [&str; 16] = [
 /// there now. What cannot be read is taken as there, and a folder that cannot be listed is kept
 /// whole.
 fn caches_kept(cache: &Path) -> Vec<PathBuf> {
-    let gone = |e: &io::Error| {
-        matches!(
-            e.kind(),
-            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-        )
-    };
+    let gone =
+        |e: &io::Error| matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory);
     let mut kept = Vec::new();
     for path in CACHES_KEEP {
         let Some((above, below)) = path.split_once("/*/") else {
@@ -215,11 +202,9 @@ fn caches_kept(cache: &Path) -> Vec<PathBuf> {
             .and_then(|dir| dir.map(|e| Ok(e?.file_name())).collect());
         match names {
             Ok(names) => kept.extend(
-                (names.iter())
-                    .map(|name| Path::new(above).join(name).join(below))
-                    .filter(
-                        |path| !matches!(cache.join(path).symlink_metadata(), Err(e) if gone(&e)),
-                    ),
+                (names.iter()).map(|name| Path::new(above).join(name).join(below)).filter(
+                    |path| !matches!(cache.join(path).symlink_metadata(), Err(e) if gone(&e)),
+                ),
             ),
             Err(e) if gone(&e) => {}
             Err(_) => kept.push(above.into()),
@@ -251,10 +236,7 @@ const APT_CLEAN: [&str; 1] = ["clean"];
 impl Packages {
     fn system() -> Option<Packages> {
         let pacman = installed("/usr/bin/pacman").is_some();
-        match (
-            installed("/usr/bin/paccache"),
-            installed("/usr/bin/apt-get"),
-        ) {
+        match (installed("/usr/bin/paccache"), installed("/usr/bin/apt-get")) {
             (Some(paccache), _) if pacman => Some(Packages::Pacman { paccache }),
             (_, Some(apt_get)) if !pacman => Some(Packages::Apt {
                 apt_get,
@@ -343,11 +325,7 @@ impl Journals {
             let named = name.to_str().and_then(archived_since);
             // The file's own times count too, where they are older than the name's.
             named.is_some_and(|t| {
-                t < limit
-                    || [m.modified(), m.created()]
-                        .into_iter()
-                        .flatten()
-                        .any(|t| t < limit)
+                t < limit || [m.modified(), m.created()].into_iter().flatten().any(|t| t < limit)
             })
         };
         self.folders.iter().map(|f| files_size(f, old)).sum()
@@ -432,11 +410,7 @@ pub struct Places {
 impl Places {
     pub fn system() -> Places {
         let program = crate::autostart::find_program;
-        let kept = [
-            reprisexdg::config_home(),
-            reprisexdg::data_home(),
-            reprisexdg::state_home(),
-        ];
+        let kept = [reprisexdg::config_home(), reprisexdg::data_home(), reprisexdg::state_home()];
         let user_dirs = USER_DIRS.map(|(key, fallback)| crate::places::user_dir(key, fallback));
         Places {
             cache: reprisexdg::cache_home(),
@@ -449,9 +423,7 @@ impl Places {
             journals: Journals::system(),
             // SAFETY: getuid cannot fail.
             uid: unsafe { libc::getuid() },
-            home: std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|h| h.is_absolute()),
+            home: std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()),
             kept: kept.into_iter().chain(user_dirs).flatten().collect(),
         }
     }
@@ -476,9 +448,7 @@ impl Places {
                 Some(bins) => {
                     let bin = bins.counted();
                     Found {
-                        size: (bin.bins().iter())
-                            .map(|b| crate::bincap::used(b.root()))
-                            .sum(),
+                        size: (bin.bins().iter()).map(|b| crate::bincap::used(b.root())).sum(),
                         bin,
                         ..Found::nothing(true)
                     }
@@ -522,9 +492,7 @@ impl Places {
             Part::Caches => {
                 let (fd, path) = self.cache()?;
                 let names: HashSet<&OsStr> = confirmed.names().collect();
-                empty_folder(fd.as_fd(), &path, &caches_kept(&path), &|name| {
-                    names.contains(name)
-                })?;
+                empty_folder(fd.as_fd(), &path, &caches_kept(&path), &|name| names.contains(name))?;
             }
             Part::Coredumps => return Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
             Part::Flatpak => {
@@ -617,9 +585,8 @@ impl Places {
         };
         let up = stat_fd(open_dir(fd, c"..", false)?.as_fd())?;
         let mounted = crate::ops::refuse_mount_point(path).is_err();
-        let default_cache = std::fs::symlink_metadata(home.join(".cache"))
-            .ok()
-            .map(|m| (m.dev(), m.ino()));
+        let default_cache =
+            std::fs::symlink_metadata(home.join(".cache")).ok().map(|m| (m.dev(), m.ino()));
         let up = (up.st_dev, up.st_ino);
         if foreign_root(key, up, mounted, default_cache)
             || above(home)
@@ -753,9 +720,8 @@ fn empty_folder(
             continue;
         }
         let at = path.join(entry);
-        let below: Vec<PathBuf> = (keep.iter())
-            .filter_map(|k| Some(k.strip_prefix(entry).ok()?.to_path_buf()))
-            .collect();
+        let below: Vec<PathBuf> =
+            (keep.iter()).filter_map(|k| Some(k.strip_prefix(entry).ok()?.to_path_buf())).collect();
         if below.iter().any(|k| k.as_os_str().is_empty()) {
             continue;
         }
@@ -776,10 +742,7 @@ fn empty_folder(
         }
         if let Some(e) = failed.first {
             let n = failed.count;
-            log::warn!(
-                "clean up: {} is not all removed, {n} failed, the first: {e}",
-                at.display()
-            );
+            log::warn!("clean up: {} is not all removed, {n} failed, the first: {e}", at.display());
             first.get_or_insert(e);
         }
     }
@@ -794,10 +757,7 @@ fn run(program: &Path, args: &[&str]) -> io::Result<subprocess::Ran> {
 
 /// Its output read, nothing to read itself.
 fn quiet<'a>(cmd: &'a mut Command, args: &[&str]) -> &'a mut Command {
-    cmd.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
 }
 
 fn output(cmd: &mut Command, within: Duration) -> io::Result<subprocess::Ran> {
@@ -867,10 +827,7 @@ fn unused_rows(table: &str, arch: &str, system: bool) -> Vec<Runtime> {
 }
 
 fn ask(flatpak: &Path, args: &[&str]) -> io::Result<subprocess::Ran> {
-    output(
-        quiet(&mut crate::flatpak::command(flatpak), args),
-        LIST_DEADLINE,
-    )
+    output(quiet(&mut crate::flatpak::command(flatpak), args), LIST_DEADLINE)
 }
 
 /// With nothing on its input `flatpak uninstall --unused` lists the changes and declines them.
@@ -894,9 +851,7 @@ fn flatpak_user() -> Option<PathBuf> {
 /// The installations to list, by the option that picks each: the `user`'s only while it exists.
 fn installations(user: Option<&Path>) -> impl Iterator<Item = (&'static str, bool)> + use<> {
     let user = user.is_some_and(Path::exists);
-    INSTALLATIONS
-        .into_iter()
-        .filter(move |&(_, system)| system || user)
+    INSTALLATIONS.into_iter().filter(move |&(_, system)| system || user)
 }
 
 /// What [`Part::Flatpak`] holds, without looking at the drives [`Places::system`] does.
@@ -944,9 +899,7 @@ fn unused_runtimes(
 fn proceed(flatpak: &Path, args: &[&str]) -> io::Result<subprocess::Ran> {
     let (mut master, slave) = terminal()?;
     let mut cmd = crate::flatpak::command(flatpak);
-    quiet(&mut cmd, args)
-        .stdin(slave.try_clone()?)
-        .stdout(slave);
+    quiet(&mut cmd, args).stdin(slave.try_clone()?).stdout(slave);
     let answers = std::thread::spawn(move || {
         let (mut line, mut byte) = (Vec::new(), [0u8]);
         while matches!(master.read(&mut byte), Ok(1)) {
@@ -1013,10 +966,8 @@ fn remove_confirmed(
                 continue;
             }
         };
-        let refs: Vec<String> = (still.iter())
-            .filter(|r| confirmed.contains(r))
-            .map(Runtime::full_ref)
-            .collect();
+        let refs: Vec<String> =
+            (still.iter()).filter(|r| confirmed.contains(r)).map(Runtime::full_ref).collect();
         if refs.is_empty() {
             continue;
         }

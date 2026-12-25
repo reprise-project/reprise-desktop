@@ -27,35 +27,19 @@ fn a_greyed_blue_edit_shows_the_page_or_the_face_behind_it() {
     crate::look::widgets::draw_page(&mut bare, &p, page);
     let mut c = bare.clone();
     draw(&mut c, &text, &p.on_page(page), &form, false, px);
-    for (r, top, bottom) in [
-        (high, 0xFFFB_FCFB, 0xFFFA_FBFA),
-        (low, 0xFFF5_F3ED, 0xFFF5_F3ED),
-    ] {
+    for (r, top, bottom) in [(high, 0xFFFB_FCFB, 0xFFFA_FBFA), (low, 0xFFF5_F3ED, 0xFFF5_F3ED)] {
         let inside = r.inset(1);
         for y in inside.y..inside.bottom() {
             for x in inside.x..inside.right() {
                 assert_eq!(c.get(x, y), bare.get(x, y), "({x}, {y}) is the page");
             }
         }
-        assert_eq!(
-            c.get(inside.x + 5, inside.y),
-            top,
-            "{r:?}: the page's top row"
-        );
+        assert_eq!(c.get(inside.x + 5, inside.y), top, "{r:?}: the page's top row");
         let last = inside.bottom() - 1;
-        assert_eq!(
-            c.get(inside.x + 5, last),
-            bottom,
-            "{r:?}: the page's bottom row"
-        );
+        assert_eq!(c.get(inside.x + 5, last), bottom, "{r:?}: the page's bottom row");
         assert_eq!(
             c.get(r.x, r.y + 10),
-            crate::blue::Variant::Blue
-                .scheme()
-                .edit_border
-                .normal
-                .rim
-                .argb(),
+            crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb(),
             "{r:?}: the field's line"
         );
     }
@@ -93,12 +77,7 @@ fn a_greyed_blue_edit_inks_its_text_gray_text_in_every_scheme() {
                 .collect();
             (px.contains(&grey), px.contains(&cs.button_text.argb()))
         };
-        assert!(
-            inks(true).1,
-            "{:?} dark {}: a live edit inks button_text",
-            t.variant,
-            t.dark
-        );
+        assert!(inks(true).1, "{:?} dark {}: a live edit inks button_text", t.variant, t.dark);
         assert_eq!(
             inks(false),
             (true, false),
@@ -164,9 +143,7 @@ fn a_glass_check_box_and_radio_share_a_column() {
 fn a_greyed_blue_static_label_is_etched() {
     let text = TextRenderer::load(&FontConfig::default());
     crate::pins::fonts();
-    let form = Form::new(vec![
-        Item::label_at("wait", 10, 10, 70, "Wait:").enabled(false),
-    ]);
+    let form = Form::new(vec![Item::label_at("wait", 10, 10, 70, "Wait:").enabled(false)]);
     let label = Rect::new(10, 10, 70, LINE_H);
     let count = |c: &Canvas, ink: u32| {
         (label.y..label.bottom())
@@ -204,10 +181,7 @@ fn a_greyed_blue_check_box_label_is_flat() {
     let mut c = Canvas::new(100, 40);
     c.fill_rect(c.bounds(), classic.colors.button_face);
     draw(&mut c, &text, &classic.paint(), &form, false, PX);
-    assert!(
-        count(&c, classic.colors.button_hilight.argb()) > 0,
-        "Classic keeps the white copy"
-    );
+    assert!(count(&c, classic.colors.button_hilight.argb()) > 0, "Classic keeps the white copy");
 }
 
 #[test]
@@ -243,10 +217,9 @@ fn greyed_glass_check_box_and_radio_labels_are_flat_6b6b6b() {
     let mut c = Canvas::new(100, 70);
     c.fill_rect(c.bounds(), glass.colors.button_face);
     draw(&mut c, &text, &glass.paint(), &form, false, PX);
-    for (what, label) in [
-        ("check box", Rect::new(24, 8, 70, 18)),
-        ("radio", Rect::new(26, 38, 70, 18)),
-    ] {
+    for (what, label) in
+        [("check box", Rect::new(24, 8, 70, 18)), ("radio", Rect::new(26, 38, 70, 18))]
+    {
         let count = |ink: u32| {
             (label.y..label.bottom())
                 .flat_map(|y| (label.x..label.right()).map(move |x| (x, y)))
@@ -254,11 +227,7 @@ fn greyed_glass_check_box_and_radio_labels_are_flat_6b6b6b() {
                 .count()
         };
         assert!(count(0xFF6B_6B6B) > 0, "the {what} label inks 6B6B6B");
-        assert_eq!(
-            count(0xFFFF_FFFF),
-            0,
-            "no white pixel under the {what} label"
-        );
+        assert_eq!(count(0xFFFF_FFFF), 0, "no white pixel under the {what} label");
     }
 }
 
@@ -285,10 +254,8 @@ fn a_blue_radio_label_sits_on_the_check_box_labels_row() {
     crate::pins::fonts();
     let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
     let cs = &blue.colors;
-    let form = Form::new(vec![
-        Item::check("c", 10, 10, "&Up"),
-        Item::radio("r", 10, 40, "&Up", "g"),
-    ]);
+    let form =
+        Form::new(vec![Item::check("c", 10, 10, "&Up"), Item::radio("r", 10, 40, "&Up", "g")]);
     let mut c = Canvas::new(100, 70);
     c.fill_rect(c.bounds(), cs.button_face);
     draw(&mut c, &text, &blue.paint(), &form, false, PX);
@@ -320,28 +287,12 @@ fn a_sample_in_other_glass_art_renders_afresh() {
         })),
         ..sky.clone()
     };
-    let sample = |theme: Theme| Control::Sample {
-        themes: false,
-        theme,
-        icon: None,
-        desktop: None,
-    };
+    let sample = |theme: Theme| Control::Sample { themes: false, theme, icon: None, desktop: None };
     assert_ne!(sample(sky.clone()), sample(ruby.clone()));
-    let mut f = Form::new(vec![Item::new(
-        "sample",
-        Rect::new(0, 0, 350, 188),
-        sample(sky),
-    )]);
+    let mut f = Form::new(vec![Item::new("sample", Rect::new(0, 0, 350, 188), sample(sky))]);
     let shot = |f: &Form| {
         let mut c = Canvas::new(360, 190);
-        draw(
-            &mut c,
-            &t,
-            &classic_paint(&Theme::default().colors, 1),
-            f,
-            false,
-            PX,
-        );
+        draw(&mut c, &t, &classic_paint(&Theme::default().colors, 1), f, false, PX);
         c
     };
     let first = shot(&f);
@@ -359,20 +310,11 @@ fn monitor_and_sample_render_once_per_input() {
     let mut pic = Canvas::new(40, 30);
     pic.fill_rect(pic.bounds(), Color::rgb(0, 128, 0));
     let mut f = Form::new(vec![
-        Item::new(
-            "monitor",
-            Rect::new(0, 0, 191, 168),
-            Control::Monitor(Screen::Picture(pic)),
-        ),
+        Item::new("monitor", Rect::new(0, 0, 191, 168), Control::Monitor(Screen::Picture(pic))),
         Item::new(
             "sample",
             Rect::new(200, 0, 350, 188),
-            Control::Sample {
-                themes: false,
-                theme: Theme::default(),
-                icon: None,
-                desktop: None,
-            },
+            Control::Sample { themes: false, theme: Theme::default(), icon: None, desktop: None },
         ),
     ]);
     let shot = |f: &Form, s: i32| {
@@ -389,20 +331,12 @@ fn monitor_and_sample_render_once_per_input() {
 
     shot(&f, 2);
     assert_eq!(f.rendered.renders.get(), 4, "a new scale renders both");
-    let Some(Item {
-        control: Control::Sample { theme, .. },
-        ..
-    }) = f.item_mut("sample")
-    else {
+    let Some(Item { control: Control::Sample { theme, .. }, .. }) = f.item_mut("sample") else {
         panic!("the sample is the second item")
     };
     theme.colors.active_title = Color::rgb(128, 0, 0);
     let changed = shot(&f, 2);
-    assert_eq!(
-        f.rendered.renders.get(),
-        5,
-        "a new theme renders the sample"
-    );
+    assert_eq!(f.rendered.renders.get(), 5, "a new theme renders the sample");
     assert_eq!(
         changed.pixels,
         shot(&Form::new(f.items.clone()), 2).pixels,
@@ -437,10 +371,7 @@ fn a_greyed_focused_button_shows_no_ring_until_it_lights_again() {
             "{interface:?}: a greyed focused button draws as a greyed one"
         );
         f.set_enabled("reset", true);
-        assert!(
-            shot(&f) == ringed,
-            "{interface:?}: lit again, the focused button shows its ring"
-        );
+        assert!(shot(&f) == ringed, "{interface:?}: lit again, the focused button shows its ring");
     }
 }
 
@@ -452,11 +383,7 @@ fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
     let cs = &theme.colors;
     let text = TextRenderer::load(&theme.fonts);
     let well = Rect::new(10, 10, 120, 40);
-    let well_item = Control::Picture {
-        canvas: None,
-        frame: 2,
-        sharp: None,
-    };
+    let well_item = Control::Picture { canvas: None, frame: 2, sharp: None };
     let form = Form::new(vec![
         Item::new("well", well, well_item).on_window(),
         Item::aligned("on", Rect::new(10, 20, 120, 13), "Budapest", Align::Center).on_window(),
@@ -464,14 +391,7 @@ fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
     ]);
     let mut c = Canvas::new(140, 80);
     c.fill_rect(c.bounds(), cs.button_face);
-    draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &form,
-        false,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &theme.paint(), &form, false, theme.fonts.size_px);
     assert_eq!(c.get(13, 13), cs.window.argb(), "the well's inside");
     let inked = |r: Rect, ink: Color| {
         (r.x..r.right())
@@ -486,11 +406,8 @@ fn a_well_on_the_window_colour_inks_its_label_in_the_window_text() {
 #[test]
 fn a_focused_task_on_an_onyx_pane_rings_in_the_task_ink() {
     for mode in crate::glass::Mode::ALL {
-        let g = crate::glass::Settings {
-            mode,
-            style: crate::glass::Style::Onyx,
-            ..Default::default()
-        };
+        let g =
+            crate::glass::Settings { mode, style: crate::glass::Style::Onyx, ..Default::default() };
         let theme = crate::interfaces::theme_with(
             crate::interface::Interface::Glass,
             Default::default(),
@@ -560,11 +477,7 @@ fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
                 let link = Item::task_at("add", 10, 10, 160, "Add an account");
                 let mut form = Form::new(vec![if shield { link.shielded() } else { link }]);
                 form.set_enabled("add", enabled);
-                let tall = if shield {
-                    crate::art::shield::H
-                } else {
-                    LINE_H
-                };
+                let tall = if shield { crate::art::shield::H } else { LINE_H };
                 assert_eq!(form.rect("add").map(|r| r.height), Some(tall));
                 let mut c = Canvas::new((200 * s) as u32, (40 * s) as u32);
                 c.fill_rect(c.bounds(), theme.colors.button_face);
@@ -594,10 +507,7 @@ fn a_shielded_task_link_draws_the_shield_before_its_text_in_every_look() {
                     .flat_map(|x| [(x, top - 1), (x, top + h)])
                     .any(|(x, y)| shielded.get(x, y) != ground);
                 assert!(!past, "{name} {s} enabled={enabled}: it stays in the link");
-                got.push((
-                    format!("{name} {s} enabled={enabled}"),
-                    crate::pins::fnv(&shielded),
-                ));
+                got.push((format!("{name} {s} enabled={enabled}"), crate::pins::fnv(&shielded)));
             }
         }
     }

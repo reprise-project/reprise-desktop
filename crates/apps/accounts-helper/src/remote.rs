@@ -46,11 +46,7 @@ pub struct System<'a> {
 
 impl System<'static> {
     pub fn real() -> System<'static> {
-        System {
-            account: &account,
-            group: &group,
-            gpasswd: &gpasswd,
-        }
+        System { account: &account, group: &group, gpasswd: &gpasswd }
     }
 }
 
@@ -75,10 +71,7 @@ impl LogOn {
             _ => return Err(format!("{on:?} is not on or off")),
         };
         match login.to_str() {
-            Some(l) if plain_login(l) => Ok(LogOn {
-                login: l.into(),
-                on,
-            }),
+            Some(l) if plain_login(l) => Ok(LogOn { login: l.into(), on }),
             _ => Err(format!("login {login:?} is not a plain user name")),
         }
     }
@@ -150,13 +143,7 @@ pub fn account(name: &str) -> io::Result<Option<Account>> {
         // SAFETY: getpwnam_r writes only through the pointers passed, which point at live
         // locals and `buf`, `buf.len()` bytes long; `name` is NUL-terminated.
         |pwd, buf, result| unsafe {
-            libc::getpwnam_r(
-                name.as_ptr(),
-                pwd,
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-                result,
-            )
+            libc::getpwnam_r(name.as_ptr(), pwd, buf.as_mut_ptr().cast(), buf.len(), result)
         },
         |pwd| Account {
             // SAFETY: a found entry's name is NUL-terminated in the live buffer.
@@ -174,13 +161,7 @@ pub fn group(name: &str) -> io::Result<Option<Group>> {
         unsafe { std::mem::zeroed::<libc::group>() },
         // SAFETY: as for getpwnam_r above.
         |grp, buf, result| unsafe {
-            libc::getgrnam_r(
-                name.as_ptr(),
-                grp,
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-                result,
-            )
+            libc::getgrnam_r(name.as_ptr(), grp, buf.as_mut_ptr().cast(), buf.len(), result)
         },
         |grp| {
             let mut members = Vec::new();
@@ -193,10 +174,7 @@ pub fn group(name: &str) -> io::Result<Option<Group>> {
                     at = at.add(1);
                 }
             }
-            Group {
-                gid: grp.gr_gid,
-                members,
-            }
+            Group { gid: grp.gr_gid, members }
         },
     )
 }
@@ -223,10 +201,7 @@ mod tests {
     }
 
     fn change(login: &str, on: bool) -> LogOn {
-        LogOn {
-            login: login.into(),
-            on,
-        }
+        LogOn { login: login.into(), on }
     }
 
     /// `members`: who the group lists. `works`: gpasswd changes that list.
@@ -249,15 +224,10 @@ mod tests {
             },
             group: &|name| {
                 assert_eq!(name, "reprise-remote");
-                Ok(Some(Group {
-                    gid: 970,
-                    members: list.borrow().clone(),
-                }))
+                Ok(Some(Group { gid: 970, members: list.borrow().clone() }))
             },
             gpasswd: &|args| {
-                calls
-                    .borrow_mut()
-                    .push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+                calls.borrow_mut().push(args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
                 if works {
                     let mut list = list.borrow_mut();
                     list.retain(|m| m != args[1]);
@@ -353,13 +323,7 @@ mod tests {
     fn a_missing_group_is_never_made() {
         let c = change("mia", true);
         let done = c.run(&System {
-            account: &|_| {
-                Ok(Some(Account {
-                    name: "mia".into(),
-                    uid: 1001,
-                    gid: 1001,
-                }))
-            },
+            account: &|_| Ok(Some(Account { name: "mia".into(), uid: 1001, gid: 1001 })),
             group: &|_| Ok(None),
             gpasswd: &|_| panic!("nothing to change"),
         });

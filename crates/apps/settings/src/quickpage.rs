@@ -26,12 +26,7 @@ fn group_rect(a: Area) -> Rect {
     Rect::new(X, 284 + a.dh, a.w, 156)
 }
 pub fn list_rect(a: Area) -> Rect {
-    Rect::new(
-        GX,
-        326 + a.dh,
-        a.gw() - BUTTON_W - 8,
-        6 * listbox::ROW_H + 4,
-    )
+    Rect::new(GX, 326 + a.dh, a.gw() - BUTTON_W - 8, 6 * listbox::ROW_H + 4)
 }
 const BUTTON_STEP: i32 = BUTTON_H + 4;
 
@@ -46,19 +41,11 @@ pub fn items(a: Area) -> Vec<Item> {
     let list_rect = list_rect(a);
     let mut items = vec![
         Item::group("ql_group", group_rect(a), &tr!("quickpage-quick-launch")),
-        Item::check(
-            "taskbar_pinned",
-            GX,
-            304 + a.dh,
-            &tr!("quickpage-show-the-programs-below-as"),
-        ),
+        Item::check("taskbar_pinned", GX, 304 + a.dh, &tr!("quickpage-show-the-programs-below-as")),
         Item::new(
             LIST,
             list_rect,
-            Control::ListBox {
-                list: ListBox::default(),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::default(), icons: Vec::new() },
         )
         .named(tr!("quickpage-programs")),
     ];
@@ -113,28 +100,21 @@ pub fn add(dir: &Path, item: &NewItem) -> std::io::Result<String> {
     std::fs::create_dir_all(dir)?;
     let copied = item.app.as_ref().and_then(|a| {
         let text = apps::read_desktop_file(&apps::find_file(&a.id)?).ok()?;
-        let text = if item.name == a.name {
-            text
-        } else {
-            apps::with_name(&text, &item.name)
-        };
+        let text = if item.name == a.name { text } else { apps::with_name(&text, &item.name) };
         Some((ql::unique_name(dir, a.id.as_str()), text))
     });
     let (file, text) = match copied {
         Some(c) => c,
         None => {
             let command = apps::typed_command(&item.command);
-            let text = apps::launcher_text(
-                &item.name,
-                item.icon.as_deref(),
-                apps::Launch::Exec(&command),
-            )
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    tr!("quickpage-the-command-holds-a-control-character"),
-                )
-            })?;
+            let text =
+                apps::launcher_text(&item.name, item.icon.as_deref(), apps::Launch::Exec(&command))
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            tr!("quickpage-the-command-holds-a-control-character"),
+                        )
+                    })?;
             let name = format!("{}.desktop", ql::slug(&item.name));
             (ql::unique_name(dir, &name), text)
         }
@@ -283,25 +263,15 @@ mod tests {
         let text = std::fs::read_to_string(dir.join("my-files.desktop")).unwrap();
         assert!(text.contains("Name=My Files\n") && text.contains("Exec=nautilus --new-window\n"));
         assert!(!text.contains("Icon="), "{text}");
-        let item = NewItem {
-            icon: Some("org.gnome.Nautilus".into()),
-            ..item
-        };
+        let item = NewItem { icon: Some("org.gnome.Nautilus".into()), ..item };
         assert_eq!(add(&dir, &item).unwrap(), "my-files (3).desktop");
         let text = std::fs::read_to_string(dir.join("my-files (3).desktop")).unwrap();
         assert!(text.contains("Icon=org.gnome.Nautilus\n"), "{text}");
-        let item = NewItem {
-            command: r"wine C:\foo\a.exe".into(),
-            ..item
-        };
+        let item = NewItem { command: r"wine C:\foo\a.exe".into(), ..item };
         let file = add(&dir, &item).unwrap();
         let text = std::fs::read_to_string(dir.join(&file)).unwrap();
         let app = apps::parse_desktop_any(&text, &file.parse().unwrap()).unwrap();
-        assert_eq!(
-            apps::exec_argv(&app.exec_line),
-            ["wine", r"C:\foo\a.exe"],
-            "as typed"
-        );
+        assert_eq!(apps::exec_argv(&app.exec_line), ["wine", r"C:\foo\a.exe"], "as typed");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -338,10 +308,8 @@ mod tests {
     fn the_group_sits_under_the_start_menus_tree_with_its_buttons_beside_the_list() {
         let f = Form::new(items(Area::MIN));
         assert_eq!(list_rect(Area::MIN), Rect::new(32, 326, 251, 106));
-        let tops: Vec<i32> = [ADD, REMOVE, UP, DOWN]
-            .iter()
-            .map(|id| f.item(id).unwrap().rect.y)
-            .collect();
+        let tops: Vec<i32> =
+            [ADD, REMOVE, UP, DOWN].iter().map(|id| f.item(id).unwrap().rect.y).collect();
         assert_eq!(tops, [326, 353, 380, 407]);
         assert!(group_rect(Area::MIN).bottom() >= list_rect(Area::MIN).bottom() + 8);
         let menu = crate::menupage::page(Area::MIN, true);

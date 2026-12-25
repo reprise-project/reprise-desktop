@@ -29,10 +29,9 @@ impl MenuKey {
             keysym::END | keysym::KP_END => MenuKey::End,
             keysym::RETURN | keysym::KP_ENTER | keysym::SPACE => MenuKey::Enter,
             keysym::ESCAPE => MenuKey::Escape,
-            _ => MenuKey::Char(
-                utf8.and_then(|s| s.chars().next())
-                    .filter(|c| c.is_alphanumeric())?,
-            ),
+            _ => {
+                MenuKey::Char(utf8.and_then(|s| s.chars().next()).filter(|c| c.is_alphanumeric())?)
+            }
         })
     }
 }
@@ -49,24 +48,11 @@ pub enum KeyAct {
 }
 
 fn is_enter_only(items: &[MenuItem], row: usize) -> bool {
-    matches!(
-        items.get(row),
-        Some(MenuItem::Entry {
-            enter_only: true,
-            ..
-        })
-    )
+    matches!(items.get(row), Some(MenuItem::Entry { enter_only: true, .. }))
 }
 
 pub fn row_has_submenu(items: &[MenuItem], row: usize) -> bool {
-    matches!(
-        items.get(row),
-        Some(MenuItem::Entry {
-            submenu: true,
-            enabled: true,
-            ..
-        })
-    )
+    matches!(items.get(row), Some(MenuItem::Entry { submenu: true, enabled: true, .. }))
 }
 
 /// Enter opens a submenu, or runs a plain row or the bold default. A letter runs its access key
@@ -78,11 +64,7 @@ pub fn key_act(
     stops: KeyStops,
 ) -> KeyAct {
     let open_or_run = |row: usize| {
-        if row_has_submenu(items, row) {
-            KeyAct::OpenSubmenu(row)
-        } else {
-            KeyAct::Activate(row)
-        }
+        if row_has_submenu(items, row) { KeyAct::OpenSubmenu(row) } else { KeyAct::Activate(row) }
     };
     match key {
         MenuKey::Down => KeyAct::Select(step_selection(items, current, 1, stops)),
@@ -107,11 +89,7 @@ pub fn key_act(
                 [only] if is_enter_only(items, *only) => KeyAct::Select(Some(*only)),
                 [only] => KeyAct::SelectAnd(*only, Box::new(open_or_run(*only))),
                 many => {
-                    let next = many
-                        .iter()
-                        .find(|&&r| Some(r) > current)
-                        .or(many.first())
-                        .copied();
+                    let next = many.iter().find(|&&r| Some(r) > current).or(many.first()).copied();
                     KeyAct::Select(next)
                 }
             }
@@ -129,9 +107,7 @@ pub fn key_act_in(
     stops: KeyStops,
 ) -> KeyAct {
     let beside = |row: usize, column: usize| {
-        layout.level_in(row, column, |i| {
-            items.get(i).is_some_and(|it| stops.stops_on(it))
-        })
+        layout.level_in(row, column, |i| items.get(i).is_some_and(|it| stops.stops_on(it)))
     };
     let across = match (key, current) {
         (MenuKey::Right, Some(row)) if !row_has_submenu(items, row) => {

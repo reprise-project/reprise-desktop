@@ -64,14 +64,10 @@ fn enter_searches_the_subfolders_for_what_the_terms_admit() {
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
     assert_eq!(names(&ex), ["deep.png", "large.png", "small.png"]);
     ex.navrow.search.clear();
-    ex.navrow
-        .search
-        .key(EditKey::Insert("size:<1KB kind:picture".into()));
+    ex.navrow.search.key(EditKey::Insert("size:<1KB kind:picture".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| {
-        ex.search
-            .shown()
-            .is_some_and(|a| a.text.starts_with("size"))
+        ex.search.shown().is_some_and(|a| a.text.starts_with("size"))
     });
     assert_eq!(names(&ex), ["deep.png", "small.png"]);
 }
@@ -108,10 +104,7 @@ fn the_terms_list_shows_in_the_empty_field_and_types_a_term_by_keyboard_alone() 
     );
     key(&mut ex, keysym::RETURN, &mut ctx);
     wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
-    assert_eq!(
-        names(&ex),
-        ["deep.png", "large.png", "notes.txt", "small.png", "sub"]
-    );
+    assert_eq!(names(&ex), ["deep.png", "large.png", "notes.txt", "small.png", "sub"]);
 
     key(&mut ex, keysym::TAB, &mut ctx);
     assert!(!ex.terms.list.is_open(), "the field let go of the keyboard");
@@ -141,8 +134,5 @@ fn the_terms_list_widens_with_the_text_size() {
     assert!(width > 0);
     ctx.theme.fonts.size_px *= 2;
     ex.event(crate::MAIN, Event::Blink, &mut ctx);
-    assert!(
-        ex.terms.list.min_width > width,
-        "measured again at the new size"
-    );
+    assert!(ex.terms.list.min_width > width, "measured again at the new size");
 }

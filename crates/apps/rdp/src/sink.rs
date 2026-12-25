@@ -68,10 +68,7 @@ struct Turn {
 
 impl Turn {
     const fn new() -> Turn {
-        Turn {
-            state: Mutex::new((None, 0)),
-            freed: Condvar::new(),
-        }
+        Turn { state: Mutex::new((None, 0)), freed: Condvar::new() }
     }
 
     fn state(&self) -> MutexGuard<'_, (Option<u64>, u64)> {
@@ -88,9 +85,8 @@ impl Turn {
                 log::warn!("sound: the last sink did not go within {patience:?}");
                 break;
             }
-            state = (self.freed.wait_timeout(state, left))
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
+            state =
+                (self.freed.wait_timeout(state, left)).unwrap_or_else(PoisonError::into_inner).0;
         }
         let number = state.1;
         *state = (Some(number), number + 1);
@@ -141,11 +137,7 @@ impl Sink {
                 log::warn!("sound: {e}");
             }
         })?;
-        Ok(Sink {
-            cancel,
-            _capture: capture,
-            _shared: shared,
-        })
+        Ok(Sink { cancel, _capture: capture, _shared: shared })
     }
 }
 
@@ -195,10 +187,7 @@ impl Shared {
                 report(&ready, false);
             }
         })?;
-        Ok(Shared {
-            ready,
-            _thread: Mutex::new(thread),
-        })
+        Ok(Shared { ready, _thread: Mutex::new(thread) })
     }
 
     /// Whether the thread is still up or coming up: one that ended on its own stays dead.
@@ -243,16 +232,11 @@ impl Worker {
     ) -> io::Result<Worker> {
         let (stop, stopped) = pipewire::channel::channel();
         let (ending, ended) = mpsc::channel::<()>();
-        let thread = std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || {
-                let _ending = ending;
-                body(stopped);
-            })?;
-        Ok(Worker {
-            stop,
-            thread: Some((thread, ended)),
-        })
+        let thread = std::thread::Builder::new().name(name.into()).spawn(move || {
+            let _ending = ending;
+            body(stopped);
+        })?;
+        Ok(Worker { stop, thread: Some((thread, ended)) })
     }
 }
 
@@ -275,9 +259,8 @@ impl Drop for Worker {
         };
         if tokio::runtime::Handle::try_current().is_err() {
             wait();
-        } else if let Err(e) = std::thread::Builder::new()
-            .name("reprise-rdp-sound-end".into())
-            .spawn(wait)
+        } else if let Err(e) =
+            std::thread::Builder::new().name("reprise-rdp-sound-end".into()).spawn(wait)
         {
             log::warn!("sound: {e}");
         }
@@ -394,9 +377,8 @@ impl Record {
 fn note(now: &Snapshot, id: u32, record: &mut Record) -> Option<(u64, Vec<u32>)> {
     let ours = now.sinks.iter().find(|d| d.id == id)?.serial?;
     record.sink = Some(ours);
-    let playing: BTreeSet<u64> = (now.apps.iter().flat_map(|a| &a.streams))
-        .filter_map(|s| s.serial)
-        .collect();
+    let playing: BTreeSet<u64> =
+        (now.apps.iter().flat_map(|a| &a.streams)).filter_map(|s| s.serial).collect();
     record.streams.retain(|serial, _| playing.contains(serial));
     // One following the default, ours, stays: a move could hide WirePlumber restoring its pick.
     let elsewhere = |s: &&Stream| s.target_serial.map_or(s.named_target, |t| t != ours);
@@ -524,23 +506,21 @@ impl<T: Send + 'static> Watcher<T> {
     ) -> io::Result<Watcher<T>> {
         let (wake, woken) = mpsc::channel();
         let changed = wake.clone();
-        let thread = std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || {
-                let watch = repriseaudio::watch(move || {
-                    let _ = changed.send(true);
-                });
-                let mut state = state;
-                while woken.recv() == Ok(true) {
-                    let Some(now) = std::iter::from_fn(|| watch.try_recv().ok()).last() else {
-                        continue;
-                    };
-                    if !step(&now, &mut state) {
-                        break;
-                    }
+        let thread = std::thread::Builder::new().name(name.into()).spawn(move || {
+            let watch = repriseaudio::watch(move || {
+                let _ = changed.send(true);
+            });
+            let mut state = state;
+            while woken.recv() == Ok(true) {
+                let Some(now) = std::iter::from_fn(|| watch.try_recv().ok()).last() else {
+                    continue;
+                };
+                if !step(&now, &mut state) {
+                    break;
                 }
-                state
-            })?;
+            }
+            state
+        })?;
         Ok(Watcher { wake, thread })
     }
 
@@ -596,12 +576,7 @@ fn mend(now: &Snapshot, owed: &mut Owed) -> Vec<(u32, u64)> {
         let Some(sink) = owed.remove(&app.key) else {
             continue;
         };
-        let Some(serial) = now
-            .sinks
-            .iter()
-            .find(|d| d.name == sink)
-            .and_then(|d| d.serial)
-        else {
+        let Some(serial) = now.sinks.iter().find(|d| d.name == sink).and_then(|d| d.serial) else {
             continue;
         };
         let following = |s: &&Stream| s.target_serial.is_none() && !s.named_target;
@@ -636,10 +611,7 @@ fn start_mending(owed: Owed) {
 
 /// Returns what was still owed.
 fn stop_mending() -> Owed {
-    let mending = MENDING
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take();
+    let mending = MENDING.lock().unwrap_or_else(PoisonError::into_inner).take();
     mending.and_then(Watcher::end).unwrap_or_default()
 }
 
@@ -757,10 +729,7 @@ fn run(stopped: pipewire::channel::Receiver<()>, ready: &Mutex<Ready>) -> Result
         // An owed program's next stream comes back into ours, WirePlumber's pick for it.
         let record = Record {
             before,
-            apps: owed
-                .into_iter()
-                .map(|(key, sink)| (key, Some(sink)))
-                .collect(),
+            apps: owed.into_iter().map(|(key, sink)| (key, Some(sink))).collect(),
             ..Record::default()
         };
         if let Some(p) = &path {
@@ -810,11 +779,7 @@ fn roundtrip(
         })
         .register();
     main_loop.run();
-    if done.get() {
-        Ok(())
-    } else {
-        Err("PipeWire went away".into())
-    }
+    if done.get() { Ok(()) } else { Err("PipeWire went away".into()) }
 }
 
 #[cfg(test)]
@@ -847,10 +812,7 @@ mod tests {
 
     #[test]
     fn the_default_sink_comes_back_on_disconnect() {
-        assert_eq!(
-            give_back(&now(NAME), Some("speakers")),
-            Some("speakers".into())
-        );
+        assert_eq!(give_back(&now(NAME), Some("speakers")), Some("speakers".into()));
     }
 
     #[test]
@@ -863,17 +825,9 @@ mod tests {
         let mut snap = configured(Some("speakers"));
         assert_eq!(taken_over(&snap).as_deref(), Some("speakers"));
         snap.configured_sink = None;
-        assert_eq!(
-            taken_over(&snap).as_deref(),
-            Some("hdmi"),
-            "none configured"
-        );
+        assert_eq!(taken_over(&snap).as_deref(), Some("hdmi"), "none configured");
         snap.configured_sink = Some(NAME.into());
-        assert_eq!(
-            taken_over(&snap).as_deref(),
-            Some("hdmi"),
-            "a crashed server's"
-        );
+        assert_eq!(taken_over(&snap).as_deref(), Some("hdmi"), "a crashed server's");
         snap.default_sink = Some(NAME.into());
         assert_eq!(taken_over(&snap), None, "our own sink is never recorded");
     }
@@ -896,14 +850,8 @@ mod tests {
 
     #[test]
     fn a_killed_servers_record_restores_the_default_still_naming_its_sink() {
-        assert_eq!(
-            left_behind(&configured(Some(NAME)), "speakers"),
-            Some("speakers".into())
-        );
-        assert_eq!(
-            left_behind(&configured(None), "speakers"),
-            Some("speakers".into())
-        );
+        assert_eq!(left_behind(&configured(Some(NAME)), "speakers"), Some("speakers".into()));
+        assert_eq!(left_behind(&configured(None), "speakers"), Some("speakers".into()));
         assert_eq!(
             left_behind(&configured(Some("hdmi")), "speakers"),
             None,
@@ -947,9 +895,7 @@ mod tests {
 
     #[test]
     fn the_server_exits_after_a_sink_dropped_on_its_runtime_gives_the_default_back() {
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let given_back = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let code = crate::run_to_end(&rt, tokio::task::LocalSet::new(), {
             let given_back = given_back.clone();
@@ -981,10 +927,7 @@ mod tests {
             drop(ending);
         });
         let started = Instant::now();
-        drop(Worker {
-            stop,
-            thread: Some((thread, ended)),
-        });
+        drop(Worker { stop, thread: Some((thread, ended)) });
         assert!(started.elapsed() < JOIN / 2);
         drop(release);
     }
@@ -1029,10 +972,7 @@ mod tests {
         assert_eq!(made.get(), 2);
         assert!(!Arc::ptr_eq(&dead, &fresh));
         let again = acquire(&slot, |n| *n != 1, make).unwrap();
-        assert!(
-            Arc::ptr_eq(&fresh, &again),
-            "the replacement is the one held"
-        );
+        assert!(Arc::ptr_eq(&fresh, &again), "the replacement is the one held");
     }
 
     struct Counted<'a>(&'a Cell<u32>);
@@ -1069,10 +1009,7 @@ mod tests {
     }
 
     fn before(name: &str) -> Record {
-        Record {
-            before: Some(name.into()),
-            ..Record::default()
-        }
+        Record { before: Some(name.into()), ..Record::default() }
     }
 
     fn give_back_guard(record: &Path, now: fn() -> Snapshot) -> GiveBack {
@@ -1179,16 +1116,10 @@ mod tests {
     #[test]
     fn every_stream_sent_elsewhere_is_moved_in_and_where_it_played_noted() {
         let (speakers, remote) = (sink(40, "speakers"), sink(77, NAME));
-        let named = Stream {
-            named_target: true,
-            ..stream(91, None)
-        };
+        let named = Stream { named_target: true, ..stream(91, None) };
         let now = playing(vec![
             app("player", vec![stream(90, Some(&speakers))]),
-            app(
-                "browser",
-                vec![named, stream(92, Some(&remote)), stream(93, None)],
-            ),
+            app("browser", vec![named, stream(92, Some(&remote)), stream(93, None)]),
         ]);
         let mut record = before("hdmi");
         let (serial, moves) = note(&now, 77, &mut record).expect("our sink is up");
@@ -1201,10 +1132,7 @@ mod tests {
         assert_eq!(record.sink, Some(77));
         let streams = [(900, Some("speakers".into())), (910, None)];
         assert_eq!(record.streams, BTreeMap::from(streams));
-        let apps = [
-            ("player".into(), Some("speakers".into())),
-            ("browser".into(), None),
-        ];
+        let apps = [("player".into(), Some("speakers".into())), ("browser".into(), None)];
         assert_eq!(record.apps, BTreeMap::from(apps));
         assert_eq!(note(&Snapshot::default(), 77, &mut record), None);
     }
@@ -1277,13 +1205,7 @@ mod tests {
             },
             put,
         );
-        assert_eq!(
-            PUT.take(),
-            [
-                Write::Target(90, Some(41)),
-                Write::Default("speakers".into())
-            ]
-        );
+        assert_eq!(PUT.take(), [Write::Target(90, Some(41)), Write::Default("speakers".into())]);
         assert!(!path.exists());
     }
 
@@ -1349,10 +1271,7 @@ mod tests {
         guard.mend = |owed| MENDED.with_borrow_mut(|m| m.push(owed));
         drop(guard);
         assert_eq!(PUT.take(), [Write::Default("speakers".into())]);
-        assert_eq!(
-            MENDED.take(),
-            [Owed::from([("player".into(), "hdmi".into())])]
-        );
+        assert_eq!(MENDED.take(), [Owed::from([("player".into(), "hdmi".into())])]);
     }
 
     #[test]

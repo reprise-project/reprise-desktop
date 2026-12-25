@@ -56,27 +56,15 @@ fn warm_one(
     }
     let theme = state.config.theme.scaled(b.target.scale());
     let when = relative(b.shown_at.elapsed());
-    let Some([shut, open]) = droplet_ends(
-        &theme,
-        state.text.for_target(b.target),
-        &b.item,
-        false,
-        edge,
-        shape,
-        &when,
-    ) else {
+    let Some([shut, open]) =
+        droplet_ends(&theme, state.text.for_target(b.target), &b.item, false, edge, shape, &when)
+    else {
         return;
     };
     let lit = b.open_drawn < 1.0;
     let (app, picture) = sheet_icons(&mut state.icons, b, &open, state.config.interface);
-    let actions = b
-        .item
-        .button_icon_canvases(BUTTON_ICON * theme.scale.max(1));
-    let icons = SheetIcons {
-        app: app.as_ref(),
-        picture: picture.as_ref(),
-        actions: &actions,
-    };
+    let actions = b.item.button_icon_canvases(BUTTON_ICON * theme.scale.max(1));
+    let icons = SheetIcons { app: app.as_ref(), picture: picture.as_ref(), actions: &actions };
     let tint = b.tint.flatten();
     let Some(job) = opening.warm_job(&b.glass, &theme, &shut, &open, icons, tint, lit) else {
         return;
@@ -119,14 +107,12 @@ fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<WarmSend>> {
         state.handle.remove(gone);
     }
     let (done, landed) = channel::channel::<(u64, u64, Option<WarmLayers>)>();
-    let inserted = state
-        .handle
-        .insert_source(landed, |event, _, state| match event {
-            channel::Event::Msg((serial, generation, built)) => {
-                land_warm(&mut state.notify.stack, serial, generation, built);
-            }
-            channel::Event::Closed => lose_warmer(&mut state.notify),
-        });
+    let inserted = state.handle.insert_source(landed, |event, _, state| match event {
+        channel::Event::Msg((serial, generation, built)) => {
+            land_warm(&mut state.notify.stack, serial, generation, built);
+        }
+        channel::Event::Closed => lose_warmer(&mut state.notify),
+    });
     match inserted {
         Ok(token) => state.notify.warm_source = Some(token),
         Err(e) => {
@@ -135,13 +121,11 @@ fn warmer(state: &mut State) -> Option<std::sync::mpsc::Sender<WarmSend>> {
         }
     }
     let (tx, jobs) = std::sync::mpsc::channel::<WarmSend>();
-    let spawned = std::thread::Builder::new()
-        .name("notify-warm".into())
-        .spawn(move || {
-            paint_warm_jobs(jobs, build_warm, |serial, generation, built| {
-                done.send((serial, generation, built)).is_ok()
-            });
+    let spawned = std::thread::Builder::new().name("notify-warm".into()).spawn(move || {
+        paint_warm_jobs(jobs, build_warm, |serial, generation, built| {
+            done.send((serial, generation, built)).is_ok()
         });
+    });
     if let Err(e) = spawned {
         log::warn!("notify: no warm thread: {e}");
         return None;
@@ -173,14 +157,7 @@ pub(super) fn paint_warm_jobs(
     done: impl Fn(u64, u64, Option<WarmLayers>) -> bool,
 ) {
     let mut text: Option<(reprisekit::theme::FontConfig, u64, TextRenderer)> = None;
-    for WarmSend {
-        serial,
-        generation,
-        fonts_landed: landed,
-        target,
-        job,
-    } in jobs
-    {
+    for WarmSend { serial, generation, fonts_landed: landed, target, job } in jobs {
         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // Loaded again after the loop's reload, which holds the faces that landed: this
             // thread opens them from the loop's bytes instead of reading home.

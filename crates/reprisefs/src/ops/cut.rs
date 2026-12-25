@@ -56,11 +56,7 @@ impl Cut {
             Cleared::Theirs if id.is_none() => return None,
             Cleared::Theirs | Cleared::Stays(_) => {}
         }
-        Some(Cut {
-            name: name.to_owned(),
-            id,
-            _held: spare(held),
-        })
+        Some(Cut { name: name.to_owned(), id, _held: spare(held) })
     }
 
     /// [`Cut::of`] where making the entry failed with `e`.
@@ -196,13 +192,9 @@ mod tests {
         assert!(matches!(clear(c"filled"), Cleared::Theirs));
         assert!(matches!(clear(c"never"), Cleared::Gone));
         let long = CString::new("n".repeat(300)).unwrap();
-        assert!(
-            matches!(clear(&long), Cleared::Gone),
-            "no name of the drive"
-        );
-        let mut names: Vec<_> = (std::fs::read_dir(t.path()).unwrap())
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        assert!(matches!(clear(&long), Cleared::Gone), "no name of the drive");
+        let mut names: Vec<_> =
+            (std::fs::read_dir(t.path()).unwrap()).map(|e| e.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, ["filled", "full"]);
     }
@@ -216,10 +208,7 @@ mod tests {
         }
         let t = tempfile::tempdir().unwrap();
         let dir = std::fs::File::open(t.path()).unwrap();
-        let mode = |mode| {
-            dir.set_permissions(std::fs::Permissions::from_mode(mode))
-                .unwrap()
-        };
+        let mode = |mode| dir.set_permissions(std::fs::Permissions::from_mode(mode)).unwrap();
         mode(0o600);
         let cleared = clear(dir.as_fd(), c"f", None);
         mode(0o700);

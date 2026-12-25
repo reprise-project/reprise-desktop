@@ -72,9 +72,7 @@ pub struct Ip6 {
 impl Ip6 {
     /// An address in fe80::/10.
     pub fn link_local(&self) -> bool {
-        self.addr
-            .parse::<std::net::Ipv6Addr>()
-            .is_ok_and(|a| a.segments()[0] & 0xffc0 == 0xfe80)
+        self.addr.parse::<std::net::Ipv6Addr>().is_ok_and(|a| a.segments()[0] & 0xffc0 == 0xfe80)
     }
 }
 
@@ -84,13 +82,7 @@ pub fn subnet_mask(prefix: u8) -> String {
         p if p >= 32 => u32::MAX,
         p => u32::MAX << (32 - p),
     };
-    format!(
-        "{}.{}.{}.{}",
-        bits >> 24,
-        (bits >> 16) & 0xff,
-        (bits >> 8) & 0xff,
-        bits & 0xff
-    )
+    format!("{}.{}.{}.{}", bits >> 24, (bits >> 16) & 0xff, (bits >> 8) & 0xff, bits & 0xff)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -282,9 +274,7 @@ pub fn name_servers(g: &Props) -> Vec<String> {
     };
     // An address is its octets as they sit in memory: a u32 for IPv4, 16 bytes for IPv6.
     if let Ok(v4) = Vec::<u32>::try_from(v.clone()) {
-        return (v4.iter())
-            .map(|n| Ipv4Addr::from(n.to_ne_bytes()).to_string())
-            .collect();
+        return (v4.iter()).map(|n| Ipv4Addr::from(n.to_ne_bytes()).to_string()).collect();
     }
     let v6 = Vec::<Vec<u8>>::try_from(v.clone()).unwrap_or_default();
     (v6.into_iter())
@@ -318,24 +308,12 @@ impl ProfileIp4 {
             "manual" => true,
             _ => return None,
         };
-        let first = dicts(g, "address-data")
-            .into_iter()
-            .next()
-            .filter(|_| manual);
+        let first = dicts(g, "address-data").into_iter().next().filter(|_| manual);
         Some(ProfileIp4 {
             manual,
-            addr: first
-                .as_ref()
-                .map(|a| text(a, "address"))
-                .unwrap_or_default(),
-            prefix: first
-                .as_ref()
-                .map_or(0, |a| uint(a, "prefix").min(32) as u8),
-            gateway: if manual {
-                text(g, "gateway")
-            } else {
-                String::new()
-            },
+            addr: first.as_ref().map(|a| text(a, "address")).unwrap_or_default(),
+            prefix: first.as_ref().map_or(0, |a| uint(a, "prefix").min(32) as u8),
+            gateway: if manual { text(g, "gateway") } else { String::new() },
             dns: name_servers(g),
             own_dns: manual || flag(g, "ignore-auto-dns"),
         })
@@ -376,9 +354,7 @@ pub fn with_ip4(current: HashMap<String, Props>, ip4: &ProfileIp4) -> crate::wg:
             ("prefix".to_string(), Variant::from(u32::from(ip4.prefix))),
         ]);
         let extra = extra.into_iter().map(|a| {
-            (a.into_iter())
-                .map(|(k, v)| (k, Variant::from(v)))
-                .collect::<HashMap<_, _>>()
+            (a.into_iter()).map(|(k, v)| (k, Variant::from(v))).collect::<HashMap<_, _>>()
         });
         let addrs: Vec<_> = std::iter::once(addr).chain(extra).collect();
         g.insert("address-data".into(), Variant::from(addrs));
@@ -396,10 +372,7 @@ pub fn with_ip4(current: HashMap<String, Props>, ip4: &ProfileIp4) -> crate::wg:
             .collect();
         g.insert("dns".into(), Variant::from(dns));
     }
-    g.insert(
-        "ignore-auto-dns".into(),
-        Variant::from(!ip4.manual && ip4.own_dns),
-    );
+    g.insert("ignore-auto-dns".into(), Variant::from(!ip4.manual && ip4.own_dns));
     out
 }
 
@@ -428,8 +401,7 @@ impl Device {
 
     /// "Hotspot: Desk (2 devices)".
     pub fn hotspot_line(&self) -> Option<String> {
-        self.hotspot_summary()
-            .map(|h| tr!("hotspot-line", summary = h))
+        self.hotspot_summary().map(|h| tr!("hotspot-line", summary = h))
     }
 
     pub fn hotspot_summary(&self) -> Option<String> {
@@ -543,11 +515,7 @@ pub fn shell_names(kinds: &[Kind]) -> Vec<String> {
                     (tr!("device-wifi"), wifi)
                 }
             };
-            if n == 1 {
-                stem
-            } else {
-                tr!("device-numbered", name = stem, number = n.to_string())
-            }
+            if n == 1 { stem } else { tr!("device-numbered", name = stem, number = n.to_string()) }
         })
         .collect()
 }
@@ -572,56 +540,31 @@ pub struct DeviceProps {
 }
 
 fn text(props: &Props, key: &str) -> String {
-    props
-        .get(key)
-        .and_then(|v| String::try_from(v.clone()).ok())
-        .unwrap_or_default()
+    props.get(key).and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default()
 }
 
 fn uint(props: &Props, key: &str) -> u32 {
-    props
-        .get(key)
-        .and_then(|v| u32::try_from(v.clone()).ok())
-        .unwrap_or(0)
+    props.get(key).and_then(|v| u32::try_from(v.clone()).ok()).unwrap_or(0)
 }
 
 fn flag(props: &Props, key: &str) -> bool {
-    props
-        .get(key)
-        .and_then(|v| bool::try_from(v.clone()).ok())
-        .unwrap_or(false)
+    props.get(key).and_then(|v| bool::try_from(v.clone()).ok()).unwrap_or(false)
 }
 
 fn dicts(props: &Props, key: &str) -> Vec<Props> {
-    props
-        .get(key)
-        .and_then(|v| Vec::<Props>::try_from(v.clone()).ok())
-        .unwrap_or_default()
+    props.get(key).and_then(|v| Vec::<Props>::try_from(v.clone()).ok()).unwrap_or_default()
 }
 
 fn ssid_of(props: &Props, key: &str) -> Ssid {
-    Ssid(
-        props
-            .get(key)
-            .and_then(|v| Vec::<u8>::try_from(v.clone()).ok())
-            .unwrap_or_default(),
-    )
+    Ssid(props.get(key).and_then(|v| Vec::<u8>::try_from(v.clone()).ok()).unwrap_or_default())
 }
 
 /// The caller fills in `shell_name`, whose numbering needs every device, and `connected_since`.
 pub fn fold_device(props: &DeviceProps) -> Device {
     let iface = text(&props.device, "Interface");
-    let kind = if uint(&props.device, "DeviceType") == 2 {
-        Kind::Wifi
-    } else {
-        Kind::Wired
-    };
+    let kind = if uint(&props.device, "DeviceType") == 2 { Kind::Wifi } else { Kind::Wired };
     let driver = text(&props.device, "Driver");
-    let product = if driver.is_empty() {
-        iface.clone()
-    } else {
-        format!("{driver} ({iface})")
-    };
+    let product = if driver.is_empty() { iface.clone() } else { format!("{driver} ({iface})") };
     let wired = props.wired.clone().unwrap_or_default();
     let wireless = props.wireless.clone().unwrap_or_default();
     let speed_mbit = match kind {
@@ -666,10 +609,7 @@ fn fold_ip4(props: &Props, dhcp: bool, options: Option<&Props>) -> Option<Ip4> {
         addr: text(first, "address"),
         prefix: uint(first, "prefix").min(32) as u8,
         gateway: text(props, "Gateway"),
-        dns: dicts(props, "NameserverData")
-            .iter()
-            .map(|d| text(d, "address"))
-            .collect(),
+        dns: dicts(props, "NameserverData").iter().map(|d| text(d, "address")).collect(),
         dhcp,
         lease: options.and_then(lease),
     })
@@ -694,9 +634,7 @@ fn fold_wifi(props: &DeviceProps) -> Wifi {
             // A hidden AP beacons no SSID, so it folds to an empty one and no
             // saved profile claims it.
             let ssid = ssid_of(ap, "Ssid");
-            let saved = (!ssid.is_empty())
-                .then(|| props.known_ssids.get(&ssid))
-                .flatten();
+            let saved = (!ssid.is_empty()).then(|| props.known_ssids.get(&ssid)).flatten();
             AccessPoint {
                 known: saved.is_some(),
                 keyless: saved.is_some_and(|s| !s.has_key),
@@ -902,9 +840,7 @@ impl Key {
 
 impl std::fmt::Debug for Enterprise {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Enterprise")
-            .field("eap", &self.eap)
-            .finish_non_exhaustive()
+        f.debug_struct("Enterprise").field("eap", &self.eap).finish_non_exhaustive()
     }
 }
 
@@ -1222,9 +1158,7 @@ fn mac_allows(w: &Props, mac: Option<[u8; 6]>) -> bool {
 
 /// NetworkManager starts a profile bound to another radio on none but that one.
 fn bound_here(s: &HashMap<String, Props>, radio: &Radio) -> bool {
-    let bound = (s.get("connection"))
-        .map(|c| text(c, "interface-name"))
-        .unwrap_or_default();
+    let bound = (s.get("connection")).map(|c| text(c, "interface-name")).unwrap_or_default();
     (bound.is_empty() || bound == radio.iface)
         && (s.get("802-11-wireless")).is_none_or(|w| mac_allows(w, radio.mac))
 }
@@ -1275,11 +1209,7 @@ pub fn known_on(
             shared: shared(s),
             mine: me.is_some_and(|me| owned(s, me)),
         };
-        let k = known.entry(ssid).or_insert(Saved {
-            has_key,
-            manual,
-            profiles: Vec::new(),
-        });
+        let k = known.entry(ssid).or_insert(Saved { has_key, manual, profiles: Vec::new() });
         k.manual &= manual;
         k.profiles.push(profile);
     }
@@ -1288,19 +1218,15 @@ pub fn known_on(
 
 /// No `connection.permissions`: every user of the computer has the profile.
 pub fn shared(settings: &HashMap<String, Props>) -> bool {
-    (settings
-        .get("connection")
-        .and_then(|c| c.get("permissions")))
-    .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-    .is_none_or(|p| p.is_empty())
+    (settings.get("connection").and_then(|c| c.get("permissions")))
+        .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
+        .is_none_or(|p| p.is_empty())
 }
 
 pub fn owned(settings: &HashMap<String, Props>, me: &str) -> bool {
-    let permissions = (settings
-        .get("connection")
-        .and_then(|c| c.get("permissions")))
-    .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-    .unwrap_or_default();
+    let permissions = (settings.get("connection").and_then(|c| c.get("permissions")))
+        .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
+        .unwrap_or_default();
     crate::rules::owned_by(&permissions, me)
 }
 
@@ -1409,9 +1335,7 @@ pub fn saved_profile(path: &str, saved: &[(String, HashMap<String, Props>)]) -> 
 /// `current` holds no secrets, so NetworkManager keeps the stored ones.
 pub fn renamed(current: HashMap<String, Props>, name: &str) -> crate::wg::Settings {
     let mut out = owned_to_values(current);
-    out.entry("connection".into())
-        .or_default()
-        .insert("id".into(), name.trim().to_string().into());
+    out.entry("connection".into()).or_default().insert("id".into(), name.trim().to_string().into());
     out
 }
 
@@ -1427,15 +1351,8 @@ pub fn plugin_vpn(conn_path: &str, s: &HashMap<String, Props>) -> VpnEdit {
     data.sort();
     VpnEdit::Plugin {
         conn_path: conn_path.to_string(),
-        name: s
-            .get("connection")
-            .map(|c| text(c, "id"))
-            .unwrap_or_default(),
-        kind: text(vpn, "service-type")
-            .rsplit('.')
-            .next()
-            .unwrap_or_default()
-            .to_string(),
+        name: s.get("connection").map(|c| text(c, "id")).unwrap_or_default(),
+        kind: text(vpn, "service-type").rsplit('.').next().unwrap_or_default().to_string(),
         data,
         held: None,
     }
@@ -1445,10 +1362,7 @@ pub fn owned_to_values(current: HashMap<String, Props>) -> crate::wg::Settings {
     current
         .into_iter()
         .map(|(group, entries)| {
-            let entries = entries
-                .into_iter()
-                .map(|(k, v)| (k, zbus::Variant::from(v)))
-                .collect();
+            let entries = entries.into_iter().map(|(k, v)| (k, zbus::Variant::from(v))).collect();
             (group, entries)
         })
         .collect()
@@ -1485,9 +1399,7 @@ pub fn plugin_update(
         .unwrap_or_default();
     keep_vpn_flags(&was, &mut dict, typed);
     let mut out = owned_to_values(current);
-    out.entry("connection".into())
-        .or_default()
-        .insert("id".into(), name.trim().to_string().into());
+    out.entry("connection".into()).or_default().insert("id".into(), name.trim().to_string().into());
     let vpn = out.entry("vpn".into()).or_default();
     vpn.insert("data".into(), dict.into());
     if !secrets.is_empty() {
@@ -1533,9 +1445,7 @@ fn keep_vpn_flags(
         n.is_ok_and(|n| n <= 0x7 && n & AGENT_FLAGS != 0)
     };
     for (key, value) in was {
-        let untyped = key
-            .strip_suffix("-flags")
-            .is_some_and(|s| !typed.contains(&s));
+        let untyped = key.strip_suffix("-flags").is_some_and(|s| !typed.contains(&s));
         if untyped && agents(value) && !data.get(key).is_some_and(|v| agents(v)) {
             data.insert(key.clone(), value.clone());
         }
@@ -1594,10 +1504,7 @@ pub fn wep_index(security: &Props) -> usize {
 
 /// Whether a passphrase, WEP keys or a LEAP password is left to a secret agent.
 pub fn agent_key(security: &Props) -> bool {
-    let flags = match (
-        text(security, "key-mgmt").as_str(),
-        text(security, "auth-alg"),
-    ) {
+    let flags = match (text(security, "key-mgmt").as_str(), text(security, "auth-alg")) {
         ("wpa-psk" | "sae", _) => "psk-flags",
         ("none", _) => "wep-key-flags",
         ("ieee8021x", alg) if alg == "leap" => "leap-password-flags",
@@ -1608,16 +1515,13 @@ pub fn agent_key(security: &Props) -> bool {
 
 /// Whether a secret of one of the group's EAP methods is left to a secret agent.
 pub fn agent_login(dot1x: &Props) -> bool {
-    let eap = dot1x
-        .get("eap")
-        .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-        .unwrap_or_default();
+    let eap =
+        dot1x.get("eap").and_then(|v| Vec::<String>::try_from(v.clone()).ok()).unwrap_or_default();
     let phase2 = match text(dot1x, "phase2-auth") {
         auth if auth.is_empty() => text(dot1x, "phase2-autheap"),
         auth => auth,
     };
-    eap.iter()
-        .any(|m| agent_flags(uint(dot1x, LoginSecret::of(m, &phase2).flags_key())) != 0)
+    eap.iter().any(|m| agent_flags(uint(dot1x, LoginSecret::of(m, &phase2).flags_key())) != 0)
 }
 
 /// How many required keys are never saved, so the box asks them at every connect.
@@ -1626,19 +1530,13 @@ pub fn wireguard_unsaved_keys(s: &HashMap<String, Props>) -> usize {
     let typed = |g: &Props, key: &str| uint(g, key) & (NOT_SAVED | NOT_REQUIRED) == NOT_SAVED;
     s.get("wireguard").map_or(0, |wg| {
         usize::from(typed(wg, "private-key-flags"))
-            + (dicts(wg, "peers").iter())
-                .filter(|p| typed(p, "preshared-key-flags"))
-                .count()
+            + (dicts(wg, "peers").iter()).filter(|p| typed(p, "preshared-key-flags")).count()
     })
 }
 
 /// For more unsaved keys than the box holds ([`crate::rules::BOX_KEYS_MAX`]).
 pub fn wireguard_too_many_keys(count: usize) -> String {
-    tr!(
-        "wireguard-too-many-keys",
-        count = count,
-        max = crate::rules::BOX_KEYS_MAX
-    )
+    tr!("wireguard-too-many-keys", count = count, max = crate::rules::BOX_KEYS_MAX)
 }
 
 /// Whether its private key or a peer's preshared key is left to a secret agent.
@@ -1646,9 +1544,7 @@ pub fn wireguard_agent_key(s: &HashMap<String, Props>) -> bool {
     let asked = |g: &Props, key: &str| agent_flags(uint(g, key)) != 0;
     s.get("wireguard").is_some_and(|wg| {
         asked(wg, "private-key-flags")
-            || dicts(wg, "peers")
-                .iter()
-                .any(|p| asked(p, "preshared-key-flags"))
+            || dicts(wg, "peers").iter().any(|p| asked(p, "preshared-key-flags"))
     })
 }
 
@@ -1685,10 +1581,9 @@ pub enum ConnectPlan<'a> {
 /// `known` is the saved profile for the SSID.
 pub fn connect_plan<'a>(known: Option<&str>, key: Option<&'a Key>) -> ConnectPlan<'a> {
     match (known, key) {
-        (Some(conn_path), Some(key)) => ConnectPlan::Rekey {
-            conn_path: conn_path.to_string(),
-            key,
-        },
+        (Some(conn_path), Some(key)) => {
+            ConnectPlan::Rekey { conn_path: conn_path.to_string(), key }
+        }
         (Some(conn_path), None) => ConnectPlan::Activate(conn_path.to_string()),
         (None, key) => ConnectPlan::Add { key },
     }
@@ -1746,17 +1641,11 @@ mod tests {
     }
 
     fn on(iface: &str) -> Radio {
-        Radio {
-            iface: iface.into(),
-            mac: None,
-        }
+        Radio { iface: iface.into(), mac: None }
     }
 
     fn props(entries: Vec<(&str, Variant<'static>)>) -> Props {
-        entries
-            .into_iter()
-            .map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap()))
-            .collect()
+        entries.into_iter().map(|(k, v)| (k.to_string(), v.try_to_owned().unwrap())).collect()
     }
 
     #[test]
@@ -1774,11 +1663,7 @@ mod tests {
         assert_eq!(Security::from_flags(0, 0, 0), Security::Open);
         assert_eq!(Security::from_flags(1, 0, 0x100), Security::Psk);
         assert_eq!(Security::from_flags(1, 0, 0x400), Security::Sae);
-        assert_eq!(
-            Security::from_flags(1, 0, 0x500),
-            Security::Psk,
-            "PSK beside SAE is Psk"
-        );
+        assert_eq!(Security::from_flags(1, 0, 0x500), Security::Psk, "PSK beside SAE is Psk");
         assert_eq!(
             Security::from_flags(1, 0x100, 0x400),
             Security::Psk,
@@ -1796,11 +1681,7 @@ mod tests {
             Security::Owe,
             "the open half of a transition pair"
         );
-        assert_eq!(
-            Security::from_flags(1, 0, 0x900),
-            Security::Psk,
-            "PSK beside OWE is Psk"
-        );
+        assert_eq!(Security::from_flags(1, 0, 0x900), Security::Psk, "PSK beside OWE is Psk");
         assert_eq!(Security::from_flags(1, 0, 0x2000), Security::Enterprise);
         assert_eq!(Security::from_flags(1, 0, 0x2200), Security::Enterprise);
     }
@@ -1826,10 +1707,8 @@ mod tests {
 
     #[test]
     fn fold_device_reads_a_wired_device() {
-        let address = props(vec![
-            ("address", Variant::from("10.0.0.5")),
-            ("prefix", Variant::from(24u32)),
-        ]);
+        let address =
+            props(vec![("address", Variant::from("10.0.0.5")), ("prefix", Variant::from(24u32))]);
         let d = fold_device(&DeviceProps {
             path: "/org/freedesktop/NetworkManager/Devices/2".into(),
             device: props(vec![
@@ -1891,13 +1770,7 @@ mod tests {
             })
         );
         assert_eq!(d.mac, "52:54:00:12:34:56");
-        assert_eq!(
-            d.ip6,
-            vec![Ip6 {
-                addr: "fe80::5054:ff:fe12:3456".into(),
-                prefix: 64,
-            }]
-        );
+        assert_eq!(d.ip6, vec![Ip6 { addr: "fe80::5054:ff:fe12:3456".into(), prefix: 64 }]);
         assert!(d.ip6[0].link_local());
         assert_eq!(d.wifi, None);
     }
@@ -1933,11 +1806,7 @@ mod tests {
             ],
             known_ssids: HashMap::from([(
                 "weak".into(),
-                Saved {
-                    has_key: false,
-                    manual: true,
-                    profiles: vec![SavedProfile::default()],
-                },
+                Saved { has_key: false, manual: true, profiles: vec![SavedProfile::default()] },
             )]),
             active_ap: Some("/ap/2".to_string()),
             dhcp: false,
@@ -2042,10 +1911,7 @@ mod tests {
         let saved = |second_auto| {
             vec![
                 ("/Settings/1".to_string(), client("Cafe", false, Some(1))),
-                (
-                    "/Settings/2".to_string(),
-                    client("Cafe", second_auto, Some(0)),
-                ),
+                ("/Settings/2".to_string(), client("Cafe", second_auto, Some(0))),
             ]
         };
         let cafe = |second_auto| {
@@ -2127,10 +1993,7 @@ mod tests {
                 HashMap::from([
                     (
                         "connection".to_string(),
-                        props(vec![
-                            ("type", Variant::from("vpn")),
-                            ("id", Variant::from("Work")),
-                        ]),
+                        props(vec![("type", Variant::from("vpn")), ("id", Variant::from("Work"))]),
                     ),
                     (
                         "vpn".to_string(),
@@ -2256,28 +2119,15 @@ mod tests {
             AgentLogin::of(&props(entries.collect()))
         };
         assert_eq!(
-            of(vec![
-                ("password-flags", 1),
-                ("private-key-password-flags", 0)
-            ]),
-            AgentLogin {
-                password: true,
-                key_password: false
-            }
+            of(vec![("password-flags", 1), ("private-key-password-flags", 0)]),
+            AgentLogin { password: true, key_password: false }
         );
         assert_eq!(
             of(vec![("private-key-password-flags", 2)]),
-            AgentLogin {
-                password: false,
-                key_password: true
-            },
+            AgentLogin { password: false, key_password: true },
             "asked at each connect"
         );
-        assert_eq!(
-            of(vec![("password-flags", 4)]),
-            AgentLogin::default(),
-            "not required"
-        );
+        assert_eq!(of(vec![("password-flags", 4)]), AgentLogin::default(), "not required");
     }
 
     #[test]
@@ -2288,18 +2138,13 @@ mod tests {
         let dot1x = |eap: &str, key: &str, flags: u32| {
             group(
                 "802-1x",
-                vec![
-                    ("eap", Variant::from(vec![eap.to_string()])),
-                    (key, Variant::from(flags)),
-                ],
+                vec![("eap", Variant::from(vec![eap.to_string()])), (key, Variant::from(flags))],
             )
         };
         let login = dot1x("peap", "password-flags", 2);
         assert!(agent_login(&login["802-1x"]));
         assert!(!agent_login(&dot1x("tls", "password-flags", 2)["802-1x"]));
-        assert!(agent_login(
-            &dot1x("tls", "private-key-password-flags", 1)["802-1x"]
-        ));
+        assert!(agent_login(&dot1x("tls", "private-key-password-flags", 1)["802-1x"]));
         assert!(!agent_login(&dot1x("peap", "password-flags", 0)["802-1x"]));
         let inner_tls = group(
             "802-1x",
@@ -2309,19 +2154,13 @@ mod tests {
                 ("phase2-private-key-password-flags", Variant::from(1u32)),
             ],
         );
-        assert!(
-            agent_login(&inner_tls["802-1x"]),
-            "a phase 2 TLS key's password"
-        );
+        assert!(agent_login(&inner_tls["802-1x"]), "a phase 2 TLS key's password");
         let openvpn = |ty: &str, flags: &str| {
             let mut s = group("connection", vec![("type", Variant::from("vpn"))]);
             s.extend(group(
                 "vpn",
                 vec![
-                    (
-                        "service-type",
-                        Variant::from("org.freedesktop.NetworkManager.openvpn"),
-                    ),
+                    ("service-type", Variant::from("org.freedesktop.NetworkManager.openvpn")),
                     (
                         "data",
                         Variant::from(HashMap::from([
@@ -2336,24 +2175,16 @@ mod tests {
         assert!(vpn_agent_secret(&openvpn("password", "1")));
         assert!(vpn_agent_secret(&openvpn("password", "2")));
         assert!(!vpn_agent_secret(&openvpn("password", "0")));
-        assert!(
-            !vpn_agent_secret(&openvpn("tls", "2")),
-            "a certificate login asks no password"
-        );
+        assert!(!vpn_agent_secret(&openvpn("tls", "2")), "a certificate login asks no password");
         let mut vpnc = openvpn("password", "0");
         let data = HashMap::from([("Xauth password-flags".to_string(), "2".to_string())]);
         let vpn = vpnc.get_mut("vpn").unwrap();
         vpn.insert(
             "service-type".into(),
-            Variant::from("org.freedesktop.NetworkManager.vpnc")
-                .try_into()
-                .unwrap(),
+            Variant::from("org.freedesktop.NetworkManager.vpnc").try_into().unwrap(),
         );
         vpn.insert("data".into(), Variant::from(data).try_into().unwrap());
-        assert!(
-            vpn_agent_secret(&vpnc),
-            "another plugin's secret by its flags"
-        );
+        assert!(vpn_agent_secret(&vpnc), "another plugin's secret by its flags");
         let wireguard = |key: u32, psk: u32| {
             let mut s = group("connection", vec![("type", Variant::from("wireguard"))]);
             let peer = HashMap::from([("preshared-key-flags".to_string(), Variant::from(psk))]);
@@ -2370,11 +2201,7 @@ mod tests {
         assert!(wireguard_agent_key(&wireguard(1, 4)));
         assert!(wireguard_agent_key(&wireguard(0, 2)));
         assert_eq!(wireguard_unsaved_keys(&wireguard(2, 2)), 2);
-        assert_eq!(
-            wireguard_unsaved_keys(&wireguard(1, 6)),
-            0,
-            "kept or not required"
-        );
+        assert_eq!(wireguard_unsaved_keys(&wireguard(1, 6)), 0, "kept or not required");
     }
 
     #[test]
@@ -2432,15 +2259,11 @@ mod tests {
             ("/Settings/2".to_string(), wifi("wlan0", "ap", "Desk")),
             ("/Settings/3".to_string(), wifi("", "adhoc", "Party")),
             ("/Settings/4".to_string(), wifi("", "mesh", "Mesh")),
-            (
-                "/Settings/5".to_string(),
-                wifi("wlan0", "infrastructure", "Office"),
-            ),
+            ("/Settings/5".to_string(), wifi("wlan0", "infrastructure", "Office")),
         ];
         let known = |iface| {
-            let mut ssids: Vec<String> = (known_on(&saved, &on(iface), None).into_keys())
-                .map(|s| s.to_string())
-                .collect();
+            let mut ssids: Vec<String> =
+                (known_on(&saved, &on(iface), None).into_keys()).map(|s| s.to_string()).collect();
             ssids.sort();
             ssids
         };
@@ -2460,24 +2283,15 @@ mod tests {
         let wlan1 = [2, 0, 0, 0, 1, 0];
         let wifi = |ssid: &str, key: &str, value: Variant<'static>| {
             HashMap::from([
-                (
-                    "connection".to_string(),
-                    props(vec![("type", Variant::from("802-11-wireless"))]),
-                ),
+                ("connection".to_string(), props(vec![("type", Variant::from("802-11-wireless"))])),
                 (
                     "802-11-wireless".to_string(),
-                    props(vec![
-                        ("ssid", Variant::from(ssid.as_bytes().to_vec())),
-                        (key, value),
-                    ]),
+                    props(vec![("ssid", Variant::from(ssid.as_bytes().to_vec())), (key, value)]),
                 ),
             ])
         };
         let saved = vec![
-            (
-                "/Settings/1".to_string(),
-                wifi("Lab", "mac-address", Variant::from(wlan1.to_vec())),
-            ),
+            ("/Settings/1".to_string(), wifi("Lab", "mac-address", Variant::from(wlan1.to_vec()))),
             (
                 "/Settings/2".to_string(),
                 wifi(
@@ -2496,13 +2310,9 @@ mod tests {
             ),
         ];
         let known = |mac| {
-            let radio = Radio {
-                iface: "wlan9".into(),
-                mac,
-            };
-            let mut ssids: Vec<String> = (known_on(&saved, &radio, None).into_keys())
-                .map(|s| s.to_string())
-                .collect();
+            let radio = Radio { iface: "wlan9".into(), mac };
+            let mut ssids: Vec<String> =
+                (known_on(&saved, &radio, None).into_keys()).map(|s| s.to_string()).collect();
             ssids.sort();
             ssids
         };
@@ -2514,10 +2324,7 @@ mod tests {
             "a radio with no address joins no profile bound by one and is on no deny list"
         );
         let lab = |mac| {
-            let radio = Radio {
-                iface: "wlan9".into(),
-                mac: Some(mac),
-            };
+            let radio = Radio { iface: "wlan9".into(), mac: Some(mac) };
             client_profile(&saved, &radio, &"Lab".into())
         };
         assert_eq!(lab(wlan0), None);
@@ -2531,16 +2338,8 @@ mod tests {
             ]);
             Radio::of(&device, &wireless).mac
         };
-        assert_eq!(
-            radio("02:00:00:00:00:00"),
-            Some(wlan0),
-            "the permanent address"
-        );
-        assert_eq!(
-            radio(""),
-            Some(wlan1),
-            "no permanent address: the current one"
-        );
+        assert_eq!(radio("02:00:00:00:00:00"), Some(wlan0), "the permanent address");
+        assert_eq!(radio(""), Some(wlan1), "no permanent address: the current one");
     }
 
     fn wired_saved(path: &str, id: &str) -> (String, HashMap<String, Props>) {
@@ -2552,42 +2351,23 @@ mod tests {
         let ipv4 = props(vec![("method", Variant::from("auto"))]);
         (
             path.to_string(),
-            HashMap::from([
-                ("connection".to_string(), connection),
-                ("ipv4".to_string(), ipv4),
-            ]),
+            HashMap::from([("connection".to_string(), connection), ("ipv4".to_string(), ipv4)]),
         )
     }
 
     #[test]
     fn a_wired_row_is_named_by_the_profile_it_runs_else_by_its_only_one() {
-        let saved = [
-            wired_saved("/S/1", "Wired connection 1"),
-            wired_saved("/S/2", "Office"),
-        ];
+        let saved = [wired_saved("/S/1", "Wired connection 1"), wired_saved("/S/2", "Office")];
         let id = |running, available: &[&str]| {
             let available: Vec<String> = available.iter().map(|s| s.to_string()).collect();
             wired_profile(running, &available, &saved).map(|p| (p.path, p.id))
         };
-        assert_eq!(
-            id(Some("/S/2"), &["/S/1", "/S/2"]),
-            Some(("/S/2".into(), "Office".into()))
-        );
-        assert_eq!(
-            id(None, &["/S/1"]),
-            Some(("/S/1".into(), "Wired connection 1".into()))
-        );
-        assert_eq!(
-            id(None, &["/S/1", "/S/2"]),
-            None,
-            "two to pick from, none running"
-        );
+        assert_eq!(id(Some("/S/2"), &["/S/1", "/S/2"]), Some(("/S/2".into(), "Office".into())));
+        assert_eq!(id(None, &["/S/1"]), Some(("/S/1".into(), "Wired connection 1".into())));
+        assert_eq!(id(None, &["/S/1", "/S/2"]), None, "two to pick from, none running");
         assert_eq!(id(None, &[]), None);
         assert_eq!(id(Some("/S/9"), &[]), None, "a profile not saved");
-        let mut d = Device {
-            shell_name: "Local Area Connection".into(),
-            ..Device::default()
-        };
+        let mut d = Device { shell_name: "Local Area Connection".into(), ..Device::default() };
         assert_eq!(d.name(), "Local Area Connection");
         d.profile = Some(Profile {
             path: "/S/2".into(),
@@ -2626,10 +2406,7 @@ mod tests {
             ),
             "a keyfile in /etc is the user's own"
         );
-        assert!(
-            !generated("Office", run),
-            "a renamed profile keeps its name"
-        );
+        assert!(!generated("Office", run), "a renamed profile keeps its name");
         let mut d = Device {
             shell_name: "Local Area Connection".into(),
             profile: Some(Profile {
@@ -2669,10 +2446,7 @@ mod tests {
                 ("address-data", Variant::from(vec![addr])),
                 ("addresses", Variant::from(vec![vec![1u32, 24, 2]])),
                 ("gateway", Variant::from("192.168.1.1")),
-                (
-                    "dns",
-                    Variant::from(vec![ns([192, 168, 1, 1]), ns([9, 9, 9, 9])]),
-                ),
+                ("dns", Variant::from(vec![ns([192, 168, 1, 1]), ns([9, 9, 9, 9])])),
                 ("dns-data", Variant::from(vec!["192.168.1.1", "9.9.9.9"])),
                 ("route-metric", Variant::from(100i64)),
             ]),
@@ -2696,10 +2470,7 @@ mod tests {
         let (_, dhcp) = wired_saved("/S/1", "Office");
         assert_eq!(ProfileIp4::read(&dhcp), Some(ProfileIp4::default()));
         let mut shared = dhcp.clone();
-        shared.insert(
-            "ipv4".into(),
-            props(vec![("method", Variant::from("shared"))]),
-        );
+        shared.insert("ipv4".into(), props(vec![("method", Variant::from("shared"))]));
         assert_eq!(ProfileIp4::read(&shared), None, "shared is not edited");
         let mut ignoring = dhcp;
         ignoring.insert(
@@ -2749,10 +2520,7 @@ mod tests {
         ]);
         assert_eq!(g["address-data"], Variant::from(vec![addr]));
         assert_eq!(g["gateway"], Variant::from("10.0.0.1"));
-        assert_eq!(
-            g["dns"],
-            Variant::from(vec![u32::from_ne_bytes([1, 1, 1, 1])])
-        );
+        assert_eq!(g["dns"], Variant::from(vec![u32::from_ne_bytes([1, 1, 1, 1])]));
         let back: HashMap<String, Props> = (s.into_iter())
             .map(|(k, v)| {
                 let v = v.into_iter().map(|(k, v)| (k, v.try_to_owned().unwrap()));
@@ -2766,10 +2534,7 @@ mod tests {
     fn a_typed_address_replaces_the_first_and_keeps_later_addresses() {
         let mut current = static_ipv4();
         let addr = |a: &str, p: u32| {
-            props(vec![
-                ("address", Variant::from(a.to_string())),
-                ("prefix", Variant::from(p)),
-            ])
+            props(vec![("address", Variant::from(a.to_string())), ("prefix", Variant::from(p))])
         };
         current.get_mut("ipv4").unwrap().insert(
             "address-data".into(),
@@ -2804,10 +2569,8 @@ mod tests {
     #[test]
     fn a_dhcp_profile_keeps_its_extra_address_and_gateway() {
         let (_, mut current) = wired_saved("/S/1", "Office");
-        let extra = props(vec![
-            ("address", Variant::from("10.1.1.1")),
-            ("prefix", Variant::from(24u32)),
-        ]);
+        let extra =
+            props(vec![("address", Variant::from("10.1.1.1")), ("prefix", Variant::from(24u32))]);
         current.insert(
             "ipv4".into(),
             props(vec![
@@ -2821,18 +2584,11 @@ mod tests {
         let mut ip4 = read.clone();
         ip4.dns = vec!["9.9.9.9".into()];
         ip4.own_dns = true;
-        let g = owned(with_ip4(current.clone(), &ip4))
-            .remove("ipv4")
-            .unwrap();
+        let g = owned(with_ip4(current.clone(), &ip4)).remove("ipv4").unwrap();
         assert_eq!(g["address-data"], current["ipv4"]["address-data"]);
         assert_eq!(g["gateway"], current["ipv4"]["gateway"]);
-        let typed = ProfileIp4 {
-            manual: true,
-            addr: "10.0.0.5".into(),
-            prefix: 16,
-            own_dns: true,
-            ..read
-        };
+        let typed =
+            ProfileIp4 { manual: true, addr: "10.0.0.5".into(), prefix: 16, own_dns: true, ..read };
         let s = with_ip4(current, &typed);
         let want = |a: &'static str, p: u32| {
             HashMap::from([
@@ -2852,18 +2608,15 @@ mod tests {
     fn name_servers_a_dns_entry_cannot_hold_stay() {
         let mut current = static_ipv4();
         let servers = vec!["1.1.1.1#dns.example", "9.9.9.9", "10.0.0.53#home.example"];
-        current.get_mut("ipv4").unwrap().insert(
-            "dns-data".into(),
-            Variant::from(servers.clone()).try_to_owned().unwrap(),
-        );
+        current
+            .get_mut("ipv4")
+            .unwrap()
+            .insert("dns-data".into(), Variant::from(servers.clone()).try_to_owned().unwrap());
         let mut ip4 = ProfileIp4::read(&current).unwrap();
         assert_eq!(ip4.dns, servers);
         ip4.addr = "192.168.1.60".into();
         let g = owned(with_ip4(current, &ip4)).remove("ipv4").unwrap();
-        assert_eq!(
-            g["dns-data"],
-            Variant::from(servers).try_to_owned().unwrap()
-        );
+        assert_eq!(g["dns-data"], Variant::from(servers).try_to_owned().unwrap());
         assert!(!g.contains_key("dns"), "dns-data stands for dns");
     }
 
@@ -2876,18 +2629,12 @@ mod tests {
         let current = HashMap::from([
             (
                 "connection".to_string(),
-                props(vec![
-                    ("id", Variant::from("Work")),
-                    ("uuid", Variant::from("abcd")),
-                ]),
+                props(vec![("id", Variant::from("Work")), ("uuid", Variant::from("abcd"))]),
             ),
             (
                 "vpn".to_string(),
                 props(vec![
-                    (
-                        "service-type",
-                        Variant::from("org.freedesktop.NetworkManager.openvpn"),
-                    ),
+                    ("service-type", Variant::from("org.freedesktop.NetworkManager.openvpn")),
                     ("data", Variant::from(data)),
                 ]),
             ),
@@ -2917,10 +2664,7 @@ mod tests {
         assert_eq!(s["connection"]["uuid"], Variant::from("abcd"));
         assert_eq!(
             s["vpn"]["data"],
-            Variant::from(HashMap::from([(
-                "remote".to_string(),
-                "b.example".to_string()
-            )]))
+            Variant::from(HashMap::from([("remote".to_string(), "b.example".to_string())]))
         );
         assert_eq!(
             s["vpn"]["service-type"],
@@ -2931,9 +2675,7 @@ mod tests {
     #[test]
     fn a_plugin_vpn_edit_keeps_each_secret_not_typed_out_of_the_keyfile() {
         let entries = |e: &[(&str, &str)]| -> HashMap<String, String> {
-            e.iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect()
+            e.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
         };
         let was = entries(&[
             ("remote", "vpn.example.org"),
@@ -2944,10 +2686,7 @@ mod tests {
             ("tls-key-flags", "4"),
         ]);
         let current = || {
-            HashMap::from([(
-                "vpn".to_string(),
-                props(vec![("data", Variant::from(was.clone()))]),
-            )])
+            HashMap::from([("vpn".to_string(), props(vec![("data", Variant::from(was.clone()))]))])
         };
         let edited = [
             ("remote", "vpn.example.org"),
@@ -2955,9 +2694,8 @@ mod tests {
             ("proxy-password-flags", "x"),
             ("http-proxy-password-flags", "3"),
         ];
-        let edited_data: Vec<(String, String)> = (edited.iter())
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-            .collect();
+        let edited_data: Vec<(String, String)> =
+            (edited.iter()).map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         let s = plugin_update(current(), "Work", &edited_data, &[], HashMap::new());
         assert_eq!(
             s["vpn"]["data"],
@@ -2992,11 +2730,7 @@ mod tests {
         let data = |flags: &str| vec![("password-flags".to_string(), flags.to_string())];
         let keys = vpn_agent_keys;
         assert_eq!(keys(&data("1"), &["password", "cert-pass"]), ["password"]);
-        assert_eq!(
-            keys(&data("5"), &["password"]),
-            ["password"],
-            "not required"
-        );
+        assert_eq!(keys(&data("5"), &["password"]), ["password"], "not required");
         assert!(keys(&data("0"), &["password"]).is_empty(), "in the profile");
         assert!(keys(&data("3"), &["password"]).is_empty(), "never saved");
         assert!(keys(&data("1"), &["cert-pass"]).is_empty(), "not typed");
@@ -3006,9 +2740,7 @@ mod tests {
     #[test]
     fn a_vpn_secret_kept_in_the_profile_goes_into_vpn_secrets_with_its_flags_cleared() {
         let entries = |e: &[(&str, &str)]| -> HashMap<String, String> {
-            e.iter()
-                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                .collect()
+            e.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
         };
         let data = vec![
             ("remote".to_string(), "vpn.example.org".to_string()),
@@ -3049,15 +2781,9 @@ mod tests {
         );
         assert_eq!(
             connect_plan(Some("/Settings/1"), Some(&key)),
-            ConnectPlan::Rekey {
-                conn_path: "/Settings/1".into(),
-                key: &key,
-            }
+            ConnectPlan::Rekey { conn_path: "/Settings/1".into(), key: &key }
         );
-        assert_eq!(
-            connect_plan(None, Some(&key)),
-            ConnectPlan::Add { key: Some(&key) }
-        );
+        assert_eq!(connect_plan(None, Some(&key)), ConnectPlan::Add { key: Some(&key) });
         assert_eq!(connect_plan(None, None), ConnectPlan::Add { key: None });
     }
 }

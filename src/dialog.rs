@@ -153,10 +153,7 @@ pub fn clear_of(other: Rect, area: Rect, size: (i32, i32)) -> (i32, i32) {
     let across = other.x + (other.width - size.0) / 2;
     let down = other.y + (other.height - size.1) / 2;
     let places = [
-        (
-            area.x + (area.width - size.0) / 2,
-            area.y + (area.height - size.1) / 2,
-        ),
+        (area.x + (area.width - size.0) / 2, area.y + (area.height - size.1) / 2),
         (across, other.y - GAP - size.1),
         (across, other.bottom() + GAP),
         (other.right() + GAP, down),
@@ -209,10 +206,7 @@ pub fn by_start(area: Rect, edge: reprisekit::taskbar::Edge, size: (i32, i32)) -
 
 /// Top-left of a child dialog `size` centred on its owner's frame `owner`, kept inside `area`.
 pub fn over_owner(owner: Rect, area: Rect, size: (i32, i32)) -> (i32, i32) {
-    let centred = (
-        owner.x + (owner.width - size.0) / 2,
-        owner.y + (owner.height - size.1) / 2,
-    );
+    let centred = (owner.x + (owner.width - size.0) / 2, owner.y + (owner.height - size.1) / 2);
     crate::window::keep_inside(centred, size, area)
 }
 
@@ -265,9 +259,7 @@ impl Dialog {
     /// lays itself out in the client a frame that size leaves, the session end's list gives up
     /// rows to fit its height, and a template box narrows to fit its width.
     pub fn fit_in(&mut self, theme: &Theme, text: &TextRenderer, area: (i32, i32), scale: i32) {
-        let pad = DialogLayout::compute_client((0, 0))
-            .framed(theme, self.help)
-            .size;
+        let pad = DialogLayout::compute_client((0, 0)).framed(theme, self.help).size;
         match &mut self.style {
             Style::TrayCustomize(t) => t.room = Some((area.0 - pad.0, area.1 - pad.1)),
             Style::Form(f) => match &mut f.measured {

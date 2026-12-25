@@ -121,12 +121,7 @@ impl State {
     /// Whether a press on `id` is an app's under the lock, which goes nowhere. The server's keys
     /// type into the lock.
     fn keys_locked_out(&self, id: KeysId) -> bool {
-        let app = self
-            .inputproto
-            .keys
-            .objects
-            .iter()
-            .any(|k| k.id == id && k.app.is_some());
+        let app = self.inputproto.keys.objects.iter().any(|k| k.id == id && k.app.is_some());
         app && self.app_input_locked()
     }
 
@@ -262,9 +257,8 @@ impl State {
                     let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
                     for (axis, steps) in [(Axis::Horizontal, dx), (Axis::Vertical, dy)] {
                         if steps != 0 {
-                            frame = frame
-                                .value(axis, f64::from(steps) * 15.0)
-                                .v120(axis, steps * 120);
+                            frame =
+                                frame.value(axis, f64::from(steps) * 15.0).v120(axis, steps * 120);
                         }
                     }
                     if frame.axis != (0.0, 0.0) {
@@ -320,11 +314,7 @@ impl State {
             return Some((code, 0));
         }
         self.with_xkb(|state, keymap| {
-            key_in(
-                keymap,
-                state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE),
-                sym,
-            )
+            key_in(keymap, state.serialize_layout(xkb::STATE_LAYOUT_EFFECTIVE), sym)
         })
     }
 
@@ -362,10 +352,7 @@ fn keycode_in(keymap: &xkb::Keymap, layout: u32, sym: u32) -> Option<u32> {
 
 fn key_in(keymap: &xkb::Keymap, layout: u32, sym: u32) -> Option<(u32, u32)> {
     let codes = keymap.min_keycode().raw()..=keymap.max_keycode().raw();
-    let levels = codes
-        .clone()
-        .map(|c| keymap.num_levels_for_key(Keycode::new(c), layout))
-        .max()?;
+    let levels = codes.clone().map(|c| keymap.num_levels_for_key(Keycode::new(c), layout)).max()?;
     (0..levels).find_map(|level| {
         codes.clone().find_map(|c| {
             let kc = Keycode::new(c);
@@ -402,17 +389,9 @@ mod tests {
         h.state.keys_pointer(keys, Pointer::Motion(10.0, -5.0));
         assert_eq!(h.state.pointer_location(), at(1134.0, 45.0));
         h.state.keys_pointer(keys, to("TEST-2", 5000.0, -10.0));
-        assert_eq!(
-            h.state.pointer_location(),
-            at(1823.0, 0.0),
-            "kept on the output"
-        );
+        assert_eq!(h.state.pointer_location(), at(1823.0, 0.0), "kept on the output");
         h.state.keys_pointer(keys, to("NONE-1", 10.0, 10.0));
-        assert_eq!(
-            h.state.pointer_location(),
-            at(1823.0, 0.0),
-            "no such output"
-        );
+        assert_eq!(h.state.pointer_location(), at(1823.0, 0.0), "no such output");
     }
 
     #[test]
@@ -422,10 +401,7 @@ mod tests {
         let mut c = h.connect();
         let (_lock, _surface) = h.map_lock_surface(&mut c);
         let server = h.state.keys_create(None);
-        h.state.keys_pointer(
-            server,
-            Pointer::MotionAbsolute("TEST-1".into(), 500.0, 400.0),
-        );
+        h.state.keys_pointer(server, Pointer::MotionAbsolute("TEST-1".into(), 500.0, 400.0));
         h.roundtrip(&mut c);
         c.side.buttons.clear();
         h.state.keys_pointer(server, Pointer::Button(LEFT, true));

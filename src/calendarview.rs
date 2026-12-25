@@ -85,9 +85,7 @@ struct Drawn {
 }
 
 fn since_epoch() -> Duration {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
 }
 
 fn today() -> (i32, u32, u32) {
@@ -99,20 +97,13 @@ fn today() -> (i32, u32, u32) {
 fn now() -> (u32, u32, u32) {
     let tm = reprisefs::locale::localtime(since_epoch().as_secs() as i64);
     let field = |v: i32| v.max(0) as u32;
-    (
-        field(tm.tm_hour),
-        field(tm.tm_min),
-        field(tm.tm_sec).min(59),
-    )
+    (field(tm.tm_hour), field(tm.tm_min), field(tm.tm_sec).min(59))
 }
 
 /// Today's long date, then the locale's short one for a popup too narrow for it.
 fn date_line() -> Vec<String> {
     let tm = reprisefs::locale::localtime(since_epoch().as_secs() as i64);
-    vec![
-        reprisefs::locale::long_date(&tm),
-        reprisefs::locale::short_date(&tm),
-    ]
+    vec![reprisefs::locale::long_date(&tm), reprisefs::locale::short_date(&tm)]
 }
 
 fn time_line() -> String {
@@ -246,9 +237,8 @@ fn open(state: &mut State, bar: TreeId) {
 }
 
 fn arm_refresh(state: &mut State) {
-    let token = state
-        .handle
-        .insert_source(Timer::from_duration(REFRESH), |_, _, state| refresh(state));
+    let token =
+        state.handle.insert_source(Timer::from_duration(REFRESH), |_, _, state| refresh(state));
     match token {
         Ok(t) => {
             if let Some(v) = state.calendar.view.as_mut() {
@@ -310,11 +300,7 @@ fn read_events(day: (i32, u32, u32)) -> Result<Option<reprisebus::eds::Day>, Str
 /// Tests read no session bus.
 #[cfg(test)]
 fn read_events(_day: (i32, u32, u32)) -> Result<Option<reprisebus::eds::Day>, String> {
-    Ok(Some(reprisebus::eds::Day {
-        start: 0,
-        end: 0,
-        events: Vec::new(),
-    }))
+    Ok(Some(reprisebus::eds::Day { start: 0, end: 0, events: Vec::new() }))
 }
 
 /// The default in `lists` for calendar files, else for webcal links, else GNOME Calendar.
@@ -352,10 +338,7 @@ fn landed(
     match read {
         Ok(None) => v.model.agenda = None,
         Ok(Some(d)) => {
-            let a = v
-                .model
-                .agenda
-                .get_or_insert_with(|| Agenda::new(day, opens));
+            let a = v.model.agenda.get_or_insert_with(|| Agenda::new(day, opens));
             a.opens = opens;
             let bounds = (d.start, d.end);
             a.set_events(
@@ -397,22 +380,20 @@ fn day_event(
 
 fn arm_tick(state: &mut State) {
     let token =
-        state
-            .handle
-            .insert_source(Timer::from_duration(to_next_second()), |_, _, state| {
-                let Some(v) = state.calendar.view.as_mut() else {
-                    return TimeoutAction::Drop;
-                };
-                v.model.now = Some(now());
-                let time = Some(time_line());
-                if v.model.time != time {
-                    v.model.time = time;
-                    redraw(state);
-                } else {
-                    tick(state);
-                }
-                TimeoutAction::ToDuration(to_next_second())
-            });
+        state.handle.insert_source(Timer::from_duration(to_next_second()), |_, _, state| {
+            let Some(v) = state.calendar.view.as_mut() else {
+                return TimeoutAction::Drop;
+            };
+            v.model.now = Some(now());
+            let time = Some(time_line());
+            if v.model.time != time {
+                v.model.time = time;
+                redraw(state);
+            } else {
+                tick(state);
+            }
+            TimeoutAction::ToDuration(to_next_second())
+        });
     match token {
         Ok(t) => {
             if let Some(v) = state.calendar.view.as_mut() {
@@ -487,11 +468,7 @@ pub fn key(state: &mut State, sym: u32) {
         return close(state);
     }
     if matches!(sym, keys::KEY_Return | keys::KEY_KP_Enter | keys::KEY_space) {
-        let hit = state
-            .calendar
-            .view
-            .as_ref()
-            .and_then(|v| v.model.popup_activate());
+        let hit = state.calendar.view.as_ref().and_then(|v| v.model.popup_activate());
         if let Some(hit) = hit {
             clicked(state, hit);
         }
@@ -533,8 +510,7 @@ pub fn clicked(state: &mut State, hit: PopupHit) {
     };
     match hit {
         PopupHit::Prev | PopupHit::Next => {
-            v.model
-                .step_month(if hit == PopupHit::Prev { -1 } else { 1 });
+            v.model.step_month(if hit == PopupHit::Prev { -1 } else { 1 });
             if matches!(v.hot, PopupHit::Day(_)) {
                 v.hot = PopupHit::Panel;
             }
@@ -659,9 +635,7 @@ fn tick(state: &mut State) {
     };
     calendar::draw_popup_clock(&theme, &mut d.shown, &d.base, now);
     let (w, h) = (d.shown.width as i32, d.shown.height as i32);
-    state
-        .scene
-        .buffer_set_canvas_within(v.buffer, &d.shown.pixels, w, h, buffer_box(clock));
+    state.scene.buffer_set_canvas_within(v.buffer, &d.shown.pixels, w, h, buffer_box(clock));
     let output = v.output.clone();
     crate::backend::schedule(state, &output);
 }
@@ -716,11 +690,7 @@ mod tests {
         let bottom = crate::barplace::place(screen, Edge::Bottom, 30);
         let clock = crate::raster::Rect::new(1840, 1054, 70, 22);
         let anchor = calendar_anchor(&bottom, clock, size);
-        assert_eq!(
-            anchor.right(),
-            1910,
-            "right-aligned to the clock, as before"
-        );
+        assert_eq!(anchor.right(), 1910, "right-aligned to the clock, as before");
     }
 
     #[test]
@@ -736,10 +706,7 @@ mod tests {
         let row = |o| day_event(&o, day, time);
         assert_eq!(row(o(4600, 5500, false)).when, "t4600");
         let carried = row(o(-2000, 3000, false));
-        assert_eq!(
-            (carried.when.as_str(), carried.start),
-            ("Until t3000", 1000)
-        );
+        assert_eq!((carried.when.as_str(), carried.start), ("Until t3000", 1000));
         let all = row(o(-2000, 90_000, false));
         assert_eq!((all.when.as_str(), all.all_day), ("All day", true));
         assert_eq!(row(o(1000, 87_400, true)).when, "All day");
@@ -765,13 +732,8 @@ mod tests {
         v.drawn.as_mut().expect("drawn").base.pixels.fill(0);
         let loaded = h.state.text.face_stamp();
         h.state.fonts_landed = h.state.fonts_landed.wrapping_sub(1);
-        h.until("the popup is drawn again", |s| {
-            drawn(s).iter().any(|&p| p != 0)
-        });
-        assert!(
-            h.state.text.face_stamp() != loaded,
-            "the fonts were loaded again"
-        );
+        h.until("the popup is drawn again", |s| drawn(s).iter().any(|&p| p != 0));
+        assert!(h.state.text.face_stamp() != loaded, "the fonts were loaded again");
         let v = h.state.calendar.view.as_ref().expect("the popup");
         let scale = v.drawn.as_ref().expect("drawn").scale;
         let theme = h.state.config.theme.scaled(scale);
@@ -797,10 +759,7 @@ mod tests {
             v.model.agenda.as_ref()?.events.clone()
         };
         assert_eq!(rows(&h.state), Some(Vec::new()));
-        assert!(matches!(
-            refresh(&mut h.state),
-            TimeoutAction::ToDuration(REFRESH)
-        ));
+        assert!(matches!(refresh(&mut h.state), TimeoutAction::ToDuration(REFRESH)));
         assert_eq!(h.state.calendar.answered, 2, "read again");
         h.state.calendar.asked += 1;
         refresh(&mut h.state);
@@ -826,11 +785,7 @@ mod tests {
         let m = model(&h.state);
         assert_ne!((m.year, m.month), (today.0, today.1), "a month on");
         assert_eq!(m.day, Some(1), "the 1st of a month without today");
-        assert_eq!(
-            m.agenda.unwrap().day,
-            (m.year, m.month, 1),
-            "the list follows"
-        );
+        assert_eq!(m.agenda.unwrap().day, (m.year, m.month, 1), "the list follows");
         key(&mut h.state, KEY_Home);
         let m = model(&h.state);
         assert_eq!((m.year, m.month, m.day), (today.0, today.1, Some(today.2)));
@@ -840,11 +795,7 @@ mod tests {
         let m = model(&h.state);
         let focused = (m.year, m.month, m.day.unwrap());
         assert_ne!((focused.0, focused.1), (today.0, today.1));
-        assert_eq!(
-            m.agenda.unwrap().day,
-            focused,
-            "the list follows the arrow button too"
-        );
+        assert_eq!(m.agenda.unwrap().day, focused, "the list follows the arrow button too");
         key(&mut h.state, KEY_Escape);
         assert!(!is_open(&h.state));
     }
@@ -862,14 +813,8 @@ mod tests {
         let (at, before) = (v.at, v.model.clone());
         let grid = calendar::popup_layout(&h.state.config.theme.controls(), false).grid;
         let cell = grid.cell(v.model.cell_of(12));
-        let (x, y) = (
-            at.0 + cell.x + cell.width / 2,
-            at.1 + cell.y + cell.height / 2,
-        );
-        let pixels = |s: &State| {
-            s.scene
-                .buffer_canvas(s.calendar.view.as_ref().unwrap().buffer)
-        };
+        let (x, y) = (at.0 + cell.x + cell.width / 2, at.1 + cell.y + cell.height / 2);
+        let pixels = |s: &State| s.scene.buffer_canvas(s.calendar.view.as_ref().unwrap().buffer);
         let idle = pixels(&h.state);
         let on = hit(&h.state, f64::from(x), f64::from(y));
         assert_eq!(on, PopupHit::Day(12));
@@ -910,11 +855,7 @@ mod tests {
         assert_eq!(hot, PopupHit::Day(12));
         key(&mut h.state, crate::keys::KEY_Page_Down);
         let v = h.state.calendar.view.as_ref().unwrap();
-        assert_eq!(
-            v.hot,
-            PopupHit::Panel,
-            "day 12 moved out from under the pointer"
-        );
+        assert_eq!(v.hot, PopupHit::Panel, "day 12 moved out from under the pointer");
     }
 
     #[test]
@@ -956,20 +897,12 @@ mod tests {
         assert_eq!(model(&h.state).day, None, "arrows leave the grid alone");
         key(&mut h.state, KEY_Tab);
         key(&mut h.state, KEY_space);
-        assert_eq!(
-            shown(&model(&h.state)),
-            start,
-            "Space on Next month steps on"
-        );
+        assert_eq!(shown(&model(&h.state)), start, "Space on Next month steps on");
         key(&mut h.state, KEY_ISO_Left_Tab);
         key(&mut h.state, KEY_ISO_Left_Tab);
         let m = model(&h.state);
         assert_eq!(m.stop, PopupStop::Settings);
-        assert_eq!(
-            m.popup_activate(),
-            Some(PopupHit::Settings),
-            "Enter clicks the link"
-        );
+        assert_eq!(m.popup_activate(), Some(PopupHit::Settings), "Enter clicks the link");
     }
 
     fn tap(h: &mut crate::harness::Harness, code: u32) {
@@ -993,10 +926,7 @@ mod tests {
         assert!(!is_open(&h.state), "the prompt closed the popup");
         crate::consent::tests::arm(&mut h);
         tap(&mut h, KEY_ESC);
-        assert!(
-            h.state.dialogs.views.is_empty(),
-            "Escape reached the prompt"
-        );
+        assert!(h.state.dialogs.views.is_empty(), "Escape reached the prompt");
     }
 
     #[test]
@@ -1054,14 +984,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.state.calendar.eds = Some(true);
         let bar = h.state.bars[0].tree;
-        let program = |s: &State| {
-            s.calendar
-                .view
-                .as_ref()?
-                .program
-                .as_ref()
-                .map(|a| a.id.clone())
-        };
+        let program = |s: &State| s.calendar.view.as_ref()?.program.as_ref().map(|a| a.id.clone());
         open(&mut h.state, bar);
         assert_eq!(program(&h.state), None, "nothing installed");
         h.state.app_index = vec![reprisefs::apps::AppEntry {
@@ -1085,21 +1008,8 @@ mod tests {
         assert_eq!(h.state.calendar.answered, 2);
         assert_eq!(program(&h.state), None, "a read picks nothing");
         open(&mut h.state, bar);
-        assert_eq!(
-            program(&h.state).as_ref().map(|p| p.as_str()),
-            Some(GNOME_CALENDAR)
-        );
-        let opens = h
-            .state
-            .calendar
-            .view
-            .as_ref()
-            .unwrap()
-            .model
-            .agenda
-            .as_ref()
-            .unwrap()
-            .opens;
+        assert_eq!(program(&h.state).as_ref().map(|p| p.as_str()), Some(GNOME_CALENDAR));
+        let opens = h.state.calendar.view.as_ref().unwrap().model.agenda.as_ref().unwrap().opens;
         assert!(opens, "its events open the program");
     }
 
@@ -1128,10 +1038,7 @@ mod tests {
         for _ in 0..=crate::fsjobs::MAX_THREADS {
             let start = Instant::now();
             open(&mut h.state, bar);
-            assert!(
-                start.elapsed() < crate::harness::HANG / 4,
-                "the popup waited on the lists"
-            );
+            assert!(start.elapsed() < crate::harness::HANG / 4, "the popup waited on the lists");
             let view = h.state.calendar.view.as_ref().expect("the popup");
             let program = view.program.as_ref().map(|a| a.id.to_string());
             assert_eq!(program.as_deref(), Some("planner.desktop"));
@@ -1158,14 +1065,7 @@ mod tests {
         };
         let tall = opened(768);
         assert!(
-            tall.state
-                .calendar
-                .view
-                .as_ref()
-                .unwrap()
-                .model
-                .agenda
-                .is_some(),
+            tall.state.calendar.view.as_ref().unwrap().model.agenda.is_some(),
             "768 px tall: the list fits"
         );
         let short = opened(260);
@@ -1195,23 +1095,11 @@ mod tests {
         assert_eq!((m.today, m.year, m.month), (Some((2027, 2, 1)), 2027, 2));
         let mut browsed = popup(2027, 3, None);
         assert_eq!(turn_day(&mut browsed, (2027, 2, 1)), Some(true));
-        assert_eq!(
-            (browsed.year, browsed.month),
-            (2027, 3),
-            "a month browsed to stays"
-        );
+        assert_eq!((browsed.year, browsed.month), (2027, 3), "a month browsed to stays");
         let mut focused = popup(2027, 1, Some(12));
         focused.agenda = Some(Agenda::new((2027, 1, 12), false));
-        assert_eq!(
-            turn_day(&mut focused, (2027, 2, 1)),
-            Some(false),
-            "day 12 stays listed"
-        );
-        assert_eq!(
-            (focused.month, focused.day),
-            (1, Some(12)),
-            "a focused day stays"
-        );
+        assert_eq!(turn_day(&mut focused, (2027, 2, 1)), Some(false), "day 12 stays listed");
+        assert_eq!((focused.month, focused.day), (1, Some(12)), "a focused day stays");
         let mut on_today = popup(2027, 1, Some(31));
         assert_eq!(
             turn_day(&mut on_today, (2027, 2, 1)),

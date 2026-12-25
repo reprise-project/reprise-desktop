@@ -51,15 +51,9 @@ pub fn draw(key: LockKey, on: bool, d: i32) -> Canvas {
         LockKey::Caps => vec![scaled(&CAPS_ARROW), scaled(&CAPS_BAR)],
         LockKey::Num => vec![scaled(&ONE_STEM), scaled(&ONE_FLAG), scaled(&ONE_BASE)],
     };
-    let face = Stops(&[
-        (FACE.1, premul(FACE_TOP, 255)),
-        (FACE.1 + FACE.3, premul(FACE_LOW, 255)),
-    ]);
+    let face = Stops(&[(FACE.1, premul(FACE_TOP, 255)), (FACE.1 + FACE.3, premul(FACE_LOW, 255))]);
     let lamp = if on {
-        Stops(&[
-            (0.0, premul(LAMP_ON_CORE, 255)),
-            (0.7, premul(LAMP_ON, 255)),
-        ])
+        Stops(&[(0.0, premul(LAMP_ON_CORE, 255)), (0.7, premul(LAMP_ON, 255))])
     } else {
         Stops(&[(0.0, premul(LAMP_OFF, 255))])
     };
@@ -71,17 +65,7 @@ pub fn draw(key: LockKey, on: bool, d: i32) -> Canvas {
         if cap == 0.0 {
             return shape::CLEAR;
         }
-        let inner = cover(
-            x,
-            y,
-            (
-                CAP.0 + 1.0,
-                CAP.1 + 1.0,
-                CAP.2 - 2.0,
-                CAP.3 - 2.0,
-                CAP.4 - 1.0,
-            ),
-        );
+        let inner = cover(x, y, (CAP.0 + 1.0, CAP.1 + 1.0, CAP.2 - 2.0, CAP.3 - 2.0, CAP.4 - 1.0));
         let face_cover = cover(x, y, FACE);
         let (cx, cy) = (centre(x as i32, d), centre(y as i32, d));
         let mut px: Px = shape::mix(premul(SKIRT, 255), face.at(cy + 0.5), face_cover);
@@ -128,11 +112,7 @@ mod tests {
         assert!(g > 0xC0, "a green lamp: {:#08x}", lamp(&on));
         assert_eq!(rgb(&on, 16, 16), INK.argb() & 0xFF_FFFF, "the arrow's stem");
         let num = draw(LockKey::Num, true, 1);
-        assert_ne!(
-            rgb(&num, 10, 13),
-            INK.argb() & 0xFF_FFFF,
-            "a 1 has no arrow head"
-        );
+        assert_ne!(rgb(&num, 10, 13), INK.argb() & 0xFF_FFFF, "a 1 has no arrow head");
         assert_eq!(rgb(&on, 10, 13), INK.argb() & 0xFF_FFFF);
         assert_eq!(rgb(&num, 16, 15), INK.argb() & 0xFF_FFFF, "the 1's stem");
     }

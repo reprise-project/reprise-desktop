@@ -25,10 +25,9 @@ impl FileDlg {
             _ if self.context.is_some() => Shape::Default,
             Some(Hit::FileName | Hit::Rename(_)) => Shape::Text,
             Some(Hit::Shell(h)) if !self.off_list(hit) => h.shape(),
-            Some(Hit::Extra(h)) => self
-                .extra
-                .as_ref()
-                .map_or(Shape::Default, |(f, _)| f.shape(Some(h))),
+            Some(Hit::Extra(h)) => {
+                self.extra.as_ref().map_or(Shape::Default, |(f, _)| f.shape(Some(h)))
+            }
             _ => Shape::Default,
         }
     }
@@ -291,11 +290,7 @@ impl FileDlg {
             Some(Hit::PlacesBar(h)) => {
                 self.press_scrollbar(Bar::Places, Axis::Vertical, h);
                 let bar = self.places_rect(r, cm);
-                if self.places.bar_press(h, bar, cm) {
-                    Event::Redraw
-                } else {
-                    Event::None
-                }
+                if self.places.bar_press(h, bar, cm) { Event::Redraw } else { Event::None }
             }
             Some(Hit::Shell(h)) => {
                 match (h, at) {
@@ -650,12 +645,7 @@ impl FileDlg {
             self.shell.selection.clear();
             self.sync_name_field();
         }
-        self.marquee = Some(shellview::MarqueeDrag::press(
-            &self.shell,
-            lay,
-            at,
-            mods.ctrl,
-        ));
+        self.marquee = Some(shellview::MarqueeDrag::press(&self.shell, lay, at, mods.ctrl));
         Event::Redraw
     }
 
@@ -809,13 +799,11 @@ impl FileDlg {
             Some(Hit::Extra(h)) => Some(h),
             _ => None,
         };
-        let lit = self.extra.as_mut().map(|(f, _)| {
-            if listed {
-                f.leave()
-            } else {
-                f.motion(ex, ey, extra)
-            }
-        });
+        let lit = self.extra.as_mut().map(
+            |(f, _)| {
+                if listed { f.leave() } else { f.motion(ex, ey, extra) }
+            },
+        );
         let chrome = self.context.is_none() && !listed && self.chrome_motion(text, px, r, x, y);
         match self.hover(hit) {
             Event::None if chrome || lit.is_some_and(|e| e != form::Event::None) => Event::Redraw,
@@ -931,11 +919,7 @@ impl FileDlg {
     /// rows.
     pub fn blink(&mut self) -> Event {
         let tip = (self.extra.as_mut()).is_some_and(|(f, _)| f.tip_tick());
-        if tip || self.keyboard && self.caret_shows() {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if tip || self.keyboard && self.caret_shows() { Event::Redraw } else { Event::None }
     }
 
     /// [`FileDlg::motion`] for a host that hit-tested the point already.
@@ -951,10 +935,7 @@ impl FileDlg {
                 part: form::Part::Combo(combo::Hit::Row(i)),
                 ..
             })) => match self.extra.as_mut().and_then(|(f, _)| f.items.get_mut(item)) {
-                Some(form::Item {
-                    control: form::Control::Combo(c),
-                    ..
-                }) => c.hover(i),
+                Some(form::Item { control: form::Control::Combo(c), .. }) => c.hover(i),
                 _ => false,
             },
             _ => false,
@@ -994,10 +975,6 @@ impl FileDlg {
     }
 
     fn lit(&self, changed: bool) -> Event {
-        if changed && self.drawn.1.get() {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if changed && self.drawn.1.get() { Event::Redraw } else { Event::None }
     }
 }

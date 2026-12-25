@@ -110,10 +110,7 @@ pub struct ScrollView {
 
 impl Default for ScrollView {
     fn default() -> ScrollView {
-        ScrollView {
-            down: PageScroll::default(),
-            across: PageScroll::across(),
-        }
+        ScrollView { down: PageScroll::default(), across: PageScroll::across() }
     }
 }
 

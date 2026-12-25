@@ -52,9 +52,7 @@ pub struct Status {
 
 pub fn parse_status(s: &str) -> Status {
     let kb = |name: &str| {
-        let v = s
-            .lines()
-            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
+        let v = s.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
         v.split_whitespace().next()?.parse::<u64>().ok()
     };
     let nspid = s.lines().find_map(|l| l.strip_prefix("NSpid:"));
@@ -78,9 +76,7 @@ pub struct Rollup {
 
 pub fn parse_rollup(s: &str) -> Option<Rollup> {
     let kb = |name: &str| {
-        let v = s
-            .lines()
-            .find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
+        let v = s.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix(':'))?;
         v.split_whitespace().next()?.parse::<u64>().ok()
     };
     Some(Rollup {
@@ -94,15 +90,12 @@ pub fn parse_rollup(s: &str) -> Option<Rollup> {
 /// The last `.service` or `.scope` of the path. None for the root cgroup, as kernel threads have.
 pub fn parse_unit(cgroup: &str) -> Option<String> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
-    path.rsplit('/')
-        .find(|p| p.ends_with(".service") || p.ends_with(".scope"))
-        .map(str::to_string)
+    path.rsplit('/').find(|p| p.ends_with(".service") || p.ends_with(".scope")).map(str::to_string)
 }
 
 /// When the machine booted, in seconds since the epoch.
 pub fn parse_btime(s: &str) -> Option<u64> {
-    s.lines()
-        .find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())
+    s.lines().find_map(|l| l.strip_prefix("btime ")?.trim().parse().ok())
 }
 
 /// 0 to 2000.
@@ -153,11 +146,7 @@ impl Dir {
     fn file(&self, name: &CStr) -> std::io::Result<std::fs::File> {
         // SAFETY: openat takes an open directory fd and a nul-terminated name.
         let fd = unsafe {
-            libc::openat(
-                self.0.as_raw_fd(),
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_CLOEXEC,
-            )
+            libc::openat(self.0.as_raw_fd(), name.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC)
         };
         if fd < 0 {
             return Err(std::io::Error::last_os_error());
@@ -174,12 +163,7 @@ impl Dir {
         let mut buf = vec![0u8; libc::PATH_MAX as usize];
         // SAFETY: the buffer holds buf.len() bytes; readlinkat writes at most that many.
         let n = unsafe {
-            libc::readlinkat(
-                self.0.as_raw_fd(),
-                name.as_ptr(),
-                buf.as_mut_ptr().cast(),
-                buf.len(),
-            )
+            libc::readlinkat(self.0.as_raw_fd(), name.as_ptr(), buf.as_mut_ptr().cast(), buf.len())
         };
         let n = usize::try_from(n).map_err(|_| std::io::Error::last_os_error())?;
         buf.truncate(n);
@@ -223,12 +207,7 @@ pub fn read_threads(dir: &Path) -> Got<Vec<Thread>> {
     let threads = (entries.flatten())
         .filter_map(|e| {
             let s = procfs::read_stat(&e.path().join("stat")).ok()??;
-            Some(Thread {
-                tid: s.pid,
-                name: printable(&s.comm),
-                state: s.state,
-                ticks: s.ticks,
-            })
+            Some(Thread { tid: s.pid, name: printable(&s.comm), state: s.state, ticks: s.ticks })
         })
         .collect();
     Got::Value(threads)
@@ -290,12 +269,7 @@ pub fn read_files(dir: &Path, sockets: Option<&Sockets>) -> Got<Vec<OpenFile>> {
             let socket = (sockets.zip(socket_inode(target.as_bytes())))
                 .and_then(|(s, inode)| s.get(inode).cloned());
             let target = printable(&target);
-            Some(OpenFile {
-                fd,
-                kind,
-                target,
-                socket,
-            })
+            Some(OpenFile { fd, kind, target, socket })
         })
         .collect();
     Got::Value(files)
@@ -378,9 +352,7 @@ impl Reader {
             hz: u64::try_from(hz).ok().filter(|h| *h > 0).unwrap_or(100),
             boot: Reader::boot_at(Path::new("/proc")),
             placement: |pid| {
-                let fd = u32::try_from(pid)
-                    .ok()
-                    .and_then(|p| reprisebus::pidfd::open(p).ok());
+                let fd = u32::try_from(pid).ok().and_then(|p| reprisebus::pidfd::open(p).ok());
                 fd.map_or(Placement::Unknown, |fd| {
                     reprisebus::peer::placement(fd.as_fd(), pid, Path::new("/proc"))
                 })
@@ -412,16 +384,12 @@ impl Reader {
         };
         let comm = stat()?.comm;
         let text = |name: &CStr| fd.text(name);
-        let status = text(c"status")
-            .map(|s| parse_status(&s))
-            .unwrap_or_default();
+        let status = text(c"status").map(|s| parse_status(&s)).unwrap_or_default();
         let argv = (fd.file(c"cmdline"))
             .and_then(procfs::read_cmdline_bytes)
             .map(|b| {
                 let s = String::from_utf8_lossy(&b);
-                (procfs::args(&s, &comm).into_iter())
-                    .map(str::to_string)
-                    .collect()
+                (procfs::args(&s, &comm).into_iter()).map(str::to_string).collect()
             })
             .unwrap_or_default();
         let nested = status.nested;
@@ -486,11 +454,7 @@ mod tests {
         assert_eq!(s.swap, Some(1024));
         assert!(!s.nested, "one NSpid: the pid namespace we see");
         let kthread = parse_status("Name:\tkworker/0:1\nNSpid:\t12\nThreads:\t1\n");
-        assert_eq!(
-            kthread,
-            Status::default(),
-            "a kernel thread has no memory lines"
-        );
+        assert_eq!(kthread, Status::default(), "a kernel thread has no memory lines");
         assert!(parse_status("NSpid:\t90311\t2\n").nested);
     }
 
@@ -498,12 +462,7 @@ mod tests {
     fn smaps_rollup_reads_proportional_and_private_memory() {
         assert_eq!(
             parse_rollup(ROLLUP),
-            Some(Rollup {
-                rss: 51200,
-                pss: 40960,
-                private: 38200,
-                shared: 13000,
-            }),
+            Some(Rollup { rss: 51200, pss: 40960, private: 38200, shared: 13000 }),
             "Private_Clean 8000 + Private_Dirty 30200, Shared_Clean 12000 + Shared_Dirty 1000"
         );
         assert_eq!(parse_rollup(""), None, "a kernel thread's file is empty");
@@ -513,14 +472,8 @@ mod tests {
     fn the_unit_is_the_last_service_or_scope_of_the_cgroup_path() {
         let app = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/\
                    app-reprise-foot-1ax2.scope\n";
-        assert_eq!(
-            parse_unit(app).as_deref(),
-            Some("app-reprise-foot-1ax2.scope")
-        );
-        assert_eq!(
-            parse_unit("0::/system.slice/sshd.service\n").as_deref(),
-            Some("sshd.service")
-        );
+        assert_eq!(parse_unit(app).as_deref(), Some("app-reprise-foot-1ax2.scope"));
+        assert_eq!(parse_unit("0::/system.slice/sshd.service\n").as_deref(), Some("sshd.service"));
         assert_eq!(
             parse_unit("0::/system.slice/docker-ab12.scope/init.d\n").as_deref(),
             Some("docker-ab12.scope"),
@@ -552,9 +505,7 @@ mod tests {
             Got::Value(Sandbox::Namespace),
             "a browser's renderer or a PrivatePIDs= service: its own pid namespace alone"
         );
-        let flatpak = Placement::Flatpak {
-            app_id: Some("org.gnome.Maps".into()),
-        };
+        let flatpak = Placement::Flatpak { app_id: Some("org.gnome.Maps".into()) };
         assert_eq!(
             sandbox(flatpak, true, true),
             Got::Value(Sandbox::Flatpak(Some("org.gnome.Maps".into())))
@@ -598,24 +549,13 @@ mod tests {
         let r = reader().read(root.path(), 4242, 98765, 1500, None).unwrap();
         assert_eq!(
             r.cpu_total,
-            procfs::parse_cpu("cpu  100 5 50 800 20 3 2 0 0 0\n")
-                .unwrap()
-                .0
-                .total,
+            procfs::parse_cpu("cpu  100 5 50 800 20 3 2 0 0 0\n").unwrap().0.total,
             "every core's ticks, read with the threads"
         );
         assert_eq!((r.ppid, r.state, r.priority, r.nice), (1, 'S', 20, 0));
-        assert_eq!(
-            (r.user_secs, r.system_secs),
-            (2, 0),
-            "250 and 50 ticks at 100 Hz"
-        );
+        assert_eq!((r.user_secs, r.system_secs), (2, 0), "250 and 50 ticks at 100 Hz");
         assert_eq!(r.run_secs, 1500 - 987, "uptime less the start");
-        assert_eq!(
-            r.started,
-            Some(1_764_950_400 + 987),
-            "boot time plus the start"
-        );
+        assert_eq!(r.started, Some(1_764_950_400 + 987), "boot time plus the start");
         assert_eq!((r.minflt, r.majflt), (700, 12));
         assert_eq!(r.exe, Got::Value("/usr/bin/foot".into()));
         assert_eq!(r.cwd, Got::Absent, "no cwd link");
@@ -624,13 +564,7 @@ mod tests {
         assert_eq!(r.sandbox, Got::Value(Sandbox::None));
         assert_eq!(r.status.rss, Some(51200));
         assert_eq!(r.rollup, Got::Value(parse_rollup(ROLLUP).unwrap()));
-        assert_eq!(
-            r.io,
-            Got::Value(IoBytes {
-                read: 4096,
-                write: 8192
-            })
-        );
+        assert_eq!(r.io, Got::Value(IoBytes { read: 4096, write: 8192 }));
         assert_eq!(r.oom_score, Some(667));
         assert_eq!(
             reader().read(root.path(), 4242, 1, 1500, None),
@@ -663,11 +597,7 @@ mod tests {
             Some(51200),
             "a status with a cut name and 65536 groups reads whole"
         );
-        assert_eq!(
-            r.argv,
-            ["/tmp/п", "-cp"],
-            "the argument the cap cuts is dropped"
-        );
+        assert_eq!(r.argv, ["/tmp/п", "-cp"], "the argument the cap cuts is dropped");
     }
 
     #[test]
@@ -705,9 +635,7 @@ mod tests {
         if me == 0 || me == owner {
             return;
         }
-        let r = reader()
-            .read(Path::new("/proc"), 1, start, 0, None)
-            .unwrap();
+        let r = reader().read(Path::new("/proc"), 1, start, 0, None).unwrap();
         assert_eq!(r.exe, Got::Denied);
         assert_eq!(r.cwd, Got::Denied);
         assert_eq!(r.io, Got::Denied);
@@ -726,11 +654,7 @@ mod tests {
         assert_eq!(fd_kind("socket:[48211]", none), FdKind::Socket);
         assert_eq!(fd_kind("pipe:[9912]", none), FdKind::Pipe);
         assert_eq!(fd_kind("anon_inode:[eventfd]", none), FdKind::Other);
-        assert_eq!(
-            fd_kind("/tmp/gone (deleted)", none),
-            FdKind::File,
-            "a path nothing is read of"
-        );
+        assert_eq!(fd_kind("/tmp/gone (deleted)", none), FdKind::File, "a path nothing is read of");
         let of = |p: &str| cached_type(Path::new(p));
         assert_eq!(fd_kind("/dev/null", || of("/dev/null")), FdKind::Device);
         assert_eq!(fd_kind("/", || of("/")), FdKind::Folder);
@@ -744,10 +668,7 @@ mod tests {
 
     #[test]
     fn control_and_bidi_characters_show_as_replacement_characters() {
-        assert_eq!(
-            printable("/home/u/a\nb\u{202e}hs.gpj"),
-            "/home/u/a\u{fffd}b\u{fffd}hs.gpj"
-        );
+        assert_eq!(printable("/home/u/a\nb\u{202e}hs.gpj"), "/home/u/a\u{fffd}b\u{fffd}hs.gpj");
         assert_eq!(printable("Render Thread"), "Render Thread");
     }
 
@@ -766,18 +687,10 @@ mod tests {
         };
         let task = dir.join("task");
         std::fs::write(task.join("4242/stat"), stat("4242", "foot", 'S', 250)).unwrap();
-        std::fs::write(
-            task.join("4250/stat"),
-            stat("4250", "Render Thread", 'R', 70),
-        )
-        .unwrap();
+        std::fs::write(task.join("4250/stat"), stat("4250", "Render Thread", 'R', 70)).unwrap();
         std::fs::create_dir(task.join("4251")).unwrap();
         let mut cut = stat("4251", "Grafikverarbei\u{f6}", 'S', 0).into_bytes();
-        let at = cut
-            .windows(2)
-            .position(|w| w == "\u{f6}".as_bytes())
-            .unwrap()
-            + 1;
+        let at = cut.windows(2).position(|w| w == "\u{f6}".as_bytes()).unwrap() + 1;
         cut.remove(at);
         std::fs::write(task.join("4251/stat"), cut).unwrap();
         let mut threads = match read_threads(&dir) {
@@ -788,24 +701,9 @@ mod tests {
         assert_eq!(
             threads,
             [
-                Thread {
-                    tid: 4242,
-                    name: "foot".into(),
-                    state: 'S',
-                    ticks: 300,
-                },
-                Thread {
-                    tid: 4250,
-                    name: "Render Thread".into(),
-                    state: 'R',
-                    ticks: 120,
-                },
-                Thread {
-                    tid: 4251,
-                    name: "Grafikverarbei".into(),
-                    state: 'S',
-                    ticks: 50,
-                },
+                Thread { tid: 4242, name: "foot".into(), state: 'S', ticks: 300 },
+                Thread { tid: 4250, name: "Render Thread".into(), state: 'R', ticks: 120 },
+                Thread { tid: 4251, name: "Grafikverarbei".into(), state: 'S', ticks: 50 },
             ],
             "a name the kernel cut mid-character is kept, less the cut letter"
         );
@@ -854,19 +752,8 @@ mod tests {
         let Got::Value(files) = read_files(&dir, Some(&listed)) else {
             panic!("no descriptors");
         };
-        let socket = files
-            .iter()
-            .find(|f| f.fd == 7)
-            .and_then(|f| f.socket.as_ref());
-        assert_eq!(
-            socket.map(|s| s.local.port()),
-            Some(8000),
-            "found by its inode"
-        );
-        assert_eq!(
-            read_files(&root.path().join("99"), None),
-            Got::Absent,
-            "an ended process"
-        );
+        let socket = files.iter().find(|f| f.fd == 7).and_then(|f| f.socket.as_ref());
+        assert_eq!(socket.map(|s| s.local.port()), Some(8000), "found by its inode");
+        assert_eq!(read_files(&root.path().join("99"), None), Got::Absent, "an ended process");
     }
 }

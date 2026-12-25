@@ -6,12 +6,8 @@ fn centre(r: Rect) -> (i32, i32) {
 
 fn with_place() -> FileDlg {
     let mut d = multi(DlgMode::Open, false);
-    d.places.places = vec![Place {
-        label: "My Computer".into(),
-        icon: None,
-        enabled: true,
-        pinned: false,
-    }];
+    d.places.places =
+        vec![Place { label: "My Computer".into(), icon: None, enabled: true, pinned: false }];
     d
 }
 
@@ -41,10 +37,7 @@ fn a_press_beside_the_open_files_of_type_list_only_closes_it() {
         d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
         assert!(d.filetype.open.is_some());
         let ev = press(&mut d, at);
-        assert!(
-            matches!(ev, Event::Redraw),
-            "{what} only closes the list, not {ev:?}"
-        );
+        assert!(matches!(ev, Event::Redraw), "{what} only closes the list, not {ev:?}");
         assert_eq!(d.filetype.open, None, "{what} closes the list");
         assert_eq!(d.lookin.open, None, "{what} opens no other list");
         assert_eq!(names_of(&d), ["sub"], "{what} leaves the selection");
@@ -53,11 +46,7 @@ fn a_press_beside_the_open_files_of_type_list_only_closes_it() {
         assert!(!d.views_open, "{what} opens no menu");
     }
     press(&mut d, entry);
-    assert_eq!(
-        names_of(&d),
-        ["a.txt"],
-        "with the list closed the file is picked"
-    );
+    assert_eq!(names_of(&d), ["a.txt"], "with the list closed the file is picked");
 }
 
 #[test]
@@ -72,10 +61,7 @@ fn a_press_beside_the_open_look_in_list_only_closes_it() {
         d.click(R, Some(Hit::LookIn(combo::Hit::Drop)), Mods::default());
         assert!(d.lookin.open.is_some());
         let ev = d.click(R, hit, Mods::default());
-        assert!(
-            matches!(ev, Event::Redraw),
-            "{what} only closes the list, not {ev:?}"
-        );
+        assert!(matches!(ev, Event::Redraw), "{what} only closes the list, not {ev:?}");
         assert_eq!(d.lookin.open, None, "{what} closes the list");
         assert_eq!(d.filetype.open, None, "{what} opens no other list");
         assert_eq!(d.places.selected, None, "{what} picks no place");
@@ -88,10 +74,7 @@ fn a_press_beside_an_open_extra_list_only_closes_it() {
     let big = Rect::new(0, 0, CLIENT.0, CLIENT.1 + EXTRA_H);
     let combo = d.hit(&text(), 11, big, FIELD_X + 5, EXTRA_Y + 25);
     let check = d.hit(&text(), 11, big, FIELD_X + 5, EXTRA_Y + 5);
-    assert!(
-        matches!(check, Some(Hit::Extra(h)) if h.item == 0),
-        "got {check:?}"
-    );
+    assert!(matches!(check, Some(Hit::Extra(h)) if h.item == 0), "got {check:?}");
     for (what, hit) in [
         ("a file", entry_hit(1)),
         ("Files of type", Some(Hit::FileType(combo::Hit::Drop))),
@@ -100,10 +83,7 @@ fn a_press_beside_an_open_extra_list_only_closes_it() {
         d.click(big, combo, Mods::default());
         assert!(d.extra().unwrap().popup_open(), "the encoding list drops");
         let ev = d.click(big, hit, Mods::default());
-        assert!(
-            matches!(ev, Event::Redraw),
-            "{what} only closes the list, not {ev:?}"
-        );
+        assert!(matches!(ev, Event::Redraw), "{what} only closes the list, not {ev:?}");
         assert!(!d.extra().unwrap().popup_open(), "{what} closes the list");
         assert_eq!(d.filetype.open, None, "{what} opens no other list");
         assert_eq!(names_of(&d), ["sub"], "{what} leaves the selection");
@@ -118,10 +98,7 @@ fn names_of(d: &FileDlg) -> Vec<&str> {
 #[test]
 fn a_place_beside_an_open_list_stays_cold() {
     let mut d = with_place();
-    for open in [
-        Hit::FileType(combo::Hit::Drop),
-        Hit::LookIn(combo::Hit::Drop),
-    ] {
+    for open in [Hit::FileType(combo::Hit::Drop), Hit::LookIn(combo::Hit::Drop)] {
         d.click(R, Some(open), Mods::default());
         d.hover(Some(Hit::Places(0)));
         assert_eq!(d.places.hot, None, "{open:?}'s list is open");
@@ -136,9 +113,7 @@ fn a_place_beside_an_open_list_stays_cold() {
 fn a_cut_extra_label_under_the_open_files_of_type_list_tips_nothing() {
     const LONG: &str = "Character encoding used when the document is written back to disk";
     let mut d = multi(DlgMode::Open, false);
-    let form = form::Form::new(vec![form::Item::label_at(
-        "long", FIELD_X, EXTRA_Y, 60, LONG,
-    )]);
+    let form = form::Form::new(vec![form::Item::label_at("long", FIELD_X, EXTRA_Y, 60, LONG)]);
     d.set_extra(form, EXTRA_H);
     let big = Rect::new(0, 0, CLIENT.0, CLIENT.1 + EXTRA_H);
     let t = text();
@@ -152,9 +127,5 @@ fn a_cut_extra_label_under_the_open_files_of_type_list_tips_nothing() {
     d.filetype.open = None;
     d.motion(&t, 11, big, x, y);
     d.blink();
-    assert_eq!(
-        d.extra().unwrap().label_tip().as_deref(),
-        Some(LONG),
-        "with the list closed"
-    );
+    assert_eq!(d.extra().unwrap().label_tip().as_deref(), Some(LONG), "with the list closed");
 }

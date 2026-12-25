@@ -46,10 +46,7 @@ fn carry_out(d: bolt::Device, change: Change) -> Reading {
             ))
         }
     };
-    Reading {
-        found: bolt::read(),
-        failed,
-    }
+    Reading { found: bolt::read(), failed }
 }
 
 /// The first read starts boltd.
@@ -95,17 +92,10 @@ impl SettingsApp {
     }
 
     pub(crate) fn thunderbolt_pressed(&mut self, id: &str) -> Reply {
-        let change = if id == pages::TB_FORGET {
-            Change::Forget
-        } else {
-            Change::Always
-        };
+        let change = if id == pages::TB_FORGET { Change::Forget } else { Change::Always };
         let devices = self.thunderbolt.found.as_ref().map(|f| &f.devices[..]);
         let page = &self.sheet.pages[Page::Thunderbolt.index()];
-        let Some(d) = devices
-            .and_then(|d| pages::selected_device(page, d))
-            .cloned()
-        else {
+        let Some(d) = devices.and_then(|d| pages::selected_device(page, d)).cloned() else {
             return Reply::none();
         };
         if self.thunderbolt.acting {
@@ -134,10 +124,7 @@ impl SettingsApp {
         let done = match take(rx) {
             Ok(None) => return changed,
             Ok(Some(r)) => r,
-            Err(()) => Reading {
-                found: self.thunderbolt.found.clone(),
-                failed: None,
-            },
+            Err(()) => Reading { found: self.thunderbolt.found.clone(), failed: None },
         };
         self.thunderbolt.job = None;
         let acted = std::mem::take(&mut self.thunderbolt.acting);
@@ -168,9 +155,8 @@ impl SettingsApp {
     fn start_follow(&mut self) {
         let (tx, rx) = std::sync::mpsc::channel();
         let waker = self.waker.clone();
-        let started = std::thread::Builder::new()
-            .name("reprise-settings-bolt".into())
-            .spawn(move || {
+        let started =
+            std::thread::Builder::new().name("reprise-settings-bolt".into()).spawn(move || {
                 follow(tx, || {
                     if let Some(w) = &waker {
                         w.wake();

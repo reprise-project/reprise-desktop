@@ -153,11 +153,7 @@ impl Request {
                 Ok(Ask::read(&mut b.as_slice())?.map(Request::Draw))
             }
             ASK_TEXT => Ok(Some(Request::Text(word(r)?))),
-            ASK_COPY => Ok(Some(Request::Copy {
-                from: word(r)?,
-                to: word(r)?,
-                first: word(r)?,
-            })),
+            ASK_COPY => Ok(Some(Request::Copy { from: word(r)?, to: word(r)?, first: word(r)? })),
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, "not an ask")),
         }
     }
@@ -534,18 +530,11 @@ pub fn read_copied(r: &mut impl Read, pages: usize) -> Result<Result<Copied, Str
         let size = |v: f32| v.is_finite() && (1.0..=MAX_POINTS).contains(&v);
         forms.push(match id {
             0 => None,
-            _ if size(w) && size(h) => Some(Form {
-                id,
-                size: (f64::from(w), f64::from(h)),
-            }),
+            _ if size(w) && size(h) => Some(Form { id, size: (f64::from(w), f64::from(h)) }),
             _ => return Err(Bad::Cap("a copied page's size")),
         });
     }
-    Ok(Ok(Copied {
-        bytes,
-        offsets,
-        forms,
-    }))
+    Ok(Ok(Copied { bytes, offsets, forms }))
 }
 
 pub fn write_failed(out: &mut impl Write, why: &str) -> io::Result<()> {
@@ -566,12 +555,7 @@ pub fn read_picture(r: &mut impl Read, ask: &Ask) -> Result<Result<Vec<u32>, Str
     }
     let mut bytes = vec![0; ask.area() as usize * 4];
     r.read_exact(&mut bytes)?;
-    Ok(Ok(bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes(*c))
-        .collect()))
+    Ok(Ok(bytes.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect()))
 }
 
 fn write_text(out: &mut impl Write, tag: u8, text: &str) -> io::Result<()> {
@@ -621,16 +605,8 @@ mod tests {
         Opened {
             pages: vec![(612.0, 792.0), (842.0, 595.0)],
             outline: vec![
-                Entry {
-                    depth: 0,
-                    title: "Intro".into(),
-                    page: Some(0),
-                },
-                Entry {
-                    depth: 1,
-                    title: "Nowhere".into(),
-                    page: None,
-                },
+                Entry { depth: 0, title: "Intro".into(), page: Some(0) },
+                Entry { depth: 1, title: "Nowhere".into(), page: None },
             ],
         }
     }
@@ -649,12 +625,7 @@ mod tests {
 
     #[test]
     fn an_ask_reads_back_as_written_and_the_end_of_input_is_none() {
-        let ask = Ask {
-            page: 7,
-            scale: 1.5,
-            rect: [1, 2, 300, 400],
-            turn: Turn::new(3),
-        };
+        let ask = Ask { page: 7, scale: 1.5, rect: [1, 2, 300, 400], turn: Turn::new(3) };
         let b = ask.to_bytes();
         assert_eq!(Ask::read(&mut b.as_slice()).unwrap(), Some(ask));
         assert_eq!(Ask::read(&mut [].as_slice()).unwrap(), None);
@@ -662,13 +633,7 @@ mod tests {
 
     #[test]
     fn an_ask_with_a_turn_past_three_quarters_is_refused() {
-        let mut b = Ask {
-            page: 0,
-            scale: 1.0,
-            rect: [0, 0, 1, 1],
-            turn: Turn::UP,
-        }
-        .to_bytes();
+        let mut b = Ask { page: 0, scale: 1.0, rect: [0, 0, 1, 1], turn: Turn::UP }.to_bytes();
         b[25] = 4;
         let e = Ask::read(&mut b.as_slice()).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::InvalidData);
@@ -676,30 +641,16 @@ mod tests {
 
     #[test]
     fn an_ask_fits_only_inside_its_page_and_the_caps() {
-        let ask = |scale: f32, rect: [u32; 4]| Ask {
-            page: 0,
-            scale,
-            rect,
-            turn: Turn::UP,
-        };
+        let ask = |scale: f32, rect: [u32; 4]| Ask { page: 0, scale, rect, turn: Turn::UP };
         let letter = (612.0, 792.0);
         assert!(ask(1.0, [0, 0, 612, 792]).fits(letter));
-        assert!(
-            !ask(1.0, [1, 0, 612, 792]).fits(letter),
-            "past the right edge"
-        );
+        assert!(!ask(1.0, [1, 0, 612, 792]).fits(letter), "past the right edge");
         assert!(!ask(1.0, [0, 0, 0, 10]).fits(letter), "empty");
         assert!(!ask(f32::NAN, [0, 0, 1, 1]).fits(letter));
         assert!(!ask(-1.0, [0, 0, 1, 1]).fits(letter));
         let big = 120.0;
-        assert!(
-            !ask(big, [0, 0, MAX_SIDE + 1, 1]).fits(letter),
-            "wider than a pixmap"
-        );
-        assert!(
-            !ask(big, [0, 0, 9000, 9000]).fits(letter),
-            "more pixels than the cap"
-        );
+        assert!(!ask(big, [0, 0, MAX_SIDE + 1, 1]).fits(letter), "wider than a pixmap");
+        assert!(!ask(big, [0, 0, 9000, 9000]).fits(letter), "more pixels than the cap");
     }
 
     #[test]
@@ -741,20 +692,12 @@ mod tests {
         }
         let cut_short = &good[..good.len() - 1];
         assert!(matches!(read_opened(&mut &cut_short[..]), Err(Bad::Io(_))));
-        assert!(matches!(
-            read_opened(&mut [9u8].as_slice()),
-            Err(Bad::Tag(9))
-        ));
+        assert!(matches!(read_opened(&mut [9u8].as_slice()), Err(Bad::Tag(9))));
     }
 
     #[test]
     fn a_picture_reply_must_be_the_size_asked() {
-        let ask = Ask {
-            page: 0,
-            scale: 1.0,
-            rect: [0, 0, 2, 1],
-            turn: Turn::UP,
-        };
+        let ask = Ask { page: 0, scale: 1.0, rect: [0, 0, 2, 1], turn: Turn::UP };
         let mut b = Vec::new();
         write_picture(&mut b, 2, 1, [0xFF00_0000, 0xFFFF_FFFF]).unwrap();
         assert_eq!(
@@ -763,25 +706,14 @@ mod tests {
         );
         let mut other = Vec::new();
         write_picture(&mut other, 1, 2, [0, 0]).unwrap();
-        assert!(matches!(
-            read_picture(&mut other.as_slice(), &ask),
-            Err(Bad::Cap(_))
-        ));
+        assert!(matches!(read_picture(&mut other.as_slice(), &ask), Err(Bad::Cap(_))));
         let short = &b[..b.len() - 1];
-        assert!(matches!(
-            read_picture(&mut &short[..], &ask),
-            Err(Bad::Io(_))
-        ));
+        assert!(matches!(read_picture(&mut &short[..], &ask), Err(Bad::Io(_))));
     }
 
     #[test]
     fn a_request_reads_back_as_written() {
-        let draw = Request::Draw(Ask {
-            page: 3,
-            scale: 2.0,
-            rect: [0, 0, 10, 20],
-            turn: Turn::UP,
-        });
+        let draw = Request::Draw(Ask { page: 3, scale: 2.0, rect: [0, 0, 10, 20], turn: Turn::UP });
         let mut b = draw.to_bytes();
         b.extend(Request::Text(9).to_bytes());
         let mut r = b.as_slice();
@@ -794,11 +726,7 @@ mod tests {
     #[test]
     fn glyphs_read_back_held_to_the_page_and_without_control_or_format_characters() {
         let glyphs = [
-            Glyph {
-                text: "fi".into(),
-                rect: [10.0, 20.0, 18.0, 32.0],
-                vertical: true,
-            },
+            Glyph { text: "fi".into(), rect: [10.0, 20.0, 18.0, 32.0], vertical: true },
             Glyph {
                 text: "a\u{7}\u{202e}\u{200b}\u{200d}".into(),
                 rect: [-5.0, 700.0, 700.0, 10.0],
@@ -807,42 +735,23 @@ mod tests {
         ];
         let mut b = Vec::new();
         write_glyphs(&mut b, &glyphs).unwrap();
-        let got = read_glyphs(&mut b.as_slice(), (612.0, 792.0))
-            .unwrap()
-            .unwrap();
+        let got = read_glyphs(&mut b.as_slice(), (612.0, 792.0)).unwrap().unwrap();
         assert_eq!(got[0], glyphs[0]);
         assert_eq!(got[1].text, "a\u{200d}", "the joiner stays");
-        assert_eq!(
-            got[1].rect,
-            [0.0, 10.0, 612.0, 700.0],
-            "ordered and held to the page"
-        );
+        assert_eq!(got[1].rect, [0.0, 10.0, 612.0, 700.0], "ordered and held to the page");
         let mut long = vec![REPLY_GLYPHS];
         long.extend(1u32.to_le_bytes());
         long.extend([0u8; 17]);
         long.push(MAX_GLYPH_TEXT as u8 + 1);
         long.extend(vec![b'a'; MAX_GLYPH_TEXT + 1]);
-        assert!(matches!(
-            read_glyphs(&mut long.as_slice(), (612.0, 792.0)),
-            Err(Bad::Cap(_))
-        ));
+        assert!(matches!(read_glyphs(&mut long.as_slice(), (612.0, 792.0)), Err(Bad::Cap(_))));
         let mut many = vec![REPLY_GLYPHS];
         many.extend((MAX_GLYPHS as u32 + 1).to_le_bytes());
-        assert!(matches!(
-            read_glyphs(&mut many.as_slice(), (612.0, 792.0)),
-            Err(Bad::Cap(_))
-        ));
+        assert!(matches!(read_glyphs(&mut many.as_slice(), (612.0, 792.0)), Err(Bad::Cap(_))));
         let mut nan = Vec::new();
-        let bad = Glyph {
-            text: String::new(),
-            rect: [f32::NAN, 0.0, 1.0, 1.0],
-            vertical: false,
-        };
+        let bad = Glyph { text: String::new(), rect: [f32::NAN, 0.0, 1.0, 1.0], vertical: false };
         write_glyphs(&mut nan, &[bad]).unwrap();
-        assert!(matches!(
-            read_glyphs(&mut nan.as_slice(), (612.0, 792.0)),
-            Err(Bad::Cap(_))
-        ));
+        assert!(matches!(read_glyphs(&mut nan.as_slice(), (612.0, 792.0)), Err(Bad::Cap(_))));
     }
 
     #[test]
@@ -850,57 +759,28 @@ mod tests {
         let copied = Copied {
             bytes: b"3 0 obj\n<< >>\nendobj\n4 0 obj\n<< >>\nendobj\n".to_vec(),
             offsets: vec![0, 21],
-            forms: vec![
-                None,
-                Some(Form {
-                    id: 4,
-                    size: (612.0, 792.0),
-                }),
-            ],
+            forms: vec![None, Some(Form { id: 4, size: (612.0, 792.0) })],
         };
         let mut b = Vec::new();
         write_copied(&mut b, &copied).unwrap();
-        assert_eq!(
-            read_copied(&mut b.as_slice(), 2).unwrap(),
-            Ok(copied.clone())
-        );
-        assert!(matches!(
-            read_copied(&mut b.as_slice(), 3),
-            Err(Bad::Cap(_))
-        ));
-        let past = Copied {
-            offsets: vec![0, copied.bytes.len()],
-            ..copied
-        };
+        assert_eq!(read_copied(&mut b.as_slice(), 2).unwrap(), Ok(copied.clone()));
+        assert!(matches!(read_copied(&mut b.as_slice(), 3), Err(Bad::Cap(_))));
+        let past = Copied { offsets: vec![0, copied.bytes.len()], ..copied };
         let mut b = Vec::new();
         write_copied(&mut b, &past).unwrap();
-        assert!(matches!(
-            read_copied(&mut b.as_slice(), 2),
-            Err(Bad::Cap(_))
-        ));
+        assert!(matches!(read_copied(&mut b.as_slice(), 2), Err(Bad::Cap(_))));
     }
 
     #[test]
     fn reasons_are_capped_and_made_printable() {
         let mut b = Vec::new();
         write_failed(&mut b, "bad\npage").unwrap();
-        let ask = Ask {
-            page: 0,
-            scale: 1.0,
-            rect: [0, 0, 1, 1],
-            turn: Turn::UP,
-        };
-        assert_eq!(
-            read_picture(&mut b.as_slice(), &ask).unwrap(),
-            Err("bad page".to_string())
-        );
+        let ask = Ask { page: 0, scale: 1.0, rect: [0, 0, 1, 1], turn: Turn::UP };
+        assert_eq!(read_picture(&mut b.as_slice(), &ask).unwrap(), Err("bad page".to_string()));
         let mut long = vec![REPLY_FAILED];
         long.extend((MAX_TEXT as u16 + 1).to_le_bytes());
         long.extend(vec![b'a'; MAX_TEXT + 1]);
-        assert!(matches!(
-            read_picture(&mut long.as_slice(), &ask),
-            Err(Bad::Cap(_))
-        ));
+        assert!(matches!(read_picture(&mut long.as_slice(), &ask), Err(Bad::Cap(_))));
         let mut b = Vec::new();
         write_not_opened(&mut b, &NotOpened::Unreadable("x".repeat(5000))).unwrap();
         let Ok(Err(NotOpened::Unreadable(why))) = read_opened(&mut b.as_slice()) else {

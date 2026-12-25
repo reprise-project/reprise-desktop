@@ -82,16 +82,9 @@ mod tests {
         let t = Turn::UP.right();
         assert_eq!(t.size(LETTER), (792.0, 612.0));
         assert_eq!(t.point(LETTER, (0.0, 0.0)), (792.0, 0.0));
-        assert_eq!(
-            t.point(LETTER, (0.0, 792.0)),
-            (0.0, 0.0),
-            "the foot goes left"
-        );
+        assert_eq!(t.point(LETTER, (0.0, 792.0)), (0.0, 0.0), "the foot goes left");
         assert_eq!(Turn::UP.left().point(LETTER, (0.0, 0.0)), (0.0, 612.0));
-        assert_eq!(
-            Turn::UP.right().right().point(LETTER, (0.0, 0.0)),
-            (612.0, 792.0)
-        );
+        assert_eq!(Turn::UP.right().right().point(LETTER, (0.0, 0.0)), (612.0, 792.0));
     }
 
     #[test]

@@ -67,12 +67,7 @@ enum Seen {
 enum Look {
     Gone,
     NotYet,
-    Texture {
-        texture: GlesTexture,
-        buffer: WlBuffer,
-        commit: CommitCounter,
-        refilled: bool,
-    },
+    Texture { texture: GlesTexture, buffer: WlBuffer, commit: CommitCounter, refilled: bool },
 }
 
 struct Linear {
@@ -143,9 +138,7 @@ impl ShmTextures {
         if let Some(zero) = &mut self.zero {
             zero.committed(renderer, surface);
         }
-        self.committed
-            .entry(surface.id())
-            .or_insert_with(|| surface.downgrade());
+        self.committed.entry(surface.id()).or_insert_with(|| surface.downgrade());
     }
 
     /// Call after a frame's elements are built and before it renders. Surfaces not imported yet
@@ -240,12 +233,7 @@ impl ShmTextures {
             let refilled = linear_commit.is_some_and(|(tex, at)| {
                 tex == texture.tex_id() && at != commit && st.damage_since(Some(at)).is_empty()
             });
-            Look::Texture {
-                texture: texture.clone(),
-                buffer: (**buffer).clone(),
-                commit,
-                refilled,
-            }
+            Look::Texture { texture: texture.clone(), buffer: (**buffer).clone(), commit, refilled }
         });
         let (texture, buffer, commit, refilled) = match looked {
             None | Some(Look::Gone) => {
@@ -253,12 +241,9 @@ impl ShmTextures {
                 return Some(());
             }
             Some(Look::NotYet) => return None,
-            Some(Look::Texture {
-                texture,
-                buffer,
-                commit,
-                refilled,
-            }) => (texture, buffer, commit, refilled),
+            Some(Look::Texture { texture, buffer, commit, refilled }) => {
+                (texture, buffer, commit, refilled)
+            }
         };
         let tex = texture.tex_id();
         if !matches!(buffer_type(&buffer), Some(BufferType::Shm)) {
@@ -315,32 +300,21 @@ impl ShmTextures {
                 return None;
             }
             let picture =
-                linear_picture(
-                    allocator,
-                    (w as u32, h as u32),
-                    fourcc,
-                    pad_rows,
-                    |_| Ok(()),
-                )
-                .map_err(|e| match e {
-                    LinearFailed::Alloc(e) => log::warn!("shm texture: allocation failed: {e}"),
-                    LinearFailed::Fill(e) | LinearFailed::Picture(e) => {
-                        log::warn!("shm texture: {e}")
-                    }
-                })
-                .ok()?;
+                linear_picture(allocator, (w as u32, h as u32), fourcc, pad_rows, |_| Ok(()))
+                    .map_err(|e| match e {
+                        LinearFailed::Alloc(e) => log::warn!("shm texture: allocation failed: {e}"),
+                        LinearFailed::Fill(e) | LinearFailed::Picture(e) => {
+                            log::warn!("shm texture: {e}")
+                        }
+                    })
+                    .ok()?;
             let image = renderer
                 .egl_context()
                 .display()
                 .create_image_from_dmabuf(&picture.dmabuf)
                 .map_err(|e| log::warn!("shm texture: import failed: {e}"))
                 .ok()?;
-            let linear = Linear {
-                texture,
-                image,
-                display,
-                commit,
-            };
+            let linear = Linear { texture, image, display, commit };
             let tex = linear.texture.tex_id();
             let (stride, offset) = (data.stride / 4, data.offset as usize);
             let backed = renderer
@@ -504,29 +478,21 @@ fn padded_width(w: u32, pitch: u32) -> u32 {
     }
     let (pitch, guard) = (u64::from(pitch), u64::from(PITCH_GUARD));
     let past = (pitch + guard) % 1024;
-    if past < 2 * guard {
-        u32::try_from((pitch + 2 * guard - past) / 4).unwrap_or(w)
-    } else {
-        w
-    }
+    if past < 2 * guard { u32::try_from((pitch + 2 * guard - past) / 4).unwrap_or(w) } else { w }
 }
 
 /// Keeps the (possibly wider) row pitch of the single plane.
 fn narrowed(dmabuf: &Dmabuf, w: i32, h: i32) -> Option<Dmabuf> {
-    let (Some(fd), Some(offset), Some(stride)) = (
-        dmabuf.handles().next(),
-        dmabuf.offsets().next(),
-        dmabuf.strides().next(),
-    ) else {
+    let (Some(fd), Some(offset), Some(stride)) =
+        (dmabuf.handles().next(), dmabuf.offsets().next(), dmabuf.strides().next())
+    else {
         return None;
     };
     if dmabuf.num_planes() != 1 {
         return None;
     }
-    let fd = fd
-        .try_clone_to_owned()
-        .map_err(|e| log::warn!("linear buffer: dup failed: {e}"))
-        .ok()?;
+    let fd =
+        fd.try_clone_to_owned().map_err(|e| log::warn!("linear buffer: dup failed: {e}")).ok()?;
     let format = dmabuf.format();
     let mut builder = Dmabuf::builder((w, h), format.code, format.modifier, DmabufFlags::empty());
     builder.add_plane(fd, offset, stride);
@@ -641,11 +607,7 @@ mod tests {
         for (w, pitch, padded) in [(200, 1024, 272), (1990, 8192, 2064), (3000, 12288, 3088)] {
             assert_eq!(padded_width(w, pitch), padded, "{w} px wide at {pitch} B");
         }
-        assert_eq!(
-            padded_width(2000, 8448),
-            2000,
-            "a pitch clear of the band keeps the width"
-        );
+        assert_eq!(padded_width(2000, 8448), 2000, "a pitch clear of the band keeps the width");
     }
 
     /// A driver that aligns pitches to 256 bytes and makes only the widths in `makes` (all when
@@ -665,26 +627,14 @@ mod tests {
 
     #[test]
     fn a_driver_pitch_in_the_band_is_padded_once_more() {
-        assert_eq!(
-            padded_on_256_byte_pitches(200, true, &[]),
-            (1280, 272, vec![200, 272])
-        );
-        assert_eq!(
-            padded_on_256_byte_pitches(300, true, &[]),
-            (1280, 300, vec![300])
-        );
-        assert_eq!(
-            padded_on_256_byte_pitches(200, false, &[]),
-            (1024, 200, vec![200])
-        );
+        assert_eq!(padded_on_256_byte_pitches(200, true, &[]), (1280, 272, vec![200, 272]));
+        assert_eq!(padded_on_256_byte_pitches(300, true, &[]), (1280, 300, vec![300]));
+        assert_eq!(padded_on_256_byte_pitches(200, false, &[]), (1024, 200, vec![200]));
     }
 
     #[test]
     fn a_failed_retry_keeps_the_first_buffer() {
-        assert_eq!(
-            padded_on_256_byte_pitches(200, true, &[200]),
-            (1024, 200, vec![200, 272])
-        );
+        assert_eq!(padded_on_256_byte_pitches(200, true, &[200]), (1024, 200, vec![200, 272]));
     }
 
     #[test]
@@ -716,10 +666,7 @@ mod tests {
         let mut seen = HashMap::new();
         seen.insert(
             surface.id(),
-            Entry {
-                surface: surface.downgrade(),
-                seen: Seen::Plain(1, CommitCounter::default()),
-            },
+            Entry { surface: surface.downgrade(), seen: Seen::Plain(1, CommitCounter::default()) },
         );
         prune(&mut seen);
         assert_eq!(seen.len(), 1, "a live surface keeps its entry");
@@ -733,11 +680,7 @@ mod tests {
     fn textures(renderer: &mut GlesRenderer) -> Option<ShmTextures> {
         let device = EGLDevice::device_for_display(renderer.egl_context().display()).ok()?;
         let node = device.try_get_render_node().ok().flatten()?.dev_path()?;
-        let file = std::fs::File::options()
-            .read(true)
-            .write(true)
-            .open(node)
-            .ok()?;
+        let file = std::fs::File::options().read(true).write(true).open(node).ok()?;
         let gbm = GbmDevice::new(DrmDeviceFd::new(DeviceFd::from(OwnedFd::from(file)))).ok()?;
         Some(ShmTextures::new(gbm, renderer, None, ""))
     }
@@ -759,10 +702,7 @@ mod tests {
         shm.update(&mut renderer);
         shm.upload_shown(&mut renderer, |_| false);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.buffers_released, 0,
-            "no frame drew it, none shows it"
-        );
+        assert_eq!(c.side.buffers_released, 0, "no frame drew it, none shows it");
         shm.upload_shown(&mut renderer, |s| *s == window);
         h.roundtrip(&mut c);
         assert_eq!(c.side.buffers_released, 1);
@@ -775,10 +715,7 @@ mod tests {
         let plain = |shm: &ShmTextures| matches!(shm.seen[&window.id()].seen, Seen::Plain(..));
         shm.committed(&mut renderer, &window);
         shm.update(&mut renderer);
-        assert!(
-            plain(&shm),
-            "a commit without a buffer copies nothing from the old one"
-        );
+        assert!(plain(&shm), "a commit without a buffer copies nothing from the old one");
     }
 
     #[test]

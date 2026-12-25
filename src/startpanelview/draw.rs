@@ -64,10 +64,7 @@ pub(super) struct Drawn {
 impl Drawn {
     /// None when they may differ anywhere; a caret blink goes back to `before`.
     pub(super) fn differs_within(&self, next: &Rc<Canvas>) -> Option<Rectangle<i32, BufferCoords>> {
-        self.before
-            .as_ref()
-            .filter(|(c, _)| Rc::ptr_eq(c, next))
-            .map(|&(_, r)| r)
+        self.before.as_ref().filter(|(c, _)| Rc::ptr_eq(c, next)).map(|&(_, r)| r)
     }
 }
 
@@ -120,11 +117,7 @@ pub(super) fn panel_origin(
             (x, y)
         }
         Edge::Left | Edge::Right => {
-            let y = start
-                .1
-                .max(area.y + overhang)
-                .min(area.bottom() - h)
-                .max(area.y);
+            let y = start.1.max(area.y + overhang).min(area.bottom() - h).max(area.y);
             let x = dock.menu_at(p.edge, (bar.x, bar.right()), w);
             (crate::barplace::beside_on_output(x, w, bar, area), y)
         }
@@ -135,14 +128,9 @@ pub(super) fn panel_origin(
 pub(super) fn panel_room(dock: StartMenuDock, p: &BarPlacement, area: Rect, overhang: i32) -> i32 {
     let (dock, bar) = p.start_dock(dock);
     let (top, bottom) = match p.edge {
-        Edge::Bottom => (
-            area.y + overhang,
-            dock.menu_at(p.edge, (bar.y, bar.bottom()), 0),
-        ),
+        Edge::Bottom => (area.y + overhang, dock.menu_at(p.edge, (bar.y, bar.bottom()), 0)),
         Edge::Top => (
-            dock.menu_at(p.edge, (bar.y, bar.bottom()), 0)
-                .max(area.y)
-                .max(bar.y + overhang),
+            dock.menu_at(p.edge, (bar.y, bar.bottom()), 0).max(area.y).max(bar.y + overhang),
             area.bottom(),
         ),
         Edge::Left | Edge::Right => (area.y + overhang, area.bottom()),
@@ -184,10 +172,7 @@ fn unroll_frame(v: &mut StartPanelView, scene: &mut crate::compositor::DeskScene
     scene.set_clip(
         v.tree,
         (!done).then(|| {
-            Rectangle::new(
-                (e.x + clip.x, e.y + clip.y).into(),
-                (clip.width, clip.height).into(),
-            )
+            Rectangle::new((e.x + clip.x, e.y + clip.y).into(), (clip.width, clip.height).into())
         }),
     );
     if done {
@@ -221,11 +206,7 @@ impl State {
             }
             crate::backend::schedule(self, &output);
         }
-        if self
-            .start_panel
-            .as_ref()
-            .is_some_and(|v| !v.crossfades.is_empty())
-        {
+        if self.start_panel.as_ref().is_some_and(|v| !v.crossfades.is_empty()) {
             self.redraw_start_panel();
         }
         (self.start_panel.as_ref()).is_some_and(|v| v.opening || !v.crossfades.is_empty())
@@ -254,10 +235,7 @@ impl State {
             refit = v.model.text != was;
             rescaled = std::mem::replace(&mut v.scale, scale) != scale;
             if v.model.shape == Shape::Blue {
-                let g = startpanel::search::Grow {
-                    s: scale,
-                    u: v.model.text,
-                };
+                let g = startpanel::search::Grow { s: scale, u: v.model.text };
                 v.model.foot_labels =
                     reprisekit::blue::startpanel::foot_labels(self.text.for_output(scale), g);
             }
@@ -331,12 +309,7 @@ impl State {
         };
         let origin = (at.0 + lay.canvas.x, at.1 + lay.canvas.y);
         self.ime_field_drawn(crate::caret::Editor::StartPanel, spot, origin, scale);
-        let State {
-            start_panel,
-            scene,
-            glass,
-            ..
-        } = self;
+        let State { start_panel, scene, glass, .. } = self;
         let Some(v) = start_panel.as_mut() else {
             return;
         };
@@ -344,11 +317,7 @@ impl State {
         v.extent = lay.canvas;
         scene.set_position(v.tree, at.0, at.1);
         if v.unroll.is_some() {
-            unroll_frame(
-                v,
-                scene,
-                (v.opened.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0),
-            );
+            unroll_frame(v, scene, (v.opened.elapsed().as_secs_f32() * 1000.0 / ms).min(1.0));
         }
         scene.set_position(v.buffer, lay.canvas.x, lay.canvas.y);
         scene.set_input(v.buffer, Input::Test(Box::new(takes_pointer(&lay))));
@@ -374,18 +343,16 @@ impl State {
                 };
                 rects.push((inside(r), hold, fade));
             }
-            v.crossfades
-                .extend(rects.into_iter().map(|(rect, hold, fade)| Crossfade {
-                    from: old.canvas.clone(),
-                    rect,
-                    start: now,
-                    hold,
-                    fade,
-                }));
+            v.crossfades.extend(rects.into_iter().map(|(rect, hold, fade)| Crossfade {
+                from: old.canvas.clone(),
+                rect,
+                start: now,
+                hold,
+                fade,
+            }));
         }
         let size = (raster.width, raster.height);
-        v.crossfades
-            .retain(|f| !f.done(now) && (f.from.width, f.from.height) == size);
+        v.crossfades.retain(|f| !f.done(now) && (f.from.width, f.from.height) == size);
         let canvas = if v.crossfades.is_empty() {
             raster
         } else {
@@ -402,12 +369,7 @@ impl State {
             None => scene.buffer_set_canvas(v.buffer, &canvas.pixels, w, h),
         };
         scene.buffer_set_dest_size(v.buffer, Some((w / scale, h / scale).into()));
-        v.drawn = Some(Drawn {
-            canvas,
-            mode,
-            picture,
-            before: shown.map(|d| (d.canvas, changed)),
-        });
+        v.drawn = Some(Drawn { canvas, mode, picture, before: shown.map(|d| (d.canvas, changed)) });
         let output = v.output.clone();
         if !v.crossfades.is_empty() {
             self.animate(crate::animclock::Anim::StartPanel);
@@ -455,10 +417,7 @@ mod tests {
         let ms = |n| start + Duration::from_millis(n);
         let onyx = fade(ONYX_PICTURE_HOLD, ONYX_PICTURE_FADE);
         assert_eq!(onyx.weight(ms(460)), 1.0, "the old picture holds");
-        assert!(
-            (onyx.weight(ms(595)) - 0.5).abs() < 0.01,
-            "halfway through its fade"
-        );
+        assert!((onyx.weight(ms(595)) - 0.5).abs() < 0.01, "halfway through its fade");
         assert!(!onyx.done(ms(700)) && onyx.done(ms(720)));
         let glass = fade(Duration::ZERO, CROSSFADE);
         assert!((glass.weight(ms(175)) - 0.5).abs() < 0.01);

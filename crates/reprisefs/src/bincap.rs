@@ -27,10 +27,7 @@ pub struct Rule {
 
 impl Default for Rule {
     fn default() -> Rule {
-        Rule {
-            remove_immediately: false,
-            max_percent: DEFAULT_PERCENT,
-        }
+        Rule { remove_immediately: false, max_percent: DEFAULT_PERCENT }
     }
 }
 
@@ -283,11 +280,7 @@ impl Measured {
 
     /// A size with nothing to check it against: trashing measures again.
     pub fn unstamped(size: u64, cap: u64) -> Measured {
-        Measured {
-            size,
-            cap,
-            stamp: None,
-        }
+        Measured { size, cap, stamp: None }
     }
 
     pub fn too_big(&self) -> bool {
@@ -349,10 +342,7 @@ fn write_dir_sizes(bin: &BinDir, root: &Path, sizes: &DirSizes) {
         text.push_str(&format!("{size} {mtime} {name}\n"));
     }
     if let Err(e) = bin.write_sizes(text.as_bytes()) {
-        log::warn!(
-            "trash: could not write {}/directorysizes: {e}",
-            root.display()
-        );
+        log::warn!("trash: could not write {}/directorysizes: {e}", root.display());
     }
 }
 
@@ -406,11 +396,7 @@ fn held(root: &Path) -> Vec<Held> {
         } else {
             st.st_size as u64
         };
-        out.push(Held {
-            name,
-            id: id(&st),
-            size,
-        });
+        out.push(Held { name, id: id(&st), size });
     }
     if kept != cached {
         write_dir_sizes(&bin, root, &kept);
@@ -510,26 +496,17 @@ pub fn used(root: &Path) -> u64 {
 /// [`used`], with the `files/` stamp the total is for.
 pub(crate) fn before(root: &Path) -> Before {
     let Some(now) = stamp(root) else {
-        return Before {
-            stamp: None,
-            total: 0,
-        };
+        return Before { stamp: None, total: 0 };
     };
     let mut totals = lock(&TOTALS);
     if let Some(kept) = totals.get_or_insert_default().get(root)
         && kept.stamp == now
     {
-        return Before {
-            stamp: Some(now),
-            total: kept.total,
-        };
+        return Before { stamp: Some(now), total: kept.total };
     }
     drop(totals);
     let total = held(root).iter().map(|h| h.size).sum();
-    Before {
-        stamp: remember(root, total, None),
-        total,
-    }
+    Before { stamp: remember(root, total, None), total }
 }
 
 /// Holds the lock every [`used`] takes until the guard drops.
@@ -541,14 +518,8 @@ pub(crate) fn stall_totals() -> impl Drop {
 /// Keeps `total` and `dated` for `root`'s `files/` as it is now, and returns its stamp.
 fn remember(root: &Path, total: u64, dated: Option<VecDeque<Dated>>) -> Option<Stamp> {
     let now = stamp(root)?;
-    let kept = Kept {
-        stamp: now,
-        total,
-        dated,
-    };
-    lock(&TOTALS)
-        .get_or_insert_default()
-        .insert(root.to_path_buf(), kept);
+    let kept = Kept { stamp: now, total, dated };
+    lock(&TOTALS).get_or_insert_default().insert(root.to_path_buf(), kept);
     Some(now)
 }
 
@@ -556,10 +527,7 @@ fn remember(root: &Path, total: u64, dated: Option<VecDeque<Dated>>) -> Option<S
 pub(crate) fn took(root: &Path, t: &crate::trash::Trashed, size: u64, before: Before) {
     let name = t.files.file_name();
     let bin = BinDir::open(root).ok();
-    let st = bin
-        .as_ref()
-        .zip(name)
-        .and_then(|(bin, name)| bin.stat(name));
+    let st = bin.as_ref().zip(name).and_then(|(bin, name)| bin.stat(name));
     if let (Some(bin), Some(name), Some(st)) = (&bin, name, &st)
         && st.st_mode & libc::S_IFMT == libc::S_IFDIR
     {
@@ -569,22 +537,12 @@ pub(crate) fn took(root: &Path, t: &crate::trash::Trashed, size: u64, before: Be
     }
     let kept = lock(&TOTALS).get_or_insert_default().remove(root);
     let dated = match (kept, name, st) {
-        (
-            Some(Kept {
-                stamp,
-                dated: Some(mut dated),
-                ..
-            }),
-            Some(name),
-            Some(st),
-        ) if Some(stamp) == before.stamp => {
+        (Some(Kept { stamp, dated: Some(mut dated), .. }), Some(name), Some(st))
+            if Some(stamp) == before.stamp =>
+        {
             let item = (
                 t.deleted.unwrap_or(UNDATED),
-                Held {
-                    name: name.to_os_string(),
-                    id: id(&st),
-                    size,
-                },
+                Held { name: name.to_os_string(), id: id(&st), size },
             );
             let at = dated.partition_point(|d| oldest_first(d, &item).is_lt());
             dated.insert(at, item);
@@ -662,12 +620,7 @@ impl Clearing {
             let (name, root) = (name.display(), root.display());
             log::warn!("trash: could not erase all of {name}, out of {root}: {e}");
         }
-        Ok(Clearing {
-            root: root.to_path_buf(),
-            bin,
-            _alone: alone,
-            _here: here,
-        })
+        Ok(Clearing { root: root.to_path_buf(), bin, _alone: alone, _here: here })
     }
 
     /// Erases the oldest items but `keep` until the trash holds at most `cap`; returns their
@@ -687,11 +640,7 @@ impl Clearing {
         let seen = stamp(root);
         let kept = lock(&TOTALS).get_or_insert_default().remove(root);
         let (items, relisted) = match kept {
-            Some(Kept {
-                stamp,
-                dated: Some(items),
-                ..
-            }) if Some(stamp) == seen => (items, false),
+            Some(Kept { stamp, dated: Some(items), .. }) if Some(stamp) == seen => (items, false),
             _ => (dated(bin, root), true),
         };
         let mut room = Room {
@@ -742,11 +691,7 @@ impl Clearing {
             && whole
             && let Some(now) = now
         {
-            let kept = Kept {
-                stamp: now,
-                total: room.used,
-                dated: batched.then_some(room.items),
-            };
+            let kept = Kept { stamp: now, total: room.used, dated: batched.then_some(room.items) };
             totals.insert(root.to_path_buf(), kept);
         }
         purged
@@ -866,12 +811,7 @@ impl TooBig {
     /// A trashed item too big for its bin is asked about.
     pub fn new(paths: Vec<PathBuf>, plans: Vec<Plan>) -> TooBig {
         let answers = vec![None; paths.len()];
-        TooBig {
-            paths,
-            plans,
-            answers,
-            cancelled: false,
-        }
+        TooBig { paths, plans, answers, cancelled: false }
     }
 
     pub fn many(&self) -> bool {
@@ -941,11 +881,7 @@ pub enum BinLack {
     None,
     /// `kept` items are recycled and the rest erased: `lacking` for want of a Recycle Bin, `in_bin`
     /// as already in one.
-    Some {
-        lacking: usize,
-        in_bin: usize,
-        kept: usize,
-    },
+    Some { lacking: usize, in_bin: usize, kept: usize },
     /// Every item is erased, and at least one has no Recycle Bin.
     All,
 }
@@ -967,11 +903,7 @@ impl DeleteMode {
             return text;
         };
         lock(&TOLD).insert(crate::configfile::path());
-        tr!(
-            "delete-prompt-lead",
-            lead = unread.as_str(),
-            question = text.as_str()
-        )
+        tr!("delete-prompt-lead", lead = unread.as_str(), question = text.as_str())
     }
 
     pub fn erases_all(&self) -> bool {
@@ -1005,19 +937,10 @@ pub fn delete_mode(confirm: bool, fates: &[Fate], shift: bool) -> DeleteMode {
         0 => BinLack::None,
         kept => {
             let in_bin = fates.iter().filter(|f| **f == Fate::InBin).count();
-            BinLack::Some {
-                lacking: fates.len() - kept - in_bin,
-                in_bin,
-                kept,
-            }
+            BinLack::Some { lacking: fates.len() - kept - in_bin, in_bin, kept }
         }
     };
-    DeleteMode {
-        erase,
-        ask: confirm || lacking || in_bin,
-        no_bin,
-        unread: None,
-    }
+    DeleteMode { erase, ask: confirm || lacking || in_bin, no_bin, unread: None }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1090,44 +1013,21 @@ pub fn delete_prompt(
         (true, BinLack::Some { .. }) => Wording::Remove,
         (true, BinLack::None) => Wording::ForGood,
     };
-    let (title, question) = (
-        delete_title(kind),
-        delete_question(kind, name, count, wording),
-    );
+    let (title, question) = (delete_title(kind), delete_question(kind, name, count, wording));
     let lead = match (no_bin, kind) {
         (BinLack::None, _) => return (title, question),
-        (
-            BinLack::Some {
-                lacking,
-                in_bin,
-                kept,
-            },
-            _,
-        ) => {
+        (BinLack::Some { lacking, in_bin, kept }, _) => {
             let lacking = (lacking > 0).then(|| tr!("delete-no-bin-some", erased = lacking));
             let in_bin = (in_bin > 0).then(|| tr!("delete-in-bin-some", erased = in_bin));
             let kept = tr!("delete-kept-some", kept = kept);
-            (lacking.into_iter().chain(in_bin))
-                .rev()
-                .fold(kept, |then, first| {
-                    tr!(
-                        "delete-lead-join",
-                        first = first.as_str(),
-                        then = then.as_str()
-                    )
-                })
+            (lacking.into_iter().chain(in_bin)).rev().fold(kept, |then, first| {
+                tr!("delete-lead-join", first = first.as_str(), then = then.as_str())
+            })
         }
         (BinLack::All, ConfirmKind::File | ConfirmKind::Folder) => tr!("delete-no-bin-one"),
         (BinLack::All, ConfirmKind::Multiple) => tr!("delete-no-bin-all"),
     };
-    (
-        title,
-        tr!(
-            "delete-prompt-lead",
-            lead = lead.as_str(),
-            question = question.as_str()
-        ),
-    )
+    (title, tr!("delete-prompt-lead", lead = lead.as_str(), question = question.as_str()))
 }
 
 /// The caption and question; `name` is the lone item's. A plain removal, which Undo takes back, led
@@ -1138,29 +1038,17 @@ pub fn zip_delete_prompt(
     count: usize,
     no_undo: Option<&crate::zipwrite::NoUndo>,
 ) -> (String, String) {
-    let (title, question) = (
-        delete_title(kind),
-        delete_question(kind, name, count, Wording::Remove),
-    );
+    let (title, question) =
+        (delete_title(kind), delete_question(kind, name, count, Wording::Remove));
     let Some(no_undo) = no_undo else {
         return (title, question);
     };
     let lead = no_undo.why();
-    (
-        title,
-        tr!(
-            "delete-prompt-lead",
-            lead = lead.as_str(),
-            question = question.as_str()
-        ),
-    )
+    (title, tr!("delete-prompt-lead", lead = lead.as_str(), question = question.as_str()))
 }
 
 pub fn label(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy()
-        .into_owned()
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -1170,10 +1058,7 @@ mod tests {
 
     #[test]
     fn a_rule_caps_its_share_of_the_drive() {
-        let r = |max_percent| Rule {
-            remove_immediately: false,
-            max_percent,
-        };
+        let r = |max_percent| Rule { remove_immediately: false, max_percent };
         assert_eq!(r(10).cap(1_000_000), 100_000);
         assert_eq!(r(1).cap(64 << 20), 671_088);
         assert_eq!(r(0).cap(1 << 40), 0);
@@ -1184,20 +1069,10 @@ mod tests {
     #[test]
     fn the_config_round_trips_and_keeps_the_rest_of_the_file() {
         let text = "# mine\n[appearance]\ninterface = \"glass\"\n";
-        let mut p = Policy {
-            confirm: false,
-            independent: true,
-            ..Policy::default()
-        };
+        let mut p = Policy { confirm: false, independent: true, ..Policy::default() };
         p.global.max_percent = 7;
         p.drives.insert(HOME.into(), Rule::default());
-        p.drives.insert(
-            "5A1F-33C2".into(),
-            Rule {
-                remove_immediately: true,
-                max_percent: 1,
-            },
-        );
+        p.drives.insert("5A1F-33C2".into(), Rule { remove_immediately: true, max_percent: 1 });
         let out = p.write(text).unwrap();
         assert!(out.starts_with(text), "{out}");
         assert!(out.contains("[recycle_bin.drives.home]"), "{out}");
@@ -1228,31 +1103,16 @@ mod tests {
         assert_eq!(read(&days("30").write("").unwrap()), days("30"));
         assert_eq!(
             p.drives[HOME],
-            Rule {
-                remove_immediately: true,
-                max_percent: 100,
-            },
+            Rule { remove_immediately: true, max_percent: 100 },
             "a drive's missing key is the global one"
         );
         for (text, why) in [
             ("a = 1\nnot toml [", "line 2 is not valid"),
             ("recycle_bin = 3", "the value of recycle_bin is not valid"),
-            (
-                "[recycle_bin]\nconfirm = 3",
-                "the value of confirm is not valid",
-            ),
-            (
-                "[recycle_bin]\nmax_percent = \"50\"",
-                "the value of max_percent is not valid",
-            ),
-            (
-                "[recycle_bin]\nolder_than_days = 1.5",
-                "the value of older_than_days is not valid",
-            ),
-            (
-                "[recycle_bin.drives]\nhome = 3",
-                "the value of home is not valid",
-            ),
+            ("[recycle_bin]\nconfirm = 3", "the value of confirm is not valid"),
+            ("[recycle_bin]\nmax_percent = \"50\"", "the value of max_percent is not valid"),
+            ("[recycle_bin]\nolder_than_days = 1.5", "the value of older_than_days is not valid"),
+            ("[recycle_bin.drives]\nhome = 3", "the value of home is not valid"),
         ] {
             assert_eq!(Policy::parse(text), Err(why.to_string()), "{text}");
         }
@@ -1311,10 +1171,7 @@ mod tests {
     #[test]
     fn drives_follow_their_own_rule_only_when_independent() {
         let mut p = Policy::default();
-        let own = Rule {
-            remove_immediately: true,
-            max_percent: 3,
-        };
+        let own = Rule { remove_immediately: true, max_percent: 3 };
         p.drives.insert("stick".into(), own);
         assert_eq!(p.rule("stick"), Rule::default());
         p.independent = true;
@@ -1330,15 +1187,9 @@ mod tests {
         let links = t.path().join("by-uuid");
         fs::create_dir(&links).unwrap();
         std::os::unix::fs::symlink("../sdb1", links.join("5A1F-33C2")).unwrap();
-        assert_eq!(
-            uuid_in(&links, dev.to_str().unwrap()).as_deref(),
-            Some("5A1F-33C2")
-        );
+        assert_eq!(uuid_in(&links, dev.to_str().unwrap()).as_deref(), Some("5A1F-33C2"));
         assert_eq!(uuid_in(&links, "tmpfs"), None);
-        assert_eq!(
-            drive_key("tmpfs", Path::new("/run/media/u/STICK")),
-            "/run/media/u/STICK"
-        );
+        assert_eq!(drive_key("tmpfs", Path::new("/run/media/u/STICK")), "/run/media/u/STICK");
     }
 
     #[test]
@@ -1387,11 +1238,8 @@ mod tests {
         assert_eq!(sizes.lines().count(), 1, "files have no line");
 
         let mtime = info_mtime(&root, OsStr::new("My Dir"));
-        fs::write(
-            root.join("directorysizes"),
-            format!("999 {mtime} My%20Dir\n7 1 Gone\n"),
-        )
-        .unwrap();
+        fs::write(root.join("directorysizes"), format!("999 {mtime} My%20Dir\n7 1 Gone\n"))
+            .unwrap();
         // Forget this trash's total only: tests running alongside keep
         // theirs in the same map.
         TOTALS.lock().unwrap().get_or_insert_default().remove(&root);
@@ -1429,18 +1277,13 @@ mod tests {
 
         // 131 held, cap 71: 60 gone, the undated one and the new one kept.
         let purged = make_room(&root, 71, OsStr::new("new"), |_| true);
-        assert_eq!(
-            purged,
-            [root.join("files/oldest"), root.join("files/middle")]
-        );
+        assert_eq!(purged, [root.join("files/oldest"), root.join("files/middle")]);
         for name in ["oldest", "middle"] {
             assert!(!root.join("files").join(name).exists());
             assert!(!root.join(format!("info/{name}.trashinfo")).exists());
         }
         assert!(
-            !fs::read_to_string(root.join("directorysizes"))
-                .unwrap()
-                .contains("oldest"),
+            !fs::read_to_string(root.join("directorysizes")).unwrap().contains("oldest"),
             "the erased folder loses its line"
         );
         for name in ["undated", "newest", "new"] {
@@ -1459,10 +1302,7 @@ mod tests {
         put(&root, "b", 30, "2026-02-01T00:00:00", false);
         put(&root, "c", 30, "2026-03-01T00:00:00", false);
         let _batch = batch();
-        assert_eq!(
-            make_room(&root, 60, OsStr::new(""), |_| true),
-            [root.join("files/a")]
-        );
+        assert_eq!(make_room(&root, 60, OsStr::new(""), |_| true), [root.join("files/a")]);
 
         // Another program puts a newer item in place of b within the same timestamp tick.
         fs::write(root.join("files/b.new"), [0u8; 30]).unwrap();
@@ -1479,10 +1319,7 @@ mod tests {
         kept.stamp = now;
         drop(totals);
 
-        assert_eq!(
-            make_room(&root, 30, OsStr::new(""), |_| true),
-            [root.join("files/c")]
-        );
+        assert_eq!(make_room(&root, 30, OsStr::new(""), |_| true), [root.join("files/c")]);
         assert!(root.join("files/b").exists(), "the newer b is kept");
         assert_eq!(used(&root), 30);
     }
@@ -1653,21 +1490,14 @@ mod tests {
     #[test]
     fn a_delete_prompt_over_1234_items_prints_no_digit_group() {
         let (_, text) = delete_prompt(ConfirmKind::Multiple, "", 1234, true, BinLack::None);
-        assert_eq!(
-            text,
-            "Are you sure you want to permanently delete these 1234 items?"
-        );
+        assert_eq!(text, "Are you sure you want to permanently delete these 1234 items?");
     }
 
     #[test]
     fn the_delete_prompts_read_as_expected() {
         use ConfirmKind::*;
         let p = |kind, name, count, erase, no_bin| delete_prompt(kind, name, count, erase, no_bin);
-        let some = |lacking, in_bin, kept| BinLack::Some {
-            lacking,
-            in_bin,
-            kept,
-        };
+        let some = |lacking, in_bin, kept| BinLack::Some { lacking, in_bin, kept };
         let same = |(title, text): (String, String), want: (&str, &str)| {
             assert_eq!((title.as_str(), text.as_str()), want);
         };
@@ -1680,10 +1510,7 @@ mod tests {
         );
         same(
             p(File, "notes.txt", 1, true, BinLack::None),
-            (
-                "Confirm File Delete",
-                "Are you sure you want to permanently delete 'notes.txt'?",
-            ),
+            ("Confirm File Delete", "Are you sure you want to permanently delete 'notes.txt'?"),
         );
         same(
             p(Folder, "Reports", 1, false, BinLack::None),
@@ -1795,24 +1622,14 @@ mod tests {
             no_bin,
             unread: None,
         };
-        assert_eq!(
-            delete_mode(true, &[Recycle], false),
-            m(&[false], true, BinLack::None)
-        );
-        assert_eq!(
-            delete_mode(false, &[Recycle], false),
-            m(&[false], false, BinLack::None)
-        );
+        assert_eq!(delete_mode(true, &[Recycle], false), m(&[false], true, BinLack::None));
+        assert_eq!(delete_mode(false, &[Recycle], false), m(&[false], false, BinLack::None));
         assert_eq!(
             delete_mode(false, &[RemoveImmediately], false),
             m(&[true], false, BinLack::None),
             "a drive set to remove immediately erases without the lead"
         );
-        let some = |lacking, in_bin, kept| BinLack::Some {
-            lacking,
-            in_bin,
-            kept,
-        };
+        let some = |lacking, in_bin, kept| BinLack::Some { lacking, in_bin, kept };
         assert_eq!(
             delete_mode(false, &[Recycle, RemoveImmediately], false),
             m(&[false, true], false, some(1, 0, 1)),
@@ -1840,10 +1657,7 @@ mod tests {
             m(&[true], true, BinLack::None),
             "an item already in a bin is erased with a plain question, even with the prompt off"
         );
-        assert_eq!(
-            delete_mode(true, &[Recycle], true),
-            m(&[true], true, BinLack::None)
-        );
+        assert_eq!(delete_mode(true, &[Recycle], true), m(&[true], true, BinLack::None));
         assert_eq!(
             delete_mode(false, &[NoBin, Recycle], true),
             m(&[true, true], false, BinLack::None)
@@ -1860,10 +1674,7 @@ mod tests {
         q.answer(Answer::No);
         assert_eq!(
             q.step(),
-            TooBigStep::Done(vec![
-                (p("a"), Plan::Trash(None)),
-                (p("remote"), Plan::Erase),
-            ])
+            TooBigStep::Done(vec![(p("a"), Plan::Trash(None)), (p("remote"), Plan::Erase),])
         );
     }
 }

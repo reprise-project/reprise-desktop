@@ -76,9 +76,7 @@ impl Foreign {
         dh.create_global::<State, ZxdgImporterV1, _>(1, Global);
         dh.create_global::<State, ZxdgExporterV2, _>(1, Global);
         dh.create_global::<State, ZxdgImporterV2, _>(1, Global);
-        Foreign {
-            exported: HashMap::new(),
-        }
+        Foreign { exported: HashMap::new() }
     }
 }
 
@@ -115,9 +113,7 @@ impl State {
             let Some(data) = states.data_map.get::<XdgToplevelSurfaceData>() else {
                 return;
             };
-            states
-                .data_map
-                .insert_if_missing_threadsafe(X11Parent::default);
+            states.data_map.insert_if_missing_threadsafe(X11Parent::default);
             let Some(x11) = states.data_map.get::<X11Parent>() else {
                 return;
             };
@@ -155,13 +151,7 @@ impl State {
 
     fn export_foreign(&mut self, target: Target) -> String {
         let handle = new_handle();
-        self.foreign.exported.insert(
-            handle.clone(),
-            Exported {
-                target,
-                child: None,
-            },
-        );
+        self.foreign.exported.insert(handle.clone(), Exported { target, child: None });
         handle
     }
 
@@ -260,12 +250,7 @@ macro_rules! bind_global {
     )*};
 }
 
-bind_global!(
-    ZxdgExporterV1,
-    ZxdgImporterV1,
-    ZxdgExporterV2,
-    ZxdgImporterV2
-);
+bind_global!(ZxdgExporterV1, ZxdgImporterV1, ZxdgExporterV2, ZxdgImporterV2);
 
 impl Dispatch2<ZxdgExporterV1, State> for Global {
     fn request(
@@ -482,11 +467,7 @@ mod tests {
         let (mut h, mut app, main, mut portal, dialog) = two_windows();
         let heard = ForeignHandle::default();
         let exporter: ZxdgExporterV1 = app.bind("zxdg_exporter_v1", 1);
-        exporter.export(
-            &app.side.shells[main.shell].surface,
-            &app.qh(),
-            heard.clone(),
-        );
+        exporter.export(&app.side.shells[main.shell].surface, &app.qh(), heard.clone());
         h.roundtrip(&mut app);
         let handle = lock(&heard).clone().expect("the export has a handle");
 
@@ -496,18 +477,11 @@ mod tests {
         imported.set_parent_of(&portal.side.shells[dialog.shell].surface);
         h.roundtrip(&mut portal);
 
-        assert!(
-            !gone.load(std::sync::atomic::Ordering::Relaxed),
-            "the import is live"
-        );
+        assert!(!gone.load(std::sync::atomic::Ordering::Relaxed), "the import is live");
         assert_eq!(parent_of(&h, dialog), Some(surface_of(&h, main)));
         imported.destroy();
         h.roundtrip(&mut portal);
-        assert_eq!(
-            parent_of(&h, dialog),
-            None,
-            "destroying the import unparents"
-        );
+        assert_eq!(parent_of(&h, dialog), None, "destroying the import unparents");
     }
 
     #[test]
@@ -529,10 +503,7 @@ mod tests {
         imported.set_parent_of(&portal.side.shells[dialog.shell].surface);
         h.roundtrip(&mut portal);
 
-        assert!(
-            !gone.load(std::sync::atomic::Ordering::Relaxed),
-            "the import is live"
-        );
+        assert!(!gone.load(std::sync::atomic::Ordering::Relaxed), "the import is live");
         assert_eq!(parent_of(&h, dialog), Some(surface_of(&h, main)));
         exported.destroy();
         h.roundtrip(&mut app);
@@ -544,11 +515,7 @@ mod tests {
         let (mut h, _app, _main, mut portal, dialog) = two_windows();
         let heard = ForeignHandle::default();
         let exporter: ZxdgExporterV1 = portal.bind("zxdg_exporter_v1", 1);
-        exporter.export(
-            &portal.side.shells[dialog.shell].surface,
-            &portal.qh(),
-            heard.clone(),
-        );
+        exporter.export(&portal.side.shells[dialog.shell].surface, &portal.qh(), heard.clone());
         h.roundtrip(&mut portal);
         let handle = lock(&heard).clone().expect("the export has a handle");
 
@@ -605,12 +572,7 @@ mod tests {
             return;
         };
         let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h
-            .state
-            .win(main)
-            .and_then(|w| w.x11())
-            .expect("X11")
-            .window_id();
+        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
 
@@ -621,11 +583,7 @@ mod tests {
 
         export.destroy();
         h.roundtrip(&mut portal);
-        assert_eq!(
-            h.state.owner(dialog.id),
-            None,
-            "revoking the export unparents"
-        );
+        assert_eq!(h.state.owner(dialog.id), None, "revoking the export unparents");
     }
 
     #[test]
@@ -636,12 +594,7 @@ mod tests {
             return;
         };
         let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h
-            .state
-            .win(main)
-            .and_then(|w| w.x11())
-            .expect("X11")
-            .window_id();
+        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
         let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id() + 1);
         assert_eq!(handle, "");
@@ -657,27 +610,18 @@ mod tests {
             return;
         };
         let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h
-            .state
-            .win(main)
-            .and_then(|w| w.x11())
-            .expect("X11")
-            .window_id();
+        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
         let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id());
         import(&mut h, &mut portal, handle, dialog);
-        assert_eq!(
-            h.state.win(dialog.id).and_then(|w| w.parent_handle()),
-            Some(Handle::X11(xid))
-        );
+        assert_eq!(h.state.win(dialog.id).and_then(|w| w.parent_handle()), Some(Handle::X11(xid)));
 
         use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
         x.conn().destroy_window(xid).expect("destroy_window");
         x.conn().flush().expect("X flush");
         h.until("the import loses its parent", |s| {
-            s.win(dialog.id)
-                .is_some_and(|w| w.parent_handle().is_none())
+            s.win(dialog.id).is_some_and(|w| w.parent_handle().is_none())
         });
     }
 
@@ -689,12 +633,7 @@ mod tests {
             return;
         };
         let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h
-            .state
-            .win(main)
-            .and_then(|w| w.x11())
-            .expect("X11")
-            .window_id();
+        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
         let other = h.map_toplevel(&mut portal, "test.portal", 300, 200);
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
@@ -724,21 +663,14 @@ mod tests {
             return;
         };
         let main = h.map_x11(&x, "test.app", 400, 300);
-        let xid = h
-            .state
-            .win(main)
-            .and_then(|w| w.x11())
-            .expect("X11")
-            .window_id();
+        let xid = h.state.win(main).and_then(|w| w.x11()).expect("X11").window_id();
         let mut portal = h.connect_portal();
         let dialog = h.map_toplevel(&mut portal, "test.portal", 200, 150);
         let (handle, _export) = export_x11(&mut h, &mut portal, xid, std::process::id());
         import(&mut h, &mut portal, handle, dialog);
 
         drop(x);
-        h.until("the X11 window goes with Xwayland", |s| {
-            s.win(main).is_none()
-        });
+        h.until("the X11 window goes with Xwayland", |s| s.win(main).is_none());
         assert_eq!(
             h.state.win(dialog.id).and_then(|w| w.parent_handle()),
             None,

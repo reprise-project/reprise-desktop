@@ -169,10 +169,9 @@ impl Prompt {
             Prompt::Vpn(b) => match b.event(ev) {
                 vpnbox::Outcome::None => Step::None,
                 vpnbox::Outcome::Redraw => Step::Redraw,
-                vpnbox::Outcome::Connect(values) => Step::Answer(Answer::Secrets {
-                    values,
-                    remember: false,
-                }),
+                vpnbox::Outcome::Connect(values) => {
+                    Step::Answer(Answer::Secrets { values, remember: false })
+                }
                 vpnbox::Outcome::Cancel => Step::Answer(Answer::UserCanceled),
             },
         }
@@ -245,9 +244,7 @@ impl NetAgent {
             lines.into_iter().map(String::from).collect::<Vec<_>>()
         };
         let note = |what| {
-            (ask.remember.greyed)
-                .map(|g| wrap(&remember::note(g, what)))
-                .unwrap_or_default()
+            (ask.remember.greyed).map(|g| wrap(&remember::note(g, what))).unwrap_or_default()
         };
         let title = wifi::title(&ask.network);
         let mut b = match &ask.asked {
@@ -340,9 +337,7 @@ impl App for NetAgent {
     }
 
     fn initial_size(&self) -> (i32, i32) {
-        self.shown
-            .as_ref()
-            .map_or((wifi::CLIENT_W, 160), |(_, b)| self.units.size(b.size()))
+        self.shown.as_ref().map_or((wifi::CLIENT_W, 160), |(_, b)| self.units.size(b.size()))
     }
 
     fn children(&self) -> Vec<Child> {
@@ -374,16 +369,10 @@ impl App for NetAgent {
         let mut reply = match (win, ev) {
             (_, Event::Wake) => {
                 self.wake();
-                Reply {
-                    quit: self.closed,
-                    ..Reply::redraw_all()
-                }
+                Reply { quit: self.closed, ..Reply::redraw_all() }
             }
             (win, ev) if Some(win) == shown => {
-                let field = self
-                    .shown
-                    .as_ref()
-                    .and_then(|(_, b)| b.form().focused_edit());
+                let field = self.shown.as_ref().and_then(|(_, b)| b.form().focused_edit());
                 let clip = form_clipboard(field, &ev);
                 self.box_event(ev, ctx).with_clipboard(clip)
             }
@@ -410,10 +399,7 @@ impl App for NetAgent {
             && win == box_win(*id)
         {
             b.set_caps_lock(repriseapp::caps_lock());
-            let paint = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let paint = Paint { s: 1, ..forms.paint() };
             form::draw(c, &ctx.text, &paint, b.form(), true, forms.fonts.size_px);
         }
     }
@@ -439,11 +425,7 @@ impl repriseapp::Extended for NetAgent {
     }
 
     fn device_prompt(&self, win: WinId) -> bool {
-        self.tagged
-            && self
-                .shown
-                .as_ref()
-                .is_some_and(|(id, _)| win == box_win(*id))
+        self.tagged && self.shown.as_ref().is_some_and(|(id, _)| win == box_win(*id))
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -472,16 +454,10 @@ impl repriseapp::Extended for NetAgent {
 /// A crash leaves no core, which would hold the keys typed into the box. Not `PR_SET_DUMPABLE`:
 /// that hides `/proc/<pid>/exe`, which the compositor reads to know its own programs.
 fn no_core_dumps() {
-    let none = libc::rlimit {
-        rlim_cur: 0,
-        rlim_max: 0,
-    };
+    let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: setrlimit reads the struct it is given and nothing else.
     if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) } != 0 {
-        log::warn!(
-            "cannot turn off core dumps: {}",
-            std::io::Error::last_os_error()
-        );
+        log::warn!("cannot turn off core dumps: {}", std::io::Error::last_os_error());
     }
 }
 
@@ -523,10 +499,7 @@ mod tests {
     fn get_asked(app: &mut NetAgent, id: Id, uuid: &str, at: Instant, asked: Asked) {
         let ask = Ask {
             id,
-            key: Key {
-                path: format!("/c/{id}"),
-                setting: "802-11-wireless-security".into(),
-            },
+            key: Key { path: format!("/c/{id}"), setting: "802-11-wireless-security".into() },
             uuid: uuid.into(),
             network: uuid.into(),
             identity: String::new(),
@@ -573,43 +546,23 @@ mod tests {
     /// The open box's arm, as if it got the keyboard [`form::CONSENT_ARM`] ago.
     fn arm_passed(app: &mut NetAgent, ctx: &mut Ctx) {
         let (_, b) = app.shown.as_mut().unwrap();
-        b.form_mut()
-            .consent_focused(Instant::now() - form::CONSENT_ARM);
+        b.form_mut().consent_focused(Instant::now() - form::CONSENT_ARM);
         deliver(app, ctx, Event::Tick);
     }
 
     fn box_text(app: &NetAgent, id: &str) -> String {
-        app.shown
-            .as_ref()
-            .unwrap()
-            .1
-            .form()
-            .edit_text(id)
-            .to_owned()
+        app.shown.as_ref().unwrap().1.form().edit_text(id).to_owned()
     }
 
     fn status(app: &NetAgent) -> Vec<String> {
-        match app
-            .shown
-            .as_ref()
-            .unwrap()
-            .1
-            .form()
-            .item("status")
-            .map(|i| &i.control)
-        {
+        match app.shown.as_ref().unwrap().1.form().item("status").map(|i| &i.control) {
             Some(form::Control::Lines(l)) => l.clone(),
             _ => panic!("the status is lines"),
         }
     }
 
     fn seen(app: &mut NetAgent) {
-        let facts = Facts {
-            locked: false,
-            active: true,
-            in_front: true,
-            view: None,
-        };
+        let facts = Facts { locked: false, active: true, in_front: true, view: None };
         app.handle(Msg::Facts(Some(facts)));
     }
 
@@ -628,11 +581,7 @@ mod tests {
         typed(&mut app, &mut ctx, "hunter22");
         enter(&mut app, &mut ctx);
         assert_eq!(box_text(&app, "key"), "", "no key lands");
-        assert_eq!(
-            app.shown.as_ref().map(|(id, _)| *id),
-            Some(1),
-            "nor answers"
-        );
+        assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(1), "nor answers");
         let pasted = Event::Pasted("hunter22".into());
         assert!(app.holds_back(box_win(1), &pasted), "nor takes a paste");
         arm_passed(&mut app, &mut ctx);
@@ -651,21 +600,13 @@ mod tests {
         arm_passed(&mut app, &mut ctx);
         deliver(&mut app, &mut ctx, Event::Focus(true));
         typed(&mut app, &mut ctx, "x");
-        assert_eq!(
-            box_text(&app, "key"),
-            "",
-            "focused later, it waits from then"
-        );
+        assert_eq!(box_text(&app, "key"), "", "focused later, it waits from then");
         arm_passed(&mut app, &mut ctx);
         typed(&mut app, &mut ctx, "a");
         deliver(&mut app, &mut ctx, Event::Focus(false));
         deliver(&mut app, &mut ctx, Event::Focus(true));
         typed(&mut app, &mut ctx, "b");
-        assert_eq!(
-            box_text(&app, "key"),
-            "a",
-            "and again after another window had it"
-        );
+        assert_eq!(box_text(&app, "key"), "a", "and again after another window had it");
     }
 
     #[test]
@@ -675,16 +616,9 @@ mod tests {
         arm_passed(&mut app, &mut ctx);
         typed(&mut app, &mut ctx, "ter22");
         enter(&mut app, &mut ctx);
-        assert_eq!(
-            app.shown.as_ref().map(|(id, _)| *id),
-            Some(1),
-            "nothing goes out"
-        );
+        assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(1), "nothing goes out");
         assert_eq!(box_text(&app, "key"), "");
-        assert_eq!(
-            status(&app),
-            [tr!("netagent-retype", what = wifi::what(need::Secret::Psk))]
-        );
+        assert_eq!(status(&app), [tr!("netagent-retype", what = wifi::what(need::Secret::Psk))]);
         typed(&mut app, &mut ctx, "h");
         assert_eq!(
             status(&app),
@@ -709,10 +643,7 @@ mod tests {
             "card" => Asked::Tls(vec![
                 (need::Secret::KeyPassword, None),
                 (
-                    need::Secret::CardPin {
-                        object: need::CardObject::Key,
-                        phase2: false,
-                    },
+                    need::Secret::CardPin { object: need::CardObject::Key, phase2: false },
                     Some("Card".to_owned()),
                 ),
             ]),
@@ -767,10 +698,7 @@ mod tests {
                         c.fill_rect(c.bounds(), forms.colors.button_face);
                         let px = forms.fonts.size_px;
                         form::draw(&mut c, &ctx.text, &forms.paint(), b.form(), true, px);
-                        got.push((
-                            format!("{kind} {state} {look} {s}"),
-                            reprisekit::pins::fnv(&c),
-                        ));
+                        got.push((format!("{kind} {state} {look} {s}"), reprisekit::pins::fnv(&c)));
                     }
                 }
             }
@@ -783,21 +711,14 @@ mod tests {
     fn a_box_that_waited_behind_another_opens_behind_the_focused_window() {
         let (mut ctx, mut app) = (ctx(), NetAgent::default());
         let now = Instant::now();
-        let facts = Facts {
-            locked: false,
-            active: true,
-            in_front: true,
-            view: None,
-        };
+        let facts = Facts { locked: false, active: true, in_front: true, view: None };
         agent::lock(&app.expected).facts = Some(facts);
         app.handle(Msg::Facts(Some(facts)));
         for uuid in ["u-1", "u-2"] {
             agent::lock(&app.expected).expect(uuid, now);
         }
         get(&mut app, 1, "u-1", now);
-        let waited = now
-            .checked_sub(TAG_WITHIN + Duration::from_secs(1))
-            .unwrap();
+        let waited = now.checked_sub(TAG_WITHIN + Duration::from_secs(1)).unwrap();
         get(&mut app, 2, "u-2", waited);
         get(&mut app, 3, "u-3", now);
         app.sync_box(&mut ctx);
@@ -813,10 +734,7 @@ mod tests {
         app.send(replies);
         app.sync_box(&mut ctx);
         assert_eq!(app.shown.as_ref().map(|(id, _)| *id), Some(3));
-        assert!(
-            !app.device_prompt(box_win(3)),
-            "box 3's connection is no longer expected"
-        );
+        assert!(!app.device_prompt(box_win(3)), "box 3's connection is no longer expected");
     }
 
     #[test]
@@ -825,29 +743,16 @@ mod tests {
         ctx.text_size = 200;
         let theme = ctx.icons.theme();
         let icons = [32, 64]
-            .map(|px| {
-                (
-                    "network-wireless".to_owned(),
-                    px,
-                    Some(Canvas::new(px as u32, px as u32)),
-                )
-            })
+            .map(|px| ("network-wireless".to_owned(), px, Some(Canvas::new(px as u32, px as u32))))
             .into();
         ctx.icons.put_icons(&theme, icons);
-        let facts = Facts {
-            locked: false,
-            active: true,
-            in_front: true,
-            view: None,
-        };
+        let facts = Facts { locked: false, active: true, in_front: true, view: None };
         app.handle(Msg::Facts(Some(facts)));
         get(&mut app, 1, "u-1", Instant::now());
         app.sync_box(&mut ctx);
         let (_, b) = app.shown.as_ref().expect("the box opened");
         let width = match b.form().item("icon").map(|i| &i.control) {
-            Some(form::Control::Picture {
-                canvas: Some(c), ..
-            }) => c.width,
+            Some(form::Control::Picture { canvas: Some(c), .. }) => c.width,
             _ => 0,
         };
         assert_eq!(width, 64, "a 32 px icon at 100% text is 64 px at 200%");
@@ -858,18 +763,10 @@ mod tests {
     fn a_tls_box_has_a_key_password_row_and_a_pin_row_per_card() {
         use need::{CardObject, Secret};
         let (mut ctx, mut app) = (ctx(), NetAgent::default());
-        let facts = Facts {
-            locked: false,
-            active: true,
-            in_front: true,
-            view: None,
-        };
+        let facts = Facts { locked: false, active: true, in_front: true, view: None };
         app.handle(Msg::Facts(Some(facts)));
         let pin = |object, card: &str| {
-            let pin = Secret::CardPin {
-                object,
-                phase2: false,
-            };
+            let pin = Secret::CardPin { object, phase2: false };
             (pin, Some(card.to_owned()))
         };
         let asked = Asked::Tls(vec![

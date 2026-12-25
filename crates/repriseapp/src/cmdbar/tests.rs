@@ -27,41 +27,22 @@ fn centre(r: Rect) -> (i32, i32) {
 }
 
 fn press(x: i32, y: i32) -> PointerInput {
-    PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    }
+    PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() }
 }
 
 fn release(x: i32, y: i32) -> PointerInput {
-    PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    }
+    PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() }
 }
 
 fn key(sym: u32) -> KeyInput {
-    KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods::default(),
-        edit: None,
-    }
+    KeyInput { sym, utf8: None, mods: Mods::default(), edit: None }
 }
 
 fn alt(ch: char) -> KeyInput {
     KeyInput {
         sym: ch as u32,
         utf8: Some(ch.to_string()),
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: Some(EditKey::Insert(ch.to_string())),
     }
 }
@@ -89,10 +70,7 @@ fn under_glass_the_menu_bar_shows_while_active_or_kept() {
 fn labels_draw_without_their_access_marks() {
     let b = bar();
     let labels: Vec<&str> = b.bar.left.iter().map(|i| i.label.as_str()).collect();
-    assert_eq!(
-        labels,
-        ["Back", "Refresh", "Open in Explorer", "Clean Up..."]
-    );
+    assert_eq!(labels, ["Back", "Refresh", "Open in Explorer", "Clean Up..."]);
 }
 
 #[test]
@@ -106,11 +84,7 @@ fn a_command_runs_on_its_release_over_it_and_not_off_it() {
     assert_eq!(b.bar.pressed, None);
     b.pointer(&press(x, y), &l);
     let (ox, oy) = centre(l.items[2].main);
-    assert_eq!(
-        b.pointer(&release(ox, oy), &l),
-        Out::Redraw,
-        "let go off it"
-    );
+    assert_eq!(b.pointer(&release(ox, oy), &l), Out::Redraw, "let go off it");
     let (gx, gy) = centre(l.items[0].main);
     assert_eq!(b.pointer(&press(gx, gy), &l), Out::None, "a greyed command");
 }
@@ -126,16 +100,8 @@ fn a_menu_command_and_a_split_drop_ask_for_their_menu_on_the_press() {
     let file = l.items[0].main;
     let (x, y) = centre(file);
     assert_eq!(b.pointer(&press(x, y), &l), Out::Menu(20, file));
-    assert_eq!(
-        b.pointer(&release(x, y), &l),
-        Out::None,
-        "the menu has the release"
-    );
-    assert_eq!(
-        b.bar.pressed,
-        Some(Hit::Item(0)),
-        "held while its menu is open"
-    );
+    assert_eq!(b.pointer(&release(x, y), &l), Out::None, "the menu has the release");
+    assert_eq!(b.bar.pressed, Some(Hit::Item(0)), "held while its menu is open");
     b.menu_closed();
     assert_eq!(b.bar.pressed, None);
     let drop = l.items[1].drop.expect("a split drop");
@@ -145,11 +111,7 @@ fn a_menu_command_and_a_split_drop_ask_for_their_menu_on_the_press() {
     b.menu_closed();
     let (x, y) = centre(l.items[1].main);
     b.pointer(&press(x, y), &l);
-    assert_eq!(
-        b.pointer(&release(x, y), &l),
-        Out::Run(21),
-        "Print's label runs it"
-    );
+    assert_eq!(b.pointer(&release(x, y), &l), Out::Run(21), "Print's label runs it");
     b.take_focus(&l, false);
     assert_eq!(b.key(&key(keysym::DOWN), &l), Some(Out::Menu(20, file)));
 }
@@ -172,11 +134,7 @@ fn the_keyboard_walks_the_live_commands_and_runs_one() {
     let l = laid(&b, 600);
     assert_eq!(b.key(&key(keysym::RIGHT), &l), None, "not focused");
     assert!(b.take_focus(&l, false));
-    assert_eq!(
-        b.bar.focus,
-        Some(Hit::Item(1)),
-        "the greyed Back is no stop"
-    );
+    assert_eq!(b.bar.focus, Some(Hit::Item(1)), "the greyed Back is no stop");
     b.key(&key(keysym::RIGHT), &l);
     b.key(&key(keysym::RIGHT), &l);
     assert_eq!(b.bar.focus, Some(Hit::Item(3)));
@@ -203,18 +161,10 @@ fn commands_past_the_bar_fold_into_more_and_its_menu_runs_them() {
     let more = l.more.expect("»");
     let folded = b.folded(&l);
     assert!(!folded.is_empty());
-    assert_eq!(
-        folded.last().map(|(_, id)| *id),
-        Some(Some(13)),
-        "the last command folds first"
-    );
+    assert_eq!(folded.last().map(|(_, id)| *id), Some(Some(13)), "the last command folds first");
     let (x, y) = centre(more);
     assert_eq!(b.pointer(&press(x, y), &l), Out::More(more));
-    assert_eq!(
-        b.bar.pressed,
-        Some(Hit::More),
-        "held while its menu is open"
-    );
+    assert_eq!(b.bar.pressed, Some(Hit::More), "held while its menu is open");
     b.menu_closed();
     assert_eq!(b.bar.pressed, None);
     let ids: Vec<u32> = (b.bar.left.iter()).map(|i| i.command).collect();
@@ -245,11 +195,7 @@ fn a_closed_menu_leaves_its_button_unlit_until_the_pointer_comes_back() {
     b.menu_closed();
     assert_eq!(b.bar.hot, None, "» is unlit once its menu closes");
     assert_eq!(b.pointer(&PointerInput::Motion { x, y }, &l), Out::Redraw);
-    assert_eq!(
-        b.bar.hot,
-        Some(Hit::More),
-        "the pointer over » lights it again"
-    );
+    assert_eq!(b.bar.hot, Some(Hit::More), "the pointer over » lights it again");
 }
 
 #[test]
@@ -274,15 +220,9 @@ fn alt_and_a_menu_command_s_letter_opens_its_menu() {
         ("&Add".into(), Item::new("", 1)),
     ]);
     let l = laid(&b, 600);
-    assert_eq!(
-        b.access_out(&alt('o'), &l),
-        Some(Out::Menu(0, l.items[0].main))
-    );
+    assert_eq!(b.access_out(&alt('o'), &l), Some(Out::Menu(0, l.items[0].main)));
     assert_eq!(b.access_out(&alt('a'), &l), Some(Out::Run(1)));
-    assert_eq!(
-        b.window_key(&alt('o'), &l),
-        Some(Out::Menu(0, l.items[0].main))
-    );
+    assert_eq!(b.window_key(&alt('o'), &l), Some(Out::Menu(0, l.items[0].main)));
 }
 
 fn labels(rows: Vec<MenuRow<u32>>) -> Vec<String> {
@@ -315,10 +255,5 @@ fn the_more_menu_runs_command_rows_on_and_sets_each_menu_apart() {
         Fold::Menu(entries(&["-", "Zoom In", "Zoom Out"])),
     ];
     let rows = more_menu(parts, entries(&["Exit"]));
-    assert_eq!(
-        labels(rows),
-        [
-            "Open", "-", "Print", "-", "Zoom In", "Zoom Out", "-", "Exit"
-        ]
-    );
+    assert_eq!(labels(rows), ["Open", "-", "Print", "-", "Zoom In", "Zoom Out", "-", "Exit"]);
 }

@@ -15,10 +15,7 @@ impl KeyText {
     /// Like snprintf, `fill` returns the full length, NUL excluded, so a result
     /// that does not fit is None rather than cut mid-character.
     pub fn from_xkb(fill: impl FnOnce(&mut [u8]) -> i32) -> Option<KeyText> {
-        let mut t = KeyText {
-            buf: [0; 64],
-            len: 0,
-        };
+        let mut t = KeyText { buf: [0; 64], len: 0 };
         let len = usize::try_from(fill(&mut t.buf)).ok()?;
         if len == 0 || len >= t.buf.len() || std::str::from_utf8(&t.buf[..len]).is_err() {
             return None;
@@ -110,32 +107,21 @@ pub(crate) mod tests {
     }
 
     fn held(ctrl: bool, shift: bool, logo: bool) -> ModifiersState {
-        ModifiersState {
-            ctrl,
-            shift,
-            logo,
-            ..ModifiersState::default()
-        }
+        ModifiersState { ctrl, shift, logo, ..ModifiersState::default() }
     }
 
     #[test]
     fn ctrl_c_on_the_russian_layout_copies_and_c_types_es() {
         let state = russian();
         let c = Keycode::new(46 + 8);
-        assert_eq!(
-            edit_key(&state, c, &held(true, false, false)),
-            Some(EditKey::Copy)
-        );
+        assert_eq!(edit_key(&state, c, &held(true, false, false)), Some(EditKey::Copy));
         assert_eq!(
             edit_key(&on_layout("ru", 0), c, &held(true, false, false)),
             Some(EditKey::Copy),
             "ru alone"
         );
         let z = Keycode::new(44 + 8);
-        assert_eq!(
-            edit_key(&state, z, &held(true, true, false)),
-            Some(EditKey::Redo)
-        );
+        assert_eq!(edit_key(&state, z, &held(true, true, false)), Some(EditKey::Redo));
         assert_eq!(
             edit_key(&state, c, &held(false, false, false)),
             Some(EditKey::Insert("с".into()))

@@ -160,11 +160,7 @@ impl Harness {
 
     /// As libinput cancels a palm.
     pub fn finger_cancel(&mut self, slot: u32) {
-        let finger = || Finger {
-            slot,
-            x: 0.0,
-            y: 0.0,
-        };
+        let finger = || Finger { slot, x: 0.0, y: 0.0 };
         let s = &mut self.state;
         s.process_input::<Touchscreen>(InputEvent::TouchCancel { event: finger() });
         s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });
@@ -172,11 +168,7 @@ impl Harness {
     }
 
     pub fn finger_up(&mut self, slot: u32) {
-        let finger = || Finger {
-            slot,
-            x: 0.0,
-            y: 0.0,
-        };
+        let finger = || Finger { slot, x: 0.0, y: 0.0 };
         let s = &mut self.state;
         s.process_input::<Touchscreen>(InputEvent::TouchUp { event: finger() });
         s.process_input::<Touchscreen>(InputEvent::TouchFrame { event: finger() });

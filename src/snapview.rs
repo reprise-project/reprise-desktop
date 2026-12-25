@@ -216,12 +216,7 @@ impl State {
         self.scene.set_position(tree, r.x, r.y);
         if let Some(b) = reprisekit::look::widgets::selection_box(&self.config.theme.look) {
             let nodes = selection_box_nodes(&mut self.scene, tree);
-            place_selection_box(
-                &mut self.scene,
-                &nodes,
-                b,
-                Rect::new(0, 0, r.width, r.height),
-            );
+            place_selection_box(&mut self.scene, &nodes, b, Rect::new(0, 0, r.width, r.height));
             return Some(tree);
         }
         let out = self.output_at(r.x as f64 + 0.5, r.y as f64 + 0.5);
@@ -273,10 +268,7 @@ impl State {
         let limits = most.map_or(win.size_limits(), |most| win.limits_within(most));
         let (cw, ch) = crate::snap::commit_size((zw, zh), limits);
         // A larger minimum size sticks out of the zone but stays inside the work area.
-        let size = (
-            target.width + (cw - zw).max(0),
-            target.height + (ch - zh).max(0),
-        );
+        let size = (target.width + (cw - zw).max(0), target.height + (ch - zh).max(0));
         let (x, y) = match room {
             true => crate::window::keep_inside((target.x, target.y), size, work),
             false => (target.x, target.y),
@@ -336,11 +328,7 @@ impl State {
         let Some(win) = self.win(w) else {
             return Edges::NONE;
         };
-        tiled(
-            win.maximized,
-            win.fullscreen,
-            self.wm.snap.tiled_sides(w, &|m| self.tiles_beside(m)),
-        )
+        tiled(win.maximized, win.fullscreen, self.wm.snap.tiled_sides(w, &|m| self.tiles_beside(m)))
     }
 
     /// A group's members share its desktop, so a desktop switch changes nothing here.
@@ -374,9 +362,7 @@ impl State {
 
     /// A keyboard size picks its sides one by one; each brings its followers along.
     pub(crate) fn widen_group_resize(&mut self, w: WindowId, edges: Edges, start: Rect) {
-        let had = (self.wm.snap.resize)
-            .filter(|r| r.0 == w)
-            .map_or(Edges::NONE, |r| r.2);
+        let had = (self.wm.snap.resize).filter(|r| r.0 == w).map_or(Edges::NONE, |r| r.2);
         // Also without a group: [`State::end_group_resize`] sees whether `w` left its zone.
         self.wm.snap.resize = Some((w, start, edges));
         let Some(g) = self.wm.snap.group_of(w) else {
@@ -397,12 +383,7 @@ impl State {
         let mut partners = Vec::new();
         for side in crate::snap::sides(edges).filter(|&s| !had.contains(s)) {
             for (i, edge) in crate::snap::line_followers(start, side, &frames) {
-                partners.push(Partner {
-                    window: others[i].0,
-                    side,
-                    edge,
-                    start: others[i].1,
-                });
+                partners.push(Partner { window: others[i].0, side, edge, start: others[i].1 });
             }
         }
         for p in &partners {
@@ -459,11 +440,7 @@ impl State {
                         win.geom.total.0 - win.geom.client.width,
                         win.geom.total.1 - win.geom.client.height,
                     );
-                    if vertical {
-                        min.0 + pad.0
-                    } else {
-                        min.1 + pad.1
-                    }
+                    if vertical { min.0 + pad.0 } else { min.1 + pad.1 }
                 })
                 .fold(crate::snap::OPEN_ZONE_MIN, i32::max)
         };
@@ -475,11 +452,7 @@ impl State {
                 crate::snap::side_at(*z, side) + floor(members)
             }
         });
-        Some(if far {
-            lines.min()?.max(line)
-        } else {
-            lines.max()?.min(line)
-        })
+        Some(if far { lines.min()?.max(line) } else { lines.max()?.min(line) })
     }
 
     /// Left and top sides are placed once the client's size lands.
@@ -550,13 +523,7 @@ impl State {
     /// Runs after a settled motion of a move.
     pub fn track_snap(&mut self, w: WindowId) {
         let pos = self.pointer_location();
-        let Interaction::Move {
-            mut armed,
-            start,
-            grabbed,
-            ..
-        } = self.interaction
-        else {
+        let Interaction::Move { mut armed, start, grabbed, .. } = self.interaction else {
             return;
         };
         // Over a bar tile nothing drops.
@@ -596,9 +563,8 @@ impl State {
         let live = self.snap_live();
         let live = |m| live.contains(&m);
         let shift = (self.seat.get_keyboard()).is_some_and(|k| k.modifier_state().shift);
-        let outputs: Vec<Rect> = (self.scene.outputs().iter())
-            .map(|o| self.layout_box(Some(o)))
-            .collect();
+        let outputs: Vec<Rect> =
+            (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
         let outer = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, x, y);
         let here = output_key(&out);
         let grabbed = grabbed.filter(|&(k, _)| k == here).map(|(_, t)| t);
@@ -782,9 +748,8 @@ impl State {
         let out = self.output_exactly_at(x, y)?;
         let work = self.usable_area(Some(&out));
         let (x, y) = (x.floor() as i32, y.floor() as i32);
-        let outputs: Vec<Rect> = (self.scene.outputs().iter())
-            .map(|o| self.layout_box(Some(o)))
-            .collect();
+        let outputs: Vec<Rect> =
+            (self.scene.outputs().iter()).map(|o| self.layout_box(Some(o))).collect();
         let outer = crate::snap::outer_sides(self.layout_box(Some(&out)), &outputs, x, y);
         let live = self.snap_live();
         let live = |m| live.contains(&m);
@@ -822,9 +787,9 @@ impl State {
         let work = self.usable_area(Some(out));
         let name = out.name();
         let live = self.snap_live();
-        let Some(zones) = (self.wm.snap).apply(w, &name, layout, explicit, true, work, zone, |m| {
-            live.contains(&m)
-        }) else {
+        let Some(zones) = (self.wm.snap)
+            .apply(w, &name, layout, explicit, true, work, zone, |m| live.contains(&m))
+        else {
             return;
         };
         self.snap_to_zone(w, zones[zone]);
@@ -839,10 +804,7 @@ impl State {
         // One that cannot fill the zone neither joins nor claims it.
         let fills =
             |m: WindowId| self.win(m).is_some_and(|x| x.snappable()) && self.on_current_desktop(m);
-        let fills: Vec<WindowId> = (s.filled.iter())
-            .map(|f| f.1)
-            .filter(|&m| fills(m))
-            .collect();
+        let fills: Vec<WindowId> = (s.filled.iter()).map(|f| f.1).filter(|&m| fills(m)).collect();
         let Some(SuggestionPick { zones, members }) = (self.wm.snap).apply_suggestion(
             w,
             &out.name(),
@@ -867,10 +829,7 @@ impl State {
     /// screen lies on.
     fn free_zones(&self, w: WindowId, zones: &[Rect]) -> Vec<(usize, Rect)> {
         let live = self.snap_live();
-        let free = self
-            .wm
-            .snap
-            .free_zones(w, zones.len(), |m| live.contains(&m));
+        let free = self.wm.snap.free_zones(w, zones.len(), |m| live.contains(&m));
         // Members count by zone: a frame just snapped may not have its size yet.
         let snapped: Vec<Rect> = (self.windows.iter())
             .filter(|x| x.snapped.is_some() && !x.maximized && !x.fullscreen)
@@ -968,11 +927,7 @@ impl State {
         };
         let maximized = win.maximized;
         // Its frame keeps the maximized size until the client commits.
-        let r = if maximized {
-            win.saved.unwrap_or(win.frame_rect())
-        } else {
-            win.frame_rect()
-        };
+        let r = if maximized { win.saved.unwrap_or(win.frame_rect()) } else { win.frame_rect() };
         let grouped = win.snapped.is_some() || self.wm.snap.group_of(w).is_some();
         let cy = r.y + r.height / 2;
         let Some(out) = self.output_for_frame(r) else {
@@ -994,9 +949,7 @@ impl State {
         if side && self.wm.snap.by_corner(&out.name(), &alive) {
             let halves = crate::snap::ActiveLayout::default_for(work).layout;
             self.wm.snap.reactivate(&out.name(), &halves, &alive);
-            let zones = (self.wm.snap)
-                .landing(&out.name(), &halves, true, work, &alive)
-                .1;
+            let zones = (self.wm.snap).landing(&out.name(), &halves, true, work, &alive).1;
             if let Some(i) = crate::snap::edge_zone(work, &zones, dir == Dir::Left, cy) {
                 self.apply_layout(&out, halves, false, w, i);
             }
@@ -1048,9 +1001,7 @@ impl State {
             }
             KeyStep::Unsnap => self.unsnap(w),
             KeyStep::Minimize
-                if self
-                    .win(w)
-                    .is_some_and(|x| crate::snap::down_minimizes(x.snap_traits())) =>
+                if self.win(w).is_some_and(|x| crate::snap::down_minimizes(x.snap_traits())) =>
             {
                 self.set_minimized(w, true)
             }
@@ -1355,10 +1306,7 @@ impl State {
         r: &crate::sessionsnap::Resnap<WindowId>,
     ) {
         let Some(out) = self.output_of_monitor(&r.monitor) else {
-            log::info!(
-                "session: {app} {w:?} not snapped back, monitor {} is gone",
-                r.monitor.0
-            );
+            log::info!("session: {app} {w:?} not snapped back, monitor {} is gone", r.monitor.0);
             return;
         };
         if !self.win(w).is_some_and(Window::snappable) {

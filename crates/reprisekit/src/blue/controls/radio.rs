@@ -85,10 +85,7 @@ impl Frame {
     fn paint(&self, x: f64, y: f64, d: i32) -> Px {
         let k = f64::from(d);
         // Rings keep their width as the disc grows past 13 px; the dot grows with it.
-        let (grow, g) = (
-            f64::from(self.side - SIZE) / 2.0,
-            f64::from(self.side) / f64::from(SIZE),
-        );
+        let (grow, g) = (f64::from(self.side - SIZE) / 2.0, f64::from(self.side) / f64::from(SIZE));
         let r = R + grow;
         let disc = |rad: f64| ellipse(x, y, r * k, r * k, rad * k, rad * k);
         let (outer, inner) = (disc(r), disc(self.well_r + grow));
@@ -99,11 +96,7 @@ impl Frame {
                 let shade = well.diagonal(cx, cy, self.side);
                 if self.hot {
                     let core = disc(HOT_CORE_R + grow);
-                    shares(&[
-                        (self.rim, outer - inner),
-                        (shade, inner - core),
-                        (well.mid, core),
-                    ])
+                    shares(&[(self.rim, outer - inner), (shade, inner - core), (well.mid, core)])
                 } else {
                     shares(&[(self.rim, outer - inner), (shade, inner)])
                 }
@@ -112,11 +105,7 @@ impl Frame {
         let Some((ink, shaded)) = self.dot else {
             return base;
         };
-        let ink = if shaded {
-            dot_shade(ink, cx, cy, self.side, g)
-        } else {
-            ink
-        };
+        let ink = if shaded { dot_shade(ink, cx, cy, self.side, g) } else { ink };
         over(scale(ink, disc(DOT_R * g)), base)
     }
 }
@@ -130,12 +119,7 @@ fn dot_shade(ink: Px, cx: f64, cy: f64, side: i32, g: f64) -> Px {
     let t = (cx - light).hypot(cy - light) / (r + at * std::f64::consts::SQRT_2);
     let white = solid(Color::rgb(0xFF, 0xFF, 0xFF));
     let black = solid(Color::rgb(0, 0, 0));
-    Stops(&[
-        (0.0, mix(ink, white, DOT_LIGHT)),
-        (0.5, ink),
-        (1.0, mix(ink, black, DOT_SHADE)),
-    ])
-    .at(t)
+    Stops(&[(0.0, mix(ink, white, DOT_LIGHT)), (0.5, ink), (1.0, mix(ink, black, DOT_SHADE))]).at(t)
 }
 
 fn face(f: &RadioFaces, check: Check, state: State) -> &Face {
@@ -272,10 +256,7 @@ mod tests {
             let lit = frame_px(&img, Check::Checked, State::Normal, 5, 5);
             let shaded = frame_px(&img, Check::Checked, State::Normal, 7, 7);
             let sum = |p: u32| straight(p).iter().sum::<u32>();
-            assert!(
-                sum(lit) > sum(shaded),
-                "{v:?}: the dot is lit at its upper left"
-            );
+            assert!(sum(lit) > sum(shaded), "{v:?}: the dot is lit at its upper left");
         }
     }
 

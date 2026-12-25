@@ -68,11 +68,7 @@ impl Default for Zoom {
 }
 
 impl Zoom {
-    pub const OFF: Zoom = Zoom {
-        halves: MIN_HALVES,
-        x: 0.0,
-        y: 0.0,
-    };
+    pub const OFF: Zoom = Zoom { halves: MIN_HALVES, x: 0.0, y: 0.0 };
 
     pub fn level(&self) -> f64 {
         f64::from(self.halves) / 2.0
@@ -106,12 +102,7 @@ impl Zoom {
         let s = self.on_screen(p);
         let s = (s.0.clamp(0.0, size.0), s.1.clamp(0.0, size.1));
         let level = f64::from(halves) / 2.0;
-        Zoom {
-            halves,
-            x: p.0 - s.0 / level,
-            y: p.1 - s.1 / level,
-        }
-        .clamped(size)
+        Zoom { halves, x: p.0 - s.0 / level, y: p.1 - s.1 / level }.clamped(size)
     }
 
     /// Push panning: just far enough to hold `p`. The view's last screen pixel is the far edge, so
@@ -128,12 +119,7 @@ impl Zoom {
                 v
             }
         };
-        Zoom {
-            halves: self.halves,
-            x: pan(self.x, p.0, w),
-            y: pan(self.y, p.1, h),
-        }
-        .clamped(size)
+        Zoom { halves: self.halves, x: pan(self.x, p.0, w), y: pan(self.y, p.1, h) }.clamped(size)
     }
 
     /// Just far enough to hold `r` an eighth of the view in from the edges. Along an axis where `r`
@@ -156,12 +142,8 @@ impl Zoom {
                 a
             }
         };
-        Zoom {
-            halves: self.halves,
-            x: axis(self.x, w, r.0, r.2),
-            y: axis(self.y, h, r.1, r.3),
-        }
-        .clamped(size)
+        Zoom { halves: self.halves, x: axis(self.x, w, r.0, r.2), y: axis(self.y, h, r.1, r.3) }
+            .clamped(size)
     }
 
     fn clamped(self, size: (f64, f64)) -> Zoom {
@@ -176,10 +158,7 @@ impl Zoom {
     /// In a texture of the output at `scale`.
     fn source(&self, size: (f64, f64), scale: f64) -> Rectangle<f64, Logical> {
         let (w, h) = self.view_size(size);
-        Rectangle::new(
-            (self.x * scale, self.y * scale).into(),
-            (w * scale, h * scale).into(),
-        )
+        Rectangle::new((self.x * scale, self.y * scale).into(), (w * scale, h * scale).into())
     }
 }
 
@@ -200,10 +179,7 @@ impl Pan {
         let t = gone.as_secs_f64() / takes.as_secs_f64();
         let e = 1.0 - (1.0 - t).powi(3);
         let mix = |a: f64, b: f64| a + (b - a) * e;
-        (
-            (mix(self.from.0, self.to.0), mix(self.from.1, self.to.1)),
-            false,
-        )
+        ((mix(self.from.0, self.to.0), mix(self.from.1, self.to.1)), false)
     }
 }
 
@@ -218,12 +194,7 @@ struct Track {
 
 impl Track {
     fn new(now: Instant) -> Track {
-        Track {
-            pointer: None,
-            focus: None,
-            pan: None,
-            since: now,
-        }
+        Track { pointer: None, focus: None, pan: None, since: now }
     }
 }
 
@@ -254,11 +225,7 @@ fn track(
         let (x, y) = t.pan.map_or((zoom.x, zoom.y), |p| p.to);
         let want = Zoom { x, y, ..zoom }.hold(f, size);
         if (want.x, want.y) != (x, y) {
-            t.pan = Some(Pan {
-                from: (zoom.x, zoom.y),
-                to: (want.x, want.y),
-                started: now,
-            });
+            t.pan = Some(Pan { from: (zoom.x, zoom.y), to: (want.x, want.y), started: now });
         }
     }
     if let Some(p) = t.pan {
@@ -305,10 +272,7 @@ struct Frame {
 
 impl Magnifier {
     fn zoom_of(&self, output: &Output) -> Zoom {
-        self.outputs
-            .iter()
-            .find(|z| z.output == *output)
-            .map_or(Zoom::OFF, |z| z.zoom)
+        self.outputs.iter().find(|z| z.output == *output).map_or(Zoom::OFF, |z| z.zoom)
     }
 
     pub fn zooms(&self, output: &Output) -> bool {
@@ -320,9 +284,7 @@ impl Magnifier {
     }
 
     pub fn panning(&self, output: &Output) -> bool {
-        self.outputs
-            .iter()
-            .any(|z| z.output == *output && z.track.pan.is_some())
+        self.outputs.iter().any(|z| z.output == *output && z.track.pan.is_some())
     }
 
     pub fn retain(&mut self, outputs: &[Output]) {
@@ -361,12 +323,7 @@ impl State {
             return self.zoom(ZoomStep::Toggle);
         }
         let mut zoomed = Vec::new();
-        for z in self
-            .magnifier
-            .outputs
-            .iter_mut()
-            .filter(|z| z.zoom.active())
-        {
+        for z in self.magnifier.outputs.iter_mut().filter(|z| z.zoom.active()) {
             z.zoom = Zoom::OFF;
             z.track.pan = None;
             zoomed.push(z.output.clone());
@@ -395,10 +352,7 @@ impl State {
         };
         let m = &mut self.magnifier;
         m.retain(self.scene.outputs());
-        let p = (
-            pointer.x - f64::from(geo.loc.x),
-            pointer.y - f64::from(geo.loc.y),
-        );
+        let p = (pointer.x - f64::from(geo.loc.x), pointer.y - f64::from(geo.loc.y));
         let old = m.zoom_of(&output);
         let zoom = old.step(step, p, size);
         if zoom == old {
@@ -549,17 +503,8 @@ pub fn output_elements(
     });
     let pan = if magnifier.still { Duration::ZERO } else { PAN };
     let z = &mut magnifier.outputs[i];
-    let Parts {
-        scene,
-        cursor,
-        cursors,
-        pointer,
-        scanout,
-    } = parts;
-    let p = (
-        pointer.x - f64::from(geo.loc.x),
-        pointer.y - f64::from(geo.loc.y),
-    );
+    let Parts { scene, cursor, cursors, pointer, scanout } = parts;
+    let p = (pointer.x - f64::from(geo.loc.x), pointer.y - f64::from(geo.loc.y));
     let on_output = geo.to_f64().contains(pointer);
     if zoomed {
         let seen = on_output.then_some(p);
@@ -593,13 +538,7 @@ pub fn output_elements(
             Err(e) => {
                 log::warn!("magnifier: {e}");
                 z.zoom = Zoom::OFF;
-                let parts = Parts {
-                    scene,
-                    cursor,
-                    cursors,
-                    pointer,
-                    scanout,
-                };
+                let parts = Parts { scene, cursor, cursors, pointer, scanout };
                 return crate::render::output_elements(
                     renderer,
                     parts,
@@ -613,13 +552,7 @@ pub fn output_elements(
     let frame = z.frame.insert(frame);
     let unzoomed = crate::render::output_elements(
         renderer,
-        Parts {
-            scene,
-            cursor,
-            cursors,
-            pointer,
-            scanout: false,
-        },
+        Parts { scene, cursor, cursors, pointer, scanout: false },
         output,
         (0, 0).into(),
         false,
@@ -631,9 +564,7 @@ pub fn output_elements(
     drop(unzoomed);
     if frame.shown != Some(z.zoom) {
         frame.shown = Some(z.zoom);
-        frame
-            .damage
-            .add([Rectangle::from_size((px.w, px.h).into())]);
+        frame.damage.add([Rectangle::from_size((px.w, px.h).into())]);
     }
     if frame.filter != filter {
         // A new element is drawn whole.
@@ -645,13 +576,7 @@ pub fn output_elements(
         let at = Point::from(z.zoom.on_screen(p));
         out.extend(crate::render::pointer_elements(
             renderer,
-            Parts {
-                scene,
-                cursor,
-                cursors,
-                pointer,
-                scanout: false,
-            },
+            Parts { scene, cursor, cursors, pointer, scanout: false },
             output,
             at,
         ));
@@ -747,15 +672,9 @@ mod tests {
     #[test]
     fn stepping_keeps_the_pointers_point_on_the_same_screen_spot() {
         let p = (600.0, 300.0);
-        let z = Zoom::OFF
-            .step(ZoomStep::In, p, SIZE)
-            .step(ZoomStep::In, p, SIZE);
+        let z = Zoom::OFF.step(ZoomStep::In, p, SIZE).step(ZoomStep::In, p, SIZE);
         assert_eq!(z.level(), 2.0);
-        assert_eq!(
-            z.on_screen(p),
-            p,
-            "at 2x the pointer's point stays at 600,300"
-        );
+        assert_eq!(z.on_screen(p), p, "at 2x the pointer's point stays at 600,300");
         assert_eq!((z.x, z.y), (300.0, 150.0));
     }
 
@@ -770,11 +689,7 @@ mod tests {
     #[test]
     fn the_view_stays_put_while_the_pointer_is_inside_it() {
         let z = at(4, 400.0, 200.0);
-        assert_eq!(
-            z.follow((900.0, 500.0), SIZE),
-            z,
-            "the 960x540 view holds 900,500"
-        );
+        assert_eq!(z.follow((900.0, 500.0), SIZE), z, "the 960x540 view holds 900,500");
     }
 
     #[test]
@@ -816,11 +731,7 @@ mod tests {
         let z = at(8, 400.0, 200.0);
         assert_eq!(z.hold((600.0, 300.0, 2.0, 16.0), SIZE), z, "inside: no pan");
         let right = z.hold((900.0, 300.0, 2.0, 16.0), SIZE);
-        assert_eq!(
-            (right.x, right.y),
-            (482.0, 200.0),
-            "the caret 60 in from the right"
-        );
+        assert_eq!((right.x, right.y), (482.0, 200.0), "the caret 60 in from the right");
         let below = z.hold((600.0, 500.0, 2.0, 16.0), SIZE);
         assert_eq!((below.x, below.y), (400.0, 279.75));
         let left = z.hold((100.0, 300.0, 2.0, 16.0), SIZE);
@@ -836,21 +747,13 @@ mod tests {
         let to = z.hold(window, SIZE);
         assert_eq!((to.x, to.y), (1000.0, 600.0), "its top-left corner");
         let inside = at(8, 1200.0, 700.0);
-        assert_eq!(
-            inside.hold(window, SIZE),
-            inside,
-            "already showing part of it"
-        );
+        assert_eq!(inside.hold(window, SIZE), inside, "already showing part of it");
     }
 
     #[test]
     fn a_pan_eases_out_and_arrives() {
         let t0 = Instant::now();
-        let pan = Pan {
-            from: (0.0, 0.0),
-            to: (100.0, 50.0),
-            started: t0,
-        };
+        let pan = Pan { from: (0.0, 0.0), to: (100.0, 50.0), started: t0 };
         assert_eq!(pan.at(t0, PAN), ((0.0, 0.0), false));
         let ((x, _), done) = pan.at(t0 + PAN / 2, PAN);
         assert!(!done && x > 50.0, "past halfway at half time: {x}");
@@ -863,24 +766,8 @@ mod tests {
         let mut t = Track::new(t0);
         let ptr = Some((500.0, 300.0));
         let caret = |x| Some((x, 300.0, 2.0, 16.0));
-        let z = track(
-            at(8, 400.0, 200.0),
-            &mut t,
-            ptr,
-            caret(600.0),
-            SIZE,
-            t0,
-            Duration::ZERO,
-        );
-        let z = track(
-            z,
-            &mut t,
-            ptr,
-            caret(950.0),
-            SIZE,
-            t0 + SETTLE,
-            Duration::ZERO,
-        );
+        let z = track(at(8, 400.0, 200.0), &mut t, ptr, caret(600.0), SIZE, t0, Duration::ZERO);
+        let z = track(z, &mut t, ptr, caret(950.0), SIZE, t0 + SETTLE, Duration::ZERO);
         assert_eq!(z.x, 532.0, "the caret 60 in from the right edge at once");
         assert!(t.pan.is_none(), "no pan left running");
     }
@@ -891,27 +778,11 @@ mod tests {
         let mut t = Track::new(t0);
         let ptr = Some((500.0, 300.0));
         let caret = |x| Some((x, 300.0, 2.0, 16.0));
-        let z = track(
-            at(8, 400.0, 200.0),
-            &mut t,
-            ptr,
-            caret(600.0),
-            SIZE,
-            t0,
-            PAN,
-        );
+        let z = track(at(8, 400.0, 200.0), &mut t, ptr, caret(600.0), SIZE, t0, PAN);
         let t1 = t0 + SETTLE;
         let z = track(z, &mut t, ptr, caret(950.0), SIZE, t1, PAN);
         assert!(t.pan.is_some());
-        let z = track(
-            z,
-            &mut t,
-            ptr,
-            caret(950.0),
-            SIZE,
-            t1 + PAN / 4,
-            Duration::ZERO,
-        );
+        let z = track(z, &mut t, ptr, caret(950.0), SIZE, t1 + PAN / 4, Duration::ZERO);
         assert_eq!(z.x, 532.0, "the view is where the pan was going");
         assert!(t.pan.is_none(), "no pan left running");
     }
@@ -936,15 +807,7 @@ mod tests {
         assert!(t.pan.is_none());
         z = track(z, &mut t, ptr, caret(950.0), SIZE, t1 + PAN * 2, PAN);
         assert_eq!(z.x, 532.0);
-        z = track(
-            z,
-            &mut t,
-            Some((520.0, 300.0)),
-            caret(100.0),
-            SIZE,
-            t1 + PAN * 3,
-            PAN,
-        );
+        z = track(z, &mut t, Some((520.0, 300.0)), caret(100.0), SIZE, t1 + PAN * 3, PAN);
         assert!(t.pan.is_none(), "the pointer wins");
         assert_eq!(z.x, 520.0, "pushed by the pointer, not panned to the caret");
     }
@@ -955,15 +818,7 @@ mod tests {
         let mut t = Track::new(t0);
         let ptr = Some((500.0, 300.0));
         let caret = |x| Some((x, 300.0, 2.0, 16.0));
-        let mut z = track(
-            at(8, 400.0, 200.0),
-            &mut t,
-            ptr,
-            caret(600.0),
-            SIZE,
-            t0,
-            PAN,
-        );
+        let mut z = track(at(8, 400.0, 200.0), &mut t, ptr, caret(600.0), SIZE, t0, PAN);
         let t1 = t0 + SETTLE;
         z = track(z, &mut t, ptr, caret(950.0), SIZE, t1, PAN);
         let first = t.pan.unwrap();
@@ -974,11 +829,7 @@ mod tests {
         track(z, &mut t, ptr, caret(1100.0), SIZE, t1 + PAN / 2, PAN);
         let next = t.pan.unwrap();
         assert_eq!(next.to.0, 682.0);
-        assert!(
-            next.from.0 > 400.0 && next.from.0 < 532.0,
-            "{:?}",
-            next.from
-        );
+        assert!(next.from.0 > 400.0 && next.from.0 < 532.0, "{:?}", next.from);
     }
 
     #[test]
@@ -1033,9 +884,7 @@ mod tests {
         let red = [1.0, 0.0, 0.0, 1.0];
         let blue = [0.0, 0.0, 1.0, 1.0];
         let mut picture = Target::new(&mut r, (8, 4).into(), 1.0).unwrap();
-        picture
-            .render(&mut r, &[solid((0, 0), red), solid((4, 0), blue)])
-            .unwrap();
+        picture.render(&mut r, &[solid((0, 0), red), solid((4, 0), blue)]).unwrap();
         // At 2x the screen shows half the picture's width. The one column next to the far edge of
         // the view blends with the other half.
         let mut damage = DamageBag::new(DAMAGE_KEPT);
@@ -1076,11 +925,8 @@ mod tests {
             [0.5, 0.5, 0.5, 1.0],
         ];
         let mut picture = Target::new(&mut r, (16, 4).into(), 1.0).unwrap();
-        let tiles: Vec<_> = colours
-            .iter()
-            .enumerate()
-            .map(|(i, c)| solid((4 * i as i32, 0), *c))
-            .collect();
+        let tiles: Vec<_> =
+            colours.iter().enumerate().map(|(i, c)| solid((4 * i as i32, 0), *c)).collect();
         picture.render(&mut r, &tiles).unwrap();
         let plain = picture.read(&mut r).unwrap();
         let fx = reprisefx::ColorFx::new(&mut r).unwrap();
@@ -1103,15 +949,9 @@ mod tests {
             for (i, (&g, &p)) in got.pixels.iter().zip(&plain.pixels).enumerate() {
                 let want = m.apply_argb(p);
                 let ch = |v: u32, s: u32| ((v >> s) & 0xff) as i32;
-                let off = [24, 16, 8, 0]
-                    .iter()
-                    .map(|&s| (ch(g, s) - ch(want, s)).abs())
-                    .max()
-                    .unwrap();
-                assert!(
-                    off <= 1,
-                    "{f:?} pixel {i}: {g:08x}, the matrix gives {want:08x}"
-                );
+                let off =
+                    [24, 16, 8, 0].iter().map(|&s| (ch(g, s) - ch(want, s)).abs()).max().unwrap();
+                assert!(off <= 1, "{f:?} pixel {i}: {g:08x}, the matrix gives {want:08x}");
             }
         }
     }

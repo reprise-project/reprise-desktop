@@ -50,10 +50,7 @@ impl TextFont {
     }
 
     fn metrics(&self, face: &TextRenderer) -> Metrics {
-        Metrics {
-            bold: self.bold,
-            ..Metrics::for_font(face, self.px())
-        }
+        Metrics { bold: self.bold, ..Metrics::for_font(face, self.px()) }
     }
 }
 
@@ -150,55 +147,22 @@ impl Laid {
                 let rows = printpage::text_pages(face, &font.metrics(face), &lines, w, h);
                 (Doc::Text { font, lines }, rows)
             }
-            Doc::Picture {
-                picture,
-                turns,
-                dpi,
-                jpeg,
-            } => {
+            Doc::Picture { picture, turns, dpi, jpeg } => {
                 picture_size = (picture.width, picture.height);
                 picture_at = picture_place(&setup, picture_size, turns, dpi);
                 let picture = shrunk(picture, turns, picture_at);
-                (
-                    Doc::Picture {
-                        picture,
-                        turns,
-                        dpi,
-                        jpeg,
-                    },
-                    vec![Vec::new()],
-                )
+                (Doc::Picture { picture, turns, dpi, jpeg }, vec![Vec::new()])
             }
-            Doc::Pages {
-                sizes,
-                draw,
-                copy,
-                protected,
-            } => {
+            Doc::Pages { sizes, draw, copy, protected } => {
                 let rows = vec![Vec::new(); sizes.len()];
-                (
-                    Doc::Pages {
-                        sizes,
-                        draw,
-                        copy,
-                        protected,
-                    },
-                    rows,
-                )
+                (Doc::Pages { sizes, draw, copy, protected }, rows)
             }
             Doc::Files(files) => {
                 let rows = vec![Vec::new(); files.len()];
                 (Doc::Files(files), rows)
             }
         };
-        Laid {
-            doc,
-            setup,
-            title: title.into(),
-            rows,
-            picture_at,
-            picture_size,
-        }
+        Laid { doc, setup, title: title.into(), rows, picture_at, picture_size }
     }
 
     pub fn pages(&self) -> u32 {
@@ -207,13 +171,7 @@ impl Laid {
 
     /// A PDF of it loses the password.
     pub fn protected(&self) -> bool {
-        matches!(
-            self.doc,
-            Doc::Pages {
-                protected: true,
-                ..
-            }
-        )
+        matches!(self.doc, Doc::Pages { protected: true, .. })
     }
 
     pub fn setup(&self) -> &PageSetup {
@@ -223,10 +181,7 @@ impl Laid {
     /// Empty for any document but a [`Doc::Pages`]. Stops when an ask of [`COPY_BATCH`] pages
     /// copies nothing or `pdf` fails.
     pub fn copy<W: Write>(&self, range: Range, pdf: &mut pdf::Writer<W>) -> Copies {
-        let Doc::Pages {
-            copy: Some(copy), ..
-        } = &self.doc
-        else {
+        let Doc::Pages { copy: Some(copy), .. } = &self.doc else {
             return Copies::new();
         };
         let pages = range.of(self.pages());
@@ -262,10 +217,7 @@ impl Laid {
                     let (at, turns) = sheet_place(&self.setup, size);
                     let at = [at.x, at.y, at.width, at.height].map(points);
                     let content = pdf::Content::Form { form, at, turns };
-                    if out(pdf::Page {
-                        size: paper(&self.setup),
-                        content,
-                    }) {
+                    if out(pdf::Page { size: paper(&self.setup), content }) {
                         continue;
                     }
                 }
@@ -273,10 +225,7 @@ impl Laid {
                     out(page(&self.setup, &raw.0, at));
                 }
             }
-            return Missed {
-                blank,
-                ..Missed::default()
-            };
+            return Missed { blank, ..Missed::default() };
         }
         if let Doc::Files(files) = &self.doc {
             let (mut left_out, mut handed) = (Vec::new(), false);
@@ -292,17 +241,9 @@ impl Laid {
                     None => left_out.push(file_name(path)),
                 }
             }
-            return Missed {
-                blank: Vec::new(),
-                left_out,
-                nothing: !handed,
-            };
+            return Missed { blank: Vec::new(), left_out, nothing: !handed };
         }
-        if let Doc::Picture {
-            jpeg: Some(file),
-            turns,
-            ..
-        } = &self.doc
+        if let Doc::Picture { jpeg: Some(file), turns, .. } = &self.doc
             && let Some(jpeg) = file.read(self.picture_size)
         {
             let at = self.picture_at;
@@ -320,10 +261,7 @@ impl Laid {
             let blank = self.draw_while(range, &go, |_, c, at| {
                 out(page(&self.setup, c, at));
             });
-            return Missed {
-                blank,
-                ..Missed::default()
-            };
+            return Missed { blank, ..Missed::default() };
         };
         let face = font.load();
         let face = face_of(&face, font);
@@ -417,9 +355,7 @@ impl Laid {
         let (w, h) = body_px(&self.setup);
         let long = w.max(h).max(1) as u32;
         let budget = Budget::viewer();
-        let decoded = Decoders::default_set()
-            .decode(bytes, (long, long), budget)
-            .ok()?;
+        let decoded = Decoders::default_set().decode(bytes, (long, long), budget).ok()?;
         let size = (decoded.canvas.width, decoded.canvas.height);
         let (sheet, at) = file_sheet(&self.setup, size);
         let picture = shrunk(Arc::new(decoded.canvas), 0, at);
@@ -474,12 +410,7 @@ impl Laid {
             let size = body_px(s);
             return Some((printpage::row_runs(m, lines, rows, 0, size.0), size, b));
         }
-        let stamp = Stamp {
-            file: &self.title,
-            page: i + 1,
-            date,
-            time,
-        };
+        let stamp = Stamp { file: &self.title, page: i + 1, date, time };
         let (header, footer) = (band(&s.header, &stamp), band(&s.footer, &stamp));
         let frame = frame_px(s);
         let runs = printpage::framed_runs(face, m, lines, rows, frame, &header, &footer);
@@ -515,12 +446,7 @@ fn outlines(
             });
         }
         out.push(pdf::TextRun {
-            clip: [
-                x0 + pt(clip.x),
-                y0 + pt(clip.y),
-                pt(clip.width),
-                pt(clip.height),
-            ],
+            clip: [x0 + pt(clip.x), y0 + pt(clip.y), pt(clip.width), pt(clip.height)],
             baseline: y0 + pt(run.baseline),
             size: f64::from(run.em_px) * 72.0 / f64::from(DPI),
             slant: f64::from(run.slant),
@@ -549,12 +475,7 @@ fn frame_px(s: &PageSetup) -> Frame {
     let (width, body_h) = body_px(s);
     let height = pagesetup::px(s.size().1, DPI);
     let top = pagesetup::px(s.body().y, DPI);
-    Frame {
-        width,
-        height,
-        top,
-        bottom: height - top - body_h,
-    }
+    Frame { width, height, top, bottom: height - top - body_h }
 }
 
 /// For `&d` and `&t`, in the user's LC_TIME locale.
@@ -563,10 +484,7 @@ fn now_stamp() -> (String, String) {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     let tm = reprisefs::locale::localtime(now);
-    (
-        reprisefs::locale::short_date(&tm),
-        reprisefs::locale::short_time(&tm),
-    )
+    (reprisefs::locale::short_date(&tm), reprisefs::locale::short_time(&tm))
 }
 
 /// The px of a picture in `at` (hundredths of a millimetre) at [`DPI`], never more than its own.
@@ -604,10 +522,7 @@ fn sheet_place(s: &PageSetup, (w, h): (f32, f32)) -> (Rect, u8) {
 
 /// A sheet turned to the picture's shape, and where the picture goes, filling the margins.
 fn file_sheet(s: &PageSetup, size: (u32, u32)) -> (PageSetup, Rect) {
-    let mut sheet = PageSetup {
-        scaling: pagesetup::Scaling::Fit,
-        ..s.clone()
-    };
+    let mut sheet = PageSetup { scaling: pagesetup::Scaling::Fit, ..s.clone() };
     if size.0 != size.1 {
         sheet.landscape = size.0 > size.1;
     }
@@ -616,10 +531,7 @@ fn file_sheet(s: &PageSetup, size: (u32, u32)) -> (PageSetup, Rect) {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy()
-        .into_owned()
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
 }
 
 /// A white pixel, a page that printed blank.

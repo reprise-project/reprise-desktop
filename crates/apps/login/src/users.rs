@@ -16,12 +16,7 @@ pub fn screen_entries(listed: Vec<PasswdEntry>, pictures: &Path) -> Vec<UserEntr
         .map(|e| {
             let picture =
                 Some(pictures.join(&e.name)).filter(|p| !e.name.contains('/') && p.is_file());
-            UserEntry {
-                real_name: real_name(&e),
-                name: e.name,
-                picture,
-                note: None,
-            }
+            UserEntry { real_name: real_name(&e), name: e.name, picture, note: None }
         })
         .collect();
     entries.sort_by_cached_key(|u| (u.real_name.to_lowercase(), u.name.clone()));
@@ -150,13 +145,7 @@ mod tests {
 
     #[test]
     fn only_an_account_both_locked_and_expired_is_switched_off() {
-        let entry = |locked, expires| {
-            Ok(Some(Shadow {
-                locked,
-                password: true,
-                expires,
-            }))
-        };
+        let entry = |locked, expires| Ok(Some(Shadow { locked, password: true, expires }));
         assert!(switched_off(entry(true, Some(1)), 20000));
         for listed in [
             entry(true, None),
@@ -216,10 +205,7 @@ mod tests {
 
     #[test]
     fn real_name_takes_the_first_gecos_field() {
-        assert_eq!(
-            real_name(&entry("anna", 1000, "Anna Berg,Room 4,555-1234", "")),
-            "Anna Berg"
-        );
+        assert_eq!(real_name(&entry("anna", 1000, "Anna Berg,Room 4,555-1234", "")), "Anna Berg");
         assert_eq!(real_name(&entry("anna", 1000, "", "")), "anna");
         assert_eq!(real_name(&entry("anna", 1000, ",,,", "")), "anna");
     }
@@ -244,10 +230,8 @@ mod tests {
             entry("user", 1003, "alice", "/bin/bash"),
             entry("zed", 1004, "Bob Parent", "/bin/bash"),
         ];
-        let names: Vec<_> = screen_entries(listed, dir.path())
-            .into_iter()
-            .map(|u| u.name)
-            .collect();
+        let names: Vec<_> =
+            screen_entries(listed, dir.path()).into_iter().map(|u| u.name).collect();
         assert_eq!(names, ["user", "e3b", "zed", "e3a", "rpb"]);
     }
 
@@ -264,9 +248,6 @@ mod tests {
             Some((0, true)),
             "a missing group does not hide the other"
         );
-        assert_eq!(
-            member_of_any("no-such-user-for-reprise", &root).unwrap(),
-            None
-        );
+        assert_eq!(member_of_any("no-such-user-for-reprise", &root).unwrap(), None);
     }
 }

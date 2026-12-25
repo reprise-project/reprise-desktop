@@ -165,9 +165,7 @@ impl<R: Renderer, D> Scene<R, D> {
             }
             let (pos, _) = self.coords(id).filter(|(_, visible)| *visible)?;
             let extents = tree_box(&s.surface, pos);
-            (!extents.is_empty())
-                .then(|| self.primary_in(id, extents, &self.covered()))
-                .flatten()
+            (!extents.is_empty()).then(|| self.primary_in(id, extents, &self.covered())).flatten()
         })
     }
 
@@ -191,9 +189,7 @@ impl<R: Renderer, D> Scene<R, D> {
             let Some((pos, visible)) = self.coords(id) else {
                 continue;
             };
-            let extents = visible
-                .then(|| tree_box(&s.surface, pos))
-                .filter(|e| !e.is_empty());
+            let extents = visible.then(|| tree_box(&s.surface, pos)).filter(|e| !e.is_empty());
             let overlap = area.zip(extents).and_then(|(a, e)| a.intersection(e));
             if overlap.is_none() && !s.entered.iter().any(|w| w == output) {
                 continue;
@@ -210,10 +206,7 @@ impl<R: Renderer, D> Scene<R, D> {
                 scale: extents.and_then(|e| self.scale_in(e)),
             });
         }
-        SurfacePass {
-            output: output.clone(),
-            surfaces,
-        }
+        SurfacePass { output: output.clone(), surfaces }
     }
 
     pub fn update_surfaces(&mut self, pass: &SurfacePass, states: &RenderElementStates) {

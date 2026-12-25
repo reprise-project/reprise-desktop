@@ -29,11 +29,7 @@ pub fn draw(
     let whole = Rect::new(0, 0, layout.width, layout.height);
     style.draw(canvas, whole, Part::SnapFrame, State::Normal, s);
     let caption = title_ink(style);
-    let ink = Ink {
-        frame: caption,
-        screen: Some(hilight),
-        mark: MARK,
-    };
+    let ink = Ink { frame: caption, screen: Some(hilight), mark: MARK };
     for (i, choice) in Projection::ALL.into_iter().enumerate() {
         let tile = layout.tiles[i];
         if i == lit {
@@ -57,9 +53,7 @@ pub fn draw(
         let baseline = text.baseline(band, bold, size_px).unwrap_or(band.bottom());
         let clip = t.bounds();
         let label = choice.label();
-        draw_title(
-            &mut t, style, caption, text, size_px, band, baseline, clip, &label, s,
-        );
+        draw_title(&mut t, style, caption, text, size_px, band, baseline, clip, &label, s);
         let alpha = if enabled[i] { 255 } else { GREYED };
         canvas.blit_over_faded(tile.x, tile.y, &t, alpha, 255);
     }

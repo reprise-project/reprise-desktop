@@ -3,12 +3,7 @@ use super::*;
 const GREEN: u32 = 0xff20_a040;
 
 fn thumb(width: u32, height: u32, dims: Option<(u32, u32)>) -> thumbpipe::Thumb {
-    thumbpipe::Thumb {
-        width,
-        height,
-        pixels: vec![GREEN; (width * height) as usize],
-        dims,
-    }
+    thumbpipe::Thumb { width, height, pixels: vec![GREEN; (width * height) as usize], dims }
 }
 
 /// The rows and columns of `c` showing the picture, as (x, y, w, h).
@@ -18,12 +13,7 @@ fn shown(c: &Canvas) -> (i32, i32, i32, i32) {
     let cols: Vec<i32> = (0..w).filter(|&x| (0..h).any(|y| ink(x, y))).collect();
     let rows: Vec<i32> = (0..h).filter(|&y| (0..w).any(|x| ink(x, y))).collect();
     let (x0, y0) = (cols[0], rows[0]);
-    (
-        x0,
-        y0,
-        cols[cols.len() - 1] - x0 + 1,
-        rows[rows.len() - 1] - y0 + 1,
-    )
+    (x0, y0, cols[cols.len() - 1] - x0 + 1, rows[rows.len() - 1] - y0 + 1)
 }
 
 #[test]
@@ -47,11 +37,7 @@ fn a_whole_icon_fills_its_square_without_a_drawn_folder_and_keeps_its_shape() {
 fn a_picture_stands_in_the_folder_centred_and_never_grows() {
     let wide = icon_of(&thumb(128, 64, Some((800, 400))), 1);
     assert_eq!((wide.width, wide.height), (32, 32));
-    assert_eq!(
-        shown(&wide),
-        (5, 11, 22, 10),
-        "the opening's width, its foot under the lip"
-    );
+    assert_eq!(shown(&wide), (5, 11, 22, 10), "the opening's width, its foot under the lip");
     assert_eq!(wide.get(16, 4) >> 24, 0, "clear above the folder's back");
     assert_eq!(wide.get(4, 6) >> 24, 255, "the folder's tab");
 
@@ -60,11 +46,7 @@ fn a_picture_stands_in_the_folder_centred_and_never_grows() {
 
     let tall = icon_of(&thumb(64, 128, None), 2);
     assert_eq!((tall.width, tall.height), (64, 64), "device pixels");
-    assert_eq!(
-        shown(&tall),
-        (24, 16, 16, 26),
-        "the opening's height, its foot under the lip"
-    );
+    assert_eq!(shown(&tall), (24, 16, 16, 26), "the opening's height, its foot under the lip");
 }
 
 #[test]
@@ -99,11 +81,7 @@ fn a_desktop_cell_wears_its_folders_picture() {
 
 fn picture(path: &str, stamp: Option<u64>) -> FolderPicture {
     let at = |n| (std::time::UNIX_EPOCH + Duration::from_secs(n), (0, 0), n);
-    FolderPicture {
-        path: PathBuf::from(path),
-        stamp: stamp.map(at),
-        whole: false,
-    }
+    FolderPicture { path: PathBuf::from(path), stamp: stamp.map(at), whole: false }
 }
 
 #[test]
@@ -121,10 +99,7 @@ fn a_picture_is_asked_for_again_at_a_new_size_or_after_it_gave_none() {
     assert_eq!(p.wanted([&a, &b], 64, t0), [a.clone(), b.clone()]);
 
     assert!(p.wanted([&b], 32, t0).is_empty());
-    assert!(
-        p.shown(&a.path, 32).is_none(),
-        "forgotten once no folder names it"
-    );
+    assert!(p.shown(&a.path, 32).is_none(), "forgotten once no folder names it");
 }
 
 #[test]
@@ -134,11 +109,7 @@ fn a_picture_saved_over_is_asked_for_again_and_shows_the_old_one_meanwhile() {
     let t0 = Instant::now();
     p.land(old.clone(), 32, Some(Canvas::new(32, 32)), t0);
     assert!(p.wanted([&old], 32, t0).is_empty());
-    assert_eq!(
-        p.wanted([&new], 32, t0),
-        std::slice::from_ref(&new),
-        "a new stamp"
-    );
+    assert_eq!(p.wanted([&new], 32, t0), std::slice::from_ref(&new), "a new stamp");
     let (serial, _) = p.shown(&new.path, 32).expect("the old picture meanwhile");
     p.land(new.clone(), 32, Some(Canvas::new(32, 32)), t0);
     assert!(p.wanted([&new], 32, t0).is_empty());
@@ -150,10 +121,7 @@ fn a_picture_saved_over_is_asked_for_again_and_shows_the_old_one_meanwhile() {
 fn answering() -> Command {
     let one = r"\002\0\0\0\001\0\0\0\004\0\0\0\002\0\0\0\100\240\040\377\100\240\040\377";
     let mut c = Command::new("sh");
-    c.args([
-        "-c",
-        &format!("for i in 1 2 3 4; do printf '{one}'; done; exec cat >/dev/null"),
-    ]);
+    c.args(["-c", &format!("for i in 1 2 3 4; do printf '{one}'; done; exec cat >/dev/null")]);
     c
 }
 
@@ -204,15 +172,8 @@ fn a_helper_that_never_answers_is_given_up_on_and_the_rest_go_on() {
     let paths = [PathBuf::from("/dead/a.png"), PathBuf::from("/p/b.png")];
     let asked = Instant::now();
     let got = fetched(hangs_first, &paths, Duration::from_millis(200));
-    assert!(
-        asked.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        asked.elapsed()
-    );
-    assert_eq!(
-        got,
-        [(paths[0].clone(), None), (paths[1].clone(), Some((2, 1)))]
-    );
+    assert!(asked.elapsed() < Duration::from_secs(5), "{:?}", asked.elapsed());
+    assert_eq!(got, [(paths[0].clone(), None), (paths[1].clone(), Some((2, 1)))]);
     assert_eq!(starts.get(), 2, "a fresh helper for the rest");
 }
 
@@ -225,16 +186,11 @@ fn past_three_failures_the_rest_are_left_for_the_next_round() {
         c.arg("60");
         c
     };
-    let paths: Vec<PathBuf> = (0..5)
-        .map(|i| PathBuf::from(format!("/dead/{i}.png")))
-        .collect();
+    let paths: Vec<PathBuf> = (0..5).map(|i| PathBuf::from(format!("/dead/{i}.png"))).collect();
     let got = fetched(never, &paths, Duration::from_millis(50));
     assert!(got.iter().all(|(_, t)| t.is_none()));
     let asked: Vec<&PathBuf> = got.iter().map(|(p, _)| p).collect();
-    assert_eq!(
-        asked,
-        paths.iter().take(GIVE_UP as usize).collect::<Vec<_>>()
-    );
+    assert_eq!(asked, paths.iter().take(GIVE_UP as usize).collect::<Vec<_>>());
     assert_eq!(starts.get(), GIVE_UP);
 }
 
@@ -245,16 +201,10 @@ fn a_helper_that_cannot_start_gives_none_for_the_whole_round() {
         starts.set(starts.get() + 1);
         Command::new("/nonexistent/reprise-explorer")
     };
-    let paths: Vec<PathBuf> = (0..5)
-        .map(|i| PathBuf::from(format!("/p/{i}.png")))
-        .collect();
+    let paths: Vec<PathBuf> = (0..5).map(|i| PathBuf::from(format!("/p/{i}.png"))).collect();
     let got = fetched(missing, &paths, Duration::from_secs(5));
-    let gave_none: Vec<PathBuf> = got
-        .into_iter()
-        .map(|(p, t)| (p, t.is_none()))
-        .filter(|x| x.1)
-        .map(|x| x.0)
-        .collect();
+    let gave_none: Vec<PathBuf> =
+        got.into_iter().map(|(p, t)| (p, t.is_none())).filter(|x| x.1).map(|x| x.0).collect();
     assert_eq!(gave_none, paths, "every path gives none");
     assert_eq!(starts.get(), 1, "one try");
 }
@@ -264,14 +214,7 @@ fn a_stopped_round_answers_nothing_it_did_not_ask() {
     let mut got = Vec::new();
     let stop = AtomicBool::new(true);
     let paths = [PathBuf::from("/p/a.png")];
-    fetch(
-        answering,
-        &paths,
-        32,
-        &stop,
-        Duration::from_secs(5),
-        |p, _| got.push(p),
-    );
+    fetch(answering, &paths, 32, &stop, Duration::from_secs(5), |p, _| got.push(p));
     assert!(got.is_empty());
 }
 
@@ -326,13 +269,10 @@ fn a_folder_icon_wears_its_picture_once_it_lands() {
     };
     assert_eq!(key(&h), Some(None), "the icon meanwhile");
 
-    h.state
-        .desktop_picture_landed(picture.clone(), ICON_PX, None);
+    h.state.desktop_picture_landed(picture.clone(), ICON_PX, None);
     assert_eq!(key(&h), Some(None), "none came");
-    h.state
-        .desktop_picture_landed(picture.clone(), ICON_PX, Some(Canvas::new(32, 32)));
+    h.state.desktop_picture_landed(picture.clone(), ICON_PX, Some(Canvas::new(32, 32)));
     let serial = key(&h).flatten().expect("the picture is worn");
-    h.state
-        .desktop_picture_landed(picture, ICON_PX, Some(Canvas::new(32, 32)));
+    h.state.desktop_picture_landed(picture, ICON_PX, Some(Canvas::new(32, 32)));
     assert_ne!(key(&h).flatten(), Some(serial), "a new landing redraws");
 }

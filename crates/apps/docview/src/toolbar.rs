@@ -36,48 +36,16 @@ type Button = (&'static str, Action, Pic);
 
 /// `None` is a separator.
 const BUTTONS: [Option<Button>; 13] = [
-    Some((
-        "sidebar",
-        Action::Sidebar,
-        Pic::Theme(&["sidebar-show", "view-sidebar", "view-list"]),
-    )),
+    Some(("sidebar", Action::Sidebar, Pic::Theme(&["sidebar-show", "view-sidebar", "view-list"]))),
     None,
-    Some((
-        "previous",
-        Action::Row(title::VIEW, row::PREVIOUS),
-        Pic::Own(CmdGlyph::PageUp),
-    )),
-    Some((
-        "next",
-        Action::Row(title::VIEW, row::NEXT),
-        Pic::Own(CmdGlyph::PageDown),
-    )),
+    Some(("previous", Action::Row(title::VIEW, row::PREVIOUS), Pic::Own(CmdGlyph::PageUp))),
+    Some(("next", Action::Row(title::VIEW, row::NEXT), Pic::Own(CmdGlyph::PageDown))),
     None,
-    Some((
-        "zoomin",
-        Action::Row(title::VIEW, row::ZOOM_IN),
-        Pic::Own(CmdGlyph::ZoomIn),
-    )),
-    Some((
-        "zoomout",
-        Action::Row(title::VIEW, row::ZOOM_OUT),
-        Pic::Own(CmdGlyph::ZoomOut),
-    )),
-    Some((
-        "fitpage",
-        Action::Row(title::VIEW, row::FIT_PAGE),
-        Pic::Own(CmdGlyph::FitPage),
-    )),
-    Some((
-        "fitwidth",
-        Action::Row(title::VIEW, row::FIT_WIDTH),
-        Pic::Own(CmdGlyph::FitWidth),
-    )),
-    Some((
-        "actual",
-        Action::Row(title::VIEW, row::ACTUAL),
-        Pic::Own(CmdGlyph::ActualSize),
-    )),
+    Some(("zoomin", Action::Row(title::VIEW, row::ZOOM_IN), Pic::Own(CmdGlyph::ZoomIn))),
+    Some(("zoomout", Action::Row(title::VIEW, row::ZOOM_OUT), Pic::Own(CmdGlyph::ZoomOut))),
+    Some(("fitpage", Action::Row(title::VIEW, row::FIT_PAGE), Pic::Own(CmdGlyph::FitPage))),
+    Some(("fitwidth", Action::Row(title::VIEW, row::FIT_WIDTH), Pic::Own(CmdGlyph::FitWidth))),
+    Some(("actual", Action::Row(title::VIEW, row::ACTUAL), Pic::Own(CmdGlyph::ActualSize))),
     None,
     Some((
         "rotateleft",
@@ -144,10 +112,8 @@ impl Viewer {
     }
 
     pub(crate) fn sync_toolbar(&mut self) {
-        let live: Vec<bool> = BUTTONS
-            .iter()
-            .map(|b| b.is_some_and(|(_, a, _)| self.action_live(a)))
-            .collect();
+        let live: Vec<bool> =
+            BUTTONS.iter().map(|b| b.is_some_and(|(_, a, _)| self.action_live(a))).collect();
         for (item, on) in self.tools.bar.items.iter_mut().zip(live) {
             if let Item::Button { enabled, .. } = item {
                 *enabled = on;
@@ -210,12 +176,7 @@ impl Viewer {
         let room = tr!("page-count", count = COUNT_ROOM);
         let count_w = (ctx.text.measure(&self.count_text(), false, px))
             .max(ctx.text.measure(&room, false, px));
-        let count = Rect::new(
-            field.field.right() + FIELD_PAD,
-            band.y,
-            count_w,
-            band.height,
-        );
+        let count = Rect::new(field.field.right() + FIELD_PAD, band.y, count_w, band.height);
         (field, count)
     }
 
@@ -238,17 +199,7 @@ impl Viewer {
         if let Some(ch) = self.chrome(ctx) {
             let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
             rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
-            toolbar::draw_fit(
-                c,
-                &ctx.text,
-                paint,
-                bar,
-                band,
-                &ch.fit,
-                bar.more_held,
-                None,
-                px,
-            );
+            toolbar::draw_fit(c, &ctx.text, paint, bar, band, &ch.fit, bar.more_held, None, px);
             rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
         }
         let commands = self.cmdbar_layout(ctx);
@@ -267,8 +218,7 @@ impl Viewer {
             (false, true) => paint.cs.button_text,
             (false, false) => paint.cs.gray_text,
         };
-        ctx.text
-            .draw(c, count, &self.count_text(), false, ink, Align::Left, px);
+        ctx.text.draw(c, count, &self.count_text(), false, ink, Align::Left, px);
     }
 
     /// Button `i`'s name and key: its row's, or the sidebar's.
@@ -277,9 +227,7 @@ impl Viewer {
         match action {
             Action::Sidebar => Some((tr!("button-sidebar"), None)),
             Action::Row(t, r) => match &self.bar.menus[t][r] {
-                MenuItem::Entry {
-                    label, shortcut, ..
-                } => Some((label.clone(), shortcut.clone())),
+                MenuItem::Entry { label, shortcut, .. } => Some((label.clone(), shortcut.clone())),
                 _ => None,
             },
         }
@@ -391,10 +339,7 @@ impl Viewer {
             (self.chrome(ctx)).and_then(|ch| toolbar::hit(&self.tools.bar, &ch.fit.rects, x, y));
         let action = BUTTONS.get(held).copied().flatten().map(|(_, a, _)| a);
         Some(match (on == Some(held), action) {
-            (true, Some(Action::Row(t, r))) => Reply {
-                redraw: true,
-                ..self.command(t, r, ctx)
-            },
+            (true, Some(Action::Row(t, r))) => Reply { redraw: true, ..self.command(t, r, ctx) },
             (true, Some(Action::Sidebar)) => {
                 let side = self.side.unwrap_or(self.last_side);
                 self.toggle_side(side, ctx);
@@ -422,8 +367,7 @@ impl Viewer {
 
     fn drop_field(&mut self) {
         self.field.leave();
-        self.field
-            .set(i32::try_from(self.current + 1).unwrap_or(i32::MAX));
+        self.field.set(i32::try_from(self.current + 1).unwrap_or(i32::MAX));
         self.focus = Focus::Pages;
     }
 
@@ -451,10 +395,7 @@ impl Viewer {
             keysym::DOWN | keysym::KP_DOWN => return Some(self.field_step(-1, ctx)),
             _ => {}
         }
-        let caret = matches!(
-            k.sym,
-            keysym::HOME | keysym::KP_HOME | keysym::END | keysym::KP_END
-        );
+        let caret = matches!(k.sym, keysym::HOME | keysym::KP_HOME | keysym::END | keysym::KP_END);
         let edit = k.edit.as_ref()?;
         if let EditKey::SelectAll | EditKey::Copy = edit {
             let copy = (*edit == EditKey::Copy)
@@ -462,10 +403,7 @@ impl Viewer {
                 .flatten()
                 .filter(|t| !t.is_empty());
             self.field.key(edit);
-            return Some(Reply {
-                copy,
-                ..Reply::redraw()
-            });
+            return Some(Reply { copy, ..Reply::redraw() });
         }
         if (k.mods.ctrl && !caret) || k.mods.alt {
             return None;

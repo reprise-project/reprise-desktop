@@ -39,10 +39,8 @@ pub fn buttons(u: TextUnits, strip: Rect) -> [(Part, Rect); 3] {
 pub fn lines(np: &NowPlaying, u: TextUnits, strip: Rect) -> Vec<(Rect, &str)> {
     let (bw, gap, row) = (u.len(BUTTON_W), u.len(BUTTON_GAP), u.len(ROW_H));
     let w = strip.width - (3 * bw + 2 * gap) - u.len(LABEL_GAP);
-    let shown: Vec<&str> = [np.title.as_str(), np.artist.as_str()]
-        .into_iter()
-        .filter(|l| !l.is_empty())
-        .collect();
+    let shown: Vec<&str> =
+        [np.title.as_str(), np.artist.as_str()].into_iter().filter(|l| !l.is_empty()).collect();
     let top = strip.y + (strip.height - shown.len() as i32 * row) / 2;
     (shown.into_iter().enumerate())
         .map(|(i, l)| (Rect::new(strip.x, top + i as i32 * row, w, row), l))
@@ -122,18 +120,11 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn states(i: Interface) -> Vec<(&'static str, Logon)> {
-        let paused = NowPlaying {
-            playing: false,
-            can_previous: false,
-            ..playing()
-        };
+        let paused = NowPlaying { playing: false, can_previous: false, ..playing() };
         let mut keys = lock(i, Some(paused));
         keys.focus = Part::Media(Transport::PlayPause);
         keys.lit = Some((Part::Media(Transport::Next), Interaction::Hot));
-        let alone = NowPlaying {
-            artist: String::new(),
-            ..playing()
-        };
+        let alone = NowPlaying { artist: String::new(), ..playing() };
         vec![
             ("none", lock(i, None)),
             ("playing", lock(i, Some(playing()))),
@@ -154,11 +145,7 @@ pub(crate) mod tests {
         let b = buttons(TextUnits::ONE, strip).map(|(_, r)| r);
         assert_eq!(
             b,
-            [
-                Rect::new(316, 53, 32, 28),
-                Rect::new(352, 53, 32, 28),
-                Rect::new(388, 53, 32, 28),
-            ]
+            [Rect::new(316, 53, 32, 28), Rect::new(352, 53, 32, 28), Rect::new(388, 53, 32, 28),]
         );
         assert_eq!(b[2].right(), strip.right());
     }
@@ -176,10 +163,7 @@ pub(crate) mod tests {
             ],
             "the text stops 8 px short of the buttons"
         );
-        let alone = NowPlaying {
-            artist: String::new(),
-            ..playing()
-        };
+        let alone = NowPlaying { artist: String::new(), ..playing() };
         assert_eq!(lines(&alone), [(Rect::new(0, 10, 208, 13), "Night Drive")]);
     }
 
@@ -191,10 +175,7 @@ pub(crate) mod tests {
         assert_eq!(clean(tricks), "abcdefghij");
         assert_eq!(clean(&"x".repeat(500)).chars().count(), TEXT_MAX);
         let mut m = lock(Interface::Classic, None);
-        m.set_media(Some(NowPlaying {
-            title: "line\none".into(),
-            ..playing()
-        }));
+        m.set_media(Some(NowPlaying { title: "line\none".into(), ..playing() }));
         assert_eq!(m.media.unwrap().title, "lineone");
     }
 
@@ -203,43 +184,22 @@ pub(crate) mod tests {
         let mut m = Logon::new(Interface::Glass, vec![user()], true, None);
         m.set_media(Some(playing()));
         assert_eq!(m.media, None);
-        assert!(
-            !laid_out(&m)
-                .parts
-                .iter()
-                .any(|(p, _)| matches!(p, Part::Media(_)))
-        );
+        assert!(!laid_out(&m).parts.iter().any(|(p, _)| matches!(p, Part::Media(_))));
     }
 
     #[test]
     fn the_password_keeps_the_focus_and_tab_reaches_the_buttons_the_player_can_press_last() {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let bare = lock(i, None).stops();
-            let mut m = lock(
-                i,
-                Some(NowPlaying {
-                    can_previous: false,
-                    ..playing()
-                }),
-            );
+            let mut m = lock(i, Some(NowPlaying { can_previous: false, ..playing() }));
             assert_eq!(m.focus, Part::Password, "{i:?}");
             let mut stops = bare.clone();
-            stops.extend([
-                Part::Media(Transport::PlayPause),
-                Part::Media(Transport::Next),
-            ]);
-            assert_eq!(
-                m.stops(),
-                stops,
-                "{i:?}: the screen's own stops, then Pause and Next"
-            );
+            stops.extend([Part::Media(Transport::PlayPause), Part::Media(Transport::Next)]);
+            assert_eq!(m.stops(), stops, "{i:?}: the screen's own stops, then Pause and Next");
             m.focus = *bare.last().unwrap();
             m.key(LogonKey::Tab { back: false });
             assert_eq!(m.focus, Part::Media(Transport::PlayPause));
-            assert_eq!(
-                m.key(LogonKey::Enter),
-                Some(LogonAction::Media(Transport::PlayPause))
-            );
+            assert_eq!(m.key(LogonKey::Enter), Some(LogonAction::Media(Transport::PlayPause)));
             m.key(LogonKey::Escape);
             assert_eq!(m.focus, Part::Password, "Escape goes back to the password");
             m.focus = Part::Media(Transport::Next);
@@ -254,13 +214,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_click_presses_a_button_the_player_can_press_and_leaves_the_focus() {
-        let mut m = lock(
-            Interface::Classic,
-            Some(NowPlaying {
-                can_previous: false,
-                ..playing()
-            }),
-        );
+        let mut m = lock(Interface::Classic, Some(NowPlaying { can_previous: false, ..playing() }));
         assert_eq!(m.click(Part::Media(Transport::Previous)), None, "greyed");
         assert_eq!(
             m.click(Part::Media(Transport::Next)),
@@ -280,10 +234,7 @@ pub(crate) mod tests {
         let mut m = lock(Interface::Glass, Some(playing()));
         m.focus = Part::Media(Transport::Previous);
         m.lit = Some((Part::Media(Transport::Previous), Interaction::Hot));
-        m.set_media(Some(NowPlaying {
-            can_previous: false,
-            ..playing()
-        }));
+        m.set_media(Some(NowPlaying { can_previous: false, ..playing() }));
         assert_eq!((m.focus, m.lit), (Part::Password, None), "greyed");
         m.focus = Part::Media(Transport::Next);
         m.set_media(None);
@@ -308,9 +259,8 @@ pub(crate) mod tests {
                     let mut m = lock(i, Some(playing()));
                     let l = fitted(&mut m, output, pct);
                     let bare = fitted(&mut lock(i, None), output, pct);
-                    let (media, rest): (Vec<_>, Vec<_>) = (l.parts.iter())
-                        .copied()
-                        .partition(|(p, _)| matches!(p, Part::Media(_)));
+                    let (media, rest): (Vec<_>, Vec<_>) =
+                        (l.parts.iter()).copied().partition(|(p, _)| matches!(p, Part::Media(_)));
                     assert_eq!((&bare.parts, bare.media), (&rest, None), "{at}");
                     let Some(strip) = l.media else {
                         assert!(media.is_empty(), "{at}: no buttons without the strip");
@@ -335,10 +285,7 @@ pub(crate) mod tests {
                 }
             }
             let shown = fitted(&mut lock(i, Some(playing())), OUTPUT, 100);
-            assert!(
-                shown.media.is_some(),
-                "{i:?}: 1024x768 at 100% shows the strip"
-            );
+            assert!(shown.media.is_some(), "{i:?}: 1024x768 at 100% shows the strip");
         }
         let small = Rect::new(0, 0, 800, 600);
         for i in [Interface::Classic, Interface::Blue] {
@@ -351,27 +298,19 @@ pub(crate) mod tests {
     fn a_reader_hears_the_title_and_artist_and_each_button_by_what_it_does() {
         let mut m = lock(
             Interface::Blue,
-            Some(NowPlaying {
-                playing: false,
-                can_next: false,
-                ..playing()
-            }),
+            Some(NowPlaying { playing: false, can_next: false, ..playing() }),
         );
         m.focus = Part::Media(Transport::PlayPause);
         let l = laid_out(&m);
         let mut tree = Tree::window("Unlock", (OUTPUT.width, OUTPUT.height));
         access(&m, &l, &mut tree);
-        let play = tree
-            .find(Role::Button, "Play")
-            .expect("Play, as it is paused");
+        let play = tree.find(Role::Button, "Play").expect("Play, as it is paused");
         assert_eq!(tree.focus(), play);
         let next = tree.find(Role::Button, "Next").unwrap();
         assert!(tree.get(next).unwrap().is_disabled(), "Next greys");
         let text = (tree.nodes()).find(|(_, n)| n.value() == Some("Night Drive, The Examples"));
         assert!(text.is_some_and(|(_, n)| n.role() == Role::Label));
-        let group = tree
-            .find(Role::Group, "Now playing")
-            .expect("the strip's group");
+        let group = tree.find(Role::Group, "Now playing").expect("the strip's group");
         let under = tree.get(group).unwrap().children();
         for id in [text.unwrap().0, play, next] {
             assert!(under.contains(&id), "under the strip's group");
@@ -381,11 +320,7 @@ pub(crate) mod tests {
     #[test]
     fn a_reader_hears_only_the_lines_the_strip_shows() {
         let alone = |title: &str, artist: &str| {
-            label(&NowPlaying {
-                title: title.into(),
-                artist: artist.into(),
-                ..playing()
-            })
+            label(&NowPlaying { title: title.into(), artist: artist.into(), ..playing() })
         };
         assert_eq!(alone("", "Band"), "Band");
         assert_eq!(alone("Song", ""), "Song");
@@ -398,9 +333,7 @@ pub(crate) mod tests {
         let l = laid_out(&m);
         let mut tree = Tree::window("Unlock", (OUTPUT.width, OUTPUT.height));
         access(&m, &l, &mut tree);
-        let group = tree
-            .find(Role::Group, "Now playing")
-            .expect("the strip's group");
+        let group = tree.find(Role::Group, "Now playing").expect("the strip's group");
         let root = tree.get(crate::access::ROOT).unwrap().children();
         assert!(root.contains(&group), "not under the dialog");
     }

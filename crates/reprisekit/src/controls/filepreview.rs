@@ -57,11 +57,8 @@ pub fn route(mime: Option<&str>) -> Route {
         "application/sql",
         "application/x-subrip",
     ];
-    let font_app = [
-        "application/x-font-ttf",
-        "application/x-font-otf",
-        "application/vnd.ms-opentype",
-    ];
+    let font_app =
+        ["application/x-font-ttf", "application/x-font-otf", "application/vnd.ms-opentype"];
     if m == "image/svg+xml" {
         Route::Text
     } else if m.starts_with("font/") || font_app.contains(&m) {
@@ -111,10 +108,7 @@ impl Facts {
             out.push(tr!("filepreview-size", size = s.as_str()));
         }
         if !self.modified.is_empty() {
-            out.push(tr!(
-                "filepreview-modified",
-                modified = self.modified.as_str()
-            ));
+            out.push(tr!("filepreview-modified", modified = self.modified.as_str()));
         }
         out
     }
@@ -236,10 +230,7 @@ impl FilePreview {
                 (w, h)
             }
         };
-        (
-            want.0.min(within.0.max(CARD.0)),
-            want.1.min(within.1.max(CARD.1)),
-        )
+        (want.0.min(within.0.max(CARD.0)), want.1.min(within.1.max(CARD.1)))
     }
 
     /// `None` without text.
@@ -354,9 +345,8 @@ pub fn card_layout(r: Rect, lines: usize) -> (Rect, Vec<Rect>) {
     let icon = Rect::new(r.x + PAD + 4, r.y + PAD + 4, ICON_PX, ICON_PX);
     let x = icon.right() + CARD_GAP;
     let w = (r.right() - PAD - x).max(0);
-    let rows = (0..lines)
-        .map(|i| Rect::new(x, icon.y + i as i32 * CARD_LINE, w, CARD_LINE))
-        .collect();
+    let rows =
+        (0..lines).map(|i| Rect::new(x, icon.y + i as i32 * CARD_LINE, w, CARD_LINE)).collect();
     (icon, rows)
 }
 
@@ -369,12 +359,7 @@ pub fn picture_rect(picture: &Canvas, r: Rect) -> Rect {
         (room.width.max(1) as u32, room.height.max(1) as u32),
     );
     let (w, h) = (w as i32, h as i32);
-    Rect::new(
-        room.x + (room.width - w) / 2,
-        room.y + (room.height - h) / 2,
-        w,
-        h,
-    )
+    Rect::new(room.x + (room.width - w) / 2, room.y + (room.height - h) / 2, w, h)
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -423,8 +408,7 @@ fn draw_body(
     match &qv.body {
         Body::Note(note) => {
             let shown = text.ellipsize(note, r.inset(PAD).width, false, px);
-            text.pinned(shown.lang)
-                .draw(c, r, &shown.text, false, cs.gray_text, Align::Center, px);
+            text.pinned(shown.lang).draw(c, r, &shown.text, false, cs.gray_text, Align::Center, px);
         }
         Body::Picture(pic) => {
             let at = picture_rect(pic, r);
@@ -498,17 +482,11 @@ pub fn access_pane(
     match &qv.body {
         Body::Picture(pic) => {
             let at = picture_rect(pic, r);
-            tree.push(
-                parent,
-                "picture",
-                access::titled(Role::Image, at, &qv.facts.name),
-            );
+            tree.push(parent, "picture", access::titled(Role::Image, at, &qv.facts.name));
         }
         Body::Text(edit) => {
             let lay = multiedit::layout(mono, m, edit, r.inset(PAD), 1);
-            return Some(multiedit::access(
-                edit, qv.view, &lay, m, mono, tree, parent, "text",
-            ));
+            return Some(multiedit::access(edit, qv.view, &lay, m, mono, tree, parent, "text"));
         }
         Body::Note(note) if !note.is_empty() => {
             tree.push(parent, "note", value(r, note));
@@ -517,11 +495,7 @@ pub fn access_pane(
         Body::Card => {
             let lines = qv.facts.lines();
             let (icon, rows) = card_layout(r, lines.len() + 1);
-            tree.push(
-                parent,
-                "icon",
-                access::titled(Role::Image, icon, &qv.facts.kind),
-            );
+            tree.push(parent, "icon", access::titled(Role::Image, icon, &qv.facts.kind));
             tree.push(parent, "name", value(rows[0], &qv.facts.name));
             for (i, (line, row)) in lines.iter().zip(&rows[1..]).enumerate() {
                 tree.push(parent, ("line", i), value(*row, line));

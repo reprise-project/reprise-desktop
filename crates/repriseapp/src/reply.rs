@@ -46,9 +46,7 @@ thread_local! {
 /// Asks Reprise to make `start`, whose window then takes the keyboard only until the user turns
 /// elsewhere. None when Reprise did not take it; the caller then starts it itself. Blocks.
 pub fn start_by_reprise(start: &reprisebus::tray::Start) -> Option<std::io::Result<()>> {
-    by_reprise()
-        .then(|| reprisebus::tray::launch(start))
-        .flatten()
+    by_reprise().then(|| reprisebus::tray::launch(start)).flatten()
 }
 
 /// [`spawn_handed`] through [`start_by_reprise`] first, for a start the user made. Blocks.
@@ -147,9 +145,7 @@ pub(crate) fn spawn_reported(
         };
         Some((name, text))
     };
-    report_within(ACTION_DEADLINE, start, hung, move |(name, text)| {
-        report(name, text)
-    });
+    report_within(ACTION_DEADLINE, start, hung, move |(name, text)| report(name, text));
 }
 
 /// `report` gets `work`'s failure, or `hung` once `deadline` passes first; a later failure is
@@ -201,16 +197,10 @@ pub(crate) fn spawn_then(
     then: impl FnOnce(u32) + Send + 'static,
 ) -> std::io::Result<()> {
     let Some((program, args)) = argv.split_first() else {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "empty command line",
-        ));
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "empty command line"));
     };
     let mut c = Command::new(program);
-    c.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     handoff.apply(&mut c);
     if let Some(dir) = dir {
         c.current_dir(dir);
@@ -317,25 +307,16 @@ pub struct Reply {
 
 impl Reply {
     pub fn redraw() -> Reply {
-        Reply {
-            redraw: true,
-            ..Default::default()
-        }
+        Reply { redraw: true, ..Default::default() }
     }
     pub fn none() -> Reply {
         Reply::default()
     }
     pub fn changed(rects: Vec<Rect>) -> Reply {
-        Reply {
-            changed: rects,
-            ..Default::default()
-        }
+        Reply { changed: rects, ..Default::default() }
     }
     pub fn scrolled(by: Scrolled, rects: Vec<Rect>) -> Reply {
-        Reply {
-            scrolled: Some(by),
-            ..Reply::changed(rects)
-        }
+        Reply { scrolled: Some(by), ..Reply::changed(rects) }
     }
     /// Whether this says all that the event changed in the window ([`Reply::changed`],
     /// [`Reply::unchanged`]).
@@ -347,40 +328,22 @@ impl Reply {
         self.redraw || !self.changed.is_empty() || self.scrolled.is_some()
     }
     pub fn redraw_all() -> Reply {
-        Reply {
-            redraw_all: true,
-            ..Default::default()
-        }
+        Reply { redraw_all: true, ..Default::default() }
     }
     pub fn resize() -> Reply {
-        Reply {
-            resize: true,
-            ..Default::default()
-        }
+        Reply { resize: true, ..Default::default() }
     }
     pub fn refit() -> Reply {
-        Reply {
-            refit: true,
-            ..Default::default()
-        }
+        Reply { refit: true, ..Default::default() }
     }
     pub fn start_drag(out: DragOut) -> Reply {
-        Reply {
-            start_drag: Some(Box::new(out)),
-            ..Default::default()
-        }
+        Reply { start_drag: Some(Box::new(out)), ..Default::default() }
     }
     pub fn drag_accept(accept: Option<Accept>) -> Reply {
-        Reply {
-            drag_accept: Some(accept),
-            ..Default::default()
-        }
+        Reply { drag_accept: Some(accept), ..Default::default() }
     }
     pub fn answer_drop(action: Option<DragAction>) -> Reply {
-        Reply {
-            answer_drop: Some(action),
-            ..Default::default()
-        }
+        Reply { answer_drop: Some(action), ..Default::default() }
     }
     /// Asks for the main window at `size` and draws it again, unless `asked`, the size asked for
     /// last, is the same. True when it asked.

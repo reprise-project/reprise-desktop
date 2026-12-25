@@ -28,22 +28,9 @@ fn reading() -> Reading {
         argv: vec!["/usr/bin/notepad".into(), "--flag".into()],
         unit: Some("app-reprise-reprise\\x2dnotepad-2ax1x0.scope".into()),
         sandbox: Got::Value(Sandbox::None),
-        status: Status {
-            rss: Some(40960),
-            peak: Some(50000),
-            swap: Some(0),
-            nested: false,
-        },
-        rollup: Got::Value(Rollup {
-            rss: 40960,
-            pss: 30000,
-            private: 25000,
-            shared: 12000,
-        }),
-        io: Got::Value(IoBytes {
-            read: 4 << 20,
-            write: 1 << 20,
-        }),
+        status: Status { rss: Some(40960), peak: Some(50000), swap: Some(0), nested: false },
+        rollup: Got::Value(Rollup { rss: 40960, pss: 30000, private: 25000, shared: 12000 }),
+        io: Got::Value(IoBytes { read: 4 << 20, write: 1 << 20 }),
         oom_score: Some(667),
         threads: Got::Value(vec![
             thread(40, "notepad", 'S', 1000),
@@ -53,11 +40,7 @@ fn reading() -> Reading {
         files: Got::Value(vec![
             file(0, FdKind::Device, "/dev/null"),
             OpenFile {
-                socket: Some(socket(
-                    Proto::Tcp,
-                    "192.168.1.20:43210",
-                    "93.184.216.34:443",
-                )),
+                socket: Some(socket(Proto::Tcp, "192.168.1.20:43210", "93.184.216.34:443")),
                 ..file(5, FdKind::Socket, "socket:[48211]")
             },
             file(3, FdKind::File, "/home/u/notes.txt"),
@@ -68,12 +51,7 @@ fn reading() -> Reading {
 }
 
 fn thread(tid: i32, name: &str, state: char, ticks: u64) -> Thread {
-    Thread {
-        tid,
-        name: name.into(),
-        state,
-        ticks,
-    }
+    Thread { tid, name: name.into(), state, ticks }
 }
 
 fn socket(proto: Proto, local: &str, remote: &str) -> Socket {
@@ -91,17 +69,11 @@ fn socket(proto: Proto, local: &str, remote: &str) -> Socket {
 }
 
 fn file(fd: i32, kind: FdKind, target: &str) -> OpenFile {
-    OpenFile {
-        fd,
-        kind,
-        target: target.into(),
-        socket: None,
-    }
+    OpenFile { fd, kind, target: target.into(), socket: None }
 }
 
 fn open_tab(s: &mut Sheet, tab: Tab) {
-    s.sheet
-        .set_open(Tab::ALL.iter().position(|t| *t == tab).unwrap());
+    s.sheet.set_open(Tab::ALL.iter().position(|t| *t == tab).unwrap());
     s.sync_lists();
 }
 
@@ -146,11 +118,7 @@ fn a_reading_fills_the_general_and_performance_tabs() {
     assert_eq!(g("priority"), "20 (nice 0)");
     assert_eq!(g("exe"), "/usr/bin/notepad");
     assert_eq!(g("cwd"), "/home/u");
-    assert_eq!(
-        g("cmdline"),
-        "/usr/bin/notepad \n--flag",
-        "an argument a row"
-    );
+    assert_eq!(g("cmdline"), "/usr/bin/notepad \n--flag", "an argument a row");
     assert_eq!(g("unit"), "app-reprise-reprise\\x2dnotepad-2ax1x0.scope");
     assert_eq!(g("sandbox"), "None");
     let p = |id| text(&s, Tab::Performance, id);
@@ -162,18 +130,11 @@ fn a_reading_fills_the_general_and_performance_tabs() {
     assert_eq!(p("shared"), "12,000 K");
     assert_eq!(p("peak"), "50,000 K");
     assert_eq!(p("faults"), "1,200 minor, 3 major");
-    assert_eq!(
-        p("disk_read"),
-        "4,096 K (0 KB/s)",
-        "no rate before a second reading"
-    );
+    assert_eq!(p("disk_read"), "4,096 K (0 KB/s)", "no rate before a second reading");
     assert_eq!(p("oom"), "667");
 
     let mut later = reading();
-    later.io = Got::Value(IoBytes {
-        read: 6 << 20,
-        write: 1 << 20,
-    });
+    later.io = Got::Value(IoBytes { read: 6 << 20, write: 1 << 20 });
     s.show(now + Duration::from_secs(2), &later);
     let p = |id| text(&s, Tab::Performance, id);
     assert_eq!(p("disk_read"), "6,144 K (1,024 KB/s)", "2 MiB in 2 s");
@@ -204,12 +165,8 @@ fn files_proc_refuses_read_access_denied_and_absent_ones_stay_blank() {
     ] {
         assert_eq!(text(&s, tab, id), "Access denied", "{id}");
     }
-    let kthread = Reading {
-        exe: Got::Absent,
-        rollup: Got::Absent,
-        status: Status::default(),
-        ..reading()
-    };
+    let kthread =
+        Reading { exe: Got::Absent, rollup: Got::Absent, status: Status::default(), ..reading() };
     s.show(Instant::now(), &kthread);
     assert_eq!(text(&s, Tab::General, "exe"), "");
     assert_eq!(text(&s, Tab::Performance, "resident"), "");
@@ -219,12 +176,7 @@ fn files_proc_refuses_read_access_denied_and_absent_ones_stay_blank() {
 #[test]
 fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced() {
     let mut s = notepad();
-    let mut r = Reading {
-        exe: Got::Denied,
-        cwd: Got::Denied,
-        files: Got::Denied,
-        ..reading()
-    };
+    let mut r = Reading { exe: Got::Denied, cwd: Got::Denied, files: Got::Denied, ..reading() };
     let facts = reprise_taskmgr_helper::proto::Facts {
         exe: Some(reprise_taskmgr_helper::proto::Exe {
             path: b"/usr/bin/evil\n\xe2\x80\xaeexe.txt".to_vec(),
@@ -241,10 +193,7 @@ fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced(
     };
     crate::elevated::with_facts(&mut r, facts, None);
     s.show(Instant::now(), &r);
-    assert_eq!(
-        text(&s, Tab::General, "exe"),
-        "/usr/bin/evil\u{fffd}\u{fffd}exe.txt"
-    );
+    assert_eq!(text(&s, Tab::General, "exe"), "/usr/bin/evil\u{fffd}\u{fffd}exe.txt");
     assert_eq!(text(&s, Tab::General, "cwd"), "/srv/\u{fffd}[31mred");
     let Got::Value(files) = &r.files else {
         panic!("the helper's files fill the denied list");
@@ -257,12 +206,7 @@ fn paths_the_helper_read_show_on_one_line_with_controls_and_bidi_marks_replaced(
 fn resident_is_the_rollups_where_it_is_readable_else_the_status() {
     let mut s = notepad();
     let r = Reading {
-        rollup: Got::Value(Rollup {
-            rss: 37000,
-            pss: 30000,
-            private: 25000,
-            shared: 12000,
-        }),
+        rollup: Got::Value(Rollup { rss: 37000, pss: 30000, private: 25000, shared: 12000 }),
         ..reading()
     };
     s.show(Instant::now(), &r);
@@ -271,10 +215,7 @@ fn resident_is_the_rollups_where_it_is_readable_else_the_status() {
         "37,000 K",
         "Private 25,000 K plus Shared 12,000 K"
     );
-    let denied = Reading {
-        rollup: Got::Denied,
-        ..reading()
-    };
+    let denied = Reading { rollup: Got::Denied, ..reading() };
     s.show(Instant::now(), &denied);
     assert_eq!(text(&s, Tab::Performance, "resident"), "40,960 K");
 }
@@ -304,10 +245,7 @@ fn an_exited_process_updates_only_its_state_run_time_and_cpu() {
     let g = |id| text(&opened_on_zombie, Tab::General, id);
     assert_eq!(
         (g("priority"), g("unit")),
-        (
-            "20 (nice 0)".to_string(),
-            "app-reprise-reprise\\x2dnotepad-2ax1x0.scope".to_string()
-        ),
+        ("20 (nice 0)".to_string(), "app-reprise-reprise\\x2dnotepad-2ax1x0.scope".to_string()),
         "a sheet opened on a zombie shows its first reading whole"
     );
     s.update(Instant::now(), &zombie, Some(&idle), None);
@@ -352,10 +290,7 @@ fn a_command_line_argument_is_quoted_where_a_shell_would_split_it() {
     assert_eq!(shell_word("it's"), r"'it'\''s'");
     assert_eq!(shell_word("a\nb's"), r"$'a\nb\'s'");
     let mut s = notepad();
-    let r = Reading {
-        argv: vec!["sh".into(), "-c".into(), "echo a; ls".into()],
-        ..reading()
-    };
+    let r = Reading { argv: vec!["sh".into(), "-c".into(), "echo a; ls".into()], ..reading() };
     s.show(Instant::now(), &r);
     assert_eq!(text(&s, Tab::General, "cmdline"), "sh \n-c \n'echo a; ls'");
 }
@@ -396,11 +331,7 @@ fn the_parent_link_opens_the_parent_and_close_closes() {
     assert_eq!(s.event(propsheet::Event::Cancel), Outcome::Close);
     let mut row = proc(40, "notepad", 1000, 3.0, 40_960);
     s.show_row(&row, None);
-    assert_eq!(
-        s.event(link),
-        Outcome::Redraw,
-        "no parent listed: nothing opens"
-    );
+    assert_eq!(s.event(link), Outcome::Redraw, "no parent listed: nothing opens");
     assert_eq!(text(&s, Tab::General, PARENT), "1", "its PID");
     row.ppid = 0;
     s.show_row(&row, None);
@@ -411,10 +342,7 @@ fn alt_enter() -> Event {
     Event::Key(KeyInput {
         sym: keysym::RETURN,
         utf8: None,
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: None,
     })
 }
@@ -443,16 +371,10 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     let win = t.details[0].win;
     let got = sent(&cmds);
     assert!(
-        got.contains(&Sent::Watch(vec![Watch {
-            key: (p.pid, p.start),
-            sockets: false
-        }])),
+        got.contains(&Sent::Watch(vec![Watch { key: (p.pid, p.start), sockets: false }])),
         "{got:?}"
     );
-    assert!(
-        got.contains(&Sent::Gpu(true)),
-        "GPU read while a sheet is open"
-    );
+    assert!(got.contains(&Sent::Gpu(true)), "GPU read while a sheet is open");
     assert!(got.contains(&Sent::Now), "read at once");
     let kids = t.children();
     let kid = kids.iter().find(|c| c.id == win).expect("a window");
@@ -460,34 +382,20 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     assert!(!kid.modal);
 
     let again = t.event(MAIN, alt_enter(), &mut ctx);
-    assert_eq!(
-        (t.details.len(), again.raise),
-        (1, Some(win)),
-        "raised, not opened twice"
-    );
+    assert_eq!((t.details.len(), again.raise), (1, Some(win)), "raised, not opened twice");
     sent(&cmds);
 
     let ctrl_shift_tab = Event::Key(KeyInput {
         sym: keysym::TAB,
         utf8: None,
-        mods: Mods {
-            ctrl: true,
-            shift: true,
-            ..Mods::default()
-        },
+        mods: Mods { ctrl: true, shift: true, ..Mods::default() },
         edit: None,
     });
     t.event(win, ctrl_shift_tab, &mut ctx);
     assert_eq!(t.details[0].list_tab(), Some(Tab::Files));
     let got = sent(&cmds);
-    let sockets = Sent::Watch(vec![Watch {
-        key: (p.pid, p.start),
-        sockets: true,
-    }]);
-    assert!(
-        got.contains(&sockets),
-        "sockets read for Files and network: {got:?}"
-    );
+    let sockets = Sent::Watch(vec![Watch { key: (p.pid, p.start), sockets: true }]);
+    assert!(got.contains(&sockets), "sockets read for Files and network: {got:?}");
     assert!(got.contains(&Sent::Now), "read at once");
 
     let mut snap = crate::tests::snapshot();
@@ -498,10 +406,7 @@ fn details_opens_once_per_process_and_reads_it_until_it_ends() {
     snap.details.insert((p.pid, p.start), None);
     t.take(snap, &mut ctx);
     assert!(t.details[0].ended);
-    assert!(
-        sent(&cmds).contains(&Sent::Watch(vec![])),
-        "an ended process is read no more"
-    );
+    assert!(sent(&cmds).contains(&Sent::Watch(vec![])), "an ended process is read no more");
 
     t.event(win, Event::CloseRequest, &mut ctx);
     assert!(t.details.is_empty());
@@ -524,10 +429,7 @@ fn a_sheet_with_no_reading_follows_its_list_row_and_ends_when_it_leaves_the_list
     let mut snap = crate::tests::snapshot();
     snap.procs.clear();
     t.take(snap, &mut ctx);
-    assert!(
-        !t.details[0].ended,
-        "an empty list is a failed read of /proc, not every process gone"
-    );
+    assert!(!t.details[0].ended, "an empty list is a failed read of /proc, not every process gone");
     let mut snap = crate::tests::snapshot();
     snap.procs.retain(|r| r.pid != p.pid);
     t.take(snap, &mut ctx);
@@ -544,10 +446,7 @@ fn a_sheet_whose_process_exited_keeps_its_name_when_a_reading_misses() {
     let p = t.selected_proc().unwrap().clone();
     t.event(MAIN, alt_enter(), &mut ctx);
     let mut snap = crate::tests::snapshot();
-    let zombie = Reading {
-        state: 'Z',
-        ..reading()
-    };
+    let zombie = Reading { state: 'Z', ..reading() };
     snap.details.insert((p.pid, p.start), Some(zombie));
     t.take(snap, &mut ctx);
     let shown = |s: &Sheet| (text(s, Tab::General, "name"), s.name.clone());
@@ -557,11 +456,7 @@ fn a_sheet_whose_process_exited_keeps_its_name_when_a_reading_misses() {
     (row.name, row.cpu) = ("zombie".into(), 7.0);
     t.take(snap, &mut ctx);
     let s = &t.details[0];
-    assert_eq!(
-        shown(s),
-        was,
-        "the name and title stay as the running process showed them"
-    );
+    assert_eq!(shown(s), was, "the name and title stay as the running process showed them");
     assert_eq!(text(s, Tab::Performance, "cpu"), "7%");
 }
 
@@ -587,8 +482,7 @@ fn the_details_sheet_is_pinned_in_every_interface_at_1_and_2() {
         let mut t = loaded(&mut ctx);
         let mut s = notepad();
         s.show(Instant::now(), &reading());
-        s.page(Tab::General)
-            .set_text("started", "12/5/2026 9:00:00 AM");
+        s.page(Tab::General).set_text("started", "12/5/2026 9:00:00 AM");
         let win = s.win;
         t.details.push(s);
         let size = ctx.forms().text.size(CLIENT);
@@ -612,16 +506,9 @@ fn threads_show_their_share_of_the_machine_since_the_last_reading() {
     let now = Instant::now();
     s.show(now, &reading());
     assert_eq!(column(&s, Tab::Threads, 1), ["40", "41", "43"], "by TID");
-    assert_eq!(
-        column(&s, Tab::Threads, 2),
-        ["0%", "0%", "0%"],
-        "no share before a second reading"
-    );
+    assert_eq!(column(&s, Tab::Threads, 2), ["0%", "0%", "0%"], "no share before a second reading");
     assert_eq!(column(&s, Tab::Threads, 0)[2], "Render Thread");
-    assert_eq!(
-        column(&s, Tab::Threads, 3),
-        ["Sleeping", "Sleeping", "Running"]
-    );
+    assert_eq!(column(&s, Tab::Threads, 3), ["Sleeping", "Sleeping", "Running"]);
 
     let mut later = reading();
     later.threads = Got::Value(vec![
@@ -631,11 +518,7 @@ fn threads_show_their_share_of_the_machine_since_the_last_reading() {
     ]);
     later.cpu_total = 10_400;
     s.show(now + Duration::from_secs(1), &later);
-    assert_eq!(
-        column(&s, Tab::Threads, 1),
-        ["40", "43", "44"],
-        "41 ended, 44 began"
-    );
+    assert_eq!(column(&s, Tab::Threads, 1), ["40", "43", "44"], "41 ended, 44 began");
     assert_eq!(
         column(&s, Tab::Threads, 2),
         ["10%", "25%", "0%"],
@@ -651,33 +534,18 @@ fn a_title_click_sorts_a_list_and_the_selected_row_stays_selected() {
     s.lists.threads.list.view.selection.set_only(Some(0));
     s.lists.sort_by(Tab::Threads, 2);
     assert_eq!(s.lists.threads.list.view.sort, Some((2, true)));
-    assert_eq!(
-        column(&s, Tab::Threads, 1),
-        ["40", "41", "43"],
-        "CPU ties: by TID"
-    );
+    assert_eq!(column(&s, Tab::Threads, 1), ["40", "41", "43"], "CPU ties: by TID");
     s.lists.sort_by(Tab::Threads, 0);
     s.lists.sort_by(Tab::Threads, 0);
-    assert_eq!(
-        s.lists.threads.list.view.sort,
-        Some((0, false)),
-        "a second click turns it"
-    );
-    assert_eq!(
-        column(&s, Tab::Threads, 0),
-        ["Render Thread", "notepad", "gmain"]
-    );
+    assert_eq!(s.lists.threads.list.view.sort, Some((0, false)), "a second click turns it");
+    assert_eq!(column(&s, Tab::Threads, 0), ["Render Thread", "notepad", "gmain"]);
     assert_eq!(
         s.lists.threads.list.selected(),
         Some(1),
         "notepad (40) stays picked where it moved"
     );
     s.show(Instant::now(), &reading());
-    assert_eq!(
-        s.lists.threads.list.selected(),
-        Some(1),
-        "through a reading"
-    );
+    assert_eq!(s.lists.threads.list.selected(), Some(1), "through a reading");
 }
 
 #[test]
@@ -686,10 +554,7 @@ fn open_files_list_by_number_with_their_kind_and_what_they_refer_to() {
     open_tab(&mut s, Tab::Files);
     s.show(Instant::now(), &reading());
     assert_eq!(column(&s, Tab::Files, 0), ["0", "3", "5", "9"]);
-    assert_eq!(
-        column(&s, Tab::Files, 1),
-        ["Device", "File", "Socket", "Other"]
-    );
+    assert_eq!(column(&s, Tab::Files, 1), ["Device", "File", "Socket", "Other"]);
     assert_eq!(
         column(&s, Tab::Files, 2),
         [
@@ -724,45 +589,24 @@ fn a_reading_without_the_socket_list_keeps_the_sockets_last_shown() {
 #[test]
 fn a_socket_reads_as_its_protocol_addresses_and_state_and_another_as_its_inode() {
     let text = |s: Option<Socket>, target: &str| {
-        lists::file_text(&OpenFile {
-            socket: s,
-            ..file(5, FdKind::Socket, target)
-        })
+        lists::file_text(&OpenFile { socket: s, ..file(5, FdKind::Socket, target) })
     };
-    let listening = Socket {
-        state: State::Listen,
-        ..socket(Proto::Tcp, "0.0.0.0:8000", "0.0.0.0:0")
-    };
+    let listening =
+        Socket { state: State::Listen, ..socket(Proto::Tcp, "0.0.0.0:8000", "0.0.0.0:0") };
+    assert_eq!(text(Some(listening), "socket:[48211]"), "TCP 0.0.0.0:8000 (Listening)");
     assert_eq!(
-        text(Some(listening), "socket:[48211]"),
-        "TCP 0.0.0.0:8000 (Listening)"
-    );
-    assert_eq!(
-        text(
-            Some(socket(Proto::Tcp, "[::1]:8000", "[::1]:51000")),
-            "socket:[48211]"
-        ),
+        text(Some(socket(Proto::Tcp, "[::1]:8000", "[::1]:51000")), "socket:[48211]"),
         "TCP [::1]:8000->[::1]:51000 (Established)"
     );
     assert_eq!(
-        text(
-            Some(socket(Proto::Udp, "0.0.0.0:5353", "0.0.0.0:0")),
-            "socket:[48211]"
-        ),
+        text(Some(socket(Proto::Udp, "0.0.0.0:5353", "0.0.0.0:0")), "socket:[48211]"),
         "UDP 0.0.0.0:5353"
     );
     assert_eq!(
-        text(
-            Some(socket(Proto::Udp, "10.0.0.2:40000", "1.1.1.1:53")),
-            "socket:[48211]"
-        ),
+        text(Some(socket(Proto::Udp, "10.0.0.2:40000", "1.1.1.1:53")), "socket:[48211]"),
         "UDP 10.0.0.2:40000->1.1.1.1:53"
     );
-    assert_eq!(
-        text(None, "socket:[48212]"),
-        "Socket 48212",
-        "a local socket"
-    );
+    assert_eq!(text(None, "socket:[48212]"), "Socket 48212", "a local socket");
     assert_eq!(
         text(None, "/run/user/1000/bus"),
         "/run/user/1000/bus",
@@ -773,10 +617,7 @@ fn a_socket_reads_as_its_protocol_addresses_and_state_and_another_as_its_inode()
 #[test]
 fn descriptors_proc_refuses_read_access_denied_in_the_empty_list() {
     let mut s = notepad();
-    let denied = Reading {
-        files: Got::Denied,
-        ..reading()
-    };
+    let denied = Reading { files: Got::Denied, ..reading() };
     open_tab(&mut s, Tab::Files);
     s.show(Instant::now(), &denied);
     let files = &s.lists.files.list.view;
@@ -790,15 +631,7 @@ fn descriptors_proc_refuses_read_access_denied_in_the_empty_list() {
 }
 
 fn key(sym: u32, shift: bool) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods {
-            shift,
-            ..Mods::default()
-        },
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: Mods { shift, ..Mods::default() }, edit: None })
 }
 
 #[test]
@@ -819,23 +652,11 @@ fn the_list_is_the_tab_stop_between_the_strip_and_close_and_takes_the_arrows() {
         "a reading keeps the caret with nothing picked"
     );
     s.list_input(&key(keysym::DOWN, false), &ctx);
-    assert_eq!(
-        s.lists.threads.list.selected(),
-        Some(1),
-        "Down from the first row"
-    );
+    assert_eq!(s.lists.threads.list.selected(), Some(1), "Down from the first row");
     assert_eq!(s.list_input(&key(keysym::TAB, false), &ctx), taken);
     assert!(!s.lists.focused);
-    assert_eq!(
-        s.sheet.open().focus(),
-        s.sheet.open().index_of(propsheet::OK),
-        "Close"
-    );
-    assert_eq!(
-        s.list_input(&key(keysym::TAB, true), &ctx),
-        taken,
-        "Shift+Tab back"
-    );
+    assert_eq!(s.sheet.open().focus(), s.sheet.open().index_of(propsheet::OK), "Close");
+    assert_eq!(s.list_input(&key(keysym::TAB, true), &ctx), taken, "Shift+Tab back");
     assert!(s.lists.focused);
     s.list_input(&key(keysym::TAB, true), &ctx);
     assert!(s.sheet.tabs.focused && !s.lists.focused, "on to the strip");
@@ -847,11 +668,7 @@ fn a_press_in_the_list_picks_a_row_and_a_title_release_sorts() {
     let mut s = notepad();
     open_tab(&mut s, Tab::Files);
     s.show(Instant::now(), &reading());
-    let lay = s
-        .lists
-        .files
-        .list
-        .layout(s.sheet.on_page(lists::LIST), &ctx);
+    let lay = s.lists.files.list.layout(s.sheet.on_page(lists::LIST), &ctx);
     let row = lay.body;
     let (x, y) = (row.x + 10, row.y + lay.row_h() + 2);
     let press = |x, y| {
@@ -878,11 +695,7 @@ fn a_press_in_the_list_picks_a_row_and_a_title_release_sorts() {
     let (hx, hy) = (lay.header.x + 5, lay.header.y + 3);
     s.list_input(&press(hx, hy), &ctx);
     s.list_input(&release(hx, hy), &ctx);
-    assert_eq!(
-        s.lists.files.list.view.sort,
-        Some((0, false)),
-        "FD the other way"
-    );
+    assert_eq!(s.lists.files.list.view.sort, Some((0, false)), "FD the other way");
     assert_eq!(column(&s, Tab::Files, 0), ["9", "5", "3", "0"]);
     assert_eq!(s.lists.files.list.selected(), Some(2), "fd 3 kept");
 }
@@ -890,10 +703,7 @@ fn a_press_in_the_list_picks_a_row_and_a_title_release_sorts() {
 #[test]
 fn every_list_title_fits_its_header_with_the_sort_arrow() {
     let over = reprisekit::interfaces::overflows(|_, theme, text| {
-        let p = reprisekit::look::Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        let p = reprisekit::look::Paint { s: 1, ..theme.paint() };
         let lists = lists::Lists::new();
         let mut over = Vec::new();
         for list in [&lists.threads.list, &lists.files.list] {
@@ -928,11 +738,7 @@ fn a_reused_descriptor_number_drops_the_pick_and_the_caret_stays_on_its_row() {
     ]);
     s.show(Instant::now(), &later);
     let sel = &s.lists.files.list.view.selection;
-    assert_eq!(
-        s.lists.files.list.selected(),
-        None,
-        "fd 3 is another file now"
-    );
+    assert_eq!(s.lists.files.list.selected(), None, "fd 3 is another file now");
     assert_eq!(sel.focus, Some(1), "the caret stays on fd 3's row");
 }
 
@@ -999,11 +805,7 @@ fn a_program_menu_opens_details_on_its_process_and_greys_without_one() {
             break;
         }
     }
-    assert_eq!(
-        details_live(&t),
-        ("Details...".into(), None),
-        "its process is not listed"
-    );
+    assert_eq!(details_live(&t), ("Details...".into(), None), "its process is not listed");
     t.act(Act::Details);
     assert!(t.details.is_empty());
 }

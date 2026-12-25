@@ -185,20 +185,14 @@ pub fn osc7_path(uri: &str, local: &str) -> Option<PathBuf> {
 /// directories, which this machine may also have.
 pub fn osc7_dir(path: PathBuf, shell_cwd: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
-    let (at, cwd) = (
-        std::fs::metadata(&path).ok()?,
-        std::fs::metadata(shell_cwd).ok()?,
-    );
+    let (at, cwd) = (std::fs::metadata(&path).ok()?, std::fs::metadata(shell_cwd).ok()?);
     (at.is_dir() && at.dev() == cwd.dev() && at.ino() == cwd.ino()).then_some(path)
 }
 
 /// A dead network mount never answers. Tests stat only local folders, which a loaded machine may
 /// still answer past 200 ms.
-const CHECK_WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(30)
-} else {
-    Duration::from_millis(200)
-};
+const CHECK_WAIT: Duration =
+    if cfg!(test) { Duration::from_secs(30) } else { Duration::from_millis(200) };
 
 /// `reported`, the shell's last OSC 7, when that is its own directory, else the shell's; home when
 /// the stat takes past [`CHECK_WAIT`].
@@ -219,9 +213,8 @@ pub fn folder(dir: PathBuf) -> Option<PathBuf> {
 /// None once `wait` passes; the thread is left behind.
 fn within<T: Send + 'static>(wait: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let spawned = std::thread::Builder::new()
-        .name("reprise-terminal-cwd".into())
-        .spawn(move || tx.send(f()));
+    let spawned =
+        std::thread::Builder::new().name("reprise-terminal-cwd".into()).spawn(move || tx.send(f()));
     spawned.ok()?;
     rx.recv_timeout(wait).ok()
 }
@@ -242,15 +235,7 @@ pub struct Reader {
 
 impl Reader {
     pub fn new(file: File, leader: Leader, host: String, cwd: Arc<Mutex<Option<PathBuf>>>) -> Self {
-        Reader {
-            file,
-            leader,
-            filter: Default::default(),
-            out: Vec::new(),
-            sent: 0,
-            host,
-            cwd,
-        }
+        Reader { file, leader, filter: Default::default(), out: Vec::new(), sent: 0, host, cwd }
     }
 
     pub fn opened(&self) -> Arc<std::sync::atomic::AtomicUsize> {
@@ -339,21 +324,13 @@ mod tests {
     fn a_command_is_its_name_and_the_first_word_after_it() {
         for (comm, args, shown) in [
             ("sleep", "sleep 300", "sleep 300"),
-            (
-                "python3",
-                "/usr/bin/python3 jobs/serve.py 8000",
-                "python3 serve.py",
-            ),
+            ("python3", "/usr/bin/python3 jobs/serve.py 8000", "python3 serve.py"),
             ("top", "top", "top"),
             ("less", "less -R log.txt", "less"),
             ("mysql", "mysql -psecret db", "mysql"),
             ("job.py", "/usr/bin/python3 ./job.py", "job.py"),
             ("job.py", "/usr/bin/python3 ./job.py a.csv", "job.py a.csv"),
-            (
-                "a-long-job-name",
-                "/bin/sh -e ./a-long-job-name.sh a.csv",
-                "a-long-job-name a.csv",
-            ),
+            ("a-long-job-name", "/bin/sh -e ./a-long-job-name.sh a.csv", "a-long-job-name a.csv"),
             ("bash", "-bash", "bash"),
             ("make", "make DEPLOY_TOKEN=abc deploy", "make"),
             ("curl", "curl https://hooks.example/T0/SECRET", "curl"),
@@ -367,40 +344,22 @@ mod tests {
     #[test]
     fn a_wrappers_child_is_the_shell_of_what_runs_under_it() {
         let me = std::process::id();
-        let mut child = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         let above = parent(me).unwrap();
         let shell = |pid, runs, fg| Leader { pid, runs }.shell_under(fg);
         assert_eq!(shell(me, Runs::Profile, me), me);
         assert_eq!(shell(me, Runs::Profile, child.id()), child.id());
-        assert_eq!(
-            shell(above, Runs::Profile, child.id()),
-            me,
-            "a program the shell started"
-        );
+        assert_eq!(shell(above, Runs::Profile, child.id()), me, "a program the shell started");
         assert_eq!(shell(me, Runs::Shell, child.id()), me, "no wrapper");
-        assert_eq!(
-            shell(child.id(), Runs::Profile, me),
-            child.id(),
-            "not under it"
-        );
+        assert_eq!(shell(child.id(), Runs::Profile, me), child.id(), "not under it");
         child.kill().unwrap();
         child.wait().unwrap();
-        assert_eq!(
-            shell(me, Runs::Profile, child.id()),
-            me,
-            "its leader has ended"
-        );
+        assert_eq!(shell(me, Runs::Profile, child.id()), me, "its leader has ended");
     }
 
     fn reader(rx: std::os::unix::net::UnixStream) -> Reader {
         let file = File::from(std::os::fd::OwnedFd::from(rx));
-        let leader = Leader {
-            pid: 0,
-            runs: Runs::Shell,
-        };
+        let leader = Leader { pid: 0, runs: Runs::Shell };
         Reader::new(file, leader, String::new(), Default::default())
     }
 
@@ -452,27 +411,16 @@ mod tests {
         use alacritty_terminal::tty::{self, Options, Shell};
         let script = r"printf '\033]7;file:///nonexistent-reprise\007'; exec sleep 5";
         let options = Options {
-            shell: Some(Shell::new(
-                "/bin/sh".into(),
-                vec!["-c".into(), script.into()],
-            )),
+            shell: Some(Shell::new("/bin/sh".into(), vec!["-c".into(), script.into()])),
             working_directory: None,
             drain_on_exit: false,
             env: Default::default(),
         };
-        let size = WindowSize {
-            num_lines: 24,
-            num_cols: 80,
-            cell_width: 8,
-            cell_height: 16,
-        };
+        let size = WindowSize { num_lines: 24, num_cols: 80, cell_width: 8, cell_height: 16 };
         let pty = tty::new(&options, size, 0).unwrap();
         let cwd = Arc::new(Mutex::new(None));
         let file = pty.file().try_clone().unwrap();
-        let leader = Leader {
-            pid: pty.child().id(),
-            runs: Runs::Shell,
-        };
+        let leader = Leader { pid: pty.child().id(), runs: Runs::Shell };
         let mut r = Reader::new(file, leader, String::new(), cwd.clone());
         let mut buf = [0u8; 256];
         for _ in 0..500 {
@@ -517,11 +465,7 @@ mod tests {
         let at = |uri: String| osc7_path(&uri, "box").and_then(|p| osc7_dir(p, &here));
         let (h, o, l) = (here.display(), other.display(), link.display());
         assert_eq!(at(format!("file://{h}")), Some(here.clone()));
-        assert_eq!(
-            at(format!("file://box{l}")),
-            Some(link.clone()),
-            "a link keeps its name"
-        );
+        assert_eq!(at(format!("file://box{l}")), Some(link.clone()), "a link keeps its name");
         assert_eq!(
             at(format!("file://{o}")),
             None,

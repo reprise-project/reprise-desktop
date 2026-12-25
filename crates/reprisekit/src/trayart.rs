@@ -74,12 +74,7 @@ impl NetIcon {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Ac,
-    Battery {
-        percent: u8,
-        charging: bool,
-        low: bool,
-        critical: bool,
-    },
+    Battery { percent: u8, charging: bool, low: bool, critical: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,11 +114,8 @@ const UPDATES: [(Updates, &str); 4] = [
     (Updates::Restart, "restart"),
     (Updates::LogOff, "log-off"),
 ];
-const BUTTONS: [(MouseButton, &str); 3] = [
-    (MouseButton::Left, "left"),
-    (MouseButton::Middle, "middle"),
-    (MouseButton::Right, "right"),
-];
+const BUTTONS: [(MouseButton, &str); 3] =
+    [(MouseButton::Left, "left"), (MouseButton::Middle, "middle"), (MouseButton::Right, "right")];
 
 fn word<T: Copy + PartialEq>(table: &[(T, &'static str)], v: T) -> &'static str {
     table.iter().find(|(t, _)| *t == v).map_or("", |(_, w)| w)
@@ -154,12 +146,7 @@ impl TrayArt {
             TrayArt::Volume(v) => format!("volume-{}", word(&VOLUMES, v)),
             TrayArt::Bluetooth { on } => format!("bluetooth-{}", if on { "on" } else { "off" }),
             TrayArt::Power(Source::Ac) => "power-ac".into(),
-            TrayArt::Power(Source::Battery {
-                percent,
-                charging,
-                low,
-                critical,
-            }) => format!(
+            TrayArt::Power(Source::Battery { percent, charging, low, critical }) => format!(
                 "battery-{percent}{}{}{}",
                 flag(charging, "charging"),
                 flag(low, "low"),
@@ -242,11 +229,7 @@ impl TrayArt {
                 ),
             };
             let has = takes(&["vpn", "limited"])?;
-            return Some(TrayArt::Net {
-                icon,
-                vpn: has("vpn"),
-                limited: has("limited"),
-            });
+            return Some(TrayArt::Net { icon, vpn: has("vpn"), limited: has("limited") });
         }
         if let Some(rest) = name.strip_prefix("battery-") {
             let percent = u8::try_from(number(rest)?).ok().filter(|&p| p <= 100)?;
@@ -261,34 +244,22 @@ impl TrayArt {
         if let Some(rest) = name.strip_prefix("mouse-keys-") {
             let pick = value(&BUTTONS, rest)?;
             let has = takes(&["held", "paused"])?;
-            return Some(TrayArt::MouseKeys {
-                pick,
-                held: has("held"),
-                paused: has("paused"),
-            });
+            return Some(TrayArt::MouseKeys { pick, held: has("held"), paused: has("paused") });
         }
         if let Some(rest) = name.strip_prefix("bell-") {
             let unseen = number(rest)? as usize;
             let has = takes(&["dnd"])?;
-            return Some(TrayArt::Bell {
-                unseen,
-                dnd: has("dnd"),
-            });
+            return Some(TrayArt::Bell { unseen, dnd: has("dnd") });
         }
         if let Some(rest) = name.strip_prefix("sticky-keys-") {
             let held = number(rest)?;
             let has = takes(&["locked"])?;
-            return Some(TrayArt::StickyKeys {
-                held,
-                locked: has("locked"),
-            });
+            return Some(TrayArt::StickyKeys { held, locked: has("locked") });
         }
         let art = match name {
             "printer" => {
                 let has = takes(&["error"])?;
-                return Some(TrayArt::Printer {
-                    error: has("error"),
-                });
+                return Some(TrayArt::Printer { error: has("error") });
             }
             "displays" => {
                 let has = takes(&["warm"])?;
@@ -383,16 +354,11 @@ impl SystemIcon {
     pub fn art(self) -> Option<TrayArt> {
         match self {
             SystemIcon::Clock | SystemIcon::Layout => None,
-            SystemIcon::Notifications => Some(TrayArt::Bell {
-                unseen: 0,
-                dnd: false,
-            }),
+            SystemIcon::Notifications => Some(TrayArt::Bell { unseen: 0, dnd: false }),
             SystemIcon::Volume => Some(TrayArt::Volume(Volume::High)),
-            SystemIcon::Network => Some(TrayArt::Net {
-                icon: NetIcon::Wired,
-                vpn: false,
-                limited: false,
-            }),
+            SystemIcon::Network => {
+                Some(TrayArt::Net { icon: NetIcon::Wired, vpn: false, limited: false })
+            }
             SystemIcon::Power => Some(TrayArt::Power(Source::Ac)),
         }
     }
@@ -439,29 +405,14 @@ pub(crate) fn every() -> Vec<TrayArt> {
         TrayArt::Printer { error: false },
         TrayArt::Printer { error: true },
         TrayArt::Eject,
-        TrayArt::StickyKeys {
-            held: 0,
-            locked: false,
-        },
-        TrayArt::StickyKeys {
-            held: 1 | 4 | 8 | 64,
-            locked: false,
-        },
-        TrayArt::StickyKeys {
-            held: 1,
-            locked: true,
-        },
+        TrayArt::StickyKeys { held: 0, locked: false },
+        TrayArt::StickyKeys { held: 1 | 4 | 8 | 64, locked: false },
+        TrayArt::StickyKeys { held: 1, locked: true },
         TrayArt::KeyDelay,
         TrayArt::Displays { warm: false },
         TrayArt::Displays { warm: true },
-        TrayArt::Bell {
-            unseen: 0,
-            dnd: false,
-        },
-        TrayArt::Bell {
-            unseen: 12,
-            dnd: true,
-        },
+        TrayArt::Bell { unseen: 0, dnd: false },
+        TrayArt::Bell { unseen: 12, dnd: true },
         TrayArt::Recording,
         TrayArt::Sharing,
         TrayArt::Microphone,
@@ -477,16 +428,9 @@ mod tests {
 
     #[test]
     fn a_wireless_link_shows_the_list_bars_less_one() {
-        for (strength, bars) in [
-            (0, 0),
-            (20, 0),
-            (21, 1),
-            (40, 1),
-            (41, 2),
-            (80, 3),
-            (81, 4),
-            (100, 4),
-        ] {
+        for (strength, bars) in
+            [(0, 0), (20, 0), (21, 1), (40, 1), (41, 2), (80, 3), (81, 4), (100, 4)]
+        {
             assert_eq!(
                 NetIcon::wireless(strength),
                 NetIcon::Wireless(bars),
@@ -515,11 +459,7 @@ mod tests {
 
     #[test]
     fn ids_read_as_names_with_flags() {
-        let net = TrayArt::Net {
-            icon: NetIcon::Wireless(3),
-            vpn: true,
-            limited: false,
-        };
+        let net = TrayArt::Net { icon: NetIcon::Wireless(3), vpn: true, limited: false };
         assert_eq!(net.id(), "net-wireless-3+vpn");
         let battery = TrayArt::Power(Source::Battery {
             percent: 40,

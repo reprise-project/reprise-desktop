@@ -129,10 +129,7 @@ fn probed(working: &[(Codec, Backend)], accepted: impl Fn(AudioCodec) -> bool) -
             }
         }
     }
-    let audio = AudioCodec::ALL
-        .into_iter()
-        .filter(|&a| accepted(a))
-        .collect();
+    let audio = AudioCodec::ALL.into_iter().filter(|&a| accepted(a)).collect();
     Probed { video, audio }
 }
 
@@ -179,14 +176,12 @@ fn record(args: &Args, stop: libc::sigset_t) -> Result<Outcome, String> {
     ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Error);
     let settings = repriseconf::current().recording;
     let codec = settings.codec;
-    let sound = args
-        .sound
-        .then(|| open_sound(&settings, Sound::open))
-        .transpose()?
-        .map(|s| match args.microphone {
+    let sound = args.sound.then(|| open_sound(&settings, Sound::open)).transpose()?.map(|s| {
+        match args.microphone {
             true => s.with_microphone(),
             false => s,
-        });
+        }
+    });
     let (tx, events) = mpsc::channel();
     let stopping = Arc::new(AtomicBool::new(false));
     signals(stop, tx.clone(), stopping.clone());
@@ -312,13 +307,7 @@ fn open_sound(
     r: &Recording,
     open: impl FnOnce(AudioCodec, u32, bool, u8) -> Result<Sound, String>,
 ) -> Result<Sound, String> {
-    open(
-        r.audio_codec,
-        r.audio_bitrate,
-        r.audio_vbr,
-        r.flac_compression,
-    )
-    .map_err(|e| {
+    open(r.audio_codec, r.audio_bitrate, r.audio_vbr, r.flac_compression).map_err(|e| {
         log::warn!("{e}");
         tr!("no-audio-encoder", codec = r.audio_codec.label())
     })
@@ -359,18 +348,9 @@ fn making(settings: &Recording, refresh_hz: Option<u32>, sound: Option<Sound>) -
         (0, RateMode::Constant) | (1.., _) => rate_hint + stream_margin(rate_hint),
         (0, _) => stream::MAX_RATE,
     };
-    let coding = Coding {
-        codec: settings.codec,
-        rate,
-        rate_hint,
-        keyframe_s: settings.keyframe_interval,
-    };
-    Making {
-        coding,
-        pacer,
-        stream_rate,
-        sound,
-    }
+    let coding =
+        Coding { codec: settings.codec, rate, rate_hint, keyframe_s: settings.keyframe_interval };
+    Making { coding, pacer, stream_rate, sound }
 }
 
 /// The render node, and the backends to try in turn with the stream modifiers each maps. An area
@@ -444,16 +424,10 @@ impl Drop for Capture {
 /// Captures the default sink's monitor, or the default source, into `tx` until dropped.
 fn capture_sound(tx: mpsc::Sender<Event>, source: Source) -> Result<Capture, String> {
     let (thread, tap, name) = match source {
-        Source::Played => (
-            "reprise-record-sound",
-            Tap::Monitor(None),
-            "Screen recording",
-        ),
-        Source::Microphone => (
-            "reprise-record-mic",
-            Tap::Microphone,
-            "Screen recording microphone",
-        ),
+        Source::Played => ("reprise-record-sound", Tap::Monitor(None), "Screen recording"),
+        Source::Microphone => {
+            ("reprise-record-mic", Tap::Microphone, "Screen recording microphone")
+        }
     };
     Capture::spawn(thread, move |stopped| {
         pipewire::init();
@@ -692,10 +666,7 @@ impl<'a> File<'a> {
         if self.movie.is_none() && !self.reopen(&frame, at)? {
             return Ok(());
         }
-        match self
-            .pacer
-            .frame(at.duration_since(start).as_millis() as i64)
-        {
+        match self.pacer.frame(at.duration_since(start).as_millis() as i64) {
             Pace::Hold => self.held = Some(frame),
             Pace::Code(pts) => {
                 self.held = None;
@@ -838,9 +809,7 @@ impl<'a> File<'a> {
     ) -> Result<Movie, reprisevideo::encode::EncodeError> {
         #[cfg(any(test, feature = "fallback-test"))]
         if self.forced.is_some() && backend.gpu().is_some() {
-            return Err(reprisevideo::encode::EncodeError(
-                "failing to open on purpose".into(),
-            ));
+            return Err(reprisevideo::encode::EncodeError("failing to open on purpose".into()));
         }
         let coding = &self.coding;
         Movie::open(backend, coding, self.device, fourcc, frame, size, origin)
@@ -913,10 +882,7 @@ impl<'a> File<'a> {
             VIDEO => movie::TIME_BASE.into(),
             _ => ffmpeg::Rational(1, sound::RATE as i32),
         };
-        let to = output
-            .stream(stream)
-            .map(|s| s.time_base())
-            .ok_or("no such stream")?;
+        let to = output.stream(stream).map(|s| s.time_base()).ok_or("no such stream")?;
         for mut p in packets {
             p.set_stream(stream);
             if stream == VIDEO {
@@ -1033,9 +999,7 @@ fn unclose(file: &std::fs::File, header: &[u8], end: u64) -> std::io::Result<()>
 }
 
 fn errno(e: std::io::Error) -> ffmpeg::Error {
-    ffmpeg::Error::Other {
-        errno: e.raw_os_error().unwrap_or(libc::EIO),
-    }
+    ffmpeg::Error::Other { errno: e.raw_os_error().unwrap_or(libc::EIO) }
 }
 
 /// `area` of a screen `logical` in size in the pixels of its `frame`, the size made even.
@@ -1103,10 +1067,7 @@ mod forced {
         if order.iter().all(|(b, _)| b.gpu().is_none()) {
             order.insert(0, (Backend::Vulkan, vec![DRM_FORMAT_MOD_LINEAR, Y_TILED]));
         }
-        let forced = Forced {
-            buffers: true,
-            asked: None,
-        };
+        let forced = Forced { buffers: true, asked: None };
         (order, Some(forced))
     }
 }
@@ -1124,9 +1085,8 @@ fn block_stop_signals() -> libc::sigset_t {
 }
 
 fn signals(set: libc::sigset_t, tx: mpsc::Sender<Event>, stopping: Arc<AtomicBool>) {
-    let spawned = std::thread::Builder::new()
-        .name("reprise-record-signals".into())
-        .spawn(move || {
+    let spawned =
+        std::thread::Builder::new().name("reprise-record-signals".into()).spawn(move || {
             let mut signal = 0;
             // SAFETY: `set` is blocked in every thread; `signal` is a valid out-param.
             if unsafe { libc::sigwait(&set, &mut signal) } == 0 {
@@ -1192,25 +1152,13 @@ mod tests {
     #[test]
     fn no_encoder_for_the_codec_fails_naming_it() {
         ffmpeg::init().unwrap();
-        assert_eq!(
-            first_encoder(&[], Codec::H265).unwrap_err(),
-            "No H.265 encoder works here."
-        );
+        assert_eq!(first_encoder(&[], Codec::H265).unwrap_err(), "No H.265 encoder works here.");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
-        let av1 = Recording {
-            codec: Codec::Av1,
-            ..Recording::default()
-        };
-        let mut file = File::new(
-            &path,
-            &node,
-            Vec::new(),
-            None,
-            (64, 64),
-            making(&av1, None, None),
-        );
+        let av1 = Recording { codec: Codec::Av1, ..Recording::default() };
+        let mut file =
+            File::new(&path, &node, Vec::new(), None, (64, 64), making(&av1, None, None));
         assert_eq!(
             file.frame(grey(0x80), Instant::now()).unwrap_err(),
             "No AV1 encoder could code the screen."
@@ -1220,42 +1168,24 @@ mod tests {
 
     #[test]
     fn the_settings_pick_the_rate_hint_the_cap_and_the_fixed_rate() {
-        let at = |rate, frame_rate| Recording {
-            rate,
-            frame_rate,
-            ..Recording::default()
-        };
+        let at = |rate, frame_rate| Recording { rate, frame_rate, ..Recording::default() };
         let aac = Sound::open(AudioCodec::Aac, 160, true, 5).unwrap();
         let m = making(&at(RateMode::Quality, 0), Some(144), Some(aac));
         assert_eq!(m.coding.rate_hint, 144);
         assert_eq!(m.stream_rate, 360, "every frame the screen makes");
-        assert_eq!(
-            m.pacer,
-            Pacer::new(144, false),
-            "the refresh paces the screen rate"
-        );
+        assert_eq!(m.pacer, Pacer::new(144, false), "the refresh paces the screen rate");
         assert_eq!(m.coding.rate, RateControl::Quality(55));
         assert!(m.sound.is_some());
         let m = making(&at(RateMode::Average, 30), None, None);
-        assert_eq!(
-            (m.coding.rate, m.coding.rate_hint),
-            (RateControl::Average(8000), 30)
-        );
+        assert_eq!((m.coding.rate, m.coding.rate_hint), (RateControl::Average(8000), 30));
         assert_eq!(m.pacer, Pacer::new(30, false));
         assert_eq!(m.stream_rate, 33);
         assert!(m.sound.is_none());
         let m = making(&at(RateMode::Average, 0), None, None);
         assert_eq!(m.stream_rate, 360, "an unknown refresh caps nothing");
         let m = making(&at(RateMode::Constant, 0), None, None);
-        assert_eq!(
-            (m.coding.rate, m.coding.rate_hint),
-            (RateControl::Constant(8000), 60)
-        );
-        assert_eq!(
-            m.pacer,
-            Pacer::new(60, true),
-            "at the screen's rate when none is set"
-        );
+        assert_eq!((m.coding.rate, m.coding.rate_hint), (RateControl::Constant(8000), 60));
+        assert_eq!(m.pacer, Pacer::new(60, true), "at the screen's rate when none is set");
         assert_eq!(m.stream_rate, 66);
         let m = making(&at(RateMode::Constant, 0), Some(144), None);
         assert_eq!(m.coding.rate_hint, 60, "a 144 Hz screen");
@@ -1298,20 +1228,14 @@ mod tests {
 
     #[test]
     fn a_stream_asked_above_the_grid_fills_every_slot() {
-        assert!(
-            repeated_slots(30) > 0,
-            "frames asked at the grid's rate fall behind it"
-        );
+        assert!(repeated_slots(30) > 0, "frames asked at the grid's rate fall behind it");
         assert_eq!(repeated_slots(30 + stream_margin(30)), 0);
     }
 
     #[test]
     fn no_encoder_for_the_audio_codec_fails_naming_it() {
-        let opus = Recording {
-            audio_codec: AudioCodec::Opus,
-            audio_bitrate: 96,
-            ..Recording::default()
-        };
+        let opus =
+            Recording { audio_codec: AudioCodec::Opus, audio_bitrate: 96, ..Recording::default() };
         let mut asked = None;
         let failed = open_sound(&opus, |codec, kbit, _, _| {
             asked = Some((codec, kbit));
@@ -1356,18 +1280,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
-        let capped = Recording {
-            frame_rate: 10,
-            ..Recording::default()
-        };
-        let mut file = File::new(
-            &path,
-            &node,
-            software(),
-            None,
-            (64, 64),
-            making(&capped, None, None),
-        );
+        let capped = Recording { frame_rate: 10, ..Recording::default() };
+        let mut file =
+            File::new(&path, &node, software(), None, (64, 64), making(&capped, None, None));
         let t0 = Instant::now();
         let at = |ms| t0 + Duration::from_millis(ms);
         for (ms, v) in [(0, 0x20), (30, 0x40), (60, 0x60)] {
@@ -1387,10 +1302,7 @@ mod tests {
         let video = input.stream(VIDEO).unwrap();
         let tb = video.time_base();
         let lasts = video.duration() * 1000 * i64::from(tb.0) / i64::from(tb.1);
-        assert!(
-            (600..=700).contains(&lasts),
-            "the last picture is shown to the end: {lasts} ms"
-        );
+        assert!((600..=700).contains(&lasts), "the last picture is shown to the end: {lasts} ms");
     }
 
     #[test]
@@ -1400,22 +1312,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
-        let h265 = Recording {
-            codec: Codec::H265,
-            ..Recording::default()
-        };
-        let mut file = File::new(
-            &path,
-            &node,
-            software(),
-            None,
-            (64, 64),
-            making(&h265, None, None),
-        );
+        let h265 = Recording { codec: Codec::H265, ..Recording::default() };
+        let mut file =
+            File::new(&path, &node, software(), None, (64, 64), making(&h265, None, None));
         let t0 = Instant::now();
         file.frame(grey(0x20), t0).unwrap();
-        file.frame(grey(0xe0), t0 + Duration::from_millis(40))
-            .unwrap();
+        file.frame(grey(0xe0), t0 + Duration::from_millis(40)).unwrap();
         file.finish().unwrap();
         let input = ffmpeg::format::input(&path).unwrap();
         let video = input.streams().best(ffmpeg::media::Type::Video).unwrap();
@@ -1449,30 +1351,21 @@ mod tests {
         ffmpeg::init().unwrap();
         ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
         let dir = tempfile::tempdir().unwrap();
-        let (name, kept, victim) = (
-            dir.path().join("a.mp4"),
-            dir.path().join("b.mp4"),
-            dir.path().join("victim"),
-        );
+        let (name, kept, victim) =
+            (dir.path().join("a.mp4"), dir.path().join("b.mp4"), dir.path().join("victim"));
         std::fs::write(&victim, "keep").unwrap();
         let handed = std::fs::File::create_new(&name).unwrap();
         std::fs::rename(&name, &kept).unwrap();
         std::os::unix::fs::symlink(&victim, &name).unwrap();
         let path = movie_url(handed.as_raw_fd()).unwrap();
         let node = PathBuf::from(probe::RENDER_NODE);
-        let area = Some(Area {
-            x: 8,
-            y: 4,
-            width: 32,
-            height: 24,
-        });
+        let area = Some(Area { x: 8, y: 4, width: 32, height: 24 });
         let x264 = vec![(Backend::Software, vec![DRM_FORMAT_MOD_LINEAR])];
         let mut file = File::new(&path, &node, x264, area, (64, 48), h264());
         let t0 = Instant::now();
         for (i, grey) in [0x20u8, 0x80, 0xe0].into_iter().enumerate() {
             let frame = Frame::detached(vec![grey; 64 * 48 * 4], (64, 48), Vec::new());
-            file.frame(frame, t0 + Duration::from_millis(400 * i as u64))
-                .unwrap();
+            file.frame(frame, t0 + Duration::from_millis(400 * i as u64)).unwrap();
         }
         file.finish().unwrap();
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
@@ -1487,10 +1380,7 @@ mod tests {
         assert!((0.8..1.5).contains(&seconds), "{seconds} s");
         let boxes = boxes(&kept);
         assert_eq!(boxes[0], "ftyp");
-        assert!(
-            before(&boxes, "mdat", "moov"),
-            "a plain file, its index last: {boxes:?}"
-        );
+        assert!(before(&boxes, "mdat", "moov"), "a plain file, its index last: {boxes:?}");
     }
 
     #[test]
@@ -1503,10 +1393,7 @@ mod tests {
         let changed = "The screen changed size or format.";
         let full = "Cannot finish the recording: No space left on device";
         let none = "No picture of the screen came.";
-        assert_eq!(
-            outcome(true, true, stop(), (None, None), Ok(())),
-            Ok(Outcome::Saved)
-        );
+        assert_eq!(outcome(true, true, stop(), (None, None), Ok(())), Ok(Outcome::Saved));
         let unplugged = "The screen was disconnected or its picture ended.";
         assert_eq!(
             outcome(true, true, ended(), (None, None), Ok(())),
@@ -1523,13 +1410,7 @@ mod tests {
             Ok(Outcome::MicrophoneStopped(mic.into()))
         );
         assert_eq!(
-            outcome(
-                true,
-                true,
-                stop(),
-                (Some(gone.into()), Some(mic.into())),
-                Ok(())
-            ),
+            outcome(true, true, stop(), (Some(gone.into()), Some(mic.into())), Ok(())),
             Ok(Outcome::SoundStopped(gone.into())),
             "what plays outranks the microphone"
         );
@@ -1555,31 +1436,19 @@ mod tests {
             Ok(Outcome::EndedEarly(full.into()))
         );
         let refused = "No AV1 encoder could code the screen.";
-        assert_eq!(
-            outcome(true, false, e(refused), (None, None), Ok(())),
-            fails(refused)
-        );
-        assert_eq!(
-            outcome(true, false, ended(), (None, None), Ok(())),
-            fails(none)
-        );
+        assert_eq!(outcome(true, false, e(refused), (None, None), Ok(())), fails(refused));
+        assert_eq!(outcome(true, false, ended(), (None, None), Ok(())), fails(none));
         assert_eq!(
             outcome(false, false, e("every source ended"), (None, None), Ok(())),
             fails(none)
         );
-        assert_eq!(
-            outcome(false, false, ended(), (None, None), Ok(())),
-            fails(none)
-        );
+        assert_eq!(outcome(false, false, ended(), (None, None), Ok(())), fails(none));
         assert_eq!(
             outcome(false, false, stop(), (None, None), Ok(())),
             Ok(Outcome::Stopped),
             "stopped before the first frame"
         );
-        assert_eq!(
-            outcome(true, false, stop(), (None, None), Ok(())),
-            Ok(Outcome::Stopped)
-        );
+        assert_eq!(outcome(true, false, stop(), (None, None), Ok(())), Ok(Outcome::Stopped));
     }
 
     #[test]
@@ -1598,11 +1467,7 @@ mod tests {
                 objects: vec![Arc::new(fd.into())],
                 fourcc: XRGB8888,
                 modifier: Y_TILED,
-                planes: vec![Plane {
-                    object: 0,
-                    offset: 0,
-                    stride: 256,
-                }],
+                planes: vec![Plane { object: 0, offset: 0, stride: 256 }],
             };
             Frame::unleased(buffer, (64, 64))
         };
@@ -1649,25 +1514,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
-        let flac = Recording {
-            audio_codec: AudioCodec::Flac,
-            ..Recording::default()
-        };
+        let flac = Recording { audio_codec: AudioCodec::Flac, ..Recording::default() };
         let sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap();
         let making = making(&flac, Some(60), Some(sound));
         let mut file = File::new(&path, &node, software(), None, (64, 64), making);
         let t0 = Instant::now();
         file.frame(grey(0x10), t0).unwrap();
         for i in 1..=5 {
-            let tone = (0..960)
-                .flat_map(|n| [(n * i) as u8; 4])
-                .collect::<Vec<_>>();
-            file.sound(
-                Source::Played,
-                &tone,
-                t0 + Duration::from_millis(20 * i as u64),
-            )
-            .unwrap();
+            let tone = (0..960).flat_map(|n| [(n * i) as u8; 4]).collect::<Vec<_>>();
+            file.sound(Source::Played, &tone, t0 + Duration::from_millis(20 * i as u64)).unwrap();
         }
         file.finish().unwrap();
         let input = ffmpeg::format::input(&path).unwrap();
@@ -1690,10 +1545,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
-        let flac = Recording {
-            audio_codec: AudioCodec::Flac,
-            ..Recording::default()
-        };
+        let flac = Recording { audio_codec: AudioCodec::Flac, ..Recording::default() };
         let sound = Sound::open(AudioCodec::Flac, 160, true, 5).unwrap();
         let making = making(&flac, Some(60), Some(sound));
         let mut file = File::new(&path, &node, software(), None, (64, 64), making);
@@ -1728,11 +1580,7 @@ mod tests {
     #[test]
     fn each_capture_end_is_worded_and_what_plays_keeps_pipewires_own_error() {
         use Source::{Microphone, Played};
-        let raw = || {
-            Err(Ended::Failed(
-                "error alloc buffers: Invalid argument".into(),
-            ))
-        };
+        let raw = || Err(Ended::Failed("error alloc buffers: Invalid argument".into()));
         let stopped =
             "The microphone stopped working; the rest of the recording has only what played.";
         for (source, end, line) in [
@@ -1740,11 +1588,7 @@ mod tests {
             (Played, Err(Ended::NoSink), "No sound output was found."),
             (Played, raw(), "error alloc buffers: Invalid argument"),
             (Played, Ok(()), "PipeWire ended the capture."),
-            (
-                Microphone,
-                Err(Ended::NoMicrophone),
-                "No microphone was found.",
-            ),
+            (Microphone, Err(Ended::NoMicrophone), "No microphone was found."),
             (
                 Microphone,
                 Err(Ended::MicrophoneLost),
@@ -1784,17 +1628,11 @@ mod tests {
         let mic = capture_until_stopped(|| {});
         file.captures.push((Source::Microphone, mic));
         let (tx, events) = mpsc::channel();
-        for event in [
-            Event::MicrophoneStopped("The source went away.".into()),
-            Event::Stop,
-        ] {
+        for event in [Event::MicrophoneStopped("The source went away.".into()), Event::Stop] {
             assert!(tx.send(event).is_ok());
         }
         assert_eq!(file.run(&events), Ok(End::Stopped));
-        assert_eq!(
-            file.microphone_stopped.as_deref(),
-            Some("The source went away.")
-        );
+        assert_eq!(file.microphone_stopped.as_deref(), Some("The source went away."));
         assert_eq!(file.sound_stopped, None, "no sound stopped notice");
     }
 
@@ -1862,11 +1700,7 @@ mod tests {
             assert!(tx.send(event).is_ok());
         }
         assert_eq!(file.run(&events), Ok(End::Stopped));
-        assert_eq!(
-            stopped.try_recv(),
-            Ok(()),
-            "stopped before the file finishes"
-        );
+        assert_eq!(stopped.try_recv(), Ok(()), "stopped before the file finishes");
         assert!(file.captures.is_empty());
         assert_eq!(file.microphone_stopped, None, "a stop the recorder made");
     }
@@ -1882,12 +1716,7 @@ mod tests {
         for (events, stopping, ends, opens) in [
             (vec![Event::Stop], false, Ok(End::Stopped), false),
             (vec![frame(), Event::Stop], false, Ok(End::Stopped), false),
-            (
-                vec![frame(), Event::Ended],
-                false,
-                Ok(End::StreamEnded),
-                false,
-            ),
+            (vec![frame(), Event::Ended], false, Ok(End::StreamEnded), false),
             (vec![frame()], true, gone(), false),
             (vec![frame()], false, gone(), true),
         ] {
@@ -1916,9 +1745,8 @@ mod tests {
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
         let mut file = File::new(&path, &node, software(), None, (64, 64), h264());
-        file.listen = Some(Box::new(|| {
-            Err("Resource temporarily unavailable (os error 11)".into())
-        }));
+        file.listen =
+            Some(Box::new(|| Err("Resource temporarily unavailable (os error 11)".into())));
         let (tx, rx) = mpsc::channel();
         assert!(tx.send(Event::Frame(grey(0x10), Instant::now())).is_ok());
         drop(tx);
@@ -1992,9 +1820,8 @@ mod tests {
 
     /// Record the sound of the [`STEP`] from `ms` on.
     fn hear(file: &mut File, t0: Instant, ms: u64) -> Result<(), String> {
-        let pcm: Vec<u8> = (0..sound::RATE as usize * STEP / 1000)
-            .flat_map(|n| [n as u8; 4])
-            .collect();
+        let pcm: Vec<u8> =
+            (0..sound::RATE as usize * STEP / 1000).flat_map(|n| [n as u8; 4]).collect();
         let end = t0 + Duration::from_millis(ms + STEP as u64);
         file.sound(Source::Played, &pcm, end)
     }
@@ -2009,11 +1836,7 @@ mod tests {
     }
 
     fn with_sound(codec: Codec, audio_codec: AudioCodec) -> Making {
-        let settings = Recording {
-            codec,
-            audio_codec,
-            ..Recording::default()
-        };
+        let settings = Recording { codec, audio_codec, ..Recording::default() };
         let sound = Sound::open(audio_codec, 160, true, 5).unwrap();
         making(&settings, Some(60), Some(sound))
     }
@@ -2041,9 +1864,7 @@ mod tests {
             let cut = dir.path().join("cut.mp4");
             std::fs::copy(&path, &cut).unwrap();
             let (pictures, sound) = played(&cut);
-            let whole: Vec<i64> = (0..pictures.len() as i64)
-                .map(|i| i * STEP as i64)
-                .collect();
+            let whole: Vec<i64> = (0..pictures.len() as i64).map(|i| i * STEP as i64).collect();
             assert_eq!(pictures, whole, "{what}: no picture is missing between");
             assert!(pictures.last() >= Some(&6_500), "{what}: {pictures:?}");
             assert!(sound.last() >= Some(&6_500), "{what}: {sound:?}");
@@ -2112,10 +1933,7 @@ mod tests {
                 let soon = soon + 2_500 * u64::from(asked && !heard);
                 let making = match asked {
                     true => with_sound(codec, audio),
-                    false => Making {
-                        sound: None,
-                        ..with_sound(codec, audio)
-                    },
+                    false => Making { sound: None, ..with_sound(codec, audio) },
                 };
                 let mut file = File::new(&path, &node, software(), None, (64, 64), making);
                 let t0 = Instant::now();
@@ -2189,11 +2007,7 @@ mod tests {
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
         for (end, stalls, pauses) in [
-            (
-                8_100,
-                vec![4_700..5_700, 6_700..8_100],
-                vec![2_050..5_900, 6_050..6_650],
-            ),
+            (8_100, vec![4_700..5_700, 6_700..8_100], vec![2_050..5_900, 6_050..6_650]),
             (
                 12_900,
                 vec![4_500..6_150, 7_050..8_800, 10_000..10_750, 11_750..12_900],
@@ -2307,10 +2121,7 @@ mod tests {
             assert!(printed.contains("1 passed"), "the child ran the test");
             return;
         };
-        let full = libc::rlimit {
-            rlim_cur: 200 << 10,
-            rlim_max: 200 << 10,
-        };
+        let full = libc::rlimit { rlim_cur: 200 << 10, rlim_max: 200 << 10 };
         // SAFETY: a valid limit, and SIGXFSZ ignored so a write past it fails instead.
         unsafe {
             libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
@@ -2376,26 +2187,15 @@ mod tests {
         let path = dir.path().join("a.mp4");
         let node = PathBuf::from(probe::RENDER_NODE);
         let order = vec![
-            (
-                Backend::Vaapi { low_power: false },
-                vec![DRM_FORMAT_MOD_LINEAR, Y_TILED],
-            ),
+            (Backend::Vaapi { low_power: false }, vec![DRM_FORMAT_MOD_LINEAR, Y_TILED]),
             (Backend::Software, vec![DRM_FORMAT_MOD_LINEAR]),
         ];
-        let area = Some(Area {
-            x: 8,
-            y: 4,
-            width: 32,
-            height: 24,
-        });
+        let area = Some(Area { x: 8, y: 4, width: 32, height: 24 });
         let mut file = File::new(&path, &node, order, area, (64, 48), h264());
         let asks = Rc::new(RefCell::new(Vec::new()));
         file.ask = Box::new({
             let asks = asks.clone();
-            move |a: &Ask| {
-                asks.borrow_mut()
-                    .push((a.backend, a.modifiers.clone(), a.again))
-            }
+            move |a: &Ask| asks.borrow_mut().push((a.backend, a.modifiers.clone(), a.again))
         });
         file.forced = Some(Forced::default());
         let tiled = || {
@@ -2404,11 +2204,7 @@ mod tests {
                 objects: vec![Arc::new(fd.into())],
                 fourcc: XRGB8888,
                 modifier: Y_TILED,
-                planes: vec![Plane {
-                    object: 0,
-                    offset: 0,
-                    stride: 256,
-                }],
+                planes: vec![Plane { object: 0, offset: 0, stride: 256 }],
             };
             Frame::unleased(buffer, (64, 48))
         };
@@ -2444,14 +2240,7 @@ mod tests {
 
     #[test]
     fn an_area_goes_to_the_hardware_encoders_from_the_probes_test_side_up() {
-        let area = |width, height| {
-            Some(Area {
-                x: 3,
-                y: 5,
-                width,
-                height,
-            })
-        };
+        let area = |width, height| Some(Area { x: 3, y: 5, width, height });
         assert!(hardware_takes(None), "the whole screen");
         assert!(hardware_takes(area(256, 256)));
         assert!(hardware_takes(area(1001, 701)), "odd sides");
@@ -2469,12 +2258,7 @@ mod tests {
 
     #[test]
     fn an_area_is_scaled_to_the_frame_and_kept_inside_it() {
-        let area = |x, y, width, height| Area {
-            x,
-            y,
-            width,
-            height,
-        };
+        let area = |x, y, width, height| Area { x, y, width, height };
         assert_eq!(
             area_pixels(area(100, 50, 301, 200), (1920, 1080), (1920, 1080)),
             Some(((300, 200), (100, 50))),
@@ -2495,9 +2279,6 @@ mod tests {
             Some(((300, 200), (101, 51))),
             "an odd origin is kept, so the picture does not move"
         );
-        assert_eq!(
-            area_pixels(area(2000, 0, 100, 100), (1920, 1080), (1920, 1080)),
-            None
-        );
+        assert_eq!(area_pixels(area(2000, 0, 100, 100), (1920, 1080), (1920, 1080)), None);
     }
 }

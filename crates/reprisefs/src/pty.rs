@@ -22,12 +22,7 @@ pub fn open_pty(cols: Option<u16>) -> io::Result<(OwnedFd, OwnedFd)> {
     // SAFETY: `fd` is open, and the argument is the flags to open the other end with.
     let theirs = owned(unsafe { libc::ioctl(fd, libc::TIOCGPTPEER, flags) })?;
     if let Some(ws_col) = cols {
-        let size = libc::winsize {
-            ws_row: 24,
-            ws_col,
-            ws_xpixel: 0,
-            ws_ypixel: 0,
-        };
+        let size = libc::winsize { ws_row: 24, ws_col, ws_xpixel: 0, ws_ypixel: 0 };
         // SAFETY: `fd` is open and `size` outlives the call, which only reads it.
         if unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &size) } != 0 {
             return Err(io::Error::last_os_error());
@@ -49,11 +44,7 @@ mod tests {
             let flags = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFD) };
             assert_eq!(flags, libc::FD_CLOEXEC);
         }
-        let size = Command::new("stty")
-            .arg("size")
-            .stdin(Stdio::from(theirs))
-            .output()
-            .unwrap();
+        let size = Command::new("stty").arg("size").stdin(Stdio::from(theirs)).output().unwrap();
         assert_eq!(size.stdout, b"24 80\n", "{size:?}");
     }
 }

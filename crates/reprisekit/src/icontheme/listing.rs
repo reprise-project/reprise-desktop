@@ -29,10 +29,7 @@ pub struct ListingIcons {
 impl ListingIcons {
     /// For a host that draws device px at `scale` from a scale-1 cache.
     pub fn device(scale: i32) -> ListingIcons {
-        ListingIcons {
-            device: scale,
-            ..ListingIcons::default()
-        }
+        ListingIcons { device: scale, ..ListingIcons::default() }
     }
 
     /// `px` is [`LISTING_PX`] grown with the text.
@@ -51,10 +48,7 @@ impl ListingIcons {
     /// For a host whose loop decodes no SVG: a size not ready yet wears a blank canvas until
     /// [`ListingIcons::landed`] swaps it.
     pub fn unread(self) -> ListingIcons {
-        ListingIcons {
-            unread: true,
-            ..self
-        }
+        ListingIcons { unread: true, ..self }
     }
 
     /// A theme icon at the drawn sizes, an icon file at all four. With `own`, a name the theme
@@ -65,16 +59,7 @@ impl ListingIcons {
         let own = own && !file;
         std::array::from_fn(|i| {
             (file || drawn.is_none_or(|d| d[i]))
-                .then(|| {
-                    one(
-                        cache,
-                        self.unread,
-                        own,
-                        &mut self.waiting,
-                        name,
-                        sizes[i] * k,
-                    )
-                })
+                .then(|| one(cache, self.unread, own, &mut self.waiting, name, sizes[i] * k))
                 .flatten()
         })
     }
@@ -104,14 +89,7 @@ impl ListingIcons {
             let mut new = sizes_held.clone();
             for i in (0..wider.len()).filter(|&i| wider[i] && !held[i]) {
                 let own = !name.starts_with('/');
-                new[i] = one(
-                    cache,
-                    self.unread,
-                    own,
-                    &mut self.waiting,
-                    name,
-                    sizes[i] * k,
-                );
+                new[i] = one(cache, self.unread, own, &mut self.waiting, name, sizes[i] * k);
             }
             swaps.push((std::mem::replace(sizes_held, new.clone()), new));
         }
@@ -157,10 +135,7 @@ impl ListingIcons {
                     files.push(name);
                     continue;
                 }
-                put.map(|c| {
-                    c.flatten()
-                        .map(|c| std::rc::Rc::new(Arc::unwrap_or_clone(c)))
-                })
+                put.map(|c| c.flatten().map(|c| std::rc::Rc::new(Arc::unwrap_or_clone(c))))
             } else {
                 self.fetch(cache, &name, true)
             };
@@ -238,13 +213,10 @@ fn one(
             None => {
                 waiting.insert(name.to_string());
                 let s = cache.scale();
-                return Some(Rc::new(
-                    Canvas::new((px * s) as u32, (px * s) as u32).at_scale(s),
-                ));
+                return Some(Rc::new(Canvas::new((px * s) as u32, (px * s) as u32).at_scale(s)));
             }
         }
     };
     let s = cache.scale();
-    got.or_else(|| own.then(|| crate::art::standin::draw(&[name], px, s)))
-        .map(Rc::new)
+    got.or_else(|| own.then(|| crate::art::standin::draw(&[name], px, s))).map(Rc::new)
 }

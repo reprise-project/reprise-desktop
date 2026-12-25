@@ -44,13 +44,9 @@ pub fn translate(msg: Msg) -> Option<TrayMsg> {
 pub fn menu(muted: bool, device: bool) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     rows.add(TrayMsg::VolumeControl, |id| {
-        Node::row(id, tr!("menu-volume-control"))
-            .marked()
-            .as_default()
+        Node::row(id, tr!("menu-volume-control")).marked().as_default()
     })
-    .add(TrayMsg::Properties, |id| {
-        Node::row(id, tr!("menu-properties")).marked()
-    })
+    .add(TrayMsg::Properties, |id| Node::row(id, tr!("menu-properties")).marked())
     .add(TrayMsg::ToggleMute, |id| Node {
         enabled: device,
         ..Node::toggle(id, tr!("menu-mute"), muted).marked()
@@ -74,10 +70,9 @@ pub fn tooltip_text(level: Level) -> String {
     match level {
         None => tr!("tip-no-device"),
         Some((_, true)) => tr!("tip-muted"),
-        Some((volume, false)) => tr!(
-            "tip-volume",
-            percent = ((volume * 100.0).round() as i64).to_string()
-        ),
+        Some((volume, false)) => {
+            tr!("tip-volume", percent = ((volume * 100.0).round() as i64).to_string())
+        }
     }
 }
 
@@ -91,15 +86,12 @@ const CELL_PX: [i32; 5] = [16, 24, 32, 48, 64];
 /// The theme's [`NO_DEVICE_BASE`] wearing the error badge, at the sizes a tray cell's badge takes.
 /// With `drawn`, Reprise's speaker stands in for a theme that has no such icon.
 pub fn no_device_icon(drawn: bool) -> Icon {
-    let badge = CELL_PX
-        .map(|px| (px / 2, printbadge::sized(Badge::Error, px / 2).to_argb_be()))
-        .into();
+    let badge =
+        CELL_PX.map(|px| (px / 2, printbadge::sized(Badge::Error, px / 2).to_argb_be())).into();
     let speaker = match drawn {
         false => Icon::Name(NO_DEVICE_BASE.into()),
         true => Icon::Pixmaps(
-            CELL_PX
-                .map(|px| (px, standin::draw(&["audio-speakers"], px, 1).to_argb_be()))
-                .into(),
+            CELL_PX.map(|px| (px, standin::draw(&["audio-speakers"], px, 1).to_argb_be())).into(),
         ),
     };
     Icon::Badged(Box::new(speaker), badge)
@@ -124,12 +116,7 @@ pub fn icon(name: Option<&'static str>, drawn: bool) -> Icon {
 }
 
 pub fn shown(icon: Icon, tip: String, muted: bool, device: bool) -> Shown {
-    Shown {
-        icon,
-        tip,
-        active: true,
-        nodes: menu_nodes(muted, device),
-    }
+    Shown { icon, tip, active: true, nodes: menu_nodes(muted, device) }
 }
 
 /// A login before WirePlumber made the nodes, a PipeWire restart or a profile switch empties the
@@ -159,9 +146,7 @@ impl NoDeviceHold {
         match self.empty_since {
             None => {
                 self.empty_since = Some(now);
-                Settled::Keep {
-                    wake_in: Some(NO_DEVICE_HOLD),
-                }
+                Settled::Keep { wake_in: Some(NO_DEVICE_HOLD) }
             }
             Some(t) if now.duration_since(t) >= NO_DEVICE_HOLD => Settled::Show(None),
             Some(_) => Settled::Keep { wake_in: None },
@@ -223,12 +208,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
     };
     reprisetray::start(
         config,
-        shown(
-            icon(Some("audio-volume-high"), false),
-            tr!("tray-title"),
-            false,
-            true,
-        ),
+        shown(icon(Some("audio-volume-high"), false), tr!("tray-title"), false, true),
         std::sync::Arc::new(move || waker.wake()),
     )
 }
@@ -267,37 +247,17 @@ mod tests {
         let nodes = menu_nodes(false, false);
         assert_eq!(nodes[2].id, Rows::id(&TrayMsg::ToggleMute));
         assert!(!nodes[2].enabled);
-        assert!(
-            nodes
-                .iter()
-                .filter(|n| n.id != nodes[2].id)
-                .all(|n| n.enabled)
-        );
+        assert!(nodes.iter().filter(|n| n.id != nodes[2].id).all(|n| n.enabled));
     }
 
     #[test]
     fn clicks_map_to_the_rows() {
-        assert_eq!(
-            translate(Msg::Activate(3, 4)),
-            Some(TrayMsg::Activate(3, 4))
-        );
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::Properties)),
-            Some(TrayMsg::Properties)
-        );
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::VolumeControl)),
-            Some(TrayMsg::VolumeControl)
-        );
+        assert_eq!(translate(Msg::Activate(3, 4)), Some(TrayMsg::Activate(3, 4)));
+        assert_eq!(translate(Rows::clicked(&TrayMsg::Properties)), Some(TrayMsg::Properties));
+        assert_eq!(translate(Rows::clicked(&TrayMsg::VolumeControl)), Some(TrayMsg::VolumeControl));
         assert_eq!(translate(Msg::SecondaryActivate), Some(TrayMsg::ToggleMute));
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::ToggleMute)),
-            Some(TrayMsg::ToggleMute)
-        );
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::Exit)),
-            Some(TrayMsg::Exit)
-        );
+        assert_eq!(translate(Rows::clicked(&TrayMsg::ToggleMute)), Some(TrayMsg::ToggleMute));
+        assert_eq!(translate(Rows::clicked(&TrayMsg::Exit)), Some(TrayMsg::Exit));
         assert_eq!(translate(Msg::Clicked(menu_nodes(false, true)[3].id)), None);
         assert_eq!(translate(Msg::Scroll(-1)), Some(TrayMsg::Scroll(-1)));
         assert_eq!(translate(Msg::Scroll(i32::MAX)), Some(TrayMsg::Scroll(20)));
@@ -311,11 +271,7 @@ mod tests {
         let t0 = Instant::now();
         let mut g = ClickGate::default();
         assert_eq!(g.press(t0, (5, 6), MS500), Press::First);
-        assert_eq!(
-            g.due(t0 + MS500 / 2, MS500),
-            None,
-            "still waiting for a second press"
-        );
+        assert_eq!(g.due(t0 + MS500 / 2, MS500), None, "still waiting for a second press");
         assert_eq!(g.due(t0 + MS500, MS500), Some((5, 6)));
         assert_eq!(g.due(t0 + MS500 * 2, MS500), None, "and only once");
     }
@@ -369,10 +325,7 @@ mod tests {
             _ => None,
         };
         assert_eq!(art(Some((0.0, true))), Some(TrayArt::Volume(Volume::Muted)));
-        assert_eq!(
-            art(Some((0.5, false))),
-            Some(TrayArt::Volume(Volume::Medium))
-        );
+        assert_eq!(art(Some((0.5, false))), Some(TrayArt::Volume(Volume::Medium)));
         assert_eq!(art(None), Some(TrayArt::Volume(Volume::NoDevice)));
     }
 
@@ -384,9 +337,7 @@ mod tests {
         assert_eq!(h.settle(sink, t0), Settled::Show(sink));
         assert_eq!(
             h.settle(None, t0),
-            Settled::Keep {
-                wake_in: Some(NO_DEVICE_HOLD)
-            },
+            Settled::Keep { wake_in: Some(NO_DEVICE_HOLD) },
             "an empty list starts the hold and asks for the wake that ends it"
         );
         let almost = t0 + NO_DEVICE_HOLD - Duration::from_millis(1);
@@ -405,15 +356,10 @@ mod tests {
         let t1 = t0 + NO_DEVICE_HOLD;
         assert_eq!(
             h.settle(None, t1),
-            Settled::Keep {
-                wake_in: Some(NO_DEVICE_HOLD)
-            },
+            Settled::Keep { wake_in: Some(NO_DEVICE_HOLD) },
             "the next empty list holds from its own start"
         );
-        assert_eq!(
-            h.settle(None, t1 + NO_DEVICE_HOLD / 2),
-            Settled::Keep { wake_in: None }
-        );
+        assert_eq!(h.settle(None, t1 + NO_DEVICE_HOLD / 2), Settled::Keep { wake_in: None });
     }
 
     #[test]
@@ -426,11 +372,7 @@ mod tests {
         let want = [8, 12, 16, 24, 32].map(|px| (px, px as usize * px as usize * 4));
         assert_eq!(sizes, want);
         let (_, argb) = &badge[0];
-        assert_eq!(
-            argb[(8 + 1) * 4..][..4],
-            [0xff, 0xc8, 0, 0],
-            "the error badge's red disc"
-        );
+        assert_eq!(argb[(8 + 1) * 4..][..4], [0xff, 0xc8, 0, 0], "the error badge's red disc");
     }
 
     #[test]
@@ -445,9 +387,7 @@ mod tests {
         let want = CELL_PX.map(|px| (px, px as usize * px as usize * 4));
         assert_eq!(sizes, want);
         assert!(
-            speaker
-                .iter()
-                .all(|(_, argb)| argb.chunks(4).any(|p| p[0] == 0xff)),
+            speaker.iter().all(|(_, argb)| argb.chunks(4).any(|p| p[0] == 0xff)),
             "each size has ink"
         );
         assert_eq!(badge.len(), CELL_PX.len());

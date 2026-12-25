@@ -115,10 +115,7 @@ pub struct User {
 #[cfg(test)]
 impl From<&str> for User {
     fn from(login: &str) -> User {
-        User {
-            login: login.into(),
-            shown: person::named("", login),
-        }
+        User { login: login.into(), shown: person::named("", login) }
     }
 }
 
@@ -194,21 +191,12 @@ impl RunAs {
             Item::new(
                 "password",
                 Rect::new(FIELD_X, EDIT_Y + extra, EDIT_W, EDIT_H),
-                Control::Edit {
-                    edit: TextEdit::secret(),
-                    first: Cell::new(0),
-                    enabled: true,
-                },
+                Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
             ),
             // A long PAM or helper message runs onto a second line, which ends at the buttons' top.
             Item::lines(
                 "status",
-                Rect::new(
-                    LABEL_X,
-                    STATUS_Y + extra,
-                    CLIENT.0 - LABEL_X - 16,
-                    2 * LINE_H,
-                ),
+                Rect::new(LABEL_X, STATUS_Y + extra, CLIENT.0 - LABEL_X - 16, 2 * LINE_H),
                 &[],
             )
             .live(),
@@ -237,10 +225,7 @@ impl RunAs {
             form,
             size,
             users: users.to_vec(),
-            tag: Tag {
-                n: 1,
-                prompt: Prompt::password(),
-            },
+            tag: Tag { n: 1, prompt: Prompt::password() },
             busy: false,
             status: String::new(),
             caps_lock: false,
@@ -274,11 +259,7 @@ impl RunAs {
                 }
                 let user = self.user();
                 let password = self.take_password();
-                Outcome::Submit {
-                    user,
-                    tag: self.tag.clone(),
-                    password,
-                }
+                Outcome::Submit { user, tag: self.tag.clone(), password }
             }
             form::Event::Pressed("cancel") | form::Event::Cancel => Outcome::Cancel,
             form::Event::Redraw => Outcome::Redraw,
@@ -321,10 +302,7 @@ impl RunAs {
         };
         self.show(&label, false);
         self.take_password();
-        self.tag = Tag {
-            n: 1,
-            prompt: prompt.clone(),
-        };
+        self.tag = Tag { n: 1, prompt: prompt.clone() };
         self.set_busy(false);
     }
 
@@ -332,10 +310,7 @@ impl RunAs {
     /// it (an opening field then keeps its text, hidden), and is open for the answer.
     pub fn ask(&mut self, tag: Tag) {
         if self.tag != tag {
-            self.show(
-                &reprisekit::text::escape_mnemonic(&tag.prompt.text),
-                tag.prompt.echo,
-            );
+            self.show(&reprisekit::text::escape_mnemonic(&tag.prompt.text), tag.prompt.echo);
             self.take_password();
             self.tag = tag;
         }
@@ -357,11 +332,7 @@ impl RunAs {
             && edit.is_secret() == echo
         {
             edit.wipe();
-            *edit = if echo {
-                TextEdit::default()
-            } else {
-                TextEdit::secret()
-            };
+            *edit = if echo { TextEdit::default() } else { TextEdit::secret() };
         }
     }
 
@@ -418,9 +389,7 @@ impl RunAs {
         match (self.caps_lock, self.status.is_empty()) {
             (false, _) => self.form.set_text("status", &self.status),
             (true, true) => self.form.set_text("status", &caps_lock()),
-            (true, false) => self
-                .form
-                .set_lines("status", &[caps_lock(), self.status.clone()]),
+            (true, false) => self.form.set_lines("status", &[caps_lock(), self.status.clone()]),
         }
     }
 
@@ -484,13 +453,7 @@ mod tests {
     }
 
     fn dialog_with(message: &str) -> RunAs {
-        RunAs::new(
-            &wrap_chars(message, MSG_COLS),
-            &["root".into()],
-            0,
-            None,
-            None,
-        )
+        RunAs::new(&wrap_chars(message, MSG_COLS), &["root".into()], 0, None, None)
     }
 
     fn type_into(d: &mut RunAs, id: &str, s: &str) -> Outcome {
@@ -520,25 +483,12 @@ mod tests {
         assert_eq!(rect(&d, "icon"), ICON);
         assert_eq!(rect(&d, "message").x, MSG_X);
         assert_eq!(rect(&d, "following").x, FOLLOWING_X);
-        assert_eq!(
-            rect(&d, "user"),
-            Rect::new(FIELD_X, COMBO_Y, COMBO_W, combo::COMBO_H)
-        );
-        assert_eq!(
-            rect(&d, "password"),
-            Rect::new(FIELD_X, EDIT_Y, EDIT_W, EDIT_H)
-        );
+        assert_eq!(rect(&d, "user"), Rect::new(FIELD_X, COMBO_Y, COMBO_W, combo::COMBO_H));
+        assert_eq!(rect(&d, "password"), Rect::new(FIELD_X, EDIT_Y, EDIT_W, EDIT_H));
         assert_eq!(rect(&d, "ok"), Rect::new(OK_X, BTN_Y, BUTTON_W, BUTTON_H));
-        assert_eq!(
-            rect(&d, "cancel"),
-            Rect::new(CANCEL_X, BTN_Y, BUTTON_W, BUTTON_H)
-        );
+        assert_eq!(rect(&d, "cancel"), Rect::new(CANCEL_X, BTN_Y, BUTTON_W, BUTTON_H));
         assert_eq!(rect(&d, "cancel").right(), CLIENT.0 - 16);
-        assert_eq!(
-            rect(&d, "status").bottom(),
-            BTN_Y,
-            "two status lines end at the buttons"
-        );
+        assert_eq!(rect(&d, "status").bottom(), BTN_Y, "two status lines end at the buttons");
         assert_eq!(rect(&d, "ok").bottom(), CLIENT.1 - 12);
         assert!(matches!(
             &d.form.item("password").unwrap().control,
@@ -597,19 +547,15 @@ mod tests {
 
     #[test]
     fn the_box_shows_full_names_and_submits_the_user_name() {
-        let mia = User {
-            login: "mia".into(),
-            shown: person::named("Mia Long", "mia"),
-        };
+        let mia = User { login: "mia".into(), shown: person::named("Mia Long", "mia") };
         let users = [User::from("root"), mia.clone()];
         let caption = |d: &RunAs| match d.form.item("following").map(|i| &i.control) {
             Some(Control::Label { text, .. }) => text.clone(),
             _ => panic!("a caption"),
         };
-        for (users, asked) in [
-            (&users[..], "The following user:"),
-            (&users[1..], "Type the password of this user:"),
-        ] {
+        for (users, asked) in
+            [(&users[..], "The following user:"), (&users[1..], "Type the password of this user:")]
+        {
             let mut d = RunAs::new(&[], users, users.len() - 1, None, None);
             assert_eq!(caption(&d), asked);
             let Some(Control::Combo(c)) = d.form.item("user").map(|i| &i.control) else {
@@ -646,10 +592,7 @@ mod tests {
             Outcome::UserChanged(user) => assert_eq!(user, "alice"),
             other => panic!("{other:?}"),
         }
-        assert!(matches!(
-            d.event(form::Event::Changed("password")),
-            Outcome::Redraw
-        ));
+        assert!(matches!(d.event(form::Event::Changed("password")), Outcome::Redraw));
     }
 
     /// The own Password field draws its access key and stands for PAM's "Password: " trimmed;
@@ -662,14 +605,8 @@ mod tests {
         };
         let mut d = dialog(&["root"]);
         assert_eq!(label(&d), "&Password:");
-        assert_eq!(
-            reprisekit::text::split_mnemonic(&password_label()).0,
-            Prompt::password().text
-        );
-        let code = Prompt {
-            text: "Code & PIN:".into(),
-            echo: true,
-        };
+        assert_eq!(reprisekit::text::split_mnemonic(&password_label()).0, Prompt::password().text);
+        let code = Prompt { text: "Code & PIN:".into(), echo: true };
         d.open(&code);
         assert_eq!(label(&d), "Code && PIN:");
         assert_eq!(*d.tag(), Tag { n: 1, prompt: code });
@@ -725,10 +662,7 @@ mod tests {
     #[test]
     fn cancel_and_redraw_pass_through() {
         let mut d = dialog(&["root"]);
-        assert!(matches!(
-            d.event(form::Event::Pressed("cancel")),
-            Outcome::Cancel
-        ));
+        assert!(matches!(d.event(form::Event::Pressed("cancel")), Outcome::Cancel));
         assert!(matches!(d.event(form::Event::Cancel), Outcome::Cancel));
         assert!(matches!(d.event(form::Event::Redraw), Outcome::Redraw));
         assert!(matches!(d.event(form::Event::None), Outcome::None));
@@ -787,12 +721,8 @@ mod tests {
         let message = "Authentication is required to mount Kingston DataTraveler 3.0 \
             (/dev/sdc1) referenced in the /etc/fstab file as a removable drive";
         let long = "W".repeat(40) + "...";
-        let row = tr!(
-            "polkit-end-process-row",
-            name = long.clone(),
-            pid = 2147483647u32,
-            user = long,
-        );
+        let row =
+            tr!("polkit-end-process-row", name = long.clone(), pid = 2147483647u32, user = long,);
         let count = crate::taskmgr::MAX_TARGETS;
         let list = [
             tr!("polkit-process-unchecked", count = count),
@@ -825,16 +755,15 @@ mod tests {
                 let lines = reprisekit::text::wrap(text, message, width, forms.fonts.size_px);
                 let lines: Vec<String> = lines.into_iter().map(String::from).collect();
                 forms_drawn.extend(
-                    statuses
-                        .iter()
-                        .flat_map(|status| [(status, false), (status, true)])
-                        .map(|(status, caps)| {
+                    statuses.iter().flat_map(|status| [(status, false), (status, true)]).map(
+                        |(status, caps)| {
                             let icon = Some(Canvas::new(16, 16));
                             let mut d = RunAs::new(&lines, &users, 2, None, icon);
                             d.set_status(status);
                             d.set_caps_lock(caps);
                             (format!("runas {what} \"{status}\" caps {caps}"), d.form)
-                        }),
+                        },
+                    ),
                 );
             }
             forms_drawn
@@ -845,25 +774,15 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_runas() {
-        let theme = reprisekit::theme::Theme {
-            access_keys: true,
-            ..reprisekit::theme::Theme::default()
-        };
+        let theme =
+            reprisekit::theme::Theme { access_keys: true, ..reprisekit::theme::Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut d = dialog(&["root"]);
         type_into(&mut d, "password", "hunter2");
-        d.form
-            .consent_settle(std::time::Instant::now() + form::CONSENT_ARM);
+        d.form.consent_settle(std::time::Instant::now() + form::CONSENT_ARM);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &d.form,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), &d.form, false, theme.fonts.size_px);
         reprisekit::raster::write_preview(&c, "runas.png");
     }
 }

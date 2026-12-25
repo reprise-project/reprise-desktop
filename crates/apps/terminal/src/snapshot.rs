@@ -58,10 +58,9 @@ pub fn fill_marked<T: EventListener>(
     let offset = content.display_offset as i32;
     let selection = content.selection;
     for indexed in content.display_iter {
-        let (Ok(row), col) = (
-            usize::try_from(indexed.point.line.0 + offset),
-            indexed.point.column.0,
-        ) else {
+        let (Ok(row), col) =
+            (usize::try_from(indexed.point.line.0 + offset), indexed.point.column.0)
+        else {
             continue;
         };
         if row >= rows || col >= cols {
@@ -96,9 +95,7 @@ pub fn fill_marked<T: EventListener>(
     }
     out.scrollback = scrollback(term);
     let cursor = content.cursor;
-    let row = usize::try_from(cursor.point.line.0 + offset)
-        .ok()
-        .filter(|&r| r < rows);
+    let row = usize::try_from(cursor.point.line.0 + offset).ok().filter(|&r| r < rows);
     out.cursor = match row {
         Some(row) => (row, cursor.point.column.0, shape(cursor.shape)),
         None => (0, 0, CursorShape::Hidden),
@@ -115,12 +112,7 @@ pub fn text_rows<T: EventListener>(term: &Term<T>) -> Rows {
         _ => 0,
     };
     let caret = (offset == 0 && shape(cursor.shape) != CursorShape::Hidden)
-        .then(|| {
-            Some((
-                top + usize::try_from(cursor.point.line.0).ok()?,
-                cursor.point.column.0,
-            ))
-        })
+        .then(|| Some((top + usize::try_from(cursor.point.line.0).ok()?, cursor.point.column.0)))
         .flatten();
     let first = -offset - top as i32;
     let mut rows: Vec<TextRow> = (0..top + term.screen_lines())
@@ -157,9 +149,7 @@ fn text_row(row: &Row<TermCell>, keep: usize) -> TextRow {
 }
 
 fn wraps(snap: &Snapshot, r: usize) -> bool {
-    snap.row(r)
-        .last()
-        .is_some_and(|c| c.flags.contains(Flags::WRAP))
+    snap.row(r).last().is_some_and(|c| c.flags.contains(Flags::WRAP))
 }
 
 /// The alternate screen keeps none.
@@ -257,12 +247,10 @@ fn convert(
     // A tab stop keeps its '\t' in the cell it starts at, for copying.
     Cell {
         ch: if blank || cell.c == '\t' { ' ' } else { cell.c },
-        extra: cell.zerowidth().filter(|_| !blank).map(|z| {
-            z.iter()
-                .take(MARKS_SHOWN)
-                .collect::<String>()
-                .into_boxed_str()
-        }),
+        extra: cell
+            .zerowidth()
+            .filter(|_| !blank)
+            .map(|z| z.iter().take(MARKS_SHOWN).collect::<String>().into_boxed_str()),
         fg: resolve(cell.fg, colors, scheme, fg, bg),
         bg: resolve(cell.bg, colors, scheme, fg, bg),
         flags,
@@ -374,10 +362,7 @@ mod tests {
     #[test]
     fn a_reader_gets_the_rows_above_the_view_and_the_caret_until_it_scrolls_back() {
         let mut t = term(6, 3);
-        feed(
-            &mut t,
-            "one\r\ntwo\r\nab\u{6F22}cdef\r\n\x1b[8mpw\x1b[0m\r\n$ ".as_bytes(),
-        );
+        feed(&mut t, "one\r\ntwo\r\nab\u{6F22}cdef\r\n\x1b[8mpw\x1b[0m\r\n$ ".as_bytes());
         let texts = |r: &Rows| -> Vec<String> { r.rows.iter().map(|r| r.text().into()).collect() };
         let now = text_rows(&t);
         assert_eq!(texts(&now), ["one", "two", "ab\u{6F22}cd", "ef", "", "$ "]);
@@ -395,20 +380,13 @@ mod tests {
     fn a_linked_cell_is_dotted_and_the_hovered_link_underlined_across_lines() {
         use alacritty_terminal::index::{Column, Line, Point};
         let mut t = term(4, 3);
-        feed(
-            &mut t,
-            b"\x1b]8;id=a;https://x\x1b\\abcdef\x1b]8;;https://y\x1b\\g\x1b]8;;\x1b\\h",
-        );
+        feed(&mut t, b"\x1b]8;id=a;https://x\x1b\\abcdef\x1b]8;;https://y\x1b\\g\x1b]8;;\x1b\\h");
         let flags = |snap: &Snapshot, row: usize, col: usize| {
             let f = snap.row(row)[col].flags;
             (f.contains(Flags::LINK), f.contains(Flags::UNDERLINE))
         };
         let snap = filled(&t);
-        assert_eq!(
-            flags(&snap, 0, 0),
-            (true, false),
-            "dotted while not hovered"
-        );
+        assert_eq!(flags(&snap, 0, 0), (true, false), "dotted while not hovered");
         assert_eq!(flags(&snap, 1, 3), (false, false), "past the link");
         let hover = t.grid()[Point::new(Line(1), Column(1))].hyperlink();
         let mut snap = filled(&t);
@@ -420,10 +398,7 @@ mod tests {
             [(true, true), (true, true), (true, false), (false, false)],
             "its wrapped part, then another link and plain text"
         );
-        assert!(
-            snap.dirty[0] && snap.dirty[1],
-            "the hover dirties the rows it changed"
-        );
+        assert!(snap.dirty[0] && snap.dirty[1], "the hover dirties the rows it changed");
     }
 
     #[test]
@@ -431,10 +406,7 @@ mod tests {
         let mut t = term(10, 4);
         feed(&mut t, b"one\r\ntwo\r\nthree");
         let mut snap = filled(&t);
-        assert!(
-            snap.dirty.iter().all(|&d| d),
-            "a first fill dirties every row"
-        );
+        assert!(snap.dirty.iter().all(|&d| d), "a first fill dirties every row");
         snap.dirty.fill(false);
         fill(&t, &scheme(), &mut snap);
         assert_eq!(snap.dirty, vec![false; 4], "nothing changed");
@@ -462,11 +434,7 @@ mod tests {
         snap.dirty.fill(false);
         feed(&mut t, b"\x1b[1;1Hq");
         fill(&t, &scheme(), &mut snap);
-        assert_eq!(
-            snap.dirty,
-            vec![true, false, false],
-            "a hard line end keeps to its row"
-        );
+        assert_eq!(snap.dirty, vec![true, false, false], "a hard line end keeps to its row");
     }
 
     #[test]
@@ -478,19 +446,13 @@ mod tests {
         feed(&mut t, b"\r\nd");
         fill(&t, &scheme(), &mut snap);
         assert_eq!(snap.dirty, vec![true; 3]);
-        assert_eq!(
-            (0..3).map(|r| snap.row_text(r)).collect::<Vec<_>>(),
-            ["b", "c", "d"]
-        );
+        assert_eq!((0..3).map(|r| snap.row_text(r)).collect::<Vec<_>>(), ["b", "c", "d"]);
     }
 
     #[test]
     fn colours_resolve_through_the_scheme() {
         let mut t = term(4, 1);
-        feed(
-            &mut t,
-            b"\x1b[31ma\x1b[38;2;1;2;3mb\x1b[48;5;196mc\x1b[0;7md",
-        );
+        feed(&mut t, b"\x1b[31ma\x1b[38;2;1;2;3mb\x1b[48;5;196mc\x1b[0;7md");
         let snap = filled(&t);
         let s = scheme();
         let row = snap.row(0);
@@ -536,13 +498,7 @@ mod tests {
             ("flag", "\u{1F1EF}\u{1F1F5}", 5, 1, (1, 1)),
             ("skin tone", "\u{1F44B}\u{1F3FD}", 4, 2, (1, 2)),
             ("skin tone whole", "\u{1F44B}\u{1F3FD}", 5, 0, (1, 4)),
-            (
-                "family",
-                "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
-                4,
-                2,
-                (1, 4),
-            ),
+            ("family", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", 4, 2, (1, 4)),
             ("keycap", "1\u{FE0F}\u{20E3}", 5, 1, (0, 5)),
             ("heart", "\u{2764}\u{FE0F}", 5, 1, (0, 5)),
         ];
@@ -563,24 +519,15 @@ mod tests {
                 .filter(|c| !c.flags.contains(Flags::WIDE_SPACER))
                 .map(|c| format!("{}{}", c.ch, c.extra.as_deref().unwrap_or_default()))
                 .collect();
-            assert!(
-                seq.starts_with(&upper),
-                "{name}: {upper:?} starts the row end"
-            );
+            assert!(seq.starts_with(&upper), "{name}: {upper:?} starts the row end");
             assert_eq!(
                 format!("{upper}{}", snap.row_text(1)),
                 seq,
                 "{name}: the lower row holds the rest"
             );
-            let text = t.bounds_to_string(
-                Point::new(Line(0), Column(col)),
-                Point::new(Line(1), Column(5)),
-            );
-            assert_eq!(
-                text.trim_end(),
-                seq,
-                "{name}: a copy holds the whole sequence"
-            );
+            let text = t
+                .bounds_to_string(Point::new(Line(0), Column(col)), Point::new(Line(1), Column(5)));
+            assert_eq!(text.trim_end(), seq, "{name}: a copy holds the whole sequence");
         }
     }
 
@@ -607,17 +554,9 @@ mod tests {
     fn a_moved_cursor_dirties_both_rows() {
         let mut snap = Snapshot::new(4, 4, BLACK, BLACK);
         snap.dirty.fill(false);
-        move_cursor(
-            &mut snap,
-            (1, 0, CursorShape::Block),
-            (1, 0, CursorShape::Block),
-        );
+        move_cursor(&mut snap, (1, 0, CursorShape::Block), (1, 0, CursorShape::Block));
         assert_eq!(snap.dirty, vec![false; 4]);
-        move_cursor(
-            &mut snap,
-            (1, 0, CursorShape::Block),
-            (3, 2, CursorShape::Block),
-        );
+        move_cursor(&mut snap, (1, 0, CursorShape::Block), (3, 2, CursorShape::Block));
         assert_eq!(snap.dirty, vec![false, true, false, true]);
         assert_eq!(snap.cursor, (3, 2, CursorShape::Block));
     }

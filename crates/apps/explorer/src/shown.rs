@@ -36,9 +36,9 @@ fn name_with(place: &Place, resolve: impl FnOnce(PathBuf) -> PathBuf) -> Option<
 }
 
 fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
-        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    bytes
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 /// Whether a resolve's thread is still out, blocked on a dead mount past [`RESOLVE_WAIT`].
@@ -53,20 +53,16 @@ fn resolve(p: PathBuf) -> PathBuf {
         return tidy;
     }
     let (tx, rx) = channel();
-    let spawned = std::thread::Builder::new()
-        .name("shown-path".into())
-        .spawn(move || {
-            let real = std::fs::canonicalize(&p);
-            RESOLVING.store(false, Ordering::Release);
-            drop(tx.send(real));
-        });
+    let spawned = std::thread::Builder::new().name("shown-path".into()).spawn(move || {
+        let real = std::fs::canonicalize(&p);
+        RESOLVING.store(false, Ordering::Release);
+        drop(tx.send(real));
+    });
     if spawned.is_err() {
         RESOLVING.store(false, Ordering::Release);
         return tidy;
     }
-    (rx.recv_timeout(RESOLVE_WAIT).ok())
-        .and_then(Result::ok)
-        .unwrap_or(tidy)
+    (rx.recv_timeout(RESOLVE_WAIT).ok()).and_then(Result::ok).unwrap_or(tidy)
 }
 
 /// The process's folder window on the bus: one per process.
@@ -123,49 +119,44 @@ pub(crate) fn claim(place: &Place, raise: bool) -> bool {
         false => None,
     };
     let (names, moves) = channel::<Option<Place>>();
-    let window = WINDOW.get_or_init(|| Window {
-        link: Mutex::default(),
-        names,
-    });
+    let window = WINDOW.get_or_init(|| Window { link: Mutex::default(), names });
     lock(&window.link).shows = Some(place.clone());
     let place = place.clone();
-    let spawned = std::thread::Builder::new()
-        .name("shown".into())
-        .spawn(move || {
-            let (shown, named) = claimed.unwrap_or_else(|| {
-                let named = name(&place);
-                (claim_shown(named.as_deref(), false, HANDOFF_WAIT), named)
-            });
-            let Shown::First(requests, mut showing) = shown else {
+    let spawned = std::thread::Builder::new().name("shown".into()).spawn(move || {
+        let (shown, named) = claimed.unwrap_or_else(|| {
+            let named = name(&place);
+            (claim_shown(named.as_deref(), false, HANDOFF_WAIT), named)
+        });
+        let Shown::First(requests, mut showing) = shown else {
+            return;
+        };
+        {
+            let mut link = lock(&window.link);
+            if link.gone {
+                requests.gone();
+            }
+            link.requests = Some(requests);
+            link.answering = named.map(|n| (place.clone(), n));
+            link.wake();
+        }
+        let mut shows = Some(place);
+        while let Ok(next) = moves.recv() {
+            let next = moves.try_iter().last().unwrap_or(next);
+            if same_name(&next, &shows) {
+                continue;
+            }
+            // Let go first, so no start for the old place reaches a window that left it.
+            lock(&window.link).answering = None;
+            showing.show(None);
+            shows = next;
+            let Some(place) = &shows else {
                 return;
             };
-            {
-                let mut link = lock(&window.link);
-                if link.gone {
-                    requests.gone();
-                }
-                link.requests = Some(requests);
-                link.answering = named.map(|n| (place.clone(), n));
-                link.wake();
-            }
-            let mut shows = Some(place);
-            while let Ok(next) = moves.recv() {
-                let next = moves.try_iter().last().unwrap_or(next);
-                if same_name(&next, &shows) {
-                    continue;
-                }
-                // Let go first, so no start for the old place reaches a window that left it.
-                lock(&window.link).answering = None;
-                showing.show(None);
-                shows = next;
-                let Some(place) = &shows else {
-                    return;
-                };
-                let named = name(place);
-                lock(&window.link).answering = named.clone().map(|n| (place.clone(), n));
-                showing.show(named.as_deref());
-            }
-        });
+            let named = name(place);
+            lock(&window.link).answering = named.clone().map(|n| (place.clone(), n));
+            showing.show(named.as_deref());
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("no thread to follow the window's place on the bus: {e}");
     }
@@ -194,9 +185,7 @@ pub(crate) fn asked() -> Option<Handoff> {
     let link = lock(&WINDOW.get()?.link);
     let requests = link.requests.as_ref().filter(|_| !link.gone)?;
     let shows = link.answers();
-    std::iter::from_fn(|| requests.next_for(shows))
-        .last()
-        .map(|r| r.handoff)
+    std::iter::from_fn(|| requests.next_for(shows)).last().map(|r| r.handoff)
 }
 
 /// The window shows `place` now, or is reading it to show it: a start for the place left opens its

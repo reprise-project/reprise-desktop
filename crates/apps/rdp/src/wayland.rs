@@ -234,10 +234,7 @@ pub fn portal_ready() -> Result<(), String> {
         if let Err(e) = &served
             && !std::mem::replace(&mut told, true)
         {
-            log::info!(
-                "the portal does not serve {} yet: {e}; waiting",
-                found.display
-            );
+            log::info!("the portal does not serve {} yet: {e}; waiting", found.display);
         }
         served
     })
@@ -246,9 +243,7 @@ pub fn portal_ready() -> Result<(), String> {
 /// Ok once [`BACKEND_TARGET`] restarted after the session `opened` (µs, `CLOCK_MONOTONIC`) and the
 /// backend, started if none runs, has `display` as its `WAYLAND_DISPLAY`.
 async fn backend_serves(bus: &zbus::Connection, display: &str, opened: u64) -> Result<(), String> {
-    let entered = target_entered(bus)
-        .await
-        .map_err(|e| format!("{BACKEND_TARGET}: {e}"))?;
+    let entered = target_entered(bus).await.map_err(|e| format!("{BACKEND_TARGET}: {e}"))?;
     restarted_since(entered, opened)?;
     let owner = match reprisebus::name_owner(bus, PORTAL_BACKEND).await {
         Some(owner) => owner,
@@ -356,9 +351,7 @@ fn retried<T>(
 fn learned_name() -> Result<String, String> {
     let until = Instant::now() + SESSION_READY_WAIT;
     zbus::block_on(async {
-        let bus = zbus::Connection::session()
-            .await
-            .map_err(|e| format!("no session bus: {e}"))?;
+        let bus = zbus::Connection::session().await.map_err(|e| format!("no session bus: {e}"))?;
         loop {
             match manager_environment(&bus).await {
                 Ok(env) => {
@@ -429,10 +422,7 @@ mod tests {
 
     #[test]
     fn the_display_name_comes_from_the_user_managers_environment() {
-        let env = [
-            "LANG=C".to_string(),
-            "WAYLAND_DISPLAY=wayland-1".to_string(),
-        ];
+        let env = ["LANG=C".to_string(), "WAYLAND_DISPLAY=wayland-1".to_string()];
         assert_eq!(display_name(&env).as_deref(), Some("wayland-1"));
         assert_eq!(display_name(&[]), None);
     }
@@ -442,11 +432,7 @@ mod tests {
         let mut tries = 0;
         let up = retried(Duration::from_secs(5), Duration::from_millis(5), || {
             tries += 1;
-            if tries < 3 {
-                Err("not up".to_string())
-            } else {
-                Ok(tries)
-            }
+            if tries < 3 { Err("not up".to_string()) } else { Ok(tries) }
         });
         assert_eq!(up, Ok(3));
 
@@ -478,12 +464,7 @@ mod tests {
             "wayland-1" => Ok(()),
             stale => Err(format!("no compositor on {stale}")),
         };
-        let found = ready(
-            Duration::from_secs(5),
-            Duration::from_millis(5),
-            named,
-            open,
-        );
+        let found = ready(Duration::from_secs(5), Duration::from_millis(5), named, open);
         assert_eq!(found, Ok(("wayland-1".to_string(), ())));
         assert_eq!(reads, 3);
     }
@@ -502,20 +483,11 @@ mod tests {
         };
         assert_eq!(in_login_session(&cg("11"), records), Ok("11".into()));
         assert_eq!(in_login_session(&cg("2"), records), Ok("2".into()));
-        assert!(
-            in_login_session(&cg("9"), records).is_err(),
-            "a text login's compositor"
-        );
-        assert!(
-            in_login_session(&cg("12"), records).is_err(),
-            "a session logind has no record of"
-        );
+        assert!(in_login_session(&cg("9"), records).is_err(), "a text login's compositor");
+        assert!(in_login_session(&cg("12"), records).is_err(), "a session logind has no record of");
         let app =
             "0::/user.slice/user-1001.slice/user@1001.service/app.slice/app-reprise-x-1.scope\n";
-        assert!(
-            in_login_session(app, records).is_err(),
-            "a compositor in no session"
-        );
+        assert!(in_login_session(app, records).is_err(), "a compositor in no session");
     }
 
     #[test]
@@ -551,31 +523,16 @@ mod tests {
                 other => Err(format!("{other} is a text login's")),
             }
         };
-        let found = ready(
-            Duration::from_millis(50),
-            Duration::from_millis(5),
-            named,
-            open,
-        );
+        let found = ready(Duration::from_millis(50), Duration::from_millis(5), named, open);
         assert_eq!(found, Ok(("wayland-1".to_string(), ())));
-        assert_eq!(
-            tried,
-            ["wayland-0", "wayland-1"],
-            "the named display first, once"
-        );
+        assert_eq!(tried, ["wayland-0", "wayland-1"], "the named display first, once");
     }
 
     #[test]
     fn the_portal_serves_the_session_once_its_start_restarted_the_portals_on_its_display() {
         let opened = 10_000_000;
-        assert!(
-            restarted_since(Some(9_000_000), opened).is_err(),
-            "an earlier session's"
-        );
-        assert!(
-            restarted_since(None, opened).is_err(),
-            "stopped, not started again yet"
-        );
+        assert!(restarted_since(Some(9_000_000), opened).is_err(), "an earlier session's");
+        assert!(restarted_since(None, opened).is_err(), "stopped, not started again yet");
         assert_eq!(restarted_since(Some(10_500_000), opened), Ok(()));
         let environ = b"LANG=C\0WAYLAND_DISPLAY=wayland-1\0XDG_SESSION_TYPE=wayland\0";
         assert_eq!(serves("wayland-1", environ), Ok(()));

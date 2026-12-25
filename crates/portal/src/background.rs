@@ -61,10 +61,7 @@ impl Background {
             Ok::<_, zbus::fdo::Error>(app_states(&running_flatpaks(), &windowed, &sandboxed))
         })
         .await?;
-        Ok(states
-            .into_iter()
-            .map(|(id, s)| (id, OwnedVariant::from(s)))
-            .collect())
+        Ok(states.into_iter().map(|(id, s)| (id, OwnedVariant::from(s))).collect())
     }
 
     #[zbus(signal)]
@@ -180,10 +177,7 @@ fn running_flatpaks() -> Vec<String> {
     let Ok(dirs) = std::fs::read_dir(Path::new(&runtime).join(".flatpak")) else {
         return Vec::new();
     };
-    let ids: BTreeSet<String> = dirs
-        .flatten()
-        .filter_map(|d| instance_app(&d.path()))
-        .collect();
+    let ids: BTreeSet<String> = dirs.flatten().filter_map(|d| instance_app(&d.path())).collect();
     ids.into_iter().collect()
 }
 
@@ -245,14 +239,8 @@ mod tests {
         let set = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<BTreeSet<_>>();
         let mut emitted = set(&["org.example.Chat"]);
         assert!(!settled(&mut emitted, set(&["org.example.Chat"])));
-        assert!(settled(
-            &mut emitted,
-            set(&["org.example.Chat", "org.example.Sync"])
-        ));
-        assert!(!settled(
-            &mut emitted,
-            set(&["org.example.Chat", "org.example.Sync"])
-        ));
+        assert!(settled(&mut emitted, set(&["org.example.Chat", "org.example.Sync"])));
+        assert!(!settled(&mut emitted, set(&["org.example.Chat", "org.example.Sync"])));
         assert!(settled(&mut emitted, set(&[])));
         assert_eq!(emitted, set(&[]));
     }
@@ -260,14 +248,8 @@ mod tests {
     #[test]
     fn allow_with_remember_allows_for_good_and_no_answer_allows_once() {
         use crate::permit::Answer;
-        assert_eq!(
-            background_result(Answer::Allow { remember: true }),
-            RESULT_ALLOW
-        );
-        assert_eq!(
-            background_result(Answer::Allow { remember: false }),
-            RESULT_ALLOW_ONCE
-        );
+        assert_eq!(background_result(Answer::Allow { remember: true }), RESULT_ALLOW);
+        assert_eq!(background_result(Answer::Allow { remember: false }), RESULT_ALLOW_ONCE);
         assert_eq!(background_result(Answer::Dismissed), RESULT_ALLOW_ONCE);
         assert_eq!(background_result(Answer::Deny), RESULT_FORBID);
     }

@@ -5,10 +5,7 @@ fn a_stopped_walk_gives_up() {
     let dir = tempfile::tempdir().expect("a temp dir");
     std::fs::write(dir.path().join("a"), "1234").expect("write");
     let go = AtomicBool::new(false);
-    assert_eq!(
-        folder_totals_unless(dir.path(), &go).map(|t| (t.files, t.size)),
-        Some((1, 4))
-    );
+    assert_eq!(folder_totals_unless(dir.path(), &go).map(|t| (t.files, t.size)), Some((1, 4)));
     let stop = AtomicBool::new(true);
     assert_eq!(folder_totals_unless(dir.path(), &stop), None);
 }
@@ -52,10 +49,7 @@ fn a_folders_counts_read_as_the_delete_box_reads_its_count() {
     assert_eq!(format_contains(1, 0, false), "1 File, 0 Folders");
     assert_eq!(format_contains(0, 2, false), "0 Files, 2 Folders");
     assert_eq!(format_contains(5000, 1, false), "5000 Files, 1 Folder");
-    assert_eq!(
-        format_contains(1200, 1200, true),
-        "At least 1200 Files, 1200 Folders"
-    );
+    assert_eq!(format_contains(1200, 1200, true), "At least 1200 Files, 1200 Folders");
     let (_, question) = crate::bincap::delete_prompt(
         crate::bincap::ConfirmKind::Multiple,
         "",
@@ -76,12 +70,7 @@ fn hidden_renames_a_name_that_is_not_utf8_by_its_bytes() {
     let w = write_set(vec![plain.clone()], AttrMoves::default(), Some(true), false);
     assert_eq!(w.now, std::slice::from_ref(&dotted));
     assert!(dotted.exists());
-    let w = write_set(
-        vec![dotted.clone()],
-        AttrMoves::default(),
-        Some(false),
-        false,
-    );
+    let w = write_set(vec![dotted.clone()], AttrMoves::default(), Some(false), false);
     assert_eq!(w.now, std::slice::from_ref(&plain));
     assert!(plain.exists());
 }
@@ -108,10 +97,7 @@ fn a_properties_rename_keeps_a_name_that_is_not_utf8_by_its_bytes() {
         rename_for(&dotted, "caf\u{FFFD}", false, false, ".txt"),
         Ok(Some(raw(b"caf\xe9.txt")))
     );
-    assert_eq!(
-        rename_for(&dotted, "caf\u{FFFD}", true, false, ".txt"),
-        Ok(None)
-    );
+    assert_eq!(rename_for(&dotted, "caf\u{FFFD}", true, false, ".txt"), Ok(None));
     assert_eq!(
         rename_for(&plain, "caf\u{FFFD}.txt", false, false, ""),
         Ok(None),
@@ -122,14 +108,8 @@ fn a_properties_rename_keeps_a_name_that_is_not_utf8_by_its_bytes() {
 #[test]
 fn a_properties_rename_runs_the_rename_rules_on_a_retyped_name() {
     let p = Path::new("/d/notes.txt");
-    assert_eq!(
-        rename_for(p, "plans", false, false, ".txt"),
-        Ok(Some("plans.txt".into()))
-    );
-    assert_eq!(
-        rename_for(p, "plans", true, false, ".txt"),
-        Ok(Some(".plans.txt".into()))
-    );
+    assert_eq!(rename_for(p, "plans", false, false, ".txt"), Ok(Some("plans.txt".into())));
+    assert_eq!(rename_for(p, "plans", true, false, ".txt"), Ok(Some(".plans.txt".into())));
     assert_eq!(rename_for(p, "  ", true, false, ".txt"), Ok(None));
     assert_eq!(
         rename_for(p, "notes", true, true, ".txt"),
@@ -138,9 +118,7 @@ fn a_properties_rename_runs_the_rename_rules_on_a_retyped_name() {
     );
     let refused = rename_for(p, "a/b", false, false, ".txt");
     assert!(
-        refused
-            .as_ref()
-            .is_err_and(|t| t.contains("cannot contain")),
+        refused.as_ref().is_err_and(|t| t.contains("cannot contain")),
         "a slash is refused with the rename text: {refused:?}"
     );
 }
@@ -158,10 +136,7 @@ fn type_names_and_defaults_come_from_mime_data() {
     assert_eq!(generic_type_name(Path::new("/x/a.tar.gz")), "GZ File");
     assert_eq!(generic_type_name(Path::new("/x/Makefile")), "File");
     let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\ntext/plain=micro.desktop;vim.desktop\nimage/png=\n";
-    assert_eq!(
-        default_in_list(list, "text/plain").as_deref(),
-        Some("micro.desktop")
-    );
+    assert_eq!(default_in_list(list, "text/plain").as_deref(), Some("micro.desktop"));
     assert_eq!(default_in_list(list, "image/png"), None);
     assert_eq!(default_in_list(list, "text/html"), None);
     assert!(prints(Some("text/plain"), true));
@@ -172,24 +147,11 @@ fn type_names_and_defaults_come_from_mime_data() {
     assert!(!prints(None, true));
     let list = "[Added Associations]\ntext/plain=nvim.desktop;\n[Default Applications]\ntext/plain=micro.desktop;vim.desktop\nimage/png=eog.desktop\n";
     let out = with_default(list, "text/plain", "vim.desktop");
-    assert_eq!(
-        default_in_list(&out, "text/plain").as_deref(),
-        Some("vim.desktop")
-    );
-    assert_eq!(
-        default_in_list(&out, "image/png").as_deref(),
-        Some("eog.desktop")
-    );
-    assert_eq!(
-        out.matches("text/plain=").count(),
-        2,
-        "the association stays"
-    );
+    assert_eq!(default_in_list(&out, "text/plain").as_deref(), Some("vim.desktop"));
+    assert_eq!(default_in_list(&out, "image/png").as_deref(), Some("eog.desktop"));
+    assert_eq!(out.matches("text/plain=").count(), 2, "the association stays");
     let out = with_default(list, "text/html", "firefox.desktop");
-    assert_eq!(
-        default_in_list(&out, "text/html").as_deref(),
-        Some("firefox.desktop")
-    );
+    assert_eq!(default_in_list(&out, "text/html").as_deref(), Some("firefox.desktop"));
     let out = with_default("", "text/html", "firefox.desktop");
     assert!(out.starts_with("[Default Applications]\ntext/html=firefox.desktop\n"));
 }
@@ -209,9 +171,7 @@ fn edits_keep_the_rest_of_the_list() {
                 [Removed Associations]\n\
                 text/plain=gedit.desktop;\n";
     let edits = |e: &[(&str, Option<&str>)]| -> Vec<(String, Option<String>)> {
-        e.iter()
-            .map(|(m, id)| (m.to_string(), id.map(String::from)))
-            .collect()
+        e.iter().map(|(m, id)| (m.to_string(), id.map(String::from))).collect()
     };
     let set = with_edits(
         list,
@@ -223,27 +183,18 @@ fn edits_keep_the_rest_of_the_list() {
     assert_eq!(
         set,
         list.replace("text/plain=micro.desktop", "text/plain=zed.desktop")
-            .replace(
-                "\n\n[X-Unknown",
-                "\nx-scheme-handler/https=firefox.desktop\n\n[X-Unknown"
-            ),
+            .replace("\n\n[X-Unknown", "\nx-scheme-handler/https=firefox.desktop\n\n[X-Unknown"),
         "replaced in place, the new type added at the section's end"
     );
     let dropped = with_edits(
         &set,
-        &edits(&[
-            ("x-scheme-handler/https", None),
-            ("text/plain", Some("micro.desktop")),
-        ]),
+        &edits(&[("x-scheme-handler/https", None), ("text/plain", Some("micro.desktop"))]),
     );
     assert_eq!(dropped, list, "the round trip gives the file back");
     let restored = without_default(list, "text/plain");
     assert_eq!(default_in_list(&restored, "text/plain"), None);
     assert_eq!(
-        restored
-            .lines()
-            .filter(|l| l.starts_with("text/plain="))
-            .count(),
+        restored.lines().filter(|l| l.starts_with("text/plain=")).count(),
         2,
         "the added and removed associations stay"
     );
@@ -254,10 +205,8 @@ fn edits_keep_the_rest_of_the_list() {
 #[test]
 fn open_file_asks_the_file_system_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let viewer = AppEntry {
-        exec_line: "viewer %F".into(),
-        ..app("viewer.desktop", &["image/svg+xml"])
-    };
+    let viewer =
+        AppEntry { exec_line: "viewer %F".into(), ..app("viewer.desktop", &["image/svg+xml"]) };
     assert_eq!(
         open_file(dir.path(), &viewer, "foot").unwrap(),
         Opening {
@@ -354,11 +303,7 @@ fn a_mime_cache_picks_the_default_before_name_order_unless_a_list_removes_it() {
         Some("firefox_firefox.desktop"),
         "a removed program is not picked from a cache"
     );
-    assert_eq!(
-        pick(&[removed], &tree, mailto, &snapped[1..]),
-        None,
-        "nor by name"
-    );
+    assert_eq!(pick(&[removed], &tree, mailto, &snapped[1..]), None, "nor by name");
     assert_eq!(
         pick(&[user], &tree, mailto, &apps),
         Some("firefox_firefox.desktop"),
@@ -438,10 +383,8 @@ fn a_removed_program_made_the_default_wins_until_the_default_is_restored() {
 #[test]
 fn a_type_s_own_default_never_falls_back_to_a_parent() {
     let tree = MimeTree::parse([""], ["text/calendar text/plain\n"]);
-    let apps = vec![
-        app("notepad.desktop", &["text/plain"]),
-        app("calendar.desktop", &["text/calendar"]),
-    ];
+    let apps =
+        vec![app("notepad.desktop", &["text/plain"]), app("calendar.desktop", &["text/calendar"])];
     let text = "[Default Applications]\ntext/plain=notepad.desktop\n";
     let lists = [MimeList::parse(text)];
     let own = |apps: &[AppEntry]| {
@@ -449,28 +392,20 @@ fn a_type_s_own_default_never_falls_back_to_a_parent() {
     };
     assert_eq!(own(&apps).as_deref(), Some("calendar.desktop"));
     assert_eq!(own(&apps[..1]), None, "not the text editor");
-    assert_eq!(
-        pick(&[text], &tree, "text/calendar", &apps[..1]),
-        Some("notepad.desktop")
-    );
+    assert_eq!(pick(&[text], &tree, "text/calendar", &apps[..1]), Some("notepad.desktop"));
 }
 
 #[test]
 fn a_chosen_default_is_only_one_a_default_applications_line_names() {
     let tree = MimeTree::parse([""], [""]);
-    let apps = vec![
-        app("files.desktop", &["application/zip"]),
-        app("ark.desktop", &["application/zip"]),
-    ];
+    let apps =
+        vec![app("files.desktop", &["application/zip"]), app("ark.desktop", &["application/zip"])];
     let chosen = |list: &str| {
         let lists = [MimeList::parse(list)];
         chosen_in_lists(&lists, &tree, "application/zip", &apps).map(|i| apps[i].id.to_string())
     };
     assert_eq!(chosen(""), None, "declaring the type is no choice");
-    assert_eq!(
-        chosen("[Added Associations]\napplication/zip=ark.desktop\n"),
-        None
-    );
+    assert_eq!(chosen("[Added Associations]\napplication/zip=ark.desktop\n"), None);
     assert_eq!(
         chosen("[Default Applications]\napplication/zip=ark.desktop\n").as_deref(),
         Some("ark.desktop")
@@ -478,10 +413,7 @@ fn a_chosen_default_is_only_one_a_default_applications_line_names() {
 }
 
 fn in_terminal(id: &str, mimes: &[&str]) -> AppEntry {
-    AppEntry {
-        terminal: true,
-        ..app(id, mimes)
-    }
+    AppEntry { terminal: true, ..app(id, mimes) }
 }
 
 #[test]
@@ -512,22 +444,10 @@ fn a_script_that_opens_as_text_opens_in_a_program_with_a_window_that_declares_it
         (&file("a.js", "f()\n", 0o644), "text/javascript", script),
         (&file("a", "echo\n", 0o755), sh, script),
         (&file("a.json", "{}\n", 0o644), "application/json", data),
-        (
-            &file("a.ipynb", "{}\n", 0o644),
-            "application/x-ipynb+json",
-            data,
-        ),
+        (&file("a.ipynb", "{}\n", 0o644), "application/x-ipynb+json", data),
     ] {
-        let (ide, vi) = (
-            app("ide.desktop", &[mime]),
-            in_terminal("vi.desktop", &[mime]),
-        );
-        let declared = [
-            vec![ide.clone()],
-            vec![vi.clone()],
-            vec![vi, ide],
-            Vec::new(),
-        ];
+        let (ide, vi) = (app("ide.desktop", &[mime]), in_terminal("vi.desktop", &[mime]));
+        let declared = [vec![ide.clone()], vec![vi.clone()], vec![vi, ide], Vec::new()];
         let got = declared.map(|mut apps| {
             apps.push(notepad());
             opener(&[], path, mime, &apps)
@@ -544,10 +464,7 @@ fn a_script_that_opens_as_text_opens_in_a_program_with_a_window_that_declares_it
     assert_eq!(opener(&[editor], &py, python, &apps), "ide");
     let apps = [vi(), kate(), notepad()];
     assert_eq!(opener(&[editor], &py, python, &apps), "org.kde.kate");
-    let runs = AppEntry {
-        exec_line: "wine start /ProgIDOpen pyfile %f".into(),
-        ..ide()
-    };
+    let runs = AppEntry { exec_line: "wine start /ProgIDOpen pyfile %f".into(), ..ide() };
     let apps = [runs, notepad()];
     assert_eq!(opener(&[], &py, python, &apps), "reprise-notepad");
 
@@ -584,11 +501,7 @@ fn a_song_opens_in_a_player_before_the_browser_that_also_declares_it() {
         let both = [app("firefox.desktop"), app("mpv.desktop")];
         assert_eq!(opens(&both).as_deref(), Some("mpv"), "{mime}");
         assert_eq!(opens(&both[..1]).as_deref(), Some("firefox"), "{mime}");
-        for player in [
-            "org.gnome.Rhythmbox3",
-            "org.kde.elisa",
-            "org.gnome.Decibels",
-        ] {
+        for player in ["org.gnome.Rhythmbox3", "org.kde.elisa", "org.gnome.Decibels"] {
             let both = [app("firefox.desktop"), app(&format!("{player}.desktop"))];
             assert_eq!(opens(&both).as_deref(), Some(player), "{mime}");
         }
@@ -629,10 +542,7 @@ fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_it
     assert_eq!(opener(text, &script, sh, &apps), kate);
     let both = format!("{chosen}text/plain=kate.desktop\n");
     assert_eq!(opener(&both, &script, sh, &apps), vim);
-    for (file, want) in [
-        ("/c/mimeapps.list", &kate),
-        ("/usr/mimeapps.list", &notepad),
-    ] {
+    for (file, want) in [("/c/mimeapps.list", &kate), ("/usr/mimeapps.list", &notepad)] {
         let lists = Defaults::of(vec![(text.into(), file.into())], Some(Path::new("/c")));
         let got = lists.opener(&script, sh, &apps);
         assert_eq!(&got.map(|a| a.id.stem().to_string()), want, "{file}");
@@ -640,11 +550,7 @@ fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_it
     assert_eq!(opener("", &script, sh, &apps[..1]), vim, "no Notepad");
     assert_eq!(opener("", &library, sh, &apps), notepad, "with no #!");
     let bare = file("bare.sh", b"echo hi\n", 0o755);
-    assert_eq!(
-        opener("", &bare, sh, &apps),
-        notepad,
-        "nor one that may run"
-    );
+    assert_eq!(opener("", &bare, sh, &apps), notepad, "nor one that may run");
     assert_eq!(opener(chosen, &bare, sh, &apps), vim);
     let binary = file("tool.sh", b"\x7fELF", 0o644);
     assert_eq!(opener("", &binary, sh, &apps), vim, "no text");
@@ -663,11 +569,7 @@ fn a_script_that_may_not_run_opens_in_notepad_unless_a_program_was_chosen_for_it
         app.map(|a| a.id.stem().to_string())
     };
     assert_eq!(with_own(""), notepad);
-    assert_eq!(
-        with_own(text),
-        kate,
-        "the user's editor before Reprise's list"
-    );
+    assert_eq!(with_own(text), kate, "the user's editor before Reprise's list");
     let chosen = format!("{text}application/x-shellscript=reprise-notepad.desktop\n");
     assert_eq!(with_own(&chosen), notepad, "the user's choice for the type");
 }
@@ -704,10 +606,7 @@ fn a_script_opened_by_the_lists_alone_opens_in_an_editor_with_a_window_else_note
     let apps = [app("org.thonny.Thonny.desktop", &[python]), notepad()];
     let own = "[Default Applications]\ntext/x-python=reprise-notepad.desktop\n";
     let picked = |lists: &[&str]| pick(lists, &tree, "text/x-python3", &apps).map(String::from);
-    assert_eq!(
-        picked(&[ours]).as_deref(),
-        Some("org.thonny.Thonny.desktop")
-    );
+    assert_eq!(picked(&[ours]).as_deref(), Some("org.thonny.Thonny.desktop"));
     let notepad_id = Some("reprise-notepad.desktop");
     assert_eq!(picked(&[own, ours]).as_deref(), notepad_id, "the pick");
     let ide = [app("ide.desktop", &["application/x-ruby"]), notepad()];
@@ -900,14 +799,7 @@ fn an_untrusted_launcher_is_the_plain_file_it_lists_as() {
     let listed = |p: &Path| crate::listing::item_at(p, &db).kind;
     for mode in [0o644, 0o755] {
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(mode)).unwrap();
-        let f = glance_in(
-            &plain,
-            "plain.desktop",
-            &[],
-            &db,
-            Some(&Defaults::default()),
-        )
-        .unwrap();
+        let f = glance_in(&plain, "plain.desktop", &[], &db, Some(&Defaults::default())).unwrap();
         assert!(!f.is_shortcut, "mode {mode:o}");
         assert_eq!((f.launcher, f.description), (None, None));
         assert_eq!(f.type_name, listed(&plain));
@@ -934,10 +826,7 @@ fn a_set_adds_up_its_items_and_names_what_they_share() {
     assert_eq!(files.count_text(), "2 Files, 0 Folders");
     assert_eq!(files.type_text(), format!("All of type {}", a.type_name));
     let loc = base.to_string_lossy();
-    assert_eq!(
-        files.location_text(crate::netshare::shown_path),
-        format!("All in {loc}")
-    );
+    assert_eq!(files.location_text(crate::netshare::shown_path), format!("All in {loc}"));
     assert_eq!((files.read_only, files.hidden), (Some(false), Some(false)));
 
     let reports = glance(&base.join("Reports"), "Reports", &[]).unwrap();
@@ -950,11 +839,7 @@ fn a_set_adds_up_its_items_and_names_what_they_share() {
     assert_eq!(mixed.size, 11);
     assert_eq!(mixed.type_text(), "Multiple Types");
     let walked = inspect(&base.join("Reports"), "Reports", &[]).unwrap();
-    assert_eq!(
-        glance_set(&[a.clone(), walked]),
-        mixed,
-        "inspect walks up front"
-    );
+    assert_eq!(glance_set(&[a.clone(), walked]), mixed, "inspect walks up front");
 
     let x = inspect(&base.join("Reports/x.txt"), "x", &[]).unwrap();
     assert_eq!(
@@ -967,10 +852,7 @@ fn a_set_adds_up_its_items_and_names_what_they_share() {
     assert_eq!(glance_set(&[a.clone(), b.clone()]).read_only, None);
 
     if a.robots.is_some() {
-        assert_eq!(
-            glance_set(&[a.clone(), b.clone()]).robots,
-            Some([Some(true), Some(true)])
-        );
+        assert_eq!(glance_set(&[a.clone(), b.clone()]).robots, Some([Some(true), Some(true)]));
         crate::meta::set_robots(&base.join("b.txt"), crate::meta::BACKUP, false).unwrap();
         let b = glance(&base.join("b.txt"), "b", &[]).unwrap();
         assert_eq!(glance_set(&[a, b]).robots, Some([None, Some(true)]));
@@ -990,9 +872,7 @@ fn a_set_holds_a_program_only_with_a_launcher_or_a_link_to_one() {
     std::os::unix::fs::symlink("run", at("to-program")).unwrap();
     std::os::unix::fs::symlink(".", at("to-folder")).unwrap();
     let programs = |names: &[&str]| {
-        let items: Vec<_> = (names.iter())
-            .map(|n| glance(&at(n), n, &[]).unwrap())
-            .collect();
+        let items: Vec<_> = (names.iter()).map(|n| glance(&at(n), n, &[]).unwrap()).collect();
         glance_set(&items).has_program
     };
     assert!(!programs(&["a.txt", "to-text", "to-folder"]));
@@ -1018,21 +898,13 @@ fn only_the_sheet_of_one_file_looks_for_the_driver_of_its_drive() {
 #[test]
 fn attribute_changes_read_as_one_line() {
     let line = |read_only, hidden, backup, index| {
-        let moves = AttrMoves {
-            read_only,
-            backup,
-            index,
-            ..Default::default()
-        };
+        let moves = AttrMoves { read_only, backup, index, ..Default::default() };
         moves.verbs(hidden)
     };
     let (on, off) = (Some(true), Some(false));
     assert_eq!(line(None, on, None, None), "hide");
     assert_eq!(line(on, on, None, off), "set read-only, hide, unset index");
-    assert_eq!(
-        line(off, off, off, on),
-        "unset read-only, unhide, unset archive, set index"
-    );
+    assert_eq!(line(off, off, off, on), "unset read-only, unhide, unset archive, set index");
     assert_eq!(line(None, None, on, None), "set archive");
     assert!(AttrMoves::default().is_empty());
 }
@@ -1142,10 +1014,7 @@ fn a_local_files_glance_reads_nothing_under_a_home_that_does_not_answer() {
     let read = crate::testfs::within(move || {
         let d = Defaults::default();
         let glance = |p: &Path, name| glance_in(p, name, &player, &db, Some(&d)).unwrap();
-        (
-            glance(&file, "song").opens_with,
-            glance(&entry, "tool.desktop").launcher,
-        )
+        (glance(&file, "song").opens_with, glance(&entry, "tool.desktop").launcher)
     });
     assert_eq!(read, (Some("player.desktop".into()), None));
     drop(stopped);
@@ -1176,9 +1045,7 @@ fn a_type_only_homes_database_describes_is_blank_until_it_is_read() {
     std::fs::write(&file, "x").unwrap();
     let link = local.join("link");
     std::os::unix::fs::symlink("notes.rhome", &link).unwrap();
-    let db = std::sync::Arc::new(apps::MimeDb::parse([
-        "50:application/x-reprise-home:*.rhome\n",
-    ]));
+    let db = std::sync::Arc::new(apps::MimeDb::parse(["50:application/x-reprise-home:*.rhome\n"]));
     let mime = "application/x-reprise-home";
     let glance = |db: &apps::MimeDb, file: &Path| {
         let f = glance_in(file, "notes", &[], db, Some(&Defaults::default())).unwrap();
@@ -1193,11 +1060,7 @@ fn a_type_only_homes_database_describes_is_blank_until_it_is_read() {
         crate::testfs::within(move || [glance(&db, &file), glance(&db, &link)])
     };
     let pending = Some(mime.to_string());
-    assert_eq!(
-        unread[0],
-        (String::new(), None, pending.clone()),
-        "a blank Type"
-    );
+    assert_eq!(unread[0], (String::new(), None, pending.clone()), "a blank Type");
     let shortcut = crate::listing::shortcut_text();
     let blank_target = (shortcut.clone(), Some(String::new()), pending);
     assert_eq!(unread[1], blank_target, "a blank Target type");
@@ -1209,11 +1072,7 @@ fn a_type_only_homes_database_describes_is_blank_until_it_is_read() {
     std::fs::write(&described, xml).unwrap();
     assert_eq!(db.description(mime).as_deref(), Some("Home Notes"));
     let notes = "Home Notes".to_string();
-    assert_eq!(
-        glance(&db, &file),
-        (notes.clone(), None, None),
-        "the read is kept"
-    );
+    assert_eq!(glance(&db, &file), (notes.clone(), None, None), "the read is kept");
     assert_eq!(glance(&db, &link), (shortcut, Some(notes), None));
 }
 
@@ -1320,12 +1179,7 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
     let f = base.join("hi.sh");
     std::fs::write(&f, "#!/bin/sh\n").unwrap();
     let mode = || std::fs::metadata(&f).unwrap().permissions().mode() & 0o777;
-    for (from, want) in [
-        (0o644, 0o755),
-        (0o640, 0o750),
-        (0o600, 0o700),
-        (0o604, 0o705),
-    ] {
+    for (from, want) in [(0o644, 0o755), (0o640, 0o750), (0o600, 0o700), (0o604, 0o705)] {
         std::fs::set_permissions(&f, PermissionsExt::from_mode(from)).unwrap();
         let info = inspect(&f, "hi", &[]).unwrap();
         assert!(!info.executable && info.can_set_executable, "{from:o}");
@@ -1335,10 +1189,7 @@ fn executable_sets_execute_where_a_class_can_read_and_clears_all() {
         set_executable(&f, false).unwrap();
         assert_eq!(mode(), from, "{want:o} made not executable");
     }
-    let moves = AttrMoves {
-        executable: Some(true),
-        ..Default::default()
-    };
+    let moves = AttrMoves { executable: Some(true), ..Default::default() };
     write_item(&f, &moves, None, false).unwrap();
     assert_eq!(mode(), 0o705, "write_item writes the Executable move");
     let folder = inspect(&base, "base", &[]).unwrap();
@@ -1362,44 +1213,25 @@ fn read_only_and_hidden_are_fixed_where_this_user_cannot_change_them() {
     fs::write(&file, "x").unwrap();
     let fixed = |path: &Path| glance(path, "a", &[]).unwrap().fixed;
     assert_eq!(fixed(&file), Fixed::default());
-    assert!(
-        can_set_hidden(&file, me + 1, false),
-        "anyone in the folder renames"
-    );
+    assert!(can_set_hidden(&file, me + 1, false), "anyone in the folder renames");
     let mode = |m| fs::set_permissions(t.path(), fs::Permissions::from_mode(m)).unwrap();
     mode(0o1777);
-    assert!(
-        can_set_hidden(&file, me + 1, false),
-        "the folder is this user's"
-    );
+    assert!(can_set_hidden(&file, me + 1, false), "the folder is this user's");
     mode(0o555);
     let shut = fixed(&file);
     mode(0o755);
     assert_eq!((shut.read_only, shut.hidden), (false, true));
     let theirs = fixed(Path::new("/etc/passwd"));
     assert_eq!((theirs.read_only, theirs.hidden), (true, true));
-    let on = |remote, read_only| Mount {
-        remote,
-        read_only,
-        ..Mount::default()
-    };
+    let on = |remote, read_only| Mount { remote, read_only, ..Mount::default() };
     assert!(!can_set_mode(me + 1, on(false, false)));
-    assert!(
-        can_set_mode(me + 1, on(true, false)),
-        "a server's owner numbers do not say who may"
-    );
+    assert!(can_set_mode(me + 1, on(true, false)), "a server's owner numbers do not say who may");
     assert!(!can_set_mode(me, on(true, true)));
     let tmp = fs::metadata("/tmp").unwrap();
     if tmp.mode() & libc::S_ISVTX != 0 && tmp.uid() != me {
         let other = Path::new("/tmp/a.txt");
-        assert!(
-            !can_set_hidden(other, me + 1, false),
-            "sticky, and neither is this user's"
-        );
-        assert!(
-            can_set_hidden(other, me + 1, true),
-            "the folder's list hides it"
-        );
+        assert!(!can_set_hidden(other, me + 1, false), "sticky, and neither is this user's");
+        assert!(can_set_hidden(other, me + 1, true), "the folder's list hides it");
     }
 }
 
@@ -1429,10 +1261,7 @@ fn a_folder_that_may_not_be_opened_is_denied_and_one_below_makes_the_totals_a_fl
     assert!(!over.denied && over.partial);
     assert_eq!((over.files, over.folders), (1, 1));
     assert!(set.partial, "of several items one may not be opened");
-    assert!(
-        listed.partial && !listed.denied,
-        "its names list, their sizes do not"
-    );
+    assert!(listed.partial && !listed.denied, "its names list, their sizes do not");
     let whole = folder_totals(t.path());
     assert!(!whole.partial && whole.files == 2);
 }
@@ -1446,34 +1275,16 @@ fn the_executable_box_greys_off_the_users_files_and_on_mounts_that_cannot_take_i
     if me != 0 {
         assert!(!can_set_executable(me + 1, mine), "another user's file");
     }
-    let remote = Mount {
-        remote: true,
-        ..mine
-    };
-    assert!(
-        can_set_executable(me + 1, remote),
-        "a server's owner numbers do not say who may"
-    );
+    let remote = Mount { remote: true, ..mine };
+    assert!(can_set_executable(me + 1, remote), "a server's owner numbers do not say who may");
     for mount in [
-        Mount {
-            read_only: true,
-            ..mine
-        },
-        Mount {
-            noexec: true,
-            ..mine
-        },
-        Mount {
-            fixed_modes: true,
-            ..mine
-        },
+        Mount { read_only: true, ..mine },
+        Mount { noexec: true, ..mine },
+        Mount { fixed_modes: true, ..mine },
     ] {
         assert!(!can_set_executable(me, mount), "{mount:?}");
     }
-    assert!(
-        !Mount::of(&std::env::temp_dir()).fixed_modes,
-        "the temp folder keeps modes"
-    );
+    assert!(!Mount::of(&std::env::temp_dir()).fixed_modes, "the temp folder keeps modes");
 }
 
 #[test]
@@ -1500,14 +1311,8 @@ fn an_ntfs3g_mount_keeps_modes_only_when_asked_for_permissions_or_acl() {
         (&["ntfs-3g", "-o", "rw,permissions", src, dst][..], true),
         (&["mount.ntfs", src, dst, "-o", "acl"][..], true),
         (&["ntfs-3g", "-opermissions", src, dst][..], true),
-        (
-            &["ntfs-3g", "-o", "permissions", src, "/srv/other"][..],
-            false,
-        ),
-        (
-            &["ntfs-3g", "-o", "permissions", "/dev/sdc1", dst][..],
-            false,
-        ),
+        (&["ntfs-3g", "-o", "permissions", src, "/srv/other"][..], false),
+        (&["ntfs-3g", "-o", "permissions", "/dev/sdc1", dst][..], false),
     ] {
         assert_eq!(keeps_modes(args, src, dst), keeps, "{args:?}");
     }
@@ -1539,16 +1344,9 @@ fn the_hidden_tree_lists_names_and_never_renames() {
     assert_eq!(list(&git), None, "a dotted folder is not entered");
     assert_eq!(list(&outside), None, "a linked folder is not entered");
     assert!(crate::hidden::is_hidden(&deep.join("b.txt")));
-    assert!(
-        !crate::hidden::is_hidden(&tree),
-        "the folder is left to its rename"
-    );
+    assert!(!crate::hidden::is_hidden(&tree), "the folder is left to its rename");
     set_hidden_tree(&tree, true).unwrap();
-    assert_eq!(
-        list(&deep).as_deref(),
-        Some("b.txt\n"),
-        "hiding twice lists once"
-    );
+    assert_eq!(list(&deep).as_deref(), Some("b.txt\n"), "hiding twice lists once");
 
     set_hidden_tree(&tree, false).unwrap();
     assert_eq!(list(&tree), None);
@@ -1581,10 +1379,7 @@ fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_
     crate::ops::BREAKS_OFF.set(Some(std::fs::metadata(&broken).unwrap().ino()));
     let hidden = set_hidden_tree(&tree, true);
     let locked = set_read_only_tree(&tree, true);
-    let index = AttrMoves {
-        index: Some(false),
-        ..Default::default()
-    };
+    let index = AttrMoves { index: Some(false), ..Default::default() };
     let indexed = write_attrs(&tree, &index, true);
     crate::ops::BREAKS_OFF.set(None);
     let was = (shut(&broken.join("a.txt")), shut(&broken.join("b.txt")));
@@ -1603,16 +1398,10 @@ fn a_tree_write_names_the_folder_whose_listing_breaks_off_and_leaves_what_is_in_
 #[test]
 fn a_tree_write_goes_on_past_what_it_cannot_change_and_says_how_much_that_is() {
     use std::os::unix::fs::PermissionsExt;
-    let lock = AttrMoves {
-        read_only: Some(true),
-        ..Default::default()
-    };
+    let lock = AttrMoves { read_only: Some(true), ..Default::default() };
     for (shut, said) in [
         (&["a"][..], "a: Access is denied"),
-        (
-            &["a", "b", "c"],
-            "3 items in it could not be changed, the first of them",
-        ),
+        (&["a", "b", "c"], "3 items in it could not be changed, the first of them"),
     ] {
         let t = tempfile::tempdir().unwrap();
         let tree = t.path().join("tree");
@@ -1641,14 +1430,8 @@ fn a_tree_write_goes_on_past_what_it_cannot_change_and_says_how_much_that_is() {
 #[test]
 fn a_tree_write_enters_no_link_that_takes_a_listed_folders_place() {
     use std::os::unix::fs::PermissionsExt;
-    let index = AttrMoves {
-        index: Some(false),
-        ..Default::default()
-    };
-    let lock = AttrMoves {
-        read_only: Some(true),
-        ..Default::default()
-    };
+    let index = AttrMoves { index: Some(false), ..Default::default() };
+    let lock = AttrMoves { read_only: Some(true), ..Default::default() };
     for (moves, hidden) in [(&index, None), (&lock, None), (&index, Some(true))] {
         let t = tempfile::tempdir().unwrap();
         let (tree, outside) = (t.path().join("tree"), t.path().join("outside"));
@@ -1696,10 +1479,7 @@ fn read_only_and_hidden_land_together_down_a_tree() {
     std::fs::create_dir_all(tree.join("sub")).unwrap();
     std::fs::write(tree.join("sub").join("a.txt"), "x").unwrap();
     let list = |d: &Path| std::fs::read_to_string(d.join(".hidden")).ok();
-    let lock = AttrMoves {
-        read_only: Some(true),
-        ..Default::default()
-    };
+    let lock = AttrMoves { read_only: Some(true), ..Default::default() };
     let written = write_item(&tree, &lock, Some(true), true);
     let listed = (list(&tree), list(&tree.join("sub")));
     let locked = std::fs::metadata(&tree).unwrap().permissions().readonly();
@@ -1736,11 +1516,7 @@ fn the_read_only_tree_leaves_symlinked_files_and_folders_alone() {
     assert_eq!(mode(&tree.join("sub")), 0o555);
     assert_eq!(mode(&tree.join("sub").join("a.txt")), 0o444);
     assert_eq!(mode(&outside), 0o755, "a linked folder keeps its mode");
-    assert_eq!(
-        mode(&outside.join("b.txt")),
-        0o644,
-        "a linked file keeps its mode"
-    );
+    assert_eq!(mode(&outside.join("b.txt")), 0o644, "a linked file keeps its mode");
     set_read_only_tree(&tree, false).unwrap();
     assert_eq!(mode(&tree.join("sub")), 0o755);
     assert_eq!(mode(&tree.join("sub").join("a.txt")), 0o644);
@@ -1760,10 +1536,7 @@ fn apply_to_subfolders_skips_a_folder_link() {
     std::fs::set_permissions(outside.join("b.txt"), PermissionsExt::from_mode(0o644)).unwrap();
     std::os::unix::fs::symlink(&outside, &link).unwrap();
     let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
-    let lock = AttrMoves {
-        read_only: Some(true),
-        ..Default::default()
-    };
+    let lock = AttrMoves { read_only: Some(true), ..Default::default() };
     let w = write_set(vec![real, link], lock, Some(true), true);
     let (inside, linked) = (mode(&w.now[0].join("a.txt")), mode(&outside.join("b.txt")));
     let listed = std::fs::read_to_string(outside.join(".hidden")).ok();
@@ -1795,10 +1568,7 @@ fn a_folder_link_is_no_real_dir_and_its_tree_is_not_entered() {
     set_hidden_tree(&link, true).unwrap();
     set_read_only(&outside, false).unwrap();
     assert_eq!(linked, 0o644, "the tree write stops at the link");
-    assert!(
-        !outside.join(".hidden").exists(),
-        "the linked folder gets no .hidden"
-    );
+    assert!(!outside.join(".hidden").exists(), "the linked folder gets no .hidden");
 }
 
 #[test]
@@ -1811,10 +1581,7 @@ fn a_walk_past_the_limit_is_partial() {
     assert!(t.partial, "a walk cut at the limit is partial");
     let small = tempfile::tempdir().unwrap();
     std::fs::write(small.path().join("a"), "x").unwrap();
-    assert!(
-        !folder_totals(small.path()).partial,
-        "a whole walk is exact"
-    );
+    assert!(!folder_totals(small.path()).partial, "a whole walk is exact");
 }
 
 /// Whether `text` names `day` where the long date puts the weekday: first when it leads. Where
@@ -1843,10 +1610,7 @@ fn times_name_today_and_carry_seconds() {
     let then = now - 10 * 86_400;
     let old = format_time(then, crate::locale::is_12h());
     let long = crate::locale::long_date(&crate::locale::localtime(then));
-    assert!(
-        old.starts_with(&format!("{long}, ")),
-        "{old} is the locale's {long}"
-    );
+    assert!(old.starts_with(&format!("{long}, ")), "{old} is the locale's {long}");
 }
 
 /// Among another language's month names the weekday stays.
@@ -1893,10 +1657,7 @@ fn the_task_panes_date_names_yesterday_and_drops_the_seconds() {
     assert!(names_day(&today, "Today"), "{today}");
     assert_eq!(today.matches(':').count(), 1, "{today}");
     let old = format_pane_time(now - 10 * 86_400, is_12h);
-    assert!(
-        !old.contains("Today") && !old.contains("Yesterday"),
-        "{old}"
-    );
+    assert!(!old.contains("Today") && !old.contains("Yesterday"), "{old}");
     // A day back is the day before, except within an hour of
     // midnight, where a DST shift can leave it on the same date.
     let hour = crate::locale::localtime(now).tm_hour;
@@ -1925,13 +1686,7 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
     let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_encoded_bytes()).unwrap();
     // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
     let mounted = unsafe {
-        libc::mount(
-            c"tmpfs".as_ptr(),
-            c(&mnt).as_ptr(),
-            c"tmpfs".as_ptr(),
-            0,
-            std::ptr::null(),
-        )
+        libc::mount(c"tmpfs".as_ptr(), c(&mnt).as_ptr(), c"tmpfs".as_ptr(), 0, std::ptr::null())
     };
     assert_eq!(mounted, 0, "{}", std::io::Error::last_os_error());
     std::fs::create_dir(mnt.join("folder")).unwrap();
@@ -1946,27 +1701,13 @@ fn applying_to_subfolders_leaves_a_drive_mounted_inside_alone() {
 
     set_hidden_tree(&top, true).unwrap();
     assert!(sub.join(".hidden").exists());
-    assert!(
-        !mnt.join(".hidden").exists(),
-        "no list written on the drive"
-    );
+    assert!(!mnt.join(".hidden").exists(), "no list written on the drive");
 
-    let index = AttrMoves {
-        index: Some(false),
-        ..Default::default()
-    };
+    let index = AttrMoves { index: Some(false), ..Default::default() };
     write_attrs(&top, &index, true).unwrap();
-    assert_eq!(
-        crate::meta::robots(&sub.join("mine"), crate::meta::INDEX),
-        Some(false)
-    );
+    assert_eq!(crate::meta::robots(&sub.join("mine"), crate::meta::INDEX), Some(false));
     for p in [&mnt, &mnt.join("folder"), &mnt.join("theirs")] {
-        assert_ne!(
-            crate::meta::robots(p, crate::meta::INDEX),
-            Some(false),
-            "{}",
-            p.display()
-        );
+        assert_ne!(crate::meta::robots(p, crate::meta::INDEX), Some(false), "{}", p.display());
     }
     // SAFETY: a NUL-terminated path that outlives the call.
     unsafe { libc::umount2(c(&mnt).as_ptr(), 0) };
@@ -1992,14 +1733,8 @@ fn a_default_set_while_another_writer_edits_mimeapps_list_keeps_both() {
     edit_defaults_in(&path, &edit).unwrap();
     slow.join().unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(
-        default_in_list(&text, "text/plain").as_deref(),
-        Some("zed.desktop")
-    );
-    assert_eq!(
-        default_in_list(&text, "image/png").as_deref(),
-        Some("viewer.desktop")
-    );
+    assert_eq!(default_in_list(&text, "text/plain").as_deref(), Some("zed.desktop"));
+    assert_eq!(default_in_list(&text, "image/png").as_deref(), Some("viewer.desktop"));
 }
 
 #[test]
@@ -2038,32 +1773,19 @@ fn open_runs_the_default_program_else_shows_the_file_in_its_folder() {
         app: None,
         dir: None,
     };
-    assert_eq!(
-        open_command(path, Ok(None)),
-        shown,
-        "no program for the type"
-    );
-    let refused = apps::ExecRefused {
-        name: "viewer".into(),
-        why: Box::new(apps::Refusal::Quoted),
-    };
+    assert_eq!(open_command(path, Ok(None)), shown, "no program for the type");
+    let refused = apps::ExecRefused { name: "viewer".into(), why: Box::new(apps::Refusal::Quoted) };
     assert_eq!(open_command(path, Err(refused)), shown, "a refused Exec=");
 }
 
 #[test]
 fn a_twin_standing_in_for_a_parent_types_default_is_one_the_parent_keeps() {
     let tree = MimeTree::parse([""], ["text/x-csrc text/plain\n"]);
-    let mut apps: Vec<AppEntry> = [
-        "editor.desktop",
-        "editor_editor.desktop",
-        "org.x.Editor.desktop",
-    ]
-    .iter()
-    .map(|id| AppEntry {
-        name: "Editor".into(),
-        ..app(id, &["text/plain"])
-    })
-    .collect();
+    let mut apps: Vec<AppEntry> =
+        ["editor.desktop", "editor_editor.desktop", "org.x.Editor.desktop"]
+            .iter()
+            .map(|id| AppEntry { name: "Editor".into(), ..app(id, &["text/plain"]) })
+            .collect();
     apps[0].shown = false;
     let lists = [MimeList::parse(
         "[Default Applications]\ntext/plain=editor.desktop\n\
@@ -2101,10 +1823,7 @@ fn a_hidden_item_of_the_home_folder_among_others_gets_no_new_rights() {
     };
     let read = paths.each_ref().map(|p| Rights::read(p));
     let rights = Rights::shared(read.iter().map(Option::as_ref)).unwrap();
-    let change = Change {
-        group: None,
-        others: Some(Access::Open),
-    };
+    let change = Change { group: None, others: Some(Access::Open) };
     let picked = |inside| rights.choices().map(|c| c.picked(change, inside));
     let moves = |inside| AttrMoves {
         allow: picked(inside).map(|p| p.at_home(t.path())),
@@ -2115,11 +1834,7 @@ fn a_hidden_item_of_the_home_folder_among_others_gets_no_new_rights() {
     let w = write_set(paths.to_vec(), moves(true), None, false);
     assert_eq!(w.kept, hidden);
     assert!(w.failed.is_empty(), "{w:?}");
-    assert_eq!(
-        w.whole,
-        std::slice::from_ref(music),
-        "with everything inside, later"
-    );
+    assert_eq!(w.whole, std::slice::from_ref(music), "with everything inside, later");
     assert_eq!(modes(), [0o700, 0o700, 0o700, 0o705]);
     let w = write_set(paths.to_vec(), moves(false), None, false);
     assert_eq!((w.kept, w.whole), (hidden.into(), vec![]));
@@ -2146,10 +1861,7 @@ fn an_item_left_alone_among_others_stays_read_only_with_its_note() {
     let noted = note();
     let read = paths.each_ref().map(|p| Rights::read(p));
     let rights = Rights::shared(read.iter().map(Option::as_ref)).unwrap();
-    let change = Change {
-        group: None,
-        others: Some(Access::Change),
-    };
+    let change = Change { group: None, others: Some(Access::Change) };
     let picked = rights.choices().unwrap().picked(change, false);
     let moves = AttrMoves {
         read_only: Some(false),

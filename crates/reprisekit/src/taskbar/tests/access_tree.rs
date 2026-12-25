@@ -29,10 +29,7 @@ fn access_names_the_buttons_and_presses_the_active_task() {
         Some(Toggled::True),
         "the active window's button is pressed"
     );
-    assert!(
-        t.find(Role::Button, "A & B").is_some(),
-        "an & in a title stays"
-    );
+    assert!(t.find(Role::Button, "A & B").is_some(), "an & in a title stays");
     assert!(t.find(Role::Button, "Show Desktop").is_some());
     assert!(t.find(Role::Button, "Volume").is_some());
     let clock = t.find(Role::Button, "12:00").unwrap();
@@ -58,18 +55,12 @@ fn a_badged_task_button_reads_its_unread_count_after_the_title() {
     let mut t = Tree::window("Taskbar", (l.width, l.height));
     access(&l, &names, &mut t, access::ROOT);
     assert!(t.find(Role::Button, "Mail, 3 unread").is_some());
-    assert!(
-        t.find(Role::Button, "Notes").is_some(),
-        "no badge, the title alone"
-    );
+    assert!(t.find(Role::Button, "Notes").is_some(), "no badge, the title alone");
 }
 
 #[test]
 fn the_pager_buttons_read_as_the_desktops_names() {
-    let c = TaskbarCounts {
-        pager: 3,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { pager: 3, ..TaskbarCounts::default() };
     let l = TaskbarLayout::compute_with(
         &Metrics::default(),
         &TaskbarShape::CLASSIC,
@@ -79,10 +70,8 @@ fn the_pager_buttons_read_as_the_desktops_names() {
         40,
         Bands::default(),
     );
-    let names = TaskbarNames {
-        pager: vec!["Work".into(), "Desktop 2".into()],
-        ..TaskbarNames::default()
-    };
+    let names =
+        TaskbarNames { pager: vec!["Work".into(), "Desktop 2".into()], ..TaskbarNames::default() };
     let mut t = Tree::window("Taskbar", (l.width, l.height));
     access(&l, &names, &mut t, access::ROOT);
     for name in ["Work", "Desktop 2", "Desktop 3"] {
@@ -92,13 +81,7 @@ fn the_pager_buttons_read_as_the_desktops_names() {
 
 #[test]
 fn a_reader_meets_the_bands_in_the_order_they_are_drawn() {
-    let c = TaskbarCounts {
-        quick: 2,
-        pager: 2,
-        tasks: 2,
-        tray: 1,
-        ..TaskbarCounts::default()
-    };
+    let c = TaskbarCounts { quick: 2, pager: 2, tasks: 2, tray: 1, ..TaskbarCounts::default() };
     let names = TaskbarNames {
         quick: vec!["A".into(), "B".into()],
         tasks: vec![("T0".into(), false), ("T1".into(), false)],
@@ -109,10 +92,7 @@ fn a_reader_meets_the_bands_in_the_order_they_are_drawn() {
         (false, ["Desktops", "Quick Launch", "Running Applications"]),
         (true, ["Running Applications", "Desktops", "Quick Launch"]),
     ] {
-        let bands = Bands {
-            tasks_first,
-            first_width: None,
-        };
+        let bands = Bands { tasks_first, first_width: None };
         let l = TaskbarLayout::compute_with(
             &Metrics::default(),
             &TaskbarShape::CLASSIC,
@@ -131,10 +111,7 @@ fn a_reader_meets_the_bands_in_the_order_they_are_drawn() {
             .collect();
         let names: Vec<&str> = bars.iter().map(|b| b.1).take(3).collect();
         assert_eq!(names, want, "tasks first: {tasks_first}");
-        assert!(
-            bars.iter().map(|b| b.0).is_sorted(),
-            "left to right as drawn: {bars:?}"
-        );
+        assert!(bars.iter().map(|b| b.0).is_sorted(), "left to right as drawn: {bars:?}");
     }
 }
 
@@ -159,23 +136,15 @@ fn access_focuses_the_keyboards_item_and_says_who_wants_attention() {
     access(&l, &names, &mut t, access::ROOT);
     let two = t.find(Role::Button, "Two").unwrap();
     assert_eq!(t.focus(), two, "the keyboard is on the second task");
-    assert_eq!(
-        t.get(two).unwrap().description(),
-        Some(attention().as_str())
-    );
+    assert_eq!(t.get(two).unwrap().description(), Some(attention().as_str()));
     let one = t.find(Role::Button, "One").unwrap();
     assert_eq!(t.get(one).unwrap().description(), None);
     assert!(
-        t.get(two)
-            .unwrap()
-            .supports_action(crate::access::accesskit::Action::Click),
+        t.get(two).unwrap().supports_action(crate::access::accesskit::Action::Click),
         "a reader can click it"
     );
-    let names = TaskbarNames {
-        tray: vec!["Volume".into()],
-        focus: Some(TaskbarHit::Tray(0)),
-        ..names
-    };
+    let names =
+        TaskbarNames { tray: vec!["Volume".into()], focus: Some(TaskbarHit::Tray(0)), ..names };
     let mut t = Tree::window("Taskbar", (l.width, l.height));
     access(&l, &names, &mut t, access::ROOT);
     assert_eq!(Some(t.focus()), t.find(Role::Button, "Volume"));

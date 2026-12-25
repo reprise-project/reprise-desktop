@@ -15,10 +15,7 @@ pub struct Veil {
 }
 
 impl Veil {
-    pub const HALF_WHITE: Veil = Veil {
-        color: Color::rgb(255, 255, 255),
-        alpha: 128,
-    };
+    pub const HALF_WHITE: Veil = Veil { color: Color::rgb(255, 255, 255), alpha: 128 };
 
     /// Premultiplied RGBA, as a scene rect over the client takes it.
     pub fn premultiplied(self) -> [f32; 4] {
@@ -138,11 +135,8 @@ pub enum CaptionButton {
 }
 
 impl CaptionButton {
-    pub const ALL: [CaptionButton; 3] = [
-        CaptionButton::Minimize,
-        CaptionButton::Maximize,
-        CaptionButton::Close,
-    ];
+    pub const ALL: [CaptionButton; 3] =
+        [CaptionButton::Minimize, CaptionButton::Maximize, CaptionButton::Close];
 
     /// On its tip and to a screen reader.
     pub fn name(self, maximized: bool) -> String {
@@ -201,19 +195,9 @@ impl Chrome {
         icon: true,
         help: false,
     };
-    pub const HELP_DIALOG: Chrome = Chrome {
-        icon: false,
-        help: true,
-        ..Chrome::DIALOG
-    };
-    pub const PROMPT: Chrome = Chrome {
-        icon: false,
-        ..Chrome::DIALOG
-    };
-    pub const WINDOWED_DIALOG: Chrome = Chrome {
-        buttons: ButtonSet::MinClose,
-        ..Chrome::DIALOG
-    };
+    pub const HELP_DIALOG: Chrome = Chrome { icon: false, help: true, ..Chrome::DIALOG };
+    pub const PROMPT: Chrome = Chrome { icon: false, ..Chrome::DIALOG };
+    pub const WINDOWED_DIALOG: Chrome = Chrome { buttons: ButtonSet::MinClose, ..Chrome::DIALOG };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -349,10 +333,7 @@ impl FrameGeometry {
 
     /// At most the client's height.
     pub fn with_glass_top(self, rows: i32) -> FrameGeometry {
-        FrameGeometry {
-            glass_top: rows.clamp(0, self.client.height),
-            ..self
-        }
+        FrameGeometry { glass_top: rows.clamp(0, self.client.height), ..self }
     }
 
     pub fn scaled(&self, n: i32) -> FrameGeometry {
@@ -396,11 +377,7 @@ impl FrameGeometry {
             total: self.total,
             origin: (self.origin.0 - x, self.origin.1 - y),
             caption: mv(self.caption),
-            buttons: [
-                mv(self.buttons[0]),
-                mv(self.buttons[1]),
-                mv(self.buttons[2]),
-            ],
+            buttons: [mv(self.buttons[0]), mv(self.buttons[1]), mv(self.buttons[2])],
             group: self.group.map(mv),
             client: mv(self.client),
             chrome: self.chrome,
@@ -493,8 +470,7 @@ pub fn caption_button_sides(m: &Metrics) -> Vec<i32> {
 /// The caption buttons' height, or a joined strip's restored height: maximized, it draws a row
 /// shorter from the same build.
 pub fn button_side(m: &Metrics) -> i32 {
-    m.caption_group
-        .map_or(m.caption_button_height, |g| g.restored.height)
+    m.caption_group.map_or(m.caption_button_height, |g| g.restored.height)
 }
 
 pub fn caption_buttons(m: &Metrics, caption: Rect, gap: i32) -> [Rect; 3] {
@@ -504,11 +480,7 @@ pub fn caption_buttons(m: &Metrics, caption: Rect, gap: i32) -> [Rect; 3] {
     let close_x = caption.right() - m.caption_button_right_margin - bw;
     let max_x = close_x - gap - bw;
     let min_x = max_x - m.caption_button_gap - bw;
-    [
-        Rect::new(min_x, by, bw, bh),
-        Rect::new(max_x, by, bw, bh),
-        Rect::new(close_x, by, bw, bh),
-    ]
+    [Rect::new(min_x, by, bw, bh), Rect::new(max_x, by, bw, bh), Rect::new(close_x, by, bw, bh)]
 }
 
 /// Device px: a texture side every GPU takes.
@@ -536,15 +508,10 @@ pub fn access(
     tree: &mut Tree,
     parent: NodeId,
 ) {
-    let shown: Vec<CaptionButton> = (CaptionButton::ALL.into_iter())
-        .filter(|&b| geom.chrome.buttons.has(b))
-        .collect();
+    let shown: Vec<CaptionButton> =
+        (CaptionButton::ALL.into_iter()).filter(|&b| geom.chrome.buttons.has(b)).collect();
     let all = (shown.iter()).fold(geom.caption, |u, &b| u.union(&geom.button_rect(b)));
-    let bar = tree.push(
-        parent,
-        "caption",
-        access::titled(Role::TitleBar, all, title),
-    );
+    let bar = tree.push(parent, "caption", access::titled(Role::TitleBar, all, title));
     let press = |r: Rect, label: &str| {
         let mut n = access::titled(Role::Button, r, label);
         n.add_action(Action::Click);
@@ -554,10 +521,7 @@ pub fn access(
         Some(add) => add(tree, bar),
         None if geom.chrome.icon => {
             let c = geom.caption;
-            let mut n = press(
-                Rect::new(c.x, c.y, icon_area, c.height),
-                &tr!("frame-window-menu"),
-            );
+            let mut n = press(Rect::new(c.x, c.y, icon_area, c.height), &tr!("frame-window-menu"));
             n.set_has_popup(HasPopup::Menu);
             tree.push(bar, "menu", n);
         }
@@ -582,23 +546,10 @@ mod tests {
         strip: Option<Strip>,
     ) -> Vec<(Role, String, Rect)> {
         let mut t = Tree::window("Notes", geom.total);
-        access(
-            geom,
-            ICON_AREA,
-            "Notes",
-            maximized,
-            strip,
-            &mut t,
-            access::ROOT,
-        );
+        access(geom, ICON_AREA, "Notes", maximized, strip, &mut t, access::ROOT);
         let rect = |n: &accesskit::Node| {
             let b = n.bounds().expect("bounds");
-            Rect::new(
-                b.x0 as i32,
-                b.y0 as i32,
-                (b.x1 - b.x0) as i32,
-                (b.y1 - b.y0) as i32,
-            )
+            Rect::new(b.x0 as i32, b.y0 as i32, (b.x1 - b.x0) as i32, (b.y1 - b.y0) as i32)
         };
         let bar = t.get(access::ROOT).expect("root").children()[0];
         let n = t.get(bar).expect("title bar");
@@ -606,16 +557,8 @@ mod tests {
         for &c in n.children() {
             let n = t.get(c).expect("child");
             if n.role() == Role::Button {
-                assert!(
-                    n.supports_action(Action::Click),
-                    "{:?} offers Click",
-                    n.label()
-                );
-                assert!(
-                    !n.supports_action(Action::Focus),
-                    "{:?} takes no focus",
-                    n.label()
-                );
+                assert!(n.supports_action(Action::Click), "{:?} offers Click", n.label());
+                assert!(!n.supports_action(Action::Focus), "{:?} takes no focus", n.label());
             }
             v.push((n.role(), n.label().unwrap_or("").to_string(), rect(n)));
         }
@@ -627,14 +570,8 @@ mod tests {
         let m = Metrics::default();
         let win = FrameGeometry::layout(&m, 300, 200, false, Chrome::WINDOW);
         let dlg = FrameGeometry::layout(&m, 300, 200, false, Chrome::DIALOG);
-        assert_eq!(
-            win.button_rect(CaptionButton::Close),
-            Rect::new(286, 6, 16, 14)
-        );
-        assert_eq!(
-            dlg.button_rect(CaptionButton::Close),
-            Rect::new(285, 5, 16, 14)
-        );
+        assert_eq!(win.button_rect(CaptionButton::Close), Rect::new(286, 6, 16, 14));
+        assert_eq!(dlg.button_rect(CaptionButton::Close), Rect::new(285, 5, 16, 14));
         assert!(!dlg.chrome.buttons.has(CaptionButton::Minimize));
         assert!(!dlg.chrome.buttons.has(CaptionButton::Maximize));
         assert!(win.chrome.buttons.has(CaptionButton::Minimize));
@@ -650,14 +587,8 @@ mod tests {
         assert_eq!(win.hit(x, y, &m), FrameHit::Button(CaptionButton::Minimize));
         assert_eq!(dlg.hit(x, y, &m), FrameHit::Title);
         let c = dlg.button_rect(CaptionButton::Close);
-        assert_eq!(
-            dlg.hit(c.x + 1, c.y + 1, &m),
-            FrameHit::Button(CaptionButton::Close)
-        );
-        let bare = Chrome {
-            buttons: ButtonSet::None,
-            ..Chrome::DIALOG
-        };
+        assert_eq!(dlg.hit(c.x + 1, c.y + 1, &m), FrameHit::Button(CaptionButton::Close));
+        let bare = Chrome { buttons: ButtonSet::None, ..Chrome::DIALOG };
         let bare = FrameGeometry::layout(&m, 300, 200, false, bare);
         assert_eq!(bare.hit(c.x + 1, c.y + 1, &m), FrameHit::Title);
     }
@@ -667,17 +598,10 @@ mod tests {
         let m = Metrics::default();
         let g = FrameGeometry::layout(&m, 300, 200, false, Chrome::HELP_DIALOG);
         let h = g.help_box();
-        assert_eq!(
-            h,
-            g.button_rect(CaptionButton::Maximize),
-            "the maximize slot"
-        );
+        assert_eq!(h, g.button_rect(CaptionButton::Maximize), "the maximize slot");
         assert_eq!(g.hit(h.x + 1, h.y + 1, &m), FrameHit::Help);
         let c = g.button_rect(CaptionButton::Close);
-        assert_eq!(
-            g.hit(c.x + 1, c.y + 1, &m),
-            FrameHit::Button(CaptionButton::Close)
-        );
+        assert_eq!(g.hit(c.x + 1, c.y + 1, &m), FrameHit::Button(CaptionButton::Close));
         let (x, y) = (g.caption.x + 2, g.caption.y + 5);
         assert_eq!(g.hit(x, y, &m), FrameHit::Title, "no icon to open a menu");
         let with_icon = FrameGeometry::layout(&m, 300, 200, false, Chrome::DIALOG);
@@ -707,10 +631,7 @@ mod tests {
             300,
             200,
             false,
-            Chrome {
-                resizable: true,
-                ..Chrome::DIALOG
-            },
+            Chrome { resizable: true, ..Chrome::DIALOG },
         );
         assert_eq!(resizable_dialog.frame, 4);
     }
@@ -723,18 +644,9 @@ mod tests {
         assert_eq!(g.total, (208, 126));
         assert_eq!(g.caption, Rect::new(4, 4, 200, 18));
         assert_eq!(g.client, Rect::new(4, 22, 200, 100));
-        assert_eq!(
-            g.button_rect(CaptionButton::Close),
-            Rect::new(186, 6, 16, 14)
-        );
-        assert_eq!(
-            g.button_rect(CaptionButton::Maximize),
-            Rect::new(168, 6, 16, 14)
-        );
-        assert_eq!(
-            g.button_rect(CaptionButton::Minimize),
-            Rect::new(152, 6, 16, 14)
-        );
+        assert_eq!(g.button_rect(CaptionButton::Close), Rect::new(186, 6, 16, 14));
+        assert_eq!(g.button_rect(CaptionButton::Maximize), Rect::new(168, 6, 16, 14));
+        assert_eq!(g.button_rect(CaptionButton::Minimize), Rect::new(152, 6, 16, 14));
         assert_eq!(
             FrameGeometry::client_size_for_total(&m, 208, 126, false, Chrome::WINDOW),
             (200, 100)
@@ -744,10 +656,7 @@ mod tests {
     #[test]
     fn undecorated_layout_is_all_client() {
         let m = Metrics::default();
-        let c = Chrome {
-            decorated: false,
-            ..Chrome::WINDOW
-        };
+        let c = Chrome { decorated: false, ..Chrome::WINDOW };
         let g = FrameGeometry::layout(&m, 200, 100, false, c);
         assert_eq!(g.frame, 0);
         assert_eq!(g.total, (200, 100));
@@ -756,10 +665,7 @@ mod tests {
         assert_eq!(g.hit(0, 0, &m), FrameHit::Client);
         assert_eq!(g.hit(199, 99, &m), FrameHit::Client);
         assert_eq!(g.hit(200, 0, &m), FrameHit::Outside);
-        assert_eq!(
-            FrameGeometry::client_size_for_total(&m, 200, 100, false, c),
-            (200, 100)
-        );
+        assert_eq!(FrameGeometry::client_size_for_total(&m, 200, 100, false, c), (200, 100));
     }
 
     #[test]
@@ -788,10 +694,7 @@ mod tests {
         assert_eq!(g.hit(100, 1, &m), FrameHit::Resize(Edges::TOP));
         assert_eq!(g.hit(100, 124, &m), FrameHit::Resize(Edges::BOTTOM));
         assert_eq!(g.hit(1, 1, &m), FrameHit::Resize(Edges::TOP | Edges::LEFT));
-        assert_eq!(
-            g.hit(206, 124, &m),
-            FrameHit::Resize(Edges::BOTTOM | Edges::RIGHT)
-        );
+        assert_eq!(g.hit(206, 124, &m), FrameHit::Resize(Edges::BOTTOM | Edges::RIGHT));
         assert_eq!(g.hit(1, 15, &m), FrameHit::Resize(Edges::TOP | Edges::LEFT));
         assert_eq!(g.hit(-1, 5, &m), FrameHit::Outside);
         assert_eq!(g.hit(300, 5, &m), FrameHit::Outside);
@@ -812,11 +715,7 @@ mod tests {
 
     #[test]
     fn hit_resize_band_covers_frame_wider_than_resize_border() {
-        let m = Metrics {
-            frame_width: 8,
-            resize_border: 4,
-            ..Metrics::default()
-        };
+        let m = Metrics { frame_width: 8, resize_border: 4, ..Metrics::default() };
         let g = FrameGeometry::layout(&m, 200, 100, false, Chrome::WINDOW);
         assert_eq!(g.hit(6, 60, &m), FrameHit::Resize(Edges::LEFT));
         assert_eq!(g.hit(100, 12, &m), FrameHit::Title);
@@ -880,16 +779,8 @@ mod tests {
             caption_group: Some(CaptionGroup {
                 widths: [10, 8, 12],
                 divider: 1,
-                restored: GroupPlace {
-                    right: 3,
-                    top: 1,
-                    height: 9,
-                },
-                maximized: GroupPlace {
-                    right: 1,
-                    top: 0,
-                    height: 8,
-                },
+                restored: GroupPlace { right: 3, top: 1, height: 9 },
+                maximized: GroupPlace { right: 1, top: 0, height: 8 },
             }),
             ..Metrics::default()
         }
@@ -902,11 +793,7 @@ mod tests {
         assert_eq!(g.group, Some(Rect::new(177, 1, 28, 9)));
         assert_eq!(
             g.buttons,
-            [
-                Rect::new(177, 1, 10, 9),
-                Rect::new(186, 1, 8, 9),
-                Rect::new(193, 1, 12, 9),
-            ]
+            [Rect::new(177, 1, 10, 9), Rect::new(186, 1, 8, 9), Rect::new(193, 1, 12, 9),]
         );
         let mx = FrameGeometry::layout(&m, 200, 100, true, Chrome::WINDOW);
         assert_eq!(mx.group, Some(Rect::new(171, 0, 28, 8)), "maximized");
@@ -923,11 +810,7 @@ mod tests {
             "the ? box as wide as minimize, sharing close's divider"
         );
         let plain = FrameGeometry::layout(&Metrics::default(), 200, 100, false, Chrome::DIALOG);
-        assert_eq!(
-            plain.help_box(),
-            plain.buttons[1],
-            "standalone: the maximize slot"
-        );
+        assert_eq!(plain.help_box(), plain.buttons[1], "standalone: the maximize slot");
         assert_eq!(
             FrameGeometry::layout(&Metrics::default(), 200, 100, false, Chrome::WINDOW).group,
             None,
@@ -941,17 +824,9 @@ mod tests {
         let g = FrameGeometry::layout(&m, 200, 100, false, Chrome::WINDOW);
         let hit = |x| g.hit(x, 5, &m);
         assert_eq!(hit(177), FrameHit::Button(CaptionButton::Minimize));
-        assert_eq!(
-            hit(186),
-            FrameHit::Button(CaptionButton::Minimize),
-            "divider"
-        );
+        assert_eq!(hit(186), FrameHit::Button(CaptionButton::Minimize), "divider");
         assert_eq!(hit(187), FrameHit::Button(CaptionButton::Maximize));
-        assert_eq!(
-            hit(193),
-            FrameHit::Button(CaptionButton::Maximize),
-            "divider"
-        );
+        assert_eq!(hit(193), FrameHit::Button(CaptionButton::Maximize), "divider");
         assert_eq!(hit(194), FrameHit::Button(CaptionButton::Close));
         assert_eq!(hit(204), FrameHit::Button(CaptionButton::Close));
         assert_eq!(hit(176), FrameHit::Title);
@@ -967,10 +842,7 @@ mod tests {
             let min = g.button_rect(CaptionButton::Minimize);
             assert_eq!(min, help.help_box(), "minimize where the ? box would be");
             assert_eq!(g.buttons[2], help.buttons[2], "close stays put");
-            assert_eq!(
-                g.hit(min.x, min.y, &m),
-                FrameHit::Button(CaptionButton::Minimize)
-            );
+            assert_eq!(g.hit(min.x, min.y, &m), FrameHit::Button(CaptionButton::Minimize));
             assert_eq!(
                 g.hit(g.buttons[2].right() - 1, g.buttons[2].y, &m),
                 FrameHit::Button(CaptionButton::Close)
@@ -985,11 +857,7 @@ mod tests {
         let g = FrameGeometry::layout(&joined(), 200, 100, false, Chrome::WINDOW);
         assert_eq!(g.scaled(2).group, Some(Rect::new(354, 2, 56, 18)));
         assert_eq!(g.translated(0, 1).group, Some(Rect::new(177, 0, 28, 9)));
-        assert_eq!(
-            joined().scaled(2).caption_group.unwrap().divider,
-            2,
-            "the divider scales too"
-        );
+        assert_eq!(joined().scaled(2).caption_group.unwrap().divider, 2, "the divider scales too");
     }
 
     #[test]
@@ -997,10 +865,7 @@ mod tests {
         let close = CaptionButton::Close;
         assert_eq!(held_button(FrameHit::Button(close), close), Some(close));
         assert_eq!(held_button(FrameHit::Title, close), None);
-        assert_eq!(
-            held_button(FrameHit::Button(CaptionButton::Maximize), close),
-            None
-        );
+        assert_eq!(held_button(FrameHit::Button(CaptionButton::Maximize), close), None);
         assert_eq!(held_button(FrameHit::Outside, close), None);
     }
 
@@ -1013,26 +878,10 @@ mod tests {
             published(&g, false, None),
             vec![
                 (Role::TitleBar, "Notes".into(), c),
-                (
-                    Role::Button,
-                    "Window menu".into(),
-                    Rect::new(c.x, c.y, ICON_AREA, c.height)
-                ),
-                (
-                    Role::Button,
-                    "Minimize".into(),
-                    g.button_rect(CaptionButton::Minimize)
-                ),
-                (
-                    Role::Button,
-                    "Maximize".into(),
-                    g.button_rect(CaptionButton::Maximize)
-                ),
-                (
-                    Role::Button,
-                    "Close".into(),
-                    g.button_rect(CaptionButton::Close)
-                ),
+                (Role::Button, "Window menu".into(), Rect::new(c.x, c.y, ICON_AREA, c.height)),
+                (Role::Button, "Minimize".into(), g.button_rect(CaptionButton::Minimize)),
+                (Role::Button, "Maximize".into(), g.button_rect(CaptionButton::Maximize)),
+                (Role::Button, "Close".into(), g.button_rect(CaptionButton::Close)),
             ]
         );
     }
@@ -1049,15 +898,8 @@ mod tests {
     fn a_prompt_publishes_only_its_close_button() {
         let m = Metrics::default();
         let g = FrameGeometry::layout(&m, 300, 200, false, Chrome::PROMPT);
-        let names: Vec<String> = published(&g, false, None)
-            .into_iter()
-            .map(|x| x.1)
-            .collect();
-        assert_eq!(
-            names,
-            ["Notes", "Close"],
-            "no icon, no minimize or maximize"
-        );
+        let names: Vec<String> = published(&g, false, None).into_iter().map(|x| x.1).collect();
+        assert_eq!(names, ["Notes", "Close"], "no icon, no minimize or maximize");
     }
 
     #[test]
@@ -1086,25 +928,12 @@ mod tests {
         let m = Metrics::default();
         let g = FrameGeometry::layout(&m, 300, 200, false, Chrome::WINDOW);
         let strip: Strip = |t, bar| {
-            t.push(
-                bar,
-                "tabs",
-                access::node(Role::TabList, Rect::new(2, 3, 40, 18)),
-            );
+            t.push(bar, "tabs", access::node(Role::TabList, Rect::new(2, 3, 40, 18)));
         };
-        let roles: Vec<Role> = published(&g, false, Some(strip))
-            .into_iter()
-            .map(|x| x.0)
-            .collect();
+        let roles: Vec<Role> = published(&g, false, Some(strip)).into_iter().map(|x| x.0).collect();
         assert_eq!(
             roles,
-            [
-                Role::TitleBar,
-                Role::TabList,
-                Role::Button,
-                Role::Button,
-                Role::Button
-            ],
+            [Role::TitleBar, Role::TabList, Role::Button, Role::Button, Role::Button],
             "no window menu: the icon's place belongs to the tabs"
         );
     }
@@ -1129,16 +958,8 @@ mod tests {
         assert_eq!(at(1, 40), Edges::LEFT);
         assert_eq!(at(98, 40), Edges::RIGHT);
         assert_eq!(at(0, 0), Edges::TOP | Edges::LEFT);
-        assert_eq!(
-            at(10, 2),
-            Edges::TOP | Edges::LEFT,
-            "along the top, near the corner"
-        );
-        assert_eq!(
-            at(2, 10),
-            Edges::TOP | Edges::LEFT,
-            "along the left, near the corner"
-        );
+        assert_eq!(at(10, 2), Edges::TOP | Edges::LEFT, "along the top, near the corner");
+        assert_eq!(at(2, 10), Edges::TOP | Edges::LEFT, "along the left, near the corner");
         assert_eq!(at(90, 1), Edges::TOP | Edges::RIGHT);
         assert_eq!(at(1, 70), Edges::BOTTOM | Edges::LEFT);
         assert_eq!(at(99, 79), Edges::BOTTOM | Edges::RIGHT);

@@ -32,13 +32,7 @@ mod tests {
 
     #[test]
     fn a_word_of_the_name_starts_with_the_text() {
-        for name in [
-            "Notepad",
-            "Sticky Notes",
-            "GNOME no-op",
-            "file_notes",
-            "a.Note",
-        ] {
+        for name in ["Notepad", "Sticky Notes", "GNOME no-op", "file_notes", "a.Note"] {
             assert!(word_starts("no", name), "{name}");
         }
         for name in ["Network Connections", "Print Editor", "Piano"] {
@@ -46,10 +40,7 @@ mod tests {
         }
         assert!(word_starts("NO", "Notepad"), "case-insensitive");
         assert!(word_starts("sticky no", "Sticky Notes"));
-        assert!(
-            word_starts("calc", "KCalc"),
-            "an uppercase run ends before its last capital"
-        );
+        assert!(word_starts("calc", "KCalc"), "an uppercase run ends before its last capital");
         assert!(!word_starts("", "Notepad"));
     }
 
@@ -57,15 +48,9 @@ mod tests {
     fn every_query_word_starts_a_word_of_some_haystack() {
         let hay = ["Mouse", "pointer speed", "touchpad"];
         assert!(all_words("mouse speed", &hay));
-        assert!(
-            all_words("Speed  MOUSE", &hay),
-            "any order, any case, runs of spaces"
-        );
+        assert!(all_words("Speed  MOUSE", &hay), "any order, any case, runs of spaces");
         assert!(all_words("touch", &hay));
-        assert!(
-            !all_words("mouse zzz", &hay),
-            "one word matching nothing fails the query"
-        );
+        assert!(!all_words("mouse zzz", &hay), "one word matching nothing fails the query");
         assert!(!all_words("peed", &hay), "a word's start, not its middle");
         assert!(!all_words("", &hay));
         assert!(!all_words("   ", &hay));

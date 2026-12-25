@@ -36,22 +36,14 @@ fn colours_read_as_whole_hue_saturation_and_luminosity_steps() {
 }
 
 fn off(a: Color, b: Color) -> u8 {
-    [(a.r, b.r), (a.g, b.g), (a.b, b.b)]
-        .iter()
-        .map(|&(x, y)| x.abs_diff(y))
-        .max()
-        .unwrap()
+    [(a.r, b.r), (a.g, b.g), (a.b, b.b)].iter().map(|&(x, y)| x.abs_diff(y)).max().unwrap()
 }
 
 #[test]
 fn every_basic_colour_round_trips_within_three_levels() {
     for c in BASIC {
         let back = rgb_of(hsl_of(c));
-        assert!(
-            off(c, back) <= 3,
-            "{c:?} reads as {:?}, back as {back:?}",
-            hsl_of(c)
-        );
+        assert!(off(c, back) <= 3, "{c:?} reads as {:?}, back as {back:?}", hsl_of(c));
     }
 }
 
@@ -76,9 +68,7 @@ fn any_steps_come_back_within_a_few_steps() {
                 let back = hsl_of(rgb_of(hsl(h, s, l)));
                 assert!((back.l - l).abs() <= 1, "{h} {s} {l} came back as {back:?}");
                 if s >= 60 && (60..=180).contains(&l) {
-                    let dh = (back.h - h)
-                        .rem_euclid(HLS_MAX)
-                        .min((h - back.h).rem_euclid(HLS_MAX));
+                    let dh = (back.h - h).rem_euclid(HLS_MAX).min((h - back.h).rem_euclid(HLS_MAX));
                     assert!(
                         dh <= 3 && (back.s - s).abs() <= 4,
                         "{h} {s} {l} came back as {back:?}"
@@ -113,24 +103,12 @@ fn drawn_form(dlg: &ColorDlg) -> Form {
 #[test]
 fn a_basic_colour_opens_picked_and_its_grid_has_the_keyboard() {
     let dlg = ColorDlg::new(BASIC[9], custom());
-    assert_eq!(
-        dlg.picked(),
-        Some(Well {
-            grid: Grid::Basic,
-            i: 9
-        })
-    );
+    assert_eq!(dlg.picked(), Some(Well { grid: Grid::Basic, i: 9 }));
     assert_eq!(dlg.grid(), Some(Grid::Basic));
     let mut c = custom();
     c[3] = Color::rgb(1, 2, 3);
     let dlg = ColorDlg::new(Color::rgb(1, 2, 3), c);
-    assert_eq!(
-        dlg.picked(),
-        Some(Well {
-            grid: Grid::Custom,
-            i: 3
-        })
-    );
+    assert_eq!(dlg.picked(), Some(Well { grid: Grid::Custom, i: 3 }));
     let dlg = ColorDlg::new(Color::rgb(9, 9, 9), custom());
     assert_eq!(dlg.picked(), None);
     assert_eq!(dlg.cursor(Grid::Basic), 0);
@@ -144,20 +122,10 @@ fn arrows_walk_the_grid_and_stop_at_its_ends() {
     let mut key = |dlg: &mut ColorDlg, k| dlg.key(&mut f, k);
     assert_eq!(key(&mut dlg, Key::Left), Some(Outcome::Redraw));
     assert_eq!(dlg.cursor(Grid::Basic), 0, "stops at the first");
-    key(
-        &mut dlg,
-        Key::Edit(EditKey::Right {
-            select: false,
-            word: false,
-        }),
-    );
+    key(&mut dlg, Key::Edit(EditKey::Right { select: false, word: false }));
     key(&mut dlg, Key::Down);
     assert_eq!(dlg.cursor(Grid::Basic), 9);
-    assert_eq!(
-        dlg.color(),
-        BASIC[9],
-        "the well under the keyboard is picked"
-    );
+    assert_eq!(dlg.color(), BASIC[9], "the well under the keyboard is picked");
     key(&mut dlg, Key::End);
     assert_eq!(dlg.cursor(Grid::Basic), 47);
     key(&mut dlg, Key::Down);
@@ -199,11 +167,7 @@ fn the_labels_access_keys_reach_their_grids() {
     assert_eq!((dlg.grid(), f.focus()), (Some(Grid::Custom), None));
     assert_eq!(dlg.key(&mut f, Key::Access('B')), Some(Outcome::Redraw));
     assert_eq!(dlg.grid(), Some(Grid::Basic));
-    assert_eq!(
-        dlg.key(&mut f, Key::Access('d')),
-        None,
-        "Define is the form's"
-    );
+    assert_eq!(dlg.key(&mut f, Key::Access('d')), None, "Define is the form's");
 }
 
 #[test]
@@ -212,23 +176,15 @@ fn define_widens_the_window_and_the_spinners_show_the_colour() {
     let mut f = drawn_form(&dlg);
     assert_eq!(client(&dlg), CLIENT_NARROW);
     assert!(f.item(HUE).is_none());
-    assert_eq!(
-        dlg.form_event(&mut f, form::Event::Pressed(DEFINE)),
-        Outcome::Redraw
-    );
+    assert_eq!(dlg.form_event(&mut f, form::Event::Pressed(DEFINE)), Outcome::Redraw);
     assert!(dlg.expanded());
     assert_eq!(client(&dlg), CLIENT_WIDE);
-    let spins: Vec<_> = [HUE, SAT, LUM, RED, GREEN, BLUE]
-        .iter()
-        .map(|id| spin_value(&f, id).unwrap())
-        .collect();
+    let spins: Vec<_> =
+        [HUE, SAT, LUM, RED, GREEN, BLUE].iter().map(|id| spin_value(&f, id).unwrap()).collect();
     assert_eq!(spins, [160, 81, 151, 0x80, 0x80, 0xC0]);
     assert_eq!(f.focus(), f.index_of(HUE));
     assert!(
-        matches!(
-            f.item(DEFINE).unwrap().control,
-            Control::Button { enabled: false, .. }
-        ),
+        matches!(f.item(DEFINE).unwrap().control, Control::Button { enabled: false, .. }),
         "Define greys once used"
     );
 }
@@ -270,18 +226,9 @@ fn a_spinner_moves_the_colour_and_the_other_spinners_follow() {
 #[test]
 fn ok_answers_the_colour_and_cancel_closes() {
     let (mut dlg, mut f) = wide(BASIC[3]);
-    assert_eq!(
-        dlg.form_event(&mut f, form::Event::Pressed(OK)),
-        Outcome::Ok(BASIC[3])
-    );
-    assert_eq!(
-        dlg.form_event(&mut f, form::Event::Default),
-        Outcome::Ok(BASIC[3])
-    );
-    assert_eq!(
-        dlg.form_event(&mut f, form::Event::Pressed(CANCEL)),
-        Outcome::Cancel
-    );
+    assert_eq!(dlg.form_event(&mut f, form::Event::Pressed(OK)), Outcome::Ok(BASIC[3]));
+    assert_eq!(dlg.form_event(&mut f, form::Event::Default), Outcome::Ok(BASIC[3]));
+    assert_eq!(dlg.form_event(&mut f, form::Event::Pressed(CANCEL)), Outcome::Cancel);
     assert_eq!(dlg.form_event(&mut f, form::Event::Cancel), Outcome::Cancel);
 }
 
@@ -289,17 +236,11 @@ fn ok_answers_the_colour_and_cancel_closes() {
 fn add_fills_the_picked_custom_well_else_the_next_in_turn() {
     let (mut dlg, mut f) = wide(BASIC[0]);
     dlg.form_event(&mut f, form::Event::Pressed(ADD));
-    dlg.pick(Well {
-        grid: Grid::Basic,
-        i: 1,
-    });
+    dlg.pick(Well { grid: Grid::Basic, i: 1 });
     follow(&mut f, &dlg, None);
     dlg.form_event(&mut f, form::Event::Pressed(ADD));
     assert_eq!(&dlg.custom[..3], &[BASIC[0], BASIC[1], WHITE]);
-    let w5 = Well {
-        grid: Grid::Custom,
-        i: 5,
-    };
+    let w5 = Well { grid: Grid::Custom, i: 5 };
     dlg.pick(w5);
     follow(&mut f, &dlg, None);
     set_spin(&mut f, RED, 7);
@@ -318,10 +259,7 @@ fn hits_find_the_wells_the_field_and_the_bar() {
     assert_eq!(lay.well(Grid::Basic, 0), Rect::new(11, 27, 20, 16));
     let well = |grid, i| Some(Hit::Well(Well { grid, i }));
     assert_eq!(hit(&lay, 8, 24), well(Grid::Basic, 0));
-    assert_eq!(
-        hit(&lay, 8 + 26 * 7 + 25, 24 + 22 * 5 + 21),
-        well(Grid::Basic, 47)
-    );
+    assert_eq!(hit(&lay, 8 + 26 * 7 + 25, 24 + 22 * 5 + 21), well(Grid::Basic, 47));
     assert_eq!(hit(&lay, 8 + 26 * 2, 180 + 22), well(Grid::Custom, 10));
     assert_eq!(hit(&lay, 100, 160), None, "between the grids");
     let field = lay.field.unwrap();
@@ -346,11 +284,7 @@ fn a_drag_on_the_field_carries_on_past_its_edges() {
     assert_eq!(dlg.color(), Color::rgb(0xFF, 0, 0));
     assert_eq!(spin_value(&f, RED), Some(0xFF));
     assert!(dlg.release());
-    assert_eq!(
-        dlg.motion(&mut f, 300, 100),
-        None,
-        "no drag after the release"
-    );
+    assert_eq!(dlg.motion(&mut f, 300, 100), None, "no drag after the release");
     dlg.press(&mut f, 470, 8 + 2 + 45);
     assert_eq!(dlg.hsl().l, 180);
     dlg.motion(&mut f, 0, 500);
@@ -405,11 +339,7 @@ fn the_parts_draw_where_they_hit_at_scale_1() {
     assert_eq!(mid(lay.well(Grid::Basic, 8)), 0xFFFF_0000);
     assert_eq!(mid(lay.well(Grid::Custom, 1)), 0xFFE0_6020);
     let ring = lay.well(Grid::Custom, 0).inset(-2);
-    assert_eq!(
-        c.get(ring.x, ring.y + 5),
-        cs.button_text.argb(),
-        "the pick's ring"
-    );
+    assert_eq!(c.get(ring.x, ring.y + 5), cs.button_text.argb(), "the pick's ring");
     let other = lay.well(Grid::Custom, 1).inset(-2);
     assert_ne!(c.get(other.x, other.y + 5), cs.button_text.argb());
     let inside = lay.field.unwrap().inset(2);
@@ -425,11 +355,7 @@ fn the_parts_draw_where_they_hit_at_scale_1() {
     let y = lay.arrow_at(dlg.hsl().l).unwrap();
     let tip = lay.arrow.unwrap().x + 2;
     assert_eq!(c.get(tip + 6, y), cs.button_text.argb(), "the arrow's base");
-    assert_eq!(
-        c.get(tip + 6, y - 7),
-        cs.button_face.argb(),
-        "above the arrow"
-    );
+    assert_eq!(c.get(tip + 6, y - 7), cs.button_face.argb(), "above the arrow");
     let (x, cy) = lay.cross_at(dlg.hsl().h, dlg.hsl().s).unwrap();
     assert_eq!(c.get(x - 5, cy), 0xFF00_0000, "the crosshair's arm");
     assert_ne!(c.get(x, cy), 0xFF00_0000, "clear at its point");
@@ -442,22 +368,15 @@ fn at_scale_2_the_field_and_arrow_are_drawn_fresh() {
     let c = drawn(&Theme::default(), &dlg, 2);
     let lay = layout(&drawn_form(&dlg));
     let inside = lay.field.unwrap().inset(2).scaled(2);
-    let row: Vec<u32> = (0..8)
-        .map(|x| c.get(inside.x + 100 + x, inside.y + 40))
-        .collect();
+    let row: Vec<u32> = (0..8).map(|x| c.get(inside.x + 100 + x, inside.y + 40)).collect();
     let distinct = row.windows(2).filter(|w| w[0] != w[1]).count();
     assert!(distinct >= 4, "neighbouring device pixels differ: {row:x?}");
     let y = lay.arrow_at(dlg.hsl().l).unwrap();
     let tip = lay.arrow.unwrap().x + 2;
     let ink = Theme::default().colors.button_text.argb();
     let face = Theme::default().colors.button_face.argb();
-    let column: Vec<u32> = ((y - 6) * 2..(y + 6) * 2)
-        .map(|dy| c.get((tip + 3) * 2, dy))
-        .collect();
-    assert!(
-        column.iter().any(|&p| p != ink && p != face),
-        "the arrow's slanted edges blend"
-    );
+    let column: Vec<u32> = ((y - 6) * 2..(y + 6) * 2).map(|dy| c.get((tip + 3) * 2, dy)).collect();
+    assert!(column.iter().any(|&p| p != ink && p != face), "the arrow's slanted edges blend");
 }
 
 #[test]
@@ -476,10 +395,7 @@ use crate::pins::fnv;
 fn looks() -> Vec<(String, Theme)> {
     vec![
         ("Classic".to_string(), Theme::default()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])),
         ("Glass".to_string(), interfaces::theme_for(Interface::Glass)),
     ]
 }
@@ -513,11 +429,8 @@ fn the_text_keeps_its_ink_at_every_text_size_and_scale() {
             let (w, h) = client(&dlg);
             let (w, h) = (base.text.len(w), base.text.len(h));
             for (s, by_canvas) in [(1, false), (2, false), (2, true)] {
-                let (theme, scale) = if by_canvas {
-                    (base.clone(), s)
-                } else {
-                    (base.scaled(s), 1)
-                };
+                let (theme, scale) =
+                    if by_canvas { (base.clone(), s) } else { (base.scaled(s), 1) };
                 let ps = theme.paint().s;
                 let mut c = Canvas::with_scale((w * ps) as u32, (h * ps) as u32, scale);
                 let ((), cuts) = crate::pins::clipped_ink(|| {
@@ -531,11 +444,7 @@ fn the_text_keeps_its_ink_at_every_text_size_and_scale() {
             }
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(look, text size, scale, by the canvas, line, ink rows cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(look, text size, scale, by the canvas, line, ink rows cut)");
 }
 
 #[test]

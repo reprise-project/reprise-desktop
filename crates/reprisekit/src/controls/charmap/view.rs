@@ -55,21 +55,8 @@ pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
     let mut items = vec![
         Item::label_at("fontlabel", MARGIN, 14, LABEL_W - 4, &tr!("charmap-font")),
         font_combo,
-        Item::label_at(
-            "blocklabel",
-            MARGIN,
-            ROW2_Y + 3,
-            LABEL_W - 4,
-            &tr!("charmap-block"),
-        ),
-        Item::combo(
-            BLOCK,
-            FIELD_X,
-            ROW2_Y,
-            SEARCH_LABEL_X - GAP - FIELD_X,
-            &[],
-            14,
-        ),
+        Item::label_at("blocklabel", MARGIN, ROW2_Y + 3, LABEL_W - 4, &tr!("charmap-block")),
+        Item::combo(BLOCK, FIELD_X, ROW2_Y, SEARCH_LABEL_X - GAP - FIELD_X, &[], 14),
         Item::label_at(
             "searchlabel",
             SEARCH_LABEL_X,
@@ -77,22 +64,9 @@ pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
             SEARCH_X - SEARCH_LABEL_X - 4,
             &tr!("charmap-search"),
         ),
-        Item::edit(
-            SEARCH,
-            Rect::new(SEARCH_X, ROW2_Y, right - SEARCH_X, EDIT_H),
-            &map.query,
-            true,
-        ),
-        Item::new(
-            GRID,
-            Rect::new(MARGIN, GRID_Y, right - MARGIN, GRID_H),
-            Control::Blank,
-        ),
-        Item::new(
-            PREVIEW,
-            Rect::new(MARGIN, PREVIEW_Y, PREVIEW_W, PREVIEW_W),
-            Control::Blank,
-        ),
+        Item::edit(SEARCH, Rect::new(SEARCH_X, ROW2_Y, right - SEARCH_X, EDIT_H), &map.query, true),
+        Item::new(GRID, Rect::new(MARGIN, GRID_Y, right - MARGIN, GRID_H), Control::Blank),
+        Item::new(PREVIEW, Rect::new(MARGIN, PREVIEW_Y, PREVIEW_W, PREVIEW_W), Control::Blank),
         Item::label_at(NAME, MARGIN + PREVIEW_W + 10, PREVIEW_Y + 8, 400, ""),
         Item::label_at(CODE, MARGIN + PREVIEW_W + 10, PREVIEW_Y + 28, 400, ""),
         Item::label_at(OTHERS, MARGIN + PREVIEW_W + 10, PREVIEW_Y + 44, 400, ""),
@@ -137,9 +111,7 @@ pub fn form(fonts: &[String], font: usize, map: &CharMap) -> Form {
 /// moves what sits under it up. A taller client gives the rows back.
 pub fn fit_height(f: &mut Form, u: TextUnits, height: i32) {
     let most = GRID_H - GRID_MIN;
-    let cut = (0..most)
-        .find(|&cut| u.len(CLIENT.1 - cut) <= height)
-        .unwrap_or(most);
+    let cut = (0..most).find(|&cut| u.len(CLIENT.1 - cut) <= height).unwrap_or(most);
     f.cut_height(GRID, GRID_H, cut);
 }
 
@@ -168,11 +140,7 @@ pub fn follow(f: &mut Form, map: &CharMap) {
 pub fn say_others(f: &mut Form, map: &CharMap, found: Option<&(String, usize)>) {
     let said = match found {
         _ if map.query.trim().is_empty() => String::new(),
-        Some((font, count)) => tr!(
-            "charmap-others",
-            font = font.as_str(),
-            count = *count as u64
-        ),
+        Some((font, count)) => tr!("charmap-others", font = font.as_str(), count = *count as u64),
         None if map.shown.is_empty() => tr!("charmap-nowhere"),
         None => String::new(),
     };

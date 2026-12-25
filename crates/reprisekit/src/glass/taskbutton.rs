@@ -65,41 +65,18 @@ impl Gain {
     }
 }
 
-const HOT_GAIN: Gain = Gain {
-    line: 69,
-    inner: 44,
-    glass: (37, 37),
-};
+const HOT_GAIN: Gain = Gain { line: 69, inner: 44, glass: (37, 37) };
 
-const ACTIVE_HOT_GAIN: Gain = Gain {
-    line: 0,
-    inner: 67,
-    glass: (16, 53),
-};
+const ACTIVE_HOT_GAIN: Gain = Gain { line: 0, inner: 67, glass: (16, 53) };
 
-const LABEL_HOT_GAIN: Gain = Gain {
-    line: 45,
-    inner: 0,
-    glass: (33, 33),
-};
+const LABEL_HOT_GAIN: Gain = Gain { line: 45, inner: 0, glass: (33, 33) };
 
-const LABEL_ACTIVE_HOT_GAIN: Gain = Gain {
-    line: 0,
-    inner: 0,
-    glass: (13, 45),
-};
+const LABEL_ACTIVE_HOT_GAIN: Gain = Gain { line: 0, inner: 0, glass: (13, 45) };
 
-const UNLIT: Gain = Gain {
-    line: 0,
-    inner: 0,
-    glass: (0, 0),
-};
+const UNLIT: Gain = Gain { line: 0, inner: 0, glass: (0, 0) };
 
 const CORNER_ROWS: &[i32] = &[1];
-const CORNERS: Corners = Corners::Cut {
-    rows: CORNER_ROWS,
-    bottom: true,
-};
+const CORNERS: Corners = Corners::Cut { rows: CORNER_ROWS, bottom: true };
 
 /// Where a design's sheen lies, as shares of the frame's width and height: its lower edge falls
 /// from `deep` at the left to `band` across `cut`, it is gone at `rows`, and it eases to the look's
@@ -166,13 +143,7 @@ enum Lit {
 }
 
 const ICONS: Design = Design {
-    shape: Shape {
-        band: 0.5,
-        deep: 0.72,
-        cut: (0.03, 0.22),
-        rows: 0.55,
-        fade: (0.2, 0.9),
-    },
+    shape: Shape { band: 0.5, deep: 0.72, cut: (0.03, 0.22), rows: 0.55, fade: (0.2, 0.9) },
     looks: [
         Look {
             line: [245.0, 120.0, 71.0, 146.0],
@@ -218,23 +189,14 @@ const ICONS: Design = Design {
 const ACTIVE_CORNER: f64 = 0.3;
 
 const LABELS: Design = Design {
-    shape: Shape {
-        band: 0.23,
-        deep: 0.92,
-        cut: (0.30, 0.45),
-        rows: 0.69,
-        fade: (0.08, 0.95),
-    },
+    shape: Shape { band: 0.23, deep: 0.92, cut: (0.30, 0.45), rows: 0.69, fade: (0.08, 0.95) },
     looks: [
         Look {
             line: [209.0, 209.0, 135.0, 138.0],
             outline: [197.0, 198.0, 150.0, 150.0],
             sheen: (119.0, 0.17),
             body: (62.0, 16.0),
-            sides: Some(Sides {
-                outline: 130.0,
-                line: (183.0, 5.5, 19.0),
-            }),
+            sides: Some(Sides { outline: 130.0, line: (183.0, 5.5, 19.0) }),
             inner: Inner::Glass,
             gain: UNLIT,
         },
@@ -356,20 +318,14 @@ fn draw(bar: &Bar, d: &Design, lit: Lit, w: i32, h: i32, open: bool, n: i32) -> 
         let down = (1.0 - (yf - 2.0) / (sh.rows * hf)).max(0.0);
         let body =
             look.body.0 + (look.body.1 - look.body.0) * ((yf - 2.0) / (hf - 5.0)).clamp(0.0, 1.0);
-        let side = (2..h - 2)
-            .contains(&row)
-            .then_some(look.sides.as_ref())
-            .flatten();
+        let side = (2..h - 2).contains(&row).then_some(look.sides.as_ref()).flatten();
         for x in 0..dw {
             let (col, xc) = (x / n, centre(x, n));
             let xf = xc + 0.5;
             // Along a ring the pixel's middle, across it the design pixel's, so it is one colour
             // across.
-            let (rx, ry) = if row < 2 || row >= h - 2 {
-                (xc, f64::from(row))
-            } else {
-                (f64::from(col), yf)
-            };
+            let (rx, ry) =
+                if row < 2 || row >= h - 2 { (xc, f64::from(row)) } else { (f64::from(col), yf) };
             let ring_px = |ring: Ring| match ring {
                 Ring::Off => (0, 0),
                 Ring::Outline => {
@@ -381,10 +337,9 @@ fn draw(bar: &Bar, d: &Design, lit: Lit, w: i32, h: i32, open: bool, n: i32) -> 
                 }
                 Ring::Line => {
                     let a = match side {
-                        Some(Sides {
-                            line: (top, fall, least),
-                            ..
-                        }) => (top - fall * (yf - 2.0)).max(*least),
+                        Some(Sides { line: (top, fall, least), .. }) => {
+                            (top - fall * (yf - 2.0)).max(*least)
+                        }
                         None => bilinear(look.line, rx, ry, w, h),
                     };
                     (pack(white(a / 255.0)), look.gain.line)
@@ -429,12 +384,7 @@ fn draw(bar: &Bar, d: &Design, lit: Lit, w: i32, h: i32, open: bool, n: i32) -> 
             gain.push(g);
         }
     }
-    Drawn {
-        w: dw,
-        h: dh,
-        px,
-        gain,
-    }
+    Drawn { w: dw, h: dh, px, gain }
 }
 
 /// Each ring counts by its cover; the gain is the covered part's mean.
@@ -444,10 +394,7 @@ fn laid(rings: &[((u32, u8), f64)]) -> (u32, u8) {
         return (0, 0);
     }
     let ch = |sh: u32| {
-        let v: f64 = rings
-            .iter()
-            .map(|&((p, _), k)| f64::from((p >> sh) & 0xFF) * k)
-            .sum();
+        let v: f64 = rings.iter().map(|&((p, _), k)| f64::from((p >> sh) & 0xFF) * k).sum();
         (v.round() as u32).min(255) << sh
     };
     let g: f64 = rings.iter().map(|&((_, g), k)| f64::from(g) * k).sum();
@@ -507,13 +454,8 @@ fn frames(
     PartImage::new(c, states, layout).at_scale(n)
 }
 
-const BUTTON_STATES: [State; 5] = [
-    State::Normal,
-    State::Hot,
-    State::Checked,
-    State::CheckedHot,
-    State::Pressed,
-];
+const BUTTON_STATES: [State; 5] =
+    [State::Normal, State::Hot, State::Checked, State::CheckedHot, State::Pressed];
 
 const LIT_STATES: [State; 3] = [State::Hot, State::CheckedHot, State::Pressed];
 
@@ -523,20 +465,10 @@ pub fn buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> PartImage {
     let bar = Bar::new(s);
     let drawn = BUTTON_STATES.map(|st| draw(&bar, &ICONS, look_of(st), w, h, false, n));
     let spot = spot_at_middle(w as f32, h as f32);
-    frames(
-        &BUTTON_STATES,
-        (w * n, h * n),
-        n,
-        Layout::Vertical,
-        |i, x, y| {
-            let (px, g) = drawn[i].at(x, y);
-            if LIT_STATES.contains(&BUTTON_STATES[i]) {
-                spot(px, g, mid(x, n), mid(y, n))
-            } else {
-                px
-            }
-        },
-    )
+    frames(&BUTTON_STATES, (w * n, h * n), n, Layout::Vertical, |i, x, y| {
+        let (px, g) = drawn[i].at(x, y);
+        if LIT_STATES.contains(&BUTTON_STATES[i]) { spot(px, g, mid(x, n), mid(y, n)) } else { px }
+    })
     .sizing(BUTTON_SIZING)
 }
 
@@ -544,12 +476,7 @@ pub fn buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> PartImage {
 pub fn pager_tiles(s: &Settings, size: (i32, i32), n: i32) -> PartImage {
     let all = buttons_with_attention(s, size, n);
     let (w, h) = size;
-    let states = [
-        State::Hot,
-        State::Checked,
-        State::CheckedHot,
-        State::Attention,
-    ];
+    let states = [State::Hot, State::Checked, State::CheckedHot, State::Attention];
     frames(&states, (w * n, h * n), n, Layout::Vertical, |i, x, y| {
         let f = all.frame(states[i]);
         all.atlas.get(f.x + x, f.y + y)
@@ -567,21 +494,15 @@ fn spot_frames(
 ) -> SpotFrames {
     let wh = (drawn[0].w, drawn[0].h);
     let base = frames(states, wh, n, layout, |i, x, y| drawn[i].at(x, y).0);
-    let gain = frames(states, wh, n, layout, |i, x, y| {
-        0xFF00_0000 | u32::from(drawn[i].at(x, y).1)
-    });
-    SpotFrames {
-        base: size(base),
-        gain: size(gain),
-    }
+    let gain =
+        frames(states, wh, n, layout, |i, x, y| 0xFF00_0000 | u32::from(drawn[i].at(x, y).1));
+    SpotFrames { base: size(base), gain: size(gain) }
 }
 
 pub fn spot_buttons(s: &Settings, (w, h): (i32, i32), n: i32) -> SpotFrames {
     let bar = Bar::new(s);
     let drawn = LIT_STATES.map(|st| draw(&bar, &ICONS, look_of(st), w, h, false, n));
-    spot_frames(&LIT_STATES, &drawn, n, Layout::Vertical, |p| {
-        p.sizing(BUTTON_SIZING)
-    })
+    spot_frames(&LIT_STATES, &drawn, n, Layout::Vertical, |p| p.sizing(BUTTON_SIZING))
 }
 
 /// A button's last four columns at [`STACK_NEAR`], then the same at [`STACK_FAR`].
@@ -598,27 +519,15 @@ fn stack_pair(bar: &Bar, state: State, (w, h): (i32, i32), n: i32) -> Drawn {
             }
         }
     }
-    Drawn {
-        w: 8 * n,
-        h: f.h,
-        px,
-        gain,
-    }
+    Drawn { w: 8 * n, h: f.h, px, gain }
 }
 
 /// The edges stacked behind a task button for two or more windows: per state two 4 px frames, the
 /// one against the button first. `lit` adds the lit and held states, without the spot.
 pub fn stacks(s: &Settings, size: (i32, i32), lit: bool, n: i32) -> PartImage {
     let bar = Bar::new(s);
-    let states: &[State] = if lit {
-        &BUTTON_STATES
-    } else {
-        &[State::Normal, State::Checked]
-    };
-    let pairs: Vec<Drawn> = states
-        .iter()
-        .map(|&st| stack_pair(&bar, st, size, n))
-        .collect();
+    let states: &[State] = if lit { &BUTTON_STATES } else { &[State::Normal, State::Checked] };
+    let pairs: Vec<Drawn> = states.iter().map(|&st| stack_pair(&bar, st, size, n)).collect();
     let twice: Vec<State> = states.iter().flat_map(|&st| [st, st]).collect();
     let w = 4 * n;
     frames(&twice, (w, size.1 * n), n, Layout::Horizontal, |i, x, y| {
@@ -642,12 +551,7 @@ pub fn spot_stacks(s: &Settings, size: (i32, i32), n: i32) -> SpotFrames {
                         gain.push(g);
                     }
                 }
-                Drawn {
-                    w,
-                    h: p.h,
-                    px,
-                    gain,
-                }
+                Drawn { w, h: p.h, px, gain }
             })
         })
         .collect();
@@ -664,13 +568,9 @@ fn label_part(p: PartImage) -> PartImage {
 pub fn label(s: &Settings, h: i32, n: i32) -> PartImage {
     let bar = Bar::new(s);
     let drawn = BUTTON_STATES.map(|st| draw(&bar, &LABELS, look_of(st), LABEL_WIDTH, h, true, n));
-    label_part(frames(
-        &BUTTON_STATES,
-        (LABEL_WIDTH * n, h * n),
-        n,
-        Layout::Vertical,
-        |i, x, y| drawn[i].at(x, y).0,
-    ))
+    label_part(frames(&BUTTON_STATES, (LABEL_WIDTH * n, h * n), n, Layout::Vertical, |i, x, y| {
+        drawn[i].at(x, y).0
+    }))
 }
 
 pub fn spot_label(s: &Settings, h: i32, n: i32) -> SpotFrames {
@@ -838,10 +738,7 @@ fn asking(bar: &Bar, d: &Design, w: i32, h: i32, open: bool, n: i32) -> Drawn {
             let u = ((centre(x, n) + 0.5) / wf * 2.0 - 1.0).abs();
             let across = 1.0 - (1.0 - AMBER_ENDS) * u * u;
             let cover = if n == 1 {
-                f64::from(u8::from(!matches!(
-                    ring(x, y, w, h, open),
-                    Ring::Off | Ring::Outline
-                )))
+                f64::from(u8::from(!matches!(ring(x, y, w, h, open), Ring::Off | Ring::Outline)))
             } else {
                 rings_at(x, y, w, h, open, n)[1]
             };
@@ -901,10 +798,8 @@ pub fn label_with_attention(s: &Settings, h: i32, n: i32) -> PartImage {
 pub fn label_edges_with_attention(s: &Settings, h: i32, n: i32) -> PartImage {
     let bar = Bar::new(s);
     let w = LABEL_WIDTH;
-    let (closed, open) = (
-        asking(&bar, &LABELS, w, h, false, n),
-        asking(&bar, &LABELS, w, h, true, n),
-    );
+    let (closed, open) =
+        (asking(&bar, &LABELS, w, h, false, n), asking(&bar, &LABELS, w, h, true, n));
     let pair = |right: bool| {
         let (mut px, mut gain) = (Vec::new(), Vec::new());
         for y in 0..closed.h {
@@ -919,12 +814,7 @@ pub fn label_edges_with_attention(s: &Settings, h: i32, n: i32) -> PartImage {
                 gain.push(0);
             }
         }
-        Drawn {
-            w: 3 * n,
-            h: closed.h,
-            px,
-            gain,
-        }
+        Drawn { w: 3 * n, h: closed.h, px, gain }
     };
     let pairs = [pair(false), pair(true)];
     with_frames(label_edges(s, h, n), State::Attention, &pairs)
@@ -945,12 +835,7 @@ pub fn task_spot(s: &Settings, n: i32) -> TaskSpot {
 /// As [`task_spot`]; its stacked edges keep their own pairs.
 pub(crate) fn small_task_spot(s: &Settings, n: i32) -> TaskSpot {
     let size = (super::SMALL_ICON_BUTTON.0, super::SMALL_TASKBAR_HEIGHT);
-    TaskSpot {
-        fit: SPOT,
-        button: spot_buttons(s, size, n),
-        labelled: None,
-        edges: None,
-    }
+    TaskSpot { fit: SPOT, button: spot_buttons(s, size, n), labelled: None, edges: None }
 }
 
 #[cfg(test)]
@@ -1032,13 +917,8 @@ mod tests {
     #[test]
     fn every_frame_is_drawn_at_its_size_on_both_bars() {
         let s = Settings::default();
-        let (n, h, c, ch, p) = (
-            State::Normal,
-            State::Hot,
-            State::Checked,
-            State::CheckedHot,
-            State::Pressed,
-        );
+        let (n, h, c, ch, p) =
+            (State::Normal, State::Hot, State::Checked, State::CheckedHot, State::Pressed);
         let size = |img: &PartImage| (img.atlas.width, img.atlas.height, img.states.clone());
         for ((w, bh), what) in [(BUTTON, "40 px"), (SMALL, "30 px")] {
             let (w, bh) = (w as u32, bh as u32);
@@ -1092,74 +972,21 @@ mod tests {
             .collect();
         crate::pins::check("glass/task_button_parts", &got);
         let s = Settings::default();
-        let (b, l, e) = (
-            buttons(&s, BUTTON, 1),
-            label(&s, 40, 1),
-            label_edges(&s, 40, 1),
-        );
+        let (b, l, e) = (buttons(&s, BUTTON, 1), label(&s, 40, 1), label_edges(&s, 40, 1));
         type Point<'a> = (&'a str, &'a PartImage, State, usize, (i32, i32), u32);
         let points: [Point; 12] = [
             ("the cut corner", &b, State::Normal, 0, (0, 0), 0x0000_0000),
             ("the outline", &b, State::Normal, 0, (30, 0), 0xB100_0B19),
             ("the light line", &b, State::Normal, 0, (30, 1), 0xB4B4_B4B4),
             ("the sheen", &b, State::Normal, 0, (10, 10), 0x7C7C_7C7C),
-            (
-                "the glass under the sheen",
-                &b,
-                State::Normal,
-                0,
-                (30, 30),
-                0x0E0E_0E0E,
-            ),
-            (
-                "active, the glass",
-                &b,
-                State::Checked,
-                0,
-                (30, 30),
-                0x6D6D_6D6D,
-            ),
+            ("the glass under the sheen", &b, State::Normal, 0, (30, 30), 0x0E0E_0E0E),
+            ("active, the glass", &b, State::Checked, 0, (30, 30), 0x6D6D_6D6D),
             ("lit, the foot", &b, State::Hot, 0, (30, 37), 0xFAE7_E7E7),
-            (
-                "held, the foot",
-                &b,
-                State::Pressed,
-                0,
-                (30, 37),
-                0xFEF2_F2F2,
-            ),
-            (
-                "the label's open side",
-                &l,
-                State::Normal,
-                0,
-                (0, 20),
-                0x5050_5050,
-            ),
-            (
-                "the label's sheen",
-                &l,
-                State::Normal,
-                0,
-                (20, 5),
-                0xA3A3_A3A3,
-            ),
-            (
-                "the row's first pair",
-                &e,
-                State::Normal,
-                2,
-                (0, 20),
-                0x8200_0812,
-            ),
-            (
-                "the shared column",
-                &e,
-                State::Normal,
-                1,
-                (2, 20),
-                0x3C19_1B1E,
-            ),
+            ("held, the foot", &b, State::Pressed, 0, (30, 37), 0xFEF2_F2F2),
+            ("the label's open side", &l, State::Normal, 0, (0, 20), 0x5050_5050),
+            ("the label's sheen", &l, State::Normal, 0, (20, 5), 0xA3A3_A3A3),
+            ("the row's first pair", &e, State::Normal, 2, (0, 20), 0x8200_0812),
+            ("the shared column", &e, State::Normal, 1, (2, 20), 0x3C19_1B1E),
         ];
         for (name, img, st, n, (x, y), want) in points {
             let got = at(img, st, n, x, y);
@@ -1181,13 +1008,7 @@ mod tests {
 
     fn outline_pixels(s: &Settings) -> Vec<OutlinePx> {
         let k = |d: &Design, lit: Lit, x, y, (w, h): (i32, i32)| {
-            bilinear(
-                d.looks[lit as usize].outline,
-                f64::from(x),
-                f64::from(y),
-                w,
-                h,
-            ) / 255.0
+            bilinear(d.looks[lit as usize].outline, f64::from(x), f64::from(y), w, h) / 255.0
         };
         let mut v: Vec<OutlinePx> = Vec::new();
         for size @ (w, h) in [BUTTON, SMALL] {
@@ -1201,43 +1022,22 @@ mod tests {
             for (n, keep) in [(0, STACK_NEAR), (1, STACK_FAR)] {
                 let px = at(&edges, State::Normal, n, 3, h / 2);
                 let what = format!("the {w}x{h} stacked edge {n} (3, {})", h / 2);
-                v.push((
-                    what,
-                    px,
-                    k(&ICONS, Lit::Rest, w - 1, h / 2, size),
-                    keep,
-                    false,
-                ));
+                v.push((what, px, k(&ICONS, Lit::Rest, w - 1, h / 2, size), keep, false));
             }
         }
         let l = label(s, 40, 1);
-        for (st, lit) in [
-            (State::Normal, Lit::Rest),
-            (State::CheckedHot, Lit::ActiveHot),
-        ] {
+        for (st, lit) in [(State::Normal, Lit::Rest), (State::CheckedHot, Lit::ActiveHot)] {
             for (x, y) in [(20, 0), (130, 0), (20, 39), (130, 39)] {
                 let px = at(&l, st, 0, x, y);
                 let what = format!("the label {st:?} ({x}, {y})");
-                v.push((
-                    what,
-                    px,
-                    k(&LABELS, lit, x, y, (LABEL_WIDTH, 40)),
-                    1.0,
-                    true,
-                ));
+                v.push((what, px, k(&LABELS, lit, x, y, (LABEL_WIDTH, 40)), 1.0, true));
             }
         }
         let side = LABELS.looks[0].sides.as_ref().unwrap().outline / 255.0;
         let e = label_edges(s, 40, 1);
         for y in [10, 30] {
             let px = at(&e, State::Normal, EDGE_ROW_START, 0, y);
-            v.push((
-                format!("the row's first pair (0, {y})"),
-                px,
-                side,
-                1.0,
-                true,
-            ));
+            v.push((format!("the row's first pair (0, {y})"), px, side, 1.0, true));
         }
         v
     }
@@ -1280,10 +1080,7 @@ mod tests {
                 );
             }
         }
-        assert!(
-            capped > 0,
-            "intensity 100 takes some outlines to the ceiling"
-        );
+        assert!(capped > 0, "intensity 100 takes some outlines to the ceiling");
     }
 
     #[test]
@@ -1330,10 +1127,8 @@ mod tests {
             let alpha = |lit, x, y| draw(&bar, &ICONS, lit, w, h, false, 1).at(x, y).0 >> 24;
             for x in [2, w - 3] {
                 let beside = if x == 2 { 3 } else { w - 4 };
-                let (corner, glass) = (
-                    alpha(Lit::Active, x, h - 3),
-                    alpha(Lit::Active, beside, h - 3),
-                );
+                let (corner, glass) =
+                    (alpha(Lit::Active, x, h - 3), alpha(Lit::Active, beside, h - 3));
                 assert!(
                     corner >= glass + 20,
                     "{w}x{h} active ({x}, {}): the foot corner {corner} lighter than the glass {glass} by 20",
@@ -1371,34 +1166,19 @@ mod tests {
     #[test]
     fn a_button_reads_darker_over_smoked_and_lighter_over_molten() {
         let lum = |material| {
-            let s = Settings {
-                material,
-                ..Settings::default()
-            };
-            let px = stack(
-                at(&buttons(&s, BUTTON, 1), State::Normal, 0, 30, 30),
-                bar(&s),
-            );
+            let s = Settings { material, ..Settings::default() };
+            let px = stack(at(&buttons(&s, BUTTON, 1), State::Normal, 0, 30, 30), bar(&s));
             over_grey(px).iter().sum::<i32>()
         };
-        let (frosted, smoked, molten) = (
-            lum(Material::Frosted),
-            lum(Material::Smoked),
-            lum(Material::Molten),
-        );
-        assert!(
-            smoked < frosted && frosted < molten,
-            "{smoked} < {frosted} < {molten}"
-        );
+        let (frosted, smoked, molten) =
+            (lum(Material::Frosted), lum(Material::Smoked), lum(Material::Molten));
+        assert!(smoked < frosted && frosted < molten, "{smoked} < {frosted} < {molten}");
     }
 
     #[test]
     fn with_transparency_off_the_frames_lie_over_the_opaque_bar_as_they_are() {
         for s in settings() {
-            let off = Settings {
-                transparency: false,
-                ..s
-            };
+            let off = Settings { transparency: false, ..s };
             let bar = super::super::bar::taskbar(&off, 40, 1);
             let under = bar.atlas.get(105, 20);
             assert_eq!(under >> 24, 0xFF, "the bar is opaque");
@@ -1491,11 +1271,7 @@ mod tests {
                             assert_eq!(g, 0, "{what} {st:?} ({x}, {y}): no gain off the frame");
                             continue;
                         }
-                        let (fx, fw) = if what == "edges" {
-                            (56 + x, 60)
-                        } else {
-                            (x, r.width)
-                        };
+                        let (fx, fw) = if what == "edges" { (56 + x, 60) } else { (x, r.width) };
                         let h = r.height;
                         let inner = matches!(look.inner, Inner::Column(_))
                             && (fx == 2 || fx == fw - 3 || y == h - 3);
@@ -1600,10 +1376,7 @@ mod tests {
                 f.base.states.iter().all(|st| LIT_STATES.contains(st)),
                 "{what}: lit and held frames only"
             );
-            let (a, b) = (
-                f.base.frame(State::CheckedHot),
-                f.base.frame(State::Pressed),
-            );
+            let (a, b) = (f.base.frame(State::CheckedHot), f.base.frame(State::Pressed));
             for (x, y) in [(1, 1), (2, 20), (3, 29)] {
                 assert_eq!(
                     f.base.atlas.get(a.x + x, a.y + y),
@@ -1624,10 +1397,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            small.edges.is_none(),
-            "the small bar's edges keep their own pairs"
-        );
+        assert!(small.edges.is_none(), "the small bar's edges keep their own pairs");
     }
 
     fn in_corner(x: i32, y: i32, w: i32, h: i32) -> bool {
@@ -1735,11 +1505,8 @@ mod tests {
                         } else {
                             partial.insert(a);
                         }
-                        let mirrored = [
-                            alpha(w - 1 - x, y),
-                            alpha(x, h - 1 - y),
-                            alpha(w - 1 - x, h - 1 - y),
-                        ];
+                        let mirrored =
+                            [alpha(w - 1 - x, y), alpha(x, h - 1 - y), alpha(w - 1 - x, h - 1 - y)];
                         assert_eq!(
                             mirrored.map(|m| m == 0),
                             [a == 0; 3],
@@ -1797,15 +1564,9 @@ mod tests {
         let s = Settings::default();
         for n in [1, 2] {
             for (plain, asking) in [
-                (
-                    buttons(&s, BUTTON, n),
-                    buttons_with_attention(&s, BUTTON, n),
-                ),
+                (buttons(&s, BUTTON, n), buttons_with_attention(&s, BUTTON, n)),
                 (label(&s, 40, n), label_with_attention(&s, 40, n)),
-                (
-                    label_edges(&s, 40, n),
-                    label_edges_with_attention(&s, 40, n),
-                ),
+                (label_edges(&s, 40, n), label_edges_with_attention(&s, 40, n)),
             ] {
                 assert_eq!(asking.states[..plain.states.len()], plain.states[..]);
                 let k = |st: State| plain.states.iter().filter(|&&x| x == st).count();
@@ -1814,10 +1575,7 @@ mod tests {
                         assert_eq!(frame_pixels(&asking, st, i), frame_pixels(&plain, st, i));
                     }
                 }
-                assert_eq!(
-                    asking.sizing, plain.sizing,
-                    "the same nine-grid insets at {n}"
-                );
+                assert_eq!(asking.sizing, plain.sizing, "the same nine-grid insets at {n}");
             }
         }
     }
@@ -1843,20 +1601,11 @@ mod tests {
                     s.color,
                     s.material
                 );
-                assert!(
-                    foot[0] - foot[2] > rest[0] - rest[2] + 60.0,
-                    "warmer than at rest"
-                );
+                assert!(foot[0] - foot[2] > rest[0] - rest[2] + 60.0, "warmer than at rest");
                 let top = unpremul(at(State::Attention, 30, 3));
-                assert!(
-                    foot[0] - foot[2] > top[0] - top[2],
-                    "stronger at the foot than the top"
-                );
+                assert!(foot[0] - foot[2] > top[0] - top[2], "stronger at the foot than the top");
                 for st in [State::Normal, State::Checked] {
-                    assert_ne!(
-                        frame_pixels(&b, State::Attention, 0),
-                        frame_pixels(&b, st, 0)
-                    );
+                    assert_ne!(frame_pixels(&b, State::Attention, 0), frame_pixels(&b, st, 0));
                 }
             }
         }
@@ -1869,14 +1618,8 @@ mod tests {
             let a = |st| at(&b, st, 0, 30, 30) >> 24;
             a(State::Attention) - a(State::Normal)
         };
-        let dense = Settings {
-            intensity: 100,
-            ..Settings::default()
-        };
-        let clear = Settings {
-            intensity: 0,
-            ..Settings::default()
-        };
+        let dense = Settings { intensity: 100, ..Settings::default() };
+        let clear = Settings { intensity: 0, ..Settings::default() };
         assert!(Bar::new(&clear).density() < Bar::new(&dense).density());
         assert!(alpha_gain(&clear) > alpha_gain(&dense));
     }
@@ -1894,9 +1637,6 @@ mod tests {
         }
         let f = e.frame_nth(State::Attention, EDGE_LEFT);
         let p = e.atlas.get(f.x + 2, f.y + 30);
-        assert!(
-            (p >> 16 & 0xFF) > (p & 0xFF) + 40,
-            "amber in the left pair: {p:08x}"
-        );
+        assert!((p >> 16 & 0xFF) > (p & 0xFF) + 40, "amber in the left pair: {p:08x}");
     }
 }

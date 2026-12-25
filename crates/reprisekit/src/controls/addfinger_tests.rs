@@ -8,10 +8,7 @@ fn dialog(added: &[Finger]) -> AddFinger {
 }
 
 fn radio_lit(d: &AddFinger, f: Finger) -> bool {
-    matches!(
-        d.form.item(f.key()).map(|i| &i.control),
-        Some(Control::Radio { enabled: true, .. })
-    )
+    matches!(d.form.item(f.key()).map(|i| &i.control), Some(Control::Radio { enabled: true, .. }))
 }
 
 fn count(d: &AddFinger) -> String {
@@ -53,10 +50,7 @@ fn arrows_walk_the_fingers_of_both_hands() {
 #[test]
 fn start_asks_for_the_picked_finger_and_waits_for_the_reader() {
     let mut d = dialog(&[]);
-    assert!(matches!(
-        d.event(form::Event::Pressed(START)),
-        Outcome::Start(Finger::RightIndex)
-    ));
+    assert!(matches!(d.event(form::Event::Pressed(START)), Outcome::Start(Finger::RightIndex)));
     assert_eq!(d.step, Step::Waiting(Finger::RightIndex));
     assert_eq!(d.shown_text(), waiting());
     assert!(matches!(d.event(form::Event::Cancel), Outcome::Stop));
@@ -68,41 +62,24 @@ fn each_passed_scan_moves_the_bar_and_a_bad_one_says_what_to_do() {
     d.event(form::Event::Default);
     d.started();
     assert_eq!(count(&d), "0 of 5 scans");
-    assert!(
-        d.shown_text()
-            .starts_with("Put your right index finger on the reader")
-    );
+    assert!(d.shown_text().starts_with("Put your right index finger on the reader"));
     d.scanned(Scanned::Passed);
     d.scanned(Scanned::Passed);
     assert_eq!(count(&d), "2 of 5 scans");
-    assert_eq!(
-        hint(&d),
-        "Lift your finger, then put it on the reader again."
-    );
+    assert_eq!(hint(&d), "Lift your finger, then put it on the reader again.");
     d.scanned(Scanned::NotCentred);
     assert_eq!(count(&d), "2 of 5 scans");
     assert_eq!(hint(&d), "Put your finger in the middle of the reader.");
     assert!(matches!(
         d.form.item(BAR).map(|i| &i.control),
-        Some(Control::Progress {
-            done: 2,
-            of: 5,
-            running: false
-        })
+        Some(Control::Progress { done: 2, of: 5, running: false })
     ));
-    assert!(matches!(
-        d.event(form::Event::Pressed(CANCEL)),
-        Outcome::Stop
-    ));
+    assert!(matches!(d.event(form::Event::Pressed(CANCEL)), Outcome::Stop));
     d.scanned(Scanned::Completed);
     assert_eq!(d.step, Step::Added(Finger::RightIndex));
     assert!(matches!(
         d.form.item(BAR).map(|i| &i.control),
-        Some(Control::Progress {
-            done: 5,
-            of: 5,
-            running: false
-        })
+        Some(Control::Progress { done: 5, of: 5, running: false })
     ));
     assert!(matches!(d.event(form::Event::Default), Outcome::Close));
 }
@@ -131,27 +108,18 @@ fn a_failed_add_says_why_and_try_again_starts_the_same_finger() {
         d.shown_text(),
         "That fingerprint is already added, as another finger or for another user."
     );
-    assert!(matches!(
-        d.event(form::Event::Pressed(RETRY)),
-        Outcome::Start(Finger::LeftRing)
-    ));
+    assert!(matches!(d.event(form::Event::Pressed(RETRY)), Outcome::Start(Finger::LeftRing)));
     d.refused(Refusal::NotAuthorized);
     assert_eq!(d.shown_text(), "You weren't allowed to add a fingerprint.");
     assert_eq!(count(&d), "", "no count once it failed");
-    assert!(matches!(
-        d.event(form::Event::Pressed(CLOSE)),
-        Outcome::Close
-    ));
+    assert!(matches!(d.event(form::Event::Pressed(CLOSE)), Outcome::Close));
 }
 
 #[test]
 fn every_fprintd_answer_reads_as_its_scan() {
     assert_eq!(Scanned::from_key("enroll-stage-passed"), Scanned::Passed);
     assert_eq!(Scanned::from_key("enroll-completed"), Scanned::Completed);
-    assert_eq!(
-        Scanned::from_key("enroll-remove-and-retry"),
-        Scanned::LiftAndRetry
-    );
+    assert_eq!(Scanned::from_key("enroll-remove-and-retry"), Scanned::LiftAndRetry);
     assert_eq!(Scanned::from_key("enroll-something-new"), Scanned::Error);
 }
 
@@ -199,10 +167,7 @@ fn everything_sits_inside_the_client() {
 #[test]
 fn the_dialog_fits_its_text_under_every_interface() {
     let over = interfaces::form_overflows(|_, _, _| {
-        steps()
-            .into_iter()
-            .map(|(name, d)| (name.to_string(), d.form))
-            .collect()
+        steps().into_iter().map(|(name, d)| (name.to_string(), d.form)).collect()
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
@@ -214,10 +179,7 @@ fn the_dialog_pins_its_pixels_in_every_step_and_look() {
     for (look, base) in looks() {
         for (step, d) in steps() {
             for s in [1, 2] {
-                got.push((
-                    format!("{look} {step} {s}"),
-                    hash_form(&base, &d.form, d.client(), s),
-                ));
+                got.push((format!("{look} {step} {s}"), hash_form(&base, &d.form, d.client(), s)));
             }
         }
     }

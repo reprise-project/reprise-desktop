@@ -123,11 +123,7 @@ impl Hevc {
         let api = API.get().ok_or(Refused::NoDecoder)?;
         // SAFETY: takes nothing; null when it cannot be made.
         let ctx = NonNull::new(unsafe { (api.new_decoder)() }).ok_or(Refused::Memory)?;
-        Ok(Hevc {
-            api,
-            ctx,
-            most_pixels,
-        })
+        Ok(Hevc { api, ctx, most_pixels })
     }
 
     fn push(&mut self, nal: &[u8]) -> Result<(), Refused> {
@@ -268,10 +264,7 @@ impl<'d> Image<'d> {
             let len = stride * (h as usize - 1) + row;
             // SAFETY: plane `c` holds `h` rows `stride` bytes apart, each at least `row` bytes,
             // for as long as the picture is lent.
-            planes.push((
-                unsafe { std::slice::from_raw_parts(at.as_ptr(), len) },
-                stride,
-            ));
+            planes.push((unsafe { std::slice::from_raw_parts(at.as_ptr(), len) }, stride));
         }
         let code = |f: unsafe extern "C" fn(*const RawImage) -> c_int| {
             // SAFETY: as above.
@@ -314,9 +307,7 @@ impl Frame for Image<'_> {
 
     fn planes(&self) -> Vec<Plane<'_>> {
         let deep = self.bpc > 8;
-        (self.planes.iter())
-            .map(|&(b, stride)| Plane { b, stride, deep })
-            .collect()
+        (self.planes.iter()).map(|&(b, stride)| Plane { b, stride, deep }).collect()
     }
 }
 
@@ -363,10 +354,7 @@ mod tests {
         props.push(bx(b"hvcC", &hvcc));
         let mut data = (SLICE.len() as u32).to_be_bytes().to_vec();
         data.extend(SLICE);
-        Item {
-            kind: *b"hvc1",
-            ..Item::av01(id, data, props)
-        }
+        Item { kind: *b"hvc1", ..Item::av01(id, data, props) }
     }
 
     fn at(p: &Rgba, x: u32, y: u32) -> [u8; 4] {
@@ -398,11 +386,7 @@ mod tests {
         let mut items: Vec<Item> = (2..=3).map(|id| tile(id, vec![ispe(64, 48)])).collect();
         items.push(Item {
             kind: *b"grid",
-            ..Item::av01(
-                1,
-                grid(1, 2, 100, 40),
-                vec![ispe(100, 40), nclx(1, 13, 1, false)],
-            )
+            ..Item::av01(1, grid(1, 2, 100, 40), vec![ispe(100, 40), nclx(1, 13, 1, false)])
         });
         let file = still(&items, 1, &[(b"dimg", 1, &[2, 3])]);
         let p = first_frame(&file, 1 << 20, NO_HURRY).expect("a picture");
@@ -420,20 +404,11 @@ mod tests {
         let whole = still(&[tile(1, vec![ispe(64, 48)])], 1, &[]);
         let refused = |file: &[u8], budget| first_frame(file, budget, NO_HURRY).err();
         assert_eq!(refused(&whole, 64 * 48 * 4 - 1), Some(Refused::Size));
-        assert_eq!(
-            refused(&whole[..whole.len() - 9], 1 << 20),
-            Some(Refused::Broken)
-        );
+        assert_eq!(refused(&whole[..whole.len() - 9], 1 << 20), Some(Refused::Broken));
         let lies = still(&[tile(1, vec![ispe(32, 48)])], 1, &[]);
         assert_eq!(refused(&lies, 1 << 20), Some(Refused::Broken));
-        let bare = Item {
-            kind: *b"hvc1",
-            ..Item::av01(1, SLICE.to_vec(), vec![ispe(64, 48)])
-        };
-        assert_eq!(
-            refused(&still(&[bare], 1, &[]), 1 << 20),
-            Some(Refused::Broken)
-        );
+        let bare = Item { kind: *b"hvc1", ..Item::av01(1, SLICE.to_vec(), vec![ispe(64, 48)]) };
+        assert_eq!(refused(&still(&[bare], 1, &[]), 1 << 20), Some(Refused::Broken));
     }
 
     #[test]

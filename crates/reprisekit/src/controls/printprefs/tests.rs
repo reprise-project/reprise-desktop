@@ -15,20 +15,14 @@ fn setting(choices: &[&str], default: &str) -> Setting {
 fn laser() -> Options {
     Options {
         media: setting(&[A4, LETTER, "na_legal_8.5x14in"], A4),
-        sides: setting(
-            &["one-sided", "two-sided-long-edge", "two-sided-short-edge"],
-            "one-sided",
-        ),
+        sides: setting(&["one-sided", "two-sided-long-edge", "two-sided-short-edge"], "one-sided"),
         color: setting(&["monochrome", "color"], "color"),
         quality: setting(&["3", "4", "5"], "4"),
     }
 }
 
 fn two_kinds() -> Options {
-    Options {
-        quality: Setting::default(),
-        ..laser()
-    }
+    Options { quality: Setting::default(), ..laser() }
 }
 
 fn states() -> Vec<(&'static str, Form)> {
@@ -47,10 +41,7 @@ fn states() -> Vec<(&'static str, Form)> {
 #[test]
 fn the_sheet_fits_its_text_under_every_interface() {
     let over = interfaces::form_overflows(|_, _, _| {
-        states()
-            .into_iter()
-            .map(|(n, f)| (n.to_string(), f))
-            .collect()
+        states().into_iter().map(|(n, f)| (n.to_string(), f)).collect()
     });
     assert!(over.is_empty(), "{}", over.join("\n"));
 }
@@ -62,10 +53,7 @@ fn the_sheet_pins_its_pixels_in_every_state_and_look() {
     for (look, base) in looks() {
         for (state, f) in states() {
             for s in [1, 2] {
-                got.push((
-                    format!("{look} {state} {s}"),
-                    hash_form(&base, &f, CLIENT, s),
-                ));
+                got.push((format!("{look} {state} {s}"), hash_form(&base, &f, CLIENT, s)));
             }
         }
     }
@@ -93,17 +81,10 @@ fn ok_sends_only_the_choices_moved_off_the_default() {
     p.ok(&f);
     assert_eq!(
         p.changes(),
-        [
-            (Kind::Sides, "two-sided-long-edge".to_string()),
-            (Kind::Color, "monochrome".to_string()),
-        ]
+        [(Kind::Sides, "two-sided-long-edge".to_string()), (Kind::Color, "monochrome".to_string()),]
     );
     let again = p.form();
-    assert_eq!(
-        again.combo_selected(SIDES),
-        Some(1),
-        "the sheet reopens on them"
-    );
+    assert_eq!(again.combo_selected(SIDES), Some(1), "the sheet reopens on them");
 }
 
 #[test]
@@ -123,14 +104,8 @@ fn a_choice_the_printer_does_not_report_has_no_box() {
     assert!(f.item(SIDES).is_some() && f.item(COLOR).is_some());
     assert_eq!(f.focus(), f.index_of(SIDES), "the first box has the focus");
     assert!(!Prefs::new(Options::default()).offered());
-    let paper_only = Options {
-        media: laser().media,
-        ..Default::default()
-    };
-    assert!(
-        !paper_only.offered(),
-        "a printer offering only paper greys Preferences..."
-    );
+    let paper_only = Options { media: laser().media, ..Default::default() };
+    assert!(!paper_only.offered(), "a printer offering only paper greys Preferences...");
 }
 
 #[test]
@@ -144,14 +119,8 @@ fn a_choice_with_one_value_has_no_box() {
     assert!(f.item(SIDES).is_none() && f.item(QUALITY).is_none());
     assert!(f.item(COLOR).is_some(), "colour offers two values");
     assert_eq!(f.focus(), f.index_of(COLOR), "the only box has the focus");
-    let fixed = Options {
-        color: setting(&["color"], "color"),
-        ..pdf
-    };
-    assert!(
-        !fixed.offered(),
-        "a printer with one value per choice greys Preferences..."
-    );
+    let fixed = Options { color: setting(&["color"], "color"), ..pdf };
+    assert!(!fixed.offered(), "a printer with one value per choice greys Preferences...");
 }
 
 #[test]

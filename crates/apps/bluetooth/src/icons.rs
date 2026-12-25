@@ -13,12 +13,7 @@ pub struct Icons(HashMap<devicon::Device, Canvas>);
 
 impl Icons {
     pub fn new() -> Icons {
-        Icons(
-            devicon::ALL
-                .iter()
-                .map(|d| (*d, devicon::draw(*d)))
-                .collect(),
-        )
+        Icons(devicon::ALL.iter().map(|d| (*d, devicon::draw(*d))).collect())
     }
 
     pub fn get(&self, kind: Kind) -> &Canvas {
@@ -43,10 +38,7 @@ mod tests {
     fn a_tile_icon_grows_with_the_text() {
         let icons = Icons::new();
         let small = icons.get(Kind::Headphones);
-        assert!(matches!(
-            icons.tile(Kind::Headphones, TextUnits::ONE),
-            Cow::Borrowed(_)
-        ));
+        assert!(matches!(icons.tile(Kind::Headphones, TextUnits::ONE), Cow::Borrowed(_)));
         let big = icons.tile(Kind::Headphones, TextUnits::new(22, 11));
         assert_eq!((big.width, big.height), (64, 64));
         for (x, y) in [(0, 0), (10, 12), (16, 16), (31, 31)] {

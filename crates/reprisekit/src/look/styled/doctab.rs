@@ -28,10 +28,7 @@ pub fn draw_tab_frame(
     page: Rect,
 ) -> Rect {
     let (state, frame) = match (open, hot) {
-        (true, _) => (
-            State::Checked,
-            Rect::new(r.x, r.y, r.width, page.bottom() - r.y),
-        ),
+        (true, _) => (State::Checked, Rect::new(r.x, r.y, r.width, page.bottom() - r.y)),
         (false, true) => (State::Hot, r),
         (false, false) => (State::Normal, r),
     };

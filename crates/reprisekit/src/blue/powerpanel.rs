@@ -126,11 +126,7 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
     let (title, band) = (lay.title, lay.band);
     let sep_end = mix(ink.band, ink.edge, 0.45);
     let sep_peak = mix(ink.peak, WHITE, 0.6);
-    let sep = [
-        (0.0, solid(sep_end)),
-        (SEPARATOR_PEAK, solid(sep_peak)),
-        (1.0, solid(sep_end)),
-    ];
+    let sep = [(0.0, solid(sep_end)), (SEPARATOR_PEAK, solid(sep_peak)), (1.0, solid(sep_end))];
     let lit = [(0.0, solid(ink.peak)), (1.0, solid(ink.edge))];
     let line = solid(mix(ink.band, ink.edge, 0.15));
     let deepen = lay.cells.first().map(|&cell| {
@@ -142,10 +138,7 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
         f64::from(band.x) + LIT_CENTRE.0 * f64::from(band.width),
         f64::from(band.y) + LIT_CENTRE.1 * f64::from(band.height),
     );
-    let (rx, ry) = (
-        LIT_REACH.0 * f64::from(band.width),
-        LIT_REACH.1 * f64::from(band.height),
-    );
+    let (rx, ry) = (LIT_REACH.0 * f64::from(band.width), LIT_REACH.1 * f64::from(band.height));
     shape::draw(w, h, d, |x, y| {
         let (col, row) = (x as i32 / d, y as i32 / d);
         if col < BORDER || row < BORDER || col >= w - BORDER || row >= h - BORDER {
@@ -161,10 +154,7 @@ pub fn backdrop(v: Tone, lay: &Layout, d: i32) -> Canvas {
             };
             let a = 255.0 * shape::smooth((centre(y as i32, d) - from) / (to - from));
             let deep = ink.label_row;
-            let top = (
-                a,
-                [deep.r, deep.g, deep.b].map(|v| f64::from(v) * a / 255.0),
-            );
+            let top = (a, [deep.r, deep.g, deep.b].map(|v| f64::from(v) * a / 255.0));
             return over(top, lit);
         }
         if row == band.bottom() {
@@ -218,13 +208,8 @@ pub enum TileState {
     Disabled,
 }
 
-pub const TILE_STATES: [TileState; 5] = [
-    TileState::Normal,
-    TileState::Focus,
-    TileState::Hot,
-    TileState::Pressed,
-    TileState::Disabled,
-];
+pub const TILE_STATES: [TileState; 5] =
+    [TileState::Normal, TileState::Focus, TileState::Hot, TileState::Pressed, TileState::Disabled];
 
 pub fn look_of(c: Choice) -> (Hue, Mark) {
     match c {
@@ -270,16 +255,9 @@ pub(super) fn glaze(hue: Hue, state: TileState) -> Glaze {
         TileState::Pressed => LIFT_PRESSED,
         TileState::Normal | TileState::Disabled => 0.0,
     };
-    let face = if lift >= 0.0 {
-        mix(hue.base(), WHITE, lift)
-    } else {
-        mix(hue.base(), BLACK, -lift)
-    };
-    let gloss_a = if state == TileState::Pressed {
-        GLOSS.2 / 2
-    } else {
-        GLOSS.2
-    };
+    let face =
+        if lift >= 0.0 { mix(hue.base(), WHITE, lift) } else { mix(hue.base(), BLACK, -lift) };
+    let gloss_a = if state == TileState::Pressed { GLOSS.2 / 2 } else { GLOSS.2 };
     let (face_k, mark_k) = match state {
         TileState::Disabled => (GREYED_FACE, GREYED_MARK),
         _ => (1.0, 1.0),
@@ -299,20 +277,12 @@ pub(super) fn glaze(hue: Hue, state: TileState) -> Glaze {
 /// `size` is in design px, `d` device px per design px. Marks scale with the tile; strokes stay
 /// whole px.
 pub fn tile(hue: Hue, mark: Mark, state: TileState, size: i32, d: i32) -> Canvas {
-    let Glaze {
-        down,
-        gloss,
-        face_k,
-        mark_k,
-    } = glaze(hue, state);
+    let Glaze { down, gloss, face_k, mark_k } = glaze(hue, state);
     let k = f64::from(d);
     let n = f64::from(size);
     // Device px per design px of the 32 px tile the geometry is drawn in.
     let g = n / f64::from(ICON) * k;
-    let pen = Pen {
-        g,
-        w: (MARK_W * g / k).round().max(1.0) * k,
-    };
+    let pen = Pen { g, w: (MARK_W * g / k).round().max(1.0) * k };
     let radius = TILE_RADIUS * g;
     shape::draw(size, size, d, |x, y| {
         let outer = rounded(x, y, n * k, n * k, radius);
@@ -383,15 +353,7 @@ fn mark_cover(mark: Mark, x: f64, y: f64, pen: Pen) -> f64 {
                 let a = f64::from(i) * std::f64::consts::FRAC_PI_4;
                 let (s, c) = a.sin_cos();
                 let (r0, r1) = if i % 2 == 0 { (5.0, 11.0) } else { (5.0, 9.5) };
-                line(
-                    x,
-                    y,
-                    pen,
-                    &[
-                        (16.0 + c * r0, 16.0 + s * r0),
-                        (16.0 + c * r1, 16.0 + s * r1),
-                    ],
-                )
+                line(x, y, pen, &[(16.0 + c * r0, 16.0 + s * r0), (16.0 + c * r1, 16.0 + s * r1)])
             })
             .collect(),
         Mark::Arrows => vec![
@@ -463,11 +425,7 @@ fn mark_cover(mark: Mark, x: f64, y: f64, pen: Pen) -> f64 {
 /// 20 px in the first family, 18 px in the others.
 pub fn title_text() -> TextSpec {
     TextSpec {
-        family: vec![
-            "Franklin Gothic Medium".into(),
-            "Trebuchet MS".into(),
-            "DejaVu Sans".into(),
-        ],
+        family: vec!["Franklin Gothic Medium".into(), "Trebuchet MS".into(), "DejaVu Sans".into()],
         size_px: 18,
         family_sizes: vec![("Franklin Gothic Medium".into(), 20)],
         bold: true,
@@ -548,31 +506,14 @@ pub fn draw(
         };
         let (at, label) = lay.cell_parts(*cell);
         let (hue, mark) = look_of(choice);
-        c.blit_over(
-            at.x * s,
-            at.y * s,
-            &tile(hue, mark, tile_state(p, i, lit), ICON, s),
-        );
-        let ink = if on {
-            WHITE
-        } else {
-            greyed_label(&back, label.scaled(s))
-        };
+        c.blit_over(at.x * s, at.y * s, &tile(hue, mark, tile_state(p, i, lit), ICON, s));
+        let ink = if on { WHITE } else { greyed_label(&back, label.scaled(s)) };
         let label_text = if cues.keys && on {
             choice.label()
         } else {
             crate::text::split_mnemonic(&choice.label()).0
         };
-        text.draw_marked(
-            c,
-            label.scaled(s),
-            &label_text,
-            true,
-            ink,
-            Align::Center,
-            px,
-            s,
-        );
+        text.draw_marked(c, label.scaled(s), &label_text, true, ink, Align::Center, px, s);
     }
 }
 
@@ -617,10 +558,7 @@ mod tests {
     fn backdrops_pin_per_scheme_at_scale_1_and_2() {
         let mut got = Vec::new();
         for v in [Variant::Blue, Variant::Silver, Variant::Olive] {
-            let p = Panel::turn_off(First::StandBy {
-                live: true,
-                hibernate: true,
-            });
+            let p = Panel::turn_off(First::StandBy { live: true, hibernate: true });
             let lay = layout(&p, TextUnits::ONE);
             for d in [1, 2] {
                 got.push((
@@ -640,10 +578,8 @@ mod tests {
     fn tiles_have_clear_corners_soft_curves_at_2_and_distinct_states() {
         for (hue, mark) in MARKS {
             for d in [1, 2] {
-                let all: Vec<Canvas> = TILE_STATES
-                    .iter()
-                    .map(|&s| tile(hue, mark, s, ICON, d))
-                    .collect();
+                let all: Vec<Canvas> =
+                    TILE_STATES.iter().map(|&s| tile(hue, mark, s, ICON, d)).collect();
                 for (i, a) in all.iter().enumerate() {
                     let n = (ICON * d) as u32;
                     assert_eq!((a.width, a.height), (n, n), "{mark:?} is 32 design px");
@@ -686,10 +622,7 @@ mod tests {
     #[test]
     fn the_bands_follow_the_scheme_and_double_at_2() {
         let lay = layout(
-            &Panel::turn_off(First::StandBy {
-                live: true,
-                hibernate: false,
-            }),
+            &Panel::turn_off(First::StandBy { live: true, hibernate: false }),
             TextUnits::ONE,
         );
         let navy = backdrop(Variant::Blue.into(), &lay, 1);
@@ -697,11 +630,7 @@ mod tests {
         assert_eq!(rgb(navy.get(0, 100)), 0, "the border is black");
         let band = rgb(navy.get(100, 20));
         assert_eq!(band, 0x00_31_99, "navy's dark band");
-        assert_eq!(
-            rgb(navy.get(100, 190)),
-            band,
-            "the bottom band is the title's"
-        );
+        assert_eq!(rgb(navy.get(100, 190)), band, "the bottom band is the title's");
         let edge = rgb(navy.get(1, 100));
         let peak = rgb(navy.get(185, 88));
         let lum = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
@@ -711,11 +640,7 @@ mod tests {
         let two = backdrop(Variant::Blue.into(), &lay, 2);
         assert_eq!((two.width, two.height), (628, 400));
         assert_eq!(rgb(two.get(1, 200)), 0, "the border is 2 device px at 2");
-        assert_eq!(
-            rgb(two.get(2, 280)),
-            rgb(navy.get(1, 140)),
-            "inside the border"
-        );
+        assert_eq!(rgb(two.get(2, 280)), rgb(navy.get(1, 140)), "inside the border");
     }
 
     fn worst_label_contrast(v: Tone, p: &Panel, ink: impl Fn(&Canvas, Rect) -> Color) -> f64 {
@@ -740,33 +665,21 @@ mod tests {
     fn labels_read_at_4_5_to_1_live_and_3_to_1_greyed_in_every_scheme() {
         let panels = [
             Panel::log_off(Leave::SwitchUser { live: true }),
-            Panel::turn_off(First::StandBy {
-                live: true,
-                hibernate: true,
-            }),
+            Panel::turn_off(First::StandBy { live: true, hibernate: true }),
         ];
         for v in Tone::ALL {
             for p in &panels {
                 let live = worst_label_contrast(v, p, |_, _| WHITE);
                 let greyed = worst_label_contrast(v, p, greyed_label);
-                assert!(
-                    live >= 4.5,
-                    "{v:?}: live labels read at 4.5:1, got {live:.2}"
-                );
-                assert!(
-                    greyed >= 3.0,
-                    "{v:?}: greyed labels read at 3:1, got {greyed:.2}"
-                );
+                assert!(live >= 4.5, "{v:?}: live labels read at 4.5:1, got {live:.2}");
+                assert!(greyed >= 3.0, "{v:?}: greyed labels read at 3:1, got {greyed:.2}");
             }
         }
     }
 
     #[test]
     fn a_greyed_label_is_paler_than_a_live_one_and_never_underlined() {
-        let p = Panel {
-            title: String::new(),
-            ..Panel::log_off(Leave::SwitchUser { live: false })
-        };
+        let p = Panel { title: String::new(), ..Panel::log_off(Leave::SwitchUser { live: false }) };
         let lay = layout(&p, TextUnits::ONE);
         let (_, label) = lay.cell_parts(lay.cells[0]);
         for v in Tone::ALL {
@@ -784,17 +697,7 @@ mod tests {
         let drawn = |p: &Panel, keys: bool| {
             let mut c = Canvas::new(lay.size.0 as u32, lay.size.1 as u32);
             let cues = Cues { focus: false, keys };
-            draw(
-                &mut c,
-                &text,
-                Variant::Blue.into(),
-                p,
-                &lay,
-                None,
-                cues,
-                11,
-                1,
-            );
+            draw(&mut c, &text, Variant::Blue.into(), p, &lay, None, cues, 11, 1);
             c
         };
         let under = |c: &Canvas, i: usize| {

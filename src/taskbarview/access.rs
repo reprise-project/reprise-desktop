@@ -7,9 +7,7 @@ use crate::{compositor::State, menuview::MenuRoot};
 
 impl Bar {
     pub(crate) fn hidden_slots(&self) -> &[crate::taskbar::Slot<crate::window::WindowId>] {
-        self.slots
-            .get(self.layout.tasks.len()..)
-            .unwrap_or_default()
+        self.slots.get(self.layout.tasks.len()..).unwrap_or_default()
     }
 }
 
@@ -21,15 +19,12 @@ impl State {
         }
         let active = self.active_task_window();
         let live = |w: &crate::window::Window| active == Some(w.id);
-        let wins: Vec<&crate::window::Window> = (bar.slots.get(i)?.windows.iter())
-            .filter_map(|&w| self.win(w))
-            .collect();
+        let wins: Vec<&crate::window::Window> =
+            (bar.slots.get(i)?.windows.iter()).filter_map(|&w| self.win(w)).collect();
         match wins.as_slice() {
             [] => {
                 let k = bar.slots.get(i).and_then(|s| s.pin)?;
-                self.quicklaunch
-                    .get(k)
-                    .map(|q| (q.name(&self.app_index), false))
+                self.quicklaunch.get(k).map(|q| (q.name(&self.app_index), false))
             }
             [w] => Some((crate::taskbar::task_title(&self.app_index, w), live(w))),
             many => {
@@ -43,9 +38,7 @@ impl State {
 
     /// The unread count a task button of `app`'s windows, or of Quick Launch pin `pin`, shows.
     pub(super) fn task_badge(&self, app: &str, pin: Option<usize>) -> Option<u32> {
-        let pin = pin
-            .and_then(|p| self.quicklaunch.get(p))
-            .map(|q| q.file.as_str());
+        let pin = pin.and_then(|p| self.quicklaunch.get(p)).map(|q| q.file.as_str());
         let keys = crate::launcherentry::app_keys(app, pin, &self.app_index);
         self.launcher_entries.badge(&keys)
     }
@@ -84,9 +77,7 @@ impl State {
         &self,
         slots: &[crate::taskbar::Slot<crate::window::WindowId>],
     ) -> Option<Instant> {
-        (slots.iter().flat_map(|s| &s.windows))
-            .filter_map(|&w| self.win(w)?.attention)
-            .max()
+        (slots.iter().flat_map(|s| &s.windows)).filter_map(|&w| self.win(w)?.attention).max()
     }
 
     pub(super) fn more_open(&self, tree: TreeId) -> bool {
@@ -122,13 +113,9 @@ impl State {
                         .any(|&w| self.win(w).is_some_and(|w| w.attention.is_some()))
                 })
                 .collect(),
-            badges: (0..l.tasks.len())
-                .map(|i| self.task_button_badge(bar, i))
-                .collect(),
+            badges: (0..l.tasks.len()).map(|i| self.task_button_badge(bar, i)).collect(),
             focus: self.bar_focus(bar),
-            tray: (0..l.tray.len())
-                .map(|i| self.tray_cell_name(bar.tree, i))
-                .collect(),
+            tray: (0..l.tray.len()).map(|i| self.tray_cell_name(bar.tree, i)).collect(),
             hidden_open: self.chevron_open(bar),
             more_open: self.more_open(bar.tree),
             more_attention: self.latest_ask(bar.hidden_slots()).is_some(),

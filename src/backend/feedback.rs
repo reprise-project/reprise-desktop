@@ -65,24 +65,15 @@ pub(super) fn current(
     overlay_planes: bool,
     build: impl FnOnce() -> Scanout,
 ) -> &Scanout {
-    if slot
-        .as_ref()
-        .is_none_or(|p| p.overlay_planes != overlay_planes)
-    {
+    if slot.as_ref().is_none_or(|p| p.overlay_planes != overlay_planes) {
         let old = slot.take().map(|p| p.feedback).unwrap_or_default();
         let new = build();
         let keep = |new: Option<DmabufFeedback>, old: Option<DmabufFeedback>| match (new, old) {
             (Some(new), Some(old)) if new == old => Some(old),
             (new, _) => new,
         };
-        let feedback = Scanout::new(
-            keep(new.primary, old.primary),
-            keep(new.overlay, old.overlay),
-        );
-        *slot = Some(PlaneFeedback {
-            overlay_planes,
-            feedback,
-        });
+        let feedback = Scanout::new(keep(new.primary, old.primary), keep(new.overlay, old.overlay));
+        *slot = Some(PlaneFeedback { overlay_planes, feedback });
     }
     &slot.as_ref().expect("filled above").feedback
 }
@@ -95,9 +86,8 @@ pub(super) fn on_primary<E: Element>(
     scale: Scale<f64>,
     output: Rectangle<i32, Physical>,
 ) -> Vec<Id> {
-    let covering = (elements.iter())
-        .filter(|e| e.geometry(scale).contains_rect(output))
-        .map(|e| e.id());
+    let covering =
+        (elements.iter()).filter(|e| e.geometry(scale).contains_rect(output)).map(|e| e.id());
     scanned.into_iter().chain(covering).cloned().collect()
 }
 
@@ -112,13 +102,9 @@ pub(super) fn plane_formats<'a>(
 ) -> (FormatSet, FormatSet) {
     let scannable =
         |f: &&Format| !implicit && render.contains(f) && reprisescene::plane_format(f.code);
-    let overlay = (overlays.into_iter().filter(|_| overlay_planes))
-        .flat_map(|s| s.iter())
-        .filter(scannable);
-    (
-        primary.iter().filter(scannable).copied().collect(),
-        overlay.copied().collect(),
-    )
+    let overlay =
+        (overlays.into_iter().filter(|_| overlay_planes)).flat_map(|s| s.iter()).filter(scannable);
+    (primary.iter().filter(scannable).copied().collect(), overlay.copied().collect())
 }
 
 /// In the order clients are told them.
@@ -130,10 +116,7 @@ pub(super) fn render_formats(renderer: &GlesRenderer) -> FormatSet {
 /// programs take the first: the drivers begin with 16-bit float, twice the memory.
 pub(super) fn eight_bit_first(formats: &FormatSet) -> FormatSet {
     let eight_bit = |f: &Format| {
-        matches!(
-            f.code,
-            Fourcc::Argb8888 | Fourcc::Xrgb8888 | Fourcc::Abgr8888 | Fourcc::Xbgr8888
-        )
+        matches!(f.code, Fourcc::Argb8888 | Fourcc::Xrgb8888 | Fourcc::Abgr8888 | Fourcc::Xbgr8888)
     };
     let (first, rest): (Vec<_>, Vec<_>) = formats.iter().copied().partition(eight_bit);
     first.into_iter().chain(rest).collect()
@@ -179,13 +162,8 @@ pub(super) fn for_surface(
 ) -> Scanout {
     let render = render_formats(renderer);
     let overlays = surface.planes().overlay.iter().map(|p| &p.formats);
-    let formats = plane_formats(
-        &surface.plane_info().formats,
-        overlays,
-        overlay_planes,
-        implicit,
-        &render,
-    );
+    let formats =
+        plane_formats(&surface.plane_info().formats, overlays, overlay_planes, implicit, &render);
     let built = (surface.device_fd().dev_id())
         .map_err(std::io::Error::from)
         .and_then(|kms| scanout(main.dev_id(), &render, kms, &formats));

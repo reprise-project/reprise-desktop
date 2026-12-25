@@ -6,11 +6,7 @@ use reprisekit::interface::Interface;
 /// folder.
 fn sample_folder() -> tempfile::TempDir {
     let home = std::env::var_os("HOME").expect("the test session's HOME");
-    let dir = tempfile::Builder::new()
-        .prefix("Reports")
-        .rand_bytes(0)
-        .tempdir_in(home)
-        .unwrap();
+    let dir = tempfile::Builder::new().prefix("Reports").rand_bytes(0).tempdir_in(home).unwrap();
     std::fs::create_dir(dir.path().join("Quarterly Figures")).unwrap();
     let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_767_355_200);
     for name in ["Budget 2026", "notes", "Team photo"] {

@@ -42,15 +42,12 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let states = [State::Normal, State::Disabled];
 
     let troughs = [&s.progress_bar.normal, &s.progress_bar.disabled];
-    let bar = PartImage::new(
-        Canvas::stacked(&troughs.map(|f| trough(f, d))),
-        &states,
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(SIDE, END, SIDE, END))
-    .fill(Fill::Tile)
-    .content(Insets::new(FILL_LEFT, FILL_TOP, FILL_RIGHT, FILL_BOTTOM))
-    .at_scale(d);
+    let bar =
+        PartImage::new(Canvas::stacked(&troughs.map(|f| trough(f, d))), &states, Layout::Vertical)
+            .sizing(Insets::new(SIDE, END, SIDE, END))
+            .fill(Fill::Tile)
+            .content(Insets::new(FILL_LEFT, FILL_TOP, FILL_RIGHT, FILL_BOTTOM))
+            .at_scale(d);
 
     let blocks = [&s.progress_chunk.normal, &s.progress_chunk.disabled];
     // Default zero sizing and `Fill::Stretch`: the drawer asks for one block
@@ -85,9 +82,7 @@ fn trough(f: &Face, d: i32) -> Canvas {
         mix(row(bottom - i), row(i), k)
     });
     let wd = TROUGH_W * d;
-    draw(TROUGH_W, TROUGH_H, d, |x, y| {
-        px[(y as i32 * wd + x as i32) as usize]
-    })
+    draw(TROUGH_W, TROUGH_H, d, |x, y| px[(y as i32 * wd + x as i32) as usize])
 }
 
 fn block(f: &Face, gap: i32, d: i32) -> Canvas {
@@ -121,10 +116,7 @@ mod tests {
     fn bar(v: Tone, h: i32, fraction: f64, s: i32) -> Canvas {
         let theme = crate::interfaces::blue_theme_in(v.variant, v.dark).scaled(s);
         let mut c = Canvas::new((110 * s) as u32, ((h + 6) * s) as u32);
-        c.fill_rect(
-            Rect::new(0, 0, 110 * s, (h + 6) * s),
-            Color::rgb(0xEC, 0xE9, 0xD8),
-        );
+        c.fill_rect(Rect::new(0, 0, 110 * s, (h + 6) * s), Color::rgb(0xEC, 0xE9, 0xD8));
         let r = Rect::new(3, 3, 101, h);
         draw_progress(&mut c, &theme.paint(), r, fraction, true);
         c
@@ -169,10 +161,7 @@ mod tests {
                 let a = part(v, d, Part::ProgressBar).atlas;
                 let (w, h) = (TROUGH_W * d, TROUGH_H * d);
                 for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
-                    assert!(
-                        a.get(x, y) >> 24 < 0x80,
-                        "{v:?} d={d}: corner ({x}, {y}) is clear"
-                    );
+                    assert!(a.get(x, y) >> 24 < 0x80, "{v:?} d={d}: corner ({x}, {y}) is clear");
                 }
                 let mut over = Canvas::new(w as u32, h as u32);
                 over.fill_rect(Rect::new(0, 0, w, h), Color::rgb(0xFF, 0xFF, 0xFF));
@@ -208,20 +197,13 @@ mod tests {
             assert_eq!(a.get(1, mid), f.inner.argb(), "{v:?}: left inner ring");
             assert_eq!(a.get(4, 1), f.inner.argb(), "{v:?}: top inner ring");
             let light = a.get(2, mid);
-            assert!(
-                luma(light) > luma(f.inner.argb()),
-                "{v:?}: second ring lighter"
-            );
+            assert!(luma(light) > luma(f.inner.argb()), "{v:?}: second ring lighter");
             assert!(luma(light) < luma(white), "{v:?}: second ring still shaded");
             assert_eq!(a.get(4, 2), light, "{v:?}: top second ring");
             assert_eq!(a.get(7, mid), light, "{v:?}: right ring is the light one");
             assert_eq!(a.get(4, TROUGH_H - 2), light, "{v:?}: bottom ring too");
             assert_eq!(a.get(6, mid), white, "{v:?}: right sinks one ring");
-            assert_eq!(
-                a.get(4, TROUGH_H - 3),
-                white,
-                "{v:?}: bottom sinks one ring"
-            );
+            assert_eq!(a.get(4, TROUGH_H - 3), white, "{v:?}: bottom sinks one ring");
         }
     }
 
@@ -245,10 +227,7 @@ mod tests {
             let two = part(v, 2, Part::ProgressChunk).atlas;
             let rows: Vec<u32> = (0..BLOCK_H * 2).map(|y| two.get(0, y)).collect();
             let steps = rows.windows(2).filter(|w| w[0] != w[1]).count();
-            assert!(
-                steps > BLOCK_H as usize,
-                "{v:?}: the block shades smoothly at 2"
-            );
+            assert!(steps > BLOCK_H as usize, "{v:?}: the block shades smoothly at 2");
         }
     }
 
@@ -294,10 +273,7 @@ mod tests {
                 let img = part(v, 2, p);
                 let (n, off) = (img.frame(State::Normal), img.frame(State::Disabled));
                 assert!(n != off, "{v:?} {p:?}: two frames");
-                assert!(
-                    img.atlas.copy_rect(n) == img.atlas.copy_rect(off),
-                    "{v:?} {p:?}"
-                );
+                assert!(img.atlas.copy_rect(n) == img.atlas.copy_rect(off), "{v:?} {p:?}");
             }
         }
     }
@@ -308,9 +284,7 @@ mod tests {
             let filled = |s: i32| {
                 let (full, empty) = (bar(v, 16, 0.5, s), bar(v, 16, 0.0, s));
                 let y = (3 + 8) * s;
-                (0..110 * s)
-                    .filter(|&x| full.get(x, y) != empty.get(x, y))
-                    .count()
+                (0..110 * s).filter(|&x| full.get(x, y) != empty.get(x, y)).count()
             };
             let one = filled(1);
             assert!(one > 30, "{v:?}: half the bar fills");

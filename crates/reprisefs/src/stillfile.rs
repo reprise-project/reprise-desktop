@@ -122,9 +122,7 @@ fn budget_of(available: Option<usize>, cgroup_room: Option<usize>) -> usize {
 
 /// In bytes.
 fn mem_available(meminfo: &str) -> Option<usize> {
-    let line = meminfo
-        .lines()
-        .find_map(|l| l.strip_prefix("MemAvailable:"))?;
+    let line = meminfo.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
     let kb: usize = line.trim().strip_suffix("kB")?.trim().parse().ok()?;
     kb.checked_mul(1024)
 }
@@ -132,11 +130,7 @@ fn mem_available(meminfo: &str) -> Option<usize> {
 /// Bytes left under the tightest limit of cgroup `path` and its ancestors. None without a limit.
 fn cgroup_room(root: &std::path::Path, path: &str) -> Option<usize> {
     let read = |dir: &std::path::Path, file| -> Option<usize> {
-        std::fs::read_to_string(dir.join(file))
-            .ok()?
-            .trim()
-            .parse()
-            .ok()
+        std::fs::read_to_string(dir.join(file)).ok()?.trim().parse().ok()
     };
     let mut dir = root.join(path.trim_start_matches('/'));
     let mut least: Option<usize> = None;
@@ -213,10 +207,7 @@ pub struct Coded {
 
 impl From<Vec<u8>> for Coded {
     fn from(bytes: Vec<u8>) -> Coded {
-        Coded {
-            bytes,
-            profile_refused: false,
-        }
+        Coded { bytes, profile_refused: false }
     }
 }
 
@@ -284,17 +275,12 @@ fn jxl_encode(
         format: Format::Jxl(jxl),
         profile: u32::try_from(profile.len()).unwrap_or(u32::MAX),
     };
-    let limits = Limits {
-        budget: budget as u64,
-        deadline: JXL_DEADLINE,
-    };
-    let encoded = helper::find("reprise-encode")
-        .map_err(Failed::Codec)
-        .and_then(|path| {
-            let mut c = helper::command(&path);
-            c.args(limits.to_args());
-            in_child(c, request, profile, px.bytes(), limits)
-        });
+    let limits = Limits { budget: budget as u64, deadline: JXL_DEADLINE };
+    let encoded = helper::find("reprise-encode").map_err(Failed::Codec).and_then(|path| {
+        let mut c = helper::command(&path);
+        c.args(limits.to_args());
+        in_child(c, request, profile, px.bytes(), limits)
+    });
     if let Err(e) = &encoded {
         log::warn!("still: no JPEG XL: {e}");
     }
@@ -332,10 +318,7 @@ fn in_child(
         Ok(Reply::File(file)) if ok => return Ok(file.into()),
         Ok(Reply::Untagged(bytes)) if ok => {
             log::warn!("still: libjxl refused the color profile, so the file is without it");
-            return Ok(Coded {
-                bytes,
-                profile_refused: true,
-            });
+            return Ok(Coded { bytes, profile_refused: true });
         }
         Ok(Reply::Memory) => Failed::Memory(limits.budget as usize),
         Ok(Reply::Codec(why)) => Failed::Codec(why),
@@ -489,19 +472,12 @@ mod tests {
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         (tm.tm_year, tm.tm_mon, tm.tm_mday) = (126, 10, 26);
         (tm.tm_hour, tm.tm_min, tm.tm_sec) = (1, 10, 5);
-        assert_eq!(
-            pasted_name(&tm, "jpg"),
-            "Pasted image 2026-11-26 01-10-05.jpg"
-        );
+        assert_eq!(pasted_name(&tm, "jpg"), "Pasted image 2026-11-26 01-10-05.jpg");
     }
 
     #[test]
     fn a_paste_takes_the_screenshot_format_and_png_where_it_cannot_be_written() {
-        let jxl = Still::Jxl(Jxl {
-            lossless: true,
-            quality: 90,
-            effort: 7,
-        });
+        let jxl = Still::Jxl(Jxl { lossless: true, quality: 90, effort: 7 });
         let no_jxl = |how: &Still| match how {
             Still::Jxl(_) => Err(Failed::Unavailable("no libjxl".into())),
             how => Ok(how.extension().as_bytes().to_vec()),
@@ -540,11 +516,7 @@ mod tests {
             .unwrap();
         let rgb = Some((vec![10, 20, 30], 1, 1));
         assert_eq!(decode_rgb(&bmp, Some("image/png")), None);
-        assert_eq!(
-            decode_rgb(&bmp, Some("image/x-qoi")),
-            None,
-            "not a paste type"
-        );
+        assert_eq!(decode_rgb(&bmp, Some("image/x-qoi")), None, "not a paste type");
         assert_eq!(decode_rgb(&bmp, Some("image/x-bmp")), rgb);
         assert_eq!(decode_rgb(&bmp, None), rgb);
     }
@@ -567,12 +539,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let a = write_pasted(tmp.path(), &file, ext, 0).unwrap();
         let b = write_pasted(tmp.path(), &file, ext, 0).unwrap();
-        assert!(
-            a.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("Pasted image ")
-        );
+        assert!(a.file_name().unwrap().to_string_lossy().starts_with("Pasted image "));
         assert_ne!(a, b, "the second takes a free number");
         assert_eq!(std::fs::read(&b).unwrap(), file);
     }
@@ -654,11 +621,7 @@ mod tests {
         assert_eq!(decoded(&bmp).into_rgb8().into_raw(), on_white(&px));
         let jpg =
             decoded(&encode(Pixels::Rgba(&px), 16, 16, &Still::Jpg(100)).unwrap()).into_rgb8();
-        for (x, y, want) in [
-            (3, 3, [255, 0, 0]),
-            (12, 3, [255; 3]),
-            (8, 12, [127, 255, 127]),
-        ] {
+        for (x, y, want) in [(3, 3, [255, 0, 0]), (12, 3, [255; 3]), (8, 12, [127, 255, 127])] {
             let got = jpg.get_pixel(x, y).0;
             assert!(
                 (got.iter().zip(want)).all(|(g, w)| g.abs_diff(w) <= 8),
@@ -685,19 +648,12 @@ mod tests {
         w: 2,
         h: 1,
         channels: Channels::Rgb,
-        format: Format::Jxl(Jxl {
-            lossless: true,
-            quality: 90,
-            effort: 7,
-        }),
+        format: Format::Jxl(Jxl { lossless: true, quality: 90, effort: 7 }),
         profile: 0,
     };
 
     fn limits(deadline: Duration) -> Limits {
-        Limits {
-            budget: 1 << 20,
-            deadline,
-        }
+        Limits { budget: 1 << 20, deadline }
     }
 
     fn child(script: &str) -> Result<Coded, Failed> {
@@ -709,38 +665,23 @@ mod tests {
 
     #[test]
     fn an_encoder_child_that_dies_gives_an_error() {
-        assert_eq!(
-            child("cat >/dev/null; kill -SYS $$"),
-            Err(Failed::Killed(libc::SIGSYS))
-        );
+        assert_eq!(child("cat >/dev/null; kill -SYS $$"), Err(Failed::Killed(libc::SIGSYS)));
         assert!(
             Failed::Killed(libc::SIGSYS).to_string().contains("seccomp"),
             "the warning says what a SIGSYS means"
         );
-        assert_eq!(
-            child("cat >/dev/null; kill -ABRT $$"),
-            Err(Failed::Killed(libc::SIGABRT))
-        );
+        assert_eq!(child("cat >/dev/null; kill -ABRT $$"), Err(Failed::Killed(libc::SIGABRT)));
         assert!(
-            Failed::Killed(libc::SIGABRT)
-                .to_string()
-                .contains("aborted, usually out of memory"),
+            Failed::Killed(libc::SIGABRT).to_string().contains("aborted, usually out of memory"),
             "the warning says what a SIGABRT means"
         );
-        assert_eq!(
-            child("cat >/dev/null; printf '\\001'"),
-            Err(Failed::Memory(1 << 20))
-        );
+        assert_eq!(child("cat >/dev/null; printf '\\001'"), Err(Failed::Memory(1 << 20)));
         assert!(matches!(child("exit 0"), Err(Failed::Codec(_))), "no reply");
         assert_eq!(
             child("cat >/dev/null; printf '\\011'"),
             Err(Failed::Codec("reprise-encode replied 9".into()))
         );
-        assert_eq!(
-            child("exit 127"),
-            Err(Failed::Outdated),
-            "the loader's exit status"
-        );
+        assert_eq!(child("exit 127"), Err(Failed::Outdated), "the loader's exit status");
         let Err(Failed::Codec(why)) = in_child(
             std::process::Command::new("/nonexistent/reprise-encode"),
             REQUEST,
@@ -755,12 +696,7 @@ mod tests {
 
     #[test]
     fn a_file_the_encoder_left_the_profile_out_of_says_so() {
-        let coded = |profile_refused| {
-            Ok(Coded {
-                bytes: b"jxl".to_vec(),
-                profile_refused,
-            })
-        };
+        let coded = |profile_refused| Ok(Coded { bytes: b"jxl".to_vec(), profile_refused });
         assert_eq!(child("cat >/dev/null; printf '\\000jxl'"), coded(false));
         assert_eq!(child("cat >/dev/null; printf '\\004jxl'"), coded(true));
         let failed = child("cat >/dev/null; printf '\\002no room'");
@@ -813,23 +749,13 @@ mod tests {
     fn a_reply_past_twice_the_pixels_is_cut_off() {
         let cap = reply_cap(6);
         assert_eq!(cap, 12 + (64 << 10));
-        let past = Err(Failed::Codec(format!(
-            "reprise-encode replied past {cap} bytes"
-        )));
+        let past = Err(Failed::Codec(format!("reprise-encode replied past {cap} bytes")));
         let reply_of = |file: usize| {
-            child(&format!(
-                "cat >/dev/null; printf '\\000'; exec head -c {file} /dev/zero"
-            ))
+            child(&format!("cat >/dev/null; printf '\\000'; exec head -c {file} /dev/zero"))
         };
         assert_eq!(reply_of(100_000), past);
-        assert_eq!(
-            reply_of(cap),
-            past,
-            "the tag and the file one byte past the cap"
-        );
-        let Ok(file) = reply_of(cap - 1) else {
-            panic!("a file filling the cap")
-        };
+        assert_eq!(reply_of(cap), past, "the tag and the file one byte past the cap");
+        let Ok(file) = reply_of(cap - 1) else { panic!("a file filling the cap") };
         assert_eq!(file.bytes.len(), cap - 1);
     }
 

@@ -10,19 +10,10 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), interfaces::classic()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(reprisekit::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])),
     ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -62,13 +53,10 @@ fn calc_keys(
         (Interaction::Pressed, true),
         (Interaction::Idle, false),
     ];
-    for (row, (key, label)) in [
-        (CalcKey::Digit, "7"),
-        (CalcKey::Operator, "+"),
-        (CalcKey::Memory, "MS"),
-    ]
-    .into_iter()
-    .enumerate()
+    for (row, (key, label)) in
+        [(CalcKey::Digit, "7"), (CalcKey::Operator, "+"), (CalcKey::Memory, "MS")]
+            .into_iter()
+            .enumerate()
     {
         for (col, (ptr, enabled)) in states.into_iter().enumerate() {
             let r = Rect::new(x + 6 + col as i32 * 44, y + 8 + row as i32 * 34, 38, 28).scaled(s);
@@ -84,10 +72,7 @@ pub fn calculator(s: i32) -> Canvas {
     let scientific = fed(Mode::Scientific, "2^10\n(1+2)*3\n30s");
     let shown = [(standard, false), (scientific, true)];
     let label_w = 90;
-    let widths: Vec<i32> = shown
-        .iter()
-        .map(|(c, h)| calculator::client(c.mode, *h).0)
-        .collect();
+    let widths: Vec<i32> = shown.iter().map(|(c, h)| calculator::client(c.mode, *h).0).collect();
     let ch = calculator::client(Mode::Standard, false).1;
     let looks = looks();
     let w = label_w + widths.iter().map(|w| w + 10).sum::<i32>() + KEYS_W;
@@ -127,11 +112,8 @@ pub fn charmap(s: i32) -> Canvas {
     let (cw, ch) = charmap::CLIENT;
     let looks = looks();
     let label_w = 90;
-    let mut map = CharMap::new(
-        ('!'..='~')
-            .chain('\u{a0}'..='\u{24f}')
-            .chain('\u{2190}'..='\u{21ff}'),
-    );
+    let mut map =
+        CharMap::new(('!'..='~').chain('\u{a0}'..='\u{24f}').chain('\u{2190}'..='\u{21ff}'));
     map.pick_char('&');
     let fonts = vec![FontConfig::default().family[0].clone()];
     let mut f = charmap::form(&fonts, 0, &map);
@@ -159,16 +141,7 @@ pub fn charmap(s: i32) -> Canvas {
         let p = theme.paint();
         let mut d = Canvas::new((cw * s) as u32, (ch * s) as u32);
         d.fill_rect(d.bounds(), p.cs.button_face);
-        charmap::draw_window(
-            &mut d,
-            &text,
-            &text,
-            &p,
-            &f,
-            &map,
-            true,
-            theme.fonts.size_px,
-        );
+        charmap::draw_window(&mut d, &text, &text, &p, &f, &map, true, theme.fonts.size_px);
         c.blit_canvas((x + label_w) * s, y * s, &d);
     }
     c
@@ -184,10 +157,7 @@ pub fn colordlg(s: i32) -> Canvas {
     custom[1] = Color::rgb(0xE0, 0x60, 0x20);
     let mut wide = ColorDlg::new(BASIC[0], custom);
     wide.expand();
-    wide.pick(Well {
-        grid: Grid::Custom,
-        i: 1,
-    });
+    wide.pick(Well { grid: Grid::Custom, i: 1 });
     let label_w = 90;
     let (nw, ch) = colordlg::CLIENT_NARROW;
     let ww = colordlg::CLIENT_WIDE.0;

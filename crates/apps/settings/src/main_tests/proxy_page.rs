@@ -24,10 +24,7 @@ fn published(a: &mut SettingsApp) -> Vec<proxy::Change> {
 }
 
 fn change(a: &mut SettingsApp, id: &'static str) {
-    a.sheet_event(propsheet::Event::Page(
-        Page::Network.index(),
-        form::Event::Changed(id),
-    ));
+    a.sheet_event(propsheet::Event::Page(Page::Network.index(), form::Event::Changed(id)));
 }
 
 fn type_in(a: &mut SettingsApp, id: &'static str, text: &str) {
@@ -85,10 +82,7 @@ fn apply_writes_the_file_and_the_manager_and_no_proxy_takes_both_back() {
     let sent = published(&mut a);
     assert_eq!(sent.len(), 1);
     assert!(sent[0].set.is_empty());
-    assert_eq!(
-        sent[0].unset,
-        ["http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY"]
-    );
+    assert_eq!(sent[0].unset, ["http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY"]);
 }
 
 #[test]
@@ -181,14 +175,12 @@ fn the_page_shows_the_file_and_greys_the_modes_not_picked() {
     let page = &a.sheet.pages[Page::Network.index()];
     assert_eq!(page.checked(pages::PROXY_AUTO), Some(true));
     assert_eq!(page.edit_text(pages::PROXY_PAC), "http://wpad.lan/wpad.dat");
-    let lit = |a: &SettingsApp, id| match &a.sheet.pages[Page::Network.index()]
-        .item(id)
-        .unwrap()
-        .control
-    {
-        form::Control::Edit { enabled, .. } => *enabled,
-        c => panic!("{id} is an edit, not {c:?}"),
-    };
+    let lit =
+        |a: &SettingsApp, id| match &a.sheet.pages[Page::Network.index()].item(id).unwrap().control
+        {
+            form::Control::Edit { enabled, .. } => *enabled,
+            c => panic!("{id} is an edit, not {c:?}"),
+        };
     assert!(lit(&a, pages::PROXY_PAC));
     assert!(!lit(&a, pages::PROXY_HOSTS[0]));
     pick(&mut a, pages::PROXY_MANUAL);

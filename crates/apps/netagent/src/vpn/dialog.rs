@@ -240,11 +240,7 @@ fn spawn(program: &Program, argv: &[OsString], env: &[(OsString, OsString)]) -> 
 }
 
 /// Its group, stdin and stdout.
-pub(super) type Started = (
-    Group,
-    async_io::Async<ChildStdin>,
-    async_io::Async<ChildStdout>,
-);
+pub(super) type Started = (Group, async_io::Async<ChildStdin>, async_io::Async<ChildStdout>);
 
 pub(super) async fn start(
     program: &Program,
@@ -345,15 +341,9 @@ mod tests {
     #[test]
     fn the_argv_carries_the_request_and_hints_only_for_a_dialog_that_takes_them() {
         let hints = vec!["password".to_owned(), "x-vpn-message:Code".to_owned()];
-        let r = Request {
-            renew: true,
-            ..req(&hints)
-        };
-        let s = |v: Vec<OsString>| {
-            v.into_iter()
-                .map(|a| a.into_string().unwrap())
-                .collect::<Vec<_>>()
-        };
+        let r = Request { renew: true, ..req(&hints) };
+        let s =
+            |v: Vec<OsString>| v.into_iter().map(|a| a.into_string().unwrap()).collect::<Vec<_>>();
         assert_eq!(
             s(argv(&r, true)),
             [
@@ -372,10 +362,7 @@ mod tests {
                 "x-vpn-message:Code"
             ]
         );
-        let quiet = Request {
-            interactive: false,
-            ..req(&hints)
-        };
+        let quiet = Request { interactive: false, ..req(&hints) };
         assert_eq!(s(argv(&quiet, false)).last().unwrap(), "--external-ui-mode");
     }
 
@@ -427,9 +414,7 @@ mod tests {
         stop: impl Future<Output = ()>,
     ) -> Result<Zeroizing<Vec<u8>>, Failed> {
         let script = d.script("auth-dialog", body);
-        let program = crate::vpn::testdir::trusting(&[], d.path())
-            .open(&script)
-            .unwrap();
+        let program = crate::vpn::testdir::trusting(&[], d.path()).open(&script).unwrap();
         let env = env(std::env::vars_os());
         let a = argv(&req(&[]), false);
         zbus::block_on(run(&program, &a, &env, input, stop))
@@ -444,23 +429,13 @@ mod tests {
              echo oops >&2\nreadlink /proc/$$/fd/2 >> {seen}.fd\nenv > {seen}.env",
             seen = seen.display()
         );
-        let out = run_script(
-            &d,
-            &body,
-            b"DATA_KEY=a\nDATA_VAL=b\n\nDONE\n\n",
-            std::future::pending(),
-        )
-        .unwrap();
+        let out =
+            run_script(&d, &body, b"DATA_KEY=a\nDATA_VAL=b\n\nDONE\n\n", std::future::pending())
+                .unwrap();
         let out = std::str::from_utf8(&out).unwrap();
-        assert!(
-            out.starts_with("[VPN Plugin UI]\nVersion=2\nargs -u u-1 -n Office"),
-            "{out}"
-        );
+        assert!(out.starts_with("[VPN Plugin UI]\nVersion=2\nargs -u u-1 -n Office"), "{out}");
         assert!(out.ends_with("--external-ui-mode -i\n"), "{out}");
-        assert_eq!(
-            std::fs::read_to_string(&seen).unwrap(),
-            "DATA_KEY=a\nDATA_VAL=b\n\nDONE\n\n"
-        );
+        assert_eq!(std::fs::read_to_string(&seen).unwrap(), "DATA_KEY=a\nDATA_VAL=b\n\nDONE\n\n");
         let fd2 = std::fs::read_to_string(seen.with_extension("fd")).unwrap();
         assert_eq!(fd2.trim(), "/dev/null", "stderr goes nowhere");
         let envs = std::fs::read_to_string(seen.with_extension("env")).unwrap();
@@ -477,11 +452,7 @@ mod tests {
 
     fn dead(pid: &str) -> bool {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat"));
-        stat.map_or(true, |s| {
-            s.rsplit(')')
-                .next()
-                .is_some_and(|r| r.trim_start().starts_with('Z'))
-        })
+        stat.map_or(true, |s| s.rsplit(')').next().is_some_and(|r| r.trim_start().starts_with('Z')))
     }
 
     fn wait_dead(pid: &str) -> bool {
@@ -567,10 +538,7 @@ mod tests {
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(stdout.contains("OUT Err(Killed(9))"), "{stdout}");
-        let pids = stdout
-            .lines()
-            .find_map(|l| l.strip_prefix("PIDS "))
-            .expect("the dialog's pids");
+        let pids = stdout.lines().find_map(|l| l.strip_prefix("PIDS ")).expect("the dialog's pids");
         for pid in pids.split_whitespace() {
             assert!(wait_dead(pid), "{pid} still runs");
         }

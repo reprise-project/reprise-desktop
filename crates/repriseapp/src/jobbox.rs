@@ -118,12 +118,10 @@ impl JobBox {
         }
         if let Some(wake) = wake.cloned() {
             let later = wake.clone();
-            let spawned = std::thread::Builder::new()
-                .name("jobbox-show".into())
-                .spawn(move || {
-                    std::thread::sleep(SHOW_AFTER);
-                    later.wake();
-                });
+            let spawned = std::thread::Builder::new().name("jobbox-show".into()).spawn(move || {
+                std::thread::sleep(SHOW_AFTER);
+                later.wake();
+            });
             if spawned.is_err() {
                 wake.wake();
             }
@@ -244,10 +242,7 @@ impl JobBox {
         match outcome {
             Outcome::Pause(on) => {
                 meter.set_paused(on);
-                Reply {
-                    tick: true,
-                    ..Reply::redraw()
-                }
+                Reply { tick: true, ..Reply::redraw() }
             }
             Outcome::Cancel => {
                 meter.cancel();
@@ -260,10 +255,7 @@ impl JobBox {
 
     pub fn draw(&mut self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         if let Some(cp) = self.0.as_mut().and_then(|r| r.shown.as_mut()) {
             cp.follow(&p);
             cp.draw(c, &ctx.text, &p, forms.fonts.size_px);

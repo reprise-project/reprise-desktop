@@ -46,15 +46,8 @@ pub const FILE_MIMES: [&str; 3] = [URI_LIST, GNOME_FILES, TEXT_UTF8];
 
 /// The types a target reads files or links from, never text, and the marker that says whether
 /// it moves them: what [`SANDBOXED`] holds to the sandbox rules.
-pub const FILE_TYPES: [&str; 7] = [
-    URI_LIST,
-    BIN_FILES,
-    GNOME_FILES,
-    MOZ_URL,
-    FILE_TRANSFER,
-    STAGED,
-    crate::fileclip::KDE_CUT,
-];
+pub const FILE_TYPES: [&str; 7] =
+    [URI_LIST, BIN_FILES, GNOME_FILES, MOZ_URL, FILE_TRANSFER, STAGED, crate::fileclip::KDE_CUT];
 
 pub fn is_file_type(mime: &str) -> bool {
     FILE_TYPES.contains(&mime)
@@ -186,12 +179,10 @@ pub fn document_root() -> PathBuf {
     if let Some(root) = DOCUMENT_ROOT.with_borrow(Clone::clone) {
         return root;
     }
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            // SAFETY: getuid cannot fail.
-            format!("/run/user/{}", unsafe { libc::getuid() }).into()
-        });
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| {
+        // SAFETY: getuid cannot fail.
+        format!("/run/user/{}", unsafe { libc::getuid() }).into()
+    });
     runtime.join("doc")
 }
 
@@ -305,11 +296,8 @@ pub fn decode(mime: &str, bytes: &[u8]) -> Vec<Dropped> {
         lines
             .chunks(2)
             .filter_map(|pair| {
-                let title = pair
-                    .get(1)
-                    .map(|t| t.trim())
-                    .filter(|t| !t.is_empty())
-                    .map(str::to_string);
+                let title =
+                    pair.get(1).map(|t| t.trim()).filter(|t| !t.is_empty()).map(str::to_string);
                 entry(pair[0].trim(), title)
             })
             .collect()
@@ -327,11 +315,7 @@ pub fn decode(mime: &str, bytes: &[u8]) -> Vec<Dropped> {
 /// `copy`: a target that moves the files does the move itself. The text form leaves out a path that
 /// is not UTF-8 or holds a line break, and is not offered when none is left.
 pub fn encode_files(paths: &[PathBuf], mime: &str) -> Option<Vec<u8>> {
-    let uris = || {
-        paths
-            .iter()
-            .map(|p| format!("file://{}", crate::trash::percent_encode(p)))
-    };
+    let uris = || paths.iter().map(|p| format!("file://{}", crate::trash::percent_encode(p)));
     match mime {
         URI_LIST | BIN_FILES => Some(uris().map(|u| u + "\r\n").collect::<String>().into_bytes()),
         GNOME_FILES => Some(
@@ -342,11 +326,8 @@ pub fn encode_files(paths: &[PathBuf], mime: &str) -> Option<Vec<u8>> {
                 .into_bytes(),
         ),
         TEXT_UTF8 => {
-            let text: Vec<&str> = paths
-                .iter()
-                .filter_map(|p| p.to_str())
-                .filter(|p| !p.contains('\n'))
-                .collect();
+            let text: Vec<&str> =
+                paths.iter().filter_map(|p| p.to_str()).filter(|p| !p.contains('\n')).collect();
             (!text.is_empty()).then(|| text.join("\n").into_bytes())
         }
         _ => None,
@@ -392,10 +373,7 @@ fn entry(uri: &str, title: Option<String>) -> Option<Dropped> {
     if !is_web_url(uri) {
         return None;
     }
-    Some(Dropped::Url {
-        url: uri.to_string(),
-        title,
-    })
+    Some(Dropped::Url { url: uri.to_string(), title })
 }
 
 /// UTF-16LE when it starts with its byte order mark or its second byte is zero (ASCII in UTF-16),
@@ -404,12 +382,8 @@ fn utf16_or_utf8(bytes: &[u8]) -> String {
     let bom = bytes.starts_with(&[0xFF, 0xFE]);
     let text = if bom || (bytes.len() >= 2 && bytes[1] == 0 && bytes[0] != 0) {
         let body = if bom { &bytes[2..] } else { bytes };
-        let units: Vec<u16> = body
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_le_bytes(*c))
-            .collect();
+        let units: Vec<u16> =
+            body.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         String::from_utf16_lossy(&units)
     } else {
         String::from_utf8_lossy(bytes).into_owned()
@@ -431,11 +405,7 @@ pub fn link_name(url: &str, title: Option<&str>) -> String {
         .or_else(host)
         .unwrap_or_else(|| "Link".into());
     let clean = clean_name(&raw);
-    if clean.is_empty() {
-        "Link".into()
-    } else {
-        clean
-    }
+    if clean.is_empty() { "Link".into() } else { clean }
 }
 
 /// `raw`, a name from another program, without slashes, control and unseen characters, and dots,
@@ -470,15 +440,10 @@ mod tests {
     #[test]
     fn a_document_portal_path_names_a_file_in_one_document() {
         let root = document_root();
-        assert!(
-            portal_exported(&root.join("abc/dir/x.png")),
-            "a file in a folder"
-        );
+        assert!(portal_exported(&root.join("abc/dir/x.png")), "a file in a folder");
         assert!(!portal_exported(&root), "the root");
         assert!(!portal_exported(&root.join("abc")), "a document itself");
-        assert!(!portal_exported(
-            &root.join("by-app/org.example.App/abc/x.png")
-        ));
+        assert!(!portal_exported(&root.join("by-app/org.example.App/abc/x.png")));
         assert!(!portal_exported(&root.join("by-app")));
     }
 
@@ -508,21 +473,12 @@ mod tests {
             !all_lent(&root, app, &[doc.clone(), file("/home/u/.ssh/id_ed25519")]),
             "one path outside the document portal"
         );
-        let link = Dropped::Url {
-            url: "https://example.com".into(),
-            title: None,
-        };
+        let link = Dropped::Url { url: "https://example.com".into(), title: None };
         assert!(!all_lent(&root, app, &[doc.clone(), link]), "a link");
         let other = Dropped::File(root.join("def/y.png"));
-        assert!(
-            !all_lent(&root, app, &[doc.clone(), other]),
-            "a document lent to another app"
-        );
+        assert!(!all_lent(&root, app, &[doc.clone(), other]), "a document lent to another app");
         assert!(!all_lent(&root, None, std::slice::from_ref(&doc)), "no app");
-        assert!(
-            !all_lent(&root, Some("../abc"), &[doc]),
-            "an app id the portal could not name"
-        );
+        assert!(!all_lent(&root, Some("../abc"), &[doc]), "an app id the portal could not name");
     }
 
     #[test]
@@ -531,20 +487,14 @@ mod tests {
         let root = lending_root(t.path());
         let app = Some(APP);
         assert!(lent_unlinked(&root, app, &root.join("abc/x.png")));
-        assert!(
-            !lent_unlinked(&root, app, &root.join("abc")),
-            "a document itself"
-        );
+        assert!(!lent_unlinked(&root, app, &root.join("abc")), "a document itself");
         assert!(
             !lent_unlinked(&root, app, &root.join("by-app").join(APP).join("abc/x.png")),
             "a path through by-app"
         );
         let snap = root.join("by-app/snap.chat/abc");
         std::fs::create_dir_all(snap).unwrap();
-        assert!(
-            lent_unlinked(&root, Some("snap.chat"), &root.join("abc/x.png")),
-            "a snap"
-        );
+        assert!(lent_unlinked(&root, Some("snap.chat"), &root.join("abc/x.png")), "a snap");
     }
 
     #[test]
@@ -564,11 +514,7 @@ mod tests {
         mark_sandboxed(&mut offered, &Mark::Sandboxed(Some("a/../b".into())));
         assert_eq!(offered, ms(&[URI_LIST, SANDBOXED]), "an id no portal names");
         assert_eq!(Mark::of(&offered), Mark::Sandboxed(None));
-        assert_eq!(
-            Mark::of(&ms(&[&forged])),
-            Mark::Host,
-            "an app type without the sandbox mark"
-        );
+        assert_eq!(Mark::of(&ms(&[&forged])), Mark::Host, "an app type without the sandbox mark");
     }
 
     /// A document root holding `abc/dir/` with a file, a folder link and a file link that point
@@ -593,10 +539,7 @@ mod tests {
         let root = linked_root(t.path());
         let dir = root.join("abc/dir");
         assert!(exported_unlinked(&root, &dir.join("mine.txt")), "a file");
-        assert!(
-            !exported_unlinked(&root, &dir.join("link/key")),
-            "a file through a linked folder"
-        );
+        assert!(!exported_unlinked(&root, &dir.join("link/key")), "a file through a linked folder");
         assert!(!exported_unlinked(&root, &dir.join("key")), "a link itself");
         assert!(!exported_unlinked(&root, &dir.join("gone.txt")), "no file");
         assert!(
@@ -631,18 +574,12 @@ mod tests {
         let paths = [PathBuf::from("/d/my notes.txt"), PathBuf::from("/d/a%b")];
         let list = encode_files(&paths, URI_LIST).unwrap();
         assert_eq!(list, b"file:///d/my%20notes.txt\r\nfile:///d/a%25b\r\n");
-        assert_eq!(
-            decode(URI_LIST, &list),
-            [file("/d/my notes.txt"), file("/d/a%b")]
-        );
+        assert_eq!(decode(URI_LIST, &list), [file("/d/my notes.txt"), file("/d/a%b")]);
         assert_eq!(
             encode_files(&paths, GNOME_FILES).unwrap(),
             b"copy\nfile:///d/my%20notes.txt\nfile:///d/a%25b"
         );
-        assert_eq!(
-            encode_files(&paths, TEXT_UTF8).unwrap(),
-            b"/d/my notes.txt\n/d/a%b"
-        );
+        assert_eq!(encode_files(&paths, TEXT_UTF8).unwrap(), b"/d/my notes.txt\n/d/a%b");
         let odd = [PathBuf::from("/d/two\nlines"), PathBuf::from("/d/ok")];
         assert_eq!(encode_files(&odd, TEXT_UTF8).unwrap(), b"/d/ok");
         assert_eq!(encode_files(&odd[..1], TEXT_UTF8), None);
@@ -651,16 +588,10 @@ mod tests {
 
     #[test]
     fn a_link_is_read_before_a_uri_list_and_plain_text_is_refused() {
-        assert_eq!(
-            pick_mime(&["text/plain", URI_LIST, MOZ_URL, HTML]),
-            Some(MOZ_URL)
-        );
+        assert_eq!(pick_mime(&["text/plain", URI_LIST, MOZ_URL, HTML]), Some(MOZ_URL));
         assert_eq!(pick_mime(&["text/plain", MOZ_URL]), Some(MOZ_URL));
         assert_eq!(pick_mime(&["text/plain", URI_LIST]), Some(URI_LIST));
-        assert_eq!(
-            pick_mime(&["text/plain;charset=utf-8", "UTF8_STRING"]),
-            None
-        );
+        assert_eq!(pick_mime(&["text/plain;charset=utf-8", "UTF8_STRING"]), None);
         assert!(is_link_mime(MOZ_URL) && !is_link_mime(URI_LIST));
     }
 
@@ -676,10 +607,7 @@ mod tests {
 
     #[test]
     fn a_uri_list_with_a_moz_url_but_no_markup_is_a_file_drag() {
-        assert_eq!(
-            pick_mime(&[URI_LIST, MOZ_URL, "text/plain"]),
-            Some(URI_LIST)
-        );
+        assert_eq!(pick_mime(&[URI_LIST, MOZ_URL, "text/plain"]), Some(URI_LIST));
         assert_eq!(
             pick_mime(&[MOZ_URL, "text/x-moz-url-data", URI_LIST, HTML, "text/plain"]),
             Some(MOZ_URL)
@@ -688,15 +616,9 @@ mod tests {
 
     #[test]
     fn a_sandboxed_programs_files_are_read_through_the_portal() {
-        assert_eq!(
-            pick_mime(&[URI_LIST, FILE_TRANSFER, "text/plain"]),
-            Some(FILE_TRANSFER)
-        );
+        assert_eq!(pick_mime(&[URI_LIST, FILE_TRANSFER, "text/plain"]), Some(FILE_TRANSFER));
         assert_eq!(pick_mime(&[FILE_TRANSFER, MOZ_URL]), Some(MOZ_URL));
-        assert_eq!(
-            pick_mime(&[FILE_TRANSFER, URI_LIST, HOST_FILES]),
-            Some(URI_LIST)
-        );
+        assert_eq!(pick_mime(&[FILE_TRANSFER, URI_LIST, HOST_FILES]), Some(URI_LIST));
         assert!(through_portal(&[FILE_TRANSFER]));
         assert!(!through_portal(&[FILE_TRANSFER, HOST_FILES]));
         assert!(!through_portal(&[URI_LIST, HOST_FILES]));
@@ -714,28 +636,18 @@ mod tests {
             [
                 file("/home/u/a b.txt"),
                 file("/tmp/x"),
-                Dropped::Url {
-                    url: "https://example.org/page".into(),
-                    title: None
-                },
+                Dropped::Url { url: "https://example.org/page".into(), title: None },
             ]
         );
         assert_eq!(
             decode(URI_LIST, b"file:///t/%FF.txt\n"),
-            [Dropped::File(PathBuf::from(OsStr::from_bytes(
-                b"/t/\xFF.txt"
-            )))]
+            [Dropped::File(PathBuf::from(OsStr::from_bytes(b"/t/\xFF.txt")))]
         );
     }
 
     #[test]
     fn a_file_uri_takes_any_case_and_one_slash_and_names_another_computers_share() {
-        for uri in [
-            "file:///a%20b",
-            "FILE:///a%20b",
-            "file:/a%20b",
-            "File://LocalHost/a%20b",
-        ] {
+        for uri in ["file:///a%20b", "FILE:///a%20b", "file:/a%20b", "File://LocalHost/a%20b"] {
             assert_eq!(file_uri_path(uri), Some("/a b".into()), "{uri}");
             assert_eq!(file_uri_share(uri), None, "{uri}");
         }
@@ -766,13 +678,7 @@ mod tests {
         assert_eq!(decode(MOZ_URL, text.as_bytes()), want);
         assert_eq!(
             decode(MOZ_URL, b"file:///tmp/a\na\nhttp://x.test/\n\n"),
-            [
-                file("/tmp/a"),
-                Dropped::Url {
-                    url: "http://x.test/".into(),
-                    title: None
-                }
-            ]
+            [file("/tmp/a"), Dropped::Url { url: "http://x.test/".into(), title: None }]
         );
     }
 
@@ -785,10 +691,7 @@ mod tests {
 
     #[test]
     fn a_link_is_named_after_its_title_else_its_host() {
-        assert_eq!(
-            link_name("https://example.org/a", Some("Example Domain")),
-            "Example Domain"
-        );
+        assert_eq!(link_name("https://example.org/a", Some("Example Domain")), "Example Domain");
         assert_eq!(
             link_name("https://user@www.example.org:8080/a?q#f", None),
             "www.example.org:8080"
@@ -808,12 +711,7 @@ mod tests {
     fn only_a_web_url_makes_a_link() {
         assert!(is_web_url("https://a.test/x?y#z"));
         assert!(is_web_url("FTP://a.test/"));
-        for bad in [
-            "file:///etc/passwd",
-            "javascript:alert(1)",
-            "https://a.test/\nX=y",
-            "nope",
-        ] {
+        for bad in ["file:///etc/passwd", "javascript:alert(1)", "https://a.test/\nX=y", "nope"] {
             assert!(!is_web_url(bad), "{bad}");
         }
     }

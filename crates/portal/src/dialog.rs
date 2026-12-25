@@ -70,9 +70,7 @@ fn run_cmd(
     cancel: &AtomicBool,
 ) -> Option<String> {
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut child = spawn_tied(cmd)
-        .map_err(|e| log::warn!("dialog {args:?}: {e}"))
-        .ok()?;
+    let mut child = spawn_tied(cmd).map_err(|e| log::warn!("dialog {args:?}: {e}")).ok()?;
     let told = (LINK.get().zip(asks)).and_then(|(l, asks)| l.describe_prompt(child.id(), asks));
     let mut stdin = child.stdin.take();
     if let Some(s) = stdin.as_mut() {
@@ -135,9 +133,7 @@ pub fn docs(r: impl BufRead) -> impl Iterator<Item = String> {
 
 /// A caller's text for a one-line place: control characters become spaces.
 pub fn one_line(s: &str) -> String {
-    s.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
+    s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
 }
 
 /// A GTK mnemonic label as a form label: `&` is doubled, `_x` makes x the
@@ -208,10 +204,7 @@ fn typed(c: char) -> bool {
 /// The xdg-foreign handle after `wayland:` in `parent_window`; anything else
 /// gives None and the dialog opens ownerless.
 fn parent_handle(parent_window: &str) -> Option<String> {
-    parent_window
-        .strip_prefix("wayland:")
-        .filter(|h| !h.is_empty())
-        .map(str::to_string)
+    parent_window.strip_prefix("wayland:").filter(|h| !h.is_empty()).map(str::to_string)
 }
 
 /// The X11 window id in `parent_window`'s `x11:<hex id>`.
@@ -240,15 +233,9 @@ impl Parent {
         handle: &str,
         parent_window: &str,
     ) -> Parent {
-        let ownerless = || Parent {
-            handle: None,
-            _export: None,
-        };
+        let ownerless = || Parent { handle: None, _export: None };
         let Some(xid) = x11_window(parent_window) else {
-            return Parent {
-                handle: parent_handle(parent_window),
-                _export: None,
-            };
+            return Parent { handle: parent_handle(parent_window), _export: None };
         };
         let Some(pid) = frontend.requester_pid(handle).await else {
             return ownerless();
@@ -261,10 +248,7 @@ impl Parent {
             None
         };
         match futures_lite::future::or(export.answer(), timeout).await {
-            Some(h) => Parent {
-                handle: Some(h),
-                _export: Some(export),
-            },
+            Some(h) => Parent { handle: Some(h), _export: Some(export) },
             None => ownerless(),
         }
     }
@@ -280,18 +264,14 @@ pub fn run_toml<T: serde::Serialize>(
     asks: Option<Asks>,
     cancel: &AtomicBool,
 ) -> Option<String> {
-    let text = toml::to_string(input)
-        .map_err(|e| log::warn!("dialog {args:?} input: {e}"))
-        .ok()?;
+    let text = toml::to_string(input).map_err(|e| log::warn!("dialog {args:?} input: {e}")).ok()?;
     run_cmd(own_exe(), args, &text, None, asks, cancel)
 }
 
 pub fn read_input<T: serde::de::DeserializeOwned>() -> Option<T> {
     let mut text = String::new();
     std::io::Read::read_to_string(&mut std::io::stdin(), &mut text).ok()?;
-    toml::from_str(&text)
-        .map_err(|e| log::warn!("dialog input: {e}"))
-        .ok()
+    toml::from_str(&text).map_err(|e| log::warn!("dialog input: {e}")).ok()
 }
 
 /// Spawn `cmd` with SIGTERM as its parent-death signal, so a dialog left by a
@@ -344,11 +324,7 @@ fn icon_theme() -> IconTheme {
 /// Whether [`icons`] would find a name; the theme is read at the first one asked for. Blocking.
 pub fn has_icon() -> impl FnMut(&str) -> bool {
     let mut theme = None;
-    move |name| {
-        (theme.get_or_insert_with(icon_theme))
-            .lookup(name, ICON_PX, 1)
-            .is_some()
-    }
+    move |name| (theme.get_or_insert_with(icon_theme)).lookup(name, ICON_PX, 1).is_some()
 }
 
 /// The two lines beside the header icon in a client `w` wide: `prompt` on
@@ -390,11 +366,7 @@ pub fn buttons(
         Item::new(
             id,
             Rect::new(x, y, BUTTON_W, BUTTON_H),
-            Control::Button {
-                label: label.into(),
-                enabled: true,
-                default,
-            },
+            Control::Button { label: label.into(), enabled: true, default },
         )
     };
     [
@@ -431,10 +403,7 @@ pub struct Job {
 
 impl Job {
     pub fn new(run: impl FnOnce() -> Landed + Send + 'static) -> Job {
-        Job {
-            run: Some(Box::new(run)),
-            landed: Arc::default(),
-        }
+        Job { run: Some(Box::new(run)), landed: Arc::default() }
     }
 }
 
@@ -514,11 +483,7 @@ impl Prompt {
     /// Ends the prompt after an accept or an [`Other`], once `on_token` has its token.
     fn leave(&self) -> Reply {
         let waits = self.on_token.is_some();
-        Reply {
-            handoffs: waits.into(),
-            quit: !waits,
-            ..Default::default()
-        }
+        Reply { handoffs: waits.into(), quit: !waits, ..Default::default() }
     }
 
     fn cancelled(&mut self, how: Refusal) -> Reply {
@@ -526,10 +491,7 @@ impl Prompt {
             return Reply::none();
         }
         (self.on_cancel)(&self.form, how);
-        Reply {
-            quit: true,
-            ..Default::default()
-        }
+        Reply { quit: true, ..Default::default() }
     }
 }
 
@@ -551,13 +513,11 @@ impl App for Prompt {
             && let Some(run) = job.run.take()
         {
             let landed = job.landed.clone();
-            let spawned = std::thread::Builder::new()
-                .name("prompt-job".into())
-                .spawn(move || {
-                    let done = run();
-                    *landed.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
-                    waker.wake();
-                });
+            let spawned = std::thread::Builder::new().name("prompt-job".into()).spawn(move || {
+                let done = run();
+                *landed.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
+                waker.wake();
+            });
             if let Err(e) = spawned {
                 log::warn!("prompt: no thread for its job: {e}");
             }
@@ -572,10 +532,7 @@ impl App for Prompt {
                 if let Some(on_token) = &mut self.on_token {
                     on_token(handoff.token);
                 }
-                Reply {
-                    quit: true,
-                    ..Default::default()
-                }
+                Reply { quit: true, ..Default::default() }
             }
             Event::Wake => {
                 let landed = (self.job.as_ref())
@@ -595,11 +552,7 @@ impl App for Prompt {
                 if let Some(fit) = &mut self.fit {
                     formscroll::refit(fit, &mut self.form, ctx);
                 }
-                Reply {
-                    size: Some(forms.text.size(self.size)),
-                    redraw: true,
-                    ..Default::default()
-                }
+                Reply { size: Some(forms.text.size(self.size)), redraw: true, ..Default::default() }
             }
             ev => {
                 let bars =
@@ -627,17 +580,7 @@ impl App for Prompt {
         let forms = ctx.forms();
         let px = forms.fonts.size_px;
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        form::draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
-            &self.form,
-            true,
-            px,
-        );
+        form::draw(c, &ctx.text, &Paint { s: 1, ..forms.paint() }, &self.form, true, px);
         let (left, top) = self.fit.as_ref().map_or((0, 0), FormScroll::offset);
         if let Some(ic) = self.icon.as_ref() {
             let u = forms.text;
@@ -649,14 +592,7 @@ impl App for Prompt {
             c.blit_over_clipped(x, y, ic, clip);
         }
         if let Some(fit) = &self.fit {
-            fit.draw(
-                c,
-                &Paint {
-                    s: 1,
-                    ..forms.paint()
-                },
-                &self.form,
-            );
+            fit.draw(c, &Paint { s: 1, ..forms.paint() }, &self.form);
         }
     }
 }
@@ -760,11 +696,7 @@ mod tests {
         let reply = p.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         let want = ctx.forms().text.size(size);
         assert_ne!(want, size);
-        assert_eq!(
-            reply.size,
-            Some(want),
-            "the fixed window asks for its 175% size"
-        );
+        assert_eq!(reply.size, Some(want), "the fixed window asks for its 175% size");
         let reply = p.event(repriseapp::MAIN, Event::Resized, &mut test_ctx(100));
         assert_eq!(reply.size, Some(size), "and its own size back at 100%");
     }
@@ -822,10 +754,7 @@ mod tests {
     #[test]
     fn each_button_of_a_row_gets_an_access_key_of_its_own() {
         for (labels, keyed) in [
-            (
-                ["Grant Access", "Deny Access"],
-                ["&Grant Access", "&Deny Access"],
-            ),
+            (["Grant Access", "Deny Access"], ["&Grant Access", "&Deny Access"]),
             (["Allow", "Don't allow"], ["&Allow", "&Don't allow"]),
             (["Allow", "&Abort"], ["A&llow", "&Abort"]),
             (["&Allow", "&Abort"], ["&Allow", "A&bort"]),
@@ -852,11 +781,7 @@ mod tests {
     #[test]
     fn a_wayland_parent_gives_a_handle_and_an_x11_parent_its_window() {
         assert_eq!(parent_handle("wayland:abc"), Some("abc".to_string()));
-        assert_eq!(
-            parent_handle("x11:1f"),
-            None,
-            "an X11 window needs an export"
-        );
+        assert_eq!(parent_handle("x11:1f"), None, "an X11 window needs an export");
         assert_eq!(parent_handle("wayland:"), None);
         assert_eq!(parent_handle(""), None);
         assert_eq!(x11_window("x11:1f"), Some(0x1f));
@@ -889,10 +814,7 @@ mod tests {
         assert_eq!(ok.rect, Rect::new(224, 97, 75, 23), "accept button");
         assert_eq!(cancel.rect, Rect::new(305, 97, 75, 23), "cancel button");
         assert!(matches!(ok.control, Control::Button { default: false, .. }));
-        assert!(matches!(
-            cancel.control,
-            Control::Button { default: true, .. }
-        ));
+        assert!(matches!(cancel.control, Control::Button { default: true, .. }));
     }
 
     #[test]
@@ -912,14 +834,7 @@ mod tests {
     fn docs_split_on_nul_and_skip_empty_ones() {
         let raw: &[u8] = b"a = 1\n\0\0b = 2\n\0tail";
         let got: Vec<String> = docs(raw).collect();
-        assert_eq!(
-            got,
-            vec![
-                "a = 1\n".to_string(),
-                "b = 2\n".to_string(),
-                "tail".to_string()
-            ]
-        );
+        assert_eq!(got, vec!["a = 1\n".to_string(), "b = 2\n".to_string(), "tail".to_string()]);
     }
 
     #[test]
@@ -934,15 +849,9 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         tx.send("second".to_string()).unwrap();
         drop(tx);
-        let out = run_cmd(
-            Command::new("cat"),
-            &[],
-            "first",
-            Some(rx),
-            None,
-            &AtomicBool::new(false),
-        )
-        .unwrap();
+        let out =
+            run_cmd(Command::new("cat"), &[], "first", Some(rx), None, &AtomicBool::new(false))
+                .unwrap();
         assert_eq!(out, "first\0second\0");
     }
 

@@ -71,9 +71,7 @@ impl AppRows {
     /// Its Control Panel row id; None for a program.
     pub fn page(&self, row: usize) -> Option<&str> {
         let &i = self.rows.get(row)?;
-        self.pages
-            .get(i.checked_sub(self.programs)?)
-            .map(String::as_str)
+        self.pages.get(i.checked_sub(self.programs)?).map(String::as_str)
     }
 
     /// With the name each row shows.
@@ -230,40 +228,15 @@ pub enum MenuPick {
     App(AppEntry),
     Document(PathBuf),
     ClearRecent,
-    Window {
-        window: WindowId,
-        row: WindowMenuRow,
-    },
+    Window { window: WindowId, row: WindowMenuRow },
     Taskbar(TaskbarCommand),
-    Quick {
-        file: String,
-        command: QuickCommand,
-    },
-    Desktop {
-        command: DesktopCommand,
-        target: Option<IconId>,
-    },
-    File {
-        command: DesktopCommand,
-        path: PathBuf,
-        facts: crate::desktop::FileFacts,
-    },
-    WindowList {
-        windows: Vec<WindowId>,
-        row: WindowListRow,
-    },
-    Jump {
-        row: JumpRow,
-        target: JumpTarget,
-    },
-    NotifyAction {
-        id: u32,
-        key: String,
-    },
-    NotifyProgram {
-        key: String,
-        row: crate::notifycenter::ProgramRow,
-    },
+    Quick { file: String, command: QuickCommand },
+    Desktop { command: DesktopCommand, target: Option<IconId> },
+    File { command: DesktopCommand, path: PathBuf, facts: crate::desktop::FileFacts },
+    WindowList { windows: Vec<WindowId>, row: WindowListRow },
+    Jump { row: JumpRow, target: JumpTarget },
+    NotifyAction { id: u32, key: String },
+    NotifyProgram { key: String, row: crate::notifycenter::ProgramRow },
     Layout(crate::kblayout::Row),
     NightLight(crate::nightlight::Row),
     Sharing(crate::capture::Sharer),
@@ -273,24 +246,16 @@ pub enum MenuPick {
     RestartInto(crate::restartinto::BootTarget),
     Dnd(crate::notifydnd::Row),
     StartPanel(StartRow),
-    TaskOverflow {
-        bar: TreeId,
-        key: TaskKey<WindowId>,
-    },
+    TaskOverflow { bar: TreeId, key: TaskKey<WindowId> },
     QuickOverflow(String),
-    Edit {
-        editor: crate::caret::Editor,
-        command: reprisekit::controls::editmenu::Command,
-    },
+    Edit { editor: crate::caret::Editor, command: reprisekit::controls::editmenu::Command },
 }
 
 impl MenuKind {
     /// The width of `usable`, or a recent files menu's room beside what it opened from.
     pub(crate) fn widest(&self, usable: Rect) -> i32 {
         match self {
-            MenuKind::Documents {
-                widest: Some(w), ..
-            } => (*w).min(usable.width),
+            MenuKind::Documents { widest: Some(w), .. } => (*w).min(usable.width),
             _ => usable.width,
         }
     }
@@ -298,146 +263,94 @@ impl MenuKind {
     pub fn pick(&self, idx: usize) -> MenuPick {
         match self {
             MenuKind::Entries(entries) => match entries.get(idx) {
-                Some(MenuEntry::Item {
-                    target: MenuTarget::Action(a),
-                    ..
-                }) => MenuPick::Run(a.clone()),
+                Some(MenuEntry::Item { target: MenuTarget::Action(a), .. }) => {
+                    MenuPick::Run(a.clone())
+                }
                 _ => MenuPick::Nothing,
             },
             MenuKind::Groups { .. } | MenuKind::Tray { .. } => MenuPick::Nothing,
-            MenuKind::Programs(apps) => apps
-                .get(idx)
-                .cloned()
-                .map_or(MenuPick::Nothing, MenuPick::App),
+            MenuKind::Programs(apps) => {
+                apps.get(idx).cloned().map_or(MenuPick::Nothing, MenuPick::App)
+            }
             MenuKind::Documents { paths, clears, .. } if *clears && idx + 1 == paths.len() => {
                 MenuPick::ClearRecent
             }
-            MenuKind::Documents { paths, .. } => paths
-                .get(idx)
-                .cloned()
-                .flatten()
-                .map_or(MenuPick::Nothing, MenuPick::Document),
+            MenuKind::Documents { paths, .. } => {
+                paths.get(idx).cloned().flatten().map_or(MenuPick::Nothing, MenuPick::Document)
+            }
             MenuKind::Window { window, rows } => match rows.get(idx).copied().flatten() {
-                Some(row) => MenuPick::Window {
-                    window: *window,
-                    row,
-                },
+                Some(row) => MenuPick::Window { window: *window, row },
                 None => MenuPick::Nothing,
             },
-            MenuKind::Taskbar { commands } => commands
-                .get(idx)
-                .copied()
-                .flatten()
-                .map_or(MenuPick::Nothing, MenuPick::Taskbar),
+            MenuKind::Taskbar { commands } => {
+                commands.get(idx).copied().flatten().map_or(MenuPick::Nothing, MenuPick::Taskbar)
+            }
             MenuKind::Quick { file, commands } => match commands.get(idx).copied().flatten() {
-                Some(command) => MenuPick::Quick {
-                    file: file.clone(),
-                    command,
-                },
+                Some(command) => MenuPick::Quick { file: file.clone(), command },
                 None => MenuPick::Nothing,
             },
             MenuKind::Desktop { commands, target } => match commands.get(idx).cloned().flatten() {
-                Some(command) => MenuPick::Desktop {
-                    command,
-                    target: target.clone(),
-                },
+                Some(command) => MenuPick::Desktop { command, target: target.clone() },
                 None => MenuPick::Nothing,
             },
-            MenuKind::File {
-                commands,
-                path,
-                facts,
-            } => match commands.get(idx).cloned().flatten() {
-                Some(command) => MenuPick::File {
-                    command,
-                    path: path.clone(),
-                    facts: (**facts).clone(),
-                },
-                None => MenuPick::Nothing,
-            },
+            MenuKind::File { commands, path, facts } => {
+                match commands.get(idx).cloned().flatten() {
+                    Some(command) => {
+                        MenuPick::File { command, path: path.clone(), facts: (**facts).clone() }
+                    }
+                    None => MenuPick::Nothing,
+                }
+            }
             MenuKind::WindowList { windows, rows, .. } => match rows.get(idx).copied().flatten() {
-                Some(row) => MenuPick::WindowList {
-                    windows: windows.clone(),
-                    row,
-                },
+                Some(row) => MenuPick::WindowList { windows: windows.clone(), row },
                 None => MenuPick::Nothing,
             },
             MenuKind::JumpList { rows, target, .. } => match rows.get(idx).cloned().flatten() {
-                Some(row) => MenuPick::Jump {
-                    row,
-                    target: (**target).clone(),
-                },
+                Some(row) => MenuPick::Jump { row, target: (**target).clone() },
                 None => MenuPick::Nothing,
             },
             MenuKind::NotifyActions { id, keys } => match keys.get(idx) {
-                Some(key) => MenuPick::NotifyAction {
-                    id: *id,
-                    key: key.clone(),
-                },
+                Some(key) => MenuPick::NotifyAction { id: *id, key: key.clone() },
                 None => MenuPick::Nothing,
             },
             MenuKind::NotifyProgram(key) => match crate::notifycenter::program_row(idx) {
-                Some(row) => MenuPick::NotifyProgram {
-                    key: key.clone(),
-                    row,
-                },
+                Some(row) => MenuPick::NotifyProgram { key: key.clone(), row },
                 None => MenuPick::Nothing,
             },
-            MenuKind::Layouts(rows) => rows
-                .get(idx)
-                .copied()
-                .flatten()
-                .map_or(MenuPick::Nothing, MenuPick::Layout),
-            MenuKind::NightLight(rows) => rows
-                .get(idx)
-                .copied()
-                .flatten()
-                .map_or(MenuPick::Nothing, MenuPick::NightLight),
-            MenuKind::Sharing(shares) => shares
-                .get(idx)
-                .map_or(MenuPick::Nothing, |s| MenuPick::Sharing(s.sharer.clone())),
-            MenuKind::GreeterPower(rows) => rows
-                .get(idx)
-                .copied()
-                .map_or(MenuPick::Nothing, MenuPick::GreeterPower),
-            MenuKind::LockPower(rows) => rows
-                .get(idx)
-                .copied()
-                .map_or(MenuPick::Nothing, MenuPick::LockPower),
-            MenuKind::SecurityPower(rows) => rows
-                .get(idx)
-                .copied()
-                .map_or(MenuPick::Nothing, MenuPick::SecurityPower),
+            MenuKind::Layouts(rows) => {
+                rows.get(idx).copied().flatten().map_or(MenuPick::Nothing, MenuPick::Layout)
+            }
+            MenuKind::NightLight(rows) => {
+                rows.get(idx).copied().flatten().map_or(MenuPick::Nothing, MenuPick::NightLight)
+            }
+            MenuKind::Sharing(shares) => {
+                shares.get(idx).map_or(MenuPick::Nothing, |s| MenuPick::Sharing(s.sharer.clone()))
+            }
+            MenuKind::GreeterPower(rows) => {
+                rows.get(idx).copied().map_or(MenuPick::Nothing, MenuPick::GreeterPower)
+            }
+            MenuKind::LockPower(rows) => {
+                rows.get(idx).copied().map_or(MenuPick::Nothing, MenuPick::LockPower)
+            }
+            MenuKind::SecurityPower(rows) => {
+                rows.get(idx).copied().map_or(MenuPick::Nothing, MenuPick::SecurityPower)
+            }
             MenuKind::RestartInto(targets) => crate::restartinto::target_at(targets, idx)
                 .map_or(MenuPick::Nothing, MenuPick::RestartInto),
-            MenuKind::Dnd(rows) => rows
-                .get(idx)
-                .copied()
-                .flatten()
-                .map_or(MenuPick::Nothing, MenuPick::Dnd),
-            MenuKind::StartPanel { rows } => rows
-                .get(idx)
-                .cloned()
-                .flatten()
-                .map_or(MenuPick::Nothing, MenuPick::StartPanel),
-            MenuKind::TaskOverflow { bar, keys } => {
-                keys.get(idx)
-                    .map_or(MenuPick::Nothing, |&key| MenuPick::TaskOverflow {
-                        bar: *bar,
-                        key,
-                    })
+            MenuKind::Dnd(rows) => {
+                rows.get(idx).copied().flatten().map_or(MenuPick::Nothing, MenuPick::Dnd)
             }
-            MenuKind::QuickOverflow { files, .. } => files
+            MenuKind::StartPanel { rows } => {
+                rows.get(idx).cloned().flatten().map_or(MenuPick::Nothing, MenuPick::StartPanel)
+            }
+            MenuKind::TaskOverflow { bar, keys } => keys
                 .get(idx)
-                .cloned()
-                .map_or(MenuPick::Nothing, MenuPick::QuickOverflow),
-            MenuKind::Edit { editor } => reprisekit::controls::editmenu::command(&[idx]).map_or(
-                MenuPick::Nothing,
-                |command| MenuPick::Edit {
-                    editor: *editor,
-                    command,
-                },
-            ),
+                .map_or(MenuPick::Nothing, |&key| MenuPick::TaskOverflow { bar: *bar, key }),
+            MenuKind::QuickOverflow { files, .. } => {
+                files.get(idx).cloned().map_or(MenuPick::Nothing, MenuPick::QuickOverflow)
+            }
+            MenuKind::Edit { editor } => reprisekit::controls::editmenu::command(&[idx])
+                .map_or(MenuPick::Nothing, |command| MenuPick::Edit { editor: *editor, command }),
         }
     }
 
@@ -558,17 +471,9 @@ impl Menu {
     ) -> bool {
         match (&mut self.kind, kind) {
             (
+                MenuKind::Documents { paths, tips, clears, .. },
                 MenuKind::Documents {
-                    paths,
-                    tips,
-                    clears,
-                    ..
-                },
-                MenuKind::Documents {
-                    paths: new_paths,
-                    tips: new_tips,
-                    clears: new_clears,
-                    ..
+                    paths: new_paths, tips: new_tips, clears: new_clears, ..
                 },
             ) => {
                 let keys = |paths: &[Option<PathBuf>],
@@ -616,9 +521,7 @@ impl Menu {
                         MenuItem::Heading(t) => Some(t.clone()),
                         _ => None,
                     };
-                    (rows.iter().zip(items))
-                        .map(|(r, it)| (r.clone(), heading(it)))
-                        .collect()
+                    (rows.iter().zip(items)).map(|(r, it)| (r.clone(), heading(it))).collect()
                 };
                 let (old, new) = (keys(rows, &self.items), keys(&new_rows, &items));
                 if old == new {
@@ -733,12 +636,7 @@ fn start_submenu_shadow_floor(dock: StartMenuDock, p: &BarPlacement, menu_top: i
 }
 
 fn list_anchor(layout: &reprisekit::taskbar::TaskbarLayout, i: usize) -> Rect {
-    layout
-        .tasks
-        .get(i)
-        .copied()
-        .or(layout.more)
-        .unwrap_or_default()
+    layout.tasks.get(i).copied().or(layout.more).unwrap_or_default()
 }
 
 /// Kept so an icon theme change can look the icon up again.

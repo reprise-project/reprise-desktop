@@ -46,11 +46,7 @@ impl HoverFade {
             return target;
         }
         let step = now.saturating_duration_since(since).as_secs_f32() * 1000.0 / self.ms as f32;
-        if self.lit {
-            (self.from + step).min(1.0)
-        } else {
-            (self.from - step).max(0.0)
-        }
+        if self.lit { (self.from + step).min(1.0) } else { (self.from - step).max(0.0) }
     }
 }
 
@@ -93,21 +89,11 @@ pub struct Slide {
 
 impl Slide {
     pub fn new(from: i32, to: i32, now: Instant, ms: u32, ease: Ease) -> Slide {
-        Slide {
-            from,
-            to,
-            since: Some(now),
-            ms,
-            ease,
-        }
+        Slide { from, to, since: Some(now), ms, ease }
     }
 
     pub fn at(x: i32) -> Slide {
-        Slide {
-            from: x,
-            to: x,
-            ..Slide::default()
-        }
+        Slide { from: x, to: x, ..Slide::default() }
     }
 
     pub fn x(&self, now: Instant) -> i32 {
@@ -150,21 +136,11 @@ pub struct Tween {
 
 impl Tween {
     pub fn new(from: f64, to: f64, now: Instant, ms: u32, ease: Ease) -> Tween {
-        Tween {
-            from,
-            to,
-            since: Some(now),
-            ms,
-            ease,
-        }
+        Tween { from, to, since: Some(now), ms, ease }
     }
 
     pub fn at(v: f64) -> Tween {
-        Tween {
-            from: v,
-            to: v,
-            ..Tween::default()
-        }
+        Tween { from: v, to: v, ..Tween::default() }
     }
 
     pub fn value(&self, now: Instant) -> f64 {
@@ -223,10 +199,7 @@ pub struct RectGlide {
 impl RectGlide {
     /// `from` is left, top, right and bottom.
     pub fn new(from: [f64; 4], now: Instant, ms: u32, ease: Ease) -> RectGlide {
-        RectGlide {
-            from,
-            motion: Tween::new(0.0, 1.0, now, ms, ease),
-        }
+        RectGlide { from, motion: Tween::new(0.0, 1.0, now, ms, ease) }
     }
 
     /// Left, top, right and bottom at `now` on the way to `to`.
@@ -238,9 +211,8 @@ impl RectGlide {
 
     /// Its edges times `scale`, rounded to whole pixels.
     pub fn rect(&self, to: Rect, scale: i32, now: Instant) -> Rect {
-        let [x, y, r, b] = self
-            .edges(to, now)
-            .map(|v| (v * f64::from(scale.max(1))).round() as i32);
+        let [x, y, r, b] =
+            self.edges(to, now).map(|v| (v * f64::from(scale.max(1))).round() as i32);
         Rect::new(x, y, r - x, b - y)
     }
 
@@ -302,31 +274,19 @@ impl Unroll {
         match from {
             UnrollFrom::Top => {
                 let l = shown(h);
-                Unroll {
-                    shift: (0, l - h),
-                    clip: Rect::new(0, h - l, w, l),
-                }
+                Unroll { shift: (0, l - h), clip: Rect::new(0, h - l, w, l) }
             }
             UnrollFrom::Bottom => {
                 let l = shown(h);
-                Unroll {
-                    shift: (0, h - l),
-                    clip: Rect::new(0, 0, w, l),
-                }
+                Unroll { shift: (0, h - l), clip: Rect::new(0, 0, w, l) }
             }
             UnrollFrom::Left => {
                 let l = shown(w);
-                Unroll {
-                    shift: (l - w, 0),
-                    clip: Rect::new(w - l, 0, l, h),
-                }
+                Unroll { shift: (l - w, 0), clip: Rect::new(w - l, 0, l, h) }
             }
             UnrollFrom::Right => {
                 let l = shown(w);
-                Unroll {
-                    shift: (w - l, 0),
-                    clip: Rect::new(0, 0, l, h),
-                }
+                Unroll { shift: (w - l, 0), clip: Rect::new(0, 0, l, h) }
             }
         }
     }
@@ -385,11 +345,7 @@ pub struct Pulse {
 impl Pulse {
     /// A pulse starting unlit at host clock `clock`.
     pub fn new(clock: Duration) -> Pulse {
-        Pulse {
-            since: clock,
-            from: Duration::ZERO,
-            rest: breaths_on(Duration::ZERO),
-        }
+        Pulse { since: clock, from: Duration::ZERO, rest: breaths_on(Duration::ZERO) }
     }
 
     /// How lit the button is at host clock `clock` ([`pulse`]), and the wait for its next frame
@@ -403,11 +359,7 @@ impl Pulse {
     pub fn stir(&mut self, clock: Duration) -> bool {
         let t = self.time(clock);
         let rested = t >= self.rest;
-        *self = Pulse {
-            since: clock,
-            from: t,
-            rest: breaths_on(t),
-        };
+        *self = Pulse { since: clock, from: t, rest: breaths_on(t) };
         rested
     }
 
@@ -482,27 +434,16 @@ mod tests {
         assert_eq!(g.rect(to, 2, ms(100)), Rect::new(120, 40, 300, 160));
 
         let turned = RectGlide::new(g.edges(to, ms(50)), ms(100), 100, Ease::Out);
-        assert_eq!(
-            turned.rect(from, 1, ms(100)),
-            mid,
-            "leaves from where it was"
-        );
+        assert_eq!(turned.rect(from, 1, ms(100)), mid, "leaves from where it was");
     }
 
     #[test]
     fn a_pulse_rests_at_zero_peaks_mid_period_and_comes_back() {
         let ms = |n| Duration::from_millis(n);
         assert_eq!(pulse(ms(0)), 0.0);
-        assert!(
-            (pulse(ms(1250)) - 1.0).abs() < 1e-9,
-            "lit at half the period"
-        );
+        assert!((pulse(ms(1250)) - 1.0).abs() < 1e-9, "lit at half the period");
         assert!((pulse(ms(625)) - 0.5).abs() < 1e-9, "half lit a quarter in");
-        assert_eq!(
-            pulse(ms(2500)),
-            pulse(ms(0)),
-            "one period on is the same breath"
-        );
+        assert_eq!(pulse(ms(2500)), pulse(ms(0)), "one period on is the same breath");
     }
 
     #[test]
@@ -512,11 +453,7 @@ mod tests {
         assert_eq!(pulse_frame(ms(1875)), ms(101), "mid-breath, falling");
         assert_eq!(pulse_frame(ms(0)), ms(288), "at rest");
         assert_eq!(pulse_frame(ms(1250)), ms(288), "at the peak");
-        assert_eq!(
-            pulse_frame(ms(1249)),
-            PULSE_MIN_FRAME,
-            "just before the peak"
-        );
+        assert_eq!(pulse_frame(ms(1249)), PULSE_MIN_FRAME, "just before the peak");
         assert_eq!(pulse_frame(ms(2500 + 625)), ms(101), "every breath alike");
     }
 
@@ -546,16 +483,9 @@ mod tests {
         let (lit, rested) = breathe(&p, start, start + PULSE_PERIOD * 10);
         assert_eq!(peaks(&lit), 5, "five breaths, the last held: {lit:?}");
         let rest_ms = (rested - start).as_millis();
-        assert!(
-            rest_ms.abs_diff(11_250) <= 1,
-            "rests at the fifth peak, got {rest_ms} ms"
-        );
+        assert!(rest_ms.abs_diff(11_250) <= 1, "rests at the fifth peak, got {rest_ms} ms");
         assert_eq!(p.light(rested), (1.0, None), "rests lit, asking nothing");
-        assert_eq!(
-            p.light(rested + Duration::from_secs(600)),
-            (1.0, None),
-            "and stays so"
-        );
+        assert_eq!(p.light(rested + Duration::from_secs(600)), (1.0, None), "and stays so");
     }
 
     #[test]
@@ -564,18 +494,11 @@ mod tests {
         let mut rested = Pulse::new(Duration::ZERO);
         let idle = ms(60_000);
         assert!(rested.stir(idle), "a resting pulse tells the host to draw");
-        assert_eq!(
-            rested.light(idle).0,
-            1.0,
-            "it leaves the peak without a jump"
-        );
+        assert_eq!(rested.light(idle).0, 1.0, "it leaves the peak without a jump");
         let (lit, end) = breathe(&rested, idle, idle + PULSE_PERIOD * 10);
         assert_eq!(peaks(&lit), 6, "the held peak, then five more breaths");
         let more_ms = (end - idle).as_millis();
-        assert!(
-            more_ms.abs_diff(12_500) <= 1,
-            "five breaths, got {more_ms} ms"
-        );
+        assert!(more_ms.abs_diff(12_500) <= 1, "five breaths, got {more_ms} ms");
 
         let mut running = Pulse::new(Duration::ZERO);
         let mid = ms(5_100);
@@ -623,10 +546,7 @@ mod tests {
 
     #[test]
     fn out_back_overshoots_then_settles() {
-        assert_eq!(
-            (Ease::OutBack.apply(0.0), Ease::OutBack.apply(1.0)),
-            (0.0, 1.0)
-        );
+        assert_eq!((Ease::OutBack.apply(0.0), Ease::OutBack.apply(1.0)), (0.0, 1.0));
         assert!(Ease::OutBack.apply(0.6) > 1.0);
         let t0 = Instant::now();
         let t = Tween::new(0.0, 1.0, t0, 100, Ease::OutBack);
@@ -644,10 +564,7 @@ mod tests {
         assert_eq!(f.level(t0), 0.0);
         assert!(!f.settled(at(t0, 50)));
         let mid = f.level(at(t0, 50));
-        assert!(
-            (0.45..0.55).contains(&mid),
-            "half way is half lit, eased symmetric: {mid}"
-        );
+        assert!((0.45..0.55).contains(&mid), "half way is half lit, eased symmetric: {mid}");
         assert_eq!(f.level(at(t0, 100)), 1.0);
         assert!(f.settled(at(t0, 100)));
         assert_eq!(f.level(at(t0, 5000)), 1.0);
@@ -659,19 +576,11 @@ mod tests {
         let mut f = HoverFade::default();
         f.set(true, t0, 100, 200);
         f.set(false, at(t0, 100), 100, 200);
-        assert_eq!(
-            f.level(at(t0, 200)),
-            0.5,
-            "half way out after 100 of 200 ms"
-        );
+        assert_eq!(f.level(at(t0, 200)), 0.5, "half way out after 100 of 200 ms");
         f.set(true, at(t0, 200), 100, 200);
         let back = f.level(at(t0, 200));
         assert!((back - 0.5).abs() < 1e-6, "no jump on reversal: {back}");
-        assert_eq!(
-            f.level(at(t0, 250)),
-            1.0,
-            "the remaining half takes half the in time"
-        );
+        assert_eq!(f.level(at(t0, 250)), 1.0, "the remaining half takes half the in time");
     }
 
     #[test]
@@ -681,11 +590,7 @@ mod tests {
         assert_eq!(s.x(t0), 0);
         assert_eq!(s.offset(t0), -100, "drawn 100 px before its target");
         assert!(!s.settled(t0));
-        assert_eq!(
-            s.x(at(t0, 50)),
-            75,
-            "half the time, three quarters of the way"
-        );
+        assert_eq!(s.x(at(t0, 50)), 75, "half the time, three quarters of the way");
         assert_eq!(s.x(at(t0, 100)), 100);
         assert_eq!(s.offset(at(t0, 100)), 0);
         assert!(s.settled(at(t0, 100)));
@@ -697,11 +602,7 @@ mod tests {
         let t0 = Instant::now();
         let s = Slide::new(200, 100, t0, 200, Ease::InOut);
         assert_eq!(s.x(t0), 200);
-        assert_eq!(
-            s.x(at(t0, 20)),
-            197,
-            "slow start: 2.8% of the way after 10%"
-        );
+        assert_eq!(s.x(at(t0, 20)), 197, "slow start: 2.8% of the way after 10%");
         assert_eq!(s.x(at(t0, 100)), 150);
         assert_eq!(s.x(at(t0, 180)), 103, "slow end");
         assert_eq!(s.x(at(t0, 200)), 100);
@@ -780,12 +681,7 @@ mod tests {
     #[test]
     fn an_unroll_runs_from_hidden_to_whole_with_the_far_edge_leading() {
         let size = (100, 60);
-        for from in [
-            UnrollFrom::Top,
-            UnrollFrom::Bottom,
-            UnrollFrom::Left,
-            UnrollFrom::Right,
-        ] {
+        for from in [UnrollFrom::Top, UnrollFrom::Bottom, UnrollFrom::Left, UnrollFrom::Right] {
             let start = Unroll::at(from, size, 0.0);
             assert_eq!(
                 start.clip.width * start.clip.height,
@@ -794,43 +690,28 @@ mod tests {
             );
             assert_eq!(
                 Unroll::at(from, size, 1.0),
-                Unroll {
-                    shift: (0, 0),
-                    clip: Rect::new(0, 0, 100, 60)
-                },
+                Unroll { shift: (0, 0), clip: Rect::new(0, 0, 100, 60) },
                 "{from:?}: whole and in place at the end"
             );
         }
         let half = |from| Unroll::at(from, size, 0.5);
         assert_eq!(
             half(UnrollFrom::Top),
-            Unroll {
-                shift: (0, -7),
-                clip: Rect::new(0, 7, 100, 53)
-            },
+            Unroll { shift: (0, -7), clip: Rect::new(0, 7, 100, 53) },
             "from the top, the bottom rows show first just under the top edge"
         );
         assert_eq!(
             half(UnrollFrom::Bottom),
-            Unroll {
-                shift: (0, 7),
-                clip: Rect::new(0, 0, 100, 53)
-            },
+            Unroll { shift: (0, 7), clip: Rect::new(0, 0, 100, 53) },
             "from the bottom, the top rows show first just over the bottom edge"
         );
         assert_eq!(
             half(UnrollFrom::Left),
-            Unroll {
-                shift: (-12, 0),
-                clip: Rect::new(12, 0, 88, 60)
-            }
+            Unroll { shift: (-12, 0), clip: Rect::new(12, 0, 88, 60) }
         );
         assert_eq!(
             half(UnrollFrom::Right),
-            Unroll {
-                shift: (12, 0),
-                clip: Rect::new(0, 0, 88, 60)
-            }
+            Unroll { shift: (12, 0), clip: Rect::new(0, 0, 88, 60) }
         );
     }
 
@@ -840,11 +721,7 @@ mod tests {
         for i in 0..=20 {
             let u = Unroll::at(UnrollFrom::Top, (10, 200), i as f32 / 20.0);
             assert!(u.clip.height >= last, "step {i}");
-            assert_eq!(
-                u.clip.y + u.shift.1,
-                0,
-                "the shown part starts at the top edge"
-            );
+            assert_eq!(u.clip.y + u.shift.1, 0, "the shown part starts at the top edge");
             last = u.clip.height;
         }
         assert!(
@@ -863,13 +740,7 @@ mod tests {
         assert_eq!(UnrollFrom::facing(menu, (90, 150)), UnrollFrom::Left);
         assert_eq!(UnrollFrom::facing(menu, (120, 150)), UnrollFrom::Top);
         let parent = Rect::new(0, 100, 100, 200);
-        assert_eq!(
-            UnrollFrom::beside(Rect::new(97, 120, 80, 50), parent),
-            UnrollFrom::Left
-        );
-        assert_eq!(
-            UnrollFrom::beside(Rect::new(-77, 120, 80, 50), parent),
-            UnrollFrom::Right
-        );
+        assert_eq!(UnrollFrom::beside(Rect::new(97, 120, 80, 50), parent), UnrollFrom::Left);
+        assert_eq!(UnrollFrom::beside(Rect::new(-77, 120, 80, 50), parent), UnrollFrom::Right);
     }
 }

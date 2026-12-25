@@ -62,10 +62,7 @@ impl Store {
         if path.starts_with(&self.temp) {
             return None;
         }
-        Some(Key {
-            path: path.into_os_string().into_string().ok()?,
-            size,
-        })
+        Some(Key { path: path.into_os_string().into_string().ok()?, size })
     }
 
     pub(crate) fn find(&self, key: &Key) -> Option<(usize, Zoom)> {
@@ -124,10 +121,7 @@ pub(crate) mod tests {
     }
 
     fn key(path: &str, size: u64) -> Key {
-        Key {
-            path: path.into(),
-            size,
-        }
+        Key { path: path.into(), size }
     }
 
     fn kept(s: &Store) -> Vec<String> {
@@ -144,17 +138,9 @@ pub(crate) mod tests {
         s.keep(&a, 122, Zoom::Ratio(1.5));
         s.keep(&key("/docs/b.pdf", 20), 3, Zoom::Page);
         assert_eq!(s.find(&a), Some((122, Zoom::Ratio(1.5))));
-        assert_eq!(
-            s.find(&key("/docs/a.pdf", 11)),
-            None,
-            "a file of another size"
-        );
+        assert_eq!(s.find(&key("/docs/a.pdf", 11)), None, "a file of another size");
         s.keep(&key("/docs/a.pdf", 11), 1, Zoom::Width);
-        assert_eq!(
-            s.find(&a),
-            None,
-            "the changed file's place took the old one's"
-        );
+        assert_eq!(s.find(&a), None, "the changed file's place took the old one's");
         for i in 0..KEPT {
             s.keep(&key(&format!("/docs/{i}.pdf"), 1), i + 1, Zoom::Width);
         }
@@ -169,10 +155,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let s = store(dir.path());
         s.keep(&key("/docs/a.pdf", 10), START.0, START.1);
-        assert!(
-            !s.file.exists(),
-            "a place at its start with none kept writes nothing"
-        );
+        assert!(!s.file.exists(), "a place at its start with none kept writes nothing");
         s.keep(&key("/docs/a.pdf", 10), 4, Zoom::Page);
         s.keep(&key("/docs/b.pdf", 10), START.0, START.1);
         assert_eq!(kept(&s), ["/docs/a.pdf"]);
@@ -189,10 +172,7 @@ pub(crate) mod tests {
         let (doc, attachment) = (dir.join("a.pdf"), s.temp.join("b.pdf"));
         std::fs::write(&doc, b"%PDF").unwrap();
         std::fs::write(&attachment, b"%PDF").unwrap();
-        assert!(
-            s.key(&attachment, 4).is_none(),
-            "a file in the temporary folder"
-        );
+        assert!(s.key(&attachment, 4).is_none(), "a file in the temporary folder");
         let k = s.key(&doc, 4).expect("a file elsewhere is kept");
         s.recent = || false;
         assert!(s.key(&doc, 4).is_none(), "recent files off");

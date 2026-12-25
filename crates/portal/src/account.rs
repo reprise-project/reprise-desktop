@@ -94,10 +94,7 @@ fn input(who: &str, parent: Option<String>, reason: &str, me: &Me) -> access::In
         person: Some(access::Person {
             name: me.name.clone(),
             login: me.login.clone(),
-            picture: me
-                .picture
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned()),
+            picture: me.picture.as_ref().map(|p| p.to_string_lossy().into_owned()),
         }),
         launcher: None,
         opens: false,
@@ -114,11 +111,7 @@ fn reply(granted: bool, me: &Me) -> (u32, crate::Results) {
     }
     let image =
         (me.picture.as_ref()).map(|p| format!("file://{}", reprisefs::trash::percent_encode(p)));
-    let fields = [
-        ("id", Some(&me.login)),
-        ("name", Some(&me.name)),
-        ("image", image.as_ref()),
-    ];
+    let fields = [("id", Some(&me.login)), ("name", Some(&me.name)), ("image", image.as_ref())];
     for (k, v) in fields {
         if let Some(v) = v {
             r.insert(k.into(), owned(v));
@@ -145,11 +138,7 @@ pub fn whoami() -> Option<Me> {
     }
     .or_else(|| {
         let (login, name) = reprisefs::sysinfo::account(uid)?;
-        Some(Me {
-            login,
-            name,
-            picture: None,
-        })
+        Some(Me { login, name, picture: None })
     })
 }
 
@@ -179,9 +168,7 @@ fn accounts_service(uid: u32) -> zbus::Result<HashMap<String, OwnedVariant>> {
 /// picture only when its file is there.
 fn me_of(props: &HashMap<String, OwnedVariant>) -> Me {
     let text = |k: &str| {
-        (props.get(k))
-            .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
-            .unwrap_or_default()
+        (props.get(k)).and_then(|v| String::try_from(v.try_clone().ok()?).ok()).unwrap_or_default()
     };
     let login = text("UserName");
     let name = Some(text("RealName"))
@@ -190,11 +177,7 @@ fn me_of(props: &HashMap<String, OwnedVariant>) -> Me {
         .unwrap_or_else(|| login.clone());
     let picture = Some(PathBuf::from(text("IconFile")))
         .filter(|p| p.is_absolute() && std::fs::metadata(p).is_ok_and(|m| m.is_file()));
-    Me {
-        login,
-        name,
-        picture,
-    }
+    Me { login, name, picture }
 }
 
 #[cfg(test)]
@@ -202,22 +185,15 @@ mod tests {
     use super::*;
 
     fn jane(picture: Option<&str>) -> Me {
-        Me {
-            login: "jane".into(),
-            name: "Jane Doe".into(),
-            picture: picture.map(PathBuf::from),
-        }
+        Me { login: "jane".into(), name: "Jane Doe".into(), picture: picture.map(PathBuf::from) }
     }
 
     fn props(pairs: &[(&str, &str)]) -> HashMap<String, OwnedVariant> {
-        (pairs.iter())
-            .map(|(k, v)| (k.to_string(), owned(v)))
-            .collect()
+        (pairs.iter()).map(|(k, v)| (k.to_string(), owned(v))).collect()
     }
 
     fn text(r: &crate::Results, k: &str) -> Option<String> {
-        r.get(k)
-            .map(|v| String::try_from(v.try_clone().unwrap()).unwrap())
+        r.get(k).map(|v| String::try_from(v.try_clone().unwrap()).unwrap())
     }
 
     #[test]
@@ -276,10 +252,8 @@ mod tests {
         ]));
         assert_eq!(bare.name, "jane", "no real name: the login");
         assert_eq!(bare.picture, None, "a missing file is no picture");
-        let folder = me_of(&props(&[
-            ("UserName", "jane"),
-            ("IconFile", dir.path().to_str().unwrap()),
-        ]));
+        let folder =
+            me_of(&props(&[("UserName", "jane"), ("IconFile", dir.path().to_str().unwrap())]));
         assert_eq!(folder.picture, None);
     }
 

@@ -27,9 +27,7 @@ impl State {
 
     fn watch_window(&mut self, w: WindowId) {
         let now = crate::animclock::now();
-        let settled = self
-            .win(w)
-            .is_none_or(|x| x.glow.iter().all(|g| g.settled(now)));
+        let settled = self.win(w).is_none_or(|x| x.glow.iter().all(|g| g.settled(now)));
         if settled || self.fading_frames.contains(&w) {
             return;
         }
@@ -55,16 +53,10 @@ impl State {
         }
         self.fading_frames = frames
             .into_iter()
-            .filter(|&w| {
-                self.win(w)
-                    .is_some_and(|x| !x.glow.iter().all(|g| g.settled(now)))
-            })
+            .filter(|&w| self.win(w).is_some_and(|x| !x.glow.iter().all(|g| g.settled(now))))
             .collect();
         let bars = std::mem::take(&mut self.fading_bars);
-        self.fading_bars = bars
-            .into_iter()
-            .filter(|&t| self.start_fade_step(t, now))
-            .collect();
+        self.fading_bars = bars.into_iter().filter(|&t| self.start_fade_step(t, now)).collect();
         !self.fading_frames.is_empty() || !self.fading_bars.is_empty()
     }
 }

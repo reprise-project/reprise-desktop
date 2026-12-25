@@ -25,13 +25,7 @@ pub fn install(fd: BorrowedFd<'_>, tls: &TlsState) -> io::Result<()> {
     let rx = CryptoInfo::new(Direction::Rx, tls.version, tls.cipher, &tls.rx)?;
     // SAFETY: `fd` is a live socket and the option value is the 3 bytes of "tls".
     let r = unsafe {
-        libc::setsockopt(
-            fd.as_raw_fd(),
-            libc::SOL_TCP,
-            libc::TCP_ULP,
-            c"tls".as_ptr().cast(),
-            3,
-        )
+        libc::setsockopt(fd.as_raw_fd(), libc::SOL_TCP, libc::TCP_ULP, c"tls".as_ptr().cast(), 3)
     };
     if r < 0 {
         let e = io::Error::last_os_error();
@@ -67,9 +61,7 @@ impl CryptoInfo {
         cipher: Cipher,
         keys: &DirectionKeys,
     ) -> io::Result<CryptoInfo> {
-        let iv: &[u8; 12] = keys.iv[..]
-            .try_into()
-            .map_err(|_| invalid("an iv not 12 bytes"))?;
+        let iv: &[u8; 12] = keys.iv[..].try_into().map_err(|_| invalid("an iv not 12 bytes"))?;
         let key = keys.key.as_slice();
         if key.len() != key_len(cipher) {
             return Err(invalid("a key of the wrong length for its cipher"));
@@ -215,11 +207,7 @@ fn setsockopt<T>(fd: BorrowedFd<'_>, name: libc::c_int, value: &T) -> io::Result
             size_of::<T>() as libc::socklen_t,
         )
     };
-    if r < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(())
-    }
+    if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 /// Reads `name` into `value`, which the kernel fills whole, its key included.
@@ -227,13 +215,7 @@ fn getsockopt<T>(fd: BorrowedFd<'_>, name: libc::c_int, value: &mut T) -> io::Re
     let mut len = size_of::<T>() as libc::socklen_t;
     // SAFETY: `value` points at a live, writable `T` of the length passed.
     let r = unsafe {
-        libc::getsockopt(
-            fd.as_raw_fd(),
-            libc::SOL_TLS,
-            name,
-            (value as *mut T).cast(),
-            &mut len,
-        )
+        libc::getsockopt(fd.as_raw_fd(), libc::SOL_TLS, name, (value as *mut T).cast(), &mut len)
     };
     if r < 0 {
         Err(io::Error::last_os_error())
@@ -268,9 +250,7 @@ fn check_drained<D>(conn: &mut ConnectionCommon<D>) -> io::Result<()> {
     } else {
         return Ok(());
     };
-    Err(io::Error::other(format!(
-        "TLS hand-over refused: rustls holds {held}"
-    )))
+    Err(io::Error::other(format!("TLS hand-over refused: rustls holds {held}")))
 }
 
 /// `traffic_secret` is TLS 1.3's, which a key update derives the next keys from.
@@ -326,16 +306,12 @@ pub fn hand_over<S>(
     }
     check_drained(&mut conn)?;
     let (version, protocol, record_limit) = match conn.negotiated_cipher_suite() {
-        Some(SupportedCipherSuite::Tls13(suite)) => (
-            TlsVersion::Tls13,
-            ProtocolVersion::TLSv1_3,
-            suite.common.confidentiality_limit,
-        ),
-        Some(SupportedCipherSuite::Tls12(suite)) => (
-            TlsVersion::Tls12,
-            ProtocolVersion::TLSv1_2,
-            suite.common.confidentiality_limit,
-        ),
+        Some(SupportedCipherSuite::Tls13(suite)) => {
+            (TlsVersion::Tls13, ProtocolVersion::TLSv1_3, suite.common.confidentiality_limit)
+        }
+        Some(SupportedCipherSuite::Tls12(suite)) => {
+            (TlsVersion::Tls12, ProtocolVersion::TLSv1_2, suite.common.confidentiality_limit)
+        }
         None => return Err(refused("the handshake is not done")),
     };
     let (tx_secret, rx_secret) = match (version, secrets) {
@@ -352,17 +328,9 @@ pub fn hand_over<S>(
     // A key update before the hand-over leaves the keys a generation past the logged secrets;
     // updating from those would send under the current key again from sequence 0.
     if !(keys_match_secret(cipher, &tx) & keys_match_secret(cipher, &rx)) {
-        return Err(refused(
-            "the traffic secrets don't match the connection's keys",
-        ));
+        return Err(refused("the traffic secrets don't match the connection's keys"));
     }
-    Ok(TlsState {
-        version,
-        cipher,
-        tx,
-        rx,
-        record_limit,
-    })
+    Ok(TlsState { version, cipher, tx, rx, record_limit })
 }
 
 /// In constant time. Keys without a secret (TLS 1.2) match; one of the wrong length does not.
@@ -407,27 +375,21 @@ pub fn next_traffic_secret(cipher: Cipher, secret: &[u8]) -> Zeroizing<Vec<u8>> 
 /// The record key and iv (RFC 8446 7.3).
 pub fn traffic_keys(cipher: Cipher, secret: &[u8]) -> (Zeroizing<Vec<u8>>, Zeroizing<Vec<u8>>) {
     let hash = hash(cipher);
-    (
-        expand_label(hash, secret, b"key", key_len(cipher)),
-        expand_label(hash, secret, b"iv", 12),
-    )
+    (expand_label(hash, secret, b"key", key_len(cipher)), expand_label(hash, secret, b"iv", 12))
 }
 
 /// `keys`' TLS 1.3 traffic secret, refused unless it is its suite's hash long.
 fn checked_secret(cipher: Cipher, keys: &DirectionKeys) -> io::Result<Option<&[u8]>> {
     match keys.secret.as_deref() {
-        Some(secret) if secret.len() != secret_len(cipher) => Err(invalid(
-            "a traffic secret of the wrong length for its cipher",
-        )),
+        Some(secret) if secret.len() != secret_len(cipher) => {
+            Err(invalid("a traffic secret of the wrong length for its cipher"))
+        }
         secret => Ok(secret.map(Vec::as_slice)),
     }
 }
 
 fn secret_len(cipher: Cipher) -> usize {
-    hash(cipher)
-        .hmac_algorithm()
-        .digest_algorithm()
-        .output_len()
+    hash(cipher).hmac_algorithm().digest_algorithm().output_len()
 }
 
 /// The hash of the one TLS 1.3 suite using `cipher`.
@@ -485,12 +447,7 @@ pub(crate) fn next_keys(cipher: Cipher, keys: &DirectionKeys) -> io::Result<Dire
         .ok_or_else(|| invalid("a key update without the traffic secret"))?;
     let next = next_traffic_secret(cipher, secret);
     let (key, iv) = traffic_keys(cipher, &next);
-    Ok(DirectionKeys {
-        seq: 0,
-        key,
-        iv,
-        secret: Some(next),
-    })
+    Ok(DirectionKeys { seq: 0, key, iv, secret: Some(next) })
 }
 
 /// On a socket already in kernel TLS.
@@ -516,10 +473,8 @@ pub(crate) fn sent_seq(fd: BorrowedFd<'_>, cipher: Cipher) -> io::Result<u64> {
 /// Refuses a socket whose kernel TLS moved on from `tls`, the state it was handed over in:
 /// serving it from `tls` could reuse a key and nonce another server already used.
 pub fn check_untouched(fd: BorrowedFd<'_>, tls: &TlsState) -> io::Result<()> {
-    let directions = [
-        (Direction::Tx, libc::TLS_TX, &tls.tx),
-        (Direction::Rx, libc::TLS_RX, &tls.rx),
-    ];
+    let directions =
+        [(Direction::Tx, libc::TLS_TX, &tls.tx), (Direction::Rx, libc::TLS_RX, &tls.rx)];
     for (direction, name, keys) in directions {
         let handed = CryptoInfo::new(direction, tls.version, tls.cipher, keys)?;
         if !handed.same_place(&CryptoInfo::get(fd, name, tls.cipher)?) {
@@ -601,43 +556,17 @@ mod tests {
     #[test]
     fn an_alert_close_notify_is_eof_and_others_are_errors() {
         assert_eq!(alert(&[1, 0]), Alert::CloseNotify);
-        assert_eq!(
-            alert(&[2, 40]),
-            Alert::Other {
-                level: 2,
-                description: 40
-            }
-        );
+        assert_eq!(alert(&[2, 40]), Alert::Other { level: 2, description: 40 });
     }
 
     #[test]
     fn keys_from_rustls_maps_every_suite() {
         let suites = [
-            (
-                cipher_suite::TLS13_AES_128_GCM_SHA256,
-                Cipher::Aes128Gcm,
-                16,
-            ),
-            (
-                cipher_suite::TLS13_AES_256_GCM_SHA384,
-                Cipher::Aes256Gcm,
-                32,
-            ),
-            (
-                cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
-                Cipher::Chacha20Poly1305,
-                32,
-            ),
-            (
-                cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-                Cipher::Aes128Gcm,
-                16,
-            ),
-            (
-                cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-                Cipher::Aes256Gcm,
-                32,
-            ),
+            (cipher_suite::TLS13_AES_128_GCM_SHA256, Cipher::Aes128Gcm, 16),
+            (cipher_suite::TLS13_AES_256_GCM_SHA384, Cipher::Aes256Gcm, 32),
+            (cipher_suite::TLS13_CHACHA20_POLY1305_SHA256, Cipher::Chacha20Poly1305, 32),
+            (cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, Cipher::Aes128Gcm, 16),
+            (cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, Cipher::Aes256Gcm, 32),
             (
                 cipher_suite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
                 Cipher::Chacha20Poly1305,
@@ -689,10 +618,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            tls12_tx_explicit_nonce(0, 1 << 63).is_err(),
-            "a sequence of 2^63 is refused"
-        );
+        assert!(tls12_tx_explicit_nonce(0, 1 << 63).is_err(), "a sequence of 2^63 is refused");
     }
 
     #[test]
@@ -718,11 +644,7 @@ mod tests {
         else {
             panic!("an AES-128-GCM send key");
         };
-        assert_eq!(
-            info.iv,
-            start.to_be_bytes(),
-            "the kernel starts past rustls's nonces"
-        );
+        assert_eq!(info.iv, start.to_be_bytes(), "the kernel starts past rustls's nonces");
         assert_eq!(info.salt, tx.iv[..4], "the salt is the iv's first 4 bytes");
         assert_eq!(info.rec_seq, seq.to_be_bytes());
         let CryptoInfo::Aes128Gcm(info) =
@@ -730,11 +652,7 @@ mod tests {
         else {
             panic!("an AES-128-GCM receive key");
         };
-        assert_eq!(
-            info.iv,
-            rx.iv[4..],
-            "a receive key keeps rustls's explicit iv"
-        );
+        assert_eq!(info.iv, rx.iv[4..], "a receive key keeps rustls's explicit iv");
     }
 
     #[test]
@@ -761,10 +679,7 @@ mod tests {
                     let info = |keys| CryptoInfo::new(direction, version, cipher, keys).unwrap();
                     let at = (cipher, version, direction);
                     assert!(info(&keys).same_place(&info(&keys)), "{at:?} as installed");
-                    assert!(
-                        !info(&keys).same_place(&info(&sent)),
-                        "{at:?} one record on"
-                    );
+                    assert!(!info(&keys).same_place(&info(&sent)), "{at:?} one record on");
                     assert!(
                         !info(&keys).same_place(&info(&updated)),
                         "{at:?} re-keyed, as many records on"
@@ -784,10 +699,7 @@ mod tests {
     fn a_hand_over_is_refused_while_rustls_holds_unread_data() {
         let suite = cipher_suite::TLS13_AES_128_GCM_SHA256;
         let (_, mut server) = connected(suite);
-        assert!(
-            check_drained(&mut server).is_ok(),
-            "a drained connection hands over"
-        );
+        assert!(check_drained(&mut server).is_ok(), "a drained connection hands over");
 
         let (mut client, mut server) = connected(suite);
         client.writer().write_all(b"early").unwrap();
@@ -796,10 +708,7 @@ mod tests {
             client.write_tls(&mut wire).unwrap();
         }
         server.read_tls(&mut &wire[..]).unwrap();
-        assert!(
-            check_drained(&mut server).is_err(),
-            "an unprocessed data record"
-        );
+        assert!(check_drained(&mut server).is_err(), "an unprocessed data record");
 
         let (mut client, mut server) = connected(suite);
         client.writer().write_all(b"early").unwrap();
@@ -809,10 +718,7 @@ mod tests {
         let (mut client, mut server) = connected(suite);
         client.send_close_notify();
         send(&mut client, &mut server);
-        assert!(
-            check_drained(&mut server).is_err(),
-            "a received close_notify"
-        );
+        assert!(check_drained(&mut server).is_err(), "a received close_notify");
 
         let (_, mut server) = connected(suite);
         server.writer().write_all(b"late").unwrap();
@@ -881,18 +787,12 @@ mod tests {
         let suites = [
             (cipher_suite::TLS13_AES_128_GCM_SHA256, Cipher::Aes128Gcm),
             (cipher_suite::TLS13_AES_256_GCM_SHA384, Cipher::Aes256Gcm),
-            (
-                cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
-                Cipher::Chacha20Poly1305,
-            ),
+            (cipher_suite::TLS13_CHACHA20_POLY1305_SHA256, Cipher::Chacha20Poly1305),
         ];
         for (suite, cipher) in suites {
             let name = suite.suite();
             let (server, secrets) = unbuffered(suite);
-            let TrafficSecrets {
-                client: mut rx,
-                server: mut tx,
-            } = traffic(&secrets).unwrap();
+            let TrafficSecrets { client: mut rx, server: mut tx } = traffic(&secrets).unwrap();
             let (_, mut kernel) = server.dangerous_into_kernel_connection().unwrap();
             for generation in 1..=2 {
                 tx = next_traffic_secret(cipher, &tx);
@@ -919,18 +819,8 @@ mod tests {
     fn record_action_rekeys_tls13_and_closes_tls12_before_the_limit() {
         const L: u64 = 1 << 24;
         let cases = [
-            (
-                TlsVersion::Tls13,
-                L - REKEY_MARGIN - 1,
-                L,
-                RecordAction::Continue,
-            ),
-            (
-                TlsVersion::Tls13,
-                L - REKEY_MARGIN,
-                L,
-                RecordAction::KeyUpdate,
-            ),
+            (TlsVersion::Tls13, L - REKEY_MARGIN - 1, L, RecordAction::Continue),
+            (TlsVersion::Tls13, L - REKEY_MARGIN, L, RecordAction::KeyUpdate),
             (TlsVersion::Tls12, L - REKEY_MARGIN, L, RecordAction::Close),
             (TlsVersion::Tls13, 1 << 40, u64::MAX, RecordAction::Continue),
         ];
@@ -956,11 +846,7 @@ mod tests {
         ];
         for (version, record) in refused {
             let err = key_update(version, record).unwrap_err();
-            assert_eq!(
-                err.kind(),
-                io::ErrorKind::InvalidData,
-                "{version:?} {record:?}"
-            );
+            assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{version:?} {record:?}");
         }
     }
 
@@ -982,8 +868,7 @@ mod tests {
             assert!(!keys_match_secret(cipher, &keys), "{cipher:?} {len}");
             let err = next_keys(cipher, &keys).unwrap_err();
             assert!(
-                err.to_string()
-                    .contains("traffic secret of the wrong length"),
+                err.to_string().contains("traffic secret of the wrong length"),
                 "{cipher:?} {len}: {err}"
             );
             let tls = TlsState {
@@ -996,8 +881,7 @@ mod tests {
             let (socket, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
             let err = install(std::os::fd::AsFd::as_fd(&socket), &tls).unwrap_err();
             assert!(
-                err.to_string()
-                    .contains("traffic secret of the wrong length"),
+                err.to_string().contains("traffic secret of the wrong length"),
                 "{cipher:?} {len}: {err}"
             );
         }
@@ -1033,14 +917,8 @@ mod tests {
         let (config, secrets) = fixture::logged_server_config();
         let (_, server) = connected_to(suite, config);
         let TrafficSecrets { client, server: s } = traffic(&secrets).unwrap();
-        let swapped = TrafficSecrets {
-            client: s,
-            server: client,
-        };
-        refused(
-            hand_over(&boundary, server, Some(swapped)),
-            "swapped secrets",
-        );
+        let swapped = TrafficSecrets { client: s, server: client };
+        refused(hand_over(&boundary, server, Some(swapped)), "swapped secrets");
 
         let (config, secrets) = fixture::logged_server_config();
         let (_, server) = connected_to(suite, config);
@@ -1055,11 +933,7 @@ mod tests {
         let suite = cipher_suite::TLS13_AES_128_GCM_SHA256;
         let boundary = Cork::new(tokio::io::empty());
         let mut cut = Cork::new(&[23u8, 3, 3][..]);
-        assert_eq!(
-            cut.read(&mut [0; 8]).await.unwrap(),
-            3,
-            "a header cut short"
-        );
+        assert_eq!(cut.read(&mut [0; 8]).await.unwrap(), 3, "a header cut short");
         let refusal = |result: io::Result<TlsState>| result.unwrap_err().to_string();
 
         let (config, secrets) = fixture::logged_server_config();
@@ -1082,10 +956,7 @@ mod tests {
 
         let (_, server) = connected(suite);
         let err = refusal(hand_over(&boundary, server, None));
-        assert!(
-            err.contains("traffic secrets"),
-            "TLS 1.3 without secrets: {err}"
-        );
+        assert!(err.contains("traffic secrets"), "TLS 1.3 without secrets: {err}");
 
         let (config, secrets) = fixture::logged_server_config();
         let (_, server) = connected_to(suite, config);

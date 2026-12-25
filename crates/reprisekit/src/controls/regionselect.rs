@@ -74,20 +74,12 @@ pub enum Event {
 
 impl RegionSelect {
     pub fn new(pointer: (i32, i32), record: bool) -> RegionSelect {
-        RegionSelect {
-            pointer,
-            record,
-            ..RegionSelect::default()
-        }
+        RegionSelect { pointer, record, ..RegionSelect::default() }
     }
 
     /// A screenshot for `app`, which may be empty for an app with no name.
     pub fn for_app(pointer: (i32, i32), app: &str) -> RegionSelect {
-        RegionSelect {
-            pointer,
-            app: Some(app.to_string()),
-            ..RegionSelect::default()
-        }
+        RegionSelect { pointer, app: Some(app.to_string()), ..RegionSelect::default() }
     }
 
     /// The windows Tab steps through, topmost first, each the area it takes.
@@ -187,12 +179,8 @@ impl RegionSelect {
             let h = (r.height + dy * KEY_STEP).min(area.bottom() - r.y).max(0);
             Rect::new(r.x, r.y, w, h)
         } else {
-            let x = (r.x + dx * KEY_STEP)
-                .min(area.right() - r.width)
-                .max(area.x);
-            let y = (r.y + dy * KEY_STEP)
-                .min(area.bottom() - r.height)
-                .max(area.y);
+            let x = (r.x + dx * KEY_STEP).min(area.right() - r.width).max(area.x);
+            let y = (r.y + dy * KEY_STEP).min(area.bottom() - r.height).max(area.y);
             Rect::new(x, y, r.width, r.height)
         };
         self.keyed = Some(Keyed::Area(r));
@@ -254,12 +242,7 @@ impl RegionSelect {
             };
         };
         let (px, py) = self.pointer;
-        Some(Rect::new(
-            ax.min(px),
-            ay.min(py),
-            (px - ax).abs(),
-            (py - ay).abs(),
-        ))
+        Some(Rect::new(ax.min(px), ay.min(py), (px - ax).abs(), (py - ay).abs()))
     }
 
     /// The pointer, or the bottom right corner of what the keys marked, on its main screen.
@@ -317,13 +300,8 @@ pub fn layout(
     let (w, h) = tip_size(t, &scaled, &mode_label);
     let size = ((w + scale - 1) / scale, (h + scale - 1) / scale);
     let sel = m.selection().map(|s| s.intersect(&area));
-    let readout = sel.map(|sel| {
-        place_readout(
-            m.spot(&[screen]),
-            tip_size(text, theme, &label(sel)),
-            screen,
-        )
-    });
+    let readout =
+        sel.map(|sel| place_readout(m.spot(&[screen]), tip_size(text, theme, &label(sel)), screen));
     let (mode, mode_low) = place_mode(size, screen, sel, readout, m.mode_low && m.dragging);
     let Some(sel) = sel else {
         return Layout {
@@ -338,12 +316,7 @@ pub fn layout(
     };
     let dim = [
         Rect::new(area.x, area.y, area.width, sel.y - area.y),
-        Rect::new(
-            area.x,
-            sel.bottom(),
-            area.width,
-            area.bottom() - sel.bottom(),
-        ),
+        Rect::new(area.x, sel.bottom(), area.width, area.bottom() - sel.bottom()),
         Rect::new(area.x, sel.y, sel.x - area.x, sel.height),
         Rect::new(sel.right(), sel.y, area.right() - sel.right(), sel.height),
     ];
@@ -354,29 +327,14 @@ pub fn layout(
         Rect::new(sel.right(), sel.y, 1, sel.height),
     ];
     let keep = |rs: [Rect; 4]| -> Vec<Rect> {
-        rs.iter()
-            .map(|r| r.intersect(&area))
-            .filter(|r| !r.is_empty())
-            .collect()
+        rs.iter().map(|r| r.intersect(&area)).filter(|r| !r.is_empty()).collect()
     };
-    Layout {
-        dim: keep(dim),
-        border: keep(border),
-        readout,
-        mode,
-        mode_low,
-        mode_label,
-        scale,
-    }
+    Layout { dim: keep(dim), border: keep(border), readout, mode, mode_low, mode_label, scale }
 }
 
 pub fn mode_text(m: &RegionSelect) -> String {
     let (v, s) = (shown_chord("V"), shown_chord("S"));
-    let (tab, shift, enter) = (
-        shown_chord("Tab"),
-        shown_chord("Shift"),
-        shown_chord("Enter"),
-    );
+    let (tab, shift, enter) = (shown_chord("Tab"), shown_chord("Shift"), shown_chord("Enter"));
     let (mode, keys) = match (m.app.as_deref(), m.record) {
         (Some(""), _) => (tr!("regionselect-shot-app"), None),
         (Some(app), _) => (tr!("regionselect-shot-for", app = app), None),
@@ -384,19 +342,8 @@ pub fn mode_text(m: &RegionSelect) -> String {
         (None, true) => (tr!("regionselect-record", v = v), Some(tab)),
     };
     let keys = match keys {
-        Some(tab) => tr!(
-            "regionselect-keys",
-            tab = tab,
-            s = s,
-            shift = shift,
-            enter = enter
-        ),
-        None => tr!(
-            "regionselect-keys-area",
-            s = s,
-            shift = shift,
-            enter = enter
-        ),
+        Some(tab) => tr!("regionselect-keys", tab = tab, s = s, shift = shift, enter = enter),
+        None => tr!("regionselect-keys-area", s = s, shift = shift, enter = enter),
     };
     format!("{mode}\n{keys}")
 }
@@ -440,11 +387,7 @@ fn label(sel: Rect) -> String {
 fn place_readout(p: (i32, i32), (w, h): (i32, i32), screen: Rect) -> Rect {
     let along = |p: i32, len: i32, lo: i32, hi: i32| {
         let after = p + READOUT_OFFSET;
-        let at = if after + len > hi {
-            p - READOUT_OFFSET - len
-        } else {
-            after
-        };
+        let at = if after + len > hi { p - READOUT_OFFSET - len } else { after };
         at.min(hi - len).max(lo)
     };
     Rect::new(
@@ -462,19 +405,12 @@ pub fn draw_readout(theme: &Theme, text: &TextRenderer, m: &RegionSelect) -> Opt
 
 /// The mode tip with the lines `lay` wrapped, drawn at the scale `lay` was laid out for.
 pub fn draw_mode(theme: &Theme, text: &TextRenderer, lay: &Layout) -> Canvas {
-    debug_assert_eq!(
-        theme.scale, lay.scale,
-        "the mode tip draws at its layout's scale"
-    );
+    debug_assert_eq!(theme.scale, lay.scale, "the mode tip draws at its layout's scale");
     draw_tip(theme, text, &lay.mode_label)
 }
 
 pub fn access(m: &RegionSelect, lay: &Layout, tree: &mut Tree, parent: NodeId) {
-    tree.push(
-        parent,
-        "mode",
-        access::static_text(lay.mode, &mode_text(m), true),
-    );
+    tree.push(parent, "mode", access::static_text(lay.mode, &mode_text(m), true));
     if let (Some(r), Some(sel)) = (lay.readout, m.selection()) {
         tree.push(parent, "size", access::static_text(r, &label(sel), true));
     }
@@ -566,10 +502,7 @@ mod tests {
         assert_eq!(m.selection(), None, "the click leaves no anchor");
         m.press((10, 10));
         m.motion((40, 30));
-        assert_eq!(
-            m.release((40, 30)),
-            Event::Region(Rect::new(10, 10, 30, 20))
-        );
+        assert_eq!(m.release((40, 30)), Event::Region(Rect::new(10, 10, 30, 20)));
     }
 
     #[test]
@@ -589,14 +522,8 @@ mod tests {
     fn before_a_drag_the_whole_area_is_dimmed_and_nothing_else_is_shown() {
         let text = TextRenderer::load(&FontConfig::default());
         let area = Rect::new(0, 0, 800, 600);
-        let lay = layout(
-            &RegionSelect::new((5, 5), false),
-            &text,
-            &Theme::default(),
-            area,
-            area,
-            1,
-        );
+        let lay =
+            layout(&RegionSelect::new((5, 5), false), &text, &Theme::default(), area, area, 1);
         assert_eq!(lay.dim, vec![area]);
         assert!(lay.border.is_empty());
         assert_eq!(lay.readout, None);
@@ -631,14 +558,8 @@ mod tests {
     #[test]
     fn the_readout_sits_below_right_of_the_pointer_and_flips_at_the_screen_edge() {
         let screen = Rect::new(0, 0, 800, 600);
-        assert_eq!(
-            place_readout((300, 200), (60, 18), screen),
-            Rect::new(316, 216, 60, 18)
-        );
-        assert_eq!(
-            place_readout((790, 590), (60, 18), screen),
-            Rect::new(714, 556, 60, 18)
-        );
+        assert_eq!(place_readout((300, 200), (60, 18), screen), Rect::new(316, 216, 60, 18));
+        assert_eq!(place_readout((790, 590), (60, 18), screen), Rect::new(714, 556, 60, 18));
         assert_eq!(
             place_readout((20, 590), (60, 18), Rect::new(0, 0, 70, 600)),
             Rect::new(0, 556, 60, 18)
@@ -691,11 +612,8 @@ mod tests {
     }
 
     const SCREEN: Rect = Rect::new(0, 0, 800, 600);
-    const WINDOWS: [Rect; 3] = [
-        Rect::new(10, 10, 200, 100),
-        Rect::new(300, 50, 400, 300),
-        Rect::new(500, 400, 100, 100),
-    ];
+    const WINDOWS: [Rect; 3] =
+        [Rect::new(10, 10, 200, 100), Rect::new(300, 50, 400, 300), Rect::new(500, 400, 100, 100)];
 
     fn keyed(m: &mut RegionSelect, sym: u32, shift: bool) -> Event {
         m.key(sym, shift, SCREEN, SCREEN)
@@ -713,18 +631,10 @@ mod tests {
         keyed(&mut m, keysym::TAB, false);
         assert_eq!(m.selection(), Some(WINDOWS[0]), "Tab wraps to the first");
         keyed(&mut m, keysym::ISO_LEFT_TAB, true);
-        assert_eq!(
-            m.selection(),
-            Some(WINDOWS[2]),
-            "Shift+Tab wraps to the last"
-        );
+        assert_eq!(m.selection(), Some(WINDOWS[2]), "Shift+Tab wraps to the last");
         keyed(&mut m, keysym::LEFT, false);
         assert_eq!(m.selection(), Some(WINDOWS[1]));
-        assert_eq!(
-            m.spot(&[SCREEN]),
-            (699, 349),
-            "the size tip follows the mark"
-        );
+        assert_eq!(m.spot(&[SCREEN]), (699, 349), "the size tip follows the mark");
         assert_eq!(keyed(&mut m, keysym::KP_ENTER, false), Event::Window(1));
         let mut m = RegionSelect::new((0, 0), false);
         assert_eq!(keyed(&mut m, keysym::TAB, false), Event::None, "no windows");
@@ -769,11 +679,7 @@ mod tests {
         keyed(&mut m, keysym::UP, false);
         assert_eq!(m.selection(), Some(Rect::new(390, 290, 20, 20)));
         keyed(&mut m, keysym::TAB, false);
-        assert_eq!(
-            m.selection(),
-            Some(WINDOWS[0]),
-            "Tab goes back to the windows"
-        );
+        assert_eq!(m.selection(), Some(WINDOWS[0]), "Tab goes back to the windows");
         keyed(&mut m, keysym::DOWN, true);
         assert_eq!(
             m.selection(),
@@ -814,18 +720,11 @@ mod tests {
         let mut m = RegionSelect::new((900, 100), false).with_screens(vec![right, left]);
         assert_eq!(m.key(S, false, right, area), Event::Redraw);
         assert_eq!(m.selection(), Some(right));
-        assert_eq!(
-            m.spot(&[left, right]),
-            (1823, 767),
-            "the tips follow the mark"
-        );
+        assert_eq!(m.spot(&[left, right]), (1823, 767), "the tips follow the mark");
         m.key(S_UPPER, true, right, area);
         assert_eq!(m.selection(), Some(left), "the next one wraps round");
         m.key(S, false, left, area);
-        assert_eq!(
-            m.key(keysym::RETURN, false, right, area),
-            Event::Region(right)
-        );
+        assert_eq!(m.key(keysym::RETURN, false, right, area), Event::Region(right));
         let mut m = RegionSelect::for_app((0, 0), "Paint").with_screens(vec![left]);
         m.key(S, false, left, area);
         assert_eq!(
@@ -847,11 +746,7 @@ mod tests {
         assert_eq!(m.selection(), Some(a));
         let mut m = RegionSelect::new((0, 0), false).with_screens(vec![b, a]);
         m.key(S, false, area, area);
-        assert_eq!(
-            m.selection(),
-            Some(a),
-            "tips off every screen mark the first"
-        );
+        assert_eq!(m.selection(), Some(a), "tips off every screen mark the first");
         let mut m = RegionSelect::new((0, 0), false);
         assert_eq!(m.key(S, false, area, area), Event::None, "no screens");
     }
@@ -945,11 +840,7 @@ mod tests {
     fn the_mode_tip_moves_to_the_screen_bottom_off_a_window_marked_under_it() {
         let text = TextRenderer::load(&FontConfig::default());
         let screen = Rect::new(0, 0, 1280, 720);
-        let windows = vec![
-            Rect::new(100, 30, 1000, 400),
-            Rect::new(900, 400, 200, 200),
-            screen,
-        ];
+        let windows = vec![Rect::new(100, 30, 1000, 400), Rect::new(900, 400, 200, 200), screen];
         let mut m = RegionSelect::new((0, 0), false).with_windows(windows.clone());
         let tab = |m: &mut RegionSelect| {
             m.key(keysym::TAB, false, screen, screen);
@@ -966,9 +857,7 @@ mod tests {
         assert_eq!(tab(&mut m).y, MODE_TOP, "at the top over a whole screen");
         let (sel, readout) = (Rect::new(100, 30, 400, 400), Rect::new(500, 660, 60, 20));
         assert_eq!(
-            place_mode((400, 40), screen, Some(sel), Some(readout), false)
-                .0
-                .y,
+            place_mode((400, 40), screen, Some(sel), Some(readout), false).0.y,
             MODE_TOP,
             "at the top where the bottom one would cover the size tip"
         );
@@ -986,21 +875,11 @@ mod tests {
             (lay.mode_low, lay.mode.y)
         };
         let low = to(&mut m, (300, 40));
-        assert!(
-            low.0,
-            "at the bottom off a selection under the top: {low:?}"
-        );
+        assert!(low.0, "at the bottom off a selection under the top: {low:?}");
         let low = to(&mut m, (300, 200));
-        assert!(
-            low.0,
-            "still at the bottom once the selection leaves the top: {low:?}"
-        );
+        assert!(low.0, "still at the bottom once the selection leaves the top: {low:?}");
         let off = (false, MODE_TOP);
-        assert_eq!(
-            to(&mut m, (300, 690)),
-            off,
-            "at the top off a selection under the bottom"
-        );
+        assert_eq!(to(&mut m, (300, 690)), off, "at the top off a selection under the bottom");
         assert_eq!(to(&mut m, (300, 200)), off, "and it stays at the top");
     }
 

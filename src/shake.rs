@@ -24,10 +24,7 @@ impl Detector {
         }
         let shook = self.x.feed(pos.0, at) | self.y.feed(pos.1, at);
         if shook {
-            *self = Detector {
-                shook: Some(at),
-                ..Detector::default()
-            };
+            *self = Detector { shook: Some(at), ..Detector::default() };
         }
         shook
     }
@@ -43,9 +40,7 @@ impl Detector {
     pub fn shaking(&self, at: Instant) -> bool {
         let recent = |t: &Instant| at.saturating_duration_since(*t) <= WITHIN;
         self.shook.as_ref().is_some_and(recent)
-            || [&self.x, &self.y]
-                .iter()
-                .any(|a| a.turns.iter().filter(|t| recent(t)).count() >= 2)
+            || [&self.x, &self.y].iter().any(|a| a.turns.iter().filter(|t| recent(t)).count() >= 2)
     }
 }
 
@@ -107,18 +102,12 @@ pub fn toggle<T: Copy + PartialEq>(
     others: &[T],
 ) -> Toggle<T> {
     if let Some(m) = memo.filter(|m| m.window == shaken) {
-        let back: Vec<T> = (m.minimized.iter().copied())
-            .filter(|&w| minimized(w))
-            .collect();
+        let back: Vec<T> = (m.minimized.iter().copied()).filter(|&w| minimized(w)).collect();
         if !back.is_empty() {
             return Toggle::Restore(back);
         }
     }
-    if others.is_empty() {
-        Toggle::Nothing
-    } else {
-        Toggle::Minimize(others.to_vec())
-    }
+    if others.is_empty() { Toggle::Nothing } else { Toggle::Minimize(others.to_vec()) }
 }
 
 #[cfg(test)]
@@ -189,13 +178,11 @@ mod tests {
         let mut d = Detector::default();
         let at = |i: u64| t0 + Duration::from_millis(i * 50);
         let xs = [0.0, 50.0, 0.0, 50.0, 0.0];
-        let first: Vec<bool> = (xs.iter().enumerate())
-            .map(|(i, &x)| d.feed((x, 0.0), at(i as u64)))
-            .collect();
+        let first: Vec<bool> =
+            (xs.iter().enumerate()).map(|(i, &x)| d.feed((x, 0.0), at(i as u64))).collect();
         assert_eq!(first, [false, false, false, false, true]);
-        let more: Vec<bool> = (5..20)
-            .map(|i| d.feed((if i % 2 == 0 { 0.0 } else { 50.0 }, 0.0), at(i)))
-            .collect();
+        let more: Vec<bool> =
+            (5..20).map(|i| d.feed((if i % 2 == 0 { 0.0 } else { 50.0 }, 0.0), at(i))).collect();
         assert!(more.iter().all(|s| !s), "{more:?}");
         let later: Vec<bool> = (0..8)
             .map(|i| d.feed((if i % 2 == 0 { 0.0 } else { 50.0 }, 0.0), at(100 + i)))
@@ -228,48 +215,27 @@ mod tests {
 
     #[test]
     fn a_first_shake_minimizes_the_others() {
-        assert_eq!(
-            toggle(None, 1, |_| false, &[2, 3]),
-            Toggle::Minimize(vec![2, 3])
-        );
+        assert_eq!(toggle(None, 1, |_| false, &[2, 3]), Toggle::Minimize(vec![2, 3]));
     }
 
     #[test]
     fn a_second_shake_restores_only_what_the_first_minimized_in_order() {
-        let memo = Memo {
-            window: 1,
-            minimized: vec![2, 3, 4],
-        };
+        let memo = Memo { window: 1, minimized: vec![2, 3, 4] };
         // 3 was put back by hand; 5 was minimized by something else.
         let min = |w| w == 2 || w == 4 || w == 5;
-        assert_eq!(
-            toggle(Some(&memo), 1, min, &[6]),
-            Toggle::Restore(vec![2, 4])
-        );
+        assert_eq!(toggle(Some(&memo), 1, min, &[6]), Toggle::Restore(vec![2, 4]));
     }
 
     #[test]
     fn another_windows_shake_minimizes_afresh() {
-        let memo = Memo {
-            window: 1,
-            minimized: vec![2],
-        };
-        assert_eq!(
-            toggle(Some(&memo), 3, |_| true, &[4]),
-            Toggle::Minimize(vec![4])
-        );
+        let memo = Memo { window: 1, minimized: vec![2] };
+        assert_eq!(toggle(Some(&memo), 3, |_| true, &[4]), Toggle::Minimize(vec![4]));
     }
 
     #[test]
     fn a_shake_after_everything_came_back_minimizes_again() {
-        let memo = Memo {
-            window: 1,
-            minimized: vec![2],
-        };
-        assert_eq!(
-            toggle(Some(&memo), 1, |_| false, &[2]),
-            Toggle::Minimize(vec![2])
-        );
+        let memo = Memo { window: 1, minimized: vec![2] };
+        assert_eq!(toggle(Some(&memo), 1, |_| false, &[2]), Toggle::Minimize(vec![2]));
         assert_eq!(toggle(Some(&memo), 1, |_| false, &[]), Toggle::Nothing);
     }
 }

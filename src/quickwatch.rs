@@ -101,13 +101,9 @@ mod tests {
         h.until("the first sync", idle);
 
         std::fs::remove_dir_all(&dir).unwrap();
-        h.until("the folder is let go", |s| {
-            idle(s) && !s.quick_watch.watches(&dir)
-        });
+        h.until("the folder is let go", |s| idle(s) && !s.quick_watch.watches(&dir));
         std::fs::create_dir(&dir).unwrap();
-        h.until("the folder is watched again", |s| {
-            idle(s) && s.quick_watch.watches(&dir)
-        });
+        h.until("the folder is watched again", |s| idle(s) && s.quick_watch.watches(&dir));
         button(&dir, "a.desktop");
         h.until("a button in the new folder", |s| shows(s, "a.desktop"));
 
@@ -117,9 +113,7 @@ mod tests {
         h.until("the last sync", idle);
         std::fs::rename(above, above.with_file_name("old")).unwrap();
         std::fs::rename(&other, above).unwrap();
-        h.until("the button of the folder put in its place", |s| {
-            shows(s, "b.desktop")
-        });
+        h.until("the button of the folder put in its place", |s| shows(s, "b.desktop"));
         h.until("the last sync", idle);
         button(&dir, "c.desktop");
         h.until("a button added there", |s| shows(s, "c.desktop"));

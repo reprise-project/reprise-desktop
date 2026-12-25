@@ -88,9 +88,8 @@ impl<'de> Deserialize<'de> for Child {
             }
 
             fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Child, A::Error> {
-                let sig: Signature = seq
-                    .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(0, &V))?;
+                let sig: Signature =
+                    seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &V))?;
                 if sig == *Row::SIGNATURE {
                     Ok(Child(seq.next_element::<Row>()?.map(|r| r.0)))
                 } else {
@@ -151,9 +150,7 @@ pub(super) async fn get_layout(
     parent: i32,
 ) -> Option<Vec<MenuNode>> {
     let menu_path = item.menu_path.as_deref()?;
-    let proxy = uncached_proxy(conn, &item.service, menu_path, MENU_IFACE)
-        .await
-        .ok()?;
+    let proxy = uncached_proxy(conn, &item.service, menu_path, MENU_IFACE).await.ok()?;
     // Lets the app refresh the menu; whether it did is moot, as we fetch the layout either way.
     let _ = proxy.call_method("AboutToShow", &(parent,)).await;
     let props = [
@@ -166,10 +163,7 @@ pub(super) async fn get_layout(
         "children-display",
         DEFAULT_PROP,
     ];
-    let reply = proxy
-        .call_method("GetLayout", &(parent, 1i32, props.as_slice()))
-        .await
-        .ok()?;
+    let reply = proxy.call_method("GetLayout", &(parent, 1i32, props.as_slice())).await.ok()?;
     parse_layout(&reply)
 }
 
@@ -184,7 +178,5 @@ pub(super) async fn send_menu_event(conn: &Connection, item: &TrayItem, node: i3
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as u32)
         .unwrap_or(0);
-    let _ = proxy
-        .call_method("Event", &(node, "clicked", Variant::I32(0), now))
-        .await;
+    let _ = proxy.call_method("Event", &(node, "clicked", Variant::I32(0), now)).await;
 }

@@ -21,17 +21,10 @@ fn a_default_given_new_keys_keeps_its_row_after_apply_and_delete_turns_it_off_th
     let e = row_of(&a, "Super+e");
     let n = a.want.shortcuts.len();
     a.open_shortcut(Some(e));
-    assert_eq!(
-        a.accept_shortcut(model::Shortcut::new("Super+f", "explorer", "")),
-        e
-    );
+    assert_eq!(a.accept_shortcut(model::Shortcut::new("Super+f", "explorer", "")), e);
     assert!(a.apply());
     let text = || std::fs::read_to_string(&path).unwrap();
-    assert!(
-        text().contains("keys = \"Super+e\"\naction = \"none\""),
-        "{}",
-        text()
-    );
+    assert!(text().contains("keys = \"Super+e\"\naction = \"none\""), "{}", text());
     a.config_changed();
     assert_eq!(a.shortcuts.rows[e].cells, ["Super+F", "Explorer"]);
     assert_eq!(a.want.shortcuts.len(), n, "no Nothing row is left");
@@ -60,10 +53,7 @@ fn delete_on_a_default_turned_to_nothing_or_another_action_brings_the_default_ba
     a.accept_shortcut(model::Shortcut::new("Super+q", "lock", ""));
     a.shortcuts.selection.set_only(Some(q));
     a.remove_shortcut();
-    assert_eq!(
-        a.want.shortcuts[q],
-        model::Shortcut::new("Super+q", "close", "")
-    );
+    assert_eq!(a.want.shortcuts[q], model::Shortcut::new("Super+q", "close", ""));
     assert_eq!(a.loaded, a.want);
 }
 
@@ -120,10 +110,7 @@ fn the_delete_key_on_the_shortcut_list_deletes_the_picked_row() {
     press_side_row(&mut a, &mut ctx, 1, 1000);
     plain_key(&mut a, &ctx, keysym::DELETE);
     assert_eq!(a.shortcuts.rows[1].cells, ["Super+Q", "Nothing"]);
-    let mods = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let mods = Mods { shift: true, ..Mods::default() };
     press_key(&mut a, &ctx, keysym::DELETE, mods);
     assert_eq!(a.shortcuts.rows[1].cells, ["Super+Q", "Close the window"]);
 }
@@ -136,16 +123,10 @@ fn super_shift_d_presses_no_access_key_on_the_shortcuts_page() {
     a.blur_side_lists();
     a.sheet.pages[Page::Shortcuts.index()].focus_id(pages::SC_EDIT);
     assert_eq!(holders(&a), PAGE);
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let shift = Mods { shift: true, ..Mods::default() };
     let d = key_input(0x44, shift, Some("D"));
     a.event(MAIN, Event::SuperKey(d.clone()), &mut ctx);
-    assert!(
-        a.shortcut.is_none(),
-        "Super+Shift+D opens no Add Shortcut box"
-    );
+    assert!(a.shortcut.is_none(), "Super+Shift+D opens no Add Shortcut box");
     a.event(MAIN, Event::Key(d), &mut ctx);
     assert!(a.shortcut.is_some(), "Shift+D presses A&dd...");
 }
@@ -161,10 +142,7 @@ fn a_bind_on_the_high_contrast_chord_says_what_takes_it_while_that_shortcut_is_o
     .unwrap();
     let mut a = SettingsApp::open(path, "us".into());
     let what = |a: &SettingsApp| a.shortcuts.rows[row_of(a, "Super+Alt+h")].cells[1].clone();
-    assert_eq!(
-        what(&a),
-        "Explorer (taken by High Contrast on and off, set on Text and Keys)"
-    );
+    assert_eq!(what(&a), "Explorer (taken by High Contrast on and off, set on Text and Keys)");
     let p = Page::TextKeys.index();
     let id = "high_contrast_shortcut";
     a.sheet.pages[p].set_check(id, false);
@@ -215,9 +193,6 @@ fn a_hover_over_the_shortcut_list_draws_its_rows_as_a_whole_frame_does() {
             }
         }
         let rows_light = look == Interface::Glass;
-        assert!(
-            parts > 4 || !rows_light,
-            "{name}: {parts} frames for a part of the window"
-        );
+        assert!(parts > 4 || !rows_light, "{name}: {parts} frames for a part of the window");
     }
 }

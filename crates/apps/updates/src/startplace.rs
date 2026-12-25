@@ -55,12 +55,7 @@ impl InStart {
         let folders: Vec<&str> = self.folders.iter().map(String::as_str).collect();
         let (count, folders) = (self.apps.len(), guard::listed(&folders));
         let name = said_name(self.apps.first()?);
-        Some(tr!(
-            "installer-in-start",
-            count = count,
-            name = name,
-            folders = folders
-        ))
+        Some(tr!("installer-in-start", count = count, name = name, folders = folders))
     }
 
     pub fn only(&self) -> Option<&AppEntry> {
@@ -122,9 +117,7 @@ pub fn exported(at: Installation) -> Entries {
 }
 
 pub fn of_app(at: Installation, app: &str) -> Entries {
-    (exported(at).into_iter())
-        .filter(|(_, file)| is_of_app(file, app))
-        .collect()
+    (exported(at).into_iter()).filter(|(_, file)| is_of_app(file, app)).collect()
 }
 
 fn is_of_app(file: &Path, app: &str) -> bool {
@@ -192,10 +185,7 @@ mod tests {
         assert_eq!(one.note().unwrap(), "writer is in Start under Office.");
         assert_eq!(one.only().map(|a| a.id.stem()), Some("writer"));
         let two = of(&["writer", "draw"]);
-        assert_eq!(
-            two.note().unwrap(),
-            "Its programs are in Start under Graphics, Office."
-        );
+        assert_eq!(two.note().unwrap(), "Its programs are in Start under Graphics, Office.");
         assert_eq!(two.only(), None);
         let none = of(&["helper", "gone"]);
         assert_eq!((none.note(), none.only()), (None, None));
@@ -216,11 +206,8 @@ mod tests {
         let files = ["", "/a.desktop", "/kde/b.desktop", "/c.txt"]
             .map(|f| format!("{}/applications{f}\n", root.display()));
         let files = format!("{}/usr/share/xsessions/x.desktop\n", files.concat());
-        let brought = [
-            ("a.desktop", "a.desktop"),
-            ("kde-b.desktop", "kde/b.desktop"),
-        ]
-        .map(|(id, f)| (id.parse().unwrap(), root.join("applications").join(f)));
+        let brought = [("a.desktop", "a.desktop"), ("kde-b.desktop", "kde/b.desktop")]
+            .map(|(id, f)| (id.parse().unwrap(), root.join("applications").join(f)));
         assert_eq!(entries_in(&files, &[apps]), brought.into());
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -257,10 +244,7 @@ mod tests {
             is_of_app(&file, "org.a.App")
         };
         assert!(is("org.a.App"));
-        assert!(
-            !is("org.a.App.Calc"),
-            "an app whose id begins with the other's"
-        );
+        assert!(!is("org.a.App.Calc"), "an app whose id begins with the other's");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

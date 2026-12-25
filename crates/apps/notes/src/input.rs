@@ -240,13 +240,7 @@ impl Notes {
             return Reply::none();
         };
         match p {
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                mods,
-            } => {
+            PointerInput::Press { x, y, button: BTN_LEFT, time, mods } => {
                 let over = stickynote::hit(&lay, x, y);
                 if n.strip.press(over) {
                     return Reply::redraw();
@@ -268,29 +262,15 @@ impl Notes {
                 }
                 Reply::none()
             }
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_MIDDLE,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_MIDDLE, .. } => {
                 if !el.inner.contains(x, y) {
                     return Reply::none();
                 }
                 n.dragging = None;
                 let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y, 1);
-                Reply {
-                    redraw: true,
-                    paste_primary: n.edit.press_middle(pos),
-                    ..Reply::none()
-                }
+                Reply { redraw: true, paste_primary: n.edit.press_middle(pos), ..Reply::none() }
             }
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_RIGHT,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_RIGHT, .. } => {
                 if el.inner.contains(x, y) {
                     let pos = multiedit::pos_at(text, &m, &n.edit, &el, n.view, x, y, 1);
                     let (start, end) = n.edit.selection();
@@ -321,10 +301,7 @@ impl Notes {
                     Some(Part::Delete) => self.ask_delete(win),
                     None => Reply::redraw(),
                 };
-                Reply {
-                    copy_primary: picked.or(reply.copy_primary),
-                    ..reply
-                }
+                Reply { copy_primary: picked.or(reply.copy_primary), ..reply }
             }
             PointerInput::Motion { x, y } => {
                 let lit = n.strip.motion(stickynote::hit(&lay, x, y));
@@ -375,10 +352,6 @@ impl Notes {
         };
         let step =
             multiedit::select_drag(&ctx.text, &m, &mut n.edit, &el, &mut n.view, x, y, 1, tick);
-        Reply {
-            redraw: step.changed,
-            tick: step.scrolling,
-            ..Reply::none()
-        }
+        Reply { redraw: step.changed, tick: step.scrolling, ..Reply::none() }
     }
 }

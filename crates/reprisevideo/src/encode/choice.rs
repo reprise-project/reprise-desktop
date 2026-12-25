@@ -51,37 +51,22 @@ mod tests {
     #[test]
     fn a_chosen_encoder_that_is_unavailable_falls_back_to_auto() {
         let working = [VAAPI, Backend::Software];
-        assert_eq!(
-            order(EncoderChoice::Nvenc, &working),
-            [VAAPI, Backend::Software]
-        );
-        assert_eq!(
-            label(EncoderChoice::Nvenc, Some(VAAPI)),
-            "VA-API H.264 (NVENC unavailable)"
-        );
+        assert_eq!(order(EncoderChoice::Nvenc, &working), [VAAPI, Backend::Software]);
+        assert_eq!(label(EncoderChoice::Nvenc, Some(VAAPI)), "VA-API H.264 (NVENC unavailable)");
         assert_eq!(
             order(EncoderChoice::Software, &working),
             [Backend::Software, VAAPI],
             "the chosen one first, then auto's order"
         );
-        assert_eq!(
-            label(EncoderChoice::Software, Some(Backend::Software)),
-            "Software H.264"
-        );
-        assert_eq!(
-            label(EncoderChoice::Software, Some(VAAPI)),
-            "VA-API H.264 (x264 unavailable)"
-        );
+        assert_eq!(label(EncoderChoice::Software, Some(Backend::Software)), "Software H.264");
+        assert_eq!(label(EncoderChoice::Software, Some(VAAPI)), "VA-API H.264 (x264 unavailable)");
         assert_eq!(
             order(EncoderChoice::Auto, &working),
             [VAAPI, Backend::Software],
             "a VA-API failure goes on to x264, not straight to bitmaps"
         );
         assert_eq!(label(EncoderChoice::Auto, Some(VAAPI)), "VA-API H.264");
-        assert_eq!(
-            order(EncoderChoice::Vaapi, &working),
-            [VAAPI, Backend::Software]
-        );
+        assert_eq!(order(EncoderChoice::Vaapi, &working), [VAAPI, Backend::Software]);
         assert_eq!(order(EncoderChoice::Vulkan, &[]), [], "nothing works");
         assert_eq!(label(EncoderChoice::Vulkan, None), BITMAP_LABEL);
     }
@@ -95,10 +80,7 @@ mod tests {
     #[test]
     fn the_bus_lists_what_works_and_none() {
         let low_power = Backend::Vaapi { low_power: true };
-        assert_eq!(
-            names(&[low_power, Backend::Software]),
-            ["vaapi", "software", "none"]
-        );
+        assert_eq!(names(&[low_power, Backend::Software]), ["vaapi", "software", "none"]);
         assert_eq!(names(&[]), ["none"]);
     }
 }

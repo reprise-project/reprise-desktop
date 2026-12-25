@@ -272,10 +272,7 @@ mod tests {
     fn a_pid_sums_over_its_instances_and_takes_the_larger_list() {
         let graphics = vec![entry(10, 100, 0), entry(10, 50, 1), entry(10, 50, 1)];
         let compute = vec![entry(10, 120, 0), entry(11, 30, 0)];
-        assert_eq!(
-            by_pid(&[graphics, compute]),
-            Some(HashMap::from([(10, 150), (11, 30)]))
-        );
+        assert_eq!(by_pid(&[graphics, compute]), Some(HashMap::from([(10, 150), (11, 30)])));
     }
 
     #[test]

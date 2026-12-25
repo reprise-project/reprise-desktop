@@ -95,11 +95,7 @@ impl<T> GroupList<T> {
 
     /// Also shows the header right above row `i`.
     fn show(&mut self, i: usize, visible: usize) {
-        let above = if i > 0 && matches!(self.rows[i - 1], Row::Group(_)) {
-            i - 1
-        } else {
-            i
-        };
+        let above = if i > 0 && matches!(self.rows[i - 1], Row::Group(_)) { i - 1 } else { i };
         if above < self.top {
             self.top = above;
         } else if i >= self.top + visible {
@@ -121,10 +117,7 @@ impl<T> GroupList<T> {
 
     /// Type-ahead over every row, the headers included.
     pub fn jump(&mut self, ch: char, visible: usize) -> bool {
-        match self
-            .typed
-            .find(self.rows.iter().map(Row::label), self.selected, ch)
-        {
+        match self.typed.find(self.rows.iter().map(Row::label), self.selected, ch) {
             Some(k) if self.selected != Some(k) => {
                 self.select(k, visible);
                 true
@@ -142,11 +135,7 @@ impl<T> GroupList<T> {
     }
 
     fn at(&self, visible: usize) -> RowScroll {
-        RowScroll {
-            top: self.top,
-            visible,
-            total: self.rows.len(),
-        }
+        RowScroll { top: self.top, visible, total: self.rows.len() }
     }
 }
 
@@ -183,15 +172,7 @@ pub fn layout_rows<T>(list: &GroupList<T>, frame: Rect, cm: &ControlMetrics, row
         inner.width -= cm.scroll;
         sb
     });
-    Layout {
-        frame,
-        inner,
-        visible,
-        scrollbar,
-        thumb_min: cm.thumb_min,
-        row_h,
-        text: cm.text,
-    }
+    Layout { frame, inner, visible, scrollbar, thumb_min: cm.thumb_min, row_h, text: cm.text }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -202,9 +183,7 @@ pub enum Hit {
 
 /// `None` for a row out of view.
 pub fn row_rect<T>(list: &GroupList<T>, lay: &Layout, i: usize) -> Option<Rect> {
-    let k = i
-        .checked_sub(list.top)
-        .filter(|&k| k < lay.visible && i < list.rows.len())?;
+    let k = i.checked_sub(list.top).filter(|&k| k < lay.visible && i < list.rows.len())?;
     let y = lay.inner.y + k as i32 * lay.row_h;
     Some(Rect::new(lay.inner.x, y, lay.inner.width, lay.row_h))
 }
@@ -212,10 +191,7 @@ pub fn row_rect<T>(list: &GroupList<T>, lay: &Layout, i: usize) -> Option<Rect> 
 /// A row in view, or a part of the scrollbar.
 pub fn hit<T>(list: &GroupList<T>, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if let Some(sb) = lay.scrollbar.filter(|sb| sb.contains(x, y)) {
-        return list
-            .at(lay.visible)
-            .hit(sb, lay.thumb_min, x, y)
-            .map(Hit::Bar);
+        return list.at(lay.visible).hit(sb, lay.thumb_min, x, y).map(Hit::Bar);
     }
     if !lay.inner.contains(x, y) {
         return None;
@@ -237,9 +213,7 @@ impl Hit {
 
 /// The top row for a thumb grabbed `grab` px below its own top, with the pointer at `y`.
 pub fn top_at<T>(list: &GroupList<T>, lay: &Layout, y: i32, grab: i32) -> usize {
-    lay.scrollbar.map_or(list.top, |sb| {
-        list.at(lay.visible).top_at(sb, lay.thumb_min, y, grab)
-    })
+    lay.scrollbar.map_or(list.top, |sb| list.at(lay.visible).top_at(sb, lay.thumb_min, y, grab))
 }
 
 /// Row `i`'s label box while it is in view, from its pen to short of its trail.
@@ -252,12 +226,7 @@ pub fn label_rect<T>(
     let row = row_rect(list, lay, i)?;
     let x = lay.frame.x + columns(&list.rows[i], icon_slot(lay, icons)).1;
     let trail = lay.text.len(list.trail.get(i).copied().unwrap_or(0));
-    Some(Rect::new(
-        x,
-        row.y,
-        (row.right() - trail - x).max(0),
-        row.height,
-    ))
+    Some(Rect::new(x, row.y, (row.right() - trail - x).max(0), row.height))
 }
 
 /// Whether `draw` cuts neither row `i`'s label nor its detail short.
@@ -323,15 +292,7 @@ pub fn draw<T>(
     c.fill_rect(frame, cs.window);
     draw_field_frame(c, p, frame, cs.window);
     if let Some(sb) = lay.scrollbar {
-        draw_scrollbar(
-            c,
-            p,
-            sb.scaled(s),
-            list.top,
-            lay.visible,
-            list.rows.len(),
-            None,
-        );
+        draw_scrollbar(c, p, sb.scaled(s), list.top, lay.visible, list.rows.len(), None);
     }
     let inner = lay.inner.scaled(s);
     let rh = lay.row_h * s;
@@ -345,11 +306,7 @@ pub fn draw<T>(
         if let Some(Some(ic)) = icons.get(i) {
             // An icon not yet loaded at the text size sits centred in the column.
             let dx = ((slot * s - ic.width as i32) / 2).max(0);
-            c.blit_over(
-                frame.x + icon_x * s + dx,
-                y + (rh - ic.height as i32) / 2,
-                ic,
-            );
+            c.blit_over(frame.x + icon_x * s + dx, y + (rh - ic.height as i32) / 2, ic);
         }
         let tx = frame.x + text_x * s;
         let trail = lay.text.len(list.trail.get(i).copied().unwrap_or(0)) * s;
@@ -377,14 +334,12 @@ pub fn draw<T>(
             }
             cs.button_text
         };
-        text.pinned(label.lang)
-            .draw(c, tr, &label.text, false, fg, Align::Left, px);
+        text.pinned(label.lang).draw(c, tr, &label.text, false, fg, Align::Left, px);
         if let Some(d) = list.detail.get(i).filter(|d| !d.is_empty()) {
             let dx = tx + tw + lay.text.len(DETAIL_GAP) * s;
             let dr = Rect::new(dx, y, (tr.right() - dx).max(0), rh);
             let shown = text.ellipsize(d, dr.width, false, px);
-            text.pinned(shown.lang)
-                .draw(c, dr, &shown.text, false, cs.gray_text, Align::Left, px);
+            text.pinned(shown.lang).draw(c, dr, &shown.text, false, cs.gray_text, Align::Left, px);
         }
     }
 }
@@ -401,12 +356,8 @@ pub fn access<T>(
     key: impl std::hash::Hash,
 ) -> crate::access::accesskit::NodeId {
     use crate::access::{self, accesskit::Node, accesskit::Role};
-    let shown = Rect::new(
-        lay.inner.x,
-        lay.inner.y,
-        lay.inner.width,
-        lay.visible as i32 * lay.row_h,
-    );
+    let shown =
+        Rect::new(lay.inner.x, lay.inner.y, lay.inner.width, lay.visible as i32 * lay.row_h);
     let mut n = access::node(Role::ListBox, shown);
     n.set_label(name);
     access::focusable(&mut n, true);
@@ -450,20 +401,11 @@ mod tests {
     fn list(n: usize) -> GroupList<usize> {
         let mut rows = vec![
             Row::Group("Recommended Programs:".into()),
-            Row::Item {
-                name: "Micro".into(),
-                data: 1,
-            },
-            Row::Item {
-                name: "Vim".into(),
-                data: 2,
-            },
+            Row::Item { name: "Micro".into(), data: 1 },
+            Row::Item { name: "Vim".into(), data: 2 },
             Row::Group("Other Programs:".into()),
         ];
-        rows.extend((0..n).map(|i| Row::Item {
-            name: format!("Program {i:02}"),
-            data: 10 + i,
-        }));
+        rows.extend((0..n).map(|i| Row::Item { name: format!("Program {i:02}"), data: 10 + i }));
         GroupList::new(rows)
     }
 
@@ -478,11 +420,7 @@ mod tests {
         assert_eq!(hit(&list(12), &l, 100, 104 + 10 * 18), Some(Hit::Row(10)));
         assert_eq!(hit(&list(12), &l, 100, 104 + 11 * 18 + 2), None);
         assert_eq!(hit(&list(12), &l, 355, 106), Some(Hit::Bar(BarHit::Back)));
-        assert!(
-            layout(&list(3), frame, &ControlMetrics::CLASSIC)
-                .scrollbar
-                .is_none()
-        );
+        assert!(layout(&list(3), frame, &ControlMetrics::CLASSIC).scrollbar.is_none());
         assert_eq!(hit(&list(3), &l, 100, 104 + 8 * 18), None, "past the rows");
     }
 
@@ -541,23 +479,10 @@ mod tests {
         let frame = Rect::new(0, 0, 200, 120);
         let l = layout(&g, frame, &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(200, 120);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &g,
-            &l,
-            &[],
-            Shown::Focused,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &g, &l, &[], Shown::Focused, px);
         let hi = cs.hilight.argb();
-        let cols: Vec<i32> = (0..200)
-            .filter(|&x| (0..120).any(|y| c.get(x, y) == hi))
-            .collect();
-        let rows: Vec<i32> = (0..120)
-            .filter(|&y| (0..200).any(|x| c.get(x, y) == hi))
-            .collect();
+        let cols: Vec<i32> = (0..200).filter(|&x| (0..120).any(|y| c.get(x, y) == hi)).collect();
+        let rows: Vec<i32> = (0..120).filter(|&y| (0..200).any(|x| c.get(x, y) == hi)).collect();
         let w = text.measure("Micro", false, px);
         assert_eq!((cols[0], *cols.last().unwrap()), (43, 43 + w + 7 - 1));
         assert_eq!((rows[0], *rows.last().unwrap()), (20, 37));
@@ -576,38 +501,22 @@ mod tests {
         g.trail = vec![0, 0, 60];
         let l = layout(&g, Rect::new(0, 0, 300, 120), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(300, 120);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &g,
-            &l,
-            &[],
-            Shown::Focused,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &g, &l, &[], Shown::Focused, px);
         let grey = cs.gray_text.argb();
         let grey_cols = |row: i32| -> Vec<i32> {
             let r = row_rect(&g, &l, row as usize).unwrap();
-            (r.x..r.right())
-                .filter(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) == grey))
-                .collect()
+            (r.x..r.right()).filter(|&x| (r.y..r.bottom()).any(|y| c.get(x, y) == grey)).collect()
         };
         let micro = grey_cols(1);
         let w = text.measure("Micro", false, px);
         assert!(micro[0] > 43 + w + 7, "past the highlight: {micro:?}");
         let vim = grey_cols(2);
         let trail_x = l.inner.right() - 60;
-        assert!(
-            *vim.last().unwrap() < trail_x,
-            "short of the trail: {vim:?}"
-        );
+        assert!(*vim.last().unwrap() < trail_x, "short of the trail: {vim:?}");
         assert!(grey_cols(0).is_empty(), "no detail on a header");
         let mut t = crate::access::Tree::window("", (300, 120));
         access(&g, &l, "List", &mut t, crate::access::ROOT, "list");
-        let described = t
-            .nodes()
-            .any(|(_, n)| n.description() == Some("terminal editor"));
+        let described = t.nodes().any(|(_, n)| n.description() == Some("terminal editor"));
         assert!(described, "a reader hears the detail");
     }
 
@@ -618,16 +527,7 @@ mod tests {
         let g = list(2);
         let l = layout(&g, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(200, 120);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &g,
-            &l,
-            &[],
-            shown,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &g, &l, &[], shown, px);
         let w = text.measure("Micro", false, px);
         (c, theme, 43 + w + 7 - 1)
     }
@@ -643,8 +543,7 @@ mod tests {
         assert_eq!(c.get(43, 37), black, "bottom-left corner");
         let edge: Vec<u32> = (21..37).map(|y| c.get(right, y)).collect();
         assert!(
-            edge.windows(2)
-                .all(|w| w[0] != w[1] && [black, inv].contains(&w[0])),
+            edge.windows(2).all(|w| w[0] != w[1] && [black, inv].contains(&w[0])),
             "the right edge alternates the two inks"
         );
         assert_eq!(c.get(44, 21), cs.hilight.argb(), "the highlight inside");
@@ -779,10 +678,7 @@ mod tests {
                             .flat_map(|y| (band.x..tx * s).map(move |x| (x, y)))
                             .filter(|&(x, y)| c.get(x, y) != bare.get(x, y))
                             .count();
-                        assert_eq!(
-                            label_ink, 0,
-                            "{at} row {k}: the label's ink clears the icon"
-                        );
+                        assert_eq!(label_ink, 0, "{at} row {k}: the label's ink clears the icon");
                     }
                     if pct == 200 {
                         hashes.push((at, crate::pins::fnv(&c)));

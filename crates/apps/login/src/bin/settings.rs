@@ -53,10 +53,7 @@ fn main() -> ExitCode {
         return ExitCode::from(1);
     }
     let mut input = Vec::new();
-    if let Err(e) = std::io::stdin()
-        .take(MAX_REQUEST as u64 + 1)
-        .read_to_end(&mut input)
-    {
+    if let Err(e) = std::io::stdin().take(MAX_REQUEST as u64 + 1).read_to_end(&mut input) {
         eprintln!("reading the settings: {e}");
         return ExitCode::from(1);
     }
@@ -90,9 +87,7 @@ fn main() -> ExitCode {
         Ok(uid) => format!("uid {uid}"),
         Err(_) => "root, without pkexec,".into(),
     };
-    journal(&format!(
-        "{who} changed the machine settings in {MACHINE_CONFIG}"
-    ));
+    journal(&format!("{who} changed the machine settings in {MACHINE_CONFIG}"));
     if active() {
         match Command::new(SYSTEMCTL).args(["reload", UNIT]).status() {
             Ok(s) if s.success() => {}
@@ -104,10 +99,7 @@ fn main() -> ExitCode {
 }
 
 fn active() -> bool {
-    Command::new(SYSTEMCTL)
-        .args(["is-active", "--quiet", UNIT])
-        .status()
-        .is_ok_and(|s| s.success())
+    Command::new(SYSTEMCTL).args(["is-active", "--quiet", UNIT]).status().is_ok_and(|s| s.success())
 }
 
 /// Logs `msg` through syslog, since stderr belongs to the caller under pkexec.
@@ -117,11 +109,7 @@ fn journal(msg: &str) {
     };
     // SAFETY: both strings are NUL-terminated, the ident is static, and "%s" takes one string.
     unsafe {
-        libc::openlog(
-            c"reprise-login-settings".as_ptr(),
-            libc::LOG_PID,
-            libc::LOG_AUTHPRIV,
-        );
+        libc::openlog(c"reprise-login-settings".as_ptr(), libc::LOG_PID, libc::LOG_AUTHPRIV);
         libc::syslog(libc::LOG_NOTICE, c"%s".as_ptr(), msg.as_ptr());
     }
 }

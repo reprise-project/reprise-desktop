@@ -135,9 +135,7 @@ pub fn failure(e: &Error) -> String {
     // Wrong-passphrase wording varies by cryptsetup version.
     let m = e.message.to_lowercase();
     let wrong = e.kind == ErrorKind::Other
-        && ["passphrase", "not permitted", "no key"]
-            .iter()
-            .any(|w| m.contains(w));
+        && ["passphrase", "not permitted", "no key"].iter().any(|w| m.contains(w));
     match wrong {
         true => self::wrong(),
         false => e.message.clone(),
@@ -195,16 +193,9 @@ impl Unlock {
 
     pub fn new(volume: String, words: Words, lines: &[String], icon: Option<Canvas>) -> Unlock {
         let refs: Vec<&str> = lines.iter().map(|s| s.as_str()).collect();
-        let dy = if words.confirm.is_some() {
-            CONFIRM_DY
-        } else {
-            0
-        };
-        let secret = || Control::Edit {
-            edit: TextEdit::secret(),
-            first: Cell::new(0),
-            enabled: true,
-        };
+        let dy = if words.confirm.is_some() { CONFIRM_DY } else { 0 };
+        let secret =
+            || Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true };
         let mut items = vec![
             Item::picture("icon", ICON, icon),
             Item::lines("message", message_rect(refs.len()), &refs),
@@ -213,11 +204,7 @@ impl Unlock {
                 Rect::new(LABEL_X, FIELD_Y + LABEL_DY, 100, LINE_H),
                 &words.label,
             ),
-            Item::new(
-                "passphrase",
-                Rect::new(FIELD_X, FIELD_Y, FIELD_W, FIELD_H),
-                secret(),
-            ),
+            Item::new("passphrase", Rect::new(FIELD_X, FIELD_Y, FIELD_W, FIELD_H), secret()),
         ];
         if let Some(confirm) = &words.confirm {
             items.extend([
@@ -226,11 +213,7 @@ impl Unlock {
                     Rect::new(LABEL_X, FIELD_Y + dy + LABEL_DY, 100, LINE_H),
                     &confirm.label,
                 ),
-                Item::new(
-                    "confirm",
-                    Rect::new(FIELD_X, FIELD_Y + dy, FIELD_W, FIELD_H),
-                    secret(),
-                ),
+                Item::new("confirm", Rect::new(FIELD_X, FIELD_Y + dy, FIELD_W, FIELD_H), secret()),
             ]);
         }
         let status_w = CLIENT.0 - LABEL_X - 16;
@@ -351,10 +334,7 @@ impl Unlock {
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        let paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let paint = Paint { s: 1, ..forms.paint() };
         form::draw(c, &ctx.text, &paint, &self.form, true, forms.fonts.size_px);
     }
 
@@ -529,10 +509,7 @@ mod tests {
                 };
                 past("caps lock over the field", ends[0].bottom() - ends[1].y);
                 past("status over caps lock", ends[1].bottom() - ends[2].y);
-                past(
-                    "status over the rule",
-                    ends[2].bottom() - theme.text.len(rule),
-                );
+                past("status over the rule", ends[2].bottom() - theme.text.len(rule));
                 d.set_caps_lock(false);
                 assert_eq!((d.said("caps_lock"), d.status()), ("", LONG));
             }
@@ -617,9 +594,7 @@ mod tests {
 
     fn icon_size(d: &Unlock) -> Option<(u32, u32)> {
         match d.form.item("icon").map(|i| &i.control) {
-            Some(Control::Picture {
-                canvas: Some(c), ..
-            }) => Some((c.width, c.height)),
+            Some(Control::Picture { canvas: Some(c), .. }) => Some((c.width, c.height)),
             _ => None,
         }
     }
@@ -636,11 +611,7 @@ mod tests {
         assert_eq!(icon_size(&d), Some((64, 64)), "64 px once the text doubles");
 
         let fresh = Unlock::open("sdc".into(), "VAULT", &mut ctx);
-        assert_eq!(
-            icon_size(&fresh),
-            Some((64, 64)),
-            "64 px when opened at 200%"
-        );
+        assert_eq!(icon_size(&fresh), Some((64, 64)), "64 px when opened at 200%");
     }
 
     #[test]
@@ -667,9 +638,9 @@ mod tests {
 
     fn icon_mid(d: &Unlock) -> Option<u32> {
         match d.form.item("icon").map(|i| &i.control) {
-            Some(Control::Picture {
-                canvas: Some(c), ..
-            }) => Some(c.get(c.width as i32 / 2, c.height as i32 / 2)),
+            Some(Control::Picture { canvas: Some(c), .. }) => {
+                Some(c.get(c.width as i32 / 2, c.height as i32 / 2))
+            }
             _ => None,
         }
     }
@@ -702,38 +673,22 @@ mod tests {
         use reprisekit::glass::{Mode, Settings};
         use reprisekit::interface::Interface;
         use reprisekit::interfaces::{theme_for, theme_with};
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        };
+        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
         let themes = [
             ("glass", theme_for(Interface::Glass)),
-            (
-                "glass dark",
-                theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
             ("classic", theme_for(Interface::Classic)),
             ("blue", theme_for(Interface::Blue)),
         ];
         let confirm = Words {
-            confirm: Some(Confirm {
-                label: "Confirm:".into(),
-                mismatch: String::new(),
-            }),
+            confirm: Some(Confirm { label: "Confirm:".into(), mismatch: String::new() }),
             ..Words::drive("VAULT")
         };
         let nowhere = Path::new("/nonexistent");
         let mut got = Vec::new();
         for (name, theme) in themes {
-            for (what, words) in [
-                ("drive", Words::drive("VAULT")),
-                ("confirm", confirm.clone()),
-            ] {
-                let dy = if words.confirm.is_some() {
-                    CONFIRM_DY
-                } else {
-                    0
-                };
+            for (what, words) in [("drive", Words::drive("VAULT")), ("confirm", confirm.clone())] {
+                let dy = if words.confirm.is_some() { CONFIRM_DY } else { 0 };
                 let mut d = Unlock::new("sdc".into(), words, &[message("VAULT")], None);
                 d.fail("The passphrase is not correct.");
                 for pct in [100, 200] {
@@ -744,14 +699,8 @@ mod tests {
                     let (w, h) = (u.len(CLIENT.0), u.len(CLIENT.1 + dy));
                     let rule = u.len(BTN_Y + dy - form::BAND_ABOVE);
                     let status = u.rect(Rect::new(LABEL_X, STATUS_Y + dy, MSG_W, LINE_H));
-                    assert!(
-                        status.bottom() <= rule,
-                        "{name} {what} {pct}%: status over the rule"
-                    );
-                    assert!(
-                        rule < u.len(BTN_Y + dy),
-                        "{name} {what} {pct}%: rule over OK"
-                    );
+                    assert!(status.bottom() <= rule, "{name} {what} {pct}%: status over the rule");
+                    assert!(rule < u.len(BTN_Y + dy), "{name} {what} {pct}%: rule over OK");
                     for s in [1, 2] {
                         let tag = format!("{name} {what} {pct}% {s}");
                         let mut c = Canvas::with_scale(w as u32, h as u32, s);
@@ -825,10 +774,7 @@ mod tests {
             }
             for i in [0, 1] {
                 let (waiting, ready) = (&seen[i], &seen[i + 2]);
-                assert_ne!(
-                    waiting.0, ready.0,
-                    "{name} {i}: the field greys while it waits"
-                );
+                assert_ne!(waiting.0, ready.0, "{name} {i}: the field greys while it waits");
                 assert_ne!(waiting.1, ready.1, "{name} {i}: OK greys while it waits");
             }
         }
@@ -838,12 +784,7 @@ mod tests {
 
     #[test]
     fn ok_waits_for_a_passphrase_and_hands_it_over_once() {
-        let mut d = Unlock::new(
-            "sdc".into(),
-            Words::drive("VAULT"),
-            &[message("VAULT")],
-            None,
-        );
+        let mut d = Unlock::new("sdc".into(), Words::drive("VAULT"), &[message("VAULT")], None);
         assert!(matches!(d.event(form::Event::Default), Outcome::None));
         typed(&mut d, "hunter2");
         match d.event(form::Event::Default) {
@@ -860,13 +801,8 @@ mod tests {
 
     #[test]
     fn an_armed_box_takes_no_key_or_press_until_it_has_been_open_for_its_wait() {
-        let mut d = Unlock::new(
-            "sdc".into(),
-            Words::drive("VAULT"),
-            &[message("VAULT")],
-            None,
-        )
-        .armed();
+        let mut d =
+            Unlock::new("sdc".into(), Words::drive("VAULT"), &[message("VAULT")], None).armed();
         let now = std::time::Instant::now();
         assert!(!d.form.consent_press(now));
         assert!(!d.form.consent_key(0x61, now));
@@ -875,12 +811,7 @@ mod tests {
 
     #[test]
     fn a_wrong_passphrase_says_so_and_takes_another() {
-        let mut d = Unlock::new(
-            "sdc".into(),
-            Words::drive("VAULT"),
-            &[message("VAULT")],
-            None,
-        );
+        let mut d = Unlock::new("sdc".into(), Words::drive("VAULT"), &[message("VAULT")], None);
         typed(&mut d, "nope");
         d.event(form::Event::Default);
         d.fail(&wrong());
@@ -891,10 +822,7 @@ mod tests {
 
     fn confirming() -> Unlock {
         let words = Words {
-            confirm: Some(Confirm {
-                label: "Again:".into(),
-                mismatch: "They differ.".into(),
-            }),
+            confirm: Some(Confirm { label: "Again:".into(), mismatch: "They differ.".into() }),
             ..Words::drive("VAULT")
         };
         Unlock::new("a.zip".into(), words, &[message("VAULT")], None)
@@ -944,10 +872,7 @@ mod tests {
             focus_on(&mut d, "confirm");
             typed(&mut d, "hunter2");
             let out = match close {
-                true => d.input(
-                    Event::CloseRequest,
-                    &mut ctx_on(Path::new("/nowhere"), "x", 100),
-                ),
+                true => d.input(Event::CloseRequest, &mut ctx_on(Path::new("/nowhere"), "x", 100)),
                 false => d.event(form::Event::Cancel),
             };
             assert!(matches!(out, Outcome::Cancel));
@@ -974,9 +899,6 @@ mod tests {
 
     #[test]
     fn the_message_names_the_drive() {
-        assert_eq!(
-            message("VAULT"),
-            "'VAULT' is encrypted. Type its passphrase to unlock it."
-        );
+        assert_eq!(message("VAULT"), "'VAULT' is encrypted. Type its passphrase to unlock it.");
     }
 }

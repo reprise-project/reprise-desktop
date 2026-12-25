@@ -111,11 +111,9 @@ pub fn status(t: &Tree, at: Option<NodeId>, answered: bool, waited_out: bool) ->
 /// `space` is `(total, free)` bytes. Empty until known, and for a file system that gives none.
 pub fn disk(space: Option<(u64, u64)>) -> String {
     match space {
-        Some((total, free)) if total > 0 => tr!(
-            "disk-space",
-            free = short_size_floor(free),
-            total = short_size(total)
-        ),
+        Some((total, free)) if total > 0 => {
+            tr!("disk-space", free = short_size_floor(free), total = short_size(total))
+        }
         _ => String::new(),
     }
 }
@@ -173,14 +171,8 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let s = counted(&d.path().join("gone"));
         let t = s.tree();
-        assert_eq!(
-            status(&t, Some(0), true, false),
-            "The folder cannot be read."
-        );
-        assert_eq!(
-            status(&t, Some(0), false, true),
-            "The location is not responding."
-        );
+        assert_eq!(status(&t, Some(0), true, false), "The folder cannot be read.");
+        assert_eq!(status(&t, Some(0), false, true), "The location is not responding.");
     }
 
     #[test]
@@ -220,10 +212,7 @@ mod tests {
 
     #[test]
     fn the_disk_line_gives_the_free_space_and_the_size() {
-        assert_eq!(
-            disk(Some((64 << 30, 3 << 29))),
-            "1.50 GB free of 64.0 GB on this disk"
-        );
+        assert_eq!(disk(Some((64 << 30, 3 << 29))), "1.50 GB free of 64.0 GB on this disk");
         let nearly = (1 << 30) - 400 * 1024;
         assert_eq!(
             disk(Some((64 << 30, nearly))),

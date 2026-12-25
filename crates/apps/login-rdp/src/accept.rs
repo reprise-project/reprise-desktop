@@ -60,10 +60,7 @@ use crate::limits::{
 use crate::link::LinkSender;
 use crate::negotiate;
 
-const DESKTOP: DesktopSize = DesktopSize {
-    width: 1024,
-    height: 768,
-};
+const DESKTOP: DesktopSize = DesktopSize { width: 1024, height: 768 };
 /// For the logon error PDUs and close_notify to leave.
 const FAREWELL: Duration = Duration::from_secs(2);
 /// The MCS channel a server's Share Control PDUs name as their source.
@@ -268,17 +265,11 @@ pub struct ConnKeyLog {
 
 impl ConnKeyLog {
     pub fn client_secret(&self) -> Option<Zeroizing<Vec<u8>>> {
-        self.client
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.client.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn server_secret(&self) -> Option<Zeroizing<Vec<u8>>> {
-        self.server
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.server.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn slot(&self, label: &str) -> Option<&Mutex<Option<Zeroizing<Vec<u8>>>>> {
@@ -331,10 +322,7 @@ fn over_limit(e: &io::Error) -> bool {
 
 impl<S> Limited<S> {
     pub fn new(inner: S) -> Limited<S> {
-        Limited {
-            inner,
-            left: MAX_PREAUTH_BYTES,
-        }
+        Limited { inner, left: MAX_PREAUTH_BYTES }
     }
 
     pub fn into_inner(self) -> S {
@@ -480,27 +468,18 @@ async fn accept(
 ) -> Result<Pending, Refused> {
     let (ctx, conn, peer) = (link.ctx, link.conn, link.peer);
     let mut framed = TokioFramed::new(Limited::new(tcp));
-    let request = framed
-        .read_by_hint(&ironrdp_pdu::X224_HINT)
-        .await
-        .map_err(read_error)?;
+    let request = framed.read_by_hint(&ironrdp_pdu::X224_HINT).await.map_err(read_error)?;
     let (offered, cookie) = negotiate::peek_request(&request)
         .ok_or_else(|| Refused::Negotiation("not an X.224 Connection Request".into()))?;
-    let names: Vec<String> = (ctx.nla_users.borrow().iter())
-        .map(|u| u.user.clone())
-        .collect();
+    let names: Vec<String> = (ctx.nla_users.borrow().iter()).map(|u| u.user.clone()).collect();
     let chosen = negotiate::choose_protocol(offered, cookie.as_deref(), &names);
     if chosen.is_some_and(|p| p.intersects(SecurityProtocol::HYBRID | SecurityProtocol::HYBRID_EX))
     {
         (ctx.nla_throttle.borrow_mut().check(peer.ip())).map_err(Refused::Throttled)?;
     }
     // With no protocol to agree on, an SSL acceptor still answers RDP_NEG_FAILURE.
-    let mut acceptor = Acceptor::new(
-        chosen.unwrap_or(SecurityProtocol::SSL),
-        DESKTOP,
-        Vec::new(),
-        None,
-    );
+    let mut acceptor =
+        Acceptor::new(chosen.unwrap_or(SecurityProtocol::SSL), DESKTOP, Vec::new(), None);
     let mut steps = Vec::new();
     step(&mut framed, &mut acceptor, &mut steps, Some(request)).await?;
     let Some(security) = chosen else {
@@ -633,11 +612,7 @@ async fn credssp(
         throttled: &throttled,
     };
     let mut client = LocalTokioFramed::new_with_leftover(proofs, std::mem::take(leftover));
-    let mut verify = Verify {
-        link: &mut *link,
-        user: None,
-        refused: None,
-    };
+    let mut verify = Verify { link: &mut *link, user: None, refused: None };
     let done = ironrdp_acceptor::accept_credssp_with(
         &mut client,
         acceptor,
@@ -832,10 +807,7 @@ fn credssp_users(users: &[NlaUser], host: &str) -> Vec<CredsspAuthIdentity> {
             Username::new_upn(&u.user, host),
         ];
         for username in names.into_iter().filter_map(Result::ok) {
-            list.push(CredsspAuthIdentity {
-                username,
-                password: (*password).clone().into(),
-            });
+            list.push(CredsspAuthIdentity { username, password: (*password).clone().into() });
         }
     }
     list
@@ -881,10 +853,7 @@ where
     let mut output = WriteBuf::new();
     let stepped = acceptor.step(&input, None, &mut output);
     if !output.filled().is_empty() {
-        framed
-            .write_all(output.filled())
-            .await
-            .map_err(|e| Refused::Io(e.kind()))?;
+        framed.write_all(output.filled()).await.map_err(|e| Refused::Io(e.kind()))?;
     }
     stepped.map_err(|e| Refused::Negotiation(e.to_string()))?;
     steps.push(Step::Pdu {
@@ -899,9 +868,8 @@ fn invalid(e: &dyn fmt::Display) -> io::Error {
 }
 
 fn read_client_info(pdu: &[u8]) -> io::Result<(SendDataRequest<'_>, ClientInfoPdu)> {
-    let request = ironrdp_core::decode::<X224<SendDataRequest<'_>>>(pdu)
-        .map_err(|e| invalid(&e))?
-        .0;
+    let request =
+        ironrdp_core::decode::<X224<SendDataRequest<'_>>>(pdu).map_err(|e| invalid(&e))?.0;
     let info = ironrdp_core::decode(request.user_data.as_ref()).map_err(|e| invalid(&e))?;
     Ok((request, info))
 }
@@ -937,9 +905,7 @@ pub async fn deny(mut pending: Pending) {
 /// Licensing, the licence, a logon error (Save Session Info) and Set Error Info.
 fn logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
     let mut out = WriteBuf::new();
-    acceptor
-        .encode_access_denied(&mut out)
-        .map_err(|e| invalid(&e))?;
+    acceptor.encode_access_denied(&mut out).map_err(|e| invalid(&e))?;
     if !out.filled().is_empty() || !acceptor.is_licensing() {
         return Ok(out.filled().to_vec());
     }
@@ -950,13 +916,10 @@ fn logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
 /// retries a close with no error info, so the licence goes first.
 fn unannounced_logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
     let mut out = WriteBuf::new();
-    acceptor
-        .step(&[], None, &mut out)
-        .map_err(|e| invalid(&e))?;
+    acceptor.step(&[], None, &mut out).map_err(|e| invalid(&e))?;
     let mut told = out.filled().to_vec();
-    let licence = ironrdp_core::decode::<X224<SendDataIndication<'_>>>(&told)
-        .map_err(|e| invalid(&e))?
-        .0;
+    let licence =
+        ironrdp_core::decode::<X224<SendDataIndication<'_>>>(&told).map_err(|e| invalid(&e))?.0;
     let (initiator_id, channel_id) = (licence.initiator_id, licence.channel_id);
     let bad_password = LogonErrorsInfo {
         error_type: LogonErrorNotificationType::NtStatus(STATUS_LOGON_FAILURE),
@@ -991,9 +954,7 @@ fn unannounced_logon_failed(acceptor: &mut Acceptor) -> io::Result<Vec<u8>> {
         let indication = SendDataIndication {
             initiator_id,
             channel_id,
-            user_data: ironrdp_core::encode_vec(&data)
-                .map_err(|e| invalid(&e))?
-                .into(),
+            user_data: ironrdp_core::encode_vec(&data).map_err(|e| invalid(&e))?.into(),
         };
         told.extend(ironrdp_core::encode_vec(&X224(indication)).map_err(|e| invalid(&e))?);
     }
@@ -1007,12 +968,7 @@ pub fn authenticate(
     user: String,
     secret: Secret,
 ) -> io::Result<()> {
-    let request = FrontRequest::Authenticate {
-        conn,
-        peer,
-        user,
-        secret,
-    };
+    let request = FrontRequest::Authenticate { conn, peer, user, secret };
     match &*ctx.link.borrow() {
         Some(link) => link.send(&request, None),
         None => Err(io::ErrorKind::NotConnected.into()),

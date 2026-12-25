@@ -8,9 +8,7 @@ use zbus::{Connection, OwnedVariant, Variant};
 const CHOOSER: &str = "org.freedesktop.portal.FileChooser";
 
 fn uris(results: &HashMap<String, OwnedVariant>) -> Vec<String> {
-    (results.get("uris").cloned())
-        .and_then(|v| Vec::<String>::try_from(v).ok())
-        .unwrap_or_default()
+    (results.get("uris").cloned()).and_then(|v| Vec::<String>::try_from(v).ok()).unwrap_or_default()
 }
 
 /// File URIs; none when the dialog was cancelled.

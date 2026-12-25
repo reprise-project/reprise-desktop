@@ -35,14 +35,9 @@ pub enum Zoom {
 /// side, the column under a billion px, and the image viewer's top step.
 pub fn max_ratio(sizes: &[(f32, f32)], column_h: f64, d: f64) -> f64 {
     let px = POINT * d.max(1.0);
-    let side = sizes
-        .iter()
-        .map(|(w, h)| f64::from(w.max(*h)))
-        .fold(1.0, f64::max);
+    let side = sizes.iter().map(|(w, h)| f64::from(w.max(*h))).fold(1.0, f64::max);
     let top = imageview::ZOOMS[imageview::ZOOMS.len() - 1];
-    (f64::from(MAX_SIDE) / (side * px))
-        .min(COLUMN_MAX / (column_h.max(1.0) * px))
-        .min(top)
+    (f64::from(MAX_SIDE) / (side * px)).min(COLUMN_MAX / (column_h.max(1.0) * px)).min(top)
 }
 
 pub fn held(ratio: f64, max: f64) -> f64 {
@@ -81,17 +76,8 @@ pub fn piece(
     let fits = |r: &[u32; 4]| u64::from(r[2]) * u64::from(r[3]) <= cap;
     // Past the area cap the margins go first, then the snapping, so the band holds the part
     // shown whenever that alone fits.
-    let tries = [
-        (view, SNAP),
-        ((0, view.1), SNAP),
-        ((0, 0), SNAP),
-        ((0, 0), 1),
-    ];
-    if let Some(r) = tries
-        .into_iter()
-        .map(|(room, snap)| band(room, snap))
-        .find(fits)
-    {
+    let tries = [(view, SNAP), ((0, view.1), SNAP), ((0, 0), SNAP), ((0, 0), 1)];
+    if let Some(r) = tries.into_iter().map(|(room, snap)| band(room, snap)).find(fits) {
         return r;
     }
     let r = band((0, 0), 1);
@@ -100,12 +86,7 @@ pub fn piece(
 }
 
 pub fn holds(outer: [u32; 4], inner: [u32; 4]) -> bool {
-    let end = |r: [u32; 4]| {
-        (
-            u64::from(r[0]) + u64::from(r[2]),
-            u64::from(r[1]) + u64::from(r[3]),
-        )
-    };
+    let end = |r: [u32; 4]| (u64::from(r[0]) + u64::from(r[2]), u64::from(r[1]) + u64::from(r[3]));
     let (oe, ie) = (end(outer), end(inner));
     outer[0] <= inner[0] && outer[1] <= inner[1] && oe.0 >= ie.0 && oe.1 >= ie.1
 }
@@ -127,13 +108,7 @@ pub struct Piece {
 
 impl Piece {
     pub fn new(page: u32, scale: f32, rect: [u32; 4], pixels: Vec<u32>) -> Piece {
-        Piece {
-            page,
-            scale,
-            rect,
-            canvas: canvas((rect[2], rect[3]), pixels),
-            used: 0,
-        }
+        Piece { page, scale, rect, canvas: canvas((rect[2], rect[3]), pixels), used: 0 }
     }
 
     fn bytes(&self) -> usize {
@@ -158,12 +133,7 @@ pub struct Cache {
 
 impl Cache {
     pub fn new(cap: usize) -> Cache {
-        Cache {
-            pieces: Vec::new(),
-            bytes: 0,
-            cap,
-            clock: 0,
-        }
+        Cache { pieces: Vec::new(), bytes: 0, cap, clock: 0 }
     }
 
     #[cfg(test)]
@@ -213,9 +183,8 @@ impl Cache {
         self.bytes += p.bytes();
         self.pieces.push(p);
         while self.bytes > self.cap && self.pieces.len() > 1 {
-            let (i, _) = (self.pieces.iter().enumerate())
-                .min_by_key(|(_, p)| p.used)
-                .expect("pieces");
+            let (i, _) =
+                (self.pieces.iter().enumerate()).min_by_key(|(_, p)| p.used).expect("pieces");
             let gone = self.pieces.swap_remove(i);
             self.bytes -= gone.bytes();
         }
@@ -230,11 +199,7 @@ mod tests {
 
     #[test]
     fn the_zoom_stops_where_a_page_would_pass_the_pixmap_limit() {
-        assert_eq!(
-            max_ratio(&[LETTER], 800.0, 1.0),
-            32.0,
-            "a letter page reaches the top step"
-        );
+        assert_eq!(max_ratio(&[LETTER], 800.0, 1.0), 32.0, "a letter page reaches the top step");
         let poster = (14_400.0, 14_400.0);
         let max = max_ratio(&[LETTER, poster], 15_000.0, 2.0);
         assert!(14_400.0 * max * POINT * 2.0 <= f64::from(MAX_SIDE));
@@ -257,39 +222,16 @@ mod tests {
     #[test]
     fn a_large_page_is_drawn_in_snapped_bands_round_the_view() {
         // 12240 x 15840 px: past the whole limit.
-        let r = piece(
-            LETTER,
-            20.0,
-            [1000, 5000, 800, 600],
-            (800, 600),
-            proto::MAX_AREA,
-        );
+        let r = piece(LETTER, 20.0, [1000, 5000, 800, 600], (800, 600), proto::MAX_AREA);
         assert_eq!(r, [512, 4608, 2048, 1536]);
         assert!(holds(r, [1000, 5000, 800, 600]));
-        let near = piece(
-            LETTER,
-            20.0,
-            [1010, 5010, 800, 600],
-            (800, 600),
-            proto::MAX_AREA,
-        );
+        let near = piece(LETTER, 20.0, [1010, 5010, 800, 600], (800, 600), proto::MAX_AREA);
         assert_eq!(near, r, "a small scroll asks for the same band");
-        let end = piece(
-            LETTER,
-            20.0,
-            [11_440, 15_240, 800, 600],
-            (800, 600),
-            proto::MAX_AREA,
-        );
+        let end = piece(LETTER, 20.0, [11_440, 15_240, 800, 600], (800, 600), proto::MAX_AREA);
         assert_eq!(end[0] + end[2], 12_240, "held to the page's right edge");
         assert_eq!(end[1] + end[3], 15_840, "and its bottom");
-        let huge = piece(
-            LETTER,
-            80.0,
-            [0, 0, 100_000, 100_000],
-            (100_000, 100_000),
-            proto::MAX_AREA,
-        );
+        let huge =
+            piece(LETTER, 80.0, [0, 0, 100_000, 100_000], (100_000, 100_000), proto::MAX_AREA);
         assert!(huge[2] <= MAX_SIDE && huge[3] <= MAX_SIDE);
         assert!(u64::from(huge[2]) * u64::from(huge[3]) <= proto::MAX_AREA);
     }
@@ -310,11 +252,7 @@ mod tests {
         assert!(holds(r, shown), "{r:?}");
         assert!(u64::from(r[2]) * u64::from(r[3]) <= cap, "{r:?}");
         let whole = piece(LETTER, 2.0, [0, 0, 1224, 100], (1224, 100), 1224 * 400);
-        assert_eq!(
-            whole,
-            [0, 0, 1224, 100],
-            "a page past its cap is not drawn whole"
-        );
+        assert_eq!(whole, [0, 0, 1224, 100], "a page past its cap is not drawn whole");
     }
 
     #[test]
@@ -325,16 +263,8 @@ mod tests {
         c.insert(Piece::new(0, 4.0, [400, 400, 10, 10], vec![0; 100]));
         c.insert(Piece::new(1, 1.5, [0, 0, 150, 150], vec![0; 22_500]));
         let pick = |c: &Cache, need| c.stand_in(0, 1.5, need).map(|p| p.scale);
-        assert_eq!(
-            pick(&c, [0, 0, 150, 90]),
-            Some(1.0),
-            "both cover the top: the nearer scale"
-        );
-        assert_eq!(
-            pick(&c, [0, 140, 150, 10]),
-            Some(0.1),
-            "only the thumbnail reaches the bottom"
-        );
+        assert_eq!(pick(&c, [0, 0, 150, 90]), Some(1.0), "both cover the top: the nearer scale");
+        assert_eq!(pick(&c, [0, 140, 150, 10]), Some(0.1), "only the thumbnail reaches the bottom");
         assert_eq!(c.stand_in(0, 1.0, [0, 0, 1, 1]).map(|p| p.scale), Some(0.1));
         assert!(c.stand_in(2, 1.5, [0, 0, 1, 1]).is_none(), "another page");
         let p = c.stand_in(0, 1.5, [0, 0, 150, 90]).unwrap();
@@ -350,10 +280,7 @@ mod tests {
         assert!(c.find(0, 1.0, [0, 0, 10, 10]).is_some());
         c.insert(piece(2));
         assert_eq!(c.bytes(), 800);
-        assert!(
-            c.find(1, 1.0, [0, 0, 1, 1]).is_none(),
-            "page 1 was used least"
-        );
+        assert!(c.find(1, 1.0, [0, 0, 1, 1]).is_none(), "page 1 was used least");
         assert!(c.find(0, 1.0, [0, 0, 1, 1]).is_some());
         assert!(c.find(0, 2.0, [0, 0, 1, 1]).is_none(), "another scale");
         assert!(c.find(0, 1.0, [5, 5, 6, 6]).is_none(), "past the piece");

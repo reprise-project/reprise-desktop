@@ -21,14 +21,10 @@ impl PowerAction {
     ];
 
     pub fn parse(s: &str) -> Result<PowerAction, String> {
-        Self::NAMES
-            .iter()
-            .find(|(n, _)| *n == s)
-            .map(|(_, a)| *a)
-            .ok_or_else(|| {
-                let names: Vec<&str> = Self::NAMES.iter().map(|(n, _)| *n).collect();
-                format!("unknown power action {s:?}; one of {}", names.join(", "))
-            })
+        Self::NAMES.iter().find(|(n, _)| *n == s).map(|(_, a)| *a).ok_or_else(|| {
+            let names: Vec<&str> = Self::NAMES.iter().map(|(n, _)| *n).collect();
+            format!("unknown power action {s:?}; one of {}", names.join(", "))
+        })
     }
 
     pub fn name(self) -> &'static str {
@@ -93,11 +89,7 @@ pub struct LockConfig {
 
 impl Default for LockConfig {
     fn default() -> Self {
-        LockConfig {
-            away_device: String::new(),
-            away_after_s: 30,
-            media: LockMedia::default(),
-        }
+        LockConfig { away_device: String::new(), away_after_s: 30, media: LockMedia::default() }
     }
 }
 

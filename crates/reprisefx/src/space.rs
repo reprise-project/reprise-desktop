@@ -29,10 +29,7 @@ impl Space {
     /// The space of a frame drawn with `transform` at `size` (the frame's `transformation` and
     /// `output_size`).
     pub fn new(transform: Transform, size: Size<i32, Physical>) -> Space {
-        Space {
-            size,
-            frame: transform,
-        }
+        Space { size, frame: transform }
     }
 
     pub fn fb_size(self) -> Size<i32, Physical> {
@@ -61,10 +58,8 @@ impl Space {
         let unit = Size::from((1, 1));
         let mut out = [0.0; 4];
         for (corner, r) in corners.iter().zip(radii) {
-            let at = self
-                .frame
-                .transform_rect_in(Rectangle::new(*corner, Size::default()), &unit)
-                .loc;
+            let at =
+                self.frame.transform_rect_in(Rectangle::new(*corner, Size::default()), &unit).loc;
             let i = corners.iter().position(|c| *c == at).expect("a corner");
             out[i] = r;
         }
@@ -110,10 +105,7 @@ mod tests {
         let (a, b) = (f64::from(m.x_axis.x), f64::from(m.x_axis.y));
         let (c, d) = (f64::from(m.y_axis.x), f64::from(m.y_axis.y));
         let (x, y) = (a * u + c * v, -(b * u + d * v));
-        (
-            (x + 1.0) / 2.0 * f64::from(fb.w),
-            (y + 1.0) / 2.0 * f64::from(fb.h),
-        )
+        ((x + 1.0) / 2.0 * f64::from(fb.w), (y + 1.0) / 2.0 * f64::from(fb.h))
     }
 
     #[test]
@@ -162,9 +154,8 @@ mod tests {
                 (shape.0, shape.1 + shape.3),
             ];
             let mapped = corners.map(|c| projected(t, size, c));
-            let (x0, y0) = mapped
-                .iter()
-                .fold((f64::MAX, f64::MAX), |m, p| (m.0.min(p.0), m.1.min(p.1)));
+            let (x0, y0) =
+                mapped.iter().fold((f64::MAX, f64::MAX), |m, p| (m.0.min(p.0), m.1.min(p.1)));
             for (i, p) in mapped.iter().enumerate() {
                 let j = match (p.0 > x0, p.1 > y0) {
                     (false, false) => 0,

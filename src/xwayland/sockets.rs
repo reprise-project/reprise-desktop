@@ -29,11 +29,7 @@ impl Sockets {
         lock(d)?;
         let bound = bind_abstract(d).and_then(|a| Ok((a, bind_path(d)?)));
         match bound {
-            Ok((abstract_socket, path)) => Ok(Sockets {
-                display: d,
-                abstract_socket,
-                path,
-            }),
+            Ok((abstract_socket, path)) => Ok(Sockets { display: d, abstract_socket, path }),
             Err(e) => {
                 let _ = fs::remove_file(lock_path(d));
                 Err(e)
@@ -46,10 +42,7 @@ impl Sockets {
     }
 
     pub fn watch_fds(&self) -> io::Result<Vec<OwnedFd>> {
-        self.listeners()
-            .iter()
-            .map(|fd| fd.try_clone_to_owned())
-            .collect()
+        self.listeners().iter().map(|fd| fd.try_clone_to_owned()).collect()
     }
 
     /// The sockets an Xwayland server accepts X11 programs on.
@@ -105,13 +98,7 @@ fn lock(d: u32) -> io::Result<()> {
 
 /// Take the lock file at `name`; one left by a dead process is taken over.
 fn lock_at(name: &Path) -> io::Result<()> {
-    let open = || {
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o444)
-            .open(name)
-    };
+    let open = || OpenOptions::new().write(true).create_new(true).mode(0o444).open(name);
     let mut file = match open() {
         Ok(f) => f,
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => match holder(name) {
@@ -142,9 +129,7 @@ fn holder(name: &Path) -> Option<i32> {
         return None;
     }
     let mut held = String::new();
-    file.take(lock_contents(0).len() as u64)
-        .read_to_string(&mut held)
-        .ok()?;
+    file.take(lock_contents(0).len() as u64).read_to_string(&mut held).ok()?;
     lock_pid(&held)
 }
 
@@ -204,10 +189,7 @@ mod tests {
         contents.resize(1 << 20, 0xff);
         fs::write(&name, contents).unwrap();
         lock_at(&name).expect("a lock naming a gone process is taken over");
-        assert_eq!(
-            fs::read_to_string(&name).unwrap(),
-            lock_contents(std::process::id())
-        );
+        assert_eq!(fs::read_to_string(&name).unwrap(), lock_contents(std::process::id()));
     }
 
     #[test]
@@ -217,10 +199,7 @@ mod tests {
         fs::write(&target, lock_contents(i32::MAX as u32)).unwrap();
         let link = dir.join("link-lock");
         std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert_eq!(
-            lock_at(&link).map_err(|e| e.kind()),
-            Err(io::ErrorKind::AlreadyExists)
-        );
+        assert_eq!(lock_at(&link).map_err(|e| e.kind()), Err(io::ErrorKind::AlreadyExists));
         assert!(target.exists(), "the link's target is left alone");
     }
 }

@@ -40,21 +40,9 @@ pub fn margin(theme: &Theme) -> Insets {
 pub fn draw_border(c: &mut Canvas, style: &Style, all: Rect, f: i32, s: i32) {
     let (w, h) = (all.width, all.height);
     let mut b = c.scratch(w.max(1) as u32, h.max(1) as u32);
-    style.draw(
-        &mut b,
-        Rect::new(0, h - f, w, f),
-        Part::FrameBottom,
-        State::Normal,
-        s,
-    );
+    style.draw(&mut b, Rect::new(0, h - f, w, f), Part::FrameBottom, State::Normal, s);
     let mut top = c.scratch(w.max(1) as u32, f.max(1) as u32);
-    style.draw(
-        &mut top,
-        Rect::new(0, 0, w, f),
-        Part::FrameBottom,
-        State::Normal,
-        s,
-    );
+    style.draw(&mut top, Rect::new(0, 0, w, f), Part::FrameBottom, State::Normal, s);
     let dw = top.device_size().0 as usize;
     let df = (f.max(0) * top.scale()) as usize;
     for y in 0..df {
@@ -62,20 +50,8 @@ pub fn draw_border(c: &mut Canvas, style: &Style, all: Rect, f: i32, s: i32) {
         b.pixels[y * dw..(y + 1) * dw].copy_from_slice(&top.pixels[from..from + dw]);
     }
     let side = h - 2 * f;
-    style.draw(
-        &mut b,
-        Rect::new(0, f, f, side),
-        Part::FrameLeft,
-        State::Normal,
-        s,
-    );
-    style.draw(
-        &mut b,
-        Rect::new(w - f, f, f, side),
-        Part::FrameRight,
-        State::Normal,
-        s,
-    );
+    style.draw(&mut b, Rect::new(0, f, f, side), Part::FrameLeft, State::Normal, s);
+    style.draw(&mut b, Rect::new(w - f, f, f, side), Part::FrameRight, State::Normal, s);
     c.blit_over(all.x, all.y, &b);
 }
 
@@ -120,11 +96,7 @@ pub fn draw_link(
     underline: bool,
     px: u32,
 ) {
-    let ink = p
-        .look
-        .style()
-        .and_then(|st| st.page)
-        .map_or(p.cs.hot_light, |inks| inks.link);
+    let ink = p.look.style().and_then(|st| st.page).map_or(p.cs.hot_light, |inks| inks.link);
     text.draw(c, r, label, false, ink, Align::Left, px);
     if underline && let Some(base) = text.baseline(r, false, px) {
         let w = text.measure(label, false, px);
@@ -192,13 +164,8 @@ mod tests {
             assert_eq!(margin(&theme), Insets::ZERO, "{i:?}");
             let mut c = Canvas::new(40, 30);
             let all = c.bounds();
-            let inside = draw_panel(
-                &theme,
-                &mut c,
-                all,
-                theme.colors.button_face,
-                Backdrop::Blurred,
-            );
+            let inside =
+                draw_panel(&theme, &mut c, all, theme.colors.button_face, Backdrop::Blurred);
             assert_eq!(inside, Rect::new(2, 2, 36, 26), "{i:?}");
             assert_eq!(c.get(20, 15), theme.colors.button_face.argb(), "{i:?}");
             let same = shadowed(&theme, c.clone());
@@ -213,13 +180,7 @@ mod tests {
         assert_eq!(margin(&theme), Insets::new(13, 12, 18, 19));
         let mut c = Canvas::new(100, 80);
         let all = c.bounds();
-        let inside = draw_panel(
-            &theme,
-            &mut c,
-            all,
-            theme.colors.button_face,
-            Backdrop::Blurred,
-        );
+        let inside = draw_panel(&theme, &mut c, all, theme.colors.button_face, Backdrop::Blurred);
         assert_eq!(inside, Rect::new(8, 8, 84, 64));
         assert_eq!(c.get(50, 40), 0xFFFF_FFFF, "the window colour inside");
         let alpha = |c: &Canvas, x, y| c.get(x, y) >> 24;
@@ -232,13 +193,7 @@ mod tests {
         assert_eq!(alpha(&c, 0, 0), 0, "a rounded corner");
         let mut o = Canvas::new(100, 80);
         let all = o.bounds();
-        draw_panel(
-            &theme,
-            &mut o,
-            all,
-            theme.colors.button_face,
-            Backdrop::None,
-        );
+        draw_panel(&theme, &mut o, all, theme.colors.button_face, Backdrop::None);
         for (x, y) in [(50, 4), (4, 40), (95, 40), (50, 75)] {
             assert_eq!(alpha(&o, x, y), 0xFF, "opaque glass at ({x}, {y})");
         }
@@ -250,13 +205,7 @@ mod tests {
         let theme = theme_for(Interface::Glass);
         let mut panel = Canvas::new(100, 80);
         let all = panel.bounds();
-        draw_panel(
-            &theme,
-            &mut panel,
-            all,
-            theme.colors.button_face,
-            Backdrop::Blurred,
-        );
+        draw_panel(&theme, &mut panel, all, theme.colors.button_face, Backdrop::Blurred);
         let c = shadowed(&theme, panel);
         assert_eq!((c.width, c.height), (131, 111));
         let alpha = |x, y| c.get(x, y) >> 24;
@@ -267,10 +216,7 @@ mod tests {
             ((13 + 100, 12 + 40), 0.62),
         ] {
             let got = f64::from(alpha(x, y)) / 255.0;
-            assert!(
-                (got - want).abs() < 0.01,
-                "({x}, {y}): {want}, got {got:.3}"
-            );
+            assert!((got - want).abs() < 0.01, "({x}, {y}): {want}, got {got:.3}");
         }
         assert!(alpha(0, 50) < alpha(12, 50), "fading out to the left");
         assert!(alpha(130, 50) < alpha(113, 50), "and to the right");

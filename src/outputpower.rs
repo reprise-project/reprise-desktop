@@ -46,9 +46,7 @@ impl OutputPowerState {
     {
         let filter = Box::new(filter);
         dh.create_global::<D, ZwlrOutputPowerManagerV1, _>(VERSION, ManagerGlobal { filter });
-        OutputPowerState {
-            controls: Vec::new(),
-        }
+        OutputPowerState { controls: Vec::new() }
     }
 
     /// Send the mode to every object whose output changed power since it last heard.

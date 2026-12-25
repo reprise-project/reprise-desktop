@@ -58,11 +58,9 @@ impl Kind {
         match self {
             Kind::Files(paths) => files_label(paths, twin, fits),
             Kind::Text(preview) => preview.clone(),
-            Kind::Image { width, height } => tr!(
-                "dlg-clip-image",
-                width = width.to_string(),
-                height = height.to_string()
-            ),
+            Kind::Image { width, height } => {
+                tr!("dlg-clip-image", width = width.to_string(), height = height.to_string())
+            }
         }
     }
 }
@@ -84,9 +82,7 @@ impl Entry {
             return false;
         };
         let (w, h) = fit(width, height, size);
-        self.thumb
-            .as_ref()
-            .is_none_or(|t| t.width < w || t.height < h)
+        self.thumb.as_ref().is_none_or(|t| t.width < w || t.height < h)
     }
 
     fn size(&self) -> usize {
@@ -116,12 +112,9 @@ impl History {
     /// Newest first, each with its row's text.
     pub fn labelled(&self, fits: impl Fn(&str) -> bool) -> Vec<(&Entry, String)> {
         let names = |e: &Entry| match &e.kind {
-            Kind::Files(paths) => Some(
-                paths
-                    .iter()
-                    .map(|p| p.file_name().map(OsString::from))
-                    .collect(),
-            ),
+            Kind::Files(paths) => {
+                Some(paths.iter().map(|p| p.file_name().map(OsString::from)).collect())
+            }
             _ => None,
         };
         let all: Vec<Option<Vec<Option<OsString>>>> = self.entries.iter().map(names).collect();
@@ -167,14 +160,7 @@ impl History {
                 (self.next_id, None)
             }
         };
-        let entry = Entry {
-            id,
-            kind,
-            primary,
-            offers,
-            thumb,
-            mark,
-        };
+        let entry = Entry { id, kind, primary, offers, thumb, mark };
         if entry.size() > MAX_BYTES {
             return None;
         }
@@ -374,13 +360,9 @@ impl Got {
                     false => (Kind::Files(files), t),
                 }
             }
-            (None, Some(((width, height), p))) => (
-                Kind::Image {
-                    width: *width,
-                    height: *height,
-                },
-                p.clone(),
-            ),
+            (None, Some(((width, height), p))) => {
+                (Kind::Image { width: *width, height: *height }, p.clone())
+            }
             (None, None) => return None,
         };
         if let Some((_, p)) = png {
@@ -456,10 +438,7 @@ impl State {
         let steps = plan(self.clip_offered());
         if steps.is_empty() {
             if !self.clip_offered().is_empty() {
-                log::debug!(
-                    "clipboard history: nothing to show in {:?}",
-                    self.clip_offered()
-                );
+                log::debug!("clipboard history: nothing to show in {:?}", self.clip_offered());
             }
             return;
         }
@@ -480,9 +459,8 @@ impl State {
 
     /// Marked as its program's was. False when the entry is gone.
     pub(crate) fn clip_offer_entry(&mut self, id: u64) -> bool {
-        let Some((mut offers, mark)) = (self.panels.history.history)
-            .get(id)
-            .map(|e| (e.offers.clone(), e.mark.clone()))
+        let Some((mut offers, mark)) =
+            (self.panels.history.history).get(id).map(|e| (e.offers.clone(), e.mark.clone()))
         else {
             return false;
         };
@@ -556,11 +534,10 @@ impl State {
             move |_, pipe, state| Ok(state.history_readable(generation, &**pipe)),
         );
         let timer =
-            self.handle
-                .insert_source(Timer::from_duration(STEP_TIMEOUT), move |_, _, state| {
-                    state.history_timed_out(generation);
-                    TimeoutAction::Drop
-                });
+            self.handle.insert_source(Timer::from_duration(STEP_TIMEOUT), move |_, _, state| {
+                state.history_timed_out(generation);
+                TimeoutAction::Drop
+            });
         let Some(c) = self.panels.history.capture.as_mut() else {
             return;
         };
@@ -594,12 +571,7 @@ impl State {
     }
 
     fn history_readable(&mut self, generation: u64, pipe: impl std::io::Read) -> PostAction {
-        let Some(c) = self
-            .panels
-            .history
-            .capture
-            .as_mut()
-            .filter(|c| c.generation == generation)
+        let Some(c) = self.panels.history.capture.as_mut().filter(|c| c.generation == generation)
         else {
             return PostAction::Remove;
         };
@@ -650,8 +622,7 @@ impl State {
         };
         r.live = Some(id);
         let history = &r.history;
-        r.thumbs_waiting
-            .retain(|&w| w != id && history.get(w).is_some());
+        r.thumbs_waiting.retain(|&w| w != id && history.get(w).is_some());
         r.thumbs_waiting.push(id);
         self.next_thumb();
     }
@@ -678,9 +649,7 @@ impl State {
         r.thumbing = true;
         let started = self.spawn_job(move || {
             // Caught here, so a panic still lands and the next decode starts.
-            let thumb = crate::crash::guarded(|| thumbnail(&png, size))
-                .ok()
-                .flatten();
+            let thumb = crate::crash::guarded(|| thumbnail(&png, size)).ok().flatten();
             Box::new(move |state: &mut State| state.thumb_landed(id, thumb))
         });
         let r = &mut self.panels.history;
@@ -713,10 +682,8 @@ impl State {
 
     /// An image row's picture at the largest output scale, so no row draws it grown.
     fn thumb_size(&self) -> (u32, u32) {
-        let scale = (self.scene.outputs().iter())
-            .map(|o| self.draw_scale_at(Some(o)))
-            .max()
-            .unwrap_or(1);
+        let scale =
+            (self.scene.outputs().iter()).map(|o| self.draw_scale_at(Some(o))).max().unwrap_or(1);
         let (w, h) = reprisekit::controls::cliphistory::picture_px(&self.config.theme.controls());
         ((w * scale) as u32, (h * scale) as u32)
     }
@@ -790,11 +757,7 @@ mod tests {
 
     fn text(s: &str) -> (Kind, Arc<[u8]>, Vec<Offer>) {
         let b: Arc<[u8]> = Arc::from(s.as_bytes());
-        (
-            Kind::Text(s.into()),
-            b.clone(),
-            crate::clipboard::text_offers(&b),
-        )
+        (Kind::Text(s.into()), b.clone(), crate::clipboard::text_offers(&b))
     }
 
     fn push_text(h: &mut History, s: &str) -> Option<u64> {
@@ -838,14 +801,7 @@ mod tests {
         let mut h = History::default();
         let big = |fill: u8| -> (Kind, Arc<[u8]>, Vec<Offer>) {
             let p: Arc<[u8]> = vec![fill; 4 << 20].into();
-            (
-                Kind::Image {
-                    width: 1,
-                    height: fill as u32,
-                },
-                p.clone(),
-                png_offer(p),
-            )
+            (Kind::Image { width: 1, height: fill as u32 }, p.clone(), png_offer(p))
         };
         for fill in 1..=3 {
             let (k, p, o) = big(fill);
@@ -853,15 +809,8 @@ mod tests {
         }
         assert_eq!(labels(&h), ["Image, 1x3", "Image, 1x2"]);
         let p: Arc<[u8]> = vec![0u8; MAX_BYTES + 1].into();
-        let refused = h.push(
-            Kind::Image {
-                width: 9,
-                height: 9,
-            },
-            p.clone(),
-            png_offer(p),
-            Mark::Host,
-        );
+        let refused =
+            h.push(Kind::Image { width: 9, height: 9 }, p.clone(), png_offer(p), Mark::Host);
         assert_eq!(refused, None);
         assert_eq!(labels(&h).len(), 2);
     }
@@ -888,10 +837,7 @@ mod tests {
 
     #[test]
     fn preview_is_one_line_and_blank_text_has_none() {
-        assert_eq!(
-            preview("  one\n\ttwo  three \n").as_deref(),
-            Some("one two three")
-        );
+        assert_eq!(preview("  one\n\ttwo  three \n").as_deref(), Some("one two three"));
         assert_eq!(preview(" \n\t "), None);
         assert_eq!(preview(&"x".repeat(500)).unwrap().chars().count(), 120);
     }
@@ -914,10 +860,7 @@ mod tests {
         let (w, h_px) = (2000, 1500);
         let grey: Vec<u8> = (0..w * h_px).map(|i| (i % w * 255 / w) as u8).collect();
         let png = super::interlaced_png::interlaced_png(w, h_px, 1, &grey);
-        let got = Got {
-            png: Some(png.into()),
-            ..Got::default()
-        };
+        let got = Got { png: Some(png.into()), ..Got::default() };
         h.state.record(got, Mark::Host);
         let newest = h.state.panels.history.live.unwrap();
         h.until("the picture has its thumbnail", |s| {
@@ -941,22 +884,16 @@ mod tests {
         let mut c = Canvas::new(400, 300);
         c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(1, 2, 3));
         let png: Arc<[u8]> = reprisekit::raster::to_png(&c).into();
-        let kind = Kind::Image {
-            width: 400,
-            height: 300,
-        };
+        let kind = Kind::Image { width: 400, height: 300 };
         let offers = vec![(PNG.to_string(), png.clone())];
         let history = &mut h.state.panels.history.history;
         let id = history.push(kind, png, offers, Mark::Host).unwrap();
         history.get_mut(id).unwrap().thumb = Some(Canvas::new(32, 24));
-        h.state
-            .open_clipview(Some(reprisekit::raster::Rect::new(500, 400, 1, 1)));
+        h.state.open_clipview(Some(reprisekit::raster::Rect::new(500, 400, 1, 1)));
         let want = fit(400, 300, h.state.thumb_size());
         h.until("the picture is decoded at the size it draws", |s| {
             let e = s.panels.history.history.get(id).unwrap();
-            e.thumb
-                .as_ref()
-                .is_some_and(|t| (t.width, t.height) == want)
+            e.thumb.as_ref().is_some_and(|t| (t.width, t.height) == want)
         });
     }
 
@@ -972,12 +909,7 @@ mod tests {
     fn copied_files_show_their_names_and_a_count_and_the_folder_only_beside_a_twin() {
         let mut h = History::default();
         let mut copy = |uris: &str| {
-            h.push(
-                copied(uris),
-                Arc::from(uris.as_bytes()),
-                Vec::new(),
-                Mark::Host,
-            );
+            h.push(copied(uris), Arc::from(uris.as_bytes()), Vec::new(), Mark::Host);
         };
         copy("file:///home/u/Photos/one.jpg\r\n");
         copy("file:///home/u/b%20c.txt\r\nfile:///home/u/d\r\n");
@@ -1007,21 +939,14 @@ mod tests {
         assert_eq!(within(20), "a ve\u{2026}.pdf and 1 more");
         let twin = kind.label(true, |l| l.chars().count() <= 30);
         assert!(twin.ends_with("pdf and 1 more in d"), "{twin}");
-        assert_eq!(
-            within(5),
-            "\u{2026} and 1 more",
-            "the shortest where none fits"
-        );
+        assert_eq!(within(5), "\u{2026} and 1 more", "the shortest where none fits");
     }
 
     #[test]
     fn a_name_of_any_length_is_cut_with_a_few_measurements() {
         let long = "x".repeat(32_000);
         let measured = std::cell::Cell::new(0);
-        for uris in [
-            format!("file:///{long}{long}\r\n"),
-            format!("file:///{long}/{long}\r\n"),
-        ] {
+        for uris in [format!("file:///{long}{long}\r\n"), format!("file:///{long}/{long}\r\n")] {
             let kind = copied(&uris);
             for room in [0, 40, 200, 1000] {
                 measured.set(0);
@@ -1047,14 +972,8 @@ mod tests {
         let kind = copied(
             "file:///d/a%20very%20long%20name%20of%20a%20report.pdf\r\nfile:///d/notes.txt\r\n",
         );
-        assert_eq!(
-            kind.label(false, |l| l.chars().count() <= 20),
-            "a ve\u{2026}.pdf and 1 more"
-        );
-        assert_eq!(
-            kind.searched(),
-            ["a very long name of a report.pdf", "notes.txt"]
-        );
+        assert_eq!(kind.label(false, |l| l.chars().count() <= 20), "a ve\u{2026}.pdf and 1 more");
+        assert_eq!(kind.searched(), ["a very long name of a report.pdf", "notes.txt"]);
         assert!(Kind::Text("a".into()).searched().is_empty());
     }
 
@@ -1064,11 +983,7 @@ mod tests {
         assert_eq!(fit(100, 400, (32, 32)), (8, 32));
         assert_eq!(fit(10, 5, (32, 32)), (10, 5));
         assert_eq!(fit(4000, 1, (32, 32)), (32, 1));
-        assert_eq!(
-            fit(1920, 1080, (83, 47)),
-            (83, 46),
-            "a wide picture fills the width"
-        );
+        assert_eq!(fit(1920, 1080, (83, 47)), (83, 46), "a wide picture fills the width");
         assert_eq!(fit(1024, 768, (83, 47)), (62, 47), "a 4:3 one the height");
     }
 
@@ -1146,16 +1061,9 @@ mod tests {
 
     #[test]
     fn an_image_entry_needs_a_real_png() {
-        let got = Got {
-            text: None,
-            png: Some(Arc::from(&b"not a png"[..])),
-            extras: Vec::new(),
-        };
+        let got = Got { text: None, png: Some(Arc::from(&b"not a png"[..])), extras: Vec::new() };
         assert!(got.into_entry().is_none());
-        let blank = Got {
-            text: Some(Arc::from(&b"   "[..])),
-            ..Got::default()
-        };
+        let blank = Got { text: Some(Arc::from(&b"   "[..])), ..Got::default() };
         assert!(blank.into_entry().is_none());
     }
 
@@ -1183,14 +1091,8 @@ mod tests {
         "text/plain",
         HINT,
     ];
-    const ARBOARD: &[&str] = &[
-        "text/plain;charset=utf-8",
-        "text/plain",
-        "STRING",
-        "UTF8_STRING",
-        "TEXT",
-        HINT,
-    ];
+    const ARBOARD: &[&str] =
+        &["text/plain;charset=utf-8", "text/plain", "STRING", "UTF8_STRING", "TEXT", HINT];
 
     /// The hint answers `hint`, every other type `text`.
     fn copy_hinted(
@@ -1200,9 +1102,8 @@ mod tests {
         hint: &[u8],
         control: bool,
     ) {
-        let offers: Vec<(&str, &[u8])> = (mimes.iter())
-            .map(|&m| (m, if m == HINT { hint } else { text }))
-            .collect();
+        let offers: Vec<(&str, &[u8])> =
+            (mimes.iter()).map(|&m| (m, if m == HINT { hint } else { text })).collect();
         if control {
             c.control_copy_each(&offers);
         } else {
@@ -1224,11 +1125,9 @@ mod tests {
 
     #[test]
     fn a_password_managers_copy_is_never_read_nor_kept_after_its_program_quits() {
-        for (who, mimes, control) in [
-            ("Qt", QT, false),
-            ("GTK 3", GTK3, false),
-            ("arboard", ARBOARD, true),
-        ] {
+        for (who, mimes, control) in
+            [("Qt", QT, false), ("GTK 3", GTK3, false), ("arboard", ARBOARD, true)]
+        {
             let mut h = crate::harness::Harness::new();
             h.output("TEST-1", 1024, 768);
             let mut c = h.connect();
@@ -1239,10 +1138,7 @@ mod tests {
             assert_eq!(h.state.panels.history.history.entries().count(), 0, "{who}");
             c.hang_up();
             h.run_for(50);
-            assert!(
-                !h.state.clip_has_text(),
-                "{who}: the copy leaves with its program"
-            );
+            assert!(!h.state.clip_has_text(), "{who}: the copy leaves with its program");
         }
     }
 
@@ -1265,19 +1161,8 @@ mod tests {
         h.map_toplevel(&mut c, "test.app", 300, 200);
         c.copy(&["text/plain;charset=utf-8"], b"from the sandbox");
         c.queue.flush().expect("client flush");
-        h.until("the history asks for the copy", |s| {
-            s.panels.history.capture.is_some()
-        });
-        assert!(
-            h.state
-                .panels
-                .history
-                .capture
-                .as_ref()
-                .unwrap()
-                .mark
-                .sandboxed()
-        );
+        h.until("the history asks for the copy", |s| s.panels.history.capture.is_some());
+        assert!(h.state.panels.history.capture.as_ref().unwrap().mark.sandboxed());
         h.state.clip_copy("Reprise's own");
         assert!(
             h.state.panels.history.capture.is_none(),
@@ -1296,10 +1181,7 @@ mod tests {
         for i in 0..50u8 {
             let mut c = Canvas::new(64, 48);
             c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(i, 2, 3));
-            let got = Got {
-                png: Some(reprisekit::raster::to_png(&c).into()),
-                ..Got::default()
-            };
+            let got = Got { png: Some(reprisekit::raster::to_png(&c).into()), ..Got::default() };
             h.state.record(got, Mark::Host);
         }
         assert_eq!(
@@ -1321,16 +1203,10 @@ mod tests {
     #[test]
     fn a_read_stops_at_the_steps_limit() {
         let mut buf = Vec::new();
-        assert!(matches!(
-            read_some(&b"0123456789"[..], &mut buf, 64),
-            Read::More
-        ));
+        assert!(matches!(read_some(&b"0123456789"[..], &mut buf, 64), Read::More));
         assert_eq!(buf, b"0123456789");
         assert!(matches!(read_some(&b""[..], &mut buf, 64), Read::Done));
         let mut buf = Vec::new();
-        assert!(matches!(
-            read_some(&[0u8; 65][..], &mut buf, 64),
-            Read::TooLarge
-        ));
+        assert!(matches!(read_some(&[0u8; 65][..], &mut buf, 64), Read::TooLarge));
     }
 }

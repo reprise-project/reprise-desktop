@@ -64,21 +64,13 @@ impl Channels {
         if self.volume() <= 0.0
             && let Some(shares) = self.heard_shares()
         {
-            let heard = Channels {
-                map: self.map.clone(),
-                levels: shares,
-                shares: Vec::new(),
-            };
+            let heard = Channels { map: self.map.clone(), levels: shares, shares: Vec::new() };
             return heard.balance();
         }
         let (Some(l), Some(r)) = (self.loudest(Side::Left), self.loudest(Side::Right)) else {
             return 0.0;
         };
-        if l >= r {
-            if l > 0.0 { r / l - 1.0 } else { 0.0 }
-        } else {
-            1.0 - l / r
-        }
+        if l >= r { if l > 0.0 { r / l - 1.0 } else { 0.0 } } else { 1.0 - l / r }
     }
 
     pub fn with_volume(&self, v: f64) -> Vec<f64> {
@@ -112,11 +104,7 @@ mod tests {
     use super::*;
 
     fn stereo(l: f64, r: f64) -> Channels {
-        Channels {
-            map: vec!["FL".into(), "FR".into()],
-            levels: vec![l, r],
-            shares: Vec::new(),
-        }
+        Channels { map: vec!["FL".into(), "FR".into()], levels: vec![l, r], shares: Vec::new() }
     }
 
     fn close(a: &[f64], b: &[f64]) -> bool {
@@ -136,18 +124,11 @@ mod tests {
     #[test]
     fn balance_is_the_quieter_sides_share_of_the_louder() {
         assert_eq!(stereo(0.8, 0.8).balance(), 0.0);
-        assert!(
-            (stereo(0.8, 0.4).balance() + 0.5).abs() < 1e-9,
-            "left louder is negative"
-        );
+        assert!((stereo(0.8, 0.4).balance() + 0.5).abs() < 1e-9, "left louder is negative");
         assert!((stereo(0.2, 0.8).balance() - 0.75).abs() < 1e-9);
         assert_eq!(stereo(0.0, 0.0).balance(), 0.0, "silence is centred");
         assert_eq!(stereo(0.0, 0.5).balance(), 1.0);
-        let mono = Channels {
-            map: vec!["MONO".into()],
-            levels: vec![0.5],
-            shares: Vec::new(),
-        };
+        let mono = Channels { map: vec!["MONO".into()], levels: vec![0.5], shares: Vec::new() };
         assert!(!mono.stereo());
         assert_eq!(mono.balance(), 0.0);
     }
@@ -174,18 +155,13 @@ mod tests {
         assert!(close(&ch.at(0.6, 0.25), &[0.45, 0.6]));
         assert!(close(&ch.at(0.6, 1.0), &[0.0, 0.6]));
         let back = stereo(0.0, 0.6).at(0.6, 0.0);
-        assert!(
-            close(&back, &[0.6, 0.6]),
-            "a silent side comes back: {back:?}"
-        );
+        assert!(close(&back, &[0.6, 0.6]), "a silent side comes back: {back:?}");
     }
 
     #[test]
     fn surround_keeps_each_sides_shape_and_the_centre_follows_the_volume() {
         let ch = Channels {
-            map: ["FL", "FR", "FC", "LFE", "RL", "RR"]
-                .map(String::from)
-                .to_vec(),
+            map: ["FL", "FR", "FC", "LFE", "RL", "RR"].map(String::from).to_vec(),
             levels: vec![0.8, 0.8, 0.7, 0.8, 0.4, 0.4],
             shares: Vec::new(),
         };
@@ -195,9 +171,6 @@ mod tests {
             "the rear pair stays half the front: {out:?}"
         );
         let louder = ch.with_volume(1.0);
-        assert!(
-            close(&louder, &[1.0, 1.0, 0.875, 1.0, 0.5, 0.5]),
-            "{louder:?}"
-        );
+        assert!(close(&louder, &[1.0, 1.0, 0.875, 1.0, 0.5, 0.5]), "{louder:?}");
     }
 }

@@ -240,10 +240,7 @@ pub const SPECS: [Spec; 17] = [
 ];
 
 pub fn spec(col: Column) -> &'static Spec {
-    SPECS
-        .iter()
-        .find(|s| s.col == col)
-        .expect("every column has a spec")
+    SPECS.iter().find(|s| s.col == col).expect("every column has a spec")
 }
 
 pub fn by_key(key: &str) -> Option<Column> {
@@ -261,11 +258,7 @@ pub fn shown(picked: impl IntoIterator<Item = Column>) -> Vec<Column> {
 
 /// The name in brackets for a process with no arguments (a kernel thread, a zombie).
 pub fn command_line(p: &ProcRow) -> String {
-    if p.cmdline.is_empty() {
-        format!("[{}]", p.name)
-    } else {
-        p.cmdline.clone()
-    }
+    if p.cmdline.is_empty() { format!("[{}]", p.name) } else { p.cmdline.clone() }
 }
 
 pub fn rate_text(bytes: u64) -> String {
@@ -309,13 +302,11 @@ pub fn text(col: Column, p: &ProcRow) -> String {
         Column::DiskReadTotal | Column::DiskWriteTotal => {
             io(|b| kb_text(b / 1024)).unwrap_or_default()
         }
-        Column::Gpu => (p.gpu)
-            .map(|g| format!("{:02}", (g * 100.0).round() as u64))
-            .unwrap_or_default(),
+        Column::Gpu => {
+            (p.gpu).map(|g| format!("{:02}", (g * 100.0).round() as u64)).unwrap_or_default()
+        }
         Column::GpuMemory => (p.gpu_mem).map(|b| kb_text(b / 1024)).unwrap_or_default(),
-        Column::Connections => (p.net)
-            .map(|n| tr!("count", n = n.sockets))
-            .unwrap_or_default(),
+        Column::Connections => (p.net).map(|n| tr!("count", n = n.sockets)).unwrap_or_default(),
         Column::TcpIn => (p.net).map(|n| rate_text(n.tcp_in)).unwrap_or_default(),
         Column::TcpOut => (p.net).map(|n| rate_text(n.tcp_out)).unwrap_or_default(),
         Column::CommandLine => command_line(p),
@@ -365,22 +356,13 @@ mod tests {
     use super::*;
 
     fn row(pid: i32, name: &str, cpu: f64, mem_kb: u64) -> ProcRow {
-        ProcRow {
-            pid,
-            name: name.into(),
-            cpu,
-            mem_kb,
-            ..Default::default()
-        }
+        ProcRow { pid, name: name.into(), cpu, mem_kb, ..Default::default() }
     }
 
     #[test]
     fn rows_sort_by_any_column_and_ties_by_pid() {
-        let mut rows = vec![
-            row(3, "bash", 2.0, 10),
-            row(1, "Xwayland", 2.0, 500),
-            row(2, "agent", 9.0, 30),
-        ];
+        let mut rows =
+            vec![row(3, "bash", 2.0, 10), row(1, "Xwayland", 2.0, 500), row(2, "agent", 9.0, 30)];
         let pids = |r: &[ProcRow]| r.iter().map(|p| p.pid).collect::<Vec<_>>();
         sort(&mut rows, Column::Name, true);
         assert_eq!(pids(&rows), [2, 3, 1], "names compare case-insensitively");
@@ -393,20 +375,12 @@ mod tests {
         rows[0].disk = Some(4096);
         rows[2].disk = Some(100);
         sort(&mut rows, Column::Disk, false);
-        assert_eq!(
-            pids(&rows),
-            [3, 1, 2],
-            "an unreadable rate sorts below any rate"
-        );
+        assert_eq!(pids(&rows), [3, 1, 2], "an unreadable rate sorts below any rate");
     }
 
     #[test]
     fn the_gpu_share_is_a_percentage_blank_and_last_where_unreadable() {
-        let mut rows = vec![
-            row(1, "a", 0.0, 0),
-            row(2, "b", 0.0, 0),
-            row(3, "c", 0.0, 0),
-        ];
+        let mut rows = vec![row(1, "a", 0.0, 0), row(2, "b", 0.0, 0), row(3, "c", 0.0, 0)];
         rows[0].gpu = Some(0.054);
         rows[2].gpu = Some(0.0);
         assert_eq!(text(Column::Gpu, &rows[0]), "05");
@@ -418,11 +392,7 @@ mod tests {
 
     #[test]
     fn gpu_memory_is_in_k_blank_and_last_where_unreadable() {
-        let mut rows = vec![
-            row(1, "a", 0.0, 0),
-            row(2, "b", 0.0, 0),
-            row(3, "c", 0.0, 0),
-        ];
+        let mut rows = vec![row(1, "a", 0.0, 0), row(2, "b", 0.0, 0), row(3, "c", 0.0, 0)];
         rows[0].gpu_mem = Some(5 * 1024 * 1024);
         rows[2].gpu_mem = Some(0);
         assert_eq!(text(Column::GpuMemory, &rows[0]), "5,120 K");
@@ -434,26 +404,14 @@ mod tests {
 
     #[test]
     fn the_split_disk_columns_show_rates_and_totals_blank_and_last_where_unreadable() {
-        let mut rows = vec![
-            row(1, "a", 0.0, 0),
-            row(2, "b", 0.0, 0),
-            row(3, "c", 0.0, 0),
-        ];
-        rows[0].io = Some(Io {
-            read_rate: 4096,
-            write_rate: 2 << 20,
-            read: 3 << 20,
-            write: 10 << 20,
-        });
+        let mut rows = vec![row(1, "a", 0.0, 0), row(2, "b", 0.0, 0), row(3, "c", 0.0, 0)];
+        rows[0].io =
+            Some(Io { read_rate: 4096, write_rate: 2 << 20, read: 3 << 20, write: 10 << 20 });
         rows[2].io = Some(Io::default());
-        let texts: Vec<String> = [
-            Column::DiskRead,
-            Column::DiskWrite,
-            Column::DiskReadTotal,
-            Column::DiskWriteTotal,
-        ]
-        .map(|c| text(c, &rows[0]))
-        .into();
+        let texts: Vec<String> =
+            [Column::DiskRead, Column::DiskWrite, Column::DiskReadTotal, Column::DiskWriteTotal]
+                .map(|c| text(c, &rows[0]))
+                .into();
         assert_eq!(texts, ["4 KB/s", "2,048 KB/s", "3,072 K", "10,240 K"]);
         assert_eq!(text(Column::DiskWriteTotal, &rows[1]), "");
         sort(&mut rows, Column::DiskReadTotal, false);
@@ -491,13 +449,7 @@ mod tests {
         );
         assert_eq!(
             defaults(),
-            [
-                Column::Name,
-                Column::Pid,
-                Column::User,
-                Column::Cpu,
-                Column::Memory
-            ]
+            [Column::Name, Column::Pid, Column::User, Column::Cpu, Column::Memory]
         );
         assert!(SPECS.iter().all(|s| by_key(s.key) == Some(s.col)));
     }

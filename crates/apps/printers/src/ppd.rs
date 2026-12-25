@@ -9,23 +9,14 @@ pub const CARRIED: [&str; 2] = ["media", "sides"];
 const PAGE_KEYS: [&str; 4] = ["PageSize", "PageRegion", "PaperDimension", "ImageableArea"];
 
 /// cupsd's order for the option that maps `sides`.
-const SIDES_OPTIONS: [&str; 5] = [
-    "Duplex",
-    "JCLDuplex",
-    "EFDuplex",
-    "EFDuplexing",
-    "KD03Duplex",
-];
+const SIDES_OPTIONS: [&str; 5] = ["Duplex", "JCLDuplex", "EFDuplex", "EFDuplexing", "KD03Duplex"];
 
 /// The options cupsd reads print-quality-supported from, in its order.
 const QUALITY_OPTIONS: [&str; 2] = ["OutputMode", "cupsPrintQuality"];
 
 /// Each IPP print-quality and the choices of the quality option that set it.
-const QUALITY_NAMES: [(i32, &[&str]); 3] = [
-    (3, &["draft", "fast"]),
-    (4, &["normal"]),
-    (5, &["best", "high"]),
-];
+const QUALITY_NAMES: [(i32, &[&str]); 3] =
+    [(3, &["draft", "fast"]), (4, &["normal"]), (5, &["best", "high"])];
 
 /// The options that switch a driver to grey and the choice that does, in
 /// cupsd's order.
@@ -51,12 +42,7 @@ pub fn with_defaults(ppd: &[u8], defaults: &[(String, String)]) -> (Vec<u8>, Vec
     let p = Parsed::new(ppd);
     let mut marks: Vec<(&str, &str)> = Vec::new();
     let mut applied = Vec::new();
-    let value_of = |name: &str| {
-        defaults
-            .iter()
-            .find(|(o, _)| o == name)
-            .map(|(_, v)| v.as_str())
-    };
+    let value_of = |name: &str| defaults.iter().find(|(o, _)| o == name).map(|(_, v)| v.as_str());
     for (option, value) in defaults {
         let m = match option.as_str() {
             "media" => p.page_size(value).map(|c| ("PageSize", c)),
@@ -89,11 +75,7 @@ pub fn with_defaults(ppd: &[u8], defaults: &[(String, String)]) -> (Vec<u8>, Vec
         }
     }
     let marked = |key: &str| {
-        let key = if PAGE_KEYS.contains(&key) {
-            "PageSize"
-        } else {
-            key
-        };
+        let key = if PAGE_KEYS.contains(&key) { "PageSize" } else { key };
         marks.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
     };
     let mut out = Vec::with_capacity(ppd.len());
@@ -101,10 +83,8 @@ pub fn with_defaults(ppd: &[u8], defaults: &[(String, String)]) -> (Vec<u8>, Vec
     for line in lines(ppd) {
         let was_quoted = quoted;
         quoted = ends_quoted(line, quoted);
-        let rewritten = (!was_quoted)
-            .then(|| default_line(line))
-            .flatten()
-            .and_then(|(key, current)| {
+        let rewritten =
+            (!was_quoted).then(|| default_line(line)).flatten().and_then(|(key, current)| {
                 let choice = marked(key)?;
                 (choice != current).then(|| {
                     let end = &line[line.trim_ascii_end().len()..];
@@ -152,9 +132,7 @@ pub fn preset_color(
 /// Whether a choice of a grey switch reads as grey (`Black`, `KGray`, `Mono`).
 fn grey_word(choice: &str) -> bool {
     let c = choice.to_ascii_lowercase();
-    ["gray", "grey", "mono", "black"]
-        .iter()
-        .any(|w| c.contains(w))
+    ["gray", "grey", "mono", "black"].iter().any(|w| c.contains(w))
 }
 
 fn mark<'a>(marks: &mut Vec<(&'a str, &'a str)>, m: (&'a str, &'a str)) {
@@ -216,10 +194,7 @@ impl Parsed {
                 continue;
             };
             if key == "PaperDimension" {
-                let mut n = value
-                    .trim_matches('"')
-                    .split_whitespace()
-                    .map(str::parse::<f64>);
+                let mut n = value.trim_matches('"').split_whitespace().map(str::parse::<f64>);
                 if let (Some(Ok(w)), Some(Ok(h))) = (n.next(), n.next()) {
                     dims.push((choice.to_string(), (w, h)));
                 }
@@ -227,33 +202,22 @@ impl Parsed {
                 choices.push((key.to_string(), choice.to_string()));
             }
         }
-        let mut p = Parsed {
-            choices,
-            dims,
-            presets: presets(ppd),
-        };
+        let mut p = Parsed { choices, dims, presets: presets(ppd) };
         p.gray_presets();
         p
     }
 
     fn choices_of<'a>(&'a self, option: &'a str) -> impl Iterator<Item = &'a str> {
-        self.choices
-            .iter()
-            .filter(move |(k, _)| k == option)
-            .map(|(_, c)| c.as_str())
+        self.choices.iter().filter(move |(k, _)| k == option).map(|(_, c)| c.as_str())
     }
 
     fn find<'a>(&'a self, option: &'a str, choice: &str) -> Option<&'a str> {
-        self.choices_of(option)
-            .find(|c| c.eq_ignore_ascii_case(choice))
+        self.choices_of(option).find(|c| c.eq_ignore_ascii_case(choice))
     }
 
     /// `option` as this PPD spells it.
     fn option(&self, option: &str) -> Option<&str> {
-        self.choices
-            .iter()
-            .find(|(k, _)| k == option)
-            .map(|(k, _)| k.as_str())
+        self.choices.iter().find(|(k, _)| k == option).map(|(k, _)| k.as_str())
     }
 
     /// With no monochrome preset, libcups makes them from the colour ones
@@ -288,9 +252,8 @@ impl Parsed {
     fn slot(&self, color: Option<&str>, quality: Option<&str>) -> (usize, usize) {
         let t = &self.presets;
         let mut c = usize::from(color != Some("monochrome"));
-        let mut q = quality.map_or(1, |q| {
-            (q.trim().parse::<i64>().unwrap_or(0) - 3).clamp(0, 2) as usize
-        });
+        let mut q =
+            quality.map_or(1, |q| (q.trim().parse::<i64>().unwrap_or(0) - 3).clamp(0, 2) as usize);
         if t[c][q].is_empty() {
             if !t[c][1].is_empty() {
                 q = 1;
@@ -310,35 +273,24 @@ impl Parsed {
         let name = rest.split_once('_').map_or(rest, |(_, n)| n);
         let want = pwg_dims(size)?;
         let fits = |c: &str| {
-            self.dims
-                .iter()
-                .find(|(d, _)| d == c)
-                .is_some_and(|(_, (w, h))| {
-                    (w - want.0).abs() <= EPSILON && (h - want.1).abs() <= EPSILON
-                })
+            self.dims.iter().find(|(d, _)| d == c).is_some_and(|(_, (w, h))| {
+                (w - want.0).abs() <= EPSILON && (h - want.1).abs() <= EPSILON
+            })
         };
-        let sizes = || {
-            self.choices_of("PageSize")
-                .filter(|c| !c.eq_ignore_ascii_case("Custom"))
-        };
-        sizes()
-            .find(|c| unppdize(c) == name && fits(c))
-            .or_else(|| sizes().find(|c| fits(c)))
+        let sizes = || self.choices_of("PageSize").filter(|c| !c.eq_ignore_ascii_case("Custom"));
+        sizes().find(|c| unppdize(c) == name && fits(c)).or_else(|| sizes().find(|c| fits(c)))
     }
 
     fn sides(&self, sides: &str) -> Option<(&'static str, &str)> {
-        let option = SIDES_OPTIONS
-            .into_iter()
-            .find(|o| self.choices_of(o).next().is_some())?;
+        let option = SIDES_OPTIONS.into_iter().find(|o| self.choices_of(o).next().is_some())?;
         let names: &[&str] = match sides {
             "one-sided" => &["None", "False"],
             "two-sided-long-edge" => &["DuplexNoTumble", "LongEdge", "Top"],
             "two-sided-short-edge" => &["DuplexTumble", "ShortEdge", "Bottom"],
             _ => return None,
         };
-        let choice = self
-            .choices_of(option)
-            .find(|c| names.iter().any(|n| c.eq_ignore_ascii_case(n)))?;
+        let choice =
+            self.choices_of(option).find(|c| names.iter().any(|n| c.eq_ignore_ascii_case(n)))?;
         Some((option, choice))
     }
 
@@ -351,9 +303,7 @@ impl Parsed {
             "monochrome" => gray,
             "color" => {
                 let others = || self.choices_of(option).filter(|c| *c != gray);
-                others()
-                    .find(|c| !grey_word(c))
-                    .or_else(|| others().next())?
+                others().find(|c| !grey_word(c)).or_else(|| others().next())?
             }
             _ => return None,
         };
@@ -361,21 +311,16 @@ impl Parsed {
     }
 
     fn quality_option(&self) -> Option<&'static str> {
-        QUALITY_OPTIONS
-            .into_iter()
-            .find(|o| self.choices_of(o).next().is_some())
+        QUALITY_OPTIONS.into_iter().find(|o| self.choices_of(o).next().is_some())
     }
 
     /// An IPP print-quality (3 draft, 4 normal, 5 high) on the option cupsd
     /// reads print-quality-supported from.
     fn quality(&self, quality: &str) -> Option<(&'static str, &str)> {
         let option = self.quality_option()?;
-        let (_, names) = QUALITY_NAMES
-            .into_iter()
-            .find(|(q, _)| quality == q.to_string())?;
-        let choice = self
-            .choices_of(option)
-            .find(|c| names.iter().any(|n| c.eq_ignore_ascii_case(n)))?;
+        let (_, names) = QUALITY_NAMES.into_iter().find(|(q, _)| quality == q.to_string())?;
+        let choice =
+            self.choices_of(option).find(|c| names.iter().any(|n| c.eq_ignore_ascii_case(n)))?;
         Some((option, choice))
     }
 }
@@ -391,10 +336,7 @@ fn presets(ppd: &[u8]) -> Presets {
         .filter(|&i| i == 0 || text.as_bytes()[i - 1] == b'\n');
     for at in starts {
         let rest = &text[at..];
-        let Some(open) = rest
-            .find(':')
-            .and_then(|c| rest[c..].find('"').map(|q| c + q + 1))
-        else {
+        let Some(open) = rest.find(':').and_then(|c| rest[c..].find('"').map(|q| c + q + 1)) else {
             continue;
         };
         let Some(len) = rest[open..].find('"') else {
@@ -405,13 +347,7 @@ fn presets(ppd: &[u8]) -> Presets {
         while let (Some(k), Some(v)) = (tokens.next(), tokens.next()) {
             pairs.push((k, v));
         }
-        let get = |name: &str| {
-            pairs
-                .iter()
-                .rev()
-                .find(|(k, _)| *k == name)
-                .map(|(_, v)| *v)
-        };
+        let get = |name: &str| pairs.iter().rev().find(|(k, _)| *k == name).map(|(_, v)| *v);
         let Some(quality) = get("com.apple.print.preset.quality") else {
             continue;
         };
@@ -425,10 +361,7 @@ fn presets(ppd: &[u8]) -> Presets {
         if q != 2 && (get("com.apple.print.preset.graphicsType") == Some("Photo") || coated) {
             continue;
         }
-        let mono = match (
-            get("com.apple.print.preset.output-mode"),
-            get("*ColorModel"),
-        ) {
+        let mono = match (get("com.apple.print.preset.output-mode"), get("*ColorModel")) {
             (Some(mode), _) => mode == "monochrome",
             (None, Some(model)) => model.eq_ignore_ascii_case("Gray"),
             (None, None) => false,
@@ -465,10 +398,7 @@ fn pwg_dims(size: &str) -> Option<(f64, f64)> {
         (size.strip_suffix("mm")?, 72.0 / 25.4)
     };
     let (w, h) = dims.split_once('x')?;
-    Some((
-        w.parse::<f64>().ok()? * per_unit,
-        h.parse::<f64>().ok()? * per_unit,
-    ))
+    Some((w.parse::<f64>().ok()? * per_unit, h.parse::<f64>().ok()? * per_unit))
 }
 
 /// A PPD choice name as cupsd spells it in a PWG keyword: lowercase, with
@@ -553,19 +483,14 @@ two\"\r
 ";
 
     fn set(ppd: &str, defaults: &[(&str, &str)]) -> (String, Vec<String>) {
-        let d: Vec<(String, String)> = defaults
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect();
+        let d: Vec<(String, String)> =
+            defaults.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let (out, applied) = with_defaults(ppd.as_bytes(), &d);
         (String::from_utf8(out).expect("UTF-8"), applied)
     }
 
     fn defaults_in(ppd: &str) -> Vec<&str> {
-        ppd.lines()
-            .filter(|l| l.starts_with("*Default"))
-            .map(str::trim_end)
-            .collect()
+        ppd.lines().filter(|l| l.starts_with("*Default")).map(str::trim_end).collect()
     }
 
     #[test]
@@ -586,10 +511,7 @@ two\"\r
             ]
         );
         assert_eq!(out.len(), LASER.len() - 4 * "Letter".len() + 4 * "A4".len());
-        assert!(
-            out.contains("*DefaultPageSize: A4\r\n"),
-            "line endings stay"
-        );
+        assert!(out.contains("*DefaultPageSize: A4\r\n"), "line endings stay");
     }
 
     const LABEL: &str = "*PPD-Adobe: \"4.3\"
@@ -618,10 +540,8 @@ two\"\r
 
     #[test]
     fn inch_marks_in_choice_texts_keep_the_default() {
-        let two_sizes: String = LABEL
-            .split_inclusive('\n')
-            .filter(|l| !l.contains(" w288h432/"))
-            .collect();
+        let two_sizes: String =
+            LABEL.split_inclusive('\n').filter(|l| !l.contains(" w288h432/")).collect();
         for (ppd, keyword, size) in [
             (LABEL, "oe_w216h144_3x2in", "w216h144"),
             (LABEL, "na_index-4x6_4x6in", "w288h432"),
@@ -649,10 +569,7 @@ two\"\r
             let sized = ["PageSize", "PageRegion", "ImageableArea", "PaperDimension"]
                 .iter()
                 .fold(moved, |s, k| {
-                    s.replace(
-                        &format!("*Default{k}: Letter"),
-                        &format!("*Default{k}: {media}"),
-                    )
+                    s.replace(&format!("*Default{k}: Letter"), &format!("*Default{k}: {media}"))
                 });
             latin1(sized)
         };
@@ -687,10 +604,7 @@ two\"\r
         assert!(out.contains("*DefaultDuplex: DuplexNoTumble\r\n"));
         assert!(out.contains("*DefaultColorModel: Gray\r\n"));
         assert!(out.contains("*DefaultcupsPrintQuality: High\r\n"));
-        let (back, _) = set(
-            &out,
-            &[("print-color-mode", "color"), ("sides", "one-sided")],
-        );
+        let (back, _) = set(&out, &[("print-color-mode", "color"), ("sides", "one-sided")]);
         assert!(back.contains("*DefaultColorModel: RGB\r\n"));
         assert!(back.contains("*DefaultDuplex: None\r\n"));
     }
@@ -699,19 +613,12 @@ two\"\r
     fn a_value_the_ppd_has_no_choice_for_changes_nothing() {
         let (out, applied) = set(
             LASER,
-            &[
-                ("media", "iso_a3_297x420mm"),
-                ("print-quality", "7"),
-                ("output-bin", "face-up"),
-            ],
+            &[("media", "iso_a3_297x420mm"), ("print-quality", "7"), ("output-bin", "face-up")],
         );
         assert!(applied.is_empty());
         assert_eq!(out, LASER);
         let plain = "*PPD-Adobe: \"4.3\"\n*DefaultPageSize: A4\n";
-        let (out, applied) = set(
-            plain,
-            &[("sides", "one-sided"), ("print-color-mode", "color")],
-        );
+        let (out, applied) = set(plain, &[("sides", "one-sided"), ("print-color-mode", "color")]);
         assert!(applied.is_empty());
         assert_eq!(out, plain);
     }
@@ -771,10 +678,7 @@ two\"\r
 ";
 
     fn color_and_quality(ppd: &str, color: &str, quality: &str) -> Vec<String> {
-        let (out, applied) = set(
-            ppd,
-            &[("print-color-mode", color), ("print-quality", quality)],
-        );
+        let (out, applied) = set(ppd, &[("print-color-mode", color), ("print-quality", quality)]);
         assert_eq!(applied, ["print-color-mode", "print-quality"]);
         defaults_in(&out).into_iter().map(String::from).collect()
     }
@@ -783,10 +687,7 @@ two\"\r
     fn colour_and_quality_mark_the_preset_they_pick() {
         assert_eq!(
             color_and_quality(EVERYWHERE, "monochrome", "3"),
-            [
-                "*DefaultcupsPrintQuality: Draft",
-                "*DefaultColorModel: Gray"
-            ]
+            ["*DefaultcupsPrintQuality: Draft", "*DefaultColorModel: Gray"]
         );
         assert_eq!(
             color_and_quality(EVERYWHERE, "color", "5"),
@@ -798,17 +699,11 @@ two\"\r
     fn a_missing_preset_falls_back_to_normal_quality() {
         assert_eq!(
             color_and_quality(EVERYWHERE, "monochrome", "5"),
-            [
-                "*DefaultcupsPrintQuality: Normal",
-                "*DefaultColorModel: Gray"
-            ]
+            ["*DefaultcupsPrintQuality: Normal", "*DefaultColorModel: Gray"]
         );
         assert_eq!(
             color_and_quality(EVERYWHERE, "color", "3"),
-            [
-                "*DefaultcupsPrintQuality: Normal",
-                "*DefaultColorModel: RGB"
-            ]
+            ["*DefaultcupsPrintQuality: Normal", "*DefaultColorModel: RGB"]
         );
     }
 
@@ -844,10 +739,7 @@ two\"\r
             Some(5),
             "a normal-quality preset that sets Best prints at high quality"
         );
-        let (out, _) = set(
-            ppd,
-            &[("print-color-mode", "color"), ("print-quality", "4")],
-        );
+        let (out, _) = set(ppd, &[("print-color-mode", "color"), ("print-quality", "4")]);
         assert!(out.contains("*DefaultOutputMode: Best"), "{out}");
     }
 
@@ -879,42 +771,21 @@ two\"\r
 *APPrinterPreset Glossy_Best/Photo on Photo Paper: \"*OutputMode Best *MediaType Glossy com.apple.print.preset.graphicsType Photo com.apple.print.preset.quality high com.apple.print.preset.media-front-coating glossy\"
 *End
 ";
-        let (out, _) = set(
-            ppd,
-            &[("print-color-mode", "color"), ("print-quality", "5")],
-        );
+        let (out, _) = set(ppd, &[("print-color-mode", "color"), ("print-quality", "5")]);
         assert_eq!(
             defaults_in(&out),
-            [
-                "*DefaultOutputMode: Best",
-                "*DefaultMediaType: Glossy",
-                "*DefaultColorModel: RGB"
-            ]
+            ["*DefaultOutputMode: Best", "*DefaultMediaType: Glossy", "*DefaultColorModel: RGB"]
         );
-        let (out, _) = set(
-            ppd,
-            &[("print-color-mode", "color"), ("print-quality", "3")],
-        );
+        let (out, _) = set(ppd, &[("print-color-mode", "color"), ("print-quality", "3")]);
         assert_eq!(
             defaults_in(&out),
-            [
-                "*DefaultOutputMode: Draft",
-                "*DefaultMediaType: Plain",
-                "*DefaultColorModel: RGB"
-            ],
+            ["*DefaultOutputMode: Draft", "*DefaultMediaType: Plain", "*DefaultColorModel: RGB"],
             "the Photo draft preset is passed over"
         );
-        let (out, _) = set(
-            ppd,
-            &[("print-color-mode", "monochrome"), ("print-quality", "3")],
-        );
+        let (out, _) = set(ppd, &[("print-color-mode", "monochrome"), ("print-quality", "3")]);
         assert_eq!(
             defaults_in(&out),
-            [
-                "*DefaultOutputMode: Draft",
-                "*DefaultMediaType: Plain",
-                "*DefaultColorModel: Gray"
-            ],
+            ["*DefaultOutputMode: Draft", "*DefaultMediaType: Plain", "*DefaultColorModel: Gray"],
             "with no grey preset, the colour one plus the grey switch"
         );
     }
@@ -928,10 +799,7 @@ two\"\r
 *End
 "
         );
-        let (out, _) = set(
-            &ppd,
-            &[("print-color-mode", "monochrome"), ("print-quality", "5")],
-        );
+        let (out, _) = set(&ppd, &[("print-color-mode", "monochrome"), ("print-quality", "5")]);
         assert!(out.contains("*DefaultColorModel: Gray\r\n"));
         assert!(out.contains("*DefaultcupsPrintQuality: High\r\n"));
     }

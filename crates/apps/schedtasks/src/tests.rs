@@ -28,11 +28,7 @@ fn window() -> Window {
     let (updates, updates_rx) = channel();
     let mut app = SchedTasks::new();
     app.is_12h = false;
-    app.bus = Some(Bus {
-        cmds: cmds_tx,
-        updates: updates_rx,
-        worker: None,
-    });
+    app.bus = Some(Bus { cmds: cmds_tx, updates: updates_rx, worker: None });
     app.sync();
     Window { app, cmds, updates }
 }
@@ -67,20 +63,10 @@ impl Window {
             let r = self.app.form.item(id).unwrap().rect;
             (r.x + 4, r.y + 4)
         };
-        let press = PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: Default::default(),
-        };
+        let press =
+            PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() };
         self.app.event(MAIN, Event::Pointer(press), &mut ctx);
-        let release = PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Default::default(),
-        };
+        let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() };
         self.app.event(MAIN, Event::Pointer(release), &mut ctx)
     }
 }
@@ -164,14 +150,7 @@ fn the_tasks_fill_the_rows_and_the_status_line() {
     assert_eq!(
         w.app.list.view.rows.cells,
         [
-            [
-                "Copy the photos",
-                "Every day at 03:00",
-                "",
-                "Never",
-                "Ready"
-            ]
-            .map(String::from),
+            ["Copy the photos", "Every day at 03:00", "", "Never", "Ready"].map(String::from),
             ["cleanup", "Every 1 h", "", "Never", "Disabled"].map(String::from),
         ]
     );
@@ -195,10 +174,7 @@ fn the_buttons_follow_the_task_picked() {
     assert_eq!(label(&w.app, TOGGLE), "&Disable");
     w.pick("cleanup.timer");
     assert_eq!(label(&w.app, TOGGLE), "&Enable");
-    let running = Task {
-        service_state: "active".into(),
-        ..cleanup()
-    };
+    let running = Task { service_state: "active".into(), ..cleanup() };
     w.tell(Update::Tasks(Ok(vec![backup(), running])));
     assert!(!enabled(&w.app, RUN), "a running task does not start twice");
     assert_eq!(
@@ -221,16 +197,8 @@ fn run_now_enable_and_disable_ask_the_service_manager() {
         w.sent(),
         [
             Cmd::Run("backup.service".into()),
-            Cmd::Turn {
-                timer: "backup.timer".into(),
-                file_state: "enabled".into(),
-                on: false
-            },
-            Cmd::Turn {
-                timer: "cleanup.timer".into(),
-                file_state: "disabled".into(),
-                on: true
-            },
+            Cmd::Turn { timer: "backup.timer".into(), file_state: "enabled".into(), on: false },
+            Cmd::Turn { timer: "cleanup.timer".into(), file_state: "disabled".into(), on: true },
         ]
     );
     w.tell(Update::Returns("backup.timer".into()));
@@ -256,20 +224,9 @@ fn a_button_let_go_off_it_does_nothing() {
     let (x, y) = centre(w.app.form.item(RUN).unwrap().rect);
     let (lx, ly) = centre(w.app.list_rect(&ctx));
     let events = [
-        PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: Default::default(),
-        },
+        PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() },
         PointerInput::Motion { x: lx, y: ly },
-        PointerInput::Release {
-            x: lx,
-            y: ly,
-            button: BTN_LEFT,
-            mods: Default::default(),
-        },
+        PointerInput::Release { x: lx, y: ly, button: BTN_LEFT, mods: Default::default() },
     ];
     for ev in events {
         w.app.event(MAIN, Event::Pointer(ev), &mut ctx);
@@ -286,30 +243,20 @@ fn a_button_lights_under_the_pointer_in_blue() {
     w.pick("backup.timer");
     let blue = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let mut ctx = test_ctx(blue, CLIENT);
-    w.app
-        .draw_main(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
+    w.app.draw_main(&mut Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32), &ctx);
     let (x, y) = centre(w.app.form.item(TOGGLE).unwrap().rect);
     let toggle = w.app.form.index_of(TOGGLE).unwrap();
     let lit = |w: &Window| w.app.form.lit(toggle, form::Light::Body);
-    let over = w.app.event(
-        MAIN,
-        Event::Pointer(PointerInput::Motion { x, y }),
-        &mut ctx,
-    );
+    let over = w.app.event(MAIN, Event::Pointer(PointerInput::Motion { x, y }), &mut ctx);
     assert!(over.redraw);
     assert_eq!(lit(&w), Interaction::Hot);
-    let gone = w
-        .app
-        .event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
+    let gone = w.app.event(MAIN, Event::Pointer(PointerInput::Leave), &mut ctx);
     assert!(gone.redraw);
     assert_eq!(lit(&w), Interaction::Idle, "nothing stays lit");
 }
 
 fn glass(mode: reprisekit::glass::Mode) -> reprisekit::theme::Theme {
-    let g = reprisekit::glass::Settings {
-        mode,
-        ..Default::default()
-    };
+    let g = reprisekit::glass::Settings { mode, ..Default::default() };
     let i = reprisekit::interface::Interface::Glass;
     reprisekit::interfaces::theme_with(i, reprisekit::blue::Variant::Blue, false, &g)
 }
@@ -323,16 +270,11 @@ fn in_glass(tasks: Vec<Task>) -> (Window, Ctx) {
 }
 
 fn bar_labels(app: &SchedTasks) -> Vec<&str> {
-    (app.cmdbar.bar.left.iter())
-        .map(|i| i.label.as_str())
-        .collect()
+    (app.cmdbar.bar.left.iter()).map(|i| i.label.as_str()).collect()
 }
 
 fn bar_live(app: &SchedTasks) -> Vec<&str> {
-    (app.cmdbar.bar.left.iter())
-        .filter(|i| i.enabled)
-        .map(|i| i.label.as_str())
-        .collect()
+    (app.cmdbar.bar.left.iter()).filter(|i| i.enabled).map(|i| i.label.as_str()).collect()
 }
 
 #[test]
@@ -353,24 +295,11 @@ fn the_command_bar_keeps_every_command_in_place_and_greys_those_the_pick_has_no_
     assert_eq!(bar_live(&w.app), ["New Task..."], "nothing picked");
     w.pick("backup.timer");
     assert_eq!(bar_labels(&w.app), all);
-    let theirs = [
-        "New Task...",
-        "Run Now",
-        "Disable",
-        "Properties",
-        "View Output",
-    ];
+    let theirs = ["New Task...", "Run Now", "Disable", "Properties", "View Output"];
     assert_eq!(bar_live(&w.app), theirs);
     w.pick("reprise-task-back-up.timer");
-    let ours = [
-        "New Task...",
-        "Run Now",
-        "Disable",
-        "Properties",
-        "View Output",
-        "Edit...",
-        "Delete",
-    ];
+    let ours =
+        ["New Task...", "Run Now", "Disable", "Properties", "View Output", "Edit...", "Delete"];
     assert_eq!(bar_live(&w.app), ours, "a task New Task made");
 }
 
@@ -380,27 +309,14 @@ fn a_double_click_on_run_now_does_not_stop_the_task_it_started() {
     w.pick("reprise-task-back-up.timer");
     let (x, y) = centre(w.app.bar_layout(&ctx).items[1].main);
     let mut click = |w: &mut Window| {
-        let press = PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: Default::default(),
-        };
-        let release = PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Default::default(),
-        };
+        let press =
+            PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() };
+        let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() };
         w.app.event(MAIN, Event::Pointer(press), &mut ctx);
         w.app.event(MAIN, Event::Pointer(release), &mut ctx);
     };
     click(&mut w);
-    let running = Task {
-        service_state: "activating".into(),
-        ..made()
-    };
+    let running = Task { service_state: "activating".into(), ..made() };
     w.tell(Update::Tasks(Ok(vec![running])));
     click(&mut w);
     assert_eq!(w.sent(), [Cmd::Run("reprise-task-back-up.service".into())]);
@@ -415,19 +331,10 @@ fn a_bar_command_runs_on_its_release_over_it() {
     let (x, y) = centre(l.items[1].main);
     let ev = |press: bool| {
         Event::Pointer(match press {
-            true => PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time: 0,
-                mods: Default::default(),
-            },
-            false => PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                mods: Default::default(),
-            },
+            true => {
+                PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() }
+            }
+            false => PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() },
         })
     };
     w.app.event(MAIN, ev(true), &mut ctx);
@@ -442,35 +349,20 @@ fn tab_reaches_the_command_bar_and_alt_letters_still_work() {
     let (mut w, mut ctx) = in_glass(vec![backup()]);
     w.pick("backup.timer");
     w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
-    assert_eq!(
-        w.app.cmdbar.bar.focus,
-        Some(Hit::Item(0)),
-        "Tab lands on New Task..."
-    );
+    assert_eq!(w.app.cmdbar.bar.focus, Some(Hit::Item(0)), "Tab lands on New Task...");
     w.app.event(MAIN, key(keysym::RIGHT, None), &mut ctx);
     w.app.event(MAIN, key(keysym::RETURN, None), &mut ctx);
-    assert_eq!(
-        w.sent(),
-        [Cmd::Run("backup.service".into())],
-        "Enter on Run Now"
-    );
+    assert_eq!(w.sent(), [Cmd::Run("backup.service".into())], "Enter on Run Now");
     w.app.event(MAIN, key(keysym::TAB, None), &mut ctx);
     assert!(!w.app.cmdbar.focused(), "Tab again goes back to the list");
     let alt_d = Event::Key(KeyInput {
         sym: 'd' as u32,
         utf8: Some("d".into()),
-        mods: repriseapp::Mods {
-            alt: true,
-            ..Default::default()
-        },
+        mods: repriseapp::Mods { alt: true, ..Default::default() },
         edit: Some(reprisekit::textedit::EditKey::Insert("d".into())),
     });
     w.app.event(MAIN, alt_d, &mut ctx);
-    let off = Cmd::Turn {
-        timer: "backup.timer".into(),
-        file_state: "enabled".into(),
-        on: false,
-    };
+    let off = Cmd::Turn { timer: "backup.timer".into(), file_state: "enabled".into(), on: false };
     assert_eq!(w.sent(), [off], "Alt+D disables");
 }
 
@@ -488,12 +380,8 @@ fn glass_states() -> Vec<(String, Canvas)> {
         for s in [1, 2] {
             let states: [State; 4] = [
                 ("rest", CLIENT.0, |_| {}),
-                ("run hot", CLIENT.0, |a| {
-                    a.cmdbar.bar.hot = Some(Hit::Item(1))
-                }),
-                ("new focused", CLIENT.0, |a| {
-                    a.cmdbar.bar.focus = Some(Hit::Item(0))
-                }),
+                ("run hot", CLIENT.0, |a| a.cmdbar.bar.hot = Some(Hit::Item(1))),
+                ("new focused", CLIENT.0, |a| a.cmdbar.bar.focus = Some(Hit::Item(0))),
                 ("folded", 330, |a| a.cmdbar.bar.pressed = Some(Hit::More)),
             ];
             for (name, width, set) in states {
@@ -515,9 +403,8 @@ fn glass_states() -> Vec<(String, Canvas)> {
 #[test]
 fn the_glass_command_bar_sits_on_its_pixels_per_state() {
     reprisekit::pins::fonts();
-    let got: Vec<(String, u64)> = (glass_states().iter())
-        .map(|(k, c)| (k.clone(), fnv(c)))
-        .collect();
+    let got: Vec<(String, u64)> =
+        (glass_states().iter()).map(|(k, c)| (k.clone(), fnv(c))).collect();
     let file = reprisekit::crate_dir!().join("tests/pins/commandbar.txt");
     reprisekit::pins::check_file(&file, &got);
 }
@@ -525,12 +412,7 @@ fn the_glass_command_bar_sits_on_its_pixels_per_state() {
 #[test]
 fn f5_reads_the_tasks_again() {
     let mut w = window();
-    let f5 = KeyInput {
-        sym: keysym::F5,
-        utf8: None,
-        mods: Default::default(),
-        edit: None,
-    };
+    let f5 = KeyInput { sym: keysym::F5, utf8: None, mods: Default::default(), edit: None };
     w.app.event(MAIN, Event::Key(f5), &mut ctx());
     assert_eq!(w.sent(), [Cmd::Refresh]);
 }
@@ -550,11 +432,7 @@ fn properties_opens_a_sheet_that_closes_with_its_timer() {
 #[test]
 fn properties_has_a_task_new_task_made_make_up_missed_runs() {
     let tmp = tempfile::tempdir().unwrap();
-    let folders = units::Folders {
-        own: tmp.path().into(),
-        search: vec![],
-        runs: None,
-    };
+    let folders = units::Folders { own: tmp.path().into(), search: vec![], runs: None };
     let was = units::NewTask {
         name: "Back up".into(),
         program: "/bin/sh".into(),
@@ -563,29 +441,21 @@ fn properties_has_a_task_new_task_made_make_up_missed_runs() {
         run_missed: false,
     };
     let timer = units::write(&folders, &was, &[], None).unwrap();
-    let ours = Task {
-        file: tmp.path().join(&timer).to_string_lossy().into_owned(),
-        ..made()
-    };
+    let ours = Task { file: tmp.path().join(&timer).to_string_lossy().into_owned(), ..made() };
     let at_log_on = Task {
         timer: "reprise-task-log-on.timer".into(),
         calendar: vec![],
         monotonic: vec![("OnStartupUSec".into(), 30_000_000)],
         ..made()
     };
-    let theirs = Task {
-        run_missed: true,
-        ..backup()
-    };
+    let theirs = Task { run_missed: true, ..backup() };
     let listed = || Update::Tasks(Ok(vec![at_log_on.clone(), theirs.clone(), ours.clone()]));
     let mut w = window();
     w.tell(listed());
     let missed = |w: &Window| {
         let page = &w.app.props.as_ref().unwrap().sheet.pages[0];
         match page.item(props::MISSED).map(|i| &i.control) {
-            Some(Control::Check {
-                checked, enabled, ..
-            }) => (*checked, *enabled),
+            Some(Control::Check { checked, enabled, .. }) => (*checked, *enabled),
             _ => panic!("no check box"),
         }
     };
@@ -600,9 +470,7 @@ fn properties_has_a_task_new_task_made_make_up_missed_runs() {
     }
     let lit = |w: &Window| w.app.props.as_ref().unwrap().sheet.apply_lit();
     let alt = |c: &str| {
-        let Event::Key(mut k) = key(c.as_bytes()[0].into(), Some(c)) else {
-            unreachable!()
-        };
+        let Event::Key(mut k) = key(c.as_bytes()[0].into(), Some(c)) else { unreachable!() };
         k.mods.alt = true;
         Event::Key(k)
     };
@@ -611,27 +479,17 @@ fn properties_has_a_task_new_task_made_make_up_missed_runs() {
     w.tell(listed());
     assert!(missed(&w).0, "a read leaves a tick not applied yet");
     w.app.event(PROPS, alt("a"), &mut ctx());
-    let task = units::NewTask {
-        run_missed: true,
-        ..was.clone()
-    };
+    let task = units::NewTask { run_missed: true, ..was.clone() };
     let (sent, edit) = (w.sent(), Cmd::Edit { timer, was, task });
     assert_eq!((sent, lit(&w)), (vec![edit], false));
     w.tell(listed());
-    assert!(
-        !missed(&w).0,
-        "the manager's word when the edit was refused"
-    );
+    assert!(!missed(&w).0, "the manager's word when the edit was refused");
     std::fs::remove_file(&ours.file).unwrap();
     w.app.event(PROPS, alt("m"), &mut ctx());
     w.app.event(PROPS, key(keysym::RETURN, None), &mut ctx());
     let titles: Vec<String> = w.app.children().into_iter().map(|c| c.title).collect();
     assert_eq!(titles, ["Scheduled Tasks"], "the box that says why");
-    assert_eq!(
-        w.sent(),
-        [Cmd::Refresh],
-        "its files are not as New Task wrote them"
-    );
+    assert_eq!(w.sent(), [Cmd::Refresh], "its files are not as New Task wrote them");
 }
 
 #[test]
@@ -699,14 +557,8 @@ fn the_last_run_seen_stays_once_the_manager_unloads_the_service() {
     let t = &w.app.tasks[0];
     assert_eq!(t.last, ran.last, "the service's start, not the timer's");
     assert_eq!(t.result_text(), "Exited with status 3");
-    assert_eq!(
-        w.app.list.view.rows.cells[0][3],
-        model::when(ran.last.unwrap(), false)
-    );
-    let fired = Task {
-        last: Some(2_100_000_000 * S),
-        ..unloaded
-    };
+    assert_eq!(w.app.list.view.rows.cells[0][3], model::when(ran.last.unwrap(), false));
+    let fired = Task { last: Some(2_100_000_000 * S), ..unloaded };
     w.tell(Update::Tasks(Ok(vec![fired.clone()])));
     assert_eq!(w.app.tasks[0].last, fired.last, "a later trigger wins");
 }
@@ -715,11 +567,7 @@ fn the_last_run_seen_stays_once_the_manager_unloads_the_service() {
 fn a_run_from_the_journal_fills_its_tasks_row_and_stays() {
     const S: u64 = 1_000_000;
     let mut w = window();
-    let other = Task {
-        timer: "other.timer".into(),
-        service: "other.service".into(),
-        ..backup()
-    };
+    let other = Task { timer: "other.timer".into(), service: "other.service".into(), ..backup() };
     let listed = || Update::Tasks(Ok(vec![other.clone(), backup()]));
     w.tell(listed());
     w.pick("backup.timer");
@@ -742,10 +590,7 @@ fn a_run_from_the_journal_fills_its_tasks_row_and_stays() {
     w.tell(Update::LastRun("backup.timer".into(), Some(run.clone())));
     for _ in 0..2 {
         let t = w.app.picked().expect("the pick stays");
-        assert_eq!(
-            (t.timer.as_str(), t.run()),
-            ("backup.timer", Some(run.clone()))
-        );
+        assert_eq!((t.timer.as_str(), t.run()), ("backup.timer", Some(run.clone())));
         assert_eq!(t.status(), "Failed");
         assert_eq!(w.app.list.view.rows.cells[1][3], model::when(run.at, false));
         assert_eq!(w.app.tasks[0].last, other.last);
@@ -753,10 +598,7 @@ fn a_run_from_the_journal_fills_its_tasks_row_and_stays() {
     }
     w.tell(Update::Tasks(Err("no answer".into())));
     w.tell(Update::LastRun("other.timer".into(), Some(run)));
-    assert!(
-        w.app.unanswered.is_some(),
-        "the manager still does not answer"
-    );
+    assert!(w.app.unanswered.is_some(), "the manager still does not answer");
 }
 
 #[test]
@@ -775,15 +617,8 @@ fn runs_read_by_now_move_their_rows_at_once_and_a_task_with_none_reads_never() {
         cells.map(|c| c[0].clone()).collect()
     };
     assert_eq!(names(&w), ["a", "b", "c"]);
-    for (timer, at) in [
-        ("a.timer", Some(3)),
-        ("b.timer", Some(2)),
-        ("c.timer", None),
-    ] {
-        let run = at.map(|at| model::Run {
-            at,
-            ..Default::default()
-        });
+    for (timer, at) in [("a.timer", Some(3)), ("b.timer", Some(2)), ("c.timer", None)] {
+        let run = at.map(|at| model::Run { at, ..Default::default() });
         let update = Update::LastRun(timer.into(), run);
         w.updates.send(update).unwrap();
     }
@@ -800,9 +635,7 @@ fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
     w.list(vec![backup(), cleanup()]);
     w.pick("backup.timer");
     let mut opens = |sym, shift| {
-        let Event::Key(mut k) = key(sym, None) else {
-            unreachable!()
-        };
+        let Event::Key(mut k) = key(sym, None) else { unreachable!() };
         k.mods.shift = shift;
         w.app.event(MAIN, Event::Key(k), &mut ctx());
         w.app.popup.take().is_some()
@@ -815,10 +648,7 @@ fn the_menu_key_and_shift_f10_open_the_picked_tasks_menu() {
 #[test]
 fn stop_stops_a_running_task() {
     let mut w = window();
-    let running = Task {
-        service_state: "active".into(),
-        ..backup()
-    };
+    let running = Task { service_state: "active".into(), ..backup() };
     w.tell(Update::Tasks(Ok(vec![running, cleanup()])));
     w.pick("cleanup.timer");
     assert!(!enabled(&w.app, STOP), "cleanup is not running");
@@ -840,10 +670,7 @@ fn while_run_greys_under_the_keyboard_the_reader_stays_off_the_list() {
     };
     assert_ne!(reader_focus(&mut w.app), ACCESS_ROOT, "the list has it");
     w.app.form.focus_id(RUN);
-    let running = Task {
-        service_state: "active".into(),
-        ..backup()
-    };
+    let running = Task { service_state: "active".into(), ..backup() };
     w.tell(Update::Tasks(Ok(vec![running])));
     assert!(w.app.form.parked());
     assert_eq!(reader_focus(&mut w.app), ACCESS_ROOT);
@@ -861,10 +688,7 @@ fn view_output_shows_the_services_journal_read_only() {
     assert_eq!(titles, ["Copy the photos Output"]);
     let text = |w: &Window| w.app.output.as_ref().unwrap().text();
     assert_eq!(text(&w), "Reading the journal...");
-    w.tell(Update::Output(
-        latest("cleanup.service"),
-        Ok("not this one".into()),
-    ));
+    w.tell(Update::Output(latest("cleanup.service"), Ok("not this one".into())));
     assert_eq!(text(&w), "Reading the journal...", "another unit's lines");
     w.tell(Update::Output(
         latest("backup.service"),
@@ -887,10 +711,7 @@ fn view_output_shows_the_services_journal_read_only() {
         latest("backup.service"),
         Err("No such file or directory (os error 2)".into()),
     ));
-    assert_eq!(
-        text(&w),
-        "The journal could not be read: No such file or directory (os error 2)"
-    );
+    assert_eq!(text(&w), "The journal could not be read: No such file or directory (os error 2)");
     let mut refresh = || {
         let o = w.app.output.as_mut().unwrap();
         o.event(form::Event::Pressed(output::REFRESH))
@@ -1010,17 +831,8 @@ fn browse_covers_new_task() {
     let d = w.app.new_task.as_mut().unwrap();
     let out = d.event(form::Event::Pressed(newtask::BROWSE));
     assert_eq!(out, newtask::Outcome::Browse);
-    w.app
-        .event(NEW_TASK, Event::Pointer(PointerInput::Leave), &mut ctx());
-    let r = w
-        .app
-        .new_task
-        .as_ref()
-        .unwrap()
-        .form
-        .item(newtask::BROWSE)
-        .unwrap()
-        .rect;
+    w.app.event(NEW_TASK, Event::Pointer(PointerInput::Leave), &mut ctx());
+    let r = w.app.new_task.as_ref().unwrap().form.item(newtask::BROWSE).unwrap().rect;
     let mut ctx = ctx();
     for ev in [
         PointerInput::Press {
@@ -1059,10 +871,9 @@ fn the_ready_copy_picks_the_folder_then_its_place_and_fills_the_task() {
     w.app.new_task = Some(new.with_helper("/usr/bin/reprise-schedtasks".as_ref()));
     let mut ctx = ctx();
     w.app.browse_for(Picks::CopyFrom, newtask::home, &ctx);
-    for (title, folder) in [
-        ("Choose the Folder to Copy", &letters),
-        ("Choose Where the Copy Goes", &stick),
-    ] {
+    for (title, folder) in
+        [("Choose the Folder to Copy", &letters), ("Choose Where the Copy Goes", &stick)]
+    {
         let child = w.app.children().into_iter().find(|c| c.id == BROWSE);
         assert_eq!(child.expect("the box is up").title, title);
         let d = w.app.browse.as_mut().expect("the box is up");
@@ -1100,8 +911,7 @@ fn delete_asks_first_and_only_for_a_task_new_task_made() {
     assert_eq!(w.sent(), [], "Enter is Cancel");
     w.press(DELETE);
     let question = w.app.asking.win().unwrap();
-    w.app
-        .event(question, key('d' as u32, Some("d")), &mut ctx());
+    w.app.event(question, key('d' as u32, Some("d")), &mut ctx());
     assert_eq!(w.sent(), [Cmd::Delete("reprise-task-back-up.timer".into())]);
 }
 
@@ -1128,20 +938,13 @@ fn the_delete_key_in_the_list_asks_to_delete_a_task_new_task_made() {
     w.app.cmdbar.take_focus(&lay, false);
     assert!(w.app.cmdbar.focused());
     w.app.event(MAIN, key(keysym::DELETE, None), &mut ctx);
-    assert!(
-        w.app.children().is_empty(),
-        "a command bar button has the keyboard"
-    );
+    assert!(w.app.children().is_empty(), "a command bar button has the keyboard");
 }
 
 #[test]
 fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
     let tmp = tempfile::tempdir().unwrap();
-    let folders = units::Folders {
-        own: tmp.path().into(),
-        search: vec![],
-        runs: None,
-    };
+    let folders = units::Folders { own: tmp.path().into(), search: vec![], runs: None };
     let task = units::NewTask {
         name: "Back up".into(),
         program: "/bin/sh".into(),
@@ -1151,10 +954,7 @@ fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
     };
     let timer = units::write(&folders, &task, &[], None).unwrap();
     let mut w = window();
-    let ours = Task {
-        file: tmp.path().join(&timer).to_string_lossy().into_owned(),
-        ..made()
-    };
+    let ours = Task { file: tmp.path().join(&timer).to_string_lossy().into_owned(), ..made() };
     w.tell(Update::Tasks(Ok(vec![backup(), ours])));
     w.pick("backup.timer");
     assert!(!enabled(&w.app, EDIT), "a timer New Task did not make");
@@ -1166,28 +966,14 @@ fn edit_opens_new_task_on_a_task_it_wrote_and_sends_the_change() {
     d.form.show_edit_text(newtask::NAME, "Back up weekly");
     w.app.event(NEW_TASK, key(keysym::RETURN, None), &mut ctx());
     assert!(w.app.new_task.is_none(), "Enter is OK");
-    let changed = units::NewTask {
-        name: "Back up weekly".into(),
-        ..task.clone()
-    };
-    assert_eq!(
-        w.sent(),
-        [Cmd::Edit {
-            timer,
-            was: task,
-            task: changed
-        }]
-    );
+    let changed = units::NewTask { name: "Back up weekly".into(), ..task.clone() };
+    assert_eq!(w.sent(), [Cmd::Edit { timer, was: task, task: changed }]);
 }
 
 #[test]
 fn new_task_and_edit_refuse_the_names_of_the_tasks_listed() {
     let tmp = tempfile::tempdir().unwrap();
-    let folders = units::Folders {
-        own: tmp.path().into(),
-        search: vec![],
-        runs: None,
-    };
+    let folders = units::Folders { own: tmp.path().into(), search: vec![], runs: None };
     let task = units::NewTask {
         name: "Back up".into(),
         program: "/bin/sh".into(),
@@ -1197,10 +983,7 @@ fn new_task_and_edit_refuse_the_names_of_the_tasks_listed() {
     };
     let timer = units::write(&folders, &task, &[], None).unwrap();
     let mut w = window();
-    let ours = Task {
-        file: tmp.path().join(&timer).to_string_lossy().into_owned(),
-        ..made()
-    };
+    let ours = Task { file: tmp.path().join(&timer).to_string_lossy().into_owned(), ..made() };
     w.tell(Update::Tasks(Ok(vec![backup(), ours])));
     let refused = |w: &mut Window, name: &str| {
         let d = w.app.new_task.as_mut().unwrap();
@@ -1262,14 +1045,8 @@ fn a_refused_task_comes_back_as_it_was_typed_under_the_reason() {
         was: was.clone(),
         task: task.clone(),
     };
-    let create = || Cmd::Create {
-        task: typed.clone(),
-        taken: Vec::new(),
-    };
-    let ticked_in_properties = units::NewTask {
-        run_missed: true,
-        ..was.clone()
-    };
+    let create = || Cmd::Create { task: typed.clone(), taken: Vec::new() };
+    let ticked_in_properties = units::NewTask { run_missed: true, ..was.clone() };
     let editing = Some((timer.clone(), was.clone()));
     for (cmd, back) in [
         (create(), Some((None, typed.clone()))),
@@ -1306,17 +1083,10 @@ fn a_failed_edit_says_whether_the_files_changed() {
         schedule: units::Schedule::Hourly,
         run_missed: false,
     };
-    let edit = Cmd::Edit {
-        timer: timer.clone(),
-        was: task.clone(),
-        task,
-    };
+    let edit = Cmd::Edit { timer: timer.clone(), was: task.clone(), task };
     let why = || "Access denied".to_string();
     for (update, want) in [
-        (
-            Update::Refused(edit, why()),
-            "reprise-task-back-up.timer was not changed: Access denied",
-        ),
+        (Update::Refused(edit, why()), "reprise-task-back-up.timer was not changed: Access denied"),
         (
             Update::Unloaded(timer, why()),
             "reprise-task-back-up.timer was changed, but the service manager has not taken the change: Access denied",
@@ -1356,16 +1126,13 @@ fn drawn() -> Vec<(String, Canvas)> {
         w.app.draw_main(&mut c, &ctx);
         out.push((format!("window {i:?}"), c));
         let mut c = Canvas::new(props::CLIENT.0 as u32, props::CLIENT.1 as u32);
-        w.app
-            .draw_props(&mut c, &test_ctx(theme.clone(), props::CLIENT));
+        w.app.draw_props(&mut c, &test_ctx(theme.clone(), props::CLIENT));
         out.push((format!("properties {i:?}"), c));
         let mut c = Canvas::new(output::CLIENT.0 as u32, output::CLIENT.1 as u32);
-        w.app
-            .draw_output(&mut c, &test_ctx(theme.clone(), output::CLIENT));
+        w.app.draw_output(&mut c, &test_ctx(theme.clone(), output::CLIENT));
         out.push((format!("output {i:?}"), c));
         let mut c = Canvas::new(newtask::CLIENT.0 as u32, newtask::CLIENT.1 as u32);
-        w.app
-            .draw_new_task(&mut c, &test_ctx(theme.clone(), newtask::CLIENT));
+        w.app.draw_new_task(&mut c, &test_ctx(theme.clone(), newtask::CLIENT));
         out.push((format!("new task {i:?}"), c));
         let mut c = Canvas::new(datepick::CLIENT.0 as u32, datepick::CLIENT.1 as u32);
         w.app.draw_date(&mut c, &test_ctx(theme, datepick::CLIENT));
@@ -1405,27 +1172,16 @@ fn the_buttons_wrap_inside_a_narrow_window() {
         win.tell(Update::Tasks(Ok(vec![backup(), cleanup()])));
         let mut c = Canvas::new(w as u32, 500);
         repriseapp::App::draw(&mut win.app, MAIN, &mut c, &ctx);
-        let rects: Vec<Rect> = (BUTTON_IDS.iter())
-            .map(|id| win.app.form.rect(id).unwrap())
-            .collect();
+        let rects: Vec<Rect> =
+            (BUTTON_IDS.iter()).map(|id| win.app.form.rect(id).unwrap()).collect();
         for (id, r) in BUTTON_IDS.iter().zip(&rects) {
-            assert!(
-                r.right() <= w,
-                "{id} ends at {} in {w} px at {pct}%",
-                r.right()
-            );
+            assert!(r.right() <= w, "{id} ends at {} in {w} px at {pct}%", r.right());
         }
         assert!(rects[7].y > rects[0].y, "Delete wraps at {pct}%");
         let under = rects.iter().map(Rect::bottom).max().unwrap();
         let status = win.app.form.rect(STATUS).unwrap();
-        assert!(
-            status.y > under,
-            "the status line under the buttons at {pct}%"
-        );
-        assert!(
-            win.app.list_rect(&ctx).y > status.y,
-            "the list under it at {pct}%"
-        );
+        assert!(status.y > under, "the status line under the buttons at {pct}%");
+        assert!(win.app.list_rect(&ctx).y > status.y, "the list under it at {pct}%");
         got.push((format!("text {pct}, {w} px"), fnv(&c)));
     }
     let file = reprisekit::crate_dir!().join("tests/pins/wrapped.txt");
@@ -1480,30 +1236,17 @@ fn a_title_click_sorts_by_its_column_and_a_second_flips_keeping_the_pick() {
         }
     };
     let names = |app: &SchedTasks| -> Vec<String> {
-        app.list
-            .view
-            .rows
-            .cells
-            .iter()
-            .map(|c| c[0].clone())
-            .collect()
+        app.list.view.rows.cells.iter().map(|c| c[0].clone()).collect()
     };
     click(&mut w.app);
     assert_eq!(names(&w.app), ["cleanup", "Copy the photos"]);
     assert_eq!(w.app.list.view.sort, Some((0, true)));
-    assert_eq!(
-        w.app.picked().map(|t| t.timer.as_str()),
-        Some("backup.timer")
-    );
+    assert_eq!(w.app.picked().map(|t| t.timer.as_str()), Some("backup.timer"));
     click(&mut w.app);
     assert_eq!(names(&w.app), ["Copy the photos", "cleanup"]);
     assert_eq!(w.app.list.view.sort, Some((0, false)));
     w.tell(Update::Tasks(Ok(vec![cleanup(), backup()])));
-    assert_eq!(
-        names(&w.app),
-        ["Copy the photos", "cleanup"],
-        "a fresh list keeps the order"
-    );
+    assert_eq!(names(&w.app), ["Copy the photos", "cleanup"], "a fresh list keeps the order");
 }
 
 #[test]
@@ -1511,9 +1254,7 @@ fn the_list_holding_the_keyboard_rings_its_first_row_and_lets_go_of_it_for_a_but
     let mut w = window();
     let mut ctx = ctx();
     repriseapp::fake_focus_cues(true);
-    w.updates
-        .send(Update::Tasks(Ok(vec![backup(), cleanup()])))
-        .unwrap();
+    w.updates.send(Update::Tasks(Ok(vec![backup(), cleanup()]))).unwrap();
     w.app.event(MAIN, Event::Wake, &mut ctx);
     repriseapp::fake_focus_cues(false);
     let v = &w.app.list.view;
@@ -1537,24 +1278,14 @@ fn tab_and_shift_tab_past_the_buttons_come_back_to_the_list() {
     let mut w = window();
     let mut ctx = ctx();
     repriseapp::fake_focus_cues(true);
-    w.updates
-        .send(Update::Tasks(Ok(vec![backup(), cleanup()])))
-        .unwrap();
+    w.updates.send(Update::Tasks(Ok(vec![backup(), cleanup()]))).unwrap();
     w.app.event(MAIN, Event::Wake, &mut ctx);
     let new = w.app.form.index_of(NEW);
     for sym in [keysym::TAB, keysym::ISO_LEFT_TAB] {
         w.app.event(MAIN, key(sym, None), &mut ctx);
-        assert_eq!(
-            w.app.form.focus(),
-            new,
-            "New Task... is the only live button"
-        );
+        assert_eq!(w.app.form.focus(), new, "New Task... is the only live button");
         w.app.event(MAIN, key(sym, None), &mut ctx);
-        assert_eq!(
-            w.app.form.focus(),
-            None,
-            "past it the list holds the keyboard"
-        );
+        assert_eq!(w.app.form.focus(), None, "past it the list holds the keyboard");
         assert!(w.app.list.view.focus_ring, "the list's rectangle is back");
     }
     w.app.event(MAIN, key(keysym::DOWN, None), &mut ctx);
@@ -1567,10 +1298,7 @@ fn the_status_line_ends_inside_the_window_at_every_text_size() {
     use reprisekit::access::accesskit::Role;
     for size in [100, 150] {
         let mut w = window();
-        let mut ctx = test_ctx(
-            reprisekit::theme::Theme::default().with_text_size(size),
-            CLIENT,
-        );
+        let mut ctx = test_ctx(reprisekit::theme::Theme::default().with_text_size(size), CLIENT);
         ctx.text_size = size;
         w.updates.send(Update::Tasks(Ok(vec![backup()]))).unwrap();
         w.app.event(MAIN, Event::Wake, &mut ctx);

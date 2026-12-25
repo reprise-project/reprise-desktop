@@ -28,12 +28,7 @@ pub const CHANNEL_MAX: usize = 2 * PICTURE_MAX;
 pub const ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The desktop's UTF-8 text types, best first; the client's text is offered as all of them.
-pub const TEXT_MIMES: [&str; 4] = [
-    "text/plain;charset=utf-8",
-    "UTF8_STRING",
-    "text/plain",
-    "TEXT",
-];
+pub const TEXT_MIMES: [&str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT"];
 /// Latin-1 text, read when a copy offers no UTF-8 type.
 const LATIN1_MIME: &str = "STRING";
 pub const PNG_MIME: &str = "image/png";
@@ -81,11 +76,7 @@ impl Kind {
     pub fn to_client(self, mime: &str, desktop: &[u8]) -> Result<Vec<u8>, String> {
         match self {
             Kind::Text if mime == LATIN1_MIME => Ok(utf16_text(
-                desktop
-                    .iter()
-                    .map(|&b| char::from(b))
-                    .collect::<String>()
-                    .as_bytes(),
+                desktop.iter().map(|&b| char::from(b)).collect::<String>().as_bytes(),
             )),
             Kind::Text => Ok(utf16_text(desktop)),
             Kind::Dib => png_to_dib(desktop),
@@ -105,11 +96,7 @@ impl Kind {
 
 /// Logs that `kind` from `from` was over its limit and is not passed on.
 pub fn refuse(kind: Kind, from: &str) {
-    log::warn!(
-        "clipboard: {from}'s {} is over {} MiB; refused",
-        kind.noun(),
-        kind.limit() >> 20
-    );
+    log::warn!("clipboard: {from}'s {} is over {} MiB; refused", kind.noun(), kind.limit() >> 20);
 }
 
 pub trait Desktop {
@@ -368,11 +355,7 @@ impl<S> Clipboard<S> {
             d.deliver(sink, kind, None);
             return;
         }
-        self.pastes.push_back(Paste {
-            sink: Some(sink),
-            kind,
-            format,
-        });
+        self.pastes.push_back(Paste { sink: Some(sink), kind, format });
         self.request_next();
     }
 
@@ -409,8 +392,7 @@ impl<S> Clipboard<S> {
             self.answer_limit.store(0, Ordering::Release);
             return;
         };
-        self.answer_limit
-            .store(first.kind.limit(), Ordering::Release);
+        self.answer_limit.store(first.kind.limit(), Ordering::Release);
         self.deadline = Some(Instant::now() + ANSWER_TIMEOUT);
         self.send(ClipboardMessage::SendInitiatePaste(first.format));
     }
@@ -508,12 +490,8 @@ impl<S> Clipboard<S> {
 }
 
 fn utf16_text(text: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8_lossy(text)
-        .replace("\r\n", "\n")
-        .replace('\n', "\r\n");
-    (text.encode_utf16().chain([0]))
-        .flat_map(u16::to_le_bytes)
-        .collect()
+    let text = String::from_utf8_lossy(text).replace("\r\n", "\n").replace('\n', "\r\n");
+    (text.encode_utf16().chain([0])).flat_map(u16::to_le_bytes).collect()
 }
 
 /// UTF-8 with LF line ends for CF_UNICODETEXT `data`, up to its NUL.
@@ -522,17 +500,12 @@ fn utf8_text(data: &[u8]) -> Vec<u8> {
         .map(|&c| u16::from_le_bytes(c))
         .take_while(|&u| u != 0)
         .collect();
-    String::from_utf16_lossy(&units)
-        .replace("\r\n", "\n")
-        .into_bytes()
+    String::from_utf16_lossy(&units).replace("\r\n", "\n").into_bytes()
 }
 
 fn fits(w: u32, h: u32) -> Result<(), String> {
     if u64::from(w) * u64::from(h) * 4 > PICTURE_MAX as u64 {
-        return Err(format!(
-            "a {w}x{h} picture is over {} MiB",
-            PICTURE_MAX >> 20
-        ));
+        return Err(format!("a {w}x{h} picture is over {} MiB", PICTURE_MAX >> 20));
     }
     Ok(())
 }
@@ -562,9 +535,8 @@ fn deep_dib(dib: &[u8]) -> Result<Option<DynamicImage>, String> {
         _ => return Ok(None),
     };
     let field = |at: usize| {
-        (dib.get(at..at + 4)
-            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
-        .ok_or("the picture's header is cut short")
+        (dib.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+            .ok_or("the picture's header is cut short")
     };
     let header = field(0)? as usize;
     let (width, height) = (field(4)? as i32, field(8)? as i32);
@@ -607,9 +579,7 @@ fn png_to_dib(png: &[u8]) -> Result<Vec<u8>, String> {
     let decoder = reprisefs::pngturn::decoder(png).map_err(|e| e.to_string())?;
     let (w, h) = decoder.dimensions();
     fits(w, h)?;
-    let rgba = DynamicImage::from_decoder(decoder)
-        .map_err(|e| e.to_string())?
-        .into_rgba8();
+    let rgba = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?.into_rgba8();
     let size = w * h * 4;
     let mut dib = Vec::with_capacity((BITMAPINFOHEADER + size) as usize);
     dib.extend(BITMAPINFOHEADER.to_le_bytes());
@@ -638,10 +608,7 @@ fn take_answer(response: &FormatDataResponse<'_>, limit: usize) -> Option<Vec<u8
     let len = response.data().len();
     if len > limit {
         if limit > 0 {
-            log::warn!(
-                "clipboard: the client's answer is over {} MiB; refused",
-                limit >> 20
-            );
+            log::warn!("clipboard: the client's answer is over {} MiB; refused", limit >> 20);
         }
         return None;
     }
@@ -662,12 +629,7 @@ impl Factory {
     /// `shown` is the connection's [`crate::listen::Shown`], `locked` the desktop's lock
     /// ([`crate::desklock`]); `cut` stops its bridge.
     pub fn new(shown: watch::Receiver<bool>, locked: watch::Receiver<bool>, cut: Cut) -> Factory {
-        Factory {
-            events: None,
-            shown,
-            locked,
-            cut,
-        }
+        Factory { events: None, shown, locked, cut }
     }
 }
 
@@ -781,10 +743,7 @@ impl CliprdrBackend for Backend {
 
     fn on_format_data_response(&mut self, response: FormatDataResponse<'_>) {
         if let Some(d) = &self.desktop {
-            d.send(wlclip::Msg::ClientSent(take_answer(
-                &response,
-                d.answer_limit(),
-            )));
+            d.send(wlclip::Msg::ClientSent(take_answer(&response, d.answer_limit())));
         }
     }
 
@@ -804,15 +763,9 @@ mod tests {
 
     #[test]
     fn the_clipboard_channel_takes_a_picture_answer_over_the_limit_without_ending_the_connection() {
-        let factory = Factory::new(
-            watch::channel(false).1,
-            watch::channel(false).1,
-            Cut::default(),
-        );
-        let limit = factory
-            .build_cliprdr_backend()
-            .max_message_size()
-            .expect("a limit");
+        let factory =
+            Factory::new(watch::channel(false).1, watch::channel(false).1, Cut::default());
+        let limit = factory.build_cliprdr_backend().max_message_size().expect("a limit");
         let eight_k_dib = 7680 * 4320 * 4 + 40;
         assert!(eight_k_dib > PICTURE_MAX && limit > eight_k_dib, "{limit}");
     }
@@ -879,9 +832,7 @@ mod tests {
     }
 
     fn ids(formats: &[ClipboardFormat]) -> Vec<(u32, Option<String>)> {
-        (formats.iter())
-            .map(|f| (f.id.0, f.name.as_ref().map(|n| n.value().to_string())))
-            .collect()
+        (formats.iter()).map(|f| (f.id.0, f.name.as_ref().map(|n| n.value().to_string()))).collect()
     }
 
     fn client_text() -> Vec<ClipboardFormat> {
@@ -895,17 +846,13 @@ mod tests {
     fn utf16_text_round_trips() {
         let text = "a line\nG clef \u{1D11E}, smile \u{1F600}\r\nend";
         let wire = utf16_text(text.as_bytes());
-        let units: Vec<u16> = (wire.as_chunks::<2>().0.iter())
-            .map(|&c| u16::from_le_bytes(c))
-            .collect();
+        let units: Vec<u16> =
+            (wire.as_chunks::<2>().0.iter()).map(|&c| u16::from_le_bytes(c)).collect();
         let expected: Vec<u16> = "a line\r\nG clef \u{1D11E}, smile \u{1F600}\r\nend"
             .encode_utf16()
             .chain([0])
             .collect();
-        assert_eq!(
-            units, expected,
-            "LF becomes CRLF, surrogate pairs, a closing NUL"
-        );
+        assert_eq!(units, expected, "LF becomes CRLF, surrogate pairs, a closing NUL");
         assert_eq!(
             utf8_text(&wire),
             "a line\nG clef \u{1D11E}, smile \u{1F600}\nend".as_bytes(),
@@ -951,26 +898,16 @@ mod tests {
     }
 
     fn rgba_of_png(png: &[u8]) -> Vec<u8> {
-        image::load_from_memory_with_format(png, ImageFormat::Png)
-            .unwrap()
-            .into_rgba8()
-            .into_raw()
+        image::load_from_memory_with_format(png, ImageFormat::Png).unwrap().into_rgba8().into_raw()
     }
 
     #[test]
     fn a_dib_becomes_png_and_back() {
-        let rgb = [
-            [255, 0, 0],
-            [0, 255, 0],
-            [0, 0, 255],
-            [255, 255, 255],
-            [0, 0, 0],
-            [128, 128, 128],
-        ];
+        let rgb =
+            [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255], [0, 0, 0], [128, 128, 128]];
         let opaque: Vec<u8> = rgb.iter().flat_map(|&[r, g, b]| [r, g, b, 255]).collect();
-        let bgra_bottom_up: Vec<u8> = (rgb.chunks(3).rev().flatten())
-            .flat_map(|&[r, g, b]| [b, g, r, 255])
-            .collect();
+        let bgra_bottom_up: Vec<u8> =
+            (rgb.chunks(3).rev().flatten()).flat_map(|&[r, g, b]| [b, g, r, 255]).collect();
         for (bpp, top_down) in [(24, false), (24, true), (32, false), (32, true)] {
             let png = Kind::Dib.to_desktop(&dib(bpp, top_down)).unwrap();
             assert_eq!(
@@ -980,10 +917,7 @@ mod tests {
                  opaque whatever a 32 bpp DIB's reserved byte holds"
             );
             let back = Kind::Dib.to_client(PNG_MIME, &png).unwrap();
-            assert_eq!(
-                &back[..16],
-                &[40, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 32, 0]
-            );
+            assert_eq!(&back[..16], &[40, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0, 1, 0, 32, 0]);
             assert_eq!(
                 back[40..],
                 bgra_bottom_up,
@@ -1025,16 +959,10 @@ mod tests {
 
     #[test]
     fn a_dib_with_16_bits_per_channel_pastes_as_the_high_byte_of_each() {
-        let top: [[u16; 3]; 3] = [
-            [0xFF00, 0x00FF, 0x8000],
-            [0x1234, 0xABCD, 0x0001],
-            [0xFFFF, 0x0000, 0x7F80],
-        ];
-        let bottom: [[u16; 3]; 3] = [
-            [0x0000, 0xFFFF, 0xC0C0],
-            [0x4000, 0x8080, 0xFE01],
-            [0x0102, 0x0304, 0x0506],
-        ];
+        let top: [[u16; 3]; 3] =
+            [[0xFF00, 0x00FF, 0x8000], [0x1234, 0xABCD, 0x0001], [0xFFFF, 0x0000, 0x7F80]];
+        let bottom: [[u16; 3]; 3] =
+            [[0x0000, 0xFFFF, 0xC0C0], [0x4000, 0x8080, 0xFE01], [0x0102, 0x0304, 0x0506]];
         let expected: Vec<u8> = (top.iter().chain(&bottom))
             .flat_map(|&[r, g, b]| [(r >> 8) as u8, (g >> 8) as u8, (b >> 8) as u8, 255])
             .collect();
@@ -1047,11 +975,7 @@ mod tests {
                 d.extend(1u16.to_le_bytes());
                 d.extend(bpp.to_le_bytes());
                 d.extend([0u8; 24]);
-                let rows = if top_down {
-                    [top, bottom]
-                } else {
-                    [bottom, top]
-                };
+                let rows = if top_down { [top, bottom] } else { [bottom, top] };
                 for row in rows {
                     let start = d.len();
                     for [r, g, b] in row {
@@ -1084,10 +1008,7 @@ mod tests {
     #[test]
     fn a_client_picture_offered_as_png_and_dib_is_asked_for_as_png() {
         let (mut c, mut d, mut rx) = session();
-        let formats = [
-            ClipboardFormat::new(ClipboardFormatId::CF_DIB),
-            named(0xC0B1, "PNG"),
-        ];
+        let formats = [ClipboardFormat::new(ClipboardFormatId::CF_DIB), named(0xC0B1, "PNG")];
         c.client_copied(&formats, &mut d);
         c.desktop_pastes("image/png", 1, &mut d);
         assert_eq!(asked(&mut rx), [0xC0B1]);
@@ -1122,15 +1043,8 @@ mod tests {
         let (mut c, mut d, mut rx) = session();
         c.desktop_copied(mimes(&["UTF8_STRING"]));
         sent(&mut rx);
-        c.desktop_copied(mimes(&[
-            "text/plain;charset=utf-8",
-            "x-kde-passwordManagerHint",
-        ]));
-        assert_eq!(
-            lists(&mut rx),
-            [vec![]],
-            "the client's clipboard is cleared"
-        );
+        c.desktop_copied(mimes(&["text/plain;charset=utf-8", "x-kde-passwordManagerHint"]));
+        assert_eq!(lists(&mut rx), [vec![]], "the client's clipboard is cleared");
         c.client_asks(ClipboardFormatId::CF_UNICODETEXT, &mut d);
         assert!(d.reads.is_empty(), "nothing is read from the session");
         assert_eq!(answers(&mut rx), [(true, vec![])]);
@@ -1168,14 +1082,9 @@ mod tests {
                 "{mark:?}"
             );
             c.desktop_pastes("x-kde-passwordManagerHint", 4, &mut d);
-            let delivered: Vec<_> = (d.delivered.iter())
-                .map(|(s, _, b)| (*s, b.clone()))
-                .collect();
+            let delivered: Vec<_> = (d.delivered.iter()).map(|(s, _, b)| (*s, b.clone())).collect();
             assert_eq!(delivered, [(4, Some(b"secret".to_vec()))], "{mark:?}");
-            assert!(
-                sent(&mut rx).is_empty(),
-                "the hint is answered without asking the client"
-            );
+            assert!(sent(&mut rx).is_empty(), "the hint is answered without asking the client");
             c.lock(&mut d);
             c.desktop_pastes("x-kde-passwordManagerHint", 5, &mut d);
             assert_eq!(d.delivered[1].2, None, "no hint while locked");
@@ -1185,33 +1094,19 @@ mod tests {
         let mut formats = client_text();
         formats.push(named(0xC1A9, "CanUploadToCloudClipboard"));
         c.client_copied(&formats, &mut d);
-        assert!(
-            !d.offered[0].contains(&"x-kde-passwordManagerHint"),
-            "{:?}",
-            d.offered
-        );
+        assert!(!d.offered[0].contains(&"x-kde-passwordManagerHint"), "{:?}", d.offered);
         c.desktop_pastes("x-kde-passwordManagerHint", 4, &mut d);
         assert_eq!(d.delivered[0].2, None);
 
         let (mut c, mut d, _rx) = session();
-        c.client_copied(
-            &[named(
-                0xC1A4,
-                "ExcludeClipboardContentFromMonitorProcessing",
-            )],
-            &mut d,
-        );
+        c.client_copied(&[named(0xC1A4, "ExcludeClipboardContentFromMonitorProcessing")], &mut d);
         assert!(d.offered.is_empty(), "a mark alone is not a copy");
     }
 
     #[test]
     fn nothing_is_read_until_the_client_asks() {
         let (mut c, mut d, mut rx) = session();
-        c.desktop_copied(mimes(&[
-            "text/plain",
-            "text/plain;charset=utf-8",
-            "image/png",
-        ]));
+        c.desktop_copied(mimes(&["text/plain", "text/plain;charset=utf-8", "image/png"]));
         sent(&mut rx);
         assert!(d.reads.is_empty(), "a desktop copy reads nothing");
         c.client_asks(ClipboardFormatId::CF_UNICODETEXT, &mut d);
@@ -1238,10 +1133,7 @@ mod tests {
         c.client_copied(&formats, &mut d);
         assert_eq!(d.offered.len(), 1);
         assert!(d.offered[0].contains(&"UTF8_STRING") && d.offered[0].contains(&"image/png"));
-        assert!(
-            sent(&mut rx).is_empty(),
-            "a client copy asks the client for nothing"
-        );
+        assert!(sent(&mut rx).is_empty(), "a client copy asks the client for nothing");
         c.desktop_pastes("image/png", 7, &mut d);
         c.desktop_pastes("text/plain;charset=utf-8", 8, &mut d);
         let asked = |rx: &mut _| -> Vec<u32> {
@@ -1267,11 +1159,7 @@ mod tests {
         c.client_sent(Some(vec![b'a'; TEXT_MAX + 2]), &mut d);
         c.client_sent(Some(vec![b'a'; TEXT_MAX]), &mut d);
         sent(&mut rx);
-        assert_eq!(
-            d.delivered[0],
-            (1, Kind::Text, None),
-            "over 16 MiB ends the paste empty"
-        );
+        assert_eq!(d.delivered[0], (1, Kind::Text, None), "over 16 MiB ends the paste empty");
         assert_eq!(d.delivered[1].2.as_ref().map(Vec::len), Some(TEXT_MAX));
 
         let desktop_text = |len: usize| {
@@ -1312,8 +1200,7 @@ mod tests {
         enc.set_color(png::ColorType::Grayscale);
         enc.set_depth(png::BitDepth::One);
         let mut w = enc.write_header().unwrap();
-        w.write_image_data(&vec![0; 4096 * 4097_usize.div_ceil(8)])
-            .unwrap();
+        w.write_image_data(&vec![0; 4096 * 4097_usize.div_ceil(8)]).unwrap();
         w.finish().unwrap();
         assert!(
             Kind::Dib.to_client(PNG_MIME, &big).is_err(),
@@ -1323,12 +1210,8 @@ mod tests {
 
     /// A session with a picture paste (sink 1) and a text paste (sink 2) waiting, after the
     /// first request timed out.
-    fn timed_out() -> (
-        Clipboard<u32>,
-        Fake,
-        mpsc::UnboundedReceiver<ServerEvent>,
-        Arc<AtomicUsize>,
-    ) {
+    fn timed_out() -> (Clipboard<u32>, Fake, mpsc::UnboundedReceiver<ServerEvent>, Arc<AtomicUsize>)
+    {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let limit = Arc::new(AtomicUsize::new(0));
         let mut c = Clipboard::new(tx, limit.clone());
@@ -1343,21 +1226,9 @@ mod tests {
         c.expire(due - Duration::from_millis(1), &mut d);
         assert!(d.delivered.is_empty(), "nothing ends before the deadline");
         c.expire(due, &mut d);
-        assert_eq!(
-            d.delivered,
-            [(1, Kind::Dib, None)],
-            "the stalled paste ends empty"
-        );
-        assert_eq!(
-            asked(&mut rx),
-            [8],
-            "the next request waits for the late answer"
-        );
-        assert_eq!(
-            limit.load(Ordering::Acquire),
-            0,
-            "a late answer is not copied"
-        );
+        assert_eq!(d.delivered, [(1, Kind::Dib, None)], "the stalled paste ends empty");
+        assert_eq!(asked(&mut rx), [8], "the next request waits for the late answer");
+        assert_eq!(limit.load(Ordering::Acquire), 0, "a late answer is not copied");
         (c, d, rx, limit)
     }
 
@@ -1375,11 +1246,7 @@ mod tests {
         let (mut c, mut d, mut rx, limit) = timed_out();
         let late_until = c.deadline().expect("the wait for a late answer");
         c.expire(late_until, &mut d);
-        assert_eq!(
-            asked(&mut rx),
-            [13],
-            "the next request goes out after the wait"
-        );
+        assert_eq!(asked(&mut rx), [13], "the next request goes out after the wait");
         assert_eq!(limit.load(Ordering::Acquire), TEXT_MAX);
         c.client_sent(Some(b"text".to_vec()), &mut d);
         assert_eq!(d.delivered[1], (2, Kind::Text, Some(b"text".to_vec())));
@@ -1399,11 +1266,7 @@ mod tests {
         let (mut c, mut d, mut rx, limit) = timed_out();
         c.client_sent(None, &mut d);
         assert_eq!(d.delivered.len(), 1, "the late answer is dropped");
-        assert_eq!(
-            asked(&mut rx),
-            [13],
-            "the next request goes out once it came"
-        );
+        assert_eq!(asked(&mut rx), [13], "the next request goes out once it came");
         c.client_sent(Some(b"text".to_vec()), &mut d);
         assert_eq!(d.delivered[1], (2, Kind::Text, Some(b"text".to_vec())));
         assert_eq!(c.deadline(), None);
@@ -1461,10 +1324,7 @@ mod tests {
         );
         assert_eq!(d.reads.len(), 1, "nothing more is read");
         c.desktop_copied(mimes(&["UTF8_STRING", "image/png"]));
-        assert!(
-            sent(&mut rx).is_empty(),
-            "a copy while locked is not offered"
-        );
+        assert!(sent(&mut rx).is_empty(), "a copy while locked is not offered");
     }
 
     #[test]
@@ -1493,16 +1353,10 @@ mod tests {
         c.client_copied(&client_text(), &mut d);
         c.client_copied(&[ClipboardFormat::new(ClipboardFormatId::CF_DIB)], &mut d);
         c.desktop_copied(mimes(&["UTF8_STRING"]));
-        assert!(
-            d.offered.is_empty(),
-            "nothing reaches the session while locked"
-        );
+        assert!(d.offered.is_empty(), "nothing reaches the session while locked");
         c.unlock(&mut d);
         assert_eq!(d.offered, [vec!["image/png"]]);
-        assert!(
-            sent(&mut rx).is_empty(),
-            "the client's clipboard is left alone"
-        );
+        assert!(sent(&mut rx).is_empty(), "the client's clipboard is left alone");
     }
 
     #[test]
@@ -1525,11 +1379,7 @@ mod tests {
         c.unlock(&mut d);
         assert_eq!(
             lists(&mut rx),
-            [vec![
-                (13, None),
-                (8, None),
-                (0xC0A0, Some("PNG".to_string()))
-            ]]
+            [vec![(13, None), (8, None), (0xC0A0, Some("PNG".to_string()))]]
         );
         c.client_asks(ClipboardFormatId::CF_UNICODETEXT, &mut d);
         c.desktop_read(Some(b"t".to_vec()), &mut d);
@@ -1544,11 +1394,7 @@ mod tests {
         c.lock(&mut d);
         c.unlock(&mut d);
         assert!(sent(&mut rx).is_empty());
-        assert_eq!(
-            (d.offered.len(), d.cleared),
-            (1, 0),
-            "the client's copy stays"
-        );
+        assert_eq!((d.offered.len(), d.cleared), (1, 0), "the client's copy stays");
         c.desktop_pastes("UTF8_STRING", 1, &mut d);
         assert!(
             matches!(sent(&mut rx)[..], [ClipboardMessage::SendInitiatePaste(_)]),

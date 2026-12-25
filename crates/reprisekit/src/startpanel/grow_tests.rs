@@ -76,26 +76,12 @@ fn blue_home() -> StartPanel {
 fn glass_modes() -> Vec<(&'static str, StartPanel)> {
     let mut base = StartPanel::new();
     programs(&mut base);
-    base.places = ["user", "Documents", "Computer", "Control Panel"]
-        .iter()
-        .map(|l| place(l))
-        .collect();
+    base.places =
+        ["user", "Documents", "Computer", "Control Panel"].iter().map(|l| place(l)).collect();
     base.tree = vec![
-        TreeRow::App {
-            name: "Calculator".into(),
-            icon: None,
-            depth: 0,
-        },
-        TreeRow::Folder {
-            name: "Accessories".into(),
-            open: true,
-            icon: None,
-        },
-        TreeRow::App {
-            name: "Notepad".into(),
-            icon: None,
-            depth: 1,
-        },
+        TreeRow::App { name: "Calculator".into(), icon: None, depth: 0 },
+        TreeRow::Folder { name: "Accessories".into(), open: true, icon: None },
+        TreeRow::App { name: "Notepad".into(), icon: None, depth: 1 },
     ];
     base.jump = vec![section("Recent", &["notes.txt", "todo.txt"])];
     let mut tree = base.clone();
@@ -109,21 +95,10 @@ fn glass_modes() -> Vec<(&'static str, StartPanel)> {
     let mut jump = base.clone();
     jump.set_mode(Mode::Jump(3));
     let mut long = base.clone();
-    long.tree = (0..30)
-        .map(|k| TreeRow::App {
-            name: format!("App {k}"),
-            icon: None,
-            depth: 0,
-        })
-        .collect();
+    long.tree =
+        (0..30).map(|k| TreeRow::App { name: format!("App {k}"), icon: None, depth: 0 }).collect();
     long.set_mode(Mode::Programs);
-    vec![
-        ("home", base),
-        ("programs", tree),
-        ("search", search),
-        ("jump", jump),
-        ("scrolled", long),
-    ]
+    vec![("home", base), ("programs", tree), ("search", search), ("jump", jump), ("scrolled", long)]
 }
 
 fn draw(p: &StartPanel, s: i32) -> (Canvas, layout::Layout) {
@@ -221,11 +196,7 @@ fn check(name: &str, p: &StartPanel) -> Vec<(String, u64)> {
         }
     }
     assert_eq!(bad, Vec::<String>::new());
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(panel, text size, scale, line, ink rows cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(panel, text size, scale, line, ink rows cut)");
     hashes
 }
 
@@ -239,9 +210,6 @@ fn the_blue_menus_icons_grow_with_their_rows_and_the_labels_clear_them() {
 #[test]
 fn the_glass_menus_icons_grow_with_their_rows_and_the_labels_clear_them() {
     crate::pins::fonts();
-    let hashes: Vec<_> = glass_modes()
-        .into_iter()
-        .flat_map(|(name, p)| check(name, &p))
-        .collect();
+    let hashes: Vec<_> = glass_modes().into_iter().flat_map(|(name, p)| check(name, &p)).collect();
     crate::pins::check("glass/start_panel_200", &hashes);
 }

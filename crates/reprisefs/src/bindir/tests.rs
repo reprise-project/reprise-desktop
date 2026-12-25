@@ -32,21 +32,11 @@ fn drive() -> Drive {
     let old = trash::trashinfo(Path::new("keep.txt"), 1_000_000);
     fs::write(victim.join("keep.txt.trashinfo"), &old).unwrap();
     fs::write(victim.join("dir.trashinfo"), &old).unwrap();
-    Drive {
-        t,
-        top,
-        root,
-        victim,
-    }
+    Drive { t, top, root, victim }
 }
 
 fn victim_whole(d: &Drive) {
-    for f in [
-        "keep.txt",
-        "dir/deep.txt",
-        "keep.txt.trashinfo",
-        "dir.trashinfo",
-    ] {
+    for f in ["keep.txt", "dir/deep.txt", "keep.txt.trashinfo", "dir.trashinfo"] {
         assert!(d.victim.join(f).exists(), "{f} off the drive stays");
     }
 }
@@ -58,14 +48,8 @@ fn empty_never_walks_a_linked_files_or_info_and_removes_the_links() {
     symlink(&d.victim, d.root.join("info")).unwrap();
     let _ = trash::empty_in(&d.root);
     victim_whole(&d);
-    assert!(
-        fs::symlink_metadata(d.root.join("files")).is_err(),
-        "the files link goes"
-    );
-    assert!(
-        fs::symlink_metadata(d.root.join("info")).is_err(),
-        "the info link goes"
-    );
+    assert!(fs::symlink_metadata(d.root.join("files")).is_err(), "the files link goes");
+    assert!(fs::symlink_metadata(d.root.join("info")).is_err(), "the info link goes");
 }
 
 #[test]
@@ -74,11 +58,7 @@ fn empty_removes_a_linked_entry_and_not_its_target() {
     fs::create_dir_all(d.root.join("files")).unwrap();
     fs::create_dir_all(d.root.join("info")).unwrap();
     symlink(d.victim.join("dir"), d.root.join("files/dir")).unwrap();
-    symlink(
-        d.victim.join("keep.txt.trashinfo"),
-        d.root.join("info/x.trashinfo"),
-    )
-    .unwrap();
+    symlink(d.victim.join("keep.txt.trashinfo"), d.root.join("info/x.trashinfo")).unwrap();
     assert_eq!(trash::empty_in(&d.root).unwrap(), 1);
     victim_whole(&d);
     assert_eq!(fs::read_dir(d.root.join("files")).unwrap().count(), 0);
@@ -171,8 +151,7 @@ fn every_record_is_handed_to_the_drive_as_it_is_written() {
     fs::write(&x, "x").unwrap();
     let dir = fs::File::open(t.path()).unwrap();
     let id = fs::metadata(&x).map(|m| (m.dev(), m.ino())).unwrap();
-    bins.trash_beneath(&bins.home, (dir.as_fd(), c"x.txt"), &x, id)
-        .unwrap();
+    bins.trash_beneath(&bins.home, (dir.as_fd(), c"x.txt"), &x, id).unwrap();
     assert_eq!(super::RECORDS_HANDED.get(), 2, "a replaced file");
 }
 
@@ -228,10 +207,8 @@ fn a_folder_of_another_owner_or_on_another_mount_is_not_the_trashs_own() {
 fn a_drive_trash_with_a_linked_files_takes_nothing_and_lists_nothing() {
     let d = drive();
     symlink(&d.victim, d.root.join("files")).unwrap();
-    let bins = Bins::new(
-        d.t.path().join("home/Trash"),
-        vec![d.t.path().to_path_buf(), d.top.clone()],
-    );
+    let bins =
+        Bins::new(d.t.path().join("home/Trash"), vec![d.t.path().to_path_buf(), d.top.clone()]);
     let src = d.top.join("x.txt");
     fs::write(&src, "x").unwrap();
     let e = bins.trash(&src).unwrap_err();
@@ -262,10 +239,7 @@ fn a_drive_record_naming_a_path_off_the_drive_is_refused() {
 
     let climbs = format!("{}/../victim/x", trash::percent_encode(&d.top));
     let files = record(&d, "x", &climbs);
-    assert_eq!(
-        trash::trashed(&files).unwrap_err().kind(),
-        io::ErrorKind::InvalidData
-    );
+    assert_eq!(trash::trashed(&files).unwrap_err().kind(), io::ErrorKind::InvalidData);
     assert!(!away.exists());
 }
 
@@ -314,11 +288,7 @@ fn a_restore_into_an_open_folder_names_it_as_opened_until_it_moves() {
     let moved = d.top.join("Moved");
     fs::rename(&real, &moved).unwrap();
     let moved = fs::canonicalize(&moved).unwrap();
-    assert_eq!(
-        restore("b.txt"),
-        moved.join("b.txt"),
-        "named where it is now"
-    );
+    assert_eq!(restore("b.txt"), moved.join("b.txt"), "named where it is now");
 }
 
 #[test]
@@ -326,16 +296,10 @@ fn a_drive_restore_makes_its_folders_and_numbers_a_taken_name() {
     let d = drive();
     let files = record(&d, "a.txt", "new/deep/a.txt");
     let t = trash::trashed(&files).unwrap();
-    assert_eq!(
-        trash::restore_free(&t).unwrap().0,
-        d.top.join("new/deep/a.txt")
-    );
+    assert_eq!(trash::restore_free(&t).unwrap().0, d.top.join("new/deep/a.txt"));
     let files = record(&d, "a.txt", "new/deep/a.txt");
     let t = trash::trashed(&files).unwrap();
-    assert_eq!(
-        trash::restore_free(&t).unwrap().0,
-        d.top.join("new/deep/a (2).txt")
-    );
+    assert_eq!(trash::restore_free(&t).unwrap().0, d.top.join("new/deep/a (2).txt"));
 }
 
 #[test]
@@ -349,14 +313,8 @@ fn the_size_cache_is_never_read_or_written_through_a_link() {
     let sizes = d.root.join("directorysizes");
     symlink(d.victim.join("keep.txt"), &sizes).unwrap();
     crate::bincap::used(&d.root);
-    assert_eq!(
-        fs::read_to_string(d.victim.join("keep.txt")).unwrap(),
-        "mine"
-    );
-    assert!(
-        fs::symlink_metadata(&sizes).unwrap().is_file(),
-        "the cache replaces the link"
-    );
+    assert_eq!(fs::read_to_string(d.victim.join("keep.txt")).unwrap(), "mine");
+    assert!(fs::symlink_metadata(&sizes).unwrap().is_file(), "the cache replaces the link");
 
     fs::remove_file(&sizes).unwrap();
     let c = std::ffi::CString::new(sizes.as_os_str().as_encoded_bytes()).unwrap();
@@ -376,20 +334,12 @@ fn deep_tree(top: &Path, name: &str, levels: usize) -> usize {
         if unsafe { libc::mkdirat(at.as_raw_fd(), c"d".as_ptr(), 0o755) } != 0 {
             let e = io::Error::last_os_error();
             // A path-based security module refuses a path past PATH_MAX.
-            assert_eq!(
-                e.raw_os_error(),
-                Some(libc::ENAMETOOLONG),
-                "level {level}: {e}"
-            );
+            assert_eq!(e.raw_os_error(), Some(libc::ENAMETOOLONG), "level {level}: {e}");
             return level;
         }
         // SAFETY: as above.
         let fd = unsafe {
-            libc::openat(
-                at.as_raw_fd(),
-                c"d".as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY,
-            )
+            libc::openat(at.as_raw_fd(), c"d".as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY)
         };
         assert!(fd >= 0, "level {level}: {}", io::Error::last_os_error());
         // SAFETY: `fd` was just opened and is owned by nothing else.

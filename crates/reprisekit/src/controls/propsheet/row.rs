@@ -378,10 +378,7 @@ impl PropSheet {
     fn page_drops(&self) -> bool {
         let page = self.open();
         let focused = page.focus().map(|i| &page.items[i].control);
-        matches!(
-            focused,
-            Some(form::Control::Combo(_) | form::Control::Color(_))
-        )
+        matches!(focused, Some(form::Control::Combo(_) | form::Control::Color(_)))
     }
 
     fn page_takes(&self, ch: char) -> bool {

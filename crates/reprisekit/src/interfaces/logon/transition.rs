@@ -158,11 +158,7 @@ fn shown_under(flight: Option<&Flight>) -> Show {
 /// Copies device rect `r`; `from`'s top-left lies at `(ax, ay)` in `c`.
 fn paste(c: &mut Canvas, from: &Canvas, (ax, ay): (i32, i32), r: Rect) {
     debug_assert_eq!((c.scale(), from.scale()), (1, 1));
-    let (w, fw, n) = (
-        c.width as usize,
-        from.width as usize,
-        r.width.max(0) as usize,
-    );
+    let (w, fw, n) = (c.width as usize, from.width as usize, r.width.max(0) as usize);
     for y in r.y..r.bottom() {
         let i = y as usize * w + r.x as usize;
         let j = (y - ay) as usize * fw + (r.x - ax) as usize;
@@ -201,11 +197,7 @@ fn hull(rects: &[Rect]) -> Rect {
 }
 
 fn risen(r: Rect, rise: i32, bounds: Rect) -> Rect {
-    Rect {
-        height: r.height + rise,
-        ..r
-    }
-    .intersect(&bounds)
+    Rect { height: r.height + rise, ..r }.intersect(&bounds)
 }
 
 /// `area` is what the canvases hold, `also` what a frame must at least cover.
@@ -232,19 +224,10 @@ impl Transition {
         let flight = flight(&plan, d, (&was_m, &was_l));
         let shown = shown.filter(|c| flight.is_none() && (c.width, c.height) == d.size());
         let show = shown_under(flight.as_ref());
-        let was = plan
-            .out
-            .map(|_| shown.unwrap_or_else(|| d.canvas(&was_m, &was_l, show)));
+        let was = plan.out.map(|_| shown.unwrap_or_else(|| d.canvas(&was_m, &was_l, show)));
         let base = (!crossfade(&plan)).then(|| d.canvas(d.m, d.l, Show::Chrome));
         let now = d.canvas(d.m, d.l, show);
-        let parts = Parts {
-            area: d.bounds(),
-            base,
-            was,
-            now,
-            also: Rect::default(),
-            flight,
-        };
+        let parts = Parts { area: d.bounds(), base, was, now, also: Rect::default(), flight };
         Transition::build(motion.change, plan, d.s, parts)
     }
 
@@ -290,14 +273,7 @@ impl Transition {
         let show = shown_under(flight.as_ref());
         let base = (!crossfade(&plan)).then(|| d.canvas(d.m, d.l, Show::Chrome));
         let now = d.canvas(d.m, d.l, show);
-        let parts = Parts {
-            area: d.bounds(),
-            base,
-            was,
-            now,
-            also: prev.rect,
-            flight,
-        };
+        let parts = Parts { area: d.bounds(), base, was, now, also: prev.rect, flight };
         Transition::build(motion.change, plan, d.s, parts)
     }
 
@@ -346,9 +322,8 @@ impl Transition {
         d.draw_within(c, d.after(), shown_under(flight.as_ref()), dev);
         let now = held(c);
         let under = base.as_ref().or(was.as_ref())?;
-        let mut rect = flight.as_ref().map_or(also, |f| {
-            also.join(&f.from.reach(d.s)).join(&f.to.reach(d.s))
-        });
+        let mut rect =
+            flight.as_ref().map_or(also, |f| also.join(&f.from.reach(d.s)).join(&f.to.reach(d.s)));
         for (i, r) in dev.iter().enumerate() {
             let on = |x: Rect| match x.is_empty() {
                 true => x,
@@ -397,9 +372,7 @@ impl Transition {
         d: &Drawn,
     ) -> Option<(Plan, Option<Flight>)> {
         let mut plan = plan(motion.change, d)?;
-        let carried = plan
-            .carried
-            .filter(|c| prev.flight.as_ref().is_some_and(|f| f.part == c.0));
+        let carried = plan.carried.filter(|c| prev.flight.as_ref().is_some_and(|f| f.part == c.0));
         plan.carried = carried;
         let flight = carried.and_then(|(part, ms)| {
             let from = prev.flight.as_ref()?.at(at);
@@ -417,11 +390,7 @@ impl Transition {
         let a = p.area;
         let differ = |b: &Canvas| {
             let r = differing(&under, b, under.bounds());
-            if r.is_empty() {
-                r
-            } else {
-                Rect::new(r.x + a.x, r.y + a.y, r.width, r.height)
-            }
+            if r.is_empty() { r } else { Rect::new(r.x + a.x, r.y + a.y, r.width, r.height) }
         };
         let mut rect = p.also.join(&differ(&p.now));
         if let Some(was) = &was {
@@ -512,12 +481,7 @@ impl Transition {
             return;
         }
         let a = self.area;
-        let changed = Rect::new(
-            changed.x + a.x,
-            changed.y + a.y,
-            changed.width,
-            changed.height,
-        );
+        let changed = Rect::new(changed.x + a.x, changed.y + a.y, changed.width, changed.height);
         self.rect = self.rect.join(&risen(changed, self.rise, a));
     }
 
@@ -575,10 +539,8 @@ impl Transition {
         let out = (self.was.as_ref().zip(self.plan.out)).map(|(w, win)| (w, 1.0 - level(win)));
         match self.plan.into.as_slice() {
             [one] if one.columns.is_none() && one.rise == 0 => {
-                let all: Vec<(&Canvas, f32)> = out
-                    .into_iter()
-                    .chain([(&self.now, level(one.window))])
-                    .collect();
+                let all: Vec<(&Canvas, f32)> =
+                    out.into_iter().chain([(&self.now, level(one.window))]).collect();
                 c.mix_all_at(&all, r, a);
             }
             slices => {

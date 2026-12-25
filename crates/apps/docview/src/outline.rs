@@ -20,10 +20,7 @@ pub fn outline(pdf: &Pdf) -> Vec<Entry> {
     let Some(root) = xref.get::<Dict>(xref.root_id()) else {
         return Vec::new();
     };
-    let Some(first) = root
-        .get::<Dict>(OUTLINES)
-        .and_then(|o| o.get::<Dict>(FIRST))
-    else {
+    let Some(first) = root.get::<Dict>(OUTLINES).and_then(|o| o.get::<Dict>(FIRST)) else {
         return Vec::new();
     };
     let pages: HashMap<ObjectIdentifier, u32> = (pdf.pages().iter().enumerate())
@@ -65,11 +62,7 @@ impl<'a> Walk<'a> {
             }
             let title = item.get::<PdfString>(TITLE).map(|t| text(t.as_bytes()));
             let page = self.page_of_entry(&item);
-            self.out.push(Entry {
-                depth,
-                title: cut(title.unwrap_or_default()),
-                page,
-            });
+            self.out.push(Entry { depth, title: cut(title.unwrap_or_default()), page });
             if depth < MAX_DEPTH
                 && let Some(child) = item.get::<Dict>(FIRST)
             {
@@ -118,10 +111,7 @@ impl<'a> Walk<'a> {
         match a.raw_iter().next()? {
             MaybeRef::Ref(r) => self
                 .pages
-                .get(&ObjectIdentifier {
-                    obj_number: r.obj_number,
-                    gen_number: r.gen_number,
-                })
+                .get(&ObjectIdentifier { obj_number: r.obj_number, gen_number: r.gen_number })
                 .copied(),
             MaybeRef::NotRef(Object::Number(n)) => {
                 let n = n.as_i64();
@@ -189,11 +179,7 @@ fn name_tree<'a>(
 /// A PDF text string: UTF-16BE or UTF-8 after their byte order marks, else PDFDocEncoding.
 pub fn text(b: &[u8]) -> String {
     if let Some(rest) = b.strip_prefix(&[0xFE, 0xFF]) {
-        let units = rest
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_be_bytes(*c));
+        let units = rest.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c));
         return char::decode_utf16(units)
             .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
             .collect();
@@ -241,11 +227,7 @@ mod tests {
     }
 
     fn entry(depth: u8, title: &str, page: Option<u32>) -> Entry {
-        Entry {
-            depth,
-            title: title.into(),
-            page,
-        }
+        Entry { depth, title: title.into(), page }
     }
 
     #[test]
@@ -268,10 +250,7 @@ mod tests {
     #[test]
     fn a_looped_outline_ends() {
         let got = read(fixture::looped_outline());
-        assert_eq!(
-            got,
-            vec![entry(0, "One", Some(0)), entry(0, "Two", Some(0))]
-        );
+        assert_eq!(got, vec![entry(0, "One", Some(0)), entry(0, "Two", Some(0))]);
     }
 
     #[test]
@@ -283,10 +262,7 @@ mod tests {
     fn text_strings_decode_from_each_encoding() {
         assert_eq!(text(b"\xFE\xFF\x00A\x4E\x00"), "A\u{4E00}");
         assert_eq!(text(b"\xEF\xBB\xBFcaf\xC3\xA9"), "caf\u{E9}");
-        assert_eq!(
-            text(b"\x8Dq\x8E \xE9 \xA0"),
-            "\u{201C}q\u{201D} \u{E9} \u{20AC}"
-        );
+        assert_eq!(text(b"\x8Dq\x8E \xE9 \xA0"), "\u{201C}q\u{201D} \u{E9} \u{20AC}");
         assert_eq!(cut("a\nb".into()), "a b");
         assert_eq!(cut("\u{E9}".repeat(MAX_TITLE)).len(), MAX_TITLE);
     }

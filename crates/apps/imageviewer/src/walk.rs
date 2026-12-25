@@ -41,11 +41,7 @@ impl Walk {
         let (zip, inner) = reprisefs::archivecopy::origin_entry(path)?;
         Some(Walk {
             inner_dir: inner.parent().unwrap_or(Path::new("")).to_path_buf(),
-            shown: Some(Shown {
-                address: zip.join(&inner),
-                copy: path.to_path_buf(),
-                held: None,
-            }),
+            shown: Some(Shown { address: zip.join(&inner), copy: path.to_path_buf(), held: None }),
             zip,
             entries: HashMap::new(),
         })
@@ -82,26 +78,15 @@ impl Walk {
             return;
         };
         pictures[at] = copied.path.clone();
-        self.shown = Some(Shown {
-            address,
-            copy: copied.path,
-            held: Some(copied.held),
-        });
+        self.shown = Some(Shown { address, copy: copied.path, held: Some(copied.held) });
     }
 
     /// The archive folder's listing landed as `pictures`: their addresses, in order, with the
     /// one showing as its copy.
     pub fn listed(&mut self, pictures: Vec<Entry>) -> Vec<PathBuf> {
-        self.entries = (pictures.into_iter())
-            .map(|e| (self.zip.join(&e.path), e))
-            .collect();
+        self.entries = (pictures.into_iter()).map(|e| (self.zip.join(&e.path), e)).collect();
         let mut addresses: Vec<(String, PathBuf)> = (self.entries.keys())
-            .map(|a| {
-                (
-                    a.file_name().unwrap_or_default().to_string_lossy().into(),
-                    a.clone(),
-                )
-            })
+            .map(|a| (a.file_name().unwrap_or_default().to_string_lossy().into(), a.clone()))
             .collect();
         addresses.sort_by_cached_key(|a| (reprisekit::names::natural_key(&a.0), a.1.clone()));
         let mut out: Vec<PathBuf> = addresses.into_iter().map(|(_, a)| a).collect();
@@ -156,11 +141,7 @@ pub fn copy_out(zip: &Path, entry: &Entry, most: u64) -> Result<Copied, String> 
     let held = Scratch::new(&Store::of(zip)).map_err(|e| e.to_string())?;
     let path = archive::copy_out((zip, None), entry, held.path())?;
     if let Err(e) = reprisefs::archivecopy::set_origin(&path, zip, &entry.path) {
-        log::debug!(
-            "imageviewer: {} keeps no note of {}: {e}",
-            path.display(),
-            zip.display()
-        );
+        log::debug!("imageviewer: {} keeps no note of {}: {e}", path.display(), zip.display());
     }
     archive::seal(held.path());
     Ok(Copied { path, held })

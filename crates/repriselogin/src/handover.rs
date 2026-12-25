@@ -186,9 +186,7 @@ pub(crate) mod tests {
                     output: Zeroizing::new(vec![205; 4]),
                 },
                 Step::SecurityUpgradeDone,
-                Step::CredsspDone {
-                    user: "anna".into(),
-                },
+                Step::CredsspDone { user: "anna".into() },
             ],
             tls: TlsState {
                 version: TlsVersion::Tls13,
@@ -209,18 +207,9 @@ pub(crate) mod tests {
             }),
             r#"{"pdu":{"input":"01ab","output":""}}"#
         );
-        assert_eq!(
-            body(&Step::SecurityUpgradeDone),
-            r#""security_upgrade_done""#
-        );
-        assert_eq!(
-            body(&IntakeReport::Viewers { count: 2 }),
-            r#"{"viewers":{"count":2}}"#
-        );
-        assert_eq!(
-            body(&IntakeReport::Took { conn: 9 }),
-            r#"{"took":{"conn":9}}"#
-        );
+        assert_eq!(body(&Step::SecurityUpgradeDone), r#""security_upgrade_done""#);
+        assert_eq!(body(&IntakeReport::Viewers { count: 2 }), r#"{"viewers":{"count":2}}"#);
+        assert_eq!(body(&IntakeReport::Took { conn: 9 }), r#"{"took":{"conn":9}}"#);
     }
 
     #[test]
@@ -238,10 +227,7 @@ pub(crate) mod tests {
                 r#"{{"hand_over":{{"conn":9,"user":"anna","peer":"192.0.2.1:50000","security":2,"steps":[{{"pdu":{{"input":"abababab","output":"cdcdcdcd"}}}},"security_upgrade_done",{{"credssp_done":{{"user":"anna"}}}}],"tls":{{"version":"tls13","cipher":"aes256_gcm","tx":{keys},"rx":{keys},"record_limit":16777216}}}}}}"#
             )
         );
-        assert_eq!(
-            decode::<IntakeMessage>(body(&sent).as_bytes()).unwrap(),
-            sent
-        );
+        assert_eq!(decode::<IntakeMessage>(body(&sent).as_bytes()).unwrap(), sent);
     }
 
     #[test]
@@ -276,9 +262,6 @@ pub(crate) mod tests {
 
     #[test]
     fn intake_path_is_in_the_users_runtime_dir() {
-        assert_eq!(
-            intake_path(1000),
-            PathBuf::from("/run/user/1000/reprise-rdp/handover.sock")
-        );
+        assert_eq!(intake_path(1000), PathBuf::from("/run/user/1000/reprise-rdp/handover.sock"));
     }
 }

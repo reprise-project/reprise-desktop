@@ -22,11 +22,7 @@ pub struct Changes {
 }
 
 impl Changes {
-    pub const ICON: Changes = Changes {
-        title: false,
-        app_id: false,
-        icon: true,
-    };
+    pub const ICON: Changes = Changes { title: false, app_id: false, icon: true };
 
     pub fn any(self) -> bool {
         self.title || self.app_id || self.icon
@@ -49,11 +45,8 @@ pub struct Seen {
 impl Seen {
     /// Keep the window's current strings; returns which differ from the last ones kept.
     pub fn note(&mut self, title: &str, app_id: &str) -> Changes {
-        let changes = Changes {
-            title: self.title != title,
-            app_id: self.app_id != app_id,
-            icon: false,
-        };
+        let changes =
+            Changes { title: self.title != title, app_id: self.app_id != app_id, icon: false };
         if changes.title {
             title.clone_into(&mut self.title);
         }
@@ -87,11 +80,7 @@ impl TaskLabel {
 
     /// Over every bar holding the window: Titled when any bar titles it.
     fn across(buttons: impl IntoIterator<Item = (usize, bool)>) -> Self {
-        buttons
-            .into_iter()
-            .map(|b| Self::of(Some(b)))
-            .max()
-            .unwrap_or(Self::Absent)
+        buttons.into_iter().map(|b| Self::of(Some(b))).max().unwrap_or(Self::Absent)
     }
 }
 
@@ -111,10 +100,7 @@ pub fn plan(c: Changes, label: TaskLabel) -> Redraw {
         TaskLabel::Untitled => c.icon || c.app_id,
         TaskLabel::Titled => c.any(),
     };
-    Redraw {
-        caption: c.any(),
-        taskbars,
-    }
+    Redraw { caption: c.any(), taskbars }
 }
 
 /// How long a window last redrawn for a title at `last` still waits at `now`; None draws it now.
@@ -184,10 +170,8 @@ impl State {
     /// drawn since shows it already. A window redrawn under `MIN_INTERVAL` ago waits for the timer.
     fn flush_titles(&mut self) {
         let now = Instant::now();
-        let pending: Vec<WindowId> = (self.windows.iter())
-            .filter(|w| w.titles.pending.any())
-            .map(|w| w.id)
-            .collect();
+        let pending: Vec<WindowId> =
+            (self.windows.iter()).filter(|w| w.titles.pending.any()).map(|w| w.id).collect();
         let mut next: Option<Duration> = None;
         let mut bars = false;
         let mut drawn = false;
@@ -222,13 +206,11 @@ impl State {
             self.handle.remove(t);
         }
         if let Some(d) = next {
-            let token = self
-                .handle
-                .insert_source(Timer::from_duration(d), |_, _, state| {
-                    state.titles.timer = None;
-                    state.flush_titles();
-                    TimeoutAction::Drop
-                });
+            let token = self.handle.insert_source(Timer::from_duration(d), |_, _, state| {
+                state.titles.timer = None;
+                state.flush_titles();
+                TimeoutAction::Drop
+            });
             match token {
                 Ok(t) => self.titles.timer = Some(t),
                 Err(e) => log::warn!("title timer: {}", e.error),
@@ -246,11 +228,7 @@ impl State {
 
     fn task_label(&self, w: WindowId) -> TaskLabel {
         TaskLabel::across((self.bars.iter()).filter_map(|b| {
-            let group = b
-                .slots
-                .iter()
-                .map(|s| &s.windows)
-                .find(|g| g.contains(&w))?;
+            let group = b.slots.iter().map(|s| &s.windows).find(|g| g.contains(&w))?;
             Some((group.len(), b.layout.icons_only))
         }))
     }
@@ -260,16 +238,8 @@ impl State {
 mod tests {
     use super::*;
 
-    const TITLE: Changes = Changes {
-        title: true,
-        app_id: false,
-        icon: false,
-    };
-    const APP_ID: Changes = Changes {
-        title: false,
-        app_id: true,
-        icon: false,
-    };
+    const TITLE: Changes = Changes { title: true, app_id: false, icon: false };
+    const APP_ID: Changes = Changes { title: false, app_id: true, icon: false };
 
     #[test]
     fn a_button_of_its_own_is_titled_unless_its_row_is_icons_only() {
@@ -295,10 +265,7 @@ mod tests {
             TaskLabel::Titled,
             "an icon-only column on one output, a labelled bar on another"
         );
-        assert_eq!(
-            TaskLabel::across([(1, false), (1, true)]),
-            TaskLabel::Titled
-        );
+        assert_eq!(TaskLabel::across([(1, false), (1, true)]), TaskLabel::Titled);
         assert_eq!(
             TaskLabel::across([(1, true), (2, false)]),
             TaskLabel::Untitled,
@@ -309,14 +276,7 @@ mod tests {
     #[test]
     fn a_repeated_title_is_no_change() {
         let mut seen = Seen::default();
-        assert_eq!(
-            seen.note("same", "foot"),
-            Changes {
-                title: true,
-                app_id: true,
-                icon: false
-            }
-        );
+        assert_eq!(seen.note("same", "foot"), Changes { title: true, app_id: true, icon: false });
         assert_eq!(seen.note("same", "foot"), Changes::default());
         assert!(!seen.note("same", "foot").any());
     }
@@ -327,62 +287,31 @@ mod tests {
         seen.note("one", "foot");
         assert_eq!(seen.note("two", "foot"), TITLE);
         assert_eq!(seen.note("two", "kitty"), APP_ID);
-        assert_eq!(
-            seen.note("one", "foot"),
-            Changes {
-                title: true,
-                app_id: true,
-                icon: false
-            }
-        );
+        assert_eq!(seen.note("one", "foot"), Changes { title: true, app_id: true, icon: false });
     }
 
     #[test]
     fn nothing_changed_redraws_nothing() {
         for label in [TaskLabel::Absent, TaskLabel::Untitled, TaskLabel::Titled] {
-            assert_eq!(
-                plan(Changes::default(), label),
-                Redraw {
-                    caption: false,
-                    taskbars: false
-                }
-            );
+            assert_eq!(plan(Changes::default(), label), Redraw { caption: false, taskbars: false });
         }
     }
 
     #[test]
     fn a_title_redraws_the_bars_only_where_the_button_shows_it() {
-        let caption_only = Redraw {
-            caption: true,
-            taskbars: false,
-        };
+        let caption_only = Redraw { caption: true, taskbars: false };
         assert_eq!(plan(TITLE, TaskLabel::Absent), caption_only);
         assert_eq!(plan(TITLE, TaskLabel::Untitled), caption_only);
-        assert_eq!(
-            plan(TITLE, TaskLabel::Titled),
-            Redraw {
-                caption: true,
-                taskbars: true
-            }
-        );
+        assert_eq!(plan(TITLE, TaskLabel::Titled), Redraw { caption: true, taskbars: true });
     }
 
     #[test]
     fn an_icon_or_app_id_redraws_any_button() {
-        let both = Redraw {
-            caption: true,
-            taskbars: true,
-        };
+        let both = Redraw { caption: true, taskbars: true };
         for c in [Changes::ICON, APP_ID] {
             assert_eq!(plan(c, TaskLabel::Untitled), both);
             assert_eq!(plan(c, TaskLabel::Titled), both);
-            assert_eq!(
-                plan(c, TaskLabel::Absent),
-                Redraw {
-                    caption: true,
-                    taskbars: false
-                }
-            );
+            assert_eq!(plan(c, TaskLabel::Absent), Redraw { caption: true, taskbars: false });
         }
     }
 
@@ -401,14 +330,7 @@ mod tests {
     fn changes_merge() {
         let mut c = TITLE;
         c.merge(Changes::ICON);
-        assert_eq!(
-            c,
-            Changes {
-                title: true,
-                app_id: false,
-                icon: true
-            }
-        );
+        assert_eq!(c, Changes { title: true, app_id: false, icon: true });
     }
 
     #[test]
@@ -441,19 +363,9 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "foot", 300, 200);
         let tree = h.state.win(t.id).unwrap().tree;
-        let on: Vec<String> = h
-            .state
-            .scene
-            .outputs_of(tree)
-            .iter()
-            .map(|o| o.name())
-            .collect();
+        let on: Vec<String> = h.state.scene.outputs_of(tree).iter().map(|o| o.name()).collect();
         assert_eq!(on, ["TEST-1"]);
-        assert_eq!(
-            h.state.task_label(t.id),
-            TaskLabel::Untitled,
-            "Glass bars draw no title"
-        );
+        assert_eq!(h.state.task_label(t.id), TaskLabel::Untitled, "Glass bars draw no title");
         h.run_for(MIN_INTERVAL.as_millis() as u64 + 20);
         h.settle_animations();
         crate::backend::take_asks();
@@ -461,9 +373,6 @@ mod tests {
         h.dispatch();
         let asked = crate::backend::take_asks();
         assert!(!asked.is_empty(), "the caption asks for a frame");
-        assert!(
-            asked.iter().all(|(o, _)| o == "TEST-1"),
-            "only TEST-1: {asked:?}"
-        );
+        assert!(asked.iter().all(|(o, _)| o == "TEST-1"), "only TEST-1: {asked:?}");
     }
 }

@@ -79,10 +79,7 @@ impl Demo {
         let hover = accept.is_some();
         let redraw = hover != self.hover;
         self.hover = hover;
-        Reply {
-            redraw,
-            ..Reply::drag_accept(accept)
-        }
+        Reply { redraw, ..Reply::drag_accept(accept) }
     }
 }
 
@@ -99,10 +96,7 @@ impl App for Demo {
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
-            Event::CloseRequest => Reply {
-                quit: true,
-                ..Default::default()
-            },
+            Event::CloseRequest => Reply { quit: true, ..Default::default() },
             Event::Pointer(PointerInput::Press { x, y, button, .. })
                 if (button == BTN_LEFT || button == BTN_RIGHT) && tile().contains(x, y) =>
             {
@@ -132,14 +126,7 @@ impl App for Demo {
                 }
                 _ => Reply::none(),
             },
-            Event::DragEnter {
-                x,
-                y,
-                offered,
-                source,
-                action,
-                own,
-            } => {
+            Event::DragEnter { x, y, offered, source, action, own } => {
                 self.say(format!("enter {x},{y} {offered:?} {action:?} own={own}"));
                 eprintln!("dnd: source allows {source:?}");
                 self.offered = offered;
@@ -160,12 +147,7 @@ impl App for Demo {
                 self.say("leave".into());
                 Reply::redraw()
             }
-            Event::DragDrop {
-                data,
-                action,
-                source,
-                ..
-            } => {
+            Event::DragDrop { data, action, source, .. } => {
                 self.hover = false;
                 match &data {
                     Dropped::Files(p) => {
@@ -211,10 +193,7 @@ impl App for Demo {
                 };
                 self.asking = false;
                 self.say(format!("answer {answer:?}"));
-                Reply {
-                    redraw: true,
-                    ..Reply::answer_drop(answer)
-                }
+                Reply { redraw: true, ..Reply::answer_drop(answer) }
             }
             _ => Reply::none(),
         }
@@ -248,11 +227,7 @@ impl App for Demo {
             );
         }
         let a = area();
-        let bg = if self.hover {
-            Color::rgb(200, 230, 200)
-        } else {
-            cs.window
-        };
+        let bg = if self.hover { Color::rgb(200, 230, 200) } else { cs.window };
         c.fill_rect(a, bg);
         for (i, line) in self.lines.iter().enumerate() {
             ctx.text.draw(

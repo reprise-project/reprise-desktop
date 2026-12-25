@@ -124,11 +124,7 @@ impl Paint {
         }
         if self.doc.spraying() {
             self.doc.tick();
-            return Reply {
-                redraw: true,
-                tick: true,
-                ..Reply::none()
-            };
+            return Reply { redraw: true, tick: true, ..Reply::none() };
         }
         let now = Instant::now();
         let (h, v) = (self.hscroll.tick(now), self.vscroll.tick(now));
@@ -384,11 +380,7 @@ impl Paint {
     }
 
     fn mods(&self, m: repriseapp::Mods) -> Mods {
-        Mods {
-            shift: m.shift || self.shift,
-            ctrl: m.ctrl,
-            cell: self.zoom.q,
-        }
+        Mods { shift: m.shift || self.shift, ctrl: m.ctrl, cell: self.zoom.q }
     }
 
     /// True when a scrollbar part or the zoom slider let go.
@@ -438,8 +430,7 @@ impl Paint {
         };
         if d.resized() {
             let (w, h) = d.size;
-            self.doc
-                .replace(self.doc.img.with_size(w, h, self.doc.secondary));
+            self.doc.replace(self.doc.img.with_size(w, h, self.doc.secondary));
             self.hold_scroll(ctx);
         }
     }
@@ -450,15 +441,9 @@ impl Paint {
             return r;
         }
         let reply = self.pointer_input(p, ctx);
-        let reply = Reply {
-            redraw: reply.redraw || lit,
-            ..reply
-        };
+        let reply = Reply { redraw: reply.redraw || lit, ..reply };
         match p {
-            PointerInput::Motion { x, y } => Reply {
-                pointer: self.shape_at(x, y, ctx),
-                ..reply
-            },
+            PointerInput::Motion { x, y } => Reply { pointer: self.shape_at(x, y, ctx), ..reply },
             _ => reply,
         }
     }
@@ -475,8 +460,7 @@ impl Paint {
         if !l.view.contains(x, y) || self.bar_at(&l, x, y, ctx).is_some() {
             return Shape::Default;
         }
-        self.handle_at(&l, x, y)
-            .map_or(Shape::Default, |h| h.shape())
+        self.handle_at(&l, x, y).map_or(Shape::Default, |h| h.shape())
     }
 
     /// Past the view's edge the view starts following ([`Paint::sizing_tick`]). The drag runs in
@@ -520,20 +504,13 @@ impl Paint {
             return Reply::none();
         }
         let after = self.lay(ctx).map;
-        let by = (
-            l.map.origin.0 - after.origin.0,
-            l.map.origin.1 - after.origin.1,
-        );
+        let by = (l.map.origin.0 - after.origin.0, l.map.origin.1 - after.origin.1);
         if let Some(d) = &mut self.sizing {
             d.scrolled(by, (after.zoom.p, after.zoom.q), dialogs::MAX_SIDE);
             d.size = effects::held_size(d.size, d.from, self.memory_cap);
         }
         self.hover = Some(after.picture_of(d.at));
-        Reply {
-            redraw: true,
-            tick: true,
-            ..Reply::none()
-        }
+        Reply { redraw: true, tick: true, ..Reply::none() }
     }
 
     fn pointer_input(&mut self, p: PointerInput, ctx: &Ctx) -> Reply {
@@ -544,13 +521,9 @@ impl Paint {
         let px = ctx.theme.fonts.size_px;
         let l = self.lay(ctx);
         match p {
-            PointerInput::Press {
-                x,
-                y,
-                button,
-                time,
-                mods,
-            } if button == BTN_LEFT || button == BTN_RIGHT => {
+            PointerInput::Press { x, y, button, time, mods }
+                if button == BTN_LEFT || button == BTN_RIGHT =>
+            {
                 if button == BTN_LEFT {
                     match self.bar.press(x, y, &lay, &ctx.text, &ctx.theme, px) {
                         Action::Chosen { title, row, .. } => {
@@ -558,10 +531,7 @@ impl Paint {
                         }
                         Action::Redraw => return Reply::redraw(),
                         Action::Passed => {
-                            return Reply {
-                                redraw: true,
-                                ..self.pointer(p, ctx)
-                            };
+                            return Reply { redraw: true, ..self.pointer(p, ctx) };
                         }
                         Action::Ignored => {}
                     }
@@ -648,10 +618,8 @@ impl Paint {
                 }
                 let at = self.to_picture(&l, x, y);
                 if self.doc.text_box.is_some() {
-                    let inside = self
-                        .doc
-                        .text_box
-                        .is_some_and(|b| self.text.fit(b).contains(at.0, at.1));
+                    let inside =
+                        self.doc.text_box.is_some_and(|b| self.text.fit(b).contains(at.0, at.1));
                     if inside && self.tool == Tool::Text {
                         return Reply::none();
                     }
@@ -661,25 +629,13 @@ impl Paint {
                     }
                 }
                 let double = self.clicks.press((), ctx.theme.metrics.click(x, y, time));
-                let ink = if button == BTN_LEFT {
-                    Ink::Primary
-                } else {
-                    Ink::Secondary
-                };
+                let ink = if button == BTN_LEFT { Ink::Primary } else { Ink::Secondary };
                 self.held = Some((button, at));
                 let fx = self.doc.press(self.tool, at, ink, self.mods(mods), double);
                 let reply = self.effect(fx, ctx);
-                Reply {
-                    tick: self.doc.spraying(),
-                    ..reply
-                }
+                Reply { tick: self.doc.spraying(), ..reply }
             }
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_MIDDLE,
-                ..
-            } => {
+            PointerInput::Press { x, y, button: BTN_MIDDLE, .. } => {
                 let at = self.to_picture(&l, x, y);
                 let boxed = self.doc.text_box.map(|b| self.text.fit(b));
                 let inside = boxed.is_some_and(|b| b.contains(at.0, at.1));
@@ -688,9 +644,7 @@ impl Paint {
                     ..Reply::none()
                 }
             }
-            PointerInput::Release {
-                x, y, button, mods, ..
-            } => {
+            PointerInput::Release { x, y, button, mods, .. } => {
                 let bars = self.release_bars();
                 if button == BTN_LEFT && self.sizing.is_some() {
                     self.finish_sizing(ctx);
@@ -729,8 +683,7 @@ impl Paint {
                 {
                     let parts = self.hbar_parts(b, &l, ctx);
                     if let Some(to) =
-                        self.hscroll
-                            .drag(&parts, (x, y), l.view.width, self.extent().0)
+                        self.hscroll.drag(&parts, (x, y), l.view.width, self.extent().0)
                     {
                         self.hscroll.top = to;
                     }
@@ -741,8 +694,7 @@ impl Paint {
                 {
                     let parts = self.vbar_parts(b, &l, ctx);
                     if let Some(to) =
-                        self.vscroll
-                            .drag(&parts, (x, y), l.view.height, self.extent().1)
+                        self.vscroll.drag(&parts, (x, y), l.view.height, self.extent().1)
                     {
                         self.vscroll.top = to;
                     }
@@ -773,11 +725,7 @@ impl Paint {
                     false
                 };
                 let styled = (lit || tool_lit || thumb_lit || title) && ctx.styled();
-                if drew || moved || styled {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                }
+                if drew || moved || styled { Reply::redraw() } else { Reply::none() }
             }
             PointerInput::Scroll { rows, .. } => {
                 self.vscroll.top += rows * LINE_H;

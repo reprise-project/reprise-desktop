@@ -39,11 +39,7 @@ pub(super) enum Setting {
 pub(super) fn look(a: &Appearance) -> Vec<(&'static str, Setting)> {
     use Setting::{Int, Str};
     let (antialiasing, hinting) = a.font_smoothing.gnome_keys();
-    let rgba = if antialiasing == "rgba" {
-        a.rgba_order
-    } else {
-        "none"
-    };
+    let rgba = if antialiasing == "rgba" { a.rgba_order } else { "none" };
     vec![
         ("Net/ThemeName", Str(a.gtk_theme().to_string())),
         ("Net/IconThemeName", Str(a.toolkit_icon_theme.clone())),
@@ -115,19 +111,13 @@ mod tests {
         let a = Appearance::of(&cfg);
         let light = look(&a);
         assert_eq!(get(&light, "Net/ThemeName"), &text("Adwaita"));
-        assert_eq!(
-            get(&light, "Net/IconThemeName"),
-            &text(&a.toolkit_icon_theme)
-        );
+        assert_eq!(get(&light, "Net/IconThemeName"), &text(&a.toolkit_icon_theme));
         assert_eq!(
             get(&light, "Gtk/FontName"),
             &text("DejaVu Sans 12"),
             "16 px is 12 pt, as X11 GTK applies no text scaling"
         );
-        let dark = look(&Appearance {
-            color_scheme: 1,
-            ..a
-        });
+        let dark = look(&Appearance { color_scheme: 1, ..a });
         assert_eq!(get(&dark, "Net/ThemeName"), &text("Adwaita-dark"));
     }
 

@@ -80,11 +80,7 @@ pub async fn begin(
     match first.await {
         Some(LockEvent::Screens(screens)) if !screens.is_empty() => {
             log::info!("lock mode: casting {screens:?}");
-            Ok(Some(Locked {
-                lock,
-                screens,
-                updates: Some(updates),
-            }))
+            Ok(Some(Locked { lock, screens, updates: Some(updates) }))
         }
         Some(LockEvent::Ended(WEnum::Value(why @ (Reason::Unavailable | Reason::Replaced)))) => {
             log::info!("lock mode: not begun ({why:?}); sharing every screen");
@@ -120,9 +116,8 @@ async fn console_layout(
         let layout = props.get(iface, "ConsoleLayout").await?;
         zbus::Result::Ok((props, layout, changes))
     };
-    let (props, layout, changes) = (read.await)
-        .inspect_err(|e| log::info!("{SERVER}: no ConsoleLayout: {e}"))
-        .ok()?;
+    let (props, layout, changes) =
+        (read.await).inspect_err(|e| log::info!("{SERVER}: no ConsoleLayout: {e}")).ok()?;
     let layout = Vec::<Monitor>::try_from(layout).ok()?;
     let clients = match layout.is_empty() {
         true => Vec::new(),
@@ -138,9 +133,7 @@ async fn console_layout(
             let layout = Vec::<Monitor>::try_from(value.try_to_owned().ok()?).ok()?;
             return Some(Some(Update::Layout(layout)));
         }
-        args.invalidated_properties()
-            .contains(&"Clients")
-            .then_some(None)
+        args.invalidated_properties().contains(&"Clients").then_some(None)
     });
     let updates = signals
         .then(move |signal| {
@@ -196,10 +189,7 @@ impl Locked {
         conn: zbus::Connection,
         sessions: crate::Sessions,
         key: String,
-    ) -> (
-        Arc<LockScreenHandle>,
-        impl Future<Output = ()> + Send + 'static,
-    ) {
+    ) -> (Arc<LockScreenHandle>, impl Future<Output = ()> + Send + 'static) {
         let events = self.lock.events();
         let lock = Arc::new(self.lock);
         let weak = Arc::downgrade(&lock);
@@ -308,10 +298,7 @@ pub(crate) mod tests {
     pub(crate) use reprisebus::testbus::{Bus, bus};
 
     pub(crate) async fn connect(bus: &Bus) -> zbus::Connection {
-        zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .unwrap()
+        zbus::connection::Builder::address(bus.1.as_str()).build().await.unwrap()
     }
 
     type Listed = (String, String, u64);
@@ -345,34 +332,21 @@ pub(crate) mod tests {
     }
 
     fn listed(addresses: &[&str]) -> Vec<Listed> {
-        (addresses.iter())
-            .map(|a| (a.to_string(), "alice".to_string(), 1_762_000_000))
-            .collect()
+        (addresses.iter()).map(|a| (a.to_string(), "alice".to_string(), 1_762_000_000)).collect()
     }
 
     async fn list(server: &zbus::Connection, addresses: &[&str]) {
-        let iface = (server.object_server())
-            .interface::<_, FakeServer>(SERVER_PATH)
-            .await
-            .unwrap();
+        let iface = (server.object_server()).interface::<_, FakeServer>(SERVER_PATH).await.unwrap();
         iface.get_mut().await.1 = listed(addresses);
         let emitter = iface.signal_emitter();
         iface.get().await.clients_invalidate(emitter).await.unwrap();
     }
 
     async fn publish(server: &zbus::Connection, layout: &[Monitor]) {
-        let iface = (server.object_server())
-            .interface::<_, FakeServer>(SERVER_PATH)
-            .await
-            .unwrap();
+        let iface = (server.object_server()).interface::<_, FakeServer>(SERVER_PATH).await.unwrap();
         iface.get_mut().await.0 = layout.to_vec();
         let emitter = iface.signal_emitter();
-        iface
-            .get()
-            .await
-            .console_layout_changed(emitter)
-            .await
-            .unwrap();
+        iface.get().await.console_layout_changed(emitter).await.unwrap();
     }
 
     fn words(layout: &[Monitor]) -> Vec<u8> {
@@ -423,9 +397,7 @@ pub(crate) mod tests {
     ) -> std::thread::JoinHandle<Vec<Vec<u8>>> {
         std::thread::spawn(move || {
             let input = fake_compositor(&mut theirs, 2, version);
-            theirs
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .unwrap();
+            theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
             let mut lock = None;
             let mut layouts = Vec::new();
             while let Ok((object, opcode, body)) = request(&mut theirs) {
@@ -452,14 +424,7 @@ pub(crate) mod tests {
     }
 
     fn at(name: &str, x: i32, y: i32) -> OutputInfo {
-        OutputInfo {
-            name: name.into(),
-            x,
-            y,
-            width: 1920,
-            height: 1080,
-            ..Default::default()
-        }
+        OutputInfo { name: name.into(), x, y, width: 1920, height: 1080, ..Default::default() }
     }
 
     fn remote_one(link: &Link) -> Locked {
@@ -530,11 +495,7 @@ pub(crate) mod tests {
         let names = ["REMOTE-1".to_string(), "REMOTE-2".to_string()];
         let pick = pick.unwrap();
         assert_eq!(pick, Pick::Remote(names.to_vec()));
-        let outputs = [
-            at("eDP-1", 0, 0),
-            at("REMOTE-2", 2560, 0),
-            at("REMOTE-1", 0, 0),
-        ];
+        let outputs = [at("eDP-1", 0, 0), at("REMOTE-2", 2560, 0), at("REMOTE-1", 0, 0)];
         let chosen = crate::choose_from(pick, crate::SOURCE_MONITOR, &outputs, &[], None, |_| {
             panic!("a trusted start shows no dialog")
         })
@@ -595,11 +556,7 @@ pub(crate) mod tests {
         fake.join().unwrap();
 
         let (pick, layouts) = begun(&[], me, Trust::HandOver, never).unwrap();
-        assert_eq!(
-            pick,
-            Ok(Pick::All),
-            "an owner publishing no layout asks for show mode"
-        );
+        assert_eq!(pick, Ok(Pick::All), "an owner publishing no layout asks for show mode");
         assert!(layouts.is_empty());
     }
 
@@ -696,11 +653,7 @@ pub(crate) mod tests {
             let link = link_on(ours);
             let sessions = crate::Sessions::default();
             zbus::block_on(async {
-                let first = [
-                    "192.0.2.7:50000",
-                    "[::ffff:192.0.2.7]:50001",
-                    "[2001:db8::1]:3389",
-                ];
+                let first = ["192.0.2.7:50000", "[::ffff:192.0.2.7]:50001", "[2001:db8::1]:3389"];
                 let server = server_listing(&bus, &FIRST, &first).await;
                 let conn = connect(&bus).await;
                 let locked = begin(&conn, Some(std::process::id()), Trust::Own, Some(&link))
@@ -739,10 +692,7 @@ pub(crate) mod tests {
                 let follow = held_in(&sessions, remote_one(&link), connect(&bus).await);
                 within(follow).await;
             });
-            assert!(
-                sessions.lock().unwrap().is_empty(),
-                "ended({reason}) closes the session"
-            );
+            assert!(sessions.lock().unwrap().is_empty(), "ended({reason}) closes the session");
             let _marker = link.create_keys(crate::inputlink::Owner::Server);
             assert_eq!(fake.join().unwrap(), [words(&FIRST)]);
         }
@@ -756,10 +706,7 @@ pub(crate) mod tests {
             within(follow).await;
         });
         fake.join().unwrap();
-        assert!(
-            sessions.lock().unwrap().is_empty(),
-            "a lost compositor closes the session"
-        );
+        assert!(sessions.lock().unwrap().is_empty(), "a lost compositor closes the session");
     }
 
     #[test]
@@ -807,11 +754,7 @@ pub(crate) mod tests {
         let second = link.lock_screen(&SECOND).unwrap();
         let heard = second.events().recv_blocking();
         assert!(matches!(heard, Ok(LockEvent::Ended(_))), "{heard:?}");
-        assert_eq!(
-            link.lock_mode_screens(),
-            None,
-            "the first object went and the second ended"
-        );
+        assert_eq!(link.lock_mode_screens(), None, "the first object went and the second ended");
         let _marker = link.create_keys(crate::inputlink::Owner::Server);
         fake.join().unwrap();
     }

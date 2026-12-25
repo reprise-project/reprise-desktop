@@ -117,9 +117,7 @@ struct Placement(Cell<Option<Point<i32, Logical>>>);
 struct Turned(Cell<Option<(Transform, Transform)>>);
 
 fn turned(output: &Output) -> &Turned {
-    output
-        .user_data()
-        .insert_if_missing(|| Turned(Cell::new(None)));
+    output.user_data().insert_if_missing(|| Turned(Cell::new(None)));
     output.user_data().get::<Turned>().expect("inserted above")
 }
 
@@ -151,22 +149,15 @@ pub fn forget_turn(output: &Output) -> bool {
 }
 
 fn placement(output: &Output) -> &Placement {
-    output
-        .user_data()
-        .insert_if_missing(|| Placement(Cell::new(None)));
-    output
-        .user_data()
-        .get::<Placement>()
-        .expect("inserted above")
+    output.user_data().insert_if_missing(|| Placement(Cell::new(None)));
+    output.user_data().get::<Placement>().expect("inserted above")
 }
 
 /// None before the output's first layout and once it leaves.
 struct LaidOut(Cell<Option<Rect>>);
 
 fn laid_out(output: &Output) -> &LaidOut {
-    output
-        .user_data()
-        .insert_if_missing(|| LaidOut(Cell::new(None)));
+    output.user_data().insert_if_missing(|| LaidOut(Cell::new(None)));
     output.user_data().get::<LaidOut>().expect("inserted above")
 }
 
@@ -240,10 +231,7 @@ impl Places {
         others: &[Rectangle<i32, Logical>],
     ) -> Option<(i32, i32)> {
         configured.or_else(|| {
-            let r = self
-                .0
-                .get(name)
-                .filter(|r| !others.iter().any(|o| o.overlaps(**r)))?;
+            let r = self.0.get(name).filter(|r| !others.iter().any(|o| o.overlaps(**r)))?;
             Some((r.loc.x, r.loc.y))
         })
     }
@@ -317,10 +305,7 @@ pub fn closest_point(rects: &[Rect], pos: (f64, f64)) -> Option<(f64, f64)> {
         .map(|r| {
             let max_x = f64::from(r.x + r.width - 1);
             let max_y = f64::from(r.y + r.height - 1);
-            let p = (
-                pos.0.clamp(f64::from(r.x), max_x),
-                pos.1.clamp(f64::from(r.y), max_y),
-            );
+            let p = (pos.0.clamp(f64::from(r.x), max_x), pos.1.clamp(f64::from(r.y), max_y));
             let d = (p.0 - pos.0).powi(2) + (p.1 - pos.1).powi(2);
             (d, p)
         })
@@ -344,9 +329,7 @@ pub fn transform(t: crate::config::Transform) -> Transform {
 
 pub fn config_transform(t: Transform) -> crate::config::Transform {
     use crate::config::Transform as T;
-    (T::ALL.into_iter())
-        .find(|c| transform(*c) == t)
-        .unwrap_or_default()
+    (T::ALL.into_iter()).find(|c| transform(*c) == t).unwrap_or_default()
 }
 
 /// What one head of an output-management configuration asks for (`outputmgmt`).
@@ -395,11 +378,7 @@ impl State {
         crate::popupfade::output_gone(self, output);
         laid_out(output).0.set(None);
         reprisescene::set_copied(output, None);
-        let bar = self
-            .bars
-            .iter()
-            .find(|b| &b.output == output)
-            .map(|b| b.tree);
+        let bar = self.bars.iter().find(|b| &b.output == output).map(|b| b.tree);
         let on_it = match self.interaction {
             crate::input::Interaction::TaskPress { bar: b, .. }
             | crate::input::Interaction::QuickPress { bar: b, .. }
@@ -494,9 +473,7 @@ impl State {
     /// takes no fallback: `Step::Reenable` comes back.
     fn enable_configured(&mut self, output: &Output) -> Enable {
         let name = output.name();
-        let Some(head) = crate::backend::heads(self)
-            .into_iter()
-            .find(|h| &h.output == output)
+        let Some(head) = crate::backend::heads(self).into_iter().find(|h| &h.output == output)
         else {
             return Enable::Refused;
         };
@@ -507,11 +484,7 @@ impl State {
         };
         let missing = want.is_some_and(|w| !want_matches(&head.modes[index], &w));
         if let Some(want) = want.filter(|_| missing) {
-            log::warn!(
-                "{name}: no {}x{} mode, using the preferred one",
-                want.width,
-                want.height
-            );
+            log::warn!("{name}: no {}x{} mode, using the preferred one", want.width, want.height);
         }
         let (set, t) = match &saved {
             Some(m) => (Some(m.scale), m.transform),
@@ -526,12 +499,7 @@ impl State {
         if self.host == crate::compositor::Host::Greeter {
             scale = crate::greeter::login_scale(&head.modes[index], missing, scale);
         }
-        output.change_current_state(
-            None,
-            Some(t),
-            Some(Scale::Fractional(f64::from(scale))),
-            None,
-        );
+        output.change_current_state(None, Some(t), Some(Scale::Fractional(f64::from(scale))), None);
         let mut enabled = crate::backend::enable(self, output, index);
         if enabled == Enable::Refused {
             log::warn!(
@@ -596,11 +564,7 @@ impl State {
                 }
                 None => true,
             };
-            return if took {
-                Enable::Driven
-            } else {
-                Enable::Refused
-            };
+            return if took { Enable::Driven } else { Enable::Refused };
         }
         let enabled = match req.mode {
             Some(i) => crate::backend::enable(self, output, i),
@@ -680,9 +644,7 @@ impl State {
     /// The scale `[[outputs]]` gives `output` in the mode it runs.
     fn configured_scale(&self, output: &Output) -> f32 {
         (self.config.scale_for_output_name(&output.name())).unwrap_or_else(|| {
-            let mode = output
-                .current_mode()
-                .map_or((0, 0), |m| (m.size.w, m.size.h));
+            let mode = output.current_mode().map_or((0, 0), |m| (m.size.w, m.size.h));
             start_scale(output, mode)
         })
     }
@@ -776,9 +738,8 @@ impl State {
             return;
         };
         let style = style.clone();
-        let used: Vec<i32> = (self.scene.outputs().iter())
-            .map(|o| self.draw_scale_at(Some(o)))
-            .collect();
+        let used: Vec<i32> =
+            (self.scene.outputs().iter()).map(|o| self.draw_scale_at(Some(o))).collect();
         let scales = new_draw_scales(&used, scales);
         // The warm paints the orb with start-here in it, not a stand-in: a start icon the cache
         // lacks is loaded on the job, whose orb is warmed there.
@@ -799,17 +760,12 @@ impl State {
         if warm.is_empty() && orbs.is_empty() {
             return;
         }
-        let mut desk: Vec<(String, i32)> = (scales.iter())
-            .flat_map(|&n| self.desktop_theme_icons(n))
-            .collect();
+        let mut desk: Vec<(String, i32)> =
+            (scales.iter()).flat_map(|&n| self.desktop_theme_icons(n)).collect();
         desk.extend(orbs.iter().map(|&(_, px)| (start.to_owned(), px)));
         let (theme, icon_scale) = (self.icons.theme(), self.icons.scale());
         log::debug!("output scales {scales:?}: painting their art before the change");
-        self.scale_warm = Some(ScaleWarm {
-            old: None,
-            heads: Vec::new(),
-            scales,
-        });
+        self.scale_warm = Some(ScaleWarm { old: None, heads: Vec::new(), scales });
         let spawned = self.spawn_job(move || {
             let desk: Vec<_> = (desk.into_iter())
                 .map(|(name, px)| {
@@ -893,18 +849,11 @@ impl State {
         crate::outputmgmt::publish(self);
         let kept = pointed.and_then(|(o, was)| {
             let now = self.layout_box(Some(&o));
-            self.scene
-                .outputs()
-                .contains(&o)
-                .then(|| kept_on((pos.x, pos.y), was, now))
+            self.scene.outputs().contains(&o).then(|| kept_on((pos.x, pos.y), was, now))
         });
         let want = kept.unwrap_or((pos.x, pos.y));
-        let rects: Vec<Rect> = self
-            .scene
-            .outputs()
-            .iter()
-            .map(|o| self.layout_box(Some(o)))
-            .collect();
+        let rects: Vec<Rect> =
+            self.scene.outputs().iter().map(|o| self.layout_box(Some(o))).collect();
         let now = self.pointer_location();
         if let Some(p) = closest_point(&rects, want)
             && p != (now.x, now.y)
@@ -925,14 +874,10 @@ impl State {
     /// The physical outputs first, then the remote screens beside them (`virtualout::remote_origin`).
     fn place_outputs(&mut self) {
         let outputs = self.scene.outputs().to_vec();
-        let before: Vec<(Output, Rect)> = outputs
-            .iter()
-            .filter_map(|o| Some((o.clone(), laid_out(o).0.get()?)))
-            .collect();
-        let (remote, physical): (Vec<Output>, Vec<Output>) = outputs
-            .iter()
-            .cloned()
-            .partition(crate::virtualout::is_remote);
+        let before: Vec<(Output, Rect)> =
+            outputs.iter().filter_map(|o| Some((o.clone(), laid_out(o).0.get()?))).collect();
+        let (remote, physical): (Vec<Output>, Vec<Output>) =
+            outputs.iter().cloned().partition(crate::virtualout::is_remote);
         let asked: Vec<Slot> = physical
             .iter()
             .map(|o| {
@@ -943,18 +888,15 @@ impl State {
         for (o, at) in physical.iter().zip(place(&asked)) {
             move_output(o, at);
         }
-        let asked: Vec<(i32, i32)> = (remote.iter())
-            .map(|o| placement(o).0.get().map_or((0, 0), |p| (p.x, p.y)))
-            .collect();
+        let asked: Vec<(i32, i32)> =
+            (remote.iter()).map(|o| placement(o).0.get().map_or((0, 0), |p| (p.x, p.y))).collect();
         let origin = crate::virtualout::remote_origin(self);
         for (o, at) in remote.iter().zip(place_block(origin, &asked)) {
             move_output(o, at);
         }
         self.sync_copies();
-        let after: Vec<(Output, Rect)> = outputs
-            .iter()
-            .map(|o| (o.clone(), self.layout_box(Some(o))))
-            .collect();
+        let after: Vec<(Output, Rect)> =
+            outputs.iter().map(|o| (o.clone(), self.layout_box(Some(o)))).collect();
         for (o, r) in &after {
             laid_out(o).0.set(Some(*r));
         }
@@ -964,10 +906,8 @@ impl State {
     /// On Remote outputs windows keep their relative place (`homes::refit_remote`,
     /// `homes::send_all`); elsewhere the placing pass moves them with their output.
     fn carry_windows(&mut self, before: &[(Output, Rect)], after: &[(Output, Rect)]) {
-        let remote: Vec<(Output, Rect)> = (before.iter())
-            .filter(|(o, _)| crate::virtualout::is_remote(o))
-            .cloned()
-            .collect();
+        let remote: Vec<(Output, Rect)> =
+            (before.iter()).filter(|(o, _)| crate::virtualout::is_remote(o)).cloned().collect();
         crate::console::homes::refit_remote(self, &remote, after);
         if remote.is_empty() {
             crate::console::homes::send_all(self);
@@ -1005,9 +945,7 @@ impl State {
                 .filter_map(reprisescene::output_rect)
                 .reduce(|a, b| a.merge(b)),
         };
-        rect.map_or_else(Rect::default, |b| {
-            Rect::new(b.loc.x, b.loc.y, b.size.w, b.size.h)
-        })
+        rect.map_or_else(Rect::default, |b| Rect::new(b.loc.x, b.loc.y, b.size.w, b.size.h))
     }
 
     /// The seat pointer's position held on the desktop's outputs (`console::on_desk`): itself on
@@ -1066,37 +1004,26 @@ impl State {
             return b;
         }
         let output = output.map(|o| self.copy_source(o).unwrap_or(o));
-        output
-            .and_then(|o| self.layers_shell.usable(o, b))
-            .unwrap_or_else(|| {
-                let (theme, tb) = (&self.config.theme, &self.config.taskbar);
-                let t = crate::barplace::thickness(
-                    tb.position,
-                    &theme.metrics,
-                    &theme.taskbar_shape(),
-                    (tb.side_width, tb.rows),
-                    self.side_clock_w(),
-                    b,
-                );
-                let p =
-                    crate::barplace::place_hiding(b, tb.position, t, tb.auto_hide.then_some(0.0));
-                let barless = output.is_some_and(|o| !self.has_bar(o));
-                let u = if barless {
-                    b
-                } else {
-                    crate::barplace::usable(b, &p)
-                };
-                output.map_or(u, |o| crate::layer::reserved(self, o, b, u))
-            })
+        output.and_then(|o| self.layers_shell.usable(o, b)).unwrap_or_else(|| {
+            let (theme, tb) = (&self.config.theme, &self.config.taskbar);
+            let t = crate::barplace::thickness(
+                tb.position,
+                &theme.metrics,
+                &theme.taskbar_shape(),
+                (tb.side_width, tb.rows),
+                self.side_clock_w(),
+                b,
+            );
+            let p = crate::barplace::place_hiding(b, tb.position, t, tb.auto_hide.then_some(0.0));
+            let barless = output.is_some_and(|o| !self.has_bar(o));
+            let u = if barless { b } else { crate::barplace::usable(b, &p) };
+            output.map_or(u, |o| crate::layer::reserved(self, o, b, u))
+        })
     }
 
     fn drop_unused_scales(&self) {
-        let used: Vec<i32> = self
-            .scene
-            .outputs()
-            .iter()
-            .map(|o| self.draw_scale_at(Some(o)))
-            .collect();
+        let used: Vec<i32> =
+            self.scene.outputs().iter().map(|o| self.draw_scale_at(Some(o))).collect();
         let warming = self.scale_warm.as_ref().map_or(&[][..], |w| &w.scales[..]);
         if let reprisekit::look::Look::Styled(s) = &self.config.theme.look {
             s.keep_scales(|n| used.contains(&n) || warming.contains(&n));
@@ -1110,9 +1037,8 @@ impl State {
         if self.config.theme.look.style().is_none() {
             return;
         }
-        let mut scales: Vec<i32> = (self.scene.outputs().iter())
-            .map(|o| self.draw_scale_at(Some(o)))
-            .collect();
+        let mut scales: Vec<i32> =
+            (self.scene.outputs().iter()).map(|o| self.draw_scale_at(Some(o))).collect();
         scales.sort_unstable();
         scales.dedup();
         self.warm_user_pictures(&scales);
@@ -1121,12 +1047,7 @@ impl State {
         };
         let sides = reprisekit::frame::caption_button_sides(&self.config.theme.metrics);
         let warm: Vec<_> = (scales.iter())
-            .flat_map(|&n| {
-                [
-                    style.warm_parts(n, &POPUP_PARTS),
-                    style.warm_button_sides(n, &sides),
-                ]
-            })
+            .flat_map(|&n| [style.warm_parts(n, &POPUP_PARTS), style.warm_button_sides(n, &sides)])
             .flatten()
             .collect();
         if warm.is_empty() {
@@ -1151,11 +1072,7 @@ impl State {
                 o.current_scale().fractional_scale(),
                 crate::backend::is_virtual(o),
             );
-            if self.grey_text.contains(o) {
-                Target::plain(t.scale())
-            } else {
-                t
-            }
+            if self.grey_text.contains(o) { Target::plain(t.scale()) } else { t }
         })
     }
 
@@ -1163,11 +1080,7 @@ impl State {
     /// stream; else `kept`.
     pub fn target_keeping(&self, output: Option<&Output>, kept: Target) -> Target {
         let now = self.target_at(output);
-        if now.scale() == kept.scale() {
-            now
-        } else {
-            kept
-        }
+        if now.scale() == kept.scale() { now } else { kept }
     }
 
     /// Text on an output the magnifier zooms or the remote desktop server streams draws grey, as
@@ -1181,9 +1094,7 @@ impl State {
             return;
         }
         let targets = |s: &Self| -> Vec<Target> {
-            (s.scene.outputs().iter())
-                .map(|o| s.target_at(Some(o)))
-                .collect()
+            (s.scene.outputs().iter()).map(|o| s.target_at(Some(o))).collect()
         };
         let before = targets(self);
         self.grey_text = grey;
@@ -1303,10 +1214,7 @@ pub fn pick_mode(modes: &[ModeInfo], want: Option<&OutputMode>) -> Option<usize>
     if let Some(i) = want.and_then(|w| w.pick(modes)) {
         return Some(i);
     }
-    modes
-        .iter()
-        .position(|m| m.preferred)
-        .or((!modes.is_empty()).then_some(0))
+    modes.iter().position(|m| m.preferred).or((!modes.is_empty()).then_some(0))
 }
 
 #[cfg(test)]
@@ -1325,11 +1233,7 @@ mod tests {
         o.change_current_state(None, Some(Transform::_90), None, None);
         assert_eq!(h.state.toolkit_rgba_order(), "vbgr", "turned 90");
         h.state.config.subpixel = Setting::Rgb;
-        assert_eq!(
-            h.state.toolkit_rgba_order(),
-            "vrgb",
-            "the setting's order, turned"
-        );
+        assert_eq!(h.state.toolkit_rgba_order(), "vrgb", "the setting's order, turned");
     }
 
     #[test]
@@ -1401,21 +1305,13 @@ mod tests {
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         assert_eq!(h.state.focused, Some(t.id));
-        let bar = (h.state.bars.iter())
-            .find(|b| b.output == two)
-            .unwrap()
-            .tree;
-        h.state
-            .focus_bar_item(bar, reprisekit::taskbar::TaskbarHit::Start);
+        let bar = (h.state.bars.iter()).find(|b| b.output == two).unwrap().tree;
+        h.state.focus_bar_item(bar, reprisekit::taskbar::TaskbarHit::Start);
         assert!(h.state.bar_shared.keys.is_some(), "DP-2's bar has the keys");
         assert_eq!(h.state.focused, None);
         unplug(&mut h, &two);
         assert_eq!(h.state.bar_shared.keys, None);
-        assert_eq!(
-            h.state.focused,
-            Some(t.id),
-            "the window has the keyboard again"
-        );
+        assert_eq!(h.state.focused, Some(t.id), "the window has the keyboard again");
     }
 
     #[test]
@@ -1429,37 +1325,19 @@ mod tests {
     }
 
     fn mode(width: i32, height: i32, hz: i32, preferred: bool) -> ModeInfo {
-        ModeInfo {
-            width,
-            height,
-            refresh_mhz: hz * 1000,
-            preferred,
-        }
+        ModeInfo { width, height, refresh_mhz: hz * 1000, preferred }
     }
 
     fn want(width: i32, height: i32, hz: Option<i32>) -> OutputMode {
-        OutputMode {
-            width,
-            height,
-            refresh_mhz: hz.map(|hz| hz * 1000),
-        }
+        OutputMode { width, height, refresh_mhz: hz.map(|hz| hz * 1000) }
     }
 
     #[test]
     fn the_configured_mode_wins_over_the_preferred_one() {
-        let modes = [
-            mode(1024, 768, 60, true),
-            mode(1920, 1080, 30, false),
-            mode(1920, 1080, 60, false),
-        ];
-        assert_eq!(
-            pick_mode(&modes, Some(&want(1920, 1080, Some(60)))),
-            Some(2)
-        );
-        assert_eq!(
-            pick_mode(&modes, Some(&want(1920, 1080, Some(29)))),
-            Some(1)
-        );
+        let modes =
+            [mode(1024, 768, 60, true), mode(1920, 1080, 30, false), mode(1920, 1080, 60, false)];
+        assert_eq!(pick_mode(&modes, Some(&want(1920, 1080, Some(60)))), Some(2));
+        assert_eq!(pick_mode(&modes, Some(&want(1920, 1080, Some(29)))), Some(1));
         assert_eq!(
             pick_mode(&modes, Some(&want(1920, 1080, None))),
             Some(2),
@@ -1490,11 +1368,7 @@ mod tests {
     #[test]
     fn outputs_line_up_left_to_right_in_the_order_they_came() {
         assert_eq!(
-            place(&[
-                (None, (1920, 1080)),
-                (None, (1280, 1024)),
-                (None, (800, 600))
-            ]),
+            place(&[(None, (1920, 1080)), (None, (1280, 1024)), (None, (800, 600))]),
             vec![(0, 0), (1920, 0), (3200, 0)]
         );
         assert_eq!(place(&[]), Vec::<(i32, i32)>::new());
@@ -1503,15 +1377,8 @@ mod tests {
     #[test]
     fn an_output_comes_back_where_it_was_placed_unless_configured() {
         let mut places = Places::default();
-        assert_eq!(
-            places.back("HDMI-A-1", None, &[]),
-            None,
-            "never placed: automatic"
-        );
-        places.left(
-            "HDMI-A-1",
-            Some(Rectangle::new((3840, 0).into(), (1920, 1080).into())),
-        );
+        assert_eq!(places.back("HDMI-A-1", None, &[]), None, "never placed: automatic");
+        places.left("HDMI-A-1", Some(Rectangle::new((3840, 0).into(), (1920, 1080).into())));
         assert_eq!(places.back("HDMI-A-1", None, &[]), Some((3840, 0)));
         assert_eq!(places.back("HDMI-A-2", None, &[]), None, "per connector");
         assert_eq!(
@@ -1526,10 +1393,7 @@ mod tests {
     #[test]
     fn an_output_whose_spot_another_output_took_comes_back_automatic() {
         let mut places = Places::default();
-        places.left(
-            "HDMI-A-2",
-            Some(Rectangle::new((1920, 0).into(), (1920, 1080).into())),
-        );
+        places.left("HDMI-A-2", Some(Rectangle::new((1920, 0).into(), (1920, 1080).into())));
         let beside = Rectangle::new((0, 0).into(), (1920, 1080).into());
         assert_eq!(
             places.back("HDMI-A-2", None, &[beside]),
@@ -1572,10 +1436,7 @@ mod tests {
         // A tall output left, a short one right, bottoms not aligned: the
         // corner under the short one belongs to neither.
         let rects = [Rect::new(0, 0, 1000, 1000), Rect::new(1000, 0, 800, 600)];
-        assert_eq!(
-            closest_point(&rects, (1500.0, 300.0)),
-            Some((1500.0, 300.0))
-        );
+        assert_eq!(closest_point(&rects, (1500.0, 300.0)), Some((1500.0, 300.0)));
         assert_eq!(
             closest_point(&rects, (1500.0, 900.0)),
             Some((1500.0, 599.0)),
@@ -1597,10 +1458,6 @@ mod tests {
         two.change_current_state(None, None, Some(scale), None);
         h.state.update_layout();
         let p = h.state.pointer_location();
-        assert_eq!(
-            (p.x, p.y),
-            (1920.0 + 800.0, 500.0),
-            "two thirds of the way, as before"
-        );
+        assert_eq!((p.x, p.y), (1920.0 + 800.0, 500.0), "two thirds of the way, as before");
     }
 }

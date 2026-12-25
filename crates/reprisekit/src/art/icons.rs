@@ -26,11 +26,7 @@ struct Decoded {
 
 impl Icon {
     const fn new(name: &'static str, png: &'static [u8]) -> Icon {
-        Icon {
-            name,
-            png,
-            decoded: OnceLock::new(),
-        }
+        Icon { name, png, decoded: OnceLock::new() }
     }
 
     pub fn size(&'static self) -> (u32, u32) {
@@ -103,16 +99,11 @@ fn read_png(kind: &str, name: &str, png: &[u8]) -> (u32, u32, Vec<u8>) {
     let fail = |why: String| -> ! { panic!("{kind} {name}: {why}") };
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder
-        .read_info()
-        .unwrap_or_else(|e| fail(format!("bad png header: {e}")));
-    let size = reader
-        .output_buffer_size()
-        .unwrap_or_else(|| fail("png output buffer overflows".into()));
+    let mut reader = decoder.read_info().unwrap_or_else(|e| fail(format!("bad png header: {e}")));
+    let size =
+        reader.output_buffer_size().unwrap_or_else(|| fail("png output buffer overflows".into()));
     let mut buf = vec![0u8; size];
-    let info = reader
-        .next_frame(&mut buf)
-        .unwrap_or_else(|e| fail(format!("png data: {e}")));
+    let info = reader.next_frame(&mut buf).unwrap_or_else(|e| fail(format!("png data: {e}")));
     let rgba = crate::icontheme::png_rgba(&buf[..info.buffer_size()], info.color_type)
         .unwrap_or_else(|| fail(format!("{:?}: no RGBA reading", info.color_type)));
     (info.width, info.height, rgba.into_owned())
@@ -132,23 +123,15 @@ pub struct Strip {
 
 impl Strip {
     pub const fn new(name: &'static str, png: &'static [u8]) -> Strip {
-        Strip {
-            name,
-            png,
-            decoded: Mutex::new([const { None }; STRIP_PX.len()]),
-        }
+        Strip { name, png, decoded: Mutex::new([const { None }; STRIP_PX.len()]) }
     }
 
     /// The picture `px` square: its own drawing at that size, else the next larger one shrunk
     /// to fit; past the largest, that one enlarged nearest-neighbour.
     pub fn at(&'static self, px: i32) -> Canvas {
         let px = px.max(1) as u32;
-        let i = (STRIP_PX.iter())
-            .position(|&side| side >= px)
-            .unwrap_or(STRIP_PX.len() - 1);
-        lock(&self.decoded)[i]
-            .get_or_insert_with(|| self.decode(i))
-            .resample_box(px, px)
+        let i = (STRIP_PX.iter()).position(|&side| side >= px).unwrap_or(STRIP_PX.len() - 1);
+        lock(&self.decoded)[i].get_or_insert_with(|| self.decode(i)).resample_box(px, px)
     }
 
     pub fn forget(&self) {
@@ -167,10 +150,7 @@ impl Strip {
         let (w, h, rgba) = read_png("strip", self.name, self.png);
         let tall = STRIP_PX[STRIP_PX.len() - 1];
         if w != STRIP_PX.iter().sum::<u32>() || h != tall {
-            panic!(
-                "strip {}: {w}x{h} is not a strip of {STRIP_PX:?}",
-                self.name
-            );
+            panic!("strip {}: {w}x{h} is not a strip of {STRIP_PX:?}", self.name);
         }
         let px = |x: u32, y: u32| {
             let i = 4 * (y * w + x) as usize;
@@ -178,9 +158,7 @@ impl Strip {
             crate::icon::premultiply(u32::from_be_bytes([a, r, g, b]))
         };
         let (left, side) = (STRIP_PX[..i].iter().sum::<u32>(), STRIP_PX[i]);
-        let pixels = (0..side * side)
-            .map(|i| px(left + i % side, i / side))
-            .collect();
+        let pixels = (0..side * side).map(|i| px(left + i % side, i / side)).collect();
         Canvas::from_pixels(side, side, pixels)
     }
 }
@@ -274,19 +252,13 @@ icons! {
 pub static TEXT: &[&Icon] = &[&TEXT_16, &TEXT_32, &TEXT_48];
 pub static PDF: &[&Icon] = &[&PDF_16, &PDF_32, &PDF_48];
 pub static RUN: &[&Icon] = &[&RUN_32, &RUN_64];
-pub static SHOW_DESKTOP: &[&Icon] = &[
-    &SHOW_DESKTOP_16,
-    &SHOW_DESKTOP_24,
-    &SHOW_DESKTOP_32,
-    &SHOW_DESKTOP_48,
-];
+pub static SHOW_DESKTOP: &[&Icon] =
+    &[&SHOW_DESKTOP_16, &SHOW_DESKTOP_24, &SHOW_DESKTOP_32, &SHOW_DESKTOP_48];
 pub static MAGNIFIER: &[&Icon] = &[&MAGNIFIER_16, &MAGNIFIER_24, &MAGNIFIER_32, &MAGNIFIER_48];
 pub static PLUG: &[&Icon] = &[&AC_32, &AC_64];
 /// Glass's printer, the strip its notification area draws.
-pub static GLASS_PRINTER: Strip = Strip::new(
-    "glass/printer.png",
-    include_bytes!("icons/glass/printer.png"),
-);
+pub static GLASS_PRINTER: Strip =
+    Strip::new("glass/printer.png", include_bytes!("icons/glass/printer.png"));
 
 /// The drawing of `set` (one picture, smallest first) and the whole multiple of it, up to
 /// [`MAX_CELLS`], that fill the most of a slot `dpx` device px square, centred. A slot past every
@@ -412,10 +384,7 @@ mod tests {
 
     #[test]
     fn icons_pin_at_scale_1_and_2() {
-        let got: Vec<_> = cases()
-            .into_iter()
-            .map(|(name, c)| (name, fnv(&c)))
-            .collect();
+        let got: Vec<_> = cases().into_iter().map(|(name, c)| (name, fnv(&c))).collect();
         crate::pins::check("art/icons", &got);
     }
 
@@ -435,11 +404,7 @@ mod tests {
             let (w, h) = icon.size();
             assert!(w > 0 && h > 0, "{} has pixels", icon.name);
             let c = icon.canvas();
-            assert!(
-                c.pixels.iter().all(|p| p >> 24 == 0 || p >> 24 == 255),
-                "{}",
-                icon.name
-            );
+            assert!(c.pixels.iter().all(|p| p >> 24 == 0 || p >> 24 == 255), "{}", icon.name);
         }
     }
 
@@ -507,9 +472,7 @@ mod tests {
                     let mut grown = Canvas::new(side as u32, side as u32);
                     small.paint(&mut grown, 0, 0, cells);
                     let pixels = big.canvas().pixels;
-                    let differ = (pixels.iter().zip(&grown.pixels))
-                        .filter(|(a, b)| a != b)
-                        .count();
+                    let differ = (pixels.iter().zip(&grown.pixels)).filter(|(a, b)| a != b).count();
                     assert!(
                         differ * 10 >= pixels.len(),
                         "{big:?} differs from {small:?} grown in at least a tenth of its pixels, \

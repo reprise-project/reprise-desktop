@@ -12,32 +12,22 @@ use toml_edit::{Array, DocumentMut, value};
 
 /// Before the start goes on without the custom colours and the recovery offers. Tests wait as long
 /// as it takes.
-pub(crate) const START_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    WAIT
-};
+pub(crate) const START_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { WAIT };
 
 pub(crate) type Custom = [Color; CUSTOM];
 
 const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
 pub fn path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("paint.toml")
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join("paint.toml")
 }
 
 /// White where the file keeps none or one does not read.
 pub fn custom_colors(path: &Path) -> [Color; CUSTOM] {
     let mut out = [WHITE; CUSTOM];
-    let doc = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|t| t.parse::<DocumentMut>().ok());
-    let kept = doc
-        .as_ref()
-        .and_then(|d| d.get("custom_colors")?.as_array().cloned());
+    let doc = std::fs::read_to_string(path).ok().and_then(|t| t.parse::<DocumentMut>().ok());
+    let kept = doc.as_ref().and_then(|d| d.get("custom_colors")?.as_array().cloned());
     for (slot, v) in out.iter_mut().zip(kept.iter().flatten()) {
         if let Some(c) = v.as_str().and_then(Color::parse) {
             *slot = c;
@@ -87,10 +77,7 @@ impl Paint {
             land,
         ) {
             Some(c) => self.custom = c,
-            None => log::warn!(
-                "{} does not answer; its colours come when it does",
-                path.display()
-            ),
+            None => log::warn!("{} does not answer; its colours come when it does", path.display()),
         }
         self.state_path = Some(path);
     }
@@ -101,11 +88,7 @@ impl Paint {
         if self.edit_colors.is_some() {
             return;
         }
-        let landed = self
-            .custom_late
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
+        let landed = self.custom_late.lock().unwrap_or_else(PoisonError::into_inner).take();
         if let Some(c) = landed
             && !self.custom_set
         {
@@ -119,8 +102,7 @@ impl Paint {
         let (Some(path), colors) = (self.state_path.clone(), self.custom) else {
             return;
         };
-        self.home()
-            .run(WAIT, move || save_custom_colors(&path, &colors));
+        self.home().run(WAIT, move || save_custom_colors(&path, &colors));
     }
 
     /// Hides the windows and waits while a write is out: a quit amid it could leave the file half
@@ -132,10 +114,7 @@ impl Paint {
             return Reply::redraw_all();
         }
         if self.late.is_empty() && self.home.as_ref().is_none_or(Worker::idle) {
-            return Reply {
-                quit: true,
-                ..Reply::none()
-            };
+            return Reply { quit: true, ..Reply::none() };
         }
         if !std::mem::replace(&mut self.closing, true) {
             log::warn!("a drive does not answer; Paint ends once its files are written");
@@ -158,16 +137,10 @@ pub(crate) mod tests {
         colors[15] = Color::rgb(0, 0, 0);
         save_custom_colors(&path, &colors);
         assert_eq!(custom_colors(&path), colors);
-        std::fs::write(
-            &path,
-            "other = 1\ncustom_colors = [\"#ff0000\", \"red\", \"#00ff00\"]\n",
-        )
-        .unwrap();
+        std::fs::write(&path, "other = 1\ncustom_colors = [\"#ff0000\", \"red\", \"#00ff00\"]\n")
+            .unwrap();
         let read = custom_colors(&path);
-        assert_eq!(
-            &read[..4],
-            &[Color::rgb(0xFF, 0, 0), WHITE, Color::rgb(0, 0xFF, 0), WHITE]
-        );
+        assert_eq!(&read[..4], &[Color::rgb(0xFF, 0, 0), WHITE, Color::rgb(0, 0xFF, 0), WHITE]);
         save_custom_colors(&path, &colors);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("other = 1"), "other keys are kept: {text}");

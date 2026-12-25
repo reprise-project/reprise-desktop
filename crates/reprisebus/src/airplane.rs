@@ -27,11 +27,7 @@ pub struct Radios {
 }
 
 impl Radios {
-    const ALL: Radios = Radios {
-        wifi: true,
-        wwan: true,
-        bluetooth: true,
-    };
+    const ALL: Radios = Radios { wifi: true, wwan: true, bluetooth: true };
 
     fn without(self, other: Radios) -> Radios {
         Radios {
@@ -54,24 +50,16 @@ impl Radios {
     }
 
     fn names(self) -> String {
-        [
-            (self.wifi, "wifi"),
-            (self.wwan, "wwan"),
-            (self.bluetooth, "bluetooth"),
-        ]
-        .iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, n)| format!("{n}\n"))
-        .collect()
+        [(self.wifi, "wifi"), (self.wwan, "wwan"), (self.bluetooth, "bluetooth")]
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, n)| format!("{n}\n"))
+            .collect()
     }
 
     fn parse(text: &str) -> Radios {
         let has = |n: &str| text.lines().any(|l| l.trim() == n);
-        Radios {
-            wifi: has("wifi"),
-            wwan: has("wwan"),
-            bluetooth: has("bluetooth"),
-        }
+        Radios { wifi: has("wifi"), wwan: has("wwan"), bluetooth: has("bluetooth") }
     }
 }
 
@@ -104,13 +92,7 @@ pub fn mode(
     radio_flags: Option<u32>,
     switches: Vec<Switch>,
 ) -> Option<Mode> {
-    Now {
-        wifi,
-        wwan,
-        radio_flags,
-        switches,
-    }
-    .mode()
+    Now { wifi, wwan, radio_flags, switches }.mode()
 }
 
 const KINDS: [Kind; 3] = [Kind::Wlan, Kind::Wwan, Kind::Bluetooth];
@@ -138,12 +120,7 @@ impl Now {
                 radio_flags: p.get_property(RADIO_FLAGS_KEY).await.ok(),
                 switches,
             },
-            None => Now {
-                wifi: false,
-                wwan: false,
-                radio_flags: Some(0),
-                switches,
-            },
+            None => Now { wifi: false, wwan: false, radio_flags: Some(0), switches },
         }
     }
 
@@ -187,11 +164,7 @@ impl Now {
 
     /// NetworkManager's switch, or the soft block while a hardware switch holds Wi-Fi.
     fn wifi_on(&self) -> bool {
-        if self.held(Kind::Wlan) {
-            self.soft_on(Kind::Wlan)
-        } else {
-            self.wifi
-        }
+        if self.held(Kind::Wlan) { self.soft_on(Kind::Wlan) } else { self.wifi }
     }
 
     fn soft(&self) -> Radios {
@@ -243,10 +216,7 @@ async fn observe(memory: &Path, now: impl Future<Output = Now>) -> Option<Mode> 
 
 /// Err with what failed. Changes nothing under a hardware kill, or when it already is as asked.
 pub async fn set(conn: &Connection, on: bool) -> Result<(), String> {
-    settle(&memory_path(), Now::read(conn), asked(on), |c| {
-        exec(conn, c)
-    })
-    .await?;
+    settle(&memory_path(), Now::read(conn), asked(on), |c| exec(conn, c)).await?;
     Ok(())
 }
 
@@ -259,13 +229,11 @@ fn asked(on: bool) -> impl FnOnce(&Now) -> Option<bool> {
 /// The mode afterwards.
 pub async fn toggle(conn: &Connection) -> Result<Mode, String> {
     let pick = |now: &Now| (!now.killed()).then(|| now.soft().any_on());
-    Ok(
-        match settle(&memory_path(), Now::read(conn), pick, |c| exec(conn, c)).await? {
-            Some(true) => Mode::On,
-            Some(false) => Mode::Off,
-            None => Mode::Killed,
-        },
-    )
+    Ok(match settle(&memory_path(), Now::read(conn), pick, |c| exec(conn, c)).await? {
+        Some(true) => Mode::On,
+        Some(false) => Mode::Off,
+        None => Mode::Killed,
+    })
 }
 
 /// Keeps or recalls the radios in `memory`.
@@ -280,9 +248,7 @@ fn turn(now: &Now, on: bool, memory: &Path) -> Vec<Change> {
     } else {
         recall(memory)
     };
-    (changes(soft, want, on).into_iter())
-        .flat_map(|(kind, on)| radio(now, kind, on))
-        .collect()
+    (changes(soft, want, on).into_iter()).flat_map(|(kind, on)| radio(now, kind, on)).collect()
 }
 
 /// Under a hardware switch NetworkManager's switch turns after the soft block.
@@ -336,10 +302,7 @@ pub async fn toggle_wifi(conn: &Connection) -> Result<WifiTurn, String> {
     let now = Now::read(conn).await;
     let on = !now.wifi_on();
     failures(run(radio(&now, Kind::Wlan, on), |c| exec(conn, c)).await)?;
-    Ok(WifiTurn {
-        on,
-        held: now.held(Kind::Wlan),
-    })
+    Ok(WifiTurn { on, held: now.held(Kind::Wlan) })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,20 +356,15 @@ fn failures(failed: Vec<(Kind, String)>) -> Result<(), String> {
     if failed.is_empty() {
         return Ok(());
     }
-    let lines: Vec<String> = (failed.into_iter())
-        .map(|(kind, e)| format!("{}: {e}", radio_name(kind)))
-        .collect();
+    let lines: Vec<String> =
+        (failed.into_iter()).map(|(kind, e)| format!("{}: {e}", radio_name(kind))).collect();
     Err(lines.join("\n"))
 }
 
 async fn exec(conn: &Connection, change: Change) -> Result<(), String> {
     match change {
         Change::Nm(kind, on) => {
-            let key = if kind == Kind::Wlan {
-                WIFI_KEY
-            } else {
-                WWAN_KEY
-            };
+            let key = if kind == Kind::Wlan { WIFI_KEY } else { WWAN_KEY };
             set_nm(conn, key, on).await
         }
         Change::Rfkill(kind, on) => rfkill::set_blocked(kind, !on).map_err(|e| e.to_string()),
@@ -449,9 +407,7 @@ async fn set_nm(conn: &Connection, key: &str, on: bool) -> Result<(), String> {
 }
 
 fn memory_path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise/airplane-mode")
+    reprisexdg::state_home().unwrap_or_default().join("reprise/airplane-mode")
 }
 
 /// An exclusive `flock` beside the kept radios, held from reading the radios to keeping those that
@@ -469,12 +425,8 @@ pub const BUSY: &str = "Another airplane mode change is still running.";
 
 impl Lock {
     fn open(memory: &Path) -> std::io::Result<File> {
-        (File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false))
-        .open(memory.with_extension("lock"))
+        (File::options().read(true).write(true).create(true).truncate(false))
+            .open(memory.with_extension("lock"))
     }
 
     /// None while a turn holds the lock, or with no state directory yet.
@@ -518,9 +470,7 @@ impl Lock {
 }
 
 fn kept(path: &Path) -> Option<Radios> {
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|t| Radios::parse(&t))
+    std::fs::read_to_string(path).ok().map(|t| Radios::parse(&t))
 }
 
 /// Written whole through a rename, so a reader never sees a part.
@@ -592,9 +542,7 @@ mod tests {
     impl Machine {
         /// The user's switch while no switch of `kind` is blocked either way.
         fn reports(&self, kind: Kind, user: bool) -> bool {
-            user && (self.switches.iter())
-                .filter(|s| s.kind == kind)
-                .all(|s| !s.soft && !s.hard)
+            user && (self.switches.iter()).filter(|s| s.kind == kind).all(|s| !s.soft && !s.hard)
         }
 
         fn now(&self) -> Now {
@@ -631,19 +579,11 @@ mod tests {
         }
 
         fn user(&self, kind: Kind) -> bool {
-            if kind == Kind::Wlan {
-                self.user_wifi
-            } else {
-                self.user_wwan
-            }
+            if kind == Kind::Wlan { self.user_wifi } else { self.user_wwan }
         }
 
         fn user_mut(&mut self, kind: Kind) -> &mut bool {
-            if kind == Kind::Wlan {
-                &mut self.user_wifi
-            } else {
-                &mut self.user_wwan
-            }
+            if kind == Kind::Wlan { &mut self.user_wifi } else { &mut self.user_wwan }
         }
 
         fn lift(&mut self) {
@@ -654,12 +594,7 @@ mod tests {
     }
 
     fn machine(switches: Vec<Switch>) -> Machine {
-        Machine {
-            user_wifi: true,
-            user_wwan: false,
-            radio_flags: WLAN_AVAILABLE,
-            switches,
-        }
+        Machine { user_wifi: true, user_wwan: false, radio_flags: WLAN_AVAILABLE, switches }
     }
 
     #[test]
@@ -668,10 +603,7 @@ mod tests {
         assert!(!soft_on(vec![switch(Kind::Wlan, false, false)]));
         let blocked = switch(Kind::Bluetooth, true, false);
         assert!(!soft_on(vec![blocked, blocked]));
-        assert!(soft_on(vec![
-            blocked,
-            switch(Kind::Bluetooth, false, false)
-        ]));
+        assert!(soft_on(vec![blocked, switch(Kind::Bluetooth, false, false)]));
         assert!(soft_on(vec![switch(Kind::Bluetooth, false, true)]));
         assert!(!soft_on(vec![switch(Kind::Bluetooth, true, true)]));
     }
@@ -684,26 +616,17 @@ mod tests {
             switch(Kind::Bluetooth, false, true),
         ]);
         m.radio_flags = WLAN_WWAN;
-        assert!(
-            !m.now().wifi,
-            "NetworkManager reports Wi-Fi off under a hard block"
-        );
+        assert!(!m.now().wifi, "NetworkManager reports Wi-Fi off under a hard block");
         assert_eq!(m.now().mode(), Some(Mode::Killed));
         m.switches[2].hard = false;
         assert_eq!(m.now().mode(), Some(Mode::Off));
-        assert_eq!(
-            machine(vec![]).now().mode(),
-            None,
-            "no switch, no airplane mode"
-        );
+        assert_eq!(machine(vec![]).now().mode(), None, "no switch, no airplane mode");
     }
 
     #[test]
     fn a_modem_without_a_switch_keeps_a_hardware_kill_from_reading_killed() {
-        let mut m = machine(vec![
-            switch(Kind::Wlan, true, true),
-            switch(Kind::Bluetooth, true, true),
-        ]);
+        let mut m =
+            machine(vec![switch(Kind::Wlan, true, true), switch(Kind::Bluetooth, true, true)]);
         m.radio_flags = WLAN_WWAN;
         m.user_wwan = true;
         assert_eq!(m.now().mode(), Some(Mode::Off));
@@ -726,21 +649,15 @@ mod tests {
         let r = now(Some(WWAN_AVAILABLE)).soft();
         assert_eq!((r.wifi, r.wwan), (false, true));
         let r = now(None).soft();
-        assert_eq!(
-            (r.wifi, r.wwan),
-            (true, false),
-            "no RadioFlags: where a switch is"
-        );
+        assert_eq!((r.wifi, r.wwan), (true, false), "no RadioFlags: where a switch is");
     }
 
     #[test]
     fn a_soft_unblocked_bluetooth_under_a_hard_block_keeps_airplane_mode_off() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        let mut m = machine(vec![
-            switch(Kind::Wlan, true, false),
-            switch(Kind::Bluetooth, false, true),
-        ]);
+        let mut m =
+            machine(vec![switch(Kind::Wlan, true, false), switch(Kind::Bluetooth, false, true)]);
         m.user_wifi = false;
         assert_eq!(m.now().mode(), Some(Mode::Off));
         let on = turn(&m.now(), true, &path);
@@ -753,27 +670,16 @@ mod tests {
     fn airplane_on_soft_blocks_a_hard_blocked_bluetooth() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        let mut m = machine(vec![
-            switch(Kind::Wlan, false, false),
-            switch(Kind::Bluetooth, false, true),
-        ]);
+        let mut m =
+            machine(vec![switch(Kind::Wlan, false, false), switch(Kind::Bluetooth, false, true)]);
         let on = turn(&m.now(), true, &path);
-        assert_eq!(
-            on,
-            [
-                Change::Nm(Kind::Wlan, false),
-                Change::Rfkill(Kind::Bluetooth, false)
-            ]
-        );
+        assert_eq!(on, [Change::Nm(Kind::Wlan, false), Change::Rfkill(Kind::Bluetooth, false)]);
         m.apply(&on);
         m.lift();
         assert_eq!(m.now().mode(), Some(Mode::On), "Bluetooth stays off");
         assert_eq!(
             turn(&m.now(), false, &path),
-            [
-                Change::Nm(Kind::Wlan, true),
-                Change::Rfkill(Kind::Bluetooth, true)
-            ]
+            [Change::Nm(Kind::Wlan, true), Change::Rfkill(Kind::Bluetooth, true)]
         );
     }
 
@@ -781,19 +687,11 @@ mod tests {
     fn airplane_on_soft_blocks_a_wifi_a_hardware_switch_holds_off() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        let mut m = machine(vec![
-            switch(Kind::Wlan, false, true),
-            switch(Kind::Bluetooth, true, false),
-        ]);
+        let mut m =
+            machine(vec![switch(Kind::Wlan, false, true), switch(Kind::Bluetooth, true, false)]);
         assert_eq!(m.now().mode(), Some(Mode::Off), "Wi-Fi is soft-unblocked");
         let on = turn(&m.now(), true, &path);
-        assert_eq!(
-            on,
-            [
-                Change::Rfkill(Kind::Wlan, false),
-                Change::Nm(Kind::Wlan, false)
-            ]
-        );
+        assert_eq!(on, [Change::Rfkill(Kind::Wlan, false), Change::Nm(Kind::Wlan, false)]);
         m.apply(&on);
         assert_eq!(m.now().mode(), Some(Mode::On));
         m.lift();
@@ -809,10 +707,8 @@ mod tests {
     fn airplane_off_under_a_wifi_hard_block_unblocks_it_for_when_the_switch_lifts() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        let mut m = machine(vec![
-            switch(Kind::Wlan, false, true),
-            switch(Kind::Bluetooth, false, false),
-        ]);
+        let mut m =
+            machine(vec![switch(Kind::Wlan, false, true), switch(Kind::Bluetooth, false, false)]);
         let on = turn(&m.now(), true, &path);
         m.apply(&on);
         let off = turn(&m.now(), false, &path);
@@ -848,19 +744,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
         let held = || {
-            machine(vec![
-                switch(Kind::Wlan, false, true),
-                switch(Kind::Bluetooth, false, false),
-            ])
+            machine(vec![switch(Kind::Wlan, false, true), switch(Kind::Bluetooth, false, false)])
         };
         let mut m = held();
         let now = m.now();
-        let r = zbus::block_on(settle(
-            &path,
-            ready(now),
-            asked(true),
-            without_wifi_rfkill(&mut m),
-        ));
+        let r = zbus::block_on(settle(&path, ready(now), asked(true), without_wifi_rfkill(&mut m)));
         assert_eq!(r, Err("Wi-Fi: No such file or directory".into()));
         assert!(m.user_wifi, "NetworkManager's switch stays on");
         assert_eq!(m.now().mode(), Some(Mode::Off), "Wi-Fi is still on");
@@ -874,20 +762,13 @@ mod tests {
         };
         zbus::block_on(settle(&path, ready(now), asked(true), all)).unwrap();
         let now = m.now();
-        let r = zbus::block_on(settle(
-            &path,
-            ready(now),
-            asked(false),
-            without_wifi_rfkill(&mut m),
-        ));
+        let r =
+            zbus::block_on(settle(&path, ready(now), asked(false), without_wifi_rfkill(&mut m)));
         assert!(r.is_err());
         assert!(!m.user_wifi, "NetworkManager's switch stays off");
         assert!(m.now().soft().bluetooth);
         brought_back(&path, m.now().soft());
-        let wifi = Radios {
-            wifi: true,
-            ..Radios::default()
-        };
+        let wifi = Radios { wifi: true, ..Radios::default() };
         assert_eq!(recall(&path), wifi, "Wi-Fi stays kept");
     }
 
@@ -898,32 +779,19 @@ mod tests {
         let now = m.now();
         assert!(!now.wifi_on());
         let on = radio(&now, Kind::Wlan, true);
-        assert_eq!(
-            on,
-            [
-                Change::Rfkill(Kind::Wlan, true),
-                Change::Nm(Kind::Wlan, true)
-            ]
-        );
+        assert_eq!(on, [Change::Rfkill(Kind::Wlan, true), Change::Nm(Kind::Wlan, true)]);
         m.apply(&on);
         m.lift();
         assert!(m.now().wifi, "Wi-Fi comes on once the switch lifts");
 
         let free = machine(vec![switch(Kind::Wlan, false, false)]).now();
         assert!(free.wifi_on());
-        assert_eq!(
-            radio(&free, Kind::Wlan, false),
-            [Change::Nm(Kind::Wlan, false)]
-        );
+        assert_eq!(radio(&free, Kind::Wlan, false), [Change::Nm(Kind::Wlan, false)]);
     }
 
     #[test]
     fn turning_on_switches_off_only_what_is_on() {
-        let now = Radios {
-            wifi: true,
-            wwan: false,
-            bluetooth: true,
-        };
+        let now = Radios { wifi: true, wwan: false, bluetooth: true };
         assert_eq!(
             changes(now, Radios::default(), true),
             [(Kind::Wlan, false), (Kind::Bluetooth, false)]
@@ -934,18 +802,13 @@ mod tests {
     fn under_a_hardware_kill_airplane_mode_takes_no_turn_and_keeps_the_kept_radios() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        let now = machine(vec![
-            switch(Kind::Wlan, false, true),
-            switch(Kind::Bluetooth, false, true),
-        ])
-        .now();
+        let now =
+            machine(vec![switch(Kind::Wlan, false, true), switch(Kind::Bluetooth, false, true)])
+                .now();
         assert_eq!(now.mode(), Some(Mode::Killed));
         assert!(Mode::Killed.on());
         assert_eq!(Mode::Killed.flipped(), None);
-        let wifi = Radios {
-            wifi: true,
-            ..Radios::default()
-        };
+        let wifi = Radios { wifi: true, ..Radios::default() };
         store(&path, wifi);
         assert_eq!(turn(&now, false, &path), []);
         assert_eq!(turn(&now, true, &path), []);
@@ -954,18 +817,9 @@ mod tests {
 
     #[test]
     fn turning_off_switches_on_only_what_was_kept() {
-        let kept = Radios {
-            wifi: true,
-            ..Radios::default()
-        };
-        assert_eq!(
-            changes(Radios::default(), kept, false),
-            [(Kind::Wlan, true)]
-        );
-        let bluetooth_by_hand = Radios {
-            bluetooth: true,
-            ..Radios::default()
-        };
+        let kept = Radios { wifi: true, ..Radios::default() };
+        assert_eq!(changes(Radios::default(), kept, false), [(Kind::Wlan, true)]);
+        let bluetooth_by_hand = Radios { bluetooth: true, ..Radios::default() };
         assert_eq!(
             changes(bluetooth_by_hand, kept, false),
             [(Kind::Wlan, true)],
@@ -977,16 +831,9 @@ mod tests {
     fn a_second_turn_on_keeps_what_the_first_kept() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        let wifi_and_bt = Radios {
-            wifi: true,
-            wwan: false,
-            bluetooth: true,
-        };
+        let wifi_and_bt = Radios { wifi: true, wwan: false, bluetooth: true };
         keep(&path, wifi_and_bt);
-        let bt_by_hand = Radios {
-            bluetooth: true,
-            ..Radios::default()
-        };
+        let bt_by_hand = Radios { bluetooth: true, ..Radios::default() };
         keep(&path, bt_by_hand);
         assert_eq!(recall(&path), wifi_and_bt);
         let fresh = dir.path().join("fresh/airplane-mode");
@@ -998,24 +845,14 @@ mod tests {
     fn a_kept_radio_brought_back_by_hand_is_not_turned_on_by_a_later_turn_off() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        let wifi = Radios {
-            wifi: true,
-            ..Radios::default()
-        };
-        let bt = Radios {
-            bluetooth: true,
-            ..Radios::default()
-        };
+        let wifi = Radios { wifi: true, ..Radios::default() };
+        let bt = Radios { bluetooth: true, ..Radios::default() };
         keep(&path, wifi.with(bt));
         brought_back(&path, wifi);
         brought_back(&path, wifi.with(bt));
         assert!(!path.exists(), "every kept radio came back by hand");
         keep(&path, wifi);
-        assert_eq!(
-            recall(&path),
-            wifi,
-            "Bluetooth, turned off since, stays off"
-        );
+        assert_eq!(recall(&path), wifi, "Bluetooth, turned off since, stays off");
 
         keep(&path, wifi.with(bt));
         brought_back(&path, bt);
@@ -1041,11 +878,7 @@ mod tests {
         }
     }
 
-    const WIFI: Radios = Radios {
-        wifi: true,
-        wwan: false,
-        bluetooth: false,
-    };
+    const WIFI: Radios = Radios { wifi: true, wwan: false, bluetooth: false };
 
     #[test]
     fn the_kept_radios_come_back_once_then_every_radio() {
@@ -1057,11 +890,7 @@ mod tests {
             Change::Nm(Kind::Wwan, false),
             Change::Rfkill(Kind::Bluetooth, false),
         ]);
-        let kept_radios = Radios {
-            wifi: true,
-            wwan: false,
-            bluetooth: true,
-        };
+        let kept_radios = Radios { wifi: true, wwan: false, bluetooth: true };
         store(&path, kept_radios);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "wifi\nbluetooth\n");
         let off = settle(&path, ready(m.borrow().now()), asked(false), applied(&m));
@@ -1079,10 +908,7 @@ mod tests {
         let mut seen = Vec::new();
         let exec = |c| {
             m.apply(&[c]);
-            seen.push(futures_lite::future::block_on(observe(
-                &path,
-                ready(m.now()),
-            )));
+            seen.push(futures_lite::future::block_on(observe(&path, ready(m.now()))));
             ready(Ok(()))
         };
         let on = settle(&path, ready(three_radios().now()), asked(true), exec);
@@ -1101,10 +927,7 @@ mod tests {
         assert_eq!(zbus::block_on(wait).err().as_deref(), Some(BUSY));
         drop(held);
         let free = Lock::take(&path, Duration::from_millis(60));
-        assert!(
-            matches!(zbus::block_on(free), Ok(Some(_))),
-            "taken once let go"
-        );
+        assert!(matches!(zbus::block_on(free), Ok(Some(_))), "taken once let go");
     }
 
     #[test]
@@ -1131,27 +954,13 @@ mod tests {
             };
             let off = std::pin::pin!(settle(&path, ready(m.borrow().now()), asked(false), exec));
             let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-            assert!(
-                Future::poll(off, &mut cx).is_pending(),
-                "the modem's turn never ends"
-            );
+            assert!(Future::poll(off, &mut cx).is_pending(), "the modem's turn never ends");
         }
-        assert_eq!(
-            kept(&path),
-            Some(Radios::ALL),
-            "the dropped turn forgets none"
-        );
-        assert!(
-            Lock::try_take(&path).is_some(),
-            "dropping the turn frees the lock"
-        );
+        assert_eq!(kept(&path), Some(Radios::ALL), "the dropped turn forgets none");
+        assert!(Lock::try_take(&path).is_some(), "dropping the turn frees the lock");
         let mode = zbus::block_on(observe(&path, ready(m.borrow().now())));
         assert_eq!(mode, Some(Mode::Off));
-        assert_eq!(
-            kept(&path),
-            Some(Radios::ALL.without(WIFI)),
-            "Wi-Fi came back"
-        );
+        assert_eq!(kept(&path), Some(Radios::ALL.without(WIFI)), "Wi-Fi came back");
     }
 
     #[test]
@@ -1174,35 +983,21 @@ mod tests {
             settle(path, async move { m.borrow().now() }, asked(false), exec)
         };
         let both = zbus::block_on(futures_lite::future::zip(turn_off(), turn_off()));
-        assert_eq!(
-            both,
-            (Ok(Some(false)), Ok(None)),
-            "the second finds Wi-Fi on"
-        );
-        assert_eq!(
-            m.borrow().now().soft(),
-            WIFI,
-            "the modem and Bluetooth stay off"
-        );
+        assert_eq!(both, (Ok(Some(false)), Ok(None)), "the second finds Wi-Fi on");
+        assert_eq!(m.borrow().now().soft(), WIFI, "the modem and Bluetooth stay off");
     }
 
     #[test]
     fn the_kept_radios_are_replaced_whole() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        let bt = Radios {
-            bluetooth: true,
-            ..Radios::default()
-        };
+        let bt = Radios { bluetooth: true, ..Radios::default() };
         store(&path, WIFI.with(bt));
         let mut before = File::open(&path).unwrap();
         store(&path, WIFI);
         let mut old = String::new();
         std::io::Read::read_to_string(&mut before, &mut old).unwrap();
-        assert_eq!(
-            old, "wifi\nbluetooth\n",
-            "a reader holding the old list reads it whole"
-        );
+        assert_eq!(old, "wifi\nbluetooth\n", "a reader holding the old list reads it whole");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "wifi\n");
         assert!(!path.with_extension("new").exists());
 
@@ -1217,17 +1012,9 @@ mod tests {
         assert_eq!(mode(false, false, Some(0), vec![wlan]), None);
         let bt = switch(Kind::Bluetooth, false, false);
         assert_eq!(mode(false, false, Some(0), vec![wlan, bt]), Some(Mode::Off));
-        let now = Now {
-            wifi: false,
-            wwan: false,
-            radio_flags: Some(0),
-            switches: vec![wlan, bt],
-        };
+        let now = Now { wifi: false, wwan: false, radio_flags: Some(0), switches: vec![wlan, bt] };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise/airplane-mode");
-        assert_eq!(
-            turn(&now, true, &path),
-            [Change::Rfkill(Kind::Bluetooth, false)]
-        );
+        assert_eq!(turn(&now, true, &path), [Change::Rfkill(Kind::Bluetooth, false)]);
     }
 }

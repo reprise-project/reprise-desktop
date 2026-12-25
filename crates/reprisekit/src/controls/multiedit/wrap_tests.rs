@@ -8,12 +8,7 @@ fn font() -> TextRenderer {
 }
 
 fn wrapping() -> Metrics {
-    Metrics {
-        wrap: true,
-        bars_always: false,
-        flat: true,
-        ..Default::default()
-    }
+    Metrics { wrap: true, bars_always: false, flat: true, ..Default::default() }
 }
 
 fn p(line: usize, col: usize) -> Pos {
@@ -33,10 +28,7 @@ const DOWN: MultiKey = MultiKey::Down { select: false };
 const UP: MultiKey = MultiKey::Up { select: false };
 const HOME: MultiKey = MultiKey::Edit(EditKey::Home { select: false });
 const END: MultiKey = MultiKey::Edit(EditKey::End { select: false });
-const RIGHT: MultiKey = MultiKey::Edit(EditKey::Right {
-    select: false,
-    word: false,
-});
+const RIGHT: MultiKey = MultiKey::Edit(EditKey::Right { select: false, word: false });
 
 #[test]
 fn a_row_breaks_before_the_word_that_crosses_the_edge() {
@@ -51,11 +43,7 @@ fn a_row_breaks_before_the_word_that_crosses_the_edge() {
 #[test]
 fn bold_text_breaks_where_its_bold_words_cross_the_edge() {
     let text = font();
-    let m = Metrics {
-        font_px: 20,
-        bold: true,
-        ..wrapping()
-    };
+    let m = Metrics { font_px: 20, bold: true, ..wrapping() };
     let regular = text.measure("xx xx", false, m.font_px);
     let bold = text.measure("xx xx", true, m.font_px);
     assert!(regular < bold, "bold is wider: {regular} < {bold}");
@@ -103,15 +91,7 @@ fn a_narrower_box_rewraps_and_an_edit_rewraps_its_line() {
     t.paste(" yy yy");
     let lay = layout(&text, &m, &t, box_for(&text, &m, "xx xx", 200), 1);
     assert_eq!(lay.total, 4);
-    assert_eq!(
-        t.row(&text, &m, lay.wrap, 3),
-        Row {
-            line: 1,
-            start: 6,
-            end: 8,
-            last: true
-        }
-    );
+    assert_eq!(t.row(&text, &m, lay.wrap, 3), Row { line: 1, start: 6, end: 8, last: true });
 }
 
 #[test]
@@ -141,20 +121,12 @@ fn up_down_home_and_end_go_by_rows() {
     press(&mut t, &text, &m, UP);
     assert_eq!(t.caret(), p(0, 1), "the goal x comes back");
     press(&mut t, &text, &m, END);
-    assert_eq!(
-        t.caret(),
-        p(0, 5),
-        "a soft row ends before its hanging space"
-    );
+    assert_eq!(t.caret(), p(0, 5), "a soft row ends before its hanging space");
     t.place(p(0, 8), false);
     press(&mut t, &text, &m, HOME);
     assert_eq!(t.caret(), p(0, 6));
     press(&mut t, &text, &m, END);
-    assert_eq!(
-        t.caret(),
-        p(0, 11),
-        "the line's last row ends at the line's end"
-    );
+    assert_eq!(t.caret(), p(0, 11), "the line's last row ends at the line's end");
     press(&mut t, &text, &m, MultiKey::Down { select: true });
     assert_eq!(t.selected_text(), "\nxx");
 }
@@ -176,15 +148,7 @@ fn page_down_steps_rows() {
     let (text, m) = (font(), wrapping());
     let mut t = MultiEdit::new("xx xx xx xx xx xx xx xx");
     layout(&text, &m, &t, box_for(&text, &m, "xx", 200), 1);
-    press(
-        &mut t,
-        &text,
-        &m,
-        MultiKey::PageDown {
-            select: false,
-            rows: 3,
-        },
-    );
+    press(&mut t, &text, &m, MultiKey::PageDown { select: false, rows: 3 });
     assert_eq!(t.caret(), p(0, 9));
 }
 
@@ -197,11 +161,7 @@ fn a_click_lands_on_the_row_under_it() {
     let row_y = |r: i32| 1 + r * m.line_h + m.line_h / 2;
     let at = |x, y| pos_at(&text, &m, &t, &lay, View::default(), x, y, 1);
     assert_eq!(at(x2, row_y(1)), p(0, 8));
-    assert_eq!(
-        at(lay.inner.right() - 1, row_y(0)),
-        p(0, 5),
-        "past a soft row's text"
-    );
+    assert_eq!(at(lay.inner.right() - 1, row_y(0)), p(0, 5), "past a soft row's text");
     assert_eq!(at(1, row_y(2)), p(1, 0));
     assert_eq!(at(1, row_y(9)), p(1, 0), "below the text is its last row");
 }
@@ -213,10 +173,7 @@ fn the_view_follows_the_caret_by_rows_and_never_scrolls_sideways() {
     let mut r = box_for(&text, &m, "xx", m.line_h * 3);
     r.width += m.bar;
     let lay = layout(&text, &m, &t, r, 1);
-    assert_eq!(
-        (lay.rows, lay.wrap),
-        (3, Some(text.measure("xx", false, m.font_px)))
-    );
+    assert_eq!((lay.rows, lay.wrap), (3, Some(text.measure("xx", false, m.font_px))));
     let mut v = View::default();
     t.place(t.end(), false);
     v.follow(&text, &m, &t, &lay, 1);
@@ -240,28 +197,8 @@ fn soft_rows_draw_as_hard_lines_broken_at_the_same_bytes() {
     let mut a = Canvas::new(r.width as u32, r.height as u32);
     let mut b = Canvas::new(r.width as u32, r.height as u32);
     let v = View::default();
-    draw(
-        &mut a,
-        &text,
-        &paint,
-        &m,
-        &soft,
-        v,
-        &lay,
-        Caret::Unfocused,
-        None,
-    );
-    draw(
-        &mut b,
-        &text,
-        &paint,
-        &unwrapped,
-        &hard,
-        v,
-        &hard_lay,
-        Caret::Unfocused,
-        None,
-    );
+    draw(&mut a, &text, &paint, &m, &soft, v, &lay, Caret::Unfocused, None);
+    draw(&mut b, &text, &paint, &unwrapped, &hard, v, &hard_lay, Caret::Unfocused, None);
     assert_eq!(lay.total, 2);
     for y in 0..1 + 2 * m.line_h {
         for x in 0..r.width {
@@ -286,22 +223,15 @@ fn a_selection_across_a_soft_break_lights_both_rows() {
     let lit = theme.colors.hilight.argb();
     let x = |s: &str| 1 + text.measure(s, false, m.font_px);
     let mid = |row: i32| 1 + row * m.line_h + m.line_h / 2;
-    let lit_in = |row: i32| -> Vec<i32> {
-        (0..r.width)
-            .filter(|&px| c.get(px, mid(row)) == lit)
-            .collect()
-    };
+    let lit_in =
+        |row: i32| -> Vec<i32> { (0..r.width).filter(|&px| c.get(px, mid(row)) == lit).collect() };
     let row0 = lit_in(0);
     assert_eq!(
         row0.first(),
         Some(&(x("xx x") - 1)),
         "from a pixel before the anchor's x, which inks its pen's column"
     );
-    assert_eq!(
-        row0.last(),
-        Some(&(x("xx xx ").min(r.width - 1) - 1)),
-        "through the hanging space"
-    );
+    assert_eq!(row0.last(), Some(&(x("xx xx ").min(r.width - 1) - 1)), "through the hanging space");
     let row1 = lit_in(1);
     assert_eq!(row1.first(), Some(&0), "from the inset left of the row");
     assert_eq!(row1.last(), Some(&(x("x") - 1)), "no line break is lit");
@@ -428,30 +358,16 @@ fn the_kept_rows_are_the_breaks_of_each_line_and_a_second_read_wraps_nothing() {
         let starts = [0].into_iter().chain(b.iter().copied());
         for (k, (start, end)) in starts.zip(ends).enumerate() {
             let last = k == b.len();
-            want.push(Row {
-                line,
-                start,
-                end,
-                last,
-            });
+            want.push(Row { line, start, end, last });
         }
     }
     take_wrapped();
-    let got: Vec<Row> = (0..want.len())
-        .map(|i| t.row(&text, &m, Some(w), i))
-        .collect();
+    let got: Vec<Row> = (0..want.len()).map(|i| t.row(&text, &m, Some(w), i)).collect();
     assert_eq!(got, want);
     assert_eq!(take_wrapped(), lines.iter().map(|l| l.len()).sum::<usize>());
     for (i, r) in want.iter().enumerate() {
-        let at = Pos {
-            line: r.line,
-            col: r.start,
-        };
-        assert_eq!(
-            t.row_of(&text, &m, Some(w), at),
-            i,
-            "row {i} starts at {at:?}"
-        );
+        let at = Pos { line: r.line, col: r.start };
+        assert_eq!(t.row_of(&text, &m, Some(w), at), i, "row {i} starts at {at:?}");
     }
     assert_eq!(take_wrapped(), 0, "the rows are kept");
     let other = font();

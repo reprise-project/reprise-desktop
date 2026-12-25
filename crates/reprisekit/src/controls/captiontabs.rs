@@ -39,22 +39,13 @@ pub struct CaptionTabs<'a> {
 impl CaptionTabs<'_> {
     /// The tab after the selected one, or before it, wrapping round. The ghost is never a step.
     pub fn step(&self, backwards: bool) -> usize {
-        let real: Vec<usize> = (0..self.tabs.len())
-            .filter(|&i| !self.is_ghost(i))
-            .collect();
+        let real: Vec<usize> = (0..self.tabs.len()).filter(|&i| !self.is_ghost(i)).collect();
         let n = real.len();
         if n == 0 {
             return 0;
         }
-        let at = real
-            .iter()
-            .position(|&i| i >= self.selected)
-            .unwrap_or(n - 1);
-        real[if backwards {
-            (at + n - 1) % n
-        } else {
-            (at + 1) % n
-        }]
+        let at = real.iter().position(|&i| i >= self.selected).unwrap_or(n - 1);
+        real[if backwards { (at + n - 1) % n } else { (at + 1) % n }]
     }
 
     pub fn hover(&mut self, hit: Option<TabHit>) -> bool {
@@ -71,21 +62,14 @@ impl CaptionTabs<'_> {
         let e = self.tabs[i];
         let ghost = self.is_ghost(i);
         let on = |h: Option<TabHit>| h.is_some_and(|h| h.tab == i);
-        let body = if self.held
-            == Some(TabHit {
-                tab: i,
-                close: false,
-            }) {
+        let body = if self.held == Some(TabHit { tab: i, close: false }) {
             Interaction::Pressed
         } else if on(self.hot) {
             Interaction::Hot
         } else {
             Interaction::Idle
         };
-        let shut = TabHit {
-            tab: i,
-            close: true,
-        };
+        let shut = TabHit { tab: i, close: true };
         let close_ptr = match (self.held == Some(shut), self.hot == Some(shut)) {
             (true, true) => Interaction::Pressed,
             (_, true) => Interaction::Hot,
@@ -128,18 +112,12 @@ pub fn layout(theme: &Theme, geom: &FrameGeometry, n: usize) -> Layout {
     let count = n.max(1) as i32;
     let u = theme.text;
     let share = ((room - u.len(GRAB) * s) / count).clamp(u.len(TAB_MIN) * s, u.len(TAB_MAX) * s);
-    let w = if share * count > room {
-        room / count
-    } else {
-        share
-    };
+    let w = if share * count > room { room / count } else { share };
     let grow = theme.line_growth();
     let margin = ((cap.height - (crate::icon::ICON_SIZE + 6 + grow) * s) / 2).max(0);
     let (y, h) = (cap.y + margin, cap.height - 2 * margin);
     let (cw, ch) = caption_tab_close(&theme.paint(), &theme.metrics, grow);
-    let tabs: Vec<Rect> = (0..n as i32)
-        .map(|i| Rect::new(x0 + i * w, y, w, h))
-        .collect();
+    let tabs: Vec<Rect> = (0..n as i32).map(|i| Rect::new(x0 + i * w, y, w, h)).collect();
     let closes = tabs
         .iter()
         .map(|t| {
@@ -182,16 +160,7 @@ pub fn draw(
     for (i, &r) in l.tabs.iter().enumerate() {
         let tab = tabs.tab(i, l.closes[i]);
         c.with_clip(r, |c| {
-            draw_caption_tab(
-                c,
-                text,
-                caption_text,
-                &p,
-                r,
-                &tab,
-                window_active,
-                theme.fonts.size_px,
-            )
+            draw_caption_tab(c, text, caption_text, &p, r, &tab, window_active, theme.fonts.size_px)
         });
     }
 }
@@ -203,14 +172,8 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> Vec<NodeId> {
-    let all = l.tabs.iter().fold(None, |u: Option<Rect>, r| {
-        Some(u.map_or(*r, |u| u.union(r)))
-    });
-    let list = tree.push(
-        parent,
-        key,
-        access::node(Role::TabList, all.unwrap_or_default()),
-    );
+    let all = l.tabs.iter().fold(None, |u: Option<Rect>, r| Some(u.map_or(*r, |u| u.union(r))));
+    let list = tree.push(parent, key, access::node(Role::TabList, all.unwrap_or_default()));
     tabs.tabs
         .iter()
         .zip(&l.tabs)
@@ -245,10 +208,7 @@ mod tests {
         CaptionTabs {
             tabs: ["Alpha", "Beta", "Gamma", "Delta"][..n]
                 .iter()
-                .map(|t| TabEntry {
-                    title: t,
-                    icon: None,
-                })
+                .map(|t| TabEntry { title: t, icon: None })
                 .collect(),
             selected,
             ..Default::default()
@@ -294,14 +254,8 @@ mod tests {
         let (blank, knob) = (Canvas::new(16, 16), dark_knob());
         let strip = |icon| CaptionTabs {
             tabs: vec![
-                TabEntry {
-                    title: "",
-                    icon: Some(icon),
-                },
-                TabEntry {
-                    title: "",
-                    icon: None,
-                },
+                TabEntry { title: "", icon: Some(icon) },
+                TabEntry { title: "", icon: None },
             ],
             selected: 1,
             ..Default::default()
@@ -330,22 +284,13 @@ mod tests {
                 let (t, b) = (l.tabs[0], l.closes[0].expect("a close box"));
                 let at = format!("{i:?} {pct}%");
                 assert_eq!(t.height, (22 + grow).min(g.caption.height), "{at}: tab");
-                assert!(
-                    t.y >= g.caption.y && t.bottom() <= g.caption.bottom(),
-                    "{at}"
-                );
+                assert!(t.y >= g.caption.y && t.bottom() <= g.caption.bottom(), "{at}");
                 assert_eq!(t.width, theme.text.len(TAB_MAX), "{at}: widest tab");
                 if i != Interface::Classic {
                     assert_eq!((b.width, b.height), (14 + grow, 14 + grow), "{at}: close");
                 }
-                assert!(
-                    b.y >= t.y && b.bottom() <= t.bottom(),
-                    "{at}: close in the tab"
-                );
-                assert!(
-                    (b.y - t.y) - (t.bottom() - b.bottom()) <= 1,
-                    "{at}: centred"
-                );
+                assert!(b.y >= t.y && b.bottom() <= t.bottom(), "{at}: close in the tab");
+                assert!((b.y - t.y) - (t.bottom() - b.bottom()) <= 1, "{at}: centred");
             }
         }
     }
@@ -356,18 +301,12 @@ mod tests {
         for tab in &mut t.tabs {
             tab.title = "";
         }
-        t.hot = Some(TabHit {
-            tab: 1,
-            close: true,
-        });
+        t.hot = Some(TabHit { tab: 1, close: true });
         let mut got = Vec::new();
         for i in [Interface::Blue, Interface::Glass] {
             for pct in [150, 200] {
                 for s in [1, 2] {
-                    let theme = Theme {
-                        scale: s,
-                        ..theme_for(i).with_text_size(pct)
-                    };
+                    let theme = Theme { scale: s, ..theme_for(i).with_text_size(pct) };
                     let (c, l) = draw_over(&theme, 700, &t, true);
                     let b = l.closes[1].expect("a close box");
                     let (bare, _) = draw_over(&theme, 700, &t, false);
@@ -392,18 +331,12 @@ mod tests {
         let l = layout(&theme, &g, 2);
         let x0 = g.caption.x + 2;
         assert_eq!(l.tabs[0].x, x0, "2 px into the caption");
-        assert_eq!(
-            l.tabs[0].width, TAB_MAX,
-            "two tabs on a wide caption: the widest"
-        );
+        assert_eq!(l.tabs[0].width, TAB_MAX, "two tabs on a wide caption: the widest");
         assert_eq!(l.tabs[1].x, x0 + TAB_MAX);
         let l = layout(&theme, &g, 4);
         let room = g.title_end() - 2 - x0;
         assert_eq!(l.tabs[0].width, (room - GRAB) / 4);
-        assert!(
-            l.tabs[3].right() <= g.title_end() - 2 - GRAB,
-            "the grab room stays free"
-        );
+        assert!(l.tabs[3].right() <= g.title_end() - 2 - GRAB, "the grab room stays free");
         assert_eq!((l.tabs[0].y, l.tabs[0].height), (g.caption.y, 18));
     }
 
@@ -460,11 +393,7 @@ mod tests {
         let on = |tab, close| Some(TabHit { tab, close });
         assert_eq!(hit(&l, t.x + 5, t.y + 5), on(1, false));
         assert_eq!(hit(&l, b.x + 1, b.y + 1), on(1, true));
-        assert_eq!(
-            hit(&l, l.tabs[2].right() + 1, t.y + 5),
-            None,
-            "the grab room"
-        );
+        assert_eq!(hit(&l, l.tabs[2].right() + 1, t.y + 5), None, "the grab room");
         assert_eq!(slot_at(&l, t.x + 1), 1);
         assert_eq!(slot_at(&l, 0), 0);
         assert_eq!(slot_at(&l, 10_000), 2);
@@ -482,10 +411,7 @@ mod tests {
         t.selected = 2;
         assert_eq!(t.step(true), 0, "the ghost between them is no step");
         assert_eq!(t.step(false), 0);
-        let lit = Some(TabHit {
-            tab: 0,
-            close: false,
-        });
+        let lit = Some(TabHit { tab: 0, close: false });
         assert!(t.hover(lit));
         assert!(!t.hover(lit));
     }
@@ -495,24 +421,15 @@ mod tests {
         let theme = Theme::default();
         let cs = &theme.colors;
         let mut t = tabs(4, 0);
-        t.hot = Some(TabHit {
-            tab: 1,
-            close: false,
-        });
+        t.hot = Some(TabHit { tab: 1, close: false });
         let (c, l) = draw_over(&theme, 700, &t, true);
         let (sel, hot, rest) = (l.tabs[0], l.tabs[1], l.tabs[2]);
         assert_eq!(c.get(sel.x, sel.y), cs.button_shadow.argb(), "sunken");
-        assert_eq!(
-            c.get(sel.right() - 1, sel.bottom() - 1),
-            cs.button_hilight.argb()
-        );
+        assert_eq!(c.get(sel.right() - 1, sel.bottom() - 1), cs.button_hilight.argb());
         assert_eq!(c.get(hot.x, hot.y + 3), cs.button_hilight.argb(), "raised");
         assert_eq!(c.get(hot.right() - 1, hot.y + 3), cs.button_shadow.argb());
         assert_eq!(c.get(rest.right() - 2, rest.y + 1), cs.button_shadow.argb());
-        assert_eq!(
-            c.get(rest.right() - 1, rest.y + 1),
-            cs.button_hilight.argb()
-        );
+        assert_eq!(c.get(rest.right() - 1, rest.y + 1), cs.button_hilight.argb());
         assert_ne!(c.get(rest.right() - 2, rest.y), cs.button_shadow.argb());
         let b = l.closes[1].unwrap();
         assert_eq!(c.get(b.x + 2, b.y + 2), cs.button_face.argb());
@@ -541,10 +458,7 @@ mod tests {
         let (g, last) = (l.tabs[1], l.tabs[2]);
         assert_eq!(c.get(g.x, g.y), ink, "a ghost between two tabs rings there");
         assert_ne!(c.get(last.x, last.y), ink, "the tab after it is a real one");
-        let two = Theme {
-            scale: 2,
-            ..Theme::default()
-        };
+        let two = Theme { scale: 2, ..Theme::default() };
         let (c, l) = draw_over(&two, 600, &tabs(2, 0), true);
         let sel = l.tabs[0];
         let shadow = theme.colors.button_shadow.argb();
@@ -559,10 +473,7 @@ mod tests {
         let theme = theme_for(Interface::Blue);
         let look = theme.look.style().unwrap().caption_tabs.unwrap();
         let mut t = tabs(3, 0);
-        t.hot = Some(TabHit {
-            tab: 1,
-            close: true,
-        });
+        t.hot = Some(TabHit { tab: 1, close: true });
         let (bare, l) = draw_over(&theme, 700, &t, false);
         let (c, _) = draw_over(&theme, 700, &t, true);
         let white = Color::rgb(0xFF, 0xFF, 0xFF);
@@ -572,11 +483,7 @@ mod tests {
         let (x, y) = (sel.x + 6, sel.y);
         let washed = over(bare.get(x, y), white, look.selected.1);
         assert_eq!(c.get(x, y), over(washed, white, look.outline.1));
-        assert_eq!(
-            c.get(sel.x, sel.y),
-            bare.get(sel.x, sel.y),
-            "the corner is cut"
-        );
+        assert_eq!(c.get(sel.x, sel.y), bare.get(sel.x, sel.y), "the corner is cut");
         let b = l.closes[1].unwrap();
         let (x, y) = (b.x + 1, b.y + 1);
         let lit = over(bare.get(x, y), white, look.hot.1);
@@ -597,10 +504,7 @@ mod tests {
         let (c, _) = draw_over(&theme, 700, &t, true);
         let (rest, sel) = (l.tabs[0], l.tabs[1]);
         let (x, y) = (rest.x + 1, rest.y + rest.height / 2);
-        assert!(
-            bare.get(x, y) >> 24 < 0xFF,
-            "the glass is see-through there"
-        );
+        assert!(bare.get(x, y) >> 24 < 0xFF, "the glass is see-through there");
         assert_eq!(c.get(x, y), over(bare.get(x, y), white, look.rest.1));
         let (x, y) = (sel.x + 1, sel.y + sel.height / 2);
         assert_eq!(c.get(x, y), over(bare.get(x, y), white, look.selected.1));
@@ -608,17 +512,10 @@ mod tests {
             Interface::Glass,
             crate::blue::Variant::Blue,
             false,
-            &crate::glass::Settings {
-                mode: crate::glass::Mode::Dark,
-                ..Default::default()
-            },
+            &crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() },
         );
         let look = dark.look.style().unwrap().caption_tabs.unwrap();
-        assert_eq!(
-            look.rest.0,
-            Color::rgb(0, 0, 0),
-            "light titles: black washes"
-        );
+        assert_eq!(look.rest.0, Color::rgb(0, 0, 0), "light titles: black washes");
     }
 
     #[test]
@@ -635,11 +532,7 @@ mod tests {
         assert_eq!(node(0).label(), Some("Alpha"));
         assert_eq!(node(1).is_selected(), Some(true));
         assert_eq!(node(0).is_selected(), Some(false));
-        assert_eq!(
-            node(2).is_selected(),
-            Some(false),
-            "the ghost is never selected"
-        );
+        assert_eq!(node(2).is_selected(), Some(false), "the ghost is never selected");
     }
 
     #[test]
@@ -649,13 +542,7 @@ mod tests {
         let mut t = tabs(1, 0);
         t.tabs[0].title = "R&D notes";
         let mut tree = Tree::window("w", (600, 60));
-        let ids = access(
-            &t,
-            &layout(&theme, &g, 1),
-            &mut tree,
-            crate::access::ROOT,
-            "tabs",
-        );
+        let ids = access(&t, &layout(&theme, &g, 1), &mut tree, crate::access::ROOT, "tabs");
         assert_eq!(tree.get(ids[0]).unwrap().label(), Some("R&D notes"));
     }
 
@@ -680,10 +567,7 @@ mod tests {
         assert_eq!((b.x0, b.y0), (f64::from(r.x), f64::from(r.y)));
         assert_eq!(
             hit(&l, r.x + r.width / 2, r.y + r.height / 2),
-            Some(TabHit {
-                tab: 1,
-                close: true
-            })
+            Some(TabHit { tab: 1, close: true })
         );
         assert!(close(2).is_none(), "the ghost has none");
     }

@@ -269,11 +269,7 @@ pub struct GlobalHit {
 /// Releases mostly pass through so a client never sees a key stuck down; the lock and the switcher
 /// take those too. `globals` match after `binds`, in the same place.
 pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBind]) -> Routed {
-    let plain = |r| Routed {
-        route: r,
-        arm_super: None,
-        fire_super: false,
-    };
+    let plain = |r| Routed { route: r, arm_super: None, fire_super: false };
     // The login screen runs no machine keys, so the power key goes to it like any other.
     if modes.greeter {
         return plain(match vt_switch(modes, k) {
@@ -307,10 +303,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     {
         let bound = |mods| (k.lower.iter()).any(|&l| binds.iter().any(|b| b.on_key(mods, l)));
         if k.mods != 0 && !bound(k.mods) && bound(0) {
-            let bare = KeyPress {
-                mods: 0,
-                ..k.clone()
-            };
+            let bare = KeyPress { mods: 0, ..k.clone() };
             return route(modes, &bare, binds, globals);
         }
         if !bound(k.mods) {
@@ -348,19 +341,12 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     let typed = |b: &Keybind| !b.is_chord() && k.lower.iter().any(|&l| b.on_key(k.mods, l));
     let global = |g: &GlobalBind| g.mods == k.mods && k.lower.contains(&g.keysym);
     if k.place.is_some() && globals.iter().any(global) && !binds.iter().any(typed) {
-        let typed = KeyPress {
-            place: None,
-            ..k.clone()
-        };
+        let typed = KeyPress { place: None, ..k.clone() };
         return route(modes, &typed, binds, globals);
     }
     // No one's, the press that ends the saver too; a release goes where its press went.
     if modes.saver_preview && k.pressed {
-        return Routed {
-            route: KeyRoute::Swallow,
-            arm_super: Some(false),
-            fire_super: false,
-        };
+        return Routed { route: KeyRoute::Swallow, arm_super: Some(false), fire_super: false };
     }
     if modes.region_open && k.pressed {
         return plain(match k.latin.or(k.syms.first().copied()) {
@@ -384,15 +370,9 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
                 r => r,
             }
         } else {
-            let actions: Vec<Action> = bound(k, binds)
-                .into_iter()
-                .filter(runs_during_drag)
-                .collect();
-            if actions.is_empty() {
-                KeyRoute::Swallow
-            } else {
-                KeyRoute::Binds(actions)
-            }
+            let actions: Vec<Action> =
+                bound(k, binds).into_iter().filter(runs_during_drag).collect();
+            if actions.is_empty() { KeyRoute::Swallow } else { KeyRoute::Binds(actions) }
         };
         return Routed {
             route,
@@ -418,11 +398,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     }
     if modes.switcher_open {
         // The previously focused client must not see anything else.
-        return plain(if k.pressed {
-            switcher_key(k, binds)
-        } else {
-            KeyRoute::Swallow
-        });
+        return plain(if k.pressed { switcher_key(k, binds) } else { KeyRoute::Swallow });
     }
     // A client inhibiting shortcuts keeps the Super key, except during a drag, when it hears no
     // key.
@@ -434,11 +410,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     } else {
         (None, any_super && modes.super_tap_armed)
     };
-    let with = |r| Routed {
-        route: r,
-        arm_super,
-        fire_super,
-    };
+    let with = |r| Routed { route: r, arm_super, fire_super };
     let switch = || switch_bind(modes, k, binds);
     // No menu or popup uses the PrtSc key; a capture leaves them open for the picture (`keyboard`).
     if k.pressed && owns_presses(modes) && (k.has(KEY_Print) || k.has(KEY_Sys_Req)) {
@@ -457,11 +429,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         } else {
             KeyRoute::Security(k.latin.or(k.lower.first().copied()).unwrap_or(0))
         };
-        return Routed {
-            route,
-            arm_super: Some(false),
-            fire_super: false,
-        };
+        return Routed { route, arm_super: Some(false), fire_super: false };
     }
     if modes.menus_open && modes.start_renaming && k.pressed {
         return with(popup_press(modes, k, binds).unwrap_or(KeyRoute::StartRename));
@@ -472,11 +440,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
     // Each popup owns every press while open but its own bind, which toggles it shut, and those
     // `popup_press` lets past.
     let own = |action: Action| {
-        k.keys().any(|key| {
-            binds
-                .iter()
-                .any(|b| b.on_key(k.mods, key) && b.action == action)
-        })
+        k.keys().any(|key| binds.iter().any(|b| b.on_key(k.mods, key) && b.action == action))
     };
     // What runs past a surface that keeps only the presses it has a use for: the binds'
     // `actions`, else the global shortcuts on `k`.
@@ -504,9 +468,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
             KeyRoute::Binds(snaps)
         } else if !modes.snap_assist_open
             && !snaps.is_empty()
-            && snaps
-                .iter()
-                .all(|a| matches!(a, Action::Desktop(_) | Action::CarryToDesktop(_)))
+            && snaps.iter().all(|a| matches!(a, Action::Desktop(_) | Action::CarryToDesktop(_)))
         {
             // The overview shows the desktop the bind leads to (`State::overview_step`).
             KeyRoute::Binds(snaps)
@@ -629,10 +591,7 @@ pub fn route(modes: &Modes, k: &KeyPress, binds: &[Keybind], globals: &[GlobalBi
         if modes.has_icons
             && let Some(dir) = k.syms.iter().find_map(|&s| icon_move_for(s))
         {
-            let mods = Mods {
-                ctrl: k.mods & MOD_CTRL != 0,
-                shift: k.mods & MOD_SHIFT != 0,
-            };
+            let mods = Mods { ctrl: k.mods & MOD_CTRL != 0, shift: k.mods & MOD_SHIFT != 0 };
             return with(KeyRoute::IconMove(dir, mods));
         }
         for key in k.keys() {
@@ -771,11 +730,7 @@ fn menu_press(modes: &Modes, k: &KeyPress, binds: &[Keybind]) -> KeyRoute {
 /// is no access key, and Delete under Ctrl or Alt deletes no row.
 #[expect(non_upper_case_globals)] // xkb keysym names in patterns
 fn menu_keys(modes: &Modes, k: &KeyPress) -> KeyRoute {
-    let held = if modes.dragging {
-        MOD_LOGO
-    } else {
-        MOD_LOGO | MOD_CTRL
-    };
+    let held = if modes.dragging { MOD_LOGO } else { MOD_LOGO | MOD_CTRL };
     match menu_key(k) {
         KeyRoute::Menu(sym)
             if k.mods & held != 0 && key_char(sym).is_some_and(char::is_alphanumeric) =>
@@ -834,12 +789,8 @@ fn lock_menu_key(k: &KeyPress) -> KeyRoute {
 
 /// Where a plain letter would go: an edit field shows the keyboard only while this is its route.
 pub fn letter_route(modes: &Modes) -> KeyRoute {
-    let a = KeyPress {
-        syms: vec![KEY_a],
-        lower: vec![KEY_a],
-        pressed: true,
-        ..KeyPress::default()
-    };
+    let a =
+        KeyPress { syms: vec![KEY_a], lower: vec![KEY_a], pressed: true, ..KeyPress::default() };
     route(modes, &a, &[], &[]).route
 }
 
@@ -995,9 +946,8 @@ pub(crate) fn desktop_close(mut actions: Vec<Action>, modes: &Modes) -> Vec<Acti
 
 fn bound(k: &KeyPress, binds: &[Keybind]) -> Vec<Action> {
     let on = |mods: u32, sym: u32| binds.iter().find(|b| !b.is_chord() && b.on_key(mods, sym));
-    let found: Vec<Action> = (k.lower.iter())
-        .filter_map(|&lower| on(k.mods, lower).map(|b| b.action.clone()))
-        .collect();
+    let found: Vec<Action> =
+        (k.lower.iter()).filter_map(|&lower| on(k.mods, lower).map(|b| b.action.clone())).collect();
     if !found.is_empty() {
         return found;
     }
@@ -1025,10 +975,7 @@ fn bound_global(k: &KeyPress, globals: &[GlobalBind]) -> Vec<GlobalHit> {
     let on = |syms: &[u32]| -> Vec<GlobalHit> {
         (globals.iter())
             .filter(|g| g.mods == k.mods && syms.contains(&g.keysym))
-            .map(|g| GlobalHit {
-                app: g.app.clone(),
-                id: g.id.clone(),
-            })
+            .map(|g| GlobalHit { app: g.app.clone(), id: g.id.clone() })
             .collect()
     };
     let hits = on(&k.lower);
@@ -1078,11 +1025,8 @@ impl ChordState {
         if !k.pressed {
             let before = self.held.len();
             self.held.retain(|h| h.0 != keycode);
-            let fired = if self.held.len() < before && !self.spoiled {
-                self.armed.take()
-            } else {
-                None
-            };
+            let fired =
+                if self.held.len() < before && !self.spoiled { self.armed.take() } else { None };
             if self.held.is_empty() {
                 self.spoiled = false;
                 self.armed = None;
@@ -1149,10 +1093,7 @@ pub fn chord_allowed(modes: &Modes, a: &Action) -> bool {
 
 /// `XF86Switch_VT_n`, when the seat can switch.
 fn vt_switch(modes: &Modes, k: &KeyPress) -> Option<u32> {
-    let sym = k
-        .syms
-        .iter()
-        .find(|s| (KEY_XF86Switch_VT_1..=KEY_XF86Switch_VT_12).contains(s))?;
+    let sym = k.syms.iter().find(|s| (KEY_XF86Switch_VT_1..=KEY_XF86Switch_VT_12).contains(s))?;
     (k.pressed && modes.can_switch_vt).then(|| sym - KEY_XF86Switch_VT_1 + 1)
 }
 

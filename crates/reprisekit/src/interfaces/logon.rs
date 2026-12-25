@@ -73,10 +73,9 @@ pub(crate) fn draw_contrast_buttons(
     let o = l.output;
     let p = Paint { s, ..theme.paint() };
     let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
-    for (part, label) in [
-        (Part::SwitchUser, strings::switch_user()),
-        (Part::MessageOk, strings::ok()),
-    ] {
+    for (part, label) in
+        [(Part::SwitchUser, strings::switch_user()), (Part::MessageOk, strings::ok())]
+    {
         let Some(r) = l.rect(part) else {
             continue;
         };
@@ -85,18 +84,7 @@ pub(crate) fn draw_contrast_buttons(
             continue;
         }
         let focus = m.focus == part;
-        draw_button(
-            c,
-            text,
-            &p,
-            at,
-            &label,
-            focus,
-            lit_of(m.lit, part),
-            true,
-            focus,
-            px,
-        );
+        draw_button(c, text, &p, at, &label, focus, lit_of(m.lit, part), true, focus, px);
     }
 }
 
@@ -157,9 +145,7 @@ pub fn logon_changed(
             return Some(rects);
         }
     }
-    m.motion
-        .as_ref()
-        .map_or_else(|| logon_region(m, l, was, was_l, theme), |_| None)
+    m.motion.as_ref().map_or_else(|| logon_region(m, l, was, was_l, theme), |_| None)
 }
 
 /// Where the two screens can differ, design px within the output; None when their backdrops do.
@@ -212,10 +198,7 @@ fn logon_touched(m: &Logon, l: &LogonLayout, theme: &Theme, t: Touched) -> Vec<R
     };
     let fields = [Part::Name, Part::Password].map(|p| l.rect(p).filter(|_| t.fields));
     (fields.into_iter())
-        .chain([
-            notes.said.filter(|_| t.said),
-            notes.badge.filter(|_| t.badge),
-        ])
+        .chain([notes.said.filter(|_| t.said), notes.badge.filter(|_| t.badge)])
         .flatten()
         .collect()
 }
@@ -291,10 +274,7 @@ pub fn spin_elapsed(step: u32) -> std::time::Duration {
 pub fn spin_step(busy_for: std::time::Duration) -> (u32, std::time::Duration) {
     let step_ms = u64::from(glass::logon::SPIN_STEP_MS);
     let next = (busy_for.as_millis() as u64 / step_ms + 1) * step_ms;
-    (
-        glass::logon::spin_step(busy_for),
-        std::time::Duration::from_millis(next),
-    )
+    (glass::logon::spin_step(busy_for), std::time::Duration::from_millis(next))
 }
 
 #[cfg(test)]
@@ -336,12 +316,9 @@ mod tests {
                 tile.click(Part::Tile(0));
             }
             let locked = Logon::locked(i, users().remove(1), true, true);
-            for (what, mut m) in [
-                ("typed", typed),
-                ("name", name),
-                ("tile", tile),
-                ("locked", locked),
-            ] {
+            for (what, mut m) in
+                [("typed", typed), ("name", name), ("tile", tile), ("locked", locked)]
+            {
                 m.take_motion();
                 out.push((format!("{i:?} {what}"), m));
             }
@@ -365,12 +342,7 @@ mod tests {
             let theme = crate::interfaces::theme_for(i).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
             let output = Rect::new(0, 0, 800, 600);
-            Bench {
-                s,
-                theme,
-                text,
-                output,
-            }
+            Bench { s, theme, text, output }
         }
 
         fn laid(&self, m: &mut Logon) -> LogonLayout {
@@ -408,10 +380,7 @@ mod tests {
         m.take_motion();
         let l = b.laid(&mut m);
         b.whole(&m, &l);
-        assert!(
-            blue::logon::kept_art() > 0,
-            "a drawn screen keeps its backdrop"
-        );
+        assert!(blue::logon::kept_art() > 0, "a drawn screen keeps its backdrop");
         forget_logon_art();
         assert_eq!(blue::logon::kept_art(), 0);
     }
@@ -421,10 +390,7 @@ mod tests {
         let keys = [
             LogonKey::Text("a"),
             LogonKey::Text("bc"),
-            edit(EditKey::Left {
-                select: false,
-                word: false,
-            }),
+            edit(EditKey::Left { select: false, word: false }),
             LogonKey::Text("d"),
             edit(EditKey::Home { select: true }),
             LogonKey::Text("e"),
@@ -472,9 +438,7 @@ mod tests {
             ("caps on", |m| m.caps_lock = true),
             ("message", |m| m.info(crate::logon::text::incorrect())),
             ("caps off", |m| m.caps_lock = false),
-            ("hint", |m| {
-                m.hint = Some("Place a finger on the reader".into())
-            }),
+            ("hint", |m| m.hint = Some("Place a finger on the reader".into())),
             ("message cleared", |m| m.message = None),
             ("caps on over the hint", |m| m.caps_lock = true),
             ("badge", |m| m.layout = Some("HU".into())),
@@ -552,22 +516,13 @@ mod tests {
             m.key(LogonKey::Enter);
         }),
         ("power focused", |m| m.focus = Part::Power),
-        ("power hot", |m| {
-            m.lit = Some((Part::Power, Interaction::Hot))
-        }),
-        ("power pressed", |m| {
-            m.lit = Some((Part::Power, Interaction::Pressed))
-        }),
+        ("power hot", |m| m.lit = Some((Part::Power, Interaction::Hot))),
+        ("power pressed", |m| m.lit = Some((Part::Power, Interaction::Pressed))),
         ("unlit", |m| m.lit = None),
         ("tab", |m| {
             m.key(LogonKey::Tab { back: false });
         }),
-        ("asked", |m| {
-            m.ask(crate::logon::Prompt {
-                text: "Token:".into(),
-                echo: true,
-            })
-        }),
+        ("asked", |m| m.ask(crate::logon::Prompt { text: "Token:".into(), echo: true })),
         ("answered", |m| {
             m.key(LogonKey::Text("42"));
         }),
@@ -585,9 +540,7 @@ mod tests {
         ("admin", |m| m.admin(crate::logon::PowerAction::PowerOff)),
         ("admin busy", |m| m.set_busy(true)),
         ("going down", |m| m.going_down()),
-        ("admin failed", |m| {
-            m.fail(crate::logon::text::power_failed())
-        }),
+        ("admin failed", |m| m.fail(crate::logon::text::power_failed())),
     ];
 
     /// The screens to start [`LIVED`] from, each with its badge.
@@ -650,10 +603,7 @@ mod tests {
                     rects.iter().all(|r| r.intersect(&dialog) == *r),
                     "{what} at {s}: {rects:?} lie in {dialog:?}"
                 );
-                assert!(
-                    area < dialog.width * dialog.height / 2,
-                    "{what} at {s}: {area}"
-                );
+                assert!(area < dialog.width * dialog.height / 2, "{what} at {s}: {area}");
             }
         }
     }
@@ -688,13 +638,7 @@ mod tests {
 
     impl Bench {
         fn drawn<'a>(&'a self, m: &'a Logon, l: &'a LogonLayout) -> Drawn<'a> {
-            Drawn {
-                m,
-                l,
-                theme: &self.theme,
-                text: &self.text,
-                s: self.s,
-            }
+            Drawn { m, l, theme: &self.theme, text: &self.text, s: self.s }
         }
     }
 
@@ -868,10 +812,7 @@ mod tests {
                     };
                     l = now;
                     let changed = a.differing_rect(&b);
-                    assert!(
-                        changed.is_empty(),
-                        "{at}: the first frames differ in {changed:?}"
-                    );
+                    assert!(changed.is_empty(), "{at}: the first frames differ in {changed:?}");
                     playing = match (whole, within) {
                         (Some(whole), Some(within)) => {
                             same_frames(&at, (&whole, &a), (&within, &b), &m);

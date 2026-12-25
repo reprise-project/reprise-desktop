@@ -79,18 +79,12 @@ const EP_BUTTON_PITCH: i32 = 78;
 /// (0, 0) under the default metrics, down under Blue's taller caption.
 pub(super) fn client_shift(theme: &Theme) -> (i32, i32) {
     let g = FrameGeometry::layout(&theme.metrics, 1, 1, false, Chrome::DIALOG);
-    (
-        g.client.x - DIALOG_FRAME,
-        g.client.y - DIALOG_FRAME - CAPTION_H,
-    )
+    (g.client.x - DIALOG_FRAME, g.client.y - DIALOG_FRAME - CAPTION_H)
 }
 
 /// A compositor dialog's frame, carrying its ? box when it has one so a styled title stops there.
 fn dialog_chrome(help: bool) -> Chrome {
-    Chrome {
-        help,
-        ..Chrome::DIALOG
-    }
+    Chrome { help, ..Chrome::DIALOG }
 }
 
 /// Whether `w` draws as a framed dialog with push buttons in place of the Blue panel: under a
@@ -111,10 +105,7 @@ impl DialogLayout {
     /// A form dialog is fitted first ([`Dialog::fit`]).
     pub fn compute_at(theme: &Theme, d: &Dialog, scale: i32) -> DialogLayout {
         let scale = scale.max(1);
-        DialogLayout {
-            scale,
-            ..Self::compute_body(theme, d)
-        }
+        DialogLayout { scale, ..Self::compute_body(theme, d) }
     }
 
     fn compute_body(theme: &Theme, d: &Dialog) -> DialogLayout {
@@ -164,10 +155,7 @@ impl DialogLayout {
             r.x += dx;
             r.y += dy;
         };
-        [&mut self.icon, &mut self.page]
-            .into_iter()
-            .flatten()
-            .for_each(mv);
+        [&mut self.icon, &mut self.page].into_iter().flatten().for_each(mv);
         self.buttons.iter_mut().for_each(mv);
         let f = DIALOG_FRAME;
         let (w, h) = (self.size.0 - 2 * f, self.size.1 - 2 * f - CAPTION_H);
@@ -204,9 +192,7 @@ impl DialogLayout {
         // A form without an "icon" picture shows none. The session end's form draws its own warning
         // sign there; its dialog icon goes to the caption and task button only.
         DialogLayout {
-            icon: (f.kind != FormKind::EndSession)
-                .then(|| f.form.rect("icon"))
-                .flatten(),
+            icon: (f.kind != FormKind::EndSession).then(|| f.form.rect("icon")).flatten(),
             ..Default::default()
         }
         .with_frame(g, d.help)
@@ -242,10 +228,7 @@ impl DialogLayout {
             let lay = t.layout(text, px, (client.x, client.y));
             return t.hit(&lay, x, y).map(DialogHit::Tray);
         }
-        self.buttons
-            .iter()
-            .position(|r| r.contains(x, y))
-            .map(DialogHit::Button)
+        self.buttons.iter().position(|r| r.contains(x, y)).map(DialogHit::Button)
     }
 }
 
@@ -267,9 +250,8 @@ pub(super) fn end_program(
     let x = EP_TEXT_X - text.lead() - ox;
     let (mut lines, mut tops) = (Vec::new(), Vec::new());
     for (para, y) in body.split('\n').zip(EP_PARA_Y) {
-        for (i, s) in wrap(text, para, u.len(width) * scale, px * scale as u32)
-            .into_iter()
-            .enumerate()
+        for (i, s) in
+            wrap(text, para, u.len(width) * scale, px * scale as u32).into_iter().enumerate()
         {
             tops.push(y - EP_PARA_Y[0] + i as i32 * LINE_H);
             lines.push(s);
@@ -278,11 +260,7 @@ pub(super) fn end_program(
     let h = tops.last().map_or(0, |t| t + LINE_H);
     let lines: Vec<&str> = lines.iter().map(|l| &*l.text).collect();
     let mut items = vec![
-        Item::picture(
-            "icon",
-            Rect::new(EP_ICON.0 - ox, EP_ICON.1 - oy, ICON_PX, ICON_PX),
-            None,
-        ),
+        Item::picture("icon", Rect::new(EP_ICON.0 - ox, EP_ICON.1 - oy, ICON_PX, ICON_PX), None),
         Item::lines("text", Rect::new(x, EP_PARA_Y[0] - oy, width, h), &lines).tops(tops),
     ];
     let by = EP_BUTTONS.1 - oy;

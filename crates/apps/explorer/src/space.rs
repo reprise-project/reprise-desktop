@@ -13,11 +13,7 @@ use repriseapp::listjob::Job;
 use reprisekit::controls::shellview::{self, Field, Space};
 
 /// How long a Computer listing waits for the drives' space before it shows them blank.
-const SPACE_WAIT: Duration = if cfg!(test) {
-    Duration::ZERO
-} else {
-    Duration::from_millis(100)
-};
+const SPACE_WAIT: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(100) };
 
 /// `(total, free)` bytes of a file system.
 type Totals = (u64, u64);
@@ -106,9 +102,7 @@ impl Explorer {
     }
 
     fn free_dir(&self) -> Option<PathBuf> {
-        (self.place != Place::RecycleBin)
-            .then(|| self.place.path())
-            .flatten()
+        (self.place != Place::RecycleBin).then(|| self.place.path()).flatten()
     }
 
     /// Lands the free-space read if it answered within `wait`; an answer for a folder left since
@@ -127,9 +121,7 @@ impl Explorer {
             return false;
         }
         // A file system with nothing to measure (a pseudo or an empty one) reads 0 bytes.
-        self.folder_free.read = answer
-            .filter(|&(total, _)| total > 0)
-            .map(|(_, free)| (at, free));
+        self.folder_free.read = answer.filter(|&(total, _)| total > 0).map(|(_, free)| (at, free));
         self.refresh_chrome(ctx);
         true
     }

@@ -5,11 +5,7 @@ use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
 pub fn alive(fd: &OwnedFd) -> bool {
-    let mut p = libc::pollfd {
-        fd: fd.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
+    let mut p = libc::pollfd { fd: fd.as_raw_fd(), events: libc::POLLIN, revents: 0 };
     // SAFETY: poll reads and writes one pollfd and does not wait.
     unsafe { libc::poll(&mut p, 1, 0) == 0 }
 }

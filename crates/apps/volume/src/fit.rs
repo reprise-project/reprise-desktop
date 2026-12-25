@@ -19,10 +19,9 @@ pub fn body(m: &Mixer, theme: &Theme, room: Option<i32>) -> (i32, i32) {
     let (w, h) = m.size(theme);
     let frame = 2 * theme.metrics.dialog_frame_width;
     match room {
-        Some(room) if w + frame > room => (
-            (room - frame).max(mixer::min_width(theme)),
-            h + theme.controls().scroll,
-        ),
+        Some(room) if w + frame > room => {
+            ((room - frame).max(mixer::min_width(theme)), h + theme.controls().scroll)
+        }
         _ => (w, h),
     }
 }
@@ -36,17 +35,11 @@ pub fn window(m: &Mixer, theme: &Theme, room: Option<i32>, title: &str) -> (i32,
         Some(room) => caption.min(room - 2 * theme.metrics.dialog_frame_width),
         None => caption,
     };
-    (
-        w.max(caption),
-        menubar::bar_h(&theme.controls()) + h + status_h(theme),
-    )
+    (w.max(caption), menubar::bar_h(&theme.controls()) + h + status_h(theme))
 }
 
 /// The frame the compositor gives a fixed-size main window.
-const CHROME: Chrome = Chrome {
-    resizable: false,
-    ..Chrome::WINDOW
-};
+const CHROME: Chrome = Chrome { resizable: false, ..Chrome::WINDOW };
 
 #[cfg(test)]
 mod tests {
@@ -77,23 +70,14 @@ mod tests {
             line("c", Check::Mute),
         ];
         let m = Mixer::new(&lines, false);
-        assert_eq!(
-            window(&m, &theme, None, "Volume Control"),
-            (450, 20 + 225 + 21)
-        );
-        assert_eq!(
-            window(&Mixer::new(&lines, true), &theme, None, "Volume Control").1,
-            293
-        );
+        assert_eq!(window(&m, &theme, None, "Volume Control"), (450, 20 + 225 + 21));
+        assert_eq!(window(&Mixer::new(&lines, true), &theme, None, "Volume Control").1, 293);
     }
 
     #[test]
     fn at_200_percent_the_window_fits_the_grown_bars_and_columns() {
         let theme = Theme::default().with_text_size(200);
-        let m = Mixer::new(
-            &[line("out", Check::MuteAll), line("a", Check::Mute)],
-            false,
-        );
+        let m = Mixer::new(&[line("out", Check::MuteAll), line("a", Check::Mute)], false);
         let (w, h) = m.size(&theme);
         assert_eq!((w, h), (2 * 135 + 5 + 2 * 100, 2 * 225));
         let bars = menubar::bar_h(&theme.controls()) + status_h(&theme);
@@ -111,10 +95,7 @@ mod tests {
                 let fit = reprisekit::look::caption_fit(&theme, "Volume Control", CHROME);
                 let (w, _) = window(&m, &theme, None, "Volume Control");
                 assert_eq!(w, fit.max(m.size(&theme).0), "{i:?} {pct}%");
-                assert!(
-                    w >= fit,
-                    "{i:?} {pct}%: {w} is short of the caption's {fit}"
-                );
+                assert!(w >= fit, "{i:?} {pct}%: {w} is short of the caption's {fit}");
             }
         }
         let theme = reprisekit::interfaces::theme_for(Interface::Blue).with_text_size(200);
@@ -129,9 +110,7 @@ mod tests {
     #[test]
     fn a_narrow_output_takes_a_scrollbar() {
         let theme = Theme::default();
-        let lines: Vec<Line> = (0..20)
-            .map(|i| line(&format!("l{i}"), Check::Mute))
-            .collect();
+        let lines: Vec<Line> = (0..20).map(|i| line(&format!("l{i}"), Check::Mute)).collect();
         let m = Mixer::new(&lines, false);
         let (w, h) = body(&m, &theme, Some(1024));
         assert_eq!(w, 1024 - 2 * theme.metrics.dialog_frame_width);

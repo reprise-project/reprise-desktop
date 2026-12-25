@@ -198,26 +198,17 @@ fn nothing_newer(e: &zbus::Error) -> bool {
 }
 
 fn text(d: &Dict, key: &str) -> String {
-    d.get(key)
-        .and_then(|v| <&str>::try_from(v).ok())
-        .unwrap_or("")
-        .to_string()
+    d.get(key).and_then(|v| <&str>::try_from(v).ok()).unwrap_or("").to_string()
 }
 
 fn number(d: &Dict, key: &str) -> u64 {
     d.get(key)
-        .and_then(|v| {
-            u64::try_from(v)
-                .ok()
-                .or_else(|| u32::try_from(v).ok().map(u64::from))
-        })
+        .and_then(|v| u64::try_from(v).ok().or_else(|| u32::try_from(v).ok().map(u64::from)))
         .unwrap_or(0)
 }
 
 fn strings(d: &Dict, key: &str) -> Vec<String> {
-    d.get(key)
-        .and_then(|v| Vec::<String>::try_from(v.try_clone().ok()?).ok())
-        .unwrap_or_default()
+    d.get(key).and_then(|v| Vec::<String>::try_from(v.try_clone().ok()?).ok()).unwrap_or_default()
 }
 
 async fn call(
@@ -225,15 +216,11 @@ async fn call(
     method: &str,
     body: &(impl zbus::export::serde::Serialize + zbus::DynamicType),
 ) -> zbus::Result<zbus::Message> {
-    conn.call_method(Some(NAME), PATH, Some(IFACE), method, body)
-        .await
+    conn.call_method(Some(NAME), PATH, Some(IFACE), method, body).await
 }
 
 async fn devices(conn: &Connection) -> Result<Vec<Dict>, Error> {
-    call(conn, "GetDevices", &())
-        .await
-        .and_then(|m| m.body().deserialize())
-        .map_err(failed)
+    call(conn, "GetDevices", &()).await.and_then(|m| m.body().deserialize()).map_err(failed)
 }
 
 async fn newest(conn: &Connection, device: &str) -> Result<Option<Dict>, Error> {
@@ -273,11 +260,7 @@ fn notes(release: &Dict) -> String {
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&apos;", "'");
-    if line.is_empty() {
-        text(release, "Summary")
-    } else {
-        line
-    }
+    if line.is_empty() { text(release, "Summary") } else { line }
 }
 
 fn kind(urgency: u64) -> Kind {
@@ -335,9 +318,7 @@ pub async fn updates(conn: &Connection) -> Result<Vec<Update>, Error> {
 }
 
 fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Never fetched (the daemon says `u64::MAX`), or older than its refresh interval.
@@ -426,11 +407,7 @@ fn download(url: &str, to: &Path, most: u64) -> Result<(), String> {
     } else {
         let why = String::from_utf8_lossy(&out.stderr);
         let why = why.trim().trim_start_matches("curl: ").trim();
-        Err(sentence(&tr!(
-            "fwupd-download-failed",
-            url = url,
-            why = why
-        )))
+        Err(sentence(&tr!("fwupd-download-failed", url = url, why = why)))
     }
 }
 
@@ -443,11 +420,7 @@ fn fetch(location: &str, scratch: &Scratch, most: u64) -> Result<File, String> {
         }
     };
     File::open(&path).map_err(|e| {
-        tr!(
-            "fwupd-open-failed",
-            path = path.display().to_string(),
-            why = e.to_string()
-        )
+        tr!("fwupd-open-failed", path = path.display().to_string(), why = e.to_string())
     })
 }
 
@@ -458,27 +431,17 @@ const REFRESH_REMOTE: &str = "org.freedesktop.fwupd.refresh-remote";
 /// logged and skipped. fwupd lets polkit prompt for any call, so without `force` nothing is handed
 /// over that would take a password.
 pub async fn refresh(conn: &Connection, force: bool) -> Result<(), Error> {
-    let remotes: Vec<Dict> = call(conn, "GetRemotes", &())
-        .await
-        .and_then(|m| m.body().deserialize())
-        .map_err(failed)?;
+    let remotes: Vec<Dict> =
+        call(conn, "GetRemotes", &()).await.and_then(|m| m.body().deserialize()).map_err(failed)?;
     let now = now();
     let due: Vec<(String, String)> = remotes
         .iter()
         .filter(|r| {
-            let enabled = r
-                .get("Enabled")
-                .and_then(|v| bool::try_from(v).ok())
-                .unwrap_or(false);
+            let enabled = r.get("Enabled").and_then(|v| bool::try_from(v).ok()).unwrap_or(false);
             enabled
                 && number(r, "Type") == u64::from(REMOTE_DOWNLOAD)
                 && !text(r, "Uri").is_empty()
-                && (force
-                    || due(
-                        number(r, "ModificationTime"),
-                        number(r, "RefreshInterval"),
-                        now,
-                    ))
+                && (force || due(number(r, "ModificationTime"), number(r, "RefreshInterval"), now))
         })
         .map(|r| (text(r, "RemoteId"), text(r, "Uri")))
         .collect();
@@ -500,12 +463,8 @@ pub async fn refresh(conn: &Connection, force: bool) -> Result<(), Error> {
                 continue;
             }
         };
-        if let Err(e) = call(
-            conn,
-            "UpdateMetadata",
-            &(id.as_str(), Fd::from(&data), Fd::from(&sig)),
-        )
-        .await
+        if let Err(e) =
+            call(conn, "UpdateMetadata", &(id.as_str(), Fd::from(&data), Fd::from(&sig))).await
         {
             log::info!("firmware metadata for {id}: {e}");
         }
@@ -561,20 +520,14 @@ fn request(r: &Dict, name: &str) -> Request {
             .or_else(|| (!own.is_empty()).then(|| sentence(&own)))
             .unwrap_or_else(|| tr!("fwupd-request-waiting", name = name))
     };
-    Request {
-        message,
-        now: number(r, "RequestKind") != u64::from(REQUEST_POST),
-    }
+    Request { message, now: number(r, "RequestKind") != u64::from(REQUEST_POST) }
 }
 
 fn location(release: &Dict, remotes: &[Dict]) -> Option<String> {
-    let loc = strings(release, "Locations")
-        .into_iter()
-        .next()
-        .or_else(|| {
-            let uri = text(release, "Uri");
-            (!uri.is_empty()).then_some(uri)
-        })?;
+    let loc = strings(release, "Locations").into_iter().next().or_else(|| {
+        let uri = text(release, "Uri");
+        (!uri.is_empty()).then_some(uri)
+    })?;
     let remote = text(release, "RemoteId");
     let base = remotes
         .iter()
@@ -600,10 +553,8 @@ pub async fn install(
     let release = newest(conn, &device.id)
         .await?
         .ok_or_else(|| Error::Failed(tr!("fwupd-no-newer", name = name)))?;
-    let remotes: Vec<Dict> = call(conn, "GetRemotes", &())
-        .await
-        .and_then(|m| m.body().deserialize())
-        .map_err(failed)?;
+    let remotes: Vec<Dict> =
+        call(conn, "GetRemotes", &()).await.and_then(|m| m.body().deserialize()).map_err(failed)?;
     let loc = location(&release, &remotes)
         .ok_or_else(|| Error::Failed(tr!("fwupd-no-source", name = name)))?;
     progress(None, Some(tr!("fwupd-downloading", name = name)));
@@ -622,18 +573,11 @@ pub async fn install(
             .map(Into::into)
             .map_err(|e| Error::Failed(e.to_string()))
     };
-    let rules = vec![
-        rule(PROPERTIES, "PropertiesChanged")?,
-        rule(IFACE, "DeviceRequest")?,
-    ];
+    let rules = vec![rule(PROPERTIES, "PropertiesChanged")?, rule(IFACE, "DeviceRequest")?];
     let mut signals = reprisebus::signals(conn, NAME, rules).await;
     // Firmware whose metadata requires a client that shows requests installs only with these.
-    if let Err(e) = call(
-        conn,
-        "SetFeatureFlags",
-        &(FEATURE_REQUESTS | FEATURE_REQUESTS_NON_GENERIC,),
-    )
-    .await
+    if let Err(e) =
+        call(conn, "SetFeatureFlags", &(FEATURE_REQUESTS | FEATURE_REQUESTS_NON_GENERIC,)).await
     {
         log::info!("fwupd feature flags: {e}");
     }
@@ -679,10 +623,7 @@ pub async fn install(
         match next {
             Next::Done(r) => break r,
             Next::PromptOver => {
-                log::warn!(
-                    "{name}: no install after {:?}",
-                    reprisebus::polkit::PROMPT_TIMEOUT
-                );
+                log::warn!("{name}: no install after {:?}", reprisebus::polkit::PROMPT_TIMEOUT);
                 prompt.over(reprisebus::polkit::withdraw())?;
             }
             Next::Signal(None | Some(Signal::OwnerChanged)) => {
@@ -732,11 +673,7 @@ pub async fn install(
         .iter()
         .find(|d| text(d, "DeviceId") == device.id)
         .map_or(0, |d| number(d, "Flags"));
-    Ok(if flags & (NEEDS_REBOOT | NEEDS_SHUTDOWN) != 0 {
-        Restart::System
-    } else {
-        Restart::None
-    })
+    Ok(if flags & (NEEDS_REBOOT | NEEDS_SHUTDOWN) != 0 { Restart::System } else { Restart::None })
 }
 
 #[cfg(test)]
@@ -746,12 +683,7 @@ mod tests {
     fn dict(pairs: &[(&str, Variant)]) -> Dict {
         pairs
             .iter()
-            .map(|(k, v)| {
-                (
-                    k.to_string(),
-                    OwnedVariant::try_from(v.try_clone().unwrap()).unwrap(),
-                )
-            })
+            .map(|(k, v)| (k.to_string(), OwnedVariant::try_from(v.try_clone().unwrap()).unwrap()))
             .collect()
     }
 
@@ -776,10 +708,7 @@ mod tests {
     fn auth_failed_is_a_dismissal_or_a_refusal() {
         let error = |name| reprisebus::error::reply(name, "Failed to obtain auth");
         let auth_failed = || error("org.freedesktop.fwupd.AuthFailed");
-        assert_eq!(
-            install_failed(auth_failed(), false, || true),
-            Error::Dismissed
-        );
+        assert_eq!(install_failed(auth_failed(), false, || true), Error::Dismissed);
         assert_eq!(
             install_failed(auth_failed(), false, || false),
             Error::Failed("Failed to obtain auth.".into())
@@ -797,10 +726,7 @@ mod tests {
     fn a_withdrawn_prompt_says_nothing_was_changed() {
         let e = reprisebus::error::reply("org.freedesktop.fwupd.AuthFailed", "Failed");
         let failed = install_failed(e, true, || panic!("Reprise withdrew it"));
-        assert_eq!(
-            failed,
-            Error::Failed(reprisekit::kit_tr!("polkit-timed-out"))
-        );
+        assert_eq!(failed, Error::Failed(reprisekit::kit_tr!("polkit-timed-out")));
     }
 
     #[test]
@@ -815,16 +741,10 @@ mod tests {
         let mut asked = Prompt::new();
         for s in [1, STATUS_DECOMPRESSING, STATUS_WAITING_FOR_AUTH] {
             asked.status(s);
-            assert!(
-                asked.timer.is_some(),
-                "status {s} comes before or during the prompt"
-            );
+            assert!(asked.timer.is_some(), "status {s} comes before or during the prompt");
         }
         asked.status(STATUS_DECOMPRESSING);
-        assert!(
-            !asked.timer.is_some(),
-            "any status after waiting for auth is past it"
-        );
+        assert!(!asked.timer.is_some(), "any status after waiting for auth is past it");
         let mut unasked = Prompt::new();
         unasked.status(STATUS_DECOMPRESSING);
         assert!(unasked.timer.is_some(), "loading the cabinet comes first");
@@ -848,10 +768,7 @@ mod tests {
         let mut works = Prompt::new();
         assert_eq!(works.over(Some(0)), Ok(()));
         works.status(STATUS_DEVICE_WRITE);
-        assert!(
-            works.timer.is_none(),
-            "only the install's own limit is left"
-        );
+        assert!(works.timer.is_none(), "only the install's own limit is left");
 
         let gave_up = Error::Failed(reprisekit::kit_tr!("polkit-gave-up"));
         assert_eq!(Prompt::new().over(None), Err(gave_up));
@@ -920,17 +837,11 @@ mod tests {
     fn a_remote_firmware_base_replaces_the_location_directory() {
         let release = dict(&[
             ("RemoteId", Variant::from("lvfs")),
-            (
-                "Locations",
-                Variant::from(vec!["https://cdn.example.org/downloads/abc-webcam.cab"]),
-            ),
+            ("Locations", Variant::from(vec!["https://cdn.example.org/downloads/abc-webcam.cab"])),
         ]);
         let remotes = vec![dict(&[
             ("RemoteId", Variant::from("lvfs")),
-            (
-                "FirmwareBaseUri",
-                Variant::from("https://mirror.example.org/fw/"),
-            ),
+            ("FirmwareBaseUri", Variant::from("https://mirror.example.org/fw/")),
         ])];
         assert_eq!(
             location(&release, &remotes).as_deref(),
@@ -945,10 +856,7 @@ mod tests {
     #[test]
     fn a_request_says_what_to_do_in_its_own_words_unless_only_the_device_can() {
         let replug = dict(&[
-            (
-                "AppstreamId",
-                Variant::from("org.freedesktop.fwupd.request.remove-replug"),
-            ),
+            ("AppstreamId", Variant::from("org.freedesktop.fwupd.request.remove-replug")),
             ("RequestKind", Variant::from(2u32)),
             ("Flags", Variant::from(1u64)),
             ("UpdateMessage", Variant::from("Please pull it out")),
@@ -962,10 +870,7 @@ mod tests {
         );
 
         let own = dict(&[
-            (
-                "AppstreamId",
-                Variant::from("org.freedesktop.fwupd.request.remove-replug"),
-            ),
+            ("AppstreamId", Variant::from("org.freedesktop.fwupd.request.remove-replug")),
             ("Flags", Variant::from(REQUEST_NON_GENERIC_MESSAGE)),
             ("UpdateMessage", Variant::from("Hold the pairing button")),
         ]);
@@ -1060,10 +965,8 @@ mod tests {
             let allowed = Arc::new(AtomicBool::new(false));
             zbus::block_on(async {
                 let services = connect(&bus.1).await;
-                let fwupd = Fwupd {
-                    uri: format!("file://{}", metadata.display()),
-                    handed: handed.clone(),
-                };
+                let fwupd =
+                    Fwupd { uri: format!("file://{}", metadata.display()), handed: handed.clone() };
                 reprisebus::testbus::serve(&services, "/", fwupd).await;
                 services.request_name(NAME).await.unwrap();
                 let authority = Authority(allowed.clone());
@@ -1073,27 +976,16 @@ mod tests {
                     authority,
                 )
                 .await;
-                services
-                    .request_name("org.freedesktop.PolicyKit1")
-                    .await
-                    .unwrap();
+                services.request_name("org.freedesktop.PolicyKit1").await.unwrap();
                 let conn = connect(&bus.1).await;
 
                 refresh(&conn, false).await.unwrap();
-                assert_eq!(
-                    handed.load(Ordering::SeqCst),
-                    0,
-                    "a password would be asked for"
-                );
+                assert_eq!(handed.load(Ordering::SeqCst), 0, "a password would be asked for");
                 refresh(&conn, true).await.unwrap();
                 assert_eq!(handed.load(Ordering::SeqCst), 1, "Check Now hands it over");
                 allowed.store(true, Ordering::SeqCst);
                 refresh(&conn, false).await.unwrap();
-                assert_eq!(
-                    handed.load(Ordering::SeqCst),
-                    2,
-                    "allowed without a password"
-                );
+                assert_eq!(handed.load(Ordering::SeqCst), 2, "allowed without a password");
             });
             let _ = std::fs::remove_dir_all(&dir);
         }

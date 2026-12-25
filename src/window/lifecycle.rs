@@ -248,11 +248,8 @@ impl State {
         let Some(win) = self.win_mut(w) else {
             return;
         };
-        let (surface, origin, client) = (
-            win.wl_surface().clone(),
-            win.geometry_origin(),
-            win.client_size(),
-        );
+        let (surface, origin, client) =
+            (win.wl_surface().clone(), win.geometry_origin(), win.client_size());
         let blur = crate::clientglass::region(&surface, &mut win.blur_ops, origin, client);
         let reglassed = blur != win.blur;
         win.blur = blur;
@@ -366,9 +363,7 @@ impl State {
         self.note_app_id(w);
         self.watch_threads(w);
         let current = self.desktops.current;
-        let asked = (self.win(w))
-            .and_then(Window::x11)
-            .and_then(|x| self.x11_user_size(x));
+        let asked = (self.win(w)).and_then(Window::x11).and_then(|x| self.x11_user_size(x));
         let Some(win) = self.win_mut(w) else {
             return;
         };
@@ -396,14 +391,8 @@ impl State {
         let shown = self.restore_shown(Some(w), reopen.as_deref(), &restored, mark, now);
         if placeable
             && flicker.is_none()
-            && (self
-                .session
-                .regrouping
-                .frame(&restored, mark, now)
-                .is_some()
-                || (self.session.restoring)
-                    .place(&restored, &shown, true, now)
-                    .is_some())
+            && (self.session.regrouping.frame(&restored, mark, now).is_some()
+                || (self.session.restoring).place(&restored, &shown, true, now).is_some())
         {
             let fresh = self.plan_window_as(w, Some(&restored));
             if fresh != want {
@@ -463,10 +452,8 @@ impl State {
         let m = self.config.theme.metrics.clone();
         // An X11 window placing itself on an output, unless a rule places it, opens in that
         // output's work area.
-        let own = (position.is_none() && last.is_none())
-            .then_some(x11_at)
-            .flatten()
-            .and_then(|at| {
+        let own =
+            (position.is_none() && last.is_none()).then_some(x11_at).flatten().and_then(|at| {
                 let c = self.win(w)?.geom.client;
                 self.work_area_under(w, Rect::new(at.x - c.x, at.y - c.y, total.0, total.1))
             });
@@ -477,9 +464,7 @@ impl State {
         let sized = want.as_ref().is_some_and(|x| x.size.is_some()) || rescaled.is_some();
         let fits = last.is_none() && !sized && !self.maps_filling(w, want.as_ref());
         let hinted = (self.win(w).and_then(Window::x11)).is_none_or(|x| x.size_hints().is_some());
-        let cut = (fits && hinted)
-            .then(|| self.first_fit(w, total, area))
-            .flatten();
+        let cut = (fits && hinted).then(|| self.first_fit(w, total, area)).flatten();
         if let Some(win) = self.win_mut(w) {
             win.fit_on_hints = fits && !hinted;
         }
@@ -552,13 +537,11 @@ impl State {
                     }
                     Position::Cascade => {
                         let app_id = self.win(w).map(Window::app).unwrap_or_default();
-                        let at = match self
-                            .newest_of_app(&app_id, Some(w))
-                            .and_then(|p| self.win(p))
-                        {
-                            Some(p) => cascade_from((p.x, p.y), s, area, &m),
-                            None => cascade_position(0, area, &m),
-                        };
+                        let at =
+                            match self.newest_of_app(&app_id, Some(w)).and_then(|p| self.win(p)) {
+                                Some(p) => cascade_from((p.x, p.y), s, area, &m),
+                                None => cascade_position(0, area, &m),
+                            };
                         let b = self.layout_box(out.as_ref());
                         self.opened_clear(w, keep_inside(at, s, area), s, b, area)
                     }
@@ -593,12 +576,8 @@ impl State {
             && let Some(at) = x11_at
             && let Some(win) = self.win(w)
         {
-            let frame = Rect::new(
-                at.x - win.geom.client.x,
-                at.y - win.geom.client.y,
-                total.0,
-                total.1,
-            );
+            let frame =
+                Rect::new(at.x - win.geom.client.x, at.y - win.geom.client.y, total.0, total.1);
             let frame = self.caption_clear(frame);
             if !crate::console::remote_side(self) || self.centre_on_an_output(frame) {
                 let cx = frame.x + frame.width / 2;
@@ -823,9 +802,7 @@ impl State {
         // Maximize before fullscreen, which would refuse it, so leaving fullscreen lands maximized.
         let (was_maximized, was_fullscreen) =
             last.map_or((false, false), |l| (l.maximized, l.fullscreen));
-        if state.map_or(asked_maximized || was_maximized, |s| {
-            s == WindowState::Maximized
-        }) {
+        if state.map_or(asked_maximized || was_maximized, |s| s == WindowState::Maximized) {
             // A planned output gets it even when its first buffer, already the maximized size,
             // centres past that output's edge from the normal place.
             if want.as_ref().is_some_and(|x| x.output.is_some())
@@ -841,9 +818,7 @@ impl State {
                 win.saved = Some(Rect::new(x, y, s.0, s.1));
             }
         }
-        if state.map_or(asked_fullscreen || was_fullscreen, |s| {
-            s == WindowState::Fullscreen
-        }) {
+        if state.map_or(asked_fullscreen || was_fullscreen, |s| s == WindowState::Fullscreen) {
             self.set_fullscreen_on(w, true, fullscreen_on);
             if let Some(win) = self.win_mut(w)
                 && !win.maximized
@@ -1043,10 +1018,7 @@ impl State {
         let most = super::area_client(m, area, chrome);
         let client = crate::snap::commit_size(client, win.limits_within(most));
         let held = crate::snap::commit_size(client, win.size_limits());
-        let frame = (
-            total.0 - win.client_w + held.0,
-            total.1 - win.client_h + held.1,
-        );
+        let frame = (total.0 - win.client_w + held.0, total.1 - win.client_h + held.1);
         (client != (win.client_w, win.client_h)).then_some((client, frame))
     }
 
@@ -1246,13 +1218,7 @@ impl State {
         if involved && self.win(w).is_some_and(|x| x.mapped) {
             self.settle_resize();
         }
-        if let (
-            true,
-            Interaction::Resize {
-                window, keyboard, ..
-            },
-        ) = (involved, self.interaction)
-        {
+        if let (true, Interaction::Resize { window, keyboard, .. }) = (involved, self.interaction) {
             self.set_resizing(window, false);
             // Settled before the caller snaps, sizes or closes `w`, so the next size starts clean.
             if keyboard.is_some() {

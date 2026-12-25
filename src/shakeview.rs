@@ -93,10 +93,7 @@ fn shake(state: &mut State, w: WindowId, out: Option<Output>) {
                 }
             });
             log::info!("shake {w:?}: minimized {}", done.len());
-            state.wm.shake.memo = Some(Memo {
-                window: home,
-                minimized: done,
-            });
+            state.wm.shake.memo = Some(Memo { window: home, minimized: done });
         }
         Toggle::Restore(list) => {
             log::info!("shake {w:?}: restoring {}", list.len());
@@ -124,10 +121,7 @@ fn others(state: &State, w: WindowId, out: Option<&Output>) -> Vec<WindowId> {
                 !x.hidden()
                     && !x.on_top
                     && !x.skips_taskbar()
-                    && state
-                        .output_at(f64::from(centre.0), f64::from(centre.1))
-                        .as_ref()
-                        == out
+                    && state.output_at(f64::from(centre.0), f64::from(centre.1)).as_ref() == out
             })
         })
         .collect();
@@ -186,16 +180,9 @@ mod tests {
         h.state.run_action(&Action::MinimizeOthers, 0);
         assert!(minimized(&h, explorer) && minimized(&h, terminal));
         assert!(!minimized(&h, notepad), "the focused window stays up");
-        assert!(
-            !minimized(&h, clock),
-            "a window on the other output stays up"
-        );
+        assert!(!minimized(&h, clock), "a window on the other output stays up");
         h.state.run_action(&Action::MinimizeOthers, 0);
-        assert!(
-            [notepad, explorer, terminal, clock]
-                .iter()
-                .all(|&w| !minimized(&h, w))
-        );
+        assert!([notepad, explorer, terminal, clock].iter().all(|&w| !minimized(&h, w)));
         assert_eq!(h.state.focused, Some(notepad));
     }
 

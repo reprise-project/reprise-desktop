@@ -180,11 +180,7 @@ pub(crate) use tray_set;
 impl TraySet {
     pub fn draw(&'static self, art: TrayArt, px: i32) -> Canvas {
         let px = px.max(1);
-        let (side, k) = if self.pixel_art {
-            whole_fit(px)
-        } else {
-            (px, 1)
-        };
+        let (side, k) = if self.pixel_art { whole_fit(px) } else { (px, 1) };
         let cell = side * k;
         let o = (px - cell) / 2;
         let mut c = Canvas::new(px as u32, px as u32);
@@ -229,12 +225,7 @@ impl TraySet {
             TrayArt::Bluetooth { on: true } => vec![on(&self.bluetooth_on)],
             TrayArt::Bluetooth { on: false } => vec![on(&self.bluetooth_off)],
             TrayArt::Power(Source::Ac) => vec![on(&self.power_ac)],
-            TrayArt::Power(Source::Battery {
-                percent,
-                charging,
-                low,
-                critical,
-            }) => {
+            TrayArt::Power(Source::Battery { percent, charging, low, critical }) => {
                 let body = if critical {
                     &self.battery_critical
                 } else if low {
@@ -282,11 +273,7 @@ impl TraySet {
                     MouseButton::Middle => 1,
                     MouseButton::Right => 2,
                 };
-                let button = if held {
-                    &self.mouse_held[i]
-                } else {
-                    &self.mouse_picked[i]
-                };
+                let button = if held { &self.mouse_held[i] } else { &self.mouse_picked[i] };
                 let mut out = vec![on(&self.mouse), on(button)];
                 if paused {
                     out.push(on(&self.badge_mute));
@@ -377,9 +364,7 @@ impl TraySet {
 /// The largest strip size that fits in `px` and its whole enlargement that still fits; `px` itself
 /// below the smallest strip.
 fn whole_fit(px: i32) -> (i32, i32) {
-    (STRIP_PX.iter().rev().map(|&s| s as i32))
-        .find(|&s| s <= px)
-        .map_or((px, 1), |s| (s, px / s))
+    (STRIP_PX.iter().rev().map(|&s| s as i32)).find(|&s| s <= px).map_or((px, 1), |s| (s, px / s))
 }
 
 #[cfg(test)]
@@ -405,10 +390,7 @@ mod tests {
             let sizes = OWN.strips().into_iter().map(|s| s.decoded_sizes());
             sizes.filter(|s| !s.is_empty()).collect::<Vec<_>>()
         };
-        let bell = TrayArt::Bell {
-            unseen: 3,
-            dnd: true,
-        };
+        let bell = TrayArt::Bell { unseen: 3, dnd: true };
         let first = OWN.draw(bell, 16);
         let drawn = "the bell, the moon and the count, at the size drawn alone";
         assert_eq!(decoded(), [[16], [16], [16]], "{drawn}");
@@ -426,10 +408,7 @@ mod tests {
                 for px in STRIP_PX {
                     let c = s.at(px as i32);
                     assert_eq!((c.width, c.height), (px, px), "{name} {s:?}");
-                    assert!(
-                        c.pixels.iter().any(|p| p >> 24 != 0),
-                        "{name} {s:?} at {px} is blank"
-                    );
+                    assert!(c.pixels.iter().any(|p| p >> 24 != 0), "{name} {s:?} at {px} is blank");
                     if set.pixel_art {
                         assert!(hard(&c), "{name} {s:?} at {px}: opaque or clear");
                     }
@@ -451,21 +430,11 @@ mod tests {
     fn a_pixel_art_size_between_strips_is_a_whole_drawn_size_centred() {
         let classic = &crate::classic::trayart::SET;
         assert!(classic.pixel_art);
-        for (px, side, k) in [
-            (17, 16, 1),
-            (18, 16, 1),
-            (22, 20, 1),
-            (28, 24, 1),
-            (50, 48, 1),
-        ] {
+        for (px, side, k) in [(17, 16, 1), (18, 16, 1), (22, 20, 1), (28, 24, 1), (50, 48, 1)] {
             assert_eq!(whole_fit(px), (side, k), "{px}");
         }
         assert_eq!(whole_fit(100), (96, 1));
-        assert_eq!(
-            whole_fit(300),
-            (128, 2),
-            "past the strip, a whole enlargement"
-        );
+        assert_eq!(whole_fit(300), (128, 2), "past the strip, a whole enlargement");
         for art in crate::trayart::every() {
             for px in [17, 18, 22, 28, 50] {
                 let c = classic.draw(art, px);
@@ -475,10 +444,7 @@ mod tests {
                 let mut centred = Canvas::new(px as u32, px as u32);
                 let o = (px - cell) / 2;
                 centred.blit_over(o, o, &classic.draw(art, cell));
-                assert_eq!(
-                    c, centred,
-                    "{art:?} at {px}: the {cell} px picture, centred"
-                );
+                assert_eq!(c, centred, "{art:?} at {px}: the {cell} px picture, centred");
             }
         }
     }
@@ -506,21 +472,10 @@ mod tests {
         for (name, set) in sets() {
             assert_ne!(set.lock_aside, (0, 0), "{name}: the lock leaves the corner");
             let lock = &set.badge_lock;
-            let both = set.layers(TrayArt::Net {
-                icon: NetIcon::Wired,
-                vpn: true,
-                limited: true,
-            });
-            assert!(
-                both.contains(&(lock, set.lock_aside.0, set.lock_aside.1)),
-                "{name}"
-            );
+            let both = set.layers(TrayArt::Net { icon: NetIcon::Wired, vpn: true, limited: true });
+            assert!(both.contains(&(lock, set.lock_aside.0, set.lock_aside.1)), "{name}");
             assert!(both.contains(&(&set.badge_limited, 0, 0)), "{name}");
-            let lone = set.layers(TrayArt::Net {
-                icon: NetIcon::Wired,
-                vpn: true,
-                limited: false,
-            });
+            let lone = set.layers(TrayArt::Net { icon: NetIcon::Wired, vpn: true, limited: false });
             assert!(lone.contains(&(lock, 0, 0)), "{name}");
             let bell = |unseen, dnd| set.layers(TrayArt::Bell { unseen, dnd });
             let (moon, three) = (&set.badge_moon, &set.badge_count[2]);
@@ -535,75 +490,26 @@ mod tests {
     #[test]
     fn states_draw_apart() {
         let pairs = [
+            (TrayArt::Bluetooth { on: true }, TrayArt::Bluetooth { on: false }),
+            (TrayArt::Volume(Volume::Low), TrayArt::Volume(Volume::Medium)),
+            (TrayArt::Volume(Volume::Medium), TrayArt::Volume(Volume::High)),
+            (TrayArt::Bell { unseen: 3, dnd: false }, TrayArt::Bell { unseen: 3, dnd: true }),
             (
-                TrayArt::Bluetooth { on: true },
-                TrayArt::Bluetooth { on: false },
+                TrayArt::StickyKeys { held: 0, locked: false },
+                TrayArt::StickyKeys { held: 1, locked: false },
             ),
             (
-                TrayArt::Volume(Volume::Low),
-                TrayArt::Volume(Volume::Medium),
+                TrayArt::StickyKeys { held: 1, locked: false },
+                TrayArt::StickyKeys { held: 1, locked: true },
+            ),
+            (TrayArt::Displays { warm: false }, TrayArt::Displays { warm: true }),
+            (
+                TrayArt::MouseKeys { pick: MouseButton::Left, held: false, paused: false },
+                TrayArt::MouseKeys { pick: MouseButton::Left, held: true, paused: false },
             ),
             (
-                TrayArt::Volume(Volume::Medium),
-                TrayArt::Volume(Volume::High),
-            ),
-            (
-                TrayArt::Bell {
-                    unseen: 3,
-                    dnd: false,
-                },
-                TrayArt::Bell {
-                    unseen: 3,
-                    dnd: true,
-                },
-            ),
-            (
-                TrayArt::StickyKeys {
-                    held: 0,
-                    locked: false,
-                },
-                TrayArt::StickyKeys {
-                    held: 1,
-                    locked: false,
-                },
-            ),
-            (
-                TrayArt::StickyKeys {
-                    held: 1,
-                    locked: false,
-                },
-                TrayArt::StickyKeys {
-                    held: 1,
-                    locked: true,
-                },
-            ),
-            (
-                TrayArt::Displays { warm: false },
-                TrayArt::Displays { warm: true },
-            ),
-            (
-                TrayArt::MouseKeys {
-                    pick: MouseButton::Left,
-                    held: false,
-                    paused: false,
-                },
-                TrayArt::MouseKeys {
-                    pick: MouseButton::Left,
-                    held: true,
-                    paused: false,
-                },
-            ),
-            (
-                TrayArt::MouseKeys {
-                    pick: MouseButton::Left,
-                    held: false,
-                    paused: false,
-                },
-                TrayArt::MouseKeys {
-                    pick: MouseButton::Left,
-                    held: false,
-                    paused: true,
-                },
+                TrayArt::MouseKeys { pick: MouseButton::Left, held: false, paused: false },
+                TrayArt::MouseKeys { pick: MouseButton::Left, held: false, paused: true },
             ),
         ];
         for (name, set) in sets() {

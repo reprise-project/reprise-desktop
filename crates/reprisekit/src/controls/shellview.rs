@@ -73,12 +73,7 @@ const LIST_COL_GAP: i32 = 12;
 const LIST_TOP: i32 = 2;
 
 fn list_cell(u: TextUnits) -> Cell {
-    Cell {
-        w: u.len(COL_W),
-        h: u.len(ROW_H),
-        icon: list_icon_px(u),
-        ..Cell::folder(u)
-    }
+    Cell { w: u.len(COL_W), h: u.len(ROW_H), icon: list_icon_px(u), ..Cell::folder(u) }
 }
 
 pub use crate::controls::shellgrid::{
@@ -154,10 +149,8 @@ impl Space {
 /// ([`ListingIcons::refetch`](crate::icontheme::ListingIcons::refetch)).
 pub fn swap_icons(entries: &mut [Entry], swaps: &[(ListingSizes, ListingSizes)]) {
     let first = |s: [&Option<Rc<Canvas>>; 4]| s.into_iter().flatten().next().map(Rc::as_ptr);
-    let new: HashMap<*const Canvas, &ListingSizes> = swaps
-        .iter()
-        .filter_map(|(old, new)| Some((first(old.each_ref())?, new)))
-        .collect();
+    let new: HashMap<*const Canvas, &ListingSizes> =
+        swaps.iter().filter_map(|(old, new)| Some((first(old.each_ref())?, new))).collect();
     for e in entries {
         let worn = [&e.icon, &e.icon32, &e.icon48, &e.thumb_icon];
         if let Some(n) = first(worn).and_then(|p| new.get(&p)) {
@@ -489,11 +482,7 @@ pub fn tile_thumb(thumb: &Canvas, dims: (u32, u32), scale: i32) -> Canvas {
         }
     }
     let mut out = Canvas::new(side * s, side * s);
-    out.blit_over(
-        ((side * s - w) / 2) as i32,
-        ((side * s - h) / 2) as i32,
-        &pic,
-    );
+    out.blit_over(((side * s - w) / 2) as i32, ((side * s - h) / 2) as i32, &pic);
     out.at_scale(scale)
 }
 
@@ -519,19 +508,12 @@ pub fn list_icon_px(u: TextUnits) -> i32 {
 /// Details', Icons', Tiles', then Thumbnails'.
 pub fn listing_px(mode: Mode, u: TextUnits) -> [i32; 4] {
     let tiles = crate::icontheme::LISTING_PX[2];
-    [
-        list_icon_px(u),
-        crate::controls::iconview::grid_icon_px(u),
-        tiles,
-        mode.thumb_px() as i32,
-    ]
+    [list_icon_px(u), crate::controls::iconview::grid_icon_px(u), tiles, mode.thumb_px() as i32]
 }
 
 /// `icon32` once the icon column (`slot` px at scale `s`) is 32 px and it fits there, else `icon`.
 pub fn list_icon(e: &Entry, slot: i32, s: i32) -> Option<&std::rc::Rc<Canvas>> {
-    (e.icon32.as_ref())
-        .filter(|c| slot >= 32 && c.height as i32 <= slot * s)
-        .or(e.icon.as_ref())
+    (e.icon32.as_ref()).filter(|c| slot >= 32 && c.height as i32 <= slot * s).or(e.icon.as_ref())
 }
 
 /// Which of [`ListingIcons::sizes`](crate::icontheme::ListingIcons::sizes) `mode` draws.
@@ -611,14 +593,8 @@ pub fn sample(mode: Mode, grouped: bool) -> ShellView {
         entries,
         groups: if grouped {
             vec![
-                Group {
-                    title: "Folders".into(),
-                    first: 0,
-                },
-                Group {
-                    title: "Files".into(),
-                    first: 2,
-                },
+                Group { title: "Folders".into(), first: 0 },
+                Group { title: "Files".into(), first: 2 },
             ]
         } else {
             Vec::new()
@@ -659,11 +635,7 @@ pub fn drives_sample(mode: Mode) -> ShellView {
     let drives = [
         ("Local Disk (/)", "Local Disk", Some((40.0, 27.5))),
         ("Data (/srv/data)", "Local Disk", Some((465.0, 12.1))),
-        (
-            "STICK (/run/media/u/STICK)",
-            "Removable Disk",
-            Some((7.5, 6.9)),
-        ),
+        ("STICK (/run/media/u/STICK)", "Removable Disk", Some((7.5, 6.9))),
         ("CD Drive (/dev/sr0)", "CD Drive", None),
     ];
     let entries = drives
@@ -694,14 +666,8 @@ pub fn drives_sample(mode: Mode) -> ShellView {
     let mut sv = ShellView {
         entries,
         groups: vec![
-            Group {
-                title: "Hard Disk Drives".into(),
-                first: 0,
-            },
-            Group {
-                title: "Devices with Removable Storage".into(),
-                first: 2,
-            },
+            Group { title: "Hard Disk Drives".into(), first: 0 },
+            Group { title: "Devices with Removable Storage".into(), first: 2 },
         ],
         mode,
         columns: computer_columns(),

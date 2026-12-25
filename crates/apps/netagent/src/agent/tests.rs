@@ -66,10 +66,7 @@ fn profile_named(id: &str, ssid: Option<&[u8]>) -> dict::Settings {
     );
     if let Some(ssid) = ssid {
         let ssid = dict::Value::Bytes(zeroize::Zeroizing::new(ssid.to_vec()));
-        s.0.insert(
-            "802-11-wireless".into(),
-            HashMap::from([("ssid".into(), ssid)]),
-        );
+        s.0.insert("802-11-wireless".into(), HashMap::from([("ssid".into(), ssid)]));
     }
     s
 }
@@ -77,14 +74,8 @@ fn profile_named(id: &str, ssid: Option<&[u8]>) -> dict::Settings {
 #[test]
 fn a_wifi_box_names_the_ssid_and_a_profile_name_that_differs() {
     assert_eq!(network_name(&profile_named("Home", Some(b"Home"))), "Home");
-    assert_eq!(
-        network_name(&profile_named("i21-ask", Some(b"i21ap"))),
-        "i21ap (i21-ask)"
-    );
-    assert_eq!(
-        network_name(&profile_named("Office VPN", None)),
-        "Office VPN"
-    );
+    assert_eq!(network_name(&profile_named("i21-ask", Some(b"i21ap"))), "i21ap (i21-ask)");
+    assert_eq!(network_name(&profile_named("Office VPN", None)), "Office VPN");
     assert_eq!(network_name(&profile_named("", None)), "u-1");
 }
 
@@ -111,10 +102,7 @@ fn an_expect_from_a_sandboxed_caller_is_refused() {
         return;
     };
     let proc = vpn::testdir::TestDir::new();
-    let root = proc
-        .path()
-        .join(std::process::id().to_string())
-        .join("root");
+    let root = proc.path().join(std::process::id().to_string()).join("root");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join(".flatpak-info"), "[Application]\nname=x\n").unwrap();
     zbus::block_on(async {
@@ -125,16 +113,12 @@ fn an_expect_from_a_sandboxed_caller_is_refused() {
         let to = agent.unique_name().unwrap().to_string();
         let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
         for member in ["Expect", "Expects"] {
-            let reply = caller
-                .call_method(Some(to.as_str()), path, Some(iface), member, &("u-1",))
-                .await;
+            let reply =
+                caller.call_method(Some(to.as_str()), path, Some(iface), member, &("u-1",)).await;
             let denied = format!("{:?}", reply.as_ref().err());
             assert!(denied.contains("AccessDenied"), "{member}: {reply:?}");
         }
-        assert!(
-            !lock(&expected).expects("u-1", Instant::now()),
-            "nothing expected"
-        );
+        assert!(!lock(&expected).expects("u-1", Instant::now()), "nothing expected");
     });
 }
 
@@ -179,19 +163,14 @@ async fn networkmanager(
     taken: bool,
 ) -> zbus::Connection {
     let conn = connect(address).await;
-    let manager = Manager {
-        seen,
-        refuse: refuse.into(),
-        taken,
-    };
+    let manager = Manager { seen, refuse: refuse.into(), taken };
     serve(&conn, MANAGER_PATH, manager).await;
     conn.request_name(NM).await.unwrap();
     conn
 }
 
 fn next(seen: &Receiver<Registration>, what: &str) -> Registration {
-    seen.recv_timeout(Duration::from_secs(5))
-        .unwrap_or_else(|_| panic!("{what}"))
+    seen.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| panic!("{what}"))
 }
 
 fn agent_registering(address: &str) -> Receiver<Msg> {
@@ -204,9 +183,7 @@ fn agent_keeping(address: &str, owner: Owner) -> Receiver<Msg> {
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
-            keep_registered(&conn, "reprise.netagent.session7", &owner, &poster, async {
-            })
-            .await;
+            keep_registered(&conn, "reprise.netagent.session7", &owner, &poster, async {}).await;
         })
     });
     msgs
@@ -222,10 +199,7 @@ fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_ag
     let owner = Owner::default();
     let msgs = agent_keeping(&bus.1, owner.clone());
     let (id, caps, _) = next(&seen, "registered at start");
-    assert_eq!(
-        (id.as_str(), caps),
-        ("reprise.netagent.session7", VPN_HINTS)
-    );
+    assert_eq!((id.as_str(), caps), ("reprise.netagent.session7", VPN_HINTS));
     assert!(msgs.try_recv().is_err(), "nothing is cancelled at start");
     let unique = |c: &zbus::Connection| Some(c.unique_name().unwrap().to_string());
     assert_eq!(owner.lock().name, unique(&first), "only the first may call");
@@ -240,15 +214,8 @@ fn a_restarted_networkmanager_cancels_every_request_and_gets_the_registration_ag
     let second = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
     let (id, ..) = next(&seen, "registered with the new owner");
     assert_eq!(id, "reprise.netagent.session7");
-    assert_eq!(
-        owner.lock().name,
-        unique(&second),
-        "only the second may call"
-    );
-    assert!(
-        seen.recv_timeout(Duration::from_millis(300)).is_err(),
-        "one registration per owner"
-    );
+    assert_eq!(owner.lock().name, unique(&second), "only the second may call");
+    assert!(seen.recv_timeout(Duration::from_millis(300)).is_err(), "one registration per owner");
 }
 
 #[test]
@@ -259,24 +226,16 @@ fn the_first_registration_waits_until_the_sessions_state_is_known() {
     let (seen_tx, seen) = channel();
     let _nm = zbus::block_on(networkmanager(&bus.1, seen_tx, 0, false));
     let (known, first_read) = async_channel::bounded::<()>(1);
-    let (address, (poster, _msgs)) = (
-        bus.1.clone(),
-        repriseapp::Poster::channel(repriseapp::Waker::noop()),
-    );
+    let (address, (poster, _msgs)) =
+        (bus.1.clone(), repriseapp::Poster::channel(repriseapp::Waker::noop()));
     std::thread::spawn(move || {
         zbus::block_on(async {
             let conn = connect(&address).await;
             let known = async {
                 let _ = first_read.recv().await;
             };
-            keep_registered(
-                &conn,
-                "reprise.netagent.session7",
-                &Owner::default(),
-                &poster,
-                known,
-            )
-            .await;
+            keep_registered(&conn, "reprise.netagent.session7", &Owner::default(), &poster, known)
+                .await;
         })
     });
     assert!(
@@ -318,10 +277,7 @@ fn a_networkmanager_restart_during_the_wait_cancels_nothing_after_the_registrati
         msgs.recv_timeout(Duration::from_millis(300)).is_err(),
         "the changes queued during the wait cancel nothing"
     );
-    assert!(
-        seen.recv_timeout(Duration::from_millis(100)).is_err(),
-        "one registration"
-    );
+    assert!(seen.recv_timeout(Duration::from_millis(100)).is_err(), "one registration");
 }
 
 #[test]
@@ -349,10 +305,7 @@ fn only_a_refused_registration_is_tried_again_after_a_pause() {
     let (.., refused) = next(&seen, "the first try");
     let (.., taken) = next(&seen, "the try after the pause");
     let pause = taken - refused;
-    assert!(
-        (Duration::from_millis(900)..Duration::from_secs(3)).contains(&pause),
-        "{pause:?}"
-    );
+    assert!((Duration::from_millis(900)..Duration::from_secs(3)).contains(&pause), "{pause:?}");
     assert!(
         seen.recv_timeout(Duration::from_millis(2500)).is_err(),
         "no try after the registration is taken"
@@ -382,12 +335,7 @@ struct Logind {
     in_front: bool,
 }
 
-const FRONT: Logind = Logind {
-    locked: false,
-    active: true,
-    seat: true,
-    in_front: true,
-};
+const FRONT: Logind = Logind { locked: false, active: true, seat: true, in_front: true };
 
 struct LoginManager;
 
@@ -418,10 +366,7 @@ impl LoginSession {
     #[zbus(property)]
     fn seat(&self) -> (String, OwnedObjectPath) {
         if self.0.seat {
-            (
-                "seat0".into(),
-                OwnedObjectPath::try_from(SEAT_PATH).unwrap(),
-            )
+            ("seat0".into(), OwnedObjectPath::try_from(SEAT_PATH).unwrap())
         } else {
             (String::new(), OwnedObjectPath::try_from("/").unwrap())
         }
@@ -452,10 +397,7 @@ async fn logind(address: &str, state: Logind) -> zbus::Connection {
 fn change(logind: &zbus::Connection, to: Logind) {
     zbus::block_on(async {
         let server = logind.object_server();
-        let session = server
-            .interface::<_, LoginSession>(SESSION_PATH)
-            .await
-            .unwrap();
+        let session = server.interface::<_, LoginSession>(SESSION_PATH).await.unwrap();
         let seat = server.interface::<_, LoginSeat>(SEAT_PATH).await.unwrap();
         // Held until the signals are out: a property read waits on them.
         let (mut s, mut t) = (session.get_mut().await, seat.get_mut().await);
@@ -463,9 +405,7 @@ fn change(logind: &zbus::Connection, to: Logind) {
         let emitter = session.signal_emitter();
         s.locked_hint_changed(emitter).await.unwrap();
         s.active_changed(emitter).await.unwrap();
-        t.active_session_changed(seat.signal_emitter())
-            .await
-            .unwrap();
+        t.active_session_changed(seat.signal_emitter()).await.unwrap();
         drop((s, t));
     });
 }
@@ -536,12 +476,7 @@ fn next_known(msgs: &Receiver<Msg>, what: &str) -> Facts {
 }
 
 /// A remote desktop session in the background: logind has it locked and inactive.
-const BACKGROUND: Logind = Logind {
-    locked: true,
-    active: false,
-    seat: true,
-    in_front: false,
-};
+const BACKGROUND: Logind = Logind { locked: true, active: false, seat: true, in_front: false };
 
 #[test]
 fn the_compositors_view_is_posted_beside_loginds_state_and_followed() {
@@ -549,20 +484,14 @@ fn the_compositors_view_is_posted_beside_loginds_state_and_followed() {
         return;
     };
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let seen = View {
-        viewed: true,
-        locked: false,
-    };
+    let seen = View { viewed: true, locked: false };
     let shell = zbus::block_on(compositor(&bus.1, seen));
     let msgs = following(&bus.1);
     let facts = next_known(&msgs, "the state at the start");
     assert_eq!(facts.view, Some(seen));
     assert_eq!(facts.allow(true), Ok(()), "its client sees it unlocked");
 
-    let unseen = View {
-        viewed: false,
-        locked: true,
-    };
+    let unseen = View { viewed: false, locked: true };
     change_view(&shell, unseen);
     let facts = next_known(&msgs, "the client left");
     assert_eq!(facts.view, Some(unseen));
@@ -589,10 +518,7 @@ fn a_compositor_that_appears_later_is_followed() {
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
     let msgs = following(&bus.1);
     assert_eq!(facts_posted(&msgs, "logind alone").unwrap().view, None);
-    let seen = View {
-        viewed: true,
-        locked: false,
-    };
+    let seen = View { viewed: true, locked: false };
     let _shell = zbus::block_on(compositor(&bus.1, seen));
     assert_eq!(next_known(&msgs, "the compositor came").view, Some(seen));
 }
@@ -603,28 +529,18 @@ fn a_view_that_cannot_be_read_or_whose_compositor_left_is_unknown() {
         return;
     };
     let login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let seen = View {
-        viewed: true,
-        locked: false,
-    };
+    let seen = View { viewed: true, locked: false };
     let shell = zbus::block_on(compositor(&bus.1, seen));
     let msgs = following(&bus.1);
     assert_eq!(next_known(&msgs, "the start").view, Some(seen));
 
     zbus::block_on(async {
         let server = shell.object_server();
-        server
-            .remove::<FakeView, _>(reprisebus::view::PATH)
-            .await
-            .unwrap();
+        server.remove::<FakeView, _>(reprisebus::view::PATH).await.unwrap();
     });
     // The object is gone without a signal; logind's next change prompts the read.
     change(&login, BACKGROUND);
-    assert_eq!(
-        facts_posted(&msgs, "the failed read"),
-        None,
-        "no box while the view is unknown"
-    );
+    assert_eq!(facts_posted(&msgs, "the failed read"), None, "no box while the view is unknown");
 
     zbus::block_on(serve(&shell, reprisebus::view::PATH, FakeView(seen)));
     assert_eq!(next_known(&msgs, "read again").view, Some(seen));
@@ -642,19 +558,12 @@ fn a_view_from_a_process_other_than_the_compositor_is_never_trusted() {
         return;
     };
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let seen = View {
-        viewed: true,
-        locked: false,
-    };
+    let seen = View { viewed: true, locked: false };
     let _squatter = zbus::block_on(compositor(&bus.1, seen));
     let msgs = following_compositor(&bus.1, Some(std::process::id() + 1));
     assert_eq!(facts_posted(&msgs, "the start"), None);
     let msgs = following_compositor(&bus.1, None);
-    assert_eq!(
-        facts_posted(&msgs, "no compositor pid"),
-        None,
-        "an owner nobody can check"
-    );
+    assert_eq!(facts_posted(&msgs, "no compositor pid"), None, "an owner nobody can check");
 }
 
 #[test]
@@ -663,10 +572,7 @@ fn a_session_bus_connection_that_ends_leaves_the_state_unknown() {
         return;
     };
     let _login = zbus::block_on(logind(&bus.1, BACKGROUND));
-    let seen = View {
-        viewed: true,
-        locked: false,
-    };
+    let seen = View { viewed: true, locked: false };
     let _shell = zbus::block_on(compositor(&bus.1, seen));
     let session_bus = zbus::block_on(connect(&bus.1));
     let (followed, address) = (session_bus.clone(), bus.1.clone());
@@ -703,47 +609,18 @@ fn the_sessions_state_is_posted_at_the_start_and_on_each_change() {
     };
     let login = zbus::block_on(logind(&bus.1, FRONT));
     let msgs = following(&bus.1);
-    let front = Facts {
-        locked: false,
-        active: true,
-        in_front: true,
-        view: None,
-    };
+    let front = Facts { locked: false, active: true, in_front: true, view: None };
     assert_eq!(facts_posted(&msgs, "the state at the start"), Some(front));
 
-    change(
-        &login,
-        Logind {
-            locked: true,
-            ..FRONT
-        },
-    );
-    let locked = Facts {
-        locked: true,
-        ..front
-    };
+    change(&login, Logind { locked: true, ..FRONT });
+    let locked = Facts { locked: true, ..front };
     assert_eq!(facts_posted(&msgs, "the lock"), Some(locked));
 
-    let away = Logind {
-        active: false,
-        in_front: false,
-        ..FRONT
-    };
+    let away = Logind { active: false, in_front: false, ..FRONT };
     change(&login, away);
-    let away = Facts {
-        locked: false,
-        active: false,
-        in_front: false,
-        view: None,
-    };
-    assert_eq!(
-        facts_posted(&msgs, "the switch to another session"),
-        Some(away)
-    );
-    assert!(
-        msgs.recv_timeout(Duration::from_millis(300)).is_err(),
-        "one post per change of state"
-    );
+    let away = Facts { locked: false, active: false, in_front: false, view: None };
+    assert_eq!(facts_posted(&msgs, "the switch to another session"), Some(away));
+    assert!(msgs.recv_timeout(Duration::from_millis(300)).is_err(), "one post per change of state");
 }
 
 #[test]
@@ -753,12 +630,7 @@ fn a_stream_of_signals_during_each_read_still_lets_a_change_post() {
     };
     let login = zbus::block_on(logind(&bus.1, FRONT));
     let msgs = following(&bus.1);
-    let front = Facts {
-        locked: false,
-        active: true,
-        in_front: true,
-        view: None,
-    };
+    let front = Facts { locked: false, active: true, in_front: true, view: None };
     assert_eq!(facts_posted(&msgs, "the state at the start"), Some(front));
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -775,13 +647,7 @@ fn a_stream_of_signals_during_each_read_still_lets_a_change_post() {
             }
         })
     });
-    change(
-        &login,
-        Logind {
-            locked: true,
-            ..FRONT
-        },
-    );
+    change(&login, Logind { locked: true, ..FRONT });
     // A read here takes a few ms; one that must outlast the stream would not post within this.
     let posted = msgs.recv_timeout(Duration::from_secs(2));
     stop.store(true, Ordering::Relaxed);
@@ -789,13 +655,7 @@ fn a_stream_of_signals_during_each_read_still_lets_a_change_post() {
     let Ok(Msg::Facts(posted)) = posted else {
         panic!("the lock is posted within 2 s while the signals keep coming");
     };
-    assert_eq!(
-        posted,
-        Some(Facts {
-            locked: true,
-            ..front
-        })
-    );
+    assert_eq!(posted, Some(Facts { locked: true, ..front }));
 }
 
 #[test]
@@ -826,11 +686,7 @@ fn a_seatless_session_is_never_in_front() {
     let Some(bus) = bus_with_no_services() else {
         return;
     };
-    let seatless = Logind {
-        seat: false,
-        in_front: false,
-        ..FRONT
-    };
+    let seatless = Logind { seat: false, in_front: false, ..FRONT };
     let _login = zbus::block_on(logind(&bus.1, seatless));
     let msgs = following(&bus.1);
     let facts = facts_posted(&msgs, "the state at the start").unwrap();
@@ -846,27 +702,15 @@ fn a_failed_read_posts_an_unknown_state_until_a_read_succeeds() {
     let msgs = following(&bus.1);
     assert!(facts_posted(&msgs, "the state at the start").is_some());
 
-    let locked = Logind {
-        locked: true,
-        ..FRONT
-    };
+    let locked = Logind { locked: true, ..FRONT };
     zbus::block_on(async {
         let server = login.object_server();
-        server
-            .remove::<LoginSession, _>(SESSION_PATH)
-            .await
-            .unwrap();
+        server.remove::<LoginSession, _>(SESSION_PATH).await.unwrap();
         let seat = server.interface::<_, LoginSeat>(SEAT_PATH).await.unwrap();
         let s = seat.get().await;
-        s.active_session_changed(seat.signal_emitter())
-            .await
-            .unwrap();
+        s.active_session_changed(seat.signal_emitter()).await.unwrap();
     });
-    assert_eq!(
-        facts_posted(&msgs, "the failed read"),
-        None,
-        "no box while the state is unknown"
-    );
+    assert_eq!(facts_posted(&msgs, "the failed read"), None, "no box while the state is unknown");
     zbus::block_on(serve(&login, SESSION_PATH, LoginSession(locked)));
     let read = facts_posted(&msgs, "the read tried again").unwrap();
     assert!(read.locked);
@@ -884,12 +728,7 @@ struct World {
     offers: async_channel::Receiver<balloon::Offer>,
 }
 
-const SEEN: Facts = Facts {
-    locked: false,
-    active: true,
-    in_front: true,
-    view: None,
-};
+const SEEN: Facts = Facts { locked: false, active: true, in_front: true, view: None };
 
 async fn expectations(address: &str, session: &str) -> (zbus::Connection, Shared) {
     expectations_judged(address, session, HostOnly::default()).await
@@ -903,12 +742,8 @@ async fn expectations_judged(
     let conn = connect(address).await;
     let expected = Shared::default();
     let (kick, _) = async_channel::bounded(1);
-    let iface = Expectations {
-        expected: expected.clone(),
-        kick,
-        host_only,
-        unlocking: Default::default(),
-    };
+    let iface =
+        Expectations { expected: expected.clone(), kick, host_only, unlocking: Default::default() };
     serve(&conn, reprisebus::netagent::PATH, iface).await;
     let name = reprisebus::netagent::name(session).unwrap();
     conn.request_name(name).await.unwrap();
@@ -922,10 +757,7 @@ fn world() -> Option<World> {
 fn world_with(keyring: Option<State>) -> Option<World> {
     world_in(
         keyring,
-        reprise_network::vpnplugin::Plugins {
-            dirs: Vec::new(),
-            ..Default::default()
-        },
+        reprise_network::vpnplugin::Plugins { dirs: Vec::new(), ..Default::default() },
     )
 }
 
@@ -934,10 +766,7 @@ fn world_in(keyring: Option<State>, plugins: reprise_network::vpnplugin::Plugins
 }
 
 fn world_noting(keyring: Option<State>, notes: StateFile) -> Option<World> {
-    let plugins = reprise_network::vpnplugin::Plugins {
-        dirs: Vec::new(),
-        ..Default::default()
-    };
+    let plugins = reprise_network::vpnplugin::Plugins { dirs: Vec::new(), ..Default::default() };
     world_judged(keyring, plugins, HostOnly::default(), Some(notes))
 }
 
@@ -982,17 +811,7 @@ fn world_judged(
         (agent, nm, expected)
     });
     let to = agent.unique_name().unwrap().to_string();
-    Some(World {
-        _bus: bus,
-        _agent: agent,
-        msgs,
-        nm,
-        to,
-        expected,
-        owner,
-        keyring,
-        offers,
-    })
+    Some(World { _bus: bus, _agent: agent, msgs, nm, to, expected, owner, keyring, offers })
 }
 
 type Dict = HashMap<String, HashMap<String, OwnedVariant>>;
@@ -1069,12 +888,7 @@ fn get_setting(
 ) -> Receiver<Result<Dict, String>> {
     let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
     let hints: Vec<String> = hints.iter().map(|h| h.to_string()).collect();
-    call(
-        from,
-        &w.to,
-        "GetSecrets",
-        (dict, path, setting, hints, flags),
-    )
+    call(from, &w.to, "GetSecrets", (dict, path, setting, hints, flags))
 }
 
 fn reply(rx: &Receiver<Result<Dict, String>>) -> Result<Dict, String> {
@@ -1121,10 +935,7 @@ fn an_8021x_request_gets_the_password_its_method_needs() {
     dict.insert(
         EAP.into(),
         HashMap::from([
-            (
-                "eap".into(),
-                OwnedVariant::try_from(Variant::from(vec!["peap"])).unwrap(),
-            ),
+            ("eap".into(), OwnedVariant::try_from(Variant::from(vec!["peap"])).unwrap()),
             ("phase2-auth".into(), v("mschapv2")),
             ("identity".into(), v("ann")),
             ("password-flags".into(), OwnedVariant::from(2u32)),
@@ -1179,10 +990,7 @@ fn a_macsec_request_gets_the_key_typed_in_the_box_naming_its_key_name() {
     })
     .unwrap();
     let secrets = reply(&rx).unwrap();
-    assert_eq!(
-        String::try_from(secrets["macsec"]["mka-cak"].clone()).unwrap(),
-        cak
-    );
+    assert_eq!(String::try_from(secrets["macsec"]["mka-cak"].clone()).unwrap(), cak);
     assert_eq!(secrets["macsec"].len(), 1, "only the key goes back");
 }
 
@@ -1222,10 +1030,7 @@ fn a_macsec_reconnect_soon_after_a_kept_key_activated_is_taken_as_refused() {
     let nm = saved(&w, macsec_kept(), Fake::default());
     let ask = || get_setting(&w, &w.nm, macsec_kept(), "macsec", &[], USER_ASKS);
     let first = reply(&ask()).unwrap();
-    assert_eq!(
-        String::try_from(first["macsec"]["mka-cak"].clone()).unwrap(),
-        cak
-    );
+    assert_eq!(String::try_from(first["macsec"]["mka-cak"].clone()).unwrap(), cak);
     nm.set(ACTIVATED);
     // The follow would read ACTIVATED within 250 ms, were it to drop the mark.
     std::thread::sleep(Duration::from_secs(1));
@@ -1243,12 +1048,7 @@ fn the_boxs_cancel_stops_networkmanagers_search() {
     let Some(w) = world() else {
         return;
     };
-    let rx = get_secrets(
-        &w,
-        &w.nm,
-        home("sae"),
-        USER_ASKS | reprise_network::rules::REQUEST_NEW,
-    );
+    let rx = get_secrets(&w, &w.nm, home("sae"), USER_ASKS | reprise_network::rules::REQUEST_NEW);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
@@ -1298,25 +1098,15 @@ fn an_autoconnect_that_needs_a_box_offers_its_balloon_and_is_handed_on() {
     assert_eq!(reply(&rx), error("NoSecrets"));
     let offer = w.offers.try_recv().expect("a balloon is offered");
     assert_eq!(
-        (
-            offer.uuid.as_str(),
-            offer.path.as_str(),
-            offer.network.as_str()
-        ),
+        (offer.uuid.as_str(), offer.path.as_str(), offer.network.as_str()),
         ("u-1", CONNECTION, "Home")
     );
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), 0);
     assert_eq!(reply(&rx), error("NoSecrets"));
-    lock(&w.expected).facts = Some(Facts {
-        locked: true,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), auto);
     assert_eq!(reply(&rx), error("NoSecrets"));
-    assert!(
-        w.offers.try_recv().is_err(),
-        "no balloon for a read or under a lock"
-    );
+    assert!(w.offers.try_recv().is_err(), "no balloon for a read or under a lock");
 }
 
 #[test]
@@ -1349,9 +1139,7 @@ fn a_dict_past_a_limit_is_refused_as_invalid() {
     };
     let mut dict = home("wpa-psk");
     let long = OwnedVariant::try_from(Variant::from("x".repeat(dict::STR_MAX + 1))).unwrap();
-    dict.get_mut("connection")
-        .unwrap()
-        .insert("id".into(), long);
+    dict.get_mut("connection").unwrap().insert("id".into(), long);
     let rx = get_secrets(&w, &w.nm, dict, USER_ASKS);
     assert_eq!(reply(&rx), error("InvalidConnection"));
 }
@@ -1367,10 +1155,7 @@ fn a_cancel_is_passed_on_and_an_unknown_one_is_no_error() {
     let Ok(Msg::Cancel(key)) = w.msgs.recv_timeout(Duration::from_secs(5)) else {
         panic!("the cancel reaches the model");
     };
-    assert_eq!(
-        (key.path.as_str(), key.setting.as_str()),
-        (CONNECTION, WIFI)
-    );
+    assert_eq!((key.path.as_str(), key.setting.as_str()), (CONNECTION, WIFI));
 }
 
 fn expectation<R>(from: &zbus::Connection, session: &str, method: &str, uuid: &str) -> R
@@ -1423,28 +1208,13 @@ fn a_session_that_cannot_box_expects_nothing_and_says_so() {
         return;
     };
     let caller = zbus::block_on(connect(&w._bus.1));
-    for facts in [
-        None,
-        Some(Facts {
-            active: false,
-            ..SEEN
-        }),
-        Some(Facts {
-            locked: true,
-            ..SEEN
-        }),
-    ] {
+    for facts in [None, Some(Facts { active: false, ..SEEN }), Some(Facts { locked: true, ..SEEN })]
+    {
         lock(&w.expected).facts = facts;
-        assert!(
-            !expectation::<bool>(&caller, "7", "Expect", "u-1"),
-            "{facts:?}: Expect is false"
-        );
+        assert!(!expectation::<bool>(&caller, "7", "Expect", "u-1"), "{facts:?}: Expect is false");
         assert!(!expectation::<bool>(&caller, "7", "Expects", "u-1"));
     }
-    lock(&w.expected).facts = Some(Facts {
-        in_front: false,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { in_front: false, ..SEEN });
     assert!(
         expectation::<bool>(&caller, "7", "Expect", "u-1"),
         "a session behind no seat boxes what it expects"
@@ -1496,10 +1266,7 @@ fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
     let proc = vpn::testdir::TestDir::new();
     let pid = std::process::id().to_string();
     std::os::unix::fs::symlink(format!("/proc/{pid}"), proc.path().join(&pid)).unwrap();
-    let plugins = reprise_network::vpnplugin::Plugins {
-        dirs: Vec::new(),
-        ..Default::default()
-    };
+    let plugins = reprise_network::vpnplugin::Plugins { dirs: Vec::new(), ..Default::default() };
     let Some(w) = world_judged(None, plugins, HostOnly::under(proc.path()), None) else {
         return;
     };
@@ -1525,9 +1292,8 @@ fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
         }
         c
     });
-    let agents: Vec<_> = (8..16)
-        .map(|s| zbus::block_on(expectations(&w._bus.1, &s.to_string())))
-        .collect();
+    let agents: Vec<_> =
+        (8..16).map(|s| zbus::block_on(expectations(&w._bus.1, &s.to_string()))).collect();
     let listed = zbus::block_on(async {
         let dbus = zbus::fdo::DBusProxy::new(&w.nm).await.unwrap();
         dbus.list_names().await.unwrap()
@@ -1557,11 +1323,7 @@ fn names_of_another_form_dont_crowd_out_another_sessions_agent() {
     );
     lock(&agents[expecting - 8].1).expect("u-1", Instant::now());
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
-    assert_eq!(
-        reply(&rx),
-        error("NoSecrets"),
-        "handed on to session {expecting}"
-    );
+    assert_eq!(reply(&rx), error("NoSecrets"), "handed on to session {expecting}");
     drop((dotted, sandboxed.stdin.take()));
     assert!(sandboxed.wait().unwrap().success(), "the squatter ends");
     drop(out);
@@ -1628,9 +1390,7 @@ fn a_cancel_while_other_agents_are_asked_ends_the_request_and_no_box_opens() {
     let silent = zbus::block_on(async {
         let conn = connect(&w._bus.1).await;
         serve(&conn, reprisebus::netagent::PATH, Silent).await;
-        conn.request_name("reprise.netagent.session9")
-            .await
-            .unwrap();
+        conn.request_name("reprise.netagent.session9").await.unwrap();
         conn
     });
     let started = Instant::now();
@@ -1640,14 +1400,8 @@ fn a_cancel_while_other_agents_are_asked_ends_the_request_and_no_box_opens() {
     let cancel = call(&w.nm, &w.to, "CancelGetSecrets", (path, WIFI));
     assert_eq!(reply(&cancel), Ok(Dict::new()));
     assert_eq!(reply(&rx), error("AgentCanceled"));
-    assert!(
-        started.elapsed() < ASK_OTHERS * 3,
-        "a silent agent holds it up a second at most"
-    );
-    assert!(
-        matches!(w.msgs.try_recv(), Ok(Msg::Cancel(_))),
-        "the cancel reached the model"
-    );
+    assert!(started.elapsed() < ASK_OTHERS * 3, "a silent agent holds it up a second at most");
+    assert!(matches!(w.msgs.try_recv(), Ok(Msg::Cancel(_))), "the cancel reached the model");
     assert!(w.msgs.try_recv().is_err(), "and no box after it");
     drop(silent);
 }
@@ -1713,10 +1467,7 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
     });
     let ask = Ask {
         id: 1,
-        key: Key {
-            path: CONNECTION.into(),
-            setting: WIFI.into(),
-        },
+        key: Key { path: CONNECTION.into(), setting: WIFI.into() },
         uuid: "u-1".into(),
         network: "Home".into(),
         identity: String::new(),
@@ -1730,10 +1481,7 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
     };
     let tags = || {
         let now = Instant::now();
-        let ask = Ask {
-            at: now,
-            ..ask.clone()
-        };
+        let ask = Ask { at: now, ..ask.clone() };
         lock(&expected).tags(&ask, now)
     };
     let until = |done: &dyn Fn() -> bool| {
@@ -1743,14 +1491,8 @@ fn a_failed_read_of_active_connections_tags_nothing_and_is_tried_again() {
         }
         done()
     };
-    assert!(
-        until(&|| !tags()),
-        "the failed first read tags nothing while it is unconfirmed"
-    );
-    assert!(
-        until(&tags),
-        "a read tried again with no signal confirms it activating"
-    );
+    assert!(until(&|| !tags()), "the failed first read tags nothing while it is unconfirmed");
+    assert!(until(&tags), "a read tried again with no signal confirms it activating");
 }
 
 fn owned(psk: Option<&str>) -> Dict {
@@ -1758,10 +1500,7 @@ fn owned(psk: Option<&str>) -> Dict {
     let wifi = d.get_mut(WIFI).unwrap();
     wifi.insert("psk-flags".into(), OwnedVariant::from(1u32));
     if let Some(p) = psk {
-        wifi.insert(
-            "psk".into(),
-            OwnedVariant::try_from(Variant::from(p)).unwrap(),
-        );
+        wifi.insert("psk".into(), OwnedVariant::try_from(Variant::from(p)).unwrap());
     }
     d
 }
@@ -1821,10 +1560,7 @@ fn a_locked_keyring_is_left_locked_while_the_session_may_not_box() {
     let Some(w) = world_with(Some(State::with(&[stored_psk("hunter22")], true))) else {
         return;
     };
-    lock(&w.expected).facts = Some(Facts {
-        locked: true,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request goes on to the model");
@@ -1871,10 +1607,7 @@ fn tls_kept() -> Dict {
         HashMap::from([
             ("eap".into(), eap),
             ("identity".into(), v("ann")),
-            (
-                "private-key-password-flags".into(),
-                OwnedVariant::from(1u32),
-            ),
+            ("private-key-password-flags".into(), OwnedVariant::from(1u32)),
         ]),
     );
     d
@@ -1885,9 +1618,7 @@ fn bound(d: &Dict) -> Vec<(String, String)> {
     let bytes = zbus::wire::to_bytes(ctxt, d).unwrap();
     let (decoded, _): (Decoded, _) = bytes.deserialize().unwrap();
     let settings = decoded.0.unwrap();
-    (keyring::binding(&settings, false).into_iter())
-        .map(|(k, v)| (k.to_owned(), v))
-        .collect()
+    (keyring::binding(&settings, false).into_iter()).map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
 fn stored_key_password(value: &str) -> Stored {
@@ -1918,10 +1649,7 @@ fn card_kept() -> Dict {
         |s: &str| OwnedVariant::try_from(Variant::from(format!("{s}\0").into_bytes())).unwrap();
     eap.insert("private-key".into(), uri("pkcs11:token=Card;object=ann"));
     eap.insert("client-cert".into(), uri("pkcs11:token=Card;object=ann"));
-    eap.insert(
-        "client-cert-password-flags".into(),
-        OwnedVariant::from(1u32),
-    );
+    eap.insert("client-cert-password-flags".into(), OwnedVariant::from(1u32));
     d
 }
 
@@ -1958,22 +1686,12 @@ fn a_refused_card_pin_is_deleted_and_the_typed_one_kept_once_its_activation_is_u
         return;
     };
     let nm = saved(&w, card_kept(), Fake::default());
-    let rx = get_setting(
-        &w,
-        &w.nm,
-        card_kept(),
-        EAP,
-        &[],
-        USER_ASKS | rules::REQUEST_NEW,
-    );
+    let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], USER_ASKS | rules::REQUEST_NEW);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
     let pin = |object| {
-        let pin = Secret::CardPin {
-            object,
-            phase2: false,
-        };
+        let pin = Secret::CardPin { object, phase2: false };
         (pin, Some("Card".to_owned()))
     };
     use need::CardObject::{ClientCert, Key};
@@ -1999,11 +1717,7 @@ fn a_kept_card_pin_whose_activation_fails_is_deleted() {
     };
     let nm = saved(&w, card_kept(), Fake::default());
     let rx = get_setting(&w, &w.nm, card_kept(), EAP, &[], rules::ALLOW_INTERACTION);
-    assert_eq!(
-        eap_texts(reply(&rx))["client-cert-password"],
-        "1111",
-        "an autoconnect"
-    );
+    assert_eq!(eap_texts(reply(&rx))["client-cert-password"], "1111", "an autoconnect");
     assert!(w.msgs.try_recv().is_err(), "no box");
     nm.set(DEACTIVATED);
     reprisebus::testbus::until("the PINs are deleted", || items(&w) == 0);
@@ -2012,10 +1726,7 @@ fn a_kept_card_pin_whose_activation_fails_is_deleted() {
 fn crowd(nm: &Saved, n: usize) {
     let mut list = nm.actives.lock().unwrap();
     for i in 0..n {
-        let path = format!(
-            "/org/freedesktop/NetworkManager/ActiveConnection/{}",
-            100 + i
-        );
+        let path = format!("/org/freedesktop/NetworkManager/ActiveConnection/{}", 100 + i);
         list.push(OwnedObjectPath::try_from(path).unwrap());
     }
 }
@@ -2092,23 +1803,14 @@ fn a_card_pin_the_profile_keeps_stays_noted_until_it_is_made_never_saved() {
     let Some(w) = world_noting(Some(State::default()), at.clone()) else {
         return;
     };
-    let refused = Fake {
-        refused: true,
-        ..Fake::default()
-    };
+    let refused = Fake { refused: true, ..Fake::default() };
     let nm = saved(&w, card_in_profile(), refused);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
     let noted = unproven::load(&at).unwrap();
     assert_eq!(noted.len(), 1, "noted as the reply went back");
-    assert_eq!(
-        (noted[0].uuid.as_str(), noted[0].setting.as_str()),
-        ("u-1", EAP)
-    );
-    assert_eq!(
-        noted[0].keys,
-        ["private-key-password", "client-cert-password"]
-    );
+    assert_eq!((noted[0].uuid.as_str(), noted[0].setting.as_str()), ("u-1", EAP));
+    assert_eq!(noted[0].keys, ["private-key-password", "client-cert-password"]);
     let proof = noted[0].proof.as_ref().map(|p| p.active.as_str());
     assert_eq!(proof, Some(ACTIVE), "the one pending activation");
     nm.set(DEACTIVATED);
@@ -2128,10 +1830,7 @@ fn a_card_pin_typed_while_two_activations_wait_is_never_proven() {
     let Some(w) = world_noting(Some(State::default()), at.clone()) else {
         return;
     };
-    let refused = Fake {
-        refused: true,
-        ..Fake::default()
-    };
+    let refused = Fake { refused: true, ..Fake::default() };
     let nm = saved(&w, card_in_profile(), refused);
     let other = nm.activate(ACTIVE_2, ACTIVATING);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
@@ -2154,19 +1853,13 @@ pub(super) fn proc_hidden(system: &zbus::Connection) -> bool {
 }
 
 fn hide_proc(w: &World) {
-    PROC_HIDDEN
-        .lock()
-        .unwrap()
-        .push(w._agent.server_guid().to_string());
+    PROC_HIDDEN.lock().unwrap().push(w._agent.server_guid().to_string());
 }
 
 /// With no activation to follow, the flags are written as soon as the reply goes back, and an
 /// accepted write drops the note; a refused one leaves it for the test to read.
 fn refused_now() -> Fake {
-    Fake {
-        refused: true,
-        ..Fake::default()
-    }
+    Fake { refused: true, ..Fake::default() }
 }
 
 #[test]
@@ -2211,10 +1904,7 @@ fn a_card_pin_typed_past_64_active_connections_is_never_proven() {
 
 #[test]
 fn a_card_pin_made_never_saved_or_taken_by_the_card_is_no_longer_noted() {
-    for (state, flags) in [
-        (DEACTIVATED, rules::NOT_SAVED),
-        (ACTIVATED, rules::AGENT_OWNED),
-    ] {
+    for (state, flags) in [(DEACTIVATED, rules::NOT_SAVED), (ACTIVATED, rules::AGENT_OWNED)] {
         let at = notes(&format!("done-{state}"));
         let Some(w) = world_noting(Some(State::default()), at.clone()) else {
             return;
@@ -2241,10 +1931,7 @@ fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() 
     let kept = OwnedVariant::from(rules::AGENT_OWNED);
     let eap = mixed.get_mut(EAP).unwrap();
     eap.insert("private-key-password-flags".into(), kept);
-    let refused = Fake {
-        refused: true,
-        ..Fake::default()
-    };
+    let refused = Fake { refused: true, ..Fake::default() };
     let nm = saved(&w, mixed.clone(), refused);
     let rx = get_setting(&w, &w.nm, mixed, EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", true);
@@ -2254,14 +1941,7 @@ fn a_box_with_a_kept_password_notes_only_the_card_pin_until_it_is_never_saved() 
     nm.update();
     let try_now = || {
         let waits = [Duration::ZERO];
-        zbus::block_on(never_save(
-            &w._agent,
-            (CONNECTION, None),
-            EAP,
-            &keys,
-            waits,
-            || Ok(()),
-        ))
+        zbus::block_on(never_save(&w._agent, (CONNECTION, None), EAP, &keys, waits, || Ok(())))
     };
     assert!(!try_now(), "the PIN is still saved in the profile");
     assert_eq!(
@@ -2321,27 +2001,15 @@ fn a_note_for_anything_but_this_users_card_pins_is_dropped_untouched() {
     let at = notes("resume");
     note_pin(&at, "u-1", WIFI, "psk");
     resume(&w, &at, "ann", &[Duration::ZERO]);
-    assert_eq!(
-        unproven::load(&at).unwrap(),
-        [],
-        "a Wi-Fi key is never noted"
-    );
+    assert_eq!(unproven::load(&at).unwrap(), [], "a Wi-Fi key is never noted");
     nm.no_update();
     note_pin(&at, "u-1", EAP, "client-cert-password");
     resume(&w, &at, "bob", &[Duration::ZERO]);
-    assert_eq!(
-        unproven::load(&at).unwrap(),
-        [],
-        "ann's profile is not bob's"
-    );
+    assert_eq!(unproven::load(&at).unwrap(), [], "ann's profile is not bob's");
     nm.no_update();
     note_pin(&at, "u-1", EAP, "client-cert-password");
     resume(&w, &at, "ann", &[Duration::ZERO]);
-    assert_eq!(
-        eap_flags(&nm.update()),
-        [0, rules::NOT_SAVED],
-        "the noted PIN is made never saved"
-    );
+    assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED], "the noted PIN is made never saved");
     assert_eq!(unproven::load(&at).unwrap(), []);
 }
 
@@ -2358,11 +2026,7 @@ fn a_note_for_a_profile_gone_or_up_is_dropped_untouched() {
     nm.set(ACTIVATED);
     note_proven(&w, &at, ACTIVE, None);
     assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO]), []);
-    assert_eq!(
-        unproven::load(&at).unwrap(),
-        [],
-        "the card took the saved PIN"
-    );
+    assert_eq!(unproven::load(&at).unwrap(), [], "the card took the saved PIN");
     nm.no_update();
 }
 
@@ -2373,10 +2037,7 @@ fn note_proven(w: &World, at: &StateFile, active: &str, run: Option<&str>) {
         None => zbus::block_on(nm_run(&w._agent)).expect("the run is read"),
     };
     let keys = vec!["client-cert-password".into()];
-    let proof = unproven::Proof {
-        run,
-        active: active.into(),
-    };
+    let proof = unproven::Proof { run, active: active.into() };
     let p = unproven::Pending::new("u-1", EAP, keys).proven_by(proof);
     assert!(p.proof.is_some() && unproven::note(at, &p));
 }
@@ -2409,10 +2070,7 @@ fn a_refused_try_at_start_keeps_the_note_and_a_later_try_lands() {
     let Some(w) = world() else {
         return;
     };
-    let once = Fake {
-        refusals: 1,
-        ..Fake::default()
-    };
+    let once = Fake { refusals: 1, ..Fake::default() };
     let nm = resumable(&w, once);
     nm.set(DEACTIVATED);
     let at = notes("retry");
@@ -2424,10 +2082,7 @@ fn a_refused_try_at_start_keeps_the_note_and_a_later_try_lands() {
     );
     nm.update();
     assert_eq!(unproven::load(&at).unwrap(), [p]);
-    assert_eq!(
-        resume(&w, &at, "ann", &[Duration::ZERO, Duration::ZERO]),
-        []
-    );
+    assert_eq!(resume(&w, &at, "ann", &[Duration::ZERO, Duration::ZERO]), []);
     assert_eq!(eap_flags(&nm.update()), [0, rules::NOT_SAVED]);
     assert_eq!(unproven::load(&at).unwrap(), []);
 }
@@ -2451,11 +2106,7 @@ fn a_try_at_a_note_a_later_answer_replaced_changes_nothing() {
     ));
     assert_eq!(left.len(), 1, "the try stops before the profile changes");
     nm.no_update();
-    assert_eq!(
-        unproven::load(&at).unwrap(),
-        [later],
-        "the later note stays"
-    );
+    assert_eq!(unproven::load(&at).unwrap(), [later], "the later note stays");
 }
 
 #[test]
@@ -2524,10 +2175,7 @@ fn a_pin_is_not_proven_by_its_activations_path_after_networkmanager_restarts() {
     let Some(w) = world() else {
         return;
     };
-    let refused = Fake {
-        refused: true,
-        ..Fake::default()
-    };
+    let refused = Fake { refused: true, ..Fake::default() };
     let old = resumable(&w, refused);
     old.set(DEACTIVATED);
     let answered = pinned_now(&w, ACTIVE);
@@ -2554,14 +2202,7 @@ fn a_pin_is_not_proven_by_its_activations_path_after_networkmanager_restarts() {
         };
         let keys = ["client-cert-password".to_owned()];
         let at = (CONNECTION, Some(&answered));
-        zbus::block_on(never_save(
-            &system,
-            at,
-            EAP,
-            &keys,
-            [Duration::ZERO; 2],
-            hold,
-        ))
+        zbus::block_on(never_save(&system, at, EAP, &keys, [Duration::ZERO; 2], hold))
     });
     restarting.recv_timeout(Duration::from_secs(20)).unwrap();
     zbus::block_on(async {
@@ -2584,13 +2225,7 @@ fn a_pin_made_agent_owned_between_a_tries_reads_stays_agent_owned() {
     let Some(w) = world() else {
         return;
     };
-    let nm = resumable(
-        &w,
-        Fake {
-            pin_kept_after_read: 1,
-            ..Fake::default()
-        },
-    );
+    let nm = resumable(&w, Fake { pin_kept_after_read: 1, ..Fake::default() });
     nm.set(DEACTIVATED);
     let keys = ["client-cert-password".to_owned()];
     let done = zbus::block_on(never_save(
@@ -2618,13 +2253,7 @@ fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
     let Some(w) = world() else {
         return;
     };
-    let nm = resumable(
-        &w,
-        Fake {
-            raced: 1,
-            ..Fake::default()
-        },
-    );
+    let nm = resumable(&w, Fake { raced: 1, ..Fake::default() });
     let keys = ["client-cert-password".to_owned()];
     let tries = Cell::new(0);
     let hold = || {
@@ -2635,14 +2264,7 @@ fn a_busy_or_raced_try_at_a_pin_leaves_the_next_try_to_land() {
         }
     };
     let waits = [Duration::ZERO; 3];
-    let done = zbus::block_on(never_save(
-        &w._agent,
-        (CONNECTION, None),
-        EAP,
-        &keys,
-        waits,
-        hold,
-    ));
+    let done = zbus::block_on(never_save(&w._agent, (CONNECTION, None), EAP, &keys, waits, hold));
     assert!(done, "the third try lands");
     assert_eq!(tries.get(), 3);
     assert_eq!(nm.update().version, Some(7), "the raced try");
@@ -2655,10 +2277,7 @@ fn a_box_asked_while_a_refused_flip_waits_starts_from_the_profiles_flags() {
     let Some(w) = world_with(Some(State::default())) else {
         return;
     };
-    let refused = Fake {
-        refused: true,
-        ..Fake::default()
-    };
+    let refused = Fake { refused: true, ..Fake::default() };
     let nm = saved(&w, card_in_profile(), refused);
     let rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     type_card_pin(&w, &rx, "1111", false);
@@ -2669,11 +2288,7 @@ fn a_box_asked_while_a_refused_flip_waits_starts_from_the_profiles_flags() {
         iface.unwrap().get().await.flips.clone()
     });
     reprisebus::testbus::until("the refused flip is quiet", || {
-        flips
-            .lock()
-            .flips
-            .values()
-            .all(|(flags, _)| flags.is_none())
+        flips.lock().flips.values().all(|(flags, _)| flags.is_none())
     });
     let _rx = get_setting(&w, &w.nm, card_in_profile(), EAP, &[], USER_ASKS);
     let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -2717,12 +2332,7 @@ fn a_wrong_card_pin_then_the_right_one_in_one_activation_keeps_the_right_one() {
     std::thread::sleep(SETTLE_CHECK * 4);
     assert_eq!(kept_secrets(&w), ["2222", "2222"]);
     let creates = calls(&w).iter().filter(|c| *c == "CreateItem").count();
-    assert_eq!(
-        creates,
-        2,
-        "the earlier box stores nothing: {:?}",
-        calls(&w)
-    );
+    assert_eq!(creates, 2, "the earlier box stores nothing: {:?}", calls(&w));
 }
 
 #[test]
@@ -2771,10 +2381,7 @@ fn a_card_pin_the_card_took_stays_in_the_profile_when_the_keyring_cannot_keep_it
     assert!(ask.remember.checked);
     nm.set(ACTIVATED);
     reprisebus::testbus::until("the store's unlock prompt is up", || called(&w, "Prompt"));
-    lock(&w.expected).facts = Some(Facts {
-        locked: true,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     reprisebus::testbus::until("the prompt is dismissed", || called(&w, "Dismiss"));
     nm.no_update();
     assert_eq!(items(&w), 0);
@@ -2858,11 +2465,7 @@ fn a_reconnect_after_the_activation_took_the_answer_is_no_repeat() {
     nm.set(ACTIVATED);
     // Past a few of the agent's settle checks.
     std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(
-        key_password_of(reply(&ask())),
-        "pw",
-        "answered from the keyring again"
-    );
+    assert_eq!(key_password_of(reply(&ask())), "pw", "answered from the keyring again");
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
@@ -2895,10 +2498,7 @@ fn a_wep_reconnect_after_its_activation_boxes_once() {
     let nm = saved(&w, wep_kept(), Fake::default());
     let ask = || get_setting(&w, &w.nm, wep_kept(), WIFI, &[], USER_ASKS);
     let secrets = reply(&ask()).expect("the secrets");
-    assert_eq!(
-        String::try_from(secrets[WIFI]["wep-key0"].clone()).unwrap(),
-        "abcde"
-    );
+    assert_eq!(String::try_from(secrets[WIFI]["wep-key0"].clone()).unwrap(), "abcde");
     nm.set(ACTIVATED);
     std::thread::sleep(Duration::from_secs(1));
     let again = ask();
@@ -2909,10 +2509,7 @@ fn a_wep_reconnect_after_its_activation_boxes_once() {
     done.try_send(Answer::UserCanceled).unwrap();
     assert_eq!(reply(&again), error("UserCanceled"));
     let secrets = reply(&ask()).expect("the keyring answers the connect after the cancel");
-    assert_eq!(
-        String::try_from(secrets[WIFI]["wep-key0"].clone()).unwrap(),
-        "abcde"
-    );
+    assert_eq!(String::try_from(secrets[WIFI]["wep-key0"].clone()).unwrap(), "abcde");
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
@@ -2925,17 +2522,11 @@ fn only_a_request_that_may_box_counts_a_repeat() {
     assert_eq!(key_password_of(reply(&ask(USER_ASKS))), "pw");
     for flags in [rules::ALLOW_INTERACTION, 0] {
         let from_keyring = key_password_of(reply(&ask(flags)));
-        assert_eq!(
-            from_keyring, "pw",
-            "an autoconnect or a read, flags {flags:#x}"
-        );
+        assert_eq!(from_keyring, "pw", "an autoconnect or a read, flags {flags:#x}");
     }
     assert!(w.msgs.try_recv().is_err(), "no box");
     let _rx = ask(USER_ASKS);
-    assert!(
-        next_get(&w).again,
-        "the record is still there for the user's retry"
-    );
+    assert!(next_get(&w).again, "the record is still there for the user's retry");
 }
 
 #[test]
@@ -2979,10 +2570,7 @@ fn a_cancel_dismisses_the_unlock_prompt() {
     let Ok(Msg::Cancel(_)) = w.msgs.recv_timeout(Duration::from_secs(5)) else {
         panic!("the cancel reaches the model");
     };
-    assert!(
-        w.msgs.try_recv().is_err(),
-        "no box for the cancelled request"
-    );
+    assert!(w.msgs.try_recv().is_err(), "no box for the cancelled request");
 }
 
 #[test]
@@ -3000,11 +2588,8 @@ fn typed(w: &World, rx: &Receiver<Result<Dict, String>>, key: &str) -> String {
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    done.try_send(Answer::Secrets {
-        values: vec![Zeroizing::new(key.into())],
-        remember: true,
-    })
-    .unwrap();
+    done.try_send(Answer::Secrets { values: vec![Zeroizing::new(key.into())], remember: true })
+        .unwrap();
     psk_of(reply(rx))
 }
 
@@ -3032,10 +2617,7 @@ fn a_store_after_the_session_locked_leaves_the_keyring_locked() {
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    lock(&w.expected).facts = Some(Facts {
-        locked: true,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     done.try_send(Answer::Secrets {
         values: vec![Zeroizing::new("hunter22".into())],
         remember: true,
@@ -3114,11 +2696,7 @@ fn a_shared_profiles_save_keeps_a_key_only_when_network_connections_typed_its_va
     assert_eq!(keys(&w), [], "NetworkManager's copy of a key isn't kept");
     tell(&w, "Typed", &[typed_psk("hunter22")]).unwrap();
     save_on(&w, owned(Some("hunter22")));
-    assert_eq!(
-        keys(&w),
-        [("psk".into(), "hunter22".into())],
-        "a typed key is kept"
-    );
+    assert_eq!(keys(&w), [("psk".into(), "hunter22".into())], "a typed key is kept");
     w.keyring.as_ref().unwrap().state.lock().items.clear();
     save_on(&w, owned(Some("hunter22")));
     assert_eq!(keys(&w), [], "one save took the typed value");
@@ -3159,9 +2737,7 @@ fn typed_refuses_what_isnt_a_profiles_digests() {
         reprisebus::error::name(&e).is_some_and(|n| n.as_str().ends_with(".InvalidArgs"))
     };
     assert!(invalid(tell(&w, "Typed", &["psk".into()])), "a key name");
-    let many: Vec<String> = (0..=model::TYPED_KEYS_MAX)
-        .map(|i| format!("{i:064x}"))
-        .collect();
+    let many: Vec<String> = (0..=model::TYPED_KEYS_MAX).map(|i| format!("{i:064x}")).collect();
     assert!(invalid(tell(&w, "Typed", &many)), "past the cap");
     assert!(invalid(tell(&w, "Untyped", &["".into()])));
 }
@@ -3184,10 +2760,7 @@ fn a_save_that_makes_a_shared_profile_this_users_keeps_no_merged_key() {
 }
 
 fn scratch_marks(name: &str) -> seen_shared::Writer {
-    seen_shared::Writer::new(statefile::scratch(
-        &format!("marks-{name}"),
-        "netagent-shared",
-    ))
+    seen_shared::Writer::new(statefile::scratch(&format!("marks-{name}"), "netagent-shared"))
 }
 
 fn marks_dir(name: &str) -> std::path::PathBuf {
@@ -3211,11 +2784,7 @@ fn a_profile_seen_shared_before_a_restart_keeps_no_merged_key_after_it() {
         zbus::block_on(serve(&w.nm, SETTINGS_PATH, ByUuid));
         let written = zbus::block_on(scan_shared(&w._agent, (&w.expected, Some(&at)), "ann"));
         let _ = written.unwrap().recv_blocking();
-        assert_eq!(
-            seen_shared::load(&at.file()).unwrap(),
-            ["u-1"],
-            "the mark is kept"
-        );
+        assert_eq!(seen_shared::load(&at.file()).unwrap(), ["u-1"], "the mark is kept");
     }
     let Some(w) = world_with(Some(State::default())) else {
         return;
@@ -3259,10 +2828,7 @@ fn a_state_folder_read_late_counts_every_profile_shared_until_it_lands() {
     let Err(late) = kept.read(read, Duration::from_millis(50)) else {
         panic!("the read lands only once answered");
     };
-    assert!(
-        lock(&kept.expected).counts_shared("u-any"),
-        "fail closed meanwhile"
-    );
+    assert!(lock(&kept.expected).counts_shared("u-any"), "fail closed meanwhile");
     lock(&kept.expected).shared("u-new", true);
     let written = kept.marks.queue(["u-new".to_owned()]);
     answer.send(()).unwrap();
@@ -3298,25 +2864,16 @@ fn a_linked_state_folder_keeps_no_marks_or_notes() {
     let theirs = home.join("theirs");
     std::fs::create_dir_all(&theirs).unwrap();
     let machine = "0123456789abcdef0123456789abcdef";
-    std::fs::write(
-        theirs.join(format!("netagent-pins-{machine}")),
-        "u-1 802-1x pin\n",
-    )
-    .unwrap();
+    std::fs::write(theirs.join(format!("netagent-pins-{machine}")), "u-1 802-1x pin\n").unwrap();
     std::os::unix::fs::symlink(&theirs, statefile::dir(&home)).unwrap();
     let state = open_state(Some(home.clone()), Some(machine.into()));
     assert!(state.marks.is_none() && state.notes.is_none(), "unknown");
     let kept = Kept::new(Shared::default());
     assert!(kept.apply(state).is_none());
     assert!(lock(&kept.expected).counts_shared("u-any"), "fails closed");
-    let left: Vec<_> = (std::fs::read_dir(&theirs).unwrap())
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    assert_eq!(
-        left.len(),
-        1,
-        "nothing is written through the link: {left:?}"
-    );
+    let left: Vec<_> =
+        (std::fs::read_dir(&theirs).unwrap()).map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(left.len(), 1, "nothing is written through the link: {left:?}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -3330,16 +2887,8 @@ fn the_state_read_at_start_is_this_computers_and_the_marks_from_before() {
     std::fs::write(dir.join("netagent-shared"), "u-old\nu-1\n").unwrap();
     std::fs::write(dir.join(format!("netagent-shared-{here}")), "u-1\n").unwrap();
     std::fs::write(dir.join(format!("netagent-shared-{there}")), "u-there\n").unwrap();
-    std::fs::write(
-        dir.join(format!("netagent-pins-{here}")),
-        "u-1 802-1x pin\n",
-    )
-    .unwrap();
-    std::fs::write(
-        dir.join(format!("netagent-pins-{there}")),
-        "u-2 802-1x pin\n",
-    )
-    .unwrap();
+    std::fs::write(dir.join(format!("netagent-pins-{here}")), "u-1 802-1x pin\n").unwrap();
+    std::fs::write(dir.join(format!("netagent-pins-{there}")), "u-2 802-1x pin\n").unwrap();
     let state = open_state(Some(home.clone()), Some(here));
     assert_eq!(state.marks.unwrap().1, ["u-1", "u-old"]);
     let noted = state.notes.unwrap().1;
@@ -3364,10 +2913,7 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
     let home = marks_dir("unknown-home");
     let _ = std::fs::remove_dir_all(&home);
     std::fs::write(&home, "").unwrap();
-    assert!(
-        unknown(&home),
-        "the state home is a file: the folder can't be opened"
-    );
+    assert!(unknown(&home), "the state home is a file: the folder can't be opened");
     std::fs::remove_file(&home).unwrap();
     assert!(!unknown(&home), "a fresh folder is empty");
     let dir = statefile::dir(&home);
@@ -3379,13 +2925,7 @@ fn an_unknown_state_keeps_every_profile_shared_and_writes_no_mark() {
     let err = std::io::Error::last_os_error();
     assert_eq!(made, 0, "a fifo at the lock path: {err}");
     assert!(unknown(&home), "a lock that isn't this user's regular file");
-    assert!(
-        std::fs::symlink_metadata(&lock_at)
-            .unwrap()
-            .file_type()
-            .is_fifo(),
-        "left alone"
-    );
+    assert!(std::fs::symlink_metadata(&lock_at).unwrap().file_type().is_fifo(), "left alone");
     std::fs::remove_file(&lock_at).unwrap();
     let marks_at = dir.join(format!("netagent-shared-{machine}"));
     std::fs::write(&marks_at, "u-old\n").unwrap();
@@ -3414,11 +2954,7 @@ fn a_profile_hidden_from_this_user_and_then_given_to_them_is_marked() {
     let nm = w.nm.unique_name().unwrap().to_string();
     lock(&fresh).hidden(&nm, CONNECTION);
     let marked = zbus::block_on(mark_shared(&w._agent, &fresh, "ann", CONNECTION));
-    assert_eq!(
-        marked.as_deref(),
-        Some("u-1"),
-        "marked once it reads as ann's"
-    );
+    assert_eq!(marked.as_deref(), Some("u-1"), "marked once it reads as ann's");
     save_on(&w, anns(owned(Some("bs-key"))));
     assert_eq!(keys(&w), [], "the key another user gave isn't kept");
     assert_eq!(lock(&w.expected).shared_marks(), ["u-1"]);
@@ -3447,11 +2983,7 @@ fn only_the_marks_of_profiles_networkmanager_no_longer_has_are_dropped() {
     let _ = pruned.unwrap().recv_blocking();
     let mut marked = lock(&w.expected).shared_marks();
     marked.sort();
-    assert_eq!(
-        marked,
-        ["u-1", "u-hidden"],
-        "a profile hidden from this user stays marked"
-    );
+    assert_eq!(marked, ["u-1", "u-hidden"], "a profile hidden from this user stays marked");
     assert_eq!(seen_shared::load(&at.file()).unwrap(), ["u-1", "u-hidden"]);
 }
 
@@ -3464,10 +2996,7 @@ fn a_profile_asked_for_while_shared_keeps_no_merged_key_once_it_is_this_users() 
     typed(&w, &rx, "bs-key");
     save_on(&w, anns(owned(Some("as-key"))));
     let kept = keys(&w);
-    assert!(
-        !kept.iter().any(|(_, v)| v == "as-key"),
-        "the other user's key isn't kept: {kept:?}"
-    );
+    assert!(!kept.iter().any(|(_, v)| v == "as-key"), "the other user's key isn't kept: {kept:?}");
 }
 
 #[test]
@@ -3524,12 +3053,7 @@ fn a_stalled_mark_write_does_not_hold_back_the_next_profile_signal() {
     let (conn, shared, marks) = (w._agent.clone(), w.expected.clone(), at.clone());
     let (scanned, first_scan) = async_channel::bounded::<()>(1);
     std::thread::spawn(move || {
-        zbus::block_on(follow_shared(
-            &conn,
-            (&shared, Some(&marks)),
-            "ann",
-            scanned,
-        ));
+        zbus::block_on(follow_shared(&conn, (&shared, Some(&marks)), "ann", scanned));
     });
     let _ = first_scan.recv_blocking();
     *nm.settings.lock().unwrap() = owned(None);
@@ -3543,10 +3067,7 @@ fn a_stalled_mark_write_does_not_hold_back_the_next_profile_signal() {
         lock(&w.expected).shared_marks().len() == 2
     });
     let took = start.elapsed();
-    assert!(
-        took < statefile::LOCK_WAIT,
-        "the second waited for the first's write: {took:?}"
-    );
+    assert!(took < statefile::LOCK_WAIT, "the second waited for the first's write: {took:?}");
     drop(held);
 }
 
@@ -3582,12 +3103,7 @@ fn without_a_secret_service_boxes_work_and_saves_go_on() {
     let save = |d: Dict| reply(&call(&w.nm, &w.to, "SaveSecrets", (d, conn_path())));
     assert_eq!(save(home("wpa-psk")), Ok(Dict::new()), "nothing to keep");
     assert_eq!(save(owned(Some("hunter22"))), error("Failed"));
-    let delete = call(
-        &w.nm,
-        &w.to,
-        "DeleteSecrets",
-        (home("wpa-psk"), conn_path()),
-    );
+    let delete = call(&w.nm, &w.to, "DeleteSecrets", (home("wpa-psk"), conn_path()));
     assert_eq!(reply(&delete), Ok(Dict::new()));
 }
 
@@ -3598,25 +3114,13 @@ fn a_first_joins_save_unlocks_the_keyring_and_the_lookup_after_it_reads_the_key(
         return;
     };
     lock(&w.expected).expect("u-1", Instant::now());
-    let save = call(
-        &w.nm,
-        &w.to,
-        "SaveSecrets",
-        (anns(owned(Some("hunter22"))), conn_path()),
-    );
+    let save = call(&w.nm, &w.to, "SaveSecrets", (anns(owned(Some("hunter22"))), conn_path()));
     reprisebus::testbus::until("the save's prompt is up", || called(&w, "Prompt"));
     let searches = || w.keyring.as_ref().unwrap().state.lock().searches.len();
     let before = searches();
     let rx = get_secrets(&w, &w.nm, anns(owned(None)), USER_ASKS);
-    assert!(
-        rx.recv_timeout(Duration::from_millis(300)).is_err(),
-        "the lookup waits for the save"
-    );
-    assert_eq!(
-        searches(),
-        before,
-        "the lookup has not read the keyring yet"
-    );
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "the lookup waits for the save");
+    assert_eq!(searches(), before, "the lookup has not read the keyring yet");
     open.try_send(()).unwrap();
     assert_eq!(reply(&save), Ok(Dict::new()));
     assert_eq!(keys(&w), [("psk".into(), "hunter22".into())]);
@@ -3629,12 +3133,7 @@ fn a_save_for_a_connection_nobody_here_starts_leaves_a_locked_keyring_locked() {
     let Some(w) = world_with(Some(State::with(&[], true))) else {
         return;
     };
-    let save = call(
-        &w.nm,
-        &w.to,
-        "SaveSecrets",
-        (anns(owned(Some("hunter22"))), conn_path()),
-    );
+    let save = call(&w.nm, &w.to, "SaveSecrets", (anns(owned(Some("hunter22"))), conn_path()));
     assert_eq!(reply(&save), error("Failed"));
     assert!(!called(&w, "Prompt"), "{:?}", calls(&w));
 }
@@ -3651,23 +3150,14 @@ fn a_save_waits_for_the_store_of_its_uuid_ahead_of_it() {
     nm.set(ACTIVATED);
     reprisebus::testbus::until("the store's prompt is up", || called(&w, "Prompt"));
     let save = call(&w.nm, &w.to, "SaveSecrets", (home("wpa-psk"), conn_path()));
-    assert!(
-        save.recv_timeout(Duration::from_millis(300)).is_err(),
-        "the save waits for the store"
-    );
+    assert!(save.recv_timeout(Duration::from_millis(300)).is_err(), "the save waits for the store");
     let (poster, _msgs) = repriseapp::Poster::channel(repriseapp::Waker::noop());
     let nm = w.owner.lock().name.clone();
     w.owner.changed(nm, &poster);
     assert_eq!(reply(&save), Ok(Dict::new()));
     let calls = calls(&w);
-    let dismissed = calls
-        .iter()
-        .position(|c| c == "Dismiss")
-        .expect("dismissed");
-    let searched = calls
-        .iter()
-        .rposition(|c| c == "SearchItems")
-        .expect("searched");
+    let dismissed = calls.iter().position(|c| c == "Dismiss").expect("dismissed");
+    let searched = calls.iter().rposition(|c| c == "SearchItems").expect("searched");
     assert!(dismissed < searched, "{calls:?}");
 }
 
@@ -3681,10 +3171,7 @@ fn a_screen_lock_dismisses_the_prompt_of_a_store() {
     assert_eq!(typed(&w, &rx, "hunter22"), "hunter22");
     nm.set(ACTIVATED);
     reprisebus::testbus::until("the store's unlock prompt is up", || called(&w, "Prompt"));
-    lock(&w.expected).facts = Some(Facts {
-        locked: true,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     reprisebus::testbus::until("the prompt is dismissed", || called(&w, "Dismiss"));
 }
 
@@ -3696,10 +3183,7 @@ fn the_stores_prompt_in_a_session_behind_its_seat_outlasts_the_activation() {
     let nm = saved(&w, owned(None), Fake::default());
     {
         let mut e = lock(&w.expected);
-        e.facts = Some(Facts {
-            in_front: false,
-            ..SEEN
-        });
+        e.facts = Some(Facts { in_front: false, ..SEEN });
         e.expect("u-1", Instant::now());
         e.read(&HashSet::from(["u-1".to_owned()]), Instant::now());
     }
@@ -3709,11 +3193,7 @@ fn the_stores_prompt_in_a_session_behind_its_seat_outlasts_the_activation() {
     reprisebus::testbus::until("the store's unlock prompt is up", || called(&w, "Prompt"));
     lock(&w.expected).read(&HashSet::new(), Instant::now());
     std::thread::sleep(PROMPT_CHECK * 4);
-    assert!(
-        !called(&w, "Dismiss"),
-        "the prompt stays up: {:?}",
-        calls(&w)
-    );
+    assert!(!called(&w, "Dismiss"), "the prompt stays up: {:?}", calls(&w));
 }
 
 #[test]
@@ -3743,10 +3223,7 @@ fn a_screen_lock_during_the_lookups_prompt_cancels_the_request() {
     let Some((w, rx)) = prompt_up() else {
         return;
     };
-    lock(&w.expected).facts = Some(Facts {
-        locked: true,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     assert_eq!(reply(&rx), error("UserCanceled"));
     assert!(called(&w, "Dismiss"));
     assert!(w.msgs.try_recv().is_err(), "no box");
@@ -3770,10 +3247,7 @@ fn a_session_going_inactive_during_the_lookups_prompt_leaves_the_request_to_the_
     let Some((w, rx)) = prompt_up() else {
         return;
     };
-    lock(&w.expected).facts = Some(Facts {
-        active: false,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { active: false, ..SEEN });
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request goes on to the model");
     };
@@ -3843,12 +3317,7 @@ impl SavedProfile {
     ) -> Result<HashMap<String, OwnedVariant>, SettingsError> {
         let version = args.get("version-id").and_then(|v| u64::try_from(v).ok());
         let state = self.state.load(Ordering::Relaxed);
-        let update = Update {
-            settings: settings.clone(),
-            flags,
-            version,
-            state,
-        };
+        let update = Update { settings: settings.clone(), flags, version, state };
         let _ = self.updates.send(update);
         if self.raced.load(Ordering::Relaxed) > 0 {
             self.raced.fetch_sub(1, Ordering::Relaxed);
@@ -3864,10 +3333,7 @@ impl SavedProfile {
             if self.kept_meanwhile {
                 let mut saved = self.settings.lock().unwrap();
                 let flags = OwnedVariant::from(rules::AGENT_OWNED);
-                saved
-                    .get_mut(WIFI)
-                    .unwrap()
-                    .insert("psk-flags".into(), flags);
+                saved.get_mut(WIFI).unwrap().insert("psk-flags".into(), flags);
             }
             return Err(SettingsError::PermissionDenied("not allowed".into()));
         }
@@ -4020,10 +3486,7 @@ fn saved_on(nm: &zbus::Connection, settings: Dict, fake: Fake) -> Saved {
     };
     let actives = Arc::new(Mutex::new(Vec::new()));
     let listed = Arc::new(AtomicU32::new(0));
-    let root = Actives {
-        list: actives.clone(),
-        reads: listed.clone(),
-    };
+    let root = Actives { list: actives.clone(), reads: listed.clone() };
     zbus::block_on(serve(nm, NM_PATH, root));
     let mut saved = Saved {
         nm: nm.clone(),
@@ -4035,10 +3498,7 @@ fn saved_on(nm: &zbus::Connection, settings: Dict, fake: Fake) -> Saved {
         reads,
     };
     saved.state = saved.activate(ACTIVE, ACTIVATING);
-    let iface = SavedProfile {
-        state: saved.state.clone(),
-        ..iface
-    };
+    let iface = SavedProfile { state: saved.state.clone(), ..iface };
     zbus::block_on(serve(nm, CONNECTION, iface));
     saved
 }
@@ -4060,11 +3520,7 @@ fn answer_with(
     };
     assert_eq!(ask.remember, row);
     let value = Zeroizing::new(key.into());
-    done.try_send(Answer::Secrets {
-        values: vec![value],
-        remember,
-    })
-    .unwrap();
+    done.try_send(Answer::Secrets { values: vec![value], remember }).unwrap();
     assert_eq!(psk_of(reply(rx)), key);
 }
 
@@ -4074,20 +3530,11 @@ fn kept_psk(w: &World) -> String {
     state.items.values().next().unwrap().secret.clone()
 }
 
-const CHECKED: Row = Row {
-    checked: true,
-    greyed: None,
-};
+const CHECKED: Row = Row { checked: true, greyed: None };
 
-const SHARED_KEPT: Row = Row {
-    checked: true,
-    greyed: Some(remember::Greyed::Shared),
-};
+const SHARED_KEPT: Row = Row { checked: true, greyed: Some(remember::Greyed::Shared) };
 
-const UNCHECKED: Row = Row {
-    checked: false,
-    greyed: None,
-};
+const UNCHECKED: Row = Row { checked: false, greyed: None };
 
 fn items(w: &World) -> usize {
     w.keyring.as_ref().unwrap().state.lock().items.len()
@@ -4122,13 +3569,8 @@ fn checking_remember_writes_agent_owned_once_activated_and_carries_no_secret() {
     assert_eq!(update.version, Some(7));
     let mut want = profile;
     let flags = OwnedVariant::from(rules::AGENT_OWNED);
-    want.get_mut(WIFI)
-        .unwrap()
-        .insert("psk-flags".into(), flags);
-    assert_eq!(
-        update.settings, want,
-        "the profile, with the new flags alone"
-    );
+    want.get_mut(WIFI).unwrap().insert("psk-flags".into(), flags);
+    assert_eq!(update.settings, want, "the profile, with the new flags alone");
     assert_eq!(items(&w), 1);
 }
 
@@ -4151,14 +3593,7 @@ fn a_refused_update_deletes_the_key_it_would_have_kept() {
         return;
     };
     let profile = anns(home("wpa-psk"));
-    let nm = saved(
-        &w,
-        profile.clone(),
-        Fake {
-            refused: true,
-            ..Fake::default()
-        },
-    );
+    let nm = saved(&w, profile.clone(), Fake { refused: true, ..Fake::default() });
     checked(&w, &profile);
     nm.set(ACTIVATED);
     nm.update();
@@ -4171,14 +3606,7 @@ fn a_profile_edited_during_the_update_is_read_again_once() {
         return;
     };
     let profile = anns(home("wpa-psk"));
-    let nm = saved(
-        &w,
-        profile.clone(),
-        Fake {
-            raced: 2,
-            ..Fake::default()
-        },
-    );
+    let nm = saved(&w, profile.clone(), Fake { raced: 2, ..Fake::default() });
     checked(&w, &profile);
     nm.set(ACTIVATED);
     assert_eq!(nm.update().version, Some(7));
@@ -4195,10 +3623,7 @@ fn unchecking_remember_writes_not_saved_even_after_a_failed_activation() {
     let profile = anns(owned(None));
     let nm = saved(&w, profile.clone(), Fake::default());
     let rx = get_secrets(&w, &w.nm, profile, USER_ASKS);
-    let checked = Row {
-        checked: true,
-        greyed: None,
-    };
+    let checked = Row { checked: true, greyed: None };
     connect_with(&w, &rx, checked, false);
     nm.no_update();
     nm.set(DEACTIVATED);
@@ -4215,11 +3640,7 @@ fn a_refused_update_leaves_a_key_the_profile_kept_meanwhile() {
         return;
     };
     let profile = anns(home("wpa-psk"));
-    let fake = Fake {
-        refused: true,
-        kept_meanwhile: true,
-        ..Fake::default()
-    };
+    let fake = Fake { refused: true, kept_meanwhile: true, ..Fake::default() };
     let nm = saved(&w, profile.clone(), fake);
     checked(&w, &profile);
     nm.set(ACTIVATED);
@@ -4261,11 +3682,7 @@ fn a_key_retyped_for_a_kept_one_replaces_it_only_once_its_activation_is_up() {
     answer_with(&w, &rx, SHARED_KEPT, "badkey12", true);
     nm.set(DEACTIVATED);
     std::thread::sleep(SETTLE_CHECK * 4);
-    assert_eq!(
-        kept_psk(&w),
-        "hunter22",
-        "a failed activation leaves the kept key"
-    );
+    assert_eq!(kept_psk(&w), "hunter22", "a failed activation leaves the kept key");
     nm.gone(ACTIVE);
     let state = nm.activate(ACTIVE_2, ACTIVATING);
     let rx = get_secrets(&w, &w.nm, owned(None), again);
@@ -4286,9 +3703,7 @@ fn a_key_the_profile_stopped_keeping_during_its_activation_is_not_stored() {
     answer_with(&w, &rx, SHARED_KEPT, "hunter33", true);
     nm.psk_flags(rules::NOT_SAVED);
     nm.set(ACTIVATED);
-    reprisebus::testbus::until("the flags are read", || {
-        nm.reads.load(Ordering::Relaxed) >= 1
-    });
+    reprisebus::testbus::until("the flags are read", || nm.reads.load(Ordering::Relaxed) >= 1);
     std::thread::sleep(SETTLE_CHECK * 4);
     assert!(!called(&w, "CreateItem"), "{:?}", calls(&w));
 }
@@ -4321,11 +3736,7 @@ fn a_key_typed_while_proc_hides_networkmanager_waits_for_its_own_activation() {
         let rx = get_secrets(&w, &w.nm, owned(None), USER_ASKS | rules::REQUEST_NEW);
         answer_with(&w, &rx, SHARED_KEPT, "badkey12", true);
         std::thread::sleep(SETTLE_CHECK * 4);
-        assert_eq!(
-            kept_psk(&w),
-            "hunter22",
-            "nothing stored while it activates"
-        );
+        assert_eq!(kept_psk(&w), "hunter22", "nothing stored while it activates");
         nm.set(state);
         reprisebus::testbus::until("the activation is followed", || kept_psk(&w) == want);
         std::thread::sleep(SETTLE_CHECK * 4);
@@ -4372,12 +3783,7 @@ fn only_the_last_box_of_an_activation_stores_its_key() {
     std::thread::sleep(SETTLE_CHECK * 4);
     assert_eq!(kept_psk(&w), "hunter33");
     let creates = calls(&w).iter().filter(|c| *c == "CreateItem").count();
-    assert_eq!(
-        creates,
-        1,
-        "the earlier box stores nothing: {:?}",
-        calls(&w)
-    );
+    assert_eq!(creates, 1, "the earlier box stores nothing: {:?}", calls(&w));
 }
 
 #[test]
@@ -4438,20 +3844,14 @@ fn remember_is_greyed_on_a_shared_profile_and_without_a_keyring() {
         return;
     };
     let rx = get_secrets(&w, &w.nm, home("wpa-psk"), USER_ASKS);
-    let shared = Row {
-        checked: false,
-        greyed: Some(remember::Greyed::Shared),
-    };
+    let shared = Row { checked: false, greyed: Some(remember::Greyed::Shared) };
     connect_with(&w, &rx, shared, false);
 
     let Some(w) = world() else {
         return;
     };
     let rx = get_secrets(&w, &w.nm, anns(home("wpa-psk")), USER_ASKS);
-    let no_keyring = Row {
-        checked: false,
-        greyed: Some(remember::Greyed::NoKeyring),
-    };
+    let no_keyring = Row { checked: false, greyed: Some(remember::Greyed::NoKeyring) };
     connect_with(&w, &rx, no_keyring, false);
 }
 
@@ -4479,11 +3879,7 @@ fn password_with(w: &World, rx: &Receiver<Result<Dict, String>>, row: Row, remem
     assert_eq!(ask.asked, Asked::One(Secret::Password));
     assert_eq!(ask.remember, row);
     let value = Zeroizing::new("hunter22".into());
-    done.try_send(Answer::Secrets {
-        values: vec![value],
-        remember,
-    })
-    .unwrap();
+    done.try_send(Answer::Secrets { values: vec![value], remember }).unwrap();
     let secrets = reply(rx).unwrap();
     let password = String::try_from(secrets[EAP]["password"].clone()).unwrap();
     assert_eq!(password, "hunter22");
@@ -4504,20 +3900,11 @@ fn checking_remember_on_an_8021x_password_writes_its_flags_once_activated() {
     assert_eq!(update.state, ACTIVATED, "written after the activation");
     let state = &w.keyring.as_ref().unwrap().state;
     let keys = state.lock().keys();
-    assert_eq!(
-        keys,
-        [("password".into(), "hunter22".into())],
-        "stored first"
-    );
+    assert_eq!(keys, [("password".into(), "hunter22".into())], "stored first");
     let mut want = profile;
     let flags = OwnedVariant::from(rules::AGENT_OWNED);
-    want.get_mut(EAP)
-        .unwrap()
-        .insert("password-flags".into(), flags);
-    assert_eq!(
-        update.settings, want,
-        "the profile, with the new flags alone"
-    );
+    want.get_mut(EAP).unwrap().insert("password-flags".into(), flags);
+    assert_eq!(update.settings, want, "the profile, with the new flags alone");
 }
 
 #[test]
@@ -4531,10 +3918,7 @@ fn an_8021x_box_asked_again_starts_from_its_waiting_flip() {
     password_with(&w, &rx, UNCHECKED, true);
     let again = USER_ASKS | rules::REQUEST_NEW;
     let rx = get_setting(&w, &w.nm, profile, EAP, &[], again);
-    let checked = Row {
-        checked: true,
-        greyed: None,
-    };
+    let checked = Row { checked: true, greyed: None };
     password_with(&w, &rx, checked, false);
     nm.set(ACTIVATED);
     let update = nm.update();
@@ -4626,9 +4010,7 @@ fn get_wireguard(w: &World, dict: Dict, flags: u32) -> Receiver<Result<Dict, Str
 /// The reply's private key and its peers' public and preshared keys.
 fn wg_reply(secrets: &Dict) -> (Option<String>, Vec<(String, String)>) {
     let g = &secrets[WG];
-    let private = g
-        .get("private-key")
-        .map(|k| String::try_from(k.clone()).unwrap());
+    let private = g.get("private-key").map(|k| String::try_from(k.clone()).unwrap());
     let peers = g.get("peers").map_or_else(Vec::new, |p| {
         let peers = Vec::<HashMap<String, OwnedVariant>>::try_from(p.clone()).unwrap();
         (peers.into_iter())
@@ -4668,18 +4050,11 @@ fn a_wireguard_box_answers_the_private_key_and_each_peers_preshared_key() {
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the request reaches the box");
     };
-    let fields = vec![
-        wireguard::Field::Private,
-        wireguard::Field::Preshared(PEER.into()),
-    ];
+    let fields = vec![wireguard::Field::Private, wireguard::Field::Preshared(PEER.into())];
     assert_eq!(ask.asked, Asked::WireGuard(fields));
     assert_eq!(ask.network, "Office");
     let keys = [WG_KEY, PEER_KEY].map(|k| Zeroizing::new(k.to_owned()));
-    done.try_send(Answer::Secrets {
-        values: keys.into(),
-        remember: false,
-    })
-    .unwrap();
+    done.try_send(Answer::Secrets { values: keys.into(), remember: false }).unwrap();
     let secrets = reply(&rx).unwrap();
     assert_eq!(secrets.len(), 1);
     assert_eq!(secrets[WG].len(), 2, "the private key and the peers");
@@ -4723,11 +4098,7 @@ fn an_activation_reply_carries_back_the_system_keys_networkmanager_sent() {
         remember: ask.remember.checked,
     })
     .unwrap();
-    assert_eq!(
-        wg_reply(&reply(&rx).unwrap()),
-        (Some(WG_KEY.to_owned()), peers),
-        "from the box"
-    );
+    assert_eq!(wg_reply(&reply(&rx).unwrap()), (Some(WG_KEY.to_owned()), peers), "from the box");
     let read = get_wireguard(&w, office_with_system_psk(rules::AGENT_OWNED), 0);
     assert_eq!(
         wg_reply(&reply(&read).unwrap()),
@@ -4742,11 +4113,7 @@ fn a_wireguard_box_asks_only_what_the_keyring_lacks_and_the_reply_carries_both()
     let Some(w) = world_with(Some(State::with(&stored, false))) else {
         return;
     };
-    let nm = saved(
-        &w,
-        office(rules::AGENT_OWNED, rules::AGENT_OWNED),
-        Fake::default(),
-    );
+    let nm = saved(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), Fake::default());
     let dict = office(rules::AGENT_OWNED, rules::AGENT_OWNED);
     let rx = get_wireguard(&w, dict, USER_ASKS);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
@@ -4760,23 +4127,15 @@ fn a_wireguard_box_asks_only_what_the_keyring_lacks_and_the_reply_carries_both()
     })
     .unwrap();
     let peers = vec![(PEER.to_owned(), PEER_KEY.to_owned())];
-    assert_eq!(
-        wg_reply(&reply(&rx).unwrap()),
-        (Some(WG_KEY.to_owned()), peers)
-    );
+    assert_eq!(wg_reply(&reply(&rx).unwrap()), (Some(WG_KEY.to_owned()), peers));
     nm.set(ACTIVATED);
     let state = &w.keyring.as_ref().unwrap().state;
-    reprisebus::testbus::until("the preshared key is stored", || {
-        state.lock().items.len() == 2
-    });
+    reprisebus::testbus::until("the preshared key is stored", || state.lock().items.len() == 2);
     let mut keys = state.lock().keys();
     keys.sort();
     assert_eq!(
         keys,
-        [
-            (peer_slot(), PEER_KEY.to_owned()),
-            ("private-key".to_owned(), WG_KEY.to_owned()),
-        ]
+        [(peer_slot(), PEER_KEY.to_owned()), ("private-key".to_owned(), WG_KEY.to_owned()),]
     );
 }
 
@@ -4786,23 +4145,13 @@ fn a_flags_0_read_of_wireguard_keys_is_answered_beside_an_open_box() {
     let Some(w) = world_with(Some(State::with(&stored, false))) else {
         return;
     };
-    let rx = get_wireguard(
-        &w,
-        office(rules::AGENT_OWNED, rules::AGENT_OWNED),
-        USER_ASKS,
-    );
+    let rx = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), USER_ASKS);
     let Ok(Msg::Get { done, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the preshared key needs the box");
     };
     let read = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), 0);
-    assert_eq!(
-        wg_reply(&reply(&read).unwrap()),
-        (Some(WG_KEY.to_owned()), vec![])
-    );
-    assert!(
-        w.msgs.try_recv().is_err(),
-        "the read reaches no box and replaces nothing"
-    );
+    assert_eq!(wg_reply(&reply(&read).unwrap()), (Some(WG_KEY.to_owned()), vec![]));
+    assert!(w.msgs.try_recv().is_err(), "the read reaches no box and replaces nothing");
     assert!(rx.try_recv().is_err(), "the box's request is still open");
     done.try_send(Answer::UserCanceled).unwrap();
     assert_eq!(reply(&rx), error("UserCanceled"));
@@ -4815,10 +4164,7 @@ fn a_flags_0_read_gets_what_the_keyring_holds_and_no_secrets_without_it() {
         return;
     };
     let read = get_wireguard(&w, office(rules::AGENT_OWNED, rules::AGENT_OWNED), 0);
-    assert_eq!(
-        wg_reply(&reply(&read).unwrap()),
-        (Some(WG_KEY.to_owned()), vec![])
-    );
+    assert_eq!(wg_reply(&reply(&read).unwrap()), (Some(WG_KEY.to_owned()), vec![]));
     let read = get_wireguard(&w, office(rules::NOT_SAVED, rules::NOT_SAVED), 0);
     assert_eq!(reply(&read), error("NoSecrets"));
     assert!(w.msgs.try_recv().is_err(), "no box");
@@ -4833,11 +4179,7 @@ fn an_autoconnect_with_a_key_the_keyring_lacks_gets_no_secrets_so_another_agent_
     for psk_flags in [rules::AGENT_OWNED, rules::NOT_SAVED] {
         let dict = office(rules::AGENT_OWNED, psk_flags);
         let rx = get_wireguard(&w, dict, rules::ALLOW_INTERACTION);
-        assert_eq!(
-            reply(&rx),
-            error("NoSecrets"),
-            "preshared key flags {psk_flags}"
-        );
+        assert_eq!(reply(&rx), error("NoSecrets"), "preshared key flags {psk_flags}");
     }
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
@@ -4879,13 +4221,9 @@ fn more_stored_wireguard_keys_than_a_box_holds_are_answered_from_the_keyring() {
     };
     let dict = with_peers(office(rules::AGENT_OWNED, 0), &publics, rules::AGENT_OWNED);
     let rx = get_wireguard(&w, dict, USER_ASKS);
-    let peers: Vec<(String, String)> = (publics.iter())
-        .map(|p| (p.clone(), PEER_KEY.to_owned()))
-        .collect();
-    assert_eq!(
-        wg_reply(&reply(&rx).unwrap()),
-        (Some(WG_KEY.to_owned()), peers)
-    );
+    let peers: Vec<(String, String)> =
+        (publics.iter()).map(|p| (p.clone(), PEER_KEY.to_owned())).collect();
+    assert_eq!(wg_reply(&reply(&rx).unwrap()), (Some(WG_KEY.to_owned()), peers));
     assert!(w.msgs.try_recv().is_err(), "no box");
 }
 
@@ -4926,12 +4264,7 @@ fn a_stored_wireguard_key_asked_again_soon_after_its_answer_boxes_past_the_keyri
     assert_eq!(typed, (Some(PEER_KEY.to_owned()), vec![]), "the typed key");
 }
 
-fn wg_update(
-    update: &Update,
-) -> (
-    &HashMap<String, OwnedVariant>,
-    HashMap<String, OwnedVariant>,
-) {
+fn wg_update(update: &Update) -> (&HashMap<String, OwnedVariant>, HashMap<String, OwnedVariant>) {
     let wg = &update.settings[WG];
     let peers = Vec::<HashMap<String, OwnedVariant>>::try_from(wg["peers"].clone()).unwrap();
     (wg, peers.into_iter().next().unwrap())
@@ -4950,11 +4283,7 @@ fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_way
     };
     assert_eq!(ask.remember, UNCHECKED);
     let values = || Vec::from([WG_KEY, PEER_KEY].map(|k| Zeroizing::new(k.to_owned())));
-    done.try_send(Answer::Secrets {
-        values: values(),
-        remember: true,
-    })
-    .unwrap();
+    done.try_send(Answer::Secrets { values: values(), remember: true }).unwrap();
     assert!(reply(&rx).is_ok());
     nm.no_update();
     nm.set(ACTIVATED);
@@ -4976,16 +4305,9 @@ fn remember_on_a_wireguard_box_flips_the_private_key_and_the_asked_peer_both_way
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the repeat reaches the box");
     };
-    let checked = Row {
-        checked: true,
-        greyed: None,
-    };
+    let checked = Row { checked: true, greyed: None };
     assert_eq!(ask.remember, checked);
-    done.try_send(Answer::Secrets {
-        values: values(),
-        remember: false,
-    })
-    .unwrap();
+    done.try_send(Answer::Secrets { values: values(), remember: false }).unwrap();
     assert!(reply(&rx).is_ok());
     let update = nm.update();
     let (wg, peer) = wg_update(&update);
@@ -5009,10 +4331,8 @@ impl FakePlugin {
     fn ending(tail: &str, external_ui: bool) -> FakePlugin {
         let dir = crate::vpn::testdir::TestDir::new();
         let seen = dir.path().join("seen");
-        let body = format!(
-            "echo \"$*\" > {seen}.argv\ncat > {seen}.stdin\n{tail}",
-            seen = seen.display()
-        );
+        let body =
+            format!("echo \"$*\" > {seen}.argv\ncat > {seen}.stdin\n{tail}", seen = seen.display());
         let dialog = dir.script("auth-dialog", &body);
         let name = format!(
             "[VPN Connection]\nservice={OPENVPN}\n[GNOME]\nauth-dialog={}\n\
@@ -5081,10 +4401,7 @@ fn ovpn_at(remote: &str, flags: &str) -> Dict {
             "vpn".into(),
             HashMap::from([
                 ("service-type".into(), v(OPENVPN)),
-                (
-                    "data".into(),
-                    OwnedVariant::try_from(Variant::from(data)).unwrap(),
-                ),
+                ("data".into(), OwnedVariant::try_from(Variant::from(data)).unwrap()),
             ]),
         ),
     ])
@@ -5102,12 +4419,7 @@ fn get_vpn_hinted(
 ) -> Receiver<Result<Dict, String>> {
     let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
     let hints: Vec<String> = hints.iter().map(|h| h.to_string()).collect();
-    call(
-        &w.nm,
-        &w.to,
-        "GetSecrets",
-        (dict, path, "vpn", hints, flags),
-    )
+    call(&w.nm, &w.to, "GetSecrets", (dict, path, "vpn", hints, flags))
 }
 
 fn kept_password(secret: &str) -> Stored {
@@ -5167,19 +4479,13 @@ fn a_vpn_secret_the_plugin_asks_is_boxed_and_goes_back_with_what_it_gave() {
         format!("-u u-2 -n Office -s {OPENVPN} --external-ui-mode -i -t x-vpn-message:Code")
     );
     let stdin = plugin.seen("stdin").unwrap();
-    assert!(
-        stdin.contains("DATA_KEY=remote\nDATA_VAL=vpn.example.com\n\n"),
-        "{stdin}"
-    );
+    assert!(stdin.contains("DATA_KEY=remote\nDATA_VAL=vpn.example.com\n\n"), "{stdin}");
     assert!(stdin.ends_with("DONE\n\n"));
 }
 
 #[test]
 fn a_vpn_whose_plugin_asks_nothing_needs_no_box() {
-    let plugin = FakePlugin::new(
-        "[VPN Plugin UI]\nVersion=2\n[password]\nValue=saved\n",
-        true,
-    );
+    let plugin = FakePlugin::new("[VPN Plugin UI]\nVersion=2\n[password]\nValue=saved\n", true);
     let Some(w) = world_in(None, plugin.plugins()) else {
         return;
     };
@@ -5332,10 +4638,7 @@ fn a_challenge_after_a_kept_password_is_no_refusal() {
     };
     let rx = get_vpn(&w, ovpn("1"), rules::USER_REQUESTED);
     assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
-    let challenge = [
-        "x-dynamic-challenge:challenge-response",
-        "x-vpn-message:Enter the code",
-    ];
+    let challenge = ["x-dynamic-challenge:challenge-response", "x-vpn-message:Enter the code"];
     let _rx = get_vpn_hinted(&w, ovpn("1"), USER_ASKS, &challenge);
     let Ok(Msg::Get { ask, .. }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the challenge reaches the box");
@@ -5349,10 +4652,7 @@ fn a_challenge_after_a_kept_password_is_no_refusal() {
 
 #[test]
 fn a_refused_password_a_dialog_asks_nothing_for_gets_no_secrets() {
-    let plugin = FakePlugin::new(
-        "[VPN Plugin UI]\nVersion=2\n[password]\nValue=wrong\n",
-        true,
-    );
+    let plugin = FakePlugin::new("[VPN Plugin UI]\nVersion=2\n[password]\nValue=wrong\n", true);
     let item = kept_password("wrong");
     let Some(w) = world_in(Some(State::with(&[item], false)), plugin.plugins()) else {
         return;
@@ -5368,9 +4668,7 @@ fn a_refused_password_a_dialog_asks_nothing_for_gets_no_secrets() {
 fn with_sent(mut dict: Dict, key: &str, value: &str) -> Dict {
     let secrets = HashMap::from([(key.to_owned(), value.to_owned())]);
     let secrets = OwnedVariant::try_from(Variant::from(secrets)).unwrap();
-    dict.get_mut("vpn")
-        .unwrap()
-        .insert("secrets".into(), secrets);
+    dict.get_mut("vpn").unwrap().insert("secrets".into(), secrets);
     dict
 }
 
@@ -5381,12 +4679,7 @@ fn a_saved_vpn_password_the_plugin_asks_for_again_boxes_empty_and_says_it_was_re
     let Some(w) = world_in(None, plugin.plugins()) else {
         return;
     };
-    let rx = get_vpn_hinted(
-        &w,
-        with_sent(ovpn("0"), "password", "wrong"),
-        USER_ASKS,
-        &REFUSED,
-    );
+    let rx = get_vpn_hinted(&w, with_sent(ovpn("0"), "password", "wrong"), USER_ASKS, &REFUSED);
     let Ok(Msg::Get { ask, done }) = w.msgs.recv_timeout(Duration::from_secs(10)) else {
         panic!("the re-ask reaches the box");
     };
@@ -5442,10 +4735,7 @@ fn a_vpn_password_typed_in_the_plugins_window_and_asked_for_again_was_refused() 
         plugin.seen("argv").expect("the window ran")
     };
     let first = ask_once();
-    assert!(
-        !first.contains(" -r "),
-        "nothing was answered before: {first}"
-    );
+    assert!(!first.contains(" -r "), "nothing was answered before: {first}");
     let again = ask_once();
     assert!(again.contains(" -i -r "), "{again}");
 }
@@ -5471,18 +4761,11 @@ fn a_vpn_password_typed_for_an_agent_owned_profile_is_stored_under_the_plugin() 
     let state = &w.keyring.as_ref().unwrap().state;
     reprisebus::testbus::until("the password is stored", || !state.lock().items.is_empty());
     let item = state.lock().items[&0].clone();
-    assert_eq!(
-        item.label,
-        format!("VPN password secret for Office/{OPENVPN}/vpn")
-    );
+    assert_eq!(item.label, format!("VPN password secret for Office/{OPENVPN}/vpn"));
     assert_eq!(item.attributes["setting-name"], "vpn");
     assert_eq!(item.attributes["setting-key"], "password");
     assert_eq!(item.secret, "hunter22");
-    assert_eq!(
-        state.lock().items.len(),
-        1,
-        "cert-pass is the plugin's, not typed"
-    );
+    assert_eq!(state.lock().items.len(), 1, "cert-pass is the plugin's, not typed");
 }
 
 #[test]
@@ -5508,10 +4791,7 @@ fn a_vpn_request_that_may_not_box_never_runs_the_plugin() {
         let rx = get_vpn(&w, ovpn("2"), flags);
         assert_eq!(reply(&rx), error("NoSecrets"), "flags {flags:#x}");
     }
-    lock(&w.expected).facts = Some(Facts {
-        locked: true,
-        ..SEEN
-    });
+    lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
     let rx = get_vpn(&w, ovpn("2"), USER_ASKS);
     assert_eq!(reply(&rx), error("NoSecrets"), "locked");
     assert_eq!(plugin.seen("argv"), None);
@@ -5543,16 +4823,9 @@ fn a_plugin_without_the_external_ui_mode_asks_in_its_own_window() {
         format!("-u u-2 -n Office -s {OPENVPN} -i -t x-vpn-message:Code")
     );
     let stdin = plugin.seen("stdin").unwrap();
-    assert!(
-        stdin.contains("DATA_KEY=remote\nDATA_VAL=vpn.example.com\n"),
-        "{stdin}"
-    );
+    assert!(stdin.contains("DATA_KEY=remote\nDATA_VAL=vpn.example.com\n"), "{stdin}");
     let rx = get_vpn_hinted(&w, ovpn("1"), rules::ALLOW_INTERACTION, &REFUSED);
-    assert_eq!(
-        reply(&rx),
-        error("NoSecrets"),
-        "the window's answer is noted"
-    );
+    assert_eq!(reply(&rx), error("NoSecrets"), "the window's answer is noted");
     assert!(w.offers.try_recv().is_ok(), "the re-ask offers the balloon");
     let state = &w.keyring.as_ref().unwrap().state;
     assert!(state.lock().items.is_empty(), "stored once the VPN is up");
@@ -5588,14 +4861,8 @@ fn a_plugins_own_window_gets_the_accessibility_bus_and_no_session_bus() {
     assert_eq!(vpn_secrets(reply(&rx))["password"], "hunter22");
     let env = plugin.seen("env").unwrap();
     let lines: Vec<&str> = env.lines().collect();
-    assert!(
-        lines.contains(&"AT_SPI_BUS_ADDRESS=unix:path=/run/user/1000/at-spi/bus"),
-        "{env}"
-    );
-    assert!(
-        lines.contains(&"DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent"),
-        "{env}"
-    );
+    assert!(lines.contains(&"AT_SPI_BUS_ADDRESS=unix:path=/run/user/1000/at-spi/bus"), "{env}");
+    assert!(lines.contains(&"DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent"), "{env}");
 }
 
 /// Answers ann's kept "wrong" password from the keyring, then sends the plugin's re-ask.
@@ -5643,9 +4910,7 @@ fn a_window_giving_back_the_refused_password_gets_no_secrets() {
     let stdin = plugin.seen("stdin").expect("the window ran");
     assert!(!stdin.contains("SECRET_KEY=password"), "{stdin}");
     let state = &w.keyring.as_ref().unwrap().state;
-    let items: Vec<String> = (state.lock().items.values())
-        .map(|i| i.secret.clone())
-        .collect();
+    let items: Vec<String> = (state.lock().items.values()).map(|i| i.secret.clone()).collect();
     assert_eq!(items, ["wrong"], "nothing stored");
 }
 
@@ -5678,10 +4943,7 @@ fn a_withdrawn_request_or_a_lock_closes_the_plugins_window() {
             std::fs::read_to_string(&pid).is_ok_and(|p| p.ends_with('\n'))
         });
         let want = if lock_it {
-            lock(&w.expected).facts = Some(Facts {
-                locked: true,
-                ..SEEN
-            });
+            lock(&w.expected).facts = Some(Facts { locked: true, ..SEEN });
             error("UserCanceled")
         } else {
             let path = OwnedObjectPath::try_from(CONNECTION).unwrap();
@@ -5706,10 +4968,7 @@ fn an_autoconnect_vpn_offers_its_balloon_only_with_a_dialog_to_run() {
     let rx = get_vpn(&w, ovpn("2"), rules::ALLOW_INTERACTION);
     assert_eq!(reply(&rx), error("NoSecrets"));
     let offer = w.offers.try_recv().expect("a balloon is offered");
-    assert_eq!(
-        (offer.uuid.as_str(), offer.network.as_str()),
-        ("u-2", "Office")
-    );
+    assert_eq!((offer.uuid.as_str(), offer.network.as_str()), ("u-2", "Office"));
     assert_eq!(offer.icon, crate::vpnbox::ICON_NAME);
     assert_eq!(plugin.seen("argv"), None, "the dialog waits for the click");
     let Some(w) = world() else {
@@ -5753,11 +5012,7 @@ fn unlock_keyring_prompts_only_where_a_box_could_open() {
         let name = reprisebus::netagent::name("7").unwrap();
         let (path, iface) = (reprisebus::netagent::PATH, reprisebus::netagent::INTERFACE);
         let call = caller.call_method(Some(name.as_str()), path, Some(iface), "UnlockKeyring", &());
-        zbus::block_on(call)
-            .unwrap()
-            .body()
-            .deserialize::<bool>()
-            .unwrap()
+        zbus::block_on(call).unwrap().body().deserialize::<bool>().unwrap()
     };
     let state = &w.keyring.as_ref().unwrap().state;
     lock(&w.expected).facts = None;

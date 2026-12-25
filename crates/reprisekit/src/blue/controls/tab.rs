@@ -30,17 +30,11 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         (State::Checked, &s.tab_item.checked),
     ];
     let r = f64::from(s.metrics.radii.tab_item);
-    vec![
-        (Part::TabItem, tab_item(&faces, r, d)),
-        (Part::TabPane, tab_pane(&s.tab_pane.normal, d)),
-    ]
+    vec![(Part::TabItem, tab_item(&faces, r, d)), (Part::TabPane, tab_pane(&s.tab_pane.normal, d))]
 }
 
 fn tinted(body: Px, tint: Px) -> Px {
-    (
-        body.0,
-        std::array::from_fn(|i| body.1[i] * tint.1[i] / 255.0),
-    )
+    (body.0, std::array::from_fn(|i| body.1[i] * tint.1[i] / 255.0))
 }
 
 fn tab_item(faces: &[(State, &Face)], r: f64, d: i32) -> PartImage {
@@ -49,11 +43,7 @@ fn tab_item(faces: &[(State, &Face)], r: f64, d: i32) -> PartImage {
         .iter()
         .map(|&(state, f)| {
             let lit = f.mark.unwrap_or(f.rim);
-            let w = if state == State::Checked {
-                TAB_W
-            } else {
-                TAB_W - 1
-            };
+            let w = if state == State::Checked { TAB_W } else { TAB_W - 1 };
             (
                 f64::from(w) * k,
                 shape::premul(f.rim, 255),
@@ -219,23 +209,13 @@ mod tests {
             for d in [1, 2] {
                 for state in STATES {
                     let c = tab(v, state, d);
-                    let right = if state == State::Checked {
-                        TAB_W * d - 1
-                    } else {
-                        (TAB_W - 1) * d - 1
-                    };
+                    let right =
+                        if state == State::Checked { TAB_W * d - 1 } else { (TAB_W - 1) * d - 1 };
                     // The curve only grazes the corner pixel.
                     assert!(c.get(0, 0) >> 24 < 8, "{v:?} {state:?} at {d}: top-left");
-                    assert!(
-                        c.get(right, 0) >> 24 < 8,
-                        "{v:?} {state:?} at {d}: top-right"
-                    );
+                    assert!(c.get(right, 0) >> 24 < 8, "{v:?} {state:?} at {d}: top-right");
                     assert_eq!(c.get(0, 8 * d) >> 24, 0xFF, "{v:?} {state:?}: left side");
-                    assert_eq!(
-                        c.get(right, 8 * d) >> 24,
-                        0xFF,
-                        "{v:?} {state:?}: right side"
-                    );
+                    assert_eq!(c.get(right, 8 * d) >> 24, 0xFF, "{v:?} {state:?}: right side");
                     let gap = c.get(TAB_W * d - 1, 8 * d) >> 24;
                     if state == State::Checked {
                         assert_eq!(gap, 0xFF, "{v:?}: the open tab has no gap");
@@ -319,12 +299,7 @@ mod tests {
                 (50, 1, rgb(f.inner), "the inner line under the top border"),
                 (0, 40, rgb(f.rim), "the left border"),
                 (1, 40, rgb(f.inner), "the inner line inside the left border"),
-                (
-                    w - 4,
-                    40,
-                    rgb(f.inner),
-                    "the inner line inside the right border",
-                ),
+                (w - 4, 40, rgb(f.inner), "the inner line inside the right border"),
                 (w - 3, 40, rgb(f.rim), "the right border"),
                 (w - 2, 40, rgb(near), "the shadow's first column"),
                 (w - 1, 40, rgb(far), "the shadow's second column"),
@@ -335,10 +310,7 @@ mod tests {
             ] {
                 assert_eq!(c.get(x, y), want, "{v:?} ({x}, {y}): {what}");
             }
-            assert!(
-                c.get(w - 1, 0) >> 24 == 0,
-                "{v:?}: the shadow starts below the top"
-            );
+            assert!(c.get(w - 1, 0) >> 24 == 0, "{v:?}: the shadow starts below the top");
             assert!(
                 c.get(w - 1, h - 1) >> 24 < 255,
                 "{v:?}: the shadow rounds off at the bottom-right"
@@ -358,10 +330,7 @@ mod tests {
                 .expect("the fade reaches its bottom colour");
             let share = f64::from(first - top) / f64::from(bottom - top);
             assert!((0.57..=0.62).contains(&share), "a {h} px page: {share:.3}");
-            assert!(
-                (first..bottom).all(|y| c.get(20, y) == grey),
-                "a {h} px page stays"
-            );
+            assert!((first..bottom).all(|y| c.get(20, y) == grey), "a {h} px page stays");
         }
     }
 

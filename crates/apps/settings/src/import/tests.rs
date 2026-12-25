@@ -75,9 +75,7 @@ fn entry(id: &str, name: &str) -> AppEntry {
 impl System for Fake {
     fn app(&self, id: &DesktopId) -> Option<(AppEntry, PathBuf)> {
         let file = PathBuf::from("/usr/share/applications").join(id.as_str());
-        self.apps
-            .get(id.as_str())
-            .map(|n| (entry(id.as_str(), n), file))
+        self.apps.get(id.as_str()).map(|n| (entry(id.as_str(), n), file))
     }
     fn default_app(&self, mime: &str) -> Option<(AppEntry, PathBuf)> {
         (mime == "x-scheme-handler/http").then(|| self.app(&"firefox.desktop".parse().unwrap()))?
@@ -142,69 +140,33 @@ fn a_gnome_dump_becomes_reprise_changes() {
         cells(row(&p, "Keyboard layouts")),
         ("System default", "us, de (nodeadkeys)", false)
     );
-    assert_eq!(
-        cells(row(&p, "Keyboard options")),
-        ("None", "caps:escape,compose:ralt", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Key repeat rate")),
-        ("25 a second", "33 a second", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Key repeat delay")),
-        ("600 ms", "300 ms", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Mouse speed")),
-        ("11 of 21", "8 of 21", false)
-    );
+    assert_eq!(cells(row(&p, "Keyboard options")), ("None", "caps:escape,compose:ralt", false));
+    assert_eq!(cells(row(&p, "Key repeat rate")), ("25 a second", "33 a second", false));
+    assert_eq!(cells(row(&p, "Key repeat delay")), ("600 ms", "300 ms", false));
+    assert_eq!(cells(row(&p, "Mouse speed")), ("11 of 21", "8 of 21", false));
     assert_eq!(cells(row(&p, "Mouse acceleration")), ("On", "Off", false));
-    assert_eq!(
-        cells(row(&p, "Mouse left-handed buttons")),
-        ("Off", "On", false)
-    );
+    assert_eq!(cells(row(&p, "Mouse left-handed buttons")), ("Off", "On", false));
     assert_eq!(
         cells(row(&p, "Touchpad left-handed buttons")),
         ("Off", "On", false),
         "the pad's default follows the mouse"
     );
-    assert_eq!(
-        cells(row(&p, "Touchpad natural scrolling")),
-        ("Off", "On", false)
-    );
+    assert_eq!(cells(row(&p, "Touchpad natural scrolling")), ("Off", "On", false));
     assert_eq!(cells(row(&p, "Tap to click")), ("On", "Off", false));
-    assert_eq!(
-        cells(row(&p, "Touchpad click method")),
-        ("The pad's own", "Finger count", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Touchpad off with a mouse")),
-        ("Off", "On", false)
-    );
+    assert_eq!(cells(row(&p, "Touchpad click method")), ("The pad's own", "Finger count", false));
+    assert_eq!(cells(row(&p, "Touchpad off with a mouse")), ("Off", "On", false));
     assert_eq!(cells(row(&p, "Text size")), ("100%", "125%", false));
     assert_eq!(cells(row(&p, "Night light")), ("Off", "On", false));
-    assert_eq!(
-        cells(row(&p, "Night light warmth")),
-        ("4000 K", "3700 K", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Night light hours")),
-        ("Sunset to sunrise", "20:30 to 06:00", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Pointer size")),
-        ("The session's", "32 px", false)
-    );
+    assert_eq!(cells(row(&p, "Night light warmth")), ("4000 K", "3700 K", false));
+    assert_eq!(cells(row(&p, "Night light hours")), ("Sunset to sunrise", "20:30 to 06:00", false));
+    assert_eq!(cells(row(&p, "Pointer size")), ("The session's", "32 px", false));
     assert_eq!(cells(row(&p, "Virtual desktops")), ("4", "6", false));
     let quick: Vec<&str> = (p.lines.iter())
         .filter(|l| l.what == "Quick Launch" && !l.greyed)
         .map(|l| l.new.as_str())
         .collect();
     assert_eq!(quick, ["Firefox", "Files"]);
-    assert!(
-        p.lines.iter().all(|l| l.what != "Touchpad"),
-        "the pad is already on"
-    );
+    assert!(p.lines.iter().all(|l| l.what != "Touchpad"), "the pad is already on");
 }
 
 #[test]
@@ -213,23 +175,11 @@ fn what_reprise_cant_take_comes_last_greyed_with_why() {
     let first_grey = p.lines.iter().position(|l| l.greyed).unwrap();
     assert!(p.lines[first_grey..].iter().all(|l| l.greyed));
     assert_eq!(p.writes.len(), first_grey, "a write per change");
-    assert_eq!(
-        cells(row(&p, "Clock")),
-        ("the clock follows the formats locale", "12-hour", true)
-    );
-    assert_eq!(
-        cells(row(&p, "Input method")),
-        ("set up in the input method", "ibus: anthy", true)
-    );
+    assert_eq!(cells(row(&p, "Clock")), ("the clock follows the formats locale", "12-hour", true));
+    assert_eq!(cells(row(&p, "Input method")), ("set up in the input method", "ibus: anthy", true));
     assert!(cells(row(&p, "GTK theme")).2);
-    let missing = p
-        .lines
-        .iter()
-        .find(|l| l.what == "Quick Launch" && l.greyed);
-    assert_eq!(
-        missing.map(cells),
-        Some(("not installed", "org.gnome.Settings", true))
-    );
+    let missing = p.lines.iter().find(|l| l.what == "Quick Launch" && l.greyed);
+    assert_eq!(missing.map(cells), Some(("not installed", "org.gnome.Settings", true)));
 }
 
 #[test]
@@ -253,10 +203,7 @@ fn gnomes_two_keys_for_one_action_are_one_row_without_the_one_that_has_reprises_
         rows("maximize=['<Super>m']\ntoggle-maximized=['<Super>m', '<Alt>F10']"),
         ["Maximize: Super+M, Alt+F10"]
     );
-    assert_eq!(
-        rows("switch-applications=@as []\nswitch-windows=@as []"),
-        ["Switch windows: None"]
-    );
+    assert_eq!(rows("switch-applications=@as []\nswitch-windows=@as []"), ["Switch windows: None"]);
 }
 
 #[test]
@@ -293,40 +240,23 @@ name='Removed'
 "#;
     let p = plan("GNOME", &gnome::settings(DUMP), "", &fake());
     let why = "set it on the Shortcuts page";
-    let rows: Vec<_> = p
-        .lines
-        .iter()
-        .map(|l| (l.what.as_str(), cells(l)))
-        .collect();
+    let rows: Vec<_> = p.lines.iter().map(|l| (l.what.as_str(), cells(l))).collect();
     assert_eq!(
         rows,
         [
             ("Shortcut", (why, "Begin resize: Alt+F8", true)),
             ("Shortcut", (why, "Calculator: Ctrl+Alt+C", true)),
             ("Shortcut", (why, "Close the window: Super+W, Alt+F4", true)),
-            (
-                "Shortcut",
-                (
-                    why,
-                    "Maximize: Super+Page Down, Ctrl++, Alt+Above_Tab",
-                    true
-                )
-            ),
+            ("Shortcut", (why, "Maximize: Super+Page Down, Ctrl++, Alt+Above_Tab", true)),
             ("Shortcut", (why, "Minimize: None", true)),
-            (
-                "Shortcut",
-                (why, "Move to workspace right: Super+Shift+Right", true)
-            ),
+            ("Shortcut", (why, "Move to workspace right: Super+Shift+Right", true)),
             ("Shortcut", (why, "xterm: Super+Shift+Enter", true)),
         ]
     );
     assert!(p.writes.is_empty());
     assert!(p.lines.iter().all(|l| l.shortcut));
     for (key, action) in gnome::ACTIONS {
-        assert!(
-            repriseconf::keybind::describe(action).is_some(),
-            "{key}: {action}"
-        );
+        assert!(repriseconf::keybind::describe(action).is_some(), "{key}: {action}");
     }
 }
 
@@ -359,10 +289,7 @@ fn a_picture_reprise_cant_show_or_find_is_greyed() {
             true
         )
     );
-    let gone = [Setting::Wallpaper {
-        path: "/home/sam/gone.png".into(),
-        position: "stretch",
-    }];
+    let gone = [Setting::Wallpaper { path: "/home/sam/gone.png".into(), position: "stretch" }];
     let p = plan("GNOME", &gone, "", &fake());
     assert_eq!(cells(&p.lines[0]).0, "the file is missing");
 }
@@ -380,11 +307,7 @@ fn night_light_hours_that_start_when_they_end_are_greyed_and_never_written() {
     let p = plan("GNOME", std::slice::from_ref(&same), "", &fake());
     assert_eq!(
         cells(&p.lines[0]),
-        (
-            "The night light's From and To times must differ.",
-            "22:00 to 22:00",
-            true
-        )
+        ("The night light's From and To times must differ.", "22:00 to 22:00", true)
     );
     assert!(p.writes.is_empty());
     let config = scratch("same-hours").join("config.toml");
@@ -421,10 +344,7 @@ fn checked_rows_land_in_the_config_file_and_quick_launch_and_the_rest_stays() {
     let picked = [
         Write::Config(Setting::Natural(Device::Touchpad, true)),
         Write::Config(Setting::Dark(true)),
-        Write::Config(Setting::NightSchedule(Some((
-            "20:30".into(),
-            "06:00".into(),
-        )))),
+        Write::Config(Setting::NightSchedule(Some(("20:30".into(), "06:00".into())))),
         Write::QuickLaunch(
             entry("firefox.desktop", "Firefox").into(),
             apps.join("firefox.desktop"),
@@ -434,27 +354,18 @@ fn checked_rows_land_in_the_config_file_and_quick_launch_and_the_rest_stays() {
     write(&config, Some(&quick), &refs).unwrap();
 
     let text = std::fs::read_to_string(&config).unwrap();
-    assert!(
-        text.starts_with("# mine\n[keyboard]\nrepeat_delay = 450\n"),
-        "{text}"
-    );
+    assert!(text.starts_with("# mine\n[keyboard]\nrepeat_delay = 450\n"), "{text}");
     let s = model::load(&text);
     assert!(s.touchpad_natural);
     assert_eq!(s.mode, "dark");
-    assert_eq!(
-        (s.nl_schedule.as_str(), s.nl_from.as_str()),
-        ("fixed", "20:30")
-    );
+    assert_eq!((s.nl_schedule.as_str(), s.nl_from.as_str()), ("fixed", "20:30"));
     assert_eq!(s.repeat_delay, 450, "an unpicked key keeps its value");
     assert_eq!(
         ql::read_order(&quick).unwrap(),
         ["ed.desktop", "firefox.desktop"],
         "imported programs come after the folder's own"
     );
-    assert_eq!(
-        std::fs::read_to_string(quick.join("firefox.desktop")).unwrap(),
-        firefox
-    );
+    assert_eq!(std::fs::read_to_string(quick.join("firefox.desktop")).unwrap(), firefox);
 }
 
 #[test]
@@ -517,74 +428,37 @@ fn a_plasma_account_becomes_reprise_changes() {
     plasma_config(&dir);
     let mut sys = fake();
     sys.files = vec!["/home/sam/Pictures/Lake.png"];
-    sys.apps = HashMap::from([
-        ("org.kde.dolphin.desktop", "Dolphin"),
-        ("firefox.desktop", "Firefox"),
-    ]);
+    sys.apps =
+        HashMap::from([("org.kde.dolphin.desktop", "Dolphin"), ("firefox.desktop", "Firefox")]);
     let p = plan("Plasma", &plasma::settings(&dir, "/home/sam"), "", &sys);
     assert_eq!(
         cells(row(&p, "Wallpaper")),
         ("None", "/home/sam/Pictures/Lake.png (Center)", false)
     );
     assert_eq!(cells(row(&p, "Dark style")), ("Off", "On", false));
-    assert_eq!(
-        cells(row(&p, "Keyboard layouts")),
-        ("System default", "us, hu (qwerty)", false)
-    );
+    assert_eq!(cells(row(&p, "Keyboard layouts")), ("System default", "us, hu (qwerty)", false));
     assert_eq!(
         cells(row(&p, "Keyboard model")),
         ("(Default)", "pc105", false),
         "the model combo's own wording"
     );
     assert_eq!(cells(row(&p, "Layout per window")), ("Off", "On", false));
-    assert_eq!(
-        cells(row(&p, "Key repeat rate")),
-        ("25 a second", "40 a second", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Mouse speed")),
-        ("11 of 21", "15 of 21", false)
-    );
+    assert_eq!(cells(row(&p, "Key repeat rate")), ("25 a second", "40 a second", false));
+    assert_eq!(cells(row(&p, "Mouse speed")), ("11 of 21", "15 of 21", false));
     assert_eq!(cells(row(&p, "Mouse acceleration")), ("On", "Off", false));
-    assert_eq!(
-        cells(row(&p, "Mouse left-handed buttons")),
-        ("Off", "On", false)
-    );
+    assert_eq!(cells(row(&p, "Mouse left-handed buttons")), ("Off", "On", false));
     assert!(
-        p.lines
-            .iter()
-            .all(|l| l.what != "Touchpad left-handed buttons"),
+        p.lines.iter().all(|l| l.what != "Touchpad left-handed buttons"),
         "the pad has no LeftHanded of its own"
     );
-    assert_eq!(
-        cells(row(&p, "Touchpad natural scrolling")),
-        ("Off", "On", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Touchpad off while typing")),
-        ("On", "Off", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Touchpad click method")),
-        ("The pad's own", "Finger count", false)
-    );
+    assert_eq!(cells(row(&p, "Touchpad natural scrolling")), ("Off", "On", false));
+    assert_eq!(cells(row(&p, "Touchpad off while typing")), ("On", "Off", false));
+    assert_eq!(cells(row(&p, "Touchpad click method")), ("The pad's own", "Finger count", false));
     assert_eq!(cells(row(&p, "Text size")), ("100%", "150%", false));
-    assert_eq!(
-        cells(row(&p, "Double-click time")),
-        ("500 ms", "550 ms", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Pointer theme")),
-        ("The session's", "Breeze_Light", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Night light warmth")),
-        ("4000 K", "3300 K", false)
-    );
-    assert_eq!(
-        cells(row(&p, "Night light hours")),
-        ("Sunset to sunrise", "21:30 to 06:15", false)
-    );
+    assert_eq!(cells(row(&p, "Double-click time")), ("500 ms", "550 ms", false));
+    assert_eq!(cells(row(&p, "Pointer theme")), ("The session's", "Breeze_Light", false));
+    assert_eq!(cells(row(&p, "Night light warmth")), ("4000 K", "3300 K", false));
+    assert_eq!(cells(row(&p, "Night light hours")), ("Sunset to sunrise", "21:30 to 06:15", false));
     assert_eq!(cells(row(&p, "Virtual desktops")), ("4", "3", false));
     assert_eq!(cells(row(&p, "Clock")).1, "24-hour");
     let quick: Vec<(&str, bool)> = (p.lines.iter())
@@ -593,11 +467,7 @@ fn a_plasma_account_becomes_reprise_changes() {
         .collect();
     assert_eq!(
         quick,
-        [
-            ("Dolphin", false),
-            ("Firefox", false),
-            ("org.kde.konsole", true)
-        ],
+        [("Dolphin", false), ("Firefox", false), ("org.kde.konsole", true)],
         "preferred://browser is the default web browser"
     );
 }
@@ -641,10 +511,7 @@ fn gnome_picture_options_map_to_the_positions_alike() {
         );
         assert_eq!(
             gnome::settings(&dump).first(),
-            Some(&Setting::Wallpaper {
-                path: "/home/sam/a.jpg".into(),
-                position,
-            }),
+            Some(&Setting::Wallpaper { path: "/home/sam/a.jpg".into(), position }),
             "{options}"
         );
     }
@@ -666,10 +533,7 @@ fn plasma_fill_modes_map_to_the_positions_alike() {
         std::fs::write(dir.join("plasma-org.kde.plasma.desktop-appletsrc"), applets).unwrap();
         assert_eq!(
             plasma::settings(&dir, "/home/sam").first(),
-            Some(&Setting::Wallpaper {
-                path: "/home/sam/a.png".into(),
-                position,
-            }),
+            Some(&Setting::Wallpaper { path: "/home/sam/a.png".into(), position }),
             "{mode:?}"
         );
     }
@@ -692,11 +556,7 @@ fn a_built_in_wallpaper_reads_without_a_position() {
     let p = plan("GNOME", &found, config, &fake());
     assert_eq!(
         cells(&p.lines[0]),
-        (
-            "reprise:flow/glass",
-            "/home/sam/Pictures/Fjord Morning.jpg (Center)",
-            false
-        )
+        ("reprise:flow/glass", "/home/sam/Pictures/Fjord Morning.jpg (Center)", false)
     );
 }
 
@@ -729,10 +589,7 @@ fn a_program_that_cannot_be_read_writes_nothing() {
     let quick = dir.join("quicklaunch");
     let picked = [
         Write::Config(Setting::Dark(true)),
-        Write::QuickLaunch(
-            entry("gone.desktop", "Gone").into(),
-            dir.join("gone.desktop"),
-        ),
+        Write::QuickLaunch(entry("gone.desktop", "Gone").into(), dir.join("gone.desktop")),
     ];
     let refs: Vec<&Write> = picked.iter().collect();
     assert!(write(&config, Some(&quick), &refs).is_err());
@@ -743,10 +600,7 @@ fn a_program_that_cannot_be_read_writes_nothing() {
 #[test]
 fn a_plasma_file_that_is_a_fifo_reads_as_none() {
     let dir = scratch("fifo");
-    let made = std::process::Command::new("mkfifo")
-        .arg(dir.join("kdeglobals"))
-        .status()
-        .unwrap();
+    let made = std::process::Command::new("mkfifo").arg(dir.join("kdeglobals")).status().unwrap();
     assert!(made.success());
     assert!(plasma::settings(&dir, "/home/sam").is_empty());
 }

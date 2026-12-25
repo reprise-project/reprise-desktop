@@ -66,11 +66,7 @@ pub(crate) fn dropped(c: char) -> bool {
 /// right-to-left run the letter after it; that cluster moves back to the letter's own first byte.
 fn past_dropped(run: &str, at: u32) -> u32 {
     let mut k = at as usize;
-    while let Some(c) = run
-        .get(k..)
-        .and_then(|r| r.chars().next())
-        .filter(|&c| dropped(c))
-    {
+    while let Some(c) = run.get(k..).and_then(|r| r.chars().next()).filter(|&c| dropped(c)) {
         k += c.len_utf8();
     }
     k as u32
@@ -115,12 +111,7 @@ impl Shapers {
         }
         let slot = u8::try_from(self.slots.len()).ok().and_then(|slot| {
             let font = font(face, file.1)?;
-            self.slots.push(Shaping {
-                file: file.clone(),
-                face: face.clone(),
-                font,
-                ui,
-            });
+            self.slots.push(Shaping { file: file.clone(), face: face.clone(), font, ui });
             Some(slot)
         });
         self.by_file.insert(id, slot);
@@ -195,20 +186,13 @@ mod tests {
         let path = crate::pins::fonts().join("tahoma.ttf");
         let tahoma = super::super::fonts::open_face(&lib, &path, 0).expect("Tahoma opens");
         assert_eq!(face_index(3 << 16), 0);
-        assert!(
-            font(&tahoma, 3 << 16).is_some(),
-            "Tahoma at named instance 3 opens"
-        );
+        assert!(font(&tahoma, 3 << 16).is_some(), "Tahoma at named instance 3 opens");
         assert_eq!(face_index((2 << 16) | 1), 1, "face 1 of a collection");
     }
 
     #[test]
     fn a_run_ends_where_its_letters_change_script() {
-        assert_eq!(
-            run_len("بَب\u{200c}ب ب"),
-            11,
-            "marks and joiners go on with it"
-        );
+        assert_eq!(run_len("بَب\u{200c}ب ب"), 11, "marks and joiners go on with it");
         assert_eq!(run_len("بب\u{0710}\u{0712}"), 4, "Syriac shapes apart");
         assert_eq!(run_len("هـ"), 4, "a tatweel goes on with it");
         assert_eq!(run_len("بـب"), 6, "a tatweel goes on with it");

@@ -53,11 +53,7 @@ const AUDIO_H: i32 = 92;
 /// Label (or JPEG XL's Lossless check box), trackbar and number.
 const JPG_LEVEL: [&str; 3] = ["jpg_quality_label", JPG_QUALITY, "jpg_quality_value"];
 const JXL_LEVEL: [&str; 3] = [JXL_LOSSLESS, JXL_QUALITY, "jxl_quality_value"];
-const VIDEO_LEVEL: [&str; 3] = [
-    "recording_quality_label",
-    QUALITY,
-    "recording_quality_value",
-];
+const VIDEO_LEVEL: [&str; 3] = ["recording_quality_label", QUALITY, "recording_quality_value"];
 
 /// What greys with Record what plays off; [`AUDIO_VBR`] also needs Opus.
 const AUDIO_CONTROLS: [&str; 8] = [
@@ -94,13 +90,9 @@ fn bar(a: Area, track: &'static str, value: &'static str, name: &str, y: i32) ->
     let w = a.track(Area::MIN.gright() - CONTROL_X - VALUE_W - 6);
     let r = Rect::new(CONTROL_X, y - 6, w, trackbar::HEIGHT);
     [
-        Item::new(
-            track,
-            r,
-            Control::TrackBar(TrackBar::new(0, 100).paged(10, 10)),
-        )
-        .named(name)
-        .valued_by(value),
+        Item::new(track, r, Control::TrackBar(TrackBar::new(0, 100).paged(10, 10)))
+            .named(name)
+            .valued_by(value),
         Item::value_at(value, r.right() + 6, y, VALUE_W, ""),
     ]
 }
@@ -121,10 +113,7 @@ fn row(
     text: &str,
     choices: &Choices,
 ) -> [Item; 2] {
-    [
-        Item::label_at(label, GX, y, LABEL_W, text),
-        choice(id, CONTROL_X, y - 4, a.combo(w), choices),
-    ]
+    [Item::label_at(label, GX, y, LABEL_W, text), choice(id, CONTROL_X, y - 4, a.combo(w), choices)]
 }
 
 /// For a label shown in another group too.
@@ -139,45 +128,14 @@ fn units(id: &'static str, y: i32, text: &str) -> Item {
 pub fn page(s: &Settings, a: Area) -> Form {
     let delay_x = DELAY_X - a.under_min();
     let mut items = vec![
-        group(
-            a,
-            "screenshots_group",
-            44,
-            116,
-            &tr!("capturepage-screenshots"),
-        ),
-        Item::check(
-            SAVE,
-            GX,
-            66,
-            &tr!("capturepage-save-in-pictures-screenshots"),
-        ),
-        Item::label_at(
-            "delay_label",
-            delay_x - 40,
-            66,
-            36,
-            &tr!("capturepage-delay"),
-        ),
+        group(a, "screenshots_group", 44, 116, &tr!("capturepage-screenshots")),
+        Item::check(SAVE, GX, 66, &tr!("capturepage-save-in-pictures-screenshots")),
+        Item::label_at("delay_label", delay_x - 40, 66, 36, &tr!("capturepage-delay")),
         updown_w(DELAY, delay_x, 62, DELAY_W, 0, SHOT_DELAY_MAX.into())
             .named(tr!("capturepage-screenshot-delay")),
-        Item::label_at(
-            "delay_units",
-            delay_x + DELAY_W + 4,
-            66,
-            50,
-            &tr!("units-seconds"),
-        ),
+        Item::label_at("delay_units", delay_x + DELAY_W + 4, 66, 50, &tr!("units-seconds")),
     ];
-    let format = row(
-        a,
-        "format_label",
-        FORMAT,
-        90,
-        110,
-        &tr!("capturepage-format"),
-        SHOT_FORMATS,
-    );
+    let format = row(a, "format_label", FORMAT, 90, 110, &tr!("capturepage-format"), SHOT_FORMATS);
     let effort_x = format[1].rect.right() + 12;
     items.extend(format);
     match s.screenshot_format.as_str() {
@@ -198,12 +156,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 &tr!("capturepage-effort"),
                 (1, 9),
             ));
-            items.push(Item::check(
-                JXL_LOSSLESS,
-                GX,
-                114,
-                &tr!("capturepage-lossless"),
-            ));
+            items.push(Item::check(JXL_LOSSLESS, GX, 114, &tr!("capturepage-lossless")));
             items.extend(bar(
                 a,
                 JXL_QUALITY,
@@ -251,13 +204,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
         &tr!("capturepage-encoder"),
         ENCODERS,
     ));
-    items.push(Item::label_at(
-        STATUS,
-        CONTROL_X,
-        238,
-        a.gright() - CONTROL_X,
-        "",
-    ));
+    items.push(Item::label_at(STATUS, CONTROL_X, 238, a.gright() - CONTROL_X, ""));
     items.extend(row(
         a,
         "rate_label",
@@ -289,20 +236,8 @@ pub fn page(s: &Settings, a: Area) -> Form {
         )),
     }
     items.extend([
-        Item::label_at(
-            "frame_rate_label",
-            GX,
-            308,
-            LABEL_W,
-            &tr!("capturepage-frame-rate"),
-        ),
-        combo_of(
-            FRAME_RATE,
-            CONTROL_X,
-            304,
-            a.combo(VIDEO_COMBO_W),
-            RECORD_FRAME_RATES,
-        ),
+        Item::label_at("frame_rate_label", GX, 308, LABEL_W, &tr!("capturepage-frame-rate")),
+        combo_of(FRAME_RATE, CONTROL_X, 304, a.combo(VIDEO_COMBO_W), RECORD_FRAME_RATES),
     ]);
     items.extend(spin(
         "keyframe_label",
@@ -316,13 +251,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     items.push(units("keyframe_units", 332, &tr!("units-seconds")));
 
     items.extend([
-        group(
-            a,
-            "audio_group",
-            AUDIO_Y,
-            AUDIO_H,
-            &tr!("capturepage-audio"),
-        ),
+        group(a, "audio_group", AUDIO_Y, AUDIO_H, &tr!("capturepage-audio")),
         Item::check(RECORD_SOUND, GX, 386, &tr!("capturepage-record-what-plays")),
         Item::check(
             RECORD_MICROPHONE,
@@ -370,12 +299,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
             &tr!("capturepage-audio-bitrate"),
         ));
         items.push(units("audio_bitrate_units", 434, &tr!("units-kbit-s")));
-        items.push(Item::check(
-            AUDIO_VBR,
-            RIGHT_X,
-            434,
-            &tr!("capturepage-variable-bitrate"),
-        ));
+        items.push(Item::check(AUDIO_VBR, RIGHT_X, 434, &tr!("capturepage-variable-bitrate")));
     }
     let note_h = NOTE_LINES as i32 * LINE_H;
     if NOTE_GAP + note_h <= a.foot {
@@ -413,10 +337,7 @@ pub fn record_note(binds: &[Shortcut]) -> (String, Option<String>) {
         return (tr!("capturepage-record-note"), None);
     };
     let note = tr!("capturepage-record-note-keys", keys = keys.as_str());
-    (
-        note,
-        Some(tr!("capturepage-record-note-short", keys = keys)),
-    )
+    (note, Some(tr!("capturepage-record-note-short", keys = keys)))
 }
 
 fn shows(page: &Form, s: &Settings) -> bool {
@@ -433,9 +354,7 @@ fn shows(page: &Form, s: &Settings) -> bool {
         "flac" => FLAC_COMPRESSION,
         _ => AUDIO_BITRATE,
     };
-    [format, rate, audio]
-        .iter()
-        .all(|id| page.item(id).is_some())
+    [format, rate, audio].iter().all(|id| page.item(id).is_some())
 }
 
 /// Rebuilds the page when it shows another choice's rows, keeping the focus.
@@ -464,10 +383,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     for id in AUDIO_CONTROLS {
         form.set_enabled(id, s.screenshot_record_sound);
     }
-    form.set_enabled(
-        AUDIO_VBR,
-        s.screenshot_record_sound && s.recording_audio_codec == "opus",
-    );
+    form.set_enabled(AUDIO_VBR, s.screenshot_record_sound && s.recording_audio_codec == "opus");
     let screen_rate = match s.recording_rate.as_str() {
         "constant" => constant_screen_rate(),
         _ => (RECORD_FRAME_RATES[0].1)(),
@@ -503,11 +419,9 @@ fn codec(s: &Settings) -> Codec {
 pub fn grey(page: &mut Form, s: &Settings, probed: Option<&Probed>) {
     let all = |choices: &Choices| choices.iter().map(|c| c.0).collect::<Vec<_>>();
     let Some(p) = probed else {
-        for (id, choices) in [
-            (CODEC, VIDEO_CODECS),
-            (ENCODER, ENCODERS),
-            (AUDIO_CODEC, AUDIO_CODECS),
-        ] {
+        for (id, choices) in
+            [(CODEC, VIDEO_CODECS), (ENCODER, ENCODERS), (AUDIO_CODEC, AUDIO_CODECS)]
+        {
             grey_choices(page, id, choices, &all(choices), &[]);
         }
         return;
@@ -515,10 +429,8 @@ pub fn grey(page: &mut Form, s: &Settings, probed: Option<&Probed>) {
     let codecs: Vec<&str> = p.video.iter().map(|(c, _)| c.name()).collect();
     grey_choices(page, CODEC, VIDEO_CODECS, &codecs, &[]);
     let shown = codec(s);
-    let encoders: Vec<&str> = (p.video.iter())
-        .filter(|(c, _)| *c == shown)
-        .map(|(_, e)| e.name())
-        .collect();
+    let encoders: Vec<&str> =
+        (p.video.iter()).filter(|(c, _)| *c == shown).map(|(_, e)| e.name()).collect();
     grey_choices(page, ENCODER, ENCODERS, &encoders, &["auto"]);
     let audio: Vec<&str> = p.audio.iter().map(|a| a.name()).collect();
     grey_choices(page, AUDIO_CODEC, AUDIO_CODECS, &audio, &[]);
@@ -543,10 +455,8 @@ fn status(s: &Settings, probe: &ProbeState) -> String {
         ProbeState::Done(p) => p,
     };
     let codec = codec(s);
-    let working: Vec<EncoderChoice> = (p.video.iter())
-        .filter(|(c, _)| *c == codec)
-        .map(|(_, e)| *e)
-        .collect();
+    let working: Vec<EncoderChoice> =
+        (p.video.iter()).filter(|(c, _)| *c == codec).map(|(_, e)| *e).collect();
     let audio = AudioCodec::from_name(&s.recording_audio_codec).unwrap_or(AudioCodec::Aac);
     let chosen = EncoderChoice::from_name(&s.recording_encoder).unwrap_or(EncoderChoice::Auto);
     match working.first() {

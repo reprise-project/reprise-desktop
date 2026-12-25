@@ -33,13 +33,10 @@ pub(crate) struct Outputs {
 }
 
 pub(crate) fn bind(globals: &GlobalList, qh: &QueueHandle<Host>) -> Option<Outputs> {
-    let manager = globals
-        .bind::<ZwlrOutputManagerV1, _, _>(qh, 1..=4, ManagerData)
-        .ok()?;
+    let manager = globals.bind::<ZwlrOutputManagerV1, _, _>(qh, 1..=4, ManagerData).ok()?;
     let model = heads::Model::new(manager.version());
-    let trials = globals
-        .bind::<RepriseOutputTrialManagerV1, _, _>(qh, 1..=1, TrialManagerData)
-        .ok();
+    let trials =
+        globals.bind::<RepriseOutputTrialManagerV1, _, _>(qh, 1..=1, TrialManagerData).ok();
     Some(Outputs {
         manager,
         heads: HashMap::new(),
@@ -75,9 +72,7 @@ impl Outputs {
             (true, Some(t)) => Some(t),
             (true, None) => return false,
         };
-        let conf = self
-            .manager
-            .create_configuration(c.serial, qh, ConfigData(c.id));
+        let conf = self.manager.create_configuration(c.serial, qh, ConfigData(c.id));
         if let Some(t) = trial {
             t.cover(&conf);
         }
@@ -93,9 +88,8 @@ impl Outputs {
             if let Some(m) = part.mode.and_then(|m| self.modes.get(&m)) {
                 ch.set_mode(m);
             }
-            if let Some(t) = part
-                .transform
-                .and_then(|t| wl_output::Transform::try_from(t.wl()).ok())
+            if let Some(t) =
+                part.transform.and_then(|t| wl_output::Transform::try_from(t.wl()).ok())
             {
                 ch.set_transform(t);
             }
@@ -179,23 +173,17 @@ impl Host {
                     }
                 }
                 (asked.into_iter())
-                    .flat_map(
-                        |(serial, heads)| match on_trial.iter().find(|(s, _)| *s == serial) {
-                            Some(&(_, seconds)) => {
-                                o.model.configure_on_trial(serial, heads, seconds)
-                            }
-                            None => o.model.configure_all(serial, heads),
-                        },
-                    )
+                    .flat_map(|(serial, heads)| match on_trial.iter().find(|(s, _)| *s == serial) {
+                        Some(&(_, seconds)) => o.model.configure_on_trial(serial, heads, seconds),
+                        None => o.model.configure_all(serial, heads),
+                    })
                     .collect()
             }
-            None => asked
-                .into_iter()
-                .map(|(serial, ..)| Out::Applied { serial, ok: false })
-                .collect(),
+            None => {
+                asked.into_iter().map(|(serial, ..)| Out::Applied { serial, ok: false }).collect()
+            }
         };
-        self.loop_handle
-            .insert_idle(move |host| host.heads_out(outs));
+        self.loop_handle.insert_idle(move |host| host.heads_out(outs));
     }
 }
 
@@ -403,10 +391,7 @@ impl Dispatch2<RepriseOutputTrialV1, Host> for TrialData {
                 if let Some(o) = host.outputs.as_mut() {
                     o.trial.take_if(|t| t == trial);
                 }
-                let ended = |end| In::TrialEnded {
-                    serial: self.0,
-                    end,
-                };
+                let ended = |end| In::TrialEnded { serial: self.0, end };
                 match reason {
                     WEnum::Value(Reason::Busy) => In::TrialRefused,
                     WEnum::Value(Reason::Kept) => ended(TrialEnd::Kept),

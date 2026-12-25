@@ -38,22 +38,12 @@ fn look() -> &'static Look {
 
 fn pool(r: &mut GlesRenderer, fx: &FluidFx, w: i32, h: i32) -> FluidPool {
     let mut p = FluidPool::new();
-    assert!(
-        p.fit(r, fx, Size::from((w, h))).unwrap(),
-        "a new pool is made"
-    );
+    assert!(p.fit(r, fx, Size::from((w, h))).unwrap(), "a new pool is made");
     p
 }
 
 fn splat(at: (f32, f32), vel: (f32, f32), radius: f32) -> Force {
-    Force::Splat {
-        from: at,
-        at,
-        vel,
-        radius,
-        colour: [1.0, 0.5, 0.25],
-        amount: 1.0,
-    }
+    Force::Splat { from: at, at, vel, radius, colour: [1.0, 0.5, 0.25], amount: 1.0 }
 }
 
 /// The splat radius, as a multiple of the look's, that spans `px` on an output `shorter` px high.
@@ -85,24 +75,13 @@ fn mean_abs(v: &[f32]) -> f32 {
 fn splat_puts_dye_where_it_lands() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((320.0, 180.0), (0.0, 0.0), 3.0)],
-        1.0,
-        look(),
-        DT,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[splat((320.0, 180.0), (0.0, 0.0), 3.0)], 1.0, look(), DT).unwrap();
     let dye = p.dye(&mut r).unwrap();
     let w = (640 / DYE_DIV) as usize;
     let h = (360 / DYE_DIV) as usize;
     assert_eq!(dye.len(), w * h);
     let centre = dye[(h / 2) * w + w / 2];
-    assert!(
-        max_channel(centre) > 0.5,
-        "the centre holds dye: {centre:?}"
-    );
+    assert!(max_channel(centre) > 0.5, "the centre holds dye: {centre:?}");
     assert_eq!(dye[0], [0.0; 4], "the corner stays empty");
     assert_eq!(dye[w * h - 1], [0.0; 4], "the far corner stays empty");
 }
@@ -172,18 +151,12 @@ fn a_splat_changes_only_the_dye_near_it() {
         let k = ((d - drift).max(0.0) / radius).powi(2);
         let room = (-k).exp() + 0.002;
         let moved = (0..4).map(|k| (t0[k] - t1[k]).abs()).fold(0.0, f32::max);
-        assert!(
-            moved < room,
-            "texel ({x}, {y}) {d} px from a splat: {t0:?} -> {t1:?}"
-        );
+        assert!(moved < room, "texel ({x}, {y}) {d} px from a splat: {t0:?} -> {t1:?}");
     }
     assert!(tail > 100, "the edge of each splat's reach is checked");
     for at in [a, b] {
         let i = (at.1 as usize / DYE_DIV as usize) * w + at.0 as usize / DYE_DIV as usize;
-        assert!(
-            dotted[i][0] > plain[i][0] + 0.5,
-            "the splat at {at:?} landed"
-        );
+        assert!(dotted[i][0] > plain[i][0] + 0.5, "the splat at {at:?} landed");
     }
 }
 
@@ -191,15 +164,7 @@ fn a_splat_changes_only_the_dye_near_it() {
 fn splat_lands_off_centre_where_it_was_put() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((160.0, 90.0), (0.0, 0.0), 3.0)],
-        2.0,
-        look(),
-        DT,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[splat((160.0, 90.0), (0.0, 0.0), 3.0)], 2.0, look(), DT).unwrap();
     let w = (640 / DYE_DIV) as usize;
     let (x, y) = centroid(&p.dye(&mut r).unwrap(), w);
     assert!((x - 160.0).abs() < 1.0, "x at 160 dye texels: {x}");
@@ -211,25 +176,9 @@ fn flow_carries_dye_along_velocity() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
     let w = (640 / DYE_DIV) as usize;
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((320.0, 180.0), (0.0, 0.0), 3.0)],
-        1.0,
-        look(),
-        0.0,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[splat((320.0, 180.0), (0.0, 0.0), 3.0)], 1.0, look(), 0.0).unwrap();
     let before = centroid(&p.dye(&mut r).unwrap(), w);
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((320.0, 180.0), (500.0, 0.0), 3.0)],
-        1.0,
-        look(),
-        DT,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[splat((320.0, 180.0), (500.0, 0.0), 3.0)], 1.0, look(), DT).unwrap();
     for _ in 1..30 {
         p.step(&mut r, &fx, &[], 1.0, look(), DT).unwrap();
     }
@@ -282,30 +231,15 @@ fn swirl_turns_counter_clockwise_on_screen() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
     let w = (640 / DYE_DIV) as usize;
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((370.0, 180.0), (0.0, 0.0), 3.0)],
-        1.0,
-        look(),
-        0.0,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[splat((370.0, 180.0), (0.0, 0.0), 3.0)], 1.0, look(), 0.0).unwrap();
     let before = centroid(&p.dye(&mut r).unwrap(), w);
-    let swirl = Force::Swirl {
-        centre: (320.0, 180.0),
-        radius: 100.0,
-        spin: 3.0,
-    };
+    let swirl = Force::Swirl { centre: (320.0, 180.0), radius: 100.0, spin: 3.0 };
     p.step(&mut r, &fx, &[swirl], 1.0, look(), DT).unwrap();
     for _ in 1..30 {
         p.step(&mut r, &fx, &[], 1.0, look(), DT).unwrap();
     }
     let after = centroid(&p.dye(&mut r).unwrap(), w);
-    assert!(
-        before.1 - after.1 >= 5.0,
-        "dye right of the centre moves up: {before:?} -> {after:?}"
-    );
+    assert!(before.1 - after.1 >= 5.0, "dye right of the centre moves up: {before:?} -> {after:?}");
 }
 
 #[test]
@@ -314,18 +248,9 @@ fn dye_halves_over_its_half_life() {
     let mut p = pool(&mut r, &fx, 640, 360);
     let w = (640 / DYE_DIV) as usize;
     let at = 90 * w + 160;
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((320.0, 180.0), (0.0, 0.0), 3.0)],
-        1.0,
-        look(),
-        0.0,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[splat((320.0, 180.0), (0.0, 0.0), 3.0)], 1.0, look(), 0.0).unwrap();
     let full = p.dye(&mut r).unwrap()[at][0];
-    p.step(&mut r, &fx, &[], 1.0, look(), look().dye_half_life)
-        .unwrap();
+    p.step(&mut r, &fx, &[], 1.0, look(), look().dye_half_life).unwrap();
     let half = p.dye(&mut r).unwrap()[at][0];
     assert!((half / full - 0.5).abs() < 0.01, "{full} -> {half}");
 }
@@ -336,43 +261,23 @@ fn dye_fades_at_144_hz() {
     let mut p = pool(&mut r, &fx, 640, 360);
     let w = (640 / DYE_DIV) as usize;
     let at = 90 * w + 160;
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((320.0, 180.0), (0.0, 0.0), 3.0)],
-        1.0,
-        look(),
-        0.0,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[splat((320.0, 180.0), (0.0, 0.0), 3.0)], 1.0, look(), 0.0).unwrap();
     let start = p.dye(&mut r).unwrap()[at][0];
     for _ in 0..600 {
         p.step(&mut r, &fx, &[], 1.0, look(), 1.0 / 144.0).unwrap();
     }
     let end = p.dye(&mut r).unwrap()[at][0];
     let want = 0.5f32.powf(600.0 / 144.0 / look().dye_half_life);
-    assert!(
-        (end / start - want).abs() < 0.02,
-        "{start} -> {end}, want {want} of it"
-    );
+    assert!((end / start - want).abs() < 0.02, "{start} -> {end}, want {want} of it");
 }
 
 #[test]
 fn clear_empties_the_pool() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((320.0, 180.0), (400.0, 0.0), 3.0)],
-        1.0,
-        look(),
-        DT,
-    )
-    .unwrap();
+    p.step(&mut r, &fx, &[splat((320.0, 180.0), (400.0, 0.0), 3.0)], 1.0, look(), DT).unwrap();
     p.step(&mut r, &fx, &[], 1.0, look(), DT).unwrap();
-    p.step(&mut r, &fx, &[Force::Clear], 1.0, look(), DT)
-        .unwrap();
+    p.step(&mut r, &fx, &[Force::Clear], 1.0, look(), DT).unwrap();
     p.step(&mut r, &fx, &[], 1.0, look(), DT).unwrap();
     assert!(p.dye(&mut r).unwrap().iter().all(|t| *t == [0.0; 4]));
     assert!(p.divergence(&mut r, &fx).unwrap().iter().all(|d| *d == 0.0));
@@ -390,29 +295,22 @@ fn a_clear_drops_only_the_forces_before_it() {
     p.step(&mut r, &fx, &forces, 1.0, look(), DT).unwrap();
     let w = (640 / DYE_DIV) as usize;
     let (x, y) = centroid(&p.dye(&mut r).unwrap(), w);
-    assert!(
-        (x - 250.0).abs() < 1.0 && (y - 130.0).abs() < 1.0,
-        "only the later splat: {x}, {y}"
-    );
+    assert!((x - 250.0).abs() < 1.0 && (y - 130.0).abs() < 1.0, "only the later splat: {x}, {y}");
 }
 
 #[test]
 fn more_forces_than_one_pass_holds_all_land() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
-    let forces: Vec<_> = (0..20)
-        .map(|i| splat((20.0 + 30.0 * i as f32, 180.0), (0.0, 0.0), 2.0))
-        .collect();
+    let forces: Vec<_> =
+        (0..20).map(|i| splat((20.0 + 30.0 * i as f32, 180.0), (0.0, 0.0), 2.0)).collect();
     p.step(&mut r, &fx, &forces, 1.0, look(), DT).unwrap();
     let dye = p.dye(&mut r).unwrap();
     let w = (640 / DYE_DIV) as usize;
     for i in 0..20 {
         let x = (10 + 15 * i) as usize;
         let t = dye[90 * w + x];
-        assert!(
-            max_channel(t) > 0.5,
-            "splat {i} lands at dye texel {x}: {t:?}"
-        );
+        assert!(max_channel(t) > 0.5, "splat {i} lands at dye texel {x}: {t:?}");
     }
 }
 
@@ -420,34 +318,14 @@ fn more_forces_than_one_pass_holds_all_land() {
 fn fit_resizes_and_clears() {
     let Some((mut r, fx)) = rig() else { return };
     let mut p = pool(&mut r, &fx, 640, 360);
-    p.step(
-        &mut r,
-        &fx,
-        &[splat((320.0, 180.0), (0.0, 0.0), 3.0)],
-        1.0,
-        look(),
-        DT,
-    )
-    .unwrap();
-    assert!(
-        p.fit(&mut r, &fx, Size::from((800, 600))).unwrap(),
-        "a new size remakes the pool"
-    );
-    assert_eq!(
-        p.sim_size(),
-        Some(Size::from((800 / SIM_DIV, 600 / SIM_DIV)))
-    );
-    assert_eq!(
-        p.dye_size(),
-        Some(Size::from((800 / DYE_DIV, 600 / DYE_DIV)))
-    );
+    p.step(&mut r, &fx, &[splat((320.0, 180.0), (0.0, 0.0), 3.0)], 1.0, look(), DT).unwrap();
+    assert!(p.fit(&mut r, &fx, Size::from((800, 600))).unwrap(), "a new size remakes the pool");
+    assert_eq!(p.sim_size(), Some(Size::from((800 / SIM_DIV, 600 / SIM_DIV))));
+    assert_eq!(p.dye_size(), Some(Size::from((800 / DYE_DIV, 600 / DYE_DIV))));
     let dye = p.dye(&mut r).unwrap();
     assert_eq!(dye.len(), (800 / DYE_DIV * 600 / DYE_DIV) as usize);
     assert!(dye.iter().all(|t| *t == [0.0; 4]), "the new pool is empty");
-    assert!(
-        !p.fit(&mut r, &fx, Size::from((800, 600))).unwrap(),
-        "the same size keeps it"
-    );
+    assert!(!p.fit(&mut r, &fx, Size::from((800, 600))).unwrap(), "the same size keeps it");
 }
 
 #[test]
@@ -498,8 +376,7 @@ fn picture(r: &mut GlesRenderer, w: i32, h: i32, f: impl Fn(i32, i32) -> [u8; 3]
             bytes.extend_from_slice(&[cr, cg, cb, 255]);
         }
     }
-    r.import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false)
-        .unwrap()
+    r.import_memory(&bytes, Fourcc::Abgr8888, (w, h).into(), false).unwrap()
 }
 
 fn shoot(r: &mut GlesRenderer, el: FluidElement, w: i32, h: i32) -> Vec<[u8; 3]> {
@@ -507,22 +384,12 @@ fn shoot(r: &mut GlesRenderer, el: FluidElement, w: i32, h: i32) -> Vec<[u8; 3]>
     let mut tracker = OutputDamageTracker::new((w, h), 1.0, Transform::Normal);
     {
         let mut fb = r.bind(&mut target).unwrap();
-        tracker
-            .render_output(r, &mut fb, 0, &[El::from(el)], [0.0, 0.0, 0.0, 1.0])
-            .unwrap();
+        tracker.render_output(r, &mut fb, 0, &[El::from(el)], [0.0, 0.0, 0.0, 1.0]).unwrap();
     }
     let fb = r.bind(&mut target).unwrap();
-    let m = r
-        .copy_framebuffer(&fb, Rectangle::from_size((w, h).into()), Fourcc::Abgr8888)
-        .unwrap();
+    let m = r.copy_framebuffer(&fb, Rectangle::from_size((w, h).into()), Fourcc::Abgr8888).unwrap();
     drop(fb);
-    r.map_texture(&m)
-        .unwrap()
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|p| [p[0], p[1], p[2]])
-        .collect()
+    r.map_texture(&m).unwrap().as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect()
 }
 
 fn render(
@@ -550,20 +417,14 @@ fn render(
 }
 
 fn flavours() -> impl Iterator<Item = (Profile, usize)> {
-    PROFILES
-        .into_iter()
-        .flat_map(|p| (0..p.look().palettes.len()).map(move |f| (p, f)))
+    PROFILES.into_iter().flat_map(|p| (0..p.look().palettes.len()).map(move |f| (p, f)))
 }
 
 fn stir(r: &mut GlesRenderer, fx: &FluidFx, p: &mut FluidPool, w: f32, h: f32) {
     let forces = [
         splat((w * 0.4, h * 0.5), (300.0, -100.0), 4.0),
         splat((w * 0.6, h * 0.5), (-300.0, 100.0), 4.0),
-        Force::Swirl {
-            centre: (w * 0.5, h * 0.5),
-            radius: w * 0.2,
-            spin: 4.0,
-        },
+        Force::Swirl { centre: (w * 0.5, h * 0.5), radius: w * 0.2, spin: 4.0 },
     ];
     p.step(r, fx, &forces, 1.0, look(), DT).unwrap();
     for _ in 0..20 {
@@ -680,8 +541,7 @@ fn glow_is_brighter_on_edges_than_inside() {
         colour: Profile::Glow.look().palettes[0][1],
         amount: 40.0,
     };
-    p.step(&mut r, &fx, &[disc], 1.0, Profile::Glow.look(), 0.0)
-        .unwrap();
+    p.step(&mut r, &fx, &[disc], 1.0, Profile::Glow.look(), 0.0).unwrap();
     let got = render(&mut r, &fx, &mut p, &wall, (Profile::Glow, 0), 1.0);
     let ring = |lo: f32, hi: f32| {
         let mut v = Vec::new();
@@ -696,10 +556,7 @@ fn glow_is_brighter_on_edges_than_inside() {
         v.iter().sum::<f32>() / v.len() as f32
     };
     let (inside, edge) = (ring(0.0, 25.0), ring(50.0, 95.0));
-    assert!(
-        edge > inside + 10.0,
-        "edge ring luma {edge}, inside {inside}: the edge is brighter"
-    );
+    assert!(edge > inside + 10.0, "edge ring luma {edge}, inside {inside}: the edge is brighter");
 }
 
 /// The share of the dye grid holding at least `least` in some channel.
@@ -720,10 +577,7 @@ fn stir_three(
     let mut hands = Hands::new(profile, 0);
     let at = |k: u32, t: f32| {
         let a = std::f32::consts::TAU * (2.0 * t / secs + k as f32 / 3.0);
-        (
-            960.0 + (k as f32 - 1.0) * 300.0 + 200.0 * a.cos(),
-            540.0 + 200.0 * a.sin(),
-        )
+        (960.0 + (k as f32 - 1.0) * 300.0 + 200.0 * a.cos(), 540.0 + 200.0 * a.sin())
     };
     for k in 0..3 {
         hands.down(Source::Finger(k), at(k, 0.0), 0);
@@ -756,20 +610,11 @@ fn three_fingers_stirring_two_seconds_cover_well_under_half_the_screen() {
     for profile in [Profile::Ink, Profile::Glow, Profile::Sparks, Profile::Neon] {
         let dye = stir_three(&mut r, &fx, profile, 2.0, 0.0);
         let (faint, plain) = (covered(&dye, 0.05), covered(&dye, 0.2));
-        assert!(
-            faint < 0.35,
-            "{profile:?}: {faint} of the screen holds faint dye"
-        );
-        assert!(
-            plain > 0.1,
-            "{profile:?}: {plain} of the screen holds plain dye"
-        );
+        assert!(faint < 0.35, "{profile:?}: {faint} of the screen holds faint dye");
+        assert!(plain > 0.1, "{profile:?}: {plain} of the screen holds plain dye");
         let dye = stir_three(&mut r, &fx, profile, 2.0, 3.0);
         let plain = covered(&dye, 0.2);
-        assert!(
-            plain < 0.45,
-            "{profile:?}: {plain} holds plain dye 3 s later"
-        );
+        assert!(plain < 0.45, "{profile:?}: {plain} holds plain dye 3 s later");
     }
 }
 
@@ -848,15 +693,8 @@ fn ten_fingers_stirring_leave_dark_ink_and_neon_coloured_not_white() {
         let shot = render(&mut r, &fx, &mut p, &wall, look, 1.0);
         let px = dyed(&mut r, &p, &shot, 0.3);
         let white = share(&px, |c| *c.iter().min().unwrap() > 190);
-        assert!(
-            white < 0.02,
-            "{look:?}: {white} of the dyed pixels are near white"
-        );
-        assert!(
-            mean_chroma(&px) > 50.0,
-            "{look:?}: chroma {}",
-            mean_chroma(&px)
-        );
+        assert!(white < 0.02, "{look:?}: {white} of the dyed pixels are near white");
+        assert!(mean_chroma(&px) > 50.0, "{look:?}: chroma {}", mean_chroma(&px));
     }
 }
 
@@ -866,11 +704,7 @@ fn a_flick_or_twist_too_fast_for_half_floats_leaves_the_field_stirrable() {
     for (w, h) in [(640, 360), (3840, 2160)] {
         let k = h as f32 / 360.0;
         let centre = (w as f32 / 2.0, h as f32 / 2.0);
-        let twist = Force::Swirl {
-            centre,
-            radius: 100.0 * k,
-            spin: 1.0e6,
-        };
+        let twist = Force::Swirl { centre, radius: 100.0 * k, spin: 1.0e6 };
         let flick = splat(centre, (3.0e6 * k, 0.0), 1.0);
         let back = splat(centre, (-3.0e6 * k, 0.0), 1.0);
         let runs: [(&str, Vec<Vec<Force>>); 3] = [
@@ -895,15 +729,8 @@ fn a_flick_or_twist_too_fast_for_half_floats_leaves_the_field_stirrable() {
             for _ in 0..10 {
                 p.step(&mut r, &fx, &[], 1.0, look(), DT).unwrap();
             }
-            p.step(
-                &mut r,
-                &fx,
-                &[splat((100.0, 100.0), (0.0, 0.0), 3.0)],
-                1.0,
-                look(),
-                DT,
-            )
-            .unwrap();
+            p.step(&mut r, &fx, &[splat((100.0, 100.0), (0.0, 0.0), 3.0)], 1.0, look(), DT)
+                .unwrap();
             let dye = p.dye(&mut r).unwrap();
             assert!(
                 dye.iter().flatten().all(|c| c.is_finite()),
@@ -911,10 +738,7 @@ fn a_flick_or_twist_too_fast_for_half_floats_leaves_the_field_stirrable() {
             );
             let row = (w / DYE_DIV) as usize;
             let at = dye[(100 / DYE_DIV) as usize * row + (100 / DYE_DIV) as usize];
-            assert!(
-                max_channel(at) > 0.5,
-                "{what} at {w}x{h}: a later splat lays dye: {at:?}"
-            );
+            assert!(max_channel(at) > 0.5, "{what} at {w}x{h}: a later splat lays dye: {at:?}");
         }
     }
 }

@@ -52,11 +52,7 @@ impl PasteWait {
     pub fn begin(&mut self, win: WinId) -> PasteId {
         self.next += 1;
         let id = PasteId(self.next);
-        self.out.push(Out {
-            id,
-            win,
-            holds: true,
-        });
+        self.out.push(Out { id, win, holds: true });
         id
     }
 
@@ -84,12 +80,9 @@ impl PasteWait {
     pub fn close(&mut self, open: impl Fn(WinId) -> bool) -> bool {
         let before = self.out.len();
         self.out.retain(|o| open(o.win));
-        let (gone, kept) = std::mem::take(&mut self.landed)
-            .into_iter()
-            .partition(|l| !open(l.1));
+        let (gone, kept) = std::mem::take(&mut self.landed).into_iter().partition(|l| !open(l.1));
         self.landed = kept;
-        gone.into_iter()
-            .for_each(|(_, _, ev): (_, _, Event)| wipe(ev));
+        gone.into_iter().for_each(|(_, _, ev): (_, _, Event)| wipe(ev));
         self.out.len() != before
     }
 
@@ -99,10 +92,7 @@ impl PasteWait {
         self.out.clear();
         self.landed.drain(..).for_each(|(_, _, ev)| wipe(ev));
         let release = |h: &Held| {
-            matches!(
-                h,
-                Held::Event(Event::KeyUp(_) | Event::Pointer(PointerInput::Release { .. }))
-            )
+            matches!(h, Held::Event(Event::KeyUp(_) | Event::Pointer(PointerInput::Release { .. })))
         };
         self.held.retain(|(_, h)| release(h));
     }
@@ -213,21 +203,13 @@ mod tests {
         KeyInput {
             sym: ch as u32,
             utf8: (!ctrl).then(|| ch.to_string()),
-            mods: Mods {
-                ctrl,
-                ..Mods::default()
-            },
+            mods: Mods { ctrl, ..Mods::default() },
             edit,
         }
     }
 
     fn escape() -> KeyInput {
-        KeyInput {
-            sym: keysym::ESCAPE,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        }
+        KeyInput { sym: keysym::ESCAPE, utf8: None, mods: Mods::default(), edit: None }
     }
 
     fn name(k: &KeyInput) -> String {
@@ -293,11 +275,7 @@ mod tests {
 
     impl Seat {
         fn new() -> Seat {
-            Seat {
-                wait: PasteWait::default(),
-                prog: Prog::default(),
-                asked: Vec::new(),
-            }
+            Seat { wait: PasteWait::default(), prog: Prog::default(), asked: Vec::new() }
         }
 
         fn send(&mut self, win: WinId, input: Held) {
@@ -315,10 +293,8 @@ mod tests {
         }
 
         fn deliver(&mut self, win: WinId, input: Held) {
-            let key = matches!(
-                input,
-                Held::Event(Event::Key(_) | Event::SuperKey(_) | Event::KeyUp(_))
-            );
+            let key =
+                matches!(input, Held::Event(Event::Key(_) | Event::SuperKey(_) | Event::KeyUp(_)));
             if key && (self.gate(win).is_some() || (win == BOX && self.prog.closed)) {
                 return;
             }
@@ -358,8 +334,7 @@ mod tests {
         }
 
         fn answer(&mut self, n: usize, text: &str) {
-            self.wait
-                .land(self.asked[n], Some(Event::Pasted(text.into())));
+            self.wait.land(self.asked[n], Some(Event::Pasted(text.into())));
             self.go_on();
         }
 
@@ -383,10 +358,7 @@ mod tests {
         s.answer(0, "pasted");
         assert_eq!(s.handled(), ["MAIN Ctrl+V", "MAIN pasted", "MAIN Ctrl+O"]);
         assert!(!s.wait.holding());
-        assert!(
-            !s.wait.release(s.asked[0]),
-            "its hold has nothing to let go"
-        );
+        assert!(!s.wait.release(s.asked[0]), "its hold has nothing to let go");
     }
 
     #[test]
@@ -401,14 +373,7 @@ mod tests {
         s.answer(1, "two");
         assert_eq!(
             s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN one",
-                "MAIN Ctrl+V",
-                "MAIN two",
-                "MAIN x",
-                "MAIN y"
-            ]
+            ["MAIN Ctrl+V", "MAIN one", "MAIN Ctrl+V", "MAIN two", "MAIN x", "MAIN y"]
         );
     }
 
@@ -420,20 +385,11 @@ mod tests {
         s.hold_passes(0);
         assert_eq!(s.handled(), ["MAIN Ctrl+V", "MAIN Ctrl+O"]);
         s.key(MAIN, key('a', false));
-        assert_eq!(
-            s.handled().last(),
-            Some(&"MAIN a"),
-            "input goes straight on"
-        );
+        assert_eq!(s.handled().last(), Some(&"MAIN a"), "input goes straight on");
         s.answer(0, "late");
         assert_eq!(
             s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN Ctrl+O",
-                "MAIN a",
-                "MAIN late under the box"
-            ]
+            ["MAIN Ctrl+V", "MAIN Ctrl+O", "MAIN a", "MAIN late under the box"]
         );
     }
 
@@ -444,24 +400,11 @@ mod tests {
         s.key(MAIN, key('v', true));
         s.key(MAIN, key('x', false));
         s.hold_passes(0);
-        assert_eq!(
-            s.handled(),
-            ["MAIN Ctrl+V", "MAIN Ctrl+V"],
-            "x waits on the second"
-        );
+        assert_eq!(s.handled(), ["MAIN Ctrl+V", "MAIN Ctrl+V"], "x waits on the second");
         s.answer(0, "one");
         assert_eq!(s.handled().last(), Some(&"MAIN one"));
         s.answer(1, "two");
-        assert_eq!(
-            s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN Ctrl+V",
-                "MAIN one",
-                "MAIN two",
-                "MAIN x"
-            ]
-        );
+        assert_eq!(s.handled(), ["MAIN Ctrl+V", "MAIN Ctrl+V", "MAIN one", "MAIN two", "MAIN x"]);
     }
 
     #[test]
@@ -502,18 +445,12 @@ mod tests {
     #[test]
     fn a_screen_readers_request_waits_with_the_keys() {
         let mut s = Seat::new();
-        let req = Request {
-            node: ROOT,
-            act: Act::Focus,
-        };
+        let req = Request { node: ROOT, act: Act::Focus };
         s.key(MAIN, key('v', true));
         assert_eq!(s.wait.hold_reader(MAIN, req), None);
         s.key(MAIN, key('x', false));
         s.answer(0, "pasted");
-        assert_eq!(
-            s.handled(),
-            ["MAIN Ctrl+V", "MAIN pasted", "MAIN reader", "MAIN x"]
-        );
+        assert_eq!(s.handled(), ["MAIN Ctrl+V", "MAIN pasted", "MAIN reader", "MAIN x"]);
         assert_eq!(s.wait.hold_reader(MAIN, req), Some(req), "nothing out");
     }
 
@@ -538,12 +475,7 @@ mod tests {
         let held = |win, ev| (win, Held::Event(ev));
         assert_eq!(
             replayed,
-            [
-                held(MAIN, motion(2)),
-                held(MAIN, press),
-                held(MAIN, motion(4)),
-                held(BOX, motion(5))
-            ]
+            [held(MAIN, motion(2)), held(MAIN, press), held(MAIN, motion(4)), held(BOX, motion(5))]
         );
     }
 
@@ -557,20 +489,11 @@ mod tests {
         s.go_on();
         assert_eq!(s.handled(), ["BOX Ctrl+V", "MAIN a"]);
         s.answer(0, "late");
-        assert_eq!(
-            s.handled(),
-            ["BOX Ctrl+V", "MAIN a"],
-            "the paste is not delivered"
-        );
+        assert_eq!(s.handled(), ["BOX Ctrl+V", "MAIN a"], "the paste is not delivered");
     }
 
     fn enter() -> KeyInput {
-        KeyInput {
-            sym: keysym::RETURN,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        }
+        KeyInput { sym: keysym::RETURN, utf8: None, mods: Mods::default(), edit: None }
     }
 
     #[test]
@@ -613,14 +536,7 @@ mod tests {
         s.answer(0, "pasted");
         assert_eq!(
             s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN pasted",
-                "MAIN v up",
-                "MAIN Ctrl+S",
-                "BOX Super+f",
-                "BOX f up"
-            ]
+            ["MAIN Ctrl+V", "MAIN pasted", "MAIN v up", "MAIN Ctrl+S", "BOX Super+f", "BOX f up"]
         );
     }
 
@@ -635,14 +551,7 @@ mod tests {
         s.answer(1, "two");
         assert_eq!(
             s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN one",
-                "MAIN Ctrl+S",
-                "BOX Ctrl+V",
-                "BOX two",
-                "BOX n"
-            ]
+            ["MAIN Ctrl+V", "MAIN one", "MAIN Ctrl+S", "BOX Ctrl+V", "BOX two", "BOX n"]
         );
     }
 
@@ -686,13 +595,7 @@ mod tests {
         s.key(MAIN, key('b', false));
         assert_eq!(
             s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN pasted",
-                "MAIN Ctrl+V",
-                "MAIN two",
-                "MAIN Ctrl+S"
-            ],
+            ["MAIN Ctrl+V", "MAIN pasted", "MAIN Ctrl+V", "MAIN two", "MAIN Ctrl+S"],
             "a box opened by something else, and live typing behind a box, keep the gate"
         );
     }
@@ -721,13 +624,7 @@ mod tests {
         s.answer(1, "two");
         assert_eq!(
             s.handled(),
-            [
-                "MAIN Ctrl+V",
-                "MAIN one",
-                "MAIN Ctrl+S",
-                "BOX Ctrl+V",
-                "BOX two"
-            ],
+            ["MAIN Ctrl+V", "MAIN one", "MAIN Ctrl+S", "BOX Ctrl+V", "BOX two"],
             "k, typed at MAIN behind the box, is dropped"
         );
     }

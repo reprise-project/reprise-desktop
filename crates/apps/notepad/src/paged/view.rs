@@ -54,12 +54,8 @@ pub(crate) type Opened = io::Result<(Paged, io::Result<Page>)>;
 
 /// Never through a link. Off the loop: the file lies under home.
 pub(crate) fn page_recovered(file: &Path) -> Opened {
-    let mut p = Paged::from_file(
-        reprisefs::ops::open_regular_nofollow(file)?,
-        file,
-        None,
-        PAGE_BYTES,
-    )?;
+    let mut p =
+        Paged::from_file(reprisefs::ops::open_regular_nofollow(file)?, file, None, PAGE_BYTES)?;
     let first = p.read(0);
     Ok((p, first))
 }
@@ -135,28 +131,16 @@ impl Notepad {
         let pos = match at {
             At::Top => Pos::default(),
             At::Bottom => Pos { line: last, col: 0 },
-            At::End => Pos {
-                line: last,
-                col: lines[last].len(),
-            },
-            At::Line(line) => Pos {
-                line: line.min(last),
-                col: 0,
-            },
+            At::End => Pos { line: last, col: lines[last].len() },
+            At::Line(line) => Pos { line: line.min(last), col: 0 },
             At::Pos(pos) => {
                 let line = pos.line.min(last);
-                Pos {
-                    line,
-                    col: pos.col.min(lines[line].len()),
-                }
+                Pos { line, col: pos.col.min(lines[line].len()) }
             }
         };
         let select = select.map(|(s, e)| {
             let end = lines.get(e.line).map_or(e.col, String::len);
-            let e = Pos {
-                col: e.col.min(end),
-                ..e
-            };
+            let e = Pos { col: e.col.min(end), ..e };
             (s, e)
         });
         self.edit.place(pos, false);
@@ -193,12 +177,7 @@ impl Notepad {
         let k = k.min(p.count() - 1);
         let counted = p.first_line(k).is_some();
         let doing = self.walk_doing(counted);
-        let then = Then::Turn {
-            k,
-            at,
-            select,
-            goto,
-        };
+        let then = Then::Turn { k, at, select, goto };
         let started = self.walk(Task::Turn(k), then, doing);
         if started && counted {
             self.settle_walk(until);
@@ -264,11 +243,7 @@ impl Notepad {
 
     fn paged_failed(&mut self, e: &io::Error) {
         log::warn!("read a page: {e}");
-        let text = tr!(
-            "paged-read-failed",
-            name = self.paged_name(),
-            error = e.to_string()
-        );
+        let text = tr!("paged-read-failed", name = self.paged_name(), error = e.to_string());
         self.fail(&text);
     }
 
@@ -297,11 +272,7 @@ impl Notepad {
             return Some(true);
         }
         let doing = tr!("paged-searching", name = self.paged_name(), query = query);
-        let task = Task::Find {
-            query: query.to_string(),
-            opts: opts.clone(),
-            shown,
-        };
+        let task = Task::Find { query: query.to_string(), opts: opts.clone(), shown };
         self.walk(task, Then::Find(query.to_string(), opts.clone()), doing);
         Some(false)
     }
@@ -311,10 +282,7 @@ impl Notepad {
         let lines = self.edit.lines();
         let around = match opts.down {
             true => Pos::default(),
-            false => Pos {
-                line: lines.len() - 1,
-                col: lines.last().map_or(0, String::len),
-            },
+            false => Pos { line: lines.len() - 1, col: lines.last().map_or(0, String::len) },
         };
         if let Some((s, e)) = multiedit::find(lines, query, around, opts) {
             self.edit.select(s, e);
@@ -338,18 +306,15 @@ impl Notepad {
 
     /// 0-based, in the whole file.
     pub(crate) fn file_line(&self) -> u64 {
-        let first = (self.paged.as_ref())
-            .and_then(|p| p.first_line(p.page))
-            .map_or(0, |(line, _)| line);
+        let first =
+            (self.paged.as_ref()).and_then(|p| p.first_line(p.page)).map_or(0, |(line, _)| line);
         first + self.edit.caret().line as u64
     }
 
     /// A line longer than a page starts on an earlier page: its characters there.
     pub(crate) fn file_col_before(&self) -> u64 {
         match self.edit.caret().line {
-            0 => (self.paged.as_ref())
-                .and_then(|p| p.first_line(p.page))
-                .map_or(0, |(_, col)| col),
+            0 => (self.paged.as_ref()).and_then(|p| p.first_line(p.page)).map_or(0, |(_, col)| col),
             _ => 0,
         }
     }
@@ -358,11 +323,8 @@ impl Notepad {
     /// when `path` is that very file.
     pub(crate) fn saveas_paged(&mut self, path: PathBuf) -> Option<Reply> {
         self.paged.as_ref()?;
-        let doing = tr!(
-            "paged-copying",
-            name = self.paged_name(),
-            path = path.display().to_string()
-        );
+        let doing =
+            tr!("paged-copying", name = self.paged_name(), path = path.display().to_string());
         self.walk(Task::Copy(path.clone()), Then::Copy(path), doing);
         Some(Reply::redraw_all())
     }
@@ -429,12 +391,7 @@ impl Notepad {
         let started = Walk::start(p, task, wake);
         match started {
             Ok(walk) => {
-                self.walking = Some(Walking {
-                    walk,
-                    then,
-                    doing,
-                    cancelled_at: None,
-                });
+                self.walking = Some(Walking { walk, then, doing, cancelled_at: None });
                 true
             }
             Err(e) => {
@@ -481,11 +438,8 @@ impl Notepad {
             self.ask(b, Ask::Walk);
             return true;
         }
-        let text = tr!(
-            "paged-walk",
-            doing = w.doing.clone(),
-            percent = w.walk.percent().to_string()
-        );
+        let text =
+            tr!("paged-walk", doing = w.doing.clone(), percent = w.walk.percent().to_string());
         let due = now.saturating_duration_since(w.walk.started()) >= SHOW_AFTER;
         let up = (self.asks.iter_mut()).find(|(_, ask)| matches!(ask, Ask::Walk));
         match up {
@@ -527,15 +481,7 @@ impl Notepad {
         self.note_change();
         match (w.then, outcome) {
             (_, Outcome::Cancelled) => {}
-            (
-                Then::Turn {
-                    k,
-                    at,
-                    select,
-                    goto,
-                },
-                Outcome::Page(page),
-            ) => {
+            (Then::Turn { k, at, select, goto }, Outcome::Page(page)) => {
                 if let Some(p) = self.paged.as_mut() {
                     p.page = k;
                 }
@@ -556,13 +502,7 @@ impl Notepad {
                     self.turn_selecting(
                         k,
                         At::Line(s.line),
-                        Some((
-                            s,
-                            Pos {
-                                col: usize::MAX,
-                                ..s
-                            },
-                        )),
+                        Some((s, Pos { col: usize::MAX, ..s })),
                     );
                 }
                 Found::Miss => {
@@ -593,12 +533,8 @@ impl Notepad {
     /// It counts toward nothing.
     #[cfg(test)]
     pub(crate) fn walk_on(&mut self, walk: Walk) {
-        self.walking = Some(Walking {
-            walk,
-            then: Then::GoTo,
-            doing: String::new(),
-            cancelled_at: None,
-        });
+        self.walking =
+            Some(Walking { walk, then: Then::GoTo, doing: String::new(), cancelled_at: None });
     }
 
     #[cfg(test)]

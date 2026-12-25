@@ -72,9 +72,8 @@ impl Form {
     /// Notes the focused edit as where the clipboard text asked for now goes ([`Form::paste`]),
     /// however late it lands. The paste key does this in [`Form::key`].
     pub fn ask_paste(&mut self) {
-        self.paste_to = (self.focus)
-            .filter(|_| self.focused_edit().is_some())
-            .map(|i| (i, self.items[i].id));
+        self.paste_to =
+            (self.focus).filter(|_| self.focused_edit().is_some()).map(|i| (i, self.items[i].id));
     }
 
     /// Puts clipboard text in the edit [`Form::ask_paste`] noted; nothing when the form no longer
@@ -180,11 +179,7 @@ impl Form {
         let Some(to) = self.drag_scroll(text, px) else {
             return false;
         };
-        match self
-            .field_drop
-            .and_then(|d| self.items.get(d.item))
-            .map(|it| &it.control)
-        {
+        match self.field_drop.and_then(|d| self.items.get(d.item)).map(|it| &it.control) {
             Some(Control::Edit { first, .. }) => first.set(to),
             Some(Control::Combo(c)) => c.first.set(to),
             _ => return false,
@@ -292,25 +287,14 @@ impl Form {
 /// inside a character.
 pub(crate) fn visible_from(edit: &TextEdit, first: &Cell<usize>) -> usize {
     let n = first.get();
-    if n <= edit.text().len() && edit.text().is_char_boundary(n) {
-        n
-    } else {
-        0
-    }
+    if n <= edit.text().len() && edit.text().is_char_boundary(n) { n } else { 0 }
 }
 
 /// `edit`, or its bullets when masked.
 pub(super) fn as_shown(edit: &TextEdit) -> Cow<'_, TextEdit> {
-    if edit.is_masked() {
-        Cow::Owned(edit.masked())
-    } else {
-        Cow::Borrowed(edit)
-    }
+    if edit.is_masked() { Cow::Owned(edit.masked()) } else { Cow::Borrowed(edit) }
 }
 
 pub(super) fn unmasked_index(edit: &TextEdit, at: usize) -> usize {
-    edit.text()
-        .char_indices()
-        .nth(at / BULLET.len())
-        .map_or(edit.text().len(), |(i, _)| i)
+    edit.text().char_indices().nth(at / BULLET.len()).map_or(edit.text().len(), |(i, _)| i)
 }

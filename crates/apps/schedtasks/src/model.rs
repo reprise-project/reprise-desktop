@@ -165,9 +165,7 @@ impl Task {
         if self.next.is_none() && self.waiting() {
             return tr!("when-missed");
         }
-        self.next
-            .filter(|_| self.on())
-            .map_or_else(String::new, |us| when(us, is_12h))
+        self.next.filter(|_| self.on()).map_or_else(String::new, |us| when(us, is_12h))
     }
 
     pub fn last_text(&self, is_12h: bool) -> String {
@@ -248,11 +246,7 @@ fn seconds(us: u64) -> String {
             left %= unit;
         }
     }
-    if out.is_empty() {
-        "0".into()
-    } else {
-        out.join(" ")
-    }
+    if out.is_empty() { "0".into() } else { out.join(" ") }
 }
 
 /// A span in words: "1 day 2 h", "15 min", "30 s".
@@ -422,15 +416,9 @@ mod tests {
     #[test]
     fn the_name_is_the_services_description_or_the_timers_stem() {
         assert_eq!(task().name(), "backup", "a description systemd made up");
-        let described = Task {
-            description: "Copy the photos".into(),
-            ..task()
-        };
+        let described = Task { description: "Copy the photos".into(), ..task() };
         assert_eq!(described.name(), "Copy the photos");
-        let bare = Task {
-            description: String::new(),
-            ..task()
-        };
+        let bare = Task { description: String::new(), ..task() };
         assert_eq!(bare.name(), "backup");
     }
 
@@ -450,14 +438,8 @@ mod tests {
         assert_eq!(daily("15:30:00"), format!("Every day at 3:30{pm}"));
         assert_eq!(daily("00:00:00"), format!("Every day at 12:00{am}"));
         let day = |d| day_name(d).unwrap();
-        assert_eq!(
-            calendar("Mon *-*-* 00:00:00", false),
-            format!("Every {} at 00:00", day("Mon"))
-        );
-        assert_eq!(
-            calendar("Mon..Fri *-*-* 08:15:00", false),
-            "Weekdays at 08:15"
-        );
+        assert_eq!(calendar("Mon *-*-* 00:00:00", false), format!("Every {} at 00:00", day("Mon")));
+        assert_eq!(calendar("Mon..Fri *-*-* 08:15:00", false), "Weekdays at 08:15");
         assert_eq!(
             calendar("Mon..Thu *-*-* 08:15:00", false),
             format!("Every {} to {} at 08:15", day("Mon"), day("Thu"))
@@ -466,10 +448,7 @@ mod tests {
             calendar("Sat,Sun *-*-* 10:00:00", false),
             format!("Every {}, {} at 10:00", day("Sat"), day("Sun"))
         );
-        assert_eq!(
-            calendar("*-*-01 00:00:00", false),
-            "Day 1 of every month at 00:00"
-        );
+        assert_eq!(calendar("*-*-01 00:00:00", false), "Day 1 of every month at 00:00");
         assert_eq!(
             calendar("*-*~01 21:30:00", true),
             format!("Last day of every month at 9:30{pm}")
@@ -484,10 +463,7 @@ mod tests {
     fn a_date_reads_as_once_on_its_long_date() {
         use reprisefs::locale::{localtime, long_date, mktime};
         let date = long_date(&localtime(mktime(2026, 11, 27, 12, 0, 0)));
-        assert_eq!(
-            calendar("2026-11-27 09:00:00", false),
-            format!("Once, {date} at 09:00")
-        );
+        assert_eq!(calendar("2026-11-27 09:00:00", false), format!("Once, {date} at 09:00"));
         assert_eq!(
             calendar("2026-11-27 21:30:00", true),
             format!("Once, {date} at 9:30{}", half(21))
@@ -521,14 +497,8 @@ mod tests {
         };
         assert_eq!(t.schedule(false), "15 min after startup; Every 1 day 2 h");
         assert_eq!(t.settings(), ["OnBootSec=15min", "OnUnitActiveSec=1d 2h"]);
-        assert_eq!(
-            after("OnUnitInactiveUSec", 30 * S),
-            "30 s after each run finishes"
-        );
-        assert_eq!(
-            after("OnStartupUSec", 2 * 86_400 * S),
-            "2 days after logging on"
-        );
+        assert_eq!(after("OnUnitInactiveUSec", 30 * S), "30 s after each run finishes");
+        assert_eq!(after("OnStartupUSec", 2 * 86_400 * S), "2 days after logging on");
     }
 
     #[test]
@@ -543,24 +513,11 @@ mod tests {
         assert_eq!(t.schedule(false), "Once per startup, 30 s after logging on");
         assert_eq!(t.settings(), ["OnStartupSec=30s"]);
         assert_eq!(t.result_text(), "Succeeded", "its conditions were met");
-        let skipped = Task {
-            condition_met: false,
-            ..t.clone()
-        };
-        assert_eq!(
-            skipped.result_text(),
-            "Skipped, as it already ran since startup"
-        );
-        let stamp_failed = Task {
-            service_state: "failed".into(),
-            result: "exit-code".into(),
-            ..t
-        };
+        let skipped = Task { condition_met: false, ..t.clone() };
+        assert_eq!(skipped.result_text(), "Skipped, as it already ran since startup");
+        let stamp_failed = Task { service_state: "failed".into(), result: "exit-code".into(), ..t };
         assert_eq!(stamp_failed.status(), "Failed");
-        assert_eq!(
-            stamp_failed.result_text(),
-            "Failed before the program started"
-        );
+        assert_eq!(stamp_failed.result_text(), "Failed before the program started");
     }
 
     #[test]
@@ -570,14 +527,8 @@ mod tests {
             monotonic: vec![("OnActiveUSec".into(), 3_600 * S)],
             ..task()
         };
-        assert_eq!(
-            t.schedule(false),
-            "Every day at 03:00; 1 h after the timer starts"
-        );
-        assert_eq!(
-            t.settings(),
-            ["OnCalendar=*-*-* 03:00:00", "OnActiveSec=1h"]
-        );
+        assert_eq!(t.schedule(false), "Every day at 03:00; 1 h after the timer starts");
+        assert_eq!(t.settings(), ["OnCalendar=*-*-* 03:00:00", "OnActiveSec=1h"]);
     }
 
     #[test]
@@ -609,10 +560,7 @@ mod tests {
             Some(1_000_300 * S),
             "300 s of monotonic clock ahead"
         );
-        assert_eq!(
-            next_elapse(1_000_100 * S, 800 * S, now),
-            Some(1_000_100 * S)
-        );
+        assert_eq!(next_elapse(1_000_100 * S, 800 * S, now), Some(1_000_100 * S));
     }
 
     #[test]
@@ -636,45 +584,24 @@ mod tests {
     #[test]
     fn the_status_follows_the_service_while_it_runs_then_the_timer() {
         assert_eq!(task().status(), "Ready");
-        let off = Task {
-            timer_state: "inactive".into(),
-            ..task()
-        };
+        let off = Task { timer_state: "inactive".into(), ..task() };
         assert_eq!(off.status(), "Disabled");
         assert_eq!(off.next_text(false), "", "a stopped timer has no next run");
         for timer in [task(), off] {
-            let running = Task {
-                service_state: "activating".into(),
-                ..timer
-            };
+            let running = Task { service_state: "activating".into(), ..timer };
             assert_eq!(running.status(), "Running", "{}", running.timer_state);
             assert!(!running.can_run());
         }
-        let failed = Task {
-            service_state: "failed".into(),
-            ..task()
-        };
+        let failed = Task { service_state: "failed".into(), ..task() };
         assert_eq!(failed.status(), "Failed");
         assert!(failed.can_run());
-        let stopped = Task {
-            result: "signal".into(),
-            ..failed.clone()
-        };
+        let stopped = Task { result: "signal".into(), ..failed.clone() };
         assert_eq!(stopped.status(), "Stopped", "a run a signal ended");
-        let dumped = Task {
-            result: "core-dump".into(),
-            ..failed.clone()
-        };
+        let dumped = Task { result: "core-dump".into(), ..failed.clone() };
         assert_eq!(dumped.status(), "Failed", "a crash");
-        let masked = Task {
-            file_state: "masked".into(),
-            ..task()
-        };
+        let masked = Task { file_state: "masked".into(), ..task() };
         assert!(!masked.can_toggle());
-        let unloaded = Task {
-            service_state: String::new(),
-            ..task()
-        };
+        let unloaded = Task { service_state: String::new(), ..task() };
         assert!(!unloaded.can_run());
     }
 
@@ -686,30 +613,17 @@ mod tests {
             ..task()
         };
         assert_eq!(once.status(), "Ready");
-        let ran = Task {
-            next: None,
-            last: Some(2_000 * S),
-            ..once
-        };
+        let ran = Task { next: None, last: Some(2_000 * S), ..once };
         assert_eq!(ran.status(), "Ended");
-        let next_log_on = Task {
-            last: None,
-            ..ran.clone()
-        };
+        let next_log_on = Task { last: None, ..ran.clone() };
         assert_eq!(
             next_log_on.status(),
             "Ended",
             "neither the manager nor the journal knows the run"
         );
-        let failed = Task {
-            service_state: "failed".into(),
-            ..ran.clone()
-        };
+        let failed = Task { service_state: "failed".into(), ..ran.clone() };
         assert_eq!(failed.status(), "Failed");
-        let daily = Task {
-            calendar: vec![("OnCalendar".into(), "*-*-* 03:00:00".into())],
-            ..ran
-        };
+        let daily = Task { calendar: vec![("OnCalendar".into(), "*-*-* 03:00:00".into())], ..ran };
         assert_eq!(daily.status(), "Ready", "a repeating task is never over");
     }
 
@@ -717,21 +631,12 @@ mod tests {
     fn the_last_result_reads_how_the_run_ended() {
         assert_eq!(task().last_text(false), "Never");
         assert_eq!(task().result_text(), "Not run yet");
-        let ran = Task {
-            last: Some(1_000 * S),
-            ..task()
-        };
+        let ran = Task { last: Some(1_000 * S), ..task() };
         assert_eq!(ran.result_text(), "Succeeded");
-        let running = Task {
-            service_state: "activating".into(),
-            ..ran.clone()
-        };
+        let running = Task { service_state: "activating".into(), ..ran.clone() };
         assert_eq!(running.result_text(), "Not finished yet");
-        let stays_active = Task {
-            service_state: "active".into(),
-            exit_code: libc::CLD_EXITED,
-            ..ran.clone()
-        };
+        let stays_active =
+            Task { service_state: "active".into(), exit_code: libc::CLD_EXITED, ..ran.clone() };
         assert_eq!(stays_active.result_text(), "Succeeded");
         let exited = Task {
             result: "exit-code".into(),
@@ -740,11 +645,7 @@ mod tests {
             ..ran.clone()
         };
         assert_eq!(exited.result_text(), "Exited with status 3");
-        let killed = Task {
-            result: "signal".into(),
-            exit_code: libc::CLD_KILLED,
-            ..ran.clone()
-        };
+        let killed = Task { result: "signal".into(), exit_code: libc::CLD_KILLED, ..ran.clone() };
         assert_eq!(killed.result_text(), "Ended by a signal");
         for (result, said) in [
             ("oom-kill", "Ran out of memory"),
@@ -753,10 +654,7 @@ mod tests {
             ("watchdog", "watchdog"),
             ("", "No result was recorded"),
         ] {
-            let ended = Task {
-                result: result.into(),
-                ..ran.clone()
-            };
+            let ended = Task { result: result.into(), ..ran.clone() };
             assert_eq!(ended.result_text(), said, "{result}");
         }
     }

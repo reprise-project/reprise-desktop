@@ -33,17 +33,11 @@ fn a_bare_prompt_name_matches_only_a_package_installed_file() {
     assert!(m("kiod6", "/usr/lib/kf6/kiod6"));
     assert!(m("kiod6", "/usr/lib/x86_64-linux-gnu/libexec/kf6/kiod6"));
     assert!(m("ksecretd", "/usr/bin/ksecretd (deleted)"));
-    assert!(
-        !m("ksecretd", "/home/user/bin/ksecretd"),
-        "a copy the user can write"
-    );
+    assert!(!m("ksecretd", "/home/user/bin/ksecretd"), "a copy the user can write");
     assert!(!m("ksecretd", "/usr/local/bin/ksecretd"));
     assert!(!m("ksecretd", "/tmp/usr/bin/ksecretd"));
     assert!(!m("ksecretd", "/usr/bin/xksecretd"));
-    assert!(
-        !m("kf6/kiod6", "/usr/lib/kf6/kiod6"),
-        "a name holds no directory"
-    );
+    assert!(!m("kf6/kiod6", "/usr/lib/kf6/kiod6"), "a name holds no directory");
     assert!(!m("", "/usr/bin/"));
 }
 
@@ -144,22 +138,10 @@ fn power_keys_parse() {
 
 #[test]
 fn previews_default_on_and_each_turns_off() {
-    assert_eq!(
-        Config::default().previews,
-        PreviewsConfig {
-            taskbar: true,
-            fps: 10
-        }
-    );
+    assert_eq!(Config::default().previews, PreviewsConfig { taskbar: true, fps: 10 });
     let c = Config::parse("[previews]\ntaskbar = false\n").unwrap();
     assert!(!c.previews.taskbar);
-    assert_eq!(
-        Config::parse("[previews]\nfps = 30\n")
-            .unwrap()
-            .previews
-            .fps,
-        30
-    );
+    assert_eq!(Config::parse("[previews]\nfps = 30\n").unwrap().previews.fps, 30);
     assert!(Config::parse("[previews]\nfps = 0\n").is_err());
     assert!(Config::parse("[previews]\nfps = 61\n").is_err());
     assert!(Config::parse("[previews]\nfps = 12.5\n").is_err());
@@ -184,9 +166,7 @@ fn switcher_keys_follow_the_interface() {
             size: reprisekit::switcher::Size::Small,
         }
     );
-    let glass = Config::parse("[appearance]\ninterface = \"glass\"\n")
-        .unwrap()
-        .switcher;
+    let glass = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap().switcher;
     assert_eq!(
         glass,
         SwitcherConfig {
@@ -198,9 +178,7 @@ fn switcher_keys_follow_the_interface() {
             size: reprisekit::switcher::Size::Small,
         }
     );
-    let blue = Config::parse("[appearance]\ninterface = \"blue\"\n")
-        .unwrap()
-        .switcher;
+    let blue = Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap().switcher;
     assert_eq!(blue, classic);
 }
 
@@ -223,23 +201,14 @@ fn switcher_keys_override_the_interface() {
         }
     );
     let c = Config::parse("[switcher]\nstyle = \"thumbnails\"\ndesktop = true\n").unwrap();
-    assert_eq!(
-        (c.switcher.style, c.switcher.desktop),
-        (SwitcherStyle::Thumbnails, true)
-    );
+    assert_eq!((c.switcher.style, c.switcher.desktop), (SwitcherStyle::Thumbnails, true));
     assert!(Config::parse("[switcher]\nstyle = \"cards\"\n").is_err());
     assert_eq!(
-        Config::parse("[switcher]\nsize = \"large\"\n")
-            .unwrap()
-            .switcher
-            .size,
+        Config::parse("[switcher]\nsize = \"large\"\n").unwrap().switcher.size,
         reprisekit::switcher::Size::Large
     );
     assert_eq!(
-        Config::parse("[switcher]\nsize = \"huge\"\n")
-            .unwrap()
-            .switcher
-            .size,
+        Config::parse("[switcher]\nsize = \"huge\"\n").unwrap().switcher.size,
         reprisekit::switcher::Size::Huge
     );
     assert!(Config::parse("[switcher]\nsize = \"giant\"\n").is_err());
@@ -282,10 +251,7 @@ fn gesture_tuning_defaults_and_ranges() {
         "flick_speed = 5001",
         "flick_speed = -1",
     ] {
-        assert!(
-            Config::parse(&format!("[gestures]\n{bad}\n")).is_err(),
-            "{bad}"
-        );
+        assert!(Config::parse(&format!("[gestures]\n{bad}\n")).is_err(), "{bad}");
     }
 }
 
@@ -301,56 +267,34 @@ fn display_gpu_takes_an_absolute_device_path() {
 #[test]
 fn display_all_gpus_is_off_unless_set() {
     assert!(!Config::default().all_gpus);
-    assert!(
-        !Config::parse("[display]\ngpu = \"/dev/dri/card1\"\n")
-            .unwrap()
-            .all_gpus
-    );
-    assert!(
-        Config::parse("[display]\nall_gpus = true\n")
-            .unwrap()
-            .all_gpus
-    );
+    assert!(!Config::parse("[display]\ngpu = \"/dev/dri/card1\"\n").unwrap().all_gpus);
+    assert!(Config::parse("[display]\nall_gpus = true\n").unwrap().all_gpus);
 }
 
 #[test]
 fn the_shm_gpu_copy_is_off_unless_turned_on() {
     assert!(!Config::default().shm_gpu_copy);
-    assert!(
-        Config::parse("[display]\nshm_gpu_copy = true\n")
-            .unwrap()
-            .shm_gpu_copy
-    );
+    assert!(Config::parse("[display]\nshm_gpu_copy = true\n").unwrap().shm_gpu_copy);
 }
 
 #[test]
 fn x11_programs_draw_at_scale_1_unless_native_scale_is_turned_on() {
     assert!(!Config::default().xwayland_native_scale);
     assert!(
-        Config::parse("[display]\nxwayland_native_scale = true\n")
-            .unwrap()
-            .xwayland_native_scale
+        Config::parse("[display]\nxwayland_native_scale = true\n").unwrap().xwayland_native_scale
     );
 }
 
 #[test]
 fn overlay_planes_are_on_unless_turned_off() {
     assert!(Config::default().overlay_planes);
-    assert!(
-        !Config::parse("[display]\noverlay_planes = false\n")
-            .unwrap()
-            .overlay_planes
-    );
+    assert!(!Config::parse("[display]\noverlay_planes = false\n").unwrap().overlay_planes);
 }
 
 #[test]
 fn auto_rotate_is_on_unless_turned_off() {
     assert!(Config::default().auto_rotate);
-    assert!(
-        !Config::parse("[display]\nauto_rotate = false\n")
-            .unwrap()
-            .auto_rotate
-    );
+    assert!(!Config::parse("[display]\nauto_rotate = false\n").unwrap().auto_rotate);
 }
 
 #[test]
@@ -363,27 +307,14 @@ fn notification_sounds_default_on() {
 #[test]
 fn sounds_play_from_the_freedesktop_theme_and_the_bell_and_events_sound_by_default() {
     let d = Config::default().sounds;
-    assert_eq!(
-        (d.theme.as_str(), d.bell, d.events),
-        ("freedesktop", true, true)
-    );
+    assert_eq!((d.theme.as_str(), d.bell, d.events), ("freedesktop", true, true));
     assert_eq!(Config::parse("[sounds]\n").unwrap().sounds, d);
     let c = Config::parse("[sounds]\ntheme = \"ocean\"\nbell = false\n").unwrap();
     assert_eq!((c.sounds.theme.as_str(), c.sounds.bell), ("ocean", false));
     assert!(c.sounds.events, "the bell has a key of its own");
-    assert!(
-        !Config::parse("[sounds]\nevents = false\n")
-            .unwrap()
-            .sounds
-            .events
-    );
+    assert!(!Config::parse("[sounds]\nevents = false\n").unwrap().sounds.events);
     assert!(!d.allow_boost, "volumes stop at 100 % by default");
-    assert!(
-        Config::parse("[sounds]\nallow_boost = true\n")
-            .unwrap()
-            .sounds
-            .allow_boost
-    );
+    assert!(Config::parse("[sounds]\nallow_boost = true\n").unwrap().sounds.allow_boost);
     assert!(Config::parse("[sounds]\ntheme = \"../x\"\n").is_err());
 }
 
@@ -414,11 +345,7 @@ fn quiet_hours_run_past_midnight_and_are_off_by_default() {
     assert!(!n.quiet_at(7 * 60) && !n.quiet_at(12 * 60) && !n.quiet_at(22 * 60 - 1));
     let day = Config::parse("[notifications]\nquiet_hours = [\"09:00\", \"17:30\"]\n").unwrap();
     assert!(day.notifications.quiet_at(9 * 60) && !day.notifications.quiet_at(17 * 60 + 30));
-    for bad in [
-        r#"["22:00"]"#,
-        r#"["22:00", "22:00"]"#,
-        r#"["25:00", "07:00"]"#,
-    ] {
+    for bad in [r#"["22:00"]"#, r#"["22:00", "22:00"]"#, r#"["25:00", "07:00"]"#] {
         let text = format!("[notifications]\nquiet_hours = {bad}\n");
         assert!(Config::parse(&text).is_err(), "{bad} is refused");
     }
@@ -434,25 +361,15 @@ fn per_program_switches_match_ignoring_case_and_default_to_everything_on() {
         "[notifications]\nno_balloons = [\"discord\"]\nno_sounds = [\"org.mozilla.Thunderbird\"]\n";
     let n = Config::parse(text).unwrap().notifications;
     assert!(!n.shows_balloons("Discord"), "no_balloons matches any case");
-    assert!(
-        n.plays_sounds("discord"),
-        "no_balloons keeps the sound switch"
-    );
+    assert!(n.plays_sounds("discord"), "no_balloons keeps the sound switch");
     assert!(n.shows_balloons("org.mozilla.Thunderbird"));
     assert!(!n.plays_sounds("org.mozilla.thunderbird"));
 }
 
 #[test]
 fn set_program_listed_adds_once_and_drops_every_spelling() {
-    let mut list = vec![
-        "Discord".to_string(),
-        "mail".to_string(),
-        "discord".to_string(),
-    ];
-    assert!(
-        !set_program_listed(&mut list, "DISCORD", true),
-        "already listed"
-    );
+    let mut list = vec!["Discord".to_string(), "mail".to_string(), "discord".to_string()];
+    assert!(!set_program_listed(&mut list, "DISCORD", true), "already listed");
     assert!(set_program_listed(&mut list, "discord", false));
     assert_eq!(list, ["mail"]);
     assert!(set_program_listed(&mut list, "chat", true));
@@ -464,10 +381,7 @@ fn a_key_listed_without_its_desktop_suffix_still_names_the_program() {
     let mut list = vec!["org.telegram".to_string()];
     assert!(program_listed(&list, "org.telegram.desktop"));
     assert!(!program_listed(&list, "org.telegram.web"));
-    assert!(!program_listed(
-        &["org.telegram.desktop".to_string()],
-        "org.telegram"
-    ));
+    assert!(!program_listed(&["org.telegram.desktop".to_string()], "org.telegram"));
     assert!(set_program_listed(&mut list, "org.telegram.desktop", false));
     assert!(list.is_empty(), "turning it back on drops the old spelling");
 }
@@ -506,10 +420,7 @@ fn the_screenshot_file_format_defaults_to_png_at_default_compression() {
     let c = Config::parse("[screenshot]\nformat = \"jxl\"\njxl_lossless = false\njxl_effort = 3\n")
         .unwrap()
         .screenshot;
-    assert_eq!(
-        (c.format, c.jxl_lossless, c.jxl_effort),
-        (ShotFormat::Jxl, false, 3)
-    );
+    assert_eq!((c.format, c.jxl_lossless, c.jxl_effort), (ShotFormat::Jxl, false, 3));
     let c = Config::parse(
         "[screenshot]\nformat = \"jpg\"\npng_compression = \"best\"\njpg_quality = 75\njxl_quality = 1\n",
     )
@@ -519,10 +430,7 @@ fn the_screenshot_file_format_defaults_to_png_at_default_compression() {
         (c.format, c.png_compression, c.jpg_quality, c.jxl_quality),
         (ShotFormat::Jpg, PngCompression::Best, 75, 1)
     );
-    assert_eq!(
-        ShotFormat::ALL.map(ShotFormat::extension),
-        ["png", "jpg", "jxl"]
-    );
+    assert_eq!(ShotFormat::ALL.map(ShotFormat::extension), ["png", "jpg", "jxl"]);
     for bad in [
         "format = \"webp\"",
         "jpg_quality = 0",
@@ -560,15 +468,8 @@ fn bounce_keys_visual_bell_and_locate_pointer_parse_and_default_off() {
     assert!(c.bounce_keys && c.locate_pointer);
     assert_eq!(c.bounce_keys_delay, 100);
     assert_eq!(c.visual_bell, VisualBell::Screen);
-    for bad in [
-        "bounce_keys_delay = 0.05",
-        "bounce_keys_delay = 2.5",
-        "visual_bell = \"flash\"",
-    ] {
-        assert!(
-            Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(),
-            "{bad} is refused"
-        );
+    for bad in ["bounce_keys_delay = 0.05", "bounce_keys_delay = 2.5", "visual_bell = \"flash\""] {
+        assert!(Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(), "{bad} is refused");
     }
 }
 
@@ -578,10 +479,7 @@ fn the_high_contrast_shortcut_keys_read_its_switch_scheme_and_restore() {
     use reprisekit::interface::Interface;
     let d = Config::default().accessibility;
     assert!(d.high_contrast_shortcut);
-    assert_eq!(
-        (d.high_contrast_scheme, d.high_contrast_restore),
-        (None, None)
-    );
+    assert_eq!((d.high_contrast_scheme, d.high_contrast_restore), (None, None));
     let c = Config::parse(
         "[accessibility]\nhigh_contrast_shortcut = false\n\
          high_contrast_scheme = \"High Contrast White\"\n\
@@ -591,18 +489,9 @@ fn the_high_contrast_shortcut_keys_read_its_switch_scheme_and_restore() {
     .accessibility;
     assert!(!c.high_contrast_shortcut);
     assert_eq!(c.high_contrast_scheme, Some(Contrast::White));
-    assert_eq!(
-        c.high_contrast_restore,
-        Some((Interface::Blue, Some("Brick".into())))
-    );
-    for bad in [
-        "high_contrast_scheme = \"Brick\"",
-        "high_contrast_restore = \"aqua\"",
-    ] {
-        assert!(
-            Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(),
-            "{bad} is refused"
-        );
+    assert_eq!(c.high_contrast_restore, Some((Interface::Blue, Some("Brick".into()))));
+    for bad in ["high_contrast_scheme = \"Brick\"", "high_contrast_restore = \"aqua\""] {
+        assert!(Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(), "{bad} is refused");
     }
 }
 
@@ -622,15 +511,8 @@ fn the_key_aids_are_off_with_their_shortcuts_on_by_default() {
     assert!(c.sticky_keys && c.slow_keys);
     assert!(!c.sticky_lock && !c.sticky_two_keys_off && !c.shortcuts);
     assert_eq!(c.slow_keys_delay, 300);
-    for bad in [
-        "slow_keys_delay = 0.2",
-        "slow_keys_delay = 2.5",
-        "sticky = true",
-    ] {
-        assert!(
-            Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(),
-            "{bad} is refused"
-        );
+    for bad in ["slow_keys_delay = 0.2", "slow_keys_delay = 2.5", "sticky = true"] {
+        assert!(Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(), "{bad} is refused");
     }
 }
 
@@ -658,10 +540,7 @@ fn mouse_keys_and_the_text_size_parse_within_their_ranges() {
         "text_size = 140",
         "text_size = 225",
     ] {
-        assert!(
-            Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(),
-            "{bad} is refused"
-        );
+        assert!(Config::parse(&format!("[accessibility]\n{bad}\n")).is_err(), "{bad} is refused");
     }
 }
 
@@ -669,18 +548,9 @@ fn mouse_keys_and_the_text_size_parse_within_their_ranges() {
 fn menus_fade_unless_told_to_slide_or_keep_still() {
     let opening = |text: &str| Config::parse(text).unwrap().menu_opening();
     assert_eq!(opening(""), MenuAnimation::Fade);
-    assert_eq!(
-        opening("[appearance]\ninterface = \"glass\"\n"),
-        MenuAnimation::Fade
-    );
-    assert_eq!(
-        opening("[effects]\nmenu_animation = \"slide\"\n"),
-        MenuAnimation::Slide
-    );
-    assert_eq!(
-        opening("[effects]\nmenu_animation = \"none\"\n"),
-        MenuAnimation::None
-    );
+    assert_eq!(opening("[appearance]\ninterface = \"glass\"\n"), MenuAnimation::Fade);
+    assert_eq!(opening("[effects]\nmenu_animation = \"slide\"\n"), MenuAnimation::Slide);
+    assert_eq!(opening("[effects]\nmenu_animation = \"none\"\n"), MenuAnimation::None);
     assert_eq!(
         opening("[metrics]\nmenu_fade_ms = 0\n[effects]\nmenu_animation = \"slide\"\n"),
         MenuAnimation::None,
@@ -693,27 +563,14 @@ fn menus_fade_unless_told_to_slide_or_keep_still() {
 fn effects_follow_the_interface_and_the_keys_override_them() {
     let classic = Config::parse("").unwrap().effects;
     assert_eq!(classic, EffectsConfig::default_for(Interface::Classic));
-    assert!(
-        !classic.window_animation && !classic.hover_fade,
-        "Classic stays still"
-    );
-    assert_eq!(
-        (classic.window_open_ms, classic.window_close_ms),
-        (250, 200)
-    );
+    assert!(!classic.window_animation && !classic.hover_fade, "Classic stays still");
+    assert_eq!((classic.window_open_ms, classic.window_close_ms), (250, 200));
     assert_eq!(classic.window_scale, 0.95);
     assert_eq!((classic.hover_in_ms, classic.hover_out_ms), (120, 250));
-    let blue = Config::parse("[appearance]\ninterface = \"blue\"\n")
-        .unwrap()
-        .effects;
+    let blue = Config::parse("[appearance]\ninterface = \"blue\"\n").unwrap().effects;
     assert_eq!(blue, classic, "Blue is still by default");
-    let glass = Config::parse("[appearance]\ninterface = \"glass\"\n")
-        .unwrap()
-        .effects;
-    assert!(
-        glass.window_animation && glass.hover_fade,
-        "Glass moves by default"
-    );
+    let glass = Config::parse("[appearance]\ninterface = \"glass\"\n").unwrap().effects;
+    assert!(glass.window_animation && glass.hover_fade, "Glass moves by default");
     assert!(glass.opens() && glass.closes());
     assert_eq!(glass.hover_ms(), (120, 250));
     let on_blue = Config::parse(
@@ -739,20 +596,14 @@ fn the_session_fades_under_every_interface_and_the_keys_override_it() {
     assert_eq!(parse(""), (600, 400));
     assert_eq!(parse("[appearance]\ninterface = \"blue\"\n"), (600, 400));
     assert_eq!(parse("[appearance]\ninterface = \"glass\"\n"), (600, 400));
-    assert_eq!(
-        parse("[effects]\nsession_fade_in_ms = 0\nsession_fade_out_ms = 2000\n"),
-        (0, 2000)
-    );
+    assert_eq!(parse("[effects]\nsession_fade_in_ms = 0\nsession_fade_out_ms = 2000\n"), (0, 2000));
     assert_eq!(
         parse("[effects]\nsession_fade = false\nsession_fade_in_ms = 900\n"),
         (0, 0),
         "off: both instant"
     );
     for bad in ["session_fade_in_ms = 2001", "session_fade_out_ms = -1"] {
-        assert!(
-            Config::parse(&format!("[effects]\n{bad}\n")).is_err(),
-            "{bad}"
-        );
+        assert!(Config::parse(&format!("[effects]\n{bad}\n")).is_err(), "{bad}");
     }
 }
 
@@ -770,9 +621,7 @@ fn tooltips_fade_under_every_interface_unless_turned_off_or_motion_is_reduced() 
     assert!(fade(""));
     assert!(fade("[appearance]\ninterface = \"classic\"\n"));
     assert!(!fade("[effects]\ntooltip_fade = false\n"));
-    assert!(!fade(
-        "[effects]\ntooltip_fade = true\nreduce_motion = true\n"
-    ));
+    assert!(!fade("[effects]\ntooltip_fade = true\nreduce_motion = true\n"));
 }
 
 #[test]
@@ -781,9 +630,7 @@ fn task_previews_fade_under_every_interface_unless_turned_off_or_motion_is_reduc
     assert!(fade(""));
     assert!(fade("[appearance]\ninterface = \"classic\"\n"));
     assert!(!fade("[effects]\npreview_fade = false\n"));
-    assert!(!fade(
-        "[effects]\npreview_fade = true\nreduce_motion = true\n"
-    ));
+    assert!(!fade("[effects]\npreview_fade = true\nreduce_motion = true\n"));
 }
 
 #[test]
@@ -792,9 +639,7 @@ fn the_switcher_fades_under_every_interface_unless_turned_off_or_motion_is_reduc
     assert!(fade(""));
     assert!(fade("[appearance]\ninterface = \"classic\"\n"));
     assert!(!fade("[effects]\nswitcher_fade = false\n"));
-    assert!(!fade(
-        "[effects]\nswitcher_fade = true\nreduce_motion = true\n"
-    ));
+    assert!(!fade("[effects]\nswitcher_fade = true\nreduce_motion = true\n"));
 }
 
 #[test]
@@ -803,9 +648,7 @@ fn the_switcher_selection_glides_under_every_interface_unless_turned_off_or_moti
     assert!(glide(""));
     assert!(glide("[appearance]\ninterface = \"classic\"\n"));
     assert!(!glide("[effects]\nswitcher_glide = false\n"));
-    assert!(!glide(
-        "[effects]\nswitcher_glide = true\nreduce_motion = true\n"
-    ));
+    assert!(!glide("[effects]\nswitcher_glide = true\nreduce_motion = true\n"));
 }
 
 #[test]
@@ -814,24 +657,17 @@ fn windows_animate_minimizing_under_every_interface_unless_turned_off_or_motion_
     assert!(on(""));
     assert!(on("[appearance]\ninterface = \"classic\"\n"));
     assert!(!on("[effects]\nminimize_animation = false\n"));
-    assert!(!on(
-        "[effects]\nminimize_animation = true\nreduce_motion = true\n"
-    ));
+    assert!(!on("[effects]\nminimize_animation = true\nreduce_motion = true\n"));
 }
 
 #[test]
 fn task_buttons_slide_on_glass_by_default_and_the_key_overrides_it() {
     let parse = |s: &str| Config::parse(s).unwrap().effects.taskbar_slide;
     assert!(!parse(""), "Classic stays still");
-    assert!(
-        !parse("[appearance]\ninterface = \"blue\"\n"),
-        "so does Blue"
-    );
+    assert!(!parse("[appearance]\ninterface = \"blue\"\n"), "so does Blue");
     assert!(parse("[appearance]\ninterface = \"glass\"\n"));
     assert!(parse("[effects]\ntaskbar_slide = true\n"));
-    assert!(!parse(
-        "[appearance]\ninterface = \"glass\"\n[effects]\ntaskbar_slide = false\n"
-    ));
+    assert!(!parse("[appearance]\ninterface = \"glass\"\n[effects]\ntaskbar_slide = false\n"));
 }
 
 #[test]
@@ -860,10 +696,7 @@ fn effects_values_out_of_range_are_errors() {
         "window_scale = nan",
         "wobble = true",
     ] {
-        assert!(
-            Config::parse(&format!("[effects]\n{bad}\n")).is_err(),
-            "{bad}"
-        );
+        assert!(Config::parse(&format!("[effects]\n{bad}\n")).is_err(), "{bad}");
     }
     assert!(
         Config::parse("[effects]\nwindow_scale = 0.8\nhover_in_ms = 0\nhover_out_ms = 2000\n")
@@ -903,10 +736,7 @@ fn desktops_take_their_names_and_fall_back_to_their_numbers() {
     assert_eq!(name(1), "Desktop 2", "an empty name");
     assert_eq!(name(2), "Chat", "trimmed");
     assert_eq!(name(3), "Desktop 4", "past the list");
-    assert_eq!(
-        desktop_name(&Config::default().workspace_names, 0),
-        "Desktop 1"
-    );
+    assert_eq!(desktop_name(&Config::default().workspace_names, 0), "Desktop 1");
     let many = format!("[workspaces]\nnames = [{}]\n", vec!["\"a\""; 17].join(", "));
     assert!(Config::parse(&many).is_err());
 }
@@ -936,43 +766,24 @@ fn the_pager_mark_defaults_to_light_and_rejects_others() {
 #[test]
 fn recent_files_default_on_and_privacy_turns_them_off() {
     assert!(Config::default().recent_files);
-    assert!(
-        !Config::parse("[privacy]\nrecent_files = false\n")
-            .unwrap()
-            .recent_files
-    );
+    assert!(!Config::parse("[privacy]\nrecent_files = false\n").unwrap().recent_files);
 }
 
 #[test]
 fn the_automatic_time_zone_is_off_unless_set() {
     assert!(!Config::default().auto_time_zone);
-    assert!(
-        Config::parse("[time_zone]\nautomatic = true\n")
-            .unwrap()
-            .auto_time_zone
-    );
+    assert!(Config::parse("[time_zone]\nautomatic = true\n").unwrap().auto_time_zone);
 }
 
 #[test]
 fn location_default_on_and_privacy_turns_it_off() {
     assert!(Config::default().location);
-    assert!(
-        !Config::parse("[privacy]\nlocation = false\n")
-            .unwrap()
-            .location
-    );
+    assert!(!Config::parse("[privacy]\nlocation = false\n").unwrap().location);
 }
 
 #[test]
 fn the_lock_keys_and_the_layout_show_on_screen_until_osd_turns_one_off() {
-    assert_eq!(
-        Config::default().osd,
-        OsdConfig {
-            caps_lock: true,
-            num_lock: true,
-            layout: true
-        }
-    );
+    assert_eq!(Config::default().osd, OsdConfig { caps_lock: true, num_lock: true, layout: true });
     let c = Config::parse("[osd]\nnum_lock = false\n").unwrap();
     assert!(c.osd.caps_lock);
     assert!(!c.osd.num_lock && c.osd.layout);
@@ -984,11 +795,7 @@ fn the_lock_keys_and_the_layout_show_on_screen_until_osd_turns_one_off() {
 #[test]
 fn capture_border_default_on_and_privacy_turns_it_off() {
     assert!(Config::default().capture_border);
-    assert!(
-        !Config::parse("[privacy]\ncapture_border = false\n")
-            .unwrap()
-            .capture_border
-    );
+    assert!(!Config::parse("[privacy]\ncapture_border = false\n").unwrap().capture_border);
 }
 
 #[test]
@@ -1002,11 +809,7 @@ fn the_remote_desktop_border_is_off_unless_its_section_turns_it_on() {
 #[test]
 fn the_restart_notice_is_on_by_default() {
     assert!(Config::default().restart_notice);
-    assert!(
-        !Config::parse("[updates]\nrestart_notice = false\n")
-            .unwrap()
-            .restart_notice
-    );
+    assert!(!Config::parse("[updates]\nrestart_notice = false\n").unwrap().restart_notice);
     assert!(Config::parse("[updates]\nrestart = false\n").is_err());
 }
 
@@ -1014,30 +817,20 @@ fn the_restart_notice_is_on_by_default() {
 fn the_debug_overlay_is_off_and_left_out_of_captures_by_default() {
     assert_eq!(Config::default().debug, DebugConfig::default());
     assert!(!Config::default().debug.overlay);
-    let d = Config::parse("[debug]\noverlay = true\noverlay_in_captures = true\n")
-        .unwrap()
-        .debug;
+    let d = Config::parse("[debug]\noverlay = true\noverlay_in_captures = true\n").unwrap().debug;
     assert!(d.overlay && d.overlay_in_captures);
 }
 
 #[test]
 fn the_launcher_searches_files_unless_turned_off() {
     assert!(Config::default().launcher_files);
-    assert!(
-        !Config::parse("[launcher]\nsearch_files = false\n")
-            .unwrap()
-            .launcher_files
-    );
+    assert!(!Config::parse("[launcher]\nsearch_files = false\n").unwrap().launcher_files);
 }
 
 #[test]
 fn content_search_is_off_unless_turned_on() {
     assert!(!Config::default().launcher_contents);
-    assert!(
-        Config::parse("[launcher]\ncontents = true\n")
-            .unwrap()
-            .launcher_contents
-    );
+    assert!(Config::parse("[launcher]\ncontents = true\n").unwrap().launcher_contents);
 }
 
 #[test]
@@ -1046,13 +839,7 @@ fn the_shortcut_overlay_is_on_after_a_second_and_its_delay_is_bounded() {
     assert!(d.enabled);
     assert_eq!(d.delay_ms, 1000);
     let c = Config::parse("[shortcut_overlay]\nenabled = false\ndelay_ms = 600\n").unwrap();
-    assert_eq!(
-        c.shortcut_overlay,
-        ShortcutOverlay {
-            enabled: false,
-            delay_ms: 600
-        }
-    );
+    assert_eq!(c.shortcut_overlay, ShortcutOverlay { enabled: false, delay_ms: 600 });
     assert!(Config::parse("[shortcut_overlay]\ndelay_ms = 50\n").is_err());
     assert!(Config::parse("[shortcut_overlay]\ndelay_ms = 6000\n").is_err());
 }
@@ -1100,11 +887,7 @@ fn script_open_defaults_to_run_and_reads_terminal() {
 #[test]
 fn confirm_scripts_defaults_to_true() {
     assert!(Config::default().confirm_scripts);
-    assert!(
-        !Config::parse("confirm_scripts = false\n")
-            .unwrap()
-            .confirm_scripts
-    );
+    assert!(!Config::parse("confirm_scripts = false\n").unwrap().confirm_scripts);
 }
 
 #[test]
@@ -1148,17 +931,10 @@ fn desktop_icons_defaults_on_and_is_configurable() {
     assert!(Config::default().desktop_icons);
     assert_eq!(Config::default().system_icons.len(), 4);
     assert_eq!(
-        Config::parse("system_icons = [\"recycle-bin\"]\n")
-            .unwrap()
-            .system_icons,
+        Config::parse("system_icons = [\"recycle-bin\"]\n").unwrap().system_icons,
         ["recycle-bin"]
     );
-    assert!(
-        Config::parse("system_icons = []\n")
-            .unwrap()
-            .system_icons
-            .is_empty()
-    );
+    assert!(Config::parse("system_icons = []\n").unwrap().system_icons.is_empty());
     assert_eq!(
         Config::parse(
             "system_icons = [\"my-computer\", \"my-network-places\", \"my-documents\"]\n"
@@ -1168,11 +944,7 @@ fn desktop_icons_defaults_on_and_is_configurable() {
         ["computer", "documents"],
         "an older file's names read as the current ones"
     );
-    assert!(
-        !Config::parse("desktop_icons = false\n")
-            .unwrap()
-            .desktop_icons
-    );
+    assert!(!Config::parse("desktop_icons = false\n").unwrap().desktop_icons);
 }
 
 /// The warnings `f` logs on this thread.
@@ -1276,10 +1048,7 @@ fn pointer_sections_parse_and_default() {
     assert!(!c.mouse.acceleration);
     assert!(c.mouse.natural_scroll);
     assert_eq!(c.touchpad.pointer.speed, 1.0);
-    assert!(
-        !c.touchpad.pointer.natural_scroll,
-        "each class keeps its own direction"
-    );
+    assert!(!c.touchpad.pointer.natural_scroll, "each class keeps its own direction");
     assert!(c.touchpad.pointer.acceleration);
     assert!(!c.touchpad.tap_to_click);
     assert!(!c.touchpad.two_finger_scroll);
@@ -1360,28 +1129,15 @@ fn retired_keys_still_load_and_are_named() {
     .expect("retired keys parse whatever their value");
     assert_eq!(
         c.retired,
-        [
-            "renderer",
-            "outputs.DP-1.color_profile",
-            "outputs.DP-1.hdr",
-            "outputs.eDP-1.hdr"
-        ]
+        ["renderer", "outputs.DP-1.color_profile", "outputs.DP-1.hdr", "outputs.eDP-1.hdr"]
     );
-    assert!(
-        Config::parse("terminal = \"foot\"\n")
-            .unwrap()
-            .retired
-            .is_empty()
-    );
+    assert!(Config::parse("terminal = \"foot\"\n").unwrap().retired.is_empty());
 }
 
 #[test]
 fn a_home_path_is_absolute_or_under_home() {
     let home = Some(std::ffi::OsStr::new("/home/ann"));
-    assert_eq!(
-        home_path("~/Pictures/a.png", home),
-        Ok(PathBuf::from("/home/ann/Pictures/a.png"))
-    );
+    assert_eq!(home_path("~/Pictures/a.png", home), Ok(PathBuf::from("/home/ann/Pictures/a.png")));
     assert_eq!(home_path("/a.png", None), Ok(PathBuf::from("/a.png")));
     assert!(home_path("~/a.png", None).is_err());
     assert!(home_path("pics/a.png", home).is_err());
@@ -1401,10 +1157,7 @@ fn window_snapping_is_on_by_default_and_the_old_grid_keys_are_ignored() {
     )
     .expect("the grid's keys parse and are ignored");
     assert!(old.window_snapping.enabled);
-    assert!(
-        Config::parse("[window_snapping]\nbogus = 1\n").is_err(),
-        "a typo still fails"
-    );
+    assert!(Config::parse("[window_snapping]\nbogus = 1\n").is_err(), "a typo still fails");
 }
 
 #[test]
@@ -1441,10 +1194,7 @@ fn window_shake_is_on_under_glass_alone_unless_set() {
 
 #[test]
 fn title_double_click_maximizes_by_default_and_takes_each_value() {
-    assert_eq!(
-        Config::default().title_double_click,
-        TitleDoubleClick::Maximize
-    );
+    assert_eq!(Config::default().title_double_click, TitleDoubleClick::Maximize);
     for (word, want) in [
         ("maximize", TitleDoubleClick::Maximize),
         ("shade", TitleDoubleClick::Shade),
@@ -1512,10 +1262,7 @@ fn a_bad_key_in_a_table_drops_that_key_alone() {
     let (c, dropped) = Config::parse_lenient(text).unwrap();
     let keys: Vec<&str> = dropped.iter().map(|(k, _)| k.as_str()).collect();
     assert_eq!(keys, ["taskbar.position"]);
-    assert!(
-        c.taskbar.auto_hide,
-        "auto_hide survives its neighbour's typo"
-    );
+    assert!(c.taskbar.auto_hide, "auto_hide survives its neighbour's typo");
     assert_eq!(c.taskbar.side_width, 300);
     assert_eq!(c.taskbar.position, reprisekit::taskbar::Edge::Bottom);
 }
@@ -1531,11 +1278,7 @@ fn a_bad_key_on_reload_keeps_its_running_value() {
     let (c, dropped, _) = super::lenient_over(bad, &base, Config::from_file).unwrap();
     let keys: Vec<&str> = dropped.iter().map(|d| d.key.as_str()).collect();
     assert_eq!(keys, ["taskbar.position", "terminal"]);
-    assert_eq!(
-        c.taskbar.position,
-        reprisekit::taskbar::Edge::Top,
-        "position stays top"
-    );
+    assert_eq!(c.taskbar.position, reprisekit::taskbar::Edge::Top, "position stays top");
     assert_eq!(c.terminal, "foot", "terminal stays foot");
     assert!(c.taskbar.auto_hide, "the good key in the file applies");
     assert_eq!(
@@ -1557,10 +1300,7 @@ fn a_bad_tablet_entry_drops_that_entry_alone() {
     assert_eq!(names, ["Pen A", "Pen C"]);
     let only_bad = "[[tablets]]\nname = \"Pen B\"\nkeep_aspect = \"yes\"\n";
     let (c, dropped) = Config::parse_lenient(only_bad).unwrap();
-    assert_eq!(
-        dropped[0].0, "tablets",
-        "with no entry left the array goes whole"
-    );
+    assert_eq!(dropped[0].0, "tablets", "with no entry left the array goes whole");
     assert!(c.tablets.is_empty());
 }
 
@@ -1573,9 +1313,8 @@ fn a_bad_array_entry_on_reload_takes_back_its_running_entry_alone() {
                 [[tablets]]\nname = \"Pen B\"\nkeep_aspect = \"yes\"\n\
                 [[tablets]]\nname = \"Pen C\"\nkeep_aspect = \"no\"\n";
     let (c, dropped, _) = super::lenient_over(text, &base, Config::from_file).unwrap();
-    let tablets: Vec<(&str, Option<&str>, bool)> = (c.tablets.iter())
-        .map(|t| (t.name.as_str(), t.output.as_deref(), t.keep_aspect))
-        .collect();
+    let tablets: Vec<(&str, Option<&str>, bool)> =
+        (c.tablets.iter()).map(|t| (t.name.as_str(), t.output.as_deref(), t.keep_aspect)).collect();
     assert_eq!(
         tablets,
         [("Pen A", Some("DP-1"), false), ("Pen B", None, true)],
@@ -1593,9 +1332,8 @@ fn a_bad_output_entry_on_reload_keeps_the_other_outputs_edits() {
     let text = "[[outputs]]\nname = \"HDMI-A-1\"\nscale = \"big\"\n\
                 [[outputs]]\nname = \"DP-1\"\nscale = 2.0\n";
     let (c, dropped, _) = super::lenient_over(text, &base, Config::from_file).unwrap();
-    let outputs: Vec<(&str, f32)> = (c.outputs.iter())
-        .map(|o| (o.name.as_str(), o.scale.unwrap()))
-        .collect();
+    let outputs: Vec<(&str, f32)> =
+        (c.outputs.iter()).map(|o| (o.name.as_str(), o.scale.unwrap())).collect();
     assert_eq!(outputs, [("HDMI-A-1", 1.5), ("DP-1", 2.0)]);
     assert!(dropped[0].kept, "outputs[0] kept its running entry");
 }
@@ -1637,10 +1375,7 @@ fn a_colour_scheme_is_read_with_its_interface_and_dropped_alone() {
     assert_eq!(dropped, []);
     let (c, dropped) = read("[appearance]\ninterface = \"Glass\"\ncolor_scheme = \"Brick\"\n");
     assert_eq!(c.interface, Interface::Classic);
-    assert_eq!(
-        c.theme.colors,
-        reprisekit::schemes::scheme("Brick").unwrap()
-    );
+    assert_eq!(c.theme.colors, reprisekit::schemes::scheme("Brick").unwrap());
     assert_eq!(
         dropped,
         [(
@@ -1662,14 +1397,7 @@ fn partner_keys_are_tried_together_and_dropped_together() {
     let (c, keys) = dropped_keys(
         "[night_light]\nenabled = true\nfrom = \"08:00\"\nto = \"08:00\"\ntemperature = 1\n",
     );
-    assert_eq!(
-        keys,
-        [
-            "night_light.from",
-            "night_light.temperature",
-            "night_light.to"
-        ]
-    );
+    assert_eq!(keys, ["night_light.from", "night_light.temperature", "night_light.to"]);
     assert!(c.night_light.enabled, "the rest of the table stays");
     assert_eq!(
         (c.night_light.from, c.night_light.to),
@@ -1681,10 +1409,7 @@ fn partner_keys_are_tried_together_and_dropped_together() {
         "[appearance]\ninterface = \"glass\"\n[glass]\nintensity = 50\ndark_from = \"08:00\"\ndark_to = \"08:00\"\n",
     );
     assert_eq!(keys, ["glass.dark_from", "glass.dark_to"]);
-    assert_eq!(
-        c.glass.intensity, 50,
-        "equal dark hours keep the rest of [glass]"
-    );
+    assert_eq!(c.glass.intensity, 50, "equal dark hours keep the rest of [glass]");
 
     let (c, keys) = dropped_keys(
         "[appearance]\ndark_from = \"07:00\"\ndark_to = \"19:00\"\n[glass]\nintensity = 150\n",
@@ -1721,13 +1446,7 @@ fn lock_away_device_takes_an_address_or_a_path() {
     let path = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_0F";
     let c = Config::parse(&format!("[lock]\naway_device = \"{path}\"\n")).unwrap();
     assert_eq!(c.lock.away_device, path);
-    for bad in [
-        "phone",
-        "AA:BB:CC:DD:EE",
-        "AA:BB:CC:DD:EE:GG",
-        "/org//bluez",
-        "/org/blu-ez",
-    ] {
+    for bad in ["phone", "AA:BB:CC:DD:EE", "AA:BB:CC:DD:EE:GG", "/org//bluez", "/org/blu-ez"] {
         assert!(
             Config::parse(&format!("[lock]\naway_device = \"{bad}\"\n")).is_err(),
             "{bad} is refused"
@@ -1740,10 +1459,7 @@ fn lock_away_device_takes_an_address_or_a_path() {
 fn the_logon_animation_is_on_under_every_interface_and_reads_off() {
     for interface in ["classic", "blue", "glass"] {
         let text = format!("[appearance]\ninterface = \"{interface}\"\n");
-        assert!(
-            Config::parse(&text).unwrap().effects.logon_animation,
-            "{interface}"
-        );
+        assert!(Config::parse(&text).unwrap().effects.logon_animation, "{interface}");
     }
     let off = Config::parse("[effects]\nlogon_animation = false\n").unwrap();
     assert!(!off.effects.logon_animation);
@@ -1758,10 +1474,7 @@ fn reduce_motion_turns_every_motion_off_whatever_its_own_key_says() {
     let c = Config::parse(text).unwrap();
     let fx = c.effects;
     assert!(fx.reduce_motion);
-    assert!(
-        !fx.opens() && !fx.closes(),
-        "windows open and close at once"
-    );
+    assert!(!fx.opens() && !fx.closes(), "windows open and close at once");
     assert_eq!(fx.hover_ms(), (0, 0), "highlights light at once");
     assert!(!fx.taskbar_slide);
     assert_eq!(fx.taskbar_hide_ms, 0);
@@ -1830,11 +1543,7 @@ fn the_default_glass_bar_keeps_the_clock_on_two_lines_at_every_text_size() {
         .theme
     };
     let grow = set(200).line_growth();
-    assert_eq!(
-        set(200).metrics.taskbar_height,
-        28 + grow,
-        "a set height grows one line"
-    );
+    assert_eq!(set(200).metrics.taskbar_height, 28 + grow, "a set height grows one line");
 }
 
 #[test]
@@ -1855,9 +1564,7 @@ fn a_taskbar_height_set_to_the_looks_own_keeps_the_looks_own_bar() {
             "{i:?}: {own} px is the look's own bar"
         );
         assert_eq!(
-            bar(&format!(
-                "{at}[taskbar]\nsmall_icons = true\n[metrics]\ntaskbar_height = {own}\n"
-            )),
+            bar(&format!("{at}[taskbar]\nsmall_icons = true\n[metrics]\ntaskbar_height = {own}\n")),
             bar(&format!("{at}[taskbar]\nsmall_icons = true\n")),
             "{i:?}: the look's own height keeps its small bar"
         );
@@ -1872,8 +1579,5 @@ fn taskbar_rows_are_one_or_more() {
     assert_eq!(Config::default().taskbar.rows, 1);
     let c = Config::parse("[taskbar]\nrows = 3\n").unwrap();
     assert_eq!(c.taskbar.rows, 3);
-    assert!(
-        Config::parse("[taskbar]\nrows = 0\n").is_err(),
-        "no bar of no rows"
-    );
+    assert!(Config::parse("[taskbar]\nrows = 0\n").is_err(), "no bar of no rows");
 }

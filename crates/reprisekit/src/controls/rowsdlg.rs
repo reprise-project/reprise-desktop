@@ -45,11 +45,7 @@ impl Rows {
 
     /// The label of the row whose field's top is `y`.
     pub fn label(self, id: &'static str, y: i32, text: &str) -> Item {
-        Item::label(
-            id,
-            Rect::new(MARGIN, y + LABEL_DY, self.label_w, LABEL_H),
-            text,
-        )
+        Item::label(id, Rect::new(MARGIN, y + LABEL_DY, self.label_w, LABEL_H), text)
     }
 
     /// The field of the row whose top is `y`, `h` tall.
@@ -80,15 +76,9 @@ mod tests {
 
     #[test]
     fn fields_reach_the_right_margin_and_the_buttons_the_bottom_right_corner() {
-        let rows = Rows {
-            client: (320, 104),
-            label_w: 64,
-        };
+        let rows = Rows { client: (320, 104), label_w: 64 };
         assert_eq!(rows.field(12, EDIT_H), Rect::new(80, 12, 228, 20));
-        assert_eq!(
-            rows.label("l", 12, "&Name:").rect,
-            Rect::new(12, 16, 64, 13)
-        );
+        assert_eq!(rows.label("l", 12, "&Name:").rect, Rect::new(12, 16, 64, 13));
         let [ok, cancel] = rows.ok_cancel("ok", "cancel");
         assert_eq!(cancel.rect, Rect::new(233, 69, BUTTON_W, BUTTON_H));
         assert_eq!(ok.rect.x + ok.rect.width + BUTTON_GAP, cancel.rect.x);

@@ -29,9 +29,7 @@ pub struct LockScreen {
 impl TestClient {
     /// None when this client doesn't see `interface`.
     pub fn global_version(&self, interface: &str) -> Option<u32> {
-        (self.side.globals.iter())
-            .find(|(_, i, _)| i == interface)
-            .map(|&(_, _, v)| v)
+        (self.side.globals.iter()).find(|(_, i, _)| i == interface).map(|&(_, _, v)| v)
     }
 
     /// Binds `reprise_input_v1` v16, as the portal does.
@@ -46,14 +44,8 @@ impl TestClient {
     pub fn connect_eis(&self, kind: Kind, devices: u32) -> UnixStream {
         let input: RepriseInputV1 = self.bind("reprise_input_v1", 9);
         let (ours, theirs) = UnixStream::pair().expect("socket pair");
-        let _: RepriseEisClientV1 = input.connect_eis(
-            std::os::fd::AsFd::as_fd(&ours),
-            kind,
-            None,
-            devices,
-            &self.qh(),
-            (),
-        );
+        let _: RepriseEisClientV1 =
+            input.connect_eis(std::os::fd::AsFd::as_fd(&ours), kind, None, devices, &self.qh(), ());
         theirs
     }
 

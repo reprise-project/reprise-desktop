@@ -104,15 +104,9 @@ pub fn watch(waker: repriseapp::Waker) -> Bus {
     let tx = cmds.clone();
     let paths = Arc::clone(&shown);
     let worker = spawn("reprise-schedtasks-bus", move || serve(rx, post, paths));
-    spawn("reprise-schedtasks-changes", move || {
-        follow_changes(tx, shown)
-    });
+    spawn("reprise-schedtasks-changes", move || follow_changes(tx, shown));
     let _ = cmds.send(Cmd::Refresh);
-    Bus {
-        cmds,
-        updates,
-        worker,
-    }
+    Bus { cmds, updates, worker }
 }
 
 pub fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Option<JoinHandle<()>> {
@@ -185,20 +179,18 @@ fn serve(rx: Receiver<Cmd>, post: Poster<Update>, shown: Arc<Mutex<HashSet<Strin
                     })
                 }
                 Cmd::Delete(timer) => reprisebus::wait(delete(&conn, folders.as_ref(), timer)),
-                Cmd::Turn {
-                    timer,
-                    file_state,
-                    on: false,
-                } => reprisebus::wait(disable(&conn, folders.as_ref(), timer, file_state)).map(
-                    |returns| {
-                        if returns {
-                            post.post(Update::Returns(timer.clone()));
-                        }
-                    },
-                ),
-                Cmd::Turn {
-                    timer, file_state, ..
-                } => reprisebus::wait(enable(&conn, folders.as_ref(), timer, file_state)),
+                Cmd::Turn { timer, file_state, on: false } => {
+                    reprisebus::wait(disable(&conn, folders.as_ref(), timer, file_state)).map(
+                        |returns| {
+                            if returns {
+                                post.post(Update::Returns(timer.clone()));
+                            }
+                        },
+                    )
+                }
+                Cmd::Turn { timer, file_state, .. } => {
+                    reprisebus::wait(enable(&conn, folders.as_ref(), timer, file_state))
+                }
                 cmd => reprisebus::wait(act(&conn, cmd)),
             };
             if let Err(e) = done {
@@ -258,8 +250,7 @@ pub async fn call<B>(conn: &Connection, method: &str, body: &B) -> zbus::Result<
 where
     B: serde::Serialize + DynamicType,
 {
-    conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body)
-        .await
+    conn.call_method(Some(DEST), PATH, Some(MANAGER), method, body).await
 }
 
 pub async fn get_all(
@@ -280,13 +271,7 @@ async fn load(conn: &Connection, name: &str) -> zbus::Result<OwnedObjectPath> {
 /// From the manager's own search path, which can differ from this program's `$XDG_CONFIG_HOME`.
 async fn unit_dir(conn: &Connection) -> Option<units::Folders> {
     let reply = conn
-        .call_method(
-            Some(DEST),
-            PATH,
-            Some(PROPERTIES),
-            "Get",
-            &(MANAGER, "UnitPath"),
-        )
+        .call_method(Some(DEST), PATH, Some(PROPERTIES), "Get", &(MANAGER, "UnitPath"))
         .await
         .inspect_err(|e| log::info!("systemd UnitPath: {e}"))
         .ok()?;
@@ -296,30 +281,16 @@ async fn unit_dir(conn: &Connection) -> Option<units::Folders> {
 
 /// A `ListUnitsByPatterns` row: name, description, load, active and sub state, followed unit,
 /// object path, job id, type and path.
-type Listed = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    OwnedObjectPath,
-    u32,
-    String,
-    OwnedObjectPath,
-);
+type Listed =
+    (String, String, String, String, String, String, OwnedObjectPath, u32, String, OwnedObjectPath);
 
 /// Loaded timers and those with a unit file, templates left out.
 async fn timer_names(conn: &Connection) -> zbus::Result<BTreeSet<String>> {
     let (states, patterns): (&[&str], &[&str]) = (&[], &["*.timer"]);
-    let loaded: Vec<Listed> = call(conn, "ListUnitsByPatterns", &(states, patterns))
-        .await?
-        .body()
-        .deserialize()?;
-    let files: Vec<(String, String)> = call(conn, "ListUnitFilesByPatterns", &(states, patterns))
-        .await?
-        .body()
-        .deserialize()?;
+    let loaded: Vec<Listed> =
+        call(conn, "ListUnitsByPatterns", &(states, patterns)).await?.body().deserialize()?;
+    let files: Vec<(String, String)> =
+        call(conn, "ListUnitFilesByPatterns", &(states, patterns)).await?.body().deserialize()?;
     let mut names: BTreeSet<String> = loaded.into_iter().map(|u| u.0).collect();
     names.extend(
         files
@@ -373,9 +344,7 @@ async fn task(
     let started = get_all(conn, &service_path, UNIT).await?;
     let loaded = text(&started, "LoadState") == "loaded";
     let exec = match loaded {
-        true => get_all(conn, &service_path, SERVICE)
-            .await
-            .unwrap_or_default(),
+        true => get_all(conn, &service_path, SERVICE).await.unwrap_or_default(),
         false => Props::default(),
     };
     let time = |k: &str| prop::<u64>(&timer, k).unwrap_or(0);
@@ -392,16 +361,8 @@ async fn task(
     let t = Task {
         ours,
         timer: name.to_string(),
-        description: if loaded {
-            text(&started, "Description")
-        } else {
-            String::new()
-        },
-        service_state: if loaded {
-            text(&started, "ActiveState")
-        } else {
-            String::new()
-        },
+        description: if loaded { text(&started, "Description") } else { String::new() },
+        service_state: if loaded { text(&started, "ActiveState") } else { String::new() },
         service,
         timer_state: timer_state(&unit),
         file_state: text(&unit, "UnitFileState"),
@@ -660,9 +621,7 @@ async fn edit(
     if !units::same_name(&was.name, &task.name) {
         check_name(conn, &task.name, timer).await?;
     }
-    let left = folders
-        .runtime()
-        .is_some_and(|r| units::held(r).iter().any(|t| t == timer));
+    let left = folders.runtime().is_some_and(|r| units::held(r).iter().any(|t| t == timer));
     let timed = |t: &NewTask| (t.schedule, t.run_missed);
     let anew = left || (timed(task) != timed(was) && started(conn, timer).await?);
     let hold = match anew {
@@ -716,10 +675,7 @@ async fn renew(conn: &Connection, hold: units::Hold, timer: &str) -> zbus::Resul
     forget_missed(conn, timer).await;
     io(hold.mask())?;
     call(conn, "Reload", &()).await?;
-    settled(conn, timer, |unit| {
-        prop::<u64>(unit, "InactiveExitTimestamp") == Some(0)
-    })
-    .await?;
+    settled(conn, timer, |unit| prop::<u64>(unit, "InactiveExitTimestamp") == Some(0)).await?;
     io(hold.unmask())?;
     call(conn, "Reload", &()).await?;
     forget_missed(conn, timer).await;
@@ -798,10 +754,7 @@ async fn delete(
 /// The folder comes from the loaded unit's `ConditionPathExists`, so this window and the stamping
 /// run agree on it. With `idle`, a running service keeps its stamps: its run counts this boot.
 async fn forget_runs(conn: &Connection, service: &str, idle: bool) {
-    let Some(stem) = service
-        .strip_suffix(".service")
-        .filter(|s| units::is_our_stem(s))
-    else {
+    let Some(stem) = service.strip_suffix(".service").filter(|s| units::is_our_stem(s)) else {
         return;
     };
     let props = match load(conn, service).await {
@@ -809,23 +762,15 @@ async fn forget_runs(conn: &Connection, service: &str, idle: bool) {
         Err(_) => return,
     };
     let state = prop::<String>(&props, "ActiveState").unwrap_or_default();
-    if idle
-        && matches!(
-            state.as_str(),
-            "active" | "activating" | "deactivating" | "reloading"
-        )
-    {
+    if idle && matches!(state.as_str(), "active" | "activating" | "deactivating" | "reloading") {
         return;
     }
     let conditions = prop::<Vec<(String, bool, bool, String, i32)>>(&props, "Conditions");
-    let dir = conditions
-        .unwrap_or_default()
-        .into_iter()
-        .find_map(|(kind, _, negate, path, _)| {
-            let dir =
-                units::stamps_dir(&path, stem).filter(|_| negate && kind == "ConditionPathExists");
-            dir.map(Path::to_path_buf)
-        });
+    let dir = conditions.unwrap_or_default().into_iter().find_map(|(kind, _, negate, path, _)| {
+        let dir =
+            units::stamps_dir(&path, stem).filter(|_| negate && kind == "ConditionPathExists");
+        dir.map(Path::to_path_buf)
+    });
     if let Some(dir) = dir
         && let Err(e) = units::forget_runs(&dir, stem, None)
     {
@@ -881,11 +826,7 @@ fn rules() -> Vec<zbus::OwnedMatchRule> {
     let signal = || MatchRule::builder().msg_type(zbus::message::Type::Signal);
     let manager = |member| signal().path(PATH).interface(MANAGER).member(member);
     let built = [
-        signal()
-            .path_namespace(UNITS)
-            .interface(PROPERTIES)
-            .member("PropertiesChanged")
-            .build(),
+        signal().path_namespace(UNITS).interface(PROPERTIES).member("PropertiesChanged").build(),
         manager("UnitFilesChanged").build(),
         manager("Reloading").build(),
     ];

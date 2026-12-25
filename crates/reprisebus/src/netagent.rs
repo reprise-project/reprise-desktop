@@ -43,18 +43,14 @@ pub async fn expect(session: &str, uuid: &str) -> Result<bool, String> {
     let call = async {
         // A sandboxed program may own the name ahead of the agent, which then waits in its queue.
         let Some(owner) = host_owner(&conn, &agent).await? else {
-            return Err(zbus::Error::Failure(format!(
-                "{agent} has no owner outside a sandbox"
-            )));
+            return Err(zbus::Error::Failure(format!("{agent} has no owner outside a sandbox")));
         };
         let body = (uuid,);
         let to = Some(owner.as_str());
         let reply = conn.call_method(to, PATH, Some(INTERFACE), "Expect", &body);
         reply.await?.body().deserialize::<bool>()
     };
-    crate::within(EXPECT_LIMIT, call)
-        .await
-        .map_err(|e| e.to_string())
+    crate::within(EXPECT_LIMIT, call).await.map_err(|e| e.to_string())
 }
 
 /// The most agents [`typed`] tells: one per session of the user.
@@ -108,9 +104,7 @@ async fn tell_agents(method: &str, uuid: &str, digests: &[String]) -> Result<(),
         }
         Ok(())
     };
-    crate::within(EXPECT_LIMIT, call)
-        .await
-        .map_err(|e: zbus::Error| e.to_string())
+    crate::within(EXPECT_LIMIT, call).await.map_err(|e: zbus::Error| e.to_string())
 }
 
 /// Whether session `session`'s agent runs outside a sandbox; asks for a second at most.
@@ -121,9 +115,7 @@ pub async fn running(session: &str) -> bool {
     let Ok(conn) = crate::session() else {
         return false;
     };
-    crate::within(EXPECT_LIMIT, host_owner(&conn, &agent))
-        .await
-        .is_ok_and(|owner| owner.is_some())
+    crate::within(EXPECT_LIMIT, host_owner(&conn, &agent)).await.is_ok_and(|owner| owner.is_some())
 }
 
 /// Asks session `session`'s agent to unlock the keyring through its prompt when every network item
@@ -178,18 +170,9 @@ mod tests {
     fn a_typed_digest_binds_the_value_and_keeps_its_parts_apart() {
         let d = typed_digest("u-1", "802-11-wireless-security", "psk", "hunter22");
         assert!(is_typed_digest(&d));
-        assert_ne!(
-            d,
-            typed_digest("u-1", "802-11-wireless-security", "psk", "hunter23")
-        );
-        assert_ne!(
-            d,
-            typed_digest("u-2", "802-11-wireless-security", "psk", "hunter22")
-        );
-        assert_ne!(
-            typed_digest("ab", "c", "k", "v"),
-            typed_digest("a", "bc", "k", "v")
-        );
+        assert_ne!(d, typed_digest("u-1", "802-11-wireless-security", "psk", "hunter23"));
+        assert_ne!(d, typed_digest("u-2", "802-11-wireless-security", "psk", "hunter22"));
+        assert_ne!(typed_digest("ab", "c", "k", "v"), typed_digest("a", "bc", "k", "v"));
         assert!(!is_typed_digest(&d.to_uppercase()));
         assert!(!is_typed_digest(&d[1..]));
     }
@@ -214,14 +197,8 @@ mod tests {
 
     #[test]
     fn each_session_has_its_own_name() {
-        assert_eq!(
-            super::name("3").as_deref(),
-            Some("reprise.netagent.session3")
-        );
-        assert_eq!(
-            super::name("c2").as_deref(),
-            Some("reprise.netagent.sessionc2")
-        );
+        assert_eq!(super::name("3").as_deref(), Some("reprise.netagent.session3"));
+        assert_eq!(super::name("c2").as_deref(), Some("reprise.netagent.sessionc2"));
         assert_eq!(super::name(""), None);
         assert_eq!(super::name("3.x"), None);
     }

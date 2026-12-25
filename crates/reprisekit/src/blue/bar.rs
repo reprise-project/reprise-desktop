@@ -49,11 +49,7 @@ fn edges(face: &Face, edge: i32) -> Vec<Edge> {
         .map(|col| {
             let px @ (_, c) = at(col);
             let lift = [c[0] - fill[0], c[1] - fill[1], c[2] - fill[2]];
-            if lift.iter().sum::<f64>() < 0.0 {
-                Edge::Line(px)
-            } else {
-                Edge::Lift(lift)
-            }
+            if lift.iter().sum::<f64>() < 0.0 { Edge::Line(px) } else { Edge::Lift(lift) }
         })
         .collect()
 }
@@ -126,16 +122,8 @@ mod tests {
                     (((edge + 1) * d) as u32, (h * d) as u32),
                     "{v:?} tray at {d}"
                 );
-                assert_eq!(
-                    bar.sizing,
-                    Insets::new(0, 0, 0, 0),
-                    "{v:?} bar stretches whole"
-                );
-                assert_eq!(
-                    tray.sizing,
-                    Insets::new(3, 0, 0, 0),
-                    "{v:?} tray keeps a 3 px edge"
-                );
+                assert_eq!(bar.sizing, Insets::new(0, 0, 0, 0), "{v:?} bar stretches whole");
+                assert_eq!(tray.sizing, Insets::new(3, 0, 0, 0), "{v:?} tray keeps a 3 px edge");
                 for img in [&bar, &tray] {
                     assert!(
                         img.atlas.pixels.iter().all(|&p| p >> 24 == 0xFF),
@@ -153,11 +141,7 @@ mod tests {
             let a = &bar.atlas;
             let last = a.height as i32 - 1;
             assert_eq!(a.get(0, 0), a.get(0, 1), "{v:?} top line is 2 rows");
-            assert_eq!(
-                a.get(0, last),
-                a.get(0, last - 1),
-                "{v:?} foot line is 2 rows"
-            );
+            assert_eq!(a.get(0, last), a.get(0, last - 1), "{v:?} foot line is 2 rows");
             for y in 0..a.height as i32 {
                 for x in 1..a.width as i32 {
                     assert_eq!(a.get(x, y), a.get(0, y), "{v:?} row {y} is level");
@@ -190,25 +174,13 @@ mod tests {
             let fill = tray.atlas.get(3, y);
             assert!(lum(tray.atlas.get(0, y)) < lum(fill), "navy rim row {y}");
             for x in [1, 2] {
-                assert!(
-                    lum(tray.atlas.get(x, y)) > lum(fill),
-                    "navy highlight ({x}, {y})"
-                );
+                assert!(lum(tray.atlas.get(x, y)) > lum(fill), "navy highlight ({x}, {y})");
             }
         }
-        for v in [
-            Variant::Slate,
-            Variant::Obsidian,
-            Variant::Ember,
-            Variant::Carbon,
-        ] {
+        for v in [Variant::Slate, Variant::Obsidian, Variant::Ember, Variant::Carbon] {
             let tray = tray_area(v.scheme(), 1);
             for y in 0..30 {
-                assert_eq!(
-                    tray.atlas.get(0, y),
-                    0xFF00_0000,
-                    "{v:?} rim row {y} is black"
-                );
+                assert_eq!(tray.atlas.get(0, y), 0xFF00_0000, "{v:?} rim row {y} is black");
             }
         }
     }
@@ -219,20 +191,10 @@ mod tests {
             let c = tray_fill(v.scheme(), 15);
             u32::from(c.r) + u32::from(c.g) + u32::from(c.b)
         };
-        for v in [
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Sapphire,
-            Variant::Cobalt,
-        ] {
+        for v in [Variant::Olive, Variant::Silver, Variant::Sapphire, Variant::Cobalt] {
             assert!(tone(v) > 3 * 0xB0, "{v:?} tray is light");
         }
-        for v in [
-            Variant::Slate,
-            Variant::Obsidian,
-            Variant::Ember,
-            Variant::Carbon,
-        ] {
+        for v in [Variant::Slate, Variant::Obsidian, Variant::Ember, Variant::Carbon] {
             assert!(tone(v) < 3 * 0x50, "{v:?} tray is dark");
         }
     }

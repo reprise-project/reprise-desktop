@@ -234,12 +234,7 @@ struct Parser {
 
 impl Parser {
     fn new(text: &str) -> Option<Parser> {
-        Some(Parser {
-            tokens: tokenize(text)?,
-            at: 0,
-            ops: 0,
-            fault: None,
-        })
+        Some(Parser { tokens: tokenize(text)?, at: 0, ops: 0, fault: None })
     }
 
     fn apply(&mut self, op: char, a: f64, b: f64) -> f64 {

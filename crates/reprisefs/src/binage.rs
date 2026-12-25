@@ -117,9 +117,8 @@ pub(crate) fn ask_drives<T: Send + 'static>(
         })
         .collect();
     asked.into_iter().map(|(top, until, rx)| {
-        let answer = rx
-            .recv_timeout(until.saturating_duration_since(Instant::now()))
-            .inspect_err(|_| {
+        let answer =
+            rx.recv_timeout(until.saturating_duration_since(Instant::now())).inspect_err(|_| {
                 log::info!("recycle bin: {} is not answering, skipped", top.display());
             });
         (top, answer.ok())
@@ -210,10 +209,7 @@ pub fn start() {
             }
         }
     };
-    if let Err(e) = std::thread::Builder::new()
-        .name("bin-age".into())
-        .spawn(run)
-    {
+    if let Err(e) = std::thread::Builder::new().name("bin-age".into()).spawn(run) {
         log::warn!("recycle bin: no auto-empty thread: {e}");
     }
 }
@@ -252,11 +248,7 @@ mod tests {
         let _bin = trash::TempBin::at(dir.path());
         let config = dir.path().join("config.toml");
         let mut s = Schedule::default();
-        assert_eq!(
-            wake(&mut s, NOW),
-            None,
-            "no file: off until the settings change"
-        );
+        assert_eq!(wake(&mut s, NOW), None, "no file: off until the settings change");
         fs::create_dir(&config).unwrap();
         assert_eq!(wake(&mut s, NOW), Some(CHECK), "a file that can't be read");
         fs::remove_dir(&config).unwrap();
@@ -265,10 +257,7 @@ mod tests {
         fs::write(&config, "[recycle_bin]\nolder_than_days = 30\n").unwrap();
         aged(&dir.path().join("Trash"), "old", 31);
         assert_eq!(wake(&mut s, NOW), Some(CHECK));
-        assert!(
-            !dir.path().join("Trash/files/old").exists(),
-            "the next look passes"
-        );
+        assert!(!dir.path().join("Trash/files/old").exists(), "the next look passes");
     }
 
     #[test]
@@ -280,19 +269,9 @@ mod tests {
         assert!(s.wake(NOW + DAY_SECS, 30), "a day after the last pass");
         assert!(s.wake(NOW + DAY_SECS + 5, 7), "the days changed");
         assert!(!s.wake(NOW + DAY_SECS + 9, 7));
-        assert!(
-            s.wake(NOW + 2 * DAY_SECS, 7),
-            "a changed days keeps the day"
-        );
-        assert_eq!(
-            s.wait(NOW + 2 * DAY_SECS),
-            Some(CHECK),
-            "a sleep stops in a suspend"
-        );
-        assert_eq!(
-            s.wait(NOW + 3 * DAY_SECS - 10),
-            Some(Duration::from_secs(10))
-        );
+        assert!(s.wake(NOW + 2 * DAY_SECS, 7), "a changed days keeps the day");
+        assert_eq!(s.wait(NOW + 2 * DAY_SECS), Some(CHECK), "a sleep stops in a suspend");
+        assert_eq!(s.wait(NOW + 3 * DAY_SECS - 10), Some(Duration::from_secs(10)));
         assert_eq!(s.wait(NOW + 4 * DAY_SECS), Some(Duration::ZERO));
         let mut back = Schedule::default();
         assert!(back.wake(NOW, 30));
@@ -330,11 +309,8 @@ mod tests {
         let old = aged(&root, "old.txt", 31);
         let new = aged(&root, "new.txt", 29);
         let missing = item(&root, "missing.txt", "[Trash Info]\nPath=/home/u/m\n");
-        let garbled = item(
-            &root,
-            "garbled.txt",
-            "[Trash Info]\nPath=/home/u/g\nDeletionDate=last tuesday\n",
-        );
+        let garbled =
+            item(&root, "garbled.txt", "[Trash Info]\nPath=/home/u/g\nDeletionDate=last tuesday\n");
         assert_eq!(purge_in(&root, 30, NOW), 1);
         assert!(!old.exists());
         assert!(!root.join("info/old.txt.trashinfo").exists());
@@ -420,22 +396,12 @@ mod tests {
 
     #[test]
     fn a_drive_that_does_not_answer_is_skipped() {
-        let (dead, live) = (
-            PathBuf::from("/media/u/DEAD"),
-            PathBuf::from("/media/u/LIVE"),
-        );
-        let bins = Bins::new(
-            "/home/u/.local/share/Trash".into(),
-            vec![dead.clone(), live],
-        );
+        let (dead, live) = (PathBuf::from("/media/u/DEAD"), PathBuf::from("/media/u/LIVE"));
+        let bins = Bins::new("/home/u/.local/share/Trash".into(), vec![dead.clone(), live]);
         let (_hold, wait) = mpsc::channel::<()>();
         let wait = std::sync::Arc::new(std::sync::Mutex::new(wait));
         let within = |top: &Path| {
-            if top.ends_with("DEAD") {
-                Duration::from_millis(200)
-            } else {
-                Duration::from_secs(60)
-            }
+            if top.ends_with("DEAD") { Duration::from_millis(200) } else { Duration::from_secs(60) }
         };
         let roots = live_roots_with(&bins, within, move |top: &Path| {
             if top.ends_with("DEAD") {
@@ -445,10 +411,7 @@ mod tests {
         });
         assert_eq!(
             roots,
-            [
-                PathBuf::from("/home/u/.local/share/Trash"),
-                "/media/u/LIVE/.Trash-1000".into()
-            ]
+            [PathBuf::from("/home/u/.local/share/Trash"), "/media/u/LIVE/.Trash-1000".into()]
         );
     }
 }

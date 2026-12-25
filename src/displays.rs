@@ -26,11 +26,7 @@ pub struct Head {
 impl Head {
     pub fn of(o: &smithay::output::Output) -> Head {
         let p = o.physical_properties();
-        Head {
-            connector: o.name(),
-            make: p.make,
-            model: p.model,
-        }
+        Head { connector: o.name(), make: p.make, model: p.model }
     }
 }
 
@@ -123,10 +119,7 @@ impl Displays {
             let label = (connected.iter().position(|c| c.connector == h.connector))
                 .map_or(own, |i| among[i].clone());
             let display = match old.iter().position(|d| d.connector == h.connector) {
-                Some(i) => Display {
-                    label,
-                    ..old.swap_remove(i)
-                },
+                Some(i) => Display { label, ..old.swap_remove(i) },
                 None => {
                     jobs.extend(self.read(&h.connector));
                     Display {
@@ -159,19 +152,13 @@ impl Displays {
                 continue;
             }
             let Some(r) = d.retry else {
-                d.retry = Some(Retry {
-                    last: now,
-                    gap: Some(RETRY),
-                });
+                d.retry = Some(Retry { last: now, gap: Some(RETRY) });
                 continue;
             };
             let wait = if eager { Some(RETRY) } else { r.gap };
             if wait.is_some_and(|w| now >= r.last + w) {
                 let next = (r.gap.filter(|g| *g < RETRY_MAX)).map(|g| (g * 2).min(RETRY_MAX));
-                d.retry = Some(Retry {
-                    last: now,
-                    gap: if eager { r.gap } else { next },
-                });
+                d.retry = Some(Retry { last: now, gap: if eager { r.gap } else { next } });
                 due.push(d.connector.clone());
             }
         }
@@ -180,10 +167,7 @@ impl Displays {
 
     /// When the timer next has a display to read again.
     pub fn next_retry(&self) -> Option<Instant> {
-        self.list
-            .iter()
-            .filter_map(|d| d.retry.and_then(|r| Some(r.last + r.gap?)))
-            .min()
+        self.list.iter().filter_map(|d| d.retry.and_then(|r| Some(r.last + r.gap?))).min()
     }
 
     /// From each display's own level, every display for None; unread and fixed displays stay.
@@ -237,12 +221,7 @@ impl Displays {
         slot.level = Level::At(level);
         slot.last_set = seq;
         self.seq = seq;
-        Some(DisplayJob::Set {
-            display: d.connector.clone(),
-            value,
-            level,
-            seq,
-        })
+        Some(DisplayJob::Set { display: d.connector.clone(), value, level, seq })
     }
 
     /// Takes a read newer than the last set, or the last set's failure; true when the shown level
@@ -251,11 +230,8 @@ impl Displays {
         let Some(d) = self.list.iter_mut().find(|d| d.connector == r.display) else {
             return false;
         };
-        let slot = d.slots.entry(r.value).or_insert(Slot {
-            level: Level::Unread,
-            floor: 0,
-            last_set: 0,
-        });
+        let slot =
+            d.slots.entry(r.value).or_insert(Slot { level: Level::Unread, floor: 0, last_set: 0 });
         let reading = match &r.outcome {
             Outcome::Read(x) if r.seq > slot.last_set => x,
             Outcome::Failed(x) if r.seq == slot.last_set => x,
@@ -273,9 +249,7 @@ impl Displays {
     }
 
     pub fn adjustable(&self, value: Value) -> bool {
-        self.list
-            .iter()
-            .any(|d| matches!(d.level(value), Level::At(_)))
+        self.list.iter().any(|d| matches!(d.level(value), Level::At(_)))
     }
 
     pub fn lines(&self, value: Value) -> osd::Lines {
@@ -285,11 +259,7 @@ impl Displays {
                 .list
                 .iter()
                 .map(|d| osd::Line {
-                    icon: if d.internal {
-                        &icons::LAPTOP
-                    } else {
-                        &icons::MONITOR
-                    },
+                    icon: if d.internal { &icons::LAPTOP } else { &icons::MONITOR },
                     label: d.label.clone(),
                     level: d.level(value),
                 })
@@ -324,11 +294,7 @@ pub fn tip(state: &State) -> String {
 }
 
 fn tip_text(lines: Vec<String>, night: Option<String>) -> String {
-    lines
-        .into_iter()
-        .chain(night)
-        .collect::<Vec<_>>()
-        .join("\n")
+    lines.into_iter().chain(night).collect::<Vec<_>>().join("\n")
 }
 
 /// Follows the outputs in layout order (left to right, then top to bottom) and reads the new ones.
@@ -346,9 +312,8 @@ pub fn outputs_changed(state: &mut State) {
         .collect();
     placed.sort_by_key(|(at, _)| *at);
     let heads: Vec<Head> = placed.into_iter().map(|(_, h)| h).collect();
-    let connected: Vec<Head> = (crate::backend::heads(state).iter())
-        .map(|h| Head::of(&h.output))
-        .collect();
+    let connected: Vec<Head> =
+        (crate::backend::heads(state).iter()).map(|h| Head::of(&h.output)).collect();
     let jobs = state.displays.sync(&heads, &connected);
     send(state, jobs);
     changed(state, before);
@@ -376,22 +341,14 @@ pub fn step(state: &mut State, connector: Option<&str>, value: Value, steps: i32
 
 pub fn set(state: &mut State, connector: &str, value: Value, level: u8) {
     let before = state.displays.adjustable(Value::Brightness);
-    let jobs = state
-        .displays
-        .set(connector, value, level)
-        .into_iter()
-        .collect();
+    let jobs = state.displays.set(connector, value, level).into_iter().collect();
     send(state, jobs);
     changed(state, before);
 }
 
 pub fn darken(state: &mut State, connector: &str, value: Value) {
     let before = state.displays.adjustable(Value::Brightness);
-    let jobs = state
-        .displays
-        .darken(connector, value)
-        .into_iter()
-        .collect();
+    let jobs = state.displays.darken(connector, value).into_iter().collect();
     send(state, jobs);
     changed(state, before);
 }
@@ -415,15 +372,13 @@ fn schedule_retry(state: &mut State) {
     let Some(at) = state.displays.next_retry() else {
         return;
     };
-    let added = state
-        .handle
-        .insert_source(Timer::from_deadline(at), |_, _, state| {
-            state.displays.timer = None;
-            let jobs = state.displays.retry(Instant::now(), false);
-            send(state, jobs);
-            schedule_retry(state);
-            TimeoutAction::Drop
-        });
+    let added = state.handle.insert_source(Timer::from_deadline(at), |_, _, state| {
+        state.displays.timer = None;
+        let jobs = state.displays.retry(Instant::now(), false);
+        send(state, jobs);
+        schedule_retry(state);
+        TimeoutAction::Drop
+    });
     match added {
         Ok(t) => state.displays.timer = Some(t),
         Err(e) => log::warn!("displays: no retry timer: {}", e.error),
@@ -452,11 +407,7 @@ mod tests {
     const B: Value = Value::Brightness;
 
     fn head(c: &str, make: &str, model: &str) -> Head {
-        Head {
-            connector: c.into(),
-            make: make.into(),
-            model: model.into(),
-        }
+        Head { connector: c.into(), make: make.into(), model: model.into() }
     }
 
     fn sync(d: &mut Displays, heads: &[Head]) -> Vec<DisplayJob> {
@@ -488,21 +439,11 @@ mod tests {
     }
 
     fn reply(connector: &str, seq: u64, outcome: Outcome) -> DisplayReport {
-        DisplayReport {
-            display: connector.into(),
-            value: B,
-            seq,
-            outcome,
-        }
+        DisplayReport { display: connector.into(), value: B, seq, outcome }
     }
 
     fn set_job(display: &str, level: u8, seq: u64) -> DisplayJob {
-        DisplayJob::Set {
-            display: display.into(),
-            value: B,
-            level,
-            seq,
-        }
+        DisplayJob::Set { display: display.into(), value: B, level, seq }
     }
 
     fn levels(d: &Displays) -> Vec<Level> {
@@ -577,15 +518,7 @@ mod tests {
     #[test]
     fn a_step_moves_each_display_from_its_own_level() {
         let mut d = Displays::default();
-        sync(
-            &mut d,
-            &[
-                head("A", "", ""),
-                head("B", "", ""),
-                head("C", "", ""),
-                head("D", "", ""),
-            ],
-        );
+        sync(&mut d, &[head("A", "", ""), head("B", "", ""), head("C", "", ""), head("D", "", "")]);
         read(&mut d, "A", Some(60), 1);
         read(&mut d, "B", Some(40), 0);
         read(&mut d, "D", None, 0);
@@ -594,10 +527,7 @@ mod tests {
         let seqs: Vec<u64> = jobs.iter().map(|j| j.seq()).collect();
         assert_eq!(jobs, [set_job("A", 65, seqs[0]), set_job("B", 45, seqs[1])]);
         assert!(seqs[0] < seqs[1]);
-        assert_eq!(
-            levels(&d),
-            [Level::At(65), Level::At(45), Level::Unread, Level::Fixed]
-        );
+        assert_eq!(levels(&d), [Level::At(65), Level::At(45), Level::Unread, Level::Fixed]);
 
         let jobs = d.step(Some("B"), B, -2);
         assert_eq!(jobs, [set_job("B", 35, jobs[0].seq())]);
@@ -608,10 +538,7 @@ mod tests {
     #[test]
     fn a_set_moves_only_an_adjustable_display_and_only_when_the_level_changes() {
         let mut d = at(&[("A", 60)]);
-        sync(
-            &mut d,
-            &[head("A", "", ""), head("C", "", ""), head("D", "", "")],
-        );
+        sync(&mut d, &[head("A", "", ""), head("C", "", ""), head("D", "", "")]);
         read(&mut d, "D", None, 0);
 
         let job = d.set("A", B, 30).expect("a set for A");
@@ -619,8 +546,7 @@ mod tests {
         assert_eq!(d.list[0].level(B), Level::At(30));
         assert_eq!(d.set("A", B, 30), None, "already at 30");
         assert_eq!(
-            d.set("A", B, 0)
-                .map(|j| d.list[0].level(B) == Level::At(1) && j.seq() > job.seq()),
+            d.set("A", B, 0).map(|j| d.list[0].level(B) == Level::At(1) && j.seq() > job.seq()),
             Some(true),
             "a set below the floor lands on it, with a newer seq"
         );
@@ -632,16 +558,9 @@ mod tests {
         assert!(!d.report(&reply(
             "A",
             s - 1,
-            Outcome::Read(Some(Reading {
-                level: 30,
-                floor: 1
-            }))
+            Outcome::Read(Some(Reading { level: 30, floor: 1 }))
         )));
-        assert_eq!(
-            d.list[0].level(B),
-            Level::At(80),
-            "a read sent before the set is stale"
-        );
+        assert_eq!(d.list[0].level(B), Level::At(80), "a read sent before the set is stale");
     }
 
     #[test]
@@ -659,19 +578,13 @@ mod tests {
         let r = seq_of(&d.reread());
         let s = seq_of(&d.step(None, B, 1));
         assert!(s > r);
-        let sixty = Some(Reading {
-            level: 60,
-            floor: 1,
-        });
+        let sixty = Some(Reading { level: 60, floor: 1 });
         assert!(!d.report(&reply("A", r, Outcome::Read(sixty))));
         assert_eq!(d.list[0].level(B), Level::At(65));
 
         let r2 = seq_of(&d.reread());
         assert!(r2 > s);
-        let sixty_four = Some(Reading {
-            level: 64,
-            floor: 1,
-        });
+        let sixty_four = Some(Reading { level: 64, floor: 1 });
         assert!(d.report(&reply("A", r2, Outcome::Read(sixty_four))));
         assert_eq!(d.list[0].level(B), Level::At(64));
     }
@@ -680,19 +593,13 @@ mod tests {
     fn a_failed_write_falls_back_to_what_the_display_reads() {
         let mut d = at(&[("A", 60)]);
         let s = seq_of(&d.step(None, B, 1));
-        let sixty = Some(Reading {
-            level: 60,
-            floor: 1,
-        });
+        let sixty = Some(Reading { level: 60, floor: 1 });
         assert!(d.report(&reply("A", s, Outcome::Failed(sixty))));
         assert_eq!(d.list[0].level(B), Level::At(60));
 
         let s1 = seq_of(&d.step(None, B, 1));
         let s2 = seq_of(&d.step(None, B, 1));
-        assert!(
-            !d.report(&reply("A", s1, Outcome::Failed(None))),
-            "a later set superseded it"
-        );
+        assert!(!d.report(&reply("A", s1, Outcome::Failed(None))), "a later set superseded it");
         assert!(!d.report(&reply("A", s2, Outcome::Wrote)));
         assert_eq!(d.list[0].level(B), Level::At(70));
     }
@@ -777,10 +684,7 @@ mod tests {
         let (mut d, t0) = failed();
         assert!(!d.adjustable(B));
         let r = seq_of(&d.retry(t0 + RETRY, true));
-        let fifty = Some(Reading {
-            level: 50,
-            floor: 1,
-        });
+        let fifty = Some(Reading { level: 50, floor: 1 });
         assert!(d.report(&reply("A", r, Outcome::Read(fifty))));
         assert_eq!(d.retry(t0 + RETRY, false), []);
         assert_eq!(d.next_retry(), None);
@@ -804,11 +708,7 @@ mod tests {
         read(&mut d, "DP-2", None, 0);
         assert_eq!(
             d.tip_lines(B),
-            [
-                "Built-in display: 60%",
-                "DELL U2720Q: not adjustable",
-                "DP-3"
-            ]
+            ["Built-in display: 60%", "DELL U2720Q: not adjustable", "DP-3"]
         );
         let lines = d.lines(B);
         assert_eq!(lines.title, "Brightness");

@@ -42,10 +42,7 @@ pub fn theme_with(
 
 pub fn every_look() -> Vec<(String, Theme)> {
     let looks = reprisekit::interfaces::every_look();
-    looks
-        .into_iter()
-        .map(|(name, t)| (name, sized(t)))
-        .collect()
+    looks.into_iter().map(|(name, t)| (name, sized(t))).collect()
 }
 
 pub fn blue_theme(v: blue::Variant) -> Theme {

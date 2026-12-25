@@ -205,10 +205,7 @@ fn output(name: &str, x: i32, y: i32, w: i32, h: i32, scale: f64) -> Output {
             serial_number: String::new(),
         },
     );
-    let mode = Mode {
-        size: (w, h).into(),
-        refresh: 60_000,
-    };
+    let mode = Mode { size: (w, h).into(), refresh: 60_000 };
     o.change_current_state(
         Some(mode),
         Some(Transform::Normal),
@@ -224,11 +221,7 @@ fn view(w: i32, h: i32) -> View {
 }
 
 fn ids(scene: &TestScene, v: &View) -> Vec<Id> {
-    scene
-        .render_elements(&mut TestRenderer, v)
-        .iter()
-        .map(|e| e.id().clone())
-        .collect()
+    scene.render_elements(&mut TestRenderer, v).iter().map(|e| e.id().clone()).collect()
 }
 
 fn rect_id(scene: &TestScene, r: crate::RectId) -> Id {
@@ -265,12 +258,8 @@ fn changes_count_edits_and_not_reads() {
     let root = s.root();
     let r = s.rect_create(root, (4, 4), RED);
     let before = s.changes();
-    let _ = (
-        s.position(r),
-        s.children(root).len(),
-        s.extents(r),
-        s.node_at(root, (1.0, 1.0).into()),
-    );
+    let _ =
+        (s.position(r), s.children(root).len(), s.extents(r), s.node_at(root, (1.0, 1.0).into()));
     assert_eq!(s.changes(), before, "reading the scene changes nothing");
     s.set_position(r, 2, 0);
     assert!(s.changes() > before, "a move counts");
@@ -330,10 +319,7 @@ fn a_watch_sees_a_raised_sibling_and_not_its_parent() {
     s.set_position(b, 1100, 0);
     assert!(s.watch());
     s.raise_to_top(b);
-    assert!(
-        watched_names(&mut s).is_empty(),
-        "raising the top sibling moves nothing"
-    );
+    assert!(watched_names(&mut s).is_empty(), "raising the top sibling moves nothing");
     assert!(s.watch());
     s.raise_to_top(a);
     assert_eq!(watched_names(&mut s), ["L"]);
@@ -363,10 +349,7 @@ fn a_watch_skips_a_canvas_edit_outside_the_source_box() {
     let root = s.root();
     let b = s.buffer_create(root);
     s.buffer_set_canvas(b, &[0; 8 * 4], 8, 4);
-    s.buffer_set_source_box(
-        b,
-        Some(Rectangle::new((0.0, 0.0).into(), (8.0, 1.0).into())),
-    );
+    s.buffer_set_source_box(b, Some(Rectangle::new((0.0, 0.0).into(), (8.0, 1.0).into())));
     s.buffer_set_dest_size(b, Some((8, 1).into()));
     let mut below = [0; 8 * 4];
     below[8 * 2] = 0xff00_0000;
@@ -382,10 +365,7 @@ fn a_watch_skips_a_canvas_edit_outside_the_source_box() {
     s.buffer_share(sharer, b);
     assert!(s.watch());
     s.buffer_set_canvas(b, &[0; 8 * 4], 8, 4);
-    assert!(
-        !s.watched().is_empty(),
-        "a buffer sharing the pixels may show the row"
-    );
+    assert!(!s.watched().is_empty(), "a buffer sharing the pixels may show the row");
 }
 
 #[test]
@@ -421,11 +401,7 @@ fn a_watch_skips_an_output_where_an_opaque_cover_hides_the_edit_before_and_after
     assert!(s.watch());
     s.set_opacity(cover, 0.5);
     s.rect_set_color(bar, HALF);
-    assert_eq!(
-        watched_names(&mut s),
-        ["L", "R"],
-        "the cover fades: L shows the bar"
-    );
+    assert_eq!(watched_names(&mut s), ["L", "R"], "the cover fades: L shows the bar");
     s.set_opacity(cover, 1.0);
     assert!(s.watch());
     s.set_enabled(cover, false);
@@ -532,11 +508,7 @@ fn raise_lower_and_place_reorder_siblings() {
     s.place_above(c, a);
     assert_eq!(s.children(root), &[b, a, c], "c right above the top node");
     s.place_below(a, a);
-    assert_eq!(
-        s.children(root),
-        &[b, a, c],
-        "placing a node by itself does nothing"
-    );
+    assert_eq!(s.children(root), &[b, a, c], "placing a node by itself does nothing");
 }
 
 #[test]
@@ -545,17 +517,9 @@ fn reorder_in_place_keeps_other_siblings_at_their_index() {
     let root = s.root();
     let [a, x, b, y, c] = [0; 5].map(|_| s.tree_create(root).node());
     s.reorder_in_place(&[c, a, b]);
-    assert_eq!(
-        s.children(root),
-        &[c, x, a, y, b],
-        "x and y stay at 1 and 3"
-    );
+    assert_eq!(s.children(root), &[c, x, a, y, b], "x and y stay at 1 and 3");
     s.reorder_in_place(&[a, a, b]);
-    assert_eq!(
-        s.children(root),
-        &[c, x, a, y, b],
-        "a repeated node moves nothing"
-    );
+    assert_eq!(s.children(root), &[c, x, a, y, b], "a repeated node moves nothing");
     let t = s.tree_create(root);
     let inner = s.tree_create(t).node();
     s.reorder_in_place(&[inner, a]);
@@ -593,11 +557,7 @@ fn reparent_moves_to_the_top_and_keeps_the_relative_position() {
     assert_eq!(s.coords(leaf), Some(((103, 54).into(), true)));
     let b2 = s.tree_create(b);
     s.reparent(a1, b);
-    assert_eq!(
-        s.children(b),
-        &[leaf.node(), b2.node(), a1.node()],
-        "reparented on top"
-    );
+    assert_eq!(s.children(b), &[leaf.node(), b2.node(), a1.node()], "reparented on top");
 }
 
 #[test]
@@ -688,10 +648,7 @@ fn a_tree_hidden_in_one_output_still_draws_on_the_other() {
     assert_eq!(s.render_elements(&mut TestRenderer, &right).len(), 1);
     assert_eq!(s.render_elements(&mut TestRenderer, &both).len(), 1);
     assert_eq!(s.node_at(root, pt(5.0, 5.0)), None);
-    assert_eq!(
-        s.node_at(root, pt(150.0, 5.0)).map(|h| h.node),
-        Some(r.node())
-    );
+    assert_eq!(s.node_at(root, pt(150.0, 5.0)).map(|h| h.node), Some(r.node()));
     assert_eq!(
         s.render_elements_of(&mut TestRenderer, r, &left).len(),
         1,
@@ -711,20 +668,11 @@ fn a_disabled_ancestor_hides_a_node() {
     assert!(s.enabled(r), "the node's own flag stays");
     assert_eq!(s.coords(r), Some(((0, 0).into(), false)));
     assert_eq!(s.extents(r), None);
-    assert!(
-        s.render_elements(&mut TestRenderer, &view(100, 100))
-            .is_empty()
-    );
+    assert!(s.render_elements(&mut TestRenderer, &view(100, 100)).is_empty());
     assert_eq!(s.node_at(root, pt(5.0, 5.0)), None);
     s.set_enabled(a, true);
-    assert_eq!(
-        s.render_elements(&mut TestRenderer, &view(100, 100)).len(),
-        1
-    );
-    assert_eq!(
-        s.node_at(root, pt(5.0, 5.0)).map(|h| h.node),
-        Some(r.node())
-    );
+    assert_eq!(s.render_elements(&mut TestRenderer, &view(100, 100)).len(), 1);
+    assert_eq!(s.node_at(root, pt(5.0, 5.0)).map(|h| h.node), Some(r.node()));
 }
 
 #[test]
@@ -777,10 +725,7 @@ fn node_at_finds_the_topmost_leaf_with_local_coordinates() {
     assert_eq!(s.node_at(root, pt(54.9, 54.9)).unwrap().node, below.node());
     // The right and bottom edges are outside.
     assert_eq!(s.node_at(root, pt(75.0, 60.0)).unwrap().node, below.node());
-    assert_eq!(
-        s.node_at(root, pt(74.99, 74.99)).unwrap().node,
-        above.node()
-    );
+    assert_eq!(s.node_at(root, pt(74.99, 74.99)).unwrap().node, above.node());
     assert_eq!(s.node_at(root, pt(100.0, 10.0)), None);
     assert_eq!(s.node_at(root, pt(-0.5, 10.0)), None);
     s.raise_to_top(below);
@@ -809,11 +754,7 @@ fn node_at_skips_passthrough_and_honours_input_regions() {
     let panel = s.buffer_create(root);
     s.buffer_set_canvas(panel, &[0; 100 * 100], 100, 100);
     s.set_input(panel, Input::Passthrough);
-    assert_eq!(
-        s.node_at(root, pt(50.0, 50.0)).unwrap().node,
-        below.node(),
-        "passes through"
-    );
+    assert_eq!(s.node_at(root, pt(50.0, 50.0)).unwrap().node, below.node(), "passes through");
     s.set_input(panel, Input::Rect(rect(10, 10, 80, 80)));
     assert_eq!(s.node_at(root, pt(50.0, 50.0)).unwrap().node, panel.node());
     assert_eq!(
@@ -831,11 +772,7 @@ fn node_at_skips_passthrough_and_honours_input_regions() {
         })),
     );
     assert_eq!(s.node_at(root, pt(20.0, 30.0)).unwrap().node, panel.node());
-    assert_eq!(
-        seen.get(),
-        pt(20.0, 30.0),
-        "the test gets node-local coordinates"
-    );
+    assert_eq!(seen.get(), pt(20.0, 30.0), "the test gets node-local coordinates");
     assert_eq!(s.node_at(root, pt(70.0, 30.0)).unwrap().node, below.node());
 }
 
@@ -849,11 +786,7 @@ fn node_at_from_a_subtree_uses_layout_coordinates() {
     let r = s.rect_create(inner, (10, 10), RED);
     let other = s.rect_create(root, (1000, 1000), RED);
     assert_eq!(s.node_at(inner, pt(205.0, 105.0)).unwrap().node, r.node());
-    assert_eq!(
-        s.node_at(inner, pt(5.0, 5.0)),
-        None,
-        "nothing of the subtree there"
-    );
+    assert_eq!(s.node_at(inner, pt(5.0, 5.0)), None, "nothing of the subtree there");
     assert_eq!(s.node_at(root, pt(5.0, 5.0)).unwrap().node, other.node());
 }
 
@@ -862,26 +795,15 @@ fn a_buffer_hits_at_its_dest_size() {
     let mut s = TestScene::new();
     let root = s.root();
     let b = s.buffer_create(root);
-    assert_eq!(
-        s.node_at(root, pt(1.0, 1.0)),
-        None,
-        "an empty buffer has no size"
-    );
+    assert_eq!(s.node_at(root, pt(1.0, 1.0)), None, "an empty buffer has no size");
     s.buffer_set_canvas(b, &[0; 40 * 20], 40, 20);
     assert_eq!(s.buffer_size(b), Some((40, 20).into()));
     s.buffer_set_dest_size(b, Some((20, 10).into()));
     assert!(s.node_at(root, pt(19.0, 9.0)).is_some());
     assert!(s.node_at(root, pt(21.0, 9.0)).is_none());
     s.buffer_set_dest_size(b, None);
-    s.buffer_set_source_box(
-        b,
-        Some(Rectangle::new((10.0, 0.0).into(), (30.0, 5.0).into())),
-    );
-    assert_eq!(
-        s.buffer_size(b),
-        Some((30, 5).into()),
-        "the source box sets the natural size"
-    );
+    s.buffer_set_source_box(b, Some(Rectangle::new((10.0, 0.0).into(), (30.0, 5.0).into())));
+    assert_eq!(s.buffer_size(b), Some((30, 5).into()), "the source box sets the natural size");
 }
 
 #[test]
@@ -893,27 +815,16 @@ fn outputs_of_lists_the_outputs_a_node_overlaps() {
     s.add_output(&left);
     s.add_output(&right);
     s.add_output(&left);
-    assert_eq!(
-        s.outputs(),
-        &[left.clone(), right.clone()],
-        "an output is added once"
-    );
+    assert_eq!(s.outputs(), &[left.clone(), right.clone()], "an output is added once");
     let r = s.rect_create(root, (100, 100), RED);
     s.set_position(r, 950, 10);
     assert_eq!(s.outputs_of(r), vec![left.clone(), right.clone()]);
     s.set_position(r, 900, 10);
-    assert_eq!(
-        s.outputs_of(r),
-        vec![left.clone()],
-        "touching the edge is not on it"
-    );
+    assert_eq!(s.outputs_of(r), vec![left.clone()], "touching the edge is not on it");
     s.set_position(r, 1500, 700);
     assert_eq!(s.outputs_of(r), vec![right.clone()]);
     s.set_position(r, 2000, 900);
-    assert!(
-        s.outputs_of(r).is_empty(),
-        "the 2x output is 1000x800 logical"
-    );
+    assert!(s.outputs_of(r).is_empty(), "the 2x output is 1000x800 logical");
     s.set_enabled(r, false);
     s.set_position(r, 10, 10);
     assert!(s.outputs_of(r).is_empty(), "a hidden node is on no output");
@@ -936,11 +847,7 @@ fn outputs_drawing_leave_out_an_output_whose_opaque_cover_hides_the_tree() {
     let cover = s.tree_create(root);
     let backdrop = s.rect_create(cover, (1000, 800), RED);
     let nodes = [bar.into()];
-    assert_eq!(
-        s.outputs_drawing(&nodes),
-        std::slice::from_ref(&right),
-        "L shows the cover"
-    );
+    assert_eq!(s.outputs_drawing(&nodes), std::slice::from_ref(&right), "L shows the cover");
     s.set_opacity(cover, 0.5);
     assert_eq!(
         s.outputs_drawing(&nodes),
@@ -949,11 +856,7 @@ fn outputs_drawing_leave_out_an_output_whose_opaque_cover_hides_the_tree() {
     );
     s.set_opacity(cover, 1.0);
     s.rect_set_size(backdrop, (1000, 799));
-    assert_eq!(
-        s.outputs_drawing(&nodes),
-        [left.clone(), right.clone()],
-        "a row short"
-    );
+    assert_eq!(s.outputs_drawing(&nodes), [left.clone(), right.clone()], "a row short");
     s.rect_set_size(backdrop, (1000, 800));
     s.rect_set_color(backdrop, HALF);
     assert_eq!(s.outputs_drawing(&nodes), [left, right], "see-through");
@@ -975,10 +878,7 @@ fn a_move_changes_the_outputs_a_node_left_and_those_it_reached() {
         vec![left.clone()],
         "the right output shows nothing of it"
     );
-    assert_eq!(
-        s.move_on_outputs(t, 950, 10),
-        vec![left.clone(), right.clone()]
-    );
+    assert_eq!(s.move_on_outputs(t, 950, 10), vec![left.clone(), right.clone()]);
     assert_eq!(
         s.move_on_outputs(t, 1200, 10),
         vec![left.clone(), right.clone()],
@@ -987,10 +887,7 @@ fn a_move_changes_the_outputs_a_node_left_and_those_it_reached() {
     assert_eq!(s.move_on_outputs(t, 1300, 10), vec![right.clone()]);
     assert_eq!(s.position(t), Some((1300, 10).into()));
     s.set_enabled(t, false);
-    assert!(
-        s.move_on_outputs(t, 10, 10).is_empty(),
-        "a hidden node changes no output"
-    );
+    assert!(s.move_on_outputs(t, 10, 10).is_empty(), "a hidden node changes no output");
 }
 
 #[test]
@@ -1003,33 +900,17 @@ fn primary_output_is_the_largest_overlap_ties_to_the_first_added() {
     s.add_output(&right);
     let r = s.rect_create(root, (100, 100), RED);
     s.set_position(r, 940, 0);
-    assert_eq!(
-        s.primary_output(r),
-        Some(left.clone()),
-        "60 of 100 on the left"
-    );
+    assert_eq!(s.primary_output(r), Some(left.clone()), "60 of 100 on the left");
     s.set_position(r, 960, 0);
-    assert_eq!(
-        s.primary_output(r),
-        Some(right.clone()),
-        "60 of 100 on the right"
-    );
+    assert_eq!(s.primary_output(r), Some(right.clone()), "60 of 100 on the right");
     s.set_position(r, 950, 0);
-    assert_eq!(
-        s.primary_output(r),
-        Some(left.clone()),
-        "a tie goes to the output added first"
-    );
+    assert_eq!(s.primary_output(r), Some(left.clone()), "a tie goes to the output added first");
     let mut s2 = TestScene::new();
     let r2 = s2.rect_create(s2.root(), (100, 100), RED);
     s2.set_position(r2, 950, 0);
     s2.add_output(&right);
     s2.add_output(&left);
-    assert_eq!(
-        s2.primary_output(r2),
-        Some(right.clone()),
-        "added first, so it wins the tie"
-    );
+    assert_eq!(s2.primary_output(r2), Some(right.clone()), "added first, so it wins the tie");
     s.set_position(r, 5000, 0);
     assert_eq!(s.primary_output(r), None);
 }
@@ -1048,15 +929,9 @@ fn elements_come_front_to_back() {
     s.set_position(top, 60, 0);
     let v = view(100, 100);
     let [b, m, mt, tp] = [bottom, mid, mid_top, top].map(|r| rect_id(&s, r));
-    assert_eq!(
-        ids(&s, &v),
-        vec![tp.clone(), mt.clone(), m.clone(), b.clone()]
-    );
+    assert_eq!(ids(&s, &v), vec![tp.clone(), mt.clone(), m.clone(), b.clone()]);
     s.raise_to_top(t);
-    assert_eq!(
-        ids(&s, &v),
-        vec![mt.clone(), m.clone(), tp.clone(), b.clone()]
-    );
+    assert_eq!(ids(&s, &v), vec![mt.clone(), m.clone(), tp.clone(), b.clone()]);
     s.place_below(mid_top, mid);
     assert_eq!(ids(&s, &v), vec![m, mt, tp, b], "Ids stay with their nodes");
 }
@@ -1092,11 +967,7 @@ fn a_hoisted_node_draws_above_its_tree_and_nowhere_else() {
         "over the pinned rect, under the bar, gone from its own place"
     );
     let leaves: Vec<NodeId> = [bar.node(), low_rect.node(), pinned.node(), high.node()].into();
-    assert_eq!(
-        s.leaves_in(rect(0, 0, 100, 100)),
-        leaves,
-        "in the same order"
-    );
+    assert_eq!(s.leaves_in(rect(0, 0, 100, 100)), leaves, "in the same order");
     assert_eq!(
         s.leaves_in(rect(40, 0, 60, 10)),
         vec![bar.node(), pinned.node()],
@@ -1110,11 +981,7 @@ fn a_hoisted_node_draws_above_its_tree_and_nowhere_else() {
     );
 
     s.set_enabled(windows, false);
-    assert_eq!(
-        ids(&s, &v),
-        vec![b.clone(), p.clone()],
-        "a hidden ancestor hides it"
-    );
+    assert_eq!(ids(&s, &v), vec![b.clone(), p.clone()], "a hidden ancestor hides it");
     s.set_enabled(windows, true);
     s.set_hoist(on_top, vec![]);
     assert_eq!(ids(&s, &v), before, "back in place");
@@ -1133,10 +1000,7 @@ fn elements_sit_where_the_view_puts_them() {
     assert_eq!(els.len(), 1);
     assert_eq!(els[0].geometry(v.scale), prect(20, 220, 80, 40));
     let off = View::new(rect(0, 0, 1000, 800), 1.0);
-    assert!(
-        s.render_elements(&mut TestRenderer, &off).is_empty(),
-        "outside the view"
-    );
+    assert!(s.render_elements(&mut TestRenderer, &off).is_empty(), "outside the view");
     let o = output("O", 1000, 0, 2000, 1600, 2.0);
     assert_eq!(View::of(&o), Some(v));
     assert_eq!(s.render_elements_for(&mut TestRenderer, &o).len(), 1);
@@ -1160,11 +1024,7 @@ fn a_subtree_renders_alone_where_it_stands_whatever_hides_it() {
     s.set_enabled(w, false);
     s.set_opacity(w, 0.0);
     let v = View::new(rect(100, 0, 100, 100), 2.0);
-    assert_eq!(
-        s.render_elements(&mut TestRenderer, &v).len(),
-        1,
-        "the cover"
-    );
+    assert_eq!(s.render_elements(&mut TestRenderer, &v).len(), 1, "the cover");
     let els = s.render_elements_of(&mut TestRenderer, w, &v);
     assert_eq!(els.len(), 1, "the subtree's enabled leaf alone");
     assert_eq!(els[0].geometry(v.scale), prect(20, 40, 20, 20));
@@ -1184,11 +1044,7 @@ fn a_picture_without_a_leaf_draws_the_rest_of_its_subtree() {
     let els = s.render_elements_of_without(&mut TestRenderer, w, &v, &[dropped.into()]);
     assert_eq!(els.len(), 1, "the other leaf alone");
     assert_eq!(els[0].geometry(v.scale), prect(0, 0, 10, 10));
-    assert_eq!(
-        s.render_elements(&mut TestRenderer, &v).len(),
-        2,
-        "the screen keeps both"
-    );
+    assert_eq!(s.render_elements(&mut TestRenderer, &v).len(), 2, "the screen keeps both");
     let _ = kept;
 }
 
@@ -1222,10 +1078,7 @@ fn opacity_multiplies_down_and_zero_draws_nothing() {
     let alphas: Vec<f32> = els.iter().map(|e| e.alpha()).collect();
     assert_eq!(alphas, vec![0.25, 0.5], "buffer 0.5 x 0.5, rect 0.5");
     s.set_opacity(r, 0.0);
-    assert_eq!(
-        s.render_elements(&mut TestRenderer, &view(100, 100)).len(),
-        1
-    );
+    assert_eq!(s.render_elements(&mut TestRenderer, &view(100, 100)).len(), 1);
 }
 
 #[test]
@@ -1238,19 +1091,10 @@ fn a_canvas_and_a_texture_render_cropped_and_scaled() {
     let els = s.render_elements(&mut TestRenderer, &view(100, 100));
     assert!(matches!(els[0], SceneElement::Canvas(_)));
     assert_eq!(els[0].geometry(Scale::from(1.0)), prect(0, 0, 4, 2));
-    assert_eq!(
-        els[0].src(),
-        Rectangle::new((0.0, 0.0).into(), (8.0, 4.0).into())
-    );
-    s.buffer_set_source_box(
-        b,
-        Some(Rectangle::new((2.0, 1.0).into(), (4.0, 2.0).into())),
-    );
+    assert_eq!(els[0].src(), Rectangle::new((0.0, 0.0).into(), (8.0, 4.0).into()));
+    s.buffer_set_source_box(b, Some(Rectangle::new((2.0, 1.0).into(), (4.0, 2.0).into())));
     let els = s.render_elements(&mut TestRenderer, &view(100, 100));
-    assert_eq!(
-        els[0].src(),
-        Rectangle::new((2.0, 1.0).into(), (4.0, 2.0).into())
-    );
+    assert_eq!(els[0].src(), Rectangle::new((2.0, 1.0).into(), (4.0, 2.0).into()));
     s.buffer_set_texture(b, &TestRenderer, TestTexture((16, 16).into()));
     s.buffer_set_source_box(b, None);
     s.buffer_set_dest_size(b, None);
@@ -1259,10 +1103,7 @@ fn a_canvas_and_a_texture_render_cropped_and_scaled() {
     assert_eq!(els[0].geometry(Scale::from(1.0)), prect(0, 0, 16, 16));
     s.buffer_clear(b);
     assert!(!s.buffer_has_pixels(b));
-    assert!(
-        s.render_elements(&mut TestRenderer, &view(100, 100))
-            .is_empty()
-    );
+    assert!(s.render_elements(&mut TestRenderer, &view(100, 100)).is_empty());
 }
 
 #[test]
@@ -1274,19 +1115,13 @@ fn a_clipped_tree_cuts_its_leaves_to_the_clip_as_it_moves() {
     s.buffer_set_canvas(b, &[0; 100 * 50], 100, 50);
     s.set_clip(t, Some(rect(0, 0, 100, 50)));
     let geometry = |s: &TestScene, v: &View| -> Vec<Rectangle<i32, Physical>> {
-        (s.render_elements(&mut TestRenderer, v).iter())
-            .map(|e| e.geometry(v.scale))
-            .collect()
+        (s.render_elements(&mut TestRenderer, v).iter()).map(|e| e.geometry(v.scale)).collect()
     };
     let v = view(300, 100);
     assert_eq!(geometry(&s, &v), vec![prect(0, 0, 100, 50)]);
     s.set_position(t, 60, 0);
     s.set_clip(t, Some(rect(-60, 0, 100, 50)));
-    assert_eq!(
-        geometry(&s, &v),
-        vec![prect(60, 0, 40, 50)],
-        "cut at x = 100"
-    );
+    assert_eq!(geometry(&s, &v), vec![prect(60, 0, 40, 50)], "cut at x = 100");
     let els = s.render_elements(&mut TestRenderer, &v);
     assert_eq!(
         els[0].src(),
@@ -1319,21 +1154,9 @@ fn nested_clips_intersect_and_cut_hits() {
     let els = s.render_elements(&mut TestRenderer, &view(200, 200));
     assert_eq!(els[0].geometry(Scale::from(1.0)), prect(20, 0, 30, 10));
     assert_eq!(s.node_at(root, pt(30.0, 5.0)).unwrap().node, r.node());
-    assert_eq!(
-        s.node_at(root, pt(60.0, 5.0)).unwrap().node,
-        below.node(),
-        "past the outer clip"
-    );
-    assert_eq!(
-        s.node_at(root, pt(30.0, 20.0)).unwrap().node,
-        below.node(),
-        "past the inner clip"
-    );
-    assert_eq!(
-        s.node_at(inner, pt(60.0, 5.0)),
-        None,
-        "an ancestor's clip applies from a subtree"
-    );
+    assert_eq!(s.node_at(root, pt(60.0, 5.0)).unwrap().node, below.node(), "past the outer clip");
+    assert_eq!(s.node_at(root, pt(30.0, 20.0)).unwrap().node, below.node(), "past the inner clip");
+    assert_eq!(s.node_at(inner, pt(60.0, 5.0)), None, "an ancestor's clip applies from a subtree");
 }
 
 #[test]
@@ -1371,27 +1194,16 @@ fn a_tree_kept_on_an_output_draws_hits_and_asks_only_inside_it_as_either_moves()
         "past the output the pointer reaches what lies below"
     );
     s.set_position(t, 900, 10);
-    assert_eq!(
-        drawn(&s),
-        vec![prect(900, 10, 100, 100)],
-        "the cut stays at the output's edge"
-    );
+    assert_eq!(drawn(&s), vec![prect(900, 10, 100, 100)], "the cut stays at the output's edge");
     s.set_position(t, 1100, 10);
     assert!(drawn(&s).is_empty(), "wholly outside draws nothing");
     assert_eq!(s.extents(t), None);
     assert!(s.outputs_of(t).is_empty());
     s.set_position(t, 950, 10);
-    let wide = Mode {
-        size: (1200, 800).into(),
-        refresh: 60_000,
-    };
+    let wide = Mode { size: (1200, 800).into(), refresh: 60_000 };
     left.change_current_state(Some(wide), None, None, None);
     right.change_current_state(None, None, None, Some((1200, 0).into()));
-    assert_eq!(
-        drawn(&s),
-        vec![prect(950, 10, 100, 100)],
-        "the cut follows the output's new size"
-    );
+    assert_eq!(drawn(&s), vec![prect(950, 10, 100, 100)], "the cut follows the output's new size");
     left.change_current_state(None, None, None, Some((-200, 0).into()));
     assert_eq!(drawn(&s), vec![prect(950, 10, 50, 100)], "and its move");
     right.change_current_state(None, None, None, Some((1000, 0).into()));
@@ -1551,31 +1363,14 @@ fn stack() -> Stack {
     s.set_in_backdrop(menus, false);
     let popup = s.rect_create(menus, (10, 10), RED);
     s.set_position(popup, 85, 85);
-    let ids = [
-        wall,
-        lower_frame,
-        lower_client,
-        upper_frame,
-        upper_client,
-        popup,
-    ]
-    .map(|r| rect_id(&s, r));
-    Stack {
-        s,
-        lower,
-        upper,
-        ids,
-    }
+    let ids =
+        [wall, lower_frame, lower_client, upper_frame, upper_client, popup].map(|r| rect_id(&s, r));
+    Stack { s, lower, upper, ids }
 }
 
 #[test]
 fn what_lies_below_a_subtree_keeps_the_chrome_and_leaves_out_the_glass() {
-    let Stack {
-        s,
-        lower,
-        upper,
-        ids,
-    } = stack();
+    let Stack { s, lower, upper, ids } = stack();
     let [wall, lower_frame, lower_client, ..] = ids;
     let below = |node| -> Vec<Id> {
         s.elements_below(&mut TestRenderer, node, &view(100, 100))
@@ -1588,25 +1383,13 @@ fn what_lies_below_a_subtree_keeps_the_chrome_and_leaves_out_the_glass() {
         vec![lower_client, lower_frame, wall.clone()],
         "the lower window with its frame and without its glass; nothing of the upper or above"
     );
-    assert_eq!(
-        below(lower),
-        vec![wall],
-        "only the wallpaper under the lower"
-    );
+    assert_eq!(below(lower), vec![wall], "only the wallpaper under the lower");
 }
 
 #[test]
 fn chrome_below_a_subtree_is_found_where_it_meets_an_area() {
-    let Stack {
-        mut s,
-        lower,
-        upper,
-        ..
-    } = stack();
-    assert!(
-        s.left_out_below(upper, rect(45, 20, 10, 10)),
-        "the lower frame runs to x 50"
-    );
+    let Stack { mut s, lower, upper, .. } = stack();
+    assert!(s.left_out_below(upper, rect(45, 20, 10, 10)), "the lower frame runs to x 50");
     assert!(
         !s.left_out_below(upper, rect(60, 20, 10, 10)),
         "past the lower frame only the wallpaper"
@@ -1616,10 +1399,7 @@ fn chrome_below_a_subtree_is_found_where_it_meets_an_area() {
         "nothing is left out under the lowest window"
     );
     s.set_enabled(lower, false);
-    assert!(
-        !s.left_out_below(upper, rect(45, 20, 10, 10)),
-        "a hidden window is not there"
-    );
+    assert!(!s.left_out_below(upper, rect(45, 20, 10, 10)), "a hidden window is not there");
 }
 
 struct Pond(Id);
@@ -1736,10 +1516,7 @@ fn left_out_glass_counts_below_only_where_it_draws() {
     s.custom_create(lower, Box::new(Band(Id::new())));
     let upper = s.tree_create(root);
     s.rect_create(upper, (50, 50), RED);
-    assert!(
-        s.left_out_below(upper, rect(0, 15, 50, 2)),
-        "rows 15-16 cross the band at 10-19"
-    );
+    assert!(s.left_out_below(upper, rect(0, 15, 50, 2)), "rows 15-16 cross the band at 10-19");
     assert!(
         !s.left_out_below(upper, rect(0, 25, 50, 10)),
         "rows 25-34 lie in the node's size but under the band"
@@ -1750,10 +1527,7 @@ struct Tracker(OutputDamageTracker, View);
 
 impl Tracker {
     fn new(w: i32, h: i32, scale: f64) -> Self {
-        let size = Size::<i32, Logical>::from((w, h))
-            .to_f64()
-            .to_physical(scale)
-            .to_i32_round();
+        let size = Size::<i32, Logical>::from((w, h)).to_f64().to_physical(scale).to_i32_round();
         Tracker(
             OutputDamageTracker::new(size, scale, Transform::Normal),
             View::new(rect(0, 0, w, h), scale),
@@ -1772,10 +1546,7 @@ fn area(damage: &[Rectangle<i32, Physical>]) -> i64 {
     let mut total = 0;
     for d in damage {
         let parts = Rectangle::subtract_rects_many([*d], seen.iter().copied());
-        total += parts
-            .iter()
-            .map(|r| r.size.w as i64 * r.size.h as i64)
-            .sum::<i64>();
+        total += parts.iter().map(|r| r.size.w as i64 * r.size.h as i64).sum::<i64>();
         seen.push(*d);
     }
     total
@@ -1796,10 +1567,7 @@ fn an_unchanged_scene_has_no_damage() {
     let r = s.rect_create(root, (10, 10), RED);
     s.set_position(r, 5, 5);
     let mut t = Tracker::new(100, 100, 1.0);
-    assert!(
-        covers_exactly(&t.frame(&s), &[prect(0, 0, 100, 100)]),
-        "the first frame is whole"
-    );
+    assert!(covers_exactly(&t.frame(&s), &[prect(0, 0, 100, 100)]), "the first frame is whole");
     assert!(t.frame(&s).is_empty());
     assert!(t.frame(&s).is_empty());
 }
@@ -1815,10 +1583,7 @@ fn moving_a_node_damages_its_old_and_new_place() {
     t.frame(&s);
     s.set_position(tree, 40, 0);
     let d = t.frame(&s);
-    assert!(
-        covers_exactly(&d, &[prect(5, 5, 10, 10), prect(45, 5, 10, 10)]),
-        "{d:?}"
-    );
+    assert!(covers_exactly(&d, &[prect(5, 5, 10, 10), prect(45, 5, 10, 10)]), "{d:?}");
 }
 
 #[test]
@@ -1830,10 +1595,7 @@ fn moving_damages_in_physical_pixels() {
     t.frame(&s);
     s.set_position(r, 50, 0);
     let d = t.frame(&s);
-    assert!(
-        covers_exactly(&d, &[prect(0, 0, 20, 20), prect(100, 0, 20, 20)]),
-        "{d:?}"
-    );
+    assert!(covers_exactly(&d, &[prect(0, 0, 20, 20), prect(100, 0, 20, 20)]), "{d:?}");
 }
 
 #[test]
@@ -1864,11 +1626,7 @@ fn a_new_canvas_damages_the_buffer() {
     let id = s.render_elements(&mut TestRenderer, &t.1)[0].id().clone();
     t.frame(&s);
     s.buffer_set_canvas(b, &[1; 20 * 10], 20, 10);
-    assert_eq!(
-        s.render_elements(&mut TestRenderer, &t.1)[0].id(),
-        &id,
-        "same size keeps the Id"
-    );
+    assert_eq!(s.render_elements(&mut TestRenderer, &t.1)[0].id(), &id, "same size keeps the Id");
     assert!(covers_exactly(&t.frame(&s), &[prect(10, 10, 20, 10)]));
     assert!(t.frame(&s).is_empty());
     s.buffer_set_canvas(b, &[1; 30 * 10], 30, 10);
@@ -1889,9 +1647,7 @@ fn a_canvas_prepared_on_another_thread_shows_its_pixels_and_damages_whole() {
     t.frame(&s);
     let pixels: Vec<u32> = (0..30 * 10).map(|i| 0xff00_0000 | i).collect();
     let shown = pixels.clone();
-    let prepared = std::thread::spawn(move || crate::Prepared::new(&shown, 30, 10))
-        .join()
-        .unwrap();
+    let prepared = std::thread::spawn(move || crate::Prepared::new(&shown, 30, 10)).join().unwrap();
     assert_eq!(prepared.size(), (30, 10));
     s.buffer_set_prepared(b, prepared);
     assert!(covers_exactly(&t.frame(&s), &[prect(10, 10, 30, 10)]));
@@ -1989,10 +1745,7 @@ fn a_patch_changes_only_its_box_of_the_shown_canvas() {
     assert_eq!(patched(&mut s, &patch), one);
     assert!(covers_exactly(&t.frame(&s), &[prect(28, 19, 1, 1)]));
     whole[9 * 20 + 18] = 7777;
-    assert!(
-        s.buffer_set_canvas(b, &whole, 20, 10).is_empty(),
-        "every other pixel stayed"
-    );
+    assert!(s.buffer_set_canvas(b, &whole, 20, 10).is_empty(), "every other pixel stayed");
 }
 
 #[test]
@@ -2021,10 +1774,7 @@ fn a_canvas_set_within_two_boxes_damages_each_apart() {
         ],
         "the pixel between the boxes is not compared"
     );
-    assert!(covers_exactly(
-        &t.frame(&s),
-        &[prect(11, 11, 1, 1), prect(28, 18, 1, 1)]
-    ));
+    assert!(covers_exactly(&t.frame(&s), &[prect(11, 11, 1, 1), prect(28, 18, 1, 1)]));
 }
 
 #[test]
@@ -2045,10 +1795,7 @@ fn a_new_texture_damages_whole_or_where_told() {
     );
     assert!(covers_exactly(&t.frame(&s), &[prect(10, 20, 5, 5)]));
     s.buffer_set_texture_with_damage(b, &TestRenderer, TestTexture((50, 50).into()), &[]);
-    assert!(
-        t.frame(&s).is_empty(),
-        "a swap with no damage draws nothing"
-    );
+    assert!(t.frame(&s).is_empty(), "a swap with no damage draws nothing");
 }
 
 #[test]
@@ -2060,22 +1807,13 @@ fn opacity_colour_and_size_changes_damage_the_node() {
     let mut t = Tracker::new(100, 100, 1.0);
     t.frame(&s);
     s.set_opacity(r, 0.5);
-    assert!(
-        covers_exactly(&t.frame(&s), &[prect(50, 50, 10, 10)]),
-        "opacity"
-    );
+    assert!(covers_exactly(&t.frame(&s), &[prect(50, 50, 10, 10)]), "opacity");
     s.rect_set_color(r, [0.0, 0.0, 0.5, 0.5]);
-    assert!(
-        covers_exactly(&t.frame(&s), &[prect(50, 50, 10, 10)]),
-        "colour"
-    );
+    assert!(covers_exactly(&t.frame(&s), &[prect(50, 50, 10, 10)]), "colour");
     s.rect_set_color(r, [0.0, 0.0, 0.5, 0.5]);
     assert!(t.frame(&s).is_empty(), "the same colour again");
     s.rect_set_size(r, (20, 10));
-    assert!(
-        covers_exactly(&t.frame(&s), &[prect(50, 50, 20, 10)]),
-        "size"
-    );
+    assert!(covers_exactly(&t.frame(&s), &[prect(50, 50, 20, 10)]), "size");
     assert_eq!(s.rect_size(r), Some((20, 10).into()));
     assert_eq!(s.rect_color(r), Some([0.0, 0.0, 0.5, 0.5]));
 }
@@ -2088,20 +1826,11 @@ fn source_box_and_dest_size_changes_damage_the_buffer() {
     s.buffer_set_canvas(b, &[0; 40 * 40], 40, 40);
     let mut t = Tracker::new(100, 100, 1.0);
     t.frame(&s);
-    s.buffer_set_source_box(
-        b,
-        Some(Rectangle::new((0.0, 0.0).into(), (20.0, 20.0).into())),
-    );
+    s.buffer_set_source_box(b, Some(Rectangle::new((0.0, 0.0).into(), (20.0, 20.0).into())));
     s.buffer_set_dest_size(b, Some((40, 40).into()));
-    assert!(
-        covers_exactly(&t.frame(&s), &[prect(0, 0, 40, 40)]),
-        "same place, new crop"
-    );
+    assert!(covers_exactly(&t.frame(&s), &[prect(0, 0, 40, 40)]), "same place, new crop");
     s.buffer_set_dest_size(b, Some((10, 10).into()));
-    assert!(
-        covers_exactly(&t.frame(&s), &[prect(0, 0, 40, 40)]),
-        "shrunk from 40x40"
-    );
+    assert!(covers_exactly(&t.frame(&s), &[prect(0, 0, 40, 40)]), "shrunk from 40x40");
 }
 
 #[test]
@@ -2139,10 +1868,7 @@ fn a_node_appearing_raised_or_hidden_damages_its_own_place_alone() {
         }
         s.set_enabled(menu, show);
         let d = t.frame(&s);
-        assert!(
-            covers_exactly(&d, &[prect(70, 10, 10, 20)]),
-            "{show}: {d:?}"
-        );
+        assert!(covers_exactly(&d, &[prect(70, 10, 10, 20)]), "{show}: {d:?}");
     }
 }
 
@@ -2181,10 +1907,7 @@ fn an_opaque_node_hides_damage_beneath_it() {
     let mut t = Tracker::new(100, 100, 1.0);
     t.frame(&s);
     s.rect_set_color(under, [0.0, 0.5, 0.0, 0.5]);
-    assert!(
-        t.frame(&s).is_empty(),
-        "an opaque rect above covers the change"
-    );
+    assert!(t.frame(&s).is_empty(), "an opaque rect above covers the change");
 }
 
 #[test]
@@ -2207,19 +1930,13 @@ fn a_shared_buffer_draws_the_same_canvas_under_its_own_id_and_a_set_replaces_the
 
     s.buffer_set_canvas(from, &[0xffff_ffff; 4 * 2], 4, 2);
     let changed = commits(&s);
-    assert_ne!(
-        changed[0].1, before[0].1,
-        "the share shows the change in place"
-    );
+    assert_ne!(changed[0].1, before[0].1, "the share shows the change in place");
     assert_ne!(changed[1].1, before[1].1);
 
     s.buffer_set_canvas(b, &[0xff00_ff00; 4 * 2], 4, 2);
     let after = commits(&s);
     assert_eq!(after[1], changed[1], "the source keeps its pixels");
-    assert_ne!(
-        after[0].0, changed[0].0,
-        "the replaced share has the canvas's own Id"
-    );
+    assert_ne!(after[0].0, changed[0].0, "the replaced share has the canvas's own Id");
 }
 
 #[test]
@@ -2248,11 +1965,7 @@ fn at_a_fractional_scale_each_device_pixel_hits_the_leaf_drawn_there_at_a_point_
             let h = s.node_at(root, p).unwrap();
             assert_eq!(Some(h.node), drawn, "device pixel {k} + {f}");
             let r = s.extents(h.node).unwrap();
-            assert!(
-                r.to_f64().contains(h.at),
-                "{:?} is inside the leaf's {r:?}",
-                h.at
-            );
+            assert!(r.to_f64().contains(h.at), "{:?} is inside the leaf's {r:?}", h.at);
         }
     }
     assert!([left, right].iter().all(|r| leaves.contains(&r.node())));
@@ -2263,18 +1976,12 @@ fn an_opaque_region_covers_a_surface_only_whole() {
     use crate::grid::covers;
     let r = |x, y, w, h| Rectangle::<i32, Logical>::new((x, y).into(), (w, h).into());
     let size = (100, 50).into();
-    assert!(
-        covers(Some(&[r(0, 0, 100, 50)]), size),
-        "one rect over the surface covers it"
-    );
+    assert!(covers(Some(&[r(0, 0, 100, 50)]), size), "one rect over the surface covers it");
     assert!(
         covers(Some(&[r(0, 0, 100, 20), r(0, 20, 100, 30)]), size),
         "two rects tiling the surface cover it"
     );
-    assert!(
-        !covers(Some(&[r(0, 0, 100, 49)]), size),
-        "a row left out is not covered"
-    );
+    assert!(!covers(Some(&[r(0, 0, 100, 49)]), size), "a row left out is not covered");
     assert!(!covers(None, size), "no opaque region covers nothing");
 }
 
@@ -2283,42 +1990,24 @@ fn only_the_screen_render_offers_a_fully_opaque_surface_to_the_planes() {
     use crate::render::{Mode, surface_kind};
     let anchor = TestScene::new().root().node();
     let passed = Cell::new(false);
-    let below = Mode::Below {
-        anchor,
-        passed: &passed,
-    };
+    let below = Mode::Below { anchor, passed: &passed };
     let mut on = view(100, 100);
     on.scanout = true;
     let off = view(100, 100);
     assert!(Mode::Screen.offers_planes(&on));
-    assert!(
-        !Mode::Screen.offers_planes(&off),
-        "a view that does not ask"
-    );
+    assert!(!Mode::Screen.offers_planes(&off), "a view that does not ask");
     for mode in [Mode::Picture, Mode::Backdrop, below] {
-        assert!(
-            !mode.offers_planes(&on),
-            "pictures and backdrops never offer"
-        );
+        assert!(!mode.offers_planes(&on), "pictures and backdrops never offer");
     }
     assert_eq!(surface_kind(true, 1.0), Kind::ScanoutCandidate);
-    assert_eq!(
-        surface_kind(true, 0.5),
-        Kind::Unspecified,
-        "a faded surface"
-    );
+    assert_eq!(surface_kind(true, 0.5), Kind::Unspecified, "a faded surface");
     assert_eq!(surface_kind(false, 1.0), Kind::Unspecified);
 }
 
 #[test]
 fn only_rgb_buffers_go_to_a_plane() {
     use crate::plane_format;
-    for rgb in [
-        Fourcc::Xrgb8888,
-        Fourcc::Argb8888,
-        Fourcc::Xrgb2101010,
-        Fourcc::Abgr16161616f,
-    ] {
+    for rgb in [Fourcc::Xrgb8888, Fourcc::Argb8888, Fourcc::Xrgb2101010, Fourcc::Abgr16161616f] {
         assert!(plane_format(rgb), "{rgb:?} scans as drawn");
     }
     for yuv in [Fourcc::Nv12, Fourcc::Yuv420, Fourcc::P010, Fourcc::Yuyv] {

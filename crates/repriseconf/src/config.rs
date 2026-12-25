@@ -314,9 +314,7 @@ impl Config {
     }
 
     pub fn adaptive_sync_for_output_name(&self, name: &str) -> VrrPolicy {
-        self.output(name)
-            .and_then(|o| o.adaptive_sync)
-            .unwrap_or(self.adaptive_sync)
+        self.output(name).and_then(|o| o.adaptive_sync).unwrap_or(self.adaptive_sync)
     }
 
     pub fn icc_profile_for_output_name(&self, name: &str) -> Option<&std::path::Path> {
@@ -328,10 +326,7 @@ impl Config {
     }
 
     pub fn primary_output_name(&self) -> Option<&str> {
-        self.outputs
-            .iter()
-            .find(|o| o.primary)
-            .map(|o| o.name.as_str())
+        self.outputs.iter().find(|o| o.primary).map(|o| o.name.as_str())
     }
 
     pub fn transform_for_output_name(&self, name: &str) -> Transform {
@@ -341,10 +336,6 @@ impl Config {
 
 impl Config {
     pub fn idle_for(&self, on_battery: bool) -> IdleConfig {
-        if on_battery {
-            self.idle_battery.apply(&self.idle)
-        } else {
-            self.idle.clone()
-        }
+        if on_battery { self.idle_battery.apply(&self.idle) } else { self.idle.clone() }
     }
 }

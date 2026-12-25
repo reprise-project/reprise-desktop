@@ -90,10 +90,7 @@ pub fn step(items: &[TaskbarHit], at: TaskbarHit, key: BarKey) -> TaskbarHit {
         }
         BarKey::PrevGroup => {
             let g = group(at);
-            let Some(prev) = (1..n)
-                .map(|k| items[(i + n - k) % n])
-                .find(|&h| group(h) != g)
-            else {
+            let Some(prev) = (1..n).map(|k| items[(i + n - k) % n]).find(|&h| group(h) != g) else {
                 return at;
             };
             let pg = group(prev);
@@ -117,12 +114,7 @@ pub fn fit(items: &[TaskbarHit], at: TaskbarHit) -> Option<TaskbarHit> {
         return Some(h);
     }
     let g = group(at);
-    items
-        .iter()
-        .rev()
-        .find(|&&h| group(h) < g)
-        .or(items.first())
-        .copied()
+    items.iter().rev().find(|&&h| group(h) < g).or(items.first()).copied()
 }
 
 /// Where Super+B lands: the ^ cell, else the first tray cell, else the clock or what follows it.
@@ -200,10 +192,7 @@ mod tests {
             true,
             c,
             40,
-            Bands {
-                tasks_first,
-                first_width: None,
-            },
+            Bands { tasks_first, first_width: None },
         )
     }
 
@@ -277,11 +266,7 @@ mod tests {
         assert_eq!(fit(&v, Task(1)), Some(Task(1)));
         assert_eq!(fit(&v, Task(5)), Some(Task(1)), "the last task left");
         assert_eq!(fit(&v, More), Some(Quick(1)), "no » on a bottom bar");
-        let no_tasks: Vec<_> = v
-            .iter()
-            .copied()
-            .filter(|h| !matches!(h, Task(_)))
-            .collect();
+        let no_tasks: Vec<_> = v.iter().copied().filter(|h| !matches!(h, Task(_))).collect();
         assert_eq!(fit(&no_tasks, Task(0)), Some(Quick(1)));
         assert_eq!(fit(&[], Start), None);
     }
@@ -298,11 +283,7 @@ mod tests {
             Some(ShowDesktop),
             "past a clock turned off"
         );
-        assert_eq!(
-            tray_entry(&[Start, Task(0)]),
-            None,
-            "nothing at the bar's end"
-        );
+        assert_eq!(tray_entry(&[Start, Task(0)]), None, "nothing at the bar's end");
     }
 
     #[test]
@@ -319,11 +300,7 @@ mod tests {
         assert_eq!(hop(&[Start, Clock], Some(Clock), false), Clock);
         assert_eq!(hop(&[Start, Clock], None, true), Start);
         let more = [Start, Task(0), More, Clock];
-        assert_eq!(
-            hop(&more, Some(Task(0)), false),
-            More,
-            "the » after the row"
-        );
+        assert_eq!(hop(&more, Some(Task(0)), false), More, "the » after the row");
         assert_eq!(hop(&more, Some(More), false), Task(0));
     }
 

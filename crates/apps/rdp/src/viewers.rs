@@ -70,21 +70,15 @@ impl Viewers {
             return Err(Refused::Full);
         }
         let ip = place(peer.ip());
-        let logging_in = (self.live.values())
-            .filter(|e| !e.logged_in && place(e.peer.ip()) == ip)
-            .count();
+        let logging_in =
+            (self.live.values()).filter(|e| !e.logged_in && place(e.peer.ip()) == ip).count();
         if logging_in >= LOGGING_IN_PER_IP {
             return Err(Refused::LoggingIn(ip));
         }
         let id = ViewerId(self.next);
         self.next += 1;
         let (kick, kicked) = oneshot::channel();
-        let entry = Entry {
-            peer,
-            logged_in: false,
-            shown: false,
-            kick: Some(kick),
-        };
+        let entry = Entry { peer, logged_in: false, shown: false, kick: Some(kick) };
         self.live.insert(id, entry);
         Ok((id, kicked))
     }
@@ -110,10 +104,7 @@ impl Viewers {
 
     /// Ends the viewer whose peer reads as `address`; whether there was one.
     pub fn kick(&mut self, address: &str, why: Kick) -> bool {
-        let found = self
-            .live
-            .values_mut()
-            .find(|e| e.peer.to_string() == address);
+        let found = self.live.values_mut().find(|e| e.peer.to_string() == address);
         found.map(|e| e.end(why)).is_some()
     }
 
@@ -185,10 +176,7 @@ mod tests {
         );
         assert_eq!(v.len(), 2);
         v.leave(first);
-        assert!(
-            v.join(peer("10.0.0.3:3"), 2).is_ok(),
-            "a freed place is taken"
-        );
+        assert!(v.join(peer("10.0.0.3:3"), 2).is_ok(), "a freed place is taken");
     }
 
     #[test]
@@ -201,10 +189,7 @@ mod tests {
             panic!("a third from 10.0.0.1 is refused");
         };
         assert_eq!(place.to_string(), "10.0.0.1");
-        assert!(
-            v.join(peer("10.0.0.2:1"), 16).is_ok(),
-            "another address is let in"
-        );
+        assert!(v.join(peer("10.0.0.2:1"), 16).is_ok(), "another address is let in");
     }
 
     #[test]
@@ -216,10 +201,7 @@ mod tests {
             panic!("a third address in the /64 is the same place");
         };
         assert_eq!(place.to_string(), "2001:db8:0:1::/64");
-        assert!(
-            v.join(peer("[2001:db8:0:2::a]:1"), 16).is_ok(),
-            "the next /64 is let in"
-        );
+        assert!(v.join(peer("[2001:db8:0:2::a]:1"), 16).is_ok(), "the next /64 is let in");
     }
 
     #[test]
@@ -228,10 +210,7 @@ mod tests {
         let (first, _) = v.join(peer("10.0.0.1:1"), 16).unwrap();
         v.join(peer("10.0.0.1:2"), 16).unwrap();
         v.logged_in(first);
-        assert!(
-            v.join(peer("10.0.0.1:3"), 16).is_ok(),
-            "one of the two has logged in"
-        );
+        assert!(v.join(peer("10.0.0.1:3"), 16).is_ok(), "one of the two has logged in");
     }
 
     #[test]
@@ -242,10 +221,7 @@ mod tests {
         assert!(v.kick("10.0.0.5:5001", Kick::Asked));
         assert_eq!(plain.try_recv(), Ok(Kick::Asked));
         assert_eq!(mapped.try_recv(), Err(TryRecvError::Empty));
-        assert!(
-            !v.kick("10.0.0.5:5002", Kick::Asked),
-            "no viewer at that port"
-        );
+        assert!(!v.kick("10.0.0.5:5002", Kick::Asked), "no viewer at that port");
     }
 
     #[test]

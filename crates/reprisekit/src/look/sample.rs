@@ -47,11 +47,7 @@ pub fn draw_window(
             let b = m.frame_width;
             let caption = Rect::new(f.x + b, f.y + b, f.width - 2 * b, m.caption_height);
             let [min, max, close] = caption_buttons(m, caption, 2 * s);
-            let buttons = [
-                (min, Glyph::Minimize),
-                (max, Glyph::Maximize),
-                (close, Glyph::Close),
-            ];
+            let buttons = [(min, Glyph::Minimize), (max, Glyph::Maximize), (close, Glyph::Close)];
             draw_caption(c, text, cs, caption, title, active, &buttons, px, s);
             let top = caption.bottom();
             Rect::new(caption.x, top, caption.width, f.bottom() - b - top)
@@ -62,11 +58,8 @@ pub fn draw_window(
         let bar = Rect::new(inner.x, y, inner.width, u(19));
         c.fill_rect(bar, cs.menu);
         let row = |x: i32| Rect::new(x, bar.y + u(2), u(80), u(13));
-        let (normal, disabled, selected) = (
-            tr!("sample-normal"),
-            tr!("sample-disabled"),
-            tr!("sample-selected"),
-        );
+        let (normal, disabled, selected) =
+            (tr!("sample-normal"), tr!("sample-disabled"), tr!("sample-selected"));
         let mut x = f.x + u(10);
         text.draw(c, row(x), &normal, false, cs.menu_text, Align::Left, px);
         x += text.measure(&normal, false, px) + u(12);
@@ -157,17 +150,7 @@ pub fn draw_message_box(
             let caption = Rect::new(f.x + b, f.y + b, f.width - 2 * b, m.caption_height);
             let close = caption_buttons(m, caption, 2 * s)[2];
             let buttons = [(close, Glyph::Close)];
-            draw_caption(
-                c,
-                text,
-                cs,
-                caption,
-                &message_title(),
-                true,
-                &buttons,
-                px,
-                s,
-            );
+            draw_caption(c, text, cs, caption, &message_title(), true, &buttons, px, s);
             let top = caption.bottom();
             Rect::new(caption.x, top, caption.width, f.bottom() - b - top)
         }
@@ -175,28 +158,11 @@ pub fn draw_message_box(
     let banded = dialog_banded(p);
     let (body, ok) = message_parts(text, theme.text, px, s, f.x, client.y, banded);
     draw_dialog_band(c, p, client, ok.y - theme.text.len(BAND_OVER_OK) * s);
-    let body = Rect {
-        x: body.x.max(client.x + TEXT_GAP * s),
-        ..body
-    };
+    let body = Rect { x: body.x.max(client.x + TEXT_GAP * s), ..body };
     let wider = f.width - theme.text.len(MESSAGE_W) * s;
-    let ok = Rect {
-        x: ok.x + wider / 2,
-        ..ok
-    };
+    let ok = Rect { x: ok.x + wider / 2, ..ok };
     text.draw(c, body, &message(), false, cs.button_text, Align::Left, px);
-    draw_button(
-        c,
-        text,
-        p,
-        ok,
-        &tr!("ok"),
-        false,
-        Interaction::Idle,
-        true,
-        false,
-        px,
-    );
+    draw_button(c, text, p, ok, &tr!("ok"), false, Interaction::Idle, true, false, px);
 }
 
 /// The text row and OK, device px, in a box whose left edge is `x` and whose caption ends at `top`;
@@ -211,9 +177,7 @@ fn message_parts(
     banded: bool,
 ) -> (Rect, Rect) {
     let u = |v: i32| u.len(v) * s;
-    let line = text
-        .line(Rect::new(0, 0, 0, 0), false, px)
-        .map_or(0, |(_, h)| h);
+    let line = text.line(Rect::new(0, 0, 0, 0), false, px).map_or(0, |(_, h)| h);
     let body = Rect::new(x + u(6), top + u(3), u(201), line.max(u(13)));
     let ink = text.ink_box(body, &message(), false, px, 1);
     let ok_y = (top + u(12)).max(ink.bottom());
@@ -231,10 +195,7 @@ fn message_growth(theme: &Theme, text: &TextRenderer) -> i32 {
     let (m, s, u) = (&theme.metrics, theme.scale.max(1), theme.text);
     let banded = dialog_banded(&theme.paint());
     let caption = m.dialog_frame_width + m.caption_height - u.len(21) * s;
-    let ok = message_parts(text, u, theme.fonts.size_px, s, 0, 0, banded)
-        .1
-        .y
-        - u.len(12) * s;
+    let ok = message_parts(text, u, theme.fonts.size_px, s, 0, 0, banded).1.y - u.len(12) * s;
     caption + ok
 }
 
@@ -269,10 +230,7 @@ pub fn draw_appearance(
         Rect::new(r.x, r.y, r.width + dw, r.height + dh)
     };
     let message = grown(Rect::new(28, 110, MESSAGE_W, 63), 0, 0);
-    let message = Rect {
-        width: message.width.max(message_w),
-        ..message
-    };
+    let message = Rect { width: message.width.max(message_w), ..message };
     let narrowest = least.0.min(message.right() + u.len(8));
     let (w, h) = (size.0.max(narrowest), size.1.max(least.1));
     let (dw, dh) = (w - least.0, h - least.1);
@@ -309,10 +267,7 @@ pub fn draw_appearance(
         true,
         frames,
     );
-    let message = Rect {
-        y: (message.y + dh).min(h - u.len(6) - message_h),
-        ..message
-    };
+    let message = Rect { y: (message.y + dh).min(h - u.len(6) - message_h), ..message };
     draw_message_box(&mut c, theme, text, message, frames);
     c
 }
@@ -390,10 +345,7 @@ mod tests {
         assert_eq!(c.get(328, 80), cs.button_text.argb());
         assert_eq!(c.get(328, 106), cs.button_face.argb());
         assert_eq!(c.get(31, 116), cs.active_title.argb());
-        let below = message_parts(&text, theme.text, theme.fonts.size_px, 1, 0, 0, false)
-            .1
-            .y
-            - 12;
+        let below = message_parts(&text, theme.text, theme.fonts.size_px, 1, 0, 0, false).1.y - 12;
         assert_eq!(below, 5, "Tahoma's g reaches 17 px under the caption");
         assert_eq!(c.get(95, 143 + below), cs.button_hilight.argb());
         assert_eq!(c.get(166, 166 + below), cs.button_dk_shadow.argb());
@@ -448,19 +400,12 @@ mod tests {
             let first = (60..c.width as i32)
                 .find(|&x| lit(x))
                 .unwrap_or_else(|| panic!("{name}: no highlight on the menu bar"));
-            let last = (first..c.width as i32)
-                .take_while(|&x| lit(x))
-                .last()
-                .unwrap();
+            let last = (first..c.width as i32).take_while(|&x| lit(x)).last().unwrap();
             assert!(first > 100, "{name}: only Selected is lit, from x {first}");
             assert!(last - first > 40, "{name}: the highlight spans the word");
             if name == "onyx high contrast" {
                 let mid = c.get((first + last) / 2, bar + 1);
-                assert_eq!(
-                    mid,
-                    cs.hilight.argb(),
-                    "{name}: the highlight is the scheme's"
-                );
+                assert_eq!(mid, cs.hilight.argb(), "{name}: the highlight is the scheme's");
             }
             let inked = (first..=last).any(|x| (bar..bar + 19).any(|y| c.get(x, y) == ink.argb()));
             assert!(inked, "{name}: Selected is inked in {ink:?}");
@@ -532,9 +477,8 @@ mod tests {
                 "@{s}: the inactive caption shows whole"
             );
             let ok_right = (u.len(28) + u.len(67) + u.len(72) - 1) * s - 1;
-            let ok_bottom = (0..h as i32)
-                .rev()
-                .find(|&y| c.get(ok_right, y) == cs.button_dk_shadow.argb());
+            let ok_bottom =
+                (0..h as i32).rev().find(|&y| c.get(ok_right, y) == cs.button_dk_shadow.argb());
             assert!(
                 ok_bottom.is_some_and(|y| y < h as i32 - 6 * s),
                 "@{s}: OK ends inside the sample, at {ok_bottom:?} of {h}"
@@ -550,10 +494,9 @@ mod tests {
         let theme = theme_for(Interface::Blue);
         let text = TextRenderer::load(&FontConfig::default());
         let p = theme.paint();
-        for (themes, sb) in [
-            (true, Rect::new(230, 82, 17, 56)),
-            (false, Rect::new(320, 82, 17, 64)),
-        ] {
+        for (themes, sb) in
+            [(true, Rect::new(230, 82, 17, 56)), (false, Rect::new(320, 82, 17, 64))]
+        {
             let c = draw_sample(themes, &theme, 1, &text, None);
             let (w, h) = c.device_size();
             let mut want = Canvas::new(w, h);
@@ -569,16 +512,8 @@ mod tests {
                 crate::look::styled::fixture::blue_pixel(part, crate::style::State::Normal, x, y)
             };
             use crate::style::Part::{ScrollThumbV, ScrollTrackV};
-            assert_eq!(
-                c.get(mid, sb.y + 33),
-                art(ScrollThumbV, 8, 21),
-                "the thumb's base line"
-            );
-            assert_eq!(
-                c.get(mid, sb.y + 34),
-                art(ScrollTrackV, 8, 0),
-                "the track's middle"
-            );
+            assert_eq!(c.get(mid, sb.y + 33), art(ScrollThumbV, 8, 21), "the thumb's base line");
+            assert_eq!(c.get(mid, sb.y + 34), art(ScrollTrackV, 8, 0), "the track's middle");
             let edge = art(ScrollTrackV, 0, 0);
             assert!(
                 (sb.y..sb.bottom()).all(|y| c.get(sb.x, y) == edge),
@@ -594,17 +529,7 @@ mod tests {
         let cs = &theme.colors;
         let mut c = Canvas::new(240, 60);
         let frame = Rect::new(0, 0, 231, 60);
-        draw_window(
-            &mut c,
-            &theme,
-            &text,
-            frame,
-            &"W".repeat(40),
-            true,
-            false,
-            false,
-            None,
-        );
+        draw_window(&mut c, &theme, &text, frame, &"W".repeat(40), true, false, false, None);
         let caption = Rect::new(4, 4, 223, 18);
         let buttons = caption_buttons(&theme.metrics, caption, 2);
         let ramp_end = caption.x + caption_ramp(caption.width, 3, 1);
@@ -614,11 +539,7 @@ mod tests {
                 if buttons.iter().any(|b| b.contains(x, y)) {
                     continue;
                 }
-                assert_ne!(
-                    c.get(x, y),
-                    cs.title_text.argb(),
-                    "no title ink at ({x}, {y})"
-                );
+                assert_ne!(c.get(x, y), cs.title_text.argb(), "no title ink at ({x}, {y})");
             }
         }
     }
@@ -639,16 +560,10 @@ mod tests {
         use crate::glass::{Mode, Settings};
         use crate::interface::Interface;
         use crate::interfaces::{theme_for, theme_with};
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        };
+        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
         let themes = [
             ("glass", theme_for(Interface::Glass)),
-            (
-                "glass dark",
-                theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
         ];
@@ -663,12 +578,7 @@ mod tests {
                 let face = cs.button_face;
                 let frame = |c: &mut Canvas, r: Rect, _: &str, _: bool, _: Chrome| {
                     c.fill_rect(r, face);
-                    Rect::new(
-                        r.x + 3 * s,
-                        r.y + 21 * s,
-                        r.width - 6 * s,
-                        r.height - 24 * s,
-                    )
+                    Rect::new(r.x + 3 * s, r.y + 21 * s, r.width - 6 * s, r.height - 24 * s)
                 };
                 let h = 63 * s + message_growth(&theme, &text);
                 let mut c = Canvas::new((MESSAGE_W * s) as u32, h as u32);

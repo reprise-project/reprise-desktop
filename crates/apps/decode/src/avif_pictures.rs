@@ -45,11 +45,8 @@ fn weights(mc: u8) -> Option<(f64, f64)> {
 pub fn planes(w: usize, h: usize, rgb: &[[u16; 3]], c: Coding) -> [Vec<u16>; 3] {
     let max = f64::from((1u32 << c.bits) - 1);
     let k = f64::from(1u32 << (c.bits - 8));
-    let (yo, ys, cs) = if c.full_range {
-        (0.0, max, max)
-    } else {
-        (16.0 * k, 219.0 * k, 224.0 * k)
-    };
+    let (yo, ys, cs) =
+        if c.full_range { (0.0, max, max) } else { (16.0 * k, 219.0 * k, 224.0 * k) };
     let mid = f64::from(1u32 << (c.bits - 1));
     let yuv: Vec<[f64; 3]> = rgb
         .iter()
@@ -123,11 +120,7 @@ pub fn av1(w: usize, h: usize, planes: &[Vec<u16>], c: Coding) -> Vec<u8> {
         height: h,
         bit_depth: usize::from(c.bits),
         chroma_sampling: c.sampling,
-        pixel_range: if c.full_range {
-            PixelRange::Full
-        } else {
-            PixelRange::Limited
-        },
+        pixel_range: if c.full_range { PixelRange::Full } else { PixelRange::Limited },
         color_description: Some(color_description),
         still_picture: true,
         quantizer: c.quantizer,
@@ -137,11 +130,7 @@ pub fn av1(w: usize, h: usize, planes: &[Vec<u16>], c: Coding) -> Vec<u8> {
         ..EncoderConfig::default()
     };
     let cfg = Config::new().with_encoder_config(enc).with_threads(1);
-    if c.bits == 8 {
-        encode::<u8>(cfg, w, planes, c)
-    } else {
-        encode::<u16>(cfg, w, planes, c)
-    }
+    if c.bits == 8 { encode::<u8>(cfg, w, planes, c) } else { encode::<u16>(cfg, w, planes, c) }
 }
 
 fn grain() -> GrainTableSegment {
@@ -173,10 +162,7 @@ fn grain() -> GrainTableSegment {
 fn encode<P: rav1e::Pixel>(cfg: Config, w: usize, planes: &[Vec<u16>], c: Coding) -> Vec<u8> {
     let mut ctx: Context<P> = cfg.new_context().unwrap();
     let mut frame = ctx.new_frame();
-    let sx = usize::from(matches!(
-        c.sampling,
-        ChromaSampling::Cs420 | ChromaSampling::Cs422
-    ));
+    let sx = usize::from(matches!(c.sampling, ChromaSampling::Cs420 | ChromaSampling::Cs422));
     for (i, samples) in planes.iter().enumerate() {
         let pw = if i == 0 { w } else { (w + sx) >> sx };
         let bytes: Vec<u8> = if c.bits == 8 {
@@ -206,11 +192,7 @@ pub fn av1_rgb(w: usize, h: usize, rgb: &[[u16; 3]], c: Coding) -> Vec<u8> {
 }
 
 pub fn av1_alpha(w: usize, h: usize, alpha: &[u8]) -> Vec<u8> {
-    let c = Coding {
-        sampling: ChromaSampling::Cs400,
-        cicp: (2, 2, 2),
-        ..Coding::EXACT
-    };
+    let c = Coding { sampling: ChromaSampling::Cs400, cicp: (2, 2, 2), ..Coding::EXACT };
     av1(w, h, &[alpha.iter().map(|&a| u16::from(a)).collect()], c)
 }
 
@@ -252,10 +234,7 @@ pub fn imir(mode: u8) -> Vec<u8> {
 }
 
 pub fn clli(max_cll: u16) -> Vec<u8> {
-    bx(
-        b"clli",
-        &[max_cll.to_be_bytes(), 0u16.to_be_bytes()].concat(),
-    )
+    bx(b"clli", &[max_cll.to_be_bytes(), 0u16.to_be_bytes()].concat())
 }
 
 pub fn alpha_aux() -> Vec<u8> {
@@ -271,22 +250,12 @@ pub struct Item {
 
 impl Item {
     pub fn av01(id: u32, data: Vec<u8>, props: Vec<Vec<u8>>) -> Item {
-        Item {
-            id,
-            kind: *b"av01",
-            data,
-            props,
-        }
+        Item { id, kind: *b"av01", data, props }
     }
 }
 
 pub fn grid(rows: u8, cols: u8, w: u16, h: u16) -> Vec<u8> {
-    [
-        &[0, 0, rows - 1, cols - 1][..],
-        &w.to_be_bytes(),
-        &h.to_be_bytes(),
-    ]
-    .concat()
+    [&[0, 0, rows - 1, cols - 1][..], &w.to_be_bytes(), &h.to_be_bytes()].concat()
 }
 
 /// `refs` are item references (type, from, to).
@@ -336,10 +305,7 @@ pub fn still(items: &[Item], primary: u32, refs: &[(&[u8; 4], u32, &[u32])]) -> 
                 ipma.push(n);
             }
         }
-        let iprp = bx(
-            b"iprp",
-            &[bx(b"ipco", &ipco), full(b"ipma", &ipma)].concat(),
-        );
+        let iprp = bx(b"iprp", &[bx(b"ipco", &ipco), full(b"ipma", &ipma)].concat());
         full(b"meta", &[hdlr, pitm, iloc, iinf, iref, iprp].concat())
     };
     let len = (ftyp.len() + meta(0).len()) as u32;
@@ -381,10 +347,7 @@ pub fn single(data: Vec<u8>, props: Vec<Vec<u8>>) -> Vec<u8> {
 pub fn sequence(w: u16, h: u16, frames: &[Vec<u8>]) -> Vec<u8> {
     let ftyp = bx(b"ftyp", b"avis\0\0\0\0avismsf1miafavif");
     let moov = |mdat_at: u32| {
-        let tkhd = full(
-            b"tkhd",
-            &[[0; 8].as_slice(), &1u32.to_be_bytes(), &[0; 68]].concat(),
-        );
+        let tkhd = full(b"tkhd", &[[0; 8].as_slice(), &1u32.to_be_bytes(), &[0; 68]].concat());
         let hdlr = full(b"hdlr", b"\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0");
         let mut entry = vec![0; 24];
         entry[7] = 1;
@@ -392,15 +355,10 @@ pub fn sequence(w: u16, h: u16, frames: &[Vec<u8>]) -> Vec<u8> {
         entry.extend(h.to_be_bytes());
         entry.extend([0; 50]);
         entry.extend(nclx(1, 13, 6, true));
-        let stsd = full(
-            b"stsd",
-            &[&1u32.to_be_bytes()[..], &bx(b"av01", &entry)].concat(),
-        );
+        let stsd = full(b"stsd", &[&1u32.to_be_bytes()[..], &bx(b"av01", &entry)].concat());
         let mut stsz = 0u32.to_be_bytes().to_vec();
         stsz.extend((frames.len() as u32).to_be_bytes());
-        frames
-            .iter()
-            .for_each(|f| stsz.extend((f.len() as u32).to_be_bytes()));
+        frames.iter().for_each(|f| stsz.extend((f.len() as u32).to_be_bytes()));
         let stsc = full(b"stsc", &[1u32, 1, 1, 1].map(u32::to_be_bytes).concat());
         let mut stco = (frames.len() as u32).to_be_bytes().to_vec();
         let mut at = mdat_at + 8;
@@ -408,10 +366,7 @@ pub fn sequence(w: u16, h: u16, frames: &[Vec<u8>]) -> Vec<u8> {
             stco.extend(at.to_be_bytes());
             at += f.len() as u32;
         }
-        let stbl = bx(
-            b"stbl",
-            &[stsd, full(b"stsz", &stsz), stsc, full(b"stco", &stco)].concat(),
-        );
+        let stbl = bx(b"stbl", &[stsd, full(b"stsz", &stsz), stsc, full(b"stco", &stco)].concat());
         let minf = bx(b"minf", &stbl);
         let mdia = bx(b"mdia", &[hdlr, minf].concat());
         bx(b"moov", &bx(b"trak", &[tkhd, mdia].concat()))
@@ -434,11 +389,7 @@ pub fn ravif(w: usize, h: usize, rgba: &[u8], ten_bit: bool) -> Vec<u8> {
     let px: Vec<ravif::RGBA8> = (rgba.as_chunks::<4>().0.iter())
         .map(|&[r, g, b, a]| ravif::RGBA8::new(r, g, b, a))
         .collect();
-    let depth = if ten_bit {
-        ravif::BitDepth::Ten
-    } else {
-        ravif::BitDepth::Eight
-    };
+    let depth = if ten_bit { ravif::BitDepth::Ten } else { ravif::BitDepth::Eight };
     ravif::Encoder::new()
         .with_quality(100.0)
         .with_alpha_quality(100.0)

@@ -86,14 +86,8 @@ pub fn builtins() -> Vec<Builtin> {
     Design::ALL
         .iter()
         .flat_map(|&d| {
-            let named = d
-                .variants()
-                .iter()
-                .filter_map(move |v| Builtin::named(d, v));
-            let glass = d.hue_driven().then_some(Builtin {
-                design: d,
-                variant: Variant::Glass,
-            });
+            let named = d.variants().iter().filter_map(move |v| Builtin::named(d, v));
+            let glass = d.hue_driven().then_some(Builtin { design: d, variant: Variant::Glass });
             named.chain(glass)
         })
         .collect()
@@ -117,18 +111,10 @@ pub fn builtin_label(b: Builtin) -> String {
         Variant::Named(v) => tr!("backgroundpage-variant-named", cap = cap, v = v),
         Variant::Glass => tr!("backgroundpage-variant-glass", cap = cap),
         Variant::Hue { hue, dark: false } => {
-            tr!(
-                "backgroundpage-variant-hue",
-                cap = cap,
-                hue = hue.to_string()
-            )
+            tr!("backgroundpage-variant-hue", cap = cap, hue = hue.to_string())
         }
         Variant::Hue { hue, dark: true } => {
-            tr!(
-                "backgroundpage-variant-hue-dark",
-                cap = cap,
-                hue = hue.to_string()
-            )
+            tr!("backgroundpage-variant-hue-dark", cap = cap, hue = hue.to_string())
         }
         Variant::Grey { dark: false } => tr!("backgroundpage-variant-grey", cap = cap),
         Variant::Grey { dark: true } => tr!("backgroundpage-variant-grey-dark", cap = cap),
@@ -162,9 +148,7 @@ pub fn thumb(b: Builtin, glass: &reprisekit::glass::Settings, px: i32, scale: i3
 }
 
 pub fn label(path: &Path) -> String {
-    path.file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// Each row's name and the dimmed detail after it: the [`label`], the file name where two share a
@@ -181,30 +165,21 @@ fn row_labels(paths: &[PathBuf]) -> Vec<(String, String)> {
     }
     let labels: Vec<String> = paths.iter().map(|p| label(p)).collect();
     let names: Vec<String> = (paths.iter())
-        .map(|p| {
-            p.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into_owned()
-        })
+        .map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned())
         .collect();
-    let (by_label, by_name) = (
-        counts(labels.iter().map(String::as_str)),
-        counts(names.iter().map(String::as_str)),
-    );
+    let (by_label, by_name) =
+        (counts(labels.iter().map(String::as_str)), counts(names.iter().map(String::as_str)));
     let folder = |p: &Path| {
         (p.parent().and_then(Path::file_name))
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default()
     };
     (labels.iter().zip(&names).zip(paths))
-        .map(
-            |((l, n), p)| match (by_label[l.as_str()] > 1, by_name[n.as_str()] > 1) {
-                (false, _) => (l.clone(), String::new()),
-                (true, false) => (n.clone(), String::new()),
-                (true, true) => (n.clone(), folder(p)),
-            },
-        )
+        .map(|((l, n), p)| match (by_label[l.as_str()] > 1, by_name[n.as_str()] > 1) {
+            (false, _) => (l.clone(), String::new()),
+            (true, false) => (n.clone(), String::new()),
+            (true, true) => (n.clone(), folder(p)),
+        })
         .collect()
 }
 
@@ -225,34 +200,11 @@ pub fn page(a: Area) -> Form {
         Item::check("documents", GX, 244, &tr!("backgroundpage-documents")),
         Item::check("computer", GX, 266, &tr!("backgroundpage-computer")),
         Item::check("home", GX, 288, &home_check()),
-        Item::check(
-            "desktop_icons",
-            GX,
-            310,
-            &tr!("backgroundpage-show-the-files-in-desktop"),
-        ),
-        Item::label_at(
-            EXTENSIONS_LABEL,
-            GX,
-            334,
-            167,
-            &tr!("backgroundpage-file-name-extensions"),
-        ),
+        Item::check("desktop_icons", GX, 310, &tr!("backgroundpage-show-the-files-in-desktop")),
+        Item::label_at(EXTENSIONS_LABEL, GX, 334, 167, &tr!("backgroundpage-file-name-extensions")),
         choice(EXTENSIONS, GX, 350, 167, EXTENSION_CHOICES),
-        Item::label_at(
-            "wallpaper_label",
-            RX,
-            44,
-            66,
-            &tr!("backgroundpage-background"),
-        ),
-        choice(
-            MODE,
-            RX + 70,
-            40,
-            rw(Area::MIN) - 70 - a.under_min(),
-            WALLPAPER_MODES,
-        ),
+        Item::label_at("wallpaper_label", RX, 44, 66, &tr!("backgroundpage-background")),
+        choice(MODE, RX + 70, 40, rw(Area::MIN) - 70 - a.under_min(), WALLPAPER_MODES),
         Item::new(
             WALLPAPER,
             list_rect(a),
@@ -263,60 +215,24 @@ pub fn page(a: Area) -> Form {
         )
         .named(tr!("backgroundpage-pictures")),
         button(BROWSE, right, 196 + dh, &tr!("backgroundpage-browse")),
-        Item::label_at(
-            "position_label",
-            RX,
-            230 + dh,
-            BUTTON_W,
-            &tr!("backgroundpage-position"),
-        ),
+        Item::label_at("position_label", RX, 230 + dh, BUTTON_W, &tr!("backgroundpage-position")),
         choice(POSITION, RX, 246 + dh, BUTTON_W, POSITIONS),
-        Item::label_at(
-            "color_label",
-            color_x,
-            230 + dh,
-            color_w,
-            &tr!("backgroundpage-color"),
-        ),
+        Item::label_at("color_label", color_x, 230 + dh, color_w, &tr!("backgroundpage-color")),
         Item::new(
             "background",
             Rect::new(color_x, 246 + dh, color_w, 21),
-            Control::Color(ColorButton::new(
-                Color::rgb(0, 0, 0),
-                schemes::PALETTE.to_vec(),
-            )),
+            Control::Color(ColorButton::new(Color::rgb(0, 0, 0), schemes::PALETTE.to_vec())),
         ),
-        Item::label_at(
-            USE_FOR_LABEL,
-            RX,
-            276 + dh,
-            44,
-            &tr!("backgroundpage-use-for"),
-        ),
+        Item::label_at(USE_FOR_LABEL, RX, 276 + dh, 44, &tr!("backgroundpage-use-for")),
         use_for(a),
         Item::group(
             "widgets_group",
             Rect::new(RX, 300 + dh, rw(a), 82),
             &tr!("backgroundpage-desktop-widgets"),
         ),
-        Item::check(
-            "widget_clock",
-            RX + 12,
-            322 + dh,
-            &tr!("backgroundpage-clock"),
-        ),
-        Item::check(
-            "widget_calendar",
-            RX + 12,
-            344 + dh,
-            &tr!("backgroundpage-calendar"),
-        ),
-        Item::check(
-            "widget_meter",
-            RX + 12,
-            366 + dh,
-            &tr!("backgroundpage-system-meter"),
-        ),
+        Item::check("widget_clock", RX + 12, 322 + dh, &tr!("backgroundpage-clock")),
+        Item::check("widget_calendar", RX + 12, 344 + dh, &tr!("backgroundpage-calendar")),
+        Item::check("widget_meter", RX + 12, 366 + dh, &tr!("backgroundpage-system-meter")),
         Item::label_at(
             "interval_label",
             X,
@@ -325,18 +241,8 @@ pub fn page(a: Area) -> Form {
             &tr!("backgroundpage-change-picture-every"),
         ),
         combo_of(INTERVAL, X + 134, SLIDE_Y + dh, 120, SLIDE_INTERVALS),
-        Item::check(
-            "slideshow_shuffle",
-            X + 264,
-            SLIDE_Y + 4 + dh,
-            &tr!("backgroundpage-shuffle"),
-        ),
-        Item::check(
-            WATER,
-            X,
-            SLIDE_Y + 32 + dh,
-            &tr!("backgroundpage-desktop-water"),
-        ),
+        Item::check("slideshow_shuffle", X + 264, SLIDE_Y + 4 + dh, &tr!("backgroundpage-shuffle")),
+        Item::check(WATER, X, SLIDE_Y + 32 + dh, &tr!("backgroundpage-desktop-water")),
         choice(WATER_STYLE, X + 112, SLIDE_Y + 28 + dh, 80, WATER_STYLES)
             .named(tr!("backgroundpage-water-style")),
         Item::label_at(
@@ -389,11 +295,7 @@ pub enum Target {
 }
 
 fn desktop_rows(s: &Settings) -> usize {
-    if s.desktops > 1 {
-        s.desktops as usize
-    } else {
-        0
-    }
+    if s.desktops > 1 { s.desktops as usize } else { 0 }
 }
 
 /// `s` and `monitors` give the combo's rows ([`use_for_rows`]).
@@ -427,9 +329,9 @@ pub fn picked<'a>(s: &'a Settings, target: &Target) -> &'a str {
     let own = match target {
         Target::All => Some(&s.wallpaper),
         Target::Desktop(n) => s.wallpaper_desktops.get(*n),
-        Target::Monitor(name) => (s.output_wallpapers.iter())
-            .find(|o| o.name == *name)
-            .map(|o| &o.wallpaper),
+        Target::Monitor(name) => {
+            (s.output_wallpapers.iter()).find(|o| o.name == *name).map(|o| &o.wallpaper)
+        }
     };
     own.map_or("", String::as_str)
 }
@@ -526,10 +428,7 @@ pub fn set_for_monitor(s: &mut Settings, name: &str, key: OwnKey, value: String)
     };
     let list = &mut s.output_wallpapers;
     let i = (list.iter().position(|o| o.name == name)).unwrap_or_else(|| {
-        list.push(crate::model::OutputWallpaper {
-            name: name.to_string(),
-            ..Default::default()
-        });
+        list.push(crate::model::OutputWallpaper { name: name.to_string(), ..Default::default() });
         list.len() - 1
     });
     let field = match key {
@@ -556,11 +455,8 @@ pub fn set_for_all(s: &mut Settings, connected: &[String], picked: String) {
 
 /// Each folder holding one of `pictures`, and the pending `extra`, sorted by row name.
 pub fn folders(pictures: &[PathBuf], extra: Option<PathBuf>) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = pictures
-        .iter()
-        .filter_map(|p| p.parent().map(Path::to_path_buf))
-        .chain(extra)
-        .collect();
+    let mut out: Vec<PathBuf> =
+        pictures.iter().filter_map(|p| p.parent().map(Path::to_path_buf)).chain(extra).collect();
     out.sort_by_key(|p| (label_folder(p).to_lowercase(), p.clone()));
     out.dedup();
     out
@@ -708,9 +604,9 @@ pub fn rows(
     let want = match (picked, builtin(picked)) {
         (PLAIN_WALLPAPER, _) => Some(Row::None),
         (_, Some(b)) => Some(Row::Builtin(b)),
-        (_, None) => expand(picked)
-            .and_then(|p| paths.iter().position(|q| *q == p))
-            .map(Row::Picture),
+        (_, None) => {
+            expand(picked).and_then(|p| paths.iter().position(|q| *q == p)).map(Row::Picture)
+        }
     };
     let at = want.and_then(|w| listed.iter().position(|r| *r == w));
     let names = row_labels(paths);
@@ -723,12 +619,9 @@ pub fn rows(
             Row::None => (none_row_text(), None, None, none.clone()),
             Row::Supplied => (tr!("backgroundpage-supplied"), None, None, None),
             Row::Own => (tr!("backgroundpage-own"), None, None, None),
-            Row::Builtin(b) => (
-                builtin_label(b),
-                Some(builtin_detail()),
-                None,
-                thumb_of(thumbs, b),
-            ),
+            Row::Builtin(b) => {
+                (builtin_label(b), Some(builtin_detail()), None, thumb_of(thumbs, b))
+            }
             Row::Picture(i) => (
                 names[i].0.clone(),
                 Some(names[i].1.clone()),
@@ -794,10 +687,9 @@ pub fn pictures_in_view<'a>(
     paths: &'a [PathBuf],
     cm: &ControlMetrics,
 ) -> Vec<&'a PathBuf> {
-    let (Some(rect), Some(Control::ListBox { list, .. })) = (
-        form.rect(WALLPAPER),
-        form.item(WALLPAPER).map(|i| &i.control),
-    ) else {
+    let (Some(rect), Some(Control::ListBox { list, .. })) =
+        (form.rect(WALLPAPER), form.item(WALLPAPER).map(|i| &i.control))
+    else {
         return Vec::new();
     };
     let shown = list.rows_shown(listbox::layout(list, rect, cm).visible);
@@ -898,16 +790,9 @@ fn spread_screen(img: &Canvas, w: u32, h: u32, sp: &Spread, bg: Color) -> Canvas
     let Some(frame) = sp.parts.iter().copied().reduce(|a, b| a.union(&b)) else {
         return out;
     };
-    let (fw, fh) = (
-        f64::from(frame.width.max(1)),
-        f64::from(frame.height.max(1)),
-    );
+    let (fw, fh) = (f64::from(frame.width.max(1)), f64::from(frame.height.max(1)));
     let (kx, ky) = (f64::from(w) / fw, f64::from(h) / fh);
-    let k = if sp.parts.len() == 1 {
-        kx.max(ky)
-    } else {
-        kx.min(ky)
-    };
+    let k = if sp.parts.len() == 1 { kx.max(ky) } else { kx.min(ky) };
     let (ox, oy) = ((f64::from(w) - fw * k) / 2.0, (f64::from(h) - fh * k) / 2.0);
     let at = |v: i32, from: i32, o: f64| (o + f64::from(v - from) * k).round() as i32;
     for p in &sp.parts {
@@ -932,11 +817,9 @@ pub fn screen(
     let bg = crate::appearancepage::theme(s).colors.background;
     let (_, _, w, h) = MONITOR_SCREEN;
     match picture {
-        Some(Picture {
-            path,
-            canvas: Some(c),
-            source_w,
-        }) if expand(want).is_some_and(|want| expand(path) == Some(want)) => {
+        Some(Picture { path, canvas: Some(c), source_w })
+            if expand(want).is_some_and(|want| expand(path) == Some(want)) =>
+        {
             let position = match builtin(want) {
                 Some(_) => Position::Stretch,
                 None => Position::parse(&s.wallpaper_position).unwrap_or_default(),
@@ -1035,10 +918,7 @@ fn follow_target(form: &mut Form, s: &Settings, t: &Target) {
             item.greyed = *value == "span" && matches!(t, Target::Monitor(_));
         }
     }
-    if let Some(i) = POSITIONS
-        .iter()
-        .position(|(v, _)| *v == s.wallpaper_position)
-    {
+    if let Some(i) = POSITIONS.iter().position(|(v, _)| *v == s.wallpaper_position) {
         form.set_combo(POSITION, i);
     }
     for id in SLIDE_CONTROLS {
@@ -1068,35 +948,19 @@ mod tests {
             let mut hashes = [0; 2];
             for (k, hide) in [false, true].into_iter().enumerate() {
                 let mut f = page(Area::MIN);
-                let s = Settings {
-                    hide_extensions: hide,
-                    ..Settings::default()
-                };
+                let s = Settings { hide_extensions: hide, ..Settings::default() };
                 follow(&mut f, &s);
                 follow_use_for(&mut f, &s, &[]);
                 crate::pages::write_form(&mut f, &s);
                 let mut c = Canvas::new(row.right() as u32, row.bottom() as u32);
                 c.fill_rect(c.bounds(), theme.colors.button_face);
-                form::draw(
-                    &mut c,
-                    &text,
-                    &theme.paint(),
-                    &f,
-                    false,
-                    theme.fonts.size_px,
-                );
+                form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
                 hashes[k] = fnv(&c.copy_rect(row));
             }
-            assert_ne!(
-                hashes[0], hashes[1],
-                "{i:?}: the combo shows Show, then Hide"
-            );
+            assert_ne!(hashes[0], hashes[1], "{i:?}: the combo shows Show, then Hide");
             let states = ["Show", "Hide"];
             got.extend(
-                states
-                    .into_iter()
-                    .zip(hashes)
-                    .map(|(state, h)| (format!("{i:?} {state}"), h)),
+                states.into_iter().zip(hashes).map(|(state, h)| (format!("{i:?} {state}"), h)),
             );
         }
         let file = reprisekit::crate_dir!().join("tests/pins/desktop_icons_group.txt");
@@ -1119,11 +983,7 @@ mod tests {
             "",
             "under a slideshow a desktop has no picture of its own"
         );
-        assert_eq!(
-            view(&s, &Target::Desktop(0)).slideshow,
-            "",
-            "a desktop picks one picture"
-        );
+        assert_eq!(view(&s, &Target::Desktop(0)).slideshow, "", "a desktop picks one picture");
         assert_eq!(
             preview(&s, &Target::Desktop(0)).slideshow,
             "~/Slides",
@@ -1136,12 +996,7 @@ mod tests {
         s.slideshow = "~/Slides".into();
         assert_eq!(
             use_for_rows(&s, &[]),
-            [
-                all_desktops(),
-                "Work".into(),
-                "Desktop 2".into(),
-                "Desktop 3".into()
-            ]
+            [all_desktops(), "Work".into(), "Desktop 2".into(), "Desktop 3".into()]
         );
         set_for_desktop(&mut s, 2, "/p/c.png".into());
         assert_eq!(s.wallpaper_desktops, ["", "reprise:tarn/dusk", "/p/c.png"]);
@@ -1153,10 +1008,7 @@ mod tests {
         );
         s.slideshow.clear();
         set_for_desktop(&mut s, 1, "~/w/a.jpg".into());
-        assert!(
-            s.wallpaper_desktops.is_empty(),
-            "the picture for all drops it"
-        );
+        assert!(s.wallpaper_desktops.is_empty(), "the picture for all drops it");
         s.desktops = 1;
         assert_eq!(use_for_rows(&s, &[]), [all_desktops()]);
     }
@@ -1178,15 +1030,9 @@ mod tests {
     fn use_for_grows_with_the_column_up_to_the_widest_combo() {
         let width = |a: Area| page(a).item(USE_FOR).expect("Use for").rect.width;
         let at_min = width(Area::MIN);
-        let wider = Area {
-            w: Area::MIN.w + 100,
-            ..Area::MIN
-        };
+        let wider = Area { w: Area::MIN.w + 100, ..Area::MIN };
         assert_eq!(width(wider), at_min + 100);
-        let widest = Area {
-            w: Area::W_MAX,
-            ..Area::MIN
-        };
+        let widest = Area { w: Area::W_MAX, ..Area::MIN };
         assert_eq!(width(widest), crate::pages::COMBO_MAX);
     }
 
@@ -1248,18 +1094,12 @@ mod tests {
         let one = |name: &str| Target::Monitor(name.into());
         assert_eq!(
             spread(&s, &Target::All, &monitors),
-            Some(Spread {
-                whole: both,
-                parts: vec![l, r]
-            }),
+            Some(Spread { whole: both, parts: vec![l, r] }),
             "every monitor on, the one off left out"
         );
         assert_eq!(
             spread(&s, &one("DP-2"), &monitors),
-            Some(Spread {
-                whole: both,
-                parts: vec![r]
-            })
+            Some(Spread { whole: both, parts: vec![r] })
         );
         assert_eq!(spread(&s, &one("DP-3"), &monitors), None, "DP-3 is off");
         s.output_wallpapers = vec![crate::model::OutputWallpaper {
@@ -1267,11 +1107,7 @@ mod tests {
             wallpaper: "/w/b.png".into(),
             position: String::new(),
         }];
-        assert_eq!(
-            spread(&s, &Target::All, &monitors),
-            None,
-            "DP-1 spans alone: Fill"
-        );
+        assert_eq!(spread(&s, &Target::All, &monitors), None, "DP-1 spans alone: Fill");
         assert_eq!(spread(&s, &one("DP-2"), &monitors), None);
         s.output_wallpapers[0].wallpaper = "/w/a.png".into();
         assert_eq!(
@@ -1299,11 +1135,7 @@ mod tests {
         let mut pic = Canvas::new(64, 18);
         pic.fill_rect(pic.bounds(), Color::rgb(0, 255, 0));
         pic.fill_rect(Rect::new(0, 0, 32, 18), Color::rgb(255, 0, 0));
-        let pic = Picture {
-            path: "/w/a.png".into(),
-            canvas: Some(pic),
-            source_w: 64,
-        };
+        let pic = Picture { path: "/w/a.png".into(), canvas: Some(pic), source_w: 64 };
         let (red, green, blue) = (0xFFFF_0000, 0xFF00_FF00, 0xFF00_00FF);
         let shown = |t: &Target| {
             let sp = spread(&s, t, &monitors);
@@ -1313,15 +1145,9 @@ mod tests {
             }
         };
         let dp1 = shown(&Target::Monitor("DP-1".into()));
-        assert!(
-            dp1.pixels.iter().all(|&p| p == red),
-            "DP-1 shows the left half"
-        );
+        assert!(dp1.pixels.iter().all(|&p| p == red), "DP-1 shows the left half");
         let dp2 = shown(&Target::Monitor("DP-2".into()));
-        assert!(
-            dp2.pixels.iter().all(|&p| p == green),
-            "DP-2 shows the right half"
-        );
+        assert!(dp2.pixels.iter().all(|&p| p == green), "DP-2 shows the right half");
         // 3840x1080 fit into 152x112 is 152x42, rows 35 to 76, on the colour.
         let all = shown(&Target::All);
         let (_, _, w, _) = MONITOR_SCREEN;
@@ -1336,11 +1162,7 @@ mod tests {
     #[test]
     fn a_monitor_shows_its_own_picture_and_position_else_the_ones_for_all() {
         let monitors = vec![
-            Monitor {
-                name: "DP-1".into(),
-                label: "1. DP-1".into(),
-                ..Monitor::default()
-            },
+            Monitor { name: "DP-1".into(), label: "1. DP-1".into(), ..Monitor::default() },
             Monitor {
                 name: "HDMI-A-1".into(),
                 label: "2. Dell U2412M on HDMI-A-1".into(),
@@ -1374,12 +1196,7 @@ mod tests {
         assert_eq!(view(&s, &hdmi).wallpaper, "");
         assert_eq!(view(&s, &hdmi).slideshow, "", "a monitor picks one picture");
         assert_eq!(preview(&s, &hdmi).slideshow, "~/Slides");
-        set_for_monitor(
-            &mut s,
-            "HDMI-A-1",
-            OwnKey::Wallpaper,
-            "reprise:tarn/dusk".into(),
-        );
+        set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Wallpaper, "reprise:tarn/dusk".into());
         set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Position, "center".into());
         set_for_monitor(&mut s, "DP-1", OwnKey::Position, "fill".into());
         assert_eq!(
@@ -1393,16 +1210,8 @@ mod tests {
         );
         assert_eq!(view(&s, &hdmi).wallpaper, "reprise:tarn/dusk");
         assert_eq!(view(&s, &hdmi).wallpaper_position, "center");
-        assert_eq!(
-            view(&s, &Target::Monitor("DP-1".into())).wallpaper_position,
-            "fill"
-        );
-        set_for_monitor(
-            &mut s,
-            "HDMI-A-1",
-            OwnKey::Wallpaper,
-            PLAIN_WALLPAPER.into(),
-        );
+        assert_eq!(view(&s, &Target::Monitor("DP-1".into())).wallpaper_position, "fill");
+        set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Wallpaper, PLAIN_WALLPAPER.into());
         assert_eq!(picked(&s, &hdmi), "none");
         let shown = preview(&s, &hdmi);
         assert_eq!(
@@ -1411,27 +1220,14 @@ mod tests {
             "the desktop colour alone, whatever the others show"
         );
         set_for_monitor(&mut s, "HDMI-A-1", OwnKey::Wallpaper, String::new());
-        assert_eq!(
-            s.output_wallpapers[0].wallpaper, "",
-            "the shared row drops it"
-        );
+        assert_eq!(s.output_wallpapers[0].wallpaper, "", "the shared row drops it");
         clear_for_monitors(&mut s, &["HDMI-A-1".into()], OwnKey::Position);
-        assert!(
-            s.output_wallpapers.is_empty(),
-            "an entry left with neither goes"
-        );
-        let one = Settings {
-            desktops: 1,
-            ..Settings::default()
-        };
+        assert!(s.output_wallpapers.is_empty(), "an entry left with neither goes");
+        let one = Settings { desktops: 1, ..Settings::default() };
         assert_eq!(use_for_rows(&one, &monitors[..0]), [all_desktops()]);
         assert_eq!(
             use_for_rows(&one, &monitors),
-            [
-                all_monitors(),
-                "1. DP-1".into(),
-                "2. Dell U2412M on HDMI-A-1".into()
-            ]
+            [all_monitors(), "1. DP-1".into(), "2. Dell U2412M on HDMI-A-1".into()]
         );
     }
 
@@ -1444,11 +1240,7 @@ mod tests {
             (Target::Desktop(0), "", Row::Shared),
             (hdmi.clone(), "", Row::Shared),
             (hdmi.clone(), PLAIN_WALLPAPER, Row::None),
-            (
-                hdmi,
-                "reprise:tarn/dusk",
-                Row::Builtin(builtin("reprise:tarn/dusk").unwrap()),
-            ),
+            (hdmi, "reprise:tarn/dusk", Row::Builtin(builtin("reprise:tarn/dusk").unwrap())),
         ] {
             let listed = fill(&mut f, &target, &[], picked, None, &[]);
             let at = selected(&f).unwrap();
@@ -1472,25 +1264,14 @@ mod tests {
         let names: Vec<(&str, &str, &str)> = (s.output_wallpapers.iter())
             .map(|o| (o.name.as_str(), o.wallpaper.as_str(), o.position.as_str()))
             .collect();
-        assert_eq!(
-            names,
-            [("DP-1", "", "tile"), ("DP-2", "/w/own.png", "tile")]
-        );
+        assert_eq!(names, [("DP-1", "", "tile"), ("DP-2", "/w/own.png", "tile")]);
     }
 
     #[test]
     fn a_monitor_picked_greys_the_mode_and_shows_its_position() {
         let monitors = vec![
-            Monitor {
-                name: "DP-1".into(),
-                label: "1. DP-1".into(),
-                ..Monitor::default()
-            },
-            Monitor {
-                name: "DP-2".into(),
-                label: "2. DP-2".into(),
-                ..Monitor::default()
-            },
+            Monitor { name: "DP-1".into(), label: "1. DP-1".into(), ..Monitor::default() },
+            Monitor { name: "DP-2".into(), label: "2. DP-2".into(), ..Monitor::default() },
         ];
         let s = Settings {
             wallpaper: "/w/a.jpg".into(),
@@ -1514,11 +1295,7 @@ mod tests {
         assert!(!combo(&f, MODE).0, "a monitor shows one picture");
         assert_eq!(combo(&f, POSITION), (true, 3), "DP-2 tiles");
         follow_use_for(&mut f, &s, &monitors[..1]);
-        assert_eq!(
-            f.combo_selected(USE_FOR),
-            Some(0),
-            "a monitor unplugged is no longer picked"
-        );
+        assert_eq!(f.combo_selected(USE_FOR), Some(0), "a monitor unplugged is no longer picked");
         assert_eq!(combo(&f, POSITION), (true, 0));
     }
 
@@ -1539,23 +1316,13 @@ mod tests {
             let mut hashes = [0; 3];
             for (k, (desktops, pick)) in [(4, 0), (4, 2), (1, 0)].into_iter().enumerate() {
                 let mut f = page(Area::MIN);
-                let s = Settings {
-                    desktops,
-                    ..Settings::default()
-                };
+                let s = Settings { desktops, ..Settings::default() };
                 follow(&mut f, &s);
                 follow_use_for(&mut f, &s, &[]);
                 f.set_combo(USE_FOR, pick);
                 let mut c = Canvas::new(row.right() as u32, row.bottom() as u32);
                 c.fill_rect(c.bounds(), theme.colors.button_face);
-                form::draw(
-                    &mut c,
-                    &text,
-                    &theme.paint(),
-                    &f,
-                    false,
-                    theme.fonts.size_px,
-                );
+                form::draw(&mut c, &text, &theme.paint(), &f, false, theme.fonts.size_px);
                 hashes[k] = fnv(&c.copy_rect(row));
             }
             assert!(
@@ -1564,10 +1331,7 @@ mod tests {
             );
             let states = ["all", "Desktop 2", "greyed"];
             got.extend(
-                states
-                    .into_iter()
-                    .zip(hashes)
-                    .map(|(state, h)| (format!("{i:?} {state}"), h)),
+                states.into_iter().zip(hashes).map(|(state, h)| (format!("{i:?} {state}"), h)),
             );
         }
         let file = reprisekit::crate_dir!().join("tests/pins/use_for_row.txt");
@@ -1588,10 +1352,7 @@ mod tests {
     #[test]
     fn the_list_names_each_picture_and_picks_the_pending_one() {
         let mut f = page(Area::MIN);
-        let paths = [
-            PathBuf::from("/w/Blue Hills.jpg"),
-            PathBuf::from("/p/tile.PNG"),
-        ];
+        let paths = [PathBuf::from("/w/Blue Hills.jpg"), PathBuf::from("/p/tile.PNG")];
         let built = fill(&mut f, &Target::All, &paths, "/p/tile.PNG", None, &[]);
         let n = builtins().len();
         assert_eq!(built.builtins(), builtins());
@@ -1605,10 +1366,7 @@ mod tests {
             }
             _ => panic!("the wallpaper list is a list box"),
         }
-        assert_eq!(
-            selected(&f).and_then(|i| built.row(i)),
-            Some(Row::Picture(1))
-        );
+        assert_eq!(selected(&f).and_then(|i| built.row(i)), Some(Row::Picture(1)));
         fill(&mut f, &Target::All, &paths, "", None, &[]);
         assert_eq!(selected(&f), Some(0), "no wallpaper is (None)");
     }
@@ -1624,15 +1382,10 @@ mod tests {
         .map(PathBuf::from);
         let n = builtins().len();
         let (mut list, _, listed) = rows(&Target::All, &paths, "", None, &[]);
-        assert_eq!(
-            list.items[n + 2..],
-            ["Dunes", "zen", "Your pictures", "Beach", "Oak"]
-        );
+        assert_eq!(list.items[n + 2..], ["Dunes", "zen", "Your pictures", "Beach", "Oak"]);
         assert_eq!(listed.row(n + 2), Some(Row::Picture(1)));
         assert_eq!(listed.row(n + 5), Some(Row::Picture(0)));
-        let headings: Vec<usize> = (0..list.items.len())
-            .filter(|&i| list.is_heading(i))
-            .collect();
+        let headings: Vec<usize> = (0..list.items.len()).filter(|&i| list.is_heading(i)).collect();
         assert_eq!(headings, [1, n + 4]);
         list.select(n + 3, LIST_ROWS);
         list.step(1, LIST_ROWS);
@@ -1641,11 +1394,7 @@ mod tests {
         assert_eq!(list.selected, Some(n + 3));
 
         let (list, _, _) = rows(&Target::All, &paths[1..2], "", None, &[]);
-        assert_eq!(
-            list.items.last().unwrap(),
-            "Dunes",
-            "no heading over nothing"
-        );
+        assert_eq!(list.items.last().unwrap(), "Dunes", "no heading over nothing");
     }
 
     #[test]
@@ -1658,10 +1407,7 @@ mod tests {
         let pictures = &row_icons[own + 1..];
         assert_eq!(pictures.len(), paths.len());
         for icon in pictures {
-            assert!(
-                Rc::ptr_eq(icon.as_ref().unwrap(), &picture),
-                "each row holds the one icon"
-            );
+            assert!(Rc::ptr_eq(icon.as_ref().unwrap(), &picture), "each row holds the one icon");
         }
         assert_eq!(Rc::strong_count(&picture), 2 + paths.len());
     }
@@ -1669,27 +1415,16 @@ mod tests {
     #[test]
     fn pictures_sharing_a_name_show_their_extensions_or_folders_and_every_picture_tips_its_path() {
         let mut f = page(Area::MIN);
-        let paths = [
-            "/p/conv.jxl",
-            "/p/conv.png",
-            "/w/a/default.png",
-            "/x/b/default.png",
-            "/w/dunes.jpg",
-        ]
-        .map(PathBuf::from);
+        let paths =
+            ["/p/conv.jxl", "/p/conv.png", "/w/a/default.png", "/x/b/default.png", "/w/dunes.jpg"]
+                .map(PathBuf::from);
         fill(&mut f, &Target::All, &paths, "", None, &[]);
         let n = builtins().len();
         match &f.item(WALLPAPER).unwrap().control {
             Control::ListBox { list, .. } => {
                 assert_eq!(
                     list.items[n + 3..],
-                    [
-                        "conv.jxl",
-                        "conv.png",
-                        "default.png",
-                        "default.png",
-                        "dunes"
-                    ]
+                    ["conv.jxl", "conv.png", "default.png", "default.png", "dunes"]
                 );
                 assert_eq!(list.detail[n + 3..], ["", "", "a", "b", ""]);
                 assert_eq!(list.tips.len(), n + 8);
@@ -1703,10 +1438,8 @@ mod tests {
     #[test]
     fn the_list_opens_with_the_builtins_and_picks_the_pending_one() {
         let mut f = page(Area::MIN);
-        let thumbs: Vec<(Builtin, Rc<Canvas>)> = builtins()
-            .into_iter()
-            .map(|b| (b, Rc::new(Canvas::new(16, 16))))
-            .collect();
+        let thumbs: Vec<(Builtin, Rc<Canvas>)> =
+            builtins().into_iter().map(|b| (b, Rc::new(Canvas::new(16, 16)))).collect();
         let built = fill(
             &mut f,
             &Target::All,
@@ -1722,22 +1455,12 @@ mod tests {
         assert_eq!(list.items[at], "Tarn (dusk)");
         assert_eq!(list.detail[at], "Reprise", "a built-in says whose it is");
         assert!(icons[at].is_some(), "a built-in row shows its thumbnail");
-        assert_eq!(
-            built.row(at),
-            Some(Row::Builtin(builtin("reprise:tarn/dusk").unwrap()))
-        );
+        assert_eq!(built.row(at), Some(Row::Builtin(builtin("reprise:tarn/dusk").unwrap())));
         assert!(list.items.contains(&"Flow (glass color)".to_string()));
         assert!(list.items.contains(&"Terraces (frost)".to_string()));
         assert_eq!(builtins().len(), 42 + 4);
         // The glass-coloured row is picked for its own spelling.
-        let built = fill(
-            &mut f,
-            &Target::All,
-            &[],
-            "reprise:caustic/glass",
-            None,
-            &[],
-        );
+        let built = fill(&mut f, &Target::All, &[], "reprise:caustic/glass", None, &[]);
         assert_eq!(
             selected(&f).and_then(|i| built.row(i)),
             Some(Row::Builtin(builtin("reprise:caustic/glass").unwrap()))
@@ -1753,11 +1476,7 @@ mod tests {
             let b = builtin(uri).unwrap();
             let thumbs = [(b, Rc::new(Canvas::new(16, 16)))];
             let built = fill(&mut f, &Target::All, &paths, uri, None, &thumbs);
-            assert_eq!(
-                built.builtins().len(),
-                n + 1,
-                "{uri} is listed once, after the built-ins"
-            );
+            assert_eq!(built.builtins().len(), n + 1, "{uri} is listed once, after the built-ins");
             let Control::ListBox { list, icons } = &f.item(WALLPAPER).unwrap().control else {
                 panic!("the wallpaper list is a list box");
             };
@@ -1774,15 +1493,7 @@ mod tests {
             assert!(icons[n + 2].is_none(), "thumbnails are matched by built-in");
         }
         assert_eq!(
-            fill(
-                &mut f,
-                &Target::All,
-                &paths,
-                "reprise:flow/ember",
-                None,
-                &[]
-            )
-            .builtins(),
+            fill(&mut f, &Target::All, &paths, "reprise:flow/ember", None, &[]).builtins(),
             builtins()
         );
     }
@@ -1833,53 +1544,27 @@ mod tests {
             slideshow: "/w/a".into(),
             ..Settings::default()
         };
-        let listed = [
-            PathBuf::from("/w/a/hills.jpg"),
-            PathBuf::from("/w/a/lake.jpg"),
-        ];
+        let listed = [PathBuf::from("/w/a/hills.jpg"), PathBuf::from("/w/a/lake.jpg")];
         assert_eq!(monitor_file(&s, &listed, None), "/w/a/hills.jpg");
-        let one = Settings {
-            slideshow: String::new(),
-            ..s
-        };
+        let one = Settings { slideshow: String::new(), ..s };
         assert_eq!(monitor_file(&one, &listed, None), "/w/b/dunes.jpg");
     }
 
     #[test]
     fn a_slideshow_shows_the_first_picture_of_its_own_folder_listing() {
-        let s = Settings {
-            slideshow: "/far/Trips".into(),
-            ..Settings::default()
-        };
-        assert_eq!(
-            monitor_file(&s, &[], None),
-            "",
-            "the desktop colour until listed"
-        );
+        let s = Settings { slideshow: "/far/Trips".into(), ..Settings::default() };
+        assert_eq!(monitor_file(&s, &[], None), "", "the desktop colour until listed");
         let other = [PathBuf::from("/w/a/hills.jpg")];
-        assert_eq!(
-            monitor_file(&s, &other, None),
-            "",
-            "another folder's listing"
-        );
-        let listed = [
-            PathBuf::from("/far/Trips/coast.jpg"),
-            PathBuf::from("/far/Trips/hut.png"),
-        ];
+        assert_eq!(monitor_file(&s, &other, None), "", "another folder's listing");
+        let listed = [PathBuf::from("/far/Trips/coast.jpg"), PathBuf::from("/far/Trips/hut.png")];
         assert_eq!(monitor_file(&s, &listed, None), "/far/Trips/coast.jpg");
     }
 
     #[test]
     fn the_applied_slideshow_shows_the_picture_the_desktop_shows_now() {
-        let applied = Settings {
-            slideshow: "/far/Trips".into(),
-            ..Settings::default()
-        };
+        let applied = Settings { slideshow: "/far/Trips".into(), ..Settings::default() };
         let now = Path::new("/far/Trips/hut.png");
-        let listed = [
-            PathBuf::from("/far/Trips/coast.jpg"),
-            PathBuf::from("/far/Trips/hut.png"),
-        ];
+        let listed = [PathBuf::from("/far/Trips/coast.jpg"), PathBuf::from("/far/Trips/hut.png")];
         let live = live_slide(&applied, &applied, Some(now));
         assert_eq!(live, Some(now));
         assert_eq!(monitor_file(&applied, &listed, live), "/far/Trips/hut.png");
@@ -1890,15 +1575,8 @@ mod tests {
             "no slideshow applied"
         );
 
-        let picked = Settings {
-            slideshow: "/far/Walks".into(),
-            ..Settings::default()
-        };
-        assert_eq!(
-            live_slide(&applied, &picked, Some(now)),
-            None,
-            "a folder not yet applied"
-        );
+        let picked = Settings { slideshow: "/far/Walks".into(), ..Settings::default() };
+        assert_eq!(live_slide(&applied, &picked, Some(now)), None, "a folder not yet applied");
         let walks = [PathBuf::from("/far/Walks/moor.jpg")];
         assert_eq!(
             monitor_file(&picked, &walks, Some(now)),
@@ -1906,10 +1584,7 @@ mod tests {
             "a picture outside the folder is not its slide"
         );
 
-        let own = Settings {
-            wallpaper_desktops: vec!["/w/b/dunes.jpg".into()],
-            ..applied.clone()
-        };
+        let own = Settings { wallpaper_desktops: vec!["/w/b/dunes.jpg".into()], ..applied.clone() };
         let desktop = preview(&own, &Target::Desktop(0));
         assert_eq!(monitor_file(&desktop, &listed, live), "/w/b/dunes.jpg");
 
@@ -1973,24 +1648,13 @@ mod tests {
 
     #[test]
     fn only_a_pending_wallpaper_not_on_the_monitor_is_decoded() {
-        assert_eq!(
-            next_decode("/w/b.png", Some("/w/a.png"), true),
-            None,
-            "one decode at a time"
-        );
+        assert_eq!(next_decode("/w/b.png", Some("/w/a.png"), true), None, "one decode at a time");
         assert_eq!(
             next_decode("/w/b.png", Some("/w/a.png"), false),
             Some(PathBuf::from("/w/b.png"))
         );
-        assert_eq!(
-            next_decode("/w/b.png", None, false),
-            Some(PathBuf::from("/w/b.png"))
-        );
-        assert_eq!(
-            next_decode("", None, false),
-            None,
-            "no wallpaper, nothing to decode"
-        );
+        assert_eq!(next_decode("/w/b.png", None, false), Some(PathBuf::from("/w/b.png")));
+        assert_eq!(next_decode("", None, false), None, "no wallpaper, nothing to decode");
         if let Some(home) = std::env::var_os("HOME") {
             let want = Path::new(&home).join("w/a.png");
             assert_eq!(

@@ -15,20 +15,12 @@ pub struct Bitmap;
 impl Encoder for Bitmap {
     fn encode(&mut self, frame: &Frame, keyframe: bool) -> Result<Encoded, EncodeError> {
         let whole = [Rect::full(frame.size)];
-        let rects = if keyframe {
-            &whole[..]
-        } else {
-            &frame.damage[..]
-        };
+        let rects = if keyframe { &whole[..] } else { &frame.damage[..] };
         if rects.is_empty() {
             return Ok(Encoded::Nothing);
         }
         let updates = match &frame.buffer {
-            FrameBuffer::Shm {
-                data,
-                fourcc,
-                stride,
-            } => {
+            FrameBuffer::Shm { data, fourcc, stride } => {
                 let format = pixel_format(*fourcc)?;
                 let stride = *stride as usize;
                 rects
@@ -42,23 +34,14 @@ impl Encoder for Bitmap {
                     })
                     .collect::<Result<_, _>>()?
             }
-            FrameBuffer::Dmabuf {
-                objects,
-                fourcc,
-                modifier,
-                planes,
-            } => {
+            FrameBuffer::Dmabuf { objects, fourcc, modifier, planes } => {
                 if *modifier != DRM_FORMAT_MOD_LINEAR {
                     return Err(EncodeError(format!(
                         "modifier {modifier:#x} cannot be read by the CPU"
                     )));
                 }
                 let format = pixel_format(*fourcc)?;
-                let Plane {
-                    object,
-                    offset,
-                    stride,
-                } = planes[0];
+                let Plane { object, offset, stride } = planes[0];
                 let stride = stride as usize;
                 let len = offset as usize + stride * frame.size.1 as usize;
                 let map = DmabufRead::new(&objects[object], len)?;
@@ -85,10 +68,7 @@ impl Encoder for Bitmap {
 /// The byte range rectangle `r` covers in rows of `stride` bytes.
 fn span(r: Rect, stride: usize) -> (usize, usize) {
     let start = r.y as usize * stride + r.x as usize * 4;
-    (
-        start,
-        start + (r.height as usize - 1) * stride + r.width as usize * 4,
-    )
+    (start, start + (r.height as usize - 1) * stride + r.width as usize * 4)
 }
 
 fn outside() -> EncodeError {
@@ -128,19 +108,12 @@ mod tests {
 
     /// A 4x2 frame whose pixel (x, y) is [x, y, 0, 0].
     fn frame(damage: Vec<Rect>) -> Frame {
-        let data = (0..2u8)
-            .flat_map(|y| (0..4u8).flat_map(move |x| [x, y, 0, 0]))
-            .collect();
+        let data = (0..2u8).flat_map(|y| (0..4u8).flat_map(move |x| [x, y, 0, 0])).collect();
         Frame::detached(data, (4, 2), damage)
     }
 
     fn rect(x: u32, y: u32, width: u32, height: u32) -> Rect {
-        Rect {
-            x,
-            y,
-            width,
-            height,
-        }
+        Rect { x, y, width, height }
     }
 
     #[test]
@@ -173,9 +146,6 @@ mod tests {
 
     #[test]
     fn a_cursor_only_frame_sends_nothing() {
-        assert!(matches!(
-            Bitmap.encode(&frame(vec![]), false),
-            Ok(Encoded::Nothing)
-        ));
+        assert!(matches!(Bitmap.encode(&frame(vec![]), false), Ok(Encoded::Nothing)));
     }
 }

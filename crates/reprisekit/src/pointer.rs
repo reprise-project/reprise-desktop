@@ -205,20 +205,13 @@ struct Held<P> {
 
 impl Interaction {
     pub fn pressed_if(held: bool) -> Interaction {
-        if held {
-            Interaction::Pressed
-        } else {
-            Interaction::Idle
-        }
+        if held { Interaction::Pressed } else { Interaction::Idle }
     }
 }
 
 impl<P> Default for Pointer<P> {
     fn default() -> Self {
-        Pointer {
-            hot: None,
-            held: None,
-        }
+        Pointer { hot: None, held: None }
     }
 }
 
@@ -241,11 +234,7 @@ impl<P: Copy + Eq> Pointer<P> {
     pub fn press(&mut self, over: Option<P>, sticky: bool) -> bool {
         let before = self.lit();
         self.hot = None;
-        self.held = over.map(|part| Held {
-            part,
-            over: true,
-            sticky,
-        });
+        self.held = over.map(|part| Held { part, over: true, sticky });
         if self.held.is_none() {
             self.hot = over;
         }
@@ -281,13 +270,9 @@ impl<P: Copy + Eq> Pointer<P> {
     pub fn carry<Q: Copy + Eq>(self, remap: impl Fn(P) -> Option<Q>) -> Pointer<Q> {
         Pointer {
             hot: self.hot.and_then(&remap),
-            held: self.held.and_then(|h| {
-                Some(Held {
-                    part: remap(h.part)?,
-                    over: h.over,
-                    sticky: h.sticky,
-                })
-            }),
+            held: self
+                .held
+                .and_then(|h| Some(Held { part: remap(h.part)?, over: h.over, sticky: h.sticky })),
         }
     }
 
@@ -516,10 +501,7 @@ mod tests {
         let mut p = Pointer::new();
         p.motion(Some(Thumb));
         assert!(p.press(Some(Thumb), true));
-        assert!(
-            !p.motion(Some(A)),
-            "a sticky thumb off the pointer is no change"
-        );
+        assert!(!p.motion(Some(A)), "a sticky thumb off the pointer is no change");
         assert_eq!((p.of(Thumb), p.of(A)), (Pressed, Idle));
         assert!(!p.motion(None));
         assert_eq!(p.of(Thumb), Pressed);
@@ -553,11 +535,7 @@ mod tests {
         let mut p = Pointer::new();
         p.press(Some(A), false);
         let carried: Pointer<Part> = p.carry(|_| None);
-        assert_eq!(
-            carried.lit(),
-            None,
-            "the held control is gone: nothing held"
-        );
+        assert_eq!(carried.lit(), None, "the held control is gone: nothing held");
         assert!(!carried.holding());
     }
 
@@ -569,20 +547,11 @@ mod tests {
         assert_eq!(p.of(Thumb), Pressed, "sticky while dragged off");
         let mut carried = p.carry(Some);
         assert_eq!(carried.of(Thumb), Pressed, "carried over still sticky");
-        assert_eq!(
-            carried.release(),
-            None,
-            "release off the thumb still does nothing"
-        );
+        assert_eq!(carried.release(), None, "release off the thumb still does nothing");
     }
 
     fn at(x: i32, y: i32, time: u32) -> Click {
-        Click {
-            x,
-            y,
-            time,
-            double_ms: 500,
-        }
+        Click { x, y, time, double_ms: 500 }
     }
 
     #[test]
@@ -605,10 +574,7 @@ mod tests {
 
         let mut far = DoubleClick::default();
         far.press(A, at(40, 40, 1000));
-        assert!(
-            !far.press(A, at(40 + DOUBLE_CLICK_SLOP + 1, 40, 1100)),
-            "5 px off"
-        );
+        assert!(!far.press(A, at(40 + DOUBLE_CLICK_SLOP + 1, 40, 1100)), "5 px off");
 
         let mut reset = DoubleClick::default();
         reset.press(A, at(40, 40, 1000));
@@ -621,10 +587,7 @@ mod tests {
         let mut d = DoubleClick::default();
         d.press(A, at(40, 40, 1000));
         d.forget_if(|p| *p == B);
-        assert!(
-            d.press(A, at(40, 40, 1100)),
-            "a press on A survives forgetting B"
-        );
+        assert!(d.press(A, at(40, 40, 1100)), "a press on A survives forgetting B");
         d.press(A, at(40, 40, 2000));
         d.forget_if(|p| *p == A);
         assert!(!d.press(A, at(40, 40, 2100)), "forgetting A forgets it");
@@ -633,10 +596,8 @@ mod tests {
     #[test]
     fn presses_in_time_count_to_three_then_start_over() {
         let mut c = ClickCount::default();
-        let n: Vec<u8> = [1000, 1200, 1400, 1600]
-            .iter()
-            .map(|&ms| c.press(at(40, 40, ms)))
-            .collect();
+        let n: Vec<u8> =
+            [1000, 1200, 1400, 1600].iter().map(|&ms| c.press(at(40, 40, ms))).collect();
         assert_eq!(n, [1, 2, 3, 1], "a fourth press starts over");
         assert_eq!(c.press(at(40, 40, 2200)), 1, "past the double-click time");
     }
@@ -678,11 +639,7 @@ mod tests {
         for _ in 0..9 {
             c.notches(0, 1.5);
         }
-        assert_eq!(
-            c.notches(0, -15.0),
-            -1,
-            "a turn back drops the 13.5 px carried"
-        );
+        assert_eq!(c.notches(0, -15.0), -1, "a turn back drops the 13.5 px carried");
     }
 
     #[test]
@@ -698,18 +655,10 @@ mod tests {
     fn a_change_of_direction_or_source_starts_afresh() {
         let mut c = WheelCarry::default();
         assert_eq!(c.notches(80, 10.0), 0);
-        assert_eq!(
-            c.notches(-80, -10.0),
-            0,
-            "80 up after 80 down is not a notch"
-        );
+        assert_eq!(c.notches(-80, -10.0), 0, "80 up after 80 down is not a notch");
         assert_eq!(c.notches(-80, -10.0), -1);
         assert_eq!(c.notches(0, 14.0), 0);
-        assert_eq!(
-            c.notches(100, 12.5),
-            0,
-            "a wheel after the touchpad keeps no travel"
-        );
+        assert_eq!(c.notches(100, 12.5), 0, "a wheel after the touchpad keeps no travel");
         assert_eq!(c.notches(0, 0.0), 0, "an empty event keeps the carry");
         assert_eq!(c.notches(20, 2.5), 1);
     }
@@ -719,10 +668,6 @@ mod tests {
         let mut c = WheelCarry::default();
         assert_eq!(c.notches(i32::MAX, 1.0), i32::MAX / 120);
         assert_eq!(c.notches(0, f64::INFINITY), 0);
-        assert_eq!(
-            c.notches(0, 15.0),
-            1,
-            "an infinite travel leaves the carry usable"
-        );
+        assert_eq!(c.notches(0, 15.0), 1, "an infinite travel leaves the carry usable");
     }
 }

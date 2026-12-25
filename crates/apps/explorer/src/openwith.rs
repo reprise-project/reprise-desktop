@@ -109,10 +109,9 @@ impl Explorer {
             return Reply::none();
         };
         let driven =
-            b.host
-                .drive_keeping(&mut b.dlg, &ev, &self.dialog_text, &self.forms, ctx, |d| {
-                    keep(d.filter())
-                });
+            b.host.drive_keeping(&mut b.dlg, &ev, &self.dialog_text, &self.forms, ctx, |d| {
+                keep(d.filter())
+            });
         match driven {
             Driven::Reply(r) => *r,
             Driven::Cancelled => {
@@ -144,10 +143,7 @@ impl Explorer {
             b.dlg.draw(
                 c,
                 &self.dialog_text,
-                &Paint {
-                    s: 1,
-                    ..self.forms.paint()
-                },
+                &Paint { s: 1, ..self.forms.paint() },
                 reprisekit::raster::Rect::new(0, 0, w, h),
                 self.forms.fonts.size_px,
             );

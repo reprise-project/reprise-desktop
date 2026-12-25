@@ -38,9 +38,7 @@ pub fn next_render(shown: bool, asked: bool, at: Instant, interval: Duration) ->
 }
 
 pub fn render_wait(not_before: Option<Instant>, now: Instant) -> Option<Duration> {
-    not_before
-        .map(|t| t.saturating_duration_since(now))
-        .filter(|d| !d.is_zero())
+    not_before.map(|t| t.saturating_duration_since(now)).filter(|d| !d.is_zero())
 }
 
 /// The wait before asking for a frame that must not start before `at`; None when the next render
@@ -97,12 +95,7 @@ pub struct Pace {
 impl Pace {
     pub fn done(&mut self, shown: bool, now: Instant, interval: Duration) -> Done {
         let after_flip = std::mem::replace(&mut self.flipped, shown);
-        done(
-            shown,
-            after_flip,
-            self.last_done.map(|t| now.saturating_duration_since(t)),
-            interval,
-        )
+        done(shown, after_flip, self.last_done.map(|t| now.saturating_duration_since(t)), interval)
     }
 }
 
@@ -129,21 +122,14 @@ mod tests {
 
     #[test]
     fn an_empty_frame_waits_out_the_refresh_interval() {
-        assert_eq!(
-            done(false, false, Some(ms(2)), HZ60),
-            Done::After(HZ60 - ms(2))
-        );
+        assert_eq!(done(false, false, Some(ms(2)), HZ60), Done::After(HZ60 - ms(2)));
         assert_eq!(done(false, false, Some(ms(0)), HZ60), Done::After(HZ60));
     }
 
     #[test]
     fn an_empty_frame_after_a_full_interval_sends_at_once() {
         assert_eq!(done(false, false, Some(ms(17)), HZ60), Done::Now);
-        assert_eq!(
-            done(false, false, Some(ms(16)), HZ60),
-            Done::Now,
-            "within the slack"
-        );
+        assert_eq!(done(false, false, Some(ms(16)), HZ60), Done::Now, "within the slack");
         assert_eq!(done(false, false, None, HZ60), Done::Now);
     }
 
@@ -221,11 +207,7 @@ mod tests {
         let t = Instant::now();
         pace.last_done = Some(t);
         assert_eq!(pace.done(true, t, HZ60), Done::Now);
-        assert_eq!(
-            pace.done(false, t + ms(5), HZ60),
-            Done::Now,
-            "after the flip"
-        );
+        assert_eq!(pace.done(false, t + ms(5), HZ60), Done::Now, "after the flip");
         assert_eq!(
             pace.done(false, t + ms(5), HZ60),
             Done::After(HZ60 - ms(5)),
@@ -242,11 +224,7 @@ mod tests {
             flip + 2 * HZ60,
             "a refresh passed without a flip"
         );
-        assert_eq!(
-            next_refresh(flip, Some(flip), HZ60),
-            flip + HZ60,
-            "at the flip itself"
-        );
+        assert_eq!(next_refresh(flip, Some(flip), HZ60), flip + HZ60, "at the flip itself");
         assert_eq!(next_refresh(flip, None, HZ60), flip + HZ60, "no flip seen");
     }
 
@@ -264,10 +242,6 @@ mod tests {
             start(flip + HZ60 * 2),
             "a time just after a refresh shows at the next"
         );
-        assert_eq!(
-            start_for(flip + HZ60, None, HZ60),
-            start(flip + HZ60),
-            "no flip seen"
-        );
+        assert_eq!(start_for(flip + HZ60, None, HZ60), start(flip + HZ60), "no flip seen");
     }
 }

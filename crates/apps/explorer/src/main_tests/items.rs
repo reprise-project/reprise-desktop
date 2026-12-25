@@ -31,11 +31,8 @@ fn ascending_puts_folders_first_and_descending_reverses_it_all() {
 
 #[test]
 fn a_symlink_to_a_folder_sorts_among_the_files() {
-    let link = Item {
-        is_link: true,
-        broken_link: false,
-        ..item("b link", true, 7, "Shortcut", Some(5))
-    };
+    let link =
+        Item { is_link: true, broken_link: false, ..item("b link", true, 7, "Shortcut", Some(5)) };
     let items = [
         item("c", false, 1, "Text Document", Some(30)),
         link,
@@ -93,18 +90,10 @@ fn a_symlinked_folders_target_is_resolved_off_the_loop() {
     let gate = Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
-    let i = ex
-        .items
-        .iter()
-        .position(|it| it.name == "b link")
-        .expect("the link");
+    let i = ex.items.iter().position(|it| it.name == "b link").expect("the link");
     ex.sv.selection.set_only(Some(i));
     ex.open_selected(&mut ctx);
-    assert_eq!(
-        ex.place,
-        Place::Folder(real.clone()),
-        "nothing is read on the loop"
-    );
+    assert_eq!(ex.place, Place::Folder(real.clone()), "nothing is read on the loop");
 
     drop(closed);
     ex.held = None;
@@ -128,9 +117,7 @@ fn a_shortcut_whose_read_answers_late_puts_its_location_up_on_a_later_wake() {
 
     drop(closed);
     ex.held = None;
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.status.panels[0].text == "Location: /"
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.status.panels[0].text == "Location: /");
 }
 
 #[test]
@@ -163,10 +150,7 @@ fn one_selected_shortcut_shows_its_location_in_the_status_bar() {
         ex.status.panels[0].text.clone()
     };
     let mfolder = real.join("mfolder");
-    assert_eq!(
-        status(&mut ex, &["b link"]),
-        format!("Location: {}", mfolder.display())
-    );
+    assert_eq!(status(&mut ex, &["b link"]), format!("Location: {}", mfolder.display()));
     assert_eq!(status(&mut ex, &["c etc"]), "Location: /");
     assert_eq!(status(&mut ex, &["d.desktop"]), "Location: /bin");
     assert_eq!(status(&mut ex, &["e.desktop"]), "https://example.org/");
@@ -200,29 +184,15 @@ fn a_sort_keeps_the_selection_when_its_index_moves() {
     }
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let a = ex
-        .items
-        .iter()
-        .position(|it| it.name == "a.txt")
-        .expect("a.txt");
+    let a = ex.items.iter().position(|it| it.name == "a.txt").expect("a.txt");
     ex.sv.selection.set_only(Some(a));
 
     ex.sv.sort = Some((0, false));
     ex.resort();
 
-    let names: Vec<&str> = ex
-        .sv
-        .selection
-        .set
-        .iter()
-        .map(|&i| ex.items[i].name.as_str())
-        .collect();
+    let names: Vec<&str> = ex.sv.selection.set.iter().map(|&i| ex.items[i].name.as_str()).collect();
     assert_eq!(names, ["a.txt"]);
-    assert_eq!(
-        ex.sv.selection.focus,
-        Some(2),
-        "a.txt sorts last descending"
-    );
+    assert_eq!(ex.sv.selection.focus, Some(2), "a.txt sorts last descending");
 }
 
 #[test]
@@ -234,19 +204,14 @@ fn show_in_groups_heads_the_folder_by_the_sort_column() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.run(Command::Mode(shellview::Mode::Details), &mut ctx);
-    let size = (ex.sv.fields.iter())
-        .position(|f| *f == Field::Size)
-        .expect("a Size column");
+    let size = (ex.sv.fields.iter()).position(|f| *f == Field::Size).expect("a Size column");
     ex.run(Command::Sort(size), &mut ctx);
     assert!(ex.sv.groups.is_empty(), "off until asked");
     let big = ex.index_of(&dir.path().join("big.bin")).expect("big.bin");
     ex.sv.selection.set_only(Some(big));
 
     ex.run(Command::ShowInGroups, &mut ctx);
-    assert!(
-        ex.settings.groups && ex.settings_dirty,
-        "kept with the view"
-    );
+    assert!(ex.settings.groups && ex.settings_dirty, "kept with the view");
     let heads = |ex: &Explorer| -> Vec<(String, Vec<String>)> {
         let ends = (ex.sv.groups.iter().skip(1).map(|g| g.first)).chain([ex.items.len()]);
         (ex.sv.groups.iter().zip(ends))
@@ -263,15 +228,10 @@ fn show_in_groups_heads_the_folder_by_the_sort_column() {
     };
     assert_eq!(
         heads(&ex),
-        want(&[
-            ("Folders", &["docs"]),
-            ("Tiny", &["a.txt"]),
-            ("Medium", &["big.bin"])
-        ])
+        want(&[("Folders", &["docs"]), ("Tiny", &["a.txt"]), ("Medium", &["big.bin"])])
     );
-    let selected: Vec<&str> = (ex.sv.selection.set.iter())
-        .map(|&i| ex.items[i].name.as_str())
-        .collect();
+    let selected: Vec<&str> =
+        (ex.sv.selection.set.iter()).map(|&i| ex.items[i].name.as_str()).collect();
     assert_eq!(selected, ["big.bin"], "the selection follows its item");
     assert_eq!(ex.menu_state().groups, (true, true));
     let asc = ex.sv.sort.expect("sorted by Size").1;
@@ -300,9 +260,7 @@ fn each_folder_opens_on_its_own_sort_and_groups() {
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(a.clone()), &mut ctx);
     ex.run(Command::Mode(shellview::Mode::Details), &mut ctx);
-    let size = (ex.sv.fields.iter())
-        .position(|f| *f == Field::Size)
-        .expect("a Size column");
+    let size = (ex.sv.fields.iter()).position(|f| *f == Field::Size).expect("a Size column");
     ex.run(Command::Sort(size), &mut ctx);
     ex.run(Command::ShowInGroups, &mut ctx);
     assert_eq!((ex.sv.sort, ex.settings.groups), (Some((size, true)), true));
@@ -320,10 +278,7 @@ fn each_folder_opens_on_its_own_sort_and_groups() {
     assert!(!ex.sv.groups.is_empty(), "its groups come back");
 
     ex.run(Command::GoTo(Place::Computer), &mut ctx);
-    assert!(
-        !ex.settings.groups,
-        "a place without a folder opens without groups"
-    );
+    assert!(!ex.settings.groups, "a place without a folder opens without groups");
 }
 
 #[test]
@@ -346,11 +301,7 @@ fn each_folder_opens_in_its_own_view_and_one_never_set_in_its_kinds() {
     assert_eq!(go(&mut ex, &music, &mut ctx), Mode::Details);
     go(&mut ex, &videos, &mut ctx);
     ex.run(Command::Mode(Mode::Icons), &mut ctx);
-    assert_eq!(
-        go(&mut ex, &music, &mut ctx),
-        Mode::Details,
-        "the pick stays"
-    );
+    assert_eq!(go(&mut ex, &music, &mut ctx), Mode::Details, "the pick stays");
     assert_eq!(go(&mut ex, &docs, &mut ctx), Mode::Tiles);
     assert_eq!(go(&mut ex, &videos, &mut ctx), Mode::Icons);
 }
@@ -364,10 +315,7 @@ fn the_details_section_follows_the_selection() {
     let none: Vec<&Item> = vec![];
     assert_eq!(
         window::details_text("Documents", FolderKind::System, &none, None, None, true),
-        [
-            ("Documents".to_string(), true),
-            ("System Folder".to_string(), false)
-        ]
+        [("Documents".to_string(), true), ("System Folder".to_string(), false)]
     );
     assert_eq!(
         window::details_text("Reports", FolderKind::File, &none, None, None, true)[1],
@@ -392,18 +340,9 @@ fn the_details_section_follows_the_selection() {
     assert!(one[4].0.starts_with("Date Modified: "), "{:?}", one[4]);
 
     let pic = item("a.png", false, 1260, "PNG Image", Some(1_757_795_100));
-    let one = window::details_text(
-        "Documents",
-        FolderKind::File,
-        &[&pic],
-        Some((800, 600)),
-        None,
-        true,
-    );
-    assert_eq!(
-        one[3..5],
-        [gap.clone(), ("Dimensions: 800 x 600".to_string(), false)]
-    );
+    let one =
+        window::details_text("Documents", FolderKind::File, &[&pic], Some((800, 600)), None, true);
+    assert_eq!(one[3..5], [gap.clone(), ("Dimensions: 800 x 600".to_string(), false)]);
     assert_eq!(one[6], ("Size: 1.24 KB".to_string(), false));
     assert!(one[8].0.starts_with("Date Modified: "), "{:?}", one[8]);
 
@@ -415,26 +354,9 @@ fn the_details_section_follows_the_selection() {
         track: Some(3),
         ..Default::default()
     };
-    let one = window::details_text(
-        "Music",
-        FolderKind::File,
-        &[&song],
-        None,
-        Some(&media),
-        true,
-    );
-    let lines: Vec<&str> = (one.iter().skip(4).step_by(2))
-        .map(|(l, _)| l.as_str())
-        .collect();
-    assert_eq!(
-        lines[..4],
-        [
-            "Title: Song A",
-            "Album: First Light",
-            "Track: 3",
-            "Length: 3:25"
-        ]
-    );
+    let one = window::details_text("Music", FolderKind::File, &[&song], None, Some(&media), true);
+    let lines: Vec<&str> = (one.iter().skip(4).step_by(2)).map(|(l, _)| l.as_str()).collect();
+    assert_eq!(lines[..4], ["Title: Song A", "Album: First Light", "Track: 3", "Length: 3:25"]);
     assert!(lines[4].starts_with("Date Modified: "), "{lines:?}");
     assert_eq!(lines[5], "Size: 1.24 KB");
 
@@ -473,11 +395,7 @@ fn a_shortcut_picked_while_anothers_read_is_out_is_read_once_that_one_lands() {
     pick(&mut ex, &mut ctx, "c one");
     pick(&mut ex, &mut ctx, "d two");
     let out = ex.link_status.as_ref().map(|(at, _)| at.clone());
-    assert_eq!(
-        out,
-        Some(real.join("c one")),
-        "d two waits for c one's read"
-    );
+    assert_eq!(out, Some(real.join("c one")), "d two waits for c one's read");
 
     drop(closed);
     ex.held = None;

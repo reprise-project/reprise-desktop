@@ -102,10 +102,7 @@ const PARTNER: BoxInks = BoxInks {
 type Paint = fn(i32) -> PartImage;
 
 pub fn painters() -> [(Part, Paint); 2] {
-    [
-        (Part::CrumbField, |d| field_part(&FIELD, d)),
-        (Part::CrumbButton, box_part),
-    ]
+    [(Part::CrumbField, |d| field_part(&FIELD, d)), (Part::CrumbButton, box_part)]
 }
 
 fn stack(frames: impl IntoIterator<Item = Canvas>) -> Canvas {
@@ -195,14 +192,8 @@ mod tests {
     use crate::pins::fnv;
 
     fn part(mode: Mode, part: Part, d: i32) -> PartImage {
-        let s = Settings {
-            mode,
-            ..Settings::default()
-        };
-        build_at(&s, d)
-            .part(part)
-            .expect("glass paints the part")
-            .clone()
+        let s = Settings { mode, ..Settings::default() };
+        build_at(&s, d).part(part).expect("glass paints the part").clone()
     }
 
     #[test]
@@ -254,10 +245,7 @@ mod tests {
     #[test]
     fn the_field_at_rest_lets_the_glass_through_and_is_opaque_while_editing() {
         let img = part(Mode::Light, Part::CrumbField, 1);
-        let mid = |state: usize| {
-            img.atlas
-                .get(FIELD_W / 2, state as i32 * FIELD_H + FIELD_H / 2)
-        };
+        let mid = |state: usize| img.atlas.get(FIELD_W / 2, state as i32 * FIELD_H + FIELD_H / 2);
         assert_eq!(mid(0) >> 24, u32::from(FIELD_FACE_ALPHA));
         assert_eq!(mid(1) >> 24, u32::from(FIELD_FACE_HOT_ALPHA));
         assert_eq!(mid(2), 0xFFFF_FFFF);

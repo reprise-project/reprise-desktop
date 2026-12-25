@@ -61,20 +61,15 @@ impl State {
 
     /// A press or key goes to `to`. Only the person's own counts: a program's could pick its moment.
     pub(crate) fn note_password_input(&mut self, to: Option<&Client>) {
-        let person = matches!(
-            self.inputproto.source,
-            InputSource::Physical | InputSource::Remote
-        );
+        let person = matches!(self.inputproto.source, InputSource::Physical | InputSource::Remote);
         let Some(to) = to.filter(|_| person) else {
             return;
         };
         let pid = (to.get_data::<ClientState>()).and_then(|d| d.peer_pid());
         let boxes = |pid| {
-            (self.windows.iter())
-                .filter(|x| x.asks && x.mapped)
-                .any(|x| {
-                    self.prompt_pid(x.id) == Some(pid) && (x.password || asks_passphrases(pid))
-                })
+            (self.windows.iter()).filter(|x| x.asks && x.mapped).any(|x| {
+                self.prompt_pid(x.id) == Some(pid) && (x.password || asks_passphrases(pid))
+            })
         };
         if pid.is_some_and(boxes) {
             self.password_typed = Some((to.id(), std::time::Instant::now()));
@@ -143,9 +138,7 @@ impl State {
 
     /// Raises the prompt with the keyboard over a window that came up.
     pub(crate) fn raise_front_prompt(&mut self) {
-        let front = self
-            .front_prompt()
-            .and_then(|p| Some((p, self.win(p)?.tree)));
+        let front = self.front_prompt().and_then(|p| Some((p, self.win(p)?.tree)));
         if let Some((p, tree)) = front {
             self.restack();
             self.scene.raise_to_top(tree);
@@ -233,11 +226,7 @@ impl State {
             nodes.sort_by_key(|&(at, _)| at);
             nodes.into_iter().map(|(_, n)| n).collect::<Vec<_>>()
         };
-        let layers = [
-            self.layers.prompts,
-            self.layers.fullscreen,
-            self.layers.menu,
-        ];
+        let layers = [self.layers.prompts, self.layers.fullscreen, self.layers.menu];
         for nodes in layers.map(ordered) {
             self.scene.reorder_in_place(&nodes);
         }
@@ -449,9 +438,7 @@ mod tests {
     }
 
     fn key(h: &mut Harness, code: u32, down: bool) {
-        h.from(InputSource::Physical, |s| {
-            s.handle_key((code + 8).into(), down, InputTime::now())
-        });
+        h.from(InputSource::Physical, |s| s.handle_key((code + 8).into(), down, InputTime::now()));
     }
 
     fn close(h: &mut Harness, c: &mut TestClient, t: Toplevel) {
@@ -536,11 +523,7 @@ mod tests {
         key(&mut h, KEY_D, false);
         key(&mut h, KEY_ALT, false);
         h.roundtrip(&mut b);
-        assert!(
-            b.side.keys.iter().all(|&(_, down)| !down),
-            "{:?}",
-            b.side.keys
-        );
+        assert!(b.side.keys.iter().all(|&(_, down)| !down), "{:?}", b.side.keys);
     }
 
     #[test]
@@ -716,10 +699,8 @@ mod tests {
     }
 
     /// The programs with a main window and a box over it that is typed into, and that one's tag.
-    const TYPED_INTO: [(i32, &str); 2] = [
-        (TEST_BLUETOOTH_PID, crate::window::DEVICE_PROMPT_TAG),
-        KEY_BOX,
-    ];
+    const TYPED_INTO: [(i32, &str); 2] =
+        [(TEST_BLUETOOTH_PID, crate::window::DEVICE_PROMPT_TAG), KEY_BOX];
     const KEY_BOX: (i32, &str) = (TEST_NETWORK_PID, "fixed-dialog password-box");
 
     /// One of [`TYPED_INTO`]'s boxes and the main window it is over.
@@ -820,9 +801,7 @@ mod tests {
     #[test]
     fn a_window_over_all_others_opens_under_the_prompt_too() {
         let kinds: [(&str, Set); 2] = [
-            ("fullscreen", |_, c, t| {
-                c.side.shells[t.shell].toplevel.set_fullscreen(None)
-            }),
+            ("fullscreen", |_, c, t| c.side.shells[t.shell].toplevel.set_fullscreen(None)),
             ("always on top", |h, _, t| h.state.set_on_top(t.id, true)),
         ];
         for (kind, set) in kinds {
@@ -1026,9 +1005,7 @@ mod tests {
     fn a_password_box_is_typed_into_by_the_person_until_they_turn_to_another_program() {
         let tap = |h: &mut Harness, source| {
             for down in [true, false] {
-                h.from(source, |s| {
-                    s.handle_key((KEY_D + 8).into(), down, InputTime::now())
-                });
+                h.from(source, |s| s.handle_key((KEY_D + 8).into(), down, InputTime::now()));
             }
         };
         let plain = (KEY_BOX.0, crate::window::FIXED_DIALOG_TAG);
@@ -1280,28 +1257,13 @@ mod tests {
         let started: Then = |h| crate::mapfocus::grant(STARTED, h.state.turns.count());
         let paused: Then = |h| h.state.turns.age_client_input(crate::mapfocus::JUST_TYPED);
         let process = Asker::process;
-        let app = |id: &str| Asker {
-            pid: None,
-            app_id: Some(id.into()),
-        };
+        let app = |id: &str| Asker { pid: None, app_id: Some(id.into()) };
         for (what, client, then, asker, takes) in [
             ("nobody known", this, nothing, Asker::default(), false),
             ("another process", this, nothing, process(1), false),
-            (
-                "the front one",
-                this,
-                nothing,
-                process(std::process::id()),
-                true,
-            ),
+            ("the front one", this, nothing, process(std::process::id()), true),
             ("another app", flatpak, nothing, app("org.example.B"), false),
-            (
-                "the front app",
-                flatpak,
-                nothing,
-                app("org.example.App"),
-                true,
-            ),
+            ("the front app", flatpak, nothing, app("org.example.App"), true),
             ("the front entry", this, installed, app("app"), true),
             ("just started", this, started, process(STARTED as u32), true),
             ("typed a while ago", this, paused, Asker::default(), true),
@@ -1349,14 +1311,11 @@ mod tests {
     fn a_file_box_that_waited_behind_a_prompt_takes_no_key_of_another_window_either() {
         type Leave = fn(&mut Harness, &mut TestClient, Toplevel, WindowId);
         let ways: [(&str, Leave); 3] = [
-            (
-                "withdrawn while the person types elsewhere",
-                |h, a, one, w| {
-                    h.state.focus_window(w);
-                    tap(h, KEY_D);
-                    close(h, a, one);
-                },
-            ),
+            ("withdrawn while the person types elsewhere", |h, a, one, w| {
+                h.state.focus_window(w);
+                tap(h, KEY_D);
+                close(h, a, one);
+            }),
             ("answered", |h, a, one, _| {
                 tap(h, KEY_ENTER);
                 close(h, a, one);
@@ -1417,10 +1376,7 @@ mod tests {
         let at = |h: &Harness| {
             let r = h.state.win(t.id).unwrap().frame_rect();
             let mid = (r.x + r.width / 2, r.y + r.height / 2);
-            match h
-                .state
-                .scene_hit((f64::from(mid.0), f64::from(mid.1)).into())
-            {
+            match h.state.scene_hit((f64::from(mid.0), f64::from(mid.1)).into()) {
                 crate::input::Hit::Surface { window, .. } => window,
                 _ => None,
             }

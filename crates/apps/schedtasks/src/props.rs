@@ -43,12 +43,7 @@ fn page(icon: Option<Canvas>) -> Form {
         Item::label_at(NAME, 70, 54, 272, ""),
         Item::new("sep1", Rect::new(18, 90, 324, 2), Control::Separator),
     ];
-    let labels = [
-        "schedule_label",
-        "settings_label",
-        "next_label",
-        "last_label",
-    ];
+    let labels = ["schedule_label", "settings_label", "next_label", "last_label"];
     let labels = labels.into_iter().chain(["result_label", "status_label"]);
     for (i, ((id, label), label_id)) in rows().into_iter().zip(labels).enumerate() {
         let y = 102 + i as i32 * PITCH;
@@ -95,12 +90,7 @@ impl Props {
         let tabs: Vec<&str> = tabs.iter().map(String::as_str).collect();
         let mut sheet = PropSheet::new(&tabs, vec![page(icon)], CLIENT);
         sheet.set_apply_enabled(false);
-        let mut p = Props {
-            timer: t.timer.clone(),
-            sheet,
-            name: String::new(),
-            run_missed: false,
-        };
+        let mut p = Props { timer: t.timer.clone(), sheet, name: String::new(), run_missed: false };
         p.refresh(t, is_12h);
         p
     }
@@ -219,14 +209,8 @@ mod tests {
     #[test]
     fn the_greyed_box_says_why() {
         let task = |ours, settings: &[&str]| {
-            let calendar = settings
-                .iter()
-                .map(|s| ("OnCalendar".into(), s.to_string()));
-            Task {
-                ours,
-                calendar: calendar.collect(),
-                ..sample()
-            }
+            let calendar = settings.iter().map(|s| ("OnCalendar".into(), s.to_string()));
+            Task { ours, calendar: calendar.collect(), ..sample() }
         };
         let why = |t: &Task| {
             let p = Props::new(t, None, false);
@@ -244,15 +228,9 @@ mod tests {
         assert_eq!(why(&task(false, &[daily])), not_ours);
         let by_hand = task(true, &[daily, once]);
         assert_eq!(why(&by_hand), not_ours, "changed by hand");
-        let log_on = Task {
-            monotonic: vec![("OnStartupUSec".into(), 30 * S)],
-            ..task(true, &[])
-        };
+        let log_on = Task { monotonic: vec![("OnStartupUSec".into(), 30 * S)], ..task(true, &[]) };
         assert_eq!(why(&log_on), "Tasks that run at log on are not run later.");
-        let mut t = Task {
-            next: Some(2_000_000 * S),
-            ..task(true, &[once])
-        };
+        let mut t = Task { next: Some(2_000_000 * S), ..task(true, &[once]) };
         assert_eq!(why(&t), "", "its time is to come");
         t.next = None;
         let over = "The time of this task has passed, so it does not run again.";
@@ -269,11 +247,7 @@ mod tests {
     fn the_sheet_follows_the_timer_and_keeps_its_command_read_only() {
         let mut p = Props::new(&sample(), None, false);
         p.refresh(
-            &Task {
-                timer_state: "inactive".into(),
-                command: "/usr/bin/other".into(),
-                ..sample()
-            },
+            &Task { timer_state: "inactive".into(), command: "/usr/bin/other".into(), ..sample() },
             false,
         );
         assert_eq!(text(&p, STATUS), "Disabled");

@@ -81,11 +81,7 @@ pub trait Verifier {
 }
 
 pub fn failure_text(notices: &[String]) -> String {
-    if notices.is_empty() {
-        incorrect()
-    } else {
-        notices.join("\n")
-    }
+    if notices.is_empty() { incorrect() } else { notices.join("\n") }
 }
 
 /// Failed checks before the back-off starts, and how long after its last failure it is forgotten.
@@ -145,11 +141,7 @@ impl PamVerifier {
     /// `login` without our own file: every distribution ships it, so an unpackaged build can still
     /// be unlocked. On Arch that stack runs pam_nologin in `auth`, so /run/nologin blocks it.
     pub fn lock_service() -> &'static str {
-        if Path::new("/etc/pam.d/reprise").exists() {
-            "reprise"
-        } else {
-            "login"
-        }
+        if Path::new("/etc/pam.d/reprise").exists() { "reprise" } else { "login" }
     }
 }
 
@@ -254,11 +246,7 @@ pub fn current_user() -> String {
     if let Some(name) = FOUND.get() {
         return name.clone();
     }
-    let name = pick_user(
-        passwd_name(),
-        std::env::var("USER").ok(),
-        std::env::var("LOGNAME").ok(),
-    );
+    let name = pick_user(passwd_name(), std::env::var("USER").ok(), std::env::var("LOGNAME").ok());
     if !name.is_empty() {
         let _ = FOUND.set(name.clone());
     }
@@ -288,11 +276,7 @@ fn pick_shown(full: String, login: String) -> String {
 }
 
 fn pick_user(passwd: Option<String>, user: Option<String>, logname: Option<String>) -> String {
-    [passwd, user, logname]
-        .into_iter()
-        .flatten()
-        .find(|s| !s.is_empty())
-        .unwrap_or_default()
+    [passwd, user, logname].into_iter().flatten().find(|s| !s.is_empty()).unwrap_or_default()
 }
 
 /// From the passwd database. The buffer grows on ERANGE (a long LDAP entry) up to 64 KiB.
@@ -322,9 +306,7 @@ fn passwd_name() -> Option<String> {
         }
         // SAFETY: getpwuid_r succeeded, so `pw_name` is a NUL-terminated
         // string in `buf`, which is still in scope.
-        let name = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }
-            .to_string_lossy()
-            .into_owned();
+        let name = unsafe { std::ffi::CStr::from_ptr(pwd.pw_name) }.to_string_lossy().into_owned();
         return Some(name);
     }
 }
@@ -365,10 +347,7 @@ mod tests {
     fn status(code: c_int) -> Result<(), PamError> {
         match code {
             ffi::PAM_SUCCESS => Ok(()),
-            code => Err(PamError {
-                code,
-                text: String::new(),
-            }),
+            code => Err(PamError { code, text: String::new() }),
         }
     }
 
@@ -394,21 +373,13 @@ mod tests {
         );
         assert!(account_ran.take());
         assert_eq!(
-            code(authenticate_then_account(
-                true,
-                ok(),
-                acct(ffi::PAM_SUCCESS)
-            )),
+            code(authenticate_then_account(true, ok(), acct(ffi::PAM_SUCCESS))),
             Ok(Passed::Current)
         );
         assert!(account_ran.take());
         let wrong = || status(ffi::PAM_AUTH_ERR);
         assert_eq!(
-            code(authenticate_then_account(
-                true,
-                wrong(),
-                acct(ffi::PAM_SUCCESS)
-            )),
+            code(authenticate_then_account(true, wrong(), acct(ffi::PAM_SUCCESS))),
             Err(ffi::PAM_AUTH_ERR)
         );
         assert!(!account_ran.take(), "a wrong password ends it");
@@ -424,21 +395,14 @@ mod tests {
     fn a_right_password_that_must_be_changed_unlocks_and_says_so() {
         let ok = || status(ffi::PAM_SUCCESS);
         let expired = || status(ffi::PAM_NEW_AUTHTOK_REQD);
-        assert_eq!(
-            code(authenticate_then_account(true, ok(), expired)),
-            Ok(Passed::Expired)
-        );
+        assert_eq!(code(authenticate_then_account(true, ok(), expired)), Ok(Passed::Expired));
         assert_eq!(
             code(authenticate_then_account(true, expired(), ok)),
             Err(ffi::PAM_NEW_AUTHTOK_REQD),
             "only the account step's word counts"
         );
         assert_eq!(
-            code(authenticate_then_account(
-                true,
-                status(ffi::PAM_AUTH_ERR),
-                expired
-            )),
+            code(authenticate_then_account(true, status(ffi::PAM_AUTH_ERR), expired)),
             Err(ffi::PAM_AUTH_ERR)
         );
     }
@@ -463,10 +427,7 @@ mod tests {
         assert!(!finger(&mut m, Line::Info(prompt.into())));
         assert_eq!(m.said().as_deref(), Some(prompt));
         assert_eq!(m.message, None);
-        assert!(!finger(
-            &mut m,
-            Line::Error("Failed to match fingerprint".into())
-        ));
+        assert!(!finger(&mut m, Line::Error("Failed to match fingerprint".into())));
         assert_eq!(m.message.as_deref(), Some("Failed to match fingerprint"));
         assert_eq!(m.password.text(), "hunt", "a miss keeps what was typed");
         m.message = None;
@@ -487,10 +448,7 @@ mod tests {
             finger(&mut m, Line::Info("Swipe your finger".into()));
             finger(&mut m, Line::Error("Failed to match fingerprint".into()));
             m.message = None;
-            assert!(
-                !finger(&mut m, Line::Result(rc)),
-                "PAM code {rc} does not unlock"
-            );
+            assert!(!finger(&mut m, Line::Result(rc)), "PAM code {rc} does not unlock");
             assert_eq!(m.hint, None);
             assert_eq!(m.message, None, "code {rc} adds no text of its own");
             assert_eq!(m.password.text(), "hunter", "code {rc} leaves the password");
@@ -505,8 +463,7 @@ mod tests {
 
     fn typed_screen() -> Logon {
         let mut m = screen();
-        m.password
-            .key(reprisekit::textedit::EditKey::Insert("hunter".into()));
+        m.password.key(reprisekit::textedit::EditKey::Insert("hunter".into()));
         m
     }
 
@@ -563,10 +520,7 @@ mod tests {
         ];
         let (rc, answers) = ask(&mut creds, &msgs);
         assert_eq!(rc, ffi::PAM_SUCCESS);
-        assert_eq!(
-            answers,
-            [Some("someone".into()), Some("hunter2".into()), None, None]
-        );
+        assert_eq!(answers, [Some("someone".into()), Some("hunter2".into()), None, None]);
         assert_eq!(creds.notices, ["note", "Account locked."]);
     }
 
@@ -603,10 +557,7 @@ mod tests {
         }
         let mut none = no_answer;
         let mut creds = creds(&mut none);
-        let msgs = [
-            (ffi::PAM_PROMPT_ECHO_ON, "login:"),
-            (ffi::PAM_PROMPT_ECHO_ON, "Code:"),
-        ];
+        let msgs = [(ffi::PAM_PROMPT_ECHO_ON, "login:"), (ffi::PAM_PROMPT_ECHO_ON, "Code:")];
         assert_eq!(ask(&mut creds, &msgs), (ffi::PAM_CONV_ERR, Vec::new()));
     }
 
@@ -629,10 +580,7 @@ mod tests {
         assert_eq!(rc, ffi::PAM_SUCCESS);
         assert_eq!(answers, [Some("answer 2".into())]);
         drop(creds);
-        assert_eq!(
-            asked,
-            [("Verification code:".into(), true), ("PIN:".into(), false)]
-        );
+        assert_eq!(asked, [("Verification code:".into(), true), ("PIN:".into(), false)]);
     }
 
     #[test]
@@ -669,10 +617,7 @@ mod tests {
         .unwrap();
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
-        h.state.lock.helpers = crate::lockview::Helpers {
-            finger: |_| None,
-            ..Default::default()
-        };
+        h.state.lock.helpers = crate::lockview::Helpers { finger: |_| None, ..Default::default() };
         crate::lockview::lock(&mut h.state);
         let l = h.state.lock.console.as_ref().expect("locked");
         assert!(l.view.play.is_none(), "the screen stands still");

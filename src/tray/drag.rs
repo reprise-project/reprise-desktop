@@ -43,11 +43,7 @@ pub fn press(state: &mut State, bar: TreeId, id: String, from: Source) {
     let hidden = !tray.shown().iter().any(|i| i.id == id);
     tray.held = Some(Held { id, from, hidden });
     let p = state.pointer_location();
-    state.interaction = Interaction::TrayPress {
-        bar,
-        p0: (p.x, p.y),
-        dragging: false,
-    };
+    state.interaction = Interaction::TrayPress { bar, p0: (p.x, p.y), dragging: false };
 }
 
 /// Past the drag distance the drag starts, and the line follows the gap under the pointer.
@@ -58,20 +54,13 @@ pub fn moved(state: &mut State, bar: TreeId, p0: (f64, f64), dragging: bool) {
     };
     let (dx, dy) = (p.x - p0.0, p.y - p0.1);
     let far = match state.tray.as_ref().and_then(|t| t.held.as_ref()) {
-        Some(Held {
-            from: Source::Flyout,
-            ..
-        }) => dx.abs().max(dy.abs()),
+        Some(Held { from: Source::Flyout, .. }) => dx.abs().max(dy.abs()),
         _ => b.layout.quick_drag(dx, dy),
     };
     if !dragging && far < f64::from(DRAG_PX) {
         return;
     }
-    state.interaction = Interaction::TrayPress {
-        bar,
-        p0,
-        dragging: true,
-    };
+    state.interaction = Interaction::TrayPress { bar, p0, dragging: true };
     if let Some(b) = state.bar(bar)
         && (drawn(state, b) != b.tray_drag || hides(state, b) != b.tray_drop_hides)
     {
@@ -88,10 +77,7 @@ pub fn drawn(state: &State, b: &Bar) -> Option<TrayDrag> {
         Some(Drop::Gap(g)) => Some(g),
         _ => None,
     };
-    Some(TrayDrag {
-        cell: cell_of(state, b, id),
-        gap,
-    })
+    Some(TrayDrag { cell: cell_of(state, b, id), gap })
 }
 
 /// A release now would hide the dragged icon: the ^ cell or arrow draws held.
@@ -102,11 +88,9 @@ pub fn hides(state: &State, b: &Bar) -> bool {
 /// None unless the left button drags an icon over `b`.
 fn dragging_over(state: &State, b: &Bar) -> Option<Point<f64, Logical>> {
     match state.interaction {
-        Interaction::TrayPress {
-            bar,
-            dragging: true,
-            ..
-        } if bar == b.tree => Some(state.pointer_location()),
+        Interaction::TrayPress { bar, dragging: true, .. } if bar == b.tree => {
+            Some(state.pointer_location())
+        }
         _ => None,
     }
 }
@@ -234,11 +218,7 @@ fn target(state: &State, b: &Bar, p: Point<f64, Logical>) -> Option<Drop> {
     let (x, y) = state.bar_local(b, p.x, p.y);
     if cells.is_empty() {
         // No icon on the row: anywhere in the well drops before the built-in cells.
-        return b
-            .layout
-            .notification
-            .contains(x, y)
-            .then_some(Drop::Gap(cells.start));
+        return b.layout.notification.contains(x, y).then_some(Drop::Gap(cells.start));
     }
     let own = cell_of(state, b, &held.id).filter(|c| cells.contains(c));
     let gap = b.layout.tray_gap(x, y, cells)?;
@@ -294,11 +274,7 @@ pub(super) fn reorder(tray: &mut Tray, id: &str, gap: usize) -> bool {
     // Items of one program share its key and stay together: the neighbours are other keys.
     let other = |i: &&super::TrayItem| i.key != key;
     let before = shown[gap..].iter().find(other).map(|i| i.key.as_str());
-    let after = shown[..gap]
-        .iter()
-        .rev()
-        .find(other)
-        .map(|i| i.key.as_str());
+    let after = shown[..gap].iter().rev().find(other).map(|i| i.key.as_str());
     if before.is_none() && after.is_none() {
         return false;
     }

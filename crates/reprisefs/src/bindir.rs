@@ -86,11 +86,7 @@ impl BinDir {
             }
             Err(e) => Err(e),
         };
-        Ok(BinDir {
-            files: sub(c"files")?,
-            info: sub(c"info")?,
-            root: root_fd,
-        })
+        Ok(BinDir { files: sub(c"files")?, info: sub(c"info")?, root: root_fd })
     }
 
     /// The names in `files/`. An error is no empty folder: a record is orphaned only by a whole list.
@@ -210,10 +206,8 @@ impl BinDir {
 
     /// Returns what stays, with why. Only for the holder of [`BinDir::clear_alone`].
     pub(crate) fn erase_left_aside(&self) -> Vec<(OsString, io::Error)> {
-        let left = (self.expunged()).map_or_else(
-            |_| Vec::new(),
-            |fd| names(&Sub::Dir(fd)).unwrap_or_default(),
-        );
+        let left = (self.expunged())
+            .map_or_else(|_| Vec::new(), |fd| names(&Sub::Dir(fd)).unwrap_or_default());
         (left.into_iter())
             .filter_map(|aside| self.erase_aside(&aside).err().map(|e| (aside, e)))
             .collect()
@@ -245,11 +239,7 @@ impl BinDir {
     /// Unlinks a link or file in a folder's place, and `directorysizes`. A stray folder stays.
     pub(crate) fn clear_strays(&self) -> io::Result<()> {
         let expunged = own_sub(self.root.as_fd(), EXPUNGED).unwrap_or(Sub::Missing);
-        let subs = [
-            (c"files", &self.files),
-            (c"info", &self.info),
-            (EXPUNGED, &expunged),
-        ];
+        let subs = [(c"files", &self.files), (c"info", &self.info), (EXPUNGED, &expunged)];
         for (name, sub) in subs {
             if matches!(sub, Sub::Stray) {
                 match crate::ops::unlink_at(self.root.as_fd(), name, 0) {
@@ -598,25 +588,17 @@ pub(crate) fn changed() -> io::Error {
 }
 
 pub(crate) fn other_drive() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::CrossesDevices,
-        reprisekit::tr!("restore-folder-other-drive"),
-    )
+    io::Error::new(io::ErrorKind::CrossesDevices, reprisekit::tr!("restore-folder-other-drive"))
 }
 
 /// Plain steps only: None with a `.`, `..` or root in it.
 pub(crate) fn beneath(top: &Path, path: &Path) -> Option<PathBuf> {
     let rel = path.strip_prefix(top).ok()?;
-    rel.components()
-        .all(|c| matches!(c, Component::Normal(_)))
-        .then(|| rel.to_path_buf())
+    rel.components().all(|c| matches!(c, Component::Normal(_))).then(|| rel.to_path_buf())
 }
 
 pub(crate) fn outside() -> io::Error {
-    io::Error::new(
-        io::ErrorKind::InvalidData,
-        reprisekit::tr!("restore-record-outside-drive"),
-    )
+    io::Error::new(io::ErrorKind::InvalidData, reprisekit::tr!("restore-record-outside-drive"))
 }
 
 fn open_drive_root(top: &Path, root: &Path, uid: u32) -> io::Result<OwnedFd> {

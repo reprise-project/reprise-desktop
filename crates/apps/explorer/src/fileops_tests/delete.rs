@@ -3,10 +3,7 @@ use super::*;
 #[test]
 fn the_tree_menus_file_rows_take_the_node() {
     let _guard = lock(&TRASH_ENV);
-    let home = tempfile::Builder::new()
-        .prefix("treemenu")
-        .tempdir()
-        .expect("a temp dir");
+    let home = tempfile::Builder::new().prefix("treemenu").tempdir().expect("a temp dir");
     let dir = home.path().join("folder");
     let sub = dir.join("Reports");
     std::fs::create_dir_all(&sub).expect("mkdir");
@@ -14,9 +11,7 @@ fn the_tree_menus_file_rows_take_the_node() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
     ex.folders.show_hidden = true;
-    ex.sv
-        .selection
-        .set_only(ex.items.iter().position(|it| it.name == "a.txt"));
+    ex.sv.selection.set_only(ex.items.iter().position(|it| it.name == "a.txt"));
     ex.build_tree(&mut ctx);
     ex.tree_follow(&Place::Folder(sub.clone()), &mut ctx);
     assert_eq!(ex.node_folder(), Some((sub.clone(), "Reports".to_string())));
@@ -52,10 +47,7 @@ fn shift_delete_on_a_folders_node_asks_to_erase_it() {
     ex.focus = crate::Focus::Tree;
 
     let asked = |ex: &mut Explorer, ctx: &mut Ctx, shift: bool| {
-        let mods = repriseapp::Mods {
-            shift,
-            ..Default::default()
-        };
+        let mods = repriseapp::Mods { shift, ..Default::default() };
         let k = repriseapp::KeyInput {
             sym: keysym::DELETE,
             utf8: None,
@@ -71,14 +63,8 @@ fn shift_delete_on_a_folders_node_asks_to_erase_it() {
         ex.dismiss_up(ctx);
         erase
     };
-    assert!(
-        !asked(&mut ex, &mut ctx, false),
-        "Delete recycles the folder"
-    );
-    assert!(
-        asked(&mut ex, &mut ctx, true),
-        "Shift+Delete erases the folder"
-    );
+    assert!(!asked(&mut ex, &mut ctx, false), "Delete recycles the folder");
+    assert!(asked(&mut ex, &mut ctx, true), "Shift+Delete erases the folder");
     assert!(sub.exists());
 }
 
@@ -170,21 +156,12 @@ fn file_commands_in_the_tree_act_on_the_shown_folder_not_on_the_lists_selection(
     ] {
         assert!(!live.contains(&on_list), "{on_list:?} acts on the list");
     }
-    let deletes = live
-        .iter()
-        .filter(|c| **c == Command::NodeDelete { erase: false });
-    assert_eq!(
-        deletes.count(),
-        2,
-        "File's and Organize's Delete take the node"
-    );
+    let deletes = live.iter().filter(|c| **c == Command::NodeDelete { erase: false });
+    assert_eq!(deletes.count(), 2, "File's and Organize's Delete take the node");
 
     ex.focus = crate::Focus::View;
-    for (sym, shift) in [
-        (keysym::DELETE, false),
-        (keysym::DELETE, true),
-        (keysym::KP_DELETE, true),
-    ] {
+    for (sym, shift) in [(keysym::DELETE, false), (keysym::DELETE, true), (keysym::KP_DELETE, true)]
+    {
         let reply = press(&mut ex, &mut ctx, sym, false, shift, false);
         assert!(reply.copy.is_none() && reply.copy_files.is_none());
         let want = (vec![dir.join("a.txt")], shift);
@@ -197,11 +174,7 @@ fn press_in_the_tree(ex: &mut Explorer, ctx: &mut Ctx, sym: u32, ctrl: bool, shi
     let k = repriseapp::KeyInput {
         sym,
         utf8: None,
-        mods: repriseapp::Mods {
-            ctrl,
-            shift,
-            alt: false,
-        },
+        mods: repriseapp::Mods { ctrl, shift, alt: false },
         edit: reprisekit::textedit::key_for(sym, ctrl, shift, None),
     };
     ex.key(k, ctx);
@@ -368,10 +341,7 @@ fn properties_on_homes_node_opens_homes_sheet() {
     let k = repriseapp::KeyInput {
         sym: keysym::RETURN,
         utf8: None,
-        mods: repriseapp::Mods {
-            alt: true,
-            ..Default::default()
-        },
+        mods: repriseapp::Mods { alt: true, ..Default::default() },
         edit: None,
     };
     ex.key(k, &mut ctx);
@@ -390,10 +360,7 @@ fn a_delete_prompt_has_the_prompt_caption() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: false }, &mut ctx);
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Confirm(_))),
-        "Delete asks"
-    );
+    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "Delete asks");
     assert_eq!(ex.caption(crate::dialogs::DIALOG), Caption::Prompt);
     assert_eq!(ex.caption(crate::props_dialog::PROPS), Caption::Help);
     assert_eq!(ex.caption(repriseapp::MAIN), Caption::Window);
@@ -437,20 +404,11 @@ fn the_delete_prompt_answers_on_the_release_over_its_button() {
     ex.dialog_event(pointer_press(yes), &mut ctx);
     assert!(up(&ex), "the press keeps the prompt up");
     assert!(draw(&ex, &ctx) != still, "Yes is drawn pressed");
-    assert!(
-        draw(&ex, &ctx) != still,
-        "Yes stays pressed through a redraw"
-    );
+    assert!(draw(&ex, &ctx) != still, "Yes stays pressed through a redraw");
     ex.dialog_event(pointer_release(yes), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        ex.dialog().is_none(),
-        "the release over Yes answers the prompt"
-    );
-    assert!(
-        !dir.join("a.txt").exists(),
-        "Yes sends a.txt to the Recycle Bin"
-    );
+    assert!(ex.dialog().is_none(), "the release over Yes answers the prompt");
+    assert!(!dir.join("a.txt").exists(), "Yes sends a.txt to the Recycle Bin");
 }
 
 #[test]
@@ -462,15 +420,9 @@ fn an_arrow_moves_the_delete_prompt_s_focus_and_enter_presses_it() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: false }, &mut ctx);
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Confirm(_))),
-        "Delete asks"
-    );
+    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "Delete asks");
     ex.dialog_event(right(), &mut ctx);
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Confirm(_))),
-        "Right leaves the prompt up"
-    );
+    assert!(matches!(ex.dialog(), Some(Dialog::Confirm(_))), "Right leaves the prompt up");
     ex.dialog_event(enter(), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "Enter on No closes the prompt");
@@ -495,11 +447,7 @@ fn enter_on_the_shift_delete_prompt_keeps_the_file() {
     assert_eq!(focused(&ex), Some(BUTTON_IDS[0]), "Delete opens on Yes");
     ex.take_up();
     ex.run(Command::Delete { erase: true }, &mut ctx);
-    assert_eq!(
-        focused(&ex),
-        Some(BUTTON_IDS[1]),
-        "Shift+Delete opens on No"
-    );
+    assert_eq!(focused(&ex), Some(BUTTON_IDS[1]), "Shift+Delete opens on No");
     ex.dialog_event(enter(), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "Enter closes the prompt");
@@ -518,17 +466,12 @@ fn the_shift_delete_prompt_says_the_items_go_for_good() {
     let mut asked = |ex: &mut Explorer, picked: &[usize]| {
         ex.sv.selection.set = picked.iter().copied().collect();
         ex.run(Command::Delete { erase: true }, &mut ctx);
-        let Some(Dialog::Confirm(c)) = ex.dialog() else {
-            panic!("the prompt is up")
-        };
+        let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the prompt is up") };
         let text = c.text.clone();
         ex.take_up();
         text
     };
-    assert_eq!(
-        asked(&mut ex, &[0]),
-        "Are you sure you want to permanently delete 'a.txt'?"
-    );
+    assert_eq!(asked(&mut ex, &[0]), "Are you sure you want to permanently delete 'a.txt'?");
     assert_eq!(
         asked(&mut ex, &[0, 1]),
         "Are you sure you want to permanently delete these 2 items?"
@@ -537,10 +480,7 @@ fn the_shift_delete_prompt_says_the_items_go_for_good() {
 
 #[test]
 fn the_tree_menus_file_rows_skip_a_drive() {
-    let home = tempfile::Builder::new()
-        .prefix("treedrive")
-        .tempdir()
-        .expect("a temp dir");
+    let home = tempfile::Builder::new().prefix("treedrive").tempdir().expect("a temp dir");
     let dir = home.path().join("folder");
     let stick = dir.join("Stick");
     std::fs::create_dir_all(&stick).expect("mkdir");
@@ -565,10 +505,7 @@ fn the_tree_menus_file_rows_skip_a_drive() {
 fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_it() {
     use reprisefs::itemmenu::Verb;
     use reprisefs::udisks::{Disk, Snapshot, Volume};
-    let home = tempfile::Builder::new()
-        .prefix("treestick")
-        .tempdir()
-        .expect("a temp dir");
+    let home = tempfile::Builder::new().prefix("treestick").tempdir().expect("a temp dir");
     let dir = home.path().join("folder");
     let stick = dir.join("Stick");
     std::fs::create_dir_all(&stick).expect("mkdir");
@@ -579,11 +516,7 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
     ex.tree_follow(&Place::Folder(stick.clone()), &mut ctx);
     ex.drive_mounts = vec![stick.clone()];
     ex.volumes = Snapshot {
-        disks: vec![Disk {
-            path: "/drives/stick".into(),
-            removable: true,
-            ..Default::default()
-        }],
+        disks: vec![Disk { path: "/drives/stick".into(), removable: true, ..Default::default() }],
         volumes: vec![Volume {
             path: "/block/sdz1".into(),
             device: "/dev/sdz1".into(),
@@ -606,11 +539,8 @@ fn the_tree_menu_of_a_removable_drive_opens_its_sheet_and_disk_usage_and_ejects_
                 )
         })
     };
-    for cmd in [
-        Command::Node(Verb::DiskUsage),
-        Command::Node(Verb::Eject),
-        Command::NodeProperties,
-    ] {
+    for cmd in [Command::Node(Verb::DiskUsage), Command::Node(Verb::Eject), Command::NodeProperties]
+    {
         assert!(live(cmd.clone()), "{cmd:?}");
     }
     let usage = ex.run(Command::Node(Verb::DiskUsage), &mut ctx);
@@ -643,22 +573,14 @@ fn delete_trashes_the_selection_and_undo_restores_it() {
     ex.finish_puts(&mut ctx);
 
     assert!(!dir.join("a.txt").exists());
-    assert_eq!(
-        std::fs::read_dir(home.path().join("Trash/files"))
-            .expect("the trash")
-            .count(),
-        1
-    );
+    assert_eq!(std::fs::read_dir(home.path().join("Trash/files")).expect("the trash").count(), 1);
     assert_eq!(ex.undo, Some(reprisefs::undo::Label::Delete));
     assert!(ex.items.is_empty(), "the view re-listed without it");
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    assert_eq!(
-        std::fs::read_to_string(dir.join("a.txt")).expect("read"),
-        "1"
-    );
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).expect("read"), "1");
     assert_eq!(ex.items.len(), 1, "the view re-listed with it back");
     assert_eq!(ex.sv.selection.set, [0].into(), "a.txt is the selection");
     assert_eq!(ex.undo, None);
@@ -677,9 +599,7 @@ fn a_delete_that_purges_the_bin_drops_the_purged_items_undo() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
     for name in ["a.iso", "b.iso", "c.iso"] {
         let path = dir.join(name);
-        std::fs::File::create(&path)
-            .and_then(|f| f.set_len(cap * 2 / 5))
-            .expect("a sparse file");
+        std::fs::File::create(&path).and_then(|f| f.set_len(cap * 2 / 5)).expect("a sparse file");
         ex.delete_now(&[path], &[], &mut ctx);
         ex.finish_puts(&mut ctx);
     }
@@ -753,28 +673,21 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
     std::fs::create_dir(&dir).expect("mkdir");
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
     let (big, small) = (dir.join("big.iso"), dir.join("small.txt"));
-    std::fs::File::create(&big)
-        .and_then(|f| f.set_len(cap + 1))
-        .expect("a sparse file");
+    std::fs::File::create(&big).and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
     std::fs::write(&small, "s").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
 
     ex.delete_now(&[big.clone(), small.clone()], &[], &mut ctx);
     ex.finish_puts(&mut ctx);
-    let Some(Dialog::Confirm(c)) = ex.dialog() else {
-        panic!("the question is up")
-    };
+    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
     assert_eq!(
         c.text,
         "'big.iso' is too big for the Recycle Bin. Do you want to delete it permanently?"
     );
     assert_eq!(c.title, "Confirm File Delete");
     assert_eq!(c.buttons(), ["&Yes", "Yes to &All", "&No", "Cancel"]);
-    assert!(
-        big.exists() && small.exists(),
-        "nothing goes before the answer"
-    );
+    assert!(big.exists() && small.exists(), "nothing goes before the answer");
 
     ex.dialog_outcome(form::Event::Pressed("btn2"), &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -784,9 +697,7 @@ fn an_item_too_big_for_the_bin_asks_to_be_deleted_for_good() {
 
     ex.delete_now(std::slice::from_ref(&big), &[], &mut ctx);
     ex.finish_puts(&mut ctx);
-    let Some(Dialog::Confirm(c)) = ex.dialog() else {
-        panic!("the question is up")
-    };
+    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
     assert_eq!(c.buttons(), ["&Yes", "&No"], "one item: Yes or No");
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -810,9 +721,7 @@ fn a_deleted_items_row_is_dim_while_its_size_is_read_and_not_under_the_question(
     std::fs::create_dir(&dir).expect("mkdir");
     let cap = reprisefs::bincap::drive_size(home.path()) / 100;
     let big = dir.join("big.iso");
-    std::fs::File::create(&big)
-        .and_then(|f| f.set_len(cap + 1))
-        .expect("a sparse file");
+    std::fs::File::create(&big).and_then(|f| f.set_len(cap + 1)).expect("a sparse file");
     std::fs::write(dir.join("small.txt"), "s").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir), &mut ctx);
@@ -848,14 +757,9 @@ fn remove_immediately_erases_and_the_prompt_can_be_turned_off() {
     ex.sv.selection.set_only(Some(0));
 
     ex.run(Command::Delete { erase: false }, &mut ctx);
-    let Some(Dialog::Confirm(c)) = ex.dialog() else {
-        panic!("the prompt is up")
-    };
+    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the prompt is up") };
     assert!(c.erase);
-    assert_eq!(
-        c.text,
-        "Are you sure you want to permanently delete 'a.txt'?"
-    );
+    assert_eq!(c.text, "Are you sure you want to permanently delete 'a.txt'?");
     ex.take_up();
 
     data_home.recycle_bin("remove_immediately = true\nconfirm = false\n");
@@ -873,12 +777,8 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
     let _guard = lock(&TRASH_ENV);
     let asks: [(&str, Ask); 3] = [
         ("the window", |ex, _, ctx| ex.confirm_delete(false, ctx)),
-        ("the tree", |ex, path, ctx| {
-            ex.confirm_node_delete(path, "a.txt".into(), false, ctx)
-        }),
-        ("the desktop", |ex, path, ctx| {
-            ex.confirm_delete_paths(vec![path], false, ctx)
-        }),
+        ("the tree", |ex, path, ctx| ex.confirm_node_delete(path, "a.txt".into(), false, ctx)),
+        ("the desktop", |ex, path, ctx| ex.confirm_delete_paths(vec![path], false, ctx)),
     ];
     for (from, ask) in asks {
         let home = tempfile::tempdir().expect("a temp dir");
@@ -892,18 +792,14 @@ fn broken_settings_lead_each_deletes_question_and_open_no_sheet_of_defaults() {
         ex.sv.selection.set_only(Some(0));
         ask(&mut ex, dir.join("a.txt"), &mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
-        let Some(Dialog::Confirm(c)) = ex.dialog() else {
-            panic!("no confirm box from {from}")
-        };
+        let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("no confirm box from {from}") };
         assert!(!c.erase && c.text.starts_with(UNREAD), "{from}: {}", c.text);
         ex.take_up();
 
         ex.open_bin_props(&mut ctx);
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
         assert!(ex.bin_props.is_none());
-        let Some(Dialog::Message { text, .. }) = ex.dialog() else {
-            panic!("no box says why")
-        };
+        let Some(Dialog::Message { text, .. }) = ex.dialog() else { panic!("no box says why") };
         assert!(text.starts_with(UNREAD), "{text}");
     }
 
@@ -942,11 +838,7 @@ fn a_permanent_delete_drops_the_undos_that_reach_it_and_keeps_a_later_rename() {
     ex.delete_now(std::slice::from_ref(&copy), &[true], &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(!copy.exists());
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::Rename),
-        "the rename stays undoable"
-    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Rename), "the rename stays undoable");
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -964,14 +856,10 @@ fn undo_of_create_shortcut_asks_about_the_shortcuts() {
     let dir = home.path().join("folder");
     std::fs::create_dir(&dir).expect("mkdir");
     let bills = ["a.txt", "b.txt"].map(|n| dir.join(n));
-    bills
-        .iter()
-        .for_each(|b| std::fs::write(b, "1").expect("write"));
+    bills.iter().for_each(|b| std::fs::write(b, "1").expect("write"));
     let shortcuts = || {
         let there = std::fs::read_dir(&dir).expect("read").flatten();
-        there
-            .filter(|e| e.path().extension() == Some("desktop".as_ref()))
-            .count()
+        there.filter(|e| e.path().extension() == Some("desktop".as_ref())).count()
     };
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
@@ -991,15 +879,10 @@ fn undo_of_create_shortcut_asks_about_the_shortcuts() {
         }
         ex.run(Command::CreateShortcut, &mut ctx);
         ex.finish_puts(&mut ctx);
-        assert_eq!(
-            (shortcuts(), ex.undo),
-            (picked.len(), Some(Label::Shortcut))
-        );
+        assert_eq!((shortcuts(), ex.undo), (picked.len(), Some(Label::Shortcut)));
         ex.run(Command::Undo, &mut ctx);
         ex.finish_puts(&mut ctx);
-        let Some(Dialog::Confirm(c)) = ex.dialog() else {
-            panic!("the question is up")
-        };
+        let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
         assert_eq!(c.text, asks);
         ex.dialog_event(key_event_alt('y'), &mut ctx);
         ex.finish_puts(&mut ctx);
@@ -1023,35 +906,19 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     }
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    let batch = || {
-        (copies.iter())
-            .map(|c| Undoable::Copied(c.clone(), landed(c)))
-            .collect()
-    };
+    let batch = || (copies.iter()).map(|c| Undoable::Copied(c.clone(), landed(c))).collect();
     ex.undos.push_all(batch());
     ex.sync_undo();
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    let Some(Dialog::Confirm(c)) = ex.dialog() else {
-        panic!("the Delete question is up")
-    };
-    assert_eq!(
-        c.text,
-        "Are you sure you want to send these 3 items to the Recycle Bin?"
-    );
+    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the Delete question is up") };
+    assert_eq!(c.text, "Are you sure you want to send these 3 items to the Recycle Bin?");
     ex.dialog_event(repriseapp::Event::CloseRequest, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none());
-    assert!(
-        copies.iter().all(|c| c.exists()),
-        "closing keeps the copies"
-    );
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::Copy),
-        "and the Undo row"
-    );
+    assert!(copies.iter().all(|c| c.exists()), "closing keeps the copies");
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy), "and the Undo row");
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1070,10 +937,7 @@ fn undo_of_a_copy_asks_as_delete_of_the_copies_does() {
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        ex.dialog().is_none(),
-        "no question with the confirmation off"
-    );
+    assert!(ex.dialog().is_none(), "no question with the confirmation off");
     assert!(copies.iter().all(|c| !c.exists()), "the copies went");
 }
 
@@ -1090,31 +954,19 @@ fn undo_of_a_copy_on_a_remove_immediately_drive_asks_then_erases() {
     std::fs::write(&copy, "1").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
-    ex.undos.push(reprisefs::undo::Undoable::Copied(
-        copy.clone(),
-        reprisefs::undo::landed(&copy),
-    ));
+    ex.undos.push(reprisefs::undo::Undoable::Copied(copy.clone(), reprisefs::undo::landed(&copy)));
     ex.sync_undo();
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    let Some(Dialog::Confirm(c)) = ex.dialog() else {
-        panic!("the question is up")
-    };
-    assert_eq!(
-        c.text,
-        "Are you sure you want to permanently delete 'copy.txt'?"
-    );
+    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
+    assert_eq!(c.text, "Are you sure you want to permanently delete 'copy.txt'?");
     assert_eq!(c.buttons(), ["&Yes", "&No"]);
     let no = reprisekit::controls::msgbox::button_id(1);
     ex.dialog_outcome(form::Event::Pressed(no), &mut ctx);
     assert!(ex.dialog().is_none());
     assert!(copy.exists(), "No keeps the copy");
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::Copy),
-        "and the Undo row"
-    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Copy), "and the Undo row");
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1149,9 +1001,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
     until_undo_runs(&mut ex, &mut ctx);
     ex.undos.push(Undoable::Copied(during.clone(), None));
     ex.finish_puts(&mut ctx);
-    let Some(Dialog::Confirm(c)) = ex.dialog() else {
-        panic!("the question is up")
-    };
+    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
     assert!(c.text.starts_with("'asked.txt'"), "{}", c.text);
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1163,10 +1013,7 @@ fn undos_erase_answer_erases_only_the_item_it_asked_about() {
     ex.undos.push(Undoable::Copied(later.clone(), None));
     ex.dialog_outcome(form::Event::Default, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        during.exists() && later.exists(),
-        "a newer top entry is not erased"
-    );
+    assert!(during.exists() && later.exists(), "a newer top entry is not erased");
 }
 
 /// Polls `ex` until the undo it was asked for took its entry and runs.
@@ -1215,9 +1062,7 @@ fn undos_erase_question_counts_the_entry_it_asks_about() {
         Undoable::Copied(dir.join("y"), None),
     ]);
     ex.finish_puts(&mut ctx);
-    let Some(Dialog::Confirm(c)) = ex.dialog() else {
-        panic!("the question is up")
-    };
+    let Some(Dialog::Confirm(c)) = ex.dialog() else { panic!("the question is up") };
     assert!(c.text.starts_with("'asked.txt'"), "{}", c.text);
 }
 
@@ -1299,11 +1144,7 @@ fn delete_on_a_network_share_asks_once_to_delete_for_good() {
         .flatten()
         .map(|e| e.file_name())
         .collect();
-    assert_eq!(
-        at_top,
-        ["sftp:host=localhost"],
-        "no trash made on the share"
-    );
+    assert_eq!(at_top, ["sftp:host=localhost"], "no trash made on the share");
 }
 
 #[test]
@@ -1330,11 +1171,7 @@ fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
     reprisefs::trash::set_mount_table(Some(table));
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(local.clone()), &mut ctx);
-    let paths = vec![
-        local.join("a.txt"),
-        remote.join("r.txt"),
-        local.join("b.txt"),
-    ];
+    let paths = vec![local.join("a.txt"), remote.join("r.txt"), local.join("b.txt")];
 
     ex.confirm_delete_paths(paths, false, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1367,18 +1204,9 @@ fn a_mixed_delete_trashes_the_local_items_and_erases_only_the_shares() {
 
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(local.join("a.txt")).expect("a.txt"),
-        "a"
-    );
-    assert_eq!(
-        std::fs::read_to_string(local.join("b.txt")).expect("b.txt"),
-        "b"
-    );
-    assert!(
-        !remote.join("r.txt").exists(),
-        "Undo has nothing to bring back from the share"
-    );
+    assert_eq!(std::fs::read_to_string(local.join("a.txt")).expect("a.txt"), "a");
+    assert_eq!(std::fs::read_to_string(local.join("b.txt")).expect("b.txt"), "b");
+    assert!(!remote.join("r.txt").exists(), "Undo has nothing to bring back from the share");
 }
 
 #[test]
@@ -1408,11 +1236,7 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().expect("a temp dir");
     let (dir, src) = (home.path().join("folder"), home.path().join("folder/src"));
-    let _writable = [
-        Mode0700(dir.clone()),
-        Mode0700(src.clone()),
-        Mode0700(src.join("sub")),
-    ];
+    let _writable = [Mode0700(dir.clone()), Mode0700(src.clone()), Mode0700(src.join("sub"))];
     let shut = |p: &Path| {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o500)).expect("chmod")
     };
@@ -1424,8 +1248,7 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     let mut delete = |ex: &mut Explorer| {
         ex.delete_now(std::slice::from_ref(&src), &[true], &mut ctx);
         ex.finish_puts(&mut ctx);
-        ex.answer_failed(Decision::Abort, &mut ctx)
-            .map(|(_, text)| text)
+        ex.answer_failed(Decision::Abort, &mut ctx).map(|(_, text)| text)
     };
     let failed = |under: &str| Some(format!("Cannot delete src: {under}Access is denied"));
 
@@ -1442,16 +1265,9 @@ fn a_failed_folder_delete_names_the_entry_by_its_path_under_the_folder() {
     open(&src.join("sub"));
 
     shut(&dir);
-    assert_eq!(
-        delete(&mut ex),
-        failed(""),
-        "the folder itself is named alone"
-    );
+    assert_eq!(delete(&mut ex), failed(""), "the folder itself is named alone");
     open(&dir);
-    assert!(
-        src.exists() && !src.join("sub").exists(),
-        "what went stays gone"
-    );
+    assert!(src.exists() && !src.join("sub").exists(), "what went stays gone");
 }
 
 #[test]
@@ -1479,10 +1295,7 @@ fn skip_all_in_a_delete_asks_no_more_and_names_what_stays() {
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("one box names what stays");
     };
-    assert_eq!(
-        text,
-        "Cannot delete 3 items: Access is denied\none\ntwo\nthree"
-    );
+    assert_eq!(text, "Cannot delete 3 items: Access is denied\none\ntwo\nthree");
 }
 
 #[test]
@@ -1500,20 +1313,13 @@ fn a_selection_holding_desktop_rows_copies_and_deletes_its_files_alone() {
     let reply = ex.run(Command::Copy, &mut ctx);
     assert_eq!(reply.copy_files.map(|c| c.paths), Some(vec![file.clone()]));
     let reply = ex.run(Command::CopyAsPath, &mut ctx);
-    assert_eq!(
-        reply.copy,
-        Some(reprisefs::ops::shell_paths([file.as_path()]))
-    );
+    assert_eq!(reply.copy, Some(reprisefs::ops::shell_paths([file.as_path()])));
 
     ex.run(Command::Delete { erase: false }, &mut ctx);
     match ex.dialog() {
         Some(Dialog::Confirm(c)) => {
             assert_eq!(c.paths, std::slice::from_ref(&file));
-            assert!(
-                c.text.contains("'a.txt'"),
-                "the box names the file: {}",
-                c.text
-            );
+            assert!(c.text.contains("'a.txt'"), "the box names the file: {}", c.text);
         }
         other => panic!("no confirm box: {:?}", other.is_some()),
     }

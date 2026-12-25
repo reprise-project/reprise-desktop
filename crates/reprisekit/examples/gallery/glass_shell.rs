@@ -20,15 +20,8 @@ pub fn render_glass_frames() -> Canvas {
     let mut glass_frame = |x: i32, y: i32, cw: i32, ch: i32, chrome: Chrome, st: &FrameState| {
         let g = FrameGeometry::layout(&glass_theme.metrics, cw, ch, st.maximized, chrome);
         let frame = Rect::new(x, y, g.total.0, g.total.1);
-        for (i, p) in shadow::place(frame, st.active, st.maximized)
-            .iter()
-            .enumerate()
-        {
-            c.blit_canvas(
-                p.dest.x,
-                p.dest.y,
-                &stretched(&shadow::piece(st.active, i, 1), p),
-            );
+        for (i, p) in shadow::place(frame, st.active, st.maximized).iter().enumerate() {
+            c.blit_canvas(p.dest.x, p.dest.y, &stretched(&shadow::piece(st.active, i, 1), p));
         }
         let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         look::draw_frame(&mut f, &glass_theme, &text, &caption_text, &g, st);
@@ -58,40 +51,13 @@ pub fn render_glass_frames() -> Canvas {
         glass_frame(x, 515, 284, 32, win, &st(true, false, None, Some(b)));
     }
     glass_frame(15, 595, 284, 32, win, &st(false, false, Some(Close), None));
-    glass_frame(
-        325,
-        605,
-        300,
-        40,
-        win,
-        &st(true, true, Some(Maximize), None),
-    );
+    glass_frame(325, 605, 300, 40, win, &st(true, true, Some(Maximize), None));
     let dialog = Chrome::DIALOG;
     glass_frame(635, 595, 284, 32, dialog, &st(true, false, None, None));
-    glass_frame(
-        325,
-        955,
-        300,
-        40,
-        win,
-        &st(false, true, Some(Maximize), None),
-    );
-    glass_frame(
-        635,
-        955,
-        300,
-        40,
-        win,
-        &st(true, true, None, Some(Maximize)),
-    );
-    for (i, glow) in [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0], [0.0, 0.25, 0.75]]
-        .into_iter()
-        .enumerate()
-    {
-        let st = FrameState {
-            glow: Glow(glow),
-            ..st(true, false, None, None)
-        };
+    glass_frame(325, 955, 300, 40, win, &st(false, true, Some(Maximize), None));
+    glass_frame(635, 955, 300, 40, win, &st(true, true, None, Some(Maximize)));
+    for (i, glow) in [[0.5, 0.0, 0.0], [0.0, 0.5, 0.0], [0.0, 0.25, 0.75]].into_iter().enumerate() {
+        let st = FrameState { glow: Glow(glow), ..st(true, false, None, None) };
         glass_frame(15 + 310 * i as i32, 1040, 284, 32, win, &st);
     }
 
@@ -332,18 +298,7 @@ pub fn render_glass_task_rows() -> Canvas {
             None,
             None,
         ),
-        (
-            &[0, 1, 3],
-            TaskRow::Icons,
-            &["", "", ""],
-            true,
-            2,
-            None,
-            false,
-            true,
-            None,
-            None,
-        ),
+        (&[0, 1, 3], TaskRow::Icons, &["", "", ""], true, 2, None, false, true, None, None),
         (
             &[1, 3, 1, 1],
             TaskRow::Icons,
@@ -517,11 +472,7 @@ pub fn render_glass_task_rows() -> Canvas {
             quick_more: Default::default(),
             pager: match mark {
                 Some(_) => (0..4)
-                    .map(|i| PagerButton {
-                        current: i == 1,
-                        attention: i == 3,
-                        occupied: i < 3,
-                    })
+                    .map(|i| PagerButton { current: i == 1, attention: i == 3, occupied: i < 3 })
                     .collect(),
                 None => vec![],
             },
@@ -594,39 +545,12 @@ pub fn render_glass_spots() -> Canvas {
     );
     let rows: [Row; 9] = [
         (&[1, 1, 3, 1], one, false, None, Some(0), None, 10, None),
-        (
-            &[1, 1, 3, 1],
-            one,
-            false,
-            None,
-            Some(0),
-            None,
-            10,
-            Some(0.5),
-        ),
+        (&[1, 1, 3, 1], one, false, None, Some(0), None, 10, Some(0.5)),
         (&[1, 1, 3, 1], one, false, None, Some(0), None, 50, None),
         (&[1, 1, 3, 1], one, false, Some(1), Some(1), None, 10, None),
         (&[1, 1, 3, 1], one, false, None, Some(2), None, 56, None),
-        (
-            &[1, 1, 1, 1],
-            labelled,
-            false,
-            None,
-            Some(1),
-            None,
-            20,
-            None,
-        ),
-        (
-            &[1, 1, 1, 1],
-            labelled,
-            false,
-            None,
-            Some(1),
-            None,
-            140,
-            None,
-        ),
+        (&[1, 1, 1, 1], labelled, false, None, Some(1), None, 20, None),
+        (&[1, 1, 1, 1], labelled, false, None, Some(1), None, 140, None),
         (&[1, 1, 3, 1], one, true, None, Some(1), None, 10, None),
         (&[1, 1, 3, 1], one, true, None, None, Some(1), 34, None),
     ];
@@ -641,10 +565,7 @@ pub fn render_glass_spots() -> Canvas {
         let style = theme.look.style().unwrap();
         let glow = style.task_glow.expect("Glass buttons glow").colour;
         let start_text = TextRenderer::load(&style.start_text.font());
-        let counts = TaskbarCounts {
-            tasks: stacks.len(),
-            ..TaskbarCounts::default()
-        };
+        let counts = TaskbarCounts { tasks: stacks.len(), ..TaskbarCounts::default() };
         let clock = "3:45 PM";
         let clock_w = text.measure(clock, false, theme.fonts.size_px);
         let mut layout =
@@ -655,11 +576,7 @@ pub fn render_glass_spots() -> Canvas {
             .map(|i| {
                 let icon = &icons[usize::from(is_small)][i % colours.len()];
                 TaskEntry {
-                    title: if row == labelled {
-                        titles[i].into()
-                    } else {
-                        String::new()
-                    },
+                    title: if row == labelled { titles[i].into() } else { String::new() },
                     active: Some(i) == active,
                     attention: reprisekit::taskbar::Attention::None,
                     icon: Some(icon.clone().into()),
@@ -738,11 +655,7 @@ pub fn render_glass_preview() -> Canvas {
         );
         let a = l.canvas();
         let mut panel = Canvas::new(a.width as u32, a.height as u32);
-        let titles = [
-            "Untitled - Notepad",
-            "notes.txt - Notepad",
-            "A title too long for its cell",
-        ];
+        let titles = ["Untitled - Notepad", "notes.txt - Notepad", "A title too long for its cell"];
         let cells: Vec<taskpreview::Cell> = (0..n)
             .map(|i| taskpreview::Cell {
                 title: titles[i % titles.len()],
@@ -763,18 +676,8 @@ pub fn render_glass_preview() -> Canvas {
         );
         c.blit_over(l.rect.x + a.x, l.rect.y + a.y, &panel);
     };
-    popup(
-        1,
-        Rect::new(100, 200, 60, 40),
-        Rect::new(0, 0, 400, 200),
-        None,
-    );
-    popup(
-        3,
-        Rect::new(600, 420, 60, 40),
-        Rect::new(260, 220, 740, 200),
-        Some(1),
-    );
+    popup(1, Rect::new(100, 200, 60, 40), Rect::new(0, 0, 400, 200), None);
+    popup(3, Rect::new(600, 420, 60, 40), Rect::new(260, 220, 740, 200), Some(1));
     c
 }
 
@@ -788,10 +691,8 @@ pub fn render_glass_switcher() -> Canvas {
         |n: usize, area: Rect, selected: usize, hot: Option<usize>, grid: switcher::Grid| {
             let l = switcher::SwitcherLayout::thumbnails(n, selected, area, grid);
             let pictured = n.min(5);
-            let pictures: Vec<Rect> = l.wells[..pictured]
-                .iter()
-                .map(|&w| taskpreview::fit(400, 300, w, 1))
-                .collect();
+            let pictures: Vec<Rect> =
+                l.wells[..pictured].iter().map(|&w| taskpreview::fit(400, 300, w, 1)).collect();
             let stills: Vec<Canvas> = pictures
                 .iter()
                 .map(|r| {
@@ -804,20 +705,9 @@ pub fn render_glass_switcher() -> Canvas {
             let mut cells: Vec<switcher::ThumbCell> = pictures
                 .iter()
                 .zip(&stills)
-                .map(|(&r, s)| switcher::ThumbCell {
-                    icon: None,
-                    picture: Some(r),
-                    still: Some(s),
-                })
+                .map(|(&r, s)| switcher::ThumbCell { icon: None, picture: Some(r), still: Some(s) })
                 .collect();
-            cells.resize(
-                n,
-                switcher::ThumbCell {
-                    icon: None,
-                    picture: None,
-                    still: None,
-                },
-            );
+            cells.resize(n, switcher::ThumbCell { icon: None, picture: None, still: None });
             let a = l.canvas();
             let mut p = Canvas::new(a.width as u32, a.height as u32);
             interfaces::draw_switcher(
@@ -840,24 +730,14 @@ pub fn render_glass_switcher() -> Canvas {
     panel(6, Rect::new(0, 0, 1100, 260), 1, Some(3), grid);
     panel(1, Rect::new(0, 240, 500, 220), 0, None, grid);
     panel(2, Rect::new(450, 240, 650, 220), 0, None, grid);
-    panel(
-        3,
-        Rect::new(0, 660, 1100, 240),
-        2,
-        None,
-        grid.sized(switcher::Size::Large),
-    );
+    panel(3, Rect::new(0, 660, 1100, 240), 2, None, grid.sized(switcher::Size::Large));
     let icons = interfaces::switcher_icon_grid(&theme).expect("Glass has an icon grid");
     let icon = |rgb: (u8, u8, u8)| {
         let mut i = Canvas::new(32, 32);
         i.fill_rect(Rect::new(4, 4, 24, 24), Color::rgb(rgb.0, rgb.1, rgb.2));
         i
     };
-    let glyphs = [
-        icon((40, 120, 220)),
-        icon((220, 140, 40)),
-        icon((60, 160, 80)),
-    ];
+    let glyphs = [icon((40, 120, 220)), icon((220, 140, 40)), icon((60, 160, 80))];
     let mut icon_panel = |n: usize, area: Rect, selected: usize, hot: Option<usize>, well: bool| {
         let l = if well {
             switcher::SwitcherLayout::thumbnails_with_well(n, selected, area, icons)
@@ -908,10 +788,7 @@ pub fn render_glass_switcher() -> Canvas {
 pub fn render_onyx_preview(n: i32) -> Canvas {
     use reprisekit::glass::{Settings, Style};
     let n = n.max(1);
-    let onyx = Settings {
-        style: Style::Onyx,
-        ..Settings::default()
-    };
+    let onyx = Settings { style: Style::Onyx, ..Settings::default() };
     let theme = cued(interfaces::theme_for(Interface::Glass)).scaled(n);
     let text = TextRenderer::load(&theme.fonts);
     let (w, h) = (760, 280);
@@ -939,10 +816,7 @@ pub fn render_onyx_preview(n: i32) -> Canvas {
                 let p = reprisekit::taskpreview::fit(w, h, r, n);
                 let mut s = Canvas::new(p.width.max(1) as u32, p.height.max(1) as u32);
                 s.fill_rect(s.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
-                s.fill_rect(
-                    Rect::new(0, 0, p.width, 6 * n),
-                    Color::rgb(0xDD, 0xE6, 0xF2),
-                );
+                s.fill_rect(Rect::new(0, 0, p.width, 6 * n), Color::rgb(0xDD, 0xE6, 0xF2));
                 s
             })
             .collect();
@@ -990,18 +864,15 @@ pub fn render_onyx_streaks(n: i32) -> Canvas {
         for (i, &px) in layer.iter().enumerate() {
             let (x, y) = (i as i32 % (w * n), top + i as i32 / (w * n));
             let a = px >> 24;
-            let out = frame
-                .iter()
-                .enumerate()
-                .fold(0xFF00_0000u32, |acc, (k, &f)| {
-                    let l = (px >> (16 - 8 * k)) & 0xFF;
-                    let v = if add {
-                        (f * (255 - a) / 255 + l).min(255)
-                    } else {
-                        (l + 255 * (255 - a) / 255).min(255) * f / 255
-                    };
-                    acc | v << (16 - 8 * k)
-                });
+            let out = frame.iter().enumerate().fold(0xFF00_0000u32, |acc, (k, &f)| {
+                let l = (px >> (16 - 8 * k)) & 0xFF;
+                let v = if add {
+                    (f * (255 - a) / 255 + l).min(255)
+                } else {
+                    (l + 255 * (255 - a) / 255).min(255) * f / 255
+                };
+                acc | v << (16 - 8 * k)
+            });
             c.pixels[(y * w * n + x) as usize] = out;
         }
     }

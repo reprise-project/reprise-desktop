@@ -146,10 +146,7 @@ fn known(state: &mut State, status: Option<Status>) {
     let o = &mut state.offline;
     (o.known, o.read, o.reading) = (status, Some(Instant::now()), false);
     for i in 0..state.dialogs.views.len() {
-        if state.dialogs.views[i]
-            .dialog
-            .offer_updates(status.prepared, true)
-        {
+        if state.dialogs.views[i].dialog.offer_updates(status.prepared, true) {
             state.refit_dialog(i);
             state.redraw_dialog(i);
         }

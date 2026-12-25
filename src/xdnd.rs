@@ -179,8 +179,7 @@ impl TouchTarget<State> for PointerFocus {
 }
 
 fn from_xwayland(s: &WlSurface) -> bool {
-    s.client()
-        .is_some_and(|c| c.get_data::<XWaylandClientData>().is_some())
+    s.client().is_some_and(|c| c.get_data::<XWaylandClientData>().is_some())
 }
 
 pub enum Offer {
@@ -391,11 +390,8 @@ impl State {
         self.flush_motion();
         DndFocus::leave(s, self, Some(old), seat);
         old.disable();
-        let (dh, serial, marked) = (
-            self.dh.clone(),
-            SERIAL_COUNTER.next_serial(),
-            source.sandboxed(),
-        );
+        let (dh, serial, marked) =
+            (self.dh.clone(), SERIAL_COUNTER.next_serial(), source.sandboxed());
         if let Some(new) = DndFocus::enter(s, self, &dh, Arc::new(source), seat, at, &serial) {
             *offer = Offer::Wl { data: new, marked };
         }
@@ -435,10 +431,7 @@ mod tests {
     fn centre(h: &Harness, id: WindowId) -> (f64, f64) {
         let w = h.state.win(id).expect("the window");
         let g = w.geom.client;
-        (
-            f64::from(w.x + g.x + g.width / 2),
-            f64::from(w.y + g.y + g.height / 2),
-        )
+        (f64::from(w.x + g.x + g.width / 2), f64::from(w.y + g.y + g.height / 2))
     }
 
     /// The desk's touchscreen, once the server offers its programs touch.
@@ -516,9 +509,7 @@ mod tests {
         h.button(LEFT, false);
         assert!(pointer.is_grabbed(), "a mouse click lets go of nothing");
         let held = pointer.grab_start_data().expect("the held button");
-        let on = held
-            .focus
-            .and_then(|(f, _)| h.state.x11_window_of(f.surface()?));
+        let on = held.focus.and_then(|(f, _)| h.state.x11_window_of(f.surface()?));
         assert_eq!(
             (held.button, on.map(|x| x.window_id())),
             (LEFT, Some(xid)),
@@ -611,8 +602,7 @@ mod tests {
                 let name = String::from_utf8(name).expect("an atom's name");
                 if name == "XdndPosition" {
                     let answer = ClientMessageEvent::new(32, from, status, [xid, 1, 0, 0, copy]);
-                    c.send_event(false, from, EventMask::NO_EVENT, answer)
-                        .expect("the message");
+                    c.send_event(false, from, EventMask::NO_EVENT, answer).expect("the message");
                     c.flush().expect("X flush");
                 }
                 let last = until.contains(&name.as_str());
@@ -654,11 +644,7 @@ mod tests {
         h.finger_to(0, tx, ty);
         h.finger_up(0);
         let ended = accept_x11_drag(&mut h, &x, xid, &["XdndDrop", "XdndLeave"]);
-        assert_eq!(
-            ended.last().map(String::as_str),
-            Some("XdndDrop"),
-            "{ended:?}"
-        );
+        assert_eq!(ended.last().map(String::as_str), Some("XdndDrop"), "{ended:?}");
         assert!(!h.state.drag_running(), "the drag ended");
     }
 }

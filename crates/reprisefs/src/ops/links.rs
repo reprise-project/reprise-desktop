@@ -111,12 +111,8 @@ fn there(was: &Path, old: &Path) -> PathBuf {
 
 /// The relative path from the real folder `from` to the absolute path `to`.
 fn way(from: &Path, to: &Path) -> PathBuf {
-    let same = (from.components().zip(to.components()))
-        .take_while(|(a, b)| a == b)
-        .count();
-    let mut out: PathBuf = (from.components().skip(same))
-        .map(|_| Component::ParentDir)
-        .collect();
+    let same = (from.components().zip(to.components())).take_while(|(a, b)| a == b).count();
+    let mut out: PathBuf = (from.components().skip(same)).map(|_| Component::ParentDir).collect();
     out.extend(to.components().skip(same));
     match out.as_os_str().is_empty() {
         true => PathBuf::from("."),
@@ -172,17 +168,14 @@ pub(crate) fn leads_through(src: &Path, id: FileId) -> bool {
 /// that link's name, `src` names nothing.
 pub(crate) fn lies_through(src: &Path, id: FileId) -> bool {
     let at = std::path::absolute(src).unwrap_or_else(|_| src.to_path_buf());
-    at.parent()
-        .is_some_and(|dir| walk_meets(PathBuf::from("/"), dir, id))
+    at.parent().is_some_and(|dir| walk_meets(PathBuf::from("/"), dir, id))
 }
 
 /// Whether following `way` from the real folder `at`, links included, comes to entry `id`.
 fn walk_meets(mut at: PathBuf, way: &Path, id: FileId) -> bool {
     const MOST: usize = 40;
     let parts = |p: &Path| -> Vec<OsString> {
-        (p.components().rev())
-            .map(|c| c.as_os_str().to_owned())
-            .collect()
+        (p.components().rev()).map(|c| c.as_os_str().to_owned()).collect()
     };
     let (mut todo, mut links) = (parts(way), 1);
     while let Some(part) = todo.pop() {
@@ -273,11 +266,7 @@ pub(crate) fn turns(items: &[PutItem]) -> Vec<Turn> {
     let photos = items.iter().any(|it| it.with.is_some());
     let plain = |it: &PutItem| !photos && it.op != DropOp::Shortcut && !it.is_app;
     let says: Vec<Option<PathBuf>> = (items.iter())
-        .map(|it| {
-            plain(it)
-                .then(|| std::fs::read_link(&it.src).ok())
-                .flatten()
-        })
+        .map(|it| plain(it).then(|| std::fs::read_link(&it.src).ok()).flatten())
         .map(|says| says.filter(|s| s.is_relative()))
         .collect();
     let mut with: Vec<Option<(usize, PathBuf)>> = vec![None; items.len()];
@@ -317,10 +306,7 @@ pub(crate) fn turns(items: &[PutItem]) -> Vec<Turn> {
             chain.push(at);
             next = with[at].as_ref().map(|w| w.0);
         }
-        out.extend(chain.into_iter().rev().map(|index| Turn {
-            index,
-            with: with[index].clone(),
-        }));
+        out.extend(chain.into_iter().rev().map(|index| Turn { index, with: with[index].clone() }));
     }
     out
 }
@@ -430,16 +416,9 @@ mod tests {
         }
         let same = fs::canonicalize(b.join("folder/in.txt")).unwrap();
         assert_eq!(same, a.join("sub/in.txt"));
-        assert_eq!(
-            put(&a.join("file"), &a, DropOp::Copy).unwrap(),
-            "Copy of file"
-        );
+        assert_eq!(put(&a.join("file"), &a, DropOp::Copy).unwrap(), "Copy of file");
         let beside = fs::read_link(a.join("Copy of file")).unwrap();
-        assert_eq!(
-            beside,
-            Path::new("file.txt"),
-            "in its own folder it stays as it is"
-        );
+        assert_eq!(beside, Path::new("file.txt"), "in its own folder it stays as it is");
     }
 
     #[test]
@@ -447,10 +426,7 @@ mod tests {
         let (_t, a, b) = tree();
         symlink("in.txt", a.join("sub/ln")).unwrap();
         put(&a.join("sub"), &b, DropOp::Copy).unwrap();
-        assert_eq!(
-            fs::read_link(b.join("sub/ln")).unwrap(),
-            Path::new("in.txt")
-        );
+        assert_eq!(fs::read_link(b.join("sub/ln")).unwrap(), Path::new("in.txt"));
     }
 
     #[test]
@@ -458,13 +434,7 @@ mod tests {
         let (_t, a, b) = tree();
         symlink("./file.txt", a.join("ln")).unwrap();
         let got = run(&[a.join("ln")], &b, DropOp::Move);
-        let [
-            PutEvent::Landed {
-                relinked, id, left, ..
-            },
-            PutEvent::Finished,
-        ] = &got[..]
-        else {
+        let [PutEvent::Landed { relinked, id, left, .. }, PutEvent::Finished] = &got[..] else {
             panic!("{got:?}");
         };
         assert!(left.is_empty());
@@ -482,10 +452,7 @@ mod tests {
         let mut u = UndoStack::default();
         u.push(undo);
         u.undo_in(None, false).unwrap().unwrap();
-        assert_eq!(
-            fs::read_link(a.join("ln")).unwrap(),
-            Path::new("./file.txt")
-        );
+        assert_eq!(fs::read_link(a.join("ln")).unwrap(), Path::new("./file.txt"));
         assert!(fs::symlink_metadata(b.join("ln")).is_err());
         u.redo_in(None).unwrap().unwrap();
         assert_eq!(moved(), Path::new("../../a/file.txt"));
@@ -542,10 +509,7 @@ mod tests {
             let says = fs::read_link(b.join("ln")).unwrap();
             assert_eq!(says, Path::new("../../a/file.txt"));
             assert_eq!(fs::read_to_string(a.join("file.txt")).unwrap(), "file");
-            assert_eq!(
-                fs::symlink_metadata(a.join("ln")).is_ok(),
-                op == DropOp::Copy
-            );
+            assert_eq!(fs::symlink_metadata(a.join("ln")).is_ok(), op == DropOp::Copy);
             assert_eq!(fs::read_dir(&b).unwrap().count(), 1, "no part stays");
         }
     }
@@ -586,10 +550,7 @@ mod tests {
             fs::create_dir(a.join("deep")).unwrap();
             fs::write(a.join("deep/a"), "new").unwrap();
             let e = put_over(&b.join("a/deep"), b.parent().unwrap(), op).unwrap_err();
-            assert_eq!(
-                e.to_string(),
-                "a: The source and destination are the same file."
-            );
+            assert_eq!(e.to_string(), "a: The source and destination are the same file.");
             assert_eq!(fs::read_link(b.join("a")).unwrap(), a);
             assert!(a.join("deep/a").exists());
         }
@@ -601,15 +562,9 @@ mod tests {
         symlink("file.txt", a.join("ln")).unwrap();
         symlink("in.txt", a.join("sub/inner")).unwrap();
         NO_LINKS.set(true);
-        let copied = put(&a.join("ln"), &b, DropOp::Copy)
-            .unwrap_err()
-            .to_string();
-        let moved = put(&a.join("ln"), &b, DropOp::Move)
-            .unwrap_err()
-            .to_string();
-        let folder = put(&a.join("sub"), &b, DropOp::Copy)
-            .unwrap_err()
-            .to_string();
+        let copied = put(&a.join("ln"), &b, DropOp::Copy).unwrap_err().to_string();
+        let moved = put(&a.join("ln"), &b, DropOp::Move).unwrap_err().to_string();
+        let folder = put(&a.join("sub"), &b, DropOp::Copy).unwrap_err().to_string();
         NO_LINKS.set(false);
         let said = "The destination drive or device cannot hold links.";
         assert_eq!((copied.as_str(), moved.as_str()), (said, said));
@@ -618,11 +573,7 @@ mod tests {
         assert_eq!(fs::read_dir(&b).unwrap().count(), 0, "nothing landed");
         let e = io::Error::from_raw_os_error(libc::EPERM);
         let locked = refused(e, || false);
-        assert_eq!(
-            locked.raw_os_error(),
-            Some(libc::EPERM),
-            "a folder that refuses any file"
-        );
+        assert_eq!(locked.raw_os_error(), Some(libc::EPERM), "a folder that refuses any file");
     }
 
     #[test]
@@ -681,10 +632,7 @@ mod tests {
             symlink("../../a/sub", b.join("dir")).unwrap();
             for name in ["ln", "far", "dir"] {
                 put_over(&a.join(name), &b, op).unwrap_or_else(|e| panic!("{op:?} {name}: {e}"));
-                assert_eq!(
-                    fs::symlink_metadata(a.join(name)).is_ok(),
-                    op == DropOp::Copy
-                );
+                assert_eq!(fs::symlink_metadata(a.join(name)).is_ok(), op == DropOp::Copy);
             }
             let says = |n: &str| fs::read_link(b.join(n)).unwrap();
             assert_eq!(says("ln"), Path::new("../../a/file.txt"));

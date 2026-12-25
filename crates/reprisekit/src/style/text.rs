@@ -101,11 +101,7 @@ impl TextSpec {
         let px = |n| crate::theme::text_px(n, pct);
         TextSpec {
             size_px: px(self.size_px),
-            family_sizes: self
-                .family_sizes
-                .iter()
-                .map(|(f, n)| (f.clone(), px(*n)))
-                .collect(),
+            family_sizes: self.family_sizes.iter().map(|(f, n)| (f.clone(), px(*n))).collect(),
             ..self.clone()
         }
     }
@@ -132,12 +128,8 @@ pub struct CaptionTitle {
 }
 
 impl CaptionTitle {
-    pub const CENTRED: CaptionTitle = CaptionTitle {
-        icon: [(2, 4), (2, 4)],
-        text_x: 22,
-        baseline: None,
-        glow: None,
-    };
+    pub const CENTRED: CaptionTitle =
+        CaptionTitle { icon: [(2, 4), (2, 4)], text_x: 22, baseline: None, glow: None };
 }
 
 #[derive(Clone, Copy, Debug)]

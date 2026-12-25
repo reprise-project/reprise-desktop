@@ -99,11 +99,7 @@ impl Request {
         }
         let word = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
         let format = match b[1] {
-            FORMAT_JXL => Format::Jxl(Jxl {
-                lossless: b[11] != 0,
-                quality: b[12],
-                effort: b[13],
-            }),
+            FORMAT_JXL => Format::Jxl(Jxl { lossless: b[11] != 0, quality: b[12], effort: b[13] }),
             other => return Err(Unknown::Format(other)),
         };
         let profile = word(15);
@@ -120,9 +116,7 @@ impl Request {
     }
 
     pub fn pixels_len(&self) -> Option<usize> {
-        (self.w as usize)
-            .checked_mul(self.h as usize)?
-            .checked_mul(self.channels.count().into())
+        (self.w as usize).checked_mul(self.h as usize)?.checked_mul(self.channels.count().into())
     }
 }
 
@@ -286,25 +280,14 @@ mod tests {
             w: 1920,
             h: 1080,
             channels: Channels::Rgb,
-            format: Format::Jxl(Jxl {
-                lossless: false,
-                quality: 90,
-                effort: 7,
-            }),
+            format: Format::Jxl(Jxl { lossless: false, quality: 90, effort: 7 }),
             profile: 3144,
         };
         let b = r.to_bytes();
-        assert_eq!(
-            b[..2],
-            [PROTOCOL, FORMAT_JXL],
-            "the version, then the format"
-        );
+        assert_eq!(b[..2], [PROTOCOL, FORMAT_JXL], "the version, then the format");
         assert_eq!(Request::from_bytes(&b), Ok(r));
         assert_eq!(r.pixels_len(), Some(1920 * 1080 * 3));
-        let rgba = Request {
-            channels: Channels::Rgba,
-            ..r
-        };
+        let rgba = Request { channels: Channels::Rgba, ..r };
         assert_eq!(Request::from_bytes(&rgba.to_bytes()), Ok(rgba));
         assert_eq!(rgba.pixels_len(), Some(1920 * 1080 * 4));
         let mut two = b;
@@ -315,16 +298,10 @@ mod tests {
         assert_eq!(Request::from_bytes(&avif), Err(Unknown::Format(2)));
         let mut long = b;
         long[15..].copy_from_slice(&(PROFILE_MAX as u32 + 1).to_le_bytes());
-        assert_eq!(
-            Request::from_bytes(&long),
-            Err(Unknown::Profile(PROFILE_MAX as u32 + 1))
-        );
+        assert_eq!(Request::from_bytes(&long), Err(Unknown::Profile(PROFILE_MAX as u32 + 1)));
         let mut newer = b;
         newer[0] = PROTOCOL + 1;
-        assert_eq!(
-            Request::from_bytes(&newer),
-            Err(Unknown::Protocol(PROTOCOL + 1))
-        );
+        assert_eq!(Request::from_bytes(&newer), Err(Unknown::Protocol(PROTOCOL + 1)));
     }
 
     #[test]
@@ -349,10 +326,7 @@ mod tests {
     fn a_replys_text_is_one_line_of_at_most_1_kib() {
         let mut said = vec![REPLY_CODEC];
         said.extend_from_slice(b"bad\nline\x1b[31m\0\xff");
-        assert_eq!(
-            Reply::parse(said),
-            Ok(Reply::Codec("bad line [31m \u{fffd}".into()))
-        );
+        assert_eq!(Reply::parse(said), Ok(Reply::Codec("bad line [31m \u{fffd}".into())));
         let mut long = vec![REPLY_UNAVAILABLE];
         long.resize(5000, b'x');
         let Ok(Reply::Unavailable(why)) = Reply::parse(long) else {
@@ -363,10 +337,7 @@ mod tests {
 
     #[test]
     fn the_limits_read_back_from_the_arguments() {
-        let l = Limits {
-            budget: 512 << 20,
-            deadline: Duration::from_secs(600),
-        };
+        let l = Limits { budget: 512 << 20, deadline: Duration::from_secs(600) };
         assert_eq!(Limits::from_args(&l.to_args()), Some(l));
         assert_eq!(Limits::from_args(&["--budget".into(), "1".into()]), None);
     }
@@ -402,20 +373,14 @@ mod serve_tests {
         w: 64,
         h: 48,
         channels: Channels::Rgb,
-        format: Format::Jxl(Jxl {
-            lossless: true,
-            quality: 90,
-            effort: 3,
-        }),
+        format: Format::Jxl(Jxl { lossless: true, quality: 90, effort: 3 }),
         profile: 0,
     };
 
     #[test]
     fn a_request_gets_the_file_or_why_not() {
         let px = rgb(64, 48);
-        let Reply::File(file) = ask(LOSSLESS, &px, &jxl(), 256 << 20) else {
-            panic!("a file")
-        };
+        let Reply::File(file) = ask(LOSSLESS, &px, &jxl(), 256 << 20) else { panic!("a file") };
         assert!(file.starts_with(&[0xff, 0x0a]), "a JPEG XL codestream");
         assert_eq!(ask(LOSSLESS, &px, &jxl(), 64 << 10), Reply::Memory);
         assert_eq!(
@@ -454,12 +419,7 @@ mod serve_tests {
         }
         // SAFETY: `echo` has the codec's signature and contract.
         let codec = Ok(unsafe { JxlCodec::from_fn(echo) });
-        let request = Request {
-            w: 1,
-            h: 1,
-            profile: 4,
-            ..LOSSLESS
-        };
+        let request = Request { w: 1, h: 1, profile: 4, ..LOSSLESS };
         let got = ask(request, b"iccvRGB", &codec, 7);
         assert_eq!(got, Reply::File(b"iccv|RGB".to_vec()));
         assert_eq!(ask(request, b"iccvRGB", &codec, 6), Reply::Memory);
@@ -472,18 +432,10 @@ mod serve_tests {
             .enumerate()
             .flat_map(|(i, p)| [p[0], p[1], p[2], (i * 7) as u8])
             .collect();
-        let rgba = Request {
-            channels: Channels::Rgba,
-            ..LOSSLESS
-        };
-        let Reply::File(file) = ask(rgba, &px, &jxl(), 256 << 20) else {
-            panic!("a file")
-        };
+        let rgba = Request { channels: Channels::Rgba, ..LOSSLESS };
+        let Reply::File(file) = ask(rgba, &px, &jxl(), 256 << 20) else { panic!("a file") };
         let dec = jpegxl_rs::decoder_builder()
-            .pixel_format(jpegxl_rs::decode::PixelFormat {
-                num_channels: 4,
-                ..Default::default()
-            })
+            .pixel_format(jpegxl_rs::decode::PixelFormat { num_channels: 4, ..Default::default() })
             .build()
             .unwrap();
         let (_, back) = dec.decode_with::<u8>(&file).unwrap();
@@ -510,13 +462,8 @@ mod serve_tests {
         input[0] = PROTOCOL + 1;
         let mut out = Vec::new();
         serve(&mut input.as_slice(), &mut out, &jxl(), 1 << 20, 1).unwrap();
-        let Ok(Reply::Codec(why)) = Reply::parse(out) else {
-            panic!("a codec error")
-        };
-        assert!(
-            why.starts_with("the encoder is from another version"),
-            "{why}"
-        );
+        let Ok(Reply::Codec(why)) = Reply::parse(out) else { panic!("a codec error") };
+        assert!(why.starts_with("the encoder is from another version"), "{why}");
     }
 
     #[test]

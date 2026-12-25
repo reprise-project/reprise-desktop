@@ -15,10 +15,7 @@ pub struct Inline {
 
 impl Default for Inline {
     fn default() -> Self {
-        Inline {
-            completing: true,
-            tail: None,
-        }
+        Inline { completing: true, tail: None }
     }
 }
 
@@ -45,10 +42,7 @@ impl Inline {
     pub fn key(&mut self, edit: &mut TextEdit, ek: EditKey) {
         let tail = self.tail.take();
         let is_insert = matches!(ek, EditKey::Insert(_));
-        let eats = matches!(
-            ek,
-            EditKey::Backspace { .. } | EditKey::Delete { .. } | EditKey::Cut
-        );
+        let eats = matches!(ek, EditKey::Backspace { .. } | EditKey::Delete { .. } | EditKey::Cut);
         if let Some(i) = tail {
             let moves = matches!(
                 ek,
@@ -73,11 +67,7 @@ impl Inline {
         } else {
             edit.key(ek);
         }
-        self.completing = if is_insert {
-            true
-        } else {
-            self.completing && !eats && tail.is_none()
-        };
+        self.completing = if is_insert { true } else { self.completing && !eats && tail.is_none() };
     }
 
     pub fn paste(&mut self, edit: &mut TextEdit, text: &str) {
@@ -128,10 +118,7 @@ impl Inline {
 
 /// `text` as a typed program name compares with one: case and extra whitespace do not count.
 pub fn folded(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
 /// Turns the tail from `i` into an insert of its own, so Undo takes it back off.

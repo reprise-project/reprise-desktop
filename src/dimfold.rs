@@ -74,11 +74,7 @@ fn fold(elements: &[SceneElement<GlesRenderer>], view: &View) -> Option<Fold> {
         .collect::<Vec<_>>();
     let covered = between.iter().map(|e| e.geometry(view.scale));
     let area = Rectangle::subtract_rects_many(opaque, covered);
-    (!area.is_empty()).then(|| Fold {
-        dim,
-        over: solid.color(),
-        area,
-    })
+    (!area.is_empty()).then(|| Fold { dim, over: solid.color(), area })
 }
 
 /// `elements`, all of `view`'s, moved by `shift` and with the colour over the wallpaper folded.
@@ -95,9 +91,7 @@ pub fn placed(
             let at = e.geometry(view.scale).loc;
             let dimmed = Dimmed {
                 inner: e,
-                area: (f.area.iter())
-                    .map(|r| Rectangle::new(r.loc - at, r.size))
-                    .collect(),
+                area: (f.area.iter()).map(|r| Rectangle::new(r.loc - at, r.size)).collect(),
                 under: (i == last).then(|| (fx.clone(), f.over)),
             };
             let moved = RelocateRenderElement::from_element(dimmed, shift, Relocate::Relative);
@@ -108,9 +102,7 @@ pub fn placed(
             OutputElement::Scene(moved)
         }
     };
-    (elements.into_iter().enumerate())
-        .map(|(i, e)| place(i, e))
-        .collect()
+    (elements.into_iter().enumerate()).map(|(i, e)| place(i, e)).collect()
 }
 
 /// The wallpaper or the colour over it. Drawn at its own size: `area` does not follow a rescale.
@@ -392,11 +384,7 @@ mod tests {
         fn new(r: &mut GlesRenderer, scale: f64) -> Pair {
             let size = crate::offscreen::physical_size((W, H).into(), scale);
             let mut target = || Target::new(r, size, scale).unwrap();
-            Pair {
-                folded: target(),
-                plain: target(),
-                scale,
-            }
+            Pair { folded: target(), plain: target(), scale }
         }
 
         /// Both redraw what changed, and come out alike.
@@ -448,8 +436,7 @@ mod tests {
             other[(30 * w + 50) as usize] = 0xffff_ffff;
             d.scene.buffer_set_canvas(d.wall, &other, w, h);
             p.check(r, &d.scene, true, "a wallpaper pixel changes");
-            d.scene
-                .buffer_set_canvas(d.wall, &picture(W, H, 0x55_aa33), W, H);
+            d.scene.buffer_set_canvas(d.wall, &picture(W, H, 0x55_aa33), W, H);
             p.check(r, &d.scene, true, "another wallpaper");
             d.scene.rect_set_color(d.dim, [0.2, 0.1, 0.3, 0.5]);
             p.check(r, &d.scene, true, "another colour");

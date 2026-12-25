@@ -4,9 +4,7 @@
 /// the slices being `session-<id>.scope`, as `sd_pid_get_session` reads it.
 pub fn session_of_cgroup(cgroup: &str) -> Option<&str> {
     let path = cgroup.lines().find_map(|l| l.strip_prefix("0::"))?;
-    let unit = path
-        .split('/')
-        .find(|c| !c.is_empty() && !c.ends_with(".slice"))?;
+    let unit = path.split('/').find(|c| !c.is_empty() && !c.ends_with(".slice"))?;
     unit.strip_prefix("session-")?.strip_suffix(".scope")
 }
 
@@ -50,12 +48,8 @@ pub fn type_of_session(record: &str) -> Option<&str> {
 /// The type a session opened as: `ORIGINAL_TYPE=` of logind's record once its controller changed
 /// `TYPE=` (logind's `SetType`), else `TYPE=`. A text login stays "tty".
 pub fn opened_type_of_session(record: &str) -> Option<&str> {
-    let original = record
-        .lines()
-        .find_map(|l| l.strip_prefix("ORIGINAL_TYPE="));
-    original
-        .filter(|t| !t.is_empty())
-        .or_else(|| type_of_session(record))
+    let original = record.lines().find_map(|l| l.strip_prefix("ORIGINAL_TYPE="));
+    original.filter(|t| !t.is_empty()).or_else(|| type_of_session(record))
 }
 
 /// `DESKTOP=` of logind's record of a session: the desktop its login manager started, as the
@@ -78,10 +72,7 @@ pub fn is_remote_session(record: &str) -> bool {
 /// Whether logind's record of a session has `CLASS=user` or a variant of it: a session a person
 /// logged on with, not a login screen's or a user manager's.
 pub fn is_person_session(record: &str) -> bool {
-    (record.lines()).any(|l| {
-        l.strip_prefix("CLASS=")
-            .is_some_and(|c| c.starts_with("user"))
-    })
+    (record.lines()).any(|l| l.strip_prefix("CLASS=").is_some_and(|c| c.starts_with("user")))
 }
 
 /// `MONOTONIC=` of logind's record of a session: when it opened, in µs of `CLOCK_MONOTONIC`.
@@ -153,10 +144,7 @@ mod tests {
 
     #[test]
     fn a_sessions_desktop_is_its_logind_record_desktop_key() {
-        assert_eq!(
-            desktop_of_session("TYPE=wayland\nDESKTOP=reprise\n"),
-            Some("reprise")
-        );
+        assert_eq!(desktop_of_session("TYPE=wayland\nDESKTOP=reprise\n"), Some("reprise"));
         assert_eq!(desktop_of_session("TYPE=tty\nDESKTOP=\n"), None);
         assert_eq!(desktop_of_session("TYPE=tty\n"), None);
     }
@@ -166,10 +154,7 @@ mod tests {
         let set = "TYPE=wayland\nORIGINAL_TYPE=tty\nSERVICE=login\n";
         assert_eq!(opened_type_of_session(set), Some("tty"));
         assert_eq!(opened_type_of_session("TYPE=wayland\n"), Some("wayland"));
-        assert_eq!(
-            opened_type_of_session("TYPE=tty\nORIGINAL_TYPE=\n"),
-            Some("tty")
-        );
+        assert_eq!(opened_type_of_session("TYPE=tty\nORIGINAL_TYPE=\n"), Some("tty"));
         assert_eq!(opened_type_of_session(""), None);
     }
 

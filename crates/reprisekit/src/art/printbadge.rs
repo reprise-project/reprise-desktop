@@ -69,11 +69,7 @@ pub fn over_ink(icon: &Canvas, b: Badge) -> Canvas {
     let mut c = icon.clone();
     c.in_device_px(|c| {
         let badge = sized(b, side as i32);
-        c.blit_over(
-            right as i32 - side as i32,
-            bottom as i32 - side as i32,
-            &badge,
-        );
+        c.blit_over(right as i32 - side as i32, bottom as i32 - side as i32, &badge);
     });
     c
 }
@@ -110,20 +106,12 @@ mod tests {
         let mut slot = Canvas::new(24, 24);
         slot.fill_rect(Rect::new(4, 4, 16, 16), blue);
         let c = over_ink(&slot, Badge::Error);
-        assert_eq!(
-            rgb(&c, 15, 15),
-            0xffffff,
-            "the cross's centre at (3, 3) of (12, 12)"
-        );
+        assert_eq!(rgb(&c, 15, 15), 0xffffff, "the cross's centre at (3, 3) of (12, 12)");
         assert_eq!(c.get(21, 21) >> 24, 0, "the slot's corner stays clear");
         let mut big = Canvas::new(64, 64);
         big.fill_rect(big.bounds(), blue);
         let c = over_ink(&big, Badge::Error);
-        assert_eq!(
-            rgb(&c, 50, 50),
-            0xc80000,
-            "the disc at (1, 1) of the 16 px badge at (48, 48)"
-        );
+        assert_eq!(rgb(&c, 50, 50), 0xc80000, "the disc at (1, 1) of the 16 px badge at (48, 48)");
         assert_eq!(rgb(&c, 54, 54), 0xffffff, "the cross's centre doubled");
         let mut two = Canvas::with_scale(16, 16, 2);
         two.fill_rect(two.bounds(), blue);

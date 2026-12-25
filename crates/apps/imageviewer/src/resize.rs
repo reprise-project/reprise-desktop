@@ -88,10 +88,7 @@ impl Resize {
             let o = u64::from(o.max(1));
             ((u64::from(s) * u64::from(n) + o / 2) / o).clamp(1, u32::MAX.into()) as u32
         };
-        let size = (
-            side(self.size.0, new.0, old.0),
-            side(self.size.1, new.1, old.1),
-        );
+        let size = (side(self.size.0, new.0, old.0), side(self.size.1, new.1, old.1));
         // The save also holds the old picture, which the shown frame keeps.
         let cap = work_cap(mem_total()).saturating_sub(4 * px(old));
         within(new, Resize { size, ..self }, cap)
@@ -151,10 +148,7 @@ impl Viewer {
 /// Refused past `cap` bytes of memory.
 fn resize_of(f: &Form, base: (i32, i32), cap: u64) -> Result<Resize, String> {
     let (w, h) = resizeform::size(f, base, MAX_SIDE)?;
-    let r = Resize {
-        size: (w as u32, h as u32),
-        filter: resizeform::filter(f),
-    };
+    let r = Resize { size: (w as u32, h as u32), filter: resizeform::filter(f) };
     within((base.0 as u32, base.1 as u32), r, cap)
 }
 
@@ -174,14 +168,8 @@ mod tests {
     #[test]
     fn a_24_megapixel_photo_halves_with_lanczos_within_a_2_gb_machine() {
         let f = asking("50", Filter::Lanczos3);
-        let asked = Ok(Resize {
-            size: (3000, 2000),
-            filter: Filter::Lanczos3,
-        });
-        assert_eq!(
-            resize_of(&f, (6000, 4000), work_cap(Some(2_000_000_000))),
-            asked
-        );
+        let asked = Ok(Resize { size: (3000, 2000), filter: Filter::Lanczos3 });
+        assert_eq!(resize_of(&f, (6000, 4000), work_cap(Some(2_000_000_000))), asked);
         assert_eq!(resize_of(&f, (6000, 4000), work_cap(None)), asked);
     }
 
@@ -189,10 +177,7 @@ mod tests {
     fn a_resize_past_the_memory_cap_says_whether_another_filter_fits() {
         let f = asking("200", Filter::Bicubic);
         let cap = save_bytes((100, 50), (200, 100), Filter::Bicubic);
-        let asked = Resize {
-            size: (200, 100),
-            filter: Filter::Bicubic,
-        };
+        let asked = Resize { size: (200, 100), filter: Filter::Bicubic };
         assert_eq!(resize_of(&f, (100, 50), cap), Ok(asked));
         assert_eq!(
             resize_of(&f, (100, 50), cap - 1),
@@ -207,17 +192,11 @@ mod tests {
 
     #[test]
     fn a_file_that_changed_shape_is_resized_by_the_same_factors() {
-        let r = Resize {
-            size: (3, 4),
-            filter: Filter::Bilinear,
-        };
+        let r = Resize { size: (3, 4), filter: Filter::Bilinear };
         assert_eq!(r.rescaled((6, 2), (6, 2)), Ok(r));
         assert_eq!(
             r.rescaled((6, 2), (12, 1)),
-            Ok(Resize {
-                size: (6, 2),
-                filter: Filter::Bilinear
-            })
+            Ok(Resize { size: (6, 2), filter: Filter::Bilinear })
         );
     }
 }

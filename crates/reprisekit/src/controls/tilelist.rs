@@ -115,10 +115,7 @@ impl TileList {
     }
 
     pub fn rows(n: usize, row_h: i32) -> TileList {
-        TileList {
-            entries: (0..n).map(Entry::Row).collect(),
-            ..TileList::new(row_h)
-        }
+        TileList { entries: (0..n).map(Entry::Row).collect(), ..TileList::new(row_h) }
     }
 
     fn entry_h(&self, e: &Entry, u: TextUnits) -> i32 {
@@ -152,25 +149,19 @@ impl TileList {
 
     /// Drops a selection that is no longer a row and pulls `top` back so `rect` stays full.
     pub fn clamp(&mut self, rect: Rect, u: TextUnits) {
-        if self
-            .selected
-            .is_some_and(|i| !matches!(self.entries.get(i), Some(Entry::Row(_))))
-        {
+        if self.selected.is_some_and(|i| !matches!(self.entries.get(i), Some(Entry::Row(_)))) {
             self.selected = None;
         }
         self.top = self.top.min(self.max_top(rect.inset(2).height, u));
     }
 
     pub fn step(&mut self, delta: i32, rect: Rect, cm: &ControlMetrics) -> bool {
-        let rows: Vec<usize> = (0..self.entries.len())
-            .filter(|&i| matches!(self.entries[i], Entry::Row(_)))
-            .collect();
+        let rows: Vec<usize> =
+            (0..self.entries.len()).filter(|&i| matches!(self.entries[i], Entry::Row(_))).collect();
         if rows.is_empty() {
             return false;
         }
-        let at = self
-            .selected
-            .and_then(|s| rows.iter().position(|&i| i == s));
+        let at = self.selected.and_then(|s| rows.iter().position(|&i| i == s));
         let to = match at {
             Some(p) => (p as i64 + i64::from(delta)).clamp(0, rows.len() as i64 - 1) as usize,
             None => 0,
@@ -184,11 +175,7 @@ impl TileList {
     }
 
     fn reveal(&mut self, i: usize, rect: Rect, cm: &ControlMetrics) {
-        let want = if i > 0 && matches!(self.entries[i - 1], Entry::Header(_)) {
-            i - 1
-        } else {
-            i
-        };
+        let want = if i > 0 && matches!(self.entries[i - 1], Entry::Header(_)) { i - 1 } else { i };
         if want < self.top {
             self.top = want;
             return;
@@ -239,12 +226,8 @@ impl TileList {
                 Entry::Header(_) => None,
             })
             .collect();
-        let names = rows
-            .iter()
-            .map(|&(_, r)| self.labels.get(r).map_or("", String::as_str));
-        let from = self
-            .selected
-            .and_then(|s| rows.iter().position(|&(e, _)| e == s));
+        let names = rows.iter().map(|&(_, r)| self.labels.get(r).map_or("", String::as_str));
+        let from = self.selected.and_then(|s| rows.iter().position(|&(e, _)| e == s));
         match self.typed.find(names, from, ch) {
             Some(k) if Some(k) != from => {
                 self.selected = Some(rows[k].0);
@@ -286,11 +269,7 @@ impl TileList {
                         return Press::None;
                     }
                 };
-                if self.scroll(delta, rect, cm.text) {
-                    Press::Redraw
-                } else {
-                    Press::None
-                }
+                if self.scroll(delta, rect, cm.text) { Press::Redraw } else { Press::None }
             }
             Some(Hit::Row(entry)) => {
                 let Entry::Row(row) = self.entries[entry] else {
@@ -298,11 +277,7 @@ impl TileList {
                 };
                 let changed = self.selected != Some(entry);
                 self.selected = Some(entry);
-                Press::Row {
-                    row,
-                    changed,
-                    activate,
-                }
+                Press::Row { row, changed, activate }
             }
             Some(Hit::Header) | None => Press::None,
         }
@@ -310,15 +285,7 @@ impl TileList {
 
     fn parts(&self, lay: &Layout) -> Option<crate::classic::widgets::ScrollParts> {
         lay.scrollbar.map(|sb| {
-            scrollbar_parts(
-                sb,
-                1,
-                self.top,
-                lay.page,
-                self.entries.len(),
-                false,
-                lay.thumb_min,
-            )
+            scrollbar_parts(sb, 1, self.top, lay.page, self.entries.len(), false, lay.thumb_min)
         })
     }
 
@@ -390,45 +357,25 @@ pub fn layout(list: &TileList, rect: Rect, cm: &ControlMetrics) -> Layout {
             break;
         }
         let h = list.entry_h(e, u);
-        slots.push(Slot {
-            entry: i,
-            rect: Rect::new(inner.x, y, row_w, h),
-        });
+        slots.push(Slot { entry: i, rect: Rect::new(inner.x, y, row_w, h) });
         y += h;
         if y > inner.bottom() {
             break;
         }
         page += 1;
     }
-    Layout {
-        inner,
-        slots,
-        scrollbar,
-        page,
-        thumb_min: cm.thumb_min,
-        text: u,
-    }
+    Layout { inner, slots, scrollbar, page, thumb_min: cm.thumb_min, text: u }
 }
 
 pub fn hit(list: &TileList, lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if let Some(sb) = lay.scrollbar
         && sb.contains(x, y)
     {
-        let parts = scrollbar_parts(
-            sb,
-            1,
-            list.top,
-            lay.page,
-            list.entries.len(),
-            false,
-            lay.thumb_min,
-        );
+        let parts =
+            scrollbar_parts(sb, 1, list.top, lay.page, list.entries.len(), false, lay.thumb_min);
         return scrollbar_hit(&parts, x, y, false).map(Hit::Scroll);
     }
-    let slot = lay
-        .slots
-        .iter()
-        .find(|s| s.rect.intersect(&lay.inner).contains(x, y))?;
+    let slot = lay.slots.iter().find(|s| s.rect.intersect(&lay.inner).contains(x, y))?;
     Some(match list.entries[slot.entry] {
         Entry::Header(_) => Hit::Header,
         Entry::Row(_) => Hit::Row(slot.entry),
@@ -445,19 +392,12 @@ pub fn draw(
     mut row: impl FnMut(&mut Canvas, Rect, usize, bool),
 ) {
     let Paint { cs, .. } = *p;
-    let outer = Rect::new(
-        lay.inner.x - 2,
-        lay.inner.y - 2,
-        lay.inner.width + 4,
-        lay.inner.height + 4,
-    );
+    let outer =
+        Rect::new(lay.inner.x - 2, lay.inner.y - 2, lay.inner.width + 4, lay.inner.height + 4);
     c.fill_rect(outer, cs.window);
     draw_field_frame(c, &Paint { s: 1, ..*p }, outer, cs.window);
     let title_h = lay.text.len(HEADER_TITLE.1);
-    let rule = GroupRule {
-        y: title_h - 1,
-        ..list_rule(cs)
-    };
+    let rule = GroupRule { y: title_h - 1, ..list_rule(cs) };
     let heading = (p.look.style().and_then(|st| st.panes)).map_or(cs.window_text, |pn| pn.heading);
     c.with_clip(lay.inner, |c| {
         for slot in &lay.slots {
@@ -554,17 +494,8 @@ pub fn draw_ground(c: &mut Canvas, p: &Paint, r: Rect, selected: bool, greyed: b
     let lit = selected && !boxed;
     c.fill_rect(r, if lit { cs.hilight } else { cs.window });
     if boxed {
-        let mark = Mark {
-            selected: true,
-            lead: true,
-            ..Mark::default()
-        };
-        item::draw_item(
-            c,
-            p,
-            Rect::new(r.x + p.s, r.y, r.width - 2 * p.s, r.height),
-            mark,
-        );
+        let mark = Mark { selected: true, lead: true, ..Mark::default() };
+        item::draw_item(c, p, Rect::new(r.x + p.s, r.y, r.width - 2 * p.s, r.height), mark);
     }
     match (lit, greyed) {
         (true, _) => cs.hilight_text,
@@ -600,10 +531,7 @@ pub fn draw_tile(
     let mut tx = r.x + TEXT_X;
     if let Some(icon) = tile.icon {
         let icon = &*crate::icon::on_ground(icon, cs.window, cs.window_text, c.scale());
-        let (iw, ih) = (
-            ICON_PX.max(icon.width as i32),
-            ICON_PX.max(icon.height as i32),
-        );
+        let (iw, ih) = (ICON_PX.max(icon.width as i32), ICON_PX.max(icon.height as i32));
         let iy = r.y + (r.height - ih) / 2;
         c.blit_over(r.x + ICON_X, iy, icon);
         tx = r.x + ICON_X + iw + TEXT_X;
@@ -629,8 +557,7 @@ pub fn draw_tile(
     let tr = Rect::new(tx, r.y + name_y, title_right - tx, line_h);
     text.pinned(title.lang).draw(
         c,
-        text.pinned(title.lang)
-            .ink_box(tr, &title.text, true, px, c.scale()),
+        text.pinned(title.lang).ink_box(tr, &title.text, true, px, c.scale()),
         &title.text,
         true,
         ink,
@@ -642,8 +569,7 @@ pub fn draw_tile(
         let dr = Rect::new(tx, r.y + (name_y + caption_y) / 2, right - tx, line_h);
         text.pinned(detail.lang).draw(
             c,
-            text.pinned(detail.lang)
-                .ink_box(dr, &detail.text, false, px, c.scale()),
+            text.pinned(detail.lang).ink_box(dr, &detail.text, false, px, c.scale()),
             &detail.text,
             false,
             ink,
@@ -655,8 +581,7 @@ pub fn draw_tile(
     let cr = Rect::new(tx, r.y + caption_y, right - tx, line_h);
     text.pinned(caption.lang).draw(
         c,
-        text.pinned(caption.lang)
-            .ink_box(cr, &caption.text, false, px, c.scale()),
+        text.pinned(caption.lang).ink_box(cr, &caption.text, false, px, c.scale()),
         &caption.text,
         false,
         ink,
@@ -742,20 +667,14 @@ mod tests {
             "tiles",
             "Devices",
         );
-        assert!(
-            tree.find(Role::ListBox, "Devices").is_some(),
-            "the list's name"
-        );
+        assert!(tree.find(Role::ListBox, "Devices").is_some(), "the list's name");
         assert!(tree.find(Role::ListBoxOption, "tile 0").is_some());
     }
 
     #[test]
     fn a_look_with_pane_faces_titles_a_group_in_their_heading_ink() {
         for mode in crate::glass::Mode::ALL {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let theme = crate::interfaces::theme_with(
                 crate::interface::Interface::Glass,
                 Default::default(),
@@ -764,24 +683,11 @@ mod tests {
             );
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
-            let heading = p
-                .look
-                .style()
-                .and_then(|st| st.panes)
-                .expect("panes")
-                .heading;
+            let heading = p.look.style().and_then(|st| st.panes).expect("panes").heading;
             let list = grouped();
             let lay = layout(&list, BOX, &p.look.controls_at_100());
             let mut c = Canvas::new(BOX.width as u32, BOX.height as u32);
-            draw(
-                &mut c,
-                &text,
-                &p,
-                &list,
-                &lay,
-                theme.fonts.size_px,
-                |_, _, _, _| {},
-            );
+            draw(&mut c, &text, &p, &list, &lay, theme.fonts.size_px, |_, _, _, _| {});
             let head = lay.slots[0].rect;
             let inks = |col: Color| {
                 (head.y..head.bottom())
@@ -798,11 +704,8 @@ mod tests {
     #[test]
     fn slots_stack_headers_and_rows_from_the_top() {
         let lay = layout(&grouped(), BOX, &ControlMetrics::CLASSIC);
-        let tops: Vec<(usize, i32, i32)> = lay
-            .slots
-            .iter()
-            .map(|s| (s.entry, s.rect.y, s.rect.height))
-            .collect();
+        let tops: Vec<(usize, i32, i32)> =
+            lay.slots.iter().map(|s| (s.entry, s.rect.y, s.rect.height)).collect();
         assert_eq!(
             tops,
             [
@@ -854,86 +757,39 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let ink = theme.colors.window_text;
         let mut c = Canvas::new(cut.width as u32, cut.height as u32 + 40);
-        draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &list,
-            &lay,
-            11,
-            |c, r, _, _| c.fill_rect(r, ink),
-        );
+        draw(&mut c, &text, &theme.paint(), &list, &lay, 11, |c, r, _, _| c.fill_rect(r, ink));
         let third = lay.slots[2].rect;
-        assert_eq!(
-            c.get(third.x + 4, third.y + 4),
-            ink.argb(),
-            "the cut row draws"
-        );
+        assert_eq!(c.get(third.x + 4, third.y + 4), ink.argb(), "the cut row draws");
         let below = lay.inner.bottom() + 2;
-        assert!(
-            (0..cut.width).all(|x| c.get(x, below) != ink.argb()),
-            "but not past the list"
-        );
+        assert!((0..cut.width).all(|x| c.get(x, below) != ink.argb()), "but not past the list");
         assert!(third.contains(third.x + 4, below));
-        assert_eq!(
-            hit(&list, &lay, third.x + 4, below),
-            None,
-            "nor hit past the list"
-        );
-        assert_eq!(
-            hit(&list, &lay, third.x + 4, lay.inner.bottom() - 1),
-            Some(Hit::Row(2))
-        );
+        assert_eq!(hit(&list, &lay, third.x + 4, below), None, "nor hit past the list");
+        assert_eq!(hit(&list, &lay, third.x + 4, lay.inner.bottom() - 1), Some(Hit::Row(2)));
         let mut tree = Tree::window("", (cut.width, cut.height));
-        access(
-            &list,
-            &lay,
-            |i| (format!("tile {i}"), String::new()),
-            &mut tree,
-            ROOT,
-            "t",
-            "L",
-        );
-        let id = tree
-            .find(Role::ListBoxOption, "tile 2")
-            .expect("the cut row is named");
+        access(&list, &lay, |i| (format!("tile {i}"), String::new()), &mut tree, ROOT, "t", "L");
+        let id = tree.find(Role::ListBoxOption, "tile 2").expect("the cut row is named");
         let b = tree.get(id).and_then(|n| n.bounds()).expect("bounds");
-        assert_eq!(
-            b.y1 as i32,
-            lay.inner.bottom(),
-            "its bounds end at the list's"
-        );
+        assert_eq!(b.y1 as i32, lay.inner.bottom(), "its bounds end at the list's");
     }
 
     #[test]
     fn step_skips_headers_and_scrolls_the_row_into_view() {
         let mut list = grouped();
         let short = Rect::new(0, 0, 300, 2 * TILE_H + 4);
-        assert!(
-            list.step(1, short, &ControlMetrics::CLASSIC),
-            "nothing picked: the first row"
-        );
+        assert!(list.step(1, short, &ControlMetrics::CLASSIC), "nothing picked: the first row");
         assert_eq!(list.selected_row(), Some(0));
         list.step(1, short, &ControlMetrics::CLASSIC);
         list.step(1, short, &ControlMetrics::CLASSIC);
         assert_eq!(list.selected_row(), Some(2), "the Input header is skipped");
         let lay = layout(&list, short, &ControlMetrics::CLASSIC);
-        assert!(
-            lay.slots.iter().any(|s| s.entry == 4),
-            "the picked row is on screen"
-        );
-        assert!(
-            !list.step(1, short, &ControlMetrics::CLASSIC),
-            "the last row stays picked"
-        );
+        assert!(lay.slots.iter().any(|s| s.entry == 4), "the picked row is on screen");
+        assert!(!list.step(1, short, &ControlMetrics::CLASSIC), "the last row stays picked");
     }
 
     #[test]
     fn letters_typed_together_jump_by_the_titles_prefix_past_the_headers() {
         let mut list = grouped();
-        list.labels = ["Headphones", "Headset", "Keyboard"]
-            .map(String::from)
-            .into();
+        list.labels = ["Headphones", "Headset", "Keyboard"].map(String::from).into();
         let short = Rect::new(0, 0, 300, 2 * TILE_H + 4);
         let cm = &ControlMetrics::CLASSIC;
         let typed = form::Key::Edit(crate::textedit::EditKey::Insert("k".into()));
@@ -951,45 +807,26 @@ mod tests {
         }
         list.typed = TypeAhead::default();
         assert!(!list.key(&form::Key::Space, short, cm));
-        assert!(
-            !list.key(&form::Key::Char('z'), short, cm),
-            "no title starts with z"
-        );
+        assert!(!list.key(&form::Key::Char('z'), short, cm), "no title starts with z");
         assert_eq!(list.selected_row(), Some(1));
     }
 
     fn click(x: i32, y: i32, time: u32) -> Click {
-        Click {
-            x,
-            y,
-            time,
-            double_ms: 500,
-        }
+        Click { x, y, time, double_ms: 500 }
     }
 
     fn row(row: usize, changed: bool, activate: bool) -> Press {
-        Press::Row {
-            row,
-            changed,
-            activate,
-        }
+        Press::Row { row, changed, activate }
     }
 
     #[test]
     fn a_press_picks_a_row_and_a_header_picks_nothing() {
         let mut list = grouped();
         let cm = &ControlMetrics::CLASSIC;
-        assert_eq!(
-            list.press(BOX, click(40, 2 + 5, 0), cm),
-            Press::None,
-            "the Audio header"
-        );
+        assert_eq!(list.press(BOX, click(40, 2 + 5, 0), cm), Press::None, "the Audio header");
         let y = 2 + 31 + 52 + 10;
         assert_eq!(list.press(BOX, click(40, y, 1000), cm), row(1, true, false));
-        assert_eq!(
-            list.press(BOX, click(40, y, 2000), cm),
-            row(1, false, false)
-        );
+        assert_eq!(list.press(BOX, click(40, y, 2000), cm), row(1, false, false));
     }
 
     #[test]
@@ -998,10 +835,7 @@ mod tests {
         let cm = &ControlMetrics::CLASSIC;
         let y = 2 + 31 + 52 + 10;
         list.press(BOX, click(40, y, 1000), cm);
-        assert_eq!(
-            list.press(BOX, click(43, y + 3, 1400), cm),
-            row(1, false, true)
-        );
+        assert_eq!(list.press(BOX, click(43, y + 3, 1400), cm), row(1, false, true));
         assert_eq!(
             list.press(BOX, click(43, y + 3, 1450), cm),
             row(1, false, false),
@@ -1010,23 +844,11 @@ mod tests {
 
         let next = y + 31 + 52;
         list.press(BOX, click(40, y, 3000), cm);
-        assert_eq!(
-            list.press(BOX, click(40, next, 3100), cm),
-            row(2, true, false),
-            "another row"
-        );
+        assert_eq!(list.press(BOX, click(40, next, 3100), cm), row(2, true, false), "another row");
         list.press(BOX, click(40, y, 5000), cm);
-        assert_eq!(
-            list.press(BOX, click(40, y, 5500), cm),
-            row(1, false, false),
-            "too slow"
-        );
+        assert_eq!(list.press(BOX, click(40, y, 5500), cm), row(1, false, false), "too slow");
         list.press(BOX, click(40, y, 7000), cm);
-        assert_eq!(
-            list.press(BOX, click(45, y, 7100), cm),
-            row(1, false, false),
-            "too far"
-        );
+        assert_eq!(list.press(BOX, click(45, y, 7100), cm), row(1, false, false), "too far");
         list.press(BOX, click(40, y, 9000), cm);
         list.press(BOX, click(40, 2 + 5, 9100), cm);
         assert_eq!(
@@ -1058,11 +880,8 @@ mod tests {
             let tall = Rect::new(0, 0, 396, 2 * head_h + 3 * row_h + 4);
             let mut list = grouped();
             let lay = layout(&list, tall, &cm);
-            let tops: Vec<(i32, i32)> = lay
-                .slots
-                .iter()
-                .map(|s| (s.rect.y, s.rect.height))
-                .collect();
+            let tops: Vec<(i32, i32)> =
+                lay.slots.iter().map(|s| (s.rect.y, s.rect.height)).collect();
             assert_eq!(
                 tops,
                 [
@@ -1074,22 +893,11 @@ mod tests {
                 ],
                 "{pct}%"
             );
-            assert_eq!(
-                lay.scrollbar, None,
-                "{pct}%: the grown entries fill the box"
-            );
+            assert_eq!(lay.scrollbar, None, "{pct}%: the grown entries fill the box");
             let short = Rect::new(0, 0, 396, 2 * row_h + 4);
-            assert_eq!(
-                layout(&TileList::rows(5, TILE_H), short, &cm).page,
-                2,
-                "{pct}%"
-            );
+            assert_eq!(layout(&TileList::rows(5, TILE_H), short, &cm).page, 2, "{pct}%");
             let y = 2 + head_h + row_h + row_h / 2;
-            assert_eq!(
-                list.press(tall, click(40, y, 0), &cm),
-                row(1, true, false),
-                "{pct}%"
-            );
+            assert_eq!(list.press(tall, click(40, y, 0), &cm), row(1, true, false), "{pct}%");
 
             let mut c = Canvas::new(tall.width as u32, tall.height as u32);
             draw(
@@ -1103,11 +911,7 @@ mod tests {
             );
             let rule = 2 + u.len(HEADER_TITLE.1) - 1;
             assert_ne!(c.get(2, rule), cs.window.argb(), "{pct}%: the rule");
-            assert_eq!(
-                c.get(2, rule - 1),
-                cs.window.argb(),
-                "{pct}%: above the rule"
-            );
+            assert_eq!(c.get(2, rule - 1), cs.window.argb(), "{pct}%: above the rule");
 
             let mut icon = Canvas::new(32, 32);
             icon.fill_rect(icon.bounds(), cs.hilight);
@@ -1121,22 +925,9 @@ mod tests {
                 caption: "Connected",
                 greyed: false,
             };
-            draw_tile(
-                &mut c,
-                &text,
-                &crate::paint::classic_paint(cs, 1),
-                r,
-                &tile,
-                false,
-                px,
-                u,
-            );
+            draw_tile(&mut c, &text, &crate::paint::classic_paint(cs, 1), r, &tile, false, px, u);
             let iy = (row_h - 32) / 2;
-            assert_eq!(
-                c.get(ICON_X, iy),
-                cs.hilight.argb(),
-                "{pct}%: the icon's top"
-            );
+            assert_eq!(c.get(ICON_X, iy), cs.hilight.argb(), "{pct}%: the icon's top");
             assert_eq!(c.get(ICON_X + 31, iy + 31), cs.hilight.argb(), "{pct}%");
             assert_ne!(c.get(ICON_X + 32, iy + 31), cs.hilight.argb(), "{pct}%");
             let tx = ICON_X + 32 + TEXT_X;
@@ -1144,10 +935,7 @@ mod tests {
                 .filter(|&y| (tx..300).any(|x| c.get(x, y) == cs.window_text.argb()))
                 .collect();
             let (first, last) = (ink_rows[0], *ink_rows.last().unwrap());
-            assert!(
-                first >= u.len(NAME_Y),
-                "{pct}%: the title starts in its grown line"
-            );
+            assert!(first >= u.len(NAME_Y), "{pct}%: the title starts in its grown line");
             assert!(
                 last >= u.len(CAPTION_Y) && last < u.len(CAPTION_Y) + u.len(LINE_H),
                 "{pct}%: the caption ends in its grown line"
@@ -1198,11 +986,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(
-            cut,
-            Vec::new(),
-            "(text size, scale, selected, line, ink rows cut)"
-        );
+        assert_eq!(cut, Vec::new(), "(text size, scale, selected, line, ink rows cut)");
     }
 
     #[test]
@@ -1230,9 +1014,8 @@ mod tests {
             if s != 1 {
                 continue;
             }
-            let inked: Vec<bool> = (0..58)
-                .map(|y| (0..220).any(|x| c.get(x, y) != cs.window.argb()))
-                .collect();
+            let inked: Vec<bool> =
+                (0..58).map(|y| (0..220).any(|x| c.get(x, y) != cs.window.argb())).collect();
             let mut bands: Vec<(i32, i32)> = Vec::new();
             for (y, on) in inked.iter().enumerate() {
                 let y = y as i32;
@@ -1323,10 +1106,7 @@ mod tests {
         };
         let (top, ink) = first_ink(64);
         assert_eq!(top, Some((h - 64) / 2), "centred down the row");
-        assert!(
-            ink.is_some_and(|x| x >= ICON_X + 64 + TEXT_X),
-            "title at {ink:?}"
-        );
+        assert!(ink.is_some_and(|x| x >= ICON_X + 64 + TEXT_X), "title at {ink:?}");
         let (_, ink) = first_ink(16);
         assert!(
             ink.is_some_and(|x| (ICON_X + ICON_PX + TEXT_X..ICON_X + 64).contains(&x)),
@@ -1341,14 +1121,8 @@ mod tests {
         let cs = &theme.colors;
         let r = Rect::new(0, 0, 200, TILE_H);
         let mut c = Canvas::new(200, TILE_H as u32);
-        let tile = Tile {
-            icon: None,
-            title: "Mouse",
-            tag: "",
-            detail: "",
-            caption: "",
-            greyed: false,
-        };
+        let tile =
+            Tile { icon: None, title: "Mouse", tag: "", detail: "", caption: "", greyed: false };
         draw_tile(
             &mut c,
             &text,
@@ -1359,11 +1133,7 @@ mod tests {
             theme.fonts.size_px,
             TextUnits::ONE,
         );
-        assert_eq!(
-            c.get(199, 1),
-            cs.hilight.argb(),
-            "the row fills with hilight"
-        );
+        assert_eq!(c.get(199, 1), cs.hilight.argb(), "the row fills with hilight");
         let inked = (0..200)
             .flat_map(|x| (NAME_Y..NAME_Y + 13).map(move |y| (x, y)))
             .any(|(x, y)| c.get(x, y) == cs.hilight_text.argb());
@@ -1375,10 +1145,7 @@ mod tests {
         use crate::glass::{Mode, Settings};
         use crate::interface::Interface;
         use crate::interfaces::{theme_for, theme_with};
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        };
+        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
         let tile = Tile {
             icon: None,
             title: "Mouse",
@@ -1392,18 +1159,12 @@ mod tests {
         let mut got = Vec::new();
         for (name, theme) in [
             ("light", theme_for(Interface::Glass)),
-            (
-                "dark",
-                theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
         ] {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
-                let p = Paint {
-                    s: 1,
-                    ..theme.paint()
-                };
+                let p = Paint { s: 1, ..theme.paint() };
                 let cs = &theme.colors;
                 for selected in [false, true] {
                     let mut c = Canvas::with_scale(r.width as u32, r.height as u32, s);
@@ -1422,11 +1183,7 @@ mod tests {
                     let has = |ink: Color| c.pixels.contains(&ink.argb());
                     assert!(!has(cs.hilight), "{name} {s} {state}: no highlight");
                     assert!(has(cs.window_text), "{name} {s} {state}: the text's ink");
-                    assert_eq!(
-                        c.get(0, mid),
-                        cs.window.argb(),
-                        "{name} {s} {state}: the side"
-                    );
+                    assert_eq!(c.get(0, mid), cs.window.argb(), "{name} {s} {state}: the side");
                     assert_eq!(
                         c.get(1, mid) != cs.window.argb(),
                         selected,
@@ -1451,48 +1208,23 @@ mod tests {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
-                let p = Paint {
-                    s: 1,
-                    ..theme.paint()
-                };
+                let p = Paint { s: 1, ..theme.paint() };
                 let cs = &theme.colors;
-                let ink = if boxed {
-                    cs.window_text
-                } else {
-                    cs.hilight_text
-                };
-                let mut list = TileList {
-                    selected: Some(1),
-                    ..grouped()
-                };
+                let ink = if boxed { cs.window_text } else { cs.hilight_text };
+                let mut list = TileList { selected: Some(1), ..grouped() };
                 let lay = layout(&list, BOX, &theme.controls());
                 let row = lay.slots[1].rect;
                 let mut shots = Vec::new();
                 for ring in [false, true] {
                     list.focus_ring = ring;
                     let mut c = Canvas::with_scale(BOX.width as u32, BOX.height as u32, s);
-                    draw(
-                        &mut c,
-                        &text,
-                        &p,
-                        &list,
-                        &lay,
-                        theme.fonts.size_px,
-                        |c, r, _, sel| {
-                            draw_ground(c, &p, r, sel, false);
-                        },
-                    );
+                    draw(&mut c, &text, &p, &list, &lay, theme.fonts.size_px, |c, r, _, sel| {
+                        draw_ground(c, &p, r, sel, false);
+                    });
                     let dot = |x: i32, y: i32| c.get(x, y) == ink.argb();
                     let (x0, y0) = (row.x + 2, row.y + 1);
-                    assert_eq!(
-                        dot(x0, y0),
-                        ring,
-                        "{name} {s} ring {ring}: the top-left dot"
-                    );
-                    assert!(
-                        !dot(x0 + 1, y0),
-                        "{name} {s} ring {ring}: a gap between dots"
-                    );
+                    assert_eq!(dot(x0, y0), ring, "{name} {s} ring {ring}: the top-left dot");
+                    assert!(!dot(x0 + 1, y0), "{name} {s} ring {ring}: a gap between dots");
                     got.push((format!("{name} {s} ring {ring}"), crate::pins::hash(&c)));
                     shots.push(c.pixels);
                 }
@@ -1518,21 +1250,11 @@ mod tests {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut list = TileList::rows(30, 40);
         let r = Rect::new(0, 0, 200, 160);
-        let sb = layout(&list, r, &cm)
-            .scrollbar
-            .expect("30 rows overflow the list");
+        let sb = layout(&list, r, &cm).scrollbar.expect("30 rows overflow the list");
         let (x, y) = (sb.x + 8, sb.y + 2);
         let drawn = |list: &TileList| {
             let mut c = Canvas::new(200, 160);
-            draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                list,
-                &layout(list, r, &cm),
-                11,
-                |_, _, _, _| {},
-            );
+            draw(&mut c, &text, &theme.paint(), list, &layout(list, r, &cm), 11, |_, _, _, _| {});
             c.get(x, y)
         };
         assert!(list.hover(r, x, y, &cm));
@@ -1606,15 +1328,9 @@ mod tests {
             .filter(|&y| (inner.x..inner.right()).any(|x| inked(x, y)))
             .collect();
         let (first, last) = (rows[0], *rows.last().unwrap());
-        assert!(
-            first >= BLANK_TOP,
-            "the first line starts at {BLANK_TOP}, inked from {first}"
-        );
+        assert!(first >= BLANK_TOP, "the first line starts at {BLANK_TOP}, inked from {first}");
         assert!(last - first > LINE_H, "the message takes two lines");
-        crate::pins::check(
-            "controls/tilelist_blank",
-            &[("blank".into(), crate::pins::hash(&c))],
-        );
+        crate::pins::check("controls/tilelist_blank", &[("blank".into(), crate::pins::hash(&c))]);
     }
 
     #[test]
@@ -1626,15 +1342,7 @@ mod tests {
         let r = Rect::new(0, 0, 80, 64);
         let blank = |line: &str| {
             let mut c = Canvas::new(r.width as u32, r.height as u32);
-            draw_blank(
-                &mut c,
-                &text,
-                &p,
-                r,
-                &theme.controls(),
-                line,
-                theme.fonts.size_px,
-            );
+            draw_blank(&mut c, &text, &p, r, &theme.controls(), line, theme.fonts.size_px);
             c
         };
         let (plain, long) = (blank(""), blank(&"word ".repeat(40)));
@@ -1647,17 +1355,9 @@ mod tests {
         );
         for y in 0..r.height {
             for x in (0..r.width).filter(|&x| !room.contains(x, y)) {
-                assert_eq!(
-                    long.get(x, y),
-                    plain.get(x, y),
-                    "({x}, {y}) is the bare list"
-                );
+                assert_eq!(long.get(x, y), plain.get(x, y), "({x}, {y}) is the bare list");
             }
         }
-        assert_ne!(
-            crate::pins::hash(&long),
-            crate::pins::hash(&plain),
-            "the message draws"
-        );
+        assert_ne!(crate::pins::hash(&long), crate::pins::hash(&plain), "the message draws");
     }
 }

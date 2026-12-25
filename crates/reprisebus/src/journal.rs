@@ -17,9 +17,7 @@ pub fn init_logger(default_filter: &str) {
 /// [`init_logger`] writing to `out` instead of stderr.
 pub fn init_logger_to(default_filter: &str, out: std::fs::File) {
     let prefixed = names(std::env::var("JOURNAL_STREAM").ok().as_deref(), out.as_fd());
-    builder(default_filter, prefixed)
-        .target(env_logger::Target::Pipe(Box::new(out)))
-        .init();
+    builder(default_filter, prefixed).target(env_logger::Target::Pipe(Box::new(out))).init();
 }
 
 /// For [`init_logger`], with the prefixes chosen by the caller.
@@ -46,10 +44,7 @@ pub fn log_panics() {
 
 /// True when stderr is the journal stream `JOURNAL_STREAM` names.
 pub fn on_stream() -> bool {
-    names(
-        std::env::var("JOURNAL_STREAM").ok().as_deref(),
-        std::io::stderr().as_fd(),
-    )
+    names(std::env::var("JOURNAL_STREAM").ok().as_deref(), std::io::stderr().as_fd())
 }
 
 fn names(journal_stream: Option<&str>, fd: BorrowedFd) -> bool {
@@ -146,36 +141,23 @@ mod tests {
             logged(true, log::Level::Warn, "no sink\nusing default"),
             "<4>reprise_sound: no sink\n<4>using default\n"
         );
-        assert_eq!(
-            logged(true, log::Level::Info, "ready"),
-            "<6>reprise_sound: ready\n"
-        );
+        assert_eq!(logged(true, log::Level::Info, "ready"), "<6>reprise_sound: ready\n");
     }
 
     #[test]
     fn a_plain_logger_writes_env_loggers_format() {
         let out = logged(false, log::Level::Warn, "no sink");
         assert!(!out.starts_with('<'), "plain line has no prefix: {out:?}");
-        assert!(
-            out.contains("WARN") && out.ends_with("reprise_sound] no sink\n"),
-            "{out:?}"
-        );
+        assert!(out.contains("WARN") && out.ends_with("reprise_sound] no sink\n"), "{out:?}");
     }
 
     #[test]
     fn programs_log_their_own_info_and_dependencies_warnings() {
-        let logger = env_logger::Builder::new()
-            .parse_filters(PROGRAM_FILTER)
-            .build();
+        let logger = env_logger::Builder::new().parse_filters(PROGRAM_FILTER).build();
         let on = |level, target| {
             logger.enabled(&log::Metadata::builder().level(level).target(target).build())
         };
-        for own in [
-            "reprise_updates::fwupd",
-            "repriseapp",
-            "reprisekit::text",
-            "reprisebus",
-        ] {
+        for own in ["reprise_updates::fwupd", "repriseapp", "reprisekit::text", "reprisebus"] {
             assert!(on(log::Level::Info, own), "{own} logs at info");
             assert!(!on(log::Level::Debug, own), "{own} does not log at debug");
         }
@@ -203,10 +185,8 @@ mod tests {
         std::panic::set_hook(before);
         assert!(caught.is_err());
         let lines = crate::testbus::logged();
-        let line = lines
-            .iter()
-            .find(|l| l.contains("panic hook test"))
-            .expect("the panic was logged");
+        let line =
+            lines.iter().find(|l| l.contains("panic hook test")).expect("the panic was logged");
         assert!(
             line.starts_with("ERROR panic: "),
             "an error record that starts with \"panic: \": {line}"

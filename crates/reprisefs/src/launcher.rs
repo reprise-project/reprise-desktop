@@ -150,9 +150,8 @@ impl Launcher {
         db: &crate::apps::MimeDb,
         kind: impl FnOnce(&Path, bool, Option<&str>) -> String,
     ) -> Option<Launcher> {
-        let listed = std::fs::metadata(path)
-            .ok()
-            .and_then(|m| crate::apps::shortcut_text(path, &m));
+        let listed =
+            std::fs::metadata(path).ok().and_then(|m| crate::apps::shortcut_text(path, &m));
         let text = (listed.map(|(_, text)| text)).or_else(|| crate::apps::own_entry_text(path));
         let mut l = match text.and_then(|text| Launcher::parse(&text)) {
             None => Launcher::symlink_typed(path, db, kind)?,
@@ -226,10 +225,8 @@ impl Launcher {
             (Kind::Web, 0) => Some(Key::Url),
             _ => None,
         };
-        let mut out: Vec<(Key, String)> = moves
-            .iter()
-            .filter_map(|(k, v)| Some((key(*k)?, v.clone())))
-            .collect();
+        let mut out: Vec<(Key, String)> =
+            moves.iter().filter_map(|(k, v)| Some((key(*k)?, v.clone()))).collect();
         if let Some(icon) = icon.filter(|_| self.kind != Kind::Symlink) {
             out.push((Key::Icon, icon.unwrap_or_default()));
         }
@@ -253,9 +250,7 @@ fn resolve(link: &Path, target: &Path) -> PathBuf {
         _ => target.to_path_buf(),
     };
     match (to.parent(), to.file_name()) {
-        (Some(dir), Some(name)) => std::fs::canonicalize(dir)
-            .map(|d| d.join(name))
-            .unwrap_or(to),
+        (Some(dir), Some(name)) => std::fs::canonicalize(dir).map(|d| d.join(name)).unwrap_or(to),
         _ => to,
     }
 }
@@ -398,9 +393,7 @@ pub fn write_keys<S: AsRef<str>>(path: &Path, edits: &[(Key, S)]) -> std::io::Re
     if let Some((_, to)) = edits.iter().find(|(k, _)| *k == Key::Link) {
         return relink(path, to.as_ref());
     }
-    if edits
-        .iter()
-        .any(|(k, v)| *k == Key::Url && !crate::dropdata::is_web_url(v.as_ref().trim()))
+    if edits.iter().any(|(k, v)| *k == Key::Url && !crate::dropdata::is_web_url(v.as_ref().trim()))
     {
         return Err(Error::new(ErrorKind::InvalidInput, "not a web address"));
     }
@@ -435,10 +428,7 @@ pub fn relink(link: &Path, to: &str) -> std::io::Result<()> {
             Err(e) => return Err(e),
         }
     }
-    Err(Error::new(
-        ErrorKind::AlreadyExists,
-        "no free name beside it",
-    ))
+    Err(Error::new(ErrorKind::AlreadyExists, "no free name beside it"))
 }
 
 pub fn icon_names(apps: &[crate::apps::AppEntry], has: impl Fn(&str) -> bool) -> Vec<String> {
@@ -483,10 +473,7 @@ Exec=firefox --new-window %u
         assert_eq!(l.icon.as_deref(), Some("firefox"));
         let spaced = Launcher::parse("[Desktop Entry]\nType=Application\nExec=a\\sb\nPath=/t\n")
             .expect("a launcher");
-        assert_eq!(
-            (spaced.target.as_str(), spaced.path.as_str()),
-            ("a b", "/t")
-        );
+        assert_eq!((spaced.target.as_str(), spaced.path.as_str()), ("a b", "/t"));
         assert_eq!(
             Launcher::parse("[Desktop Entry]\nType=Link\nName=Ex\nURL=https://example.org\n"),
             Some(Launcher {
@@ -546,14 +533,8 @@ Exec=firefox --new-window %u
     #[test]
     fn a_launchers_comment_is_in_the_ui_language() {
         let de = ["de_DE.UTF-8".to_string()];
-        assert_eq!(
-            Launcher::parse_in(FIREFOX, &de).unwrap().comment,
-            "Im Internet surfen"
-        );
-        assert_eq!(
-            Launcher::parse_in(FIREFOX, &[]).unwrap().comment,
-            "Browse the web"
-        );
+        assert_eq!(Launcher::parse_in(FIREFOX, &de).unwrap().comment, "Im Internet surfen");
+        assert_eq!(Launcher::parse_in(FIREFOX, &[]).unwrap().comment, "Browse the web");
         let edited = with_keys(FIREFOX, &[(Key::Comment, "Surf")]);
         assert_eq!(Launcher::parse_in(&edited, &de).unwrap().comment, "Surf");
     }
@@ -572,14 +553,8 @@ Exec=firefox --new-window %u
     #[test]
     fn values_round_trip_through_the_string_escapes() {
         let typed = "C:\\new\nline";
-        let out = with_keys(
-            "[Desktop Entry]\nType=Application\nExec=a",
-            &[(Key::Comment, typed)],
-        );
-        assert_eq!(
-            out,
-            "[Desktop Entry]\nType=Application\nExec=a\nComment=C:\\\\newline\n"
-        );
+        let out = with_keys("[Desktop Entry]\nType=Application\nExec=a", &[(Key::Comment, typed)]);
+        assert_eq!(out, "[Desktop Entry]\nType=Application\nExec=a\nComment=C:\\\\newline\n");
         assert_eq!(Launcher::parse(&out).unwrap().comment, "C:\\newline");
         assert_eq!(
             with_keys("# nothing\n", &[(Key::Path, "/tmp")]),
@@ -602,10 +577,7 @@ Exec=firefox --new-window %u
         assert_eq!(mode, 0o750);
         let before = std::fs::metadata(&path).unwrap().modified().unwrap();
         write_keys(&path, &[(Key::Path, "/srv")]).unwrap();
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().modified().unwrap(),
-            before
-        );
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), before);
         assert_eq!(
             std::fs::read_dir(dir.path()).unwrap().count(),
             1,
@@ -615,10 +587,7 @@ Exec=firefox --new-window %u
 
     #[test]
     fn the_target_is_the_program_exec_starts() {
-        let l = Launcher {
-            target: "/usr/lib/firefox/firefox %u".into(),
-            ..Launcher::default()
-        };
+        let l = Launcher { target: "/usr/lib/firefox/firefox %u".into(), ..Launcher::default() };
         assert_eq!(l.opens(), Some(PathBuf::from("/usr/lib/firefox/firefox")));
         assert_eq!(folder_name(&l.opens().unwrap()), "firefox");
         assert_eq!(folder_name(Path::new("/etc")), "/");
@@ -737,11 +706,7 @@ Exec=firefox --new-window %u
             l.edits(&[(0, "/tmp".into())], Some(Some("folder".into()))),
             [(Key::Link, "/tmp".to_string())]
         );
-        assert_eq!(
-            Launcher::symlink(&docs, &db),
-            None,
-            "a folder is no symlink"
-        );
+        assert_eq!(Launcher::symlink(&docs, &db), None, "a folder is no symlink");
 
         use std::os::unix::fs::PermissionsExt;
         let tool = dir.path().join("tool");
@@ -749,15 +714,9 @@ Exec=firefox --new-window %u
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
         let run = dir.path().join("run");
         std::os::unix::fs::symlink(&tool, &run).unwrap();
-        assert!(
-            Launcher::symlink(&run, &db).unwrap().runs,
-            "a link to a program"
-        );
+        assert!(Launcher::symlink(&run, &db).unwrap().runs, "a link to a program");
         std::fs::remove_file(&tool).unwrap();
-        assert_eq!(
-            Launcher::symlink(&run, &db).unwrap().target_type,
-            "Not found"
-        );
+        assert_eq!(Launcher::symlink(&run, &db).unwrap().target_type, "Not found");
     }
 
     #[test]
@@ -773,10 +732,7 @@ Exec=firefox --new-window %u
         std::os::unix::fs::symlink("/etc", &etc).unwrap();
         let l = Launcher::symlink(&etc, &db).unwrap();
         assert_eq!(l.folder(&etc), Some(PathBuf::from("/")));
-        let prog = Launcher {
-            target: "/usr/lib/firefox/firefox %u".into(),
-            ..Launcher::default()
-        };
+        let prog = Launcher { target: "/usr/lib/firefox/firefox %u".into(), ..Launcher::default() };
         assert_eq!(prog.folder(&link), Some(PathBuf::from("/usr/lib/firefox")));
         let web =
             Launcher::parse("[Desktop Entry]\nType=Link\nName=Example\nURL=https://example.org/\n")
@@ -808,10 +764,7 @@ Exec=firefox --new-window %u
         let l = Launcher::read(&path).unwrap();
         let edits = l.edits(&[(0, "https://example.com/a b".into())], None);
         assert_eq!(edits, [(Key::Url, "https://example.com/a b".to_string())]);
-        assert!(
-            write_keys(&path, &edits).is_err(),
-            "a space is no web address"
-        );
+        assert!(write_keys(&path, &edits).is_err(), "a space is no web address");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
         write_keys(&path, &[(Key::Url, "https://example.com/")]).unwrap();
         let back = Launcher::read(&path).unwrap();

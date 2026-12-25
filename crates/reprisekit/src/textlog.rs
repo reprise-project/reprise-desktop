@@ -18,11 +18,7 @@ fn file() -> Option<&'static Mutex<std::fs::File>> {
         let program = exe.file_stem()?.to_string_lossy().into_owned();
         std::fs::create_dir_all(&dir).ok()?;
         let path = dir.join(format!("{program}-{}.tsv", std::process::id()));
-        let f = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .ok()?;
+        let f = std::fs::OpenOptions::new().create(true).append(true).open(path).ok()?;
         Some(Mutex::new(f))
     })
     .as_ref()
@@ -37,10 +33,7 @@ struct Rows(BTreeSet<String>);
 
 impl Drop for Rows {
     fn drop(&mut self) {
-        let name = std::thread::current()
-            .name()
-            .unwrap_or("unnamed thread")
-            .to_string();
+        let name = std::thread::current().name().unwrap_or("unnamed thread").to_string();
         write(&name, &mut self.0);
     }
 }
@@ -50,10 +43,7 @@ thread_local! {
 }
 
 fn keep(kind: &str, text: &str, px: String) {
-    let text = text
-        .replace('\\', "\\\\")
-        .replace('\t', "\\t")
-        .replace('\n', "\\n");
+    let text = text.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n");
     let _ = ROWS.try_with(|r| r.borrow_mut().0.insert(format!("{kind}\t{text}\t{px}")));
 }
 

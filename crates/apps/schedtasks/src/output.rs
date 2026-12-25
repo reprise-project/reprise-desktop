@@ -28,10 +28,7 @@ pub struct Source {
 impl Source {
     /// An empty `run` is the service's latest lines.
     pub fn new(service: &str, run: &str) -> Source {
-        Source {
-            service: service.into(),
-            run: (!run.is_empty()).then(|| run.into()),
-        }
+        Source { service: service.into(), run: (!run.is_empty()).then(|| run.into()) }
     }
 
     /// The service's own lines and the manager's about it.
@@ -69,14 +66,7 @@ impl Output {
         let refresh_x = CLIENT.0 - MARGIN - 2 * BUTTON_W - 6;
         let items = vec![
             Item::memo(TEXT, memo, "", true).read_only(),
-            Item::button_at(
-                REFRESH,
-                refresh_x,
-                by,
-                BUTTON_W,
-                &tr!("output-refresh"),
-                true,
-            ),
+            Item::button_at(REFRESH, refresh_x, by, BUTTON_W, &tr!("output-refresh"), true),
             Item::button(
                 CLOSE,
                 Rect::new(CLIENT.0 - MARGIN - BUTTON_W, by, BUTTON_W, BUTTON_H),
@@ -85,13 +75,8 @@ impl Output {
                 true,
             ),
         ];
-        let mut o = Output {
-            source,
-            name: name.into(),
-            is_12h,
-            form: Form::new(items),
-            reading: false,
-        };
+        let mut o =
+            Output { source, name: name.into(), is_12h, form: Form::new(items), reading: false };
         o.read();
         o
     }
@@ -119,13 +104,7 @@ impl Output {
         if let Some(Control::Memo(m)) = self.form.item_mut(TEXT).map(|i| &mut i.control) {
             m.edit = MultiEdit::new(text);
             m.edit.set_read_only(true);
-            m.edit.place(
-                Pos {
-                    line: usize::MAX,
-                    col: 0,
-                },
-                false,
-            );
+            m.edit.place(Pos { line: usize::MAX, col: 0 }, false);
         }
     }
 
@@ -156,9 +135,7 @@ impl Output {
 /// The entries as `journalctl --output=json` writes them.
 pub fn journal(source: &Source) -> Result<String, String> {
     journalctl(|c| {
-        c.args(source.filter())
-            .arg(format!("--lines={LINES}"))
-            .args(reprisefs::journal::JSON_ARGS)
+        c.args(source.filter()).arg(format!("--lines={LINES}")).args(reprisefs::journal::JSON_ARGS)
     })
 }
 
@@ -169,9 +146,7 @@ pub fn journalctl(ask: impl FnOnce(&mut Command) -> &mut Command) -> Result<Stri
 }
 
 fn printed(cmd: &mut Command, limit: Duration) -> Result<String, String> {
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = subprocess::run(cmd, limit).map_err(|e| match e {
         subprocess::Error::Timeout => tr!("output-slow", seconds = limit.as_secs() as i64),
         e => e.to_string(),

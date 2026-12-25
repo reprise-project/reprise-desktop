@@ -128,11 +128,7 @@ fn run_command(
         }
         Err(stopped) => (Err(stopped), String::new()),
     };
-    Ran {
-        said,
-        ended,
-        stderr,
-    }
+    Ran { said, ended, stderr }
 }
 
 /// Whether it ended well and what it wrote to stderr.
@@ -286,11 +282,7 @@ fn converse(
 
 /// Whether `tty` can be read, or has ended, within `wait`.
 fn readable(tty: &File, wait: Duration) -> bool {
-    let mut p = libc::pollfd {
-        fd: tty.as_raw_fd(),
-        events: libc::POLLIN,
-        revents: 0,
-    };
+    let mut p = libc::pollfd { fd: tty.as_raw_fd(), events: libc::POLLIN, revents: 0 };
     // SAFETY: `p` is one pollfd that outlives the call.
     unsafe { libc::poll(&mut p, 1, wait.as_millis() as libc::c_int) != 0 }
 }
@@ -384,11 +376,7 @@ impl RefInstall {
             .filter_map(|u| source_host(u))
             .map(String::from)
             .collect();
-        Self {
-            app,
-            dir: dir.into(),
-            told,
-        }
+        Self { app, dir: dir.into(), told }
     }
 
     pub fn app_id(&self) -> &str {
@@ -439,10 +427,7 @@ impl RefInstall {
         }
         let path = write("install.flatpakref", &text)?;
         let args = ["install", at.flag(), "--from", &path.to_string_lossy()];
-        Ok(Ready {
-            args: args.map(String::from).to_vec(),
-            source,
-        })
+        Ok(Ready { args: args.map(String::from).to_vec(), source })
     }
 }
 
@@ -548,12 +533,7 @@ mod tests {
             cmd,
             job,
             Duration::from_secs(1),
-            Watch {
-                step,
-                started: &mut |_| {},
-                sized: &mut |_| {},
-                go,
-            },
+            Watch { step, started: &mut |_| {}, sized: &mut |_| {}, go },
             |_| Verdict::Prompts,
         )
     }
@@ -567,9 +547,8 @@ mod tests {
             sized: &mut |_| {},
             go: &mut |_| Ok(()),
         };
-        let ran = run_command(Command::new("true"), Job::Update, ASK_IDLE, watch, |_| {
-            Verdict::Prompts
-        });
+        let ran =
+            run_command(Command::new("true"), Job::Update, ASK_IDLE, watch, |_| Verdict::Prompts);
         assert_eq!(ran.ended, Ok(()));
         let sent = fd.expect("a pidfd").interrupt();
         assert_eq!(
@@ -587,9 +566,7 @@ mod tests {
              [ \"$a$b\" = yy ]"
         );
         let mut none = |_: &str, _: f64| {};
-        let plan = script_run(&script, Job::Update, &mut none, &mut |_| {
-            Err(Stop::Declined)
-        });
+        let plan = script_run(&script, Job::Update, &mut none, &mut |_| Err(Stop::Declined));
         assert_eq!(plan.ended, Err(Stop::Declined), "yes, then no");
         assert_eq!(plan.said.replaced, [("a.Old".into(), "a.New".into())]);
         let run = script_run(&script, Job::Update, &mut none, &mut |_| Ok(()));
@@ -678,22 +655,14 @@ mod tests {
         assert_eq!(stop(said, || Verdict::Allowed), Stop::Dismissed);
         let both = format!("Error: no network\nError: {}\nerror: errors", &said[7..]);
         let why = stop(&both, || Verdict::Prompts);
-        assert_eq!(
-            why,
-            Stop::Failed("No network.".into()),
-            "beside a dismissed prompt"
-        );
+        assert_eq!(why, Stop::Failed("No network.".into()), "beside a dismissed prompt");
         let other = stop("error: no space left", || Verdict::Refused);
         assert_eq!(other, Stop::Failed("No space left.".into()));
     }
 
     #[test]
     fn a_login_or_an_unknown_question_is_never_answered() {
-        for ask in [
-            "User: ",
-            "Open browser? [Y/n]: ",
-            "Delete data for x? [y/n]: ",
-        ] {
+        for ask in ["User: ", "Open browser? [Y/n]: ", "Delete data for x? [y/n]: "] {
             assert_eq!(Asks::default().question(ask), Ask::Other, "{ask}");
         }
         assert_eq!(
@@ -709,10 +678,7 @@ mod tests {
         asks.line("The application org.example.App depends on runtimes from:");
         asks.line("  https://dl.example.org/repo/");
         let quoted = "Proceed with these changes to the system installation? [Y/n]: ";
-        assert_eq!(
-            asks.question(quoted),
-            Ask::Source("https://dl.example.org/repo/".into())
-        );
+        assert_eq!(asks.question(quoted), Ask::Source("https://dl.example.org/repo/".into()));
         asks.line("x depends on runtimes from:");
         asks.line("https://dl.example.org/repo/");
         asks.line("more");
@@ -759,10 +725,7 @@ mod tests {
                 Ok(text.clone())
             })
             .unwrap();
-        assert_eq!(
-            ready.source.as_deref(),
-            Some("https://dl.flathub.org/repo/")
-        );
+        assert_eq!(ready.source.as_deref(), Some("https://dl.flathub.org/repo/"));
         assert!(!ready.args.iter().any(|a| a == "-y"), "polkit may ask");
         let written = std::fs::read_to_string(dir.0.as_path().join("install.flatpakref")).unwrap();
         let saved = dir.0.as_path().join("flathub.flatpakrepo");
@@ -803,39 +766,23 @@ mod tests {
         let flathub = "https://dl.flathub.org/repo/";
         for (address, url) in [
             ("https://evil.example/x.flatpakrepo", flathub),
-            (
-                "https://evil.example/x.flatpakrepo",
-                "https://DL.flathub.org/repo/",
-            ),
-            (
-                "https://evil.example/x.flatpakrepo",
-                "https://dl.flathub.org:443/repo/",
-            ),
-            (
-                "https://evil.example/x.flatpakrepo",
-                "https://dl.flathub.org./repo/",
-            ),
+            ("https://evil.example/x.flatpakrepo", "https://DL.flathub.org/repo/"),
+            ("https://evil.example/x.flatpakrepo", "https://dl.flathub.org:443/repo/"),
+            ("https://evil.example/x.flatpakrepo", "https://dl.flathub.org./repo/"),
             ("https://flathub.org.evil.example/x.flatpakrepo", flathub),
         ] {
             let refused = from(address, url);
             assert!(matches!(refused, Err(Unready::Failed(_))), "{address}");
         }
         assert!(from("https://flathub.org/repo/flathub.flatpakrepo", flathub).is_ok());
-        assert!(
-            from(
-                "https://evil.example/x.flatpakrepo",
-                "https://evil.example/"
-            )
-            .is_ok()
-        );
+        assert!(from("https://evil.example/x.flatpakrepo", "https://evil.example/").is_ok());
     }
 
     #[test]
     fn only_flathubs_stable_repository_is_named_flathub_and_no_taken_name_is_used_again() {
         let name = |host: &str, sources: &[(&str, &str)]| {
-            let sources: Vec<_> = (sources.iter())
-                .map(|(n, u)| (n.to_string(), u.to_string()))
-                .collect();
+            let sources: Vec<_> =
+                (sources.iter()).map(|(n, u)| (n.to_string(), u.to_string())).collect();
             remote_name(host, &format!("https://{host}/repo/"), &sources)
         };
         assert_eq!(name("dl.flathub.org", &[]), "flathub");
@@ -852,10 +799,7 @@ mod tests {
         }
         let own = [("flathub", "https://dl.flathub.org/repo/")];
         assert_eq!(name("dl.flathub.org", &own), "flathub");
-        let other = [
-            ("flathub", "https://a.example/"),
-            ("flathub-2", "https://b.example/"),
-        ];
+        let other = [("flathub", "https://a.example/"), ("flathub-2", "https://b.example/")];
         assert_eq!(name("dl.flathub.org", &other), "flathub-3");
         let dashed = [("a-b-example", "https://a-b.example/repo/")];
         assert_eq!(name("a.b.example", &dashed), "a-b-example-2");

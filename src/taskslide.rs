@@ -150,8 +150,7 @@ fn start_moves(
     }
     for key in change.added {
         bar.task_fades.retain(|(k, _)| *k != key);
-        bar.task_fades
-            .push((key, Tween::new(0.0, 1.0, now, FADE_MS, Ease::Out)));
+        bar.task_fades.push((key, Tween::new(0.0, 1.0, now, FADE_MS, Ease::Out)));
         started = true;
     }
     let picture = (!change.removed.is_empty()).then(|| bar.picture(scene));
@@ -226,12 +225,7 @@ pub fn draw_state(bar: &mut Bar, now: Instant, scale: i32) -> Motion {
             level: g.fade.value(now) as f32,
         })
         .collect();
-    Motion {
-        shift,
-        float,
-        fade,
-        ghosts,
-    }
+    Motion { shift, float, fade, ghosts }
 }
 
 fn slide_state(bar: &mut Bar, now: Instant) -> (Vec<i32>, Option<(usize, i32)>) {
@@ -293,9 +287,7 @@ impl State {
         };
         let unit: Vec<Key> = crate::taskbar::find_task(&bar.slots, &dragged)
             .map(|i| {
-                unit_mates(bar, i)
-                    .filter_map(|j| crate::taskbar::task_key(&bar.slots, j))
-                    .collect()
+                unit_mates(bar, i).filter_map(|j| crate::taskbar::task_key(&bar.slots, j)).collect()
             })
             .unwrap_or_default();
         bar.task_slides.retain(|(k, _)| !unit.contains(k));
@@ -307,9 +299,7 @@ impl State {
             started = true;
             match bar.task_slides.iter_mut().find(|(s, _)| *s == k) {
                 Some((_, s)) => s.retarget(to, now),
-                None => bar
-                    .task_slides
-                    .push((k, Slide::new(from, to, now, SLIDE_MS, Ease::Out))),
+                None => bar.task_slides.push((k, Slide::new(from, to, now, SLIDE_MS, Ease::Out))),
             }
         }
         if started {
@@ -493,19 +483,14 @@ mod tests {
     /// toplevels.
     fn three_at_rest(
         config: crate::config::Config,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        String,
-        Vec<crate::harness::Toplevel>,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, String, Vec<crate::harness::Toplevel>)
+    {
         crate::animclock::hold_clock();
         let mut h = crate::harness::Harness::with_config(config);
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
-        let tops = ["a.app", "b.app", "c.app"]
-            .map(|app| h.map_toplevel(&mut c, app, 300, 200))
-            .into();
+        let tops =
+            ["a.app", "b.app", "c.app"].map(|app| h.map_toplevel(&mut c, app, 300, 200)).into();
         settle(&mut h);
         let output = h.state.bars[0].output.name();
         (h, c, output, tops)
@@ -522,25 +507,11 @@ mod tests {
         let bar = h.state.bar(tree).unwrap();
         assert_eq!(bar.task_ghosts.len(), 1, "the closed button fades out");
         let (key, x) = row(bar)[1];
-        assert_eq!(
-            x, last_x,
-            "the last button's slot is the closed one's at once"
-        );
+        assert_eq!(x, last_x, "the last button's slot is the closed one's at once");
         let motion = draw_state(h.state.bar_mut(tree).unwrap(), from, 1);
-        assert!(
-            motion.shift[1] > 0,
-            "it is drawn where it was: {:?}",
-            motion.shift
-        );
+        assert!(motion.shift[1] > 0, "it is drawn where it was: {:?}", motion.shift);
         assert_eq!(motion.ghosts[0].level, 1.0);
-        assert!(
-            h.state
-                .bar(tree)
-                .unwrap()
-                .task_slides
-                .iter()
-                .any(|(k, _)| *k == key)
-        );
+        assert!(h.state.bar(tree).unwrap().task_slides.iter().any(|(k, _)| *k == key));
         let end = from + std::time::Duration::from_millis(u64::from(FADE_MS.max(SLIDE_MS)));
         crate::animclock::assert_steps_until(&mut h.state, Anim::TaskSlide, &[&output], from, end);
         let bar = h.state.bar(tree).unwrap();
@@ -623,10 +594,7 @@ mod tests {
         h.roundtrip(&mut c);
         let bar = h.state.bar_mut(tree).unwrap();
         let (key, new_x) = row(bar)[1];
-        assert!(
-            new_x < old_x,
-            "the last button moved into the closed one's slot"
-        );
+        assert!(new_x < old_x, "the last button moved into the closed one's slot");
         // Held where it started, so the frame draws it a whole slot off its new one.
         let later = Instant::now() + std::time::Duration::from_secs(3600);
         bar.task_slides = vec![(key, Slide::new(old_x, new_x, later, SLIDE_MS, Ease::Out))];
@@ -635,17 +603,10 @@ mod tests {
         c.destroy(tops.remove(1));
         h.roundtrip(&mut c);
         let bar = h.state.bar(tree).unwrap();
-        assert_eq!(
-            bar.task_ghosts.len(),
-            1,
-            "the button closed mid-slide fades out"
-        );
+        assert_eq!(bar.task_ghosts.len(), 1, "the button closed mid-slide fades out");
         let ghost = &bar.task_ghosts[0];
         assert_eq!(ghost.at, slot, "where it was drawn");
-        assert!(
-            ghost.picture.pixels == picture.pixels,
-            "the ghost holds that button's picture"
-        );
+        assert!(ghost.picture.pixels == picture.pixels, "the ghost holds that button's picture");
     }
 
     #[test]
@@ -699,14 +660,8 @@ mod tests {
             h.map_toplevel(&mut c, &format!("more{n}.app"), 300, 200);
         }
         let bar = &h.state.bars[0];
-        assert!(
-            bar.layout.tasks[0].width < width,
-            "the buttons narrowed to fit"
-        );
-        assert!(
-            bar.task_ghosts.is_empty() && bar.task_fades.is_empty(),
-            "the refit snaps"
-        );
+        assert!(bar.layout.tasks[0].width < width, "the buttons narrowed to fit");
+        assert!(bar.task_ghosts.is_empty() && bar.task_fades.is_empty(), "the refit snaps");
     }
 
     #[test]
@@ -735,9 +690,8 @@ mod tests {
     fn a_closing_button_redraws_only_the_task_row_while_it_moves() {
         // DejaVu Sans draws the bar per subpixel; the test set's Tahoma draws it grey.
         let rgb = "[fonts]\nfamily = [\"DejaVu Sans\"]\nantialias = true\nsubpixel = \"rgb\"\n";
-        for (interface, fonts) in ["classic", "blue", "glass"]
-            .into_iter()
-            .flat_map(|i| [(i, ""), (i, rgb)])
+        for (interface, fonts) in
+            ["classic", "blue", "glass"].into_iter().flat_map(|i| [(i, ""), (i, rgb)])
         {
             let toml = format!("[appearance]\ninterface = \"{interface}\"\n{fonts}");
             let (mut h, mut c, _, mut tops) = three_at_rest(config(&toml));
@@ -758,11 +712,7 @@ mod tests {
             }
             let bar = &h.state.bars[0];
             let l = &bar.layout;
-            assert!(
-                bar.drawn_parts.len() >= 3,
-                "{interface}: {:?}",
-                bar.drawn_parts
-            );
+            assert!(bar.drawn_parts.len() >= 3, "{interface}: {:?}", bar.drawn_parts);
             for part in bar.drawn_parts.iter() {
                 let part = part.expect("a part drawn");
                 assert!(
@@ -774,12 +724,9 @@ mod tests {
     }
 
     /// Under combined buttons, a fourth app's first window just mapped and fading in from `from`.
-    fn fading_group() -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        crate::harness::Toplevel,
-        Instant,
-    ) {
+    fn fading_group()
+    -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel, Instant)
+    {
         let (mut h, mut c, _, _) = three_at_rest(config("[taskbar]\nbuttons = \"combine\"\n"));
         let from = crate::animclock::now();
         let first = h.map_toplevel(&mut c, "d.app", 300, 200);
@@ -821,10 +768,7 @@ mod tests {
         h.pointer_to(4.0, 764.0);
         assert!(fading(&h), "Start's glow fades in");
         settle(&mut h);
-        assert!(
-            shown(&h).pixels == drawn_whole(&h).pixels,
-            "the settled glow is the kept picture"
-        );
+        assert!(shown(&h).pixels == drawn_whole(&h).pixels, "the settled glow is the kept picture");
         h.pointer_to(512.0, 300.0);
         assert!(fading(&h), "Start's glow fades out");
         let at = {

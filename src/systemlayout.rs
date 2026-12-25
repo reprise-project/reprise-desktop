@@ -63,8 +63,7 @@ impl SystemLayout {
 
     /// Read localed only while `config` and the environment name no layout.
     pub fn follow(&mut self, config: &KeyboardConfig) {
-        self.reader
-            .want(config.layout.is_empty() && !self.env_layout);
+        self.reader.want(config.layout.is_empty() && !self.env_layout);
     }
 
     /// `config` with an empty layout, its variant and empty options filled in from localed. The
@@ -152,11 +151,7 @@ mod tests {
     use crate::harness::Harness;
 
     fn hungarian() -> Keyboard {
-        Keyboard {
-            layout: "hu".into(),
-            variant: "qwerty".into(),
-            options: "caps:escape".into(),
-        }
+        Keyboard { layout: "hu".into(), variant: "qwerty".into(), options: "caps:escape".into() }
     }
 
     fn names(kb: &KeyboardConfig) -> [&str; 3] {
@@ -170,22 +165,12 @@ mod tests {
         assert_eq!(names(&system.fill(&empty)), ["", "", ""], "xkb's own us");
         system.found = Some(hungarian());
         assert_eq!(names(&system.fill(&empty)), ["hu", "qwerty", "caps:escape"]);
-        let own = KeyboardConfig {
-            options: "compose:ralt".into(),
-            ..KeyboardConfig::default()
-        };
+        let own = KeyboardConfig { options: "compose:ralt".into(), ..KeyboardConfig::default() };
         let options = ["hu", "qwerty", "compose:ralt"];
         assert_eq!(names(&system.fill(&own)), options);
-        let picked = KeyboardConfig {
-            layout: "de".into(),
-            ..KeyboardConfig::default()
-        };
+        let picked = KeyboardConfig { layout: "de".into(), ..KeyboardConfig::default() };
         let de = ["de", "", ""];
-        assert_eq!(
-            names(&system.fill(&picked)),
-            de,
-            "nothing beside a picked one"
-        );
+        assert_eq!(names(&system.fill(&picked)), de, "nothing beside a picked one");
         system.env_options = true;
         assert_eq!(names(&system.fill(&empty)), ["hu", "qwerty", ""]);
         system.env_layout = true;
@@ -195,14 +180,8 @@ mod tests {
     #[test]
     fn localed_is_read_only_while_nothing_else_names_a_layout() {
         let (reader, starts) = OnDemand::recorded();
-        let mut system = SystemLayout {
-            reader,
-            ..SystemLayout::default()
-        };
-        let mut kb = KeyboardConfig {
-            layout: "de".into(),
-            ..KeyboardConfig::default()
-        };
+        let mut system = SystemLayout { reader, ..SystemLayout::default() };
+        let mut kb = KeyboardConfig { layout: "de".into(), ..KeyboardConfig::default() };
         system.follow(&kb);
         assert!(starts.try_recv().is_err());
         kb.layout.clear();
@@ -223,10 +202,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.state.apply_keyboard();
         assert_eq!(h.state.keymap_layout().as_deref(), Some("English (US)"));
-        let two = Keyboard {
-            layout: "de,hu".into(),
-            ..Keyboard::default()
-        };
+        let two = Keyboard { layout: "de,hu".into(), ..Keyboard::default() };
         h.state.system_layout_read(Some(two));
         assert_eq!(h.state.keymap_layout().as_deref(), Some("German"));
         assert_eq!(h.state.layout_badge().as_deref(), Some("DE"));
@@ -234,11 +210,7 @@ mod tests {
         h.state.set_layout(1);
         let same = h.state.key_input.system.found.clone();
         h.state.system_layout_read(same);
-        assert_eq!(
-            h.state.active_layout(),
-            1,
-            "the same answer leaves it alone"
-        );
+        assert_eq!(h.state.active_layout(), 1, "the same answer leaves it alone");
         h.state.system_layout_read(None);
         assert_eq!(h.state.keymap_layout().as_deref(), Some("English (US)"));
         assert_eq!(h.state.layout_badge(), None);
@@ -249,12 +221,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.apply_keyboard();
-        let read = |layout: &str| {
-            Some(Keyboard {
-                layout: layout.into(),
-                ..Keyboard::default()
-            })
-        };
+        let read = |layout: &str| Some(Keyboard { layout: layout.into(), ..Keyboard::default() });
         h.state.system_layout_read(read("de,nosuch"));
         assert_eq!(h.state.keymap_layout().as_deref(), Some("English (US)"));
         assert_eq!(h.state.layout_badge(), None);
@@ -269,10 +236,7 @@ mod tests {
     fn a_late_answer_reaches_the_computers_keys_in_lock_mode() {
         const Y: u32 = 21;
         let (mut h, _portal, _lock) = crate::console::tests::in_lock_mode();
-        let de = Keyboard {
-            layout: "de".into(),
-            ..Keyboard::default()
-        };
+        let de = Keyboard { layout: "de".into(), ..Keyboard::default() };
         h.state.system_layout_read(Some(de));
         h.key(Y, true);
         h.key(Y, false);
@@ -318,18 +282,11 @@ mod tests {
                     .await
                     .unwrap();
                 let emitter = served.signal_emitter();
-                served
-                    .get()
-                    .await
-                    .x11_layout_changed(emitter)
-                    .await
-                    .unwrap();
+                served.get().await.x11_layout_changed(emitter).await.unwrap();
                 assert_eq!(next().await.as_deref(), Some("de"));
                 Ok(())
             };
-            futures_lite::future::or(change, follow(&conn, &tx))
-                .await
-                .unwrap();
+            futures_lite::future::or(change, follow(&conn, &tx)).await.unwrap();
         });
     }
 }

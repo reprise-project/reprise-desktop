@@ -55,14 +55,7 @@ pub fn draw_header(
     let cy = r.y + dy * n * s + grown;
     let cx = r.right() - CHEVRON_RIGHT * n * s;
     for k in 0..2 {
-        draw_chevron(
-            c,
-            cx,
-            cy + k * CHEVRON.len() as i32 * n * s,
-            open,
-            cs.button_text,
-            n * s,
-        );
+        draw_chevron(c, cx, cy + k * CHEVRON.len() as i32 * n * s, open, cs.button_text, n * s);
     }
 }
 
@@ -114,17 +107,7 @@ mod tests {
             let p = theme.paint();
             let band = Rect::new(0, 0, 185, theme.text.len(TaskMetrics::CLASSIC.header));
             let mut c = Canvas::new(band.width as u32, band.height as u32);
-            draw_header(
-                &mut c,
-                &text,
-                &p,
-                band,
-                band,
-                "",
-                true,
-                Interaction::Idle,
-                11,
-            );
+            draw_header(&mut c, &text, &p, band, band, "", true, Interaction::Idle, 11);
             let ink = theme.colors.button_text.argb();
             let pts: Vec<(i32, i32)> = (0..c.height as i32)
                 .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
@@ -138,11 +121,7 @@ mod tests {
                 185 - pts.iter().map(|p| p.0).min().unwrap(),
             )
         };
-        assert_eq!(
-            inked(100),
-            (7, 8, CHEVRON_RIGHT),
-            "7x8, 18 px in from the right"
-        );
+        assert_eq!(inked(100), (7, 8, CHEVRON_RIGHT), "7x8, 18 px in from the right");
         assert_eq!(inked(150), inked(100), "less than double the text keeps it");
         assert_eq!(inked(200), (14, 16, 2 * CHEVRON_RIGHT));
     }

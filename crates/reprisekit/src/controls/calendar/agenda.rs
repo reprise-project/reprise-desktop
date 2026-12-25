@@ -48,11 +48,7 @@ pub enum Row<'a> {
 
 impl Agenda {
     pub fn new(day: (i32, u32, u32), opens: bool) -> Agenda {
-        Agenda {
-            day,
-            events: None,
-            opens,
-        }
+        Agenda { day, events: None, opens }
     }
 
     /// All-day events first, then by start, then by summary.
@@ -86,12 +82,8 @@ impl Agenda {
             return tr!("calendar-today");
         }
         let (y, m, d) = self.day;
-        let (order, weekday, month, sep) = (
-            names.order.key(),
-            names.weekday(weekday(y, m, d)),
-            names.month(m),
-            names.year_sep(),
-        );
+        let (order, weekday, month, sep) =
+            (names.order.key(), names.weekday(weekday(y, m, d)), names.month(m), names.year_sep());
         let (day, year) = (d as i64, y as i64);
         match today {
             Some((this, ..)) if this != y => tr!(
@@ -165,12 +157,7 @@ pub(super) fn draw(
 ) {
     let (cs, s) = (p.cs, p.s);
     let inset = lay.heading.scaled(s);
-    let inset = Rect::new(
-        inset.x + INSET * s,
-        inset.y,
-        inset.width - 2 * INSET * s,
-        inset.height,
-    );
+    let inset = Rect::new(inset.x + INSET * s, inset.y, inset.width - 2 * INSET * s, inset.height);
     let heading = a.heading(cal.today, cal.names);
     text.draw(c, inset, &heading, bold, cs.button_text, Align::Left, px);
     let rows = a.rows();
@@ -185,10 +172,7 @@ pub(super) fn draw(
         let r = lay.rows[i].scaled(s);
         let mut ink = cs.button_text;
         if a.opens && hot == PopupHit::Event(i) && !matches!(row, Row::Empty) {
-            let mark = Mark {
-                hot: true,
-                ..Mark::default()
-            };
+            let mark = Mark { hot: true, ..Mark::default() };
             if !item::draw_item(c, p, r, mark) {
                 c.fill_rect(r, cs.hilight);
                 ink = cs.hilight_text;
@@ -202,22 +186,13 @@ pub(super) fn draw(
                 let x = when.right() + GAP * s;
                 let summary = Rect::new(x, inner.y, (inner.right() - x).max(0), inner.height);
                 let label = text.ellipsize(&e.summary, summary.width, false, px);
-                text.pinned(label.lang)
-                    .draw(c, summary, &label.text, false, ink, Align::Left, px);
+                text.pinned(label.lang).draw(c, summary, &label.text, false, ink, Align::Left, px);
             }
             Row::More(_) => {
                 text.draw(c, inner, &row_label(*row), false, ink, Align::Left, px);
             }
             Row::Empty => {
-                text.draw(
-                    c,
-                    inner,
-                    &row_label(*row),
-                    false,
-                    cs.gray_text,
-                    Align::Left,
-                    px,
-                );
+                text.draw(c, inner, &row_label(*row), false, cs.gray_text, Align::Left, px);
             }
         }
     }
@@ -251,12 +226,7 @@ mod tests {
     use crate::pins::fnv;
 
     fn event(all_day: bool, start: i64, when: &str, summary: &str) -> DayEvent {
-        DayEvent {
-            all_day,
-            start,
-            when: when.into(),
-            summary: summary.into(),
-        }
+        DayEvent { all_day, start, when: when.into(), summary: summary.into() }
     }
 
     /// On November 13, 2026, today; the all-day event is listed last.
@@ -264,12 +234,7 @@ mod tests {
         let mut a = Agenda::new((2026, 11, 13), true);
         let mut events: Vec<DayEvent> = (1..n)
             .map(|i| {
-                event(
-                    false,
-                    3600 * i as i64,
-                    &format!("{}:00", 8 + i),
-                    &format!("Meeting {i}"),
-                )
+                event(false, 3600 * i as i64, &format!("{}:00", 8 + i), &format!("Meeting {i}"))
             })
             .collect();
         if n > 0 {
@@ -290,33 +255,17 @@ mod tests {
     fn all_day_events_come_first_and_past_the_rows_the_last_counts_the_rest() {
         let a = agenda(3);
         let labels: Vec<String> = a.rows().into_iter().map(row_label).collect();
-        assert_eq!(
-            labels,
-            [
-                "All day Team offsite planning",
-                "9:00 Meeting 1",
-                "10:00 Meeting 2"
-            ]
-        );
+        assert_eq!(labels, ["All day Team offsite planning", "9:00 Meeting 1", "10:00 Meeting 2"]);
         let a = agenda(7);
         let labels: Vec<String> = a.rows().into_iter().map(row_label).collect();
         assert_eq!(
             labels,
-            [
-                "All day Team offsite planning",
-                "9:00 Meeting 1",
-                "10:00 Meeting 2",
-                "4 more events"
-            ]
+            ["All day Team offsite planning", "9:00 Meeting 1", "10:00 Meeting 2", "4 more events"]
         );
         assert_eq!(agenda(5).rows()[3], Row::More(2));
         assert_eq!(agenda(4).rows().len(), 4, "four fit without a count");
         assert_eq!(agenda(0).rows(), [Row::Empty]);
-        assert_eq!(
-            Agenda::new((2026, 11, 13), true).rows(),
-            [],
-            "nothing until read"
-        );
+        assert_eq!(Agenda::new((2026, 11, 13), true).rows(), [], "nothing until read");
     }
 
     #[test]
@@ -339,34 +288,19 @@ mod tests {
         let list = lay.agenda.unwrap();
         assert_eq!(list.heading, Rect::new(6, 180, 162, 16));
         assert_eq!(list.rows[3], Rect::new(6, 244, 162, 16));
-        assert_eq!(
-            lay.settings,
-            Rect::new(6, 264, 162, 16),
-            "the link under the list"
-        );
+        assert_eq!(lay.settings, Rect::new(6, 264, 162, 16), "the link under the list");
         assert_eq!(lay.settings.bottom() + 6, popup_size(&cm, true).1);
         let cal = popup(7);
         let mid = |r: Rect| (r.x + r.width / 2, r.y + r.height / 2);
         let (x, y) = mid(list.rows[3]);
-        assert_eq!(
-            popup_hit(&cm, &cal, x, y),
-            PopupHit::Event(3),
-            "the count opens too"
-        );
+        assert_eq!(popup_hit(&cm, &cal, x, y), PopupHit::Event(3), "the count opens too");
         let (x, y) = mid(list.heading);
         assert_eq!(popup_hit(&cm, &cal, x, y), PopupHit::Panel);
         let cell = lay.grid.cell(cal.cell_of(20));
-        assert_eq!(
-            popup_hit(&cm, &cal, cell.x + 2, cell.y + 2),
-            PopupHit::Day(20)
-        );
+        assert_eq!(popup_hit(&cm, &cal, cell.x + 2, cell.y + 2), PopupHit::Day(20));
         let empty = popup(0);
         let (x, y) = mid(list.rows[0]);
-        assert_eq!(
-            popup_hit(&cm, &empty, x, y),
-            PopupHit::Panel,
-            "No events is inert"
-        );
+        assert_eq!(popup_hit(&cm, &empty, x, y), PopupHit::Panel, "No events is inert");
         let mut nothing_opens = popup(3);
         nothing_opens.agenda.as_mut().unwrap().opens = false;
         assert_eq!(popup_hit(&cm, &nothing_opens, x, y), PopupHit::Panel);
@@ -379,10 +313,7 @@ mod tests {
         let glass = crate::interfaces::theme_for(Interface::Glass).controls();
         let list = popup_layout(&glass, true).agenda.unwrap();
         let time = popup_layout(&glass, false).time.unwrap();
-        assert_eq!(
-            (list.heading.y, list.heading.width),
-            (time.bottom() + 4, 327 - 24)
-        );
+        assert_eq!((list.heading.y, list.heading.width), (time.bottom() + 4, 327 - 24));
     }
 
     #[test]
@@ -393,10 +324,9 @@ mod tests {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
                 let theme = crate::interfaces::theme_for(i).scaled(scale);
-                for (key, cal, hot) in [
-                    ("five", popup(5), PopupHit::Event(0)),
-                    ("empty", popup(0), PopupHit::Panel),
-                ] {
+                for (key, cal, hot) in
+                    [("five", popup(5), PopupHit::Event(0)), ("empty", popup(0), PopupHit::Panel)]
+                {
                     let c = draw_popup(&theme, &text, &cal, hot);
                     got.push((format!("{i:?} {key} {scale}"), fnv(&c)));
                 }
@@ -412,10 +342,7 @@ mod tests {
         let cal = popup(3);
         let plain = draw_popup(&theme, &text, &cal, PopupHit::Panel);
         let lit = draw_popup(&theme, &text, &cal, PopupHit::Event(1));
-        let row = popup_layout(&ControlMetrics::CLASSIC, true)
-            .agenda
-            .unwrap()
-            .rows[1];
+        let row = popup_layout(&ControlMetrics::CLASSIC, true).agenda.unwrap().rows[1];
         let changed = plain.differing_rect(&lit);
         assert!(!changed.is_empty());
         assert_eq!(changed.intersect(&row), changed, "only row 1 lights");
@@ -444,10 +371,6 @@ mod tests {
         assert_eq!(t.get(run).unwrap().value(), Some("November 20, 2026"));
         assert!(t.find(Role::Heading, "Friday, November 20").is_some());
         let row = t.find(Role::Button, "9:00 Meeting 1").expect("a row");
-        assert!(
-            t.get(row)
-                .unwrap()
-                .supports_action(accesskit::Action::Click)
-        );
+        assert!(t.get(row).unwrap().supports_action(accesskit::Action::Click));
     }
 }

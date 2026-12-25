@@ -90,12 +90,7 @@ pub struct Strings {
 
 impl Strings {
     pub const fn new(domain: &'static str, en: &'static str, english_only: bool) -> Strings {
-        Strings {
-            domain,
-            en,
-            english_only,
-            catalog: OnceLock::new(),
-        }
+        Strings { domain, en, english_only, catalog: OnceLock::new() }
     }
 
     pub fn tr(&self, id: &str) -> String {
@@ -191,24 +186,17 @@ impl Catalog {
         chain: impl IntoIterator<Item = (LanguageIdentifier, Cow<'static, str>)>,
         english: bool,
     ) -> Catalog {
-        let languages = (chain.into_iter())
-            .map(|(lang, text)| Messages::new(lang, text, english))
-            .collect();
+        let languages =
+            (chain.into_iter()).map(|(lang, text)| Messages::new(lang, text, english)).collect();
         Catalog { languages }
     }
 
     /// Whether the text that answers `id` is in the language of `locale` (`hu_HU.UTF-8`; `C` is
     /// English), so it can sit among words that locale writes.
     pub fn words_in(&self, id: &str, locale: &str) -> bool {
-        let want = if is_posix(locale) {
-            Some(english())
-        } else {
-            langid(locale)
-        };
+        let want = if is_posix(locale) { Some(english()) } else { langid(locale) };
         let answers = self.languages.iter().find(|l| l.has(id));
-        answers
-            .zip(want)
-            .is_some_and(|(l, w)| l.lang.language == w.language)
+        answers.zip(want).is_some_and(|(l, w)| l.lang.language == w.language)
     }
 
     /// The id itself when no language has it.
@@ -289,10 +277,7 @@ impl Messages {
             lang,
             index: Index::new(&text),
             text,
-            parsed: RwLock::new(Parsed {
-                bundle,
-                tried: FxHashSet::default(),
-            }),
+            parsed: RwLock::new(Parsed { bundle, tried: FxHashSet::default() }),
         }
     }
 
@@ -314,9 +299,7 @@ impl Messages {
 
     fn has(&self, id: &str) -> bool {
         self.plain(id).is_some()
-            || self.with_parsed(id, |b| {
-                b.get_message(id).is_some_and(|m| m.value().is_some())
-            })
+            || self.with_parsed(id, |b| b.get_message(id).is_some_and(|m| m.value().is_some()))
     }
 
     /// The text and what went wrong in it; None for an id this language lacks.
@@ -418,9 +401,7 @@ impl Index {
         let mut entry = Entry {
             hash,
             start: start.try_into().ok()?,
-            end: (value.as_ref().map_or(end, |v| start + v.end))
-                .try_into()
-                .ok()?,
+            end: (value.as_ref().map_or(end, |v| start + v.end)).try_into().ok()?,
             plain: value.and_then(|v| u32::try_from(start + v.start).ok()?.try_into().ok()),
         };
         let mut slot = self.slot(hash);
@@ -442,9 +423,7 @@ impl Index {
     fn hashed(&self, hash: u32) -> impl Iterator<Item = &Entry> {
         let from = self.slot(hash);
         let slots = self.slots[from..].iter().chain(&self.slots[..from]);
-        slots
-            .map_while(|&at| self.entries.get(at as usize))
-            .filter(move |e| e.hash == hash)
+        slots.map_while(|&at| self.entries.get(at as usize)).filter(move |e| e.hash == hash)
     }
 }
 
@@ -527,16 +506,9 @@ pub fn separators() -> &'static Separators {
         if is_test_build() && env("REPRISE_TEST_LOCALE").is_none_or(|v| v == "0") {
             return english_separators().clone();
         }
-        numeric_locale(env)
-            .and_then(|l| locale_separators(&l))
-            .unwrap_or_else(|| {
-                separators_from(|| {
-                    [
-                        tr!("number-group-separator"),
-                        tr!("number-decimal-separator"),
-                    ]
-                })
-            })
+        numeric_locale(env).and_then(|l| locale_separators(&l)).unwrap_or_else(|| {
+            separators_from(|| [tr!("number-group-separator"), tr!("number-decimal-separator")])
+        })
     })
 }
 
@@ -545,10 +517,7 @@ fn english_separators() -> &'static Separators {
     ENGLISH.get_or_init(|| {
         let c = Catalog::english(include_str!("../locale/en.ftl"));
         separators_from(|| {
-            [
-                c.tr_args("number-group-separator", &[]),
-                c.tr_args("number-decimal-separator", &[]),
-            ]
+            [c.tr_args("number-group-separator", &[]), c.tr_args("number-decimal-separator", &[])]
         })
     })
 }
@@ -576,10 +545,7 @@ fn locale_separators(locale: &str) -> Option<Separators> {
             if p.is_null() {
                 Some(String::new())
             } else {
-                std::ffi::CStr::from_ptr(p)
-                    .to_str()
-                    .ok()
-                    .map(str::to_string)
+                std::ffi::CStr::from_ptr(p).to_str().ok().map(str::to_string)
             }
         };
         let (decimal, group) = (item(libc::RADIXCHAR), item(libc::THOUSEP));
@@ -740,22 +706,14 @@ fn env(name: &str) -> Option<String> {
 /// [`requested_locales`] as language ids.
 pub fn requested(env: impl Fn(&str) -> Option<String>) -> Vec<LanguageIdentifier> {
     (requested_locales(env).iter())
-        .filter_map(|l| {
-            if is_posix(l) {
-                Some(english())
-            } else {
-                langid(l)
-            }
-        })
+        .filter_map(|l| if is_posix(l) { Some(english()) } else { langid(l) })
         .collect()
 }
 
 /// The message locales as written (`de_AT.UTF-8@euro`): `LANGUAGE`'s list, then the message locale.
 /// As in gettext, a `C` or `POSIX` locale silences `LANGUAGE` and is the only one.
 pub fn requested_locales(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
-    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|n| env(n));
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|n| env(n));
     let Some(locale) = locale else {
         return Vec::new();
     };
@@ -763,11 +721,7 @@ pub fn requested_locales(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
         return vec![locale];
     }
     let list = env("LANGUAGE").unwrap_or_default();
-    (list.split(':'))
-        .filter(|l| !l.is_empty())
-        .map(str::to_string)
-        .chain([locale])
-        .collect()
+    (list.split(':')).filter(|l| !l.is_empty()).map(str::to_string).chain([locale]).collect()
 }
 
 /// This process's, read once.
@@ -819,11 +773,7 @@ pub fn locale_dirs() -> Vec<PathBuf> {
     let xdg = (reprisexdg::data_home().into_iter())
         .chain(reprisexdg::data_dirs())
         .map(|d| d.join("reprise/locale"));
-    env("REPRISE_LOCALE_DIR")
-        .map(PathBuf::from)
-        .into_iter()
-        .chain(xdg)
-        .collect()
+    env("REPRISE_LOCALE_DIR").map(PathBuf::from).into_iter().chain(xdg).collect()
 }
 
 #[cfg(test)]

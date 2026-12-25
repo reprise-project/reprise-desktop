@@ -51,11 +51,8 @@ fn head(file: &(impl Source + ?Sized), body: &Range<u64>) -> Option<(Option<Take
     let long = *bytes_at(file, body.start, 1)?.first()? == 1;
     let (word, len) = if long { (8, 32) } else { (4, 20) };
     let bytes = bytes_at(file, body.start, len)?;
-    let number = |at: usize, n: usize| {
-        bytes[at..at + n]
-            .iter()
-            .fold(0u64, |v, &b| v << 8 | b as u64)
-    };
+    let number =
+        |at: usize, n: usize| bytes[at..at + n].iter().fold(0u64, |v, &b| v << 8 | b as u64);
     let scale_at = 4 + 2 * word;
     let (scale, duration) = (number(scale_at, 4), number(scale_at + 4, word));
     // All ones say that the length is not known.
@@ -107,29 +104,16 @@ pub(crate) mod tests {
     pub fn sample(unix: i64, seconds: u32, created: Option<&str>) -> Vec<u8> {
         let made = ((unix + TO_UNIX) as u32).to_be_bytes();
         let clock = [600u32.to_be_bytes(), (seconds * 600).to_be_bytes()].concat();
-        let mvhd = boxed(
-            b"mvhd",
-            &[&[0; 4][..], &made, &made, &clock, &[0; 80]].concat(),
-        );
+        let mvhd = boxed(b"mvhd", &[&[0; 4][..], &made, &made, &clock, &[0; 80]].concat());
         let meta = created.map_or(Vec::new(), |date| {
             let key =
                 |name: &[u8]| [&(name.len() as u32 + 8).to_be_bytes()[..], b"mdta", name].concat();
             let keys = [&[0, 0, 0, 0, 0, 0, 0, 2][..], &key(b"make"), &key(CREATED)].concat();
-            let data = |text: &str| {
-                boxed(
-                    b"data",
-                    &[&[0, 0, 0, 1, 0, 0, 0, 0], text.as_bytes()].concat(),
-                )
-            };
-            let list = [
-                boxed(&[0, 0, 0, 1], &data("Apple")),
-                boxed(&[0, 0, 0, 2], &data(date)),
-            ];
-            let parts = [
-                boxed(b"hdlr", &[0; 24]),
-                boxed(b"keys", &keys),
-                boxed(b"ilst", &list.concat()),
-            ];
+            let data =
+                |text: &str| boxed(b"data", &[&[0, 0, 0, 1, 0, 0, 0, 0], text.as_bytes()].concat());
+            let list = [boxed(&[0, 0, 0, 1], &data("Apple")), boxed(&[0, 0, 0, 2], &data(date))];
+            let parts =
+                [boxed(b"hdlr", &[0; 24]), boxed(b"keys", &keys), boxed(b"ilst", &list.concat())];
             boxed(b"meta", &parts.concat())
         });
         [
@@ -155,10 +139,7 @@ pub(crate) mod tests {
         let said = of(&sample(secs, 90, Some("2024-13-16T01:05:00+0300")));
         assert_eq!(said.created, None, "no real date");
         assert_eq!(of(&sample(-TO_UNIX, 1, None)).taken, None, "left at zero");
-        assert_eq!(
-            of(&sample(253_402_300_800 - TO_UNIX, 1, None)).seconds,
-            Some(1)
-        );
+        assert_eq!(of(&sample(253_402_300_800 - TO_UNIX, 1, None)).seconds, Some(1));
         let mut short = sample(secs, 0, None);
         assert_eq!(of(&short).seconds, Some(0));
         let mvhd = short.windows(4).position(|w| w == b"mvhd").unwrap() + 4;

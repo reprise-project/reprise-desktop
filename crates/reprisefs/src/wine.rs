@@ -23,11 +23,8 @@ const EXE_TYPES: [&str; 4] = [
     crate::program::PORTABLE_EXECUTABLE,
 ];
 
-const OTHER_TYPES: [&str; 3] = [
-    "application/x-msi",
-    "application/x-ms-shortcut",
-    "application/x-bat",
-];
+const OTHER_TYPES: [&str; 3] =
+    ["application/x-msi", "application/x-ms-shortcut", "application/x-bat"];
 
 /// None without a Wine on `PATH`, whose folders this stats.
 pub fn entry() -> Option<AppEntry> {
@@ -83,11 +80,7 @@ impl Shortcut {
             && steps.len() > 1
             && steps.iter().all(plain)
             && steps.last()?.to_ascii_lowercase().ends_with(".lnk");
-        known.then(|| Shortcut {
-            prefix,
-            drive: format!("{}:", drive.to_ascii_lowercase()),
-            steps,
-        })
+        known.then(|| Shortcut { prefix, drive: format!("{}:", drive.to_ascii_lowercase()), steps })
     }
 
     /// False when that cannot be told: a folder on the way cannot be read or is a link to nothing,
@@ -106,9 +99,7 @@ fn absent(dir: &Path, steps: &[String]) -> bool {
         return false;
     };
     let names = |dir: &Path| -> std::io::Result<Vec<_>> {
-        std::fs::read_dir(dir)?
-            .map(|e| Ok(e?.file_name()))
-            .collect()
+        std::fs::read_dir(dir)?.map(|e| Ok(e?.file_name())).collect()
     };
     let same = |name: &std::ffi::OsString| {
         let name = name.to_string_lossy();
@@ -139,9 +130,7 @@ pub(crate) fn real_drive_c(dir: &Path) -> Option<PathBuf> {
 
 /// [`real_drive_c`] below the folder `home`, `ours` telling the person's own folders.
 fn real_drive_c_in(dir: &Path, home: &Path, ours: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let link = (dir.ancestors())
-        .filter(|d| d.ends_with("dosdevices/c:"))
-        .last()?;
+    let link = (dir.ancestors()).filter(|d| d.ends_with("dosdevices/c:")).last()?;
     let prefix = link.parent()?.parent()?;
     if std::fs::read_link(link).ok()? != Path::new("../drive_c") {
         return None;
@@ -187,10 +176,7 @@ pub fn leftovers(entry: &AppEntry, beside: Vec<(AppEntry, PathBuf)>) -> Vec<Left
         .filter(|(app, _)| {
             Shortcut::of(app).is_some_and(|s| s.prefix == asked.prefix && s.is_gone())
         })
-        .map(|(app, file)| Leftover {
-            name: app.name,
-            file,
-        })
+        .map(|(app, file)| Leftover { name: app.name, file })
         .collect()
 }
 
@@ -219,9 +205,7 @@ pub fn watched_folders() -> Vec<std::path::PathBuf> {
 fn folders_on(path_var: &std::ffi::OsStr) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
     let system = |p: &std::path::Path| {
-        ["/usr", "/opt", "/bin", "/sbin"]
-            .iter()
-            .any(|top| p.starts_with(top))
+        ["/usr", "/opt", "/bin", "/sbin"].iter().any(|top| p.starts_with(top))
     };
     for dir in std::env::split_paths(path_var).filter(|p| system(p)) {
         if let Ok(real) = std::fs::canonicalize(dir)
@@ -563,21 +547,13 @@ mod tests {
             other => panic!("not allowed yet: {other:?}"),
         };
         let shown = ask();
-        assert!(
-            shown.text.contains(real.to_str().unwrap()),
-            "{}",
-            shown.text
-        );
+        assert!(shown.text.contains(real.to_str().unwrap()), "{}", shown.text);
         assert!(!shown.text.contains("dosdevices"), "{}", shown.text);
 
         std::fs::create_dir(home.join("other")).unwrap();
         link("../../other", &c);
         let plan = shown.plan.expect("Allow Launching");
-        assert_eq!(
-            plan.opening().dir.as_ref(),
-            Some(&real),
-            "as the box showed"
-        );
+        assert_eq!(plan.opening().dir.as_ref(), Some(&real), "as the box showed");
         assert!(!ask().allows(), "and nothing to allow in a box after that");
         link("../drive_c", &c);
 

@@ -413,11 +413,7 @@ impl Viewer {
 
     fn handle(&mut self, msg: Msg<Job>) -> bool {
         match msg {
-            Msg::Opened {
-                generation,
-                doc,
-                bytes,
-            } => {
+            Msg::Opened { generation, doc, bytes } => {
                 if generation != self.generation {
                     return false;
                 }
@@ -426,12 +422,7 @@ impl Viewer {
                 }
                 self.opened(doc.map(|d| Doc::new(d.pages, d.outline, bytes.unwrap_or_default())));
             }
-            Msg::Drawn {
-                generation,
-                seq,
-                key,
-                got,
-            } => {
+            Msg::Drawn { generation, seq, key, got } => {
                 self.seen = self.seen.max(seq);
                 if generation != self.generation {
                     return false;
@@ -480,10 +471,7 @@ impl Viewer {
                 self.blank = Blank::Nothing;
             }
             Err(e) => {
-                log::warn!(
-                    "open {:?}: {e:?}",
-                    replacing.as_ref().or(self.path.as_ref())
-                );
+                log::warn!("open {:?}: {e:?}", replacing.as_ref().or(self.path.as_ref()));
                 let text = match e {
                     OpenError::NotFound(_) => tr!("not-found"),
                     OpenError::Encrypted => return self.locked(replacing, dialog),
@@ -512,9 +500,7 @@ impl Viewer {
             return;
         }
         match pixels {
-            Ok(px) => self
-                .cache
-                .insert(view::Piece::new(ask.page, ask.scale, ask.rect, px)),
+            Ok(px) => self.cache.insert(view::Piece::new(ask.page, ask.scale, ask.rect, px)),
             Err(e) => {
                 log::warn!("page {}: {e:?}", ask.page + 1);
                 self.failed.insert(ask.page);
@@ -574,9 +560,7 @@ impl Viewer {
 
     /// Page `page`'s upright size in points, where its text lies.
     fn upright(&self, page: u32) -> (f32, f32) {
-        (self.doc.as_ref())
-            .and_then(|d| d.pages.get(page as usize).copied())
-            .unwrap_or_default()
+        (self.doc.as_ref()).and_then(|d| d.pages.get(page as usize).copied()).unwrap_or_default()
     }
 
     fn page_count(&self) -> usize {
@@ -618,10 +602,7 @@ impl App for Viewer {
             kids.push(Child {
                 id: FIND,
                 title: reprisekit::kit_tr!("find-title"),
-                size: self
-                    .forms
-                    .text
-                    .size(reprisekit::controls::finddlg::FIND_CLIENT),
+                size: self.forms.text.size(reprisekit::controls::finddlg::FIND_CLIENT),
                 fixed: true,
                 modal: false,
             });
@@ -666,10 +647,7 @@ impl App for Viewer {
         if reply.quit {
             self.keep_place();
         }
-        Reply {
-            redraw_all: reply.redraw_all || printed || raised,
-            ..reply
-        }
+        Reply { redraw_all: reply.redraw_all || printed || raised, ..reply }
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -683,10 +661,7 @@ impl App for Viewer {
             OPEN => {
                 if let Some(d) = &self.open {
                     let (w, h) = d.client();
-                    let paint = Paint {
-                        s: 1,
-                        ..self.forms.paint()
-                    };
+                    let paint = Paint { s: 1, ..self.forms.paint() };
                     d.draw(
                         c,
                         &self.dialog_text,
@@ -747,10 +722,7 @@ impl Extended for Viewer {
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
         if win == MAIN {
             self.scale = scale.max(1);
-            let at = (
-                self.scale,
-                reprisekit::controls::toolbar::big_icon(ctx.theme.text),
-            );
+            let at = (self.scale, reprisekit::controls::toolbar::big_icon(ctx.theme.text));
             if self.icons_at != at {
                 self.icons_at = at;
                 self.build_toolbar(ctx);
@@ -788,10 +760,7 @@ impl Extended for Viewer {
         if win != OPEN {
             return None;
         }
-        Some(FileDrop {
-            dlg: self.open.as_mut()?,
-            host: &mut self.host,
-        })
+        Some(FileDrop { dlg: self.open.as_mut()?, host: &mut self.host })
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -820,10 +789,7 @@ const PAGE: &str = "--page=";
 fn started_with(arg: OsString) -> (PathBuf, Option<usize>) {
     let paged = arg.to_str().and_then(|a| {
         let (page, path) = a.strip_prefix(PAGE)?.split_once(':')?;
-        Some((
-            PathBuf::from(path),
-            page.parse::<usize>().ok()?.checked_sub(1)?,
-        ))
+        Some((PathBuf::from(path), page.parse::<usize>().ok()?.checked_sub(1)?))
     });
     match paged {
         Some((path, page)) => (path, Some(page)),

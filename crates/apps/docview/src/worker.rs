@@ -260,20 +260,12 @@ fn work<K: Clone + PartialEq>(
                     let doc = s.doc.clone();
                     // An open given up leaves the document before it to draw too.
                     if wanted {
-                        let new = Held {
-                            session: Some(s),
-                            bytes: read.clone(),
-                            password: key,
-                        };
+                        let new = Held { session: Some(s), bytes: read.clone(), password: key };
                         before = Some(std::mem::replace(&mut held, new));
                     }
                     doc
                 });
-                post.post(Msg::Opened {
-                    generation,
-                    doc,
-                    bytes: read,
-                });
+                post.post(Msg::Opened { generation, doc, bytes: read });
             }
             Next::Draw(generation, want, stop) => {
                 let file = held.bytes.as_deref().map(|b| (b, &held.password));
@@ -289,12 +281,7 @@ fn work<K: Clone + PartialEq>(
                 let seq = s.seq;
                 s.posted.push((seq, want.key.clone()));
                 drop(s);
-                post.post(Msg::Drawn {
-                    generation,
-                    seq,
-                    key: want.key,
-                    got,
-                });
+                post.post(Msg::Drawn { generation, seq, key: want.key, got });
             }
         }
     }
@@ -303,10 +290,7 @@ fn work<K: Clone + PartialEq>(
 /// `file` is the file's length in bytes.
 pub fn args(file: u64) -> Args {
     Args {
-        limits: Limits {
-            file,
-            cpu_seconds: CPU_SECONDS,
-        },
+        limits: Limits { file, cpu_seconds: CPU_SECONDS },
         faces: crate::fonts::system().to_vec(),
     }
 }
@@ -381,10 +365,7 @@ fn draw_once(
         Job::Draw(ask) => s.render_unless(&ask, stop).map(Got::Pixels),
         Job::Text(page) => s.text_unless(page, stop).map(Got::Glyphs),
     };
-    if matches!(
-        drawn,
-        Err(PageError::Lost(_) | PageError::Spent(_) | PageError::Stopped)
-    ) {
+    if matches!(drawn, Err(PageError::Lost(_) | PageError::Spent(_) | PageError::Stopped)) {
         *session = None;
     }
     drawn

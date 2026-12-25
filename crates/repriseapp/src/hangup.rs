@@ -40,10 +40,7 @@ pub(crate) fn on_signals(socket: BorrowedFd) {
             sa.sa_flags = libc::SA_RESTART;
             libc::sigemptyset(&mut sa.sa_mask);
             if libc::sigaction(sig, &sa, std::ptr::null_mut()) != 0 {
-                log::warn!(
-                    "no handler for signal {sig}: {}",
-                    std::io::Error::last_os_error()
-                );
+                log::warn!("no handler for signal {sig}: {}", std::io::Error::last_os_error());
             }
         }
     }
@@ -94,10 +91,7 @@ pub(crate) fn route_to<D>(handle: &LoopHandle<'_, D>, mut rescue: impl FnMut(&mu
         Ok(PostAction::Remove)
     });
     match inserted {
-        Ok(_) => WAKE.store(
-            std::os::fd::IntoRawFd::into_raw_fd(write),
-            Ordering::Release,
-        ),
+        Ok(_) => WAKE.store(std::os::fd::IntoRawFd::into_raw_fd(write), Ordering::Release),
         Err(e) => log::warn!("no signal source: {e}"),
     }
 }
@@ -111,11 +105,7 @@ pub(crate) fn hang_up(socket: BorrowedFd) {
 
 extern "C" fn on_ending(sig: libc::c_int) {
     let wake = WAKE.load(Ordering::Acquire);
-    if wake >= 0
-        && PENDING
-            .compare_exchange(0, sig, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-    {
+    if wake >= 0 && PENDING.compare_exchange(0, sig, Ordering::AcqRel, Ordering::Acquire).is_ok() {
         // SIGALRM is taken only now, so the program's own use of it before an ending signal
         // keeps its handler. The grace alarm is armed before the wake: on a worker thread the
         // loop may pick the signal up at once, and its rescue alarm must come last.
@@ -217,10 +207,7 @@ mod tests {
     pub(super) fn linger() {
         let ms = LINGER_MS.load(Ordering::Acquire);
         if ms > 0 {
-            let ts = libc::timespec {
-                tv_sec: 0,
-                tv_nsec: (ms * 1_000_000) as libc::c_long,
-            };
+            let ts = libc::timespec { tv_sec: 0, tv_nsec: (ms * 1_000_000) as libc::c_long };
             // SAFETY: nanosleep is async-signal-safe and reads `ts` only.
             unsafe { libc::nanosleep(&ts, std::ptr::null_mut()) };
         }
@@ -243,9 +230,7 @@ mod tests {
             // SAFETY: the worker is alive and asleep.
             unsafe { libc::pthread_kill(worker.as_pthread_t(), libc::SIGTERM) };
             for _ in 0..50 {
-                event_loop
-                    .dispatch(Duration::from_millis(20), &mut ())
-                    .unwrap();
+                event_loop.dispatch(Duration::from_millis(20), &mut ()).unwrap();
             }
             println!("SURVIVED");
             return;
@@ -285,9 +270,7 @@ mod tests {
             // SAFETY: raise on this process.
             unsafe { libc::raise(libc::SIGTERM) };
             for _ in 0..50 {
-                event_loop
-                    .dispatch(Duration::from_millis(20), &mut saved)
-                    .unwrap();
+                event_loop.dispatch(Duration::from_millis(20), &mut saved).unwrap();
             }
             println!("SURVIVED");
             return;
@@ -403,9 +386,7 @@ mod tests {
             // SAFETY: raise on this process.
             unsafe { libc::raise(libc::SIGTERM) };
             for _ in 0..50 {
-                event_loop
-                    .dispatch(Duration::from_millis(20), &mut ())
-                    .unwrap();
+                event_loop.dispatch(Duration::from_millis(20), &mut ()).unwrap();
             }
             println!("SURVIVED");
             return;
@@ -420,10 +401,7 @@ mod tests {
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            stdout.contains("RESCUE DONE"),
-            "the rescue finishes: {stdout}"
-        );
+        assert!(stdout.contains("RESCUE DONE"), "the rescue finishes: {stdout}");
         assert!(!stdout.contains("SURVIVED"), "the program ends: {stdout}");
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(out.status.signal(), Some(libc::SIGTERM), "{:?}", out.status);
@@ -456,9 +434,7 @@ mod tests {
             }
             worker.join().unwrap();
             for _ in 0..50 {
-                event_loop
-                    .dispatch(Duration::from_millis(20), &mut ())
-                    .unwrap();
+                event_loop.dispatch(Duration::from_millis(20), &mut ()).unwrap();
             }
             return;
         }
@@ -472,10 +448,7 @@ mod tests {
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&out.stdout);
-        assert!(
-            stdout.contains("READ 1"),
-            "the read gets its byte, not EINTR: {stdout}"
-        );
+        assert!(stdout.contains("READ 1"), "the read gets its byte, not EINTR: {stdout}");
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(out.status.signal(), Some(libc::SIGTERM), "{:?}", out.status);
     }

@@ -128,10 +128,7 @@ pub type Day = (i32, u32, u32);
 /// "America/Argentina/Buenos_Aires" as ("Buenos Aires", "America, Argentina").
 pub fn place(zone: &str) -> (String, String) {
     let (region, city) = zone.rsplit_once('/').unwrap_or(("", zone));
-    (
-        city.replace('_', " "),
-        region.replace('/', ", ").replace('_', " "),
-    )
+    (city.replace('_', " "), region.replace('/', ", ").replace('_', " "))
 }
 
 impl Sheet {
@@ -224,9 +221,7 @@ impl Sheet {
 
     /// The zone the combo shows, applied or not.
     pub fn pending_zone(&self) -> String {
-        let i = self.sheet.pages[TAB_ZONE]
-            .combo_selected("zone")
-            .unwrap_or(0);
+        let i = self.sheet.pages[TAB_ZONE].combo_selected("zone").unwrap_or(0);
         self.zones.get(i).cloned().unwrap_or_default()
     }
 
@@ -265,11 +260,7 @@ impl Sheet {
     fn sync_apply(&mut self) {
         let change = self.change();
         let only_own = change.auto_zone.is_some()
-            && change
-                == Change {
-                    auto_zone: change.auto_zone,
-                    ..Change::default()
-                };
+            && change == Change { auto_zone: change.auto_zone, ..Change::default() };
         let dirty = change != Change::default();
         self.sheet.set_apply_enabled(dirty);
         let shield = self.standard && !only_own;
@@ -339,12 +330,10 @@ impl Sheet {
         if !self.zones.iter().any(|z| z == zone) {
             self.zones.push(zone.to_string());
             self.zones.sort();
-            self.offsets
-                .extend(zone_offsets(&[zone.to_string()], self.offsets_at));
+            self.offsets.extend(zone_offsets(&[zone.to_string()], self.offsets_at));
             let items = zone_items(&self.zones, &self.offsets);
-            if let Some(Control::Combo(c)) = self.sheet.pages[TAB_ZONE]
-                .item_mut("zone")
-                .map(|i| &mut i.control)
+            if let Some(Control::Combo(c)) =
+                self.sheet.pages[TAB_ZONE].item_mut("zone").map(|i| &mut i.control)
             {
                 c.set_items(items, 0, ZONE_DROP);
             }
@@ -366,9 +355,8 @@ impl Sheet {
     pub fn offsets_landed(&mut self, offsets: HashMap<String, i32>) {
         self.offsets.extend(offsets);
         let rows = zone_rows(&self.zones, &self.offsets);
-        if let Some(Control::Combo(c)) = self.sheet.pages[TAB_ZONE]
-            .item_mut("zone")
-            .map(|i| &mut i.control)
+        if let Some(Control::Combo(c)) =
+            self.sheet.pages[TAB_ZONE].item_mut("zone").map(|i| &mut i.control)
         {
             for (item, row) in c.items.iter_mut().zip(rows) {
                 item.text = row;
@@ -411,11 +399,7 @@ impl Sheet {
     fn write_clock(&mut self) {
         let page = &mut self.sheet.pages[TAB_DATE];
         let face = match page.item("time").map(|i| &i.control) {
-            Some(Control::Time(tf)) => Face {
-                h: tf.h,
-                m: tf.m,
-                s: tf.s,
-            },
+            Some(Control::Time(tf)) => Face { h: tf.h, m: tf.m, s: tf.s },
             _ => Face::default(),
         };
         if let Some(item) = page.item_mut("clock") {
@@ -450,10 +434,7 @@ impl Sheet {
         let on_zone = page.focus().is_some_and(|i| page.items[i].id == "zone");
         let auto = page.checked("auto").unwrap_or(false);
         page.set_enabled("auto", blocked.is_none() || self.applied.auto_zone || auto);
-        page.set_text(
-            "auto_note",
-            &blocked.map_or_else(String::new, Blocked::note),
-        );
+        page.set_text("auto_note", &blocked.map_or_else(String::new, Blocked::note));
         page.set_enabled("zone", !auto);
         if auto {
             if let Some(i) = self.zones.iter().position(|z| *z == self.applied.zone) {
@@ -488,11 +469,7 @@ fn date_page(
 ) -> Form {
     let month_refs: Vec<&str> = names.months.iter().map(String::as_str).collect();
     let mut items = vec![
-        Item::group(
-            "date_group",
-            Rect::new(16, 39, 183, 191),
-            &tr!("group-date"),
-        ),
+        Item::group("date_group", Rect::new(16, 39, 183, 191), &tr!("group-date")),
         Item::combo("month", 27, 58, 75, &month_refs, 12).named(tr!("month")),
         Item::new(
             "year",
@@ -509,16 +486,8 @@ fn date_page(
             }),
         )
         .named(tr!("group-date")),
-        Item::group(
-            "time_group",
-            Rect::new(208, 39, 170, 191),
-            &tr!("group-time"),
-        ),
-        Item::new(
-            "clock",
-            Rect::new(225, 71, 132, 100),
-            Control::Clock(Face::default()),
-        ),
+        Item::group("time_group", Rect::new(208, 39, 170, 191), &tr!("group-time")),
+        Item::new("clock", Rect::new(225, 71, 132, 100), Control::Clock(Face::default())),
         Item::new(
             "time",
             Rect::new(249, 201, 103, 20),
@@ -528,22 +497,14 @@ fn date_page(
         Item::check("ntp", 16, 238, &tr!("ntp")).checked(system.ntp),
         Item::label_at("regional", 16, 255, 362, regional),
     ];
-    if let Some(Item {
-        control: Control::Combo(c),
-        ..
-    }) = items.get_mut(1)
-    {
+    if let Some(Item { control: Control::Combo(c), .. }) = items.get_mut(1) {
         c.selected = now.month as usize - 1;
     }
     Form::new(items)
 }
 
 fn panel_well() -> Item {
-    let well = Control::Picture {
-        canvas: None,
-        frame: 2,
-        sharp: None,
-    };
+    let well = Control::Picture { canvas: None, frame: 2, sharp: None };
     Item::new("panel", PANEL, well).on_window().grows()
 }
 
@@ -565,10 +526,7 @@ fn zone_rows(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<String> {
 /// Each is also found by typing its city ([`place`]).
 fn zone_items(zones: &[String], offsets: &HashMap<String, i32>) -> Vec<ListItem> {
     (zones.iter().zip(zone_rows(zones, offsets)))
-        .map(|(zone, row)| ListItem {
-            also: Some(place(zone).0),
-            ..ListItem::new(row)
-        })
+        .map(|(zone, row)| ListItem { also: Some(place(zone).0), ..ListItem::new(row) })
         .collect()
 }
 
@@ -603,32 +561,15 @@ fn zone_page(zones: &[String], system: &System) -> Form {
         )
         .named(tr!("tab-zone")),
         panel_well(),
-        Item::aligned(
-            "city",
-            Rect::new(PANEL.x, mid - 21, PANEL.width, 13),
-            "",
-            Align::Center,
-        )
-        .on_window(),
-        Item::aligned(
-            "region",
-            Rect::new(PANEL.x, mid - 6, PANEL.width, 13),
-            "",
-            Align::Center,
-        )
-        .on_window(),
-        Item::aligned(
-            "zone_time",
-            Rect::new(PANEL.x, mid + 9, PANEL.width, 13),
-            "",
-            Align::Center,
-        )
-        .on_window(),
+        Item::aligned("city", Rect::new(PANEL.x, mid - 21, PANEL.width, 13), "", Align::Center)
+            .on_window(),
+        Item::aligned("region", Rect::new(PANEL.x, mid - 6, PANEL.width, 13), "", Align::Center)
+            .on_window(),
+        Item::aligned("zone_time", Rect::new(PANEL.x, mid + 9, PANEL.width, 13), "", Align::Center)
+            .on_window(),
         // Every zone's rules carry their daylight saving changes, and the
         // clock always follows them: there is nothing to turn off.
-        Item::check("dst", 21, 257, &tr!("dst"))
-            .checked(true)
-            .enabled(false),
+        Item::check("dst", 21, 257, &tr!("dst")).checked(true).enabled(false),
     ])
 }
 
@@ -639,43 +580,21 @@ mod tests {
     use reprisekit::theme::TextUnits;
 
     fn now() -> Local {
-        Local {
-            year: 2026,
-            month: 9,
-            day: 24,
-            h: 23,
-            m: 41,
-            s: 24,
-        }
+        Local { year: 2026, month: 9, day: 24, h: 23, m: 41, s: 24 }
     }
 
     fn system() -> System {
-        System {
-            zone: "Europe/Budapest".into(),
-            ntp: false,
-            can_ntp: true,
-            ..System::default()
-        }
+        System { zone: "Europe/Budapest".into(), ntp: false, can_ntp: true, ..System::default() }
     }
 
     fn zones() -> Vec<String> {
-        ["America/New_York", "Europe/Budapest", "UTC"]
-            .map(String::from)
-            .to_vec()
+        ["America/New_York", "Europe/Budapest", "UTC"].map(String::from).to_vec()
     }
 
     const REGIONAL: &str = "Regional format: English (United States), 9/24/2026";
 
     fn sheet() -> Sheet {
-        Sheet::new(
-            &system(),
-            &zones(),
-            now(),
-            0,
-            DateNames::english(),
-            true,
-            REGIONAL,
-        )
+        Sheet::new(&system(), &zones(), now(), 0, DateNames::english(), true, REGIONAL)
     }
 
     #[test]
@@ -683,10 +602,7 @@ mod tests {
         let mut s = sheet();
         let theme = reprisekit::theme::Theme::default();
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        assert_eq!(
-            s.sheet.unnamed(&text, theme.fonts.size_px),
-            Vec::<String>::new()
-        );
+        assert_eq!(s.sheet.unnamed(&text, theme.fonts.size_px), Vec::<String>::new());
     }
 
     #[test]
@@ -725,50 +641,21 @@ mod tests {
 
     #[test]
     fn with_the_time_server_on_the_focus_starts_on_its_check_box() {
-        let synced = System {
-            ntp: true,
-            ..system()
-        };
-        let s = Sheet::new(
-            &synced,
-            &zones(),
-            now(),
-            0,
-            DateNames::english(),
-            true,
-            REGIONAL,
-        );
+        let synced = System { ntp: true, ..system() };
+        let s = Sheet::new(&synced, &zones(), now(), 0, DateNames::english(), true, REGIONAL);
         let page = &s.sheet.pages[TAB_DATE];
         assert_eq!(page.checked("ntp"), Some(true));
-        assert_eq!(
-            page.focus(),
-            page.index_of("ntp"),
-            "not on the greyed month"
-        );
+        assert_eq!(page.focus(), page.index_of("ntp"), "not on the greyed month");
     }
 
     #[test]
     fn the_pages_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let mut pages: Vec<(String, Form)> = Vec::new();
-            for blocked in [
-                Blocked::NoGeoclue,
-                Blocked::LocationOff,
-                Blocked::NotAllowed,
-            ] {
-                let system = System {
-                    auto_blocked: Some(blocked),
-                    ..system()
-                };
-                let mut s = Sheet::new(
-                    &system,
-                    &zones(),
-                    now(),
-                    0,
-                    DateNames::english(),
-                    true,
-                    REGIONAL,
-                );
+            for blocked in [Blocked::NoGeoclue, Blocked::LocationOff, Blocked::NotAllowed] {
+                let system = System { auto_blocked: Some(blocked), ..system() };
+                let mut s =
+                    Sheet::new(&system, &zones(), now(), 0, DateNames::english(), true, REGIONAL);
                 s.shield_apply(false);
                 let s = s.sheet;
                 pages.extend(s.tabs.labels.into_iter().zip(s.pages));
@@ -784,24 +671,10 @@ mod tests {
     fn render_sheet() {
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
-        let blocked = System {
-            auto_blocked: Some(Blocked::NotAllowed),
-            ..system()
-        };
-        let mut s = Sheet::new(
-            &blocked,
-            &zones(),
-            now(),
-            0,
-            DateNames::english(),
-            true,
-            REGIONAL,
-        );
+        let blocked = System { auto_blocked: Some(Blocked::NotAllowed), ..system() };
+        let mut s = Sheet::new(&blocked, &zones(), now(), 0, DateNames::english(), true, REGIONAL);
         s.offsets_landed(zone_offsets(&s.zones, s.offsets_at));
         let (w, h) = CLIENT;
         let mut out = Canvas::new(2 * w as u32, h as u32);
@@ -809,14 +682,7 @@ mod tests {
             s.sheet.tabs.open = tab;
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &s.sheet,
-                false,
-                theme.fonts.size_px,
-            );
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
             out.blit_canvas(tab as i32 * w, 0, &c);
         }
         reprisekit::raster::write_preview(&out, "datetime-preview.png");
@@ -828,10 +694,7 @@ mod tests {
         use reprisekit::interfaces::{theme_for, theme_with};
         use reprisekit::theme::Theme;
         let glass = |mode| {
-            let g = Settings {
-                mode,
-                ..Settings::default()
-            };
+            let g = Settings { mode, ..Settings::default() };
             theme_with(Interface::Glass, reprisekit::blue::Variant::Blue, false, &g)
         };
         let contrast = Theme {
@@ -858,22 +721,12 @@ mod tests {
             let (w, h) = CLIENT;
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &s.sheet,
-                false,
-                theme.fonts.size_px,
-            );
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
             let page = &s.sheet.pages[TAB_DATE];
             let (ntp, line) = (page.rect("ntp").unwrap(), page.rect("regional").unwrap());
             assert!(line.y > ntp.bottom(), "{name}: under the check box");
             let lay = s.sheet.layout(&text, theme.fonts.size_px);
-            assert!(
-                line.bottom() <= lay.page.bottom() - 2,
-                "{name}: inside the page's bevel"
-            );
+            assert!(line.bottom() <= lay.page.bottom() - 2, "{name}: inside the page's bevel");
             let ink = theme.colors.button_text;
             let inked = (line.x..line.right())
                 .flat_map(|x| (line.y..line.bottom()).map(move |y| (x, y)))
@@ -895,17 +748,8 @@ mod tests {
         use reprisekit::interfaces::theme_with;
         use reprisekit::text::TextRenderer;
         reprisekit::pins::fonts();
-        let onyx = Settings {
-            mode: Mode::Dark,
-            style: Style::Onyx,
-            ..Settings::default()
-        };
-        let onyx = theme_with(
-            Interface::Glass,
-            reprisekit::blue::Variant::Blue,
-            true,
-            &onyx,
-        );
+        let onyx = Settings { mode: Mode::Dark, style: Style::Onyx, ..Settings::default() };
+        let onyx = theme_with(Interface::Glass, reprisekit::blue::Variant::Blue, true, &onyx);
         for (name, base) in looks().into_iter().chain([("onyx", onyx)]) {
             let theme = base.with_form_text(200);
             let text = TextRenderer::load(&theme.fonts);
@@ -925,10 +769,8 @@ mod tests {
                 let line = s.sheet.pages[TAB_DATE].rect("regional").unwrap();
                 let ink =
                     text.ink_box(line, "Regional format: magyar (Magyarország)", false, px, 1);
-                let inside = s
-                    .sheet
-                    .page_clip(&text, px)
-                    .map_or(lay.page.bottom() - 2, |c| c.bottom());
+                let inside =
+                    s.sheet.page_clip(&text, px).map_or(lay.page.bottom() - 2, |c| c.bottom());
                 assert!(
                     ink.bottom() <= inside,
                     "{name}, {cut} px short: ink to {} on a page to {inside}",
@@ -952,14 +794,7 @@ mod tests {
             let (w, h) = CLIENT;
             let mut c = Canvas::new(w as u32, h as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &s.sheet,
-                false,
-                theme.fonts.size_px,
-            );
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, false, theme.fonts.size_px);
             let page = &s.sheet.pages[TAB_ZONE];
             let panel = page.rect("panel").expect("the panel");
             let cs = &theme.colors;
@@ -973,10 +808,7 @@ mod tests {
                 .flat_map(|x| (city.y..city.bottom()).map(move |y| (x, y)))
                 .filter(|&(x, y)| reprisekit::pins::inks(c.get(x, y), cs.window_text))
                 .count();
-            assert!(
-                inked > 20,
-                "{name}: the city is drawn in the window text colour"
-            );
+            assert!(inked > 20, "{name}: the city is drawn in the window text colour");
             got.push((name.to_string(), fnv(&c)));
         }
         reprisekit::pins::check_file(
@@ -1009,20 +841,9 @@ mod tests {
             "UTC",
         ]
         .map(String::from);
-        let system = System {
-            zone: "America/New_York".into(),
-            ..system()
-        };
+        let system = System { zone: "America/New_York".into(), ..system() };
         let typed = |keys: &[form::Key]| {
-            let mut s = Sheet::new(
-                &system,
-                &zones,
-                now(),
-                0,
-                DateNames::english(),
-                true,
-                REGIONAL,
-            );
+            let mut s = Sheet::new(&system, &zones, now(), 0, DateNames::english(), true, REGIONAL);
             s.sheet.tabs.open = TAB_ZONE;
             let page = s.sheet.open_mut();
             page.focus_id("zone");
@@ -1037,11 +858,7 @@ mod tests {
         assert_eq!(typed(&chars("n")), "America/North_Dakota/New_Salem");
         assert_eq!(typed(&chars("new york")), "America/New_York");
         assert_eq!(typed(&chars("America/New_York")), "America/New_York");
-        let open_list = [
-            vec![form::Key::Drop],
-            chars("new york"),
-            vec![form::Key::Enter],
-        ];
+        let open_list = [vec![form::Key::Drop], chars("new york"), vec![form::Key::Enter]];
         assert_eq!(typed(&open_list.concat()), "America/New_York");
         assert_eq!(typed(&chars("Lib")), "Libya");
     }
@@ -1062,11 +879,7 @@ mod tests {
         assert!(s.dirty());
         s.tick(Local { s: 40, ..now() });
         assert_eq!(s.shown().s, 25, "an edited time holds");
-        assert_eq!(
-            s.change().time.map(|t| t.h),
-            Some(12),
-            "11 PM stepped to 12 PM"
-        );
+        assert_eq!(s.change().time.map(|t| t.h), Some(12), "11 PM stepped to 12 PM");
         assert_eq!(s.change().zone, None);
     }
 
@@ -1074,13 +887,7 @@ mod tests {
     fn the_regional_line_follows_the_clock_past_midnight_and_the_picked_day() {
         let mut s = sheet();
         assert_eq!(s.regional_due(), None, "written for the opening day");
-        s.tick(Local {
-            day: 25,
-            h: 0,
-            m: 0,
-            s: 4,
-            ..now()
-        });
+        s.tick(Local { day: 25, h: 0, m: 0, s: 4, ..now() });
         assert_eq!(s.regional_due(), Some((2026, 9, 25)));
         s.set_regional((2026, 9, 25), "Regional format: C, 09/25/26");
         assert_eq!(s.regional_due(), None);
@@ -1088,10 +895,7 @@ mod tests {
         if let Some(Control::Calendar(cal)) = page.item_mut("cal").map(|i| &mut i.control) {
             cal.day = Some(3);
         }
-        s.event(propsheet::Event::Page(
-            TAB_DATE,
-            form::Event::Changed("cal"),
-        ));
+        s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("cal")));
         assert_eq!(s.regional_due(), Some((2026, 9, 3)));
         s.set_regional((2026, 9, 3), "Regional format: C, 09/03/26");
         let page = &s.sheet.pages[TAB_DATE];
@@ -1106,51 +910,30 @@ mod tests {
         let mut s = sheet();
         let page = &mut s.sheet.pages[TAB_DATE];
         page.set_combo("month", 1);
-        s.event(propsheet::Event::Page(
-            TAB_DATE,
-            form::Event::Changed("month"),
-        ));
+        s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("month")));
         assert_eq!((s.shown().month, s.shown().day), (2, 24));
         let page = &mut s.sheet.pages[TAB_DATE];
         if let Some(Control::UpDown(u)) = page.item_mut("year").map(|i| &mut i.control) {
             u.set(2028);
         }
-        s.event(propsheet::Event::Page(
-            TAB_DATE,
-            form::Event::Changed("year"),
-        ));
+        s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("year")));
         assert_eq!(s.shown().year, 2028);
-        assert_eq!(
-            s.change().time.map(|t| (t.year, t.month, t.day)),
-            Some((2028, 2, 24))
-        );
+        assert_eq!(s.change().time.map(|t| (t.year, t.month, t.day)), Some((2028, 2, 24)));
     }
 
     #[test]
     fn network_time_greys_the_date_and_time() {
         let mut s = sheet();
         s.sheet.pages[TAB_DATE].set_check("ntp", true);
-        s.event(propsheet::Event::Page(
-            TAB_DATE,
-            form::Event::Changed("ntp"),
-        ));
+        s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("ntp")));
         let page = &s.sheet.pages[TAB_DATE];
         assert!(matches!(&page.item("cal").unwrap().control, Control::Calendar(c) if !c.enabled));
         assert!(matches!(&page.item("time").unwrap().control, Control::Time(t) if !t.enabled));
         assert!(matches!(&page.item("year").unwrap().control, Control::UpDown(u) if !u.enabled));
-        assert_eq!(
-            s.change(),
-            Change {
-                ntp: Some(true),
-                ..Change::default()
-            }
-        );
+        assert_eq!(s.change(), Change { ntp: Some(true), ..Change::default() });
         // A machine with no time server greys the check box itself.
         let s = Sheet::new(
-            &System {
-                can_ntp: false,
-                ..system()
-            },
+            &System { can_ntp: false, ..system() },
             &zones(),
             now(),
             0,
@@ -1168,29 +951,14 @@ mod tests {
     fn a_new_zone_is_applied_and_becomes_the_baseline() {
         let mut s = sheet();
         s.sheet.pages[TAB_ZONE].set_combo("zone", 2);
-        s.event(propsheet::Event::Page(
-            TAB_ZONE,
-            form::Event::Changed("zone"),
-        ));
+        s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("zone")));
         assert!(matches!(
             &s.sheet.pages[TAB_ZONE].item("city").unwrap().control,
             Control::Label { text, .. } if text == "UTC"
         ));
         let out = s.event(propsheet::Event::Apply);
-        assert_eq!(
-            out,
-            Outcome::Apply(Change {
-                zone: Some("UTC".into()),
-                ..Change::default()
-            })
-        );
-        s.applied(
-            &System {
-                zone: "UTC".into(),
-                ..system()
-            },
-            now(),
-        );
+        assert_eq!(out, Outcome::Apply(Change { zone: Some("UTC".into()), ..Change::default() }));
+        s.applied(&System { zone: "UTC".into(), ..system() }, now());
         assert!(!s.dirty());
         assert_eq!(s.event(propsheet::Event::Ok), Outcome::Close);
     }
@@ -1207,37 +975,19 @@ mod tests {
         let mut s = sheet();
         assert!(shielded(&s).iter().all(|on| !on), "no shield until asked");
         s.shield_apply(false);
-        assert!(
-            shielded(&s).iter().all(|on| *on),
-            "a Standard account's greyed Apply"
-        );
-        assert!(
-            ok_shielded(&s).iter().all(|on| !on),
-            "OK with nothing to apply only closes"
-        );
+        assert!(shielded(&s).iter().all(|on| *on), "a Standard account's greyed Apply");
+        assert!(ok_shielded(&s).iter().all(|on| !on), "OK with nothing to apply only closes");
         s.sheet.pages[TAB_ZONE].set_check("auto", true);
-        s.event(propsheet::Event::Page(
-            TAB_ZONE,
-            form::Event::Changed("auto"),
-        ));
+        s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("auto")));
         assert!(s.dirty());
-        assert!(
-            shielded(&s).iter().all(|on| !on),
-            "the automatic zone alone"
-        );
+        assert!(shielded(&s).iter().all(|on| !on), "the automatic zone alone");
         assert!(ok_shielded(&s).iter().all(|on| !on));
         s.sheet.pages[TAB_DATE].set_check("ntp", true);
-        s.event(propsheet::Event::Page(
-            TAB_DATE,
-            form::Event::Changed("ntp"),
-        ));
+        s.event(propsheet::Event::Page(TAB_DATE, form::Event::Changed("ntp")));
         assert!(shielded(&s).iter().all(|on| *on), "with network time");
         assert!(ok_shielded(&s).iter().all(|on| *on), "OK applies it too");
         s.shield_apply(true);
-        assert!(
-            shielded(&s).iter().all(|on| !on),
-            "an administrator's Apply"
-        );
+        assert!(shielded(&s).iter().all(|on| !on), "an administrator's Apply");
         assert!(ok_shielded(&s).iter().all(|on| !on));
     }
 
@@ -1249,10 +999,7 @@ mod tests {
         let u = TextUnits::new(3, 2);
         let mut s = sheet();
         s.sheet.tabs.open = TAB_ZONE;
-        s.sheet.drawn_with(&reprisekit::look::Paint {
-            text: u,
-            ..theme.paint()
-        });
+        s.sheet.drawn_with(&reprisekit::look::Paint { text: u, ..theme.paint() });
         s.sheet.fit_bar_room(h);
         s.sheet.fit((s.sheet.size.0, h));
         let lay = s.sheet.layout(&text, theme.fonts.size_px);
@@ -1283,40 +1030,21 @@ mod tests {
     fn the_automatic_zone_greys_the_combo_and_is_applied() {
         let mut s = sheet();
         s.sheet.pages[TAB_ZONE].set_combo("zone", 2);
-        s.event(propsheet::Event::Page(
-            TAB_ZONE,
-            form::Event::Changed("zone"),
-        ));
+        s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("zone")));
         s.sheet.pages[TAB_ZONE].set_check("auto", true);
-        s.event(propsheet::Event::Page(
-            TAB_ZONE,
-            form::Event::Changed("auto"),
-        ));
+        s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("auto")));
         let page = &s.sheet.pages[TAB_ZONE];
         assert!(matches!(&page.item("zone").unwrap().control, Control::Combo(c) if !c.enabled));
-        assert_eq!(
-            s.pending_zone(),
-            "Europe/Budapest",
-            "back to the applied zone"
-        );
+        assert_eq!(s.pending_zone(), "Europe/Budapest", "back to the applied zone");
         assert_eq!(
             s.event(propsheet::Event::Apply),
-            Outcome::Apply(Change {
-                auto_zone: Some(true),
-                ..Change::default()
-            })
+            Outcome::Apply(Change { auto_zone: Some(true), ..Change::default() })
         );
-        let auto = System {
-            auto_zone: true,
-            ..system()
-        };
+        let auto = System { auto_zone: true, ..system() };
         s.applied(&auto, now());
         assert!(!s.dirty());
         s.sheet.pages[TAB_ZONE].set_check("auto", false);
-        s.event(propsheet::Event::Page(
-            TAB_ZONE,
-            form::Event::Changed("auto"),
-        ));
+        s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("auto")));
         assert!(matches!(
             &s.sheet.pages[TAB_ZONE].item("zone").unwrap().control,
             Control::Combo(c) if c.enabled
@@ -1339,58 +1067,23 @@ mod tests {
         let s = sheet();
         assert!(enabled(&s));
         assert_eq!(note(&s), "");
-        let blocked = System {
-            auto_blocked: Some(Blocked::NotAllowed),
-            ..system()
-        };
-        let s = Sheet::new(
-            &blocked,
-            &zones(),
-            now(),
-            0,
-            DateNames::english(),
-            true,
-            REGIONAL,
-        );
+        let blocked = System { auto_blocked: Some(Blocked::NotAllowed), ..system() };
+        let s = Sheet::new(&blocked, &zones(), now(), 0, DateNames::english(), true, REGIONAL);
         assert!(!enabled(&s));
         assert_eq!(note(&s), "Ask an administrator to allow time zone changes.");
-        let on = System {
-            auto_zone: true,
-            ..blocked
-        };
-        let s = Sheet::new(
-            &on,
-            &zones(),
-            now(),
-            0,
-            DateNames::english(),
-            true,
-            REGIONAL,
-        );
-        assert!(
-            enabled(&s),
-            "an automatic zone that is on can be turned off"
-        );
-        assert_eq!(
-            Blocked::first(false, false, false),
-            Some(Blocked::NoGeoclue)
-        );
-        assert_eq!(
-            Blocked::first(true, false, false),
-            Some(Blocked::LocationOff)
-        );
+        let on = System { auto_zone: true, ..blocked };
+        let s = Sheet::new(&on, &zones(), now(), 0, DateNames::english(), true, REGIONAL);
+        assert!(enabled(&s), "an automatic zone that is on can be turned off");
+        assert_eq!(Blocked::first(false, false, false), Some(Blocked::NoGeoclue));
+        assert_eq!(Blocked::first(true, false, false), Some(Blocked::LocationOff));
         assert_eq!(Blocked::first(true, true, true), None);
     }
 
     #[test]
     fn a_zone_row_gives_its_offset_from_utc() {
         let noon: jiff::Timestamp = "2026-09-24T12:00:00Z".parse().unwrap();
-        let zones = [
-            "Asia/Kolkata",
-            "America/Argentina/Buenos_Aires",
-            "Nowhere/Atlantis",
-        ]
-        .map(String::from);
+        let zones = ["Asia/Kolkata", "America/Argentina/Buenos_Aires", "Nowhere/Atlantis"]
+            .map(String::from);
         assert_eq!(
             zone_rows(&zones, &zone_offsets(&zones, noon)),
             [
@@ -1404,22 +1097,16 @@ mod tests {
     #[test]
     fn the_zone_rows_show_bare_names_until_the_offsets_land_and_keep_an_open_list() {
         let rows = |s: &Sheet| match &s.sheet.pages[TAB_ZONE].item("zone").unwrap().control {
-            Control::Combo(c) => (
-                c.items.iter().map(|i| i.text.clone()).collect(),
-                c.selected,
-                c.open,
-            ),
+            Control::Combo(c) => {
+                (c.items.iter().map(|i| i.text.clone()).collect(), c.selected, c.open)
+            }
             _ => panic!("the zone combo"),
         };
         let mut s = sheet();
         let (bare, picked, _): (Vec<String>, _, _) = rows(&s);
-        assert!(
-            bare.iter().all(|r| !r.contains(" (UTC")),
-            "no offsets before they land: {bare:?}"
-        );
-        if let Some(Control::Combo(c)) = s.sheet.pages[TAB_ZONE]
-            .item_mut("zone")
-            .map(|i| &mut i.control)
+        assert!(bare.iter().all(|r| !r.contains(" (UTC")), "no offsets before they land: {bare:?}");
+        if let Some(Control::Combo(c)) =
+            s.sheet.pages[TAB_ZONE].item_mut("zone").map(|i| &mut i.control)
         {
             c.open = Some(1);
         }
@@ -1431,11 +1118,7 @@ mod tests {
             landed.iter().all(|r| r.contains(" (UTC")),
             "every row gives its offset: {landed:?}"
         );
-        assert_eq!(
-            (still, open),
-            (picked, Some(1)),
-            "the pick and the open list stay"
-        );
+        assert_eq!((still, open), (picked, Some(1)), "the pick and the open list stay");
     }
 
     #[test]
@@ -1463,10 +1146,7 @@ mod tests {
     #[test]
     fn the_offsets_wanted_cover_a_zone_timedated_did_not_list() {
         let s = Sheet::new(
-            &System {
-                zone: "Etc/GMT+5".into(),
-                ..system()
-            },
+            &System { zone: "Etc/GMT+5".into(), ..system() },
             &zones(),
             now(),
             0,
@@ -1482,10 +1162,7 @@ mod tests {
     #[test]
     fn a_zone_timedated_did_not_list_is_still_in_the_combo() {
         let s = Sheet::new(
-            &System {
-                zone: "Etc/GMT+5".into(),
-                ..system()
-            },
+            &System { zone: "Etc/GMT+5".into(), ..system() },
             &zones(),
             now(),
             0,
@@ -1499,32 +1176,14 @@ mod tests {
 
     #[test]
     fn a_zone_the_compositor_sets_shows_in_the_greyed_combo() {
-        let auto = System {
-            auto_zone: true,
-            ..system()
-        };
-        let mut s = Sheet::new(
-            &auto,
-            &zones(),
-            now(),
-            0,
-            DateNames::english(),
-            true,
-            REGIONAL,
-        );
+        let auto = System { auto_zone: true, ..system() };
+        let mut s = Sheet::new(&auto, &zones(), now(), 0, DateNames::english(), true, REGIONAL);
         s.zone_moved("America/New_York");
         assert_eq!(s.pending_zone(), "America/New_York");
         assert_eq!(s.change(), Change::default(), "nothing to apply");
         s.zone_moved("Asia/Tokyo");
-        assert_eq!(
-            s.pending_zone(),
-            "Asia/Tokyo",
-            "a zone the list lacked joins it"
-        );
-        assert_eq!(
-            s.zones,
-            ["America/New_York", "Asia/Tokyo", "Europe/Budapest", "UTC"]
-        );
+        assert_eq!(s.pending_zone(), "Asia/Tokyo", "a zone the list lacked joins it");
+        assert_eq!(s.zones, ["America/New_York", "Asia/Tokyo", "Europe/Budapest", "UTC"]);
         assert_eq!(s.sheet.pages[TAB_ZONE].combo_selected("zone"), Some(1));
         let city = |s: &Sheet| match &s.sheet.pages[TAB_ZONE].item("city").unwrap().control {
             Control::Label { text, .. } => text.clone(),
@@ -1532,21 +1191,11 @@ mod tests {
         };
         assert_eq!(city(&s), "Tokyo");
         s.sheet.pages[TAB_ZONE].set_check("auto", false);
-        s.event(propsheet::Event::Page(
-            TAB_ZONE,
-            form::Event::Changed("auto"),
-        ));
-        assert_eq!(
-            s.pending_zone(),
-            "Asia/Tokyo",
-            "turned off, it keeps the moved zone"
-        );
+        s.event(propsheet::Event::Page(TAB_ZONE, form::Event::Changed("auto")));
+        assert_eq!(s.pending_zone(), "Asia/Tokyo", "turned off, it keeps the moved zone");
         assert_eq!(
             s.change(),
-            Change {
-                auto_zone: Some(false),
-                ..Change::default()
-            },
+            Change { auto_zone: Some(false), ..Change::default() },
             "the moved zone is the baseline"
         );
     }
@@ -1560,11 +1209,7 @@ mod tests {
         assert_eq!(s.change().zone.as_deref(), Some("UTC"));
         let mut s = sheet();
         s.zone_moved("America/New_York");
-        assert_eq!(
-            s.pending_zone(),
-            "America/New_York",
-            "an untouched combo follows"
-        );
+        assert_eq!(s.pending_zone(), "America/New_York", "an untouched combo follows");
         assert!(!s.dirty());
     }
 }

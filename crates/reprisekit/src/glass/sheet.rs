@@ -90,16 +90,9 @@ const DEFAULT: Inks = Inks {
     lower: GREY_LOWER,
 };
 
-const PULSE: Inks = Inks {
-    upper: BLUE_UPPER,
-    lower: BLUE_LOWER,
-    ..DEFAULT
-};
+const PULSE: Inks = Inks { upper: BLUE_UPPER, lower: BLUE_LOWER, ..DEFAULT };
 
-const TAB_CLOSED: Inks = Inks {
-    border: TAB_LINE,
-    ..NORMAL
-};
+const TAB_CLOSED: Inks = Inks { border: TAB_LINE, ..NORMAL };
 
 const BUTTON_STATES: [(State, &Inks); 7] = [
     (State::Normal, &NORMAL),
@@ -150,21 +143,11 @@ const PAGE_W: i32 = 5;
 const PAGE_H: i32 = 4;
 const PAGE_BORDER: i32 = 3;
 
-pub const GROUP_LABEL: GroupLabel = GroupLabel {
-    nudge: (-1, -1),
-    before: 2,
-    after: 2,
-    rows: 2,
-};
+pub const GROUP_LABEL: GroupLabel = GroupLabel { nudge: (-1, -1), before: 2, after: 2, rows: 2 };
 
 pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     let button = PartImage::new(
-        stack(
-            BUTTON_W,
-            BUTTON_H,
-            d,
-            BUTTON_STATES.map(|(_, i)| button(i, d)),
-        ),
+        stack(BUTTON_W, BUTTON_H, d, BUTTON_STATES.map(|(_, i)| button(i, d))),
         &BUTTON_STATES.map(|(s, _)| s),
         Layout::Vertical,
     )
@@ -180,12 +163,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     .at_scale(d);
     group.border_only = true;
     let tab = PartImage::new(
-        stack(
-            TAB_W,
-            TAB_H,
-            d,
-            [tab(Some(&TAB_CLOSED), d), tab(Some(&HOT), d), tab(None, d)],
-        ),
+        stack(TAB_W, TAB_H, d, [tab(Some(&TAB_CLOSED), d), tab(Some(&HOT), d), tab(None, d)]),
         &TAB_STATES,
         Layout::Vertical,
     )
@@ -230,11 +208,7 @@ fn button(i: &Inks, d: i32) -> Canvas {
     let (bw, bh) = (BOX_W * d, BOX_H * d);
     draw(BUTTON_W, BUTTON_H, d, |x, y| {
         let (x, y) = (x as i32 - d, y as i32 - d);
-        if (0..bw).contains(&x) && (0..bh).contains(&y) {
-            px[(y * bw + x) as usize]
-        } else {
-            CLEAR
-        }
+        if (0..bw).contains(&x) && (0..bh).contains(&y) { px[(y * bw + x) as usize] } else { CLEAR }
     })
 }
 
@@ -246,18 +220,13 @@ fn group_box(d: i32) -> Canvas {
         } else {
             GROUP_DARK.cover(x, y, d)
         };
-        over(
-            scale(solid(GROUP_LINE), dark),
-            scale(solid(WHITE), GROUP_LIGHT.cover(x, y, d)),
-        )
+        over(scale(solid(GROUP_LINE), dark), scale(solid(WHITE), GROUP_LIGHT.cover(x, y, d)))
     })
 }
 
 impl Outline {
     fn run(&self, col: i32, row: i32) -> bool {
-        self.runs
-            .iter()
-            .any(|&(x, y, w, h)| (x..x + w).contains(&col) && (y..y + h).contains(&row))
+        self.runs.iter().any(|&(x, y, w, h)| (x..x + w).contains(&col) && (y..y + h).contains(&row))
     }
 
     fn cover(&self, x: f64, y: f64, d: i32) -> f64 {
@@ -324,10 +293,7 @@ mod tests {
     const WHITE: Color = Color::rgb(0xFF, 0xFF, 0xFF);
 
     fn glass() -> Theme {
-        Theme {
-            access_keys: true,
-            ..theme_for(Interface::Glass)
-        }
+        Theme { access_keys: true, ..theme_for(Interface::Glass) }
     }
 
     fn filled(w: i32, h: i32, s: i32, bg: Color) -> Canvas {
@@ -339,11 +305,7 @@ mod tests {
     #[track_caller]
     fn assert_pixels(c: &Canvas, what: &str, (dx, dy): (i32, i32), pins: &[((i32, i32), u32)]) {
         for &((x, y), v) in pins {
-            assert_eq!(
-                c.get(dx + x, dy + y),
-                0xFF00_0000 | v,
-                "{what} at ({x}, {y}) is {v:06X}"
-            );
+            assert_eq!(c.get(dx + x, dy + y), 0xFF00_0000 | v, "{what} at ({x}, {y}) is {v:06X}");
         }
     }
 
@@ -383,19 +345,10 @@ mod tests {
     use crate::pins::fnv;
 
     fn part(d: i32, p: Part) -> PartImage {
-        super::parts(d)
-            .into_iter()
-            .find(|(q, _)| *q == p)
-            .unwrap()
-            .1
+        super::parts(d).into_iter().find(|(q, _)| *q == p).unwrap().1
     }
 
-    const PARTS: [Part; 4] = [
-        Part::PushButton,
-        Part::GroupBox,
-        Part::TabItem,
-        Part::TabPane,
-    ];
+    const PARTS: [Part; 4] = [Part::PushButton, Part::GroupBox, Part::TabItem, Part::TabPane];
 
     #[test]
     fn sheet_parts_pin_at_scale_1_and_2() {
@@ -416,10 +369,7 @@ mod tests {
     fn every_glass_colour_and_material_shares_the_sheet_parts() {
         use crate::glass::{Material, Settings};
         for material in Material::ALL {
-            let s = Settings {
-                material,
-                ..Settings::default()
-            };
+            let s = Settings { material, ..Settings::default() };
             let st = crate::glass::style(&s).at_scale(2);
             for p in PARTS {
                 assert!(
@@ -485,11 +435,7 @@ mod tests {
         for (s, px) in frames(Part::PushButton, 1) {
             let at = |x: i32, y: i32| px[(y * 13 + x) as usize];
             for (x, y) in [(0, 0), (6, 0), (0, 11), (12, 11), (6, 22), (12, 22)] {
-                assert_eq!(
-                    alpha(at(x, y)),
-                    0,
-                    "{s:?}: the margin at ({x}, {y}) is clear"
-                );
+                assert_eq!(alpha(at(x, y)), 0, "{s:?}: the margin at ({x}, {y}) is clear");
             }
             for (x, y) in [(1, 1), (11, 1), (1, 21), (11, 21)] {
                 assert!(alpha(at(x, y)) < 0x40, "{s:?}: ({x}, {y}) is all but clear");
@@ -564,11 +510,7 @@ mod tests {
             ],
             "seven push button frames"
         );
-        assert_eq!(
-            (p.atlas.width, p.atlas.height),
-            (13, 7 * 23),
-            "13x23 frames"
-        );
+        assert_eq!((p.atlas.width, p.atlas.height), (13, 7 * 23), "13x23 frames");
         for part in [Part::GroupBox, Part::TabItem, Part::TabPane] {
             assert!(st.part(part).is_some(), "Glass has {part:?}");
         }
@@ -591,13 +533,7 @@ mod tests {
     #[test]
     fn every_glass_button_state_paints_its_own_frame() {
         let st = crate::glass::style(&crate::glass::Settings::default());
-        let states = [
-            State::Normal,
-            State::Hot,
-            State::Pressed,
-            State::Disabled,
-            State::Default,
-        ];
+        let states = [State::Normal, State::Hot, State::Pressed, State::Disabled, State::Default];
         for (i, state) in states.into_iter().enumerate() {
             let mut c = filled(75, 23, 1, FACE);
             st.draw(&mut c, Rect::new(0, 0, 75, 23), Part::PushButton, state, 1);
@@ -611,11 +547,7 @@ mod tests {
         for (flags, i, what) in [
             (NORMAL, 0, "at rest"),
             (HOT, 1, "under the pointer"),
-            (
-                (true, Interaction::Hot, true, false),
-                1,
-                "the default under the pointer",
-            ),
+            ((true, Interaction::Hot, true, false), 1, "the default under the pointer"),
             (PRESSED, 2, "held"),
             (DISABLED, 3, "greyed"),
             (DEFAULT, 4, "the default"),
@@ -631,10 +563,7 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let inactive = {
             let mut c = filled(75, 23, 1, FACE);
-            let p = crate::look::Paint {
-                active: false,
-                ..theme.paint()
-            };
+            let p = crate::look::Paint { active: false, ..theme.paint() };
             draw_button(
                 &mut c,
                 &text,
@@ -658,13 +587,7 @@ mod tests {
         let st = crate::glass::style(&crate::glass::Settings::default());
         let on = |bg| {
             let mut c = filled(75, 23, 1, bg);
-            st.draw(
-                &mut c,
-                Rect::new(0, 0, 75, 23),
-                Part::PushButton,
-                State::Default,
-                1,
-            );
+            st.draw(&mut c, Rect::new(0, 0, 75, 23), Part::PushButton, State::Default, 1);
             c
         };
         let (white, face) = (on(WHITE), on(FACE));
@@ -674,17 +597,9 @@ mod tests {
             (0, 0),
             &[((0, 0), 0xFFFFFF), ((10, 1), 0x3B76AD), ((10, 2), 0x43CEFB)],
         );
-        for (x, y) in [
-            (1, 1),
-            (2, 1),
-            (1, 2),
-            (1, 20),
-            (2, 21),
-            (72, 1),
-            (73, 2),
-            (73, 20),
-            (72, 21),
-        ] {
+        for (x, y) in
+            [(1, 1), (2, 1), (1, 2), (1, 20), (2, 21), (72, 1), (73, 2), (73, 20), (72, 21)]
+        {
             let (w, f) = (white.get(x, y), face.get(x, y));
             for sh in [0, 8, 16] {
                 assert!(
@@ -693,10 +608,7 @@ mod tests {
                 );
             }
         }
-        assert!(
-            white.get(2, 1) != face.get(2, 1),
-            "the corner's curve lets the page through"
-        );
+        assert!(white.get(2, 1) != face.get(2, 1), "the corner's curve lets the page through");
     }
 
     #[test]
@@ -704,16 +616,8 @@ mod tests {
         let base = button(NORMAL);
         let wide = button_at((120, 23), 1, "", NORMAL);
         for (x, y) in [(1, 1), (2, 1), (2, 3), (1, 21)] {
-            assert_eq!(
-                wide.get(x, y),
-                base.get(x, y),
-                "the left corner at ({x}, {y})"
-            );
-            assert_eq!(
-                wide.get(119 - x, y),
-                base.get(74 - x, y),
-                "the right corner"
-            );
+            assert_eq!(wide.get(x, y), base.get(x, y), "the left corner at ({x}, {y})");
+            assert_eq!(wide.get(119 - x, y), base.get(74 - x, y), "the right corner");
         }
         assert_pixels(
             &wide,
@@ -728,11 +632,7 @@ mod tests {
             ],
         );
         let tall = button_at((75, 40), 1, "", NORMAL);
-        assert_eq!(
-            tall.get(2, 1),
-            base.get(2, 1),
-            "the top corner keeps its pixels"
-        );
+        assert_eq!(tall.get(2, 1), base.get(2, 1), "the top corner keeps its pixels");
         assert_pixels(
             &tall,
             "a 75x40 button",
@@ -767,11 +667,7 @@ mod tests {
             (70, 19, true),
             (4, 10, false),
         ] {
-            let want = if dot {
-                base.get(x, y) ^ 0x00EF_EEEF
-            } else {
-                base.get(x, y)
-            };
+            let want = if dot { base.get(x, y) ^ 0x00EF_EEEF } else { base.get(x, y) };
             assert_eq!(c.get(x, y), want, "the focused button at ({x}, {y})");
         }
         assert!(
@@ -791,10 +687,7 @@ mod tests {
     fn a_glass_button_label_is_black_with_its_baseline_on_row_15() {
         crate::pins::fonts();
         let c = button_at((75, 23), 1, "Cancel", NORMAL);
-        let rows: Vec<i32> = inked(&c, Color::rgb(0, 0, 0))
-            .into_iter()
-            .map(|(_, y)| y)
-            .collect();
+        let rows: Vec<i32> = inked(&c, Color::rgb(0, 0, 0)).into_iter().map(|(_, y)| y).collect();
         assert_eq!(rows.iter().max(), Some(&15), "the label's last row is 15");
         let held = button_at((75, 23), 1, "Cancel", PRESSED);
         assert_eq!(
@@ -894,11 +787,7 @@ mod tests {
         let glyphs: Vec<i32> = ink.iter().map(|&(_, y)| y).collect();
         let base = glyphs.iter().filter(|&&y| y < g.y + 6).max();
         assert_eq!(left, Some(g.x + 9), "the label's ink starts 9 px in");
-        assert_eq!(
-            base,
-            Some(&(g.y + 4)),
-            "its baseline is 4 px under the line"
-        );
+        assert_eq!(base, Some(&(g.y + 4)), "its baseline is 4 px under the line");
     }
 
     #[test]
@@ -906,13 +795,7 @@ mod tests {
         let st = crate::glass::style(&crate::glass::Settings::default());
         let draw = |s| {
             let mut c = filled(60, 40, s, FACE);
-            st.draw(
-                &mut c,
-                Rect::new(5, 5, 50, 30),
-                Part::GroupBox,
-                State::Normal,
-                1,
-            );
+            st.draw(&mut c, Rect::new(5, 5, 50, 30), Part::GroupBox, State::Normal, 1);
             c
         };
         assert!(doubles(&draw(1), &draw(2)), "each pixel covers 2x2");
@@ -983,16 +866,7 @@ mod tests {
         let g = Rect::new(5, 10, 100, 60);
         let mut c = filled(120, 80, 1, FACE);
         let lr = Rect::new(g.x + 10, g.y - 5, 0, 13);
-        draw_group_box(
-            &mut c,
-            &text,
-            &theme.paint(),
-            g,
-            lr,
-            "",
-            true,
-            theme.fonts.size_px,
-        );
+        draw_group_box(&mut c, &text, &theme.paint(), g, lr, "", true, theme.fonts.size_px);
         assert_pixels(
             &c,
             "the unlabelled group box",
@@ -1120,11 +994,7 @@ mod tests {
             &strip_hot(1, Some(1)),
             "the hot closed tab",
             (54, 2),
-            &[
-                ((6, 0), 0x3B77AD),
-                ((49, 8), 0x3B77AD),
-                ((20, 10), 0xBCE2FD),
-            ],
+            &[((6, 0), 0x3B77AD), ((49, 8), 0x3B77AD), ((20, 10), 0xBCE2FD)],
         );
         assert!(
             strip_hot(1, Some(0)) == strip(1),

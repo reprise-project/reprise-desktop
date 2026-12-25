@@ -98,22 +98,14 @@ impl ReadIcons {
         files.sort_unstable();
         files.dedup();
         let art = decode_art(files, &sizes, scale, None);
-        ReadIcons {
-            own,
-            pictures,
-            art,
-            scale,
-        }
+        ReadIcons { own, pictures, art, scale }
     }
 
     /// The icons of the rows `keep` marks, for a view showing only those, without the decoded
     /// icon files [`ReadIcons::put`] already handed the cache.
     pub fn keeping(&self, keep: &[bool]) -> ReadIcons {
         fn kept<T: Clone>(v: &[T], keep: &[bool]) -> Vec<T> {
-            (v.iter().zip(keep))
-                .filter(|(_, k)| **k)
-                .map(|(x, _)| x.clone())
-                .collect()
+            (v.iter().zip(keep)).filter(|(_, k)| **k).map(|(x, _)| x.clone()).collect()
         }
         ReadIcons {
             own: kept(&self.own, keep),
@@ -146,11 +138,7 @@ pub struct ListIcons {
 impl ListIcons {
     /// `icons` came from a cache at `scale`.
     pub fn listed(&mut self, icons: ListingIcons, scale: i32) {
-        *self = ListIcons {
-            icons,
-            scale,
-            ..ListIcons::default()
-        };
+        *self = ListIcons { icons, scale, ..ListIcons::default() };
     }
 
     /// The theme name or icon file `worn` was fetched for.
@@ -184,11 +172,8 @@ impl ListIcons {
         let mut sizes: Vec<i32> = LISTING_PX.into_iter().chain(self.icons.sizes()).collect();
         sizes.sort_unstable();
         sizes.dedup();
-        self.decoding = Some((
-            scale,
-            theme.clone(),
-            spawn_decode(files, sizes, scale, Some(theme), wake),
-        ));
+        self.decoding =
+            Some((scale, theme.clone(), spawn_decode(files, sizes, scale, Some(theme), wake)));
     }
 
     /// Hands `cache` what [`ListIcons::decode_misses`] decoded; true when it arrived.
@@ -244,13 +229,7 @@ impl ListIcons {
         if files.is_empty() {
             return;
         }
-        self.files = Some(spawn_decode(
-            files,
-            self.icons.sizes().to_vec(),
-            scale,
-            None,
-            wake,
-        ));
+        self.files = Some(spawn_decode(files, self.icons.sizes().to_vec(), scale, None, wake));
     }
 
     /// Takes the icon files decoded for the last scale change; true when an entry changed. A file
@@ -260,20 +239,14 @@ impl ListIcons {
             return false;
         };
         self.files = None;
-        let art: Vec<_> = art
-            .into_iter()
-            .filter(|(_, a)| a.iter().any(|(_, c)| c.is_some()))
-            .collect();
+        let art: Vec<_> =
+            art.into_iter().filter(|(_, a)| a.iter().any(|(_, c)| c.is_some())).collect();
         put_art(cache, &art, self.scale, None);
         let sizes = self.icons.sizes();
         let swaps: Vec<_> = art
             .into_iter()
             .filter_map(|(f, a)| {
-                let at = |px| {
-                    a.iter()
-                        .find(|(p, _)| *p == px)
-                        .and_then(|(_, c)| c.clone())
-                };
+                let at = |px| a.iter().find(|(p, _)| *p == px).and_then(|(_, c)| c.clone());
                 self.icons.put(&f, sizes.map(at))
             })
             .collect();

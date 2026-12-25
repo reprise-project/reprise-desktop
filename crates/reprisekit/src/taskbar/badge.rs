@@ -36,11 +36,8 @@ impl BadgeArt {
             f64::from((w - shape::numerals_width(text)) / 2) * k,
             f64::from((h - NUMERAL_H) / 2) * k,
         );
-        let (fw, fh, fr) = (
-            f64::from(w - 2) * k,
-            f64::from(h - 2) * k,
-            (self.radius - 1.0).max(0.0) * k,
-        );
+        let (fw, fh, fr) =
+            (f64::from(w - 2) * k, f64::from(h - 2) * k, (self.radius - 1.0).max(0.0) * k);
         shape::draw(w, h, d, |x, y| {
             let outer = shape::rounded(x, y, f64::from(w) * k, f64::from(h) * k, self.radius * k);
             let (lx, ly) = (x - k, y - k);

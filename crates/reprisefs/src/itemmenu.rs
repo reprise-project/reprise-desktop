@@ -178,9 +178,8 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     let mut m = Vec::new();
     match f.kind {
         Kind::Script(open) => {
-            for (o, default) in crate::program::run_rows(Program::Script, open)
-                .into_iter()
-                .flatten()
+            for (o, default) in
+                crate::program::run_rows(Program::Script, open).into_iter().flatten()
             {
                 let (item, verb) = row(o.label(), Verb::Run(o));
                 m.push((item.bold(default), verb));
@@ -199,10 +198,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     if folder {
         if f.tabs {
             m.push(row(tr!("item-menu-open-in-new-tab"), Verb::OpenInNewTab));
-            m.push(row(
-                tr!("item-menu-open-in-new-window"),
-                Verb::OpenInNewWindow,
-            ));
+            m.push(row(tr!("item-menu-open-in-new-window"), Verb::OpenInNewWindow));
         }
         m.push(row(tr!("item-menu-explore"), Verb::Explore));
         if f.play {
@@ -223,11 +219,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         }
         if !f.in_set {
             m.push(sep());
-            m.push(live(
-                tr!("item-menu-sharing-and-security"),
-                false,
-                Verb::Sharing,
-            ));
+            m.push(live(tr!("item-menu-sharing-and-security"), false, Verb::Sharing));
         }
     } else {
         if f.kind == Kind::Launcher {
@@ -250,10 +242,9 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
             m.push(row(tr!("item-menu-edit-text"), Verb::EditText));
         }
         if f.rotate {
-            for (label, cw) in [
-                (tr!("item-menu-rotate-cw"), true),
-                (tr!("item-menu-rotate-ccw"), false),
-            ] {
+            for (label, cw) in
+                [(tr!("item-menu-rotate-cw"), true), (tr!("item-menu-rotate-ccw"), false)]
+            {
                 m.push(live(label, f.writable, Verb::Rotate(cw)));
             }
         }
@@ -269,50 +260,28 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         }
         match f.start_menu {
             Some(false) => m.push(row(tr!("item-menu-add-to-start"), Verb::StartMenu(true))),
-            Some(true) => m.push(row(
-                tr!("item-menu-remove-from-start"),
-                Verb::StartMenu(false),
-            )),
+            Some(true) => m.push(row(tr!("item-menu-remove-from-start"), Verb::StartMenu(false))),
             None => {}
         }
         if let Some(to) = &f.extract {
             let to = tr!("item-menu-extract-to", folder = escape_mnemonic(to));
             let on = !f.cannot_extract;
-            m.push(live(
-                tr!("item-menu-extract-all"),
-                on,
-                Verb::Extract(ExtractAt::All),
-            ));
-            m.push(live(
-                tr!("item-menu-extract-here"),
-                on,
-                Verb::Extract(ExtractAt::Here),
-            ));
+            m.push(live(tr!("item-menu-extract-all"), on, Verb::Extract(ExtractAt::All)));
+            m.push(live(tr!("item-menu-extract-here"), on, Verb::Extract(ExtractAt::Here)));
             m.push(live(to, on, Verb::Extract(ExtractAt::Folder)));
         }
         match f.zip_password {
-            Some(false) => m.push(row(
-                tr!("item-menu-add-password"),
-                Verb::ZipPassword(Rekey::Add),
-            )),
+            Some(false) => {
+                m.push(row(tr!("item-menu-add-password"), Verb::ZipPassword(Rekey::Add)))
+            }
             Some(true) => {
-                m.push(row(
-                    tr!("item-menu-remove-password"),
-                    Verb::ZipPassword(Rekey::Remove),
-                ));
-                m.push(row(
-                    tr!("item-menu-change-password"),
-                    Verb::ZipPassword(Rekey::Change),
-                ));
+                m.push(row(tr!("item-menu-remove-password"), Verb::ZipPassword(Rekey::Remove)));
+                m.push(row(tr!("item-menu-change-password"), Verb::ZipPassword(Rekey::Change)));
             }
             None => {}
         }
         if f.allow_launching && f.kind == Kind::File {
-            m.push(live(
-                tr!("item-menu-allow-launching"),
-                !f.in_set,
-                Verb::AllowLaunching,
-            ));
+            m.push(live(tr!("item-menu-allow-launching"), !f.in_set, Verb::AllowLaunching));
         }
     }
     m.push(sep());
@@ -320,11 +289,7 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
         let label = tr!("item-menu-compress-to", archive = escape_mnemonic(zip));
         m.push(live(label, !f.no_bsdtar, Verb::Compress));
     }
-    let (item, verb) = live(
-        tr!("item-menu-send-to"),
-        f.send_to && f.writable,
-        Verb::SendTo,
-    );
+    let (item, verb) = live(tr!("item-menu-send-to"), f.send_to && f.writable, Verb::SendTo);
     m.push((item.submenu(true), verb));
     if let Some(share) = f.eject {
         m.push(sep());
@@ -336,29 +301,13 @@ pub fn rows(f: &Facts) -> Vec<(MenuItem, Option<Verb>)> {
     if let Some(on) = f.paste {
         m.push(live(tr!("item-menu-paste"), on, Verb::Paste));
     }
-    m.push(live(
-        tr!("item-menu-copy-as-path"),
-        f.copy_as_path,
-        Verb::CopyAsPath,
-    ));
+    m.push(live(tr!("item-menu-copy-as-path"), f.copy_as_path, Verb::CopyAsPath));
     m.push(sep());
-    m.push(live(
-        tr!("item-menu-create-shortcut"),
-        f.writable,
-        Verb::CreateShortcut,
-    ));
+    m.push(live(tr!("item-menu-create-shortcut"), f.writable, Verb::CreateShortcut));
     m.push(live(tr!("item-menu-delete"), f.writable, Verb::Delete));
-    m.push(live(
-        tr!("item-menu-rename"),
-        f.writable || f.relabel,
-        Verb::Rename,
-    ));
+    m.push(live(tr!("item-menu-rename"), f.writable || f.relabel, Verb::Rename));
     m.push(sep());
-    m.push(live(
-        tr!("item-menu-properties"),
-        f.properties,
-        Verb::Properties,
-    ));
+    m.push(live(tr!("item-menu-properties"), f.properties, Verb::Properties));
     m
 }
 
@@ -404,14 +353,8 @@ mod tests {
 
     #[test]
     fn an_appimage_is_added_to_the_start_menu_or_removed_from_it() {
-        for (there, label) in [
-            (false, "Add to Start Menu"),
-            (true, "Remove from Start Menu"),
-        ] {
-            let f = Facts {
-                start_menu: Some(there),
-                ..Facts::new(Kind::File)
-            };
+        for (there, label) in [(false, "Add to Start Menu"), (true, "Remove from Start Menu")] {
+            let f = Facts { start_menu: Some(there), ..Facts::new(Kind::File) };
             assert_eq!(labels(&f)[..3], ["Open", "Open With", label]);
         }
     }
@@ -475,12 +418,7 @@ mod tests {
 
     #[test]
     fn a_picture_has_rotate_and_set_as_desktop_background_after_edit() {
-        let f = Facts {
-            edit: true,
-            rotate: true,
-            background: true,
-            ..Facts::new(Kind::File)
-        };
+        let f = Facts { edit: true, rotate: true, background: true, ..Facts::new(Kind::File) };
         assert_eq!(
             labels(&f)[..6],
             [
@@ -498,10 +436,7 @@ mod tests {
     fn only_a_launcher_has_the_greyed_run_as_and_no_open_with() {
         let launcher = rows(&Facts::new(Kind::Launcher));
         let run_as = launcher.iter().find(|(_, v)| *v == Some(Verb::RunAs));
-        assert!(matches!(
-            run_as,
-            Some((MenuItem::Entry { enabled: false, .. }, _))
-        ));
+        assert!(matches!(run_as, Some((MenuItem::Entry { enabled: false, .. }, _))));
         assert!(!launcher.iter().any(|(_, v)| *v == Some(Verb::OpenWith)));
         assert!(launcher.iter().any(|(_, v)| *v == Some(Verb::EditText)));
         let file = rows(&Facts::new(Kind::File));
@@ -538,50 +473,16 @@ mod tests {
 
     /// One per kind of file, each alone and in a set.
     fn every_item() -> Vec<Facts> {
-        let file = |kind| Facts {
-            compress: Some("a.zip".into()),
-            ..Facts::new(kind)
-        };
+        let file = |kind| Facts { compress: Some("a.zip".into()), ..Facts::new(kind) };
         let mut all = vec![
-            Facts {
-                print: true,
-                edit: true,
-                ..file(Kind::File)
-            },
-            Facts {
-                print: true,
-                edit: true,
-                rotate: true,
-                background: true,
-                ..file(Kind::File)
-            },
-            Facts {
-                play: true,
-                enqueue: true,
-                ..file(Kind::File)
-            },
-            Facts {
-                disk_image: true,
-                ..file(Kind::File)
-            },
-            Facts {
-                allow_launching: true,
-                ..file(Kind::File)
-            },
-            Facts {
-                paste: Some(true),
-                ..file(Kind::Launcher)
-            },
-            Facts {
-                play: true,
-                enqueue: true,
-                ..file(Kind::Script(ScriptOpen::Run))
-            },
-            Facts {
-                play: true,
-                enqueue: true,
-                ..file(Kind::Script(ScriptOpen::Terminal))
-            },
+            Facts { print: true, edit: true, ..file(Kind::File) },
+            Facts { print: true, edit: true, rotate: true, background: true, ..file(Kind::File) },
+            Facts { play: true, enqueue: true, ..file(Kind::File) },
+            Facts { disk_image: true, ..file(Kind::File) },
+            Facts { allow_launching: true, ..file(Kind::File) },
+            Facts { paste: Some(true), ..file(Kind::Launcher) },
+            Facts { play: true, enqueue: true, ..file(Kind::Script(ScriptOpen::Run)) },
+            Facts { play: true, enqueue: true, ..file(Kind::Script(ScriptOpen::Terminal)) },
         ];
         for password in [None, Some(false), Some(true)] {
             all.push(Facts {
@@ -602,12 +503,7 @@ mod tests {
                 ..file(Kind::Folder)
             });
         }
-        let sets: Vec<Facts> = (all.iter())
-            .map(|f| Facts {
-                in_set: true,
-                ..f.clone()
-            })
-            .collect();
+        let sets: Vec<Facts> = (all.iter()).map(|f| Facts { in_set: true, ..f.clone() }).collect();
         all.extend(sets);
         all
     }
@@ -629,10 +525,7 @@ mod tests {
 
     #[test]
     fn a_read_only_folder_greys_what_writes() {
-        let f = Facts {
-            writable: false,
-            ..Facts::new(Kind::File)
-        };
+        let f = Facts { writable: false, ..Facts::new(Kind::File) };
         for (item, verb) in rows(&f) {
             let greyed = matches!(item, MenuItem::Entry { enabled: false, .. });
             let writes = matches!(

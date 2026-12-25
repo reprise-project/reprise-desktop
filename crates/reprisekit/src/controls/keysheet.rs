@@ -102,14 +102,8 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
     let u: TextUnits = theme.text;
     let (pad, line, head, gap) = (u.len(PAD), u.len(LINE_H), u.len(HEAD_H), u.len(GROUP_GAP));
     let rows = k.groups.iter().flat_map(|g| &g.rows);
-    let keys_need = (rows.clone())
-        .map(|b| width_of(text, theme, &b.keys, true))
-        .max()
-        .unwrap_or(0);
-    let heads = k
-        .groups
-        .iter()
-        .map(|g| width_of(text, theme, &g.title, true));
+    let keys_need = (rows.clone()).map(|b| width_of(text, theme, &b.keys, true)).max().unwrap_or(0);
+    let heads = k.groups.iter().map(|g| width_of(text, theme, &g.title, true));
     let what_w = (rows.map(|b| width_of(text, theme, &b.what, false)))
         .chain(heads)
         .max()
@@ -119,9 +113,7 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
     let keys_least = keys_need.min(u.len(KEYS_MAX));
     let col_gap = u.len(COL_GAP);
     let title_h = u.len(TITLE_H);
-    let heights: Vec<i32> = (k.groups.iter())
-        .map(|g| head + g.rows.len() as i32 * line)
-        .collect();
+    let heights: Vec<i32> = (k.groups.iter()).map(|g| head + g.rows.len() as i32 * line).collect();
     let least_col = keys_least + key_gap + what_w;
     let max_cols = ((room.0 - 2 * pad + col_gap) / (least_col + col_gap)).max(1) as usize;
     let fit_h = room.1 * TALL / 100 - 2 * pad - title_h;
@@ -147,10 +139,7 @@ pub fn layout(k: &KeySheet, theme: &Theme, text: &TextRenderer, room: (i32, i32)
         let rows = (0..g.rows.len() as i32)
             .map(|i| {
                 let ry = y + head + i * line;
-                (
-                    Rect::new(x, ry, keys_w, line),
-                    Rect::new(x + keys_w + key_gap, ry, what_w, line),
-                )
+                (Rect::new(x, ry, keys_w, line), Rect::new(x + keys_w + key_gap, ry, what_w, line))
             })
             .collect();
         placed.push(rows);
@@ -176,15 +165,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, k: &KeySheet, lay: &Layout) -> C
     let (cs, s) = (paint.cs, paint.s);
     if let Some((style, spec)) = panel::glass(theme) {
         return panel::draw_inked(style, spec, lay.width, lay.height, s, |c| {
-            body(
-                c,
-                paint,
-                text,
-                theme.fonts.size_px,
-                k,
-                lay,
-                Some(panel::ink(paint)),
-            )
+            body(c, paint, text, theme.fonts.size_px, k, lay, Some(panel::ink(paint)))
         });
     }
     let mut c = Canvas::new((lay.width * s) as u32, (lay.height * s) as u32);
@@ -211,12 +192,9 @@ fn body(
         match ink {
             Some(ink) => {
                 let base = text.baseline(r, bold, px).unwrap_or(r.bottom());
-                text.pinned(t.lang)
-                    .draw_run(c, r.x, base, r, &t.text, bold, ink, px);
+                text.pinned(t.lang).draw_run(c, r.x, base, r, &t.text, bold, ink, px);
             }
-            None => text
-                .pinned(t.lang)
-                .draw(c, r, &t.text, bold, cs.button_text, Align::Left, px),
+            None => text.pinned(t.lang).draw(c, r, &t.text, bold, cs.button_text, Align::Left, px),
         }
         text.pinned(t.lang).measure(&t.text, bold, px)
     };
@@ -250,24 +228,12 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<(usize, usize)> {
 pub fn access(k: &KeySheet, lay: &Layout, at: Rect, tree: &mut Tree, parent: NodeId) -> NodeId {
     let shift = |r: Rect| Rect::new(at.x + r.x, at.y + r.y, r.width, r.height);
     let id = tree.push(parent, "keysheet", access::named(Role::Group, at, &title()));
-    for (gi, ((g, head), rows)) in k
-        .groups
-        .iter()
-        .zip(&lay.headings)
-        .zip(&lay.rows)
-        .enumerate()
-    {
-        let span = rows
-            .iter()
-            .fold(*head, |r, (keys, what)| r.union(keys).union(what));
+    for (gi, ((g, head), rows)) in k.groups.iter().zip(&lay.headings).zip(&lay.rows).enumerate() {
+        let span = rows.iter().fold(*head, |r, (keys, what)| r.union(keys).union(what));
         let gid = tree.push(id, gi, access::named(Role::Group, shift(span), &g.title));
         for (i, (b, (keys, what))) in g.rows.iter().zip(rows).enumerate() {
             let line = format!("{}: {}", b.keys, b.what);
-            tree.push(
-                gid,
-                i,
-                access::static_text(shift(keys.union(what)), &line, true),
-            );
+            tree.push(gid, i, access::static_text(shift(keys.union(what)), &line, true));
         }
     }
     id
@@ -301,10 +267,7 @@ mod tests {
                 group("Screenshots", 4),
                 Group {
                     title: "System".into(),
-                    rows: vec![Binding {
-                        keys: "Super+L".into(),
-                        what: "Lock the screen".into(),
-                    }],
+                    rows: vec![Binding { keys: "Super+L".into(), what: "Lock the screen".into() }],
                 },
             ],
         }
@@ -321,10 +284,7 @@ mod tests {
         assert_eq!(lay.columns, 1);
         let h = 18 * LINE_H + 5 * HEAD_H + 4 * GROUP_GAP;
         assert_eq!(lay.height, PAD + TITLE_H + h + PAD);
-        assert_eq!(
-            lay.headings[0],
-            Rect::new(PAD, PAD + TITLE_H, lay.headings[0].width, HEAD_H)
-        );
+        assert_eq!(lay.headings[0], Rect::new(PAD, PAD + TITLE_H, lay.headings[0].width, HEAD_H));
         let (keys, what) = lay.rows[0][1];
         assert_eq!(keys.y, PAD + TITLE_H + HEAD_H + LINE_H);
         assert_eq!(what.x, keys.right() + KEY_GAP);
@@ -367,20 +327,11 @@ mod tests {
         k.groups[1].rows[0].keys = chords.into();
         let (theme, text) = (Theme::default(), fonts());
         let need = width_of(&text, &theme, chords, true);
-        assert!(
-            need > KEYS_MAX,
-            "the chords are wider than the least column"
-        );
+        assert!(need > KEYS_MAX, "the chords are wider than the least column");
         let lay = layout(&k, &theme, &text, (1920, 1080));
-        assert_eq!(
-            lay.rows[1][0].0.width, need,
-            "a wide room holds every chord"
-        );
+        assert_eq!(lay.rows[1][0].0.width, need, "a wide room holds every chord");
         let narrow = layout(&k, &theme, &text, (300, 1080));
-        assert_eq!(
-            narrow.rows[1][0].0.width, KEYS_MAX,
-            "a narrow room cuts them"
-        );
+        assert_eq!(narrow.rows[1][0].0.width, KEYS_MAX, "a narrow room cuts them");
     }
 
     #[test]
@@ -392,18 +343,13 @@ mod tests {
         let room = (800, 500);
         let lay = layout(&k, &theme, &text, room);
         assert!(lay.columns >= 2, "the room is too short for one column");
-        assert!(
-            lay.height <= room.1 * TALL / 100,
-            "the sheet keeps to its height"
-        );
+        assert!(lay.height <= room.1 * TALL / 100, "the sheet keeps to its height");
         assert!(lay.width <= room.0, "the columns still fit the room");
     }
 
     #[test]
     fn a_group_never_breaks_across_columns() {
-        let k = KeySheet {
-            groups: vec![group("A", 10), group("B", 10)],
-        };
+        let k = KeySheet { groups: vec![group("A", 10), group("B", 10)] };
         let lay = layout(&k, &Theme::default(), &fonts(), (1920, 150));
         for (head, rows) in lay.headings.iter().zip(&lay.rows) {
             assert!(rows.iter().all(|(k, _)| k.x == head.x));
@@ -435,17 +381,9 @@ mod tests {
         let k = sample();
         let lay = layout(&k, &Theme::default(), &fonts(), (1920, 1080));
         let mut t = Tree::window("", (lay.width, lay.height));
-        access(
-            &k,
-            &lay,
-            Rect::new(0, 0, lay.width, lay.height),
-            &mut t,
-            crate::access::ROOT,
-        );
+        access(&k, &lay, Rect::new(0, 0, lay.width, lay.height), &mut t, crate::access::ROOT);
         assert!(t.find(Role::Group, "Desktops").is_some());
-        let lock = t
-            .nodes()
-            .find(|(_, n)| n.value() == Some("Super+L: Lock the screen"));
+        let lock = t.nodes().find(|(_, n)| n.value() == Some("Super+L: Lock the screen"));
         assert_eq!(lock.map(|(_, n)| n.role()), Some(Role::Label));
     }
 
@@ -484,10 +422,7 @@ mod tests {
                     let r = r.scaled(scale);
                     (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) == ink))
                 };
-                assert!(
-                    inked(keys) && inked(what) && inked(lay.title),
-                    "{i:?}@{scale}"
-                );
+                assert!(inked(keys) && inked(what) && inked(lay.title), "{i:?}@{scale}");
             }
         }
     }
@@ -500,10 +435,7 @@ mod tests {
             let at = |x: i32, y: i32| c.get((m.left + x) * scale, (m.top + y) * scale);
             assert_eq!(
                 (c.width as i32, c.height as i32),
-                (
-                    (lay.width + m.left + m.right) * scale,
-                    (lay.height + m.top + m.bottom) * scale
-                )
+                ((lay.width + m.left + m.right) * scale, (lay.height + m.top + m.bottom) * scale)
             );
             let head = lay.headings[1];
             let rule = at(head.right() - 2, head.y + head.height / 2);
@@ -524,10 +456,7 @@ mod tests {
                 got.push((format!("{i:?} {scale}"), fnv(&drawn(i, scale).0)));
             }
         }
-        let g = crate::glass::Settings {
-            mode: crate::glass::Mode::Dark,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
         let dark = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         for scale in [1, 2] {
             let c = drawn_in(dark.clone(), scale).0;

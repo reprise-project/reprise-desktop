@@ -70,10 +70,7 @@ impl Opened {
 
 impl<T: ForPrinter> Wins<T> {
     pub fn of(&self, printer: &str) -> Option<WinId> {
-        self.0
-            .iter()
-            .find(|(_, w)| w.printer() == printer)
-            .map(|(id, _)| *id)
+        self.0.iter().find(|(_, w)| w.printer() == printer).map(|(id, _)| *id)
     }
 
     /// Made by `make` with a fresh id when it has none.
@@ -87,10 +84,7 @@ impl<T: ForPrinter> Wins<T> {
     }
 
     pub fn by_printer_mut(&mut self, printer: &str) -> Option<&mut T> {
-        self.0
-            .iter_mut()
-            .find(|(_, w)| w.printer() == printer)
-            .map(|(_, w)| w)
+        self.0.iter_mut().find(|(_, w)| w.printer() == printer).map(|(_, w)| w)
     }
 
     pub fn rename(&mut self, old: &str, new: &str) {

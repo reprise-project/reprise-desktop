@@ -90,9 +90,8 @@ impl<'de> Visitor<'de> for HintVisitor {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Hint<'de>, A::Error> {
-        let sig: Signature = seq
-            .next_element()?
-            .ok_or_else(|| de::Error::invalid_length(0, &self))?;
+        let sig: Signature =
+            seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?;
         let missing = || de::Error::invalid_length(1, &HintVisitor);
         Ok(match sig {
             Signature::Str => Hint::Str(seq.next_element()?.ok_or_else(missing)?),
@@ -110,15 +109,7 @@ impl<'de> Visitor<'de> for HintVisitor {
                     i32,
                     &'de [u8],
                 ) = seq.next_element()?.ok_or_else(missing)?;
-                Hint::Image(ImageData {
-                    width,
-                    height,
-                    stride,
-                    alpha,
-                    bits,
-                    channels,
-                    data,
-                })
+                Hint::Image(ImageData { width, height, stride, alpha, bits, channels, data })
             }
             _ => {
                 seq.next_element::<IgnoredAny>()?;
@@ -250,9 +241,7 @@ pub fn hints(mut raw: HashMap<String, Hint<'_>>) -> Hints<'_> {
     let file = text(take(&["sound-file"]))
         .filter(|p| p.starts_with('/') && p.len() <= SOUND_FILE_BYTES)
         .map(|p| Sound::File(p.into()));
-    let name = text(take(&["sound-name"]))
-        .filter(|n| n.len() <= SOUND_NAME_BYTES)
-        .map(Sound::Name);
+    let name = text(take(&["sound-name"])).filter(|n| n.len() <= SOUND_NAME_BYTES).map(Sound::Name);
     let suppress_sound = flag(take(&["suppress-sound"]));
     let action_icons = flag(take(&["action-icons"]));
     let art = text(take(&[ART_HINT])).and_then(|id| TrayArt::from_item(&id));
@@ -303,10 +292,7 @@ pub struct Picture {
 
 impl From<Vec<IconSource>> for Picture {
     fn from(sources: Vec<IconSource>) -> Picture {
-        Picture {
-            sources,
-            whole: None,
-        }
+        Picture { sources, whole: None }
     }
 }
 
@@ -327,11 +313,7 @@ fn fitted(img: &ImageData) -> Picture {
     if !ok {
         return Picture::default();
     }
-    let (w, h, ch) = (
-        img.width as usize,
-        img.height as usize,
-        img.channels as usize,
-    );
+    let (w, h, ch) = (img.width as usize, img.height as usize, img.channels as usize);
     let stride = img.stride.max(0) as usize;
     if stride < w * ch || img.data.len() < stride * (h - 1) + w * ch {
         return Picture::default();
@@ -429,14 +411,7 @@ pub fn picture_file_sources(path: &Path) -> Picture {
         channels: 4,
         data: rgba.as_raw(),
     });
-    if icon.is_empty() {
-        picture
-    } else {
-        Picture {
-            sources: icon,
-            whole: picture.whole,
-        }
-    }
+    if icon.is_empty() { picture } else { Picture { sources: icon, whole: picture.whole } }
 }
 
 /// The Exif orientation a PNG's or JPEG's `bytes` state, upright for anything else.
@@ -476,10 +451,7 @@ pub fn program_key(hint: Option<&str>, app_name: &str) -> String {
 /// The first `max` chars of `markup` as text, its line breaks kept and every other control and
 /// format character dropped. The work stops there, however long `markup` is.
 pub fn plain_text(markup: &str, max: usize) -> String {
-    let mut out = Shown {
-        text: String::new(),
-        room: max,
-    };
+    let mut out = Shown { text: String::new(), room: max };
     markup_text(markup, &mut out);
     out.text
 }
@@ -583,11 +555,7 @@ mod tests {
             for &b in bytes {
                 c ^= u32::from(b);
                 for _ in 0..8 {
-                    c = if c & 1 != 0 {
-                        0xEDB8_8320 ^ (c >> 1)
-                    } else {
-                        c >> 1
-                    };
+                    c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
                 }
             }
             !c
@@ -606,10 +574,7 @@ mod tests {
     #[test]
     fn a_picture_file_past_the_side_cap_is_refused_from_its_header() {
         let got = decode_picture(png_header(4097, 4097));
-        assert!(
-            matches!(got, Err(image::ImageError::Limits(_))),
-            "refused for its size: {got:?}"
-        );
+        assert!(matches!(got, Err(image::ImageError::Limits(_))), "refused for its size: {got:?}");
     }
 
     fn plain(markup: &str) -> String {
@@ -646,10 +611,7 @@ mod tests {
             channels: 4,
             data: &[0; 4 * 1025],
         };
-        assert_eq!(
-            image_sources(&img(1024)).sources.len(),
-            crate::tray::NOTIFY_SIZES.len()
-        );
+        assert_eq!(image_sources(&img(1024)).sources.len(), crate::tray::NOTIFY_SIZES.len());
         assert!(image_sources(&img(1025)).sources.is_empty());
     }
 
@@ -657,31 +619,20 @@ mod tests {
     fn shown_text_drops_bidi_zero_width_and_control_characters() {
         let shown = actions(&["k".into(), "Op\u{202e}en\u{200b}\u{0}".into()]);
         assert_eq!(shown[0].1, "Open");
-        assert_eq!(
-            plain("a\u{202e}b&#x202E;c\nd\u{7}"),
-            "abc\nd",
-            "line breaks stay in a body"
-        );
+        assert_eq!(plain("a\u{202e}b&#x202E;c\nd\u{7}"), "abc\nd", "line breaks stay in a body");
     }
 
     #[test]
     fn actions_pair_up_and_drop_what_cannot_come_back() {
-        let raw: Vec<String> = [
-            "default", "", "open", "Open", "open", "Again", "", "Blank", "odd",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+        let raw: Vec<String> = ["default", "", "open", "Open", "open", "Again", "", "Blank", "odd"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         assert_eq!(
             actions(&raw),
-            vec![
-                ("default".to_string(), String::new()),
-                ("open".to_string(), "Open".to_string())
-            ]
+            vec![("default".to_string(), String::new()), ("open".to_string(), "Open".to_string())]
         );
-        let many: Vec<String> = (0..100)
-            .flat_map(|i| [format!("k{i}"), "L".into()])
-            .collect();
+        let many: Vec<String> = (0..100).flat_map(|i| [format!("k{i}"), "L".into()]).collect();
         assert_eq!(actions(&many).len(), MAX_ACTIONS);
         let long = vec!["k".repeat(300), "Label".into()];
         assert!(actions(&long).is_empty());
@@ -695,10 +646,8 @@ mod tests {
     #[test]
     fn a_notify_call_keeps_its_first_hints_and_action_strings() {
         let keys: Vec<String> = (0..MAX_HINTS + 40).map(|i| format!("x-{i}")).collect();
-        let map: HashMap<&str, Variant> = keys
-            .iter()
-            .map(|k| (k.as_str(), Variant::from(true)))
-            .collect();
+        let map: HashMap<&str, Variant> =
+            keys.iter().map(|k| (k.as_str(), Variant::from(true))).collect();
         let bytes = round_trip(map);
         let data = zbus::wire::serialized::Data::new(&bytes[..], Context::new(LE, 0));
         let (kept, _): (HintMap, _) = data.deserialize().unwrap();
@@ -713,24 +662,13 @@ mod tests {
 
     fn rgba(w: i32, h: i32) -> ImageData<'static> {
         let data: &'static [u8] = vec![255u8; (w * h * 4) as usize].leak();
-        ImageData {
-            width: w,
-            height: h,
-            stride: w * 4,
-            alpha: true,
-            bits: 8,
-            channels: 4,
-            data,
-        }
+        ImageData { width: w, height: h, stride: w * 4, alpha: true, bits: 8, channels: 4, data }
     }
 
     #[test]
     fn image_data_decodes_at_every_notification_size() {
         let srcs = image_sources(&rgba(40, 40)).sources;
-        assert_eq!(
-            srcs.iter().map(|s| s.width).collect::<Vec<_>>(),
-            [16, 32, 48, 96]
-        );
+        assert_eq!(srcs.iter().map(|s| s.width).collect::<Vec<_>>(), [16, 32, 48, 96]);
     }
 
     #[test]
@@ -738,11 +676,7 @@ mod tests {
         let s = &image_sources(&rgba(160, 90)).sources[3];
         assert_eq!((s.width, s.height), (96, 96), "square canvas");
         assert_eq!(s.pixels[0] >> 24, 0, "letterbox rows are clear");
-        assert_eq!(
-            s.pixels[48 * 96 + 48] >> 24,
-            0xFF,
-            "the picture fills the middle"
-        );
+        assert_eq!(s.pixels[48 * 96 + 48] >> 24, 0xFF, "the picture fills the middle");
     }
 
     #[test]
@@ -751,17 +685,9 @@ mod tests {
             let w = image_sources(img).whole.expect("a whole picture");
             (w.width, w.height)
         };
-        assert_eq!(
-            side(&rgba(1024, 330)),
-            (640, 206),
-            "a wide shot fills the width"
-        );
+        assert_eq!(side(&rgba(1024, 330)), (640, 206), "a wide shot fills the width");
         assert_eq!(side(&rgba(300, 1000)), (96, 320), "a tall one the height");
-        assert_eq!(
-            side(&rgba(200, 120)),
-            (200, 120),
-            "a small one stays its size"
-        );
+        assert_eq!(side(&rgba(200, 120)), (200, 120), "a small one stays its size");
         let canvas = Canvas::new(3360, 1080);
         let whole = canvas_sources(&canvas).whole.expect("a whole picture");
         assert_eq!((whole.width, whole.height), (640, 205));
@@ -774,10 +700,7 @@ mod tests {
         assert_eq!(small.sources.len(), crate::tray::NOTIFY_SIZES.len());
         assert!(small.whole.is_none(), "48x48 is an icon");
         assert!(image_sources(&rgba(64, 64)).whole.is_none(), "64x64 too");
-        assert!(
-            image_sources(&rgba(65, 20)).whole.is_some(),
-            "65 wide is a picture"
-        );
+        assert!(image_sources(&rgba(65, 20)).whole.is_some(), "65 wide is a picture");
     }
 
     #[test]
@@ -809,15 +732,9 @@ mod tests {
         assert_eq!((img.width, img.height, img.channels), (2, 1, 4));
         assert_eq!(img.data, &pixels[..]);
         let src = image_sources(&img).sources;
-        assert_eq!(
-            src.iter().map(|s| s.width).collect::<Vec<_>>(),
-            [16, 32, 48, 96]
-        );
+        assert_eq!(src.iter().map(|s| s.width).collect::<Vec<_>>(), [16, 32, 48, 96]);
         assert_eq!(src[0].pixels[4 * 16], 0xFFFF_0000);
-        assert_eq!(
-            src[0].pixels[4 * 16 + 15],
-            reprisekit::icon::premultiply(0x8000_00FF)
-        );
+        assert_eq!(src[0].pixels[4 * 16 + 15], reprisekit::icon::premultiply(0x8000_00FF));
     }
 
     #[test]
@@ -830,10 +747,7 @@ mod tests {
             pair("/etc/passwd"),
             pair("call-stop"),
         ];
-        assert_eq!(
-            icon_keys(&actions).collect::<Vec<_>>(),
-            ["media-playback-start", "call-stop"]
-        );
+        assert_eq!(icon_keys(&actions).collect::<Vec<_>>(), ["media-playback-start", "call-stop"]);
     }
 
     #[test]
@@ -882,11 +796,7 @@ mod tests {
         let name = "b".repeat(255);
         let mut map: HashMap<&str, Variant> = HashMap::new();
         map.insert("sound-name", Variant::from(name.as_str()));
-        assert_eq!(
-            read(map),
-            Some(Sound::Name(name)),
-            "a 255 byte sound name is kept"
-        );
+        assert_eq!(read(map), Some(Sound::Name(name)), "a 255 byte sound name is kept");
 
         let long_file = format!("/{}", "f".repeat(4096));
         let mut map: HashMap<&str, Variant> = HashMap::new();
@@ -903,11 +813,7 @@ mod tests {
     fn plain_text_stops_at_its_char_budget() {
         let shown = plain_text(&"\n".repeat(1 << 20), 256);
         assert_eq!(shown, "\n".repeat(256));
-        assert!(
-            shown.capacity() < 1024,
-            "under 1 KiB kept, not {}",
-            shown.capacity()
-        );
+        assert!(shown.capacity() < 1024, "under 1 KiB kept, not {}", shown.capacity());
         assert_eq!(plain_text("<b>abc</b>&amp;def", 4), "abc&");
         assert_eq!(plain_text("a<img alt=\"bcd\"/>e", 3), "abc");
     }
@@ -955,18 +861,9 @@ mod tests {
             channels: ch,
             data: &data,
         };
-        assert_eq!(
-            image_sources(&img(2, 1, 8, 4)).sources.len(),
-            crate::tray::NOTIFY_SIZES.len()
-        );
-        assert!(
-            image_sources(&img(2, 2, 8, 4)).sources.is_empty(),
-            "short by a row"
-        );
-        assert!(
-            image_sources(&img(2, 1, 4, 4)).sources.is_empty(),
-            "stride under a row"
-        );
+        assert_eq!(image_sources(&img(2, 1, 8, 4)).sources.len(), crate::tray::NOTIFY_SIZES.len());
+        assert!(image_sources(&img(2, 2, 8, 4)).sources.is_empty(), "short by a row");
+        assert!(image_sources(&img(2, 1, 4, 4)).sources.is_empty(), "stride under a row");
         assert!(image_sources(&img(0, 1, 8, 4)).sources.is_empty());
         assert!(image_sources(&img(1_000_000, 1, 8, 4)).sources.is_empty());
         assert_eq!(
@@ -991,8 +888,7 @@ mod tests {
         let mut bytes = Vec::new();
         let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 100);
         enc.set_exif_metadata(exif.to_vec()).unwrap();
-        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)
-            .unwrap();
+        enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8).unwrap();
         let dir = crate::harness::scratch();
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("notify-picture-turned.jpg");
@@ -1004,10 +900,7 @@ mod tests {
         for s in sources {
             let (w, h) = (s.width as usize, s.height as usize);
             let (top, bottom) = (s.pixels[h / 8 * w + w / 2], s.pixels[h * 7 / 8 * w + w / 2]);
-            assert!(
-                red(top) && blue(bottom),
-                "{w}x{h}: {top:08x} over {bottom:08x}"
-            );
+            assert!(red(top) && blue(bottom), "{w}x{h}: {top:08x} over {bottom:08x}");
         }
     }
 
@@ -1029,8 +922,7 @@ mod tests {
         let mut png = Vec::new();
         let mut enc = image::codecs::png::PngEncoder::new(&mut png);
         enc.set_icc_profile(vec![0; 384 << 20]).unwrap();
-        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8)
-            .unwrap();
+        enc.write_image(&[9, 9, 9, 255], 1, 1, image::ExtendedColorType::Rgba8).unwrap();
         let dir = crate::harness::scratch();
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("notify-bomb.png");
@@ -1058,17 +950,12 @@ mod tests {
         let large = sources.last().unwrap();
         assert_eq!((large.width, large.height), (96, 96));
         assert_ne!(large.pixels[48 * 96 + 48], 0, "the picture is drawn");
-        let whole = picture_file_sources(&path)
-            .whole
-            .expect("a raster has its whole");
+        let whole = picture_file_sources(&path).whole.expect("a raster has its whole");
         assert_eq!((whole.width, whole.height), (568, 320));
         let big = image::RgbaImage::new(1, 5000);
         let tall = dir.join("notify-picture-tall.png");
         big.save(&tall).unwrap();
-        assert!(
-            picture_file_sources(&tall).sources.is_empty(),
-            "a side past 4096 is refused"
-        );
+        assert!(picture_file_sources(&tall).sources.is_empty(), "a side past 4096 is refused");
     }
 
     #[test]
@@ -1085,29 +972,21 @@ mod tests {
         std::thread::spawn(move || {
             let _ = tx.send(picture_file_sources(&fifo).sources);
         });
-        let sources = rx
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("reading the FIFO blocked");
+        let sources =
+            rx.recv_timeout(std::time::Duration::from_secs(5)).expect("reading the FIFO blocked");
         assert!(sources.is_empty());
     }
 
     #[test]
     fn a_program_is_its_desktop_entry_hint_else_its_app_name() {
         let key = |hint, app| program_key(hint, app);
-        assert_eq!(
-            key(Some("org.mozilla.Thunderbird"), "Thunderbird"),
-            "org.mozilla.Thunderbird"
-        );
+        assert_eq!(key(Some("org.mozilla.Thunderbird"), "Thunderbird"), "org.mozilla.Thunderbird");
         assert_eq!(
             key(Some("org.telegram.desktop"), "Telegram"),
             "org.telegram.desktop",
             "an app id ending in .desktop stays whole"
         );
         assert_eq!(key(None, "notify-send"), "notify-send");
-        assert_eq!(
-            key(Some("../x"), "Mail"),
-            "Mail",
-            "an unusable hint falls back"
-        );
+        assert_eq!(key(Some("../x"), "Mail"), "Mail", "an unusable hint falls back");
     }
 }

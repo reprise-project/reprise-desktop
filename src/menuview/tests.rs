@@ -45,11 +45,7 @@ fn under_reduce_motion_the_start_panel_and_its_menus_open_whole() {
 #[test]
 fn an_open_start_menu_row_takes_an_icon_installed_while_it_is_open() {
     let config = crate::config::Config {
-        startmenu: vec![MenuEntry::item(
-            "Probe",
-            "reprise-probe",
-            MenuTarget::Programs,
-        )],
+        startmenu: vec![MenuEntry::item("Probe", "reprise-probe", MenuTarget::Programs)],
         ..Default::default()
     };
     let mut h = crate::harness::Harness::with_config(config);
@@ -62,16 +58,14 @@ fn an_open_start_menu_row_takes_an_icon_installed_while_it_is_open() {
          [scalable/apps]\nSize=48\nMinSize=8\nMaxSize=512\nType=Scalable\n",
     )
     .unwrap();
-    h.state
-        .icons
-        .set_theme(reprisekit::icontheme::IconTheme::load("hicolor", &[root]));
+    h.state.icons.set_theme(reprisekit::icontheme::IconTheme::load("hicolor", &[root]));
     h.output("TEST-1", 1024, 768);
     let bar = h.state.bars[0].tree;
     h.state.open_start_menu(bar);
     let icon = |h: &crate::harness::Harness| match &h.state.menus[0].items[0] {
-        MenuItem::Entry { icon, .. } => icon
-            .as_ref()
-            .map(|c| c.get(c.width as i32 / 2, c.height as i32 / 2)),
+        MenuItem::Entry { icon, .. } => {
+            icon.as_ref().map(|c| c.get(c.width as i32 / 2, c.height as i32 / 2))
+        }
         MenuItem::Separator | MenuItem::Heading(_) => None,
     };
     assert_eq!(icon(&h), None, "no file has the name yet");
@@ -83,11 +77,7 @@ fn an_open_start_menu_row_takes_an_icon_installed_while_it_is_open() {
     h.state.icons.reload();
     h.state.relook_menu_icons();
     h.dispatch();
-    assert_eq!(
-        icon(&h),
-        Some(0xFFFF_0000),
-        "the open row wears the new file once it lands"
-    );
+    assert_eq!(icon(&h), Some(0xFFFF_0000), "the open row wears the new file once it lands");
 }
 
 #[test]
@@ -111,10 +101,7 @@ fn a_row_waiting_on_an_icon_file_shows_its_cold_stand_in_once_that_lands() {
         MenuItem::Entry { icon, .. } => icon.clone().expect("the row's icon"),
         MenuItem::Separator | MenuItem::Heading(_) => unreachable!(),
     };
-    assert!(
-        icon(&h).pixels.iter().all(|&p| p == 0),
-        "nothing has landed"
-    );
+    assert!(icon(&h).pixels.iter().all(|&p| p == 0), "nothing has landed");
     h.dispatch();
     assert!(crate::icon::red(&icon(&h)), "the row shows the stand-in");
     let waits = &h.state.menus[0].icons.waits;
@@ -146,11 +133,7 @@ fn a_rows_own_icon_ends_its_wait_on_the_stand_in() {
     let mut w = waits();
     assert!(!land_icon(&mut items, &mut w, stand_in, 16, &shown).is_empty());
     assert_eq!(width(&items), Some(8));
-    assert_eq!(
-        w,
-        [(0, file.to_string(), 16)],
-        "the file is still waited on"
-    );
+    assert_eq!(w, [(0, file.to_string(), 16)], "the file is still waited on");
     assert!(!land_icon(&mut items, &mut w, file, 16, &own).is_empty());
     assert_eq!(width(&items), Some(16));
 }
@@ -158,11 +141,7 @@ fn a_rows_own_icon_ends_its_wait_on_the_stand_in() {
 #[test]
 fn an_icon_file_lands_on_its_waiting_rows_only() {
     let (file, other) = ("/srv/icons/app.png", "/srv/icons/other.png");
-    let mut items = vec![
-        MenuItem::entry("Aaa"),
-        MenuItem::entry("Bbb"),
-        MenuItem::entry("Ccc"),
-    ];
+    let mut items = vec![MenuItem::entry("Aaa"), MenuItem::entry("Bbb"), MenuItem::entry("Ccc")];
     let mut waits = vec![(0, file.to_string(), 16), (2, other.to_string(), 16)];
     let art = Some(Canvas::new(16, 16));
     assert!(
@@ -174,10 +153,7 @@ fn an_icon_file_lands_on_its_waiting_rows_only() {
         MenuItem::Entry { icon, .. } => icon.as_ref().map(|c| c.width),
         MenuItem::Separator | MenuItem::Heading(_) => None,
     };
-    assert_eq!(
-        items.iter().map(icon_width).collect::<Vec<_>>(),
-        [Some(16), None, None]
-    );
+    assert_eq!(items.iter().map(icon_width).collect::<Vec<_>>(), [Some(16), None, None]);
     assert_eq!(waits, [(2, other.to_string(), 16)]);
 }
 
@@ -194,9 +170,7 @@ fn two_outputs() -> (crate::harness::Harness, crate::harness::TestClient) {
 
 fn keyboard(h: &crate::harness::Harness) -> Option<WindowId> {
     let held = h.state.seat.get_keyboard().and_then(|k| k.current_focus());
-    (h.state.windows.iter())
-        .find(|w| held.as_ref() == Some(w.wl_surface()))
-        .map(|w| w.id)
+    (h.state.windows.iter()).find(|w| held.as_ref() == Some(w.wl_surface())).map(|w| w.id)
 }
 
 /// Bottom to top: the normal layer, then the on-top one.
@@ -204,10 +178,7 @@ fn stacking(h: &crate::harness::Harness) -> Vec<WindowId> {
     let layers = [h.state.layers.windows, h.state.layers.on_top];
     let trees = layers.map(|l| h.state.scene.children(l)).concat();
     let window = |t| h.state.windows.iter().find(|w| w.tree.node() == t);
-    trees
-        .iter()
-        .filter_map(|&t| window(t).map(|w| w.id))
-        .collect()
+    trees.iter().filter_map(|&t| window(t).map(|w| w.id)).collect()
 }
 
 fn minimized(h: &crate::harness::Harness, w: WindowId) -> bool {
@@ -232,28 +203,15 @@ fn show_desktop_and_back_gives_the_keyboard_back_to_the_window_that_had_it() {
     let before = stacking(&h);
     let all = [notepad, explorer, settings, terminal, clock].map(|t| t.id);
     h.state.toggle_show_desktop();
-    assert!(
-        all.iter().all(|&w| minimized(&h, w)),
-        "the first press minimizes every window"
-    );
+    assert!(all.iter().all(|&w| minimized(&h, w)), "the first press minimizes every window");
     h.state.toggle_show_desktop();
-    assert!(
-        all.iter().all(|&w| !minimized(&h, w)),
-        "the second press restores every window"
-    );
-    assert_eq!(
-        h.state.focused,
-        Some(save.id),
-        "Notepad's box has the focus again"
-    );
+    assert!(all.iter().all(|&w| !minimized(&h, w)), "the second press restores every window");
+    assert_eq!(h.state.focused, Some(save.id), "Notepad's box has the focus again");
     assert_eq!(keyboard(&h), Some(save.id), "and the seat's keyboard");
     assert_eq!(stacking(&h), before, "stacked as before");
     let clock_tree = h.state.win(clock.id).expect("window").tree.node();
     assert!(
-        h.state
-            .scene
-            .children(h.state.layers.on_top)
-            .contains(&clock_tree),
+        h.state.scene.children(h.state.layers.on_top).contains(&clock_tree),
         "the clock is still on top"
     );
 }
@@ -278,11 +236,7 @@ fn show_desktop_a_press_on_the_desktop_and_back_restores_the_stack_and_the_activ
     assert!(h.state.desktop_holds(), "the press lands on the desktop");
     h.state.toggle_show_desktop();
     assert_eq!(stacking(&h), before, "stacked as before");
-    assert_eq!(
-        h.state.focused,
-        Some(left),
-        "the left Explorer is active again"
-    );
+    assert_eq!(h.state.focused, Some(left), "the left Explorer is active again");
     assert_eq!(keyboard(&h), Some(left), "and has the seat's keyboard");
 }
 
@@ -303,10 +257,7 @@ fn show_desktop_back_leaves_the_desktop_the_keyboard_when_no_window_on_its_scree
     h.roundtrip(&mut c);
     assert!(h.state.desktop_holds(), "the press lands on the desktop");
     h.state.toggle_show_desktop();
-    assert!(
-        !h.state.win(there).expect("the window").minimized,
-        "the window on TEST-2 comes back"
-    );
+    assert!(!h.state.win(there).expect("the window").minimized, "the window on TEST-2 comes back");
     assert!(h.state.desktop_holds(), "the desktop keeps the keyboard");
     assert_eq!(keyboard(&h), None, "no window has the seat's keyboard");
 }
@@ -327,15 +278,9 @@ fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focu
     let before = stacking(&h);
     h.state.run_action(&Action::MinimizeAll, 0);
     let all = [notepad, explorer, settings, terminal];
-    assert!(
-        all.iter().all(|&w| minimized(&h, w)),
-        "every window on both screens goes down"
-    );
+    assert!(all.iter().all(|&w| minimized(&h, w)), "every window on both screens goes down");
     h.state.run_action(&Action::MinimizeAll, 0);
-    assert!(
-        all.iter().all(|&w| minimized(&h, w)),
-        "a second press leaves them down"
-    );
+    assert!(all.iter().all(|&w| minimized(&h, w)), "a second press leaves them down");
     h.state.set_minimized(explorer, false);
     h.state.set_minimized(explorer, true);
     let calc = h.map_toplevel(&mut c, "calc", 300, 200).id;
@@ -354,11 +299,7 @@ fn minimize_all_then_restore_brings_back_only_what_it_minimized_stacked_and_focu
     let mut was = before;
     was.retain(|w| [notepad, settings, terminal].contains(w));
     assert_eq!(order(&h), was, "stacked as before");
-    assert_eq!(
-        h.state.focused,
-        Some(terminal),
-        "Terminal has the keyboard again"
-    );
+    assert_eq!(h.state.focused, Some(terminal), "Terminal has the keyboard again");
     h.state.run_action(&Action::RestoreMinimized, 0);
     assert!(
         minimized(&h, explorer) && minimized(&h, clock),
@@ -392,10 +333,7 @@ fn a_window_restored_on_its_own_between_the_presses_makes_the_second_restore_eve
     h.state.set_minimized(notepad, false);
     h.state.set_minimized(notepad, true);
     h.state.toggle_show_desktop();
-    assert!(
-        !minimized(&h, notepad) && !minimized(&h, explorer),
-        "both come back"
-    );
+    assert!(!minimized(&h, notepad) && !minimized(&h, explorer), "both come back");
 }
 
 #[test]
@@ -408,10 +346,7 @@ fn a_window_restored_on_its_own_between_the_presses_stays_out_of_the_second() {
     h.state.set_minimized(notepad, false);
     h.state.set_minimized(notepad, true);
     h.state.toggle_show_desktop();
-    assert!(
-        !minimized(&h, terminal),
-        "the first press minimized Terminal"
-    );
+    assert!(!minimized(&h, terminal), "the first press minimized Terminal");
     assert!(minimized(&h, notepad), "Notepad came back by other means");
     assert!(minimized(&h, explorer), "Explorer was minimized before");
 }
@@ -461,10 +396,7 @@ fn a_window_moved_to_another_desktop_and_back_leaves_the_record() {
     h.state.move_to_desktop(&[notepad], 0);
     h.state.toggle_show_desktop();
     assert!(!minimized(&h, explorer), "the press minimized Explorer");
-    assert!(
-        minimized(&h, notepad),
-        "Notepad left the record when it moved"
-    );
+    assert!(minimized(&h, notepad), "Notepad left the record when it moved");
 }
 
 #[test]
@@ -481,10 +413,7 @@ fn a_removed_desktops_record_joins_the_last_ones() {
     h.state.toggle_show_desktop();
     h.state.set_desktop_count(1);
     h.state.toggle_show_desktop();
-    assert!(
-        !minimized(&h, clock) && !minimized(&h, notepad),
-        "both desktops' presses come back"
-    );
+    assert!(!minimized(&h, clock) && !minimized(&h, notepad), "both desktops' presses come back");
     assert!(
         minimized(&h, terminal) && minimized(&h, explorer),
         "the windows minimized by hand stay"
@@ -507,11 +436,7 @@ fn show_desktop_and_back_without_the_focused_window_focuses_the_last_one_on_the_
     h.roundtrip(&mut c);
     h.pointer_to(300.0, 300.0);
     h.state.toggle_show_desktop();
-    assert_eq!(
-        h.state.focused,
-        Some(explorer.id),
-        "Explorer, on the pointer's output"
-    );
+    assert_eq!(h.state.focused, Some(explorer.id), "Explorer, on the pointer's output");
 }
 
 #[test]
@@ -524,12 +449,10 @@ fn restart_into_opens_no_submenu_once_there_is_nowhere_to_restart_into() {
         true,
         false,
     );
-    let at = (rows.iter())
-        .position(|r| *r == Some(crate::startmenu::StartRow::RestartInto))
-        .unwrap();
+    let at =
+        (rows.iter()).position(|r| *r == Some(crate::startmenu::StartRow::RestartInto)).unwrap();
     let kind = MenuKind::StartPanel { rows };
-    h.state
-        .push_context_menu((10, 10), items, kind, MenuFrom::Elsewhere);
+    h.state.push_context_menu((10, 10), items, kind, MenuFrom::Elsewhere);
     h.state.open_submenu(0, at);
     assert_eq!(h.state.menus.len(), 1, "logind offers nothing now");
     h.state.boot_targets = vec![crate::restartinto::BootTarget {
@@ -551,13 +474,7 @@ fn an_overflow_rows_pick_names_its_bar_and_button() {
         bar,
         keys: vec![TaskKey::Pin(2), TaskKey::Window(w), TaskKey::Dialog(9)],
     };
-    assert_eq!(
-        kind.pick(1),
-        MenuPick::TaskOverflow {
-            bar,
-            key: TaskKey::Window(w)
-        }
-    );
+    assert_eq!(kind.pick(1), MenuPick::TaskOverflow { bar, key: TaskKey::Window(w) });
     assert_eq!(kind.pick(3), MenuPick::Nothing);
 }
 
@@ -569,19 +486,12 @@ fn an_overflow_row_finds_its_button_after_the_row_changes() {
     let [a, b, c] = [WindowId::next(), WindowId::next(), WindowId::next()];
     let row = |ws: &[WindowId]| -> Vec<Slot<WindowId>> {
         (ws.iter())
-            .map(|&w| Slot {
-                windows: vec![w],
-                pin: None,
-                run: None,
-                dialog: None,
-            })
+            .map(|&w| Slot { windows: vec![w], pin: None, run: None, dialog: None })
             .collect()
     };
     let opened = row(&[a, b, c]);
-    let kind = MenuKind::TaskOverflow {
-        bar,
-        keys: (1..3).filter_map(|i| task_key(&opened, i)).collect(),
-    };
+    let kind =
+        MenuKind::TaskOverflow { bar, keys: (1..3).filter_map(|i| task_key(&opened, i)).collect() };
     let MenuPick::TaskOverflow { key, .. } = kind.pick(1) else {
         panic!("row 1 is c's button");
     };
@@ -594,10 +504,7 @@ fn an_overflow_row_finds_its_button_after_the_row_changes() {
 fn a_quick_overflow_row_launches_its_own_file() {
     let mut scene = crate::compositor::DeskScene::new();
     let bar = scene.tree_create(scene.root());
-    let kind = MenuKind::QuickOverflow {
-        bar,
-        files: vec!["c.desktop".into(), "d.desktop".into()],
-    };
+    let kind = MenuKind::QuickOverflow { bar, files: vec!["c.desktop".into(), "d.desktop".into()] };
     assert_eq!(kind.pick(1), MenuPick::QuickOverflow("d.desktop".into()));
     assert_eq!(kind.pick(2), MenuPick::Nothing);
 }
@@ -660,10 +567,8 @@ fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() 
     let theme = h.state.icons.theme();
     let art = (crate::icon::STAND_IN.to_string(), px, Some(program.clone()));
     h.state.icons.put_icons(&theme, vec![art]);
-    h.state.quicklaunch = vec![
-        quick_item("a.desktop", ""),
-        quick_item("b.desktop", "Icon=no-such-icon\n"),
-    ];
+    h.state.quicklaunch =
+        vec![quick_item("a.desktop", ""), quick_item("b.desktop", "Icon=no-such-icon\n")];
     open_quick_overflow(&mut h);
     let rows = &h.state.menus.first().expect("the » menu is open").items;
     assert_eq!(rows.len(), 2, "both launchers are hidden");
@@ -671,11 +576,7 @@ fn a_quick_overflow_row_with_no_icon_or_an_unknown_one_shows_the_program_icon() 
         let MenuItem::Entry { icon, label, .. } = row else {
             panic!("an entry row");
         };
-        assert_eq!(
-            icon.as_ref(),
-            Some(&program),
-            "{label} shows the program icon"
-        );
+        assert_eq!(icon.as_ref(), Some(&program), "{label} shows the program icon");
     }
 }
 
@@ -693,11 +594,7 @@ fn a_quick_overflow_row_whose_icon_file_fails_to_decode_shows_the_program_icon()
     h.state.quicklaunch = vec![quick_item("a.desktop", &icon)];
     open_quick_overflow(&mut h);
     land_menu_icons(&mut h);
-    assert_eq!(
-        row_icon_middle(&h, 0),
-        Some(RED),
-        "the row shows the program icon"
-    );
+    assert_eq!(row_icon_middle(&h, 0), Some(RED), "the row shows the program icon");
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -715,21 +612,11 @@ fn a_quick_overflow_row_whose_icon_a_new_theme_lacks_shows_the_program_icon() {
     h.state.quicklaunch = vec![quick_item("a.desktop", "Icon=reprise-probe\n")];
     open_quick_overflow(&mut h);
     land_menu_icons(&mut h);
-    assert_eq!(
-        row_icon_middle(&h, 0),
-        Some(GREEN),
-        "the row shows its own icon"
-    );
-    h.state
-        .icons
-        .set_theme(IconTheme::load("test", std::slice::from_ref(&second)));
+    assert_eq!(row_icon_middle(&h, 0), Some(GREEN), "the row shows its own icon");
+    h.state.icons.set_theme(IconTheme::load("test", std::slice::from_ref(&second)));
     h.state.relook_menu_icons();
     land_menu_icons(&mut h);
-    assert_eq!(
-        row_icon_middle(&h, 0),
-        Some(RED),
-        "the row shows the program icon"
-    );
+    assert_eq!(row_icon_middle(&h, 0), Some(RED), "the row shows the program icon");
     for root in [first, second] {
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -743,8 +630,7 @@ fn a_menu_row_asks_for_its_pending_icon_once() {
     h.state.icons = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     let waits = h.state.icons.waits();
     let names = crate::quicklaunch::icon_names(Some("reprise-probe"));
-    h.state
-        .menu_icon_first(0, names, 16, &mut RowIcons::default());
+    h.state.menu_icon_first(0, names, 16, &mut RowIcons::default());
     assert_eq!(h.state.icons.waits(), waits + 1);
     std::fs::remove_dir_all(&root).unwrap();
 }
@@ -768,11 +654,7 @@ fn a_task_overflow_row_whose_window_icon_fails_shows_its_app_icon() {
     let tree = bar.tree;
     h.state.open_task_overflow(tree);
     land_menu_icons(&mut h);
-    assert_eq!(
-        row_icon_middle(&h, 0),
-        Some(GREEN),
-        "the row shows the app's icon"
-    );
+    assert_eq!(row_icon_middle(&h, 0), Some(GREEN), "the row shows the app's icon");
     std::fs::remove_dir_all(&root).unwrap();
 }
 
@@ -780,15 +662,8 @@ fn a_task_overflow_row_whose_window_icon_fails_shows_its_app_icon() {
 fn a_window_list_hangs_off_its_button_or_the_more_cell() {
     use reprisekit::taskbar::{Bands, BarSpan, ClockText, Edge, TaskbarCounts, TaskbarLayout};
     let glass = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 400,
-        thickness: 60,
-    };
-    let counts = TaskbarCounts {
-        tasks: 8,
-        ..TaskbarCounts::default()
-    };
+    let span = BarSpan { edge: Edge::Left, length: 400, thickness: 60 };
+    let counts = TaskbarCounts { tasks: 8, ..TaskbarCounts::default() };
     let shape = glass.taskbar_shape();
     let l = TaskbarLayout::compute_on(
         &glass.metrics,
@@ -801,33 +676,17 @@ fn a_window_list_hangs_off_its_button_or_the_more_cell() {
     );
     let more = l.more.expect("eight 40 px buttons overrun 400 px");
     assert_eq!(l.tasks.len(), 6);
-    assert_eq!(
-        list_anchor(&l, 1),
-        l.tasks[1],
-        "a button on the column: itself"
-    );
-    assert_eq!(
-        list_anchor(&l, 7),
-        more,
-        "past the column's end: the » cell"
-    );
+    assert_eq!(list_anchor(&l, 1), l.tasks[1], "a button on the column: itself");
+    assert_eq!(list_anchor(&l, 7), more, "past the column's end: the » cell");
     let p = crate::barplace::place(Rect::new(0, 0, 1920, 1080), Edge::Left, 60);
-    assert_eq!(
-        p.anchor_point(list_anchor(&l, 7)),
-        (60, 314),
-        "right of the bar, level with »"
-    );
+    assert_eq!(p.anchor_point(list_anchor(&l, 7)), (60, 314), "right of the bar, level with »");
 }
 
 #[test]
 fn escape_in_a_start_panel_popup_closes_the_popup_only() {
     use crate::keyroute::{KeyPress, KeyRoute, Modes, route};
     use reprisekit::controls::menu::{KeyAct, MenuKey, key_act};
-    let modes = Modes {
-        start_panel_open: true,
-        menus_open: true,
-        ..Modes::default()
-    };
+    let modes = Modes { start_panel_open: true, menus_open: true, ..Modes::default() };
     let escape = KeyPress {
         syms: vec![keys::KEY_Escape],
         lower: vec![keys::KEY_Escape],
@@ -836,28 +695,17 @@ fn escape_in_a_start_panel_popup_closes_the_popup_only() {
         place: None,
         latin: None,
     };
-    assert_eq!(
-        route(&modes, &escape, &[], &[]).route,
-        KeyRoute::Menu(keys::KEY_Escape)
-    );
+    assert_eq!(route(&modes, &escape, &[], &[]).route, KeyRoute::Menu(keys::KEY_Escape));
     let (items, rows) = crate::startmenu::shutdown_menu(
         false,
         reprisekit::powerpanel::Leave::SwitchUser { live: false },
         false,
         false,
     );
-    assert_eq!(
-        key_act(&items, Some(0), MenuKey::Escape, KeyStops::Enabled),
-        KeyAct::CloseTopmost
-    );
+    assert_eq!(key_act(&items, Some(0), MenuKey::Escape, KeyStops::Enabled), KeyAct::CloseTopmost);
     let kind = MenuKind::StartPanel { rows };
-    assert!(
-        !pick_closes_start_panel(&kind.pick(0)),
-        "Log off is the panel's"
-    );
-    assert!(pick_closes_start_panel(&MenuPick::Taskbar(
-        TaskbarCommand::Cascade
-    )));
+    assert!(!pick_closes_start_panel(&kind.pick(0)), "Log off is the panel's");
+    assert!(pick_closes_start_panel(&MenuPick::Taskbar(TaskbarCommand::Cascade)));
 }
 
 #[test]
@@ -867,19 +715,9 @@ fn the_start_menu_docks_on_the_screen_side_of_the_bar() {
     let at = |dock: StartMenuDock, edge: Edge, height: i32| {
         let p = crate::barplace::place(screen, edge, 30);
         let start = Rect::new(2, p.shown.y + 4, 54, 22);
-        start_menu_at(
-            dock,
-            &p,
-            start,
-            (300, height),
-            crate::barplace::usable(screen, &p),
-        )
-        .1
+        start_menu_at(dock, &p, start, (300, height), crate::barplace::usable(screen, &p)).1
     };
-    assert_eq!(
-        at(StartMenuDock::Into(4), Edge::Bottom, 400),
-        1050 + 4 - 400
-    );
+    assert_eq!(at(StartMenuDock::Into(4), Edge::Bottom, 400), 1050 + 4 - 400);
     assert_eq!(at(StartMenuDock::OnTop, Edge::Bottom, 400), 1050 - 400);
     assert_eq!(at(StartMenuDock::Into(4), Edge::Bottom, 2000), 0);
     assert_eq!(at(StartMenuDock::Into(4), Edge::Top, 400), 30 - 4);
@@ -897,14 +735,7 @@ fn a_hidden_bars_start_menu_stands_on_its_reveal_line() {
     let at = |dock: StartMenuDock, edge: Edge, height: i32| {
         let p = crate::barplace::place_hiding(screen, edge, 30, Some(1.0));
         let start = Rect::new(2, p.shown.y + 4, 54, 22);
-        start_menu_at(
-            dock,
-            &p,
-            start,
-            (300, height),
-            crate::barplace::usable(screen, &p),
-        )
-        .1
+        start_menu_at(dock, &p, start, (300, height), crate::barplace::usable(screen, &p)).1
     };
     for dock in [StartMenuDock::Into(4), StartMenuDock::OnTop] {
         assert_eq!(
@@ -917,24 +748,12 @@ fn a_hidden_bars_start_menu_stands_on_its_reveal_line() {
             2,
             "{dock:?}: under a top bar the menu's top is the line's foot"
         );
-        assert_eq!(
-            at(dock, Edge::Bottom, 2000),
-            0,
-            "{dock:?}: a tall menu stops at the top"
-        );
-        assert_eq!(
-            at(dock, Edge::Top, 2000),
-            0,
-            "{dock:?}: and starts at the top"
-        );
+        assert_eq!(at(dock, Edge::Bottom, 2000), 0, "{dock:?}: a tall menu stops at the top");
+        assert_eq!(at(dock, Edge::Top, 2000), 0, "{dock:?}: and starts at the top");
     }
     for edge in [Edge::Bottom, Edge::Right] {
         let p = crate::barplace::place_hiding(screen, edge, 30, Some(1.0));
-        assert_eq!(
-            start_menu_shadow_floor(StartMenuDock::Into(4), &p),
-            Some(0),
-            "{edge:?}"
-        );
+        assert_eq!(start_menu_shadow_floor(StartMenuDock::Into(4), &p), Some(0), "{edge:?}");
     }
     let shown = crate::barplace::place_hiding(screen, Edge::Bottom, 30, Some(0.0));
     assert_eq!(
@@ -943,14 +762,8 @@ fn a_hidden_bars_start_menu_stands_on_its_reveal_line() {
         "its shadow falls on the bar it reaches into"
     );
     let hidden = crate::barplace::place_hiding(screen, Edge::Bottom, 30, Some(1.0));
-    assert_eq!(
-        start_submenu_shadow_floor(StartMenuDock::Into(4), &hidden, 700),
-        Some(1078 - 700)
-    );
-    assert_eq!(
-        start_submenu_shadow_floor(StartMenuDock::Into(4), &shown, 700),
-        None
-    );
+    assert_eq!(start_submenu_shadow_floor(StartMenuDock::Into(4), &hidden, 700), Some(1078 - 700));
+    assert_eq!(start_submenu_shadow_floor(StartMenuDock::Into(4), &shown, 700), None);
     let area = crate::barplace::usable(screen, &shown);
     assert_eq!(
         start_menu_at(
@@ -977,11 +790,7 @@ fn the_tray_cells_menus_pick_their_rows() {
 #[test]
 fn documents_folders_have_their_infotips() {
     let docs = MenuKind::Documents {
-        paths: vec![
-            Some("/home/u/Documents".into()),
-            None,
-            Some("/tmp/a.txt".into()),
-        ],
+        paths: vec![Some("/home/u/Documents".into()), None, Some("/tmp/a.txt".into())],
         tips: vec![crate::desktop::document_tip("folder-documents"), None, None],
         dirs: true,
         icon_px: 16,
@@ -1003,13 +812,7 @@ fn beside_a_side_bar_the_start_menu_hangs_level_with_start() {
     let screen = Rect::new(0, 0, 1920, 1080);
     let at = |dock, edge, start: Rect, height| {
         let p = crate::barplace::place(screen, edge, 60);
-        start_menu_at(
-            dock,
-            &p,
-            start,
-            (300, height),
-            crate::barplace::usable(screen, &p),
-        )
+        start_menu_at(dock, &p, start, (300, height), crate::barplace::usable(screen, &p))
     };
     let start = Rect::new(2, 2, 54, 22);
     assert_eq!(
@@ -1019,14 +822,8 @@ fn beside_a_side_bar_the_start_menu_hangs_level_with_start() {
     );
     assert_eq!(at(StartMenuDock::OnTop, Edge::Left, start, 400), (60, 2));
     let start = Rect::new(1864, 2, 54, 22);
-    assert_eq!(
-        at(StartMenuDock::Into(4), Edge::Right, start, 400),
-        (1860 + 4 - 300, 2)
-    );
-    assert_eq!(
-        at(StartMenuDock::OnTop, Edge::Right, start, 400),
-        (1860 - 300, 2)
-    );
+    assert_eq!(at(StartMenuDock::Into(4), Edge::Right, start, 400), (1860 + 4 - 300, 2));
+    assert_eq!(at(StartMenuDock::OnTop, Edge::Right, start, 400), (1860 - 300, 2));
     let low = Rect::new(2, 1000, 54, 22);
     assert_eq!(at(StartMenuDock::OnTop, Edge::Left, low, 400).1, 1080 - 400);
     assert_eq!(at(StartMenuDock::OnTop, Edge::Left, start, 2000).1, 0);
@@ -1034,14 +831,7 @@ fn beside_a_side_bar_the_start_menu_hangs_level_with_start() {
     let side = |dock, edge| {
         let p = crate::barplace::place(narrow, edge, 60);
         let start = Rect::new(p.shown.x + 2, 2, 54, 22);
-        start_menu_at(
-            dock,
-            &p,
-            start,
-            (300, 400),
-            crate::barplace::usable(narrow, &p),
-        )
-        .0
+        start_menu_at(dock, &p, start, (300, 400), crate::barplace::usable(narrow, &p)).0
     };
     for dock in [StartMenuDock::Into(4), StartMenuDock::OnTop] {
         assert_eq!(
@@ -1057,10 +847,7 @@ fn beside_a_side_bar_the_start_menu_hangs_level_with_start() {
     }
     let p = crate::barplace::place_hiding(screen, Edge::Left, 60, Some(1.0));
     let area = crate::barplace::usable(screen, &p);
-    assert_eq!(
-        start_menu_at(StartMenuDock::Into(4), &p, start, (300, 400), area).0,
-        2
-    );
+    assert_eq!(start_menu_at(StartMenuDock::Into(4), &p, start, (300, 400), area).0, 2);
 }
 
 #[test]
@@ -1077,20 +864,16 @@ fn a_menu_at_an_outputs_edge_asks_and_draws_only_on_its_own_output() {
         let size = scene.buffer_size(m.shadow).expect("the shadow is drawn");
         let full = smithay::utils::Rectangle::new(pos, size);
         let shown = scene.extents(m.shadow).expect("the shadow shows");
-        let on_right = (scene
-            .leaves_in(reprisescene::output_rect(&right).unwrap())
-            .iter())
-        .filter(|&&n| scene.find_data(n).map(|(t, _)| t) == Some(m.tree.into()))
-        .count();
+        let on_right = (scene.leaves_in(reprisescene::output_rect(&right).unwrap()).iter())
+            .filter(|&&n| scene.find_data(n).map(|(t, _)| t) == Some(m.tree.into()))
+            .count();
         (full, shown, on_right, scene.outputs_of(m.tree))
     };
     let hover_asks = |h: &mut crate::harness::Harness| {
         crate::backend::take_asks();
         h.state.menu_hover(0, Some(0));
-        let mut asked: Vec<String> = crate::backend::take_asks()
-            .into_iter()
-            .map(|(o, _)| o)
-            .collect();
+        let mut asked: Vec<String> =
+            crate::backend::take_asks().into_iter().map(|(o, _)| o).collect();
         asked.dedup();
         h.state.close_menu();
         asked
@@ -1125,17 +908,10 @@ fn an_open_menus_shadow_follows_its_output_when_the_output_grows() {
     h.run_for(400);
     let shadow = h.state.menus[0].shadow;
     let (pos, _) = h.state.scene.coords(shadow).expect("placed");
-    let size = h
-        .state
-        .scene
-        .buffer_size(shadow)
-        .expect("the shadow is drawn");
+    let size = h.state.scene.buffer_size(shadow).expect("the shadow is drawn");
     let full = smithay::utils::Rectangle::new(pos, size);
     assert_ne!(h.state.scene.extents(shadow), Some(full), "cut at x = 1024");
-    let mode = smithay::output::Mode {
-        size: (1280, 768).into(),
-        refresh: 60_000,
-    };
+    let mode = smithay::output::Mode { size: (1280, 768).into(), refresh: 60_000 };
     left.change_current_state(Some(mode), None, None, None);
     h.state.update_layout();
     assert!(!h.state.menus.is_empty(), "the menu stays open");
@@ -1158,9 +934,8 @@ fn a_key_in_a_menu_asks_only_the_outputs_the_menu_is_on() {
     crate::backend::take_asks();
     h.key(KEY_DOWN, true);
     h.key(KEY_DOWN, false);
-    let mut asked: Vec<String> = (crate::backend::take_asks().into_iter())
-        .map(|(o, _)| o)
-        .collect();
+    let mut asked: Vec<String> =
+        (crate::backend::take_asks().into_iter()).map(|(o, _)| o).collect();
     asked.dedup();
     assert_eq!(asked, ["TEST-1"], "the highlight moves on TEST-1 only");
 }
@@ -1186,11 +961,7 @@ fn a_menus_fade_in_steps_on_its_outputs_frames_over_its_time() {
         opened + ms / 2,
         opened + ms,
     );
-    assert_eq!(
-        h.state.scene.opacity(tree),
-        Some(1.0),
-        "shown whole at its end"
-    );
+    assert_eq!(h.state.scene.opacity(tree), Some(1.0), "shown whole at its end");
     assert_eq!(h.state.menus[0].opening, None, "the opening ended");
 }
 
@@ -1225,21 +996,12 @@ fn a_row_whose_submenu_is_open_shows_no_tip() {
     let bar = h.state.bars[0].tree;
     h.state.open_start_menu(bar);
     h.state.menu_hover(0, Some(0));
-    assert!(
-        h.state.tooltip.up_or_waiting(),
-        "the closed folder's tip waits"
-    );
+    assert!(h.state.tooltip.up_or_waiting(), "the closed folder's tip waits");
     h.state.open_submenu(0, 0);
-    assert!(
-        !h.state.tooltip.up_or_waiting(),
-        "opening the folder takes its tip down"
-    );
+    assert!(!h.state.tooltip.up_or_waiting(), "opening the folder takes its tip down");
     h.state.menu_hover(1, Some(0));
     h.state.menu_hover(0, Some(0));
-    assert!(
-        !h.state.tooltip.up_or_waiting(),
-        "back on the open folder's row: no tip"
-    );
+    assert!(!h.state.tooltip.up_or_waiting(), "back on the open folder's row: no tip");
 }
 
 #[test]
@@ -1251,11 +1013,7 @@ fn a_start_folder_too_wide_for_columns_scrolls_by_keys_wheel_and_arrows() {
         })
         .collect();
     let config = crate::config::Config {
-        startmenu: vec![MenuEntry::item(
-            "Folder",
-            "folder",
-            MenuTarget::Submenu(programs),
-        )],
+        startmenu: vec![MenuEntry::item("Folder", "folder", MenuTarget::Submenu(programs))],
         ..Default::default()
     };
     let mut h = crate::harness::Harness::with_config(config);
@@ -1268,10 +1026,7 @@ fn a_start_folder_too_wide_for_columns_scrolls_by_keys_wheel_and_arrows() {
     h.state.menu_key(crate::keys::KEY_Up);
     let m = &h.state.menus[1];
     assert_eq!(m.hovered, Some(59));
-    assert!(
-        m.layout.shown(59),
-        "Up wraps to the last row and scrolls it into view"
-    );
+    assert!(m.layout.shown(59), "Up wraps to the last row and scrolls it into view");
     let bottom = first(&h).unwrap();
     let (x, y) = (m.x + 20, m.y + m.layout.height / 2);
     h.pointer_to(f64::from(x), f64::from(y));
@@ -1281,11 +1036,7 @@ fn a_start_folder_too_wide_for_columns_scrolls_by_keys_wheel_and_arrows() {
     let m = &h.state.menus[1];
     let (x, y) = (m.x + 20, m.y + 1);
     h.state.menu_arrow_hover(1, f64::from(x), f64::from(y));
-    assert_eq!(
-        first(&h),
-        Some(after_wheel - 1),
-        "the up arrow scrolls a row"
-    );
+    assert_eq!(first(&h), Some(after_wheel - 1), "the up arrow scrolls a row");
 }
 
 #[test]
@@ -1311,19 +1062,14 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
         desktops: 2,
         screens: 1,
         sticky: false,
-        tabs: Some(TabRows {
-            targets: true,
-            grouped: false,
-        }),
+        tabs: Some(TabRows { targets: true, grouped: false }),
         shade: Some(false),
     };
     let (items, rows) = crate::winmenu::with_recent(crate::winmenu::window_menu(st, None));
     let window = WindowId::next();
     let kind = MenuKind::Window { window, rows };
     (h.state).push_context_menu((10, 10), items.clone(), kind, MenuFrom::Elsewhere);
-    let opens: Vec<bool> = (0..items.len())
-        .map(|i| h.state.row_opens_submenu(0, i))
-        .collect();
+    let opens: Vec<bool> = (0..items.len()).map(|i| h.state.row_opens_submenu(0, i)).collect();
     assert_eq!(
         opens,
         arrows(&items),
@@ -1333,20 +1079,10 @@ fn every_window_menu_and_window_list_row_with_an_arrow_opens_a_submenu() {
 
     let titles = ["a".to_string(), "b".to_string()];
     let (items, rows) = crate::taskbar::window_list(&titles, 2, true);
-    let kind = MenuKind::WindowList {
-        windows: vec![window, WindowId::next()],
-        rows,
-        button: 0,
-    };
+    let kind = MenuKind::WindowList { windows: vec![window, WindowId::next()], rows, button: 0 };
     (h.state).push_context_menu((10, 10), items.clone(), kind, MenuFrom::Elsewhere);
-    let opens: Vec<bool> = (0..items.len())
-        .map(|i| h.state.row_opens_submenu(0, i))
-        .collect();
-    assert_eq!(
-        opens,
-        arrows(&items),
-        "Recent Files and Move to Desktop open submenus"
-    );
+    let opens: Vec<bool> = (0..items.len()).map(|i| h.state.row_opens_submenu(0, i)).collect();
+    assert_eq!(opens, arrows(&items), "Recent Files and Move to Desktop open submenus");
 }
 
 #[test]
@@ -1363,9 +1099,7 @@ fn a_recent_document_whose_type_icon_the_theme_lacks_falls_back_to_the_generic_o
     h.output("TEST-1", 1920, 1080);
     h.state.recent = crate::recentdocs::RecentDocs::reading(xbel);
     h.state.refresh_recent();
-    h.until("the recent files read", |s| {
-        !s.recent.current(10).is_empty()
-    });
+    h.until("the recent files read", |s| !s.recent.current(10).is_empty());
     let (items, _, icons) = h.state.documents_rows(16, false);
     let row = (items.iter())
         .position(|it| matches!(it, crate::startmenu::MenuItem::Entry { label, .. } if label == "manual.pdf"))
@@ -1374,13 +1108,7 @@ fn a_recent_document_whose_type_icon_the_theme_lacks_falls_back_to_the_generic_o
         RowIcon::Names(names) if *r == row => Some(names.clone()),
         _ => None,
     });
-    assert_eq!(
-        names,
-        Some(vec![
-            "application-pdf".to_string(),
-            "text-x-generic".to_string()
-        ])
-    );
+    assert_eq!(names, Some(vec!["application-pdf".to_string(), "text-x-generic".to_string()]));
 }
 
 #[test]
@@ -1399,10 +1127,7 @@ fn a_documents_menu_of_files_on_a_stopped_drive_leaves_file_jobs_their_threads()
             let folder = drive.join(i.to_string());
             std::fs::create_dir_all(&folder).unwrap();
             std::fs::write(folder.join("a.txt"), "").unwrap();
-            format!(
-                "<bookmark href=\"file://{}/a.txt\"></bookmark>\n",
-                folder.display()
-            )
+            format!("<bookmark href=\"file://{}/a.txt\"></bookmark>\n", folder.display())
         })
         .collect();
     let xbel = dir.join("recently-used.xbel");
@@ -1514,11 +1239,7 @@ fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
         let usable = h.state.usable_area(None);
         let left = position == "right";
         let beside = |r: Rect| {
-            let clear = if left {
-                r.right() <= start.x + 8
-            } else {
-                r.x >= start.right() - 8
-            };
+            let clear = if left { r.right() <= start.x + 8 } else { r.x >= start.right() - 8 };
             clear && r.x >= usable.x && r.right() <= usable.right()
         };
         let width_of = |p: &std::path::Path| {
@@ -1527,17 +1248,10 @@ fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
         };
         let (long_w, longer_w) = (width_of(&long), width_of(&longer));
         let (docs, _) = menu(&h);
-        assert!(
-            beside(docs),
-            "{at}: beside Start {start:?}, not over it: {docs:?}"
-        );
+        assert!(beside(docs), "{at}: beside Start {start:?}, not over it: {docs:?}");
         assert_eq!(docs.width < long_w, cut, "{at}: {docs:?}");
         let kept_edge = |r: Rect| {
-            if left {
-                r.right() == docs.right()
-            } else {
-                r.x == docs.x
-            }
+            if left { r.right() == docs.right() } else { r.x == docs.x }
         };
 
         write(&[&longer, &long]);
@@ -1558,10 +1272,7 @@ fn a_documents_submenu_narrows_to_the_room_beside_its_parent() {
             labels.iter().any(|l| l == "s.txt") && !labels.iter().any(|l| l.starts_with("a")),
             "{at}: relisted {labels:?}"
         );
-        assert!(
-            narrower.width <= wider.width,
-            "{at}: no wider: {narrower:?}"
-        );
+        assert!(narrower.width <= wider.width, "{at}: no wider: {narrower:?}");
         assert!(kept_edge(narrower), "{at}: no gap by Start: {narrower:?}");
     }
 }
@@ -1598,15 +1309,7 @@ pub(crate) fn accessories_cascade_with(id: &str) -> crate::harness::Harness {
         panic!("a Classic Start menu");
     };
     let programs = (entries.iter())
-        .position(|e| {
-            matches!(
-                e,
-                MenuEntry::Item {
-                    target: MenuTarget::Programs,
-                    ..
-                }
-            )
-        })
+        .position(|e| matches!(e, MenuEntry::Item { target: MenuTarget::Programs, .. }))
         .expect("a Programs row");
     h.state.open_submenu(0, programs);
     h.state.open_submenu(1, 0);
@@ -1657,28 +1360,16 @@ fn a_program_rows_menu_opens_over_the_cascade_and_leaves_it_open() {
     let m = &h.state.menus[2];
     h.pointer_to(f64::from(m.x + 20), f64::from(m.y + 8));
     h.state.menu_row_press(2, Some(0), crate::input::BTN_RIGHT);
-    assert_eq!(
-        h.state.menus.len(),
-        4,
-        "Start, Programs, Accessories and the program's menu"
-    );
+    assert_eq!(h.state.menus.len(), 4, "Start, Programs, Accessories and the program's menu");
     assert_eq!(h.state.menus[3].parent_row, Some(0));
     assert!(matches!(h.state.menus[3].kind, MenuKind::StartPanel { .. }));
 
     h.state.menu_key(keys::KEY_Escape);
     assert_eq!(h.state.menus.len(), 3, "Esc closes the program's menu only");
-    assert_eq!(
-        h.state.menus[2].hovered,
-        Some(0),
-        "the keys stay on its row"
-    );
+    assert_eq!(h.state.menus[2].hovered, Some(0), "the keys stay on its row");
 
     h.state.menu_key(keys::KEY_Menu);
-    assert_eq!(
-        h.state.menus.len(),
-        4,
-        "the Menu key opens it over the cascade"
-    );
+    assert_eq!(h.state.menus.len(), 4, "the Menu key opens it over the cascade");
     assert_eq!(h.state.menus[3].parent_row, Some(0));
     h.state.menu_key(keys::KEY_Escape);
 
@@ -1716,9 +1407,7 @@ fn row_middle(h: &crate::harness::Harness, depth: usize, row: usize) -> (f64, f6
 #[test]
 fn a_click_on_a_folder_whose_submenu_the_hover_opened_keeps_it_open_and_gives_it_the_keys() {
     let mut h = accessories_cascade();
-    let programs = h.state.menus[1]
-        .parent_row
-        .expect("Programs hangs off a row");
+    let programs = h.state.menus[1].parent_row.expect("Programs hangs off a row");
     h.state.close_menus_above(1);
     let (x, y) = row_middle(&h, 1, 0);
     h.pointer_to(x, y);
@@ -1731,11 +1420,7 @@ fn a_click_on_a_folder_whose_submenu_the_hover_opened_keeps_it_open_and_gives_it
 
     let (x, y) = row_middle(&h, 0, programs);
     h.click(x, y);
-    assert_eq!(
-        h.state.menus.len(),
-        2,
-        "Programs stays, Accessories under it closes"
-    );
+    assert_eq!(h.state.menus.len(), 2, "Programs stays, Accessories under it closes");
     assert_eq!(h.state.menus[1].parent_row, Some(programs));
 
     h.state.close_menus_above(1);
@@ -1747,17 +1432,12 @@ fn a_click_on_a_folder_whose_submenu_the_hover_opened_keeps_it_open_and_gives_it
 #[test]
 fn a_cascade_keeps_the_rows_its_open_submenus_hang_off_lit() {
     let mut h = accessories_cascade();
-    let programs = h.state.menus[1]
-        .parent_row
-        .expect("Programs hangs off a row");
+    let programs = h.state.menus[1].parent_row.expect("Programs hangs off a row");
     let (x, y) = row_middle(&h, 0, programs);
     h.pointer_to(x, y);
     let m = &h.state.menus[0];
     h.pointer_to(f64::from(m.x + m.shift.0 + 1), y);
-    assert_eq!(
-        h.state.menus[0].hovered, None,
-        "the menu's frame lights no row"
-    );
+    assert_eq!(h.state.menus[0].hovered, None, "the menu's frame lights no row");
 
     let (x, y) = row_middle(&h, 2, 0);
     h.pointer_to(x, y);
@@ -1784,15 +1464,7 @@ fn a_lead_row_goes_dark_when_a_pending_close_shuts_its_submenu_after_the_pointer
         panic!("a Classic Start menu");
     };
     let plain = (entries.iter())
-        .position(|e| {
-            matches!(
-                e,
-                MenuEntry::Item {
-                    target: MenuTarget::Action(_),
-                    ..
-                }
-            )
-        })
+        .position(|e| matches!(e, MenuEntry::Item { target: MenuTarget::Action(_), .. }))
         .expect("a row that opens no submenu");
     let (x, y) = row_middle(&h, 0, plain);
     h.pointer_to(x, y);
@@ -1807,22 +1479,12 @@ fn a_lead_row_goes_dark_when_a_pending_close_shuts_its_submenu_after_the_pointer
 #[test]
 fn resting_on_a_submenus_frame_keeps_it_open_with_its_lead_row_lit() {
     let mut h = accessories_cascade();
-    let programs = h.state.menus[1]
-        .parent_row
-        .expect("Programs hangs off a row");
+    let programs = h.state.menus[1].parent_row.expect("Programs hangs off a row");
     let MenuKind::Entries(entries) = &h.state.menus[0].kind else {
         panic!("a Classic Start menu");
     };
     let plain = (entries.iter())
-        .position(|e| {
-            matches!(
-                e,
-                MenuEntry::Item {
-                    target: MenuTarget::Action(_),
-                    ..
-                }
-            )
-        })
+        .position(|e| matches!(e, MenuEntry::Item { target: MenuTarget::Action(_), .. }))
         .expect("a row that opens no submenu");
     let (x, y) = row_middle(&h, 0, plain);
     h.pointer_to(x, y);
@@ -1833,11 +1495,7 @@ fn resting_on_a_submenus_frame_keeps_it_open_with_its_lead_row_lit() {
 
     h.run_for(400);
     assert_eq!(h.state.menus.len(), 3, "Programs and Accessories stay open");
-    assert_eq!(
-        h.state.menus[0].hovered,
-        Some(programs),
-        "Programs stays lit"
-    );
+    assert_eq!(h.state.menus[0].hovered, Some(programs), "Programs stays lit");
 }
 
 /// An Unpin waits for the Pin before it, so the Pin's scan never lands last and brings the unpinned
@@ -1858,32 +1516,20 @@ fn quick_launch_pins_and_unpins_land_in_the_order_asked() {
     let id = |s: &str| -> reprisefs::apps::DesktopId { s.parse().expect("an id") };
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
-    h.state
-        .quick_add(vec![apps.join("paint.desktop")], None, Vec::new());
+    h.state.quick_add(vec![apps.join("paint.desktop")], None, Vec::new());
     let paint = h.state.quick_file_of(&id("paint.desktop")).expect("pinned");
-    let paint_file = reprisefs::quicklaunch::dir()
-        .expect("a config home")
-        .join(&paint);
+    let paint_file = reprisefs::quicklaunch::dir().expect("a config home").join(&paint);
 
     crate::fsjobs::setup(&mut h.state);
     let (go, gate) = std::sync::mpsc::channel::<()>();
     drop(super::activate::QUICK_JOBS.send(move || gate.recv().is_ok()));
-    h.state
-        .quick_add(vec![apps.join("writer.desktop")], None, Vec::new());
+    h.state.quick_add(vec![apps.join("writer.desktop")], None, Vec::new());
     h.state.quick_remove(&paint);
     h.wait_out(200);
-    assert!(
-        paint_file.exists(),
-        "the Unpin waits for the Quick Launch work asked before it"
-    );
+    assert!(paint_file.exists(), "the Unpin waits for the Quick Launch work asked before it");
     drop(go);
-    h.until("the Unpin lands", |s| {
-        s.quick_file_of(&id("paint.desktop")).is_none()
-    });
-    assert!(
-        h.state.quick_file_of(&id("writer.desktop")).is_some(),
-        "the Pin landed first"
-    );
+    h.until("the Unpin lands", |s| s.quick_file_of(&id("paint.desktop")).is_none());
+    assert!(h.state.quick_file_of(&id("writer.desktop")).is_some(), "the Pin landed first");
 }
 
 #[test]
@@ -1892,10 +1538,7 @@ fn an_open_menu_widens_to_its_labels_in_place_when_the_face_changes() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.open_desktop_menu((300, 300));
-    let (narrow, at) = (
-        h.state.menus[0].layout.clone(),
-        (h.state.menus[0].x, h.state.menus[0].y),
-    );
+    let (narrow, at) = (h.state.menus[0].layout.clone(), (h.state.menus[0].x, h.state.menus[0].y));
     let mut cfg = h.state.config.clone();
     cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
     crate::configwatch::reload(&mut h.state, cfg);
@@ -1907,14 +1550,8 @@ fn an_open_menu_widens_to_its_labels_in_place_when_the_face_changes() {
         theme.fonts.size_px,
         1024,
     );
-    assert!(
-        wanted.width > narrow.width,
-        "DejaVu Sans runs wider than Tahoma"
-    );
-    assert_eq!(
-        m.layout.width, wanted.width,
-        "the menu is as wide as its longest label"
-    );
+    assert!(wanted.width > narrow.width, "DejaVu Sans runs wider than Tahoma");
+    assert_eq!(m.layout.width, wanted.width, "the menu is as wide as its longest label");
     assert_eq!(m.layout.height, narrow.height, "the rows stay");
     assert_eq!((m.x, m.y), at, "the menu stays where it opened");
 }
@@ -1930,16 +1567,9 @@ fn a_menu_widened_by_a_face_change_stays_inside_the_usable_area() {
     cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
     crate::configwatch::reload(&mut h.state, cfg);
     let m = &h.state.menus[0];
-    assert!(
-        m.layout.width > narrow,
-        "DejaVu Sans runs wider than Tahoma"
-    );
+    assert!(m.layout.width > narrow, "DejaVu Sans runs wider than Tahoma");
     let usable = h.state.usable_area(Some(&m.output));
-    assert_eq!(
-        m.x + m.layout.width,
-        usable.right(),
-        "its right edge on the output's"
-    );
+    assert_eq!(m.x + m.layout.width, usable.right(), "its right edge on the output's");
     let (pos, _) = h.state.scene.coords(m.buffer).expect("placed");
     assert_eq!(pos.x, m.x, "drawn where it stands");
 }
@@ -1950,31 +1580,19 @@ fn a_submenu_goes_beside_its_widened_parent_when_the_face_changes() {
     let mut h = crate::harness::Harness::new();
     h.output("TEST-1", 1024, 768);
     h.state.open_desktop_menu((300, 300));
-    assert!(
-        h.state.row_opens_submenu(0, 0),
-        "Arrange Icons By opens one"
-    );
+    assert!(h.state.row_opens_submenu(0, 0), "Arrange Icons By opens one");
     h.state.open_submenu(0, 0);
     assert_eq!(h.state.menus.len(), 2);
-    let (parent_right, was) = (
-        h.state.menus[0].x + h.state.menus[0].layout.width,
-        h.state.menus[1].x,
-    );
+    let (parent_right, was) =
+        (h.state.menus[0].x + h.state.menus[0].layout.width, h.state.menus[1].x);
     let mut cfg = h.state.config.clone();
     cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
     crate::configwatch::reload(&mut h.state, cfg);
     let (parent, sub) = (&h.state.menus[0], &h.state.menus[1]);
-    assert!(
-        parent.x + parent.layout.width > parent_right,
-        "the parent widened"
-    );
+    assert!(parent.x + parent.layout.width > parent_right, "the parent widened");
     let usable = h.state.usable_area(Some(&sub.output));
     let beside = super::submenu::place_beside(parent, 0, &sub.layout, usable, sub.skin);
-    assert_eq!(
-        Some((sub.x, sub.y)),
-        beside,
-        "beside the parent's row as it stands now"
-    );
+    assert_eq!(Some((sub.x, sub.y)), beside, "beside the parent's row as it stands now");
     assert!(sub.x > was, "moved right with the parent's edge");
 }
 
@@ -1983,9 +1601,8 @@ fn a_documents_menu_standing_left_keeps_its_right_edge_when_the_face_changes() {
     reprisekit::pins::fonts();
     let mut h = crate::harness::Harness::new();
     let output = h.output("TEST-1", 1024, 768);
-    let items: Vec<MenuItem> = ["a quarterly report.txt", "notes from the meeting.txt"]
-        .map(MenuItem::entry)
-        .to_vec();
+    let items: Vec<MenuItem> =
+        ["a quarterly report.txt", "notes from the meeting.txt"].map(MenuItem::entry).to_vec();
     let theme = h.state.menu_theme(Skin::Theme, 1);
     let style = MenuStyle::context_for(&theme, &items).fit(
         &h.state.text,
@@ -2005,24 +1622,13 @@ fn a_documents_menu_standing_left_keeps_its_right_edge_when_the_face_changes() {
         clears: false,
     };
     let right = 600 + layout.width;
-    h.state.push_menu(
-        0,
-        (600, 200),
-        layout,
-        items,
-        output,
-        kind,
-        MenuFrom::Elsewhere,
-    );
+    h.state.push_menu(0, (600, 200), layout, items, output, kind, MenuFrom::Elsewhere);
     let narrow = h.state.menus[0].layout.width;
     let mut cfg = h.state.config.clone();
     cfg.theme.fonts.family = vec!["DejaVu Sans".into()];
     crate::configwatch::reload(&mut h.state, cfg);
     let m = &h.state.menus[0];
-    assert!(
-        m.layout.width > narrow,
-        "DejaVu Sans runs wider than Tahoma"
-    );
+    assert!(m.layout.width > narrow, "DejaVu Sans runs wider than Tahoma");
     assert_eq!(m.x + m.layout.width, right, "its right edge stays");
     assert_eq!(m.y, 200);
 }
@@ -2034,22 +1640,13 @@ fn an_open_menu_moves_up_with_a_usable_area_whose_bottom_moved_up() {
     h.state.open_desktop_menu((300, 700));
     let m = &h.state.menus[0];
     let height = m.layout.height;
-    assert!(
-        m.y + height > 520,
-        "the menu reaches below the smaller mode's bottom"
-    );
-    let mode = smithay::output::Mode {
-        size: (1024, 600).into(),
-        refresh: 60_000,
-    };
+    assert!(m.y + height > 520, "the menu reaches below the smaller mode's bottom");
+    let mode = smithay::output::Mode { size: (1024, 600).into(), refresh: 60_000 };
     output.change_current_state(Some(mode), None, None, None);
     h.state.update_layout();
     let m = &h.state.menus[0];
     let usable = h.state.usable_area(Some(&output));
-    assert!(
-        m.y + height <= usable.bottom(),
-        "the whole menu above the bottom"
-    );
+    assert!(m.y + height <= usable.bottom(), "the whole menu above the bottom");
     let (pos, _) = h.state.scene.coords(m.buffer).expect("placed");
     assert_eq!(pos.y, m.y, "drawn where it stands");
 }
@@ -2083,29 +1680,17 @@ fn a_closed_menu_takes_no_input_and_fades_out_on_its_output_then_goes() {
         let tree = h.state.menus[0].tree;
         settle(&mut h);
         let closed = crate::animclock::now();
-        assert!(matches!(
-            h.state.scene_hit((310.0, 310.0).into()),
-            crate::input::Hit::Menu { .. }
-        ));
+        assert!(matches!(h.state.scene_hit((310.0, 310.0).into()), crate::input::Hit::Menu { .. }));
         h.state.close_menu();
-        assert!(
-            h.state.menus.is_empty(),
-            "{style}: the stack is empty at once"
-        );
+        assert!(h.state.menus.is_empty(), "{style}: the stack is empty at once");
         assert_eq!(h.state.popup_fades.leaving(), [tree], "{style}");
         assert!(
-            !matches!(
-                h.state.scene_hit((310.0, 310.0).into()),
-                crate::input::Hit::Menu { .. }
-            ),
+            !matches!(h.state.scene_hit((310.0, 310.0).into()), crate::input::Hit::Menu { .. }),
             "{style}: a click on it goes to what is under it"
         );
         crate::animclock::step(&mut h.state, closed + CLOSE_FADE / 2);
         let half = h.state.scene.opacity(tree).unwrap();
-        assert!(
-            (half - 0.5).abs() < 0.02,
-            "{style}: half way, half shown: {half}"
-        );
+        assert!((half - 0.5).abs() < 0.02, "{style}: half way, half shown: {half}");
         crate::animclock::assert_steps_until(
             &mut h.state,
             crate::animclock::Anim::PopupFade,
@@ -2113,11 +1698,7 @@ fn a_closed_menu_takes_no_input_and_fades_out_on_its_output_then_goes() {
             closed + CLOSE_FADE / 2,
             closed + CLOSE_FADE + std::time::Duration::from_millis(1),
         );
-        assert_eq!(
-            h.state.scene.opacity(tree),
-            None,
-            "{style}: gone at its end"
-        );
+        assert_eq!(h.state.scene.opacity(tree), None, "{style}: gone at its end");
         assert!(h.state.popup_fades.leaving().is_empty());
     }
 }
@@ -2149,11 +1730,7 @@ fn a_menu_opened_again_during_its_fade_out_fades_back_in_from_where_it_got() {
     assert_eq!(h.state.scene.opacity(old), None, "the fading tree gave way");
     assert!(h.state.popup_fades.leaving().is_empty());
     let m = &h.state.menus[0];
-    assert_eq!(
-        m.opening,
-        Some(Opening::Fade),
-        "it fades back in, not unrolls"
-    );
+    assert_eq!(m.opening, Some(Opening::Fade), "it fades back in, not unrolls");
     let now = h.state.scene.opacity(m.tree).unwrap();
     assert!((now - at).abs() < 0.02, "it starts at {at}, got {now}");
     let tree = m.tree;
@@ -2178,16 +1755,9 @@ fn a_menu_closed_during_its_fade_in_fades_out_from_where_it_got() {
 #[test]
 fn a_submenu_closing_under_its_open_parent_fades_alone() {
     let mut h = fading("fade", false);
-    let programs = vec![MenuEntry::spawn(
-        "Test Program",
-        "utilities-terminal",
-        "true",
-    )];
-    h.state.config.startmenu = vec![MenuEntry::item(
-        "Folder",
-        "folder",
-        MenuTarget::Submenu(programs),
-    )];
+    let programs = vec![MenuEntry::spawn("Test Program", "utilities-terminal", "true")];
+    h.state.config.startmenu =
+        vec![MenuEntry::item("Folder", "folder", MenuTarget::Submenu(programs))];
     let bar = h.state.bars[0].tree;
     h.state.open_start_menu(bar);
     h.state.open_submenu(0, 0);
@@ -2196,20 +1766,12 @@ fn a_submenu_closing_under_its_open_parent_fades_alone() {
     h.state.close_menus_above(0);
     assert_eq!(h.state.popup_fades.leaving(), [sub]);
     settle(&mut h);
-    assert_eq!(
-        h.state.scene.opacity(parent),
-        Some(1.0),
-        "the parent stays whole"
-    );
+    assert_eq!(h.state.scene.opacity(parent), Some(1.0), "the parent stays whole");
     h.state.open_submenu(0, 0);
     settle(&mut h);
     let sub = h.state.menus[1].tree;
     h.state.close_menu();
-    assert_eq!(
-        h.state.popup_fades.leaving(),
-        [parent, sub],
-        "the whole stack fades together"
-    );
+    assert_eq!(h.state.popup_fades.leaving(), [parent, sub], "the whole stack fades together");
 }
 
 #[test]
@@ -2220,11 +1782,7 @@ fn without_menu_animation_or_under_reduce_motion_a_closed_menu_goes_at_once() {
         let tree = h.state.menus[0].tree;
         h.state.close_menu();
         assert_eq!(h.state.scene.opacity(tree), None, "{style} {reduce}");
-        assert!(
-            !h.state
-                .anim_clock
-                .running(crate::animclock::Anim::PopupFade)
-        );
+        assert!(!h.state.anim_clock.running(crate::animclock::Anim::PopupFade));
     }
 }
 
@@ -2238,16 +1796,10 @@ fn a_menu_closed_mid_unroll_fades_from_how_far_it_unrolled() {
     let t = crate::popupfade::progress(opened, crate::animclock::now(), ms);
     h.state.close_menu();
     let at = h.state.scene.opacity(old).unwrap();
-    assert!(
-        at > 0.2 && at <= t + 0.02,
-        "it fades from its unroll, {t}, not whole: {at}"
-    );
+    assert!(at > 0.2 && at <= t + 0.02, "it fades from its unroll, {t}, not whole: {at}");
     h.state.open_desktop_menu((300, 300));
     let now = h.state.scene.opacity(h.state.menus[0].tree).unwrap();
-    assert!(
-        now <= at + 0.02,
-        "the reopen starts no fuller than shown: {now}"
-    );
+    assert!(now <= at + 0.02, "the reopen starts no fuller than shown: {now}");
 }
 
 #[test]
@@ -2314,15 +1866,9 @@ fn control_panel_lists_settings_pages_among_the_programs_while_settings_is_insta
         ["reprise-settings", "--page=display"]
     );
     assert_eq!(display.icon.as_deref(), Some("preferences-desktop-display"));
-    assert_eq!(
-        display.id, index[2].id,
-        "a page row carries reprise-settings.desktop's id"
-    );
+    assert_eq!(display.id, index[2].id, "a page row carries reprise-settings.desktop's id");
     assert!(menu.program(3).is_none(), "a page row is no program");
-    assert_eq!(
-        menu.program(2).map(|a| a.name.as_str()),
-        Some("Date and Time")
-    );
+    assert_eq!(menu.program(2).map(|a| a.name.as_str()), Some("Date and Time"));
     let mouse = menu.get(6).unwrap();
     assert_eq!(
         mouse.exec_line, "reprise-settings --page=mouse",
@@ -2358,16 +1904,10 @@ fn control_panel_lists_another_program_of_a_reprise_name_after_it_with_their_mak
         );
         reprisefs::apps::parse_desktop(&text, &id).unwrap()
     };
-    let index = [
-        app("reprise-datetime.desktop"),
-        app("org.example.Clock.desktop"),
-    ];
+    let index = [app("reprise-datetime.desktop"), app("org.example.Clock.desktop")];
     let menu = super::submenu::control_panel_rows(&index, None);
     let names: Vec<&str> = menu.iter().map(|(_, name)| name).collect();
-    assert_eq!(
-        names,
-        ["Date and Time (Reprise)", "Date and Time (Example)"]
-    );
+    assert_eq!(names, ["Date and Time (Reprise)", "Date and Time (Example)"]);
 }
 
 const KEY_E: u32 = 18;
@@ -2432,21 +1972,13 @@ fn keys_from_classic_start_wait_in_order_for_the_input_methods_grab() {
     tap(&mut h, KEY_E);
     h.roundtrip(&mut m);
     assert!(h.state.menus.is_empty(), "the dead key closes Start");
-    assert!(
-        m.side.ims[0].active(),
-        "the input method serves the launcher"
-    );
+    assert!(m.side.ims[0].active(), "the input method serves the launcher");
     m.grab_keyboard(0);
     h.roundtrip(&mut m);
     h.roundtrip(&mut m);
     assert_eq!(
         m.side.ims[0].grab_keys,
-        [
-            (KEY_APOSTROPHE, true),
-            (KEY_APOSTROPHE, false),
-            (KEY_E, true),
-            (KEY_E, false)
-        ],
+        [(KEY_APOSTROPHE, true), (KEY_APOSTROPHE, false), (KEY_E, true), (KEY_E, false)],
         "the grab hears the dead key and the letter typed before it came, in order"
     );
     assert_eq!(launcher_query(&h).as_deref(), Some(""), "until it commits");
@@ -2460,11 +1992,7 @@ fn keys_from_classic_start_with_an_input_method_that_never_grabs_are_typed_in_or
     h.roundtrip(&mut m);
     tap(&mut h, KEY_N);
     tap(&mut h, KEY_O);
-    assert_eq!(
-        launcher_query(&h).as_deref(),
-        Some(""),
-        "the keys wait for a grab"
-    );
+    assert_eq!(launcher_query(&h).as_deref(), Some(""), "the keys wait for a grab");
     h.run_for(300);
     assert_eq!(launcher_query(&h).as_deref(), Some("no"), "and none came");
 }
@@ -2472,11 +2000,8 @@ fn keys_from_classic_start_with_an_input_method_that_never_grabs_are_typed_in_or
 #[test]
 fn a_letter_in_classic_start_during_a_drag_leaves_start_open() {
     let mut h = classic_start_from_keys();
-    h.state.interaction = crate::input::Interaction::StartRowDrag {
-        x0: 512.0,
-        y0: 400.0,
-        started: true,
-    };
+    h.state.interaction =
+        crate::input::Interaction::StartRowDrag { x0: 512.0, y0: 400.0, started: true };
     tap(&mut h, KEY_Z);
     assert_eq!(h.state.menus.len(), 1, "Start stays open under the drag");
     assert_eq!(launcher_query(&h), None);
@@ -2504,11 +2029,7 @@ fn an_access_key_in_classic_start_runs_its_row_and_a_folder_passes_other_letters
     assert_eq!(launcher_query(&h), None, "Alt+Z is no search");
     h.state.set_menu_hover(1, None);
     tap(&mut h, KEY_R);
-    assert_eq!(
-        h.state.menus.len(),
-        2,
-        "Start's R under Programs with no lit row stays put"
-    );
+    assert_eq!(h.state.menus.len(), 2, "Start's R under Programs with no lit row stays put");
     assert_eq!(launcher_query(&h), None);
     tap(&mut h, KEY_Z);
     assert!(h.state.menus.is_empty());
@@ -2576,18 +2097,10 @@ fn a_word_starting_with_a_session_rows_letter_searches_from_classic_and_blue_sta
         for code in [KEY_L, KEY_O, KEY_O, KEY_K] {
             tap(&mut h, code);
         }
-        assert_eq!(
-            launcher_query(&h).as_deref(),
-            Some("look"),
-            "L is not Log Off's key"
-        );
+        assert_eq!(launcher_query(&h).as_deref(), Some("look"), "L is not Log Off's key");
         let mut h = start();
         tap(&mut h, KEY_U);
-        assert_eq!(
-            launcher_query(&h).as_deref(),
-            Some("u"),
-            "U is not Turn Off's key"
-        );
+        assert_eq!(launcher_query(&h).as_deref(), Some("u"), "U is not Turn Off's key");
     }
 }
 
@@ -2605,11 +2118,7 @@ fn a_word_typed_into_start_reaches_the_launcher_whole() {
     tap(&mut h, KEY_A);
     tap(&mut h, KEY_DOWN);
     tap(&mut h, KEY_Z);
-    assert_eq!(
-        launcher_query(&h).as_deref(),
-        Some("z"),
-        "Down ends the word"
-    );
+    assert_eq!(launcher_query(&h).as_deref(), Some("z"), "Down ends the word");
 
     let mut h = classic_start_from_keys();
     tap(&mut h, KEY_P);
@@ -2618,11 +2127,7 @@ fn a_word_typed_into_start_reaches_the_launcher_whole() {
     h.state.toggle_start_from_keys();
     h.dispatch();
     tap(&mut h, KEY_Z);
-    assert_eq!(
-        launcher_query(&h).as_deref(),
-        Some("z"),
-        "Start opened again starts a new word"
-    );
+    assert_eq!(launcher_query(&h).as_deref(), Some("z"), "Start opened again starts a new word");
 }
 
 #[test]
@@ -2633,10 +2138,7 @@ fn start_opened_over_the_launcher_closes_it_and_the_next_search_starts_empty() {
         assert_eq!(launcher_query(&h).as_deref(), Some("zz"));
         h.state.toggle_start_from_keys();
         h.dispatch();
-        assert!(
-            !h.state.menus.is_empty() || h.state.start_panel.is_some(),
-            "Start is open"
-        );
+        assert!(!h.state.menus.is_empty() || h.state.start_panel.is_some(), "Start is open");
         assert_eq!(launcher_query(&h), None, "the launcher closed under Start");
         tap(&mut h, KEY_Z);
         assert_eq!(launcher_query(&h).as_deref(), Some("z"));

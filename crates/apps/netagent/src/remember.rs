@@ -69,24 +69,14 @@ pub fn plan(flags: u32, row: Row, remember: bool) -> Plan {
         (true, false) => Some(rules::NOT_SAVED),
     };
     let kept = new.unwrap_or(flags) == rules::AGENT_OWNED;
-    Plan {
-        store: kept && matches!(row.greyed, None | Some(Greyed::Shared)),
-        flags: new,
-    }
+    Plan { store: kept && matches!(row.greyed, None | Some(Greyed::Shared)), flags: new }
 }
 
 /// For a card PIN the profile keeps itself (flags 0): NetworkManager saves it as it gets it, before
 /// the card took it, so the flags always change.
 pub fn unproven(row: Row, remember: bool) -> Plan {
     let keep = remember && row.greyed.is_none();
-    Plan {
-        store: keep,
-        flags: Some(if keep {
-            rules::AGENT_OWNED
-        } else {
-            rules::NOT_SAVED
-        }),
-    }
+    Plan { store: keep, flags: Some(if keep { rules::AGENT_OWNED } else { rules::NOT_SAVED }) }
 }
 
 /// The `$what` of the row's messages in a box asking `fields` keys.
@@ -144,10 +134,7 @@ pub fn updated(mut profile: Profile, setting: &str, asked: &Asked, flags: u32) -
     for field in fields {
         match field {
             Field::Private => {
-                group.insert(
-                    wireguard::PRIVATE_FLAGS.to_owned(),
-                    OwnedVariant::from(flags),
-                );
+                group.insert(wireguard::PRIVATE_FLAGS.to_owned(), OwnedVariant::from(flags));
                 group.remove(wireguard::PRIVATE);
             }
             Field::Preshared(public) => publics.push(public.as_str()),
@@ -204,15 +191,11 @@ pub fn flags(profile: &Profile, setting: &str, asked: &Asked) -> Vec<u32> {
         return asked.keys().iter().map(|_| 0).collect();
     };
     let uint = |g: &HashMap<String, OwnedVariant>, key: &str| {
-        (g.get(key))
-            .and_then(|f| u32::try_from(f).ok())
-            .unwrap_or(0)
+        (g.get(key)).and_then(|f| u32::try_from(f).ok()).unwrap_or(0)
     };
     match asked {
         Asked::One(secret) => vec![uint(group, secret.flags_key())],
-        Asked::Tls(secrets) => (secrets.iter())
-            .map(|(m, _)| uint(group, m.flags_key()))
-            .collect(),
+        Asked::Tls(secrets) => (secrets.iter()).map(|(m, _)| uint(group, m.flags_key())).collect(),
         Asked::Vpn(a) => a.rows.iter().map(|r| vpn_flags(profile, &r.key)).collect(),
         Asked::WireGuard(fields) => {
             let list = peers(group).unwrap_or_default();
@@ -239,14 +222,8 @@ mod tests {
 
     #[test]
     fn the_row_follows_the_flags_ownership_and_keyring() {
-        let on = |checked| Row {
-            checked,
-            greyed: None,
-        };
-        let greyed = |checked, why| Row {
-            checked,
-            greyed: Some(why),
-        };
+        let on = |checked| Row { checked, greyed: None };
+        let greyed = |checked, why| Row { checked, greyed: Some(why) };
         // (flags, owned, keyring) -> row
         let table = [
             ((AGENT_OWNED, true, true), on(true)),
@@ -259,10 +236,7 @@ mod tests {
             ((NOT_SAVED, false, true), greyed(false, Greyed::Shared)),
             ((0, false, true), greyed(true, Greyed::Shared)),
             ((0, false, false), greyed(true, Greyed::Shared)),
-            (
-                (AGENT_OWNED, false, false),
-                greyed(false, Greyed::NoKeyring),
-            ),
+            ((AGENT_OWNED, false, false), greyed(false, Greyed::NoKeyring)),
         ];
         for ((flags, owned, keyring), want) in table {
             assert_eq!(
@@ -304,10 +278,7 @@ mod tests {
 
     fn profile() -> Profile {
         let group = HashMap::from([
-            (
-                "key-mgmt".to_owned(),
-                OwnedVariant::try_from(Variant::from("wpa-psk")).unwrap(),
-            ),
+            ("key-mgmt".to_owned(), OwnedVariant::try_from(Variant::from("wpa-psk")).unwrap()),
             ("psk-flags".to_owned(), OwnedVariant::from(NOT_SAVED)),
         ]);
         HashMap::from([(WIFI.to_owned(), group)])
@@ -318,18 +289,13 @@ mod tests {
         use crate::need::CardObject;
         const EAP: &str = "802-1x";
         let pin = |object| {
-            let pin = Secret::CardPin {
-                object,
-                phase2: false,
-            };
+            let pin = Secret::CardPin { object, phase2: false };
             (pin, Some("Card A".to_owned()))
         };
         let asked = Asked::Tls(vec![pin(CardObject::Key), pin(CardObject::CaCert)]);
         let mut had = Profile::new();
         let pw = OwnedVariant::try_from(Variant::from("1234")).unwrap();
-        had.entry(EAP.into())
-            .or_default()
-            .insert("ca-cert-password".into(), pw);
+        had.entry(EAP.into()).or_default().insert("ca-cert-password".into(), pw);
         let on = updated(had, EAP, &asked, NOT_SAVED).unwrap();
         for key in ["private-key-password-flags", "ca-cert-password-flags"] {
             assert_eq!(u32::try_from(&on[EAP][key]).unwrap(), NOT_SAVED, "{key}");
@@ -340,24 +306,12 @@ mod tests {
 
     #[test]
     fn a_pin_networkmanager_saved_always_changes_its_flags() {
-        let row = Row {
-            checked: true,
-            greyed: None,
-        };
-        let kept = Plan {
-            store: true,
-            flags: Some(AGENT_OWNED),
-        };
-        let never = Plan {
-            store: false,
-            flags: Some(NOT_SAVED),
-        };
+        let row = Row { checked: true, greyed: None };
+        let kept = Plan { store: true, flags: Some(AGENT_OWNED) };
+        let never = Plan { store: false, flags: Some(NOT_SAVED) };
         assert_eq!(unproven(row, true), kept);
         assert_eq!(unproven(row, false), never);
-        let no_keyring = Row {
-            checked: false,
-            greyed: Some(Greyed::NoKeyring),
-        };
+        let no_keyring = Row { checked: false, greyed: Some(Greyed::NoKeyring) };
         assert_eq!(unproven(no_keyring, false), never);
     }
 
@@ -368,9 +322,7 @@ mod tests {
             let psk = OwnedVariant::try_from(Variant::from("old")).unwrap();
             had.get_mut(WIFI).unwrap().insert("psk".into(), psk);
             let mut want = profile();
-            want.get_mut(WIFI)
-                .unwrap()
-                .insert("psk-flags".into(), OwnedVariant::from(flags));
+            want.get_mut(WIFI).unwrap().insert("psk-flags".into(), OwnedVariant::from(flags));
             assert_eq!(
                 updated(had, WIFI, &Asked::One(Secret::Psk), flags).unwrap(),
                 want,
@@ -378,15 +330,9 @@ mod tests {
             );
         }
 
-        let wep = Secret::Wep {
-            index: 2,
-            kind: crate::need::WepKind::Key,
-        };
+        let wep = Secret::Wep { index: 2, kind: crate::need::WepKind::Key };
         let on = updated(profile(), WIFI, &Asked::One(wep), AGENT_OWNED).unwrap();
-        assert_eq!(
-            u32::try_from(&on[WIFI]["wep-key-flags"]).unwrap(),
-            AGENT_OWNED
-        );
+        assert_eq!(u32::try_from(&on[WIFI]["wep-key-flags"]).unwrap(), AGENT_OWNED);
         assert!(!on[WIFI].contains_key("wep-key2"));
     }
 
@@ -400,10 +346,7 @@ mod tests {
     fn peer(public: &str, flags: u32) -> Peer {
         HashMap::from([
             ("public-key".to_owned(), variant(Variant::from(public))),
-            (
-                "endpoint".to_owned(),
-                variant(Variant::from("192.0.2.1:51820")),
-            ),
+            ("endpoint".to_owned(), variant(Variant::from("192.0.2.1:51820"))),
             ("preshared-key-flags".to_owned(), OwnedVariant::from(flags)),
         ])
     }
@@ -412,16 +355,10 @@ mod tests {
     fn a_wireguard_update_flips_the_private_key_and_each_asked_peer_alone() {
         let wg = wireguard::SETTING;
         let group = HashMap::from([
-            (
-                "private-key-flags".to_owned(),
-                OwnedVariant::from(NOT_SAVED),
-            ),
+            ("private-key-flags".to_owned(), OwnedVariant::from(NOT_SAVED)),
             (
                 "peers".to_owned(),
-                variant(Variant::from(vec![
-                    peer(PEER_A, NOT_SAVED),
-                    peer(PEER_B, 0),
-                ])),
+                variant(Variant::from(vec![peer(PEER_A, NOT_SAVED), peer(PEER_B, 0)])),
             ),
         ]);
         let had = HashMap::from([(wg.to_owned(), group)]);
@@ -444,10 +381,6 @@ mod tests {
         assert_eq!(updated(had.clone(), wg, &asked, AGENT_OWNED), None);
         let private = Asked::WireGuard(vec![Field::Private]);
         let on = updated(had, wg, &private, AGENT_OWNED).expect("no peer is asked");
-        assert_eq!(
-            on[wg]["peers"],
-            variant(Variant::from("peers")),
-            "peers as read"
-        );
+        assert_eq!(on[wg]["peers"], variant(Variant::from("peers")), "peers as read");
     }
 }

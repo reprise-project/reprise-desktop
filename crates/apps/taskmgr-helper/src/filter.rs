@@ -21,13 +21,8 @@ pub fn filter(mode: Mode, pid: u32) -> Vec<libc::sock_filter> {
         nr(libc::SYS_futex),
         1,
         libc::FUTEX_CMD_MASK as u32,
-        &[
-            libc::FUTEX_WAIT,
-            libc::FUTEX_WAKE,
-            libc::FUTEX_WAIT_BITSET,
-            libc::FUTEX_WAKE_BITSET,
-        ]
-        .map(|op| op as u32),
+        &[libc::FUTEX_WAIT, libc::FUTEX_WAKE, libc::FUTEX_WAIT_BITSET, libc::FUTEX_WAKE_BITSET]
+            .map(|op| op as u32),
     ));
     // abort() raises SIGABRT on the process itself, and no other may be signalled this way.
     for call in [libc::SYS_kill, libc::SYS_tkill, libc::SYS_tgkill] {
@@ -42,33 +37,17 @@ pub fn filter(mode: Mode, pid: u32) -> Vec<libc::sock_filter> {
         &[libc::F_GETFD].map(|c| c as u32),
     ));
     if mode == Mode::Inspect {
-        f.extend(s::allow_first_in(
-            nr(libc::SYS_setitimer),
-            &[libc::ITIMER_REAL as u32],
-        ));
+        f.extend(s::allow_first_in(nr(libc::SYS_setitimer), &[libc::ITIMER_REAL as u32]));
         // `Instant::now()` makes this call where the vDSO cannot read the clocksource.
-        f.extend(s::allow_first_in(
-            nr(libc::SYS_clock_gettime),
-            &[libc::CLOCK_MONOTONIC as u32],
-        ));
+        f.extend(s::allow_first_in(nr(libc::SYS_clock_gettime), &[libc::CLOCK_MONOTONIC as u32]));
     }
     if mode == Mode::End {
-        f.extend(s::allow_masked_in(
-            nr(libc::SYS_pidfd_open),
-            1,
-            u32::MAX,
-            &[0],
-        ));
+        f.extend(s::allow_masked_in(nr(libc::SYS_pidfd_open), 1, u32::MAX, &[0]));
         let signals = [libc::SIGTERM as u32, libc::SIGKILL as u32];
         // No siginfo and no flags: the signal goes to the pidfd's process alone.
         f.extend(s::allow_words(
             nr(libc::SYS_pidfd_send_signal),
-            &[
-                (s::arg(1), &signals),
-                (s::arg(2), &[0]),
-                (s::arg_high(2), &[0]),
-                (s::arg(3), &[0]),
-            ],
+            &[(s::arg(1), &signals), (s::arg(2), &[0]), (s::arg_high(2), &[0]), (s::arg(3), &[0])],
         ));
     }
     #[cfg(target_arch = "x86_64")]
@@ -119,10 +98,7 @@ mod tests {
         let f = filter(Mode::Inspect, PID);
         let open = |flags: i32| call(&f, libc::SYS_openat, [0, 0, flags as u64, 0, 0, 0]);
         assert_eq!(open(libc::O_RDONLY | libc::O_CLOEXEC), ALLOW);
-        assert_eq!(
-            open(libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC),
-            ALLOW
-        );
+        assert_eq!(open(libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC), ALLOW);
         for flags in [
             libc::O_WRONLY,
             libc::O_RDWR,
@@ -188,16 +164,9 @@ mod tests {
         let f = filter(Mode::End, PID);
         assert_eq!(call(&f, libc::SYS_pidfd_open, [300, 0, 0, 0, 0, 0]), ALLOW);
         let nonblock = libc::O_NONBLOCK as u64;
-        assert_eq!(
-            call(&f, libc::SYS_pidfd_open, [300, nonblock, 0, 0, 0, 0]),
-            KILL
-        );
+        assert_eq!(call(&f, libc::SYS_pidfd_open, [300, nonblock, 0, 0, 0, 0]), KILL);
         let send_with = |sig: i32, info: u64, flags: u64| {
-            call(
-                &f,
-                libc::SYS_pidfd_send_signal,
-                [3, sig as u64, info, flags, 0, 0],
-            )
+            call(&f, libc::SYS_pidfd_send_signal, [3, sig as u64, info, flags, 0, 0])
         };
         let send = |sig: i32| send_with(sig, 0, 0);
         assert_eq!(send(libc::SIGTERM), ALLOW);

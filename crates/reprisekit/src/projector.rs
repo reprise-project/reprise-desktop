@@ -39,10 +39,7 @@ impl ProjectorLayout {
     /// A tile per [`Projection::ALL`], logical px: tiles widen with their captions and the caption
     /// row grows, the picture keeps its size.
     pub fn compute(u: TextUnits) -> ProjectorLayout {
-        let (w, h) = (
-            u.len(TILE.0),
-            TILE.1 - CAPTION.height + u.len(CAPTION.height),
-        );
+        let (w, h) = (u.len(TILE.0), TILE.1 - CAPTION.height + u.len(CAPTION.height));
         ProjectorLayout {
             width: 2 * PAD + 4 * w + 3 * GAP,
             height: 2 * PAD + h,
@@ -70,10 +67,7 @@ impl ProjectorLayout {
     /// Centred across tile `i`.
     pub fn picture(&self, i: usize) -> Rect {
         let dx = (self.tiles[i].width / self.scale - TILE.0) / 2;
-        let r = Rect {
-            x: PICTURE.x + dx,
-            ..PICTURE
-        };
+        let r = Rect { x: PICTURE.x + dx, ..PICTURE };
         within(self.tiles[i], r, self.scale)
     }
 
@@ -190,9 +184,6 @@ mod tests {
             assert_eq!(l2.picture(i), l.picture(i).scaled(2));
             assert_eq!(l2.caption(i), l.caption(i).scaled(2));
         }
-        assert_eq!(
-            screens(l2.picture(0), 2),
-            screens(l.picture(0), 1).map(|r| r.scaled(2))
-        );
+        assert_eq!(screens(l2.picture(0), 2), screens(l.picture(0), 1).map(|r| r.scaled(2)));
     }
 }

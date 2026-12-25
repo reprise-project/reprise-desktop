@@ -27,12 +27,7 @@ impl Stroke {
         let side = side.round().max(1.0);
         let corner = |c: f32| (c - side / 2.0).round() + side / 2.0;
         let at = [corner(at[0]), corner(at[1])];
-        Stroke {
-            from: at,
-            to: at,
-            width: side,
-            color,
-        }
+        Stroke { from: at, to: at, width: side, color }
     }
 }
 
@@ -77,11 +72,7 @@ pub fn vertices(strokes: &[Stroke]) -> Vec<f32> {
     for s in strokes {
         let (dx, dy) = (s.to[0] - s.from[0], s.to[1] - s.from[1]);
         let len = (dx * dx + dy * dy).sqrt();
-        let (ax, ay) = if len > 0.0 {
-            (dx / len, dy / len)
-        } else {
-            (1.0, 0.0)
-        };
+        let (ax, ay) = if len > 0.0 { (dx / len, dy / len) } else { (1.0, 0.0) };
         let (nx, ny) = (-ay, ax);
         let half_w = s.width / 2.0;
         let half_l = len / 2.0 + half_w;
@@ -102,14 +93,9 @@ pub fn vertices(strokes: &[Stroke]) -> Vec<f32> {
                 s.color[3],
             ]
         };
-        for (su, sv) in [
-            (-1.0, -1.0),
-            (1.0, -1.0),
-            (1.0, 1.0),
-            (-1.0, -1.0),
-            (1.0, 1.0),
-            (-1.0, 1.0),
-        ] {
+        for (su, sv) in
+            [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        {
             out.extend_from_slice(&corner(su, sv));
         }
     }
@@ -129,9 +115,7 @@ pub struct StrokeFx {
 
 impl StrokeFx {
     pub fn new(renderer: &mut GlesRenderer) -> Result<StrokeFx, GlesError> {
-        renderer
-            .with_context(link)?
-            .ok_or(GlesError::ProgramLinkError)
+        renderer.with_context(link)?.ok_or(GlesError::ProgramLinkError)
     }
 }
 
@@ -212,10 +196,7 @@ pub struct Strokes {
 
 impl Default for Strokes {
     fn default() -> Strokes {
-        Strokes {
-            id: Id::new(),
-            commit: Cell::new(CommitCounter::default()),
-        }
+        Strokes { id: Id::new(), commit: Cell::new(CommitCounter::default()) }
     }
 }
 
@@ -378,10 +359,7 @@ mod tests {
         let xs: Vec<f32> = c.iter().map(|p| p[0]).collect();
         let ys: Vec<f32> = c.iter().map(|p| p[1]).collect();
         let span = |a: &[f32]| {
-            (
-                a.iter().cloned().fold(f32::MAX, f32::min),
-                a.iter().cloned().fold(f32::MIN, f32::max),
-            )
+            (a.iter().cloned().fold(f32::MAX, f32::min), a.iter().cloned().fold(f32::MIN, f32::max))
         };
         assert_eq!(span(&xs), (8.5, 11.5), "1 each side, plus half a pixel");
         assert_eq!(span(&ys), (18.5, 21.5));
@@ -407,14 +385,8 @@ mod tests {
         }]);
         let c = corners(&v);
         for p in &c {
-            assert!(
-                (p[0].abs() - 1.0).abs() < 1e-6,
-                "across: 0.5 + 0.5, got {p:?}"
-            );
-            assert!(
-                p[1] == -1.0 || p[1] == 11.0,
-                "along: cap 0.5 + 0.5, got {p:?}"
-            );
+            assert!((p[0].abs() - 1.0).abs() < 1e-6, "across: 0.5 + 0.5, got {p:?}");
+            assert!(p[1] == -1.0 || p[1] == 11.0, "along: cap 0.5 + 0.5, got {p:?}");
         }
         let first = &v[..FLOATS];
         assert_eq!(&first[4..6], &[5.5, 0.5]);

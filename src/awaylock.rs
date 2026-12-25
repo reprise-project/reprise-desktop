@@ -110,10 +110,7 @@ async fn run(reports: Sender<Seen>, targets: async_channel::Receiver<String>) {
             let t = target.clone();
             let follow = async {
                 reprisebus::bluez::follow(&conn, &t, |connected| {
-                    let _ = reports.send(Seen {
-                        target: t.clone(),
-                        connected,
-                    });
+                    let _ = reports.send(Seen { target: t.clone(), connected });
                 })
                 .await;
                 None
@@ -229,11 +226,7 @@ mod tests {
         assert_eq!(w.seen(PHONE, false), Step::Nothing, "still away");
         assert_eq!(w.grace_over(), Step::Lock);
         assert_eq!(w.grace_over(), Step::Nothing, "locks once");
-        assert_eq!(
-            w.seen(PHONE, false),
-            Step::Nothing,
-            "no second lock while away"
-        );
+        assert_eq!(w.seen(PHONE, false), Step::Nothing, "no second lock while away");
     }
 
     #[test]
@@ -251,10 +244,7 @@ mod tests {
         let thread = starts.try_recv().expect("a thread for the device");
         assert_eq!(thread.try_recv().as_deref(), Ok(PHONE));
         follow(&mut h, "AA:BB:CC:DD:EE:02");
-        assert!(
-            starts.try_recv().is_err(),
-            "the same thread takes another device"
-        );
+        assert!(starts.try_recv().is_err(), "the same thread takes another device");
         assert_eq!(thread.try_recv().as_deref(), Ok("AA:BB:CC:DD:EE:02"));
         follow(&mut h, "");
         assert!(thread.is_closed(), "off, it ends");
@@ -266,11 +256,7 @@ mod tests {
         w.seen(PHONE, true);
         assert_eq!(w.seen(PHONE, false), Step::Arm);
         assert_eq!(w.seen(PHONE, true), Step::Disarm);
-        assert_eq!(
-            w.grace_over(),
-            Step::Nothing,
-            "a timer firing late locks nothing"
-        );
+        assert_eq!(w.grace_over(), Step::Nothing, "a timer firing late locks nothing");
         assert_eq!(w.seen(PHONE, false), Step::Arm, "the next drop arms again");
     }
 

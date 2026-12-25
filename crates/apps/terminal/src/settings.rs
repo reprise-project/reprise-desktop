@@ -84,10 +84,7 @@ pub struct Profile {
 }
 
 pub fn path() -> PathBuf {
-    reprisexdg::config_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("terminal.toml")
+    reprisexdg::config_home().unwrap_or_default().join("reprise").join("terminal.toml")
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -104,11 +101,7 @@ impl Loaded {
             SIZE_PX => "size".to_owned(),
             k => k.to_owned(),
         };
-        overlay(
-            &self.settings,
-            live,
-            &self.dropped.iter().map(key).collect(),
-        )
+        overlay(&self.settings, live, &self.dropped.iter().map(key).collect())
     }
 }
 
@@ -130,9 +123,7 @@ pub fn try_load(path: &Path) -> Result<Option<Loaded>, Unread> {
     };
     let line = |at: usize| Unread::Line(1 + bytes.iter().take(at).filter(|b| **b == b'\n').count());
     let text = std::str::from_utf8(&bytes).map_err(|e| line(e.valid_up_to()))?;
-    let table = text
-        .parse::<toml::Table>()
-        .map_err(|e| line(e.span().map_or(0, |s| s.start)))?;
+    let table = text.parse::<toml::Table>().map_err(|e| line(e.span().map_or(0, |s| s.start)))?;
     let mut out = Loaded::default();
     let mut good = toml::Table::new();
     for (key, value) in upgraded(table) {
@@ -191,10 +182,7 @@ pub fn shown(path: &Path) -> String {
 /// [`try_load`], with the defaults for what cannot be read.
 #[cfg(test)]
 pub fn load(path: &Path) -> Settings {
-    try_load(path)
-        .unwrap_or_default()
-        .unwrap_or_default()
-        .settings
+    try_load(path).unwrap_or_default().unwrap_or_default().settings
 }
 
 pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
@@ -213,11 +201,7 @@ pub struct Change {
 
 impl Change {
     pub fn new(shown: Settings, want: Settings) -> Change {
-        Change {
-            keys: differing(&shown, &want),
-            shown,
-            want,
-        }
+        Change { keys: differing(&shown, &want), shown, want }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -319,11 +303,7 @@ mod tests {
     fn unknown_keys_ignored() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("terminal.toml");
-        std::fs::write(
-            &p,
-            "scrollback = 500\ntab_colour = \"red\"\n[later]\nx = 1\n",
-        )
-        .unwrap();
+        std::fs::write(&p, "scrollback = 500\ntab_colour = \"red\"\n[later]\nx = 1\n").unwrap();
         let s = load(&p);
         assert_eq!(s.scrollback, 500);
         assert_eq!(s.size, 10, "keys the file leaves out keep their default");
@@ -342,10 +322,7 @@ mod tests {
         std::fs::write(&p, "size_px = 16\n").unwrap();
         save(&p, &load(&p)).unwrap();
         let text = std::fs::read_to_string(&p).unwrap();
-        assert!(
-            text.contains("size = 12") && !text.contains("size_px"),
-            "{text}"
-        );
+        assert!(text.contains("size = 12") && !text.contains("size_px"), "{text}");
     }
 
     #[test]
@@ -397,10 +374,7 @@ mod tests {
             scheme: "light".into(),
             see_through: true,
             opacity: 60,
-            profiles: vec![Profile {
-                name: "Top".into(),
-                command: "htop".into(),
-            }],
+            profiles: vec![Profile { name: "Top".into(), command: "htop".into() }],
         };
         save(&p, &s).unwrap();
         assert_eq!(load(&p), s);
@@ -411,18 +385,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("terminal.toml");
         assert_eq!(try_load(&p), Ok(None), "a missing file is no error");
-        for text in [
-            &b"scrollback = 500\nsize = = 3\n"[..],
-            b"size = 9\nfont = \"\xe9\"\n",
-        ] {
+        for text in [&b"scrollback = 500\nsize = = 3\n"[..], b"size = 9\nfont = \"\xe9\"\n"] {
             std::fs::write(&p, text).unwrap();
             assert_eq!(try_load(&p), Err(Unread::Line(2)));
         }
-        assert_eq!(
-            load(&p),
-            Settings::default(),
-            "startup runs on the defaults"
-        );
+        assert_eq!(load(&p), Settings::default(), "startup runs on the defaults");
     }
 
     #[test]
@@ -446,15 +413,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("reprise").join("terminal.toml");
         assert_eq!(State::load(&p), State::default(), "no file, no size");
-        State {
-            window: Some((900, 500)),
-        }
-        .save(&p);
+        State { window: Some((900, 500)) }.save(&p);
         assert_eq!(State::load(&p).window, Some((900, 500)));
-        State {
-            window: Some((3, 3)),
-        }
-        .save(&p);
+        State { window: Some((3, 3)) }.save(&p);
         assert_eq!(
             State::load(&p).window,
             Some(repriseapp::MIN_SIZE),
@@ -465,17 +426,10 @@ mod tests {
     #[test]
     fn an_overlay_takes_only_the_named_fields() {
         let base = Settings::default();
-        let want = Settings {
-            size: 15,
-            ..Settings::default()
-        };
+        let want = Settings { size: 15, ..Settings::default() };
         let keys = differing(&base, &want);
         assert_eq!(keys, BTreeSet::from(["size".to_string()]));
-        let file = Settings {
-            scheme: "light".into(),
-            scrollback: 300,
-            ..Settings::default()
-        };
+        let file = Settings { scheme: "light".into(), scrollback: 300, ..Settings::default() };
         let merged = overlay(&file, &want, &keys);
         assert_eq!(merged, Settings { size: 15, ..file });
     }

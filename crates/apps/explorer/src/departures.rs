@@ -135,9 +135,7 @@ impl Departures {
     pub(crate) fn heir(&self, at: impl Fn(&Path) -> Option<usize>) -> Option<Heir> {
         let lost = self.lost.as_ref()?;
         let own = lost.gone.iter().find(|p| self.removed.contains_key(*p));
-        let i = own.map_or(Some(lost.first), |own| {
-            lost.listed.iter().position(|p| p == own)
-        })?;
+        let i = own.map_or(Some(lost.first), |own| lost.listed.iter().position(|p| p == own))?;
         let (before, after) = lost.listed.split_at(i);
         let near = (after.iter().find_map(|p| at(p)))
             .or_else(|| before.iter().rev().find_map(|p| at(p)))?;

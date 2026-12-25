@@ -59,9 +59,7 @@ impl SettingsApp {
             ["Alt+Shift+Num_Lock", "Alt+Shift+Pointer_EnableKeys"]
                 .map(|keys| model::Shortcut::new(keys, &what, ""))
         });
-        (high_contrast.into_iter())
-            .chain(mouse_keys.into_iter().flatten())
-            .collect()
+        (high_contrast.into_iter()).chain(mouse_keys.into_iter().flatten()).collect()
     }
 
     /// (High Contrast, MouseKeys).
@@ -75,12 +73,7 @@ impl SettingsApp {
         let binds = (self.want.shortcuts.iter().enumerate())
             .filter(|(i, _)| row != Some(model::Row::Bind(*i)))
             .map(|(_, o)| o.clone());
-        let name = |app: &str| {
-            self.app_names
-                .get(app)
-                .cloned()
-                .unwrap_or_else(|| app.to_string())
-        };
+        let name = |app: &str| self.app_names.get(app).cloned().unwrap_or_else(|| app.to_string());
         let programs = (self.want.programs.iter().enumerate())
             .filter(|(i, p)| row != Some(model::Row::Program(*i)) && !p.keys.is_empty())
             .map(|(_, p)| {
@@ -163,9 +156,8 @@ impl SettingsApp {
     }
 
     pub(crate) fn sync_shortcut_buttons(&mut self) {
-        let on = (self.shortcuts.selection.picked())
-            .and_then(|i| model::row(&self.want, i))
-            .is_some();
+        let on =
+            (self.shortcuts.selection.picked()).and_then(|i| model::row(&self.want, i)).is_some();
         let page = &mut self.sheet.pages[Page::Shortcuts.index()];
         page.set_enabled(pages::SC_EDIT, on);
         page.set_enabled(pages::SC_REMOVE, on);
@@ -222,13 +214,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn layouts_changed(&mut self, select: Option<usize>) -> Reply {
-        pages::fill_layouts(
-            &mut self.sheet,
-            &self.want,
-            &self.xkb,
-            &self.system_layout,
-            select,
-        );
+        pages::fill_layouts(&mut self.sheet, &self.want, &self.xkb, &self.system_layout, select);
         self.sync_apply();
         Reply::redraw()
     }

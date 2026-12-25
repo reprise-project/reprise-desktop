@@ -287,10 +287,8 @@ pub struct State {
     pub keyring_grant: crate::mapfocus::KeyringGrant,
     /// The client whose password box last heard the person, and when
     /// ([`State::note_password_input`]).
-    pub password_typed: Option<(
-        smithay::reexports::wayland_server::backend::ClientId,
-        std::time::Instant,
-    )>,
+    pub password_typed:
+        Option<(smithay::reexports::wayland_server::backend::ClientId, std::time::Instant)>,
     /// The window whose caption button is lit (`State::frame_hover`).
     pub hot_frame: Option<WindowId>,
     /// Windows whose caption buttons are still fading (`hoverfade`).
@@ -485,16 +483,12 @@ pub struct State {
     /// Refreshes the glass a held frame left stale once `[glass]
     /// blur_rate`'s cap is up (`reblur`), while armed, and the outputs
     /// that held since.
-    pub reblur: Option<(
-        smithay::reexports::calloop::RegistrationToken,
-        Vec<smithay::output::Output>,
-    )>,
+    pub reblur:
+        Option<(smithay::reexports::calloop::RegistrationToken, Vec<smithay::output::Output>)>,
     /// Asks for the frame that catches up glass a held frame left behind its own window's
     /// program (`reblur`), while armed, and the outputs that owe since.
-    pub owed_reblur: Option<(
-        smithay::reexports::calloop::RegistrationToken,
-        Vec<smithay::output::Output>,
-    )>,
+    pub owed_reblur:
+        Option<(smithay::reexports::calloop::RegistrationToken, Vec<smithay::output::Output>)>,
     /// The snap outline and grid, and each app's remembered frame
     /// (`placement`).
     pub wm: crate::placement::Wm,
@@ -630,9 +624,7 @@ impl State {
 
     /// Disconnect `client` and free its objects, its windows with them, at once.
     pub fn drop_client(&mut self, client: ClientId) {
-        self.dh
-            .backend_handle()
-            .kill_client(client.clone(), DisconnectReason::ConnectionClosed);
+        self.dh.backend_handle().kill_client(client.clone(), DisconnectReason::ConnectionClosed);
         self.dropped_clients.push(client);
         self.drop_kick.ping();
     }
@@ -647,9 +639,7 @@ impl State {
         host: Host,
     ) -> Result<State, Box<dyn std::error::Error>> {
         let listening = listen()?;
-        let socket = (listening.socket_name().unwrap_or_default())
-            .to_string_lossy()
-            .into_owned();
+        let socket = (listening.socket_name().unwrap_or_default()).to_string_lossy().into_owned();
         crate::accept::listen(&handle, listening, crate::accept::PER_PEER)?;
         State::on_display(config, config_path, handle, signal, socket, host)
     }
@@ -685,10 +675,7 @@ impl State {
         let (drop_kick, kick) = make_ping()?;
         handle.insert_source(kick, move |_, _, state: &mut State| {
             for id in std::mem::take(&mut state.dropped_clients) {
-                let _ = display
-                    .borrow_mut()
-                    .backend()
-                    .dispatch_single_client(state, id);
+                let _ = display.borrow_mut().backend().dispatch_single_client(state, id);
             }
             state.ime_sync_grab();
             state.clip_keep_orphaned();
@@ -700,11 +687,7 @@ impl State {
         let mut seat = seat_state.new_wl_seat(&dh, "seat0");
         let kb = &config.keyboard;
         if seat
-            .add_keyboard(
-                crate::config::xkb_config(kb),
-                kb.repeat_delay,
-                kb.repeat_rate,
-            )
+            .add_keyboard(crate::config::xkb_config(kb), kb.repeat_delay, kb.repeat_rate)
             .is_err()
         {
             log::warn!(
@@ -770,22 +753,13 @@ impl State {
         }
         let ((app_index, app_files), search_providers, app_uninstall) =
             scanned.flatten().unwrap_or_default();
-        log::info!(
-            "icon theme {} ({} entries indexed)",
-            config.icons.theme,
-            app_index.len()
-        );
+        log::info!("icon theme {} ({} entries indexed)", config.icons.theme, app_index.len());
         let paths = crate::startread::Paths::now();
         let start = match session {
             true => crate::startread::at_start(&config),
             false => crate::startread::Start::empty(&paths),
         };
-        let crate::startread::Saved {
-            persisted: saved,
-            kept,
-            file_dialog,
-            widgets,
-        } = start.saved;
+        let crate::startread::Saved { persisted: saved, kept, file_dialog, widgets } = start.saved;
         let persisted = start.owed.saved.is_none().then(|| saved.clone());
         let quick_read = start.quicklaunch.is_some();
         let quicklaunch = start.quicklaunch.unwrap_or_default();
@@ -968,10 +942,7 @@ impl State {
             // A slideshow picks its first picture once the loop runs.
             wallpaper: (config.wallpaper.slideshow.is_none())
                 .then(|| {
-                    let shared = config
-                        .wallpaper
-                        .for_desktop(0)
-                        .map(std::path::Path::to_path_buf);
+                    let shared = config.wallpaper.for_desktop(0).map(std::path::Path::to_path_buf);
                     crate::wallpaperview::Paths::with_own(shared, &config.wallpaper)
                 })
                 .filter(|p| !p.is_empty())
@@ -1171,10 +1142,7 @@ impl State {
                 ("held balloons", crate::notifyview::fullscreen_changed(self)),
             ];
             for (what, stale) in stale {
-                assert!(
-                    !stale,
-                    "{what} changed on a turn that left `Toplevels::dirty` unset"
-                );
+                assert!(!stale, "{what} changed on a turn that left `Toplevels::dirty` unset");
             }
         }
         crate::idle::inhibitors_settle(self);
@@ -1226,10 +1194,7 @@ impl State {
         if let Some(p) = self.access.click_at {
             return p;
         }
-        self.seat
-            .get_pointer()
-            .map(|p| p.current_location())
-            .unwrap_or_default()
+        self.seat.get_pointer().map(|p| p.current_location()).unwrap_or_default()
     }
 
     /// Ask every output for a new frame for a change on the scene.
@@ -1442,10 +1407,7 @@ pub fn caption_text(theme: &crate::theme::Theme) -> Rc<TextRenderer> {
         Some(s) => reprisekit::look::caption_text(s),
         None => {
             // Classic sets no dialog, so it loads no second dialog font.
-            let fonts = crate::theme::FontConfig {
-                shell_dlg: None,
-                ..theme.fonts.clone()
-            };
+            let fonts = crate::theme::FontConfig { shell_dlg: None, ..theme.fonts.clone() };
             Rc::new(TextRenderer::load(&fonts))
         }
     }
@@ -1457,10 +1419,7 @@ pub fn start_text(theme: &crate::theme::Theme) -> TextRenderer {
     match theme.look.style() {
         Some(s) => TextRenderer::load(&s.start_text.font()),
         None => {
-            let fonts = crate::theme::FontConfig {
-                shell_dlg: None,
-                ..theme.fonts.clone()
-            };
+            let fonts = crate::theme::FontConfig { shell_dlg: None, ..theme.fonts.clone() };
             TextRenderer::load(&fonts)
         }
     }
@@ -1473,9 +1432,7 @@ const CLIENT_BUFFER_MAX: usize = 4 << 20;
 /// The display every client connects to.
 fn new_display<D: 'static>() -> std::io::Result<Display<D>> {
     let display = Display::new().map_err(std::io::Error::other)?;
-    display
-        .handle()
-        .set_default_max_buffer_size(CLIENT_BUFFER_MAX);
+    display.handle().set_default_max_buffer_size(CLIENT_BUFFER_MAX);
     Ok(display)
 }
 
@@ -1546,10 +1503,7 @@ impl ClientState {
     }
 
     pub fn holding(self, place: crate::accept::Held) -> Self {
-        ClientState {
-            place: std::sync::Mutex::new(Some(place)),
-            ..self
-        }
+        ClientState { place: std::sync::Mutex::new(Some(place)), ..self }
     }
 }
 
@@ -1609,9 +1563,7 @@ mod tests {
         dh.insert_client(server, Arc::new(NoData)).unwrap();
         let mut request = |opcode: u32, new_id: u32| {
             let words: [u32; 3] = [1, (12 << 16) | opcode, new_id];
-            client
-                .write_all(&words.map(u32::to_ne_bytes).concat())
-                .unwrap();
+            client.write_all(&words.map(u32::to_ne_bytes).concat()).unwrap();
             display.dispatch_clients(&mut Flood).unwrap();
         };
         request(1, 2);
@@ -1651,10 +1603,7 @@ mod tests {
     fn a_styled_caption_renderer_is_the_one_the_kits_popups_draw_with() {
         let theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Glass);
         let style = theme.look.style().unwrap();
-        assert!(Rc::ptr_eq(
-            &caption_text(&theme),
-            &reprisekit::look::caption_text(style)
-        ));
+        assert!(Rc::ptr_eq(&caption_text(&theme), &reprisekit::look::caption_text(style)));
     }
 
     #[test]
@@ -1774,15 +1723,9 @@ mod tests {
         let f = h.map_toplevel(&mut c, "player", 300, 200);
         h.state.set_fullscreen(f.id, true);
         h.roundtrip(&mut c);
-        assert!(
-            asks(&mut h, &mut c, t),
-            "the fullscreen window draws transparency"
-        );
+        assert!(asks(&mut h, &mut c, t), "the fullscreen window draws transparency");
         h.draw_opaque(&mut c, f, 0xff00_0000);
-        assert!(
-            !asks(&mut h, &mut c, t),
-            "under an opaque fullscreen window"
-        );
+        assert!(!asks(&mut h, &mut c, t), "under an opaque fullscreen window");
         h.state.set_fullscreen(f.id, false);
         h.roundtrip(&mut c);
         assert!(asks(&mut h, &mut c, t), "the window left fullscreen");
@@ -1805,19 +1748,12 @@ mod tests {
         h.state.set_fullscreen(f.id, true);
         h.roundtrip(&mut c);
         h.draw_opaque(&mut c, f, 0xff00_0000);
-        assert!(
-            !asks(&mut h, &mut c, t),
-            "under an opaque fullscreen window"
-        );
+        assert!(!asks(&mut h, &mut c, t), "under an opaque fullscreen window");
         let am: WpAlphaModifierV1 = c.bind("wp_alpha_modifier_v1", 1);
         let fs = c.side.shells[f.shell].surface.clone();
-        am.get_surface(&fs, &c.qh(), ())
-            .set_multiplier(u32::MAX / 2);
+        am.get_surface(&fs, &c.qh(), ()).set_multiplier(u32::MAX / 2);
         h.draw_opaque(&mut c, f, 0xff00_0000);
-        assert!(
-            asks(&mut h, &mut c, t),
-            "the fullscreen window draws at half alpha"
-        );
+        assert!(asks(&mut h, &mut c, t), "the fullscreen window draws at half alpha");
     }
 
     #[test]
@@ -1946,11 +1882,7 @@ mod tests {
         crate::backend::send_frame_callbacks(&mut h.state, &a);
         crate::backend::send_frame_callbacks(&mut h.state, &b);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.preferred_scales,
-            [2],
-            "only TEST-2 holds the pointer"
-        );
+        assert_eq!(c.side.preferred_scales, [2], "only TEST-2 holds the pointer");
         assert_eq!(c.side.preferred_transforms, [] as [u32; 0]);
     }
 
@@ -1961,11 +1893,7 @@ mod tests {
         let b = h.output("TEST-2", 1024, 768);
         let mut c = h.connect();
         let cursor = h.bare_surface(&mut c);
-        assert_eq!(
-            h.state.commit_outputs(&cursor, None),
-            None,
-            "nothing places it"
-        );
+        assert_eq!(h.state.commit_outputs(&cursor, None), None, "nothing places it");
         h.state.cursor = CursorImageStatus::Surface(cursor.clone());
         assert_eq!(
             h.state.commit_outputs(&cursor, None),
@@ -2007,18 +1935,13 @@ mod tests {
         ) {
             return;
         }
-        let conf = reprisexdg::config_home()
-            .expect("a config home")
-            .join("fontconfig");
+        let conf = reprisexdg::config_home().expect("a config home").join("fontconfig");
         std::fs::create_dir_all(&conf).expect("mkdir");
         // SAFETY: set before fontconfig starts, in a child running this test alone.
         unsafe { std::env::set_var("FONTCONFIG_FILE", conf.join("fonts.conf")) };
         let stopped = crate::harness::StoppedMount::over(&conf);
         let text = reprisekit::text::TextRenderer::load(&Default::default());
-        assert!(
-            text.measure("\u{4E2D}", false, 11) > 0,
-            "the char takes a box"
-        );
+        assert!(text.measure("\u{4E2D}", false, 11) > 0, "the char takes a box");
         drop(stopped);
     }
 
@@ -2034,24 +1957,16 @@ mod tests {
         let fonts = reprisexdg::data_home().expect("a data home").join("fonts");
         std::fs::create_dir_all(&fonts).expect("mkdir");
         // Read directly, or through the system config's include of the user's.
-        let conf = reprisexdg::config_home()
-            .expect("a config home")
-            .join("fontconfig");
+        let conf = reprisexdg::config_home().expect("a config home").join("fontconfig");
         std::fs::create_dir_all(&conf).expect("mkdir");
         let text = format!("<fontconfig><dir>{}</dir></fontconfig>\n", fonts.display());
         std::fs::write(conf.join("fonts.conf"), text).expect("write");
         let stopped = crate::harness::StoppedMount::over(&fonts);
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        assert!(
-            !reprisekit::text::families().is_empty(),
-            "the system's fonts"
-        );
+        assert!(!reprisekit::text::families().is_empty(), "the system's fonts");
         let cache = reprisexdg::cache_home().expect("a cache home");
-        assert!(
-            !cache.join("reprise/fonts").exists(),
-            "no font cache is written"
-        );
+        assert!(!cache.join("reprise/fonts").exists(), "no font cache is written");
         drop(stopped);
     }
 }

@@ -70,18 +70,11 @@ pub(super) fn result_groups<'a>(
     };
     let named = |names: &[String]| -> Vec<ResultRow> {
         (names.iter())
-            .map(|name| ResultRow {
-                name: name.clone(),
-                ..ResultRow::default()
-            })
+            .map(|name| ResultRow { name: name.clone(), ..ResultRow::default() })
             .collect()
     };
     let calc: Vec<String> = calc.map(str::to_string).into_iter().collect();
-    group(
-        ResultKind::Calc,
-        tr!("start-search-calculator"),
-        named(&calc),
-    );
+    group(ResultKind::Calc, tr!("start-search-calculator"), named(&calc));
     let apps = &apps[..apps.len().min(SEARCH_ROWS)];
     let programs = (
         ResultKind::Programs,
@@ -109,19 +102,11 @@ pub(super) fn result_groups<'a>(
     for (s, (heading, rows)) in found.enumerate() {
         let rows = &rows[..rows.len().min(SEARCH_ROWS)];
         let rows: Vec<ResultRow> = (rows.iter())
-            .map(|f| ResultRow {
-                name: f.name(),
-                icon: None,
-                detail: f.detail(dirs),
-            })
+            .map(|f| ResultRow { name: f.name(), icon: None, detail: f.detail(dirs) })
             .collect();
         group(
             ResultKind::Found(s),
-            tr!(
-                "start-search-found",
-                heading = heading,
-                count = rows.len().to_string()
-            ),
+            tr!("start-search-found", heading = heading, count = rows.len().to_string()),
             rows,
         );
     }
@@ -152,12 +137,7 @@ impl State {
         let query = v.model.query().to_string();
         self.file_query_changed(SearchOwner::StartPanel, &query, SEARCH_ROWS);
         let live = crate::loginlink::desk_offers(self);
-        let State {
-            start_panel,
-            app_index,
-            app_files,
-            ..
-        } = self;
+        let State { start_panel, app_index, app_files, .. } = self;
         if let Some(v) = start_panel.as_mut() {
             // Entries sharing a name all show here, told apart by their second line.
             v.result_apps = panel_matches(&query, app_index, app_files, SEARCH_ROWS);
@@ -180,14 +160,7 @@ impl State {
         let Some(scale) = self.start_panel_scale() else {
             return;
         };
-        let State {
-            start_panel,
-            app_index,
-            icons,
-            desktop,
-            recent,
-            ..
-        } = self;
+        let State { start_panel, app_index, icons, desktop, recent, .. } = self;
         let Some(v) = start_panel.as_mut() else {
             return;
         };
@@ -202,13 +175,9 @@ impl State {
             .collect();
         let calc = v.answer.as_ref().map(|(row, _)| row.clone());
         let sections: Vec<_> = v.search.sections().collect();
-        let headings: Vec<_> = sections
-            .iter()
-            .map(|(source, _)| source.heading())
-            .collect();
-        let found = (headings.iter())
-            .zip(&sections)
-            .map(|(heading, (_, rows))| (&**heading, *rows));
+        let headings: Vec<_> = sections.iter().map(|(source, _)| source.heading()).collect();
+        let found =
+            (headings.iter()).zip(&sections).map(|(heading, (_, rows))| (&**heading, *rows));
         let (mut groups, kinds) = result_groups(
             calc.as_deref(),
             &names,
@@ -222,9 +191,8 @@ impl State {
         if calc.is_some() {
             icon_rows.push(calc_icon(icons, px));
         }
-        let app_icons: Vec<Option<Canvas>> = (v.result_apps.iter())
-            .map(|&i| app_icon(icons, &app_index[i], px))
-            .collect();
+        let app_icons: Vec<Option<Canvas>> =
+            (v.result_apps.iter()).map(|&i| app_icon(icons, &app_index[i], px)).collect();
         let setting_icons: Vec<Option<Canvas>> = (v.result_settings.iter())
             .map(|s| s.icon(app_index).and_then(|n| unread(icons, &n, px)))
             .collect();
@@ -236,10 +204,7 @@ impl State {
         with_mime(desktop.as_ref(), |mime| {
             for (source, rows) in v.search.sections() {
                 let rows = &rows[..rows.len().min(SEARCH_ROWS)];
-                icon_rows.extend(
-                    rows.iter()
-                        .map(|f| v.search.icon(source, f, mime, icons, px)),
-                );
+                icon_rows.extend(rows.iter().map(|f| v.search.icon(source, f, mime, icons, px)));
             }
         });
         let rows = groups.iter_mut().flat_map(|g| g.rows.iter_mut());

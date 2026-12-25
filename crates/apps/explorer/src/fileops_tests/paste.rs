@@ -19,30 +19,17 @@ fn paste_greys_with_no_files_on_the_clipboard_but_ctrl_v_still_asks() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
 
     repriseapp::fake_clipboard_files(true);
-    assert!(
-        ex.menu_state().can_paste,
-        "files on the clipboard: Paste is live"
-    );
+    assert!(ex.menu_state().can_paste, "files on the clipboard: Paste is live");
     repriseapp::fake_clipboard_files(false);
-    assert!(
-        !ex.menu_state().can_paste,
-        "no files on the clipboard: Paste greys"
-    );
+    assert!(!ex.menu_state().can_paste, "no files on the clipboard: Paste greys");
 
     let ctrl_v = repriseapp::KeyInput {
         sym: 'v' as u32,
         utf8: None,
-        mods: repriseapp::Mods {
-            ctrl: true,
-            shift: false,
-            alt: false,
-        },
+        mods: repriseapp::Mods { ctrl: true, shift: false, alt: false },
         edit: None,
     };
-    assert!(
-        ex.key_inner(ctrl_v, &mut ctx).paste_files,
-        "Ctrl+V asks the clipboard anyway"
-    );
+    assert!(ex.key_inner(ctrl_v, &mut ctx).paste_files, "Ctrl+V asks the clipboard anyway");
 }
 
 /// Pastes `paths` as a cut (or a copy) and runs it to its end, a failure box answered Cancel:
@@ -74,11 +61,7 @@ fn paste_cut(ex: &mut Explorer, paths: Vec<PathBuf>, read: u64, ctx: &mut repris
     ex.run(Command::Paste, ctx);
     let clip = FileClip { cut: true, paths };
     let started = ex.pasted_read(clip, Some(repriseapp::CutId(read)), ctx);
-    assert_eq!(
-        started.cut_moved,
-        [],
-        "a paste clears nothing when it starts"
-    );
+    assert_eq!(started.cut_moved, [], "a paste clears nothing when it starts");
 }
 
 /// The cut reads each put's end trims, in order, till every put ran.
@@ -107,11 +90,7 @@ fn a_cut_moving_clears_its_own_read_and_not_a_cut_read_since_that_moved_nothing(
     paste_cut(&mut ex, vec![src.join("a.txt")], 1, &mut ctx);
     assert!(ex.put.is_some(), "a's move runs");
     paste_cut(&mut ex, vec![dest.join("b.txt")], 2, &mut ctx);
-    assert_eq!(
-        cut_clears(&mut ex, &mut ctx),
-        [1],
-        "a's end clears a's read alone"
-    );
+    assert_eq!(cut_clears(&mut ex, &mut ctx), [1], "a's end clears a's read alone");
 }
 
 #[test]
@@ -128,11 +107,7 @@ fn a_cut_queued_behind_another_is_cleared_at_its_own_end() {
     paste_cut(&mut ex, vec![one.join("a.txt")], 1, &mut ctx);
     paste_cut(&mut ex, vec![two.join("b.txt")], 2, &mut ctx);
     assert_eq!(ex.put_queue.len(), 1, "b waits behind a");
-    assert_eq!(
-        cut_clears(&mut ex, &mut ctx),
-        [1, 2],
-        "each end clears its own read"
-    );
+    assert_eq!(cut_clears(&mut ex, &mut ctx), [1, 2], "each end clears its own read");
     assert!(dest.join("a.txt").exists() && dest.join("b.txt").exists());
 }
 
@@ -151,11 +126,7 @@ fn a_cut_is_used_up_when_its_move_lands_and_a_copy_or_a_cut_left_in_place_is_not
         paste_to_its_end(&mut ex, paths, cut, |_, _| {}, &mut ctx)
     };
     assert_eq!(paste(&copies, false), (false, None), "a copy stays");
-    assert_eq!(
-        paste(&src, true),
-        (false, None),
-        "a cut pasted into its own folder stays"
-    );
+    assert_eq!(paste(&src, true), (false, None), "a cut pasted into its own folder stays");
     assert_eq!(
         paste(&dest, true),
         (false, Some(vec![src.join("a.txt")])),
@@ -167,10 +138,7 @@ fn a_cut_is_used_up_when_its_move_lands_and_a_copy_or_a_cut_left_in_place_is_not
 #[test]
 fn moving_out_the_only_subfolder_of_an_unopened_folder_takes_its_plus_away() {
     // A tempdir's default name is dotted, which the Folders tree hides.
-    let t = tempfile::Builder::new()
-        .prefix("tree")
-        .tempdir()
-        .expect("a temp dir");
+    let t = tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir");
     let [src, dest] = ["src", "dest"].map(|n| t.path().join(n));
     std::fs::create_dir_all(src.join("merge")).expect("mkdir");
     std::fs::create_dir(&dest).expect("mkdir");
@@ -180,16 +148,10 @@ fn moving_out_the_only_subfolder_of_an_unopened_folder_takes_its_plus_away() {
     ex.show(Place::Folder(dest.clone()), &mut ctx);
     let plus = |ex: &Explorer| {
         let path = ex.tree_path_of(&Place::Folder(src.clone()))?;
-        ex.tree
-            .node(&path)
-            .map(|n| (n.has_children, n.children.len()))
+        ex.tree.node(&path).map(|n| (n.has_children, n.children.len()))
     };
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| plus(ex).is_some());
-    assert_eq!(
-        plus(&ex),
-        Some((true, 0)),
-        "src shows a + and is not opened"
-    );
+    assert_eq!(plus(&ex), Some((true, 0)), "src shows a + and is not opened");
 
     paste_to_its_end(&mut ex, vec![src.join("merge")], true, |_, _| {}, &mut ctx);
     assert!(dest.join("merge").is_dir(), "merge moved");
@@ -217,29 +179,19 @@ fn a_cut_cancelled_at_the_replace_box_stays_and_a_skip_takes_only_the_moved_item
         let mut ex = crate::tests::test_explorer(Place::Folder(dest.clone()), &mut ctx);
         let paths = vec![src.join("a.txt"), src.join("b.txt")];
         let key = |ex: &mut Explorer, ctx: &mut repriseapp::Ctx| {
-            assert!(
-                matches!(ex.dialog(), Some(Dialog::Replace(_))),
-                "a.txt is asked about"
-            );
+            assert!(matches!(ex.dialog(), Some(Dialog::Replace(_))), "a.txt is asked about");
             match answer {
                 '\x1b' => ex.dialog_event(key_event_escape(), ctx),
                 c => ex.dialog_event(key_event_alt(c), ctx),
             };
         };
         let (started, moved) = paste_to_its_end(&mut ex, paths, true, key, &mut ctx);
-        let names = |m: Vec<PathBuf>| {
-            m.iter()
-                .map(|p| p.strip_prefix(&src).unwrap().into())
-                .collect()
-        };
+        let names =
+            |m: Vec<PathBuf>| m.iter().map(|p| p.strip_prefix(&src).unwrap().into()).collect();
         let moved: Option<Vec<PathBuf>> = moved.map(names);
         ((started, moved), src.join("b.txt").exists())
     };
-    assert_eq!(
-        paste('\x1b'),
-        ((false, None), true),
-        "Cancel keeps the cut and b.txt"
-    );
+    assert_eq!(paste('\x1b'), ((false, None), true), "Cancel keeps the cut and b.txt");
     assert_eq!(
         paste('s'),
         ((false, Some(vec![PathBuf::from("b.txt")])), false),
@@ -279,17 +231,8 @@ fn a_paste_into_the_same_folder_lands_as_a_copy() {
 
     let reply = ex.run(Command::Paste, &mut ctx);
     assert!(reply.paste_files, "the clipboard was asked for");
-    ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![dir.path().join("a.txt")],
-        },
-        &mut ctx,
-    );
-    assert!(
-        ex.put.is_some(),
-        "the copy runs on a job, not in the handler"
-    );
+    ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
+    assert!(ex.put.is_some(), "the copy runs on a job, not in the handler");
     ex.finish_puts(&mut ctx);
 
     assert!(dir.path().join("Copy of a.txt").exists());
@@ -306,10 +249,7 @@ fn a_paste_selects_what_it_landed_in_place_of_the_source() {
     ex.sv.selection.set_only(Some(0));
 
     ex.run(Command::Paste, &mut ctx);
-    let clip = FileClip {
-        cut: false,
-        paths: vec![dir.path().join("a.txt")],
-    };
+    let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
     ex.pasted(clip, &mut ctx);
     ex.finish_puts(&mut ctx);
 
@@ -328,10 +268,7 @@ fn a_put_selects_no_landing_another_client_overtook() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    let clip = FileClip {
-        cut: false,
-        paths: vec![dir.path().join("a.txt")],
-    };
+    let clip = FileClip { cut: false, paths: vec![dir.path().join("a.txt")] };
     ex.pasted(clip, &mut ctx);
     let put = ex.put.as_mut().expect("the paste runs on a job");
     put.note_landed(dir.path().join("theirs.txt"), true);
@@ -356,10 +293,7 @@ fn cut_marks_its_entries_and_copy_does_not() {
     let reply = ex.run(Command::Cut, &mut ctx);
     assert_eq!(
         reply.copy_files,
-        Some(FileClip {
-            cut: true,
-            paths: vec![dir.path().join("a.txt")],
-        })
+        Some(FileClip { cut: true, paths: vec![dir.path().join("a.txt")] })
     );
     assert!(ex.sv.entries[0].cut);
 
@@ -379,13 +313,7 @@ fn a_paste_that_arrives_after_navigating_away_is_dropped() {
 
     ex.run(Command::Paste, &mut ctx);
     ex.run(Command::GoTo(Place::RecycleBin), &mut ctx);
-    let reply = ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![dir.path().join("a.txt")],
-        },
-        &mut ctx,
-    );
+    let reply = ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
     assert_eq!(reply, Reply::none());
     assert!(ex.put.is_none(), "nothing was started");
     assert!(!dir.path().join("Copy of a.txt").exists());
@@ -402,13 +330,7 @@ fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
     let mut ex = crate::tests::test_explorer(Place::Folder(reports.clone()), &mut ctx);
 
     ex.run(Command::Paste, &mut ctx);
-    ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![reports.clone()],
-        },
-        &mut ctx,
-    );
+    ex.pasted(FileClip { cut: false, paths: vec![reports.clone()] }, &mut ctx);
     ex.finish_puts(&mut ctx);
 
     assert!(ex.put.is_none(), "no job started");
@@ -420,11 +342,7 @@ fn pasting_a_folder_into_itself_is_refused_before_any_job_with_an_ok_box() {
         text,
         "Cannot copy 'Reports': The destination folder is a subfolder of the source folder."
     );
-    assert_eq!(
-        std::fs::read_dir(&reports).expect("read").count(),
-        1,
-        "nothing was created"
-    );
+    assert_eq!(std::fs::read_dir(&reports).expect("read").count(), 1, "nothing was created");
 }
 
 /// A cut of two files pasted where the second is gone: the first moves, the second fails with the
@@ -442,10 +360,7 @@ fn a_paste_whose_second_file_fails_keeps_the_first_and_names_the_second() {
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: true,
-            paths: vec![from.join("a.txt"), from.join("gone.txt")],
-        },
+        FileClip { cut: true, paths: vec![from.join("a.txt"), from.join("gone.txt")] },
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -476,10 +391,7 @@ fn skipping_a_failed_file_pastes_the_rest() {
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![from.join("gone.txt"), from.join("b.txt")],
-        },
+        FileClip { cut: false, paths: vec![from.join("gone.txt"), from.join("b.txt")] },
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -516,11 +428,7 @@ fn skip_all_asks_no_more_in_its_paste_and_names_what_it_passed_over() {
         ex.finish_puts(ctx);
     };
 
-    paste(
-        &mut ex,
-        &mut ctx,
-        &["gone1", "gone2", "Docs", "gone3", "last.txt"],
-    );
+    paste(&mut ex, &mut ctx, &["gone1", "gone2", "Docs", "gone3", "last.txt"]);
     assert!(ex.holds_a_job(), "the first failure asks");
     ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -570,20 +478,14 @@ fn skip_all_asks_again_once_the_folder_pasted_into_takes_no_files() {
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).expect("chmod");
     ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        ex.holds_a_job(),
-        "the read-only folder asks despite Skip All"
-    );
+    assert!(ex.holds_a_job(), "the read-only folder asks despite Skip All");
     ex.event(ex.dialog_win(), key_event_alt('a'), &mut ctx);
     ex.finish_puts(&mut ctx);
     let Some(Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("one box names what was passed over");
     };
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(
-        lines[..2],
-        ["Cannot copy 12 items: Access is denied", "f00"]
-    );
+    assert_eq!(lines[..2], ["Cannot copy 12 items: Access is denied", "f00"]);
     let gone = "Cannot copy 'gone': The file or folder no longer exists.";
     assert_eq!((lines.len(), lines[14]), (15, gone), "{text}");
 }
@@ -638,10 +540,7 @@ fn closing_the_failure_box_ends_its_paste() {
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![from.join("gone.txt"), from.join("b.txt")],
-        },
+        FileClip { cut: false, paths: vec![from.join("gone.txt"), from.join("b.txt")] },
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -657,10 +556,7 @@ fn closing_the_failure_box_ends_its_paste() {
 /// item ends, and its failure box goes with it, whether up or waiting behind another box.
 #[test]
 fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
-    let cancels = [
-        ("X", repriseapp::Event::CloseRequest),
-        ("Cancel", key_event_escape()),
-    ];
+    let cancels = [("X", repriseapp::Event::CloseRequest), ("Cancel", key_event_escape())];
     for (how, cancel) in cancels {
         for waiting in [false, true] {
             let home = tempfile::tempdir().expect("a temp dir");
@@ -675,10 +571,7 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
             }
             ex.run(Command::Paste, &mut ctx);
             ex.pasted(
-                FileClip {
-                    cut: false,
-                    paths: vec![from.join("gone.txt"), from.join("b.txt")],
-                },
+                FileClip { cut: false, paths: vec![from.join("gone.txt"), from.join("b.txt")] },
                 &mut ctx,
             );
             let holds = |ex: &Explorer| {
@@ -696,15 +589,8 @@ fn a_paste_cancelled_from_its_progress_window_takes_its_failure_box_with_it() {
             crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.busy());
             let case = format!("{how}, waiting: {waiting}");
             assert!(!holds(&ex), "the failure box is gone ({case})");
-            assert_eq!(
-                ex.dialogs.len(),
-                waiting as usize,
-                "the other box stays ({case})"
-            );
-            assert!(
-                !dir.join("b.txt").exists(),
-                "the paste ended at gone.txt ({case})"
-            );
+            assert_eq!(ex.dialogs.len(), waiting as usize, "the other box stays ({case})");
+            assert!(!dir.join("b.txt").exists(), "the paste ended at gone.txt ({case})");
         }
     }
 }
@@ -725,10 +611,7 @@ fn a_failure_behind_the_chooser_comes_up_when_it_closes() {
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![from.join("gone.txt"), from.join("b.txt")],
-        },
+        FileClip { cut: false, paths: vec![from.join("gone.txt"), from.join("b.txt")] },
         &mut ctx,
     );
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.boxes_waiting() > 0);
@@ -755,10 +638,7 @@ fn a_delete_question_waits_behind_a_failed_items_box() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![from.join("gone.txt"), from.join("b.txt")],
-        },
+        FileClip { cut: false, paths: vec![from.join("gone.txt"), from.join("b.txt")] },
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -786,20 +666,11 @@ fn a_file_pasted_onto_a_folders_name_lands_numbered() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![from.join("b.txt")],
-        },
-        &mut ctx,
-    );
+    ex.pasted(FileClip { cut: false, paths: vec![from.join("b.txt")] }, &mut ctx);
     assert!(ex.dialog().is_none(), "nothing to ask");
     ex.finish_puts(&mut ctx);
     assert!(dir.join("b.txt").is_dir());
-    assert_eq!(
-        std::fs::read_to_string(dir.join("b (2).txt")).expect("read"),
-        "b"
-    );
+    assert_eq!(std::fs::read_to_string(dir.join("b (2).txt")).expect("read"), "b");
 }
 
 /// Two windows share one undo history: Undo in the window that copied first reverses the other
@@ -825,13 +696,7 @@ fn undo_in_one_window_reverses_the_newest_operation_of_any_window_first() {
     renamer.undos = reprisefs::undo::SharedUndo::at(history);
 
     copier.run(Command::Paste, &mut ctx);
-    copier.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![from.join("a.txt")],
-        },
-        &mut ctx,
-    );
+    copier.pasted(FileClip { cut: false, paths: vec![from.join("a.txt")] }, &mut ctx);
     copier.finish_puts(&mut ctx);
     renamer.sv.selection.set_only(Some(0));
     renamer.run(Command::Rename, &mut ctx);
@@ -883,10 +748,7 @@ fn the_undo_row_takes_only_the_entry_it_named() {
     ex.popup = None;
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        named.exists() && later.exists(),
-        "its entry is no longer on top"
-    );
+    assert!(named.exists() && later.exists(), "its entry is no longer on top");
     ex.sync_undo();
     ex.run(Command::Undo, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -1018,19 +880,12 @@ fn a_panicking_undo_history_edit_frees_the_window_and_the_edits_behind_it_run() 
 
     let start = std::time::Instant::now();
     while ex.busy() {
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(10),
-            "the window is left busy"
-        );
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "the window is left busy");
         std::thread::sleep(std::time::Duration::from_millis(2));
         ex.poll_jobs(&mut ctx);
     }
     assert_eq!((ex.undo_edits_pending, ex.jobs_pending), (0, 0));
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::New),
-        "the edit behind the panic ran"
-    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::New), "the edit behind the panic ran");
 }
 
 /// Undo of a move whose source folder vanished names what stays and keeps the batch, so Undo again
@@ -1049,10 +904,7 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: true,
-            paths: vec![from.join("a.txt"), from.join("b.txt")],
-        },
+        FileClip { cut: true, paths: vec![from.join("a.txt"), from.join("b.txt")] },
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -1068,11 +920,7 @@ fn undo_after_the_source_folder_vanished_keeps_the_batch_for_a_retry() {
         }
         _ => panic!("a message box"),
     }
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::Move),
-        "the batch stays for a retry"
-    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move), "the batch stays for a retry");
     assert!(dir.join("a.txt").is_file() && dir.join("b.txt").is_file());
 
     ex.take_up();
@@ -1100,10 +948,7 @@ fn undo_of_a_move_lists_a_hidden_item_again() {
 
     ex.run(Command::Paste, &mut ctx);
     ex.pasted(
-        FileClip {
-            cut: true,
-            paths: vec![from.join("a.txt"), from.join("b.txt")],
-        },
+        FileClip { cut: true, paths: vec![from.join("a.txt"), from.join("b.txt")] },
         &mut ctx,
     );
     ex.finish_puts(&mut ctx);
@@ -1126,20 +971,11 @@ fn undo_of_a_move_runs_on_a_job_after_the_handler_returns() {
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
     ex.run(Command::Paste, &mut ctx);
-    ex.pasted(
-        FileClip {
-            cut: true,
-            paths: vec![from.join("a.txt")],
-        },
-        &mut ctx,
-    );
+    ex.pasted(FileClip { cut: true, paths: vec![from.join("a.txt")] }, &mut ctx);
     ex.finish_puts(&mut ctx);
 
     ex.run(Command::Undo, &mut ctx);
-    assert!(
-        dir.join("a.txt").is_file(),
-        "the handler moves nothing back"
-    );
+    assert!(dir.join("a.txt").is_file(), "the handler moves nothing back");
     assert!(ex.busy(), "the undo is work a close waits for");
     while ex.removing.is_none() {
         std::thread::sleep(std::time::Duration::from_millis(2));
@@ -1197,11 +1033,7 @@ fn a_close_waits_for_a_put_back_the_history_lock_kept_out() {
     held.join().expect("the lock's thread");
 
     assert!(!ex.undos.retrying(), "the work ended with the retry");
-    assert_eq!(
-        ex.undo,
-        Some(reprisefs::undo::Label::Move),
-        "the batch's rest is back"
-    );
+    assert_eq!(ex.undo, Some(reprisefs::undo::Label::Move), "the batch's rest is back");
 }
 
 #[test]
@@ -1213,13 +1045,7 @@ fn cancel_drops_the_pastes_waiting_behind_the_running_one() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     for name in ["a.txt", "b.txt"] {
         ex.run(Command::Paste, &mut ctx);
-        ex.pasted(
-            FileClip {
-                cut: false,
-                paths: vec![dir.path().join(name)],
-            },
-            &mut ctx,
-        );
+        ex.pasted(FileClip { cut: false, paths: vec![dir.path().join(name)] }, &mut ctx);
     }
     assert_eq!(ex.put_queue.len(), 1, "the second paste waits");
 
@@ -1227,10 +1053,7 @@ fn cancel_drops_the_pastes_waiting_behind_the_running_one() {
     assert!(ex.put_queue.is_empty());
     ex.finish_puts(&mut ctx);
 
-    assert!(
-        !dir.path().join("Copy of b.txt").exists(),
-        "the waiting paste never runs"
-    );
+    assert!(!dir.path().join("Copy of b.txt").exists(), "the waiting paste never runs");
 }
 
 /// Paste on a folder entry copies the clipboard's files into that folder, even after the window
@@ -1244,47 +1067,22 @@ fn paste_on_a_folder_lands_the_clipboards_files_inside_it() {
     std::fs::write(dir.path().join("b.txt"), "b").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let folder = ex
-        .items
-        .iter()
-        .position(|it| it.is_dir)
-        .expect("Sub is listed");
+    let folder = ex.items.iter().position(|it| it.is_dir).expect("Sub is listed");
 
     ex.entry_menu_at(folder, (0, 0), &mut ctx, false);
     let reply = ex.run(Command::PasteOnItem, &mut ctx);
     assert!(reply.paste_files, "the clipboard was asked for");
-    ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![dir.path().join("a.txt")],
-        },
-        &mut ctx,
-    );
+    ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(sub.join("a.txt")).expect("read"),
-        "a"
-    );
-    assert!(
-        dir.path().join("a.txt").exists(),
-        "a copy leaves the source"
-    );
+    assert_eq!(std::fs::read_to_string(sub.join("a.txt")).expect("read"), "a");
+    assert!(dir.path().join("a.txt").exists(), "a copy leaves the source");
 
     ex.entry_menu_at(folder, (0, 0), &mut ctx, false);
     ex.run(Command::PasteOnItem, &mut ctx);
     ex.go(Place::Computer, &mut ctx);
-    ex.pasted(
-        FileClip {
-            cut: true,
-            paths: vec![dir.path().join("b.txt")],
-        },
-        &mut ctx,
-    );
+    ex.pasted(FileClip { cut: true, paths: vec![dir.path().join("b.txt")] }, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        sub.join("b.txt").exists(),
-        "the folder was named by the menu"
-    );
+    assert!(sub.join("b.txt").exists(), "the folder was named by the menu");
     assert!(!dir.path().join("b.txt").exists(), "a cut moves");
 }
 
@@ -1297,20 +1095,14 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
     let editor = crate::tests::program_in(bin.path(), "editor");
     reprisefs::apps::write_launcher(
         &dir.path().join("editor.desktop"),
-        &format!(
-            "[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n",
-            editor.display()
-        ),
+        &format!("[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n", editor.display()),
     )
     .expect("write");
     std::fs::write(dir.path().join("a.txt"), "1").expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let launcher = ex
-        .items
-        .iter()
-        .position(|it| it.shortcut.is_some())
-        .expect("the launcher is listed");
+    let launcher =
+        ex.items.iter().position(|it| it.shortcut.is_some()).expect("the launcher is listed");
 
     ex.entry_menu_at(launcher, (0, 0), &mut ctx, false);
     let reply = ex.run(Command::PasteOnItem, &mut ctx);
@@ -1331,17 +1123,8 @@ fn paste_on_a_launcher_opens_the_clipboards_files_in_its_program() {
 
     let reply = ex.run(Command::Paste, &mut ctx);
     assert!(reply.paste_files);
-    ex.pasted(
-        FileClip {
-            cut: false,
-            paths: vec![dir.path().join("a.txt")],
-        },
-        &mut ctx,
-    );
-    assert!(
-        ex.put.is_some(),
-        "a later Paste copies into the folder again"
-    );
+    ex.pasted(FileClip { cut: false, paths: vec![dir.path().join("a.txt")] }, &mut ctx);
+    assert!(ex.put.is_some(), "a later Paste copies into the folder again");
 }
 
 #[test]
@@ -1350,26 +1133,20 @@ fn paste_on_a_launcher_leaves_the_launcher_itself_out() {
     let bin = tempfile::tempdir().expect("a temp dir");
     let editor = crate::tests::program_in(bin.path(), "editor");
     let own = dir.path().join("editor.desktop");
-    let text = format!(
-        "[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n",
-        editor.display()
-    );
+    let text =
+        format!("[Desktop Entry]\nType=Application\nName=Editor\nExec={} %f\n", editor.display());
     reprisefs::apps::write_launcher(&own, &text).expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let launcher = (ex.items.iter())
-        .position(|it| it.shortcut.is_some())
-        .expect("the launcher is listed");
+    let launcher =
+        (ex.items.iter()).position(|it| it.shortcut.is_some()).expect("the launcher is listed");
 
     ex.entry_menu_at(launcher, (0, 0), &mut ctx, false);
     ex.run(Command::PasteOnItem, &mut ctx);
     let paths = vec![own, PathBuf::from("/srv/b.txt")];
     let reply = ex.pasted(FileClip { cut: false, paths }, &mut ctx);
     let reply = reply.and(ex.finish_puts(&mut ctx));
-    assert_eq!(
-        reply.spawn,
-        [vec![editor.into(), OsString::from("/srv/b.txt")]]
-    );
+    assert_eq!(reply.spawn, [vec![editor.into(), OsString::from("/srv/b.txt")]]);
 }
 
 /// The `Exec=` line `exec` (with `{prog}` for a test program) pasted on with `a.txt` and `b.txt`:
@@ -1386,9 +1163,8 @@ fn paste_on_launcher(exec: &str) -> (Vec<Vec<OsString>>, PathBuf, tempfile::Temp
     .expect("write");
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let launcher = (ex.items.iter())
-        .position(|it| it.shortcut.is_some())
-        .expect("the launcher is listed");
+    let launcher =
+        (ex.items.iter()).position(|it| it.shortcut.is_some()).expect("the launcher is listed");
     ex.entry_menu_at(launcher, (0, 0), &mut ctx, false);
     ex.run(Command::PasteOnItem, &mut ctx);
     let paths = vec![dir.path().join("a.txt"), dir.path().join("b.txt")];
@@ -1415,11 +1191,7 @@ fn paste_on_a_launcher_with_a_file_list_code_starts_it_once_with_every_file() {
                 _ => format!("file://{}", path.display()).into(),
             }
         };
-        assert_eq!(
-            spawn,
-            [[prog.into(), file("a.txt"), file("b.txt")]],
-            "{code}"
-        );
+        assert_eq!(spawn, [[prog.into(), file("a.txt"), file("b.txt")]], "{code}");
     }
 }
 
@@ -1444,10 +1216,8 @@ fn jobs_landing_in_one_wake_keep_every_reply() {
 /// not read again on the window's thread, where a drive that stopped answering would freeze it.
 #[test]
 fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
-    let dir = tempfile::Builder::new()
-        .prefix("tree")
-        .tempdir()
-        .expect("a temp dir shown in the tree");
+    let dir =
+        tempfile::Builder::new().prefix("tree").tempdir().expect("a temp dir shown in the tree");
     let src = tempfile::tempdir().expect("a temp dir");
     std::fs::create_dir(src.path().join("Reports")).expect("mkdir");
     std::fs::write(src.path().join("Reports/r.txt"), "x").expect("write");
@@ -1461,39 +1231,23 @@ fn a_pasted_folder_refills_the_tree_without_reading_its_landed_copy() {
     };
     assert!(labels(&ex).is_empty());
 
-    ex.put_all(
-        &[src.path().join("Reports")],
-        dir.path(),
-        &|_| Some(DropOp::Copy),
-        false,
-        &mut ctx,
-    );
+    ex.put_all(&[src.path().join("Reports")], dir.path(), &|_| Some(DropOp::Copy), false, &mut ctx);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while !ex.put.as_ref().expect("a put").job.settled() {
         assert!(std::time::Instant::now() < end, "the folder lands");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     std::fs::rename(dir.path().join("Reports"), dir.path().join("Moved")).expect("rename");
-    crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        ex.put.is_none() && ex.filling.is_empty()
-    });
+    crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.put.is_none() && ex.filling.is_empty());
     assert_eq!(labels(&ex), ["Moved"], "the node was read again");
 }
 
 #[test]
 fn a_landed_folder_refills_its_destination_and_each_folder_a_move_left_once() {
-    let moved = [
-        Path::new("/srv/a/Photos"),
-        Path::new("/srv/a/Music"),
-        Path::new("/srv/b/Docs"),
-    ];
+    let moved = [Path::new("/srv/a/Photos"), Path::new("/srv/a/Music"), Path::new("/srv/b/Docs")];
     assert_eq!(
         tree_refills(Path::new("/srv/dest"), moved),
-        [
-            PathBuf::from("/srv/dest"),
-            PathBuf::from("/srv/a"),
-            PathBuf::from("/srv/b")
-        ]
+        [PathBuf::from("/srv/dest"), PathBuf::from("/srv/a"), PathBuf::from("/srv/b")]
     );
 }
 
@@ -1526,10 +1280,7 @@ fn a_skipped_item_takes_its_folder_flag_with_it() {
     pending.apply(&[Verdict::Skip, Verdict::Put]);
     let ops = pending.ops();
     assert_eq!(ops.len(), 1);
-    assert_eq!(
-        (ops[0].0.as_path(), ops[0].3),
-        (Path::new("/srv/b.txt"), false)
-    );
+    assert_eq!((ops[0].0.as_path(), ops[0].3), (Path::new("/srv/b.txt"), false));
     pending.apply(&[Verdict::Skip]);
     assert_eq!(pending.kind, Kind::Copy, "still a copy with nothing to put");
 }
@@ -1615,10 +1366,7 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
     let ctrl_v = repriseapp::KeyInput {
         sym: 'v' as u32,
         utf8: None,
-        mods: repriseapp::Mods {
-            ctrl: true,
-            ..Default::default()
-        },
+        mods: repriseapp::Mods { ctrl: true, ..Default::default() },
         edit: None,
     };
     for ev in [repriseapp::Event::Key(ctrl_v), enter()] {
@@ -1629,14 +1377,8 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
         }
     }
     assert_eq!(asked_for.len(), 1, "Ctrl+V asked for the clipboard");
-    let clip = FileClip {
-        cut: false,
-        paths: vec![src.join("a.txt")],
-    };
-    wait.land(
-        asked_for[0],
-        Some(repriseapp::Event::PastedFiles(clip, None)),
-    );
+    let clip = FileClip { cut: false, paths: vec![src.join("a.txt")] };
+    wait.land(asked_for[0], Some(repriseapp::Event::PastedFiles(clip, None)));
     while let Some((win, held)) = wait.pop() {
         let repriseapp::Held::Event(ev) = held else {
             continue;
@@ -1650,15 +1392,9 @@ fn enter_typed_ahead_of_a_paste_does_not_answer_the_replace_prompt_it_raises() {
         }
         wait.opened(&before, &boxes(&ex));
     }
-    assert_eq!(
-        asked(&ex),
-        Some(("Confirm File Replace".to_string(), "a.txt".to_string()))
-    );
+    assert_eq!(asked(&ex), Some(("Confirm File Replace".to_string(), "a.txt".to_string())));
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        std::fs::read_to_string(dest.join("a.txt")).expect("read"),
-        "old"
-    );
+    assert_eq!(std::fs::read_to_string(dest.join("a.txt")).expect("read"), "old");
 }
 
 #[test]
@@ -1680,15 +1416,9 @@ fn a_start_menu_program_dropped_in_a_folder_lands_as_a_launcher() {
     ex.finish_puts(&mut ctx);
 
     let landed = dir.join("calc.desktop");
-    let mode = std::fs::metadata(&landed)
-        .expect("landed")
-        .permissions()
-        .mode();
+    let mode = std::fs::metadata(&landed).expect("landed").permissions().mode();
     assert_ne!(mode & 0o111, 0, "expected executable, mode {mode:o}");
-    assert!(
-        reprisefs::apps::read_trusted(&landed).is_some(),
-        "expected trusted"
-    );
+    assert!(reprisefs::apps::read_trusted(&landed).is_some(), "expected trusted");
 }
 
 #[test]
@@ -1708,12 +1438,7 @@ fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
     ex.app_index = reprisefs::apps::scan(std::slice::from_ref(&menu)).into();
 
-    ex.drop_into(
-        &[menu.join("calc_calc.desktop")],
-        &dir,
-        DropOp::Copy,
-        &mut ctx,
-    );
+    ex.drop_into(&[menu.join("calc_calc.desktop")], &dir, DropOp::Copy, &mut ctx);
     ex.finish_puts(&mut ctx);
 
     let text = std::fs::read_to_string(dir.join("calc_calc.desktop")).expect("landed");
@@ -1726,33 +1451,12 @@ fn a_start_menu_program_dropped_in_a_folder_is_named_apart_from_its_twin() {
 fn a_move_that_left_its_source_whole_is_undone_as_a_copy() {
     use reprisefs::ops::Stayed;
     let (src, dest) = (PathBuf::from("/a/x.txt"), PathBuf::from("/b/x.txt"));
-    let undo = Undoable::landed(
-        (&src, true),
-        dest.clone(),
-        false,
-        None,
-        None,
-        Stayed::Whole,
-        None,
-    );
-    assert!(
-        matches!(&undo, Undoable::Copied(at, None) if *at == dest),
-        "{undo:?}"
-    );
+    let undo = Undoable::landed((&src, true), dest.clone(), false, None, None, Stayed::Whole, None);
+    assert!(matches!(&undo, Undoable::Copied(at, None) if *at == dest), "{undo:?}");
     let was = Some(PathBuf::from("../x"));
-    let undo = Undoable::landed(
-        (&src, true),
-        dest,
-        false,
-        None,
-        None,
-        Stayed::Nothing,
-        was.clone(),
-    );
-    assert!(
-        matches!(&undo, Undoable::Move { link, .. } if *link == was),
-        "{undo:?}"
-    );
+    let undo =
+        Undoable::landed((&src, true), dest, false, None, None, Stayed::Nothing, was.clone());
+    assert!(matches!(&undo, Undoable::Move { link, .. } if *link == was), "{undo:?}");
 }
 
 #[test]
@@ -1762,21 +1466,12 @@ fn a_move_that_left_part_of_its_source_does_not_take_it_off_the_cut() {
     assert!(moved_whole(DropOp::Move, &gone));
     assert!(!moved_whole(DropOp::Copy, &gone), "a copy");
     let skipped = LeftOut {
-        named: vec![Left {
-            path: PathBuf::from("r.txt"),
-            why: Why::Skipped,
-        }],
+        named: vec![Left { path: PathBuf::from("r.txt"), why: Why::Skipped }],
         ..LeftOut::default()
     };
     assert!(!moved_whole(DropOp::Move, &skipped), "an entry left out");
-    let part = LeftOut {
-        stayed: Stayed::Part((1, 2)),
-        ..LeftOut::default()
-    };
-    assert!(
-        !moved_whole(DropOp::Move, &part),
-        "the source folder stayed"
-    );
+    let part = LeftOut { stayed: Stayed::Part((1, 2)), ..LeftOut::default() };
+    assert!(!moved_whole(DropOp::Move, &part), "the source folder stayed");
 }
 
 /// Starts a copy of `a.txt` into `dest` and has its job end with `events`; returns the box shown.
@@ -1824,13 +1519,9 @@ fn put_ending_with(events: Vec<PutEvent>) -> Option<(String, String)> {
 #[test]
 fn a_put_whose_drive_did_not_confirm_the_writes_says_so_in_the_copys_error_box() {
     let drive_error = || reprisefs::ops::PutError::Io(std::io::Error::other("the drive failed"));
-    let (title, text) = put_ending_with(vec![
-        PutEvent::Unflushed {
-            error: drive_error(),
-        },
-        PutEvent::Finished,
-    ])
-    .expect("an error box");
+    let (title, text) =
+        put_ending_with(vec![PutEvent::Unflushed { error: drive_error() }, PutEvent::Finished])
+            .expect("an error box");
     assert_eq!(title, "Error Copying File or Folder");
     assert!(
         text.starts_with(
@@ -1840,15 +1531,8 @@ fn a_put_whose_drive_did_not_confirm_the_writes_says_so_in_the_copys_error_box()
     );
 
     let (_, text) = put_ending_with(vec![
-        PutEvent::Failed {
-            index: 0,
-            error: drive_error(),
-            merged: false,
-            inside: false,
-        },
-        PutEvent::Unflushed {
-            error: drive_error(),
-        },
+        PutEvent::Failed { index: 0, error: drive_error(), merged: false, inside: false },
+        PutEvent::Unflushed { error: drive_error() },
         PutEvent::Finished,
     ])
     .expect("an error box");
@@ -1876,11 +1560,8 @@ fn a_folder_that_stays_out_whole_for_one_item_in_it_says_so() {
     let one = "Cannot copy 'a.txt/q1/deep': ";
     let whole =
         "Cannot copy 'a.txt'. The whole folder has to be left out, because of 'q1/deep' in it: ";
-    for (merged, inside, starts) in [
-        (false, false, whole),
-        (true, false, one),
-        (false, true, one),
-    ] {
+    for (merged, inside, starts) in [(false, false, whole), (true, false, one), (false, true, one)]
+    {
         let occupied = reprisefs::ops::PutError::Occupied { folder: true };
         let failed = PutEvent::Failed {
             index: 0,
@@ -1896,17 +1577,12 @@ fn a_folder_that_stays_out_whole_for_one_item_in_it_says_so() {
 #[test]
 fn a_put_that_left_an_unfinished_copy_on_a_lost_drive_names_it() {
     let ended = put_ending_with(vec![
-        PutEvent::Unfinished {
-            paths: vec!["/mnt/nas/.reprise-1-2.part".into()],
-        },
+        PutEvent::Unfinished { paths: vec!["/mnt/nas/.reprise-1-2.part".into()] },
         PutEvent::Finished,
     ]);
     let (title, text) = ended.expect("a box");
     assert_eq!(title, "Unfinished Copy Left Behind");
-    assert!(
-        text.starts_with("/mnt/nas/.reprise-1-2.part is an unfinished copy"),
-        "{text}"
-    );
+    assert!(text.starts_with("/mnt/nas/.reprise-1-2.part is an unfinished copy"), "{text}");
 }
 
 #[test]
@@ -1977,8 +1653,7 @@ fn a_look_for_taken_names_given_up_shows_the_box_and_ends() {
     let check = move || -> JobDone {
         answers.recv().expect("the entry answers in the end");
         let put = (from.as_path(), DropOp::Copy, false);
-        tell.send(reprisefs::replace::clashes([put], &into))
-            .expect("the test waits");
+        tell.send(reprisefs::replace::clashes([put], &into)).expect("the test waits");
         Box::new(|_, _| panic!("a look given up lands nothing"))
     };
     ex.check_put(&dest, "Paste", check, &mut ctx);

@@ -24,12 +24,7 @@ impl Confined {
     pub fn snap(snap: &str) -> Confined {
         let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("snap"));
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-        Confined::snap_under(
-            snap,
-            Path::new("/snap"),
-            home.as_deref(),
-            runtime.as_deref(),
-        )
+        Confined::snap_under(snap, Path::new("/snap"), home.as_deref(), runtime.as_deref())
     }
 
     /// [`Confined::snap`] under `mounted`, `home` and `runtime`. A parallel instance
@@ -105,10 +100,7 @@ impl Confined {
         let Ok(entries) = std::fs::read_dir(format!("/proc/self/fd/{}", fd.as_raw_fd())) else {
             return HashSet::new();
         };
-        (entries.filter_map(Result::ok))
-            .map(|e| e.file_name())
-            .take(max)
-            .collect()
+        (entries.filter_map(Result::ok)).map(|e| e.file_name()).take(max).collect()
     }
 }
 

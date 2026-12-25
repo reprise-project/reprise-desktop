@@ -100,9 +100,7 @@ impl Manager {
         _states: Vec<String>,
         _patterns: Vec<String>,
     ) -> Vec<(String, String)> {
-        (self.files.iter())
-            .map(|f| (format!("{HOME}/{f}"), "disabled".to_string()))
-            .collect()
+        (self.files.iter()).map(|f| (format!("{HOME}/{f}"), "disabled".to_string())).collect()
     }
 
     fn load_unit(&self, name: String) -> fdo::Result<OwnedObjectPath> {
@@ -111,18 +109,12 @@ impl Manager {
 
     #[zbus(property)]
     fn unit_path(&self) -> Vec<String> {
-        vec![
-            format!("{HOME}.control"),
-            HOME.into(),
-            "/etc/systemd/user".into(),
-        ]
+        vec![format!("{HOME}.control"), HOME.into(), "/etc/systemd/user".into()]
     }
 
     fn start_unit(&self, name: String, mode: String) -> fdo::Result<OwnedObjectPath> {
         if name == "refused.service" || name.contains("start-refused") {
-            return Err(fdo::Error::AccessDenied(
-                "Interactive authentication required.".into(),
-            ));
+            return Err(fdo::Error::AccessDenied("Interactive authentication required.".into()));
         }
         self.note(format!("StartUnit {name} {mode}"));
         Ok(path("job"))
@@ -142,10 +134,7 @@ impl Manager {
         if files.iter().any(|f| f.contains("enable-refused")) {
             return Err(fdo::Error::FileNotFound("Unit file does not exist.".into()));
         }
-        self.note(format!(
-            "EnableUnitFiles {} {runtime} {force}",
-            files.join(",")
-        ));
+        self.note(format!("EnableUnitFiles {} {runtime} {force}", files.join(",")));
         Ok(true)
     }
 
@@ -301,10 +290,7 @@ fn exec(argv: &[&str]) -> Exec {
 }
 
 fn units() -> Vec<(&'static str, Spec)> {
-    let loaded = Spec {
-        load: "loaded",
-        ..Spec::default()
-    };
+    let loaded = Spec { load: "loaded", ..Spec::default() };
     vec![
         (
             "backup.timer",
@@ -333,14 +319,7 @@ fn units() -> Vec<(&'static str, Spec)> {
                 ..loaded.clone()
             },
         ),
-        (
-            "gone.timer",
-            Spec {
-                load: "not-found",
-                active: "inactive",
-                ..Spec::default()
-            },
-        ),
+        ("gone.timer", Spec { load: "not-found", active: "inactive", ..Spec::default() }),
         (
             "off.timer",
             Spec {
@@ -421,20 +400,10 @@ fn the_timers_read_from_the_manager_loaded_and_unit_files_alike() {
         assert_eq!(backup.timer_state, "active");
         assert_eq!(backup.file_state, "enabled");
         assert_eq!(backup.service_state, "inactive");
-        assert_eq!(
-            backup.calendar,
-            [("OnCalendar".to_string(), "*-*-* 03:00:00".to_string())]
-        );
+        assert_eq!(backup.calendar, [("OnCalendar".to_string(), "*-*-* 03:00:00".to_string())]);
         assert_eq!(backup.next, Some(2_000_000 * S));
-        assert_eq!(
-            backup.last,
-            Some(1_940_000 * S),
-            "Run Now after the timer last fired"
-        );
-        assert_eq!(
-            backup.command,
-            "/usr/bin/rsync -a \"/home/u/My Photos\" /mnt"
-        );
+        assert_eq!(backup.last, Some(1_940_000 * S), "Run Now after the timer last fired");
+        assert_eq!(backup.command, "/usr/bin/rsync -a \"/home/u/My Photos\" /mnt");
         assert_eq!(backup.result_text(), "Exited with status 23");
         assert_eq!(backup.file, format!("{HOME}/backup.timer"));
         let off = &tasks[1];
@@ -457,9 +426,7 @@ fn run_now_starts_the_timers_unit() {
     };
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager(&bus).await;
-        act(&conn, &Cmd::Run("backup.service".into()))
-            .await
-            .unwrap();
+        act(&conn, &Cmd::Run("backup.service".into())).await.unwrap();
         assert_eq!(*lock(&calls), ["StartUnit backup.service replace"]);
         let refused = act(&conn, &Cmd::Run("refused.service".into())).await;
         assert_eq!(
@@ -474,17 +441,12 @@ fn a_timer_whose_start_is_queued_is_on() {
     let Some(bus) = testbus::bus_with_no_services() else {
         return;
     };
-    let cleans = Spec {
-        load: "loaded",
-        ..Spec::default()
-    };
+    let cleans = Spec { load: "loaded", ..Spec::default() };
     let cleans = ("clean.service", cleans);
     zbus::block_on(async move {
-        for (active, job, on) in [
-            ("inactive", 0, false),
-            ("inactive", 7, true),
-            ("active", 0, true),
-        ] {
+        for (active, job, on) in
+            [("inactive", 0, false), ("inactive", 7, true), ("active", 0, true)]
+        {
             let late = Spec {
                 load: "loaded",
                 active,
@@ -508,16 +470,9 @@ fn a_stamp_is_no_run_of_a_task_new_task_made() {
     };
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_path_buf();
-    let task = NewTask {
-        run_missed: true,
-        ..new_task()
-    };
+    let task = NewTask { run_missed: true, ..new_task() };
     let timer = units::write(&own(&dir), &task, &[], None).unwrap();
-    let service = Spec {
-        load: "loaded",
-        active: "inactive",
-        ..Spec::default()
-    };
+    let service = Spec { load: "loaded", active: "inactive", ..Spec::default() };
     zbus::block_on(async move {
         for (last_monotonic, last) in [(0, None), (5 * S, Some(1_900_000 * S))] {
             let made = Spec {
@@ -547,21 +502,14 @@ fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
         return;
     };
     zbus::block_on(async move {
-        let runtime = Spec {
-            load: "loaded",
-            ..Spec::default()
-        };
+        let runtime = Spec { load: "loaded", ..Spec::default() };
         let (_fake, conn, calls) = manager_with(&bus, vec![("run.timer", runtime)]).await;
         let taken = || std::mem::take(&mut *lock(&calls));
         for file_state in ["disabled", "linked"] {
             enable(&conn, None, "off.timer", file_state).await.unwrap();
             assert_eq!(
                 taken(),
-                [
-                    "EnableUnitFiles off.timer false false",
-                    "Reload",
-                    "StartUnit off.timer replace"
-                ],
+                ["EnableUnitFiles off.timer false false", "Reload", "StartUnit off.timer replace"],
                 "{file_state}"
             );
         }
@@ -569,11 +517,7 @@ fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
         assert!(!returns.unwrap(), "off until it is enabled");
         assert_eq!(
             taken(),
-            [
-                "DisableUnitFiles backup.timer false",
-                "Reload",
-                "StopUnit backup.timer replace"
-            ]
+            ["DisableUnitFiles backup.timer false", "Reload", "StopUnit backup.timer replace"]
         );
         let returns = disable(&conn, None, "run.timer", "enabled-runtime").await;
         assert!(!returns.unwrap());
@@ -581,10 +525,7 @@ fn enable_and_disable_change_the_unit_file_and_start_or_stop_the_timer() {
         (enable(&conn, None, "reprise-task-a.timer", "disabled").await).unwrap();
         assert_eq!(
             taken()[2..],
-            [
-                "CleanUnit reprise-task-a.timer state",
-                "StartUnit reprise-task-a.timer replace"
-            ],
+            ["CleanUnit reprise-task-a.timer state", "StartUnit reprise-task-a.timer replace"],
             "what passed while it was disabled was not missed"
         );
     });
@@ -600,13 +541,7 @@ fn a_static_or_transient_timer_is_only_started_or_stopped() {
         enable(&conn, None, "tmp.timer", "static").await.unwrap();
         let returns = disable(&conn, None, "run-u5.timer", "transient").await;
         assert!(!returns.unwrap());
-        assert_eq!(
-            *lock(&calls),
-            [
-                "StartUnit tmp.timer replace",
-                "StopUnit run-u5.timer replace"
-            ]
-        );
+        assert_eq!(*lock(&calls), ["StartUnit tmp.timer replace", "StopUnit run-u5.timer replace"]);
     });
 }
 
@@ -616,23 +551,11 @@ fn disable_stops_a_timer_that_every_user_has_and_says_it_returns() {
         return;
     };
     zbus::block_on(async move {
-        let loaded = Spec {
-            load: "loaded",
-            ..Spec::default()
-        };
-        let global = Spec {
-            global: "enabled",
-            ..loaded.clone()
-        };
-        let package = Spec {
-            wanted_by: &["timers.target"],
-            ..loaded.clone()
-        };
-        let units = vec![
-            ("global.timer", global),
-            ("package.timer", package),
-            ("lone.timer", loaded),
-        ];
+        let loaded = Spec { load: "loaded", ..Spec::default() };
+        let global = Spec { global: "enabled", ..loaded.clone() };
+        let package = Spec { wanted_by: &["timers.target"], ..loaded.clone() };
+        let units =
+            vec![("global.timer", global), ("package.timer", package), ("lone.timer", loaded)];
         let (_fake, conn, calls) = manager_with(&bus, units).await;
         for (timer, file_state, returns) in [
             ("global.timer", "enabled", true),
@@ -661,11 +584,7 @@ fn disable_keeps_a_timers_file_that_is_a_link_and_drops_a_second_name() {
     let link = |name: &str, to: &str| {
         let file = dir.join(name);
         std::os::unix::fs::symlink(to, &file).unwrap();
-        Spec {
-            load: "loaded",
-            fragment: file.to_string_lossy().into_owned(),
-            ..Spec::default()
-        }
+        Spec { load: "loaded", fragment: file.to_string_lossy().into_owned(), ..Spec::default() }
     };
     let target = "../dotfiles/backup-nightly.timer";
     let units = vec![
@@ -698,29 +617,14 @@ fn a_read_follows_timers_shown_units_unit_files_and_finished_reloads() {
     let shown = HashSet::from([object("backup.service")]);
     let changed = |path: &str, iface: &str| {
         let body = (iface, Props::new(), Vec::<String>::new());
-        relevant(
-            &signal(path, PROPERTIES, "PropertiesChanged", &body),
-            &shown,
-        )
+        relevant(&signal(path, PROPERTIES, "PropertiesChanged", &body), &shown)
     };
     assert!(changed(&object("any.timer"), TIMER));
     assert!(changed(&object("backup.service"), UNIT));
-    assert!(
-        !changed(&object("other.service"), UNIT),
-        "a unit no timer shown runs"
-    );
-    assert!(relevant(
-        &signal(PATH, MANAGER, "UnitFilesChanged", &()),
-        &shown
-    ));
-    assert!(relevant(
-        &signal(PATH, MANAGER, "Reloading", &false),
-        &shown
-    ));
-    assert!(
-        !relevant(&signal(PATH, MANAGER, "Reloading", &true), &shown),
-        "a reload starting"
-    );
+    assert!(!changed(&object("other.service"), UNIT), "a unit no timer shown runs");
+    assert!(relevant(&signal(PATH, MANAGER, "UnitFilesChanged", &()), &shown));
+    assert!(relevant(&signal(PATH, MANAGER, "Reloading", &false), &shown));
+    assert!(!relevant(&signal(PATH, MANAGER, "Reloading", &true), &shown), "a reload starting");
 }
 
 /// `dir` as the own folder, and its `run/systemd/user` as the runtime one.
@@ -756,14 +660,8 @@ fn new_task_writes_reloads_and_enables_its_timer() {
         let runs = own(&dir).runs.unwrap();
         let service = "reprise-task-back-up-2.service";
         crate::runs::keep(&runs, service, &Run::default()).unwrap();
-        let timer = create(&conn, Some(&own(&dir)), &new_task(), &taken)
-            .await
-            .unwrap();
-        assert_eq!(
-            left(&runs),
-            [""; 0],
-            "a task gone by hand left its last run"
-        );
+        let timer = create(&conn, Some(&own(&dir)), &new_task(), &taken).await.unwrap();
+        assert_eq!(left(&runs), [""; 0], "a task gone by hand left its last run");
         assert_eq!(timer, "reprise-task-back-up-2.timer");
         assert!(dir.join("reprise-task-back-up-2.service").is_file());
         assert_eq!(
@@ -775,11 +673,7 @@ fn new_task_writes_reloads_and_enables_its_timer() {
             ]
         );
         lock(&calls).clear();
-        let task = NewTask {
-            name: "Late".into(),
-            run_missed: true,
-            ..new_task()
-        };
+        let task = NewTask { name: "Late".into(), run_missed: true, ..new_task() };
         create(&conn, Some(&own(&dir)), &task, &[]).await.unwrap();
         assert_eq!(
             lock(&calls)[2..],
@@ -809,31 +703,16 @@ fn a_name_another_task_has_by_now_is_refused_before_anything_is_written() {
         fragment: dir.join(&timer).to_string_lossy().into_owned(),
         ..Spec::default()
     };
-    let service = Spec {
-        load: "loaded",
-        description: "Back up",
-        ..Spec::default()
-    };
-    let other = Spec {
-        load: "loaded",
-        runs: Some("clean.service"),
-        ..Spec::default()
-    };
-    let cleans = Spec {
-        load: "loaded",
-        description: "Clean",
-        ..Spec::default()
-    };
+    let service = Spec { load: "loaded", description: "Back up", ..Spec::default() };
+    let other = Spec { load: "loaded", runs: Some("clean.service"), ..Spec::default() };
+    let cleans = Spec { load: "loaded", description: "Clean", ..Spec::default() };
     let units = vec![
         ("reprise-task-back-up.timer", made),
         ("reprise-task-back-up.service", service),
         ("clean.timer", other),
         ("clean.service", cleans),
     ];
-    let named = |name: &str| NewTask {
-        name: name.into(),
-        ..new_task()
-    };
+    let named = |name: &str| NewTask { name: name.into(), ..new_task() };
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager_with(&bus, units).await;
         let taken = Err("Another task already has this name.".to_string());
@@ -851,9 +730,7 @@ fn a_name_another_task_has_by_now_is_refused_before_anything_is_written() {
 }
 
 fn left(dir: &Path) -> Vec<String> {
-    let mut v: Vec<String> = walk(dir)
-        .chain(walk(&dir.join("timers.target.wants")))
-        .collect();
+    let mut v: Vec<String> = walk(dir).chain(walk(&dir.join("timers.target.wants"))).collect();
     v.sort();
     v
 }
@@ -872,15 +749,9 @@ fn a_create_the_manager_refuses_after_writing_leaves_nothing() {
     let dir = tmp.path().to_path_buf();
     zbus::block_on(async move {
         let (_fake, conn, calls) = manager(&bus).await;
-        let task = |name: &str| NewTask {
-            name: name.into(),
-            ..new_task()
-        };
+        let task = |name: &str| NewTask { name: name.into(), ..new_task() };
         let refused = create(&conn, Some(&own(&dir)), &task("enable refused"), &[]).await;
-        assert_eq!(
-            refused.map_err(|e| told(&e)),
-            Err("Unit file does not exist.".into())
-        );
+        assert_eq!(refused.map_err(|e| told(&e)), Err("Unit file does not exist.".into()));
         assert_eq!(left(&dir), Vec::<String>::new());
         let stale = "reprise-task-start-refused.timer";
         let wants = dir.join("timers.target.wants");
@@ -935,10 +806,7 @@ fn delete_removes_only_a_pair_new_task_wrote() {
             manager_with(&bus, vec![("reprise-task-back-up.timer", made)]).await;
         let refused = delete(&conn, Some(&folders), "backup.timer").await;
         assert_eq!(refused.map_err(|e| told(&e)), Err(tr!("not-ours")));
-        assert!(
-            theirs.exists() && lock(&calls).is_empty(),
-            "nothing touched"
-        );
+        assert!(theirs.exists() && lock(&calls).is_empty(), "nothing touched");
         let service = timer.replace(".timer", ".service");
         let runs = folders.runs.clone().unwrap();
         crate::runs::keep(&runs, &service, &Run::default()).unwrap();
@@ -969,10 +837,7 @@ fn delete_removes_only_a_pair_new_task_wrote() {
         units::write(&folders, &new_task(), &[], None).unwrap();
         std::fs::remove_file(dir.join(&service)).unwrap();
         delete(&conn, Some(&folders), &timer).await.unwrap();
-        assert!(
-            !dir.join(&timer).exists(),
-            "a half-done Delete is done again"
-        );
+        assert!(!dir.join(&timer).exists(), "a half-done Delete is done again");
     });
 }
 
@@ -992,21 +857,15 @@ fn edit_rewrites_only_a_pair_new_task_wrote_unchanged_since_and_reloads() {
     let theirs = dir.join("backup.timer");
     std::fs::write(&theirs, format!("{}\n", units::MARKER)).unwrap();
     std::fs::write(dir.join("backup.service"), format!("{}\n", units::MARKER)).unwrap();
-    let changed = NewTask {
-        name: "Back up hourly".into(),
-        schedule: units::Schedule::Hourly,
-        ..new_task()
-    };
+    let changed =
+        NewTask { name: "Back up hourly".into(), schedule: units::Schedule::Hourly, ..new_task() };
     zbus::block_on(async move {
         let (_fake, conn, calls) =
             manager_with(&bus, vec![("reprise-task-back-up.timer", made)]).await;
         let was = new_task();
         let refused = edit(&conn, Some(&own(&dir)), "backup.timer", &was, &changed).await;
         assert_eq!(refused.map_err(|e| told(&e)), Err(tr!("not-ours")));
-        assert_eq!(
-            std::fs::read_to_string(&theirs).unwrap(),
-            format!("{}\n", units::MARKER)
-        );
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), format!("{}\n", units::MARKER));
         let path = dir.join(&timer).with_extension("service");
         let opened = std::fs::read_to_string(&path).unwrap();
         let by_hand = opened.clone() + "Environment=A=1\n";
@@ -1019,9 +878,7 @@ fn edit_rewrites_only_a_pair_new_task_wrote_unchanged_since_and_reloads() {
             "a change made while the box was open stays"
         );
         std::fs::write(&path, &opened).unwrap();
-        edit(&conn, Some(&own(&dir)), &timer, &was, &changed)
-            .await
-            .unwrap();
+        edit(&conn, Some(&own(&dir)), &timer, &was, &changed).await.unwrap();
         assert_eq!(units::read(&dir, &timer), Some(changed));
         assert_eq!(*lock(&calls), ["Reload"]);
     });
@@ -1037,10 +894,7 @@ fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
     let stamps = tmp.path().join("state/reprise/schedtasks");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::create_dir_all(&stamps).unwrap();
-    let at_startup = NewTask {
-        schedule: units::Schedule::AtStartup,
-        ..new_task()
-    };
+    let at_startup = NewTask { schedule: units::Schedule::AtStartup, ..new_task() };
     let notifier = Path::new("/usr/bin/reprise-schedtasks");
     let timer = units::write(&own(&dir), &at_startup, &[], Some(notifier)).unwrap();
     let boot = "20956c8391bb4f9da73ecc05a087448b";
@@ -1066,10 +920,8 @@ fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
         )],
         ..Spec::default()
     };
-    let units = vec![
-        ("reprise-task-back-up.timer", made),
-        ("reprise-task-back-up.service", service),
-    ];
+    let units =
+        vec![("reprise-task-back-up.timer", made), ("reprise-task-back-up.service", service)];
     let left = |d: &Path| {
         let mut v: Vec<String> = (std::fs::read_dir(d).unwrap())
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -1082,22 +934,11 @@ fn an_edit_away_from_once_per_startup_drops_the_tasks_stamps() {
         let daily = new_task();
         let was = units::read(&dir, &timer).unwrap();
         assert_eq!(was, at_startup);
-        edit(&conn, Some(&own(&dir)), &timer, &was, &daily)
-            .await
-            .unwrap();
-        assert_eq!(
-            left(&stamps),
-            std::slice::from_ref(&other),
-            "another task's stamp stays"
-        );
+        edit(&conn, Some(&own(&dir)), &timer, &was, &daily).await.unwrap();
+        assert_eq!(left(&stamps), std::slice::from_ref(&other), "another task's stamp stays");
         std::fs::write(stamps.join(&stamp), "").unwrap();
-        let hourly = NewTask {
-            schedule: units::Schedule::Hourly,
-            ..new_task()
-        };
-        edit(&conn, Some(&own(&dir)), &timer, &daily, &hourly)
-            .await
-            .unwrap();
+        let hourly = NewTask { schedule: units::Schedule::Hourly, ..new_task() };
+        edit(&conn, Some(&own(&dir)), &timer, &daily, &hourly).await.unwrap();
         assert_eq!(
             left(&stamps),
             [other, stamp],
@@ -1152,9 +993,7 @@ impl Held {
             let mut set = text.lines().filter(|l| l.starts_with("On"));
             set.rfind(|l| !l.ends_with('=')).map(String::from)
         };
-        line(&drop_in)
-            .or_else(|| line(&self.dir.join(TIMER_NAME)))
-            .unwrap()
+        line(&drop_in).or_else(|| line(&self.dir.join(TIMER_NAME))).unwrap()
     }
 
     /// Works out the next run: a log-on schedule and a missed time run at once.
@@ -1192,9 +1031,7 @@ impl Held {
                 self.old = false;
             }
             "Reload" => {
-                let mask = self
-                    .dir
-                    .join("run/systemd/user.control/timers.target.wants");
+                let mask = self.dir.join("run/systemd/user.control/timers.target.wants");
                 let masked = std::fs::read_link(mask.join(TIMER_NAME)).is_ok();
                 let timer = std::fs::read_to_string(self.dir.join(TIMER_NAME)).unwrap();
                 self.persistent = timer.contains("\nPersistent=true\n");
@@ -1314,11 +1151,7 @@ impl Trial {
     async fn new(bus: &testbus::Bus, was: Timing, at: Break) -> Trial {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
-        let was = NewTask {
-            schedule: was.0,
-            run_missed: was.1,
-            ..new_task()
-        };
+        let was = NewTask { schedule: was.0, run_missed: was.1, ..new_task() };
         units::write(&own(&dir), &was, &[], None).unwrap();
         let (tx, silent) = async_channel::unbounded();
         let line = was.schedule.setting();
@@ -1355,24 +1188,14 @@ impl Trial {
     }
 
     fn edited(&self, (schedule, run_missed): Timing) -> NewTask {
-        NewTask {
-            schedule,
-            run_missed,
-            ..self.was.clone()
-        }
+        NewTask { schedule, run_missed, ..self.was.clone() }
     }
 
     /// None when the edit died at a call left unanswered.
     async fn edit(&self, to: Timing) -> Option<Result<Edited, String>> {
         let folders = own(&self.dir);
         let task = self.edited(to);
-        let edit = std::pin::pin!(edit(
-            &self.conn,
-            Some(&folders),
-            TIMER_NAME,
-            &self.was,
-            &task
-        ));
+        let edit = std::pin::pin!(edit(&self.conn, Some(&folders), TIMER_NAME, &self.was, &task));
         let silent = std::pin::pin!(self.silent.recv());
         match futures_util::future::select(edit, silent).await {
             futures_util::future::Either::Left((done, _)) => Some(done.map_err(|e| told(&e))),
@@ -1397,10 +1220,7 @@ impl Trial {
         assert_eq!(held.runs, 0, "{what}: no run at the edit");
         assert_eq!(held.persistent, holds.run_missed, "{what}");
         let stamped = held.stamp == Some(false);
-        assert!(
-            stamped || !holds.run_missed,
-            "{what}: a time missed from here on counts"
-        );
+        assert!(stamped || !holds.run_missed, "{what}: a time missed from here on counts");
         assert!(units::held(&self.dir.join("run/systemd/user")).is_empty());
         assert!(!self.dir.join("run/systemd/user.control").exists());
     }
@@ -1427,15 +1247,8 @@ fn changes_of_timing() -> [(Timing, Timing); 12] {
 }
 
 /// The calls of an edit to a started timer's schedule.
-const STEPS: [&str; 7] = [
-    "StopUnit",
-    "CleanUnit",
-    "Reload",
-    "Reload",
-    "CleanUnit",
-    "StartUnit",
-    "Reload",
-];
+const STEPS: [&str; 7] =
+    ["StopUnit", "CleanUnit", "Reload", "Reload", "CleanUnit", "StartUnit", "Reload"];
 
 #[test]
 fn a_started_timer_takes_a_new_schedule_unloaded_and_misses_no_later_time() {
@@ -1535,11 +1348,7 @@ fn an_edit_the_manager_does_not_take_says_the_files_changed() {
         for n in 1..=STEPS.len() {
             let trial = Trial::new(&bus, was, Break::Refuses(n)).await;
             let done = trial.edit(to).await;
-            assert_eq!(
-                done,
-                Some(Ok(Edited::Unloaded("Access denied".into()))),
-                "call {n}"
-            );
+            assert_eq!(done, Some(Ok(Edited::Unloaded("Access denied".into()))), "call {n}");
             assert_eq!(units::read(&trial.dir, TIMER_NAME), Some(trial.edited(to)));
             trial.run_again().await;
             trial.check(to, &format!("refused from call {n}"));
@@ -1561,10 +1370,7 @@ fn an_edit_that_cannot_be_written_leaves_the_timer_alone() {
             let done = edit(&trial.conn, Some(&folders), TIMER_NAME, &trial.was, &task).await;
             done.map_err(|e| told(&e))
         };
-        let unwritable = NewTask {
-            args: vec!["\n".into()],
-            ..trial.edited(to)
-        };
+        let unwritable = NewTask { args: vec!["\n".into()], ..trial.edited(to) };
         assert_eq!(edit_with(unwritable).await, Err(tr!("new-control")));
         let other = hold(&folders, TIMER_NAME, to.0).unwrap();
         let busy = edit_with(trial.edited(to)).await;
@@ -1586,11 +1392,7 @@ fn a_closed_window_waits_for_the_commands_it_sent() {
         std::thread::sleep(Duration::from_millis(50));
         done.send(sent).unwrap();
     });
-    let bus = Bus {
-        cmds,
-        updates,
-        worker,
-    };
+    let bus = Bus { cmds, updates, worker };
     let run = Cmd::Run("backup.service".into());
     bus.cmds.send(run.clone()).unwrap();
     drop(bus);

@@ -28,12 +28,7 @@ pub fn strips(width: i32, height: i32, band: i32, scale: i32) -> Vec<((i32, i32)
     rects
         .into_iter()
         .filter(|&(_, _, sw, sh)| sw > 0 && sh > 0)
-        .map(|(sx, sy, sw, sh)| {
-            (
-                (sx, sy),
-                checker(sx * scale, sy * scale, sw * scale, sh * scale),
-            )
-        })
+        .map(|(sx, sy, sw, sh)| ((sx, sy), checker(sx * scale, sy * scale, sw * scale, sh * scale)))
         .collect()
 }
 
@@ -44,11 +39,7 @@ fn checker(ox: i32, oy: i32, w: i32, h: i32) -> Canvas {
     let white = Color::rgb(255, 255, 255).argb();
     for y in 0..h {
         for x in 0..w {
-            let v = if (ox + x + oy + y) % 2 == 0 {
-                black
-            } else {
-                white
-            };
+            let v = if (ox + x + oy + y) % 2 == 0 { black } else { white };
             c.pixels[(y * w + x) as usize] = v;
         }
     }
@@ -58,10 +49,7 @@ fn checker(ox: i32, oy: i32, w: i32, h: i32) -> Canvas {
 /// The whole outline in one canvas, for the gallery and tests.
 pub fn draw(width: i32, height: i32, band: i32, scale: i32) -> Canvas {
     let scale = scale.max(1);
-    let mut c = Canvas::new(
-        (width * scale).max(0) as u32,
-        (height * scale).max(0) as u32,
-    );
+    let mut c = Canvas::new((width * scale).max(0) as u32, (height * scale).max(0) as u32);
     for ((x, y), strip) in strips(width, height, band, scale) {
         c.blit_canvas(x * scale, y * scale, &strip);
     }
@@ -128,24 +116,14 @@ mod tests {
         assert_eq!(c.get(1, 0), white);
         assert_eq!(c.get(1, 1), black, "the band is 2 px");
         assert_eq!(c.get(2, 20), 0, "inside a 2 px band: transparent");
-        assert_eq!(
-            c.get(58, 20),
-            black,
-            "the right band's first column, even sum"
-        );
+        assert_eq!(c.get(58, 20), black, "the right band's first column, even sum");
         assert_eq!(c.get(59, 39), black);
         assert_eq!(c.get(57, 20), 0);
         for (w, h, s) in [(60, 40, 1), (60, 40, 2), (3, 30, 1)] {
             let full = draw(w, h, 2, s);
-            let area: u32 = strips(w, h, 2, s)
-                .iter()
-                .map(|(_, c)| c.width * c.height)
-                .sum();
+            let area: u32 = strips(w, h, 2, s).iter().map(|(_, c)| c.width * c.height).sum();
             let expect = full.pixels.iter().filter(|&&p| p != 0).count();
-            assert_eq!(
-                area as usize, expect,
-                "{w}x{h}@{s}: the strips cover the band"
-            );
+            assert_eq!(area as usize, expect, "{w}x{h}@{s}: the strips cover the band");
         }
     }
 }

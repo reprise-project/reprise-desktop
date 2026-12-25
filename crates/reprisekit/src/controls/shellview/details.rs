@@ -11,12 +11,7 @@ use std::borrow::Cow;
 pub fn details_columns() -> Vec<listview::Column> {
     vec![
         listview::Column::new(&tr!("details-name"), 178),
-        listview::Column {
-            title: tr!("details-size"),
-            width: 94,
-            right: true,
-            figure: None,
-        },
+        listview::Column { title: tr!("details-size"), width: 94, right: true, figure: None },
         listview::Column::new(&tr!("details-type"), 118),
         listview::Column::new(&tr!("details-date-modified"), 120),
     ]
@@ -179,26 +174,14 @@ pub fn bin_columns() -> Vec<listview::Column> {
         listview::Column::new(&tr!("details-name"), 178),
         listview::Column::new(&tr!("details-original-location"), 180),
         listview::Column::new(&tr!("details-date-deleted"), 120),
-        listview::Column {
-            title: tr!("details-size"),
-            width: 96,
-            right: true,
-            figure: None,
-        },
+        listview::Column { title: tr!("details-size"), width: 96, right: true, figure: None },
         listview::Column::new(&tr!("details-type"), 120),
         listview::Column::new(&tr!("details-date-modified"), 120),
     ]
 }
 
 pub fn bin_fields() -> Vec<Field> {
-    vec![
-        Field::Name,
-        Field::Folder,
-        Field::Deleted,
-        Field::Size,
-        Field::Kind,
-        Field::Modified,
-    ]
+    vec![Field::Name, Field::Folder, Field::Deleted, Field::Size, Field::Kind, Field::Modified]
 }
 
 pub fn search_columns() -> Vec<listview::Column> {
@@ -212,13 +195,7 @@ pub fn in_folder_column() -> listview::Column {
 }
 
 pub fn search_fields() -> Vec<Field> {
-    vec![
-        Field::Name,
-        Field::Folder,
-        Field::Size,
-        Field::Kind,
-        Field::Modified,
-    ]
+    vec![Field::Name, Field::Folder, Field::Size, Field::Kind, Field::Modified]
 }
 
 /// What [`sort`] orders a column by after folders first and before the name.
@@ -276,15 +253,9 @@ pub fn sort(sv: &mut ShellView) {
     if !asc {
         order.reverse();
     }
-    let mut entries: Vec<Option<Entry>> = std::mem::take(&mut sv.entries)
-        .into_iter()
-        .map(Some)
-        .collect();
-    sv.set_entries(
-        (order.iter())
-            .map(|&i| entries[i].take().expect("each index once"))
-            .collect(),
-    );
+    let mut entries: Vec<Option<Entry>> =
+        std::mem::take(&mut sv.entries).into_iter().map(Some).collect();
+    sv.set_entries((order.iter()).map(|&i| entries[i].take().expect("each index once")).collect());
     sv.selection.reorder(&order);
 }
 
@@ -302,10 +273,7 @@ impl listview::Rows for DetailsRows<'_> {
         u.len(ICON_PX)
     }
     fn icon_in(&self, row: usize, slot: i32, s: i32) -> Option<&Canvas> {
-        self.0
-            .get(row)
-            .and_then(|e| list_icon(e, slot, s))
-            .map(|c| &**c)
+        self.0.get(row).and_then(|e| list_icon(e, slot, s)).map(|c| &**c)
     }
     fn broken(&self, row: usize) -> bool {
         self.0.get(row).is_some_and(|e| e.broken)
@@ -319,9 +287,9 @@ impl listview::Rows for DetailsRows<'_> {
     /// A path column keeps its last folder whole and gives way in its middle.
     fn keep(&self, row: usize, col: usize) -> usize {
         match (self.0.get(row), self.1.get(col)) {
-            (Some(e), Some(Field::Folder)) => (e.folder.trim_end_matches('/'))
-                .rfind('/')
-                .map_or(0, |i| e.folder.len() - i),
+            (Some(e), Some(Field::Folder)) => {
+                (e.folder.trim_end_matches('/')).rfind('/').map_or(0, |i| e.folder.len() - i)
+            }
             _ => 0,
         }
     }
@@ -337,9 +305,10 @@ impl listview::Rows for DetailsRows<'_> {
             Some(Field::Kind) => Cow::Borrowed(&e.kind),
             Some(Field::Modified) => Cow::Borrowed(&e.modified),
             Some(Field::Deleted) => Cow::Borrowed(&e.deleted),
-            Some(Field::Total) => e.space.as_ref().map_or(Cow::Borrowed(""), |sp| {
-                Cow::Borrowed(sp.total_text.as_str())
-            }),
+            Some(Field::Total) => e
+                .space
+                .as_ref()
+                .map_or(Cow::Borrowed(""), |sp| Cow::Borrowed(sp.total_text.as_str())),
             Some(Field::Free) => e
                 .space
                 .as_ref()
@@ -525,7 +494,5 @@ pub fn move_column(sv: &mut ShellView, from: usize, to: usize) {
     sv.columns.insert(to, col);
     let field = sv.fields.remove(from);
     sv.fields.insert(to, field);
-    sv.sort = sv
-        .sort
-        .map(|(i, asc)| (listview::moved_index(i, from, to), asc));
+    sv.sort = sv.sort.map(|(i, asc)| (listview::moved_index(i, from, to), asc));
 }

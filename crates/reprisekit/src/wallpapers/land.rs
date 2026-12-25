@@ -13,21 +13,14 @@ pub(super) struct Img {
 }
 impl Img {
     pub fn new(w: usize, h: usize) -> Img {
-        Img {
-            w,
-            h,
-            px: vec![[0.0; 3]; w * h],
-        }
+        Img { w, h, px: vec![[0.0; 3]; w * h] }
     }
     /// A device pixel's centre: `u` across from the middle, `v` down from the top, in picture
     /// heights.
     #[inline]
     pub fn uv(&self, x: usize, y: usize) -> (f32, f32) {
         let hf = self.h as f32;
-        (
-            (x as f32 + 0.5 - self.w as f32 * 0.5) / hf,
-            (y as f32 + 0.5) / hf,
-        )
+        ((x as f32 + 0.5 - self.w as f32 * 0.5) / hf, (y as f32 + 0.5) / hf)
     }
     /// Bilinear read with clamped edges.
     #[inline]
@@ -167,13 +160,7 @@ impl Sky {
             let mv = m.at(x, y);
             let tint = mix(hex(0x9AAAD8), hex(0xE8D8C8), sat(mv - 0.4));
             c = screen(c, mul(tint, mv * self.milky * 0.3));
-            c = add(
-                c,
-                mul(
-                    self.stars_at(u, v, px, 0.0045, 0.45 * mv, 7),
-                    self.milky * 0.8,
-                ),
-            );
+            c = add(c, mul(self.stars_at(u, v, px, 0.0045, 0.45 * mv, 7), self.milky * 0.8));
         }
         if self.stars > 0.0 {
             c = add(c, mul(self.stars_at(u, v, px, 0.018, 0.3, 3), self.stars));
@@ -293,8 +280,5 @@ pub(super) fn sil_cov(tops: &[f32], x: usize, v: f32, px: f32) -> f32 {
 
 /// The highest top is the smallest.
 pub(super) fn col_min(tops: &[f32], x: usize) -> f32 {
-    tops[x * SS..x * SS + SS]
-        .iter()
-        .copied()
-        .fold(f32::MAX, f32::min)
+    tops[x * SS..x * SS + SS].iter().copied().fold(f32::MAX, f32::min)
 }

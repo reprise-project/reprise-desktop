@@ -27,10 +27,7 @@ pub fn pick_gpu<T: Copy + PartialEq>(
     primary: Option<T>,
     seat: &[T],
 ) -> Option<T> {
-    wanted
-        .filter(|w| seat.contains(w))
-        .or(primary)
-        .or_else(|| seat.first().copied())
+    wanted.filter(|w| seat.contains(w)).or(primary).or_else(|| seat.first().copied())
 }
 
 pub fn secondaries<T: Copy + PartialEq>(all_gpus: bool, seat: &[T], primary: T) -> Vec<T> {
@@ -55,15 +52,11 @@ pub enum Removed<D, N> {
 
 impl<D, N: DevNum> DeviceSet<D, N> {
     pub fn new(primary: N, device: D) -> Self {
-        DeviceSet {
-            primary,
-            devices: vec![(primary, device)],
-        }
+        DeviceSet { primary, devices: vec![(primary, device)] }
     }
 
     pub fn primary(&self) -> &D {
-        self.get(self.primary)
-            .expect("the primary stays in the set")
+        self.get(self.primary).expect("the primary stays in the set")
     }
 
     pub fn primary_mut(&mut self) -> &mut D {
@@ -102,16 +95,11 @@ impl<D, N: DevNum> DeviceSet<D, N> {
     }
 
     pub fn get(&self, node: N) -> Option<&D> {
-        self.devices
-            .iter()
-            .find(|(n, _)| *n == node)
-            .map(|(_, d)| d)
+        self.devices.iter().find(|(n, _)| *n == node).map(|(_, d)| d)
     }
 
     pub fn get_mut(&mut self, node: N) -> Option<&mut D> {
-        (self.devices.iter_mut())
-            .find(|(n, _)| *n == node)
-            .map(|(_, d)| d)
+        (self.devices.iter_mut()).find(|(n, _)| *n == node).map(|(_, d)| d)
     }
 
     pub fn of(&self, head: Head<N>) -> Option<&D> {
@@ -119,9 +107,7 @@ impl<D, N: DevNum> DeviceSet<D, N> {
     }
 
     pub fn by_devnum(&self, devnum: u64) -> Option<N> {
-        (self.devices.iter())
-            .map(|(n, _)| *n)
-            .find(|n| n.dev_num() == devnum)
+        (self.devices.iter()).map(|(n, _)| *n).find(|n| n.dev_num() == devnum)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (N, &D)> {
@@ -155,10 +141,7 @@ mod tests {
     }
 
     fn head(node: u64, crtc: u32) -> Head<u64> {
-        Head {
-            node,
-            crtc: crtc::Handle::from(RawResourceHandle::new(crtc).unwrap()),
-        }
+        Head { node, crtc: crtc::Handle::from(RawResourceHandle::new(crtc).unwrap()) }
     }
 
     #[test]

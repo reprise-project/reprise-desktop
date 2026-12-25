@@ -71,11 +71,7 @@ impl Notepad {
             return;
         }
         let edits = self.edit.edits();
-        let changed = self.keeping.changed.get_or_insert(Changed {
-            edits,
-            first: now,
-            last: now,
-        });
+        let changed = self.keeping.changed.get_or_insert(Changed { edits, first: now, last: now });
         if changed.edits != edits {
             changed.edits = edits;
             changed.last = now;
@@ -148,11 +144,7 @@ impl Notepad {
         let format = self.format;
         // The next Notepad may start in another folder.
         let path = (self.path.as_ref()).and_then(|p| std::path::absolute(p).ok());
-        let origin = path.map(|path| document::Origin {
-            path,
-            stamp: self.stamp,
-            format,
-        });
+        let origin = path.map(|path| document::Origin { path, stamp: self.stamp, format });
         move || document::keep_recovery(&dir, &stem, &text, format, origin.as_ref(), over.as_ref())
     }
 
@@ -257,9 +249,7 @@ impl Notepad {
             }
             let _ = tx.send(keep());
         };
-        let spawned = std::thread::Builder::new()
-            .name("notepad-rescue".into())
-            .spawn(write);
+        let spawned = std::thread::Builder::new().name("notepad-rescue".into()).spawn(write);
         let left = until.saturating_duration_since(Instant::now());
         let kept = match spawned {
             Ok(_) => rx.recv_timeout(left).ok(),

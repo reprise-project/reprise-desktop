@@ -208,15 +208,8 @@ mod tests {
 
     #[test]
     fn sync_taps_only_what_differs() {
-        let current = Locks {
-            caps: true,
-            num: true,
-            scroll: false,
-        };
-        let wanted = Locks {
-            caps: false,
-            ..current
-        };
+        let current = Locks { caps: true, num: true, scroll: false };
+        let wanted = Locks { caps: false, ..current };
         assert_eq!(sync_toggles(current, wanted), vec![58]);
     }
 }

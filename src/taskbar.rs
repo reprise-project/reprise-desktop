@@ -45,27 +45,14 @@ pub fn taskbar_menu(
     undo: Option<crate::arrange::Undo>,
 ) -> (Vec<MenuItem>, Vec<Option<TaskbarCommand>>) {
     use TaskbarCommand::*;
-    let rename = pager.map(|n| {
-        (
-            tr!("bar-menu-rename-desktop"),
-            None,
-            true,
-            false,
-            RenameDesktop(n),
-        )
-    });
+    let rename =
+        pager.map(|n| (tr!("bar-menu-rename-desktop"), None, true, false, RenameDesktop(n)));
     let undo = undo.map(|u| {
         let arrange = match u {
             crate::arrange::Undo::Cascade => "cascade",
             crate::arrange::Undo::Tile => "tile",
         };
-        (
-            tr!("bar-menu-undo", arrange = arrange),
-            None,
-            true,
-            false,
-            UndoArrange,
-        )
+        (tr!("bar-menu-undo", arrange = arrange), None, true, false, UndoArrange)
     });
     let rows = [
         rename,
@@ -73,31 +60,13 @@ pub fn taskbar_menu(
         Some((tr!("bar-menu-toolbars"), None, true, true, Toolbars)),
         None,
         Some((tr!("bar-menu-cascade"), None, has_windows, false, Cascade)),
-        Some((
-            tr!("bar-menu-tile-horizontally"),
-            None,
-            has_windows,
-            false,
-            TileHorizontal,
-        )),
-        Some((
-            tr!("bar-menu-tile-vertically"),
-            None,
-            has_windows,
-            false,
-            TileVertical,
-        )),
+        Some((tr!("bar-menu-tile-horizontally"), None, has_windows, false, TileHorizontal)),
+        Some((tr!("bar-menu-tile-vertically"), None, has_windows, false, TileVertical)),
         Some((tr!("bar-menu-show-desktop"), None, true, false, ShowDesktop)),
         None,
         Some((tr!("bar-menu-task-manager"), None, true, false, TaskManager)),
         None,
-        Some((
-            tr!("bar-menu-lock-taskbar"),
-            Some(locked),
-            true,
-            false,
-            LockTaskbar,
-        )),
+        Some((tr!("bar-menu-lock-taskbar"), Some(locked), true, false, LockTaskbar)),
         Some((tr!("bar-menu-properties"), None, true, false, Properties)),
     ];
     let mut rows = rows.to_vec();
@@ -115,10 +84,7 @@ pub fn taskbar_menu(
             None => MenuItem::Separator,
         })
         .collect();
-    let commands = rows
-        .iter()
-        .map(|r| r.as_ref().map(|(.., cmd)| *cmd))
-        .collect();
+    let commands = rows.iter().map(|r| r.as_ref().map(|(.., cmd)| *cmd)).collect();
     (items, commands)
 }
 
@@ -133,12 +99,7 @@ pub fn start_button_menu() -> (Vec<MenuItem>, Vec<Option<TaskbarCommand>>) {
             MenuItem::Separator,
             row(&tr!("bar-start-properties"), false),
         ],
-        vec![
-            Some(OpenPrograms),
-            Some(ExplorePrograms),
-            None,
-            Some(StartProperties),
-        ],
+        vec![Some(OpenPrograms), Some(ExplorePrograms), None, Some(StartProperties)],
     )
 }
 
@@ -148,12 +109,7 @@ pub fn toolbars_menu(
     pinned: bool,
 ) -> (Vec<MenuItem>, Vec<Option<TaskbarCommand>>) {
     (
-        vec![menu_row(
-            &tr!("bar-menu-quick-launch"),
-            Some(quick_shown),
-            !pinned,
-            false,
-        )],
+        vec![menu_row(&tr!("bar-menu-quick-launch"), Some(quick_shown), !pinned, false)],
         vec![Some(TaskbarCommand::QuickLaunch)],
     )
 }
@@ -161,10 +117,7 @@ pub fn toolbars_menu(
 /// `check` holds a check row's state.
 fn menu_row(label: &str, check: Option<bool>, enabled: bool, submenu: bool) -> MenuItem {
     let (label, mnemonic) = split_mnemonic(label);
-    let mut row = MenuItem::entry(label)
-        .enabled(enabled)
-        .submenu(submenu)
-        .mnemonic(mnemonic);
+    let mut row = MenuItem::entry(label).enabled(enabled).submenu(submenu).mnemonic(mnemonic);
     if let Some(on) = check {
         row.set_checked(on);
     }
@@ -273,10 +226,7 @@ pub struct Place {
 
 impl Place {
     pub const fn end(seq: u64) -> Place {
-        Place {
-            anchor: usize::MAX,
-            seq,
-        }
+        Place { anchor: usize::MAX, seq }
     }
 }
 
@@ -356,9 +306,7 @@ impl PinApps {
     ) -> &[Option<reprisefs::apps::AppId>] {
         let mut now = commands.clone();
         let kept = self.commands.as_ref().is_some_and(|k| {
-            k.iter()
-                .all(|c| now.next().is_some_and(|n| n == c.as_deref()))
-                && now.next().is_none()
+            k.iter().all(|c| now.next().is_some_and(|n| n == c.as_deref())) && now.next().is_none()
         });
         if !kept {
             self.apps = commands.clone().map(|c| c.and_then(&resolve)).collect();
@@ -395,10 +343,7 @@ pub fn app_places(apps: &[String], places: &[Place]) -> Vec<Place> {
             }
         }
     }
-    apps.iter()
-        .zip(places)
-        .map(|(a, &p)| first.get(a.as_str()).copied().unwrap_or(p))
-        .collect()
+    apps.iter().zip(places).map(|(a, &p)| first.get(a.as_str()).copied().unwrap_or(p)).collect()
 }
 
 /// A pin's slot holds the buttons with a window that belongs to it (`pin_of[w]`), or one empty
@@ -422,24 +367,10 @@ pub fn merge_row(
     for b in plan {
         match pin_of_button(&b).filter(|&k| k < pins) {
             Some(k) => by_pin[k].push(b),
-            None => rest.push((
-                place_of(&b),
-                Slot {
-                    windows: b,
-                    ..Slot::default()
-                },
-            )),
+            None => rest.push((place_of(&b), Slot { windows: b, ..Slot::default() })),
         }
     }
-    rest.extend(dialogs.iter().map(|d| {
-        (
-            d.place,
-            Slot {
-                dialog: Some(d.id),
-                ..Slot::default()
-            },
-        )
-    }));
+    rest.extend(dialogs.iter().map(|d| (d.place, Slot { dialog: Some(d.id), ..Slot::default() })));
     rest.sort_by_key(|(p, _)| (p.anchor.min(pins), p.seq));
     let mut rest = rest.into_iter().peekable();
     let mut slots = Vec::new();
@@ -448,10 +379,7 @@ pub fn merge_row(
             slots.push(s);
         }
         if buttons.is_empty() {
-            slots.push(Slot {
-                pin: Some(k),
-                ..Slot::default()
-            });
+            slots.push(Slot { pin: Some(k), ..Slot::default() });
         }
         slots.extend(buttons.into_iter().map(|windows| Slot {
             windows,
@@ -615,10 +543,8 @@ pub fn row_drop_slot<W>(
     let rects = unit_rects(tasks, rows, &units);
     let (along, across) = at;
     let gap = |rects: &[Rect], along: i32| rows.gap(rects, along, across);
-    let (Some(d), Some(grabbed)) = (
-        units.iter().position(|u| u.contains(&from)),
-        tasks.get(from),
-    ) else {
+    let (Some(d), Some(grabbed)) = (units.iter().position(|u| u.contains(&from)), tasks.get(from))
+    else {
         return gap(&rects, along);
     };
     // A unit wrapped across a row break is measured by its part in the grabbed button's row.
@@ -787,9 +713,8 @@ pub fn row_change<W: PartialEq + Copy>(
     (old, old_rects): (&[Slot<W>], &[Rect]),
     (new, new_rects): (&[Slot<W>], &[Rect]),
 ) -> Option<RowChange<W>> {
-    let old_keys: Vec<Option<TaskKey<W>>> = (0..old_rects.len().min(old.len()))
-        .map(|i| task_key(old, i))
-        .collect();
+    let old_keys: Vec<Option<TaskKey<W>>> =
+        (0..old_rects.len().min(old.len())).map(|i| task_key(old, i)).collect();
     let mut taken = vec![false; old_keys.len()];
     let mut pairs = Vec::new();
     let mut added = Vec::new();
@@ -840,12 +765,7 @@ pub fn row_change<W: PartialEq + Copy>(
             wrapped.push(was);
         }
     }
-    Some(RowChange {
-        slides,
-        wrapped,
-        added,
-        removed,
-    })
+    Some(RowChange { slides, wrapped, added, removed })
 }
 
 /// `order` holds the pins' old indices in new order; None for a pin absent from it.
@@ -864,9 +784,7 @@ pub fn pins_renamed<W: Copy, S>(
     order: &[usize],
 ) {
     *hot = hot.and_then(|k| pin_renamed(k, order));
-    *float = float
-        .take()
-        .and_then(|(k, s)| Some((pin_renamed(k, order)?, s)));
+    *float = float.take().and_then(|(k, s)| Some((pin_renamed(k, order)?, s)));
     *slides = std::mem::take(slides)
         .into_iter()
         .filter_map(|(k, s)| Some((pin_renamed(k, order)?, s)))
@@ -899,11 +817,7 @@ pub enum PressTiming {
 /// On the release, except that with `pinned` off a group opens its window list on the press, as a
 /// menu button does.
 pub fn press_timing(pinned: bool, group: bool) -> PressTiming {
-    if group && !pinned {
-        PressTiming::OnPress
-    } else {
-        PressTiming::OnRelease
-    }
+    if group && !pinned { PressTiming::OnPress } else { PressTiming::OnRelease }
 }
 
 /// `moved` is past the drag distance. The taskbar's lock does not stop it.
@@ -976,8 +890,7 @@ pub fn follow_task<W: PartialEq + Copy>(
     let key = task_key(old, i)?;
     find_task(new, &key).or_else(|| {
         let was = &old[i].windows;
-        new.iter()
-            .position(|s| s.windows.iter().any(|w| was.contains(w)))
+        new.iter().position(|s| s.windows.iter().any(|w| was.contains(w)))
     })
 }
 
@@ -1000,19 +913,11 @@ fn task_row(mode: TaskbarButtons, shape: &TaskbarShape) -> TaskRow {
 
 /// For the inner edge of a bar on `edge`.
 pub fn size_cursor(edge: reprisekit::taskbar::Edge) -> &'static str {
-    if edge.is_side() {
-        "ew-resize"
-    } else {
-        "ns-resize"
-    }
+    if edge.is_side() { "ew-resize" } else { "ns-resize" }
 }
 
 pub fn grip_cursor(edge: reprisekit::taskbar::Edge) -> &'static str {
-    if edge.is_side() {
-        "ns-resize"
-    } else {
-        "ew-resize"
-    }
+    if edge.is_side() { "ns-resize" } else { "ew-resize" }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1052,21 +957,13 @@ pub fn jump_sections(
     tasks: &[reprisefs::apps::DesktopAction],
 ) -> [JumpSection; 3] {
     let file = |p: &std::path::PathBuf| {
-        let name = p
-            .file_name()
-            .map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy());
+        let name = p.file_name().map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy());
         (name.into_owned(), JumpRow::Recent(p.clone()))
     };
     let (pins, recent) = files.split_at(pinned.min(files.len()));
     [
-        JumpSection {
-            title: tr!("bar-jump-pinned"),
-            rows: pins.iter().map(file).collect(),
-        },
-        JumpSection {
-            title: tr!("bar-jump-recent"),
-            rows: recent.iter().map(file).collect(),
-        },
+        JumpSection { title: tr!("bar-jump-pinned"), rows: pins.iter().map(file).collect() },
+        JumpSection { title: tr!("bar-jump-recent"), rows: recent.iter().map(file).collect() },
         JumpSection {
             title: tr!("bar-jump-tasks"),
             rows: (tasks.iter().enumerate())
@@ -1081,9 +978,7 @@ pub fn jump_icon<'a>(app: Option<&'a reprisefs::apps::AppEntry>, row: &JumpRow) 
     let own = app.and_then(|a| a.icon.as_deref());
     match row {
         JumpRow::Recent(p) => Some(reprisefs::icons::drawn_icon_for_file(p)),
-        JumpRow::Task(k) => app
-            .and_then(|a| jump_tasks(a).get(*k)?.icon.as_deref())
-            .or(own),
+        JumpRow::Task(k) => app.and_then(|a| jump_tasks(a).get(*k)?.icon.as_deref()).or(own),
         JumpRow::Launch => own,
         _ => None,
     }
@@ -1173,9 +1068,7 @@ pub fn window_list(
     recent: bool,
 ) -> (Vec<MenuItem>, Vec<Option<WindowListRow>>) {
     let mut items: Vec<MenuItem> = titles.iter().map(|t| MenuItem::entry(t.clone())).collect();
-    let mut rows: Vec<_> = (0..titles.len())
-        .map(|k| Some(WindowListRow::Window(k)))
-        .collect();
+    let mut rows: Vec<_> = (0..titles.len()).map(|k| Some(WindowListRow::Window(k))).collect();
     items.push(MenuItem::Separator);
     rows.push(None);
     if recent {
@@ -1205,12 +1098,7 @@ pub fn group_click_pick<T: Copy + PartialEq>(
     if let Some(i) = focused.and_then(|f| windows.iter().position(|&w| w == f)) {
         return Some(windows[(i + 1) % windows.len()]);
     }
-    recency
-        .iter()
-        .rev()
-        .copied()
-        .find(|w| windows.contains(w))
-        .or_else(|| windows.first().copied())
+    recency.iter().rev().copied().find(|w| windows.contains(w)).or_else(|| windows.first().copied())
 }
 
 /// A lone window's title, else its app's [`group_name`], marked while it is hung
@@ -1247,11 +1135,7 @@ pub fn group_name(index: &[reprisefs::apps::AppEntry], app_id: &str) -> String {
         return e.name.clone();
     }
     let base = app_id.rsplit('.').next().unwrap_or(app_id).trim();
-    if base.is_empty() {
-        tr!("bar-group-name-fallback")
-    } else {
-        base.to_string()
-    }
+    if base.is_empty() { tr!("bar-group-name-fallback") } else { base.to_string() }
 }
 
 /// The label, and how many bytes at its end follow the name: a cut shortens the name and keeps the
@@ -1276,11 +1160,7 @@ pub fn date_text() -> String {
 pub fn bar_clock_lines() -> [String; 3] {
     // One reading for every line, so a redraw at midnight never pairs one day's time with the next day's date.
     let now = clock_now();
-    [
-        time_text(now),
-        local_text(now, c"%A"),
-        local_text(now, c"%x"),
-    ]
+    [time_text(now), local_text(now, c"%A"), local_text(now, c"%x")]
 }
 
 #[cfg(test)]
@@ -1309,11 +1189,7 @@ pub fn short_date_text(secs: i64) -> String {
 }
 
 fn time_format() -> &'static std::ffi::CStr {
-    if reprisefs::locale::is_12h() {
-        c"%l:%M %p"
-    } else {
-        c"%H:%M"
-    }
+    if reprisefs::locale::is_12h() { c"%l:%M %p" } else { c"%H:%M" }
 }
 
 /// The clock at 10:58 and 22:58, for a side bar's default width.
@@ -1323,9 +1199,7 @@ pub fn widest_times() -> &'static [String; 2] {
         [10, 22].map(|hour| {
             let mut tm = reprisefs::locale::localtime(0);
             (tm.tm_hour, tm.tm_min) = (hour, 58);
-            reprisefs::locale::strftime(&tm, time_format())
-                .trim()
-                .to_string()
+            reprisefs::locale::strftime(&tm, time_format()).trim().to_string()
         })
     })
 }

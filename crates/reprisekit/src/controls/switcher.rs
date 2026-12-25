@@ -146,11 +146,7 @@ fn draw_band_title(
 ) {
     let s = theme.scale.max(1);
     let grid = layout.grid.unwrap_or(CLASSIC);
-    let size = if grid.title_px == 0 {
-        theme.fonts.size_px
-    } else {
-        grid.title_px * s as u32
-    };
+    let size = if grid.title_px == 0 { theme.fonts.size_px } else { grid.title_px * s as u32 };
     let band = layout.field;
     let title = text.ellipsize(title, band.width, true, size);
     let w = text.pinned(title.lang).measure(&title.text, true, size);
@@ -194,12 +190,8 @@ pub fn draw_badges(
 /// `on` is the selected window's picture, well or cell on the panel's canvas.
 pub fn draw_media(canvas: &mut Canvas, theme: &Theme, on: Rect, playing: bool) {
     let s = theme.scale.max(1);
-    let r = Rect::new(
-        on.x + MEDIA_INSET * s,
-        on.y + MEDIA_INSET * s,
-        MEDIA_BADGE * s,
-        MEDIA_BADGE * s,
-    );
+    let r =
+        Rect::new(on.x + MEDIA_INSET * s, on.y + MEDIA_INSET * s, MEDIA_BADGE * s, MEDIA_BADGE * s);
     let glyph = match playing {
         true => MediaGlyph::Play,
         false => MediaGlyph::Pause,
@@ -248,10 +240,7 @@ pub fn access<S: AsRef<str>>(
     for (i, title) in titles.iter().enumerate() {
         let mut o = Node::new(Role::ListBoxOption);
         o.set_label(title.as_ref());
-        if let Some(cell) = i
-            .checked_sub(layout.first)
-            .and_then(|k| layout.cells.get(k))
-        {
+        if let Some(cell) = i.checked_sub(layout.first).and_then(|k| layout.cells.get(k)) {
             o.set_bounds(access::bounds(*cell));
         }
         o.set_selected(i == selected);
@@ -284,11 +273,7 @@ mod tests {
             "entry 22 is the second cell of the second page"
         );
         let first = t.find(Role::ListBoxOption, "Window 0").unwrap();
-        assert_eq!(
-            t.get(first).unwrap().bounds(),
-            None,
-            "page one is not shown"
-        );
+        assert_eq!(t.get(first).unwrap().bounds(), None, "page one is not shown");
     }
 
     #[test]
@@ -342,17 +327,7 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let l = SwitcherLayout::compute(2, 1, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
         let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(
-            &mut c,
-            &theme,
-            &text,
-            &l,
-            "Two",
-            &[None, None],
-            1,
-            None,
-            None,
-        );
+        draw(&mut c, &theme, &text, &l, "Two", &[None, None], 1, None, None);
         let cs = &theme.colors;
         let sel = l.cells[1];
         assert_eq!(c.get(sel.x, sel.y), cs.hilight.argb());
@@ -381,37 +356,15 @@ mod tests {
         let (c0, sel) = (l.cells[0], l.cells[1]);
         let paint = |l: &SwitcherLayout| {
             let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-            draw(
-                &mut c,
-                &theme,
-                &text,
-                l,
-                "Two",
-                &[None, None],
-                1,
-                None,
-                None,
-            );
+            draw(&mut c, &theme, &text, l, "Two", &[None, None], 1, None, None);
             c
         };
         let settled = paint(&l);
         l.gliding = Some(Rect::new(c0.x + 20, c0.y, 43, 43));
         let c = paint(&l);
-        assert_eq!(
-            c.get(c0.x + 20, c0.y + 20),
-            cs.hilight.argb(),
-            "the left edge"
-        );
-        assert_eq!(
-            c.get(c0.x + 62, c0.y + 20),
-            cs.hilight.argb(),
-            "the right edge"
-        );
-        assert_eq!(
-            c.get(sel.right() - 1, sel.y + 20),
-            cs.button_face.argb(),
-            "the cell unframed"
-        );
+        assert_eq!(c.get(c0.x + 20, c0.y + 20), cs.hilight.argb(), "the left edge");
+        assert_eq!(c.get(c0.x + 62, c0.y + 20), cs.hilight.argb(), "the right edge");
+        assert_eq!(c.get(sel.right() - 1, sel.y + 20), cs.button_face.argb(), "the cell unframed");
         l.gliding = Some(sel);
         assert_eq!(paint(&l), settled, "landed, it draws the settled frame");
     }
@@ -423,37 +376,13 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let l = SwitcherLayout::compute(3, 1, Rect::new(0, 0, 800, 600), false, TextUnits::ONE);
         let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(
-            &mut c,
-            &theme,
-            &text,
-            &l,
-            "Three",
-            &[None, None, None],
-            1,
-            Some(2),
-            None,
-        );
+        draw(&mut c, &theme, &text, &l, "Three", &[None, None, None], 1, Some(2), None);
         let (sel, hot) = (l.cells[1], l.cells[2]);
         assert_eq!(c.get(hot.x, hot.y + 20), cs.hilight.argb(), "hot ring");
         assert_eq!(c.get(hot.x + 1, hot.y + 20), cs.button_face.argb(), "1 px");
-        assert_eq!(
-            c.get(sel.x + 1, sel.y + 20),
-            cs.hilight.argb(),
-            "selection 2 px"
-        );
+        assert_eq!(c.get(sel.x + 1, sel.y + 20), cs.hilight.argb(), "selection 2 px");
         let mut d = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(
-            &mut d,
-            &theme,
-            &text,
-            &l,
-            "Two",
-            &[None, None, None],
-            1,
-            Some(1),
-            None,
-        );
+        draw(&mut d, &theme, &text, &l, "Two", &[None, None, None], 1, Some(1), None);
         assert_eq!(d.get(sel.x + 1, sel.y + 20), cs.hilight.argb());
     }
 
@@ -467,17 +396,7 @@ mod tests {
         icon.fill_rect(icon.bounds(), red);
         let icons = vec![Some(icon); l.cells.len()];
         let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(
-            &mut c,
-            &theme,
-            &text,
-            &l,
-            "Window 23",
-            &icons,
-            22,
-            None,
-            None,
-        );
+        draw(&mut c, &theme, &text, &l, "Window 23", &icons, 22, None, None);
         let first = l.cells[0];
         assert_eq!(c.get(first.x + 5, first.y + 5), red.argb());
         let sel = l.cells[1];
@@ -529,11 +448,7 @@ mod tests {
             .flat_map(|i| [(100, 25), (150, 39), (200, 50)].map(move |(p, h)| (i, p, h)))
             .flat_map(|(i, p, h)| [false, true].map(move |w| (i, p, w, h)))
             .collect();
-        assert_eq!(
-            cut,
-            Vec::new(),
-            "(interface, text size, scale, well, line, ink rows cut)"
-        );
+        assert_eq!(cut, Vec::new(), "(interface, text size, scale, well, line, ink rows cut)");
         assert_eq!(heights, want, "(interface, text size, well, field height)");
     }
 
@@ -576,21 +491,9 @@ mod tests {
         let mut over = Canvas::new(w, h);
         draw_badges(&mut over, &theme, &l, &cells);
         let (x, y) = (sel.x + 2, sel.y + 30);
-        assert_ne!(
-            panel.get(sel.x, y),
-            cs.hilight.argb(),
-            "the cell is unframed"
-        );
-        assert_eq!(
-            over.get(at.x, y),
-            cs.hilight.argb(),
-            "the frame's left edge"
-        );
-        assert_eq!(
-            over.get(at.right() - 1, y),
-            cs.hilight.argb(),
-            "the right edge"
-        );
+        assert_ne!(panel.get(sel.x, y), cs.hilight.argb(), "the cell is unframed");
+        assert_eq!(over.get(at.x, y), cs.hilight.argb(), "the frame's left edge");
+        assert_eq!(over.get(at.right() - 1, y), cs.hilight.argb(), "the right edge");
         assert_eq!(over.get(x, y), 0, "clear inside it");
         assert!(
             (0..w as i32).all(|x| panel.get(x, at.y) != cs.hilight.argb()),
@@ -610,17 +513,7 @@ mod tests {
                 let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
                 match l.grid {
                     Some(_) => draw_thumbnails(&mut c, &theme, &text, &l, title, &[], 1, None),
-                    None => draw(
-                        &mut c,
-                        &theme,
-                        &text,
-                        &l,
-                        title,
-                        &[None, None],
-                        1,
-                        None,
-                        None,
-                    ),
+                    None => draw(&mut c, &theme, &text, &l, title, &[None, None], 1, None, None),
                 }
                 c
             };
@@ -642,21 +535,9 @@ mod tests {
         icon.fill_rect(icon.bounds(), red);
         let pic = crate::taskpreview::fit(400, 300, l.wells[0], 1);
         let cells = [
-            ThumbCell {
-                icon: Some(&icon),
-                picture: Some(pic),
-                still: None,
-            },
-            ThumbCell {
-                icon: Some(&icon),
-                picture: None,
-                still: None,
-            },
-            ThumbCell {
-                icon: None,
-                picture: None,
-                still: None,
-            },
+            ThumbCell { icon: Some(&icon), picture: Some(pic), still: None },
+            ThumbCell { icon: Some(&icon), picture: None, still: None },
+            ThumbCell { icon: None, picture: None, still: None },
         ];
         let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
         draw_thumbnails(&mut c, &theme, &text, &l, "Two", &cells, 1, Some(2));
@@ -671,10 +552,7 @@ mod tests {
             .filter(|&x| (2..l.field.bottom()).any(|y| c.get(x, y) == cs.button_text.argb()))
             .collect();
         let mid = (ink[0] + ink[ink.len() - 1]) / 2;
-        assert!(
-            (mid - l.rect.width / 2).abs() <= 2,
-            "title centred, mid {mid}"
-        );
+        assert!((mid - l.rect.width / 2).abs() <= 2, "title centred, mid {mid}");
         let mut b = Canvas::new(l.rect.width as u32, l.rect.height as u32);
         draw_badges(&mut b, &theme, &l, &cells);
         let (bx, by) = badge(&CLASSIC, pic, 32, 1);
@@ -691,17 +569,7 @@ mod tests {
         let mut icon = Canvas::new(32, 32);
         icon.fill_rect(icon.bounds(), red);
         let mut c = Canvas::new(l.rect.width as u32, l.rect.height as u32);
-        draw(
-            &mut c,
-            &theme,
-            &text,
-            &l,
-            "Two",
-            &[None, None],
-            1,
-            None,
-            Some(&icon),
-        );
+        draw(&mut c, &theme, &text, &l, "Two", &[None, None], 1, None, Some(&icon));
         let cs = &theme.colors;
         let w = l.preview.unwrap();
         assert_eq!(c.get(w.x, w.y + 50), cs.button_shadow.argb());

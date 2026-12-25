@@ -87,11 +87,7 @@ mod tests {
 
     #[track_caller]
     fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(
-            c.get(x, y),
-            0xFF00_0000 | rgb,
-            "{what}: ({x}, {y}) is {rgb:06X}"
-        );
+        assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
     fn bar(grip: bool) -> Canvas {
@@ -100,15 +96,7 @@ mod tests {
         let mut c = Canvas::new(300, H as u32);
         let r = Rect::new(0, 0, 300, H);
         draw_bar(&mut c, &p, r);
-        draw_pane(
-            &mut c,
-            &p,
-            r,
-            Rect::new(0, 2, 100, 18),
-            Some(102),
-            grip,
-            true,
-        );
+        draw_pane(&mut c, &p, r, Rect::new(0, 2, 100, 18), Some(102), grip, true);
         if grip {
             draw_grip(&mut c, &p, r, Rect::new(283, 3, 16, 16));
         }
@@ -117,13 +105,7 @@ mod tests {
 
     #[test]
     fn the_glass_status_bar_is_a_grey_line_over_white_round_its_face() {
-        assert_eq!(
-            theme_for(Interface::Glass)
-                .look
-                .controls_at_100()
-                .status_bar,
-            H
-        );
+        assert_eq!(theme_for(Interface::Glass).look.controls_at_100().status_bar, H);
         let c = bar(false);
         for (x, y, rgb, what) in [
             (0, 0, 0x8D8E8E, "the top line's first pixel"),
@@ -159,21 +141,13 @@ mod tests {
     #[test]
     fn the_glass_size_grip_sits_inside_the_bar_s_white_ends() {
         let c = bar(true);
-        for (ox, oy, what) in [
-            (296, 19, "the corner dot"),
-            (296, 13, "the top dot"),
-            (290, 19, "the left dot"),
-        ] {
+        for (ox, oy, what) in
+            [(296, 19, "the corner dot"), (296, 13, "the top dot"), (290, 19, "the left dot")]
+        {
             let (lit, side, shade) = (c.get(ox, oy), c.get(ox + 1, oy), c.get(ox + 1, oy + 1));
             assert!(light(lit) > light(side), "{what}: lit at its upper left");
-            assert!(
-                light(side) > light(shade),
-                "{what}: shaded at its lower right"
-            );
-            assert!(
-                light(lit) > 3 * 0xF8,
-                "{what}: near white at its upper left"
-            );
+            assert!(light(side) > light(shade), "{what}: shaded at its lower right");
+            assert!(light(lit) > 3 * 0xF8, "{what}: near white at its upper left");
         }
         for (x, y, rgb, what) in [
             (290, 13, 0xF0EDEC, "clear above the left dot"),
@@ -199,11 +173,9 @@ mod tests {
         draw_bar(&mut c, &p, r);
         draw_grip(&mut c, &p, r, Rect::new(283, 3, 16, 16));
         let face = c.get(297, 21);
-        for (ox, oy, what) in [
-            (296, 19, "the corner dot"),
-            (296, 13, "the top dot"),
-            (290, 19, "the left dot"),
-        ] {
+        for (ox, oy, what) in
+            [(296, 19, "the corner dot"), (296, 13, "the top dot"), (290, 19, "the left dot")]
+        {
             let (lit, shade) = (c.get(ox, oy), c.get(ox + 1, oy + 1));
             assert!(light(lit) > light(shade), "{what}: lit at its upper left");
             assert!(
@@ -215,26 +187,21 @@ mod tests {
 
     #[test]
     fn a_glass_status_bar_and_grip_double_at_paint_scale_2() {
-        assert!(doubles_at_paint_scale_2(
-            Interface::Glass,
-            240,
-            50,
-            |c, p| {
-                let s = p.s;
-                for (i, grip) in [true, false].into_iter().enumerate() {
-                    let r = Rect::new(2, 2 + 24 * i as i32, 200, H).scaled(s);
-                    draw_bar(c, p, r);
-                    let pane = Rect::new(2, 4 + 24 * i as i32, 100, 18).scaled(s);
-                    draw_pane(c, p, r, pane, Some(104 * s), grip, true);
-                    let last = Rect::new(104, 4 + 24 * i as i32, 98, 18).scaled(s);
-                    draw_pane(c, p, r, last, None, grip, false);
-                    if grip {
-                        draw_grip(c, p, r, Rect::new(185, 5, 16, 16).scaled(s));
-                    }
+        assert!(doubles_at_paint_scale_2(Interface::Glass, 240, 50, |c, p| {
+            let s = p.s;
+            for (i, grip) in [true, false].into_iter().enumerate() {
+                let r = Rect::new(2, 2 + 24 * i as i32, 200, H).scaled(s);
+                draw_bar(c, p, r);
+                let pane = Rect::new(2, 4 + 24 * i as i32, 100, 18).scaled(s);
+                draw_pane(c, p, r, pane, Some(104 * s), grip, true);
+                let last = Rect::new(104, 4 + 24 * i as i32, 98, 18).scaled(s);
+                draw_pane(c, p, r, last, None, grip, false);
+                if grip {
+                    draw_grip(c, p, r, Rect::new(185, 5, 16, 16).scaled(s));
                 }
-                draw_size_grip(c, p, Rect::new(210, 2, 17, 17).scaled(s));
             }
-        ));
+            draw_size_grip(c, p, Rect::new(210, 2, 17, 17).scaled(s));
+        }));
     }
 
     fn grip(d: i32) -> PartImage {
@@ -248,21 +215,14 @@ mod tests {
             let g = grip(d);
             assert!(g.true_size);
             let n = 9 * d;
-            assert_eq!(
-                (g.scale, g.atlas.width, g.atlas.height),
-                (d, n as u32, n as u32)
-            );
+            assert_eq!((g.scale, g.atlas.width, g.atlas.height), (d, n as u32, n as u32));
             for (x, y) in [(0, 0), (n - 1, 0), (n - 1, n - 1)] {
                 assert_eq!(g.atlas.get(x, y), 0, "at {d}: ({x}, {y}) is clear");
             }
         }
         let soft = |d| {
             let g = grip(d);
-            g.atlas
-                .pixels
-                .iter()
-                .filter(|&&p| (1..0xFF).contains(&(p >> 24)))
-                .count()
+            g.atlas.pixels.iter().filter(|&&p| (1..0xFF).contains(&(p >> 24))).count()
         };
         assert_eq!(soft(1), 24, "four corners on each of six dots at 1");
         assert!(soft(2) >= 24, "the corners blend at 2 ({} px)", soft(2));
@@ -272,11 +232,7 @@ mod tests {
     fn the_scale_2_style_draws_the_grip_at_its_design_size() {
         let theme = theme_for(Interface::Glass);
         let look = theme.look.at_scale(2);
-        let p = crate::paint::Paint {
-            look: &look,
-            s: 2,
-            ..theme.paint()
-        };
+        let p = crate::paint::Paint { look: &look, s: 2, ..theme.paint() };
         let mut c = Canvas::new(60, 2 * H as u32);
         let r = Rect::new(0, 0, 60, 2 * H);
         draw_bar(&mut c, &p, r);
@@ -286,17 +242,9 @@ mod tests {
             .flat_map(|y| (0..60).map(move |x| (x, y)))
             .filter(|&(x, y)| c.get(x, y) != under.get(x, y))
             .collect();
-        let (x0, y0) = changed
-            .iter()
-            .fold((60, 99), |(a, b), &(x, y)| (a.min(x), b.min(y)));
-        let (x1, y1) = changed
-            .iter()
-            .fold((0, 0), |(a, b), &(x, y)| (a.max(x), b.max(y)));
-        assert_eq!(
-            (x1, y1),
-            (60 - 2 - 2 - 1, 2 * H - 2 - 2 - 1),
-            "the last dot's corner"
-        );
+        let (x0, y0) = changed.iter().fold((60, 99), |(a, b), &(x, y)| (a.min(x), b.min(y)));
+        let (x1, y1) = changed.iter().fold((0, 0), |(a, b), &(x, y)| (a.max(x), b.max(y)));
+        assert_eq!((x1, y1), (60 - 2 - 2 - 1, 2 * H - 2 - 2 - 1), "the last dot's corner");
         assert_eq!((x1 - x0 + 1, y1 - y0 + 1), (16, 16), "8 design px of dots");
     }
 
@@ -307,11 +255,7 @@ mod tests {
         let cases = [(1, false), (2, false), (1, true), (2, true)];
         let got: Vec<_> = cases
             .map(|(d, dark)| {
-                let g = if dark {
-                    super::dark_size_grip(d)
-                } else {
-                    grip(d)
-                };
+                let g = if dark { super::dark_size_grip(d) } else { grip(d) };
                 (format!("{d} dark={dark}"), fnv(&g.atlas))
             })
             .into();

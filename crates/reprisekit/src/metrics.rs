@@ -101,13 +101,8 @@ pub struct PlacesMetrics {
 }
 
 impl PlacesMetrics {
-    pub const CLASSIC: PlacesMetrics = PlacesMetrics {
-        tile: 65,
-        icon_top: 3,
-        icon: 32,
-        label_gap: 3,
-        line_lead: 2,
-    };
+    pub const CLASSIC: PlacesMetrics =
+        PlacesMetrics { tile: 65, icon_top: 3, icon: 32, label_gap: 3, line_lead: 2 };
 
     /// The icon's top stays.
     fn grown(self, u: crate::theme::TextUnits) -> PlacesMetrics {
@@ -127,11 +122,7 @@ impl PlacesMetrics {
             return self;
         }
         let icon = (self.icon - (over + n - 1) / n).max(self.least_icon());
-        PlacesMetrics {
-            tile: self.tile - (self.icon - icon),
-            icon,
-            ..self
-        }
+        PlacesMetrics { tile: self.tile - (self.icon - icon), icon, ..self }
     }
 
     fn least_icon(self) -> i32 {
@@ -159,10 +150,7 @@ pub struct AddressMetrics {
 }
 
 impl AddressMetrics {
-    pub const CLASSIC: AddressMetrics = AddressMetrics {
-        go_w: 57,
-        go_frame_x: 0,
-    };
+    pub const CLASSIC: AddressMetrics = AddressMetrics { go_w: 57, go_frame_x: 0 };
 }
 
 /// Logical px.
@@ -179,12 +167,8 @@ pub struct RebarMetrics {
 }
 
 impl RebarMetrics {
-    pub const CLASSIC: RebarMetrics = RebarMetrics {
-        top: 1,
-        first_line: true,
-        closing: 2,
-        band_top: 0,
-    };
+    pub const CLASSIC: RebarMetrics =
+        RebarMetrics { top: 1, first_line: true, closing: 2, band_top: 0 };
 }
 
 /// The big labelled strip, logical px.
@@ -221,26 +205,10 @@ impl ToolbarMetrics {
     pub const CLASSIC: ToolbarMetrics = ToolbarMetrics {
         height: 30,
         lead: 1,
-        labelled: ButtonPads {
-            inset: 3,
-            gap: 5,
-            trail: 7,
-        },
-        bare: ButtonPads {
-            inset: 3,
-            gap: 0,
-            trail: 3,
-        },
-        split: ButtonPads {
-            inset: 3,
-            gap: 5,
-            trail: 7,
-        },
-        split_empty: ButtonPads {
-            inset: 3,
-            gap: 0,
-            trail: 7,
-        },
+        labelled: ButtonPads { inset: 3, gap: 5, trail: 7 },
+        bare: ButtonPads { inset: 3, gap: 0, trail: 3 },
+        split: ButtonPads { inset: 3, gap: 5, trail: 7 },
+        split_empty: ButtonPads { inset: 3, gap: 0, trail: 7 },
         split_drop: 12,
         split_arrow_dy: 1,
     };
@@ -250,10 +218,7 @@ impl ToolbarMetrics {
 
     /// The label line grows, the pads stay.
     fn grown(self, u: crate::theme::TextUnits) -> ToolbarMetrics {
-        ToolbarMetrics {
-            height: self.height + u.len(Self::LINE) - Self::LINE,
-            ..self
-        }
+        ToolbarMetrics { height: self.height + u.len(Self::LINE) - Self::LINE, ..self }
     }
 }
 
@@ -267,11 +232,8 @@ pub struct MenuBarMetrics {
 }
 
 impl MenuBarMetrics {
-    pub const CLASSIC: MenuBarMetrics = MenuBarMetrics {
-        plain: MenuTitles::CLASSIC,
-        banded: MenuTitles::CLASSIC,
-        line: 0,
-    };
+    pub const CLASSIC: MenuBarMetrics =
+        MenuBarMetrics { plain: MenuTitles::CLASSIC, banded: MenuTitles::CLASSIC, line: 0 };
 
     pub fn titles(&self, banded: bool) -> &MenuTitles {
         if banded { &self.banded } else { &self.plain }
@@ -296,21 +258,11 @@ pub struct MenuTitles {
 impl MenuTitles {
     /// The frames keep their place from the bar's top.
     fn taller(self, by: i32) -> MenuTitles {
-        MenuTitles {
-            bar_h: self.bar_h + by,
-            frame_h: self.frame_h + by,
-            ..self
-        }
+        MenuTitles { bar_h: self.bar_h + by, frame_h: self.frame_h + by, ..self }
     }
 
-    pub const CLASSIC: MenuTitles = MenuTitles {
-        bar_h: 20,
-        first_x: 2,
-        frame_y: 1,
-        frame_h: 18,
-        pad: 7,
-        text_dy: 0,
-    };
+    pub const CLASSIC: MenuTitles =
+        MenuTitles { bar_h: 20, first_x: 2, frame_y: 1, frame_h: 18, pad: 7, text_dy: 0 };
 }
 
 /// Logical px.

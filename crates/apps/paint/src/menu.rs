@@ -138,11 +138,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 accel::item(&tr!("menu-copy"), KEYS, (title::EDIT, row::COPY)),
                 accel::item(&tr!("menu-paste"), KEYS, (title::EDIT, row::PASTE)),
                 mi(&tr!("menu-clear-selection"), Some("Del")),
-                accel::item(
-                    &tr!("menu-select-all"),
-                    KEYS,
-                    (title::EDIT, row::SELECT_ALL),
-                ),
+                accel::item(&tr!("menu-select-all"), KEYS, (title::EDIT, row::SELECT_ALL)),
                 MenuItem::Separator,
                 mi(&tr!("menu-copy-to"), None),
                 mi(&tr!("menu-paste-from"), None),
@@ -167,16 +163,8 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
                 accel::item(&tr!("menu-flip-rotate"), KEYS, (title::IMAGE, row::FLIP)),
                 accel::item(&tr!("menu-stretch"), KEYS, (title::IMAGE, row::STRETCH)),
                 accel::item(&tr!("menu-invert"), KEYS, (title::IMAGE, row::INVERT)),
-                accel::item(
-                    &tr!("menu-attributes"),
-                    KEYS,
-                    (title::IMAGE, row::ATTRIBUTES),
-                ),
-                accel::item(
-                    &tr!("menu-clear-image"),
-                    KEYS,
-                    (title::IMAGE, row::CLEAR_IMAGE),
-                ),
+                accel::item(&tr!("menu-attributes"), KEYS, (title::IMAGE, row::ATTRIBUTES)),
+                accel::item(&tr!("menu-clear-image"), KEYS, (title::IMAGE, row::CLEAR_IMAGE)),
                 mi(&tr!("menu-crop"), None),
                 MenuItem::Separator,
                 mi(&tr!("menu-grayscale"), None),
@@ -195,10 +183,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
 impl Paint {
     /// A greyed row refuses its key too.
     pub(crate) fn command(&mut self, title: usize, row: usize, ctx: &Ctx) -> Reply {
-        if !matches!(
-            self.bar.menus[title][row],
-            MenuItem::Entry { enabled: true, .. }
-        ) {
+        if !matches!(self.bar.menus[title][row], MenuItem::Entry { enabled: true, .. }) {
             return Reply::none();
         }
         if title == title::FILE
@@ -294,37 +279,20 @@ impl Paint {
     }
 
     pub(crate) fn sync_menus(&mut self) {
-        self.menu_files
-            .show(&mut self.bar.menus[title::FILE], self.recent.files());
+        self.menu_files.show(&mut self.bar.menus[title::FILE], self.recent.files());
         let selected = self.doc.sel.is_some();
         let pending = self.doc.text_box.is_some() || self.doc.pending();
         let live = [
-            (
-                title::EDIT,
-                row::UNDO,
-                self.doc.hist.can_undo() || pending || self.floating(),
-            ),
+            (title::EDIT, row::UNDO, self.doc.hist.can_undo() || pending || self.floating()),
             (title::EDIT, row::REDO, self.doc.hist.can_redo()),
             (title::EDIT, row::CUT, selected),
             (title::EDIT, row::COPY, selected),
-            (
-                title::EDIT,
-                row::PASTE,
-                repriseapp::clipboard_has_image() || Self::pastes_a_file(),
-            ),
+            (title::EDIT, row::PASTE, repriseapp::clipboard_has_image() || Self::pastes_a_file()),
             (title::EDIT, row::CLEAR_SELECTION, selected),
             (title::EDIT, row::COPY_TO, selected),
             (title::IMAGE, row::CROP, selected),
-            (
-                title::VIEW,
-                row::ZOOM_IN,
-                Some(&self.zoom) < view::ZOOMS.last(),
-            ),
-            (
-                title::VIEW,
-                row::ZOOM_OUT,
-                Some(&self.zoom) > view::ZOOMS.first(),
-            ),
+            (title::VIEW, row::ZOOM_IN, Some(&self.zoom) < view::ZOOMS.last()),
+            (title::VIEW, row::ZOOM_OUT, Some(&self.zoom) > view::ZOOMS.first()),
             (title::VIEW, row::TEXT_TOOLBAR, self.tool == Tool::Text),
         ];
         for (t, r, on) in live {

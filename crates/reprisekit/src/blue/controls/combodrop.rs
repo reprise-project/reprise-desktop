@@ -22,27 +22,11 @@ struct Cut {
     bands: (i32, i32),
 }
 
-const PLAIN: Cut = Cut {
-    w: 15,
-    h: 17,
-    out: 0,
-    rings: 2,
-    radius: 1.5,
-    seam: 4,
-    chevron: 6.0,
-    bands: (4, 13),
-};
+const PLAIN: Cut =
+    Cut { w: 15, h: 17, out: 0, rings: 2, radius: 1.5, seam: 4, chevron: 6.0, bands: (4, 13) };
 
-const FRAMED: Cut = Cut {
-    w: 17,
-    h: 19,
-    out: 1,
-    rings: 3,
-    radius: 2.0,
-    seam: 14,
-    chevron: 8.0,
-    bands: (7, 15),
-};
+const FRAMED: Cut =
+    Cut { w: 17, h: 19, out: 1, rings: 3, radius: 2.0, seam: 14, chevron: 8.0, bands: (7, 15) };
 
 const CHEVRON_HALF: f64 = 4.5;
 const CHEVRON_DEPTH: f64 = 6.0;
@@ -267,11 +251,8 @@ mod tests {
                 // face, between the ink above it and the face below.
                 let img = part(v, 2);
                 let (x, y) = (2 * o + 8, 2 * top + 5);
-                let (above, edge, below) = (
-                    px(&img, state, x, y - 1),
-                    px(&img, state, x, y),
-                    px(&img, state, x, y + 1),
-                );
+                let (above, edge, below) =
+                    (px(&img, state, x, y - 1), px(&img, state, x, y), px(&img, state, x, y + 1));
                 assert_eq!(above, ink, "{v:?} {state:?}: ink above the edge");
                 assert!(
                     differs(edge, above) && differs(edge, below),
@@ -294,11 +275,7 @@ mod tests {
                 let ink = ink(v, state);
                 let n = c.rings as i32;
                 for y in n..c.h - n {
-                    assert_ne!(
-                        px(&img, state, 2 + c.out, y),
-                        ink,
-                        "{v:?} {state:?} row {y}"
-                    );
+                    assert_ne!(px(&img, state, 2 + c.out, y), ink, "{v:?} {state:?} row {y}");
                 }
                 for x in n..c.w - n {
                     assert_ne!(px(&img, state, x, c.seam), ink, "{v:?} {state:?} col {x}");
@@ -318,10 +295,7 @@ mod tests {
             let img = part(v, 1);
             let at = |s, x, y| luma(px(&img, s, x + o, y + o));
             let (face, rim) = ((7, 3), (-o, 8));
-            let normal = (
-                at(State::Normal, face.0, face.1),
-                at(State::Normal, rim.0, rim.1),
-            );
+            let normal = (at(State::Normal, face.0, face.1), at(State::Normal, rim.0, rim.1));
             let hot = (at(State::Hot, face.0, face.1), at(State::Hot, rim.0, rim.1));
             assert!(
                 hot.0 > normal.0 + 4.0 || hot.1 < normal.1 - 4.0,
@@ -336,18 +310,14 @@ mod tests {
     /// combo grown for 150% text.
     fn chevron_rows(v: Tone, h: i32, d: i32) -> (i32, i32) {
         let theme = crate::interfaces::blue_theme_in(v.variant, v.dark);
-        let p = crate::look::Paint {
-            s: d,
-            text: crate::theme::TextUnits::new(3, 2),
-            ..theme.paint()
-        };
+        let p =
+            crate::look::Paint { s: d, text: crate::theme::TextUnits::new(3, 2), ..theme.paint() };
         let mut c = Canvas::new((21 * d) as u32, ((h + 6) * d) as u32);
         let r = Rect::new(3, 3, 15, h);
         draw_combo_drop(&mut c, &p, r.scaled(d), true, Interaction::Idle, true);
         let ink = ink(v, State::Normal);
-        let rows: Vec<i32> = (0..(h + 6) * d)
-            .filter(|&y| (0..21 * d).any(|x| c.get(x, y) == ink))
-            .collect();
+        let rows: Vec<i32> =
+            (0..(h + 6) * d).filter(|&y| (0..21 * d).any(|x| c.get(x, y) == ink)).collect();
         (rows[0] - 3 * d, (3 + h) * d - 1 - rows[rows.len() - 1])
     }
 
@@ -407,11 +377,7 @@ mod tests {
         }
         for v in [Variant::Blue, Variant::Olive] {
             let (short, tall) = (draw(v.into(), 17), draw(v.into(), 18));
-            assert_eq!(
-                tall.get(10, 13),
-                short.get(10, 12),
-                "{v:?}: the point moves"
-            );
+            assert_eq!(tall.get(10, 13), short.get(10, 12), "{v:?}: the point moves");
             assert_eq!(tall.get(10, 6), short.get(10, 6), "{v:?}: the top stays");
         }
     }

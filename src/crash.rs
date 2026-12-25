@@ -54,9 +54,7 @@ pub fn restart_argv(
             argv.next();
         } else if a != LOCKED
             && !a.to_str().is_some_and(|a| {
-                valued
-                    .iter()
-                    .any(|f| a.strip_prefix(f).is_some_and(|v| v.starts_with('=')))
+                valued.iter().any(|f| a.strip_prefix(f).is_some_and(|v| v.starts_with('=')))
             })
         {
             out.push(a);
@@ -185,10 +183,7 @@ fn take_end_signal() -> Option<libc::c_int> {
         for sig in crate::spawn::TERM_SIGNALS {
             libc::sigaddset(&mut set, sig);
         }
-        let zero = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
+        let zero = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         let sig = libc::sigtimedwait(&set, std::ptr::null_mut(), &zero);
         (sig > 0).then_some(sig)
     }
@@ -199,9 +194,7 @@ const SELF_EXE: &str = "/proc/self/exe";
 /// The running binary's own path, so the process keeps its name for pgrep and killall, or
 /// `/proc/self/exe` once a package update replaced the file there.
 fn exec_path(link: std::io::Result<PathBuf>, runs_from: impl Fn(&Path) -> bool) -> PathBuf {
-    link.ok()
-        .filter(|p| runs_from(p))
-        .unwrap_or_else(|| SELF_EXE.into())
+    link.ok().filter(|p| runs_from(p)).unwrap_or_else(|| SELF_EXE.into())
 }
 
 fn is_running_image(p: &Path) -> bool {
@@ -216,13 +209,7 @@ fn restart(argv: Vec<OsString>) {
     crate::state::flush_within(Duration::from_secs(1));
     // Every descriptor but stdio closes at the exec, whoever opened it.
     // SAFETY: close_range only sets a flag on this process's own descriptors.
-    unsafe {
-        libc::close_range(
-            3,
-            libc::c_uint::MAX,
-            libc::CLOSE_RANGE_CLOEXEC as libc::c_int,
-        )
-    };
+    unsafe { libc::close_range(3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC as libc::c_int) };
     crate::stall::before_exec();
     crate::fdlimit::lower();
     let exe = exec_path(std::fs::read_link(SELF_EXE), is_running_image);
@@ -308,10 +295,7 @@ mod tests {
     fn only_a_restart_from_a_locked_session_starts_locked() {
         assert!(starts_locked(true, true));
         assert!(!starts_locked(true, false));
-        assert!(
-            !starts_locked(false, true),
-            "a login is never locked by the last session"
-        );
+        assert!(!starts_locked(false, true), "a login is never locked by the last session");
     }
 
     #[test]
@@ -335,19 +319,11 @@ mod tests {
             args(&["reprise", "--config", "c.toml", "--after-crash", "1"])
         );
         assert_eq!(
-            restart_argv(
-                args(&["reprise", "--after-crash", "1", "--startup", "foot"]),
-                2,
-                false
-            ),
+            restart_argv(args(&["reprise", "--after-crash", "1", "--startup", "foot"]), 2, false),
             args(&["reprise", "--after-crash", "2"])
         );
         assert_eq!(
-            restart_argv(
-                args(&["reprise", "--startup=foot", "--config=c.toml"]),
-                1,
-                false
-            ),
+            restart_argv(args(&["reprise", "--startup=foot", "--config=c.toml"]), 1, false),
             args(&["reprise", "--config=c.toml", "--after-crash", "1"])
         );
         assert_eq!(
@@ -360,19 +336,11 @@ mod tests {
     fn a_restart_while_locked_carries_one_locked_flag_and_an_unlocked_one_none() {
         let args = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
         assert_eq!(
-            restart_argv(
-                args(&["reprise", "--locked", "--after-crash", "1"]),
-                2,
-                true
-            ),
+            restart_argv(args(&["reprise", "--locked", "--after-crash", "1"]), 2, true),
             args(&["reprise", "--locked", "--after-crash", "2"])
         );
         assert_eq!(
-            restart_argv(
-                args(&["reprise", "--locked", "--after-crash", "1"]),
-                2,
-                false
-            ),
+            restart_argv(args(&["reprise", "--locked", "--after-crash", "1"]), 2, false),
             args(&["reprise", "--after-crash", "2"])
         );
     }

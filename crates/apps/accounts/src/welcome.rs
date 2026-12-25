@@ -27,10 +27,7 @@ pub fn load_file(path: &Path, px: u32) -> Option<Canvas> {
 
 pub fn not_a_picture(path: &Path) -> String {
     let name = path.file_name().unwrap_or(path.as_os_str());
-    tr!(
-        "accounts-not-a-picture",
-        name = name.to_string_lossy().as_ref()
-    )
+    tr!("accounts-not-a-picture", name = name.to_string_lossy().as_ref())
 }
 
 /// Err holds why it failed, None for a password prompt dismissed.
@@ -40,10 +37,6 @@ pub fn set(src: &Source) -> Result<(), Option<String>> {
         Some(tr!("accounts-own-unreadable"))
     })?;
     let file = picture::save(src).map_err(Some)?;
-    let op = Op::Picture {
-        path: you.path,
-        file,
-        you: true,
-    };
+    let op = Op::Picture { path: you.path, file, you: true };
     acct::apply(&[op], &|_| {}).map_err(Failure::text)
 }

@@ -22,11 +22,7 @@ const CORNER_RUN: f64 = 3.0;
 
 /// Six tiles fill the file dialog's 403 px bar without scrolling.
 pub(super) fn metrics() -> PlacesMetrics {
-    PlacesMetrics {
-        tile: 67,
-        icon_top: 5,
-        ..PlacesMetrics::CLASSIC
-    }
+    PlacesMetrics { tile: 67, icon_top: 5, ..PlacesMetrics::CLASSIC }
 }
 
 /// A tile's lit, held and selected frames are the toolbar button's, standing inside the
@@ -49,9 +45,8 @@ pub(super) fn parts(v: Tone, scale: i32) -> Vec<(Part, PartImage)> {
         ),
         (
             Part::PlacesTile,
-            super::toolbar::button([&b.hot, &b.pressed, &b.checked, &b.checked_hot], scale).outset(
-                Insets::new(-TILE_INSET, -TILE_INSET, -TILE_INSET, -TILE_INSET),
-            ),
+            super::toolbar::button([&b.hot, &b.pressed, &b.checked, &b.checked_hot], scale)
+                .outset(Insets::new(-TILE_INSET, -TILE_INSET, -TILE_INSET, -TILE_INSET)),
         ),
     ]
 }
@@ -94,18 +89,10 @@ fn grad_at(g: Grad, t: f32) -> Color {
     let mut prev = (0.0, first);
     for &(p, c) in g {
         if t <= p {
-            let k = if p > prev.0 {
-                (t - prev.0) / (p - prev.0)
-            } else {
-                1.0
-            };
+            let k = if p > prev.0 { (t - prev.0) / (p - prev.0) } else { 1.0 };
             let lerp =
                 |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * k).round() as u8;
-            return Color::rgb(
-                lerp(prev.1.r, c.r),
-                lerp(prev.1.g, c.g),
-                lerp(prev.1.b, c.b),
-            );
+            return Color::rgb(lerp(prev.1.r, c.r), lerp(prev.1.g, c.g), lerp(prev.1.b, c.b));
         }
         prev = (p, c);
     }
@@ -146,24 +133,11 @@ mod tests {
                 assert_eq!(img.sizing, Insets::new(4, 4, 4, 4), "{v:?} at {d}");
                 let lum = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
                 let mid = n / 2;
-                assert!(
-                    lum(a.get(n - 1, mid)) < lum(a.get(0, mid)),
-                    "{v:?} at {d}: shade"
-                );
-                assert!(
-                    lum(a.get(mid, n - 1)) < lum(a.get(mid, 0)),
-                    "{v:?} at {d}: shade"
-                );
+                assert!(lum(a.get(n - 1, mid)) < lum(a.get(0, mid)), "{v:?} at {d}: shade");
+                assert!(lum(a.get(mid, n - 1)) < lum(a.get(mid, 0)), "{v:?} at {d}: shade");
                 assert_eq!(a.get(d, mid), 0xFFFF_FFFF, "{v:?} at {d}: white line");
-                assert_eq!(
-                    a.get(mid, n - d - 1),
-                    0xFFFF_FFFF,
-                    "{v:?} at {d}: white line"
-                );
-                assert!(
-                    lum(a.get(mid, mid)) < lum(0xFFFF_FFFF),
-                    "{v:?} at {d}: fill"
-                );
+                assert_eq!(a.get(mid, n - d - 1), 0xFFFF_FFFF, "{v:?} at {d}: white line");
+                assert!(lum(a.get(mid, mid)) < lum(0xFFFF_FFFF), "{v:?} at {d}: fill");
                 for i in INSET * d..n - INSET * d {
                     for (x, y, x0, y0) in [
                         (n - 1, i, n - 1, mid),
@@ -174,24 +148,15 @@ mod tests {
                         assert_eq!(a.get(x, y), a.get(x0, y0), "{v:?} at {d}: edge at {x},{y}");
                     }
                 }
-                assert!(
-                    lum(a.get(n - 1, 0)) > lum(a.get(n - 1, mid)),
-                    "{v:?} at {d}"
-                );
-                assert!(
-                    lum(a.get(n - 1, n - 1)) > lum(a.get(n - 1, mid)),
-                    "{v:?} at {d}"
-                );
+                assert!(lum(a.get(n - 1, 0)) > lum(a.get(n - 1, mid)), "{v:?} at {d}");
+                assert!(lum(a.get(n - 1, n - 1)) > lum(a.get(n - 1, mid)), "{v:?} at {d}");
             }
         }
     }
 
     #[test]
     fn warm_and_cool_panels_differ() {
-        assert_ne!(
-            atlas(Variant::Blue, 1).pixels,
-            atlas(Variant::Slate, 1).pixels
-        );
+        assert_ne!(atlas(Variant::Blue, 1).pixels, atlas(Variant::Slate, 1).pixels);
     }
 
     #[test]
@@ -205,13 +170,7 @@ mod tests {
                 for (w, h) in [(26, 26), (25, 25), (60, 300)] {
                     let (w, h) = (w * d, h * d);
                     let mut c = Canvas::new(w as u32, h as u32);
-                    st.draw(
-                        &mut c,
-                        Rect::new(0, 0, w, h),
-                        Part::PlacesBar,
-                        State::Normal,
-                        d,
-                    );
+                    st.draw(&mut c, Rect::new(0, 0, w, h), Part::PlacesBar, State::Normal, d);
                     let right: Vec<u32> = (h - 4 * d..h).map(|y| c.get(w - 1, y)).collect();
                     let bottom: Vec<u32> = (w - 4 * d..w).map(|x| c.get(x, h - 1)).collect();
                     assert_eq!(right, ends, "{v:?} {w}x{h} at {d}: the right edge's end");

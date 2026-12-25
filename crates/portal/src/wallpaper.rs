@@ -19,10 +19,7 @@ const SLIDESHOW: repriseconf::Key = repriseconf::key("wallpaper", "slideshow");
 /// xdg-desktop-portal's own entry. It denies a `no` itself, and an answer to its own prompt (a call
 /// without `show-preview`) is written here before the call arrives, so a `yes` may never have seen
 /// a picture: see [`remembered_applies`].
-const STORE: crate::permit::Store = crate::permit::Store {
-    table: "wallpaper",
-    id: "wallpaper",
-};
+const STORE: crate::permit::Store = crate::permit::Store { table: "wallpaper", id: "wallpaper" };
 
 pub struct Wallpaper {
     pub frontend: crate::Frontend,
@@ -48,10 +45,8 @@ impl Open {
     /// `app_id`'s turn until it drops; None while one of its requests is open or [`MAX_OPEN`] are.
     fn take(&self, app_id: &str) -> Option<Turn> {
         let mut open = reprisebus::mutex::lock(&self.0);
-        (open.len() < MAX_OPEN && open.insert(app_id.to_owned())).then(|| Turn {
-            open: self.clone(),
-            app_id: app_id.to_owned(),
-        })
+        (open.len() < MAX_OPEN && open.insert(app_id.to_owned()))
+            .then(|| Turn { open: self.clone(), app_id: app_id.to_owned() })
     }
 }
 
@@ -87,9 +82,7 @@ impl Wallpaper {
     ) -> zbus::fdo::Result<u32> {
         let asker = self.frontend.check(&hdr).await?;
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let code = self
-            .set(&request, app_id, parent_window, uri, &options)
-            .await;
+        let code = self.set(&request, app_id, parent_window, uri, &options).await;
         request.end().await;
         Ok(code)
     }
@@ -124,10 +117,7 @@ impl Wallpaper {
         let show_preview = matches!(options.get("show-preview"), Some(zbus::Variant::Bool(true)));
         let (src, read) = (path.clone(), self.read);
         let Some((picture, real)) = blocking::unblock(move || read(&src)).await else {
-            log::info!(
-                "SetWallpaperURI for {app_id:?}: {} is no picture",
-                path.display()
-            );
+            log::info!("SetWallpaperURI for {app_id:?}: {} is no picture", path.display());
             return crate::RESPONSE_OTHER;
         };
         let id = app_id.clone();
@@ -165,10 +155,7 @@ impl Wallpaper {
                 asker: id.clone(),
                 items,
                 preview,
-                offer_remember: consent
-                    == Some(Consent::Ask {
-                        offer_remember: true,
-                    }),
+                offer_remember: consent == Some(Consent::Ask { offer_remember: true }),
                 ..Default::default()
             };
             let kind = crate::permit::Kind::Wallpaper;
@@ -186,9 +173,7 @@ impl Wallpaper {
             return crate::RESPONSE_CANCELLED;
         };
         let name = file_name(&path);
-        let dir = reprisexdg::data_home()
-            .unwrap_or_default()
-            .join("reprise/wallpapers");
+        let dir = reprisexdg::data_home().unwrap_or_default().join("reprise/wallpapers");
         let config = repriseconf::config_path();
         match blocking::unblock(move || install(&dir, &name, &picture, &config)).await {
             Ok(to) => {
@@ -279,19 +264,12 @@ fn app_folders(app_id: &str) -> Vec<PathBuf> {
 fn app_folders_in(app_id: &str, runtime: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
     use std::path::Component;
     let mut parts = Path::new(app_id).components();
-    if !matches!(
-        (parts.next(), parts.next()),
-        (Some(Component::Normal(_)), None)
-    ) {
+    if !matches!((parts.next(), parts.next()), (Some(Component::Normal(_)), None)) {
         return Vec::new();
     }
     let doc = runtime.map(|r| r.join("doc"));
     let own = home.map(|h| h.join(".var/app").join(app_id));
-    [doc, own]
-        .into_iter()
-        .flatten()
-        .filter_map(|f| std::fs::canonicalize(f).ok())
-        .collect()
+    [doc, own].into_iter().flatten().filter_map(|f| std::fs::canonicalize(f).ok()).collect()
 }
 
 fn file_name(path: &Path) -> String {
@@ -332,15 +310,10 @@ fn dimensions(picture: &File) -> Option<(u32, u32)> {
     let mut reader = std::io::BufReader::new(picture);
     reader.rewind().ok()?;
     let mut head = Vec::new();
-    (&mut reader)
-        .take(reprisefs::imagesize::HEAD_BYTES as u64)
-        .read_to_end(&mut head)
-        .ok()?;
+    (&mut reader).take(reprisefs::imagesize::HEAD_BYTES as u64).read_to_end(&mut head).ok()?;
     let mut header = |format| {
         reader.rewind().ok()?;
-        image::ImageReader::with_format(&mut reader, format)
-            .into_dimensions()
-            .ok()
+        image::ImageReader::with_format(&mut reader, format).into_dimensions().ok()
     };
     match Format::of(&head)? {
         Format::Jxl | Format::Avif => reprisefs::imagesize::dimensions(&head),
@@ -366,9 +339,7 @@ fn install(dir: &Path, name: &str, mut picture: &File, config: &Path) -> Result<
         .and_then(|()| {
             repriseconf::edit(config, |text| {
                 let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
-                before = repriseconf::get(&doc, &IMAGE)
-                    .and_then(|i| i.as_str())
-                    .map(PathBuf::from);
+                before = repriseconf::get(&doc, &IMAGE).and_then(|i| i.as_str()).map(PathBuf::from);
                 apply(&mut doc, &to)?;
                 Ok::<_, String>(doc.to_string())
             })
@@ -407,10 +378,7 @@ mod tests {
         let reopened = std::fs::OpenOptions::new().write(true).open(&path);
         assert!(reopened.and_then(|mut f| f.write_all(b"other")).is_err());
         drop(file);
-        assert!(
-            std::fs::read(&path).is_err(),
-            "the preview goes with its file"
-        );
+        assert!(std::fs::read(&path).is_err(), "the preview goes with its file");
     }
 
     #[test]
@@ -431,10 +399,7 @@ mod tests {
             file_path("file:///home/u/Pictures/dunes%20at%20dusk.jpg"),
             Some(PathBuf::from("/home/u/Pictures/dunes at dusk.jpg"))
         );
-        assert_eq!(
-            file_path("file://localhost/srv/a.png"),
-            Some(PathBuf::from("/srv/a.png"))
-        );
+        assert_eq!(file_path("file://localhost/srv/a.png"), Some(PathBuf::from("/srv/a.png")));
         assert_eq!(
             file_path("file:///run/user/1000/doc/3f2a91c0/sunrise%2Ejpg"),
             Some(PathBuf::from("/run/user/1000/doc/3f2a91c0/sunrise.jpg"))
@@ -498,21 +463,15 @@ mod tests {
         let cut = dir.path().join("cut.jxl");
         std::fs::write(&cut, [0xff, 0x0a]).unwrap();
         assert!(read_picture(&cut).is_none(), "a JPEG XL stating no size");
-        for format in [
-            image::ImageFormat::Gif,
-            image::ImageFormat::WebP,
-            image::ImageFormat::Tiff,
-        ] {
+        for format in [image::ImageFormat::Gif, image::ImageFormat::WebP, image::ImageFormat::Tiff]
+        {
             let mut other = Vec::new();
             image::RgbaImage::from_pixel(2, 2, image::Rgba([9, 9, 9, 255]))
                 .write_to(&mut std::io::Cursor::new(&mut other), format)
                 .unwrap();
             let path = dir.path().join("other");
             std::fs::write(&path, &other).unwrap();
-            assert!(
-                read_picture(&path).is_none(),
-                "the desktop shows no {format:?}"
-            );
+            assert!(read_picture(&path).is_none(), "the desktop shows no {format:?}");
         }
         let to = dir.path().join("wallpapers");
         assert_eq!(file_name(&png), "dot.png");
@@ -521,10 +480,7 @@ mod tests {
         assert_eq!(copied, to.join("dot.png"));
         assert_eq!(std::fs::read(&copied).unwrap(), bytes);
         let written = std::fs::read_to_string(&config).unwrap();
-        assert!(
-            written.contains(&format!("image = \"{}\"", copied.display())),
-            "{written}"
-        );
+        assert!(written.contains(&format!("image = \"{}\"", copied.display())), "{written}");
     }
 
     fn memfd(bytes: &[u8]) -> File {
@@ -563,10 +519,8 @@ mod tests {
         let again = install(&to, "a.png", &picture, &config).unwrap();
         assert_ne!(first, again);
         let last = install(&to, "b.png", &picture, &config).unwrap();
-        let left: Vec<PathBuf> = std::fs::read_dir(&to)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
+        let left: Vec<PathBuf> =
+            std::fs::read_dir(&to).unwrap().map(|e| e.unwrap().path()).collect();
         assert_eq!(left, [last]);
     }
 
@@ -608,41 +562,22 @@ mod tests {
         let doc = run.join("doc/3f2a91c0");
         let own = home.join(".var/app/org.example.Photos");
         let pictures = home.join("Pictures");
-        for (folder, name) in [
-            (&doc, "sunrise.png"),
-            (&own, "cache.png"),
-            (&pictures, "id.png"),
-        ] {
+        for (folder, name) in [(&doc, "sunrise.png"), (&own, "cache.png"), (&pictures, "id.png")] {
             std::fs::create_dir_all(folder).unwrap();
             std::fs::write(folder.join(name), png(1, 1)).unwrap();
         }
         std::os::unix::fs::symlink(pictures.join("id.png"), own.join("link.png")).unwrap();
         let folders = app_folders_in("org.example.Photos", Some(&run), Some(&home));
         let applies = |p: PathBuf| remembered_applies(&read_picture(&p).unwrap().1, &folders);
-        assert!(
-            applies(doc.join("sunrise.png")),
-            "a document portal file is silent"
-        );
-        assert!(
-            applies(own.join("cache.png")),
-            "a file in its own folder is silent"
-        );
+        assert!(applies(doc.join("sunrise.png")), "a document portal file is silent");
+        assert!(applies(own.join("cache.png")), "a file in its own folder is silent");
         assert!(!applies(pictures.join("id.png")), "a file outside asks");
-        assert!(
-            !applies(own.join("link.png")),
-            "a link out of its folder asks"
-        );
-        assert!(
-            !applies(own.join("../../../Pictures/id.png")),
-            "a path out asks"
-        );
+        assert!(!applies(own.join("link.png")), "a link out of its folder asks");
+        assert!(!applies(own.join("../../../Pictures/id.png")), "a path out asks");
         let other = app_folders_in("org.example.Other", Some(&run), Some(&home));
         assert!(!remembered_applies(&own.join("cache.png"), &other));
         for id in ["", "..", ".", "a/b", "/home"] {
-            assert!(
-                app_folders_in(id, Some(&run), Some(&home)).is_empty(),
-                "{id:?}"
-            );
+            assert!(app_folders_in(id, Some(&run), Some(&home)).is_empty(), "{id:?}");
         }
     }
 
@@ -671,14 +606,11 @@ mod tests {
     fn holds_the_memfd(held: &std::sync::atomic::AtomicU64) -> bool {
         use std::os::unix::fs::MetadataExt;
         let ino = held.load(std::sync::atomic::Ordering::SeqCst);
-        std::fs::read_dir("/proc/self/fd")
-            .unwrap()
-            .flatten()
-            .any(|fd| {
-                let memfd = std::fs::read_link(fd.path())
-                    .is_ok_and(|l| l.to_string_lossy().starts_with("/memfd:reprise-wallpaper"));
-                memfd && std::fs::metadata(fd.path()).is_ok_and(|m| m.ino() == ino)
-            })
+        std::fs::read_dir("/proc/self/fd").unwrap().flatten().any(|fd| {
+            let memfd = std::fs::read_link(fd.path())
+                .is_ok_and(|l| l.to_string_lossy().starts_with("/memfd:reprise-wallpaper"));
+            memfd && std::fs::metadata(fd.path()).is_ok_and(|m| m.ino() == ino)
+        })
     }
 
     fn read_held_open(_: &Path) -> Option<(File, PathBuf)> {
@@ -739,10 +671,7 @@ mod tests {
             return None;
         }
         FIRST_READ.wait();
-        Some((
-            sealed_copy(std::io::empty(), 0).unwrap(),
-            PathBuf::from("/tmp/a.png"),
-        ))
+        Some((sealed_copy(std::io::empty(), 0).unwrap(), PathBuf::from("/tmp/a.png")))
     }
 
     async fn set_wallpaper_of(
@@ -763,14 +692,7 @@ mod tests {
         portal: &zbus::Connection,
         handle: &str,
     ) -> zbus::Result<zbus::Message> {
-        set_wallpaper_of(
-            client,
-            portal,
-            handle,
-            "org.example.App",
-            "file:///tmp/a.png",
-        )
-        .await
+        set_wallpaper_of(client, portal, handle, "org.example.App", "file:///tmp/a.png").await
     }
 
     #[test]
@@ -795,10 +717,7 @@ mod tests {
                     reply.body().deserialize::<u32>().unwrap()
                 }
             });
-            assert!(
-                FIRST_READ.reached().await,
-                "the first call reads the picture"
-            );
+            assert!(FIRST_READ.reached().await, "the first call reads the picture");
             let second = set_wallpaper(&client, &portal, &handle).await;
             assert!(second.is_err(), "the second call fails: {second:?}");
             assert!(
@@ -822,11 +741,7 @@ mod tests {
         std::fs::write(&path, &bytes).unwrap();
         let (copy, _) = read_picture(&path).unwrap();
         let link = std::fs::read_link(fd_path(&copy)).unwrap();
-        assert!(
-            link.to_string_lossy()
-                .starts_with("/memfd:reprise-wallpaper"),
-            "{link:?}"
-        );
+        assert!(link.to_string_lossy().starts_with("/memfd:reprise-wallpaper"), "{link:?}");
         // SAFETY: `copy` is an open file; F_GET_SEALS takes no argument.
         let seals = unsafe { libc::fcntl(copy.as_raw_fd(), libc::F_GET_SEALS) };
         let all = libc::F_SEAL_WRITE | libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_SEAL;
@@ -843,10 +758,7 @@ mod tests {
         use std::io::Read;
         let cap = 1 << 20;
         let endless = sealed_copy(std::io::repeat(7), cap);
-        assert_eq!(
-            endless.map(drop).map_err(|e| e.kind()),
-            Err(std::io::ErrorKind::FileTooLarge)
-        );
+        assert_eq!(endless.map(drop).map_err(|e| e.kind()), Err(std::io::ErrorKind::FileTooLarge));
         let full = sealed_copy(std::io::repeat(7).take(cap), cap).unwrap();
         assert_eq!(full.metadata().unwrap().len(), cap);
     }
@@ -865,10 +777,7 @@ mod tests {
     fn an_app_has_one_request_open_and_all_apps_at_most_four() {
         let open = Open::default();
         let first = open.take("org.example.A").unwrap();
-        assert!(
-            open.take("org.example.A").is_none(),
-            "a second of A's waits for none"
-        );
+        assert!(open.take("org.example.A").is_none(), "a second of A's waits for none");
         drop(first);
         let again = open.take("org.example.A");
         assert!(again.is_some(), "A asks again once its first request ends");
@@ -925,10 +834,7 @@ mod tests {
                     )
                 }
             });
-            assert!(
-                HELD_READ.reached().await,
-                "A's first call reads its picture"
-            );
+            assert!(HELD_READ.reached().await, "A's first call reads its picture");
             let second = set_wallpaper_of(&client, &portal, &handle(2), a, other).await;
             assert_eq!(answer(second), crate::RESPONSE_OTHER);
             assert_eq!(OTHER_READS.load(SeqCst), 0, "A's second call reads nothing");
@@ -939,10 +845,7 @@ mod tests {
             assert!(closed.is_ok(), "the Close is answered: {closed:?}");
             HELD_READ.open();
             assert_eq!(first.await.unwrap(), crate::RESPONSE_CANCELLED);
-            assert!(
-                !holds_the_memfd(&HELD_OF_A),
-                "the first call's memfd is closed"
-            );
+            assert!(!holds_the_memfd(&HELD_OF_A), "the first call's memfd is closed");
             let again = set_wallpaper_of(&client, &portal, &handle(4), a, other).await;
             assert_eq!(answer(again), crate::RESPONSE_OTHER);
             assert_eq!(OTHER_READS.load(SeqCst), 2, "A's next call is read");

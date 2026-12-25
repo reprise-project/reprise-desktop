@@ -18,10 +18,7 @@ const DELETE: u32 = 111;
 
 fn greeter() -> Harness {
     let mut config = crate::config::Config {
-        base: repriseconf::config::Config {
-            terminal: "true".into(),
-            ..Default::default()
-        },
+        base: repriseconf::config::Config { terminal: "true".into(), ..Default::default() },
         ..Default::default()
     };
     config.keybinds.push(Keybind {
@@ -54,13 +51,7 @@ fn keybinds_never_fire_in_the_greeter() {
     assert!(h.state.start_panel.is_none(), "no Start panel");
     assert!(h.state.dialogs.views.is_empty(), "no Run dialog");
     assert!(h.state.launcher.is_none(), "no launcher");
-    let keys = h
-        .state
-        .greeter
-        .heard
-        .iter()
-        .filter(|e| matches!(e, Heard::Key(_)))
-        .count();
+    let keys = h.state.greeter.heard.iter().filter(|e| matches!(e, Heard::Key(_))).count();
     assert_eq!(keys, 8, "the login screen hears every press");
     assert!(
         h.state.greeter.heard.contains(&Heard::Key(vec![KEY_r])),
@@ -143,9 +134,7 @@ fn login_with(
     crate::logonview::hold_clock();
     h.output("TEST-1", 1024, 768);
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-    theirs
-        .set_read_timeout(Some(std::time::Duration::from_secs(2)))
-        .unwrap();
+    theirs.set_read_timeout(Some(std::time::Duration::from_secs(2))).unwrap();
     let link = crate::greeterlink::GreeterLink::from_stream(ours);
     h.state.greeter_link = Some(link.tx().unwrap());
     link.register(&h.state.handle).unwrap();
@@ -158,13 +147,7 @@ fn login(interface: repriselogin::Interface) -> (Harness, Daemon) {
 }
 
 fn model(h: &Harness) -> &Logon {
-    &h.state
-        .greeter
-        .login
-        .as_ref()
-        .expect("the login screen")
-        .view
-        .model
+    &h.state.greeter.login.as_ref().expect("the login screen").view.model
 }
 
 fn tap(h: &mut Harness, keys: &[u32]) {
@@ -176,21 +159,12 @@ fn tap(h: &mut Harness, keys: &[u32]) {
 
 fn click_part(h: &mut Harness, part: Part) {
     let g = h.state.greeter.login.as_ref().unwrap();
-    let r = g
-        .view
-        .layout
-        .as_ref()
-        .unwrap()
-        .rect(part)
-        .expect("the part is laid out");
+    let r = g.view.layout.as_ref().unwrap().rect(part).expect("the part is laid out");
     h.click((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64);
 }
 
 fn secret(text: &str) -> GreeterReply {
-    GreeterReply::AuthMessage {
-        kind: repriselogin::greeter::AuthKind::Secret,
-        text: text.into(),
-    }
+    GreeterReply::AuthMessage { kind: repriselogin::greeter::AuthKind::Secret, text: text.into() }
 }
 
 fn answered(text: &str) -> repriselogin::greeter::GreeterRequest {
@@ -237,15 +211,10 @@ fn a_chord_on_the_login_screen_leaves_a_sequence_waiting() {
 /// As "anna" on Classic, the password prompt answered.
 fn logged_in() -> (Harness, Daemon) {
     let (mut h, mut d) = login(repriselogin::Interface::Classic);
-    tap(
-        &mut h,
-        &[KEY_A, KEY_N, KEY_N, KEY_A, ENTER, KEY_P, KEY_W, ENTER],
-    );
+    tap(&mut h, &[KEY_A, KEY_N, KEY_N, KEY_A, ENTER, KEY_P, KEY_W, ENTER]);
     assert_eq!(
         d.heard(),
-        repriselogin::greeter::GreeterRequest::CreateSession {
-            user: "anna".into()
-        }
+        repriselogin::greeter::GreeterRequest::CreateSession { user: "anna".into() }
     );
     d.says(&mut h, secret("Password:"));
     assert_eq!(d.heard(), answered("pw"));
@@ -256,21 +225,14 @@ fn logged_in() -> (Harness, Daemon) {
 fn typing_a_name_and_password_and_enter_sends_create_session() {
     let (h, _d) = logged_in();
     assert!(model(&h).busy, "the screen says Verifying...");
-    assert_eq!(
-        model(&h).password.text(),
-        "",
-        "the sent password leaves the field"
-    );
+    assert_eq!(model(&h).password.text(), "", "the sent password leaves the field");
 }
 
 #[test]
 fn a_later_prompt_is_answered_from_the_field() {
     let (mut h, mut d) = logged_in();
     d.says(&mut h, secret("Token:"));
-    assert_eq!(
-        model(&h).prompt.as_ref().map(|p| p.text.as_str()),
-        Some("Token:")
-    );
+    assert_eq!(model(&h).prompt.as_ref().map(|p| p.text.as_str()), Some("Token:"));
     assert!(!model(&h).busy);
     tap(&mut h, &[KEY_4, KEY_2, ENTER]);
     assert_eq!(d.heard(), answered("42"));
@@ -280,10 +242,7 @@ fn a_later_prompt_is_answered_from_the_field() {
 fn the_greeter_stops_after_start_session_succeeds() {
     let (mut h, mut d) = logged_in();
     d.says(&mut h, GreeterReply::Success);
-    assert_eq!(
-        d.heard(),
-        repriselogin::greeter::GreeterRequest::StartSession
-    );
+    assert_eq!(d.heard(), repriselogin::greeter::GreeterRequest::StartSession);
     assert!(!h.state.greeter.login.as_ref().unwrap().started);
     d.says(&mut h, GreeterReply::Success);
     assert!(h.state.greeter.login.as_ref().unwrap().started);
@@ -295,16 +254,10 @@ fn an_incorrect_password_says_so_and_empties_the_field() {
     let (mut h, mut d) = logged_in();
     d.says(
         &mut h,
-        GreeterReply::Error {
-            kind: ErrorKind::Auth,
-            text: "Authentication failure".into(),
-        },
+        GreeterReply::Error { kind: ErrorKind::Auth, text: "Authentication failure".into() },
     );
     let m = model(&h);
-    assert_eq!(
-        m.message.as_deref(),
-        Some(logon::text::incorrect().as_str())
-    );
+    assert_eq!(m.message.as_deref(), Some(logon::text::incorrect().as_str()));
     assert!(m.password.text().is_empty());
     assert!(!m.busy);
     assert_eq!(m.name.text(), "anna");
@@ -327,10 +280,7 @@ fn a_lockout_note_stays_on_screen_after_the_failure() {
     );
     d.says(
         &mut h,
-        GreeterReply::Error {
-            kind: ErrorKind::Auth,
-            text: "Authentication failure".into(),
-        },
+        GreeterReply::Error { kind: ErrorKind::Auth, text: "Authentication failure".into() },
     );
     assert_eq!(model(&h).message.as_deref(), Some(locked));
     assert!(!model(&h).busy);
@@ -341,15 +291,9 @@ fn an_account_refused_after_its_password_shows_pams_text() {
     let (mut h, mut d) = logged_in();
     d.says(
         &mut h,
-        GreeterReply::Error {
-            kind: ErrorKind::Account,
-            text: "User account has expired".into(),
-        },
+        GreeterReply::Error { kind: ErrorKind::Account, text: "User account has expired".into() },
     );
-    assert_eq!(
-        model(&h).message.as_deref(),
-        Some("User account has expired")
-    );
+    assert_eq!(model(&h).message.as_deref(), Some("User account has expired"));
     assert!(model(&h).password.text().is_empty());
 }
 
@@ -360,18 +304,8 @@ fn a_login_that_cannot_run_shows_a_fixed_text_and_not_the_daemons() {
         (ErrorKind::Refused, "another login is in progress"),
     ] {
         let (mut h, mut d) = logged_in();
-        d.says(
-            &mut h,
-            GreeterReply::Error {
-                kind,
-                text: text.into(),
-            },
-        );
-        assert_eq!(
-            model(&h).message.as_deref(),
-            Some(logon::text::failed().as_str()),
-            "{kind:?}"
-        );
+        d.says(&mut h, GreeterReply::Error { kind, text: text.into() });
+        assert_eq!(model(&h).message.as_deref(), Some(logon::text::failed().as_str()), "{kind:?}");
     }
 }
 
@@ -379,11 +313,7 @@ fn a_login_that_cannot_run_shows_a_fixed_text_and_not_the_daemons() {
 fn a_later_greeting_brings_the_tiles_notes_up_to_date() {
     let mut anna = user("anna");
     anna.note = Some(Note::LoggedOn);
-    let (mut h, mut d) = login_with(
-        repriselogin::Interface::Blue,
-        vec![anna, user("bob")],
-        |_| {},
-    );
+    let (mut h, mut d) = login_with(repriselogin::Interface::Blue, vec![anna, user("bob")], |_| {});
     assert_eq!(model(&h).users[0].note, Some(UserNote::LoggedOn));
     let fresh = Greeting {
         interface: repriselogin::Interface::Blue,
@@ -405,11 +335,8 @@ fn a_later_greeting_brings_the_tiles_notes_up_to_date() {
 
 #[test]
 fn a_later_greeting_adds_and_removes_tiles_as_accounts_come_and_go() {
-    let (mut h, mut d) = login_with(
-        repriselogin::Interface::Blue,
-        vec![user("anna"), user("bob")],
-        |_| {},
-    );
+    let (mut h, mut d) =
+        login_with(repriselogin::Interface::Blue, vec![user("anna"), user("bob")], |_| {});
     let greeting = |users| Greeting {
         interface: repriselogin::Interface::Blue,
         show_users: true,
@@ -426,10 +353,7 @@ fn a_later_greeting_adds_and_removes_tiles_as_accounts_come_and_go() {
     };
     let names =
         |h: &Harness| -> Vec<String> { model(h).users.iter().map(|u| u.name.clone()).collect() };
-    d.says(
-        &mut h,
-        GreeterReply::Greeting(greeting(vec![user("anna"), user("bob"), user("carl")])),
-    );
+    d.says(&mut h, GreeterReply::Greeting(greeting(vec![user("anna"), user("bob"), user("carl")])));
     assert_eq!(names(&h), ["anna", "bob", "carl"]);
     d.says(&mut h, GreeterReply::Greeting(greeting(vec![user("carl")])));
     assert_eq!(names(&h), ["carl"]);
@@ -443,9 +367,7 @@ fn a_list_held_back_by_a_check_reaches_the_screen_once_the_check_fails() {
     tap(&mut h, &[KEY_P, KEY_W, ENTER]);
     assert_eq!(
         d.heard(),
-        repriselogin::greeter::GreeterRequest::CreateSession {
-            user: "anna".into()
-        }
+        repriselogin::greeter::GreeterRequest::CreateSession { user: "anna".into() }
     );
     d.says(&mut h, secret("Password:"));
     assert_eq!(d.heard(), answered("pw"));
@@ -469,16 +391,10 @@ fn a_list_held_back_by_a_check_reaches_the_screen_once_the_check_fails() {
     assert_eq!(model(&h).users.len(), 2, "anna's check is in flight");
     d.says(
         &mut h,
-        GreeterReply::Error {
-            kind: ErrorKind::Auth,
-            text: "Authentication failure".into(),
-        },
+        GreeterReply::Error { kind: ErrorKind::Auth, text: "Authentication failure".into() },
     );
     let m = model(&h);
-    assert_eq!(
-        m.users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(),
-        ["bob"]
-    );
+    assert_eq!(m.users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(), ["bob"]);
     assert_eq!(m.screen, logon::Screen::Tiles);
 }
 
@@ -506,11 +422,7 @@ fn a_greeting_brought_by_switch_user_opens_on_the_tiles_at_the_locked_tile_it_le
     };
     d.says(&mut h, GreeterReply::Greeting(switched.clone()));
     let shown = |h: &Harness| (model(h).screen, model(h).focus);
-    assert_eq!(
-        shown(&h),
-        (logon::Screen::Tiles, Part::Tile(1)),
-        "the running screen"
-    );
+    assert_eq!(shown(&h), (logon::Screen::Tiles, Part::Tile(1)), "the running screen");
     assert_eq!(model(&h).users[1].note, Some(UserNote::Locked));
     setup(&mut h.state, switched);
     assert_eq!(
@@ -542,10 +454,7 @@ fn glass_screen(users: Vec<UserEntry>, last: &str, notice: Option<Notice>) -> Lo
 }
 
 fn noted(name: &str, note: Note) -> UserEntry {
-    UserEntry {
-        note: Some(note),
-        ..user(name)
-    }
+    UserEntry { note: Some(note), ..user(name) }
 }
 
 #[test]
@@ -578,17 +487,12 @@ fn replies_once_the_link_is_lost_change_nothing() {
         kind: repriselogin::greeter::AuthKind::Info,
         text: "Password expires in 3 days".into(),
     };
-    let error = GreeterReply::Error {
-        kind: ErrorKind::Auth,
-        text: "Authentication failure".into(),
-    };
+    let error =
+        GreeterReply::Error { kind: ErrorKind::Auth, text: "Authentication failure".into() };
     repriselogin::frame::write_msg(&mut d.0, &note).unwrap();
     repriselogin::frame::write_msg(&mut d.0, &error).unwrap();
     h.run_for(30);
-    assert!(
-        h.state.greeter.lost,
-        "the note's acknowledgement could not be sent"
-    );
+    assert!(h.state.greeter.lost, "the note's acknowledgement could not be sent");
     assert!(model(&h).busy, "still Verifying...");
     assert_eq!(
         model(&h).message.as_deref(),
@@ -604,9 +508,7 @@ fn turned_off() -> (Harness, Daemon) {
     tap(&mut h, &[ENTER]);
     assert_eq!(
         d.heard(),
-        repriselogin::greeter::GreeterRequest::Power {
-            action: PowerAction::PowerOff
-        }
+        repriselogin::greeter::GreeterRequest::Power { action: PowerAction::PowerOff }
     );
     assert!(h.state.dialogs.views.is_empty());
     (h, d)
@@ -622,15 +524,9 @@ fn a_refused_power_shows_why() {
     let (mut h, mut d) = turned_off();
     d.says(
         &mut h,
-        GreeterReply::Error {
-            kind: ErrorKind::Refused,
-            text: "other users are logged on".into(),
-        },
+        GreeterReply::Error { kind: ErrorKind::Refused, text: "other users are logged on".into() },
     );
-    assert_eq!(
-        model(&h).message.as_deref(),
-        Some(logon::text::power_refused().as_str())
-    );
+    assert_eq!(model(&h).message.as_deref(), Some(logon::text::power_refused().as_str()));
 }
 
 #[test]
@@ -643,10 +539,7 @@ fn a_failed_power_shows_a_fixed_message_and_not_loginds_text() {
             text: "org.freedesktop.DBus.Error.AccessDenied: Permission denied".into(),
         },
     );
-    assert_eq!(
-        model(&h).message.as_deref(),
-        Some(logon::text::power_failed().as_str())
-    );
+    assert_eq!(model(&h).message.as_deref(), Some(logon::text::power_failed().as_str()));
 }
 
 #[test]
@@ -654,26 +547,15 @@ fn presses_beside_the_turn_off_dialog_do_nothing() {
     let (mut h, _d) = login(repriselogin::Interface::Classic);
     click_part(&mut h, Part::Power);
     assert_eq!(h.state.dialogs.views.len(), 1, "the Turn Off dialog");
-    let parts = (h.state.greeter.login.as_ref().unwrap().view.layout.as_ref())
-        .unwrap()
-        .parts
-        .clone();
+    let parts =
+        (h.state.greeter.login.as_ref().unwrap().view.layout.as_ref()).unwrap().parts.clone();
     let (x, y) = (parts.iter())
         .map(|(_, r)| ((r.x + r.width / 2) as f64, (r.y + r.height / 2) as f64))
-        .find(|&at| {
-            !matches!(
-                h.state.scene_hit(at.into()),
-                crate::input::Hit::Dialog { .. }
-            )
-        })
+        .find(|&at| !matches!(h.state.scene_hit(at.into()), crate::input::Hit::Dialog { .. }))
         .expect("a part beside the dialog");
     let before = format!("{:?}", model(&h));
     h.click(x, y);
-    assert_eq!(
-        format!("{:?}", model(&h)),
-        before,
-        "the screen is untouched"
-    );
+    assert_eq!(format!("{:?}", model(&h)), before, "the screen is untouched");
     assert_eq!(h.state.dialogs.views.len(), 1, "only the Turn Off dialog");
 }
 
@@ -694,10 +576,7 @@ fn the_lid_is_left_to_logind() {
         c.power.lid_close = crate::config::PowerAction::Ask;
     });
     crate::power::switch_toggled(&mut h.state, Some(Switch::Lid), SwitchState::On);
-    assert!(
-        !h.state.power.lid_closed,
-        "the greeter keeps no session lid state"
-    );
+    assert!(!h.state.power.lid_closed, "the greeter keeps no session lid state");
     assert!(h.state.dialogs.views.is_empty(), "no Turn Off dialog");
 }
 
@@ -755,9 +634,7 @@ fn glass_power_menu_restarts() {
     tap(&mut h, &[DOWN, ENTER]);
     assert_eq!(
         d.heard(),
-        repriselogin::greeter::GreeterRequest::Power {
-            action: PowerAction::Reboot
-        }
+        repriselogin::greeter::GreeterRequest::Power { action: PowerAction::Reboot }
     );
 }
 
@@ -784,10 +661,7 @@ fn a_held_backspace_repeats() {
         assert_eq!(model(&h).name.text(), left);
     }
     h.key(BACKSPACE, false);
-    assert!(
-        h.state.key_input.field_repeat.is_none(),
-        "the release ends it"
-    );
+    assert!(h.state.key_input.field_repeat.is_none(), "the release ends it");
 }
 
 #[test]
@@ -821,18 +695,11 @@ fn every_output_is_covered_and_only_the_first_has_the_screen() {
             "under any dialog"
         );
     }
-    let screens: Vec<String> = (g.view.covers.iter())
-        .filter(|c| c.screen.is_some())
-        .map(|c| c.output.name())
-        .collect();
+    let screens: Vec<String> =
+        (g.view.covers.iter()).filter(|c| c.screen.is_some()).map(|c| c.output.name()).collect();
     assert_eq!(screens, vec!["TEST-1".to_string()]);
-    let first = (h.state.scene.outputs().iter())
-        .find(|o| o.name() == "TEST-1")
-        .cloned();
-    assert_eq!(
-        g.view.layout.as_ref().unwrap().output,
-        h.state.layout_box(first.as_ref())
-    );
+    let first = (h.state.scene.outputs().iter()).find(|o| o.name() == "TEST-1").cloned();
+    assert_eq!(g.view.layout.as_ref().unwrap().output, h.state.layout_box(first.as_ref()));
 }
 
 #[test]
@@ -852,10 +719,7 @@ fn shown_at(interface: repriselogin::Interface, w: i32, h: i32, scale: f64) -> (
     let (mut hn, d) = login_with(interface, users, |_| {});
     let o = hn.state.scene.outputs()[0].clone();
     o.change_current_state(
-        Some(smithay::output::Mode {
-            size: (w, h).into(),
-            refresh: 60_000,
-        }),
+        Some(smithay::output::Mode { size: (w, h).into(), refresh: 60_000 }),
         None,
         Some(smithay::output::Scale::Fractional(scale)),
         None,
@@ -885,9 +749,8 @@ fn capture(h: &Harness) -> Canvas {
         }
         _ => {
             let mut c = Canvas::new(w, hh);
-            let [r, g, bl, _] = crate::logonview::backdrop(&h.state)
-                .unwrap()
-                .map(|v| (v * 255.0) as u8);
+            let [r, g, bl, _] =
+                crate::logonview::backdrop(&h.state).unwrap().map(|v| (v * 255.0) as u8);
             c.fill_rect(c.bounds(), reprisekit::theme::Color::rgb(r, g, bl));
             c
         }
@@ -923,9 +786,7 @@ fn a_key_in_the_password_field_repaints_it_alone_and_leaves_the_screen_a_whole_r
             h.output("TEST-2", 1024, 768);
             on_password(&mut h, interface);
             tap(&mut h, &[KEY_P]);
-            for key in [
-                KEY_W, KEY_4, BACKSPACE, KEY_2, BACKSPACE, BACKSPACE, BACKSPACE,
-            ] {
+            for key in [KEY_W, KEY_4, BACKSPACE, KEY_2, BACKSPACE, BACKSPACE, BACKSPACE] {
                 crate::backend::take_asks();
                 crate::logonview::DRAW_PANICS.set(true);
                 tap(&mut h, &[key]);
@@ -1014,10 +875,7 @@ fn in_part(h: &mut Harness, what: &str, change: impl FnOnce(&mut Harness)) {
     if view(h).play.is_some() {
         settle(h);
     }
-    assert!(
-        shown(h).pixels == at_rest(h).pixels,
-        "{what}: the screen is a whole redraw's"
-    );
+    assert!(shown(h).pixels == at_rest(h).pixels, "{what}: the screen is a whole redraw's");
 }
 
 #[test]
@@ -1081,10 +939,7 @@ fn a_failure_the_badge_and_classics_wrapped_heading_repaint_in_part() {
                 logonview::update(&mut h.state, &HOST);
                 assert!(view(h).play.is_none(), "nothing plays");
                 let (rects, ..) = logonview::UPLOADS.get();
-                assert!(
-                    rects > 1,
-                    "the rects repainted are shown apart, not {rects}"
-                );
+                assert!(rects > 1, "the rects repainted are shown apart, not {rects}");
             });
             h.state.config.effects.logon_animation = true;
             for (step, layout) in [("badge shown", "us,hu"), ("badge gone", "us")] {
@@ -1100,11 +955,9 @@ fn a_failure_the_badge_and_classics_wrapped_heading_repaint_in_part() {
                 settle(&mut h);
             }
             for step in ["caps on", "caps off"] {
-                in_part(
-                    &mut h,
-                    &format!("{at}: {step} on the administrator's form"),
-                    |h| tap(h, &[CAPSLOCK]),
-                );
+                in_part(&mut h, &format!("{at}: {step} on the administrator's form"), |h| {
+                    tap(h, &[CAPSLOCK])
+                });
             }
         }
     }
@@ -1171,12 +1024,8 @@ fn hover_a_click_and_the_wheel_repaint_in_part() {
 
 #[test]
 fn glass_tiles_picked_and_left_with_keys_typed_through_repaint_in_part() {
-    let flies = |h: &mut Harness| {
-        view(h)
-            .play
-            .as_ref()
-            .is_some_and(|p| p.t.carried_at(0).is_some())
-    };
+    let flies =
+        |h: &mut Harness| view(h).play.as_ref().is_some_and(|p| p.t.carried_at(0).is_some());
     for scale in [1, 2] {
         let at = format!("Glass at {scale}");
         let interface = repriselogin::Interface::Glass;
@@ -1189,34 +1038,23 @@ fn glass_tiles_picked_and_left_with_keys_typed_through_repaint_in_part() {
             next_frame(h, Some(40));
             tap(h, &[CAPSLOCK]);
         });
-        in_part(
-            &mut h,
-            &format!("{at}: a tile opened with keys typed"),
-            |h| {
-                tap(h, &[ENTER]);
-                assert!(flies(h), "the frame flies to its place");
-                next_frame(h, Some(40));
-                tap(h, &[KEY_P, KEY_W, CAPSLOCK]);
-                next_frame(h, Some(120));
-            },
-        );
-        in_part(
-            &mut h,
-            &format!("{at}: back mid-pick, opened mid-back"),
-            |h| {
-                tap(h, &[ESC]);
-                assert!(flies(h), "the frame flies back from where it is");
-                next_frame(h, Some(60));
-                tap(h, &[ENTER]);
-                assert!(flies(h), "the frame flies on");
-                next_frame(h, Some(30));
-                tap(h, &[KEY_W]);
-            },
-        );
-        assert!(
-            model(&h).password.text().ends_with('w'),
-            "{at}: the key typed mid-pick"
-        );
+        in_part(&mut h, &format!("{at}: a tile opened with keys typed"), |h| {
+            tap(h, &[ENTER]);
+            assert!(flies(h), "the frame flies to its place");
+            next_frame(h, Some(40));
+            tap(h, &[KEY_P, KEY_W, CAPSLOCK]);
+            next_frame(h, Some(120));
+        });
+        in_part(&mut h, &format!("{at}: back mid-pick, opened mid-back"), |h| {
+            tap(h, &[ESC]);
+            assert!(flies(h), "the frame flies back from where it is");
+            next_frame(h, Some(60));
+            tap(h, &[ENTER]);
+            assert!(flies(h), "the frame flies on");
+            next_frame(h, Some(30));
+            tap(h, &[KEY_W]);
+        });
+        assert!(model(&h).password.text().ends_with('w'), "{at}: the key typed mid-pick");
     }
 }
 
@@ -1229,10 +1067,7 @@ fn typing_cost() {
     const N: u32 = 40;
     /// This thread's, which a busy machine inflates less than the wall clock.
     fn cpu() -> std::time::Duration {
-        let mut t = libc::timespec {
-            tv_sec: 0,
-            tv_nsec: 0,
-        };
+        let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
         // SAFETY: `t` is a valid timespec for the call to fill.
         unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
         std::time::Duration::new(t.tv_sec as u64, t.tv_nsec as u32)
@@ -1376,9 +1211,7 @@ fn typing_cost() {
             let caps = cost(&mut h, |h, _| tap(h, &[CAPSLOCK]));
             let message = cost(&mut h, |h, i| {
                 match i % 2 {
-                    0 => view(h)
-                        .model
-                        .info("The login service did not answer.".into()),
+                    0 => view(h).model.info("The login service did not answer.".into()),
                     _ => view(h).model.message = None,
                 }
                 logonview::update(&mut h.state, &HOST);
@@ -1442,13 +1275,7 @@ fn render_greeter_preview() {
             write(&h, "typed");
             tap(&mut h, &[ENTER]);
             let _ = d.heard();
-            d.says(
-                &mut h,
-                GreeterReply::Error {
-                    kind: ErrorKind::Auth,
-                    text: String::new(),
-                },
-            );
+            d.says(&mut h, GreeterReply::Error { kind: ErrorKind::Auth, text: String::new() });
             write(&h, "incorrect");
         }
         let (mut h, _d) = shown_at(interface, 3840, 2160, 2.0);
@@ -1518,10 +1345,7 @@ fn the_screen_goes_on_the_greetings_primary_output_while_it_is_connected() {
 fn a_background_that_does_not_load_gives_back_the_interfaces_own_look() {
     let junk = crate::harness::scratch().join("not-a-picture.png");
     std::fs::write(&junk, b"not a picture").unwrap();
-    for interface in [
-        repriselogin::Interface::Classic,
-        repriselogin::Interface::Glass,
-    ] {
+    for interface in [repriselogin::Interface::Classic, repriselogin::Interface::Glass] {
         let greeting = Greeting {
             interface,
             show_users: true,
@@ -1574,13 +1398,7 @@ fn glass_tiles(tune: impl FnOnce(&mut crate::config::Config)) -> (Harness, Daemo
 }
 
 fn view(h: &mut Harness) -> &mut crate::logonview::LogonView {
-    &mut h
-        .state
-        .greeter
-        .login
-        .as_mut()
-        .expect("the login screen")
-        .view
+    &mut h.state.greeter.login.as_mut().expect("the login screen").view
 }
 
 /// What the next frame asks for; `ago`: when what plays began, in ms.
@@ -1629,17 +1447,11 @@ fn a_settled_transition_asks_no_more_frames() {
     assert_eq!(next_frame(&mut h, None), ["TEST-1"]);
     assert!(view(&mut h).play.as_ref().unwrap().since.is_some());
     assert_eq!(next_frame(&mut h, Some(100)), ["TEST-1"], "mid-pick asks");
-    assert!(
-        shown(&mut h) != at_rest(&mut h),
-        "mid-pick is between the screens"
-    );
+    assert!(shown(&mut h) != at_rest(&mut h), "mid-pick is between the screens");
     let ms = play_ms(&mut h);
     next_frame(&mut h, Some(ms + 1));
     assert!(view(&mut h).play.is_none(), "the pick ended");
-    assert!(
-        shown(&mut h) == at_rest(&mut h),
-        "the end is the screen at rest"
-    );
+    assert!(shown(&mut h) == at_rest(&mut h), "the end is the screen at rest");
     assert_eq!(next_frame(&mut h, None), Vec::<String>::new());
 }
 
@@ -1651,45 +1463,26 @@ fn the_ring_turns_while_busy_and_asks_nothing_once_the_failure_settles() {
     tap(&mut h, &[KEY_P, KEY_W, ENTER]);
     assert_eq!(
         d.heard(),
-        repriselogin::greeter::GreeterRequest::CreateSession {
-            user: "anna".into()
-        }
+        repriselogin::greeter::GreeterRequest::CreateSession { user: "anna".into() }
     );
     assert!(model(&h).busy);
-    assert_eq!(
-        view(&mut h).play.as_ref().map(|p| p.t.change),
-        Some(logon::Change::Busy)
-    );
+    assert_eq!(view(&mut h).play.as_ref().map(|p| p.t.change), Some(logon::Change::Busy));
     settle(&mut h);
-    assert_eq!(
-        next_frame(&mut h, None),
-        ["TEST-1"],
-        "the ring asks for its next step"
-    );
+    assert_eq!(next_frame(&mut h, None), ["TEST-1"], "the ring asks for its next step");
     assert_eq!(model(&h).spin, 0, "the ring starts from step 0");
     crate::logonview::pass(70);
     assert_eq!(next_frame(&mut h, None), ["TEST-1"]);
-    assert!(
-        model(&h).spin >= 3,
-        "the ring turned, at step {}",
-        model(&h).spin
-    );
+    assert!(model(&h).spin >= 3, "the ring turned, at step {}", model(&h).spin);
     assert!(
         shown(&mut h).pixels == at_rest(&mut h).pixels,
         "the turned ring is the one drawn whole"
     );
     d.says(
         &mut h,
-        GreeterReply::Error {
-            kind: ErrorKind::Auth,
-            text: "Authentication failure".into(),
-        },
+        GreeterReply::Error { kind: ErrorKind::Auth, text: "Authentication failure".into() },
     );
     assert!(!model(&h).busy);
-    assert_eq!(
-        view(&mut h).play.as_ref().map(|p| p.t.change),
-        Some(logon::Change::Fail)
-    );
+    assert_eq!(view(&mut h).play.as_ref().map(|p| p.t.change), Some(logon::Change::Fail));
     settle(&mut h);
     assert_eq!(next_frame(&mut h, None), Vec::<String>::new());
     assert_eq!(model(&h).spin, 0);
@@ -1709,11 +1502,7 @@ fn the_ring_draws_and_asks_for_frames_only_on_its_steps() {
     crate::backend::take_steps();
     next_frame(&mut h, None);
     assert_eq!(model(&h).spin, 1);
-    assert_eq!(
-        crate::backend::take_steps(),
-        [since + ms(40)],
-        "the next step's frame"
-    );
+    assert_eq!(crate::backend::take_steps(), [since + ms(40)], "the next step's frame");
     let drawn = shown(&mut h);
     next_frame(&mut h, None);
     assert_eq!(
@@ -1770,10 +1559,7 @@ fn a_right_password_says_welcome_while_the_session_starts() {
     let (mut h, mut d) = logged_in();
     assert_eq!(model(&h).said(), Some(logon::text::verifying()));
     d.says(&mut h, GreeterReply::Success);
-    assert_eq!(
-        d.heard(),
-        repriselogin::greeter::GreeterRequest::StartSession
-    );
+    assert_eq!(d.heard(), repriselogin::greeter::GreeterRequest::StartSession);
     assert_eq!(model(&h).said(), Some(logon::text::welcome()));
 }
 
@@ -1800,10 +1586,7 @@ fn glass_greeting(anna: Option<Note>, notice: Option<Notice>) -> Greeting {
 #[test]
 fn a_greeter_started_by_switch_user_brings_its_tiles_in() {
     let (mut h, _d) = login_with(repriselogin::Interface::Glass, Vec::new(), |_| {});
-    setup(
-        &mut h.state,
-        glass_greeting(Some(Note::Locked), Some(Notice::SwitchUser)),
-    );
+    setup(&mut h.state, glass_greeting(Some(Note::Locked), Some(Notice::SwitchUser)));
     assert_eq!(model(&h).screen, logon::Screen::Tiles);
     let p = view(&mut h).play.as_ref().expect("the tiles come in");
     assert_eq!(p.t.change, logon::Change::Enter);
@@ -1819,10 +1602,7 @@ fn a_greeting_that_changes_a_tiles_note_shows_it_in_place() {
     click_part(&mut h, Part::Tile(0));
     settle(&mut h);
     tap(&mut h, &[KEY_A, KEY_A, KEY_A]);
-    d.says(
-        &mut h,
-        GreeterReply::Greeting(glass_greeting(Some(Note::Locked), None)),
-    );
+    d.says(&mut h, GreeterReply::Greeting(glass_greeting(Some(Note::Locked), None)));
     assert_eq!(model(&h).users[0].note, Some(UserNote::Locked));
     assert!(view(&mut h).play.is_none(), "nothing plays");
     assert_eq!(model(&h).password.text(), "aaa", "the typed password stays");
@@ -1845,38 +1625,23 @@ fn the_screen_enters_when_the_seat_comes_back_and_its_clock_waits_for_the_first_
 fn a_fresh_greeters_tiles_enter_once_the_session_fade_begins_to_show_them() {
     let (mut h, _d) = login_with(repriselogin::Interface::Glass, Vec::new(), |_| {});
     h.state.session_fade = crate::sessionfade::SessionFade::new(600);
-    setup(
-        &mut h.state,
-        glass_greeting(Some(Note::Locked), Some(Notice::SwitchUser)),
-    );
+    setup(&mut h.state, glass_greeting(Some(Note::Locked), Some(Notice::SwitchUser)));
     let o = h.state.scene.outputs()[0].clone();
     let ms = std::time::Duration::from_millis;
     let armed = std::time::Instant::now() - ms(2000);
     let since = |h: &mut Harness| view(h).play.as_ref().expect("the tiles come in").since;
     next_frame(&mut h, None);
-    assert!(
-        since(&mut h).is_none(),
-        "the first frame is under the black"
-    );
+    assert!(since(&mut h).is_none(), "the first frame is under the black");
     let fade = h.state.session_fade.fade_mut();
     fade.frame(&o, true, armed);
     fade.modeset(&o, armed);
     fade.presented(&o, armed + ms(37));
     next_frame(&mut h, None);
-    assert!(
-        since(&mut h).is_none(),
-        "the clock waits through the black after the modeset"
-    );
-    h.state
-        .session_fade
-        .fade_mut()
-        .presented(&o, armed + ms(1038));
+    assert!(since(&mut h).is_none(), "the clock waits through the black after the modeset");
+    h.state.session_fade.fade_mut().presented(&o, armed + ms(1038));
     assert_eq!(next_frame(&mut h, None), ["TEST-1"]);
     assert!(since(&mut h).is_some(), "the clock starts with the fade in");
-    assert!(
-        shown(&mut h) != at_rest(&mut h),
-        "the tiles are still on their way in"
-    );
+    assert!(shown(&mut h) != at_rest(&mut h), "the tiles are still on their way in");
 }
 
 #[test]
@@ -1886,22 +1651,14 @@ fn a_scale_change_mid_enter_carries_the_enter_on_from_where_it_was() {
     next_frame(&mut h, Some(0));
     let since = view(&mut h).play.as_ref().unwrap().since;
     let o = h.state.scene.outputs()[0].clone();
-    o.change_current_state(
-        None,
-        None,
-        Some(smithay::output::Scale::Fractional(2.0)),
-        None,
-    );
+    o.change_current_state(None, None, Some(smithay::output::Scale::Fractional(2.0)), None);
     h.state.update_layout();
     let p = view(&mut h).play.as_ref().expect("the Enter carries on");
     assert_eq!(p.t.change, logon::Change::Enter);
     assert_eq!(p.since, since, "it carries on from where it was");
     let l = view(&mut h).layout.as_ref().unwrap().output;
     assert_eq!((l.width, l.height), (512, 384), "laid out at scale 2");
-    assert!(
-        shown(&mut h) != at_rest(&mut h),
-        "the tiles are still on their way in"
-    );
+    assert!(shown(&mut h) != at_rest(&mut h), "the tiles are still on their way in");
     assert_eq!(next_frame(&mut h, None), ["TEST-1"]);
     settle(&mut h);
     assert!(shown(&mut h) == at_rest(&mut h), "it ends at rest");
@@ -1915,18 +1672,12 @@ fn a_user_picture_over_256_px_a_side_is_kept_at_256_square_and_a_small_one_as_it
     for (name, w, h) in [("ann", 600, 300), ("bob", 100, 100), ("cy", 600, 100)] {
         let path = dir.join(name);
         std::fs::write(&path, reprisekit::raster::to_png(&Canvas::new(w, h))).unwrap();
-        users.push(repriselogin::greeter::UserEntry {
-            picture: Some(path),
-            ..user(name)
-        });
+        users.push(repriselogin::greeter::UserEntry { picture: Some(path), ..user(name) });
     }
     let (h, _d) = login_with(repriselogin::Interface::Glass, users, |_| {});
     let _ = std::fs::remove_dir_all(&dir);
     let side = |i: usize| {
-        let p = model(&h).users[i]
-            .picture
-            .as_ref()
-            .expect("the picture loads");
+        let p = model(&h).users[i].picture.as_ref().expect("the picture loads");
         (p.width, p.height)
     };
     assert_eq!(side(0), (256, 256));
@@ -1998,20 +1749,11 @@ fn super_alt_h_on_the_login_screen_asks_and_switches_through_the_login_manager()
     super_alt_h(&mut h);
     high_contrast_yes(&mut h, "Turn on High Contrast?");
     assert_eq!(d.heard(), GreeterRequest::HighContrast { on: true });
-    assert!(
-        !crate::highcontrast::is_on(&h.state.config),
-        "it waits for the greeting"
-    );
+    assert!(!crate::highcontrast::is_on(&h.state.config), "it waits for the greeting");
     assert_eq!(model(&h).name.text(), "", "the H types nothing");
-    d.says(
-        &mut h,
-        GreeterReply::Greeting(greeting_in(classic, Some(true))),
-    );
+    d.says(&mut h, GreeterReply::Greeting(greeting_in(classic, Some(true))));
     assert!(crate::highcontrast::is_on(&h.state.config));
-    assert_eq!(
-        h.state.config.color_scheme.as_deref(),
-        Some("High Contrast Black")
-    );
+    assert_eq!(h.state.config.color_scheme.as_deref(), Some("High Contrast Black"));
     assert_eq!(
         crate::logonview::backdrop(&h.state),
         Some(reprisekit::theme::Color::rgb(0, 0, 0).as_f32()),
@@ -2022,10 +1764,7 @@ fn super_alt_h_on_the_login_screen_asks_and_switches_through_the_login_manager()
     assert_eq!(d.heard(), GreeterRequest::HighContrast { on: false });
     d.says(&mut h, GreeterReply::Greeting(greeting_in(classic, None)));
     assert!(!crate::highcontrast::is_on(&h.state.config));
-    assert_eq!(
-        h.state.config.theme,
-        reprisekit::interfaces::theme_for(Interface::Classic)
-    );
+    assert_eq!(h.state.config.theme, reprisekit::interfaces::theme_for(Interface::Classic));
 }
 
 #[test]
@@ -2038,11 +1777,7 @@ fn the_ease_of_access_button_asks_the_same_question() {
         let (mut h, mut d) = login_with(i, vec![user("anna")], |_| {});
         click_part(&mut h, Part::EaseOfAccess);
         high_contrast_yes(&mut h, "Turn on High Contrast?");
-        assert_eq!(
-            d.heard(),
-            GreeterRequest::HighContrast { on: true },
-            "{i:?}"
-        );
+        assert_eq!(d.heard(), GreeterRequest::HighContrast { on: true }, "{i:?}");
     }
 }
 
@@ -2050,10 +1785,7 @@ fn the_ease_of_access_button_asks_the_same_question() {
 fn blue_switched_to_high_contrast_becomes_classic_and_back() {
     let blue = repriselogin::Interface::Blue;
     let (mut h, mut d) = login_with(blue, vec![user("anna")], |_| {});
-    d.says(
-        &mut h,
-        GreeterReply::Greeting(greeting_in(blue, Some(true))),
-    );
+    d.says(&mut h, GreeterReply::Greeting(greeting_in(blue, Some(true))));
     assert_eq!(h.state.config.interface, Interface::Classic);
     assert_eq!(model(&h).interface, Interface::Classic);
     assert!(model(&h).offers_ease_of_access());
@@ -2072,28 +1804,16 @@ fn blue_switched_to_high_contrast_mid_login_cancels_it_and_starts_classic_afresh
     let (mut h, mut d) = login_with(blue, vec![user("anna")], |_| {});
     on_password(&mut h, blue);
     tap(&mut h, &[KEY_P, KEY_W, ENTER]);
-    assert_eq!(
-        d.heard(),
-        GreeterRequest::CreateSession {
-            user: "anna".into()
-        }
-    );
+    assert_eq!(d.heard(), GreeterRequest::CreateSession { user: "anna".into() });
     d.says(&mut h, secret("Password:"));
     assert_eq!(d.heard(), answered("pw"));
     assert!(model(&h).busy);
-    d.says(
-        &mut h,
-        GreeterReply::Greeting(greeting_in(blue, Some(true))),
-    );
+    d.says(&mut h, GreeterReply::Greeting(greeting_in(blue, Some(true))));
     assert_eq!(model(&h).interface, Interface::Classic);
     assert!(!model(&h).busy, "the Classic screen starts afresh");
     assert_eq!(model(&h).password.text(), "");
     d.says(&mut h, secret("Token:"));
-    assert_eq!(
-        d.heard(),
-        GreeterRequest::CancelSession,
-        "the cancel waits out the answer's reply"
-    );
+    assert_eq!(d.heard(), GreeterRequest::CancelSession, "the cancel waits out the answer's reply");
     assert_eq!(model(&h).prompt, None, "the fresh screen asks nothing");
 }
 
@@ -2102,13 +1822,7 @@ fn switching_glass_to_high_contrast_keeps_the_typed_password() {
     let glass = repriselogin::Interface::Glass;
     let (mut h, mut d) = login_with(glass, vec![user("anna")], |_| {});
     tap(&mut h, &[KEY_P, KEY_W]);
-    d.says(
-        &mut h,
-        GreeterReply::Greeting(greeting_in(glass, Some(true))),
-    );
-    assert_eq!(
-        h.state.config.glass.contrast,
-        Some(reprisekit::glass::contrast::Contrast::Black)
-    );
+    d.says(&mut h, GreeterReply::Greeting(greeting_in(glass, Some(true))));
+    assert_eq!(h.state.config.glass.contrast, Some(reprisekit::glass::contrast::Contrast::Black));
     assert_eq!(model(&h).password.text(), "pw");
 }

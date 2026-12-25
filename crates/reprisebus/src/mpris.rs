@@ -98,10 +98,7 @@ impl Player {
                     let meta = v.dict().cloned().unwrap_or_default();
                     let text = |k| meta.get(k).and_then(Value::str).unwrap_or_default();
                     self.title = text("xesam:title").to_string();
-                    self.artist = meta
-                        .get("xesam:artist")
-                        .and_then(artists_of)
-                        .unwrap_or_default();
+                    self.artist = meta.get("xesam:artist").and_then(artists_of).unwrap_or_default();
                     self.url = text("xesam:url").to_string();
                 }
                 "CanControl" => self.can_control = flag(),
@@ -182,11 +179,8 @@ impl Players {
     /// The player the media keys and every single media control go to: the newest Playing one,
     /// else the most recently active Paused one, else the most recently active Stopped one.
     pub fn target(&self) -> Option<(&str, &Player)> {
-        let newest = |status| {
-            self.iter()
-                .filter(|(_, p)| p.status == status)
-                .max_by_key(|(_, p)| p.active)
-        };
+        let newest =
+            |status| self.iter().filter(|(_, p)| p.status == status).max_by_key(|(_, p)| p.active);
         newest(Status::Playing)
             .or_else(|| newest(Status::Paused))
             .or_else(|| newest(Status::Stopped))
@@ -215,14 +209,12 @@ impl Watch {
             return;
         };
         let bus = bus.to_string();
-        let spawned = std::thread::Builder::new()
-            .name("mpris-call".into())
-            .spawn(move || {
-                let call = conn.call_method(Some(bus.as_str()), PATH, Some(PLAYER), method, &());
-                if let Err(e) = zbus::block_on(call) {
-                    log::info!("{bus}: {method} failed: {e}");
-                }
-            });
+        let spawned = std::thread::Builder::new().name("mpris-call".into()).spawn(move || {
+            let call = conn.call_method(Some(bus.as_str()), PATH, Some(PLAYER), method, &());
+            if let Err(e) = zbus::block_on(call) {
+                log::info!("{bus}: {method} failed: {e}");
+            }
+        });
         if let Err(e) = spawned {
             log::warn!("no thread for the player call: {e}");
         }
@@ -258,13 +250,7 @@ async fn read_about(
         crate::peer::AppIdentity::Host { desktop_id } => desktop_id,
         crate::peer::AppIdentity::Unknown => None,
     };
-    let about = About {
-        identity,
-        desktop_entry,
-        owner: owner.to_string(),
-        pid,
-        app,
-    };
+    let about = About { identity, desktop_entry, owner: owner.to_string(), pid, app };
     Some((props, about))
 }
 
@@ -339,9 +325,8 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
             }
         }
     }
-    let mut wakes = stream::select_all(streams)
-        .filter_map(|m| async move { wake_of(&m.ok()?) })
-        .boxed();
+    let mut wakes =
+        stream::select_all(streams).filter_map(|m| async move { wake_of(&m.ok()?) }).boxed();
     let Ok(dbus) = zbus::fdo::DBusProxy::new(&conn).await else {
         return Run::Ended { delivered: false };
     };
@@ -385,11 +370,7 @@ async fn run(feed: &mut Feed<Players>, shared: &Mutex<Option<Connection>>) -> Ru
             }
             Wake::Props(sender, msg) => {
                 let names = owners.get(&sender).cloned().unwrap_or_default();
-                let changes = if names.is_empty() {
-                    None
-                } else {
-                    changes_of(&msg)
-                };
+                let changes = if names.is_empty() { None } else { changes_of(&msg) };
                 for name in names {
                     match &changes {
                         Some(changed) => players.changed(&name, changed),
@@ -418,9 +399,7 @@ pub fn watch(thread: &str, waker: impl Fn() + Send + 'static) -> Watch {
     let (tx, rx) = channel();
     let conn = Arc::new(Mutex::new(None));
     let shared = conn.clone();
-    follow(thread, tx, waker, move |feed| {
-        zbus::block_on(run(feed, &shared))
-    });
+    follow(thread, tx, waker, move |feed| zbus::block_on(run(feed, &shared)));
     Watch { players: rx, conn }
 }
 
@@ -431,9 +410,7 @@ mod tests {
 
     fn props(entries: Vec<(&str, Variant<'static>)>) -> Dict {
         let map: HashMap<&str, Variant> = entries.into_iter().collect();
-        let msg = Message::signal(PATH, PROPERTIES, "PropertiesChanged")
-            .build(&map)
-            .unwrap();
+        let msg = Message::signal(PATH, PROPERTIES, "PropertiesChanged").build(&map).unwrap();
         bounded::decode(&msg).unwrap()
     }
 
@@ -448,23 +425,11 @@ mod tests {
     #[test]
     fn the_newest_playing_player_wins() {
         let mut p = Players::default();
-        p.add(
-            "org.mpris.MediaPlayer2.a",
-            &status("Playing"),
-            About::default(),
-        );
-        p.add(
-            "org.mpris.MediaPlayer2.b",
-            &status("Paused"),
-            About::default(),
-        );
+        p.add("org.mpris.MediaPlayer2.a", &status("Playing"), About::default());
+        p.add("org.mpris.MediaPlayer2.b", &status("Paused"), About::default());
         assert_eq!(newest(&p).as_deref(), Some("org.mpris.MediaPlayer2.a"));
         p.changed("org.mpris.MediaPlayer2.b", &status("Playing"));
-        assert_eq!(
-            newest(&p).as_deref(),
-            Some("org.mpris.MediaPlayer2.b"),
-            "b started last"
-        );
+        assert_eq!(newest(&p).as_deref(), Some("org.mpris.MediaPlayer2.b"), "b started last");
         // A metadata change on a playing player does not make it newer.
         p.changed("org.mpris.MediaPlayer2.a", &status("Playing"));
         assert_eq!(newest(&p).as_deref(), Some("org.mpris.MediaPlayer2.b"));
@@ -473,21 +438,9 @@ mod tests {
     #[test]
     fn with_none_playing_the_last_active_paused_one_wins() {
         let mut p = Players::default();
-        p.add(
-            "org.mpris.MediaPlayer2.a",
-            &status("Paused"),
-            About::default(),
-        );
-        p.add(
-            "org.mpris.MediaPlayer2.b",
-            &status("Playing"),
-            About::default(),
-        );
-        p.add(
-            "org.mpris.MediaPlayer2.c",
-            &status("Stopped"),
-            About::default(),
-        );
+        p.add("org.mpris.MediaPlayer2.a", &status("Paused"), About::default());
+        p.add("org.mpris.MediaPlayer2.b", &status("Playing"), About::default());
+        p.add("org.mpris.MediaPlayer2.c", &status("Stopped"), About::default());
         p.changed("org.mpris.MediaPlayer2.a", &status("Playing"));
         p.changed("org.mpris.MediaPlayer2.a", &status("Paused"));
         p.changed("org.mpris.MediaPlayer2.b", &status("Paused"));
@@ -520,10 +473,7 @@ mod tests {
         let (_, a) = p.iter().next().unwrap();
         assert!(a.can_next() && a.can_play() && a.can_pause());
         assert!(!a.can_previous());
-        p.changed(
-            "org.mpris.MediaPlayer2.a",
-            &props(vec![("CanControl", Variant::from(false))]),
-        );
+        p.changed("org.mpris.MediaPlayer2.a", &props(vec![("CanControl", Variant::from(false))]));
         let (_, a) = p.iter().next().unwrap();
         assert!(!a.can_next() && !a.can_play() && !a.can_pause());
     }

@@ -55,18 +55,9 @@ pub(crate) mod tests {
         let connect = || reprisebus::wait(reprisebus::testbus::connect(&bus.1));
         let back = Arc::new(Mutex::new(Vec::new()));
         let saver = connect();
-        reprisebus::wait(reprisebus::testbus::serve(
-            &saver,
-            PATH,
-            Saver(back.clone()),
-        ));
+        reprisebus::wait(reprisebus::testbus::serve(&saver, PATH, Saver(back.clone())));
         reprisebus::wait(saver.request_name(NAME)).unwrap();
-        Some(Fake {
-            me: connect(),
-            back,
-            _saver: saver,
-            _bus: bus,
-        })
+        Some(Fake { me: connect(), back, _saver: saver, _bus: bus })
     }
 
     #[test]

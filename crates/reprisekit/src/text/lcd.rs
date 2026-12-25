@@ -57,12 +57,7 @@ impl Drop for Widened<'_> {
 }
 
 fn set_transform(face: &Face, x: i64) {
-    let mut m = FT_Matrix {
-        xx: (x << 16) as _,
-        xy: 0,
-        yx: 0,
-        yy: 1 << 16,
-    };
+    let mut m = FT_Matrix { xx: (x << 16) as _, xy: 0, yx: 0, yy: 1 << 16 };
     let mut delta = FT_Vector { x: 0, y: 0 };
     face.set_transform(&mut m, &mut delta);
 }
@@ -91,13 +86,7 @@ pub(super) fn rasterize_lcd(src: &Source, sheared: bool) -> Option<LcdGlyph> {
 /// `ink` is `w3` subpixels by `h` rows, the first one `left3` subpixels from the pen.
 fn fold(ink: &[u8], w3: usize, h: usize, left3: i32, top: i32) -> LcdGlyph {
     if w3 == 0 || h == 0 {
-        return LcdGlyph {
-            plane: Vec::new(),
-            width: 0,
-            height: 0,
-            left: 0,
-            top,
-        };
+        return LcdGlyph { plane: Vec::new(), width: 0, height: 0, left: 0, top };
     }
     // The filter spreads two subpixels past each side.
     let start = left3 - 2;
@@ -116,13 +105,7 @@ fn fold(ink: &[u8], w3: usize, h: usize, left3: i32, top: i32) -> LcdGlyph {
             out[lead + j] = ((sum + 128) >> 8).min(255) as u8;
         }
     }
-    LcdGlyph {
-        plane,
-        width,
-        height: h,
-        left,
-        top,
-    }
+    LcdGlyph { plane, width, height: h, left, top }
 }
 
 impl LcdGlyph {
@@ -131,12 +114,7 @@ impl LcdGlyph {
             return self;
         }
         let (plane, width, lo) = shear(&self.plane, self.width * 3, self.height, self.top, 3);
-        LcdGlyph {
-            plane,
-            width: width / 3,
-            left: self.left + lo,
-            ..self
-        }
+        LcdGlyph { plane, width: width / 3, left: self.left + lo, ..self }
     }
 }
 

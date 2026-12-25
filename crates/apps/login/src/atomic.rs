@@ -45,10 +45,7 @@ pub fn stage(path: &Path, bytes: &[u8], dir_mode: u32, file_mode: u32) -> io::Re
         .custom_flags(libc::O_NOFOLLOW)
         .mode(file_mode)
         .open(&tmp)?;
-    let staged = Staged {
-        tmp: Some(tmp.into()),
-        path: path.to_path_buf(),
-    };
+    let staged = Staged { tmp: Some(tmp.into()), path: path.to_path_buf() };
     file.set_permissions(Permissions::from_mode(file_mode))?;
     file.write_all(bytes)?;
     file.sync_all()?;
@@ -64,11 +61,7 @@ impl Staged {
         let dir = self.path.parent().unwrap_or(Path::new("."));
         // Once renamed the file is in place, so the caller must not treat it as unwritten.
         if let Err(e) = File::open(dir).and_then(|d| d.sync_all()) {
-            log::warn!(
-                "syncing {} after replacing {}: {e}",
-                dir.display(),
-                self.path.display()
-            );
+            log::warn!("syncing {} after replacing {}: {e}", dir.display(), self.path.display());
         }
         Ok(())
     }

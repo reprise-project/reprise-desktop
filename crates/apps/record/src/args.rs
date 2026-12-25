@@ -50,10 +50,8 @@ impl Args {
         let (mut fd, mut output, mut area) = (None, None, None);
         let (mut sound, mut microphone) = (false, false);
         while let Some(arg) = args.next() {
-            let mut value = |name: &str| {
-                args.next()
-                    .ok_or_else(|| format!("{name} needs a value; {USAGE}"))
-            };
+            let mut value =
+                |name: &str| args.next().ok_or_else(|| format!("{name} needs a value; {USAGE}"));
             match arg.to_str() {
                 Some("--fd") => {
                     let n = value("--fd")?;
@@ -90,16 +88,10 @@ impl Args {
 
 fn parse_area(text: &str) -> Result<Area, String> {
     let bad = || format!("--area takes X,Y,WIDTH,HEIGHT, not {text:?}");
-    let n: Vec<i32> = (text.split(','))
-        .map(|p| p.trim().parse().map_err(|_| bad()))
-        .collect::<Result<_, _>>()?;
+    let n: Vec<i32> =
+        (text.split(',')).map(|p| p.trim().parse().map_err(|_| bad())).collect::<Result<_, _>>()?;
     match n[..] {
-        [x, y, width, height] if width > 0 && height > 0 => Ok(Area {
-            x,
-            y,
-            width,
-            height,
-        }),
+        [x, y, width, height] if width > 0 && height > 0 => Ok(Area { x, y, width, height }),
         _ => Err(bad()),
     }
 }
@@ -120,66 +112,31 @@ mod tests {
     fn probe_stands_alone() {
         assert_eq!(command(&["--probe"]), Ok(Command::Probe));
         assert!(
-            command(&["--probe", "--fd", "3"])
-                .unwrap_err()
-                .starts_with("--probe takes nothing")
+            command(&["--probe", "--fd", "3"]).unwrap_err().starts_with("--probe takes nothing")
         );
-        assert!(matches!(
-            command(&["--fd", "3", "--output", "DP-1"]),
-            Ok(Command::Record(_))
-        ));
+        assert!(matches!(command(&["--fd", "3", "--output", "DP-1"]), Ok(Command::Record(_))));
     }
 
     #[test]
     fn an_area_and_sound_are_optional() {
         assert_eq!(
             parse(&["--fd", "3", "--output", "DP-1"]),
-            Ok(Args {
-                fd: 3,
-                output: "DP-1".into(),
-                area: None,
-                sound: false,
-                microphone: false,
-            })
+            Ok(Args { fd: 3, output: "DP-1".into(), area: None, sound: false, microphone: false })
         );
-        let args = parse(&[
-            "--output",
-            "DP-1",
-            "--sound",
-            "--area",
-            "10,-4,320,200",
-            "--fd",
-            "7",
-        ])
-        .unwrap();
+        let args = parse(&["--output", "DP-1", "--sound", "--area", "10,-4,320,200", "--fd", "7"])
+            .unwrap();
         assert!(args.sound && !args.microphone);
-        assert_eq!(
-            args.area,
-            Some(Area {
-                x: 10,
-                y: -4,
-                width: 320,
-                height: 200
-            })
-        );
+        assert_eq!(args.area, Some(Area { x: 10, y: -4, width: 320, height: 200 }));
     }
 
     #[test]
     fn a_missing_or_malformed_argument_is_refused() {
-        assert!(
-            parse(&["--output", "DP-1"])
-                .unwrap_err()
-                .starts_with("--fd is missing")
-        );
+        assert!(parse(&["--output", "DP-1"]).unwrap_err().starts_with("--fd is missing"));
         for fd in ["1", "-3", "a.mp4"] {
             let e = parse(&["--fd", fd, "--output", "o"]).unwrap_err();
             assert!(e.starts_with("--fd takes"), "{fd}: {e}");
         }
-        assert!(
-            parse(&["--fd", "3"])
-                .unwrap_err()
-                .starts_with("--output is missing")
-        );
+        assert!(parse(&["--fd", "3"]).unwrap_err().starts_with("--output is missing"));
         for area in ["1,2,3", "1,2,0,4", "a,b,c,d"] {
             let e = parse(&["--fd", "3", "--output", "o", "--area", area]).unwrap_err();
             assert!(e.starts_with("--area takes"), "{area}: {e}");
@@ -188,10 +145,6 @@ mod tests {
         assert!(alone.starts_with("--microphone needs --sound"), "{alone}");
         let both = parse(&["--fd", "3", "--output", "o", "--microphone", "--sound"]).unwrap();
         assert!(both.sound && both.microphone);
-        assert!(
-            parse(&["--frobnicate"])
-                .unwrap_err()
-                .starts_with("unknown argument")
-        );
+        assert!(parse(&["--frobnicate"]).unwrap_err().starts_with("unknown argument"));
     }
 }

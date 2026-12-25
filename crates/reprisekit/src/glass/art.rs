@@ -12,10 +12,8 @@ pub(crate) const fn glass(c: Color, a: u8) -> u32 {
 }
 
 /// The frame's plain glass, active then inactive.
-pub const PLAIN: [u32; 2] = [
-    glass(Color::rgb(0, 68, 152), 62),
-    glass(Color::rgb(108, 186, 255), 34),
-];
+pub const PLAIN: [u32; 2] =
+    [glass(Color::rgb(0, 68, 152), 62), glass(Color::rgb(108, 186, 255), 34)];
 
 /// Over the plain glass, active then inactive: the outline, the light line inside it, the client's
 /// light edge and its dark edge.
@@ -35,10 +33,8 @@ pub const LINES: [[u32; 4]; 2] = [
 ];
 
 /// The caption's sheen where it is strongest, active then inactive.
-pub const SHEEN: [u32; 2] = [
-    glass(Color::rgb(175, 200, 225), 134),
-    glass(Color::rgb(194, 217, 239), 87),
-];
+pub const SHEEN: [u32; 2] =
+    [glass(Color::rgb(175, 200, 225), 134), glass(Color::rgb(194, 217, 239), 87)];
 
 /// What the frame is composited over, opaque, when transparency is off: active, then inactive.
 pub const OPAQUE_UNDER: [[u8; 3]; 2] = [[232, 243, 255], [217, 218, 221]];

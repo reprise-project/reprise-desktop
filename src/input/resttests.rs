@@ -22,11 +22,7 @@ impl Rest {
         let a = h.map_toplevel(&mut ca, "a", 600, 400);
         h.state.move_to(a.id, 200, 140);
         h.pointer_to(AT.0, AT.1);
-        let mut r = Rest {
-            h,
-            a: (ca, a),
-            b: (cb, b),
-        };
+        let mut r = Rest { h, a: (ca, a), b: (cb, b) };
         r.hear();
         r
     }
@@ -50,12 +46,7 @@ impl Rest {
     }
 
     fn surface(&self, w: WindowId) -> WlSurface {
-        self.h
-            .state
-            .win(w)
-            .expect("the window")
-            .wl_surface()
-            .clone()
+        self.h.state.win(w).expect("the window").wl_surface().clone()
     }
 }
 
@@ -128,8 +119,7 @@ const CHANGES: &[Row] = &[
         r.a.0.take_no_input_on(&surface);
     }),
     ("a part of the window goes", true, |r| {
-        let (_, part) =
-            r.h.map_subsurface(&mut r.a.0, r.a.1, (10, 10), (600, 400), !0);
+        let (_, part) = r.h.map_subsurface(&mut r.a.0, r.a.1, (10, 10), (600, 400), !0);
         r.h.pointer_to(AT.0, AT.1);
         part.destroy();
     }),
@@ -157,11 +147,8 @@ fn a_press_with_no_motion_before_it_goes_to_what_came_under_the_pointer() {
         r.h.button(LEFT, false);
         r.hear();
         let click = [(LEFT, true), (LEFT, false)];
-        let (heard, other) = if to_a {
-            (&r.a.0.side, &r.b.0.side)
-        } else {
-            (&r.b.0.side, &r.a.0.side)
-        };
+        let (heard, other) =
+            if to_a { (&r.a.0.side, &r.b.0.side) } else { (&r.b.0.side, &r.a.0.side) };
         let at = (AT.0 - origin.x, AT.1 - origin.y);
         if heard.buttons != click || !other.buttons.is_empty() || heard.pointer_at != at {
             wrong.push(format!(
@@ -212,11 +199,7 @@ fn a_held_or_hidden_pointer_stays_with_its_window_until_it_is_let_go() {
     use smithay::input::pointer::{CursorIcon, CursorImageStatus};
     type Hold = (&'static str, fn(&mut Rest), fn(&mut Rest));
     let rows: [Hold; 5] = [
-        (
-            "a button is held",
-            |r| r.h.button(LEFT, true),
-            |r| r.h.button(LEFT, false),
-        ),
+        ("a button is held", |r| r.h.button(LEFT, true), |r| r.h.button(LEFT, false)),
         (
             "the pointer is locked",
             |r| {
@@ -317,10 +300,7 @@ fn a_caption_button_that_comes_under_a_resting_pointer_lights_and_shows_its_tip_
     let on_close = |h: &Harness, w: WindowId| {
         let f = h.state.win(w).expect("the window").frame_rect();
         let over = |x: i32, y: i32| {
-            h.state
-                .win(w)
-                .unwrap()
-                .hit_at(x.into(), y.into(), &h.state.config.theme.metrics)
+            h.state.win(w).unwrap().hit_at(x.into(), y.into(), &h.state.config.theme.metrics)
         };
         (f.y..f.bottom())
             .flat_map(|y| (f.x..f.right()).rev().map(move |x| (x, y)))

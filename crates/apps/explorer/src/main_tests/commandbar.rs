@@ -24,10 +24,7 @@ fn facts(place: BarPlace, picked: Picked) -> BarFacts {
 }
 
 fn runs(f: &BarFacts) -> Vec<(String, Command)> {
-    commands_for(f)
-        .into_iter()
-        .map(|(item, act)| (item.label, act.run))
-        .collect()
+    commands_for(f).into_iter().map(|(item, act)| (item.label, act.run)).collect()
 }
 
 fn rows(p: &crate::window::Popup) -> Vec<String> {
@@ -50,19 +47,11 @@ fn nothing_selected_in_a_writable_folder_offers_new_folder() {
     assert_eq!(labels(&ex), ["Organize", "New folder"]);
     assert_eq!(ex.cmdbar.left[0].drop, Drop::Menu, "Organize opens a menu");
     assert_eq!(ex.cmdbar.left[1].drop, Drop::None, "New folder has no drop");
-    assert_eq!(
-        ex.cmdbar_acts[1],
-        BarAct {
-            run: Command::NewFolder,
-            menu: None
-        }
-    );
+    assert_eq!(ex.cmdbar_acts[1], BarAct { run: Command::NewFolder, menu: None });
 
     let read_only = facts(BarPlace::Network, Picked::Nothing);
     assert!(
-        !runs(&read_only)
-            .iter()
-            .any(|(_, c)| *c == Command::NewFolder),
+        !runs(&read_only).iter().any(|(_, c)| *c == Command::NewFolder),
         "no New folder where nothing is written"
     );
 }
@@ -80,94 +69,41 @@ fn a_file_selected_offers_open_with_its_drop() {
     ex.command_bar_press(Hit::ItemDrop(1), BAR, false, &mut ctx);
     let popup = ex.popup.as_ref().expect("Open's drop opens");
     assert_eq!(popup.from_bar, Some(Hit::ItemDrop(1)));
-    assert_eq!(
-        rows(popup).last().map(String::as_str),
-        Some("Choose Program...")
-    );
+    assert_eq!(rows(popup).last().map(String::as_str), Some("Choose Program..."));
     let l = ex.cmdbar_layout(BAR, &ctx);
     let drop = l.items[1].drop.expect("a drop part");
-    assert_eq!(
-        popup.origin(),
-        (drop.x, drop.bottom()),
-        "under the drop part"
-    );
-    assert_eq!(
-        ex.cmdbar_shown().pressed,
-        Some(Hit::ItemDrop(1)),
-        "held while open"
-    );
+    assert_eq!(popup.origin(), (drop.x, drop.bottom()), "under the drop part");
+    assert_eq!(ex.cmdbar_shown().pressed, Some(Hit::ItemDrop(1)), "held while open");
     ex.popup = None;
     assert_eq!(ex.cmdbar_shown().pressed, None);
 
-    let sub = ex
-        .items
-        .iter()
-        .position(|it| it.name == "sub")
-        .expect("sub");
+    let sub = ex.items.iter().position(|it| it.name == "sub").expect("sub");
     ex.sv.selection.set_only(Some(sub));
     ex.refresh_chrome(&mut ctx);
     assert_eq!(labels(&ex), ["Organize", "Open", "New folder"]);
-    assert_eq!(
-        ex.cmdbar.left[1].drop,
-        Drop::None,
-        "a folder has no Open with"
-    );
+    assert_eq!(ex.cmdbar.left[1].drop, Drop::None, "a folder has no Open with");
 
-    let archive = facts(
-        BarPlace::Folder,
-        Picked::File {
-            image: true,
-            archive: true,
-            print: false,
-        },
-    );
+    let archive =
+        facts(BarPlace::Folder, Picked::File { image: true, archive: true, print: false });
     let names: Vec<String> = runs(&archive).into_iter().map(|r| r.0).collect();
-    assert_eq!(
-        names,
-        [
-            "Organize",
-            "Open",
-            "Mount",
-            "Extract all files",
-            "New folder"
-        ]
-    );
+    assert_eq!(names, ["Organize", "Open", "Mount", "Extract all files", "New folder"]);
 }
 
 #[test]
 fn extract_all_files_is_dropped_without_bsdtar() {
-    let no_bsdtar = |place, picked| {
-        runs(&BarFacts {
-            can_extract: false,
-            ..facts(place, picked)
-        })
-    };
-    let archive = Picked::File {
-        image: false,
-        archive: true,
-        print: false,
-    };
+    let no_bsdtar = |place, picked| runs(&BarFacts { can_extract: false, ..facts(place, picked) });
+    let archive = Picked::File { image: false, archive: true, print: false };
     for (place, picked) in [
         (BarPlace::Folder, archive),
-        (
-            BarPlace::Folder,
-            Picked::Several {
-                archives: true,
-                print: false,
-            },
-        ),
+        (BarPlace::Folder, Picked::Several { archives: true, print: false }),
         (BarPlace::Archive, Picked::Nothing),
     ] {
         assert!(
-            runs(&facts(place, picked))
-                .iter()
-                .any(|(_, c)| *c == Command::ExtractAll),
+            runs(&facts(place, picked)).iter().any(|(_, c)| *c == Command::ExtractAll),
             "{place:?} {picked:?} with bsdtar: Extract all files"
         );
         assert!(
-            !no_bsdtar(place, picked)
-                .iter()
-                .any(|(_, c)| *c == Command::ExtractAll),
+            !no_bsdtar(place, picked).iter().any(|(_, c)| *c == Command::ExtractAll),
             "{place:?} {picked:?} without bsdtar: no Extract all files"
         );
     }
@@ -175,23 +111,13 @@ fn extract_all_files_is_dropped_without_bsdtar() {
 
 #[test]
 fn a_printable_document_offers_print_after_open() {
-    let document = Picked::File {
-        image: false,
-        archive: false,
-        print: true,
-    };
+    let document = Picked::File { image: false, archive: false, print: true };
     assert_eq!(
         runs(&facts(BarPlace::Folder, document))[1..3],
-        [
-            ("Open".to_string(), Command::Open),
-            ("Print".to_string(), Command::Print)
-        ]
+        [("Open".to_string(), Command::Open), ("Print".to_string(), Command::Print)]
     );
     let several = |print| {
-        let picked = Picked::Several {
-            archives: false,
-            print,
-        };
+        let picked = Picked::Several { archives: false, print };
         runs(&facts(BarPlace::Folder, picked))
     };
     assert_eq!(several(true)[1], ("Print".to_string(), Command::Print));
@@ -203,16 +129,10 @@ fn a_removable_drive_offers_eject() {
     let drive = |eject| runs(&facts(BarPlace::Computer, Picked::Drive { eject }));
     assert_eq!(
         drive(Some(false))[1..3],
-        [
-            ("Properties".to_string(), Command::Properties),
-            ("Eject".to_string(), Command::Eject)
-        ]
+        [("Properties".to_string(), Command::Properties), ("Eject".to_string(), Command::Eject)]
     );
     assert_eq!(drive(Some(true))[2].0, "Disconnect", "a network share");
-    assert!(
-        !drive(None).iter().any(|(_, c)| *c == Command::Eject),
-        "a fixed disk has no Eject"
-    );
+    assert!(!drive(None).iter().any(|(_, c)| *c == Command::Eject), "a fixed disk has no Eject");
 }
 
 #[test]
@@ -225,10 +145,7 @@ fn computer_offers_system_properties() {
     assert!(acts.contains(&&Command::SystemInformation));
     assert!(acts.contains(&&Command::Settings), "Open Settings");
     assert!(!acts.contains(&&Command::NewFolder));
-    let no_gio = BarFacts {
-        can_connect: false,
-        ..facts(BarPlace::Computer, Picked::Nothing)
-    };
+    let no_gio = BarFacts { can_connect: false, ..facts(BarPlace::Computer, Picked::Nothing) };
     assert_eq!(
         runs(&no_gio).into_iter().map(|r| r.0).collect::<Vec<_>>(),
         ["Organize", "System properties", "Open Settings"],
@@ -239,40 +156,17 @@ fn computer_offers_system_properties() {
 #[test]
 fn the_recycle_bin_offers_empty_and_restore_and_an_archive_extract_all() {
     let bin = |n, picked| runs(&facts(BarPlace::RecycleBin(n), picked));
-    let empty = (
-        "Empty the Recycle Bin".to_string(),
-        Command::EmptyRecycleBin,
-    );
+    let empty = ("Empty the Recycle Bin".to_string(), Command::EmptyRecycleBin);
     let restore = |label: &str| (label.to_string(), Command::Restore);
-    assert_eq!(
-        bin(3, Picked::Nothing)[1..],
-        [empty, restore("Restore all items")]
-    );
-    assert_eq!(
-        bin(0, Picked::Nothing).len(),
-        1,
-        "an empty bin: Organize alone"
-    );
-    let file = Picked::File {
-        image: false,
-        archive: false,
-        print: false,
-    };
+    assert_eq!(bin(3, Picked::Nothing)[1..], [empty, restore("Restore all items")]);
+    assert_eq!(bin(0, Picked::Nothing).len(), 1, "an empty bin: Organize alone");
+    let file = Picked::File { image: false, archive: false, print: false };
     assert_eq!(bin(3, file)[1..], [restore("Restore this item")]);
     assert_eq!(
-        bin(
-            3,
-            Picked::Several {
-                archives: false,
-                print: false
-            }
-        )[1..],
+        bin(3, Picked::Several { archives: false, print: false })[1..],
         [restore("Restore the selected items")]
     );
-    assert_eq!(
-        runs(&facts(BarPlace::Archive, Picked::Nothing))[1].1,
-        Command::ExtractAll
-    );
+    assert_eq!(runs(&facts(BarPlace::Archive, Picked::Nothing))[1].1, Command::ExtractAll);
 }
 
 #[test]
@@ -286,10 +180,7 @@ fn organize_layout_toggles_the_menu_bar_and_each_pane() {
         ex.command_bar_press(Hit::Item(0), BAR, false, ctx);
         let popup = ex.popup.take().expect("Organize opens");
         assert_eq!(popup.from_bar, Some(Hit::Item(0)));
-        let layout = rows(&popup)
-            .iter()
-            .position(|r| r == "Layout")
-            .expect("a Layout row");
+        let layout = rows(&popup).iter().position(|r| r == "Layout").expect("a Layout row");
         let row = popup
             .tree()
             .items()
@@ -310,14 +201,10 @@ fn organize_layout_toggles_the_menu_bar_and_each_pane() {
         [false, true, false, true],
         "menu bar and preview pane hidden, the other panes shown"
     );
-    for (i, part) in [
-        LayoutPart::MenuBar,
-        LayoutPart::DetailsPane,
-        LayoutPart::PreviewPane,
-        LayoutPart::NavPane,
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, part) in
+        [LayoutPart::MenuBar, LayoutPart::DetailsPane, LayoutPart::PreviewPane, LayoutPart::NavPane]
+            .into_iter()
+            .enumerate()
     {
         let cmd = popup.command(&[row, i]);
         assert_eq!(cmd, Command::ToggleLayout(part));
@@ -328,11 +215,7 @@ fn organize_layout_toggles_the_menu_bar_and_each_pane() {
         (s.menu_bar, s.details_pane, s.preview_pane, s.nav_pane),
         (true, false, true, false)
     );
-    assert_eq!(
-        (s.folders, s.status_bar),
-        blue,
-        "Blue's keys stay as they were"
-    );
+    assert_eq!((s.folders, s.status_bar), blue, "Blue's keys stay as they were");
     assert!(ex.settings_dirty, "the toggles are saved");
     let (_, _, checks) = open(&mut ex, &mut ctx);
     assert_eq!(checks, [true, false, true, false]);
@@ -352,10 +235,7 @@ fn views_click_cycles_and_its_arrow_opens_the_list_and_help_does_nothing() {
     let popup = ex.popup.take().expect("the modes' list");
     assert_eq!(rows(&popup).len(), 6);
     assert_eq!(popup.from_bar, Some(Hit::ViewsDrop));
-    assert_eq!(
-        ex.command_bar_press(Hit::Help, BAR, false, &mut ctx),
-        Reply::none()
-    );
+    assert_eq!(ex.command_bar_press(Hit::Help, BAR, false, &mut ctx), Reply::none());
     assert!(ex.popup.is_none(), "help opens nothing");
 }
 
@@ -370,15 +250,9 @@ fn the_more_menu_holds_the_folded_commands() {
     assert!(!folded.is_empty(), "a narrow bar folds commands");
     ex.command_bar_press(Hit::More, narrow, false, &mut ctx);
     let popup = ex.popup.as_ref().expect("» opens");
-    let want: Vec<String> = ex.cmdbar.left[folded.clone()]
-        .iter()
-        .map(|i| i.label.clone())
-        .collect();
+    let want: Vec<String> =
+        ex.cmdbar.left[folded.clone()].iter().map(|i| i.label.clone()).collect();
     assert_eq!(rows(popup), want);
     let last = folded.len() - 1;
-    assert_eq!(
-        popup.command(&[last]),
-        Command::NewFolder,
-        "a folded command runs"
-    );
+    assert_eq!(popup.command(&[last]), Command::NewFolder, "a folded command runs");
 }

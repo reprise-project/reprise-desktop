@@ -91,9 +91,7 @@ impl State {
         let Some((w, _)) = self.carried() else {
             return;
         };
-        let free = self
-            .win(w)
-            .is_some_and(|w| w.mapped && !w.maximized && !w.fullscreen);
+        let free = self.win(w).is_some_and(|w| w.mapped && !w.maximized && !w.fullscreen);
         if free && let Some((x, y)) = self.carried_frame_at(w, pos) {
             self.drag_to(w, x, y);
         }
@@ -101,12 +99,7 @@ impl State {
 
     /// The window stays where it is and takes the pointer again.
     pub(crate) fn carry_end(&mut self, source: &WlDataSource) {
-        let Some(e) = self
-            .toplevel_drags
-            .0
-            .iter_mut()
-            .find(|e| e.source == *source)
-        else {
+        let Some(e) = self.toplevel_drags.0.iter_mut().find(|e| e.source == *source) else {
             return;
         };
         if let Some(a) = e.attached.take() {
@@ -120,9 +113,7 @@ impl State {
             return;
         };
         let held = self.toplevel_drags.0.iter_mut().find_map(|e| {
-            e.attached
-                .take_if(|a| a.surface == surface)
-                .map(|a| (e.source.clone(), a.surface))
+            e.attached.take_if(|a| a.surface == surface).map(|a| (e.source.clone(), a.surface))
         });
         if let Some((source, surface)) = held {
             self.let_go(&source, &surface);
@@ -131,10 +122,7 @@ impl State {
 
     /// The drag, if still running, goes on as a plain one.
     fn let_go(&mut self, source: &WlDataSource, surface: &WlSurface) {
-        if let Some(s) = self
-            .drag_source()
-            .filter(|s| s.data_source() == Some(source))
-        {
+        if let Some(s) = self.drag_source().filter(|s| s.data_source() == Some(source)) {
             s.set_carries(false);
         }
         let Some(w) = self.window_for_surface(surface) else {
@@ -147,8 +135,7 @@ impl State {
     }
 
     fn drags_source(&self, source: &WlDataSource) -> bool {
-        self.drag_source()
-            .is_some_and(|s| s.data_source() == Some(source))
+        self.drag_source().is_some_and(|s| s.data_source() == Some(source))
     }
 }
 
@@ -180,23 +167,14 @@ impl Dispatch2<XdgToplevelDragManagerV1, State> for Manager {
             return;
         };
         let drag = data_init.init(id, Drag);
-        if state
-            .toplevel_drags
-            .0
-            .iter()
-            .any(|e| e.source == data_source)
-        {
+        if state.toplevel_drags.0.iter().any(|e| e.source == data_source) {
             resource.post_error(
                 xdg_toplevel_drag_manager_v1::Error::InvalidSource,
                 "the data source has a toplevel drag already",
             );
             return;
         }
-        state.toplevel_drags.0.push(Entry {
-            resource: drag,
-            source: data_source,
-            attached: None,
-        });
+        state.toplevel_drags.0.push(Entry { resource: drag, source: data_source, attached: None });
     }
 }
 
@@ -210,20 +188,11 @@ impl Dispatch2<XdgToplevelDragV1, State> for Drag {
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, State>,
     ) {
-        let Some(i) = state
-            .toplevel_drags
-            .0
-            .iter()
-            .position(|e| e.resource == *resource)
-        else {
+        let Some(i) = state.toplevel_drags.0.iter().position(|e| e.resource == *resource) else {
             return;
         };
         match request {
-            xdg_toplevel_drag_v1::Request::Attach {
-                toplevel,
-                x_offset,
-                y_offset,
-            } => {
+            xdg_toplevel_drag_v1::Request::Attach { toplevel, x_offset, y_offset } => {
                 let e = &state.toplevel_drags.0[i];
                 if e.attached.as_ref().is_some_and(|a| a.toplevel.is_alive()) {
                     resource.post_error(
@@ -232,19 +201,14 @@ impl Dispatch2<XdgToplevelDragV1, State> for Drag {
                     );
                     return;
                 }
-                let Some(surface) = state
-                    .xdg_shell_state
-                    .get_toplevel(&toplevel)
-                    .map(|t| t.wl_surface().clone())
+                let Some(surface) =
+                    state.xdg_shell_state.get_toplevel(&toplevel).map(|t| t.wl_surface().clone())
                 else {
                     return;
                 };
                 let source = e.source.clone();
-                state.toplevel_drags.0[i].attached = Some(Attached {
-                    toplevel,
-                    surface,
-                    offset: (x_offset, y_offset).into(),
-                });
+                state.toplevel_drags.0[i].attached =
+                    Some(Attached { toplevel, surface, offset: (x_offset, y_offset).into() });
                 if state.drags_source(&source) {
                     state.carry_start();
                 }
@@ -252,22 +216,15 @@ impl Dispatch2<XdgToplevelDragV1, State> for Drag {
             xdg_toplevel_drag_v1::Request::Destroy
                 if state.drags_source(&state.toplevel_drags.0[i].source) =>
             {
-                resource.post_error(
-                    xdg_toplevel_drag_v1::Error::OngoingDrag,
-                    "the drag has not ended",
-                );
+                resource
+                    .post_error(xdg_toplevel_drag_v1::Error::OngoingDrag, "the drag has not ended");
             }
             _ => {}
         }
     }
 
     fn destroyed(&self, state: &mut State, _client: ClientId, resource: &XdgToplevelDragV1) {
-        let Some(i) = state
-            .toplevel_drags
-            .0
-            .iter()
-            .position(|e| e.resource == *resource)
-        else {
+        let Some(i) = state.toplevel_drags.0.iter().position(|e| e.resource == *resource) else {
             return;
         };
         let e = state.toplevel_drags.0.remove(i);
@@ -307,8 +264,7 @@ mod tests {
         let drag = manager.get_xdg_toplevel_drag(&source, &c.qh(), ());
         let origin = c.side.shells[strip.shell].surface.clone();
         let serial = c.side.button_serial;
-        c.data_device()
-            .start_drag(Some(&source), &origin, None, serial);
+        c.data_device().start_drag(Some(&source), &origin, None, serial);
         h.roundtrip(c);
         assert!(h.state.dnd.running(), "the drag started");
         let torn = h.map_toplevel_after(c, "browser", 200, 150, |h, c, t| {

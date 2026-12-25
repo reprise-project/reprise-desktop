@@ -93,13 +93,8 @@ impl Config {
     /// NetworkManager gives an update that carries no secret all the old ones back, so an unchanged
     /// key goes along when a preshared one is dropped.
     fn private_secret(&self) -> Secret<'_> {
-        let own = secret(
-            &self.private_key,
-            self.stored_key,
-            self.key_flags,
-            &self.agent_key,
-            false,
-        );
+        let own =
+            secret(&self.private_key, self.stored_key, self.key_flags, &self.agent_key, false);
         match own {
             Secret::Agent(crate::rules::AGENT_OWNED)
                 if !self.agent_key.trim().is_empty() && self.peers.iter().any(Peer::drops_psk) =>
@@ -141,11 +136,7 @@ pub fn join(items: &[String]) -> String {
 }
 
 pub fn split(s: &str) -> Vec<String> {
-    s.split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect()
+    s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -154,10 +145,7 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 fn b64_encode(bytes: &[u8; 32]) -> String {
     let mut out = String::with_capacity(44);
     for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -233,11 +221,7 @@ pub fn parse_conf(text: &str, name: &str) -> Result<(Config, Vec<&'static str>),
         Interface,
         Peer,
     }
-    let mut cfg = Config {
-        name: name.to_string(),
-        iface: iface_for(name),
-        ..Config::default()
-    };
+    let mut cfg = Config { name: name.to_string(), iface: iface_for(name), ..Config::default() };
     let mut hooks = Vec::new();
     let mut section = Section::None;
     let mut seen_interface = false;
@@ -265,11 +249,8 @@ pub fn parse_conf(text: &str, name: &str) -> Result<(Config, Vec<&'static str>),
             return Err(at(&tr!("wg-parse-expected")));
         };
         let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
-        let number = |what: &str| {
-            value
-                .parse::<u32>()
-                .map_err(|_| at(&tr!("wg-parse-number", what = what)))
-        };
+        let number =
+            |what: &str| value.parse::<u32>().map_err(|_| at(&tr!("wg-parse-number", what = what)));
         match (&section, key.as_str()) {
             (Section::Interface, "privatekey") => cfg.private_key = Psk::new(value),
             (Section::Interface, "address") => cfg.addresses.extend(split(value)),
@@ -324,9 +305,8 @@ pub fn parse_conf(text: &str, name: &str) -> Result<(Config, Vec<&'static str>),
     if !seen_interface {
         return Err(tr!("wg-parse-no-interface"));
     }
-    let skipped = (HOOKS.into_iter())
-        .filter(|h| hooks.iter().any(|k| h.eq_ignore_ascii_case(k)))
-        .collect();
+    let skipped =
+        (HOOKS.into_iter()).filter(|h| hooks.iter().any(|k| h.eq_ignore_ascii_case(k))).collect();
     Ok((cfg, skipped))
 }
 
@@ -347,10 +327,7 @@ pub fn free_iface(wanted: &str, taken: &[String]) -> String {
     if free(wanted) {
         return wanted.to_string();
     }
-    (0..)
-        .map(|n| format!("wg{n}"))
-        .find(|name| free(name))
-        .unwrap_or_default()
+    (0..).map(|n| format!("wg{n}")).find(|name| free(name)).unwrap_or_default()
 }
 
 /// A bare address takes the whole width (/32, /128).
@@ -398,12 +375,7 @@ pub struct Problem {
 }
 
 pub fn check(cfg: &Config) -> Option<Problem> {
-    let bad = |field, text: &str| {
-        Some(Problem {
-            field,
-            text: text.to_string(),
-        })
-    };
+    let bad = |field, text: &str| Some(Problem { field, text: text.to_string() });
     if cfg.name.trim().is_empty() {
         return bad(Field::Name, &tr!("wg-check-name"));
     }
@@ -423,10 +395,7 @@ pub fn check(cfg: &Config) -> Option<Problem> {
         return bad(Field::PrivateKey, &tr!("wg-check-private-key"));
     }
     if let Some(a) = cfg.addresses.iter().find(|a| parse_cidr(a).is_none()) {
-        return bad(
-            Field::Addresses,
-            &tr!("wg-check-address", address = a.as_str()),
-        );
+        return bad(Field::Addresses, &tr!("wg-check-address", address = a.as_str()));
     }
     if let Some(d) = cfg.dns.iter().find(|d| d.contains(char::is_whitespace)) {
         return bad(Field::Dns, &tr!("wg-check-dns", dns = d.as_str()));
@@ -434,12 +403,7 @@ pub fn check(cfg: &Config) -> Option<Problem> {
     // NetworkManager carries the stored secrets over only into an update
     // that holds none, so keeping one key while changing another loses it.
     let secrets: Vec<(Field, Secret)> = std::iter::once((Field::PrivateKey, cfg.private_secret()))
-        .chain(
-            cfg.peers
-                .iter()
-                .enumerate()
-                .map(|(i, p)| (Field::PresharedKey(i), p.psk_secret())),
-        )
+        .chain(cfg.peers.iter().enumerate().map(|(i, p)| (Field::PresharedKey(i), p.psk_secret())))
         .collect();
     if let Some(&(field, _)) = secrets.iter().find(|(_, s)| *s == Secret::Kept)
         && secrets.iter().any(|(_, s)| matches!(s, Secret::New(..)))
@@ -461,16 +425,10 @@ pub fn check(cfg: &Config) -> Option<Problem> {
             );
         }
         if !p.endpoint.is_empty() && !endpoint_ok(&p.endpoint) {
-            return bad(
-                Field::Endpoint(i),
-                &tr!("wg-check-peer-endpoint", number = n.to_string()),
-            );
+            return bad(Field::Endpoint(i), &tr!("wg-check-peer-endpoint", number = n.to_string()));
         }
         if let Some(a) = p.allowed_ips.iter().find(|a| parse_cidr(a).is_none()) {
-            return bad(
-                Field::AllowedIps(i),
-                &tr!("wg-check-allowed", network = a.as_str()),
-            );
+            return bad(Field::AllowedIps(i), &tr!("wg-check-allowed", network = a.as_str()));
         }
     }
     None
@@ -488,31 +446,19 @@ pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
     let mut connection: HashMap<String, Variant<'static>> = HashMap::from([
         ("id".to_string(), Variant::from(cfg.name.trim().to_string())),
         ("type".to_string(), Variant::from("wireguard")),
-        (
-            "interface-name".to_string(),
-            Variant::from(cfg.iface.clone()),
-        ),
+        ("interface-name".to_string(), Variant::from(cfg.iface.clone())),
         ("autoconnect".to_string(), Variant::from(false)),
     ]);
     if let Some(owner) = owner {
-        connection.insert(
-            "permissions".to_string(),
-            Variant::from(vec![format!("user:{owner}")]),
-        );
+        connection.insert("permissions".to_string(), Variant::from(vec![format!("user:{owner}")]));
     }
     let peers: Vec<HashMap<String, Variant<'static>>> = cfg
         .peers
         .iter()
         .map(|p| {
             let mut m = HashMap::from([
-                (
-                    "public-key".to_string(),
-                    Variant::from(p.public_key.trim().to_string()),
-                ),
-                (
-                    "allowed-ips".to_string(),
-                    Variant::from(p.allowed_ips.clone()),
-                ),
+                ("public-key".to_string(), Variant::from(p.public_key.trim().to_string())),
+                ("allowed-ips".to_string(), Variant::from(p.allowed_ips.clone())),
             ]);
             if !p.endpoint.is_empty() {
                 m.insert("endpoint".into(), Variant::from(p.endpoint.clone()));
@@ -522,10 +468,7 @@ pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
             }
             match p.psk_secret() {
                 Secret::None => {
-                    m.insert(
-                        "preshared-key-flags".into(),
-                        Variant::from(SECRET_NOT_REQUIRED),
-                    );
+                    m.insert("preshared-key-flags".into(), Variant::from(SECRET_NOT_REQUIRED));
                 }
                 Secret::Kept => {
                     m.insert("preshared-key-flags".into(), Variant::from(0u32));
@@ -542,10 +485,7 @@ pub fn settings(cfg: &Config, owner: Option<&str>) -> Settings {
         })
         .collect();
     let mut wireguard: HashMap<String, Variant<'static>> = HashMap::from([
-        (
-            "private-key-flags".to_string(),
-            Variant::from(cfg.key_flags),
-        ),
+        ("private-key-flags".to_string(), Variant::from(cfg.key_flags)),
         ("peers".to_string(), Variant::from(peers)),
     ]);
     if let Secret::New(k, _) = cfg.private_secret() {
@@ -641,10 +581,7 @@ fn server_ip(entry: &str) -> Option<IpAddr> {
 /// The search domains go on ipv4.
 fn ip_groups(
     cfg: &Config,
-) -> (
-    HashMap<String, Variant<'static>>,
-    HashMap<String, Variant<'static>>,
-) {
+) -> (HashMap<String, Variant<'static>>, HashMap<String, Variant<'static>>) {
     let (mut v4, mut v6) = (Vec::new(), Vec::new());
     for a in &cfg.addresses {
         if let Some((ip, prefix)) = parse_cidr(a) {
@@ -708,35 +645,10 @@ fn ip_groups(
 /// The keys [`settings`] owns: an edit replaces these, and everything else in the profile stays.
 /// NetworkManager would read `addresses`, the old form of `address-data`, in its place.
 const OWNED: &[(&str, &[&str])] = &[
-    (
-        "connection",
-        &["id", "interface-name", "autoconnect", "permissions"],
-    ),
-    (
-        "wireguard",
-        &[
-            "private-key",
-            "private-key-flags",
-            "peers",
-            "listen-port",
-            "mtu",
-        ],
-    ),
-    (
-        "ipv4",
-        &[
-            "method",
-            "addresses",
-            "address-data",
-            "dns",
-            "dns-data",
-            "dns-search",
-        ],
-    ),
-    (
-        "ipv6",
-        &["method", "addresses", "address-data", "dns", "dns-data"],
-    ),
+    ("connection", &["id", "interface-name", "autoconnect", "permissions"]),
+    ("wireguard", &["private-key", "private-key-flags", "peers", "listen-port", "mtu"]),
+    ("ipv4", &["method", "addresses", "address-data", "dns", "dns-data", "dns-search"]),
+    ("ipv6", &["method", "addresses", "address-data", "dns", "dns-data"]),
 ];
 
 /// `connection.autoconnect` and `permissions` stay: the editor shows neither. The name servers keep
@@ -773,10 +685,7 @@ pub fn merge(current: HashMap<String, Props>, mut new: Settings) -> Settings {
 }
 
 fn text(props: &Props, key: &str) -> String {
-    props
-        .get(key)
-        .and_then(|v| String::try_from(v.clone()).ok())
-        .unwrap_or_default()
+    props.get(key).and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default()
 }
 
 fn uint(props: &Props, key: &str) -> Option<u32> {
@@ -784,17 +693,11 @@ fn uint(props: &Props, key: &str) -> Option<u32> {
 }
 
 fn dicts(props: &Props, key: &str) -> Vec<Props> {
-    props
-        .get(key)
-        .and_then(|v| Vec::<Props>::try_from(v.clone()).ok())
-        .unwrap_or_default()
+    props.get(key).and_then(|v| Vec::<Props>::try_from(v.clone()).ok()).unwrap_or_default()
 }
 
 fn strings(props: &Props, key: &str) -> Vec<String> {
-    props
-        .get(key)
-        .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
-        .unwrap_or_default()
+    props.get(key).and_then(|v| Vec::<String>::try_from(v.clone()).ok()).unwrap_or_default()
 }
 
 /// `secrets` is the `wireguard` group's `GetSecrets`. Without it the key fields come back empty,
@@ -822,12 +725,8 @@ pub fn from_settings(
         .map(|p| {
             let public_key = text(p, "public-key");
             let flags = uint(p, "preshared-key-flags").unwrap_or(SECRET_NOT_REQUIRED);
-            let preshared_key = Psk::new(
-                secret_peers
-                    .get(&public_key)
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-            );
+            let preshared_key =
+                Psk::new(secret_peers.get(&public_key).map(String::as_str).unwrap_or_default());
             let psk_flags = agent_flags(flags);
             Peer {
                 stored_psk: secrets.is_none() && flags & (AGENT_FLAGS | SECRET_NOT_REQUIRED) == 0,
@@ -849,11 +748,7 @@ pub fn from_settings(
     for fam in ["ipv4", "ipv6"] {
         let g = group(fam);
         for a in dicts(g, "address-data") {
-            addresses.push(format!(
-                "{}/{}",
-                text(&a, "address"),
-                uint(&a, "prefix").unwrap_or(0)
-            ));
+            addresses.push(format!("{}/{}", text(&a, "address"), uint(&a, "prefix").unwrap_or(0)));
         }
         dns.extend(name_servers(g));
     }
@@ -862,11 +757,7 @@ pub fn from_settings(
     Config {
         name: text(conn, "id"),
         iface: text(conn, "interface-name"),
-        agent_key: if key_flags != 0 {
-            private_key.clone()
-        } else {
-            Psk::default()
-        },
+        agent_key: if key_flags != 0 { private_key.clone() } else { Psk::default() },
         private_key,
         addresses,
         dns,
@@ -957,19 +848,13 @@ AllowedIPs = 0.0.0.0/0
         assert_eq!(c.name, "home tunnel");
         assert_eq!(c.iface, "hometunnel");
         assert_eq!(&*c.private_key, KEY_A);
-        assert_eq!(
-            c.addresses,
-            ["10.192.122.3/24", "fd00::3/64", "10.10.0.1/16"]
-        );
+        assert_eq!(c.addresses, ["10.192.122.3/24", "fd00::3/64", "10.10.0.1/16"]);
         assert_eq!(c.dns, ["10.192.122.1", "home.lan"]);
         assert_eq!(c.listen_port, Some(51820));
         assert_eq!(c.peers.len(), 2);
         assert_eq!(c.peers[0].public_key, KEY_B);
         assert_eq!(c.peers[0].endpoint, "192.95.5.67:1234");
-        assert_eq!(
-            c.peers[0].allowed_ips,
-            ["10.192.122.3/32", "10.192.124.1/24"]
-        );
+        assert_eq!(c.peers[0].allowed_ips, ["10.192.122.3/32", "10.192.124.1/24"]);
         assert_eq!(c.peers[0].keepalive, Some(25));
         assert_eq!(&*c.peers[1].preshared_key, KEY_A);
         assert_eq!(c.peers[1].endpoint, "");
@@ -996,28 +881,16 @@ AllowedIPs = 0.0.0.0/0
         let table = Some(Variant::from(1234u32));
         assert_eq!(
             read("Table = 1234\nFwMark = 0xca6c"),
-            (
-                None,
-                Some(Variant::from(0xca6cu32)),
-                [table.clone(), table],
-                off()
-            )
+            (None, Some(Variant::from(0xca6cu32)), [table.clone(), table], off())
         );
         assert_eq!(
             read("Table = OFF\nFwMark = 51820"),
-            (
-                Some(Variant::from(false)),
-                Some(Variant::from(51820u32)),
-                [None, None],
-                off()
-            )
+            (Some(Variant::from(false)), Some(Variant::from(51820u32)), [None, None], off())
         );
         let imported = parse_conf("[Interface]\nTable = 1234\n", "away").unwrap().0;
         let saved: HashMap<String, Props> = (settings(&imported, None).into_iter())
             .map(|(group, keys)| {
-                let keys = keys
-                    .into_iter()
-                    .map(|(k, v)| (k, v.try_to_owned().unwrap()));
+                let keys = keys.into_iter().map(|(k, v)| (k, v.try_to_owned().unwrap()));
                 (group, keys.collect())
             })
             .collect();
@@ -1044,10 +917,7 @@ AllowedIPs = 0.0.0.0/0
             parse_conf("[Interface]\nFoo = 1\n", "x"),
             Err("Line 2: foo is not an interface setting.".into())
         );
-        assert_eq!(
-            parse_conf("[Peer]\nPublicKey = a\n", "x"),
-            Err(tr!("wg-parse-no-interface"))
-        );
+        assert_eq!(parse_conf("[Peer]\nPublicKey = a\n", "x"), Err(tr!("wg-parse-no-interface")));
         assert_eq!(
             parse_conf("client\ndev tun\n", "x"),
             Err("Line 1: expected Key = Variant.".into()),
@@ -1081,34 +951,16 @@ AllowedIPs = 0.0.0.0/0
         };
         assert_eq!(field(|c| c.name.clear()), Some(Field::Name));
         assert_eq!(field(|c| c.iface = "a/b".into()), Some(Field::Iface));
-        assert_eq!(
-            field(|c| c.iface = "sixteen-chars-xx".into()),
-            Some(Field::Iface)
-        );
-        assert_eq!(
-            field(|c| c.private_key = Psk::new("")),
-            Some(Field::PrivateKey)
-        );
-        assert_eq!(
-            field(|c| c.addresses = vec!["10.0.0.300/24".into()]),
-            Some(Field::Addresses)
-        );
-        assert_eq!(
-            field(|c| c.addresses = vec!["10.0.0.1/33".into()]),
-            Some(Field::Addresses)
-        );
-        assert_eq!(
-            field(|c| c.peers[0].public_key = "nope".into()),
-            Some(Field::PublicKey(0))
-        );
+        assert_eq!(field(|c| c.iface = "sixteen-chars-xx".into()), Some(Field::Iface));
+        assert_eq!(field(|c| c.private_key = Psk::new("")), Some(Field::PrivateKey));
+        assert_eq!(field(|c| c.addresses = vec!["10.0.0.300/24".into()]), Some(Field::Addresses));
+        assert_eq!(field(|c| c.addresses = vec!["10.0.0.1/33".into()]), Some(Field::Addresses));
+        assert_eq!(field(|c| c.peers[0].public_key = "nope".into()), Some(Field::PublicKey(0)));
         assert_eq!(
             field(|c| c.peers[0].endpoint = "vpn.example.org".into()),
             Some(Field::Endpoint(0))
         );
-        assert_eq!(
-            field(|c| c.peers[0].endpoint = "[fd00::1]:51820".into()),
-            None
-        );
+        assert_eq!(field(|c| c.peers[0].endpoint = "[fd00::1]:51820".into()), None);
         assert_eq!(
             field(|c| c.peers[0].allowed_ips = vec!["everything".into()]),
             Some(Field::AllowedIps(0))
@@ -1125,10 +977,7 @@ AllowedIPs = 0.0.0.0/0
         let s = settings(&c, Some("alice"));
         assert_eq!(s["connection"]["type"], Variant::from("wireguard"));
         assert_eq!(s["connection"]["interface-name"], Variant::from("wg0"));
-        assert_eq!(
-            s["connection"]["permissions"],
-            Variant::from(vec!["user:alice".to_string()])
-        );
+        assert_eq!(s["connection"]["permissions"], Variant::from(vec!["user:alice".to_string()]));
         assert_eq!(s["wireguard"]["private-key"], Variant::from(KEY_A));
         assert_eq!(s["wireguard"]["listen-port"], Variant::from(51820u32));
         assert_eq!(s["ipv4"]["method"], Variant::from("manual"));
@@ -1138,17 +987,11 @@ AllowedIPs = 0.0.0.0/0
             Variant::from(vec![u32::from_ne_bytes([1, 1, 1, 1])]),
             "1.1.1.1 in network byte order"
         );
-        assert_eq!(
-            s["ipv4"]["dns-search"],
-            Variant::from(vec!["corp".to_string()])
-        );
+        assert_eq!(s["ipv4"]["dns-search"], Variant::from(vec!["corp".to_string()]));
         let owned = |s: &Settings| -> HashMap<String, Props> {
             s.iter()
                 .map(|(g, m)| {
-                    let m = m
-                        .iter()
-                        .map(|(k, v)| (k.clone(), v.try_to_owned().unwrap()))
-                        .collect();
+                    let m = m.iter().map(|(k, v)| (k.clone(), v.try_to_owned().unwrap())).collect();
                     (g.clone(), m)
                 })
                 .collect()
@@ -1187,10 +1030,7 @@ AllowedIPs = 0.0.0.0/0
             c.addresses = addresses.iter().map(|a| a.to_string()).collect();
             c.peers[0].allowed_ips.clear();
             let allowed_ips = allowed.iter().map(|a| a.to_string()).collect();
-            c.peers.push(Peer {
-                allowed_ips,
-                ..Peer::default()
-            });
+            c.peers.push(Peer { allowed_ips, ..Peer::default() });
             let s = settings(&c, None);
             assert_eq!(
                 [&s["ipv4"]["method"], &s["ipv6"]["method"]],
@@ -1282,31 +1122,19 @@ AllowedIPs = 0.0.0.0/0
             "wireguard".to_string(),
             HashMap::from([
                 ("private-key-flags".to_string(), v(Variant::from(1u32))),
-                (
-                    "peers".to_string(),
-                    peer(("preshared-key-flags", Variant::from(1u32))),
-                ),
+                ("peers".to_string(), peer(("preshared-key-flags", Variant::from(1u32)))),
             ]),
         )]);
         let secrets = HashMap::from([(
             "wireguard".to_string(),
             HashMap::from([
                 ("private-key".to_string(), v(Variant::from(KEY_A))),
-                (
-                    "peers".to_string(),
-                    peer(("preshared-key", Variant::from(KEY_A))),
-                ),
+                ("peers".to_string(), peer(("preshared-key", Variant::from(KEY_A)))),
             ]),
         )]);
         let c = from_settings(&profile, Some(&secrets));
-        assert_eq!(
-            (&*c.private_key, &*c.peers[0].preshared_key),
-            (KEY_A, KEY_A)
-        );
-        assert!(
-            agent_keys(&c).is_empty(),
-            "the agent's own keys are not typed"
-        );
+        assert_eq!((&*c.private_key, &*c.peers[0].preshared_key), (KEY_A, KEY_A));
+        assert!(agent_keys(&c).is_empty(), "the agent's own keys are not typed");
         assert!(typed_keys(&c).is_empty());
         let s = settings(&c, None);
         assert!(!s["wireguard"].contains_key("private-key"));
@@ -1324,18 +1152,10 @@ AllowedIPs = 0.0.0.0/0
         );
         let mut key = c.clone();
         key.private_key = Psk::new(KEY_B);
-        assert_eq!(
-            agent_keys(&key),
-            ["private-key"],
-            "a changed private key is typed"
-        );
+        assert_eq!(agent_keys(&key), ["private-key"], "a changed private key is typed");
         assert_eq!(typed_keys(&key).len(), 1);
 
-        let c = Config {
-            name: "Office".into(),
-            iface: "wg0".into(),
-            ..c
-        };
+        let c = Config { name: "Office".into(), iface: "wg0".into(), ..c };
         let mut gone = c.clone();
         gone.private_key = Psk::new("");
         assert_eq!(
@@ -1356,10 +1176,7 @@ AllowedIPs = 0.0.0.0/0
         let peers =
             Vec::<HashMap<String, Variant>>::try_from(s["wireguard"]["peers"].clone()).unwrap();
         assert!(!peers[0].contains_key("preshared-key"));
-        assert_eq!(
-            peers[0]["preshared-key-flags"],
-            Variant::from(crate::rules::NOT_REQUIRED)
-        );
+        assert_eq!(peers[0]["preshared-key-flags"], Variant::from(crate::rules::NOT_REQUIRED));
         assert_eq!(s["wireguard"]["private-key"], Variant::from(KEY_A));
         assert_eq!(s["wireguard"]["private-key-flags"], Variant::from(1u32));
         assert_eq!(agent_keys(c), ["private-key"]);
@@ -1385,10 +1202,8 @@ AllowedIPs = 0.0.0.0/0
             ("private-key-flags", Variant::from(1u32)),
             ("preshared-key-flags", Variant::from(0u32)),
         );
-        let secrets = group(
-            ("private-key", Variant::from(KEY_A)),
-            ("preshared-key", Variant::from(KEY_A)),
-        );
+        let secrets =
+            group(("private-key", Variant::from(KEY_A)), ("preshared-key", Variant::from(KEY_A)));
         let mut c = from_settings(&profile, Some(&secrets));
         c.peers[0].preshared_key = Psk::new("");
         assert_drops_psk(&c);
@@ -1451,11 +1266,7 @@ AllowedIPs = 0.0.0.0/0
         let profile = |key_flags: Option<u32>| {
             let mut wg = HashMap::from([(
                 "peers".to_string(),
-                v(Variant::from(vec![
-                    peer(Some(0)),
-                    peer(None),
-                    peer(Some(2)),
-                ])),
+                v(Variant::from(vec![peer(Some(0)), peer(None), peer(Some(2))])),
             )]);
             if let Some(f) = key_flags {
                 wg.insert("private-key-flags".into(), v(Variant::from(f)));
@@ -1504,22 +1315,13 @@ AllowedIPs = 0.0.0.0/0
             ])
         };
         let current = HashMap::from([
-            (
-                "ipv4".to_string(),
-                group("10.0.0.2", named.clone(), "10.0.0.1"),
-            ),
-            (
-                "ipv6".to_string(),
-                group("fd00::2", named6.clone(), "fd00::1"),
-            ),
+            ("ipv4".to_string(), group("10.0.0.2", named.clone(), "10.0.0.1")),
+            ("ipv6".to_string(), group("fd00::2", named6.clone(), "fd00::1")),
         ]);
         let mut c = from_settings(&current, None);
         assert_eq!(c.dns.len(), 4);
         let m = merge(current.clone(), settings(&c, None));
-        assert_eq!(
-            (&m["ipv4"]["dns-data"], &m["ipv6"]["dns-data"]),
-            (&named, &named6)
-        );
+        assert_eq!((&m["ipv4"]["dns-data"], &m["ipv6"]["dns-data"]), (&named, &named6));
         assert_eq!(m["ipv4"]["gateway"], Variant::from("10.0.0.1"));
         assert_eq!(m["ipv4"]["dns-search"], servers(&[]));
 
@@ -1532,10 +1334,7 @@ AllowedIPs = 0.0.0.0/0
         assert!(["ipv4", "ipv6"].iter().all(|g| !m[*g].contains_key("dns")));
         assert!(!m["ipv6"].contains_key("gateway"), "no address, no gateway");
 
-        c.peers = vec![Peer {
-            allowed_ips: vec!["::/0".into()],
-            ..Peer::default()
-        }];
+        c.peers = vec![Peer { allowed_ips: vec!["::/0".into()], ..Peer::default() }];
         let m = merge(current, settings(&c, None));
         assert_eq!(m["ipv6"]["method"], Variant::from("link-local"));
         assert!(!m["ipv6"].contains_key("gateway"), "nor beside a route");
@@ -1556,10 +1355,7 @@ AllowedIPs = 0.0.0.0/0
             (
                 "ipv4".to_string(),
                 HashMap::from([
-                    (
-                        "addresses".to_string(),
-                        v(Variant::from(vec![vec![1u32, 24, 0]])),
-                    ),
+                    ("addresses".to_string(), v(Variant::from(vec![vec![1u32, 24, 0]]))),
                     ("route-metric".to_string(), v(Variant::from(50i64))),
                 ]),
             ),

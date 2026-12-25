@@ -53,10 +53,7 @@ fn with(s: &Settings) -> PropSheet {
 fn every_bind_names_a_control_on_exactly_one_page() {
     let mut sheets = ["classic", "blue", "glass"].map(under).to_vec();
     sheets.extend(capture_sheets());
-    sheets.push(with(&Settings {
-        taskbar_position: "right".into(),
-        ..Settings::default()
-    }));
+    sheets.push(with(&Settings { taskbar_position: "right".into(), ..Settings::default() }));
     for b in binds() {
         let mut shown = false;
         for s in &sheets {
@@ -76,15 +73,10 @@ fn every_bind_names_a_control_on_exactly_one_page() {
 fn every_page_fits_its_text_under_every_interface() {
     let pages = |i: reprisekit::interface::Interface| {
         let sheet = under(i.as_str());
-        let mut forms: Vec<(String, Form)> = Page::all()
-            .map(|p| (p.label().to_string(), sheet.pages[p.index()].clone()))
-            .collect();
+        let mut forms: Vec<(String, Form)> =
+            Page::all().map(|p| (p.label().to_string(), sheet.pages[p.index()].clone())).collect();
         let mut managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
-        let logins = super::Logins {
-            enabled: true,
-            port: 63389,
-            running: true,
-        };
+        let logins = super::Logins { enabled: true, port: 63389, running: true };
         super::show_logins(&mut managed, Some(logins), Some("192.168.100.200"));
         forms.push(("Remote Desktop, managed".into(), managed));
         let side = with(&Settings {
@@ -145,10 +137,7 @@ fn display_notes() -> Vec<(String, Form)> {
     d.pick_scale(4);
     vec![
         ("Display, sensor note".into(), sensor),
-        (
-            "Display, scale warning".into(),
-            displaypage::page(&d, Area::MIN),
-        ),
+        ("Display, scale warning".into(), displaypage::page(&d, Area::MIN)),
     ]
 }
 
@@ -170,11 +159,7 @@ fn every_dialog_fits_its_text_under_every_interface() {
         let entry = format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n");
         reprisefs::apps::parse_desktop(&entry, &"a.desktop".parse().unwrap()).unwrap()
     };
-    let long = Shortcut::new(
-        "Super+Shift+Alt+Page_Down",
-        "spawn",
-        "flatpak run org.example.App",
-    );
+    let long = Shortcut::new("Super+Shift+Alt+Page_Down", "spawn", "flatpak run org.example.App");
     let over = reprisekit::interfaces::form_overflows(|_, _, _| {
         let mut forms = vec![
             (
@@ -185,31 +170,15 @@ fn every_dialog_fits_its_text_under_every_interface() {
                 )
                 .form,
             ),
-            (
-                "Add Layout".into(),
-                crate::layoutdlg::LayoutDialog::new(&reg).form,
-            ),
-            (
-                "Keep display".into(),
-                crate::monitordlg::MonitorDialog::new(15, None).form,
-            ),
-            (
-                "Rename".into(),
-                crate::renamedlg::NameBox::new("Documents").form,
-            ),
-            (
-                "Shortcut".into(),
-                crate::shortcutdlg::ShortcutDialog::new(Some(&long), vec![]).form,
-            ),
+            ("Add Layout".into(), crate::layoutdlg::LayoutDialog::new(&reg).form),
+            ("Keep display".into(), crate::monitordlg::MonitorDialog::new(15, None).form),
+            ("Rename".into(), crate::renamedlg::NameBox::new("Documents").form),
+            ("Shortcut".into(), crate::shortcutdlg::ShortcutDialog::new(Some(&long), vec![]).form),
             (
                 "Shortcut taken".into(),
                 crate::shortcutdlg::ShortcutDialog::new(
                     Some(&Shortcut::new("Super+Ctrl+Shift+Left", "close", "")),
-                    vec![Shortcut::new(
-                        "Super+Ctrl+Shift+Left",
-                        "desktop-carry-prev",
-                        "",
-                    )],
+                    vec![Shortcut::new("Super+Ctrl+Shift+Left", "desktop-carry-prev", "")],
                 )
                 .form,
             ),
@@ -297,21 +266,12 @@ fn row_crops(form: &form::Form, row: Rect, scale: i32) -> [Canvas; 3] {
     reprisekit::pins::fonts();
     let row = row.scaled(scale);
     [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| {
-        let theme = Theme {
-            access_keys: true,
-            ..reprisekit::interfaces::theme_for(i).scaled(scale)
-        };
+        let theme =
+            Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i).scaled(scale) };
         let text = TextRenderer::load(&theme.fonts);
         let mut c = Canvas::new(row.right() as u32, row.bottom() as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        form::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            form,
-            false,
-            theme.fonts.size_px,
-        );
+        form::draw(&mut c, &text, &theme.paint(), form, false, theme.fonts.size_px);
         c.copy_rect(row)
     })
 }
@@ -330,14 +290,8 @@ fn sheet_group_pins_hold_the_whole_group() {
         for (look, c) in ["Classic", "Blue", "Glass"].iter().zip(&crops) {
             let drawn = |x: i32| (1..row.height).any(|y| c.get(x, y) != c.get(x, 0));
             let w = row.width;
-            assert!(
-                (0..3).any(drawn),
-                "{id} under {look} draws at its left edge"
-            );
-            assert!(
-                (w - 3..w).any(drawn),
-                "{id} under {look} draws at its right edge"
-            );
+            assert!((0..3).any(drawn), "{id} under {look} draws at its left edge");
+            assert!((w - 3..w).any(drawn), "{id} under {look} draws at its right edge");
         }
     }
 }
@@ -383,10 +337,7 @@ fn capture_sheets() -> [PropSheet; 4] {
             recording_audio_codec: "flac".into(),
             ..Settings::default()
         }),
-        with(&Settings {
-            screenshot_format: "jxl".into(),
-            ..Settings::default()
-        }),
+        with(&Settings { screenshot_format: "jxl".into(), ..Settings::default() }),
         capture_probed(&capture_other(), &ProbeState::Failed),
         capture_probed(&stand_in, &ProbeState::Done(software)),
     ]
@@ -439,23 +390,12 @@ fn the_side_lists_move_with_their_pages() {
     assert_eq!((list.x, list.y, list.width), (178, 44, 358));
     assert!(list.x >= page.x && list.right() <= page.right() && list.bottom() <= page.bottom());
     let remove = s.pages[Page::Startup.index()].item(REMOVE).unwrap().rect;
-    assert_eq!(
-        remove.right(),
-        list.right(),
-        "Remove is flush with the list"
-    );
+    assert_eq!(remove.right(), list.right(), "Remove is flush with the list");
     let shortcuts = s.on_page(shortcuts(Area::MIN));
-    let delete = s.pages[Page::Shortcuts.index()]
-        .item(SC_REMOVE)
-        .unwrap()
-        .rect;
+    let delete = s.pages[Page::Shortcuts.index()].item(SC_REMOVE).unwrap().rect;
     assert_eq!(delete.right(), shortcuts.right());
     let forget = rect(&s, Page::Privacy, FORGET);
-    assert_eq!(
-        forget.right(),
-        Area::MIN.gright(),
-        "Forget keeps to the group's edge"
-    );
+    assert_eq!(forget.right(), Area::MIN.gright(), "Forget keeps to the group's edge");
 }
 
 #[test]
@@ -463,18 +403,12 @@ fn a_window_shorter_than_the_sheet_takes_the_foot_first() {
     let s = built();
     let (w, h) = s.size;
     let foot = |cut: i32| Area::shown(&s, (w, h - cut)).foot;
-    assert_eq!(
-        [foot(0), foot(10), foot(FOOT), foot(60)],
-        [FOOT, FOOT - 10, 0, 0]
-    );
+    assert_eq!([foot(0), foot(10), foot(FOOT), foot(60)], [FOOT, FOOT - 10, 0, 0]);
     assert_eq!(Area::of(&s).foot, FOOT);
 }
 
 fn icon_themes() -> Vec<registry::ThemeRow> {
-    let row = |id: &str, name: &str| registry::ThemeRow {
-        id: id.into(),
-        name: name.into(),
-    };
+    let row = |id: &str, name: &str| registry::ThemeRow { id: id.into(), name: name.into() };
     vec![row("Adwaita", "Adwaita"), row("hicolor", "Hicolor")]
 }
 
@@ -525,24 +459,9 @@ fn lines_under_a_choice_start_at_its_label_in_every_look() {
         let theme = reprisekit::interfaces::theme_for(i);
         let cm = theme.look.controls_at_100();
         for (form, choice, under, past) in [
-            (
-                text_and_keys(Area::MIN),
-                "key_shortcuts",
-                "shortcuts_note",
-                0,
-            ),
-            (
-                virtual_desktops(Area::MIN),
-                "use_desktops",
-                "desktops_label",
-                0,
-            ),
-            (
-                night_light(Area::MIN),
-                "nl_fixed",
-                "nl_from_label",
-                cm.check_label - cm.radio_label,
-            ),
+            (text_and_keys(Area::MIN), "key_shortcuts", "shortcuts_note", 0),
+            (virtual_desktops(Area::MIN), "use_desktops", "desktops_label", 0),
+            (night_light(Area::MIN), "nl_fixed", "nl_from_label", cm.check_label - cm.radio_label),
         ] {
             let mut c = Canvas::new(420, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
@@ -553,10 +472,7 @@ fn lines_under_a_choice_start_at_its_label_in_every_look() {
                 Rect::new(r.x - 4, r.y, 60, 13)
             };
             let box_x = form.item(choice).unwrap().rect.x;
-            let label = Rect {
-                x: box_x + 14,
-                ..at(choice)
-            };
+            let label = Rect { x: box_x + 14, ..at(choice) };
             assert_eq!(
                 first_ink(&c, at(under)),
                 first_ink(&c, label).map(|x| x + past),
@@ -595,10 +511,7 @@ fn a_long_note_wraps_to_the_width_of_its_page() {
         (Page::Search, super::desktop::CONTENTS_NOTE),
         (Page::WindowRules, "window_rules_note"),
     ];
-    let wide = Area {
-        w: Area::W_MAX,
-        ..Area::MIN
-    };
+    let wide = Area { w: Area::W_MAX, ..Area::MIN };
     for a in [Area::MIN, wide] {
         for (p, id) in notes {
             let mut form = registry::build(p, &src, a);
@@ -619,13 +532,7 @@ fn a_long_note_wraps_to_the_width_of_its_page() {
                     first_ink(&c, row).is_some()
                 })
                 .count() as i32;
-            assert_eq!(
-                inked,
-                needs,
-                "{id} on {} at {} px draws in {needs} rows",
-                p.label(),
-                a.w
-            );
+            assert_eq!(inked, needs, "{id} on {} at {} px draws in {needs} rows", p.label(), a.w);
         }
     }
 }
@@ -662,10 +569,7 @@ fn key_note_page(p: Page, a: Area, binds: &[Shortcut]) -> Form {
     };
     let mut form = match p {
         Page::ScreenCapture => {
-            let s = Settings {
-                shortcuts: binds.to_vec(),
-                ..Settings::default()
-            };
+            let s = Settings { shortcuts: binds.to_vec(), ..Settings::default() };
             return crate::capturepage::page(&s, a);
         }
         _ => registry::build(p, &src, a),
@@ -687,10 +591,7 @@ fn a_key_note_on_a_wide_page_gives_back_the_rows_it_does_not_draw() {
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
     let px = theme.fonts.size_px;
-    let wide = Area {
-        w: Area::W_MAX,
-        ..Area::MIN
-    };
+    let wide = Area { w: Area::W_MAX, ..Area::MIN };
     let notes = [
         (Page::Search, SEARCH_NOTE, Some("launcher_search_group")),
         (Page::ScreenCapture, crate::capturepage::RECORD_NOTE, None),
@@ -698,10 +599,7 @@ fn a_key_note_on_a_wide_page_gives_back_the_rows_it_does_not_draw() {
     ];
     for (p, id, group) in notes {
         let mut form = key_note_page(p, wide, &Settings::default().shortcuts);
-        form.view = Some(form::View {
-            rect: Rect::new(0, 0, Area::W_MAX + 40, 560),
-            keep: &[],
-        });
+        form.view = Some(form::View { rect: Rect::new(0, 0, Area::W_MAX + 40, 560), keep: &[] });
         let mut c = Canvas::new(Area::W_MAX as u32 + 40, 560);
         form::draw(&mut c, &text, &theme.paint(), &form, false, px);
         let note = form.item(id).unwrap();
@@ -723,11 +621,7 @@ fn a_key_note_on_a_wide_page_gives_back_the_rows_it_does_not_draw() {
                 "{g} ends {gave} px sooner"
             );
         }
-        for it in form
-            .items
-            .iter()
-            .filter(|it| it.rect.y >= note.rect.bottom())
-        {
+        for it in form.items.iter().filter(|it| it.rect.y >= note.rect.bottom()) {
             assert_eq!(
                 form.rect(it.id).map(|r| r.y),
                 Some(it.rect.y - gave),
@@ -743,10 +637,7 @@ fn a_key_note_keeps_its_long_sentence_where_it_fits_its_page() {
     use reprisekit::interface::Interface;
     reprisekit::pins::fonts();
     let page = key_note_page;
-    let wide = Area {
-        w: Area::W_MAX,
-        ..Area::MIN
-    };
+    let wide = Area { w: Area::W_MAX, ..Area::MIN };
     let defaults = Settings::default().shortcuts;
     let long_keys: Vec<Shortcut> = ["launcher", "record-screen", "zoom-in", "zoom-out"]
         .into_iter()
@@ -844,13 +735,7 @@ fn tab_order(s: &mut PropSheet, page: Page) -> Vec<&'static str> {
         moved = form.tab_no_wrap(false);
     }
     order.retain(|id| {
-        ![
-            propsheet::OK,
-            propsheet::CANCEL,
-            propsheet::APPLY,
-            propsheet::RESTORE,
-        ]
-        .contains(id)
+        ![propsheet::OK, propsheet::CANCEL, propsheet::APPLY, propsheet::RESTORE].contains(id)
     });
     order
 }
@@ -880,16 +765,9 @@ fn every_page_tabs_in_reading_order_in_every_interface() {
     use reprisekit::interface::Interface;
     let mut pairs = 0;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
-        let mut s = with(&Settings {
-            interface: i.as_str().into(),
-            ..Settings::default()
-        });
+        let mut s = with(&Settings { interface: i.as_str().into(), ..Settings::default() });
         for pct in [100, 125] {
-            s.drawn_with(
-                &reprisekit::interfaces::theme_for(i)
-                    .with_text_size(pct)
-                    .paint(),
-            );
+            s.drawn_with(&reprisekit::interfaces::theme_for(i).with_text_size(pct).paint());
             for page in Page::all().filter(|p| *p != Page::Background) {
                 let order = tab_order(&mut s, page);
                 let form = &s.pages[page.index()];
@@ -922,10 +800,7 @@ fn inside_page(sheet: &PropSheet, page: Page) {
     let p = sheet.layout(&text, px).page;
     for item in &sheet.pages[page.index()].items {
         let r = item.placed(&reprisekit::controls::metrics::ControlMetrics::CLASSIC);
-        if matches!(
-            item.id,
-            propsheet::OK | propsheet::CANCEL | propsheet::APPLY
-        ) {
+        if matches!(item.id, propsheet::OK | propsheet::CANCEL | propsheet::APPLY) {
             continue;
         }
         assert!(
@@ -972,11 +847,7 @@ fn every_spin_shows_its_unit() {
             .map(|p| (p, &s.pages[p.index()]))
             .chain(capture.iter().map(|f| (Page::ScreenCapture, f)));
         for (p, f) in forms {
-            for u in f
-                .items
-                .iter()
-                .filter(|it| matches!(it.control, Control::UpDown(_)))
-            {
+            for u in f.items.iter().filter(|it| matches!(it.control, Control::UpDown(_))) {
                 if COUNTS.contains(&u.id) || super::network::PROXY_PORTS.contains(&u.id) {
                     continue;
                 }
@@ -994,11 +865,7 @@ fn every_spin_shows_its_unit() {
             }
         }
         assert!(seen > 0, "{}: the sweep finds the up-downs", i.as_str());
-        assert!(
-            missing.is_empty(),
-            "{}: no unit after {missing:?}",
-            i.as_str()
-        );
+        assert!(missing.is_empty(), "{}: no unit after {missing:?}", i.as_str());
     }
 }
 
@@ -1077,10 +944,7 @@ fn values_go_in_and_come_back_out() {
         ..Settings::default()
     };
     let sheet = with(&glass);
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     read_all(&sheet, &mut got);
     assert_eq!(got, glass);
 }
@@ -1089,18 +953,12 @@ fn values_go_in_and_come_back_out() {
 fn only_the_control_that_changed_is_read_back() {
     // The up-down shows this clamped, but the clamp must not reach `Settings`: the user never
     // touched the key.
-    let want = Settings {
-        lock_after: 99_999_999,
-        ..Settings::default()
-    };
+    let want = Settings { lock_after: 99_999_999, ..Settings::default() };
     let sheet = with(&want);
 
     let mut got = want.clone();
     read_one(&sheet, "taskbar_height", &mut got);
-    assert_eq!(
-        got.lock_after, 99_999_999,
-        "an untouched field keeps what the file said"
-    );
+    assert_eq!(got.lock_after, 99_999_999, "an untouched field keeps what the file said");
 
     // Naming the control stands for the user working it, so the clamped value is written.
     read_one(&sheet, "lock_after", &mut got);
@@ -1110,10 +968,7 @@ fn only_the_control_that_changed_is_read_back() {
 #[test]
 fn lock_after_is_in_minutes_and_rounds_a_part_of_one_up() {
     for (seconds, minutes) in [(0, 0), (45, 1), (600, 10), (601, 11)] {
-        let mut got = Settings {
-            lock_after: seconds,
-            ..Settings::default()
-        };
+        let mut got = Settings { lock_after: seconds, ..Settings::default() };
         let mut sheet = with(&got);
         let form = &mut sheet.pages[Page::ScreenSaverLock.index()];
         let Some(Control::UpDown(u)) = form.item_mut("lock_after").map(|i| &mut i.control) else {
@@ -1130,24 +985,12 @@ fn lock_after_is_in_minutes_and_rounds_a_part_of_one_up() {
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_the_pages() {
-    let theme = Theme {
-        access_keys: true,
-        ..Theme::default()
-    };
+    let theme = Theme { access_keys: true, ..Theme::default() };
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
-    let two = Settings {
-        kb_layout: "us,hu".into(),
-        ..Settings::default()
-    };
+    let two = Settings { kb_layout: "us,hu".into(), ..Settings::default() };
     let mut sheet = with(&two);
-    fill_layouts(
-        &mut sheet,
-        &two,
-        &reg(),
-        &system_layout(None, None),
-        Some(1),
-    );
+    fill_layouts(&mut sheet, &two, &reg(), &system_layout(None, None), Some(1));
     let ground = (theme.colors.window, theme.colors.window_text);
     let pic = crate::cursors::preview(
         reprisebus::testsession::ICONS,
@@ -1157,22 +1000,10 @@ fn render_the_pages() {
         1,
     );
     sheet.pages[Page::Cursor.index()].set_picture(CURSOR_PREVIEW, pic);
-    backgroundpage::show(
-        &mut sheet.pages[Page::Background.index()],
-        &two,
-        "",
-        None,
-        None,
-        false,
-    );
+    backgroundpage::show(&mut sheet.pages[Page::Background.index()], &two, "", None, None, false);
     let mut lv = new_list();
     let entries: Vec<Entry> = [
-        (
-            "reprise-sound",
-            "Sounds and Audio Devices",
-            "reprise-sound --tray",
-            false,
-        ),
+        ("reprise-sound", "Sounds and Audio Devices", "reprise-sound --tray", false),
         ("nm-applet", "Network", "nm-applet", false),
         ("mine", "My Script", "/home/user/bin/mine", true),
     ]
@@ -1205,16 +1036,8 @@ fn render_the_pages() {
         &mut places,
         &[
             ("Maps".into(), "Location".into(), true),
-            (
-                "org.example.Talk".into(),
-                "Capture keyboard and mouse".into(),
-                true,
-            ),
-            (
-                "org.example.Weather".into(),
-                "Run in background".into(),
-                false,
-            ),
+            ("org.example.Talk".into(), "Capture keyboard and mouse".into(), true),
+            ("org.example.Weather".into(), "Run in background".into(), false),
         ],
     );
     let keyboard = crate::model::load(
@@ -1239,10 +1062,7 @@ fn render_the_pages() {
     crate::displaypage::refresh(&mut sheet, &display, &two);
     show_clearing(
         &mut sheet.pages[Page::Advanced.index()],
-        Clearing::Done(Cleared {
-            files: 214,
-            bytes: 1_384_448,
-        }),
+        Clearing::Done(Cleared { files: 214, bytes: 1_384_448 }),
     );
     for p in Page::all() {
         sheet.tabs.open = p.index();
@@ -1251,44 +1071,17 @@ fn render_the_pages() {
         c.fill_rect(c.bounds(), theme.colors.button_face);
         propsheet::draw(&mut c, &text, &theme.paint(), &sheet, true, px);
         if p == Page::Startup {
-            draw_list(
-                &mut c,
-                &text,
-                &theme,
-                &lv,
-                sheet.on_page(list(Area::MIN)),
-                px,
-                1,
-            );
+            draw_list(&mut c, &text, &theme, &lv, sheet.on_page(list(Area::MIN)), px, 1);
         }
         if p == Page::Shortcuts {
-            draw_list(
-                &mut c,
-                &text,
-                &theme,
-                &sc,
-                sheet.on_page(shortcuts(Area::MIN)),
-                px,
-                1,
-            );
+            draw_list(&mut c, &text, &theme, &sc, sheet.on_page(shortcuts(Area::MIN)), px, 1);
         }
         if p == Page::Privacy {
-            draw_list(
-                &mut c,
-                &text,
-                &theme,
-                &places,
-                sheet.on_page(permissions(Area::MIN)),
-                px,
-                1,
-            );
+            draw_list(&mut c, &text, &theme, &places, sheet.on_page(permissions(Area::MIN)), px, 1);
         }
         reprisekit::raster::write_preview(&c, &format!("reprise-settings-{}.png", p.slug()));
     }
-    let mut glass = with(&Settings {
-        interface: "glass".into(),
-        ..two.clone()
-    });
+    let mut glass = with(&Settings { interface: "glass".into(), ..two.clone() });
     glass.tabs.open = Page::Appearance.index();
     let mut c = Canvas::new(glass.size.0 as u32, glass.size.1 as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
@@ -1340,9 +1133,7 @@ fn a_page_drawn_band_by_band_is_the_page_drawn_whole() {
 }
 
 fn names(keys: &[repriseconf::Key]) -> Vec<String> {
-    keys.iter()
-        .map(|k| format!("{}.{}", k.table, k.name))
-        .collect()
+    keys.iter().map(|k| format!("{}.{}", k.table, k.name)).collect()
 }
 
 /// The config keys page `p`'s controls write, as `table.name`.
@@ -1354,23 +1145,11 @@ fn keys_on(s: &PropSheet, p: Page) -> Vec<String> {
 /// unbound one (a button) is also checked off `from`.
 fn assert_moved(id: &str, from: Page, to: Page) {
     let mut s = under("glass");
-    assert!(
-        s.pages[to.index()].item(id).is_some(),
-        "{id} is on {}",
-        to.label()
-    );
+    assert!(s.pages[to.index()].item(id).is_some(), "{id} is on {}", to.label());
     if !binds().iter().any(|b| b.id() == id) {
-        assert!(
-            s.pages[from.index()].item(id).is_none(),
-            "{id} is off {}",
-            from.label()
-        );
+        assert!(s.pages[from.index()].item(id).is_none(), "{id} is off {}", from.label());
     }
-    assert!(
-        to.terms().iter().any(|(t, _)| *t == id),
-        "{id} is in {}'s terms",
-        to.label()
-    );
+    assert!(to.terms().iter().any(|(t, _)| *t == id), "{id} is in {}'s terms", to.label());
     s.tabs.open = to.index();
     s.focus_control(id);
     let form = &s.pages[to.index()];
@@ -1411,12 +1190,7 @@ fn restore_defaults_takes_a_pages_keys_from_its_controls() {
     let s = built();
     assert_eq!(
         keys_on(&s, Page::Sound),
-        [
-            "sounds.theme",
-            "sounds.bell",
-            "sounds.events",
-            "sounds.allow_boost"
-        ]
+        ["sounds.theme", "sounds.bell", "sounds.events", "sounds.allow_boost"]
     );
     assert_eq!(keys_on(&s, Page::Cursor), ["cursor.theme", "cursor.size"]);
     assert!(keys_on(&s, Page::Keyboard).contains(&"keyboard.layout".to_string()));
@@ -1430,11 +1204,7 @@ fn restore_defaults_takes_a_pages_keys_from_its_controls() {
     }
     assert_eq!(keys_on(&s, Page::Display), ["display.auto_rotate"]);
     for p in [Page::Tablet, Page::Backup] {
-        assert_eq!(
-            keys_on(&s, p),
-            Vec::<String>::new(),
-            "{p:?} writes no config key"
-        );
+        assert_eq!(keys_on(&s, p), Vec::<String>::new(), "{p:?} writes no config key");
     }
     let glass = under("glass");
     let glass_keys = keys_on(&glass, Page::Appearance);
@@ -1445,12 +1215,7 @@ fn restore_defaults_takes_a_pages_keys_from_its_controls() {
 #[test]
 fn a_page_rebuilt_with_other_controls_reports_its_own_keys() {
     let mine = keys_of(&remote_desktop(Area::MIN, None, false, None));
-    let managed = keys_of(&remote_desktop(
-        Area::MIN,
-        None,
-        false,
-        Some(&Prints::default()),
-    ));
+    let managed = keys_of(&remote_desktop(Area::MIN, None, false, Some(&Prints::default())));
     assert!(!managed.is_empty());
     assert_ne!(mine, managed, "a managed page has no Allow check box");
     assert_eq!(keys_of(&remote_desktop(Area::MIN, None, false, None)), mine);
@@ -1469,11 +1234,7 @@ fn the_remote_desktop_page_says_how_clients_sign_in() {
         Some("Clients sign in with TLS security and your login password.")
     );
     let managed = remote_desktop(Area::MIN, None, false, Some(&Prints::default()));
-    assert_eq!(
-        note(&managed),
-        None,
-        "the login manager's page names the Remote Desktop password"
-    );
+    assert_eq!(note(&managed), None, "the login manager's page names the Remote Desktop password");
 }
 
 /// Restore Defaults reaches only the keys on a page.

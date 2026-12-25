@@ -6,10 +6,7 @@ use crate::style::{Part, PartImage, State, Style};
 use crate::theme::Color;
 
 pub const PANEL: Panel = Panel {
-    corners: Corners::Cut {
-        rows: PANEL_CORNER,
-        bottom: true,
-    },
+    corners: Corners::Cut { rows: PANEL_CORNER, bottom: true },
     lines: (1.0, 1.0),
     sheen_rows: 0,
     ends: None,
@@ -100,28 +97,16 @@ mod tests {
     #[test]
     fn a_previews_small_tiles_keep_straight_sides_at_both_scales() {
         use crate::snaplayouts::{PICKER_SPECS, ZoneLayout};
-        let layouts: Vec<_> = (PICKER_SPECS.iter())
-            .map(|s| ZoneLayout::parse(s).unwrap())
-            .collect();
+        let layouts: Vec<_> =
+            (PICKER_SPECS.iter()).map(|s| ZoneLayout::parse(s).unwrap()).collect();
         for sc in [1, 2] {
             let l = PickerLayout::preview(&layouts).scaled(sc);
             let mut c = Canvas::new(l.width as u32, l.height as u32);
-            draw(
-                &mut c,
-                &style(),
-                Color::rgb(0x33, 0x99, 0xFF),
-                &l,
-                &[],
-                None,
-            );
+            draw(&mut c, &style(), Color::rgb(0x33, 0x99, 0xFF), &l, &[], None);
             for t in l.tiles.iter().flatten() {
                 let side = |y: i32| c.get(t.x, t.y + y);
                 let top = |x: i32| c.get(t.x + x, t.y);
-                assert_eq!(
-                    side(t.height / 4),
-                    side(t.height / 2),
-                    "x{sc} {t:?} left side"
-                );
+                assert_eq!(side(t.height / 4), side(t.height / 2), "x{sc} {t:?} left side");
                 assert_eq!(top(t.width / 4), top(t.width / 2), "x{sc} {t:?} top");
             }
         }
@@ -160,12 +145,7 @@ mod tests {
     fn ruby(mode: super::super::Mode) -> Settings {
         let ruby = super::super::tint::SWATCHES[7];
         assert_eq!(ruby.name, "ruby");
-        Settings {
-            color: ruby.color,
-            intensity: 100,
-            mode,
-            ..Settings::default()
-        }
+        Settings { color: ruby.color, intensity: 100, mode, ..Settings::default() }
     }
 
     /// As the host draws it: lit in the style's accent.
@@ -187,17 +167,10 @@ mod tests {
             ((p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF)
         };
         let sky = at(&Settings::default());
-        assert_eq!(
-            sky,
-            (0x1A, 0x6E, 0xE0),
-            "Sky lights it in the selection blue"
-        );
+        assert_eq!(sky, (0x1A, 0x6E, 0xE0), "Sky lights it in the selection blue");
         for m in Mode::ALL {
             let (r, g, b) = at(&ruby(m));
-            assert!(
-                r > g + 60 && r > b + 60,
-                "{m:?}: Ruby lights it red, got {r} {g} {b}"
-            );
+            assert!(r > g + 60 && r > b + 60, "{m:?}: Ruby lights it red, got {r} {g} {b}");
         }
     }
 
@@ -243,17 +216,10 @@ mod tests {
             let d = (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
             if d < 0.12 {
                 let (c, i, m) = (s.color, s.intensity, s.mode);
-                close.push(format!(
-                    "{c:?} {i} {m:?} {:?}: {d:.3} {pl:08x} {pf:08x}",
-                    s.material
-                ));
+                close.push(format!("{c:?} {i} {m:?} {:?}: {d:.3} {pl:08x} {pf:08x}", s.material));
             }
         }
-        assert!(
-            close.is_empty(),
-            "lit and free tiles too close:\n{}",
-            close.join("\n")
-        );
+        assert!(close.is_empty(), "lit and free tiles too close:\n{}", close.join("\n"));
     }
 
     #[test]
@@ -261,11 +227,7 @@ mod tests {
         use super::super::Mode;
         crate::pins::fonts();
         fn grey(v: u8, intensity: u8, mode: Mode) -> Settings {
-            Settings {
-                color: Color::rgb(v, v, v),
-                intensity,
-                ..ruby(mode)
-            }
+            Settings { color: Color::rgb(v, v, v), intensity, ..ruby(mode) }
         }
         let glasses = [
             ("ruby 100", ruby as fn(Mode) -> Settings),

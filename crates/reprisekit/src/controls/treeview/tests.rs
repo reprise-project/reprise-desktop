@@ -9,16 +9,9 @@ fn tree() -> TreeView {
     c.children = vec![Node::new("Programs", true), Node::new("Users", true)];
     c.expanded = true;
     let mut desktop = Node::new("Desktop", true);
-    desktop.children = vec![
-        Node::new("My Documents", true),
-        c,
-        Node::new("Recycle Bin", false),
-    ];
+    desktop.children = vec![Node::new("My Documents", true), c, Node::new("Recycle Bin", false)];
     desktop.expanded = true;
-    TreeView {
-        roots: vec![desktop],
-        ..Default::default()
-    }
+    TreeView { roots: vec![desktop], ..Default::default() }
 }
 
 #[test]
@@ -31,10 +24,7 @@ fn visible_rows_are_shared_until_the_shape_changes() {
     let c = tv.visible();
     assert!(!Rc::ptr_eq(&a, &c), "a collapse through the field rebuilds");
     assert!(c.len() < a.len());
-    tv.roots[0].children.push(Node {
-        label: "New".into(),
-        ..Node::default()
-    });
+    tv.roots[0].children.push(Node { label: "New".into(), ..Node::default() });
     assert!(tv.visible().len() == c.len() + 1, "a new sibling rebuilds");
 }
 
@@ -68,11 +58,7 @@ fn letters_typed_pick_the_visible_row_they_start() {
     assert_eq!(go(&mut tv, "u"), (Some(true), "Users".into()));
     assert_eq!(go(&mut tv, "my d"), (Some(false), "My Documents".into()));
     let stays = "My Documents".to_string();
-    assert_eq!(
-        go(&mut tv, "p"),
-        (None, stays.clone()),
-        "Programs is greyed"
-    );
+    assert_eq!(go(&mut tv, "p"), (None, stays.clone()), "Programs is greyed");
     assert_eq!(go(&mut tv, "mx"), (Some(false), stays), "a typo in a name");
 }
 
@@ -80,32 +66,16 @@ fn letters_typed_pick_the_visible_row_they_start() {
 fn visible_rows_follow_expansion_and_keys_walk_them() {
     let mut tv = tree();
     let rows = tv.visible();
-    let labels: Vec<&str> = rows
-        .iter()
-        .map(|r| tv.node(&r.path).unwrap().label.as_str())
-        .collect();
+    let labels: Vec<&str> = rows.iter().map(|r| tv.node(&r.path).unwrap().label.as_str()).collect();
     assert_eq!(
         labels,
-        [
-            "Desktop",
-            "My Documents",
-            "Local Disk",
-            "Programs",
-            "Users",
-            "Recycle Bin"
-        ]
+        ["Desktop", "My Documents", "Local Disk", "Programs", "Users", "Recycle Bin"]
     );
     assert_eq!(rows[2].depth, 1);
     assert!(rows[5].last && !rows[2].last);
     let text = TextRenderer::load(&FontConfig::default());
     let px = FontConfig::default().size_px;
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     tv.step(1, &lay);
     assert_eq!(tv.selected, Some(vec![0]));
     tv.step(2, &lay);
@@ -131,21 +101,10 @@ fn collapsing_a_grandparent_selects_it() {
     let lay = layout_without_text(&tv, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     tv.selected = Some(vec![0, 1, 1, 0]);
     let t = tv.toggle(2, &lay);
-    assert_eq!(
-        t,
-        Toggled {
-            fill: None,
-            picked: true
-        },
-        "the pick moved"
-    );
+    assert_eq!(t, Toggled { fill: None, picked: true }, "the pick moved");
     assert_eq!(tv.selected, Some(vec![0, 1]), "Local Disk, the closed row");
     tv.step(1, &lay);
-    assert_eq!(
-        tv.selected,
-        Some(vec![0, 2]),
-        "Recycle Bin, the row after it"
-    );
+    assert_eq!(tv.selected, Some(vec![0, 2]), "Recycle Bin, the row after it");
 }
 
 #[test]
@@ -153,13 +112,7 @@ fn plain_style_has_18_px_rows_and_no_expanders() {
     let mut tv = tree();
     tv.style = Style::Plain;
     let text = TextRenderer::load(&FontConfig::default());
-    let lay = layout(
-        &tv,
-        &text,
-        11,
-        Rect::new(0, 0, 200, 210),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 210), &ControlMetrics::CLASSIC);
     assert_eq!(lay.rows, 11, "206 px of body holds 11 full rows");
     let b = lay.body;
     let y = b.y + 2 * PLAIN_ROW_H + 8;
@@ -173,13 +126,7 @@ fn hits_expanders_and_rows() {
     let tv = tree();
     let text = TextRenderer::load(&FontConfig::default());
     let px = FontConfig::default().size_px;
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let b = lay.body;
     let y = b.y + 2 * ROW_H + 8;
     assert_eq!(tv.hit(&lay, b.x + INDENT + BOX_X + 4, y), Hit::Expander(2));
@@ -198,13 +145,7 @@ fn a_click_in_a_boxing_looks_row_box_left_of_the_icon_picks_the_row() {
         let cm = theme.controls();
         let tv = tree();
         let text = TextRenderer::load(&theme.fonts);
-        let lay = layout(
-            &tv,
-            &text,
-            theme.fonts.size_px,
-            Rect::new(0, 0, 200, 300),
-            &cm,
-        );
+        let lay = layout(&tv, &text, theme.fonts.size_px, Rect::new(0, 0, 200, 300), &cm);
         let (b, y) = (lay.body, lay.body.y + 2 * lay.row_h + lay.row_h / 2);
         let want = match cm.item_box {
             true => Hit::Row(2),
@@ -212,11 +153,7 @@ fn a_click_in_a_boxing_looks_row_box_left_of_the_icon_picks_the_row() {
         };
         assert_eq!(tv.hit(&lay, b.x + 2, y), want, "{look:?}");
         assert_eq!(tv.hit(&lay, b.right() - 3, y), Hit::Row(2), "{look:?}");
-        assert_eq!(
-            tv.hit(&lay, b.x, y),
-            Hit::Nothing,
-            "{look:?}: outside the box"
-        );
+        assert_eq!(tv.hit(&lay, b.x, y), Hit::Nothing, "{look:?}: outside the box");
     }
 }
 
@@ -227,13 +164,7 @@ fn draws_boxes_lines_and_the_selection() {
     let cs = &theme.colors;
     let px = theme.fonts.size_px;
     let mut tv = tree();
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     tv.select(2, &lay);
     let mut c = Canvas::new(200, 300);
     draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
@@ -241,16 +172,9 @@ fn draws_boxes_lines_and_the_selection() {
     let mid = b.y + ROW_H / 2;
     assert_eq!(c.get(b.x + BOX_X, mid - 4), LINE_GRAY.argb());
     assert_eq!(c.get(b.x + BOX_X + 4, mid), cs.button_text.argb());
-    assert_eq!(
-        c.get(b.x + BOX_X + 4, mid - 2),
-        cs.window.argb(),
-        "no + on an open node"
-    );
+    assert_eq!(c.get(b.x + BOX_X + 4, mid - 2), cs.window.argb(), "no + on an open node");
     let mid4 = b.y + 4 * ROW_H + ROW_H / 2;
-    assert_eq!(
-        c.get(b.x + 2 * INDENT + BOX_X + 4, mid4 - 2),
-        cs.button_text.argb()
-    );
+    assert_eq!(c.get(b.x + 2 * INDENT + BOX_X + 4, mid4 - 2), cs.button_text.argb());
     let tx = b.x + 2 * INDENT + ICON_PX + LABEL_GAP;
     assert_eq!(c.get(tx - 1, b.y + 2 * ROW_H + 8), cs.hilight.argb());
 }
@@ -268,10 +192,7 @@ fn grown_text_grows_the_rows_and_the_box() {
         assert_eq!(lay.row_h, row_h, "{pct}%");
         assert_eq!(lay.rows, ((400 - 4) / row_h) as usize, "{pct}%");
         tv.select(2, &lay);
-        let p = Paint {
-            text: u,
-            ..classic_paint(cs, 1)
-        };
+        let p = Paint { text: u, ..classic_paint(cs, 1) };
         let mut c = Canvas::new(300, 400);
         draw(&mut c, &text, &p, &tv, &lay, None, px);
         let b = lay.body;
@@ -282,20 +203,12 @@ fn grown_text_grows_the_rows_and_the_box() {
         let bx = b.x + BOX_X - (k - 1) * 4;
         assert_eq!(c.get(bx, mid - 4 * k), LINE_GRAY.argb(), "{pct}%");
         assert_eq!(c.get(bx + 4 * k, mid - 4 * k), LINE_GRAY.argb(), "{pct}%");
-        assert_eq!(
-            c.get(bx + 4 * k, mid + 5 * k - 1),
-            LINE_GRAY.argb(),
-            "{pct}%"
-        );
+        assert_eq!(c.get(bx + 4 * k, mid + 5 * k - 1), LINE_GRAY.argb(), "{pct}%");
         assert_ne!(c.get(bx + 4 * k, mid + 5 * k), LINE_GRAY.argb(), "{pct}%");
         // The selected row's band fills its grown height.
         let tx = b.x + 2 * INDENT + ICON_PX + LABEL_GAP;
         assert_eq!(c.get(tx - 1, b.y + 2 * row_h), cs.hilight.argb(), "{pct}%");
-        assert_eq!(
-            c.get(tx - 1, b.y + 3 * row_h - 1),
-            cs.hilight.argb(),
-            "{pct}%"
-        );
+        assert_eq!(c.get(tx - 1, b.y + 3 * row_h - 1), cs.hilight.argb(), "{pct}%");
         assert_ne!(c.get(tx - 1, b.y + 3 * row_h), cs.hilight.argb(), "{pct}%");
     }
 }
@@ -317,13 +230,7 @@ fn an_expanded_node_blits_its_open_icon() {
         n.icon = Some(solid(shut));
         n.open_icon = Some(solid(open));
     }
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let mut c = Canvas::new(200, 300);
     draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
     let b = lay.body;
@@ -345,13 +252,7 @@ fn a_drop_hilight_draws_an_unselected_row_selected() {
     tv.focus_ring = true;
     tv.drop_hilight = Some(2);
     assert_eq!(tv.selected, None, "nothing is selected");
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let mut c = Canvas::new(200, 300);
     draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
     let b = lay.body;
@@ -374,35 +275,16 @@ fn an_inactive_selection_draws_in_the_face_colour() {
     let probe = |tv: &TreeView| {
         let mut c = Canvas::new(200, 60);
         draw(&mut c, &text, &classic_paint(cs, 1), tv, &lay, None, 11);
-        (
-            c.get(lay.body.x + 76, lay.body.y + 8),
-            c.get(lay.body.x + 35, lay.body.y),
-        )
+        (c.get(lay.body.x + 76, lay.body.y + 8), c.get(lay.body.x + 35, lay.body.y))
     };
     tv.inactive = false;
     let (fill, ring) = probe(&tv);
-    assert_eq!(
-        fill,
-        cs.hilight.argb(),
-        "a focused tree's pick is the highlight"
-    );
-    assert_eq!(
-        ring,
-        cs.hilight_text.argb(),
-        "a focused tree's pick keeps its focus ring"
-    );
+    assert_eq!(fill, cs.hilight.argb(), "a focused tree's pick is the highlight");
+    assert_eq!(ring, cs.hilight_text.argb(), "a focused tree's pick keeps its focus ring");
     tv.inactive = true;
     let (fill, ring) = probe(&tv);
-    assert_eq!(
-        fill,
-        cs.button_face.argb(),
-        "an inactive pick is the face colour"
-    );
-    assert_eq!(
-        ring,
-        cs.button_face.argb(),
-        "an inactive pick draws no ring"
-    );
+    assert_eq!(fill, cs.button_face.argb(), "an inactive pick is the face colour");
+    assert_eq!(ring, cs.button_face.argb(), "an inactive pick draws no ring");
 }
 
 #[test]
@@ -427,11 +309,7 @@ fn layout_reuses_the_measured_width_until_a_label_changes() {
     );
     tv.content_w.set(Some((key, 999)));
     tv.roots[0].children[0].label = "Docs".into();
-    assert_ne!(
-        layout(&tv, &text, px, r, &ControlMetrics::CLASSIC).content_w,
-        999,
-        "a rename"
-    );
+    assert_ne!(layout(&tv, &text, px, r, &ControlMetrics::CLASSIC).content_w, 999, "a rename");
 }
 
 #[test]
@@ -441,10 +319,7 @@ fn a_17_px_scrollbar_takes_17_px_off_the_body_each_way() {
     let mut tv = tree();
     tv.roots[0].children[0].label = "a folder with a very, very long name".into();
     let r = Rect::new(0, 0, 150, 60);
-    let cm = ControlMetrics {
-        scroll: 17,
-        ..ControlMetrics::CLASSIC
-    };
+    let cm = ControlMetrics { scroll: 17, ..ControlMetrics::CLASSIC };
     let lay = layout(&tv, &text, px, r, &cm);
     let vb = lay.scrollbar.expect("the rows overflow the body");
     let hb = lay.hscroll.expect("the label overflows the body");
@@ -466,15 +341,7 @@ fn a_narrower_tree_holds_its_sideways_scroll_to_the_widest_row() {
     let lay = |tv: &TreeView, r| layout(tv, &text, px, r, &ControlMetrics::CLASSIC);
     let shot = |tv: &TreeView, l: &Layout| {
         let mut c = Canvas::new(400, 300);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            tv,
-            l,
-            None,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), tv, l, None, px);
         c
     };
     let wide = lay(&tv, narrow);
@@ -487,10 +354,7 @@ fn a_narrower_tree_holds_its_sideways_scroll_to_the_widest_row() {
     let end = l.content_w - l.body.width;
     assert!((1..far).contains(&end), "the tree still overflows, by less");
     assert_eq!(tv.left_in(&l), end);
-    let held = TreeView {
-        left: end,
-        ..tv.clone()
-    };
+    let held = TreeView { left: end, ..tv.clone() };
     assert!(shot(&tv, &l) == shot(&held, &l), "drawn at the new far end");
     let (x, y) = (l.body.right() - 20, l.body.y + 3 * ROW_H + 8);
     assert_eq!(tv.hit(&l, x, y), held.hit(&l, x, y));
@@ -502,10 +366,7 @@ fn a_narrower_tree_holds_its_sideways_scroll_to_the_widest_row() {
     let roomy = lay(&tv, Rect::new(0, 0, 400, 300));
     assert!(roomy.hscroll.is_none());
     assert_eq!(tv.left_in(&roomy), 0);
-    let home = TreeView {
-        left: 0,
-        ..tv.clone()
-    };
+    let home = TreeView { left: 0, ..tv.clone() };
     assert!(shot(&tv, &roomy) == shot(&home, &roomy));
 }
 
@@ -516,29 +377,17 @@ fn wide_labels_bring_the_horizontal_scrollbar() {
     let px = theme.fonts.size_px;
     let mut tv = tree();
     let r = Rect::new(0, 0, 200, 300);
-    assert!(
-        layout(&tv, &text, px, r, &ControlMetrics::CLASSIC)
-            .hscroll
-            .is_none()
-    );
+    assert!(layout(&tv, &text, px, r, &ControlMetrics::CLASSIC).hscroll.is_none());
     tv.roots[0].children[0].label = "a folder with a very, very long name".into();
     let lay = layout(&tv, &text, px, r, &ControlMetrics::CLASSIC);
     let hb = lay.hscroll.expect("the label overflows the body");
     assert_eq!(
         hb,
-        Rect::new(
-            lay.body.x,
-            lay.body.bottom(),
-            lay.body.width,
-            ControlMetrics::CLASSIC.scroll
-        )
+        Rect::new(lay.body.x, lay.body.bottom(), lay.body.width, ControlMetrics::CLASSIC.scroll)
     );
     assert!(lay.content_w > lay.body.width);
     assert_eq!(tv.hit(&lay, hb.x + 3, hb.y + 3), Hit::HBar(BarHit::Back));
-    assert_eq!(
-        tv.hit(&lay, hb.right() - 3, hb.y + 3),
-        Hit::HBar(BarHit::Forward)
-    );
+    assert_eq!(tv.hit(&lay, hb.right() - 3, hb.y + 3), Hit::HBar(BarHit::Forward));
     // The thumb reports its grab, the track past it pages, a drag to the track's end lands on the last page.
     let p = scrollbar_parts(
         hb,
@@ -550,18 +399,9 @@ fn wide_labels_bring_the_horizontal_scrollbar() {
         lay.thumb_min,
     );
     let thumb = p.thumb.expect("a thumb");
-    assert_eq!(
-        tv.hit(&lay, thumb.x + 2, hb.y + 3),
-        Hit::HBar(BarHit::Thumb(2))
-    );
-    assert_eq!(
-        tv.hit(&lay, thumb.right() + 2, hb.y + 3),
-        Hit::HBar(BarHit::PageForward)
-    );
-    assert_eq!(
-        tv.left_at(&lay, p.track.right(), 2),
-        lay.content_w - lay.body.width
-    );
+    assert_eq!(tv.hit(&lay, thumb.x + 2, hb.y + 3), Hit::HBar(BarHit::Thumb(2)));
+    assert_eq!(tv.hit(&lay, thumb.right() + 2, hb.y + 3), Hit::HBar(BarHit::PageForward));
+    assert_eq!(tv.left_at(&lay, p.track.right(), 2), lay.content_w - lay.body.width);
     assert!(tv.hscroll(1000, &lay));
     assert_eq!(
         tv.hit(&lay, hb.x + ControlMetrics::CLASSIC.scroll + 2, hb.y + 3),
@@ -625,10 +465,7 @@ fn the_explorer_style_draws_no_edge() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
     let r = Rect::new(0, 0, 120, 80);
-    for (style, edge) in [
-        (Style::Explorer, cs.window),
-        (Style::Classic, cs.button_shadow),
-    ] {
+    for (style, edge) in [(Style::Explorer, cs.window), (Style::Classic, cs.button_shadow)] {
         let tv = TreeView::new(vec![Node::new("Desktop", false)], style);
         let lay = layout(&tv, &text, px, r, &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(120, 80);
@@ -680,13 +517,7 @@ fn explorer_style_lands_on_its_pixels() {
     }
     paint(&mut tv.roots[0], &shut, &open);
 
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let mut c = Canvas::new(200, 300);
     draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
     let b = lay.body;
@@ -699,10 +530,7 @@ fn explorer_style_lands_on_its_pixels() {
 
     let icon_shut = Color::rgb(255, 224, 123).argb();
     let icon_open = Color::rgb(174, 218, 255).argb();
-    assert_eq!(
-        first(icon_open, 0, b.x, b.right()),
-        Some(b.x + ROOT_ICON - BODY_X)
-    );
+    assert_eq!(first(icon_open, 0, b.x, b.right()), Some(b.x + ROOT_ICON - BODY_X));
     assert!(
         !any(LINE_GRAY.argb(), 0, b.x, b.right()),
         "a root has no expander box and Explorer draws no lines"
@@ -710,15 +538,7 @@ fn explorer_style_lands_on_its_pixels() {
     let mut scratch = Canvas::new(200, ROW_H as u32);
     scratch.fill_rect(scratch.bounds(), cs.window);
     let origin = Rect::new(0, 0, 200, ROW_H);
-    text.draw(
-        &mut scratch,
-        origin,
-        "Desktop",
-        false,
-        cs.button_text,
-        Align::Left,
-        px,
-    );
+    text.draw(&mut scratch, origin, "Desktop", false, cs.button_text, Align::Left, px);
     let bearing = (0..200)
         .find(|&x| (0..ROW_H).any(|y| scratch.get(x, y) == cs.button_text.argb()))
         .expect("the label inks something");
@@ -729,28 +549,13 @@ fn explorer_style_lands_on_its_pixels() {
 
     let (y0, _) = band(1);
     let mid = y0 + ROW_H / 2;
-    assert_eq!(
-        first(LINE_GRAY.argb(), 1, b.x, b.right()),
-        Some(b.x + BOX_L - BODY_X)
-    );
+    assert_eq!(first(LINE_GRAY.argb(), 1, b.x, b.right()), Some(b.x + BOX_L - BODY_X));
     assert_eq!(c.get(b.x + BOX_R - BODY_X, mid), LINE_GRAY.argb());
-    assert_eq!(
-        first(icon_open, 1, b.x, b.right()),
-        Some(b.x + D1_ICON - BODY_X)
-    );
-    assert_eq!(
-        first(cs.hilight.argb(), 1, b.x, b.right()),
-        Some(b.x + D1_HILIGHT - BODY_X)
-    );
+    assert_eq!(first(icon_open, 1, b.x, b.right()), Some(b.x + D1_ICON - BODY_X));
+    assert_eq!(first(cs.hilight.argb(), 1, b.x, b.right()), Some(b.x + D1_HILIGHT - BODY_X));
 
-    assert_eq!(
-        first(icon_shut, 2, b.x, b.right()),
-        Some(b.x + D2_ICON - BODY_X)
-    );
-    assert!(
-        !any(LINE_GRAY.argb(), 2, b.x, b.right()),
-        "no lines run down to a leaf"
-    );
+    assert_eq!(first(icon_shut, 2, b.x, b.right()), Some(b.x + D2_ICON - BODY_X));
+    assert!(!any(LINE_GRAY.argb(), 2, b.x, b.right()), "no lines run down to a leaf");
     assert_eq!(
         first(cs.button_text.argb(), 2, b.x, b.right()),
         Some(b.x + D2_LABEL - BODY_X + bearing),
@@ -781,13 +586,7 @@ fn picker_style_lands_on_its_pixels() {
         style: Style::Picker,
         ..Default::default()
     };
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 100),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
     let mut c = Canvas::new(200, 100);
     draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
     let b = lay.body;
@@ -799,22 +598,10 @@ fn picker_style_lands_on_its_pixels() {
     let icon_open = Color::rgb(174, 218, 255).argb();
     let icon_shut = Color::rgb(255, 224, 123).argb();
     assert_eq!(first(icon_open, 0), Some(3), "the root's icon");
-    assert_eq!(
-        first(LINE_GRAY.argb(), 0),
-        None,
-        "no box or line on the root"
-    );
-    assert_eq!(
-        first(cs.button_text.argb(), 0),
-        Some(24),
-        "the root's label"
-    );
+    assert_eq!(first(LINE_GRAY.argb(), 0), None, "no box or line on the root");
+    assert_eq!(first(cs.button_text.argb(), 0), Some(24), "the root's label");
     assert_eq!(first(LINE_GRAY.argb(), 1), Some(7), "the box's left edge");
-    assert_eq!(
-        c.get(b.x + 15, b.y + ROW_H + 8),
-        LINE_GRAY.argb(),
-        "its right edge"
-    );
+    assert_eq!(c.get(b.x + 15, b.y + ROW_H + 8), LINE_GRAY.argb(), "its right edge");
     assert_eq!(first(icon_shut, 1), Some(22), "the depth 1 icon");
     assert_eq!(first(cs.hilight.argb(), 1), Some(41), "the band");
     let (y0, y1) = (b.y + ROW_H, b.y + 2 * ROW_H);
@@ -822,11 +609,7 @@ fn picker_style_lands_on_its_pixels() {
         .find(|&x| (y0..y1).any(|y| c.get(x, y) == cs.hilight_text.argb()))
         .map(|x| x - b.x);
     assert_eq!(label, Some(43), "the label");
-    assert_eq!(
-        first(LINE_GRAY.argb(), 2),
-        None,
-        "no line runs down to a leaf"
-    );
+    assert_eq!(first(LINE_GRAY.argb(), 2), None, "no line runs down to a leaf");
 }
 
 #[test]
@@ -835,13 +618,7 @@ fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
     let cs = &theme.colors;
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
-    for style in [
-        Style::Explorer,
-        Style::Outline,
-        Style::Picker,
-        Style::Classic,
-        Style::Plain,
-    ] {
+    for style in [Style::Explorer, Style::Outline, Style::Picker, Style::Classic, Style::Plain] {
         let mut desktop = Node::new("Desktop", true);
         desktop.children = vec![Node::new("My Documents", false)];
         desktop.expanded = true;
@@ -851,13 +628,7 @@ fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
             style,
             ..Default::default()
         };
-        let lay = layout(
-            &tv,
-            &text,
-            px,
-            Rect::new(0, 0, 200, 100),
-            &ControlMetrics::CLASSIC,
-        );
+        let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(200, 100);
         draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
         let b = lay.body;
@@ -865,19 +636,14 @@ fn the_band_runs_5_px_past_the_label_and_the_label_sits_5_px_down() {
         let (y0, y1) = (b.y + row_h, b.y + 2 * row_h);
         let lx = b.x + tv.label_x(1, lay.icon, lay.bare);
         let w = text.measure("My Documents", false, px);
-        let band: Vec<i32> = (b.x..b.right())
-            .filter(|&x| c.get(x, y0) == cs.hilight.argb())
-            .collect();
+        let band: Vec<i32> =
+            (b.x..b.right()).filter(|&x| c.get(x, y0) == cs.hilight.argb()).collect();
         assert_eq!(
             (band[0], *band.last().unwrap()),
             (lx - 2, lx + w + 4),
             "{style:?}: the band's columns"
         );
-        assert_eq!(
-            c.get(lx, y1 - 1),
-            cs.hilight.argb(),
-            "{style:?}: the band's last row"
-        );
+        assert_eq!(c.get(lx, y1 - 1), cs.hilight.argb(), "{style:?}: the band's last row");
         let ink_top = (y0..y1)
             .find(|&y| (lx..lx + w).any(|x| c.get(x, y) == cs.hilight_text.argb()))
             .expect("the label inks");
@@ -893,13 +659,7 @@ fn the_classic_style_keeps_its_lines_and_root_box() {
     let px = theme.fonts.size_px;
     let tv = tree();
     assert_eq!(tv.style, Style::Classic, "the default");
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let mut c = Canvas::new(200, 300);
     draw(&mut c, &text, &classic_paint(cs, 1), &tv, &lay, None, px);
     let b = lay.body;
@@ -920,20 +680,11 @@ fn an_outline_root_has_an_expander_box_and_no_lines_or_edge() {
     for s in [1, 2] {
         let mut tv = tree();
         tv.style = Style::Outline;
-        let lay = layout(
-            &tv,
-            &text,
-            px,
-            Rect::new(0, 0, 200, 300),
-            &ControlMetrics::CLASSIC,
-        );
+        let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
         assert_eq!(lay.body, lay.frame, "@{s}: flat, no edge");
         let b = lay.body;
         let mid = b.y + ROW_H / 2;
-        let explorer = TreeView {
-            style: Style::Explorer,
-            ..tree()
-        };
+        let explorer = TreeView { style: Style::Explorer, ..tree() };
         assert_eq!(
             tv.icon_x(0, ICON_PX),
             explorer.icon_x(1, ICON_PX),
@@ -942,22 +693,10 @@ fn an_outline_root_has_an_expander_box_and_no_lines_or_edge() {
         let on_box = (b.x..b.x + INDENT).find(|&x| tv.hit(&lay, x, mid) == Hit::Expander(0));
         assert!(on_box.is_some(), "@{s}: the root's box answers a click");
         let mut c = Canvas::new((200 * s) as u32, (300 * s) as u32);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, s),
-            &tv,
-            &lay,
-            None,
-            px * s as u32,
-        );
+        draw(&mut c, &text, &classic_paint(cs, s), &tv, &lay, None, px * s as u32);
         let at = |x: i32, y: i32| c.get(x * s, y * s);
         let box_left = b.x + ROOT_ICON_X + BOX_X;
-        assert_eq!(
-            at(box_left, mid),
-            cs.button_shadow.argb(),
-            "@{s}: the box's left side"
-        );
+        assert_eq!(at(box_left, mid), cs.button_shadow.argb(), "@{s}: the box's left side");
         assert_eq!(
             c.get((box_left + BOX / 2) * s, (b.y + ROW_H / 2) * s + s / 2),
             cs.button_text.argb(),
@@ -980,10 +719,7 @@ fn an_outline_without_icons_starts_each_label_where_its_icon_would() {
     let lay = layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC);
     assert!(lay.bare);
     for depth in 0..3 {
-        assert_eq!(
-            tv.label_x(depth, lay.icon, lay.bare),
-            tv.icon_x(depth, lay.icon)
-        );
+        assert_eq!(tv.label_x(depth, lay.icon, lay.bare), tv.icon_x(depth, lay.icon));
     }
     let box_right = ROOT_ICON_X + BOX_X + BOX;
     assert_eq!(
@@ -1004,10 +740,7 @@ fn an_outline_without_icons_starts_each_label_where_its_icon_would() {
         !layout(&tv, &text, 11, r, &ControlMetrics::CLASSIC).bare,
         "a tree given icons keeps the column"
     );
-    let explorer = TreeView {
-        style: Style::Explorer,
-        ..tree()
-    };
+    let explorer = TreeView { style: Style::Explorer, ..tree() };
     assert!(
         !layout(&explorer, &text, 11, r, &ControlMetrics::CLASSIC).bare,
         "only an outline drops it"
@@ -1019,21 +752,12 @@ fn a_click_opens_the_row_and_closes_the_old_branch() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut tv = tree();
     tv.style = Style::Explorer;
-    let lay = layout(
-        &tv,
-        &text,
-        11,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     tv.roots[0].children[1].children[0].children = vec![Node::new("App", false)];
     tv.roots[0].children[1].children[0].expanded = true;
     tv.selected = Some(vec![0, 1, 0]);
     let row = |tv: &TreeView, path: &[usize]| {
-        tv.visible()
-            .iter()
-            .position(|r| r.path == path)
-            .expect("a visible row")
+        tv.visible().iter().position(|r| r.path == path).expect("a visible row")
     };
     let i = row(&tv, &[0, 0]);
     assert_eq!(tv.click_row(i, &lay), Some(vec![0, 0]), "fill it");
@@ -1064,9 +788,7 @@ fn a_click_opens_the_row_and_closes_the_old_branch() {
 fn a_click_that_closes_a_long_branch_keeps_the_view_full() {
     let mut b = Node::new("B", true);
     b.expanded = true;
-    b.children = (0..25)
-        .map(|k| Node::new(&format!("b{k}"), false))
-        .collect();
+    b.children = (0..25).map(|k| Node::new(&format!("b{k}"), false)).collect();
     let mut a = Node::new("A", true);
     a.expanded = true;
     a.children = vec![b, Node::new("C", false)];
@@ -1087,23 +809,13 @@ fn the_icon_or_label_under_the_pointer_is_hot() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut tv = tree();
     tv.style = Style::Picker;
-    let lay = layout(
-        &tv,
-        &text,
-        11,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let b = lay.body;
     let y = b.y + ROW_H + 8;
     let end = b.x + 43 + text.measure("My Documents", false, 11);
     assert!(tv.hover(&lay, &text, 11, b.x + 23, y), "on the icon");
     assert_eq!(tv.hot, Some(1));
-    assert_eq!(
-        tv.over,
-        Over::default(),
-        "a look without item boxes tracks nothing"
-    );
+    assert_eq!(tv.over, Over::default(), "a look without item boxes tracks nothing");
     let boxed = Layout { boxed: true, ..lay };
     let mut lit = tree();
     lit.style = Style::Picker;
@@ -1127,17 +839,9 @@ fn a_scroll_leaves_no_row_hot() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
-    b.children = (0..30)
-        .map(|k| Node::new(&format!("b{k}"), false))
-        .collect();
+    b.children = (0..30).map(|k| Node::new(&format!("b{k}"), false)).collect();
     let mut tv = TreeView::new(vec![b], Style::Explorer);
-    let lay = layout(
-        &tv,
-        &text,
-        11,
-        Rect::new(0, 0, 200, 120),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
     let y = lay.body.y + ROW_H + 8;
     assert!(tv.hover(&lay, &text, 11, lay.body.x + 30, y));
     assert!(tv.scroll(1, &lay));
@@ -1149,17 +853,9 @@ fn a_revealed_row_scrolls_in_as_the_last_row_and_stays_unpicked() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
-    b.children = (0..30)
-        .map(|k| Node::new(&format!("b{k}"), false))
-        .collect();
+    b.children = (0..30).map(|k| Node::new(&format!("b{k}"), false)).collect();
     let mut tv = TreeView::new(vec![b], Style::Explorer);
-    let lay = layout(
-        &tv,
-        &text,
-        11,
-        Rect::new(0, 0, 200, 120),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
     assert!(!tv.reveal(1, &lay), "a row in view");
     assert!(tv.reveal(20, &lay));
     assert_eq!(tv.top + lay.rows, 21);
@@ -1198,18 +894,10 @@ fn a_long_tree_publishes_the_rows_in_view_under_their_ancestors() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut b = Node::new("B", true);
     b.expanded = true;
-    b.children = (0..10_000)
-        .map(|k| Node::new(&format!("b{k}"), false))
-        .collect();
+    b.children = (0..10_000).map(|k| Node::new(&format!("b{k}"), false)).collect();
     let mut tv = TreeView::new(vec![b], Style::Explorer);
     tv.selected = Some(vec![0, 9_000]);
-    let lay = layout(
-        &tv,
-        &text,
-        11,
-        Rect::new(0, 0, 200, 120),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
     tv.top = 101;
     let mut t = Tree::window("", (200, 120));
     access(&tv, &lay, &text, 11, &mut t, ROOT, "tree", "Tree");
@@ -1223,11 +911,7 @@ fn a_long_tree_publishes_the_rows_in_view_under_their_ancestors() {
     assert_eq!(b.label(), Some("B"));
     assert_eq!(crate::access::heard_place(&t, top[0]), (Some(1), Some(1)));
     let items = b.children().to_vec();
-    assert_eq!(
-        items.len(),
-        lay.rows + 2,
-        "the rows in view, the cut one and the selection"
-    );
+    assert_eq!(items.len(), lay.rows + 2, "the rows in view, the cut one and the selection");
     let first = t.get(items[0]).unwrap();
     assert_eq!(first.label(), Some("b100"));
     assert_eq!(
@@ -1251,18 +935,10 @@ fn a_tree_item_counts_among_its_siblings_and_reveals_by_its_visible_row() {
     b.expanded = true;
     b.children = (0..50).map(|k| Node::new(&format!("c{k}"), true)).collect();
     b.children[10].expanded = true;
-    b.children[10].children = (0..30)
-        .map(|k| Node::new(&format!("g{k}"), false))
-        .collect();
+    b.children[10].children = (0..30).map(|k| Node::new(&format!("g{k}"), false)).collect();
     let mut tv = TreeView::new(vec![Node::new("A", false), b], Style::Explorer);
     tv.selected = Some(vec![1, 10, 20]);
-    let lay = layout(
-        &tv,
-        &text,
-        11,
-        Rect::new(0, 0, 200, 120),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, 11, Rect::new(0, 0, 200, 120), &ControlMetrics::CLASSIC);
     let mut t = Tree::window("", (200, 120));
     access(&tv, &lay, &text, 11, &mut t, ROOT, "tree", "Tree");
     let list = t.get(ROOT).unwrap().children()[0];
@@ -1299,13 +975,7 @@ fn a_hot_label_is_underlined_in_the_hot_colour() {
     let px = theme.fonts.size_px;
     let mut tv = tree();
     tv.style = Style::Picker;
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let shot = |tv: &TreeView| {
         let mut c = Canvas::new(200, 300);
         draw(&mut c, &text, &classic_paint(cs, 1), tv, &lay, None, px);
@@ -1324,10 +994,7 @@ fn a_hot_label_is_underlined_in_the_hot_colour() {
     let c = shot(&tv);
     let ul = l_bottom + 2;
     let hot = cs.hot_light.argb();
-    assert!(
-        (label..label + w).all(|x| c.get(x, ul) == hot),
-        "the underline at y {ul}"
-    );
+    assert!((label..label + w).all(|x| c.get(x, ul) == hot), "the underline at y {ul}");
     assert_eq!(c.get(label + w, ul), cs.window.argb(), "no further");
     assert_eq!(c.get(label - 1, ul), cs.window.argb());
     assert!(
@@ -1351,13 +1018,7 @@ fn the_rename_box_rings_the_row_and_keeps_the_labels_place() {
     let px = theme.fonts.size_px;
     let mut tv = tree();
     tv.style = Style::Picker;
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let shot = |tv: &TreeView| {
         let mut c = Canvas::new(200, 300);
         draw(&mut c, &text, &classic_paint(cs, 1), tv, &lay, None, px);
@@ -1402,23 +1063,9 @@ fn a_scrolled_classic_tree_keeps_its_ancestors_lines() {
     let px = theme.fonts.size_px;
     let mut tv = tree();
     tv.top = 3;
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let mut c = Canvas::new(200, 300);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        &tv,
-        &lay,
-        None,
-        px,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &tv, &lay, None, px);
     let b = lay.body;
     let x = b.x + INDENT + BOX_X + BOX / 2;
     assert!(
@@ -1449,15 +1096,7 @@ fn render_treeview() {
         tv.drop_hilight = Some(3);
         let r = Rect::new(5 + col as i32 * 205, 5, 195, 110);
         let lay = layout(&tv, &text, px, r, &ControlMetrics::CLASSIC);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &tv,
-            &lay,
-            None,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &tv, &lay, None, px);
     }
     crate::raster::write_preview(&c, "treeview-preview.png");
 }
@@ -1469,9 +1108,7 @@ fn a_blue_trees_lit_bar_part_draws_hot() {
     let cm = theme.look.controls_at_100();
     let text = TextRenderer::load(&FontConfig::default());
     let mut tv = TreeView {
-        roots: (0..40)
-            .map(|i| Node::new(&format!("Folder {i}"), false))
-            .collect(),
+        roots: (0..40).map(|i| Node::new(&format!("Folder {i}"), false)).collect(),
         ..Default::default()
     };
     let r = Rect::new(0, 0, 150, 120);
@@ -1512,13 +1149,9 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
                 ICON_PX,
                 "{interface:?} at {pct}%: a tree without icons keeps the 100% column"
             );
-            for style in [
-                Style::Classic,
-                Style::Explorer,
-                Style::Outline,
-                Style::Picker,
-                Style::Plain,
-            ] {
+            for style in
+                [Style::Classic, Style::Explorer, Style::Outline, Style::Picker, Style::Plain]
+            {
                 for s in [1, 2] {
                     let at = format!("{interface:?} {style:?} at {pct}% scale {s}");
                     let theme = base.scaled(s);
@@ -1587,10 +1220,7 @@ fn icons_grow_with_the_text_and_labels_clear_them() {
                             .flat_map(|y| (band.x..tx).map(move |x| (x, y)))
                             .filter(|&(x, y)| c.get(x, y) != bare.get(x, y))
                             .count();
-                        assert_eq!(
-                            label_ink, 0,
-                            "{at} row {k}: the label's ink clears the icon"
-                        );
+                        assert_eq!(label_ink, 0, "{at} row {k}: the label's ink clears the icon");
                         if row.depth > 0 && tv.has_box(row.depth) {
                             let parent = tv.icon_x(row.depth - 1, icon) + icon / 2;
                             let mid = b.y + k as i32 * lay.row_h + lay.row_h / 2;
@@ -1621,13 +1251,7 @@ fn a_row_with_a_box_offers_the_toggle_a_reader_clicks_on_the_box() {
     let mut tv = tree();
     let text = TextRenderer::load(&FontConfig::default());
     let px = FontConfig::default().size_px;
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let mut t = Tree::window("", (200, 300));
     access(&tv, &lay, &text, px, &mut t, ROOT, "tree", "Tree");
     let row = |name: &str| {
@@ -1645,28 +1269,18 @@ fn a_row_with_a_box_offers_the_toggle_a_reader_clicks_on_the_box() {
     assert!(open.supports_action(accesskit::Action::Collapse));
     assert!(!open.supports_action(accesskit::Action::Expand));
     assert!(closed.supports_action(accesskit::Action::Expand));
-    assert!(
-        !leaf.supports_action(accesskit::Action::Expand),
-        "a leaf has nothing to open"
-    );
+    assert!(!leaf.supports_action(accesskit::Action::Expand), "a leaf has nothing to open");
     let mut p = Published::default();
     p.update(t);
     let at = |node, act| match p.route(Request { node, act }) {
         Route::Act(t) => Some((t.at.0 as i32, t.at.1 as i32)),
         _ => None,
     };
-    assert_eq!(
-        at(docs, Act::Collapse),
-        None,
-        "a closed row does not collapse"
-    );
+    assert_eq!(at(docs, Act::Collapse), None, "a closed row does not collapse");
     assert_eq!(at(bin, Act::Expand), None);
     let triangle = Tree::id_of(docs, "expander");
     let click = at(triangle, Act::Click).expect("a click on the triangle lands");
-    for (node, act, i, now) in [
-        (disk, Act::Collapse, 2, false),
-        (docs, Act::Expand, 1, true),
-    ] {
+    for (node, act, i, now) in [(disk, Act::Collapse, 2, false), (docs, Act::Expand, 1, true)] {
         let (x, y) = at(node, act).expect("the toggle lands on the row's box");
         assert_eq!(tv.hit(&lay, x, y), Hit::Expander(i));
         if i == 1 {
@@ -1685,13 +1299,7 @@ fn an_explorer_root_without_a_box_offers_no_toggle() {
     tv.style = Style::Explorer;
     let text = TextRenderer::load(&FontConfig::default());
     let px = FontConfig::default().size_px;
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 200, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 200, 300), &ControlMetrics::CLASSIC);
     let mut t = Tree::window("", (200, 300));
     access(&tv, &lay, &text, px, &mut t, ROOT, "tree", "Tree");
     let desktop = (t.nodes())
@@ -1701,10 +1309,7 @@ fn an_explorer_root_without_a_box_offers_no_toggle() {
     assert_eq!(desktop.is_expanded(), Some(true));
     assert!(!desktop.supports_action(accesskit::Action::Collapse));
     assert!(
-        !desktop
-            .children()
-            .iter()
-            .any(|c| t.get(*c).unwrap().role() == Role::DisclosureTriangle)
+        !desktop.children().iter().any(|c| t.get(*c).unwrap().role() == Role::DisclosureTriangle)
     );
 }
 
@@ -1715,13 +1320,7 @@ fn reveal_scrolls_a_box_scrolled_out_sideways_back_in() {
     let mut tv = tree();
     tv.style = Style::Explorer;
     tv.roots[0].children[1].children[0].label = "a folder with a very, very long name".into();
-    let lay = layout(
-        &tv,
-        &text,
-        px,
-        Rect::new(0, 0, 160, 300),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&tv, &text, px, Rect::new(0, 0, 160, 300), &ControlMetrics::CLASSIC);
     tv.hscroll(10_000, &lay);
     assert!(tv.left_in(&lay) > 0);
     let y = lay.body.y + 2 * lay.row_h + lay.row_h / 2;
@@ -1745,10 +1344,7 @@ fn reveal_on_a_layout_without_text_keeps_the_sideways_scroll() {
 fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
     use crate::interface::Interface;
     crate::pins::fonts();
-    let greyed = |label: &str| Node {
-        greyed: true,
-        ..Node::new(label, false)
-    };
+    let greyed = |label: &str| Node { greyed: true, ..Node::new(label, false) };
     let mut tv = TreeView {
         roots: vec![greyed("Cut folder"), greyed("Hidden folder")],
         selected: Some(vec![0]),
@@ -1757,15 +1353,9 @@ fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
     let mut got = Vec::new();
     for (mode, on_box) in [
         (crate::glass::Mode::Light, None),
-        (
-            crate::glass::Mode::Dark,
-            Some(crate::glass::DARK_DIMMED_ON_SELECTION),
-        ),
+        (crate::glass::Mode::Dark, Some(crate::glass::DARK_DIMMED_ON_SELECTION)),
     ] {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let base = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
             let theme = base.scaled(s);
@@ -1774,10 +1364,7 @@ fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
             let px = theme.fonts.size_px;
             let lay = layout_without_text(&tv, Rect::new(0, 0, 200, 60), &base.controls());
             tv.inactive = !active;
-            let p = Paint {
-                active,
-                ..theme.paint()
-            };
+            let p = Paint { active, ..theme.paint() };
             let mut c = Canvas::new(200 * s as u32, 60 * s as u32);
             draw(&mut c, text, &p, &tv, &lay, None, px);
             let at = format!("{mode:?} active {active} scale {s}");
@@ -1807,10 +1394,7 @@ fn dark_glass_lightens_a_greyed_node_on_its_selection_box() {
                 None => {
                     let keeps_grey =
                         |r: Rect| pixels(r).any(|(x, y)| c.get(x, y) == p.cs.gray_text.argb());
-                    assert!(
-                        keeps_grey(label(0)),
-                        "{at}: the selected node keeps gray_text"
-                    );
+                    assert!(keeps_grey(label(0)), "{at}: the selected node keeps gray_text");
                 }
             }
         }
@@ -1864,30 +1448,17 @@ fn follow_scrolls_sideways_to_a_deep_selected_folder() {
         tv.follow(&lay);
         let rows = tv.visible();
         let i = tv.selected_row(&rows).unwrap();
-        assert!(
-            i >= tv.top && i < tv.top + lay.rows,
-            "{style:?}: the row is in view"
-        );
+        assert!(i >= tv.top && i < tv.top + lay.rows, "{style:?}: the row is in view");
         let left = tv.left_in(&lay);
         let icon = lay.body.x - left + tv.icon_x(20, lay.icon);
         let label = lay.body.x - left + tv.label_x(20, lay.icon, lay.bare);
-        assert!(
-            icon >= lay.body.x,
-            "{style:?}: the icon starts inside the tree, at {icon}"
-        );
-        assert!(
-            label + 40 <= lay.body.right(),
-            "{style:?}: the label shows past {label}"
-        );
+        assert!(icon >= lay.body.x, "{style:?}: the icon starts inside the tree, at {icon}");
+        assert!(label + 40 <= lay.body.right(), "{style:?}: the label shows past {label}");
         // A row already in view leaves the sideways scroll where the user put it.
         tv.hscroll(-3, &lay);
         let kept = tv.left_in(&lay);
         tv.follow(&lay);
-        assert_eq!(
-            tv.left_in(&lay),
-            kept,
-            "{style:?}: a shown row keeps the scroll"
-        );
+        assert_eq!(tv.left_in(&lay), kept, "{style:?}: a shown row keeps the scroll");
     }
 }
 
@@ -1902,11 +1473,9 @@ fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
     let band_end =
         tv.label_x(0, lay.icon, lay.bare) + text.measure("Desktop", false, 11) + BAND_AFTER;
     let probe = (lay.body.x + band_end - 1, lay.body.y + lay.row_h / 2);
-    for (name, lit) in [
-        ("High Contrast Black", true),
-        ("High Contrast White", true),
-        ("Reprise Standard", false),
-    ] {
+    for (name, lit) in
+        [("High Contrast Black", true), ("High Contrast White", true), ("Reprise Standard", false)]
+    {
         let cs = crate::schemes::scheme(name).expect("a scheme");
         let mut c = Canvas::new(200, 60);
         draw(&mut c, &text, &classic_paint(&cs, 1), &tv, &lay, None, 11);

@@ -78,10 +78,7 @@ mod tests {
         assert_eq!(lit_halves, 30, "one lit half a second for 30 s");
         assert_eq!(Attention::after(ms(29_999), FOR), Attention::FlashOff);
         assert_eq!(Attention::after(FOR, FOR), Attention::Steady);
-        assert_eq!(
-            Attention::after(Duration::from_secs(3600), FOR),
-            Attention::Steady
-        );
+        assert_eq!(Attention::after(Duration::from_secs(3600), FOR), Attention::Steady);
     }
 
     #[test]
@@ -105,18 +102,10 @@ mod tests {
 
     #[test]
     fn only_lit_phases_draw_the_attention_colours() {
-        let lit = [
-            Attention::None,
-            Attention::FlashOn,
-            Attention::FlashOff,
-            Attention::Steady,
-        ]
-        .map(Attention::lit);
+        let lit = [Attention::None, Attention::FlashOn, Attention::FlashOff, Attention::Steady]
+            .map(Attention::lit);
         assert_eq!(lit, [false, true, false, true]);
-        assert!(
-            Attention::FlashOff.wants(),
-            "a dark half still wants attention"
-        );
+        assert!(Attention::FlashOff.wants(), "a dark half still wants attention");
         assert!(!Attention::None.wants());
     }
 }

@@ -23,18 +23,10 @@ pub const PROXY_AUTO: &str = "proxy_auto";
 const PROXY_GROUP: &str = "proxy";
 /// In [`Protocol::ALL`] order; port 0 is none.
 pub const PROXY_HOSTS: [&str; 4] = ["proxy_http", "proxy_https", "proxy_ftp", "proxy_socks"];
-pub const PROXY_PORTS: [&str; 4] = [
-    "proxy_http_port",
-    "proxy_https_port",
-    "proxy_ftp_port",
-    "proxy_socks_port",
-];
-const HOST_LABELS: [&str; 4] = [
-    "proxy_http_label",
-    "proxy_https_label",
-    "proxy_ftp_label",
-    "proxy_socks_label",
-];
+pub const PROXY_PORTS: [&str; 4] =
+    ["proxy_http_port", "proxy_https_port", "proxy_ftp_port", "proxy_socks_port"];
+const HOST_LABELS: [&str; 4] =
+    ["proxy_http_label", "proxy_https_label", "proxy_ftp_label", "proxy_socks_label"];
 const PORT_LABELS: [&str; 4] = [
     "proxy_http_port_label",
     "proxy_https_port_label",
@@ -48,14 +40,7 @@ const PROXY_PAC_LABEL: &str = "proxy_pac_label";
 const PROXY_NOTE: &str = "proxy_note";
 
 pub fn is_proxy(id: &str) -> bool {
-    [
-        PROXY_NONE,
-        PROXY_MANUAL,
-        PROXY_AUTO,
-        PROXY_IGNORE,
-        PROXY_PAC,
-    ]
-    .contains(&id)
+    [PROXY_NONE, PROXY_MANUAL, PROXY_AUTO, PROXY_IGNORE, PROXY_PAC].contains(&id)
         || PROXY_HOSTS.contains(&id)
         || PROXY_PORTS.contains(&id)
 }
@@ -99,13 +84,7 @@ fn proxy(a: Area) -> Vec<Item> {
     ];
     let mut items = vec![
         group(a, PROXY_GROUP, PROXY_Y, 282, &tr!("pages-network-proxy")),
-        radio(
-            PROXY_NONE,
-            PROXY_GROUP,
-            GX,
-            PROXY_Y + 22,
-            &tr!("pages-network-no-proxy"),
-        ),
+        radio(PROXY_NONE, PROXY_GROUP, GX, PROXY_Y + 22, &tr!("pages-network-no-proxy")),
         radio(
             PROXY_MANUAL,
             PROXY_GROUP,
@@ -164,20 +143,16 @@ fn proxy(a: Area) -> Vec<Item> {
         Item::new(
             PROXY_NOTE,
             Rect::new(X, PROXY_Y + 292, a.w, 2 * LINE_H),
-            Control::Lines(vec![tr!(
-                "pages-network-programs-started-after-apply-use-the"
-            )]),
+            Control::Lines(vec![tr!("pages-network-programs-started-after-apply-use-the")]),
         ),
     ]);
     items
 }
 
 pub fn show_proxy(page: &mut Form, p: &Proxy) {
-    for (id, mode) in [
-        (PROXY_NONE, Mode::None),
-        (PROXY_MANUAL, Mode::Manual),
-        (PROXY_AUTO, Mode::Auto),
-    ] {
+    for (id, mode) in
+        [(PROXY_NONE, Mode::None), (PROXY_MANUAL, Mode::Manual), (PROXY_AUTO, Mode::Auto)]
+    {
         page.set_check(id, p.mode == mode);
         page.set_enabled(id, true);
     }
@@ -245,10 +220,7 @@ pub fn read_proxy(page: &mut Form) -> Proxy {
 /// every radio off.
 pub fn show_airplane(page: &mut Form, state: Option<airplane::Mode>, busy: bool) {
     page.set_check(AIRPLANE, state.is_some_and(airplane::Mode::on));
-    page.set_enabled(
-        AIRPLANE,
-        state.and_then(airplane::Mode::flipped).is_some() && !busy,
-    );
+    page.set_enabled(AIRPLANE, state.and_then(airplane::Mode::flipped).is_some() && !busy);
     page.set_enabled(AIRPLANE_NOTE, state.is_some());
     let status = match state {
         None => no_radio(),

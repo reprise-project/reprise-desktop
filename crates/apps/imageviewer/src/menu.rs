@@ -121,11 +121,7 @@ pub(crate) fn menus() -> Vec<(String, Vec<MenuItem>)> {
             tr!("menu-image"),
             vec![
                 accel::item(&tr!("menu-rotate-cw"), KEYS, (title::IMAGE, row::ROTATE_CW)),
-                accel::item(
-                    &tr!("menu-rotate-ccw"),
-                    KEYS,
-                    (title::IMAGE, row::ROTATE_CCW),
-                ),
+                accel::item(&tr!("menu-rotate-ccw"), KEYS, (title::IMAGE, row::ROTATE_CCW)),
                 MenuItem::Separator,
                 mi(&tr!("menu-flip-horizontal"), None),
                 mi(&tr!("menu-flip-vertical"), None),
@@ -154,10 +150,7 @@ impl Viewer {
             (title::EDIT, row::DELETE) => return self.ask_delete(false),
             _ => {}
         }
-        if !matches!(
-            self.bar.menus[title][row],
-            MenuItem::Entry { enabled: true, .. }
-        ) {
+        if !matches!(self.bar.menus[title][row], MenuItem::Entry { enabled: true, .. }) {
             return Reply::none();
         }
         let at = None;
@@ -211,10 +204,7 @@ impl Viewer {
         let Some(path) = self.given() else {
             return Reply::none();
         };
-        Reply {
-            spawn: vec![argv(path)],
-            ..Reply::none()
-        }
+        Reply { spawn: vec![argv(path)], ..Reply::none() }
     }
 
     pub(crate) fn context_rows(&self) -> Vec<(MenuItem, Option<(usize, usize)>)> {
@@ -252,10 +242,7 @@ impl Viewer {
         let flips = self.rewrite() == Some(save::Rewrite::Exif);
         // The frame is on the picture as it faces and sits in the window.
         let framed = self.crop.is_some();
-        let background = self
-            .folder
-            .current()
-            .is_some_and(reprisefs::pictures::is_picture);
+        let background = self.folder.current().is_some_and(reprisefs::pictures::is_picture);
         let live = [
             (title::FILE, row::SAVE_AS, file && shown),
             (title::FILE, row::EDIT_PICTURE, file && shown),

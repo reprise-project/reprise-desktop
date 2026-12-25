@@ -106,9 +106,7 @@ pub fn session() -> zbus::Result<Connection> {
 /// The program's one system bus connection, made on first use and again once it closes.
 pub fn system() -> zbus::Result<Connection> {
     static SYSTEM: Mutex<Option<Connection>> = Mutex::new(None);
-    cached(&SYSTEM, || {
-        connect(zbus::connection::Builder::system().method_timeout(METHOD_TIMEOUT))
-    })
+    cached(&SYSTEM, || connect(zbus::connection::Builder::system().method_timeout(METHOD_TIMEOUT)))
 }
 
 fn cached(
@@ -130,11 +128,7 @@ pub fn reconnect_pause(last: Duration, up_for: Duration) -> Duration {
     const FIRST: Duration = Duration::from_secs(1);
     const MOST: Duration = Duration::from_secs(30);
     const STEADY: Duration = Duration::from_secs(60);
-    if last.is_zero() || up_for >= STEADY {
-        FIRST
-    } else {
-        (last * 2).min(MOST)
-    }
+    if last.is_zero() || up_for >= STEADY { FIRST } else { (last * 2).min(MOST) }
 }
 
 /// Builds a connection whose I/O runs on a helper thread of its own, so any
@@ -394,10 +388,8 @@ async fn owner_stream(
         Err(e) => Err(e),
     };
     match owner_stream {
-        Ok(s) => items.push(
-            s.filter_map(move |m| ready(m.ok().and_then(|m| owner_item(m, name))))
-                .boxed(),
-        ),
+        Ok(s) => items
+            .push(s.filter_map(move |m| ready(m.ok().and_then(|m| owner_item(m, name)))).boxed()),
         Err(e) => {
             log::warn!("cannot follow the owner of {name}: {e}");
             failed = Some(e);
@@ -406,9 +398,7 @@ async fn owner_stream(
     // The streams held keep draining while the owner is read and each rule is added; what
     // arrives meanwhile is settled against the owner read and leads the stream.
     let mut announced = Vec::new();
-    let read = draining(&mut items, name_owner(conn, name), |item| {
-        announced.push(item)
-    });
+    let read = draining(&mut items, name_owner(conn, name), |item| announced.push(item));
     let (mut owner, mut early) = settle(read.await, announced, name, addressed);
     for rule in rules {
         let shown = rule.to_string();
@@ -425,9 +415,7 @@ async fn owner_stream(
         }
     }
     let later = items
-        .scan(owner, move |owner, item| {
-            ready(Some(accept(owner, item, name, addressed)))
-        })
+        .scan(owner, move |owner, item| ready(Some(accept(owner, item, name, addressed))))
         .filter_map(ready);
     let signals = futures_util::stream::iter(early).chain(later).boxed();
     (signals, failed)
@@ -448,18 +436,9 @@ mod tests {
     #[test]
     fn a_signal_counts_only_as_the_owners_broadcast() {
         assert!(broadcast_by(Some(":1.5"), None, Some(":1.5")));
-        assert!(
-            !broadcast_by(Some(":1.9"), None, Some(":1.5")),
-            "spoofed sender"
-        );
-        assert!(
-            !broadcast_by(Some(":1.5"), Some(":1.7"), Some(":1.5")),
-            "addressed to us"
-        );
-        assert!(
-            !broadcast_by(Some(":1.5"), None, None),
-            "nothing owns the name"
-        );
+        assert!(!broadcast_by(Some(":1.9"), None, Some(":1.5")), "spoofed sender");
+        assert!(!broadcast_by(Some(":1.5"), Some(":1.7"), Some(":1.5")), "addressed to us");
+        assert!(!broadcast_by(Some(":1.5"), None, None), "nothing owns the name");
     }
 
     #[test]
@@ -540,10 +519,7 @@ mod tests {
             accept(owner, signal(sender), "org.example", false).is_some()
         };
         assert!(accepted(&mut owner, ":1.6"), "the new owner");
-        assert!(
-            !accepted(&mut owner, ":1.5"),
-            "the owner read before the change"
-        );
+        assert!(!accepted(&mut owner, ":1.5"), "the owner read before the change");
     }
 
     #[test]
@@ -553,11 +529,7 @@ mod tests {
         assert_eq!(reconnect_pause(s(1), s(2)), s(2));
         assert_eq!(reconnect_pause(s(16), s(2)), s(30));
         assert_eq!(reconnect_pause(s(30), s(2)), s(30));
-        assert_eq!(
-            reconnect_pause(s(30), s(60)),
-            s(1),
-            "a connection that held"
-        );
+        assert_eq!(reconnect_pause(s(30), s(60)), s(1), "a connection that held");
     }
 
     /// A p2p client connection, made as [`session`] makes its own, and its server end.
@@ -588,10 +560,9 @@ mod tests {
             .unwrap()
         };
         let first = made(&mut server);
-        let kept = cached(&slot, || -> zbus::Result<Connection> {
-            panic!("made again while open")
-        })
-        .unwrap();
+        let kept =
+            cached(&slot, || -> zbus::Result<Connection> { panic!("made again while open") })
+                .unwrap();
         assert_eq!(kept.server_guid(), first.server_guid());
         let peer = server.take().unwrap();
         wait(peer.close()).unwrap();

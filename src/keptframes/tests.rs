@@ -25,10 +25,7 @@ fn frames_are_kept_per_set_of_screens_and_read_back_from_the_text() {
     assert!(k.store("eDP-1", "org.example.A", frame(10)));
     assert!(k.store("Dell U2720Q + eDP-1", "org.example.A", frame(900)));
     assert_eq!(k.get("eDP-1", "org.example.A"), Some(&frame(10)));
-    assert_eq!(
-        k.get("Dell U2720Q + eDP-1", "org.example.A"),
-        Some(&frame(900))
-    );
+    assert_eq!(k.get("Dell U2720Q + eDP-1", "org.example.A"), Some(&frame(900)));
     assert_eq!(k.get("eDP-1", "org.example.B"), None);
     let back = KeptFrames::parse(PathBuf::from("/nowhere"), &k.text());
     assert_eq!(back.get("eDP-1", "org.example.A"), Some(&frame(10)));
@@ -90,20 +87,12 @@ fn an_entry_that_does_not_read_is_dropped_alone() {
     assert!(k.get("s", "good").is_some());
     assert!(k.get("s", "bad").is_none());
     assert_eq!(k.clock, 7);
-    assert!(
-        KeptFrames::parse(PathBuf::from("/nowhere"), "not toml [")
-            .sets
-            .is_empty()
-    );
+    assert!(KeptFrames::parse(PathBuf::from("/nowhere"), "not toml [").sets.is_empty());
 }
 
 #[test]
 fn a_frame_under_the_smallest_kept_size_is_neither_stored_nor_read_back() {
-    let tiny = Remembered {
-        width: 75,
-        height: 32,
-        ..frame(1)
-    };
+    let tiny = Remembered { width: 75, height: 32, ..frame(1) };
     let mut k = kept();
     assert!(k.store("s", "a", frame(1)));
     assert!(!k.store("s", "a", tiny), "75x32 is not stored");
@@ -176,11 +165,7 @@ fn a_window_that_opened_maximized_at_its_own_request_is_not_kept_at_the_maximize
     let t = open_maximized(&mut h, &mut c);
     c.side.shells[t.shell].toplevel.unset_maximized();
     h.roundtrip(&mut c);
-    assert_eq!(
-        asked_client(&h, t),
-        (0, 0),
-        "restored, it picks its own size"
-    );
+    assert_eq!(asked_client(&h, t), (0, 0), "restored, it picks its own size");
 }
 
 #[test]
@@ -197,11 +182,7 @@ fn a_program_reopens_where_and_at_the_size_its_last_window_closed() {
     let r = frame_of(&h, t);
     assert_eq!((r.x, r.y), (400, 300));
     assert_ne!((first.x, first.y), (400, 300), "not where a new one opens");
-    assert_eq!(
-        asked(&h, t),
-        (left.width, left.height),
-        "the size it was left at"
-    );
+    assert_eq!(asked(&h, t), (left.width, left.height), "the size it was left at");
     let again = h.map_toplevel(&mut c, APP, 300, 200);
     let r2 = frame_of(&h, again);
     assert!(
@@ -222,11 +203,7 @@ fn an_x11_window_drawing_its_own_shadow_is_kept_at_the_frame_it_shows_and_reopen
     h.state.move_to(t, 400, 300);
     h.hide_x11(&x, t);
     let k = h.state.wm.kept.get(&set, APP).expect("a kept frame");
-    assert_eq!(
-        (k.x, k.y, k.width, k.height),
-        (426, 323, 800, 647),
-        "the frame inside its shadow"
-    );
+    assert_eq!((k.x, k.y, k.width, k.height), (426, 323, 800, 647), "the frame inside its shadow");
     let t = h.map_x11_csd(&x, APP, (852, 699), shadow);
     assert_eq!(
         h.state.win(t).unwrap().frame_rect(),
@@ -337,11 +314,7 @@ fn an_x11_window_whose_shadow_comes_before_it_draws_its_restored_size_grows_the_
         s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
     });
     let win = h.state.win(t).unwrap();
-    assert_eq!(
-        win.client_size(),
-        (600, 500),
-        "the client has not drawn its restored size"
-    );
+    assert_eq!(win.client_size(), (600, 500), "the client has not drawn its restored size");
     let asked = win.x11().unwrap().last_configure();
     assert_eq!(
         (asked.loc.x, asked.loc.y, asked.size.w, asked.size.h),
@@ -365,8 +338,7 @@ fn an_x11_window_snapped_after_its_restore_keeps_its_zone_when_its_shadow_comes(
     h.state.move_to(t, 400, 300);
     h.state.set_maximized(t, true);
     h.state.set_maximized(t, false);
-    h.state
-        .snap_place(t, crate::raster::Rect::new(0, 0, 960, 1050));
+    h.state.snap_place(t, crate::raster::Rect::new(0, 0, 960, 1050));
     h.set_x11_property(&x, t, "_GTK_FRAME_EXTENTS", &[26, 26, 23, 29]);
     h.until("the shadow is known", |s| {
         s.win(t).unwrap().client_shadow != crate::raster::Insets::ZERO
@@ -447,11 +419,7 @@ fn a_programs_tiny_first_window_leaves_its_kept_size_alone() {
     close(&mut h, &mut c, t);
     assert_eq!(h.state.wm.kept.get(&set, APP).cloned(), kept);
     let t = h.map_toplevel(&mut c, APP, 300, 200);
-    assert_eq!(
-        asked_client(&h, t),
-        (500, 400),
-        "opens at the size kept before"
-    );
+    assert_eq!(asked_client(&h, t), (500, 400), "opens at the size kept before");
 }
 
 #[test]
@@ -479,37 +447,17 @@ fn a_small_window_with_no_title_of_its_own_opens_without_the_kept_frame() {
         };
         h.state.plan_for(&s, None, None).and_then(|w| w.state)
     };
-    assert_eq!(
-        plan("", Some((75, 32))),
-        None,
-        "a placeholder opens as it is"
-    );
-    assert_eq!(
-        plan("", Some((300, 32))),
-        None,
-        "32 high is under the floor"
-    );
+    assert_eq!(plan("", Some((75, 32))), None, "a placeholder opens as it is");
+    assert_eq!(plan("", Some((300, 32))), None, "32 high is under the floor");
     assert_eq!(
         plan("org.example.notes", Some((75, 32))),
         None,
         "its program's name is no title of its own"
     );
     let max = Some(WindowState::Maximized);
-    assert_eq!(
-        plan("Notes", Some((75, 32))),
-        max,
-        "a titled one is maximized"
-    );
-    assert_eq!(
-        plan("", Some((MIN_SIZE.0, MIN_SIZE.1))),
-        max,
-        "the floor itself is kept"
-    );
-    assert_eq!(
-        plan("", None),
-        max,
-        "a size not known yet is no placeholder"
-    );
+    assert_eq!(plan("Notes", Some((75, 32))), max, "a titled one is maximized");
+    assert_eq!(plan("", Some((MIN_SIZE.0, MIN_SIZE.1))), max, "the floor itself is kept");
+    assert_eq!(plan("", None), max, "a size not known yet is no placeholder");
 }
 
 #[test]
@@ -612,18 +560,10 @@ fn an_x11_window_shown_again_with_its_dragged_size_as_the_user_size_keeps_the_fi
     assert_eq!(client(&h, t), (700, 400), "the size the user dragged");
     h.hide_x11(&x, t);
     let kept = h.state.wm.kept.get(&set, APP).expect("a kept frame");
-    assert_eq!(
-        kept.asked,
-        Some((500, 300)),
-        "the user size of the first map"
-    );
+    assert_eq!(kept.asked, Some((500, 300)), "the user size of the first map");
     let t = h.map_x11_hinted(&x, APP, (500, 300), (0, 0), &user(500, 300));
     drawn(&mut h, t);
-    assert_eq!(
-        client(&h, t),
-        (700, 400),
-        "the next launch opens at the kept size"
-    );
+    assert_eq!(client(&h, t), (700, 400), "the next launch opens at the kept size");
 }
 
 #[test]
@@ -643,16 +583,9 @@ fn a_maximized_program_reopens_maximized_on_the_screen_it_was_on() {
     let win = h.state.win(t.id).unwrap();
     assert!(win.maximized, "maximized again");
     let r = win.frame_rect();
-    assert!(
-        b.contains(r.x + r.width / 2, r.y + r.height / 2),
-        "on TEST-2: {r:?}"
-    );
+    assert!(b.contains(r.x + r.width / 2, r.y + r.height / 2), "on TEST-2: {r:?}");
     let saved = win.saved.expect("a frame to restore to");
-    assert_eq!(
-        (saved.x, saved.y),
-        (b.x + 50, b.y + 60),
-        "restores where it was"
-    );
+    assert_eq!((saved.x, saved.y), (b.x + 50, b.y + 60), "restores where it was");
 }
 
 #[test]
@@ -663,19 +596,14 @@ fn a_program_closed_while_snapped_reopens_at_its_frame_from_before_the_snap() {
     resize(&mut h, &mut c, t, 500, 400);
     h.state.move_to(t.id, 400, 300);
     let before = frame_of(&h, t);
-    h.state
-        .snap_to_zone(t.id, crate::raster::Rect::new(0, 0, 960, 1040));
+    h.state.snap_to_zone(t.id, crate::raster::Rect::new(0, 0, 960, 1040));
     h.roundtrip(&mut c);
     assert_eq!(frame_of(&h, t).height, 1040, "snapped to the left half");
     close(&mut h, &mut c, t);
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     let r = frame_of(&h, t);
     assert_eq!((r.x, r.y), (400, 300), "where it was before the snap");
-    assert_eq!(
-        asked(&h, t),
-        (before.width, before.height),
-        "the size from before the snap"
-    );
+    assert_eq!(asked(&h, t), (before.width, before.height), "the size from before the snap");
 }
 
 #[test]
@@ -727,11 +655,7 @@ fn a_monitor_back_on_another_connector_keeps_its_programs_places() {
     h.pointer_to(10.0, 10.0);
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     let r = frame_of(&h, t);
-    assert_eq!(
-        (r.x, r.y),
-        (b.x + 100, b.y + 80),
-        "where it was left, on DP-7"
-    );
+    assert_eq!((r.x, r.y), (b.x + 100, b.y + 80), "where it was left, on DP-7");
 }
 
 #[test]
@@ -739,9 +663,7 @@ fn twin_monitors_have_one_id_wherever_it_is_asked() {
     let mut h = Harness::new();
     let one = h.output("TEST-1", 1920, 1080);
     let two = h.output("TEST-2", 1280, 1024);
-    let ids: Vec<_> = [&one, &two]
-        .map(|o| h.state.monitor_id(o).expect("in the layout"))
-        .into();
+    let ids: Vec<_> = [&one, &two].map(|o| h.state.monitor_id(o).expect("in the layout")).into();
     assert_ne!(ids[0], ids[1], "serial-less twins told apart");
     for (o, id) in [&one, &two].into_iter().zip(&ids) {
         assert_eq!(h.state.output_of_monitor(id).as_ref(), Some(o));
@@ -833,18 +755,11 @@ fn a_program_started_on_another_screen_opens_there_at_its_kept_place_and_size() 
     let mut h = one_screen();
     let one = h.state.scene.outputs()[0].clone();
     let two = h.output("TEST-2", 1280, 1024);
-    let (a, b) = (
-        h.state.layout_box(Some(&one)),
-        h.state.layout_box(Some(&two)),
-    );
+    let (a, b) = (h.state.layout_box(Some(&one)), h.state.layout_box(Some(&two)));
     keep(&mut h, "TEST-2", 600, 500);
     let (mut c, t) = launch_on(&mut h, &one, PID);
     let r = frame_of(&h, t);
-    assert_eq!(
-        (r.x, r.y),
-        (a.x + 600, a.y + 500),
-        "TEST-2's place on TEST-1"
-    );
+    assert_eq!((r.x, r.y), (a.x + 600, a.y + 500), "TEST-2's place on TEST-1");
     assert_eq!(asked(&h, t), (500, 400), "at the kept size");
     close(&mut h, &mut c, t);
     keep(&mut h, "TEST-2", 600, 500);
@@ -856,11 +771,7 @@ fn a_program_started_on_another_screen_opens_there_at_its_kept_place_and_size() 
     let (_c, t) = launch_on(&mut h, &two, PID);
     let r = frame_of(&h, t);
     let area = h.state.usable_area(Some(&two));
-    assert_eq!(
-        (r.x, r.y),
-        (area.right() - 500, b.y + 300),
-        "moved inside TEST-2's work area"
-    );
+    assert_eq!((r.x, r.y), (area.right() - 500, b.y + 300), "moved inside TEST-2's work area");
 }
 
 #[test]
@@ -881,10 +792,7 @@ fn a_start_handed_to_a_running_program_opens_its_window_on_the_starts_screen() {
     let mut c = h.connect();
     let t = h.map_toplevel(&mut c, HANDED, 300, 200);
     let a = h.state.layout_box(Some(&one));
-    assert_eq!(
-        (frame_of(&h, t).x, frame_of(&h, t).y),
-        (a.x + 600, a.y + 500)
-    );
+    assert_eq!((frame_of(&h, t).x, frame_of(&h, t).y), (a.x + 600, a.y + 500));
 }
 
 #[test]
@@ -1016,10 +924,7 @@ fn a_harness_forgetting_its_frames_leaves_another_harness_file_alone() {
     let mut other = one_screen();
     other.state.forget_window_frames();
     crate::state::flush();
-    assert_eq!(
-        std::fs::read_to_string(&kept.state.wm.kept.path).unwrap(),
-        "kept"
-    );
+    assert_eq!(std::fs::read_to_string(&kept.state.wm.kept.path).unwrap(), "kept");
 }
 
 #[test]
@@ -1142,23 +1047,13 @@ fn a_frame_size_from_an_older_file_opens_as_that_frame_once_and_is_kept_as_the_c
     let t = h.map_toplevel(&mut c, APP, 300, 200);
     assert_eq!(asked(&h, t), (500, 400), "the old size is the frame's");
     let client = asked_client(&h, t);
-    assert!(
-        client.0 < 500 && client.1 < 400,
-        "{client:?} inside the frame"
-    );
+    assert!(client.0 < 500 && client.1 < 400, "{client:?} inside the frame");
     h.resize_self(&mut c, t, client.0, client.1);
     close(&mut h, &mut c, t);
     let kept = h.state.wm.kept.get(&set, APP).unwrap();
-    assert_eq!(
-        (kept.width, kept.height, kept.client),
-        (client.0, client.1, true)
-    );
+    assert_eq!((kept.width, kept.height, kept.client), (client.0, client.1, true));
     let back = KeptFrames::parse(PathBuf::from("/nowhere"), &h.state.wm.kept.text());
-    assert_eq!(
-        back.get(&set, APP),
-        Some(kept),
-        "the file says the size is the client's"
-    );
+    assert_eq!(back.get(&set, APP), Some(kept), "the file says the size is the client's");
 }
 
 fn text_size(h: &mut Harness, size: u32) {

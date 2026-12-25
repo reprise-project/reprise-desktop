@@ -83,10 +83,7 @@ impl<T: Clone> OnNeed<T> {
                 None
             }
         };
-        *self.0.borrow_mut() = Some(Made {
-            context,
-            fx: fx.clone(),
-        });
+        *self.0.borrow_mut() = Some(Made { context, fx: fx.clone() });
         fx
     }
 
@@ -126,10 +123,7 @@ pub fn wanted(config: &Config) -> Vec<Effect> {
             Effect::Flip,
             config.switcher.flip && config.interface == reprisekit::interface::Interface::Glass,
         ),
-        (
-            Effect::Strokes,
-            matches!(config.screensaver.kind, Kind::Starfield | Kind::Mystify),
-        ),
+        (Effect::Strokes, matches!(config.screensaver.kind, Kind::Starfield | Kind::Mystify)),
     ]
     .into_iter()
     .filter_map(|(e, on)| on.then_some(e))
@@ -164,16 +158,13 @@ fn schedule(state: &mut State) {
         return;
     };
     let generation = b.warm.as_ref().map_or(0, |w| w.generation + 1);
-    b.warm = Some(Warm {
-        wanted: wanted.clone(),
-        generation,
-    });
+    b.warm = Some(Warm { wanted: wanted.clone(), generation });
     let mut left = wanted;
     let mut since = None;
     let timer = Timer::from_duration(WARM_AFTER);
-    let inserted = state.handle.insert_source(timer, move |_, _, state| {
-        step(state, generation, &mut left, &mut since)
-    });
+    let inserted = state
+        .handle
+        .insert_source(timer, move |_, _, state| step(state, generation, &mut left, &mut since));
     if let Err(e) = inserted {
         log::warn!("shaders: no warm-up: {}", e.error);
     }
@@ -187,13 +178,7 @@ fn step(
     left: &mut Vec<Effect>,
     since: &mut Option<Instant>,
 ) -> TimeoutAction {
-    let State {
-        backend,
-        glass,
-        water,
-        virtual_outputs,
-        ..
-    } = state;
+    let State { backend, glass, water, virtual_outputs, .. } = state;
     let Some(b) = backend.as_mut() else {
         return TimeoutAction::Drop;
     };
@@ -216,11 +201,7 @@ fn step(
 }
 
 fn quiet_for(waited: Duration) -> Duration {
-    if waited < PATIENCE {
-        QUIET
-    } else {
-        Duration::ZERO
-    }
+    if waited < PATIENCE { QUIET } else { Duration::ZERO }
 }
 
 /// `asked`: a frame is asked for or in flight; `next`: one is due then; `last`: one was shown then.
@@ -268,25 +249,15 @@ mod tests {
         let context = ContextId::new();
         let made = OnNeed::default();
         assert_eq!(made.made(), None);
-        assert_eq!(
-            made.get_on(context.clone(), "test", || Ok(7), not_reported),
-            Some(7)
-        );
-        let again = made.get_on(
-            context.clone(),
-            "test",
-            || unreachable!("made once"),
-            not_reported,
-        );
+        assert_eq!(made.get_on(context.clone(), "test", || Ok(7), not_reported), Some(7));
+        let again =
+            made.get_on(context.clone(), "test", || unreachable!("made once"), not_reported);
         assert_eq!(again, Some(7));
         assert_eq!(made.made(), Some(7));
         let failed: OnNeed<u8> = OnNeed::default();
         let mut reported = 0;
         let link = || Err(GlesError::ProgramLinkError);
-        assert_eq!(
-            failed.get_on(context.clone(), "test", link, |_| reported += 1),
-            None
-        );
+        assert_eq!(failed.get_on(context.clone(), "test", link, |_| reported += 1), None);
         let again = failed.get_on(context, "test", || unreachable!("tried once"), not_reported);
         assert_eq!(again, None);
         assert_eq!(reported, 1);
@@ -299,9 +270,7 @@ mod tests {
         let context = ContextId::new();
         let fx = OnNeed::default();
         let lost = || {
-            Err(GlesError::ContextActivationError(MakeCurrentError::from(
-                EGLError::ContextLost,
-            )))
+            Err(GlesError::ContextActivationError(MakeCurrentError::from(EGLError::ContextLost)))
         };
         assert_eq!(fx.get_on(context.clone(), "test", lost, not_reported), None);
         assert_eq!(fx.get_on(context, "test", || Ok(7), not_reported), Some(7));
@@ -310,14 +279,8 @@ mod tests {
     #[test]
     fn a_new_context_makes_the_shaders_again() {
         let fx = OnNeed::default();
-        assert_eq!(
-            fx.get_on(ContextId::new(), "test", || Ok(1), not_reported),
-            Some(1)
-        );
-        assert_eq!(
-            fx.get_on(ContextId::new(), "test", || Ok(2), not_reported),
-            Some(2)
-        );
+        assert_eq!(fx.get_on(ContextId::new(), "test", || Ok(1), not_reported), Some(1));
+        assert_eq!(fx.get_on(ContextId::new(), "test", || Ok(2), not_reported), Some(2));
     }
 
     fn config(toml: &str) -> Config {
@@ -357,22 +320,13 @@ mod tests {
         let quiet = quiet_for(ms(0));
         assert_eq!(quiet, QUIET);
         assert!(busy(true, None, None, now, quiet), "a frame asked for");
-        assert!(
-            busy(false, Some(now + ms(100)), None, now, quiet),
-            "a step due soon"
-        );
+        assert!(busy(false, Some(now + ms(100)), None, now, quiet), "a step due soon");
         assert!(
             !busy(false, Some(now + ms(2000)), None, now, quiet),
             "a timer firing in 2 s leaves a gap"
         );
-        assert!(
-            busy(false, None, Some(now - ms(100)), now, quiet),
-            "just flipped"
-        );
-        assert!(
-            !busy(false, None, Some(now - QUIET), now, quiet),
-            "quiet for 500 ms"
-        );
+        assert!(busy(false, None, Some(now - ms(100)), now, quiet), "just flipped");
+        assert!(!busy(false, None, Some(now - QUIET), now, quiet), "quiet for 500 ms");
         let patient = quiet_for(PATIENCE);
         assert_eq!(patient, Duration::ZERO);
         assert!(
@@ -401,11 +355,7 @@ mod tests {
         for effect in wanted(&starfield) {
             make(&glass, &water, &mut renderer, effect);
         }
-        assert_eq!(
-            glass.compiled(),
-            [false, false, true],
-            "a stroke saver's shader"
-        );
+        assert_eq!(glass.compiled(), [false, false, true], "a stroke saver's shader");
     }
 
     #[cfg(target_env = "gnu")]
@@ -448,9 +398,6 @@ mod tests {
         make(&glass, &water, &mut renderer, Effect::Glass);
         assert_eq!(glass.compiled(), [true, false, false]);
         let left = freed(&mut renderer);
-        assert!(
-            left < TABLES,
-            "{left} bytes of the compiler's {kept} were left"
-        );
+        assert!(left < TABLES, "{left} bytes of the compiler's {kept} were left");
     }
 }

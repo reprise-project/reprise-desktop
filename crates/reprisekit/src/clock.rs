@@ -1,11 +1,7 @@
 /// The hour, minute and second hands, in turns clockwise from 12.
 pub fn turns((h, m, s): (u32, u32, u32)) -> (f64, f64, f64) {
     let (h, m, s) = (f64::from(h % 12), f64::from(m), f64::from(s));
-    (
-        (h + m / 60.0 + s / 3600.0) / 12.0,
-        (m + s / 60.0) / 60.0,
-        s / 60.0,
-    )
+    ((h + m / 60.0 + s / 3600.0) / 12.0, (m + s / 60.0) / 60.0, s / 60.0)
 }
 
 #[cfg(test)]

@@ -51,11 +51,7 @@ fn full_widths(version: i32) -> [i32; 3] {
     [name + floor - v, v, kind]
 }
 fn columns() -> [String; 3] {
-    [
-        tr!("column-name"),
-        tr!("column-version"),
-        tr!("column-type"),
-    ]
+    [tr!("column-name"), tr!("column-version"), tr!("column-type")]
 }
 const ABOUT_Y: i32 = 296;
 const PROGRESS_Y: i32 = 318;
@@ -199,11 +195,7 @@ pub struct Window {
 }
 
 fn button(label: &str, enabled: bool, default: bool) -> Control {
-    Control::Button {
-        label: label.into(),
-        enabled,
-        default,
-    }
+    Control::Button { label: label.into(), enabled, default }
 }
 
 impl Window {
@@ -213,19 +205,11 @@ impl Window {
             Item::new("message", Rect::default(), Control::Lines(Vec::new())),
             Item::label("about", Rect::default(), ""),
             Item::label("progress", Rect::default(), ""),
-            Item::new(
-                "check",
-                Rect::default(),
-                button(&tr!("check-now"), true, false),
-            ),
+            Item::new("check", Rect::default(), button(&tr!("check-now"), true, false)),
             Item::new("programs", Rect::default(), Control::Blank),
             Item::new("restart", Rect::default(), Control::Blank),
             Item::new("act", Rect::default(), button(&tr!("install"), false, true)),
-            Item::new(
-                "close",
-                Rect::default(),
-                button(&kit_tr!("close"), true, false),
-            ),
+            Item::new("close", Rect::default(), button(&kit_tr!("close"), true, false)),
         ];
         let mut form = Form::new(items);
         form.set_focus(None);
@@ -233,11 +217,7 @@ impl Window {
         let mut w = Window {
             form,
             list: ListView {
-                columns: titles
-                    .iter()
-                    .zip(COLUMN_W)
-                    .map(|(t, w)| Column::new(t, w))
-                    .collect(),
+                columns: titles.iter().zip(COLUMN_W).map(|(t, w)| Column::new(t, w)).collect(),
                 checks: Some(Vec::new()),
                 ..ListView::default()
             },
@@ -288,29 +268,12 @@ impl Window {
         let about_h = if c.about > 0 { 0 } else { LINE_H + c.told };
         let btn_y = BTN_Y - under;
         let rects = [
-            (
-                "message",
-                Rect::new(
-                    MSG_X,
-                    14,
-                    MSG_W - c.width,
-                    LINE_H * c.message_lines() as i32,
-                ),
-            ),
-            (
-                "about",
-                Rect::new(MARGIN, ABOUT_Y - c.list - c.line, wide, about_h),
-            ),
-            (
-                "progress",
-                Rect::new(MARGIN, PROGRESS_Y - c.progress_up(), wide, LINE_H),
-            ),
+            ("message", Rect::new(MSG_X, 14, MSG_W - c.width, LINE_H * c.message_lines() as i32)),
+            ("about", Rect::new(MARGIN, ABOUT_Y - c.list - c.line, wide, about_h)),
+            ("progress", Rect::new(MARGIN, PROGRESS_Y - c.progress_up(), wide, LINE_H)),
             ("check", Rect::new(MARGIN, btn_y, CHECK_W, BUTTON_H)),
             ("act", Rect::new(ACT_X - c.width, btn_y, ACT_W, BUTTON_H)),
-            (
-                "close",
-                Rect::new(CLOSE_X - c.width, btn_y, BUTTON_W, BUTTON_H),
-            ),
+            ("close", Rect::new(CLOSE_X - c.width, btn_y, BUTTON_W, BUTTON_H)),
         ];
         for (id, r) in rects {
             if let Some(item) = self.form.item_mut(id) {
@@ -318,12 +281,7 @@ impl Window {
             }
         }
         let band_y = btn_y - form::BAND_ABOVE;
-        self.form.band = Some(Rect::new(
-            0,
-            band_y,
-            CLIENT.0 - c.width,
-            CLIENT.1 - under - band_y,
-        ));
+        self.form.band = Some(Rect::new(0, band_y, CLIENT.0 - c.width, CLIENT.1 - under - band_y));
     }
 
     /// Fit the columns to a cut `was` px narrower before: columns at their shares take the new
@@ -362,12 +320,7 @@ impl Window {
     }
 
     fn bar(&self) -> Rect {
-        Rect::new(
-            BAR.x,
-            BAR.y - self.cut.under(),
-            BAR.width - self.cut.width,
-            BAR.height,
-        )
+        Rect::new(BAR.x, BAR.y - self.cut.under(), BAR.width - self.cut.width, BAR.height)
     }
 
     /// The list's rect at the text size the form was last drawn at.
@@ -377,12 +330,7 @@ impl Window {
 
     fn list_at(&self, units: TextUnits) -> Rect {
         let c = self.cut;
-        units.rect(Rect::new(
-            LIST.x,
-            LIST.y - c.line,
-            LIST.width - c.width,
-            LIST.height - c.list,
-        ))
+        units.rect(Rect::new(LIST.x, LIST.y - c.line, LIST.width - c.width, LIST.height - c.list))
     }
 
     pub fn selected(&self) -> Option<&Update> {
@@ -417,11 +365,7 @@ impl Window {
 
     #[cfg(test)]
     fn checked(&self) -> Vec<Update> {
-        self.rows
-            .iter()
-            .filter(|u| self.wanted(u))
-            .cloned()
-            .collect()
+        self.rows.iter().filter(|u| self.wanted(u)).cloned().collect()
     }
 
     /// Refill the list from `updates`, keeping checks and the selection where the update remains.
@@ -444,10 +388,7 @@ impl Window {
         for (i, u) in self.rows.iter().enumerate() {
             let g = u.origin.group();
             if i == 0 || self.rows[i - 1].origin.group() != g {
-                self.list.groups.push(Group {
-                    title: g.title(self.family),
-                    first: i,
-                });
+                self.list.groups.push(Group { title: g.title(self.family), first: i });
             }
         }
         let at = (self.show.take().or(keep))
@@ -467,12 +408,7 @@ impl Window {
         text: &TextRenderer,
         forms: &Theme,
     ) {
-        let greyed = |w: &Window| {
-            w.rows
-                .iter()
-                .map(|u| !w.rights.covers(u))
-                .collect::<Vec<_>>()
-        };
+        let greyed = |w: &Window| w.rows.iter().map(|u| !w.rights.covers(u)).collect::<Vec<_>>();
         if self.rows != updates || self.list.rows.greyed != greyed(self) {
             self.fill(updates, &forms.controls());
         }
@@ -507,15 +443,11 @@ impl Window {
                 false => Control::Lines(self.told.clone()),
             };
         }
-        self.form
-            .set_text("progress", &model::progress_line(phase, self.skipped));
+        self.form.set_text("progress", &model::progress_line(phase, self.skipped));
 
         let busy = phase.busy();
         self.form.set_enabled("check", !busy);
-        let restart = matches!(
-            phase,
-            Phase::Installed(Restart::System) | Phase::RestartDue(_)
-        );
+        let restart = matches!(phase, Phase::Installed(Restart::System) | Phase::RestartDue(_));
         let installs =
             (self.rows.iter()).any(|u| self.wanted(u) && !self.brought.contains(&u.key()));
         let install = !busy && !held && installs;
@@ -531,20 +463,8 @@ impl Window {
         let (restart_x, y) = (RESTART_X - self.cut.width, BTN_Y - self.cut.under());
         let programs = !self.restart_beside || PROGRAMS_X + PROGRAMS_W + BUTTON_GAP <= restart_x;
         for (id, there, label, x, w) in [
-            (
-                "programs",
-                programs,
-                tr!("open-programs"),
-                PROGRAMS_X,
-                PROGRAMS_W,
-            ),
-            (
-                "restart",
-                self.restart_beside,
-                tr!("restart-now"),
-                restart_x,
-                ACT_W,
-            ),
+            ("programs", programs, tr!("open-programs"), PROGRAMS_X, PROGRAMS_W),
+            ("restart", self.restart_beside, tr!("restart-now"), restart_x, ACT_W),
         ] {
             let Some(item) = self.form.item_mut(id) else {
                 continue;
@@ -582,9 +502,7 @@ impl Window {
         };
         let wide = forms.text.len(LIST.width - self.cut.width);
         let lines = reprisekit::text::wrap(text, &about, wide, forms.fonts.size_px);
-        self.told = (lines.into_iter().map(String::from))
-            .filter(|_| !about.is_empty())
-            .collect();
+        self.told = (lines.into_iter().map(String::from)).filter(|_| !about.is_empty()).collect();
         self.fit(self.size, forms.text, &forms.controls());
     }
 
@@ -595,13 +513,7 @@ impl Window {
     }
 
     fn flipped(&mut self, i: usize) {
-        let on = self
-            .list
-            .checks
-            .as_ref()
-            .and_then(|c| c.get(i))
-            .copied()
-            .unwrap_or(true);
+        let on = self.list.checks.as_ref().and_then(|c| c.get(i)).copied().unwrap_or(true);
         let Some(u) = self.rows.get(i) else {
             return;
         };
@@ -640,8 +552,7 @@ impl Window {
 
     pub fn list_shape(&self, x: i32, y: i32, cm: &ControlMetrics) -> Shape {
         let list = self.list_rect();
-        self.list
-            .shape(&listview::layout(&self.list, list, cm), x, y)
+        self.list.shape(&listview::layout(&self.list, list, cm), x, y)
     }
 
     /// A cut cell under the pointer tips its whole text. Whether to draw again.
@@ -743,26 +654,12 @@ impl Window {
         forms: &Theme,
         phase: &Phase,
     ) {
-        let paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let paint = Paint { s: 1, ..forms.paint() };
         c.fill_rect(c.bounds(), theme.colors.button_face);
         form::draw(c, text, &paint, &self.form, true, forms.fonts.size_px);
         let lay = listview::layout(&self.list, self.list_rect(), &theme.controls());
-        let list_paint = self.form.on_content(&Paint {
-            s: 1,
-            ..theme.paint()
-        });
-        listview::draw(
-            c,
-            text,
-            &list_paint,
-            &self.list,
-            &lay,
-            None,
-            theme.fonts.size_px,
-        );
+        let list_paint = self.form.on_content(&Paint { s: 1, ..theme.paint() });
+        listview::draw(c, text, &list_paint, &self.list, &lay, None, theme.fonts.size_px);
         if let Phase::Installing { fraction, .. } = phase {
             let bar = forms.text.rect(self.bar());
             draw_running_progress(c, &paint, bar, fraction.unwrap_or(0.0));
@@ -806,10 +703,7 @@ mod tests {
     }
 
     fn enabled(w: &Window, id: &str) -> bool {
-        matches!(
-            w.form.item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        matches!(w.form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
     }
 
     struct Env {
@@ -819,10 +713,7 @@ mod tests {
 
     impl Env {
         fn new() -> Env {
-            Env {
-                text: TextRenderer::load(&FontConfig::default()),
-                theme: Theme::default(),
-            }
+            Env { text: TextRenderer::load(&FontConfig::default()), theme: Theme::default() }
         }
         fn sync(&self, w: &mut Window, phase: &Phase, ups: &[Update]) {
             w.sync(phase, ups, false, &self.text, &self.theme);
@@ -899,11 +790,7 @@ mod tests {
             })
             .chain([{
                 let mut w = Window::new(None, Family::Debian);
-                w.rights = model::Rights {
-                    packages: false,
-                    flatpak: false,
-                    snaps: false,
-                };
+                w.rights = model::Rights { packages: false, flatpak: false, snaps: false };
                 w.skipped.packages = true;
                 w.sync(&Phase::Ready, &ups[..2], false, text, forms);
                 ("Ready to an account that does not install".into(), w.form)
@@ -971,11 +858,7 @@ mod tests {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
         let mut w = Window::new(None, Family::Debian);
-        w.rights = model::Rights {
-            packages: false,
-            flatpak: true,
-            snaps: false,
-        };
+        w.rights = model::Rights { packages: false, flatpak: true, snaps: false };
         let runtime = Update {
             id: "runtime/org.example.Platform/x86_64/24".into(),
             name: "Platform".into(),
@@ -992,11 +875,7 @@ mod tests {
 
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
-        assert_eq!(
-            w.list.checks,
-            Some(vec![false, true]),
-            "a greyed box does not toggle"
-        );
+        assert_eq!(w.list.checks, Some(vec![false, true]), "a greyed box does not toggle");
         w.list_key(&form::Key::Down, &cm);
         w.list_key(&form::Key::Space, &cm);
         env.sync(&mut w, &Phase::Ready, &ups);
@@ -1015,10 +894,9 @@ mod tests {
     fn a_restart_puts_restart_now_beside_install_or_in_its_place_with_nothing_to_install() {
         let env = Env::new();
         let cm = env.theme.look.controls_at_100();
-        for phase in [
-            Phase::Installed(Restart::System),
-            Phase::RestartDue(crate::restart::Due::Reprise),
-        ] {
+        for phase in
+            [Phase::Installed(Restart::System), Phase::RestartDue(crate::restart::Due::Reprise)]
+        {
             let mut w = Window::new(None, Family::Debian);
             env.sync(&mut w, &phase, &[update("bash")]);
             assert_eq!(label(&w, "act"), "&Install");
@@ -1031,10 +909,7 @@ mod tests {
             w.list_key(&form::Key::Space, &cm);
             env.sync(&mut w, &phase, &[update("bash")]);
             assert_eq!(label(&w, "act"), "&Restart Now");
-            assert_eq!(
-                w.form.item("restart").map(|i| &i.control),
-                Some(&Control::Blank)
-            );
+            assert_eq!(w.form.item("restart").map(|i| &i.control), Some(&Control::Blank));
             assert_eq!(w.event(form::Event::Pressed("restart")), Outcome::None);
             assert_eq!(w.event(form::Event::Default), Outcome::Restart);
         }
@@ -1075,29 +950,11 @@ mod tests {
         let mut w = Window::new(None, Family::Debian);
         let ups = mixed();
         env.sync(&mut w, &Phase::Ready, &ups);
-        let heads: Vec<(&str, usize)> = w
-            .list
-            .groups
-            .iter()
-            .map(|g| (g.title.as_str(), g.first))
-            .collect();
-        assert_eq!(
-            heads,
-            [
-                ("System packages", 0),
-                ("Flatpak", 2),
-                ("Snaps", 4),
-                ("Firmware", 5)
-            ]
-        );
-        assert_eq!(
-            w.list.rows.rows[4].cells,
-            ["core24", "20250504 → 20261106", "Update"]
-        );
-        assert_eq!(
-            w.list.rows.rows[5].cells,
-            ["Integrated Webcam", "1.2.2 → 1.2.4", "Update"]
-        );
+        let heads: Vec<(&str, usize)> =
+            w.list.groups.iter().map(|g| (g.title.as_str(), g.first)).collect();
+        assert_eq!(heads, [("System packages", 0), ("Flatpak", 2), ("Snaps", 4), ("Firmware", 5)]);
+        assert_eq!(w.list.rows.rows[4].cells, ["core24", "20250504 → 20261106", "Update"]);
+        assert_eq!(w.list.rows.rows[5].cells, ["Integrated Webcam", "1.2.2 → 1.2.4", "Update"]);
         assert_eq!(w.list.rows.rows[2].cells[2], "Application (user)");
         assert_eq!(w.list.rows.rows[3].cells[2], "Runtime (system)");
 
@@ -1114,17 +971,7 @@ mod tests {
         model::sort(&mut more);
         env.sync(&mut w, &Phase::Ready, &more);
         let names: Vec<String> = w.checked().into_iter().map(|u| u.name).collect();
-        assert_eq!(
-            names,
-            [
-                "bash",
-                "curl",
-                "zlib",
-                "Editor",
-                "core24",
-                "Integrated Webcam"
-            ]
-        );
+        assert_eq!(names, ["bash", "curl", "zlib", "Editor", "core24", "Integrated Webcam"]);
     }
 
     #[test]
@@ -1137,26 +984,18 @@ mod tests {
         let ups = mixed();
         let mut w = Window::new(None, Family::Arch);
         env.sync(&mut w, &Phase::Ready, &ups);
-        assert_eq!(
-            w.list.groups[0].title,
-            "System packages are updated together"
-        );
+        assert_eq!(w.list.groups[0].title, "System packages are updated together");
         w.list_key(&form::Key::Space, &cm);
         assert_eq!(names(&w), others);
-        assert_eq!(
-            w.list.checks,
-            Some(vec![false, false, true, true, true, true])
-        );
+        assert_eq!(w.list.checks, Some(vec![false, false, true, true, true, true]));
 
         let mut more = ups.clone();
         more.push(update("curl"));
         model::sort(&mut more);
         env.sync(&mut w, &Phase::Ready, &more);
         assert_eq!(names(&w), others, "a package found later stays out too");
-        let mut renewed: Vec<Update> = (more.iter())
-            .filter(|u| u.origin != Origin::Package)
-            .cloned()
-            .collect();
+        let mut renewed: Vec<Update> =
+            (more.iter()).filter(|u| u.origin != Origin::Package).cloned().collect();
         renewed.push(update("linux"));
         model::sort(&mut renewed);
         env.sync(&mut w, &Phase::Ready, &renewed);
@@ -1172,14 +1011,7 @@ mod tests {
         w.list_key(&form::Key::Space, &cm);
         assert_eq!(
             names(&w),
-            [
-                "bash",
-                "curl",
-                "zlib",
-                "Platform",
-                "core24",
-                "Integrated Webcam"
-            ],
+            ["bash", "curl", "zlib", "Platform", "core24", "Integrated Webcam"],
             "a Flatpak has a box of its own"
         );
     }
@@ -1200,11 +1032,7 @@ mod tests {
 
         w.pick(&[ups[3].key()]);
         assert!(w.wanted(&ups[3]));
-        assert_eq!(
-            w.list.checks.as_ref().map(|c| c[3]),
-            Some(true),
-            "its box is checked"
-        );
+        assert_eq!(w.list.checks.as_ref().map(|c| c[3]), Some(true), "its box is checked");
         assert_eq!(w.checked().len(), ups.len());
     }
 
@@ -1216,13 +1044,7 @@ mod tests {
         assert_eq!(cm.list_row, forms.text.len(listview::ROW_H));
         let mut w = Window::new(None, Family::Debian);
         w.form.drawn_with(&forms.paint());
-        w.sync(
-            &Phase::Ready,
-            &[update("a"), update("b")],
-            false,
-            &env.text,
-            &forms,
-        );
+        w.sync(&Phase::Ready, &[update("a"), update("b")], false, &env.text, &forms);
         let grown = forms.text.rect(LIST);
         assert_eq!(w.list_rect(), grown);
         let lay = listview::layout(&w.list, grown, &cm);
@@ -1232,11 +1054,7 @@ mod tests {
         let (x, y) = (b.x + b.width / 2, b.y + b.height / 2);
         w.list_pointer(ListInput::Press(x, y), &cm);
         w.list_pointer(ListInput::Release(x, y), &cm);
-        assert_eq!(
-            w.checked().len(),
-            1,
-            "the second row's box sits in the grown list"
-        );
+        assert_eq!(w.checked().len(), 1, "the second row's box sits in the grown list");
     }
 
     #[test]
@@ -1278,10 +1096,7 @@ mod tests {
                 w.draw(&mut c, &text, &forms, &forms, &Phase::Ready);
             });
             let short: Vec<_> = short.iter().map(|s| s.text.as_str()).collect();
-            assert!(
-                short.is_empty(),
-                "{i:?} {version}: nothing is cut, not {short:?}"
-            );
+            assert!(short.is_empty(), "{i:?} {version}: nothing is cut, not {short:?}");
             let widths: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
             assert!(
                 widths[0] >= NAME_MIN,
@@ -1308,11 +1123,8 @@ mod tests {
         reprisekit::pins::fonts();
         let rows = [long_version()];
         let mut w = Window::new(None, Family::Debian);
-        for (i, pct) in [
-            (Interface::Classic, 100),
-            (Interface::Glass, 200),
-            (Interface::Blue, 150),
-        ] {
+        for (i, pct) in [(Interface::Classic, 100), (Interface::Glass, 200), (Interface::Blue, 150)]
+        {
             let forms = reprisekit::interfaces::theme_for(i).with_text_size(pct);
             let text = TextRenderer::load(&forms.fonts);
             let asked = forms.text.size(CLIENT);
@@ -1323,10 +1135,7 @@ mod tests {
                 w.draw(&mut c, &text, &forms, &forms, &Phase::Ready);
             });
             let short: Vec<_> = short.iter().map(|s| s.text.as_str()).collect();
-            assert!(
-                short.is_empty(),
-                "{i:?} at {pct}%: nothing is cut, not {short:?}"
-            );
+            assert!(short.is_empty(), "{i:?} at {pct}%: nothing is cut, not {short:?}");
         }
     }
 
@@ -1335,10 +1144,7 @@ mod tests {
         use reprisekit::interface::Interface;
         reprisekit::pins::fonts();
         let told = crate::access::told(&crate::access::Access::ALL);
-        let row = Update {
-            summary: told.clone(),
-            ..long_version()
-        };
+        let row = Update { summary: told.clone(), ..long_version() };
         let asks = Phase::Needs(0, 1);
         let ended = |told: &str| Phase::Failed(tr!("install-late", why = told));
         let long = format!("{told} {}", "word ".repeat(120).trim_end());
@@ -1387,13 +1193,7 @@ mod tests {
                 let across = (programs.x..programs.right()).map(|x| c.get(x, y));
                 let label = across.collect::<BTreeSet<_>>().len() > 2;
                 assert!(label, "{at}: the text says to click Programs...");
-                w.sync(
-                    &Phase::Ready,
-                    std::slice::from_ref(&row),
-                    false,
-                    &text,
-                    &forms,
-                );
+                w.sync(&Phase::Ready, std::slice::from_ref(&row), false, &text, &forms);
                 assert_eq!(w.cut.told, 0, "{at}: the list has its room again");
             }
         }
@@ -1447,10 +1247,7 @@ mod tests {
                 let rect = |id: &str| w.form.rect(id).unwrap();
                 for id in ["message", "progress", "check", "programs", "act", "close"] {
                     let r = rect(id);
-                    assert!(
-                        r.right() <= width && r.bottom() <= height,
-                        "{at}: {id} is {r:?}"
-                    );
+                    assert!(r.right() <= width && r.bottom() <= height, "{at}: {id} is {r:?}");
                 }
                 assert!(rect("check").right() < rect("programs").x, "{at}");
                 assert!(rect("programs").right() < rect("act").x, "{at}");
@@ -1488,11 +1285,7 @@ mod tests {
                 if about.height > 0 {
                     assert!(list.bottom() <= about.y && about.bottom() <= progress.y);
                 }
-                assert!(
-                    list.bottom() <= progress.y,
-                    "{at}: the list ends at {}",
-                    list.bottom()
-                );
+                assert!(list.bottom() <= progress.y, "{at}: the list ends at {}", list.bottom());
                 assert!(progress.bottom() <= bar.y && bar.bottom() <= rect("check").y);
                 assert!(bar.right() <= width, "{at}: the bar is {bar:?}");
 
@@ -1524,20 +1317,12 @@ mod tests {
         let mut fit = |dw: i32, dh: i32| {
             w.fit((CLIENT.0 + dw, CLIENT.1 + dh), forms.text, &cm);
             w.sync(&Phase::Ready, &ups, false, &env.text, &forms);
-            (
-                w.list_rect(),
-                widths(&w),
-                w.form.rect("close").unwrap(),
-                w.version,
-            )
+            (w.list_rect(), widths(&w), w.form.rect("close").unwrap(), w.version)
         };
         let (_, small, at, version) = fit(0, 0);
         assert!(small[1] < version, "the version is cut at first");
         let (list, wide, close, _) = fit(400, 200);
-        assert_eq!(
-            (list.width, list.height),
-            (LIST.width + 400, LIST.height + 200)
-        );
+        assert_eq!((list.width, list.height), (LIST.width + 400, LIST.height + 200));
         assert_eq!(wide[1], version, "the version shows whole");
         assert_eq!(wide[0], small[0] + 400 - (version - small[1]));
         assert_eq!(wide[2], small[2]);
@@ -1562,16 +1347,10 @@ mod tests {
         ] {
             w.list_pointer(ev, &cm);
         }
-        assert_eq!(
-            w.list.columns[0].width, 300,
-            "the Name column's divider drags"
-        );
+        assert_eq!(w.list.columns[0].width, 300, "the Name column's divider drags");
         w.fit((CLIENT.0 - 60, CLIENT.1), forms.text, &cm);
         let narrow: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
-        assert!(
-            narrow[0] > 260,
-            "the dragged column narrows with the list: {narrow:?}"
-        );
+        assert!(narrow[0] > 260, "the dragged column narrows with the list: {narrow:?}");
         w.fit(forms.text.size(CLIENT), forms.text, &cm);
         let back: Vec<i32> = w.list.columns.iter().map(|c| c.width).collect();
         assert_eq!(back[0], 300, "and grows back with it: {back:?}");
@@ -1599,11 +1378,7 @@ mod tests {
 
         w.list_pointer(ListInput::Press(edge, y), &cm);
         w.let_go();
-        assert_eq!(
-            w.list_pointer(ListInput::Motion(edge + 40, y), &cm),
-            None,
-            "no button is held"
-        );
+        assert_eq!(w.list_pointer(ListInput::Motion(edge + 40, y), &cm), None, "no button is held");
         assert_eq!(w.list.columns[0].width, width);
     }
 
@@ -1673,11 +1448,7 @@ mod tests {
         let starts = [0, slot + 2 * row_h, 2 * slot + 4 * row_h];
         for (i, s) in starts.iter().enumerate() {
             let y = lay.body.y + s + listview::GROUP_RULE_Y;
-            assert_eq!(
-                c.get(lay.body.x + 2, y),
-                rule,
-                "heading {i}'s rule at y {y}"
-            );
+            assert_eq!(c.get(lay.body.x + 2, y), rule, "heading {i}'s rule at y {y}");
         }
         // The first row's box holds a check mark; the second, unchecked, is window colour.
         let ink = |row: usize| {
@@ -1722,10 +1493,7 @@ mod tests {
         let mut w = Window::new(None, Family::Debian);
         let failed = format!("漢字 {}の", "word ".repeat(100));
         env.sync(&mut w, &Phase::Failed(failed), &[]);
-        assert!(
-            !message(&w).contains('の'),
-            "the kana is past the kept lines"
-        );
+        assert!(!message(&w).contains('の'), "the kana is past the kept lines");
         assert!(message(&w).ends_with("..."), "{}", message(&w));
         let lang = w.form.item("message").and_then(|i| i.lang);
         assert_eq!(lang, Some(reprisekit::text::Lang::Ja));

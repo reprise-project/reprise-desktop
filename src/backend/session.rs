@@ -110,9 +110,7 @@ pub(crate) fn activate(state: &mut State) {
 /// long enough.
 pub(super) fn master_wait(b: &Backend) -> Option<Duration> {
     let now = std::time::Instant::now();
-    (b.devices.iter())
-        .filter_map(|(_, d)| d.back.master_wait(is_master(&d.drm), now))
-        .min()
+    (b.devices.iter()).filter_map(|(_, d)| d.back.master_wait(is_master(&d.drm), now)).min()
 }
 
 /// Releases the device files held through the pause one per loop turn, then resumes libinput in a
@@ -126,33 +124,31 @@ pub(super) fn input_back(state: &mut State) {
     if let Some(t) = b.input_back.take() {
         state.handle.remove(t);
     }
-    let token = state
-        .handle
-        .insert_source(Timer::immediate(), |_, _, state| {
-            let Some(b) = state.backend.as_mut() else {
-                return TimeoutAction::Drop;
-            };
-            if let Some(poll) = master_wait(b) {
-                return TimeoutAction::ToDuration(poll);
+    let token = state.handle.insert_source(Timer::immediate(), |_, _, state| {
+        let Some(b) = state.backend.as_mut() else {
+            return TimeoutAction::Drop;
+        };
+        if let Some(poll) = master_wait(b) {
+            return TimeoutAction::ToDuration(poll);
+        }
+        match inputfds::release_one(&mut b.session, &b.input_fds) {
+            inputfds::Back::Released => return TimeoutAction::ToDuration(Duration::ZERO),
+            inputfds::Back::Paused => {}
+            inputfds::Back::Resume => {
+                let mut libinput = b.libinput.clone();
+                crate::power::input_back(state, |state| {
+                    if libinput.resume().is_err() {
+                        log::warn!("libinput did not resume");
+                    }
+                    crate::inputqueue::take_queued(state, libinput);
+                });
             }
-            match inputfds::release_one(&mut b.session, &b.input_fds) {
-                inputfds::Back::Released => return TimeoutAction::ToDuration(Duration::ZERO),
-                inputfds::Back::Paused => {}
-                inputfds::Back::Resume => {
-                    let mut libinput = b.libinput.clone();
-                    crate::power::input_back(state, |state| {
-                        if libinput.resume().is_err() {
-                            log::warn!("libinput did not resume");
-                        }
-                        crate::inputqueue::take_queued(state, libinput);
-                    });
-                }
-            }
-            if let Some(b) = state.backend.as_mut() {
-                b.input_back = None;
-            }
-            TimeoutAction::Drop
-        });
+        }
+        if let Some(b) = state.backend.as_mut() {
+            b.input_back = None;
+        }
+        TimeoutAction::Drop
+    });
     match token {
         Ok(t) => b.input_back = Some(t),
         Err(e) => log::error!("input resume timer: {e}"),
@@ -229,14 +225,8 @@ pub(super) fn reset_device(state: &mut State, node: DrmNode) {
         }
     }
     d.back.sent();
-    d.reset
-        .track
-        .sent(commit::Kind::Reset, std::time::Instant::now());
-    if !d
-        .reset
-        .thread
-        .send(commit::Job::Run(commit::Kind::Reset, ()))
-    {
+    d.reset.track.sent(commit::Kind::Reset, std::time::Instant::now());
+    if !d.reset.thread.send(commit::Job::Run(commit::Kind::Reset, ())) {
         log::error!("the device reset thread is gone; resetting on the main thread");
         d.reset.track.unsent();
         d.back.done(true);
@@ -258,9 +248,7 @@ pub(super) fn device_reset_done(state: &mut State, node: DrmNode, done: commit::
     let Some(d) = b.devices.get_mut(node) else {
         return;
     };
-    d.reset
-        .track
-        .done(done.result.is_ok(), std::time::Instant::now());
+    d.reset.track.done(done.result.is_ok(), std::time::Instant::now());
     let took = done.ended.saturating_duration_since(done.started);
     match &done.result {
         Ok(()) => log::debug!("device reset in {took:?}"),
@@ -290,9 +278,7 @@ fn finish_reset(state: &mut State, node: DrmNode) {
             log::warn!("{}: drop pending frame: {e}", s.output.name());
         }
     }
-    let heads: Vec<Head> = (b.surfaces.keys().copied())
-        .filter(|h| h.node == node)
-        .collect();
+    let heads: Vec<Head> = (b.surfaces.keys().copied()).filter(|h| h.node == node).collect();
     for head in heads {
         flush_gamma(state, head);
     }

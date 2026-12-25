@@ -28,19 +28,12 @@ impl Cookie {
         if n != data.len() as isize {
             return Err(io::Error::last_os_error());
         }
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
         let path = dir.join(format!("xauth_reprise-{display}"));
         let tmp = dir.join(format!(".xauth_reprise-{display}.{}", std::process::id()));
         let _ = fs::remove_file(&tmp);
         let written = (|| {
-            let mut f = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&tmp)?;
+            let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp)?;
             f.write_all(&entry(FAMILY_LOCAL, &hostname(), display, &data))?;
             f.write_all(&entry(FAMILY_WILD, b"", display, &data))?;
             f.sync_all()?;
@@ -121,10 +114,7 @@ mod tests {
         let host = fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
         let host = host.trim_end().as_bytes().to_vec();
         let cookie = |family: u16, address: Vec<u8>| -> Entry {
-            (
-                family,
-                [address, b"7".to_vec(), NAME.to_vec(), c.data().to_vec()],
-            )
+            (family, [address, b"7".to_vec(), NAME.to_vec(), c.data().to_vec()])
         };
         assert_eq!(
             entries(&fs::read(c.path()).unwrap()),

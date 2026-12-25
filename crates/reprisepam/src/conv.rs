@@ -23,17 +23,12 @@ pub fn run_conversation(
     conv: &mut dyn Converse,
     msgs: &[(c_int, &str)],
 ) -> Result<Vec<Option<Zeroizing<String>>>, c_int> {
-    let texts: Vec<CString> = msgs
-        .iter()
-        .map(|(_, t)| CString::new(*t).unwrap_or_default())
-        .collect();
+    let texts: Vec<CString> =
+        msgs.iter().map(|(_, t)| CString::new(*t).unwrap_or_default()).collect();
     let messages: Vec<ffi::pam_message> = msgs
         .iter()
         .zip(&texts)
-        .map(|((style, _), t)| ffi::pam_message {
-            msg_style: *style,
-            msg: t.as_ptr(),
-        })
+        .map(|((style, _), t)| ffi::pam_message { msg_style: *style, msg: t.as_ptr() })
         .collect();
     let mut ptrs: Vec<*const ffi::pam_message> = messages.iter().map(|m| m as *const _).collect();
     let mut out: *mut ffi::pam_response = std::ptr::null_mut();
@@ -180,10 +175,7 @@ mod tests {
     type Answers = Result<Vec<Option<String>>, c_int>;
 
     fn run(msgs: &[(c_int, &str)], answers: Vec<Option<&'static str>>) -> (Answers, Fake) {
-        let mut fake = Fake {
-            seen: Vec::new(),
-            answers,
-        };
+        let mut fake = Fake { seen: Vec::new(), answers };
         let out = run_conversation(&mut fake, msgs);
         let out = out.map(|a| a.into_iter().map(|a| a.map(|a| a.to_string())).collect());
         (out, fake)
@@ -191,10 +183,7 @@ mod tests {
 
     #[test]
     fn echo_off_prompt_gets_the_answer() {
-        let (answers, fake) = run(
-            &[(ffi::PAM_PROMPT_ECHO_OFF, "Password: ")],
-            vec![Some("pw")],
-        );
+        let (answers, fake) = run(&[(ffi::PAM_PROMPT_ECHO_OFF, "Password: ")], vec![Some("pw")]);
         assert_eq!(answers, Ok(vec![Some("pw".to_string())]));
         assert_eq!(fake.seen, [(AuthKind::Secret, "Password:".to_string())]);
     }
@@ -221,10 +210,7 @@ mod tests {
     #[test]
     fn a_refused_prompt_fails_the_conversation_with_no_responses() {
         let (answers, fake) = run(
-            &[
-                (ffi::PAM_PROMPT_ECHO_ON, "login:"),
-                (ffi::PAM_PROMPT_ECHO_OFF, "Password:"),
-            ],
+            &[(ffi::PAM_PROMPT_ECHO_ON, "login:"), (ffi::PAM_PROMPT_ECHO_OFF, "Password:")],
             vec![Some("anna"), None],
         );
         assert_eq!(answers, Err(ffi::PAM_CONV_ERR));

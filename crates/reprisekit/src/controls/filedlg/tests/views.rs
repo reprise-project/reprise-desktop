@@ -11,38 +11,19 @@ fn views_popup_is_a_context_menu_under_its_button() {
     ));
     assert!(d.views_open);
     let lay = d.layout(&text, 11, r, &ControlMetrics::CLASSIC);
-    let (p, menu) = lay
-        .views
-        .as_ref()
-        .expect("the popup is laid out while open");
+    let (p, menu) = lay.views.as_ref().expect("the popup is laid out while open");
     let p = *p;
     assert_eq!(p.height, 6 * 17 + 6);
     assert_eq!(p.y, lay.toolbar_rects[TOOLBAR_VIEWS].bottom());
     assert_eq!(p.x, lay.toolbar_rects[TOOLBAR_VIEWS].x);
     let third = menu.rows[2];
-    let (x, y) = (
-        p.x + third.x + third.width / 2,
-        p.y + third.y + third.height / 2,
-    );
+    let (x, y) = (p.x + third.x + third.width / 2, p.y + third.y + third.height / 2);
     assert_eq!(d.hit(&text, 11, r, x, y), Some(Hit::ViewsItem(2)));
-    assert_eq!(
-        d.hit(&text, 11, r, p.x + 1, p.y + 1),
-        None,
-        "the border is not a row"
-    );
+    assert_eq!(d.hit(&text, 11, r, p.x + 1, p.y + 1), None, "the border is not a row");
     assert_eq!(d.hit(&text, 11, r, p.right() + 5, y), None);
     let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
-    d.draw(
-        &mut c,
-        &text,
-        &classic_paint(&ColorScheme::default(), 1),
-        r,
-        11,
-    );
-    assert!(matches!(
-        d.click(r, Some(Hit::ViewsItem(5)), Mods::default()),
-        Event::Redraw
-    ));
+    d.draw(&mut c, &text, &classic_paint(&ColorScheme::default(), 1), r, 11);
+    assert!(matches!(d.click(r, Some(Hit::ViewsItem(5)), Mods::default()), Event::Redraw));
     assert_eq!(d.shell.mode, Mode::Details);
     assert!(!d.views_open);
 }
@@ -131,15 +112,9 @@ fn the_glass_views_menu_is_drawn_as_pinned() {
         let (_, drop) = views.expect("the command bar shows Views");
         let at = (drop.x + 2, drop.y + 2);
         let hit = d.hit(&text, theme.fonts.size_px, r, at.0, at.1);
-        assert_eq!(
-            hit,
-            Some(Hit::Commands(crate::controls::commandbar::Hit::ViewsDrop))
-        );
+        assert_eq!(hit, Some(Hit::Commands(crate::controls::commandbar::Hit::ViewsDrop)));
         d.press_with(&text, theme.fonts.size_px, r, hit, press_at(at), false);
-        assert_eq!(
-            d.context.as_ref().and_then(|c| c.menu),
-            Some(chrome::Menu::Views)
-        );
+        assert_eq!(d.context.as_ref().and_then(|c| c.menu), Some(chrome::Menu::Views));
         d.draw(&mut c, &text, &theme.paint(), r, theme.fonts.size_px);
         got.push((format!("{pct}% @{s}"), crate::pins::fnv(&c)));
     }
@@ -167,32 +142,19 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
         d.filetype = Combo::new(&["Text (*.txt)", "All Files (*.*)"], 0, 2);
         d.set_listing(folder(1, None, vec![dir("Docs")]));
         let popped = |d: &mut FileDlg| -> Vec<Spot> {
-            Popped {
-                dlg: d,
-                text: text.clone(),
-                px: 11,
-            }
-            .spots()
+            Popped { dlg: d, text: text.clone(), px: 11 }.spots()
         };
         assert!(popped(&mut d).is_empty(), "{open:?}: nothing while closed");
         d.click(R, Some(open), Mods::default());
         let whole = shot(&d);
         let a = popped(&mut d)[0].rect;
-        let mut p = Popped {
-            dlg: &mut d,
-            text: text.clone(),
-            px: 11,
-        };
+        let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
         let mut own = Canvas::new(a.width as u32, a.height as u32);
         p.draw_level(0, &mut own, (-a.x, -a.y), &theme, &text);
         for y in 0..a.height {
             // Past the dialog only the popup of its own shows the menu.
             for x in 0..a.width.min(R.right() - a.x) {
-                assert_eq!(
-                    own.get(x, y),
-                    whole.get(a.x + x, a.y + y),
-                    "{open:?} ({x}, {y})"
-                );
+                assert_eq!(own.get(x, y), whole.get(a.x + x, a.y + y), "{open:?} ({x}, {y})");
             }
         }
         p.host();
@@ -226,10 +188,7 @@ fn a_hosted_list_or_views_menu_draws_alone_as_in_the_dialog_and_is_hit_where_it_
                 let (r, menu) = lay.views.as_ref().unwrap();
                 assert_eq!((r.x, r.y), (900, 700));
                 let row = menu.rows[2];
-                (
-                    (r.x + row.x + row.width / 2, r.y + row.y + row.height / 2),
-                    Hit::ViewsItem(2),
-                )
+                ((r.x + row.x + row.width / 2, r.y + row.y + row.height / 2), Hit::ViewsItem(2))
             }
         };
         assert_eq!(d.hit(&text, 11, R, at.0, at.1), Some(want), "{open:?}");
@@ -251,18 +210,11 @@ fn files_of_type_hangs_its_list_under_the_field_on_a_popup_and_over_it_in_the_di
         field.y,
         "the dialog's own list opens over the field, whose row is too near the bottom edge"
     );
-    let mut p = Popped {
-        dlg: &mut d,
-        text: text.clone(),
-        px: 11,
-    };
+    let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
     p.host();
     let spot = p.spots()[0];
     assert_eq!(spot.anchor, Anchor::Below(field));
-    assert_eq!(
-        (spot.rect.y, spot.rect.height),
-        (field.bottom(), lay.filetype.list.height)
-    );
+    assert_eq!((spot.rect.y, spot.rect.height), (field.bottom(), lay.filetype.list.height));
 }
 
 #[test]
@@ -279,14 +231,8 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
         d.draw(&mut c, &text, &paint, r, 11);
         c
     };
-    let popped = |d: &mut FileDlg| -> Vec<Spot> {
-        Popped {
-            dlg: d,
-            text: text.clone(),
-            px: 11,
-        }
-        .spots()
-    };
+    let popped =
+        |d: &mut FileDlg| -> Vec<Spot> { Popped { dlg: d, text: text.clone(), px: 11 }.spots() };
     shot(&d);
     assert!(popped(&mut d).is_empty(), "nothing while closed");
     let (ox, oy) = d.extra_origin(r);
@@ -301,11 +247,7 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
     assert_eq!(spot.anchor, Anchor::Below(field), "under the drawn field");
     let a = spot.rect;
     assert_eq!((a.x, a.y), (field.x, field.bottom()));
-    let mut p = Popped {
-        dlg: &mut d,
-        text: text.clone(),
-        px: 11,
-    };
+    let mut p = Popped { dlg: &mut d, text: text.clone(), px: 11 };
     let mut own = Canvas::new(a.width as u32, a.height as u32);
     p.draw_level(0, &mut own, (-a.x, -a.y), &theme, &text);
     for y in 0..a.height {
@@ -315,11 +257,7 @@ fn a_hosted_extra_list_draws_alone_as_in_the_dialog_and_is_hit_where_it_was_put(
     }
     p.host();
     p.place(0, (600, 700));
-    assert_eq!(
-        p.spots()[0].rect.y,
-        700,
-        "the list's spot is where it was put"
-    );
+    assert_eq!(p.spots()[0].rect.y, 700, "the list's spot is where it was put");
     let bare = shot(&d);
     assert!(
         (0..a.height).any(|y| bare.get(a.x + 4, a.y + y) != whole.get(a.x + 4, a.y + y)),
@@ -345,19 +283,9 @@ fn toolbar_ends_84_px_short_of_the_right_edge() {
 #[test]
 fn a_key_scrolls_the_entry_it_reaches_into_view() {
     let names = |i: usize| format!("{}{i:04}.png", if i < 1000 { "a" } else { "b" });
-    for mode in [
-        Mode::Thumbnails,
-        Mode::Tiles,
-        Mode::Icons,
-        Mode::List,
-        Mode::Details,
-    ] {
+    for mode in [Mode::Thumbnails, Mode::Tiles, Mode::Icons, Mode::List, Mode::Details] {
         let mut d = sample();
-        d.set_listing(folder(
-            1,
-            None,
-            (0..2000).map(|i| file(&names(i))).collect(),
-        ));
+        d.set_listing(folder(1, None, (0..2000).map(|i| file(&names(i))).collect()));
         d.shell.set_mode(mode);
         d.focus = Focus::Shell;
         let cm = ControlMetrics::CLASSIC;
@@ -375,10 +303,7 @@ fn a_key_scrolls_the_entry_it_reaches_into_view() {
         d.key(R, form::Key::Home, None, Mods::default());
         d.key(R, form::Key::Char('b'), Some('b'), Mods::default());
         assert_eq!(d.shell.selection.focus, Some(1000));
-        assert!(
-            shown(&d, 1000),
-            "{mode:?}: the typed letter's entry is shown"
-        );
+        assert!(shown(&d, 1000), "{mode:?}: the typed letter's entry is shown");
     }
 }
 
@@ -401,11 +326,7 @@ fn a_reader_scrolls_a_file_in_and_focuses_the_buttons_without_pressing_them() {
     let t = text();
     let px = Theme::default().fonts.size_px;
     let mut d = sample();
-    d.set_listing(folder(
-        1,
-        None,
-        (0..200).map(|i| file(&format!("f{i}.txt"))).collect(),
-    ));
+    d.set_listing(folder(1, None, (0..200).map(|i| file(&format!("f{i}.txt"))).collect()));
     d.shell.set_mode(Mode::List);
     let cm = ControlMetrics::CLASSIC;
     let lay = d.layout(&t, px, R, &cm);
@@ -414,40 +335,17 @@ fn a_reader_scrolls_a_file_in_and_focuses_the_buttons_without_pressing_them() {
     let picked = d.shell.selection.focus;
     assert!(matches!(d.reveal(&t, px, R, shell, 199), Event::Redraw));
     let cells = d.shell_layout(R, &cm);
-    assert!(
-        cells.cells[199].right() <= cells.body.right(),
-        "the last file shows"
-    );
+    assert!(cells.cells[199].right() <= cells.body.right(), "the last file shows");
     assert!(matches!(d.reveal(&t, px, R, shell, 199), Event::None));
     assert_eq!(d.shell.selection.focus, picked, "the pick stays");
-    assert!(matches!(
-        d.focus_at(&t, px, R, mid(lay.cancel)),
-        Event::Redraw
-    ));
-    assert_eq!(
-        d.focus,
-        Focus::Cancel,
-        "Cancel takes the keyboard and cancels nothing"
-    );
+    assert!(matches!(d.focus_at(&t, px, R, mid(lay.cancel)), Event::Redraw));
+    assert_eq!(d.focus, Focus::Cancel, "Cancel takes the keyboard and cancels nothing");
     d.filename.set_text("a.txt");
-    assert!(matches!(
-        d.focus_at(&t, px, R, mid(lay.accept)),
-        Event::Redraw
-    ));
-    assert_eq!(
-        d.focus,
-        Focus::Accept,
-        "Open takes the keyboard and opens nothing"
-    );
-    assert!(matches!(
-        d.focus_at(&t, px, R, mid(lay.accept)),
-        Event::None
-    ));
+    assert!(matches!(d.focus_at(&t, px, R, mid(lay.accept)), Event::Redraw));
+    assert_eq!(d.focus, Focus::Accept, "Open takes the keyboard and opens nothing");
+    assert!(matches!(d.focus_at(&t, px, R, mid(lay.accept)), Event::None));
     d.lookin.open = Some(0);
-    assert!(matches!(
-        d.focus_at(&t, px, R, mid(lay.filetype.field)),
-        Event::Redraw
-    ));
+    assert!(matches!(d.focus_at(&t, px, R, mid(lay.filetype.field)), Event::Redraw));
     assert_eq!((d.focus, d.lookin.open), (Focus::FileType, None));
 }
 
@@ -465,11 +363,7 @@ fn a_restored_view_opens_in_its_mode_and_sort() {
         hidden: true,
     });
     assert!(d.show_hidden());
-    d.set_listing(folder(
-        2,
-        None,
-        vec![sized("a", 1), sized("b", 3), dir("c")],
-    ));
+    d.set_listing(folder(2, None, vec![sized("a", 1), sized("b", 3), dir("c")]));
     assert_eq!(d.view(), Mode::Details);
     assert_eq!(d.shell.sort, Some((1, false)));
     assert_eq!(names(&d), ["b", "a", "c"]);
@@ -503,23 +397,13 @@ fn a_views_pick_and_a_column_click_change_what_is_remembered() {
     }
     assert_eq!(
         d.remembered(),
-        Remembered {
-            mode: Mode::Details,
-            sort: Field::Modified,
-            ascending: false,
-            hidden: false,
-        }
+        Remembered { mode: Mode::Details, sort: Field::Modified, ascending: false, hidden: false }
     );
 }
 
 #[test]
 fn remembered_text_round_trips_and_bad_values_keep_defaults() {
-    let r = Remembered {
-        mode: Mode::Tiles,
-        sort: Field::Kind,
-        ascending: false,
-        hidden: true,
-    };
+    let r = Remembered { mode: Mode::Tiles, sort: Field::Kind, ascending: false, hidden: true };
     assert_eq!(Remembered::parse(&r.text()), r);
     assert_eq!(Remembered::parse(""), Remembered::default());
     assert_eq!(
@@ -528,10 +412,7 @@ fn remembered_text_round_trips_and_bad_values_keep_defaults() {
     );
     assert_eq!(
         Remembered::parse("view = \"icons\""),
-        Remembered {
-            mode: Mode::Icons,
-            ..Remembered::default()
-        }
+        Remembered { mode: Mode::Icons, ..Remembered::default() }
     );
 }
 
@@ -564,28 +445,16 @@ fn a_column_title_click_sorts_and_a_second_reverses() {
     assert_eq!(names(&d), ["a.txt", "C.txt", "b.txt", "Zeta", "alpha"]);
     d.set_listing(folder(3, None, vec![dir("x"), sized("y", 1)]));
     assert_eq!(names(&d), ["y", "x"], "the next folder keeps the sort");
-    assert_eq!(
-        d.shell.selection.focus,
-        Some(0),
-        "and opens on its first entry"
-    );
+    assert_eq!(d.shell.selection.focus, Some(0), "and opens on its first entry");
 }
 
 #[test]
 fn hit_follows_the_scrollbar_thickness_of_the_last_draw() {
     let mut d = multi(DlgMode::Open, false);
-    let many = (0..60)
-        .map(|i| file(&format!("a file of the folder {i}.txt")))
-        .collect();
+    let many = (0..60).map(|i| file(&format!("a file of the folder {i}.txt"))).collect();
     d.set_listing(folder(1, None, many));
-    let thick = ControlMetrics {
-        scroll: 17,
-        ..ControlMetrics::CLASSIC
-    };
-    let hb = d
-        .shell_layout(R, &thick)
-        .hscroll
-        .expect("60 files overflow");
+    let thick = ControlMetrics { scroll: 17, ..ControlMetrics::CLASSIC };
+    let hb = d.shell_layout(R, &thick).hscroll.expect("60 files overflow");
     assert_eq!(hb.height, 17);
     let (x, y) = (hb.x + 3, hb.y);
     let back = Some(Hit::Shell(shellview::Hit::HBar(BarHit::Back)));
@@ -648,10 +517,7 @@ fn a_stale_entry_hit_is_ignored() {
     assert_eq!(d.shell.selection.single(), None);
     assert_eq!(d.file_name(), "");
     d.shell.selection.set_only(Some(1));
-    assert!(matches!(
-        d.key(R, form::Key::Enter, None, Mods::default()),
-        Event::None
-    ));
+    assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::None));
 }
 
 #[test]
@@ -676,20 +542,8 @@ fn edit_arrow_keys_walk_the_icon_view() {
         d.key(R, form::Key::Edit(k), None, Mods::default());
         d.shell.selection.focus
     };
-    assert_eq!(
-        key(EditKey::Right {
-            select: false,
-            word: false
-        }),
-        Some(1)
-    );
-    assert_eq!(
-        key(EditKey::Left {
-            select: false,
-            word: false
-        }),
-        Some(0)
-    );
+    assert_eq!(key(EditKey::Right { select: false, word: false }), Some(1));
+    assert_eq!(key(EditKey::Left { select: false, word: false }), Some(0));
     assert_eq!(key(EditKey::End { select: false }), Some(11));
     assert_eq!(key(EditKey::Home { select: false }), Some(0));
 }
@@ -720,10 +574,7 @@ fn the_wheel_scrolls_the_view_and_an_open_list() {
     d.shell.hot = Some(3);
     assert!(matches!(d.wheel(R, view, -WHEEL_ROWS), Event::None));
     assert_eq!(d.shell.hot, Some(3), "no scroll keeps it");
-    assert!(matches!(
-        d.wheel(R, Some(Hit::Accept), WHEEL_ROWS),
-        Event::None
-    ));
+    assert!(matches!(d.wheel(R, Some(Hit::Accept), WHEEL_ROWS), Event::None));
     assert!(matches!(d.wheel(R, None, WHEEL_ROWS), Event::None));
 
     let on_type = Some(Hit::FileType(combo::Hit::Field));
@@ -733,25 +584,16 @@ fn the_wheel_scrolls_the_view_and_an_open_list() {
     );
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
     assert!(matches!(d.wheel(R, view, WHEEL_ROWS), Event::Redraw));
-    assert_eq!(
-        d.filetype.top, WHEEL_ROWS as usize,
-        "the open list scrolled"
-    );
+    assert_eq!(d.filetype.top, WHEEL_ROWS as usize, "the open list scrolled");
     assert_eq!(d.shell.top, 0, "the view under the pointer stayed");
     assert_eq!(d.filetype.selected, 0, "scrolling picks nothing");
 
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
     assert!(d.filetype.open.is_none());
-    assert!(matches!(
-        d.wheel(R, on_type, WHEEL_ROWS),
-        Event::FilterChanged(1)
-    ));
+    assert!(matches!(d.wheel(R, on_type, WHEEL_ROWS), Event::FilterChanged(1)));
     assert!(matches!(d.wheel(R, on_type, -1), Event::None));
     assert!(matches!(d.wheel(R, on_type, 1), Event::None));
-    assert!(matches!(
-        d.wheel(R, on_type, -2 * WHEEL_ROWS),
-        Event::FilterChanged(0)
-    ));
+    assert!(matches!(d.wheel(R, on_type, -2 * WHEEL_ROWS), Event::FilterChanged(0)));
 }
 
 #[test]
@@ -771,28 +613,16 @@ fn hits_on_an_unchanged_dialog_lay_the_shell_view_out_once() {
     let t = text();
     let px = Theme::default().fonts.size_px;
     let mut d = sample();
-    d.set_listing(folder(
-        1,
-        None,
-        (0..20_000).map(|i| file(&format!("f{i}.txt"))).collect(),
-    ));
+    d.set_listing(folder(1, None, (0..20_000).map(|i| file(&format!("f{i}.txt"))).collect()));
     let before = shellview::LAYOUTS.get();
     let body = d.layout(&t, px, R, &d.drawn.0.get()).shell.body;
     for i in 0..100 {
         d.hit(&t, px, R, body.x + i % body.width, body.y + body.height / 2);
     }
-    assert_eq!(
-        shellview::LAYOUTS.get() - before,
-        1,
-        "100 hits lay the view out once"
-    );
+    assert_eq!(shellview::LAYOUTS.get() - before, 1, "100 hits lay the view out once");
     d.shell.top = 1;
     d.hit(&t, px, R, body.x, body.y);
-    assert_eq!(
-        shellview::LAYOUTS.get() - before,
-        2,
-        "a scroll lays it out again"
-    );
+    assert_eq!(shellview::LAYOUTS.get() - before, 2, "a scroll lays it out again");
 }
 
 #[test]
@@ -803,21 +633,14 @@ fn a_relist_of_the_folder_shown_keeps_the_selection_rename_and_scroll_by_name() 
     d.click(R, entry_hit(3), CTRL);
     d.shell.edit = Some((3, TextEdit::rename("c.txt", false)));
     d.shell.top = 1;
-    d.set_listing(folder(
-        1,
-        None,
-        vec![file("0.txt"), dir("sub"), file("a.txt"), file("c.txt")],
-    ));
+    d.set_listing(folder(1, None, vec![file("0.txt"), dir("sub"), file("a.txt"), file("c.txt")]));
     let picked: Vec<&str> = d.selected().iter().map(|e| e.name.as_str()).collect();
     assert_eq!(picked, ["a.txt", "c.txt"], "b.txt left, the rest kept");
     let name = |i: Option<usize>| i.map(|i| d.entries()[i].name.as_str());
     assert_eq!(name(d.shell.selection.focus), Some("c.txt"));
     assert_eq!(name(d.shell.selection.anchor), Some("c.txt"));
     assert_eq!(name(d.shell.edit.as_ref().map(|(i, _)| *i)), Some("c.txt"));
-    assert_eq!(
-        d.shell.top, 0,
-        "the scroll is clamped to the shorter listing"
-    );
+    assert_eq!(d.shell.top, 0, "the scroll is clamped to the shorter listing");
 
     assert_eq!(d.file_name(), "\"c.txt\" \"a.txt\"");
     d.set_listing(folder(1, None, vec![dir("sub"), file("a.txt")]));
@@ -826,10 +649,7 @@ fn a_relist_of_the_folder_shown_keeps_the_selection_rename_and_scroll_by_name() 
     let picked: Vec<&str> = d.selected().iter().map(|e| e.name.as_str()).collect();
     assert_eq!(picked, ["a.txt"]);
     assert_eq!(
-        d.shell
-            .selection
-            .focus
-            .map(|i| d.entries()[i].name.as_str()),
+        d.shell.selection.focus.map(|i| d.entries()[i].name.as_str()),
         Some("sub"),
         "the list holding the keyboard is back on its first entry"
     );
@@ -856,9 +676,7 @@ fn a_hit_before_the_next_draw_lands_on_the_column_drawn() {
     d.draw(&mut c, &t, &p, R, 11);
     let cm = d.drawn.0.get();
     let before = d.shell_layout(R, &cm);
-    let long = (0..40)
-        .map(|i| file(&format!("a much longer name of file {i}.txt")))
-        .collect();
+    let long = (0..40).map(|i| file(&format!("a much longer name of file {i}.txt"))).collect();
     d.set_listing(folder(2, None, long));
     let undrawn = d.clone();
     d.draw(&mut c, &t, &p, R, 11);
@@ -880,11 +698,7 @@ fn a_hit_before_the_next_draw_lands_on_the_column_drawn() {
 
 fn long_names(n: usize) -> Vec<shellview::Entry> {
     (0..n)
-        .map(|i| {
-            file(&format!(
-                "a much longer name of a file kept in this folder {i:03}.txt"
-            ))
-        })
+        .map(|i| file(&format!("a much longer name of a file kept in this folder {i:03}.txt")))
         .collect()
 }
 
@@ -897,15 +711,10 @@ fn a_relist_keeps_a_list_view_scrolled_right() {
     let lay = d.layout(&t, 11, R, &cm).shell;
     let end = lay.content.0 - lay.body.width;
     let fixed = shellview::layout(&d.shell, lay.frame, &cm);
-    assert!(
-        fixed.content.0 - fixed.body.width < end,
-        "the names outgrow 196 px"
-    );
+    assert!(fixed.content.0 - fixed.body.width < end, "the names outgrow 196 px");
     d.shell.left = end;
     let mut more = long_names(80);
-    more.push(file(
-        "a much longer name of a file kept in this folder 080.txt",
-    ));
+    more.push(file("a much longer name of a file kept in this folder 080.txt"));
     d.set_listing(folder(1, None, more));
     assert_eq!(d.shell.left, end);
 }
@@ -925,11 +734,7 @@ fn an_expected_rename_shows_in_the_fitted_columns() {
     let lay = d.layout(&t, 11, R, &cm).shell;
     let cell = lay.cells[i];
     assert!(lay.hscroll.is_some() && d.shell.left > 0);
-    assert!(
-        lay.body.x <= cell.x && cell.right() <= lay.body.right(),
-        "{cell:?} in {:?}",
-        lay.body
-    );
+    assert!(lay.body.x <= cell.x && cell.right() <= lay.body.right(), "{cell:?} in {:?}", lay.body);
 }
 
 fn name_divider(d: &mut FileDlg, text: &TextRenderer, px: u32, r: Rect) -> (i32, i32) {
@@ -953,11 +758,7 @@ fn a_divider_drag_sizes_its_column_and_esc_puts_it_back() {
     assert!(matches!(d.motion(&text, 11, R, x + 30, y), Event::Redraw));
     assert_eq!(d.shell.columns[0].width, width + 30);
     let row = d.hit(&text, 11, R, x + 30, y + 40);
-    assert_eq!(
-        d.shape(row),
-        Shape::ColResize,
-        "the arrow stays through the drag"
-    );
+    assert_eq!(d.shape(row), Shape::ColResize, "the arrow stays through the drag");
     let esc = d.key(R, form::Key::Escape, None, Mods::default());
     assert!(matches!(esc, Event::Redraw), "Esc ends the drag: {esc:?}");
     assert_eq!(d.shell.columns[0].width, width);
@@ -970,11 +771,7 @@ fn a_divider_drag_sizes_its_column_and_esc_puts_it_back() {
     d.release();
     assert_eq!(d.shell.columns[0].width, width - 20);
     d.motion(&text, 11, R, x + 40, y);
-    assert_eq!(
-        d.shell.columns[0].width,
-        width - 20,
-        "the release ended the drag"
-    );
+    assert_eq!(d.shell.columns[0].width, width - 20, "the release ended the drag");
     assert_eq!(d.shell.sort, sort);
 }
 
@@ -987,14 +784,7 @@ fn a_divider_double_click_fits_its_column_and_the_held_press_still_drags() {
     let mut fitted = d.shell.clone();
     let p = Theme::default();
     let u = crate::theme::TextUnits::ONE;
-    assert!(shellview::fit_column(
-        &mut fitted,
-        0,
-        &text,
-        &p.paint(),
-        11,
-        u
-    ));
+    assert!(shellview::fit_column(&mut fitted, 0, &text, &p.paint(), 11, u));
     let fit = fitted.columns[0].width;
     let hit = d.hit(&text, 11, R, x, y);
 
@@ -1016,10 +806,7 @@ fn esc_lets_go_of_a_held_column_title_and_the_dialog_stays_open() {
     let size = Some(Hit::Shell(shellview::Hit::Header(1)));
     d.click(R, size, Mods::default());
     let esc = d.key(R, form::Key::Escape, None, Mods::default());
-    assert!(
-        matches!(esc, Event::Redraw),
-        "Esc lets go of the title: {esc:?}"
-    );
+    assert!(matches!(esc, Event::Redraw), "Esc lets go of the title: {esc:?}");
     assert!(!d.shell.header.holding());
     d.release();
     assert_eq!(d.shell.sort, Some((0, true)), "no sort after Esc");

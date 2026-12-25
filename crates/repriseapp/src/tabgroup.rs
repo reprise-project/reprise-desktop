@@ -1,11 +1,5 @@
 //! Client bindings for Reprise's private `reprise_tabs_v1` protocol.
-#![allow(
-    non_upper_case_globals,
-    non_camel_case_types,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(non_upper_case_globals, non_camel_case_types, unused_imports, dead_code, clippy::all)]
 
 // File::open in the scanner macros leaves cargo no dependency edge on the XML.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-tabs-v1.xml");

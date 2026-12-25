@@ -16,10 +16,7 @@ fn a_window_without_an_icon_shows_a_light_glyph_on_the_dark_glass_bar() {
     assert_eq!(glyph.get(8, 10) & 0xFF_FFFF, 0xFF_FFFF, "the white body");
     assert_eq!(glyph.get(1, 8) & 0xFF_FFFF, 0xEF_EEEF, "the EFEEEF frame");
     let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts {
-        tasks: 1,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: 1, ..TaskbarCounts::default() };
     let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
     let h = layout.height as u32;
     let text = TextRenderer::load(&FontConfig::default());
@@ -32,29 +29,15 @@ fn a_window_without_an_icon_shows_a_light_glyph_on_the_dark_glass_bar() {
     let bare = state_with_tasks(&["One"]);
     let mut given = state_with_tasks(&["One"]);
     given.tasks[0].icon = Some(icon::chrome_fallback(&theme, s.taskbar.task_icon).into());
-    assert!(
-        draw(&bare).pixels == draw(&given).pixels,
-        "the bar draws the light glyph"
-    );
+    assert!(draw(&bare).pixels == draw(&given).pixels, "the bar draws the light glyph");
 }
 
 fn glass_stacks(s: &Style, height: i32) -> (Canvas, TaskbarLayout) {
     let theme = theme_for(Interface::Glass);
-    let metrics = crate::theme::Metrics {
-        taskbar_height: height,
-        ..theme.metrics.clone()
-    };
-    let counts = TaskbarCounts {
-        tasks: 3,
-        ..TaskbarCounts::default()
-    };
+    let metrics = crate::theme::Metrics { taskbar_height: height, ..theme.metrics.clone() };
+    let counts = TaskbarCounts { tasks: 3, ..TaskbarCounts::default() };
     let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(
-        &metrics,
-        &s.taskbar,
-        &[1, 2, 3],
-        crate::taskbar::TaskRow::Icons,
-    );
+    layout.lay_tasks(&metrics, &s.taskbar, &[1, 2, 3], crate::taskbar::TaskRow::Icons);
     let text = TextRenderer::load(&FontConfig::default());
     let start = TextRenderer::load(&s.start_text.font());
     let mut st = state_with_tasks(&["", "", ""]);
@@ -75,13 +58,7 @@ fn a_glass_button_for_several_windows_ends_in_stacked_edges() {
         let r = l.tasks[i];
         assert_eq!(r.width, 60, "slot {i} keeps its 60 px");
         let mut want = Canvas::new(1920, 40);
-        s.draw(
-            &mut want,
-            Rect::new(0, 0, 1920, 40),
-            Part::Taskbar,
-            State::Normal,
-            1,
-        );
+        s.draw(&mut want, Rect::new(0, 0, 1920, 40), Part::Taskbar, State::Normal, 1);
         let front = Rect::new(r.x, r.y, 60 - 4 * edges, r.height);
         s.draw(&mut want, front, Part::TaskButton, State::Normal, 1);
         for k in 0..edges {
@@ -95,38 +72,14 @@ fn a_glass_button_for_several_windows_ends_in_stacked_edges() {
         }
     }
     let at = |i: usize, dx: i32| over_grey(c.get(l.tasks[i].right() - dx, 20));
-    assert_eq!(
-        at(0, 2),
-        [180, 187, 197],
-        "one window: the button's light line"
-    );
+    assert_eq!(at(0, 2), [180, 187, 197], "one window: the button's light line");
     assert_eq!(at(0, 1), [42, 57, 77], "one window: the button's dark line");
-    assert_eq!(
-        at(1, 5),
-        [42, 57, 77],
-        "two windows: the button's dark line, 4 px in"
-    );
-    assert_eq!(
-        at(1, 2),
-        [143, 154, 168],
-        "two windows: the edge's light line"
-    );
+    assert_eq!(at(1, 5), [42, 57, 77], "two windows: the button's dark line, 4 px in");
+    assert_eq!(at(1, 2), [143, 154, 168], "two windows: the edge's light line");
     assert_eq!(at(1, 1), [67, 82, 102], "two windows: the edge's dark line");
-    assert_eq!(
-        at(2, 6),
-        [143, 154, 168],
-        "three windows: the nearer light line"
-    );
-    assert_eq!(
-        at(2, 2),
-        [118, 131, 149],
-        "three windows: the farther light line"
-    );
-    assert_eq!(
-        at(2, 1),
-        [84, 99, 119],
-        "three windows: the farther dark line"
-    );
+    assert_eq!(at(2, 6), [143, 154, 168], "three windows: the nearer light line");
+    assert_eq!(at(2, 2), [118, 131, 149], "three windows: the farther light line");
+    assert_eq!(at(2, 1), [84, 99, 119], "three windows: the farther dark line");
 }
 
 fn glass_stacks_in(
@@ -182,18 +135,10 @@ fn glass_row_faded(
 ) -> (Canvas, TaskbarLayout) {
     let (hot, held, x) = lit;
     let theme = theme_for(Interface::Glass).scaled(scale);
-    let counts = TaskbarCounts {
-        tasks: 3,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: 3, ..TaskbarCounts::default() };
     let base = theme_for(Interface::Glass);
     let mut layout = TaskbarLayout::compute(&base.metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(
-        &base.metrics,
-        &s.taskbar,
-        stacks,
-        crate::taskbar::TaskRow::Icons,
-    );
+    layout.lay_tasks(&base.metrics, &s.taskbar, stacks, crate::taskbar::TaskRow::Icons);
     let layout = layout.scaled(scale);
     let text = TextRenderer::load(&theme.fonts);
     let start = TextRenderer::load(&s.start_text.font());
@@ -251,11 +196,7 @@ fn brightest(lit: &Canvas, bare: &Canvas, x0: i32, cols: std::ops::Range<i32>, y
     let sum = |c: &Canvas, x: i32| over_grey(c.get(x0 + x, y)).iter().sum::<i32>();
     let lift: Vec<(i32, i32)> = cols.map(|x| (x, sum(lit, x) - sum(bare, x))).collect();
     let top = lift.iter().map(|&(_, l)| l).max().expect("some columns");
-    let tied: Vec<i32> = lift
-        .iter()
-        .filter(|&&(_, l)| l == top)
-        .map(|&(x, _)| x)
-        .collect();
+    let tied: Vec<i32> = lift.iter().filter(|&&(_, l)| l == top).map(|&(x, _)| x).collect();
     tied[tied.len() / 2]
 }
 
@@ -300,17 +241,9 @@ fn labelled_row(
 ) -> (Canvas, TaskbarLayout) {
     let theme = theme_for(Interface::Glass).scaled(scale);
     let base = theme_for(Interface::Glass);
-    let counts = TaskbarCounts {
-        tasks: stacks.len(),
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: stacks.len(), ..TaskbarCounts::default() };
     let mut layout = TaskbarLayout::compute(&base.metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(
-        &base.metrics,
-        &s.taskbar,
-        stacks,
-        crate::taskbar::TaskRow::AtLeast(62),
-    );
+    layout.lay_tasks(&base.metrics, &s.taskbar, stacks, crate::taskbar::TaskRow::AtLeast(62));
     let mut layout = layout.scaled(scale);
     let text = TextRenderer::load(&theme.fonts);
     let start = TextRenderer::load(&s.start_text.font());
@@ -354,10 +287,7 @@ fn a_glass_button_fading_in_mixes_from_the_bar_under_it() {
         );
         let (whole, _) = labelled_row(s, &[1, 1], scale, |st, _| st.task_fade = vec![1.0; 2]);
         let (plain, _) = labelled_row(s, &[1, 1], scale, |_, _| {});
-        assert!(
-            whole.pixels == plain.pixels,
-            "scale {scale}: at 1 it is whole"
-        );
+        assert!(whole.pixels == plain.pixels, "scale {scale}: at 1 it is whole");
     }
 }
 
@@ -379,10 +309,7 @@ fn a_glass_ghost_mixes_its_picture_under_the_buttons() {
             l.tasks[1].x = away;
             st.task_ghosts = vec![ghost(0.0)];
         });
-        assert!(
-            faded.pixels == gone.pixels,
-            "scale {scale}: at 0 it is gone"
-        );
+        assert!(faded.pixels == gone.pixels, "scale {scale}: at 0 it is gone");
         let (shown, _) = labelled_row(s, &[1, 1], scale, |st, l| {
             l.tasks[1].x = away;
             st.task_ghosts = vec![ghost(1.0)];
@@ -476,25 +403,10 @@ fn a_labelled_glass_row_draws_each_frame_between_its_pairs() {
         ),
         ([false; 3], None, None, [first, rest(n), last]),
         ([false; 3], Some(1), None, beside(State::Hot)),
-        (
-            [false, true, false],
-            None,
-            None,
-            [first, rest(State::Checked), last],
-        ),
-        (
-            [false, true, false],
-            Some(1),
-            None,
-            beside(State::CheckedHot),
-        ),
+        ([false, true, false], None, None, [first, rest(State::Checked), last]),
+        ([false, true, false], Some(1), None, beside(State::CheckedHot)),
         ([false; 3], None, Some(1), beside(State::Pressed)),
-        (
-            [false, true, false],
-            Some(1),
-            Some(1),
-            beside(State::Pressed),
-        ),
+        ([false, true, false], Some(1), Some(1), beside(State::Pressed)),
     ];
     let (s1, s2) = glass_at_1_and_2();
     for (active, hot, held, slots) in cases {
@@ -521,11 +433,7 @@ fn a_labelled_glass_row_draws_each_frame_between_its_pairs() {
         );
         for k in 0..4 {
             let (ea, eb) = (edge.frame_nth(a, k), edge.frame_nth(b, k));
-            assert_eq!(
-                pixels(&edge.atlas, ea),
-                pixels(&edge.atlas, eb),
-                "held pair {k}"
-            );
+            assert_eq!(pixels(&edge.atlas, ea), pixels(&edge.atlas, eb), "held pair {k}");
         }
     }
 }
@@ -565,24 +473,13 @@ fn a_labelled_glass_row_ends_at_a_pinned_slot_and_at_stacked_edges() {
         EDGE_ROW_END,
         1,
     );
-    s.draw_nth(
-        &mut want,
-        Rect::new(next.x, 0, 3, 40),
-        Part::TaskLabelEdge,
-        n,
-        EDGE_ROW_START,
-        1,
-    );
+    s.draw_nth(&mut want, Rect::new(next.x, 0, 3, 40), Part::TaskLabelEdge, n, EDGE_ROW_START, 1);
     assert_eq!(
         same_columns(&c, &want, f.right() - 3..f.right()),
         Ok(()),
         "the group's front ends the run"
     );
-    assert_eq!(
-        same_columns(&c, &want, next.x..next.x + 3),
-        Ok(()),
-        "the next button starts one"
-    );
+    assert_eq!(same_columns(&c, &want, next.x..next.x + 3), Ok(()), "the next button starts one");
 }
 
 #[test]
@@ -595,14 +492,8 @@ fn a_lit_labelled_glass_button_glows_in_its_icons_colour() {
         ([false, true, false], Some(1), None, State::CheckedHot),
         ([false; 3], None, Some(1), State::Pressed),
     ] {
-        let (c, l) = glass_labelled_in(
-            &unlit,
-            &[1, 1, 1],
-            &active,
-            (hot, held, None),
-            Some(cyan),
-            1,
-        );
+        let (c, l) =
+            glass_labelled_in(&unlit, &[1, 1, 1], &active, (hot, held, None), Some(cyan), 1);
         let r = label_frame(l.tasks[1], 1);
         let mut want = over_veil(&unlit, &l);
         draw_image(&mut want, base, r, state, 1);
@@ -623,10 +514,8 @@ fn a_lit_labelled_glass_buttons_pairs_glow_with_it() {
     let cyan = crate::theme::Color::rgb(113, 164, 168);
     let theme = theme_for(Interface::Glass);
     let s = theme.look.style().unwrap();
-    let (glowing, edges) = (
-        s.task_glow.unwrap().label_edges.unwrap(),
-        s.part(Part::TaskLabelEdge).unwrap(),
-    );
+    let (glowing, edges) =
+        (s.task_glow.unwrap().label_edges.unwrap(), s.part(Part::TaskLabelEdge).unwrap());
     for (active, hot, held, state) in [
         ([false; 3], Some(1), None, State::Hot),
         ([false, true, false], Some(1), None, State::CheckedHot),
@@ -636,10 +525,7 @@ fn a_lit_labelled_glass_buttons_pairs_glow_with_it() {
         let (plain, _) = glass_labelled(&[1, 1, 1], &active, hot, held, None, 1);
         let (before, lit, after) = (l.tasks[0], l.tasks[1], l.tasks[2]);
         let own = [(lit.x, EDGE_LEFT), (lit.right() - 3, EDGE_RIGHT)];
-        let given = [
-            (before.right() - 3, EDGE_PREV_RIGHT),
-            (after.x, EDGE_NEXT_LEFT),
-        ];
+        let given = [(before.right() - 3, EDGE_PREV_RIGHT), (after.x, EDGE_NEXT_LEFT)];
         let pairs = [own[0], own[1], given[0], given[1]];
         let mut want = over_veil(s, &l);
         for (x, n) in own {
@@ -647,14 +533,7 @@ fn a_lit_labelled_glass_buttons_pairs_glow_with_it() {
             draw_image_nth(&mut want, &one, Rect::new(x, 0, 3, 40), state, 0, 1);
         }
         for (x, n) in given {
-            s.draw_nth(
-                &mut want,
-                Rect::new(x, 0, 3, 40),
-                Part::TaskLabelEdge,
-                state,
-                n,
-                1,
-            );
+            s.draw_nth(&mut want, Rect::new(x, 0, 3, 40), Part::TaskLabelEdge, state, n, 1);
         }
         let lean = |c: &Canvas| -> i32 {
             let mut sum = 0;
@@ -669,11 +548,7 @@ fn a_lit_labelled_glass_buttons_pairs_glow_with_it() {
             sum
         };
         for (x, n) in pairs {
-            assert_eq!(
-                same_columns(&c, &want, x..x + 3),
-                Ok(()),
-                "{state:?} pair {n} at {x}"
-            );
+            assert_eq!(same_columns(&c, &want, x..x + 3), Ok(()), "{state:?} pair {n} at {x}");
         }
         assert!(
             lean(&c) > lean(&plain),
@@ -696,13 +571,7 @@ fn labelled_glass_parts_keep_their_top_and_bottom_rows_on_a_bar_of_another_heigh
         s.task_glow.unwrap().label_edges.unwrap(),
         s.part(Part::TaskLabelEdge).unwrap(),
     );
-    let all = [
-        State::Normal,
-        State::Hot,
-        State::Checked,
-        State::CheckedHot,
-        State::Pressed,
-    ];
+    let all = [State::Normal, State::Hot, State::Checked, State::CheckedHot, State::Pressed];
     type Piece<'a> = (String, Box<dyn Fn(&mut Canvas, i32) + 'a>);
     let mut pieces: Vec<Piece> = vec![(
         "veil".into(),
@@ -745,14 +614,7 @@ fn labelled_glass_parts_keep_their_top_and_bottom_rows_on_a_bar_of_another_heigh
         for h in [22, 34, 48] {
             let mut c = Canvas::new(160, h as u32);
             draw(&mut c, h);
-            let rows = [
-                (0, 0),
-                (1, 1),
-                (2, 2),
-                (h - 3, 37),
-                (h - 2, 38),
-                (h - 1, 39),
-            ];
+            let rows = [(0, 0), (1, 1), (2, 2), (h - 3, 37), (h - 2, 38), (h - 1, 39)];
             for (y, y40) in rows {
                 for x in 0..160 {
                     assert_eq!(
@@ -838,10 +700,7 @@ fn a_held_glass_button_is_its_lit_active_frame_its_icon_a_pixel_in() {
         assert_eq!(held.get(r.x + 46, r.y + 36), white, "active {active}");
     }
     assert!(
-        s.part(Part::TaskButton)
-            .unwrap()
-            .states
-            .contains(&State::Pressed),
+        s.part(Part::TaskButton).unwrap().states.contains(&State::Pressed),
         "the button has a held frame"
     );
 }
@@ -861,13 +720,7 @@ fn stacked_glass_edges_take_the_front_buttons_state() {
         let (_, l) = glass_stacks_in([false; 3], None, None);
         let r = l.tasks[2];
         let mut bar = Canvas::new(1920, 40);
-        s.draw(
-            &mut bar,
-            Rect::new(0, 0, 1920, 40),
-            Part::Taskbar,
-            State::Normal,
-            1,
-        );
+        s.draw(&mut bar, Rect::new(0, 0, 1920, 40), Part::Taskbar, State::Normal, 1);
         for k in 0..2 {
             let e = Rect::new(r.x + 52 + 4 * k, r.y, 4, 40);
             s.draw_nth(&mut bar, e, Part::TaskStack, state, k as usize, 1);
@@ -898,15 +751,9 @@ fn stacked_glass_edges_take_the_front_buttons_state() {
 fn an_idle_pin_draws_no_spot_where_its_slot_lights() {
     let glass = || crate::glass::build(&Default::default());
     assert!(task_draws_spot(&glass(), false), "a running button");
-    assert!(
-        !task_draws_spot(&glass(), true),
-        "an idle pin draws its slot light"
-    );
+    assert!(!task_draws_spot(&glass(), true), "an idle pin draws its slot light");
     let unlit = glass().without_part(Part::SlotLight);
-    assert!(
-        task_draws_spot(&unlit, true),
-        "no slot light: the idle pin's button lights"
-    );
+    assert!(task_draws_spot(&unlit, true), "no slot light: the idle pin's button lights");
     let plain = glass().with_task_spot(None);
     assert!(!task_draws_spot(&plain, false), "a style without the spot");
 }
@@ -925,13 +772,7 @@ fn lit_edges_at(s: &Style, sc: i32) {
     let unlit = glass_unlit_spot_at(sc);
     let pairs = &unlit.task_spot().unwrap().edges.as_ref().unwrap().base;
     let mut bar = Canvas::new(1920 * sc as u32, 40 * sc as u32);
-    s.draw(
-        &mut bar,
-        Rect::new(0, 0, 1920 * sc, 40 * sc),
-        Part::Taskbar,
-        State::Normal,
-        sc,
-    );
+    s.draw(&mut bar, Rect::new(0, 0, 1920 * sc, 40 * sc), Part::Taskbar, State::Normal, sc);
     let cases = [
         ([false; 3], Some(2), None, State::Hot),
         ([false, false, true], Some(2), None, State::CheckedHot),
@@ -968,10 +809,7 @@ fn lit_edges_at(s: &Style, sc: i32) {
                 .map(|dx| over_grey(c.get(r.x + dx, 34 * sc)).iter().sum::<i32>())
                 .sum::<i32>()
         };
-        assert!(
-            foot(59) > foot(0),
-            "scale {sc}, {state:?}: the edges light under the pointer"
-        );
+        assert!(foot(59) > foot(0), "scale {sc}, {state:?}: the edges light under the pointer");
     }
 }
 
@@ -995,26 +833,14 @@ fn idle_pin_want(
     sc: i32,
 ) -> Canvas {
     let mut c = Canvas::new(w as u32, h as u32);
-    s.draw(
-        &mut c,
-        Rect::new(0, 0, w, h),
-        Part::Taskbar,
-        State::Normal,
-        sc,
-    );
+    s.draw(&mut c, Rect::new(0, 0, w, h), Part::Taskbar, State::Normal, sc);
     let e = 2 * sc;
     if state == State::Pressed {
         let band = Rect::new(r.x + e, r.y, r.width - 2 * e, r.height);
         s.draw(&mut c, band, Part::SlotBand, State::Pressed, sc);
     }
     for x in [r.x, r.right() - e] {
-        s.draw(
-            &mut c,
-            Rect::new(x, r.y, e, r.height),
-            Part::SlotEdge,
-            state,
-            sc,
-        );
+        s.draw(&mut c, Rect::new(x, r.y, e, r.height), Part::SlotEdge, state, sc);
     }
     let foot = Rect::new(
         r.x + sc * ((r.width / sc - light.0) / 2),
@@ -1023,10 +849,7 @@ fn idle_pin_want(
         light.1 * sc,
     );
     s.draw(&mut c, foot, Part::SlotLight, state, sc);
-    c.fill_rect(
-        Rect::new(icon.0, icon.1, px, px),
-        crate::theme::Color::rgb(0xFF, 0xFF, 0xFF),
-    );
+    c.fill_rect(Rect::new(icon.0, icon.1, px, px), crate::theme::Color::rgb(0xFF, 0xFF, 0xFF));
     c
 }
 
@@ -1038,31 +861,11 @@ fn a_hot_idle_glass_pin_draws_its_edges_and_foot_light_only() {
     let rest = glass_bar_with_idle_pin(Hover::None, 1).0;
     let mid = r.y + r.height / 2;
     assert_ne!(canvas.get(r.x, mid), rest.get(r.x, mid), "left edge");
-    assert_ne!(
-        canvas.get(r.right() - 1, mid),
-        rest.get(r.right() - 1, mid),
-        "right edge"
-    );
-    assert_eq!(
-        canvas.get(r.x + 4, r.y + 2),
-        rest.get(r.x + 4, r.y + 2),
-        "no frame"
-    );
+    assert_ne!(canvas.get(r.right() - 1, mid), rest.get(r.right() - 1, mid), "right edge");
+    assert_eq!(canvas.get(r.x + 4, r.y + 2), rest.get(r.x + 4, r.y + 2), "no frame");
     let foot = (r.x + r.width / 2, r.bottom() - 2);
-    assert!(
-        lum(canvas.get(foot.0, foot.1)) > lum(rest.get(foot.0, foot.1)) + 20,
-        "foot light"
-    );
-    let want = idle_pin_want(
-        s,
-        (1920, 40),
-        r,
-        State::Hot,
-        (60, 7),
-        32,
-        (r.x + 14, r.y + 4),
-        1,
-    );
+    assert!(lum(canvas.get(foot.0, foot.1)) > lum(rest.get(foot.0, foot.1)) + 20, "foot light");
+    let want = idle_pin_want(s, (1920, 40), r, State::Hot, (60, 7), 32, (r.x + 14, r.y + 4), 1);
     assert_eq!(same_columns(&canvas, &want, r.x..r.right()), Ok(()));
 }
 
@@ -1088,10 +891,7 @@ fn a_held_idle_glass_pin_lights_its_slot_and_nudges_its_icon() {
     let hot = glass_bar_with_idle_pin(Hover::Hot, 1).0;
     let rest = glass_bar_with_idle_pin(Hover::None, 1).0;
     let (x, y) = (r.x + 7, r.y + r.height / 2);
-    assert!(
-        lum(held.get(x, y)) < lum(rest.get(x, y)) - 20,
-        "the band darkens the slot"
-    );
+    assert!(lum(held.get(x, y)) < lum(rest.get(x, y)) - 20, "the band darkens the slot");
     let white = 0xFFFF_FFFF;
     assert_eq!(hot.get(r.x + 14, r.y + 4), white, "hot icon's top left");
     assert_ne!(held.get(r.x + 14, r.y + 4), white, "held icon moved off it");
@@ -1102,16 +902,7 @@ fn a_held_idle_glass_pin_lights_its_slot_and_nudges_its_icon() {
             "icon corner ({dx}, {dy}) a pixel right and down"
         );
     }
-    let want = idle_pin_want(
-        s,
-        (1920, 40),
-        r,
-        State::Pressed,
-        (60, 7),
-        32,
-        (r.x + 15, r.y + 5),
-        1,
-    );
+    let want = idle_pin_want(s, (1920, 40), r, State::Pressed, (60, 7), 32, (r.x + 15, r.y + 5), 1);
     assert_eq!(same_columns(&held, &want, r.x..r.right()), Ok(()));
     let cyan = crate::theme::Color::rgb(113, 164, 168);
     let (glowing, _) = glass_row(&[0, 1, 1], [false; 3], None, Some(0), Some(cyan), 1);
@@ -1129,21 +920,10 @@ fn a_lit_idle_glass_pin_on_the_small_bar_draws_the_small_pieces() {
 fn small_idle_pin_at(s: &Style, sc: i32) {
     let theme = theme_for(Interface::Glass);
     let h = crate::glass::SMALL_TASKBAR_HEIGHT;
-    let metrics = crate::theme::Metrics {
-        taskbar_height: h,
-        ..theme.metrics.clone()
-    };
-    let counts = TaskbarCounts {
-        tasks: 2,
-        ..TaskbarCounts::default()
-    };
+    let metrics = crate::theme::Metrics { taskbar_height: h, ..theme.metrics.clone() };
+    let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
     let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(
-        &metrics,
-        &s.taskbar,
-        &[0, 1],
-        crate::taskbar::TaskRow::Icons,
-    );
+    layout.lay_tasks(&metrics, &s.taskbar, &[0, 1], crate::taskbar::TaskRow::Icons);
     assert_eq!(layout.tasks[0].width, 44, "the small bar's slot");
     let layout = layout.scaled(sc);
     let theme = theme.scaled(sc);
@@ -1163,11 +943,7 @@ fn small_idle_pin_at(s: &Style, sc: i32) {
         let o = sc * i32::from(state == State::Pressed);
         let icon = (r.x + (r.width - px) / 2 + o, r.y + (h - px) / 2 + o);
         let want = idle_pin_want(s, (w, h), r, state, (44, 7), px, icon, sc);
-        assert_eq!(
-            same_columns(&c, &want, r.x..r.right()),
-            Ok(()),
-            "scale {sc}: {hover:?}"
-        );
+        assert_eq!(same_columns(&c, &want, r.x..r.right()), Ok(()), "scale {sc}: {hover:?}");
     }
 }
 
@@ -1178,18 +954,9 @@ fn small_bar_in(state: &str) -> Canvas {
         taskbar_height: crate::glass::SMALL_TASKBAR_HEIGHT,
         ..theme.metrics.clone()
     };
-    let counts = TaskbarCounts {
-        tasks: 5,
-        show_desktop: true,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: 5, show_desktop: true, ..TaskbarCounts::default() };
     let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(
-        &metrics,
-        &s.taskbar,
-        &[0, 1, 0, 3, 1],
-        crate::taskbar::TaskRow::Icons,
-    );
+    layout.lay_tasks(&metrics, &s.taskbar, &[0, 1, 0, 3, 1], crate::taskbar::TaskRow::Icons);
     let mut st = state_with_tasks(&["", "", "", "", ""]);
     st.start_icon = Some(clear_start_logo());
     for t in &mut st.tasks {
@@ -1255,21 +1022,10 @@ fn an_icon_only_glass_button_centres_its_icon() {
         let magenta = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), px);
         let ink = magenta.get(0, 0);
         let theme = theme_for(Interface::Glass);
-        let metrics = crate::theme::Metrics {
-            taskbar_height: height,
-            ..theme.metrics.clone()
-        };
-        let counts = TaskbarCounts {
-            tasks: 2,
-            ..TaskbarCounts::default()
-        };
+        let metrics = crate::theme::Metrics { taskbar_height: height, ..theme.metrics.clone() };
+        let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
         let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
-        layout.lay_tasks(
-            &metrics,
-            &s.taskbar,
-            &[1, 3],
-            crate::taskbar::TaskRow::Icons,
-        );
+        layout.lay_tasks(&metrics, &s.taskbar, &[1, 3], crate::taskbar::TaskRow::Icons);
         let mut st = state_with_tasks(&["", ""]);
         for t in &mut st.tasks {
             t.icon = Some(magenta.clone().into());
@@ -1283,11 +1039,7 @@ fn an_icon_only_glass_button_centres_its_icon() {
             let (x, y) = (r.x + (w - px) / 2, r.y + (height - px) / 2);
             assert_eq!(c.get(x, y), ink, "{height} px bar: top-left at ({x}, {y})");
             let far = px - 1;
-            assert_eq!(
-                c.get(x + far, y + far),
-                ink,
-                "{height} px bar: bottom-right"
-            );
+            assert_eq!(c.get(x + far, y + far), ink, "{height} px bar: bottom-right");
             assert_ne!(c.get(x - 1, y), ink, "{height} px bar: left of the icon");
             assert_ne!(c.get(x + px, y), ink, "{height} px bar: right of the icon");
         }
@@ -1300,17 +1052,9 @@ fn a_labelled_glass_buttons_icon_centres_in_its_32_px_box_10_px_in() {
     let magenta = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), 32);
     let ink = magenta.get(0, 0);
     let theme = theme_for(Interface::Glass);
-    let counts = TaskbarCounts {
-        tasks: 2,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
     let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(
-        &theme.metrics,
-        &s.taskbar,
-        &[1, 1],
-        crate::taskbar::TaskRow::AtLeast(62),
-    );
+    layout.lay_tasks(&theme.metrics, &s.taskbar, &[1, 1], crate::taskbar::TaskRow::AtLeast(62));
     let mut st = state_with_tasks(&["", "Notes"]);
     for t in &mut st.tasks {
         t.icon = Some(magenta.clone().into());
@@ -1322,11 +1066,7 @@ fn a_labelled_glass_buttons_icon_centres_in_its_32_px_box_10_px_in() {
     for (i, r) in layout.tasks.iter().enumerate() {
         assert!(r.width > 100, "button {i} is a labelled one");
         let (x, y) = (r.x + 10, r.y + 4);
-        assert_eq!(
-            c.get(x, y),
-            ink,
-            "button {i}: icon's top-left at ({x}, {y})"
-        );
+        assert_eq!(c.get(x, y), ink, "button {i}: icon's top-left at ({x}, {y})");
         assert_ne!(c.get(x - 1, y), ink, "button {i}: left of the icon");
     }
 }
@@ -1337,20 +1077,11 @@ fn a_narrow_labelled_glass_button_keeps_its_icon_inside_it() {
     let magenta = solid_icon(crate::theme::Color::rgb(0xFF, 0, 0xFF), 32);
     let ink = magenta.get(0, 0);
     let theme = theme_for(Interface::Glass);
-    let counts = TaskbarCounts {
-        tasks: 4,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: 4, ..TaskbarCounts::default() };
     let mut layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(
-        &theme.metrics,
-        &s.taskbar,
-        &[1, 1, 1, 1],
-        crate::taskbar::TaskRow::Shared,
-    );
-    layout.tasks = [(100, 36), (140, 12), (156, 48), (220, 2)]
-        .map(|(x, w)| Rect::new(x, 0, w, 40))
-        .to_vec();
+    layout.lay_tasks(&theme.metrics, &s.taskbar, &[1, 1, 1, 1], crate::taskbar::TaskRow::Shared);
+    layout.tasks =
+        [(100, 36), (140, 12), (156, 48), (220, 2)].map(|(x, w)| Rect::new(x, 0, w, 40)).to_vec();
     let mut st = state_with_tasks(&["", "", "", ""]);
     for t in &mut st.tasks {
         t.icon = Some(magenta.clone().into());
@@ -1361,11 +1092,7 @@ fn a_narrow_labelled_glass_button_keeps_its_icon_inside_it() {
     draw_taskbar(&mut c, &s, &theme, &text, &start, &layout, &st);
     let inked = |r: &Rect| pixels(&c, *r).iter().filter(|&&p| p == ink).count();
     let counts: Vec<usize> = layout.tasks.iter().map(inked).collect();
-    assert_eq!(
-        counts,
-        [1024, 0, 1024, 0],
-        "whole icons, each inside its button"
-    );
+    assert_eq!(counts, [1024, 0, 1024, 0], "whole icons, each inside its button");
     assert_eq!(c.get(102, 4), ink, "the narrow button's icon is centred");
     assert_ne!(c.get(101, 4), ink, "left of the centred icon");
     assert_eq!(c.get(156 + 10, 4), ink, "the wide one's sits in its box");
@@ -1385,24 +1112,11 @@ fn a_squeezed_small_bar_button_centres_its_icon() {
     let ink = magenta.get(0, 0);
     let s = crate::glass::small_bar_style(&Default::default());
     let theme = theme_for(Interface::Glass);
-    let metrics = crate::theme::Metrics {
-        taskbar_height: 30,
-        ..theme.metrics.clone()
-    };
-    let counts = TaskbarCounts {
-        tasks: 3,
-        ..TaskbarCounts::default()
-    };
+    let metrics = crate::theme::Metrics { taskbar_height: 30, ..theme.metrics.clone() };
+    let counts = TaskbarCounts { tasks: 3, ..TaskbarCounts::default() };
     let mut layout = TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, counts, 60);
-    layout.lay_tasks(
-        &metrics,
-        &s.taskbar,
-        &[1, 1, 1],
-        crate::taskbar::TaskRow::Shared,
-    );
-    layout.tasks = [(100, 20), (120, 12), (132, 48)]
-        .map(|(x, w)| Rect::new(x, 0, w, 30))
-        .to_vec();
+    layout.lay_tasks(&metrics, &s.taskbar, &[1, 1, 1], crate::taskbar::TaskRow::Shared);
+    layout.tasks = [(100, 20), (120, 12), (132, 48)].map(|(x, w)| Rect::new(x, 0, w, 30)).to_vec();
     let mut st = state_with_tasks(&["", "", ""]);
     for t in &mut st.tasks {
         t.icon = Some(magenta.clone().into());
@@ -1450,16 +1164,10 @@ fn a_hot_glass_button_glows_in_its_icons_colour() {
     let (y_hot, y_checked) = hot(&yellow, true);
     let (b_hot, b_checked) = hot(&blue, true);
     for ([r, g, b], w) in [(y_hot, grey.0), (y_checked, grey.1)] {
-        assert!(
-            r > b + 20 && g > b + 10,
-            "yellow icon: ({r}, {g}, {b}), no colour {w:?}"
-        );
+        assert!(r > b + 20 && g > b + 10, "yellow icon: ({r}, {g}, {b}), no colour {w:?}");
     }
     for ([r, g, b], w) in [(b_hot, grey.0), (b_checked, grey.1)] {
-        assert!(
-            b > g && b - r > w[2] - w[0] + 15,
-            "blue icon: ({r}, {g}, {b}), no colour {w:?}"
-        );
+        assert!(b > g && b - r > w[2] - w[0] + 15, "blue icon: ({r}, {g}, {b}), no colour {w:?}");
     }
 }
 
@@ -1501,14 +1209,8 @@ fn a_half_faded_spot_lights_less_than_a_whole_one() {
         spot.fit.core.peak = 0.0;
         let unlit = s.clone().with_task_spot(Some(spot));
         let (unlit, _) = glass_row_in(&unlit, &[1, 1, 1], [false; 3], lit, Some(yellow), sc);
-        assert!(
-            dark.pixels == unlit.pixels,
-            "scale {sc}: a spot faded to 0 draws no light"
-        );
-        assert!(
-            whole.pixels == row(Some(1.0)).0.pixels,
-            "scale {sc}: a spot faded to 1 is whole"
-        );
+        assert!(dark.pixels == unlit.pixels, "scale {sc}: a spot faded to 0 draws no light");
+        assert!(whole.pixels == row(Some(1.0)).0.pixels, "scale {sc}: a spot faded to 1 is whole");
         let r = l.tasks[2];
         let lift = |c: &Canvas| -> i32 {
             (r.y..r.bottom())
@@ -1520,10 +1222,7 @@ fn a_half_faded_spot_lights_less_than_a_whole_one() {
                 .sum()
         };
         let (h, w) = (lift(&half), lift(&whole));
-        assert!(
-            0 < h && h < w,
-            "scale {sc}: half lifts {h}, between none and whole's {w}"
-        );
+        assert!(0 < h && h < w, "scale {sc}: half lifts {h}, between none and whole's {w}");
         got.push((format!("half {sc}"), crate::pins::fnv_in(&half, r)));
     }
     crate::pins::check("glass/task_spot_half", &got);
@@ -1673,20 +1372,11 @@ fn a_labelled_spot_follows_across_the_label() {
             .map(|(x, y)| over_grey(c.get(r.x + x, r.y + y)).iter().sum::<i32>())
             .sum()
     };
-    assert!(
-        foot(&left, 6..46) > foot(&right, 6..46),
-        "the left end lights under the pointer"
-    );
-    assert!(
-        foot(&right, 114..154) > foot(&left, 114..154),
-        "the right end lights under it"
-    );
+    assert!(foot(&left, 6..46) > foot(&right, 6..46), "the left end lights under the pointer");
+    assert!(foot(&right, 114..154) > foot(&left, 114..154), "the right end lights under it");
     let (bare, _) = draw(&unlit, 140);
     let got = brightest(&right, &bare, r.x, 48..154, 22);
-    assert!(
-        (got - 140).abs() <= 3,
-        "the pointer at 140: the middle row is brightest at {got}"
-    );
+    assert!((got - 140).abs() <= 3, "the pointer at 140: the middle row is brightest at {got}");
 }
 
 #[test]
@@ -1695,16 +1385,8 @@ fn a_grey_icon_lights_a_neutral_spot() {
     use crate::theme::Color;
     let s = crate::glass::build(&Default::default());
     let fit = s.task_spot().unwrap().fit;
-    assert_eq!(
-        fit.halo.colour(None),
-        [136.0; 3],
-        "the halo: its white's luma"
-    );
-    assert_eq!(
-        fit.core.colour(None),
-        [250.0; 3],
-        "the core: its white's luma"
-    );
+    assert_eq!(fit.halo.colour(None), [136.0; 3], "the halo: its white's luma");
+    assert_eq!(fit.core.colour(None), [250.0; 3], "the core: its white's luma");
     let grey = Some(Color::rgb(0x77, 0x77, 0x77));
     assert_eq!(fit.halo.colour(grey), [136.0; 3], "a grey glow has no hue");
     let mut gain = Canvas::new(60, 40);
@@ -1715,17 +1397,8 @@ fn a_grey_icon_lights_a_neutral_spot() {
     };
     let r = Rect::new(0, 0, 60, 40);
     let lit = |glow: Option<Color>| {
-        let span = Span {
-            x: 0,
-            right: 60,
-            pointer: None,
-            strength: 1.0,
-        };
-        let spot = Spot {
-            fit: &fit,
-            span,
-            glow,
-        };
+        let span = Span { x: 0, right: 60, pointer: None, strength: 1.0 };
+        let spot = Spot { fit: &fit, span, glow };
         let mut c = Canvas::new(60, 40);
         draw_spot(&mut c, &spot, &frames, r, State::Hot, 0, 1);
         c
@@ -1740,10 +1413,7 @@ fn a_grey_icon_lights_a_neutral_spot() {
     }
     assert!(c.get(32, 34) >> 24 > 200, "the foot is lit");
     let warm = lit(Some(Color::rgb(0xF0, 0xC8, 0x40))).get(32, 34);
-    assert!(
-        (warm >> 16 & 0xFF) > (warm & 0xFF) + 20,
-        "a yellow icon's spot is warm: {warm:08x}"
-    );
+    assert!((warm >> 16 & 0xFF) > (warm & 0xFF) + 20, "a yellow icon's spot is warm: {warm:08x}");
 }
 
 #[test]
@@ -1844,10 +1514,7 @@ fn a_hovered_quick_launch_button_shows_a_highlight_ring_in_each_scheme() {
             let base = contrast_theme(look, c);
             let s = base.look.style().unwrap();
             for d in [1, 2] {
-                let counts = TaskbarCounts {
-                    quick: 2,
-                    ..TaskbarCounts::default()
-                };
+                let counts = TaskbarCounts { quick: 2, ..TaskbarCounts::default() };
                 let layout =
                     TaskbarLayout::compute(&base.metrics, &s.taskbar, 1920, true, counts, 60)
                         .scaled(d);

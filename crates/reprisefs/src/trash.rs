@@ -49,10 +49,7 @@ pub struct Trashed {
 pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
     refuse_holding_mount(path)?;
     if !recyclable_in(root, path) {
-        return Err(io::Error::new(
-            io::ErrorKind::CrossesDevices,
-            tr!("trash-no-bin"),
-        ));
+        return Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin")));
     }
     let files_dir = root.join("files");
     let info_dir = root.join("info");
@@ -82,11 +79,7 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
     let (files, info) = loop {
         let stem = stems.next().expect("candidates never ends");
         let info = info_dir.join(format!("{stem}.trashinfo"));
-        let claim = match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&info)
-        {
+        let claim = match std::fs::OpenOptions::new().write(true).create_new(true).open(&info) {
             Ok(f) => f,
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),
@@ -105,13 +98,7 @@ pub fn trash_in(root: &Path, path: &Path) -> io::Result<Trashed> {
         }
     };
 
-    Ok(Trashed {
-        original,
-        name: name.clone(),
-        files,
-        info,
-        deleted: Some(when),
-    })
+    Ok(Trashed { original, name: name.clone(), files, info, deleted: Some(when) })
 }
 
 /// `path` made absolute against the current directory, without
@@ -148,9 +135,7 @@ pub fn recyclable(path: &Path) -> bool {
 
 /// [`Bins::trash_measured`] into the session's trashes.
 pub fn trash(path: &Path, known: Option<bincap::Measured>) -> io::Result<(Trashed, Vec<PathBuf>)> {
-    Bins::system()
-        .ok_or_else(NoTrash::error)?
-        .trash_measured(path, known)
+    Bins::system().ok_or_else(NoTrash::error)?.trash_measured(path, known)
 }
 
 /// A Delete of several files into the session's trashes, which makes their room once, when it is
@@ -279,9 +264,7 @@ impl Drop for TempBin {
 }
 
 pub(crate) fn read_mount_table() -> Vec<u8> {
-    let file = lock(&MOUNT_TABLE)
-        .clone()
-        .unwrap_or_else(|| PathBuf::from("/proc/self/mounts"));
+    let file = lock(&MOUNT_TABLE).clone().unwrap_or_else(|| PathBuf::from("/proc/self/mounts"));
     std::fs::read(file).unwrap_or_default()
 }
 
@@ -294,11 +277,7 @@ fn fs_on_top(point: &Path) -> Option<String> {
 /// an automount's drive is mounted over its autofs line.
 fn fs_on_top_in(table: &[u8], point: &Path) -> Option<String> {
     let table = places::mount_table(table);
-    table
-        .into_iter()
-        .rev()
-        .find(|(m, _)| m == point)
-        .map(|(_, fs)| fs)
+    table.into_iter().rev().find(|(m, _)| m == point).map(|(_, fs)| fs)
 }
 
 /// Whether the mount table `table` holds no drive at `point`: no line there, or only an idle
@@ -494,11 +473,7 @@ impl Bins {
                 return Some(own);
             }
             if std::fs::symlink_metadata(&own).is_err()
-                && if make {
-                    create_bin(&own).is_ok()
-                } else {
-                    writable(&shared)
-                }
+                && if make { create_bin(&own).is_ok() } else { writable(&shared) }
             {
                 return Some(own);
             }
@@ -510,11 +485,7 @@ impl Bins {
         if std::fs::symlink_metadata(&own).is_ok() {
             return None;
         }
-        if make {
-            create_bin(&own).ok().map(|()| own)
-        } else {
-            writable(top).then_some(own)
-        }
+        if make { create_bin(&own).ok().map(|()| own) } else { writable(top).then_some(own) }
     }
 
     /// Whether deleting `path` can move it into a trash: its drive has one
@@ -525,8 +496,7 @@ impl Bins {
         if std::fs::symlink_metadata(path).is_err() {
             return true;
         }
-        self.bin_for(path, false)
-            .is_some_and(|root| recyclable_in(&root, path))
+        self.bin_for(path, false).is_some_and(|root| recyclable_in(&root, path))
     }
 
     /// Move `path` into the trash [`Bins::bin_for`] picks, made if need
@@ -663,8 +633,7 @@ impl Bins {
         id: (u64, u64),
     ) -> io::Result<Trashed> {
         let (root, path) = self.place_for(item, path)?;
-        self.trash_beneath(&root, item, &path, id)
-            .map_err(off_drive)
+        self.trash_beneath(&root, item, &path, id).map_err(off_drive)
     }
 
     /// Where [`Bins::trash_held`] sends the file `name` in the open folder `dir`, known as `path`:
@@ -679,10 +648,7 @@ impl Bins {
         let root = self.bin_at(&real, true).ok_or_else(no_bin)?;
         let size = crate::ops::at::stat_at(dir, name)?.st_size;
         if u64::try_from(size).unwrap_or(0) > self.cap(&root) {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                tr!("trash-too-big"),
-            ));
+            return Err(io::Error::new(io::ErrorKind::FileTooLarge, tr!("trash-too-big")));
         }
         let path = match root == self.home {
             true => {
@@ -707,10 +673,7 @@ impl Bins {
         let root = self.bin_at(&real_item, true).ok_or_else(no_bin)?;
         let cap = self.cap(&root);
         if bincap::item_size(&real_item, cap)? > cap {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                tr!("trash-too-big"),
-            ));
+            return Err(io::Error::new(io::ErrorKind::FileTooLarge, tr!("trash-too-big")));
         }
         let from = match root == self.home {
             true => {
@@ -719,8 +682,7 @@ impl Bins {
             }
             false => real(from)?,
         };
-        self.trash_beneath(&root, (dir, name), &from, id)
-            .map_err(off_drive)
+        self.trash_beneath(&root, (dir, name), &from, id).map_err(off_drive)
     }
 
     fn trash_capped(
@@ -730,10 +692,7 @@ impl Bins {
     ) -> io::Result<(PathBuf, Trashed)> {
         // Trashed again, an item would lose its record and the place it came from.
         if within_bin(path) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                tr!("trash-in-bin"),
-            ));
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("trash-in-bin")));
         }
         let root = self
             .bin_for(path, true)
@@ -753,10 +712,7 @@ impl Bins {
         // An item on another drive is refused before any walk or move.
         if !recyclable_in(&root, &path) {
             refuse_holding_mount(&path)?;
-            return Err(io::Error::new(
-                io::ErrorKind::CrossesDevices,
-                tr!("trash-no-bin"),
-            ));
+            return Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("trash-no-bin")));
         }
         // Taken before the walk, so the item that moves is the one measured.
         let drive_id = match topdir_of(&root) {
@@ -772,10 +728,7 @@ impl Bins {
             None => bincap::item_size(&path, cap)?,
         };
         if size > cap {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                tr!("trash-too-big"),
-            ));
+            return Err(io::Error::new(io::ErrorKind::FileTooLarge, tr!("trash-too-big")));
         }
         #[cfg(test)]
         if let Some(then) = PICKED.get() {
@@ -814,9 +767,7 @@ impl Bins {
 
     fn home_key(&self) -> Option<(u64, u64)> {
         use std::os::unix::fs::MetadataExt;
-        std::fs::metadata(&self.home)
-            .ok()
-            .map(|m| (m.dev(), m.ino()))
+        std::fs::metadata(&self.home).ok().map(|m| (m.dev(), m.ino()))
     }
 
     /// The user's trash folders at `top`, each with its device and inode.
@@ -841,9 +792,7 @@ impl Bins {
     }
 
     pub fn files_dirs(&self) -> Vec<PathBuf> {
-        (self.roots().iter())
-            .filter_map(|r| self.files_of(r))
-            .collect()
+        (self.roots().iter()).filter_map(|r| self.files_of(r)).collect()
     }
 
     /// The files folder of the trash at `root`; a link to one counts in the home trash alone.
@@ -953,11 +902,7 @@ impl Counted {
         let hidden = (hidden > 0 && !shown).then(|| tr!("delete-hidden-in-bin", hidden = hidden));
         let leads = [hidden, self.left_out()].into_iter().flatten();
         leads.fold(question, |question, lead| {
-            tr!(
-                "delete-prompt-lead",
-                lead = lead.as_str(),
-                question = question.as_str()
-            )
+            tr!("delete-prompt-lead", lead = lead.as_str(), question = question.as_str())
         })
     }
 
@@ -1002,12 +947,8 @@ impl CountedBin {
     /// The trash at `root` now; one that is gone holds nothing. An item that cannot be told from a
     /// later one is left out.
     fn read(root: &Path) -> io::Result<CountedBin> {
-        let mut counted = CountedBin {
-            root: root.to_path_buf(),
-            items: Vec::new(),
-            lone: Vec::new(),
-            hidden: 0,
-        };
+        let mut counted =
+            CountedBin { root: root.to_path_buf(), items: Vec::new(), lone: Vec::new(), hidden: 0 };
         let bin = match BinDir::open(root) {
             Ok(bin) => bin,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(counted),
@@ -1018,9 +959,9 @@ impl CountedBin {
         };
         let told = |name: &std::ffi::OsStr, now: io::Result<Arrival>| match now {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            now => now
-                .inspect_err(|e| log::warn!("trash: cannot count {}: {e}", name.display()))
-                .ok(),
+            now => {
+                now.inspect_err(|e| log::warn!("trash: cannot count {}: {e}", name.display())).ok()
+            }
         };
         let files = bin.files()?;
         let held: HashSet<&std::ffi::OsStr> = files.iter().map(OsString::as_os_str).collect();
@@ -1066,10 +1007,7 @@ fn trash_on_drive(root: &Path, path: &Path, id: (u64, u64)) -> io::Result<Trashe
     refuse_holding_mount(path)?;
     refuse_mount_point(path)?;
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "path has no file name",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"));
     };
     let top = topdir_of(root).ok_or_else(bindir::outside)?;
     let dir = bindir::open_beneath(top, dir)?;
@@ -1111,12 +1049,7 @@ fn take_into(
     let label = path.file_name().ok_or_else(not_in_bin)?.to_string_lossy();
     let when = now();
     let bin = BinDir::open_made(root)?;
-    let stem = bin.take(
-        (dir, name),
-        id,
-        candidates(&label),
-        &trashinfo(stored, when),
-    )?;
+    let stem = bin.take((dir, name), id, candidates(&label), &trashinfo(stored, when))?;
     Ok(Trashed {
         original: path.to_path_buf(),
         name: label.into_owned(),
@@ -1132,10 +1065,9 @@ fn take_into(
 fn real(path: &Path) -> io::Result<PathBuf> {
     let path = absolutize(path)?;
     match (path.parent(), path.file_name()) {
-        (Some(dir), Some(name)) => Ok(dir
-            .canonicalize()
-            .unwrap_or_else(|_| dir.to_path_buf())
-            .join(name)),
+        (Some(dir), Some(name)) => {
+            Ok(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf()).join(name))
+        }
         _ => Ok(path),
     }
 }
@@ -1263,13 +1195,7 @@ pub fn trashed(files: &Path) -> io::Result<Trashed> {
         return Err(bindir::outside());
     }
     let name = shown_name(&original, files);
-    Ok(Trashed {
-        original,
-        name,
-        files: files.to_path_buf(),
-        info,
-        deleted: deletion_date(&body),
-    })
+    Ok(Trashed { original, name, files: files.to_path_buf(), info, deleted: deletion_date(&body) })
 }
 
 /// `original`'s file name, or for a record of no name (`/`) the entry's own in `files/`.
@@ -1306,9 +1232,7 @@ pub fn original_path(body: &str, base: Option<&Path>) -> Option<PathBuf> {
     if path.is_absolute() {
         return Some(path);
     }
-    let climbs = path
-        .components()
-        .any(|c| matches!(c, std::path::Component::ParentDir));
+    let climbs = path.components().any(|c| matches!(c, std::path::Component::ParentDir));
     if climbs || path.as_os_str().is_empty() {
         return None;
     }
@@ -1331,9 +1255,7 @@ pub fn deletion_date(body: &str) -> Option<i64> {
         return None;
     }
     let num = |from: usize, to: usize| {
-        v[from..to]
-            .iter()
-            .fold(0i32, |n, &d| n * 10 + i32::from(d - b'0'))
+        v[from..to].iter().fold(0i32, |n, &d| n * 10 + i32::from(d - b'0'))
     };
     let (mo, d, h, mi, s) = (num(5, 7), num(8, 10), num(11, 13), num(14, 16), num(17, 19));
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 {
@@ -1360,10 +1282,7 @@ pub fn check_listed(files: &Path, expected: Option<&Trashed>) -> io::Result<()> 
 /// in tests) as configured or canonicalized, or a drive's `.Trash-$uid/files` or
 /// `.Trash/$uid/files`.
 pub fn names_bin_entry(path: &Path) -> bool {
-    let Some(root) = (path.parent())
-        .filter(|d| d.ends_with("files"))
-        .and_then(Path::parent)
-    else {
+    let Some(root) = (path.parent()).filter(|d| d.ends_with("files")).and_then(Path::parent) else {
         return false;
     };
     // SAFETY: getuid has no failure mode.
@@ -1381,8 +1300,7 @@ pub fn names_bin_entry(path: &Path) -> bool {
 pub fn within_bin(dir: &Path) -> bool {
     let trash_folder = |a: &Path| {
         ["files", "info", "expunged"].iter().any(|f| a.ends_with(f))
-            && a.parent()
-                .is_some_and(|root| names_bin_entry(&root.join("files/x")))
+            && a.parent().is_some_and(|root| names_bin_entry(&root.join("files/x")))
     };
     let inside = |d: &Path| d.ancestors().any(|a| names_bin_entry(a) || trash_folder(a));
     inside(dir) || dir.canonicalize().is_ok_and(|c| inside(&c))
@@ -1434,10 +1352,7 @@ fn open_bin(root: &Path) -> io::Result<Option<BinDir>> {
                 return Ok(None);
             }
             let drive = drive_name(topdir_of(root).unwrap_or(root));
-            Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                tr!("bin-drive-away", drive = drive),
-            ))
+            Err(io::Error::new(io::ErrorKind::NotFound, tr!("bin-drive-away", drive = drive)))
         }
         bin => bin.map(Some),
     }
@@ -1557,10 +1472,7 @@ pub(crate) fn erase_with_record(path: &Path, meter: Option<&Meter>) -> io::Resul
 /// its drive ([`bindir::restore_beneath`]).
 pub fn restore_free(t: &Trashed) -> io::Result<(PathBuf, LeftOut)> {
     let (Some(dir), Some(name)) = (t.original.parent(), t.original.file_name()) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            tr!("restore-no-original"),
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, tr!("restore-no-original")));
     };
     let root = bin_root(&t.files)?;
     if let Some(top) = topdir_of(root) {
@@ -1627,17 +1539,11 @@ pub fn restore_over(
     bins: &Bins,
     stop: &AtomicBool,
 ) -> io::Result<RestoredOver> {
-    let landed = |(to, left): (PathBuf, LeftOut)| RestoredOver {
-        to,
-        left,
-        ..RestoredOver::default()
-    };
+    let landed =
+        |(to, left): (PathBuf, LeftOut)| RestoredOver { to, left, ..RestoredOver::default() };
     let freely = |t: &Trashed| restore_free(t).map(landed);
     let Some(seen) = over.seen.now(&t.original) else {
-        log::info!(
-            "trash: {} changed after the prompt; restoring beside it",
-            t.original.display()
-        );
+        log::info!("trash: {} changed after the prompt; restoring beside it", t.original.display());
         return freely(t);
     };
     use std::os::fd::AsFd;
@@ -1722,15 +1628,9 @@ pub fn restore_over(
     match back.map(landed) {
         Ok(back) if gone => {
             erase_held(&held);
-            Ok(RestoredOver {
-                unrecorded: true,
-                ..back
-            })
+            Ok(RestoredOver { unrecorded: true, ..back })
         }
-        Ok(back) => Ok(RestoredOver {
-            replaced: Some(held),
-            ..back
-        }),
+        Ok(back) => Ok(RestoredOver { replaced: Some(held), ..back }),
         Err(e) => {
             let back = put_back_beneath(&held, &e, at.as_fd(), &entry);
             Err(match back {
@@ -1828,11 +1728,7 @@ pub(crate) fn put_back_beneath(
         held.original.display()
     );
     let why = reprisekit::ioerr::why(failed);
-    Err(tr!(
-        "restore-held-stays",
-        why = why.as_str(),
-        name = held.name.as_str()
-    ))
+    Err(tr!("restore-held-stays", why = why.as_str(), name = held.name.as_str()))
 }
 
 /// Tests: [`empty`] of all that the trash at `root` holds, returning how many items went.
@@ -1925,10 +1821,7 @@ pub(crate) fn empty(counted: &CountedBin, meter: Option<&Meter>) -> Emptied {
         }
     }
     if let Err(e) = bin.clear_strays() {
-        log::warn!(
-            "trash: left a link or the size cache in {}: {e}",
-            root.display()
-        );
+        log::warn!("trash: left a link or the size cache in {}: {e}", root.display());
     }
     let failed = first.map(|e| {
         let why = reprisekit::ioerr::why(&e);
@@ -2009,10 +1902,7 @@ pub(crate) fn stems(name: &std::ffi::OsStr) -> impl Iterator<Item = std::ffi::Os
 }
 
 fn create_dir(dir: &Path) -> io::Result<()> {
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
 }
 
 fn move_path(from: &Path, to: &Path, stop: &AtomicBool, stuck: Stuck) -> io::Result<LeftOut> {
@@ -2076,12 +1966,7 @@ fn copy_then_remove(
         }
     };
     let dir = std::fs::File::open(to.parent().unwrap_or(Path::new(".")))?;
-    crate::ops::land_part(
-        to,
-        make,
-        |part| crate::ops::sync_landed(part, &dir, stop),
-        stop,
-    )?;
+    crate::ops::land_part(to, make, |part| crate::ops::sync_landed(part, &dir, stop), stop)?;
     let stuck = |e: io::Error| {
         log::warn!(
             "reprisefs: moved {} to {}, but the original stays: {e}",
@@ -2211,10 +2096,7 @@ fn move_free(
         std::ffi::CString::new(from.as_os_str().as_bytes()),
         std::ffi::CString::new(to.as_os_str().as_bytes()),
     ) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "path holds a NUL",
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"));
     };
     #[cfg(test)]
     if let Some(stop) = copy
@@ -2246,10 +2128,7 @@ fn move_free(
         Some(libc::EXDEV) if std::fs::symlink_metadata(to).is_ok() => Err(taken()),
         Some(libc::EXDEV) => match copy {
             Some(stop) => copy_then_remove(from, to, None, stop, stuck),
-            None => Err(io::Error::new(
-                io::ErrorKind::CrossesDevices,
-                tr!("move-other-drive"),
-            )),
+            None => Err(io::Error::new(io::ErrorKind::CrossesDevices, tr!("move-other-drive"))),
         },
         Some(libc::EINVAL) | Some(libc::ENOSYS) => {
             // No RENAME_NOREPLACE here. A file or a link is linked in
@@ -2373,12 +2252,7 @@ impl Names {
     }
 
     pub(crate) fn taken(&self, path: &Path) -> io::Result<bool> {
-        let name = || {
-            path.file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_lowercase()
-        };
+        let name = || path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
         let plain = || path.file_name().is_some_and(|n| n.is_ascii());
         match &self.gadget {
             // The listing answers for ASCII names alone: an accented letter has two spellings.
@@ -2500,9 +2374,9 @@ fn gadget_rename(from: &Path, to: &Path) -> Option<io::Result<()>> {
 /// says why not by a lookup).
 fn landed(from: &Path, to: &Path) -> bool {
     let listed = |p: &Path| match (p.parent(), p.file_name()) {
-        (Some(dir), Some(name)) => std::fs::read_dir(dir)
-            .map(|d| d.flatten().any(|e| e.file_name() == name))
-            .ok(),
+        (Some(dir), Some(name)) => {
+            std::fs::read_dir(dir).map(|d| d.flatten().any(|e| e.file_name() == name)).ok()
+        }
         _ => None,
     };
     listed(to) == Some(true) && listed(from) == Some(false)
@@ -2539,11 +2413,7 @@ impl Placed {
 
     fn read(path: &Path, folder_time: bool) -> Option<Placed> {
         let m = std::fs::symlink_metadata(path).ok()?;
-        Some(Placed::from(
-            &m,
-            on_gadget(path, path).is_some(),
-            folder_time,
-        ))
+        Some(Placed::from(&m, on_gadget(path, path).is_some(), folder_time))
     }
 
     fn from(m: &std::fs::Metadata, gadget: bool, folder_time: bool) -> Placed {
@@ -2597,19 +2467,15 @@ thread_local! {
 /// match too; `rename_case` then finds `to` taken and refuses.
 fn same_file_other_case(from: &Path, to: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let (Some(a), Some(b)) = (
-        from.file_name().and_then(|n| n.to_str()),
-        to.file_name().and_then(|n| n.to_str()),
-    ) else {
+    let (Some(a), Some(b)) =
+        (from.file_name().and_then(|n| n.to_str()), to.file_name().and_then(|n| n.to_str()))
+    else {
         return false;
     };
     if a == b || a.to_lowercase() != b.to_lowercase() || from.parent() != to.parent() {
         return false;
     }
-    match (
-        std::fs::symlink_metadata(from),
-        std::fs::symlink_metadata(to),
-    ) {
+    match (std::fs::symlink_metadata(from), std::fs::symlink_metadata(to)) {
         (Ok(f), Ok(t)) => (f.dev(), f.ino()) == (t.dev(), t.ino()),
         _ => false,
     }
@@ -2641,24 +2507,14 @@ mod tests {
     fn only_a_folder_inside_a_phone_or_camera_share_is_a_gadget_folder() {
         let root = Path::new("/run/user/1000/gvfs");
         for (dir, gadget) in [
-            (
-                "/run/user/1000/gvfs/mtp:host=Pixel/Internal shared storage",
-                true,
-            ),
+            ("/run/user/1000/gvfs/mtp:host=Pixel/Internal shared storage", true),
             ("/run/user/1000/gvfs/mtp:host=Pixel", true),
             ("/run/user/1000/gvfs/gphoto2:host=Cam/DCIM", true),
-            (
-                "/run/user/1000/gvfs/smb-share:server=nas,share=media",
-                false,
-            ),
+            ("/run/user/1000/gvfs/smb-share:server=nas,share=media", false),
             ("/run/user/1000/gvfs", false),
             ("/home/u/mtp:host=Pixel", false),
         ] {
-            assert_eq!(
-                crate::ops::gadget_folder(Path::new(dir), root),
-                gadget,
-                "{dir}"
-            );
+            assert_eq!(crate::ops::gadget_folder(Path::new(dir), root), gadget, "{dir}");
         }
     }
 
@@ -2723,9 +2579,7 @@ mod tests {
             Some(Err(io::ErrorKind::TimedOut.into()))
         }));
         move_to_free(&at("a.jpg"), &at("c.jpg")).unwrap();
-        GADGET_RENAME.set(Some(|_: &Path, _: &Path| {
-            Some(Err(io::ErrorKind::TimedOut.into()))
-        }));
+        GADGET_RENAME.set(Some(|_: &Path, _: &Path| Some(Err(io::ErrorKind::TimedOut.into()))));
         let e = move_to_free(&at("c.jpg"), &at("d.jpg")).unwrap_err();
         GADGET_RENAME.set(None);
         assert_eq!(e.kind(), io::ErrorKind::TimedOut);
@@ -2763,10 +2617,7 @@ mod tests {
         let taken = ["a.jpg", "A.JPG", "b.jpg"].map(|n| name_taken(&at(n)).unwrap());
         GADGET_RENAME.set(None);
         assert_eq!(taken, [true, true, false]);
-        assert!(
-            !name_taken(&at("A.JPG")).unwrap(),
-            "elsewhere a lookup decides"
-        );
+        assert!(!name_taken(&at("A.JPG")).unwrap(), "elsewhere a lookup decides");
     }
 
     #[test]
@@ -2943,10 +2794,7 @@ mod tests {
         let undone = restore(&put);
         CROSS_MOUNTS.set(false);
 
-        assert_eq!(
-            undone.map(drop).unwrap_err().kind(),
-            io::ErrorKind::CrossesDevices
-        );
+        assert_eq!(undone.map(drop).unwrap_err().kind(), io::ErrorKind::CrossesDevices);
         assert!(!src.exists());
         assert_eq!(read(&put.files), "a");
     }
@@ -2963,9 +2811,7 @@ mod tests {
         let drive = PathBuf::from("/run/media/u/USB");
         assert!(names_bin_entry(&drive.join(format!(".Trash-{u}/files/a"))));
         assert!(names_bin_entry(&drive.join(format!(".Trash/{u}/files/a"))));
-        assert!(!names_bin_entry(
-            &drive.join(format!(".Trash-{}/files/a", u + 1))
-        ));
+        assert!(!names_bin_entry(&drive.join(format!(".Trash-{}/files/a", u + 1))));
         assert!(!names_bin_entry(Path::new("/home/u/files/a.txt")));
     }
 
@@ -3018,10 +2864,7 @@ mod tests {
 
         assert_eq!(put.files, bins.home.join("files/x.txt"));
         let info = fs::read_to_string(&put.info).unwrap();
-        assert_eq!(
-            info.lines().nth(1).unwrap(),
-            format!("Path={}", percent_encode(&src))
-        );
+        assert_eq!(info.lines().nth(1).unwrap(), format!("Path={}", percent_encode(&src)));
     }
 
     #[test]
@@ -3036,10 +2879,7 @@ mod tests {
         let (put, _) = bins.trash(&src).unwrap();
 
         assert_eq!(put.files, shared.join(format!("{}/files/x.txt", uid())));
-        assert_eq!(
-            fs::read_to_string(&put.info).unwrap().lines().nth(1),
-            Some("Path=x.txt")
-        );
+        assert_eq!(fs::read_to_string(&put.info).unwrap().lines().nth(1), Some("Path=x.txt"));
         assert_eq!(trashed(&put.files).unwrap().original, src);
     }
 
@@ -3060,10 +2900,7 @@ mod tests {
         std::os::unix::fs::symlink(&elsewhere, drive2.join(".Trash")).unwrap();
         fs::write(drive2.join("y.txt"), "y").unwrap();
         let (put, _) = bins2.trash(&drive2.join("y.txt")).unwrap();
-        assert!(
-            put.files
-                .starts_with(drive2.join(format!(".Trash-{}", uid())))
-        );
+        assert!(put.files.starts_with(drive2.join(format!(".Trash-{}", uid()))));
         assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
     }
 
@@ -3164,15 +3001,8 @@ mod tests {
         let idle = format!("/dev/a {root} ext4 rw 0 0\nsystemd-1 {data} autofs rw 0 0\n");
         let bins = Bins::from_table(t.path().join("home/Trash"), idle.as_bytes());
         fs::write(&src, "x").unwrap();
-        assert_eq!(
-            bins.fate(&src),
-            Fate::Recycle,
-            "a Delete brings the drive up"
-        );
-        assert!(
-            !bins.roots().contains(&own),
-            "listing leaves an idle automount alone"
-        );
+        assert_eq!(bins.fate(&src), Fate::Recycle, "a Delete brings the drive up");
+        assert!(!bins.roots().contains(&own), "listing leaves an idle automount alone");
     }
 
     #[test]
@@ -3189,11 +3019,7 @@ mod tests {
         let now = t.path().join("mounts");
         fs::write(&now, format!("{idle}/dev/b {share} ext4 rw 0 0\n")).unwrap();
         set_mount_table(Some(now.clone()));
-        assert_eq!(
-            bins.fate(&src),
-            Fate::Recycle,
-            "a local drive keeps its bin"
-        );
+        assert_eq!(bins.fate(&src), Fate::Recycle, "a local drive keeps its bin");
         fs::write(&now, format!("{idle}srv:/x {share} nfs4 rw 0 0\n")).unwrap();
         assert_eq!(bins.fate(&src), Fate::NoBin, "a network share has none");
     }
@@ -3227,14 +3053,7 @@ mod tests {
         let mode = bincap::delete_mode(true, &fates, false);
         assert_eq!(mode.erase, [false, true], "only the share's item is erased");
         assert!(mode.ask);
-        assert_eq!(
-            mode.no_bin,
-            bincap::BinLack::Some {
-                lacking: 1,
-                in_bin: 0,
-                kept: 1
-            }
-        );
+        assert_eq!(mode.no_bin, bincap::BinLack::Some { lacking: 1, in_bin: 0, kept: 1 });
     }
 
     #[test]
@@ -3262,10 +3081,7 @@ mod tests {
 
         assert_eq!(bins.roots(), [bins.home.clone(), own.clone()]);
         assert_eq!(bins.drive_roots(&drive), std::slice::from_ref(&own));
-        assert_eq!(
-            bins.files_dirs(),
-            [bins.home.join("files"), own.join("files")]
-        );
+        assert_eq!(bins.files_dirs(), [bins.home.join("files"), own.join("files")]);
         bins.mounts.push(drive.clone());
         assert_eq!(bins.roots().len(), 2);
         let ejected = Bins::new(bins.home.clone(), vec![t.path().to_path_buf()]);
@@ -3295,10 +3111,7 @@ mod tests {
         );
         let mut unlisted: Vec<_> = bins.unlisted.iter().cloned().collect();
         unlisted.sort();
-        assert_eq!(
-            unlisted,
-            [PathBuf::from("/mnt/nfs"), PathBuf::from("/proc")]
-        );
+        assert_eq!(unlisted, [PathBuf::from("/mnt/nfs"), PathBuf::from("/proc")]);
     }
 
     #[test]
@@ -3330,10 +3143,7 @@ mod tests {
                 .bytes()
                 .enumerate()
                 .all(|(i, b)| matches!(i, 4 | 7 | 10 | 13 | 16) || b.is_ascii_digit());
-        assert!(
-            re_ok,
-            "DeletionDate {date:?} doesn't match YYYY-MM-DDThh:mm:ss"
-        );
+        assert!(re_ok, "DeletionDate {date:?} doesn't match YYYY-MM-DDThh:mm:ss");
     }
 
     #[test]
@@ -3346,10 +3156,7 @@ mod tests {
         let trashed = trash_in(&root, &src).unwrap();
 
         assert!(!src.exists());
-        assert_eq!(
-            fs::read_to_string(trashed.files.join("sub/a.txt")).unwrap(),
-            "a"
-        );
+        assert_eq!(fs::read_to_string(trashed.files.join("sub/a.txt")).unwrap(), "a");
     }
 
     #[test]
@@ -3361,16 +3168,8 @@ mod tests {
 
         trash_in(&root, &src).unwrap();
 
-        for dir in [
-            "share",
-            "share/Trash",
-            "share/Trash/files",
-            "share/Trash/info",
-        ] {
-            let mode = fs::metadata(t.path().join(dir))
-                .unwrap()
-                .permissions()
-                .mode();
+        for dir in ["share", "share/Trash", "share/Trash/files", "share/Trash/info"] {
+            let mode = fs::metadata(t.path().join(dir)).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o700, "{dir} is 0700");
         }
     }
@@ -3474,10 +3273,7 @@ mod tests {
         assert_eq!(trashed.files, root.join("files/x.2.txt"));
         assert_eq!(trashed.info, root.join("info/x.2.txt.trashinfo"));
         assert_eq!(fs::read_to_string(&trashed.files).unwrap(), "mine");
-        assert_eq!(
-            fs::read_link(&held).unwrap(),
-            Path::new("/nonexistent/target")
-        );
+        assert_eq!(fs::read_link(&held).unwrap(), Path::new("/nonexistent/target"));
         assert!(
             !root.join("info/x.txt.trashinfo").exists(),
             "the refused claim leaves no info file"
@@ -3603,10 +3399,7 @@ mod tests {
     #[test]
     fn deletion_date_reads_local_time_in_the_trash_info_group() {
         let body = "[Trash Info]\nPath=/x.txt\nDeletionDate=2026-09-14T15:43:39\n";
-        assert_eq!(
-            deletion_date(body),
-            Some(locale::mktime(2026, 9, 14, 15, 43, 39))
-        );
+        assert_eq!(deletion_date(body), Some(locale::mktime(2026, 9, 14, 15, 43, 39)));
         for bad in [
             "[Trash Info]\nDeletionDate=2026-09-14 15:43:39\n",
             "[Trash Info]\nDeletionDate=2026-13-14T15:43:39\n",
@@ -3658,20 +3451,14 @@ mod tests {
         let src = t.path().join("x.txt");
         fs::write(&src, "old").unwrap();
         let listed = trash_in(&root, &src).unwrap();
-        fs::write(
-            &listed.info,
-            trashinfo(&t.path().join("elsewhere/x.txt"), 1_700_000_000),
-        )
-        .unwrap();
+        fs::write(&listed.info, trashinfo(&t.path().join("elsewhere/x.txt"), 1_700_000_000))
+            .unwrap();
 
         let e = erase_trashed(&listed.files, Some(&listed)).unwrap_err();
 
         assert_eq!(e.kind(), io::ErrorKind::Other);
         assert!(listed.files.exists() && listed.info.exists());
-        assert!(
-            check_listed(&listed.files, None).is_err(),
-            "it has a record"
-        );
+        assert!(check_listed(&listed.files, None).is_err(), "it has a record");
     }
 
     #[test]
@@ -3777,9 +3564,7 @@ mod tests {
 
         assert_eq!(back.to, src);
         assert_eq!(fs::read_to_string(&src).unwrap(), "old");
-        let held = back
-            .replaced
-            .expect("the file holding the name went to the bin");
+        let held = back.replaced.expect("the file holding the name went to the bin");
         assert_eq!(held.original, src);
         assert_eq!(fs::read_to_string(&held.files).unwrap(), "new");
         assert!(!put.info.exists() && !put.files.exists());
@@ -3848,9 +3633,7 @@ mod tests {
         fs::rename(&home, &work).unwrap();
         let back = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
         assert_eq!(read(&src), "old");
-        let held = back
-            .replaced
-            .expect("the file holding the name went to the bin");
+        let held = back.replaced.expect("the file holding the name went to the bin");
         assert!(held.files.starts_with(&drive), "{}", held.files.display());
         assert_eq!(read(&held.files), "new");
     }
@@ -3869,9 +3652,7 @@ mod tests {
 
         let dir = open_dir(cwd(), &c_path(&drive).unwrap(), true).unwrap();
         let name = c_name(std::ffi::OsStr::new("x.txt")).unwrap();
-        let held = bins
-            .trash_held((dir.as_fd(), &name), &src, other)
-            .unwrap_err();
+        let held = bins.trash_held((dir.as_fd(), &name), &src, other).unwrap_err();
         let beneath = bins.trash_beneath(&root, (dir.as_fd(), &name), &src, other);
 
         assert_eq!(
@@ -3905,10 +3686,10 @@ mod tests {
         };
         let dir = open_dir(cwd(), &c_path(&drive).unwrap(), true).unwrap();
         let name = c_name(std::ffi::OsStr::new("x.txt")).unwrap();
-        let tries: [&dyn Fn((u64, u64)) -> io::Result<Trashed>; 2] = [
-            &|id| bins.trash_held((dir.as_fd(), &name), &src, id),
-            &|id| bins.trash_beneath(&root, (dir.as_fd(), &name), &src, id),
-        ];
+        let tries: [&dyn Fn((u64, u64)) -> io::Result<Trashed>; 2] =
+            [&|id| bins.trash_held((dir.as_fd(), &name), &src, id), &|id| {
+                bins.trash_beneath(&root, (dir.as_fd(), &name), &src, id)
+            }];
 
         for (i, binned) in tries.iter().enumerate() {
             fs::write(&src, "mine").unwrap();
@@ -3967,10 +3748,7 @@ mod tests {
         let inside = crate::ops::merge_clashes(&put.files, &dir, true);
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
-            files: inside
-                .into_iter()
-                .filter(|(p, _)| p == Path::new("a.txt"))
-                .collect(),
+            files: inside.into_iter().filter(|(p, _)| p == Path::new("a.txt")).collect(),
             ..Default::default()
         };
 
@@ -3981,11 +3759,7 @@ mod tests {
         assert_eq!(read(&dir.join("a.txt")), "old a");
         assert_eq!(read(&dir.join("b.txt")), "new b");
         assert_eq!(read(&dir.join("c.txt")), "c");
-        assert_eq!(
-            read(&put.files.join("b.txt")),
-            "old b",
-            "b.txt stays in the bin"
-        );
+        assert_eq!(read(&put.files.join("b.txt")), "old b", "b.txt stays in the bin");
         assert!(put.info.exists(), "the folder holding it stays listed");
         let binned: Vec<String> = fs::read_dir(root.join("files"))
             .unwrap()
@@ -4009,9 +3783,7 @@ mod tests {
         fs::write(dir.join("r.txt"), "new r").unwrap();
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
-            files: crate::ops::merge_clashes(&put.files, &dir, true)
-                .into_iter()
-                .collect(),
+            files: crate::ops::merge_clashes(&put.files, &dir, true).into_iter().collect(),
             ..Default::default()
         };
         (dir, put, over)
@@ -4030,10 +3802,8 @@ mod tests {
             fs::write(&src, "old").unwrap();
             let (put, _) = bins.trash(&src).unwrap();
             fs::write(&src, "new").unwrap();
-            let mut over = Replacing {
-                seen: crate::replace::Seen::of(&src).unwrap(),
-                ..Default::default()
-            };
+            let mut over =
+                Replacing { seen: crate::replace::Seen::of(&src).unwrap(), ..Default::default() };
             let (dir, folder, mut merging) = binned_folder_under_a_new_one(&bins, &at);
             let mut strict = bins.clone();
             strict.policy.global.remove_immediately = true;
@@ -4086,10 +3856,8 @@ mod tests {
             fill(20);
             let (put, _) = bins.trash(&dir).unwrap();
             fill(10);
-            let over = Replacing {
-                seen: crate::replace::Seen::of(&dir).unwrap(),
-                ..Default::default()
-            };
+            let over =
+                Replacing { seen: crate::replace::Seen::of(&dir).unwrap(), ..Default::default() };
             crate::testfs::slow::set(&put.files, std::time::Duration::ZERO);
             let back = crate::progress::metered(&Default::default(), || {
                 restore_over(&put, &over, bins, &AtomicBool::new(false))
@@ -4117,10 +3885,7 @@ mod tests {
 
         assert!(!back.unwrap().left.is_empty(), "r.txt stays in the bin");
         assert_eq!(fs::read_to_string(dir.join("r.txt")).unwrap(), "new r");
-        assert_eq!(
-            fs::read_to_string(put.files.join("r.txt")).unwrap(),
-            "old r"
-        );
+        assert_eq!(fs::read_to_string(put.files.join("r.txt")).unwrap(), "old r");
         assert!(dir.join("a.txt").exists());
         assert_eq!(fs::read_dir(bins.home.join("files")).unwrap().count(), 1);
         assert_eq!(
@@ -4142,9 +3907,7 @@ mod tests {
         fs::write(dir.join("sub/r.txt"), "new r").unwrap();
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
-            files: crate::ops::merge_clashes(&put.files, &dir, true)
-                .into_iter()
-                .collect(),
+            files: crate::ops::merge_clashes(&put.files, &dir, true).into_iter().collect(),
             ..Default::default()
         };
 
@@ -4159,14 +3922,8 @@ mod tests {
         let _ = restore_over(&put, &over, &bins, &AtomicBool::new(false));
         crate::ops::AFTER_BINNING.set(None);
 
-        assert!(
-            !home.join("elsewhere/r.txt").exists(),
-            "nothing is put in the link's target"
-        );
-        assert_eq!(
-            fs::read_to_string(home.join("away/r.txt")).unwrap(),
-            "new r"
-        );
+        assert!(!home.join("elsewhere/r.txt").exists(), "nothing is put in the link's target");
+        assert_eq!(fs::read_to_string(home.join("away/r.txt")).unwrap(), "new r");
     }
 
     #[test]
@@ -4187,9 +3944,7 @@ mod tests {
         let untouched = ctime(&theirs).unwrap();
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
-            files: crate::ops::merge_clashes(&put.files, &dir, true)
-                .into_iter()
-                .collect(),
+            files: crate::ops::merge_clashes(&put.files, &dir, true).into_iter().collect(),
             ..Default::default()
         };
 
@@ -4204,11 +3959,7 @@ mod tests {
         crate::bindir::BEFORE_MOVE.set(None);
 
         assert_eq!(read(&theirs), "their r");
-        assert_eq!(
-            ctime(&theirs).unwrap(),
-            untouched,
-            "their r.txt never moved"
-        );
+        assert_eq!(ctime(&theirs).unwrap(), untouched, "their r.txt never moved");
         assert_eq!(read(&home.join("away/r.txt")), "old r");
         assert!(back.unwrap().left.is_empty());
         let binned: Vec<String> = (fs::read_dir(bins.home.join("files")).unwrap().flatten())
@@ -4252,11 +4003,7 @@ mod tests {
         crate::bindir::BEFORE_MOVE.set(None);
 
         assert_eq!(read(&theirs), "theirs");
-        assert_eq!(
-            ctime(&theirs).unwrap(),
-            untouched,
-            "their x.txt never moved"
-        );
+        assert_eq!(ctime(&theirs).unwrap(), untouched, "their x.txt never moved");
         assert_eq!(read(&home.join("away/x.txt")), "old");
         let back = back.unwrap();
         assert_eq!(back.to, home.join("away/x.txt"));
@@ -4276,23 +4023,15 @@ mod tests {
         let src = sub.join("r.txt");
         fs::write(&src, "r").unwrap();
         let id = crate::undo::file_id(&src).unwrap();
-        let held = open_at(
-            cwd(),
-            &c_path(&sub).unwrap(),
-            libc::O_PATH | libc::O_DIRECTORY,
-        )
-        .unwrap();
+        let held =
+            open_at(cwd(), &c_path(&sub).unwrap(), libc::O_PATH | libc::O_DIRECTORY).unwrap();
         fs::rename(&sub, drive.join("away")).unwrap();
         std::os::unix::fs::symlink(drive.join("elsewhere"), &sub).unwrap();
 
         let name = c_name(std::ffi::OsStr::new("r.txt")).unwrap();
         let binned = bins.trash_held((held.as_fd(), &name), &src, id).unwrap();
 
-        assert!(
-            binned.files.starts_with(&drive),
-            "{}",
-            binned.files.display()
-        );
+        assert!(binned.files.starts_with(&drive), "{}", binned.files.display());
         assert_eq!(read(&binned.files), "r");
         let recorded = trashed(&binned.files).unwrap().original;
         assert_eq!(recorded, drive.join("away/r.txt"));
@@ -4312,21 +4051,12 @@ mod tests {
         crate::ops::AFTER_BINNING.set(None);
 
         let left = back.unwrap().left;
-        let [
-            crate::ops::Left {
-                path,
-                why: Why::Failed(why),
-            },
-        ] = left.named.as_slice()
-        else {
+        let [crate::ops::Left { path, why: Why::Failed(why) }] = left.named.as_slice() else {
             panic!("r.txt alone, failed: {left:?}");
         };
         assert_eq!(path, Path::new("r.txt"));
         assert!(why.contains("stays in the Recycle Bin"), "{why}");
-        assert_eq!(
-            fs::read_to_string(dir.join("r.txt")).unwrap(),
-            "taken again"
-        );
+        assert_eq!(fs::read_to_string(dir.join("r.txt")).unwrap(), "taken again");
     }
 
     #[test]
@@ -4338,10 +4068,7 @@ mod tests {
         restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap();
 
         assert!(put.files.join("r.txt").exists());
-        assert_eq!(
-            bincap::used(&bins.home),
-            bincap::item_size(&put.files, u64::MAX).unwrap()
-        );
+        assert_eq!(bincap::used(&bins.home), bincap::item_size(&put.files, u64::MAX).unwrap());
     }
 
     /// A file alone and one in a folder that merges.
@@ -4356,9 +4083,7 @@ mod tests {
             sparse(&home.join(file), cap + 1);
             let over = Replacing {
                 seen: crate::replace::Seen::of(&top).unwrap(),
-                files: crate::ops::merge_clashes(&put.files, &top, true)
-                    .into_iter()
-                    .collect(),
+                files: crate::ops::merge_clashes(&put.files, &top, true).into_iter().collect(),
                 ..Default::default()
             };
             let refused = restore_over(&put, &over, &bins, &AtomicBool::new(false)).unwrap_err();
@@ -4392,9 +4117,7 @@ mod tests {
         }
         let over = Replacing {
             seen: crate::replace::Seen::of(&dir).unwrap(),
-            files: crate::ops::merge_clashes(&put.files, &dir, true)
-                .into_iter()
-                .collect(),
+            files: crate::ops::merge_clashes(&put.files, &dir, true).into_iter().collect(),
             ..Default::default()
         };
 
@@ -4482,25 +4205,14 @@ mod tests {
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(names(&dir), ["r.txt"]);
         assert_eq!(read(&dir.join("r.txt")), "new r");
-        assert_eq!(
-            trashed(&put.files).unwrap(),
-            put,
-            "listed as it was deleted"
-        );
+        assert_eq!(trashed(&put.files).unwrap(), put, "listed as it was deleted");
         assert_eq!(read(&put.files.join("r.txt")), "old r");
         assert_eq!(read(&put.files.join("sub/s.txt")), "s");
         assert_eq!(names(&root.join("files")), ["D"]);
-        assert_eq!(
-            names(&root.join("info")),
-            ["D.trashinfo"],
-            "no temp file left"
-        );
+        assert_eq!(names(&root.join("info")), ["D.trashinfo"], "no temp file left");
     }
 
     #[test]
@@ -4530,10 +4242,7 @@ mod tests {
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(mode(&put.files), 0o750);
         assert_eq!(mode(&put.files.join("private")), 0o700);
         assert_eq!(mode(&put.files.join("open")), 0o751);
@@ -4547,17 +4256,11 @@ mod tests {
         let old = [("a.txt", "a"), ("r.txt", "old r")];
         let (dir, put, back) =
             restore_merge(&bins, &drive, &old, &[("r.txt", "new r")], &["r.txt"]);
-        assert!(
-            topdir_of(bin_root(&put.files).unwrap()).is_some(),
-            "in the drive's trash"
-        );
+        assert!(topdir_of(bin_root(&put.files).unwrap()).is_some(), "in the drive's trash");
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(read(&dir.join("r.txt")), "new r");
         assert_eq!(trashed(&put.files).unwrap(), put);
         assert!(read(&put.info).contains("Path=D\n"), "{}", read(&put.info));
@@ -4599,10 +4302,7 @@ mod tests {
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(names(&dir), ["r.txt"]);
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
         assert_eq!(names(&root.join("files")), ["D"]);
@@ -4631,10 +4331,7 @@ mod tests {
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(names(&dir), ["r.txt"]);
         assert_eq!(read(&dir.join("r.txt")), "new r");
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
@@ -4694,10 +4391,7 @@ mod tests {
         assert!(
             matches!(
                 back.merged.as_slice(),
-                [crate::undo::Undoable::Merged {
-                    step: crate::undo::MergeStep::Binned(_),
-                    ..
-                }]
+                [crate::undo::Undoable::Merged { step: crate::undo::MergeStep::Binned(_), .. }]
             ),
             "{:?}",
             back.merged
@@ -4739,10 +4433,7 @@ mod tests {
         assert_eq!(read(&dir.join("r.txt")), "old r, edited");
         assert_eq!(names(&put.files), ["b.txt"]);
         let (_, text) = reversed.unmerged_box().expect("the box naming them");
-        assert!(
-            text.contains("D/r.txt") && text.contains("D/a.txt"),
-            "{text}"
-        );
+        assert!(text.contains("D/r.txt") && text.contains("D/a.txt"), "{text}");
     }
 
     /// One replaced file erased from the bin, the other restored from it by hand (numbered, as
@@ -4871,10 +4562,7 @@ mod tests {
         let (error, reversed) = undo_merge(back, &bins);
         super::unmerge::CHECKED.set(None);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(names(&notes), ["x.txt"]);
         assert_eq!(read(&notes.join("x.txt")), "mine");
         assert_eq!(read(&dir.join("real/x.txt")), "new x");
@@ -4922,10 +4610,7 @@ mod tests {
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(trashed(&put.files).unwrap(), put);
         assert_eq!(names(&put.files), ["a.txt"]);
         assert_eq!(names(&root.join("files")), ["D"]);
@@ -4944,10 +4629,7 @@ mod tests {
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(names(&root.join("files")), ["D", "D.2"]);
         assert_eq!(names(&unrelated.files), ["o.txt"]);
         assert_eq!(trashed(&unrelated.files).unwrap(), unrelated);
@@ -4967,10 +4649,7 @@ mod tests {
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert!(fs::symlink_metadata(&put.info).unwrap().is_symlink());
         assert_eq!(read(&target), "kept");
         assert_eq!(names(&root.join("files")), ["D.2"]);
@@ -5023,11 +4702,7 @@ mod tests {
         fs::set_permissions(&info, fs::Permissions::from_mode(0o700)).unwrap();
 
         assert!(matches!(first, Some(Err(_))), "{first:?}");
-        assert_eq!(
-            u.label(),
-            Some(crate::undo::Label::Restore),
-            "the step stays"
-        );
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore), "the step stays");
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert_eq!(names(&put.files), ["a.txt"]);
         assert_eq!(u.label(), None);
@@ -5042,10 +4717,7 @@ mod tests {
         fs::write(&copy, "c").unwrap();
         let mut u = crate::undo::UndoStack::default();
         u.push_all(vec![crate::undo::Undoable::Batch(back.merged)]);
-        u.push(crate::undo::Undoable::Copied(
-            copy.clone(),
-            crate::undo::landed(&copy),
-        ));
+        u.push(crate::undo::Undoable::Copied(copy.clone(), crate::undo::landed(&copy)));
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert!(u.redo_head().is_some(), "the copy's Redo");
 
@@ -5101,11 +4773,7 @@ mod tests {
 
         assert!(matches!(first, Some(Err(_))), "{first:?}");
         assert_eq!(read(&dir.join("r.txt")), "old r", "the entry is back in D");
-        assert_eq!(
-            u.label(),
-            Some(crate::undo::Label::Restore),
-            "the step stays"
-        );
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore), "the step stays");
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert_eq!(names(&dir), ["r.txt", "s.txt"]);
         assert_eq!(read(&dir.join("r.txt")), "new r");
@@ -5136,10 +4804,7 @@ mod tests {
              Recycle Bin is on another drive"
         );
         assert_eq!(read(&dir.join("r.txt")), "old r");
-        assert!(
-            !put.files.exists() && !put.info.exists(),
-            "the folder made for it went"
-        );
+        assert!(!put.files.exists() && !put.info.exists(), "the folder made for it went");
         assert_eq!(names(&root.join("files")), ["r.txt"]);
         assert_eq!(read(&root.join("files/r.txt")), "new r");
     }
@@ -5186,13 +4851,7 @@ mod tests {
         let at = std::ffi::CString::new(work.as_os_str().as_bytes()).unwrap();
         // SAFETY: NUL-terminated strings that outlive the call; the mount is this namespace's own.
         let mounted = unsafe {
-            libc::mount(
-                c"tmpfs".as_ptr(),
-                at.as_ptr(),
-                c"tmpfs".as_ptr(),
-                0,
-                std::ptr::null(),
-            )
+            libc::mount(c"tmpfs".as_ptr(), at.as_ptr(), c"tmpfs".as_ptr(), 0, std::ptr::null())
         };
         assert_eq!(mounted, 0, "{}", io::Error::last_os_error());
 
@@ -5241,11 +4900,7 @@ mod tests {
         fs::rename(&away, &drive).unwrap();
 
         assert!(matches!(first, Some(Err(_))), "{first:?}");
-        assert_eq!(
-            u.label(),
-            Some(crate::undo::Label::Restore),
-            "the step stays"
-        );
+        assert_eq!(u.label(), Some(crate::undo::Label::Restore), "the step stays");
         assert!(matches!(u.undo_in(Some(&bins), false), Some(Ok(()))));
         assert_eq!(read(&dir.join("r.txt")), "new r");
         assert_eq!(names(&put.files), ["a.txt", "r.txt"]);
@@ -5291,9 +4946,7 @@ mod tests {
             fs::write(dir.join("sub/r.txt"), "new r").unwrap();
             let over = Replacing {
                 seen: crate::replace::Seen::of(&dir).unwrap(),
-                files: crate::ops::merge_clashes(&put.files, &dir, true)
-                    .into_iter()
-                    .collect(),
+                files: crate::ops::merge_clashes(&put.files, &dir, true).into_iter().collect(),
                 ..Default::default()
             };
             let sub = put.files.join("sub");
@@ -5338,10 +4991,7 @@ mod tests {
         let left = mode(&put.files);
         set(0o755);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(left, 0o555);
         assert_eq!(names(&put.files), ["a.txt", "s.txt"]);
         assert_eq!(names(&dir), ["s.txt"]);
@@ -5402,10 +5052,7 @@ mod tests {
         let modes = [&put.files, &put.files.join("sub")].map(|p| mode(p));
         set(&put.files, 0o755);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(modes, [0o555, 0o750]);
         assert_eq!(names(&put.files), ["sub", "sub2"]);
         assert_eq!(read(&put.files.join("sub/x.txt")), "x");
@@ -5442,10 +5089,7 @@ mod tests {
 
         let (error, reversed) = undo_merge(back, &bins);
 
-        assert!(
-            error.is_none() && reversed.kept.is_empty(),
-            "{error:?} {reversed:?}"
-        );
+        assert!(error.is_none() && reversed.kept.is_empty(), "{error:?} {reversed:?}");
         assert_eq!(names(&root.join("files")), ["D"]);
         assert_eq!(names(&put.files), ["a.txt", "s.txt"]);
         assert_eq!(trashed(&put.files).unwrap(), put, "its record as it was");
@@ -5455,9 +5099,8 @@ mod tests {
     fn a_restore_merge_of_more_entries_than_undo_keeps_records_no_undo() {
         let (t, root) = root();
         let bins = Bins::new(root.clone(), Vec::new());
-        let old: Vec<(String, &str)> = (0..=super::unmerge::MERGE_UNDO_MAX)
-            .map(|i| (format!("f{i}"), "x"))
-            .collect();
+        let old: Vec<(String, &str)> =
+            (0..=super::unmerge::MERGE_UNDO_MAX).map(|i| (format!("f{i}"), "x")).collect();
         let old: Vec<(&str, &str)> = old.iter().map(|(n, b)| (n.as_str(), *b)).collect();
         let (dir, _, back) = restore_merge(&bins, t.path(), &old, &[], &[]);
 
@@ -5511,11 +5154,8 @@ mod tests {
 
         assert!(back.is_err());
         assert_eq!(fs::metadata(&x).unwrap().len(), cap * 4 / 5);
-        let mut binned: Vec<_> = fs::read_dir(bins.home.join("files"))
-            .unwrap()
-            .flatten()
-            .map(|e| e.path())
-            .collect();
+        let mut binned: Vec<_> =
+            fs::read_dir(bins.home.join("files")).unwrap().flatten().map(|e| e.path()).collect();
         binned.sort();
         assert_eq!(binned, [old.files]);
     }
@@ -5556,10 +5196,7 @@ mod tests {
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
-        assert!(
-            e.to_string().starts_with("1 item could not be deleted"),
-            "{e}"
-        );
+        assert!(e.to_string().starts_with("1 item could not be deleted"), "{e}");
         let left = |dir: &str| -> Vec<String> {
             let mut v: Vec<_> = fs::read_dir(root.join(dir))
                 .unwrap()
@@ -5644,14 +5281,8 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let mounts = ["SILENT", "LIVE"].map(|n| t.path().join(n));
         let bins = Bins::new(t.path().join("Trash"), mounts.to_vec());
-        let own = mounts
-            .each_ref()
-            .map(|m| m.join(format!(".Trash-{}", uid())));
-        for (root, dir) in [
-            (&bins.home, t.path()),
-            (&own[0], &mounts[0]),
-            (&own[1], &mounts[1]),
-        ] {
+        let own = mounts.each_ref().map(|m| m.join(format!(".Trash-{}", uid())));
+        for (root, dir) in [(&bins.home, t.path()), (&own[0], &mounts[0]), (&own[1], &mounts[1])] {
             fs::create_dir_all(dir).unwrap();
             create_bin(root).unwrap();
             fs::write(dir.join("x"), "x").unwrap();
@@ -5690,9 +5321,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let mounts = ["ONE", "TWO"].map(|n| t.path().join(n));
         let bins = Bins::new(t.path().join("Trash"), mounts.to_vec());
-        let own = mounts
-            .each_ref()
-            .map(|m| m.join(format!(".Trash-{}", uid())));
+        let own = mounts.each_ref().map(|m| m.join(format!(".Trash-{}", uid())));
         let shut = |root: &Path, mode| {
             fs::set_permissions(root, fs::Permissions::from_mode(mode)).unwrap();
         };
@@ -5787,10 +5416,7 @@ mod tests {
         assert_eq!(counted.lone.len(), 1);
         // The lone record's item is back, which only a listing tells.
         fs::write(root.join("files/lone"), "x").unwrap();
-        let counted = CountedBin {
-            items: Vec::new(),
-            ..counted
-        };
+        let counted = CountedBin { items: Vec::new(), ..counted };
         let files = std::os::unix::fs::MetadataExt::ino(&fs::metadata(root.join("files")).unwrap());
         crate::ops::BREAKS_OFF.set(Some(files));
         let read = CountedBin::read(&root);
@@ -5820,10 +5446,7 @@ mod tests {
 
         assert_eq!(gone, [root.join("files/a")]);
         assert_eq!(names(&root.join("files")), ["early"]);
-        assert_eq!(
-            names(&root.join("info")),
-            ["early.trashinfo", "late.trashinfo"]
-        );
+        assert_eq!(names(&root.join("info")), ["early.trashinfo", "late.trashinfo"]);
     }
 
     /// The new item may have the old one's inode number and even its date to the second.
@@ -5869,10 +5492,7 @@ mod tests {
         let e = empty_in(&root).unwrap_err();
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
 
-        assert_eq!(
-            e.to_string(),
-            "1 item could not be deleted: d/sub/f.txt: Access is denied"
-        );
+        assert_eq!(e.to_string(), "1 item could not be deleted: d/sub/f.txt: Access is denied");
     }
 
     #[test]
@@ -5888,10 +5508,7 @@ mod tests {
     #[test]
     fn percent_encode_escapes_outside_unreserved_and_slash() {
         assert_eq!(percent_encode(Path::new("/a b/ü.txt")), "/a%20b/%C3%BC.txt");
-        assert_eq!(
-            percent_encode(Path::new("/A-Za-z0-9._~/x")),
-            "/A-Za-z0-9._~/x"
-        );
+        assert_eq!(percent_encode(Path::new("/A-Za-z0-9._~/x")), "/A-Za-z0-9._~/x");
     }
 
     #[test]
@@ -5928,14 +5545,8 @@ mod tests {
             copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap_err();
 
         assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
-        assert_eq!(
-            std::fs::read_to_string(to.join("theirs.txt")).unwrap(),
-            "theirs"
-        );
-        assert_eq!(
-            std::fs::read_to_string(from.join("mine.txt")).unwrap(),
-            "mine"
-        );
+        assert_eq!(std::fs::read_to_string(to.join("theirs.txt")).unwrap(), "theirs");
+        assert_eq!(std::fs::read_to_string(from.join("mine.txt")).unwrap(), "mine");
     }
 
     #[test]
@@ -5975,32 +5586,15 @@ mod tests {
         let to = t.path().join("moved");
         copy_then_remove(&link, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert!(!link.exists() && std::fs::symlink_metadata(&link).is_err());
-        assert!(
-            std::fs::symlink_metadata(&to)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        assert!(std::fs::symlink_metadata(&to).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_link(&to).unwrap(), target);
-        assert!(
-            target.join("keep.txt").exists(),
-            "the target tree is untouched"
-        );
+        assert!(target.join("keep.txt").exists(), "the target tree is untouched");
         let f = t.path().join("f.txt");
         std::fs::write(&f, "hi").unwrap();
-        copy_then_remove(
-            &f,
-            &t.path().join("g.txt"),
-            None,
-            &AtomicBool::new(false),
-            Stuck::Leave,
-        )
-        .unwrap();
+        copy_then_remove(&f, &t.path().join("g.txt"), None, &AtomicBool::new(false), Stuck::Leave)
+            .unwrap();
         assert!(!f.exists());
-        assert_eq!(
-            std::fs::read_to_string(t.path().join("g.txt")).unwrap(),
-            "hi"
-        );
+        assert_eq!(std::fs::read_to_string(t.path().join("g.txt")).unwrap(), "hi");
         copy_then_remove(
             &target,
             &t.path().join("dir"),
@@ -6032,21 +5626,14 @@ mod tests {
             let e = copy_then_remove(from, &to, None, &stop, Stuck::Leave).unwrap_err();
             assert_eq!(e.kind(), io::ErrorKind::Interrupted);
             assert_eq!(crate::ops::FLUSHES.get(), 0, "no flush after the stop");
-            assert!(
-                std::fs::symlink_metadata(from).is_ok(),
-                "{} stays",
-                from.display()
-            );
+            assert!(std::fs::symlink_metadata(from).is_ok(), "{} stays", from.display());
             assert!(
                 std::fs::symlink_metadata(&to).is_err(),
                 "no copy of {} is left",
                 from.display()
             );
         }
-        assert_eq!(
-            std::fs::read_to_string(folder.join("inner.txt")).unwrap(),
-            "b"
-        );
+        assert_eq!(std::fs::read_to_string(folder.join("inner.txt")).unwrap(), "b");
     }
 
     #[test]
@@ -6124,10 +5711,7 @@ mod tests {
         crate::ops::BEFORE_READ.take();
         std::fs::set_permissions(&drive, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(moved.unwrap(), crate::ops::LeftOut::default());
-        assert_eq!(
-            std::fs::read_to_string(drive.join("usb/a.txt")).unwrap(),
-            "a"
-        );
+        assert_eq!(std::fs::read_to_string(drive.join("usb/a.txt")).unwrap(), "a");
         assert!(!from.exists(), "the original is gone");
     }
 
@@ -6144,10 +5728,7 @@ mod tests {
         let left =
             copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert_eq!(left, LeftOut::whole(Why::Changed));
-        assert_eq!(
-            std::fs::read_to_string(&from).unwrap(),
-            "draft, saved again"
-        );
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), "draft, saved again");
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "draft");
     }
 
@@ -6174,21 +5755,13 @@ mod tests {
         })));
         let left = restore(&item).unwrap();
         assert_eq!(
-            (left.named.iter())
-                .map(|l| (l.path.clone(), l.why.clone()))
-                .collect::<Vec<_>>(),
+            (left.named.iter()).map(|l| (l.path.clone(), l.why.clone())).collect::<Vec<_>>(),
             [(PathBuf::from("notes.txt"), Why::Changed)]
         );
         assert!(item.info.exists(), "the remainder stays listed");
-        assert_eq!(
-            fs::read_to_string(item.files.join("notes.txt")).unwrap(),
-            "newer and longer"
-        );
+        assert_eq!(fs::read_to_string(item.files.join("notes.txt")).unwrap(), "newer and longer");
         assert!(!item.files.join("other.txt").exists());
-        assert_eq!(
-            fs::read_to_string(t.path().join("proj/other.txt")).unwrap(),
-            "x"
-        );
+        assert_eq!(fs::read_to_string(t.path().join("proj/other.txt")).unwrap(), "x");
     }
 
     #[test]
@@ -6249,20 +5822,12 @@ mod tests {
             copy_then_remove(&from, &to, None, &AtomicBool::new(false), Stuck::Leave).unwrap();
         assert_eq!(left.stayed, Stayed::Part(id));
         assert_eq!(
-            (left.named.iter())
-                .map(|l| (l.path.clone(), l.why.clone()))
-                .collect::<Vec<_>>(),
+            (left.named.iter()).map(|l| (l.path.clone(), l.why.clone())).collect::<Vec<_>>(),
             [(PathBuf::from("notes.txt"), Why::Changed)]
         );
         assert!(!from.join("other.txt").exists());
-        assert_eq!(
-            std::fs::read_to_string(from.join("notes.txt")).unwrap(),
-            "newer and longer"
-        );
-        assert_eq!(
-            std::fs::read_to_string(to.join("notes.txt")).unwrap(),
-            "old"
-        );
+        assert_eq!(std::fs::read_to_string(from.join("notes.txt")).unwrap(), "newer and longer");
+        assert_eq!(std::fs::read_to_string(to.join("notes.txt")).unwrap(), "old");
     }
 
     #[test]
@@ -6284,14 +5849,8 @@ mod tests {
         })));
         let e = copy_then_remove(&from, &to, None, &stop, Stuck::Leave).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::Interrupted);
-        assert_eq!(
-            std::fs::read_to_string(to.join("notes.txt")).unwrap(),
-            "theirs"
-        );
-        assert!(
-            !to.join("a.jpg").exists(),
-            "the stopped copy is not in Photos"
-        );
+        assert_eq!(std::fs::read_to_string(to.join("notes.txt")).unwrap(), "theirs");
+        assert!(!to.join("a.jpg").exists(), "the stopped copy is not in Photos");
         assert_eq!(std::fs::read_to_string(from.join("a.jpg")).unwrap(), "a");
         let left: Vec<_> = std::fs::read_dir(to.parent().unwrap()).unwrap().collect();
         assert_eq!(left.len(), 1, "only Photos is in usb, no part");
@@ -6383,11 +5942,7 @@ mod tests {
         for i in held..held + more {
             purged.extend(bins.trash(&file(i)).unwrap().1);
         }
-        assert_eq!(
-            purged,
-            oldest[..more as usize],
-            "each item past the cap erases the oldest one"
-        );
+        assert_eq!(purged, oldest[..more as usize], "each item past the cap erases the oldest one");
         assert!(
             reads() - start <= (held + more) as usize,
             "at most {} records read, not {}",
@@ -6412,11 +5967,7 @@ mod tests {
         }
         let (c, purged) = item("c");
 
-        assert_eq!(
-            purged,
-            std::slice::from_ref(&b.files),
-            "the purge names what it erased"
-        );
+        assert_eq!(purged, std::slice::from_ref(&b.files), "the purge names what it erased");
         assert!(!b.files.exists() && !b.info.exists(), "the oldest went");
         assert!(a.files.exists() && c.files.exists());
         assert_eq!(bincap::used(&bins.home), 2 * (cap * 2 / 5));
@@ -6436,10 +5987,7 @@ mod tests {
         let r = bins.trash(&shut.join("new"));
         fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(r.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
-        assert!(
-            old.files.exists() && old.info.exists(),
-            "the old item stays"
-        );
+        assert!(old.files.exists() && old.info.exists(), "the old item stays");
         assert!(shut.join("new").exists());
     }
 
@@ -6499,11 +6047,7 @@ mod tests {
         let (tb, _) = bins.trash(&b).unwrap();
         assert_eq!(sizes().lines().count(), 2, "{}", sizes());
         restore_free(&ta).unwrap();
-        assert!(
-            sizes().ends_with(" B\n"),
-            "only B's line is left: {}",
-            sizes()
-        );
+        assert!(sizes().ends_with(" B\n"), "only B's line is left: {}", sizes());
         erase_trashed(&tb.files, Some(&tb)).unwrap();
         assert_eq!(sizes(), "", "no line is left");
     }
@@ -6515,13 +6059,7 @@ mod tests {
         let key = bins.drive_key(&drive);
         assert_eq!(key, drive.to_string_lossy(), "no device: the mount point");
         assert_eq!(bins.drive_key(t.path()), bincap::HOME);
-        bins.policy.drives.insert(
-            key,
-            Rule {
-                remove_immediately: true,
-                max_percent: 10,
-            },
-        );
+        bins.policy.drives.insert(key, Rule { remove_immediately: true, max_percent: 10 });
         let on_drive = drive.join("x.txt");
         fs::write(&on_drive, "x").unwrap();
         let at_home = t.path().join("home/y.txt");
@@ -6544,13 +6082,7 @@ mod tests {
     fn from_table_keeps_each_mounts_device() {
         let table = b"/dev/reprise-none /run/media/u/STICK vfat rw 0 0\n";
         let bins = Bins::from_table(PathBuf::from("/h/Trash"), table);
-        assert_eq!(
-            bins.devices[Path::new("/run/media/u/STICK")],
-            "/dev/reprise-none"
-        );
-        assert_eq!(
-            bins.drive_key(Path::new("/run/media/u/STICK")),
-            "/run/media/u/STICK"
-        );
+        assert_eq!(bins.devices[Path::new("/run/media/u/STICK")], "/dev/reprise-none");
+        assert_eq!(bins.drive_key(Path::new("/run/media/u/STICK")), "/run/media/u/STICK");
     }
 }

@@ -27,10 +27,7 @@ pub fn is_supplied(path: &Path) -> bool {
 pub fn refusal(path: &Path) -> Option<String> {
     (!is_picture(path)).then(|| {
         let name = path.file_name().unwrap_or(path.as_os_str());
-        tr!(
-            "wallpapers-not-a-picture",
-            name = name.to_string_lossy().to_string()
-        )
+        tr!("wallpapers-not-a-picture", name = name.to_string_lossy().to_string())
     })
 }
 
@@ -185,10 +182,8 @@ mod tests {
     }
 
     fn tmp(tag: &str) -> Tmp {
-        let p = std::env::temp_dir().join(format!(
-            "reprise-settings-wallpapers-{tag}-{}",
-            std::process::id()
-        ));
+        let p = std::env::temp_dir()
+            .join(format!("reprise-settings-wallpapers-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).expect("temp dir");
         Tmp(p)
@@ -216,10 +211,8 @@ mod tests {
             touch(root, f);
         }
         let found = scan(std::slice::from_ref(root), &[]);
-        let names: Vec<String> = found
-            .iter()
-            .map(|p| p.strip_prefix(root).unwrap().display().to_string())
-            .collect();
+        let names: Vec<String> =
+            found.iter().map(|p| p.strip_prefix(root).unwrap().display().to_string()).collect();
         assert_eq!(names, ["sub/a.jpg", "b.PNG", "x/C.dib", "1/2/3/deep.bmp"]);
         assert!(
             scan(&[root.join("missing")], &[]).is_empty(),
@@ -248,12 +241,8 @@ mod tests {
         for f in ["2023-01.jpg", "2023-02.jpg", "2023-03.jpg"] {
             touch(&pictures, f);
         }
-        let found = scan_up_to(
-            &[system.clone(), pictures.clone()],
-            &[],
-            2,
-            std::slice::from_ref(&system),
-        );
+        let found =
+            scan_up_to(&[system.clone(), pictures.clone()], &[], 2, std::slice::from_ref(&system));
         assert_eq!(
             found,
             [
@@ -285,12 +274,7 @@ mod tests {
     fn the_scan_skips_hidden_files_and_folders() {
         let dir = tmp("hidden");
         let root = &dir.0;
-        for f in [
-            "a.png",
-            ".b.png",
-            ".cache/thumbnails/normal/c.png",
-            "sub/.thumbnails/d.png",
-        ] {
+        for f in ["a.png", ".b.png", ".cache/thumbnails/normal/c.png", "sub/.thumbnails/d.png"] {
             touch(root, f);
         }
         let found = scan(std::slice::from_ref(root), &[]);
@@ -302,10 +286,7 @@ mod tests {
         let home = PathBuf::from("/home/u");
         assert_eq!(
             dirs_for(Some(PathBuf::from("/home/u/")), Some(home.clone())),
-            [
-                PathBuf::from("/usr/share/backgrounds"),
-                PathBuf::from("/usr/share/wallpapers")
-            ],
+            [PathBuf::from("/usr/share/backgrounds"), PathBuf::from("/usr/share/wallpapers")],
             "XDG_PICTURES_DIR=\"$HOME/\" turns Pictures off"
         );
         assert_eq!(
@@ -350,21 +331,14 @@ mod tests {
         let rows = [PathBuf::from("~/w/a.png"), PathBuf::from("/d/picked.png")];
         assert_eq!(
             add_missing(merged, &rows),
-            [
-                PathBuf::from("~/w/a.png"),
-                PathBuf::from("/s/b.jpg"),
-                PathBuf::from("/d/picked.png"),
-            ]
+            [PathBuf::from("~/w/a.png"), PathBuf::from("/s/b.jpg"), PathBuf::from("/d/picked.png"),]
         );
     }
 
     #[test]
     fn a_picture_the_scan_missed_stays_listed() {
         let found = vec![PathBuf::from("/s/a.jpg"), PathBuf::from("/s/b.jpg")];
-        let had = [
-            PathBuf::from("/home/u/Downloads/mine.png"),
-            PathBuf::from("/s/a.jpg"),
-        ];
+        let had = [PathBuf::from("/home/u/Downloads/mine.png"), PathBuf::from("/s/a.jpg")];
         assert_eq!(
             merge(found, &had),
             [
@@ -377,9 +351,7 @@ mod tests {
 
     #[test]
     fn pictures_are_known_by_their_extension_in_any_case() {
-        for ok in [
-            "a.bmp", "a.jpg", "a.JPEG", "a.dib", "a.png", "a.jxl", "a.AVIF",
-        ] {
+        for ok in ["a.bmp", "a.jpg", "a.JPEG", "a.dib", "a.png", "a.jxl", "a.AVIF"] {
             assert!(is_picture(Path::new(ok)), "{ok}");
         }
         for no in ["a.gif", "a.webp", "a.txt", "png"] {
@@ -403,10 +375,7 @@ mod tests {
         assert_eq!(expand(""), None, "empty is no wallpaper");
         assert_eq!(expand("/w/a.png"), Some(PathBuf::from("/w/a.png")));
         assert_eq!(expand("w/~/a.png"), Some(PathBuf::from("w/~/a.png")));
-        assert_eq!(
-            expand("~/Pictures/a.png"),
-            home.as_ref().map(|h| h.join("Pictures/a.png"))
-        );
+        assert_eq!(expand("~/Pictures/a.png"), home.as_ref().map(|h| h.join("Pictures/a.png")));
         let Some(home) = home else { return };
         let mut f = backgroundpage::page(crate::pages::Area::MIN);
         let paths = [PathBuf::from("/w/b.png"), home.join("Pictures/a.png")];

@@ -74,9 +74,8 @@ impl Notices {
             hints,
             TIMEOUT_MS,
         );
-        let reply = conn
-            .call_method(Some(SERVER), SERVER_PATH, Some(SERVER), "Notify", &body)
-            .await;
+        let reply =
+            conn.call_method(Some(SERVER), SERVER_PATH, Some(SERVER), "Notify", &body).await;
         match reply.and_then(|r| r.body().deserialize::<u32>()) {
             Ok(id) => {
                 log::info!("RemoteDesktop {key}: restored for {app_id:?}; balloon {id}");
@@ -84,12 +83,7 @@ impl Notices {
                 let (_, keys) = book.shown.entry(id).or_insert((app_id, HashSet::new()));
                 keys.insert(key.clone());
                 drop(book);
-                let shown = Shown {
-                    id,
-                    key: key.clone(),
-                    notices: self,
-                    conn,
-                };
+                let shown = Shown { id, key: key.clone(), notices: self, conn };
                 let mut map = sessions.lock().unwrap();
                 if let Some(s) = map.get_mut(&key).and_then(SessionData::remote_mut) {
                     s.notice = Some(shown);

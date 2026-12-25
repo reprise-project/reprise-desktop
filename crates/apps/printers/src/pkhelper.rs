@@ -241,20 +241,10 @@ impl Helper for Bus {
     fn call(&self, call: &Call) -> Result<()> {
         let m = call.method();
         match call {
-            Call::PrinterAdd {
-                name,
-                uri,
-                ppd: file,
-                info,
-                location,
+            Call::PrinterAdd { name, uri, ppd: file, info, location }
+            | Call::PrinterAddWithPpdFile { name, uri, file, info, location } => {
+                self.send(m, &(name, uri, file, info, location))
             }
-            | Call::PrinterAddWithPpdFile {
-                name,
-                uri,
-                file,
-                info,
-                location,
-            } => self.send(m, &(name, uri, file, info, location)),
             Call::PrinterSetDefault(n) | Call::PrinterDelete(n) => self.send(m, &(n,)),
             Call::PrinterSetDevice(n, s)
             | Call::PrinterRename(n, s)
@@ -323,10 +313,7 @@ pub mod fake {
 
     impl Fake {
         pub fn installed() -> Fake {
-            Fake {
-                installed: true,
-                ..Fake::default()
-            }
+            Fake { installed: true, ..Fake::default() }
         }
 
         pub fn calls(&self) -> Vec<Call> {
@@ -369,9 +356,7 @@ mod tests {
         );
         assert_eq!(
             outcome("PrinterRename", "successful-ok"),
-            Err(Error::Refused(
-                "cups-pk-helper could not make the change.".into()
-            ))
+            Err(Error::Refused("cups-pk-helper could not make the change.".into()))
         );
     }
 
@@ -379,14 +364,8 @@ mod tests {
     fn not_privileged_is_a_dismissal_or_a_refusal() {
         let error = |name| reply(name, "Not authorized");
         let not_privileged = || error(NOT_PRIVILEGED);
-        assert_eq!(
-            describe("PrinterDelete", not_privileged(), || true),
-            Error::Dismissed
-        );
-        assert_eq!(
-            describe("PrinterDelete", not_privileged(), || false),
-            Error::NotAuthorized
-        );
+        assert_eq!(describe("PrinterDelete", not_privileged(), || true), Error::Dismissed);
+        assert_eq!(describe("PrinterDelete", not_privileged(), || false), Error::NotAuthorized);
         let other = describe(
             "PrinterDelete",
             error("org.opensuse.CupsPkHelper.Mechanism.CupsError"),
@@ -405,10 +384,7 @@ mod tests {
     }
 
     fn no_reply() -> zbus::Error {
-        reply(
-            "org.freedesktop.DBus.Error.NoReply",
-            "Remote peer disconnected",
-        )
+        reply("org.freedesktop.DBus.Error.NoReply", "Remote peer disconnected")
     }
 
     #[test]
@@ -440,11 +416,7 @@ mod tests {
         let mut sent = 0;
         let call = || {
             sent += 1;
-            if sent == 1 {
-                Err(no_reply())
-            } else {
-                Ok(String::new())
-            }
+            if sent == 1 { Err(no_reply()) } else { Ok(String::new()) }
         };
         assert_eq!(send_with("PrinterSetEnabled", call, || false), Ok(()));
         assert_eq!(sent, 2, "the second send reaches the started service");
@@ -464,17 +436,8 @@ mod tests {
 
     #[test]
     fn a_failed_call_stops_the_rest() {
-        let f = fake::Fake {
-            answer: Some(Error::NotAuthorized),
-            ..fake::Fake::installed()
-        };
-        let r = run(
-            &f,
-            &[
-                Call::PrinterDelete("A".into()),
-                Call::PrinterDelete("B".into()),
-            ],
-        );
+        let f = fake::Fake { answer: Some(Error::NotAuthorized), ..fake::Fake::installed() };
+        let r = run(&f, &[Call::PrinterDelete("A".into()), Call::PrinterDelete("B".into())]);
         assert_eq!(r, Err(Error::NotAuthorized));
         assert_eq!(f.calls(), [Call::PrinterDelete("A".into())]);
     }

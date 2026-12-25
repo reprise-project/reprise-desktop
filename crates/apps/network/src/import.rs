@@ -63,26 +63,19 @@ fn wanted(ext: &str) -> Option<&'static str> {
 }
 
 fn plugin_package(family: Family, kind: &str) -> String {
-    format!(
-        "{}-{kind}",
-        family.pick("networkmanager", "network-manager")
-    )
+    format!("{}-{kind}", family.pick("networkmanager", "network-manager"))
 }
 
 /// `text` is None when it is not UTF-8. Err is the sentence to show.
 pub fn plan(path: &Path, text: Option<&str>, installed: &[String]) -> Result<Plan, String> {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
+    let ext =
+        path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     let stem = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "WireGuard".into());
     if let Some(text) = text
-        && text
-            .lines()
-            .any(|l| l.trim().eq_ignore_ascii_case("[Interface]"))
+        && text.lines().any(|l| l.trim().eq_ignore_ascii_case("[Interface]"))
     {
         return wg::parse_conf(text, &stem)
             .map(|(c, skipped)| Plan::WireGuard(Box::new(c), skipped));
@@ -95,10 +88,9 @@ pub fn plan(path: &Path, text: Option<&str>, installed: &[String]) -> Result<Pla
             label = vpn_kind_label(kind),
             package = plugin_package(family(), kind)
         )),
-        None if installed.is_empty() => Err(tr!(
-            "import-no-plugin",
-            package = plugin_package(family(), "openvpn")
-        )),
+        None if installed.is_empty() => {
+            Err(tr!("import-no-plugin", package = plugin_package(family(), "openvpn")))
+        }
         None => Ok(Plan::Plugins(installed.to_vec())),
     }
 }
@@ -163,23 +155,13 @@ mod tests {
                  not installed. Install {vpnc}, then import the file again."
             ))
         );
-        assert!(
-            plan(Path::new("/tmp/x.vpn"), None, &[])
-                .unwrap_err()
-                .starts_with("No VPN plugin")
-        );
+        assert!(plan(Path::new("/tmp/x.vpn"), None, &[]).unwrap_err().starts_with("No VPN plugin"));
     }
 
     #[test]
     fn the_plugin_package_takes_the_systems_name() {
-        assert_eq!(
-            plugin_package(Family::Arch, "openvpn"),
-            "networkmanager-openvpn"
-        );
-        assert_eq!(
-            plugin_package(Family::Debian, "openvpn"),
-            "network-manager-openvpn"
-        );
+        assert_eq!(plugin_package(Family::Arch, "openvpn"), "networkmanager-openvpn");
+        assert_eq!(plugin_package(Family::Debian, "openvpn"), "network-manager-openvpn");
     }
 
     #[test]

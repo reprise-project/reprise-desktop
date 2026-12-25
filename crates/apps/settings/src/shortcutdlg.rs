@@ -12,10 +12,7 @@ use reprisekit::tr;
 
 pub const CLIENT: (i32, i32) = (330, 160);
 
-const ROWS: Rows = Rows {
-    client: CLIENT,
-    label_w: 64,
-};
+const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
 const ROW_Y: [i32; 3] = [MARGIN, MARGIN + 28, MARGIN + 56];
 const NOTE_Y: i32 = ROW_Y[2] + 28;
 const CLEAR_X: i32 = CLIENT.0 - MARGIN - BUTTON_W;
@@ -63,14 +60,9 @@ impl ShortcutDialog {
     pub fn new(sc: Option<&Shortcut>, others: Vec<Shortcut>) -> ShortcutDialog {
         let (title, sc) = match sc {
             Some(sc) => (tr!("shortcutdlg-edit-shortcut"), sc.clone()),
-            None => (
-                tr!("shortcutdlg-add-shortcut"),
-                Shortcut::new("", "terminal", ""),
-            ),
+            None => (tr!("shortcutdlg-add-shortcut"), Shortcut::new("", "terminal", "")),
         };
-        let selected = (choices().iter())
-            .position(|a| *a == sc.action)
-            .unwrap_or(1);
+        let selected = (choices().iter()).position(|a| *a == sc.action).unwrap_or(1);
         let mut items = vec![
             ROWS.label("keys_l", ROW_Y[0], &tr!("shortcutdlg-keys")),
             Item::new(
@@ -78,21 +70,13 @@ impl ShortcutDialog {
                 Rect::new(ROWS.field_x(), ROW_Y[0], KEYS_W, EDIT_H),
                 Control::HotKey(HotKey::from_keys(&sc.keys)),
             ),
-            Rows::button(
-                CLEAR,
-                CLEAR_X,
-                ROW_Y[0] - 2,
-                &tr!("shortcutdlg-clear"),
-                false,
-            ),
+            Rows::button(CLEAR, CLEAR_X, ROW_Y[0] - 2, &tr!("shortcutdlg-clear"), false),
             ROWS.label("action_l", ROW_Y[1], &tr!("shortcutdlg-action")),
             Item::new(
                 "action",
                 ROWS.field(ROW_Y[1], COMBO_H),
                 Control::Combo(Combo::with_items(
-                    (choices().iter())
-                        .map(|a| ListItem::new(action_text(a, None)))
-                        .collect(),
+                    (choices().iter()).map(|a| ListItem::new(action_text(a, None))).collect(),
                     selected,
                     8,
                 )),
@@ -106,12 +90,7 @@ impl ShortcutDialog {
             ),
         ];
         items.extend(ROWS.ok_cancel(OK, CANCEL));
-        let mut d = ShortcutDialog {
-            form: Form::new(items),
-            title,
-            others,
-            program: false,
-        };
+        let mut d = ShortcutDialog { form: Form::new(items), title, others, program: false };
         d.sync();
         d
     }
@@ -199,11 +178,8 @@ impl ShortcutDialog {
         if let Some(r) = self.hotkey().and_then(|h| h.refused) {
             return [repriseconf::keybind::refusal(r), String::new()];
         }
-        let shown = self
-            .hotkey()
-            .and_then(|h| h.value.as_ref())
-            .map(Chord::shown)
-            .unwrap_or_default();
+        let shown =
+            self.hotkey().and_then(|h| h.value.as_ref()).map(Chord::shown).unwrap_or_default();
         if let Some(o) = self.conflict() {
             // The name gets the second line: the longest default chord and name do not fit on one.
             let what = action_text(&o.action, Some(&o.command));
@@ -213,18 +189,12 @@ impl ShortcutDialog {
             ];
         }
         let keys = self.value().keys;
-        let checked = if self.program {
-            check_program_keys(&keys, &shown)
-        } else {
-            check_keys(&keys)
-        };
+        let checked =
+            if self.program { check_program_keys(&keys, &shown) } else { check_keys(&keys) };
         match checked {
             Err(why) if !keys.is_empty() => [why, String::new()],
             Ok(()) if !self.program && self.action() == NONE && !default_chord(&keys) => [
-                tr!(
-                    "shortcutdlg-only-default",
-                    what = action_text(NONE, None).to_string()
-                ),
+                tr!("shortcutdlg-only-default", what = action_text(NONE, None).to_string()),
                 tr!("shortcutdlg-remove-a-shortcut-you-added-instead"),
             ],
             _ => hint(),
@@ -264,10 +234,9 @@ impl ShortcutDialog {
     /// Empty for a program, whose combo lists no actions.
     fn action(&self) -> String {
         match self.form.item("action").map(|i| &i.control) {
-            Some(Control::Combo(c)) if !self.program => choices()
-                .get(c.selected)
-                .map(|a| a.to_string())
-                .unwrap_or_default(),
+            Some(Control::Combo(c)) if !self.program => {
+                choices().get(c.selected).map(|a| a.to_string()).unwrap_or_default()
+            }
             _ => String::new(),
         }
     }
@@ -356,10 +325,7 @@ mod tests {
         let rows: Vec<&str> = c.items.iter().map(|i| i.text.as_str()).collect();
         let plain: Vec<String> = choices().iter().map(|a| action_text(a, None)).collect();
         assert_eq!(rows, plain);
-        let frame = rows
-            .iter()
-            .position(|r| *r == "Hide or show the frame")
-            .unwrap();
+        let frame = rows.iter().position(|r| *r == "Hide or show the frame").unwrap();
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x6a, "j")]);
         if let Some(Control::Combo(c)) = d.form.item_mut("action").map(|i| &mut i.control) {
             c.selected = frame;
@@ -375,10 +341,7 @@ mod tests {
     fn a_pressed_chord_lights_ok_and_clear() {
         let mut d = ShortcutDialog::new(None, Vec::new());
         assert_eq!(
-            chord(
-                &mut d,
-                &[(SUPER_L, "Super_L"), (SHIFT_L, "Shift_L"), (0x42, "b")]
-            ),
+            chord(&mut d, &[(SUPER_L, "Super_L"), (SHIFT_L, "Shift_L"), (0x42, "b")]),
             Outcome::Redraw
         );
         assert!(enabled(&d, OK));
@@ -398,20 +361,15 @@ mod tests {
 
     #[test]
     fn keys_another_shortcut_has_grey_ok_and_say_whose_they_are() {
-        let others = vec![
-            Shortcut::new("Super+q", "close", ""),
-            Shortcut::new("Alt+F4", "close", ""),
-        ];
+        let others =
+            vec![Shortcut::new("Super+q", "close", ""), Shortcut::new("Alt+F4", "close", "")];
         let mut d = ShortcutDialog::new(None, others);
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x71, "q")]);
         assert_eq!(d.conflict().map(|o| o.keys.as_str()), Some("Super+q"));
         assert!(!enabled(&d, OK));
         assert_eq!(
             note(&d),
-            [
-                "Super+Q is already used for",
-                "\"Close the window\". Press other keys."
-            ]
+            ["Super+Q is already used for", "\"Close the window\". Press other keys."]
         );
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x77, "w")]);
         assert!(d.conflict().is_none());
@@ -424,13 +382,7 @@ mod tests {
         let others = vec![Shortcut::new("Super+t", "spawn", "foot")];
         let mut d = ShortcutDialog::new(None, others);
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x74, "t")]);
-        assert_eq!(
-            note(&d),
-            [
-                "Super+T is already used for",
-                "\"Run foot\". Press other keys."
-            ]
-        );
+        assert_eq!(note(&d), ["Super+T is already used for", "\"Run foot\". Press other keys."]);
     }
 
     #[test]
@@ -484,10 +436,7 @@ mod tests {
         );
         chord(&mut d, &[(SUPER_L, "Super_L"), (0x78, "x")]);
         assert!(!enabled(&d, OK), "Super+x is no default");
-        assert_eq!(
-            note(&d)[0],
-            "Only a default shortcut can be set to \"Nothing\"."
-        );
+        assert_eq!(note(&d)[0], "Only a default shortcut can be set to \"Nothing\".");
         pick(&mut d, "lock");
         assert!(enabled(&d, OK));
         assert_eq!(note(&d), hint());
@@ -533,14 +482,8 @@ mod tests {
         assert_eq!(d.value().keys, "Ctrl+Shift_L");
         assert!(!d.valid());
         assert!(!enabled(&d, OK));
-        assert_eq!(
-            note(&d)[0],
-            "A program shortcut ends in a key that is not a modifier."
-        );
-        chord(
-            &mut d,
-            &[(CTRL_L, "Control_L"), (ALT_L, "Alt_L"), (0xffbe, "F1")],
-        );
+        assert_eq!(note(&d)[0], "A program shortcut ends in a key that is not a modifier.");
+        chord(&mut d, &[(CTRL_L, "Control_L"), (ALT_L, "Alt_L"), (0xffbe, "F1")]);
         assert_eq!(d.value().keys, "Ctrl+Alt+F1");
         assert!(!d.valid());
         assert_eq!(note(&d)[0], "Ctrl+Alt+F1 is kept by the desktop.");
@@ -555,10 +498,7 @@ mod tests {
         use reprisekit::raster::{Canvas, write_preview};
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let others = vec![Shortcut::new("Super+q", "close", "")];
         let mut out = Canvas::new((CLIENT.0 * 2 + 8) as u32, CLIENT.1 as u32);
@@ -566,8 +506,7 @@ mod tests {
         for (k, x) in [0, CLIENT.0 + 8].into_iter().enumerate() {
             let mut d = ShortcutDialog::new(None, others.clone());
             if k == 0 {
-                d.form
-                    .hotkey_key(0xffe3, "Control_L", Mods::default(), true);
+                d.form.hotkey_key(0xffe3, "Control_L", Mods::default(), true);
             } else {
                 chord(&mut d, &[(SUPER_L, "Super_L"), (0x71, "q")]);
             }
@@ -587,20 +526,12 @@ mod tests {
         Some(d.event(ev))
     }
 
-    const SUPER_CTRL: Mods = Mods {
-        logo: true,
-        ctrl: true,
-        alt: false,
-        shift: false,
-    };
+    const SUPER_CTRL: Mods = Mods { logo: true, ctrl: true, alt: false, shift: false };
 
     #[test]
     fn a_wheel_notch_with_modifiers_binds_and_shows_by_name() {
         let mut d = ShortcutDialog::new(None, Vec::new());
-        assert_eq!(
-            mouse(&mut d, MouseInput::Wheel(0, -120), SUPER_CTRL),
-            Some(Outcome::Redraw)
-        );
+        assert_eq!(mouse(&mut d, MouseInput::Wheel(0, -120), SUPER_CTRL), Some(Outcome::Redraw));
         assert_eq!(d.value().keys, "Super+Ctrl+WheelUp");
         assert!(enabled(&d, OK));
         let Some(Control::HotKey(h)) = d.form.item(KEYS).map(|i| &i.control) else {
@@ -621,10 +552,7 @@ mod tests {
         assert!(d.conflict().is_some());
         assert_eq!(
             note(&d),
-            [
-                "Super+Ctrl+Wheel Down is already used for",
-                "\"Next desktop\". Press other keys."
-            ]
+            ["Super+Ctrl+Wheel Down is already used for", "\"Next desktop\". Press other keys."]
         );
     }
 
@@ -632,10 +560,7 @@ mod tests {
     fn a_plain_wheel_or_a_left_or_right_click_says_why_it_does_not_bind() {
         let mut d = ShortcutDialog::new(None, Vec::new());
         mouse(&mut d, MouseInput::Wheel(0, 120), Mods::default());
-        assert_eq!(
-            note(&d),
-            ["Hold a modifier with the wheel or a mouse button.", ""]
-        );
+        assert_eq!(note(&d), ["Hold a modifier with the wheel or a mouse button.", ""]);
         assert_eq!(d.value().keys, "");
         assert_eq!(
             mouse(&mut d, MouseInput::Press(0x110), Mods::default()),
@@ -643,10 +568,7 @@ mod tests {
             "a plain left click is a click on the dialog"
         );
         mouse(&mut d, MouseInput::Press(0x111), SUPER_CTRL);
-        assert_eq!(
-            note(&d),
-            ["The left and right buttons never start a shortcut.", ""]
-        );
+        assert_eq!(note(&d), ["The left and right buttons never start a shortcut.", ""]);
         mouse(&mut d, MouseInput::Press(0x113), SUPER_CTRL);
         assert_eq!(d.value().keys, "Super+Ctrl+Back");
         assert_eq!(note(&d), hint(), "a bound chord drops the refusal");
@@ -658,10 +580,7 @@ mod tests {
         mouse(&mut d, MouseInput::Press(0x113), SUPER_CTRL);
         assert_eq!(d.value().keys, "Super+Ctrl+Back");
         assert!(!d.valid());
-        assert_eq!(
-            note(&d),
-            ["A program shortcut ends in a key, not the mouse.", ""]
-        );
+        assert_eq!(note(&d), ["A program shortcut ends in a key, not the mouse.", ""]);
     }
 
     #[test]
@@ -679,9 +598,6 @@ mod tests {
         assert_eq!(d.form.item(KEYS).unwrap().rect, Rect::new(80, 12, 157, 20));
         assert_eq!(d.form.item(CLEAR).unwrap().rect, Rect::new(243, 10, 75, 23));
         assert_eq!(d.form.item(OK).unwrap().rect, Rect::new(162, 125, 75, 23));
-        assert_eq!(
-            d.form.item(CANCEL).unwrap().rect,
-            Rect::new(243, 125, 75, 23)
-        );
+        assert_eq!(d.form.item(CANCEL).unwrap().rect, Rect::new(243, 125, 75, 23));
     }
 }

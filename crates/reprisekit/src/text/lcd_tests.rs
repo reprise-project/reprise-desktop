@@ -62,34 +62,19 @@ fn subpixel_text_draws_its_pinned_pixels() {
     let hl = Theme::default().colors.hilight.argb();
     let white = WHITE.argb();
     let drawn = [
-        (
-            "black on white rgb",
-            line(&t, Some(Lcd::Rgb), white, BLACK, SAMPLE),
-        ),
-        (
-            "black on white bgr",
-            line(&t, Some(Lcd::Bgr), white, BLACK, SAMPLE),
-        ),
-        (
-            "white on selection rgb",
-            line(&t, Some(Lcd::Rgb), hl, WHITE, SAMPLE),
-        ),
+        ("black on white rgb", line(&t, Some(Lcd::Rgb), white, BLACK, SAMPLE)),
+        ("black on white bgr", line(&t, Some(Lcd::Bgr), white, BLACK, SAMPLE)),
+        ("white on selection rgb", line(&t, Some(Lcd::Rgb), hl, WHITE, SAMPLE)),
     ];
     let ch = |p: u32, s: u32| (p >> s) & 0xFF;
     for (key, px) in &drawn {
         assert!(
-            px.iter()
-                .any(|&p| ch(p, 16) != ch(p, 8) && ch(p, 8) != ch(p, 0)),
+            px.iter().any(|&p| ch(p, 16) != ch(p, 8) && ch(p, 8) != ch(p, 0)),
             "{key}: some pixel's red, green and blue differ"
         );
     }
     let got: Vec<(String, u64)> = (drawn.into_iter())
-        .map(|(k, px)| {
-            (
-                k.to_string(),
-                crate::pins::hash(&Canvas::from_pixels(W, H, px)),
-            )
-        })
+        .map(|(k, px)| (k.to_string(), crate::pins::hash(&Canvas::from_pixels(W, H, px))))
         .collect();
     crate::pins::check("text/subpixel", &got);
 }
@@ -112,11 +97,7 @@ fn drawing_per_subpixel_leaves_measure_and_wrap_alone() {
     let before = laid(&t);
     line(&t, Some(Lcd::Rgb), WHITE.argb(), BLACK, body);
     assert_eq!(laid(&t), before);
-    assert_eq!(
-        laid(&noto(true)),
-        before,
-        "a renderer that drew no subpixel text"
-    );
+    assert_eq!(laid(&noto(true)), before, "a renderer that drew no subpixel text");
 }
 
 #[test]
@@ -167,10 +148,7 @@ fn subpixel_ink_centres_within_a_third_of_a_pixel_of_grey_ink() {
         }
     }
     let (g, l) = (g.0 / g.1, l.0 / l.1);
-    assert!(
-        (g - l).abs() <= 1.0 / 3.0,
-        "grey ink centres at {g}, subpixel ink at {l}"
-    );
+    assert!((g - l).abs() <= 1.0 / 3.0, "grey ink centres at {g}, subpixel ink at {l}");
 }
 
 #[test]
@@ -185,30 +163,16 @@ fn only_a_smoothed_outline_glyph_has_a_subpixel_plane() {
     let index = face.get_char_index('中' as usize).expect("中");
     let strike = (smooth.rasterize(&face, index, 22, Some(22), true)).expect("the strike");
     assert!(strike.source.is_none(), "a strike");
-    let src = Source {
-        face,
-        index,
-        px: 22,
-    };
-    assert!(
-        rasterize_lcd(&src, false).is_none(),
-        "a strike loads no outline"
-    );
+    let src = Source { face, index, px: 22 };
+    assert!(rasterize_lcd(&src, false).is_none(), "a strike loads no outline");
     std::fs::remove_file(path).ok();
 
     let dir = crate::pins::fonts();
     let lib = Library::init().expect("FreeType");
     let emoji = fonts::open_face(&lib, &dir.join("NotoColorEmoji.ttf"), 0).expect("emoji face");
     let index = emoji.get_char_index('😀' as usize).expect("😀");
-    let src = Source {
-        face: emoji,
-        index,
-        px: 12,
-    };
-    assert!(
-        rasterize_lcd(&src, false).is_none(),
-        "a colour glyph loads no outline"
-    );
+    let src = Source { face: emoji, index, px: 12 };
+    assert!(rasterize_lcd(&src, false).is_none(), "a colour glyph loads no outline");
 }
 
 #[test]
@@ -218,18 +182,10 @@ fn a_failed_subpixel_load_leaves_the_face_unwidened() {
     let index = face.get_char_index('M' as usize).expect("M");
     let advance = || t.rasterize(&face, index, 12, None, true).unwrap().advance;
     let before = advance();
-    let missing = Source {
-        face: face.clone(),
-        index: face.num_glyphs() as u32 + 7,
-        px: 12,
-    };
+    let missing = Source { face: face.clone(), index: face.num_glyphs() as u32 + 7, px: 12 };
     assert!(rasterize_lcd(&missing, false).is_none());
     assert_eq!(advance(), before);
-    let m = Source {
-        face: face.clone(),
-        index,
-        px: 12,
-    };
+    let m = Source { face: face.clone(), index, px: 12 };
     assert!(rasterize_lcd(&m, false).is_some());
     assert_eq!(advance(), before);
 }
@@ -237,10 +193,7 @@ fn a_failed_subpixel_load_leaves_the_face_unwidened() {
 #[test]
 fn a_sheared_glyph_s_plane_leans_with_its_grey_glyph() {
     crate::pins::fonts();
-    let upright = TextRenderer::load(&FontConfig {
-        antialias: true,
-        ..FontConfig::default()
-    });
+    let upright = TextRenderer::load(&FontConfig { antialias: true, ..FontConfig::default() });
     let t = upright.italic();
     assert!(t.sheared, "Tahoma has no slanted face");
     let draw = |lcd| {
@@ -254,11 +207,7 @@ fn a_sheared_glyph_s_plane_leans_with_its_grey_glyph() {
     assert_ne!(grey, lcd);
     let ink = |p: u32, s: u32| f64::from(255 - (p >> s & 0xFF));
     let mut rows = 0;
-    for (y, (g, l)) in grey
-        .chunks(W as usize)
-        .zip(lcd.chunks(W as usize))
-        .enumerate()
-    {
+    for (y, (g, l)) in grey.chunks(W as usize).zip(lcd.chunks(W as usize)).enumerate() {
         let (mut gs, mut ls) = ((0.0, 0.0), (0.0, 0.0));
         for (x, (&gp, &lp)) in g.iter().zip(l).enumerate() {
             let x = x as f64;
@@ -273,10 +222,7 @@ fn a_sheared_glyph_s_plane_leans_with_its_grey_glyph() {
         }
         rows += 1;
         let (g, l) = (gs.0 / gs.1, ls.0 / ls.1);
-        assert!(
-            (g - l).abs() <= 1.0 / 3.0,
-            "row {y}: grey ink at {g}, subpixel ink at {l}"
-        );
+        assert!((g - l).abs() <= 1.0 / 3.0, "row {y}: grey ink at {g}, subpixel ink at {l}");
     }
     assert!(rows >= 8, "the stems span {rows} rows");
 }

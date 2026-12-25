@@ -38,13 +38,7 @@ pub(super) fn run(conn: &Connection, cmd: &Cmd, wakes: async_channel::Sender<Wak
         };
         let list = kept(&conn).await;
         let reply = Some(Box::new(NmMsg::Keys { list, why }));
-        let _ = wakes
-            .send(Wake::Ran {
-                device: None,
-                error: None,
-                reply,
-            })
-            .await;
+        let _ = wakes.send(Wake::Ran { device: None, error: None, reply }).await;
     })
     .detach();
 }
@@ -101,10 +95,7 @@ async fn kept(conn: &Connection) -> Result<KeptList, KeysWhy> {
     let (items, partly_locked) = found?;
     let attrs: Vec<_> = items.into_iter().map(|i| i.attributes).collect();
     let me = wifi::login_name(conn).await;
-    Ok(KeptList {
-        keys: listed(&attrs, &saved(conn).await, me.as_deref()),
-        partly_locked,
-    })
+    Ok(KeptList { keys: listed(&attrs, &saved(conn).await, me.as_deref()), partly_locked })
 }
 
 /// None for an item that is no connection secret.
@@ -151,11 +142,7 @@ pub(super) fn listed(
                     Some(w) => crate::rules::network_name(&ssid_of(w, "ssid").to_string(), &id),
                     None => id,
                 };
-                (
-                    Some(name),
-                    kind,
-                    !me.is_some_and(|me| crate::nm::owned(s, me)),
-                )
+                (Some(name), kind, !me.is_some_and(|me| crate::nm::owned(s, me)))
             }
             None => {
                 let kinds = of.iter().map(|(setting, _)| NetType::of(setting));
@@ -169,13 +156,7 @@ pub(super) fn listed(
             [first, rest @ ..] if rest.iter().all(|w| w == first) => *first,
             _ => KeptWhat::Mixed,
         };
-        out.push(KeptKey {
-            uuid: uuid.to_owned(),
-            name,
-            kind,
-            shared,
-            what,
-        });
+        out.push(KeptKey { uuid: uuid.to_owned(), name, kind, shared, what });
     }
     out.sort_by(|a, b| match (&a.name, &b.name) {
         (Some(a), Some(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
@@ -200,9 +181,8 @@ async fn remove_with(conn: &Connection, s: &Secrets, uuid: &str) -> Result<(), F
         }
     };
     let (items, _) = search(s, &query).await.map_err(failed)?;
-    let slots: Vec<Slot> = (items.iter())
-        .filter_map(|i| slot(&i.attributes).map(|(_, slot)| slot))
-        .collect();
+    let slots: Vec<Slot> =
+        (items.iter()).filter_map(|i| slot(&i.attributes).map(|(_, slot)| slot)).collect();
     let path = (saved(conn).await.into_iter()).find(|(_, s)| wifi::uuid_of(s) == uuid);
     if let Some((path, _)) = path {
         let me = wifi::login_name(conn).await;
@@ -217,10 +197,7 @@ async fn remove_with(conn: &Connection, s: &Secrets, uuid: &str) -> Result<(), F
         Ok(left) => left,
         Err(e) => return Err(e.to_string().into()),
     };
-    match left
-        .iter()
-        .any(|i| slot(&i.attributes).is_some() || i.locked)
-    {
+    match left.iter().any(|i| slot(&i.attributes).is_some() || i.locked) {
         true => Err(tr!("savedkeys-not-removed").into()),
         false => Ok(()),
     }
@@ -279,9 +256,7 @@ pub(super) fn unsaved(
         .and_then(|v| v.get("data"))
         .and_then(|v| HashMap::<String, String>::try_from(v.clone()).ok())
         .unwrap_or_default();
-    let mut peers = (current.get("wireguard"))
-        .map(|g| dicts(g, "peers"))
-        .unwrap_or_default();
+    let mut peers = (current.get("wireguard")).map(|g| dicts(g, "peers")).unwrap_or_default();
     let (mut data_changed, mut peers_changed) = (false, false);
     for (setting, key) in slots {
         let Some(group) = current.get(setting) else {
@@ -344,10 +319,7 @@ mod tests {
     use super::*;
 
     fn props(pairs: &[(&str, OwnedVariant)]) -> Props {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.try_clone().unwrap()))
-            .collect()
+        pairs.iter().map(|(k, v)| (k.to_string(), v.try_clone().unwrap())).collect()
     }
 
     fn s(v: &str) -> OwnedVariant {
@@ -375,10 +347,7 @@ mod tests {
     }
 
     fn slots(pairs: &[(&str, &str)]) -> Vec<Slot> {
-        pairs
-            .iter()
-            .map(|(a, b)| (a.to_string(), b.to_string()))
-            .collect()
+        pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
     }
 
     fn flags(out: &crate::wg::Settings, setting: &str, key: &str) -> u32 {
@@ -390,16 +359,12 @@ mod tests {
         let mut home = profile("u-home", "802-11-wireless", "home-ask");
         home.insert(
             "802-11-wireless".into(),
-            props(&[(
-                "ssid",
-                OwnedVariant::try_from(Variant::from(b"Home".to_vec())).unwrap(),
-            )]),
+            props(&[("ssid", OwnedVariant::try_from(Variant::from(b"Home".to_vec())).unwrap())]),
         );
         let perms = vec!["user:ann:".to_string()];
-        home.get_mut("connection").unwrap().insert(
-            "permissions".into(),
-            OwnedVariant::try_from(Variant::from(perms)).unwrap(),
-        );
+        home.get_mut("connection")
+            .unwrap()
+            .insert("permissions".into(), OwnedVariant::try_from(Variant::from(perms)).unwrap());
         let saved = vec![
             ("/c/1".to_string(), home),
             ("/c/2".to_string(), profile("u-vpn", "vpn", "Office")),
@@ -426,27 +391,9 @@ mod tests {
         assert_eq!(
             rows,
             [
-                row(
-                    "u-home",
-                    Some("Home (home-ask)"),
-                    NetType::Wireless,
-                    false,
-                    KeptWhat::Key
-                ),
-                row(
-                    "u-vpn",
-                    Some("Office"),
-                    NetType::Vpn,
-                    true,
-                    KeptWhat::Password
-                ),
-                row(
-                    "u-wg",
-                    Some("Tunnel"),
-                    NetType::WireGuard,
-                    true,
-                    KeptWhat::PrivateKey
-                ),
+                row("u-home", Some("Home (home-ask)"), NetType::Wireless, false, KeptWhat::Key),
+                row("u-vpn", Some("Office"), NetType::Vpn, true, KeptWhat::Password),
+                row("u-wg", Some("Tunnel"), NetType::WireGuard, true, KeptWhat::PrivateKey),
                 row("u-gone", None, NetType::Wireless, false, KeptWhat::Mixed),
             ],
             "one row per uuid in name order, a gone profile last, an item naming no slot left out"
@@ -468,10 +415,7 @@ mod tests {
                 ("leap-password-flags", u(AGENT_OWNED | 4)),
             ]),
         );
-        p.insert(
-            "802-1x".into(),
-            props(&[("password-flags", u(AGENT_OWNED))]),
-        );
+        p.insert("802-1x".into(), props(&[("password-flags", u(AGENT_OWNED))]));
         let out = unsaved(
             p.clone(),
             &slots(&[
@@ -487,11 +431,7 @@ mod tests {
         assert_eq!(flags(&out, sec, "wep-key-flags"), 0, "kept in the profile");
         assert_eq!(flags(&out, sec, "leap-password-flags"), NOT_SAVED | 4);
         assert_eq!(flags(&out, "802-1x", "password-flags"), NOT_SAVED);
-        assert_eq!(
-            unsaved(p, &slots(&[(sec, "wep-key0")])),
-            None,
-            "no agent-kept key, no update"
-        );
+        assert_eq!(unsaved(p, &slots(&[(sec, "wep-key0")])), None, "no agent-kept key, no update");
     }
 
     #[test]
@@ -516,10 +456,7 @@ mod tests {
         let peer = |public: &str| -> HashMap<String, Variant<'static>> {
             HashMap::from([
                 ("public-key".to_string(), Variant::from(public.to_string())),
-                (
-                    "preshared-key-flags".to_string(),
-                    Variant::from(AGENT_OWNED),
-                ),
+                ("preshared-key-flags".to_string(), Variant::from(AGENT_OWNED)),
             ])
         };
         let peers = Variant::from(vec![peer("A="), peer("B=")]);
@@ -534,10 +471,7 @@ mod tests {
         let out = unsaved(p, &slots(&[("wireguard", "peers.B=.preshared-key")])).unwrap();
         let peers = Vec::<Props>::try_from(out["wireguard"]["peers"].try_clone().unwrap()).unwrap();
         let of = |public: &str| {
-            let p = peers
-                .iter()
-                .find(|p| text(p, "public-key") == public)
-                .unwrap();
+            let p = peers.iter().find(|p| text(p, "public-key") == public).unwrap();
             uint(p, "preshared-key-flags")
         };
         assert_eq!((of("A="), of("B=")), (AGENT_OWNED, NOT_SAVED));
@@ -564,14 +498,8 @@ mod tests {
             let mut p = profile("u-home", "802-11-wireless", "Home");
             let perms = vec![format!("user:{}:", self.owner)];
             let c = p.get_mut("connection").unwrap();
-            c.insert(
-                "permissions".into(),
-                OwnedVariant::try_from(Variant::from(perms)).unwrap(),
-            );
-            p.insert(
-                "802-11-wireless-security".into(),
-                props(&[("psk-flags", u(AGENT_OWNED))]),
-            );
+            c.insert("permissions".into(), OwnedVariant::try_from(Variant::from(perms)).unwrap());
+            p.insert("802-11-wireless-security".into(), props(&[("psk-flags", u(AGENT_OWNED))]));
             p
         }
 
@@ -601,12 +529,7 @@ mod tests {
     /// Runs as alice; the profile changes `stale` times under the write.
     fn unflags(owner: &'static str, stale: u32) -> (Result<(), Failure>, Vec<(u64, u32)>) {
         let writes = std::sync::Arc::default();
-        let profile = Profile {
-            owner,
-            stale,
-            version: 7,
-            writes: std::sync::Arc::clone(&writes),
-        };
+        let profile = Profile { owner, stale, version: 7, writes: std::sync::Arc::clone(&writes) };
         let path = "/org/freedesktop/NetworkManager/Settings/1";
         let out = zbus::block_on(async move {
             let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -636,15 +559,9 @@ mod tests {
         let (out, writes) = unflags("alice", 2);
         assert_eq!(
             out,
-            Err(Failure::Text(
-                "The network's settings changed meanwhile. Try again.".into()
-            ))
+            Err(Failure::Text("The network's settings changed meanwhile. Try again.".into()))
         );
         assert_eq!(writes.len(), 2, "not tried a third time");
-        assert_eq!(
-            unflags("bob", 0),
-            (Ok(()), vec![]),
-            "another's profile keeps its flags"
-        );
+        assert_eq!(unflags("bob", 0), (Ok(()), vec![]), "another's profile keeps its flags");
     }
 }

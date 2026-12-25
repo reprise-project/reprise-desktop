@@ -117,23 +117,16 @@ pub struct Column {
 
 impl Column {
     pub fn new(title: &str, width: i32) -> Column {
-        Column {
-            title: title.into(),
-            width,
-            right: false,
-            figure: None,
-        }
+        Column { title: title.into(), width, right: false, figure: None }
     }
 
     /// What the header shows: the title, with its figure after it.
     pub fn header_text(&self) -> std::borrow::Cow<'_, str> {
         match &self.figure {
-            Some(f) => tr!(
-                "listview-header-figure",
-                title = self.title.as_str(),
-                figure = f.as_str()
-            )
-            .into(),
+            Some(f) => {
+                tr!("listview-header-figure", title = self.title.as_str(), figure = f.as_str())
+                    .into()
+            }
             None => self.title.as_str().into(),
         }
     }
@@ -220,10 +213,7 @@ pub struct Branch {
 impl Branch {
     /// The expander cell's left edge from the column's and its width, at text size `u`.
     fn expander(self, u: TextUnits) -> (i32, i32) {
-        (
-            ICON_X + self.depth as i32 * u.len(TREE_INDENT),
-            u.len(EXPANDER_W),
-        )
+        (ICON_X + self.depth as i32 * u.len(TREE_INDENT), u.len(EXPANDER_W))
     }
 
     /// Px the row's icon and name sit right of a flat row's.
@@ -252,11 +242,7 @@ impl Rows for Vec<Row> {
         self.get(row).and_then(|r| r.icon.as_deref())
     }
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
-        Cow::Borrowed(
-            self.get(row)
-                .and_then(|r| r.cells.get(col))
-                .map_or("", String::as_str),
-        )
+        Cow::Borrowed(self.get(row).and_then(|r| r.cells.get(col)).map_or("", String::as_str))
     }
 }
 
@@ -279,10 +265,7 @@ pub struct IconRows {
 
 impl From<Vec<Row>> for IconRows {
     fn from(rows: Vec<Row>) -> IconRows {
-        IconRows {
-            rows,
-            kept: Vec::new(),
-        }
+        IconRows { rows, kept: Vec::new() }
     }
 }
 
@@ -362,9 +345,7 @@ impl Rows for TreeRows {
     }
     fn cell(&self, row: usize, col: usize) -> Cow<'_, str> {
         Cow::Borrowed(
-            (self.0.get(row))
-                .and_then(|(r, _)| r.cells.get(col))
-                .map_or("", String::as_str),
+            (self.0.get(row)).and_then(|(r, _)| r.cells.get(col)).map_or("", String::as_str),
         )
     }
     fn icon_slot(&self, u: TextUnits) -> i32 {
@@ -666,8 +647,7 @@ pub(crate) fn relit_bars(
 ) -> impl Iterator<Item = Rect> {
     let relit = move |axis| axis_lit(was, axis) != axis_lit(now, axis);
     let v = vertical.filter(|_| relit(Axis::Vertical));
-    v.into_iter()
-        .chain(horizontal.filter(|_| relit(Axis::Horizontal)))
+    v.into_iter().chain(horizontal.filter(|_| relit(Axis::Horizontal)))
 }
 
 /// A row's check box, centred down a row taller than 17 px.
@@ -743,25 +723,14 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
 
     /// How many slots the list lays out: its rows plus one per group header.
     pub fn slots(&self) -> usize {
-        self.rows.len()
-            + self
-                .groups
-                .as_ref()
-                .iter()
-                .filter(|g| g.first < self.rows.len())
-                .count()
+        self.rows.len() + self.groups.as_ref().iter().filter(|g| g.first < self.rows.len()).count()
     }
 
     /// How many slots lie above the first row drawn in `lay`: rows plus headers of groups starting
     /// before it. The vertical bar counts slots.
     pub fn top_slot(&self, lay: &Layout) -> usize {
         let top = self.top_in(lay);
-        top + self
-            .groups
-            .as_ref()
-            .iter()
-            .filter(|g| g.first < top)
-            .count()
+        top + self.groups.as_ref().iter().filter(|g| g.first < top).count()
     }
 
     /// Where `row` sits in the body (px, negative above its top). A group starting at `top` heads
@@ -953,11 +922,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         if on == was {
             return false;
         }
-        self.tip = on.map(|(row, col)| CellTip {
-            row,
-            col,
-            at: (x, y),
-        });
+        self.tip = on.map(|(row, col)| CellTip { row, col, at: (x, y) });
         true
     }
 
@@ -1075,10 +1040,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// The columns right of the first column's left edge row `row`'s expander takes, cut at that
     /// column's right edge; None for a leaf, or when the column is too narrow to show any of it.
     fn expander_span(&self, row: usize, lay: &Layout) -> Option<(i32, i32)> {
-        let (ex, ew) = self
-            .tree(row)
-            .filter(|b| b.open.is_some())?
-            .expander(lay.text);
+        let (ex, ew) = self.tree(row).filter(|b| b.open.is_some())?.expander(lay.text);
         let cw = self.columns.as_ref().first().map_or(0, |c| lay.col_w(c));
         let to = (ex + ew).min(cw);
         (to > ex).then_some((ex, to))
@@ -1091,10 +1053,9 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
         let b = self.tree(row)?;
         match (open, b.open) {
             (true, Some(false)) | (false, Some(true)) => Some(TreeStep::Toggle(row)),
-            (true, Some(true)) => self
-                .tree(row + 1)
-                .filter(|c| c.depth > b.depth)
-                .map(|_| TreeStep::Select(row + 1)),
+            (true, Some(true)) => {
+                self.tree(row + 1).filter(|c| c.depth > b.depth).map(|_| TreeStep::Select(row + 1))
+            }
             (true, None) => None,
             (false, _) => (0..row)
                 .rev()
@@ -1118,9 +1079,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// Whether the Name column cuts row `row`'s name short.
     pub fn name_cut(&self, lay: &Layout, row: usize, text: &TextRenderer, px: u32) -> bool {
         let name = self.rows.cell(row, 0);
-        self.cut_name(&name, row, self.name_room(lay, row).1.max(0), text, px)
-            .text
-            != name
+        self.cut_name(&name, row, self.name_room(lay, row).1.max(0), text, px).text != name
     }
 
     /// Row `row`'s first-column `name` fitted to `room` as `draw` shows it.
@@ -1272,13 +1231,7 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     }
 
     fn hparts(&self, lay: &Layout, hb: Rect) -> ScrollParts {
-        scrollbar::hparts(
-            hb,
-            self.left_in(lay),
-            lay.body.width,
-            lay.total_w,
-            lay.thumb_min,
-        )
+        scrollbar::hparts(hb, self.left_in(lay), lay.body.width, lay.total_w, lay.thumb_min)
     }
 
     /// The offset a horizontal thumb grabbed `grab` px right of its left edge scrolls to at pointer `x`.
@@ -1363,13 +1316,8 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
     /// [`ListView::header`] for the click.
     pub fn press_header(&mut self, i: usize, x: i32) {
         let movable = self.reorder && i > 0 && i < self.columns.as_ref().len();
-        self.moving = movable.then_some(ColumnMove {
-            from: i,
-            press_x: x,
-            x,
-            live: false,
-            gap: None,
-        });
+        self.moving =
+            movable.then_some(ColumnMove { from: i, press_x: x, x, live: false, gap: None });
     }
 
     /// Past [`MOVE_PX`] the held title follows the pointer and loses its click. True when what
@@ -1499,9 +1447,7 @@ impl<R: Rows> ListView<R> {
             None => {}
         }
         for (i, col) in self.columns.iter_mut().enumerate() {
-            col.width = col
-                .width
-                .max(title_width(&col.header_text(), text, p, px, u));
+            col.width = col.width.max(title_width(&col.header_text(), text, p, px, u));
             if sorted == Some(i) {
                 let with = col.width.max(sorted_title_width(col, text, p, px, u));
                 room += with - col.width;
@@ -1600,18 +1546,10 @@ pub fn cell_width(cell: &str, text: &TextRenderer, px: u32, u: TextUnits) -> i32
 /// The 100% width that shows every cell of column `i` of `rows` (a list without check boxes)
 /// whole in `text` at `px`, columns grown by `u`.
 pub fn cells_width<R: Rows>(rows: &R, i: usize, text: &TextRenderer, px: u32, u: TextUnits) -> i32 {
-    let inset = if i == 0 {
-        name_x(rows.icon_slot(u)) + 2
-    } else {
-        2 * CELL_X
-    };
+    let inset = if i == 0 { name_x(rows.icon_slot(u)) + 2 } else { 2 * CELL_X };
     let widest = (0..rows.len())
         .map(|row| {
-            let shift = if i == 0 {
-                tree_shift(rows.branch(row), u)
-            } else {
-                0
-            };
+            let shift = if i == 0 { tree_shift(rows.branch(row), u) } else { 0 };
             text.measure(&rows.cell(row, i), false, px) + shift
         })
         .max()
@@ -1669,11 +1607,7 @@ fn draw_header<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Grou
         if r.right() <= header.x || r.x >= header.right() {
             continue;
         }
-        let ptr = if lifted {
-            Interaction::Pressed
-        } else {
-            lv.header.of(ci)
-        };
+        let ptr = if lifted { Interaction::Pressed } else { lv.header.of(ci) };
         draw_title(c, text, p, lv, (ci, col), r, ptr, px);
     }
     edges.push(cx);
@@ -1684,16 +1618,7 @@ fn draw_header<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Grou
         let mut ghost = c.scratch(r.width as u32, r.height as u32);
         let at = Rect::new(0, 0, r.width, r.height);
         header_widgets::draw_strip(&mut ghost, p, at);
-        draw_title(
-            &mut ghost,
-            text,
-            p,
-            lv,
-            (ci, col),
-            at,
-            Interaction::Idle,
-            px,
-        );
+        draw_title(&mut ghost, text, p, lv, (ci, col), at, Interaction::Idle, px);
         let dx = (m.x - m.press_x) * s;
         let strip = Rect::new(header.x - dx, header.y, header.width, header.height);
         let level = header_widgets::ghost_level(p);
@@ -1763,10 +1688,7 @@ fn title_room(p: &Paint, col: &Column, t: Rect, sorted: bool) -> (Rect, Option<i
         None => t.right() - HEADER_TEXT_X * s,
     };
     let tx = t.x + HEADER_TEXT_X * s;
-    (
-        Rect::new(tx, t.y, (tr_right - tx).max(0), t.height),
-        right_arrow,
-    )
+    (Rect::new(tx, t.y, (tr_right - tx).max(0), t.height), right_arrow)
 }
 
 /// The columns whose header title runs past its room, by index and px over, so a host's audit
@@ -1845,10 +1767,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
         let ring = lv.focus_ring && sel.focus == Some(i) && lv.drop_row != Some(i);
         let unfocused = lv.inactive && lv.drop_row != Some(i);
         let mut cx = body.x - lv.left_in(lay) * s;
-        let row_end = cx
-            + (lv.columns.as_ref().iter())
-                .map(|col| lay.col_w(col) * s)
-                .sum::<i32>();
+        let row_end = cx + (lv.columns.as_ref().iter()).map(|col| lay.col_w(col) * s).sum::<i32>();
         let boxed = item::draw_item(
             c,
             p,
@@ -1934,10 +1853,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
             if let Some(tip) = lv.tip.filter(|t| (t.row, t.col) == (i, ci))
                 && shown.text != cell
             {
-                c.offer_tip(ReportedTip {
-                    text: cell.to_string(),
-                    at: tip.at,
-                });
+                c.offer_tip(ReportedTip { text: cell.to_string(), at: tip.at });
             }
             let align = if col.right { Align::Right } else { Align::Left };
             if ci == 0 && (selected || ring) && !boxed {
@@ -1953,8 +1869,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                 } else {
                     cs.button_text
                 };
-                text.pinned(shown.lang)
-                    .draw(c, tr, &shown.text, false, ink, align, px);
+                text.pinned(shown.lang).draw(c, tr, &shown.text, false, ink, align, px);
                 if ring {
                     draw_focus_ring(c, hl, s, ink);
                 }
@@ -1967,8 +1882,7 @@ fn draw_rows<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]
                     (true, false) => cs.gray_text,
                     (false, _) => cs.button_text,
                 };
-                text.pinned(shown.lang)
-                    .draw(c, tr, &shown.text, false, ink, align, px);
+                text.pinned(shown.lang).draw(c, tr, &shown.text, false, ink, align, px);
             }
         }
     }
@@ -2016,17 +1930,8 @@ pub(crate) struct GroupRule {
 
 /// A list's group rule: from [`GROUP_LINE`], or under a High Contrast scheme the window text.
 pub(crate) fn list_rule(cs: &ColorScheme) -> GroupRule {
-    let from = if crate::schemes::is_high_contrast(cs) {
-        cs.window_text
-    } else {
-        GROUP_LINE
-    };
-    GroupRule {
-        from,
-        to: cs.window,
-        width: GROUP_LINE_W,
-        y: GROUP_RULE_Y,
-    }
+    let from = if crate::schemes::is_high_contrast(cs) { cs.window_text } else { GROUP_LINE };
+    GroupRule { from, to: cs.window, width: GROUP_LINE_W, y: GROUP_RULE_Y }
 }
 
 /// A list's group heading in the already-scaled `r`: the look's pane heading without a triangle
@@ -2048,10 +1953,7 @@ pub(crate) fn draw_list_heading(
             c, text, p, &panes, r, title, title_box, false, px,
         ),
         None => {
-            let rule = GroupRule {
-                y: title_h - 1,
-                ..list_rule(p.cs)
-            };
+            let rule = GroupRule { y: title_h - 1, ..list_rule(p.cs) };
             draw_group_header(c, text, p.cs.window_text, r, title, title_box, &rule, px, s);
         }
     }
@@ -2079,8 +1981,7 @@ pub(crate) fn draw_group_header(
         title_box.1,
     );
     let shown = text.ellipsize(title, tr.width, true, px);
-    text.pinned(shown.lang)
-        .draw(c, tr, &shown.text, true, ink, Align::Left, px);
+    text.pinned(shown.lang).draw(c, tr, &shown.text, true, ink, Align::Left, px);
     let ly = r.y + rule.y * s;
     let span = rule.width.max(1);
     // Not `Canvas::hgradient`: that spreads the ramp over the rect and rounds; this runs at a fixed rate and truncates.
@@ -2141,11 +2042,7 @@ pub(crate) fn draw_rename_box(
     draw_edit_text(c, text, ed, inner, px, p, caret, first);
     // The field is the whole box: a press on its frame is a press in the field.
     if let Some(spot) = c.take_spot() {
-        c.report_spot(TextSpot {
-            field: b,
-            home,
-            ..spot
-        });
+        c.report_spot(TextSpot { field: b, home, ..spot });
     }
 }
 
@@ -2213,12 +2110,7 @@ pub fn sample() -> ListView {
     let mut lv = ListView {
         columns: vec![
             Column::new("Name", 160),
-            Column {
-                title: "Size".into(),
-                width: 70,
-                right: true,
-                figure: None,
-            },
+            Column { title: "Size".into(), width: 70, right: true, figure: None },
             Column::new("Type", 150),
             Column::new("Date Modified", 120),
         ],
@@ -2226,12 +2118,7 @@ pub fn sample() -> ListView {
             .iter()
             .map(|(n, s, k)| Row {
                 icon: None,
-                cells: vec![
-                    (*n).into(),
-                    (*s).into(),
-                    (*k).into(),
-                    "14/09/2026 21:40".into(),
-                ],
+                cells: vec![(*n).into(), (*s).into(), (*k).into(), "14/09/2026 21:40".into()],
             })
             .collect(),
         sort: Some((0, true)),
@@ -2239,13 +2126,7 @@ pub fn sample() -> ListView {
         ..Default::default()
     };
     lv.selection.set_only(Some(0));
-    lv.selection.click(
-        1,
-        Mods {
-            ctrl: true,
-            shift: false,
-        },
-    );
+    lv.selection.click(1, Mods { ctrl: true, shift: false });
     lv.edit = Some((3, TextEdit::new("report.odt", true)));
     lv
 }
@@ -2265,14 +2146,8 @@ pub fn tree_sample() -> ListView<TreeRows> {
     let mut lv = ListView {
         columns: vec![
             Column::new("Name", 160),
-            Column {
-                right: true,
-                ..Column::new("CPU", 40)
-            },
-            Column {
-                right: true,
-                ..Column::new("Memory", 90)
-            },
+            Column { right: true, ..Column::new("CPU", 40) },
+            Column { right: true, ..Column::new("Memory", 90) },
         ],
         rows: (rows.iter())
             .map(|&(name, depth, open, cpu, mem)| {
@@ -2432,22 +2307,15 @@ impl<R: Rows, C: AsRef<[Column]>, S: Borrow<Selection>, G: AsRef<[Group]>> ListV
             if let Some(open) = open {
                 o.set_expanded(open);
             }
-            let expander = self
-                .expander_span(i, lay)
-                .zip(open)
-                .map(|((from, to), open)| {
-                    o.add_action(match open {
-                        true => accesskit::Action::Collapse,
-                        false => accesskit::Action::Expand,
-                    });
-                    let cx = lay.body.x - self.left_in(lay);
-                    let cell = Rect::new(cx + from, y, to - from, lay.row_h());
-                    access::expander(
-                        &self.rows.cell(i, 0),
-                        open,
-                        access::row_bounds(lay.body, cell),
-                    )
+            let expander = self.expander_span(i, lay).zip(open).map(|((from, to), open)| {
+                o.add_action(match open {
+                    true => accesskit::Action::Collapse,
+                    false => accesskit::Action::Expand,
                 });
+                let cx = lay.body.x - self.left_in(lay);
+                let cell = Rect::new(cx + from, y, to - from, lay.row_h());
+                access::expander(&self.rows.cell(i, 0), open, access::row_bounds(lay.body, cell))
+            });
             o.set_bounds(access::row_bounds(lay.body, row));
             let oid = tree.push(id, i, o);
             if let Some(t) = expander {

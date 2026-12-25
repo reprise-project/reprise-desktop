@@ -116,10 +116,7 @@ fn stored(bytes: &[u8]) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("the picture could not be stored: {e}"))?;
     let png = out.into_inner();
     if png.len() as u64 > MAX_STORED {
-        return Err(format!(
-            "the picture is over {} MB once stored",
-            MAX_STORED >> 20
-        ));
+        return Err(format!("the picture is over {} MB once stored", MAX_STORED >> 20));
     }
     Ok(png)
 }
@@ -194,8 +191,7 @@ fn lock(path: &Path, wait: Duration) -> Result<File, Error> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(lock_path(path))
         .map_err(Error::Io)?;
-    f.set_permissions(Permissions::from_mode(0o600))
-        .map_err(Error::Io)?;
+    f.set_permissions(Permissions::from_mode(0o600)).map_err(Error::Io)?;
     let until = Instant::now() + wait;
     loop {
         // SAFETY: flock on a descriptor this function owns.
@@ -268,10 +264,8 @@ pub(crate) mod tests {
         assert_eq!((config.remote.enabled, config.remote.port), (true, 3390));
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o7777, 0o644);
-        let mut names: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let mut names: Vec<_> =
+            std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, [".login.toml.lock", "login.toml"]);
     }
@@ -285,21 +279,11 @@ pub(crate) mod tests {
         std::fs::set_permissions(&victim, Permissions::from_mode(0o600)).unwrap();
         let path = dir.path().join("login.toml");
         std::os::unix::fs::symlink(&victim, dir.path().join("login.toml.tmp")).unwrap();
-        apply(
-            &req(&path, "[login]\nshow_users = false\n"),
-            &path,
-            &pic(&path),
-        )
-        .unwrap();
+        apply(&req(&path, "[login]\nshow_users = false\n"), &path, &pic(&path)).unwrap();
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "victim");
         let mode = std::fs::metadata(&victim).unwrap().permissions().mode();
         assert_eq!(mode & 0o7777, 0o600);
-        assert!(
-            !MachineConfig::parse(&std::fs::read_to_string(&path).unwrap())
-                .0
-                .login
-                .show_users
-        );
+        assert!(!MachineConfig::parse(&std::fs::read_to_string(&path).unwrap()).0.login.show_users);
         assert!(std::fs::symlink_metadata(dir.path().join("login.toml.tmp")).is_err());
     }
 
@@ -312,12 +296,7 @@ pub(crate) mod tests {
             return;
         };
         let path = Path::new(&dir).join("login.toml");
-        apply(
-            &req(&path, "[login]\nshow_users = false\n"),
-            &path,
-            &pic(&path),
-        )
-        .unwrap();
+        apply(&req(&path, "[login]\nshow_users = false\n"), &path, &pic(&path)).unwrap();
     }
 
     #[test]
@@ -328,11 +307,7 @@ pub(crate) mod tests {
             let dir = root.path().join("reprise");
             let mut child = std::process::Command::new(std::env::current_exe().unwrap());
             child
-                .args([
-                    "--exact",
-                    "machinewrite::tests::apply_in_a_child",
-                    "--ignored",
-                ])
+                .args(["--exact", "machinewrite::tests::apply_in_a_child", "--ignored"])
                 .env(CHILD_DIR, &dir);
             // SAFETY: umask is async-signal-safe and touches only the child.
             unsafe {
@@ -342,18 +317,10 @@ pub(crate) mod tests {
                 });
             }
             let out = child.output().unwrap();
-            assert!(
-                out.status.success(),
-                "{}",
-                String::from_utf8_lossy(&out.stdout)
-            );
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stdout));
             let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
             assert_eq!(mode(&dir), 0o755, "directory under umask {umask:o}");
-            assert_eq!(
-                mode(&dir.join("login.toml")),
-                0o644,
-                "file under umask {umask:o}"
-            );
+            assert_eq!(mode(&dir.join("login.toml")), 0o644, "file under umask {umask:o}");
         }
     }
 
@@ -363,17 +330,12 @@ pub(crate) mod tests {
         let path = dir.path().join("login.toml");
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("keep"), "").unwrap();
-        let err = apply(
-            &save_request("none", "[login]\nshow_users = false\n", None),
-            &path,
-            &pic(&path),
-        )
-        .unwrap_err();
+        let err =
+            apply(&save_request("none", "[login]\nshow_users = false\n", None), &path, &pic(&path))
+                .unwrap_err();
         assert!(matches!(err, Error::Io(_)), "{err:?}");
-        let mut names: Vec<_> = std::fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let mut names: Vec<_> =
+            std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, [".login.toml.lock", "login.toml"]);
     }
@@ -384,11 +346,9 @@ pub(crate) mod tests {
         let path = dir.path().join("login.toml");
         let before = "[remote_desktop]\nport = 3390\n";
         std::fs::write(&path, before).unwrap();
-        let Err(Error::Invalid(warnings)) = apply(
-            &req(&path, "[remote_desktop]\nport = 0\n"),
-            &path,
-            &pic(&path),
-        ) else {
+        let Err(Error::Invalid(warnings)) =
+            apply(&req(&path, "[remote_desktop]\nport = 0\n"), &path, &pic(&path))
+        else {
             panic!("port 0 is refused as invalid");
         };
         assert_eq!(warnings.len(), 1, "{warnings:?}");
@@ -400,10 +360,7 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("login.toml");
         apply(
-            &req(
-                &path,
-                "[other]\nkey = 1\n[remote_desktop]\ngroup = \"rdp\"\n",
-            ),
+            &req(&path, "[other]\nkey = 1\n[remote_desktop]\ngroup = \"rdp\"\n"),
             &path,
             &pic(&path),
         )
@@ -416,10 +373,7 @@ pub(crate) mod tests {
         let (config, _) = MachineConfig::parse(&text);
         assert_eq!(
             config.remote,
-            MachineRemote {
-                group: "rdp".into(),
-                ..MachineRemote::default()
-            }
+            MachineRemote { group: "rdp".into(), ..MachineRemote::default() }
         );
     }
 
@@ -431,10 +385,7 @@ pub(crate) mod tests {
         let stale = req(&path, "[remote_desktop]\nenabled = true\nport = 3390\n");
         let turned_off = "[remote_desktop]\nenabled = false\n";
         std::fs::write(&path, turned_off).unwrap();
-        assert!(matches!(
-            apply(&stale, &path, &pic(&path)),
-            Err(Error::Changed)
-        ));
+        assert!(matches!(apply(&stale, &path, &pic(&path)), Err(Error::Changed)));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), turned_off);
         std::fs::remove_file(&path).unwrap();
         assert!(
@@ -466,11 +417,7 @@ pub(crate) mod tests {
         std::thread::spawn(move || {
             let _ = tx.send(apply(&req(&p, "[login]\nshow_users = false\n"), &p, &pic(&p)).is_ok());
         });
-        assert!(
-            rx.recv_timeout(std::time::Duration::from_millis(300))
-                .is_err(),
-            "the save waits"
-        );
+        assert!(rx.recv_timeout(std::time::Duration::from_millis(300)).is_err(), "the save waits");
         drop(held);
         assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(5)), Ok(true));
     }
@@ -488,10 +435,7 @@ pub(crate) mod tests {
             let _ = tx.send(apply(&req(&p, "[login]\nshow_users = false\n"), &p, &pic(&p)).is_ok());
         });
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)), Ok(true));
-        let mode = std::fs::metadata(lock_path(&path))
-            .unwrap()
-            .permissions()
-            .mode();
+        let mode = std::fs::metadata(lock_path(&path)).unwrap().permissions().mode();
         assert_eq!(mode & 0o7777, 0o600, "only root opens the lock");
     }
 
@@ -517,20 +461,11 @@ pub(crate) mod tests {
 
     #[test]
     fn a_picture_is_copied_readable_by_all_and_the_settings_name_it() {
-        for format in [
-            image::ImageFormat::Png,
-            image::ImageFormat::Jpeg,
-            image::ImageFormat::Bmp,
-        ] {
+        for format in [image::ImageFormat::Png, image::ImageFormat::Jpeg, image::ImageFormat::Bmp] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("login.toml");
             let picture = encoded(format);
-            apply(
-                &req_with(&path, &shows_picture(), &picture),
-                &path,
-                &pic(&path),
-            )
-            .unwrap();
+            apply(&req_with(&path, &shows_picture(), &picture), &path, &pic(&path)).unwrap();
             let stored = std::fs::read(pic(&path)).unwrap();
             assert_eq!(
                 image::guess_format(&stored).unwrap(),
@@ -563,11 +498,9 @@ pub(crate) mod tests {
         let path = dir.path().join("login.toml");
         let mut huge = encoded(image::ImageFormat::Png);
         huge.resize(MAX_PICTURE + 1, 0);
-        let Err(Error::Invalid(w)) = apply(
-            &req_with(&path, &shows_picture(), &huge),
-            &path,
-            &pic(&path),
-        ) else {
+        let Err(Error::Invalid(w)) =
+            apply(&req_with(&path, &shows_picture(), &huge), &path, &pic(&path))
+        else {
             panic!("a picture past {MAX_PICTURE} bytes is refused");
         };
         assert_eq!(w, ["the picture is over 32 MB"]);
@@ -585,14 +518,8 @@ pub(crate) mod tests {
             (b"[login]\nshow_users = false\n".to_vec(), not_one),
             (gif, not_one),
             (Vec::new(), not_one),
-            (
-                png[..png.len() - 20].to_vec(),
-                "the picture is damaged or cut short",
-            ),
-            (
-                wide.into_inner(),
-                "the picture is wider or taller than 16384 pixels",
-            ),
+            (png[..png.len() - 20].to_vec(), "the picture is damaged or cut short"),
+            (wide.into_inner(), "the picture is wider or taller than 16384 pixels"),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("login.toml");
@@ -636,11 +563,9 @@ pub(crate) mod tests {
             ((8000, 8000), "the picture is damaged or cut short"),
             ((8001, 8000), "the picture has more than 64 million pixels"),
         ] {
-            let Err(Error::Invalid(got)) = apply(
-                &req_with(&path, &shows_picture(), &png_header(w, h)),
-                &path,
-                &pic(&path),
-            ) else {
+            let Err(Error::Invalid(got)) =
+                apply(&req_with(&path, &shows_picture(), &png_header(w, h)), &path, &pic(&path))
+            else {
                 panic!("{w}x{h}: refused");
             };
             assert_eq!(got, [why], "{w}x{h}");
@@ -651,11 +576,7 @@ pub(crate) mod tests {
     #[test]
     fn the_stored_size_caps_pixels_and_keeps_the_shape() {
         assert_eq!(stored_size(4000, 3000), (4000, 3000));
-        assert_eq!(
-            stored_size(16000, 2000),
-            (16000, 2000),
-            "a panorama keeps its pixels"
-        );
+        assert_eq!(stored_size(16000, 2000), (16000, 2000), "a panorama keeps its pixels");
         assert_eq!(stored_size(15360, 8640), (7680, 4320));
         assert_eq!(stored_size(6048, 8064), (4988, 6651));
         let (w, h) = stored_size(16384, 10900);
@@ -670,17 +591,10 @@ pub(crate) mod tests {
         let small = shrink(stripes, 1000, 2);
         assert_eq!(small.dimensions(), (1000, 2));
         for (x, y, p) in small.enumerate_pixels() {
-            assert!(
-                (64..=192).contains(&p.0[0]),
-                "({x}, {y}) is {:?}, not grey",
-                p.0
-            );
+            assert!((64..=192).contains(&p.0[0]), "({x}, {y}) is {:?}, not grey", p.0);
         }
-        let flat = shrink(
-            image::RgbImage::from_pixel(700, 300, image::Rgb([10, 120, 200])),
-            500,
-            200,
-        );
+        let flat =
+            shrink(image::RgbImage::from_pixel(700, 300, image::Rgb([10, 120, 200])), 500, 200);
         assert!(flat.pixels().all(|p| p.0 == [10, 120, 200]));
     }
 
@@ -702,12 +616,7 @@ pub(crate) mod tests {
         (enc.write_image(img.as_raw(), 8, 4, image::ExtendedColorType::Rgb8)).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("login.toml");
-        apply(
-            &req_with(&path, &shows_picture(), &photo),
-            &path,
-            &pic(&path),
-        )
-        .unwrap();
+        apply(&req_with(&path, &shows_picture(), &photo), &path, &pic(&path)).unwrap();
         let stored = pixels(&std::fs::read(pic(&path)).unwrap());
         assert_eq!(stored.dimensions(), (4, 8));
         let [r, _, b] = stored.get_pixel(1, 1).0;
@@ -744,17 +653,9 @@ pub(crate) mod tests {
         photo.extend(((exif.len() + 2) as u16).to_be_bytes());
         photo.extend(exif);
         photo.extend(&jpeg[2..]);
-        apply(
-            &req_with(&path, &shows_picture(), &photo),
-            &path,
-            &pic(&path),
-        )
-        .unwrap();
+        apply(&req_with(&path, &shows_picture(), &photo), &path, &pic(&path)).unwrap();
         let stored = std::fs::read(pic(&path)).unwrap();
-        assert!(
-            !stored.windows(12).any(|w| w == b"47.37N 8.54E"),
-            "the EXIF block stays behind"
-        );
+        assert!(!stored.windows(12).any(|w| w == b"47.37N 8.54E"), "the EXIF block stays behind");
         assert_eq!(pixels(&stored), pixels(&jpeg));
     }
 
@@ -779,10 +680,7 @@ pub(crate) mod tests {
         let png = encoded(image::ImageFormat::Png);
         apply(&req_with(&path, &shows_picture(), &png), &path, &pic(&path)).unwrap();
         apply(&req(&path, &shows_picture()), &path, &pic(&path)).unwrap();
-        assert!(
-            pic(&path).exists(),
-            "a save without a picture keeps the one there"
-        );
+        assert!(pic(&path).exists(), "a save without a picture keeps the one there");
         let builtin = "[login]\nbackground = \"reprise:tarn/dusk\"\n";
         apply(&req(&path, builtin), &path, &pic(&path)).unwrap();
         assert!(!pic(&path).exists());
@@ -793,11 +691,9 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("login.toml");
         let png = encoded(image::ImageFormat::Png);
-        let Err(Error::Invalid(w)) = apply(
-            &req_with(&path, "[login]\nshow_users = false\n", &png),
-            &path,
-            &pic(&path),
-        ) else {
+        let Err(Error::Invalid(w)) =
+            apply(&req_with(&path, "[login]\nshow_users = false\n", &png), &path, &pic(&path))
+        else {
             panic!("a picture for settings that show none is refused");
         };
         assert_eq!(w, ["a picture came with settings that do not show it"]);

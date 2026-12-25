@@ -81,12 +81,7 @@ pub fn fit_width(r: &TextRenderer, text: &str, px: u32, pad: i32, u: TextUnits) 
 
 /// The least width that shows every fixed panel whole.
 pub fn fixed_width(sb: &StatusBar, u: TextUnits) -> i32 {
-    let fixed: i32 = sb
-        .panels
-        .iter()
-        .filter(|p| p.width > 0)
-        .map(|p| u.len(p.width))
-        .sum();
+    let fixed: i32 = sb.panels.iter().filter(|p| p.width > 0).map(|p| u.len(p.width)).sum();
     fixed + GAP * (sb.panels.len().saturating_sub(1)) as i32
 }
 
@@ -164,20 +159,14 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, sb: &StatusBar, r: R
     let rects = layout(sb, r, p.text);
     let slider = slider_layout(sb, r, p.text);
     for (i, (panel, rect)) in sb.panels.iter().zip(&rects).enumerate() {
-        let next = rects
-            .get(i + 1)
-            .map(|n| n.x)
-            .or(slider.as_ref().map(|l| l.bounds.x))
-            .map(|x| x * s);
+        let next =
+            rects.get(i + 1).map(|n| n.x).or(slider.as_ref().map(|l| l.bounds.x)).map(|x| x * s);
         let boxes = widgets::draw_pane(c, p, bar, rect.scaled(s), next, sb.grip, i == 0);
         let pr = boxes.text;
         let pad = match &panel.icon {
             Some(ic) => {
                 let ib = boxes.icon;
-                let at = (
-                    ib.x + ICON_PAD * s,
-                    ib.y + (ib.height - ic.height as i32) / 2,
-                );
+                let at = (ib.x + ICON_PAD * s, ib.y + (ib.height - ic.height as i32) / 2);
                 let ic = crate::icon::on_canvas(ic, c, at, cs.button_text, s);
                 c.blit_over(at.0, at.1, &ic);
                 ICON_TEXT_PAD + (ic.width as i32 / s - ICON_PX).max(0)
@@ -190,8 +179,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, sb: &StatusBar, r: R
         let t = Rect::new(pr.x + pad * s, pr.y, pr.width - pad * s, pr.height);
         let room = t.width - panel.pad * s;
         let shown = text.ellipsize(&panel.text, room, false, px);
-        text.pinned(shown.lang)
-            .draw(c, t, &shown.text, false, cs.button_text, Align::Left, px);
+        text.pinned(shown.lang).draw(c, t, &shown.text, false, cs.button_text, Align::Left, px);
     }
     if let (Some(sl), Some(lay)) = (&sb.slider, &slider) {
         draw_trackbar(c, p, lay, sl.track.enabled, false, sl.thumb);
@@ -217,11 +205,9 @@ pub fn access(sb: &StatusBar, r: Rect, u: TextUnits, tree: &mut Tree, parent: No
             node.remove_action(accesskit::Action::Focus);
             node.clear_numeric_value_step();
             let at = |i: usize| sl.values.get(i).map(|&v| f64::from(v));
-            if let (Some(now), Some(min), Some(max)) = (
-                at(sl.track.pos),
-                at(0),
-                at(sl.track.count.saturating_sub(1)),
-            ) {
+            if let (Some(now), Some(min), Some(max)) =
+                (at(sl.track.pos), at(0), at(sl.track.count.saturating_sub(1)))
+            {
                 node.set_numeric_value(now);
                 node.set_min_numeric_value(min);
                 node.set_max_numeric_value(max);
@@ -257,18 +243,8 @@ mod tests {
     fn bar() -> StatusBar {
         StatusBar {
             panels: vec![
-                Panel {
-                    text: String::new(),
-                    width: 0,
-                    pad: TEXT_PAD,
-                    icon: None,
-                },
-                Panel {
-                    text: "Ln 1, Col 1".into(),
-                    width: 356,
-                    pad: TEXT_PAD,
-                    icon: None,
-                },
+                Panel { text: String::new(), width: 0, pad: TEXT_PAD, icon: None },
+                Panel { text: "Ln 1, Col 1".into(), width: 356, pad: TEXT_PAD, icon: None },
             ],
             grip: true,
             slider: None,
@@ -293,9 +269,7 @@ mod tests {
         let r = Rect::new(0, 746, 1432, HEIGHT);
         let mut tree = Tree::new(access::node(Role::Window, r));
         access(&sb, r, TextUnits::ONE, &mut tree, access::ROOT);
-        let said = tree
-            .nodes()
-            .find(|(_, n)| n.value() == Some("Tom & Jerry.mp3"));
+        let said = tree.nodes().find(|(_, n)| n.value() == Some("Tom & Jerry.mp3"));
         assert!(said.is_some(), "the & is read out");
     }
 
@@ -320,12 +294,7 @@ mod tests {
         let mut c = Canvas::new(200, HEIGHT as u32);
         c.fill_rect(c.bounds(), cs.button_face);
         let sb = StatusBar {
-            panels: vec![Panel {
-                text: String::new(),
-                width: 100,
-                pad: TEXT_PAD,
-                icon: None,
-            }],
+            panels: vec![Panel { text: String::new(), width: 100, pad: TEXT_PAD, icon: None }],
             grip: false,
             slider: None,
         };
@@ -348,12 +317,7 @@ mod tests {
         let label = "Ln 1, Col 1";
         let r = Rect::new(0, 0, 200, HEIGHT);
         let sb = StatusBar {
-            panels: vec![Panel {
-                text: label.into(),
-                width: 150,
-                pad: TEXT_PAD,
-                icon: None,
-            }],
+            panels: vec![Panel { text: label.into(), width: 150, pad: TEXT_PAD, icon: None }],
             grip: false,
             slider: None,
         };
@@ -369,24 +333,12 @@ mod tests {
         let mut scratch = Canvas::new(200, HEIGHT as u32);
         scratch.fill_rect(scratch.bounds(), cs.button_face);
         let origin = Rect::new(0, 0, 200, HEIGHT);
-        text.draw(
-            &mut scratch,
-            origin,
-            label,
-            false,
-            cs.button_text,
-            Align::Left,
-            11,
-        );
+        text.draw(&mut scratch, origin, label, false, cs.button_text, Align::Left, 11);
         let bearing = ink(&scratch, origin).expect("the label inks something");
 
         let p = layout(&sb, r, TextUnits::ONE)[0];
         let first = ink(&c, p).expect("the panel's text inks something");
-        assert_eq!(
-            first,
-            p.x + EXPECTED_TEXT_X + bearing,
-            "a panel's text starts 11 px inside it"
-        );
+        assert_eq!(first, p.x + EXPECTED_TEXT_X + bearing, "a panel's text starts 11 px inside it");
     }
 
     #[test]
@@ -395,10 +347,7 @@ mod tests {
         let cs = &theme.colors;
         let text = TextRenderer::load(&FontConfig::default());
         let u = TextUnits::new(22, 11);
-        let p = Paint {
-            text: u,
-            ..classic_paint(cs, 1)
-        };
+        let p = Paint { text: u, ..classic_paint(cs, 1) };
         let mut sb = explorer_bar(false);
         sb.panels[0].text = "Original Location: /home/u/a/long/folder/path/that/runs/on".into();
         sb.panels[1].text = "6 bytes".into();
@@ -425,14 +374,7 @@ mod tests {
     fn the_grip_does_not_take_space_from_the_panels() {
         let r = Rect::new(0, 0, 400, HEIGHT);
         let with = layout(&bar(), r, TextUnits::ONE);
-        let without = layout(
-            &StatusBar {
-                grip: false,
-                ..bar()
-            },
-            r,
-            TextUnits::ONE,
-        );
+        let without = layout(&StatusBar { grip: false, ..bar() }, r, TextUnits::ONE);
         assert_eq!(with, without, "the grip must not change panel layout");
 
         // Pinned exactly, since containment also admits a grip flush to the corner.
@@ -499,16 +441,9 @@ mod tests {
         assert_eq!(w, 32, "the icon's columns");
         assert_eq!(rows.len(), 32, "the icon's rows");
         let (above, below) = (rows[0] - p.y, p.bottom() - 1 - rows[31]);
-        assert!(
-            (above - below).abs() <= 1,
-            "centred down the panel: {above} above, {below} below"
-        );
+        assert!((above - below).abs() <= 1, "centred down the panel: {above} above, {below} below");
         let (_, _, _, small_ink) = drawn(16);
-        assert_eq!(
-            grown_ink - small_ink,
-            16,
-            "the text starts 16 px further right"
-        );
+        assert_eq!(grown_ink - small_ink, 16, "the text starts 16 px further right");
     }
 
     /// The literals are not the constants, so moving a constant fails here.
@@ -526,12 +461,7 @@ mod tests {
         let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
         icon.fill_rect(Rect::new(0, 0, ICON_PX, ICON_PX), ink_color);
         let sb = StatusBar {
-            panels: vec![Panel {
-                text: label.into(),
-                width: 153,
-                pad: TEXT_PAD,
-                icon: Some(icon),
-            }],
+            panels: vec![Panel { text: label.into(), width: 153, pad: TEXT_PAD, icon: Some(icon) }],
             grip: false,
             slider: None,
         };
@@ -560,32 +490,15 @@ mod tests {
         let mut scratch = Canvas::new(200, HEIGHT as u32);
         scratch.fill_rect(scratch.bounds(), cs.button_face);
         let origin = Rect::new(0, 0, 200, HEIGHT);
-        text.draw(
-            &mut scratch,
-            origin,
-            label,
-            false,
-            cs.button_text,
-            Align::Left,
-            11,
-        );
+        text.draw(&mut scratch, origin, label, false, cs.button_text, Align::Left, 11);
         let bearing = ink(&scratch, origin).expect("the label inks something");
         let first = ink(&c, p).expect("the panel's text inks something");
         assert_eq!(first, TEXT_X + bearing);
     }
 
     fn explorer_bar(grip: bool) -> StatusBar {
-        let pane = |width| Panel {
-            text: String::new(),
-            width,
-            pad: EXPLORER_TEXT_PAD,
-            icon: None,
-        };
-        StatusBar {
-            panels: vec![pane(0), pane(76), pane(153)],
-            grip,
-            slider: None,
-        }
+        let pane = |width| Panel { text: String::new(), width, pad: EXPLORER_TEXT_PAD, icon: None };
+        StatusBar { panels: vec![pane(0), pane(76), pane(153)], grip, slider: None }
     }
 
     fn blue_bar(v: crate::blue::Variant, sb: &StatusBar, w: i32) -> Canvas {
@@ -627,20 +540,11 @@ mod tests {
         let r = Rect::new(0, 0, 400, 23);
         let lay = layout(&explorer_bar(true), r, TextUnits::ONE);
         use crate::blue::Variant;
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let c = blue_bar(v, &explorer_bar(true), 400);
             for next in [lay[1].x, lay[2].x] {
                 for y in 4..=20 {
-                    assert_ne!(
-                        c.get(next - 5, y),
-                        c.get(next - 7, y),
-                        "{v:?}: shadow at {y}"
-                    );
+                    assert_ne!(c.get(next - 5, y), c.get(next - 7, y), "{v:?}: shadow at {y}");
                     assert_eq!(c.get(next - 4, y), 0xFFFF_FFFF, "{v:?}: white at {y}");
                 }
                 assert!(
@@ -651,10 +555,7 @@ mod tests {
                 assert_eq!(c.get(next - 4, 21), c.get(next - 7, 21), "{v:?}: under it");
             }
             let open = blue_bar(v, &explorer_bar(false), 400);
-            assert!(
-                luma(open.get(398, 9)) < luma(open.get(396, 9)),
-                "{v:?}: the last divider"
-            );
+            assert!(luma(open.get(398, 9)) < luma(open.get(396, 9)), "{v:?}: the last divider");
             assert_eq!(open.get(399, 9), 0xFFFF_FFFF, "{v:?}: the last divider");
             assert_ne!(c.get(399, 9), 0xFFFF_FFFF, "{v:?}: none under the grip");
         }
@@ -669,16 +570,8 @@ mod tests {
         assert_eq!(with.get(396, 11), grey, "the top dot");
         assert_eq!(with.get(388, 19), grey, "the lower-left dot");
         assert_eq!(with.get(398, 21), 0xFFFF_FFFF, "the corner dot's white");
-        assert_eq!(
-            with.get(388, 11),
-            bare.get(388, 11),
-            "the bar shows between"
-        );
-        assert_eq!(
-            with.get(399, 22),
-            bare.get(399, 22),
-            "the corner stays the bar's"
-        );
+        assert_eq!(with.get(388, 11), bare.get(388, 11), "the bar shows between");
+        assert_eq!(with.get(399, 22), bare.get(399, 22), "the corner stays the bar's");
     }
 
     #[test]
@@ -687,14 +580,7 @@ mod tests {
         for grip in [true, false] {
             assert!(
                 crate::look::styled::fixture::blue_doubles_at_paint_scale_2(400, 23, |c, p| {
-                    draw(
-                        c,
-                        &text,
-                        p,
-                        &explorer_bar(grip),
-                        Rect::new(0, 0, 400, 23),
-                        11,
-                    );
+                    draw(c, &text, p, &explorer_bar(grip), Rect::new(0, 0, 400, 23), 11);
                 }),
                 "grip {grip}"
             );
@@ -727,11 +613,7 @@ mod tests {
         assert!(!lay.ticked);
         assert_eq!(panels[0].width, 600 - 17 - 2 - 100 - 2 - 76 - 153 - 4);
         let bare = slider_layout(&zoom_bar(false), r, TextUnits::ONE).expect("it fits");
-        assert_eq!(
-            bare.bounds.right(),
-            600 - 2,
-            "no grip: 2 px short of the bar's end"
-        );
+        assert_eq!(bare.bounds.right(), 600 - 2, "no grip: 2 px short of the bar's end");
         let long = Rect::new(0, 100, 1000, 2 * HEIGHT);
         let wide = slider_layout(&sb, long, TextUnits::new(22, 11)).expect("it fits at 200%");
         assert_eq!((wide.bounds.width, wide.grow), (200, 2));
@@ -746,9 +628,7 @@ mod tests {
         let r = Rect::new(0, 0, 600, HEIGHT);
         let mut tree = Tree::new(access::node(Role::Window, r));
         access(&zoom_bar(true), r, TextUnits::ONE, &mut tree, access::ROOT);
-        let id = tree
-            .find(Role::Slider, "Zoom")
-            .expect("a slider named Zoom");
+        let id = tree.find(Role::Slider, "Zoom").expect("a slider named Zoom");
         let slider = tree.get(id).unwrap();
         assert_eq!(slider.value(), Some("300%"));
         assert_eq!(slider.numeric_value(), Some(300.0));
@@ -756,10 +636,7 @@ mod tests {
             (slider.min_numeric_value(), slider.max_numeric_value()),
             (Some(100.0), Some(800.0))
         );
-        assert!(
-            !slider.supports_action(accesskit::Action::Focus),
-            "no key reaches it"
-        );
+        assert!(!slider.supports_action(accesskit::Action::Focus), "no key reaches it");
     }
 
     #[test]
@@ -794,38 +671,16 @@ mod tests {
         icon.fill_rect(Rect::new(2, 2, 12, 12), Color::rgb(80, 193, 255));
         let sb = StatusBar {
             panels: vec![
-                Panel {
-                    text: "4 objects".into(),
-                    width: 0,
-                    pad: TEXT_PAD,
-                    icon: None,
-                },
-                Panel {
-                    text: String::new(),
-                    width: 76,
-                    pad: TEXT_PAD,
-                    icon: None,
-                },
-                Panel {
-                    text: "My Computer".into(),
-                    width: 153,
-                    pad: TEXT_PAD,
-                    icon: Some(icon),
-                },
+                Panel { text: "4 objects".into(), width: 0, pad: TEXT_PAD, icon: None },
+                Panel { text: String::new(), width: 76, pad: TEXT_PAD, icon: None },
+                Panel { text: "My Computer".into(), width: 153, pad: TEXT_PAD, icon: Some(icon) },
             ],
             grip: true,
             slider: None,
         };
         let r = Rect::new(0, 0, 792, HEIGHT);
         let mut c = Canvas::new(792, HEIGHT as u32);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &sb,
-            r,
-            theme.fonts.size_px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &sb, r, theme.fonts.size_px);
         crate::raster::write_preview(&c, "statusbar-preview.png");
     }
 
@@ -846,11 +701,7 @@ mod tests {
                         pad: TEXT_PAD,
                         icon: Some(icon),
                     };
-                    let sb = StatusBar {
-                        panels: vec![panel],
-                        grip: false,
-                        slider: None,
-                    };
+                    let sb = StatusBar { panels: vec![panel], grip: false, slider: None };
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
                     draw(&mut c, &text, &theme.paint(), &sb, r, theme.fonts.size_px);
                     c

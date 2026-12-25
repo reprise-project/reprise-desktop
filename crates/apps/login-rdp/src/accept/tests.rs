@@ -59,10 +59,9 @@ pub(crate) fn ctx() -> Ctx {
 /// A context whose only Remote Desktop user is `anna`, with the password `anna-rd-pass`.
 fn ctx_with_anna() -> Ctx {
     let ctx = ctx();
-    ctx.nla_users.borrow_mut().push(NlaUser {
-        user: "anna".into(),
-        nt_hash: nt_hash("anna-rd-pass"),
-    });
+    ctx.nla_users
+        .borrow_mut()
+        .push(NlaUser { user: "anna".into(), nt_hash: nt_hash("anna-rd-pass") });
     ctx
 }
 
@@ -95,11 +94,7 @@ impl Daemon {
         let (sender, _events) = link::connect_to(&path).await.unwrap();
         *ctx.link.borrow_mut() = Some(sender);
         let (sock, _) = listener.accept().await.unwrap();
-        let mut daemon = Daemon {
-            _dir: dir,
-            sock,
-            reader: FdFrameReader::new(),
-        };
+        let mut daemon = Daemon { _dir: dir, sock, reader: FdFrameReader::new() };
         assert_eq!(daemon.request().await, FrontRequest::Hello);
         daemon
     }
@@ -118,9 +113,8 @@ impl Daemon {
                 continue;
             }
             self.sock.readable().await.unwrap();
-            let read = (self.sock).try_io(Interest::READABLE, || {
-                self.reader.read_from(self.sock.as_fd())
-            });
+            let read =
+                (self.sock).try_io(Interest::READABLE, || self.reader.read_from(self.sock.as_fd()));
             match read {
                 Ok(0) => return all,
                 Ok(_) => {}
@@ -165,9 +159,7 @@ impl ServerCertVerifier for AnyCertificate {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        aws_lc_rs::default_provider()
-            .signature_verification_algorithms
-            .supported_schemes()
+        aws_lc_rs::default_provider().signature_verification_algorithms.supported_schemes()
     }
 }
 
@@ -190,10 +182,7 @@ fn client_tls(key_log: Option<Arc<dyn KeyLog>>) -> TlsConnector {
 )]
 pub(crate) fn client_config(user: &str, password: &str) -> Config {
     Config {
-        desktop_size: ironrdp_connector::DesktopSize {
-            width: 1280,
-            height: 800,
-        },
+        desktop_size: ironrdp_connector::DesktopSize { width: 1280, height: 800 },
         monitor_layout: None,
         desktop_scale_factor: 0,
         desktop_physical_size: None,
@@ -262,10 +251,8 @@ pub(crate) async fn client(addr: SocketAddr, user: String, password: String) {
     let _ = ironrdp_tokio::mark_as_upgraded(upgrade, &mut connector);
     let mut framed = TokioFramed::new(tls);
     let mut buf = WriteBuf::new();
-    while ironrdp_tokio::single_sequence_step(&mut framed, &mut connector, &mut buf)
-        .await
-        .is_ok()
-    {}
+    while ironrdp_tokio::single_sequence_step(&mut framed, &mut connector, &mut buf).await.is_ok() {
+    }
 }
 
 async fn log_on(user: &str, password: &str) -> Result<Pending, Refused> {
@@ -280,9 +267,7 @@ async fn log_on(user: &str, password: &str) -> Result<Pending, Refused> {
 }
 
 pub(crate) fn client_info(pdu: &[u8]) -> ClientInfoPdu {
-    let request = ironrdp_core::decode::<X224<SendDataRequest<'_>>>(pdu)
-        .unwrap()
-        .0;
+    let request = ironrdp_core::decode::<X224<SendDataRequest<'_>>>(pdu).unwrap().0;
     ironrdp_core::decode(request.user_data.as_ref()).unwrap()
 }
 
@@ -306,31 +291,16 @@ async fn a_tls_client_is_read_to_client_info_and_its_password_blanked() {
 
     match &pending.steps[..3] {
         [
-            Step::Pdu {
-                input: request,
-                output: none,
-            },
-            Step::Pdu {
-                input: empty,
-                output: confirm,
-            },
+            Step::Pdu { input: request, output: none },
+            Step::Pdu { input: empty, output: confirm },
             Step::SecurityUpgradeDone,
         ] => {
-            assert!(
-                !request.is_empty() && none.is_empty(),
-                "the request in, nothing out"
-            );
-            assert!(
-                empty.is_empty() && !confirm.is_empty(),
-                "nothing in, the confirm out"
-            );
+            assert!(!request.is_empty() && none.is_empty(), "the request in, nothing out");
+            assert!(empty.is_empty() && !confirm.is_empty(), "nothing in, the confirm out");
         }
         steps => panic!("X.224 request, confirm, then the upgrade: {steps:?}"),
     }
-    assert!(
-        pending.tls.get_ref().0.at_boundary(),
-        "nothing of a TLS record is left half read"
-    );
+    assert!(pending.tls.get_ref().0.at_boundary(), "nothing of a TLS record is left half read");
 }
 
 /// A client that logs on over TLS, announcing Set Error Info support or not, then reads what the
@@ -343,19 +313,14 @@ async fn refused_client(addr: SocketAddr, announces_error_info: bool) -> Vec<u8>
     let local = tcp.local_addr().unwrap();
     let mut framed = TokioFramed::new(tcp);
     let mut connector = ClientConnector::new(client_config("anna", "wrong"), local);
-    let upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector)
-        .await
-        .unwrap();
+    let upgrade = ironrdp_tokio::connect_begin(&mut framed, &mut connector).await.unwrap();
     let tcp = framed.into_inner_no_leftover();
     let name = ServerName::try_from("localhost").unwrap();
     let tls = client_tls(None).connect(name, tcp).await.unwrap();
     let _ = ironrdp_tokio::mark_as_upgraded(upgrade, &mut connector);
     let mut framed = TokioFramed::new(tls);
     let mut buf = WriteBuf::new();
-    while !matches!(
-        connector.state().name(),
-        "ConnectTimeAutoDetection" | "LicensingExchange"
-    ) {
+    while !matches!(connector.state().name(), "ConnectTimeAutoDetection" | "LicensingExchange") {
         if !announces_error_info && connector.state().name() == "BasicSettingsExchangeSendInitial" {
             buf.clear();
             connector.step_no_input(&mut buf).unwrap();
@@ -363,20 +328,14 @@ async fn refused_client(addr: SocketAddr, announces_error_info: bool) -> Vec<u8>
             let mut initial = ironrdp_core::decode::<ConnectInitial>(&data.0.data).unwrap();
             let mut blocks = initial.conference_create_request.into_gcc_blocks();
             let flags = blocks.core.optional_data.early_capability_flags.as_mut();
-            flags
-                .unwrap()
-                .remove(ClientEarlyCapabilityFlags::SUPPORT_ERR_INFO_PDU);
+            flags.unwrap().remove(ClientEarlyCapabilityFlags::SUPPORT_ERR_INFO_PDU);
             initial.conference_create_request = ConferenceCreateRequest::new(blocks).unwrap();
-            let data = X224Data {
-                data: ironrdp_core::encode_vec(&initial).unwrap().into(),
-            };
+            let data = X224Data { data: ironrdp_core::encode_vec(&initial).unwrap().into() };
             let pdu = ironrdp_core::encode_vec(&X224(data)).unwrap();
             framed.write_all(&pdu).await.unwrap();
             continue;
         }
-        ironrdp_tokio::single_sequence_step(&mut framed, &mut connector, &mut buf)
-            .await
-            .unwrap();
+        ironrdp_tokio::single_sequence_step(&mut framed, &mut connector, &mut buf).await.unwrap();
     }
     let (mut tls, leftover) = framed.into_inner();
     let mut told = leftover.to_vec();
@@ -469,16 +428,11 @@ async fn a_refused_client_not_announcing_error_info_gets_its_licence_then_a_bad_
 #[tokio::test(start_paused = true)]
 async fn a_connection_silent_past_the_hello_deadline_is_closed() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let silent = TcpStream::connect(listener.local_addr().unwrap())
-        .await
-        .unwrap();
+    let silent = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
     let (tcp, _) = listener.accept().await.unwrap();
     let start = tokio::time::Instant::now();
     let (_tell, mut heard) = mpsc::unbounded_channel();
-    assert_eq!(
-        to_client_info(tcp, 1, &ctx(), &mut heard).await.err(),
-        Some(Refused::NoHello)
-    );
+    assert_eq!(to_client_info(tcp, 1, &ctx(), &mut heard).await.err(), Some(Refused::NoHello));
     let waited = start.elapsed();
     assert!(
         waited >= Duration::from_secs(10) && waited < Duration::from_secs(11),
@@ -507,10 +461,7 @@ async fn hold_at_certificate_prompt(
     .unwrap();
     tcp.write_all(&request).await.unwrap();
     let mut framed = TokioFramed::new(tcp);
-    framed
-        .read_by_hint(&ironrdp_pdu::X224_HINT)
-        .await
-        .expect("the negotiation's answer");
+    framed.read_by_hint(&ironrdp_pdu::X224_HINT).await.expect("the negotiation's answer");
     let mut tcp = framed.into_inner_no_leftover();
     let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
@@ -535,11 +486,8 @@ async fn a_client_at_its_certificate_prompt_has_60_s_from_its_tls_hello() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (go, wait) = oneshot::channel();
     let (held, at) = oneshot::channel();
-    let client = tokio::spawn(hold_at_certificate_prompt(
-        listener.local_addr().unwrap(),
-        wait,
-        held,
-    ));
+    let client =
+        tokio::spawn(hold_at_certificate_prompt(listener.local_addr().unwrap(), wait, held));
     let (tcp, _) = listener.accept().await.unwrap();
     let accepted = Instant::now();
     let (ctx, (_tell, mut heard)) = (ctx(), mpsc::unbounded_channel());
@@ -571,10 +519,7 @@ async fn a_client_at_its_certificate_prompt_has_60_s_from_its_tls_hello() {
 async fn more_than_max_preauth_bytes_is_refused() {
     let mut exact = Limited::new(&[7u8; MAX_PREAUTH_BYTES][..]);
     let mut all = Vec::new();
-    exact
-        .read_to_end(&mut all)
-        .await
-        .expect("the limit itself is read");
+    exact.read_to_end(&mut all).await.expect("the limit itself is read");
     assert_eq!(all.len(), MAX_PREAUTH_BYTES);
 
     let over = vec![7u8; MAX_PREAUTH_BYTES + 1];
@@ -589,39 +534,26 @@ async fn more_than_max_preauth_bytes_is_refused() {
 async fn an_empty_password_is_refused_with_a_hint() {
     let refused = log_on("anna", "").await.unwrap_err();
     assert_eq!(refused, Refused::NoPassword);
-    assert!(
-        refused
-            .to_string()
-            .contains("save the user name and password in the client")
-    );
+    assert!(refused.to_string().contains("save the user name and password in the client"));
 }
 
 #[tokio::test]
 async fn an_oversized_user_name_is_refused() {
     let user = "a".repeat(MAX_USER + 1);
-    assert_eq!(
-        log_on(&user, "secret").await.unwrap_err(),
-        Refused::UserTooLong
-    );
+    assert_eq!(log_on(&user, "secret").await.unwrap_err(), Refused::UserTooLong);
 }
 
 #[tokio::test]
 async fn a_user_name_empty_without_its_domain_is_refused() {
     for user in ["@host", "DOM\\"] {
-        assert_eq!(
-            log_on(user, "secret").await.unwrap_err(),
-            Refused::NoUser,
-            "{user}"
-        );
+        assert_eq!(log_on(user, "secret").await.unwrap_err(), Refused::NoUser, "{user}");
     }
 }
 
 #[tokio::test]
 async fn a_client_offering_no_protocol_in_common_is_told_and_refused() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut client = TcpStream::connect(listener.local_addr().unwrap())
-        .await
-        .unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
     let request = ironrdp_core::encode_vec(&X224(ironrdp_pdu::nego::ConnectionRequest {
         nego_data: None,
         flags: ironrdp_pdu::nego::RequestFlags::empty(),
@@ -632,15 +564,12 @@ async fn a_client_offering_no_protocol_in_common_is_told_and_refused() {
     client.write_all(&request).await.unwrap();
     let (tcp, _) = listener.accept().await.unwrap();
     let (_tell, mut heard) = mpsc::unbounded_channel();
-    let refused = to_client_info(tcp, 1, &ctx(), &mut heard)
-        .await
-        .unwrap_err();
+    let refused = to_client_info(tcp, 1, &ctx(), &mut heard).await.unwrap_err();
     assert_eq!(refused, Refused::Negotiation(NLA_OR_RDP.into()));
     let mut answer = Vec::new();
     client.read_to_end(&mut answer).await.unwrap();
-    let answer = ironrdp_core::decode::<X224<ironrdp_pdu::nego::ConnectionConfirm>>(&answer)
-        .unwrap()
-        .0;
+    let answer =
+        ironrdp_core::decode::<X224<ironrdp_pdu::nego::ConnectionConfirm>>(&answer).unwrap().0;
     assert_eq!(
         answer,
         ironrdp_pdu::nego::ConnectionConfirm::Failure {
@@ -653,9 +582,7 @@ async fn a_client_offering_no_protocol_in_common_is_told_and_refused() {
 /// answer and leaves before its TLS ClientHello.
 async fn left_before_tls(ctx: Ctx, protocol: SecurityProtocol, cookie: Option<&str>) -> Refused {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut client = TcpStream::connect(listener.local_addr().unwrap())
-        .await
-        .unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
     let request = ironrdp_core::encode_vec(&X224(ironrdp_pdu::nego::ConnectionRequest {
         nego_data: cookie.map(|c| {
             ironrdp_pdu::nego::NegoRequestData::Cookie(ironrdp_pdu::nego::Cookie(c.into()))
@@ -712,10 +639,7 @@ async fn a_client_that_leaves_when_offered_tls_after_offering_nla_is_refused_as_
 #[test]
 fn an_ipv4_mapped_peer_reads_as_ipv4() {
     let peer = |s: &str| s.parse::<SocketAddr>().unwrap();
-    assert_eq!(
-        canonical(peer("[::ffff:192.0.2.7]:44296")),
-        peer("192.0.2.7:44296")
-    );
+    assert_eq!(canonical(peer("[::ffff:192.0.2.7]:44296")), peer("192.0.2.7:44296"));
     for kept in ["192.0.2.7:44296", "[2001:db8::7]:44296"] {
         assert_eq!(canonical(peer(kept)), peer(kept), "{kept} is kept");
     }
@@ -735,17 +659,12 @@ fn a_recording_over_12_kib_is_refused() {
         ]),
         Ok(())
     );
-    assert_eq!(
-        check_recording(&[pdu(MAX_RECORDING), pdu(1)]),
-        Err(Refused::TooLong)
-    );
+    assert_eq!(check_recording(&[pdu(MAX_RECORDING), pdu(1)]), Err(Refused::TooLong));
 }
 
 fn client_info_pdu(password: &str, cookie: Option<Vec<u8>>) -> Vec<u8> {
     let info = ClientInfoPdu {
-        security_header: BasicSecurityHeader {
-            flags: BasicSecurityHeaderFlags::INFO_PKT,
-        },
+        security_header: BasicSecurityHeader { flags: BasicSecurityHeaderFlags::INFO_PKT },
         client_info: ClientInfo {
             credentials: ironrdp_pdu::rdp::client_info::Credentials {
                 username: "anna".into(),
@@ -786,9 +705,7 @@ fn blank_password_keeps_every_other_field() {
     expected.client_info.credentials.password.clear();
     assert_eq!(after, expected, "the domain, flags and user survive");
     let request = |pdu: &[u8]| {
-        let r = ironrdp_core::decode::<X224<SendDataRequest<'_>>>(pdu)
-            .unwrap()
-            .0;
+        let r = ironrdp_core::decode::<X224<SendDataRequest<'_>>>(pdu).unwrap().0;
         (r.initiator_id, r.channel_id)
     };
     assert_eq!(request(&blanked), request(&pdu));
@@ -823,31 +740,19 @@ async fn the_key_log_keeps_only_the_two_traffic_secrets() {
     let client = tokio::spawn(async move {
         let tcp = TcpStream::connect(addr).await.unwrap();
         let name = ServerName::try_from("localhost").unwrap();
-        let mut tls = client_tls(Some(client_log))
-            .connect(name, tcp)
-            .await
-            .unwrap();
+        let mut tls = client_tls(Some(client_log)).connect(name, tcp).await.unwrap();
         tls.write_all(b"x").await.unwrap();
         tls
     });
     let (tcp, _) = listener.accept().await.unwrap();
     let key_log = Arc::new(ConnKeyLog::default());
-    let config = ctx
-        .identity
-        .server_config(false, true, Some(key_log.clone()));
-    let mut tls = TlsAcceptor::from(config)
-        .accept(Cork::new(tcp))
-        .await
-        .unwrap();
+    let config = ctx.identity.server_config(false, true, Some(key_log.clone()));
+    let mut tls = TlsAcceptor::from(config).accept(Cork::new(tcp)).await.unwrap();
     tls.read_exact(&mut [0u8; 1]).await.unwrap();
     let _client = client.await.unwrap();
 
     let seen = seen.0.lock().unwrap();
-    assert!(
-        seen.len() > 2,
-        "the client logs more labels: {:?}",
-        seen.keys()
-    );
+    assert!(seen.len() > 2, "the client logs more labels: {:?}", seen.keys());
     assert_eq!(key_log.client_secret().as_deref(), seen.get(CLIENT_TRAFFIC));
     assert_eq!(key_log.server_secret().as_deref(), seen.get(SERVER_TRAFFIC));
     assert!(key_log.client_secret().is_some() && key_log.server_secret().is_some());
@@ -1009,10 +914,7 @@ async fn spnego<S>(
 where
     S: AsyncRead + AsyncWrite + Send + Sync + Unpin,
 {
-    let identity = AuthIdentity {
-        username,
-        password: password.to_owned().into(),
-    };
+    let identity = AuthIdentity { username, password: password.to_owned().into() };
     let mut client = CredSspClient::new(
         public_key,
         identity.into(),
@@ -1054,10 +956,7 @@ where
             .map_err(|e| custom_err!("read", e))?;
         let result = EarlyUserAuthResult::from_buffer(&pdu[..]).unwrap();
         if matches!(result, EarlyUserAuthResult::AccessDenied) {
-            return Err(ConnectorError::new(
-                "CredSSP",
-                ConnectorErrorKind::AccessDenied,
-            ));
+            return Err(ConnectorError::new("CredSSP", ConnectorErrorKind::AccessDenied));
         }
     }
     Ok(())
@@ -1088,10 +987,7 @@ where
         .unwrap()
         .credentials_handle;
     let mut input = vec![SecurityBuffer::new(Vec::new(), BufferType::Token)];
-    let mut out = TsRequest {
-        version: 4,
-        ..TsRequest::default()
-    };
+    let mut out = TsRequest { version: 4, ..TsRequest::default() };
     loop {
         let mut output = vec![SecurityBuffer::new(Vec::new(), BufferType::Token)];
         let target = format!("TERMSRV/{HOST}");
@@ -1198,10 +1094,7 @@ where
         ..TsRequest::default()
     };
     let challenge = ts_request(framed, &negotiate).await?;
-    assert!(
-        challenge.nego_tokens.is_some(),
-        "the server sends its CHALLENGE"
-    );
+    assert!(challenge.nego_tokens.is_some(), "the server sends its CHALLENGE");
     Ok(())
 }
 
@@ -1209,12 +1102,9 @@ where
 fn seal(ntlm: &mut Ntlm, data: &[u8]) -> Vec<u8> {
     let mut token = [0u8; 1024];
     let mut data = data.to_vec();
-    let mut buffers = [
-        SecurityBufferRef::token_buf(&mut token),
-        SecurityBufferRef::data_buf(&mut data),
-    ];
-    ntlm.encrypt_message(EncryptionFlags::empty(), &mut buffers)
-        .unwrap();
+    let mut buffers =
+        [SecurityBufferRef::token_buf(&mut token), SecurityBufferRef::data_buf(&mut data)];
+    ntlm.encrypt_message(EncryptionFlags::empty(), &mut buffers).unwrap();
     let mut sealed = buffers[0].data().to_vec();
     sealed.extend_from_slice(buffers[1].data());
     sealed
@@ -1268,50 +1158,23 @@ async fn nla_client(
             let username = Username::new(user, domain).unwrap();
             let hybrid_ex = logon.protocol == SecurityProtocol::HYBRID_EX;
             let mode = CredSspMode::WithCredentials;
-            spnego(
-                &mut framed,
-                username,
-                logon.password,
-                public_key,
-                hybrid_ex,
-                mode,
-            )
-            .await?;
+            spnego(&mut framed, username, logon.password, public_key, hybrid_ex, mode).await?;
             connector.mark_credssp_as_done();
         }
         Credssp::NoPassword => {
             let username = Username::new(logon.user, None).unwrap();
             let hybrid_ex = logon.protocol == SecurityProtocol::HYBRID_EX;
             let mode = CredSspMode::CredentialLess;
-            spnego(
-                &mut framed,
-                username,
-                logon.password,
-                public_key,
-                hybrid_ex,
-                mode,
-            )
-            .await?;
+            spnego(&mut framed, username, logon.password, public_key, hybrid_ex, mode).await?;
             connector.mark_credssp_as_done();
         }
-        Credssp::Delegating {
-            ntlm: (ntlm_user, ntlm_password),
-            user,
-            password,
-        } => {
+        Credssp::Delegating { ntlm: (ntlm_user, ntlm_password), user, password } => {
             let delegated = AuthIdentity {
                 username: Username::new(user, None).unwrap(),
                 password: password.to_owned().into(),
             };
-            delegate_other(
-                &mut framed,
-                ntlm_user,
-                ntlm_password,
-                delegated,
-                &public_key,
-                None,
-            )
-            .await?;
+            delegate_other(&mut framed, ntlm_user, ntlm_password, delegated, &public_key, None)
+                .await?;
             connector.mark_credssp_as_done();
         }
         Credssp::Held { password, held } => {
@@ -1359,10 +1222,7 @@ async fn nla_log_on(
     ctx: &Ctx,
     logon: NlaLogon,
     heard: &mut UnboundedReceiver<FrontEvent>,
-) -> (
-    Result<Pending, Refused>,
-    tokio::task::JoinHandle<ConnectorResult<Infallible>>,
-) {
+) -> (Result<Pending, Refused>, tokio::task::JoinHandle<ConnectorResult<Infallible>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let client = tokio::spawn(nla_client(addr, logon, ctx.identity.public_key()));
@@ -1394,37 +1254,17 @@ async fn nla_with_the_remote_desktop_password_reaches_client_info_as_that_user()
     assert!(pending.nla);
     assert_eq!(pending.user, "anna");
     assert_eq!(pending.security, SecurityProtocol::HYBRID);
-    assert!(
-        pending.password.is_empty(),
-        "the password went to reprise-login"
-    );
+    assert!(pending.password.is_empty(), "the password went to reprise-login");
     match daemon.request().await {
-        FrontRequest::Authenticate {
-            conn: 7,
-            user,
-            secret,
-            ..
-        } => {
+        FrontRequest::Authenticate { conn: 7, user, secret, .. } => {
             assert_eq!(user, "anna");
-            assert_eq!(
-                secret,
-                Secret::Delegated(Zeroizing::new("anna-rd-pass".into()))
-            );
+            assert_eq!(secret, Secret::Delegated(Zeroizing::new("anna-rd-pass".into())));
         }
         other => panic!("an Authenticate for conn 7: {other:?}"),
     }
-    let markers: Vec<&Step> = (pending.steps.iter())
-        .filter(|s| !matches!(s, Step::Pdu { .. }))
-        .collect();
-    assert_eq!(
-        markers,
-        [
-            &Step::SecurityUpgradeDone,
-            &Step::CredsspDone {
-                user: "anna".into()
-            }
-        ]
-    );
+    let markers: Vec<&Step> =
+        (pending.steps.iter()).filter(|s| !matches!(s, Step::Pdu { .. })).collect();
+    assert_eq!(markers, [&Step::SecurityUpgradeDone, &Step::CredsspDone { user: "anna".into() }]);
     let Some(Step::Pdu { input, .. }) = pending.steps.last() else {
         panic!("the last step is a PDU: {:?}", pending.steps);
     };
@@ -1442,10 +1282,7 @@ async fn nla_with_a_wrong_password_never_reaches_the_daemon() {
     let daemon = Daemon::link(&ctx).await;
     let (_tell, mut heard) = mpsc::unbounded_channel();
     let (pending, client) = nla_log_on(&ctx, hybrid("anna", "wrong"), &mut heard).await;
-    assert!(
-        matches!(pending, Err(Refused::FailedProof(_))),
-        "CredSSP fails: {pending:?}"
-    );
+    assert!(matches!(pending, Err(Refused::FailedProof(_))), "CredSSP fails: {pending:?}");
     assert!(client.await.unwrap().is_err());
     assert_eq!(daemon.rest(ctx).await, [], "no Authenticate");
 }
@@ -1457,9 +1294,7 @@ async fn a_refused_nla_proof_names_its_cause() {
     let (_tell, mut heard) = mpsc::unbounded_channel();
     let (pending, client) = nla_log_on(&ctx, hybrid("anna", "wrong"), &mut heard).await;
     client.abort();
-    let why = pending
-        .expect_err("a wrong password is refused")
-        .to_string();
+    let why = pending.expect_err("a wrong password is refused").to_string();
     assert_eq!(
         why,
         "Network Level Authentication failed: [Credssp server error] custom error, \
@@ -1472,21 +1307,15 @@ async fn a_hybrid_ex_client_hears_access_denied_when_the_daemon_denies() {
     let ctx = ctx_with_anna();
     let mut daemon = Daemon::link(&ctx).await;
     let (tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        protocol: SecurityProtocol::HYBRID_EX,
-        ..hybrid("anna", "anna-rd-pass")
-    };
+    let logon =
+        NlaLogon { protocol: SecurityProtocol::HYBRID_EX, ..hybrid("anna", "anna-rd-pass") };
     let answer = async {
         let authenticate = daemon.request().await;
         assert!(
             matches!(authenticate, FrontRequest::Authenticate { conn: 7, .. }),
             "{authenticate:?}"
         );
-        tell.send(FrontEvent::Denied {
-            conn: 7,
-            backoff_s: 4,
-        })
-        .unwrap();
+        tell.send(FrontEvent::Denied { conn: 7, backoff_s: 4 }).unwrap();
     };
     let ((pending, client), ()) = tokio::join!(nla_log_on(&ctx, logon, &mut heard), answer);
     assert_eq!(pending.unwrap_err(), Refused::Denied { backoff_s: 4 });
@@ -1503,15 +1332,10 @@ async fn a_hybrid_ex_client_goes_on_once_the_daemon_verifies() {
     let ctx = ctx_with_anna();
     let mut daemon = Daemon::link(&ctx).await;
     let (tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        protocol: SecurityProtocol::HYBRID_EX,
-        ..hybrid("anna", "anna-rd-pass")
-    };
+    let logon =
+        NlaLogon { protocol: SecurityProtocol::HYBRID_EX, ..hybrid("anna", "anna-rd-pass") };
     let answer = async {
-        assert!(matches!(
-            daemon.request().await,
-            FrontRequest::Authenticate { conn: 7, .. }
-        ));
+        assert!(matches!(daemon.request().await, FrontRequest::Authenticate { conn: 7, .. }));
         tell.send(FrontEvent::Verified { conn: 7 }).unwrap();
     };
     let ((pending, client), ()) = tokio::join!(nla_log_on(&ctx, logon, &mut heard), answer);
@@ -1527,19 +1351,13 @@ async fn a_client_info_user_other_than_the_credssp_user_is_refused() {
     let mut daemon = Daemon::link(&ctx).await;
     let (_tell, mut heard) = mpsc::unbounded_channel();
     let logon = NlaLogon {
-        credssp: Credssp::Spnego {
-            user: "anna",
-            domain: None,
-        },
+        credssp: Credssp::Spnego { user: "anna", domain: None },
         ..hybrid("bob", "anna-rd-pass")
     };
     let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
     client.abort();
     assert_eq!(pending.unwrap_err(), Refused::UserChanged);
-    assert!(matches!(
-        daemon.request().await,
-        FrontRequest::Authenticate { conn: 7, .. }
-    ));
+    assert!(matches!(daemon.request().await, FrontRequest::Authenticate { conn: 7, .. }));
     assert_eq!(
         daemon.rest(ctx).await,
         [FrontRequest::Gone { conn: 7 }],
@@ -1549,10 +1367,9 @@ async fn a_client_info_user_other_than_the_credssp_user_is_refused() {
 
 fn ctx_with_anna_and_bert() -> Ctx {
     let ctx = ctx_with_anna();
-    ctx.nla_users.borrow_mut().push(NlaUser {
-        user: "bert".into(),
-        nt_hash: nt_hash("bert-rd-pass"),
-    });
+    ctx.nla_users
+        .borrow_mut()
+        .push(NlaUser { user: "bert".into(), nt_hash: nt_hash("bert-rd-pass") });
     ctx
 }
 
@@ -1594,10 +1411,7 @@ async fn a_client_authenticated_as_anna_that_delegates_bert_with_his_password_lo
     match daemon.request().await {
         FrontRequest::Authenticate { user, secret, .. } => {
             assert_eq!(user, "bert");
-            assert_eq!(
-                secret,
-                Secret::Delegated(Zeroizing::new("bert-rd-pass".into()))
-            );
+            assert_eq!(secret, Secret::Delegated(Zeroizing::new("bert-rd-pass".into())));
         }
         other => panic!("an Authenticate for bert: {other:?}"),
     }
@@ -1638,10 +1452,7 @@ async fn a_hand_built_client_that_delegates_its_own_credentials_logs_on() {
     let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
     client.abort();
     assert_eq!(pending.expect("the client logs on").user, "anna");
-    assert!(matches!(
-        daemon.request().await,
-        FrontRequest::Authenticate { conn: 7, .. }
-    ));
+    assert!(matches!(daemon.request().await, FrontRequest::Authenticate { conn: 7, .. }));
 }
 
 #[tokio::test]
@@ -1649,10 +1460,7 @@ async fn a_client_that_delegates_no_password_is_refused() {
     let ctx = ctx_with_anna();
     let daemon = Daemon::link(&ctx).await;
     let (_tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        credssp: Credssp::NoPassword,
-        ..hybrid("anna", "anna-rd-pass")
-    };
+    let logon = NlaLogon { credssp: Credssp::NoPassword, ..hybrid("anna", "anna-rd-pass") };
     let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
     client.abort();
     assert_eq!(
@@ -1704,11 +1512,7 @@ async fn spnego_clients_log_on_under_each_name_form_of_the_user() {
         client.abort();
         let pending = pending.unwrap_or_else(|e| panic!("{domain:?} {user}: {e}"));
         assert_eq!(pending.user, "anna", "{domain:?} {user}");
-        assert_eq!(
-            credssp_done(&pending.steps),
-            Some("anna"),
-            "{domain:?} {user}"
-        );
+        assert_eq!(credssp_done(&pending.steps), Some("anna"), "{domain:?} {user}");
     }
 }
 
@@ -1717,10 +1521,7 @@ async fn a_bare_ntlm_client_in_another_domain_is_recorded_as_the_account_alone()
     let ctx = ctx_with_anna();
     let _daemon = Daemon::link(&ctx).await;
     let (_tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        domain: Some("ELSEWHERE"),
-        ..hybrid("anna", "anna-rd-pass")
-    };
+    let logon = NlaLogon { domain: Some("ELSEWHERE"), ..hybrid("anna", "anna-rd-pass") };
     let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
     client.abort();
     let pending = pending.expect("bare NTLM logs on in any domain");
@@ -1740,27 +1541,18 @@ async fn a_spnego_client_with_another_domain_is_refused() {
     let daemon = Daemon::link(&ctx).await;
     let (_tell, mut heard) = mpsc::unbounded_channel();
     let logon = NlaLogon {
-        credssp: Credssp::Spnego {
-            user: "anna",
-            domain: Some("ELSEWHERE"),
-        },
+        credssp: Credssp::Spnego { user: "anna", domain: Some("ELSEWHERE") },
         ..hybrid("anna", "anna-rd-pass")
     };
     let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
     client.abort();
-    assert!(
-        matches!(pending, Err(Refused::FailedProof(_))),
-        "{pending:?}"
-    );
+    assert!(matches!(pending, Err(Refused::FailedProof(_))), "{pending:?}");
     assert_eq!(daemon.rest(ctx).await, []);
 }
 
 #[test]
 fn the_credssp_list_holds_each_user_under_four_names_with_its_nt_hash() {
-    let users = [NlaUser {
-        user: "anna".into(),
-        nt_hash: nt_hash("anna-rd-pass"),
-    }];
+    let users = [NlaUser { user: "anna".into(), nt_hash: nt_hash("anna-rd-pass") }];
     let list = credssp_users(&users, HOST);
     let names: Vec<String> = list.iter().map(|i| format!("{:?}", i.username)).collect();
     assert_eq!(list.len(), 4, "{names:?}");
@@ -1788,10 +1580,7 @@ async fn skip(by: Duration) {
 
 /// A wrong password, or a right one delegating another, from `from`.
 fn failing_logon(from: IpAddr, i: u32) -> NlaLogon {
-    let logon = NlaLogon {
-        from,
-        ..hybrid("anna", "wrong")
-    };
+    let logon = NlaLogon { from, ..hybrid("anna", "wrong") };
     match i % 2 {
         0 => logon,
         _ => NlaLogon {
@@ -1811,10 +1600,7 @@ async fn fail_logons(ctx: &Ctx, from: IpAddr, n: u32) {
         let (pending, client) = nla_log_on(ctx, failing_logon(from, i), &mut heard).await;
         client.abort();
         assert!(
-            matches!(
-                pending,
-                Err(Refused::FailedProof(_) | Refused::DelegationMismatch)
-            ),
+            matches!(pending, Err(Refused::FailedProof(_) | Refused::DelegationMismatch)),
             "{pending:?}"
         );
     }
@@ -1822,10 +1608,7 @@ async fn fail_logons(ctx: &Ctx, from: IpAddr, n: u32) {
 
 async fn right_logon(ctx: &Ctx, from: IpAddr) -> Result<Pending, Refused> {
     let (_tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        from,
-        ..hybrid("anna", "anna-rd-pass")
-    };
+    let logon = NlaLogon { from, ..hybrid("anna", "anna-rd-pass") };
     let (pending, client) = nla_log_on(ctx, logon, &mut heard).await;
     client.abort();
     pending
@@ -1847,9 +1630,7 @@ async fn failed_nla_logons_back_the_address_off_even_from_the_right_password() {
         matches!(refused, Some(Refused::Throttled(Refusal::BackedOff(_)))),
         "still refused halfway through the back-off: {refused:?}"
     );
-    right_logon(&ctx, Ipv4Addr::new(127, 0, 0, 2).into())
-        .await
-        .expect("another address logs on");
+    right_logon(&ctx, Ipv4Addr::new(127, 0, 0, 2).into()).await.expect("another address logs on");
     let requests = daemon.rest(ctx).await;
     assert_eq!(requests.len(), 1, "one Authenticate: {requests:?}");
 }
@@ -1862,14 +1643,9 @@ async fn failed_nla_logons_from_many_addresses_pause_every_nla_logon() {
         fail_logons(&ctx, Ipv4Addr::new(127, 0, 0, i as u8).into(), 1).await;
     }
     let fresh: IpAddr = Ipv4Addr::new(127, 0, 0, 200).into();
-    assert_eq!(
-        right_logon(&ctx, fresh).await.err(),
-        Some(Refused::Throttled(Refusal::Paused))
-    );
+    assert_eq!(right_logon(&ctx, fresh).await.err(), Some(Refused::Throttled(Refusal::Paused)));
     skip(PAUSE).await;
-    right_logon(&ctx, fresh)
-        .await
-        .expect("the pause ends after 10 minutes");
+    right_logon(&ctx, fresh).await.expect("the pause ends after 10 minutes");
 }
 
 #[tokio::test]
@@ -1882,13 +1658,9 @@ async fn the_right_nla_password_clears_the_address() {
         panic!("the right password is refused inside the back-off");
     };
     skip(left).await;
-    right_logon(&ctx, here)
-        .await
-        .expect("logs on once the back-off ends");
+    right_logon(&ctx, here).await.expect("logs on once the back-off ends");
     fail_logons(&ctx, here, FREE_FAILURES).await;
-    right_logon(&ctx, here)
-        .await
-        .expect("the free failures start again after a logon");
+    right_logon(&ctx, here).await.expect("the free failures start again after a logon");
 }
 
 #[tokio::test]
@@ -1899,18 +1671,14 @@ async fn clients_that_quit_before_the_ntlm_authenticate_count_no_failed_password
     let (_tell, mut heard) = mpsc::unbounded_channel();
     for i in 0..2 * (FREE_FAILURES + 1) {
         let logon = NlaLogon {
-            credssp: Credssp::Quits {
-                after_negotiate: i % 2 == 1,
-            },
+            credssp: Credssp::Quits { after_negotiate: i % 2 == 1 },
             ..hybrid("anna", "anna-rd-pass")
         };
         let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
         client.abort();
         assert!(matches!(pending, Err(Refused::Nla(_))), "{pending:?}");
     }
-    right_logon(&ctx, here)
-        .await
-        .expect("the address is not backed off");
+    right_logon(&ctx, here).await.expect("the address is not backed off");
 }
 
 #[tokio::test]
@@ -1937,10 +1705,7 @@ async fn clients_stalled_after_tls_past_the_deadline_count_no_failed_password() 
 #[test]
 fn an_ntlm_authenticate_header_split_across_reads_is_seen() {
     let mut tail = Vec::new();
-    assert!(!authenticate_in(
-        &mut tail,
-        b"0\x82NTLMSSP\0\x01\0\0\0..NTLMS"
-    ));
+    assert!(!authenticate_in(&mut tail, b"0\x82NTLMSSP\0\x01\0\0\0..NTLMS"));
     assert!(authenticate_in(&mut tail, b"SP\0\x03\0\0\0.."));
     assert!(!authenticate_in(&mut tail, b"NTLMSSP\0\x02\0\0\0"));
 }
@@ -1956,20 +1721,10 @@ fn held_logon(from: IpAddr, password: &'static str) -> ((NlaLogon, oneshot::Send
     let (at_challenge, reached) = oneshot::channel();
     let (go, wait) = oneshot::channel();
     let (done, front_done) = oneshot::channel();
-    let held = Held {
-        at_challenge,
-        go: wait,
-    };
-    let logon = NlaLogon {
-        from,
-        credssp: Credssp::Held { password, held },
-        ..hybrid("anna", password)
-    };
-    let hold = Hold {
-        at_challenge: reached,
-        go,
-        done: front_done,
-    };
+    let held = Held { at_challenge, go: wait };
+    let logon =
+        NlaLogon { from, credssp: Credssp::Held { password, held }, ..hybrid("anna", password) };
+    let hold = Hold { at_challenge: reached, go, done: front_done };
     ((logon, done), hold)
 }
 
@@ -2013,17 +1768,11 @@ async fn a_connection_held_at_challenge_while_its_address_backs_off_is_refused_a
         in_turn([first_hold, second_hold]),
     );
     assert!(matches!(first, Err(Refused::FailedProof(_))), "{first:?}");
-    assert!(
-        matches!(second, Err(Refused::Throttled(Refusal::BackedOff(_)))),
-        "{second:?}"
-    );
+    assert!(matches!(second, Err(Refused::Throttled(Refusal::BackedOff(_)))), "{second:?}");
     let Err(Refused::Throttled(Refusal::BackedOff(left))) = right_logon(&ctx, here).await else {
         panic!("the address backs off after its first held logon");
     };
-    assert!(
-        left <= Duration::from_secs(2),
-        "one failure past the free ones, not two: {left:?}"
-    );
+    assert!(left <= Duration::from_secs(2), "one failure past the free ones, not two: {left:?}");
 }
 
 #[tokio::test]
@@ -2045,11 +1794,7 @@ async fn connections_held_at_challenge_when_the_pause_starts_are_refused_at_thei
     assert!(matches!(last, Err(Refused::FailedProof(_))), "{last:?}");
     assert_eq!(right.err(), Some(Refused::Throttled(Refusal::Paused)));
     assert_eq!(wrong.err(), Some(Refused::Throttled(Refusal::Paused)));
-    assert_eq!(
-        daemon.rest(ctx).await,
-        [],
-        "the daemon hears no Authenticate"
-    );
+    assert_eq!(daemon.rest(ctx).await, [], "the daemon hears no Authenticate");
 }
 
 fn limits() -> Rc<RefCell<crate::limits::Limits>> {
@@ -2072,20 +1817,8 @@ async fn through_connection(
     let permit = (limits.borrow_mut().admit(peer.ip(), Instant::now()))
         .unwrap_or_else(|r| panic!("{peer} is admitted: {r}"));
     let (_tell, heard) = mpsc::unbounded_channel();
-    let arrival = crate::Arrival {
-        tcp,
-        peer,
-        conn: 1,
-        heard,
-        _permit: permit,
-    };
-    crate::connection(
-        arrival,
-        ctx.clone(),
-        crate::Conns::default(),
-        limits.clone(),
-    )
-    .await;
+    let arrival = crate::Arrival { tcp, peer, conn: 1, heard, _permit: permit };
+    crate::connection(arrival, ctx.clone(), crate::Conns::default(), limits.clone()).await;
     client.abort();
 }
 
@@ -2124,10 +1857,7 @@ async fn an_address_backing_off_from_nla_is_refused_before_tls_and_logs_on_over_
     assert!(left <= Duration::from_secs(2), "{left:?}");
     let mut answer = Vec::new();
     raw.read_to_end(&mut answer).await.unwrap();
-    assert!(
-        answer.is_empty(),
-        "refused before the negotiation's answer and TLS: {answer:?}"
-    );
+    assert!(answer.is_empty(), "refused before the negotiation's answer and TLS: {answer:?}");
     tokio::time::resume();
 
     let tls = tokio::spawn(client(addr, "anna".into(), "secret".into()));
@@ -2152,12 +1882,8 @@ async fn failed_nla_proofs_are_logged_in_full_and_other_nla_refusals_counted() {
     );
     let (_tell, mut heard) = mpsc::unbounded_channel();
     for i in 0..2 {
-        let (pending, client) = nla_log_on(
-            &ctx,
-            failing_logon(Ipv4Addr::LOCALHOST.into(), i),
-            &mut heard,
-        )
-        .await;
+        let (pending, client) =
+            nla_log_on(&ctx, failing_logon(Ipv4Addr::LOCALHOST.into(), i), &mut heard).await;
         client.abort();
         let refusal = pending.unwrap_err();
         assert!(
@@ -2166,9 +1892,7 @@ async fn failed_nla_proofs_are_logged_in_full_and_other_nla_refusals_counted() {
         );
     }
     let quits = NlaLogon {
-        credssp: Credssp::Quits {
-            after_negotiate: true,
-        },
+        credssp: Credssp::Quits { after_negotiate: true },
         ..hybrid("anna", "anna-rd-pass")
     };
     let (pending, client) = nla_log_on(&ctx, quits, &mut heard).await;
@@ -2184,17 +1908,11 @@ async fn failed_nla_proofs_are_logged_in_full_and_other_nla_refusals_counted() {
 async fn a_client_stalled_inside_its_ntlm_authenticate_is_a_failed_proof() {
     let ctx = ctx_with_anna();
     let (_tell, mut heard) = mpsc::unbounded_channel();
-    let logon = NlaLogon {
-        credssp: Credssp::StallsInProof,
-        ..hybrid("anna", "wrong")
-    };
+    let logon = NlaLogon { credssp: Credssp::StallsInProof, ..hybrid("anna", "wrong") };
     let (pending, client) = nla_log_on(&ctx, logon, &mut heard).await;
     tokio::time::resume();
     client.abort();
-    assert_eq!(
-        pending.err(),
-        Some(Refused::FailedProof(Box::new(Refused::Deadline)))
-    );
+    assert_eq!(pending.err(), Some(Refused::FailedProof(Box::new(Refused::Deadline))));
 }
 
 #[tokio::test]
@@ -2210,11 +1928,8 @@ async fn a_connection_logs_failed_and_stalled_nla_proofs_in_full_and_counts_the_
     let from = |i| IpAddr::from(Ipv4Addr::new(127, 0, 0, i));
     through_connection(&ctx, &limits, &listener, failing_logon(from(1), 0)).await;
     through_connection(&ctx, &limits, &listener, failing_logon(from(2), 1)).await;
-    let stalls = NlaLogon {
-        from: from(3),
-        credssp: Credssp::StallsInProof,
-        ..hybrid("anna", "wrong")
-    };
+    let stalls =
+        NlaLogon { from: from(3), credssp: Credssp::StallsInProof, ..hybrid("anna", "wrong") };
     through_connection(&ctx, &limits, &listener, stalls).await;
     tokio::time::resume();
     assert_eq!(
@@ -2224,18 +1939,10 @@ async fn a_connection_logs_failed_and_stalled_nla_proofs_in_full_and_counts_the_
     );
     let quits = NlaLogon {
         from: from(4),
-        credssp: Credssp::Quits {
-            after_negotiate: true,
-        },
+        credssp: Credssp::Quits { after_negotiate: true },
         ..hybrid("anna", "anna-rd-pass")
     };
-    assert!(crate::refused(
-        &ctx,
-        peer,
-        log::Level::Info,
-        Some("TLS"),
-        "TLS"
-    ));
+    assert!(crate::refused(&ctx, peer, log::Level::Info, Some("TLS"), "TLS"));
     through_connection(&ctx, &limits, &listener, quits).await;
     assert_eq!(
         ctx.refusals.borrow_mut().report().as_deref(),

@@ -33,14 +33,9 @@ impl Mods {
     }
 
     fn names(self) -> impl Iterator<Item = &'static str> {
-        [
-            (self.logo, "Super"),
-            (self.ctrl, "Ctrl"),
-            (self.alt, "Alt"),
-            (self.shift, "Shift"),
-        ]
-        .into_iter()
-        .filter_map(|(on, n)| on.then_some(n))
+        [(self.logo, "Super"), (self.ctrl, "Ctrl"), (self.alt, "Alt"), (self.shift, "Shift")]
+            .into_iter()
+            .filter_map(|(on, n)| on.then_some(n))
     }
 }
 
@@ -81,10 +76,7 @@ impl Modifier {
 }
 
 fn ignored(sym: u32) -> bool {
-    matches!(
-        sym,
-        0xffe5 | 0xffe6 | 0xffed | 0xffee | 0xff7f | 0xff14 | 0xfe03 | 0xfe11
-    )
+    matches!(sym, 0xffe5 | 0xffe6 | 0xffed | 0xffee | 0xff7f | 0xff14 | 0xfe03 | 0xfe11)
 }
 
 fn is_character(sym: u32) -> bool {
@@ -136,10 +128,7 @@ impl Chord {
                 _ => return None,
             }
         }
-        Some(Chord {
-            mods: m,
-            key: key.to_string(),
-        })
+        Some(Chord { mods: m, key: key.to_string() })
     }
 
     pub fn keys(&self) -> String {
@@ -202,11 +191,7 @@ pub struct HotKey {
 
 impl HotKey {
     pub fn new(value: Option<Chord>) -> HotKey {
-        HotKey {
-            value,
-            enabled: true,
-            ..HotKey::default()
-        }
+        HotKey { value, enabled: true, ..HotKey::default() }
     }
 
     pub fn from_keys(keys: &str) -> HotKey {
@@ -225,11 +210,8 @@ impl HotKey {
     }
 
     fn pending(&self) -> Option<Mods> {
-        (!self.down.is_empty() && !self.keyed).then(|| {
-            self.down
-                .iter()
-                .fold(Mods::default(), |m, (k, _)| m.union(k.mods()))
-        })
+        (!self.down.is_empty() && !self.keyed)
+            .then(|| self.down.iter().fold(Mods::default(), |m, (k, _)| m.union(k.mods())))
     }
 
     /// `name` is xkb's name for the lower-case keysym. `held` may miss Super, so the field also
@@ -239,11 +221,7 @@ impl HotKey {
             return Took::Pass;
         }
         if let Some((m, mname)) = Modifier::of(sym) {
-            return if down {
-                self.modifier_down(m, mname)
-            } else {
-                self.modifier_up(m)
-            };
+            return if down { self.modifier_down(m, mname) } else { self.modifier_up(m) };
         }
         if !down {
             return Took::Pass;
@@ -263,25 +241,15 @@ impl HotKey {
             }
             keysym::BACKSPACE | keysym::DELETE | keysym::KP_DELETE | 0x20 if !mods.any() => {
                 self.keyed = true;
-                return if self.value.take().is_some() {
-                    Took::Changed
-                } else {
-                    Took::Redraw
-                };
+                return if self.value.take().is_some() { Took::Changed } else { Took::Redraw };
             }
             _ => {}
         }
         self.keyed = true;
         self.refused = None;
         // Without a modifier but Shift a character key would bind a typed key, so it gets Super.
-        let mods = Mods {
-            logo: mods.logo || (only_shift && is_character(sym)),
-            ..mods
-        };
-        let chord = Chord {
-            mods,
-            key: name.to_string(),
-        };
+        let mods = Mods { logo: mods.logo || (only_shift && is_character(sym)), ..mods };
+        let chord = Chord { mods, key: name.to_string() };
         if self.value.as_ref() == Some(&chord) {
             return Took::Redraw;
         }
@@ -321,10 +289,7 @@ impl HotKey {
         } else {
             self.keyed = true;
             self.refused = None;
-            let chord = Chord {
-                mods,
-                key: trigger.name(),
-            };
+            let chord = Chord { mods, key: trigger.name() };
             if self.value.as_ref() == Some(&chord) {
                 return Took::Redraw;
             }
@@ -356,9 +321,7 @@ impl HotKey {
             self.keyed = true;
             let value = match self.down.split_last() {
                 Some((last, rest)) if !rest.is_empty() => Some(Chord {
-                    mods: rest
-                        .iter()
-                        .fold(Mods::default(), |a, (k, _)| a.union(k.mods())),
+                    mods: rest.iter().fold(Mods::default(), |a, (k, _)| a.union(k.mods())),
                     key: last.1.to_string(),
                 }),
                 _ => None,
@@ -425,16 +388,7 @@ pub fn draw(
         Some(cs) => Paint { cs, ..*p },
         None => *p,
     };
-    draw_edit_text(
-        c,
-        text,
-        &as_edit(hk, focused),
-        inner,
-        px,
-        &ep,
-        Caret::new(focused, caret),
-        0,
-    );
+    draw_edit_text(c, text, &as_edit(hk, focused), inner, px, &ep, Caret::new(focused, caret), 0);
 }
 
 #[expect(clippy::too_many_arguments)]
@@ -448,18 +402,7 @@ pub fn access(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    access_edit(
-        &as_edit(hk, focused),
-        0,
-        false,
-        field,
-        hk.enabled,
-        text,
-        px,
-        tree,
-        parent,
-        key,
-    )
+    access_edit(&as_edit(hk, focused), 0, false, field, hk.enabled, text, px, tree, parent, key)
 }
 
 #[cfg(test)]
@@ -472,12 +415,7 @@ mod tests {
     const CTRL_L: u32 = 0xffe3;
     const ALT_L: u32 = 0xffe9;
     const SHIFT_L: u32 = 0xffe1;
-    const NONE: Mods = Mods {
-        logo: false,
-        ctrl: false,
-        alt: false,
-        shift: false,
-    };
+    const NONE: Mods = Mods { logo: false, ctrl: false, alt: false, shift: false };
 
     fn press(hk: &mut HotKey, sym: u32, name: &str, held: Mods) -> Took {
         hk.key(sym, name, held, true)
@@ -494,10 +432,7 @@ mod tests {
         assert_eq!(c.shown(), "Super+Shift+B");
         assert!(c.same(&Chord::parse("Super+Shift+b").unwrap()));
         assert!(!c.same(&Chord::parse("Super+b").unwrap()));
-        assert_eq!(
-            Chord::parse("Mod4+Control+Left").unwrap().keys(),
-            "Super+Ctrl+Left"
-        );
+        assert_eq!(Chord::parse("Mod4+Control+Left").unwrap().keys(), "Super+Ctrl+Left");
         assert_eq!(Chord::parse("Print").unwrap().shown(), "Print");
         assert_eq!(Chord::parse("Super+Return").unwrap().shown(), "Super+Enter");
         assert_eq!(Chord::parse("Ctrl+equal").unwrap().shown(), "Ctrl+=");
@@ -512,10 +447,7 @@ mod tests {
         assert_eq!(hk.shown(true), "None");
         assert_eq!(press(&mut hk, SUPER_L, "Super_L", NONE), Took::Redraw);
         assert_eq!(hk.shown(true), "Super+");
-        let shift = Mods {
-            shift: true,
-            ..NONE
-        };
+        let shift = Mods { shift: true, ..NONE };
         press(&mut hk, SHIFT_L, "Shift_L", NONE);
         assert_eq!(hk.shown(true), "Super+Shift+");
         assert_eq!(hk.shown(false), "None", "unfocused, the value shows");
@@ -538,11 +470,7 @@ mod tests {
         assert_eq!(release(&mut hk, ALT_L), Took::Changed);
         assert_eq!(hk.keys(), "Shift+Alt_L");
         assert_eq!(release(&mut hk, SHIFT_L), Took::Redraw);
-        assert_eq!(
-            hk.keys(),
-            "Shift+Alt_L",
-            "the second release changes nothing"
-        );
+        assert_eq!(hk.keys(), "Shift+Alt_L", "the second release changes nothing");
         press(&mut hk, SHIFT_L, "Shift_L", NONE);
         press(&mut hk, 0xffe7, "Meta_L", NONE);
         release(&mut hk, SHIFT_L);
@@ -562,19 +490,13 @@ mod tests {
     #[test]
     fn clearing_keys_and_the_keys_the_dialog_keeps() {
         let mut hk = HotKey::from_keys("Super+t");
-        assert_eq!(
-            press(&mut hk, keysym::BACKSPACE, "BackSpace", NONE),
-            Took::Changed
-        );
+        assert_eq!(press(&mut hk, keysym::BACKSPACE, "BackSpace", NONE), Took::Changed);
         assert_eq!(hk.value, None);
         assert_eq!(press(&mut hk, keysym::DELETE, "Delete", NONE), Took::Redraw);
         hk.value = Chord::parse("Super+t");
         assert_eq!(press(&mut hk, 0x20, "space", NONE), Took::Changed);
         assert_eq!(hk.value, None);
-        let shift = Mods {
-            shift: true,
-            ..NONE
-        };
+        let shift = Mods { shift: true, ..NONE };
         for (sym, held) in [
             (keysym::TAB, NONE),
             (keysym::ISO_LEFT_TAB, shift),
@@ -601,10 +523,7 @@ mod tests {
         let mut hk = HotKey::new(None);
         press(&mut hk, 0x71, "q", NONE);
         assert_eq!(hk.keys(), "Super+q");
-        let shift = Mods {
-            shift: true,
-            ..NONE
-        };
+        let shift = Mods { shift: true, ..NONE };
         press(&mut hk, 0x21, "exclam", shift);
         assert_eq!(hk.keys(), "Super+Shift+exclam");
         press(&mut hk, 0xff61, "Print", NONE);
@@ -619,10 +538,7 @@ mod tests {
     fn tab_forgets_the_held_shift() {
         let mut hk = HotKey::from_keys("Super+t");
         press(&mut hk, SHIFT_L, "Shift_L", NONE);
-        let shift = Mods {
-            shift: true,
-            ..NONE
-        };
+        let shift = Mods { shift: true, ..NONE };
         assert_eq!(press(&mut hk, keysym::ISO_LEFT_TAB, "", shift), Took::Pass);
         assert_eq!(hk.shown(true), "Super+T");
         assert_eq!(release(&mut hk, SHIFT_L), Took::Pass);
@@ -633,47 +549,23 @@ mod tests {
     fn a_form_routes_keys_to_its_focused_field() {
         use crate::controls::form::{self, Control, Event, Form, Item};
         let mut f = Form::new(vec![
-            Item::new(
-                "keys",
-                Rect::new(0, 0, 100, 20),
-                Control::HotKey(HotKey::new(None)),
-            ),
+            Item::new("keys", Rect::new(0, 0, 100, 20), Control::HotKey(HotKey::new(None))),
             Item::button("ok", Rect::new(0, 30, 75, 23), "OK", true, true),
         ]);
         assert_eq!(f.focus(), Some(0));
-        assert_eq!(
-            f.hotkey_key(SUPER_L, "Super_L", NONE, true),
-            Some(Event::Redraw)
-        );
-        assert_eq!(
-            f.hotkey_key(0x74, "t", NONE, true),
-            Some(Event::Changed("keys"))
-        );
-        assert_eq!(
-            f.hotkey_key(keysym::TAB, "Tab", NONE, true),
-            Some(Event::Changed("keys"))
-        );
-        assert_eq!(
-            f.hotkey_key(SUPER_L, "Super_L", NONE, false),
-            Some(Event::Redraw)
-        );
+        assert_eq!(f.hotkey_key(SUPER_L, "Super_L", NONE, true), Some(Event::Redraw));
+        assert_eq!(f.hotkey_key(0x74, "t", NONE, true), Some(Event::Changed("keys")));
+        assert_eq!(f.hotkey_key(keysym::TAB, "Tab", NONE, true), Some(Event::Changed("keys")));
+        assert_eq!(f.hotkey_key(SUPER_L, "Super_L", NONE, false), Some(Event::Redraw));
         let keys = |f: &Form| match &f.item("keys").unwrap().control {
             Control::HotKey(h) => h.keys(),
             _ => unreachable!(),
         };
         assert_eq!(keys(&f), "Super+Tab");
-        assert_eq!(
-            f.hotkey_key(keysym::TAB, "Tab", NONE, true),
-            None,
-            "a bare Tab"
-        );
+        assert_eq!(f.hotkey_key(keysym::TAB, "Tab", NONE, true), None, "a bare Tab");
         assert_eq!(f.key(form::Key::Tab { back: false }), Event::Redraw);
         assert_eq!(f.focus(), Some(1));
-        assert_eq!(
-            f.hotkey_key(0x71, "q", NONE, true),
-            None,
-            "no field has the focus"
-        );
+        assert_eq!(f.hotkey_key(0x71, "q", NONE, true), None, "no field has the focus");
         f.set_focus(Some(0));
         f.hotkey_key(CTRL_L, "Control_L", NONE, true);
         f.set_focus(Some(1));
@@ -726,10 +618,7 @@ mod tests {
             Took::Pass,
             "a plain left click is a click"
         );
-        let shift = Mods {
-            shift: true,
-            ..NONE
-        };
+        let shift = Mods { shift: true, ..NONE };
         for b in [0x110, 0x111] {
             hk.refused = None;
             assert_eq!(hk.mouse(MouseInput::Press(b), shift), Took::Changed);
@@ -746,25 +635,15 @@ mod tests {
         let back = Chord::parse("Super+Back").unwrap();
         assert!(back.same(&Chord::parse("super+button8").unwrap()));
         assert!(!back.same(&Chord::parse("Super+Forward").unwrap()));
-        assert_eq!(
-            Chord::parse("Super+Ctrl+WheelUp").unwrap().shown(),
-            "Super+Ctrl+Wheel Up"
-        );
-        assert_eq!(
-            Chord::parse("Super+Button12").unwrap().shown(),
-            "Super+Button 12"
-        );
+        assert_eq!(Chord::parse("Super+Ctrl+WheelUp").unwrap().shown(), "Super+Ctrl+Wheel Up");
+        assert_eq!(Chord::parse("Super+Button12").unwrap().shown(), "Super+Button 12");
     }
 
     #[test]
     fn a_form_routes_mouse_input_to_its_focused_field() {
         use crate::controls::form::{Control, Event, Form, Item};
         let mut f = Form::new(vec![
-            Item::new(
-                "keys",
-                Rect::new(0, 0, 100, 20),
-                Control::HotKey(HotKey::new(None)),
-            ),
+            Item::new("keys", Rect::new(0, 0, 100, 20), Control::HotKey(HotKey::new(None))),
             Item::button("ok", Rect::new(0, 30, 75, 23), "OK", true, true),
         ]);
         let ctrl = Mods { ctrl: true, ..NONE };
@@ -812,31 +691,13 @@ mod tests {
         let paint = |hk: &HotKey, focused: bool, caret: bool| {
             let mut c = Canvas::new(150, 30);
             c.fill_rect(c.bounds(), cs.button_face);
-            draw(
-                &mut c,
-                &text,
-                &p,
-                hk,
-                layout(r),
-                focused,
-                caret,
-                Interaction::Idle,
-                11,
-            );
+            draw(&mut c, &text, &p, hk, layout(r), focused, caret, Interaction::Idle, 11);
             c
         };
         let c = paint(&hk, false, false);
         assert_eq!(c.get(4, 4), cs.button_shadow.argb(), "the outer top-left");
-        assert_eq!(
-            c.get(5, 5),
-            cs.button_dk_shadow.argb(),
-            "the inner top-left"
-        );
-        assert_eq!(
-            c.get(143, 23),
-            cs.button_hilight.argb(),
-            "the outer bottom-right"
-        );
+        assert_eq!(c.get(5, 5), cs.button_dk_shadow.argb(), "the inner top-left");
+        assert_eq!(c.get(143, 23), cs.button_hilight.argb(), "the outer bottom-right");
         assert_eq!(c.get(7, 7), cs.window.argb(), "the well");
         let ink = |c: &Canvas| {
             (6..22)
@@ -856,11 +717,7 @@ mod tests {
             .flat_map(|y| (0..150).map(move |x| (x, y)))
             .filter(|&(x, y)| shown.get(x, y) != hidden.get(x, y))
             .collect();
-        assert_eq!(
-            diff,
-            (7..20).map(|y| (caret_x, y)).collect::<Vec<_>>(),
-            "the caret column"
-        );
+        assert_eq!(diff, (7..20).map(|y| (caret_x, y)).collect::<Vec<_>>(), "the caret column");
         assert_eq!(shown.get(caret_x, 8), cs.button_text.argb());
         assert!(ink(&hidden).into_iter().max().unwrap() < caret_x);
 

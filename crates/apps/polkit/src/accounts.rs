@@ -24,21 +24,13 @@ const EXPIRE_ACTION: &str = "org.reprise.accounts.expire";
 /// The most characters of a full name and of a home the box shows.
 const NAME_MAX: usize = 60;
 const HOME_MAX: usize = 100;
-const ACTIONS: [&str; 6] = [
-    HAND_OVER_ACTION,
-    LOG_ON_ACTION,
-    ADD_ACTION,
-    GIVE_ACTION,
-    SWITCH_ACTION,
-    EXPIRE_ACTION,
-];
+const ACTIONS: [&str; 6] =
+    [HAND_OVER_ACTION, LOG_ON_ACTION, ADD_ACTION, GIVE_ACTION, SWITCH_ACTION, EXPIRE_ACTION];
 
 /// Replaces polkit's `message`, whose command line the caller wrote, for an `action_id` in
 /// [`ACTIONS`]; None for any other. `caller` is the pid polkitd names.
 pub fn message(action_id: &str, message: &str, caller: Option<u32>) -> Option<String> {
-    message_in(Path::new("/proc"), action_id, message, caller, &|login| {
-        named(login).text
-    })
+    message_in(Path::new("/proc"), action_id, message, caller, &|login| named(login).text)
 }
 
 /// May ask a server.
@@ -57,9 +49,7 @@ fn message_in(
     if !ACTIONS.contains(&action_id) {
         return None;
     }
-    let task = caller
-        .and_then(|pid| root_cmdline(proc, pid))
-        .and_then(|cmdline| parse(&cmdline));
+    let task = caller.and_then(|pid| root_cmdline(proc, pid)).and_then(|cmdline| parse(&cmdline));
     Some(match (action_id, task) {
         (LOG_ON_ACTION, Some(Task::RemoteLogOn(LogOn { login, on }))) => {
             let on = if on { "yes" } else { "no" };
@@ -79,13 +69,7 @@ fn message_in(
         (
             GIVE_ACTION,
             Some(Task::Give(Give {
-                order:
-                    Order {
-                        uid,
-                        home: Some(home),
-                        login: Some(login),
-                        ..
-                    },
+                order: Order { uid, home: Some(home), login: Some(login), .. },
                 to,
             })),
         ) => crate::tr!(
@@ -95,31 +79,14 @@ fn message_in(
             home = printable(&home.to_string_lossy(), HOME_MAX),
             to = named(&to)
         ),
-        (
-            HAND_OVER_ACTION,
-            Some(Task::HandOver(Order {
-                uid,
-                login: Some(login),
-                ..
-            })),
-        ) => crate::tr!("polkit-hand-over", account = login, uid = uid),
-        (
-            ADD_ACTION,
-            Some(Task::Add(Add {
-                login,
-                admin,
-                full_name,
-                ..
-            })),
-        ) => crate::tr!(
+        (HAND_OVER_ACTION, Some(Task::HandOver(Order { uid, login: Some(login), .. }))) => {
+            crate::tr!("polkit-hand-over", account = login, uid = uid)
+        }
+        (ADD_ACTION, Some(Task::Add(Add { login, admin, full_name, .. }))) => crate::tr!(
             "polkit-add",
             account = login,
             kind = if admin { "admin" } else { "standard" },
-            named = if full_name.trim().is_empty() {
-                "no"
-            } else {
-                "yes"
-            },
+            named = if full_name.trim().is_empty() { "no" } else { "yes" },
             name = printable(full_name.trim(), NAME_MAX)
         ),
         _ => printable(message, MESSAGE_MAX),
@@ -168,10 +135,7 @@ mod tests {
     #[test]
     fn the_box_names_the_account_and_whether_it_is_let_in() {
         let ask = |on| shown_for(LOG_ON_ACTION, &[PATH, "--remote-log-on", "mia", on], 0);
-        assert_eq!(
-            ask("on"),
-            "Let Mia Long (mia) log on to this computer from another one?"
-        );
+        assert_eq!(ask("on"), "Let Mia Long (mia) log on to this computer from another one?");
         assert_eq!(
             ask("off"),
             "Stop letting Mia Long (mia) log on to this computer from another one?"
@@ -202,15 +166,7 @@ mod tests {
 
     #[test]
     fn the_box_names_the_deleted_account_its_home_and_who_gets_the_files() {
-        let line = [
-            PATH,
-            "--give-files",
-            "1001",
-            "1001",
-            "/home/sam",
-            "sam",
-            "mia",
-        ];
+        let line = [PATH, "--give-files", "1001", "1001", "/home/sam", "sam", "mia"];
         assert_eq!(
             shown_for(GIVE_ACTION, &line, 0),
             "Give the files the deleted account sam (user ID 1001) left in /home/sam to Mia Long \
@@ -232,10 +188,7 @@ mod tests {
     fn the_box_names_the_account_that_is_made_its_kind_and_its_owner() {
         let ask =
             |kind, name| shown_for(ADD_ACTION, &[PATH, "--add", "mia", kind, "keep", name], 0);
-        assert_eq!(
-            ask("standard", "Mia Long"),
-            "Add the Standard user account mia for Mia Long?"
-        );
+        assert_eq!(ask("standard", "Mia Long"), "Add the Standard user account mia for Mia Long?");
         assert_eq!(ask("admin", ""), "Add the Administrator account mia?");
         assert_eq!(ask("admin", "Mia\nLong"), "Polkit's?own.");
         let long = ask("admin", &"M".repeat(200));

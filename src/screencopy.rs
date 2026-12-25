@@ -86,10 +86,7 @@ pub struct FrameInfo {
 
 pub enum FrameState {
     Failed,
-    Pending {
-        info: FrameInfo,
-        copied: Arc<AtomicBool>,
-    },
+    Pending { info: FrameInfo, copied: Arc<AtomicBool> },
 }
 
 impl<D> Dispatch2<ZwlrScreencopyManagerV1, D> for ManagerData
@@ -174,11 +171,7 @@ where
             shm_stride(buffer_size) as u32,
         );
         if frame.version() >= 3 {
-            frame.linux_dmabuf(
-                Fourcc::Xrgb8888 as u32,
-                buffer_size.w as u32,
-                buffer_size.h as u32,
-            );
+            frame.linux_dmabuf(Fourcc::Xrgb8888 as u32, buffer_size.w as u32, buffer_size.h as u32);
             frame.buffer_done();
         }
     }
@@ -244,10 +237,7 @@ where
         {
             ScreencopyBuffer::Shm(wl_buffer.clone())
         } else {
-            frame.post_error(
-                zwlr_screencopy_frame_v1::Error::InvalidBuffer,
-                "invalid buffer",
-            );
+            frame.post_error(zwlr_screencopy_frame_v1::Error::InvalidBuffer, "invalid buffer");
             return;
         };
         state.screencopy_frame(Screencopy {
@@ -301,8 +291,7 @@ impl Screencopy {
         }
         self.frame.flags(Flags::empty());
         let secs = time.as_secs();
-        self.frame
-            .ready((secs >> 32) as u32, secs as u32, time.subsec_nanos());
+        self.frame.ready((secs >> 32) as u32, secs as u32, time.subsec_nanos());
         self.submitted = true;
     }
 

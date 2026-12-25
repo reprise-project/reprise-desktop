@@ -10,28 +10,16 @@ use reprisebus::airplane;
 fn the_sound_page_geometry() {
     let s = built();
     let p = Page::Sound;
-    assert_eq!(
-        rect(&s, p, "audio_devices_note"),
-        Rect::new(20, 44, 358, 26)
-    );
+    assert_eq!(rect(&s, p, "audio_devices_note"), Rect::new(20, 44, 358, 26));
     assert_eq!(rect(&s, p, AUDIO_DEVICES), Rect::new(20, 76, 110, 23));
     assert_eq!(rect(&s, p, "sound_theme_label"), Rect::new(GX, 135, 80, 13));
     assert_eq!(rect(&s, p, "sound_theme"), Rect::new(116, 131, 200, 21));
     assert_eq!(rect(&s, p, SOUND_THEME_NOTE), Rect::new(GX, 157, 334, 26));
-    assert_eq!(
-        rect(&s, p, "sound_events_label"),
-        Rect::new(GX, 187, 334, 13)
-    );
+    assert_eq!(rect(&s, p, "sound_events_label"), Rect::new(GX, 187, 334, 13));
     assert_eq!(rect(&s, p, SOUND_EVENT_LIST), Rect::new(GX, 203, 253, 72));
     assert_eq!(rect(&s, p, SOUND_PLAY), Rect::new(291, 203, 75, 23));
-    assert_eq!(
-        rect(&s, p, "sound_theme_group"),
-        Rect::new(20, 109, 358, 176)
-    );
-    assert_eq!(
-        rect(&s, p, "sound_events_group"),
-        Rect::new(20, 295, 358, 72)
-    );
+    assert_eq!(rect(&s, p, "sound_theme_group"), Rect::new(20, 109, 358, 176));
+    assert_eq!(rect(&s, p, "sound_events_group"), Rect::new(20, 295, 358, 72));
     assert_eq!(rect(&s, p, "bell"), Rect::new(GX, 317, 13, 13));
     assert_eq!(rect(&s, p, "sound_events"), Rect::new(GX, 341, 13, 13));
     assert_eq!(rect(&s, p, "volume_group"), Rect::new(20, 377, 358, 74));
@@ -91,23 +79,15 @@ fn a_sound_page_without_a_sound_theme_says_none_is_installed() {
         rect(&s, p, "sound_events_group").y - 26,
         "the empty note gives back both its rows"
     );
-    assert!(
-        installed < missing,
-        "the note's rows show while it is filled"
-    );
+    assert!(installed < missing, "the note's rows show while it is filled");
 }
 
 /// `service-login` and `dialog-warning` light Log on, Error box and Warning box.
 fn two_sound_theme(tag: &str) -> repriseaudio::sounds::EventSounds {
-    let root = std::env::temp_dir().join(format!(
-        "reprise-settings-event-sounds-{tag}-{}",
-        std::process::id()
-    ));
+    let root = std::env::temp_dir()
+        .join(format!("reprise-settings-event-sounds-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    for f in [
-        "deep/stereo/service-login.oga",
-        "deep/stereo/dialog-warning.oga",
-    ] {
+    for f in ["deep/stereo/service-login.oga", "deep/stereo/dialog-warning.oga"] {
         let path = root.join(f);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "").unwrap();
@@ -174,14 +154,9 @@ fn an_event_the_picked_theme_lacks_is_greyed() {
     let have = two_sound_theme("greyed");
     let mut page = sound(Area::MIN, &["deep".into()]);
     show_sound_events(&mut page, Some(&have));
-    let lit: Vec<usize> = (event_rows(&page).1.iter().enumerate())
-        .filter(|(_, g)| !**g)
-        .map(|(i, _)| i)
-        .collect();
-    assert_eq!(
-        lit,
-        [Event::Login, Event::Error, Event::Warning].map(|e| e as usize)
-    );
+    let lit: Vec<usize> =
+        (event_rows(&page).1.iter().enumerate()).filter(|(_, g)| !**g).map(|(i, _)| i).collect();
+    assert_eq!(lit, [Event::Login, Event::Error, Event::Warning].map(|e| e as usize));
     assert!(!play_lit(&page), "nothing selected");
     select_event(&mut page, Event::TrashEmpty);
     show_sound_events(&mut page, Some(&have));
@@ -247,10 +222,7 @@ fn sound_opens_sounds_and_audio_devices() {
         lines(&s, p, "audio_devices_note"),
         ["To pick speakers and microphones or set each program's volume, open Audio Devices."]
     );
-    assert_eq!(
-        program_for(AUDIO_DEVICES),
-        Some(("reprise-sound.desktop", &[][..]))
-    );
+    assert_eq!(program_for(AUDIO_DEVICES), Some(("reprise-sound.desktop", &[][..])));
     assert_eq!(
         program_for(RD_PASSWORD_ACCOUNTS),
         Some(("reprise-accounts.desktop", &["--remote-password"][..]))
@@ -261,20 +233,14 @@ fn sound_opens_sounds_and_audio_devices() {
 #[test]
 fn the_sound_header_is_the_note_and_its_button() {
     reprisekit::pins::fonts();
-    let wide = Area {
-        w: 700,
-        ..Area::MIN
-    };
+    let wide = Area { w: 700, ..Area::MIN };
     let page = |a: Area| sound(a, &sound_themes());
     let button = |a: Area| page(a).item(AUDIO_DEVICES).unwrap().rect;
     let header = |a: Area| Rect::new(X, 44, a.w, button(a).bottom() - 44);
     check_rows(
         "sound_header",
         &["smallest", "wide"],
-        &[
-            row_pins(&page(Area::MIN), header(Area::MIN)),
-            row_pins(&page(wide), header(wide)),
-        ],
+        &[row_pins(&page(Area::MIN), header(Area::MIN)), row_pins(&page(wide), header(wide))],
     );
 }
 
@@ -283,11 +249,7 @@ fn notifications_gather_on_their_own_page() {
     for id in [NOTIFICATION_SOUND, notifypage::PROGRAMS] {
         assert_moved(id, Page::Sound, Page::Notifications);
     }
-    assert_moved(
-        "glass_notification_style",
-        Page::Appearance,
-        Page::Notifications,
-    );
+    assert_moved("glass_notification_style", Page::Appearance, Page::Notifications);
     for i in ["classic", "glass"] {
         assert_eq!(
             keys_on(&under(i), Page::Notifications),
@@ -304,18 +266,10 @@ fn notifications_gather_on_their_own_page() {
     }
     assert_eq!(
         keys_on(&built(), Page::Sound),
-        [
-            "sounds.theme",
-            "sounds.bell",
-            "sounds.events",
-            "sounds.allow_boost"
-        ]
+        ["sounds.theme", "sounds.bell", "sounds.events", "sounds.allow_boost"]
     );
     for k in ["balloons", "do not disturb", "dnd", "quiet hours", "popups"] {
-        assert!(
-            Page::Notifications.keywords().contains(&k.to_string()),
-            "{k}"
-        );
+        assert!(Page::Notifications.keywords().contains(&k.to_string()), "{k}");
     }
     assert_eq!(Page::named("notifications"), Some(Page::Notifications));
 }
@@ -326,34 +280,16 @@ fn the_notifications_page_geometry() {
     let p = Page::Notifications;
     assert_eq!(rect(&s, p, "balloons_group"), Rect::new(20, 44, 358, 92));
     assert_eq!(rect(&s, p, NOTIFICATION_SOUND), Rect::new(GX, 66, 13, 13));
-    assert_eq!(
-        rect(&s, p, "glass_notification_style"),
-        Rect::new(GX + 88, 88, 120, 21)
-    );
-    assert_eq!(
-        rect(&s, p, notifypage::STYLE_NOTE),
-        Rect::new(GX, 114, 334, 13)
-    );
+    assert_eq!(rect(&s, p, "glass_notification_style"), Rect::new(GX + 88, 88, 120, 21));
+    assert_eq!(rect(&s, p, notifypage::STYLE_NOTE), Rect::new(GX, 114, 334, 13));
     assert_eq!(rect(&s, p, "dnd_group"), Rect::new(20, 146, 358, 116));
-    assert_eq!(
-        rect(&s, p, notifypage::AUTO_DND),
-        Rect::new(GX, 168, 13, 13)
-    );
+    assert_eq!(rect(&s, p, notifypage::AUTO_DND), Rect::new(GX, 168, 13, 13));
     assert_eq!(rect(&s, p, notifypage::QUIET), Rect::new(GX, 192, 13, 13));
     assert_eq!(rect(&s, p, "quiet_from").y, 212);
     assert_eq!(rect(&s, p, "notify_group"), Rect::new(20, 272, 358, 144));
-    assert_eq!(
-        rect(&s, p, notifypage::PROGRAMS),
-        Rect::new(GX, 292, 334, 89)
-    );
-    assert_eq!(
-        rect(&s, p, notifypage::BALLOONS),
-        Rect::new(GX, 389, 13, 13)
-    );
-    assert_eq!(
-        rect(&s, p, notifypage::SOUNDS),
-        Rect::new(GX + 140, 389, 13, 13)
-    );
+    assert_eq!(rect(&s, p, notifypage::PROGRAMS), Rect::new(GX, 292, 334, 89));
+    assert_eq!(rect(&s, p, notifypage::BALLOONS), Rect::new(GX, 389, 13, 13));
+    assert_eq!(rect(&s, p, notifypage::SOUNDS), Rect::new(GX + 140, 389, 13, 13));
     inside_page(&s, p);
 }
 
@@ -364,46 +300,23 @@ fn quiet_hours_tick_to_both_times_and_untick_to_none() {
     assert!(got.quiet_hours.is_empty() && got.auto_dnd);
     follow(&mut s, &got);
     for id in notifypage::QUIET_TIMES {
-        assert!(
-            !enabled_on(&s, Page::Notifications, id),
-            "{id} greyed while off"
-        );
+        assert!(!enabled_on(&s, Page::Notifications, id), "{id} greyed while off");
     }
-    tick(
-        &mut s,
-        &mut got,
-        Page::Notifications,
-        notifypage::QUIET,
-        true,
-    );
+    tick(&mut s, &mut got, Page::Notifications, notifypage::QUIET, true);
     assert_eq!(got.quiet_hours, ["22:00", "07:00"]);
     for id in notifypage::QUIET_TIMES {
         assert!(enabled_on(&s, Page::Notifications, id), "{id} lit while on");
     }
-    tick(
-        &mut s,
-        &mut got,
-        Page::Notifications,
-        notifypage::QUIET,
-        false,
-    );
+    tick(&mut s, &mut got, Page::Notifications, notifypage::QUIET, false);
     assert_eq!(got.quiet_hours, Vec::<String>::new());
-    tick(
-        &mut s,
-        &mut got,
-        Page::Notifications,
-        notifypage::AUTO_DND,
-        false,
-    );
+    tick(&mut s, &mut got, Page::Notifications, notifypage::AUTO_DND, false);
     assert!(!got.auto_dnd);
 }
 
 #[test]
 fn quiet_hours_show_the_file_and_a_time_change_writes_its_end() {
-    let mut got = Settings {
-        quiet_hours: vec!["23:15".into(), "06:30".into()],
-        ..Settings::default()
-    };
+    let mut got =
+        Settings { quiet_hours: vec!["23:15".into(), "06:30".into()], ..Settings::default() };
     let mut s = with(&got);
     let p = Page::Notifications;
     assert_eq!(s.pages[p.index()].checked(notifypage::QUIET), Some(true));
@@ -427,25 +340,15 @@ fn the_notification_style_greys_with_a_note_outside_glass() {
     );
     let glass = under("glass");
     assert!(enabled_on(&glass, p, "glass_notification_style"));
-    assert_eq!(
-        lines(&glass, p, notifypage::STYLE_NOTE),
-        [""],
-        "live, it says nothing"
-    );
+    assert_eq!(lines(&glass, p, notifypage::STYLE_NOTE), [""], "live, it says nothing");
 }
 
 #[test]
 fn the_program_switches_pin_their_pixels_in_every_look() {
-    let s = Settings {
-        notify_no_sounds: vec!["chat".into()],
-        ..Settings::default()
-    };
+    let s = Settings { notify_no_sounds: vec!["chat".into()], ..Settings::default() };
     let mut f = notifications(Area::MIN);
     let programs = notifypage::programs(
-        &[
-            ("mail".into(), "Mail".into()),
-            ("chat".into(), "Chat".into()),
-        ],
+        &[("mail".into(), "Mail".into()), ("chat".into(), "Chat".into())],
         &s,
         |_| None,
     );
@@ -459,11 +362,7 @@ fn the_program_switches_pin_their_pixels_in_every_look() {
     }
     notifypage::fill(&mut f, &programs, &s);
     let chat = row_pins(&f, row);
-    check_rows(
-        "notify_programs",
-        &["nothing picked", "Chat picked"],
-        &[none, chat],
-    );
+    check_rows("notify_programs", &["nothing picked", "Chat picked"], &[none, chat]);
 }
 
 /// Notifications play from the theme too, so it stays lit with the bell off.
@@ -480,10 +379,7 @@ fn the_bell_and_the_sound_theme_write_their_keys() {
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(themes, ["deep", "ocean"]);
 
-    let want = Settings {
-        sound_theme: "gone".into(),
-        ..Settings::default()
-    };
+    let want = Settings { sound_theme: "gone".into(), ..Settings::default() };
     let mut s = registry::sheet(
         &want,
         &registry::Sources {
@@ -501,10 +397,7 @@ fn the_bell_and_the_sound_theme_write_their_keys() {
     );
     let p = Page::Sound;
     let id = "sound_theme";
-    assert_eq!(
-        rows(&s, p, id),
-        (vec!["deep".into(), "ocean".into(), "gone".into()], 2)
-    );
+    assert_eq!(rows(&s, p, id), (vec!["deep".into(), "ocean".into(), "gone".into()], 2));
     assert_eq!(s.pages[p.index()].checked("bell"), Some(true));
     assert_eq!(s.pages[p.index()].checked("sound_events"), Some(true));
 
@@ -515,13 +408,7 @@ fn the_bell_and_the_sound_theme_write_their_keys() {
     assert!(!got.bell);
     tick(&mut s, &mut got, p, "sound_events", false);
     assert!(!got.sound_events);
-    tick(
-        &mut s,
-        &mut got,
-        Page::Notifications,
-        NOTIFICATION_SOUND,
-        false,
-    );
+    tick(&mut s, &mut got, Page::Notifications, NOTIFICATION_SOUND, false);
     assert!(!got.notification_sound);
     for id in ["sound_theme_label", id] {
         assert!(enabled_on(&s, p, id), "{id} stays lit");
@@ -607,10 +494,7 @@ fn advanced_groups_what_has_no_other_page() {
         }
     }
     assert_eq!(rect(&s, p, "storage_group"), Rect::new(20, 213, 358, 66));
-    assert_eq!(
-        rect(&s, p, "low_space_percent"),
-        Rect::new(150, 231, 50, 20)
-    );
+    assert_eq!(rect(&s, p, "low_space_percent"), Rect::new(150, 231, 50, 20));
     assert_eq!(rect(&s, p, "low_space_note").y, 255);
     assert_eq!(rect(&s, p, "thumbs_group"), Rect::new(20, 287, 358, 92));
     assert_eq!(rect(&s, p, THUMBS), Rect::new(GX, 309, 13, 13));
@@ -633,13 +517,7 @@ fn advanced_groups_what_has_no_other_page() {
 
 #[test]
 fn privacy_holds_app_permissions_history_and_the_sharing_border() {
-    for id in [
-        PRIVACY_LOCATION,
-        FORGET,
-        "recent_files",
-        "clipboard_history",
-        "capture_border",
-    ] {
+    for id in [PRIVACY_LOCATION, FORGET, "recent_files", "clipboard_history", "capture_border"] {
         assert_moved(id, Page::Advanced, Page::Privacy);
     }
     assert_eq!(
@@ -671,10 +549,7 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
     }
     let s = built();
     let p = Page::Privacy;
-    assert_eq!(
-        rect(&s, p, "permissions_group"),
-        Rect::new(20, 44, 358, 168)
-    );
+    assert_eq!(rect(&s, p, "permissions_group"), Rect::new(20, 44, 358, 168));
     assert_eq!(rect(&s, p, PRIVACY_LOCATION), Rect::new(GX, 66, 13, 13));
     assert_eq!(
         permissions(Area::MIN),
@@ -687,27 +562,15 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
         Rect::new(234, 179, 132, 23),
         "under the answers, flush with them"
     );
-    assert_eq!(
-        rect(&s, p, "clip_access_group"),
-        Rect::new(20, 222, 358, 100)
-    );
+    assert_eq!(rect(&s, p, "clip_access_group"), Rect::new(20, 222, 358, 100));
     assert_eq!(rect(&s, p, "clip_access_note"), Rect::new(GX, 244, 334, 26));
-    assert_eq!(
-        rect(&s, p, crate::clipaccess::LIST),
-        Rect::new(GX, 274, 334, 38)
-    );
+    assert_eq!(rect(&s, p, crate::clipaccess::LIST), Rect::new(GX, 274, 334, 38));
     assert_eq!(rect(&s, p, "history_group"), Rect::new(20, 332, 358, 88));
     assert_eq!(rect(&s, p, "clipboard_history"), Rect::new(GX, 376, 13, 13));
-    assert_eq!(
-        rect(&s, p, "clipboard_terminal_apps"),
-        Rect::new(GX + 180, 392, 154, 20)
-    );
+    assert_eq!(rect(&s, p, "clipboard_terminal_apps"), Rect::new(GX + 180, 392, 154, 20));
     assert_eq!(rect(&s, p, "sharing_group"), Rect::new(20, 430, 358, 48));
     assert_eq!(rect(&s, p, "capture_border"), Rect::new(GX, 452, 13, 13));
-    let tall = Area {
-        dh: 41,
-        ..Area::MIN
-    };
+    let tall = Area { dh: 41, ..Area::MIN };
     let clip = privacy(tall).item(crate::clipaccess::LIST).unwrap().rect;
     assert_eq!(
         (permissions(tall).height, clip.height),
@@ -719,10 +582,7 @@ fn privacy_holds_app_permissions_history_and_the_sharing_border() {
         179 + 20,
         "under the grown answers"
     );
-    assert_eq!(
-        privacy(tall).item("sharing_group").unwrap().rect.bottom(),
-        478 + 41
-    );
+    assert_eq!(privacy(tall).item("sharing_group").unwrap().rect.bottom(), 478 + 41);
     let cut = |foot: i32| {
         let a = Area { foot, ..Area::MIN };
         let end = privacy(a).item("sharing_group").unwrap().rect.bottom();
@@ -757,22 +617,13 @@ fn the_password_prompts_dialog_pins_its_pixels_in_every_look_at_both_scales() {
     assert_ne!(rows[0], rows[2], "the two lists draw apart");
     check_rows(
         "password_prompts_dialog",
-        &[
-            "default x1",
-            "default x2",
-            "own list picked x1",
-            "own list picked x2",
-        ],
+        &["default x1", "default x2", "own list picked x1", "own list picked x2"],
         &rows,
     );
 }
 
 fn thumbs_mb(s: &PropSheet) -> &UpDown {
-    match &s.pages[Page::Advanced.index()]
-        .item(THUMBS_MB)
-        .unwrap()
-        .control
-    {
+    match &s.pages[Page::Advanced.index()].item(THUMBS_MB).unwrap().control {
         Control::UpDown(u) => u,
         _ => panic!("{THUMBS_MB} is an up-down"),
     }
@@ -792,19 +643,14 @@ fn the_thumbnail_cache_row_reads_and_writes_its_keys() {
     for id in THUMBS_SIZE {
         assert!(enabled_on(&s, p, id), "{id} lit with the cache on");
     }
-    if let Some(Control::UpDown(u)) = s.pages[p.index()]
-        .item_mut(THUMBS_MB)
-        .map(|i| &mut i.control)
+    if let Some(Control::UpDown(u)) = s.pages[p.index()].item_mut(THUMBS_MB).map(|i| &mut i.control)
     {
         u.set(128);
     }
     read_one(&s, THUMBS_MB, &mut got);
     let text = "[thumbnail_cache]\nenabled = false\nmax_mb = 64\n";
     let out = crate::model::save(text, &got, &base).expect("parses");
-    assert_eq!(
-        out, "[thumbnail_cache]\nmax_mb = 128\n",
-        "on is the default, so its key goes"
-    );
+    assert_eq!(out, "[thumbnail_cache]\nmax_mb = 128\n", "on is the default, so its key goes");
     let back = crate::model::load(&out);
     assert_eq!((back.thumbnail_cache, back.thumbnail_max_mb), (true, 128));
 }
@@ -835,24 +681,15 @@ fn the_gpu_copy_check_greys_where_it_cannot_run_unless_ticked() {
     assert!(enabled(page, SHM_GPU_COPY));
     assert_eq!(why(page), "");
     for (blocker, text) in [
-        (
-            Blocker::NotIntel,
-            "Needs an Intel integrated graphics card.",
-        ),
+        (Blocker::NotIntel, "Needs an Intel integrated graphics card."),
         (Blocker::OldKernel, "Needs Linux 6.13 or later."),
-        (
-            Blocker::NoDevice,
-            "Needs read and write access to /dev/udmabuf.",
-        ),
+        (Blocker::NoDevice, "Needs read and write access to /dev/udmabuf."),
     ] {
         show_gpu_copy(page, false, Err(blocker));
         assert!(!enabled(page, SHM_GPU_COPY), "{blocker:?} greys it");
         assert_eq!(why(page), text);
         show_gpu_copy(page, true, Err(blocker));
-        assert!(
-            enabled(page, SHM_GPU_COPY),
-            "a ticked check stays clearable under {blocker:?}"
-        );
+        assert!(enabled(page, SHM_GPU_COPY), "a ticked check stays clearable under {blocker:?}");
         assert_eq!(why(page), text, "the reason shows while it is ticked too");
     }
 }
@@ -889,9 +726,8 @@ fn the_thumbnail_cache_size_keeps_to_the_range_the_cache_reads() {
     assert_eq!((u.min, u.max), (1, 4096));
     assert_eq!(u.value(), 4096, "shown clamped");
     assert_eq!(got.thumbnail_max_mb, 9000, "left in the file until touched");
-    if let Some(Control::UpDown(u)) = s.pages[Page::Advanced.index()]
-        .item_mut(THUMBS_MB)
-        .map(|i| &mut i.control)
+    if let Some(Control::UpDown(u)) =
+        s.pages[Page::Advanced.index()].item_mut(THUMBS_MB).map(|i| &mut i.control)
     {
         u.set(0);
     }
@@ -906,10 +742,7 @@ fn clear_greys_while_it_runs_then_says_what_went() {
     let mut s = built();
     let page = &mut s.pages[Page::Advanced.index()];
     let clear_lit = |page: &Form| {
-        matches!(
-            page.item(THUMBS_CLEAR).unwrap().control,
-            Control::Button { enabled: true, .. }
-        )
+        matches!(page.item(THUMBS_CLEAR).unwrap().control, Control::Button { enabled: true, .. })
     };
     let line = |page: &Form| match &page.item(THUMBS_CLEARED).unwrap().control {
         Control::Label { text, .. } => text.clone(),
@@ -936,24 +769,15 @@ fn clear_greys_while_it_runs_then_says_what_went() {
 #[test]
 fn the_clear_row_pixels() {
     reprisekit::pins::fonts();
-    let theme = Theme {
-        access_keys: true,
-        ..Theme::default()
-    };
+    let theme = Theme { access_keys: true, ..Theme::default() };
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
     let mut page = advanced(Area::MIN);
     let line = page.item(THUMBS_CLEARED).unwrap().rect;
-    let widest = Clearing::Done(Cleared {
-        files: 99_999,
-        bytes: 999 << 30,
-    });
+    let widest = Clearing::Done(Cleared { files: 99_999, bytes: 999 << 30 });
     for state in [widest, Clearing::Failed] {
         let line_text = cleared_text(state);
-        assert!(
-            text.measure(&line_text, false, px) <= line.width,
-            "{line_text}"
-        );
+        assert!(text.measure(&line_text, false, px) <= line.width, "{line_text}");
     }
     let clear = page.item(THUMBS_CLEAR).unwrap().rect;
     let row = Rect::new(line.x, line.y, line.width, clear.bottom() - line.y);
@@ -966,19 +790,9 @@ fn the_clear_row_pixels() {
     let idle = hash(&page);
     show_clearing(&mut page, Clearing::Running);
     let clearing = hash(&page);
-    show_clearing(
-        &mut page,
-        Clearing::Done(Cleared {
-            files: 214,
-            bytes: 1_384_448,
-        }),
-    );
+    show_clearing(&mut page, Clearing::Done(Cleared { files: 214, bytes: 1_384_448 }));
     let done = hash(&page);
-    let got = [
-        ("idle".into(), idle),
-        ("clearing".into(), clearing),
-        ("done".into(), done),
-    ];
+    let got = [("idle".into(), idle), ("clearing".into(), clearing), ("done".into(), done)];
     pin("thumbs_clear_row", &got);
 }
 
@@ -987,10 +801,7 @@ fn the_debug_overlay_checks() {
     let mut got = Settings::default();
     let mut s = with(&got);
     let p = Page::Advanced;
-    assert!(
-        !enabled_on(&s, p, DEBUG_IN_CAPTURES),
-        "greyed with the overlay off"
-    );
+    assert!(!enabled_on(&s, p, DEBUG_IN_CAPTURES), "greyed with the overlay off");
     tick(&mut s, &mut got, p, DEBUG_OVERLAY, true);
     assert!(got.debug_overlay);
     assert!(enabled_on(&s, p, DEBUG_IN_CAPTURES));
@@ -1017,11 +828,7 @@ fn the_location_check_and_the_permission_list() {
         &mut lv,
         &[
             ("Maps".into(), "Location".into(), true),
-            (
-                "org.example.Weather".into(),
-                "Run in background".into(),
-                false,
-            ),
+            ("org.example.Weather".into(), "Run in background".into(), false),
         ],
     );
     let cells: Vec<&[String]> = lv.rows.iter().map(|r| r.cells.as_slice()).collect();
@@ -1029,9 +836,7 @@ fn the_location_check_and_the_permission_list() {
         cells,
         [
             ["Maps", "Location", "Allowed"].map(String::from).as_slice(),
-            ["org.example.Weather", "Run in background", "Denied"]
-                .map(String::from)
-                .as_slice(),
+            ["org.example.Weather", "Run in background", "Denied"].map(String::from).as_slice(),
         ]
     );
 }
@@ -1047,9 +852,8 @@ fn every_permission_name_fits_its_column() {
         prompts: true,
         ids: Vec::new(),
     };
-    let names: Vec<String> = (Kind::ALL.iter().map(|k| k.label()))
-        .chain([prompts.label()])
-        .collect();
+    let names: Vec<String> =
+        (Kind::ALL.iter().map(|k| k.label())).chain([prompts.label()]).collect();
     for pct in [100, 200] {
         let t = Theme::default().with_form_text(pct);
         for name in &names {
@@ -1069,10 +873,7 @@ fn the_startup_page_geometry() {
     assert_eq!(rect(&s, p, "session_group"), Rect::new(20, 343, 358, 92));
     assert_eq!(rect(&s, p, "session_restore"), Rect::new(32, 365, 13, 13));
     assert_eq!(rect(&s, p, "session_exclude"), Rect::new(144, 385, 222, 20));
-    assert_eq!(
-        rect(&s, p, "session_end_processes"),
-        Rect::new(32, 413, 13, 13)
-    );
+    assert_eq!(rect(&s, p, "session_end_processes"), Rect::new(32, 413, 13, 13));
     inside_page(&s, p);
 
     assert_eq!(list(Area::MIN), Rect::new(20, 44, 358, 259));
@@ -1146,27 +947,12 @@ fn a_startup_list_that_scrolls_draws_only_the_vertical_bar() {
 fn the_saver_stands_beside_the_monitor_and_the_lock_group_under_them() {
     let s = built();
     let p = Page::ScreenSaverLock;
-    assert_eq!(
-        rect(&s, p, crate::saverpage::MONITOR),
-        Rect::new(20, 44, 191, 168)
-    );
+    assert_eq!(rect(&s, p, crate::saverpage::MONITOR), Rect::new(20, 44, 191, 168));
     assert_eq!(rect(&s, p, "saver_label"), Rect::new(219, 44, 159, 13));
-    assert_eq!(
-        rect(&s, p, crate::saverpage::SAVER),
-        Rect::new(219, 60, 159, 21)
-    );
-    assert_eq!(
-        rect(&s, p, crate::saverpage::SETTINGS),
-        Rect::new(219, 89, 75, 23)
-    );
-    assert_eq!(
-        rect(&s, p, crate::saverpage::PREVIEW),
-        Rect::new(303, 89, 75, 23)
-    );
-    assert_eq!(
-        rect(&s, p, crate::saverpage::WAIT),
-        Rect::new(263, 122, 50, 20)
-    );
+    assert_eq!(rect(&s, p, crate::saverpage::SAVER), Rect::new(219, 60, 159, 21));
+    assert_eq!(rect(&s, p, crate::saverpage::SETTINGS), Rect::new(219, 89, 75, 23));
+    assert_eq!(rect(&s, p, crate::saverpage::PREVIEW), Rect::new(303, 89, 75, 23));
+    assert_eq!(rect(&s, p, crate::saverpage::WAIT), Rect::new(263, 122, 50, 20));
     assert_eq!(rect(&s, p, "wait_units"), Rect::new(319, 126, 59, 13));
     assert_eq!(rect(&s, p, "lock_group"), Rect::new(20, 222, 358, 166));
     assert_eq!(rect(&s, p, "lock_after"), Rect::new(150, 240, 50, 20));
@@ -1191,10 +977,7 @@ fn the_backup_page_geometry() {
     assert_eq!(rect(&s, p, "backup_left_out"), Rect::new(20, 193, 358, 39));
     assert_eq!(rect(&s, p, BACKUP_EXPORT), Rect::new(20, 242, 75, 23));
     assert_eq!(rect(&s, p, BACKUP_IMPORT), Rect::new(101, 242, 75, 23));
-    assert_eq!(
-        rect(&s, p, BACKUP_FROM_DESKTOP),
-        Rect::new(228, 279, 150, 23)
-    );
+    assert_eq!(rect(&s, p, BACKUP_FROM_DESKTOP), Rect::new(228, 279, 150, 23));
     assert_eq!(rect(&s, p, BACKUP_STATUS), Rect::new(20, 319, 358, 26));
     inside_page(&s, p);
 }
@@ -1212,20 +995,13 @@ fn the_backup_page_lines_fit() {
             _ => continue,
         };
         for line in lines {
-            assert!(
-                text.measure(&line, false, px) <= it.rect.width,
-                "{}: {line}",
-                it.id
-            );
+            assert!(text.measure(&line, false, px) <= it.rect.width, "{}: {line}", it.id);
         }
     }
 }
 
 fn prints() -> crate::pages::Prints {
-    crate::pages::Prints {
-        fingerprint: "3F:9A:01".into(),
-        thumbprint: "3f9a01".into(),
-    }
+    crate::pages::Prints { fingerprint: "3F:9A:01".into(), thumbprint: "3f9a01".into() }
 }
 
 fn serving(clients: Vec<reprisebus::remote::Client>) -> reprisebus::remote::Status {
@@ -1284,11 +1060,7 @@ fn the_remote_desktop_pages_sign_in_note_names_the_last_refused_client_and_why()
     let when = reprisefs::listing::date_text(at as i64, reprisefs::locale::is_12h());
     let show_from = |s: &mut PropSheet, address: &str, why, on| {
         let status = reprisebus::remote::Status {
-            last_refused: Some(Refused {
-                address: address.into(),
-                at,
-                why,
-            }),
+            last_refused: Some(Refused { address: address.into(), at, why }),
             ..serving(Vec::new())
         };
         let page = &mut s.pages[p.index()];
@@ -1333,16 +1105,9 @@ fn the_remote_desktop_pages_sign_in_note_names_the_last_refused_client_and_why()
     said.sort();
     said.dedup();
     assert_eq!(said.len(), reasons.len(), "each reason worded: {said:?}");
-    assert!(
-        !said.contains(&unknown[0]),
-        "none falls to the unknown wording"
-    );
+    assert!(!said.contains(&unknown[0]), "none falls to the unknown wording");
     show(&mut s, Refusal::Nla, false);
-    assert_eq!(
-        lines(&s, p, "sign_in_note"),
-        note,
-        "how to sign in while off"
-    );
+    assert_eq!(lines(&s, p, "sign_in_note"), note, "how to sign in while off");
     assert_eq!(rect(&s, p, "sign_in_note"), Rect::new(20, 461, 358, 26));
 }
 
@@ -1372,18 +1137,9 @@ fn the_remote_desktop_page_geometry() {
     assert_eq!(rect(&s, p, "quality_sharp"), Rect::new(334, 174, 44, 13));
     assert_eq!(rect(&s, p, "quality_value"), Rect::new(298, 147, 80, 13));
     assert_eq!(rect(&s, p, "frame_rate_label"), Rect::new(20, 201, 160, 13));
-    assert_eq!(
-        rect(&s, p, "frame_rate"),
-        Rect::new(20, 217, 160, combo::COMBO_H)
-    );
-    assert_eq!(
-        rect(&s, p, "video_encoder_label"),
-        Rect::new(244, 201, 134, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "video_encoder"),
-        Rect::new(244, 217, 134, combo::COMBO_H)
-    );
+    assert_eq!(rect(&s, p, "frame_rate"), Rect::new(20, 217, 160, combo::COMBO_H));
+    assert_eq!(rect(&s, p, "video_encoder_label"), Rect::new(244, 201, 134, 13));
+    assert_eq!(rect(&s, p, "video_encoder"), Rect::new(244, 217, 134, combo::COMBO_H));
     assert_eq!(rect(&s, p, "remote_sound"), Rect::new(20, 244, 13, 13));
     assert_eq!(
         rect(&s, p, "encoder"),
@@ -1391,43 +1147,18 @@ fn the_remote_desktop_page_geometry() {
         "the encoder in use shows beside the Connected computers label"
     );
     assert_eq!(rect(&s, p, "clients_label"), Rect::new(20, 263, 200, 13));
-    assert_eq!(
-        rect(&s, p, "clients"),
-        Rect::new(20, 279, 277, 38),
-        "two rows"
-    );
+    assert_eq!(rect(&s, p, "clients"), Rect::new(20, 279, 277, 38), "two rows");
     assert_eq!(rect(&s, p, "disconnect"), Rect::new(303, 279, 75, 23));
     assert_eq!(rect(&s, p, "remote_lock"), Rect::new(20, 323, 13, 13));
     assert_eq!(rect(&s, p, "lock_grace_label"), Rect::new(38, 344, 238, 13));
-    assert_eq!(
-        rect(&s, p, "lock_grace"),
-        Rect::new(282, 340, 96, combo::COMBO_H)
-    );
+    assert_eq!(rect(&s, p, "lock_grace"), Rect::new(282, 340, 96, combo::COMBO_H));
     assert_eq!(rect(&s, p, "remote_border"), Rect::new(20, 366, 13, 13));
-    assert_eq!(
-        rect(&s, p, "remote_screen_label"),
-        Rect::new(20, 385, 358, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "remote_screen_show"),
-        Rect::new(20, 403, 12, 12)
-    );
-    assert_eq!(
-        rect(&s, p, "remote_screen_lock"),
-        Rect::new(100, 403, 12, 12)
-    );
-    assert_eq!(
-        rect(&s, p, "remote_screen_note"),
-        Rect::new(38, 421, 340, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "second_client_label"),
-        Rect::new(20, 439, 176, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "second_client_join"),
-        Rect::new(202, 439, 12, 12)
-    );
+    assert_eq!(rect(&s, p, "remote_screen_label"), Rect::new(20, 385, 358, 13));
+    assert_eq!(rect(&s, p, "remote_screen_show"), Rect::new(20, 403, 12, 12));
+    assert_eq!(rect(&s, p, "remote_screen_lock"), Rect::new(100, 403, 12, 12));
+    assert_eq!(rect(&s, p, "remote_screen_note"), Rect::new(38, 421, 340, 13));
+    assert_eq!(rect(&s, p, "second_client_label"), Rect::new(20, 439, 176, 13));
+    assert_eq!(rect(&s, p, "second_client_join"), Rect::new(202, 439, 12, 12));
     assert_eq!(
         rect(&s, p, "second_client_replace"),
         Rect::new(272, 439, 12, 12),
@@ -1467,12 +1198,7 @@ fn the_remote_desktop_page_geometry() {
     assert_eq!(
         rows(&s, p, "lock_grace"),
         (
-            vec![
-                "Don't wait".into(),
-                "5 seconds".into(),
-                "10 seconds".into(),
-                "30 seconds".into(),
-            ],
+            vec!["Don't wait".into(), "5 seconds".into(), "10 seconds".into(), "30 seconds".into(),],
             1
         ),
         "5 seconds unless set"
@@ -1483,19 +1209,14 @@ fn the_remote_desktop_page_geometry() {
 fn the_remote_switch_says_it_acts_at_once() {
     let s = built();
     let p = Page::RemoteDesktop;
-    assert_eq!(
-        lines(&s, p, "allow_note"),
-        ["Turning this on or off takes effect at once."]
-    );
+    assert_eq!(lines(&s, p, "allow_note"), ["Turning this on or off takes effect at once."]);
 }
 
 #[test]
 fn the_encoder_in_use_keeps_clear_of_the_sound_check_box() {
     use crate::pages::system::{ENCODER, REMOTE_SOUND};
-    let status = reprisebus::remote::Status {
-        encoder: "Software H.264".into(),
-        ..serving(Vec::new())
-    };
+    let status =
+        reprisebus::remote::Status { encoder: "Software H.264".into(), ..serving(Vec::new()) };
     let prints = Prints::default();
     let close = reprisekit::interfaces::overflows(|_, theme, text| {
         let px = theme.fonts.size_px;
@@ -1550,12 +1271,7 @@ fn unavailable_encoders_are_greyed() {
         "only Automatic while the server does not answer"
     );
     assert_eq!(
-        encoders_lit(&remote_desktop(
-            Area::MIN,
-            Some(&software_only),
-            false,
-            None
-        )),
+        encoders_lit(&remote_desktop(Area::MIN, Some(&software_only), false, None)),
         [true, false, false, false, false, false],
         "only Automatic while it is off"
     );
@@ -1608,15 +1324,9 @@ fn allow_reflects_the_unit() {
     let off = remote_desktop(Area::MIN, None, false, None);
     assert_eq!(off.checked("allow"), Some(false));
     assert!(enabled(&off, "allow"), "the check box itself stays lit");
-    assert!(
-        enabled(&off, "allow_note"),
-        "the note under the check box stays lit"
-    );
+    assert!(enabled(&off, "allow_note"), "the note under the check box stays lit");
     for id in REMOTE_GREYED {
-        assert!(
-            !enabled(&off, id),
-            "{id} greys while remote connections are off"
-        );
+        assert!(!enabled(&off, id), "{id} greys while remote connections are off");
     }
     let Control::Label { text, .. } = &off.item("status").unwrap().control else {
         panic!("the status is a label");
@@ -1649,23 +1359,13 @@ fn the_print_block_shows_the_thumbprint_once_sha1_is_picked() {
     page.set_combo("print", 1);
     show_remote(&mut page, Some(&s), true, None, None, None);
     assert_eq!(shown_print(&page), s.thumbprint);
-    assert_eq!(
-        page.item("fingerprint").unwrap().name.as_deref(),
-        Some("SHA-1 thumbprint")
-    );
+    assert_eq!(page.item("fingerprint").unwrap().name.as_deref(), Some("SHA-1 thumbprint"));
     let machine = prints();
     show_remote(&mut page, Some(&s), true, None, None, Some(&machine));
-    assert_eq!(
-        shown_print(&page),
-        machine.thumbprint,
-        "the login manager's"
-    );
+    assert_eq!(shown_print(&page), machine.thumbprint, "the login manager's");
     show_remote(&mut page, None, false, None, None, None);
     assert_eq!(shown_print(&page), "");
-    assert_eq!(
-        page.item("fingerprint").unwrap().name.as_deref(),
-        Some("SHA-1 thumbprint")
-    );
+    assert_eq!(page.item("fingerprint").unwrap().name.as_deref(), Some("SHA-1 thumbprint"));
 }
 
 #[test]
@@ -1674,10 +1374,7 @@ fn copying_the_print_block_gives_the_print_on_one_line() {
     let mut page = remote_desktop(Area::MIN, Some(&s), true, None);
     page.focus_id("fingerprint");
     page.key(form::Key::Edit(reprisekit::textedit::EditKey::SelectAll));
-    assert_eq!(
-        page.focused_edit().and_then(|e| e.copy_text()),
-        Some(s.fingerprint.clone())
-    );
+    assert_eq!(page.focused_edit().and_then(|e| e.copy_text()), Some(s.fingerprint.clone()));
 }
 
 #[test]
@@ -1685,17 +1382,8 @@ fn the_print_block_shows_a_whole_sha256_print_without_scrollbars_at_every_text_s
     let page = remote_desktop(Area::MIN, Some(&serving(Vec::new())), true, None);
     shows_the_whole_print(page.item("fingerprint").unwrap());
     let mut page = login_manager(Area::MIN);
-    let prints = Prints {
-        fingerprint: serving(Vec::new()).fingerprint,
-        thumbprint: String::new(),
-    };
-    show_login(
-        &mut page,
-        &Default::default(),
-        &[],
-        Some(&prints),
-        Default::default(),
-    );
+    let prints = Prints { fingerprint: serving(Vec::new()).fingerprint, thumbprint: String::new() };
+    show_login(&mut page, &Default::default(), &[], Some(&prints), Default::default());
     shows_the_whole_print(page.item("login_fingerprint").unwrap());
 }
 
@@ -1724,27 +1412,18 @@ fn shows_the_whole_print(it: &Item) {
 #[test]
 fn the_status_line_says_where_the_server_listens() {
     let s = serving(Vec::new());
-    assert_eq!(
-        crate::pages::system::remote_status(None, false, None),
-        "Off"
-    );
+    assert_eq!(crate::pages::system::remote_status(None, false, None), "Off");
     assert_eq!(
         crate::pages::system::remote_status(Some(&s), false, None),
         "Off",
         "a disabled unit is off whatever still answers"
     );
-    assert_eq!(
-        crate::pages::system::remote_status(None, true, None),
-        "Not answering"
-    );
+    assert_eq!(crate::pages::system::remote_status(None, true, None), "Not answering");
     assert_eq!(
         crate::pages::system::remote_status(Some(&s), true, Some("192.168.1.20")),
         "Listening on port 3389 at 192.168.1.20"
     );
-    assert_eq!(
-        crate::pages::system::remote_status(Some(&s), true, None),
-        "Listening on port 3389"
-    );
+    assert_eq!(crate::pages::system::remote_status(Some(&s), true, None), "Listening on port 3389");
     let failed = reprisebus::remote::Status {
         listening: "error: Address already in use (os error 98)".into(),
         ..s
@@ -1766,26 +1445,16 @@ fn disconnect_greys_without_a_client() {
         panic!("the clients are a list box");
     };
     assert_eq!(list.items, ["192.168.1.30"], "the address without its port");
-    assert!(
-        list.detail[0].starts_with("user, since "),
-        "{:?}",
-        list.detail
-    );
+    assert!(list.detail[0].starts_with("user, since "), "{:?}", list.detail);
     let silent = remote_desktop(Area::MIN, None, true, None);
     for id in ["disconnect", "regenerate"] {
-        assert!(
-            !enabled(&silent, id),
-            "{id} greys while the server does not answer"
-        );
+        assert!(!enabled(&silent, id), "{id} greys while the server does not answer");
     }
     assert!(enabled(&silent, "port"), "the settings stay lit");
 }
 
 fn viewer(address: &str) -> reprisebus::remote::Client {
-    reprisebus::remote::Client {
-        address: address.into(),
-        ..client()
-    }
+    reprisebus::remote::Client { address: address.into(), ..client() }
 }
 
 #[test]
@@ -1803,10 +1472,7 @@ fn two_viewers_from_one_ip_are_listed_with_their_ports() {
     let Control::ListBox { list, .. } = &page.item("clients").unwrap().control else {
         panic!("the clients are a list box");
     };
-    assert_eq!(
-        list.items,
-        ["192.168.1.30:51234", "192.168.1.30:51240", "192.168.1.31"]
-    );
+    assert_eq!(list.items, ["192.168.1.30:51234", "192.168.1.30:51240", "192.168.1.31"]);
 }
 
 fn pick_client(page: &mut Form, row: usize) {
@@ -1832,43 +1498,23 @@ fn the_selection_follows_its_address_when_a_row_above_goes() {
         viewer("192.168.1.31:40100"),
     ]);
     let mut page = remote_desktop(Area::MIN, Some(&three), true, None);
-    assert_eq!(
-        client_row(&page),
-        Some(0),
-        "the first row unless one is picked"
-    );
+    assert_eq!(client_row(&page), Some(0), "the first row unless one is picked");
     pick_client(&mut page, 2);
     let keep = selected_client(&page, Some(&three)).map(str::to_owned);
     assert_eq!(keep.as_deref(), Some("192.168.1.31:40100"));
-    let left = serving(vec![
-        viewer("192.168.1.30:51240"),
-        viewer("192.168.1.31:40100"),
-    ]);
+    let left = serving(vec![viewer("192.168.1.30:51240"), viewer("192.168.1.31:40100")]);
     show_remote(&mut page, Some(&left), true, None, keep.as_deref(), None);
     assert_eq!(client_row(&page), Some(1), "the picked client is row 1");
-    assert_eq!(
-        selected_client(&page, Some(&left)),
-        Some("192.168.1.31:40100")
-    );
+    assert_eq!(selected_client(&page, Some(&left)), Some("192.168.1.31:40100"));
     assert!(enabled(&page, "disconnect"));
-    show_remote(
-        &mut page,
-        Some(&serving(Vec::new())),
-        true,
-        None,
-        keep.as_deref(),
-        None,
-    );
+    show_remote(&mut page, Some(&serving(Vec::new())), true, None, keep.as_deref(), None);
     assert_eq!(client_row(&page), None);
     assert!(!enabled(&page, "disconnect"));
 }
 
 #[test]
 fn the_selection_follows_its_address_when_a_row_comes_above() {
-    let two = serving(vec![
-        viewer("192.168.1.30:51240"),
-        viewer("192.168.1.31:40100"),
-    ]);
+    let two = serving(vec![viewer("192.168.1.30:51240"), viewer("192.168.1.31:40100")]);
     let mut page = remote_desktop(Area::MIN, Some(&two), true, None);
     pick_client(&mut page, 1);
     let keep = selected_client(&page, Some(&two)).map(str::to_owned);
@@ -1879,31 +1525,21 @@ fn the_selection_follows_its_address_when_a_row_comes_above() {
     ]);
     show_remote(&mut page, Some(&three), true, None, keep.as_deref(), None);
     assert_eq!(client_row(&page), Some(2), "the picked client is row 2");
-    assert_eq!(
-        selected_client(&page, Some(&three)),
-        Some("192.168.1.31:40100")
-    );
+    assert_eq!(selected_client(&page, Some(&three)), Some("192.168.1.31:40100"));
 }
 
 #[test]
 fn disconnect_names_the_selected_viewer() {
-    let two = serving(vec![
-        viewer("192.168.1.30:51234"),
-        viewer("192.168.1.31:40100"),
-    ]);
+    let two = serving(vec![viewer("192.168.1.30:51234"), viewer("192.168.1.31:40100")]);
     let mut page = remote_desktop(Area::MIN, Some(&two), true, None);
     assert_eq!(
         crate::remotehost::disconnect(&page, Some(&two)),
-        Some(crate::remotehost::Act::Disconnect(
-            "192.168.1.30:51234".into()
-        ))
+        Some(crate::remotehost::Act::Disconnect("192.168.1.30:51234".into()))
     );
     pick_client(&mut page, 1);
     assert_eq!(
         crate::remotehost::disconnect(&page, Some(&two)),
-        Some(crate::remotehost::Act::Disconnect(
-            "192.168.1.31:40100".into()
-        ))
+        Some(crate::remotehost::Act::Disconnect("192.168.1.31:40100".into()))
     );
 }
 
@@ -1932,10 +1568,7 @@ fn port_quality_frame_rate_and_encoder_round_trip_through_apply() {
     );
     let out = crate::model::save("", &got, &base).expect("parses");
     let doc: toml_edit::DocumentMut = out.parse().unwrap();
-    let table = doc["remote_desktop"]
-        .as_table()
-        .expect("the section")
-        .to_string();
+    let table = doc["remote_desktop"].as_table().expect("the section").to_string();
     let rd = repriseconf::remote::from_table(&table.parse().unwrap());
     assert_eq!(
         (rd.port, rd.quality, rd.frame_rate, rd.encoder),
@@ -2031,14 +1664,7 @@ fn the_wait_before_locking_greys_with_the_lock_check_box_off() {
     let p = Page::RemoteDesktop;
     let mut want = crate::model::load(show);
     let status = serving(Vec::new());
-    show_remote(
-        &mut s.pages[p.index()],
-        Some(&status),
-        true,
-        None,
-        None,
-        None,
-    );
+    show_remote(&mut s.pages[p.index()], Some(&status), true, None, None, None);
     for id in ["lock_grace_label", "lock_grace"] {
         assert!(enabled_on(&s, p, id), "{id} is lit with the lock on");
     }
@@ -2048,27 +1674,14 @@ fn the_wait_before_locking_greys_with_the_lock_check_box_off() {
     for id in ["lock_grace_label", "lock_grace"] {
         assert!(!enabled_on(&s, p, id), "{id} greys with the lock off");
     }
-    show_remote(
-        &mut s.pages[p.index()],
-        Some(&status),
-        true,
-        None,
-        None,
-        None,
-    );
+    show_remote(&mut s.pages[p.index()], Some(&status), true, None, None, None);
     for id in ["lock_grace_label", "lock_grace"] {
-        assert!(
-            !enabled_on(&s, p, id),
-            "{id} stays grey as the server's state is shown"
-        );
+        assert!(!enabled_on(&s, p, id), "{id} stays grey as the server's state is shown");
     }
     s.pages[p.index()].set_check("remote_lock", true);
     show_remote(&mut s.pages[p.index()], None, false, None, None, None);
     for id in ["lock_grace_label", "lock_grace"] {
-        assert!(
-            !enabled_on(&s, p, id),
-            "{id} greys with remote connections off"
-        );
+        assert!(!enabled_on(&s, p, id), "{id} greys with remote connections off");
     }
 }
 
@@ -2098,11 +1711,7 @@ fn the_laptop_screen_radios_round_trip_through_apply() {
     let mut s = with(&got);
     let p = Page::RemoteDesktop;
     let page = &mut s.pages[p.index()];
-    assert_eq!(
-        page.checked("remote_screen_lock"),
-        Some(true),
-        "lock unless set"
-    );
+    assert_eq!(page.checked("remote_screen_lock"), Some(true), "lock unless set");
     assert_eq!(page.checked("remote_screen_show"), Some(false));
     page.set_check("remote_screen_show", true);
     page.set_check("remote_screen_lock", false);
@@ -2118,14 +1727,8 @@ fn the_laptop_screen_radios_round_trip_through_apply() {
         "laptop_screen = \"show\" is written"
     );
     let back = with(&crate::model::load(&out));
-    assert_eq!(
-        back.pages[p.index()].checked("remote_screen_show"),
-        Some(true)
-    );
-    assert_eq!(
-        back.pages[p.index()].checked("remote_screen_lock"),
-        Some(false)
-    );
+    assert_eq!(back.pages[p.index()].checked("remote_screen_show"), Some(true));
+    assert_eq!(back.pages[p.index()].checked("remote_screen_lock"), Some(false));
 }
 
 #[test]
@@ -2135,40 +1738,17 @@ fn the_lock_radio_greys_with_a_note_while_a_locker_is_set() {
     let mut s = with(&locker);
     let p = Page::RemoteDesktop;
     let status = serving(Vec::new());
-    show_remote(
-        &mut s.pages[p.index()],
-        Some(&status),
-        true,
-        None,
-        None,
-        None,
-    );
+    show_remote(&mut s.pages[p.index()], Some(&status), true, None, None, None);
     assert!(enabled_on(&s, p, "remote_screen_show"), "Stays on is lit");
-    assert!(
-        !enabled_on(&s, p, "remote_screen_lock"),
-        "the Lock radio greys while a locker is set"
-    );
+    assert!(!enabled_on(&s, p, "remote_screen_lock"), "the Lock radio greys while a locker is set");
     assert_eq!(lines(&s, p, "remote_screen_note"), [note]);
-    assert!(
-        enabled_on(&s, p, "remote_screen_note"),
-        "its note says why, so it stays lit"
-    );
+    assert!(enabled_on(&s, p, "remote_screen_note"), "its note says why, so it stays lit");
     let none = crate::model::load("");
     crate::pages::follow(&mut s, &none);
-    assert!(
-        enabled_on(&s, p, "remote_screen_lock"),
-        "lit with no other locker"
-    );
+    assert!(enabled_on(&s, p, "remote_screen_lock"), "lit with no other locker");
     assert_eq!(lines(&s, p, "remote_screen_note"), [""], "no note then");
     crate::pages::follow(&mut s, &locker);
-    show_remote(
-        &mut s.pages[p.index()],
-        Some(&status),
-        true,
-        None,
-        None,
-        None,
-    );
+    show_remote(&mut s.pages[p.index()], Some(&status), true, None, None, None);
     assert!(
         !enabled_on(&s, p, "remote_screen_lock"),
         "it stays grey as the server's state is shown"
@@ -2181,14 +1761,7 @@ fn the_lock_on_leave_settings_grey_in_lock_mode() {
     let p = Page::RemoteDesktop;
     let status = serving(Vec::new());
     let shown = |s: &mut PropSheet| {
-        show_remote(
-            &mut s.pages[p.index()],
-            Some(&status),
-            true,
-            None,
-            None,
-            None,
-        )
+        show_remote(&mut s.pages[p.index()], Some(&status), true, None, None, None)
     };
     let lit = |s: &PropSheet| {
         ["remote_lock", "lock_grace_label", "lock_grace"].map(|id| enabled_on(s, p, id))
@@ -2204,20 +1777,12 @@ fn the_lock_on_leave_settings_grey_in_lock_mode() {
     crate::pages::follow(&mut s, &want);
     assert_eq!(lit(&s), [true; 3], "lit once Stays on is picked");
     shown(&mut s);
-    assert_eq!(
-        lit(&s),
-        [true; 3],
-        "still lit as the server's state is shown"
-    );
+    assert_eq!(lit(&s), [true; 3], "still lit as the server's state is shown");
 
     let locker = crate::model::load("[power]\nlocker = \"swaylock\"\n");
     let mut s = with(&locker);
     shown(&mut s);
-    assert_eq!(
-        lit(&s),
-        [true; 3],
-        "lit with Locks picked while a locker keeps lock mode off"
-    );
+    assert_eq!(lit(&s), [true; 3], "lit with Locks picked while a locker keeps lock mode off");
 }
 
 #[test]
@@ -2225,14 +1790,7 @@ fn a_blank_locker_leaves_the_lock_radio_lit() {
     let blank = crate::model::load("[power]\nlocker = \"  \"\n");
     let mut s = with(&blank);
     let p = Page::RemoteDesktop;
-    show_remote(
-        &mut s.pages[p.index()],
-        Some(&serving(Vec::new())),
-        true,
-        None,
-        None,
-        None,
-    );
+    show_remote(&mut s.pages[p.index()], Some(&serving(Vec::new())), true, None, None, None);
     assert!(
         enabled_on(&s, p, "remote_screen_lock"),
         "a whitespace-only locker leaves the Lock radio lit"
@@ -2243,23 +1801,13 @@ fn a_blank_locker_leaves_the_lock_radio_lit() {
 #[test]
 fn the_remote_desktop_page_pixels() {
     reprisekit::pins::fonts();
-    let theme = Theme {
-        access_keys: true,
-        ..Theme::default()
-    };
+    let theme = Theme { access_keys: true, ..Theme::default() };
     let text = TextRenderer::load(&FontConfig::default());
     let px = theme.fonts.size_px;
     let mut s = built();
     let (dx, dy) = s.page_offset();
     let page = &mut s.pages[Page::RemoteDesktop.index()];
-    show_remote(
-        page,
-        Some(&serving(vec![client()])),
-        true,
-        Some("192.168.1.20"),
-        None,
-        None,
-    );
+    show_remote(page, Some(&serving(vec![client()])), true, Some("192.168.1.20"), None, None);
     // The local time zone writes the time; the pins hold one.
     if let Some(Control::ListBox { list, .. }) = page.item_mut("clients").map(|i| &mut i.control) {
         list.detail = vec!["user, since 11/1/2026 12:26".into()];
@@ -2299,10 +1847,7 @@ fn the_variable_refresh_rate_row_pins_its_pixels_in_every_look_at_both_scales() 
     rows.extend(pins(&Display::with_heads(vec![none])));
     let x1: Vec<_> = rows.iter().step_by(2).collect();
     for (i, r) in x1.iter().enumerate() {
-        assert!(
-            !x1[..i].contains(r),
-            "state {i} draws apart from the ones before"
-        );
+        assert!(!x1[..i].contains(r), "state {i} draws apart from the ones before");
     }
     check_rows(
         "variable_refresh_rate_row",
@@ -2343,12 +1888,9 @@ fn the_login_screen_group_pins_its_pixels_in_every_look() {
     c.login.show_users = false;
     c.login.animation = false;
     c.login.autologin_user = Some("anna".into());
-    c.login.background = Some(repriselogin::machine::Background::Builtin(
-        "reprise:tarn/dusk".into(),
-    ));
-    c.outputs = ["DP-1", "eDP-1"]
-        .map(repriselogin::machine::LoginOutput::named)
-        .into();
+    c.login.background =
+        Some(repriselogin::machine::Background::Builtin("reprise:tarn/dusk".into()));
+    c.outputs = ["DP-1", "eDP-1"].map(repriselogin::machine::LoginOutput::named).into();
     let anna = AutoUser::new("anna".into(), "");
     show_login(&mut f, &c, &[anna], None, Default::default());
     let set = row_pins(&f, row);
@@ -2361,11 +1903,7 @@ fn the_screens_line_names_an_output_the_login_screen_runs_at_100_percent() {
     let screens_of = |outputs: &[(&str, u8)]| {
         let mut f = login_manager(Area::MIN);
         let output = |&(name, quarters): &(&str, u8)| LoginOutput {
-            mode: Some(LoginMode {
-                width: 1920,
-                height: 1080,
-                refresh_mhz: None,
-            }),
+            mode: Some(LoginMode { width: 1920, height: 1080, refresh_mhz: None }),
             quarters,
             ..LoginOutput::named(name)
         };
@@ -2398,18 +1936,10 @@ fn the_remote_desktop_page_under_the_login_manager_pins_its_pixels_in_every_look
     let machine = prints();
     let mut page = remote_desktop(Area::MIN, None, false, Some(&machine));
     show_remote(&mut page, None, false, None, None, Some(&machine));
-    let logins = crate::pages::Logins {
-        enabled: true,
-        port: 3389,
-        running: true,
-    };
+    let logins = crate::pages::Logins { enabled: true, port: 3389, running: true };
     crate::pages::show_logins(&mut page, Some(logins), Some("192.168.100.200"));
     let row = Rect::new(20, 44, 358, 441);
-    check_rows(
-        "remote_desktop_under_login_manager",
-        &["page"],
-        &[row_pins(&page, row)],
-    );
+    check_rows("remote_desktop_under_login_manager", &["page"], &[row_pins(&page, row)]);
 }
 
 #[test]
@@ -2438,16 +1968,10 @@ fn manual_proxy() -> reprisefs::proxy::Proxy {
     Proxy {
         mode: Mode::Manual,
         servers: [
-            Server {
-                host: "proxy.lan".into(),
-                port: "3128".into(),
-            },
+            Server { host: "proxy.lan".into(), port: "3128".into() },
             Server::default(),
             Server::default(),
-            Server {
-                host: "socks.lan".into(),
-                port: "1080".into(),
-            },
+            Server { host: "socks.lan".into(), port: "1080".into() },
         ],
         ..Proxy::default()
     }
@@ -2501,10 +2025,7 @@ fn status(page: &Form) -> &str {
 #[test]
 fn airplane_mode_greys_until_read_and_without_a_radio() {
     let mut page = network(Area::MIN);
-    assert!(
-        !enabled(&page, AIRPLANE),
-        "greyed until the radios are read"
-    );
+    assert!(!enabled(&page, AIRPLANE), "greyed until the radios are read");
     show_airplane(&mut page, Some(airplane::Mode::On), false);
     assert_eq!(page.checked(AIRPLANE), Some(true));
     assert!(enabled(&page, AIRPLANE));
@@ -2533,31 +2054,19 @@ fn the_airplane_mode_rows_pin_their_pixels_in_every_look() {
     let none = row_pins(&page, row);
     show_airplane(&mut page, Some(airplane::Mode::Killed), false);
     let killed = row_pins(&page, row);
-    check_rows(
-        "airplane_mode_rows",
-        &["on", "no radio", "hardware kill"],
-        &[on, none, killed],
-    );
+    check_rows("airplane_mode_rows", &["on", "no radio", "hardware kill"], &[on, none, killed]);
 }
 
 #[test]
 fn the_region_pages_system_group_pins_its_pixels_in_every_look() {
     use crate::regionpage::{System, page, show_system};
     let locales = vec![
-        (
-            "de_DE.UTF-8".to_string(),
-            "Deutsch (Deutschland)".to_string(),
-        ),
+        ("de_DE.UTF-8".to_string(), "Deutsch (Deutschland)".to_string()),
         ("en_US.UTF-8".into(), "English (United States)".into()),
     ];
-    let want = reprisefs::region::Choice {
-        language: "de_DE.UTF-8".into(),
-        formats: None,
-    };
-    let read = |may_set| System::Read {
-        locale: vec![("LANG".into(), "en_US.UTF-8".into())],
-        may_set,
-    };
+    let want = reprisefs::region::Choice { language: "de_DE.UTF-8".into(), formats: None };
+    let read =
+        |may_set| System::Read { locale: vec![("LANG".into(), "en_US.UTF-8".into())], may_set };
     let mut f = page(Area::MIN);
     let group = f.item("region_system_group").unwrap().rect;
     let mut pins = Vec::new();
@@ -2565,11 +2074,7 @@ fn the_region_pages_system_group_pins_its_pixels_in_every_look() {
         show_system(&mut f, &system, &locales, Some(&want), false);
         pins.push(row_pins(&f, group));
     }
-    check_rows(
-        "region_system_group",
-        &["lit", "ask an administrator", "no localed"],
-        &pins,
-    );
+    check_rows("region_system_group", &["lit", "ask an administrator", "no localed"], &pins);
 }
 
 #[test]
@@ -2591,10 +2096,7 @@ fn the_region_page_names_how_to_add_a_locale_above_the_system_group() {
         "the note is built as tall as the {rows} rows it wraps to"
     );
     let group = f.item("region_system_group").unwrap().rect;
-    assert!(
-        note.rect.bottom() <= group.y,
-        "the note's rows stay clear of {group:?}"
-    );
+    assert!(note.rect.bottom() <= group.y, "the note's rows stay clear of {group:?}");
     inside_page(&s, p);
 }
 
@@ -2607,27 +2109,18 @@ fn session_exclude_terminal_apps_and_attention_flash_write_their_keys() {
         ..Settings::default()
     };
     let text = crate::model::save("", &want, &Settings::default()).unwrap();
-    for line in [
-        "exclude = [\"foot\", \"steam*\"]",
-        "terminal_apps = [\"st\"]",
-        "attention_flash = 0",
-    ] {
+    for line in
+        ["exclude = [\"foot\", \"steam*\"]", "terminal_apps = [\"st\"]", "attention_flash = 0"]
+    {
         assert!(text.contains(line), "{line} in\n{text}");
     }
     let back = crate::model::load(&text);
     assert_eq!(
-        (
-            &back.session_exclude,
-            &back.clipboard_terminal_apps,
-            back.taskbar_attention_flash
-        ),
+        (&back.session_exclude, &back.clipboard_terminal_apps, back.taskbar_attention_flash),
         (&want.session_exclude, &want.clipboard_terminal_apps, 0)
     );
     let defaults = crate::model::save("", &Settings::default(), &want).unwrap();
-    assert!(
-        defaults.trim().is_empty(),
-        "defaults write nothing:\n{defaults}"
-    );
+    assert!(defaults.trim().is_empty(), "defaults write nothing:\n{defaults}");
 }
 
 #[test]
@@ -2650,17 +2143,11 @@ fn session_exclude_greys_with_restore_off_and_terminal_apps_with_the_history_off
     let on = with(&Settings::default());
     assert!(enabled_on(&on, Page::Startup, "session_exclude"));
     assert!(enabled_on(&on, Page::Privacy, "clipboard_terminal_apps"));
-    let off = with(&Settings {
-        session_restore: false,
-        clipboard_history: false,
-        ..Settings::default()
-    });
+    let off =
+        with(&Settings { session_restore: false, clipboard_history: false, ..Settings::default() });
     for (page, ids) in [
         (Page::Startup, ["session_exclude_label", "session_exclude"]),
-        (
-            Page::Privacy,
-            ["terminal_apps_label", "clipboard_terminal_apps"],
-        ),
+        (Page::Privacy, ["terminal_apps_label", "clipboard_terminal_apps"]),
     ] {
         for id in ids {
             assert!(!enabled_on(&off, page, id), "{id} greys");
@@ -2670,10 +2157,8 @@ fn session_exclude_greys_with_restore_off_and_terminal_apps_with_the_history_off
 
 #[test]
 fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels() {
-    let s = Settings {
-        session_exclude: vec!["foot".into(), "steam*".into()],
-        ..Settings::default()
-    };
+    let s =
+        Settings { session_exclude: vec!["foot".into(), "steam*".into()], ..Settings::default() };
     let both = |f: &Form, row: Rect| [row_pins_at(f, row, 1), row_pins_at(f, row, 2)];
     let mut rows = Vec::new();
     for (mut f, row, ids) in [
@@ -2699,19 +2184,14 @@ fn the_session_exclude_terminal_apps_and_attention_flash_rows_pin_their_pixels()
     let row = Rect::new(20, 320, 358, 46);
     write_form(&mut f, &s);
     rows.extend(both(&f, row));
-    if let Some(Control::UpDown(u)) = f
-        .item_mut("taskbar_attention_flash")
-        .map(|i| &mut i.control)
+    if let Some(Control::UpDown(u)) = f.item_mut("taskbar_attention_flash").map(|i| &mut i.control)
     {
         u.set(0);
     }
     rows.extend(both(&f, row));
     let x1: Vec<_> = rows.iter().step_by(2).collect();
     for (i, r) in x1.iter().enumerate() {
-        assert!(
-            !x1[..i].contains(r),
-            "state {i} draws apart from the ones before"
-        );
+        assert!(!x1[..i].contains(r), "state {i} draws apart from the ones before");
     }
     check_rows(
         "config_only_rows",

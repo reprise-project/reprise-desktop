@@ -50,12 +50,7 @@ fn sample() -> FileDlg {
             mode: DlgMode::Open,
             multiple: false,
         },
-        vec![Place {
-            label: "My Computer".into(),
-            icon: None,
-            enabled: true,
-            pinned: false,
-        }],
+        vec![Place { label: "My Computer".into(), icon: None, enabled: true, pinned: false }],
     )
 }
 
@@ -63,12 +58,7 @@ fn folder(id: FolderId, parent: Option<FolderId>, entries: Vec<shellview::Entry>
     Folder {
         id,
         parent,
-        crumbs: vec![Crumb {
-            id,
-            label: "Folder".into(),
-            depth: 0,
-            icon: None,
-        }],
+        crumbs: vec![Crumb { id, label: "Folder".into(), depth: 0, icon: None }],
         entries,
     }
 }
@@ -84,11 +74,7 @@ fn dir(name: &str) -> shellview::Entry {
 }
 
 fn file(name: &str) -> shellview::Entry {
-    shellview::Entry {
-        name: name.into(),
-        kind: "Text Document".into(),
-        ..Default::default()
-    }
+    shellview::Entry { name: name.into(), kind: "Text Document".into(), ..Default::default() }
 }
 
 fn multi(mode: DlgMode, multiple: bool) -> FileDlg {
@@ -102,22 +88,12 @@ fn multi(mode: DlgMode, multiple: bool) -> FileDlg {
         },
         vec![],
     );
-    d.set_listing(folder(
-        1,
-        None,
-        vec![dir("sub"), file("a.txt"), file("b.txt"), file("c.txt")],
-    ));
+    d.set_listing(folder(1, None, vec![dir("sub"), file("a.txt"), file("b.txt"), file("c.txt")]));
     d
 }
 
-const CTRL: Mods = Mods {
-    ctrl: true,
-    shift: false,
-};
-const SHIFT: Mods = Mods {
-    ctrl: false,
-    shift: true,
-};
+const CTRL: Mods = Mods { ctrl: true, shift: false };
+const SHIFT: Mods = Mods { ctrl: false, shift: true };
 
 fn divider_at(d: &FileDlg, r: Rect) -> (i32, i32) {
     let lay = d.shell_layout(r, &d.drawn.0.get());
@@ -142,14 +118,7 @@ fn with_extra() -> FileDlg {
     let w = field_w(CLIENT.0);
     let form = form::Form::new(vec![
         form::Item::check("extra-check", FIELD_X, EXTRA_Y, "Open read-only"),
-        form::Item::combo(
-            "extra-combo",
-            FIELD_X,
-            EXTRA_Y + 20,
-            w,
-            &["UTF-8", "Latin-1"],
-            2,
-        ),
+        form::Item::combo("extra-combo", FIELD_X, EXTRA_Y + 20, w, &["UTF-8", "Latin-1"], 2),
     ]);
     d.set_extra(form, EXTRA_H);
     d

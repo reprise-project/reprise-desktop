@@ -30,10 +30,7 @@ pub(crate) struct FolderOpts {
 
 impl FolderOpts {
     pub(crate) fn id(&self) -> SheetId {
-        SheetId {
-            win: FOLDER_OPTS,
-            opened: self.opened,
-        }
+        SheetId { win: FOLDER_OPTS, opened: self.opened }
     }
 }
 
@@ -128,10 +125,7 @@ impl Explorer {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
         if let Some(f) = &self.folder_opts {
-            let p = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let p = Paint { s: 1, ..forms.paint() };
             propsheet::draw(c, &ctx.text, &p, &f.sheet.sheet, true, forms.fonts.size_px);
         }
     }
@@ -173,10 +167,7 @@ impl Explorer {
     /// View > Hidden Items: every window and the desktop follow `[folders] show_hidden`.
     pub(crate) fn toggle_hidden(&mut self, ctx: &mut Ctx) -> Reply {
         let base = settings_of(&self.folders);
-        let want = Settings {
-            show_hidden: !base.show_hidden,
-            ..base
-        };
+        let want = Settings { show_hidden: !base.show_hidden, ..base };
         self.save_folders(want, base, false, ctx)
     }
 
@@ -330,10 +321,7 @@ mod tests {
     #[test]
     fn the_extensions_box_writes_folders_hide_extensions() {
         let off = Settings::default();
-        let on = Settings {
-            hide_extensions: true,
-            ..off
-        };
+        let on = Settings { hide_extensions: true, ..off };
         let hidden = write("", &on, &off).unwrap();
         assert_eq!(hidden, "[folders]\nhide_extensions = true\n");
         assert_eq!(write(&hidden, &off, &on).unwrap(), "");
@@ -351,10 +339,7 @@ mod tests {
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         assert!(ex.folders.show_hidden);
         assert!(ex.items.iter().any(|it| it.name == ".secret"));
-        assert_eq!(
-            std::fs::read_to_string(&config).unwrap(),
-            "[folders]\nshow_hidden = true\n"
-        );
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), "[folders]\nshow_hidden = true\n");
         ex.run(crate::commands::Command::ToggleHidden, &mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
         assert!(!ex.folders.show_hidden);
@@ -368,27 +353,11 @@ mod tests {
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]));
-        ex.set_folders(
-            Folders {
-                hide_extensions: false,
-                ..ex.folders
-            },
-            &mut ctx,
-        );
+        ex.set_folders(Folders { hide_extensions: false, ..ex.folders }, &mut ctx);
         assert_eq!(names(&ex), ["data.zzz", "notes.txt"]);
-        ex.set_folders(
-            Folders {
-                hide_extensions: true,
-                ..ex.folders
-            },
-            &mut ctx,
-        );
+        ex.set_folders(Folders { hide_extensions: true, ..ex.folders }, &mut ctx);
         assert_eq!(names(&ex), ["data.zzz", "notes"], "only a known type's");
-        let i = ex
-            .items
-            .iter()
-            .position(|it| it.name == "notes.txt")
-            .unwrap();
+        let i = ex.items.iter().position(|it| it.name == "notes.txt").unwrap();
         ex.sv.selection.set_only(Some(i));
         ex.begin_rename(&mut ctx);
         let (_, edit) = ex.sv.edit.as_mut().expect("the rename box");
@@ -405,10 +374,7 @@ mod tests {
         let mut ctx = test_ctx();
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.open_folder_opts(&mut ctx);
-        let hidden = Folders {
-            show_hidden: true,
-            ..ex.folders
-        };
+        let hidden = Folders { show_hidden: true, ..ex.folders };
         ex.set_folders(hidden, &mut ctx);
         assert!(ex.items.iter().any(|it| it.name == ".secret"));
         let sheet = &ex.folder_opts.as_ref().unwrap().sheet;

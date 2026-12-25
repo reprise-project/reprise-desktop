@@ -39,14 +39,8 @@ pub(crate) fn sessions() -> Vec<Session> {
             kind: "tty".into(),
             ..session("12", 1000, "user", 0)
         },
-        Session {
-            class: "greeter".into(),
-            ..session("c1", 964, "reprise-greeter", 1)
-        },
-        Session {
-            state: "closing".into(),
-            ..session("4", 1002, "max", 4)
-        },
+        Session { class: "greeter".into(), ..session("c1", 964, "reprise-greeter", 1) },
+        Session { state: "closing".into(), ..session("4", 1002, "max", 4) },
     ]
 }
 
@@ -75,16 +69,9 @@ fn the_page_lists_the_sessions_people_logged_on_with() {
 
 #[test]
 fn a_session_s_status_and_client_follow_logind() {
-    let row = |s: Session| Row {
-        session: s,
-        full_name: String::new(),
-        viewer: None,
-    };
+    let row = |s: Session| Row { session: s, full_name: String::new(), viewer: None };
     let s = session("3", 1000, "u", 2);
-    let locked_at_screen = Session {
-        active: true,
-        ..s.clone()
-    };
+    let locked_at_screen = Session { active: true, ..s.clone() };
     assert_eq!(row(locked_at_screen).status(), Status::Locked);
     assert_eq!(
         row(s.clone()).status(),
@@ -99,10 +86,7 @@ fn a_session_s_status_and_client_follow_logind() {
         ..s.clone()
     };
     assert_eq!(row(rdp.clone()).client(), "Remote Desktop from 10.0.0.5");
-    let rdp = Session {
-        remote_host: String::new(),
-        ..rdp
-    };
+    let rdp = Session { remote_host: String::new(), ..rdp };
     assert_eq!(row(rdp).client(), "Remote Desktop");
     let no_vt = Session { vt: 0, ..s };
     assert_eq!(row(no_vt).client(), "Console");
@@ -111,20 +95,14 @@ fn a_session_s_status_and_client_follow_logind() {
 #[test]
 fn the_own_session_viewed_over_remote_desktop_reads_its_status_from_its_server() {
     let mut all = sessions();
-    all.push(Session {
-        locked: false,
-        ..session("27", 1000, "user", 7)
-    });
+    all.push(Session { locked: false, ..session("27", 1000, "user", 7) });
     let client = |address: &str| reprisebus::remote::Client {
         address: address.into(),
         user: "user".into(),
         since: 0,
     };
     let remote = reprisebus::remote::Status {
-        clients: vec![
-            client("[::ffff:192.0.2.7]:44296"),
-            client("192.0.2.8:50000"),
-        ],
+        clients: vec![client("[::ffff:192.0.2.7]:44296"), client("192.0.2.8:50000")],
         ..Default::default()
     };
     let mut locked = all.clone();
@@ -136,13 +114,7 @@ fn the_own_session_viewed_over_remote_desktop_reads_its_status_from_its_server()
             ["user", "Sam User", "2", "Active", "Console (VT 2)"],
             ["emma", "Emma Kid", "5", "Disconnected", "Console (VT 3)"],
             ["user", "Sam User", "12", "Active", "Remote from laptop"],
-            [
-                "user",
-                "Sam User",
-                "27",
-                "Active",
-                "Remote Desktop from 192.0.2.7"
-            ],
+            ["user", "Sam User", "27", "Active", "Remote Desktop from 192.0.2.7"],
         ],
         "only Task Manager's own session names the first client"
     );
@@ -154,28 +126,13 @@ fn the_own_session_viewed_over_remote_desktop_reads_its_status_from_its_server()
         "Active",
         "the console keeps the lock while a client works in the session"
     );
-    let remote = reprisebus::remote::Status {
-        locked: true,
-        ..remote
-    };
+    let remote = reprisebus::remote::Status { locked: true, ..remote };
     let viewed = rows(locked.clone(), full_name, Some("27"), Some(&remote));
-    assert_eq!(
-        viewed[3].cells()[3],
-        "Locked",
-        "the client's side locked reads Locked"
-    );
-    assert_eq!(
-        viewed[0].cells()[3],
-        "Active",
-        "other sessions follow logind"
-    );
+    assert_eq!(viewed[3].cells()[3], "Locked", "the client's side locked reads Locked");
+    assert_eq!(viewed[0].cells()[3], "Active", "other sessions follow logind");
     let idle = reprisebus::remote::Status::default();
     let alone = rows(locked, full_name, Some("27"), Some(&idle));
-    assert_eq!(
-        alone[3].cells()[3],
-        "Locked",
-        "a locked session with no client reads Locked"
-    );
+    assert_eq!(alone[3].cells()[3], "Locked", "a locked session with no client reads Locked");
     let plain = rows(sessions(), full_name, Some("2"), Some(&idle));
     assert_eq!(
         plain[0].cells()[3..],
@@ -184,10 +141,7 @@ fn the_own_session_viewed_over_remote_desktop_reads_its_status_from_its_server()
     );
 }
 
-const NONE: May = May {
-    log_off: false,
-    lock: false,
-};
+const NONE: May = May { log_off: false, lock: false };
 
 #[test]
 fn only_the_compositor_s_session_goes_through_the_compositor() {
@@ -214,38 +168,21 @@ fn only_the_compositor_s_session_goes_through_the_compositor() {
     );
     assert_eq!(route(ssh, Verb::LogOff, None, 1000), Route::Refused);
     assert_eq!(route(emma, Verb::LogOff, None, 1000), Route::Logind);
-    let second_desktop = Session {
-        id: "70".into(),
-        vt: 8,
-        ..desk.clone()
-    };
+    let second_desktop = Session { id: "70".into(), vt: 8, ..desk.clone() };
     assert_eq!(
         route(&second_desktop, Verb::LogOff, Some("2"), 1000),
         Route::Refused,
         "another desktop of the user holds work only its own compositor asks about"
     );
-    assert_eq!(
-        route(&second_desktop, Verb::Disconnect, Some("2"), 1000),
-        Route::Logind
-    );
-    let text_login = Session {
-        kind: "tty".into(),
-        ..second_desktop.clone()
-    };
+    assert_eq!(route(&second_desktop, Verb::Disconnect, Some("2"), 1000), Route::Logind);
+    let text_login = Session { kind: "tty".into(), ..second_desktop.clone() };
     assert_eq!(
         route(&text_login, Verb::LogOff, Some("2"), 1000),
         Route::Logind,
         "a text login of the user ends through logind"
     );
-    assert_eq!(
-        route(&second_desktop, Verb::LogOff, Some("70"), 1000),
-        Route::Compositor
-    );
-    assert_eq!(
-        route(desk, Verb::Disconnect, None, 1000),
-        Route::Logind,
-        "locking loses nothing"
-    );
+    assert_eq!(route(&second_desktop, Verb::LogOff, Some("70"), 1000), Route::Compositor);
+    assert_eq!(route(desk, Verb::Disconnect, None, 1000), Route::Logind, "locking loses nothing");
 }
 
 #[test]
@@ -255,53 +192,30 @@ fn the_own_sessions_log_off_and_disconnect_others_need_polkit() {
     let own = Some("2");
     assert_eq!(
         allowed(desk, own, 1000, NONE),
-        Allowed {
-            log_off: true,
-            disconnect: true
-        },
+        Allowed { log_off: true, disconnect: true },
         "a standard user leaves their own session"
     );
     assert_eq!(
         allowed(ssh, Some("12"), 1000, NONE),
-        Allowed {
-            log_off: true,
-            disconnect: false
-        },
+        Allowed { log_off: true, disconnect: false },
         "a session reprise-login did not open has no login screen to go to"
     );
     assert_eq!(
         allowed(ssh, own, 1000, NONE),
-        Allowed {
-            log_off: true,
-            disconnect: true
-        },
+        Allowed { log_off: true, disconnect: true },
         "logind lets a user end and lock their own other sessions"
     );
     assert_eq!(
         allowed(emma, own, 1000, May::ALL),
-        Allowed {
-            log_off: true,
-            disconnect: false
-        },
+        Allowed { log_off: true, disconnect: false },
         "an administrator logs off another user; a locked session is disconnected already"
     );
-    let unlocked = Row {
-        session: Session {
-            locked: false,
-            ..emma.session.clone()
-        },
-        ..emma.clone()
-    };
-    let lock_only = May {
-        log_off: false,
-        lock: true,
-    };
+    let unlocked =
+        Row { session: Session { locked: false, ..emma.session.clone() }, ..emma.clone() };
+    let lock_only = May { log_off: false, lock: true };
     assert_eq!(
         allowed(&unlocked, own, 1000, lock_only),
-        Allowed {
-            log_off: false,
-            disconnect: true
-        },
+        Allowed { log_off: false, disconnect: true },
         "Disconnect follows polkit's lock-sessions, Log Off its manage"
     );
     assert_eq!(
@@ -311,10 +225,7 @@ fn the_own_sessions_log_off_and_disconnect_others_need_polkit() {
     );
     assert_eq!(
         allowed(ssh, None, 1000, May::ALL),
-        Allowed {
-            log_off: false,
-            disconnect: true
-        },
+        Allowed { log_off: false, disconnect: true },
         "no own session found: the user's sessions are not logged off"
     );
     assert!(allowed(emma, None, 1000, May::ALL).log_off);

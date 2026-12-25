@@ -21,19 +21,12 @@ fn chord(h: &mut Harness) {
 }
 
 fn model(h: &Harness) -> &Security {
-    &h.state
-        .security
-        .shown
-        .as_ref()
-        .expect("the page is up")
-        .model
+    &h.state.security.shown.as_ref().expect("the page is up").model
 }
 
 fn covers(h: &Harness) -> Vec<(String, bool)> {
     let s = h.state.security.shown.as_ref().expect("the page is up");
-    (s.covers.iter())
-        .map(|c| (c.output.name(), c.screen.is_some()))
-        .collect()
+    (s.covers.iter()).map(|c| (c.output.name(), c.screen.is_some())).collect()
 }
 
 #[test]
@@ -57,10 +50,7 @@ fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back
     h.key(A, true);
     h.key(A, false);
     h.roundtrip(&mut c);
-    assert!(
-        c.side.keys.is_empty(),
-        "the page took the press and its release"
-    );
+    assert!(c.side.keys.is_empty(), "the page took the press and its release");
     h.key(ESC, true);
     h.key(ESC, false);
     h.dispatch();
@@ -69,11 +59,7 @@ fn ctrl_alt_delete_covers_every_output_takes_the_keys_and_escape_gives_them_back
     h.key(A, true);
     h.key(A, false);
     h.roundtrip(&mut c);
-    assert_eq!(
-        c.side.keys,
-        [(A, true), (A, false)],
-        "the window hears A again"
-    );
+    assert_eq!(c.side.keys, [(A, true), (A, false)], "the window hears A again");
 }
 
 #[test]
@@ -83,15 +69,9 @@ fn ctrl_alt_end_opens_the_page_from_a_remote_client_only() {
     let mut c = h.connect();
     h.map_toplevel(&mut c, "app", 300, 200);
     ctrl_alt_end(&mut h, InputSource::Physical);
-    assert!(
-        !h.state.security.is_open(),
-        "the computer's own Ctrl+Alt+End"
-    );
+    assert!(!h.state.security.is_open(), "the computer's own Ctrl+Alt+End");
     h.roundtrip(&mut c);
-    assert!(
-        c.side.keys.contains(&(END, true)),
-        "the window hears the computer's End"
-    );
+    assert!(c.side.keys.contains(&(END, true)), "the window hears the computer's End");
     ctrl_alt_end(&mut h, InputSource::App);
     assert!(!h.state.security.is_open(), "a program's Ctrl+Alt+End");
     ctrl_alt_end(&mut h, InputSource::Remote);
@@ -106,21 +86,10 @@ fn ctrl_alt_end_from_a_remote_client_opens_the_page_in_lock_mode() {
 }
 
 fn ctrl_alt_end(h: &mut Harness, source: InputSource) {
-    let keys = [
-        (CTRL, true),
-        (ALT, true),
-        (END, true),
-        (END, false),
-        (ALT, false),
-        (CTRL, false),
-    ];
+    let keys = [(CTRL, true), (ALT, true), (END, true), (END, false), (ALT, false), (CTRL, false)];
     for (code, pressed) in keys {
         h.from(source, |s| {
-            s.handle_key(
-                (code + 8).into(),
-                pressed,
-                smithay::backend::input::InputTime::now(),
-            )
+            s.handle_key((code + 8).into(), pressed, smithay::backend::input::InputTime::now())
         });
     }
 }
@@ -130,19 +99,11 @@ fn assert_disconnects(h: &mut Harness) {
     assert!(m.live(Part::Item(Item::Disconnect)));
     assert!(m.stops().contains(&Part::Item(Item::Disconnect)));
     assert!(!m.stops().contains(&Part::Item(Item::SwitchUser)));
-    let e = h
-        .state
-        .security
-        .shown
-        .as_mut()
-        .map(|s| s.model.key(Key::Letter('d')));
+    let e = h.state.security.shown.as_mut().map(|s| s.model.key(Key::Letter('d')));
     act(&mut h.state, e);
     assert!(!h.state.security.is_open());
     assert!(h.state.console_locked());
-    assert_eq!(
-        h.state.ended_clients,
-        [crate::console::ClientsEnd::Disconnect]
-    );
+    assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::Disconnect]);
 }
 
 #[test]
@@ -236,10 +197,7 @@ fn alt_f4_over_the_power_menu_closes_no_window_under_the_page() {
     h.key(ALT, false);
     h.dispatch();
     h.roundtrip(&mut c);
-    assert!(
-        c.side.closes.is_empty(),
-        "no close request reaches the window"
-    );
+    assert!(c.side.closes.is_empty(), "no close request reaches the window");
     assert!(h.state.security.is_open());
 }
 
@@ -268,21 +226,13 @@ fn a_reader_finds_lock_where_it_is_drawn_on_the_second_screen() {
     open(&mut h.state);
     h.dispatch();
     let s = h.state.security.shown.as_ref().expect("the page is up");
-    let lock = s
-        .layout
-        .rect(Part::Item(Item::Lock))
-        .expect("Lock is laid out");
+    let lock = s.layout.rect(Part::Item(Item::Lock)).expect("Lock is laid out");
     assert!(b.contains(lock.x, lock.y), "Lock is drawn on TEST-2");
     let tree = access(&h.state).expect("a tree while up");
     let r = tree.focus_bounds().expect("Lock has bounds");
     assert_eq!(
         (r.x0, r.y0, r.x1, r.y1),
-        (
-            f64::from(lock.x),
-            f64::from(lock.y),
-            f64::from(lock.right()),
-            f64::from(lock.bottom())
-        ),
+        (f64::from(lock.x), f64::from(lock.y), f64::from(lock.right()), f64::from(lock.bottom())),
         "a reader finds Lock at its drawn rect"
     );
 }
@@ -315,10 +265,7 @@ fn an_interface_switch_draws_the_page_again_in_the_new_look() {
     assert_eq!(model(&h).interface, Interface::Glass);
     let s = h.state.security.shown.as_ref().expect("the page is up");
     let c = &s.covers[0];
-    let (wall, screen) = (
-        c.wall.expect("a wall").into(),
-        c.screen.expect("the page").into(),
-    );
+    let (wall, screen) = (c.wall.expect("a wall").into(), c.screen.expect("the page").into());
     let order = h.state.scene.children(c.tree);
     let at = |n| order.iter().position(|&o| o == n);
     assert!(at(wall) < at(screen), "Glass's wallpaper under the page");
@@ -334,10 +281,7 @@ fn the_page_underlines_its_access_keys_when_opened_by_key_and_after_alt() {
     h.output("TEST-1", 1024, 768);
     h.pointer_to(100.0, 100.0);
     chord(&mut h);
-    assert!(
-        model(&h).underlined,
-        "Ctrl+Alt+Delete opens it from the keyboard"
-    );
+    assert!(model(&h).underlined, "Ctrl+Alt+Delete opens it from the keyboard");
     h.key(ESC, true);
     h.key(ESC, false);
     h.dispatch();
@@ -360,10 +304,7 @@ fn meta_l_and_a_key_under_a_held_alt_underline_the_page() {
     open(&mut h.state);
     assert!(!model(&h).underlined, "opened after a click");
     key(&mut h.state, keys::KEY_Meta_L, keys::MOD_SHIFT);
-    assert!(
-        model(&h).underlined,
-        "Meta_L, the Alt key under Shift, brings them out"
-    );
+    assert!(model(&h).underlined, "Meta_L, the Alt key under Shift, brings them out");
     h.key(ESC, true);
     h.key(ESC, false);
     h.dispatch();
@@ -374,10 +315,7 @@ fn meta_l_and_a_key_under_a_held_alt_underline_the_page() {
     h.key(X, true);
     h.key(X, false);
     h.dispatch();
-    assert!(
-        model(&h).underlined,
-        "a key under the held Alt brings them out"
-    );
+    assert!(model(&h).underlined, "a key under the held Alt brings them out");
     assert!(h.state.security.is_open());
     h.key(ALT, false);
 }

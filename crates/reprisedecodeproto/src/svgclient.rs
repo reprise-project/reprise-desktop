@@ -41,10 +41,7 @@ impl SvgClient {
             c.arg("--serve");
             c
         };
-        SvgClient {
-            helper: Resident::new(start, idle, CPU),
-            deadline,
-        }
+        SvgClient { helper: Resident::new(start, idle, CPU), deadline }
     }
 
     /// `file` drawn at each of `sizes`, in order, its embedded pictures drawn when `images`. A size
@@ -125,11 +122,7 @@ fn exchange(
     sizes: &[u32],
     images: bool,
 ) -> io::Result<Vec<Drawn>> {
-    let request = SvgRequest {
-        len: file.len() as u64,
-        images,
-        sizes: sizes.to_vec(),
-    };
+    let request = SvgRequest { len: file.len() as u64, images, sizes: sizes.to_vec() };
     to.write_all(&request.to_bytes())?;
     to.write_all(file)?;
     let mut reply = |side| match Drawn::read_from(from, side)? {
@@ -168,10 +161,7 @@ fn lost(lost: Lost) -> NoPicture {
         },
         Err(e) => format!("was lost: {e}"),
     };
-    NoPicture::Broken(format!(
-        "reprise-decode {how} ({error}); it said: {}",
-        ended.said.trim()
-    ))
+    NoPicture::Broken(format!("reprise-decode {how} ({error}); it said: {}", ended.said.trim()))
 }
 
 #[cfg(test)]
@@ -180,10 +170,7 @@ mod tests {
     use crate::REPLY_UNREADABLE;
 
     fn picture(side: u32) -> Drawn {
-        Drawn::Picture {
-            side,
-            pixels: vec![side; (side * side) as usize],
-        }
+        Drawn::Picture { side, pixels: vec![side; (side * side) as usize] }
     }
 
     #[test]
@@ -194,54 +181,25 @@ mod tests {
             picture(side).write_to(&mut answers).unwrap();
         }
         let mut written = Vec::new();
-        let drawn = exchange(
-            &mut written,
-            &mut answers.as_slice(),
-            b"<svg/>",
-            &sizes,
-            true,
-        );
+        let drawn = exchange(&mut written, &mut answers.as_slice(), b"<svg/>", &sizes, true);
         assert_eq!(drawn.unwrap(), sizes.map(picture));
         let mut written = written.as_slice();
         let request = SvgRequest::read_from(&mut written).unwrap().unwrap();
-        assert_eq!(
-            request,
-            Ok(SvgRequest {
-                len: 6,
-                images: true,
-                sizes: sizes.to_vec()
-            })
-        );
+        assert_eq!(request, Ok(SvgRequest { len: 6, images: true, sizes: sizes.to_vec() }));
         assert_eq!(written, b"<svg/>", "the file follows its one request");
     }
 
     #[test]
     fn a_refusal_is_a_reply_and_a_failure_an_error() {
         let mut answers = Vec::new();
-        Drawn::Refused("past the render budget".into())
-            .write_to(&mut answers)
-            .unwrap();
+        Drawn::Refused("past the render budget".into()).write_to(&mut answers).unwrap();
         picture(2).write_to(&mut answers).unwrap();
-        let drawn = exchange(
-            &mut Vec::new(),
-            &mut answers.as_slice(),
-            b"x",
-            &[3, 2],
-            false,
-        );
-        assert_eq!(
-            drawn.unwrap(),
-            [Drawn::Refused("past the render budget".into()), picture(2)]
-        );
+        let drawn = exchange(&mut Vec::new(), &mut answers.as_slice(), b"x", &[3, 2], false);
+        assert_eq!(drawn.unwrap(), [Drawn::Refused("past the render budget".into()), picture(2)]);
         let mut failed = Vec::new();
-        Drawn::Failed("0 sizes asked".into())
-            .write_to(&mut failed)
-            .unwrap();
+        Drawn::Failed("0 sizes asked".into()).write_to(&mut failed).unwrap();
         let error = exchange(&mut Vec::new(), &mut failed.as_slice(), b"x", &[2], false);
-        assert_eq!(
-            error.unwrap_err().to_string(),
-            "reprise-decode failed: 0 sizes asked"
-        );
+        assert_eq!(error.unwrap_err().to_string(), "reprise-decode failed: 0 sizes asked");
         let cut = [REPLY_UNREADABLE, 9];
         let error = exchange(&mut Vec::new(), &mut &cut[..], b"x", &[2], false);
         assert_eq!(error.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
@@ -260,10 +218,7 @@ mod tests {
         let long = vec![b' '; FILE_MAX as usize + 1];
         assert_eq!(
             client.draw(&long, &[16, 0], false),
-            Ok(vec![
-                Drawn::TooLarge,
-                Drawn::Refused("a size of 0 px".into())
-            ])
+            Ok(vec![Drawn::TooLarge, Drawn::Refused("a size of 0 px".into())])
         );
         assert_eq!(client.pid(), None, "nothing was started");
         let Err(NoPicture::Broken(why)) = client.draw(b"<svg/>", &[16], false) else {

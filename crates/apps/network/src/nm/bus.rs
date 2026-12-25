@@ -52,13 +52,7 @@ impl NmHandle {
     #[cfg(test)]
     pub fn channel() -> (NmHandle, async_channel::Receiver<Cmd>) {
         let (cmds, rx) = async_channel::unbounded();
-        (
-            NmHandle {
-                cmds,
-                done: channel().1,
-            },
-            rx,
-        )
+        (NmHandle { cmds, done: channel().1 }, rx)
     }
 
     pub fn quit(&self) {
@@ -82,13 +76,7 @@ pub fn watch(waker: repriseapp::Waker) -> (Receiver<NmMsg>, NmHandle) {
         log::warn!("could not start the NetworkManager thread: {e}");
         cmd_tx.close();
     }
-    (
-        rx,
-        NmHandle {
-            cmds: cmd_tx,
-            done: done_rx,
-        },
-    )
+    (rx, NmHandle { cmds: cmd_tx, done: done_rx })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,11 +111,7 @@ fn wake_for_change(path: &str, iface: &str, changed: &Props) -> Option<Wake> {
         let kbit = changed.get("Bitrate").map(|v| u32::try_from(v.clone()));
         let scan = changed.get("LastScan").map(|v| i64::try_from(v.clone()));
         return Some(match (kbit.transpose(), scan.transpose()) {
-            (Ok(kbit), Ok(scan)) => Wake::Link {
-                path: path.to_string(),
-                kbit,
-                scan,
-            },
+            (Ok(kbit), Ok(scan)) => Wake::Link { path: path.to_string(), kbit, scan },
             _ => Wake::Bus,
         });
     }
@@ -137,9 +121,7 @@ fn wake_for_change(path: &str, iface: &str, changed: &Props) -> Option<Wake> {
     {
         return Some(Wake::Strength {
             path: path.to_string(),
-            strength: changed
-                .get("Strength")
-                .and_then(|v| u8::try_from(v.clone()).ok()),
+            strength: changed.get("Strength").and_then(|v| u8::try_from(v.clone()).ok()),
         });
     }
     Some(Wake::Bus)
@@ -194,10 +176,7 @@ async fn run(
             waker.wake();
         }
     };
-    let conn = zbus::connection::Builder::system()
-        .method_timeout(CALL_TIMEOUT)
-        .build()
-        .await;
+    let conn = zbus::connection::Builder::system().method_timeout(CALL_TIMEOUT).build().await;
     let conn = match conn {
         Ok(c) => c,
         Err(e) => {
@@ -263,11 +242,7 @@ async fn run(
                         rebuild = true;
                     }
                 }
-                Wake::Ran {
-                    device,
-                    error,
-                    reply,
-                } => {
+                Wake::Ran { device, error, reply } => {
                     rebuild = true;
                     if let Some(msg) = reply {
                         send(*msg);
@@ -290,9 +265,8 @@ async fn run(
 
 /// Bluetooth's switch counts towards airplane mode, and NetworkManager does not report it.
 fn follow_switches(wakes: async_channel::Sender<Wake>) {
-    let spawned = std::thread::Builder::new()
-        .name("reprise-network-rfkill".into())
-        .spawn(move || {
+    let spawned =
+        std::thread::Builder::new().name("reprise-network-rfkill".into()).spawn(move || {
             if let Err(e) = reprisebus::rfkill::follow(|| wakes.send_blocking(Wake::Bus).is_ok()) {
                 log::info!("radio switches are not followed: {e}");
             }
@@ -341,15 +315,10 @@ fn save_answer(cmd: &Cmd, why: Option<String>, note: Option<String>) -> Option<N
         note,
     };
     Some(match cmd {
-        Cmd::SaveIp4 { conn_path, .. } => NmMsg::Ip4Saved {
-            conn_path: conn_path.clone(),
-            why,
-        },
-        Cmd::SaveWifi { conn_path, .. } => NmMsg::WifiSaved {
-            conn_path: conn_path.clone(),
-            why,
-            note,
-        },
+        Cmd::SaveIp4 { conn_path, .. } => NmMsg::Ip4Saved { conn_path: conn_path.clone(), why },
+        Cmd::SaveWifi { conn_path, .. } => {
+            NmMsg::WifiSaved { conn_path: conn_path.clone(), why, note }
+        }
         Cmd::SaveWireGuard { sheet, cfg, .. } => vpn(*sheet, &cfg.name, why, note),
         Cmd::SavePluginVpn { sheet, name, .. } => vpn(*sheet, name, why, note),
         _ => return None,
@@ -394,11 +363,7 @@ fn ran(cmd: &Cmd, result: Result<Option<NmMsg>, Failure>) -> Wake {
             }
         }
     };
-    Wake::Ran {
-        device: cmd_device(cmd).map(str::to_string),
-        error,
-        reply,
-    }
+    Wake::Ran { device: cmd_device(cmd).map(str::to_string), error, reply }
 }
 
 /// Drains into an unbounded channel, as a full 64-slot `MessageStream` would block zbus's socket

@@ -133,23 +133,14 @@ impl Form {
     /// False while a drop-down is open over it.
     pub fn hotkey_focused(&self) -> bool {
         let at = self.focus.filter(|_| self.open_combo().is_none());
-        matches!(
-            at.and_then(|i| self.items.get(i)),
-            Some(Item {
-                control: Control::HotKey(_),
-                ..
-            })
-        )
+        matches!(at.and_then(|i| self.items.get(i)), Some(Item { control: Control::HotKey(_), .. }))
     }
 
     /// The window lost the keyboard: a focused hot-key field forgets the modifiers it saw go down,
     /// whose releases go elsewhere. `true` when one was focused.
     pub fn blur_hotkey(&mut self) -> bool {
         match self.focus.and_then(|i| self.items.get_mut(i)) {
-            Some(Item {
-                control: Control::HotKey(h),
-                ..
-            }) => {
+            Some(Item { control: Control::HotKey(h), .. }) => {
                 h.blur();
                 true
             }
@@ -208,11 +199,7 @@ impl Form {
         let Control::Arrange(a) = &mut self.items[i].control else {
             return None;
         };
-        Some(if a.enabled && a.shove(dir) {
-            Event::Changed(id)
-        } else {
-            Event::None
-        })
+        Some(if a.enabled && a.shove(dir) { Event::Changed(id) } else { Event::None })
     }
 
     /// `Event::None` for a key that is no arrow, page, Home or End.
@@ -277,34 +264,21 @@ impl Form {
                     && let Control::Memo(m) = &mut self.items[i].control
                 {
                     let to = if end {
-                        multiedit::Pos {
-                            line: usize::MAX,
-                            col: usize::MAX,
-                        }
+                        multiedit::Pos { line: usize::MAX, col: usize::MAX }
                     } else {
                         multiedit::Pos::default()
                     };
-                    return if m.edit.place(to, select) {
-                        Event::Redraw
-                    } else {
-                        Event::None
-                    };
+                    return if m.edit.place(to, select) { Event::Redraw } else { Event::None };
                 }
-                Key::Edit(if end {
-                    EditKey::End { select }
-                } else {
-                    EditKey::Home { select }
-                })
+                Key::Edit(if end { EditKey::End { select } } else { EditKey::Home { select } })
             }
             k => k,
         };
         if key == Key::Enter && self.retype_submit() {
             return Event::Redraw;
         }
-        if matches!(
-            key,
-            Key::Edit(_) | Key::Char(_) | Key::Space | Key::Backspace | Key::Access(_)
-        ) && let Some(i) = self.open_combo()
+        if matches!(key, Key::Edit(_) | Key::Char(_) | Key::Space | Key::Backspace | Key::Access(_))
+            && let Some(i) = self.open_combo()
             && let Control::Combo(c) = &mut self.items[i].control
             && c.edit.is_some()
         {
@@ -385,9 +359,7 @@ impl Form {
             Key::Edit(k) => {
                 // The guard at the top of `key` sends editing keys only to a
                 // focused edit, memo or editable combo.
-                let i = self
-                    .focus
-                    .expect("an editing key only reaches a focused control");
+                let i = self.focus.expect("an editing key only reaches a focused control");
                 let id = self.items[i].id;
                 let changed = match &mut self.items[i].control {
                     Control::Edit { edit, .. } => edit.key(k).edited(),
@@ -395,11 +367,7 @@ impl Form {
                     Control::Combo(_) => return self.combo_edit(i, k),
                     _ => unreachable!("an editing key only reaches an edit, memo or combo"),
                 };
-                if changed {
-                    Event::Changed(id)
-                } else {
-                    Event::Redraw
-                }
+                if changed { Event::Changed(id) } else { Event::Redraw }
             }
             other => {
                 let Some(i) = self.focus else {
@@ -477,11 +445,7 @@ impl Form {
                             Key::Home => arrange::Step::First,
                             _ => arrange::Step::Last,
                         };
-                        if a.step(step) {
-                            Event::Changed(id)
-                        } else {
-                            Event::None
-                        }
+                        if a.step(step) { Event::Changed(id) } else { Event::None }
                     }
                     (Control::Memo(m), key @ (Key::Up | Key::Down)) => {
                         if m.edit.step_lines(key == Key::Down, 1) {
@@ -637,14 +601,8 @@ impl Form {
                     }
                     (Control::UpDown(u), k @ (Key::Left | Key::Right | Key::Home | Key::End)) => {
                         let k = match k {
-                            Key::Left => EditKey::Left {
-                                select: false,
-                                word: false,
-                            },
-                            Key::Right => EditKey::Right {
-                                select: false,
-                                word: false,
-                            },
+                            Key::Left => EditKey::Left { select: false, word: false },
+                            Key::Right => EditKey::Right { select: false, word: false },
                             Key::Home => EditKey::Home { select: false },
                             _ => EditKey::End { select: false },
                         };
@@ -678,11 +636,7 @@ impl Form {
                     // A space in a field is text.
                     (Control::Edit { edit, .. }, Key::Space) => {
                         let changed = edit.key(EditKey::Insert(" ".into())).edited();
-                        if changed {
-                            Event::Changed(id)
-                        } else {
-                            Event::Redraw
-                        }
+                        if changed { Event::Changed(id) } else { Event::Redraw }
                     }
                     _ => Event::None,
                 }
@@ -702,19 +656,11 @@ impl Form {
             match &mut self.items[i].control {
                 Control::Memo(m) => {
                     let changed = m.edit.edit_key(EditKey::Insert(ch.to_string())).edited();
-                    return if changed {
-                        Event::Changed(id)
-                    } else {
-                        Event::Redraw
-                    };
+                    return if changed { Event::Changed(id) } else { Event::Redraw };
                 }
                 Control::Edit { edit, .. } => {
                     let changed = edit.key(EditKey::Insert(ch.to_string())).edited();
-                    return if changed {
-                        Event::Changed(id)
-                    } else {
-                        Event::Redraw
-                    };
+                    return if changed { Event::Changed(id) } else { Event::Redraw };
                 }
                 Control::Time(tf) if tf.enabled && (ch.is_ascii_alphanumeric() || ch == ':') => {
                     let changed = tf.char(ch);
@@ -722,11 +668,7 @@ impl Form {
                 }
                 Control::UpDown(u) if ch.is_ascii_digit() => {
                     let changed = u.digit(ch);
-                    return if changed {
-                        Event::Changed(id)
-                    } else {
-                        Event::Redraw
-                    };
+                    return if changed { Event::Changed(id) } else { Event::Redraw };
                 }
                 Control::Combo(c) => match c.key(Key::Char(ch)) {
                     Act::Picked(_) => return Event::Changed(id),
@@ -788,11 +730,7 @@ impl Form {
             Control::Radio { .. } => {
                 self.set_focus(Some(i));
                 let ch = self.pick_radio(i);
-                if ch {
-                    Event::Changed(id)
-                } else {
-                    Event::Redraw
-                }
+                if ch { Event::Changed(id) } else { Event::Redraw }
             }
             Control::Button { .. } => {
                 self.set_focus(Some(i));

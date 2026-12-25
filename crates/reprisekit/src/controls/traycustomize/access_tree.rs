@@ -34,11 +34,7 @@ impl TrayCustomize {
         let w = self.words();
         let live = self.list_enabled();
         tree.push(root, "intro", access::label(lay.intro, &w.intro(), true));
-        let prompt = if self.is_page() {
-            w.heading()
-        } else {
-            w.prompt()
-        };
+        let prompt = if self.is_page() { w.heading() } else { w.prompt() };
         tree.push(root, "prompt", access::label(lay.prompt, &prompt, true));
         let mut ln = access::node(Role::ListBox, lay.body);
         access::focusable(&mut ln, live);
@@ -70,15 +66,8 @@ impl TrayCustomize {
         }
         let mut combo_focus = None;
         if let (Some((i, cl)), true) = (&lay.combo, live) {
-            combo_focus = Some(combo::access_unlabelled(
-                &self.combo,
-                cl,
-                text,
-                px,
-                tree,
-                list,
-                "combo",
-            ));
+            combo_focus =
+                Some(combo::access_unlabelled(&self.combo, cl, text, px, tree, list, "combo"));
             if self.is_page() {
                 let name = &self.entries[*i].name;
                 Self::name_combo(tree, list, row_ids[*i], name, *i);
@@ -91,11 +80,7 @@ impl TrayCustomize {
                     continue;
                 }
                 let e = &self.entries[i];
-                let row = Combo::new(
-                    &refs(&labels),
-                    w.index(e.behaviour, e.passive),
-                    labels.len(),
-                );
+                let row = Combo::new(&refs(&labels), w.index(e.behaviour, e.passive), labels.len());
                 let cl = combo::layout(&row, field, &self.metrics);
                 combo::access_unlabelled(&row, &cl, text, px, tree, list, ("combo", i));
                 Self::name_combo(tree, list, row_ids[i], &e.name, i);
@@ -110,26 +95,16 @@ impl TrayCustomize {
             _ => None,
         };
         let system = lay.system.map(|r| {
-            let role = if self.is_page() {
-                Role::Link
-            } else {
-                Role::Button
-            };
+            let role = if self.is_page() { Role::Link } else { Role::Button };
             let mut n = access::named(role, r, &w.system());
             access::focusable(&mut n, true);
             tree.push(root, "system", n)
         });
-        let restore = tree.push(
-            root,
-            "restore",
-            access::button(lay.restore, &w.restore(), live, false),
-        );
+        let restore =
+            tree.push(root, "restore", access::button(lay.restore, &w.restore(), live, false));
         let ok = tree.push(root, "ok", access::button(lay.ok, "OK", true, true));
-        let cancel = tree.push(
-            root,
-            "cancel",
-            access::button(lay.cancel, &tr!("cancel"), true, false),
-        );
+        let cancel =
+            tree.push(root, "cancel", access::button(lay.cancel, &tr!("cancel"), true, false));
         let focus = match self.focus {
             Focus::List => focus_row,
             Focus::Combo => combo_focus.unwrap_or(list),

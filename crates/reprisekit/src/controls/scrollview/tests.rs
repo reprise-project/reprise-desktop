@@ -5,21 +5,12 @@ use crate::pins::fnv;
 const BAR: i32 = 16;
 
 fn frame(reach: (i32, i32)) -> Frame {
-    Frame {
-        inside: Rect::new(10, 20, 100, 80),
-        reach,
-        bar: BAR,
-        edge: 0,
-    }
+    Frame { inside: Rect::new(10, 20, 100, 80), reach, bar: BAR, edge: 0 }
 }
 
 #[test]
 fn a_bar_shows_only_where_the_content_reaches_past_the_edge() {
-    assert_eq!(
-        frame((110, 100)).bars(),
-        (false, false),
-        "content that fits"
-    );
+    assert_eq!(frame((110, 100)).bars(), (false, false), "content that fits");
     assert_eq!(frame((90, 140)).bars(), (true, false));
     assert_eq!(
         frame((100, 140)).bars(),
@@ -49,11 +40,7 @@ fn a_scroll_is_held_to_the_range_and_returns_how_far_it_went() {
     assert_eq!(v.offset(), (0, 40));
     assert_eq!(v.scroll_to(&f, -5), -40);
     assert_eq!(v.wheel(&f, 2), (0, 2 * LINE_H));
-    assert_eq!(
-        v.wheel(&frame((140, 84)), 1).0,
-        LINE_H,
-        "across when only that way"
-    );
+    assert_eq!(v.wheel(&frame((140, 84)), 1).0, LINE_H, "across when only that way");
 }
 
 #[test]
@@ -61,10 +48,7 @@ fn a_rect_out_of_view_scrolls_in_as_little_as_it_takes() {
     let f = frame((140, 200));
     let mut v = ScrollView::default();
     let clip = f.clip();
-    assert_eq!(
-        v.reveal(&f, Rect::new(20, 120, 10, 10)),
-        (0, 130 - clip.bottom())
-    );
+    assert_eq!(v.reveal(&f, Rect::new(20, 120, 10, 10)), (0, 130 - clip.bottom()));
     assert_eq!(v.reveal(&f, Rect::new(20, 30, 10, 10)), (0, 0), "in view");
     assert_eq!(
         v.reveal(&f, Rect::new(130, 0, 10, 10)),
@@ -121,11 +105,7 @@ fn the_view_is_a_scroll_view_node_with_a_scroll_bar_per_bar() {
         bars,
         [
             (Some(Orientation::Vertical), Some(30.0), Some(down.into())),
-            (
-                Some(Orientation::Horizontal),
-                Some(0.0),
-                Some(across.into())
-            ),
+            (Some(Orientation::Horizontal), Some(0.0), Some(across.into())),
         ]
     );
 }
@@ -150,10 +130,7 @@ fn both_bars_pin_at_scale_1_and_2() {
                 let r = r.scaled(s);
                 (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) != face))
             };
-            assert!(
-                inked(lay.bar.unwrap()) && inked(lay.hbar.unwrap()),
-                "{i:?} x{s}"
-            );
+            assert!(inked(lay.bar.unwrap()) && inked(lay.hbar.unwrap()), "{i:?} x{s}");
             assert!(!inked(lay.clip), "{i:?} x{s}: the clip is the host's");
             got.push((format!("{} {s}", i.as_str()), fnv(&c)));
         }

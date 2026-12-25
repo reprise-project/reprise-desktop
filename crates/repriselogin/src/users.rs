@@ -98,20 +98,12 @@ impl Source {
     /// An unreadable file counts as empty.
     pub fn read() -> Source {
         let text = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
-        Source {
-            entries: all(),
-            shells: text(SHELLS),
-            login_defs: text(LOGIN_DEFS),
-        }
+        Source { entries: all(), shells: text(SHELLS), login_defs: text(LOGIN_DEFS) }
     }
 
     /// Sorted by user name.
     pub fn listed(self) -> Vec<PasswdEntry> {
-        listed(
-            normalize(self.entries),
-            &shells(&self.shells),
-            uid_range(&self.login_defs),
-        )
+        listed(normalize(self.entries), &shells(&self.shells), uid_range(&self.login_defs))
     }
 }
 
@@ -259,10 +251,8 @@ mod tests {
             entry("ftp", 1003, "", "/bin/false"),
             entry("carl", 1004, "", "/bin/zsh"),
         ];
-        let names: Vec<_> = listed(entries, &shells, 1000..=60000)
-            .into_iter()
-            .map(|e| e.name)
-            .collect();
+        let names: Vec<_> =
+            listed(entries, &shells, 1000..=60000).into_iter().map(|e| e.name).collect();
         assert_eq!(names, ["anna", "zoe"]);
     }
 
@@ -297,10 +287,7 @@ mod tests {
     #[test]
     fn uid_range_reads_login_defs() {
         assert_eq!(uid_range("UID_MIN 2000\nUID_MAX 3000\n"), 2000..=3000);
-        assert_eq!(
-            uid_range("# UID_MIN 5\n\tUID_MIN\t\t1500\nGID_MIN 10\n"),
-            1500..=60000
-        );
+        assert_eq!(uid_range("# UID_MIN 5\n\tUID_MIN\t\t1500\nGID_MIN 10\n"), 1500..=60000);
         assert_eq!(uid_range(""), 1000..=60000);
     }
 
@@ -319,11 +306,8 @@ mod tests {
 
     #[test]
     fn the_sample_lists_the_first_of_each_name_with_a_login_shell_in_the_range() {
-        let listed: Vec<_> = sample()
-            .listed()
-            .into_iter()
-            .map(|e| (e.name, e.uid, e.shell))
-            .collect();
+        let listed: Vec<_> =
+            sample().listed().into_iter().map(|e| (e.name, e.uid, e.shell)).collect();
         assert_eq!(
             listed,
             [

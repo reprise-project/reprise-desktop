@@ -10,29 +10,18 @@ use crate::interfaces::theme_with;
 use crate::textedit::keysym;
 
 fn glass_theme(mode: glass::Mode) -> Theme {
-    let g = glass::Settings {
-        mode,
-        ..glass::Settings::default()
-    };
+    let g = glass::Settings { mode, ..glass::Settings::default() };
     theme_with(Interface::Glass, Default::default(), false, &g)
 }
 
 fn trail(s: &mut PropSheet) {
-    let crumb = |label: &str, target: &str| Crumb {
-        label: label.into(),
-        target: target.into(),
-    };
+    let crumb = |label: &str, target: &str| Crumb { label: label.into(), target: target.into() };
     let crumbs = vec![
         crumb("Control Panel", "settings"),
         crumb("Look", "heading:Look"),
         crumb("Night Light", "page:night-light"),
     ];
-    s.set_trail(
-        crumbs,
-        "Control Panel\\Look\\Night Light",
-        "Control Panel",
-        None,
-    );
+    s.set_trail(crumbs, "Control Panel\\Look\\Night Light", "Control Panel", None);
 }
 
 fn row_sheet(theme: &Theme) -> PropSheet {
@@ -81,14 +70,8 @@ fn the_row_runs_across_the_top_and_the_sheet_moves_down_under_it() {
     assert_eq!(l.row.map(|r| r.row), Some(Rect::new(0, 0, off.size.0, h)));
     assert_eq!(l.search, None, "the field is the row's");
     assert!(lo.search.is_some());
-    assert_eq!(
-        l.page,
-        Rect::new(lo.page.x, lo.page.y + h, lo.page.width, lo.page.height)
-    );
-    let (frame, frame_off) = (
-        l.list.clone().unwrap().frame,
-        lo.list.clone().unwrap().frame,
-    );
+    assert_eq!(l.page, Rect::new(lo.page.x, lo.page.y + h, lo.page.width, lo.page.height));
+    let (frame, frame_off) = (l.list.clone().unwrap().frame, lo.list.clone().unwrap().frame);
     assert_eq!(frame.y, h + 8, "the list starts where the field did");
     assert_eq!(frame.bottom(), frame_off.bottom() + h);
     assert_eq!(s.client(), (off.client().0, off.client().1 + h));
@@ -117,11 +100,7 @@ fn a_sheet_without_the_row_keeps_no_history() {
     assert_eq!(s.tabs.open, 1);
     let mut l = link_sheet();
     l.set_open(2);
-    assert_eq!(
-        l.history_step(-1),
-        Event::None,
-        "a list sheet without the row too"
-    );
+    assert_eq!(l.history_step(-1), Event::None, "a list sheet without the row too");
     assert_eq!(l.tabs.open, 2);
 }
 
@@ -134,42 +113,21 @@ fn back_and_forward_walk_the_pages_opened() {
     s.click(Some(Hit::Tab(2)));
     s.set_open(1);
     assert!(s.row.buttons.can_back && !s.row.buttons.can_forward);
-    assert_eq!(
-        s.row_key(keysym::LEFT, false, true, false),
-        Some(Event::Row)
-    );
+    assert_eq!(s.row_key(keysym::LEFT, false, true, false), Some(Event::Row));
     assert_eq!(s.tabs.open, 2);
     assert_eq!(s.history_step(-1), Event::Row);
     assert_eq!(s.tabs.open, 0);
-    assert_eq!(
-        s.history_step(-1),
-        Event::None,
-        "nothing before the first page"
-    );
+    assert_eq!(s.history_step(-1), Event::None, "nothing before the first page");
     assert!(s.row.buttons.can_forward && !s.row.buttons.can_back);
     let recent = s.recent();
-    let recent: Vec<(&str, bool, isize)> = (recent.iter())
-        .map(|(l, open, n)| (l.as_str(), *open, *n))
-        .collect();
-    assert_eq!(
-        recent,
-        [
-            ("Effects", false, 2),
-            ("Mouse", false, 1),
-            ("Night Light", true, 0)
-        ]
-    );
-    assert_eq!(
-        s.row_key(keysym::RIGHT, false, true, false),
-        Some(Event::Row)
-    );
+    let recent: Vec<(&str, bool, isize)> =
+        (recent.iter()).map(|(l, open, n)| (l.as_str(), *open, *n)).collect();
+    assert_eq!(recent, [("Effects", false, 2), ("Mouse", false, 1), ("Night Light", true, 0)]);
+    assert_eq!(s.row_key(keysym::RIGHT, false, true, false), Some(Event::Row));
     assert_eq!(s.tabs.open, 2);
     s.click(Some(Hit::Tab(1)));
     assert_eq!(s.tabs.open, 1);
-    assert!(
-        !s.row.buttons.can_forward,
-        "a page opened from the list drops what was ahead"
-    );
+    assert!(!s.row.buttons.can_forward, "a page opened from the list drops what was ahead");
 }
 
 #[test]
@@ -188,11 +146,7 @@ fn back_pressed_and_released_over_itself_turns_the_page() {
     assert_eq!(ev, Some(Event::Row));
     assert_eq!(s.tabs.open, 0);
     let (ev, lit) = s.row_pointer(RowPointer::Release(x, y), &text, 11);
-    assert_eq!(
-        (ev, lit),
-        (None, false),
-        "a release with nothing held is the sheet's"
-    );
+    assert_eq!((ev, lit), (None, false), "a release with nothing held is the sheet's");
 }
 
 #[test]
@@ -202,11 +156,7 @@ fn a_crumb_goes_to_its_target_and_a_chevron_asks_for_its_menu() {
     let mut s = row_sheet(&theme);
     let lay = row(&s, &text);
     let bl = s.row.crumbs_layout(&lay, &text, 11, &theme.controls());
-    let seg = bl
-        .segments
-        .iter()
-        .find(|g| g.crumb == 1)
-        .expect("Look shows");
+    let seg = bl.segments.iter().find(|g| g.crumb == 1).expect("Look shows");
     let (x, y) = (seg.button.x + 2, seg.button.y + seg.button.height / 2);
     s.row_pointer(RowPointer::Press(x, y, false), &text, 11);
     let (ev, _) = s.row_pointer(RowPointer::Release(x, y), &text, 11);
@@ -219,11 +169,7 @@ fn a_crumb_goes_to_its_target_and_a_chevron_asks_for_its_menu() {
     assert_eq!(s.take_row(), Some(RowAsk::Menu(RowMenu::Chevron(1), c)));
     s.menu_closed();
     assert_eq!(s.row_key(keysym::UP, false, true, false), Some(Event::Row));
-    assert_eq!(
-        s.take_row(),
-        Some(RowAsk::Go("heading:Look".into())),
-        "Alt+Up"
-    );
+    assert_eq!(s.take_row(), Some(RowAsk::Go("heading:Look".into())), "Alt+Up");
 }
 
 #[test]
@@ -255,20 +201,13 @@ fn a_shift_pick_in_the_address_settles_and_a_middle_press_pastes_at_the_press() 
     edit(&mut s, EditKey::SelectAll);
     edit(&mut s, EditKey::Insert("mouse".into()));
     edit(&mut s, EditKey::Home { select: true });
-    assert_eq!(
-        s.settle_pick().as_deref(),
-        Some("mouse"),
-        "the address's pick"
-    );
+    assert_eq!(s.settle_pick().as_deref(), Some("mouse"), "the address's pick");
     assert_eq!(s.settle_pick(), None, "settled once");
 
     let lay = row(&s, &text);
     let al = addressbar::field_layout(&s.row.crumbs.edit, lay.address, &theme.controls());
     let t = al.combo.text;
-    assert!(
-        !s.row_middle_press(t.x + 1, lay.row.bottom() + 10, &text, 11),
-        "off the field"
-    );
+    assert!(!s.row_middle_press(t.x + 1, lay.row.bottom() + 10, &text, 11), "off the field");
     assert!(s.row_middle_press(t.x + 1, t.y + t.height / 2, &text, 11));
     assert_eq!(s.paste("x".into()), Event::Redraw);
     assert!(matches!(s.focused_edit(), Some(form::FocusedEdit::Line(e)) if e.text() == "xmouse"));
@@ -286,11 +225,7 @@ fn a_middle_press_on_the_row_search_takes_it_from_the_address_and_pastes_at_the_
 
     let lay = row(&s, &text);
     let (x, y) = (lay.search.x + 1, lay.search.y + lay.search.height / 2);
-    assert_eq!(
-        s.hit(x, y, &text, 11),
-        Some(Hit::Row),
-        "the search is the row's"
-    );
+    assert_eq!(s.hit(x, y, &text, 11), Some(Hit::Row), "the search is the row's");
     assert!(s.row_middle_press(x, y, &text, 11));
     assert!(s.search_focused, "the search took the keyboard");
     assert!(!s.editing_address(), "the address left edit mode");
@@ -320,22 +255,11 @@ fn alt_d_and_f4_stay_the_pages_where_it_uses_them() {
         Item::combo("pick", 20, 80, 120, &["One", "Two"], 2),
     ]);
     s.set_page(0, page);
-    assert_eq!(
-        s.row_key(0x64, false, true, false),
-        None,
-        "D is the check box's"
-    );
+    assert_eq!(s.row_key(0x64, false, true, false), None, "D is the check box's");
     s.focus_control("pick");
-    assert_eq!(
-        s.row_key(keysym::F4, false, false, false),
-        None,
-        "F4 drops the combo"
-    );
+    assert_eq!(s.row_key(keysym::F4, false, false, false), None, "F4 drops the combo");
     s.focus_control("dim");
-    assert_eq!(
-        s.row_key(keysym::F4, false, false, false),
-        Some(Event::Redraw)
-    );
+    assert_eq!(s.row_key(keysym::F4, false, false, false), Some(Event::Redraw));
 }
 
 #[test]
@@ -358,16 +282,10 @@ fn tab_runs_address_search_list_page() {
     }
     assert!(s.editing_address(), "off the last button into the address");
     tab(&mut s, true);
-    assert!(
-        s.open().focus().is_some(),
-        "Shift+Tab off the address to the page's last"
-    );
+    assert!(s.open().focus().is_some(), "Shift+Tab off the address to the page's last");
     s.focus_search();
     tab(&mut s, true);
-    assert!(
-        s.editing_address(),
-        "Shift+Tab off the search field to the address"
-    );
+    assert!(s.editing_address(), "Shift+Tab off the search field to the address");
 }
 
 #[test]
@@ -417,11 +335,7 @@ fn ctrl_e_takes_the_search_field_and_esc_leaves_it() {
     assert_eq!(s.row_key(0x65, true, false, false), Some(Event::Redraw));
     assert!(s.search_focused);
     s.key(form::Key::Edit(EditKey::Insert("mo".into())), None);
-    assert_eq!(
-        s.key(form::Key::Escape, None),
-        Event::Search,
-        "Esc empties it"
-    );
+    assert_eq!(s.key(form::Key::Escape, None), Event::Search, "Esc empties it");
     assert!(s.search_focused);
     assert_eq!(s.key(form::Key::Escape, None), Event::Redraw);
     assert!(!s.search_focused, "Esc again leaves it");
@@ -439,8 +353,7 @@ fn the_rows_parts_are_named_for_a_reader() {
     for name in ["Back", "Forward", "Control Panel", "Look", "Night Light"] {
         t.find(Role::Button, name).expect(name);
     }
-    t.find(Role::TextInput, "Search Control Panel")
-        .expect("the search field names its place");
+    t.find(Role::TextInput, "Search Control Panel").expect("the search field names its place");
 }
 
 fn focused(s: &PropSheet) -> Option<&'static str> {
@@ -519,9 +432,7 @@ fn a_press_that_extends_selects_in_the_search_and_the_address() {
     let edit = &s.row.crumbs.edit;
     let all = edit.text().to_string();
     let address = row(&s, &text).address;
-    let t = addressbar::field_layout(edit, address, &theme.controls())
-        .combo
-        .text;
+    let t = addressbar::field_layout(edit, address, &theme.controls()).combo.text;
     let y = t.y + t.height / 2;
     assert_eq!(press(&mut s, t.x + 1, y, false), "");
     assert_eq!(press(&mut s, t.right() - 2, y, true), all);

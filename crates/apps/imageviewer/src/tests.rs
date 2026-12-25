@@ -50,10 +50,7 @@ fn folder(names: &[(&str, u32, u32)]) -> tempfile::TempDir {
 }
 
 fn unopened(why: &str) -> load::Unopened {
-    load::Unopened {
-        why: why.into(),
-        stamp: None,
-    }
+    load::Unopened { why: why.into(), stamp: None }
 }
 
 /// The viewer on `path`, its picture decoded and its folder listed on the spot.
@@ -66,12 +63,7 @@ fn opened(path: PathBuf) -> Viewer {
 }
 
 fn key(sym: u32, mods: Mods) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods,
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods, edit: None })
 }
 
 fn press(v: &mut Viewer, sym: u32, ctx: &mut Ctx) -> Reply {
@@ -79,10 +71,7 @@ fn press(v: &mut Viewer, sym: u32, ctx: &mut Ctx) -> Reply {
 }
 
 fn ctrl(v: &mut Viewer, sym: u32, ctx: &mut Ctx) -> Reply {
-    let mods = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
+    let mods = Mods { ctrl: true, ..Mods::default() };
     v.event(MAIN, key(sym, mods), ctx)
 }
 
@@ -99,10 +88,7 @@ fn the_arrows_home_end_and_the_wheel_walk_the_folder_in_name_order() {
     let dir = folder(&[("b10.bmp", 4, 4), ("b9.bmp", 4, 4), ("A.bmp", 4, 4)]);
     let mut v = opened(dir.path().join("b9.bmp"));
     let mut ctx = test_ctx();
-    assert_eq!(
-        (name(&v), v.folder.position()),
-        ("b9.bmp".into(), "2 of 3".into())
-    );
+    assert_eq!((name(&v), v.folder.position()), ("b9.bmp".into(), "2 of 3".into()));
     press(&mut v, keysym::RIGHT, &mut ctx);
     assert_eq!(name(&v), "b10.bmp");
     press(&mut v, keysym::RIGHT, &mut ctx);
@@ -115,13 +101,7 @@ fn the_arrows_home_end_and_the_wheel_walk_the_folder_in_name_order() {
     assert_eq!(name(&v), "b10.bmp", "Ctrl+End");
     ctrl(&mut v, keysym::HOME, &mut ctx);
     assert_eq!(name(&v), "A.bmp", "Ctrl+Home");
-    let wheel = |rows| {
-        Event::Pointer(PointerInput::Scroll {
-            x: 100,
-            y: 100,
-            rows,
-        })
-    };
+    let wheel = |rows| Event::Pointer(PointerInput::Scroll { x: 100, y: 100, rows });
     v.event(MAIN, wheel(3), &mut ctx);
     assert_eq!(name(&v), "b9.bmp");
     v.event(MAIN, wheel(-1), &mut ctx);
@@ -159,10 +139,7 @@ fn zoom_keys_step_fit_and_show_actual_size() {
     let lay = v.view_layout(&ctx);
     let fitted = lay.scale;
     assert!(fitted < 0.2 && fitted > 0.15, "{fitted}");
-    assert_eq!(
-        v.status_texts(&ctx)[4],
-        format!("{}%", (fitted * 100.0).round())
-    );
+    assert_eq!(v.status_texts(&ctx)[4], format!("{}%", (fitted * 100.0).round()));
     press(&mut v, u32::from(b'+'), &mut ctx);
     assert_eq!(v.view.zoom, Zoom::Scale(0.2));
     press(&mut v, keysym::KP_SUBTRACT, &mut ctx);
@@ -195,11 +172,7 @@ fn at_scale_1_5_actual_size_shows_each_picture_pixel_on_one_device_pixel() {
     let middle = lay.view.scaled(2);
     let (mx, my) = (middle.x + middle.width / 2, middle.y + middle.height / 2);
     let hole = c.pixels[(my * c.device_size().0 as i32 + mx) as usize];
-    assert_eq!(
-        hole >> 24,
-        0,
-        "the window leaves the box clear over the layer"
-    );
+    assert_eq!(hole >> 24, 0, "the window leaves the box clear over the layer");
     let device = at.scaled_by(1.5);
     let mut layer = Canvas::new(device.width as u32, device.height as u32);
     v.draw_layer(MAIN, &mut layer, &ctx);
@@ -209,19 +182,11 @@ fn at_scale_1_5_actual_size_shows_each_picture_pixel_on_one_device_pixel() {
     let picture = lay.device_view().intersect(&Rect::new(ox, oy, 800, 600));
     for x in picture.x..picture.right() {
         let red = (px(x - device.x, y0 + 300) >> 16) & 0xFF;
-        assert_eq!(
-            red as i32,
-            (x - ox) % 256,
-            "device column {x} is one picture column"
-        );
+        assert_eq!(red as i32, (x - ox) % 256, "device column {x} is one picture column");
     }
     for y in picture.y..picture.bottom() {
         let green = (px(x0 + 400, y - device.y) >> 8) & 0xFF;
-        assert_eq!(
-            green as i32,
-            (y - oy) % 256,
-            "device row {y} is one picture row"
-        );
+        assert_eq!(green as i32, (y - oy) % 256, "device row {y} is one picture row");
     }
 }
 
@@ -236,8 +201,7 @@ fn the_layer_key_holds_over_a_hover_and_moves_with_the_zoom_and_the_frame() {
     let drawn = |v: &mut Viewer, ctx: &mut Ctx| {
         let mut c = Canvas::with_scale(640, 520, 2);
         ctx.at_scale(2, |ctx| v.draw(MAIN, &mut c, ctx));
-        v.layer_key(MAIN, ctx)
-            .expect("the main window keys its layer")
+        v.layer_key(MAIN, ctx).expect("the main window keys its layer")
     };
     let before = drawn(&mut v, &mut ctx);
     let over = button_at(&v, 0, &ctx);
@@ -247,11 +211,7 @@ fn the_layer_key_holds_over_a_hover_and_moves_with_the_zoom_and_the_frame() {
     let zoomed = drawn(&mut v, &mut ctx);
     assert_ne!(zoomed, before, "a zoom draws the layer again");
     v.frame += 1;
-    assert_ne!(
-        drawn(&mut v, &mut ctx),
-        zoomed,
-        "a frame draws the layer again"
-    );
+    assert_ne!(drawn(&mut v, &mut ctx), zoomed, "a frame draws the layer again");
 }
 
 #[test]
@@ -314,10 +274,7 @@ fn f11_and_a_double_click_go_full_screen_and_escape_comes_back() {
     let r = press(&mut v, keysym::F11, &mut ctx);
     assert_eq!(r.fullscreen, Some(true));
     assert_eq!(v.box_rect(&ctx), Rect::new(0, 0, 320, 240));
-    assert_eq!(
-        press(&mut v, keysym::ESCAPE, &mut ctx).fullscreen,
-        Some(false)
-    );
+    assert_eq!(press(&mut v, keysym::ESCAPE, &mut ctx).fullscreen, Some(false));
     let click = |time| {
         Event::Pointer(PointerInput::Press {
             x: 160,
@@ -347,10 +304,7 @@ fn a_window_dragged_out_of_full_screen_has_its_bars_and_no_slideshow() {
     assert_eq!(r, Reply::none(), "after Esc nothing is left to do");
     press(&mut v, keysym::RIGHT, &mut ctx);
     v.event(MAIN, Event::Fullscreen(true), &mut ctx);
-    assert!(
-        v.full && !v.slides.on,
-        "the show is over once a key went on"
-    );
+    assert!(v.full && !v.slides.on, "the show is over once a key went on");
 }
 
 #[test]
@@ -408,15 +362,8 @@ fn a_slideshow_goes_full_screen_and_steps_every_three_seconds() {
     assert_eq!(name(&v), "1.bmp", "and round again");
     ctrl(&mut v, u32::from(b'r'), &mut ctx);
     due_at(&mut v, due + SLIDE * 2);
-    assert_eq!(
-        name(&v),
-        "1.bmp",
-        "it holds on a picture turned on screen only"
-    );
-    assert_eq!(
-        press(&mut v, keysym::ESCAPE, &mut ctx).fullscreen,
-        Some(false)
-    );
+    assert_eq!(name(&v), "1.bmp", "it holds on a picture turned on screen only");
+    assert_eq!(press(&mut v, keysym::ESCAPE, &mut ctx).fullscreen, Some(false));
     assert_eq!(v.slide_due, None);
 }
 
@@ -629,10 +576,7 @@ fn a_slideshow_shows_the_title_over_the_picture_until_t_and_keeps_that() {
     let with = layer(&mut v, &ctx);
     press(&mut v, u32::from(b'T'), &mut ctx);
     let without = layer(&mut v, &ctx);
-    assert!(
-        with.0 != without.0 && with.1 != without.1,
-        "in the layer too"
-    );
+    assert!(with.0 != without.0 && with.1 != without.1, "in the layer too");
     press(&mut v, u32::from(b't'), &mut ctx);
     let (jobs, _queued) = std::sync::mpsc::channel();
     v.jobs = Some(jobs);
@@ -669,11 +613,7 @@ fn a_right_click_during_a_slideshow_opens_its_menu() {
             "Fast (1.5 seconds)",
             "Exit Slide Show",
         ];
-        names
-            .iter()
-            .zip(on)
-            .map(|(n, c)| (n.to_string(), c))
-            .collect()
+        names.iter().zip(on).map(|(n, c)| (n.to_string(), c)).collect()
     };
     let on = [4, 5, 9];
     assert_eq!(
@@ -710,11 +650,7 @@ fn a_right_click_during_a_slideshow_opens_its_menu() {
     assert!(!v.keeps_awake());
     press(&mut v, keysym::MENU, &mut ctx);
     let edit = v.event(MAIN, letter('e'), &mut ctx);
-    assert_eq!(
-        edit.spawn.len(),
-        1,
-        "outside a show the menu is the picture's"
-    );
+    assert_eq!(edit.spawn.len(), 1, "outside a show the menu is the picture's");
 }
 
 #[test]
@@ -734,12 +670,9 @@ fn the_picture_before_stays_in_the_box_until_the_next_opens_or_half_a_second_pas
         let on_box = rows.take(b.height as usize).flatten().copied();
         (on_box.collect::<Vec<u32>>(), layer.pixels, v.layer(MAIN))
     };
-    for (first, fraction) in [
-        ("1.bmp", None),
-        ("2.bmp", None),
-        ("1.bmp", Some(1.5)),
-        ("2.bmp", Some(1.5)),
-    ] {
+    for (first, fraction) in
+        [("1.bmp", None), ("2.bmp", None), ("1.bmp", Some(1.5)), ("2.bmp", Some(1.5))]
+    {
         for ends in ["opens", "fails", "takes long"] {
             let mut v = opened(dir.path().join(first));
             v.follow_fraction(MAIN, fraction);
@@ -821,10 +754,7 @@ fn a_slideshow_shows_a_slow_picture_for_three_seconds_once_it_opens() {
     assert_eq!(name(&v), "2.bmp", "it holds while the picture opens");
     let opened_at = start + Duration::from_secs(5);
     v.clock = Some(opened_at);
-    v.handle(load::run(Job::Open {
-        generation: v.generation,
-        path: dir.path().join("2.bmp"),
-    }));
+    v.handle(load::run(Job::Open { generation: v.generation, path: dir.path().join("2.bmp") }));
     assert!(v.picture.is_some());
     assert_eq!(v.slide_due, Some(opened_at + SLIDE));
     due_at(&mut v, start + SLIDE * 2);
@@ -901,11 +831,7 @@ fn a_moving_picture_steps_its_frames_as_they_come_due() {
             animated_file: false,
         }),
     });
-    assert_eq!(
-        v.picture.as_ref().map(|p| p.frames.len()),
-        Some(2),
-        "a stale decode is dropped"
-    );
+    assert_eq!(v.picture.as_ref().map(|p| p.frames.len()), Some(2), "a stale decode is dropped");
 }
 
 #[test]
@@ -921,15 +847,9 @@ fn delete_asks_then_sends_the_picture_to_the_recycle_bin_and_shows_the_next() {
     let mut ctx = test_ctx();
     press(&mut v, keysym::DELETE, &mut ctx);
     let (b, (path, erase, _)) = v.delete.up().expect("the prompt is up");
-    assert_eq!(
-        (path.as_path(), *erase),
-        (pics.join("a.bmp").as_path(), false)
-    );
+    assert_eq!((path.as_path(), *erase), (pics.join("a.bmp").as_path(), false));
     assert_eq!(b.title, "Confirm File Delete");
-    assert_eq!(
-        b.fields.text,
-        "Are you sure you want to send 'a.bmp' to the Recycle Bin?"
-    );
+    assert_eq!(b.fields.text, "Are you sure you want to send 'a.bmp' to the Recycle Bin?");
     assert_eq!(b.fields.default, 0, "Enter is Yes");
     let win = v.delete.win().expect("its window");
     v.event(win, key(keysym::RETURN, Mods::default()), &mut ctx);
@@ -975,12 +895,7 @@ fn shift_delete_erases_the_file_it_asked_about_and_no_other_under_its_name() {
 
 #[test]
 fn delete_that_asks_nothing_takes_the_picture_on_screen_and_no_other() {
-    let dir = folder(&[
-        ("a.bmp", 4, 4),
-        ("b.bmp", 4, 4),
-        ("c.bmp", 4, 4),
-        ("d.bmp", 4, 4),
-    ]);
+    let dir = folder(&[("a.bmp", 4, 4), ("b.bmp", 4, 4), ("c.bmp", 4, 4), ("d.bmp", 4, 4)]);
     let config = dir.path().join("config.toml");
     std::fs::write(&config, "[recycle_bin]\nconfirm = false\n").unwrap();
     let _bin = reprisefs::trash::TempBin::at(dir.path());
@@ -1121,10 +1036,7 @@ fn delete_takes_no_file_that_came_after_what_the_box_shows() {
         };
         let said = v.error.shown().map(|b| b.fields.text.clone());
         assert_eq!(said, Some(format!("{changed}{more}")), "{case}");
-        assert_eq!(
-            (size(&v), v.view.turns),
-            (now, u8::from(shows == Shows::Turned))
-        );
+        assert_eq!((size(&v), v.view.turns), (now, u8::from(shows == Shows::Turned)));
 
         if shows == Shows::Unreadable {
             std::fs::write(&path, b"no picture").unwrap();
@@ -1143,11 +1055,7 @@ fn delete_takes_a_file_with_the_same_bytes_under_another_stamp() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("a.jpg");
-    std::fs::write(
-        dir.path().join("config.toml"),
-        "[recycle_bin]\nconfirm = false\n",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("config.toml"), "[recycle_bin]\nconfirm = false\n").unwrap();
     let _bin = reprisefs::trash::TempBin::at(dir.path());
     let mut ctx = test_ctx();
     let turn = |v: &mut Viewer, ctx: &mut Ctx| {
@@ -1158,13 +1066,10 @@ fn delete_takes_a_file_with_the_same_bytes_under_another_stamp() {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     };
     type Touch<'a> = &'a dyn Fn(&mut Viewer, &mut Ctx);
-    for (touch, why) in [
-        (&turn as Touch, "the viewer's own turn"),
-        (&rights as Touch, "other rights"),
-    ] {
-        image::RgbImage::new(6, 4)
-            .save_with_format(&path, image::ImageFormat::Jpeg)
-            .unwrap();
+    for (touch, why) in
+        [(&turn as Touch, "the viewer's own turn"), (&rights as Touch, "other rights")]
+    {
+        image::RgbImage::new(6, 4).save_with_format(&path, image::ImageFormat::Jpeg).unwrap();
         let mut v = opened(path.clone());
         let stamp = |v: &Viewer| v.picture.as_ref().unwrap().stamp;
         let read = stamp(&v);
@@ -1186,11 +1091,7 @@ fn delete_compares_the_bytes_where_a_drive_tells_no_two_writes_apart_by_their_ti
     }
     let dir = folder(&[]);
     let path = dir.path().join("a.bmp");
-    std::fs::write(
-        dir.path().join("config.toml"),
-        "[recycle_bin]\nconfirm = false\n",
-    )
-    .unwrap();
+    std::fs::write(dir.path().join("config.toml"), "[recycle_bin]\nconfirm = false\n").unwrap();
     let _bin = reprisefs::trash::TempBin::at(dir.path());
     let mut ctx = test_ctx();
     for (time, rewritten) in [
@@ -1219,11 +1120,8 @@ fn delete_of_someone_elses_picture_says_whose_it_is() {
     let dir = folder(&[("dunes.bmp", 4, 4)]);
     let path = dir.path().join("dunes.bmp");
     let mut v = opened(path.clone());
-    let others = reprisefs::owners::Others {
-        people: vec!["Anna".into()],
-        files: 1,
-        ..Default::default()
-    };
+    let others =
+        reprisefs::owners::Others { people: vec!["Anna".into()], files: 1, ..Default::default() };
     let fate = reprisefs::bincap::Fate::Recycle;
     let mode = reprisefs::bincap::delete_mode(others.ask(), &[fate], false);
     let (_, seen) = v.on_screen().expect("the picture shows");
@@ -1249,10 +1147,7 @@ fn set_as_desktop_background_points_the_wallpaper_at_the_picture() {
     v.command(menu::title::FILE, menu::row::BACKGROUND, &ctx);
     let text = std::fs::read_to_string(&v.config).unwrap();
     let cfg = repriseconf::config::Config::parse(&text).unwrap();
-    assert_eq!(
-        cfg.wallpaper.image.as_deref(),
-        Some(dir.path().join("dunes.bmp").as_path())
-    );
+    assert_eq!(cfg.wallpaper.image.as_deref(), Some(dir.path().join("dunes.bmp").as_path()));
     assert_eq!(cfg.wallpaper.slideshow, None);
     assert!(text.starts_with("# mine\n") && text.contains("position = \"center\""));
 }
@@ -1268,26 +1163,16 @@ fn a_row_picked_from_the_menu_bar_redraws_the_bar_with_its_menu_closed() {
         Event::Key(KeyInput {
             sym: ch as u32,
             utf8: Some(ch.to_string()),
-            mods: Mods {
-                alt,
-                ..Mods::default()
-            },
+            mods: Mods { alt, ..Mods::default() },
             edit: None,
         })
     };
     v.event(MAIN, letter('f', true), &mut ctx);
     assert_eq!(v.bar.open, Some(menu::title::FILE));
     let reply = v.event(MAIN, letter('b', false), &mut ctx);
-    assert!(
-        std::fs::read_to_string(&v.config)
-            .unwrap()
-            .contains("dunes.bmp")
-    );
+    assert!(std::fs::read_to_string(&v.config).unwrap().contains("dunes.bmp"));
     assert_eq!(v.bar.open, None);
-    assert!(
-        reply.redraw,
-        "Set as Desktop Background redraws the File title flat"
-    );
+    assert!(reply.redraw, "Set as Desktop Background redraws the File title flat");
 }
 
 #[test]
@@ -1373,10 +1258,7 @@ fn the_screens_set_as_background_gives_the_picture_are_read_when_the_box_is_answ
     ctx.screen = Some("DP-1".into());
     assert_eq!(
         answer(&mut v, &mut ctx, win, 1),
-        (
-            PathBuf::from("/old.png"),
-            vec![own("DP-1", &picture), tv.clone()]
-        ),
+        (PathBuf::from("/old.png"), vec![own("DP-1", &picture), tv.clone()]),
         "This Screen is the screen the window moved to"
     );
 
@@ -1434,13 +1316,7 @@ fn edit_opens_the_picture_in_paint_and_show_in_folder_selects_it_in_explorer() {
     let mut v = opened(path.clone());
     let ctx = test_ctx();
     let edit = v.command(menu::title::FILE, menu::row::EDIT_PICTURE, &ctx);
-    assert_eq!(
-        edit.spawn,
-        [vec![
-            std::ffi::OsString::from("reprise-paint"),
-            path.clone().into()
-        ]]
-    );
+    assert_eq!(edit.spawn, [vec![std::ffi::OsString::from("reprise-paint"), path.clone().into()]]);
     let shown = v.command(menu::title::FILE, menu::row::SHOW_IN_FOLDER, &ctx);
     assert_eq!(
         shown.spawn,
@@ -1473,10 +1349,7 @@ fn the_context_menu_opens_on_a_right_click_and_the_menu_key_and_takes_access_key
         mods: Mods::default(),
     });
     v.event(MAIN, right, &mut ctx);
-    assert!(
-        v.popup(MAIN, &ctx).is_some(),
-        "a right-click opens the menu"
-    );
+    assert!(v.popup(MAIN, &ctx).is_some(), "a right-click opens the menu");
     let f = Event::Key(KeyInput {
         sym: u32::from(b'f'),
         utf8: Some("f".into()),
@@ -1495,10 +1368,7 @@ fn the_context_menu_opens_on_a_right_click_and_the_menu_key_and_takes_access_key
         edit: None,
     });
     let edit = v.event(MAIN, e, &mut ctx);
-    assert_eq!(
-        edit.spawn,
-        [vec![std::ffi::OsString::from("reprise-paint"), path.into()]]
-    );
+    assert_eq!(edit.spawn, [vec![std::ffi::OsString::from("reprise-paint"), path.into()]]);
 }
 
 #[test]
@@ -1527,9 +1397,7 @@ fn a_picture_of_a_type_the_desktop_does_not_show_greys_its_background_row_and_sa
         let mut v = path.map_or_else(|| Viewer::new(None), opened);
         v.sync_menus();
         match v.bar.row(title::FILE, row::BACKGROUND).0 {
-            MenuItem::Entry {
-                enabled, detail, ..
-            } => (enabled, detail),
+            MenuItem::Entry { enabled, detail, .. } => (enabled, detail),
             other => panic!("{other:?}"),
         }
     };
@@ -1571,32 +1439,18 @@ fn the_status_bar_keeps_the_name_whole_at_200_percent_text() {
     for v in [&shown, &missing] {
         let (bar, r) = v.status(&ctx).expect("the status bar");
         let name = &bar.panels[0].text;
-        let need = u.len(statusbar::fit_width(
-            &ctx.text,
-            name,
-            px,
-            statusbar::TEXT_PAD,
-            u,
-        ));
+        let need = u.len(statusbar::fit_width(&ctx.text, name, px, statusbar::TEXT_PAD, u));
         let lay = statusbar::layout(&bar, r, u);
         assert!(lay[0].width >= need, "{name}: {} < {need}", lay[0].width);
     }
     let (bar, _) = missing.status(&ctx).unwrap();
     let texts: Vec<&str> = bar.panels.iter().map(|p| p.text.as_str()).collect();
-    assert_eq!(
-        texts[1..],
-        ["1 of 2"],
-        "no empty panels beside a missing file"
-    );
+    assert_eq!(texts[1..], ["1 of 2"], "no empty panels beside a missing file");
 
     ctx.theme = blue;
     let (bar, _) = shown.status(&ctx).unwrap();
     let widths: Vec<i32> = bar.panels.iter().map(|p| p.width).collect();
-    assert_eq!(
-        widths,
-        [0, 80, 110, 80, 60],
-        "at 100% the name fits beside every panel"
-    );
+    assert_eq!(widths, [0, 80, 110, 80, 60], "at 100% the name fits beside every panel");
 }
 
 #[test]
@@ -1613,9 +1467,8 @@ fn status_panels_left_out_for_a_long_name_are_still_read() {
         Rect::new(0, 0, 720, 540),
     ));
     v.access(MAIN, &mut tree, &ctx);
-    let read: Vec<String> = (tree.nodes())
-        .filter_map(|(_, n)| n.value().map(str::to_owned))
-        .collect();
+    let read: Vec<String> =
+        (tree.nodes()).filter_map(|(_, n)| n.value().map(str::to_owned)).collect();
     for text in &v.status_texts(&ctx)[1..] {
         assert!(read.contains(text), "{text:?} is read");
     }
@@ -1691,13 +1544,7 @@ fn motion(v: &mut Viewer, (x, y): (i32, i32), ctx: &mut Ctx) -> Reply {
 fn click(v: &mut Viewer, i: usize, ctx: &mut Ctx) -> Reply {
     let (x, y) = button_at(v, i, ctx);
     let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
-    let down = PointerInput::Press {
-        x,
-        y,
-        button,
-        time: 0,
-        mods,
-    };
+    let down = PointerInput::Press { x, y, button, time: 0, mods };
     v.event(MAIN, Event::Pointer(down), ctx);
     let up = PointerInput::Release { x, y, button, mods };
     v.event(MAIN, Event::Pointer(up), ctx)
@@ -1736,21 +1583,10 @@ fn a_press_dragged_off_its_button_runs_nothing() {
     let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
     let (x, y) = button_at(&v, NEXT, &ctx);
     let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
-    let down = PointerInput::Press {
-        x,
-        y,
-        button,
-        time: 0,
-        mods,
-    };
+    let down = PointerInput::Press { x, y, button, time: 0, mods };
     v.event(MAIN, Event::Pointer(down), &mut ctx);
     assert_eq!(v.tools.bar.pressed, Some(NEXT));
-    let up = PointerInput::Release {
-        x: 160,
-        y: 150,
-        button,
-        mods,
-    };
+    let up = PointerInput::Release { x: 160, y: 150, button, mods };
     v.event(MAIN, Event::Pointer(up), &mut ctx);
     assert_eq!((name(&v), v.tools.bar.pressed), ("a.bmp".into(), None));
 }
@@ -1798,10 +1634,7 @@ fn a_rest_on_a_button_brings_up_its_name_and_key_and_a_key_takes_it_down() {
     assert_eq!(v.tip_text(ZOOM_IN).as_deref(), Some("Zoom In (Ctrl++)"));
     assert_eq!(v.tip_text(SLIDESHOW).as_deref(), Some("Slide Show (F5)"));
     let r = motion(&mut v, (at.0 + 1, at.1), &mut ctx);
-    assert!(
-        v.tools.tip_up && !r.tick,
-        "the tip stays while the pointer stays"
-    );
+    assert!(v.tools.tip_up && !r.tick, "the tip stays while the pointer stays");
     v.event(MAIN, key(keysym::CONTROL_L, Mods::default()), &mut ctx);
     assert!(!v.tools.tip_up && v.tools.rest.is_none());
 }
@@ -1870,11 +1703,7 @@ fn the_desktop_defaults_open_every_type_the_viewer_declares() {
     let entry = include_str!("../../../../data/apps/reprise-imageviewer.desktop");
     let defaults = include_str!("../../../../data/reprise-mimeapps.list");
     let declared = entry.lines().find_map(|l| l.strip_prefix("MimeType="));
-    let declared: Vec<&str> = declared
-        .unwrap()
-        .split(';')
-        .filter(|t| !t.is_empty())
-        .collect();
+    let declared: Vec<&str> = declared.unwrap().split(';').filter(|t| !t.is_empty()).collect();
     assert!(declared.contains(&"image/jxl") && declared.contains(&"image/avif"));
     for t in declared {
         let line = format!("{t}=reprise-imageviewer.desktop");
@@ -1896,9 +1725,7 @@ fn an_opened_picture_goes_to_the_recent_files_and_its_neighbours_and_an_unreadab
     v.go(Step::Next);
     assert_eq!(v.folder.current(), Some(dir.path().join("b.bmp").as_path()));
     v.recent.settle();
-    let marks = reprisefs::recent::RecentFiles::at(Some(xbel))
-        .bookmarks()
-        .to_vec();
+    let marks = reprisefs::recent::RecentFiles::at(Some(xbel)).bookmarks().to_vec();
     assert_eq!(marks.len(), 1, "{marks:?}");
     assert_eq!(marks[0].path, a);
     assert!(
@@ -1969,10 +1796,7 @@ fn the_sheet_lies_or_stands_as_the_picture_until_page_setup_turns_it() {
     let landscape = Event::Key(KeyInput {
         sym: u32::from('a'),
         utf8: Some("a".into()),
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: Some(reprisekit::textedit::EditKey::Insert("a".into())),
     });
     v.event(paper, landscape, &mut ctx);
@@ -2012,9 +1836,8 @@ fn zip_of_photos() -> (tempfile::TempDir, PathBuf, PathBuf) {
         .status()
         .unwrap();
     assert!(made.success());
-    let copy = reprisefs::archive::scratch(&reprisefs::archive::Store::Cache)
-        .unwrap()
-        .join("a.bmp");
+    let copy =
+        reprisefs::archive::scratch(&reprisefs::archive::Store::Cache).unwrap().join("a.bmp");
     std::fs::write(&copy, bmp(2, 2)).unwrap();
     reprisefs::archivecopy::set_origin(&copy, &zip, Path::new("a.bmp")).unwrap();
     (dir, zip, copy)
@@ -2029,10 +1852,7 @@ fn next_and_previous_walk_the_pictures_of_the_compressed_folder_a_copy_came_out_
     v.go(Step::Next);
     let b = v.folder.current().unwrap().to_path_buf();
     assert_eq!(b.file_name().unwrap(), "b.bmp");
-    assert!(
-        reprisefs::archive::is_copy(&b),
-        "b.bmp is copied out to show"
-    );
+    assert!(reprisefs::archive::is_copy(&b), "b.bmp is copied out to show");
     assert_eq!(v.picture.as_ref().map(|p| p.size()), Some((4, 4)));
     assert_eq!(v.folder.position(), "2 of 2");
     v.go(Step::Previous);
@@ -2040,11 +1860,7 @@ fn next_and_previous_walk_the_pictures_of_the_compressed_folder_a_copy_came_out_
     assert_eq!(a.file_name().unwrap(), "a.bmp");
     assert_ne!(a, copy, "a.bmp is copied out again");
     assert_eq!(v.picture.as_ref().map(|p| p.size()), Some((2, 2)));
-    assert_eq!(
-        v.folder.pictures[1],
-        zip.join("b.bmp"),
-        "b.bmp stands as its address again"
-    );
+    assert_eq!(v.folder.pictures[1], zip.join("b.bmp"), "b.bmp stands as its address again");
     goes(&b);
 }
 
@@ -2066,10 +1882,9 @@ fn a_picture_copied_out_of_a_compressed_folder_can_be_pasted_once_another_shows(
     v.jobs = Some(jobs);
     v.go(Step::Next);
     v.sync_menus();
-    for (title, row) in [
-        (menu::title::EDIT, menu::row::COPY),
-        (menu::title::FILE, menu::row::SHOW_IN_FOLDER),
-    ] {
+    for (title, row) in
+        [(menu::title::EDIT, menu::row::COPY), (menu::title::FILE, menu::row::SHOW_IN_FOLDER)]
+    {
         assert!(!v.row_live(title, row), "b.bmp is no file yet");
     }
     v.jobs = None;
@@ -2136,15 +1951,8 @@ fn a_compressed_folders_pictures_are_those_beside_it_by_name_in_name_order() {
         entry("sub/deeper.png"),
     ];
     let picked = walk::pictures(&entries, Path::new(""));
-    let names: Vec<_> = picked
-        .iter()
-        .map(|e| e.path.display().to_string())
-        .collect();
-    assert_eq!(
-        names,
-        ["img10.png", "img9.png"],
-        "listing order, sorted when shown"
-    );
+    let names: Vec<_> = picked.iter().map(|e| e.path.display().to_string()).collect();
+    assert_eq!(names, ["img10.png", "img9.png"], "listing order, sorted when shown");
     let (_dir, zip, copy) = zip_of_photos();
     let mut w = walk::Walk::of(&copy).expect("a copy that says where it came from");
     let listed = w.listed(picked);
@@ -2165,13 +1973,7 @@ mod glass {
 
     fn left(v: &mut Viewer, (x, y): (i32, i32), ctx: &mut Ctx) -> Reply {
         let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
-        let down = PointerInput::Press {
-            x,
-            y,
-            button,
-            time: 0,
-            mods,
-        };
+        let down = PointerInput::Press { x, y, button, time: 0, mods };
         v.event(MAIN, Event::Pointer(down), ctx);
         let up = PointerInput::Release { x, y, button, mods };
         v.event(MAIN, Event::Pointer(up), ctx)
@@ -2199,21 +2001,11 @@ mod glass {
         let strip = v.strip_layout(&ctx).expect("a strip").strip;
         let status = v.status(&ctx).expect("the status bar").1;
         let b = v.box_rect(&ctx);
-        assert_eq!(
-            b.y,
-            bar.bottom(),
-            "the picture starts under the command bar"
-        );
+        assert_eq!(b.y, bar.bottom(), "the picture starts under the command bar");
         assert_eq!(b.bottom(), status.y, "and ends over the status bar");
         assert_eq!(status.bottom(), strip.y, "which sits on the strip");
         assert_eq!(strip.bottom(), 480, "at the window's foot");
-        let labels: Vec<&str> = v
-            .commands
-            .bar
-            .left
-            .iter()
-            .map(|c| c.label.as_str())
-            .collect();
+        let labels: Vec<&str> = v.commands.bar.left.iter().map(|c| c.label.as_str()).collect();
         assert_eq!(labels, ["File", "Print", "Edit"]);
         for i in [Interface::Classic, Interface::Blue] {
             let mut ctx = test_ctx();
@@ -2224,27 +2016,14 @@ mod glass {
     }
 
     fn alt_tap(v: &mut Viewer, ctx: &mut Ctx) {
-        let alt = KeyInput {
-            sym: keysym::ALT_L,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        };
+        let alt = KeyInput { sym: keysym::ALT_L, utf8: None, mods: Mods::default(), edit: None };
         v.event(MAIN, Event::Key(alt.clone()), ctx);
         v.event(MAIN, Event::KeyUp(alt), ctx);
     }
 
     fn letter(ch: char, alt: bool) -> Event {
-        let mods = Mods {
-            alt,
-            ..Mods::default()
-        };
-        Event::Key(KeyInput {
-            sym: ch as u32,
-            utf8: Some(ch.to_string()),
-            mods,
-            edit: None,
-        })
+        let mods = Mods { alt, ..Mods::default() };
+        Event::Key(KeyInput { sym: ch as u32, utf8: Some(ch.to_string()), mods, edit: None })
     }
 
     #[test]
@@ -2253,11 +2032,7 @@ mod glass {
         let mut ctx = glass_ctx();
         let mut v = tooled(dir.path().join("a.bmp"), &mut ctx);
         assert!(!v.menu_shown(&ctx));
-        assert_eq!(
-            v.cmdbar_layout(&ctx).unwrap().bar.y,
-            0,
-            "the command bar tops the window"
-        );
+        assert_eq!(v.cmdbar_layout(&ctx).unwrap().bar.y, 0, "the command bar tops the window");
         let at = command_at(&v, 0, &ctx);
         left(&mut v, at, &mut ctx);
         assert_eq!(v.bar.open, None, "a press there is the command bar's");
@@ -2268,11 +2043,7 @@ mod glass {
         assert_eq!(v.bar.active, Some(0), "File is lit");
         let row = reprisekit::controls::menubar::bar_h(&ctx.theme.controls());
         assert_eq!(v.cmdbar_layout(&ctx).unwrap().bar.y, row);
-        assert_eq!(
-            v.box_rect(&ctx).y,
-            picture.y + row,
-            "the picture moves down"
-        );
+        assert_eq!(v.box_rect(&ctx).y, picture.y + row, "the picture moves down");
         alt_tap(&mut v, &mut ctx);
         assert!(!v.menu_shown(&ctx));
         assert_eq!(v.box_rect(&ctx), picture);
@@ -2341,11 +2112,7 @@ mod glass {
         let at = strip_at(&v, Button::Size, &ctx);
         assert!(v.strip_model().fitted);
         left(&mut v, at, &mut ctx);
-        assert_eq!(
-            v.view_layout(&ctx).scale,
-            1.0,
-            "fitted, it shows actual size"
-        );
+        assert_eq!(v.view_layout(&ctx).scale, 1.0, "fitted, it shows actual size");
         left(&mut v, at, &mut ctx);
         assert_eq!(v.view.zoom, Zoom::Fit, "zoomed, it fits again");
         let at = strip_at(&v, Button::Delete, &ctx);
@@ -2364,10 +2131,7 @@ mod glass {
         let i = v.tools.rest.expect("a rest").on;
         assert_eq!(v.tip_text(i).as_deref(), Some("Slide Show (F5)"));
         left(&mut v, at, &mut ctx);
-        assert!(
-            v.slide_due.is_some() && v.full,
-            "the slide show runs full screen"
-        );
+        assert!(v.slide_due.is_some() && v.full, "the slide show runs full screen");
     }
 
     #[test]
@@ -2392,10 +2156,7 @@ mod glass {
         let mut v = tooled(path.clone(), &mut ctx);
         let at = command_at(&v, 2, &ctx);
         let edit = left(&mut v, at, &mut ctx);
-        assert_eq!(
-            edit.spawn,
-            [vec![std::ffi::OsString::from("reprise-paint"), path.into()]]
-        );
+        assert_eq!(edit.spawn, [vec![std::ffi::OsString::from("reprise-paint"), path.into()]]);
         let at = command_at(&v, 0, &ctx);
         left(&mut v, at, &mut ctx);
         assert!(v.popup(MAIN, &ctx).is_some(), "File opens its menu");
@@ -2403,9 +2164,7 @@ mod glass {
         press(&mut v, keysym::ESCAPE, &mut ctx);
         assert!(v.popup(MAIN, &ctx).is_none());
         assert_eq!(v.commands.bar.pressed, None, "let go once the menu closes");
-        let drop = v.cmdbar_layout(&ctx).unwrap().items[1]
-            .drop
-            .expect("Print splits");
+        let drop = v.cmdbar_layout(&ctx).unwrap().items[1].drop.expect("Print splits");
         left(&mut v, middle(drop), &mut ctx);
         assert!(v.popup(MAIN, &ctx).is_some(), "Print's drop opens its menu");
         assert_eq!(v.commands.bar.pressed, Some(Hit::ItemDrop(1)));
@@ -2452,11 +2211,7 @@ mod glass {
             })
             .collect();
         assert_eq!(rows.first().map(String::as_str), Some("Open..."));
-        assert_eq!(
-            rows[rows.len() - 5..],
-            ["-", "Print...", "Edit", "-", "Exit"],
-            "{rows:?}"
-        );
+        assert_eq!(rows[rows.len() - 5..], ["-", "Print...", "Edit", "-", "Exit"], "{rows:?}");
     }
 
     #[test]
@@ -2485,11 +2240,7 @@ mod glass {
         assert_eq!(v.commands.bar.focus, Some(Hit::Item(0)));
         assert_eq!(focused(&mut v, &ctx).as_deref(), Some("File"));
         press(&mut v, keysym::RIGHT, &mut ctx);
-        assert_eq!(
-            v.commands.bar.focus,
-            Some(Hit::Item(1)),
-            "Right walks the bar"
-        );
+        assert_eq!(v.commands.bar.focus, Some(Hit::Item(1)), "Right walks the bar");
         assert_eq!(name(&v), "a.bmp", "and leaves the picture be");
         press(&mut v, keysym::TAB, &mut ctx);
         assert_eq!((v.pane, v.commands.bar.focus), (strip::Pane::Strip, None));
@@ -2505,22 +2256,8 @@ mod glass {
         assert_eq!(v.pane, strip::Pane::Picture);
         press(&mut v, keysym::LEFT, &mut ctx);
         assert_eq!(name(&v), "a.bmp", "the picture has the arrows again");
-        v.event(
-            MAIN,
-            key(
-                keysym::ISO_LEFT_TAB,
-                Mods {
-                    shift: true,
-                    ..Mods::default()
-                },
-            ),
-            &mut ctx,
-        );
-        assert_eq!(
-            v.strip_model().focus,
-            Some(Button::Delete),
-            "Shift+Tab comes in at the end"
-        );
+        v.event(MAIN, key(keysym::ISO_LEFT_TAB, Mods { shift: true, ..Mods::default() }), &mut ctx);
+        assert_eq!(v.strip_model().focus, Some(Button::Delete), "Shift+Tab comes in at the end");
         assert_eq!(focused(&mut v, &ctx).as_deref(), Some("Delete"));
     }
 
@@ -2556,10 +2293,7 @@ mod glass {
         for mode in reprisekit::glass::Mode::ALL {
             for s in [1, 2] {
                 let mut ctx = glass_ctx();
-                let g = reprisekit::glass::Settings {
-                    mode,
-                    ..Default::default()
-                };
+                let g = reprisekit::glass::Settings { mode, ..Default::default() };
                 ctx.theme = reprisekit::interfaces::theme_with(
                     Interface::Glass,
                     Default::default(),
@@ -2620,12 +2354,7 @@ mod saving {
 
     fn see_through_png_pixels() -> image::RgbaImage {
         image::RgbaImage::from_fn(4, 2, |x, y| {
-            image::Rgba([
-                x as u8 * 60,
-                y as u8 * 100,
-                30,
-                if x == 0 { 128 } else { 255 },
-            ])
+            image::Rgba([x as u8 * 60, y as u8 * 100, 30, if x == 0 { 128 } else { 255 }])
         })
     }
 
@@ -2639,15 +2368,12 @@ mod saving {
         if let Some(exif) = exif {
             enc.set_exif_metadata(exif).unwrap();
         }
-        enc.write_image(img.as_raw(), 6, 4, image::ExtendedColorType::Rgb8)
-            .unwrap();
+        enc.write_image(img.as_raw(), 6, 4, image::ExtendedColorType::Rgb8).unwrap();
         bytes
     }
 
     fn rgba(path: &Path) -> image::RgbaImage {
-        image::load_from_memory(&std::fs::read(path).unwrap())
-            .unwrap()
-            .to_rgba8()
+        image::load_from_memory(&std::fs::read(path).unwrap()).unwrap().to_rgba8()
     }
 
     fn near(a: [u8; 4], b: [u8; 4], by: u8) -> bool {
@@ -2657,11 +2383,7 @@ mod saving {
     /// Save As in `v` onto `path`, Files of type on row `filter`.
     fn save_as(v: &mut Viewer, ctx: &mut Ctx, path: PathBuf, filter: usize) {
         v.saveas_dialog();
-        v.saveas
-            .as_mut()
-            .expect("Save As is up")
-            .dlg
-            .set_filter(filter);
+        v.saveas.as_mut().expect("Save As is up").dlg.set_filter(filter);
         v.saveas_picked(path);
         land(v, ctx);
     }
@@ -2714,12 +2436,7 @@ mod saving {
         let want = rgba(&png);
         for (filter, ext) in [(0, "png"), (1, "jpg"), (3, "bmp")] {
             let mut v = opened(png.clone());
-            save_as(
-                &mut v,
-                &mut ctx,
-                dir.path().join(format!("{ext}copy")),
-                filter,
-            );
+            save_as(&mut v, &mut ctx, dir.path().join(format!("{ext}copy")), filter);
             let out = dir.path().join(format!("{ext}copy.{ext}"));
             let got = rgba(&out);
             assert_eq!(got.dimensions(), (4, 2), "{ext}");
@@ -2772,11 +2489,7 @@ mod saving {
         land(&mut v, &mut ctx);
         let jpg = std::fs::read(dir.path().join("b-dark.jpg")).unwrap();
         assert_eq!(&jpg[..3], &[0xFF, 0xD8, 0xFF], "a JPEG is written");
-        assert_eq!(
-            std::fs::read(&png).unwrap(),
-            see_through_png(),
-            "the PNG is left alone"
-        );
+        assert_eq!(std::fs::read(&png).unwrap(), see_through_png(), "the PNG is left alone");
     }
 
     #[test]
@@ -2791,9 +2504,7 @@ mod saving {
                 Pixels::Rgba(b) => format!("rgba {} alpha {}", b.len(), b[3]),
                 Pixels::Rgb(b) => format!("rgb {}", b.len()),
             };
-            Ok(format!("{said} {w}x{h} {}", how.extension())
-                .into_bytes()
-                .into())
+            Ok(format!("{said} {w}x{h} {}", how.extension()).into_bytes().into())
         };
         save_as(&mut v, &mut ctx, dir.path().join("pic"), 2);
         let out = std::fs::read_to_string(dir.path().join("pic.jxl")).unwrap();
@@ -2828,10 +2539,7 @@ mod saving {
         v.saveas_picked(other.clone());
         assert_eq!(
             question(&v),
-            Some(format!(
-                "{} already exists.\nDo you want to replace it?",
-                other.display()
-            ))
+            Some(format!("{} already exists.\nDo you want to replace it?", other.display()))
         );
         answer(&mut v, &mut ctx, true);
         land(&mut v, &mut ctx);
@@ -2851,9 +2559,7 @@ mod saving {
         assert_eq!(v.folder.current(), Some(b.as_path()));
         assert_eq!(v.folder.position(), "2 of 3");
         v.recent.settle();
-        let marks = reprisefs::recent::RecentFiles::at(Some(xbel))
-            .bookmarks()
-            .to_vec();
+        let marks = reprisefs::recent::RecentFiles::at(Some(xbel)).bookmarks().to_vec();
         assert!(marks.iter().any(|m| m.path == b), "{marks:?}");
     }
 
@@ -2870,10 +2576,7 @@ mod saving {
         assert_eq!(v.status_texts(&ctx)[0], "Saving the picture...");
         land(&mut v, &mut ctx);
         let after = std::fs::read(&path).unwrap();
-        assert!(
-            after.len() > before.len() && after.ends_with(&before[20..]),
-            "a segment in front"
-        );
+        assert!(after.len() > before.len() && after.ends_with(&before[20..]), "a segment in front");
         assert_eq!(v.status_texts(&ctx)[2], "4 x 6");
         assert_eq!(v.view.turns, 0, "the picture turned, not the view");
         let now = &v.picture.as_ref().unwrap().frames[0].0;
@@ -2883,11 +2586,7 @@ mod saving {
 
         v.command(menu::title::IMAGE, menu::row::FLIP_H, &ctx);
         land(&mut v, &mut ctx);
-        assert_eq!(
-            std::fs::read(&path).unwrap().len(),
-            after.len(),
-            "the tag rewritten"
-        );
+        assert_eq!(std::fs::read(&path).unwrap().len(), after.len(), "the tag rewritten");
         let flipped = opened(path).picture.unwrap().frames[0].0.clone();
         assert!(flipped.pixels == Orient::CW.then(Orient::FLIP_H).apply(&shown.pixels, (6, 4)));
     }
@@ -2905,18 +2604,11 @@ mod saving {
         let mut v = opened(link.clone());
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
         land(&mut v, &mut ctx);
-        assert!(
-            std::fs::symlink_metadata(&link)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(opened(real.clone()).status_texts(&ctx)[2], "4 x 6");
         let mode = std::fs::metadata(&real).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o640);
-        let names: Vec<_> = std::fs::read_dir(dir.path().join("shared"))
-            .unwrap()
-            .collect();
+        let names: Vec<_> = std::fs::read_dir(dir.path().join("shared")).unwrap().collect();
         assert_eq!(names.len(), 1, "no temporary file left");
     }
 
@@ -2932,13 +2624,7 @@ mod saving {
                 "2 x 4",
                 "Leaving the picture asks to save the turn.",
             ),
-            (
-                "spin.png",
-                apng(),
-                true,
-                "2 x 6",
-                "Only a JPEG turns in its file.",
-            ),
+            ("spin.png", apng(), true, "2 x 6", "Only a JPEG turns in its file."),
         ] {
             let path = dir.path().join(name);
             std::fs::write(&path, &bytes).unwrap();
@@ -2953,20 +2639,14 @@ mod saving {
             assert!(matches!(flip, MenuItem::Entry { enabled: false, .. }));
             v.command(menu::title::IMAGE, menu::row::FLIP_H, &ctx);
             assert_eq!(v.view.turns, 1, "{name}: a flip does nothing");
-            assert_eq!(
-                std::fs::read(&path).unwrap(),
-                bytes,
-                "{name} is left as it was"
-            );
+            assert_eq!(std::fs::read(&path).unwrap(), bytes, "{name} is left as it was");
         }
     }
 
     #[test]
     fn save_as_onto_an_animated_png_shown_as_a_still_says_the_other_frames_go() {
-        let small = repriseapp::decode::Budget {
-            pixels: 60,
-            ..repriseapp::decode::Budget::viewer()
-        };
+        let small =
+            repriseapp::decode::Budget { pixels: 60, ..repriseapp::decode::Budget::viewer() };
         let p = crate::load::picture(&apng(), small).unwrap();
         assert_eq!(p.frames.len(), 1, "two 6x2 frames pass the budget");
         assert!(p.animated_file);
@@ -3032,10 +2712,7 @@ mod saving {
         let r = press_button(&mut v, &mut ctx, 0);
         assert!(!r.quit && v.saveas.is_some(), "Yes opens Save As");
         v.saveas_picked(dir.path().join("turned.png"));
-        assert!(
-            land(&mut v, &mut ctx).quit,
-            "the save done, the close goes on"
-        );
+        assert!(land(&mut v, &mut ctx).quit, "the save done, the close goes on");
         assert!(dir.path().join("turned.png").exists());
         let mut v = opened(dir.path().join("a.bmp"));
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
@@ -3109,8 +2786,7 @@ mod saving {
         let mut out = Vec::new();
         let mut enc = png::Encoder::with_info(&mut out, info).unwrap();
         if extra == "tEXt" {
-            enc.add_text_chunk("Comment".into(), "hello".into())
-                .unwrap();
+            enc.add_text_chunk("Comment".into(), "hello".into()).unwrap();
         }
         let mut w = enc.write_header().unwrap();
         let len = 4 * 2 * 4 * if deep { 2 } else { 1 };
@@ -3134,8 +2810,7 @@ mod saving {
         let mut file = Vec::new();
         let enc = png::Encoder::with_info(&mut file, info).unwrap();
         let mut w = enc.write_header().unwrap();
-        w.write_image_data(see_through_png_pixels().as_raw())
-            .unwrap();
+        w.write_image_data(see_through_png_pixels().as_raw()).unwrap();
         w.finish().unwrap();
         file
     }
@@ -3160,14 +2835,9 @@ mod saving {
         let want = want.rotate90().to_rgba8();
         let got = rgba(&path);
         assert_eq!(got.dimensions(), (4, 2), "turned by its tag and the view");
-        assert!(
-            got == want,
-            "its tag's mirror and turn first, then the view's turn"
-        );
+        assert!(got == want, "its tag's mirror and turn first, then the view's turn");
         let file = std::fs::read(&path).unwrap();
-        let r = png::Decoder::new(std::io::Cursor::new(file))
-            .read_info()
-            .unwrap();
+        let r = png::Decoder::new(std::io::Cursor::new(file)).read_info().unwrap();
         assert_eq!(
             r.info().exif_metadata.as_deref(),
             Some(&orientation_tiff(1)[..]),
@@ -3186,11 +2856,7 @@ mod saving {
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         let shown = &v.picture.as_ref().unwrap().frames[0].0;
-        assert_eq!(
-            (shown.width, shown.height),
-            (4, 2),
-            "a facing after the pixels is not shown"
-        );
+        assert_eq!((shown.width, shown.height), (4, 2), "a facing after the pixels is not shown");
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
         v.event(MAIN, Event::CloseRequest, &mut ctx);
         assert!(
@@ -3203,13 +2869,8 @@ mod saving {
         let copy = dir.path().join("copy.png");
         v.saveas_picked(copy.clone());
         land(&mut v, &mut ctx);
-        let want = image::DynamicImage::ImageRgba8(see_through_png_pixels())
-            .rotate90()
-            .to_rgba8();
-        assert!(
-            rgba(&copy) == want,
-            "the copy is turned once, as the view is"
-        );
+        let want = image::DynamicImage::ImageRgba8(see_through_png_pixels()).rotate90().to_rgba8();
+        assert!(rgba(&copy) == want, "the copy is turned once, as the view is");
     }
 
     /// A profile's header of color `space` and nothing read past it.
@@ -3223,9 +2884,7 @@ mod saving {
 
     fn tagged(how: &Still, icc: &[u8]) -> Vec<u8> {
         let px: Vec<u8> = (0..6 * 4 * 3).map(|i| i * 3).collect();
-        reprisefs::stillfile::encode_in(Pixels::Rgb(&px), 6, 4, how, Some(icc))
-            .unwrap()
-            .bytes
+        reprisefs::stillfile::encode_in(Pixels::Rgb(&px), 6, 4, how, Some(icc)).unwrap().bytes
     }
 
     #[test]
@@ -3237,10 +2896,7 @@ mod saving {
         for (name, how) in [("a.jpg", Still::Jpg(90)), ("a.png", png)] {
             let path = dir.path().join(name);
             std::fs::write(&path, tagged(&how, &icc)).unwrap();
-            let resized = Resize {
-                size: (12, 8),
-                filter: repriseapp::picture::Filter::Nearest,
-            };
+            let resized = Resize { size: (12, 8), filter: repriseapp::picture::Filter::Nearest };
             for (what, size, filter) in [
                 ("as it is", (6, 4), 0),
                 ("as it is", (6, 4), 1),
@@ -3336,10 +2992,7 @@ mod saving {
         let mut ctx = test_ctx();
         let mut v = opened(dir.path().join("a.bmp"));
         v.encoder = |_, _, _, _, _| {
-            Ok(reprisefs::stillfile::Coded {
-                bytes: b"jxl".to_vec(),
-                profile_refused: true,
-            })
+            Ok(reprisefs::stillfile::Coded { bytes: b"jxl".to_vec(), profile_refused: true })
         };
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
         v.saveas_dialog();
@@ -3487,21 +3140,15 @@ mod saving {
         let mut enc = png::Encoder::new(&mut file, 4, 2);
         enc.set_color(png::ColorType::Rgba);
         let mut w = enc.write_header().unwrap();
-        for (kind, data) in [
-            (b"sRGB", &[0][..]),
-            (b"gAMA", &gama),
-            (b"cHRM", &chrm),
-            (b"pHYs", &phys),
-        ] {
+        for (kind, data) in
+            [(b"sRGB", &[0][..]), (b"gAMA", &gama), (b"cHRM", &chrm), (b"pHYs", &phys)]
+        {
             w.write_chunk(png::chunk::ChunkType(*kind), data).unwrap();
         }
-        w.write_image_data(see_through_png_pixels().as_raw())
-            .unwrap();
+        w.write_image_data(see_through_png_pixels().as_raw()).unwrap();
         w.finish().unwrap();
         let info = |bytes: &[u8]| {
-            let r = png::Decoder::new(std::io::Cursor::new(bytes.to_vec()))
-                .read_info()
-                .unwrap();
+            let r = png::Decoder::new(std::io::Cursor::new(bytes.to_vec())).read_info().unwrap();
             let i = r.info();
             let dims = i.pixel_dims.map(|d| (d.xppu, d.yppu, d.unit));
             (i.srgb, i.gama_chunk, i.chrm_chunk, dims)
@@ -3518,20 +3165,12 @@ mod saving {
             v.event(MAIN, Event::CloseRequest, &mut ctx);
             assert_eq!(
                 question(&v),
-                Some(format!(
-                    "Do you want to save the turned picture to {turns}.png?"
-                ))
+                Some(format!("Do you want to save the turned picture to {turns}.png?"))
             );
             press_button(&mut v, &mut ctx, 0);
-            assert!(
-                land(&mut v, &mut ctx).quit,
-                "{turns}: written over its file"
-            );
+            assert!(land(&mut v, &mut ctx).quit, "{turns}: written over its file");
             let dims = dims.map(|(x, y, u)| if turns == 1 { (y, x, u) } else { (x, y, u) });
-            assert_eq!(
-                info(&std::fs::read(&path).unwrap()),
-                (srgb, gama, chrm, dims)
-            );
+            assert_eq!(info(&std::fs::read(&path).unwrap()), (srgb, gama, chrm, dims));
         }
     }
 
@@ -3558,21 +3197,9 @@ mod saving {
         let mut ctx = test_ctx();
         let details = "Details such as text would be dropped.";
         for (name, bytes, lost) in [
-            (
-                "deep",
-                png_with(true, ""),
-                "Its 16 bits a channel would drop to 8.",
-            ),
-            (
-                "profile",
-                png_with(false, "iCCP"),
-                "Its color profile would be dropped.",
-            ),
-            (
-                "exif",
-                png_with(false, "eXIf"),
-                "Its Exif would be dropped.",
-            ),
+            ("deep", png_with(true, ""), "Its 16 bits a channel would drop to 8."),
+            ("profile", png_with(false, "iCCP"), "Its color profile would be dropped."),
+            ("exif", png_with(false, "eXIf"), "Its Exif would be dropped."),
             ("text", png_with(false, "tEXt"), details),
             ("spin", apng(), "Only the frame shown would be kept."),
         ] {
@@ -3590,11 +3217,7 @@ mod saving {
             let r = press_button(&mut v, &mut ctx, 0);
             assert!(!r.quit && v.saveas.is_some(), "{name}: Yes opens Save As");
             assert!(v.saving.is_none(), "{name}");
-            assert_eq!(
-                std::fs::read(&path).unwrap(),
-                bytes,
-                "{name} is left as it was"
-            );
+            assert_eq!(std::fs::read(&path).unwrap(), bytes, "{name} is left as it was");
         }
     }
 
@@ -3659,10 +3282,7 @@ mod saving {
             Some("a.png is turned on screen only. Do you want to save the turned picture?")
         );
         press_button(&mut v, &mut ctx, 0);
-        assert!(
-            v.saveas.is_some() && v.saving.is_none(),
-            "Yes opens Save As"
-        );
+        assert!(v.saveas.is_some() && v.saving.is_none(), "Yes opens Save As");
     }
 
     #[test]
@@ -3677,10 +3297,7 @@ mod saving {
         v.event(MAIN, Event::CloseRequest, &mut ctx);
         press_button(&mut v, &mut ctx, 0);
         assert!(!land(&mut v, &mut ctx).quit, "the viewer stays");
-        assert_eq!(
-            error(&v).as_deref(),
-            Some("Cannot save a.png: the disk is full")
-        );
+        assert_eq!(error(&v).as_deref(), Some("Cannot save a.png: the disk is full"));
         assert_eq!(v.view.turns, 1, "the turn stays");
         assert_eq!(std::fs::read(&path).unwrap(), see_through_png());
         v.leave(save::Leave::Quit);
@@ -3736,10 +3353,7 @@ mod saving {
             let bytes = std::fs::read(path).unwrap();
             let decoders = repriseapp::decode::Decoders::default_set();
             let budget = repriseapp::decode::Budget::viewer();
-            let c = decoders
-                .decode(&bytes, (u32::MAX, u32::MAX), budget)
-                .unwrap()
-                .canvas;
+            let c = decoders.decode(&bytes, (u32::MAX, u32::MAX), budget).unwrap().canvas;
             (bytes, c)
         };
         let (_, want) = shown(&path);
@@ -3749,20 +3363,10 @@ mod saving {
         for (filter, name) in [(1, "copy.jpg"), (0, "copy.png")] {
             save_as(&mut v, &mut ctx, dir.path().join(name), filter);
             let (copy, got) = shown(&dir.path().join(name));
-            assert!(
-                copy.windows(taken.len()).any(|w| w == taken),
-                "{name}: the date kept"
-            );
-            assert_eq!(
-                (got.width, got.height),
-                (4, 6),
-                "{name}: upright, not turned again"
-            );
+            assert!(copy.windows(taken.len()).any(|w| w == taken), "{name}: the date kept");
+            assert_eq!((got.width, got.height), (4, 6), "{name}: upright, not turned again");
             for (g, w) in got.pixels.iter().zip(&want.pixels) {
-                assert!(
-                    near(g.to_le_bytes(), w.to_le_bytes(), 24),
-                    "{name}: {g:x} for {w:x}"
-                );
+                assert!(near(g.to_le_bytes(), w.to_le_bytes(), 24), "{name}: {g:x} for {w:x}");
             }
         }
     }
@@ -3813,9 +3417,8 @@ mod saving {
         let mut ctx = test_ctx();
         let mut v = opened(path.clone());
         assert_eq!(v.status_texts(&ctx)[2], "6 x 4");
-        let edited = jpeg(Some(
-            b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0".to_vec(),
-        ));
+        let edited =
+            jpeg(Some(b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0".to_vec()));
         std::fs::write(&path, &edited).unwrap();
         ctrl(&mut v, u32::from(b'r'), &mut ctx);
         v.event(MAIN, Event::CloseRequest, &mut ctx);
@@ -3862,10 +3465,7 @@ mod saving {
                 ctrl(&mut v, u32::from(b'r'), &mut ctx);
             }
             std::fs::write(at("a.bmp"), bmp(3, 5)).unwrap();
-            let file = std::fs::File::options()
-                .write(true)
-                .open(at("a.bmp"))
-                .unwrap();
+            let file = std::fs::File::options().write(true).open(at("a.bmp")).unwrap();
             if let Some(len) = len {
                 file.set_len(len).unwrap();
             }
@@ -3895,11 +3495,7 @@ mod saving {
         std::fs::write(&target, b"old").unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o444)).unwrap();
         // Root writes through any mode, so there is nothing to check.
-        if std::fs::OpenOptions::new()
-            .write(true)
-            .open(&target)
-            .is_ok()
-        {
+        if std::fs::OpenOptions::new().write(true).open(&target).is_ok() {
             return;
         }
         let mut ctx = test_ctx();
@@ -3909,10 +3505,7 @@ mod saving {
         v.saveas_picked(target.clone());
         answer(&mut v, &mut ctx, true);
         land(&mut v, &mut ctx);
-        assert_eq!(
-            error(&v).as_deref(),
-            Some("Cannot save b.png: b.png is read-only.")
-        );
+        assert_eq!(error(&v).as_deref(), Some("Cannot save b.png: b.png is read-only."));
         assert_eq!(std::fs::read(&target).unwrap(), b"old");
     }
 
@@ -3979,10 +3572,7 @@ mod saving {
         land(&mut v, &mut ctx);
         assert_eq!(
             error(&v),
-            Some(format!(
-                "Cannot save b.png: {} no longer exists.",
-                gone.display()
-            ))
+            Some(format!("Cannot save b.png: {} no longer exists.", gone.display()))
         );
     }
 
@@ -4008,11 +3598,7 @@ mod saving {
             answer(&mut v, &mut ctx, true);
             land(&mut v, &mut ctx);
             assert_eq!(std::fs::read(&target).unwrap(), b"old", "{said}");
-            assert_eq!(
-                error(&v),
-                Some(format!("Cannot save b.png: {said}")),
-                "{said}"
-            );
+            assert_eq!(error(&v), Some(format!("Cannot save b.png: {said}")), "{said}");
         }
     }
 
@@ -4049,10 +3635,7 @@ mod saving {
         press(&mut v, keysym::RIGHT, &mut ctx);
         assert_eq!(name(&v), "a.bmp", "no stepping while it writes");
         assert!(!v.event(MAIN, Event::CloseRequest, &mut ctx).quit);
-        assert!(
-            land(&mut v, &mut ctx).quit,
-            "the close box quits once it landed"
-        );
+        assert!(land(&mut v, &mut ctx).quit, "the close box quits once it landed");
         assert_eq!(std::fs::read(dir.path().join("c.bmp")).unwrap(), b"slow");
     }
 
@@ -4072,10 +3655,7 @@ mod saving {
         assert!(v.saving.is_some());
         v.event(MAIN, Event::CloseRequest, &mut ctx);
         assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
-        assert_eq!(
-            error(&v).as_deref(),
-            Some("Cannot save turned.png: no room")
-        );
+        assert_eq!(error(&v).as_deref(), Some("Cannot save turned.png: no room"));
         assert_eq!(v.view.turns, 1);
         assert!(v.saveas.is_some(), "Save As stays up");
         v.encoder = |_, _, _, _, _| Ok(b"saved".to_vec().into());
@@ -4097,16 +3677,10 @@ mod saving {
             v.saveas_picked(dir.path().join("copy.png"));
             v.event(MAIN, Event::CloseRequest, &mut ctx);
             let holds = |v: &Viewer| v.unsaved.lock().unwrap().clone().unwrap_or_default();
-            assert_eq!(
-                v.holds_log_off().as_deref(),
-                Some("The picture is still being saved")
-            );
+            assert_eq!(v.holds_log_off().as_deref(), Some("The picture is still being saved"));
             assert!(!land(&mut v, &mut ctx).quit, "a failed write stays");
             assert_eq!(error(&v).as_deref(), Some("Cannot save copy.png: no room"));
-            assert_eq!(
-                holds(&v),
-                "A message about saving the picture has not been read"
-            );
+            assert_eq!(holds(&v), "A message about saving the picture has not been read");
             let win = v.error.win().expect("its window");
             v.event(win, key(keysym::RETURN, Mods::default()), &mut ctx);
             assert_eq!(holds(&v).contains("turned"), turned);
@@ -4133,9 +3707,7 @@ mod saving {
             v.saveas_dialog();
             v.saveas_picked(path.clone());
             let win = v.questions.win().expect("the question");
-            let child = (v.children().into_iter())
-                .find(|c| c.id == win)
-                .expect("its window");
+            let child = (v.children().into_iter()).find(|c| c.id == win).expect("its window");
             let mut c = Canvas::new(child.size.0 as u32, child.size.1 as u32);
             v.draw(win, &mut c, &ctx);
             got.push((format!("{i:?} replace-shown"), fnv(&c)));
@@ -4152,10 +3724,7 @@ mod saving {
                 w,
                 repriseapp::saveas::QUALITY_ROW_H + 12,
             );
-            got.push((
-                format!("{i:?} quality row"),
-                reprisekit::pins::fnv_in(&c, band),
-            ));
+            got.push((format!("{i:?} quality row"), reprisekit::pins::fnv_in(&c, band)));
         }
         let file = reprisekit::crate_dir!().join("tests/pins/saving.txt");
         reprisekit::pins::check_file(&file, &got);
@@ -4183,10 +3752,7 @@ fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture
     assert_eq!(v.folder.current(), Some(all[0].as_path()));
 
     v.show(at("b.bmp"));
-    assert_eq!(
-        v.folder.pictures,
-        ["a.bmp", "b.bmp", "c.bmp", "d.bmp"].map(at)
-    );
+    assert_eq!(v.folder.pictures, ["a.bmp", "b.bmp", "c.bmp", "d.bmp"].map(at));
     assert_eq!(launch(vec![at("b.bmp").into()]).order, folder::BY_NAME);
 }
 
@@ -4194,11 +3760,7 @@ fn next_walks_the_folder_in_the_order_it_was_launched_with_until_another_picture
 fn a_picture_opened_from_a_search_steps_through_what_was_found_until_another_opens() {
     let near = folder(&[("a.bmp", 2, 2), ("b.bmp", 40, 40)]);
     let far = folder(&[("c.bmp", 2, 2), ("d.bmp", 2, 2)]);
-    let (b, c, d) = (
-        near.path().join("b.bmp"),
-        far.path().join("c.bmp"),
-        far.path().join("d.bmp"),
-    );
+    let (b, c, d) = (near.path().join("b.bmp"), far.path().join("c.bmp"), far.path().join("d.bmp"));
     let found = [&d, &b, &c].map(|p| p.clone().into_os_string());
     let args = [vec![b.clone().into(), "--found".into()], found.to_vec()].concat();
     let asked = launch(args);
@@ -4266,19 +3828,12 @@ fn next_follows_the_pictures_that_come_into_and_leave_the_folder() {
     until(&mut v, &|v| v.folder.gone);
     assert_eq!(v.folder.position(), "2 of 2", "it shows still");
     v.go(Step::Next);
-    assert_eq!(
-        (name(&v), v.folder.position()),
-        ("a.bmp".into(), "1 of 1".into())
-    );
+    assert_eq!((name(&v), v.folder.position()), ("a.bmp".into(), "1 of 1".into()));
 
     std::fs::write(&b, bmp(2, 2)).unwrap();
     v.order = (Field::Taken, true);
     v.relist();
-    assert_eq!(
-        v.folder.pictures.len(),
-        1,
-        "no order that reads each picture"
-    );
+    assert_eq!(v.folder.pictures.len(), 1, "no order that reads each picture");
     v.order = folder::BY_NAME;
     v.relist();
     let both = [a.clone(), b.clone()];
@@ -4342,10 +3897,7 @@ fn a_slideshow_launch_goes_full_screen_once_the_window_is_on_an_output() {
     let mut ctx = test_ctx();
     assert_eq!(v.event(MAIN, Event::Wake, &mut ctx).fullscreen, None);
     let on_output = Event::Output((1920, 1080));
-    assert_eq!(
-        v.event(MAIN, on_output.clone(), &mut ctx).fullscreen,
-        Some(true)
-    );
+    assert_eq!(v.event(MAIN, on_output.clone(), &mut ctx).fullscreen, Some(true));
     assert!(v.slide_due.is_some(), "the slides run");
     assert_eq!(v.event(MAIN, on_output, &mut ctx).fullscreen, None, "once");
 }
@@ -4371,10 +3923,7 @@ mod resizing {
         let ev = Event::Key(KeyInput {
             sym: ch as u32,
             utf8: Some(ch.to_string()),
-            mods: Mods {
-                alt: true,
-                ..Mods::default()
-            },
+            mods: Mods { alt: true, ..Mods::default() },
             edit: Some(reprisekit::textedit::EditKey::Insert(ch.to_string())),
         });
         v.event(RESIZE, ev, ctx);
@@ -4386,23 +3935,14 @@ mod resizing {
             reprisekit::textedit::EditKey::SelectAll,
             reprisekit::textedit::EditKey::Insert(s.into()),
         ] {
-            let ev = Event::Key(KeyInput {
-                sym: 0,
-                utf8: None,
-                mods: Mods::default(),
-                edit: Some(k),
-            });
+            let ev =
+                Event::Key(KeyInput { sym: 0, utf8: None, mods: Mods::default(), edit: Some(k) });
             v.event(RESIZE, ev, ctx);
         }
     }
 
     fn field(v: &Viewer, id: &str) -> String {
-        v.resize
-            .as_ref()
-            .expect("Resize is up")
-            .form
-            .edit_text(id)
-            .into()
+        v.resize.as_ref().expect("Resize is up").form.edit_text(id).into()
     }
 
     /// The picture's size and its pixel bytes' count, as Save As's encoder got them.
@@ -4441,11 +3981,7 @@ mod resizing {
         let to = dir.path().join("small.bmp");
         v.saveas_picked(to.clone());
         land(&mut v, &mut ctx);
-        assert_eq!(
-            std::fs::read(&to).unwrap(),
-            b"4x12 144",
-            "4 x 12 RGB pixels"
-        );
+        assert_eq!(std::fs::read(&to).unwrap(), b"4x12 144", "4 x 12 RGB pixels");
         assert_eq!(name(&v), "a.bmp", "the picture it was made from stays");
     }
 
@@ -4517,10 +4053,7 @@ mod resizing {
         let mut v = opened(dir.path().join("a.bmp"));
         v.prime(&mut ctx);
         v.command(title::IMAGE, row::RESIZE, &ctx);
-        let (w, h) = (v.children().into_iter())
-            .find(|c| c.id == RESIZE)
-            .expect("its window")
-            .size;
+        let (w, h) = (v.children().into_iter()).find(|c| c.id == RESIZE).expect("its window").size;
         let mut drawn = |ctx: &Ctx| {
             let mut c = Canvas::new(w as u32, h as u32);
             v.draw(RESIZE, &mut c, ctx);
@@ -4542,10 +4075,8 @@ mod resizing {
             let mut v = opened(dir.path().join("a.bmp"));
             v.prime(&mut ctx);
             v.command(title::IMAGE, row::RESIZE, &ctx);
-            let size = (v.children().into_iter())
-                .find(|c| c.id == RESIZE)
-                .expect("its window")
-                .size;
+            let size =
+                (v.children().into_iter()).find(|c| c.id == RESIZE).expect("its window").size;
             ctx.size = size;
             for s in [1, 2] {
                 let mut c = Canvas::with_scale(size.0 as u32, size.1 as u32, s);
@@ -4612,11 +4143,7 @@ fn delete_with_ctrl_or_alt_held_asks_nothing() {
             assert!(v.delete.is_empty(), "{chord}");
         }
     }
-    v.event(
-        MAIN,
-        key(keysym::DELETE, held(false, true, false)),
-        &mut ctx,
-    );
+    v.event(MAIN, key(keysym::DELETE, held(false, true, false)), &mut ctx);
     let erase = v.delete.up().map(|(_, (_, erase, _))| *erase);
     assert_eq!(erase, Some(true), "Shift+Delete asks to delete for good");
     assert!(root.path().join("a.bmp").exists());
@@ -4630,12 +4157,7 @@ fn each_key_row_runs_its_row_on_its_exact_chord() {
             false => a.sym,
         };
         let mods = held(a.mods.ctrl, a.mods.shift, a.mods.alt);
-        assert_eq!(
-            input::accel(sym, mods),
-            Some(at),
-            "{} runs {at:?}",
-            a.spelling()
-        );
+        assert_eq!(input::accel(sym, mods), Some(at), "{} runs {at:?}", a.spelling());
     }
 }
 
@@ -4643,9 +4165,7 @@ fn each_key_row_runs_its_row_on_its_exact_chord() {
 fn a_ctrl_shift_or_ctrl_alt_letter_without_a_row_runs_nothing() {
     for c in b'a'..=b'z' {
         let (lower, upper) = (u32::from(c), u32::from(c.to_ascii_uppercase()));
-        let shifted = menu::KEYS
-            .iter()
-            .any(|(a, _)| a.mods.shift && a.sym == lower);
+        let shifted = menu::KEYS.iter().any(|(a, _)| a.mods.shift && a.sym == lower);
         if !shifted {
             assert_eq!(
                 input::accel(upper, held(true, true, false)),
@@ -4654,12 +4174,7 @@ fn a_ctrl_shift_or_ctrl_alt_letter_without_a_row_runs_nothing() {
                 c as char
             );
         }
-        assert_eq!(
-            input::accel(lower, held(true, false, true)),
-            None,
-            "Ctrl+Alt+{}",
-            c as char
-        );
+        assert_eq!(input::accel(lower, held(true, false, true)), None, "Ctrl+Alt+{}", c as char);
     }
 }
 
@@ -4673,11 +4188,7 @@ fn zoom_and_digit_keys_run_with_shift_held_or_not() {
     assert_eq!(input::accel(0x3d, ctrl), zoom_in, "Ctrl+=");
     assert_eq!(input::accel(keysym::KP_ADD, ctrl), zoom_in, "Ctrl+keypad +");
     assert_eq!(input::accel(0x2d, ctrl), zoom_out, "Ctrl+-");
-    assert_eq!(
-        input::accel(keysym::KP_SUBTRACT, ctrl),
-        zoom_out,
-        "Ctrl+keypad -"
-    );
+    assert_eq!(input::accel(keysym::KP_SUBTRACT, ctrl), zoom_out, "Ctrl+keypad -");
     assert_eq!(
         input::accel(0x31, shifted),
         Some((menu::title::VIEW, menu::row::FIT)),
@@ -4688,14 +4199,8 @@ fn zoom_and_digit_keys_run_with_shift_held_or_not() {
 #[test]
 fn ctrl_0_shows_the_actual_size_and_ctrl_1_fits_the_window() {
     let ctrl = held(true, false, false);
-    assert_eq!(
-        input::accel(0x30, ctrl),
-        Some((menu::title::VIEW, menu::row::ACTUAL))
-    );
-    assert_eq!(
-        input::accel(0x31, ctrl),
-        Some((menu::title::VIEW, menu::row::FIT))
-    );
+    assert_eq!(input::accel(0x30, ctrl), Some((menu::title::VIEW, menu::row::ACTUAL)));
+    assert_eq!(input::accel(0x31, ctrl), Some((menu::title::VIEW, menu::row::FIT)));
     let plain = held(false, false, false);
     assert_eq!(
         input::accel(0x2b, plain),
@@ -4758,10 +4263,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
     let alt_h = Event::Key(KeyInput {
         sym: u32::from(b'h'),
         utf8: Some("h".into()),
-        mods: Mods {
-            alt: true,
-            ..Mods::default()
-        },
+        mods: Mods { alt: true, ..Mods::default() },
         edit: None,
     });
     v.event(MAIN, alt_h, &mut ctx);
@@ -4781,10 +4283,7 @@ fn help_about_opens_the_about_box_and_esc_closes_it() {
         "Help > About opens the About box"
     );
     v.event(about, key(keysym::ESCAPE, Mods::default()), &mut ctx);
-    assert!(
-        v.children().iter().all(|k| k.id != about),
-        "Esc closes the About box"
-    );
+    assert!(v.children().iter().all(|k| k.id != about), "Esc closes the About box");
 }
 
 #[test]
@@ -4796,20 +4295,13 @@ fn a_picture_dropped_on_the_window_shows_with_its_folder() {
     let enter = Event::DragEnter {
         x: 50,
         y: 50,
-        offered: repriseapp::Offered {
-            files: true,
-            link: false,
-            text: true,
-        },
+        offered: repriseapp::Offered { files: true, link: false, text: true },
         source: repriseapp::Actions::ALL,
         action: None,
         own: false,
     };
     let reply = v.event(MAIN, enter, &mut ctx);
-    assert!(
-        matches!(reply.drag_accept, Some(Some(_))),
-        "the drag is taken"
-    );
+    assert!(matches!(reply.drag_accept, Some(Some(_))), "the drag is taken");
     let drop = Event::DragDrop {
         x: 50,
         y: 50,
@@ -4839,33 +4331,16 @@ fn a_narrow_window_folds_the_toolbar_into_a_more_menu_of_their_rows() {
     motion(&mut v, (x, y), &mut ctx);
     assert!(v.tools.bar.more_hot, "the » lights under the pointer");
     let (button, mods) = (repriseapp::BTN_LEFT, Mods::default());
-    let down = PointerInput::Press {
-        x,
-        y,
-        button,
-        time: 0,
-        mods,
-    };
+    let down = PointerInput::Press { x, y, button, time: 0, mods };
     v.event(MAIN, Event::Pointer(down), &mut ctx);
     assert!(v.context.is_some(), "the » menu is up");
-    assert!(
-        v.tools.bar.more_held,
-        "the » shows held while its menu is open"
-    );
-    let rows: Vec<_> = (v.more_rows(&ch.fit).into_iter())
-        .map(|(_, at)| at)
-        .collect();
+    assert!(v.tools.bar.more_held, "the » shows held while its menu is open");
+    let rows: Vec<_> = (v.more_rows(&ch.fit).into_iter()).map(|(_, at)| at).collect();
     let want: Vec<_> = (ch.fit.folded(&v.tools.bar))
         .map(|i| Viewer::button_row(i).filter(|&(t, r)| v.row_live(t, r)))
         .collect();
-    assert_eq!(
-        rows, want,
-        "a row for each folded button, live as its menu row"
-    );
-    assert!(
-        want.contains(&Some((menu::title::EDIT, menu::row::DELETE))),
-        "Delete folds"
-    );
+    assert_eq!(rows, want, "a row for each folded button, live as its menu row");
+    assert!(want.contains(&Some((menu::title::EDIT, menu::row::DELETE))), "Delete folds");
     v.event(MAIN, Event::Focus(false), &mut ctx);
     assert!(!v.tools.bar.more_held, "closed, the » is up again");
 }
@@ -4891,10 +4366,7 @@ fn a_picture_saved_by_another_program_shows_as_it_is_now_at_the_same_zoom() {
     replace_png(&path, (20, 10));
     v.event(MAIN, Event::Focus(true), &mut ctx);
     assert_eq!(size(&v), Some((20, 10)));
-    assert_eq!(
-        v.view.zoom,
-        reprisekit::controls::imageview::Zoom::Scale(2.0)
-    );
+    assert_eq!(v.view.zoom, reprisekit::controls::imageview::Zoom::Scale(2.0));
     let shown = v.generation;
     v.event(MAIN, Event::Focus(true), &mut ctx);
     assert_eq!(v.generation, shown, "the same file is not shown again");
@@ -4906,11 +4378,7 @@ fn a_picture_saved_by_another_program_shows_as_it_is_now_at_the_same_zoom() {
     std::fs::write(&path, b"half").unwrap();
     v.event(MAIN, Event::Focus(true), &mut ctx);
     assert_eq!(size(&v), Some((20, 10)), "one that no longer reads too");
-    let job = |was| load::Job::Reread {
-        generation: v.generation,
-        path: path.clone(),
-        was,
-    };
+    let job = |was| load::Job::Reread { generation: v.generation, path: path.clone(), was };
     assert!(matches!(load::run(job(None)), load::Msg::Unread { .. }));
     let again = load::run(job(v.read));
     assert!(matches!(again, load::Msg::Unchanged), "it is read once");
@@ -4920,11 +4388,7 @@ fn a_picture_saved_by_another_program_shows_as_it_is_now_at_the_same_zoom() {
     assert_eq!(v2.blank, Blank::Failed(load::not_found()));
     std::fs::write(&late, b"half").unwrap();
     v2.event(MAIN, Event::Focus(true), &mut ctx);
-    assert_eq!(
-        v2.blank,
-        Blank::Failed(load::cannot_open()),
-        "it is there now"
-    );
+    assert_eq!(v2.blank, Blank::Failed(load::cannot_open()), "it is there now");
 
     replace_png(&path, (5, 6));
     v.view.turn(true);
@@ -4993,10 +4457,7 @@ mod cropping {
     }
 
     fn alt(c: char) -> Event {
-        let mods = Mods {
-            alt: true,
-            ..Mods::default()
-        };
+        let mods = Mods { alt: true, ..Mods::default() };
         Event::Key(KeyInput {
             sym: c as u32,
             utf8: None,
@@ -5052,9 +4513,7 @@ mod cropping {
         assert!(v.saveas.is_some(), "Enter opens Save As");
         v.saveas_picked(to.clone());
         land(&mut v, &mut ctx);
-        let cut = image::load_from_memory(&std::fs::read(&to).unwrap())
-            .unwrap()
-            .to_rgb8();
+        let cut = image::load_from_memory(&std::fs::read(&to).unwrap()).unwrap().to_rgb8();
         assert_eq!(cut.dimensions(), (10, 20));
         for (x, y, px) in cut.enumerate_pixels() {
             assert_eq!(px.0[..2], [y as u8 + 10, 19 - (x as u8 + 5)], "{x}, {y}");
@@ -5080,10 +4539,7 @@ mod cropping {
         v.saveas_picked(to.clone());
         land(&mut v, &mut ctx);
         assert!(to.exists());
-        assert_eq!(
-            (name(&v), v.folder.position()),
-            ("1.bmp".into(), "1 of 4".into())
-        );
+        assert_eq!((name(&v), v.folder.position()), ("1.bmp".into(), "1 of 4".into()));
         v.recent.settle();
         let mut marks = reprisefs::recent::RecentFiles::at(Some(xbel));
         assert!(marks.bookmarks().iter().any(|m| m.path == to));
@@ -5194,11 +4650,7 @@ mod cropping {
         let mut ctx = test_ctx();
         for (more, filter, said) in [
             ("", 1, "lowers its quality.\n"),
-            (
-                " my:Place='a'",
-                1,
-                "lowers its quality. Some of its text is dropped.\n",
-            ),
+            (" my:Place='a'", 1, "lowers its quality. Some of its text is dropped.\n"),
             (
                 "",
                 3,
@@ -5235,10 +4687,7 @@ mod cropping {
         press(&mut v, keysym::RETURN, &mut ctx);
         v.saveas_picked(path);
         let asked = question(&v).unwrap();
-        assert!(
-            asked.contains("quality. Its comment is dropped.\n"),
-            "{asked}"
-        );
+        assert!(asked.contains("quality. Its comment is dropped.\n"), "{asked}");
     }
 
     #[test]
@@ -5321,10 +4770,7 @@ mod cropping {
         for time in [0, 10] {
             v.event(MAIN, left(at.0, at.1), &mut ctx);
             v.event(MAIN, up(at.0, at.1), &mut ctx);
-            assert!(
-                !v.full,
-                "press at {time} ms: no double click to full screen"
-            );
+            assert!(!v.full, "press at {time} ms: no double click to full screen");
         }
         press(&mut v, keysym::ESCAPE, &mut ctx);
         assert!(v.crop.is_none() && held.iter().all(|&at| lit(&v, at)));
@@ -5472,10 +4918,7 @@ mod cropping {
             let mut v = opened(dir.path().join("a.bmp"));
             v.command(title::IMAGE, row::CROP, &ctx);
             for _ in 0..4 {
-                let mods = Mods {
-                    shift: true,
-                    ..Mods::default()
-                };
+                let mods = Mods { shift: true, ..Mods::default() };
                 v.event(MAIN, key(keysym::LEFT, mods), &mut ctx);
             }
             for s in [1, 2] {

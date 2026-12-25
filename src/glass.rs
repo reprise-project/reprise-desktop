@@ -156,8 +156,7 @@ impl Reuse {
     /// After an update that did not draw from it.
     fn kept(&mut self, now: Instant) -> bool {
         self.used = false;
-        self.last
-            .is_some_and(|t| now.saturating_duration_since(t) <= KEEP_IDLE)
+        self.last.is_some_and(|t| now.saturating_duration_since(t) <= KEEP_IDLE)
     }
 }
 
@@ -454,27 +453,21 @@ impl GlassCtx {
     }
 
     pub fn flip_fx(&self, renderer: &mut GlesRenderer) -> Option<reprisefx::FlipFx> {
-        self.flip
-            .get(renderer, "3D switcher", reprisefx::FlipFx::new, |e| {
-                log::warn!("3D switcher: no cards, the shader did not compile: {e}")
-            })
+        self.flip.get(renderer, "3D switcher", reprisefx::FlipFx::new, |e| {
+            log::warn!("3D switcher: no cards, the shader did not compile: {e}")
+        })
     }
 
     /// Glass's, the 3D switcher's and the savers'.
     #[cfg(test)]
     pub fn compiled(&self) -> [bool; 3] {
-        [
-            self.fx.made().is_some(),
-            self.flip.made().is_some(),
-            self.strokes.made().is_some(),
-        ]
+        [self.fx.made().is_some(), self.flip.made().is_some(), self.strokes.made().is_some()]
     }
 
     pub fn stroke_fx(&self, renderer: &mut GlesRenderer) -> Option<reprisefx::StrokeFx> {
-        self.strokes
-            .get(renderer, "screen savers", reprisefx::StrokeFx::new, |e| {
-                log::warn!("screen savers: no stars or lines, the shader did not compile: {e}")
-            })
+        self.strokes.get(renderer, "screen savers", reprisefx::StrokeFx::new, |e| {
+            log::warn!("screen savers: no stars or lines, the shader did not compile: {e}")
+        })
     }
 
     pub fn begin(&self, output: &Output, settings: Settings, quality: Quality, hold: Hold) {
@@ -542,9 +535,7 @@ impl GlassCtx {
         clear: Color32F,
         wanted: bool,
     ) {
-        self.nodes
-            .borrow_mut()
-            .retain(|n| n.glass.strong_count() > 0 && scene.is_alive(n.node));
+        self.nodes.borrow_mut().retain(|n| n.glass.strong_count() > 0 && scene.is_alive(n.node));
         if !wanted {
             self.backdrops.borrow_mut().clear();
             self.beneath.borrow_mut().clear();
@@ -572,9 +563,9 @@ impl GlassCtx {
             let cuts = disjoint(reads.iter().flat_map(|r| &r.feeds).map(|&f| shrunk(f, d)));
             let walked: Vec<Rc<SceneElement<GlesRenderer>>> = match cuts.is_empty() {
                 true => Vec::new(),
-                false => (scene.backdrop_elements(renderer, &view).into_iter())
-                    .map(Rc::new)
-                    .collect(),
+                false => {
+                    (scene.backdrop_elements(renderer, &view).into_iter()).map(Rc::new).collect()
+                }
             };
             // The tracker sees the scene whole, so glass moving over a still scene finds no damage
             // and `keep_within` draws only what it newly reads. A capturing element over a cut
@@ -598,11 +589,7 @@ impl GlassCtx {
                 let to = Point::from((-at.x, -at.y));
                 elements.extend(drawn.map(|e| {
                     let e = Shared(e.clone());
-                    Private::Shifted(RelocateRenderElement::from_element(
-                        e,
-                        to,
-                        Relocate::Relative,
-                    ))
+                    Private::Shifted(RelocateRenderElement::from_element(e, to, Relocate::Relative))
                 }));
             } else {
                 let feeds = reads.iter().filter_map(|r| r.feed);
@@ -718,9 +705,8 @@ impl GlassCtx {
     ) -> Vec<Rectangle<i32, Physical>> {
         let pass = self.pass.get();
         let keep = |n: &Placed| self.sees_beside(n, own);
-        let rooms = self.panes_where(scene, area, scale, keep, |pane, at| {
-            room(pane, at, seen, scale, &pass)
-        });
+        let rooms = self
+            .panes_where(scene, area, scale, keep, |pane, at| room(pane, at, seen, scale, &pass));
         rooms.into_iter().filter_map(|(_, r)| r).collect()
     }
 
@@ -833,11 +819,9 @@ impl GlassCtx {
         let stacked: Vec<Stacked> = stacked
             .into_iter()
             .filter_map(|(_, n)| {
-                let (Some(glass), Some((at, true)), Some(anchor)) = (
-                    n.glass.upgrade(),
-                    scene.coords(n.node),
-                    anchor(scene, n.node.into()),
-                ) else {
+                let (Some(glass), Some((at, true)), Some(anchor)) =
+                    (n.glass.upgrade(), scene.coords(n.node), anchor(scene, n.node.into()))
+                else {
                     return None;
                 };
                 let pane = n.pane.borrow();
@@ -845,13 +829,7 @@ impl GlassCtx {
                 let at = (at - area.loc).to_f64().to_physical(scale);
                 let reads = Reads::of(&pane, at, seen, scale, &pass);
                 let held = held_feed(&pane, at, seen, scale, &pass, &reads);
-                Some(Stacked {
-                    glass,
-                    anchor,
-                    reads,
-                    place,
-                    held,
-                })
+                Some(Stacked { glass, anchor, reads, place, held })
             })
             .collect();
         let own: Vec<bool> = stacked
@@ -874,11 +852,7 @@ impl GlassCtx {
                         .any(|r| scene.left_out_below(n.anchor, layout(*r, area.loc, scale)))
             })
             .collect();
-        stacked
-            .into_iter()
-            .zip(own)
-            .filter_map(|(n, own)| own.then_some(n))
-            .collect()
+        stacked.into_iter().zip(own).filter_map(|(n, own)| own.then_some(n)).collect()
     }
 
     fn update_beneath(
@@ -938,13 +912,7 @@ impl GlassCtx {
                         let reuse = Reuse::default();
                         beneath.insert(
                             key.clone(),
-                            Beneath {
-                                backdrop,
-                                glass,
-                                reuse,
-                                place: n.place,
-                                moved,
-                            },
+                            Beneath { backdrop, glass, reuse, place: n.place, moved },
                         );
                     }
                 }
@@ -976,14 +944,9 @@ impl GlassCtx {
             };
             self.drawing_beneath.set(None);
             b.backdrop.within = whole_sized.then(|| vec![cut]);
-            if let Some(source) = self.redraw(
-                renderer,
-                &mut b.backdrop,
-                &elements,
-                clear,
-                output,
-                &reads.needed,
-            ) {
+            if let Some(source) =
+                self.redraw(renderer, &mut b.backdrop, &elements, clear, output, &reads.needed)
+            {
                 b.reuse.drawn(now);
                 self.own.borrow_mut().push((glass, source));
                 used.push(key);
@@ -1037,15 +1000,12 @@ impl GlassCtx {
                 .damage_output(age, elements)
                 .map(|(damage, _)| damage.cloned().unwrap_or_default())
                 .map_err(|e| format!("{e:?}")),
-            false => renderer
-                .bind(&mut b.texture)
-                .map_err(|e| e.to_string())
-                .and_then(|mut fb| {
-                    b.tracker
-                        .render_output(renderer, &mut fb, age, elements, clear)
-                        .map(|r| r.damage.cloned().unwrap_or_default())
-                        .map_err(|e| format!("{e:?}"))
-                }),
+            false => renderer.bind(&mut b.texture).map_err(|e| e.to_string()).and_then(|mut fb| {
+                b.tracker
+                    .render_output(renderer, &mut fb, age, elements, clear)
+                    .map(|r| r.damage.cloned().unwrap_or_default())
+                    .map_err(|e| format!("{e:?}"))
+            }),
         };
         let damage = match rendered {
             Ok(damage) => damage,
@@ -1180,18 +1140,14 @@ impl GlassCtx {
             || b.picture.is_stale()
             || (self.beneath.borrow().iter())
                 .any(|((o, _), p)| o == name && p.reuse.in_use() && p.backdrop.picture.is_stale())
-            || (self.glasses.borrow().iter())
-                .filter_map(Weak::upgrade)
-                .any(|g| g.is_stale())
+            || (self.glasses.borrow().iter()).filter_map(Weak::upgrade).any(|g| g.is_stale())
     }
 
     /// False when glass moved past what the last update drew, or is new.
     fn reads_drawn(&self, scene: &DeskScene, output: &Output, b: &OutputBackdrop) -> bool {
         let beneath = self.beneath.borrow();
         (self.reads_now(scene, output, &beneath).iter()).all(|(own, reads)| {
-            let held = own
-                .as_ref()
-                .map_or(&b.needed, |k| &beneath[k].backdrop.needed);
+            let held = own.as_ref().map_or(&b.needed, |k| &beneath[k].backdrop.needed);
             (reads.needed.iter()).all(|r| r.subtract_rects(held.iter().copied()).is_empty())
         })
     }
@@ -1227,11 +1183,9 @@ impl GlassCtx {
         *self.source.borrow_mut() = b.picture.source();
         let mut own = self.own.borrow_mut();
         for ((o, _), b) in self.beneath.borrow().iter() {
-            if let (true, Some(g), Some(s)) = (
-                *o == name && b.reuse.in_use(),
-                b.glass.upgrade(),
-                b.backdrop.picture.source(),
-            ) {
+            if let (true, Some(g), Some(s)) =
+                (*o == name && b.reuse.in_use(), b.glass.upgrade(), b.backdrop.picture.source())
+            {
                 own.push((g, s));
             }
         }
@@ -1298,9 +1252,7 @@ impl GlassCtx {
     fn shown_versions(&self) -> HashMap<u64, CommitCounter> {
         let source = self.source.borrow();
         let own = self.own.borrow();
-        (source.iter().chain(own.iter().map(|(_, s)| s)))
-            .map(Source::version)
-            .collect()
+        (source.iter().chain(own.iter().map(|(_, s)| s))).map(Source::version).collect()
     }
 
     /// A picture `before` lacks, or a backdrop that failed to draw, counts as changed. The retry
@@ -1350,10 +1302,7 @@ impl GlassCtx {
         let seen = output.current_transform().transform_size(mode.size);
         let scale = output.current_scale().fractional_scale();
         let name = output.name();
-        let pass = Pass {
-            lead: 0,
-            ..self.pass.get()
-        };
+        let pass = Pass { lead: 0, ..self.pass.get() };
         let reads = self.reads_where(scene, area, seen, scale, &pass, |n| self.sees(n));
         (reads.into_iter())
             .map(|(glass, reads)| {
@@ -1386,20 +1335,13 @@ impl GlassCtx {
     pub fn any_stale(&self) -> bool {
         let backdrops = self.backdrops.borrow();
         let shown = |o: &String| backdrops.get(o).is_some_and(|b| !b.hidden);
-        backdrops
-            .values()
-            .any(|b| !b.hidden && (b.skipped || b.picture.is_stale()))
+        backdrops.values().any(|b| !b.hidden && (b.skipped || b.picture.is_stale()))
             || self
                 .beneath
                 .borrow()
                 .iter()
                 .any(|((o, _), b)| shown(o) && b.reuse.in_use() && b.backdrop.picture.is_stale())
-            || self
-                .glasses
-                .borrow()
-                .iter()
-                .filter_map(Weak::upgrade)
-                .any(|g| g.is_stale())
+            || self.glasses.borrow().iter().filter_map(Weak::upgrade).any(|g| g.is_stale())
     }
 
     /// A capture also holds what the screen's last frame held.
@@ -1506,10 +1448,7 @@ pub(crate) fn draw_damaged<E: RenderElement<GlesRenderer>>(
         if visible.subtract_rects(opaque.iter().copied()).is_empty() {
             continue;
         }
-        let parts: Vec<_> = damage
-            .iter()
-            .filter_map(|d| d.intersection(geometry))
-            .collect();
+        let parts: Vec<_> = damage.iter().filter_map(|d| d.intersection(geometry)).collect();
         let parts = Rectangle::subtract_rects_many_in_place(parts, opaque.iter().copied());
         let start = opaque.len();
         if !captures {
@@ -1611,9 +1550,8 @@ fn keep_within(
         false => Vec::new(),
     };
     let fresh = Rectangle::subtract_rects_many_in_place(cuts.to_vec(), before.iter().copied());
-    let changed = (damage.iter())
-        .flat_map(|r| cuts.iter().filter_map(|c| r.intersection(*c)))
-        .collect();
+    let changed =
+        (damage.iter()).flat_map(|r| cuts.iter().filter_map(|c| r.intersection(*c))).collect();
     let mut draw = Rectangle::subtract_rects_many_in_place(changed, fresh.iter().copied());
     draw.extend(fresh);
     draw.retain(|r| !r.is_empty());
@@ -1657,12 +1595,8 @@ impl Reads {
             false => reprisefx::blur::keep_reach(s.blur, s.material, pass.quality, scale),
         };
         let output = Rectangle::from_size(seen);
-        let mut out = Reads {
-            needed: Vec::new(),
-            reach: Vec::new(),
-            feeds: Vec::new(),
-            feed: None,
-        };
+        let mut out =
+            Reads { needed: Vec::new(), reach: Vec::new(), feeds: Vec::new(), feed: None };
         for shape in &pane.shapes {
             let r = to(shape.rect);
             let past =
@@ -1711,11 +1645,7 @@ fn held_feed(
         Quality::Full => Quality::Coarse,
         Quality::Coarse => Quality::Full,
     };
-    let other = Pass {
-        quality,
-        lead: lead(quality, scale),
-        ..*pass
-    };
+    let other = Pass { quality, lead: lead(quality, scale), ..*pass };
     let feeds = [reads.feed, Reads::of(pane, at, seen, scale, &other).feed];
     feeds.into_iter().flatten().reduce(|a, b| a.merge(b))
 }
@@ -1775,14 +1705,12 @@ fn reads_beneath(pane: &Pane, pass: &Pass, scale: f64) -> Vec<Rectangle<i32, Log
             let r = physical(shape.rect, Point::default(), Scale::from(scale));
             let bend = Lens::new(s.material, r, pass.output, scale).map_or(0, |l| l.reach());
             let g = (f64::from(blur + bend + pass.lead) / scale).ceil() as i32 + 1;
-            (logical(shape.rect).subtract_rects(holes.iter().copied()))
-                .into_iter()
-                .map(move |p| {
-                    Rectangle::new(
-                        (p.loc.x - g, p.loc.y - g).into(),
-                        (p.size.w + 2 * g, p.size.h + 2 * g).into(),
-                    )
-                })
+            (logical(shape.rect).subtract_rects(holes.iter().copied())).into_iter().map(move |p| {
+                Rectangle::new(
+                    (p.loc.x - g, p.loc.y - g).into(),
+                    (p.size.w + 2 * g, p.size.h + 2 * g).into(),
+                )
+            })
         })
         .collect()
 }
@@ -1883,9 +1811,10 @@ pub struct Pane {
 
 impl Pane {
     fn extent(&self) -> Size<i32, Logical> {
-        let (w, h) = self.shapes.iter().fold((0, 0), |(w, h), s| {
-            (w.max(s.rect.right()), h.max(s.rect.bottom()))
-        });
+        let (w, h) = self
+            .shapes
+            .iter()
+            .fold((0, 0), |(w, h), s| (w.max(s.rect.right()), h.max(s.rect.bottom())));
         (w, h).into()
     }
 }
@@ -1937,11 +1866,7 @@ pub fn flyout_glass(config: &Config, size: (i32, i32)) -> Option<Pane> {
     let theme = &config.theme;
     reprisekit::flyout::look(theme)?;
     let g = theme.glass().filter(|_| wanted(config))?;
-    Some(flyout_pane(
-        size,
-        reprisekit::flyout::border(theme),
-        g.corner,
-    ))
+    Some(flyout_pane(size, reprisekit::flyout::border(theme), g.corner))
 }
 
 /// With its shadow; only the `size` panel takes the pointer.
@@ -1953,10 +1878,7 @@ pub fn place_flyout(
 ) {
     let m = reprisekit::flyout::margin(theme);
     scene.set_position(buffer, -m.left, -m.top);
-    scene.set_input(
-        buffer,
-        Input::Rect(Rectangle::new((m.left, m.top).into(), size.into())),
-    );
+    scene.set_input(buffer, Input::Rect(Rectangle::new((m.left, m.top).into(), size.into())));
 }
 
 /// With corner radii (tl, tr, br, bl): whole and rounded under Molten or above scale 1, else cut
@@ -1983,16 +1905,14 @@ pub(crate) fn drawn_shapes(pane: &Pane, material: Material, scale: f64) -> Vec<(
                 (Some(x), Some(y)) => (s.corner, x, y),
                 _ => (&[][..], (r.width, 0), (r.height, 0)),
             };
-            rounded_rects(w, h, corner)
-                .into_iter()
-                .filter_map(move |p| {
-                    let (x0, x1) = (p.x.max(sx), p.right().min(sx + r.width));
-                    let (y0, y1) = (p.y.max(sy), p.bottom().min(sy + r.height));
-                    (x1 > x0 && y1 > y0).then(|| {
-                        let at = Rect::new(r.x + x0 - sx, r.y + y0 - sy, x1 - x0, y1 - y0);
-                        (at, [0.0; 4])
-                    })
+            rounded_rects(w, h, corner).into_iter().filter_map(move |p| {
+                let (x0, x1) = (p.x.max(sx), p.right().min(sx + r.width));
+                let (y0, y1) = (p.y.max(sy), p.bottom().min(sy + r.height));
+                (x1 > x0 && y1 > y0).then(|| {
+                    let at = Rect::new(r.x + x0 - sx, r.y + y0 - sy, x1 - x0, y1 - y0);
+                    (at, [0.0; 4])
                 })
+            })
         })
         .collect()
 }
@@ -2019,10 +1939,7 @@ pub fn physical(
     let x = |v: i32| (location.x + f64::from(v) * scale.x).round() as i32;
     let y = |v: i32| (location.y + f64::from(v) * scale.y).round() as i32;
     let (x0, y0) = (x(r.x), y(r.y));
-    Rectangle::new(
-        (x0, y0).into(),
-        (x(r.right()) - x0, y(r.bottom()) - y0).into(),
-    )
+    Rectangle::new((x0, y0).into(), (x(r.right()) - x0, y(r.bottom()) - y0).into())
 }
 
 pub struct Backdrop {
@@ -2037,12 +1954,7 @@ impl Backdrop {
     pub fn new(ctx: &GlassCtx) -> Backdrop {
         let glass = Rc::new(Glass::new());
         ctx.glasses.borrow_mut().push(Rc::downgrade(&glass));
-        Backdrop {
-            glass,
-            node: None,
-            pane: None,
-            surface: Rc::new(Cell::new(Surface::Active)),
-        }
+        Backdrop { glass, node: None, pane: None, surface: Rc::new(Cell::new(Surface::Active)) }
     }
 
     /// Whose chrome lies over the glass; focused until set. Takes effect with the next frame drawn.
@@ -2077,9 +1989,7 @@ impl Backdrop {
             scene.destroy(node);
         }
         // Kept stale, a hidden one would ask for frames forever.
-        ctx.glasses
-            .borrow_mut()
-            .retain(|g| !std::ptr::eq(g.as_ptr(), Rc::as_ptr(&self.glass)));
+        ctx.glasses.borrow_mut().retain(|g| !std::ptr::eq(g.as_ptr(), Rc::as_ptr(&self.glass)));
         if let Some(p) = &pane {
             // So a kept glass blurs its first frame afresh.
             self.glass.refresh();
@@ -2179,11 +2089,8 @@ impl CustomNode<GlesRenderer> for GlassNode {
                 radii: radii.map(|r| r * scale.x as f32),
             })
             .collect();
-        let holes: Vec<Rectangle<i32, Physical>> = pane
-            .holes
-            .iter()
-            .map(|&r| physical(r, location, scale))
-            .collect();
+        let holes: Vec<Rectangle<i32, Physical>> =
+            pane.holes.iter().map(|&r| physical(r, location, scale)).collect();
         let element = glass.element(
             &fx,
             &GlassFrame {

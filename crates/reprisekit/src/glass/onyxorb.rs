@@ -14,12 +14,8 @@ pub const RISE: i32 = 4;
 /// Rows the orb's buffer holds over the bar: the disc's [`RISE`] and the lit icon's glow.
 pub const REACH: i32 = 11;
 
-pub const ORB_RISE: OrbRise = OrbRise {
-    rise: RISE,
-    diameter: DIAMETER,
-    reach: REACH,
-    see_through: false,
-};
+pub const ORB_RISE: OrbRise =
+    OrbRise { rise: RISE, diameter: DIAMETER, reach: REACH, see_through: false };
 
 const R: f64 = DIAMETER as f64 / 2.0;
 const CX: f64 = WIDTH as f64 / 2.0;
@@ -150,9 +146,7 @@ fn px(look: Look, top: i32, x: f64, y: f64, d: i32) -> Px {
 fn flat_px(cs: &ColorScheme, state: State, top: i32, x: f64, y: f64, d: i32) -> Px {
     let k = f64::from(d);
     let y = y + f64::from(top) * k;
-    super::contrast::flat_orb(cs, state, R, |r| {
-        ellipse(x, y, CX * k, CY * k, r * k, r * k)
-    })
+    super::contrast::flat_orb(cs, state, R, |r| ellipse(x, y, CX * k, CY * k, r * k, r * k))
 }
 
 /// The three looks stacked, `h` rows each, `top` as in [`px`].
@@ -207,10 +201,7 @@ mod tests {
             let d32 = d as u32;
             for h in [30, 40] {
                 let o = orb(None, h, d);
-                assert_eq!(
-                    (o.atlas.width, o.atlas.height),
-                    (59 * d32, 3 * h as u32 * d32)
-                );
+                assert_eq!((o.atlas.width, o.atlas.height), (59 * d32, 3 * h as u32 * d32));
                 assert_eq!(o.states, STATES);
             }
             let a = above(None, d);
@@ -233,10 +224,7 @@ mod tests {
         for st in STATES {
             assert_eq!(at(&o, st, 8, 15) >> 24, 0, "left of the disc {st:?}");
             assert!(at(&o, st, 9, 15) >> 24 > 200, "the disc's left edge {st:?}");
-            assert!(
-                at(&o, st, 49, 15) >> 24 > 200,
-                "the disc's right edge {st:?}"
-            );
+            assert!(at(&o, st, 49, 15) >> 24 > 200, "the disc's right edge {st:?}");
             assert_eq!(at(&o, st, 50, 15) >> 24, 0, "right of the disc {st:?}");
         }
     }
@@ -251,16 +239,9 @@ mod tests {
         let [r, g, b] = rgb(at(&o, State::Normal, 29, 29));
         assert!(g > 170 && b > 200 && r < 60, "cyan foot: {r} {g} {b}");
         for st in STATES {
-            assert_eq!(
-                at(&o, st, 29, 20) >> 24,
-                255,
-                "{st:?}: no bar through the body"
-            );
+            assert_eq!(at(&o, st, 29, 20) >> 24, 255, "{st:?}: no bar through the body");
             let [r, g, b] = rgb(at(&o, st, 9, 15));
-            assert!(
-                r < 30 && g < 30 && b < 30,
-                "{st:?} black outline: {r} {g} {b}"
-            );
+            assert!(r < 30 && g < 30 && b < 30, "{st:?} black outline: {r} {g} {b}");
         }
     }
 
@@ -268,11 +249,9 @@ mod tests {
     fn the_disc_is_opaque_to_within_a_px_of_its_edge_in_every_state() {
         for d in [1, 2] {
             let k = f64::from(d);
-            for (img, top) in [
-                (orb(None, 30, d), 0),
-                (orb(None, 40, d), 0),
-                (above(None, d), -REACH),
-            ] {
+            for (img, top) in
+                [(orb(None, 30, d), 0), (orb(None, 40, d), 0), (above(None, d), -REACH)]
+            {
                 for st in STATES {
                     let f = img.frame(st);
                     for y in 0..f.height {
@@ -295,11 +274,7 @@ mod tests {
     fn stacked(d: i32) -> impl Fn(State, i32, i32) -> u32 {
         let (a, o) = (above(None, d), orb(None, 30, d));
         move |st, x, y| {
-            if y < 0 {
-                at(&a, st, x, y + REACH * d)
-            } else {
-                at(&o, st, x, y)
-            }
+            if y < 0 { at(&a, st, x, y + REACH * d) } else { at(&o, st, x, y) }
         }
     }
 
@@ -333,11 +308,7 @@ mod tests {
             for st in STATES {
                 let col = |y| lum(px(st, WIDTH * d / 2, y));
                 for y in -RISE * d..rim {
-                    assert!(
-                        col(y) <= 206,
-                        "row {y} scale {d} {st:?}: ring, sum {}",
-                        col(y)
-                    );
+                    assert!(col(y) <= 206, "row {y} scale {d} {st:?}: ring, sum {}", col(y));
                 }
                 let (line, under) = (col(rim), col(rim + d));
                 assert!(

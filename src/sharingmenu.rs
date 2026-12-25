@@ -179,28 +179,16 @@ mod tests {
     }
 
     fn share(sharer: Sharer, screen: bool, window: bool) -> Share {
-        Share {
-            sharer,
-            screen,
-            window,
-            control: false,
-            direct: false,
-        }
+        Share { sharer, screen, window, control: false, direct: false }
     }
 
     /// The portal did not name its client.
     fn direct(screen: bool, window: bool) -> Share {
-        Share {
-            direct: true,
-            ..share(app(""), screen, window)
-        }
+        Share { direct: true, ..share(app(""), screen, window) }
     }
 
     fn control(id: &str) -> Share {
-        Share {
-            control: true,
-            ..share(app(id), false, false)
-        }
+        Share { control: true, ..share(app(id), false, false) }
     }
 
     /// Asks for two frames, which makes it a share.
@@ -213,13 +201,7 @@ mod tests {
 
     fn click(h: &mut Harness, button: u32) {
         let output = h.state.scene.outputs()[0].clone();
-        builtin::click(
-            &mut h.state,
-            &output,
-            Builtin::Sharing,
-            Rect::new(40, 30, 16, 16),
-            button,
-        );
+        builtin::click(&mut h.state, &output, Builtin::Sharing, Rect::new(40, 30, 16, 16), button);
     }
 
     fn open_shares(h: &Harness) -> Option<Vec<Share>> {
@@ -238,10 +220,7 @@ mod tests {
             share(app("firefox"), true, false),
             control("q&a"),
             control(""),
-            Share {
-                control: true,
-                ..share(app("obs"), true, false)
-            },
+            Share { control: true, ..share(app("obs"), true, false) },
         ];
         let name = |id: &str| match id {
             "firefox" => "Firefox".into(),
@@ -261,18 +240,12 @@ mod tests {
         assert_eq!(
             rows,
             [
-                (
-                    "Stop an application controlling this computer".into(),
-                    Some('s')
-                ),
+                ("Stop an application controlling this computer".into(), Some('s')),
                 ("Stop sharing your screen with Firefox".into(), Some('s')),
                 ("Stop sharing your screen with OBS".into(), Some('s')),
                 ("Stop Q&A controlling this computer".into(), Some('s')),
                 ("Stop sharing a window with R&D".into(), Some('s')),
-                (
-                    "Stop sharing your screen and a window with Zed".into(),
-                    Some('s')
-                ),
+                ("Stop sharing your screen and a window with Zed".into(), Some('s')),
                 ("Disconnect Remote Desktop".into(), Some('d')),
             ]
         );
@@ -306,10 +279,7 @@ mod tests {
         };
         let (order, _) = menu(shares, name, None);
         let sharers: Vec<Sharer> = order.into_iter().map(|s| s.sharer).collect();
-        assert_eq!(
-            sharers,
-            [app("alpha"), app("zed"), app("zoom"), Sharer::RemoteDesktop]
-        );
+        assert_eq!(sharers, [app("alpha"), app("zed"), app("zoom"), Sharer::RemoteDesktop]);
     }
 
     #[test]
@@ -333,15 +303,10 @@ mod tests {
         };
         assert_eq!(
             labels(&mut h, &["Brave", "obs"]),
-            [
-                "Stop sharing your screen with Brave",
-                "Stop sharing your screen with obs"
-            ]
+            ["Stop sharing your screen with Brave", "Stop sharing your screen with obs"]
         );
-        let unknown = [
-            "Stop sharing your screen with an application",
-            "Stop sharing your screen with obs",
-        ];
+        let unknown =
+            ["Stop sharing your screen with an application", "Stop sharing your screen with obs"];
         assert_eq!(labels(&mut h, &["obs"]), unknown);
         assert_eq!(
             labels(&mut h, &["An application", "Brave", "obs"]),
@@ -415,10 +380,7 @@ mod tests {
         let s2 = sharing(&mut h, &mut firefox);
         let mut obs = h.connect_app_capture(SIZE, "obs");
         let t = sharing(&mut h, &mut obs);
-        let both = vec![
-            share(app("firefox"), true, false),
-            share(app("obs"), true, false),
-        ];
+        let both = vec![share(app("firefox"), true, false), share(app("obs"), true, false)];
         click(&mut h, BTN_RIGHT);
         assert_eq!(open_shares(&h), Some(both.clone()));
         h.state.close_menu();
@@ -427,19 +389,10 @@ mod tests {
         h.state.menu_activate(0, 0);
         firefox.roundtrip(&mut h);
         obs.roundtrip(&mut h);
-        assert!(
-            firefox.stopped(&s) && firefox.stopped(&s2),
-            "both of its sessions stop"
-        );
+        assert!(firefox.stopped(&s) && firefox.stopped(&s2), "both of its sessions stop");
         assert!(!obs.stopped(&t), "another app's goes on");
-        assert_eq!(
-            crate::capture::sharers(&h.state),
-            [share(app("obs"), true, false)]
-        );
-        assert!(
-            h.state.privacy.sharing_shown(),
-            "the dot stays while obs shares"
-        );
+        assert_eq!(crate::capture::sharers(&h.state), [share(app("obs"), true, false)]);
+        assert!(h.state.privacy.sharing_shown(), "the dot stays while obs shares");
     }
 
     #[test]
@@ -495,14 +448,8 @@ mod tests {
         pick(&mut h.state, app("firefox"));
         firefox.roundtrip(&mut h);
         assert!(firefox.stopped(&s));
-        assert!(
-            crate::captureborder::ongoing(&h.state).is_empty(),
-            "no border"
-        );
-        assert!(
-            !h.state.privacy.dot_shown(),
-            "the dot goes without its linger"
-        );
+        assert!(crate::captureborder::ongoing(&h.state).is_empty(), "no border");
+        assert!(!h.state.privacy.dot_shown(), "the dot goes without its linger");
         pick(&mut h.state, app("firefox"));
         firefox.ext_end(&mut h, s);
         pick(&mut h.state, app("firefox"));
@@ -563,10 +510,7 @@ mod tests {
         let _s = firefox.ext_session(&mut h);
         drop(firefox);
         h.run_for(20);
-        assert_eq!(
-            crate::privacy::shares(&h.state),
-            [share(app("firefox"), true, false)]
-        );
+        assert_eq!(crate::privacy::shares(&h.state), [share(app("firefox"), true, false)]);
         crate::privacy::forget_ended(&mut h.state, &app("firefox"));
         let second = h.output("TEST-2", SIZE.0, SIZE.1);
         let mut unnamed = h.connect_capture(SIZE);
@@ -627,10 +571,7 @@ mod tests {
         let live = screen.ext_session(&mut h);
         let mut window = h.connect_app_capture(SIZE, "firefox");
         click(&mut h, BTN_LEFT);
-        assert_eq!(
-            open_shares(&h),
-            Some(vec![share(app("firefox"), true, false)])
-        );
+        assert_eq!(open_shares(&h), Some(vec![share(app("firefox"), true, false)]));
         let both = [share(app("firefox"), true, true)];
         for _ in 0..3 {
             let s = window.window_session(&mut h);
@@ -689,10 +630,7 @@ mod tests {
         let theirs = h.ei_keyboard_as(Kind::Sender, false, DEVICE_KEYBOARD, "org.example.B");
         let server = h.ei_keyboard_as(Kind::Sender, true, DEVICE_KEYBOARD, "org.example.A");
         click(&mut h, BTN_LEFT);
-        assert_eq!(
-            open_shares(&h),
-            Some(vec![control("org.example.A"), control("org.example.B")])
-        );
+        assert_eq!(open_shares(&h), Some(vec![control("org.example.A"), control("org.example.B")]));
         h.state.menu_activate(0, 0);
         portal.roundtrip(&mut h);
         assert_eq!(portal.app_stops(), ["org.example.A"]);
@@ -776,10 +714,7 @@ mod tests {
         assert!(h.state.privacy.sharing_shown(), "before its first frame");
         assert_eq!(crate::captureborder::ongoing(&h.state).len(), 1, "a border");
         click(&mut h, BTN_LEFT);
-        assert_eq!(
-            open_shares(&h),
-            Some(vec![share(app("firefox"), true, false)])
-        );
+        assert_eq!(open_shares(&h), Some(vec![share(app("firefox"), true, false)]));
         h.state.close_menu();
         firefox.ext_frame(&mut h, &mut s);
         firefox.ext_end(&mut h, s);
@@ -816,10 +751,7 @@ mod tests {
         h.state.menu_activate(0, 0);
         rec.roundtrip(&mut h);
         assert!(!h.state.privacy.sharing_shown(), "the dot goes at once");
-        assert!(
-            crate::captureborder::ongoing(&h.state).is_empty(),
-            "no border"
-        );
+        assert!(crate::captureborder::ongoing(&h.state).is_empty(), "no border");
         record(&mut h, &mut rec);
         assert!(
             crate::captureborder::recorded_wlr(&h.state).is_empty(),
@@ -878,15 +810,8 @@ mod tests {
         assert_eq!(open_shares(&h), None, "closed as firefox started");
         screenshots(&mut h);
         click(&mut h, BTN_LEFT);
-        assert_eq!(
-            open_shares(&h),
-            Some(vec![share(app("firefox"), true, false)])
-        );
-        assert_eq!(
-            h.state.menus[0].items.len(),
-            1,
-            "no line for the screenshots"
-        );
+        assert_eq!(open_shares(&h), Some(vec![share(app("firefox"), true, false)]));
+        assert_eq!(h.state.menus[0].items.len(), 1, "no line for the screenshots");
     }
 
     #[test]
@@ -894,22 +819,13 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", SIZE.0, SIZE.1);
         pick(&mut h.state, Sharer::RemoteDesktop);
-        assert!(
-            h.state.ended_clients.is_empty(),
-            "nothing shared, nothing asked"
-        );
+        assert!(h.state.ended_clients.is_empty(), "nothing shared, nothing asked");
         let mut rdp = h.connect_remote_capture(SIZE);
         let s = sharing(&mut h, &mut rdp);
         click(&mut h, BTN_LEFT);
-        assert_eq!(
-            open_shares(&h),
-            Some(vec![share(Sharer::RemoteDesktop, true, false)])
-        );
+        assert_eq!(open_shares(&h), Some(vec![share(Sharer::RemoteDesktop, true, false)]));
         h.state.menu_activate(0, 0);
-        assert_eq!(
-            h.state.ended_clients,
-            [crate::console::ClientsEnd::Disconnect]
-        );
+        assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::Disconnect]);
         assert!(!h.state.console_locked(), "picked at the seat");
         rdp.roundtrip(&mut h);
         assert!(!rdp.stopped(&s), "the server ends its own sessions");
@@ -924,15 +840,9 @@ mod tests {
         rdp.ext_end(&mut h, s);
         assert!(crate::capture::sharers(&h.state).is_empty());
         click(&mut h, BTN_LEFT);
-        assert_eq!(
-            open_shares(&h),
-            Some(vec![share(Sharer::RemoteDesktop, true, false)])
-        );
+        assert_eq!(open_shares(&h), Some(vec![share(Sharer::RemoteDesktop, true, false)]));
         h.state.menu_activate(0, 0);
-        assert_eq!(
-            h.state.ended_clients,
-            [crate::console::ClientsEnd::Disconnect]
-        );
+        assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::Disconnect]);
         assert!(crate::privacy::shares(&h.state).is_empty());
     }
 
@@ -948,9 +858,6 @@ mod tests {
         assert!(!h.state.console_locked());
         pick(&mut h.state, Sharer::RemoteDesktop);
         assert!(h.state.console_locked());
-        assert_eq!(
-            h.state.ended_clients,
-            [crate::console::ClientsEnd::Disconnect]
-        );
+        assert_eq!(h.state.ended_clients, [crate::console::ClientsEnd::Disconnect]);
     }
 }

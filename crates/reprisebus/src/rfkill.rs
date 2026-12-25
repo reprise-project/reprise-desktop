@@ -83,10 +83,7 @@ fn change_all(kind: Kind, blocked: bool) -> [u8; 8] {
 
 /// Soft-block or unblock every radio of `kind`. A hard block stays.
 pub fn set_blocked(kind: Kind, blocked: bool) -> std::io::Result<()> {
-    OpenOptions::new()
-        .write(true)
-        .open(DEVICE)?
-        .write_all(&change_all(kind, blocked))
+    OpenOptions::new().write(true).open(DEVICE)?.write_all(&change_all(kind, blocked))
 }
 
 /// Call `changed` once per switch on opening, then each time one is added, removed or changed,
@@ -105,10 +102,7 @@ pub fn follow(mut changed: impl FnMut() -> bool) -> std::io::Result<()> {
 /// stays open. The file queues an event per switch change: [`drain`] it when it is readable.
 pub fn take_key() -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt;
-    let device = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(DEVICE)?;
+    let device = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(DEVICE)?;
     // SAFETY: the fd is open for the call, and NOINPUT takes no argument.
     let r = unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&device), IOC_NOINPUT) };
     if r < 0 {

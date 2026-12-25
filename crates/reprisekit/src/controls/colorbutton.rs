@@ -45,13 +45,7 @@ pub enum PopupHit {
 
 impl ColorButton {
     pub fn new(color: Color, palette: Vec<Color>) -> ColorButton {
-        ColorButton {
-            color,
-            palette,
-            open: false,
-            enabled: true,
-            at: None,
-        }
+        ColorButton { color, palette, open: false, enabled: true, at: None }
     }
 
     /// False when disabled.
@@ -66,10 +60,7 @@ impl ColorButton {
 
     /// `ch` in either case, for Other...'s access key: closes the popup as a click on it does.
     pub fn other_key(&mut self, ch: char) -> bool {
-        let hit = self.open
-            && ch
-                .to_lowercase()
-                .eq(crate::text::access_key(&other_label()));
+        let hit = self.open && ch.to_lowercase().eq(crate::text::access_key(&other_label()));
         if hit {
             self.open = false;
         }
@@ -95,10 +86,7 @@ fn other_rect(button: Rect) -> Rect {
 
 fn swatch_at(button: Rect, k: usize) -> (i32, i32) {
     let (c, r) = ((k % COLS) as i32, (k / COLS) as i32);
-    (
-        button.x + SWATCH_ORIGIN.0 + c * SWATCH_PITCH,
-        button.y + SWATCH_ORIGIN.1 + r * SWATCH_PITCH,
-    )
+    (button.x + SWATCH_ORIGIN.0 + c * SWATCH_PITCH, button.y + SWATCH_ORIGIN.1 + r * SWATCH_PITCH)
 }
 
 /// `button` moved so that its popup lands at `b.at`: the popup's parts are laid out from it.
@@ -147,17 +135,9 @@ struct Face {
     arrow_right: i32,
 }
 
-const CLASSIC_FACE: Face = Face {
-    swatch: (5, 4, 15),
-    line: (12, 4),
-    arrow_right: 3,
-};
+const CLASSIC_FACE: Face = Face { swatch: (5, 4, 15), line: (12, 4), arrow_right: 3 };
 
-const PUSH_FACE: Face = Face {
-    swatch: (6, 5, 16),
-    line: (13, 5),
-    arrow_right: 5,
-};
+const PUSH_FACE: Face = Face { swatch: (6, 5, 16), line: (13, 5), arrow_right: 5 };
 
 /// `r` is in device px.
 pub fn draw_swatch(c: &mut Canvas, r: Rect, color: Color, ink: Color, s: i32) {
@@ -181,26 +161,12 @@ pub fn draw(c: &mut Canvas, p: &Paint, button: Rect, b: &ColorButton) {
     let (x, y, room) = face.swatch;
     let (x, y) = (u.len(x), u.len(y));
     let swatch = Rect::new(x, y, button.width - u.len(room) - x, button.height - 2 * y);
-    let swatch = Rect::new(
-        r.x + swatch.x * s,
-        r.y + swatch.y * s,
-        swatch.width * s,
-        swatch.height * s,
-    );
+    let swatch =
+        Rect::new(r.x + swatch.x * s, r.y + swatch.y * s, swatch.width * s, swatch.height * s);
     draw_swatch(c, swatch, color, cs.button_text, s);
     let (lx, ly) = (button.width - u.len(face.line.0), u.len(face.line.1));
-    c.etched_vline_t(
-        r.x + lx * s,
-        r.y + ly * s,
-        r.y + (button.height - ly) * s,
-        cs,
-        s,
-    );
-    let ink = if enabled {
-        cs.button_text
-    } else {
-        cs.button_shadow
-    };
+    c.etched_vline_t(r.x + lx * s, r.y + ly * s, r.y + (button.height - ly) * s, cs, s);
+    let ink = if enabled { cs.button_text } else { cs.button_shadow };
     let g = s * p.small_k();
     let ax = r.right() - u.len(face.arrow_right) * s - 5 * g;
     let ay = r.y + (r.height - 3 * g) / 2;
@@ -324,20 +290,10 @@ mod tests {
         let r = Rect::new(100, 100, 75, 21);
         let (sx, sy) = swatch_at(r, 1);
         assert_eq!(hit_popup(r, &b, sx + 1, sy + 1), Some(PopupHit::Swatch(1)));
-        assert_eq!(
-            hit_popup(r, &b, r.x + 1, r.y + POPUP.1 + 1),
-            Some(PopupHit::Face)
-        );
+        assert_eq!(hit_popup(r, &b, r.x + 1, r.y + POPUP.1 + 1), Some(PopupHit::Face));
         let (ox, oy, _, _) = POPUP_OTHER;
-        assert_eq!(
-            hit_popup(r, &b, r.x + ox + 3, r.y + oy + 3),
-            Some(PopupHit::Other)
-        );
-        assert_eq!(
-            hit_popup(r, &b, r.x + 1, r.y + 1),
-            None,
-            "the button is not the popup"
-        );
+        assert_eq!(hit_popup(r, &b, r.x + ox + 3, r.y + oy + 3), Some(PopupHit::Other));
+        assert_eq!(hit_popup(r, &b, r.x + 1, r.y + 1), None, "the button is not the popup");
         assert!(b.pick(1) && b.color == blue && !b.open);
         assert!(!b.pick(1), "the same colour again is no change");
         b.enabled = false;
@@ -370,10 +326,7 @@ mod tests {
                     .flat_map(|x| rows_with(x, ink))
                     .collect();
                 let (a, z) = (*tip.iter().min().unwrap(), *tip.iter().max().unwrap());
-                assert!(
-                    (a - (h - 1 - z)).abs() <= s,
-                    "{look:?} x{s}: arrow rows {a}..={z} of {h}"
-                );
+                assert!((a - (h - 1 - z)).abs() <= s, "{look:?} x{s}: arrow rows {a}..={z} of {h}");
                 got.push((format!("{look:?} {s}"), crate::pins::fnv(&c)));
             }
         }
@@ -392,12 +345,7 @@ mod tests {
         c.fill_rect(c.bounds(), Color::rgb(0xF4, 0xF3, 0xEE));
         draw(&mut c, &theme.paint(), Rect::new(x0, y0, 75, 21), &b);
         let at = |x: i32, y: i32| c.get(x0 + x, y0 + y);
-        let border = crate::blue::Variant::Blue
-            .scheme()
-            .push_button
-            .normal
-            .rim
-            .argb();
+        let border = crate::blue::Variant::Blue.scheme().push_button.normal.rim.argb();
         let black = 0xFF00_0000;
         for (x, y) in [(5, 1), (40, 1), (40, 19), (1, 10), (73, 10)] {
             assert_eq!(at(x, y), border, "the push button's border at ({x}, {y})");
@@ -437,11 +385,7 @@ mod tests {
         draw(&mut c, &theme.paint(), Rect::new(3, 3, 75, 21), &b);
         let greyed = crate::blue::Variant::Blue.scheme().push_button.disabled.rim;
         assert_eq!(c.get(3 + 40, 3 + 1), greyed.argb(), "the greyed border");
-        assert_eq!(
-            c.get(3 + 67, 3 + 9),
-            theme.colors.button_shadow.argb(),
-            "the arrow greys"
-        );
+        assert_eq!(c.get(3 + 67, 3 + 9), theme.colors.button_shadow.argb(), "the arrow greys");
     }
 
     #[test]
@@ -450,17 +394,8 @@ mod tests {
         let red = Color::rgb(255, 0, 0);
         let b = ColorButton::new(red, vec![red]);
         let mut c = Canvas::new(200, 80);
-        draw(
-            &mut c,
-            &classic_paint(&theme.colors, 2),
-            Rect::new(10, 10, 75, 21),
-            &b,
-        );
+        draw(&mut c, &classic_paint(&theme.colors, 2), Rect::new(10, 10, 75, 21), &b);
         assert_eq!(c.get(32, 30), red.argb(), "colour at device (32, 30)");
-        assert_ne!(
-            c.get(31, 29),
-            red.argb(),
-            "the box's ring at device (31, 29)"
-        );
+        assert_ne!(c.get(31, 29), red.argb(), "the box's ring at device (31, 29)");
     }
 }

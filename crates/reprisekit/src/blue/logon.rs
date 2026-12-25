@@ -110,12 +110,7 @@ struct Lines {
 }
 
 fn lines(u: TextUnits) -> Lines {
-    Lines {
-        name: u.len(NAME_LINE),
-        line: u.len(LINE),
-        field: u.len(FIELD_H),
-        mark: u.len(LOGO),
-    }
+    Lines { name: u.len(NAME_LINE), line: u.len(LINE), field: u.len(FIELD_H), mark: u.len(LOGO) }
 }
 
 fn noted(m: &Logon, i: usize) -> bool {
@@ -130,21 +125,12 @@ fn open_height(noted: bool, k: Lines, rows: usize) -> i32 {
 }
 
 fn field_row(m: &Logon, field: Rect, parts: &mut Vec<(Part, Rect)>) {
-    let go = Rect::new(
-        field.right() + GO_GAP,
-        field.y + (field.height - GO) / 2,
-        GO,
-        GO,
-    );
+    let go = Rect::new(field.right() + GO_GAP, field.y + (field.height - GO) / 2, GO, GO);
     parts.push((Part::Password, field));
     parts.push((Part::Submit, go));
     if m.layout.is_some() {
-        let badge = Rect::new(
-            go.right() + GO_GAP,
-            field.y + (field.height - BADGE) / 2,
-            BADGE,
-            BADGE,
-        );
+        let badge =
+            Rect::new(go.right() + GO_GAP, field.y + (field.height - BADGE) / 2, BADGE, BADGE);
         parts.push((Part::Layout, badge));
     }
 }
@@ -180,9 +166,8 @@ fn tile_rows(m: &Logon, theme: &Theme, text: &TextRenderer, w: i32) -> usize {
 /// The message lines the open tile `i` was laid out with on `l`.
 fn laid_rows(m: &Logon, l: &LogonLayout, i: usize, k: Lines) -> usize {
     let two = open_height(noted(m, i), k, MESSAGE_LINES);
-    l.rect(Part::Tile(i)).map_or(MESSAGE_LINES, |t| {
-        MESSAGE_LINES + ((t.height - two) / k.line).max(0) as usize
-    })
+    l.rect(Part::Tile(i))
+        .map_or(MESSAGE_LINES, |t| MESSAGE_LINES + ((t.height - two) / k.line).max(0) as usize)
 }
 
 fn tile_parts(
@@ -214,9 +199,7 @@ fn tile_parts(
         .filter(|i| shown.contains(i))
         .map_or(0, |i| open_height(noted(m, i), k, rows) - TILE_H);
     let mh = f.middle.height;
-    let top = ((mh - rest) / 2)
-        .min(mh - SIDE_GAP - rest - grown)
-        .max(SIDE_GAP);
+    let top = ((mh - rest) / 2).min(mh - SIDE_GAP - rest - grown).max(SIDE_GAP);
     let mut y = f.middle.y + top;
     for i in shown {
         if open == Some(i) {
@@ -272,14 +255,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
     let at_right = |part: Part, words: &str| {
         let w = POWER + POWER_GAP + words_w(text, theme, words);
         let x = output.right() - POWER_X - w;
-        (
-            part,
-            Rect {
-                x,
-                width: w,
-                ..power
-            },
-        )
+        (part, Rect { x, width: w, ..power })
     };
     if m.unlocking() && m.offers_switch_user() {
         parts.push(at_right(Part::SwitchUser, &switch_label()));
@@ -297,13 +273,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
         parts.extend(media::buttons(u, frame.inset(pad)));
         frame
     });
-    let mut l = LogonLayout {
-        output,
-        parts,
-        dialog: None,
-        said: None,
-        media,
-    };
+    let mut l = LogonLayout { output, parts, dialog: None, said: None, media };
     l.said = notes(m, &l, theme).said;
     l
 }
@@ -312,9 +282,7 @@ pub fn layout(m: &Logon, theme: &Theme, text: &TextRenderer, output: Rect) -> Lo
 /// the scale times their width at 1.
 fn words_w(text: &TextRenderer, theme: &Theme, words: &str) -> i32 {
     let s = theme.scale.max(1);
-    let w = text
-        .for_output(s)
-        .measure(words, false, design_px(theme) * s as u32);
+    let w = text.for_output(s).measure(words, false, design_px(theme) * s as u32);
     (w + s - 1) / s
 }
 
@@ -343,19 +311,14 @@ fn drawn_backdrop(sc: &Scheme, w: i32, h: i32, d: i32, field: bool) -> Canvas {
     let band = solid(sc.welcome_band);
     let top_rule = faded(sc.welcome_rule, TOP_RULE);
     let bottom_rule = faded(sc.start_menu.accent, TOP_RULE);
-    let glow = [
-        (0.0, solid(sc.welcome_glow)),
-        (1.0, solid(sc.welcome_field)),
-    ];
+    let glow = [(0.0, solid(sc.welcome_glow)), (1.0, solid(sc.welcome_field))];
     let split = faded(sc.welcome_rule, [(0.0, 0), (0.5, SPLIT_PEAK), (1.0, 0)]);
     let dim = premul(Color::rgb(0, 0, 0), PICTURE_DIM);
     let (split_y0, split_y1) = (f.middle.y + SPLIT_INSET, f.middle.bottom() - SPLIT_INSET);
     let k = f64::from(d);
     let mh = f64::from(f.middle.height);
-    let (cx, cy) = (
-        GLOW_CENTRE.0 * f64::from(w) * k,
-        (f64::from(f.middle.y) + GLOW_CENTRE.1 * mh) * k,
-    );
+    let (cx, cy) =
+        (GLOW_CENTRE.0 * f64::from(w) * k, (f64::from(f.middle.y) + GLOW_CENTRE.1 * mh) * k);
     let (rx, ry) = (GLOW_REACH.0 * f64::from(w) * k, GLOW_REACH.1 * mh * k);
     shape::draw(w, h, d, |x, y| {
         let (col, row) = (x as i32 / d, y as i32 / d);
@@ -475,12 +438,7 @@ pub fn framed(picture: &Canvas, frame: Color, d: i32) -> Canvas {
 
 /// The arrow that submits, `GO` design px across at `d`.
 pub fn go(state: TileState, d: i32) -> Canvas {
-    let Glaze {
-        down,
-        gloss,
-        face_k,
-        mark_k,
-    } = glaze(Hue::Green, state);
+    let Glaze { down, gloss, face_k, mark_k } = glaze(Hue::Green, state);
     let k = f64::from(d);
     let r = f64::from(GO) * k / 2.0;
     let pen = (2.0 * k).max(1.0);
@@ -508,13 +466,7 @@ fn field_box(fill: Color, rim: Color, w: i32, h: i32, d: i32) -> Canvas {
     let (fw, fh) = (f64::from(w) * k, f64::from(h) * k);
     shape::draw(w, h, d, |x, y| {
         let outer = rounded(x, y, fw, fh, FIELD_R * k);
-        let inner = rounded(
-            x - k,
-            y - k,
-            fw - 2.0 * k,
-            fh - 2.0 * k,
-            (FIELD_R - 1.0) * k,
-        );
+        let inner = rounded(x - k, y - k, fw - 2.0 * k, fh - 2.0 * k, (FIELD_R - 1.0) * k);
         shares(&[(solid(rim), outer - inner), (solid(fill), inner)])
     })
 }
@@ -525,13 +477,7 @@ fn rim_box(rim: Color, w: i32, h: i32, d: i32) -> Canvas {
     let (fw, fh) = (f64::from(w) * k, f64::from(h) * k);
     shape::draw(w, h, d, |x, y| {
         let outer = rounded(x, y, fw, fh, FIELD_R * k);
-        let inner = rounded(
-            x - k,
-            y - k,
-            fw - 2.0 * k,
-            fh - 2.0 * k,
-            (FIELD_R - 1.0) * k,
-        );
+        let inner = rounded(x - k, y - k, fw - 2.0 * k, fh - 2.0 * k, (FIELD_R - 1.0) * k);
         shape::scale(solid(rim), outer - inner)
     })
 }
@@ -587,15 +533,7 @@ impl Pen<'_> {
     fn line(&self, c: &mut Canvas, r: Rect, text: &str, bold: bool, px: u32, align: Align) {
         let r = self.at(r);
         let shown = self.text.ellipsize(text, r.width, bold, px);
-        self.put(
-            self.text.pinned(shown.lang),
-            c,
-            r,
-            &shown.text,
-            bold,
-            px,
-            align,
-        );
+        self.put(self.text.pinned(shown.lang), c, r, &shown.text, bold, px, align);
     }
 
     /// Cut to fit on its words, its access key underlined while `keys`.
@@ -634,15 +572,7 @@ impl Pen<'_> {
     ) {
         for (i, line) in lines.iter().enumerate() {
             let r = self.at(Rect::new(x, y + i as i32 * k.line, w, k.line));
-            self.put(
-                self.text.pinned(line.lang),
-                c,
-                r,
-                &line.text,
-                false,
-                self.px,
-                align,
-            );
+            self.put(self.text.pinned(line.lang), c, r, &line.text, false, self.px, align);
         }
     }
 }
@@ -651,11 +581,7 @@ impl Pen<'_> {
 pub fn plan(change: Change) -> Option<Plan> {
     let fade = |out: bool, ms: u32| Plan {
         out: out.then_some(Window::new(0, ms)),
-        into: vec![Slice {
-            columns: None,
-            window: Window::new(0, ms),
-            rise: 0,
-        }],
+        into: vec![Slice { columns: None, window: Window::new(0, ms), rise: 0 }],
         carried: None,
     };
     match change {
@@ -819,11 +745,7 @@ fn draw_tile_button(
         let tile = powerpanel::tile(hue, mark, state, POWER, pen.s);
         c.blit_over(at.x, at.y, &tile);
     }
-    let label = Rect {
-        x: r.x + POWER + POWER_GAP,
-        width: r.width - POWER - POWER_GAP,
-        ..r
-    };
+    let label = Rect { x: r.x + POWER + POWER_GAP, width: r.width - POWER - POWER_GAP, ..r };
     match keys {
         Some(keys) => pen.label(c, label, words, keys),
         None => pen.line(c, label, words, false, pen.px, Align::Left),
@@ -837,11 +759,7 @@ fn draw_mark(c: &mut Canvas, m: &Logon, f: &Frame, k: Lines, pen: &Pen, whole: b
     if !whole || m.screen == Screen::Typed {
         return;
     }
-    let words = if m.unlocking() {
-        strings::unlock_begin()
-    } else {
-        strings::begin()
-    };
+    let words = if m.unlocking() { strings::unlock_begin() } else { strings::begin() };
     pen.line(c, begin, &words, false, pen.px, Align::Right);
     if m.screen == Screen::Tiles
         && let Some(msg) = &m.message
@@ -911,27 +829,17 @@ pub fn notes(m: &Logon, l: &LogonLayout, theme: &Theme) -> Notes {
         (_, Some(field)) => Some(said_under(m, l, field, k).0),
         (_, None) => None,
     };
-    Notes {
-        said,
-        badge: l.rect(Part::Layout),
-    }
+    Notes { said, badge: l.rect(Part::Layout) }
 }
 
 /// Where `draw` paints from the model.
 pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     let (f, k) = (frame(l.output), lines(theme.text));
     let mark = begin_line(&f, k).union(&tiles_said(&f, k));
-    let labelled = |r: Rect| Rect {
-        y: r.y - k.line,
-        height: r.height + k.line,
-        ..r
-    };
+    let labelled = |r: Rect| Rect { y: r.y - k.line, height: r.height + k.line, ..r };
     let column = (l.parts.iter())
         .filter(|(p, _)| {
-            !matches!(
-                p,
-                Part::Power | Part::SwitchUser | Part::EaseOfAccess | Part::Media(_)
-            )
+            !matches!(p, Part::Power | Part::SwitchUser | Part::EaseOfAccess | Part::Media(_))
         })
         .map(|&(p, r)| match p {
             Part::Name | Part::Password => labelled(r),
@@ -943,12 +851,7 @@ pub fn live(m: &Logon, l: &LogonLayout, theme: &Theme) -> Vec<Rect> {
     // A focused button's dotted rectangle lies round its rect.
     let buttons = [Part::SwitchUser, Part::EaseOfAccess, Part::Power]
         .map(|p| l.rect(p).map(|r| r.inset(-FOCUS_PAD)));
-    [Some(mark), column]
-        .into_iter()
-        .chain(buttons)
-        .chain([l.media])
-        .flatten()
-        .collect()
+    [Some(mark), column].into_iter().chain(buttons).chain([l.media]).flatten().collect()
 }
 
 fn draw_tile(c: &mut Canvas, m: &Logon, sc: &Scheme, i: usize, r: Rect, k: Lines, pen: &Pen) {
@@ -979,44 +882,16 @@ fn draw_tile(c: &mut Canvas, m: &Logon, sc: &Scheme, i: usize, r: Rect, k: Lines
     let note = user.note.map(UserNote::text);
     let open = m.screen == Screen::Tile(i);
     let text_h = k.name + if note.is_some() { k.line } else { 0 };
-    let mut y = if open {
-        r.y + TILE_PAD
-    } else {
-        r.y + (TILE_H - text_h) / 2
-    };
-    pen.line(
-        c,
-        Rect::new(tx, y, tw, k.name),
-        user.shown(),
-        false,
-        pen.name_px,
-        Align::Left,
-    );
+    let mut y = if open { r.y + TILE_PAD } else { r.y + (TILE_H - text_h) / 2 };
+    pen.line(c, Rect::new(tx, y, tw, k.name), user.shown(), false, pen.name_px, Align::Left);
     y += k.name;
     if let Some(note) = note {
-        pen.line(
-            c,
-            Rect::new(tx, y, tw, k.line),
-            &note,
-            false,
-            pen.px,
-            Align::Left,
-        );
+        pen.line(c, Rect::new(tx, y, tw, k.line), &note, false, pen.px, Align::Left);
         y += k.line;
     }
     if open {
-        let cue = m
-            .prompt
-            .as_ref()
-            .map_or_else(strings::password_cue, |q| q.text.clone());
-        pen.line(
-            c,
-            Rect::new(tx, y, tw, k.line),
-            &cue,
-            false,
-            pen.px,
-            Align::Left,
-        );
+        let cue = m.prompt.as_ref().map_or_else(strings::password_cue, |q| q.text.clone());
+        pen.line(c, Rect::new(tx, y, tw, k.line), &cue, false, pen.px, Align::Left);
     }
 }
 
@@ -1061,8 +936,7 @@ fn draw_password_row(
         let ring = (m.focus == Part::Layout).then_some(pen.ink);
         c.blit_over(at.x, at.y, &badge_box(sc.welcome_band, ring, s));
         let px = pen.u.base_px(pen.px);
-        pen.text
-            .draw(c, at, short, false, pen.ink, Align::Center, px);
+        pen.text.draw(c, at, short, false, pen.ink, Align::Center, px);
     }
     let r = said_under(m, l, field, k).0;
     let lines = said_lines(m, l, field, k, pen.text, pen.px, pen.s);
@@ -1082,13 +956,7 @@ fn said_lines(
     let (r, room) = said_under(m, l, field, k);
     let mut lines = Vec::new();
     if m.caps_lock {
-        lines.extend(message_lines(
-            text,
-            &strings::caps_lock(),
-            r.width * s,
-            px,
-            1,
-        ));
+        lines.extend(message_lines(text, &strings::caps_lock(), r.width * s, px, 1));
     }
     if let Some(msg) = m.said() {
         let left = room.saturating_sub(lines.len());
@@ -1118,22 +986,10 @@ fn draw_field(
         _ if m.password.is_secret() => m.password.masked(),
         _ => m.password.clone(),
     };
-    let fill = if edit.is_read_only() {
-        cs.button_face
-    } else {
-        cs.window
-    };
-    c.blit_over(
-        at.x,
-        at.y,
-        &field_box(fill, sc.edit_border.normal.rim, r.width, r.height, s),
-    );
-    let inner = Rect::new(
-        at.x + FIELD_PAD * s,
-        at.y + s,
-        at.width - 2 * FIELD_PAD * s,
-        at.height - 2 * s,
-    );
+    let fill = if edit.is_read_only() { cs.button_face } else { cs.window };
+    c.blit_over(at.x, at.y, &field_box(fill, sc.edit_border.normal.rim, r.width, r.height, s));
+    let inner =
+        Rect::new(at.x + FIELD_PAD * s, at.y + s, at.width - 2 * FIELD_PAD * s, at.height - 2 * s);
     let p = Paint { s, ..theme.paint() };
     let caret = Caret::new(m.focus == part && !m.busy, true);
     let first = match caret.focused() {

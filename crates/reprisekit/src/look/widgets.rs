@@ -44,9 +44,7 @@ pub fn draw_button(
     focus: bool,
     px: u32,
 ) {
-    draw_shield_button(
-        c, text, p, r, label, false, default, ptr, enabled, focus, px,
-    );
+    draw_shield_button(c, text, p, r, label, false, default, ptr, enabled, focus, px);
 }
 
 /// `shield` puts the administrator shield ([`crate::art::shield`]) before the label, for an action
@@ -78,10 +76,8 @@ pub fn draw_shield_button(
     let pushed = ptr == Interaction::Pressed;
     // A style without a push button part may still ink a greyed label flat.
     if !enabled
-        && let Some(ink) = p
-            .look
-            .style()
-            .and_then(|st| st.text_color(Part::PushButton, State::Disabled))
+        && let Some(ink) =
+            p.look.style().and_then(|st| st.text_color(Part::PushButton, State::Disabled))
     {
         classic::widgets::draw_button(c, text, p, r, "", default, pushed, false, focus, px);
         let content = if pushed {
@@ -142,11 +138,7 @@ pub fn draw_calc_key(
             ptr,
             enabled,
             focus,
-            if key == CalcKey::Digit {
-                px + px / 4
-            } else {
-                px
-            },
+            if key == CalcKey::Digit { px + px / 4 } else { px },
         )
     {
         return;
@@ -269,11 +261,7 @@ pub fn draw_checkbox(c: &mut Canvas, p: &Paint, b: Rect, checked: bool, ptr: Int
     {
         return;
     }
-    let state = if checked {
-        CheckState::On
-    } else {
-        CheckState::Off
-    };
+    let state = if checked { CheckState::On } else { CheckState::Off };
     classic::widgets::draw_checkbox_held(c, p, b, state, ptr == Interaction::Pressed)
 }
 
@@ -467,11 +455,7 @@ pub(super) fn draw_size_box(st: &crate::style::Style, c: &mut Canvas, p: &Paint,
 
 /// Round the box `r` (scaled), over its fill.
 pub fn draw_calendar_frame(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool) {
-    let state = if enabled {
-        State::Normal
-    } else {
-        State::Disabled
-    };
+    let state = if enabled { State::Normal } else { State::Disabled };
     if let Some(st) = p.look.style()
         && st.part(Part::CalendarFrame).is_some()
     {
@@ -497,9 +481,7 @@ pub fn draw_calendar_hot_day(c: &mut Canvas, p: &Paint, number: Rect) {
 }
 
 pub fn calendar_lights_days(p: &Paint) -> bool {
-    p.look
-        .style()
-        .is_some_and(|st| st.part(Part::CalendarDay).is_some())
+    p.look.style().is_some_and(|st| st.part(Part::CalendarDay).is_some())
 }
 
 fn draw_day_box<'a>(
@@ -524,11 +506,7 @@ fn draw_day_box<'a>(
 pub fn draw_calendar_arrow(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, hot: bool) {
     let look = p.small_look(c);
     let p = &p.small(&look);
-    let part = if arrow == Arrow::Left {
-        Part::CalendarPrev
-    } else {
-        Part::CalendarNext
-    };
+    let part = if arrow == Arrow::Left { Part::CalendarPrev } else { Part::CalendarNext };
     if let Some(st) = p.look.style()
         && st.part(part).is_some()
     {
@@ -539,17 +517,10 @@ pub fn draw_calendar_arrow(c: &mut Canvas, p: &Paint, r: Rect, arrow: Arrow, hot
     if !styled_button(p) {
         return classic::widgets::draw_arrow_button(c, p, r, arrow, true);
     }
-    let ptr = if hot {
-        Interaction::Hot
-    } else {
-        Interaction::Idle
-    };
+    let ptr = if hot { Interaction::Hot } else { Interaction::Idle };
     draw_button_face(c, p, r, true, ptr);
-    let glyph = if arrow == Arrow::Left {
-        shape::Glyph::ArrowLeft
-    } else {
-        shape::Glyph::ArrowRight
-    };
+    let glyph =
+        if arrow == Arrow::Left { shape::Glyph::ArrowLeft } else { shape::Glyph::ArrowRight };
     ink_face_glyph(c, p, r, ptr, (glyph, CALENDAR_ARROW), true);
 }
 
@@ -598,11 +569,7 @@ pub fn draw_analog_clock(c: &mut Canvas, p: &Paint, r: Rect, time: (u32, u32, u3
 /// 2.
 pub fn draw_copy_flight(c: &mut Canvas, p: &Paint, r: Rect, f: &crate::copyart::Flight) {
     let d = p.s * c.scale();
-    let paint = p
-        .look
-        .style()
-        .and_then(|st| st.copy_flight)
-        .unwrap_or(classic::copyflight::paint);
+    let paint = p.look.style().and_then(|st| st.copy_flight).unwrap_or(classic::copyflight::paint);
     let art = paint(f, p.cs, r.width, d).at_scale(c.scale());
     c.blit_over(r.x * p.s, r.y * p.s, &art);
 }
@@ -692,23 +659,14 @@ pub fn draw_peak_light(c: &mut Canvas, p: &Paint, r: Rect, pk: &crate::perfart::
         c.blit_over(inner.x * p.s, inner.y * p.s, &art.at_scale(c.scale()));
         return;
     }
-    let ink = if pk.enabled {
-        p.cs.hilight
-    } else {
-        p.cs.gray_text
-    };
+    let ink = if pk.enabled { p.cs.hilight } else { p.cs.gray_text };
     c.fill_rect(inner.scaled(p.s), p.cs.window);
     let lit = (pk.level.clamp(0.0, 1.0) * f64::from(inner.height)).round() as i32;
     let bar = Rect::new(inner.x, inner.bottom() - lit, inner.width, lit);
     c.fill_rect(bar.scaled(p.s), ink);
     if let Some(hold) = pk.hold {
         let rows = crate::perfart::hold_rows(hold, inner.height, 1);
-        let mark = Rect::new(
-            inner.x,
-            inner.y + rows.start,
-            inner.width,
-            rows.len() as i32,
-        );
+        let mark = Rect::new(inner.x, inner.y + rows.start, inner.width, rows.len() as i32);
         c.fill_rect(mark.scaled(p.s), ink);
     }
 }
@@ -719,18 +677,12 @@ fn perf_look(p: &Paint) -> crate::perfart::PerfLook {
 
 /// Returns the ink of the day letters.
 pub fn draw_calendar_band(c: &mut Canvas, p: &Paint, r: Rect, enabled: bool) -> Color {
-    let state = if enabled {
-        State::Normal
-    } else {
-        State::Disabled
-    };
+    let state = if enabled { State::Normal } else { State::Disabled };
     if let Some(st) = p.look.style()
         && st.part(Part::CalendarBand).is_some()
     {
         st.draw(c, r, Part::CalendarBand, state, p.s);
-        return st
-            .text_color(Part::CalendarBand, state)
-            .unwrap_or(p.cs.button_face);
+        return st.text_color(Part::CalendarBand, state).unwrap_or(p.cs.button_face);
     }
     c.fill_rect(r, p.cs.button_shadow);
     classic::widgets::calendar_letters(p.cs)
@@ -773,10 +725,7 @@ pub fn draw_close_box(c: &mut Canvas, p: &Paint, r: Rect) {
         st.draw(c, r, Part::CloseButton, State::Normal, p.s);
         return;
     }
-    let (w, h) = (
-        classic::widgets::CLOSE_W * p.s,
-        classic::widgets::CLOSE_H * p.s,
-    );
+    let (w, h) = (classic::widgets::CLOSE_W * p.s, classic::widgets::CLOSE_H * p.s);
     let b = Rect::new(r.x + (r.width - w) / 2, r.y + (r.height - h) / 2, w, h);
     classic::widgets::draw_caption_button(c, p.cs, b, crate::art::glyph::Glyph::Close, false, p.s);
 }
@@ -839,11 +788,7 @@ pub fn draw_spin_field(c: &mut Canvas, p: &Paint, r: Rect, up: Rect, down: Rect,
     {
         return;
     }
-    let fill = if enabled {
-        p.cs.window
-    } else {
-        p.cs.button_face
-    };
+    let fill = if enabled { p.cs.window } else { p.cs.button_face };
     c.fill_rect(r, fill);
     classic::widgets::draw_field_frame(c, p, r, fill)
 }
@@ -1004,10 +949,7 @@ pub struct DocTab<'a> {
 const DOC_ICON_GAP: i32 = 4;
 
 pub fn glass_tabs(p: &Paint, on_glass: bool) -> bool {
-    on_glass
-        && p.look
-            .style()
-            .is_some_and(|st| st.part(Part::GlassTab).is_some())
+    on_glass && p.look.style().is_some_and(|st| st.part(Part::GlassTab).is_some())
 }
 
 /// With `glass` the style's glass tab, else its own document tab or the look's sheet tab, which run
@@ -1042,17 +984,8 @@ pub fn draw_doc_tab(
     let left = icon.map_or(left, |(_, r)| r.right() + DOC_ICON_GAP * s);
     let room = Rect::new(left, band.y, (t.close.x - 2 * s - left).max(0), band.height);
     let label = text.ellipsize(t.label, room.width, false, px);
-    let held = if t.close_ptr == Interaction::Pressed && p.look.style().is_none() {
-        s
-    } else {
-        0
-    };
-    let cross = Rect::new(
-        t.close.x + held,
-        t.close.y + held,
-        t.close.width,
-        t.close.height,
-    );
+    let held = if t.close_ptr == Interaction::Pressed && p.look.style().is_none() { s } else { 0 };
+    let cross = Rect::new(t.close.x + held, t.close.y + held, t.close.width, t.close.height);
     let ink_area = icon.map_or(room, |(_, r)| r.union(&room)).union(&cross);
     let g = s * t.glyph;
     inked(c, p, glass && !t.open, ink_area, |c, o| {
@@ -1061,8 +994,7 @@ pub fn draw_doc_tab(
             let r = at(r);
             c.blit_over(r.x, r.y, icon);
         }
-        text.pinned(label.lang)
-            .draw(c, at(room), &label.text, false, ink, Align::Left, px);
+        text.pinned(label.lang).draw(c, at(room), &label.text, false, ink, Align::Left, px);
         match p.look.style() {
             Some(_) => {
                 styled::doctab::draw_glyph(c, at(cross), shape::Glyph::Cross, 7, glyph_ink, g)
@@ -1105,11 +1037,7 @@ pub fn draw_doc_adder(
         draw_lit(c, p, menu, menu_ptr, ink);
     }
     let shift = |r: Rect, ptr: Interaction| {
-        let d = if ptr == Interaction::Pressed && p.look.style().is_none() {
-            s
-        } else {
-            0
-        };
+        let d = if ptr == Interaction::Pressed && p.look.style().is_none() { s } else { 0 };
         Rect::new(r.x + d, r.y + d, r.width, r.height)
     };
     let (plus, arrow) = (shift(add, add_ptr), shift(menu, menu_ptr));
@@ -1265,12 +1193,7 @@ pub fn draw_dialog_band<'a>(c: &mut Canvas, p: &Paint<'a>, client: Rect, band_y:
 /// The paint [`draw_dialog_band`] returns, for a control redrawn alone over the content.
 pub fn on_dialog_content<'a>(p: &Paint<'a>, client: Rect, band_y: i32) -> Paint<'a> {
     match dialog_banded(p) {
-        true => p.on_content(Rect::new(
-            client.x,
-            client.y,
-            client.width,
-            band_y - client.y,
-        )),
+        true => p.on_content(Rect::new(client.x, client.y, client.width, band_y - client.y)),
         false => *p,
     }
 }
@@ -1281,10 +1204,7 @@ pub fn draw_workspace(c: &mut Canvas, p: &Paint, r: Rect) {
         c.fill_rect(r, p.cs.button_shadow);
         return;
     };
-    let stops = [
-        (0.0, shape::premul(top, 255)),
-        (1.0, shape::premul(foot, 255)),
-    ];
+    let stops = [(0.0, shape::premul(top, 255)), (1.0, shape::premul(foot, 255))];
     let h = f64::from(r.height.max(1));
     for y in 0..r.height {
         let v = shape::pack(shape::Stops(&stops).at((f64::from(y) + 0.5) / h));
@@ -1477,9 +1397,7 @@ pub fn draw_media_button(
     let s = p.s;
     let (w, h) = (if glyph == MediaGlyph::Play { 4 } else { 6 }, 7);
     let (x, y) = glyph_at(p, r, ptr, (w * s, h * s));
-    ink_button_glyph(p, enabled, ptr, |d, ink| {
-        draw_media_glyph(c, x + d, y + d, s, glyph, ink)
-    });
+    ink_button_glyph(p, enabled, ptr, |d, ink| draw_media_glyph(c, x + d, y + d, s, glyph, ink));
 }
 
 /// A push button with `glyph` in a `size` px box instead of a label.
@@ -1537,18 +1455,7 @@ pub fn draw_icon_button(
     px: u32,
 ) {
     let classic = !styled_button(p);
-    draw_button(
-        c,
-        text,
-        p,
-        r,
-        "",
-        false,
-        ptr,
-        enabled,
-        focus && !classic,
-        px,
-    );
+    draw_button(c, text, p, r, "", false, ptr, enabled, focus && !classic, px);
     let (x, y) = glyph_at(p, r, ptr, (icon.width as i32, icon.height as i32));
     if enabled {
         c.blit_over(x, y, icon);
@@ -1584,22 +1491,13 @@ fn silhouette(icon: &Canvas, ink: Color) -> Canvas {
 
 /// Else [`draw_button`] paints Classic's.
 fn styled_button(p: &Paint) -> bool {
-    p.look
-        .style()
-        .is_some_and(|st| st.part(Part::PushButton).is_some())
+    p.look.style().is_some_and(|st| st.part(Part::PushButton).is_some())
 }
 
 /// Centred in button `r`, a pixel down and right in a held Classic button.
 fn glyph_at(p: &Paint, r: Rect, ptr: Interaction, (w, h): (i32, i32)) -> (i32, i32) {
-    let shift = if !styled_button(p) && ptr == Interaction::Pressed {
-        p.s
-    } else {
-        0
-    };
-    (
-        r.x + (r.width - w) / 2 + shift,
-        r.y + (r.height - h) / 2 + shift,
-    )
+    let shift = if !styled_button(p) && ptr == Interaction::Pressed { p.s } else { 0 };
+    (r.x + (r.width - w) / 2 + shift, r.y + (r.height - h) / 2 + shift)
 }
 
 /// Calls `ink` with an offset and a colour for each pass of a button glyph; a greyed glyph in
@@ -1665,22 +1563,10 @@ mod tests {
     /// 2x2 square over a white one a pixel down and right.
     #[track_caller]
     fn assert_blue_grip(c: &Canvas, r: Rect) {
-        let face = crate::blue::Variant::Blue
-            .scheme()
-            .system
-            .button_face
-            .argb();
-        let grey = crate::blue::Variant::Blue
-            .scheme()
-            .size_box
-            .normal
-            .inner
-            .argb();
-        let dot: [[u32; 3]; 3] = [
-            [grey, grey, face],
-            [grey, grey, 0xFFFF_FFFF],
-            [face, 0xFFFF_FFFF, 0xFFFF_FFFF],
-        ];
+        let face = crate::blue::Variant::Blue.scheme().system.button_face.argb();
+        let grey = crate::blue::Variant::Blue.scheme().size_box.normal.inner.argb();
+        let dot: [[u32; 3]; 3] =
+            [[grey, grey, face], [grey, grey, 0xFFFF_FFFF], [face, 0xFFFF_FFFF, 0xFFFF_FFFF]];
         let (x0, y0) = (r.right() - 12, r.bottom() - 12);
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
@@ -1690,11 +1576,7 @@ mod tests {
                     && dx % 4 < 3
                     && dy % 4 < 3
                     && dx / 4 + dy / 4 >= 2;
-                let want = if on {
-                    dot[(dy % 4) as usize][(dx % 4) as usize]
-                } else {
-                    face
-                };
+                let want = if on { dot[(dy % 4) as usize][(dx % 4) as usize] } else { face };
                 assert_eq!(c.get(x, y), want, "({x}, {y}) is {want:08X}");
             }
         }
@@ -1734,10 +1616,7 @@ mod tests {
             let text = crate::text::TextRenderer::load(&theme.fonts);
             let r = Rect::new(0, 0, 75, 23);
             let button = |active, default| {
-                let p = Paint {
-                    active,
-                    ..theme.paint()
-                };
+                let p = Paint { active, ..theme.paint() };
                 let mut c = Canvas::new(75, 23);
                 let (ptr, px) = (Interaction::Idle, theme.fonts.size_px);
                 draw_button(&mut c, &text, &p, r, "OK", default, ptr, true, false, px);
@@ -1799,11 +1678,7 @@ mod tests {
         draw_vertical_trackbar(&mut c, &p, &lay, true, false, Interaction::Idle);
         assert_eq!(c.get(t.x + 3, t.y + 2), cs.button_face.argb());
         draw_vertical_trackbar(&mut c, &p, &lay, true, false, Interaction::Pressed);
-        assert_eq!(
-            c.get(t.x + 3, t.y + 2),
-            cs.button_hilight.argb(),
-            "speckled"
-        );
+        assert_eq!(c.get(t.x + 3, t.y + 2), cs.button_hilight.argb(), "speckled");
         assert_eq!(c.get(t.x + 2, t.y + 2), cs.button_face.argb());
     }
 
@@ -1815,11 +1690,7 @@ mod tests {
         draw_scroll_corner(&mut c, &theme.paint(), r, false);
         for y in r.y..r.bottom() {
             for x in r.x..r.right() {
-                assert_eq!(
-                    c.get(x, y),
-                    theme.colors.button_face.argb(),
-                    "no grip: ({x}, {y})"
-                );
+                assert_eq!(c.get(x, y), theme.colors.button_face.argb(), "no grip: ({x}, {y})");
             }
         }
         assert_eq!(c.get(2, 2), 0, "nothing outside the box");
@@ -1888,10 +1759,7 @@ mod tests {
         draw_scroll_corner(&mut a, &theme.paint(), r, true);
         b.fill_rect(r, theme.colors.button_face);
         classic::widgets::draw_size_grip(&mut b, &theme.colors, r, 1);
-        assert!(
-            a == b,
-            "a Classic corner with a grip is the size grip on face"
-        );
+        assert!(a == b, "a Classic corner with a grip is the size grip on face");
         let (mut a, mut b) = (Canvas::new(20, 20), Canvas::new(20, 20));
         draw_scroll_corner(&mut a, &theme.paint(), r, false);
         b.fill_rect(r, theme.colors.button_face);
@@ -1948,10 +1816,7 @@ mod tests {
         draw_scroll_corner(&mut a, &p, r, true);
         b.fill_rect(r, cs.button_face);
         classic::widgets::draw_size_grip(&mut b, &cs, r, 1);
-        assert!(
-            a == b,
-            "a corner beside Classic bars is Classic's size grip"
-        );
+        assert!(a == b, "a corner beside Classic bars is Classic's size grip");
     }
 
     #[test]
@@ -1984,17 +1849,7 @@ mod tests {
             };
             let mut c = Canvas::new(r.width as u32, r.height as u32);
             c.fill_rect(r, cs.button_face);
-            draw_icon_button(
-                &mut c,
-                &text,
-                &p,
-                r,
-                &icon,
-                enabled,
-                Interaction::Idle,
-                focus,
-                11,
-            );
+            draw_icon_button(&mut c, &text, &p, r, &icon, enabled, Interaction::Idle, focus, 11);
             c
         };
         for (enabled, focus) in [(false, false), (true, true)] {
@@ -2023,18 +1878,7 @@ mod tests {
             draw_combo_drop(&mut c, &p, Rect::new(50, 2, 16, 17), true, ptr, false);
             draw_button_face(&mut c, &p, Rect::new(70, 2, 20, 20), true, ptr);
             let hot = ptr != Interaction::Idle;
-            draw_tab(
-                &mut c,
-                &text,
-                &p,
-                Rect::new(4, 4, 40, 18),
-                "Tab",
-                false,
-                hot,
-                true,
-                page,
-                px,
-            );
+            draw_tab(&mut c, &text, &p, Rect::new(4, 4, 40, 18), "Tab", false, hot, true, page, px);
             let mut t = Canvas::new(100, 40);
             draw_trackbar(&mut t, &p, &lay, true, false, ptr);
             (c, t)
@@ -2067,10 +1911,7 @@ mod tests {
             );
             c
         };
-        assert!(
-            button(Interaction::Hot) == button(Interaction::Idle),
-            "a hot button is at rest"
-        );
+        assert!(button(Interaction::Hot) == button(Interaction::Idle), "a hot button is at rest");
         let mut pushed = Canvas::new(80, 30);
         classic::widgets::draw_button(
             &mut pushed,
@@ -2084,10 +1925,7 @@ mod tests {
             false,
             px,
         );
-        assert!(
-            button(Interaction::Pressed) == pushed,
-            "a held button is pushed"
-        );
+        assert!(button(Interaction::Pressed) == pushed, "a held button is pushed");
     }
 
     #[test]
@@ -2211,20 +2049,14 @@ mod tests {
             let ink = theme_for(interface).colors.button_text.argb();
             for s in [1, 2] {
                 let (live, grey) = (captions(interface, s, true), captions(interface, s, false));
-                assert!(
-                    live != grey,
-                    "{interface:?} {s}: the greyed captions differ"
-                );
+                assert!(live != grey, "{interface:?} {s}: the greyed captions differ");
                 let inked = |c: &Canvas| {
                     (0..c.height as i32)
                         .flat_map(|y| (0..c.width as i32).map(move |x| (x, y)))
                         .filter(|&(x, y)| c.get(x, y) == ink)
                         .count()
                 };
-                assert!(
-                    inked(&live) > 0,
-                    "{interface:?} {s}: live captions ink the text colour"
-                );
+                assert!(inked(&live) > 0, "{interface:?} {s}: live captions ink the text colour");
                 assert_eq!(inked(&grey), 0, "{interface:?} {s}: greyed captions don't");
                 got.push((format!("{interface:?} {s}"), fnv(&grey)));
             }
@@ -2353,11 +2185,7 @@ mod tests {
             for y in 0..BUTTON_ICON * s {
                 for x in 0..BUTTON_ICON * s {
                     if icon.get(x, y) >> 24 == 0xFF {
-                        assert_eq!(
-                            grey.get(x0 + x, y0 + y),
-                            cs.button_shadow.argb(),
-                            "({x}, {y})"
-                        );
+                        assert_eq!(grey.get(x0 + x, y0 + y), cs.button_shadow.argb(), "({x}, {y})");
                     }
                 }
             }
@@ -2376,11 +2204,7 @@ mod tests {
             assert!(!opaque.is_empty());
             let [idle, _, held, grey, _] = icon_buttons(Interface::Classic, s);
             for &(x, y) in &opaque {
-                assert_eq!(
-                    idle.get(x0 + x, y0 + y),
-                    icon.get(x, y),
-                    "at rest ({x}, {y})"
-                );
+                assert_eq!(idle.get(x0 + x, y0 + y), icon.get(x, y), "at rest ({x}, {y})");
                 let (hx, hy) = (x0 + x + s, y0 + y + s);
                 assert_eq!(held.get(hx, hy), icon.get(x, y), "held ({x}, {y})");
             }
@@ -2401,10 +2225,7 @@ mod tests {
         let flat = trackbar::TrackBar::new(3, 11);
         let upright = trackbar::TrackBar::new(2, 7).boosted(Some(5));
         let lays = [
-            (
-                trackbar::layout(&flat, 0, 0, 71),
-                trackbar::layout_grown(&flat, 0, 0, 142, 2),
-            ),
+            (trackbar::layout(&flat, 0, 0, 71), trackbar::layout_grown(&flat, 0, 0, 142, 2)),
             (
                 trackbar::layout_vertical_with(&upright, 0, 0, 71, 21, 1),
                 trackbar::layout_vertical_with(&upright, 0, 0, 142, 21, 2),
@@ -2446,15 +2267,9 @@ mod tests {
         let looks = [
             ("Classic", theme_for(Interface::Classic)),
             ("Blue", theme_for(Interface::Blue)),
-            (
-                "Blue dark",
-                theme_with(Interface::Blue, crate::blue::Variant::Blue, true, &glass),
-            ),
+            ("Blue dark", theme_with(Interface::Blue, crate::blue::Variant::Blue, true, &glass)),
             ("Glass", theme_for(Interface::Glass)),
-            (
-                "Glass dark",
-                theme_with(Interface::Glass, Default::default(), true, &glass),
-            ),
+            ("Glass dark", theme_with(Interface::Glass, Default::default(), true, &glass)),
         ];
         let mut got = Vec::new();
         let mut odd = false;
@@ -2529,9 +2344,7 @@ mod tests {
                             });
                         }
                     }
-                    draw("radio greyed", cm.radio, &|c, b| {
-                        draw_radio_disabled(c, &p, b, true)
-                    });
+                    draw("radio greyed", cm.radio, &|c, b| draw_radio_disabled(c, &p, b, true));
                     if s == 1 || !styled {
                         continue;
                     }
@@ -2543,21 +2356,14 @@ mod tests {
                     let part = |l: &Look, part| l.style().and_then(|st| st.part(part).cloned());
                     let radio = part(&grown, Part::Radio).expect("a styled radio");
                     let f = radio.check_frame(Check::Unchecked, State::Normal);
-                    assert_eq!(
-                        f.width,
-                        cm.check * s,
-                        "{i} {pct}%: the radio is painted grown"
-                    );
+                    assert_eq!(f.width, cm.check * s, "{i} {pct}%: the radio is painted grown");
                     let alpha = |img: &crate::style::PartImage, x, y| img.atlas.get(x, y) >> 24;
                     for (x, y) in [(f.x, f.y), (f.right() - 1, f.bottom() - 1)] {
                         assert_eq!(alpha(&radio, x, y), 0, "{i} {pct}%: a clear radio corner");
                     }
                     let soft = (f.y..f.bottom())
                         .any(|y| (f.x..f.right()).any(|x| (1..255).contains(&alpha(&radio, x, y))));
-                    assert!(
-                        soft,
-                        "{i} {pct}%: the radio's edge is anti-aliased at scale 2"
-                    );
+                    assert!(soft, "{i} {pct}%: the radio's edge is anti-aliased at scale 2");
                     let (big, small) = (
                         part(&grown, Part::CheckBox).unwrap(),
                         part(&own, Part::CheckBox).unwrap(),

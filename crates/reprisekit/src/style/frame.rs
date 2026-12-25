@@ -27,16 +27,8 @@ pub fn draw_frame(
     let s = theme.scale.max(1);
     canvas.clear_rect(Rect::new(o.0, o.1, w, h));
 
-    let band_state = if state.active {
-        State::Normal
-    } else {
-        State::Inactive
-    };
-    let caption_part = if state.maximized {
-        Part::MaxCaption
-    } else {
-        Part::Caption
-    };
+    let band_state = if state.active { State::Normal } else { State::Inactive };
+    let caption_part = if state.maximized { Part::MaxCaption } else { Part::Caption };
     let top = Rect::new(o.0, o.1, w, geom.client.y - o.1);
     style.draw(canvas, top, caption_part, band_state, s);
 
@@ -56,26 +48,12 @@ pub fn draw_frame(
             band_state,
             s,
         );
-        style.draw(
-            canvas,
-            Rect::new(o.0, o.1 + h - f, w, f),
-            Part::FrameBottom,
-            band_state,
-            s,
-        );
+        style.draw(canvas, Rect::new(o.0, o.1 + h - f, w, f), Part::FrameBottom, band_state, s);
     }
     if geom.glass_top > 0 {
         let c = geom.client;
         let band = Rect::new(c.x, c.y, c.width, geom.glass_top);
-        draw_client_glass(
-            canvas,
-            style,
-            band,
-            c.height,
-            state.maximized,
-            band_state,
-            s,
-        );
+        draw_client_glass(canvas, style, band, c.height, state.maximized, band_state, s);
     }
 
     if !state.tabbed {
@@ -178,12 +156,8 @@ fn draw_title(
         let centred = geom.origin.0 + geom.total.0 / 2 - tw / 2;
         title_x = centred.min(first_button_x - tw).max(title_x);
     }
-    let title_rect = Rect::new(
-        title_x,
-        geom.caption.y,
-        (first_button_x - title_x).max(0),
-        geom.caption.height,
-    );
+    let title_rect =
+        Rect::new(title_x, geom.caption.y, (first_button_x - title_x).max(0), geom.caption.height);
     let shown = caption_text.ellipsize(state.title, title_rect.width, spec.bold, size);
     let ([focused, unfocused], glow) = match style.max_title.filter(|_| state.maximized) {
         Some(max) => max,
@@ -210,9 +184,8 @@ fn draw_title(
     } else {
         None
     };
-    let title = run
-        .as_ref()
-        .and_then(|run| TitleMask::render(canvas, run, geom, glow.as_ref(), s, m));
+    let title =
+        run.as_ref().and_then(|run| TitleMask::render(canvas, run, geom, glow.as_ref(), s, m));
     if let (Some(title), Some(glow)) = (&title, glow) {
         title.glow(canvas, &glow, state.active);
     }
@@ -249,16 +222,7 @@ fn draw_title(
             title.ink(canvas, ink, run.text.contrast());
             let (x, clip) = (run.clip.x, run.clip);
             let colour = run.text.colour_only();
-            colour.draw_run(
-                canvas,
-                x,
-                run.baseline,
-                clip,
-                run.title,
-                run.bold,
-                ink,
-                run.size,
-            );
+            colour.draw_run(canvas, x, run.baseline, clip, run.title, run.bold, ink, run.size);
         }
         return;
     }
@@ -328,10 +292,7 @@ impl TitleMask {
     ) -> Option<TitleMask> {
         let cs = canvas.scale();
         let reach = glow.map_or(2 * s, |g| ((g.reach)(s * cs) + cs - 1) / cs);
-        let shown = run
-            .text
-            .measure(run.title, run.bold, run.size)
-            .min(run.clip.width);
+        let shown = run.text.measure(run.title, run.bold, run.size).min(run.clip.width);
         let (top, bottom) = (geom.origin.1, geom.client.y);
         let r = Rect::new(run.clip.x - reach, top, shown + 2 * reach, bottom - top);
         if shown <= 0 || r.height <= 0 || r.intersect(&canvas.bounds()).is_empty() {
@@ -343,16 +304,7 @@ impl TitleMask {
         let mask = |text: &TextRenderer| {
             scratch.clone().ink_coverage(|c, white| {
                 let (title, bold) = (run.title, run.bold);
-                text.draw_run(
-                    c,
-                    reach,
-                    run.baseline - top,
-                    clip,
-                    title,
-                    bold,
-                    white,
-                    run.size,
-                );
+                text.draw_run(c, reach, run.baseline - top, clip, title, bold, white, run.size);
             })
         };
         let colour = run.text.has_colour(run.title, run.bold, run.size);
@@ -361,10 +313,8 @@ impl TitleMask {
         let (width, height) = (width as usize, height as usize);
         let d = s * cs;
         let (above, below) = glow.map_or((0, 0), |g| g.rows[m]);
-        let rows = (
-            ((above * d) as usize).min(height),
-            height.saturating_sub((below * d) as usize),
-        );
+        let rows =
+            (((above * d) as usize).min(height), height.saturating_sub((below * d) as usize));
         Some(TitleMask {
             coverage,
             ink_coverage,
@@ -404,16 +354,7 @@ impl TitleMask {
             &alpha
         };
         let all = canvas.bounds();
-        canvas.blit_mask(
-            self.x,
-            self.y,
-            self.width,
-            self.height,
-            alpha,
-            glow.color,
-            true,
-            all,
-        );
+        canvas.blit_mask(self.x, self.y, self.width, self.height, alpha, glow.color, true, all);
     }
 
     /// The mask was drawn white on clear pixels, which take coverage as it is, so the contrast
@@ -433,11 +374,7 @@ fn draw_buttons(
     state: &FrameState,
     s: i32,
 ) {
-    let rest = if state.active {
-        State::Normal
-    } else {
-        State::Inactive
-    };
+    let rest = if state.active { State::Normal } else { State::Inactive };
     if let Some(strip) = geom.group {
         let (part, r, glow) = match geom.chrome.buttons {
             ButtonSet::MinMaxClose if state.maximized => (Part::MaxCaptionGroup, strip, state.glow),
@@ -457,22 +394,14 @@ fn draw_buttons(
         if !style.buttons_over_caption {
             canvas.clear_rect(r);
         }
-        let hot = if state.active {
-            State::Hot
-        } else {
-            State::InactiveHot
-        };
+        let hot = if state.active { State::Hot } else { State::InactiveHot };
         // A strip lists its lit and held frames once per button.
         let n_of = |b| match geom.chrome.buttons {
             ButtonSet::MinClose => usize::from(b == CaptionButton::Close),
             _ => CaptionButton::ALL.iter().position(|&k| k == b).unwrap_or(0),
         };
         if let Some(b) = state.pressed {
-            let st = if state.active {
-                State::Pressed
-            } else {
-                State::InactiveHot
-            };
+            let st = if state.active { State::Pressed } else { State::InactiveHot };
             style.draw_nth(canvas, r, part, st, n_of(b), s);
         } else {
             let lit = CaptionButton::ALL.map(|b| (hot, n_of(b), glow.of(b)));
@@ -518,11 +447,7 @@ pub fn frame_opaque_at(
     } else {
         return true;
     };
-    let state = if active {
-        State::Normal
-    } else {
-        State::Inactive
-    };
+    let state = if active { State::Normal } else { State::Inactive };
     style.opaque_at(part.0, state, part.1, 1, x, y)
 }
 
@@ -563,17 +488,9 @@ mod tests {
             (title_span(s, &g, 1, 0).1, g)
         };
         let (end, g) = span(Chrome::DIALOG);
-        assert_eq!(
-            end,
-            g.button_rect(CaptionButton::Close).x,
-            "a dialog's title ends at Close"
-        );
+        assert_eq!(end, g.button_rect(CaptionButton::Close).x, "a dialog's title ends at Close");
         let (end, g) = span(Chrome::HELP_DIALOG);
-        assert_eq!(
-            end,
-            g.help_box().x,
-            "a help dialog's title ends at its ? box"
-        );
+        assert_eq!(end, g.help_box().x, "a help dialog's title ends at its ? box");
         let (end, g) = span(Chrome::WINDOW);
         assert_eq!(end, g.buttons[0].x, "a window's title ends at Minimize");
     }
@@ -586,20 +503,10 @@ mod tests {
         assert_eq!(g.client.y, 30);
         let c = draw(&g, &state(true, false));
         let mut want = Canvas::new(g.total.0 as u32, 30);
-        s.draw(
-            &mut want,
-            Rect::new(0, 0, g.total.0, 30),
-            Part::Caption,
-            State::Normal,
-            1,
-        );
+        s.draw(&mut want, Rect::new(0, 0, g.total.0, 30), Part::Caption, State::Normal, 1);
         assert_eq!(c.get(12, 2), want.get(12, 2));
         assert_eq!(c.get(0, 0), 0, "the rounded corner stays clear");
-        assert_eq!(
-            c.get(g.client.x + 5, g.client.y + 5),
-            0,
-            "the client hole is clear"
-        );
+        assert_eq!(c.get(g.client.x + 5, g.client.y + 5), 0, "the client hole is clear");
     }
 
     #[test]
@@ -617,18 +524,12 @@ mod tests {
             let setting = if lcd { Subpixel::Rgb } else { Subpixel::Off };
             let target = Target::screen(setting, Order::Unknown, Turn::Normal, 1.0, false);
             let mut c = Canvas::with_target(g.total.0 as u32, g.total.1 as u32, target);
-            let st = FrameState {
-                title,
-                ..state(true, false)
-            };
+            let st = FrameState { title, ..state(true, false) };
             draw_frame(&mut c, &style, &theme, &text, &g, &st);
             c.pixels
         };
-        let (bare, grey, fringed) = (
-            draw(false, "", false),
-            draw(false, "Notes", false),
-            draw(true, "Notes", false),
-        );
+        let (bare, grey, fringed) =
+            (draw(false, "", false), draw(false, "Notes", false), draw(true, "Notes", false));
         assert_ne!(grey, fringed, "the title draws per subpixel");
         let (off, on) = (draw(false, "Notes", true), draw(true, "Notes", true));
         let mut shadow_seen = false;
@@ -651,19 +552,13 @@ mod tests {
         let draw = |level| {
             let text = TextRenderer::load(&style.caption_text.font()).with_contrast(level);
             let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState {
-                title: "Notes",
-                ..state(true, false)
-            };
+            let st = FrameState { title: "Notes", ..state(true, false) };
             draw_frame(&mut c, style, &theme, &text, &g, &st);
             c.pixels
         };
         let ink = |px: &[u32]| -> u64 { px.iter().map(|&p| u64::from((p >> 8) & 0xFF)).sum() };
-        let (off, mild, strong) = (
-            draw(Contrast::Off),
-            draw(Contrast::Mild),
-            draw(Contrast::Strong),
-        );
+        let (off, mild, strong) =
+            (draw(Contrast::Off), draw(Contrast::Mild), draw(Contrast::Strong));
         assert!(ink(&mild) < ink(&off), "mild inks darker than off");
         assert!(ink(&strong) < ink(&mild), "strong inks darker than mild");
     }
@@ -692,14 +587,7 @@ mod tests {
                 );
             }
         }
-        assert!(
-            theme_for(Interface::Blue)
-                .look
-                .style()
-                .unwrap()
-                .at_button_side(21)
-                .is_none()
-        );
+        assert!(theme_for(Interface::Blue).look.style().unwrap().at_button_side(21).is_none());
     }
 
     #[test]
@@ -708,17 +596,12 @@ mod tests {
         use crate::paint::Look;
         let styled = |pct| {
             let theme = theme_for(Interface::Blue).with_text_size(pct);
-            let Look::Styled(style) = &theme.look else {
-                panic!("Blue is styled")
-            };
+            let Look::Styled(style) = &theme.look else { panic!("Blue is styled") };
             (style.clone(), caption_button_sides(&theme.metrics))
         };
         let (style, sides) = styled(100);
         for n in [1, 2] {
-            assert!(
-                style.warm_button_sides(n, &sides).is_none(),
-                "100% draws its own"
-            );
+            assert!(style.warm_button_sides(n, &sides).is_none(), "100% draws its own");
         }
         let (style, sides) = styled(150);
         assert_eq!(sides, [28]);
@@ -766,25 +649,15 @@ mod tests {
             }
             let theme = theme_for(Interface::Glass).with_text_size(pct);
             assert_eq!(caption_button_sides(&theme.metrics), [side]);
-            let crate::paint::Look::Styled(style) = &theme.look else {
-                panic!("Glass is styled")
-            };
-            let warm = style
-                .warm_button_sides(1, &[side])
-                .expect("the grown strip to build");
+            let crate::paint::Look::Styled(style) = &theme.look else { panic!("Glass is styled") };
+            let warm = style.warm_button_sides(1, &[side]).expect("the grown strip to build");
             warm.paint();
             assert!(style.warm_button_sides(1, &[side]).is_none());
         }
         let theme = theme_for(Interface::Glass);
-        let crate::paint::Look::Styled(style) = &theme.look else {
-            panic!("Glass is styled")
-        };
+        let crate::paint::Look::Styled(style) = &theme.look else { panic!("Glass is styled") };
         assert!(style.at_button_side(button_side(&theme.metrics)).is_none());
-        assert!(
-            style
-                .warm_button_sides(1, &caption_button_sides(&theme.metrics))
-                .is_none()
-        );
+        assert!(style.warm_button_sides(1, &caption_button_sides(&theme.metrics)).is_none());
     }
 
     #[test]
@@ -807,13 +680,7 @@ mod tests {
             let text = TextRenderer::load(&style.caption_text.font());
             let base = theme.metrics.caption_height;
             let mut band = Canvas::new(400, 30);
-            style.draw(
-                &mut band,
-                Rect::new(0, 0, 400, 30),
-                Part::Caption,
-                State::Normal,
-                1,
-            );
+            style.draw(&mut band, Rect::new(0, 0, 400, 30), Part::Caption, State::Normal, 1);
             for (chrome, f) in [(Chrome::WINDOW, 4), (Chrome::DIALOG, 3)] {
                 let tops = [18, 25, 29, 30, 34, 40, base + 3 + f, base + 6 + f];
                 for top in tops {
@@ -821,10 +688,7 @@ mod tests {
                     let g = FrameGeometry::layout(&theme.metrics, 400, 60, false, chrome);
                     assert_eq!(g.client.y, top);
                     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-                    let st = FrameState {
-                        title: "",
-                        ..state(true, false)
-                    };
+                    let st = FrameState { title: "", ..state(true, false) };
                     draw_frame(&mut c, style, &theme, &text, &g, &st);
                     let rows: Vec<usize> = if top == 29 {
                         (0..30).filter(|&r| r != drop).collect()
@@ -861,11 +725,7 @@ mod tests {
         let y = g.client.y;
         for i in 0..3 {
             assert_eq!(c.get(i, y), left.get(i + 1, 4), "left border column {i}");
-            assert_eq!(
-                c.get(w - 3 + i, y),
-                right.get(i + 1, 4),
-                "right border column {i}"
-            );
+            assert_eq!(c.get(w - 3 + i, y), right.get(i + 1, 4), "right border column {i}");
         }
         for (i, row) in [0, 2, 3].into_iter().enumerate() {
             assert_eq!(
@@ -906,15 +766,8 @@ mod tests {
                 .filter(|&(x, y)| c.get(x, y) == shadow)
                 .count()
         };
-        assert!(
-            count(&draw(&g, &state(true, false))) > 0,
-            "an active title casts one"
-        );
-        assert_eq!(
-            count(&draw(&g, &state(false, false))),
-            0,
-            "an inactive title casts none"
-        );
+        assert!(count(&draw(&g, &state(true, false))) > 0, "an active title casts one");
+        assert_eq!(count(&draw(&g, &state(false, false))), 0, "an inactive title casts none");
     }
 
     #[test]
@@ -929,10 +782,9 @@ mod tests {
             draw(&g, &st)
         };
         let ground = with(&Canvas::new(16, 16));
-        for (name, icon) in [
-            ("a dark grey square", dark_glyph(16, 1)),
-            ("a shaded dark knob", dark_knob()),
-        ] {
+        for (name, icon) in
+            [("a dark grey square", dark_glyph(16, 1)), ("a shaded dark knob", dark_knob())]
+        {
             let n = readable_pixels(&ground, &with(&icon));
             assert!(
                 n >= READABLE_ICON_PIXELS,
@@ -945,10 +797,7 @@ mod tests {
     fn the_caption_icon_sits_2_px_in_and_4_px_down() {
         let theme = theme_for(Interface::Blue);
         let mut icon = Canvas::new(16, 16);
-        icon.fill_rect(
-            Rect::new(0, 0, 16, 16),
-            crate::theme::Color::rgb(0xFF, 0, 0xFF),
-        );
+        icon.fill_rect(Rect::new(0, 0, 16, 16), crate::theme::Color::rgb(0xFF, 0, 0xFF));
         let magenta = icon.get(0, 0);
         for maximized in [false, true] {
             let g = FrameGeometry::layout(&theme.metrics, 300, 200, maximized, Chrome::WINDOW);
@@ -956,16 +805,8 @@ mod tests {
             st.icon = Some(&icon);
             let c = draw(&g, &st);
             let (x, y) = (g.caption.x + 2, g.caption.y + 4);
-            assert_eq!(
-                c.get(x, y),
-                magenta,
-                "icon's top-left, maximized {maximized}"
-            );
-            assert_ne!(
-                c.get(x, y - 1),
-                magenta,
-                "the row above it, maximized {maximized}"
-            );
+            assert_eq!(c.get(x, y), magenta, "icon's top-left, maximized {maximized}");
+            assert_ne!(c.get(x, y - 1), magenta, "the row above it, maximized {maximized}");
             assert_eq!(c.get(x + 15, y + 15), magenta);
         }
     }
@@ -987,35 +828,14 @@ mod tests {
         let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
         let right = g.total.0 - 1;
         for active in [true, false] {
-            assert!(
-                !frame_opaque_at(s, &g, active, false, 0, 0),
-                "top-left corner is clear"
-            );
-            assert!(
-                !frame_opaque_at(s, &g, active, false, 1, 1),
-                "(1, 1) is clear"
-            );
-            assert!(
-                !frame_opaque_at(s, &g, active, false, right, 0),
-                "top-right corner is clear"
-            );
-            assert!(
-                frame_opaque_at(s, &g, active, false, 5, 0),
-                "(5, 0) is caption"
-            );
-            assert!(
-                frame_opaque_at(s, &g, active, false, 0, 5),
-                "(0, 5) is caption"
-            );
+            assert!(!frame_opaque_at(s, &g, active, false, 0, 0), "top-left corner is clear");
+            assert!(!frame_opaque_at(s, &g, active, false, 1, 1), "(1, 1) is clear");
+            assert!(!frame_opaque_at(s, &g, active, false, right, 0), "top-right corner is clear");
+            assert!(frame_opaque_at(s, &g, active, false, 5, 0), "(5, 0) is caption");
+            assert!(frame_opaque_at(s, &g, active, false, 0, 5), "(0, 5) is caption");
             let b = g.buttons[2];
-            assert!(
-                frame_opaque_at(s, &g, active, false, b.x + 1, b.y + 1),
-                "close button"
-            );
-            assert!(
-                frame_opaque_at(s, &g, active, false, 0, g.client.y),
-                "left border"
-            );
+            assert!(frame_opaque_at(s, &g, active, false, b.x + 1, b.y + 1), "close button");
+            assert!(frame_opaque_at(s, &g, active, false, 0, g.client.y), "left border");
         }
     }
 
@@ -1038,10 +858,7 @@ mod tests {
             let at = |x, y| frame_opaque_at(s, &g, active, false, x, y);
             assert!(!at(0, 0) && !at(w - 1, 0), "the top corners are clear");
             assert!(!at(0, h - 1) && !at(w - 1, h - 1), "the bottom corners too");
-            assert!(
-                at(5, 0) && at(w - 6, h - 1),
-                "the outline beside them is not"
-            );
+            assert!(at(5, 0) && at(w - 6, h - 1), "the outline beside them is not");
             assert!(at(0, h - 7), "the left border above the bottom corner");
             assert!(frame_opaque_at(s, &g, active, true, 0, 0), "maximized");
         }
@@ -1068,11 +885,7 @@ mod tests {
         assert_eq!(g.group, Some(Rect::new(689, 1, 105, 20)), "W-111, 1");
         assert_eq!(
             g.buttons,
-            [
-                Rect::new(689, 1, 30, 20),
-                Rect::new(718, 1, 28, 20),
-                Rect::new(745, 1, 49, 20),
-            ],
+            [Rect::new(689, 1, 30, 20), Rect::new(718, 1, 28, 20), Rect::new(745, 1, 49, 20),],
             "cells 30, 28 and 49 wide, dividers shared"
         );
         let m = &theme_for(Interface::Glass).metrics;
@@ -1085,10 +898,7 @@ mod tests {
         assert_eq!(hit(&g, 793, 1), FrameHit::Button(CaptionButton::Close));
         assert_eq!(hit(&g, 688, 10), FrameHit::Title);
         assert_eq!(hit(&g, 750, 21), FrameHit::Title, "below the strip");
-        assert!(
-            matches!(hit(&g, 794, 10), FrameHit::Resize(_)),
-            "right of it"
-        );
+        assert!(matches!(hit(&g, 794, 10), FrameHit::Resize(_)), "right of it");
 
         let (mx, _) = glass(1920, 1040, Chrome::WINDOW, &state(true, true));
         assert_eq!(mx.group, Some(Rect::new(1813, 0, 105, 19)), "W-107, 0");
@@ -1117,27 +927,11 @@ mod tests {
             (false, None, None, State::Inactive, 0),
             (true, Some(CaptionButton::Maximize), None, State::Hot, 1),
             (true, None, Some(CaptionButton::Close), State::Pressed, 2),
-            (
-                false,
-                Some(CaptionButton::Minimize),
-                None,
-                State::InactiveHot,
-                0,
-            ),
-            (
-                false,
-                None,
-                Some(CaptionButton::Close),
-                State::InactiveHot,
-                2,
-            ),
+            (false, Some(CaptionButton::Minimize), None, State::InactiveHot, 0),
+            (false, None, Some(CaptionButton::Close), State::InactiveHot, 2),
         ];
         for (active, hot, pressed, want, n) in cases {
-            let st = FrameState {
-                glow: Glow::lit(hot),
-                pressed,
-                ..state(active, false)
-            };
+            let st = FrameState { glow: Glow::lit(hot), pressed, ..state(active, false) };
             let (g, c) = glass(800, 500, Chrome::WINDOW, &st);
             let r = g.group.unwrap();
             let f = group.frame_nth(want, n);
@@ -1158,40 +952,23 @@ mod tests {
             800,
             500,
             Chrome::WINDOW,
-            &FrameState {
-                glow: Glow::lit(Some(CaptionButton::Close)),
-                ..state(true, false)
-            },
+            &FrameState { glow: Glow::lit(Some(CaptionButton::Close)), ..state(true, false) },
         )
         .1;
         let (g, half) = glass(
             800,
             500,
             Chrome::WINDOW,
-            &FrameState {
-                glow: Glow([0.0, 0.0, 0.5]),
-                ..state(true, false)
-            },
+            &FrameState { glow: Glow([0.0, 0.0, 0.5]), ..state(true, false) },
         );
         let r = g.group.unwrap();
         let mut want = rest.clone();
         want.mix(&lit, r, 0.5);
-        assert_eq!(
-            half.pixels, want.pixels,
-            "the strip is the rest and lit frames mixed half way"
-        );
+        assert_eq!(half.pixels, want.pixels, "the strip is the rest and lit frames mixed half way");
     }
 
     fn glass_glow(glow: Glow) -> (FrameGeometry, Canvas) {
-        glass(
-            800,
-            500,
-            Chrome::WINDOW,
-            &FrameState {
-                glow,
-                ..state(true, false)
-            },
-        )
+        glass(800, 500, Chrome::WINDOW, &FrameState { glow, ..state(true, false) })
     }
 
     #[test]
@@ -1211,10 +988,7 @@ mod tests {
             pressed: Some(CaptionButton::Close),
             ..state(true, false)
         };
-        let plain = FrameState {
-            pressed: Some(CaptionButton::Close),
-            ..state(true, false)
-        };
+        let plain = FrameState { pressed: Some(CaptionButton::Close), ..state(true, false) };
         assert_eq!(
             glass(800, 500, Chrome::WINDOW, &pressed).1.pixels,
             glass(800, 500, Chrome::WINDOW, &plain).1.pixels
@@ -1252,21 +1026,9 @@ mod tests {
         let theme = theme_for(Interface::Blue);
         let g = FrameGeometry::layout(&theme.metrics, 300, 200, false, Chrome::WINDOW);
         assert_eq!(g.group, None, "Blue's buttons stand alone");
-        let at = |glow: Glow| {
-            draw(
-                &g,
-                &FrameState {
-                    glow,
-                    ..state(true, false)
-                },
-            )
-        };
+        let at = |glow: Glow| draw(&g, &FrameState { glow, ..state(true, false) });
         let mut want = at(Glow::default());
-        want.mix(
-            &at(Glow::lit(Some(CaptionButton::Minimize))),
-            g.buttons[0],
-            0.5,
-        );
+        want.mix(&at(Glow::lit(Some(CaptionButton::Minimize))), g.buttons[0], 0.5);
         assert_eq!(
             at(Glow([0.5, 0.0, 0.0])).pixels,
             want.pixels,
@@ -1279,10 +1041,7 @@ mod tests {
         let theme = theme_for(Interface::Glass);
         let s = theme.look.style().unwrap();
         let max = s.part(Part::MaxCaptionGroup).unwrap();
-        let st = FrameState {
-            glow: Glow::lit(Some(CaptionButton::Maximize)),
-            ..state(true, true)
-        };
+        let st = FrameState { glow: Glow::lit(Some(CaptionButton::Maximize)), ..state(true, true) };
         let (g, c) = glass(1000, 300, Chrome::WINDOW, &st);
         let r = g.group.unwrap();
         let f = max.frame_nth(State::Hot, 1);
@@ -1297,10 +1056,7 @@ mod tests {
         let s = theme.look.style().unwrap();
         let close = s.part(Part::CloseButton).unwrap();
         let group = s.part(Part::CaptionGroup).unwrap();
-        let st = FrameState {
-            glow: Glow::lit(Some(CaptionButton::Close)),
-            ..state(true, false)
-        };
+        let st = FrameState { glow: Glow::lit(Some(CaptionButton::Close)), ..state(true, false) };
         let (g, c) = glass(413, 212, Chrome::DIALOG, &st);
         let r = g.buttons[2];
         let f = close.frame(State::Hot);
@@ -1308,18 +1064,13 @@ mod tests {
             assert_eq!(c.get(r.x + x, r.y + y), close.atlas.get(f.x + x, f.y + y));
         }
         let n = group.frame(State::Normal);
-        assert_ne!(
-            c.get(r.x - 10, r.y + 10),
-            group.atlas.get(n.x + 46, n.y + 10)
-        );
+        assert_ne!(c.get(r.x - 10, r.y + 10), group.atlas.get(n.x + 46, n.y + 10));
     }
 
     fn glass_title_face() -> bool {
         let theme = theme_for(Interface::Glass);
         let text = TextRenderer::load(&theme.look.style().unwrap().caption_text.font());
-        let found = ["Segoe UI", "Noto Sans", "DejaVu Sans"]
-            .iter()
-            .any(|f| text.has_face(f));
+        let found = ["Segoe UI", "Noto Sans", "DejaVu Sans"].iter().any(|f| text.has_face(f));
         if !found {
             crate::pins::skipped("none of Segoe UI, Noto Sans or DejaVu Sans is installed");
         }
@@ -1346,16 +1097,9 @@ mod tests {
         for maximized in [true, false] {
             let g = FrameGeometry::layout(&theme.metrics, 400, 200, maximized, Chrome::WINDOW);
             let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState {
-                title: "UU",
-                ..state(true, maximized)
-            };
+            let st = FrameState { title: "UU", ..state(true, maximized) };
             draw_frame(&mut c, style, &theme, &text, &g, &st);
-            assert_eq!(
-                c.get(200, 4) == navy,
-                maximized,
-                "maximized {maximized}: the band is navy"
-            );
+            assert_eq!(c.get(200, 4) == navy, maximized, "maximized {maximized}: the band is navy");
             if maximized {
                 let white = (20..60)
                     .flat_map(|x| (0..30).map(move |y| (x, y)))
@@ -1396,17 +1140,9 @@ mod tests {
         icon.fill_rect(icon.bounds(), crate::theme::Color::rgb(0xFF, 0, 0xFF));
         let magenta = icon.get(0, 0);
         for (maximized, (ix, iy), baseline_row) in [(false, (8, 7), 18), (true, (0, 3), 14)] {
-            let st = FrameState {
-                title: "UU",
-                icon: Some(&icon),
-                ..state(true, maximized)
-            };
+            let st = FrameState { title: "UU", icon: Some(&icon), ..state(true, maximized) };
             let (_, c) = glass(800, 500, Chrome::WINDOW, &st);
-            assert_eq!(
-                c.get(ix, iy),
-                magenta,
-                "the icon's top-left, maximized {maximized}"
-            );
+            assert_eq!(c.get(ix, iy), magenta, "the icon's top-left, maximized {maximized}");
             assert_ne!(c.get(ix, iy - 1), magenta, "the row above it");
             assert_eq!(c.get(ix + 15, iy + 15), magenta, "its bottom-right");
             let (x0, _, top, bottom) = ink_box(&c, 24, 200).expect("the title has ink");
@@ -1416,14 +1152,8 @@ mod tests {
                 "maximized {maximized}: the title starts at x {left}, its U's stem by {}, got {x0}",
                 left + 2
             );
-            assert_eq!(
-                bottom, baseline_row,
-                "maximized {maximized}: the U ends on its row"
-            );
-            assert!(
-                bottom - top >= 7,
-                "maximized {maximized}: capitals about 9 rows tall"
-            );
+            assert_eq!(bottom, baseline_row, "maximized {maximized}: the U ends on its row");
+            assert!(bottom - top >= 7, "maximized {maximized}: capitals about 9 rows tall");
         }
     }
 
@@ -1441,10 +1171,7 @@ mod tests {
             let s = theme.look.style().unwrap();
             let text = TextRenderer::load(&s.caption_text.font());
             let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState {
-                title: "Hg",
-                ..state(true, maximized)
-            };
+            let st = FrameState { title: "Hg", ..state(true, maximized) };
             draw_frame(&mut c, s, &theme, &text, &g, &st);
             let x0 = if maximized { 20 } else { 28 };
             let (_, _, top, bottom) = ink_box_in(&c, x0 * n, (x0 + 45) * n, 2 * n, g.client.y)
@@ -1481,19 +1208,10 @@ mod tests {
             let g = FrameGeometry::layout(&theme.metrics, 800, 400, false, Chrome::WINDOW);
             let text = TextRenderer::load(&s.caption_text.font());
             let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState {
-                icon: Some(&icon),
-                ..state(true, false)
-            };
+            let st = FrameState { icon: Some(&icon), ..state(true, false) };
             draw_frame(&mut c, s, &theme, &text, &g, &st);
-            let rows: Vec<i32> = (0..g.client.y)
-                .filter(|&y| c.get(8, y) == magenta)
-                .collect();
-            assert_eq!(
-                rows.len() as i32,
-                px,
-                "{look:?} {pct}%: the whole icon shows"
-            );
+            let rows: Vec<i32> = (0..g.client.y).filter(|&y| c.get(8, y) == magenta).collect();
+            assert_eq!(rows.len() as i32, px, "{look:?} {pct}%: the whole icon shows");
             (rows[0], g.caption.height, px)
         };
         for look in [Interface::Glass, Interface::Blue] {
@@ -1501,11 +1219,7 @@ mod tests {
             for pct in [150, 200] {
                 let (big_y, big_h, big_px) = top_row(look, pct);
                 assert!(big_px > px, "{look:?} {pct}%: the icon grows");
-                assert_eq!(
-                    big_y - y,
-                    (big_h - h - (big_px - px)) / 2,
-                    "{look:?} {pct}%"
-                );
+                assert_eq!(big_y - y, (big_h - h - (big_px - px)) / 2, "{look:?} {pct}%");
             }
         }
     }
@@ -1516,24 +1230,14 @@ mod tests {
             return;
         }
         for active in [true, false] {
-            let bare = glass(
-                800,
-                500,
-                Chrome::WINDOW,
-                &FrameState {
-                    title: "",
-                    ..state(active, false)
-                },
-            )
-            .1;
+            let bare =
+                glass(800, 500, Chrome::WINDOW, &FrameState { title: "", ..state(active, false) })
+                    .1;
             let titled = glass(
                 800,
                 500,
                 Chrome::WINDOW,
-                &FrameState {
-                    title: "Untitled - Notepad",
-                    ..state(active, false)
-                },
+                &FrameState { title: "Untitled - Notepad", ..state(active, false) },
             )
             .1;
             let alpha = |c: &Canvas, x, y| c.get(x, y) >> 24;
@@ -1570,10 +1274,7 @@ mod tests {
                 360,
                 200,
                 Chrome::WINDOW,
-                &FrameState {
-                    title: long,
-                    ..state(active, false)
-                },
+                &FrameState { title: long, ..state(active, false) },
             )
             .1;
             let first = g.buttons[0].x;
@@ -1611,10 +1312,7 @@ mod tests {
             181,
             120,
             Chrome::WINDOW,
-            &FrameState {
-                title: "Untitled - Notepad",
-                ..state(true, false)
-            },
+            &FrameState { title: "Untitled - Notepad", ..state(true, false) },
         );
         assert_eq!(g.buttons[0].x - 30, 40, "a 40 px title rect");
         let (x0, x1, _, _) = ink_box(&c, 24, g.buttons[0].x).expect("the title has ink");
@@ -1633,10 +1331,7 @@ mod tests {
         let g = FrameGeometry::layout(&base.metrics, 784, 462, false, Chrome::WINDOW).scaled(2);
         let draw = |title| {
             let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
-            let st = FrameState {
-                title,
-                ..state(true, false)
-            };
+            let st = FrameState { title, ..state(true, false) };
             draw_frame(&mut c, s, &theme, &text, &g, &st);
             c
         };
@@ -1652,10 +1347,7 @@ mod tests {
             assert!(!glows(y), "row {y} has no glow");
         }
         let (x0, _, _, bottom) = ink_box_in(&titled, 48, 400, 4, 56).expect("the title has ink");
-        assert!(
-            (60..=64).contains(&x0),
-            "the title starts at x 60, its stem by 64: {x0}"
-        );
+        assert!((60..=64).contains(&x0), "the title starts at x 60, its stem by 64: {x0}");
         if !text.has_face("DejaVu Sans") {
             assert_eq!(bottom, 43, "descenders end on row 43 (21 at scale 1)");
         }
@@ -1667,10 +1359,7 @@ mod tests {
         let s = theme.look.style().unwrap();
         let text = TextRenderer::load(&s.caption_text.font());
         let g = FrameGeometry::layout(&theme.metrics, 784, 462, false, Chrome::WINDOW);
-        let st = FrameState {
-            title: "Untitled - Notepad",
-            ..state(true, false)
-        };
+        let st = FrameState { title: "Untitled - Notepad", ..state(true, false) };
         let mut whole = Canvas::new(g.total.0 as u32, g.total.1 as u32);
         draw_frame(&mut whole, s, &theme, &text, &g, &st);
         for r in g.strips() {
@@ -1697,10 +1386,7 @@ mod tests {
             let g = FrameGeometry::layout(&theme.metrics, 400, 300, maximized, Chrome::WINDOW);
             let open = g.with_glass_top(60);
             for active in [true, false] {
-                let st = FrameState {
-                    title: "",
-                    ..state(active, maximized)
-                };
+                let st = FrameState { title: "", ..state(active, maximized) };
                 let draw = |g: &FrameGeometry| {
                     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
                     draw_frame(&mut c, s, &theme, &text, g, &st);
@@ -1710,11 +1396,7 @@ mod tests {
                 let c = g.client;
                 let mut under = Canvas::new(g.total.0 as u32, g.total.1 as u32);
                 let band = Rect::new(c.x, c.y, c.width, 60);
-                let band_state = if active {
-                    State::Normal
-                } else {
-                    State::Inactive
-                };
+                let band_state = if active { State::Normal } else { State::Inactive };
                 draw_client_glass(&mut under, s, band, c.height, maximized, band_state, 1);
                 let glass = |x: i32, y: i32| under.get(x, y);
                 let what = format!("maximized {maximized}, active {active}");
@@ -1728,11 +1410,7 @@ mod tests {
                     shut.get(c.x + 100, c.y - 3),
                     "{what}: the caption above the edges"
                 );
-                assert_eq!(
-                    wide.get(c.x + 5, c.y + 5),
-                    0,
-                    "{what}: the client stays clear"
-                );
+                assert_eq!(wide.get(c.x + 5, c.y + 5), 0, "{what}: the client stays clear");
                 if maximized {
                     continue;
                 }
@@ -1767,17 +1445,10 @@ mod tests {
         let c = g.client;
         let band = Rect::new(c.x, c.y, c.width, g.glass_top);
         for active in [true, false] {
-            let st = FrameState {
-                title: "",
-                ..state(active, false)
-            };
+            let st = FrameState { title: "", ..state(active, false) };
             let mut f = Canvas::new(g.total.0 as u32, g.total.1 as u32);
             draw_frame(&mut f, s, &theme, &text, &g, &st);
-            let band_state = if active {
-                State::Normal
-            } else {
-                State::Inactive
-            };
+            let band_state = if active { State::Normal } else { State::Inactive };
             draw_client_glass(&mut f, s, band, c.height, false, band_state, 1);
             let near = |a: u32, b: u32| {
                 (0..4).all(|i| (a >> (8 * i) & 0xFF).abs_diff(b >> (8 * i) & 0xFF) <= 6)
@@ -1792,10 +1463,7 @@ mod tests {
             for y in [c.y, c.y + 20, c.y + 40, c.y + 59] {
                 for (border, glass) in [(c.x - 3, c.x), (c.right() + 2, c.right() - 1)] {
                     let (b, g) = (f.get(border, y), f.get(glass, y));
-                    assert!(
-                        near(b, g),
-                        "active {active}, row {y}: border {b:08X} beside {g:08X}"
-                    );
+                    assert!(near(b, g), "active {active}, row {y}: border {b:08X} beside {g:08X}");
                 }
             }
         }
@@ -1843,15 +1511,8 @@ mod tests {
                 crate::look::draw_frame(&mut c, &theme, &text, &text, g, &state(true, false));
                 c
             };
-            assert_eq!(
-                draw(&g).pixels,
-                draw(&g.with_glass_top(50)).pixels,
-                "{look:?}"
-            );
-            assert!(
-                crate::look::client_glass(&theme, true).is_none(),
-                "{look:?}"
-            );
+            assert_eq!(draw(&g).pixels, draw(&g.with_glass_top(50)).pixels, "{look:?}");
+            assert!(crate::look::client_glass(&theme, true).is_none(), "{look:?}");
         }
     }
 
@@ -1885,11 +1546,7 @@ mod tests {
                 (true, false, Glow([0.0, 0.0, 0.5])),
                 (false, false, Glow([0.5, 0.25, 0.0])),
             ] {
-                let st = FrameState {
-                    title: "",
-                    glow,
-                    ..state(active, maximized)
-                };
+                let st = FrameState { title: "", glow, ..state(active, maximized) };
                 let draw = |theme: &Theme, g: &FrameGeometry| {
                     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
                     draw_frame(&mut c, s, theme, &text, g, &st);

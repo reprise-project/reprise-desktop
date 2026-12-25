@@ -76,16 +76,8 @@ struct Panel {
 fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
     let meter = |fraction: f64, enabled: bool| Some(Meter::new(fraction, enabled));
     Some(match r {
-        Report::Volume {
-            level,
-            muted,
-            device,
-        } => {
-            let top = if boost || *level > 1.0 {
-                repriseaudio::BOOST_TOP
-            } else {
-                1.0
-            };
+        Report::Volume { level, muted, device } => {
+            let top = if boost || *level > 1.0 { repriseaudio::BOOST_TOP } else { 1.0 };
             let icon = if *muted {
                 "audio-volume-muted"
             } else if *level < 0.34 {
@@ -95,18 +87,11 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
             } else {
                 "audio-volume-high"
             };
-            let title = if *muted {
-                tr!("osd-muted")
-            } else {
-                tr!("osd-volume")
-            };
+            let title = if *muted { tr!("osd-muted") } else { tr!("osd-volume") };
             (
                 Osd {
                     title,
-                    meter: Some(Meter {
-                        top,
-                        ..Meter::new(*level, !*muted)
-                    }),
+                    meter: Some(Meter { top, ..Meter::new(*level, !*muted) }),
                     device: device.clone(),
                 },
                 icon,
@@ -114,26 +99,14 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
         }
         Report::Mic { muted, device } => (
             Osd {
-                title: if *muted {
-                    tr!("osd-mic-muted")
-                } else {
-                    tr!("osd-mic-on")
-                },
+                title: if *muted { tr!("osd-mic-muted") } else { tr!("osd-mic-on") },
                 meter: None,
                 device: device.clone(),
             },
-            if *muted {
-                "microphone-sensitivity-muted"
-            } else {
-                "microphone-sensitivity-high"
-            },
+            if *muted { "microphone-sensitivity-muted" } else { "microphone-sensitivity-high" },
         ),
         Report::Kbd { level } => (
-            Osd {
-                title: tr!("osd-keyboard-backlight"),
-                meter: meter(*level, true),
-                device: None,
-            },
+            Osd { title: tr!("osd-keyboard-backlight"), meter: meter(*level, true), device: None },
             "keyboard-brightness",
         ),
         Report::Player { name, verb } => {
@@ -165,20 +138,12 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
             "network-wireless",
         ),
         Report::ScreenReader(switched) => (
-            Osd {
-                title: switched.title(),
-                meter: None,
-                device: None,
-            },
+            Osd { title: switched.title(), meter: None, device: None },
             "preferences-desktop-accessibility",
         ),
         Report::Touchpad { on } => (
             Osd {
-                title: if *on {
-                    tr!("osd-touchpad-on")
-                } else {
-                    tr!("osd-touchpad-off")
-                },
+                title: if *on { tr!("osd-touchpad-on") } else { tr!("osd-touchpad-off") },
                 meter: None,
                 device: None,
             },
@@ -194,36 +159,19 @@ fn describe(r: &Report, boost: bool) -> Option<(Osd, &'static str)> {
                 meter: None,
                 device: None,
             },
-            if mode.on() {
-                "airplane-mode-symbolic"
-            } else {
-                "network-wireless"
-            },
+            if mode.on() { "airplane-mode-symbolic" } else { "network-wireless" },
         ),
         Report::RotationLock { locked } => (
             Osd {
-                title: if *locked {
-                    tr!("osd-rotation-on")
-                } else {
-                    tr!("osd-rotation-off")
-                },
+                title: if *locked { tr!("osd-rotation-on") } else { tr!("osd-rotation-off") },
                 meter: None,
                 device: None,
             },
-            if *locked {
-                "rotation-locked-symbolic"
-            } else {
-                "rotation-allowed-symbolic"
-            },
+            if *locked { "rotation-locked-symbolic" } else { "rotation-allowed-symbolic" },
         ),
-        Report::Layout(name) => (
-            Osd {
-                title: name.clone(),
-                meter: None,
-                device: None,
-            },
-            "input-keyboard",
-        ),
+        Report::Layout(name) => {
+            (Osd { title: name.clone(), meter: None, device: None }, "input-keyboard")
+        }
         Report::Display(_) => return None,
     })
 }
@@ -330,10 +278,9 @@ impl State {
                     osd::size(theme.text, osd.device.is_some()),
                 )
             }
-            Shown::LockKey(key, on) => (
-                osd::draw_lock_key(&theme, text, *key, *on),
-                osd::size(theme.text, false),
-            ),
+            Shown::LockKey(key, on) => {
+                (osd::draw_lock_key(&theme, text, *key, *on), osd::size(theme.text, false))
+            }
             Shown::Lines(value) => {
                 let lines = self.displays.lines(*value);
                 let size = osd::lines_size(lines.lines.len(), theme.text);
@@ -390,10 +337,7 @@ impl State {
         backdrop.set(scene, &self.glass, glass_tree, pane);
         let buffer: BufferId = scene.buffer_create(tree);
         scene.set_position(buffer, -m.left, -m.top);
-        scene.set_input(
-            buffer,
-            Input::Rect(Rectangle::new((m.left, m.top).into(), size.into())),
-        );
+        scene.set_input(buffer, Input::Rect(Rectangle::new((m.left, m.top).into(), size.into())));
         upload_scaled(scene, buffer, &canvas, scale);
         self.osd.panel = Some(Panel {
             tree,
@@ -416,13 +360,11 @@ impl State {
         if let Some(t) = self.osd.timer.take() {
             self.handle.remove(t);
         }
-        let token = self
-            .handle
-            .insert_source(Timer::from_duration(HOLD), |_, _, state| {
-                state.osd.timer = None;
-                state.hide_osd();
-                TimeoutAction::Drop
-            });
+        let token = self.handle.insert_source(Timer::from_duration(HOLD), |_, _, state| {
+            state.osd.timer = None;
+            state.hide_osd();
+            TimeoutAction::Drop
+        });
         match token {
             Ok(t) => self.osd.timer = Some(t),
             Err(e) => log::warn!("osd: no hide timer: {}", e.error),
@@ -447,8 +389,7 @@ impl State {
     fn drop_panel(&mut self) -> Option<f32> {
         let mut p = self.osd.panel.take()?;
         let at = crate::popupfade::replaced(self, p.tree);
-        p.backdrop
-            .set(&mut self.scene, &self.glass, p.glass_tree, None);
+        p.backdrop.set(&mut self.scene, &self.glass, p.glass_tree, None);
         self.destroy_redrawn(p.tree);
         Some(at)
     }
@@ -462,11 +403,7 @@ mod tests {
     #[test]
     fn a_muted_sink_greys_the_meter_says_so_and_names_the_device() {
         let (osd, icon) = describe(
-            &Report::Volume {
-                level: 0.4,
-                muted: true,
-                device: Some("Speakers".into()),
-            },
+            &Report::Volume { level: 0.4, muted: true, device: Some("Speakers".into()) },
             false,
         )
         .unwrap();
@@ -478,38 +415,15 @@ mod tests {
 
     #[test]
     fn a_boosted_volume_fills_its_bar_to_150() {
-        let (osd, _) = describe(
-            &Report::Volume {
-                level: 1.2,
-                muted: false,
-                device: None,
-            },
-            true,
-        )
-        .unwrap();
-        assert_eq!(
-            osd.meter,
-            Some(Meter {
-                fraction: 1.2,
-                enabled: true,
-                top: 1.5
-            })
-        );
+        let (osd, _) =
+            describe(&Report::Volume { level: 1.2, muted: false, device: None }, true).unwrap();
+        assert_eq!(osd.meter, Some(Meter { fraction: 1.2, enabled: true, top: 1.5 }));
     }
 
     #[test]
     fn the_volume_icon_follows_the_level() {
         let name = |level: f64| {
-            describe(
-                &Report::Volume {
-                    level,
-                    muted: false,
-                    device: None,
-                },
-                false,
-            )
-            .unwrap()
-            .1
+            describe(&Report::Volume { level, muted: false, device: None }, false).unwrap().1
         };
         assert_eq!(name(0.0), "audio-volume-low");
         assert_eq!(name(0.5), "audio-volume-medium");
@@ -518,14 +432,9 @@ mod tests {
 
     #[test]
     fn a_player_report_reads_as_a_sentence_without_a_meter() {
-        let (osd, icon) = describe(
-            &Report::Player {
-                name: "Rhythmbox".into(),
-                verb: "PlayPause",
-            },
-            false,
-        )
-        .unwrap();
+        let (osd, icon) =
+            describe(&Report::Player { name: "Rhythmbox".into(), verb: "PlayPause" }, false)
+                .unwrap();
         assert_eq!(osd.title, "Rhythmbox: Play / Pause");
         assert_eq!(osd.meter, None);
         assert_eq!(icon, "multimedia-player");
@@ -533,10 +442,7 @@ mod tests {
 
     #[test]
     fn the_mic_says_which_way_it_went_and_names_its_device_without_a_meter() {
-        let mic = |muted| Report::Mic {
-            muted,
-            device: Some("Built-in Microphone".into()),
-        };
+        let mic = |muted| Report::Mic { muted, device: Some("Built-in Microphone".into()) };
         let (osd, icon) = describe(&mic(true), false).unwrap();
         assert_eq!(osd.title, "Microphone muted");
         assert_eq!(osd.meter, None);
@@ -624,11 +530,8 @@ mod tests {
 
     #[test]
     fn a_lock_key_turning_shows_its_panel_unless_osd_turns_it_off() {
-        let mods = |caps_lock, num_lock| ModifiersState {
-            caps_lock,
-            num_lock,
-            ..Default::default()
-        };
+        let mods =
+            |caps_lock, num_lock| ModifiersState { caps_lock, num_lock, ..Default::default() };
         let all = OsdConfig::default();
         assert_eq!(
             lock_change(&mods(false, false), &mods(true, false), all),
@@ -642,31 +545,15 @@ mod tests {
             lock_change(&mods(false, true), &mods(false, false), all),
             Some((LockKey::Num, false))
         );
-        assert_eq!(
-            lock_change(&mods(true, true), &mods(true, true), all),
-            None,
-            "no change"
-        );
-        let no_caps = OsdConfig {
-            caps_lock: false,
-            ..all
-        };
-        assert_eq!(
-            lock_change(&mods(false, false), &mods(true, false), no_caps),
-            None
-        );
+        assert_eq!(lock_change(&mods(true, true), &mods(true, true), all), None, "no change");
+        let no_caps = OsdConfig { caps_lock: false, ..all };
+        assert_eq!(lock_change(&mods(false, false), &mods(true, false), no_caps), None);
         assert_eq!(
             lock_change(&mods(false, false), &mods(true, true), no_caps),
             Some((LockKey::Num, true))
         );
-        let no_num = OsdConfig {
-            num_lock: false,
-            ..all
-        };
-        assert_eq!(
-            lock_change(&mods(false, false), &mods(false, true), no_num),
-            None
-        );
+        let no_num = OsdConfig { num_lock: false, ..all };
+        assert_eq!(lock_change(&mods(false, false), &mods(false, true), no_num), None);
     }
 
     #[test]
@@ -706,10 +593,7 @@ mod tests {
         let second = tree(&h);
         assert_eq!(at(&h, first), None, "the redraw took its place");
         let got = at(&h, second).unwrap();
-        assert!(
-            (got - half).abs() < 0.02,
-            "it goes on from {half}, got {got}"
-        );
+        assert!((got - half).abs() < 0.02, "it goes on from {half}, got {got}");
         let t = t + Duration::from_secs(1);
         crate::animclock::step(&mut h.state, t);
         assert_eq!(at(&h, second), Some(1.0));
@@ -726,10 +610,7 @@ mod tests {
         let third = tree(&h);
         assert_eq!(at(&h, second), None, "the fading panel gave way");
         let got = at(&h, third).unwrap();
-        assert!(
-            (got - out).abs() < 0.02,
-            "it comes back from {out}, got {got}"
-        );
+        assert!((got - out).abs() < 0.02, "it comes back from {out}, got {got}");
     }
 
     #[test]
@@ -740,9 +621,6 @@ mod tests {
             ((1920 - osd::W) / 2, 1040 - osd::H - GAP)
         );
         let (w, h) = osd::lines_size(3, reprisekit::theme::TextUnits::ONE);
-        assert_eq!(
-            panel_origin(usable, (w, h)),
-            ((1920 - w) / 2, 1040 - h - GAP)
-        );
+        assert_eq!(panel_origin(usable, (w, h)), ((1920 - w) / 2, 1040 - h - GAP));
     }
 }

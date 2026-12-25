@@ -287,9 +287,7 @@ fn refuse(refused: &AtomicBool, why: impl std::fmt::Display) {
 
 /// The renderer's import of a filled dma-buf; a refusal stops the `Uploads` that filled it.
 fn imported<T, E: std::fmt::Display>(import: Result<T, E>, refused: &AtomicBool) -> Option<T> {
-    import
-        .map_err(|e| refuse(refused, format_args!("import failed: {e}")))
-        .ok()
+    import.map_err(|e| refuse(refused, format_args!("import failed: {e}"))).ok()
 }
 
 /// A canvas made ready for a scene buffer off the loop: in a dma-buf (with the `Uploads`' refused
@@ -386,9 +384,7 @@ fn shrunk(r: &mut GlesRenderer, texture: &GlesTexture, px: (u32, u32)) -> Option
         t.render(r, &[element])?;
         Ok(t.into_texture())
     });
-    drawn
-        .map_err(|e| log::warn!("uploads: no {}x{} copy: {e}", size.w, size.h))
-        .ok()
+    drawn.map_err(|e| log::warn!("uploads: no {}x{} copy: {e}", size.w, size.h)).ok()
 }
 
 #[cfg(test)]
@@ -404,15 +400,9 @@ mod tests {
     fn a_refused_import_stops_further_fills() {
         let uploads = Uploads::new(PathBuf::from("/nonexistent/renderD128"), "");
         assert_eq!(imported(Ok::<_, &str>(7), &uploads.refused), Some(7));
-        assert!(
-            !uploads.refused.load(Ordering::Relaxed),
-            "an import taken keeps uploads on"
-        );
+        assert!(!uploads.refused.load(Ordering::Relaxed), "an import taken keeps uploads on");
         assert_eq!(imported(Err::<u8, _>("refused"), &uploads.refused), None);
-        assert!(
-            uploads.refused.load(Ordering::Relaxed),
-            "a refused import stops uploads"
-        );
+        assert!(uploads.refused.load(Ordering::Relaxed), "a refused import stops uploads");
         assert!(uploads.fill(&Canvas::new(4, 4)).is_none());
         assert!(
             uploads.device.lock().unwrap().is_none(),
@@ -487,9 +477,8 @@ mod tests {
                 .unwrap();
             drop(fb);
             let bytes = renderer.map_texture(&mapping).unwrap();
-            let read: Vec<u32> = (bytes.as_chunks::<4>().0.iter())
-                .map(|b| u32::from_le_bytes(*b))
-                .collect();
+            let read: Vec<u32> =
+                (bytes.as_chunks::<4>().0.iter()).map(|b| u32::from_le_bytes(*b)).collect();
             assert_eq!(read, expected);
         }
     }
@@ -510,9 +499,7 @@ mod tests {
         };
         let mut lp = EventLoop::<u32>::try_new().unwrap();
         let (ping, opened) = make_ping().unwrap();
-        lp.handle()
-            .insert_source(opened, |_, _, opens| *opens += 1)
-            .unwrap();
+        lp.handle().insert_source(opened, |_, _, opens| *opens += 1).unwrap();
         let mut opens = 0;
         let mut opens = |lp: &mut EventLoop<u32>| {
             lp.dispatch(Duration::ZERO, &mut opens).unwrap();
@@ -562,14 +549,8 @@ mod tests {
             eprintln!("skipped: the driver made a buffer 131072 wide");
             return;
         }
-        assert!(
-            !uploads.refused.load(Ordering::Relaxed),
-            "one refused size leaves uploads on"
-        );
-        assert!(
-            uploads.fill(&Canvas::new(8, 8)).is_some(),
-            "the next picture fills"
-        );
+        assert!(!uploads.refused.load(Ordering::Relaxed), "one refused size leaves uploads on");
+        assert!(uploads.fill(&Canvas::new(8, 8)).is_some(), "the next picture fills");
     }
 
     #[test]
@@ -587,9 +568,7 @@ mod tests {
             }
             let bytes: Vec<u8> = canvas.pixels.iter().flat_map(|p| p.to_le_bytes()).collect();
             let size = Size::from((320, 192));
-            let whole = r
-                .import_memory(&bytes, Fourcc::Argb8888, size, false)
-                .unwrap();
+            let whole = r.import_memory(&bytes, Fourcc::Argb8888, size, false).unwrap();
             let copy = shrunk(&mut r, &whole, px).expect("a smaller copy");
             assert_eq!((copy.size().w, copy.size().h), (px.0 as i32, px.1 as i32));
             assert!(shrunk(&mut r, &copy, px).is_none(), "one its size has none");
@@ -618,9 +597,7 @@ mod tests {
         let canvas = Canvas::new(8, 4);
         let memory = Staged::new(None, &canvas);
         assert!(
-            memory
-                .show(&mut scene, None, sb, &canvas, 1, (8, 4))
-                .is_none(),
+            memory.show(&mut scene, None, sb, &canvas, 1, (8, 4)).is_none(),
             "a copy in pixel memory has no texture to hand back"
         );
         let Ok(mut renderer) = reprisefx::headless::renderer() else {

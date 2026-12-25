@@ -13,12 +13,7 @@ pub const VIEWED: &str = "/run/reprise-login/viewed-sessions";
 /// The ids `path` holds, one a line; None when there is no readable file.
 pub fn load(path: &Path) -> Option<BTreeSet<String>> {
     match std::fs::read_to_string(path) {
-        Ok(text) => Some(
-            text.lines()
-                .filter(|l| !l.is_empty())
-                .map(Into::into)
-                .collect(),
-        ),
+        Ok(text) => Some(text.lines().filter(|l| !l.is_empty()).map(Into::into).collect()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => {
             log::warn!("{}: {e}", path.display());

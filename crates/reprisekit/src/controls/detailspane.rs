@@ -112,10 +112,8 @@ pub fn layout(
     let right = r.right() - u.len(ICON_X);
     let f = &dp.facts;
     let measure = |s: &str| text.measure(s, false, px);
-    let first_w = measure(&f.title)
-        .max(measure(&f.subtitle))
-        .min(u.len(TITLE_MAX_W))
-        .min((right - x).max(0));
+    let first_w =
+        measure(&f.title).max(measure(&f.subtitle)).min(u.len(TITLE_MAX_W)).min((right - x).max(0));
     let title = Rect::new(x, top, first_w, line);
     let subtitle = (!f.subtitle.is_empty()).then(|| Rect::new(x, top + line, first_w, line));
     let mut rows = Vec::new();
@@ -129,11 +127,7 @@ pub fn layout(
     let mut columns = Vec::new();
     for chunk in f.rows.chunks(per_col) {
         let (name_w, value_w, least_w) = widest(chunk);
-        let gap = if columns.is_empty() {
-            0
-        } else {
-            u.len(COLUMN_GAP)
-        };
+        let gap = if columns.is_empty() { 0 } else { u.len(COLUMN_GAP) };
         let w = gap + name_w + u.len(NAME_GAP) + least_w;
         if w > spare {
             break;
@@ -156,13 +150,7 @@ pub fn layout(
         }
         col_x = value_x + value_w + u.len(COLUMN_GAP);
     }
-    Layout {
-        frame: r,
-        icon,
-        title,
-        subtitle,
-        rows,
-    }
+    Layout { frame: r, icon, title, subtitle, rows }
 }
 
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
@@ -197,10 +185,7 @@ pub fn draw(
         Some(pl) => (pl.details)(c, frame, s * c.scale()),
         None => {
             c.fill_rect(frame, cs.button_face);
-            c.fill_rect(
-                Rect::new(frame.x, frame.y, frame.width, s),
-                crate::schemes::line(cs),
-            );
+            c.fill_rect(Rect::new(frame.x, frame.y, frame.width, s), crate::schemes::line(cs));
         }
     }
     let label = panes.map_or(cs.gray_text, |pl| pl.details_label);
@@ -224,8 +209,7 @@ pub fn draw(
                 _ => Rect::new(r.x, r.y, r.width + slack, r.height),
             };
             let shown = text.ellipsize(line, r.width, false, px);
-            text.pinned(shown.lang)
-                .draw(c, r, &shown.text, false, ink, align, px);
+            text.pinned(shown.lang).draw(c, r, &shown.text, false, ink, align, px);
         };
         put(lay.title, &f.title, cs.window_text, Align::Left);
         if let Some(r) = lay.subtitle {
@@ -246,21 +230,13 @@ pub fn access(dp: &DetailsPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -
         access::named(Role::Pane, lay.frame, &tr!("detailspane-name")),
     );
     let f = &dp.facts;
-    tree.push(
-        pane,
-        "title",
-        access::static_text(lay.title, &f.title, true),
-    );
+    tree.push(pane, "title", access::static_text(lay.title, &f.title, true));
     if let Some(r) = lay.subtitle {
         tree.push(pane, "subtitle", access::static_text(r, &f.subtitle, true));
     }
     for (i, (row, (name, value))) in lay.rows.iter().zip(&f.rows).enumerate() {
         let both = row.name.union(&row.value);
-        let line = tr!(
-            "detailspane-fact",
-            name = name.as_str(),
-            value = value.as_str()
-        );
+        let line = tr!("detailspane-fact", name = name.as_str(), value = value.as_str());
         tree.push(pane, ("fact", i), access::static_text(both, &line, true));
     }
     pane

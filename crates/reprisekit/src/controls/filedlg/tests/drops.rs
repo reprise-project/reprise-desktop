@@ -12,10 +12,7 @@ fn text_dropped_on_file_name_lands_at_the_drop_caret_and_takes_the_focus() {
     d.focus = Focus::Shell;
     let f = name_field(&d, &t, px);
     let x = f.x + widgets::FIELD_PAD + t.measure("ab", false, px);
-    assert!(
-        !d.drag_over(&t, px, R, f.x, f.y - 20),
-        "the view takes no text"
-    );
+    assert!(!d.drag_over(&t, px, R, f.x, f.y - 20), "the view takes no text");
     assert!(d.drag_over(&t, px, R, x, f.y + 5));
     assert!(drop_line(&mut d, &t, px, "c"));
     assert_eq!(d.file_name(), "abc.txt");
@@ -34,26 +31,16 @@ fn dropped_files_replace_file_name_quoted_only_where_several_are_picked() {
     let f = name_field(&one, &t, px);
     assert_eq!(one.land_drop(&t, px, R), None, "no drag rests on the field");
     assert!(one.drag_over(&t, px, R, f.x + 10, f.y + 5));
-    assert!(matches!(
-        one.land_drop(&t, px, R),
-        Some(NameLanding::Name(_))
-    ));
+    assert!(matches!(one.land_drop(&t, px, R), Some(NameLanding::Name(_))));
     assert!(one.set_dropped_names(&names));
     assert_eq!(one.file_name(), "a.txt");
     assert_eq!(one.filename.selected_text(), "a.txt");
     let mut many = multi(DlgMode::Open, true);
     assert!(many.drag_over(&t, px, R, f.x + 10, f.y + 5));
-    assert!(matches!(
-        many.land_drop(&t, px, R),
-        Some(NameLanding::Name(_))
-    ));
+    assert!(matches!(many.land_drop(&t, px, R), Some(NameLanding::Name(_))));
     assert!(many.set_dropped_names(&names));
     assert_eq!(many.file_name(), r#""a.txt" "/tmp/my b.txt""#);
-    assert_eq!(
-        split_names(many.file_name()),
-        names,
-        "Accept takes them back apart"
-    );
+    assert_eq!(split_names(many.file_name()), names, "Accept takes them back apart");
 }
 
 #[test]
@@ -62,11 +49,8 @@ fn the_file_list_takes_a_drag_of_files_and_no_text() {
     for mode in [DlgMode::Open, DlgMode::Save, DlgMode::Folder] {
         let mut d = multi(mode, false);
         d.set_file_name("old");
-        let points = || {
-            (0..R.height)
-                .step_by(4)
-                .flat_map(|y| (0..R.width).step_by(4).map(move |x| (x, y)))
-        };
+        let points =
+            || (0..R.height).step_by(4).flat_map(|y| (0..R.width).step_by(4).map(move |x| (x, y)));
         let on = |d: &FileDlg, (x, y): (i32, i32)| d.hit(&t, px, R, x, y);
         let list = points().find(|&p| matches!(on(&d, p), Some(Hit::Shell(_))));
         let (x, y) = list.expect("the list shows");
@@ -80,11 +64,7 @@ fn the_file_list_takes_a_drag_of_files_and_no_text() {
         assert!(d.drag_files_over(&t, px, R, x, y));
         assert!(!d.drag_files_over(&t, px, R, bx, by), "off the list again");
         assert_eq!(d.land_drop(&t, px, R), None);
-        assert_eq!(
-            d.file_name(),
-            "old",
-            "nothing changes before the data comes"
-        );
+        assert_eq!(d.file_name(), "old", "nothing changes before the data comes");
     }
 }
 
@@ -127,26 +107,15 @@ fn file_name_without_the_focus_shows_its_start_and_drops_count_from_it() {
         d.draw(&mut c, &t, &classic_paint(&theme.colors, 1), R, px);
     };
     draw(&d);
-    assert!(
-        d.name_first() > 0,
-        "the focused field keeps the caret at the end in view"
-    );
+    assert!(d.name_first() > 0, "the focused field keeps the caret at the end in view");
     d.focus = Focus::Shell;
     draw(&d);
-    assert_eq!(
-        d.name_first(),
-        0,
-        "without the focus the field shows its start"
-    );
+    assert_eq!(d.name_first(), 0, "without the focus the field shows its start");
     let f = name_field(&d, &t, px);
     let x = f.x + widgets::FIELD_PAD + t.measure("lo", false, px);
     assert!(d.drag_over(&t, px, R, x, f.y + 5));
     assert!(drop_line(&mut d, &t, px, "X"));
-    assert_eq!(
-        d.file_name(),
-        format!("loX{}", &long[2..]),
-        "the drop lands where it was drawn"
-    );
+    assert_eq!(d.file_name(), format!("loX{}", &long[2..]), "the drop lands where it was drawn");
 }
 
 #[test]

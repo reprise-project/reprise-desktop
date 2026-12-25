@@ -58,12 +58,8 @@ impl Pool {
     }
 
     fn room(&self, st: &PoolState, now: Instant) -> bool {
-        let fresh = st
-            .started
-            .iter()
-            .flatten()
-            .filter(|t| now.duration_since(**t) < self.stuck)
-            .count();
+        let fresh =
+            st.started.iter().flatten().filter(|t| now.duration_since(**t) < self.stuck).count();
         fresh < self.fresh && st.threads() < self.most
     }
 
@@ -142,13 +138,8 @@ impl Pool {
             let mut st = self.lock();
             self.start_waiting(&mut st);
             let now = Instant::now();
-            let next = st
-                .started
-                .iter()
-                .flatten()
-                .map(|t| *t + self.stuck)
-                .filter(|at| *at > now)
-                .min();
+            let next =
+                st.started.iter().flatten().map(|t| *t + self.stuck).filter(|at| *at > now).min();
             let Some(next) = next.filter(|_| !st.waiting.is_empty() && st.threads() < self.most)
             else {
                 st.ticking = false;
@@ -244,9 +235,8 @@ mod tests {
         }
         assert!(finished.recv_timeout(Duration::from_millis(50)).is_err());
         drop(closed);
-        let mut got: Vec<i32> = (0..5)
-            .map(|_| finished.recv_timeout(Duration::from_secs(60)).unwrap())
-            .collect();
+        let mut got: Vec<i32> =
+            (0..5).map(|_| finished.recv_timeout(Duration::from_secs(60)).unwrap()).collect();
         got.sort();
         assert_eq!(got, [0, 1, 2, 3, 4]);
         assert_eq!(peak.load(Ordering::SeqCst), 3, "never more than 3 at once");
@@ -271,9 +261,7 @@ mod tests {
         finished
             .recv_timeout(Duration::from_secs(60))
             .expect("the local task runs beside the stuck ones");
-        until("the third thread never came back", || {
-            pool.lock().threads() == 2
-        });
+        until("the third thread never came back", || pool.lock().threads() == 2);
         until("the timer never stopped", || !pool.lock().ticking);
     }
 
@@ -290,9 +278,7 @@ mod tests {
                 done.send(i).ok();
             }));
         }
-        until("stuck tasks never filled the bound", || {
-            pool.lock().threads() == 4
-        });
+        until("stuck tasks never filled the bound", || pool.lock().threads() == 4);
         until("the timer never stopped", || !pool.lock().ticking);
         std::thread::sleep(Duration::from_millis(50));
         {
@@ -301,9 +287,8 @@ mod tests {
             assert_eq!(st.waiting.len(), 2);
         }
         drop(closed);
-        let mut got: Vec<i32> = (0..6)
-            .map(|_| finished.recv_timeout(Duration::from_secs(60)).unwrap())
-            .collect();
+        let mut got: Vec<i32> =
+            (0..6).map(|_| finished.recv_timeout(Duration::from_secs(60)).unwrap()).collect();
         got.sort();
         assert_eq!(got, [0, 1, 2, 3, 4, 5]);
         until("threads never came back", || pool.lock().threads() == 0);

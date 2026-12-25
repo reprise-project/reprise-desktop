@@ -16,9 +16,7 @@ pub struct Setting {
 
 impl Setting {
     pub fn start(&self) -> usize {
-        (self.default.as_ref())
-            .and_then(|d| self.choices.iter().position(|c| c == d))
-            .unwrap_or(0)
+        (self.default.as_ref()).and_then(|d| self.choices.iter().position(|c| c == d)).unwrap_or(0)
     }
 
     pub fn choosable(&self) -> bool {
@@ -124,13 +122,9 @@ pub fn media_label(k: &str) -> String {
         (size, "")
     };
     match dims.split_once('x') {
-        Some((w, h)) if !unit.is_empty() => tr!(
-            "printprefs-paper",
-            name = name.join(" "),
-            w = w,
-            h = h,
-            unit = unit
-        ),
+        Some((w, h)) if !unit.is_empty() => {
+            tr!("printprefs-paper", name = name.join(" "), w = w, h = h, unit = unit)
+        }
         _ => name.join(" "),
     }
 }
@@ -171,9 +165,7 @@ fn words(k: &str) -> String {
 
 fn capitalized(w: &str) -> String {
     let mut c = w.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
 pub const MEDIA: &str = "media";
@@ -252,13 +244,8 @@ impl Prefs {
             true,
             false,
         ));
-        let mut f = Form::new(items)
-            .set_in(DialogFont::ShellDlg)
-            .labels_at_ink();
-        if let Some(k) = Kind::JOB
-            .into_iter()
-            .find(|k| self.options.get(*k).choosable())
-        {
+        let mut f = Form::new(items).set_in(DialogFont::ShellDlg).labels_at_ink();
+        if let Some(k) = Kind::JOB.into_iter().find(|k| self.options.get(*k).choosable()) {
             f.focus_id(k.id());
         }
         f
@@ -279,10 +266,7 @@ impl Prefs {
             .zip(self.picked)
             .filter_map(|(k, at)| {
                 let s = self.options.get(k);
-                (at != s.start())
-                    .then(|| s.choices.get(at).cloned())
-                    .flatten()
-                    .map(|v| (k, v))
+                (at != s.start()).then(|| s.choices.get(at).cloned()).flatten().map(|v| (k, v))
             })
             .collect()
     }

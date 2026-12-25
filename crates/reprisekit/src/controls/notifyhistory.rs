@@ -101,16 +101,8 @@ pub struct Entry {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Meta {
-    Header {
-        key: String,
-        open: bool,
-    },
-    Note {
-        id: u32,
-        time: String,
-        live: bool,
-        replied: bool,
-    },
+    Header { key: String, open: bool },
+    Note { id: u32, time: String, live: bool, replied: bool },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,14 +206,7 @@ pub fn layout(h: &History, cm: &ControlMetrics) -> Layout {
     let list = Rect::new(pad, pad + check_row + LIST_GAP, w - 2 * pad, list_h);
     let (bw, bh) = u.size((BUTTON_W, BUTTON_H));
     let clear = Rect::new(w - pad - bw, list.bottom() + PAD, bw, bh);
-    Layout {
-        check,
-        label,
-        list,
-        clear,
-        width: w,
-        height: clear.bottom() + pad,
-    }
+    Layout { check, label, list, clear, width: w, height: clear.bottom() + pad }
 }
 
 fn time_w(replied: bool) -> i32 {
@@ -230,12 +215,7 @@ fn time_w(replied: bool) -> i32 {
 
 fn time_text(time: &str, replied: bool) -> std::borrow::Cow<'_, str> {
     if replied {
-        tr!(
-            "notifyhistory-replied-at",
-            replied = replied_label().as_str(),
-            time = time
-        )
-        .into()
+        tr!("notifyhistory-replied-at", replied = replied_label().as_str(), time = time).into()
     } else {
         time.into()
     }
@@ -245,18 +225,9 @@ fn time_text(time: &str, replied: bool) -> std::borrow::Cow<'_, str> {
 fn header_parts(row: Rect, u: TextUnits) -> (Rect, Rect) {
     let k = u.small();
     let w = u.len(GROUP_CLEAR_W);
-    let clear = Rect::new(
-        row.right() - GROUP_CLEAR_INSET - w,
-        row.y + 1,
-        w,
-        row.height - 2,
-    );
-    let arrow = Rect::new(
-        clear.x - k * (ARROW_GAP + ARROW_CELL),
-        row.y,
-        k * ARROW_CELL,
-        row.height,
-    );
+    let clear = Rect::new(row.right() - GROUP_CLEAR_INSET - w, row.y + 1, w, row.height - 2);
+    let arrow =
+        Rect::new(clear.x - k * (ARROW_GAP + ARROW_CELL), row.y, k * ARROW_CELL, row.height);
     (clear, arrow)
 }
 
@@ -393,11 +364,7 @@ impl History {
     fn rebuild(&mut self) {
         self.pointed = None;
         let picked = self.list.selected.and_then(|i| self.meta.get(i).cloned());
-        let picked_app = self
-            .list
-            .selected
-            .and_then(|i| self.key_of(i))
-            .map(str::to_string);
+        let picked_app = self.list.selected.and_then(|i| self.key_of(i)).map(str::to_string);
         let old_apps: Vec<String> = self.headers().map(str::to_string).collect();
         let below_top: Vec<Meta> = match self.list.top {
             0 => Vec::new(),
@@ -421,10 +388,7 @@ impl History {
                 name = name,
                 count = notes.len() as i64
             )));
-            meta.push(Meta::Header {
-                key: key.to_string(),
-                open,
-            });
+            meta.push(Meta::Header { key: key.to_string(), open });
             icons.push(notes.first().and_then(|e| e.icon.clone()));
             trail.push(GROUP_TRAIL);
             detail.push(String::new());
@@ -432,10 +396,7 @@ impl History {
                 continue;
             }
             for e in notes {
-                rows.push(Row::Item {
-                    name: e.message.clone(),
-                    data: e.id,
-                });
+                rows.push(Row::Item { name: e.message.clone(), data: e.id });
                 meta.push(Meta::Note {
                     id: e.id,
                     time: e.time.clone(),
@@ -468,18 +429,14 @@ impl History {
                 self.list.select(h, self.page);
             }
         } else {
-            self.list.selected = kept
-                .or_else(|| old.map(|i| i.min(n.saturating_sub(1))))
-                .filter(|_| n > 0);
+            self.list.selected =
+                kept.or_else(|| old.map(|i| i.min(n.saturating_sub(1)))).filter(|_| n > 0);
             if let Some(i) = self.list.selected {
                 self.list.reveal(i, self.page);
             }
         }
         // A rebuilt list may have moved a held group's Clear or action button.
-        if matches!(
-            self.pointer.held(),
-            Some(Held::GroupClear(_) | Held::Action(..))
-        ) {
+        if matches!(self.pointer.held(), Some(Held::GroupClear(_) | Held::Action(..))) {
             self.pointer.clear();
         }
     }
@@ -492,9 +449,7 @@ impl History {
     }
 
     fn header_row(&self, key: &str) -> Option<usize> {
-        self.meta
-            .iter()
-            .position(|m| matches!(m, Meta::Header { key: k, .. } if k == key))
+        self.meta.iter().position(|m| matches!(m, Meta::Header { key: k, .. } if k == key))
     }
 
     /// The program row `i` heads, when it is a group's header.
@@ -513,13 +468,10 @@ impl History {
     }
 
     fn key_of(&self, i: usize) -> Option<&str> {
-        self.meta[..=i.min(self.meta.len().checked_sub(1)?)]
-            .iter()
-            .rev()
-            .find_map(|m| match m {
-                Meta::Header { key, .. } => Some(key.as_str()),
-                Meta::Note { .. } => None,
-            })
+        self.meta[..=i.min(self.meta.len().checked_sub(1)?)].iter().rev().find_map(|m| match m {
+            Meta::Header { key, .. } => Some(key.as_str()),
+            Meta::Note { .. } => None,
+        })
     }
 
     pub fn is_live(&self, i: usize) -> bool {
@@ -570,10 +522,7 @@ impl History {
 
     fn run_action(&self, i: usize, k: usize) -> Event {
         match (self.note_at(i), self.actions_of(i).get(k)) {
-            (Some(id), Some((key, _))) => Event::Action {
-                id,
-                key: key.clone(),
-            },
+            (Some(id), Some((key, _))) => Event::Action { id, key: key.clone() },
             _ => Event::None,
         }
     }
@@ -598,11 +547,8 @@ impl History {
     }
 
     fn set_open(&mut self, app: &str, open: bool) -> Event {
-        let changed = if open {
-            self.folded.remove(app)
-        } else {
-            self.folded.insert(app.to_string())
-        };
+        let changed =
+            if open { self.folded.remove(app) } else { self.folded.insert(app.to_string()) };
         let header = self.header_row(app);
         if let Some(h) = header {
             self.list.selected = Some(h);
@@ -680,10 +626,7 @@ impl History {
                 return Event::Clear;
             }
             (Key::Space | Key::Enter, Stop::Action(k)) => {
-                return self
-                    .list
-                    .selected
-                    .map_or(Event::None, |i| self.run_action(i, k));
+                return self.list.selected.map_or(Event::None, |i| self.run_action(i, k));
             }
             (Key::Menu, Stop::Action(_)) => {
                 let id = self.list.selected.and_then(|i| self.note_at(i));
@@ -722,11 +665,7 @@ impl History {
             }
             Key::Escape | Key::Tab { .. } | Key::Space => return Event::None,
         };
-        if self.list.step(step, self.page) {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if self.list.step(step, self.page) { Event::Redraw } else { Event::None }
     }
 
     fn act(&mut self, i: usize, key: Key) -> Event {
@@ -774,11 +713,7 @@ impl History {
             },
             Hit::List(h) => {
                 let by = h.bar().map_or(0, |b| self.bar.press(b, self.page as _));
-                if self.scroll_list(by as i32) {
-                    Event::Redraw
-                } else {
-                    Event::None
-                }
+                if self.scroll_list(by as i32) { Event::Redraw } else { Event::None }
             }
             _ => Event::None,
         }
@@ -878,12 +813,8 @@ impl History {
             Some(Hit::Action(i, k)) => Some((i, Some(k))),
             _ => None,
         };
-        let pointed =
-            (part.filter(|&(i, _)| self.note_at(i).is_some())).map(|(row, button)| Pointed {
-                row,
-                button,
-                top: self.list.top,
-            });
+        let pointed = (part.filter(|&(i, _)| self.note_at(i).is_some()))
+            .map(|(row, button)| Pointed { row, button, top: self.list.top });
         if self.pointed == pointed {
             return false;
         }
@@ -899,10 +830,7 @@ impl History {
         let keyed = self.cues.focus && !self.pointer_last && self.focus() == Stop::List;
         match keyed {
             true => self.list.selected.filter(|&i| self.note_at(i).is_some()),
-            false => self
-                .pointed_part()
-                .filter(|p| p.button.is_none())
-                .map(|p| p.row),
+            false => self.pointed_part().filter(|p| p.button.is_none()).map(|p| p.row),
         }
     }
 
@@ -927,12 +855,8 @@ impl History {
     /// Under the selected row's label, panel px.
     pub fn menu_point(&self, cm: &ControlMetrics) -> Option<(i32, i32)> {
         let icons: Vec<Option<&Canvas>> = self.icons.iter().map(|i| i.as_deref()).collect();
-        let label = grouplist::label_rect(
-            &self.list,
-            &self.list_layout(cm),
-            &icons,
-            self.list.selected?,
-        )?;
+        let label =
+            grouplist::label_rect(&self.list, &self.list_layout(cm), &icons, self.list.selected?)?;
         Some((label.x, label.bottom()))
     }
 }
@@ -959,23 +883,17 @@ fn neighbour_group(
 
 fn dnd_label(h: &History) -> String {
     match &h.dnd_until {
-        Some(t) if h.dnd => tr!(
-            "notifyhistory-dnd-until",
-            dnd = dnd_text().as_str(),
-            time = t.as_str()
-        ),
+        Some(t) if h.dnd => {
+            tr!("notifyhistory-dnd-until", dnd = dnd_text().as_str(), time = t.as_str())
+        }
         _ => dnd_text(),
     }
 }
 
 pub fn hit(h: &History, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     let lay = layout(h, cm);
-    let check_row = Rect::new(
-        lay.check.x,
-        lay.label.y,
-        lay.label.right() - lay.check.x,
-        lay.label.height,
-    );
+    let check_row =
+        Rect::new(lay.check.x, lay.label.y, lay.label.right() - lay.check.x, lay.label.height);
     if check_row.contains(x, y) {
         return Hit::Dnd;
     }
@@ -998,11 +916,7 @@ pub fn hit(h: &History, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
             let on_clear = matches!(h.meta.get(i), Some(Meta::Header { .. }))
                 && grouplist::row_rect(&h.list, &ll, i)
                     .is_some_and(|r| header_parts(r, cm.text).0.contains(x, y));
-            if on_clear {
-                Hit::GroupClear(i)
-            } else {
-                Hit::List(grouplist::Hit::Row(i))
-            }
+            if on_clear { Hit::GroupClear(i) } else { Hit::List(grouplist::Hit::Row(i)) }
         }
         Some(part) => Hit::List(part),
         None => Hit::Panel,
@@ -1018,27 +932,11 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
     let lay = layout(h, &cm);
     let mut c = Canvas::new((lay.width * s) as u32, (lay.height * s) as u32);
     let all = c.bounds();
-    flyout::draw_panel(
-        theme,
-        &mut c,
-        all,
-        cs.button_face,
-        flyout::Backdrop::Blurred,
-    );
+    flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
     let dnd = h.pointer.of(Held::Dnd);
     draw_checkbox(&mut c, p, lay.check.scaled(s), h.dnd, dnd);
     let label = lay.label.scaled(s);
-    draw_label(
-        &mut c,
-        text,
-        label,
-        &dnd_label(h),
-        false,
-        cs.button_text,
-        Align::Left,
-        px,
-        s,
-    );
+    draw_label(&mut c, text, label, &dnd_label(h), false, cs.button_text, Align::Left, px, s);
     if h.focus() == Stop::Dnd {
         let w = (text.measure(&dnd_label(h), false, px) + 4 * s).min(label.width + s);
         draw_focus_ring(
@@ -1100,8 +998,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, h: &History) -> Canvas {
             }
         }
     }
-    h.tip
-        .set(draw_whole(&mut c, theme, text, h, &list, &ll, &icons));
+    h.tip.set(draw_whole(&mut c, theme, text, h, &list, &ll, &icons));
     let pointed_button = h.pointed_part().and_then(|p| Some((p.row, p.button?)));
     let mut cut = None;
     // Over the tip, where they take a click (`hit`).
@@ -1255,29 +1152,16 @@ pub fn access(
 ) -> crate::access::accesskit::NodeId {
     use crate::access::{self, accesskit::Action, accesskit::Role, accesskit::Toggled};
     let lay = layout(h, cm);
-    let check_row = Rect::new(
-        lay.check.x,
-        lay.label.y,
-        lay.label.right() - lay.check.x,
-        lay.label.height,
-    );
-    let dnd = access::toggle(
-        Role::CheckBox,
-        check_row,
-        &dnd_label(h),
-        Toggled::from(h.dnd),
-        true,
-    );
+    let check_row =
+        Rect::new(lay.check.x, lay.label.y, lay.label.right() - lay.check.x, lay.label.height);
+    let dnd = access::toggle(Role::CheckBox, check_row, &dnd_label(h), Toggled::from(h.dnd), true);
     let dnd = tree.push(parent, "dnd", dnd);
     let ll = h.list_layout(cm);
     let name = tr!("notifyhistory-list");
     let mut focus = grouplist::access(&h.list, &ll, &name, tree, parent, "list");
     let mut button = None;
     let list = crate::access::Tree::id_of(parent, "list");
-    let rows = tree
-        .get(list)
-        .map(|n| n.children().to_vec())
-        .unwrap_or_default();
+    let rows = tree.get(list).map(|n| n.children().to_vec()).unwrap_or_default();
     for (i, (&id, m)) in rows.iter().zip(&h.meta).enumerate() {
         let shown = grouplist::row_rect(&h.list, &ll, i);
         if let Some(n) = tree.get_mut(id) {
@@ -1292,15 +1176,9 @@ pub fn access(
                         n.set_description(COLLAPSED_LABEL);
                     }
                 }
-                Meta::Note {
-                    id, time, replied, ..
-                } => {
+                Meta::Note { id, time, replied, .. } => {
                     let time = time_text(time, *replied);
-                    let body = h
-                        .entries
-                        .iter()
-                        .find(|e| e.id == *id)
-                        .map(|e| e.body.as_str());
+                    let body = h.entries.iter().find(|e| e.id == *id).map(|e| e.body.as_str());
                     match body.filter(|b| !b.is_empty()) {
                         Some(body) => n.set_description(tr!(
                             "notifyhistory-note-detail",
@@ -1321,12 +1199,8 @@ pub fn access(
             }
         }
         if let (Meta::Header { .. }, Some(row)) = (m, shown) {
-            let clear = access::button(
-                header_parts(row, cm.text).0,
-                &group_clear_label(),
-                true,
-                false,
-            );
+            let clear =
+                access::button(header_parts(row, cm.text).0, &group_clear_label(), true, false);
             tree.push(id, "clear", clear);
         }
     }
@@ -1336,11 +1210,8 @@ pub fn access(
         focus = list;
     }
     let enabled = !h.list.rows.is_empty();
-    let clear = tree.push(
-        parent,
-        "clear",
-        access::button(lay.clear, &clear_label(), enabled, false),
-    );
+    let clear =
+        tree.push(parent, "clear", access::button(lay.clear, &clear_label(), enabled, false));
     match h.focus() {
         Stop::Dnd => dnd,
         Stop::Clear => clear,
@@ -1367,20 +1238,14 @@ pub fn sample() -> History {
     h.folded.insert("Calendar".into());
     h.set_entries(vec![
         Entry {
-            actions: vec![
-                ("open".into(), "Open".into()),
-                ("archive".into(), "Archive".into()),
-            ],
+            actions: vec![("open".into(), "Open".into()), ("archive".into(), "Archive".into())],
             ..entry(4, "Mail", "3 new messages", "4:12 PM", true)
         },
         Entry {
             body: "Restart to finish installing 3 updates.".into(),
             ..entry(3, "Updates", "Updates are ready", "3:58 PM", true)
         },
-        Entry {
-            replied: true,
-            ..entry(2, "Mail", "Lunch on Friday?", "1:05 PM", false)
-        },
+        Entry { replied: true, ..entry(2, "Mail", "Lunch on Friday?", "1:05 PM", false) },
         entry(1, "Calendar", "Stand-up in 5 minutes", "9:55 AM", false),
     ]);
     h.list.select(1, ROWS as usize);
@@ -1402,16 +1267,11 @@ mod tests {
         assert_eq!(width(&big), 2 * W);
         assert_eq!(lay.label.height, 2 * CHECK_ROW);
         assert_eq!(lay.list.height, 2 + ROWS * 2 * ROW_H + 2);
-        assert_eq!(
-            (lay.clear.width, lay.clear.height),
-            (2 * BUTTON_W, 2 * BUTTON_H)
-        );
+        assert_eq!((lay.clear.width, lay.clear.height), (2 * BUTTON_W, 2 * BUTTON_H));
         let mut got = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
-                let theme = crate::interfaces::theme_for(look)
-                    .with_text_size(200)
-                    .scaled(scale);
+                let theme = crate::interfaces::theme_for(look).with_text_size(200).scaled(scale);
                 let text = TextRenderer::load(&theme.fonts);
                 let c = draw(&theme, &text, &sample());
                 got.push((format!("{look:?}@{scale}"), crate::pins::fnv(&c)));
@@ -1463,18 +1323,12 @@ mod tests {
             tip.y <= row.bottom() && tip.bottom() > row.bottom() + 2 * ll.row_h,
             "two lines and more under the row: {tip:?} under {row:?}"
         );
-        assert!(
-            tip.right() <= ll.inner.right() && tip.x >= ll.inner.x,
-            "inside the list"
-        );
+        assert!(tip.right() <= ll.inner.right() && tip.x >= ll.inner.x, "inside the list");
         let mut short = sample();
         short.hover(Some(Hit::List(grouplist::Hit::Row(1))));
         let picked = draw(&theme, &text, &short).differing_rect(&draw(&theme, &text, &sample()));
         let short_row = short.row_rect(1, &cm).unwrap();
-        assert!(
-            picked.bottom() <= short_row.bottom(),
-            "a row shown whole gets no tip: {picked:?}"
-        );
+        assert!(picked.bottom() <= short_row.bottom(), "a row shown whole gets no tip: {picked:?}");
     }
 
     #[test]
@@ -1540,10 +1394,7 @@ mod tests {
             "the row under it before the tip shows"
         );
         draw(&theme, &text, &h);
-        assert_eq!(
-            hit(&h, below.0, below.1, &cm),
-            Hit::List(grouplist::Hit::Row(1))
-        );
+        assert_eq!(hit(&h, below.0, below.1, &cm), Hit::List(grouplist::Hit::Row(1)));
     }
 
     #[test]
@@ -1564,11 +1415,7 @@ mod tests {
         assert_eq!(hit(&h, x, y, &cm), Hit::Action(3, 0));
         h.hover(None);
         let plain = draw(&theme, &text, &h);
-        assert_eq!(
-            tipped.copy_rect(b),
-            plain.copy_rect(b),
-            "the button draws whole over the tip"
-        );
+        assert_eq!(tipped.copy_rect(b), plain.copy_rect(b), "the button draws whole over the tip");
     }
 
     /// The long notice has two buttons, the second cutting its label.
@@ -1604,21 +1451,12 @@ mod tests {
             tip.y >= later.bottom() - 1 && tip.height < 2 * cm.text.len(ROW_H),
             "one line under the button: {tip:?} under {later:?}"
         );
-        assert!(
-            tip.width > later.width,
-            "the whole label is wider than its button: {tip:?}"
-        );
+        assert!(tip.width > later.width, "the whole label is wider than its button: {tip:?}");
         let ll = h.list_layout(&cm);
-        assert!(
-            tip.x >= ll.inner.x && tip.right() <= ll.inner.right(),
-            "inside the list: {tip:?}"
-        );
+        assert!(tip.x >= ll.inner.x && tip.right() <= ll.inner.right(), "inside the list: {tip:?}");
 
         assert!(h.hover(Some(Hit::Action(1, 0))));
-        assert!(
-            draw(&theme, &text, &h) == plain,
-            "Open shows whole on {open:?}, so no tip"
-        );
+        assert!(draw(&theme, &text, &h) == plain, "Open shows whole on {open:?}, so no tip");
     }
 
     #[test]
@@ -1636,10 +1474,7 @@ mod tests {
         h.hover(Some(Hit::Action(1, 1)));
         let tip = draw(&theme, &text, &h).differing_rect(&plain);
         let ll = h.list_layout(&cm);
-        assert!(
-            tip.height > ll.row_h,
-            "the label wraps to more than one line: {tip:?}"
-        );
+        assert!(tip.height > ll.row_h, "the label wraps to more than one line: {tip:?}");
         assert!(
             tip.y >= ll.inner.y && tip.bottom() <= ll.inner.bottom(),
             "{tip:?} inside the list's {:?}",
@@ -1675,17 +1510,10 @@ mod tests {
 
         h.hover(Some(Hit::List(grouplist::Hit::Row(5))));
         draw(&theme, &text, &h);
-        assert!(
-            h.tip.get().is_some(),
-            "the row now under the pointer shows its tip"
-        );
+        assert!(h.tip.get().is_some(), "the row now under the pointer shows its tip");
         assert!(h.scroll(1));
         draw(&theme, &text, &h);
-        assert_eq!(
-            h.tip.get(),
-            None,
-            "the wheel scrolled the row off the pointer"
-        );
+        assert_eq!(h.tip.get(), None, "the wheel scrolled the row off the pointer");
     }
 
     #[test]
@@ -1700,15 +1528,8 @@ mod tests {
         let shown = draw(&theme, &text, &h);
         h.hover(None);
         let tip = shown.differing_rect(&draw(&theme, &text, &h));
-        assert!(
-            tip.bottom() <= ll.inner.bottom(),
-            "{tip:?} in {:?}",
-            ll.inner
-        );
-        assert!(
-            tip.y < row.y && tip.bottom() > row.bottom(),
-            "over the row: {tip:?}, {row:?}"
-        );
+        assert!(tip.bottom() <= ll.inner.bottom(), "{tip:?} in {:?}", ll.inner);
+        assert!(tip.y < row.y && tip.bottom() > row.bottom(), "over the row: {tip:?}, {row:?}");
     }
 
     #[test]
@@ -1717,10 +1538,7 @@ mod tests {
         let h = long_body();
         let mut t = crate::access::Tree::window("", (width(&cm), layout(&h, &cm).height));
         access(&h, &cm, &mut t, crate::access::ROOT);
-        let row = t.find(
-            crate::access::accesskit::Role::ListBoxOption,
-            "reprise built",
-        );
+        let row = t.find(crate::access::accesskit::Role::ListBoxOption, "reprise built");
         let n = t.get(row.expect("the row")).unwrap();
         assert_eq!(
             n.description(),
@@ -1735,11 +1553,7 @@ mod tests {
         let mut h = sample();
         h.select(2);
         h.dnd = false;
-        assert_eq!(
-            h.focus(),
-            Stop::List,
-            "the list has the keyboard as it opens"
-        );
+        assert_eq!(h.focus(), Stop::List, "the list has the keyboard as it opens");
         let tab = |h: &mut History, back| {
             h.key(Key::Tab { back });
             h.focus()
@@ -1753,25 +1567,13 @@ mod tests {
         assert!(h.dnd);
         assert_eq!(tab(&mut h, true), Stop::Clear);
         assert_eq!(h.key(Key::Space), Event::Clear);
-        assert_eq!(
-            h.focus(),
-            Stop::List,
-            "Clear All gives the keyboard back as it fires"
-        );
+        assert_eq!(h.focus(), Stop::List, "Clear All gives the keyboard back as it fires");
         assert_eq!(tab(&mut h, false), Stop::Clear);
         let kept = h.entries.clone();
         h.set_entries(Vec::new());
-        assert_eq!(
-            h.focus(),
-            Stop::List,
-            "a greyed Clear All gives the keyboard back"
-        );
+        assert_eq!(h.focus(), Stop::List, "a greyed Clear All gives the keyboard back");
         h.set_entries(kept);
-        assert_eq!(
-            h.focus(),
-            Stop::List,
-            "a new notification leaves the keyboard on the list"
-        );
+        assert_eq!(h.focus(), Stop::List, "a new notification leaves the keyboard on the list");
         h.set_entries(Vec::new());
         assert_eq!(tab(&mut h, false), Stop::Dnd);
         assert_eq!(tab(&mut h, true), Stop::List);
@@ -1783,8 +1585,7 @@ mod tests {
         let focused = |h: &History| {
             let mut tree = crate::access::Tree::window("", (W, 400));
             let focus = access(h, &cm, &mut tree, crate::access::ROOT);
-            tree.get(focus)
-                .map(|n| (n.role(), n.label().map(str::to_string)))
+            tree.get(focus).map(|n| (n.role(), n.label().map(str::to_string)))
         };
         let mut h = sample();
         h.key(Key::Tab { back: true });
@@ -1814,19 +1615,10 @@ mod tests {
             (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| a.get(x, y) != away.get(x, y)))
         };
         let first = h.row_rect(0, &cm).unwrap();
-        assert!(
-            !differs(&by_pointer, first),
-            "opened by the pointer, no row is ringed"
-        );
-        assert!(
-            differs(&by_key, first),
-            "opened by key, the first row is ringed"
-        );
+        assert!(!differs(&by_pointer, first), "opened by the pointer, no row is ringed");
+        assert!(differs(&by_key, first), "opened by key, the first row is ringed");
         for i in 1..h.list.rows.len() {
-            assert!(
-                !differs(&by_key, h.row_rect(i, &cm).unwrap()),
-                "row {i} is not"
-            );
+            assert!(!differs(&by_key, h.row_rect(i, &cm).unwrap()), "row {i} is not");
         }
         h.key(Key::Tab { back: false });
         assert_eq!(h.key(Key::Down), Event::Redraw);
@@ -1937,10 +1729,7 @@ mod tests {
             assert!(lay.height <= room.1, "{look:?}: {} tall", lay.height);
             assert!(h.page < h.list.rows.len(), "{look:?}: the list scrolls");
             assert!(lay.clear.right() < lay.width, "{look:?}: Clear All");
-            assert!(
-                lay.label.right() < lay.width,
-                "{look:?}: the check box label"
-            );
+            assert!(lay.label.right() < lay.width, "{look:?}: the check box label");
             let ll = h.list_layout(&cm);
             assert!(ll.scrollbar.is_some(), "{look:?}");
             for i in 0..h.page {
@@ -1971,10 +1760,7 @@ mod tests {
         assert_eq!(lay.check, Rect::new(8, 10, 13, 13));
         assert_eq!(lay.label.x, 8 + 13 + 5);
         assert_eq!(lay.list, Rect::new(8, 31, 364, 4 + 10 * 25));
-        assert_eq!(
-            lay.clear,
-            Rect::new(380 - 8 - 75, lay.list.bottom() + 8, 75, 23)
-        );
+        assert_eq!(lay.clear, Rect::new(380 - 8 - 75, lay.list.bottom() + 8, 75, 23));
         assert_eq!(lay.height, lay.clear.bottom() + 8);
     }
 
@@ -2030,18 +1816,13 @@ mod tests {
         assert!(
             matches!(
                 press,
-                Hit::List(grouplist::Hit::Bar(crate::classic::widgets::BarHit::Thumb(
-                    _
-                )))
+                Hit::List(grouplist::Hit::Bar(crate::classic::widgets::BarHit::Thumb(_)))
             ),
             "{press:?}"
         );
         h.press(press);
         assert!(h.holding());
-        assert!(
-            h.drag(x + 200, sb.bottom() + 40, &cm),
-            "off the bar it still steers"
-        );
+        assert!(h.drag(x + 200, sb.bottom() + 40, &cm), "off the bar it still steers");
         assert_eq!(h.list.top, last, "the last row shows");
         assert_eq!(h.release(hit(&h, x, y, &cm)), Event::None);
         assert!(!h.holding());
@@ -2055,12 +1836,7 @@ mod tests {
         let mut h = many(30);
         let sb = h.list_layout(&cm).scrollbar.unwrap();
         let down = hit(&h, sb.x + 3, sb.bottom() - 3, &cm);
-        assert_eq!(
-            down,
-            Hit::List(grouplist::Hit::Bar(
-                crate::classic::widgets::BarHit::Forward
-            ))
-        );
+        assert_eq!(down, Hit::List(grouplist::Hit::Bar(crate::classic::widgets::BarHit::Forward)));
         assert_eq!(h.press(down), Event::Redraw);
         assert_eq!(h.list.top, 1);
         let t0 = Instant::now();
@@ -2093,10 +1869,7 @@ mod tests {
     fn headers_fold_and_open_their_groups() {
         let mut h = sample();
         assert_eq!(h.press(Hit::List(grouplist::Hit::Row(0))), Event::Redraw);
-        assert_eq!(
-            labels(&h)[..3],
-            ["Mail (2)", "Updates (1)", "Updates are ready"]
-        );
+        assert_eq!(labels(&h)[..3], ["Mail (2)", "Updates (1)", "Updates are ready"]);
         assert_eq!(h.list.selected, Some(0));
         h.press(Hit::List(grouplist::Hit::Row(0)));
         assert_eq!(labels(&h).len(), 6, "open again");
@@ -2115,11 +1888,7 @@ mod tests {
         let mut h = sample();
         assert_eq!(h.key(Key::Enter), Event::Invoke(4));
         assert_eq!(h.key(Key::Delete), Event::Dismiss(4));
-        assert_eq!(
-            h.key(Key::Menu),
-            Event::Menu(4),
-            "the Menu key opens its actions"
-        );
+        assert_eq!(h.key(Key::Menu), Event::Menu(4), "the Menu key opens its actions");
         assert_eq!(h.key(Key::Up), Event::Redraw);
         assert_eq!(h.key(Key::Delete), Event::ClearGroup("Mail".into()));
         let mut dead = sample();
@@ -2242,11 +2011,7 @@ mod tests {
     }
 
     fn in_view(h: &History) -> Vec<&str> {
-        labels(h)[h.list.top..]
-            .iter()
-            .take(h.page)
-            .copied()
-            .collect()
+        labels(h)[h.list.top..].iter().take(h.page).copied().collect()
     }
 
     #[test]
@@ -2254,10 +2019,7 @@ mod tests {
         let mut h = History::new();
         h.set_entries((0..30).rev().map(|i| note(i, "Mail")).collect());
         assert_eq!(h.key(Key::End), Event::Redraw);
-        let (shown, picked) = (
-            in_view(&h).join("|"),
-            h.list.selected.and_then(|i| h.note_at(i)),
-        );
+        let (shown, picked) = (in_view(&h).join("|"), h.list.selected.and_then(|i| h.note_at(i)));
         let mut entries = h.entries.clone();
         entries.insert(0, note(100, "Chat"));
         h.set_entries(entries);
@@ -2310,11 +2072,7 @@ mod tests {
         let mut h = sample();
         h.list.select(5, ROWS as usize);
         h.set_entries(without(&h, "Calendar"));
-        assert_eq!(
-            h.list.selected,
-            Some(3),
-            "Updates' header, the group before"
-        );
+        assert_eq!(h.list.selected, Some(3), "Updates' header, the group before");
 
         let mut h = History::new();
         let entries: Vec<Entry> = (0..24)
@@ -2409,20 +2167,14 @@ mod tests {
         // Mail's arrow points down.
         let (clear, arrow) = header_parts(row(0), TextUnits::ONE);
         let (ax, ay) = (arrow.x + 2, arrow.y + (ROW_H - 4) / 2);
-        assert!(
-            (0..7).all(|i| c.get(ax + i, ay) == ink),
-            "the down arrow's top row"
-        );
+        assert!((0..7).all(|i| c.get(ax + i, ay) == ink), "the down arrow's top row");
         assert_eq!(c.get(ax + 3, ay + 3), ink);
         assert_ne!(c.get(ax, ay + 3), ink);
         // Calendar's, folded, points right: its first column 7 tall.
         let (_, folded) = header_parts(row(5), TextUnits::ONE);
         let fx = folded.x + (ARROW_CELL - 4) / 2;
         let fy = folded.y + (ROW_H - 7) / 2;
-        assert!(
-            (0..7).all(|i| c.get(fx, fy + i) == ink),
-            "the right arrow's first column"
-        );
+        assert!((0..7).all(|i| c.get(fx, fy + i) == ink), "the right arrow's first column");
         assert_ne!(c.get(fx + 3, fy), ink);
         assert_eq!(c.get(clear.x + 5, clear.y), cs.button_hilight.argb());
         assert!(
@@ -2440,10 +2192,7 @@ mod tests {
             .collect();
         // The last glyph's side bearing leaves a pixel or two.
         let last = xs.last().copied().unwrap_or(0);
-        assert!(
-            (time.right() - 3..time.right()).contains(&last),
-            "right-aligned: {last}"
-        );
+        assert!((time.right() - 3..time.right()).contains(&last), "right-aligned: {last}");
         assert_eq!(c.get(r2.right() - 2, r2.y + 2), cs.window.argb());
     }
 
@@ -2460,19 +2209,13 @@ mod tests {
         let inked =
             |x0: i32, x1: i32| (x0..x1).any(|x| (r2.y..r2.bottom()).any(|y| c.get(x, y) == grey));
         let label = text.measure("Replied, 12:59 PM", false, theme.fonts.size_px);
-        assert!(
-            label <= REPLIED_TIME_W - TIME_INSET,
-            "the column fits: {label}"
-        );
+        assert!(label <= REPLIED_TIME_W - TIME_INSET, "the column fits: {label}");
         assert!(
             inked(r2.right() - REPLIED_TIME_W, r2.right() - TIME_W),
             "grey left of the plain time column"
         );
         assert!(!inked(r2.x, r2.right() - REPLIED_TIME_W));
-        assert_eq!(
-            h.list.trail[2], REPLIED_TIME_W,
-            "the message stays clear of the label"
-        );
+        assert_eq!(h.list.trail[2], REPLIED_TIME_W, "the message stays clear of the label");
         assert_eq!(h.list.trail[1], TIME_W);
     }
 
@@ -2509,13 +2252,7 @@ mod tests {
         let cm = theme.look.controls_at_100();
         let c = draw(&theme, &text, &sample());
         let lay = layout(&History::new(), &cm);
-        let classic = layout(
-            &History::new(),
-            &ControlMetrics {
-                flyout_border: 2,
-                ..cm
-            },
-        );
+        let classic = layout(&History::new(), &ControlMetrics { flyout_border: 2, ..cm });
         assert_eq!(width(&cm), 392);
         assert_eq!(lay.height, classic.height + 12);
         assert_eq!(lay.list.x, classic.list.x + 6);
@@ -2528,10 +2265,7 @@ mod tests {
             "the panel and its shadow"
         );
         assert_eq!(c.get(m.left + 9, m.top + lay.list.y + 20), 0xFFFF_FFFF);
-        assert!(
-            c.get(m.left + 3, m.top + 100) >> 24 < 0xFF,
-            "the glass border"
-        );
+        assert!(c.get(m.left + 3, m.top + 100) >> 24 < 0xFF, "the glass border");
     }
 
     #[test]
@@ -2564,10 +2298,7 @@ mod tests {
         let mut tree = crate::access::Tree::window("", (W, layout(&History::new(), &cm).height));
         access(&h, &cm, &mut tree, crate::access::ROOT);
         let root = tree.get(crate::access::ROOT).unwrap().children().to_vec();
-        assert_eq!(
-            tree.get(root[0]).unwrap().label(),
-            Some("Do not disturb until 12:59 PM")
-        );
+        assert_eq!(tree.get(root[0]).unwrap().label(), Some("Do not disturb until 12:59 PM"));
     }
 
     #[test]
@@ -2584,19 +2315,13 @@ mod tests {
             (Role::CheckBox, Some("Do not disturb"), Some(Toggled::True))
         );
         let clear_all = tree.get(root[2]).unwrap();
-        assert_eq!(
-            (clear_all.role(), clear_all.label()),
-            (Role::Button, Some("Clear All"))
-        );
+        assert_eq!((clear_all.role(), clear_all.label()), (Role::Button, Some("Clear All")));
         assert!(!clear_all.is_disabled());
         assert_eq!(tree.get(root[1]).unwrap().label(), Some("Notifications"));
         let rows = tree.get(root[1]).unwrap().children().to_vec();
         assert_eq!(rows.len(), 6);
         let mail = tree.get(rows[0]).unwrap();
-        assert_eq!(
-            (mail.label(), mail.is_expanded()),
-            (Some("Mail (2)"), Some(true))
-        );
+        assert_eq!((mail.label(), mail.is_expanded()), (Some("Mail (2)"), Some(true)));
         let clear = tree.get(mail.children()[0]).unwrap();
         assert_eq!((clear.role(), clear.label()), (Role::Button, Some("Clear")));
         let ll = h.list_layout(&cm);
@@ -2617,10 +2342,7 @@ mod tests {
         assert_eq!(replied.description(), Some("Replied, 1:05 PM"));
         assert!(note.supports_action(Action::ShowContextMenu));
         assert!(note.supports_action(Action::Focus) && note.supports_action(Action::Click));
-        assert!(
-            mail.supports_action(Action::ShowContextMenu),
-            "a header has its program's menu"
-        );
+        assert!(mail.supports_action(Action::ShowContextMenu), "a header has its program's menu");
     }
 
     #[test]
@@ -2660,10 +2382,7 @@ mod tests {
         let mut h = snoozable();
         assert_eq!(h.list.selected, Some(1));
         assert_eq!(h.buttons(1, &cm).len(), 2, "the selected row's two");
-        assert!(
-            h.buttons(2, &cm).is_empty(),
-            "none on a row neither picked nor pointed"
-        );
+        assert!(h.buttons(2, &cm).is_empty(), "none on a row neither picked nor pointed");
         let row = h.row_rect(2, &cm).unwrap();
         assert!(h.hover(Some(hit(&h, row.x + 30, row.y + 4, &cm))));
         let snooze = h.buttons(2, &cm);
@@ -2674,35 +2393,17 @@ mod tests {
         let on = hit(&h, b.x + 2, b.y + 2, &cm);
         assert_eq!(on, Hit::Action(2, 0));
         h.hover(Some(on));
-        assert_eq!(
-            h.pointed(),
-            Some(2),
-            "the pointer on the button still rests on its row"
-        );
+        assert_eq!(h.pointed(), Some(2), "the pointer on the button still rests on its row");
         let ll = h.list_layout(&cm);
         let label = grouplist::label_rect(&h.drawn_list(&cm), &ll, &[], 2).unwrap();
         assert!(label.right() < b.x, "the message stops short of the button");
 
         h.press(on);
-        assert_eq!(
-            h.list.selected,
-            Some(2),
-            "the press selects the button's row"
-        );
+        assert_eq!(h.list.selected, Some(2), "the press selects the button's row");
         assert_eq!(h.focus(), Stop::Action(0));
-        assert_eq!(
-            h.release(on),
-            Event::Action {
-                id: 2,
-                key: "snooze".into()
-            }
-        );
+        assert_eq!(h.release(on), Event::Action { id: 2, key: "snooze".into() });
         h.press(on);
-        assert_eq!(
-            h.release(Hit::Panel),
-            Event::Redraw,
-            "a release off it runs nothing"
-        );
+        assert_eq!(h.release(Hit::Panel), Event::Redraw, "a release off it runs nothing");
     }
 
     #[test]
@@ -2714,18 +2415,12 @@ mod tests {
         assert_eq!(b[1].x - b[0].right(), ROW_BUTTON_GAP);
         assert!(b.iter().all(|r| r.width == b[0].width), "equal widths");
         let (b, _) = action_parts(Rect::new(0, 0, 760, 36), 2, TextUnits::new(22, 11));
-        assert_eq!(
-            b[0].width,
-            2 * ROW_BUTTON_W,
-            "a roomy row's buttons grow with the text"
-        );
+        assert_eq!(b[0].width, 2 * ROW_BUTTON_W, "a roomy row's buttons grow with the text");
 
         let cm = Theme::default().controls();
         let mut h = sample();
         let mut entries = h.entries.clone();
-        entries[0].actions = (0..5)
-            .map(|k| (format!("k{k}"), format!("Do {k}")))
-            .collect();
+        entries[0].actions = (0..5).map(|k| (format!("k{k}"), format!("Do {k}"))).collect();
         h.set_entries(entries);
         assert_eq!(h.buttons(1, &cm).len(), ROW_BUTTONS);
     }
@@ -2736,8 +2431,7 @@ mod tests {
         let focused = |h: &History| {
             let mut tree = crate::access::Tree::window("", (W, 400));
             let focus = access(h, &cm, &mut tree, crate::access::ROOT);
-            tree.get(focus)
-                .map(|n| (n.role(), n.label().map(str::to_string)))
+            tree.get(focus).map(|n| (n.role(), n.label().map(str::to_string)))
         };
         let mut h = sample();
         let tab = |h: &mut History, back| {
@@ -2748,34 +2442,17 @@ mod tests {
         assert_eq!(tab(&mut h, false), Stop::Action(1));
         assert_eq!(
             focused(&h),
-            Some((
-                crate::access::accesskit::Role::Button,
-                Some("Archive".into())
-            ))
+            Some((crate::access::accesskit::Role::Button, Some("Archive".into())))
         );
         assert_eq!(tab(&mut h, false), Stop::Clear);
         assert_eq!(tab(&mut h, true), Stop::Action(1));
         assert_eq!(h.key(Key::Down), Event::None, "arrows stay off the list");
-        assert_eq!(
-            h.key(Key::Menu),
-            Event::Menu(4),
-            "the Menu key lists them all"
-        );
-        assert_eq!(
-            h.key(Key::Enter),
-            Event::Action {
-                id: 4,
-                key: "archive".into()
-            }
-        );
+        assert_eq!(h.key(Key::Menu), Event::Menu(4), "the Menu key lists them all");
+        assert_eq!(h.key(Key::Enter), Event::Action { id: 4, key: "archive".into() });
         let mut entries = h.entries.clone();
         entries[0].actions.clear();
         h.set_entries(entries);
-        assert_eq!(
-            h.focus(),
-            Stop::List,
-            "buttons gone, the list takes the keyboard back"
-        );
+        assert_eq!(h.focus(), Stop::List, "buttons gone, the list takes the keyboard back");
         assert_eq!(tab(&mut h, false), Stop::Clear);
     }
 
@@ -2786,11 +2463,7 @@ mod tests {
         h.list.select(1, h.page);
         assert_eq!(h.note_at(1), Some(4), "the mail notice with two buttons");
         h.key(Key::Tab { back: false });
-        assert_eq!(
-            h.focus(),
-            Stop::Action(0),
-            "in view, Tab reaches its buttons"
-        );
+        assert_eq!(h.focus(), Stop::Action(0), "in view, Tab reaches its buttons");
         assert!(h.scroll(3), "the wheel scrolls the row away");
         assert_eq!(
             h.focus(),

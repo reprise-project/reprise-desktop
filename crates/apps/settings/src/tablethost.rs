@@ -25,12 +25,8 @@ impl SettingsApp {
     }
 
     fn refill_tablet(&mut self) {
-        let page = tabletpage::page(
-            self.area(),
-            &self.pads,
-            self.pad_picked,
-            &self.want.tablet_pads,
-        );
+        let page =
+            tabletpage::page(self.area(), &self.pads, self.pad_picked, &self.want.tablet_pads);
         self.sheet.set_page(Page::Tablet.index(), page);
     }
 

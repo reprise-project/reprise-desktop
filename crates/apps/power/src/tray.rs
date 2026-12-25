@@ -42,18 +42,12 @@ pub fn menu(p: &Profiles, awake: bool) -> Rows<TrayMsg> {
     if !p.available.is_empty() {
         rows.separator();
     }
-    rows.add(TrayMsg::OpenMeter, |id| {
-        Node::row(id, tr!("menu-meter")).marked().as_default()
-    })
-    .add(TrayMsg::OpenProperties, |id| {
-        Node::row(id, tr!("menu-properties")).marked()
-    })
-    .separator()
-    .add(TrayMsg::KeepAwake, |id| {
-        Node::toggle(id, tr!("menu-keep-awake"), awake).marked()
-    })
-    .separator()
-    .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")).marked());
+    rows.add(TrayMsg::OpenMeter, |id| Node::row(id, tr!("menu-meter")).marked().as_default())
+        .add(TrayMsg::OpenProperties, |id| Node::row(id, tr!("menu-properties")).marked())
+        .separator()
+        .add(TrayMsg::KeepAwake, |id| Node::toggle(id, tr!("menu-keep-awake"), awake).marked())
+        .separator()
+        .add(TrayMsg::Exit, |id| Node::row(id, tr!("menu-exit")).marked());
     rows
 }
 
@@ -108,10 +102,7 @@ fn icon_name(src: Source) -> &'static str {
 
 /// The item's icon: the [`TrayArt`] the Reprise compositor draws, over [`icon_name`].
 pub fn icon(src: Source) -> Icon {
-    Icon::Art(
-        TrayArt::Power(src).id(),
-        Box::new(Icon::Name(icon_name(src).into())),
-    )
+    Icon::Art(TrayArt::Power(src).id(), Box::new(Icon::Name(icon_name(src).into())))
 }
 
 /// While Keep Awake holds (`awake`) the item shows and its tooltip says so.
@@ -138,13 +129,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         // A second instance raises the sheet on its first tab; Activate would open the Power Meter tab instead.
         raise: Raise::MenuRow(Rows::id(&TrayMsg::OpenProperties)),
     };
-    let initial = shown(
-        icon(Source::Ac),
-        tr!("tip-ac"),
-        false,
-        &Profiles::default(),
-        false,
-    );
+    let initial = shown(icon(Source::Ac), tr!("tip-ac"), false, &Profiles::default(), false);
     reprisetray::start(config, initial, std::sync::Arc::new(move || waker.wake()))
 }
 
@@ -171,26 +156,11 @@ mod tests {
     #[test]
     fn tooltip_names_the_power_state() {
         assert_eq!(tooltip(&Power::default()), "On AC power");
-        assert_eq!(
-            tooltip(&power(State::Full, 100, 0, false)),
-            "Fully charged (100%)"
-        );
-        assert_eq!(
-            tooltip(&power(State::Charging, 72, 0, false)),
-            "Charging (72%)"
-        );
-        assert_eq!(
-            tooltip(&power(State::Discharging, 45, 7800, true)),
-            "2:10 remaining (45%)"
-        );
-        assert_eq!(
-            tooltip(&power(State::Discharging, 45, 0, true)),
-            "45% remaining"
-        );
-        assert_eq!(
-            tooltip(&power(State::Unknown, 80, 0, false)),
-            "On AC power (80%)"
-        );
+        assert_eq!(tooltip(&power(State::Full, 100, 0, false)), "Fully charged (100%)");
+        assert_eq!(tooltip(&power(State::Charging, 72, 0, false)), "Charging (72%)");
+        assert_eq!(tooltip(&power(State::Discharging, 45, 7800, true)), "2:10 remaining (45%)");
+        assert_eq!(tooltip(&power(State::Discharging, 45, 0, true)), "45% remaining");
+        assert_eq!(tooltip(&power(State::Unknown, 80, 0, false)), "On AC power (80%)");
     }
 
     #[test]
@@ -212,11 +182,7 @@ mod tests {
         assert_eq!(tooltip(&held(None)), "Charging limited (79%)");
         let mut charging = held(Some(80));
         charging.battery.as_mut().unwrap().held = false;
-        assert_eq!(
-            tooltip(&charging),
-            "Charging (79%)",
-            "below the limit, charging"
-        );
+        assert_eq!(tooltip(&charging), "Charging (79%)", "below the limit, charging");
     }
 
     #[test]
@@ -233,19 +199,11 @@ mod tests {
         let labels: Vec<&str> = nodes.iter().map(|n| n.label.as_str()).collect();
         assert_eq!(
             labels,
-            [
-                "Open Power Meter",
-                "Adjust Power Properties",
-                "",
-                "Keep Awake",
-                "",
-                "Exit"
-            ]
+            ["Open Power Meter", "Adjust Power Properties", "", "Keep Awake", "", "Exit"]
         );
         assert!(nodes[2].separator);
-        let bold: Vec<&str> = (nodes.iter().filter(|n| n.default))
-            .map(|n| n.label.as_str())
-            .collect();
+        let bold: Vec<&str> =
+            (nodes.iter().filter(|n| n.default)).map(|n| n.label.as_str()).collect();
         assert_eq!(bold, ["Open Power Meter"], "the row a double-click runs");
         assert_eq!(nodes[3].toggle, Some(false));
         assert_eq!(menu_nodes(&Profiles::default(), true)[3].toggle, Some(true));
@@ -254,22 +212,10 @@ mod tests {
     #[test]
     fn keep_awake_shows_the_item_and_says_so() {
         let tip = || "On AC power".to_string();
-        let off = shown(
-            Icon::Pixmaps(Vec::new()),
-            tip(),
-            false,
-            &Profiles::default(),
-            false,
-        );
+        let off = shown(Icon::Pixmaps(Vec::new()), tip(), false, &Profiles::default(), false);
         assert!(!off.active);
         assert_eq!(off.tip, "On AC power");
-        let on = shown(
-            Icon::Pixmaps(Vec::new()),
-            tip(),
-            false,
-            &Profiles::default(),
-            true,
-        );
+        let on = shown(Icon::Pixmaps(Vec::new()), tip(), false, &Profiles::default(), true);
         assert!(on.active, "shown on a machine without a battery");
         assert_eq!(on.tip, "On AC power\nKeep Awake is on");
     }
@@ -319,26 +265,14 @@ mod tests {
     fn clicks_map_to_the_rows() {
         let translate = |msg| translate(msg, &Profiles::default());
         assert_eq!(translate(Msg::Activate(0, 0)), Some(TrayMsg::OpenMeter));
-        assert_eq!(
-            translate(Msg::BalloonClicked(ALARM_BALLOON)),
-            Some(TrayMsg::OpenMeter)
-        );
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::OpenMeter)),
-            Some(TrayMsg::OpenMeter)
-        );
+        assert_eq!(translate(Msg::BalloonClicked(ALARM_BALLOON)), Some(TrayMsg::OpenMeter));
+        assert_eq!(translate(Rows::clicked(&TrayMsg::OpenMeter)), Some(TrayMsg::OpenMeter));
         assert_eq!(
             translate(Rows::clicked(&TrayMsg::OpenProperties)),
             Some(TrayMsg::OpenProperties)
         );
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::KeepAwake)),
-            Some(TrayMsg::KeepAwake)
-        );
-        assert_eq!(
-            translate(Rows::clicked(&TrayMsg::Exit)),
-            Some(TrayMsg::Exit)
-        );
+        assert_eq!(translate(Rows::clicked(&TrayMsg::KeepAwake)), Some(TrayMsg::KeepAwake));
+        assert_eq!(translate(Rows::clicked(&TrayMsg::Exit)), Some(TrayMsg::Exit));
         assert_eq!(translate(Msg::Scroll(1)), None);
     }
 }

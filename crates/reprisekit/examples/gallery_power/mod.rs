@@ -15,53 +15,30 @@ const GAP: i32 = 10;
 pub fn render(scale: i32) -> Canvas {
     let theme = crate::interfaces::classic().scaled(scale);
     let text = TextRenderer::load(&theme.fonts);
-    let mut shifted = Panel::turn_off(First::StandBy {
-        live: false,
-        hibernate: true,
-    });
+    let mut shifted = Panel::turn_off(First::StandBy { live: false, hibernate: true });
     shifted.set_shift(true);
     let mut cancel = Panel::log_off(Leave::SwitchUser { live: false });
     cancel.focus = Part::Cancel;
-    let mut restart_into = Panel::turn_off(First::StandBy {
-        live: true,
-        hibernate: false,
-    });
+    let mut restart_into = Panel::turn_off(First::StandBy { live: true, hibernate: false });
     restart_into.restart_into = true;
     restart_into.focus = Part::RestartInto;
-    let mut updates = Panel::turn_off(First::StandBy {
-        live: true,
-        hibernate: false,
-    });
+    let mut updates = Panel::turn_off(First::StandBy { live: true, hibernate: false });
     updates.offer_updates(true, true);
     let mut unticked = updates.clone();
     unticked.toggle_updates();
     let mut both = updates.clone();
     both.restart_into = true;
     let cases = [
-        (
-            Panel::log_off(Leave::SwitchUser { live: false }),
-            None,
-            Cues::NONE,
-        ),
+        (Panel::log_off(Leave::SwitchUser { live: false }), None, Cues::NONE),
         (
             Panel::log_off(Leave::SwitchUser { live: false }),
             Some((Part::Big(1), Interaction::Hot)),
             Cues::NONE,
         ),
         (cancel, None, Cues::ALL),
+        (Panel::turn_off(First::StandBy { live: false, hibernate: true }), None, Cues::NONE),
         (
-            Panel::turn_off(First::StandBy {
-                live: false,
-                hibernate: true,
-            }),
-            None,
-            Cues::NONE,
-        ),
-        (
-            Panel::turn_off(First::StandBy {
-                live: true,
-                hibernate: true,
-            }),
+            Panel::turn_off(First::StandBy { live: true, hibernate: true }),
             Some((Part::Big(2), Interaction::Pressed)),
             Cues::NONE,
         ),

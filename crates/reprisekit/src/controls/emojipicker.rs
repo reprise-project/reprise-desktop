@@ -137,16 +137,10 @@ impl EmojiPicker {
         let n = recent.len();
         let mut entries = recent;
         entries.extend(catalog);
-        let recent_tab = (n > 0).then_some(Tab {
-            category: Category::Recent,
-            first: 0,
-        });
+        let recent_tab = (n > 0).then_some(Tab { category: Category::Recent, first: 0 });
         let groups: Vec<Tab> = (n..entries.len())
             .filter(|&i| i == n || entries[i].group != entries[i - 1].group)
-            .map(|i| Tab {
-                category: Category::Group(entries[i].group),
-                first: i,
-            })
+            .map(|i| Tab { category: Category::Group(entries[i].group), first: i })
             .collect();
         let mut m = EmojiPicker {
             edit: TextEdit::new("", false),
@@ -252,12 +246,8 @@ impl EmojiPicker {
 
     /// The field empty, every entry; else the catalog's matches, best first (see `score`). The highlight goes back to the first cell.
     fn refilter(&mut self) {
-        let words: Vec<String> = self
-            .edit
-            .text()
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect();
+        let words: Vec<String> =
+            self.edit.text().split_whitespace().map(str::to_lowercase).collect();
         self.shown = if words.is_empty() {
             (0..self.entries.len()).collect()
         } else {
@@ -331,8 +321,7 @@ impl EmojiPicker {
     }
 
     fn pick(&self) -> Event {
-        self.selected_entry()
-            .map_or(Event::Close, |e| Event::Pick(e.emoji))
+        self.selected_entry().map_or(Event::Close, |e| Event::Pick(e.emoji))
     }
 
     pub fn scroll(&mut self, rows: i64) {
@@ -383,10 +372,7 @@ impl EmojiPicker {
     pub fn drag(&mut self, x: i32, y: i32, cm: &ControlMetrics) -> bool {
         let lay = layout(cm);
         let p = self.bar_parts(&lay);
-        let on = lay
-            .scrollbar
-            .contains(x, y)
-            .then(|| bar_hit(&p, x, y, false));
+        let on = lay.scrollbar.contains(x, y).then(|| bar_hit(&p, x, y, false));
         self.bar.hover(on);
         match self.bar.drag(&p, y, ROWS, self.rows()) {
             Some(top) if top != self.top => {
@@ -482,21 +468,11 @@ pub fn layout(cm: &ControlMetrics) -> Layout {
     let pad = PAD + extra(cm);
     let field = Rect::new(pad, pad, w - 2 * pad, cm.text.len(FIELD_H));
     let tabs = Rect::new(pad + 2, field.bottom() + PAD, COLS as i32 * CELL, TAB_H);
-    let grid = Rect::new(
-        pad,
-        tabs.bottom() + PAD,
-        w - 2 * pad,
-        ROWS as i32 * CELL + 4,
-    );
+    let grid = Rect::new(pad, tabs.bottom() + PAD, w - 2 * pad, ROWS as i32 * CELL + 4);
     let inner = grid.inset(2);
     let cells = Rect::new(inner.x, inner.y, inner.width - cm.scroll, inner.height);
     let scrollbar = Rect::new(cells.right(), inner.y, cm.scroll, inner.height);
-    let name = Rect::new(
-        pad + 2,
-        grid.bottom() + 2,
-        w - 2 * pad - 4,
-        cm.text.len(NAME_H),
-    );
+    let name = Rect::new(pad + 2, grid.bottom() + 2, w - 2 * pad - 4, cm.text.len(NAME_H));
     Layout {
         field,
         tabs,
@@ -521,12 +497,7 @@ fn cell_rect(m: &EmojiPicker, lay: &Layout, i: usize) -> Option<Rect> {
 /// Above or below the grid when its row is scrolled out.
 fn cell_place(m: &EmojiPicker, lay: &Layout, i: usize) -> Rect {
     let row = (i / COLS) as i32 - m.top as i32;
-    Rect::new(
-        lay.cells.x + (i % COLS) as i32 * CELL,
-        lay.cells.y + row * CELL,
-        CELL,
-        CELL,
-    )
+    Rect::new(lay.cells.x + (i % COLS) as i32 * CELL, lay.cells.y + row * CELL, CELL, CELL)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -548,11 +519,7 @@ pub fn hit(m: &EmojiPicker, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     }
     if lay.tabs.contains(x, y) {
         let i = ((x - lay.tabs.x) / CELL) as usize;
-        return if i < m.tabs.len() {
-            Hit::Tab(i)
-        } else {
-            Hit::Panel
-        };
+        return if i < m.tabs.len() { Hit::Tab(i) } else { Hit::Panel };
     }
     if !lay.cells.contains(x, y) {
         return Hit::Panel;
@@ -560,11 +527,7 @@ pub fn hit(m: &EmojiPicker, x: i32, y: i32, cm: &ControlMetrics) -> Hit {
     let col = ((x - lay.cells.x) / CELL) as usize;
     let row = ((y - lay.cells.y) / CELL) as usize + m.top;
     let i = row * COLS + col;
-    if i < m.len() {
-        Hit::Cell(i)
-    } else {
-        Hit::Panel
-    }
+    if i < m.len() { Hit::Cell(i) } else { Hit::Panel }
 }
 
 /// The canvas reaches the look's shadow past the panel. `caret` is the blink's shown half,
@@ -586,21 +549,8 @@ pub fn draw(
     let mut c = Canvas::new((width(&cm) * s) as u32, (lay.height * s) as u32);
     c.set_preedit(preedit.cloned());
     let all = c.bounds();
-    flyout::draw_panel(
-        theme,
-        &mut c,
-        all,
-        cs.button_face,
-        flyout::Backdrop::Blurred,
-    );
-    let inner = draw_edit_field(
-        &mut c,
-        p,
-        lay.field.scaled(s),
-        cs.window,
-        true,
-        Interaction::Idle,
-    );
+    flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
+    let inner = draw_edit_field(&mut c, p, lay.field.scaled(s), cs.window, true, Interaction::Idle);
     let first = edit_first_visible(text, &m.edit, inner.width, px, 0);
     draw_edit_text(
         &mut c,
@@ -616,15 +566,7 @@ pub fn draw(
     let grid = lay.grid.scaled(s);
     c.fill_rect(grid, cs.window);
     draw_field_frame(&mut c, p, grid, cs.window);
-    draw_scrollbar(
-        &mut c,
-        p,
-        lay.scrollbar.scaled(s),
-        m.top,
-        ROWS,
-        m.rows(),
-        None,
-    );
+    draw_scrollbar(&mut c, p, lay.scrollbar.scaled(s), m.top, ROWS, m.rows(), None);
     let glyph = GLYPH * s;
     for i in m.top * COLS..m.len().min((m.top + ROWS) * COLS) {
         let Some(cell) = cell_rect(m, &lay, i) else {
@@ -638,18 +580,12 @@ pub fn draw(
         let drawn = font.and_then(|f| f.render(e.emoji, glyph as u32, cs.window_text));
         match drawn {
             Some(sq) => {
-                let (x, y) = (
-                    cell.x + (cell.width - glyph) / 2,
-                    cell.y + (cell.height - glyph) / 2,
-                );
+                let (x, y) =
+                    (cell.x + (cell.width - glyph) / 2, cell.y + (cell.height - glyph) / 2);
                 c.blit_over(x, y, &sq);
             }
             None => {
-                let ink = if m.selected == Some(i) {
-                    cs.hilight_text
-                } else {
-                    cs.window_text
-                };
+                let ink = if m.selected == Some(i) { cs.hilight_text } else { cs.window_text };
                 // The cells keep their size at any text size, so the stand-in glyph does too.
                 let at_100 = theme.text.base_px(px);
                 text.draw(&mut c, cell, e.emoji, false, ink, Align::Center, at_100);
@@ -706,15 +642,7 @@ fn draw_tabs(
                 let y = r.y + (r.height - glyph) / 2 + shift;
                 c.blit_over(x, y, &sq);
             }
-            None => text.draw(
-                c,
-                r,
-                face,
-                false,
-                cs.button_text,
-                Align::Center,
-                stand_in_px,
-            ),
+            None => text.draw(c, r, face, false, cs.button_text, Align::Center, stand_in_px),
         }
         if m.on_tab == Some(i) {
             draw_focus_ring(c, p, r.inset(3 * s), cs.button_text);
@@ -724,9 +652,7 @@ fn draw_tabs(
 
 fn title(name: &str) -> String {
     let mut ch = name.chars();
-    ch.next()
-        .map(|f| f.to_uppercase().chain(ch).collect())
-        .unwrap_or_default()
+    ch.next().map(|f| f.to_uppercase().chain(ch).collect()).unwrap_or_default()
 }
 
 /// In panel coordinates. The list holds the cells in view, the rows just past each edge and the
@@ -743,18 +669,12 @@ pub fn access(
     let lay = layout(cm);
     let inner_w = lay.field.width - 2 * FIELD_PAD;
     let first = edit_first_visible(text, &m.edit, inner_w, px, 0);
-    let field = access_edit(
-        &m.edit, first, false, lay.field, true, text, px, tree, parent, "field",
-    );
+    let field =
+        access_edit(&m.edit, first, false, lay.field, true, text, px, tree, parent, "field");
     if let Some(n) = tree.get_mut(field) {
         n.set_label(tr!("emojipicker-search"));
     }
-    let shown = Rect::new(
-        lay.cells.x,
-        lay.cells.y,
-        COLS as i32 * CELL,
-        ROWS as i32 * CELL,
-    );
+    let shown = Rect::new(lay.cells.x, lay.cells.y, COLS as i32 * CELL, ROWS as i32 * CELL);
     let mut row = access::node(Role::TabList, lay.tabs);
     row.set_label(tr!("emojipicker-tabs"));
     row.set_size_of_set(m.tabs.len());
@@ -818,20 +738,12 @@ mod tests {
             width(&ControlMetrics::CLASSIC) + 16,
             "as wide but for the doubled scrollbar"
         );
-        assert_eq!(
-            (lay.field.height, lay.name.height),
-            (2 * FIELD_H, 2 * NAME_H)
-        );
-        assert_eq!(
-            (lay.cells.width, lay.cells.height),
-            (at_100.cells.width, at_100.cells.height)
-        );
+        assert_eq!((lay.field.height, lay.name.height), (2 * FIELD_H, 2 * NAME_H));
+        assert_eq!((lay.cells.width, lay.cells.height), (at_100.cells.width, at_100.cells.height));
         let mut got = Vec::new();
         for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for scale in [1, 2] {
-                let theme = crate::interfaces::theme_for(look)
-                    .with_text_size(200)
-                    .scaled(scale);
+                let theme = crate::interfaces::theme_for(look).with_text_size(200).scaled(scale);
                 let text = TextRenderer::load(&theme.fonts);
                 let mut m = EmojiPicker::new(Vec::new(), catalog(None));
                 m.key(Key::Down);
@@ -861,10 +773,7 @@ mod tests {
         assert_eq!(press, Hit::Bar(BarHit::Thumb(2)));
         assert_eq!(m.click(press), Event::None);
         assert!(m.holding());
-        assert!(
-            m.drag(x + 200, lay.scrollbar.bottom() + 50, &cm),
-            "off the bar it still steers"
-        );
+        assert!(m.drag(x + 200, lay.scrollbar.bottom() + 50, &cm), "off the bar it still steers");
         assert_eq!(m.top, m.rows() - ROWS, "the last row shows");
         assert!(m.release());
         assert!(!m.drag(x, y, &cm), "released: the grid stays");
@@ -913,16 +822,9 @@ mod tests {
         typed(&mut m, "grin");
         let hits = shown(&m);
         assert_eq!(hits.iter().filter(|&&x| x == "😀").count(), 1);
-        assert!(
-            hits.contains(&"😁"),
-            "beaming face with smiling eyes: :grin:"
-        );
+        assert!(hits.contains(&"😁"), "beaming face with smiling eyes: :grin:");
         typed(&mut m, " cat");
-        assert_eq!(
-            shown(&m),
-            ["😺", "😸"],
-            "grinning cat, then grinning cat with smiling eyes"
-        );
+        assert_eq!(shown(&m), ["😺", "😸"], "grinning cat, then grinning cat with smiling eyes");
         assert_eq!(m.key(Key::Enter), Event::Pick("😺"));
         let mut m = EmojiPicker::new(Vec::new(), catalog(None));
         typed(&mut m, "fire");
@@ -959,42 +861,19 @@ mod tests {
         let mut m = EmojiPicker::new(Vec::new(), catalog(None));
         let lay = layout(&ControlMetrics::CLASSIC);
         let (x0, y0) = (lay.cells.x, lay.cells.y);
+        assert_eq!(hit(&m, x0 + 1, y0 + 1, &ControlMetrics::CLASSIC), Hit::Cell(0));
         assert_eq!(
-            hit(&m, x0 + 1, y0 + 1, &ControlMetrics::CLASSIC),
-            Hit::Cell(0)
-        );
-        assert_eq!(
-            hit(
-                &m,
-                x0 + CELL * 2 + 1,
-                y0 + CELL + 1,
-                &ControlMetrics::CLASSIC
-            ),
+            hit(&m, x0 + CELL * 2 + 1, y0 + CELL + 1, &ControlMetrics::CLASSIC),
             Hit::Cell(COLS + 2)
         );
-        assert_eq!(
-            hit(
-                &m,
-                lay.field.x + 5,
-                lay.field.y + 5,
-                &ControlMetrics::CLASSIC
-            ),
-            Hit::Field
-        );
+        assert_eq!(hit(&m, lay.field.x + 5, lay.field.y + 5, &ControlMetrics::CLASSIC), Hit::Field);
         assert_eq!(hit(&m, 1, 1, &ControlMetrics::CLASSIC), Hit::Panel);
-        let down = hit(
-            &m,
-            lay.scrollbar.x + 3,
-            lay.scrollbar.bottom() - 3,
-            &ControlMetrics::CLASSIC,
-        );
+        let down =
+            hit(&m, lay.scrollbar.x + 3, lay.scrollbar.bottom() - 3, &ControlMetrics::CLASSIC);
         assert_eq!(down, Hit::Bar(BarHit::Forward));
         m.click(down);
         assert_eq!(m.top, 1);
-        assert_eq!(
-            hit(&m, x0 + 1, y0 + 1, &ControlMetrics::CLASSIC),
-            Hit::Cell(COLS)
-        );
+        assert_eq!(hit(&m, x0 + 1, y0 + 1, &ControlMetrics::CLASSIC), Hit::Cell(COLS));
         let want = shown(&m)[COLS];
         assert_eq!(m.click(Hit::Cell(COLS)), Event::Pick(want));
         assert_eq!(m.click(Hit::Cell(100_000)), Event::None);
@@ -1013,21 +892,14 @@ mod tests {
         let lay = layout(&ControlMetrics::CLASSIC);
         assert_eq!(width(&ControlMetrics::CLASSIC), 328);
         assert_eq!(lay.field, Rect::new(4, 4, 320, 21));
-        assert_eq!(
-            lay.tabs,
-            Rect::new(6, 29, 300, 26),
-            "a tab over each column"
-        );
+        assert_eq!(lay.tabs, Rect::new(6, 29, 300, 26), "a tab over each column");
         assert_eq!(lay.grid, Rect::new(4, 59, 320, 184));
         assert_eq!(lay.cells, Rect::new(6, 61, 300, 180));
         assert_eq!(lay.scrollbar, Rect::new(306, 61, 16, 180));
         assert_eq!(lay.name, Rect::new(6, 245, 316, 16));
         assert_eq!(lay.height, 265);
         let m = EmojiPicker::new(Vec::new(), catalog(None));
-        assert_eq!(
-            cell_rect(&m, &lay, COLS + 1),
-            Some(Rect::new(36, 91, 30, 30))
-        );
+        assert_eq!(cell_rect(&m, &lay, COLS + 1), Some(Rect::new(36, 91, 30, 30)));
         assert_eq!(cell_rect(&m, &lay, COLS * ROWS), None, "below the view");
     }
 
@@ -1069,20 +941,10 @@ mod tests {
             (t, focus, rows)
         };
         let (t, _, rows) = cells(&m);
-        let (_, field) = t
-            .nodes()
-            .find(|(_, n)| n.role() == Role::TextInput)
-            .unwrap();
+        let (_, field) = t.nodes().find(|(_, n)| n.role() == Role::TextInput).unwrap();
         assert_eq!(field.label(), Some("Search emoji"));
-        assert!(
-            t.find(Role::ListBox, "Emoji").is_some(),
-            "the grid is named"
-        );
-        assert_eq!(
-            rows.len(),
-            (ROWS + 1) * COLS,
-            "the rows in view and the next"
-        );
+        assert!(t.find(Role::ListBox, "Emoji").is_some(), "the grid is named");
+        assert_eq!(rows.len(), (ROWS + 1) * COLS, "the rows in view and the next");
         assert_eq!(
             crate::access::heard_place(&t, rows[0]),
             (Some(1), Some(m.len())),
@@ -1121,25 +983,11 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut m = EmojiPicker::new(Vec::new(), catalog(None));
         let mut t = Tree::window("", (width(&ControlMetrics::CLASSIC), 300));
-        let focus = access(
-            &m,
-            &text,
-            11,
-            &mut t,
-            access::ROOT,
-            &ControlMetrics::CLASSIC,
-        );
+        let focus = access(&m, &text, 11, &mut t, access::ROOT, &ControlMetrics::CLASSIC);
         assert_eq!(t.get(focus).unwrap().label(), Some("Grinning face"));
         typed(&mut m, "zzzz");
         let mut t = Tree::window("", (width(&ControlMetrics::CLASSIC), 300));
-        let focus = access(
-            &m,
-            &text,
-            11,
-            &mut t,
-            access::ROOT,
-            &ControlMetrics::CLASSIC,
-        );
+        let focus = access(&m, &text, 11, &mut t, access::ROOT, &ControlMetrics::CLASSIC);
         assert_eq!(t.get(focus).unwrap().role(), Role::TextInput);
         assert!(t.nodes().any(|(_, n)| n.value() == Some(&no_match())));
         let theme = Theme::default();
@@ -1174,11 +1022,7 @@ mod tests {
                 Category::Group(G::Flags),
             ]
         );
-        assert_eq!(
-            m.tabs()[1].first,
-            1,
-            "the catalog starts after the recent pick"
-        );
+        assert_eq!(m.tabs()[1].first, 1, "the catalog starts after the recent pick");
         let m = EmojiPicker::new(Vec::new(), catalog(None));
         assert_eq!(
             categories(&m)[0],
@@ -1205,10 +1049,7 @@ mod tests {
         let first = m.tabs()[food].first;
         assert_eq!(m.top, first / COLS, "its first row at the top");
         assert_eq!(m.selected, Some(first));
-        assert_eq!(
-            m.selected_entry().unwrap().group,
-            emojis::Group::FoodAndDrink
-        );
+        assert_eq!(m.selected_entry().unwrap().group, emojis::Group::FoodAndDrink);
         assert_eq!(m.lit_tab(), Some(food));
         m.scroll(-1);
         assert_eq!(m.lit_tab(), Some(food - 1), "the group above scrolls in");
@@ -1216,11 +1057,7 @@ mod tests {
         assert_eq!(m.lit_tab(), Some(m.tabs().len() - 1));
         let beyond = Rect::new(lay.tabs.right() - 1, lay.tabs.y + 3, 1, 1);
         let m = EmojiPicker::new(Vec::new(), catalog(None));
-        assert_eq!(
-            hit(&m, beyond.x, beyond.y, &cm),
-            Hit::Panel,
-            "past the nine tabs"
-        );
+        assert_eq!(hit(&m, beyond.x, beyond.y, &cm), Hit::Panel, "past the nine tabs");
     }
 
     #[test]
@@ -1269,10 +1106,7 @@ mod tests {
         m.key(Key::Right);
         assert_eq!(m.on_tab, Some(2));
         assert_eq!(m.lit_tab(), Some(2), "the grid follows");
-        assert_eq!(
-            m.selected_entry().unwrap().group,
-            emojis::Group::PeopleAndBody
-        );
+        assert_eq!(m.selected_entry().unwrap().group, emojis::Group::PeopleAndBody);
         m.key(Key::Left);
         m.key(Key::Left);
         m.key(Key::Left);
@@ -1283,19 +1117,11 @@ mod tests {
         let smileys = m.tabs()[1].first;
         assert_eq!(m.selected, Some(smileys));
         m.key(Key::Right);
-        assert_eq!(
-            m.selected,
-            Some(smileys + 1),
-            "the arrows move the highlight again"
-        );
+        assert_eq!(m.selected, Some(smileys + 1), "the arrows move the highlight again");
         m.key(Key::BackTab);
         assert_eq!(m.on_tab, Some(1));
         typed(&mut m, "dog");
-        assert_eq!(
-            (m.on_tab, m.edit().text()),
-            (None, "dog"),
-            "typing goes to the field"
-        );
+        assert_eq!((m.on_tab, m.edit().text()), (None, "dog"), "typing goes to the field");
         m.key(Key::Tab);
         assert_eq!(m.on_tab, Some(0), "no tab lit while filtered: the first");
         assert_eq!(m.key(Key::Escape), Event::Close);
@@ -1312,20 +1138,11 @@ mod tests {
         let focus = access(&m, &text, 11, &mut t, access::ROOT, &cm);
         let (_, row) = t.nodes().find(|(_, n)| n.role() == Role::TabList).unwrap();
         assert_eq!(row.label(), Some("Categories"));
-        let tabs: Vec<_> = row
-            .children()
-            .iter()
-            .map(|&id| t.get(id).unwrap())
-            .collect();
+        let tabs: Vec<_> = row.children().iter().map(|&id| t.get(id).unwrap()).collect();
         let names: Vec<_> = tabs.iter().map(|n| n.label().unwrap_or_default()).collect();
         assert_eq!(
             &names[..4],
-            [
-                "Recently used",
-                "Smileys and emotion",
-                "People and body",
-                "Animals and nature"
-            ]
+            ["Recently used", "Smileys and emotion", "People and body", "Animals and nature"]
         );
         assert_eq!(names[9], "Flags");
         let lit: Vec<bool> = tabs.iter().map(|n| n.is_selected() == Some(true)).collect();
@@ -1335,11 +1152,7 @@ mod tests {
         m.key(Key::Tab);
         let mut t = Tree::window("", (width(&cm), 300));
         let focus = access(&m, &text, 11, &mut t, access::ROOT, &cm);
-        assert_eq!(
-            t.get(focus).unwrap().role(),
-            Role::ListBoxOption,
-            "back in the grid"
-        );
+        assert_eq!(t.get(focus).unwrap().role(), Role::ListBoxOption, "back in the grid");
     }
 
     #[test]
@@ -1356,10 +1169,7 @@ mod tests {
         };
         assert!(greyed(&draw(&theme, &text, None, &m, false, None)));
         typed(&mut m, "s");
-        assert!(
-            !greyed(&draw(&theme, &text, None, &m, false, None)),
-            "gone once typed"
-        );
+        assert!(!greyed(&draw(&theme, &text, None, &m, false, None)), "gone once typed");
     }
 
     #[test]

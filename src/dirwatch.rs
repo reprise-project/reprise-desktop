@@ -22,11 +22,7 @@ pub struct Want {
 /// leads to it. None while `dir` is there. Stats: call it off the loop.
 pub fn coming(dir: &Path) -> Option<Want> {
     let (parent, child) = next_missing(dir)?;
-    Some(Want {
-        dir: parent,
-        mask: WatchMask::CREATE | WatchMask::MOVED_TO,
-        only: vec![child],
-    })
+    Some(Want { dir: parent, mask: WatchMask::CREATE | WatchMask::MOVED_TO, only: vec![child] })
 }
 
 fn next_missing(dir: &Path) -> Option<(PathBuf, OsString)> {
@@ -132,11 +128,7 @@ impl Adder {
             .filter(|w| !covered(&self.watched, &w.dir, w.mask))
             .map(|w| (w.dir, w.mask))
             .collect();
-        Adds {
-            watches: self.watches.clone(),
-            dirs,
-        }
-        .run()
+        Adds { watches: self.watches.clone(), dirs }.run()
     }
 }
 
@@ -145,10 +137,7 @@ impl Adds {
     pub fn each(self) -> impl Iterator<Item = (PathBuf, Adds)> {
         let watches = self.watches;
         (self.dirs.into_iter()).map(move |(dir, mask)| {
-            let adds = Adds {
-                watches: watches.clone(),
-                dirs: vec![(dir.clone(), mask)],
-            };
+            let adds = Adds { watches: watches.clone(), dirs: vec![(dir.clone(), mask)] };
             (dir, adds)
         })
     }
@@ -301,19 +290,14 @@ impl DirWatch {
                 dirs.push((w.dir.clone(), w.mask | x.mask));
             }
         }
-        Adds {
-            watches: self.ino.watches(),
-            dirs,
-        }
+        Adds { watches: self.ino.watches(), dirs }
     }
 
     /// The watched directories as they are now, for wants worked out on a thread.
     pub fn adder(&self) -> Adder {
         Adder {
             watches: self.ino.watches(),
-            watched: (self.watched.iter())
-                .map(|x| (x.dir.clone(), x.mask))
-                .collect(),
+            watched: (self.watched.iter()).map(|x| (x.dir.clone(), x.mask)).collect(),
         }
     }
 
@@ -333,12 +317,7 @@ impl DirWatch {
             }
             match wanted {
                 Some(w) if !self.watched.iter().any(|x| x.dir == dir) => {
-                    self.watched.push(Watched {
-                        dir,
-                        wd,
-                        mask: joined,
-                        only: w.only.clone(),
-                    });
+                    self.watched.push(Watched { dir, wd, mask: joined, only: w.only.clone() });
                     grew = true;
                 }
                 _ if !shared => {
@@ -384,9 +363,7 @@ impl DirWatch {
     /// The adds of `adds` whose folder no add sent out is adding yet, each with a
     /// [`DirWatch::hold`], for [`State::spawn_watch_adds`].
     pub fn send(&mut self, adds: impl Iterator<Item = (PathBuf, Adds)>) -> Vec<(PathBuf, Adds)> {
-        let sent: Vec<_> = adds
-            .filter(|(dir, _)| self.adding.insert(dir.clone()))
-            .collect();
+        let sent: Vec<_> = adds.filter(|(dir, _)| self.adding.insert(dir.clone())).collect();
         for _ in &sent {
             self.hold();
         }
@@ -398,10 +375,7 @@ impl DirWatch {
     pub fn land(&mut self, dir: &Path, added: Added) -> Landed {
         self.adding.remove(dir);
         let grew = self.adopt(added);
-        Landed {
-            grew,
-            hit: self.replay(),
-        }
+        Landed { grew, hit: self.replay() }
     }
 
     /// Reads every pending event. True when any calls for a rescan: a change, a watched directory
@@ -451,10 +425,7 @@ impl DirWatch {
     fn count(&self, ev: &Event, gone: &mut Vec<WatchDescriptor>) -> Option<bool> {
         let mut paths = self.watched.iter().filter(|w| w.wd == ev.wd).peekable();
         paths.peek()?;
-        if ev
-            .mask
-            .intersects(EventMask::DELETE_SELF | EventMask::MOVE_SELF | EventMask::IGNORED)
-        {
+        if ev.mask.intersects(EventMask::DELETE_SELF | EventMask::MOVE_SELF | EventMask::IGNORED) {
             let left: Vec<PathBuf> = paths.map(|w| w.dir.clone()).collect();
             gone.extend(self.at_or_below(&left));
             return Some(true);
@@ -462,9 +433,7 @@ impl DirWatch {
         // Its own event comes only once no program has it open, and those below a moved one get
         // none.
         if ev.mask.contains(EventMask::ISDIR)
-            && ev
-                .mask
-                .intersects(EventMask::DELETE | EventMask::MOVED_FROM)
+            && ev.mask.intersects(EventMask::DELETE | EventMask::MOVED_FROM)
             && let Some(name) = &ev.name
         {
             let left: Vec<PathBuf> = paths.clone().map(|w| w.dir.join(name)).collect();
@@ -540,11 +509,7 @@ fn merged(want: &[Want]) -> Vec<Want> {
     let mut out: Vec<Want> = Vec::with_capacity(want.len());
     for w in want {
         let Some(m) = out.iter_mut().find(|m| m.dir == w.dir) else {
-            out.push(Want {
-                dir: w.dir.clone(),
-                mask: w.mask,
-                only: w.only.clone(),
-            });
+            out.push(Want { dir: w.dir.clone(), mask: w.mask, only: w.only.clone() });
             continue;
         };
         m.mask |= w.mask;
@@ -645,11 +610,7 @@ mod tests {
             std::env::temp_dir().join(format!("reprise-dirwatch-wide-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
-        let want = |mask| Want {
-            dir: home.clone(),
-            mask,
-            only: vec!["Documents".into()],
-        };
+        let want = |mask| Want { dir: home.clone(), mask, only: vec!["Documents".into()] };
         let mut w = DirWatch::new().unwrap();
         w.sync(&[want(WatchMask::DELETE)]);
         w.sync(&[want(WatchMask::DELETE), want(WatchMask::CREATE)]);
@@ -727,11 +688,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join("Music")).unwrap();
         std::fs::create_dir_all(home.join("Videos")).unwrap();
-        let want = |name: &str| Want {
-            dir: home.join(name),
-            mask: WatchMask::CREATE,
-            only: Vec::new(),
-        };
+        let want =
+            |name: &str| Want { dir: home.join(name), mask: WatchMask::CREATE, only: Vec::new() };
         let mut w = DirWatch::new().unwrap();
         let adds = w.plan(&[want("Music"), want("Videos"), want("Gone")]);
         assert_eq!(adds.dirs.len(), 3, "every unwatched folder, found or not");
@@ -748,11 +706,7 @@ mod tests {
         assert!(w.drain(), "Music is watched once its add landed");
 
         w.adopt(again.run());
-        assert_eq!(
-            w.watched.len(),
-            1,
-            "a second add of Music lands on the same watch"
-        );
+        assert_eq!(w.watched.len(), 1, "a second add of Music lands on the same watch");
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -761,11 +715,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-dirwatch-job-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let want = [Want {
-            dir: dir.clone(),
-            mask: WatchMask::CREATE,
-            only: Vec::new(),
-        }];
+        let want = [Want { dir: dir.clone(), mask: WatchMask::CREATE, only: Vec::new() }];
         let mut j = JobWatch::default();
         assert!(j.start().is_none(), "no watch: no sync");
         j.watch = Some(DirWatch::new().unwrap());
@@ -778,10 +728,7 @@ mod tests {
         assert!(j.drain(), "the directory is watched");
         let next = j.start().expect("the next sync starts");
         assert!(next.hit, "it reports the event");
-        assert!(
-            !j.landed(&want, next.adder.run(&want)),
-            "nothing asked meanwhile"
-        );
+        assert!(!j.landed(&want, next.adder.run(&want)), "nothing asked meanwhile");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -799,25 +746,18 @@ mod tests {
             only: vec!["config.toml".into()],
         };
         let want = [want("conf"), want("gone")];
-        let mut j = JobWatch {
-            watch: Some(DirWatch::new().unwrap()),
-            ..JobWatch::default()
-        };
+        let mut j = JobWatch { watch: Some(DirWatch::new().unwrap()), ..JobWatch::default() };
         let first = j.start().expect("a sync starts");
         let added = first.adder.run(&want);
         std::fs::write(home.join("conf/notes.txt"), "").unwrap();
         std::fs::write(home.join("conf/config.toml"), "").unwrap();
         std::fs::remove_dir(home.join("gone")).unwrap();
         assert!(!j.drain(), "neither watch is taken yet");
-        assert!(
-            j.landed(&want, added),
-            "the write before the sync landed asks for another"
-        );
+        assert!(j.landed(&want, added), "the write before the sync landed asks for another");
         let next = j.start().expect("the next sync starts");
         assert!(next.hit, "it reports the write");
-        let watched: Vec<_> = (j.watch.as_ref().unwrap().watched.iter())
-            .map(|w| w.dir.clone())
-            .collect();
+        let watched: Vec<_> =
+            (j.watch.as_ref().unwrap().watched.iter()).map(|w| w.dir.clone()).collect();
         assert_eq!(
             watched,
             [home.join("conf")],
@@ -837,20 +777,13 @@ mod tests {
             mask: WatchMask::CLOSE_WRITE,
             only: Vec::new(),
         };
-        let mut j = JobWatch {
-            watch: Some(DirWatch::new().unwrap()),
-            ..JobWatch::default()
-        };
+        let mut j = JobWatch { watch: Some(DirWatch::new().unwrap()), ..JobWatch::default() };
         let mut sync = |want: &[Want]| {
             let job = j.start().expect("a sync starts");
             let added = job.adder.run(want);
             (job.hit, j.landed(want, added))
         };
-        assert_eq!(
-            sync(&[want("a")]),
-            (false, false),
-            "the start reads it anyway"
-        );
+        assert_eq!(sync(&[want("a")]), (false, false), "the start reads it anyway");
         std::fs::create_dir(home.join("b")).unwrap();
         std::fs::write(home.join("b/file"), "").unwrap();
         let both = [want("a"), want("b")];
@@ -867,11 +800,8 @@ mod tests {
         for d in ["C", "D"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
-        let want = |name: &str| Want {
-            dir: home.join(name),
-            mask: WatchMask::CREATE,
-            only: Vec::new(),
-        };
+        let want =
+            |name: &str| Want { dir: home.join(name), mask: WatchMask::CREATE, only: Vec::new() };
         let mut w = DirWatch::new().unwrap();
         let want = [want("C"), want("D")];
         let adds: Vec<Adds> = (w.plan(&want).each()).map(|(_, add)| add).collect();
@@ -900,38 +830,23 @@ mod tests {
         for d in ["Desktop", "STICK", "CARD"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
-        let want = |name: &str| Want {
-            dir: home.join(name),
-            mask: WatchMask::CREATE,
-            only: Vec::new(),
-        };
+        let want =
+            |name: &str| Want { dir: home.join(name), mask: WatchMask::CREATE, only: Vec::new() };
         let mut w = DirWatch::new().unwrap();
         w.sync(&[want("Desktop")]);
         let (adder, first) = (w.adder(), [want("Desktop"), want("STICK")]);
-        let added = std::thread::spawn(move || adder.run(&first))
-            .join()
-            .unwrap();
-        assert_eq!(
-            added.0.len(),
-            1,
-            "Desktop was watched already: only STICK is added"
-        );
+        let added = std::thread::spawn(move || adder.run(&first)).join().unwrap();
+        assert_eq!(added.0.len(), 1, "Desktop was watched already: only STICK is added");
         w.plan(&[want("Desktop"), want("STICK"), want("CARD")]);
         w.adopt(added);
 
-        let rest: Vec<PathBuf> = (w
-            .plan(&[want("Desktop"), want("STICK"), want("CARD")])
-            .each())
-        .map(|(dir, add)| {
-            w.adopt(add.run());
-            dir
-        })
-        .collect();
-        assert_eq!(
-            rest,
-            [home.join("CARD")],
-            "a folder an adder added is not planned again"
-        );
+        let rest: Vec<PathBuf> = (w.plan(&[want("Desktop"), want("STICK"), want("CARD")]).each())
+            .map(|(dir, add)| {
+                w.adopt(add.run());
+                dir
+            })
+            .collect();
+        assert_eq!(rest, [home.join("CARD")], "a folder an adder added is not planned again");
         for d in ["Desktop", "STICK", "CARD"] {
             std::fs::write(home.join(d).join("a"), "").unwrap();
             assert!(w.drain(), "{d} is watched");
@@ -947,11 +862,7 @@ mod tests {
         std::fs::create_dir_all(home.join("var/u")).unwrap();
         std::os::unix::fs::symlink(home.join("var"), home.join("home")).unwrap();
         let want = [
-            Want {
-                dir: home.join("var/u"),
-                mask: WatchMask::CREATE,
-                only: Vec::new(),
-            },
+            Want { dir: home.join("var/u"), mask: WatchMask::CREATE, only: Vec::new() },
             Want {
                 dir: home.join("home/u"),
                 mask: WatchMask::MOVED_TO,
@@ -968,10 +879,7 @@ mod tests {
         assert!(!w.adopt(again), "nothing more to add");
 
         std::fs::write(home.join("var/u/a.txt"), "").unwrap();
-        assert!(
-            w.drain(),
-            "the second path's add kept the first one's CREATE"
-        );
+        assert!(w.drain(), "the second path's add kept the first one's CREATE");
         let _ = std::fs::remove_dir_all(&home);
     }
 }

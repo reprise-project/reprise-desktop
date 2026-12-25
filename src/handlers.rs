@@ -136,12 +136,7 @@ impl CompositorHandler for State {
             kept
         });
         // Layer, lock and IME popup surfaces have no window mark, so they always redraw.
-        let commit = crate::samepixels::Commit {
-            pixels,
-            view_kept,
-            tree_kept,
-            window_kept,
-        };
+        let commit = crate::samepixels::Commit { pixels, view_kept, tree_kept, window_kept };
         if let Some(w) = window {
             crate::capture::window_committed(self, w, !commit.shows_nothing_new(), applied);
             // A prompt program can open a queued request in the window the last one had.
@@ -201,11 +196,7 @@ impl DmabufHandler for State {
         dmabuf: Dmabuf,
         notifier: ImportNotifier,
     ) {
-        if self
-            .backend
-            .as_mut()
-            .is_some_and(|b| b.import_dmabuf(&dmabuf))
-        {
+        if self.backend.as_mut().is_some_and(|b| b.import_dmabuf(&dmabuf)) {
             let _ = notifier.successful::<State>();
         } else {
             notifier.failed();
@@ -494,10 +485,7 @@ impl State {
     /// of another program has the keyboard ([`State::prompt_bars_menu`]).
     pub fn set_popup_grab(&mut self, mut grab: PopupGrab<State>, serial: Serial) {
         let (console, prompt) = (grab.current_grab()).map_or((false, false), |s| {
-            (
-                crate::layer::under_console_lock(self, &s),
-                self.prompt_bars_menu(&s),
-            )
+            (crate::layer::under_console_lock(self, &s), self.prompt_bars_menu(&s))
         });
         if self.desktop_locked() || console || prompt {
             grab.ungrab(PopupUngrabStrategy::All);
@@ -692,9 +680,7 @@ pub(crate) fn negotiated(surface: &WlSurface) -> bool {
 }
 
 fn kde_client_side(surface: &WlSurface) -> bool {
-    with_states(surface, |s| {
-        s.data_map.get::<KdeClientSide>().is_some_and(|c| c.0.get())
-    })
+    with_states(surface, |s| s.data_map.get::<KdeClientSide>().is_some_and(|c| c.0.get()))
 }
 
 /// GTK3 speaks KDE server-decoration instead of xdg-decoration. The manager advertises server-side
@@ -720,8 +706,7 @@ impl KdeDecorationHandler for State {
         decoration.mode(mode);
         let csd = mode == KdeMode::Client;
         with_states(surface, |s| {
-            s.data_map
-                .insert_if_missing(|| KdeClientSide(std::cell::Cell::new(false)));
+            s.data_map.insert_if_missing(|| KdeClientSide(std::cell::Cell::new(false)));
             if let Some(c) = s.data_map.get::<KdeClientSide>() {
                 c.0.set(csd);
             }
@@ -777,8 +762,7 @@ fn post_client_error<I: Resource + 'static>(
         Some(object) => object.post_error(code, message),
         None => {
             log::warn!("{message}; the client holds no {}", I::interface().name);
-            dh.backend_handle()
-                .kill_client(client.id(), DisconnectReason::ConnectionClosed);
+            dh.backend_handle().kill_client(client.id(), DisconnectReason::ConnectionClosed);
         }
     }
 }
@@ -793,12 +777,7 @@ fn popup_depth(popup: &PopupSurface) -> usize {
     {
         depth += 1;
         parent = with_states(&p, |s| {
-            s.data_map
-                .get::<XdgPopupSurfaceData>()?
-                .lock()
-                .ok()?
-                .parent
-                .clone()
+            s.data_map.get::<XdgPopupSurfaceData>()?.lock().ok()?.parent.clone()
         });
     }
     depth
@@ -843,10 +822,7 @@ mod tests {
     }
 
     fn bad_parent() -> Option<(String, u32)> {
-        Some((
-            "wl_subcompositor".to_string(),
-            wl_subcompositor::Error::BadParent as u32,
-        ))
+        Some(("wl_subcompositor".to_string(), wl_subcompositor::Error::BadParent as u32))
     }
 
     #[test]
@@ -861,11 +837,7 @@ mod tests {
             nest(&c, &chain);
             chain[0].commit();
             let expected = (levels > MAX_NESTING).then(bad_parent).flatten();
-            assert_eq!(
-                error_of(&mut h, &mut c, &chain[0]),
-                expected,
-                "{levels} levels"
-            );
+            assert_eq!(error_of(&mut h, &mut c, &chain[0]), expected, "{levels} levels");
             let mut other = h.connect();
             h.map_toplevel(&mut other, "other", 100, 100);
         }
@@ -880,17 +852,9 @@ mod tests {
         let lower = surfaces(&mut h, &mut c, 20);
         nest(&c, &upper);
         nest(&c, &lower);
-        assert_eq!(
-            error_of(&mut h, &mut c, &upper[0]),
-            None,
-            "two trees of 19 levels"
-        );
+        assert_eq!(error_of(&mut h, &mut c, &upper[0]), None, "two trees of 19 levels");
         nest(&c, &[upper[19].clone(), lower[0].clone()]);
-        assert_eq!(
-            error_of(&mut h, &mut c, &upper[0]),
-            bad_parent(),
-            "39 levels in one tree"
-        );
+        assert_eq!(error_of(&mut h, &mut c, &upper[0]), bad_parent(), "39 levels in one tree");
     }
 
     #[test]
@@ -908,10 +872,7 @@ mod tests {
                 chain.push(p);
             }
             let expected = (levels > MAX_NESTING).then(|| {
-                (
-                    "xdg_wm_base".to_string(),
-                    xdg_wm_base::Error::InvalidPopupParent as u32,
-                )
+                ("xdg_wm_base".to_string(), xdg_wm_base::Error::InvalidPopupParent as u32)
             });
             let top = c.side.shells[t.shell].surface.clone();
             assert_eq!(error_of(&mut h, &mut c, &top), expected, "{levels} levels");

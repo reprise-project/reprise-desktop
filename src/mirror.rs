@@ -25,9 +25,7 @@ use crate::render::{OutputElement, Parts};
 pub fn sources(places: &[(i32, i32)], primary: Option<usize>) -> Vec<Option<usize>> {
     (0..places.len())
         .map(|i| {
-            let same: Vec<usize> = (0..places.len())
-                .filter(|&j| places[j] == places[i])
-                .collect();
+            let same: Vec<usize> = (0..places.len()).filter(|&j| places[j] == places[i]).collect();
             let src = primary.filter(|p| same.contains(p)).unwrap_or(same[0]);
             (src != i).then_some(src)
         })
@@ -43,10 +41,7 @@ pub fn fit(source: Size<i32, Physical>, target: Size<i32, Physical>) -> Rectangl
         (f64::from(target.w) / f64::from(source.w)).min(f64::from(target.h) / f64::from(source.h));
     let w = ((f64::from(source.w) * f).round() as i32).min(target.w);
     let h = ((f64::from(source.h) * f).round() as i32).min(target.h);
-    Rectangle::new(
-        ((target.w - w) / 2, (target.h - h) / 2).into(),
-        (w, h).into(),
-    )
+    Rectangle::new(((target.w - w) / 2, (target.h - h) / 2).into(), (w, h).into())
 }
 
 /// In physical pixels, turned as the output is laid out.
@@ -79,9 +74,8 @@ impl State {
         for o in &outputs {
             reprisescene::set_copied(o, None);
         }
-        let places: Vec<(i32, i32)> = (outputs.iter())
-            .map(|o| (o.current_location().x, o.current_location().y))
-            .collect();
+        let places: Vec<(i32, i32)> =
+            (outputs.iter()).map(|o| (o.current_location().x, o.current_location().y)).collect();
         let primary =
             (self.primary_name()).and_then(|p| outputs.iter().position(|o| o.name() == p));
         let mut copies = Vec::new();
@@ -98,9 +92,7 @@ impl State {
                 log::info!("output {}: copies {}", copy.name(), src.name());
             }
         }
-        self.copy_frames
-            .0
-            .retain(|name, _| copies.iter().any(|(c, _)| c.name() == *name));
+        self.copy_frames.0.retain(|name, _| copies.iter().any(|(c, _)| c.name() == *name));
         self.copies = copies;
     }
 
@@ -113,9 +105,7 @@ impl State {
     }
 
     pub fn copy_source(&self, output: &Output) -> Option<&Output> {
-        (self.copies.iter())
-            .find(|(c, _)| c == output)
-            .map(|(_, s)| s)
+        (self.copies.iter()).find(|(c, _)| c == output).map(|(_, s)| s)
     }
 
     /// When `output`'s frame is not the copied box at its own scale, so it draws the source's frame
@@ -171,33 +161,26 @@ pub fn elements(
     drop(inner);
     let at = fit(size, own);
     let target_scale = target.current_scale().fractional_scale();
-    let shown: Size<f64, Logical> = (
-        f64::from(at.size.w) / target_scale,
-        f64::from(at.size.h) / target_scale,
-    )
-        .into();
+    let shown: Size<f64, Logical> =
+        (f64::from(at.size.w) / target_scale, f64::from(at.size.h) / target_scale).into();
     let whole = Rectangle::from_size((size.w, size.h).into());
     let texture = frame.target.texture();
     let tint = crate::nightlight::tint::element(target, origin).map(OutputElement::Tint);
     tint.into_iter()
-        .chain([OutputElement::Zoom(
-            TextureRenderElement::from_texture_with_damage(
-                frame.id.clone(),
-                renderer.context_id(),
-                (at.loc - origin).to_f64(),
-                texture.clone(),
-                1,
-                Transform::Normal,
-                None,
-                Some(Rectangle::from_size(
-                    (f64::from(size.w), f64::from(size.h)).into(),
-                )),
-                Some(shown.to_i32_round()),
-                Some(vec![whole]),
-                frame.damage.snapshot(),
-                Kind::Unspecified,
-            ),
-        )])
+        .chain([OutputElement::Zoom(TextureRenderElement::from_texture_with_damage(
+            frame.id.clone(),
+            renderer.context_id(),
+            (at.loc - origin).to_f64(),
+            texture.clone(),
+            1,
+            Transform::Normal,
+            None,
+            Some(Rectangle::from_size((f64::from(size.w), f64::from(size.h)).into())),
+            Some(shown.to_i32_round()),
+            Some(vec![whole]),
+            frame.damage.snapshot(),
+            Kind::Unspecified,
+        ))])
         .collect()
 }
 
@@ -255,10 +238,7 @@ mod tests {
         h.pointer_to(500.0, 400.0);
         h.state.key_input.last_key_input = true;
         h.state.key_input.menu_output = Some(b);
-        assert_eq!(
-            h.state.panel_anchor(),
-            Some(crate::raster::Rect::new(500, 400, 1, 1))
-        );
+        assert_eq!(h.state.panel_anchor(), Some(crate::raster::Rect::new(500, 400, 1, 1)));
     }
 
     #[test]
@@ -301,18 +281,12 @@ mod tests {
                 false,
                 white,
             );
-            let at: Vec<_> = (elements.iter())
-                .map(|e| e.geometry(Scale::from(1.0)))
-                .collect();
+            let at: Vec<_> = (elements.iter()).map(|e| e.geometry(Scale::from(1.0))).collect();
             (at, clear)
         };
         let r = |x, y, w, h| Rectangle::<i32, Physical>::new((x, y).into(), (w, h).into());
         let (at, clear) = shot((0, 0));
-        assert_eq!(
-            at,
-            [r(0, 152, 1280, 720)],
-            "1920x1080 fitted into 1280x1024"
-        );
+        assert_eq!(at, [r(0, 152, 1280, 720)], "1920x1080 fitted into 1280x1024");
         assert_eq!(clear, Color32F::BLACK, "black bands");
         let (at, _) = shot((0, 100));
         assert_eq!(at, [r(0, 52, 1280, 720)], "a region from 0,100");
@@ -352,10 +326,7 @@ mod tests {
         let (_, plain) = frame(&mut h);
         crate::nightlight::tint::set(&a, Some([1.0, 0.5, 0.25]));
         let (ids, under_source) = frame(&mut h);
-        assert_eq!(
-            under_source, plain,
-            "the source's night light stays off the copy"
-        );
+        assert_eq!(under_source, plain, "the source's night light stays off the copy");
         assert_eq!(ids.len(), 1, "the fitted frame alone");
         crate::nightlight::tint::set(&b, Some([1.0, 0.5, 0.25]));
         let own = crate::nightlight::tint::element(&b, (0, 0).into()).unwrap();
@@ -388,9 +359,7 @@ mod tests {
             assert_eq!(h.state.focused, Some(w));
             let r = h.state.win(w).unwrap().frame_rect();
             let middle = (r.x + r.width / 2, r.y + r.height / 2);
-            let hit = h
-                .state
-                .scene_hit((f64::from(middle.0), f64::from(middle.1)).into());
+            let hit = h.state.scene_hit((f64::from(middle.0), f64::from(middle.1)).into());
             assert!(
                 matches!(hit, crate::input::Hit::Surface { window: Some(x), .. } if x == w),
                 "{hit:?}"
@@ -437,9 +406,6 @@ mod tests {
             r(285, 0, 1350, 1080),
             "bands at the sides"
         );
-        assert_eq!(
-            fit((2560, 1440).into(), (1920, 1080).into()),
-            r(0, 0, 1920, 1080)
-        );
+        assert_eq!(fit((2560, 1440).into(), (1920, 1080).into()), r(0, 0, 1920, 1080));
     }
 }

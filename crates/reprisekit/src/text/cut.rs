@@ -11,10 +11,7 @@ pub struct Cut<'t> {
 
 impl Cut<'_> {
     pub fn into_owned(self) -> Cut<'static> {
-        Cut {
-            text: Cow::Owned(self.text.into_owned()),
-            lang: self.lang,
-        }
+        Cut { text: Cow::Owned(self.text.into_owned()), lang: self.lang }
     }
 }
 
@@ -39,10 +36,7 @@ impl PartialEq<String> for Cut<'_> {
 /// A whole text, which draws in the language it shows.
 impl From<String> for Cut<'static> {
     fn from(text: String) -> Cut<'static> {
-        Cut {
-            text: text.into(),
-            lang: None,
-        }
+        Cut { text: text.into(), lang: None }
     }
 }
 

@@ -47,11 +47,7 @@ fn draw_scroll_arrows(
         };
         let r = Rect::new(r.x + ox, r.y + oy, r.width, r.height);
         canvas.fill_rect(r, bg);
-        let color = if layout.can_scroll(arrow) {
-            ink
-        } else {
-            greyed
-        };
+        let color = if layout.can_scroll(arrow) { ink } else { greyed };
         let x = r.x + (r.width / s - 7 * k) / 2 * s;
         let y = centred(&r, 4 * k, s);
         for i in 0..4 {
@@ -104,9 +100,7 @@ pub(super) fn banner_parts(banner: &str) -> impl Iterator<Item = (String, bool)>
         Some((head, tail)) => (head.to_string(), format!(" {tail}")),
         None => (banner.to_string(), String::new()),
     };
-    [(bold, true), (regular, false)]
-        .into_iter()
-        .filter(|(part, _)| !part.is_empty())
+    [(bold, true), (regular, false)].into_iter().filter(|(part, _)| !part.is_empty())
 }
 
 pub(super) fn draw_band(
@@ -161,17 +155,7 @@ pub fn draw_menu(
     banner: &str,
     underline: bool,
 ) {
-    draw_menu_at(
-        canvas,
-        (0, 0),
-        theme,
-        text,
-        layout,
-        items,
-        hovered,
-        banner,
-        underline,
-    );
+    draw_menu_at(canvas, (0, 0), theme, text, layout, items, hovered, banner, underline);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -186,19 +170,13 @@ pub fn draw_menu_at(
     banner: &str,
     underline: bool,
 ) {
-    debug_assert_eq!(
-        items.len(),
-        layout.rows.len(),
-        "menu layout does not match items"
-    );
+    debug_assert_eq!(items.len(), layout.rows.len(), "menu layout does not match items");
     // A look with a gutter draws only the menus laid out with one.
     if let Some(st) = theme.look.style()
         && let Some(m) = &st.menu
         && (layout.gutter > 0 || m.gutter == 0)
     {
-        return draw_gutter_menu(
-            canvas, at, theme, st, m, text, layout, items, hovered, underline,
-        );
+        return draw_gutter_menu(canvas, at, theme, st, m, text, layout, items, hovered, underline);
     }
     let cs = &theme.colors;
     let s = theme.scale.max(1);
@@ -385,15 +363,7 @@ pub fn draw_menu_at(
                     if etched {
                         let lit =
                             Rect::new(sc_rect.x + s, sc_rect.y + s, sc_rect.width, sc_rect.height);
-                        text.draw(
-                            canvas,
-                            lit,
-                            sc,
-                            false,
-                            cs.button_hilight,
-                            Align::Right,
-                            size,
-                        );
+                        text.draw(canvas, lit, sc, false, cs.button_hilight, Align::Right, size);
                     }
                     text.draw(canvas, sc_rect, sc, false, fg, Align::Right, size);
                 }
@@ -428,11 +398,7 @@ pub fn draw_menu_at(
                     s,
                 );
                 if let Some(d) = detail.as_ref().filter(|_| !detail_unseen) {
-                    let ink = if *enabled && !hovered_here {
-                        cs.gray_text
-                    } else {
-                        fg
-                    };
+                    let ink = if *enabled && !hovered_here { cs.gray_text } else { fg };
                     let gap = DETAIL_GAP * s;
                     draw_detail(canvas, text, text_rect, (&shown, *bold), d, ink, size, gap);
                 }
@@ -456,11 +422,7 @@ fn draw_label(
 ) {
     text.draw(canvas, r, shown, bold, fg, Align::Left, size);
     // An access key past the prefix an ellipsized label keeps is not drawn.
-    let visible = if ellipsized {
-        shown.chars().count().saturating_sub(3)
-    } else {
-        usize::MAX
-    };
+    let visible = if ellipsized { shown.chars().count().saturating_sub(3) } else { usize::MAX };
     if let Some(m) = mnemonic.filter(|&m| m < visible) {
         // The access-key underline sits one pixel under the baseline, `s` thick.
         if let Some(baseline) = text.baseline(r, bold, size) {
@@ -530,10 +492,7 @@ fn draw_gutter_menu(
     for c in 0..layout.columns as i32 {
         let x = ox + layout.band + c * layout.column_width + ins.left;
         if layout.gutter > 0 {
-            canvas.fill_rect(
-                Rect::new(x, oy + ins.top, layout.gutter, rows_h),
-                m.gutter_fill,
-            );
+            canvas.fill_rect(Rect::new(x, oy + ins.top, layout.gutter, rows_h), m.gutter_fill);
             let dx = x + layout.gutter;
             canvas.fill_rect(Rect::new(dx, oy + ins.top, s, rows_h), m.divider.0);
             canvas.fill_rect(Rect::new(dx + s, oy + ins.top, s, rows_h), m.divider.1);
@@ -625,11 +584,7 @@ fn draw_gutter_menu(
                 if *checked {
                     look::draw_check_box(marks, canvas, square, lit, !*enabled, g);
                 }
-                let ground = if layout.gutter > 0 {
-                    m.gutter_fill
-                } else {
-                    cs.menu
-                };
+                let ground = if layout.gutter > 0 { m.gutter_fill } else { cs.menu };
                 let ic = &*crate::icon::on_ground(ic, ground, cs.menu_text, s);
                 let iy = r.y + (r.height - ic.height as i32) / 2;
                 if layout.gutter > 0 && !*enabled {
@@ -664,13 +619,7 @@ fn draw_gutter_menu(
                 (true, Some(ink)) => ink,
                 (true, None) => m.arrow,
             };
-            draw_arrow(
-                canvas,
-                r.right() - m.arrow_inset * g,
-                centred(&r, 7 * k, s),
-                g,
-                ink,
-            );
+            draw_arrow(canvas, r.right() - m.arrow_inset * g, centred(&r, 7 * k, s), g, ink);
         }
         let text_rect = Rect::new(
             r.x + layout.text_x,

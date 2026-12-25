@@ -43,11 +43,7 @@ impl HandOverIntake {
     ) -> HandOverIntake {
         let (sender, arrivals) = mpsc::channel(1);
         tokio::spawn(accept(listener, allowed_uid, status, sender));
-        HandOverIntake {
-            arrivals,
-            taken: VecDeque::new(),
-            early: VecDeque::new(),
-        }
+        HandOverIntake { arrivals, taken: VecDeque::new(), early: VecDeque::new() }
     }
 
     /// Takes hand-overs while `wait` runs, so their links report them taken at once; `next`
@@ -356,12 +352,7 @@ mod tests {
         let (status, viewers) = watch::channel(Status::default());
         let intake = HandOverIntake::new(listener, allowed_uid, viewers);
         let link = UnixStream::connect(&path).await.unwrap();
-        Linked {
-            intake,
-            link,
-            status,
-            _dir: dir,
-        }
+        Linked { intake, link, status, _dir: dir }
     }
 
     /// The next report on `link`, or `None` once the intake closed it.
@@ -373,9 +364,7 @@ mod tests {
             link.read_exact(&mut body).await.ok()?;
             Some(frame::decode(&body).unwrap())
         };
-        tokio::time::timeout(WAIT, read)
-            .await
-            .expect("a report or the end")
+        tokio::time::timeout(WAIT, read).await.expect("a report or the end")
     }
 
     async fn closed(link: &mut UnixStream) {
@@ -435,10 +424,7 @@ mod tests {
     #[tokio::test]
     async fn a_hand_over_frame_with_its_fd_yields_an_arrival() {
         let mut l = linked(own_uid()).await;
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         let (client, accepted) = tcp_pair();
         let peer = client.local_addr().unwrap();
         send(&l.link, &hand_over(peer), Some(accepted.as_fd()));
@@ -490,47 +476,26 @@ mod tests {
     #[tokio::test]
     async fn the_link_reports_the_viewer_count_on_connect_and_on_change() {
         let mut l = linked(own_uid()).await;
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
-        let viewer = |address: &str| Client {
-            address: address.into(),
-            user: "anna".into(),
-            since: 0,
-        };
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
+        let viewer =
+            |address: &str| Client { address: address.into(), user: "anna".into(), since: 0 };
         l.status.send_modify(|s| {
             s.clients = vec![viewer("192.0.2.1:50000"), viewer("192.0.2.2:50000")]
         });
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 2 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 2 }));
     }
 
     #[tokio::test]
     async fn a_dropped_intake_reports_no_viewers_before_closing_its_links() {
         let mut l = linked(own_uid()).await;
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         l.status.send_modify(|s| {
-            s.clients = vec![Client {
-                address: "192.0.2.1:50000".into(),
-                user: "anna".into(),
-                since: 0,
-            }]
+            s.clients =
+                vec![Client { address: "192.0.2.1:50000".into(), user: "anna".into(), since: 0 }]
         });
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 1 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 1 }));
         drop(l.intake);
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         assert_eq!(read_report(&mut l.link).await, None, "then the link closes");
     }
 
@@ -543,31 +508,18 @@ mod tests {
     #[tokio::test]
     async fn a_hand_over_is_reported_taken_once_the_server_takes_it() {
         let mut l = linked(own_uid()).await;
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         let (client, accepted) = tcp_pair();
-        send(
-            &l.link,
-            &hand_over(client.local_addr().unwrap()),
-            Some(accepted.as_fd()),
-        );
+        send(&l.link, &hand_over(client.local_addr().unwrap()), Some(accepted.as_fd()));
         no_report(&mut l.link).await;
         tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Took { conn: 9 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
     }
 
     #[tokio::test]
     async fn a_stopping_server_reports_taken_only_the_hand_overs_it_took() {
         let mut l = linked(own_uid()).await;
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         let (client, accepted) = tcp_pair();
         let peer = client.local_addr().unwrap();
         send(&l.link, &hand_over_of(9, peer), Some(accepted.as_fd()));
@@ -575,75 +527,41 @@ mod tests {
         no_report(&mut l.link).await;
         tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
         drop(l.intake);
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Took { conn: 9 })
-        );
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         assert_eq!(read_report(&mut l.link).await, None, "then the link closes");
     }
 
     #[tokio::test]
     async fn a_hand_over_taken_before_its_link_breaks_is_reported_taken() {
         let mut l = linked(own_uid()).await;
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         let (client, accepted) = tcp_pair();
         let peer = client.local_addr().unwrap();
         send(&l.link, &hand_over_of(9, peer), Some(accepted.as_fd()));
         send(&l.link, &hand_over_of(10, peer), Some(accepted.as_fd()));
         send(&l.link, &[1, 0, 0, 0, b'x'], None);
         tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Took { conn: 9 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
         assert_eq!(read_report(&mut l.link).await, None, "then the link closes");
     }
 
     #[tokio::test]
     async fn a_hand_over_sent_again_is_reported_taken_and_closed_unserved() {
         let mut l = linked(own_uid()).await;
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         let (client, accepted) = tcp_pair();
-        send(
-            &l.link,
-            &hand_over(client.local_addr().unwrap()),
-            Some(accepted.as_fd()),
-        );
+        send(&l.link, &hand_over(client.local_addr().unwrap()), Some(accepted.as_fd()));
         let _served = tokio::time::timeout(WAIT, l.intake.next()).await.unwrap();
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Took { conn: 9 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Took { conn: 9 }));
 
-        let mut again = UnixStream::connect(l._dir.path().join("handover.sock"))
-            .await
-            .unwrap();
-        assert_eq!(
-            read_report(&mut again).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        let mut again = UnixStream::connect(l._dir.path().join("handover.sock")).await.unwrap();
+        assert_eq!(read_report(&mut again).await, Some(IntakeReport::Viewers { count: 0 }));
         let (mut copy_client, copy) = tcp_pair();
-        send(
-            &again,
-            &hand_over(copy_client.local_addr().unwrap()),
-            Some(copy.as_fd()),
-        );
+        send(&again, &hand_over(copy_client.local_addr().unwrap()), Some(copy.as_fd()));
         drop(copy);
         stays_pending(&mut l.intake).await;
-        assert_eq!(
-            read_report(&mut again).await,
-            Some(IntakeReport::Took { conn: 9 })
-        );
+        assert_eq!(read_report(&mut again).await, Some(IntakeReport::Took { conn: 9 }));
         copy_client.set_read_timeout(Some(WAIT)).unwrap();
         assert_eq!(
             std::io::Read::read(&mut copy_client, &mut [0]).unwrap(),
@@ -655,16 +573,9 @@ mod tests {
     #[tokio::test]
     async fn a_hand_over_sent_during_the_lock_wait_is_taken_at_once_and_served_after() {
         let mut l = linked(own_uid()).await;
-        assert_eq!(
-            read_report(&mut l.link).await,
-            Some(IntakeReport::Viewers { count: 0 })
-        );
+        assert_eq!(read_report(&mut l.link).await, Some(IntakeReport::Viewers { count: 0 }));
         let (client, accepted) = tcp_pair();
-        send(
-            &l.link,
-            &hand_over(client.local_addr().unwrap()),
-            Some(accepted.as_fd()),
-        );
+        send(&l.link, &hand_over(client.local_addr().unwrap()), Some(accepted.as_fd()));
         let (unlock, locked) = oneshot::channel::<()>();
         {
             let lock_wait = l.intake.take_during(async {
@@ -700,9 +611,8 @@ mod tests {
         let path = dir.path().join("handover.sock");
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         listener.set_nonblocking(true).unwrap();
-        let mut waiting: Vec<_> = (0..2)
-            .map(|_| std::os::unix::net::UnixStream::connect(&path).unwrap())
-            .collect();
+        let mut waiting: Vec<_> =
+            (0..2).map(|_| std::os::unix::net::UnixStream::connect(&path).unwrap()).collect();
         refuse_waiting(&listener);
         for link in &mut waiting {
             link.set_read_timeout(Some(WAIT)).unwrap();

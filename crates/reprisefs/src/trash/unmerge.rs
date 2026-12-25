@@ -55,18 +55,9 @@ pub(super) fn steps(t: &Trashed, did: crate::ops::Restored) -> Option<Vec<Undoab
     let modes = (did.modes.into_iter())
         .filter(|(dir, _)| (did.steps.iter()).any(|(rel, _)| rel != dir && rel.starts_with(dir)))
         .collect();
-    let from = Arc::new(MergedFrom {
-        bin,
-        undated,
-        mode: did.mode,
-        modes,
-    });
+    let from = Arc::new(MergedFrom { bin, undated, mode: did.mode, modes });
     let steps = (did.steps.into_iter())
-        .map(|(rel, step)| Undoable::Merged {
-            from: from.clone(),
-            rel,
-            step,
-        })
+        .map(|(rel, step)| Undoable::Merged { from: from.clone(), rel, step })
         .collect();
     Some(steps)
 }
@@ -139,10 +130,7 @@ pub(crate) fn unmerge(
     let leaf = parts.pop().ok_or(io::ErrorKind::InvalidInput)?;
     let root = bin_root(&from.bin.files)?;
     if drive_away(root, super::read_mount_table) {
-        return Err(io::Error::new(
-            io::ErrorKind::NotFound,
-            tr!("undo-restore-drive-away"),
-        ));
+        return Err(io::Error::new(io::ErrorKind::NotFound, tr!("undo-restore-drive-away")));
     }
     let at = from.bin.original.join(rel);
     let held = step.held();
@@ -166,17 +154,12 @@ pub(crate) fn unmerge(
         MergeStep::Came { landed: None, .. } => {
             return stays(Stays::Changed(Changed::error(&at, since, true)), held_stays);
         }
-        MergeStep::Came {
-            landed: Some(l), ..
-        } => *l,
+        MergeStep::Came { landed: Some(l), .. } => *l,
     };
     match stat_at(folder.as_fd(), &leaf) {
         Ok(st) if (st.st_dev, st.st_ino) == landed.id => {}
         Ok(_) => {
-            return stays(
-                Stays::Changed(Changed::error(&at, since, false)),
-                held_stays,
-            );
+            return stays(Stays::Changed(Changed::error(&at, since, false)), held_stays);
         }
         Err(e) if e.raw_os_error() == Some(libc::ENOENT) => return stays(Stays::Gone, held_stays),
         Err(e) => return Err(e),
@@ -186,10 +169,7 @@ pub(crate) fn unmerge(
         now => now.ok(),
     };
     if now != Some(landed.contents) {
-        return stays(
-            Stays::Changed(Changed::error(&at, since, false)),
-            held_stays,
-        );
+        return stays(Stays::Changed(Changed::error(&at, since, false)), held_stays);
     }
     #[cfg(test)]
     if let Some(then) = CHECKED.get() {
@@ -215,14 +195,10 @@ pub(crate) fn unmerge(
         }
     };
     let undo_made = || undo_made(&bin, &name, made, &dirs);
-    let out = || {
-        with_owner_write(into.as_fd(), || {
-            rename(into.as_fd(), &leaf, folder.as_fd(), &leaf)
-        })
-    };
-    let moved = with_owner_write(into.as_fd(), || {
-        move_in(folder.as_fd(), &leaf, into.as_fd(), &leaf)
-    });
+    let out =
+        || with_owner_write(into.as_fd(), || rename(into.as_fd(), &leaf, folder.as_fd(), &leaf));
+    let moved =
+        with_owner_write(into.as_fd(), || move_in(folder.as_fd(), &leaf, into.as_fd(), &leaf));
     if let Err(e) = moved {
         undo_made();
         return match e.raw_os_error() {
@@ -234,16 +210,10 @@ pub(crate) fn unmerge(
     // An item swapped in between the check and the rename goes back out.
     if !stat_at(into.as_fd(), &leaf).is_ok_and(|st| (st.st_dev, st.st_ino) == landed.id) {
         if let Err(e) = out() {
-            log::warn!(
-                "trash: an item that took {} stays in the bin: {e}",
-                at.display()
-            );
+            log::warn!("trash: an item that took {} stays in the bin: {e}", at.display());
         }
         undo_made();
-        return stays(
-            Stays::Changed(Changed::error(&at, since, false)),
-            held_stays,
-        );
+        return stays(Stays::Changed(Changed::error(&at, since, false)), held_stays);
     }
     bincap::gone(&root.join("files").join(&name));
     let Some(h) = held else {
@@ -312,12 +282,7 @@ fn still_binned(h: &Trashed) -> io::Result<bool> {
     }
     match super::trashed(&h.files) {
         Ok(now) => Ok((&now.original, now.deleted) == (&h.original, h.deleted)),
-        Err(e)
-            if matches!(
-                e.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::InvalidData
-            ) =>
-        {
+        Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::InvalidData) => {
             Ok(false)
         }
         Err(e) => Err(e),
@@ -458,10 +423,7 @@ pub(super) fn put_back(
         }
     }
     if let Err(e) = bin.unlink_info(&info_name(name)) {
-        log::warn!(
-            "trash: left the record of {} behind: {e}",
-            h.files.display()
-        );
+        log::warn!("trash: left the record of {} behind: {e}", h.files.display());
     }
     bincap::gone(&h.files);
     Ok(Ok(()))

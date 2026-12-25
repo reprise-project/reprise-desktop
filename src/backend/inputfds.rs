@@ -170,11 +170,7 @@ mod tests {
         s.active.set(false);
         assert_eq!(release_one(&mut s, &held), Back::Paused);
         assert_eq!(s.closed.get(), 1, "nothing is released while paused");
-        assert_eq!(
-            held.borrow().len(),
-            1,
-            "the rest stays held for the next return"
-        );
+        assert_eq!(held.borrow().len(), 1, "the rest stays held for the next return");
     }
 
     #[test]
@@ -184,13 +180,8 @@ mod tests {
         let held = Held::default();
         let mut fds = InputFds::new(s.clone(), held.clone());
         fds.close_restricted(null());
-        fds.open_restricted(Path::new("/dev/input/event0"), 0)
-            .unwrap();
-        assert_eq!(
-            s.closed.get(),
-            1,
-            "the held device is released before the open"
-        );
+        fds.open_restricted(Path::new("/dev/input/event0"), 0).unwrap();
+        assert_eq!(s.closed.get(), 1, "the held device is released before the open");
         assert_eq!(s.opened.get(), 1);
     }
 }

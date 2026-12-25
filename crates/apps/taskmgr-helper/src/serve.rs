@@ -80,10 +80,7 @@ mod tests {
 
     #[test]
     fn requests_are_answered_in_order_until_the_input_ends() {
-        let facts = Request::Facts {
-            pid: 9,
-            fields: Fields::IO,
-        };
+        let facts = Request::Facts { pid: 9, fields: Fields::IO };
         let input = [facts.encode(), Request::Sockets.encode(), facts.encode()].concat();
         let (r, out) = run(&input);
         assert!(r.is_ok());
@@ -93,10 +90,7 @@ mod tests {
             panic!("process 9 is there");
         };
         assert_eq!(f.io.map(|io| (io.read_bytes, io.write_bytes)), Some((5, 6)));
-        assert_eq!(
-            proto::decode_sockets(&proto::read_reply(&mut out).unwrap()).unwrap(),
-            []
-        );
+        assert_eq!(proto::decode_sockets(&proto::read_reply(&mut out).unwrap()).unwrap(), []);
         assert!(proto::read_reply(&mut out).is_ok());
         assert!(out.is_empty());
     }
@@ -104,10 +98,7 @@ mod tests {
     #[test]
     fn the_watchdog_runs_from_each_request_in_to_its_reply_written() {
         let root = tempfile::tempdir().unwrap();
-        let facts = Request::Facts {
-            pid: 9,
-            fields: Fields::IO,
-        };
+        let facts = Request::Facts { pid: 9, fields: Fields::IO };
         let input = [facts.encode(), facts.encode()].concat();
         let mut replies = Vec::new();
         let mut log = Vec::new();
@@ -119,25 +110,15 @@ mod tests {
         assert_eq!(log, [true, false, true, false]);
         let mut fails = Vec::new();
         let r = serve(root.path(), &mut &input[..], &mut fails, |on| {
-            if on {
-                Err(io::Error::other("no timer"))
-            } else {
-                Ok(())
-            }
+            if on { Err(io::Error::other("no timer")) } else { Ok(()) }
         });
         assert!(matches!(r, Err(Stop::Io(_))));
-        assert!(
-            fails.is_empty(),
-            "no request is answered without its watchdog"
-        );
+        assert!(fails.is_empty(), "no request is answered without its watchdog");
     }
 
     #[test]
     fn garbage_a_short_request_or_an_end_request_stops_the_helper() {
-        let facts = Request::Facts {
-            pid: 9,
-            fields: Fields::IO,
-        };
+        let facts = Request::Facts { pid: 9, fields: Fields::IO };
         let mut old_end = [0u8; REQUEST_LEN];
         old_end[0] = 3;
         old_end[1] = libc::SIGTERM as u8;
@@ -162,35 +143,20 @@ mod tests {
     #[test]
     fn ending_answers_once_per_target_in_order_with_a_gone_one_among_them() {
         let mut sleepers: Vec<std::process::Child> = (0..2)
-            .map(|_| {
-                std::process::Command::new("sleep")
-                    .arg("60")
-                    .spawn()
-                    .unwrap()
-            })
+            .map(|_| std::process::Command::new("sleep").arg("60").spawn().unwrap())
             .collect();
         let target = |c: &std::process::Child| {
             let stat = std::fs::read_to_string(format!("/proc/{}/stat", c.id())).unwrap();
-            Target {
-                pid: c.id(),
-                start: end::parse_stat(&stat).unwrap().1,
-            }
+            Target { pid: c.id(), start: end::parse_stat(&stat).unwrap().1 }
         };
         let (first, last) = (target(&sleepers[0]), target(&sleepers[1]));
-        let gone = Target {
-            pid: last.pid,
-            start: last.start + 1,
-        };
-        let ends = Ends {
-            signal: Signal::Term,
-            targets: vec![first, gone, last],
-        };
+        let gone = Target { pid: last.pid, start: last.start + 1 };
+        let ends = Ends { signal: Signal::Term, targets: vec![first, gone, last] };
         let mut out = Vec::new();
         end_all(&ends, Path::new("/proc"), &mut out).unwrap();
         let mut out = &out[..];
-        let replies: Vec<Ended> = (0..3)
-            .map(|_| Ended::decode(&proto::read_reply(&mut out).unwrap()).unwrap())
-            .collect();
+        let replies: Vec<Ended> =
+            (0..3).map(|_| Ended::decode(&proto::read_reply(&mut out).unwrap()).unwrap()).collect();
         assert_eq!(
             replies,
             [Ended::Sent, Ended::Gone, Ended::Sent],

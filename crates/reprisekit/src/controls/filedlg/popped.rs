@@ -67,8 +67,7 @@ impl Popped<'_> {
     fn layout(&self) -> Layout {
         let (w, h) = self.dlg.size;
         let cm = self.dlg.drawn.0.get();
-        self.dlg
-            .layout(&self.text, self.px, Rect::new(0, 0, w, h), &cm)
+        self.dlg.layout(&self.text, self.px, Rect::new(0, 0, w, h), &cm)
     }
 }
 
@@ -107,18 +106,15 @@ impl Hosted for Popped<'_> {
                 rect: self.dlg.completion_layout(&lay, None).list,
                 anchor: Anchor::Below(lay.filename),
             },
-            (Open::Views, Some((rect, _))) => Spot {
-                rect: *rect,
-                anchor: Anchor::Below(lay.toolbar_rects[TOOLBAR_VIEWS]),
-            },
-            (Open::LookIn, _) => Spot {
-                rect: lay.lookin.list,
-                anchor: Anchor::Below(lay.lookin.field),
-            },
-            (Open::FileType, _) => Spot {
-                rect: lay.filetype.list,
-                anchor: Anchor::Below(lay.filetype.field),
-            },
+            (Open::Views, Some((rect, _))) => {
+                Spot { rect: *rect, anchor: Anchor::Below(lay.toolbar_rects[TOOLBAR_VIEWS]) }
+            }
+            (Open::LookIn, _) => {
+                Spot { rect: lay.lookin.list, anchor: Anchor::Below(lay.lookin.field) }
+            }
+            (Open::FileType, _) => {
+                Spot { rect: lay.filetype.list, anchor: Anchor::Below(lay.filetype.field) }
+            }
             (Open::Views, None) | (Open::Extra | Open::Context, _) => return Vec::new(),
         };
         vec![spot]
@@ -169,11 +165,7 @@ impl Hosted for Popped<'_> {
                 return;
             };
             let keys = self.dlg.context.as_ref().is_some_and(|c| c.keys);
-            let p = Paint {
-                text: self.dlg.drawn.0.get().text,
-                s: 1,
-                ..theme.paint()
-            };
+            let p = Paint { text: self.dlg.drawn.0.get().text, s: 1, ..theme.paint() };
             crate::controls::menu::draw_menu_at(
                 c,
                 (l.rect.x + by.0, l.rect.y + by.1),
@@ -198,11 +190,7 @@ impl Hosted for Popped<'_> {
         };
         let lay = self.layout();
         // As the dialog's own draw painted it.
-        let p = Paint {
-            text: self.dlg.drawn.0.get().text,
-            s: 1,
-            ..theme.paint()
-        };
+        let p = Paint { text: self.dlg.drawn.0.get().text, s: 1, ..theme.paint() };
         let moved = |r: Rect| Rect::new(r.x + by.0, r.y + by.1, r.width, r.height);
         let list = |c: &mut Canvas, combo: &Combo, l: &combo::Layout| {
             combo::draw_list(

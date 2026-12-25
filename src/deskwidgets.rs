@@ -75,9 +75,7 @@ pub struct Held {
 const SAMPLE: Duration = Duration::from_millis(900);
 
 fn since_epoch() -> Duration {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
 }
 
 fn local_now() -> libc::tm {
@@ -148,10 +146,7 @@ pub fn widget_menu(kind: Kind, store: &Store) -> (Vec<MenuItem>, Vec<Option<Desk
     if !rows.is_empty() {
         rows.push((MenuItem::Separator, None));
     }
-    rows.push((
-        entry(&tr!("desk-widget-remove")),
-        Some(Dc::RemoveWidget(kind)),
-    ));
+    rows.push((entry(&tr!("desk-widget-remove")), Some(Dc::RemoveWidget(kind))));
     rows.into_iter().unzip()
 }
 
@@ -205,11 +200,7 @@ pub fn arrange(
 
 impl DeskWidgets {
     pub fn new(store: Store) -> DeskWidgets {
-        DeskWidgets {
-            meter: Meter::new(store.meter),
-            store,
-            ..DeskWidgets::default()
-        }
+        DeskWidgets { meter: Meter::new(store.meter), store, ..DeskWidgets::default() }
     }
 
     pub fn redraw_all(&mut self) {
@@ -256,9 +247,7 @@ impl State {
 
     /// [`State::saved_monitors`] with the ids as the store keeps them.
     fn monitor_ids(&self) -> Vec<(Output, String)> {
-        (self.saved_monitors().into_iter())
-            .map(|(o, id)| (o, id.0))
-            .collect()
+        (self.saved_monitors().into_iter()).map(|(o, id)| (o, id.0)).collect()
     }
 
     fn widget_content(&self, kind: Kind) -> Content {
@@ -402,13 +391,11 @@ impl State {
             _ => None,
         };
         let s = &mut self.widgets.shown[i];
-        s.glass
-            .set(&mut self.scene, &self.glass, s.glass_tree, pane);
+        s.glass.set(&mut self.scene, &self.glass, s.glass_tree, pane);
     }
 
     fn drop_widget(&mut self, mut s: Shown) {
-        s.glass
-            .set(&mut self.scene, &self.glass, s.glass_tree, None);
+        s.glass.set(&mut self.scene, &self.glass, s.glass_tree, None);
         self.destroy_redrawn(s.tree);
         crate::access::touch(self);
     }
@@ -459,9 +446,7 @@ impl State {
         if w.cpu_before.is_some_and(|(at, _)| now - at < SAMPLE) {
             return;
         }
-        let times = std::fs::read_to_string("/proc/stat")
-            .ok()
-            .and_then(|t| CpuTimes::parse(&t));
+        let times = std::fs::read_to_string("/proc/stat").ok().and_then(|t| CpuTimes::parse(&t));
         let memory = std::fs::read_to_string("/proc/meminfo")
             .ok()
             .and_then(|t| deskwidget::memory_share(&t));
@@ -507,15 +492,13 @@ impl State {
             return;
         };
         let wait = deskwidget::next_tick(each_second, since_epoch());
-        let token = self
-            .handle
-            .insert_source(Timer::from_duration(wait), |_, _, state| {
-                state.widgets.timer = None;
-                state.sample_meter();
-                state.refresh_widgets();
-                state.arm_widget_timer();
-                TimeoutAction::Drop
-            });
+        let token = self.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+            state.widgets.timer = None;
+            state.sample_meter();
+            state.refresh_widgets();
+            state.arm_widget_timer();
+            TimeoutAction::Drop
+        });
         match token {
             Ok(t) => self.widgets.timer = Some((t, each_second)),
             Err(e) => log::warn!("desktop widgets: no timer: {}", e.error),
@@ -524,11 +507,7 @@ impl State {
 
     /// The cells the widgets on `output` cover, which its icons flow round.
     pub(crate) fn icon_blocked_on(&self, output: &Output) -> HashSet<(i32, i32)> {
-        covered(
-            (self.widgets.shown.iter())
-                .filter(|s| s.output == *output)
-                .map(|s| s.spot),
-        )
+        covered((self.widgets.shown.iter()).filter(|s| s.output == *output).map(|s| s.spot))
     }
 
     /// The cells of `area`'s grid the icons stand in, from their last layout.
@@ -558,9 +537,8 @@ impl State {
                 self.save_widgets();
             }
         }
-        let names: toml_edit::Array = (self.config.desktop_widgets.iter())
-            .map(|k| k.name())
-            .collect();
+        let names: toml_edit::Array =
+            (self.config.desktop_widgets.iter()).map(|k| k.name()).collect();
         crate::configwrite::save_value(
             &self.config_path,
             repriseconf::key("", "desktop_widgets"),
@@ -585,18 +563,13 @@ impl State {
         self.close_menu();
         let (items, commands) = widget_menu(kind, &self.widgets.store);
         self.desktop_menu_at = None;
-        let kind = crate::menuview::MenuKind::Desktop {
-            commands,
-            target: None,
-        };
+        let kind = crate::menuview::MenuKind::Desktop { commands, target: None };
         self.push_context_menu(at, items, kind, crate::menuview::MenuFrom::Elsewhere);
     }
 
     /// The panel of `kind` in layout coordinates, while it stands.
     pub fn widget_panel(&self, kind: Kind) -> Option<Rect> {
-        (self.widgets.shown.iter())
-            .find(|s| s.kind == kind)
-            .map(|s| s.panel)
+        (self.widgets.shown.iter()).find(|s| s.kind == kind).map(|s| s.panel)
     }
 
     pub fn widget_press(&mut self, kind: Kind, pos: (f64, f64)) {
@@ -627,8 +600,7 @@ impl State {
         let tree = s.tree;
         let was = self.scene.outputs_of(tree);
         let (x, y) = (pos.0 - held.grab.0, pos.1 - held.grab.1);
-        self.scene
-            .set_position(tree, x.round() as i32, y.round() as i32);
+        self.scene.set_position(tree, x.round() as i32, y.round() as i32);
         self.redraw_nodes(was, &[tree.into()]);
     }
 
@@ -639,11 +611,7 @@ impl State {
             return;
         }
         let out = self.output_at(pos.0, pos.1).or_else(|| {
-            self.widgets
-                .shown
-                .iter()
-                .find(|s| s.kind == held.kind)
-                .map(|s| s.output.clone())
+            self.widgets.shown.iter().find(|s| s.kind == held.kind).map(|s| s.output.clone())
         });
         let (Some(out), Some(s)) = (out, self.widgets.shown.iter().find(|s| s.kind == held.kind))
         else {
@@ -658,32 +626,15 @@ impl State {
             .map(|o| o.spot)
             .collect();
         let corner = drop_corner(grid, span, size, (pos.0 - held.grab.0, pos.1 - held.grab.1));
-        let want = (
-            (corner.0 - area.x).div_euclid(grid.w),
-            (corner.1 - area.y).div_euclid(grid.h),
-        );
-        let cell = deskwidget::place(
-            deskwidget::dims(grid, area),
-            span,
-            want,
-            &others,
-            &HashSet::new(),
-        );
-        let Some(id) = self
-            .monitor_ids()
-            .into_iter()
-            .find(|(o, _)| *o == out)
-            .map(|p| p.1)
-        else {
+        let want = ((corner.0 - area.x).div_euclid(grid.w), (corner.1 - area.y).div_euclid(grid.h));
+        let cell =
+            deskwidget::place(deskwidget::dims(grid, area), span, want, &others, &HashSet::new());
+        let Some(id) = self.monitor_ids().into_iter().find(|(o, _)| *o == out).map(|p| p.1) else {
             return;
         };
         let store = &mut self.widgets.store;
         store.homes.insert(held.kind, id.clone());
-        store
-            .cells
-            .entry(held.kind)
-            .or_default()
-            .insert(id, desktop::to_saved(grid, cell));
+        store.cells.entry(held.kind).or_default().insert(id, desktop::to_saved(grid, cell));
         self.save_widgets();
         // Back where it stood, so `stand_widget` sees the move and redraws both places.
         if let Some(s) = self.widgets.shown.iter_mut().find(|s| s.kind == held.kind) {
@@ -739,10 +690,7 @@ pub fn drop_corner(
     size: (i32, i32),
     panel_at: (f64, f64),
 ) -> (i32, i32) {
-    let inset = (
-        (span.0 * grid.w - size.0) / 2,
-        (span.1 * grid.h - size.1) / 2,
-    );
+    let inset = ((span.0 * grid.w - size.0) / 2, (span.1 * grid.h - size.1) / 2);
     (
         panel_at.0.round() as i32 - inset.0 + grid.w / 2,
         panel_at.1.round() as i32 - inset.1 + grid.h / 2,

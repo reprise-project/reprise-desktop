@@ -54,10 +54,7 @@ impl PickerLayout {
     pub fn preview(layouts: &[ZoneLayout]) -> PickerLayout {
         let work = Rect::new(0, 0, PREVIEW_WORK.0, PREVIEW_WORK.1);
         let specs: Vec<CellSpec> = (layouts.iter())
-            .map(|l| CellSpec {
-                zones: l.zones(work),
-                ..CellSpec::default()
-            })
+            .map(|l| CellSpec { zones: l.zones(work), ..CellSpec::default() })
             .collect();
         let sizes = (PREVIEW_CELL, PREVIEW_GAP, PREVIEW_PAD);
         PickerLayout::sized(Shape::Row, PREVIEW_WORK, &specs, sizes)
@@ -79,23 +76,14 @@ impl PickerLayout {
         let cols = cols as i32;
         let cells: Vec<Rect> = (0..specs.len() as i32)
             .map(|i| {
-                Rect::new(
-                    pad + (i % cols) * (cw + gap),
-                    pad + (i / cols) * (ch + gap),
-                    cw,
-                    ch,
-                )
+                Rect::new(pad + (i % cols) * (cw + gap), pad + (i / cols) * (ch + gap), cw, ch)
             })
             .collect();
         let tiles = (specs.iter().zip(&cells))
             .map(|(s, c)| s.zones.iter().map(|z| tile(*c, *z, work)).collect())
             .collect();
         let filled = (specs.iter())
-            .map(|s| {
-                (0..s.zones.len())
-                    .map(|z| s.filled.iter().any(|f| f.0 == z))
-                    .collect()
-            })
+            .map(|s| (0..s.zones.len()).map(|z| s.filled.iter().any(|f| f.0 == z)).collect())
             .collect();
         PickerLayout {
             width: 2 * pad + cols * cw + (cols - 1) * gap,
@@ -114,9 +102,7 @@ impl PickerLayout {
             width: self.width * n,
             height: self.height * n,
             cells: self.cells.iter().map(|r| r.scaled(n)).collect(),
-            tiles: (self.tiles.iter())
-                .map(|ts| ts.iter().map(|r| r.scaled(n)).collect())
-                .collect(),
+            tiles: (self.tiles.iter()).map(|ts| ts.iter().map(|r| r.scaled(n)).collect()).collect(),
             filled: self.filled.clone(),
             suggestion: self.suggestion.clone(),
             scale: self.scale * n,
@@ -124,9 +110,7 @@ impl PickerLayout {
     }
 
     pub fn hit(&self, x: i32, y: i32) -> Option<Zone> {
-        self.order()
-            .into_iter()
-            .find(|&(l, z)| self.tiles[l][z].contains(x, y))
+        self.order().into_iter().find(|&(l, z)| self.tiles[l][z].contains(x, y))
     }
 
     pub fn order(&self) -> Vec<Zone> {
@@ -193,10 +177,9 @@ impl std::fmt::Display for SpecError {
         match &self.fault {
             SpecFault::Mixed => write!(f, "{spec:?} mixes | and -"),
             SpecFault::Weight(w) => write!(f, "{spec:?}: {w:?} is not a weight > 0"),
-            SpecFault::Parts(p) => write!(
-                f,
-                "{spec:?}: {p:?} is not a count of parts from 1 to {ZONE_MAX}"
-            ),
+            SpecFault::Parts(p) => {
+                write!(f, "{spec:?}: {p:?} is not a count of parts from 1 to {ZONE_MAX}")
+            }
             SpecFault::Bands => write!(f, "{spec:?}: at most {ZONE_MAX} bands"),
         }
     }
@@ -205,10 +188,7 @@ impl std::fmt::Display for SpecError {
 impl ZoneLayout {
     pub fn parse(spec: &str) -> Result<ZoneLayout, SpecError> {
         let spec = spec.trim();
-        let err = |fault| SpecError {
-            spec: spec.to_string(),
-            fault,
-        };
+        let err = |fault| SpecError { spec: spec.to_string(), fault };
         let columns = !spec.contains('-');
         if !columns && spec.contains('|') {
             return Err(err(SpecFault::Mixed));
@@ -278,14 +258,9 @@ fn boundaries(start: i32, size: i32, weights: &[f64]) -> Vec<i32> {
 #[cfg(test)]
 pub(crate) fn sample_cells() -> Vec<CellSpec> {
     let cols = |cuts: &[i32]| -> Vec<Rect> {
-        cuts.windows(2)
-            .map(|p| Rect::new(p[0], 0, p[1] - p[0], 1050))
-            .collect()
+        cuts.windows(2).map(|p| Rect::new(p[0], 0, p[1] - p[0], 1050)).collect()
     };
-    let spec = |zones| CellSpec {
-        zones,
-        ..CellSpec::default()
-    };
+    let spec = |zones| CellSpec { zones, ..CellSpec::default() };
     vec![
         CellSpec {
             zones: cols(&[0, 960, 1920]),
@@ -341,16 +316,11 @@ mod tests {
     const WORK: (i32, i32) = (1920, 1050);
 
     fn cols(cuts: &[i32]) -> Vec<Rect> {
-        cuts.windows(2)
-            .map(|p| Rect::new(p[0], 0, p[1] - p[0], 1050))
-            .collect()
+        cuts.windows(2).map(|p| Rect::new(p[0], 0, p[1] - p[0], 1050)).collect()
     }
 
     fn fixed() -> Vec<CellSpec> {
-        let spec = |zones| CellSpec {
-            zones,
-            ..CellSpec::default()
-        };
+        let spec = |zones| CellSpec { zones, ..CellSpec::default() };
         vec![
             spec(cols(&[0, 960, 1920])),
             spec(cols(&[0, 1280, 1920])),
@@ -368,10 +338,7 @@ mod tests {
     fn tiles_of_an_even_split_are_equal_and_four_apart() {
         let l = PickerLayout::compute(Shape::Grid, WORK, &fixed());
         assert_eq!(l.cells[0], Rect::new(13, 13, 98, 64));
-        assert_eq!(
-            l.tiles[0],
-            vec![Rect::new(13, 13, 47, 64), Rect::new(64, 13, 47, 64)]
-        );
+        assert_eq!(l.tiles[0], vec![Rect::new(13, 13, 47, 64), Rect::new(64, 13, 47, 64)]);
         let w = |l: &PickerLayout, c: usize| l.tiles[c].iter().map(|t| t.width).collect::<Vec<_>>();
         assert_eq!(w(&l, 1), vec![64, 30], "two thirds and a third");
         assert_eq!(w(&l, 2), vec![30, 30, 30], "thirds");
@@ -383,26 +350,19 @@ mod tests {
 
     #[test]
     fn the_preview_sets_the_picker_layouts_in_one_row_of_small_cells() {
-        let six: Vec<ZoneLayout> = (PICKER_SPECS.iter())
-            .map(|s| ZoneLayout::parse(s).unwrap())
-            .collect();
+        let six: Vec<ZoneLayout> =
+            (PICKER_SPECS.iter()).map(|s| ZoneLayout::parse(s).unwrap()).collect();
         let l = PickerLayout::preview(&six);
         assert_eq!((l.width, l.height), (204, 25));
         assert_eq!(l.cells[1], Rect::new(38, 4, 26, 17));
-        assert_eq!(
-            l.tiles[0],
-            vec![Rect::new(4, 4, 11, 17), Rect::new(19, 4, 11, 17)]
-        );
+        assert_eq!(l.tiles[0], vec![Rect::new(4, 4, 11, 17), Rect::new(19, 4, 11, 17)]);
         assert_eq!(l.tiles[3].len(), 3, "a half and two quarters");
         assert_eq!(l.scaled(2).cells[1], Rect::new(76, 8, 52, 34));
     }
 
     #[test]
     fn a_zone_thinner_than_the_gap_keeps_a_tile_in_its_cell() {
-        let spec = CellSpec {
-            zones: cols(&[0, 1900, 1920]),
-            ..CellSpec::default()
-        };
+        let spec = CellSpec { zones: cols(&[0, 1900, 1920]), ..CellSpec::default() };
         let l = PickerLayout::compute(Shape::Grid, WORK, &[spec]);
         let (cell, thin) = (l.cells[0], l.tiles[0][1]);
         assert_eq!(thin, Rect::new(cell.right() - 1, cell.y, 1, 64));
@@ -426,11 +386,7 @@ mod tests {
         let eight: Vec<CellSpec> = fixed().into_iter().cycle().take(8).collect();
         let r = PickerLayout::compute(Shape::Row, (720, 410), &eight);
         assert_eq!((r.width, r.height), (674, 166), "six across, two rows");
-        assert_eq!(
-            r.cells[6],
-            Rect::new(13, 89, 98, 64),
-            "the seventh starts the second row"
-        );
+        assert_eq!(r.cells[6], Rect::new(13, 89, 98, 64), "the seventh starts the second row");
     }
 
     #[test]
@@ -455,11 +411,7 @@ mod tests {
         assert_eq!(r, f64::from(PANEL_RADIUS));
         for (row, &want) in PANEL_CORNER.iter().enumerate() {
             let dy = r - (row as f64 + 0.5);
-            assert_eq!(
-                (r - (r * r - dy * dy).sqrt()).ceil() as i32,
-                want,
-                "row {row}"
-            );
+            assert_eq!((r - (r * r - dy * dy).sqrt()).ceil() as i32, want, "row {row}");
         }
     }
 }

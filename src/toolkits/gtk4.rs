@@ -20,19 +20,11 @@ pub fn update(state: &mut Gtk4, cfg: &Config, config_home: &Path, classic_theme:
     if !cfg.toolkits.gtk4_colors {
         state.refused = false;
         if ours && let Err(e) = std::fs::remove_file(&path) {
-            log::warn!(
-                "{}: {e}; GTK4 programs keep the look's colours",
-                path.display()
-            );
+            log::warn!("{}: {e}; GTK4 programs keep the look's colours", path.display());
         }
         return;
     }
-    let text = css(
-        &cfg.theme.colors,
-        cfg.interface,
-        cfg.accessibility.text_size,
-        classic_theme,
-    );
+    let text = css(&cfg.theme.colors, cfg.interface, cfg.accessibility.text_size, classic_theme);
     match current {
         Ok(t) if t == text => {}
         Err(e) if e.kind() == ErrorKind::NotFound => write(state, &path, &text),
@@ -110,12 +102,7 @@ mod tests {
         let mut s = Gtk4::default();
         update(&mut s, &on(), &tmp.0, false);
         let old = std::time::SystemTime::UNIX_EPOCH;
-        std::fs::File::options()
-            .write(true)
-            .open(&file)
-            .unwrap()
-            .set_modified(old)
-            .unwrap();
+        std::fs::File::options().write(true).open(&file).unwrap().set_modified(old).unwrap();
         update(&mut s, &on(), &tmp.0, false);
         assert_eq!(std::fs::metadata(&file).unwrap().modified().unwrap(), old);
     }

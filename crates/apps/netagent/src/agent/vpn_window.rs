@@ -55,19 +55,14 @@ impl Agent {
             async_io::Timer::at(w.end).await;
             Ended::Late
         };
-        log::info!(
-            "{uuid} {SETTING}: {} asks in its own window",
-            w.program.path.display()
-        );
+        log::info!("{uuid} {SETTING}: {} asks in its own window", w.program.path.display());
         use futures_lite::future::or;
         let out = match or(ran, or(cancel, or(gone, due))).await {
             Ended::Ran(Ok(out)) => out,
             // 126 and 127: the shell's or the loader's "cannot run it".
             Ended::Ran(Err(Failed::Exited(code))) if code != 126 && code != 127 => {
                 log::info!("{uuid} {SETTING}: the plugin's window closed with {code}");
-                return Err(Error::UserCanceled(
-                    "cancelled in the plugin's window".into(),
-                ));
+                return Err(Error::UserCanceled("cancelled in the plugin's window".into()));
             }
             Ended::Ran(Err(e)) => {
                 log::warn!("{uuid} {SETTING}: {}: {e}", w.program.path.display());

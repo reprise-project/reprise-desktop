@@ -7,11 +7,7 @@ fn an_extra_combos_list_shows_every_row_past_the_client() {
     let mut d = multi(DlgMode::Open, false);
     let combo = form::Item::combo("c", FIELD_X, EXTRA_Y, w, &names, names.len());
     d.set_extra(form::Form::new(vec![combo]), 29);
-    assert_eq!(
-        d.client(),
-        (CLIENT.0, CLIENT.1 + 29),
-        "grown by the row alone"
-    );
+    assert_eq!(d.client(), (CLIENT.0, CLIENT.1 + 29), "grown by the row alone");
     let big = Rect::new(0, 0, d.client().0, d.client().1);
     let t = Rc::new(text());
     let hit = d.hit(&t, 11, big, FIELD_X + w - 5, EXTRA_Y + 5);
@@ -20,11 +16,7 @@ fn an_extra_combos_list_shows_every_row_past_the_client() {
         form::Control::Combo(c) => c.row_h(&ControlMetrics::CLASSIC),
         _ => panic!("combo"),
     };
-    let p = Popped {
-        dlg: &mut d,
-        text: t.clone(),
-        px: 11,
-    };
+    let p = Popped { dlg: &mut d, text: t.clone(), px: 11 };
     let list = p.spots()[0].rect;
     assert_eq!(list.height, 5 * row_h + 2, "all five rows");
     assert!(list.bottom() > big.bottom(), "{list:?} drops past {big:?}");
@@ -100,9 +92,7 @@ fn a_blue_extra_check_box_is_hit_on_its_label_16_px_in() {
 fn a_cut_extra_label_tips_its_whole_text_after_a_blink() {
     const LONG: &str = "Character encoding used when the document is written back to disk";
     let mut d = multi(DlgMode::Open, false);
-    let form = form::Form::new(vec![form::Item::label_at(
-        "long", FIELD_X, EXTRA_Y, 60, LONG,
-    )]);
+    let form = form::Form::new(vec![form::Item::label_at("long", FIELD_X, EXTRA_Y, 60, LONG)]);
     d.set_extra(form, EXTRA_H);
     let big = Rect::new(0, 0, CLIENT.0, CLIENT.1 + EXTRA_H);
     let theme = Theme::default();
@@ -115,10 +105,7 @@ fn a_cut_extra_label_tips_its_whole_text_after_a_blink() {
     assert_eq!(draw(&d), None);
     let (x, y) = (FIELD_X + 20, EXTRA_Y + 5);
     assert!(matches!(d.motion(&t, 11, big, x, y), Event::None));
-    assert!(
-        matches!(d.blink(), Event::Redraw),
-        "the blink brings the tip up"
-    );
+    assert!(matches!(d.blink(), Event::Redraw), "the blink brings the tip up");
     assert_eq!(d.extra().unwrap().label_tip().as_deref(), Some(LONG));
     assert_eq!(
         draw(&d),
@@ -170,16 +157,8 @@ fn extra_rows_pixels() {
         cs.button_shadow.argb(),
         "check box edge at (FIELD_X, EXTRA_Y)"
     );
-    assert_eq!(
-        c.get(FIELD_X + 6, EXTRA_Y + 6),
-        cs.window.argb(),
-        "check box well"
-    );
-    assert_eq!(
-        c.get(FIELD_X, EXTRA_Y + 20),
-        cs.button_shadow.argb(),
-        "combo edge 20 px lower"
-    );
+    assert_eq!(c.get(FIELD_X + 6, EXTRA_Y + 6), cs.window.argb(), "check box well");
+    assert_eq!(c.get(FIELD_X, EXTRA_Y + 20), cs.button_shadow.argb(), "combo edge 20 px lower");
 }
 
 #[test]
@@ -202,8 +181,5 @@ fn a_blue_extra_check_box_lights_under_the_pointer_and_cools_when_it_leaves() {
     assert!(matches!(d.motion(&t, 11, big, x, y), Event::Redraw));
     assert!(shot(&d).pixels != cold.pixels, "the check box draws lit");
     assert!(matches!(d.leave(), Event::Redraw));
-    assert!(
-        shot(&d).pixels == cold.pixels,
-        "cold again once the pointer left"
-    );
+    assert!(shot(&d).pixels == cold.pixels, "cold again once the pointer left");
 }

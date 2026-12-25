@@ -27,10 +27,7 @@ impl Picture {
     fn under(data: PathBuf, png: Vec<u8>) -> Option<Picture> {
         let name = format!("{:x}.png", md5::compute(&png));
         let icon = data.join(FOLDER).join(name).into_os_string();
-        Some(Picture {
-            icon: icon.into_string().ok()?,
-            png,
-        })
+        Some(Picture { icon: icon.into_string().ok()?, png })
     }
 
     /// The path `Icon=` names it by.

@@ -71,15 +71,7 @@ pub fn menu_items(nodes: &[MenuNode]) -> (Vec<MenuItem>, Vec<Option<i32>>) {
         ids.pop();
     }
     let marked: Vec<char> = (items.iter())
-        .filter(|it| {
-            matches!(
-                it,
-                MenuItem::Entry {
-                    mnemonic: Some(_),
-                    ..
-                }
-            )
-        })
+        .filter(|it| matches!(it, MenuItem::Entry { mnemonic: Some(_), .. }))
         .filter_map(MenuItem::access_key)
         .collect();
     for it in &mut items {
@@ -161,22 +153,15 @@ impl Submenus {
 
 pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec<MenuNode>) {
     let (items, node_ids) = menu_items(&nodes);
-    let pending_root = state
-        .tray
-        .as_mut()
-        .and_then(|t| t.pending_menu.take_if(|c| c.id == id && parent == 0));
+    let pending_root =
+        state.tray.as_mut().and_then(|t| t.pending_menu.take_if(|c| c.id == id && parent == 0));
     if let Some(clicked) = pending_root {
         // Too late to open under what the user does now; the bar the request held may hide again.
         if !clicked.still_waits(state) {
             crate::autohideview::poke(state);
             return;
         }
-        let Clicked {
-            output,
-            icon,
-            at: (x, y),
-            ..
-        } = clicked;
+        let Clicked { output, icon, at: (x, y), .. } = clicked;
         if !state.scene.outputs().contains(&output) || state.layout_box(Some(&output)).width <= 0 {
             return;
         }
@@ -185,17 +170,7 @@ pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec
         if items.is_empty() {
             let kind = ClickKind::ContextMenu;
             let token = None;
-            send(
-                state,
-                TrayCommand::Click {
-                    id,
-                    x,
-                    y,
-                    kind,
-                    token,
-                    by_key: false,
-                },
-            );
+            send(state, TrayCommand::Click { id, x, y, kind, token, by_key: false });
             crate::autohideview::poke(state);
             return;
         }
@@ -227,10 +202,7 @@ pub(super) fn open_layout(state: &mut State, id: String, parent: i32, nodes: Vec
         state.redraw_menu(0);
         return;
     }
-    let Some((depth, row)) = state
-        .tray
-        .as_mut()
-        .and_then(|t| t.submenus.accept(&id, parent))
+    let Some((depth, row)) = state.tray.as_mut().and_then(|t| t.submenus.accept(&id, parent))
     else {
         return;
     };
@@ -295,14 +267,8 @@ pub fn menu_hover(state: &mut State, depth: usize, idx: Option<usize>) {
         return;
     };
     let Some(i) = idx else { return };
-    let is_submenu = matches!(
-        menu.items.get(i),
-        Some(MenuItem::Entry {
-            submenu: true,
-            enabled: true,
-            ..
-        })
-    );
+    let is_submenu =
+        matches!(menu.items.get(i), Some(MenuItem::Entry { submenu: true, enabled: true, .. }));
     if !is_submenu {
         state.close_menus_above(depth);
         return;
@@ -315,22 +281,14 @@ pub fn menu_hover(state: &mut State, depth: usize, idx: Option<usize>) {
     if !tray.submenus.needs_request(&id, depth, i) {
         return;
     }
-    tray.submenus.request(SubmenuRequest {
-        id: id.clone(),
-        node,
-        depth,
-        row: i,
-    });
+    tray.submenus.request(SubmenuRequest { id: id.clone(), node, depth, row: i });
     tray.send(TrayCommand::GetLayout { id, parent: node });
 }
 
 pub fn forget_output(state: &mut State) {
     let outputs = state.scene.outputs().to_vec();
     if let Some(tray) = state.tray.as_mut()
-        && tray
-            .pending_menu
-            .as_ref()
-            .is_some_and(|c| !outputs.contains(&c.output))
+        && tray.pending_menu.as_ref().is_some_and(|c| !outputs.contains(&c.output))
     {
         tray.pending_menu = None;
     }
@@ -362,14 +320,8 @@ pub fn menu_activate(state: &mut State, depth: usize, idx: usize) {
     let MenuKind::Tray { id, node_ids } = &menu.kind else {
         return;
     };
-    let enabled = matches!(
-        menu.items.get(idx),
-        Some(MenuItem::Entry {
-            enabled: true,
-            submenu: false,
-            ..
-        })
-    );
+    let enabled =
+        matches!(menu.items.get(idx), Some(MenuItem::Entry { enabled: true, submenu: false, .. }));
     let node = node_ids.get(idx).copied().flatten();
     let id = id.clone();
     if let (true, Some(item)) = (enabled, node) {

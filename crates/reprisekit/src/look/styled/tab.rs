@@ -29,25 +29,15 @@ pub fn draw_tab(
     }
     let s = p.s;
     let (state, frame) = if open {
-        let h = if page.y == r.bottom() {
-            r.height + s
-        } else {
-            r.height
-        };
+        let h = if page.y == r.bottom() { r.height + s } else { r.height };
         (State::Checked, Rect::new(r.x, r.y, r.width, h))
     } else if hot && enabled {
         (State::Hot, r)
     } else {
         (State::Normal, r)
     };
-    let greyed = st
-        .part(Part::TabItem)
-        .is_some_and(|t| t.states.contains(&State::Disabled));
-    let state = if !enabled && greyed {
-        State::Disabled
-    } else {
-        state
-    };
+    let greyed = st.part(Part::TabItem).is_some_and(|t| t.states.contains(&State::Disabled));
+    let state = if !enabled && greyed { State::Disabled } else { state };
     st.draw(c, frame, Part::TabItem, state, p.s);
     let content = label_rect(st, Part::TabItem, r, open, s);
     let (text, ink) = match enabled {
@@ -61,11 +51,7 @@ pub fn draw_tab(
 /// An open tab's label sits where the closed one's does, 2 px higher.
 pub fn label_rect(st: &Style, part: Part, r: Rect, open: bool, s: i32) -> Rect {
     let g = GROWN * s;
-    let closed = if open {
-        Rect::new(r.x + g, r.y, r.width - 2 * g, r.height - g)
-    } else {
-        r
-    };
+    let closed = if open { Rect::new(r.x + g, r.y, r.width - 2 * g, r.height - g) } else { r };
     st.content_rect(part, closed, s)
 }
 
@@ -138,29 +124,8 @@ mod tests {
         let r = Rect::new(2, 2, 60, 20);
         let page = Rect::new(2, 22, 200, 100);
         let (mut a, mut b) = (Canvas::new(210, 130), Canvas::new(210, 130));
-        draw_tab(
-            &mut a,
-            &text,
-            &theme.paint(),
-            r,
-            "Tab",
-            true,
-            false,
-            true,
-            page,
-            px,
-        );
-        classic::widgets::draw_tab(
-            &mut b,
-            &text,
-            &theme.paint(),
-            r,
-            "Tab",
-            true,
-            true,
-            page,
-            px,
-        );
+        draw_tab(&mut a, &text, &theme.paint(), r, "Tab", true, false, true, page, px);
+        classic::widgets::draw_tab(&mut b, &text, &theme.paint(), r, "Tab", true, true, page, px);
         draw_page(&mut a, &theme.paint(), page);
         classic::widgets::draw_page(&mut b, &theme.paint(), page);
         assert!(a == b, "a Classic look paints the Classic painter");
@@ -177,10 +142,7 @@ mod tests {
                 draw_tab(c, &text, &theme.paint(), r, "", false, hot, true, page, px);
             })
         };
-        assert!(
-            strip(true) == tab_frame(r, State::Hot),
-            "a hot closed tab is its Hot frame"
-        );
+        assert!(strip(true) == tab_frame(r, State::Hot), "a hot closed tab is its Hot frame");
         assert!(
             strip(false) == tab_frame(r, State::Normal),
             "a closed tab at rest is its Normal frame"
@@ -209,18 +171,7 @@ mod tests {
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
             draw_page(c, &p, page);
-            draw_tab(
-                c,
-                &text,
-                &p,
-                r,
-                "",
-                true,
-                false,
-                true,
-                page,
-                theme.fonts.size_px,
-            );
+            draw_tab(c, &text, &p, r, "", true, false, true, page, theme.fonts.size_px);
         });
         let at = |dx: i32, dy: i32| c.get(r.x + dx, r.y + dy);
         let right = r.width - 1;
@@ -228,33 +179,13 @@ mod tests {
         for (dx, dy, want, what) in [
             (20, 0, lit, "the top row is the lit outline"),
             (0, 3, border(), "the left side runs down from the third row"),
-            (
-                right,
-                3,
-                border(),
-                "the right side is the last column: no gap",
-            ),
+            (right, 3, border(), "the right side is the last column: no gap"),
             (20, 3, pane(), "the body is the page's colour"),
             (20, 19, pane(), "the body stays flat to the tab's bottom"),
-            (
-                0,
-                20,
-                border(),
-                "the left side carries on over the page's top",
-            ),
-            (
-                right,
-                20,
-                border(),
-                "the right side carries on over the page's top",
-            ),
+            (0, 20, border(), "the left side carries on over the page's top"),
+            (right, 20, border(), "the right side carries on over the page's top"),
             (1, 20, pane(), "the body covers the page's top border"),
-            (
-                right - 1,
-                20,
-                pane(),
-                "the body covers the page's top border",
-            ),
+            (right - 1, 20, pane(), "the body covers the page's top border"),
         ] {
             assert_eq!(at(dx, dy), want, "({dx}, {dy}): {what}");
         }
@@ -267,18 +198,7 @@ mod tests {
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
             draw_page(c, &p, page);
-            draw_tab(
-                c,
-                &text,
-                &p,
-                r,
-                "",
-                true,
-                true,
-                true,
-                page,
-                theme.fonts.size_px,
-            );
+            draw_tab(c, &text, &p, r, "", true, true, true, page, theme.fonts.size_px);
         });
         assert!(hot == c, "the open tab under the pointer draws as at rest");
     }
@@ -341,18 +261,7 @@ mod tests {
             let page = Rect::new(1, 22, 60, 40).scaled(s);
             draw_page(&mut c, &p, page);
             let tab = Rect::new(3, 2, 40, 21).scaled(s);
-            draw_tab(
-                &mut c,
-                &text,
-                &p,
-                tab,
-                "",
-                true,
-                false,
-                true,
-                page,
-                11 * s as u32,
-            );
+            draw_tab(&mut c, &text, &p, tab, "", true, false, true, page, 11 * s as u32);
             c
         };
         let (one, two) = (draw(1), draw(2));

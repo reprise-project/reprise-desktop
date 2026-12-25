@@ -91,12 +91,7 @@ impl TaskPreviewLayout {
         let cells = (0..n)
             .map(|i| {
                 let (c, r) = ((i % cols) as i32, (i / cols) as i32);
-                Rect::new(
-                    grid.pad + c * (cw + grid.gap),
-                    grid.pad + r * (ch + grid.gap),
-                    cw,
-                    ch,
-                )
+                Rect::new(grid.pad + c * (cw + grid.gap), grid.pad + r * (ch + grid.gap), cw, ch)
             })
             .collect();
         let centred_x = (button.x + (button.width - w) / 2)
@@ -106,25 +101,12 @@ impl TaskPreviewLayout {
             .min(bounds.bottom() - sh.bottom - h)
             .max(bounds.y + sh.top);
         let (x, y) = match edge {
-            Edge::Bottom => (
-                centred_x,
-                (bounds.bottom() - sh.bottom - h).max(bounds.y + sh.top),
-            ),
+            Edge::Bottom => (centred_x, (bounds.bottom() - sh.bottom - h).max(bounds.y + sh.top)),
             Edge::Top => (centred_x, bounds.y + sh.bottom),
             Edge::Left => (bounds.x + sh.bottom, centred_y),
-            Edge::Right => (
-                (bounds.right() - sh.bottom - w).max(bounds.x + sh.left),
-                centred_y,
-            ),
+            Edge::Right => ((bounds.right() - sh.bottom - w).max(bounds.x + sh.left), centred_y),
         };
-        TaskPreviewLayout {
-            rect: Rect::new(x, y, w, h),
-            button,
-            cells,
-            scale: 1,
-            grid,
-            edge,
-        }
+        TaskPreviewLayout { rect: Rect::new(x, y, w, h), button, cells, scale: 1, grid, edge }
     }
 
     fn in_cell(&self, i: usize, r: Rect) -> Option<Rect> {
@@ -169,12 +151,9 @@ impl TaskPreviewLayout {
     pub fn input_area(&self) -> Rect {
         let (s, m) = (self.scale, self.grid.shadow);
         match self.edge {
-            Edge::Bottom => Rect::new(
-                m.left * s,
-                m.top * s,
-                self.rect.width,
-                self.rect.height + m.bottom * s,
-            ),
+            Edge::Bottom => {
+                Rect::new(m.left * s, m.top * s, self.rect.width, self.rect.height + m.bottom * s)
+            }
             Edge::Top => Rect::new(
                 m.left * s,
                 (m.top - m.bottom) * s,
@@ -187,12 +166,9 @@ impl TaskPreviewLayout {
                 self.rect.width + m.bottom * s,
                 self.rect.height,
             ),
-            Edge::Right => Rect::new(
-                m.left * s,
-                m.top * s,
-                self.rect.width + m.bottom * s,
-                self.rect.height,
-            ),
+            Edge::Right => {
+                Rect::new(m.left * s, m.top * s, self.rect.width + m.bottom * s, self.rect.height)
+            }
         }
     }
 
@@ -246,10 +222,7 @@ pub fn key(layout: &TaskPreviewLayout, at: usize, sym: u32) -> Option<PanelKey> 
         return (sym == ESCAPE).then_some(PanelKey::Back);
     }
     let at = at.min(n - 1);
-    let cols = (layout.cells.iter())
-        .take_while(|c| c.y == layout.cells[0].y)
-        .count()
-        .max(1);
+    let cols = (layout.cells.iter()).take_while(|c| c.y == layout.cells[0].y).count().max(1);
     Some(match sym {
         LEFT | KP_LEFT => PanelKey::To((at + n - 1) % n),
         RIGHT | KP_RIGHT => PanelKey::To((at + 1) % n),
@@ -289,12 +262,7 @@ pub fn fit(src_w: i32, src_h: i32, well: Rect, scale: i32) -> Rect {
         let w = src_w.min(inner.width);
         (w, ((src_h as i64 * w as i64) / src_w as i64).max(1) as i32)
     };
-    Rect::new(
-        inner.x + (inner.width - w) / 2,
-        inner.y + (inner.height - h) / 2,
-        w,
-        h,
-    )
+    Rect::new(inner.x + (inner.width - w) / 2, inner.y + (inner.height - h) / 2, w, h)
 }
 
 /// `active` draws the title bold; the icon stands in the well when there is no `picture`.
@@ -322,18 +290,10 @@ mod tests {
         use keysym::*;
         let l = grid_of(3, SCREEN.width);
         assert_eq!(key(&l, 0, RIGHT), Some(PanelKey::To(1)));
-        assert_eq!(
-            key(&l, 2, RIGHT),
-            Some(PanelKey::To(0)),
-            "wraps to the first"
-        );
+        assert_eq!(key(&l, 2, RIGHT), Some(PanelKey::To(0)), "wraps to the first");
         assert_eq!(key(&l, 0, LEFT), Some(PanelKey::To(2)), "wraps to the last");
         assert_eq!(key(&l, 1, UP), Some(PanelKey::To(1)), "one row: Up stays");
-        assert_eq!(
-            key(&l, 1, DOWN),
-            Some(PanelKey::To(1)),
-            "one row: Down stays"
-        );
+        assert_eq!(key(&l, 1, DOWN), Some(PanelKey::To(1)), "one row: Down stays");
         assert_eq!(key(&l, 1, HOME), Some(PanelKey::To(0)));
         assert_eq!(key(&l, 0, END), Some(PanelKey::To(2)));
     }
@@ -344,11 +304,7 @@ mod tests {
         let l = grid_of(5, 12 + 2 * 176 + 6);
         assert_eq!(l.cells[2].y, l.cells[3].y, "two to a row");
         assert_eq!(key(&l, 1, DOWN), Some(PanelKey::To(3)));
-        assert_eq!(
-            key(&l, 3, DOWN),
-            Some(PanelKey::To(4)),
-            "the short row's only cell"
-        );
+        assert_eq!(key(&l, 3, DOWN), Some(PanelKey::To(4)), "the short row's only cell");
         assert_eq!(key(&l, 4, DOWN), Some(PanelKey::To(4)), "no row below");
         assert_eq!(key(&l, 3, UP), Some(PanelKey::To(1)));
         assert_eq!(key(&l, 1, UP), Some(PanelKey::To(1)), "no row above");
@@ -383,11 +339,7 @@ mod tests {
         use crate::interface::Interface;
         let bottom_bounds = Rect::new(0, 0, 1920, 1040);
         let top_bounds = Rect::new(0, 40, 1920, 1040);
-        for (i, want) in [
-            (Interface::Classic, 0),
-            (Interface::Blue, 0),
-            (Interface::Glass, 8),
-        ] {
+        for (i, want) in [(Interface::Classic, 0), (Interface::Blue, 0), (Interface::Glass, 8)] {
             let grid = crate::interfaces::task_preview_grid(
                 &crate::interfaces::theme_for(i),
                 &Default::default(),
@@ -415,11 +367,7 @@ mod tests {
         use crate::interface::Interface;
         let left_bounds = Rect::new(60, 0, 1860, 1080);
         let right_bounds = Rect::new(0, 0, 1860, 1080);
-        for (i, want) in [
-            (Interface::Classic, 0),
-            (Interface::Blue, 0),
-            (Interface::Glass, 8),
-        ] {
+        for (i, want) in [(Interface::Classic, 0), (Interface::Blue, 0), (Interface::Glass, 8)] {
             let grid = crate::interfaces::task_preview_grid(
                 &crate::interfaces::theme_for(i),
                 &Default::default(),
@@ -427,11 +375,7 @@ mod tests {
             );
             let b = Rect::new(0, 500, 60, 40);
             let left = TaskPreviewLayout::compute(grid, 2, b, left_bounds, Edge::Left);
-            assert_eq!(
-                left.rect.x - 60,
-                want,
-                "{i:?}: {want} px right of a left bar"
-            );
+            assert_eq!(left.rect.x - 60, want, "{i:?}: {want} px right of a left bar");
             assert_eq!(
                 left.rect.y,
                 500 + (40 - left.rect.height) / 2,
@@ -439,11 +383,7 @@ mod tests {
             );
             let b = Rect::new(1860, 500, 60, 40);
             let right = TaskPreviewLayout::compute(grid, 2, b, right_bounds, Edge::Right);
-            assert_eq!(
-                1860 - right.rect.right(),
-                want,
-                "{i:?}: {want} px left of a right bar"
-            );
+            assert_eq!(1860 - right.rect.right(), want, "{i:?}: {want} px left of a right bar");
             let m = grid.shadow;
             assert_eq!(
                 left.input_area().x,
@@ -465,28 +405,14 @@ mod tests {
         let bar_x = Rect::new(300, 1044, 160, 32);
         let bar_y = Rect::new(4, 500, 52, 32);
         for (l, gap) in [
+            (lay(bar_x, Rect::new(0, 0, 1920, 1040), Edge::Bottom), Rect::new(286, 1040, 188, 4)),
             (
-                lay(bar_x, Rect::new(0, 0, 1920, 1040), Edge::Bottom),
-                Rect::new(286, 1040, 188, 4),
-            ),
-            (
-                lay(
-                    Rect { y: 4, ..bar_x },
-                    Rect::new(0, 40, 1920, 1040),
-                    Edge::Top,
-                ),
+                lay(Rect { y: 4, ..bar_x }, Rect::new(0, 40, 1920, 1040), Edge::Top),
                 Rect::new(286, 36, 188, 4),
             ),
+            (lay(bar_y, Rect::new(60, 0, 1860, 1080), Edge::Left), Rect::new(56, 444, 4, 144)),
             (
-                lay(bar_y, Rect::new(60, 0, 1860, 1080), Edge::Left),
-                Rect::new(56, 444, 4, 144),
-            ),
-            (
-                lay(
-                    Rect { x: 1864, ..bar_y },
-                    Rect::new(0, 0, 1860, 1080),
-                    Edge::Right,
-                ),
+                lay(Rect { x: 1864, ..bar_y }, Rect::new(0, 0, 1860, 1080), Edge::Right),
                 Rect::new(1860, 444, 4, 144),
             ),
         ] {

@@ -41,11 +41,7 @@ fn info(is_dir: bool) -> FileInfo {
         path: PathBuf::from("/home/user/Desktop/New Text Document.zip"),
         is_dir,
         links_folder: false,
-        type_name: if is_dir {
-            "File Folder".into()
-        } else {
-            "Compressed (zipped) Folder".into()
-        },
+        type_name: if is_dir { "File Folder".into() } else { "Compressed (zipped) Folder".into() },
         opens_with: (!is_dir).then(|| "Compressed (zipped) Folders".to_string()),
         opens_with_icon: None,
         location: "/home/user/Desktop".into(),
@@ -115,13 +111,7 @@ fn a_files_rows_run_from_header_to_attributes() {
             "Attributes:",
         ]
     );
-    assert!(matches!(
-        rows.last(),
-        Some(Row::Attributes {
-            subject: filesheet::Subject::File,
-            ..
-        })
-    ));
+    assert!(matches!(rows.last(), Some(Row::Attributes { subject: filesheet::Subject::File, .. })));
 }
 
 #[test]
@@ -130,11 +120,7 @@ fn a_file_without_times_leaves_modified_and_accessed_blank() {
     (i.modified, i.accessed) = (None, None);
     let f = crate::props_dialog::facts(&i, true);
     assert_eq!((f.modified.as_str(), f.accessed.as_str()), ("", ""));
-    assert!(
-        !crate::props_dialog::facts(&info(false), true)
-            .modified
-            .is_empty()
-    );
+    assert!(!crate::props_dialog::facts(&info(false), true).modified.is_empty());
 }
 
 /// A folder: no Opens with, no separator between Type and Location, Contains
@@ -160,10 +146,7 @@ fn a_folders_rows_drop_the_program_and_the_two_other_times() {
     );
     assert!(matches!(
         rows.last(),
-        Some(Row::Attributes {
-            subject: filesheet::Subject::Folder,
-            ..
-        })
+        Some(Row::Attributes { subject: filesheet::Subject::Folder, .. })
     ));
     let contains = rows.iter().find_map(|r| match r {
         Row::Pair { label, value, .. } if *label == "Contains:" => Some(value.clone()),
@@ -175,15 +158,9 @@ fn a_folders_rows_drop_the_program_and_the_two_other_times() {
 #[test]
 fn a_folder_that_may_not_be_opened_has_no_size_and_says_access_is_denied() {
     let mut i = info(true);
-    i.add_totals(reprisefs::props::FolderTotals {
-        denied: true,
-        ..Default::default()
-    });
+    i.add_totals(reprisefs::props::FolderTotals { denied: true, ..Default::default() });
     let f = crate::props_dialog::facts(&i, true);
-    assert_eq!(
-        (f.size.as_str(), f.on_disk.as_str()),
-        ("Not known", "Not known")
-    );
+    assert_eq!((f.size.as_str(), f.on_disk.as_str()), ("Not known", "Not known"));
     assert_eq!(f.contains.as_deref(), Some("Access is denied"));
 }
 
@@ -215,10 +192,7 @@ fn a_folder_counted_part_way_reads_at_least() {
             _ => None,
         })
     };
-    assert_eq!(
-        value("Contains:").as_deref(),
-        Some("At least 49999 Files, 1 Folder")
-    );
+    assert_eq!(value("Contains:").as_deref(), Some("At least 49999 Files, 1 Folder"));
     assert_eq!(value("Size:").as_deref(), Some("At least 140 bytes"));
 }
 
@@ -289,10 +263,7 @@ fn a_places_own_sheet_is_titled_by_its_shell_name_or_refused() {
         let (path, name, title) = ex.place_sheet().expect("a shell folder has a sheet");
         assert_eq!(path, place.path().expect("its directory"));
         assert_eq!(title, caption, "the caption is its shell name");
-        let real = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let real = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         assert_eq!(name, real, "the field keeps the real directory name");
         assert!(path.starts_with(&home));
     }
@@ -311,12 +282,7 @@ fn a_places_own_sheet_is_titled_by_its_shell_name_or_refused() {
 }
 
 fn row_value(ex: &crate::Explorer, id: &str) -> String {
-    match ex
-        .props
-        .as_ref()
-        .and_then(|p| p.sheet.open().item(id))
-        .map(|i| &i.control)
-    {
+    match ex.props.as_ref().and_then(|p| p.sheet.open().item(id)).map(|i| &i.control) {
         Some(Control::Label { text, .. }) => text.clone(),
         _ => String::new(),
     }
@@ -385,21 +351,14 @@ fn a_folders_totals_arrive_after_the_sheet_opens() {
     ex.open_properties(&sub, "sub", "sub", &mut ctx);
     let size = ex.props.as_ref().expect("the sheet").size();
     for id in ["v_size", "v_disk", "v_has"] {
-        assert_eq!(
-            row_value(&ex, id),
-            filesheet::calculating(),
-            "{id} before the walk"
-        );
+        assert_eq!(row_value(&ex, id), filesheet::calculating(), "{id} before the walk");
     }
 
     ex.finish_puts(&mut ctx);
     assert_eq!(row_value(&ex, "v_has"), format_contains(1, 1, false));
     assert_eq!(row_value(&ex, "v_size"), format_size(5));
     assert_eq!(ex.props.as_ref().map(|p| p.size()), Some(size));
-    assert_eq!(
-        ex.props.as_ref().and_then(|p| p.info.contains),
-        Some((1, 1))
-    );
+    assert_eq!(ex.props.as_ref().and_then(|p| p.info.contains), Some((1, 1)));
 }
 
 /// OK on Confirm Attribute Changes with the tree radio picked writes the tree; the sheet closes when it is done.
@@ -415,35 +374,15 @@ fn the_tree_attribute_write_reaches_the_subfolders_and_closes_the_sheet() {
     ex.open_properties(&full, "Reports", "Reports", &mut ctx);
     ex.finish_puts(&mut ctx);
 
-    let form = attr_form(
-        &RO_TRUE,
-        None,
-        FOLDER,
-        &ex.dialog_text,
-        ex.dialog_px,
-        TextUnits::ONE,
-    );
+    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ex.dialog_px, TextUnits::ONE);
     assert!(attr_tree_picked(&form));
-    let a = AttrConfirm {
-        set: None,
-        new_name: None,
-        attrs: RO_TRUE,
-        hidden: None,
-        close: true,
-        form,
-    };
+    let a =
+        AttrConfirm { set: None, new_name: None, attrs: RO_TRUE, hidden: None, close: true, form };
     ex.attrs_confirmed(a, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        ex.props.is_none(),
-        "OK closes the sheet once the write is done"
-    );
+    assert!(ex.props.is_none(), "OK closes the sheet once the write is done");
     let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode();
-    assert_eq!(
-        mode(&full.join("2026")) & 0o222,
-        0,
-        "the subfolder is read-only"
-    );
+    assert_eq!(mode(&full.join("2026")) & 0o222, 0, "the subfolder is read-only");
     for p in [full.join("2026"), full.clone()] {
         std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).expect("chmod back");
     }
@@ -471,10 +410,7 @@ fn a_folders_hidden_asks_first_and_lists_its_tree() {
     };
     let label = |ex: &crate::Explorer| match ex.dialog() {
         Some(crate::dialogs::Dialog::AttrConfirm(a)) => match a.form.item("attr_verb") {
-            Some(Item {
-                control: Control::Label { text, .. },
-                ..
-            }) => text.clone(),
+            Some(Item { control: Control::Label { text, .. }, .. }) => text.clone(),
             _ => String::new(),
         },
         _ => panic!("Confirm Attribute Changes is up"),
@@ -511,10 +447,7 @@ fn a_folders_hidden_asks_first_and_lists_its_tree() {
     ex.attrs_confirmed(a.unwrap(), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert_eq!(list(&full), None);
-    assert!(
-        full.join(".git").join("HEAD").exists(),
-        "the dotfile keeps its name"
-    );
+    assert!(full.join(".git").join("HEAD").exists(), "the dotfile keeps its name");
 }
 
 /// Read-only and Hidden together on a folder applied down its tree both
@@ -556,12 +489,7 @@ fn read_only_and_hidden_land_together_down_a_tree() {
 
     ex.open_properties(&hidden, ".Reports", ".Reports", &mut ctx);
     ex.finish_puts(&mut ctx);
-    ex.props
-        .as_mut()
-        .expect("the sheet")
-        .sheet
-        .open_mut()
-        .set_check(HIDDEN, false);
+    ex.props.as_mut().expect("the sheet").sheet.open_mut().set_check(HIDDEN, false);
     confirm(&mut ex, &mut ctx);
     let second_box = ex.take_up();
     for p in [full.join("sub"), full.clone()] {
@@ -582,10 +510,7 @@ fn read_only_and_hidden_land_together_down_a_tree() {
         }
         _ => panic!("a failed list write opens the error box"),
     }
-    let sheet = ex
-        .props
-        .as_ref()
-        .expect("the sheet stays open under the box");
+    let sheet = ex.props.as_ref().expect("the sheet stays open under the box");
     assert_eq!(sheet.info.path, full, "the sheet reads the folder again");
 }
 
@@ -600,16 +525,8 @@ fn the_sheets_rename_refuses_a_taken_name() {
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.open_properties(&notes, "notes", "notes", &mut ctx);
-    if let Some(Item {
-        control: Control::Edit { edit, .. },
-        ..
-    }) = ex
-        .props
-        .as_mut()
-        .expect("the sheet")
-        .sheet
-        .open_mut()
-        .item_mut(NAME)
+    if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
+        ex.props.as_mut().expect("the sheet").sheet.open_mut().item_mut(NAME)
     {
         *edit = TextEdit::new("report", false);
     }
@@ -630,14 +547,9 @@ fn the_sheets_rename_refuses_a_taken_name() {
         _ => panic!("a refusal box is up"),
     }
     assert!(ex.props.is_some(), "the sheet stays up");
+    assert_eq!(std::fs::read_to_string(&notes).ok().as_deref(), Some("notes"));
     assert_eq!(
-        std::fs::read_to_string(&notes).ok().as_deref(),
-        Some("notes")
-    );
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("report.txt"))
-            .ok()
-            .as_deref(),
+        std::fs::read_to_string(dir.path().join("report.txt")).ok().as_deref(),
         Some("report")
     );
 }
@@ -749,16 +661,8 @@ fn the_shown_folder_renamed_through_its_sheet_keeps_its_place_in_the_history() {
     ex.go(Place::Folder(dir.path().join("Reports")), &mut ctx);
     ex.properties(&mut ctx);
     ex.finish_puts(&mut ctx);
-    if let Some(Item {
-        control: Control::Edit { edit, .. },
-        ..
-    }) = ex
-        .props
-        .as_mut()
-        .expect("the sheet")
-        .sheet
-        .open_mut()
-        .item_mut(NAME)
+    if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
+        ex.props.as_mut().expect("the sheet").sheet.open_mut().item_mut(NAME)
     {
         *edit = TextEdit::new("Done", false);
     }
@@ -794,28 +698,13 @@ fn the_sheets_rename_relabels_a_folders_row_in_the_tree() {
     };
     assert_eq!(labels(&ex, &node), ["sub"]);
 
-    let i = ex
-        .items
-        .iter()
-        .position(|it| it.name == "sub")
-        .expect("sub");
+    let i = ex.items.iter().position(|it| it.name == "sub").expect("sub");
     ex.sv.selection.set_only(Some(i));
     ex.properties(&mut ctx);
-    assert_eq!(
-        ex.props.as_ref().map(|p| p.title()),
-        Some("sub Properties".to_string())
-    );
+    assert_eq!(ex.props.as_ref().map(|p| p.title()), Some("sub Properties".to_string()));
     // Type the new name and press Enter, the sheet's OK.
-    if let Some(Item {
-        control: Control::Edit { edit, .. },
-        ..
-    }) = ex
-        .props
-        .as_mut()
-        .expect("the sheet")
-        .sheet
-        .open_mut()
-        .item_mut(NAME)
+    if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
+        ex.props.as_mut().expect("the sheet").sheet.open_mut().item_mut(NAME)
     {
         *edit = TextEdit::new("renamed", false);
     }
@@ -829,19 +718,13 @@ fn the_sheets_rename_relabels_a_folders_row_in_the_tree() {
         &mut ctx,
     );
 
-    assert!(
-        dir.path().join("renamed").is_dir(),
-        "the rename was written"
-    );
+    assert!(dir.path().join("renamed").is_dir(), "the rename was written");
     assert!(ex.props.is_none(), "OK closes the sheet");
     let node = ex.tree_path_of(&here).expect("this folder's node");
     assert_eq!(labels(&ex, &node), ["renamed"], "the row follows the name");
     let mut child = node.clone();
     child.push(0);
-    assert_eq!(
-        ex.place_of(&child),
-        Some(Place::Folder(dir.path().join("renamed")))
-    );
+    assert_eq!(ex.place_of(&child), Some(Place::Folder(dir.path().join("renamed"))));
 }
 
 /// Apply lights when the name or Read-only box differs from the file, and
@@ -852,10 +735,8 @@ fn apply_follows_the_name_and_the_read_only_box() {
     assert!(!p.dirty());
     assert_eq!(p.name(), "New Text Document");
     let set_name = |p: &mut Props, s: &str| {
-        if let Some(Item {
-            control: Control::Edit { edit, .. },
-            ..
-        }) = p.sheet.open_mut().item_mut(NAME)
+        if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
+            p.sheet.open_mut().item_mut(NAME)
         {
             *edit = TextEdit::new(s, false);
         }
@@ -868,10 +749,8 @@ fn apply_follows_the_name_and_the_read_only_box() {
     assert!(!p.dirty(), "an empty name has nothing to write");
     set_name(&mut p, "New Text Document");
 
-    if let Some(Item {
-        control: Control::Check { checked, .. },
-        ..
-    }) = p.sheet.open_mut().item_mut(READ_ONLY)
+    if let Some(Item { control: Control::Check { checked, .. }, .. }) =
+        p.sheet.open_mut().item_mut(READ_ONLY)
     {
         *checked = true;
     }
@@ -895,11 +774,7 @@ fn executable_writes_only_when_it_moves() {
     let folder = props(info(true));
     assert!(matches!(
         folder.general().item(EXECUTABLE).map(|i| &i.control),
-        Some(Control::Check {
-            enabled: false,
-            checked: false,
-            ..
-        })
+        Some(Control::Check { enabled: false, checked: false, .. })
     ));
 }
 
@@ -926,11 +801,7 @@ fn hidden_renames_and_an_indeterminate_box_writes_nothing() {
     assert_eq!(p.read_only(), None);
     assert!(!p.dirty());
     p.sheet.open_mut().set_check(READ_ONLY, false);
-    assert_eq!(
-        p.read_only(),
-        Some(false),
-        "off is a change from indeterminate"
-    );
+    assert_eq!(p.read_only(), Some(false), "off is a change from indeterminate");
 }
 
 /// The confirm box a folder's attributes raise: verb, question and the radio pair with "subfolders and files" picked.
@@ -942,10 +813,7 @@ fn the_attribute_question_names_the_change_and_the_scope() {
         Some(Control::Radio { label, .. }) => label.clone(),
         _ => String::new(),
     };
-    assert_eq!(
-        label_of("attr_intro"),
-        "You have chosen to make the following attribute changes:"
-    );
+    assert_eq!(label_of("attr_intro"), "You have chosen to make the following attribute changes:");
     assert_eq!(label_of("attr_verb"), "set read-only");
     assert_eq!(label_of(ATTR_TREE), attr_labels()[1]);
     assert_eq!(label_of(ATTR_ONLY), attr_labels()[0]);
@@ -967,10 +835,7 @@ fn the_attribute_question_names_the_change_and_the_scope() {
 #[test]
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn render_the_sheets() {
-    let theme = Theme {
-        access_keys: true,
-        ..Theme::default()
-    };
+    let theme = Theme { access_keys: true, ..Theme::default() };
     let t = text();
     for (dir, out) in [(false, "props-file.png"), (true, "props-folder.png")] {
         let mut info = info(dir);
@@ -1009,21 +874,10 @@ fn the_sheets_writes_land_on_disk() {
     assert!(file.is_file());
 
     reprisefs::props::set_read_only(&file, true).unwrap();
-    assert!(
-        reprisefs::props::inspect(&file, "report", &[])
-            .unwrap()
-            .read_only
-    );
-    assert_eq!(
-        std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-        0o444
-    );
+    assert!(reprisefs::props::inspect(&file, "report", &[]).unwrap().read_only);
+    assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o444);
     reprisefs::props::set_read_only(&file, false).unwrap();
-    assert!(
-        !reprisefs::props::inspect(&file, "report", &[])
-            .unwrap()
-            .read_only
-    );
+    assert!(!reprisefs::props::inspect(&file, "report", &[]).unwrap().read_only);
 
     // A folder with something in it is asked about; an empty one is written without a question.
     let full = base.join("Reports");
@@ -1034,9 +888,7 @@ fn the_sheets_writes_land_on_disk() {
     assert!(!folder_has_contents(&empty));
     reprisefs::props::set_read_only_tree(&full, true).unwrap();
     assert!(
-        reprisefs::props::inspect(&full.join("2026"), "2026", &[])
-            .unwrap()
-            .read_only,
+        reprisefs::props::inspect(&full.join("2026"), "2026", &[]).unwrap().read_only,
         "the tree write reaches the subfolder"
     );
     reprisefs::props::set_read_only_tree(&full, false).unwrap();
@@ -1060,13 +912,7 @@ fn change_opens_the_chooser_with_always_checked_and_greyed() {
     assert_eq!(ex.parent_of(ex.dialog_win()), PROPS);
     match ex.dialogs.up_mut() {
         Some(Dialog::ChooseProgram(c)) => {
-            assert_eq!(
-                c.ow.always,
-                openwith::Check {
-                    on: true,
-                    enabled: false
-                }
-            );
+            assert_eq!(c.ow.always, openwith::Check { on: true, enabled: false });
             assert_eq!(c.sheet, sheet);
             assert_eq!(
                 c.ow.key(reprisekit::controls::form::Key::Access('b')),
@@ -1087,14 +933,7 @@ fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let mut ex =
         crate::tests::test_explorer(crate::Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let form = attr_form(
-        &RO_TRUE,
-        None,
-        FOLDER,
-        &ex.dialog_text,
-        ex.dialog_px,
-        TextUnits::ONE,
-    );
+    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ex.dialog_px, TextUnits::ONE);
     let only = form.item(ATTR_ONLY).expect("the this-folder radio").rect;
     ex.raise(crate::dialogs::Dialog::AttrConfirm(AttrConfirm {
         set: None,
@@ -1128,10 +967,7 @@ fn a_blue_attribute_box_picks_a_radio_by_its_label_16_px_in() {
     let Some(crate::dialogs::Dialog::AttrConfirm(a)) = ex.dialog() else {
         panic!("the box stays up");
     };
-    assert!(
-        !attr_tree_picked(&a.form),
-        "the click picks the this-folder radio"
-    );
+    assert!(!attr_tree_picked(&a.form), "the click picks the this-folder radio");
 }
 
 /// The attribute box gets the pointer's motion and leave: a radio lights
@@ -1146,14 +982,7 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
     ctx.theme = reprisekit::interfaces::theme_for(reprisekit::interface::Interface::Blue);
     let mut ex =
         crate::tests::test_explorer(crate::Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let form = attr_form(
-        &RO_TRUE,
-        None,
-        FOLDER,
-        &ex.dialog_text,
-        ex.dialog_px,
-        TextUnits::ONE,
-    );
+    let form = attr_form(&RO_TRUE, None, FOLDER, &ex.dialog_text, ex.dialog_px, TextUnits::ONE);
     let only = form.index_of(ATTR_ONLY).expect("the this-folder radio");
     let cancel = form.index_of(ATTR_CANCEL).expect("Cancel");
     let (r, cr) = (form.items[only].rect, form.items[cancel].rect);
@@ -1190,28 +1019,15 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
             mods: Default::default(),
         })
     };
-    assert!(
-        ex.dialog_event(Event::Pointer(PointerInput::Motion { x, y }), &mut ctx)
-            .redraw
-    );
+    assert!(ex.dialog_event(Event::Pointer(PointerInput::Motion { x, y }), &mut ctx).redraw);
     assert_eq!(form(&ex).lit(only, Light::Body), Interaction::Hot);
     ex.dialog_event(press(x, y), &mut ctx);
     ex.dialog_event(release(x, y), &mut ctx);
-    assert!(
-        ex.dialog_event(Event::Pointer(PointerInput::Leave), &mut ctx)
-            .redraw
-    );
-    assert_eq!(
-        form(&ex).lit(only, Light::Body),
-        Interaction::Idle,
-        "nothing stays lit"
-    );
+    assert!(ex.dialog_event(Event::Pointer(PointerInput::Leave), &mut ctx).redraw);
+    assert_eq!(form(&ex).lit(only, Light::Body), Interaction::Idle, "nothing stays lit");
     ex.dialog_event(press(cr.x + 5, cr.y + 5), &mut ctx);
     assert_eq!(form(&ex).lit(cancel, Light::Body), Interaction::Pressed);
-    ex.dialog_event(
-        Event::Pointer(PointerInput::Motion { x: 2, y: 2 }),
-        &mut ctx,
-    );
+    ex.dialog_event(Event::Pointer(PointerInput::Motion { x: 2, y: 2 }), &mut ctx);
     assert_eq!(form(&ex).lit(cancel, Light::Body), Interaction::Idle);
     ex.dialog_event(release(2, 2), &mut ctx);
     assert!(!form(&ex).holding());
@@ -1221,10 +1037,7 @@ fn the_attribute_box_is_left_unlit_after_press_release_and_leave() {
 fn a_several_item_caption_cuts_a_long_first_name() {
     use crate::props_host::set_caption;
     assert_eq!(set_caption("a.txt"), "a.txt, ...");
-    assert_eq!(
-        set_caption("twenty-four chars, exact"),
-        "twenty-four chars, exact, ..."
-    );
+    assert_eq!(set_caption("twenty-four chars, exact"), "twenty-four chars, exact, ...");
     assert_eq!(
         set_caption("a rather long file name for wrapping tests.txt"),
         "a rather long file na..., ..."
@@ -1253,10 +1066,7 @@ fn properties_over_a_multi_selection_opens_the_combined_sheet() {
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     let at = |ex: &crate::Explorer, name: &str| {
-        ex.items
-            .iter()
-            .position(|i| i.path.file_name().is_some_and(|n| n == name))
-            .expect(name)
+        ex.items.iter().position(|i| i.path.file_name().is_some_and(|n| n == name)).expect(name)
     };
     let (a, b, sub) = (at(&ex, "a.txt"), at(&ex, "b.txt"), at(&ex, "sub"));
     ex.sv.selection.set = [a, b, sub].into_iter().collect();
@@ -1266,23 +1076,14 @@ fn properties_over_a_multi_selection_opens_the_combined_sheet() {
     let p = ex.props.as_ref().expect("the combined sheet");
     let first = ex.items[b].name.clone();
     assert_eq!(p.title(), format!("{first}, ... Properties"));
-    assert_eq!(
-        p.info.path,
-        dir.path().join("b.txt"),
-        "the focused one leads"
-    );
+    assert_eq!(p.info.path, dir.path().join("b.txt"), "the focused one leads");
     assert_eq!(row_value(&ex, "v_type"), "Multiple Types");
     assert_eq!(row_value(&ex, filesheet::COUNT), filesheet::calculating());
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        row_value(&ex, filesheet::COUNT),
-        format_contains(3, 1, false)
-    );
+    assert_eq!(row_value(&ex, filesheet::COUNT), format_contains(3, 1, false));
 
     let p = ex.props.as_mut().expect("the sheet");
-    p.sheet
-        .open_mut()
-        .set_check_state(READ_ONLY, CheckState::On);
+    p.sheet.open_mut().set_check_state(READ_ONLY, CheckState::On);
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     let Some(crate::dialogs::Dialog::AttrConfirm(a)) = ex.take_up() else {
         panic!("a folder with something in it asks first");
@@ -1291,11 +1092,7 @@ fn properties_over_a_multi_selection_opens_the_combined_sheet() {
     ex.attrs_confirmed(a, &mut ctx);
     ex.finish_puts(&mut ctx);
     let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode();
-    assert_eq!(
-        mode(&dir.path().join("sub/c.txt")) & 0o222,
-        0,
-        "down the tree"
-    );
+    assert_eq!(mode(&dir.path().join("sub/c.txt")) & 0o222, 0, "down the tree");
     let p = ex.props.as_ref().expect("Apply keeps the sheet");
     assert_eq!(p.set.as_ref().and_then(|s| s.read_only), Some(true));
     assert!(!p.dirty(), "the sheet shows what was written");
@@ -1343,15 +1140,8 @@ fn folder_and_shortcut_set_sheets_get_their_tabs() {
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.open_properties(&dir.path().join("sub"), "sub", "sub", &mut ctx);
-    let labels = |ex: &crate::Explorer| {
-        ex.props
-            .as_ref()
-            .expect("a sheet")
-            .sheet
-            .tabs
-            .labels
-            .clone()
-    };
+    let labels =
+        |ex: &crate::Explorer| ex.props.as_ref().expect("a sheet").sheet.tabs.labels.clone();
     assert_eq!(labels(&ex), ["General", "Sharing", "Customize"]);
 
     let p = ex.props.as_mut().expect("the sheet");
@@ -1361,9 +1151,7 @@ fn folder_and_shortcut_set_sheets_get_their_tabs() {
 
     ex.props = None;
     let n = ex.items.len();
-    ex.sv.selection.set = (0..n)
-        .filter(|&i| ex.items[i].path.extension().is_some())
-        .collect();
+    ex.sv.selection.set = (0..n).filter(|&i| ex.items[i].path.extension().is_some()).collect();
     ex.properties(&mut ctx);
     assert_eq!(labels(&ex), ["General", "Compatibility", "Summary"]);
 }
@@ -1398,17 +1186,12 @@ fn advanced_attributes_hands_the_archive_box_to_apply() {
     assert_eq!(robots_chosen(form), [CheckState::On, CheckState::On]);
     form.focus_id(ADV_ARCHIVE);
     form.key(reprisekit::controls::form::Key::Space);
-    let Some(crate::dialogs::Dialog::Advanced { form, .. }) = ex.take_up() else {
-        unreachable!()
-    };
+    let Some(crate::dialogs::Dialog::Advanced { form, .. }) = ex.take_up() else { unreachable!() };
     ex.advanced_chosen(&form);
     assert!(ex.props.as_ref().is_some_and(|p| p.dirty()), "Apply lights");
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        reprisefs::meta::robots(&f, reprisefs::meta::BACKUP),
-        Some(false)
-    );
+    assert_eq!(reprisefs::meta::robots(&f, reprisefs::meta::BACKUP), Some(false));
     assert!(!ex.props.as_ref().is_some_and(|p| p.dirty()), "written");
 }
 
@@ -1502,18 +1285,12 @@ fn the_sheets_fields_take_the_clipboard() {
         repriseapp::Event::Key(repriseapp::KeyInput {
             sym,
             utf8: None,
-            mods: repriseapp::Mods {
-                ctrl: true,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
             edit: reprisekit::textedit::key_for(sym, true, false, None),
         })
     };
     let comments = |ex: &crate::Explorer| {
-        ex.props
-            .as_ref()
-            .and_then(|p| p.sheet.open().focused_edit())
-            .and_then(|e| e.copy_text())
+        ex.props.as_ref().and_then(|p| p.sheet.open().focused_edit()).and_then(|e| e.copy_text())
     };
     assert!(ex.props_event(ctrl(u32::from(b'v')), &mut ctx).paste);
     ex.props_event(repriseapp::Event::Pasted("one\ntwo".into()), &mut ctx);
@@ -1554,28 +1331,17 @@ fn a_late_paste_lands_in_the_name_field_its_ctrl_v_was_pressed_in_after_a_tab() 
         repriseapp::Event::Key(repriseapp::KeyInput {
             sym,
             utf8: None,
-            mods: repriseapp::Mods {
-                ctrl,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { ctrl, ..Default::default() },
             edit: reprisekit::textedit::key_for(sym, ctrl, false, None),
         })
     };
     assert!(ex.props_event(key(u32::from(b'v'), true), &mut ctx).paste);
     ex.props_event(key(keysym::TAB, false), &mut ctx);
     let tabbed = sheet(&ex).open().focus();
-    assert_ne!(
-        tabbed,
-        sheet(&ex).open().index_of(NAME),
-        "Tab left the name field"
-    );
+    assert_ne!(tabbed, sheet(&ex).open().index_of(NAME), "Tab left the name field");
     ex.props_event(repriseapp::Event::Pasted("XPASTE".into()), &mut ctx);
     assert_eq!(sheet(&ex).pages[0].edit_text(NAME), "XPASTE");
-    assert_eq!(
-        sheet(&ex).open().focus(),
-        tabbed,
-        "the paste moves no focus"
-    );
+    assert_eq!(sheet(&ex).open().focus(), tabbed, "the paste moves no focus");
 }
 
 /// Change Icon... opens on the folder's icon; its OK hands the pick to the
@@ -1608,21 +1374,14 @@ fn change_icon_gives_a_folder_its_own_icon() {
     assert!(ex.props.as_ref().is_some_and(|p| p.dirty()), "Apply lights");
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        reprisefs::meta::folder_icon(&sub).as_deref(),
-        Some("folder-music")
-    );
+    assert_eq!(reprisefs::meta::folder_icon(&sub).as_deref(), Some("folder-music"));
 
     ex.props_outcome(page(form::Event::Pressed(CHANGE_ICON)), &mut ctx);
     ex.dialog_outcome(form::Event::Pressed(CHANGE_ICON_RESTORE), &mut ctx);
     ex.dialog_outcome(form::Event::Pressed(CHANGE_ICON_OK), &mut ctx);
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        reprisefs::meta::folder_icon(&sub),
-        None,
-        "the standard folder"
-    );
+    assert_eq!(reprisefs::meta::folder_icon(&sub), None, "the standard folder");
 }
 
 #[test]
@@ -1661,11 +1420,7 @@ fn the_wheel_scrolls_the_change_icon_list() {
     l.icons = vec![None; n];
     l.left = 0;
     ex.dialog_event(
-        Event::Pointer(PointerInput::Scroll {
-            x: r.x + 20,
-            y: r.y + 20,
-            rows: WHEEL_ROWS,
-        }),
+        Event::Pointer(PointerInput::Scroll { x: r.x + 20, y: r.y + 20, rows: WHEEL_ROWS }),
         &mut ctx,
     );
     assert_eq!(list(&mut ex).1.left, 1, "one notch, one column");
@@ -1731,10 +1486,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.open_properties(&path, "Shell", "Shell", &mut ctx);
     let p = ex.props.as_mut().expect("the sheet");
-    assert_eq!(
-        p.sheet.tabs.labels,
-        ["General", "Shortcut", "Compatibility"]
-    );
+    assert_eq!(p.sheet.tabs.labels, ["General", "Shortcut", "Compatibility"]);
     assert_eq!(p.sheet.tabs.open, 1);
     let page = p.sheet.open_mut();
     page.focus_id(SHORTCUT_IDS[1]);
@@ -1753,11 +1505,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     let reply = ex.props_outcome(on_page(form::Event::Pressed(FIND_TARGET)), &mut ctx);
     assert_eq!(
         reply.spawn,
-        [vec![
-            std::ffi::OsString::from("reprise-explorer"),
-            "--select".into(),
-            "/bin/sh".into()
-        ]]
+        [vec![std::ffi::OsString::from("reprise-explorer"), "--select".into(), "/bin/sh".into()]]
     );
     assert!(ex.props.is_some(), "the sheet stays up");
 
@@ -1772,10 +1520,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
     ex.finish_puts(&mut ctx);
     assert!(ex.props.is_none(), "OK closed the sheet");
     let text = std::fs::read_to_string(&path).expect("read");
-    assert!(
-        text.ends_with("Path=/tmp\nIcon=utilities-terminal\n"),
-        "{text}"
-    );
+    assert!(text.ends_with("Path=/tmp\nIcon=utilities-terminal\n"), "{text}");
 }
 
 /// The Start menu's entries carry neither the execute bit nor Allow Launching's marker.
@@ -1783,9 +1528,7 @@ fn a_launchers_shortcut_tab_writes_its_keys() {
 fn a_start_menu_entry_of_ones_own_has_change_icon() {
     use reprisekit::controls::{filesheet::CHANGE_ICON, form, propsheet};
     use std::os::unix::fs::PermissionsExt;
-    let _guard = crate::tests::TRASH_ENV
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let _guard = crate::tests::TRASH_ENV.lock().unwrap_or_else(|e| e.into_inner());
     // Sets the tests' data home.
     let mut ctx = crate::tests::test_ctx();
     let apps = (reprisexdg::data_home().expect("a data home")).join("applications");
@@ -1802,10 +1545,7 @@ fn a_start_menu_entry_of_ones_own_has_change_icon() {
 
     let pressed = propsheet::Event::Page(tabs.open, form::Event::Pressed(CHANGE_ICON));
     ex.props_outcome(pressed, &mut ctx);
-    assert!(matches!(
-        ex.dialog(),
-        Some(crate::dialogs::Dialog::ChangeIcon { .. })
-    ));
+    assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::ChangeIcon { .. })));
     ex.take_up();
     ex.icon_chosen(Some("utilities-terminal".to_string()), &mut ctx);
     ex.props_outcome(propsheet::Event::Ok, &mut ctx);
@@ -1832,10 +1572,7 @@ fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     let text = "[Desktop Entry]\nType=Application\nName=Tool\nExec=/bin/sh\nIcon=tool\n";
     reprisefs::apps::write_launcher(&path, text).expect("write");
     let mut wide = Canvas::new(600, 300);
-    wide.fill_rect(
-        wide.bounds(),
-        reprisekit::theme::Color::rgb(0x20, 0x40, 0x60),
-    );
+    wide.fill_rect(wide.bounds(), reprisekit::theme::Color::rgb(0x20, 0x40, 0x60));
     std::fs::write(at("wide.png"), to_png_with_alpha(&wide)).expect("write");
     std::fs::write(at("notes.txt"), "no picture").expect("write");
 
@@ -1846,11 +1583,7 @@ fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     ex.props_outcome(on_page(form::Event::Pressed(CHANGE_ICON)), &mut ctx);
     ex.dialog_outcome(form::Event::Pressed(CHANGE_ICON_BROWSE), &mut ctx);
     assert!(ex.picture_browse().is_some(), "the file dialog is up");
-    assert_eq!(
-        ex.parent_of(PICTURE_BROWSE),
-        ex.dialog_win(),
-        "over the box"
-    );
+    assert_eq!(ex.parent_of(PICTURE_BROWSE), ex.dialog_win(), "over the box");
     ex.picture_browse_event(repriseapp::Event::CloseRequest, &mut ctx);
 
     let is_box = |ex: &crate::Explorer| matches!(ex.dialog(), Some(Dialog::ChangeIcon { .. }));
@@ -1879,10 +1612,7 @@ fn a_picture_of_ones_own_becomes_a_shortcuts_icon() {
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
     let written = std::fs::read_to_string(&path).expect("read");
-    assert!(
-        written.ends_with(&format!("Icon={}\n", icon.display())),
-        "{written}"
-    );
+    assert!(written.ends_with(&format!("Icon={}\n", icon.display())), "{written}");
     let png = std::fs::read(&icon).expect("the picture is in its place");
     let own = reprisekit::icontheme::png_to_canvas(&png, 1024).expect("a PNG");
     assert_eq!((own.width, own.height), (256, 256), "small and square");
@@ -1947,10 +1677,7 @@ fn a_symlinks_shortcut_tab_points_it_elsewhere() {
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.props.is_none(), "OK closed the sheet");
-    assert_eq!(
-        std::fs::read_link(&link).expect("still a link"),
-        std::path::PathBuf::from("Music")
-    );
+    assert_eq!(std::fs::read_link(&link).expect("still a link"), std::path::PathBuf::from("Music"));
 }
 
 /// A web link's sheet: General (Type "Internet Shortcut") and Web Document,
@@ -1976,9 +1703,7 @@ fn a_web_links_web_document_tab_writes_its_url() {
         Some("https://example.org/")
     );
     page.focus_id(SHORTCUT_IDS[0]);
-    page.key(form::Key::Edit(reprisekit::textedit::EditKey::End {
-        select: false,
-    }));
+    page.key(form::Key::Edit(reprisekit::textedit::EditKey::End { select: false }));
     for c in "news".chars() {
         page.key(form::Key::Char(c));
     }
@@ -2077,10 +1802,7 @@ fn closing_the_sheet_under_its_attribute_question_writes_nothing_and_leaves_no_b
     let p = ex.props.as_mut().expect("the sheet");
     p.sheet.open_mut().set_check(HIDDEN, true);
     ex.props_outcome(reprisekit::controls::propsheet::Event::Apply, &mut ctx);
-    assert!(matches!(
-        ex.dialog(),
-        Some(crate::dialogs::Dialog::AttrConfirm(_))
-    ));
+    assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::AttrConfirm(_))));
 
     ex.event(PROPS, repriseapp::Event::CloseRequest, &mut ctx);
     ex.finish_puts(&mut ctx);
@@ -2141,10 +1863,7 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
     use crate::dialogs::Dialog;
     use crate::place::Place;
     let dir = tempfile::tempdir().expect("a temp dir");
-    let paths: Vec<PathBuf> = ["a.txt", "b.txt"]
-        .iter()
-        .map(|n| dir.path().join(n))
-        .collect();
+    let paths: Vec<PathBuf> = ["a.txt", "b.txt"].iter().map(|n| dir.path().join(n)).collect();
     for p in &paths {
         std::fs::write(p, "x").expect("write");
     }
@@ -2155,9 +1874,7 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
     ex.properties(&mut ctx);
     ex.finish_puts(&mut ctx);
     let p = ex.props.as_mut().expect("the combined sheet");
-    p.sheet
-        .open_mut()
-        .set_check_state(READ_ONLY, CheckState::On);
+    p.sheet.open_mut().set_check_state(READ_ONLY, CheckState::On);
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let writing = gate.write().expect("lock");
     ex.held = Some(gate.clone());
@@ -2184,10 +1901,7 @@ fn a_set_question_whose_sheet_a_landing_write_closed_writes_nothing() {
     ex.finish_puts(&mut ctx);
     assert!(ex.props.is_none(), "OK's write closed the sheet");
 
-    ex.dialog_outcome(
-        reprisekit::controls::form::Event::Pressed(ATTR_OK),
-        &mut ctx,
-    );
+    ex.dialog_outcome(reprisekit::controls::form::Event::Pressed(ATTR_OK), &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialogs.is_empty(), "no box is left");
     assert!(paths.iter().all(|p| p.exists()), "nothing is hidden");
@@ -2230,33 +1944,19 @@ fn a_sheet_replaced_by_another_takes_its_box_with_it() {
     ex.open_properties(&a, "a.txt", "a.txt", &mut ctx);
     ex.finish_puts(&mut ctx);
     ex.advanced_attributes(FOLDER, None, &mut ctx);
-    assert!(matches!(
-        ex.dialog(),
-        Some(crate::dialogs::Dialog::Advanced { .. })
-    ));
+    assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::Advanced { .. })));
 
     ex.open_properties(&b, "b.txt", "b.txt", &mut ctx);
     ex.finish_puts(&mut ctx);
     let p = ex.props.as_ref().expect("the sheet");
     assert_eq!(p.title(), "b.txt Properties");
-    assert!(
-        ex.dialogs.is_empty(),
-        "Advanced Attributes left with a.txt's sheet"
-    );
+    assert!(ex.dialogs.is_empty(), "Advanced Attributes left with a.txt's sheet");
 }
 
 /// Types `name` into the sheet's Name field.
 fn type_sheet_name(ex: &mut crate::Explorer, name: &str) {
-    if let Some(Item {
-        control: Control::Edit { edit, .. },
-        ..
-    }) = ex
-        .props
-        .as_mut()
-        .expect("the sheet")
-        .sheet
-        .open_mut()
-        .item_mut(NAME)
+    if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
+        ex.props.as_mut().expect("the sheet").sheet.open_mut().item_mut(NAME)
     {
         *edit = TextEdit::new(name, false);
     }
@@ -2288,10 +1988,7 @@ fn a_refusal_the_sheet_raises_covers_the_sheet_and_leaves_with_it() {
 
     ex.open_properties(&b, "b", "b", &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        ex.props.as_ref().map(|p| p.title()).as_deref(),
-        Some("b Properties")
-    );
+    assert_eq!(ex.props.as_ref().map(|p| p.title()).as_deref(), Some("b Properties"));
     assert_eq!(ex.dialogs.len(), 1, "the refusal left with a.txt's sheet");
     assert!(
         matches!(ex.dialog(), Some(Dialog::Message { text, .. }) if text == "about the folder")
@@ -2351,9 +2048,7 @@ fn a_sheets_apply_past_its_deadline_gives_up_over_the_sheet() {
 fn sheet_up(ex: &mut crate::Explorer, path: &Path, ctx: &mut repriseapp::Ctx) {
     let name = path.file_name().expect("a name").to_string_lossy();
     ex.open_properties(path, &name, &name, ctx);
-    crate::tests::wake_until(ex, ctx, |ex| {
-        ex.props.as_ref().is_some_and(|p| p.info.path == path)
-    });
+    crate::tests::wake_until(ex, ctx, |ex| ex.props.as_ref().is_some_and(|p| p.info.path == path));
 }
 
 /// Ticks Read-only on the sheet up and presses Apply, with the sheet's reads and writes held
@@ -2480,10 +2175,7 @@ fn a_read_after_apply_landing_after_its_sheet_was_replaced_leaves_the_new_sheet(
     let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode();
     assert_eq!(mode(&full) & 0o222, 0, "the write landed");
     assert_eq!(ex.props.as_ref().map(|p| p.info.path.clone()), Some(b));
-    assert_eq!(
-        ex.props.as_ref().map(|p| p.title()).as_deref(),
-        Some("b.txt Properties")
-    );
+    assert_eq!(ex.props.as_ref().map(|p| p.title()).as_deref(), Some("b.txt Properties"));
     assert!(ex.dialog().is_none());
     for p in [full.join("sub"), full.clone()] {
         std::fs::set_permissions(&p, PermissionsExt::from_mode(0o755)).expect("chmod back");
@@ -2729,12 +2421,7 @@ fn a_change_landing_after_its_sheet_was_replaced_raises_no_chooser() {
     sheet_up(&mut ex, &a, &mut ctx);
     let gate = std::sync::Arc::new(std::sync::RwLock::new(()));
     let writing = gate.write().expect("lock");
-    press_held(
-        &mut ex,
-        Sheet::Page(0, form::Event::Pressed(CHANGE)),
-        &gate,
-        &mut ctx,
-    );
+    press_held(&mut ex, Sheet::Page(0, form::Event::Pressed(CHANGE)), &gate, &mut ctx);
     sheet_up(&mut ex, &b, &mut ctx);
     drop(writing);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.acting.is_empty());
@@ -2758,10 +2445,7 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
     sheet_up(&mut ex, &sub, &mut ctx);
     let enabled = |ex: &crate::Explorer, id: &str| {
         let page = &ex.props.as_ref().expect("the sheet").sheet.pages[2];
-        matches!(
-            page.item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        matches!(page.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
     };
     assert!(enabled(&ex, CHOOSE_PICTURE));
     assert!(!enabled(&ex, RESTORE_PICTURE), "no picture yet");
@@ -2769,11 +2453,7 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
     let page = |ev| reprisekit::controls::propsheet::Event::Page(2, ev);
     ex.props_outcome(page(form::Event::Pressed(CHOOSE_PICTURE)), &mut ctx);
     assert!(ex.picture_browse().is_some(), "the file dialog is up");
-    assert!(
-        ex.children()
-            .iter()
-            .any(|c| c.id == PICTURE_BROWSE && c.modal)
-    );
+    assert!(ex.children().iter().any(|c| c.id == PICTURE_BROWSE && c.modal));
     assert_eq!(ex.parent_of(PICTURE_BROWSE), PROPS, "over the sheet");
     ex.picture_browse_event(repriseapp::Event::CloseRequest, &mut ctx);
     assert!(ex.picture_browse().is_none(), "its close box cancels it");
@@ -2786,14 +2466,9 @@ fn choose_picture_gives_a_folder_its_picture_and_restore_default_clears_it() {
     let entry = std::fs::read_to_string(sub.join(".directory")).expect("written");
     assert_eq!(entry, "[Desktop Entry]\nX-Reprise-Picture=pics/cover.png\n");
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| {
-        ex.props
-            .as_ref()
-            .is_some_and(|p| p.info.own_picture.is_some())
+        ex.props.as_ref().is_some_and(|p| p.info.own_picture.is_some())
     });
-    assert!(
-        enabled(&ex, RESTORE_PICTURE),
-        "the sheet read again shows it"
-    );
+    assert!(enabled(&ex, RESTORE_PICTURE), "the sheet read again shows it");
 
     ex.props_outcome(page(form::Event::Pressed(RESTORE_PICTURE)), &mut ctx);
     assert!(!enabled(&ex, RESTORE_PICTURE));
@@ -2833,10 +2508,7 @@ fn a_folder_without_write_access_says_so_and_keeps_its_picture() {
         "the error box is up"
     );
     assert!(ex.props.is_some(), "the sheet stays open");
-    assert_eq!(
-        std::fs::read_to_string(sub.join(".directory")).expect("kept"),
-        entry
-    );
+    assert_eq!(std::fs::read_to_string(sub.join(".directory")).expect("kept"), entry);
 }
 
 /// A folder whose picture is a named pipe opens its sheet without reading the picture, and
@@ -2881,27 +2553,15 @@ fn a_drives_facts_are_its_kind_file_system_and_space() {
     let f = crate::props_dialog::drive_facts(&d);
     assert_eq!(f.type_name, "Removable Disk");
     assert_eq!(f.file_system, "FAT");
-    assert_eq!(
-        f.used,
-        format_size(16 << 20),
-        "the root's reserve is not used"
-    );
+    assert_eq!(f.used, format_size(16 << 20), "the root's reserve is not used");
     assert_eq!(f.free, format_size(44 << 20));
     assert_eq!(f.capacity, format_size(64 << 20));
     assert_eq!(f.space, (16 << 20, 64 << 20));
     assert_eq!(f.device, "/dev/sdb1");
 
-    let unread = reprisefs::places::Drive {
-        total: 0,
-        free: 0,
-        ..d
-    };
+    let unread = reprisefs::places::Drive { total: 0, free: 0, ..d };
     let f = crate::props_dialog::drive_facts(&unread);
-    assert_eq!(
-        [f.used, f.free, f.capacity],
-        ["", "", ""],
-        "no size, no space rows"
-    );
+    assert_eq!([f.used, f.free, f.capacity], ["", "", ""], "no size, no space rows");
 }
 
 /// An unmounted volume's row opens a drive sheet from UDisks2's facts alone, its device unread:
@@ -2926,11 +2586,7 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
         ..Default::default()
     };
     let snap = Snapshot {
-        disks: vec![Disk {
-            path: "/drives/stick".into(),
-            removable: true,
-            ..Default::default()
-        }],
+        disks: vec![Disk { path: "/drives/stick".into(), removable: true, ..Default::default() }],
         volumes: vec![stick.clone()],
         filesystems: Vec::new(),
     };
@@ -2955,28 +2611,16 @@ fn an_unmounted_volumes_sheet_is_a_drive_sheet_without_space() {
     );
     let page = p.general();
     assert!(page.item("pie").is_none(), "no pie");
-    assert!(
-        page.item(filesheet::EJECT).is_some(),
-        "Eject on a removable drive"
-    );
+    assert!(page.item(filesheet::EJECT).is_some(), "Eject on a removable drive");
     assert_eq!(p.volume.as_ref(), Some(&stick));
     assert_eq!(p.new_name(), Ok(None), "nothing renames the device file");
     assert!(!p.dirty());
 
     let base = ex.volumes.clone();
-    let snap = |volumes: Vec<Volume>| Snapshot {
-        volumes,
-        ..base.clone()
-    };
-    let mounted = Volume {
-        mounts: vec!["/run/media/u/STICK".into()],
-        ..stick.clone()
-    };
+    let snap = |volumes: Vec<Volume>| Snapshot { volumes, ..base.clone() };
+    let mounted = Volume { mounts: vec!["/run/media/u/STICK".into()], ..stick.clone() };
     ex.volumes_changed(snap(vec![mounted]), &mut ctx);
-    assert!(
-        ex.props.is_none(),
-        "a mount closes the unmounted volume's sheet"
-    );
+    assert!(ex.props.is_none(), "a mount closes the unmounted volume's sheet");
 
     ex.volumes_changed(snap(vec![stick]), &mut ctx);
     let i = (ex.items.iter())
@@ -3006,11 +2650,7 @@ fn a_locked_volumes_sheet_says_its_file_system_is_encrypted() {
         ..Default::default()
     };
     let snap = Snapshot {
-        disks: vec![Disk {
-            path: "/drives/stick".into(),
-            removable: true,
-            ..Default::default()
-        }],
+        disks: vec![Disk { path: "/drives/stick".into(), removable: true, ..Default::default() }],
         volumes: vec![vault],
         filesystems: Vec::new(),
     };
@@ -3041,16 +2681,10 @@ fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
         size: 64 << 20,
         filesystem: true,
         mounts: vec!["/run/media/u/K6C".into()],
-        image: Some(Image {
-            file: "/home/u/k6c.img".into(),
-            loop_path: "/block/loop0".into(),
-        }),
+        image: Some(Image { file: "/home/u/k6c.img".into(), loop_path: "/block/loop0".into() }),
         ..Default::default()
     };
-    let snap = Snapshot {
-        volumes: vec![image],
-        ..Default::default()
-    };
+    let snap = Snapshot { volumes: vec![image], ..Default::default() };
     ex.volumes_changed(snap, &mut ctx);
     let read = reprisefs::places::Drive {
         mount: "/run/media/u/K6C".into(),
@@ -3070,10 +2704,7 @@ fn a_mounted_images_sheet_is_named_as_its_row_in_computer() {
     let p = ex.props.as_ref().expect("the sheet");
     assert_eq!(p.title(), "k6c.img Properties");
     assert_eq!(row_value(&ex, "v_free"), format_size(60 << 20));
-    assert_eq!(
-        ex.drive_labelled("").map(|d| d.name()).as_deref(),
-        Some("k6c.img")
-    );
+    assert_eq!(ex.drive_labelled("").map(|d| d.name()).as_deref(), Some("k6c.img"));
 }
 
 /// The root's sheet is the drive's: its space without a walk of the files on it, and nothing to
@@ -3091,20 +2722,11 @@ fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
     assert!(page.item("v_fs").is_some() && page.item("v_capacity").is_some());
     assert!(page.item("v_has").is_none(), "no Contains row");
     assert!(
-        matches!(
-            page.item(NAME).map(|i| &i.control),
-            Some(Control::Label { .. })
-        ),
+        matches!(page.item(NAME).map(|i| &i.control), Some(Control::Label { .. })),
         "the name is no field"
     );
-    assert!(
-        page.item(filesheet::EJECT).is_none(),
-        "no Eject on a fixed disk"
-    );
-    assert_eq!(
-        p.drive.as_ref().map(|d| d.mount.as_path()),
-        Some(Path::new("/"))
-    );
+    assert!(page.item(filesheet::EJECT).is_none(), "no Eject on a fixed disk");
+    assert_eq!(p.drive.as_ref().map(|d| d.mount.as_path()), Some(Path::new("/")));
     assert_eq!(p.info.contains, None, "no walk ran");
     assert!(!p.dirty());
 }
@@ -3113,10 +2735,7 @@ fn the_roots_sheet_is_a_drive_sheet_that_walks_nothing() {
 pub(crate) fn drive_sheet(volume: reprisefs::udisks::Volume, label: &str) -> Props {
     use reprisekit::controls::filesheet::{DRIVE_SHEET_H, DriveFacts, drive_page};
     let mut p = props(info(true));
-    let facts = DriveFacts {
-        label: Some(label.into()),
-        ..Default::default()
-    };
+    let facts = DriveFacts { label: Some(label.into()), ..Default::default() };
     let page = drive_page(&facts, "USB Drive", None);
     p.sheet = PropSheet::new(&["General"], vec![page], (SHEET_W, DRIVE_SHEET_H));
     let drive = reprisefs::places::Drive {
@@ -3142,10 +2761,8 @@ pub(crate) fn drive_sheet(volume: reprisefs::udisks::Volume, label: &str) -> Pro
 
 /// Types `text` into the sheet's name field.
 pub(crate) fn type_name(p: &mut Props, text: &str) {
-    if let Some(Item {
-        control: Control::Edit { edit, .. },
-        ..
-    }) = p.sheet.open_mut().item_mut(NAME)
+    if let Some(Item { control: Control::Edit { edit, .. }, .. }) =
+        p.sheet.open_mut().item_mut(NAME)
     {
         *edit = TextEdit::new(text, false);
     }
@@ -3162,18 +2779,10 @@ fn a_drive_sheet_moves_its_label_and_never_renames_its_mount() {
     assert!(p.dirty(), "Apply lights");
     assert_eq!(p.new_name(), Ok(None), "the mount folder keeps its name");
     p.labelling = true;
-    assert_eq!(
-        p.label_move(),
-        None,
-        "nothing to apply while a label is written"
-    );
+    assert_eq!(p.label_move(), None, "nothing to apply while a label is written");
     p.labelling = false;
     p.relabel = None;
-    assert_eq!(
-        p.label_move(),
-        None,
-        "a drive that takes no label moves none"
-    );
+    assert_eq!(p.label_move(), None, "a drive that takes no label moves none");
 }
 
 #[test]
@@ -3201,9 +2810,7 @@ fn at_200_percent_the_general_pages_icon_is_drawn_at_its_grown_size() {
     let p = ex.props.as_ref().expect("the sheet is up");
     let want = ctx.forms().text.icon(ICON_PX) * ctx.icons.scale();
     match p.sheet.pages[0].item("icon").map(|i| &i.control) {
-        Some(Control::Picture {
-            canvas: Some(c), ..
-        }) => {
+        Some(Control::Picture { canvas: Some(c), .. }) => {
             assert_eq!((c.width as i32, c.height as i32), (want, want));
         }
         _ => panic!("the General page shows the file's icon"),
@@ -3225,9 +2832,7 @@ fn a_broken_links_sheet_marks_its_icon_and_finds_no_target() {
         crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.props.is_some());
         let p = ex.props.take().expect("the sheet is up");
         let icon = |page: usize| match p.sheet.pages[page].item("icon").map(|i| &i.control) {
-            Some(Control::Picture {
-                canvas: Some(c), ..
-            }) => c.clone(),
+            Some(Control::Picture { canvas: Some(c), .. }) => c.clone(),
             _ => panic!("page {page} shows the link's icon"),
         };
         let kind = match p.sheet.pages[1].item("sc_type").map(|i| &i.control) {
@@ -3295,12 +2900,7 @@ fn the_choices_and_read_only_show_one_truth() {
     p.follow_rights();
     assert_eq!(p.read_only(), None, "Can open and change clears Read-only");
     assert_eq!(shown(&p), (CAN_CHANGE, CAN_CHANGE));
-    let others = |access| {
-        Some(Change {
-            others: Some(access),
-            group: None,
-        })
-    };
+    let others = |access| Some(Change { others: Some(access), group: None });
     assert_eq!(allowed(&p), others(Access::Change));
 
     set_read_only(p.general_mut(), CheckState::On);
@@ -3343,23 +2943,14 @@ fn several_items_write_only_the_choice_that_was_made() {
     p.general_mut().set_combo(ALLOW_OTHERS, 1 + CAN_OPEN);
     p.follow_rights();
     let moves = p.attrs();
-    let change = moves
-        .allow
-        .as_ref()
-        .map(|a| (a.change.group, a.change.others));
+    let change = moves.allow.as_ref().map(|a| (a.change.group, a.change.others));
     assert_eq!(change, Some((None, Some(Access::Open))));
     let w = reprisefs::props::write_set(paths.to_vec(), moves, None, false);
-    assert!(
-        w.failed.is_empty() && w.allowed.len() == 1,
-        "one had it already"
-    );
+    assert!(w.failed.is_empty() && w.allowed.len() == 1, "one had it already");
     assert_eq!(paths.each_ref().map(|p| mode_of(p)), [0o664, 0o644]);
     p.general_mut().set_combo(ALLOW_OTHERS, 0);
     p.follow_rights();
-    assert!(
-        p.attrs().allow.is_none(),
-        "the row of what differs changes nothing"
-    );
+    assert!(p.attrs().allow.is_none(), "the row of what differs changes nothing");
 }
 
 #[test]
@@ -3387,8 +2978,7 @@ fn a_folders_choice_goes_to_everything_inside_on_a_job_and_undo_takes_it_back() 
     p.general_mut().set_combo(ALLOW_OTHERS, CAN_OPEN);
     p.follow_rights();
     assert!(live(p));
-    p.general_mut()
-        .set_check_state(ALLOW_INSIDE, CheckState::On);
+    p.general_mut().set_check_state(ALLOW_INSIDE, CheckState::On);
     ex.props_outcome(reprisekit::controls::propsheet::Event::Ok, &mut ctx);
     ex.finish_puts(&mut ctx);
     assert!(ex.dialog().is_none(), "the box says how far it reaches");
@@ -3424,10 +3014,7 @@ fn a_file_that_took_the_name_while_the_sheet_was_up_gets_no_choice() {
     let Some(crate::dialogs::Dialog::Message { text, .. }) = ex.dialog() else {
         panic!("a box says why");
     };
-    assert_eq!(
-        *text,
-        "Cannot change plan.txt: another item has this name now"
-    );
+    assert_eq!(*text, "Cannot change plan.txt: another item has this name now");
     let p = ex.props.as_ref().expect("the sheet, read again");
     assert_eq!(p.general().combo_selected(ALLOW_OTHERS), Some(NO_ACCESS));
 }
@@ -3445,10 +3032,7 @@ fn a_change_undo_has_no_room_for_asks_first_and_then_goes_without() {
     with_mode(&full.join("plan.txt"), 0o600);
     let mut ctx = crate::tests::test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let change = Change {
-        others: Some(Access::Open),
-        group: None,
-    };
+    let change = Change { others: Some(Access::Open), group: None };
     let ask = |ex: &mut crate::Explorer, ctx: &mut repriseapp::Ctx, button: usize| {
         let rights = Rights::read(&full).expect("rights");
         let picked = rights.choices().expect("choices").picked(change, true);

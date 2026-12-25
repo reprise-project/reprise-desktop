@@ -47,10 +47,7 @@ fn an_index_with_a_latin1_byte_still_lists_its_directories() {
     index.extend_from_slice(INDEX.as_bytes());
     fs::write(root.join("test/index.theme"), index).unwrap();
     let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(
-        t.lookup("present", 16, 1),
-        Some(root.join("test/16x16/apps/present.png"))
-    );
+    assert_eq!(t.lookup("present", 16, 1), Some(root.join("test/16x16/apps/present.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -62,21 +59,12 @@ fn lookups_probe_cached_listings() {
     assert!(t.lookup("absent", 16, 1).is_none());
     let listed = || t.listings.iter().filter(|l| l.get().is_some()).count();
     assert_eq!(listed(), t.dirs.len() + t.roots.len(), "every dir and root");
-    assert_eq!(
-        t.lookup("present", 16, 1),
-        Some(root.join("test/16x16/apps/present.png"))
-    );
+    assert_eq!(t.lookup("present", 16, 1), Some(root.join("test/16x16/apps/present.png")));
     fs::write(root.join("test/16x16/apps/late.png"), b"").unwrap();
-    assert!(
-        t.lookup("late", 16, 1).is_none(),
-        "listed before it existed"
-    );
+    assert!(t.lookup("late", 16, 1).is_none(), "listed before it existed");
     let extra = root.join("extra");
     fs::create_dir_all(&extra).unwrap();
-    assert!(
-        t.lookup_with_extra("fresh", 16, 1, std::slice::from_ref(&extra))
-            .is_none()
-    );
+    assert!(t.lookup_with_extra("fresh", 16, 1, std::slice::from_ref(&extra)).is_none());
     fs::write(extra.join("fresh.png"), b"").unwrap();
     assert_eq!(
         t.lookup_with_extra("fresh", 16, 1, std::slice::from_ref(&extra)),
@@ -109,14 +97,8 @@ fn a_root_without_the_index_serves_the_themes_directories() {
         fs::write(&p, b"").unwrap();
     }
     let t = IconTheme::load("test", &[user.clone(), system.clone()]);
-    assert_eq!(
-        t.lookup("mine", 16, 1),
-        Some(user.join("test/16x16/apps/mine.png"))
-    );
-    assert_eq!(
-        t.lookup("both", 16, 1),
-        Some(user.join("test/16x16/apps/both.png"))
-    );
+    assert_eq!(t.lookup("mine", 16, 1), Some(user.join("test/16x16/apps/mine.png")));
+    assert_eq!(t.lookup("both", 16, 1), Some(user.join("test/16x16/apps/both.png")));
     fs::remove_dir_all(&user).unwrap();
     fs::remove_dir_all(&system).unwrap();
 }
@@ -149,30 +131,14 @@ fn parses_directories_and_inherits() {
 
 #[test]
 fn exact_size_beats_closest_size() {
-    let root = fixture(
-        "test",
-        INDEX,
-        &["16x16/apps/firefox.png", "32x32/apps/firefox.png"],
-    );
+    let root = fixture("test", INDEX, &["16x16/apps/firefox.png", "32x32/apps/firefox.png"]);
     let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(
-        t.lookup("firefox", 16, 1),
-        Some(root.join("test/16x16/apps/firefox.png"))
-    );
-    assert_eq!(
-        t.lookup("firefox", 32, 1),
-        Some(root.join("test/32x32/apps/firefox.png"))
-    );
+    assert_eq!(t.lookup("firefox", 16, 1), Some(root.join("test/16x16/apps/firefox.png")));
+    assert_eq!(t.lookup("firefox", 32, 1), Some(root.join("test/32x32/apps/firefox.png")));
     // Both directories are at distance 8; 32x32 wins because it scales down.
-    assert_eq!(
-        t.lookup("firefox", 24, 1),
-        Some(root.join("test/32x32/apps/firefox.png"))
-    );
+    assert_eq!(t.lookup("firefox", 24, 1), Some(root.join("test/32x32/apps/firefox.png")));
     // Each size keeps its own search order.
-    assert_eq!(
-        t.lookup("firefox", 16, 1),
-        Some(root.join("test/16x16/apps/firefox.png"))
-    );
+    assert_eq!(t.lookup("firefox", 16, 1), Some(root.join("test/16x16/apps/firefox.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -184,15 +150,9 @@ fn a_far_bigger_icon_beats_a_near_smaller_one() {
         &["16x16/apps/net.png", "128x128/apps/net.png"],
     );
     let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(
-        t.lookup("net", 32, 1),
-        Some(root.join("test/128x128/apps/net.png"))
-    );
+    assert_eq!(t.lookup("net", 32, 1), Some(root.join("test/128x128/apps/net.png")));
     // Nothing bigger: the nearest smaller one serves.
-    assert_eq!(
-        t.lookup("net", 200, 1),
-        Some(root.join("test/128x128/apps/net.png"))
-    );
+    assert_eq!(t.lookup("net", 200, 1), Some(root.join("test/128x128/apps/net.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -200,14 +160,8 @@ fn a_far_bigger_icon_beats_a_near_smaller_one() {
 fn scalable_dir_matches_any_size_in_range() {
     let root = fixture("test", INDEX, &["scalable/apps/gimp.svg"]);
     let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(
-        t.lookup("gimp", 16, 1),
-        Some(root.join("test/scalable/apps/gimp.svg"))
-    );
-    assert_eq!(
-        t.lookup("gimp", 512, 1),
-        Some(root.join("test/scalable/apps/gimp.svg"))
-    );
+    assert_eq!(t.lookup("gimp", 16, 1), Some(root.join("test/scalable/apps/gimp.svg")));
+    assert_eq!(t.lookup("gimp", 512, 1), Some(root.join("test/scalable/apps/gimp.svg")));
     assert_eq!(t.lookup("nope", 16, 1), None);
     fs::remove_dir_all(&root).unwrap();
 }
@@ -216,10 +170,7 @@ fn scalable_dir_matches_any_size_in_range() {
 fn png_beats_svg_in_the_same_directory() {
     let root = fixture("test", INDEX, &["16x16/apps/a.svg", "16x16/apps/a.png"]);
     let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(
-        t.lookup("a", 16, 1),
-        Some(root.join("test/16x16/apps/a.png"))
-    );
+    assert_eq!(t.lookup("a", 16, 1), Some(root.join("test/16x16/apps/a.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -228,14 +179,8 @@ fn scale_two_prefers_scaled_directory() {
     let index = "[Icon Theme]\nName=T\nDirectories=16x16/apps,16x16@2/apps\n\n[16x16/apps]\nSize=16\nType=Fixed\n\n[16x16@2/apps]\nSize=16\nScale=2\nType=Fixed\n";
     let root = fixture("test", index, &["16x16/apps/x.png", "16x16@2/apps/x.png"]);
     let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(
-        t.lookup("x", 16, 2),
-        Some(root.join("test/16x16@2/apps/x.png"))
-    );
-    assert_eq!(
-        t.lookup("x", 16, 1),
-        Some(root.join("test/16x16/apps/x.png"))
-    );
+    assert_eq!(t.lookup("x", 16, 2), Some(root.join("test/16x16@2/apps/x.png")));
+    assert_eq!(t.lookup("x", 16, 1), Some(root.join("test/16x16/apps/x.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -258,10 +203,7 @@ fn themed_larger_icon_beats_inherited_exact_size() {
         fs::write(&p, b"").unwrap();
     }
     let t = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(
-        t.lookup("foo", 16, 1),
-        Some(root.join("test/22x22/apps/foo.png"))
-    );
+    assert_eq!(t.lookup("foo", 16, 1), Some(root.join("test/22x22/apps/foo.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -288,36 +230,20 @@ fn fallback_theme_inherits_are_followed() {
         }
     }
     let t = IconTheme::load("hicolor", std::slice::from_ref(&root));
-    assert_eq!(
-        t.chain,
-        vec![
-            "hicolor".to_string(),
-            "Adwaita".to_string(),
-            "Legacy".to_string()
-        ]
-    );
-    assert_eq!(
-        t.lookup("system-run", 16, 1),
-        Some(root.join("Legacy/16x16/apps/system-run.png"))
-    );
+    assert_eq!(t.chain, vec!["hicolor".to_string(), "Adwaita".to_string(), "Legacy".to_string()]);
+    assert_eq!(t.lookup("system-run", 16, 1), Some(root.join("Legacy/16x16/apps/system-run.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
 #[test]
 fn toolkits_get_the_configured_theme_when_installed_else_adwaita_never_a_missing_one() {
     let root = fixture("Papirus", INDEX, &[]);
-    let toolkit = |name: &str| {
-        IconTheme::load(name, std::slice::from_ref(&root))
-            .toolkit_theme()
-            .to_string()
-    };
+    let toolkit =
+        |name: &str| IconTheme::load(name, std::slice::from_ref(&root)).toolkit_theme().to_string();
     assert_eq!(toolkit("hicolor"), "hicolor", "with nothing else installed");
     fs::create_dir_all(root.join("Adwaita")).unwrap();
-    fs::write(
-        root.join("Adwaita/index.theme"),
-        INDEX.replace("Name=Test", "Name=Adwaita"),
-    )
-    .unwrap();
+    fs::write(root.join("Adwaita/index.theme"), INDEX.replace("Name=Test", "Name=Adwaita"))
+        .unwrap();
     assert_eq!(toolkit("Papirus"), "Papirus");
     assert_eq!(toolkit("Missing"), "Adwaita");
     assert_eq!(toolkit("hicolor"), "Adwaita");
@@ -377,16 +303,8 @@ fn an_extra_folder_is_searched_as_a_hicolor_tree_then_flat() {
     assert_eq!(at("both", 16), path("hicolor/16x16/apps/both.png"));
     assert_eq!(at("flat", 16), path("flat.svg"));
     fs::remove_file(extra.join("hicolor/scalable/apps/tray.svg")).unwrap();
-    assert_eq!(
-        at("tray", 32),
-        path("hicolor/22x22@2/status/tray.png"),
-        "the closest bigger size"
-    );
-    assert_eq!(
-        at("tray", 64),
-        path("hicolor/48x48/status/tray.png"),
-        "then the closest smaller"
-    );
+    assert_eq!(at("tray", 32), path("hicolor/22x22@2/status/tray.png"), "the closest bigger size");
+    assert_eq!(at("tray", 64), path("hicolor/48x48/status/tray.png"), "then the closest smaller");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -459,10 +377,7 @@ fn a_jpeg_icon_file_decodes_by_its_content_and_a_named_one_by_path() {
     assert!(a == 0xFF && r > 0xF0 && g < 0x10 && b < 0x10, "opaque red");
     let named_png = tmp("launcher-named.png");
     fs::write(&named_png, base64(RED_JPEG)).unwrap();
-    assert!(
-        decode(&named_png, 16).is_some(),
-        "the content picks the decoder"
-    );
+    assert!(decode(&named_png, 16).is_some(), "the content picks the decoder");
     fs::write(&p, &base64(RED_JPEG)[..40]).unwrap();
     assert_eq!(decode(&p, 16), None, "a cut JPEG");
     fs::remove_file(&p).unwrap();
@@ -473,10 +388,7 @@ fn a_jpeg_icon_file_decodes_by_its_content_and_a_named_one_by_path() {
 fn missing_theme_still_has_hicolor_in_chain() {
     let root = scratch();
     let t = IconTheme::load("does-not-exist", &[root]);
-    assert_eq!(
-        t.chain,
-        vec!["does-not-exist".to_string(), "hicolor".to_string()]
-    );
+    assert_eq!(t.chain, vec!["does-not-exist".to_string(), "hicolor".to_string()]);
     assert!(t.dirs.is_empty());
 }
 
@@ -495,19 +407,11 @@ fn size_matching_rules() {
     assert!(!fixed.matches(17, 1));
     assert!(!fixed.matches(16, 2));
     assert_eq!(fixed.distance(20, 1), 4);
-    let thr = DirEntry {
-        kind: DirKind::Threshold,
-        ..fixed.clone()
-    };
+    let thr = DirEntry { kind: DirKind::Threshold, ..fixed.clone() };
     assert!(thr.matches(18, 1));
     assert!(!thr.matches(19, 1));
     assert_eq!(thr.distance(19, 1), 1);
-    let scalable = DirEntry {
-        kind: DirKind::Scalable,
-        min: 8,
-        max: 64,
-        ..fixed.clone()
-    };
+    let scalable = DirEntry { kind: DirKind::Scalable, min: 8, max: 64, ..fixed.clone() };
     assert!(scalable.matches(8, 1));
     assert!(scalable.matches(64, 1));
     assert!(!scalable.matches(65, 1));
@@ -548,12 +452,7 @@ fn a_picture_smaller_than_its_slot_keeps_its_shape_in_the_middle() {
 #[test]
 fn decodes_png_and_premultiplies() {
     let p = tmp("two.png");
-    write_png(
-        &p,
-        2,
-        2,
-        &[255, 0, 0, 255, 0, 255, 0, 128, 9, 9, 9, 0, 0, 0, 255, 255],
-    );
+    write_png(&p, 2, 2, &[255, 0, 0, 255, 0, 255, 0, 128, 9, 9, 9, 0, 0, 0, 255, 255]);
     let c = decode(&p, 2).unwrap();
     assert_eq!((c.width, c.height), (2, 2));
     assert_eq!(c.get(0, 0), 0xFFFF_0000);
@@ -585,11 +484,7 @@ fn downscaling_crops_to_the_ink_first() {
     for y in 0..8 {
         for x in 0..8 {
             let ink = (2..6).contains(&x) && (2..6).contains(&y);
-            rgba.extend_from_slice(if ink {
-                &[0, 0, 255, 255]
-            } else {
-                &[0, 0, 0, 0]
-            });
+            rgba.extend_from_slice(if ink { &[0, 0, 255, 255] } else { &[0, 0, 0, 0] });
         }
     }
     write_png(&p, 8, 8, &rgba);
@@ -603,11 +498,7 @@ fn downscaling_crops_to_the_ink_first() {
     let mut rgba = Vec::new();
     for y in 0..8 {
         for _ in 0..8 {
-            rgba.extend_from_slice(if y < 2 {
-                &[255, 0, 0, 255]
-            } else {
-                &[0, 0, 0, 0]
-            });
+            rgba.extend_from_slice(if y < 2 { &[255, 0, 0, 255] } else { &[0, 0, 0, 0] });
         }
     }
     write_png(&p, 8, 8, &rgba);
@@ -636,20 +527,10 @@ fn decodes_svg_at_requested_size() {
 fn an_svg_icon_drawn_only_in_text_is_no_icon() {
     const LETTERED: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><text x="2" y="46" style="font-size:52px;fill:#ff5e00">X</text></svg>"##;
     let root = fixture("test", INDEX, &[]);
-    put(
-        &root,
-        "test/scalable/apps/lettered.svg",
-        LETTERED.as_bytes(),
-    );
-    assert_eq!(
-        decode(&root.join("test/scalable/apps/lettered.svg"), 32),
-        None
-    );
+    put(&root, "test/scalable/apps/lettered.svg", LETTERED.as_bytes());
+    assert_eq!(decode(&root.join("test/scalable/apps/lettered.svg"), 32), None);
     let cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    assert_eq!(
-        load_icon(&cache.theme(), "lettered", 32, cache.scale()),
-        None
-    );
+    assert_eq!(load_icon(&cache.theme(), "lettered", 32, cache.scale()), None);
     assert!(!cache.has("lettered"), "a caller moves on to its next name");
     fs::remove_dir_all(&root).unwrap();
 }
@@ -684,11 +565,7 @@ fn a_file_put_in_answers_without_reading_the_file() {
     cache.put_file(name, 16, decoded.clone());
     fs::remove_file(&pic).unwrap();
     assert_eq!(cache.get(name, 16), decoded);
-    assert_eq!(
-        cache.get(name, 32),
-        None,
-        "a size not put in reads the file"
-    );
+    assert_eq!(cache.get(name, 32), None, "a size not put in reads the file");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -699,22 +576,12 @@ fn get_unread_never_reads_a_file_and_wants_each_once() {
     assert_eq!(cache.get_unread(file, 16), None);
     assert_eq!(cache.get_unread(file, 16), None);
     assert_eq!(cache.get_unread(file, 32), None);
-    assert_eq!(
-        cache.take_wanted(),
-        [(file.to_string(), 16), (file.to_string(), 32)]
-    );
+    assert_eq!(cache.take_wanted(), [(file.to_string(), 16), (file.to_string(), 32)]);
     assert!(cache.take_wanted().is_empty());
     cache.put_file(file, 16, Some(Canvas::new(16, 16)));
     cache.put_file(file, 32, None);
-    assert_eq!(
-        cache.get_unread(file, 16).map(|c| c.map(|c| c.width)),
-        Some(Some(16))
-    );
-    assert_eq!(
-        cache.get_unread(file, 32),
-        Some(None),
-        "a failed decode is not tried again"
-    );
+    assert_eq!(cache.get_unread(file, 16).map(|c| c.map(|c| c.width)), Some(Some(16)));
+    assert_eq!(cache.get_unread(file, 32), Some(None), "a failed decode is not tried again");
     assert_eq!(cache.get_unread("no-such-name", 16), Some(None));
     assert!(cache.take_wanted().is_empty());
 }
@@ -733,12 +600,7 @@ fn put(root: &Path, rel: &str, bytes: &[u8]) {
 fn get_unread_leaves_an_svg_theme_icon_to_a_job_and_takes_what_it_puts() {
     let root = fixture("test", INDEX, &["32x32/apps/small.png"]);
     put(&root, "test/scalable/apps/drawn.svg", RED_SVG.as_bytes());
-    write_png(
-        &root.join("test/32x32/apps/small.png"),
-        1,
-        1,
-        &[0, 0, 255, 255],
-    );
+    write_png(&root.join("test/32x32/apps/small.png"), 1, 1, &[0, 0, 255, 255]);
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     let waits = cache.waits();
     assert_eq!(cache.get_unread("drawn", 32), None);
@@ -753,16 +615,9 @@ fn get_unread_leaves_an_svg_theme_icon_to_a_job_and_takes_what_it_puts() {
     let art = load_icon(&theme, "drawn", 32, cache.scale());
     assert_eq!(art.as_ref().map(|c| c.get(16, 16)), Some(0xFFFF_0000));
     cache.put_icons(&theme, vec![("drawn".into(), 32, art.clone())]);
-    assert_eq!(
-        cache.get_unread("drawn", 32).flatten().as_deref(),
-        art.as_ref()
-    );
+    assert_eq!(cache.get_unread("drawn", 32).flatten().as_deref(), art.as_ref());
     assert!(cache.take_wanted().is_empty());
-    assert_eq!(
-        cache.get_unread("drawn", 16),
-        None,
-        "another size is its own job"
-    );
+    assert_eq!(cache.get_unread("drawn", 16), None, "another size is its own job");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -777,17 +632,10 @@ fn an_icon_loaded_for_a_scale_the_cache_left_answers_at_that_scale() {
     let art = load_icon(&theme, "drawn", 32, 1);
     cache.set_scale(2);
     cache.put_icons_at(&theme, vec![("drawn".into(), 32, art.clone())], 1);
-    assert_eq!(
-        cache.get_unread("drawn", 32),
-        None,
-        "no scale-1 art at scale 2"
-    );
+    assert_eq!(cache.get_unread("drawn", 32), None, "no scale-1 art at scale 2");
     assert_eq!(cache.take_wanted(), [("drawn".to_string(), 32)]);
     cache.set_scale(1);
-    assert_eq!(
-        cache.get_unread("drawn", 32).flatten().as_deref(),
-        art.as_ref()
-    );
+    assert_eq!(cache.get_unread("drawn", 32).flatten().as_deref(), art.as_ref());
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -831,10 +679,7 @@ fn a_counted_name_whose_files_never_decode_stops_counting() {
     assert!(cache.has_unread("drawn"));
     let mut wanted = cache.take_wanted();
     wanted.sort();
-    assert_eq!(
-        wanted,
-        [("broken".to_string(), 16), ("drawn".to_string(), 16)]
-    );
+    assert_eq!(wanted, [("broken".to_string(), 16), ("drawn".to_string(), 16)]);
     let theme = cache.theme();
     let art = (wanted.into_iter())
         .map(|(n, px)| {
@@ -877,17 +722,10 @@ fn file_put_never_reads_the_file() {
     let name = pic.to_str().unwrap();
     let decoded = decode_file(&pic, 16, cache.scale());
     cache.put_file(name, 16, decoded.clone());
-    assert_eq!(
-        cache.file_put(name, 16).flatten().as_deref(),
-        decoded.as_ref()
-    );
+    assert_eq!(cache.file_put(name, 16).flatten().as_deref(), decoded.as_ref());
     assert_eq!(cache.file_put(name, 32), None);
     cache.put_file(name, 48, None);
-    assert_eq!(
-        cache.file_put(name, 48),
-        Some(None),
-        "a failed decode is kept"
-    );
+    assert_eq!(cache.file_put(name, 48), Some(None), "a failed decode is kept");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -901,10 +739,7 @@ fn a_new_theme_keeps_the_icon_files_and_the_ones_still_wanted() {
     assert_eq!(cache.theme_name(), "other");
     assert!(cache.file_put("/srv/icons/kept.png", 16).is_some());
     assert_eq!(cache.len(), 1, "the theme lookups go");
-    assert_eq!(
-        cache.take_wanted(),
-        [("/srv/icons/late.png".to_string(), 16)]
-    );
+    assert_eq!(cache.take_wanted(), [("/srv/icons/late.png".to_string(), 16)]);
 }
 
 /// A failed decode put in is a miss and stays.
@@ -940,9 +775,8 @@ fn a_read_past_the_file_cap_keeps_every_file() {
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     cache.file_cap = 4;
     let name = pic.to_str().unwrap();
-    let read: Vec<_> = (16..22)
-        .map(|px| (name.to_string(), px, decode_file(&pic, px, cache.scale())))
-        .collect();
+    let read: Vec<_> =
+        (16..22).map(|px| (name.to_string(), px, decode_file(&pic, px, cache.scale()))).collect();
     cache.put_files(read);
     assert!(
         (16..22).all(|px| cache.file_put(name, px).flatten().is_some()),
@@ -1005,14 +839,8 @@ fn a_size_only_the_scalable_range_covers_loads_its_file_scaled() {
     }
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     for (px, want) in [(16, 0xFF00_00FF), (24, 0xFFFF_0000), (48, 0xFF00_FF00)] {
-        let c = cache
-            .get("pic", px)
-            .unwrap_or_else(|| panic!("pic at {px}"));
-        assert_eq!(
-            (c.width, c.get(px / 2, px / 2)),
-            (px as u32, want),
-            "{px} px"
-        );
+        let c = cache.get("pic", px).unwrap_or_else(|| panic!("pic at {px}"));
+        assert_eq!((c.width, c.get(px / 2, px / 2)), (px as u32, want), "{px} px");
     }
     fs::remove_dir_all(&root).unwrap();
 }
@@ -1029,11 +857,7 @@ fn inherited_themes_come_before_hicolor() {
     for (theme, index, files) in [
         ("test", test_index, &[][..]),
         ("parent", parent_index, &["32x32/apps/both.png"][..]),
-        (
-            "hicolor",
-            hicolor_index,
-            &["16x16/apps/both.png", "16x16/apps/last.png"][..],
-        ),
+        ("hicolor", hicolor_index, &["16x16/apps/both.png", "16x16/apps/last.png"][..]),
     ] {
         let dir = root.join(theme);
         fs::create_dir_all(&dir).unwrap();
@@ -1046,14 +870,8 @@ fn inherited_themes_come_before_hicolor() {
     }
     let t = IconTheme::load("test", std::slice::from_ref(&root));
     assert_eq!(t.chain, ["test", "parent", "hicolor"]);
-    assert_eq!(
-        t.lookup("both", 16, 1),
-        Some(root.join("parent/32x32/apps/both.png"))
-    );
-    assert_eq!(
-        t.lookup("last", 16, 1),
-        Some(root.join("hicolor/16x16/apps/last.png"))
-    );
+    assert_eq!(t.lookup("both", 16, 1), Some(root.join("parent/32x32/apps/both.png")));
+    assert_eq!(t.lookup("last", 16, 1), Some(root.join("hicolor/16x16/apps/last.png")));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1071,12 +889,7 @@ fn cache_resolves_by_name_and_absolute_path_and_caches_misses() {
     assert_eq!(c.width, 8);
     // A miss is remembered.
     assert!(cache.get("late", 16).is_none());
-    write_png(
-        &root.join("test/16x16/apps/late.png"),
-        1,
-        1,
-        &[0, 0, 0, 255],
-    );
+    write_png(&root.join("test/16x16/apps/late.png"), 1, 1, &[0, 0, 0, 255]);
     assert!(cache.get("late", 16).is_none());
     // A hit is remembered.
     fs::remove_file(&icon).unwrap();
@@ -1095,10 +908,7 @@ fn a_scaled_cache_loads_the_device_size_and_keeps_the_logical_one() {
     write_png(&dir.join("32x32/apps/app.png"), 1, 1, &[0, 255, 0, 255]);
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     let one = cache.get("app", 16).unwrap();
-    assert_eq!(
-        (one.width, one.scale(), one.get(0, 0)),
-        (16, 1, 0xFFFF_0000)
-    );
+    assert_eq!((one.width, one.scale(), one.get(0, 0)), (16, 1, 0xFFFF_0000));
     cache.set_scale(2);
     let two = cache.get("app", 16).unwrap();
     assert_eq!((two.width, two.height, two.scale()), (16, 16, 2));
@@ -1112,11 +922,7 @@ fn crc32(bytes: &[u8]) -> u32 {
     for &b in bytes {
         crc ^= b as u32;
         for _ in 0..8 {
-            crc = if crc & 1 != 0 {
-                (crc >> 1) ^ 0xEDB8_8320
-            } else {
-                crc >> 1
-            };
+            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
         }
     }
     !crc
@@ -1130,11 +936,7 @@ fn png_to_canvas_names_the_size_it_refuses() {
     fs::remove_file(&p).unwrap();
     assert_eq!(png_to_canvas(&bytes, 2).unwrap_err(), "refusing a 3x2 png");
     assert_eq!(png_to_canvas(&bytes, 3).unwrap().width, 3);
-    assert!(
-        png_to_canvas(b"not a png", 16)
-            .unwrap_err()
-            .starts_with("bad png header")
-    );
+    assert!(png_to_canvas(b"not a png", 16).unwrap_err().starts_with("bad png header"));
 }
 
 #[test]
@@ -1143,20 +945,10 @@ fn a_resampled_png_decode_is_the_box_average_of_the_whole_picture() {
     let rgba: Vec<u8> = (0..w * h)
         .flat_map(|i| {
             let (x, y) = (i % w, i / w);
-            [
-                (x * 7) as u8,
-                (y * 11) as u8,
-                (x * y) as u8,
-                (40 + x * 5) as u8,
-            ]
+            [(x * 7) as u8, (y * 11) as u8, (x * y) as u8, (40 + x * 5) as u8]
         })
         .collect();
-    let rgb: Vec<u8> = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .flat_map(|p| [p[0], p[1], p[2]])
-        .collect();
+    let rgb: Vec<u8> = rgba.as_chunks::<4>().0.iter().flat_map(|p| [p[0], p[1], p[2]]).collect();
     let encode = |color, data: &[u8]| {
         let mut out = Vec::new();
         let mut enc = png::Encoder::new(&mut out, w, h);
@@ -1167,18 +959,11 @@ fn a_resampled_png_decode_is_the_box_average_of_the_whole_picture() {
         writer.finish().unwrap();
         out
     };
-    for bytes in [
-        encode(png::ColorType::Rgba, &rgba),
-        encode(png::ColorType::Rgb, &rgb),
-    ] {
+    for bytes in [encode(png::ColorType::Rgba, &rgba), encode(png::ColorType::Rgb, &rgb)] {
         let whole = png_to_canvas(&bytes, 64).unwrap();
         for size in [(10, 6), (37, 4), (5, 23), (37, 23), (1, 1)] {
             let got = png_to_canvas_resampled(&bytes, 64, |_, _| size).unwrap();
-            assert_eq!(
-                got.pixels,
-                whole.resample_box(size.0, size.1).pixels,
-                "{size:?}"
-            );
+            assert_eq!(got.pixels, whole.resample_box(size.0, size.1).pixels, "{size:?}");
         }
         let grown = png_to_canvas_resampled(&bytes, 64, |_, _| (80, 50)).unwrap();
         assert_eq!((grown.width, grown.height), (w, h), "never larger");
@@ -1231,11 +1016,9 @@ fn channel_gap(a: &Canvas, b: &Canvas) -> u32 {
 
 #[test]
 fn an_interlaced_png_over_1024_px_fits_close_to_the_box_average_of_its_whole_picture() {
-    for ((w, h), fit) in [
-        ((2048, 1536), (32, 24)),
-        ((2050, 1539), (40, 30)),
-        ((1100, 1100), (500, 500)),
-    ] {
+    for ((w, h), fit) in
+        [((2048, 1536), (32, 24)), ((2050, 1539), (40, 30)), ((1100, 1100), (500, 500))]
+    {
         let rgba = ramp(w, h);
         let got = png_to_canvas_resampled(&interlaced_png(w, h, 4, &rgba), 4096, |_, _| fit)
             .unwrap_or_else(|e| panic!("{w}x{h}: {e}"));
@@ -1264,21 +1047,13 @@ fn an_interlaced_png_up_to_1024_px_keeps_its_whole_decode() {
     let rgba: Vec<u8> = (0..w * h)
         .flat_map(|i| {
             let v = i.wrapping_mul(2_654_435_761) >> 8;
-            [
-                v as u8,
-                (v >> 8) as u8,
-                (v >> 16) as u8,
-                255 - (i % 7) as u8 * 30,
-            ]
+            [v as u8, (v >> 8) as u8, (v >> 16) as u8, 255 - (i % 7) as u8 * 30]
         })
         .collect();
     let png = interlaced_png(w, h, 4, &rgba);
     let got = png_to_canvas_resampled(&png, 4096, |_, _| (40, 30)).unwrap();
     let whole = png_to_canvas(&png, 1024).unwrap().resample_box(40, 30);
-    assert!(
-        got.pixels == whole.pixels,
-        "the whole picture's box average"
-    );
+    assert!(got.pixels == whole.pixels, "the whole picture's box average");
 }
 
 #[test]
@@ -1346,12 +1121,7 @@ fn decode_refuses_files_that_are_not_regular() {
 #[test]
 fn misses_are_bounded_and_never_evict_hits() {
     let root = fixture("test", INDEX, &["32x32/apps/app.png"]);
-    write_png(
-        &root.join("test/32x32/apps/app.png"),
-        1,
-        1,
-        &[255, 0, 0, 255],
-    );
+    write_png(&root.join("test/32x32/apps/app.png"), 1, 1, &[255, 0, 0, 255]);
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     assert!(cache.get("app", 32).is_some());
     for i in 0..(MISS_CAP * 3) {
@@ -1367,12 +1137,7 @@ fn misses_are_bounded_and_never_evict_hits() {
 #[test]
 fn has_remembers_its_answer_per_name() {
     let root = fixture("test", INDEX, &["32x32/apps/app.png"]);
-    write_png(
-        &root.join("test/32x32/apps/app.png"),
-        1,
-        1,
-        &[255, 0, 0, 255],
-    );
+    write_png(&root.join("test/32x32/apps/app.png"), 1, 1, &[255, 0, 0, 255]);
     let cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     assert!(cache.has("app"));
     assert!(!cache.has("nope"));
@@ -1387,11 +1152,7 @@ fn a_broken_file_gives_way_to_the_next_candidate() {
     let root = fixture(
         "test",
         INDEX,
-        &[
-            "32x32/apps/app.png",
-            "32x32/apps/gone.png",
-            "16x16/apps/app.png",
-        ],
+        &["32x32/apps/app.png", "32x32/apps/gone.png", "16x16/apps/app.png"],
     );
     let (test, hicolor) = (root.join("test"), root.join("hicolor"));
     fs::write(test.join("32x32/apps/app.png"), b"not a png").unwrap();
@@ -1403,26 +1164,12 @@ fn a_broken_file_gives_way_to_the_next_candidate() {
         "[Icon Theme]\nName=Hicolor\nDirectories=48x48/apps\n\n[48x48/apps]\nSize=48\nType=Fixed\n",
     )
     .unwrap();
-    write_png(
-        &hicolor.join("48x48/apps/gone.png"),
-        1,
-        1,
-        &[0, 0, 255, 255],
-    );
+    write_png(&hicolor.join("48x48/apps/gone.png"), 1, 1, &[0, 0, 255, 255]);
     let theme = IconTheme::load("test", std::slice::from_ref(&root));
-    assert_eq!(
-        theme.lookup("app", 32, 1),
-        Some(test.join("32x32/apps/app.png"))
-    );
+    assert_eq!(theme.lookup("app", 32, 1), Some(test.join("32x32/apps/app.png")));
     let mut cache = IconCache::new(theme);
-    assert_eq!(
-        cache.get("app", 32).map(|c| c.get(16, 16)),
-        Some(0xFFFF_0000)
-    );
-    assert_eq!(
-        cache.get("gone", 32).map(|c| c.get(16, 16)),
-        Some(0xFF00_00FF)
-    );
+    assert_eq!(cache.get("app", 32).map(|c| c.get(16, 16)), Some(0xFFFF_0000));
+    assert_eq!(cache.get("gone", 32).map(|c| c.get(16, 16)), Some(0xFF00_00FF));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -1432,21 +1179,12 @@ fn has_answers_no_for_a_name_with_only_broken_files() {
     let root = fixture(
         "test",
         INDEX,
-        &[
-            "32x32/apps/broken.png",
-            "32x32/apps/half.png",
-            "16x16/apps/legacy.xpm",
-        ],
+        &["32x32/apps/broken.png", "32x32/apps/half.png", "16x16/apps/legacy.xpm"],
     );
     let apps = root.join("test/32x32/apps");
     fs::write(apps.join("broken.png"), b"not a png").unwrap();
     fs::write(apps.join("half.png"), b"not a png").unwrap();
-    write_png(
-        &root.join("test/16x16/apps/half.png"),
-        1,
-        1,
-        &[255, 0, 0, 255],
-    );
+    write_png(&root.join("test/16x16/apps/half.png"), 1, 1, &[255, 0, 0, 255]);
     let cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     assert!(!cache.has("broken"));
     assert!(!cache.has("legacy"), "xpm is not decoded");
@@ -1461,12 +1199,7 @@ fn a_fetch_at_the_probe_size_takes_what_has_decoded() {
         for scale in [1, 2] {
             let tag = format!("probe{probe}-{scale}");
             let root = fixture("test", INDEX, &["16x16/apps/app.png"]);
-            write_png(
-                &root.join("test/16x16/apps/app.png"),
-                1,
-                1,
-                &[255, 0, 0, 255],
-            );
+            write_png(&root.join("test/16x16/apps/app.png"), 1, 1, &[255, 0, 0, 255]);
             let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
             cache.set_scale(scale);
             if let Some(px) = set {
@@ -1480,10 +1213,7 @@ fn a_fetch_at_the_probe_size_takes_what_has_decoded() {
                 ((probe as u32, probe as u32), scale, 0xFFFF_0000),
                 "{tag}"
             );
-            assert!(
-                cache.get("app", other).is_none(),
-                "{tag}: {other} px reads the disk"
-            );
+            assert!(cache.get("app", other).is_none(), "{tag}: {other} px reads the disk");
         }
     }
 }
@@ -1492,36 +1222,21 @@ fn a_fetch_at_the_probe_size_takes_what_has_decoded() {
 fn a_listing_fetches_the_drawn_sizes_and_adds_a_new_views() {
     let root = fixture("test", INDEX, &["16x16/apps/app.png", "32x32/apps/app.png"]);
     for (f, px) in [("16x16/apps/app.png", 16), ("32x32/apps/app.png", 32)] {
-        write_png(
-            &root.join("test").join(f),
-            px,
-            px,
-            &vec![255; (px * px * 4) as usize],
-        );
+        write_png(&root.join("test").join(f), px, px, &vec![255; (px * px * 4) as usize]);
     }
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     let mut icons = ListingIcons::default().drawing([false, false, true, false]);
     let held = icons.get(&mut cache, "app");
     let width = |s: &ListingSizes| s.clone().map(|c| c.map(|c| c.width));
     assert_eq!(width(&held), [None, None, Some(48), None]);
-    assert!(
-        icons
-            .draw(&mut cache, [false, false, true, false])
-            .is_empty()
-    );
+    assert!(icons.draw(&mut cache, [false, false, true, false]).is_empty());
 
     let swaps = icons.draw(&mut cache, [true, false, false, false]);
     assert_eq!(swaps.len(), 1);
     let (old, new) = &swaps[0];
-    assert!(std::rc::Rc::ptr_eq(
-        old[2].as_ref().unwrap(),
-        held[2].as_ref().unwrap()
-    ));
+    assert!(std::rc::Rc::ptr_eq(old[2].as_ref().unwrap(), held[2].as_ref().unwrap()));
     assert_eq!(width(new), [Some(16), None, Some(48), None]);
-    assert!(std::rc::Rc::ptr_eq(
-        new[2].as_ref().unwrap(),
-        held[2].as_ref().unwrap()
-    ));
+    assert!(std::rc::Rc::ptr_eq(new[2].as_ref().unwrap(), held[2].as_ref().unwrap()));
     let other = icons.get(&mut cache, "other-app");
     assert_eq!(width(&other), [Some(16), None, Some(48), None]);
     assert!(
@@ -1543,10 +1258,7 @@ fn an_unread_listing_without_a_theme_wears_reprises_own_pictures() {
         for (c, px) in held.iter().zip(LISTING_PX) {
             let c = c.as_ref().expect("a picture");
             assert_eq!((c.width, c.scale()), (px as u32, 2), "{name} at {px}");
-            assert!(
-                c.pixels == crate::art::standin::draw(&[name], px, 2).pixels,
-                "{name} at {px}"
-            );
+            assert!(c.pixels == crate::art::standin::draw(&[name], px, 2).pixels, "{name} at {px}");
         }
     }
     assert!(!icons.waits(), "nothing to wait for");
@@ -1567,17 +1279,10 @@ fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
         (s.iter()).all(|c| c.as_ref().is_some_and(|c| c.pixels.iter().all(|&p| p == 0)))
     };
     assert!(blank(&held) && blank(&broken), "blank stand-ins");
-    assert_eq!(
-        held.clone().map(|c| c.map(|c| c.width)),
-        [Some(16), Some(32), Some(48), Some(94)]
-    );
+    assert_eq!(held.clone().map(|c| c.map(|c| c.width)), [Some(16), Some(32), Some(48), Some(94)]);
     assert!(icons.waits());
     assert!(cache.is_empty(), "nothing decoded");
-    assert_eq!(
-        icons.landed(&mut cache),
-        (Vec::new(), Vec::new()),
-        "nothing landed yet"
-    );
+    assert_eq!(icons.landed(&mut cache), (Vec::new(), Vec::new()), "nothing landed yet");
 
     let theme = cache.theme();
     let art: Vec<_> = (cache.take_wanted().into_iter())
@@ -1596,10 +1301,7 @@ fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
     let (_, new) = (swaps.iter())
         .find(|(o, _)| worn(o) == worn(&held))
         .expect("drawn's swap from the stand-in it wore");
-    assert!(
-        new.iter()
-            .all(|c| c.as_ref().is_some_and(|c| c.get(4, 4) == 0xFFFF_0000))
-    );
+    assert!(new.iter().all(|c| c.as_ref().is_some_and(|c| c.get(4, 4) == 0xFFFF_0000)));
     assert!(!icons.waits());
     assert_eq!(icons.landed(&mut cache), (Vec::new(), Vec::new()));
     fs::remove_dir_all(&root).unwrap();
@@ -1608,12 +1310,7 @@ fn an_unread_listing_wears_a_stand_in_until_its_svg_lands() {
 #[test]
 fn a_shared_hit_is_the_cached_canvas_itself() {
     let root = fixture("test", INDEX, &["32x32/apps/app.png"]);
-    write_png(
-        &root.join("test/32x32/apps/app.png"),
-        1,
-        1,
-        &[255, 0, 0, 255],
-    );
+    write_png(&root.join("test/32x32/apps/app.png"), 1, 1, &[255, 0, 0, 255]);
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     let a = cache.get_shared("app", 32).unwrap();
     let b = cache.get_shared("app", 32).unwrap();
@@ -1632,12 +1329,8 @@ fn cache_keys_on_the_extra_roots_too() {
     write_png(&a.join("app.png"), 1, 1, &[255, 0, 0, 255]);
     write_png(&b.join("app.png"), 1, 1, &[0, 0, 255, 255]);
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
-    let ca = cache
-        .get_with_extra("app", 8, std::slice::from_ref(&a))
-        .unwrap();
-    let cb = cache
-        .get_with_extra("app", 8, std::slice::from_ref(&b))
-        .unwrap();
+    let ca = cache.get_with_extra("app", 8, std::slice::from_ref(&a)).unwrap();
+    let cb = cache.get_with_extra("app", 8, std::slice::from_ref(&b)).unwrap();
     assert_eq!(ca.get(4, 4), 0xFFFF_0000);
     assert_eq!(cb.get(4, 4), 0xFF00_00FF);
     fs::remove_dir_all(&root).unwrap();
@@ -1810,11 +1503,7 @@ fn cached_fixture() -> (PathBuf, PathBuf) {
     }
     std::os::unix::fs::symlink("gone.png", system.join("test/16x16/apps/dangling.png")).unwrap();
     fs::write(system.join("bare.png"), b"").unwrap();
-    for theme in [
-        system.join("test"),
-        system.join("hicolor"),
-        user.join("test"),
-    ] {
+    for theme in [system.join("test"), system.join("hicolor"), user.join("test")] {
         write_cache(&theme);
     }
     let written = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(2_000_000);
@@ -1822,11 +1511,7 @@ fn cached_fixture() -> (PathBuf, PathBuf) {
     for dir in all_dirs(&top) {
         set_mtime(&dir, before);
     }
-    for theme in [
-        system.join("test"),
-        system.join("hicolor"),
-        user.join("test"),
-    ] {
+    for theme in [system.join("test"), system.join("hicolor"), user.join("test")] {
         set_mtime(&theme.join(themecache::FILE), written);
     }
     fs::remove_file(system.join("hicolor/16x16/apps/gone.png")).unwrap();
@@ -1836,10 +1521,7 @@ fn cached_fixture() -> (PathBuf, PathBuf) {
     // Like a copy keeping times: only the new parent shows the change.
     set_mtime(&system.join("test/22x22/apps"), before);
     set_mtime(&system.join("test"), before);
-    set_mtime(
-        &user.join("test"),
-        written + std::time::Duration::from_secs(1),
-    );
+    set_mtime(&user.join("test"), written + std::time::Duration::from_secs(1));
     (system, user)
 }
 
@@ -1890,23 +1572,11 @@ fn a_theme_cache_picks_the_files_the_listings_pick() {
             }
         }
     }
-    assert_eq!(
-        cached.lookup("late", 48, 1),
-        Some(system.join("hicolor/48x48/apps/late.png"))
-    );
-    assert_eq!(
-        cached.lookup("new", 22, 1),
-        Some(system.join("test/22x22/apps/new.png"))
-    );
-    assert_eq!(
-        cached.lookup("u", 16, 1),
-        Some(user.join("test/16x16/apps/u.png"))
-    );
+    assert_eq!(cached.lookup("late", 48, 1), Some(system.join("hicolor/48x48/apps/late.png")));
+    assert_eq!(cached.lookup("new", 22, 1), Some(system.join("test/22x22/apps/new.png")));
+    assert_eq!(cached.lookup("u", 16, 1), Some(user.join("test/16x16/apps/u.png")));
     // The listing names a dangling link, which never decodes; the cache skips it.
-    assert_eq!(
-        listed.lookup("dangling", 16, 1),
-        Some(system.join("test/16x16/apps/dangling.png"))
-    );
+    assert_eq!(listed.lookup("dangling", 16, 1), Some(system.join("test/16x16/apps/dangling.png")));
     assert_eq!(cached.lookup("dangling", 16, 1), None);
     fs::remove_dir_all(system.parent().unwrap()).unwrap();
 }
@@ -1918,10 +1588,7 @@ fn an_icon_installed_or_removed_after_a_lookup_shows_once_reloaded() {
     let apps = system.join("test/16x16/apps");
     let t = icons.theme();
     assert_eq!(t.lookup("fresh", 16, 1), None);
-    assert_eq!(
-        t.lookup("t", 16, 1),
-        Some(system.join("test/24x24/apps/t.png"))
-    );
+    assert_eq!(t.lookup("t", 16, 1), Some(system.join("test/24x24/apps/t.png")));
     assert_eq!(t.lookup("b", 16, 1), Some(apps.join("b.svg")));
     assert!(t.watch_dirs().contains(&apps));
     fs::write(apps.join("fresh.png"), b"").unwrap();
@@ -1932,10 +1599,7 @@ fn an_icon_installed_or_removed_after_a_lookup_shows_once_reloaded() {
     let t = icons.theme();
     assert_eq!(t.lookup("fresh", 16, 1), Some(apps.join("fresh.png")));
     assert_eq!(t.lookup("t", 16, 1), Some(apps.join("t.png")));
-    assert_eq!(
-        t.lookup("b", 16, 1),
-        Some(system.join("test/16x16@2/apps/b.png"))
-    );
+    assert_eq!(t.lookup("b", 16, 1), Some(system.join("test/16x16@2/apps/b.png")));
     fs::remove_file(apps.join("fresh.png")).unwrap();
     assert_eq!(t.reload().lookup("fresh", 16, 1), None);
     fs::remove_dir_all(system.parent().unwrap()).unwrap();
@@ -1971,18 +1635,12 @@ fn watched_directories_are_the_roots_homes_and_each_size_directory_or_its_parent
 fn warming_reads_every_directory_and_keeps_the_answers() {
     let (system, user) = cached_fixture();
     let roots = [user.clone(), system.clone()];
-    let (cold, warm) = (
-        IconTheme::load("test", &roots),
-        IconTheme::load("test", &roots),
-    );
+    let (cold, warm) = (IconTheme::load("test", &roots), IconTheme::load("test", &roots));
     warm.warm();
     assert!(warm.listings.iter().all(|l| l.get().is_some()));
     for name in NAMES {
         for (size, scale) in [(16, 1), (22, 1), (48, 1), (16, 2)] {
-            assert_eq!(
-                warm.lookup(name, size, scale),
-                cold.lookup(name, size, scale)
-            );
+            assert_eq!(warm.lookup(name, size, scale), cold.lookup(name, size, scale));
         }
     }
     fs::remove_dir_all(system.parent().unwrap()).unwrap();
@@ -2007,43 +1665,22 @@ fn only_directories_that_exist_and_changed_since_the_cache_are_listed() {
     };
     assert!(names(&system.join("test/16x16/apps")).is_none());
     assert!(names(&system.join("hicolor/scalable/apps")).is_none());
-    assert_eq!(
-        names(&system.join("test/22x22/apps")),
-        Some(vec!["new.png"])
-    );
-    assert_eq!(
-        names(&system.join("hicolor/48x48/apps")),
-        Some(vec!["h.png", "late.png"])
-    );
-    assert_eq!(
-        names(&system.join("hicolor/16x16/apps")),
-        Some(vec!["h.png"])
-    );
+    assert_eq!(names(&system.join("test/22x22/apps")), Some(vec!["new.png"]));
+    assert_eq!(names(&system.join("hicolor/48x48/apps")), Some(vec!["h.png", "late.png"]));
+    assert_eq!(names(&system.join("hicolor/16x16/apps")), Some(vec!["h.png"]));
     assert_eq!(names(&user.join("test/16x16/apps")), Some(vec!["u.png"]));
     assert!(
         !t.dirs.iter().any(|d| d.path.starts_with(user.join("base"))),
         "a root without the theme adds none of its directories"
     );
-    let base = t
-        .homes
-        .iter()
-        .find(|h| h.path == system.join("base"))
-        .unwrap();
+    let base = t.homes.iter().find(|h| h.path == system.join("base")).unwrap();
     let HomeState::Listed(entries) = base.state() else {
         panic!("base has no cache");
     };
-    let mut above: Vec<String> = entries
-        .lock()
-        .unwrap()
-        .keys()
-        .map(|k| k.to_str().unwrap().to_string())
-        .collect();
+    let mut above: Vec<String> =
+        entries.lock().unwrap().keys().map(|k| k.to_str().unwrap().to_string()).collect();
     above.sort();
-    assert_eq!(
-        above,
-        ["", "16x16", "32x32", "scalable"],
-        "only parents that exist"
-    );
+    assert_eq!(above, ["", "16x16", "32x32", "scalable"], "only parents that exist");
     fs::remove_dir_all(system.parent().unwrap()).unwrap();
 }
 
@@ -2060,10 +1697,7 @@ fn a_name_the_theme_lacks_wears_its_stand_in_and_an_own_icon_wins() {
     );
     let t = IconTheme::load("test", std::slice::from_ref(&root));
     let at = |f: &str| Some(root.join("test/32x32/apps").join(f));
-    assert_eq!(
-        t.lookup("polkit-gnome-authorization", 32, 1),
-        at("dialog-password.png")
-    );
+    assert_eq!(t.lookup("polkit-gnome-authorization", 32, 1), at("dialog-password.png"));
     assert_eq!(
         t.lookup("preferences-system-power-management", 32, 1),
         at("gnome-power-manager.png"),
@@ -2086,16 +1720,9 @@ fn a_name_the_theme_lacks_wears_its_stand_in_and_an_own_icon_wins() {
         Some(breeze.join("preferences-system-time.png")),
         "with no stand-in in the theme, the fallback's name"
     );
-    fs::write(
-        root.join("test/32x32/apps/polkit-gnome-authorization.png"),
-        b"",
-    )
-    .unwrap();
+    fs::write(root.join("test/32x32/apps/polkit-gnome-authorization.png"), b"").unwrap();
     let t = t.reload();
-    assert_eq!(
-        t.lookup("polkit-gnome-authorization", 32, 1),
-        at("polkit-gnome-authorization.png")
-    );
+    assert_eq!(t.lookup("polkit-gnome-authorization", 32, 1), at("polkit-gnome-authorization.png"));
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -2129,10 +1756,9 @@ fn paint_wears_a_paint_programs_palette_before_the_graphics_category() {
 #[test]
 fn breeze_installed_beside_adwaita_only_adds_the_names_adwaita_lacks() {
     let root = fixture("test", INDEX, &[]);
-    for (theme, files) in [
-        ("Adwaita", &["folder.png"][..]),
-        ("breeze", &["folder.png", "kate.png"]),
-    ] {
+    for (theme, files) in
+        [("Adwaita", &["folder.png"][..]), ("breeze", &["folder.png", "kate.png"])]
+    {
         let dir = root.join(theme).join("32x32/apps");
         fs::create_dir_all(&dir).unwrap();
         fs::write(root.join(theme).join("index.theme"), INDEX).unwrap();
@@ -2145,14 +1771,8 @@ fn breeze_installed_beside_adwaita_only_adds_the_names_adwaita_lacks() {
     };
     let file = |p: &str| Some(root.join(p));
     for configured in ["test", "hicolor"] {
-        assert_eq!(
-            found(configured, "folder"),
-            file("Adwaita/32x32/apps/folder.png")
-        );
-        assert_eq!(
-            found(configured, "kate"),
-            file("breeze/32x32/apps/kate.png")
-        );
+        assert_eq!(found(configured, "folder"), file("Adwaita/32x32/apps/folder.png"));
+        assert_eq!(found(configured, "kate"), file("breeze/32x32/apps/kate.png"));
     }
     assert_eq!(
         found("breeze", "folder"),
@@ -2171,21 +1791,11 @@ fn a_list_tries_every_name_in_the_configured_theme_before_a_fallback() {
         fs::write(root.join(theme).join("index.theme"), INDEX).unwrap();
         fs::write(dir.join(format!("{file}.png")), b"").unwrap();
     }
-    let names = [
-        "mail-send",
-        "mail-message-new",
-        "mail-forward",
-        "internet-mail",
-    ];
+    let names = ["mail-send", "mail-message-new", "mail-forward", "internet-mail"];
     let t = IconTheme::load("test", std::slice::from_ref(&root));
     assert_eq!(
         t.rank(&names),
-        [
-            "mail-forward",
-            "mail-send",
-            "mail-message-new",
-            "internet-mail"
-        ],
+        ["mail-forward", "mail-send", "mail-message-new", "internet-mail"],
         "the configured theme's mail-forward first, the rest in list order"
     );
     assert_eq!(
@@ -2196,12 +1806,7 @@ fn a_list_tries_every_name_in_the_configured_theme_before_a_fallback() {
     let t = IconTheme::load("hicolor", std::slice::from_ref(&root));
     assert_eq!(
         t.rank(&names),
-        [
-            "mail-message-new",
-            "mail-send",
-            "mail-forward",
-            "internet-mail"
-        ],
+        ["mail-message-new", "mail-send", "mail-forward", "internet-mail"],
         "a configured hicolor is the configured theme"
     );
     fs::remove_dir_all(&root).unwrap();
@@ -2216,20 +1821,12 @@ fn draws_own_sizes(name: &str, set: &[&'static crate::art::icons::Icon]) {
     assert_eq!(sides, [16, 24, 32, 48], "{name} ships 16, 24, 32 and 48 px");
     for icon in set {
         let px = icon.size().0 as i32;
-        assert_eq!(
-            c.get(name, px),
-            Some(icon.canvas()),
-            "{name} at {px} is its {px} px drawing"
-        );
+        assert_eq!(c.get(name, px), Some(icon.canvas()), "{name} at {px} is its {px} px drawing");
     }
     for (px, icon) in [(64, set[2]), (96, set[3])] {
         let mut doubled = Canvas::new(px as u32, px as u32);
         icon.paint(&mut doubled, 0, 0, 2);
-        assert_eq!(
-            c.get(name, px),
-            Some(doubled),
-            "{name} at {px} doubles a drawing"
-        );
+        assert_eq!(c.get(name, px), Some(doubled), "{name} at {px} doubles a drawing");
     }
 }
 
@@ -2309,22 +1906,13 @@ fn text_plain_is_the_themes_own_else_reprises_lined_page() {
     );
     fs::remove_file(dir.join("text-plain.png")).unwrap();
 
-    fs::copy(
-        dir.join("document.png"),
-        dir.join("gnome-mime-text-plain.png"),
-    )
-    .unwrap();
+    fs::copy(dir.join("document.png"), dir.join("gnome-mime-text-plain.png")).unwrap();
     assert_eq!(
         cache(1).get("text-plain", 16),
         Some(TEXT_16.canvas()),
         "a copy of the generic document"
     );
-    write_png(
-        &dir.join("gnome-mime-text-plain.png"),
-        1,
-        1,
-        &[255, 0, 0, 255],
-    );
+    write_png(&dir.join("gnome-mime-text-plain.png"), 1, 1, &[255, 0, 0, 255]);
     let theirs = cache(1).get("text-plain", 16).unwrap();
     assert_eq!(theirs.get(0, 0), 0xFFFF_0000, "the theme's legacy spelling");
     fs::remove_file(dir.join("gnome-mime-text-plain.png")).unwrap();
@@ -2343,19 +1931,12 @@ fn a_printer_is_the_chains_own_else_reprises_and_its_error_badges_that_printer()
     use std::os::unix::fs::symlink;
     const DEVICES_INDEX: &str = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/devices,16x16/status\n\n[16x16/devices]\nSize=16\nType=Fixed\n\n[16x16/status]\nSize=16\nType=Fixed\n";
     let root = fixture("test", DEVICES_INDEX, &[]);
-    let (devices, status) = (
-        root.join("test/16x16/devices"),
-        root.join("test/16x16/status"),
-    );
+    let (devices, status) = (root.join("test/16x16/devices"), root.join("test/16x16/status"));
     fs::create_dir_all(&devices).unwrap();
     fs::create_dir_all(&status).unwrap();
     let breeze = root.join("breeze/16x16/devices");
     fs::create_dir_all(&breeze).unwrap();
-    fs::write(
-        root.join("breeze/index.theme"),
-        DEVICES_INDEX.replace("16x16/status", "x"),
-    )
-    .unwrap();
+    fs::write(root.join("breeze/index.theme"), DEVICES_INDEX.replace("16x16/status", "x")).unwrap();
     write_png(&breeze.join("printer.png"), 1, 1, &[0, 255, 0, 255]);
     let cache = |scale| {
         let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
@@ -2368,29 +1949,14 @@ fn a_printer_is_the_chains_own_else_reprises_and_its_error_badges_that_printer()
     assert!(one.has("printer") && one.has("printer-error"));
     assert_eq!(one.get("printer", 16), Some(PRINTER_16.canvas()));
     assert_eq!(one.get("printer", 32), Some(PRINTER_32.canvas()));
-    assert_eq!(
-        cache(2).get("printer", 16),
-        Some(PRINTER_32.canvas().at_scale(2))
-    );
+    assert_eq!(cache(2).get("printer", 16), Some(PRINTER_32.canvas().at_scale(2)));
     assert_eq!(one.get("printer-error", 16), badged(PRINTER_16.canvas()));
-    assert_eq!(
-        cache(2).get("printer-error", 16),
-        badged(PRINTER_32.canvas().at_scale(2))
-    );
+    assert_eq!(cache(2).get("printer-error", 16), badged(PRINTER_32.canvas().at_scale(2)));
 
-    write_png(
-        &devices.join("printer.png"),
-        16,
-        16,
-        &[255, 0, 0, 255].repeat(256),
-    );
+    write_png(&devices.join("printer.png"), 16, 16, &[255, 0, 0, 255].repeat(256));
     let mut red = Canvas::new(16, 16);
     red.pixels.fill(0xFFFF_0000);
-    assert_eq!(
-        cache(1).get("printer", 16),
-        Some(red.clone()),
-        "the chain's own printer"
-    );
+    assert_eq!(cache(1).get("printer", 16), Some(red.clone()), "the chain's own printer");
     assert_eq!(
         cache(1).get("printer-error", 16),
         badged(red.clone()),
@@ -2423,19 +1989,11 @@ fn glass_printer_is_glass_tray_printer_unless_the_chain_has_one() {
         |px| crate::interfaces::tray_art(Interface::Glass, TrayArt::Printer { error: false }, px);
     let index = "[Icon Theme]\nName=Test\nInherits=hicolor\nDirectories=16x16/devices\n\n[16x16/devices]\nSize=16\nType=Fixed\n";
     let root = fixture("test", index, &[]);
-    let (mine, breeze) = (
-        root.join("test/16x16/devices"),
-        root.join("breeze/16x16/devices"),
-    );
+    let (mine, breeze) = (root.join("test/16x16/devices"), root.join("breeze/16x16/devices"));
     fs::create_dir_all(&mine).unwrap();
     fs::create_dir_all(&breeze).unwrap();
     fs::write(root.join("breeze/index.theme"), index).unwrap();
-    write_png(
-        &breeze.join("printer.png"),
-        16,
-        16,
-        &[0, 255, 0, 255].repeat(256),
-    );
+    write_png(&breeze.join("printer.png"), 16, 16, &[0, 255, 0, 255].repeat(256));
     let cache = |scale| {
         let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
         c.set_scale(scale);
@@ -2443,11 +2001,7 @@ fn glass_printer_is_glass_tray_printer_unless_the_chain_has_one() {
     };
     assert!(cache(1).has(GLASS_PRINTER_ICON));
     for px in [16, 32, 48] {
-        assert_eq!(
-            cache(1).get(GLASS_PRINTER_ICON, px),
-            Some(tray(px)),
-            "at {px}"
-        );
+        assert_eq!(cache(1).get(GLASS_PRINTER_ICON, px), Some(tray(px)), "at {px}");
     }
     assert_eq!(
         cache(2).get(GLASS_PRINTER_ICON, 16),
@@ -2455,12 +2009,7 @@ fn glass_printer_is_glass_tray_printer_unless_the_chain_has_one() {
         "scale 2 draws the 32 px picture"
     );
 
-    write_png(
-        &mine.join("printer.png"),
-        16,
-        16,
-        &[255, 0, 0, 255].repeat(256),
-    );
+    write_png(&mine.join("printer.png"), 16, 16, &[255, 0, 0, 255].repeat(256));
     assert_eq!(
         cache(1).get(GLASS_PRINTER_ICON, 16).unwrap().get(0, 0),
         0xFFFF_0000,
@@ -2497,16 +2046,9 @@ fn a_glyph_printer_gives_way_to_reprises_under_the_badge() {
     );
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     let printer = cache.get_with_extra("printer", 16, &[]).unwrap();
-    assert!(
-        crate::icon::is_symbolic(&printer),
-        "the tray's printer is the glyph"
-    );
+    assert!(crate::icon::is_symbolic(&printer), "the tray's printer is the glyph");
     let badged = Some(over_ink(&PRINTER_16.canvas(), Badge::Error));
-    assert_eq!(
-        cache.get_with_extra("printer-error", 16, &[]),
-        badged,
-        "the tray"
-    );
+    assert_eq!(cache.get_with_extra("printer-error", 16, &[]), badged, "the tray");
     assert_eq!(cache.get("printer-error", 16), badged, "a plain get");
     fs::remove_dir_all(&root).unwrap();
 }
@@ -2533,18 +2075,8 @@ fn a_printer_error_linked_to_any_printer_file_badges_the_printer() {
     for d in dirs.iter().flatten() {
         fs::create_dir_all(at(d)).unwrap();
     }
-    write_png(
-        &at("16x16/devices/printer.png"),
-        16,
-        16,
-        &[255, 0, 0, 255].repeat(256),
-    );
-    write_png(
-        &at("22x22/devices/printer.png"),
-        22,
-        22,
-        &[0, 0, 255, 255].repeat(22 * 22),
-    );
+    write_png(&at("16x16/devices/printer.png"), 16, 16, &[255, 0, 0, 255].repeat(256));
+    write_png(&at("22x22/devices/printer.png"), 22, 22, &[0, 0, 255, 255].repeat(22 * 22));
     let mut red = Canvas::new(16, 16);
     red.pixels.fill(0xFFFF_0000);
     let error = || {
@@ -2554,17 +2086,9 @@ fn a_printer_error_linked_to_any_printer_file_badges_the_printer() {
     let badged = Some(over_ink(&red, Badge::Error));
 
     for d in ["16x16", "22x22"] {
-        symlink(
-            "../devices/printer.png",
-            at(d).join("status/printer-error.png"),
-        )
-        .unwrap();
+        symlink("../devices/printer.png", at(d).join("status/printer-error.png")).unwrap();
     }
-    assert_eq!(
-        error(),
-        badged,
-        "each size's printer-error links to its printer"
-    );
+    assert_eq!(error(), badged, "each size's printer-error links to its printer");
     for d in ["16x16", "22x22"] {
         fs::remove_file(at(d).join("status/printer-error.png")).unwrap();
     }
@@ -2574,34 +2098,13 @@ fn a_printer_error_linked_to_any_printer_file_badges_the_printer() {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="lime"/></svg>"#,
     )
     .unwrap();
-    symlink(
-        "../devices/printer.svg",
-        at("scalable/status/printer-error.svg"),
-    )
-    .unwrap();
-    assert_eq!(
-        error(),
-        badged,
-        "a scalable printer-error links to the scalable printer"
-    );
+    symlink("../devices/printer.svg", at("scalable/status/printer-error.svg")).unwrap();
+    assert_eq!(error(), badged, "a scalable printer-error links to the scalable printer");
     fs::remove_file(at("scalable/status/printer-error.svg")).unwrap();
 
-    write_png(
-        &at("16x16/devices/gnome-dev-printer.png"),
-        1,
-        1,
-        &[0, 255, 0, 255],
-    );
-    symlink(
-        "../devices/gnome-dev-printer.png",
-        at("16x16/status/printer-error.png"),
-    )
-    .unwrap();
-    assert_eq!(
-        error(),
-        badged,
-        "a printer-error links to the printer's legacy name"
-    );
+    write_png(&at("16x16/devices/gnome-dev-printer.png"), 1, 1, &[0, 255, 0, 255]);
+    symlink("../devices/gnome-dev-printer.png", at("16x16/status/printer-error.png")).unwrap();
+    assert_eq!(error(), badged, "a printer-error links to the printer's legacy name");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -2620,16 +2123,8 @@ fn the_lined_page_keeps_whole_pixels_at_every_size() {
     assert_eq!(cache.get("text-plain", 24), centred(24, &TEXT_16, 1));
     assert_eq!(cache.get("text-plain", 40), centred(40, &TEXT_32, 1));
     assert_eq!(cache.get("text-plain", 64), centred(64, &TEXT_32, 2));
-    assert_eq!(
-        cache.get("text-plain", 72),
-        centred(72, &TEXT_32, 2),
-        "not the 48 alone"
-    );
-    assert_eq!(
-        cache.get("text-plain", 80),
-        centred(80, &TEXT_32, 2),
-        "not 16 at 5x"
-    );
+    assert_eq!(cache.get("text-plain", 72), centred(72, &TEXT_32, 2), "not the 48 alone");
+    assert_eq!(cache.get("text-plain", 80), centred(80, &TEXT_32, 2), "not 16 at 5x");
     assert_eq!(cache.get("text-plain", 96), centred(96, &TEXT_48, 2));
 }
 
@@ -2656,12 +2151,7 @@ fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
     fs::create_dir_all(&small).unwrap();
     fs::create_dir_all(&big).unwrap();
     let ink = |rgba: [u8; 4], n: usize| rgba.repeat(n * n);
-    write_png(
-        &small.join("go-previous.png"),
-        16,
-        16,
-        &ink([255, 0, 0, 255], 16),
-    );
+    write_png(&small.join("go-previous.png"), 16, 16, &ink([255, 0, 0, 255], 16));
     write_png(&big.join("go-up.png"), 32, 32, &ink([0, 0, 255, 255], 32));
     write_png(
         &small.join("gnome-mime-application-x-executable.png"),
@@ -2676,37 +2166,21 @@ fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
     };
     let all = |c: Option<Canvas>, px: u32| c.is_some_and(|c| c.pixels.iter().all(|&p| p == px));
     let mut one = cache(1);
-    assert!(
-        all(one.get("go-previous", 16), 0xFFFF_0000),
-        "the theme's 16 px Back at 16"
-    );
+    assert!(all(one.get("go-previous", 16), 0xFFFF_0000), "the theme's 16 px Back at 16");
     assert_eq!(
         one.get("go-previous", 24),
         Some(goarrow::draw(Arrow::Back, 24)),
         "the drawn Back at 24, over the theme's 16 px one"
     );
-    assert!(
-        all(one.get("go-up", 24), 0xFF00_00FF),
-        "the theme's 32 px Up shrunk to 24"
-    );
+    assert!(all(one.get("go-up", 24), 0xFF00_00FF), "the theme's 32 px Up shrunk to 24");
     assert!(!one.has("go-next"));
-    assert_eq!(
-        one.get("go-next", 48),
-        None,
-        "no Forward where no theme has one"
-    );
-    assert!(
-        one.has("application-x-executable"),
-        "through its legacy spelling"
-    );
+    assert_eq!(one.get("go-next", 48), None, "no Forward where no theme has one");
+    assert!(one.has("application-x-executable"), "through its legacy spelling");
     assert!(
         all(one.get("application-x-executable", 16), 0xFF00_FF00),
         "the theme's legacy spelling at 16"
     );
-    assert_eq!(
-        one.get("application-x-executable", 32),
-        Some(programicon::draw(32))
-    );
+    assert_eq!(one.get("application-x-executable", 32), Some(programicon::draw(32)));
 
     let mut probed = cache(1);
     probed.set_probe_px(32);
@@ -2725,10 +2199,7 @@ fn a_go_arrow_or_program_icon_smaller_than_its_slot_is_reprises_drawing() {
     );
     let up = two.get("go-up", 16);
     assert_eq!(up.as_ref().map(Canvas::scale), Some(2));
-    assert!(
-        all(up, 0xFF00_00FF),
-        "the theme's 32 px Up at 16 px, scale 2"
-    );
+    assert!(all(up, 0xFF00_00FF), "the theme's 32 px Up at 16 px, scale 2");
     assert_eq!(
         two.get("application-x-executable", 32),
         Some(programicon::draw(64).at_scale(2)),
@@ -2744,22 +2215,11 @@ fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
     let root = fixture("test", INDEX, &[]);
     let small = root.join("test/16x16/apps");
     fs::create_dir_all(&small).unwrap();
-    write_png(
-        &small.join("go-previous.png"),
-        22,
-        22,
-        &[255, 0, 0, 255].repeat(22 * 22),
-    );
+    write_png(&small.join("go-previous.png"), 22, 22, &[255, 0, 0, 255].repeat(22 * 22));
     let mut cache = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
     let theirs = |c: Option<Canvas>| c.is_some_and(|c| c.pixels.iter().all(|&p| p == 0xFFFF_0000));
-    assert!(
-        theirs(cache.get("go-previous", 24)),
-        "22 px in a 24 px slot"
-    );
-    assert!(
-        theirs(cache.get("go-previous", 29)),
-        "22 px in a 29 px slot"
-    );
+    assert!(theirs(cache.get("go-previous", 24)), "22 px in a 24 px slot");
+    assert!(theirs(cache.get("go-previous", 29)), "22 px in a 29 px slot");
     assert_eq!(
         cache.get("go-previous", 30),
         Some(goarrow::draw(Arrow::Back, 30)),
@@ -2767,11 +2227,7 @@ fn a_go_arrow_png_over_three_quarters_of_the_slot_keeps_its_place() {
     );
     let drawn = |px| Some(std::sync::Arc::new(goarrow::draw(Arrow::Back, px)));
     assert_eq!(cache.get_unread("go-previous", 48), Some(drawn(48)));
-    assert_eq!(
-        cache.get_unread("go-previous", 96),
-        None,
-        "drawn off the loop"
-    );
+    assert_eq!(cache.get_unread("go-previous", 96), None, "drawn off the loop");
     assert_eq!(cache.take_wanted(), vec![("go-previous".to_string(), 96)]);
     assert_eq!(
         load_icon(&cache.theme(), "go-previous", 96, 1),
@@ -2878,10 +2334,7 @@ fn a_tray_lookup_keeps_the_glyph_from_the_theme_and_an_extra_folder() {
     }
     let tray = cache.get_with_extra("input-keyboard", 16, &[]).unwrap();
     assert!(crate::icon::is_symbolic(&tray), "without extra folders");
-    assert!(
-        is_blue(&cache.get("input-keyboard", 16).unwrap()),
-        "a plain get"
-    );
+    assert!(is_blue(&cache.get("input-keyboard", 16).unwrap()), "a plain get");
     fs::remove_dir_all(&root).unwrap();
 }
 
@@ -2894,12 +2347,7 @@ fn preferences_other_is_the_chains_own_or_its_preferences_system_else_reprises()
     fs::create_dir_all(&mine).unwrap();
     fs::create_dir_all(&breeze).unwrap();
     fs::write(root.join("breeze/index.theme"), CATEGORIES_INDEX).unwrap();
-    write_png(
-        &breeze.join("preferences-other.png"),
-        1,
-        1,
-        &[0, 255, 0, 255],
-    );
+    write_png(&breeze.join("preferences-other.png"), 1, 1, &[0, 255, 0, 255]);
     let get = |scale| {
         let mut c = IconCache::new(IconTheme::load("test", std::slice::from_ref(&root)));
         c.set_scale(scale);
@@ -2911,29 +2359,15 @@ fn preferences_other_is_the_chains_own_or_its_preferences_system_else_reprises()
         Some(c)
     };
 
-    assert_eq!(
-        get(1),
-        Some(crate::art::programicon::draw(16)),
-        "breeze's is not taken"
-    );
+    assert_eq!(get(1), Some(crate::art::programicon::draw(16)), "breeze's is not taken");
     assert_eq!(
         get(2),
         Some(crate::art::programicon::draw(32).at_scale(2)),
         "drawn afresh at scale 2"
     );
-    write_png(
-        &mine.join("preferences-system.png"),
-        16,
-        16,
-        &[0, 0, 255, 255].repeat(256),
-    );
+    write_png(&mine.join("preferences-system.png"), 16, 16, &[0, 0, 255, 255].repeat(256));
     assert_eq!(get(1), solid(0xFF00_00FF), "the chain's preferences-system");
-    write_png(
-        &mine.join("preferences-other.png"),
-        16,
-        16,
-        &[255, 0, 0, 255].repeat(256),
-    );
+    write_png(&mine.join("preferences-other.png"), 16, 16, &[255, 0, 0, 255].repeat(256));
     assert_eq!(get(1), solid(0xFFFF_0000), "the chain's own");
 }
 
@@ -2994,15 +2428,9 @@ fn a_home_root_past_the_wait_is_left_out_until_its_read_lands() {
     let go = hold(&reads);
     let short = Duration::from_millis(50);
     let first = IconTheme::load_at("t", &roots, &reads, short, named_home);
-    assert!(
-        first.lookup("sys", 16, 1).is_some(),
-        "the system root is read"
-    );
+    assert!(first.lookup("sys", 16, 1).is_some(), "the system root is read");
     assert!(first.lookup("mine", 16, 1).is_none(), "home is left out");
-    assert!(
-        first.watch_dirs().iter().all(|d| !d.starts_with(&home)),
-        "home is not watched"
-    );
+    assert!(first.watch_dirs().iter().all(|d| !d.starts_with(&home)), "home is not watched");
     let start = std::time::Instant::now();
     let long = Duration::from_secs(30);
     let second = IconTheme::load_at("t", &roots, &reads, long, named_home);
@@ -3122,10 +2550,7 @@ fn bluetooth_is_a_fallback_themes_picture_before_reprises_badge() {
     fs::write(adwaita.join("index.theme"), INDEX).unwrap();
     let cache = || IconCache::new(IconTheme::load("hicolor", std::slice::from_ref(&root)));
 
-    assert!(
-        cache().has("bluetooth"),
-        "bluetooth counts with no theme carrying it"
-    );
+    assert!(cache().has("bluetooth"), "bluetooth counts with no theme carrying it");
     assert_eq!(
         cache().get("bluetooth", 16),
         Some(BLUETOOTH.canvas()),

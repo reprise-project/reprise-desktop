@@ -1,12 +1,6 @@
 //! Client bindings for Reprise's private `reprise_input_v1` protocol,
 //! generated from the same XML the compositor builds its statics from.
-#![allow(
-    non_upper_case_globals,
-    non_camel_case_types,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(non_upper_case_globals, non_camel_case_types, unused_imports, dead_code, clippy::all)]
 
 // The scanner macros open the XML with File::open, which leaves cargo no
 // dependency edge, so this keeps an edit to the protocol rebuilding us.

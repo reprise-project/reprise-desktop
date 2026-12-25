@@ -52,11 +52,7 @@ fn dir(root: &Path, pid: u32) -> PathBuf {
 /// U+FFFD.
 pub(crate) fn small_file(path: &Path) -> Option<String> {
     let mut b = Vec::new();
-    std::fs::File::open(path)
-        .ok()?
-        .take(MAX_FILE)
-        .read_to_end(&mut b)
-        .ok()?;
+    std::fs::File::open(path).ok()?.take(MAX_FILE).read_to_end(&mut b).ok()?;
     Some(String::from_utf8_lossy(&b).into_owned())
 }
 
@@ -101,15 +97,8 @@ fn statx_cached(dir: i32, path: &std::ffi::CStr, flags: i32, mask: u32) -> Optio
     // SAFETY: an all-zero statx is a valid value for statx to fill.
     let mut st: libc::statx = unsafe { std::mem::zeroed() };
     // SAFETY: statx takes a directory fd, a nul-terminated path and a statx to fill.
-    let r = unsafe {
-        libc::statx(
-            dir,
-            path.as_ptr(),
-            flags | libc::AT_STATX_DONT_SYNC,
-            mask,
-            &mut st,
-        )
-    };
+    let r =
+        unsafe { libc::statx(dir, path.as_ptr(), flags | libc::AT_STATX_DONT_SYNC, mask, &mut st) };
     (r == 0 && st.stx_mask & mask == mask).then_some(st)
 }
 
@@ -173,11 +162,7 @@ impl Pinned {
             return None;
         }
         let st = statx_cached(file.as_raw_fd(), c"", libc::AT_EMPTY_PATH, libc::STATX_INO)?;
-        Some(Exe {
-            path,
-            dev: libc::makedev(st.stx_dev_major, st.stx_dev_minor),
-            ino: st.stx_ino,
-        })
+        Some(Exe { path, dev: libc::makedev(st.stx_dev_major, st.stx_dev_minor), ino: st.stx_ino })
     }
 
     fn file_type(&self, name: &str) -> u32 {
@@ -211,11 +196,7 @@ impl Pinned {
                 Some(b'/') => self.file_type(&name),
                 _ => 0,
             };
-            open.push(Open {
-                fd,
-                target,
-                file_type,
-            });
+            open.push(Open { fd, target, file_type });
         }
         open.sort_by_key(|o| o.fd);
         Some(open)
@@ -288,12 +269,8 @@ pub fn facts(root: &Path, pid: u32, fields: Fields) -> FactsReply {
         return FactsReply::Gone;
     };
     let reply = Facts {
-        io: (fields.has(Fields::IO))
-            .then(|| parse_io(&d.file(IO)?))
-            .flatten(),
-        memory: (fields.has(Fields::MEMORY))
-            .then(|| parse_memory(&d.file(MEMORY)?))
-            .flatten(),
+        io: (fields.has(Fields::IO)).then(|| parse_io(&d.file(IO)?)).flatten(),
+        memory: (fields.has(Fields::MEMORY)).then(|| parse_memory(&d.file(MEMORY)?)).flatten(),
         exe: (fields.has(Fields::EXE)).then(|| d.exe()).flatten(),
         cwd: (fields.has(Fields::CWD)).then(|| d.link(CWD)).flatten(),
         files: (fields.has(Fields::FILES)).then(|| d.files()).flatten(),
@@ -429,23 +406,14 @@ mod tests {
             2,
             "fd 0's link and its file's type are both read through the folder held"
         );
-        let fd_entry = |n: &str| {
-            n.strip_prefix("fd/")
-                .is_some_and(|fd| fd.parse::<u32>().is_ok())
-        };
+        let fd_entry = |n: &str| n.strip_prefix("fd/").is_some_and(|fd| fd.parse::<u32>().is_ok());
         assert!(
             (read.iter()).all(|n| [IO, MEMORY, EXE, CWD, FD].contains(&n.as_str()) || fd_entry(n)),
             "only io, smaps_rollup, exe, cwd and the fd links are read: {read:?}"
         );
         assert_eq!(
             f.io,
-            Some(Io {
-                rchar: 10,
-                wchar: 20,
-                read_bytes: 4096,
-                write_bytes: 8192,
-                ..Io::default()
-            })
+            Some(Io { rchar: 10, wchar: 20, read_bytes: 4096, write_bytes: 8192, ..Io::default() })
         );
         let m = f.memory.unwrap();
         assert_eq!((m.rss, m.pss, m.pss_anon, m.swap), (2048, 1024, 512, 64));
@@ -453,22 +421,13 @@ mod tests {
         let meta = std::fs::metadata(&program).unwrap();
         let exe = f.exe.as_ref().unwrap();
         assert_eq!(exe.path, program.as_os_str().as_bytes());
-        assert_eq!(
-            (exe.dev, exe.ino),
-            (meta.dev(), meta.ino()),
-            "the file's own"
-        );
+        assert_eq!((exe.dev, exe.ino), (meta.dev(), meta.ino()), "the file's own");
         assert_eq!(f.cwd.as_deref(), Some(&b"/var/lib/sshd"[..]));
-        let fds: Vec<(u32, &[u8], u32)> = (f.files.iter().flatten())
-            .map(|o| (o.fd, &o.target[..], o.file_type))
-            .collect();
+        let fds: Vec<(u32, &[u8], u32)> =
+            (f.files.iter().flatten()).map(|o| (o.fd, &o.target[..], o.file_type)).collect();
         assert_eq!(
             fds,
-            [
-                (0, &b"/dev/null"[..], libc::S_IFCHR),
-                (3, b"socket:[777]", 0),
-                (4, b"pipe:[778]", 0)
-            ]
+            [(0, &b"/dev/null"[..], libc::S_IFCHR), (3, b"socket:[777]", 0), (4, b"pipe:[778]", 0)]
         );
         let wire = FactsReply::Found(f).encode();
         assert!(
@@ -508,10 +467,7 @@ mod tests {
         std::fs::write(d.join("smaps_rollup"), "").unwrap();
         assert_eq!(
             facts(root.path(), 2, Fields::ALL),
-            FactsReply::Found(Box::new(Facts {
-                files: Some(Vec::new()),
-                ..Facts::default()
-            }))
+            FactsReply::Found(Box::new(Facts { files: Some(Vec::new()), ..Facts::default() }))
         );
     }
 
@@ -524,16 +480,7 @@ mod tests {
         std::fs::create_dir(root.path().join("self")).unwrap();
         let mut got = sockets(root.path());
         got.sort_by_key(|o| o.inode);
-        assert_eq!(
-            got,
-            [
-                SocketOwner {
-                    inode: 777,
-                    pid: 42
-                },
-                SocketOwner { inode: 900, pid: 7 }
-            ]
-        );
+        assert_eq!(got, [SocketOwner { inode: 777, pid: 42 }, SocketOwner { inode: 900, pid: 7 }]);
         assert_eq!(socket_inode(b"socket:[12]"), Some(12));
         for t in [&b"pipe:[12]"[..], b"socket:[x]", b"/run/socket:[1]"] {
             assert_eq!(socket_inode(t), None);
@@ -560,11 +507,7 @@ mod tests {
             let fd = root.path().join(format!("{pid}/fd"));
             std::fs::create_dir_all(&fd).unwrap();
             for i in 0..n {
-                symlink(
-                    format!("socket:[{}]", pid * 100 + i),
-                    fd.join(i.to_string()),
-                )
-                .unwrap();
+                symlink(format!("socket:[{}]", pid * 100 + i), fd.join(i.to_string())).unwrap();
             }
         }
         root
@@ -590,11 +533,7 @@ mod tests {
             "seven links' worth: two counts, process 20's folder and two links, then process 10's \
              folder and a link"
         );
-        assert_eq!(
-            count(100, 7, |_| 0),
-            (4, 0),
-            "with no counts, lowest pids first"
-        );
+        assert_eq!(count(100, 7, |_| 0), (4, 0), "with no counts, lowest pids first");
         assert_eq!(
             count(100, 2, entries),
             (0, 0),
@@ -616,30 +555,18 @@ mod tests {
             (0, 2),
             "up after the two counts, process 20's folder and its two links"
         );
-        assert_eq!(
-            count(7),
-            (1, 2),
-            "then process 10's folder and one of its links"
-        );
+        assert_eq!(count(7), (1, 2), "then process 10's folder and one of its links");
         assert!(!timer()(), "a timer just made has time left");
     }
 
     #[test]
     fn a_link_costs_the_socket_list_by_its_components_and_a_failed_one_by_why() {
         let wide = format!("/{}", format!("{}/", "x".repeat(250)).repeat(15));
-        assert_eq!(
-            cost(&Ok(wide.into_bytes())),
-            LINK + 16,
-            "long names cost nothing more"
-        );
+        assert_eq!(cost(&Ok(wide.into_bytes())), LINK + 16, "long names cost nothing more");
         assert_eq!(cost(&Ok(b"socket:[12]".to_vec())), LINK);
         let failed = |errno| cost(&Err(io::Error::from_raw_os_error(errno)));
         assert_eq!(failed(libc::ENOENT), LINK);
-        assert_eq!(
-            failed(libc::ENAMETOOLONG),
-            LINK + 2048,
-            "the kernel built DEEPEST components"
-        );
+        assert_eq!(failed(libc::ENAMETOOLONG), LINK + 2048, "the kernel built DEEPEST components");
 
         let root = tempfile::tempdir().unwrap();
         let fd = |pid: u32| root.path().join(format!("{pid}/fd"));
@@ -658,10 +585,7 @@ mod tests {
         assert!(reaches_20(5 * LINK + 2001));
         std::fs::remove_file(fd(10).join("0")).unwrap();
         std::fs::write(fd(10).join("0"), SECRET).unwrap();
-        assert!(
-            !reaches_20(5 * LINK),
-            "a link that fails to read costs one read"
-        );
+        assert!(!reaches_20(5 * LINK), "a link that fails to read costs one read");
         assert!(reaches_20(5 * LINK + 1));
     }
 
@@ -669,21 +593,9 @@ mod tests {
     fn deep_links_buy_no_more_than_the_bounds_allow() {
         let deepest = LINK + DEEPEST;
         assert_eq!(ALL_WORK / LINK, 262_144, "shallow links in one socket list");
-        assert_eq!(
-            ALL_WORK.div_ceil(deepest),
-            7_944,
-            "deep links in one socket list"
-        );
-        assert_eq!(
-            PROCESS_WORK.div_ceil(deepest),
-            1_986,
-            "deep links in one process"
-        );
-        assert_eq!(
-            FILES_WORK.div_ceil(deepest),
-            249,
-            "deep links in a sheet's open files"
-        );
+        assert_eq!(ALL_WORK.div_ceil(deepest), 7_944, "deep links in one socket list");
+        assert_eq!(PROCESS_WORK.div_ceil(deepest), 1_986, "deep links in one process");
+        assert_eq!(FILES_WORK.div_ceil(deepest), 249, "deep links in a sheet's open files");
         assert_eq!(
             FILES_WORK / (LINK + LINK),
             MAX_FILES,
@@ -719,11 +631,7 @@ mod tests {
         }
         READ.with(|r| r.borrow_mut().clear());
         assert_eq!(d.files_within(2 * LINK, || false), Some(Vec::new()));
-        let tried = READ
-            .with(|r| r.take())
-            .iter()
-            .filter(|n| n.starts_with("fd/"))
-            .count();
+        let tried = READ.with(|r| r.take()).iter().filter(|n| n.starts_with("fd/")).count();
         assert_eq!(tried, 2, "a failed read counts as one read");
     }
 

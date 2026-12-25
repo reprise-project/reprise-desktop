@@ -10,10 +10,7 @@ pub(super) fn parts(v: Tone) -> Vec<(Part, PartImage)> {
     let states = [State::Normal, State::Disabled];
     let mut a = Canvas::new(1, states.len() as u32);
     a.fill_rect(a.bounds(), v.scheme().system.inactive_title);
-    vec![(
-        Part::CalendarBand,
-        PartImage::new(a, &states, Layout::Vertical),
-    )]
+    vec![(Part::CalendarBand, PartImage::new(a, &states, Layout::Vertical))]
 }
 
 #[cfg(test)]
@@ -31,11 +28,7 @@ mod tests {
                 let mut c = Canvas::new(40, 20);
                 let ink =
                     draw_calendar_band(&mut c, &theme.paint(), Rect::new(2, 1, 36, 18), enabled);
-                assert_eq!(
-                    ink,
-                    v.scheme().inks.calendar_letters,
-                    "{v:?} letters, {enabled}"
-                );
+                assert_eq!(ink, v.scheme().inks.calendar_letters, "{v:?} letters, {enabled}");
                 for (x, y) in [(2, 1), (37, 18), (20, 10)] {
                     assert_eq!(
                         c.get(x, y),

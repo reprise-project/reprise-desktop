@@ -76,11 +76,7 @@ mod tests {
             let c = draw(n);
             let at = |gx: i32, gy: i32| c.get(n * gx / 32, n * gy / 32);
             let channels = |p: u32| ((p >> 24), (p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF);
-            assert_eq!(
-                channels(at(15, 20)),
-                (255, 255, 255, 255),
-                "{n}: white stem"
-            );
+            assert_eq!(channels(at(15, 20)), (255, 255, 255, 255), "{n}: white stem");
             let mut blue = vec![(7, 16), (24, 24)];
             if n >= 32 {
                 assert_eq!(channels(at(16, 9)), (255, 255, 255, 255), "{n}: white dot");

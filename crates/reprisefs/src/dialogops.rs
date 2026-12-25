@@ -31,9 +31,7 @@ pub fn rename(from: &Path, old: &str, typed: &str, taken: &[String]) -> Result<S
         names::Verdict::Refuse(why) => Err(why),
         names::Verdict::Rename(name) => {
             let to = from.with_file_name(&name);
-            hidden::rename(from, &to)
-                .map(|()| name)
-                .map_err(|e| names::failed_text(old, &e))
+            hidden::rename(from, &to).map(|()| name).map_err(|e| names::failed_text(old, &e))
         }
     }
 }
@@ -44,9 +42,8 @@ pub fn delete_mode(paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
 }
 
 fn mode_in(bins: Option<&trash::Bins>, paths: &[PathBuf], shift: bool) -> bincap::DeleteMode {
-    let fates: Vec<bincap::Fate> = (paths.iter())
-        .map(|p| bins.map_or(bincap::Fate::NoBin, |b| b.fate(p)))
-        .collect();
+    let fates: Vec<bincap::Fate> =
+        (paths.iter()).map(|p| bins.map_or(bincap::Fate::NoBin, |b| b.fate(p))).collect();
     let confirm = bins.map_or(bincap::Policy::default().confirm, |b| b.policy.confirm);
     let mut mode = bincap::delete_mode(confirm, &fates, shift);
     mode.unread = bins.and_then(|b| b.untold(&fates));
@@ -86,11 +83,7 @@ pub fn delete(plan: Vec<(PathBuf, bincap::Plan)>) -> Result<(), (PathBuf, io::Er
 
 pub fn delete_failed_text(path: &Path, e: &io::Error) -> String {
     let name = bincap::label(path);
-    tr!(
-        "delete-failed",
-        name = name.as_str(),
-        why = reprisekit::ioerr::why(e).as_str()
-    )
+    tr!("delete-failed", name = name.as_str(), why = reprisekit::ioerr::why(e).as_str())
 }
 
 /// Where `name`, typed into File name, points from `base`, the folder shown: `~` is `home`, and a
@@ -122,11 +115,7 @@ pub fn named_path(
     let raw = match aliases.get(name) {
         Some(raw) => base.join(raw),
         None if places::is_recent(base) => {
-            return Err(tr!(
-                "not-in-recent",
-                name = name,
-                place = places::recent_label()
-            ));
+            return Err(tr!("not-in-recent", name = name, place = places::recent_label()));
         }
         None => base.join(name),
     };
@@ -141,9 +130,7 @@ pub fn alias(dir: &Path, path: &Path) -> Option<OsString> {
         return Some(path.as_os_str().to_os_string());
     }
     let raw = path.file_name()?;
-    let plain = raw
-        .to_str()
-        .is_some_and(|name| Address::parse(name).is_none());
+    let plain = raw.to_str().is_some_and(|name| Address::parse(name).is_none());
     (!plain).then(|| raw.to_os_string())
 }
 
@@ -170,11 +157,7 @@ pub fn not_found_text(path: &Path) -> String {
 }
 
 pub fn unreadable_text(path: &Path, e: &io::Error) -> String {
-    tr!(
-        "folder-unreadable",
-        path = shown_path(path),
-        why = reprisekit::ioerr::why(e).as_str()
-    )
+    tr!("folder-unreadable", path = shown_path(path), why = reprisekit::ioerr::why(e).as_str())
 }
 
 pub fn not_responding_text(path: &Path) -> String {
@@ -213,14 +196,8 @@ mod tests {
         assert_eq!(f("../Music"), Ok("/home/u/Music".into()));
         assert_eq!(f("caf\u{FFFD}.txt"), Ok(base.join(&raw)));
         assert_eq!(f("/srv/caf\u{FFFD}.txt"), Ok(found));
-        assert_eq!(
-            typed_path(None, "~/x", Some(home), &aliases),
-            Ok("/home/u/x".into())
-        );
-        assert_eq!(
-            typed_path(None, "x", Some(home), &aliases),
-            Err(tr!("folder-gone"))
-        );
+        assert_eq!(typed_path(None, "~/x", Some(home), &aliases), Ok("/home/u/x".into()));
+        assert_eq!(typed_path(None, "x", Some(home), &aliases), Err(tr!("folder-gone")));
     }
 
     #[test]
@@ -232,10 +209,8 @@ mod tests {
         assert_eq!(f("/srv/b.txt"), Ok("/srv/b.txt".into()));
         assert_eq!(
             f("b.txt"),
-            Err(
-                "b.txt is not in Recent Items. Type the full path to save or open it elsewhere."
-                    .into()
-            )
+            Err("b.txt is not in Recent Items. Type the full path to save or open it elsewhere."
+                .into())
         );
     }
 
@@ -244,10 +219,7 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let dir = Path::new("/d");
         assert_eq!(alias(dir, Path::new("/d/a.txt")), None);
-        assert_eq!(
-            alias(dir, Path::new("/srv/a.txt")),
-            Some("/srv/a.txt".into())
-        );
+        assert_eq!(alias(dir, Path::new("/srv/a.txt")), Some("/srv/a.txt".into()));
         let raw = std::ffi::OsStr::from_bytes(b"caf\xe9");
         assert_eq!(alias(dir, &dir.join(raw)), Some(raw.to_os_string()));
         let address = String::from(r"\\nas\x.txt");
@@ -343,10 +315,7 @@ mod tests {
         let gone = t.path().join("gone.txt");
         let after = t.path().join("after.txt");
         std::fs::write(&after, "").unwrap();
-        let plan = vec![
-            (gone.clone(), bincap::Plan::Erase),
-            (after.clone(), bincap::Plan::Erase),
-        ];
+        let plan = vec![(gone.clone(), bincap::Plan::Erase), (after.clone(), bincap::Plan::Erase)];
         let (path, e) = delete(plan).unwrap_err();
         assert_eq!(path, gone);
         assert!(after.is_file(), "the item after the failure stays");

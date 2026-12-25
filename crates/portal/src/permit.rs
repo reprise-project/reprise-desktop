@@ -219,11 +219,8 @@ pub struct RemoteAnswer {
 }
 
 impl RemoteAnswer {
-    const DISMISSED: RemoteAnswer = RemoteAnswer {
-        answer: Answer::Dismissed,
-        clipboard: false,
-        prompts: false,
-    };
+    const DISMISSED: RemoteAnswer =
+        RemoteAnswer { answer: Answer::Dismissed, clipboard: false, prompts: false };
 
     /// The child's line: `yes`, then `remember`, `clipboard` and `prompts` for the boxes ticked; or
     /// `no`.
@@ -232,9 +229,7 @@ impl RemoteAnswer {
         let (first, rest): (_, Vec<&str>) = (words.next(), words.collect());
         let known = (rest.iter()).all(|w| matches!(*w, "remember" | "clipboard" | "prompts"));
         let answer = match first {
-            Some("yes") if known => Answer::Allow {
-                remember: rest.contains(&"remember"),
-            },
+            Some("yes") if known => Answer::Allow { remember: rest.contains(&"remember") },
             Some("no") if rest.is_empty() => Answer::Deny,
             _ => Answer::Dismissed,
         };
@@ -349,9 +344,7 @@ pub(crate) fn consent(
     stored: impl FnOnce() -> zbus::Result<Option<Vec<String>>>,
 ) -> Consent {
     if app_id.is_empty() {
-        return Consent::Ask {
-            offer_remember: false,
-        };
+        return Consent::Ask { offer_remember: false };
     }
     let covers = |p: &[String]| match p.split_first() {
         Some((yes, held)) => yes == STORE_YES && grant.iter().all(|g| held.iter().any(|h| h == g)),
@@ -359,14 +352,10 @@ pub(crate) fn consent(
     };
     match stored() {
         Ok(Some(p)) if covers(&p) => Consent::Remembered,
-        Ok(_) => Consent::Ask {
-            offer_remember: true,
-        },
+        Ok(_) => Consent::Ask { offer_remember: true },
         Err(e) => {
             log::warn!("no permission store for {app_id:?}: {e}");
-            Consent::Ask {
-                offer_remember: false,
-            }
+            Consent::Ask { offer_remember: false }
         }
     }
 }
@@ -388,14 +377,9 @@ pub(crate) fn remembered(
     sandboxed: bool,
     grant: &[&str],
 ) -> Consent {
-    let found = consent(app_id, &held_for(grant, sandboxed), || {
-        lookup(store, app_id)
-    });
+    let found = consent(app_id, &held_for(grant, sandboxed), || lookup(store, app_id));
     if found == Consent::Remembered {
-        log::info!(
-            "{} for {app_id:?}: the permission store allows it",
-            store.id
-        );
+        log::info!("{} for {app_id:?}: the permission store allows it", store.id);
     }
     found
 }
@@ -431,9 +415,7 @@ pub fn ask_keeping(
     input.asker = app_id.into();
     match ask_with(kind, input, cancel) {
         Answer::Allow { remember: true } if offered => {
-            let kept: Vec<&str> = std::iter::once(STORE_YES)
-                .chain(grant.iter().copied())
-                .collect();
+            let kept: Vec<&str> = std::iter::once(STORE_YES).chain(grant.iter().copied()).collect();
             match set_app_permission(store.table, store.id, app_id, &kept) {
                 Ok(()) => log::info!("{kind:?}: remembered the Allow for {app_id:?}"),
                 Err(e) => log::warn!("{kind:?}: could not remember {app_id:?}: {e}"),
@@ -507,10 +489,7 @@ fn show_preview(form: &mut Form, picture: Option<Canvas>) {
 }
 
 fn allow_enabled(form: &Form) -> bool {
-    matches!(
-        form.item("allow").map(|i| &i.control),
-        Some(Control::Button { enabled: true, .. })
-    )
+    matches!(form.item("allow").map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
 }
 
 pub fn run_dialog() {
@@ -590,19 +569,15 @@ fn listed(items: &[String], w: i32) -> Vec<Item> {
     let lines = items.iter().map(|i| i.replace('\n', " "));
     if items.len() > MAX_ITEMS {
         let at = Rect::new(TEXT_X, ITEMS_Y, w, LIST_H);
-        let list = Control::ListBox {
-            list: ListBox::new(lines.collect(), None),
-            icons: Vec::new(),
-        };
+        let list =
+            Control::ListBox { list: ListBox::new(lines.collect(), None), icons: Vec::new() };
         return vec![Item::new("items", at, list)];
     }
     let label = |(i, (id, line)): (usize, (&'static str, String))| {
         let line = reprisekit::text::escape_mnemonic(&line);
         Item::label_at(id, TEXT_X, ITEMS_Y + i as i32 * ITEM_H, w, &line)
     };
-    (ITEM_IDS.into_iter().zip(lines).enumerate())
-        .map(label)
-        .collect()
+    (ITEM_IDS.into_iter().zip(lines).enumerate()).map(label).collect()
 }
 
 fn list_h(input: &Input) -> i32 {
@@ -613,12 +588,7 @@ fn list_h(input: &Input) -> i32 {
 }
 
 fn grown_h(input: &Input) -> i32 {
-    list_h(input)
-        + if input.preview.is_some() {
-            PREVIEW_H
-        } else {
-            0
-        }
+    list_h(input) + if input.preview.is_some() { PREVIEW_H } else { 0 }
 }
 
 fn clipboard_h(input: &Input) -> i32 {
@@ -747,9 +717,7 @@ fn prompt(
                 return false;
             }
             *answer.lock().unwrap() = RemoteAnswer {
-                answer: Answer::Allow {
-                    remember: form.checked("remember").unwrap_or(false),
-                },
+                answer: Answer::Allow { remember: form.checked("remember").unwrap_or(false) },
                 clipboard: form.checked("clipboard").unwrap_or(false),
                 prompts: form.checked("prompts").unwrap_or(false),
             };
@@ -785,10 +753,7 @@ mod tests {
                 crate::dialog::overflows(|theme, text| build_form(kind, &input, text, theme));
             assert!(over.is_empty(), "{kind:?}:\n{}", over.join("\n"));
         }
-        let previewed = Input {
-            preview: Some("/proc/1/fd/9".into()),
-            ..input
-        };
+        let previewed = Input { preview: Some("/proc/1/fd/9".into()), ..input };
         for status in [loading(), cannot_show()] {
             let over = crate::dialog::overflows(|theme, text| {
                 let mut f = build_form(Kind::Wallpaper, &previewed, text, theme);
@@ -834,10 +799,7 @@ mod tests {
             "W".repeat(200),
         ];
         for name in names {
-            let input = Input {
-                app: name.clone(),
-                ..Default::default()
-            };
+            let input = Input { app: name.clone(), ..Default::default() };
             for kind in Kind::ALL {
                 let marked = kind.prompt("\u{E000}");
                 let tail = marked.split('\u{E000}').next_back().unwrap();
@@ -865,11 +827,7 @@ mod tests {
         let name = "\u{1F468}\u{200D}\u{1F469}".repeat(50);
         let cut = who(&name);
         assert!(cut.ends_with("..."), "{cut:?} ends in ...");
-        assert_eq!(
-            reprisekit::text::first_graphemes(&cut, 40),
-            cut,
-            "40 characters"
-        );
+        assert_eq!(reprisekit::text::first_graphemes(&cut, 40), cut, "40 characters");
         assert!(cut.starts_with(reprisekit::text::first_graphemes(&name, 37)));
         assert_eq!(who("Chromium"), "Chromium", "a short name stays whole");
     }
@@ -877,11 +835,7 @@ mod tests {
     #[test]
     fn a_bare_letter_answers_no_permission_prompt() {
         use reprisekit::controls::form::{Event, Key};
-        let input = Input {
-            app: "Chromium".into(),
-            offer_remember: true,
-            ..Default::default()
-        };
+        let input = Input { app: "Chromium".into(), offer_remember: true, ..Default::default() };
         for kind in Kind::ALL {
             let mut f = built(kind, &input);
             for ch in ['a', 'r', 'd'] {
@@ -905,12 +859,8 @@ mod tests {
     }
 
     fn deskflow(offer_remember: bool) -> Form {
-        let input = Input {
-            parent: None,
-            app: "Deskflow".into(),
-            offer_remember,
-            ..Default::default()
-        };
+        let input =
+            Input { parent: None, app: "Deskflow".into(), offer_remember, ..Default::default() };
         built(Kind::RemoteControl(Devices::Both), &input)
     }
 
@@ -930,10 +880,7 @@ mod tests {
         let dy = ITEM_H + PREVIEW_H;
         assert_eq!(f.item("allow").unwrap().rect.y, BUTTON_Y + dy);
         assert_eq!(client_size(&input), (CLIENT.0, CLIENT.1 + dy));
-        let bare = Input {
-            preview: None,
-            ..input
-        };
+        let bare = Input { preview: None, ..input };
         assert!(built(kind, &bare).item("preview").is_none());
         assert_eq!(client_size(&bare), (CLIENT.0, CLIENT.1 + ITEM_H));
     }
@@ -957,11 +904,7 @@ mod tests {
 
     #[test]
     fn a_stopped_grants_boxes_start_ticked() {
-        let input = Input {
-            remember: true,
-            clipboard: true,
-            ..sharing(true).0
-        };
+        let input = Input { remember: true, clipboard: true, ..sharing(true).0 };
         let f = built(Kind::RemoteControl(Devices::Both), &input);
         let boxes = ["remember", "clipboard"].map(|id| f.checked(id));
         assert_eq!(boxes, [Some(true); 2]);
@@ -970,10 +913,7 @@ mod tests {
     #[test]
     fn only_a_ticked_remember_comes_back_as_remember() {
         assert_eq!(Answer::parse("yes\n"), Answer::Allow { remember: false });
-        assert_eq!(
-            Answer::parse("yes remember\n"),
-            Answer::Allow { remember: true }
-        );
+        assert_eq!(Answer::parse("yes remember\n"), Answer::Allow { remember: true });
         assert_eq!(Answer::parse("no\n"), Answer::Deny);
         assert_eq!(Answer::parse(""), Answer::Dismissed);
         assert_eq!(Answer::parse("remember"), Answer::Dismissed);
@@ -990,10 +930,7 @@ mod tests {
         };
         use reprisekit::controls::form::Event;
         assert_eq!(answer_to(Event::Pressed("deny")), Answer::Deny);
-        assert_eq!(
-            answer_to(Event::Pressed("allow")),
-            Answer::Allow { remember: false }
-        );
+        assert_eq!(answer_to(Event::Pressed("allow")), Answer::Allow { remember: false });
         assert_eq!(answer_to(Event::Cancel), Answer::Dismissed);
         assert_eq!(answer_to(Event::Default), Answer::Dismissed);
     }
@@ -1017,15 +954,9 @@ mod tests {
         };
         let plain = Mods::default();
         let alt = Mods { alt: true, ..plain };
-        let shift = Mods {
-            shift: true,
-            ..plain
-        };
-        for (sym, ch) in [
-            (keysym::RETURN, "\r"),
-            (keysym::KP_ENTER, "\r"),
-            (u32::from(b' '), " "),
-        ] {
+        let shift = Mods { shift: true, ..plain };
+        for (sym, ch) in [(keysym::RETURN, "\r"), (keysym::KP_ENTER, "\r"), (u32::from(b' '), " ")]
+        {
             for mods in [plain, shift] {
                 assert_eq!(answer_to(sym, ch, mods), Answer::Dismissed, "{sym:#x}");
             }
@@ -1058,14 +989,8 @@ mod tests {
         let prompt = |mask| Kind::RemoteControl(Devices::from_mask(mask)).prompt("Deskflow");
         assert_eq!(prompt(1), "Deskflow wants to control your keyboard.");
         assert_eq!(prompt(2), "Deskflow wants to control your mouse.");
-        assert_eq!(
-            prompt(3),
-            "Deskflow wants to control your keyboard and mouse."
-        );
-        assert_eq!(
-            prompt(0),
-            "Deskflow wants to control your keyboard and mouse."
-        );
+        assert_eq!(prompt(3), "Deskflow wants to control your keyboard and mouse.");
+        assert_eq!(prompt(0), "Deskflow wants to control your keyboard and mouse.");
     }
 
     #[test]
@@ -1184,10 +1109,7 @@ mod tests {
             Kind::Shortcuts.prompt("Taltos"),
             "Taltos wants keyboard shortcuts in every program."
         );
-        assert_eq!(
-            Kind::Shortcuts.note(),
-            "Deny is kept. Change it on Settings' Shortcuts page."
-        );
+        assert_eq!(Kind::Shortcuts.note(), "Deny is kept. Change it on Settings' Shortcuts page.");
         assert_eq!(
             Kind::HostShortcuts.note(),
             "Change the keys on Reprise Settings' Shortcuts page."
@@ -1200,10 +1122,7 @@ mod tests {
         use reprisekit::theme::FontConfig;
         let column = CLIENT.0 - TEXT_X - 11;
         for face in ["Tahoma", "DejaVu Sans"] {
-            let cfg = FontConfig {
-                family: vec![face.into()],
-                ..FontConfig::default()
-            };
+            let cfg = FontConfig { family: vec![face.into()], ..FontConfig::default() };
             let text = TextRenderer::load(&cfg);
             if !text.has_face(face) {
                 continue;
@@ -1211,10 +1130,7 @@ mod tests {
             for kind in Kind::ALL {
                 for line in [kind.prompt(&who("")), kind.note()] {
                     let w = text.measure(&line, false, 11);
-                    assert!(
-                        w <= column,
-                        "{line:?} is {w} px in {face}, the column {column} px"
-                    );
+                    assert!(w <= column, "{line:?} is {w} px in {face}, the column {column} px");
                 }
             }
         }
@@ -1252,11 +1168,7 @@ mod tests {
             "Allow's inner shadow on its bottom row at y {}",
             y + BUTTON_H - 2
         );
-        assert_eq!(
-            c.get(230, y),
-            cs.button_hilight.argb(),
-            "Allow's raised edge at y 129"
-        );
+        assert_eq!(c.get(230, y), cs.button_hilight.argb(), "Allow's raised edge at y 129");
     }
 
     fn sharing(offer_remember: bool) -> (Input, Form) {
@@ -1272,11 +1184,7 @@ mod tests {
 
     #[test]
     fn the_clipboard_box_starts_off_above_remember_and_pushes_the_buttons_down() {
-        assert_eq!(
-            deskflow(true).checked("clipboard"),
-            None,
-            "offered only when asked"
-        );
+        assert_eq!(deskflow(true).checked("clipboard"), None, "offered only when asked");
         let (input, f) = sharing(true);
         assert_eq!(f.checked("clipboard"), Some(false));
         let y = |id| f.item(id).unwrap().rect.y;
@@ -1288,17 +1196,9 @@ mod tests {
 
     #[test]
     fn the_prompts_box_starts_off_with_its_risk_under_it_and_above_remember() {
-        assert_eq!(
-            sharing(true).1.checked("prompts"),
-            None,
-            "only when offered"
-        );
-        let input = Input {
-            offer_prompts: true,
-            remember: true,
-            clipboard: true,
-            ..sharing(true).0
-        };
+        assert_eq!(sharing(true).1.checked("prompts"), None, "only when offered");
+        let input =
+            Input { offer_prompts: true, remember: true, clipboard: true, ..sharing(true).0 };
         let f = built(Kind::RemoteControl(Devices::Both), &input);
         assert_eq!(f.checked("prompts"), Some(false), "off beside ticked ones");
         let y = |id| f.item(id).unwrap().rect.y;
@@ -1315,10 +1215,7 @@ mod tests {
     fn only_an_allow_with_the_box_ticked_lets_it_answer_prompts() {
         use reprisekit::controls::form::Event;
         let answer_to = |tick: bool, ev| {
-            let input = Input {
-                offer_prompts: true,
-                ..sharing(true).0
-            };
+            let input = Input { offer_prompts: true, ..sharing(true).0 };
             let kind = Kind::RemoteControl(Devices::Both);
             let mut f = built(kind, &input);
             f.set_check("prompts", tick);
@@ -1346,11 +1243,7 @@ mod tests {
         for kind in Kind::ALL {
             let app = || "org.example.Desk".to_string();
             let control = matches!(kind, Kind::RemoteControl(_) | Kind::InputCapture(_));
-            let want = if control {
-                Asks::Control(app())
-            } else {
-                Asks::Permission(app())
-            };
+            let want = if control { Asks::Control(app()) } else { Asks::Permission(app()) };
             assert_eq!(asks(kind, app()), want, "{kind:?}");
         }
     }
@@ -1372,19 +1265,11 @@ mod tests {
         let allow = Answer::Allow { remember: false };
         assert_eq!(
             answer_to(false),
-            RemoteAnswer {
-                answer: allow,
-                clipboard: false,
-                prompts: false,
-            }
+            RemoteAnswer { answer: allow, clipboard: false, prompts: false }
         );
         assert_eq!(
             answer_to(true),
-            RemoteAnswer {
-                answer: allow,
-                clipboard: true,
-                prompts: false,
-            }
+            RemoteAnswer { answer: allow, clipboard: true, prompts: false }
         );
     }
 
@@ -1394,27 +1279,15 @@ mod tests {
         let allow = |remember| Answer::Allow { remember };
         assert_eq!(
             parse("yes remember clipboard\n"),
-            RemoteAnswer {
-                answer: allow(true),
-                clipboard: true,
-                prompts: false,
-            }
+            RemoteAnswer { answer: allow(true), clipboard: true, prompts: false }
         );
         assert_eq!(
             parse("yes clipboard"),
-            RemoteAnswer {
-                answer: allow(false),
-                clipboard: true,
-                prompts: false,
-            }
+            RemoteAnswer { answer: allow(false), clipboard: true, prompts: false }
         );
         assert_eq!(
             parse("yes"),
-            RemoteAnswer {
-                answer: allow(false),
-                clipboard: false,
-                prompts: false,
-            }
+            RemoteAnswer { answer: allow(false), clipboard: false, prompts: false }
         );
         assert_eq!(parse("no clipboard"), RemoteAnswer::DISMISSED);
         assert_eq!(parse("clipboard"), RemoteAnswer::DISMISSED);
@@ -1458,10 +1331,7 @@ mod tests {
                 let theme =
                     (reprisekit::interfaces::theme_for(i).with_form_text(pct)).scaled(scale);
                 let text = TextRenderer::load(&theme.fonts);
-                let input = Input {
-                    offer_prompts: true,
-                    ..sharing(true).0
-                };
+                let input = Input { offer_prompts: true, ..sharing(true).0 };
                 let f = build_form(Kind::RemoteControl(Devices::Both), &input, &text, &theme);
                 let (w, h) = theme.text.size(client_size(&input));
                 let mut c = Canvas::new((w * scale) as u32, (h * scale) as u32);
@@ -1576,20 +1446,14 @@ mod tests {
         show_preview(&mut f, None);
         assert!(!allow_enabled(&f));
         assert_eq!(status(&f), [cannot_show()]);
-        assert_eq!(
-            f.item("preview").unwrap().control,
-            Control::Monitor(Screen::Black)
-        );
+        assert_eq!(f.item("preview").unwrap().control, Control::Monitor(Screen::Black));
         assert_ne!(f.key(Key::Access('a')), Event::Pressed("allow"));
         assert_eq!(allow_answers(f), Answer::Dismissed);
     }
 
     #[test]
     fn a_prompt_without_a_preview_allows_at_once() {
-        let input = Input {
-            app: "Wallpapers".into(),
-            ..Default::default()
-        };
+        let input = Input { app: "Wallpapers".into(), ..Default::default() };
         let f = built(Kind::Wallpaper, &input);
         assert!(allow_enabled(&f) && f.item("status").is_none());
         assert_eq!(allow_answers(f), Answer::Allow { remember: false });
@@ -1671,10 +1535,7 @@ mod tests {
         use reprisekit::controls::form;
         let theme = Theme::default();
         let text = TextRenderer::load(&theme.fonts);
-        let input = Input {
-            offer_prompts: true,
-            ..sharing(true).0
-        };
+        let input = Input { offer_prompts: true, ..sharing(true).0 };
         let f = build_form(Kind::RemoteControl(Devices::Both), &input, &text, &theme);
         let (w, h) = client_size(&input);
         let mut c = Canvas::new(w as u32, h as u32);
@@ -1689,16 +1550,11 @@ mod tests {
         use reprisekit::controls::form;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let input = Input {
             offer_remember: true,
-            items: (0..8)
-                .map(|i| format!("Ctrl+Alt+F{i}: Shortcut {i}"))
-                .collect(),
+            items: (0..8).map(|i| format!("Ctrl+Alt+F{i}: Shortcut {i}")).collect(),
             ..two_shortcuts()
         };
         let f = built(Kind::Shortcuts, &input);
@@ -1716,47 +1572,29 @@ mod tests {
 
     #[test]
     fn a_stored_yes_skips_the_prompt() {
-        assert_eq!(
-            consent("org.deskflow.deskflow", &[], store(&["yes"])),
-            Consent::Remembered
-        );
+        assert_eq!(consent("org.deskflow.deskflow", &[], store(&["yes"])), Consent::Remembered);
     }
 
     #[test]
     fn a_stored_yes_skips_the_prompt_only_for_what_it_granted() {
         let app = "org.deskflow.deskflow";
-        let ask = Consent::Ask {
-            offer_remember: true,
-        };
+        let ask = Consent::Ask { offer_remember: true };
         let both = ["keyboard", "pointer"];
-        assert_eq!(
-            consent(app, &["pointer"], store(&["yes", "pointer"])),
-            Consent::Remembered
-        );
+        assert_eq!(consent(app, &["pointer"], store(&["yes", "pointer"])), Consent::Remembered);
         assert_eq!(
             consent(app, &["pointer"], store(&["yes", "keyboard", "pointer"])),
             Consent::Remembered
         );
-        assert_eq!(
-            consent(app, &both, store(&["yes", "pointer"])),
-            ask,
-            "a wider ask"
-        );
+        assert_eq!(consent(app, &both, store(&["yes", "pointer"])), ask, "a wider ask");
         assert_eq!(consent(app, &["keyboard"], store(&["yes", "pointer"])), ask);
-        assert_eq!(
-            consent(app, &["pointer"], store(&["yes"])),
-            ask,
-            "a bare yes grants no device"
-        );
+        assert_eq!(consent(app, &["pointer"], store(&["yes"])), ask, "a bare yes grants no device");
         assert_eq!(consent(app, &["pointer"], store(&["no", "pointer"])), ask);
     }
 
     #[test]
     fn a_host_program_s_remembered_allow_does_not_cover_a_sandbox_with_its_id() {
         let app = "org.deskflow.deskflow";
-        let ask = Consent::Ask {
-            offer_remember: true,
-        };
+        let ask = Consent::Ask { offer_remember: true };
         let sandboxed = held_for(&["pointer"], true);
         assert_eq!(consent(app, &sandboxed, store(&["yes", "pointer"])), ask);
         assert_eq!(
@@ -1765,20 +1603,14 @@ mod tests {
             "the sandbox's own Allow"
         );
         assert_eq!(
-            consent(
-                app,
-                &held_for(&["pointer"], false),
-                store(&["yes", "pointer"])
-            ),
+            consent(app, &held_for(&["pointer"], false), store(&["yes", "pointer"])),
             Consent::Remembered
         );
     }
 
     #[test]
     fn no_stored_yes_asks_with_remember() {
-        let ask = Consent::Ask {
-            offer_remember: true,
-        };
+        let ask = Consent::Ask { offer_remember: true };
         assert_eq!(consent("org.deskflow.deskflow", &[], || Ok(None)), ask);
         assert_eq!(consent("org.deskflow.deskflow", &[], store(&["no"])), ask);
         assert_eq!(consent("org.deskflow.deskflow", &[], store(&["ask"])), ask);
@@ -1788,12 +1620,7 @@ mod tests {
     #[test]
     fn an_empty_app_id_asks_without_remember_and_without_a_lookup() {
         let lookup = || -> zbus::Result<Option<Vec<String>>> { panic!("looked up") };
-        assert_eq!(
-            consent("", &[], lookup),
-            Consent::Ask {
-                offer_remember: false
-            }
-        );
+        assert_eq!(consent("", &[], lookup), Consent::Ask { offer_remember: false });
     }
 
     #[test]
@@ -1801,9 +1628,7 @@ mod tests {
         let lookup = || Err(zbus::Error::Failure("no store".into()));
         assert_eq!(
             consent("org.deskflow.deskflow", &[], lookup),
-            Consent::Ask {
-                offer_remember: false
-            }
+            Consent::Ask { offer_remember: false }
         );
     }
 }

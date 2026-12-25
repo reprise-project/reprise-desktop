@@ -77,11 +77,7 @@ pub fn save_values(path: &Path, edits: Vec<(repriseconf::Key, Option<Value>)>) {
             .collect();
         match saved {
             Ok(_) => log::info!("config {}: saved {}", path.display(), names.join(", ")),
-            Err(e) => log::error!(
-                "config {}: {e}; {} not saved",
-                path.display(),
-                names.join(", ")
-            ),
+            Err(e) => log::error!("config {}: {e}; {} not saved", path.display(), names.join(", ")),
         }
     }));
 }
@@ -98,11 +94,7 @@ pub fn set_icons_off(text: &str, off: &[SystemIcon]) -> Result<String, String> {
         }
     }
     let names: Array = off.iter().map(|i| i.name()).chain(unknown).collect();
-    set_value(
-        text,
-        repriseconf::key("taskbar", "icons_off"),
-        Value::Array(names),
-    )
+    set_value(text, repriseconf::key("taskbar", "icons_off"), Value::Array(names))
 }
 
 pub fn save_icons_off(path: &Path, off: Vec<SystemIcon>) {
@@ -112,14 +104,8 @@ pub fn save_icons_off(path: &Path, off: Vec<SystemIcon>) {
             .map_err(|e| e.to_string())
             .and_then(|r| r);
         match saved {
-            Ok(_) => log::info!(
-                "config {}: saved taskbar.icons_off = {off:?}",
-                path.display()
-            ),
-            Err(e) => log::error!(
-                "config {}: {e}; taskbar.icons_off not saved",
-                path.display()
-            ),
+            Ok(_) => log::info!("config {}: saved taskbar.icons_off = {off:?}", path.display()),
+            Err(e) => log::error!("config {}: {e}; taskbar.icons_off not saved", path.display()),
         }
     }));
 }
@@ -129,10 +115,9 @@ pub fn set_system_icons(text: &str, icons: &[String]) -> Result<String, String> 
     let mut doc: DocumentMut = text.parse().map_err(|e| format!("{e}"))?;
     let mut new = value(icons.iter().map(String::as_str).collect::<Array>());
     // Keep the old value's spacing and trailing comment.
-    if let (Some(old), Some(v)) = (
-        doc.get("system_icons").and_then(|i| i.as_value()),
-        new.as_value_mut(),
-    ) {
+    if let (Some(old), Some(v)) =
+        (doc.get("system_icons").and_then(|i| i.as_value()), new.as_value_mut())
+    {
         *v.decor_mut() = old.decor().clone();
     }
     doc["system_icons"] = new;
@@ -167,9 +152,7 @@ pub fn save_start_edit(path: &Path, edit: repriseconf::startmenu::RowEdit) {
 
 /// Only when `text` has no `[recycle_bin]` yet.
 pub fn set_recycle_bin(text: &str, policy: &reprisefs::bincap::Policy) -> Result<String, String> {
-    let has = text
-        .parse::<DocumentMut>()
-        .is_ok_and(|d| d.contains_key("recycle_bin"));
+    let has = text.parse::<DocumentMut>().is_ok_and(|d| d.contains_key("recycle_bin"));
     match has {
         true => Ok(text.to_string()),
         false => policy.write(text),
@@ -227,10 +210,7 @@ pub fn save_open_here(path: &Path, app_id: String, rule: Option<crate::windowrul
             .map_err(|e| e.to_string())
             .and_then(|r| r);
         match saved {
-            Ok(_) => log::info!(
-                "config {}: saved the window rule of {app_id:?}",
-                path.display()
-            ),
+            Ok(_) => log::info!("config {}: saved the window rule of {app_id:?}", path.display()),
             Err(e) => log::error!(
                 "config {}: {e}; the window rule of {app_id:?} not saved",
                 path.display()
@@ -281,10 +261,7 @@ mod tests {
         );
         let again = set_value(&out, position, Value::from("top")).unwrap();
         assert_eq!(again.matches("position").count(), 1, "{again}");
-        assert_eq!(
-            Config::parse(&again).unwrap().taskbar.position,
-            reprisekit::taskbar::Edge::Top
-        );
+        assert_eq!(Config::parse(&again).unwrap().taskbar.position, reprisekit::taskbar::Edge::Top);
     }
 
     #[test]
@@ -297,10 +274,7 @@ mod tests {
         assert!(out.starts_with(text), "{out}");
         assert_eq!(Policy::parse(&out), Ok(p));
         Config::parse(&out).unwrap();
-        let other = Policy {
-            confirm: false,
-            ..Policy::default()
-        };
+        let other = Policy { confirm: false, ..Policy::default() };
         assert_eq!(set_recycle_bin(&out, &other).unwrap(), out);
     }
 
@@ -310,10 +284,7 @@ mod tests {
                     icons_off = [\"clock\", \"futurething\", \"volume\", \"futurething\"]\n";
         let out = set_icons_off(text, &[SystemIcon::Network]).unwrap();
         assert!(out.starts_with("# mine\n[taskbar]\n"), "{out}");
-        assert!(
-            out.contains("icons_off = [\"network\", \"futurething\"]"),
-            "{out}"
-        );
+        assert!(out.contains("icons_off = [\"network\", \"futurething\"]"), "{out}");
         let c = Config::parse(&out).unwrap();
         assert_eq!(c.taskbar.icons_off, [SystemIcon::Network]);
         let fresh = set_icons_off("", &[SystemIcon::Clock]).unwrap();
@@ -359,10 +330,7 @@ mod tests {
             rx.recv_timeout(Duration::from_secs(2)).is_ok(),
             "save_flag returns within 2 s while the lock is held"
         );
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "[idle]\nlock_after = 0\n"
-        );
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[idle]\nlock_after = 0\n");
 
         drop(lock);
         let on = set_flag("[idle]\nlock_after = 0\n", key, true).unwrap();
@@ -395,23 +363,12 @@ mod tests {
             asked: None,
         };
         let mine = |x: i32, maximized: bool| {
-            WindowRule::open_here(
-                "foot",
-                "Dell|U2720Q|ABC".into(),
-                &at(x, maximized),
-                true,
-                false,
-            )
+            WindowRule::open_here("foot", "Dell|U2720Q|ABC".into(), &at(x, maximized), true, false)
         };
         let mut live = Config::parse(text).unwrap();
         let out = set_open_here(text, "foot", Some(&mine(10, false))).unwrap();
         put_open_here(&mut live.window_rules, "foot", Some(mine(10, false)));
-        for kept in [
-            "# mine\n",
-            "# shells\n",
-            "\"foot\" # hand\n",
-            "60 # a minute\n",
-        ] {
+        for kept in ["# mine\n", "# shells\n", "\"foot\" # hand\n", "60 # a minute\n"] {
             assert!(out.contains(kept), "{kept:?} kept in {out}");
         }
         assert_eq!(Config::parse(&out).unwrap(), live, "{out}");

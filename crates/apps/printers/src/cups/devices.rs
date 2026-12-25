@@ -43,12 +43,7 @@ impl Device {
         });
         from_id
             .filter(|m| !m.is_empty())
-            .or_else(|| {
-                self.make_model
-                    .split_whitespace()
-                    .next()
-                    .map(str::to_string)
-            })
+            .or_else(|| self.make_model.split_whitespace().next().map(str::to_string))
             .unwrap_or_default()
     }
 
@@ -64,11 +59,7 @@ impl Device {
     }
 
     fn name(&self) -> &str {
-        let name = if self.info.is_empty() {
-            &self.make_model
-        } else {
-            &self.info
-        };
+        let name = if self.info.is_empty() { &self.make_model } else { &self.info };
         // The driverless backend names its finds "... (driverless)"
         // already.
         name.trim_end_matches(" (driverless)")
@@ -121,18 +112,14 @@ const EXCLUDED_SCHEMES: [&str; 3] = ["cups-brf", "beh", "fax"];
 /// says no, a password is asked only with `prompt`, else it is [`Error::Denied`]. With no way to
 /// ask it is [`Error::NeedsHelper`].
 pub fn devices(c: &Client, secs: i32, prompt: bool) -> Result<Vec<Device>> {
-    let req = Request::new(CUPS_GET_DEVICES)
-        .op_attr("timeout", Value::Int(secs))
-        .add(
-            OPERATION,
-            "exclude-schemes",
-            EXCLUDED_SCHEMES.iter().map(|s| Value::name(s)).collect(),
-        );
-    let peer = c.call("/admin/", req).map(|r| {
-        r.groups(PRINTER)
-            .map(|g| Device::from_attrs(|k| g.string(k)))
-            .collect()
-    });
+    let req = Request::new(CUPS_GET_DEVICES).op_attr("timeout", Value::Int(secs)).add(
+        OPERATION,
+        "exclude-schemes",
+        EXCLUDED_SCHEMES.iter().map(|s| Value::name(s)).collect(),
+    );
+    let peer = c
+        .call("/admin/", req)
+        .map(|r| r.groups(PRINTER).map(|g| Device::from_attrs(|k| g.string(k))).collect());
     devices_after(c, peer, secs, prompt)
 }
 
@@ -165,10 +152,8 @@ pub(super) fn devices_after(
 }
 
 fn tidy(found: Vec<Device>) -> Vec<Device> {
-    let mut out: Vec<Device> = found
-        .into_iter()
-        .filter(|d| d.uri.contains(':') && d.uri.contains('/'))
-        .collect();
+    let mut out: Vec<Device> =
+        found.into_iter().filter(|d| d.uri.contains(':') && d.uri.contains('/')).collect();
     // A printer both announced over DNS-SD and found another way shows
     // once, as its driverless address when it has one.
     out.sort_by_cached_key(|d| (!d.driverless(), d.info.to_lowercase()));
@@ -201,9 +186,7 @@ fn number_twins(devices: &mut [Device]) {
 fn serial(uri: &str) -> Option<String> {
     let query = uri.split_once('?')?.1;
     let serial = query.split('&').find_map(|p| p.strip_prefix("serial="))?;
-    let shown: String = (unpercent(serial).chars())
-        .filter(|c| !c.is_control())
-        .collect();
+    let shown: String = (unpercent(serial).chars()).filter(|c| !c.is_control()).collect();
     (!shown.is_empty()).then_some(shown)
 }
 
@@ -266,16 +249,13 @@ pub fn merge(cups: &[Device], network: &[Device]) -> Vec<Device> {
     let mut cups = cups.to_vec();
     for c in &mut cups {
         let service = avahi::service_of(&c.uri);
-        let seen = seen
-            .iter()
-            .find(|n| service.is_some() && n.service == service);
+        let seen = seen.iter().find(|n| service.is_some() && n.service == service);
         if let Some(n) = seen {
             c.origin = n.device.origin.clone();
         }
     }
-    let cups: Vec<Known> = (cups.iter().map(Known::of))
-        .filter(|c| !seen.iter().any(|n| n.secures(c)))
-        .collect();
+    let cups: Vec<Known> =
+        (cups.iter().map(Known::of)).filter(|c| !seen.iter().any(|n| n.secures(c))).collect();
     let network = seen.iter().filter(|n| !cups.iter().any(|c| c.same(n)));
     let all = cups.iter().chain(network).map(|k| k.device.clone());
     tidy(all.collect())

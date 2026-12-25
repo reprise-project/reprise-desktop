@@ -114,9 +114,7 @@ pub fn photos_under(folder: &Path, go_on: impl Fn() -> bool) -> Vec<PathBuf> {
 }
 
 fn name(p: &Path) -> String {
-    p.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// The picture after `current`, wrapping round; the first when `current` is not in `list`.
@@ -177,9 +175,7 @@ fn key(p: &Path) -> u64 {
 /// A roll for [`Shuffle::next`] that differs from call to call.
 pub fn roll() -> u32 {
     use std::time::{SystemTime, UNIX_EPOCH};
-    let t = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
+    let t = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     // A few rounds of xorshift over the clock's nanoseconds.
     let mut x = (t.subsec_nanos() ^ t.as_secs() as u32) | 1;
     for _ in 0..4 {
@@ -193,10 +189,7 @@ pub fn roll() -> u32 {
 /// Whether `o` turns a picture a quarter, swapping its sides.
 pub fn quarter_turned(o: image::metadata::Orientation) -> bool {
     use image::metadata::Orientation as O;
-    matches!(
-        o,
-        O::Rotate90 | O::Rotate270 | O::Rotate90FlipH | O::Rotate270FlipH
-    )
+    matches!(o, O::Rotate90 | O::Rotate270 | O::Rotate90FlipH | O::Rotate270FlipH)
 }
 
 /// `c` turned and flipped by `o`, as `image::DynamicImage::apply_orientation` does.
@@ -240,11 +233,7 @@ mod tests {
             want.apply_orientation(o);
             let want = want.to_rgba8();
             let got = oriented(canvas.clone(), o);
-            assert_eq!(
-                (got.width, got.height),
-                want.dimensions(),
-                "orientation {v}"
-            );
+            assert_eq!((got.width, got.height), want.dimensions(), "orientation {v}");
             assert_eq!(quarter_turned(o), got.width != w, "orientation {v}");
             for (x, y, p) in want.enumerate_pixels() {
                 assert_eq!(
@@ -280,14 +269,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprisefs-pictures-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("sub.jpg")).unwrap();
-        for f in [
-            "b10.JPG",
-            "B2.png",
-            "a.gif",
-            "notes.txt",
-            ".hidden.png",
-            "c.dib",
-        ] {
+        for f in ["b10.JPG", "B2.png", "a.gif", "notes.txt", ".hidden.png", "c.dib"] {
             std::fs::write(dir.join(f), b"").unwrap();
         }
         let found = in_folder(&dir);
@@ -312,12 +294,7 @@ mod tests {
             std::fs::write(dir.join(f).join("b.png"), b"").unwrap();
         }
         std::os::unix::fs::symlink(dir, dir.join("loop")).unwrap();
-        let in_order = [
-            "2024/sea 2.jpg",
-            "2024/sea 10.jpg",
-            "2025/b.png",
-            "2024/may/a.HEIC",
-        ];
+        let in_order = ["2024/sea 2.jpg", "2024/sea 10.jpg", "2025/b.png", "2024/may/a.HEIC"];
         assert_eq!(photos_under(dir, || true), in_order.map(|f| dir.join(f)));
         std::fs::write(dir.join("z.png"), b"").unwrap();
         assert_eq!(photos_under(dir, || true)[0], dir.join("z.png"));

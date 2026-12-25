@@ -53,10 +53,7 @@ impl Position {
 /// Scaled evenly to cover `w` x `h`.
 pub fn cover_size(sw: u32, sh: u32, w: u32, h: u32) -> (u32, u32) {
     let k = (w as f32 / sw.max(1) as f32).max(h as f32 / sh.max(1) as f32);
-    (
-        ((sw as f32 * k).round() as u32).max(w),
-        ((sh as f32 * k).round() as u32).max(h),
-    )
+    (((sw as f32 * k).round() as u32).max(w), ((sh as f32 * k).round() as u32).max(h))
 }
 
 /// Borrows `img` when it already is the result: an opaque picture stretched or filled to its own
@@ -245,11 +242,7 @@ mod tests {
         one.blit_over(0, 0, &tile);
         for y in 0..20 {
             for x in 0..25 {
-                assert_eq!(
-                    t.get(x, y),
-                    one.get(x % 11, y % 9),
-                    "tile pixel at ({x}, {y})"
-                );
+                assert_eq!(t.get(x, y), one.get(x % 11, y % 9), "tile pixel at ({x}, {y})");
             }
         }
     }
@@ -280,14 +273,8 @@ mod tests {
         let c = compose(&glassy, 11, 9, Position::Stretch, bg, 1.0);
         assert_eq!(c.pixels, over.pixels, "a translucent picture");
         assert_eq!(c.get(5, 0), 0xFF40_007F, "half red over blue");
-        assert!(matches!(
-            composed(&pic, 11, 9, Position::Stretch, bg, 1.0),
-            Cow::Borrowed(_)
-        ));
-        assert_eq!(
-            composed(&glassy, 11, 9, Position::Stretch, bg, 1.0).pixels,
-            over.pixels
-        );
+        assert!(matches!(composed(&pic, 11, 9, Position::Stretch, bg, 1.0), Cow::Borrowed(_)));
+        assert_eq!(composed(&glassy, 11, 9, Position::Stretch, bg, 1.0).pixels, over.pixels);
     }
 
     #[test]
@@ -311,10 +298,7 @@ mod tests {
         let mut c = Canvas::new(w, h);
         c.fill_rect(c.bounds(), Color::rgb(255, 0, 0));
         c.fill_rect(Rect::new(0, 0, 1, h as i32), Color::rgb(0, 255, 0));
-        c.fill_rect(
-            Rect::new(w as i32 - 1, 0, 1, h as i32),
-            Color::rgb(255, 255, 255),
-        );
+        c.fill_rect(Rect::new(w as i32 - 1, 0, 1, h as i32), Color::rgb(255, 255, 255));
         c
     }
 
@@ -333,19 +317,12 @@ mod tests {
             "the green and white sides are cropped, nothing of the colour shows"
         );
         let tall = compose(&edged(10, 40), 20, 10, Position::Fill, bg, 1.0);
-        assert_eq!(
-            tall.get(0, 5),
-            Color::rgb(0, 255, 0).argb(),
-            "the sides stay"
-        );
+        assert_eq!(tall.get(0, 5), Color::rgb(0, 255, 0).argb(), "the sides stay");
         assert_eq!(tall.get(19, 5), Color::rgb(255, 255, 255).argb());
         assert_eq!(tall.get(10, 0), red);
         let same = edged(20, 10);
         assert!(
-            matches!(
-                composed(&same, 20, 10, Position::Fill, bg, 1.0),
-                Cow::Borrowed(_)
-            ),
+            matches!(composed(&same, 20, 10, Position::Fill, bg, 1.0), Cow::Borrowed(_)),
             "a picture of the screen's size is its own fill"
         );
     }
@@ -354,36 +331,18 @@ mod tests {
     fn fit_shows_the_whole_picture_evenly_on_the_colour() {
         let bg = Color::rgb(0, 0, 255).argb();
         let red = Color::rgb(255, 0, 0).argb();
-        let portrait = compose(
-            &edged(10, 20),
-            40,
-            20,
-            Position::Fit,
-            Color::rgb(0, 0, 255),
-            1.0,
-        );
+        let portrait = compose(&edged(10, 20), 40, 20, Position::Fit, Color::rgb(0, 0, 255), 1.0);
         // 10x20 fits 40x20 as 10x20, bands of 15 each side.
         assert_eq!(portrait.get(14, 10), bg, "left band");
         assert_eq!(portrait.get(15, 10), Color::rgb(0, 255, 0).argb());
         assert_eq!(portrait.get(20, 0), red);
         assert_eq!(portrait.get(24, 19), Color::rgb(255, 255, 255).argb());
         assert_eq!(portrait.get(25, 10), bg, "right band");
-        let wide = compose(
-            &edged(40, 10),
-            80,
-            80,
-            Position::Fit,
-            Color::rgb(0, 0, 255),
-            1.0,
-        );
+        let wide = compose(&edged(40, 10), 80, 80, Position::Fit, Color::rgb(0, 0, 255), 1.0);
         // 40x10 fits 80x80 as 80x20, bands of 30 above and below.
         assert_eq!(wide.get(40, 29), bg, "band above");
         assert_eq!(wide.get(40, 30), red);
-        assert_eq!(
-            wide.get(1, 40),
-            Color::rgb(0, 255, 0).argb(),
-            "the sides stay"
-        );
+        assert_eq!(wide.get(1, 40), Color::rgb(0, 255, 0).argb(), "the sides stay");
         assert_eq!(wide.get(78, 49), Color::rgb(255, 255, 255).argb());
         assert_eq!(wide.get(40, 50), bg, "band below");
     }
@@ -439,14 +398,8 @@ mod tests {
         let top = Rect::new(50, 0, 100, 100);
         let low = Rect::new(0, 100, 200, 50);
         let whole = top.union(&low);
-        assert_eq!(
-            span_crop(400, 300, whole, top),
-            RectF::from(Rect::new(100, 0, 200, 200))
-        );
-        assert_eq!(
-            span_crop(400, 300, whole, low),
-            RectF::from(Rect::new(0, 200, 400, 100))
-        );
+        assert_eq!(span_crop(400, 300, whole, top), RectF::from(Rect::new(100, 0, 200, 200)));
+        assert_eq!(span_crop(400, 300, whole, low), RectF::from(Rect::new(0, 200, 400, 100)));
     }
 
     #[test]
@@ -465,11 +418,7 @@ mod tests {
             left.pixels.iter().all(|&p| p == 0xFF80_8080),
             "scale 1 halves the stripes into grey"
         );
-        assert_eq!(
-            (right.width, right.height),
-            (20, 10),
-            "scale 2's device pixels"
-        );
+        assert_eq!((right.width, right.height), (20, 10), "scale 2's device pixels");
         for (y, row) in right.pixels.chunks_exact(right.width as usize).enumerate() {
             assert_eq!(row, &pic.pixels[y * 40 + 20..y * 40 + 40], "row {y}");
         }

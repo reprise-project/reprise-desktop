@@ -64,8 +64,7 @@ impl Transfers {
     /// A serial for a paste into `sink`, None when [`MAX_TRANSFERS`] wait already. Pastes
     /// unanswered past [`PASTE_TIMEOUT`] end first.
     fn ask(&mut self, sink: OwnedFd, now: Instant) -> Option<u32> {
-        self.waiting
-            .retain(|_, (at, _)| now.duration_since(*at) < PASTE_TIMEOUT);
+        self.waiting.retain(|_, (at, _)| now.duration_since(*at) < PASTE_TIMEOUT);
         if self.waiting.len() >= MAX_TRANSFERS {
             return None;
         }
@@ -213,9 +212,7 @@ pub struct Clipboard {
 impl Clipboard {
     fn unlocked(&self) -> zbus::fdo::Result<()> {
         match self.lock.known_locked() {
-            true => Err(zbus::fdo::Error::AccessDenied(
-                "the desktop is locked".into(),
-            )),
+            true => Err(zbus::fdo::Error::AccessDenied("the desktop is locked".into())),
             false => Ok(()),
         }
     }
@@ -329,9 +326,7 @@ impl Clipboard {
         let g = granted(&mut sessions, session_handle.as_str())?;
         self.unlocked()?;
         if !g.readable.contains(&mime_type) {
-            return Err(zbus::fdo::Error::InvalidArgs(
-                "the clipboard offers no such type".into(),
-            ));
+            return Err(zbus::fdo::Error::InvalidArgs("the clipboard offers no such type".into()));
         }
         let place = g.transfers.run().ok_or_else(busy)?;
         let (from, sink) = pipe()?;
@@ -365,13 +360,8 @@ async fn relay(
     owner: String,
     events: async_channel::Receiver<ClipEvent>,
 ) {
-    let emitter = (zbus::names::BusName::try_from(owner).ok()).and_then(|to| {
-        Some(
-            SignalEmitter::new(&conn, crate::PATH)
-                .ok()?
-                .set_destination(to),
-        )
-    });
+    let emitter = (zbus::names::BusName::try_from(owner).ok())
+        .and_then(|to| Some(SignalEmitter::new(&conn, crate::PATH).ok()?.set_destination(to)));
     let Some(emitter) = emitter else {
         return;
     };
@@ -444,14 +434,8 @@ mod tests {
     #[test]
     fn a_transfer_passes_whole_once_agreed_and_empty_past_the_paste_cap() {
         assert_eq!(passed(b"hello".to_vec(), true), b"hello");
-        assert!(
-            passed(b"hello".to_vec(), false).is_empty(),
-            "a failed write"
-        );
-        assert_eq!(
-            passed(vec![7; MAX_PASTE_BYTES], true).len(),
-            MAX_PASTE_BYTES
-        );
+        assert!(passed(b"hello".to_vec(), false).is_empty(), "a failed write");
+        assert_eq!(passed(vec![7; MAX_PASTE_BYTES], true).len(), MAX_PASTE_BYTES);
         assert!(
             passed(vec![7; MAX_PASTE_BYTES + 1], true).is_empty(),
             "one byte past the cap reaches the reader as nothing"
@@ -528,10 +512,7 @@ mod tests {
         for _ in 0..MAX_TRANSFERS {
             read_rx.recv_timeout(PASTE_TIMEOUT).unwrap();
         }
-        assert!(
-            t.run().is_none(),
-            "copies read whole and not yet taken hold every place"
-        );
+        assert!(t.run().is_none(), "copies read whole and not yet taken hold every place");
         for mut out in readers {
             let mut got = Vec::new();
             out.read_to_end(&mut got).unwrap();

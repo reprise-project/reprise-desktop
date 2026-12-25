@@ -40,11 +40,7 @@ impl ShortcutWizard {
         self.waits = IconWaits::default();
         let px = reprisekit::controls::listbox::icon_px(cm);
         let shown = (self.apps.iter())
-            .map(|a| {
-                self.waits
-                    .first(icons, &[a.icon.as_deref()?], px)
-                    .map(Rc::new)
-            })
+            .map(|a| self.waits.first(icons, &[a.icon.as_deref()?], px).map(Rc::new))
             .collect();
         self.wizard.set_icons(shown);
     }
@@ -70,10 +66,8 @@ impl Explorer {
 
     pub fn new_shortcut_in(&mut self, dir: PathBuf, ctx: &mut Ctx) -> Reply {
         self.app_index.ready();
-        let mut apps: Vec<AppEntry> = (self.app_index.iter())
-            .filter(|a| a.shown)
-            .cloned()
-            .collect();
+        let mut apps: Vec<AppEntry> =
+            (self.app_index.iter()).filter(|a| a.shown).cloned().collect();
         apps.sort_by_key(|a| a.name.to_lowercase());
         let labels = reprisefs::apps::shown_names(&apps, &(0..apps.len()).collect::<Vec<_>>());
         let mut w = ShortcutWizard {
@@ -205,12 +199,7 @@ impl Explorer {
             Action::changes(tr!("new-shortcut-write-shortcut-new-shortcut")),
             move |gate| crate::fileops::new_undoably(|| make(gate)),
             move |ex, made, ctx| {
-                ex.item_made(
-                    &tr!("new-shortcut-write-shortcut-the-shortcut"),
-                    made,
-                    false,
-                    ctx,
-                )
+                ex.item_made(&tr!("new-shortcut-write-shortcut-the-shortcut"), made, false, ctx)
             },
         )
     }
@@ -224,10 +213,9 @@ impl Explorer {
             return Reply::none();
         };
         let driven =
-            b.host
-                .drive_keeping(&mut b.dlg, &ev, &self.dialog_text, &self.forms, ctx, |_| {
-                    |_: &reprisefs::listing::Item| true
-                });
+            b.host.drive_keeping(&mut b.dlg, &ev, &self.dialog_text, &self.forms, ctx, |_| {
+                |_: &reprisefs::listing::Item| true
+            });
         match driven {
             Driven::Reply(r) => *r,
             Driven::Cancelled => {

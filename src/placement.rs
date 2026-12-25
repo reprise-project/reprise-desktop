@@ -86,11 +86,7 @@ impl Window {
     /// take its surface's state with it before the window is torn down.
     pub fn app(&self) -> String {
         let live = self.app_id();
-        if live.is_empty() {
-            self.app_seen.clone()
-        } else {
-            live
-        }
+        if live.is_empty() { self.app_seen.clone() } else { live }
     }
 
     /// What the window's remembered frame is kept under: its app id, or `app#tag` for a window
@@ -160,9 +156,7 @@ impl State {
             placeable: win.placeable(),
             fixed: !win.is_resizable(),
             chrome: win.normal_chrome(),
-            size: win
-                .x11()
-                .map(|x| (x.geometry().size.w, x.geometry().size.h)),
+            size: win.x11().map(|x| (x.geometry().size.w, x.geometry().size.h)),
             own_place: win.x11().is_some_and(crate::xwayland::own_place),
             user_size: win.x11().and_then(|x| self.x11_user_size(x)),
             shadow: win.client_shadow,
@@ -211,9 +205,7 @@ impl State {
                 base.output = Some(o.name());
             }
         }
-        let reopen = w
-            .and_then(|w| self.win(w))
-            .and_then(|x| x.reopen.as_deref());
+        let reopen = w.and_then(|w| self.win(w)).and_then(|x| x.reopen.as_deref());
         let app = restored.unwrap_or_else(|| crate::session::restored_app(self, w, app_id, now));
         let mark = self.session.mark(title);
         let shown = self.restore_shown(w, reopen, app, mark, now);
@@ -261,9 +253,8 @@ impl State {
     /// gone or its title bar is on no output.
     fn kept_on_screen(&self, m: &Remembered) -> Option<Remembered> {
         let monitors = self.monitors();
-        let boxes: Vec<(crate::raster::Rect, Output)> = (monitors.iter())
-            .map(|(o, _)| (self.layout_box(Some(o)), o.clone()))
-            .collect();
+        let boxes: Vec<(crate::raster::Rect, Output)> =
+            (monitors.iter()).map(|(o, _)| (self.layout_box(Some(o)), o.clone())).collect();
         let i = monitors.iter().position(|(_, id)| *id == m.output)?;
         let (x, y) = (boxes[i].0.x + m.x, boxes[i].0.y + m.y);
         let metrics = &self.config.theme.metrics;
@@ -271,12 +262,7 @@ impl State {
             crate::raster::Rect::new(x, y, m.width, metrics.caption_height + metrics.frame_width);
         let (on, out) = crate::window::landing(bar, &boxes)?;
         let output = (monitors.into_iter()).find_map(|(o, id)| (o == *out).then_some(id))?;
-        Some(Remembered {
-            output,
-            x: x - on.x,
-            y: y - on.y,
-            ..m.clone()
-        })
+        Some(Remembered { output, x: x - on.x, y: y - on.y, ..m.clone() })
     }
 
     /// What window `w` of `app_id` naming `reopen`, with title mark `mark`, shows a restoring
@@ -294,9 +280,7 @@ impl State {
             mark,
             tabbed: self.session.regrouping.slotted(app_id, mark, now),
             snapped: self.session.resnapping.place(app_id, mark, now).is_some(),
-            maximized: w
-                .and_then(|w| self.win(w))
-                .is_some_and(|x| x.asked_maximized),
+            maximized: w.and_then(|w| self.win(w)).is_some_and(|x| x.asked_maximized),
         }
     }
 
@@ -330,10 +314,7 @@ impl State {
         let Some(win) = self.win(w) else {
             return;
         };
-        let (b, area) = (
-            self.layout_box(out.as_ref()),
-            self.usable_area(out.as_ref()),
-        );
+        let (b, area) = (self.layout_box(out.as_ref()), self.usable_area(out.as_ref()));
         let now = win.normal_frame();
         let size = want.size.unwrap_or((now.width, now.height));
         let at = crate::window::keep_inside((b.x + x, b.y + y), size, area);
@@ -434,8 +415,7 @@ impl State {
         launched: impl FnOnce() -> Option<Output>,
     ) -> Option<Output> {
         let named = want.and_then(|w| w.output.as_deref()).and_then(|name| {
-            self.live_output_named(name)
-                .or_else(|| self.output_of_monitor(&name.into()))
+            self.live_output_named(name).or_else(|| self.output_of_monitor(&name.into()))
         });
         let p = self.pointer_location();
         let found = named.or_else(launched).or_else(|| self.input_output());
@@ -489,9 +469,7 @@ impl State {
             .filter(|o| self.fullscreen_target(o));
         let out = named.or_else(|| self.opening_output(w, want.as_ref()));
         let planned = with_asked(want.clone(), asked);
-        let maximized = planned
-            .as_ref()
-            .is_some_and(|p| p.state == Some(WindowState::Maximized));
+        let maximized = planned.as_ref().is_some_and(|p| p.state == Some(WindowState::Maximized));
         let area = self.usable_area(out.as_ref());
         // Maximized, the client draws no shadow.
         let area = match self.win(w) {
@@ -525,14 +503,8 @@ impl State {
         };
         let limits = win.size_limits();
         let maximizable = win.can_maximize();
-        let size = first_configure_size(
-            &self.config.theme.metrics,
-            &want,
-            limits,
-            screen,
-            area,
-            chrome,
-        );
+        let size =
+            first_configure_size(&self.config.theme.metrics, &want, limits, screen, area, chrome);
         match &win.kind {
             Kind::Xdg(t) => t.with_pending_state(|s| {
                 match want.state {
@@ -597,12 +569,7 @@ impl State {
 
     /// Oldest first, so each app keeps its newest.
     pub fn remember_open_windows(&mut self) {
-        let open: Vec<WindowId> = self
-            .windows
-            .iter()
-            .filter(|w| w.mapped)
-            .map(|w| w.id)
-            .collect();
+        let open: Vec<WindowId> = self.windows.iter().filter(|w| w.mapped).map(|w| w.id).collect();
         for w in open {
             self.remember_window(w, false);
         }
@@ -693,17 +660,9 @@ impl State {
                 let Some(at) = self.frame_here(w) else {
                     return;
                 };
-                let (on_top, sticky) = (
-                    self.stays_on_top(w),
-                    self.win(self.home(w)).is_some_and(|h| h.sticky),
-                );
-                Some(WindowRule::open_here(
-                    &app,
-                    at.output.0.clone(),
-                    &at,
-                    on_top,
-                    sticky,
-                ))
+                let (on_top, sticky) =
+                    (self.stays_on_top(w), self.win(self.home(w)).is_some_and(|h| h.sticky));
+                Some(WindowRule::open_here(&app, at.output.0.clone(), &at, on_top, sticky))
             }
             OpenHereState::Absent | OpenHereState::Greyed => return,
         };
@@ -728,17 +687,9 @@ impl State {
         if let Some((put, before)) = &win.arranged {
             let before = before.clone()?;
             let stands = win.snapped.unwrap_or_else(|| win.user_normal_frame());
-            let kept = Remembered {
-                maximized: before.maximized || win.maximized,
-                ..before
-            };
+            let kept = Remembered { maximized: before.maximized || win.maximized, ..before };
             return match now().filter(|_| (stands.x, stands.y) != *put) {
-                Some(Remembered { output, x, y, .. }) => Some(Remembered {
-                    output,
-                    x,
-                    y,
-                    ..kept
-                }),
+                Some(Remembered { output, x, y, .. }) => Some(Remembered { output, x, y, ..kept }),
                 None => Some(kept),
             };
         }
@@ -843,14 +794,10 @@ impl State {
 /// kept placement: a replan unsets the placement's state, which would drop the client's request.
 fn with_asked(want: Option<Want>, asked: Option<WindowState>) -> Option<Want> {
     match (want, asked) {
-        (Some(want), Some(state)) if want.state.is_none() => Some(Want {
-            state: Some(state),
-            ..want
-        }),
-        (None, Some(state)) => Some(Want {
-            state: Some(state),
-            ..Want::default()
-        }),
+        (Some(want), Some(state)) if want.state.is_none() => {
+            Some(Want { state: Some(state), ..want })
+        }
+        (None, Some(state)) => Some(Want { state: Some(state), ..Want::default() }),
         (want, _) => want,
     }
 }
@@ -863,10 +810,6 @@ mod tests {
     fn a_rule_desktop_past_the_last_is_ignored() {
         assert_eq!(rule_desktop(0, 1), Some(0));
         assert_eq!(rule_desktop(2, 3), Some(2));
-        assert_eq!(
-            rule_desktop(3, 3),
-            None,
-            "desktop 4 of 3 keeps the current one"
-        );
+        assert_eq!(rule_desktop(3, 3), None, "desktop 4 of 3 keeps the current one");
     }
 }

@@ -11,17 +11,9 @@ const PEAK_LOW: Color = Color::rgb(0x1F, 0x8E, 0x2E);
 const PEAK_HIGH: Color = Color::rgb(0x6C, 0xD8, 0x4A);
 const PEAK_SHEEN: f64 = 0.35;
 
-pub const LOOK: PerfLook = PerfLook {
-    graph,
-    meter,
-    meter_ink,
-};
+pub const LOOK: PerfLook = PerfLook { graph, meter, meter_ink };
 
-pub const CONTRAST: PerfLook = PerfLook {
-    graph: contrast_graph,
-    meter: contrast_meter,
-    meter_ink,
-};
+pub const CONTRAST: PerfLook = PerfLook { graph: contrast_graph, meter: contrast_meter, meter_ink };
 
 fn meter_ink(cs: &ColorScheme) -> Color {
     cs.window_text
@@ -80,11 +72,7 @@ fn level_meter(
     d: i32,
 ) -> Canvas {
     let level = [fraction.clamp(0.0, 1.0) as f32; 2];
-    let g = Graph {
-        lines: &[&level],
-        span: level.len(),
-        ticks: 0,
-    };
+    let g = Graph { lines: &[&level], span: level.len(), ticks: 0 };
     let (w, h) = (w.max(1), h.max(1));
     let mut c = Canvas::new((w * d) as u32, (h * d) as u32);
     c.fill_rect(c.bounds(), cs.window);
@@ -135,11 +123,7 @@ mod tests {
     fn the_area_under_the_line_is_shaded_and_above_it_is_paper() {
         let cs = super::super::colors(Mode::Light);
         let s = [0.5f32; 4];
-        let g = Graph {
-            lines: &[&s],
-            span: 4,
-            ticks: 0,
-        };
+        let g = Graph { lines: &[&s], span: 4, ticks: 0 };
         let c = graph(&g, &cs, 60, 40, 1);
         let paper = cs.window.argb();
         assert_eq!(c.get(30, 5), paper, "paper above the line");
@@ -154,21 +138,14 @@ mod tests {
             let c = meter(0.5, &cs, 60, 90, perfart::METER_LABEL_H, d);
             let x = 6 * d;
             let above = c.get(x, 20 * d);
-            assert!(
-                above == paper || above == grid,
-                "@{d}: clear above the level"
-            );
+            assert!(above == paper || above == grid, "@{d}: clear above the level");
             for y in [50, 70] {
                 let under = c.get(x, y * d);
                 assert!(under != paper && under != grid, "@{d}: shaded at {y}");
             }
             assert_eq!(c.get(x, 85 * d), paper, "@{d}: the value's band is paper");
             let full = meter(1.0, &cs, 60, 90, perfart::METER_LABEL_H, d);
-            assert_ne!(
-                full.get(x, 20 * d),
-                above,
-                "@{d}: a full meter shades its top"
-            );
+            assert_ne!(full.get(x, 20 * d), above, "@{d}: a full meter shades its top");
         }
     }
 
@@ -176,19 +153,12 @@ mod tests {
     fn a_peak_meter_lights_from_the_foot_in_green_and_greys_when_off() {
         let cs = super::super::colors(Mode::Light);
         for d in [1, 2] {
-            let at = |level, enabled| Peak {
-                level,
-                hold: None,
-                enabled,
-            };
+            let at = |level, enabled| Peak { level, hold: None, enabled };
             let c = peak(&at(0.5, true), &cs, 5, 40, d);
             let (top, foot) = (c.get(2 * d, 2 * d), c.get(2 * d, 38 * d));
             assert_ne!(top, foot, "@{d}: lit only from the foot");
             let g = (foot >> 8) & 0xFF;
-            assert!(
-                g > (foot >> 16) & 0xFF && g > foot & 0xFF,
-                "@{d}: the lit part is green"
-            );
+            assert!(g > (foot >> 16) & 0xFF && g > foot & 0xFF, "@{d}: the lit part is green");
             let edge = c.get(0, 38 * d);
             assert!((edge >> 8) & 0xFF < g, "@{d}: the sheen is in the middle");
             let off = peak(&at(0.5, false), &cs, 5, 40, d);
@@ -201,11 +171,7 @@ mod tests {
     fn under_a_high_contrast_scheme_the_graph_is_the_window_text_on_the_window_over_a_grey_grid() {
         use super::super::contrast::Contrast;
         let s = [0.5f32; 4];
-        let g = Graph {
-            lines: &[&s],
-            span: 4,
-            ticks: 0,
-        };
+        let g = Graph { lines: &[&s], span: 4, ticks: 0 };
         let mut got = Vec::new();
         for c in Contrast::ALL {
             let cs = c.colors();
@@ -213,17 +179,9 @@ mod tests {
                 let what = format!("{} @{d}", c.name());
                 let img = contrast_graph(&g, &cs, 60, 40, d);
                 let paper = cs.window.argb();
-                assert_eq!(
-                    img.get(30 * d, 5 * d),
-                    paper,
-                    "{what}: paper above the line"
-                );
+                assert_eq!(img.get(30 * d, 5 * d), paper, "{what}: paper above the line");
                 assert_eq!(img.get(30 * d, 32 * d), paper, "{what}: unshaded below it");
-                assert_eq!(
-                    img.get(30 * d, 39 * d),
-                    cs.gray_text.argb(),
-                    "{what}: the grid"
-                );
+                assert_eq!(img.get(30 * d, 39 * d), cs.gray_text.argb(), "{what}: the grid");
                 let inked = |c: &Canvas, x: i32| {
                     (0..c.height as i32).any(|y| c.get(x, y) == cs.window_text.argb())
                 };
@@ -239,17 +197,10 @@ mod tests {
                     "{what}: the swap line stands apart, {second:08x}"
                 );
                 let (high, low) = ([0.75f32; 4], [0.25f32; 4]);
-                let both = Graph {
-                    lines: &[&high, &low],
-                    span: 4,
-                    ticks: 0,
-                };
+                let both = Graph { lines: &[&high, &low], span: 4, ticks: 0 };
                 let two = contrast_graph(&both, &cs, 60, 40, d);
                 let shows = |ink: u32| two.pixels.contains(&ink);
-                assert!(
-                    shows(first) && shows(second),
-                    "{what}: both lines are drawn"
-                );
+                assert!(shows(first) && shows(second), "{what}: both lines are drawn");
                 got.push((format!("{} graph @{d}", c.name()), fnv(&img)));
                 got.push((format!("{} two lines @{d}", c.name()), fnv(&two)));
                 got.push((format!("{} meter @{d}", c.name()), fnv(&m)));
@@ -260,34 +211,21 @@ mod tests {
 
     #[test]
     fn the_graph_and_meter_are_pinned_in_both_modes_at_1_and_2() {
-        let s: Vec<f32> = (0..60)
-            .map(|i| 0.5 + (i as f32 * 0.3).sin() * 0.4)
-            .collect();
+        let s: Vec<f32> = (0..60).map(|i| 0.5 + (i as f32 * 0.3).sin() * 0.4).collect();
         let swap: Vec<f32> = s.iter().map(|v| v * 0.3).collect();
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
             let cs = super::super::colors(mode);
             for d in [1, 2] {
-                let g = Graph {
-                    lines: &[&s, &swap],
-                    span: 60,
-                    ticks: 7,
-                };
-                got.push((
-                    format!("{mode:?} graph @{d}"),
-                    fnv(&graph(&g, &cs, 200, 90, d)),
-                ));
+                let g = Graph { lines: &[&s, &swap], span: 60, ticks: 7 };
+                got.push((format!("{mode:?} graph @{d}"), fnv(&graph(&g, &cs, 200, 90, d))));
                 for f in [0.0, 0.37, 1.0] {
                     let key = format!("{mode:?} meter {f} @{d}");
                     got.push((key, fnv(&meter(f, &cs, 60, 90, perfart::METER_LABEL_H, d))));
                 }
                 for (f, on) in [(0.0, true), (0.37, true), (1.0, true), (0.37, false)] {
                     let key = format!("{mode:?} peak {f} {on} @{d}");
-                    let pk = Peak {
-                        level: f,
-                        hold: None,
-                        enabled: on,
-                    };
+                    let pk = Peak { level: f, hold: None, enabled: on };
                     got.push((key, fnv(&peak(&pk, &cs, 5, 60, d))));
                 }
             }

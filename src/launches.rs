@@ -19,17 +19,8 @@ pub struct Launches {
 impl Launches {
     /// A name no desktop file can have is dropped.
     pub fn from_saved(pins: &[String], recent: &[String], browser_unpinned: bool) -> Launches {
-        let ids = |v: &[String]| {
-            v.iter()
-                .filter_map(|s| DesktopId::from_file_name(s))
-                .collect()
-        };
-        Launches {
-            pins: ids(pins),
-            recent: ids(recent),
-            browser: None,
-            browser_unpinned,
-        }
+        let ids = |v: &[String]| v.iter().filter_map(|s| DesktopId::from_file_name(s)).collect();
+        Launches { pins: ids(pins), recent: ids(recent), browser: None, browser_unpinned }
     }
 
     /// The default browser first, unless unpinned or among `pins`.
@@ -58,28 +49,22 @@ impl Launches {
         let rank = |&(c, age): &(usize, usize)| (std::cmp::Reverse(c), age);
         let mut names: HashMap<&str, Named> = HashMap::new();
         for (i, launches) in launched {
-            let g = (names.entry(apps[i].name.as_str())).or_insert(Named {
-                launches: (0, launches.1),
-                row: (i, launches),
-            });
+            let g = (names.entry(apps[i].name.as_str()))
+                .or_insert(Named { launches: (0, launches.1), row: (i, launches) });
             g.launches = (g.launches.0 + launches.0, g.launches.1.min(launches.1));
             if rank(&launches) < rank(&g.row.1) {
                 g.row = (i, launches);
             }
         }
         let pinned = |name: &str| (apps.iter()).any(|a| a.name == name && self.is_pinned(&a.id));
-        let mut ranked: Vec<Named> = (names.into_iter())
-            .filter(|(name, _)| !pinned(name))
-            .map(|(_, g)| g)
-            .collect();
+        let mut ranked: Vec<Named> =
+            (names.into_iter()).filter(|(name, _)| !pinned(name)).map(|(_, g)| g).collect();
         ranked.sort_by_key(|g| rank(&g.launches));
         ranked.into_iter().map(|g| g.row.0).take(n).collect()
     }
 
     pub fn pinned(&self, apps: &[AppEntry]) -> Vec<usize> {
-        self.shown_pins()
-            .filter_map(|id| apps.iter().position(|a| &a.id == id))
-            .collect()
+        self.shown_pins().filter_map(|id| apps.iter().position(|a| &a.id == id)).collect()
     }
 
     pub fn pin(&mut self, id: &DesktopId) {
@@ -100,8 +85,7 @@ impl Launches {
     pub fn forget(&mut self, apps: &[AppEntry], id: &DesktopId) {
         let name = |id: &DesktopId| apps.iter().find(|a| a.id == *id).map(|a| &a.name);
         let gone = name(id);
-        self.recent
-            .retain(|r| r != id && (gone.is_none() || name(r) != gone));
+        self.recent.retain(|r| r != id && (gone.is_none() || name(r) != gone));
     }
 
     pub fn is_pinned(&self, id: &DesktopId) -> bool {
@@ -121,14 +105,11 @@ struct Named {
 /// words appear in order in its `Exec=` (programs compared by file name); failing that, when the
 /// programs are the same.
 pub fn starters(apps: &[AppEntry], terminal: &str) -> Vec<usize> {
-    let mut out: Vec<usize> = [
-        "reprise-explorer.desktop",
-        "reprise-notepad.desktop",
-        "reprise-settings.desktop",
-    ]
-    .iter()
-    .filter_map(|id| apps.iter().position(|a| a.id == *id && a.shown))
-    .collect();
+    let mut out: Vec<usize> =
+        ["reprise-explorer.desktop", "reprise-notepad.desktop", "reprise-settings.desktop"]
+            .iter()
+            .filter_map(|id| apps.iter().position(|a| a.id == *id && a.shown))
+            .collect();
     let mut configured = command_words(terminal);
     configured.retain(|w| !w.starts_with('-'));
     let terminals =
@@ -137,11 +118,8 @@ pub fn starters(apps: &[AppEntry], terminal: &str) -> Vec<usize> {
         let mut words = command_words(exec).into_iter();
         !configured.is_empty() && configured.iter().all(|c| words.any(|w| w == *c))
     };
-    let same_program = |exec: &str| {
-        configured
-            .first()
-            .is_some_and(|p| command_words(exec).first() == Some(p))
-    };
+    let same_program =
+        |exec: &str| configured.first().is_some_and(|p| command_words(exec).first() == Some(p));
     if let Some(t) = terminals()
         .find(|&i| runs(&apps[i].exec_line))
         .or_else(|| terminals().find(|&i| same_program(&apps[i].exec_line)))
@@ -224,10 +202,7 @@ mod tests {
 
     #[test]
     fn same_named_programs_are_one_row_the_most_launched_and_a_pin_on_either_hides_it() {
-        let named = |id, name: &str| AppEntry {
-            name: name.into(),
-            ..app(id)
-        };
+        let named = |id, name: &str| AppEntry { name: name.into(), ..app(id) };
         let apps = [
             named("org.gnome.Calculator.desktop", "Calculator"),
             app("b.desktop"),
@@ -251,21 +226,13 @@ mod tests {
         l.record(&"reprise-calc.desktop".parse().unwrap());
         assert_eq!(l.frequent(&apps, 10), [2, 1], "a tie goes to the newest");
         l.pin(&"reprise-calc.desktop".parse().unwrap());
-        assert_eq!(
-            l.frequent(&apps, 10),
-            [1],
-            "a pinned Calculator hides the row"
-        );
+        assert_eq!(l.frequent(&apps, 10), [1], "a pinned Calculator hides the row");
         l.unpin(&"reprise-calc.desktop".parse().unwrap());
         l.pin(&"org.gnome.Calculator.desktop".parse().unwrap());
         assert_eq!(l.frequent(&apps, 10), [1], "whichever of them is pinned");
         l.unpin(&"org.gnome.Calculator.desktop".parse().unwrap());
         l.forget(&apps, &"reprise-calc.desktop".parse().unwrap());
-        assert_eq!(
-            l.frequent(&apps, 10),
-            [1],
-            "removed, both Calculators' launches go"
-        );
+        assert_eq!(l.frequent(&apps, 10), [1], "removed, both Calculators' launches go");
     }
 
     #[test]
@@ -329,11 +296,7 @@ mod tests {
     fn starters_list_the_installed_own_programs_then_a_terminal() {
         let mut term = app("foot.desktop");
         term.categories = vec!["TerminalEmulator".into()];
-        let apps = [
-            term,
-            app("reprise-settings.desktop"),
-            app("reprise-explorer.desktop"),
-        ];
+        let apps = [term, app("reprise-settings.desktop"), app("reprise-explorer.desktop")];
         assert_eq!(starters(&apps, "reprise-terminal"), [2, 1, 0]);
     }
 
@@ -352,30 +315,17 @@ mod tests {
             terminal("Alacritty.desktop", "alacritty"),
             terminal("reprise-terminal.desktop", "reprise-terminal"),
             terminal("foot.desktop", "/usr/bin/foot --server=no"),
-            terminal(
-                "com.raggesilver.BlackBox.desktop",
-                &flatpak("com.raggesilver.BlackBox"),
-            ),
-            terminal(
-                "org.wezfurlong.wezterm.desktop",
-                &flatpak("org.wezfurlong.wezterm"),
-            ),
+            terminal("com.raggesilver.BlackBox.desktop", &flatpak("com.raggesilver.BlackBox")),
+            terminal("org.wezfurlong.wezterm.desktop", &flatpak("org.wezfurlong.wezterm")),
             terminal("kitty.desktop", "kitty"),
         ];
         assert_eq!(starters(&apps, "reprise-terminal"), [1]);
         assert_eq!(starters(&apps, "foot"), [2]);
         assert_eq!(starters(&apps, "flatpak run org.wezfurlong.wezterm"), [4]);
         assert_eq!(starters(&apps, "foot -e"), [2], "its options aside");
-        assert_eq!(
-            starters(&apps, "env FOO=1 /usr/bin/kitty --single-instance"),
-            [5]
-        );
+        assert_eq!(starters(&apps, "env FOO=1 /usr/bin/kitty --single-instance"), [5]);
         assert_eq!(starters(&apps, "env -u FOO -i kitty"), [5]);
-        assert_eq!(
-            starters(&apps, "foot --app-id x"),
-            [2],
-            "an option's value aside"
-        );
+        assert_eq!(starters(&apps, "foot --app-id x"), [2], "an option's value aside");
         assert_eq!(starters(&apps, "xterm"), [0]);
     }
 }

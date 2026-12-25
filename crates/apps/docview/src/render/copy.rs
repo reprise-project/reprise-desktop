@@ -25,26 +25,18 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
         return Err(format!("{} pages asked of {count}", pages.len()));
     }
     if layered(pdf) {
-        return Ok(Copied {
-            forms: vec![None; pages.len()],
-            ..Copied::default()
-        });
+        return Ok(Copied { forms: vec![None; pages.len()], ..Copied::default() });
     }
     let all = pdf.pages();
     let copied: Vec<u32> = (pages.clone())
         .filter(|&i| (i as usize) < count.min(all.len()) && !annotated(&all[i as usize]))
         .collect();
-    let queries: Vec<_> = (copied.iter())
-        .map(|&i| ExtractionQuery::new_xobject(i as usize))
-        .collect();
+    let queries: Vec<_> =
+        (copied.iter()).map(|&i| ExtractionQuery::new_xobject(i as usize)).collect();
     let mut next = Ref::new(1);
-    let out = hayro_write::extract(
-        pdf,
-        Box::new(|| next.bump()),
-        ChunkSettings::default(),
-        &queries,
-    )
-    .map_err(|e| format!("{e:?}"))?;
+    let out =
+        hayro_write::extract(pdf, Box::new(|| next.bump()), ChunkSettings::default(), &queries)
+            .map_err(|e| format!("{e:?}"))?;
     if out.chunk.len() as u64 > MAX_COPY {
         return Err("the copied objects pass the cap".into());
     }
@@ -71,17 +63,10 @@ pub fn copy(pdf: &Pdf, pages: Range<u32>, count: usize, first: u32) -> Result<Co
         .map(|i| {
             let id = *ids.get(&roots.get(&i)?.ok()?)? as usize;
             let (w, h) = all[i as usize].render_dimensions();
-            Some(Form {
-                id,
-                size: (f64::from(w), f64::from(h)),
-            })
+            Some(Form { id, size: (f64::from(w), f64::from(h)) })
         })
         .collect();
-    Ok(Copied {
-        bytes: chunk.as_bytes().to_vec(),
-        offsets,
-        forms,
-    })
+    Ok(Copied { bytes: chunk.as_bytes().to_vec(), offsets, forms })
 }
 
 /// hayro's own flag is set only when the file has a trailer, and a repaired file without one still
@@ -137,11 +122,7 @@ mod tests {
         assert_eq!(offsets.len(), 3);
         for (k, &o) in offsets.iter().enumerate() {
             let head = format!("{} 0 obj", 7 + k);
-            assert!(
-                chunk.as_bytes()[o..].starts_with(head.as_bytes()),
-                "object {}",
-                7 + k
-            );
+            assert!(chunk.as_bytes()[o..].starts_with(head.as_bytes()), "object {}", 7 + k);
         }
     }
 
@@ -154,10 +135,7 @@ mod tests {
         let layered = Pdf::new(crate::fixture::layered(&sizes)).unwrap();
         assert_eq!(
             copy(&layered, 0..2, 2, 5).unwrap(),
-            Copied {
-                forms: vec![None, None],
-                ..Copied::default()
-            },
+            Copied { forms: vec![None, None], ..Copied::default() },
             "no object copied, both pages left to draw"
         );
         let repaired = Pdf::new(crate::fixture::untrailed(&crate::fixture::layered(&sizes)));

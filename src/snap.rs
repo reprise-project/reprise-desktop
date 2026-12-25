@@ -145,10 +145,7 @@ pub fn commit_size(client: (i32, i32), limits: SizeLimits) -> (i32, i32) {
         let v = v.max(min);
         max.map_or(v, |m| v.min(m))
     };
-    (
-        fit(client.0, limits.min.0, limits.max.0),
-        fit(client.1, limits.min.1, limits.max.1),
-    )
+    (fit(client.0, limits.min.0, limits.max.0), fit(client.1, limits.min.1, limits.max.1))
 }
 
 pub fn drag_out_grab(cur: Rect, restored: Rect, press: (f64, f64)) -> (f64, f64) {
@@ -175,13 +172,7 @@ pub fn bar_layouts(work: Rect) -> Vec<ZoneLayout> {
 fn layouts_of(work: Rect, specs: &[&str]) -> Vec<ZoneLayout> {
     let portrait = work.width < work.height;
     (specs.iter())
-        .map(|s| {
-            if portrait {
-                s.replace('|', "-")
-            } else {
-                s.to_string()
-            }
-        })
+        .map(|s| if portrait { s.replace('|', "-") } else { s.to_string() })
         .filter_map(|s| ZoneLayout::parse(&s).ok())
         .collect()
 }
@@ -207,11 +198,7 @@ pub fn edge_zone(work: Rect, zones: &[Rect], left: bool, y: i32) -> Option<usize
     }
     let y = y.clamp(work.y, work.bottom() - 1);
     zones.iter().position(|z| {
-        let on_edge = if left {
-            z.x == work.x
-        } else {
-            z.right() == work.right()
-        };
+        let on_edge = if left { z.x == work.x } else { z.right() == work.right() };
         on_edge && z.y <= y && y < z.bottom()
     })
 }
@@ -221,13 +208,7 @@ pub fn edge_zone(work: Rect, zones: &[Rect], left: bool, y: i32) -> Option<usize
 pub fn beside(out: Rect, boxes: &[Rect], right: bool, span: Rect, y: i32) -> Option<usize> {
     let off = |b: &Rect| (b.y - y).max(y - (b.bottom() - 1)).max(0);
     (boxes.iter().enumerate())
-        .filter(|(_, b)| {
-            if right {
-                b.x == out.right()
-            } else {
-                b.right() == out.x
-            }
-        })
+        .filter(|(_, b)| if right { b.x == out.right() } else { b.right() == out.x })
         .filter(|(_, b)| b.y < span.bottom() && span.y < b.bottom())
         .min_by_key(|(_, b)| off(b))
         .map(|(i, _)| i)
@@ -242,12 +223,7 @@ pub fn carried(r: Rect, from: Rect, to: Rect) -> Rect {
     let bottom = to.y + along(r.bottom() - from.y, from.height, to.height);
     let w = (right - x).clamp(1, to.width.max(1));
     let h = (bottom - y).clamp(1, to.height.max(1));
-    Rect::new(
-        x.min(to.right() - w).max(to.x),
-        y.min(to.bottom() - h).max(to.y),
-        w,
-        h,
-    )
+    Rect::new(x.min(to.right() - w).max(to.x), y.min(to.bottom() - h).max(to.y), w, h)
 }
 
 /// As [`carried`], but an axis that fits in `to` keeps its length.
@@ -260,20 +236,10 @@ pub fn carried_frame(r: Rect, from: Rect, to: Rect) -> Rect {
         let at = to.0 + along(at - from.0, from.1, to.1);
         (at.clamp(to.0, to.0 + to.1 - len), len)
     };
-    let (x, w) = axis(
-        r.x,
-        r.width,
-        (from.x, from.width),
-        (to.x, to.width),
-        (scaled.x, scaled.width),
-    );
-    let (y, h) = axis(
-        r.y,
-        r.height,
-        (from.y, from.height),
-        (to.y, to.height),
-        (scaled.y, scaled.height),
-    );
+    let (x, w) =
+        axis(r.x, r.width, (from.x, from.width), (to.x, to.width), (scaled.x, scaled.width));
+    let (y, h) =
+        axis(r.y, r.height, (from.y, from.height), (to.y, to.height), (scaled.y, scaled.height));
     Rect::new(x, y, w, h)
 }
 
@@ -375,9 +341,7 @@ fn corner_reach(
     if ((left || right) && near_end) || ((top || bottom) && near_side) {
         let col = usize::from(x >= work.x + work.width / 2);
         let row = usize::from(y >= work.y + work.height / 2);
-        return Some(Target::Corner {
-            quarter: col * 2 + row,
-        });
+        return Some(Target::Corner { quarter: col * 2 + row });
     }
     if top {
         return Some(Target::Maximize);
@@ -483,19 +447,11 @@ pub struct ActiveLayout {
 impl ActiveLayout {
     pub fn new(layout: ZoneLayout, explicit: bool, work: Rect) -> ActiveLayout {
         let splits = Splits::new(&layout, work);
-        ActiveLayout {
-            layout,
-            explicit,
-            splits,
-            by_corner: false,
-        }
+        ActiveLayout { layout, explicit, splits, by_corner: false }
     }
 
     pub fn default_for(work: Rect) -> ActiveLayout {
-        let halves = ZoneLayout {
-            columns: true,
-            bands: vec![(1.0, 1), (1.0, 1)],
-        };
+        let halves = ZoneLayout { columns: true, bands: vec![(1.0, 1), (1.0, 1)] };
         ActiveLayout::new(halves, false, work)
     }
 
@@ -520,11 +476,7 @@ pub struct Splits {
 impl Splits {
     pub fn new(layout: &ZoneLayout, work: Rect) -> Splits {
         let zones = layout.zones(work);
-        Splits {
-            work,
-            base: (work, zones.clone()),
-            zones,
-        }
+        Splits { work, base: (work, zones.clone()), zones }
     }
 
     pub fn work(&self) -> Rect {
@@ -615,14 +567,8 @@ pub fn neighbour(zones: &[Rect], i: usize, dir: Dir) -> Option<usize> {
         Dir::Left | Dir::Right => o.y <= my && my < o.bottom(),
         Dir::Up | Dir::Down => o.x <= mx && mx < o.right(),
     };
-    let found: Vec<usize> = (0..zones.len())
-        .filter(|&k| k != i && touching(&zones[k]))
-        .collect();
-    found
-        .iter()
-        .copied()
-        .find(|&k| middle(&zones[k]))
-        .or(found.first().copied())
+    let found: Vec<usize> = (0..zones.len()).filter(|&k| k != i && touching(&zones[k])).collect();
+    found.iter().copied().find(|&k| middle(&zones[k])).or(found.first().copied())
 }
 
 pub fn zone_of(zones: &[Rect], frame: Rect) -> Option<usize> {
@@ -748,16 +694,12 @@ impl Recents {
     ) -> Vec<Suggestion> {
         let mut out: Vec<Suggestion> = Vec::new();
         for a in self.list.iter().filter(|a| a.output == output) {
-            let filled: Vec<(usize, WindowId)> = (a.members.iter().copied())
-                .filter(|&(_, m)| m != w && open(m))
-                .collect();
+            let filled: Vec<(usize, WindowId)> =
+                (a.members.iter().copied()).filter(|&(_, m)| m != w && open(m)).collect();
             if filled.is_empty() || filled.len() >= a.layout.zone_count() {
                 continue;
             }
-            let s = Suggestion {
-                layout: a.layout.clone(),
-                filled,
-            };
+            let s = Suggestion { layout: a.layout.clone(), filled };
             if !out.contains(&s) {
                 out.push(s);
             }
@@ -779,9 +721,7 @@ pub struct Suggestion {
 #[cfg(test)]
 impl Suggestion {
     pub fn free(&self) -> Vec<usize> {
-        (0..self.layout.zone_count())
-            .filter(|z| !self.filled.iter().any(|f| f.0 == *z))
-            .collect()
+        (0..self.layout.zone_count()).filter(|z| !self.filled.iter().any(|f| f.0 == *z)).collect()
     }
 }
 
@@ -890,31 +830,15 @@ mod tests {
         ];
         assert_eq!(output_toward(&row, 1, Dir::Right), Some(0));
         assert_eq!(output_toward(&row, 0, Dir::Right), Some(2));
-        assert_eq!(
-            output_toward(&row, 2, Dir::Right),
-            Some(1),
-            "past the last, the first"
-        );
-        assert_eq!(
-            output_toward(&row, 1, Dir::Left),
-            Some(2),
-            "before the first, the last"
-        );
+        assert_eq!(output_toward(&row, 2, Dir::Right), Some(1), "past the last, the first");
+        assert_eq!(output_toward(&row, 1, Dir::Left), Some(2), "before the first, the last");
         assert_eq!(output_toward(&row, 0, Dir::Up), None, "nothing above");
-        assert_eq!(
-            output_toward(&row[..1], 0, Dir::Right),
-            None,
-            "a lone output"
-        );
+        assert_eq!(output_toward(&row[..1], 0, Dir::Right), None, "a lone output");
         let stacked = [Rect::new(0, 0, 1280, 720), Rect::new(71, 720, 1440, 900)];
         assert_eq!(output_toward(&stacked, 1, Dir::Up), Some(0));
         assert_eq!(output_toward(&stacked, 0, Dir::Down), Some(1));
         assert_eq!(output_toward(&stacked, 0, Dir::Up), Some(1), "wraps round");
-        assert_eq!(
-            output_toward(&stacked, 1, Dir::Left),
-            None,
-            "nothing beside a stacked screen"
-        );
+        assert_eq!(output_toward(&stacked, 1, Dir::Left), None, "nothing beside a stacked screen");
     }
 
     #[test]
@@ -927,98 +851,39 @@ mod tests {
             !lone_side(left, wider, Edges::RIGHT, &right),
             "the shared side moved with its neighbour"
         );
-        assert!(
-            lone_side(left, wider, Edges::RIGHT, &[]),
-            "no member beside it"
-        );
+        assert!(lone_side(left, wider, Edges::RIGHT, &[]), "no member beside it");
         assert!(
             lone_side(left, shorter, Edges::RIGHT | Edges::BOTTOM, &right),
             "the outer bottom side moved too"
         );
-        assert!(
-            !lone_side(left, left, Edges::LEFT, &[]),
-            "a press on the edge that moved nothing"
-        );
+        assert!(!lone_side(left, left, Edges::LEFT, &[]), "a press on the edge that moved nothing");
     }
 
     #[test]
     fn only_a_mapped_window_the_title_bar_could_maximize_that_is_no_hidden_tab_snaps() {
-        let ok = SnapTraits {
-            mapped: true,
-            maximizable: true,
-            ..SnapTraits::default()
-        };
+        let ok = SnapTraits { mapped: true, maximizable: true, ..SnapTraits::default() };
         assert!(snappable(ok));
+        assert!(!snappable(SnapTraits { mapped: false, ..ok }), "unmapped");
+        assert!(!snappable(SnapTraits { fullscreen: true, ..ok }), "fullscreen");
         assert!(
-            !snappable(SnapTraits {
-                mapped: false,
-                ..ok
-            }),
-            "unmapped"
-        );
-        assert!(
-            !snappable(SnapTraits {
-                fullscreen: true,
-                ..ok
-            }),
-            "fullscreen"
-        );
-        assert!(
-            !snappable(SnapTraits {
-                maximizable: false,
-                ..ok
-            }),
+            !snappable(SnapTraits { maximizable: false, ..ok }),
             "a fixed-size window or a dialog"
         );
         assert!(
-            !snappable(SnapTraits {
-                tab_hidden: true,
-                ..ok
-            }),
+            !snappable(SnapTraits { tab_hidden: true, ..ok }),
             "a hidden tab: snap assist offers its group's shown tab only"
         );
     }
 
     #[test]
     fn super_down_minimizes_a_restored_window_the_title_bar_could_minimize() {
-        let ok = SnapTraits {
-            mapped: true,
-            minimizable: true,
-            ..SnapTraits::default()
-        };
+        let ok = SnapTraits { mapped: true, minimizable: true, ..SnapTraits::default() };
         assert!(down_minimizes(ok), "a fixed-size window");
-        assert!(down_minimizes(SnapTraits {
-            maximizable: true,
-            ..ok
-        }));
-        assert!(
-            !down_minimizes(SnapTraits {
-                minimizable: false,
-                ..ok
-            }),
-            "a dialog"
-        );
-        assert!(
-            !down_minimizes(SnapTraits {
-                fullscreen: true,
-                ..ok
-            }),
-            "fullscreen"
-        );
-        assert!(
-            !down_minimizes(SnapTraits {
-                mapped: false,
-                ..ok
-            }),
-            "unmapped"
-        );
-        assert!(
-            !down_minimizes(SnapTraits {
-                tab_hidden: true,
-                ..ok
-            }),
-            "a hidden tab"
-        );
+        assert!(down_minimizes(SnapTraits { maximizable: true, ..ok }));
+        assert!(!down_minimizes(SnapTraits { minimizable: false, ..ok }), "a dialog");
+        assert!(!down_minimizes(SnapTraits { fullscreen: true, ..ok }), "fullscreen");
+        assert!(!down_minimizes(SnapTraits { mapped: false, ..ok }), "unmapped");
+        assert!(!down_minimizes(SnapTraits { tab_hidden: true, ..ok }), "a hidden tab");
     }
 
     #[test]
@@ -1027,15 +892,9 @@ mod tests {
         let top_right = Rect::new(960, 0, 960, 525);
         let bottom_right = Rect::new(960, 525, 960, 525);
         assert_eq!(follower(left, Edges::RIGHT, top_right), Some(Edges::LEFT));
-        assert_eq!(
-            follower(left, Edges::RIGHT, bottom_right),
-            Some(Edges::LEFT)
-        );
+        assert_eq!(follower(left, Edges::RIGHT, bottom_right), Some(Edges::LEFT));
         assert_eq!(follower(top_right, Edges::LEFT, left), Some(Edges::RIGHT));
-        assert_eq!(
-            follower(top_right, Edges::BOTTOM, bottom_right),
-            Some(Edges::TOP)
-        );
+        assert_eq!(follower(top_right, Edges::BOTTOM, bottom_right), Some(Edges::TOP));
         assert_eq!(follower(left, Edges::LEFT, top_right), None, "far side");
         let short = Rect::new(0, 0, 951, 1043);
         assert_eq!(follower(short, Edges::RIGHT, top_right), Some(Edges::LEFT));
@@ -1056,10 +915,7 @@ mod tests {
     fn the_follower_takes_the_new_edge_and_holds_the_drag_at_its_minimum() {
         let left = Rect::new(0, 0, 1000, 1050);
         let right = Rect::new(960, 0, 960, 1050);
-        assert_eq!(
-            follow(right, Edges::LEFT, left.right()),
-            Rect::new(1000, 0, 920, 1050)
-        );
+        assert_eq!(follow(right, Edges::LEFT, left.right()), Rect::new(1000, 0, 920, 1050));
         assert_eq!(
             follow(Rect::new(0, 0, 960, 1050), Edges::RIGHT, 900),
             Rect::new(0, 0, 900, 1050)
@@ -1069,10 +925,7 @@ mod tests {
             hold_for(far, Edges::RIGHT, right, Edges::LEFT, (300, 100)),
             Rect::new(0, 0, 1620, 1050)
         );
-        assert_eq!(
-            hold_for(left, Edges::RIGHT, right, Edges::LEFT, (300, 100)),
-            left
-        );
+        assert_eq!(hold_for(left, Edges::RIGHT, right, Edges::LEFT, (300, 100)), left);
         let wide = Rect::new(100, 0, 1820, 1050);
         let half = Rect::new(0, 0, 960, 1050);
         assert_eq!(
@@ -1106,10 +959,7 @@ mod tests {
             vec![(0, Edges::TOP), (1, Edges::BOTTOM), (2, Edges::TOP)],
             "both columns follow the split between the rows"
         );
-        assert!(
-            line_followers(q[0], Edges::LEFT, &others).is_empty(),
-            "the work area's edge"
-        );
+        assert!(line_followers(q[0], Edges::LEFT, &others).is_empty(), "the work area's edge");
         assert!(
             line_followers(q[0], Edges::RIGHT, &[q[1]]).is_empty(),
             "nothing across the line to share it"
@@ -1149,30 +999,20 @@ mod tests {
             ]
         );
         let thirds = ZoneLayout::parse("1|1|1").unwrap();
-        let area: i32 = (thirds.zones(Rect::new(0, 0, 1000, 10)).iter())
-            .map(|r| r.width * r.height)
-            .sum();
+        let area: i32 =
+            (thirds.zones(Rect::new(0, 0, 1000, 10)).iter()).map(|r| r.width * r.height).sum();
         assert_eq!(area, 10_000);
     }
 
     #[test]
     fn the_built_in_layouts_are_six_and_stack_on_a_portrait_screen() {
-        let specs = |v: Vec<ZoneLayout>| {
-            v.iter()
-                .map(|l| (l.columns, l.bands.clone()))
-                .collect::<Vec<_>>()
-        };
+        let specs =
+            |v: Vec<ZoneLayout>| v.iter().map(|l| (l.columns, l.bands.clone())).collect::<Vec<_>>();
         let wide = Rect::new(0, 0, 1920, 1032);
         let want = ["1|1", "2|1", "1|1|1", "1|1:2", "1:2|1:2", "1|2|1"];
-        assert_eq!(
-            specs(picker_layouts(wide)),
-            specs(want.iter().map(|s| zl(s)).collect())
-        );
+        assert_eq!(specs(picker_layouts(wide)), specs(want.iter().map(|s| zl(s)).collect()));
         let bar = ["1|1", "2|1", "1|1:2", "1:2|1:2", "1|1|1", "1|2|1"];
-        assert_eq!(
-            specs(bar_layouts(wide)),
-            specs(bar.iter().map(|s| zl(s)).collect())
-        );
+        assert_eq!(specs(bar_layouts(wide)), specs(bar.iter().map(|s| zl(s)).collect()));
         let tall = picker_layouts(Rect::new(0, 0, 1080, 1890));
         assert_eq!(tall.len(), 6, "the wide middle on any screen");
         assert!(tall.iter().all(|l| !l.columns), "rows on a portrait screen");
@@ -1220,16 +1060,8 @@ mod tests {
         let upper = Rect::new(1920, -1080, 1920, 1080);
         let both = [out, low, upper];
         let tall = Rect::new(900, -50, 1000, 1100);
-        assert_eq!(
-            beside(out, &both, true, tall, 500),
-            Some(1),
-            "nearest the row"
-        );
-        assert_eq!(
-            beside(out, &both, true, tall, -10),
-            Some(2),
-            "holding the row"
-        );
+        assert_eq!(beside(out, &both, true, tall, 500), Some(1), "nearest the row");
+        assert_eq!(beside(out, &both, true, tall, -10), Some(2), "holding the row");
     }
 
     #[test]
@@ -1239,26 +1071,10 @@ mod tests {
         let outputs = [a, b];
         let (work_a, work_b) = (Rect::new(0, 0, 1920, 1032), Rect::new(1920, 0, 1920, 1392));
         let (halves_a, halves_b) = (zl("1|1").zones(work_a), zl("1|1").zones(work_b));
-        let on_a = |x, y| {
-            edge_target(
-                work_a,
-                &halves_a,
-                BAND,
-                outer_sides(a, &outputs, x, y),
-                x,
-                y,
-            )
-        };
-        let on_b = |x, y| {
-            edge_target(
-                work_b,
-                &halves_b,
-                BAND,
-                outer_sides(b, &outputs, x, y),
-                x,
-                y,
-            )
-        };
+        let on_a =
+            |x, y| edge_target(work_a, &halves_a, BAND, outer_sides(a, &outputs, x, y), x, y);
+        let on_b =
+            |x, y| edge_target(work_b, &halves_b, BAND, outer_sides(b, &outputs, x, y), x, y);
         assert_eq!(on_a(1919, 500), None, "the right side of a is shared");
         assert_eq!(on_b(1920, 500), None, "the left side of b is shared");
         assert_eq!(on_a(0, 500), Some(Target::Zone { zone: 0 }));
@@ -1305,10 +1121,7 @@ mod tests {
             edge_target(WORK, &halves, BAND, EVERY_SIDE, 1919, 500),
             Some(Target::Zone { zone: 1 })
         );
-        assert_eq!(
-            edge_target(WORK, &halves, BAND, EVERY_SIDE, 900, 0),
-            Some(Target::Maximize)
-        );
+        assert_eq!(edge_target(WORK, &halves, BAND, EVERY_SIDE, 900, 0), Some(Target::Maximize));
         assert_eq!(
             edge_target(WORK, &halves, BAND, EVERY_SIDE, 900, 1031),
             None,
@@ -1342,10 +1155,7 @@ mod tests {
         );
         assert_eq!(edge_target(WORK, &halves, BAND, EVERY_SIDE, 0, 1031), q(1));
         assert_eq!(edge_target(WORK, &halves, BAND, EVERY_SIDE, 1919, 0), q(2));
-        assert_eq!(
-            edge_target(WORK, &halves, BAND, EVERY_SIDE, 1919, 1031),
-            q(3)
-        );
+        assert_eq!(edge_target(WORK, &halves, BAND, EVERY_SIDE, 1919, 1031), q(3));
     }
 
     #[test]
@@ -1365,10 +1175,7 @@ mod tests {
         let mut a = ActiveLayout::new(zl("1|1"), false, WORK);
         a.move_split(true, 960, 1100);
         let zones = a.zones(WORK).to_vec();
-        assert_eq!(
-            zones,
-            vec![Rect::new(0, 0, 1100, 1032), Rect::new(1100, 0, 820, 1032)]
-        );
+        assert_eq!(zones, vec![Rect::new(0, 0, 1100, 1032), Rect::new(1100, 0, 820, 1032)]);
         assert_eq!(
             edge_target(WORK, &zones, BAND, EVERY_SIDE, 0, 400),
             Some(Target::Zone { zone: 0 })
@@ -1385,11 +1192,7 @@ mod tests {
         assert_eq!((z[0].bottom(), z[1].y), (400, 400));
         assert_eq!((z[2].bottom(), z[3].y), (400, 400));
         q.move_split(false, 1032, 900);
-        assert_eq!(
-            q.zones(WORK)[1].bottom(),
-            1032,
-            "the work area's foot stays"
-        );
+        assert_eq!(q.zones(WORK)[1].bottom(), 1032, "the work area's foot stays");
     }
 
     #[test]
@@ -1427,10 +1230,7 @@ mod tests {
     #[test]
     fn zone_targets_need_an_explicit_layout_and_shift_and_the_edges_win() {
         let thirds = zl("1|1|1").zones(WORK);
-        assert_eq!(
-            target_at(WORK, &thirds, BAND, false, true, None, EVERY_SIDE, 960, 500),
-            None
-        );
+        assert_eq!(target_at(WORK, &thirds, BAND, false, true, None, EVERY_SIDE, 960, 500), None);
         assert_eq!(
             target_at(WORK, &thirds, BAND, true, false, None, EVERY_SIDE, 960, 500),
             None,
@@ -1461,25 +1261,15 @@ mod tests {
     ) -> Option<Target> {
         let halves = zl("1|1").zones(WORK);
         let arming = (armed, free);
-        armed_target(
-            arming, grabbed, WORK, &halves, BAND, false, false, None, EVERY_SIDE, x, y,
-        )
+        armed_target(arming, grabbed, WORK, &halves, BAND, false, false, None, EVERY_SIDE, x, y)
     }
 
     #[test]
     fn a_drag_drops_only_after_the_pointer_leaves_every_band() {
         let mut armed = false;
         let top = Some(Target::Maximize);
-        assert_eq!(
-            halves_armed((&mut armed, false), top, 900, 5),
-            None,
-            "grabbed in the top band"
-        );
-        assert_eq!(
-            halves_armed((&mut armed, false), top, 300, 5),
-            None,
-            "slid along the top band"
-        );
+        assert_eq!(halves_armed((&mut armed, false), top, 900, 5), None, "grabbed in the top band");
+        assert_eq!(halves_armed((&mut armed, false), top, 300, 5), None, "slid along the top band");
         assert!(!armed, "not armed inside a band");
         assert_eq!(halves_armed((&mut armed, false), top, 900, 500), None);
         assert!(armed, "armed outside the bands");
@@ -1494,11 +1284,7 @@ mod tests {
     fn a_drag_grabbed_in_the_top_band_slides_along_it_into_a_corner() {
         let mut armed = false;
         let top = Some(Target::Maximize);
-        assert_eq!(
-            halves_armed((&mut armed, true), top, 200, 8),
-            None,
-            "the top band's drop"
-        );
+        assert_eq!(halves_armed((&mut armed, true), top, 200, 8), None, "the top band's drop");
         assert_eq!(
             halves_armed((&mut armed, true), top, 0, 0),
             Some(Target::Corner { quarter: 0 })
@@ -1521,11 +1307,7 @@ mod tests {
             "into the corner"
         );
         assert!(!armed, "pressed just past the corner's reach");
-        assert_eq!(
-            halves_armed((&mut armed, true), corner, 2 * BAND + 4, 10),
-            None,
-            "out of it"
-        );
+        assert_eq!(halves_armed((&mut armed, true), corner, 2 * BAND + 4, 10), None, "out of it");
         assert!(!armed, "pressed just inside the corner's reach");
         assert_eq!(
             halves_armed((&mut armed, true), corner, 3 * BAND, 10),
@@ -1646,22 +1428,14 @@ mod tests {
             Some(1),
             "size limits keep it short"
         );
-        assert_eq!(
-            zone_of(&halves, Rect::new(961, 0, 700, 990)),
-            Some(1),
-            "a pixel off"
-        );
+        assert_eq!(zone_of(&halves, Rect::new(961, 0, 700, 990)), Some(1), "a pixel off");
     }
 
     #[test]
     fn a_window_is_found_by_the_zone_it_mostly_covers() {
         let z = zl("1|1:2").zones(WORK);
         let off = Rect::new(z[1].x - 11, z[1].y, z[1].width - 5, z[1].height - 7);
-        assert_eq!(
-            zone_of(&z, off),
-            Some(1),
-            "a few px off after a moved split"
-        );
+        assert_eq!(zone_of(&z, off), Some(1), "a few px off after a moved split");
         let straddle = Rect::new(z[1].x, z[1].bottom() - 450, z[1].width, 1200);
         assert_eq!(zone_of(&z, straddle), None, "under half in each zone");
     }
@@ -1671,52 +1445,24 @@ mod tests {
         let q = quarters().zones(WORK);
         let h = zl("1|1").zones(WORK);
         let free = |frames: &[Rect]| -> Vec<usize> {
-            (0..q.len())
-                .filter(|&i| !zone_taken(q[i], frames))
-                .collect()
+            (0..q.len()).filter(|&i| !zone_taken(q[i], frames)).collect()
         };
-        assert_eq!(
-            free(&[q[0], h[1]]),
-            vec![1],
-            "a quarter and a half leave the other quarter"
-        );
+        assert_eq!(free(&[q[0], h[1]]), vec![1], "a quarter and a half leave the other quarter");
         assert_eq!(free(&[h[0], q[2]]), vec![3], "mirrored");
-        assert_eq!(
-            free(&[q[0], q[1], h[1]]),
-            Vec::<usize>::new(),
-            "two quarters and a half"
-        );
-        assert_eq!(
-            free(&[q[0], q[1], q[2], q[3]]),
-            Vec::<usize>::new(),
-            "all four quarters"
-        );
+        assert_eq!(free(&[q[0], q[1], h[1]]), Vec::<usize>::new(), "two quarters and a half");
+        assert_eq!(free(&[q[0], q[1], q[2], q[3]]), Vec::<usize>::new(), "all four quarters");
         let over = Rect::new(h[0].x, h[0].y, h[0].width + 6, h[0].height);
-        assert_eq!(
-            free(&[over]),
-            vec![2, 3],
-            "a few px past its half takes no right quarter"
-        );
-        assert!(
-            zone_taken(h[1], &[q[2]]),
-            "a quarter lies on half of a half"
-        );
+        assert_eq!(free(&[over]), vec![2, 3], "a few px past its half takes no right quarter");
+        assert!(zone_taken(h[1], &[q[2]]), "a quarter lies on half of a half");
         let thirds = zl("1|1|1").zones(WORK);
-        assert!(
-            zone_taken(thirds[1], &[h[1]]),
-            "a half on half of the middle third"
-        );
+        assert!(zone_taken(thirds[1], &[h[1]]), "a half on half of the middle third");
         assert!(!zone_taken(h[1], &[]), "no window");
     }
 
     #[test]
     fn neighbours_touch_and_overlap() {
         let z = zl("1|1:2").zones(WORK);
-        assert_eq!(
-            neighbour(&z, 0, Dir::Right),
-            Some(2),
-            "the one holding zone 0's middle row"
-        );
+        assert_eq!(neighbour(&z, 0, Dir::Right), Some(2), "the one holding zone 0's middle row");
         assert_eq!(neighbour(&z, 1, Dir::Left), Some(0));
         assert_eq!(neighbour(&z, 1, Dir::Down), Some(2));
         assert_eq!(neighbour(&z, 2, Dir::Up), Some(1));
@@ -1737,11 +1483,7 @@ mod tests {
         assert_eq!(step(None, true, Dir::Up), KeyStep::Maximize);
         assert_eq!(step(None, true, Dir::Down), KeyStep::Unmaximize);
         assert_eq!(step(Some(0), false, Dir::Down), KeyStep::Unsnap);
-        assert_eq!(
-            step(None, false, Dir::Down),
-            KeyStep::Minimize,
-            "a restored window minimizes"
-        );
+        assert_eq!(step(None, false, Dir::Down), KeyStep::Minimize, "a restored window minimizes");
         assert_eq!(
             key_step(WORK, &z, None, false, true, 500, Dir::Down),
             KeyStep::Unsnap,
@@ -1757,43 +1499,16 @@ mod tests {
     #[test]
     fn super_arrows_walk_thirds_and_quarters() {
         let t = zl("1|1|1").zones(WORK);
-        assert_eq!(
-            key_step(WORK, &t, Some(0), false, true, 500, Dir::Right),
-            KeyStep::Zone(1)
-        );
-        assert_eq!(
-            key_step(WORK, &t, Some(1), false, true, 500, Dir::Right),
-            KeyStep::Zone(2)
-        );
-        assert_eq!(
-            key_step(WORK, &t, Some(2), false, true, 500, Dir::Right),
-            KeyStep::NextOutput
-        );
-        assert_eq!(
-            key_step(WORK, &t, Some(1), false, true, 500, Dir::Left),
-            KeyStep::Zone(0)
-        );
+        assert_eq!(key_step(WORK, &t, Some(0), false, true, 500, Dir::Right), KeyStep::Zone(1));
+        assert_eq!(key_step(WORK, &t, Some(1), false, true, 500, Dir::Right), KeyStep::Zone(2));
+        assert_eq!(key_step(WORK, &t, Some(2), false, true, 500, Dir::Right), KeyStep::NextOutput);
+        assert_eq!(key_step(WORK, &t, Some(1), false, true, 500, Dir::Left), KeyStep::Zone(0));
         let q = zl("1:2|1:2").zones(WORK);
-        assert_eq!(
-            key_step(WORK, &q, Some(1), false, true, 700, Dir::Up),
-            KeyStep::Zone(0)
-        );
-        assert_eq!(
-            key_step(WORK, &q, Some(0), false, true, 200, Dir::Down),
-            KeyStep::Zone(1)
-        );
-        assert_eq!(
-            key_step(WORK, &q, Some(0), false, true, 200, Dir::Up),
-            KeyStep::Maximize
-        );
-        assert_eq!(
-            key_step(WORK, &q, Some(1), false, true, 700, Dir::Down),
-            KeyStep::Unsnap
-        );
-        assert_eq!(
-            key_step(WORK, &q, Some(3), false, true, 700, Dir::Left),
-            KeyStep::Zone(1)
-        );
+        assert_eq!(key_step(WORK, &q, Some(1), false, true, 700, Dir::Up), KeyStep::Zone(0));
+        assert_eq!(key_step(WORK, &q, Some(0), false, true, 200, Dir::Down), KeyStep::Zone(1));
+        assert_eq!(key_step(WORK, &q, Some(0), false, true, 200, Dir::Up), KeyStep::Maximize);
+        assert_eq!(key_step(WORK, &q, Some(1), false, true, 700, Dir::Down), KeyStep::Unsnap);
+        assert_eq!(key_step(WORK, &q, Some(3), false, true, 700, Dir::Left), KeyStep::Zone(1));
         assert_eq!(
             key_step(WORK, &q, None, false, false, 700, Dir::Right),
             KeyStep::Zone(3),
@@ -1802,12 +1517,7 @@ mod tests {
     }
 
     fn arr(group: u64, layout: &str, members: &[(usize, WindowId)]) -> Arrangement {
-        Arrangement {
-            group,
-            output: "DP-1".into(),
-            layout: zl(layout),
-            members: members.to_vec(),
-        }
+        Arrangement { group, output: "DP-1".into(), layout: zl(layout), members: members.to_vec() }
     }
 
     #[test]
@@ -1843,34 +1553,19 @@ mod tests {
 
     #[test]
     fn a_suggestion_needs_an_open_member_and_a_free_zone() {
-        let (a, b, me, shut) = (
-            WindowId::next(),
-            WindowId::next(),
-            WindowId::next(),
-            WindowId::next(),
-        );
+        let (a, b, me, shut) =
+            (WindowId::next(), WindowId::next(), WindowId::next(), WindowId::next());
         let mut r = Recents::default();
         r.record(arr(1, "1|1", &[(0, a), (1, b)]));
         r.record(arr(2, "1|1:2", &[(0, a), (2, me)]));
         r.record(arr(3, "2|1", &[(0, shut)]));
         let open = |w: WindowId| w != shut;
         let s = r.suggestions("DP-1", me, open);
-        assert_eq!(
-            s.len(),
-            1,
-            "halves are full; the shut window's entry has nobody open"
-        );
+        assert_eq!(s.len(), 1, "halves are full; the shut window's entry has nobody open");
         assert_eq!(s[0].layout, zl("1|1:2"));
-        assert_eq!(
-            s[0].filled,
-            vec![(0, a)],
-            "the window being snapped is left out"
-        );
+        assert_eq!(s[0].filled, vec![(0, a)], "the window being snapped is left out");
         assert_eq!(s[0].free(), vec![1, 2]);
-        assert!(
-            r.suggestions("HDMI-A-1", me, open).is_empty(),
-            "another output's"
-        );
+        assert!(r.suggestions("HDMI-A-1", me, open).is_empty(), "another output's");
     }
 
     #[test]

@@ -110,10 +110,7 @@ pub(crate) fn kept(have: &[Spot], want: &[Spot]) -> usize {
     let same = |a: &Spot, b: &Spot| {
         a.anchor == b.anchor && (a.rect.width, a.rect.height) == (b.rect.width, b.rect.height)
     };
-    have.iter()
-        .zip(want)
-        .take_while(|(a, b)| same(a, b))
-        .count()
+    have.iter().zip(want).take_while(|(a, b)| same(a, b)).count()
 }
 
 fn grabs(level: usize, under_typing: bool) -> bool {
@@ -145,10 +142,7 @@ fn hosted<'a>(
 impl MenuPopups {
     /// The level showing on `surface`, and its corner in the owner's coordinates.
     fn level_on(&self, surface: &wl_surface::WlSurface) -> Option<(usize, (i32, i32))> {
-        let i = self
-            .levels
-            .iter()
-            .position(|l| l.popup.wl_surface() == surface)?;
+        let i = self.levels.iter().position(|l| l.popup.wl_surface() == surface)?;
         let at: Vec<_> = self.levels.iter().map(|l| l.at).collect();
         origins(&at).get(i).map(|o| (i, *o))
     }
@@ -178,10 +172,7 @@ impl Drop for MenuPopups {
 impl Host {
     /// The window a menu popup's `surface` belongs to.
     pub(crate) fn menu_owner(&self, surface: &wl_surface::WlSurface) -> Option<WinId> {
-        self.menu_popups
-            .as_ref()
-            .filter(|m| m.owns(surface))
-            .map(|m| m.owner)
+        self.menu_popups.as_ref().filter(|m| m.owns(surface)).map(|m| m.owner)
     }
 
     /// Whether window `id`'s menu shows on popups.
@@ -222,13 +213,9 @@ impl Host {
     /// it tells the model that it is hosted and where, so the draw leaves the menu out.
     pub(crate) fn place_menu(&mut self) -> Option<(WinId, Vec<Spot>, bool)> {
         let ids = self.shown_ids();
-        let Some((owner, mut h)) = hosted(
-            &mut self.edit_menu,
-            &mut *self.app,
-            &mut self.ctx,
-            &self.slots,
-            &ids,
-        ) else {
+        let Some((owner, mut h)) =
+            hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &ids)
+        else {
             self.arm_menu_hover(None);
             return None;
         };
@@ -248,11 +235,7 @@ impl Host {
     }
 
     fn shown_ids(&self) -> Vec<WinId> {
-        self.slots
-            .iter()
-            .filter(|s| s.mapped && s.configured)
-            .map(|s| s.id)
-            .collect()
+        self.slots.iter().filter(|s| s.mapped && s.configured).map(|s| s.id).collect()
     }
 
     /// Wakes the loop when the open menu's hovered row opens or closes a submenu
@@ -268,13 +251,11 @@ impl Host {
             return;
         };
         let timer = Timer::from_deadline(at);
-        match self
-            .loop_handle
-            .insert_source(timer, |_, _, host: &mut Host| {
-                host.menu_hover = None;
-                host.settle_menu();
-                TimeoutAction::Drop
-            }) {
+        match self.loop_handle.insert_source(timer, |_, _, host: &mut Host| {
+            host.menu_hover = None;
+            host.settle_menu();
+            TimeoutAction::Drop
+        }) {
             Ok(t) => self.menu_hover = Some((at, t)),
             Err(e) => log::warn!("menu hover timer: {}", e.error),
         }
@@ -282,13 +263,9 @@ impl Host {
 
     fn settle_menu(&mut self) {
         let ids = self.shown_ids();
-        let Some((owner, mut h)) = hosted(
-            &mut self.edit_menu,
-            &mut *self.app,
-            &mut self.ctx,
-            &self.slots,
-            &ids,
-        ) else {
+        let Some((owner, mut h)) =
+            hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &ids)
+        else {
             return;
         };
         let changed = h.settle(Instant::now());
@@ -305,13 +282,9 @@ impl Host {
     /// under it scrolls ([`Hosted::wheel`]). `false` when nothing scrolled, so the owner hears it.
     pub(crate) fn menu_wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
         let ids = self.shown_ids();
-        let Some((owner, mut h)) = hosted(
-            &mut self.edit_menu,
-            &mut *self.app,
-            &mut self.ctx,
-            &self.slots,
-            &ids,
-        ) else {
+        let Some((owner, mut h)) =
+            hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &ids)
+        else {
             return false;
         };
         let scrolled = h.wheel(x, y, rows);
@@ -334,20 +307,15 @@ impl Host {
         if self.menu_popups.as_ref().is_some_and(|m| m.owner != owner) {
             self.menu_popups = None;
         }
-        let popups = self.menu_popups.get_or_insert_with(|| MenuPopups {
-            owner,
-            levels: Vec::new(),
-        });
+        let popups =
+            self.menu_popups.get_or_insert_with(|| MenuPopups { owner, levels: Vec::new() });
         let keep = kept(&popups.spots(), &spots);
         let changed = keep < popups.levels.len();
         popups.truncate(keep);
         for (i, spot) in spots.iter().enumerate().skip(keep) {
             // A submenu waits for its parent to show: it is placed against the parent's corner.
             let parent_shown = i == 0
-                || self
-                    .menu_popups
-                    .as_ref()
-                    .is_some_and(|m| m.levels[i - 1].buffer.is_some());
+                || self.menu_popups.as_ref().is_some_and(|m| m.levels[i - 1].buffer.is_some());
             if !parent_shown || !self.open_level(spot, i, grabs(i, under_typing)) {
                 break;
             }
@@ -380,18 +348,11 @@ impl Host {
         positioner.set_constraint_adjustment(p.adjust);
         let surface = self.compositor.create_surface(&self.qh);
         let parent = match i {
-            0 => self
-                .slots
-                .iter()
-                .find(|s| s.id == owner)
-                .and_then(|s| match &s.window {
-                    Shell::Toplevel(w) => Some(w.xdg_surface().clone()),
-                    Shell::Layer(_) => None,
-                }),
-            _ => self
-                .menu_popups
-                .as_ref()
-                .map(|m| m.levels[i - 1].popup.xdg_surface().clone()),
+            0 => self.slots.iter().find(|s| s.id == owner).and_then(|s| match &s.window {
+                Shell::Toplevel(w) => Some(w.xdg_surface().clone()),
+                Shell::Layer(_) => None,
+            }),
+            _ => self.menu_popups.as_ref().map(|m| m.levels[i - 1].popup.xdg_surface().clone()),
         };
         let popup = match Popup::from_surface(
             parent.as_ref(),
@@ -412,15 +373,11 @@ impl Host {
         {
             l.get_popup(popup.xdg_popup());
         }
-        popup
-            .xdg_surface()
-            .set_window_geometry(0, 0, p.size.0, p.size.1);
+        popup.xdg_surface().set_window_geometry(0, 0, p.size.0, p.size.1);
         // The shadow past the menu's edges lets presses through.
         if let Ok(region) = Region::new(&self.compositor) {
             region.add(0, 0, p.size.0, p.size.1);
-            popup
-                .wl_surface()
-                .set_input_region(Some(region.wl_region()));
+            popup.wl_surface().set_input_region(Some(region.wl_region()));
         }
         if grabs && let Some(seat) = &self.seat {
             popup.xdg_popup().grab(seat, self.input_serial);
@@ -450,13 +407,9 @@ impl Host {
         };
         let scale = slot.scaling.drawn.max(1);
         let underline = slot.cues.keys;
-        let Some((_, h)) = hosted(
-            &mut self.edit_menu,
-            &mut *self.app,
-            &mut self.ctx,
-            &self.slots,
-            &[owner],
-        ) else {
+        let Some((_, h)) =
+            hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &[owner])
+        else {
             return;
         };
         let spots = h.spots();
@@ -517,11 +470,7 @@ impl Host {
 impl Host {
     /// The look changed: every level draws again.
     pub(crate) fn menu_relooked(&mut self) {
-        for l in self
-            .menu_popups
-            .iter_mut()
-            .flat_map(|m| m.levels.iter_mut())
-        {
+        for l in self.menu_popups.iter_mut().flat_map(|m| m.levels.iter_mut()) {
             l.fresh = false;
         }
     }
@@ -561,13 +510,9 @@ impl PopupHandler for Host {
             return;
         };
         self.menu_popups = None;
-        if let Some((_, mut h)) = hosted(
-            &mut self.edit_menu,
-            &mut *self.app,
-            &mut self.ctx,
-            &self.slots,
-            &[owner],
-        ) {
+        if let Some((_, mut h)) =
+            hosted(&mut self.edit_menu, &mut *self.app, &mut self.ctx, &self.slots, &[owner])
+        {
             h.dismiss();
         }
         if let Some(s) = self.slot_mut(owner) {
@@ -594,12 +539,8 @@ mod tests {
     }
 
     fn chain(t: &MenuTree, theme: &Theme, text: &TextRenderer) -> PopupMenu {
-        let cx = MenuCtx {
-            text,
-            theme,
-            px: theme.fonts.size_px,
-            within: Rect::new(0, 0, 1920, 1080),
-        };
+        let cx =
+            MenuCtx { text, theme, px: theme.fonts.size_px, within: Rect::new(0, 0, 1920, 1080) };
         let mut p = PopupMenu::open(t, (40, 30), &cx, true);
         p.key(t, MenuKey::Down, &cx);
         p.key(t, MenuKey::Right, &cx);
@@ -616,10 +557,7 @@ mod tests {
         let r = p.levels()[0].rect();
         assert_eq!(root.size, (r.width, r.height));
         assert_eq!(root.anchor_rect, Rect::new(40, 30, 1, 1));
-        assert_eq!(
-            (root.anchor, root.gravity),
-            (Anchor::TopLeft, Gravity::BottomRight)
-        );
+        assert_eq!((root.anchor, root.gravity), (Anchor::TopLeft, Gravity::BottomRight));
         assert_eq!(
             root.adjust,
             ConstraintAdjustment::FlipX
@@ -639,10 +577,8 @@ mod tests {
     #[test]
     fn a_root_under_a_rect_hangs_from_its_left_end_and_flips_above_it() {
         let title = Rect::new(30, 2, 37, 18);
-        let below = placement(&Spot {
-            rect: Rect::new(30, 20, 150, 90),
-            anchor: Opens::Below(title),
-        });
+        let below =
+            placement(&Spot { rect: Rect::new(30, 20, 150, 90), anchor: Opens::Below(title) });
         assert_eq!(below.size, (150, 90));
         assert_eq!(below.anchor_rect, title);
         assert_eq!(
@@ -666,10 +602,7 @@ mod tests {
         let sub = placement(&p.spots()[1]);
         let (rect, dy) = p.submenu_anchor(1).unwrap();
         assert_eq!((sub.anchor_rect, sub.offset), (rect, (0, dy)));
-        assert_eq!(
-            (sub.anchor, sub.gravity),
-            (Anchor::TopRight, Gravity::BottomRight)
-        );
+        assert_eq!((sub.anchor, sub.gravity), (Anchor::TopRight, Gravity::BottomRight));
         assert!(!sub.adjust.contains(ConstraintAdjustment::FlipY));
         assert!(sub.adjust.contains(ConstraintAdjustment::FlipX));
     }
@@ -686,36 +619,20 @@ mod tests {
 
     #[test]
     fn popups_are_kept_while_their_level_opens_off_the_same_anchor_at_the_same_size() {
-        let spot = |x, w, anchor| Spot {
-            rect: Rect::new(x, 20, w, 90),
-            anchor,
-        };
+        let spot = |x, w, anchor| Spot { rect: Rect::new(x, 20, w, 90), anchor };
         let file = Opens::Below(Rect::new(4, 2, 30, 18));
         let edit = Opens::Below(Rect::new(34, 2, 30, 18));
-        let row = Opens::Beside {
-            rect: Rect::new(3, 22, 140, 17),
-            dy: -3,
-        };
-        let other_row = Opens::Beside {
-            rect: Rect::new(3, 39, 140, 17),
-            dy: -3,
-        };
+        let row = Opens::Beside { rect: Rect::new(3, 22, 140, 17), dy: -3 };
+        let other_row = Opens::Beside { rect: Rect::new(3, 39, 140, 17), dy: -3 };
         let have = [spot(4, 150, file), spot(150, 120, row)];
         assert_eq!(
             kept(&have, &[spot(600, 150, file), spot(9, 120, row)]),
             2,
             "a placed level moved, nothing else"
         );
-        assert_eq!(
-            kept(&have, &[spot(4, 150, file), spot(150, 120, other_row)]),
-            1
-        );
+        assert_eq!(kept(&have, &[spot(4, 150, file), spot(150, 120, other_row)]), 1);
         assert_eq!(kept(&have, &[spot(4, 150, file)]), 1, "the submenu closed");
-        assert_eq!(
-            kept(&have, &[spot(34, 150, edit)]),
-            0,
-            "the next title's menu"
-        );
+        assert_eq!(kept(&have, &[spot(34, 150, edit)]), 0, "the next title's menu");
         assert_eq!(kept(&have, &[spot(4, 160, file)]), 0, "the menu grew");
         assert_eq!(kept(&[], &have), 0);
     }

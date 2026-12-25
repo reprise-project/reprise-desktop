@@ -176,12 +176,7 @@ pub fn refresh(state: &mut State) {
                 body,
                 actions: (e.n.button_actions())
                     .filter(|(k, _)| e.can_invoke(k))
-                    .map(|(k, l)| {
-                        (
-                            k.clone(),
-                            crate::notifyview::action_label(k, l).into_owned(),
-                        )
-                    })
+                    .map(|(k, l)| (k.clone(), crate::notifyview::action_label(k, l).into_owned()))
                     .collect(),
             }
         })
@@ -210,10 +205,7 @@ fn row_text(summary: &str, body: &str) -> (String, String) {
         s => (s, body),
     };
     let rest: String = rest.chars().take(BODY_CHARS).collect();
-    (
-        message.to_string(),
-        rest.split_whitespace().collect::<Vec<_>>().join(" "),
-    )
+    (message.to_string(), rest.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 /// Redraws the open centre when its output's text target moved under it, as after a turn.
@@ -297,10 +289,7 @@ pub(crate) fn row_spot(state: &State, id: u32) -> Option<(f64, f64)> {
     let v = state.notify.center.as_ref()?;
     let i = (0..v.model.list.rows.len()).find(|&i| v.model.note_at(i) == Some(id))?;
     let r = v.model.row_rect(i, &cm)?;
-    Some((
-        f64::from(v.at.0 + r.x + 4),
-        f64::from(v.at.1 + r.y + r.height / 2),
-    ))
+    Some((f64::from(v.at.0 + r.x + 4), f64::from(v.at.1 + r.y + r.height / 2)))
 }
 
 #[cfg(test)]
@@ -355,9 +344,7 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
     if button != BTN_LEFT {
         return false;
     }
-    let invoke = row
-        .filter(|&i| v.model.is_live(i))
-        .and_then(|i| v.model.note_at(i));
+    let invoke = row.filter(|&i| v.model.is_live(i)).and_then(|i| v.model.note_at(i));
     let event = v.model.press(h);
     let holding = v.model.holding();
     if matches!(h, Hit::List(l) if l.bar().is_some()) && holding {
@@ -368,11 +355,7 @@ pub fn press(state: &mut State, x: f64, y: f64, button: u32) -> bool {
             if v.model.tick(now) {
                 redraw(state);
             }
-            state
-                .notify
-                .center
-                .as_ref()
-                .is_some_and(|v| v.model.holding())
+            state.notify.center.as_ref().is_some_and(|v| v.model.holding())
         });
     }
     apply(state, event);
@@ -451,9 +434,7 @@ fn key_of(sym: u32, mods: u32) -> Option<Key> {
         KEY_Menu => Key::Menu,
         KEY_F10 if mods == MOD_SHIFT => Key::Menu,
         KEY_Escape => Key::Escape,
-        KEY_Tab => Key::Tab {
-            back: mods & MOD_SHIFT != 0,
-        },
+        KEY_Tab => Key::Tab { back: mods & MOD_SHIFT != 0 },
         KEY_ISO_Left_Tab => Key::Tab { back: true },
         KEY_space => Key::Space,
         _ => return None,
@@ -520,12 +501,8 @@ pub enum ProgramRow {
 }
 
 /// The rows in order, None a separator. Clear is last: the Menu key lights the first.
-const PROGRAM_ROWS: [Option<ProgramRow>; 4] = [
-    Some(ProgramRow::Balloons),
-    Some(ProgramRow::Sounds),
-    None,
-    Some(ProgramRow::Clear),
-];
+const PROGRAM_ROWS: [Option<ProgramRow>; 4] =
+    [Some(ProgramRow::Balloons), Some(ProgramRow::Sounds), None, Some(ProgramRow::Clear)];
 
 /// Each switch is checked while it is off for the program.
 fn program_items(cfg: &crate::config::NotificationsConfig, key: &str) -> Vec<MenuItem> {
@@ -586,11 +563,7 @@ fn open_row_menu(state: &mut State, id: u32, at: (i32, i32)) {
         return;
     };
     let actions: Vec<(String, String)> =
-        e.n.actions
-            .iter()
-            .filter(|(k, _)| e.can_invoke(k))
-            .cloned()
-            .collect();
+        e.n.actions.iter().filter(|(k, _)| e.can_invoke(k)).cloned().collect();
     open_actions_menu(state, id, actions, at, false);
 }
 
@@ -612,12 +585,7 @@ pub fn open_actions_menu(
     let usable = state.usable_area(Some(&output));
     let style = MenuStyle::context_for(&state.config.theme, &items)
         .at_scale(state.draw_scale_at(Some(&output)))
-        .fit(
-            &state.text,
-            &items,
-            state.config.theme.fonts.size_px,
-            usable.width,
-        );
+        .fit(&state.text, &items, state.config.theme.fonts.size_px, usable.width);
     let layout = MenuLayout::compute_styled(&style, &items, usize::MAX);
     let x = if left_of { at.0 - layout.width } else { at.0 };
     let pos = place_popup((x, at.1), (layout.width, layout.height), usable);
@@ -657,10 +625,7 @@ mod tests {
     fn a_cold_information_icon_lands_on_the_open_center() {
         let root = crate::icon::svg_theme(&["dialog-information"], &[]);
         let mut h = centered(&root);
-        assert!(
-            header(&h).pixels.iter().all(|&p| p == 0),
-            "the stand-in is blank"
-        );
+        assert!(header(&h).pixels.iter().all(|&p| p == 0), "the stand-in is blank");
         crate::icon::land(&mut h);
         assert!(crate::icon::red(&header(&h)), "the center took the icon");
         std::fs::remove_dir_all(&root).unwrap();
@@ -671,10 +636,7 @@ mod tests {
         let root = crate::icon::svg_theme(&["help-about"], &["dialog-information"]);
         let mut h = centered(&root);
         crate::icon::land(&mut h);
-        assert!(
-            crate::icon::red(&header(&h)),
-            "help-about shows once dialog-information fails"
-        );
+        assert!(crate::icon::red(&header(&h)), "help-about shows once dialog-information fails");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -761,11 +723,7 @@ mod tests {
         let header = h.state.notify.center.as_ref().map(|v| v.model.group_at(0));
         assert_eq!(header, Some(Some("org.example.Mail")));
         key(&mut h.state, crate::keys::KEY_Menu, 0);
-        let menu = h
-            .state
-            .menus
-            .first()
-            .expect("the Menu key opens the group's menu");
+        let menu = h.state.menus.first().expect("the Menu key opens the group's menu");
         assert!(
             matches!(&menu.kind, MenuKind::NotifyProgram(k) if k == "org.example.Mail"),
             "the menu is Mail's"
@@ -781,10 +739,7 @@ mod tests {
         assert_eq!((checked(&items[0]), checked(&items[1])), (true, false));
         close(&mut h.state);
         crate::notifyview::show(&mut h.state, mail(2));
-        assert!(
-            !crate::notifyview::balloon_up(&h.state),
-            "Mail's balloons are off"
-        );
+        assert!(!crate::notifyview::balloon_up(&h.state), "Mail's balloons are off");
         assert!(h.state.notify.log.get(2).is_some(), "it is in the history");
     }
 
@@ -803,16 +758,10 @@ mod tests {
         v.model.select(0);
         key(&mut h.state, KEY_Menu, 0);
         let menu = h.state.menus.first().expect("the group's menu");
-        let Some(MenuItem::Entry {
-            label, shortcut, ..
-        }) = menu.items.last()
-        else {
+        let Some(MenuItem::Entry { label, shortcut, .. }) = menu.items.last() else {
             panic!("Clear is the last row");
         };
-        assert_eq!(
-            (label.as_str(), shortcut.as_deref()),
-            ("Clear", Some("Del"))
-        );
+        assert_eq!((label.as_str(), shortcut.as_deref()), ("Clear", Some("Del")));
         let clear = menu.items.len() - 1;
         h.state.menu_activate(0, clear);
         let left = |h: &crate::harness::Harness, id| h.state.notify.log.get(id).is_some();
@@ -839,11 +788,7 @@ mod tests {
         let picked = v.model.list.selected.and_then(|i| v.model.note_at(i));
         assert_eq!(picked, Some(1), "the invite, under Mail's newer note");
         key(&mut h.state, KEY_Menu, 0);
-        let menu = h
-            .state
-            .menus
-            .first()
-            .expect("the Menu key lists its actions");
+        let menu = h.state.menus.first().expect("the Menu key lists its actions");
         assert_eq!(menu.items, [MenuItem::entry("Accept")]);
         h.state.close_menu();
         toggle_answering(&mut h.state);
@@ -869,14 +814,8 @@ mod tests {
     fn a_row_says_the_body_after_the_summary_or_after_its_own_first_line() {
         let row = |s: &str, b: &str| row_text(s, b);
         assert_eq!(row("Hello", ""), ("Hello".into(), String::new()));
-        assert_eq!(
-            row("Hello", "first\n  line"),
-            ("Hello".into(), "first line".into())
-        );
-        assert_eq!(
-            row("", "Subject\nmore\ntext"),
-            ("Subject".into(), "more text".into())
-        );
+        assert_eq!(row("Hello", "first\n  line"), ("Hello".into(), "first line".into()));
+        assert_eq!(row("", "Subject\nmore\ntext"), ("Subject".into(), "more text".into()));
         let long = "x".repeat(10_000);
         assert_eq!(row("Hi", &long).1.len(), BODY_CHARS);
     }
@@ -897,10 +836,7 @@ mod tests {
             let v = h.state.notify.center.as_ref().expect("the history");
             let i = (0..v.model.list.rows.len()).find(|&i| v.model.note_at(i) == Some(id))?;
             let r = v.model.row_rect(i, &cm)?;
-            Some((
-                f64::from(v.at.0 + r.x + 4),
-                f64::from(v.at.1 + r.y + r.height / 2),
-            ))
+            Some((f64::from(v.at.0 + r.x + 4), f64::from(v.at.1 + r.y + r.height / 2)))
         };
         let v = h.state.notify.center.as_ref().unwrap();
         assert_eq!(v.model.list.detail, ["", "", "Friday at noon"], "the body");
@@ -908,20 +844,14 @@ mod tests {
         let (x, y) = row_of(&h, 2).expect("the plain note's row");
         press(&mut h.state, x, y, BTN_LEFT);
         let v = h.state.notify.center.as_ref().unwrap();
-        assert_eq!(
-            v.model.list.selected.and_then(|i| v.model.note_at(i)),
-            Some(2)
-        );
+        assert_eq!(v.model.list.selected.and_then(|i| v.model.note_at(i)), Some(2));
         assert!(h.state.notify.log.get(2).is_some(), "only selected");
 
         let (x, y) = row_of(&h, 1).expect("the invite's row");
         press(&mut h.state, x, y, BTN_LEFT);
         let gone = (h.state.notify.log.get(1)).is_none_or(|e| !e.can_invoke(DEFAULT_ACTION));
         assert!(gone, "one click ran View and closed the invite");
-        assert!(
-            h.state.notify.center.is_none(),
-            "the history closed after it"
-        );
+        assert!(h.state.notify.center.is_none(), "the history closed after it");
     }
 
     #[test]
@@ -938,25 +868,15 @@ mod tests {
         let i = v.model.list.selected.expect("the invite is selected");
         let row = v.model.row_rect(i, &cm).expect("its row is in view");
         let (x, y) = v.model.menu_point(&cm).expect("a point under its label");
-        assert!(
-            x > row.x + 16,
-            "right of the row's icon, not at the list's edge"
-        );
+        assert!(x > row.x + 16, "right of the row's icon, not at the list's edge");
         assert_eq!(y, row.bottom());
-        let menu = h
-            .state
-            .menus
-            .first()
-            .expect("the Menu key lists its actions");
+        let menu = h.state.menus.first().expect("the Menu key lists its actions");
         assert_eq!((menu.x, menu.y), (v.at.0 + x, v.at.1 + y));
         h.state.close_menu();
 
         key(&mut h.state, KEY_ISO_Left_Tab, MOD_SHIFT);
         key(&mut h.state, KEY_space, 0);
-        assert!(
-            h.state.notify.log.dnd,
-            "Shift+Tab, Space: Do not disturb is on"
-        );
+        assert!(h.state.notify.log.dnd, "Shift+Tab, Space: Do not disturb is on");
         key(&mut h.state, KEY_Tab, 0);
         key(&mut h.state, KEY_Tab, 0);
         key(&mut h.state, KEY_Tab, 0);
@@ -1027,10 +947,7 @@ mod tests {
         n.app = "Backup".into();
         n.key = "org.example.Backup".into();
         n.sender = sender.into();
-        n.actions = vec![
-            ("ok".into(), "Open".into()),
-            ("later".into(), "Remind me later".into()),
-        ];
+        n.actions = vec![("ok".into(), "Open".into()), ("later".into(), "Remind me later".into())];
         n
     }
 
@@ -1056,11 +973,7 @@ mod tests {
         key(&mut h.state, KEY_Down, 0);
         key(&mut h.state, KEY_Tab, 0);
         key(&mut h.state, KEY_Tab, 0);
-        assert_eq!(
-            focus(&h),
-            notifyhistory::Stop::Action(1),
-            "the older one's Remind me later"
-        );
+        assert_eq!(focus(&h), notifyhistory::Stop::Action(1), "the older one's Remind me later");
         key(&mut h.state, KEY_Return, 0);
         let said: Vec<String> = std::iter::from_fn(|| heard.try_recv().ok())
             .filter_map(|cmd| match cmd {
@@ -1109,13 +1022,7 @@ mod tests {
         let (x, y) = action_spot(&h.state, 1, 1).expect("Remind me later shows on the pointed row");
         press(&mut h.state, x, y, BTN_RIGHT);
         let menu = h.state.menus.first().expect("the row's menu");
-        assert_eq!(
-            menu.items,
-            [MenuItem::entry("Open"), MenuItem::entry("Remind me later")]
-        );
-        assert!(
-            h.state.notify.log.get(1).is_some_and(|e| e.open),
-            "still open"
-        );
+        assert_eq!(menu.items, [MenuItem::entry("Open"), MenuItem::entry("Remind me later")]);
+        assert!(h.state.notify.log.get(1).is_some_and(|e| e.open), "still open");
     }
 }

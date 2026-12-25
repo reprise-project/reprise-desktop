@@ -13,16 +13,9 @@ use tokio::sync::watch;
 
 pub enum Arrival {
     /// A new connection and its peer, with an IPv4-mapped address given as IPv4.
-    Connection {
-        stream: TcpStream,
-        peer: SocketAddr,
-        admission: Admission,
-    },
+    Connection { stream: TcpStream, peer: SocketAddr, admission: Admission },
     /// A connection reprise-login authenticated, with the exchange it ran so far.
-    HandedOver {
-        tcp: std::net::TcpStream,
-        handover: Box<HandOver>,
-    },
+    HandedOver { tcp: std::net::TcpStream, handover: Box<HandOver> },
     /// The listening address changed; every connection is ended.
     Moved,
 }
@@ -59,13 +52,7 @@ impl TcpIntake {
     ) -> TcpIntake {
         let port = config.borrow_and_update().port;
         let listener = listen_on(ip, port, &status);
-        TcpIntake {
-            ip,
-            port,
-            config,
-            status,
-            listener,
-        }
+        TcpIntake { ip, port, config, status, listener }
     }
 }
 

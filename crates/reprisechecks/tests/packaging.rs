@@ -70,10 +70,7 @@ fn installed_apps(pkgbuild: &str) -> BTreeSet<String> {
         .rev()
         .find_map(|l| l.trim().strip_prefix("for app in "))
         .expect("inside a for app in loop");
-    head.trim_end_matches("; do")
-        .split_whitespace()
-        .map(str::to_string)
-        .collect()
+    head.trim_end_matches("; do").split_whitespace().map(str::to_string).collect()
 }
 
 #[test]
@@ -92,18 +89,11 @@ fn both_pkgbuilds_link_every_program_and_install_every_desktop_entry() {
             text.contains(r#"ln -s reprise-apps "$pkgdir/usr/bin/$app""#),
             "{path} links each program to reprise-apps"
         );
-        let uninstalled: Vec<_> = (apps.difference(&installed))
-            .filter(|app| !built.contains(*app))
-            .collect();
-        assert!(
-            uninstalled.is_empty(),
-            "{path} links every program: {uninstalled:?}"
-        );
+        let uninstalled: Vec<_> =
+            (apps.difference(&installed)).filter(|app| !built.contains(*app)).collect();
+        assert!(uninstalled.is_empty(), "{path} links every program: {uninstalled:?}");
         for app in apps.intersection(&built) {
-            let binaries = [
-                format!("target/release/{app}"),
-                format!("target/$_profile/{app}"),
-            ];
+            let binaries = [format!("target/release/{app}"), format!("target/$_profile/{app}")];
             assert!(
                 (text.lines()).any(|l| l.contains("install -Dm755")
                     && binaries.iter().any(|b| l.contains(b.as_str()))),
@@ -113,15 +103,9 @@ fn both_pkgbuilds_link_every_program_and_install_every_desktop_entry() {
         let missing: Vec<_> = (entries.difference(&installed))
             .filter(|e| !text.contains(&format!("data/apps/{e}.desktop")))
             .collect();
-        assert!(
-            missing.is_empty(),
-            "{path} installs every desktop entry: {missing:?}"
-        );
+        assert!(missing.is_empty(), "{path} installs every desktop entry: {missing:?}");
         let stray: Vec<_> = installed.difference(&entries).collect();
-        assert!(
-            stray.is_empty(),
-            "{path} installs only entries that exist: {stray:?}"
-        );
+        assert!(stray.is_empty(), "{path} installs only entries that exist: {stray:?}");
     }
 }
 
@@ -241,14 +225,8 @@ fn ci_installs_every_pkgbuild_dependency() {
     let image = read(".github/ci-image/packages");
     let nightly = read(".github/workflows/nightly.yml");
     let lists = [
-        (
-            "the CI image",
-            image.split_whitespace().map(str::to_string).collect(),
-        ),
-        (
-            "nightly.yml's build job",
-            pacman_sh(&job(&nightly, "build"), "nightly.yml's build job"),
-        ),
+        ("the CI image", image.split_whitespace().map(str::to_string).collect()),
+        ("nightly.yml's build job", pacman_sh(&job(&nightly, "build"), "nightly.yml's build job")),
     ];
     for pkgbuild in PKGBUILDS {
         let text = std::fs::read_to_string(root().join(pkgbuild)).expect("PKGBUILD reads");
@@ -259,10 +237,7 @@ fn ci_installs_every_pkgbuild_dependency() {
             .filter(|dep| !dep.ends_with(".so"))
         {
             for (what, installed) in &lists {
-                assert!(
-                    installed.contains(&dep),
-                    "{what} installs {pkgbuild}'s {dep}"
-                );
+                assert!(installed.contains(&dep), "{what} installs {pkgbuild}'s {dep}");
             }
         }
     }
@@ -272,12 +247,7 @@ fn ci_installs_every_pkgbuild_dependency() {
 fn every_pam_file_is_backed_up_and_installed() {
     let pam: BTreeSet<String> = std::fs::read_dir(root().join("data/pam.d"))
         .expect("data/pam.d lists")
-        .map(|e| {
-            e.expect("data/pam.d entry")
-                .file_name()
-                .into_string()
-                .unwrap()
-        })
+        .map(|e| e.expect("data/pam.d entry").file_name().into_string().unwrap())
         .collect();
     assert!(pam.contains("reprise-login-greeter"), "{pam:?}");
     for path in PKGBUILDS {
@@ -287,10 +257,7 @@ fn every_pam_file_is_backed_up_and_installed() {
             let file = format!("etc/pam.d/{name}");
             assert!(backup.contains(&file), "{path} backs up {file}");
             let install = format!(r#"install -Dm644 data/pam.d/{name} "$pkgdir/{file}""#);
-            assert!(
-                text.lines().any(|l| l.trim() == install),
-                "{path} installs data/pam.d/{name}"
-            );
+            assert!(text.lines().any(|l| l.trim() == install), "{path} installs data/pam.d/{name}");
         }
     }
 }
@@ -309,10 +276,7 @@ fn both_pkgbuilds_install_every_polkit_file() {
         let names = file_names(&format!("data/polkit-1/{dir}"));
         files.extend(names.iter().map(|n| format!("polkit-1/{dir}/{n}")));
     }
-    assert!(
-        files.contains(&"polkit-1/rules.d/50-reprise-timezone.rules".to_owned()),
-        "{files:?}"
-    );
+    assert!(files.contains(&"polkit-1/rules.d/50-reprise-timezone.rules".to_owned()), "{files:?}");
     for path in PKGBUILDS {
         let text = std::fs::read_to_string(root().join(path)).expect("PKGBUILD reads");
         for file in &files {
@@ -328,10 +292,7 @@ fn both_pkgbuilds_install_every_polkit_file() {
 #[test]
 fn both_pkgbuilds_install_every_dbus_activation_file_and_its_unit() {
     let files = file_names("data/dbus-1/services");
-    assert!(
-        files.contains("org.reprise.Explorer.FileManager1.service"),
-        "{files:?}"
-    );
+    assert!(files.contains("org.reprise.Explorer.FileManager1.service"), "{files:?}");
     for path in PKGBUILDS {
         let text = std::fs::read_to_string(root().join(path)).expect("PKGBUILD reads");
         let has = |line: &str| text.lines().any(|l| l.trim() == line);
@@ -342,19 +303,13 @@ fn both_pkgbuilds_install_every_dbus_activation_file_and_its_unit() {
                 r#"install -Dm644 data/dbus-1/services/{file} "$pkgdir/usr/share/dbus-1/services/{file}""#
             );
             assert!(has(&install), "{path} installs {file}");
-            let Some(unit) = service
-                .lines()
-                .find_map(|l| l.strip_prefix("SystemdService="))
-            else {
+            let Some(unit) = service.lines().find_map(|l| l.strip_prefix("SystemdService=")) else {
                 continue;
             };
             let install = format!(
                 r#"install -Dm644 data/systemd/{unit} "$pkgdir/usr/lib/systemd/user/{unit}""#
             );
-            assert!(
-                has(&install),
-                "{path} installs the user unit {unit} {file} names"
-            );
+            assert!(has(&install), "{path} installs the user unit {unit} {file} names");
         }
     }
 }
@@ -367,10 +322,7 @@ fn both_pkgbuilds_install_every_systemd_unit() {
         let text = std::fs::read_to_string(root().join(path)).expect("PKGBUILD reads");
         for unit in &units {
             let install = format!("install -Dm644 data/systemd/{unit} ");
-            assert!(
-                text.lines().any(|l| l.trim().starts_with(&install)),
-                "{path} installs {unit}"
-            );
+            assert!(text.lines().any(|l| l.trim().starts_with(&install)), "{path} installs {unit}");
         }
     }
 }
@@ -412,19 +364,11 @@ fn the_time_zone_rule_allows_only_set_timezone_to_local_active_admins() {
     let rule =
         std::fs::read_to_string(root().join("data/polkit-1/rules.d/50-reprise-timezone.rules"))
             .unwrap();
-    let code: String = (rule.lines())
-        .filter(|l| !l.trim_start().starts_with("//"))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let code: String =
+        (rule.lines()).filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
     assert_eq!(
         quoted(&code),
-        [
-            "admin",
-            "org.freedesktop.timedate1.set-timezone",
-            "sudo",
-            "wheel"
-        ]
-        .into(),
+        ["admin", "org.freedesktop.timedate1.set-timezone", "sudo", "wheel"].into(),
         "the rule names only the set-timezone action and the wheel, sudo and admin groups"
     );
     assert_eq!(code.matches("action.id").count(), 1, "one action check");
@@ -449,26 +393,18 @@ fn the_login_unit_sysusers_and_tmpfiles_are_installed() {
         "data/systemd/reprise-login.service".to_owned(),
         "usr/lib/systemd/system/reprise-login.service".to_owned(),
     )];
-    for (dir, to) in [
-        ("data/sysusers.d", "usr/lib/sysusers.d"),
-        ("data/tmpfiles.d", "usr/lib/tmpfiles.d"),
-    ] {
+    for (dir, to) in
+        [("data/sysusers.d", "usr/lib/sysusers.d"), ("data/tmpfiles.d", "usr/lib/tmpfiles.d")]
+    {
         let names = file_names(dir);
         assert!(names.contains("reprise-login.conf"), "{dir}: {names:?}");
-        files.extend(
-            names
-                .iter()
-                .map(|n| (format!("{dir}/{n}"), format!("{to}/{n}"))),
-        );
+        files.extend(names.iter().map(|n| (format!("{dir}/{n}"), format!("{to}/{n}"))));
     }
     for path in PKGBUILDS {
         let text = std::fs::read_to_string(root().join(path)).expect("PKGBUILD reads");
         for (from, to) in &files {
             let install = format!(r#"install -Dm644 {from} "$pkgdir/{to}""#);
-            assert!(
-                text.lines().any(|l| l.trim() == install),
-                "{path} installs {from} to /{to}"
-            );
+            assert!(text.lines().any(|l| l.trim() == install), "{path} installs {from} to /{to}");
         }
     }
 }
@@ -476,10 +412,9 @@ fn the_login_unit_sysusers_and_tmpfiles_are_installed() {
 #[test]
 fn the_deb_postinst_applies_every_sysusers_and_tmpfiles_file() {
     let postinst = std::fs::read_to_string(root().join("packaging/deb/postinst")).unwrap();
-    for (dir, command) in [
-        ("data/sysusers.d", "systemd-sysusers"),
-        ("data/tmpfiles.d", "systemd-tmpfiles --create"),
-    ] {
+    for (dir, command) in
+        [("data/sysusers.d", "systemd-sysusers"), ("data/tmpfiles.d", "systemd-tmpfiles --create")]
+    {
         for name in file_names(dir) {
             let line = format!("{command} {name}");
             assert!(
@@ -507,9 +442,7 @@ fn an_upgrade_restarts_a_running_remote_desktop_front() {
     let hook = std::fs::read_to_string(root().join("packaging/arch").join(script))
         .expect("packaging/arch/reprise.install reads");
     assert!(
-        function(&hook, "post_upgrade")
-            .lines()
-            .any(|l| l.trim() == FRONT_RESTART),
+        function(&hook, "post_upgrade").lines().any(|l| l.trim() == FRONT_RESTART),
         "packaging/arch/{script} runs {FRONT_RESTART} in post_upgrade()"
     );
     for path in PKGBUILDS {
@@ -538,14 +471,8 @@ fn the_deb_recommends_tahoma_accountsservice_and_bsdtar() {
     let recommends = deb_field("Recommends");
     let suggests = deb_field("Suggests");
     for name in ["fonts-wine", "accountsservice", "libarchive-tools"] {
-        assert!(
-            recommends.iter().any(|n| n == name),
-            "the .deb recommends {name}: {recommends:?}"
-        );
-        assert!(
-            !suggests.iter().any(|n| n == name),
-            "{name} is not also in Suggests"
-        );
+        assert!(recommends.iter().any(|n| n == name), "the .deb recommends {name}: {recommends:?}");
+        assert!(!suggests.iter().any(|n| n == name), "{name} is not also in Suggests");
     }
 }
 
@@ -555,21 +482,14 @@ fn function<'a>(pkgbuild: &'a str, name: &str) -> &'a str {
     let head = format!("\n{name}() {{\n");
     let at = (pkgbuild.find(&head)).unwrap_or_else(|| panic!("the PKGBUILD has {name}()"));
     let body = &pkgbuild[at + head.len()..];
-    &body[..body
-        .find("\n}\n")
-        .unwrap_or_else(|| panic!("{name}() closes"))]
+    &body[..body.find("\n}\n").unwrap_or_else(|| panic!("{name}() closes"))]
 }
 
 #[test]
 fn both_packages_ship_the_third_party_notices() {
     for path in PKGBUILDS {
         let text = std::fs::read_to_string(root().join(path)).expect("PKGBUILD reads");
-        let lines = |f| {
-            function(&text, f)
-                .lines()
-                .map(str::trim)
-                .collect::<Vec<_>>()
-        };
+        let lines = |f| function(&text, f).lines().map(str::trim).collect::<Vec<_>>();
         assert!(
             lines("build")
                 .contains(&r#"packaging/third-party-notices >"$srcdir/THIRD-PARTY-NOTICES""#),
@@ -593,16 +513,10 @@ fn both_packages_ship_the_third_party_notices() {
     );
     let copyright = std::fs::read_to_string(root().join("packaging/deb/copyright")).unwrap();
     for path in ["/usr/share/common-licenses/GPL-3", NOTICES] {
-        assert!(
-            copyright.contains(path),
-            "the .deb's copyright names {path}"
-        );
+        assert!(copyright.contains(path), "the .deb's copyright names {path}");
     }
     let depends = std::fs::read_to_string(root().join("packaging/deb/build-depends")).unwrap();
-    assert!(
-        depends.lines().any(|l| l == "python3"),
-        "the .deb build-depends on python3"
-    );
+    assert!(depends.lines().any(|l| l == "python3"), "the .deb build-depends on python3");
 }
 
 fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
@@ -661,14 +575,8 @@ fn ci_pins_one_archive_date() {
             .collect::<Vec<_>>()
     })
     .collect();
-    for path in [
-        ".github/ci-image/Dockerfile",
-        ".github/workflows/supply.yml",
-    ] {
-        assert!(
-            dates.iter().any(|(p, _)| *p == path),
-            "{path} sets ARCH_ARCHIVE"
-        );
+    for path in [".github/ci-image/Dockerfile", ".github/workflows/supply.yml"] {
+        assert!(dates.iter().any(|(p, _)| *p == path), "{path} sets ARCH_ARCHIVE");
     }
     let first = &dates[0].1;
     for (path, date) in &dates {
@@ -719,19 +627,13 @@ fn the_deb_password_stacks_check_faillock_and_the_password_with_pam_unix_and_no_
     assert!(status.success(), "pam.sh exits 0");
     for service in ["reprise", "reprise-login", "reprise-login-check"] {
         let (modules, outside) = auth_stack(&pam, service);
-        assert!(
-            modules.iter().any(|m| m == "pam_unix.so"),
-            "{service}: {modules:?}"
-        );
+        assert!(modules.iter().any(|m| m == "pam_unix.so"), "{service}: {modules:?}");
         let at = |name: &str| modules.iter().position(|m| m == name);
         assert!(
             at("pam_faillock.so") < at("pam_unix.so") && at("pam_faillock.so").is_some(),
             "{service} asks pam_faillock before pam_unix: {modules:?}"
         );
-        assert!(
-            !modules.iter().any(|m| m == "pam_fprintd.so"),
-            "{service}: {modules:?}"
-        );
+        assert!(!modules.iter().any(|m| m == "pam_fprintd.so"), "{service}: {modules:?}");
         assert!(
             outside.is_empty(),
             "{service} includes no auth stack outside the package: {outside:?}"
@@ -776,15 +678,9 @@ fn the_git_pkgbuild_enters_the_folder_its_source_extracts_into() {
     let folder = source_folder(sources[0].trim_matches('"'), url);
     for function in ["pkgver", "build", "package"] {
         let head = format!("\n{function}() {{\n");
-        let at = text
-            .find(&head)
-            .unwrap_or_else(|| panic!("{function}() is defined"));
+        let at = text.find(&head).unwrap_or_else(|| panic!("{function}() is defined"));
         let first = text[at + head.len()..].lines().next().unwrap().trim();
-        assert_eq!(
-            first,
-            format!("cd {folder}"),
-            "{function}() enters {folder}"
-        );
+        assert_eq!(first, format!("cd {folder}"), "{function}() enters {folder}");
     }
 }
 
@@ -823,10 +719,7 @@ fn link_apps_links_every_program_name_to_reprise_apps() {
                 e.file_name().into_string().unwrap()
             })
             .collect();
-        assert_eq!(
-            links,
-            reprisefs::multicall::PROGRAMS.map(String::from).into()
-        );
+        assert_eq!(links, reprisefs::multicall::PROGRAMS.map(String::from).into());
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }

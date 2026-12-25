@@ -10,16 +10,11 @@ fn under(i: Interface) -> Ctx {
 }
 
 fn crumbs(a: &SettingsApp) -> Vec<&str> {
-    (a.sheet.row.crumbs.crumbs.iter())
-        .map(|c| c.label.as_str())
-        .collect()
+    (a.sheet.row.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect()
 }
 
 fn alt(sym: u32) -> KeyInput {
-    let mods = Mods {
-        alt: true,
-        ..Mods::default()
-    };
+    let mods = Mods { alt: true, ..Mods::default() };
     key_input(sym, mods, None)
 }
 
@@ -43,11 +38,7 @@ fn under_glass_the_row_tops_the_window_and_names_the_open_page() {
     assert_eq!(crumbs(&a), ["Control Panel", "Personalize", "Appearance"]);
     let row = a.sheet.layout(&ctx.text, ctx.forms().fonts.size_px).row;
     assert_eq!(row.map(|r| r.row.y), Some(0));
-    assert_eq!(
-        a.sheet.row.search.cue_label(),
-        "Search Control Panel",
-        "the field names its scope"
-    );
+    assert_eq!(a.sheet.row.search.cue_label(), "Search Control Panel", "the field names its scope");
     a.open_page(Page::Mouse, None);
     a.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(crumbs(&a), ["Control Panel", "Devices", "Mouse"]);
@@ -67,29 +58,16 @@ fn back_forward_and_the_side_buttons_walk_the_pages_and_survive_a_look_switch() 
     }
     a.event(MAIN, Event::Key(alt(keysym::LEFT)), &mut ctx);
     assert_eq!(registry::open(&a.sheet), Page::Sound);
-    let side = |button| PointerInput::Press {
-        x: 400,
-        y: 300,
-        button,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let side =
+        |button| PointerInput::Press { x: 400, y: 300, button, time: 0, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(side(0x113)), &mut ctx);
-    assert_eq!(
-        registry::open(&a.sheet),
-        Page::Mouse,
-        "the side button goes back"
-    );
+    assert_eq!(registry::open(&a.sheet), Page::Mouse, "the side button goes back");
     a.sheet.set_search("wall");
     let mut blue = under(Interface::Blue);
     a.event(MAIN, Event::Resized, &mut blue);
     a.event(MAIN, Event::Pointer(side(0x113)), &mut blue);
     a.event(MAIN, Event::Key(alt(keysym::LEFT)), &mut blue);
-    assert_eq!(
-        registry::open(&a.sheet),
-        Page::Mouse,
-        "Blue has no history to walk"
-    );
+    assert_eq!(registry::open(&a.sheet), Page::Mouse, "Blue has no history to walk");
     a.event(MAIN, Event::Resized, &mut ctx);
     assert!(a.sheet.row_height() > 0, "the row comes back");
     assert_eq!(a.sheet.row.search.text(), "wall", "the search survives");
@@ -105,17 +83,9 @@ fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
     let mut ctx = under(Interface::Glass);
     a.event(MAIN, Event::Resized, &mut ctx);
     a.nav_go("heading:devices");
-    assert_eq!(
-        registry::open(&a.sheet),
-        Page::Keyboard,
-        "a heading opens its first page"
-    );
+    assert_eq!(registry::open(&a.sheet), Page::Keyboard, "a heading opens its first page");
     a.nav_go("settings");
-    assert_eq!(
-        registry::open(&a.sheet),
-        Page::Appearance,
-        "Control Panel the first"
-    );
+    assert_eq!(registry::open(&a.sheet), Page::Appearance, "Control Panel the first");
     a.nav_go("mouse");
     assert_eq!(registry::open(&a.sheet), Page::Mouse);
     a.nav_go("Control Panel\\Display and Sound\\Night Light");
@@ -128,11 +98,7 @@ fn a_crumb_or_a_typed_name_opens_a_page_and_other_text_is_searched_for() {
     a.nav_go("zzz");
     assert_eq!(a.sheet.row.search.text(), "zzz");
     assert!(a.sheet.search_focused);
-    assert_eq!(
-        registry::open(&a.sheet),
-        Page::NightLight,
-        "nothing found, nothing opened"
-    );
+    assert_eq!(registry::open(&a.sheet), Page::NightLight, "nothing found, nothing opened");
 }
 
 #[test]
@@ -190,10 +156,7 @@ fn the_permission_list_neither_draws_nor_takes_a_press_while_the_page_list_rests
     ctx.size = (1920, 1080);
     a.open_page(Page::Privacy, None);
     a.permissions_due = false;
-    pages::fill_permissions(
-        &mut a.permissions,
-        &[("Maps".into(), "Location".into(), true)],
-    );
+    pages::fill_permissions(&mut a.permissions, &[("Maps".into(), "Location".into(), true)]);
     a.event(MAIN, Event::Resized, &mut ctx);
     let (list, rect, _) = a.side_list().expect("Privacy's permission list");
     let lay = listview::layout(list, rect, &ctx.forms().controls());
@@ -216,13 +179,7 @@ fn the_permission_list_neither_draws_nor_takes_a_press_while_the_page_list_rests
         }
     }
 
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 1000,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 1000, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(press), &mut ctx);
     assert!(!a.permissions_focus, "the hidden list takes no keyboard");
     assert_eq!(a.permissions.selection.picked(), None, "and picks no row");
@@ -300,10 +257,7 @@ fn a_query_opens_the_page_it_names_before_an_earlier_keyword_match() {
         a.sheet.focus_search();
         a.sheet.set_search(q);
         a.sheet_event(propsheet::Event::Search);
-        assert!(
-            earlier.index() < best.index() && earlier.find(q).is_some(),
-            "{q}"
-        );
+        assert!(earlier.index() < best.index() && earlier.find(q).is_some(), "{q}");
         assert_eq!(registry::open(&a.sheet), best, "{q}");
         a.sheet.set_search("");
         a.sheet_event(propsheet::Event::Search);
@@ -328,10 +282,7 @@ fn a_query_that_matches_nothing_returns_to_the_page_it_began_on() {
     assert_eq!(registry::open(&a.sheet), Page::Sound);
     assert!(a.sheet.list_mut().unwrap().shows_none());
     assert!(a.sheet.search_focused, "the keyboard stays in the field");
-    assert!(
-        !a.sheet.row.buttons.can_back,
-        "the history holds only Sound"
-    );
+    assert!(!a.sheet.row.buttons.can_back, "the history holds only Sound");
 }
 
 #[test]
@@ -364,10 +315,7 @@ fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
     reprisekit::pins::fonts();
     let mut got = Vec::new();
     for mode in [Mode::Light, Mode::Dark] {
-        let g = Settings {
-            mode,
-            ..Settings::default()
-        };
+        let g = Settings { mode, ..Settings::default() };
         let mut a = app(&format!("nav-pins-{mode:?}"));
         sample_startup(&mut a);
         let mut ctx = test_ctx();
@@ -393,14 +341,8 @@ fn under_glass_the_first_page_of_each_heading_pins_its_pixels() {
                 let mut c = Canvas::with_scale(w as u32, h as u32, s);
                 ctx.at_scale(s, |ctx| a.paint(MAIN, &mut c, ctx));
                 let glass = (0..a.sheet.row_height()).all(|y| c.get(1, y) >> 24 == 0);
-                assert!(
-                    glass,
-                    "{mode:?} {heading} x{s}: the row's edge is the glass"
-                );
-                got.push((
-                    format!("{mode:?} {heading} @{s}"),
-                    reprisekit::pins::hash(&c),
-                ));
+                assert!(glass, "{mode:?} {heading} x{s}: the row's edge is the glass");
+                got.push((format!("{mode:?} {heading} @{s}"), reprisekit::pins::hash(&c)));
             }
         }
     }
@@ -444,10 +386,7 @@ fn a_shift_press_selects_from_the_caret_in_the_rows_search() {
             y: f.y + f.height / 2,
             button: BTN_LEFT,
             time: 0,
-            mods: Mods {
-                shift,
-                ..Mods::default()
-            },
+            mods: Mods { shift, ..Mods::default() },
         };
         a.event(MAIN, Event::Pointer(press), &mut ctx);
         assert!(a.sheet.search_focused, "the search has the keyboard");

@@ -152,10 +152,7 @@ pub fn merge(want: &[Rule], base: &[Rule], have: &[Rule]) -> Vec<Rule> {
                 .filter(|(n, p)| p.is_some_and(|p| if *n < i { p >= slot } else { p < slot }))
                 .count()
         };
-        let slot = (0..=rules.len())
-            .rev()
-            .min_by_key(|&s| flips(s))
-            .unwrap_or(0);
+        let slot = (0..=rules.len()).rev().min_by_key(|&s| flips(s)).unwrap_or(0);
         for p in pos.iter_mut().flatten().filter(|p| **p >= slot) {
             *p += 1;
         }
@@ -243,10 +240,7 @@ mod tests {
     }
 
     fn rule(app_id: &str) -> Rule {
-        Rule {
-            app_id: app_id.into(),
-            ..Rule::default()
-        }
+        Rule { app_id: app_id.into(), ..Rule::default() }
     }
 
     const FILE: &str = "\
@@ -290,16 +284,9 @@ restore = false   # keep
              always_on_top = true\nsticky = false\ntab_group = \"shells\"\nfrom_menu = true\n"
         );
         assert_eq!(read(&text.parse().unwrap()), [full]);
-        let inline: DocumentMut = "window_rules = [{ app_id = \"foot\", desktop = 3 }]\n"
-            .parse()
-            .unwrap();
-        assert_eq!(
-            read(&inline),
-            [Rule {
-                desktop: Some(3),
-                ..rule("foot")
-            }]
-        );
+        let inline: DocumentMut =
+            "window_rules = [{ app_id = \"foot\", desktop = 3 }]\n".parse().unwrap();
+        assert_eq!(read(&inline), [Rule { desktop: Some(3), ..rule("foot") }]);
     }
 
     #[test]
@@ -373,14 +360,8 @@ restore = false   # keep
         assert!(!text.contains("window_rules"), "{text}");
         assert!(text.contains("terminal = \"foot\"  # mine"), "{text}");
         assert!(text.contains("restore = false   # keep"), "{text}");
-        assert!(
-            text.contains("# Rules I keep"),
-            "the comment above the list stays: {text}"
-        );
-        assert!(
-            !text.contains("# the editor"),
-            "a rule's own comment goes with it: {text}"
-        );
+        assert!(text.contains("# Rules I keep"), "the comment above the list stays: {text}");
+        assert!(!text.contains("# the editor"), "a rule's own comment goes with it: {text}");
         repriseconf::config::Config::parse(&text).expect("the compositor reads it");
     }
 
@@ -389,33 +370,20 @@ restore = false   # keep
         let base = read(&FILE.parse().unwrap());
         let mut want = base.clone();
         want.push(rule("kitty"));
-        let menu = Rule {
-            from_menu: true,
-            ..rule("firefox")
-        };
+        let menu = Rule { from_menu: true, ..rule("firefox") };
         let mut doc: DocumentMut = FILE.parse().unwrap();
-        doc["window_rules"]
-            .as_array_of_tables_mut()
-            .unwrap()
-            .push(table(&menu));
+        doc["window_rules"].as_array_of_tables_mut().unwrap().push(table(&menu));
         let have = read(&doc);
         write(&mut doc, &want, &base, &have);
         let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();
         assert_eq!(ids, ["foot", "reprise.notepad", "kitty", "firefox"]);
 
         let mut doc: DocumentMut = FILE.parse().unwrap();
-        doc["window_rules"]
-            .as_array_of_tables_mut()
-            .unwrap()
-            .remove(1);
+        doc["window_rules"].as_array_of_tables_mut().unwrap().remove(1);
         let have = read(&doc);
         write(&mut doc, &want, &base, &have);
         let ids: Vec<String> = read(&doc).into_iter().map(|r| r.app_id).collect();
-        assert_eq!(
-            ids,
-            ["foot", "kitty"],
-            "a rule removed meanwhile stays removed"
-        );
+        assert_eq!(ids, ["foot", "kitty"], "a rule removed meanwhile stays removed");
     }
 
     #[test]
@@ -475,28 +443,18 @@ desktop = 2
     #[test]
     fn a_merge_takes_the_rules_added_and_removed_since_the_base_into_the_edits() {
         let [a, b, c, menu] = ["a", "b", "c", "firefox"].map(rule);
-        let edited = Rule {
-            desktop: Some(2),
-            ..b.clone()
-        };
+        let edited = Rule { desktop: Some(2), ..b.clone() };
         let base = [a.clone(), b.clone(), c.clone()];
         let want = [a.clone(), edited.clone(), c.clone()];
         let have = [b.clone(), c.clone(), menu.clone()];
         assert_eq!(merge(&want, &base, &have), [edited, c, menu]);
-        assert_eq!(
-            merge(&base, &base, &have),
-            have,
-            "nothing pending: the file's"
-        );
+        assert_eq!(merge(&base, &base, &have), have, "nothing pending: the file's");
     }
 
     #[test]
     fn a_rule_added_meanwhile_keeps_its_place_among_the_files_rules() {
         let [a, b, c, x, y] = ["a", "b", "c", "x", "y"].map(rule);
-        let edited = |r: &Rule| Rule {
-            desktop: Some(2),
-            ..r.clone()
-        };
+        let edited = |r: &Rule| Rule { desktop: Some(2), ..r.clone() };
         let base = [a.clone(), b.clone(), c.clone()];
         let want = [a.clone(), edited(&b), c.clone()];
         let have = [x.clone(), a.clone(), y.clone(), b.clone(), c.clone()];
@@ -516,20 +474,14 @@ desktop = 2
     #[test]
     fn a_rule_added_meanwhile_keeps_its_place_beside_edited_rules_of_one_app() {
         let x = rule("x");
-        let ff = |desktop| Rule {
-            desktop: Some(desktop),
-            ..rule("firefox")
-        };
+        let ff = |desktop| Rule { desktop: Some(desktop), ..rule("firefox") };
         let base = [ff(1), ff(2)];
         let have = [ff(1), x.clone(), ff(2)];
         let want = [ff(3), ff(4)];
         assert_eq!(merge(&want, &base, &have), [ff(3), x.clone(), ff(4)]);
 
         let [a, b, c] = ["a", "b", "c"].map(rule);
-        let b2 = Rule {
-            sticky: Some(true),
-            ..b.clone()
-        };
+        let b2 = Rule { sticky: Some(true), ..b.clone() };
         let base = [a.clone(), b.clone(), c.clone()];
         let have = [a.clone(), x.clone(), b, c.clone()];
         let want = [a.clone(), c.clone(), b2.clone()];
@@ -543,10 +495,7 @@ desktop = 2
     #[test]
     fn an_edit_the_file_already_holds_is_written_once_and_a_hand_edit_stays() {
         let [a, b] = ["a", "b"].map(rule);
-        let edited = |r: &Rule| Rule {
-            desktop: Some(2),
-            ..r.clone()
-        };
+        let edited = |r: &Rule| Rule { desktop: Some(2), ..r.clone() };
         assert_eq!(
             merge(&[edited(&a)], std::slice::from_ref(&a), &[edited(&a)]),
             [edited(&a)],
@@ -554,20 +503,13 @@ desktop = 2
         );
         let n = rule("n");
         assert_eq!(
-            merge(
-                &[a.clone(), n.clone()],
-                std::slice::from_ref(&a),
-                &[a.clone(), a.clone()]
-            ),
+            merge(&[a.clone(), n.clone()], std::slice::from_ref(&a), &[a.clone(), a.clone()]),
             [a.clone(), n, a.clone()],
             "a second copy of an unedited rule goes in as added, last"
         );
         let base = [a.clone(), b.clone()];
         let want = [a.clone(), edited(&b)];
-        let hand = Rule {
-            sticky: Some(true),
-            ..a.clone()
-        };
+        let hand = Rule { sticky: Some(true), ..a.clone() };
         assert_eq!(
             merge(&want, &base, &[hand.clone(), b.clone()]),
             [hand, edited(&b)],

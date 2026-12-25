@@ -131,26 +131,16 @@ mod tests {
             reprisekit::ioerr::why(&met_by(e, t.path(), me, || drive))
         };
         let me = owner + 1;
-        assert_eq!(
-            said(libc::EACCES, me, true),
-            "Access is denied",
-            "it takes items"
-        );
+        assert_eq!(said(libc::EACCES, me, true), "Access is denied", "it takes items");
         mode(0o555);
         let told = said(libc::EACCES, me, true);
-        let (others, own) = (
-            said(libc::EACCES, me, false),
-            said(libc::EACCES, owner, true),
-        );
+        let (others, own) = (said(libc::EACCES, me, false), said(libc::EACCES, owner, true));
         let full = said(libc::ENOSPC, me, true);
         let e = io::Error::from_raw_os_error(libc::EACCES);
         let named = reprisekit::ioerr::why(&shut_by(e, t.path(), me, || true));
         mode(0o755);
         let folder = t.path().display().to_string();
-        assert!(
-            named.starts_with(&format!("{folder} belongs to ")),
-            "{named}"
-        );
+        assert!(named.starts_with(&format!("{folder} belongs to ")), "{named}");
         assert_eq!(told, theirs(owner));
         assert_eq!(others, "Access is denied", "a folder of the system");
         assert_eq!(own, "Access is denied", "a folder of one's own");
@@ -171,11 +161,7 @@ mod tests {
             let e = io::Error::from_raw_os_error(libc::EACCES);
             reprisekit::ioerr::why(&unread_by(e, &file, me, || !share))
         };
-        assert_eq!(
-            said(owner + 1, false),
-            "Access is denied",
-            "read, so not its fault"
-        );
+        assert_eq!(said(owner + 1, false), "Access is denied", "read, so not its fault");
         let shut = std::fs::Permissions::from_mode(0o000);
         std::fs::set_permissions(&file, shut).expect("chmod");
         assert_eq!(said(owner, false), "Access is denied", "one's own");
@@ -200,12 +186,7 @@ mod tests {
             "The destination folder on this drive belongs to an account this computer does not have (user ID 4100000000), so you cannot put anything in it. An administrator can make the folder yours."
         );
         assert_eq!(
-            tr!(
-                "copy-folder-theirs",
-                kind = "person",
-                name = "Ann",
-                uid = 1001
-            ),
+            tr!("copy-folder-theirs", kind = "person", name = "Ann", uid = 1001),
             "The destination folder on this drive belongs to Ann, so you cannot put anything in it."
         );
     }

@@ -9,22 +9,12 @@ use reprisekit::theme::{Color, FontConfig};
 
 /// Over a flat blue desktop: Home, the program tree, Search, a jump list, and Home under Classic.
 pub fn render_start_panel(pct: u32) -> Canvas {
-    start_panels(
-        pct,
-        reprisekit::glass::Mode::Light,
-        1,
-        reprisekit::glass::Style::Glass,
-    )
+    start_panels(pct, reprisekit::glass::Mode::Light, 1, reprisekit::glass::Style::Glass)
 }
 
 /// [`render_start_panel`]'s Glass panels in dark Glass, Shut down keyed in the last.
 pub fn render_start_panel_dark(n: i32) -> Canvas {
-    start_panels(
-        100,
-        reprisekit::glass::Mode::Dark,
-        n,
-        reprisekit::glass::Style::Glass,
-    )
+    start_panels(100, reprisekit::glass::Mode::Dark, n, reprisekit::glass::Style::Glass)
 }
 
 /// Home with a lit program, then a lit place, the program tree, Search, and the power and lock
@@ -153,10 +143,7 @@ fn start_panels(
             },
         ];
         p.jump = vec![
-            ResultGroup {
-                title: "Recent".into(),
-                rows: vec![row("notes.txt"), row("todo.txt")],
-            },
+            ResultGroup { title: "Recent".into(), rows: vec![row("notes.txt"), row("todo.txt")] },
             ResultGroup {
                 title: "Tasks".into(),
                 rows: vec![row("Personalize"), row("New Window")],
@@ -198,14 +185,8 @@ fn start_panels(
             ResultGroup {
                 title: "Files (3)".into(),
                 rows: vec![
-                    ResultRow {
-                        detail: "~/Documents".into(),
-                        ..row("notes.txt")
-                    },
-                    ResultRow {
-                        detail: "~/Projects/Reprise".into(),
-                        ..row("notes.txt")
-                    },
+                    ResultRow { detail: "~/Documents".into(), ..row("notes.txt") },
+                    ResultRow { detail: "~/Projects/Reprise".into(), ..row("notes.txt") },
                     row("north.png"),
                 ],
             },
@@ -228,11 +209,8 @@ fn start_panels(
         p.focus_on(Spot::Lock);
         p
     };
-    let glass = reprisekit::glass::Settings {
-        mode,
-        style,
-        ..reprisekit::glass::Settings::default()
-    };
+    let glass =
+        reprisekit::glass::Settings { mode, style, ..reprisekit::glass::Settings::default() };
     let glass_theme = cued(interfaces::theme_with(
         Interface::Glass,
         reprisekit::blue::Variant::default(),
@@ -303,21 +281,12 @@ pub fn render_blue_start_panel(n: i32, pct: u32) -> Canvas {
         p.text = u;
         p.user = "user".into();
         p.user_picture = Some(square(48, Color::rgb(240, 120, 30)));
-        p.pinned = vec![
-            prog("Web Browser", Some("Firefox")),
-            prog("E-mail", Some("Thunderbird")),
-        ];
-        p.frequent = [
-            "Terminal",
-            "Notepad",
-            "Calculator",
-            "Media Player",
-            "Disk Usage",
-            "Word Processor",
-        ]
-        .iter()
-        .map(|&name| prog(name, None))
-        .collect();
+        p.pinned = vec![prog("Web Browser", Some("Firefox")), prog("E-mail", Some("Thunderbird"))];
+        p.frequent =
+            ["Terminal", "Notepad", "Calculator", "Media Player", "Disk Usage", "Word Processor"]
+                .iter()
+                .map(|&name| prog(name, None))
+                .collect();
         p.places = [
             ("Documents", false),
             ("Recent Items", false),
@@ -353,11 +322,7 @@ pub fn render_blue_start_panel(n: i32, pct: u32) -> Canvas {
         (lit(Spot::Place(1)), Variant::Blue.into(), None),
         (lit(Spot::LogOff), Variant::Blue.into(), None),
         (lit(Spot::AllPrograms), Variant::Olive.into(), None),
-        (
-            lit(Spot::Shutdown),
-            Variant::Silver.into(),
-            Some(Spot::Shutdown),
-        ),
+        (lit(Spot::Shutdown), Variant::Silver.into(), Some(Spot::Shutdown)),
         (base(), dark, None),
         (lit(Spot::Program(0)), dark, None),
         (lit(Spot::Place(1)), dark, None),
@@ -373,10 +338,7 @@ pub fn render_blue_start_panel(n: i32, pct: u32) -> Canvas {
         let l = sp::layout::layout(p).scaled(n);
         let mut panel = Canvas::new(l.canvas.width as u32, l.canvas.height as u32);
         interfaces::draw_blue_start_panel(&mut panel, *tone, &text, p, &l, *pressed);
-        let (x, y) = (
-            (k % 3) as i32 * cell_w + 10 * n,
-            (k / 3) as i32 * cell_h + 10 * n,
-        );
+        let (x, y) = ((k % 3) as i32 * cell_w + 10 * n, (k / 3) as i32 * cell_h + 10 * n);
         c.blit_over(x, y, &panel);
     }
     c
@@ -397,9 +359,7 @@ pub fn render_blue_start_menus(n: i32) -> Canvas {
         i
     };
     let folder = |label: &str| {
-        MenuItem::entry(label)
-            .icon(Some(square(Color::rgb(230, 200, 90))))
-            .submenu(true)
+        MenuItem::entry(label).icon(Some(square(Color::rgb(230, 200, 90)))).submenu(true)
     };
     let program = |label: &str| MenuItem::entry(label).icon(Some(square(Color::rgb(40, 120, 220))));
     let programs = [
@@ -410,19 +370,12 @@ pub fn render_blue_start_menus(n: i32) -> Canvas {
         program("Terminal"),
         program("Media Player"),
     ];
-    let accessories = [
-        program("Calculator"),
-        program("Notepad"),
-        program("Paint"),
-        program("Word Processor"),
-    ];
+    let accessories =
+        [program("Calculator"), program("Notepad"), program("Paint"), program("Word Processor")];
     let empty = [MenuItem::entry("(Empty)").enabled(false)];
     let none: &[MenuItem] = &[];
-    let menus = [
-        (&programs[..], 0, &accessories[..]),
-        (&programs[..], 4, none),
-        (&empty[..], 0, none),
-    ];
+    let menus =
+        [(&programs[..], 0, &accessories[..]), (&programs[..], 4, none), (&empty[..], 0, none)];
     let (cell_w, cell_h) = (440, 200);
     let mut c = Canvas::new((4 * cell_w * n) as u32, (3 * cell_h * n) as u32);
     c.fill_rect(c.bounds(), Color::rgb(67, 149, 209));
@@ -452,17 +405,7 @@ pub fn render_blue_start_menus(n: i32) -> Canvas {
                 at.1 * n,
                 &draw_menu_shadow(&theme, l.width, l.height, l.height + reach),
             );
-            draw_menu_at(
-                c,
-                (at.0 * n, at.1 * n),
-                &theme,
-                &text,
-                &l,
-                items,
-                lit,
-                "",
-                false,
-            );
+            draw_menu_at(c, (at.0 * n, at.1 * n), &theme, &text, &l, items, lit, "", false);
         };
         for (row, &(items, lit, child)) in menus.iter().enumerate() {
             let at = (col as i32 * cell_w + 10, row as i32 * cell_h + 10);
@@ -504,10 +447,7 @@ pub fn render_start_menu_edits(n: i32) -> Canvas {
     let (cell_w, cell_h) = (200, 150);
     let mut c = Canvas::new((2 * cell_w * n) as u32, (2 * cell_h * n) as u32);
     c.fill_rect(c.bounds(), Color::rgb(0, 128, 128));
-    for (col, look) in [Interface::Classic, Interface::Glass]
-        .into_iter()
-        .enumerate()
-    {
+    for (col, look) in [Interface::Classic, Interface::Glass].into_iter().enumerate() {
         let one = interfaces::theme_for(look);
         let theme = one.scaled(n);
         let style = MenuStyle::submenu(&one).fit(&text, &items, one.fonts.size_px, 400);

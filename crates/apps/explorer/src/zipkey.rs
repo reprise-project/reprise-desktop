@@ -31,11 +31,7 @@ pub(crate) enum Unlocks {
     Extract(Asked),
     /// The zip Remove Password... or Change Password... reads, asking its password; `check` is
     /// the check of the one typed last, while it runs.
-    OldKey {
-        zip: PathBuf,
-        rekey: Rekey,
-        check: Option<Check>,
-    },
+    OldKey { zip: PathBuf, rekey: Rekey, check: Option<Check> },
     /// The zip Add a Password... or Change Password... writes, asking the new password twice;
     /// Change holds the old one, checked.
     NewKey { zip: PathBuf, old: Option<Key> },
@@ -63,12 +59,7 @@ fn words(zip: &Path, extract: bool) -> Words {
         true => tr!("zipkey-extract", name = &*name),
         false => tr!("zipkey-open", name = &*name),
     };
-    Words {
-        title: tr!("zipkey-title"),
-        message,
-        label: tr!("zipkey-label"),
-        confirm: None,
-    }
+    Words { title: tr!("zipkey-title"), message, label: tr!("zipkey-label"), confirm: None }
 }
 
 pub(crate) fn rekey_title(rekey: Rekey) -> String {
@@ -85,12 +76,7 @@ fn old_words(zip: &Path, rekey: Rekey) -> Words {
         Rekey::Change => tr!("zipkey-change-old", name = &*name),
         _ => tr!("zipkey-remove", name = &*name),
     };
-    Words {
-        title: rekey_title(rekey),
-        message,
-        label: tr!("zipkey-label"),
-        confirm: None,
-    }
+    Words { title: rekey_title(rekey), message, label: tr!("zipkey-label"), confirm: None }
 }
 
 /// For Add a Password..., or with `change` for Change Password....
@@ -102,11 +88,7 @@ fn new_words(zip: &Path, change: bool) -> Words {
             tr!("zipkey-change-new", name = &*name),
             tr!("zipkey-new-label"),
         ),
-        false => (
-            tr!("zipkey-add-title"),
-            tr!("zipkey-add", name = &*name),
-            tr!("zipkey-label"),
-        ),
+        false => (tr!("zipkey-add-title"), tr!("zipkey-add", name = &*name), tr!("zipkey-label")),
     };
     Words {
         title,
@@ -238,10 +220,7 @@ impl Explorer {
                 Rekey::Add => (new_words(&zip, false), Unlocks::NewKey { zip, old: None }),
                 _ => {
                     let check = None;
-                    (
-                        old_words(&zip, rekey),
-                        Unlocks::OldKey { zip, rekey, check },
-                    )
+                    (old_words(&zip, rekey), Unlocks::OldKey { zip, rekey, check })
                 }
             };
             let u = Unlock::open_with(id, words, ICONS, ctx);
@@ -278,10 +257,7 @@ impl Explorer {
             (_, Rekey::Change) => {
                 let id = zip.to_string_lossy().into_owned();
                 let u = Unlock::open_with(id, new_words(&zip, true), ICONS, ctx);
-                let unlocks = Unlocks::NewKey {
-                    zip,
-                    old: Some(key),
-                };
+                let unlocks = Unlocks::NewKey { zip, old: Some(key) };
                 self.raise(Dialog::Unlock(Box::new(u), unlocks))
             }
             _ => {
@@ -290,10 +266,7 @@ impl Explorer {
                 Reply::none()
             }
         };
-        Reply {
-            redraw_all: true,
-            ..reply
-        }
+        Reply { redraw_all: true, ..reply }
     }
 
     /// Opening checks the password on a job, the box staying up; Extract's job checks its own.
@@ -414,10 +387,7 @@ impl Explorer {
             Ok(None) => Reply::none(),
             Err(why) => self.archive_open_failed(zip, why, ctx),
         };
-        Reply {
-            redraw_all: true,
-            ..reply
-        }
+        Reply { redraw_all: true, ..reply }
     }
 
     pub(crate) fn archive_open_failed(&mut self, zip: &Path, why: String, ctx: &mut Ctx) -> Reply {

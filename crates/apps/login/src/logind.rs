@@ -290,9 +290,7 @@ async fn hold(units: &impl Units, port: u16, moved: bool) -> Result<(), String> 
     let enabled = (units.enable(FRONT_SOCKET).await).map_err(|e| format!("{FRONT_SOCKET}: {e}"))?;
     let socket = units.state(FRONT_SOCKET).await;
     let front = units.state(FRONT_UNIT).await;
-    let stale = [&socket, &front]
-        .iter()
-        .any(|s| s.as_ref().is_ok_and(|s| s.need_reload));
+    let stale = [&socket, &front].iter().any(|s| s.as_ref().is_ok_and(|s| s.need_reload));
     if moved || enabled || stale {
         (units.reload().await).map_err(|e| format!("reloading systemd: {e}"))?;
     }
@@ -303,11 +301,7 @@ async fn hold(units: &impl Units, port: u16, moved: bool) -> Result<(), String> 
     if deaf {
         log::warn!("{FRONT_SOCKET} is active but holds no socket on port {port}; restarting it");
     }
-    let job = if moved || deaf {
-        UnitJob::Restart
-    } else {
-        UnitJob::Start
-    };
+    let job = if moved || deaf { UnitJob::Restart } else { UnitJob::Start };
     (units.run(job, FRONT_SOCKET).await).map_err(|e| {
         format!(
             "{FRONT_SOCKET}: {e}; if another program holds port {port}, `journalctl -u {FRONT_SOCKET}` says so"
@@ -356,15 +350,8 @@ fn subscribed(r: zbus::Result<()>) -> zbus::Result<()> {
 /// localed's keyboard, `us` when it names none.
 fn keyboard_from(read: Option<reprisebus::locale::Keyboard>) -> Keyboard {
     match read {
-        Some(k) => Keyboard {
-            layout: k.layout,
-            variant: k.variant,
-            options: k.options,
-        },
-        None => Keyboard {
-            layout: "us".into(),
-            ..Keyboard::default()
-        },
+        Some(k) => Keyboard { layout: k.layout, variant: k.variant, options: k.options },
+        None => Keyboard { layout: "us".into(), ..Keyboard::default() },
     }
 }
 
@@ -409,14 +396,10 @@ pub struct Logind {
 
 impl Logind {
     pub async fn connect() -> zbus::Result<Logind> {
-        let conn = zbus::connection::Builder::system()
-            .method_timeout(METHOD_TIMEOUT)
-            .build()
-            .await?;
-        let manager = ManagerProxy::builder(&conn)
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await?;
+        let conn =
+            zbus::connection::Builder::system().method_timeout(METHOD_TIMEOUT).build().await?;
+        let manager =
+            ManagerProxy::builder(&conn).cache_properties(CacheProperties::No).build().await?;
         Ok(Logind { conn, manager })
     }
 
@@ -449,12 +432,7 @@ impl Logind {
                 Err(e) if session_gone(&e) => log::debug!("logind session {id}: {e}"),
                 Err(e) => {
                     log::warn!("logind session {id}: {e}");
-                    listing.unread.push(Unread {
-                        id,
-                        uid,
-                        user,
-                        seat,
-                    });
+                    listing.unread.push(Unread { id, uid, user, seat });
                 }
             }
         }
@@ -493,10 +471,7 @@ impl Logind {
     }
 
     async fn systemd(&self) -> zbus::Result<SystemdProxy<'static>> {
-        SystemdProxy::builder(&self.conn)
-            .cache_properties(CacheProperties::No)
-            .build()
-            .await
+        SystemdProxy::builder(&self.conn).cache_properties(CacheProperties::No).build().await
     }
 
     async fn systemd_signals(
@@ -523,9 +498,7 @@ impl Logind {
             .member("SessionRemoved")
             .build()?;
         let removed = reprisebus::required_signals(&self.conn, LOGIN1, vec![rule.into()]).await?;
-        Ok(removed
-            .filter_map(|sig| std::future::ready(removed_id(&sig)))
-            .boxed())
+        Ok(removed.filter_map(|sig| std::future::ready(removed_id(&sig))).boxed())
     }
 
     /// Applied in order by [`apply_front_units`].
@@ -565,10 +538,7 @@ impl Logind {
 
     /// Held until the fd is dropped.
     pub async fn inhibit(&self, what: &str, why: &str) -> zbus::Result<OwnedFd> {
-        let fd = self
-            .manager
-            .inhibit(what, LOGIN_MANAGER_WHO, why, "block")
-            .await?;
+        let fd = self.manager.inhibit(what, LOGIN_MANAGER_WHO, why, "block").await?;
         Ok(cloexec(fd.into())?)
     }
 
@@ -915,10 +885,8 @@ pub type TakeInhibitor =
 
 impl Units for Logind {
     async fn reload(&self) -> zbus::Result<()> {
-        let conn = zbus::connection::Builder::system()
-            .method_timeout(RELOAD_TIMEOUT)
-            .build()
-            .await?;
+        let conn =
+            zbus::connection::Builder::system().method_timeout(RELOAD_TIMEOUT).build().await?;
         SystemdProxy::builder(&conn)
             .cache_properties(CacheProperties::No)
             .build()
@@ -1050,10 +1018,7 @@ struct Held {
 
 impl Inhibitor {
     pub fn new(take: TakeInhibitor) -> Inhibitor {
-        Inhibitor {
-            take,
-            state: Rc::default(),
-        }
+        Inhibitor { take, state: Rc::default() }
     }
 
     /// In a task of the current `LocalSet`.
@@ -1105,24 +1070,14 @@ mod tests {
     fn the_port_drop_in_is_rewritten_only_when_the_port_moves() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("reprise-login-rdp.socket.d/port.conf");
-        assert!(
-            write_port(&path, 3390).unwrap(),
-            "a missing drop-in is written"
-        );
+        assert!(write_port(&path, 3390).unwrap(), "a missing drop-in is written");
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
             "[Socket]\nListenStream=\nListenStream=3390\n"
         );
-        assert!(
-            !write_port(&path, 3390).unwrap(),
-            "the same port is left alone"
-        );
+        assert!(!write_port(&path, 3390).unwrap(), "the same port is left alone");
         assert!(write_port(&path, 3389).unwrap());
-        assert!(
-            std::fs::read_to_string(&path)
-                .unwrap()
-                .ends_with("ListenStream=3389\n")
-        );
+        assert!(std::fs::read_to_string(&path).unwrap().ends_with("ListenStream=3389\n"));
     }
 
     /// systemd as far as the front's units go. A reload yields, so tasks can run inside it.
@@ -1157,10 +1112,7 @@ mod tests {
             if self.0.borrow().missing {
                 return Err(error_reply(NO_SUCH_UNIT));
             }
-            Ok([FRONT_UNIT, FRONT_SOCKET]
-                .into_iter()
-                .find(|u| *u == unit)
-                .expect("a front unit"))
+            Ok([FRONT_UNIT, FRONT_SOCKET].into_iter().find(|u| *u == unit).expect("a front unit"))
         }
 
         fn start(&self, unit: &'static str) -> zbus::Result<()> {
@@ -1218,10 +1170,7 @@ mod tests {
         async fn state(&self, unit: &str) -> zbus::Result<UnitState> {
             let unit = self.unit(unit)?;
             let fake = self.0.borrow();
-            Ok(UnitState {
-                active: fake.active.contains(unit),
-                need_reload: fake.stale,
-            })
+            Ok(UnitState { active: fake.active.contains(unit), need_reload: fake.stale })
         }
 
         async fn listening(&self, _port: u16) -> io::Result<bool> {
@@ -1309,10 +1258,7 @@ mod tests {
                 units.0.borrow_mut().jobs.clear();
                 reloaded.send(()).unwrap();
                 settle().await;
-                assert!(
-                    units.0.borrow().jobs.is_empty(),
-                    "a socket on its port is left alone"
-                );
+                assert!(units.0.borrow().jobs.is_empty(), "a socket on its port is left alone");
 
                 units.0.borrow_mut().deaf = true;
                 reloaded.send(()).unwrap();
@@ -1322,10 +1268,7 @@ mod tests {
                     assert!(!fake.deaf, "the socket holds its port again");
                     assert_eq!(
                         fake.jobs,
-                        [
-                            (UnitJob::Restart, FRONT_SOCKET),
-                            (UnitJob::Start, FRONT_UNIT)
-                        ]
+                        [(UnitJob::Restart, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)]
                     );
                     assert_eq!(fake.active.len(), 2, "{:?}", fake.active);
                 }
@@ -1361,10 +1304,7 @@ mod tests {
         let fake = units.0.borrow();
         assert_eq!(
             fake.jobs,
-            [
-                (UnitJob::Restart, FRONT_SOCKET),
-                (UnitJob::Start, FRONT_UNIT)
-            ],
+            [(UnitJob::Restart, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)],
             "the socket moves to the port"
         );
         assert!(fake.enabled);
@@ -1411,19 +1351,11 @@ mod tests {
         apply(&units, &drop_in, on).await.unwrap();
         assert!(!units.0.borrow().stale, "reloaded after enabling");
         apply(&units, &drop_in, on).await.unwrap();
-        assert_eq!(
-            units.0.borrow().reloads,
-            1,
-            "an enabled socket needs no reload"
-        );
+        assert_eq!(units.0.borrow().reloads, 1, "an enabled socket needs no reload");
         apply(&units, &drop_in, FrontUnit::Stop).await.unwrap();
         assert!(!units.0.borrow().stale, "reloaded after disabling");
         apply(&units, &drop_in, FrontUnit::Stop).await.unwrap();
-        assert_eq!(
-            units.0.borrow().reloads,
-            2,
-            "a disabled socket needs no reload"
-        );
+        assert_eq!(units.0.borrow().reloads, 2, "a disabled socket needs no reload");
     }
 
     #[tokio::test]
@@ -1488,10 +1420,7 @@ mod tests {
         let on = FrontUnit::Start { port: 3389 };
         assert_eq!(apply(&units, &drop_in, on).await, Ok(()));
         let fake = units.0.borrow();
-        assert_eq!(
-            fake.jobs,
-            [(UnitJob::Start, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)]
-        );
+        assert_eq!(fake.jobs, [(UnitJob::Start, FRONT_SOCKET), (UnitJob::Start, FRONT_UNIT)]);
         assert_eq!(fake.reads, 2, "the table is read again before a restart");
     }
 
@@ -1539,9 +1468,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let units = FakeUnits::default();
         let on = FrontUnit::Start { port: 3389 };
-        apply(&units, &dir.path().join("port.conf"), on)
-            .await
-            .unwrap();
+        apply(&units, &dir.path().join("port.conf"), on).await.unwrap();
         units.0.borrow_mut().failing_stop = Some(FRONT_UNIT);
         let e = (apply(&units, Path::new("/nonexistent"), FrontUnit::Stop).await).unwrap_err();
         assert!(e.contains(FRONT_UNIT), "{e}");
@@ -1562,9 +1489,7 @@ mod tests {
         let call = zbus::Message::method_call("/org/freedesktop/login1", "TerminateSession")
             .build(&())
             .unwrap();
-        let reply = zbus::Message::error(&call.header(), name)
-            .build(&("gone",))
-            .unwrap();
+        let reply = zbus::Message::error(&call.header(), name).build(&("gone",)).unwrap();
         reply.into()
     }
 
@@ -1594,10 +1519,7 @@ mod tests {
     #[test]
     fn a_session_is_named_only_by_a_change_of_its_locked_hint() {
         let path = |sig: &Signal| locked_hint_path(sig).map(|p| p.to_string());
-        assert_eq!(
-            path(&change(C3, SESSION, &[("LockedHint", true)], &[])).as_deref(),
-            Some(C3)
-        );
+        assert_eq!(path(&change(C3, SESSION, &[("LockedHint", true)], &[])).as_deref(), Some(C3));
         assert_eq!(
             path(&change(C3, SESSION, &[], &["LockedHint"])).as_deref(),
             Some(C3),
@@ -1605,12 +1527,7 @@ mod tests {
         );
         assert_eq!(path(&change(C3, SESSION, &[("Active", true)], &[])), None);
         assert_eq!(
-            path(&change(
-                C3,
-                "org.freedesktop.login1.User",
-                &[("LockedHint", true)],
-                &[]
-            )),
+            path(&change(C3, "org.freedesktop.login1.User", &[("LockedHint", true)], &[])),
             None,
             "another interface"
         );
@@ -1621,10 +1538,8 @@ mod tests {
     fn sessions_named_during_a_read_are_queued_in_order_once() {
         let mut named = VecDeque::new();
         for (p, hint) in [(C3, true), (C4, false), (C3, false)] {
-            let stale = name_locked_hint(
-                &mut named,
-                &change(p, SESSION, &[("LockedHint", hint)], &[]),
-            );
+            let stale =
+                name_locked_hint(&mut named, &change(p, SESSION, &[("LockedHint", hint)], &[]));
             assert!(!stale, "the read in flight stands");
         }
         name_locked_hint(&mut named, &change(C4, SESSION, &[("Active", true)], &[]));
@@ -1637,14 +1552,8 @@ mod tests {
         let mut seen = None;
         keep_hint(&mut seen, &change(C3, SESSION, &[], &["LockedHint"]));
         assert_eq!(seen, Some(None), "invalidated: read again");
-        keep_hint(
-            &mut seen,
-            &change(C3, SESSION, &[("LockedHint", false)], &[]),
-        );
-        keep_hint(
-            &mut seen,
-            &change(C3, SESSION, &[("LockedHint", true)], &[]),
-        );
+        keep_hint(&mut seen, &change(C3, SESSION, &[("LockedHint", false)], &[]));
+        keep_hint(&mut seen, &change(C3, SESSION, &[("LockedHint", true)], &[]));
         keep_hint(&mut seen, &change(C3, SESSION, &[("Active", true)], &[]));
         assert_eq!(seen, Some(Some(false)));
     }
@@ -1652,15 +1561,9 @@ mod tests {
     #[test]
     fn a_session_that_went_away_is_told_from_other_failures() {
         assert!(session_gone(&error_reply(NO_SUCH_SESSION)));
-        assert!(session_gone(&error_reply(
-            "org.freedesktop.DBus.Error.UnknownObject"
-        )));
-        assert!(!session_gone(&error_reply(
-            "org.freedesktop.DBus.Error.AccessDenied"
-        )));
-        assert!(!session_gone(&error_reply(
-            "org.freedesktop.login1.NoSuchUser"
-        )));
+        assert!(session_gone(&error_reply("org.freedesktop.DBus.Error.UnknownObject")));
+        assert!(!session_gone(&error_reply("org.freedesktop.DBus.Error.AccessDenied")));
+        assert!(!session_gone(&error_reply("org.freedesktop.login1.NoSuchUser")));
         assert!(!session_gone(&zbus::Error::InvalidReply));
     }
 
@@ -1686,10 +1589,7 @@ mod tests {
 
     #[test]
     fn keyboard_falls_back_to_us() {
-        let us = Keyboard {
-            layout: "us".into(),
-            ..Keyboard::default()
-        };
+        let us = Keyboard { layout: "us".into(), ..Keyboard::default() };
         assert_eq!(keyboard_from(None), us);
         let read = reprisebus::locale::Keyboard {
             layout: "de,us".into(),
@@ -1729,10 +1629,7 @@ mod tests {
         assert_eq!(rule.sender().map(|s| s.as_str()), Some(LOGIN1));
         assert_eq!(rule.member().map(|m| m.as_str()), Some("PropertiesChanged"));
         let shown = rule.to_string();
-        assert!(
-            shown.contains(&format!("path_namespace='{SESSIONS}'")),
-            "{shown}"
-        );
+        assert!(shown.contains(&format!("path_namespace='{SESSIONS}'")), "{shown}");
     }
 
     async fn settle() {
@@ -1822,10 +1719,7 @@ mod tests {
                     assert!(open(&mut t[1].1), "the sleep:idle one is held");
                 }
                 inhibitor.set(Inhibit::Nothing);
-                assert!(
-                    !open(&mut taken.borrow_mut()[1].1),
-                    "Nothing drops it at once"
-                );
+                assert!(!open(&mut taken.borrow_mut()[1].1), "Nothing drops it at once");
 
                 hold.set(true);
                 inhibitor.set(Inhibit::Idle);

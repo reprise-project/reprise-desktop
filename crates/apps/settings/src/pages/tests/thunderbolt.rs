@@ -60,11 +60,7 @@ fn the_thunderbolt_page_geometry() {
 
 #[test]
 fn the_list_grows_with_the_page() {
-    let a = Area {
-        w: 500,
-        dh: 100,
-        ..Area::MIN
-    };
+    let a = Area { w: 500, dh: 100, ..Area::MIN };
     let f = thunderbolt(a);
     let r = f.item(TB_LIST).unwrap().rect;
     assert_eq!((r.width, r.height), (500, 308));
@@ -85,10 +81,7 @@ fn the_page_greys_until_read_and_says_why_it_is_empty() {
 
     show_thunderbolt(&mut f, Some(&Found::default()), None, false);
     assert_eq!(status(&f), &no_port());
-    let empty = Found {
-        domains: 1,
-        devices: Vec::new(),
-    };
+    let empty = Found { domains: 1, devices: Vec::new() };
     show_thunderbolt(&mut f, Some(&empty), None, false);
     assert_eq!(status(&f), &no_device());
     show_thunderbolt(&mut f, Some(&found()), None, false);
@@ -103,11 +96,7 @@ fn each_row_says_how_its_device_stands() {
     assert_eq!(lb.items, ["Acme Dock", "Acme Graphics Box", "Acme Drive"]);
     assert_eq!(
         lb.detail,
-        [
-            "Waiting for authorization",
-            "Connected, always authorized",
-            "Not connected",
-        ]
+        ["Waiting for authorization", "Connected, always authorized", "Not connected",]
     );
     assert!(lb.greyed.is_empty());
     let auto_away = dev("x", "X", Status::Unknown, true, true);
@@ -138,10 +127,7 @@ fn the_buttons_follow_the_picked_device() {
     assert_eq!(selected_device(&f, &found.devices), Some(&found.devices[2]));
 
     show_thunderbolt(&mut f, Some(&found), None, true);
-    assert!(
-        !enabled(&f, TB_AUTHORIZE) && !enabled(&f, TB_FORGET),
-        "busy"
-    );
+    assert!(!enabled(&f, TB_AUTHORIZE) && !enabled(&f, TB_FORGET), "busy");
 }
 
 #[test]
@@ -179,16 +165,10 @@ fn the_thunderbolt_page_pins_its_pixels_in_every_look() {
 fn a_device_with_another_ones_label_does_not_take_its_pick() {
     let mut f = thunderbolt(Area::MIN);
     let dock = |uid| dev(uid, "Dock", Status::Connected, false, false);
-    let before = Found {
-        domains: 1,
-        devices: vec![dock("first"), dock("second")],
-    };
+    let before = Found { domains: 1, devices: vec![dock("first"), dock("second")] };
     show_thunderbolt(&mut f, Some(&before), None, false);
     pick(&mut f, 0);
-    let after = Found {
-        devices: vec![dock("second"), dock("first")],
-        ..before.clone()
-    };
+    let after = Found { devices: vec![dock("second"), dock("first")], ..before.clone() };
     show_thunderbolt(&mut f, Some(&after), Some(&before), false);
     assert_eq!(selected_device(&f, &after.devices).unwrap().uid, "first");
     let mut gone = after.clone();

@@ -49,12 +49,7 @@ pub struct Parts<'a> {
 
 pub fn clear_color(colors: &reprisekit::theme::ColorScheme) -> Color32F {
     let c = colors.background;
-    Color32F::new(
-        f32::from(c.r) / 255.0,
-        f32::from(c.g) / 255.0,
-        f32::from(c.b) / 255.0,
-        1.0,
-    )
+    Color32F::new(f32::from(c.r) / 255.0, f32::from(c.g) / 255.0, f32::from(c.b) / 255.0, 1.0)
 }
 
 /// Front to back. `origin` (physical pixels from the output's top-left) lands at 0,0: zero for the
@@ -70,13 +65,7 @@ pub fn output_elements(
         .map(OutputElement::Tint))
     .into_iter()
     .collect();
-    out.extend(untinted_elements(
-        renderer,
-        scene,
-        output,
-        origin,
-        with_cursor,
-    ));
+    out.extend(untinted_elements(renderer, scene, output, origin, with_cursor));
     out
 }
 
@@ -101,10 +90,8 @@ pub fn untinted_elements(
     }
 
     let shift = Point::default() - origin;
-    let view = reprisescene::View::of(output).map(|v| reprisescene::View {
-        scanout: scene.scanout,
-        ..v
-    });
+    let view =
+        reprisescene::View::of(output).map(|v| reprisescene::View { scanout: scene.scanout, ..v });
     if let Some(view) = view {
         let elements = scene.scene.render_elements(renderer, &view);
         out.extend(crate::dimfold::placed(renderer, elements, &view, shift));
@@ -204,9 +191,6 @@ mod tests {
     fn a_cursor_s_hotspot_lands_on_the_device_pixel_under_the_pointer() {
         let pointer = Point::<f64, Logical>::from((61.0, 40.0)).to_physical(Scale::from(1.5));
         let hotspot = Point::from((6, 6));
-        assert_eq!(
-            cursor_origin(pointer, hotspot) + hotspot,
-            Point::from((91, 60))
-        );
+        assert_eq!(cursor_origin(pointer, hotspot) + hotspot, Point::from((91, 60)));
     }
 }

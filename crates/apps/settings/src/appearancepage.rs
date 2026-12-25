@@ -195,10 +195,7 @@ fn face_at_100(s: &Settings, dark: bool) -> Theme {
     let mut t = reprisekit::interfaces::sample_theme(i, scheme, dark, &g, background);
     let picked_over = match dark {
         true => {
-            let light = glass::Settings {
-                mode: glass::Mode::Light,
-                ..g
-            };
+            let light = glass::Settings { mode: glass::Mode::Light, ..g };
             reprisekit::interfaces::sample_theme(i, &s.color_scheme, false, &light, background)
                 .colors
         }
@@ -216,10 +213,8 @@ fn face_at_100(s: &Settings, dark: bool) -> Theme {
     if !family.is_empty() {
         t.fonts.family = family;
     }
-    t.fonts.size_px = s.font_size_px.clamp(
-        FontConfig::SIZE_PX_MIN as i64,
-        FontConfig::SIZE_PX_MAX as i64,
-    ) as u32;
+    t.fonts.size_px =
+        s.font_size_px.clamp(FontConfig::SIZE_PX_MIN as i64, FontConfig::SIZE_PX_MAX as i64) as u32;
     t.fonts.antialias = s.font_antialias;
     t
 }
@@ -254,9 +249,9 @@ pub(crate) fn classic_rows() -> impl Iterator<Item = &'static str> {
 fn scheme_rows(i: Interface) -> Vec<ListItem> {
     match i {
         Interface::Classic => classic_rows().map(ListItem::new).collect(),
-        Interface::Blue => (blue::Variant::ALL.iter())
-            .map(|v| ListItem::new(blue_scheme(*v)))
-            .collect(),
+        Interface::Blue => {
+            (blue::Variant::ALL.iter()).map(|v| ListItem::new(blue_scheme(*v))).collect()
+        }
         Interface::Glass => (glass::SWATCHES.iter())
             .map(|w| ListItem::new(glass_color(w.name)).with_swatch(Some(w.color)))
             .chain([ListItem::new(custom_row())])
@@ -285,10 +280,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     let mut items = vec![
         Item::new(
             SAMPLE,
-            Rect {
-                width: SAMPLE_RECT.width - a.under_min(),
-                ..SAMPLE_RECT
-            },
+            Rect { width: SAMPLE_RECT.width - a.under_min(), ..SAMPLE_RECT },
             Control::Sample {
                 themes: false,
                 theme: theme(s),
@@ -297,41 +289,17 @@ pub fn page(s: &Settings, a: Area) -> Form {
             },
         ),
         Item::label_at(FACE_LABEL, X, FACE_Y, 72, &tr!("appearancepage-preview")),
-        Item::radio(
-            FACE_LIGHT,
-            X + 76,
-            FACE_Y,
-            &tr!("appearancepage-preview-light"),
-            FACE,
-        )
-        .named(tr!("appearancepage-preview-light-name"))
-        .checked(!mode_dark(s)),
-        Item::radio(
-            FACE_DARK,
-            X + 136,
-            FACE_Y,
-            &tr!("appearancepage-preview-dark"),
-            FACE,
-        )
-        .named(tr!("appearancepage-preview-dark-name"))
-        .checked(mode_dark(s)),
-        Item::label_at(
-            "interface_label",
-            X,
-            252,
-            lw,
-            &tr!("appearancepage-interface"),
-        ),
+        Item::radio(FACE_LIGHT, X + 76, FACE_Y, &tr!("appearancepage-preview-light"), FACE)
+            .named(tr!("appearancepage-preview-light-name"))
+            .checked(!mode_dark(s)),
+        Item::radio(FACE_DARK, X + 136, FACE_Y, &tr!("appearancepage-preview-dark"), FACE)
+            .named(tr!("appearancepage-preview-dark-name"))
+            .checked(mode_dark(s)),
+        Item::label_at("interface_label", X, 252, lw, &tr!("appearancepage-interface")),
         choice("interface", X, 268, lw, INTERFACES),
         Item::label_at("mode_label", rx, 252, rw, &tr!("appearancepage-mode")),
         choice(MODE, rx, 268, rw, MODES),
-        Item::label_at(
-            "scheme_label",
-            X,
-            298,
-            scheme_w,
-            &tr!("appearancepage-color-scheme"),
-        ),
+        Item::label_at("scheme_label", X, 298, scheme_w, &tr!("appearancepage-color-scheme")),
         Item::new(
             scheme_id(i),
             Rect::new(X, 314, scheme_w, COMBO_H),
@@ -340,13 +308,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
     ];
     let dark_hours = |hours_y: i32| {
         [
-            Item::label_at(
-                DARK_HOURS[0],
-                rx,
-                hours_y,
-                rw,
-                &tr!("appearancepage-dark-hours"),
-            ),
+            Item::label_at(DARK_HOURS[0], rx, hours_y, rw, &tr!("appearancepage-dark-hours")),
             time_edit(DARK_HOURS[1], rx, hours_y + 16, TIME_W),
             Item::label_at(
                 DARK_HOURS[2],
@@ -363,69 +325,32 @@ pub fn page(s: &Settings, a: Area) -> Form {
         items.extend(dark_hours(298));
     }
     let contrast_note = |y: i32, w: i32| {
-        Item::label_at(
-            HIGH_CONTRAST_NOTE,
-            X,
-            y,
-            w,
-            &tr!("appearancepage-high-contrast-note"),
-        )
+        Item::label_at(HIGH_CONTRAST_NOTE, X, y, w, &tr!("appearancepage-high-contrast-note"))
     };
     if i == Interface::Blue {
         items.push(contrast_note(344, a.w));
     }
     if i == Interface::Classic {
-        let dark: Vec<&str> = classic_rows()
-            .filter(|n| schemes::scheme(n).is_some_and(|c| c.is_dark()))
-            .collect();
+        let dark: Vec<&str> =
+            classic_rows().filter(|n| schemes::scheme(n).is_some_and(|c| c.is_dark())).collect();
         items.extend([
-            Item::label_at(
-                DARK_SCHEME_LABEL,
-                X,
-                344,
-                lw,
-                &tr!("appearancepage-dark-color-scheme"),
-            ),
+            Item::label_at(DARK_SCHEME_LABEL, X, 344, lw, &tr!("appearancepage-dark-color-scheme")),
             Item::combo(DARK_SCHEME, X, 360, lw, &dark, dark.len().min(8)),
         ]);
     }
     if glass {
         items.extend([
-            Item::label_at(
-                "style_label",
-                frame_x,
-                298,
-                half_w,
-                &tr!("appearancepage-style"),
-            ),
+            Item::label_at("style_label", frame_x, 298, half_w, &tr!("appearancepage-style")),
             choice("glass_style", frame_x, 314, half_w, GLASS_STYLES),
-            Item::label_at(
-                "intensity_label",
-                rx,
-                298,
-                rw,
-                &tr!("appearancepage-color-intensity"),
-            ),
+            Item::label_at("intensity_label", rx, 298, rw, &tr!("appearancepage-color-intensity")),
             Item::new(
                 "glass_intensity",
                 Rect::new(rx, 314, tw, trackbar::HEIGHT),
                 Control::TrackBar(TrackBar::new(42, INTENSITY_POSITIONS).paged(10, 5)),
             ),
-            Item::label_at(
-                "material_label",
-                X,
-                344,
-                half_w,
-                &tr!("appearancepage-material"),
-            ),
+            Item::label_at("material_label", X, 344, half_w, &tr!("appearancepage-material")),
             choice("glass_material", X, 360, half_w, GLASS_MATERIALS),
-            Item::label_at(
-                "frame_label",
-                frame_x,
-                344,
-                half_w,
-                &tr!("appearancepage-frame"),
-            ),
+            Item::label_at("frame_label", frame_x, 344, half_w, &tr!("appearancepage-frame")),
             choice("glass_frame", frame_x, 360, half_w, GLASS_FRAMES),
             Item::label_at("blur_label", rx, 344, rw, &tr!("appearancepage-blur")),
             Item::new(
@@ -433,18 +358,8 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 Rect::new(rx, 360, tw, trackbar::HEIGHT),
                 Control::TrackBar(TrackBar::new(1, BLUR_POSITIONS).paged(1, 1)),
             ),
-            Item::check(
-                "glass_transparency",
-                X,
-                390,
-                &tr!("appearancepage-enable-transparency"),
-            ),
-            Item::check(
-                "glass_streaks",
-                rx,
-                390,
-                &tr!("appearancepage-show-reflections"),
-            ),
+            Item::check("glass_transparency", X, 390, &tr!("appearancepage-enable-transparency")),
+            Item::check("glass_streaks", rx, 390, &tr!("appearancepage-show-reflections")),
             Item::check(
                 "glass_fast_drag",
                 X,
@@ -461,12 +376,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
                 430,
                 &tr!("appearancepage-show-frames-behind-glass"),
             ),
-            Item::check(
-                "glass_opaque_max",
-                X,
-                450,
-                &tr!("appearancepage-opaque-when-maximized"),
-            ),
+            Item::check("glass_opaque_max", X, 450, &tr!("appearancepage-opaque-when-maximized")),
         ]);
     }
     if glass {
@@ -475,13 +385,7 @@ pub fn page(s: &Settings, a: Area) -> Form {
             .collect();
         let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
         items.extend([
-            Item::label_at(
-                "high_contrast_label",
-                X,
-                472,
-                lw,
-                &tr!("appearancepage-high-contrast"),
-            ),
+            Item::label_at("high_contrast_label", X, 472, lw, &tr!("appearancepage-high-contrast")),
             Item::combo(CONTRAST, rx, 468, rw.min(CONTRAST_W), &rows, rows.len()),
         ]);
     }
@@ -509,12 +413,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
     let form = &mut sheet.pages[at];
     // A High Contrast scheme leaves the glass's colour and backdrop aside.
     let glassy = glass(s).contrast.is_none();
-    for id in [
-        "glass_fast_drag",
-        "glass_blur_frames",
-        "blur_label",
-        "glass_blur",
-    ] {
+    for id in ["glass_fast_drag", "glass_blur_frames", "blur_label", "glass_blur"] {
         form.set_enabled(id, glassy && s.glass_transparency);
     }
     // Onyx's maximized band follows the box with or without transparency.
@@ -541,10 +440,7 @@ pub fn follow(sheet: &mut PropSheet, s: &Settings) {
         form.set_enabled(id, s.mode == AppearanceMode::Hours.as_str());
     }
     for id in [DARK_SCHEME_LABEL, DARK_SCHEME] {
-        form.set_enabled(
-            id,
-            s.mode != AppearanceMode::Light.as_str() && !classic_high_contrast(s),
-        );
+        form.set_enabled(id, s.mode != AppearanceMode::Light.as_str() && !classic_high_contrast(s));
     }
     let dark = face_dark(form);
     // Set every time: `Theme`'s equality cannot see the glass settings (the look compares by name).
@@ -594,14 +490,8 @@ mod tests {
             taskbar_small_icons: true,
             ..Settings::default()
         };
-        assert_eq!(
-            theme(&small).metrics.taskbar_height,
-            glass::SMALL_TASKBAR_HEIGHT
-        );
-        let classic = Settings {
-            taskbar_small_icons: true,
-            ..Settings::default()
-        };
+        assert_eq!(theme(&small).metrics.taskbar_height, glass::SMALL_TASKBAR_HEIGHT);
+        let classic = Settings { taskbar_small_icons: true, ..Settings::default() };
         assert_eq!(
             theme(&classic).metrics.taskbar_height,
             theme_for(Interface::Classic).metrics.taskbar_height
@@ -631,11 +521,7 @@ mod tests {
         let name = |s: &Settings| theme(s).look.style().map(|st| st.name);
         assert_eq!(name(&onyx("dark")), Some("glass-dark"), "mode dark");
         repriseapp::set_session_dark(true);
-        assert_eq!(
-            name(&onyx("hours")),
-            Some("glass-dark"),
-            "hours, inside them"
-        );
+        assert_eq!(name(&onyx("hours")), Some("glass-dark"), "hours, inside them");
         repriseapp::set_session_dark(false);
         assert_eq!(name(&onyx("hours")), Some("glass"), "hours, outside them");
     }
@@ -645,10 +531,7 @@ mod tests {
         let s = crate::model::load(
             "[appearance]\ncolor_scheme = \"Storm\"\n[colors]\nactive_title = \"#000080\"\nbackground = \"#102030\"\n",
         );
-        assert_eq!(
-            s.colors,
-            [("active_title".to_string(), "#000080".to_string())]
-        );
+        assert_eq!(s.colors, [("active_title".to_string(), "#000080".to_string())]);
         let t = theme(&s);
         assert_eq!(t.colors.active_title, Color::rgb(0, 0, 0x80));
         assert_eq!(t.colors.background, Color::rgb(0x10, 0x20, 0x30));
@@ -674,17 +557,9 @@ mod tests {
         let at = |a: Area| {
             let f = page(&Settings::default(), a);
             let y = |id: &str| f.item(id).expect("on the page").rect.y;
-            (
-                f.item(SAMPLE).unwrap().rect,
-                y("interface_label"),
-                y("mode"),
-            )
+            (f.item(SAMPLE).unwrap().rect, y("interface_label"), y("mode"))
         };
-        let large = Area {
-            w: 1500,
-            dh: 600,
-            ..Area::MIN
-        };
+        let large = Area { w: 1500, dh: 600, ..Area::MIN };
         assert_eq!(at(large), at(Area::MIN));
     }
 
@@ -692,18 +567,11 @@ mod tests {
     fn the_sample_draws_at_the_picked_text_size() {
         for i in ["classic", "blue", "glass"] {
             let at = |pct| {
-                theme(&Settings {
-                    interface: i.into(),
-                    text_size: pct,
-                    ..Settings::default()
-                })
+                theme(&Settings { interface: i.into(), text_size: pct, ..Settings::default() })
             };
             let (small, big) = (at(100), at(200));
             assert!(big.fonts.size_px > small.fonts.size_px, "{i}");
-            assert!(
-                big.metrics.caption_height > small.metrics.caption_height,
-                "{i}"
-            );
+            assert!(big.metrics.caption_height > small.metrics.caption_height, "{i}");
         }
     }
 

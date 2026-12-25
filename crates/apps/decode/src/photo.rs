@@ -24,9 +24,8 @@ fn decode(bytes: &[u8], pixel_bytes: u64) -> Result<Rgba, Refused> {
     let format = (image::guess_format(bytes).ok())
         .filter(|f| matches!(f, ImageFormat::Tiff | ImageFormat::WebP | ImageFormat::Gif))
         .ok_or(Refused::Broken)?;
-    let mut decoder = ImageReader::with_format(Cursor::new(bytes), format)
-        .into_decoder()
-        .map_err(refused)?;
+    let mut decoder =
+        ImageReader::with_format(Cursor::new(bytes), format).into_decoder().map_err(refused)?;
     let (width, height) = decoder.dimensions();
     if (u64::from(width) * u64::from(height)).saturating_mul(4) > pixel_bytes {
         return Err(Refused::Size);
@@ -36,12 +35,7 @@ fn decode(bytes: &[u8], pixel_bytes: u64) -> Result<Rgba, Refused> {
     let mut picture = DynamicImage::from_decoder(decoder).map_err(refused)?;
     picture.apply_orientation(orientation);
     let picture = picture.into_rgba8();
-    Ok(Rgba {
-        width: picture.width(),
-        height: picture.height(),
-        px: picture.into_raw(),
-        profile,
-    })
+    Ok(Rgba { width: picture.width(), height: picture.height(), px: picture.into_raw(), profile })
 }
 
 fn refused(e: ImageError) -> Refused {

@@ -372,10 +372,7 @@ impl State {
     fn overview_rows(&self, boxes: &[Rect]) -> Vec<OverviewLayout> {
         let grow = self.config.theme.line_growth();
         let n = self.desktops.count;
-        boxes
-            .iter()
-            .map(|&b| overview::desktops_row(n, b, grow))
-            .collect()
+        boxes.iter().map(|&b| overview::desktops_row(n, b, grow)).collect()
     }
 
     /// The windows desktop `n` shows on `screen`, the most recently focused last. Hidden tabs and
@@ -480,10 +477,7 @@ impl State {
     }
 
     pub fn snap_assist_open(&self) -> bool {
-        self.overview
-            .view
-            .as_ref()
-            .is_some_and(|v| v.assist.is_some())
+        self.overview.view.as_ref().is_some_and(|v| v.assist.is_some())
     }
 
     /// A managed window `w` maps, or End Program opens over it: snap assist waiting on a card it
@@ -554,14 +548,7 @@ impl State {
         let layout = self.overview_grid(windows.len(), area, None, true);
         let model = Overview::new(windows.len());
         let grids = vec![(output, layout)];
-        self.show_overview(
-            area,
-            model,
-            windows,
-            grids,
-            Vec::new(),
-            Some((leader, zones)),
-        );
+        self.show_overview(area, model, windows, grids, Vec::new(), Some((leader, zones)));
     }
 
     /// Put the overview of `windows` up, a grid per `(output, layout)` and its desktops row in
@@ -590,9 +577,7 @@ impl State {
         let shade = assist.is_none().then(|| {
             let colour =
                 reprisekit::interfaces::overview_dim(&self.config.theme, &self.config.glass);
-            let shade = self
-                .scene
-                .rect_create(tree, (dim.width, dim.height), colour);
+            let shade = self.scene.rect_create(tree, (dim.width, dim.height), colour);
             self.scene.set_position(shade, dim.x, dim.y);
             shade
         });
@@ -602,16 +587,11 @@ impl State {
                 self.scene.set_position(b, r.area.x, r.area.y);
                 let pictures = self.scene.tree_create(tree);
                 self.scene.set_position(pictures, r.area.x, r.area.y);
-                let pictures = RowPictures {
-                    tree: pictures,
-                    desks: Vec::new(),
-                };
+                let pictures = RowPictures { tree: pictures, desks: Vec::new() };
                 (b, pictures)
             })
             .unzip();
-        let waiting = assist
-            .as_ref()
-            .map_or_else(Vec::new, |(_, z)| waiting_zones(z));
+        let waiting = assist.as_ref().map_or_else(Vec::new, |(_, z)| waiting_zones(z));
         let outlines = waiting
             .into_iter()
             .filter_map(|r| self.outline_tree(r, reprisekit::classic::snapframe::BAND))
@@ -670,14 +650,7 @@ impl State {
             (t, Backdrop::new(&self.glass))
         });
         let chrome = self.scene.buffer_create(cells);
-        Grid {
-            output,
-            cells,
-            glass,
-            chrome,
-            drawn: None,
-            thumbs: Vec::new(),
-        }
+        Grid { output, cells, glass, chrome, drawn: None, thumbs: Vec::new() }
     }
 
     /// The grids of desktop `to` stay hidden until `overview_slide_place` puts them. Not under snap
@@ -708,12 +681,7 @@ impl State {
         if let Some(first) = order.first() {
             model.selected = windows.iter().position(|w| w == first).unwrap_or(0);
         }
-        let mut other = Sheet {
-            model,
-            windows,
-            layouts,
-            grids,
-        };
+        let mut other = Sheet { model, windows, layouts, grids };
         let Some(v) = self.overview.view.as_mut() else {
             return;
         };
@@ -726,11 +694,7 @@ impl State {
             return;
         };
         swap_sheet(v, &mut other);
-        v.slide = Some(Slide {
-            desktop: to,
-            other,
-            leaving: true,
-        });
+        v.slide = Some(Slide { desktop: to, other, leaving: true });
     }
 
     /// `shifts` hold, per output, the shift of the desktop the swipe leaves and of the one it heads
@@ -785,9 +749,8 @@ impl State {
         if v.slide.is_none() {
             return;
         }
-        let homes: Vec<(TreeId, Rect)> = (v.grids.iter().zip(&v.layouts))
-            .map(|(g, l)| (g.cells, l.area))
-            .collect();
+        let homes: Vec<(TreeId, Rect)> =
+            (v.grids.iter().zip(&v.layouts)).map(|(g, l)| (g.cells, l.area)).collect();
         self.overview_slide_drop();
         for (cells, a) in homes {
             self.scene.set_position(cells, a.x, a.y);
@@ -826,11 +789,7 @@ impl State {
         };
         let opacity = self.scene.opacity(v.tree).unwrap_or(1.0);
         let (span, ms) = fade_run(opacity, open, ms);
-        v.fade = Some(FadeRun {
-            span,
-            ms,
-            started: Instant::now(),
-        });
+        v.fade = Some(FadeRun { span, ms, started: Instant::now() });
         self.redraw_all();
     }
 
@@ -874,9 +833,7 @@ impl State {
         // windows they show awake for its panel (`taskpreview::hover`).
         let p = self.pointer_location();
         self.repoint(p, InputTime::now());
-        let rows = (v.row_pictures.into_iter())
-            .flat_map(|r| r.desks)
-            .flat_map(|d| d.thumbs);
+        let rows = (v.row_pictures.into_iter()).flat_map(|r| r.desks).flat_map(|d| d.thumbs);
         let grids = v.grids.into_iter().flat_map(|g| g.thumbs);
         for id in grids.chain(rows).flatten() {
             self.thumb_drop(id);
@@ -949,11 +906,7 @@ impl State {
             Event::Switch(n) => self.overview_show_desktop(n, None),
             Event::MoveTo(i, n) => {
                 self.overview_drag_icon();
-                let w = self
-                    .overview
-                    .view
-                    .as_ref()
-                    .and_then(|v| v.windows.get(i).copied());
+                let w = self.overview.view.as_ref().and_then(|v| v.windows.get(i).copied());
                 if let Some(w) = w {
                     self.move_seen_to_desktop(&[w], n);
                 }
@@ -1026,8 +979,7 @@ impl State {
             };
             if let Some((b, _)) = icon {
                 let half = overview::STAND_IN_PX / 2;
-                s.scene
-                    .set_position(b, p.x as i32 - half, p.y as i32 - half);
+                s.scene.set_position(b, p.x as i32 - half, p.y as i32 - half);
             }
             if let Some(v) = s.overview.view.as_mut() {
                 v.drag_icon = icon;
@@ -1115,12 +1067,7 @@ impl State {
         if !self.overview.taken.contains(&button) {
             self.overview.taken.push(button);
         }
-        if self
-            .overview
-            .view
-            .as_ref()
-            .is_some_and(|v| v.slide.is_some())
-        {
+        if self.overview.view.as_ref().is_some_and(|v| v.slide.is_some()) {
             return;
         }
         // A screen reader's click reaches any card's close button: it has no pointer to make one
@@ -1212,9 +1159,7 @@ impl State {
 
     /// Box in the layout and draw scale.
     fn overview_screens<'a>(&self, outputs: impl Iterator<Item = &'a Output>) -> Vec<(Rect, i32)> {
-        outputs
-            .map(|o| (self.layout_box(Some(o)), self.target_at(Some(o)).scale()))
-            .collect()
+        outputs.map(|o| (self.layout_box(Some(o)), self.target_at(Some(o)).scale())).collect()
     }
 
     /// `fresh` lays out and draws again even when the windows and rows stay.
@@ -1246,9 +1191,8 @@ impl State {
                 (offer, vec![n])
             }
             None => {
-                let mut order: Vec<WindowId> = (v.windows.iter().copied())
-                    .filter(|w| now.contains(w))
-                    .collect();
+                let mut order: Vec<WindowId> =
+                    (v.windows.iter().copied()).filter(|w| now.contains(w)).collect();
                 order.extend(now.iter().copied().filter(|w| !v.windows.contains(w)));
                 self.overview_grouped(&order, &boxes)
             }
@@ -1282,9 +1226,8 @@ impl State {
         let Some(v) = self.overview.view.as_ref() else {
             return;
         };
-        let mut places: Vec<(NodeId, Rect)> = (v.grids.iter().zip(&v.layouts))
-            .map(|(g, l)| (g.cells.into(), l.area))
-            .collect();
+        let mut places: Vec<(NodeId, Rect)> =
+            (v.grids.iter().zip(&v.layouts)).map(|(g, l)| (g.cells.into(), l.area)).collect();
         for ((&b, p), r) in v.row_buffers.iter().zip(&v.row_pictures).zip(&v.rows) {
             places.extend([(b.into(), r.area), (p.tree.into(), r.area)]);
         }
@@ -1298,12 +1241,8 @@ impl State {
         let Some(v) = self.overview.view.as_mut() else {
             return;
         };
-        let old: Vec<ThumbId> = v
-            .grids
-            .iter_mut()
-            .flat_map(|g| std::mem::take(&mut g.thumbs))
-            .flatten()
-            .collect();
+        let old: Vec<ThumbId> =
+            v.grids.iter_mut().flat_map(|g| std::mem::take(&mut g.thumbs)).flatten().collect();
         self.redraw_overview();
         // The dragged window may be gone.
         self.overview_drag_icon();
@@ -1351,15 +1290,9 @@ impl State {
         let outputs: Vec<Output> = v.grids.iter().map(|g| g.output.clone()).collect();
         let count = v.rows.iter().map(|r| r.cells.len()).max().unwrap_or(0);
         let maps = (v.rows.iter())
-            .map(|r| {
-                (0..r.cells.len())
-                    .map(|n| self.overview_map(n, r.area))
-                    .collect()
-            })
+            .map(|r| (0..r.cells.len()).map(|n| self.overview_map(n, r.area)).collect())
             .collect();
-        let scales: Vec<i32> = (outputs.iter())
-            .map(|o| self.target_at(Some(o)).scale())
-            .collect();
+        let scales: Vec<i32> = (outputs.iter()).map(|o| self.target_at(Some(o)).scale()).collect();
         let rows = v.rows.clone();
         let wanted: Vec<Vec<Option<DeskStill>>> = (rows.iter().zip(&outputs).zip(&scales))
             .map(|((r, o), &s)| {
@@ -1423,11 +1356,7 @@ impl State {
             if row.cells.is_empty() {
                 continue;
             }
-            let walls = self
-                .overview
-                .view
-                .as_ref()
-                .map_or(&[][..], |v| &v.walls[..]);
+            let walls = self.overview.view.as_ref().map_or(&[][..], |v| &v.walls[..]);
             // The windows are on the desktops' trees, above this buffer.
             let desks: Vec<overview::Desk> = (now.names.iter().zip(&now.walls[g]))
                 .map(|(name, wall)| overview::Desk {
@@ -1436,10 +1365,7 @@ impl State {
                     live: &[],
                     icons: &[],
                     wallpaper: wall.as_ref().and_then(|(k, _)| {
-                        walls
-                            .iter()
-                            .find(|w| w.key == *k)
-                            .and_then(|w| w.still.shown())
+                        walls.iter().find(|w| w.key == *k).and_then(|w| w.still.shown())
                     }),
                 })
                 .collect();
@@ -1486,17 +1412,10 @@ impl State {
                     let (w, h) = k.size();
                     c.resample_box(w, h)
                 });
-            fresh.push(Wall {
-                key: k.clone(),
-                still: Still::Making {
-                    decode: true,
-                    stand_in,
-                },
-            });
+            fresh.push(Wall { key: k.clone(), still: Still::Making { decode: true, stand_in } });
         }
         v.walls.retain(|w| all.contains(&&w.key));
-        v.sources
-            .retain(|d| all.iter().any(|k| k.source() == d.source));
+        v.sources.retain(|d| all.iter().any(|k| k.source() == d.source));
         let fresh: Vec<DeskStill> = fresh
             .into_iter()
             .map(|w| {
@@ -1553,12 +1472,8 @@ impl State {
                 .filter(|w| matches!(w.still, Still::Making { decode: true, .. }))
                 .fold(k.cut(), |c, w| covering(c, w.key.cut()));
             let stop = Arc::new(AtomicBool::new(false));
-            let d = Decode {
-                source: source.clone(),
-                cut,
-                stop: stop.clone(),
-                picture: Held::Decoding,
-            };
+            let d =
+                Decode { source: source.clone(), cut, stop: stop.clone(), picture: Held::Decoding };
             v.sources.retain(|d| d.source != source);
             v.sources.push(d);
             self.decode_desk_source(source, cut, stop, State::overview_source_decoded);
@@ -1671,9 +1586,8 @@ impl State {
             let size = Rect::new(0, 0, p.width, p.height);
             let clip = Rectangle::new((0, 0).into(), (p.width, p.height).into());
             self.scene.set_clip(desk.tree, Some(clip));
-            let wells: Vec<Rect> = (map.iter())
-                .map(|m| overview::map_box(size, row.area, m.frame, 1))
-                .collect();
+            let wells: Vec<Rect> =
+                (map.iter()).map(|m| overview::map_box(size, row.area, m.frame, 1)).collect();
             let cells: Vec<_> = (map.iter().zip(&wells))
                 .map(|(m, &well)| m.live.then_some((m.window, well)))
                 .collect();
@@ -1743,17 +1657,17 @@ impl State {
         self.place_overview_thumbs(g, &windows, scale);
         self.place_assist_glass(g);
         let theme = self.config.theme.scaled(scale);
-        let pictured: Vec<bool> = self.overview.view.as_ref().map_or_else(Vec::new, |v| {
-            v.grids[g].thumbs.iter().map(Option::is_some).collect()
-        });
+        let pictured: Vec<bool> = self
+            .overview
+            .view
+            .as_ref()
+            .map_or_else(Vec::new, |v| v.grids[g].thumbs.iter().map(Option::is_some).collect());
         let icons: Vec<[Option<Canvas>; 2]> = (windows.iter().enumerate())
             .map(|(i, &w)| {
                 let stand_in = pictured.get(i) != Some(&true);
                 [
                     self.window_icon(w, overview::ICON_PX * scale),
-                    stand_in
-                        .then(|| self.window_icon(w, overview::STAND_IN_PX * scale))
-                        .flatten(),
+                    stand_in.then(|| self.window_icon(w, overview::STAND_IN_PX * scale)).flatten(),
                 ]
             })
             .collect();
@@ -1784,12 +1698,7 @@ impl State {
                     }
                     _ => None,
                 };
-                CellDrawn {
-                    title: titles.next().unwrap_or_default(),
-                    icon,
-                    picture,
-                    stand_in,
-                }
+                CellDrawn { title: titles.next().unwrap_or_default(), icon, picture, stand_in }
             })
             .collect();
         let local = |i: usize| i.checked_sub(first).filter(|&i| i < n);
@@ -1970,10 +1879,7 @@ impl State {
 
 /// The row the keys are on, else the first.
 fn access_row(model: &Overview, rows: &[OverviewLayout]) -> usize {
-    model
-        .desk_focus
-        .map_or(0, |f| f.0)
-        .min(rows.len().saturating_sub(1))
+    model.desk_focus.map_or(0, |f| f.0).min(rows.len().saturating_sub(1))
 }
 
 /// The `offered` windows still open, or None to close snap assist when none is left or `leader` has
@@ -1985,9 +1891,7 @@ fn assist_offer(
     now: &[WindowId],
 ) -> Option<Vec<WindowId>> {
     snap.group_of(leader)?;
-    let left: Vec<WindowId> = (offered.iter().copied())
-        .filter(|w| now.contains(w))
-        .collect();
+    let left: Vec<WindowId> = (offered.iter().copied()).filter(|w| now.contains(w)).collect();
     (!left.is_empty()).then_some(left)
 }
 
@@ -2001,11 +1905,7 @@ mod tests {
     use super::*;
 
     fn press(syms: &[u32], mods: u32) -> DialogKey {
-        DialogKey {
-            syms: syms.to_vec(),
-            mods,
-            edit: None,
-        }
+        DialogKey { syms: syms.to_vec(), mods, edit: None }
     }
 
     #[test]
@@ -2030,20 +1930,14 @@ mod tests {
 
     fn chromes(h: &crate::harness::Harness) -> Vec<Vec<u32>> {
         let v = h.state.overview.view.as_ref().expect("the overview");
-        (v.grids.iter())
-            .map(|g| h.state.scene.buffer_canvas(g.chrome).expect("drawn"))
-            .collect()
+        (v.grids.iter()).map(|g| h.state.scene.buffer_canvas(g.chrome).expect("drawn")).collect()
     }
 
     #[test]
     fn every_step_of_the_overview_shows_what_a_whole_redraw_shows() {
         use smithay::output::Scale;
         for look in ["classic", "blue", "glass"] {
-            for scale in [
-                Scale::Integer(1),
-                Scale::Fractional(1.25),
-                Scale::Integer(2),
-            ] {
+            for scale in [Scale::Integer(1), Scale::Fractional(1.25), Scale::Integer(2)] {
                 let config = format!("[appearance]\ninterface = \"{look}\"\n");
                 let config = crate::config::Config::parse(&config).expect("a config");
                 let mut h = crate::harness::Harness::with_config(config);
@@ -2052,9 +1946,8 @@ mod tests {
                 h.state.update_layout();
                 let mut c = h.connect();
                 let titles = ["Terminal", "A title far too long for its row", "Files"];
-                let tops: Vec<_> = (titles.iter())
-                    .map(|t| h.map_titled(&mut c, "app", t, (300, 200)))
-                    .collect();
+                let tops: Vec<_> =
+                    (titles.iter()).map(|t| h.map_titled(&mut c, "app", t, (300, 200))).collect();
                 h.state.open_overview();
                 let same = |h: &mut crate::harness::Harness, step: &str| {
                     let patched = chromes(h);
@@ -2070,9 +1963,7 @@ mod tests {
                 h.state.overview_select(2);
                 same(&mut h, "the selection moved");
                 // Nothing redraws for a new title or picture until the next step.
-                c.side.shells[tops[0].shell]
-                    .toplevel
-                    .set_title("Renamed".into());
+                c.side.shells[tops[0].shell].toplevel.set_title("Renamed".into());
                 h.roundtrip(&mut c);
                 h.state.overview_hover(Some(Spot::Window(0)));
                 same(&mut h, "a window renamed");
@@ -2117,11 +2008,7 @@ mod tests {
         h.state.overview_hover(Some(Spot::Window(1)));
         let v = h.state.overview.view.as_ref().expect("the overview");
         let layout = v.layouts[0].clone();
-        let sizes: Vec<_> = v
-            .layouts
-            .iter()
-            .map(|l| (l.area.width, l.area.height))
-            .collect();
+        let sizes: Vec<_> = v.layouts.iter().map(|l| (l.area.width, l.area.height)).collect();
         let buffers: Vec<_> = v.grids.iter().map(|g| g.chrome).collect();
         let drawn = |h: &mut crate::harness::Harness, to: Option<Spot>| -> Vec<Vec<usize>> {
             for (&b, &(w, hh)) in buffers.iter().zip(&sizes) {
@@ -2138,17 +2025,13 @@ mod tests {
         let boxes = [1, 2].map(|i| layout.alone(i).expect("a cell").area);
         assert!(!got[0].is_empty(), "the lit cell moved");
         assert!(
-            (got[0].iter()).all(|&i| boxes
-                .iter()
-                .any(|b| b.contains(i as i32 % width, i as i32 / width))),
+            (got[0].iter())
+                .all(|&i| boxes.iter().any(|b| b.contains(i as i32 % width, i as i32 / width))),
             "only the cell left and the one entered"
         );
         assert!(got[1].is_empty(), "nothing on the other output");
         let got = drawn(&mut h, Some(Spot::Window(2)));
-        assert!(
-            got.iter().all(Vec::is_empty),
-            "the same hover draws nothing"
-        );
+        assert!(got.iter().all(Vec::is_empty), "the same hover draws nothing");
     }
 
     #[test]
@@ -2203,18 +2086,11 @@ mod tests {
         h.until("the panel", |s| s.task_preview.is_shown());
         h.roundtrip(&mut c);
         let heard = &c.side.shells[a.shell].suspended;
-        assert_eq!(
-            heard.last(),
-            Some(&false),
-            "its picture in the panel wakes it"
-        );
+        assert_eq!(heard.last(), Some(&false), "its picture in the panel wakes it");
         let heard = heard.len();
         h.state.open_overview();
         h.roundtrip(&mut c);
-        assert!(
-            !h.state.task_preview.is_shown(),
-            "the overview takes the panel down"
-        );
+        assert!(!h.state.task_preview.is_shown(), "the overview takes the panel down");
         assert!(h.state.live_previews.shows(a.id), "its cell shows it live");
         assert_eq!(
             c.side.shells[a.shell].suspended[heard..],
@@ -2252,10 +2128,7 @@ mod tests {
         let c = layout.cells[0];
         let (x, y) = (c.x + c.width / 2, c.y + c.height / 2);
         let layouts = [layout];
-        assert_eq!(
-            resting_hit(&layouts, &[], false, x, y),
-            Some(Spot::Window(0))
-        );
+        assert_eq!(resting_hit(&layouts, &[], false, x, y), Some(Spot::Window(0)));
         assert_eq!(resting_hit(&layouts, &[], true, x, y), None);
     }
 
@@ -2272,11 +2145,7 @@ mod tests {
         assert_eq!((span.1, ms), (0.0, 120));
         assert!(fade_at(span, ms, 60.0).unwrap() < 0.3);
         assert_eq!(fade_run(1.0, true, 200).1, 40, "the shortest run");
-        assert_eq!(
-            fade_run(0.5, false, 0).1,
-            1,
-            "no animation ends on the next frame"
-        );
+        assert_eq!(fade_run(0.5, false, 0).1, 1, "no animation ends on the next frame");
     }
 
     #[test]
@@ -2284,14 +2153,8 @@ mod tests {
         assert_eq!(key_of(&press(&[keys::KEY_Left], 0)), Some(Key::Left));
         assert_eq!(key_of(&press(&[keys::KEY_KP_Down], 0)), Some(Key::Down));
         assert_eq!(key_of(&press(&[keys::KEY_Tab], 0)), Some(Key::Tab));
-        assert_eq!(
-            key_of(&press(&[keys::KEY_Tab], keys::MOD_SHIFT)),
-            Some(Key::BackTab)
-        );
-        assert_eq!(
-            key_of(&press(&[keys::KEY_ISO_Left_Tab], keys::MOD_SHIFT)),
-            Some(Key::BackTab)
-        );
+        assert_eq!(key_of(&press(&[keys::KEY_Tab], keys::MOD_SHIFT)), Some(Key::BackTab));
+        assert_eq!(key_of(&press(&[keys::KEY_ISO_Left_Tab], keys::MOD_SHIFT)), Some(Key::BackTab));
         assert_eq!(key_of(&press(&[keys::KEY_Return], 0)), Some(Key::Enter));
         assert_eq!(key_of(&press(&[keys::KEY_Escape], 0)), Some(Key::Escape));
         assert_eq!(key_of(&press(&[keys::KEY_a], 0)), None, "text goes on");
@@ -2305,23 +2168,14 @@ mod tests {
             Rect::new(1280, 0, 640, 1032),
         );
         assert_eq!(waiting_zones(&[(0, a), (1, b), (2, c)]), vec![b, c]);
-        assert_eq!(
-            waiting_zones(&[(2, c)]),
-            Vec::<Rect>::new(),
-            "the last zone"
-        );
+        assert_eq!(waiting_zones(&[(2, c)]), Vec::<Rect>::new(), "the last zone");
         assert_eq!(waiting_zones(&[]), Vec::<Rect>::new());
     }
 
     #[test]
     fn snap_assist_closes_once_its_snapped_window_leaves_the_group() {
         use crate::snap::{Splits, ZoneLayout};
-        let (a, b, c, d) = (
-            WindowId::next(),
-            WindowId::next(),
-            WindowId::next(),
-            WindowId::next(),
-        );
+        let (a, b, c, d) = (WindowId::next(), WindowId::next(), WindowId::next(), WindowId::next());
         let thirds = ZoneLayout::parse("1|1|1").unwrap();
         let splits = Splits::new(&thirds, Rect::new(0, 0, 1920, 1032));
         let mut snap = Snapping::default();
@@ -2359,15 +2213,10 @@ mod tests {
                 ("Escape", KEY_ESC, false),
                 ("Right", KEY_RIGHT, true),
             ] {
-                let what = format!(
-                    "{name} mid {} swipe",
-                    if opening { "opening" } else { "closing" }
-                );
+                let what =
+                    format!("{name} mid {} swipe", if opening { "opening" } else { "closing" });
                 let config = crate::config::Config {
-                    base: repriseconf::config::Config {
-                        workspaces: 4,
-                        ..Default::default()
-                    },
+                    base: repriseconf::config::Config { workspaces: 4, ..Default::default() },
                     ..Default::default()
                 };
                 let mut h = crate::harness::Harness::with_config(config);
@@ -2384,17 +2233,11 @@ mod tests {
                 let held = |h: &mut crate::harness::Harness| {
                     let v = h.state.overview.view.as_ref().expect("the overview shows");
                     let o = h.state.scene.opacity(v.tree).unwrap_or(1.0);
-                    assert!(
-                        o > 0.0 && o < 1.0,
-                        "{what}: the overview is part faded: {o}"
-                    );
+                    assert!(o > 0.0 && o < 1.0, "{what}: the overview is part faded: {o}");
                     picked = Some(v.windows[v.model.selected]);
                     h.key(key, true);
                     h.key(key, false);
-                    assert!(
-                        h.state.pointers.swipe.is_none(),
-                        "{what}: the key settles the swipe"
-                    );
+                    assert!(h.state.pointers.swipe.is_none(), "{what}: the key settles the swipe");
                     assert_eq!(
                         shown(&h.state),
                         stays_open.then_some(1.0),
@@ -2407,10 +2250,7 @@ mod tests {
                     stays_open.then_some(1.0),
                     "{what}: the fingers moving on and lifting leave the overview as the key did"
                 );
-                assert_eq!(
-                    h.state.desktops.current, 0,
-                    "{what}: the lift switches nothing"
-                );
+                assert_eq!(h.state.desktops.current, 0, "{what}: the lift switches nothing");
                 match key {
                     KEY_ENTER => assert_eq!(h.state.focused, picked, "{what}: brings up the pick"),
                     KEY_ESC => assert_eq!(h.state.focused, Some(b.id), "{what}: b keeps the focus"),
@@ -2422,21 +2262,14 @@ mod tests {
                     }
                 }
                 h.swipe(3, &[(60.0, 0.0); 6]);
-                assert_eq!(
-                    h.state.desktops.current, 1,
-                    "{what}: the next swipe switches"
-                );
+                assert_eq!(h.state.desktops.current, 1, "{what}: the next swipe switches");
                 assert!(h.state.pointers.swipe.is_none(), "{what}: and is let go");
             }
         }
     }
 
     /// Four desktops, windows "one" and "two" mapped on the first and the overview open.
-    fn four_desktops() -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        WindowId,
-    ) {
+    fn four_desktops() -> (crate::harness::Harness, crate::harness::TestClient, WindowId) {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(4);
@@ -2464,12 +2297,7 @@ mod tests {
         h.state.update_layout();
         let screen = h.state.layout_box(Some(&o));
         assert_eq!((screen.width, screen.height), (960, 540));
-        let v = h
-            .state
-            .overview
-            .view
-            .as_ref()
-            .expect("the overview stays open");
+        let v = h.state.overview.view.as_ref().expect("the overview stays open");
         let (row, grid) = (&v.rows[0], &v.layouts[0]);
         assert_eq!(row.area, screen);
         assert!(
@@ -2479,20 +2307,12 @@ mod tests {
         assert!(grid.area.width <= screen.width && grid.area.height <= screen.height);
         assert!((grid.cells.iter()).all(|c| c.right() <= grid.area.width));
         let at = h.state.scene.position(v.row_buffers[0]).unwrap();
-        assert_eq!(
-            (at.x, at.y),
-            (screen.x, screen.y),
-            "the row's buffer moves with it"
-        );
+        assert_eq!((at.x, at.y), (screen.x, screen.y), "the row's buffer moves with it");
         let at = h.state.scene.position(v.grids[0].cells).unwrap();
         assert_eq!((at.x, at.y), (grid.area.x, grid.area.y));
         let shade = h.state.scene.rect_size(v.shade.unwrap()).unwrap();
         assert_eq!((shade.w, shade.h), (960, 540), "the dim covers the screen");
-        assert_eq!(
-            v.model.desk_focus,
-            Some((0, 3)),
-            "the keys stay on the last desktop"
-        );
+        assert_eq!(v.model.desk_focus, Some((0, 3)), "the keys stay on the last desktop");
     }
 
     #[test]
@@ -2542,20 +2362,11 @@ mod tests {
         assert!(h.state.overview_dragging());
         o.change_current_state(None, None, Some(smithay::output::Scale::Integer(2)), None);
         h.state.update_layout();
-        let v = h
-            .state
-            .overview
-            .view
-            .as_ref()
-            .expect("the overview stays open");
+        let v = h.state.overview.view.as_ref().expect("the overview stays open");
         assert!(v.model.drag.is_none());
         assert!(v.drag_icon.is_none(), "its icon goes");
         h.button(BTN_LEFT, false);
-        assert_eq!(
-            h.state.desktop_of(one),
-            Some(0),
-            "the release drops nothing"
-        );
+        assert_eq!(h.state.desktop_of(one), Some(0), "the release drops nothing");
     }
 
     #[test]
@@ -2566,14 +2377,8 @@ mod tests {
         h.state.overview_slide_target(1);
         h.state.overview_slide_commit();
         let v = h.state.overview.view.as_ref().expect("the overview");
-        assert!(
-            v.windows.is_empty(),
-            "the second desktop's grids are the open ones"
-        );
-        assert_eq!(
-            (v.model.desk_focus, v.model.hot_desk),
-            (Some((0, 2)), Some(3))
-        );
+        assert!(v.windows.is_empty(), "the second desktop's grids are the open ones");
+        assert_eq!((v.model.desk_focus, v.model.hot_desk), (Some((0, 2)), Some(3)));
     }
 
     #[test]
@@ -2593,19 +2398,11 @@ mod tests {
         let row = v.rows[0].clone();
         assert_eq!(row.cells.len(), 4, "a cell per desktop");
         let below = row.cells[0].bottom();
-        assert!(
-            v.layouts[0].cells.iter().all(|c| c.y > below),
-            "the grid under the row"
-        );
+        assert!(v.layouts[0].cells.iter().all(|c| c.y > below), "the grid under the row");
         let (x, y) = middle(row.cells[2]);
         h.click(x, y);
         assert_eq!(h.state.desktops.current, 2);
-        let v = h
-            .state
-            .overview
-            .view
-            .as_ref()
-            .expect("the overview stays open");
+        let v = h.state.overview.view.as_ref().expect("the overview stays open");
         assert!(v.windows.is_empty(), "the third desktop holds no window");
     }
 
@@ -2626,12 +2423,7 @@ mod tests {
         h.button(BTN_LEFT, false);
         assert_eq!(h.state.desktop_of(one), Some(3));
         assert_eq!(h.state.desktops.current, 0, "the desktop stays");
-        let v = h
-            .state
-            .overview
-            .view
-            .as_ref()
-            .expect("the overview stays open");
+        let v = h.state.overview.view.as_ref().expect("the overview stays open");
         assert!(!v.windows.contains(&one), "it left this desktop's grid");
         assert!(v.drag_icon.is_none());
     }
@@ -2665,10 +2457,7 @@ mod tests {
         h.pointer_to(x, 2.0);
         h.pointer_to(x, y);
         h.button(BTN_LEFT, false);
-        assert!(
-            h.state.overview.view.is_some(),
-            "a drag back onto its cell activates nothing"
-        );
+        assert!(h.state.overview.view.is_some(), "a drag back onto its cell activates nothing");
     }
 
     #[test]
@@ -2688,8 +2477,7 @@ mod tests {
         let mut c = h.connect();
         let a = h.map_toplevel(&mut c, "a", 300, 200).id;
         h.map_toplevel(&mut c, "b", 300, 200);
-        h.state
-            .open_snap_assist(a, vec![(1, Rect::new(512, 0, 512, 700))]);
+        h.state.open_snap_assist(a, vec![(1, Rect::new(512, 0, 512, 700))]);
         let thumbs = |h: &crate::harness::Harness| {
             let v = h.state.overview.view.as_ref().expect("snap assist");
             v.grids[0].thumbs.clone()
@@ -2711,8 +2499,7 @@ mod tests {
         let mut c = h.connect();
         let a = h.map_toplevel(&mut c, "a", 300, 200).id;
         let b = h.map_toplevel(&mut c, "b", 300, 200).id;
-        h.state
-            .open_snap_assist(a, vec![(1, Rect::new(512, 0, 512, 700))]);
+        h.state.open_snap_assist(a, vec![(1, Rect::new(512, 0, 512, 700))]);
         assert!(h.state.snap_assist_open());
         let (x, y) = press_cell(&mut h, b);
         h.pointer_to(x + 5.0, y);
@@ -2734,20 +2521,13 @@ mod tests {
         let (dx, dy) = middle(v.rows[0].cells[3]);
         h.finger_down(0, x, y);
         h.finger_cancel(0);
-        assert!(
-            h.state.overview.view.is_some(),
-            "a cancelled tap activates nothing"
-        );
+        assert!(h.state.overview.view.is_some(), "a cancelled tap activates nothing");
         h.finger_down(0, x, y);
         h.finger_to(0, x, y + 30.0);
         h.finger_to(0, dx, dy);
         assert!(h.state.overview_dragging());
         h.finger_cancel(0);
-        assert_eq!(
-            h.state.desktop_of(one),
-            Some(0),
-            "a cancelled drag moves nothing"
-        );
+        assert_eq!(h.state.desktop_of(one), Some(0), "a cancelled drag moves nothing");
         let v = h.state.overview.view.as_ref().expect("the overview stays");
         assert!(v.drag_icon.is_none());
     }
@@ -2763,11 +2543,7 @@ mod tests {
         assert_eq!(h.state.desktop_of(one), Some(0));
         assert!(!h.state.overview_dragging());
         h.button(BTN_LEFT, false);
-        assert_eq!(
-            h.state.desktop_of(one),
-            Some(0),
-            "the late release drops nothing"
-        );
+        assert_eq!(h.state.desktop_of(one), Some(0), "the late release drops nothing");
     }
 
     #[test]
@@ -2855,12 +2631,7 @@ mod tests {
         }
         assert_eq!(h.state.desktops.current, 1);
         assert_eq!(h.state.desktop_of(one), Some(1));
-        let v = h
-            .state
-            .overview
-            .view
-            .as_ref()
-            .expect("the overview stays open");
+        let v = h.state.overview.view.as_ref().expect("the overview stays open");
         assert_eq!(v.windows, [one], "alone on the second desktop");
         assert_eq!(v.model.selected, 0, "still selected");
     }
@@ -2870,9 +2641,7 @@ mod tests {
         let (h, _c, _) = four_desktops();
         let tree = h.state.overview_access().expect("a tree");
         use reprisekit::access::accesskit::{Role, Toggled};
-        let first = tree
-            .find(Role::Button, &h.state.desktop_name(0))
-            .expect("desktop 1");
+        let first = tree.find(Role::Button, &h.state.desktop_name(0)).expect("desktop 1");
         assert_eq!(tree.get(first).unwrap().toggled(), Some(Toggled::True));
     }
 
@@ -2946,9 +2715,8 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(4);
         let mut c = h.connect();
-        let tabs: Vec<crate::harness::Toplevel> = (0..3)
-            .map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200))
-            .collect();
+        let tabs: Vec<crate::harness::Toplevel> =
+            (0..3).map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200)).collect();
         for t in &tabs[1..] {
             h.state.join_tabs(t.id, tabs[0].id, usize::MAX, false);
         }
@@ -2974,9 +2742,8 @@ mod tests {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
-        let tabs: Vec<crate::harness::Toplevel> = (0..3)
-            .map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200))
-            .collect();
+        let tabs: Vec<crate::harness::Toplevel> =
+            (0..3).map(|i| h.map_toplevel(&mut c, &format!("tab{i}"), 300, 200)).collect();
         for t in &tabs[1..] {
             h.state.join_tabs(t.id, tabs[0].id, usize::MAX, false);
         }
@@ -3017,11 +2784,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert!(h.state.overview.view.is_none(), "the overview closed");
         assert_eq!(h.state.focused, Some(shown));
-        assert_eq!(
-            h.state.tabs.groups.shown_of(tabs[0].id),
-            shown,
-            "the same tab shows"
-        );
+        assert_eq!(h.state.tabs.groups.shown_of(tabs[0].id), shown, "the same tab shows");
     }
 
     #[test]
@@ -3102,9 +2865,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-row-wall-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.png");
-        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255]))
-            .save(&a)
-            .unwrap();
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(2);
@@ -3115,11 +2876,7 @@ mod tests {
             v.walls.iter().any(|w| matches!(w.still, Still::Made(_)))
         });
         let v = h.state.overview.view.as_ref().unwrap();
-        assert_eq!(
-            v.walls.len(),
-            1,
-            "the first desktop shows the desktop colour"
-        );
+        assert_eq!(v.walls.len(), 1, "the first desktop shows the desktop colour");
         let walls = &v.rows_drawn.as_ref().expect("a drawn row").walls[0];
         assert!(walls[0].is_none());
         assert!(drawn_made(&walls[1]), "drawn with the still");
@@ -3127,10 +2884,7 @@ mod tests {
             panic!("the still is made");
         };
         let p = overview::wallpaper_box(v.rows[0].pictures[1], 1);
-        assert_eq!(
-            (still.width as i32, still.height as i32),
-            (p.width, p.height)
-        );
+        assert_eq!((still.width as i32, still.height as i32), (p.width, p.height));
         let mid = still.get(p.width / 2, p.height / 2);
         assert_eq!(mid, 0xFF28_5078, "the picture, shrunk");
         h.state.close_overview();
@@ -3142,9 +2896,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-row-kept-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.png");
-        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255]))
-            .save(&a)
-            .unwrap();
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let mut h = crate::harness::Harness::new();
         let o = h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(2);
@@ -3175,9 +2927,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("reprise-row-share-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("a.png");
-        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255]))
-            .save(&a)
-            .unwrap();
+        image::RgbaImage::from_pixel(64, 48, image::Rgba([40, 80, 120, 255])).save(&a).unwrap();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(4);
@@ -3190,11 +2940,7 @@ mod tests {
         });
         let v = h.state.overview.view.as_ref().unwrap();
         assert_eq!(v.sources.len(), 1, "one decode for the three desktops");
-        assert_eq!(
-            v.walls.len(),
-            1,
-            "alike on one output, they share one still"
-        );
+        assert_eq!(v.walls.len(), 1, "alike on one output, they share one still");
         let walls = &v.rows_drawn.as_ref().expect("a drawn row").walls[0];
         assert!(walls[1..].iter().all(drawn_made));
         let stop = v.sources[0].stop.clone();
@@ -3242,10 +2988,7 @@ mod tests {
             v.walls.iter().all(|w| matches!(w.still, Still::Made(_)))
         });
         let v = h.state.overview.view.as_ref().unwrap();
-        assert!(
-            old_stop.load(Ordering::Relaxed),
-            "the smaller decode is stopped"
-        );
+        assert!(old_stop.load(Ordering::Relaxed), "the smaller decode is stopped");
         assert_eq!(v.sources.len(), 1);
         let want = v.walls[0].key.cut();
         assert!(!Cut::covers(Some(old_cut), want), "scale 2 wants more");
@@ -3267,10 +3010,7 @@ mod tests {
             let (mut h, _, dir) = shared_wall(name, (64, 48), position);
             let v = h.state.overview.view.as_ref().unwrap();
             assert_eq!(v.sources.len(), 1);
-            assert!(
-                matches!(v.sources[0].picture, Held::Released),
-                "{name}: no picture held"
-            );
+            assert!(matches!(v.sources[0].picture, Held::Released), "{name}: no picture held");
             h.state.close_overview();
             std::fs::remove_dir_all(&dir).ok();
         }
@@ -3278,10 +3018,7 @@ mod tests {
 
     #[test]
     fn a_center_or_tile_desk_shows_its_old_still_until_the_new_one_is_composed() {
-        for (name, position) in [
-            ("old-center", Position::Center),
-            ("old-tile", Position::Tile),
-        ] {
+        for (name, position) in [("old-center", Position::Center), ("old-tile", Position::Tile)] {
             let (mut h, o, dir) = shared_wall(name, (64, 48), position);
             // Jobs from here on land on the loop, not at once.
             crate::fsjobs::setup(&mut h.state);
@@ -3289,19 +3026,11 @@ mod tests {
             h.state.update_layout();
             let v = h.state.overview.view.as_ref().unwrap();
             assert_eq!(v.walls.len(), 1);
-            let Still::Making {
-                stand_in: Some(old),
-                ..
-            } = &v.walls[0].still
-            else {
+            let Still::Making { stand_in: Some(old), .. } = &v.walls[0].still else {
                 panic!("{name}: the new still is made from a new decode");
             };
             let (sw, sh) = v.walls[0].key.size();
-            assert_eq!(
-                (old.width, old.height),
-                (sw, sh),
-                "{name}: resampled to the new box"
-            );
+            assert_eq!((old.width, old.height), (sw, sh), "{name}: resampled to the new box");
             let mid = old.get(sw as i32 / 2, sh as i32 / 2);
             assert_eq!(mid, 0xFF28_5078, "{name}: the picture");
             let walls = &v.rows_drawn.as_ref().unwrap().walls[0];
@@ -3329,21 +3058,14 @@ mod tests {
         let v = h.state.overview.view.as_mut().unwrap();
         assert!(!Cut::covers(Some(v.sources[0].cut), fresh.cut()));
         for (key, decode) in [(composing.clone(), false), (waiting.clone(), true)] {
-            let still = Still::Making {
-                decode,
-                stand_in: None,
-            };
+            let still = Still::Making { decode, stand_in: None };
             v.walls.push(Wall { key, still });
         }
         let wanted = [vec![Some(composing), Some(waiting.clone()), Some(fresh)]];
         h.state.keep_overview_walls(&wanted);
         let v = h.state.overview.view.as_ref().unwrap();
         assert_eq!(v.sources.len(), 1);
-        assert_eq!(
-            v.sources[0].cut,
-            waiting.cut(),
-            "the waiting still's cut, the larger"
-        );
+        assert_eq!(v.sources[0].cut, waiting.cut(), "the waiting still's cut, the larger");
         h.state.close_overview();
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -3375,10 +3097,9 @@ mod tests {
 
     #[test]
     fn a_center_or_tile_desk_drops_its_old_still_when_the_colour_changes() {
-        for (name, position) in [
-            ("colour-center", Position::Center),
-            ("colour-tile", Position::Tile),
-        ] {
+        for (name, position) in
+            [("colour-center", Position::Center), ("colour-tile", Position::Tile)]
+        {
             let (mut h, _, dir) = shared_wall(name, (64, 48), position);
             crate::fsjobs::setup(&mut h.state);
             h.state.config.theme.colors.background = crate::theme::Color::rgb(32, 64, 96);
@@ -3412,10 +3133,7 @@ mod tests {
         let v = h.state.overview.view.as_ref().unwrap();
         assert!(matches!(v.sources[0].picture, Held::Failed));
         let walls = &v.rows_drawn.as_ref().expect("a drawn row").walls[0];
-        assert!(
-            matches!(walls[1], Some((_, Stage::Failed))),
-            "drawn in the desktop colour"
-        );
+        assert!(matches!(walls[1], Some((_, Stage::Failed))), "drawn in the desktop colour");
         h.state.close_overview();
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -3426,14 +3144,10 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.state.set_desktop_count(2);
         let mut c = h.connect();
-        let windows: Vec<crate::harness::Toplevel> = (0..=DESK_LIVE)
-            .map(|i| h.map_toplevel(&mut c, &format!("w{i}"), 300, 200))
-            .collect();
+        let windows: Vec<crate::harness::Toplevel> =
+            (0..=DESK_LIVE).map(|i| h.map_toplevel(&mut c, &format!("w{i}"), 300, 200)).collect();
         h.state.open_overview();
-        assert!(
-            desk_pictures(&h, 0)[0].is_none(),
-            "the bottom one is an outline"
-        );
+        assert!(desk_pictures(&h, 0)[0].is_none(), "the bottom one is an outline");
         c.destroy(*windows.last().unwrap());
         h.roundtrip(&mut c);
         h.dispatch();
@@ -3444,11 +3158,7 @@ mod tests {
             .collect();
         let v = h.state.overview.view.as_ref().unwrap();
         let desk = v.row_pictures[0].desks[0].tree;
-        assert_eq!(
-            h.state.scene.children(desk),
-            &buffers[..],
-            "stacked bottom to top"
-        );
+        assert_eq!(h.state.scene.children(desk), &buffers[..], "stacked bottom to top");
     }
 
     #[test]

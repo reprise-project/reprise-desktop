@@ -40,25 +40,15 @@ fn each_verb_round_trips_through_its_command_line() {
         Verb::PpdOption("Lab".into(), "media".into(), "iso_a4_210x297mm".into()),
         Verb::QueueDefault("Lab".into(), "print-quality".into(), "4".into()),
         Verb::DropDefault("Lab".into(), "sides".into()),
-        Verb::QueueSetting(
-            "Lab".into(),
-            "job-sheets-default".into(),
-            "none,none".into(),
-        ),
+        Verb::QueueSetting("Lab".into(), "job-sheets-default".into(), "none,none".into()),
         Verb::MoveJobs("Lab".into(), "Office".into()),
         Verb::Cancel(4),
         Verb::Purge(5),
         Verb::Hold(6),
         Verb::Release(7),
         Verb::Restart(8),
-        Verb::Devices {
-            secs: 10,
-            exclude: vec!["dnssd".into(), "snmp".into()],
-        },
-        Verb::Devices {
-            secs: 5,
-            exclude: Vec::new(),
-        },
+        Verb::Devices { secs: 10, exclude: vec!["dnssd".into(), "snmp".into()] },
+        Verb::Devices { secs: 5, exclude: Vec::new() },
     ];
     let args: Vec<String> = all.iter().flat_map(Verb::args).collect();
     assert_eq!(parse(&args), Ok(all));
@@ -96,14 +86,8 @@ fn each_verb_runs_one_tool_with_each_value_its_own_argument() {
         (Verb::Default(n()), ("lpadmin", "-d|Lab")),
         (Verb::Info(n(), "a b".into()), ("lpadmin", "-p|Lab|-D|a b")),
         (Verb::Location(n(), "a".into()), ("lpadmin", "-p|Lab|-L|a")),
-        (
-            Verb::Device(n(), "lpd://h/q".into()),
-            ("lpadmin", "-p|Lab|-v|lpd://h/q"),
-        ),
-        (
-            Verb::Share(n(), false),
-            ("lpadmin", "-p|Lab|-o|printer-is-shared=false"),
-        ),
+        (Verb::Device(n(), "lpd://h/q".into()), ("lpadmin", "-p|Lab|-v|lpd://h/q")),
+        (Verb::Share(n(), false), ("lpadmin", "-p|Lab|-o|printer-is-shared=false")),
         (
             Verb::PpdOption(n(), "Duplex".into(), "None".into()),
             ("lpadmin", "-p|Lab|-o|Duplex=None"),
@@ -112,28 +96,19 @@ fn each_verb_runs_one_tool_with_each_value_its_own_argument() {
             Verb::QueueDefault(n(), "media".into(), "na_letter_8.5x11in".into()),
             ("lpadmin", "-p|Lab|-o|media-default=na_letter_8.5x11in"),
         ),
-        (
-            Verb::DropDefault(n(), "media".into()),
-            ("lpadmin", "-p|Lab|-R|media-default"),
-        ),
+        (Verb::DropDefault(n(), "media".into()), ("lpadmin", "-p|Lab|-R|media-default")),
         (
             Verb::QueueSetting(n(), "printer-op-policy".into(), "default".into()),
             ("lpadmin", "-p|Lab|-o|printer-op-policy=default"),
         ),
-        (
-            Verb::MoveJobs(n(), "Office".into()),
-            ("lpmove", "Lab|Office"),
-        ),
+        (Verb::MoveJobs(n(), "Office".into()), ("lpmove", "Lab|Office")),
         (Verb::Cancel(4), ("cancel", "4")),
         (Verb::Purge(4), ("cancel", "-x|4")),
         (Verb::Hold(4), ("lp", "-i|4|-H|hold")),
         (Verb::Release(4), ("lp", "-i|4|-H|resume")),
         (Verb::Restart(4), ("lp", "-i|4|-H|restart")),
         (
-            Verb::Devices {
-                secs: 10,
-                exclude: vec!["dnssd".into()],
-            },
+            Verb::Devices { secs: 10, exclude: vec!["dnssd".into()] },
             ("lpinfo", "-l|--timeout|10|--exclude-schemes|dnssd|-v"),
         ),
     ] {
@@ -148,33 +123,16 @@ fn names_cupsd_or_a_tool_would_misread_are_refused() {
         "", "-x", "a b", "a/b", "a#b", "a@b", "a?b", "a'b", "a\"b", "a\\b", "a\x7fb", "a\nb",
         "a\tb", &long,
     ] {
-        assert_eq!(
-            parse(&line(&format!("delete|{bad}"))),
-            Err(Refused::Name),
-            "{bad:?}"
-        );
-        assert_eq!(
-            parse(&line(&format!("move-jobs|Lab|{bad}"))),
-            Err(Refused::Name),
-            "{bad:?}"
-        );
+        assert_eq!(parse(&line(&format!("delete|{bad}"))), Err(Refused::Name), "{bad:?}");
+        assert_eq!(parse(&line(&format!("move-jobs|Lab|{bad}"))), Err(Refused::Name), "{bad:?}");
     }
     assert!(parse(&line("delete|Bürodrucker")).is_ok());
 }
 
 #[test]
 fn an_address_with_a_user_name_or_no_scheme_is_refused() {
-    for uri in [
-        "smb://ann:secret@server/lab",
-        "smb://dom;u:p@h",
-        "ipp://u:p@h/q",
-        "socket:u:p@h",
-    ] {
-        assert_eq!(
-            parse(&line(&format!("device|Lab|{uri}"))),
-            Err(Refused::Userinfo),
-            "{uri}"
-        );
+    for uri in ["smb://ann:secret@server/lab", "smb://dom;u:p@h", "ipp://u:p@h/q", "socket:u:p@h"] {
+        assert_eq!(parse(&line(&format!("device|Lab|{uri}"))), Err(Refused::Userinfo), "{uri}");
     }
     for uri in [
         "",
@@ -186,45 +144,26 @@ fn an_address_with_a_user_name_or_no_scheme_is_refused() {
         "FILE:///etc/passwd",
         "File:/dev/null",
     ] {
-        assert_eq!(
-            parse(&line(&format!("device|Lab|{uri}"))),
-            Err(Refused::Uri),
-            "{uri:?}"
-        );
+        assert_eq!(parse(&line(&format!("device|Lab|{uri}"))), Err(Refused::Uri), "{uri:?}");
     }
-    for uri in [
-        "ipp://h/printers/a@b",
-        "usb://HP/P1102?serial=A@B",
-        "socket://h:9100",
-    ] {
+    for uri in ["ipp://h/printers/a@b", "usb://HP/P1102?serial=A@B", "socket://h:9100"] {
         assert!(parse(&line(&format!("device|Lab|{uri}"))).is_ok(), "{uri}");
     }
 }
 
 #[test]
 fn a_driver_named_as_a_path_is_refused() {
-    for ppd in [
-        "/etc/shadow",
-        "../../etc/shadow",
-        "lsb/../../x.ppd",
-        "drv:///x/..",
-        "drv:///%2e%2e/x.ppd",
-    ] {
+    for ppd in
+        ["/etc/shadow", "../../etc/shadow", "lsb/../../x.ppd", "drv:///x/..", "drv:///%2e%2e/x.ppd"]
+    {
         assert_eq!(
             parse(&line(&format!("add|Lab|ipp://h/q|ppd:{ppd}|Lab|Room"))),
             Err(Refused::Driver),
             "{ppd}"
         );
     }
-    for ppd in [
-        "drv:///sample.drv/generic.ppd",
-        "lsb/usr/hp/hp-laser.ppd",
-        "a..b.ppd",
-    ] {
-        assert!(
-            parse(&line(&format!("add|Lab|ipp://h/q|ppd:{ppd}|Lab|Room"))).is_ok(),
-            "{ppd}"
-        );
+    for ppd in ["drv:///sample.drv/generic.ppd", "lsb/usr/hp/hp-laser.ppd", "a..b.ppd"] {
+        assert!(parse(&line(&format!("add|Lab|ipp://h/q|ppd:{ppd}|Lab|Room"))).is_ok(), "{ppd}");
     }
 }
 
@@ -248,20 +187,10 @@ fn option_values_lpadmin_would_split_and_queue_settings_by_another_verb_are_refu
         "a=b",
         "",
     ] {
-        assert_eq!(
-            parse(&line(&format!("ppd-option|Lab|{k}|x"))),
-            Err(Refused::Option),
-            "{k:?}"
-        );
+        assert_eq!(parse(&line(&format!("ppd-option|Lab|{k}|x"))), Err(Refused::Option), "{k:?}");
     }
-    assert_eq!(
-        parse(&line("queue-setting|Lab|device-uri|file:/dev/null")),
-        Err(Refused::Option)
-    );
-    assert_eq!(
-        parse(&line("queue-default|Lab|a b|x")),
-        Err(Refused::Option)
-    );
+    assert_eq!(parse(&line("queue-setting|Lab|device-uri|file:/dev/null")), Err(Refused::Option));
+    assert_eq!(parse(&line("queue-default|Lab|a b|x")), Err(Refused::Option));
 }
 
 #[test]

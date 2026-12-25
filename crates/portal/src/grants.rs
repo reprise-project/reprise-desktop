@@ -77,13 +77,7 @@ fn read_list(file: &Path) -> std::io::Result<Vec<Grant>> {
 
 /// What the store's `Changed` carries: the table, the entry's id, whether it went, its data and
 /// the apps it still allows.
-type Changed = (
-    String,
-    String,
-    bool,
-    OwnedVariant,
-    HashMap<String, Vec<String>>,
-);
+type Changed = (String, String, bool, OwnedVariant, HashMap<String, Vec<String>>);
 
 /// What a change in the store asks for besides the list's own.
 #[derive(Debug, PartialEq, Eq)]
@@ -404,13 +398,7 @@ impl Grants {
         let (app, id) = (app.to_string(), id.to_string());
         self.turn(move |b| {
             if b.at(kind, &app, &id).is_none() {
-                b.list.push(Grant {
-                    kind,
-                    app,
-                    id,
-                    persist: STORED,
-                    left: false,
-                });
+                b.list.push(Grant { kind, app, id, persist: STORED, left: false });
             }
         })
         .await;
@@ -529,8 +517,7 @@ async fn stored(conn: &zbus::Connection) -> zbus::Result<Vec<(Kind, Entry)>> {
 /// Delete token `id`, which the frontend stores for one app alone.
 async fn delete_entry(conn: &zbus::Connection, kind: Kind, id: &str) -> zbus::Result<()> {
     let body = (kind.table(), id);
-    conn.call_method(Some(STORE), STORE_PATH, Some(STORE), "Delete", &body)
-        .await?;
+    conn.call_method(Some(STORE), STORE_PATH, Some(STORE), "Delete", &body).await?;
     Ok(())
 }
 
@@ -644,18 +631,13 @@ pub(crate) mod tests {
     pub(crate) const ID: &str = "0123";
     const APP: &str = "org.example.A";
     const TOKEN: &str = "token";
-    const WHAT: [(Kind, &str); 2] = [
-        (Kind::Screen, "output:DP-1"),
-        (Kind::Control, "remote-desktop:3"),
-    ];
+    const WHAT: [(Kind, &str); 2] =
+        [(Kind::Screen, "output:DP-1"), (Kind::Control, "remote-desktop:3")];
 
     /// The store's entries by table and id: the apps with their values, and the data.
     pub(crate) type Rows =
         Arc<Mutex<BTreeMap<(String, String), (HashMap<String, Vec<String>>, OwnedVariant)>>>;
-    type Row = (
-        (String, String),
-        (HashMap<String, Vec<String>>, OwnedVariant),
-    );
+    type Row = ((String, String), (HashMap<String, Vec<String>>, OwnedVariant));
 
     fn data(app: &str, id: &str, what: &str) -> OwnedVariant {
         let token = Variant::from(crate::kept_data(app, id, what));
@@ -765,25 +747,14 @@ pub(crate) mod tests {
                 .await
                 .unwrap();
             let portal = crate::lockmode::tests::connect(&bus).await;
-            Some(Desk {
-                _bus: bus,
-                store,
-                portal,
-                rows,
-                dir: tempfile::tempdir().unwrap(),
-            })
+            Some(Desk { _bus: bus, store, portal, rows, dir: tempfile::tempdir().unwrap() })
         }
 
         fn start(&self) -> Forget {
             let (grants, keeper) = Grants::kept_in(self.dir.path().join("deep/remembered"));
             let sessions = Sessions::default();
             zruntime::spawn(keeper.run(self.portal.clone(), sessions.clone())).detach();
-            Forget {
-                grants,
-                sessions,
-                stops: None,
-                host_only: Default::default(),
-            }
+            Forget { grants, sessions, stops: None, host_only: Default::default() }
         }
 
         /// The frontend writes `app`'s token for grant `id`. Called over the portal's own
@@ -879,10 +850,7 @@ pub(crate) mod tests {
                 assert!(portal.grants.stands(kind, APP, &id).await, "{kind:?}");
             }
             let other = "org.example.B";
-            assert!(
-                !portal.grants.claim(kind, other, &id).await,
-                "another app's"
-            );
+            assert!(!portal.grants.claim(kind, other, &id).await, "another app's");
             let wrong = Kind::ALL.into_iter().find(|k| *k != kind).unwrap();
             assert!(!portal.grants.claim(wrong, APP, &id).await);
         });
@@ -946,11 +914,7 @@ pub(crate) mod tests {
                 } else {
                     desk.rows.lock().unwrap().remove(&broken);
                 }
-                assert_eq!(
-                    again.grants.claim(kind, APP, &id).await,
-                    !forgotten,
-                    "{way}"
-                );
+                assert_eq!(again.grants.claim(kind, APP, &id).await, !forgotten, "{way}");
             }
             assert!(desk.emptied().await);
         });
@@ -1009,10 +973,7 @@ pub(crate) mod tests {
             assert!(!what.is_empty());
             let nowhere = reprisebus::peer::HostOnly::under(desk.dir.path());
             for (host_only, refused) in [(nowhere, true), (Default::default(), false)] {
-                let forget = Forget {
-                    host_only,
-                    ..portal.clone()
-                };
+                let forget = Forget { host_only, ..portal.clone() };
                 reprisebus::testbus::serve(&desk.portal, crate::PATH, forget).await;
                 let portal_name = desk.portal.unique_name().map(|n| n.to_string());
                 let body = (kind.table(), APP);
@@ -1041,10 +1002,8 @@ pub(crate) mod tests {
                 let token = (vendor.to_string(), version, text.try_to_owned().unwrap());
                 Variant::from(token).try_to_owned().unwrap()
             };
-            let rows = [
-                ("earlier", token(crate::RESTORE_VENDOR, 3)),
-                ("theirs", token("GNOME", 1)),
-            ];
+            let rows =
+                [("earlier", token(crate::RESTORE_VENDOR, 3)), ("theirs", token("GNOME", 1))];
             for (id, data) in rows {
                 let key = (Kind::Screen.table().to_string(), id.to_string());
                 desk.rows.lock().unwrap().insert(key, (yes(APP), data));
@@ -1069,11 +1028,7 @@ pub(crate) mod tests {
         let ((table, token), (apps, data)) = row(Kind::Screen, TOKEN, APP, &id, "output:DP-1");
         let written = (table, token, false, data, apps);
         assert_eq!(book.hear(&written), Then::Nothing);
-        let entry = Entry {
-            id: TOKEN.into(),
-            apps: yes(APP),
-            data: written.3,
-        };
+        let entry = Entry { id: TOKEN.into(), apps: yes(APP), data: written.3 };
         assert_eq!(book.sweep(vec![(Kind::Screen, entry)]), []);
         assert!(book.claim(Kind::Screen, APP, &id));
     }

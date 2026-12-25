@@ -55,20 +55,16 @@ fn item_name(item: &TrayItem) -> &str {
 }
 
 fn first_line<'a>(texts: &[&'a String]) -> &'a str {
-    texts
-        .iter()
-        .find_map(|s| s.lines().map(str::trim).find(|l| !l.is_empty()))
-        .unwrap_or("")
+    texts.iter().find_map(|s| s.lines().map(str::trim).find(|l| !l.is_empty())).unwrap_or("")
 }
 
 /// A name and the line under it. Glass names the item by its title with its tip below; Classic
 /// lists it by its tip.
 fn live_words(w: Wording, i: &TrayItem) -> (String, String) {
     match w {
-        Wording::Glass => (
-            first_line(&[&i.title, &i.key]).to_string(),
-            first_line(&[&i.tooltip]).to_string(),
-        ),
+        Wording::Glass => {
+            (first_line(&[&i.title, &i.key]).to_string(), first_line(&[&i.tooltip]).to_string())
+        }
         Wording::Classic => (item_name(i).to_string(), String::new()),
     }
 }
@@ -122,14 +118,7 @@ pub fn customize(state: &mut State) {
         .map(|(key, r)| {
             let icon = past_row_icon(&mut state.icons, interface, &r, list);
             let (name, detail) = past_words(wording, &key, &r);
-            Entry {
-                name,
-                detail,
-                key,
-                icon,
-                passive: false,
-                behaviour: r.behaviour,
-            }
+            Entry { name, detail, key, icon, passive: false, behaviour: r.behaviour }
         })
         .collect();
     let t = TrayCustomize::new(wording, current, past, all_icons, metrics);
@@ -163,14 +152,7 @@ pub(super) fn remember(
         };
         choices.insert(
             key.clone(),
-            Remembered {
-                behaviour: *b,
-                name,
-                icon,
-                icon_trusted: true,
-                app_id,
-                art,
-            },
+            Remembered { behaviour: *b, name, icon, icon_trusted: true, app_id, art },
         );
     }
 }
@@ -216,9 +198,7 @@ fn system_entries(state: &mut State, w: Wording) -> Vec<Entry> {
             let picture = match item {
                 Some(i) => live_icon(interface, i, list, &stand_in),
                 None => {
-                    let art = icon
-                        .art()
-                        .map(|a| art_sources(interface, a, &list_sizes(list)));
+                    let art = icon.art().map(|a| art_sources(interface, a, &list_sizes(list)));
                     art.unwrap_or_else(|| past_icon(&mut state.icons, Some(theme_icon(icon)), list))
                         .into()
                 }
@@ -229,11 +209,7 @@ fn system_entries(state: &mut State, w: Wording) -> Vec<Entry> {
                 detail,
                 icon: picture,
                 passive: false,
-                behaviour: if off.contains(&icon) {
-                    Behaviour::Hide
-                } else {
-                    Behaviour::Show
-                },
+                behaviour: if off.contains(&icon) { Behaviour::Hide } else { Behaviour::Show },
             }
         })
         .collect()
@@ -306,14 +282,7 @@ pub(super) fn pick(state: &mut State, key: String, b: Behaviour) {
     }
     let behaviours = vec![(key, b)];
     let list = List::Items;
-    apply_choices(
-        state,
-        Choices {
-            list,
-            behaviours,
-            all_icons: None,
-        },
-    );
+    apply_choices(state, Choices { list, behaviours, all_icons: None });
     crate::access::touch(state);
 }
 
@@ -346,9 +315,8 @@ pub(crate) fn customize_icon_landed(state: &mut State, keys: &[&str]) {
                 repicture(t, live, &tray.choices, &mut state.icons, i);
                 true
             }
-            _ => (keys.iter()).fold(false, |r, k| {
-                refill_past(t, &tray.choices, &mut state.icons, k, i) | r
-            }),
+            _ => (keys.iter())
+                .fold(false, |r, k| refill_past(t, &tray.choices, &mut state.icons, k, i) | r),
         };
         if changed {
             refilled.push(n);
@@ -378,11 +346,7 @@ pub(crate) fn customize_interface_changed(state: &mut State) {
     let w = Wording::of(&state.config.theme);
     let system_open = (state.dialogs.views.iter())
         .any(|v| v.dialog.tray().is_some_and(|t| t.list == List::System));
-    let system = if system_open {
-        system_entries(state, w)
-    } else {
-        Vec::new()
-    };
+    let system = if system_open { system_entries(state, w) } else { Vec::new() };
     let Some(tray) = state.tray.as_ref() else {
         return;
     };
@@ -480,9 +444,7 @@ fn past_row_icon(
     r: &Remembered,
     list: i32,
 ) -> Arc<[IconSource]> {
-    past_art(i, r, list)
-        .unwrap_or_else(|| past_icon(icons, r.icon.as_deref(), list))
-        .into()
+    past_art(i, r, list).unwrap_or_else(|| past_icon(icons, r.icon.as_deref(), list)).into()
 }
 
 /// For remembered rows whose kept icon is `file`, unless interface `i` draws their art; true if any

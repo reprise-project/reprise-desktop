@@ -73,10 +73,8 @@ struct Ended {
 
 async fn ended(conn: &Connection) -> zbus::Result<Ended> {
     // PID 0 is the caller's own.
-    let path: OwnedObjectPath = systemd::call(conn, "GetUnitByPID", &(0u32,))
-        .await?
-        .body()
-        .deserialize()?;
+    let path: OwnedObjectPath =
+        systemd::call(conn, "GetUnitByPID", &(0u32,)).await?.body().deserialize()?;
     let unit = systemd::get_all(conn, &path, UNIT).await?;
     let job = prop::<(u32, OwnedObjectPath)>(&unit, "Job").filter(|(id, _)| *id != 0);
     let kind = match job {
@@ -88,9 +86,7 @@ async fn ended(conn: &Connection) -> zbus::Result<Ended> {
     };
     Ok(Ended {
         service: prop(&unit, "Id").unwrap_or_default(),
-        file: prop::<String>(&unit, "FragmentPath")
-            .unwrap_or_default()
-            .into(),
+        file: prop::<String>(&unit, "FragmentPath").unwrap_or_default().into(),
         at: prop(&unit, "InactiveExitTimestamp").unwrap_or(0),
         asked: matches!(kind.as_str(), "stop" | "restart"),
     })
@@ -160,10 +156,7 @@ fn tell_on(
     body: String,
     start: impl FnOnce() -> io::Result<()>,
 ) -> zbus::Result<()> {
-    let mut failure = Failure {
-        run: Source::new("", id),
-        body,
-    };
+    let mut failure = Failure { run: Source::new("", id), body };
     let handed = match ended {
         Ok(run) if run.asked => return Ok(()),
         Ok(run) => {
@@ -209,9 +202,7 @@ async fn ask(conn: &Connection, failure: &Failure) -> zbus::Result<bool> {
         Err(e) => return Err(e.into()),
     };
     if peer::sandboxed(conn, &owner).await {
-        return Err(zbus::Error::Failure(format!(
-            "{NAME} is a sandboxed program's"
-        )));
+        return Err(zbus::Error::Failure(format!("{NAME} is a sandboxed program's")));
     }
     let run = failure.run.run.as_deref().unwrap_or_default();
     let service = failure.run.service.as_str();
@@ -266,16 +257,9 @@ impl Follower {
         #[zbus(header)] header: Header<'_>,
     ) -> fdo::Result<()> {
         self.host_only.check(conn, &header).await?;
-        let failure = Failure {
-            run: Source::new(&service, &run),
-            body,
-        };
+        let failure = Failure { run: Source::new(&service, &run), body };
         let (tx, shown) = async_channel::bounded(1);
-        let asked = Asked {
-            failure,
-            at,
-            shown: tx,
-        };
+        let asked = Asked { failure, at, shown: tx };
         let ending = |_| fdo::Error::NoReply("the follower is ending".into());
         (self.asked.send(asked).await).map_err(|_| ending(()))?;
         let shown = shown.recv().await.map_err(|_| ending(()))?;
@@ -303,17 +287,11 @@ async fn following(
         Event(Event),
     }
     let (asked, asks) = async_channel::unbounded();
-    let follower = Follower {
-        asked,
-        host_only: HostOnly::default(),
-    };
+    let follower = Follower { asked, host_only: HostOnly::default() };
     // Subscribed before the first balloon, so no click on it is missed.
     let events = notify::events(conn).await;
     conn.object_server().at(PATH, follower).await?;
-    match conn
-        .request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE)
-        .await
-    {
+    match conn.request_name_with_flags(NAME, RequestNameFlags::DO_NOT_QUEUE).await {
         Ok(RequestNameReply::PrimaryOwner) => {}
         Ok(_) | Err(zbus::Error::NameTaken) => return Ok(()),
         Err(e) => return Err(e),
@@ -323,18 +301,12 @@ async fn following(
     let mut token = None;
     loop {
         let came = match up.is_empty() {
-            true => within(linger, async { Ok(next.next().await) })
-                .await
-                .ok()
-                .flatten(),
+            true => within(linger, async { Ok(next.next().await) }).await.ok().flatten(),
             false => next.next().await,
         };
         match came {
             Some(Next::Asked(asked)) if !asked.fresh() => {
-                log::info!(
-                    "{}: its caller showed this notice",
-                    asked.failure.run.service
-                );
+                log::info!("{}: its caller showed this notice", asked.failure.run.service);
             }
             Some(Next::Asked(Asked { failure, shown, .. })) => {
                 let sent = failure.send(conn, true).await;
@@ -404,40 +376,16 @@ mod tests {
     #[test]
     fn only_a_run_that_did_not_succeed_is_told() {
         for (result, code, status, said) in [
-            (
-                "exit-code",
-                "exited",
-                "2",
-                "'Back up' exited with status 2.",
-            ),
-            (
-                "signal",
-                "killed",
-                "KILL",
-                "'Back up' was ended by signal KILL.",
-            ),
-            (
-                "core-dump",
-                "dumped",
-                "SEGV",
-                "'Back up' was ended by signal SEGV.",
-            ),
+            ("exit-code", "exited", "2", "'Back up' exited with status 2."),
+            ("signal", "killed", "KILL", "'Back up' was ended by signal KILL."),
+            ("core-dump", "dumped", "SEGV", "'Back up' was ended by signal SEGV."),
             ("timeout", "killed", "TERM", "'Back up' ran out of time."),
             ("oom-kill", "killed", "KILL", "'Back up' ran out of memory."),
             ("resources", "", "", "'Back up' could not be started."),
-            (
-                "start-limit-hit",
-                "",
-                "",
-                "'Back up' was started too often.",
-            ),
+            ("start-limit-hit", "", "", "'Back up' was started too often."),
             ("watchdog", "killed", "ABRT", "'Back up' failed: watchdog."),
         ] {
-            assert_eq!(
-                text("Back up", result, code, status),
-                Some(said.to_string()),
-                "{result}"
-            );
+            assert_eq!(text("Back up", result, code, status), Some(said.to_string()), "{result}");
         }
         assert_eq!(text("Back up", "success", "exited", "0"), None);
         assert_eq!(
@@ -497,12 +445,9 @@ mod tests {
 
     #[test]
     fn only_a_run_with_a_stop_under_way_was_asked_to_end() {
-        for (job, asked) in [
-            (None, false),
-            (Some("start"), false),
-            (Some("stop"), true),
-            (Some("restart"), true),
-        ] {
+        for (job, asked) in
+            [(None, false), (Some("start"), false), (Some("stop"), true), (Some("restart"), true)]
+        {
             let Some(bus) = bus_with_no_services() else {
                 return;
             };
@@ -527,12 +472,8 @@ mod tests {
         let (runs, file) = (tmp.path().join("runs"), tmp.path().join("there.service"));
         std::fs::write(&file, "").unwrap();
         for (file, left) in [(file, 1), (tmp.path().join("gone"), 0), (PathBuf::new(), 0)] {
-            let ended = Ended {
-                service: "reprise-task-back-up.service".into(),
-                file,
-                at: 1,
-                asked: true,
-            };
+            let ended =
+                Ended { service: "reprise-task-back-up.service".into(), file, at: 1, asked: true };
             keep(&runs, &ended, &Run::default()).unwrap();
             assert_eq!(std::fs::read_dir(&runs).unwrap().count(), left);
         }
@@ -622,11 +563,7 @@ mod tests {
             return;
         };
         let (_manager, (_server, sent), conn) = zbus::block_on(async {
-            (
-                manager(&bus, Some("stop")).await,
-                server(&bus).await,
-                connect(&bus.1).await,
-            )
+            (manager(&bus, Some("stop")).await, server(&bus).await, connect(&bus.1).await)
         });
         tell_on(&conn, word(&conn), RUN, "ended by TERM".into(), never).unwrap();
         assert_eq!(bodies(&sent), [""; 0]);
@@ -638,11 +575,7 @@ mod tests {
             return;
         };
         let (_manager, (server, sent), conn) = zbus::block_on(async {
-            (
-                manager(&bus, None).await,
-                server(&bus).await,
-                connect(&bus.1).await,
-            )
+            (manager(&bus, None).await, server(&bus).await, connect(&bus.1).await)
         });
         let opened = Opened::default();
         let mut started = None;
@@ -663,9 +596,7 @@ mod tests {
             body(&emitter.set_destination(to)).expect(member);
         };
         let emit = |member: &'static str, id: u32, arg: &'static str| {
-            signal(member, &|e| {
-                zbus::block_on(e.emit(SERVER, member, &(id, arg)))
-            })
+            signal(member, &|e| zbus::block_on(e.emit(SERVER, member, &(id, arg))))
         };
         let closed = |id: u32| {
             signal("NotificationClosed", &|e| {
@@ -683,16 +614,10 @@ mod tests {
         closed(2);
         thread.join().unwrap();
         let service = "reprise-task-back-up.service";
-        let token = Handoff {
-            token: Some("token-1".into()),
-            by_key: false,
-        };
+        let token = Handoff { token: Some("token-1".into()), by_key: false };
         assert_eq!(
             *lock(&opened),
-            [
-                (Source::new(service, RUN), token),
-                (Source::new(service, ""), Handoff::default()),
-            ]
+            [(Source::new(service, RUN), token), (Source::new(service, ""), Handoff::default()),]
         );
     }
 
@@ -719,11 +644,7 @@ mod tests {
             return;
         };
         let (_manager, (_server, sent), conn) = zbus::block_on(async {
-            (
-                manager(&bus, None).await,
-                server(&bus).await,
-                connect(&bus.1).await,
-            )
+            (manager(&bus, None).await, server(&bus).await, connect(&bus.1).await)
         });
         let ending = zbus::block_on(async {
             let c = connect(&bus.1).await;
@@ -740,11 +661,7 @@ mod tests {
         drop(ending);
         let sent = lock(&sent);
         assert_eq!(sent.len(), 1);
-        assert_eq!(
-            sent[0].1.len(),
-            4,
-            "the new follower's, which opens the run"
-        );
+        assert_eq!(sent[0].1.len(), 4, "the new follower's, which opens the run");
     }
 
     #[test]
@@ -758,10 +675,7 @@ mod tests {
         let _manager = zbus::block_on(manager(&bus, None));
         let gone = || Err(io::ErrorKind::NotFound.into());
         tell_on(&conn, word(&conn), RUN, "no program".into(), gone).unwrap();
-        assert_eq!(
-            *lock(&sent),
-            [("no manager".into(), vec![]), ("no program".into(), vec![])]
-        );
+        assert_eq!(*lock(&sent), [("no manager".into(), vec![]), ("no program".into(), vec![])]);
     }
 
     #[test]
@@ -770,20 +684,13 @@ mod tests {
             return;
         };
         let (_manager, _server, conn) = zbus::block_on(async {
-            (
-                manager(&bus, None).await,
-                server(&bus).await,
-                connect(&bus.1).await,
-            )
+            (manager(&bus, None).await, server(&bus).await, connect(&bus.1).await)
         });
         let start = || {
             follower(&bus, LONG, &Opened::default());
             Ok(())
         };
-        let failure = Failure {
-            run: Source::new("a.service", RUN),
-            body: "refused".into(),
-        };
+        let failure = Failure { run: Source::new("a.service", RUN), body: "refused".into() };
         let e = hand(&conn, &failure, start).unwrap_err();
         assert!(e.to_string().contains("too many"), "{e}");
     }
@@ -800,10 +707,7 @@ mod tests {
             name = follower(&bus, LONG, &Opened::default()).1;
             Ok(())
         };
-        let failure = Failure {
-            run: Source::new("a.service", RUN),
-            body: "in time".into(),
-        };
+        let failure = Failure { run: Source::new("a.service", RUN), body: "in time".into() };
         hand(&conn, &failure, start).unwrap();
         let given_up = monotonic() - reprisebus::METHOD_TIMEOUT.as_micros() as u64;
         let body = ("a.service", RUN, "late", given_up);

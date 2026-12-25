@@ -2,9 +2,8 @@ use super::*;
 
 fn pick_row(a: &mut SettingsApp, i: usize) {
     let page = &mut a.sheet.pages[Page::Background.index()];
-    if let Some(form::Control::ListBox { list, .. }) = page
-        .item_mut(backgroundpage::WALLPAPER)
-        .map(|i| &mut i.control)
+    if let Some(form::Control::ListBox { list, .. }) =
+        page.item_mut(backgroundpage::WALLPAPER).map(|i| &mut i.control)
     {
         list.select(i, 11);
     }
@@ -21,14 +20,10 @@ fn the_background_list_picks_and_writes_a_builtin() {
     let at = backgroundpage::selected(&a.sheet.pages[Page::Background.index()]);
     assert_eq!(
         at.and_then(|i| a.list_rows.row(i)),
-        Some(backgroundpage::Row::Builtin(
-            backgroundpage::builtin("reprise:tarn/blue").unwrap()
-        ))
+        Some(backgroundpage::Row::Builtin(backgroundpage::builtin("reprise:tarn/blue").unwrap()))
     );
-    let dusk = backgroundpage::builtins()
-        .iter()
-        .position(|b| b.to_string() == "ridges/dusk")
-        .unwrap();
+    let dusk =
+        backgroundpage::builtins().iter().position(|b| b.to_string() == "ridges/dusk").unwrap();
     assert!(
         a.wallpapers.is_empty() && a.slide_folders().is_empty(),
         "a built-in is neither a picture file nor a slideshow folder"
@@ -48,27 +43,17 @@ fn the_background_list_picks_and_writes_a_builtin() {
 fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
     let dir = tmp("per-desktop");
     let path = dir.join("config.toml");
-    std::fs::write(
-        &path,
-        "[workspaces]\ncount = 3\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n",
-    )
-    .unwrap();
+    std::fs::write(&path, "[workspaces]\ncount = 3\n[wallpaper]\nimage = \"reprise:tarn/blue\"\n")
+        .unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let bg = Page::Background.index();
     let use_for = |a: &mut SettingsApp, i: usize| {
         a.sheet.pages[bg].set_combo(backgroundpage::USE_FOR, i);
-        a.sheet_event(propsheet::Event::Page(
-            bg,
-            form::Event::Changed(backgroundpage::USE_FOR),
-        ));
+        a.sheet_event(propsheet::Event::Page(bg, form::Event::Changed(backgroundpage::USE_FOR)));
     };
     let row_of = |uri: &str| {
         let b = backgroundpage::builtin(uri).unwrap();
-        backgroundpage::builtins()
-            .iter()
-            .position(|x| *x == b)
-            .unwrap()
-            + 2
+        backgroundpage::builtins().iter().position(|x| *x == b).unwrap() + 2
     };
     use_for(&mut a, 2);
     assert_eq!(
@@ -88,15 +73,9 @@ fn a_picture_picked_for_one_desktop_is_written_to_its_entry() {
     assert_eq!(a.want.wallpaper_desktops, ["", "reprise:ridges/dusk"]);
     assert!(a.apply());
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        text.contains(r#"desktops = ["", "reprise:ridges/dusk"]"#),
-        "{text}"
-    );
+    assert!(text.contains(r#"desktops = ["", "reprise:ridges/dusk"]"#), "{text}");
     use_for(&mut a, 0);
-    assert_eq!(
-        backgroundpage::selected(&a.sheet.pages[bg]),
-        Some(row_of("reprise:tarn/blue"))
-    );
+    assert_eq!(backgroundpage::selected(&a.sheet.pages[bg]), Some(row_of("reprise:tarn/blue")));
     use_for(&mut a, 2);
     pick_row(&mut a, row_of("reprise:tarn/blue"));
     assert!(a.want.wallpaper_desktops.is_empty());
@@ -120,10 +99,7 @@ fn a_slideshow_folder_survives_a_switch_to_picture_and_its_first_picture_reaches
     let bg = Page::Background.index();
     let mode = |a: &mut SettingsApp, i: usize| {
         a.sheet.pages[bg].set_combo(backgroundpage::MODE, i);
-        a.sheet_event(propsheet::Event::Page(
-            bg,
-            form::Event::Changed(backgroundpage::MODE),
-        ));
+        a.sheet_event(propsheet::Event::Page(bg, form::Event::Changed(backgroundpage::MODE)));
     };
     let name = |p: &Path| p.to_string_lossy().into_owned();
 
@@ -176,11 +152,7 @@ fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
 
     std::fs::write(trips.join("bay.jpg"), b"x").unwrap();
     a.slides_touched.store(true, Ordering::Release);
-    assert_eq!(
-        settle(&mut a),
-        name(&trips.join("bay.jpg")),
-        "bay sorts first"
-    );
+    assert_eq!(settle(&mut a), name(&trips.join("bay.jpg")), "bay sorts first");
 }
 
 /// A folder picked shows its first picture until the compositor picks from it.
@@ -188,10 +160,8 @@ fn a_picture_added_to_the_slideshow_folder_becomes_the_monitors_first_slide() {
 fn the_monitor_follows_the_running_slideshows_picture() {
     let dir = tmp("slide-live");
     let (trips, walks) = (dir.join("Trips"), dir.join("Walks"));
-    for (folder, files) in [
-        (&trips, ["coast.jpg", "lake.jpg"]),
-        (&walks, ["fell.jpg", "moor.jpg"]),
-    ] {
+    for (folder, files) in [(&trips, ["coast.jpg", "lake.jpg"]), (&walks, ["fell.jpg", "moor.jpg"])]
+    {
         std::fs::create_dir_all(folder).unwrap();
         for f in files {
             std::fs::write(folder.join(f), b"x").unwrap();
@@ -220,18 +190,10 @@ fn the_monitor_follows_the_running_slideshows_picture() {
     a.want_preview();
     assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")));
     slide(&mut a, &trips.join("lake.jpg"));
-    assert_eq!(
-        settle(&mut a),
-        name(&trips.join("lake.jpg")),
-        "the next picture"
-    );
+    assert_eq!(settle(&mut a), name(&trips.join("lake.jpg")), "the next picture");
 
     a.slide_folder(walks.clone());
-    assert_eq!(
-        settle(&mut a),
-        name(&walks.join("fell.jpg")),
-        "a folder not yet applied"
-    );
+    assert_eq!(settle(&mut a), name(&walks.join("fell.jpg")), "a folder not yet applied");
     assert!(a.apply());
     assert_eq!(settle(&mut a), name(&walks.join("fell.jpg")));
     slide(&mut a, &walks.join("moor.jpg"));
@@ -249,10 +211,7 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     .unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let mut ctx = test_ctx();
-    let heads = vec![
-        displaypage::test_head("DP-1"),
-        displaypage::test_head("HDMI-A-1"),
-    ];
+    let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
     a.event(MAIN, Event::Heads(heads), &mut ctx);
     let bg = Page::Background.index();
     let (rows, keeps): (Vec<_>, Vec<_>) = match a.sheet.pages[bg]
@@ -262,10 +221,7 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
         Some(form::Control::Combo(c)) => c.items.iter().map(|i| (i.text.clone(), i.keep)).unzip(),
         _ => panic!("Use for is a combo"),
     };
-    assert_eq!(
-        rows[rows.len() - 2..],
-        ["1. DELL U2412M (DP-1)", "2. DELL U2412M (HDMI-A-1)"]
-    );
+    assert_eq!(rows[rows.len() - 2..], ["1. DELL U2412M (DP-1)", "2. DELL U2412M (HDMI-A-1)"]);
     assert_eq!(
         keeps[keeps.len() - 2..],
         [" (DP-1)".len(), " (HDMI-A-1)".len()],
@@ -273,36 +229,19 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     );
     let use_for = |a: &mut SettingsApp, i: usize| {
         a.sheet.pages[bg].set_combo(backgroundpage::USE_FOR, i);
-        a.sheet_event(propsheet::Event::Page(
-            bg,
-            form::Event::Changed(backgroundpage::USE_FOR),
-        ));
+        a.sheet_event(propsheet::Event::Page(bg, form::Event::Changed(backgroundpage::USE_FOR)));
     };
     let row_of = |uri: &str| {
         let b = backgroundpage::builtin(uri).unwrap();
-        backgroundpage::builtins()
-            .iter()
-            .position(|x| *x == b)
-            .unwrap()
-            + 2
+        backgroundpage::builtins().iter().position(|x| *x == b).unwrap() + 2
     };
     use_for(&mut a, rows.len() - 1);
     pick_row(&mut a, row_of("reprise:fold/sand") + 1);
     a.sheet.pages[bg].set_combo(backgroundpage::POSITION, 4);
-    a.sheet_event(propsheet::Event::Page(
-        bg,
-        form::Event::Changed(backgroundpage::POSITION),
-    ));
-    assert_eq!(
-        a.want.wallpaper, "reprise:tarn/blue",
-        "the picture for all stays"
-    );
+    a.sheet_event(propsheet::Event::Page(bg, form::Event::Changed(backgroundpage::POSITION)));
+    assert_eq!(a.want.wallpaper, "reprise:tarn/blue", "the picture for all stays");
     assert_eq!(a.want.wallpaper_position, "fill");
-    assert_eq!(
-        a.bg().wallpaper,
-        "reprise:fold/sand",
-        "the monitor shows its own"
-    );
+    assert_eq!(a.bg().wallpaper, "reprise:fold/sand", "the monitor shows its own");
     assert!(a.apply());
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
@@ -325,10 +264,7 @@ fn a_picture_picked_for_one_monitor_is_written_to_its_outputs_entry() {
     pick_row(&mut a, row_of("reprise:ridges/dusk"));
     assert!(a.apply());
     let text = std::fs::read_to_string(&path).unwrap();
-    assert!(
-        !text.contains("fold/sand"),
-        "all monitors take the pick: {text}"
-    );
+    assert!(!text.contains("fold/sand"), "all monitors take the pick: {text}");
     assert!(text.contains("wallpaper_position = \"center\""), "{text}");
     assert!(text.contains("image = \"reprise:ridges/dusk\""), "{text}");
 }
@@ -372,11 +308,7 @@ fn the_shared_picture_picked_for_one_monitor_stays_when_the_shared_one_changes()
         assert!(a.apply());
         let text = std::fs::read_to_string(&path).unwrap();
         let c = repriseconf::config::Config::parse(&text).unwrap();
-        assert_eq!(
-            c.wallpaper.output_image("HDMI-A-1"),
-            Some(Path::new(shared)),
-            "{text}"
-        );
+        assert_eq!(c.wallpaper.output_image("HDMI-A-1"), Some(Path::new(shared)), "{text}");
         assert_eq!(c.wallpaper.output_image("DP-1"), None);
     }
 }
@@ -414,15 +346,8 @@ fn a_desktop_without_its_own_picture_shows_the_slideshow() {
     assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")));
 
     a.sheet.pages[bg].set_combo(backgroundpage::USE_FOR, 2);
-    a.sheet_event(propsheet::Event::Page(
-        bg,
-        form::Event::Changed(backgroundpage::USE_FOR),
-    ));
-    assert_eq!(
-        settle(&mut a),
-        name(&trips.join("coast.jpg")),
-        "desktop 2 shows the slideshow"
-    );
+    a.sheet_event(propsheet::Event::Page(bg, form::Event::Changed(backgroundpage::USE_FOR)));
+    assert_eq!(settle(&mut a), name(&trips.join("coast.jpg")), "desktop 2 shows the slideshow");
     let rows = backgroundpage::builtins().len() + 4;
     assert_eq!(backgroundpage::selected(&a.sheet.pages[bg]), Some(0));
     pick_row(&mut a, rows - 1);
@@ -443,15 +368,10 @@ fn a_slideshow_folder_picked_for_all_monitors_takes_their_own_pictures_away() {
     std::fs::write(&path, own("DP-1") + &own("HDMI-A-1") + &own("DP-9")).unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let mut ctx = test_ctx();
-    let heads = vec![
-        displaypage::test_head("DP-1"),
-        displaypage::test_head("HDMI-A-1"),
-    ];
+    let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
     a.event(MAIN, Event::Heads(heads), &mut ctx);
     a.slide_folder(slides);
-    let kept: Vec<&str> = (a.want.output_wallpapers.iter())
-        .map(|o| o.name.as_str())
-        .collect();
+    let kept: Vec<&str> = (a.want.output_wallpapers.iter()).map(|o| o.name.as_str()).collect();
     assert_eq!(kept, ["DP-9"]);
 }
 
@@ -470,10 +390,7 @@ fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
     .unwrap();
     let mut a = SettingsApp::open(path.clone(), "us".into());
     let mut ctx = test_ctx();
-    let heads = vec![
-        displaypage::test_head("DP-1"),
-        displaypage::test_head("HDMI-A-1"),
-    ];
+    let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
     a.event(MAIN, Event::Heads(heads), &mut ctx);
     let bg = Page::Background;
     let lit = |a: &SettingsApp| match a.sheet.pages[bg.index()].item(propsheet::RESTORE) {
@@ -493,9 +410,7 @@ fn restore_defaults_takes_the_connected_monitors_own_pictures_away() {
         "[[outputs]]\nname = \"DP-1\"\nscale = 2\n\n\
          [[outputs]]\nname = \"DP-9\"\nwallpaper = \"reprise:fold/sand\"\n"
     );
-    let kept: Vec<&str> = (a.want.output_wallpapers.iter())
-        .map(|o| o.name.as_str())
-        .collect();
+    let kept: Vec<&str> = (a.want.output_wallpapers.iter()).map(|o| o.name.as_str()).collect();
     assert_eq!(kept, ["DP-9"]);
     assert_eq!(a.loaded, a.want, "nothing is left pending");
     assert!(!lit(&a), "greyed once the connected monitors have none");
@@ -526,16 +441,9 @@ fn restore_defaults_takes_out_the_pages_keys_the_file_sets_at_their_defaults() {
     a.restore_defaults(bg);
     let text = std::fs::read_to_string(&path).unwrap();
     assert_eq!(text, "[appearance]\ninterface = \"glass\"\n");
-    assert_eq!(
-        model::load(&text),
-        a.loaded,
-        "the file reads back as the sheet holds it"
-    );
+    assert_eq!(model::load(&text), a.loaded, "the file reads back as the sheet holds it");
     assert_eq!(a.loaded, a.want, "nothing is left pending");
-    assert!(
-        !lit(&a),
-        "greyed once the file sets none of the page's keys"
-    );
+    assert!(!lit(&a), "greyed once the file sets none of the page's keys");
 }
 
 /// A key at its default reads the same as one left out, but Restore Defaults follows it.
@@ -552,11 +460,7 @@ fn restore_defaults_follows_a_key_another_program_sets_at_its_default() {
         None => panic!("Background has Restore Defaults"),
     };
     assert!(!lit(&a), "the file sets no Background key");
-    std::fs::write(
-        &path,
-        format!("{glass}\n[wallpaper]\nposition = \"fill\"\n"),
-    )
-    .unwrap();
+    std::fs::write(&path, format!("{glass}\n[wallpaper]\nposition = \"fill\"\n")).unwrap();
     assert!(a.config_changed(), "the file sets one more key");
     assert!(lit(&a), "lit once the file sets wallpaper.position");
     std::fs::write(&path, glass).unwrap();
@@ -590,12 +494,7 @@ fn a_picture_files_position_reads_and_writes_as_the_desktop_places_it() {
         picture.display()
     );
     std::fs::write(&path, &text).unwrap();
-    let placed = |t: &str| {
-        repriseconf::config::Config::parse(t)
-            .unwrap()
-            .wallpaper
-            .position
-    };
+    let placed = |t: &str| repriseconf::config::Config::parse(t).unwrap().wallpaper.position;
     assert_eq!(placed(&text), Position::Fill);
     let mut a = SettingsApp::open(path.clone(), "us".into());
     assert_eq!(a.loaded.wallpaper_position, "fill");
@@ -620,10 +519,7 @@ fn a_slideshow_under_the_default_builtin_fills_as_the_page_says() {
     );
     std::fs::write(&path, &text).unwrap();
     let c = repriseconf::config::Config::parse(&text).unwrap();
-    assert!(
-        c.wallpaper.image.is_some(),
-        "Blue's built-in stays the image"
-    );
+    assert!(c.wallpaper.image.is_some(), "Blue's built-in stays the image");
     assert_eq!(c.wallpaper.position, reprisekit::wallpaper::Position::Fill);
     let a = SettingsApp::open(path, "us".into());
     assert_eq!(a.loaded.wallpaper_position, "fill");
@@ -653,23 +549,14 @@ fn fill_picked_for_one_monitor_under_the_default_builtin_fills_it() {
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("wallpaper_position"), "{text}");
     let c = repriseconf::config::Config::parse(&text).unwrap();
-    assert_eq!(
-        c.wallpaper.output_image("HDMI-A-1"),
-        Some(picture.as_path())
-    );
-    assert_eq!(
-        c.wallpaper.position_for("HDMI-A-1"),
-        reprisekit::wallpaper::Position::Fill
-    );
+    assert_eq!(c.wallpaper.output_image("HDMI-A-1"), Some(picture.as_path()));
+    assert_eq!(c.wallpaper.position_for("HDMI-A-1"), reprisekit::wallpaper::Position::Fill);
 }
 
 #[test]
 fn restore_defaults_names_each_setting_as_the_page_labels_it() {
     let r = apply::Restorable {
-        keys: vec![
-            repriseconf::key("", "desktop_icons"),
-            repriseconf::key("", "system_icons"),
-        ],
+        keys: vec![repriseconf::key("", "desktop_icons"), repriseconf::key("", "system_icons")],
         ..Default::default()
     };
     assert_eq!(
@@ -686,11 +573,7 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     let dir = tmp("picture-thumbs");
     let green = dir.join("green.png");
     let rgba: Vec<u8> = [0u8, 200, 0, 255].repeat(40 * 20);
-    let thumb = reprisefs::thumbnails::Rgba {
-        width: 40,
-        height: 20,
-        pixels: &rgba,
-    };
+    let thumb = reprisefs::thumbnails::Rgba { width: 40, height: 20, pixels: &rgba };
     std::fs::write(&green, reprisefs::thumbnails::encode(&thumb, &[]).unwrap()).unwrap();
     let mut a = app("picture-thumbs-app");
     let mut ctx = test_ctx();
@@ -702,9 +585,7 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     a.ask_picture_thumbs(&ctx);
     assert!(a.picture_thumbs.is_none(), "Background is closed");
     a.open_page(Page::Background, None);
-    let row = (0..)
-        .find(|&i| a.list_rows.row(i) == Some(backgroundpage::Row::Picture(0)))
-        .unwrap();
+    let row = (0..).find(|&i| a.list_rows.row(i) == Some(backgroundpage::Row::Picture(0))).unwrap();
     let list = |a: &mut SettingsApp| match a.sheet.pages[Page::Background.index()]
         .item_mut(backgroundpage::WALLPAPER)
         .map(|i| &mut i.control)
@@ -722,10 +603,7 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     };
     scroll(&mut a, 0);
     a.ask_picture_thumbs(&ctx);
-    assert!(
-        a.picture_thumbs.is_none(),
-        "the picture's row is out of view"
-    );
+    assert!(a.picture_thumbs.is_none(), "the picture's row is out of view");
     scroll(&mut a, row);
     a.ask_picture_thumbs(&ctx);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -737,10 +615,7 @@ fn a_users_picture_in_view_shows_its_thumbnail() {
     let shown = list(&mut a).1.expect("a row icon");
     let px = crate::menuhost::list_icon_px(&ctx) as u32;
     assert_eq!((shown.width, shown.height), (px, px));
-    assert!(
-        shown.pixels.iter().all(|&p| p == 0xFF00_C800),
-        "the picture's green fills the square"
-    );
+    assert!(shown.pixels.iter().all(|&p| p == 0xFF00_C800), "the picture's green fills the square");
     a.wallpapers.clear();
     a.fill_wallpapers();
     assert!(a.picture_icons.is_empty(), "a picture gone from the list");

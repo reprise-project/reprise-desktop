@@ -127,12 +127,7 @@ pub struct Layout {
 impl Layout {
     /// Pill and drop.
     pub fn frame(&self) -> Rect {
-        Rect::new(
-            self.pill.x,
-            self.pill.y,
-            self.recent.right() - self.pill.x,
-            self.pill.height,
-        )
+        Rect::new(self.pill.x, self.pill.y, self.recent.right() - self.pill.x, self.pill.height)
     }
 }
 
@@ -153,12 +148,7 @@ pub fn layout(row: Rect, u: TextUnits) -> Layout {
         pill,
         back: orb(0),
         forward: orb(1),
-        recent: Rect::new(
-            pill.right(),
-            mid - k * (RECENT_H / 2),
-            k * RECENT_W,
-            k * RECENT_H,
-        ),
+        recent: Rect::new(pill.right(), mid - k * (RECENT_H / 2), k * RECENT_W, k * RECENT_H),
     }
 }
 
@@ -181,12 +171,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, nb: &NavButtons, lay: &Layout) {
     let s = p.s;
     let look = p.small_look(c);
     let grown = p.small(&look);
-    let parts = [
-        Part::NavPill,
-        Part::NavBack,
-        Part::NavForward,
-        Part::NavRecent,
-    ];
+    let parts = [Part::NavPill, Part::NavBack, Part::NavForward, Part::NavRecent];
     match grown.look.style().filter(|st| st.has_parts(&parts)) {
         Some(st) => {
             let d = grown.s;
@@ -213,8 +198,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, nb: &NavButtons, lay: &Layout) {
 
 /// Glass and Onyx do.
 pub fn draws_back_orb(look: &Look) -> bool {
-    look.style()
-        .is_some_and(|st| st.has_parts(&[Part::NavBack]))
+    look.style().is_some_and(|st| st.has_parts(&[Part::NavBack]))
 }
 
 /// Back's round button alone in `state`, centred in `r` at the size the text grows it to; a look
@@ -222,19 +206,11 @@ pub fn draws_back_orb(look: &Look) -> bool {
 pub fn draw_back(c: &mut Canvas, p: &Paint, r: Rect, state: State) {
     let look = p.small_look(c);
     let grown = p.small(&look);
-    match grown
-        .look
-        .style()
-        .filter(|st| st.has_parts(&[Part::NavBack]))
-    {
+    match grown.look.style().filter(|st| st.has_parts(&[Part::NavBack])) {
         Some(st) => {
             let side = grown.s * ORB;
-            let orb = Rect::new(
-                r.x + (r.width - side) / 2,
-                r.y + (r.height - side) / 2,
-                side,
-                side,
-            );
+            let orb =
+                Rect::new(r.x + (r.width - side) / 2, r.y + (r.height - side) / 2, side, side);
             st.draw(c, orb, Part::NavBack, state, grown.s);
         }
         None => draw_arrow_button(c, p, r, Arrow::Left, state != State::Disabled),
@@ -292,11 +268,7 @@ mod tests {
     }
 
     fn nav(back: bool, forward: bool) -> NavButtons {
-        NavButtons {
-            can_back: back,
-            can_forward: forward,
-            ..NavButtons::default()
-        }
+        NavButtons { can_back: back, can_forward: forward, ..NavButtons::default() }
     }
 
     #[test]
@@ -319,10 +291,7 @@ mod tests {
         assert_eq!(lay.recent, Rect::new(116, 14, 30, 42));
         assert_eq!(lay.frame().width, width(u));
         assert_eq!(height(u), 58);
-        assert_eq!(
-            layout(ROW, TextUnits::new(150, 100)),
-            layout(ROW, TextUnits::ONE)
-        );
+        assert_eq!(layout(ROW, TextUnits::new(150, 100)), layout(ROW, TextUnits::ONE));
     }
 
     #[test]

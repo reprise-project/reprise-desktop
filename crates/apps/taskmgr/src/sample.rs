@@ -115,16 +115,14 @@ pub fn share(prev_ticks: u64, now_ticks: u64, machine_ticks: u64) -> f64 {
 
 fn watcher(root: &Path, reader: Reader) -> Watcher {
     let root = root.to_path_buf();
-    Watcher::new(std::sync::Arc::new(
-        move |key @ (pid, start), tick: Tick| {
-            let sockets = tick.sockets.as_deref();
-            let mut r = reader.read(&root, pid, start, tick.uptime, sockets)?;
-            if let Some(link) = &tick.helper {
-                elevated::fill(link, &root, key, &mut r, sockets);
-            }
-            Some(r)
-        },
-    ))
+    Watcher::new(std::sync::Arc::new(move |key @ (pid, start), tick: Tick| {
+        let sockets = tick.sockets.as_deref();
+        let mut r = reader.read(&root, pid, start, tick.uptime, sockets)?;
+        if let Some(link) = &tick.helper {
+            elevated::fill(link, &root, key, &mut r, sockets);
+        }
+        Some(r)
+    }))
 }
 
 /// In whole seconds.
@@ -279,11 +277,7 @@ impl Sampler {
     /// `now` times the disk rates.
     pub fn sample_at(&mut self, now: Instant) -> Snapshot {
         let until = Instant::now() + watch::WAIT;
-        let uptime = if self.watch.is_empty() {
-            0
-        } else {
-            uptime(&self.root)
-        };
+        let uptime = if self.watch.is_empty() { 0 } else { uptime(&self.root) };
         let sockets = (self.net || self.watch.iter().any(|w| w.sockets))
             .then(|| std::sync::Arc::new(Sockets::new(self.list_sockets)));
         // Networking's rates divide by the time since the last sample's `now`, so its list is
@@ -297,21 +291,13 @@ impl Sampler {
             .map(|w| {
                 let sockets = sockets.as_ref().filter(|_| w.sockets).cloned();
                 let helper = helper.clone();
-                (
-                    w.key,
-                    Tick {
-                        uptime,
-                        sockets,
-                        helper,
-                    },
-                )
+                (w.key, Tick { uptime, sockets, helper })
             })
             .collect();
         let asked = self.watcher.ask(asks);
         let lookup = self.lookup;
-        let secs = (self.at)
-            .map(|t| now.saturating_duration_since(t).as_secs_f64())
-            .filter(|s| *s > 0.0);
+        let secs =
+            (self.at).map(|t| now.saturating_duration_since(t).as_secs_f64()).filter(|s| *s > 0.0);
         let mut io = HashMap::new();
         let cpu = procfs::read_cpu(&self.root);
         let (load, cores, machine) = match (&self.cpu, &cpu) {
@@ -355,11 +341,7 @@ impl Sampler {
                 }
                 Some(seen) if seen.rereads > 0 => {
                     let now = read();
-                    seen.rereads = if now == seen.cmdline {
-                        seen.rereads - 1
-                    } else {
-                        0
-                    };
+                    seen.rereads = if now == seen.cmdline { seen.rereads - 1 } else { 0 };
                     seen.cmdline = now;
                     seen.reprise = reprise();
                     (seen.cmdline.clone(), seen.reprise)
@@ -378,11 +360,7 @@ impl Sampler {
                     got
                 }
             };
-            let read = if self.disk {
-                self.elevated.io(pid)
-            } else {
-                None
-            };
+            let read = if self.disk { self.elevated.io(pid) } else { None };
             let rates = read.map(|bytes| {
                 io.insert(key, bytes);
                 let rate =
@@ -452,9 +430,7 @@ impl Sampler {
             self.cpu = cpu;
         }
         let keys: Vec<(i32, u64)> = procs.iter().map(|p| (p.pid, p.start)).collect();
-        let devices = (self.devices.as_mut())
-            .map(|d| d.sample(now, &keys))
-            .unwrap_or_default();
+        let devices = (self.devices.as_mut()).map(|d| d.sample(now, &keys)).unwrap_or_default();
         if !self.net {
             self.sockets.forget_rates();
         }
@@ -467,9 +443,7 @@ impl Sampler {
         for p in &mut procs {
             p.gpu = devices.proc_gpu.get(&p.pid).copied();
             p.gpu_mem = devices.proc_gpu_mem.get(&p.pid).copied();
-            p.net = net
-                .as_ref()
-                .and_then(|n| n.procs.get(&(p.pid, p.start)).copied());
+            p.net = net.as_ref().and_then(|n| n.procs.get(&(p.pid, p.start)).copied());
         }
         let scopes = self.slice.as_deref().map(scopes::read).unwrap_or_default();
         let (windows, listed) = self.windows();
@@ -572,22 +546,14 @@ mod tests {
     fn load_is_the_share_not_spent_idle_between_two_readings() {
         assert_eq!(busy(t(1000, 800), t(1400, 900)), 0.75);
         assert_eq!(busy(t(1000, 800), t(1000, 800)), 0.0, "no time passed");
-        assert_eq!(
-            busy(t(1000, 800), t(1100, 950)),
-            0.0,
-            "idle past total is clamped"
-        );
+        assert_eq!(busy(t(1000, 800), t(1100, 950)), 0.0, "idle past total is clamped");
     }
 
     #[test]
     fn a_process_share_is_of_every_core_together() {
         assert_eq!(share(100, 150, 400), 12.5);
         assert_eq!(share(100, 100, 400), 0.0);
-        assert_eq!(
-            share(100, 90, 400),
-            0.0,
-            "a counter going back reads as idle"
-        );
+        assert_eq!(share(100, 90, 400), 0.0, "a counter going back reads as idle");
         assert_eq!(share(0, 10, 0), 0.0);
     }
 
@@ -597,11 +563,7 @@ mod tests {
 
     fn write(root: &Path, cpu: &str, procs: &[(i32, String)]) {
         std::fs::write(root.join("stat"), cpu).unwrap();
-        std::fs::write(
-            root.join("meminfo"),
-            "MemTotal: 1000 kB\nMemAvailable: 250 kB\n",
-        )
-        .unwrap();
+        std::fs::write(root.join("meminfo"), "MemTotal: 1000 kB\nMemAvailable: 250 kB\n").unwrap();
         for (pid, s) in procs {
             let d = root.join(pid.to_string());
             std::fs::create_dir_all(&d).unwrap();
@@ -615,23 +577,13 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         let cpu = "cpu 100 0 0 900 0 0 0 0\ncpu0 100 0 0 900 0 0 0 0\n";
-        write(
-            r,
-            cpu,
-            &[
-                (20, stat(20, "chromium", 1, 5)),
-                (21, stat(21, "chromium", 1, 6)),
-            ],
-        );
+        write(r, cpu, &[(20, stat(20, "chromium", 1, 5)), (21, stat(21, "chromium", 1, 6))]);
         let set = |pid: i32, line: &str| {
             std::fs::write(r.join(pid.to_string()).join("cmdline"), line).unwrap();
         };
         let marks = "--crashpad-handler-pid=9 --field-trial-handle=3,i,1,2,262144";
         // A zygote's child before it retitles itself, and a child forked before its exec.
-        set(
-            20,
-            &format!("/usr/lib/chromium/chromium --type=zygote {marks}\0"),
-        );
+        set(20, &format!("/usr/lib/chromium/chromium --type=zygote {marks}\0"));
         set(21, "/usr/lib/chromium/chromium\0/srv/notes.html\0");
         let mut s = Sampler::new(r, None, HashMap::new());
         let role = |snap: &Snapshot, pid: i32| {
@@ -642,25 +594,12 @@ mod tests {
         let first = s.sample();
         assert_eq!(role(&first, 20).0, Some(Role::Zygote));
         assert_eq!(role(&first, 21), (None, Some("notes.html".into())));
-        set(
-            20,
-            &format!("/usr/lib/chromium/chromium --type=renderer {marks}\0"),
-        );
-        set(
-            21,
-            &format!("/usr/lib/chromium/chromium\0--type=gpu-process\0{marks}\0"),
-        );
+        set(20, &format!("/usr/lib/chromium/chromium --type=renderer {marks}\0"));
+        set(21, &format!("/usr/lib/chromium/chromium\0--type=gpu-process\0{marks}\0"));
         let next = s.sample();
-        assert_eq!(
-            role(&next, 20).0,
-            Some(Role::Renderer),
-            "the retitle is read"
-        );
+        assert_eq!(role(&next, 20).0, Some(Role::Renderer), "the retitle is read");
         assert_eq!(role(&next, 21), (Some(Role::Gpu), None), "the exec is read");
-        set(
-            20,
-            &format!("/usr/lib/chromium/chromium --type=zygote {marks}\0"),
-        );
+        set(20, &format!("/usr/lib/chromium/chromium --type=zygote {marks}\0"));
         assert_eq!(
             role(&s.sample(), 20).0,
             Some(Role::Renderer),
@@ -772,10 +711,7 @@ mod tests {
             let comm = format!("kworker/u16:3-{queue}");
             write(r, cpu, &[(40, stat_exec(40, &comm, 0x0020_0040, 0))]);
             let snap = s.sample();
-            assert!(
-                snap.procs.iter().any(|p| p.pid == 40),
-                "the kworker is listed"
-            );
+            assert!(snap.procs.iter().any(|p| p.pid == 40), "the kworker is listed");
         }
         assert_eq!(
             asks.load(std::sync::atomic::Ordering::SeqCst),
@@ -826,11 +762,7 @@ mod tests {
         let p = s.sample().procs.remove(0);
         assert_eq!(p.name, "new");
         assert_eq!(p.cpu, 0.0, "not measured against the old process");
-        assert_eq!(
-            p.user,
-            p.uid.to_string(),
-            "an unknown uid reads as its number"
-        );
+        assert_eq!(p.user, p.uid.to_string(), "an unknown uid reads as its number");
     }
 
     #[test]
@@ -851,11 +783,7 @@ mod tests {
             LISTS.fetch_add(1, SeqCst);
             Ok(Vec::new())
         };
-        let watch = |sockets| {
-            [(10, 5), (11, 6)]
-                .map(|key| Watch { key, sockets })
-                .to_vec()
-        };
+        let watch = |sockets| [(10, 5), (11, 6)].map(|key| Watch { key, sockets }).to_vec();
         s.watch = watch(false);
         s.sample();
         assert_eq!(LISTS.load(SeqCst), 0, "no sheet shows its sockets");
@@ -867,11 +795,7 @@ mod tests {
         assert_eq!(LISTS.load(SeqCst), 2, "a list a sample");
         s.net = true;
         let snap = s.sample();
-        assert_eq!(
-            LISTS.load(SeqCst),
-            3,
-            "one list for the sheets and the page"
-        );
+        assert_eq!(LISTS.load(SeqCst), 3, "one list for the sheets and the page");
         assert!(snap.net.is_some());
         s.watch.clear();
         s.sample();
@@ -895,10 +819,7 @@ mod tests {
             SEEN.store(LISTS.load(SeqCst), SeqCst);
             Some(Reading::default())
         }));
-        s.watch = vec![Watch {
-            key: (10, 5),
-            sockets: false,
-        }];
+        s.watch = vec![Watch { key: (10, 5), sockets: false }];
         s.net = true;
         s.sample();
         assert_eq!(
@@ -926,10 +847,7 @@ mod tests {
             Some(Reading::default())
         }));
         let (stuck, fine) = ((10, 5), (11, 6));
-        let watch = |key| Watch {
-            key,
-            sockets: false,
-        };
+        let watch = |key| Watch { key, sockets: false };
         s.watch = vec![watch(stuck), watch(fine)];
         let mut fine_read = 0;
         for _ in 0..3 {
@@ -940,10 +858,7 @@ mod tests {
             assert!(!snap.details.contains_key(&stuck));
             fine_read += usize::from(snap.details.contains_key(&fine));
         }
-        assert!(
-            fine_read >= 2,
-            "the other sheet keeps updating: {fine_read} of 3"
-        );
+        assert!(fine_read >= 2, "the other sheet keeps updating: {fine_read} of 3");
 
         s.watch = vec![watch(fine)];
         s.sample();
@@ -970,11 +885,7 @@ mod tests {
         let proc = root.path().join("proc");
         std::fs::create_dir_all(&proc).unwrap();
         let cpu = "cpu 0 0 0 1000 0 0 0 0\n";
-        write(
-            &proc,
-            cpu,
-            &[(10, stat(10, "game", 1, 5)), (11, stat(11, "shell", 1, 6))],
-        );
+        write(&proc, cpu, &[(10, stat(10, "game", 1, 5)), (11, stat(11, "shell", 1, 6))]);
         std::fs::create_dir_all(proc.join("10/fd")).unwrap();
         std::fs::create_dir_all(proc.join("10/fdinfo")).unwrap();
         std::os::unix::fs::symlink("/dev/dri/renderD128", proc.join("10/fd/3")).unwrap();
@@ -1002,11 +913,7 @@ mod tests {
         s.sample_at(t0 + std::time::Duration::from_secs(2));
         std::fs::write(proc.join("10/fdinfo/3"), fdinfo(750_000_000)).unwrap();
         let next = s.sample_at(t0 + std::time::Duration::from_secs(3));
-        assert_eq!(
-            gpu(&next, 10),
-            Some(0.25),
-            "a quarter second busy in a second"
-        );
+        assert_eq!(gpu(&next, 10), Some(0.25), "a quarter second busy in a second");
         assert_eq!(gpu(&next, 11), None, "no DRM client");
         assert_eq!((mem(&next, 10), mem(&next, 11)), (Some(64 * 1024), None));
     }
@@ -1042,18 +949,10 @@ mod tests {
             procs.iter().map(|p| p.reprise).collect::<Vec<_>>()
         };
         let mut s = sampler();
-        assert_eq!(
-            marks(&mut s),
-            [true, false, true],
-            "the child before its exec"
-        );
+        assert_eq!(marks(&mut s), [true, false, true], "the child before its exec");
         write(r, cpu, &procs("Xwayland"));
         exe(12, "/usr/bin/Xwayland");
-        assert_eq!(
-            marks(&mut s),
-            [true, false, false],
-            "the child after its exec"
-        );
+        assert_eq!(marks(&mut s), [true, false, false], "the child after its exec");
         let mut other = sampler();
         other.uid += 1;
         assert_eq!(marks(&mut other), [false; 3], "another user's processes");
@@ -1079,11 +978,8 @@ mod tests {
         );
         std::os::unix::fs::symlink("/usr/bin/reprise", r.join("10/exe")).unwrap();
         let argv = |pid: i32, argv0: &str| {
-            std::fs::write(
-                r.join(format!("{pid}/cmdline")),
-                format!("{argv0}\0--serve\0"),
-            )
-            .unwrap();
+            std::fs::write(r.join(format!("{pid}/cmdline")), format!("{argv0}\0--serve\0"))
+                .unwrap();
         };
         argv(13, "/usr/bin/reprise-decode");
         argv(14, "/usr/bin/Xwayland");
@@ -1106,11 +1002,7 @@ mod tests {
     fn swap_is_read_only_for_applications_and_the_users_own_processes() {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
-        write(
-            r,
-            "cpu 0 0 0 1000 0 0 0 0\n",
-            &[(10, stat(10, "editor", 1, 5))],
-        );
+        write(r, "cpu 0 0 0 1000 0 0 0 0\n", &[(10, stat(10, "editor", 1, 5))]);
         std::fs::write(r.join("10/status"), "Name:\teditor\nVmSwap:\t  2048 kB\n").unwrap();
         let mut s = Sampler::new(r, None, HashMap::new());
         let swap = |s: &mut Sampler| s.sample().procs[0].swap_kb;
@@ -1126,14 +1018,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let r = root.path();
         let cpu = "cpu 0 0 0 1000 0 0 0 0\n";
-        write(
-            r,
-            cpu,
-            &[
-                (10, stat(10, "writer", 1, 5)),
-                (11, stat(11, "other", 1, 6)),
-            ],
-        );
+        write(r, cpu, &[(10, stat(10, "writer", 1, 5)), (11, stat(11, "other", 1, 6))]);
         let io = |bytes: u64| format!("read_bytes: 0\nwrite_bytes: {bytes}\n");
         let io_of =
             |snap: &Snapshot, pid: i32| snap.procs.iter().find(|p| p.pid == pid).unwrap().io;
@@ -1148,27 +1033,15 @@ mod tests {
         assert_eq!(disk(&first, 10), Some(0), "nothing to measure against yet");
         assert_eq!(
             io_of(&first, 10),
-            Some(Io {
-                write: 1 << 20,
-                ..Io::default()
-            }),
+            Some(Io { write: 1 << 20, ..Io::default() }),
             "the totals show from the first reading"
         );
         std::fs::write(r.join("10/io"), "read_bytes: 4096\nwrite_bytes: 3145728\n").unwrap();
         let next = s.sample_at(t0 + std::time::Duration::from_secs(3));
-        assert_eq!(
-            disk(&next, 10),
-            Some((1 << 20) + 2048),
-            "2 MiB and 4 KiB over 2 s"
-        );
+        assert_eq!(disk(&next, 10), Some((1 << 20) + 2048), "2 MiB and 4 KiB over 2 s");
         assert_eq!(
             io_of(&next, 10),
-            Some(Io {
-                read_rate: 2048,
-                write_rate: 1 << 20,
-                read: 4096,
-                write: 3 << 20,
-            }),
+            Some(Io { read_rate: 2048, write_rate: 1 << 20, read: 4096, write: 3 << 20 }),
             "each direction over the same 2 s"
         );
         assert_eq!(disk(&next, 11), None, "no io file to read");
@@ -1260,11 +1133,7 @@ mod tests {
                 "the slow answer is taken once it comes"
             );
         }
-        assert_eq!(
-            s.sample().windows,
-            Some(next),
-            "a timed-out call leaves the last list"
-        );
+        assert_eq!(s.sample().windows, Some(next), "a timed-out call leaves the last list");
         assert_eq!(s.sample().windows, None, "a failure lists every scope");
         assert!(ANSWERS.lock().unwrap().is_empty(), "one ask at a time");
     }

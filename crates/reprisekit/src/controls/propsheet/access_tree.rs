@@ -30,8 +30,7 @@ impl PropSheet {
         let cleared = self.resting_link().is_some();
         let view = (self.scrolls() && !cleared).then(|| {
             let lay = self.page_view(l.page);
-            self.scroll
-                .access(&self.view_frame(), &lay, tree, panel, "scroll")
+            self.scroll.access(&self.view_frame(), &lay, tree, panel, "scroll")
         });
         let row = l.row.map(|lay| {
             let (field, cm) = (self.address_field(), self.open().controls());
@@ -50,10 +49,7 @@ impl PropSheet {
                     Pick::Page(k) => nodes.pages.get(k),
                     Pick::Link(k) => nodes.links.get(k),
                 };
-                (
-                    nodes.pages.get(open).copied().flatten(),
-                    nav.copied().flatten(),
-                )
+                (nodes.pages.get(open).copied().flatten(), nav.copied().flatten())
             }
             _ => {
                 let tabs = tabstrip::access(&self.tabs, &l.tabs, tree, parent, "tabs");

@@ -111,20 +111,12 @@ impl FrameCheck {
         );
         assert_eq!(self.last, told, "{what} at {target:?}: what the host knows");
         let whole = bytes(&whole.pixels);
-        let Surface {
-            buffers,
-            attached,
-            screen,
-            ..
-        } = &self.surface;
+        let Surface { buffers, attached, screen, .. } = &self.surface;
         assert!(
             buffers[*attached] == whole,
             "{what} at {target:?}: buffer {attached} lags the window"
         );
-        assert!(
-            *screen == whole,
-            "{what} at {target:?}: a change lies outside the damage"
-        );
+        assert!(*screen == whole, "{what} at {target:?}: a change lies outside the damage");
         px
     }
 }
@@ -181,10 +173,7 @@ fn draw(app: &mut dyn App, win: WinId, c: &mut Canvas, ctx: &mut Ctx) -> (Drawn,
         spot: c.take_spot(),
         tip: None,
         caret: c.take_caret(),
-        sides: Sides {
-            glass_top: c.take_glass_top(),
-            ..Sides::default()
-        },
+        sides: Sides { glass_top: c.take_glass_top(), ..Sides::default() },
     };
     (drawn, Moving::take(c))
 }
@@ -224,11 +213,8 @@ mod tests {
     use crate::{KeyInput, MAIN, PointerInput, Reply};
     use reprisekit::textedit::{Caret, TextEdit, keysym};
 
-    const FIELDS: [Rect; 3] = [
-        Rect::new(100, 60, 600, 24),
-        Rect::new(100, 400, 600, 24),
-        Rect::new(100, 700, 600, 24),
-    ];
+    const FIELDS: [Rect; 3] =
+        [Rect::new(100, 60, 600, 24), Rect::new(100, 400, 600, 24), Rect::new(100, 700, 600, 24)];
 
     /// Three fields far apart. Down takes the caret to the next one and names what `names` makes of
     /// both, and the one under the pointer lights.
@@ -290,12 +276,7 @@ mod tests {
 
     fn fields(names: fn(Rect, Rect) -> Vec<Rect>) -> (Fields, Ctx) {
         let text = || TextEdit::new("name", false);
-        let app = Fields {
-            texts: [text(), text(), text()],
-            at: 0,
-            hot: None,
-            names,
-        };
+        let app = Fields { texts: [text(), text(), text()], at: 0, hot: None, names };
         let ctx = Ctx::new(
             reprisekit::theme::Theme::default(),
             std::rc::Rc::new(reprisekit::text::TextRenderer::stub(11, |_| 6)),
@@ -314,20 +295,12 @@ mod tests {
     }
 
     fn down() -> Event {
-        Event::Key(KeyInput {
-            sym: keysym::DOWN,
-            utf8: None,
-            mods: Default::default(),
-            edit: None,
-        })
+        Event::Key(KeyInput { sym: keysym::DOWN, utf8: None, mods: Default::default(), edit: None })
     }
 
     fn over(field: usize) -> Event {
         let r = FIELDS[field];
-        Event::Pointer(PointerInput::Motion {
-            x: r.x + 300,
-            y: r.y + 5,
-        })
+        Event::Pointer(PointerInput::Motion { x: r.x + 300, y: r.y + 5 })
     }
 
     fn parts(frame: Frame) -> Vec<Rect> {

@@ -55,23 +55,15 @@ fn edge(v: Tone) -> (Edge, f64) {
     }
 }
 
-const STATES: [State; 6] = [
-    State::Normal,
-    State::Hot,
-    State::Pressed,
-    State::Disabled,
-    State::Default,
-    State::Focused,
-];
+const STATES: [State; 6] =
+    [State::Normal, State::Hot, State::Pressed, State::Disabled, State::Default, State::Focused];
 
 /// Painted for a draw at `d` device px per design px.
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let pixels = STATES.iter().flat_map(|&s| frame(v, s, d).pixels).collect();
     let a = Canvas::from_pixels((W * d) as u32, (H * d) as u32 * STATES.len() as u32, pixels);
-    let img = PartImage::new(a, &STATES, Layout::Vertical)
-        .sizing(SIZING)
-        .content(CONTENT)
-        .at_scale(d);
+    let img =
+        PartImage::new(a, &STATES, Layout::Vertical).sizing(SIZING).content(CONTENT).at_scale(d);
     vec![(Part::PushButton, img)]
 }
 
@@ -132,9 +124,7 @@ mod tests {
 
     fn cut(v: Tone, s: State, d: i32) -> Canvas {
         let i = STATES.iter().position(|&t| t == s).unwrap() as i32;
-        img(v, d)
-            .atlas
-            .copy_rect(Rect::new(0, i * H * d, W * d, H * d))
+        img(v, d).atlas.copy_rect(Rect::new(0, i * H * d, W * d, H * d))
     }
 
     fn alpha(c: &Canvas, x: i32, y: i32) -> u32 {
@@ -234,13 +224,7 @@ mod tests {
         let st = crate::blue::style_for(Variant::Blue);
         let draw = |w: i32| {
             let mut c = Canvas::new(w as u32, 23);
-            st.draw(
-                &mut c,
-                Rect::new(0, 0, w, 23),
-                Part::PushButton,
-                State::Normal,
-                1,
-            );
+            st.draw(&mut c, Rect::new(0, 0, w, 23), Part::PushButton, State::Normal, 1);
             c
         };
         let (a, b) = (draw(75), draw(150));

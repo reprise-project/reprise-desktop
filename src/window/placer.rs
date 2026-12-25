@@ -81,10 +81,7 @@ impl Window {
             _ => self.way.as_ref(),
         };
         let normal = self.normal_frame();
-        k.filter(|k| {
-            k.put
-                .is_none_or(|(p, _)| (p.x, p.y) == (normal.x, normal.y))
-        })
+        k.filter(|k| k.put.is_none_or(|(p, _)| (p.x, p.y) == (normal.x, normal.y)))
     }
 }
 
@@ -96,10 +93,7 @@ impl State {
             .filter(|(o, _)| reprisescene::copied(o).is_none())
             .filter(|(o, _)| !remote || crate::virtualout::is_remote(o))
             .map(|(o, id)| Laid {
-                screen: Screen {
-                    id: id.0,
-                    connector: o.name(),
-                },
+                screen: Screen { id: id.0, connector: o.name() },
                 b: self.layout_box(Some(&o)),
                 area: self.usable_area(Some(&o)),
             })
@@ -127,9 +121,7 @@ impl State {
         let boxes: Vec<Rect> = now.iter().map(|l| l.b).collect();
         let (x, y) = crate::output::closest_point(&boxes, (pos.x, pos.y))?;
         let (x, y) = (x.floor() as i32, y.floor() as i32);
-        (now.iter().find(|l| l.b.contains(x, y)))
-            .or_else(|| now.first())
-            .map(|l| l.screen.clone())
+        (now.iter().find(|l| l.b.contains(x, y))).or_else(|| now.first()).map(|l| l.screen.clone())
     }
 
     /// The layout of the last pass (each change of outputs or work areas runs one); before the
@@ -148,11 +140,7 @@ impl State {
         let on = (way.home.as_ref().and_then(|s| way::find(&now, s)))
             .or_else(|| way.lodged.as_ref().and_then(|s| way::find(&now, s)))?;
         let name = &on.screen.connector;
-        self.scene
-            .outputs()
-            .iter()
-            .find(|o| o.name() == *name)
-            .cloned()
+        self.scene.outputs().iter().find(|o| o.name() == *name).cloned()
     }
 
     /// The point of frame `r` that stands for `win`'s caption buttons: its title bar's right
@@ -413,10 +401,7 @@ impl State {
         }
         let frame = Rect::new(at.0, at.1, size.0, size.1);
         let bounds = way::Bounds {
-            room: Rect {
-                width: area.width.max(frame.right() - area.x),
-                ..area
-            },
+            room: Rect { width: area.width.max(frame.right() - area.x), ..area },
             screens: Vec::new(),
             output,
             left: (self.laid_now().iter())
@@ -426,9 +411,7 @@ impl State {
         };
         let step = self.config.theme.metrics.cascade_step;
         let held = self.held_buttons(&[w]);
-        let r = way::spaced(frame, (false, true), &bounds, step, &held, |r| {
-            self.buttons(win, r)
-        });
+        let r = way::spaced(frame, (false, true), &bounds, step, &held, |r| self.buttons(win, r));
         (r.x, r.y)
     }
 
@@ -443,20 +426,13 @@ impl State {
     ) -> Option<Plan> {
         let win = self.win(w)?;
         let usable = |l: &&Laid| l.area.width > 0 && l.area.height > 0;
-        let home = (way.home.as_ref())
-            .and_then(|s| way::find(now, s))
-            .filter(usable);
+        let home = (way.home.as_ref()).and_then(|s| way::find(now, s)).filter(usable);
         let lodged = match home {
             Some(_) => None,
             None => (way.lodged.as_ref())
                 .and_then(|s| way::find(now, s))
                 .filter(usable)
-                .or_else(|| {
-                    pointer
-                        .as_ref()
-                        .and_then(|s| way::find(now, s))
-                        .filter(usable)
-                }),
+                .or_else(|| pointer.as_ref().and_then(|s| way::find(now, s)).filter(usable)),
         };
         way.lodged = lodged.map(|l| l.screen.clone());
         let on = home.or(lodged)?;
@@ -795,8 +771,7 @@ impl State {
 
     /// Whether a state or arrangement holds `w`'s size.
     pub(crate) fn layout_holds(&self, w: WindowId) -> bool {
-        self.win(w)
-            .is_some_and(|win| win.maximized || win.fullscreen || win.snapped.is_some())
+        self.win(w).is_some_and(|win| win.maximized || win.fullscreen || win.snapped.is_some())
             || self.wm.snap.group_of(w).is_some()
             || self.tabs.groups.is_hidden(w)
             || crate::console::homes::is_held(self, w)
@@ -883,14 +858,8 @@ impl State {
         let text = self.config.accessibility.text_size;
         let own = (win.client_w, win.client_h);
         // A new way is the frame before the commit, as a pass would have read it.
-        let laid_text = if self.laid.is_empty() {
-            text
-        } else {
-            self.laid_text
-        };
-        let was_text = sized_at
-            .filter(|(s, _)| *s == client)
-            .map_or(laid_text, |(_, t)| t);
+        let laid_text = if self.laid.is_empty() { text } else { self.laid_text };
+        let was_text = sized_at.filter(|(s, _)| *s == client).map_or(laid_text, |(_, t)| t);
         let mut way = (win.way.as_ref().filter(at).cloned()).unwrap_or_else(|| Way {
             own: true,
             ..Way::of(was, client, was_text, &now, self.buttons(win, was))
@@ -962,13 +931,7 @@ impl State {
         };
         let r = win.unshaded_frame();
         let text = self.config.accessibility.text_size;
-        let mut way = Way::of(
-            r,
-            (win.client_w, win.client_h),
-            text,
-            &now,
-            self.buttons(win, r),
-        );
+        let mut way = Way::of(r, (win.client_w, win.client_h), text, &now, self.buttons(win, r));
         let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
         let home = (old.home.as_ref()).and_then(|s| way::find(&now, s));
         if let Some(h) = home.filter(|h| h.b.contains(cx, cy)) {
@@ -1013,10 +976,7 @@ impl State {
             }
         };
         for win in self.windows.iter_mut() {
-            for k in std::iter::once(&mut win.way)
-                .chain(win.restore_ways.iter_mut())
-                .flatten()
-            {
+            for k in std::iter::once(&mut win.way).chain(win.restore_ways.iter_mut()).flatten() {
                 swap(&mut k.home);
                 swap(&mut k.lodged);
             }

@@ -67,11 +67,8 @@ pub enum ClickMethod {
 }
 
 impl ClickMethod {
-    pub const ALL: [ClickMethod; 3] = [
-        ClickMethod::Default,
-        ClickMethod::Areas,
-        ClickMethod::Clickfinger,
-    ];
+    pub const ALL: [ClickMethod; 3] =
+        [ClickMethod::Default, ClickMethod::Areas, ClickMethod::Clickfinger];
 
     pub fn parse(s: &str) -> Option<ClickMethod> {
         ClickMethod::ALL.into_iter().find(|m| m.name() == s)
@@ -144,9 +141,6 @@ impl ShortcutOverlay {
 
 impl Default for ShortcutOverlay {
     fn default() -> Self {
-        ShortcutOverlay {
-            enabled: true,
-            delay_ms: 1000,
-        }
+        ShortcutOverlay { enabled: true, delay_ms: 1000 }
     }
 }

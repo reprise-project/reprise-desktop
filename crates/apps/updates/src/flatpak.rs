@@ -73,12 +73,7 @@ fn said(out: &Output) -> Result<String, String> {
 
 /// Names and addresses; a bundle's own source has none.
 pub fn sources(at: Installation) -> Result<Vec<(String, String)>, String> {
-    let args = [
-        "remotes",
-        at.flag(),
-        "--show-disabled",
-        "--columns=name,url",
-    ];
+    let args = ["remotes", at.flag(), "--show-disabled", "--columns=name,url"];
     run(&args).map(|out| parse_sources(&out))
 }
 
@@ -92,10 +87,7 @@ fn parse_sources(out: &str) -> Vec<(String, String)> {
 /// The last thing it said.
 fn complaint(stderr: &str) -> String {
     let last = stderr.lines().map(str::trim).rfind(|l| !l.is_empty());
-    last.map_or_else(
-        || tr!("flatpak-failed"),
-        |l| sentence(l.strip_prefix("error:").unwrap_or(l)),
-    )
+    last.map_or_else(|| tr!("flatpak-failed"), |l| sentence(l.strip_prefix("error:").unwrap_or(l)))
 }
 
 /// What the lines that begin with `mark` say, each once.
@@ -146,10 +138,7 @@ fn parse_list(out: &str) -> HashMap<String, (String, String)> {
         .filter_map(|l| {
             let mut f = l.split('\t');
             let r = f.next()?.trim();
-            let r = r
-                .strip_prefix("app/")
-                .or(r.strip_prefix("runtime/"))
-                .unwrap_or(r);
+            let r = r.strip_prefix("app/").or(r.strip_prefix("runtime/")).unwrap_or(r);
             let name = f.next().unwrap_or("").trim();
             let version = f.next().unwrap_or("").trim();
             (!r.is_empty()).then(|| (r.to_string(), (name.to_string(), version.to_string())))
@@ -177,10 +166,8 @@ fn parse_updates(
             // A name or a version with a line break in it would write rows of its own.
             let (now_name, now_version) = installed.get(bare)?;
             let id = bare.split('/').next().unwrap_or(bare);
-            let name = [now_name.as_str(), field(1), id]
-                .into_iter()
-                .find(|n| !n.is_empty())
-                .unwrap_or(id);
+            let name =
+                [now_name.as_str(), field(1), id].into_iter().find(|n| !n.is_empty()).unwrap_or(id);
             let version = match field(2) {
                 "" => field(3),
                 v => v,
@@ -197,11 +184,7 @@ fn parse_updates(
             Some(Update {
                 id: r.to_string(),
                 name: name.to_string(),
-                current: if field(2).is_empty() {
-                    String::new()
-                } else {
-                    now_version.to_string()
-                },
+                current: if field(2).is_empty() { String::new() } else { now_version.to_string() },
                 version: version.to_string(),
                 summary,
                 kind: Kind::Normal,
@@ -222,12 +205,7 @@ pub struct AppOf {
 
 pub fn apps(install: Install) -> Result<Vec<AppOf>, String> {
     let columns = "--columns=ref,name,size";
-    Ok(parse_apps(&run(&[
-        "list",
-        &flag(install),
-        "--app",
-        columns,
-    ])?))
+    Ok(parse_apps(&run(&["list", &flag(install), "--app", columns])?))
 }
 
 fn parse_apps(out: &str) -> Vec<AppOf> {
@@ -246,12 +224,7 @@ fn parse_apps(out: &str) -> Vec<AppOf> {
 }
 
 fn installed(install: Install) -> Result<HashMap<String, (String, String)>, String> {
-    Ok(parse_list(&run(&[
-        "list",
-        "--all",
-        &flag(install),
-        "--columns=ref,name,version",
-    ])?))
+    Ok(parse_list(&run(&["list", "--all", &flag(install), "--columns=ref,name,version"])?))
 }
 
 /// From [`Fetch::Due`] up the appstream data is fetched first: `remote-ls` reads names and versions
@@ -300,9 +273,7 @@ pub const APPSTREAM_UPDATE: &str = "org.freedesktop.Flatpak.appstream-update";
 /// `system_appstream`: [`APPSTREAM_UPDATE`] may run. The helper prompts whatever the flags, so
 /// without it a [`Fetch::Due`] check reads the system installations as [`Fetch::Read`].
 pub fn updates(fetch: Fetch, system_appstream: bool) -> Result<Vec<Update>, String> {
-    gather(&installs(), |at| {
-        updates_in(at, fetch_in(at, fetch, system_appstream))
-    })
+    gather(&installs(), |at| updates_in(at, fetch_in(at, fetch, system_appstream)))
 }
 
 fn fetch_in(install: Install, fetch: Fetch, system_appstream: bool) -> Fetch {
@@ -464,9 +435,7 @@ fn read_row(cells: &str) -> Option<Row> {
 
 /// `Info: app OLD branch B is end-of-life, in favor of NEW branch B`.
 fn replaced(line: &str) -> Option<(String, String)> {
-    let (old, new) = line
-        .strip_prefix("Info: ")?
-        .split_once(" is end-of-life, in favor of ")?;
+    let (old, new) = line.strip_prefix("Info: ")?.split_once(" is end-of-life, in favor of ")?;
     let (old, _) = old.split_once(" branch ")?;
     let (new, _) = new.split_once(" branch ")?;
     Some((old.rsplit(' ').next()?.into(), new.into()))
@@ -516,9 +485,7 @@ fn parse_plan(
             install,
             id: row.id.clone(),
             branch: row.branch.clone(),
-            name: known_name(installed, &row.id, &row.branch)
-                .unwrap_or_default()
-                .into(),
+            name: known_name(installed, &row.id, &row.branch).unwrap_or_default().into(),
             change: row.change,
             other: other(row),
             access: BTreeSet::new(),
@@ -538,9 +505,7 @@ fn metadata(args: &[&str], stop: &dyn Fn() -> bool) -> Option<String> {
         return None;
     }
     let mut cmd = command(args);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     match reprisefs::subprocess::run_until(&mut cmd, METADATA_WAIT, METADATA_MOST, stop) {
         Ok(ran) if ran.status.success() => String::from_utf8(ran.stdout).ok(),
         Ok(ran) => {
@@ -614,11 +579,7 @@ impl<'a> Reader<'a> {
         install: Install,
         ask: impl Fn(&[&str]) -> Option<String> + Sync + 'a,
     ) -> Reader<'a> {
-        Reader {
-            install,
-            home: std::env::home_dir().unwrap_or_default(),
-            ask: Box::new(ask),
-        }
+        Reader { install, home: std::env::home_dir().unwrap_or_default(), ask: Box::new(ask) }
     }
 
     fn show(&self, command: &str, rest: &[&str]) -> Option<String> {
@@ -636,10 +597,7 @@ impl<'a> Reader<'a> {
     }
 
     pub fn before(&self, rows: &[Row]) -> Before {
-        Before {
-            had: self.installed(rows),
-            commits: self.commits(),
-        }
+        Before { had: self.installed(rows), commits: self.commits() }
     }
 
     /// Every ref with the commit it is at; None when Flatpak cannot list them.
@@ -662,9 +620,7 @@ impl<'a> Reader<'a> {
             access::gained(had[i].as_deref(), new.as_deref(), &self.home)
         });
         let unread = || [Access::Unread].into();
-        (gains.into_iter())
-            .map(|gets| gets.unwrap_or_else(unread))
-            .collect()
+        (gains.into_iter()).map(|gets| gets.unwrap_or_else(unread)).collect()
     }
 
     /// What a run did that ended `well` or not. Flatpak asks the source again when it installs,
@@ -732,10 +688,7 @@ const KIND_PARTS: [&str; 4] = ["default", "Locale", "Debug", "Sources"];
 fn name_rest(ops: &mut [Op], remote: &HashMap<String, (String, String)>) {
     for op in ops.iter_mut().filter(|o| o.name.is_empty()) {
         let last = (op.id.rsplit('.').next()).filter(|p| !KIND_PARTS.contains(p));
-        op.name = known_name(remote, &op.id, &op.branch)
-            .or(last)
-            .unwrap_or(&op.id)
-            .to_string();
+        op.name = known_name(remote, &op.id, &op.branch).or(last).unwrap_or(&op.id).to_string();
     }
 }
 
@@ -758,9 +711,7 @@ pub fn plan(install: Install, refs: &[String]) -> Result<Vec<Op>, String> {
         });
         name_rest(&mut ops, &remote);
     }
-    let names: HashMap<_, _> = (ops.iter())
-        .map(|o| (o.id.clone(), o.name.clone()))
-        .collect();
+    let names: HashMap<_, _> = (ops.iter()).map(|o| (o.id.clone(), o.name.clone())).collect();
     for other in ops.iter_mut().filter_map(|o| o.other.as_mut()) {
         if let Some(name) = names.get(other) {
             other.clone_from(name);
@@ -790,9 +741,8 @@ fn read_plan(
 /// `Updating 2/3… 41%` as number, count and percentage; `Installing… 7%` when there is one. An
 /// operation's first line has no percentage and counts as 0%.
 fn op_progress(line: &str) -> Option<(usize, usize, u32)> {
-    let rest = ["Updating", "Installing", "Uninstalling"]
-        .iter()
-        .find_map(|w| line.strip_prefix(w))?;
+    let rest =
+        ["Updating", "Installing", "Uninstalling"].iter().find_map(|w| line.strip_prefix(w))?;
     let (k, n) = if rest.starts_with('…') || rest.starts_with("...") {
         (1, 1)
     } else {
@@ -803,11 +753,8 @@ fn op_progress(line: &str) -> Option<(usize, usize, u32)> {
     if k == 0 || k > n {
         return None;
     }
-    let percent = rest
-        .split_whitespace()
-        .rev()
-        .find_map(|w| w.strip_suffix('%')?.parse().ok())
-        .unwrap_or(0);
+    let percent =
+        rest.split_whitespace().rev().find_map(|w| w.strip_suffix('%')?.parse().ok()).unwrap_or(0);
     Some((k, n, percent))
 }
 
@@ -839,11 +786,7 @@ pub fn install(
         Ok(())
     };
     let ran = match refs {
-        [] => Ran {
-            said: Follow::default(),
-            ended: Ok(()),
-            stderr: String::new(),
-        },
+        [] => Ran { said: Follow::default(), ended: Ok(()), stderr: String::new() },
         refs => update(install, refs, step, &mut go),
     };
     came_to(ran, before, &reader, plan, reprisefs::flatpak::verdict)
@@ -857,11 +800,7 @@ fn came_to(
     plan: &[Op],
     verdict: impl Fn(&str) -> Verdict,
 ) -> Installed {
-    let mut done = Installed {
-        some: ran.ended.is_ok(),
-        ended: ran.ended,
-        late: Vec::new(),
-    };
+    let mut done = Installed { some: ran.ended.is_ok(), ended: ran.ended, late: Vec::new() };
     if let Some(before) = before {
         let told = |row: &Row| planned(plan, row);
         let after = reader.after(&ran.said.rows, &before, done.some, told);
@@ -869,18 +808,14 @@ fn came_to(
         if done.ended.is_ok() {
             done.ended = flatpakrun::passed_over(&after.undone, &ran.stderr, verdict);
         }
-        done.late = (after.late.into_iter())
-            .map(|(row, got)| (row.id.clone(), got))
-            .collect();
+        done.late = (after.late.into_iter()).map(|(row, got)| (row.id.clone(), got)).collect();
     }
     done
 }
 
 /// The access that `plan` tells of the app of `row`.
 fn planned(plan: &[Op], row: &Row) -> BTreeSet<Access> {
-    let same = plan
-        .iter()
-        .filter(|op| (&op.id, &op.branch) == (&row.id, &row.branch));
+    let same = plan.iter().filter(|op| (&op.id, &op.branch) == (&row.id, &row.branch));
     same.flat_map(|op| op.access.iter().copied()).collect()
 }
 
@@ -891,12 +826,7 @@ fn update(
     go: &mut dyn FnMut(&Follow) -> Result<(), Stop>,
 ) -> Ran {
     let flag = flag(install);
-    let watch = flatpakrun::Watch {
-        step,
-        started: &mut |_| {},
-        sized: &mut |_| {},
-        go,
-    };
+    let watch = flatpakrun::Watch { step, started: &mut |_| {}, sized: &mut |_| {}, go };
     flatpakrun::run(&update_args(&flag, refs), Job::Update, watch)
 }
 
@@ -944,11 +874,7 @@ impl Pidfd {
                 0,
             )
         };
-        if sent == 0 {
-            Ok(())
-        } else {
-            Err(io::Error::last_os_error())
-        }
+        if sent == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
     }
 }
 
@@ -965,11 +891,7 @@ pub struct Refs {
 fn parse_refs(apps: &str, runtimes: &str) -> Refs {
     let rows = |out: &str| -> Vec<Vec<String>> {
         out.lines()
-            .map(|l| {
-                l.split('\t')
-                    .map(|f| f.trim().to_string())
-                    .collect::<Vec<_>>()
-            })
+            .map(|l| l.split('\t').map(|f| f.trim().to_string()).collect::<Vec<_>>())
             .filter(|f| f.first().is_some_and(|r| !r.is_empty()))
             .collect()
     };
@@ -980,10 +902,7 @@ fn parse_refs(apps: &str, runtimes: &str) -> Refs {
             refs.used.push(format!("runtime/{rt}"));
         }
     }
-    refs.runtimes = rows(runtimes)
-        .into_iter()
-        .map(|row| format!("runtime/{}", row[0]))
-        .collect();
+    refs.runtimes = rows(runtimes).into_iter().map(|row| format!("runtime/{}", row[0])).collect();
     refs
 }
 
@@ -1011,12 +930,8 @@ pub fn settled_refs(install: Install) -> Option<Refs> {
         let deploying = root.as_deref().map(deploys_under_way).unwrap_or_default();
         (refs(install), deploying)
     };
-    let (refs, _) = until_still(
-        look,
-        |(_, deploying)| deploying.is_empty(),
-        Instant::now,
-        std::thread::sleep,
-    );
+    let (refs, _) =
+        until_still(look, |(_, deploying)| deploying.is_empty(), Instant::now, std::thread::sleep);
     refs
 }
 
@@ -1054,14 +969,11 @@ fn deploys_under_way(root: &std::path::Path) -> Vec<PathBuf> {
     };
     let mut found = Vec::new();
     for kind in ["app", "runtime"] {
-        let bases = subdirs(&root.join(kind))
-            .flat_map(|id| subdirs(&id))
-            .flat_map(|arch| subdirs(&arch));
+        let bases =
+            subdirs(&root.join(kind)).flat_map(|id| subdirs(&id)).flat_map(|arch| subdirs(&arch));
         for base in bases {
             found.extend(subdirs(&base).filter(|d| {
-                d.file_name()
-                    .is_some_and(|n| n.to_string_lossy().starts_with('.'))
-                    && recent(d)
+                d.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.')) && recent(d)
             }));
         }
     }
@@ -1091,11 +1003,8 @@ pub fn settle(before: &Refs, after: &Refs, rows: &[Row], installing: bool) -> Se
     let new = |a: &[String], b: &[String]| -> Vec<String> {
         a.iter().filter(|r| !b.contains(r)).cloned().collect()
     };
-    let moved = if installing {
-        new(&after.apps, &before.apps)
-    } else {
-        new(&before.apps, &after.apps)
-    };
+    let moved =
+        if installing { new(&after.apps, &before.apps) } else { new(&before.apps, &after.apps) };
     if !moved.is_empty() {
         return Settled::Done;
     }
@@ -1133,10 +1042,7 @@ pub fn sweep_orphans() {
     let Ok(dir) = std::fs::read_dir("/proc") else {
         return;
     };
-    for pid in dir
-        .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok())
-    {
+    for pid in dir.flatten().filter_map(|e| e.file_name().to_str()?.parse::<i32>().ok()) {
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
         if stat_parent(&stat) != Some(("revokefs-fuse", me)) {
             continue;
@@ -1146,8 +1052,7 @@ pub fn sweep_orphans() {
         if let Some(mount) = mount_of(&cmdline) {
             let _ = std::fs::remove_dir(&mount);
             if let Some(cache) = mount.parent().filter(|p| {
-                p.file_name()
-                    .is_some_and(|n| n.to_string_lossy().starts_with("flatpak-cache-"))
+                p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("flatpak-cache-"))
             }) {
                 let _ = std::fs::remove_dir(cache);
             }
@@ -1176,12 +1081,7 @@ fn end_child(pid: i32) {
 fn stat_parent(stat: &str) -> Option<(&str, u32)> {
     let (open, close) = (stat.find('(')?, stat.rfind(')')?);
     let comm = stat.get(open + 1..close)?;
-    let ppid = stat
-        .get(close + 1..)?
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()?;
+    let ppid = stat.get(close + 1..)?.split_whitespace().nth(1)?.parse().ok()?;
     Some((comm, ppid))
 }
 
@@ -1251,10 +1151,7 @@ pub struct Watch {
 
 impl Watch {
     pub fn new(dirs: Vec<PathBuf>) -> io::Result<Watch> {
-        let mut w = Watch {
-            inotify: Inotify::init()?,
-            watched: Vec::new(),
-        };
+        let mut w = Watch { inotify: Inotify::init()?, watched: Vec::new() };
         for dir in dirs {
             if !w.add(&dir) {
                 log::info!("{} is not watched for Flatpak changes", dir.display());
@@ -1269,8 +1166,7 @@ impl Watch {
         let mask =
             WatchMask::ATTRIB | WatchMask::CREATE | WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO;
         if let Ok(wd) = watches.add(dir, mask) {
-            self.watched
-                .push((wd, Watched::Installation, dir.to_path_buf()));
+            self.watched.push((wd, Watched::Installation, dir.to_path_buf()));
             return true;
         }
         let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
@@ -1328,14 +1224,9 @@ impl Watch {
 
     /// At most `timeout`, forever with `None`.
     fn wait(&self, timeout: Option<Duration>) -> io::Result<bool> {
-        let mut fd = libc::pollfd {
-            fd: self.inotify.as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let ms = timeout.map_or(-1, |t| {
-            t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32
-        });
+        let mut fd =
+            libc::pollfd { fd: self.inotify.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+        let ms = timeout.map_or(-1, |t| t.as_micros().div_ceil(1000).min(i32::MAX as u128) as i32);
         // SAFETY: `fd` is one valid pollfd that outlives the call.
         match unsafe { libc::poll(&mut fd, 1, ms) } {
             n if n >= 0 => Ok(n > 0),
@@ -1447,10 +1338,7 @@ mod tests {
             true => Err("No network.".to_string()),
             false => Ok(UPDATES.to_string()),
         };
-        assert_eq!(
-            remote_ls("--user", false, unread),
-            Err("No network.".into())
-        );
+        assert_eq!(remote_ls("--user", false, unread), Err("No network.".into()));
     }
 
     #[test]
@@ -1516,16 +1404,9 @@ mod tests {
         const OLD: &str = "org.example.OldName";
         const NEW: &str = "org.example.NewName";
         let ops = parse_plan(&said(REPLACED_OUT), Install::System, &HashMap::new());
-        let got: Vec<_> = (ops.iter())
-            .map(|o| (o.id.as_str(), o.change, o.other.as_deref()))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                (NEW, Change::Install, Some(OLD)),
-                (OLD, Change::Uninstall, Some(NEW)),
-            ]
-        );
+        let got: Vec<_> =
+            (ops.iter()).map(|o| (o.id.as_str(), o.change, o.other.as_deref())).collect();
+        assert_eq!(got, [(NEW, Change::Install, Some(OLD)), (OLD, Change::Uninstall, Some(NEW)),]);
     }
 
     fn app(context: &str) -> Option<String> {
@@ -1569,10 +1450,8 @@ mod tests {
                 ["info", .., "app/org.telegram.desktop/x86_64/stable"] => now.clone(),
                 args => panic!("{args:?}"),
             });
-            let before = Before {
-                had: rows.iter().map(|_| app("devices=all;")).collect(),
-                commits: None,
-            };
+            let before =
+                Before { had: rows.iter().map(|_| app("devices=all;")).collect(), commits: None };
             let told = |_: &Row| told.iter().copied().collect();
             let late = reader.after(&rows, &before, true, told).late;
             (late.into_iter())
@@ -1591,11 +1470,7 @@ mod tests {
             (None, &[], telegram(Access::Unread)),
             (None, &[Access::Unread], vec![]),
         ] {
-            assert_eq!(
-                late(now.clone(), told, TELEGRAM),
-                want,
-                "{now:?} after {told:?}"
-            );
+            assert_eq!(late(now.clone(), told, TELEGRAM), want, "{now:?} after {told:?}");
         }
         assert_eq!(late(files, &[], ""), [], "it did not go in");
     }
@@ -1604,9 +1479,7 @@ mod tests {
     fn a_run_that_failed_tells_only_of_an_app_that_went_in() {
         let rows = said(PLAN_OUT).rows;
         let at = |runtime: &str, app: &str| {
-            Some(format!(
-                "org.gnome.Platform/x86_64/51\t{runtime}\n{TELEGRAM}\t{app}\n"
-            ))
+            Some(format!("org.gnome.Platform/x86_64/51\t{runtime}\n{TELEGRAM}\t{app}\n"))
         };
         for (was, is, some, late) in [
             (at("a1", "b1"), at("a1", "b1"), false, false),
@@ -1620,10 +1493,7 @@ mod tests {
                 ["list", ..] => Some(TELEGRAM.into()),
                 _ => app("filesystems=home;"),
             });
-            let before = Before {
-                had: vec![None; rows.len()],
-                commits: was.clone(),
-            };
+            let before = Before { had: vec![None; rows.len()], commits: was.clone() };
             let after = reader.after(&rows, &before, false, |_| [Access::Unread].into());
             let said = (after.some, !after.late.is_empty());
             assert_eq!(said, (some, late), "{was:?}, then {is:?}");
@@ -1635,41 +1505,18 @@ mod tests {
         let refused = || Verdict::Refused;
         let dismissed = || Verdict::Prompts;
         let no = Stop::Failed(reprisekit::kit_tr!("polkit-not-allowed"));
-        let (old, new) = (
-            "org.example.OldName/x86_64/stable\ta1\n",
-            "org.example.NewName/x86_64/stable\tb1\n",
-        );
+        let (old, new) =
+            ("org.example.OldName/x86_64/stable\ta1\n", "org.example.NewName/x86_64/stable\tb1\n");
         let both = format!("{old}{new}");
         let at = |runtime: &str| format!("org.gnome.Platform/x86_64/51\t{runtime}\n{TELEGRAM}\tb");
         let deploy = REPLACED_ERR.replace("Uninstall", "Deploy");
         let plain = || Stop::Failed(tr!("flatpak-failed"));
         for (out, was, is, stderr, verdict, ended) in [
-            (
-                REPLACED_OUT,
-                old,
-                new,
-                "",
-                dismissed as fn() -> Verdict,
-                Ok(()),
-            ),
-            (
-                REPLACED_OUT,
-                old,
-                &both,
-                REPLACED_ERR,
-                dismissed,
-                Err(Stop::Dismissed),
-            ),
+            (REPLACED_OUT, old, new, "", dismissed as fn() -> Verdict, Ok(())),
+            (REPLACED_OUT, old, &both, REPLACED_ERR, dismissed, Err(Stop::Dismissed)),
             (REPLACED_OUT, old, &both, REPLACED_ERR, refused, Err(no)),
             (REPLACED_OUT, old, &both, "", dismissed, Err(plain())),
-            (
-                PLAN_OUT,
-                &at("r1"),
-                &at("r1"),
-                &deploy,
-                dismissed,
-                Err(Stop::Dismissed),
-            ),
+            (PLAN_OUT, &at("r1"), &at("r1"), &deploy, dismissed, Err(Stop::Dismissed)),
             (PLAN_OUT, &at("r1"), &at("r1"), "", dismissed, Ok(())),
         ] {
             let reader = Reader::asking(Install::System, |args| match args {
@@ -1677,15 +1524,8 @@ mod tests {
                 _ => Some(String::new()),
             });
             let said = said(out);
-            let before = Before {
-                had: vec![None; said.rows.len()],
-                commits: Some(was.into()),
-            };
-            let ran = Ran {
-                said,
-                ended: Ok(()),
-                stderr: stderr.into(),
-            };
+            let before = Before { had: vec![None; said.rows.len()], commits: Some(was.into()) };
+            let ran = Ran { said, ended: Ok(()), stderr: stderr.into() };
             let done = came_to(ran, Some(before), &reader, &[], |_| verdict());
             assert_eq!((done.ended, done.some), (ended, true), "{is} {stderr}");
         }
@@ -1721,11 +1561,7 @@ mod tests {
             read("a.b.C\tx86_64\tr\ti\thub\t< 1 kB (partial)"),
             Some(("x86_64".into(), "r".into(), Change::Install))
         );
-        for odd in [
-            "a.b.C\tstable\ti",
-            "a.b.C\tstable\tq\thub\t0 bytes",
-            "a.b.C",
-        ] {
+        for odd in ["a.b.C\tstable\ti", "a.b.C\tstable\tq\thub\t0 bytes", "a.b.C"] {
             assert_eq!(read(odd), None, "{odd:?}");
         }
         let app = " 1.\t   \ta.b.C\tstable\ti\thub\t< 1 kB\n";
@@ -1736,17 +1572,9 @@ mod tests {
         assert_eq!(installs(app, None), Some(1));
         assert_eq!(installs("", None), None);
         assert_eq!(installs(&format!("{app}{second}"), None), Some(2));
-        assert_eq!(
-            installs(&format!("{app} 3.\t   \tq\n"), None),
-            None,
-            "an odd row"
-        );
+        assert_eq!(installs(&format!("{app} 3.\t   \tq\n"), None), None, "an odd row");
         let late = second.replace("2.\t", "3.\t");
-        assert_eq!(
-            installs(&format!("{app}{late}"), None),
-            None,
-            "a row is missing"
-        );
+        assert_eq!(installs(&format!("{app}{late}"), None), None, "a row is missing");
     }
 
     #[test]
@@ -1763,31 +1591,21 @@ mod tests {
              org.telegram.desktop/x86_64/stable\tTelegram\t7.3\n",
         );
         let ops = parse_plan(&said(PLAN_OUT), Install::System, &installed);
-        let got: Vec<(&str, &str, &str)> = ops
-            .iter()
-            .map(|o| (o.id.as_str(), o.branch.as_str(), o.name.as_str()))
-            .collect();
+        let got: Vec<(&str, &str, &str)> =
+            ops.iter().map(|o| (o.id.as_str(), o.branch.as_str(), o.name.as_str())).collect();
         assert_eq!(
             got,
             [
                 ("org.gnome.Platform.Locale", "51", ""),
-                (
-                    "org.gnome.Platform",
-                    "51",
-                    "GNOME Application Platform version 51"
-                ),
+                ("org.gnome.Platform", "51", "GNOME Application Platform version 51"),
                 ("org.freedesktop.Platform.GL32.default", "26.08", ""),
                 ("org.telegram.desktop", "stable", "Telegram"),
             ]
         );
         assert!(ops.iter().all(|o| o.install == Install::System));
         assert!(
-            parse_plan(
-                &said("Looking for updates…\nNothing to do.\n"),
-                Install::User,
-                &installed
-            )
-            .is_empty()
+            parse_plan(&said("Looking for updates…\nNothing to do.\n"), Install::User, &installed)
+                .is_empty()
         );
     }
 
@@ -1819,19 +1637,14 @@ mod tests {
         let read = |out: &str, ended| {
             let said = said(out);
             let stderr = String::new();
-            let ran = Ran {
-                said,
-                ended,
-                stderr,
-            };
+            let ran = Ran { said, ended, stderr };
             read_plan(ran, Install::System, &none)
         };
         let declined = || Err(Stop::Declined);
         assert_eq!(read(PLAN_OUT, declined()).map(|o| o.len()), Ok(4));
-        for drifted in [
-            PLAN_OUT.replace(".\t", ")\t"),
-            PLAN_OUT.replace("i386\t26.08", "26.08\t(i386)\tnew"),
-        ] {
+        for drifted in
+            [PLAN_OUT.replace(".\t", ")\t"), PLAN_OUT.replace("i386\t26.08", "26.08\t(i386)\tnew")]
+        {
             assert_eq!(
                 read(&drifted, declined()),
                 Err("Flatpak did not say what installing them would change.".into()),
@@ -1839,14 +1652,8 @@ mod tests {
             );
         }
         let why = || "Unable to load summary from remote flathub.".to_string();
-        assert_eq!(
-            read("Looking for updates…\n", Err(Stop::Failed(why()))),
-            Err(why())
-        );
-        assert_eq!(
-            read("Looking for updates…\nNothing to do.\n", Ok(())),
-            Ok(Vec::new())
-        );
+        assert_eq!(read("Looking for updates…\n", Err(Stop::Failed(why()))), Err(why()));
+        assert_eq!(read("Looking for updates…\nNothing to do.\n", Ok(())), Ok(Vec::new()));
     }
 
     #[test]
@@ -1874,10 +1681,7 @@ mod tests {
         };
         let installs = [Install::System, Install::User, extra];
         let found = gather(&installs, read(extra)).unwrap();
-        assert_eq!(
-            found.len(),
-            2 * parse_updates(UPDATES, extra, &parse_list(LIST)).len()
-        );
+        assert_eq!(found.len(), 2 * parse_updates(UPDATES, extra, &parse_list(LIST)).len());
         assert!(
             (found.iter())
                 .all(|u| !matches!(u.origin, Origin::App(at) | Origin::Runtime(at) if at == extra))
@@ -1907,9 +1711,7 @@ mod tests {
 
     fn followed(out: &str) -> Vec<(String, f64)> {
         let mut f = Follow::default();
-        out.lines()
-            .filter_map(|l| f.line(l).map(|(id, x)| (id.to_string(), x)))
-            .collect()
+        out.lines().filter_map(|l| f.line(l).map(|(id, x)| (id.to_string(), x))).collect()
     }
 
     #[test]
@@ -1947,11 +1749,7 @@ mod tests {
 
     fn refs_of(apps: &[&str], runtimes: &[&str], used: &[&str]) -> Refs {
         let v = |l: &[&str]| l.iter().map(|r| r.to_string()).collect();
-        Refs {
-            apps: v(apps),
-            runtimes: v(runtimes),
-            used: v(used),
-        }
+        Refs { apps: v(apps), runtimes: v(runtimes), used: v(used) }
     }
 
     /// The rows of a job that installs all of `refs`' runtimes.
@@ -1988,10 +1786,7 @@ mod tests {
             &["runtime/q/x86_64/2"],
         );
         assert_eq!(settle(&before, &whole, &[], true), Settled::Done);
-        assert_eq!(
-            settle(&before, &before, &[], false),
-            Settled::Undo(Vec::new())
-        );
+        assert_eq!(settle(&before, &before, &[], false), Settled::Undo(Vec::new()));
         let gone = refs_of(&[], &["runtime/p/x86_64/1"], &[]);
         assert_eq!(settle(&before, &gone, &[], false), Settled::Done);
     }
@@ -1999,10 +1794,7 @@ mod tests {
     #[test]
     fn a_cancel_undoes_only_runtimes_nothing_installed_runs_on_or_extends() {
         let before = refs_of(
-            &[
-                "app/org.example.Old/x86_64/stable",
-                "app/org.example.Other/x86_64/stable",
-            ],
+            &["app/org.example.Old/x86_64/stable", "app/org.example.Other/x86_64/stable"],
             &[
                 "runtime/org.freedesktop.Platform/x86_64/25.08",
                 "runtime/org.gnome.Platform/x86_64/48",
@@ -2013,10 +1805,7 @@ mod tests {
             ],
         );
         let after = refs_of(
-            &[
-                "app/org.example.Old/x86_64/stable",
-                "app/org.example.Other/x86_64/stable",
-            ],
+            &["app/org.example.Old/x86_64/stable", "app/org.example.Other/x86_64/stable"],
             &[
                 "runtime/org.freedesktop.Platform/x86_64/25.08",
                 "runtime/org.freedesktop.Platform.GL.default/x86_64/25.08",
@@ -2056,10 +1845,7 @@ mod tests {
         assert_eq!(
             parse_refs(apps, runtimes),
             refs_of(
-                &[
-                    "app/org.example.Editor/x86_64/stable",
-                    "app/org.example.Bare/x86_64/master"
-                ],
+                &["app/org.example.Editor/x86_64/stable", "app/org.example.Bare/x86_64/master"],
                 &[
                     "runtime/org.gnome.Platform/x86_64/49",
                     "runtime/org.freedesktop.Platform.GL.default/x86_64/25.08"
@@ -2101,11 +1887,7 @@ mod tests {
             (2, Duration::from_millis(5000)),
             "a deploy under way is waited out even while the refs hold still"
         );
-        assert_eq!(
-            still(&[1], &[1]),
-            (1, SETTLE_CAP),
-            "a deploy that never ends is given up on"
-        );
+        assert_eq!(still(&[1], &[1]), (1, SETTLE_CAP), "a deploy that never ends is given up on");
     }
 
     #[test]
@@ -2119,9 +1901,7 @@ mod tests {
                         /var/tmp/flatpak-cache-JDYOY3/org.kde.Platform-7LEPY3\0";
         assert_eq!(
             mount_of(cmdline),
-            Some(PathBuf::from(
-                "/var/tmp/flatpak-cache-JDYOY3/org.kde.Platform-7LEPY3"
-            ))
+            Some(PathBuf::from("/var/tmp/flatpak-cache-JDYOY3/org.kde.Platform-7LEPY3"))
         );
         assert_eq!(mount_of(b"x\0relative\0"), None);
     }
@@ -2202,10 +1982,7 @@ mod tests {
             mark(&system);
         }
         w.next(Duration::from_millis(50)).unwrap();
-        assert!(
-            !w.wait(Some(Duration::ZERO)).unwrap(),
-            "one call took every mark"
-        );
+        assert!(!w.wait(Some(Duration::ZERO)).unwrap(), "one call took every mark");
 
         std::fs::create_dir(&user).unwrap();
         assert!(w.read().unwrap(), "a new installation is a change");
@@ -2223,10 +2000,7 @@ mod tests {
             ("foot-origin", "https://a.example/r"),
             ("app-origin", ""),
         ];
-        assert_eq!(
-            parse_sources(out),
-            want.map(|(n, u)| (n.to_string(), u.to_string()))
-        );
+        assert_eq!(parse_sources(out), want.map(|(n, u)| (n.to_string(), u.to_string())));
     }
 
     #[test]
@@ -2241,10 +2015,7 @@ mod tests {
                    error: There were one or more errors\n";
         assert_eq!(
             reasons(two),
-            [
-                "A.b.C needs a later flatpak version.",
-                "Server returned status 404."
-            ]
+            ["A.b.C needs a later flatpak version.", "Server returned status 404."]
         );
         assert_eq!(reasons("error: No network\n"), ["No network."]);
         assert!(complaint(&"x".repeat(9000)).len() <= REASON_MOST + 1);
@@ -2272,23 +2043,12 @@ mod tests {
         let out = "org.example.Editor/x86_64/stable\tEditor\t2.0\u{a0}MB\n\
                    org.example.Bare/x86_64/beta\t\t\nnot an app\tx\t1 MB\n";
         let got = parse_apps(out);
-        let seen: Vec<_> = got
-            .iter()
-            .map(|a| (&*a.id, &*a.name, &*a.reference))
-            .collect();
+        let seen: Vec<_> = got.iter().map(|a| (&*a.id, &*a.name, &*a.reference)).collect();
         assert_eq!(
             seen,
             [
-                (
-                    "org.example.Editor",
-                    "Editor",
-                    "org.example.Editor/x86_64/stable"
-                ),
-                (
-                    "org.example.Bare",
-                    "org.example.Bare",
-                    "org.example.Bare/x86_64/beta"
-                ),
+                ("org.example.Editor", "Editor", "org.example.Editor/x86_64/stable"),
+                ("org.example.Bare", "org.example.Bare", "org.example.Bare/x86_64/beta"),
             ]
         );
         assert!(got[0].size.is_some() && got[1].size.is_none());

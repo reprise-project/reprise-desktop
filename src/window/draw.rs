@@ -131,9 +131,8 @@ impl State {
         let Some(win) = windows.iter().find(|x| x.id == w) else {
             return;
         };
-        let (k, sheet, hidden, rest) = pose.map_or((0.0, None, false, false), |p| {
-            (p.k, p.sheet, p.hidden, p.rest())
-        });
+        let (k, sheet, hidden, rest) =
+            pose.map_or((0.0, None, false, false), |p| (p.k, p.sheet, p.hidden, p.rest()));
         let pass = |through: bool| match through {
             true => Input::Passthrough,
             false => Input::All,
@@ -259,17 +258,14 @@ impl State {
         let middle_at = whole((fw * scale / 2, fh * scale / 2));
         reprisekit::look::draw_sheet(&mut c, &theme, middle_at, sheet);
         self.scene.buffer_set_canvas(middle, &c.pixels, 1, 1);
-        self.scene
-            .buffer_set_dest_size(middle, Some((inside.width, inside.height).into()));
+        self.scene.buffer_set_dest_size(middle, Some((inside.width, inside.height).into()));
         self.scene.set_position(middle, inside.x, inside.y);
         self.scene.set_enabled(middle, true);
     }
 
     fn unsheet(&mut self, w: WindowId, sheet: Sheet) {
-        let Some(nodes) = self
-            .win_mut(w)
-            .map(|x| &mut x.sheets[SheetNodes::of(sheet)])
-            .filter(|n| n.drawn)
+        let Some(nodes) =
+            self.win_mut(w).map(|x| &mut x.sheets[SheetNodes::of(sheet)]).filter(|n| n.drawn)
         else {
             return;
         };
@@ -327,12 +323,7 @@ impl State {
         let scale = target.scale();
         let theme = self.config.theme.scaled(scale);
         let icon = {
-            let State {
-                windows,
-                icons,
-                app_index,
-                ..
-            } = self;
+            let State { windows, icons, app_index, .. } = self;
             windows
                 .iter()
                 .find(|x| x.id == w)
@@ -357,10 +348,7 @@ impl State {
         };
         let tabs = strip.as_ref().map(|st| CaptionTabs {
             tabs: (st.tabs.iter())
-                .map(|t| TabEntry {
-                    title: &t.title,
-                    icon: t.icon.as_deref(),
-                })
+                .map(|t| TabEntry { title: &t.title, icon: t.icon.as_deref() })
                 .collect(),
             selected: st.selected,
             hot: st.hot,
@@ -432,10 +420,7 @@ impl State {
     fn place_backdrop(&mut self, w: WindowId) {
         let kind = self.placed_sheet(w);
         let sheet = kind.is_some();
-        let rest = self
-            .peek
-            .pose(w)
-            .is_some_and(|p| p.sheet.is_some() && p.rest());
+        let rest = self.peek.pose(w).is_some_and(|p| p.sheet.is_some() && p.rest());
         self.place_client_glass(w, rest);
         let opaque_max = self.config.glass.opaque_when_maximized;
         let pane = match self.config.theme.glass() {
@@ -461,12 +446,7 @@ impl State {
             true => tint::Surface::Active,
             false => tint::Surface::Inactive,
         };
-        let State {
-            scene,
-            windows,
-            glass,
-            ..
-        } = self;
+        let State { scene, windows, glass, .. } = self;
         if let Some(win) = windows.iter_mut().find(|x| x.id == w) {
             win.glass.set_surface(surface);
             win.glass.set(scene, glass, win.backdrop, pane);
@@ -480,10 +460,7 @@ impl State {
     fn place_client_glass(&mut self, w: WindowId, sheet: bool) {
         let active = self.draws_active(w) && !self.carded(w);
         let scale = self.target_for_window(w).scale();
-        let theme = crate::theme::Theme {
-            active,
-            ..self.config.theme.scaled(scale)
-        };
+        let theme = crate::theme::Theme { active, ..self.config.theme.scaled(scale) };
         let opens = reprisekit::look::client_glass(&theme, active).is_some();
         let surface = match active {
             true => tint::Surface::Active,
@@ -492,11 +469,7 @@ impl State {
         // A High Contrast scheme fills it in the caption colour its client glass part wears.
         let backing = match self.config.glass.contrast.map(|c| c.colors()) {
             Some(cs) if active => [cs.active_title.r, cs.active_title.g, cs.active_title.b],
-            Some(cs) => [
-                cs.inactive_title.r,
-                cs.inactive_title.g,
-                cs.inactive_title.b,
-            ],
+            Some(cs) => [cs.inactive_title.r, cs.inactive_title.g, cs.inactive_title.b],
             None => tint::backing(&self.config.glass, surface),
         };
         let [r, g, b] = backing.map(|v| f32::from(v) / 255.0);
@@ -626,8 +599,7 @@ impl State {
                     (f64::from(p.src.width) * s, f64::from(p.src.height) * s).into(),
                 )),
             );
-            self.scene
-                .buffer_set_dest_size(sb, Some((p.dest.width, p.dest.height).into()));
+            self.scene.buffer_set_dest_size(sb, Some((p.dest.width, p.dest.height).into()));
             self.scene.set_position(sb, p.dest.x, p.dest.y);
             self.scene.set_enabled(sb, true);
         }
@@ -711,9 +683,8 @@ pub(super) fn client_glass_rects(size: (i32, i32), blur: &[Rect], scale: i32) ->
 /// `blur` rects (client coordinates).
 pub(super) fn client_holes(client: Rect, blur: &[Rect]) -> Vec<Rect> {
     let r = |x: Rect| Rectangle::<i32, Logical>::new((x.x, x.y).into(), (x.width, x.height).into());
-    let glass = blur
-        .iter()
-        .map(|b| r(Rect::new(client.x + b.x, client.y + b.y, b.width, b.height)));
+    let glass =
+        blur.iter().map(|b| r(Rect::new(client.x + b.x, client.y + b.y, b.width, b.height)));
     r(client)
         .subtract_rects(glass)
         .into_iter()

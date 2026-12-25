@@ -75,11 +75,7 @@ pub fn ask(k: &KeptKey) -> String {
     };
     match (&k.name, k.shared) {
         (None, _) => tr!("savedkeys-remove-ask-gone", what = what),
-        (Some(name), true) => tr!(
-            "savedkeys-remove-ask-shared",
-            what = what,
-            name = name.as_str()
-        ),
+        (Some(name), true) => tr!("savedkeys-remove-ask-shared", what = what, name = name.as_str()),
         (Some(name), false) => tr!("savedkeys-remove-ask", what = what, name = name.as_str()),
     }
 }
@@ -94,15 +90,8 @@ impl SavedKeys {
                 Rect::new(MARGIN, MARGIN, W - 2 * MARGIN, INTRO_H),
                 &[&tr!("savedkeys-intro")],
             ),
-            Item::new(
-                LIST,
-                list,
-                Control::ListBox {
-                    list: ListBox::default(),
-                    icons: Vec::new(),
-                },
-            )
-            .named(tr!("savedkeys-list")),
+            Item::new(LIST, list, Control::ListBox { list: ListBox::default(), icons: Vec::new() })
+                .named(tr!("savedkeys-list")),
             Item::lines(NOTE, Rect::new(MARGIN, BELOW_Y, NOTE_W, NOTE_H), &[]),
             Item::button(
                 REMOVE,
@@ -122,12 +111,7 @@ impl SavedKeys {
         let mut form = Form::new(items);
         let top = CLOSE_Y - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, top, W, CLIENT.1 - top));
-        let mut d = SavedKeys {
-            form,
-            client: CLIENT,
-            keys: Vec::new(),
-            busy: true,
-        };
+        let mut d = SavedKeys { form, client: CLIENT, keys: Vec::new(), busy: true };
         d.set_note(&tr!("savedkeys-reading"));
         d.form.focus_id(CLOSE);
         d
@@ -174,9 +158,7 @@ impl SavedKeys {
             self.form.item_mut(LIST).map(|i| &mut i.control)
         {
             *list = ListBox::new(rows.collect(), pick);
-            list.detail = (self.keys.iter())
-                .map(|k| type_name(k.kind, k.shared))
-                .collect();
+            list.detail = (self.keys.iter()).map(|k| type_name(k.kind, k.shared)).collect();
             if let Some(i) = pick {
                 list.reveal(i, ROWS);
             }
@@ -250,17 +232,11 @@ mod tests {
     }
 
     fn listed() -> KeptList {
-        KeptList {
-            keys: keys(),
-            partly_locked: false,
-        }
+        KeptList { keys: keys(), partly_locked: false }
     }
 
     fn list_of(keys: Vec<KeptKey>) -> KeptList {
-        KeptList {
-            keys,
-            partly_locked: false,
-        }
+        KeptList { keys, partly_locked: false }
     }
 
     fn rows(d: &SavedKeys) -> Vec<String> {
@@ -316,25 +292,15 @@ mod tests {
         d.show(Ok(listed()), None);
         assert_eq!(
             rows(&d),
-            [
-                "Home | Wireless",
-                "Office | VPN, shared",
-                "Removed connection | Wireless",
-            ]
+            ["Home | Wireless", "Office | VPN, shared", "Removed connection | Wireless",]
         );
         assert_eq!(note(&d), "");
         assert!(!remove_lit(&d), "nothing picked");
         assert_eq!(d.event(form::Event::Pressed(REMOVE)), Outcome::None);
         pick(&mut d, 1);
         assert!(remove_lit(&d));
-        assert_eq!(
-            d.event(form::Event::Pressed(REMOVE)),
-            Outcome::Remove(keys()[1].clone())
-        );
-        assert!(
-            remove_lit(&d),
-            "nothing goes until the question is answered"
-        );
+        assert_eq!(d.event(form::Event::Pressed(REMOVE)), Outcome::Remove(keys()[1].clone()));
+        assert!(remove_lit(&d), "nothing goes until the question is answered");
         d.removing();
         assert_eq!(note(&d), "Removing the network's keys...");
         assert!(!remove_lit(&d), "greyed until the keyring answers");
@@ -343,10 +309,7 @@ mod tests {
         after.remove(1);
         d.show(Ok(list_of(after)), None);
         assert_eq!(rows(&d).len(), 2);
-        assert!(
-            remove_lit(&d),
-            "the pick moves to the row that took its place"
-        );
+        assert!(remove_lit(&d), "the pick moves to the row that took its place");
     }
 
     #[test]
@@ -372,10 +335,7 @@ mod tests {
         );
         d.show(Ok(list_of(Vec::new())), None);
         assert_eq!(note(&d), "Your keyring keeps no network keys.");
-        let partly = KeptList {
-            partly_locked: true,
-            ..listed()
-        };
+        let partly = KeptList { partly_locked: true, ..listed() };
         d.show(Ok(partly), None);
         assert_eq!(rows(&d).len(), 3, "the unlocked keyring's keys are listed");
         assert_eq!(
@@ -409,10 +369,8 @@ mod tests {
             "Remove the saved WireGuard private key of Tunnel? Unless you have a copy of it, the \
              connection can't be made until it gets a new key."
         );
-        let gone = KeptKey {
-            what: KeptWhat::PrivateKey,
-            ..key("u-gone", None, NetType::WireGuard)
-        };
+        let gone =
+            KeptKey { what: KeptWhat::PrivateKey, ..key("u-gone", None, NetType::WireGuard) };
         assert_eq!(
             ask(&gone),
             "Remove the saved WireGuard private key of a connection that no longer exists? \

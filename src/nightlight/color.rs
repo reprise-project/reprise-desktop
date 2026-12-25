@@ -30,10 +30,7 @@ fn planckian(t: f64) -> (f64, f64) {
         (x, y)
     } else {
         let x = -3.0258469e9 / t.powi(3) + 2.1070379e6 / t.powi(2) + 0.2226347e3 / t + 0.240390;
-        (
-            x,
-            3.0817580 * x.powi(3) - 5.87338670 * x.powi(2) + 3.75112997 * x - 0.37001483,
-        )
+        (x, 3.0817580 * x.powi(3) - 5.87338670 * x.powi(2) + 3.75112997 * x - 0.37001483)
     }
 }
 
@@ -77,11 +74,7 @@ pub fn ramp(size: usize, kelvin: Option<u32>, curves: Option<&Vcgt>) -> Option<V
     let mut out = Vec::with_capacity(size * 3);
     for (c, gain) in wp.into_iter().enumerate() {
         for i in 0..size {
-            let x = if size > 1 {
-                i as f64 / (size - 1) as f64
-            } else {
-                1.0
-            };
+            let x = if size > 1 { i as f64 / (size - 1) as f64 } else { 1.0 };
             let v = curves.map_or(x, |k| k.value(c, x));
             out.push((u16::MAX as f64 * v * gain) as u16);
         }
@@ -131,10 +124,7 @@ mod tests {
     }
 
     fn curves() -> Vcgt {
-        Vcgt::Table {
-            entries: 2,
-            data: vec![0.0, 0.8, 0.1, 1.0, 0.0, 0.5],
-        }
+        Vcgt::Table { entries: 2, data: vec![0.0, 0.8, 0.1, 1.0, 0.0, 0.5] }
     }
 
     #[test]

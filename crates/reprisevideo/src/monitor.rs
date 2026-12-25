@@ -59,11 +59,7 @@ fn connect<E: From<String>>(
         .add_listener_local()
         .error(move |id, _, res, message| {
             let core = id == pipewire::core::PW_ID_CORE;
-            let level = if core {
-                log::Level::Warn
-            } else {
-                object_errors
-            };
+            let level = if core { log::Level::Warn } else { object_errors };
             log::log!(level, "sound: PipeWire object {id}: {message} ({res})");
             if core && let Some(l) = weak.upgrade() {
                 l.quit();
@@ -361,12 +357,9 @@ fn format_param(rate: u32) -> Result<Vec<u8>, String> {
         id: spa::param::ParamType::EnumFormat.as_raw(),
         properties: info.into(),
     };
-    PodSerializer::serialize(
-        io::Cursor::new(Vec::new()),
-        &spa::pod::Value::Object(object),
-    )
-    .map(|(cursor, _)| cursor.into_inner())
-    .map_err(|e| format!("format pod: {e:?}"))
+    PodSerializer::serialize(io::Cursor::new(Vec::new()), &spa::pod::Value::Object(object))
+        .map(|(cursor, _)| cursor.into_inner())
+        .map_err(|e| format!("format pod: {e:?}"))
 }
 
 #[cfg(test)]
@@ -401,24 +394,15 @@ mod tests {
         use StreamState::{Paused, Streaming};
         let t = Instant::now();
         let w = UNLINKED_FOR;
-        let mut u = Unlinked {
-            waits_for_sinks: true,
-            ..Unlinked::default()
-        };
+        let mut u = Unlinked { waits_for_sinks: true, ..Unlinked::default() };
         u.sinks(1, t);
         u.changed(&Paused, &Streaming, t);
         u.changed(&Streaming, &Paused, t);
         u.sinks(0, t);
         u.sinks(1, t + w / 2);
-        assert!(
-            !u.gone(t + 3 * w),
-            "a re-created sink is followed however long the relink takes"
-        );
+        assert!(!u.gone(t + 3 * w), "a re-created sink is followed however long the relink takes");
         u.sinks(0, t + 3 * w);
-        assert!(
-            !u.gone(t + 3 * w + NO_SINK_FOR - w / 2),
-            "a sink may take a while to come back"
-        );
+        assert!(!u.gone(t + 3 * w + NO_SINK_FOR - w / 2), "a sink may take a while to come back");
         assert!(u.gone(t + 3 * w + NO_SINK_FOR), "no sink is left");
     }
 
@@ -439,10 +423,6 @@ mod tests {
             assert_eq!(u.ended(other(), follows(tap)), Ended::Failed(other()));
         }
         let named = Unlinked::default().ended(unplugged(), follows(Tap::Monitor(Some("rdp"))));
-        assert_eq!(
-            named,
-            Ended::Failed(unplugged()),
-            "a named sink is not followed"
-        );
+        assert_eq!(named, Ended::Failed(unplugged()), "a named sink is not followed");
     }
 }

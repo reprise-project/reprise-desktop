@@ -80,10 +80,9 @@ impl Schedule {
             }
             Schedule::Monthly { day, at } => format!("*-*-{day:02} {}", time(at)),
             Schedule::MonthEnd { at } => format!("{MONTH_END} {}", time(at)),
-            Schedule::Once {
-                date: (y, mo, d),
-                at,
-            } => format!("{y:04}-{mo:02}-{d:02} {}", time(at)),
+            Schedule::Once { date: (y, mo, d), at } => {
+                format!("{y:04}-{mo:02}-{d:02} {}", time(at))
+            }
             Schedule::Hourly => "*-*-* *:00:00".into(),
             Schedule::Minutes { every } => format!("*-*-* *:00/{every}:00"),
             Schedule::AtLogOn | Schedule::AtStartup => return None,
@@ -116,27 +115,22 @@ impl Schedule {
         };
         let s = match spec.split(' ').collect::<Vec<_>>().as_slice() {
             ["*-*-*", "*:00:00"] => Schedule::Hourly,
-            ["*-*-*", t] if t.starts_with("*:00/") => Schedule::Minutes {
-                every: num(t.strip_prefix("*:00/")?.strip_suffix(":00")?)?,
-            },
+            ["*-*-*", t] if t.starts_with("*:00/") => {
+                Schedule::Minutes { every: num(t.strip_prefix("*:00/")?.strip_suffix(":00")?)? }
+            }
             [WORK_WEEK, "*-*-*", t] => Schedule::Weekdays { at: at(t)? },
-            [day, "*-*-*", t] => Schedule::Weekly {
-                day: WEEKDAYS.iter().position(|d| d == day)?,
-                at: at(t)?,
-            },
+            [day, "*-*-*", t] => {
+                Schedule::Weekly { day: WEEKDAYS.iter().position(|d| d == day)?, at: at(t)? }
+            }
             [MONTH_END, t] => Schedule::MonthEnd { at: at(t)? },
             ["*-*-*", t] => Schedule::Daily { at: at(t)? },
-            [date, t] if date.starts_with("*-*-") => Schedule::Monthly {
-                day: num(date.strip_prefix("*-*-")?)?,
-                at: at(t)?,
-            },
+            [date, t] if date.starts_with("*-*-") => {
+                Schedule::Monthly { day: num(date.strip_prefix("*-*-")?)?, at: at(t)? }
+            }
             [date, t] => {
                 let mut it = date.split('-');
                 let (y, mo, d) = (it.next()?, it.next()?, it.next()?);
-                Schedule::Once {
-                    date: (y.parse().ok()?, num(mo)?, num(d)?),
-                    at: at(t)?,
-                }
+                Schedule::Once { date: (y.parse().ok()?, num(mo)?, num(d)?), at: at(t)? }
             }
             _ => return None,
         };
@@ -208,11 +202,7 @@ impl Folders {
     pub fn of(search: &[String]) -> Option<Folders> {
         Some(Folders {
             own: config_dir(search)?,
-            search: search
-                .iter()
-                .filter(|p| p.starts_with('/'))
-                .map(PathBuf::from)
-                .collect(),
+            search: search.iter().filter(|p| p.starts_with('/')).map(PathBuf::from).collect(),
             runs: crate::runs::folder(),
         })
     }
@@ -262,9 +252,7 @@ pub fn is_our_stem(stem: &str) -> bool {
     stem.strip_prefix(PREFIX).is_some_and(|rest| {
         !rest.is_empty()
             && !rest.starts_with('-')
-            && rest
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+            && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
     })
 }
 
@@ -274,13 +262,11 @@ pub fn free_stem(folders: &Folders, slug: &str, taken: &[String]) -> String {
     let there = |dir: &Path, name: &str| dir.join(name).symlink_metadata().is_ok();
     let used = |stem: &str| {
         there(&folders.own, &format!("timers.target.wants/{stem}.timer"))
-            || std::iter::once(&folders.own)
-                .chain(&folders.search)
-                .any(|dir| {
-                    ["timer", "service", "timer.d", "service.d"]
-                        .into_iter()
-                        .any(|ext| there(dir, &format!("{stem}.{ext}")))
-                })
+            || std::iter::once(&folders.own).chain(&folders.search).any(|dir| {
+                ["timer", "service", "timer.d", "service.d"]
+                    .into_iter()
+                    .any(|ext| there(dir, &format!("{stem}.{ext}")))
+            })
             || taken.iter().any(|t| *t == format!("{stem}.timer"))
     };
     let base = format!("{PREFIX}{slug}");
@@ -401,19 +387,13 @@ pub fn exec_start(program: &Path, args: &[String]) -> Result<String, Problem> {
     if program.contains(SPECIAL) {
         return Err(Problem::Special);
     }
-    let words = std::iter::once(program)
-        .chain(args.iter().map(String::as_str))
-        .map(quote);
-    Ok(format!(
-        ":{}",
-        words.collect::<Result<Vec<_>, _>>()?.join(" ")
-    ))
+    let words = std::iter::once(program).chain(args.iter().map(String::as_str)).map(quote);
+    Ok(format!(":{}", words.collect::<Result<Vec<_>, _>>()?.join(" ")))
 }
 
 /// `name` as the unit files keep it: trimmed, with no line-continuing `\` at its end.
 pub fn kept_name(name: &str) -> &str {
-    name.trim()
-        .trim_end_matches(|c: char| c == '\\' || c.is_whitespace())
+    name.trim().trim_end_matches(|c: char| c == '\\' || c.is_whitespace())
 }
 
 /// Case, repeated spaces and dots at the end do not tell two names apart.
@@ -646,9 +626,7 @@ pub fn forget_runs(dir: &Path, stem: &str, keep: Option<&str>) -> io::Result<()>
     for entry in entries {
         let removed = entry.and_then(|entry| {
             let name = entry.file_name();
-            let boot = name
-                .to_str()
-                .and_then(|n| n.strip_prefix(stem)?.strip_prefix('.'));
+            let boot = name.to_str().and_then(|n| n.strip_prefix(stem)?.strip_prefix('.'));
             match boot.is_some_and(|b| is_boot(b) && Some(b) != keep) {
                 true => gone(std::fs::remove_file(entry.path())),
                 false => Ok(()),
@@ -708,22 +686,14 @@ impl Hold {
         let lock = File::create(dir.join(HOLD))?;
         lock.try_lock()?;
         let wants = runtime.with_file_name("user.control/timers.target.wants");
-        Ok(Hold {
-            lock,
-            dir,
-            mask: wants.join(timer),
-        })
+        Ok(Hold { lock, dir, mask: wants.join(timer) })
     }
 
     /// Puts a schedule that never comes in place of the timer's own: far off for a calendar, so the
     /// timer waits, and past for a log-on one, which the manager keeps elapsed through a reload and
     /// would run if it were not.
     pub fn on(&self, schedule: Schedule) -> io::Result<()> {
-        let year = if schedule.calendar().is_some() {
-            "2199"
-        } else {
-            "1970"
-        };
+        let year = if schedule.calendar().is_some() { "2199" } else { "1970" };
         let text = format!("[Timer]\nOnCalendar=\nOnCalendar={year}-01-01\n");
         std::fs::write(self.dir.join(DROP_IN), text)
     }
@@ -828,10 +798,7 @@ pub fn remove(dir: &Path, timer: &str) -> io::Result<()> {
     let stem = timer.strip_suffix(".timer").filter(|s| is_our_stem(s));
     let stem = stem.ok_or_else(|| io::Error::other(tr!("not-ours")))?;
     let link = dir.join("timers.target.wants").join(timer);
-    if link
-        .symlink_metadata()
-        .is_ok_and(|m| m.file_type().is_symlink())
-    {
+    if link.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
         gone(std::fs::remove_file(link))?;
     }
     gone(std::fs::remove_file(dir.join(format!("{stem}.service"))))?;
@@ -851,18 +818,13 @@ pub fn ours(dir: &Path, timer: &str, fragment: &str) -> bool {
     let Some(stem) = timer.strip_suffix(".timer").filter(|s| is_our_stem(s)) else {
         return false;
     };
-    let [service, timer] = [
-        dir.join(format!("{stem}.service")),
-        dir.join(format!("{stem}.timer")),
-    ];
+    let [service, timer] = [dir.join(format!("{stem}.service")), dir.join(format!("{stem}.timer"))];
     let marked = |p: &Path| {
         p.symlink_metadata().is_ok_and(|m| m.file_type().is_file())
             && std::fs::read_to_string(p).is_ok_and(|t| t.lines().next() == Some(MARKER))
     };
     let service_ok = marked(&service)
-        || service
-            .symlink_metadata()
-            .is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
+        || service.symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
     Path::new(fragment) == timer && marked(&timer) && service_ok
 }
 

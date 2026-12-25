@@ -169,13 +169,10 @@ impl SettingsApp {
     pub(crate) fn scan_profiles(&mut self) {
         let saved = self.display.model.saved_profile_files();
         self.display.profile_scan = Some(self.spawn(move || {
-            let found = reprisefs::icc::list(
-                &reprisefs::icc::dirs(),
-                &reprisebus::colord::profile_files(),
-            );
-            let gone = (saved.into_iter())
-                .filter(|p| matches!(p.try_exists(), Ok(false)))
-                .collect();
+            let found =
+                reprisefs::icc::list(&reprisefs::icc::dirs(), &reprisebus::colord::profile_files());
+            let gone =
+                (saved.into_iter()).filter(|p| matches!(p.try_exists(), Ok(false))).collect();
             (found, gone)
         }));
     }
@@ -284,12 +281,9 @@ impl SettingsApp {
         let flow = &mut self.display.flow;
         let effects = match press {
             Press::Cancel => flow.cancel(req),
-            Press::Ok | Press::Apply => flow.apply(
-                &mut self.display.model,
-                req,
-                press == Press::Ok,
-                Instant::now(),
-            ),
+            Press::Ok | Press::Apply => {
+                flow.apply(&mut self.display.model, req, press == Press::Ok, Instant::now())
+            }
         };
         let r = self.display_effects(effects);
         self.sync_apply();
@@ -298,9 +292,7 @@ impl SettingsApp {
 
     pub(crate) fn heads_applied(&mut self, serial: u32, ok: bool, req: &mut HeadRequests) -> Reply {
         let effects =
-            self.display
-                .flow
-                .applied(serial, ok, &mut self.display.model, req, Instant::now());
+            self.display.flow.applied(serial, ok, &mut self.display.model, req, Instant::now());
         if let (Some(q), Some(icon)) = (self.display.flow.question.as_mut(), &self.display.icon) {
             q.dialog.form.set_picture(monitordlg::ICON, icon.clone());
         }
@@ -353,10 +345,7 @@ impl SettingsApp {
             Outcome::None => Reply::none(),
             Outcome::Redraw => Reply::redraw(),
             Outcome::Keep | Outcome::Revert => {
-                let effects = self
-                    .display
-                    .flow
-                    .answer(out == Outcome::Keep, &mut ctx.heads);
+                let effects = self.display.flow.answer(out == Outcome::Keep, &mut ctx.heads);
                 let mut r = self.display_effects(effects);
                 r.redraw_all = true;
                 r

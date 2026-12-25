@@ -57,10 +57,7 @@ impl Explorer {
                     filesheet::SUMS_COPY_SHA256 => &sums.sha256,
                     _ => &sums.md5,
                 };
-                Some(Reply {
-                    copy: Some(hash.clone()),
-                    ..Reply::none()
-                })
+                Some(Reply { copy: Some(hash.clone()), ..Reply::none() })
             }
             form::Event::Changed(filesheet::SUMS_COMPARE) => {
                 show_verdict(p);
@@ -93,9 +90,8 @@ impl Explorer {
         let meter = Arc::new(Meter::default());
         let (tx, rx) = std::sync::mpsc::channel();
         let (path, thread_meter, wake) = (p.info.path.clone(), meter.clone(), ctx.wake.clone());
-        let spawned = std::thread::Builder::new()
-            .name("reprise-explorer-sums".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-explorer-sums".into()).spawn(move || {
                 let mut last = Instant::now();
                 let answer = sums_of(&path, &thread_meter, || {
                     if last.elapsed() >= PROGRESS_EVERY {
@@ -138,10 +134,7 @@ impl Explorer {
         let rx = c.answer.as_ref()?;
         let state = match rx.try_recv() {
             Ok(Ok(Some(sums))) => {
-                let state = SumsState::Done {
-                    sha256: sums.sha256.clone(),
-                    md5: sums.md5.clone(),
-                };
+                let state = SumsState::Done { sha256: sums.sha256.clone(), md5: sums.md5.clone() };
                 c.sums = Some(sums);
                 c.answer = None;
                 state
@@ -170,10 +163,7 @@ impl Explorer {
             filesheet::show_sums(page, &state);
         }
         show_verdict(p);
-        Some(Reply {
-            redraw_wins: vec![PROPS],
-            ..Reply::none()
-        })
+        Some(Reply { redraw_wins: vec![PROPS], ..Reply::none() })
     }
 }
 
@@ -227,26 +217,15 @@ mod tests {
         let mut ex = sheet_on(&f, &mut ctx);
         ex.checksums_opened(&mut ctx);
         wait_for_sums(&mut ex);
-        let copied = page_event(
-            &mut ex,
-            form::Event::Pressed(filesheet::SUMS_COPY_MD5),
-            &mut ctx,
-        );
-        assert_eq!(
-            copied.copy.as_deref(),
-            Some("900150983cd24fb0d6963f7d28e17f72")
-        );
+        let copied = page_event(&mut ex, form::Event::Pressed(filesheet::SUMS_COPY_MD5), &mut ctx);
+        assert_eq!(copied.copy.as_deref(), Some("900150983cd24fb0d6963f7d28e17f72"));
         let p = ex.props.as_mut().unwrap();
         let page = filesheet::checksums_of(&mut p.sheet.pages).unwrap();
         page.focus_id(filesheet::SUMS_COMPARE);
         for c in " 900150983CD24FB0D6963F7D28E17F72 ".chars() {
             page.key(form::Key::Char(c));
         }
-        page_event(
-            &mut ex,
-            form::Event::Changed(filesheet::SUMS_COMPARE),
-            &mut ctx,
-        );
+        page_event(&mut ex, form::Event::Changed(filesheet::SUMS_COMPARE), &mut ctx);
         let p = ex.props.as_mut().unwrap();
         let page = filesheet::checksums_of(&mut p.sheet.pages).unwrap();
         let verdict = match &page.item("sums_verdict").unwrap().control {
@@ -266,11 +245,7 @@ mod tests {
         ex.props.as_mut().unwrap().info.size = AUTO_LIMIT + 1;
         ex.checksums_opened(&mut ctx);
         assert!(!ex.props.as_ref().unwrap().checksums.started);
-        page_event(
-            &mut ex,
-            form::Event::Pressed(filesheet::SUMS_CALCULATE),
-            &mut ctx,
-        );
+        page_event(&mut ex, form::Event::Pressed(filesheet::SUMS_CALCULATE), &mut ctx);
         wait_for_sums(&mut ex);
     }
 
@@ -285,11 +260,7 @@ mod tests {
         }
         let mut ctx = crate::tests::test_ctx();
         let mut ex = sheet_on(&fifo, &mut ctx);
-        page_event(
-            &mut ex,
-            form::Event::Pressed(filesheet::SUMS_CALCULATE),
-            &mut ctx,
-        );
+        page_event(&mut ex, form::Event::Pressed(filesheet::SUMS_CALCULATE), &mut ctx);
         let meter = ex.props.as_ref().unwrap().checksums.meter.clone();
         assert!(ex.take_checksums().is_none(), "still waiting on the open");
         ex.props_event(repriseapp::Event::CloseRequest, &mut ctx);

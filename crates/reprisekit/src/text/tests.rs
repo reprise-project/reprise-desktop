@@ -6,10 +6,7 @@ use std::path::PathBuf;
 fn split_mnemonic_marks_one_char_and_unescapes_ampersand() {
     assert_eq!(split_mnemonic("&Programs"), ("Programs".into(), Some(0)));
     assert_eq!(split_mnemonic("Sear&ch"), ("Search".into(), Some(4)));
-    assert_eq!(
-        split_mnemonic("Files && Folders"),
-        ("Files & Folders".into(), None)
-    );
+    assert_eq!(split_mnemonic("Files && Folders"), ("Files & Folders".into(), None));
     assert_eq!(split_mnemonic("&A && &B"), ("A & B".into(), Some(0)));
     assert_eq!(split_mnemonic("Plain"), ("Plain".into(), None));
     assert_eq!(split_mnemonic("Trailing&"), ("Trailing".into(), None));
@@ -38,10 +35,7 @@ fn ellipsize_keeps_fitting_text_and_trims_the_rest() {
     assert!(r.pinned(short.lang).measure(&short.text, false, 11) <= full - 20);
     for width in 0..r.measure("Recycle Bin", false, 11) {
         let short = r.ellipsize("Recycle Bin", width, false, 11);
-        assert!(
-            !short.text.ends_with(" ..."),
-            "no space before the dots: {short:?}"
-        );
+        assert!(!short.text.ends_with(" ..."), "no space before the dots: {short:?}");
     }
     let dots = r.measure("...", false, 11);
     assert_eq!(r.ellipsize("abc", dots, false, 11), "...");
@@ -74,20 +68,12 @@ fn ellipsize_showing_gives_up_below_its_least_characters() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);
     let cut = |width| r.ellipsize_showing("Notepad", width, false, 11);
-    assert_eq!(
-        cut(w("Notepad")).map(|c| c.text).as_deref(),
-        Some("Notepad")
-    );
+    assert_eq!(cut(w("Notepad")).map(|c| c.text).as_deref(), Some("Notepad"));
     assert_eq!(cut(w("No...")).map(|c| c.text).as_deref(), Some("No..."));
     assert_eq!(cut(w("No...") - 1), None, "one letter says nothing");
     assert_eq!(cut(w("...")), None, "nor do the dots alone");
     assert_eq!(cut(0), None);
-    assert_eq!(
-        r.ellipsize_showing("", 0, false, 11)
-            .map(|c| c.text)
-            .as_deref(),
-        Some("")
-    );
+    assert_eq!(r.ellipsize_showing("", 0, false, 11).map(|c| c.text).as_deref(), Some(""));
     let accent = "e\u{301}xplorer";
     assert_eq!(
         r.ellipsize_showing(accent, w("e\u{301}..."), false, 11),
@@ -126,12 +112,7 @@ fn ellipsize_apart_cuts_out_the_start_two_names_share_only_where_they_would_read
     let espeak = "speech-dispatcher-espeak-ng";
     let long = "A program whose name runs long";
     let cuts = r.ellipsize_apart(
-        &[
-            (dummy, width),
-            (espeak, width),
-            (long, width),
-            ("Firefox", width),
-        ],
+        &[(dummy, width), (espeak, width), (long, width), ("Firefox", width)],
         false,
         11,
     );
@@ -143,11 +124,7 @@ fn ellipsize_apart_cuts_out_the_start_two_names_share_only_where_they_would_read
         assert!(start.len() >= 2 && dummy.starts_with(&start), "{c:?}");
         assert!(r.measure(&c.text, false, 11) <= width, "{c:?}");
     }
-    assert_eq!(
-        cuts[2],
-        r.ellipsize(long, width, false, 11),
-        "no other cuts so"
-    );
+    assert_eq!(cuts[2], r.ellipsize(long, width, false, 11), "no other cuts so");
     assert_eq!(cuts[3], "Firefox");
 
     let played = |name: &str| format!("{name}: a sound file with a long name.wav");
@@ -165,11 +142,7 @@ fn ellipsize_apart_cuts_out_the_start_two_names_share_only_where_they_would_read
     );
     let longer = format!("{dummy} two");
     let cuts = r.ellipsize_apart(&[(dummy, width), (&longer, width)], false, 11);
-    assert_eq!(
-        cuts[0],
-        r.ellipsize(dummy, width, false, 11),
-        "nothing follows the start"
-    );
+    assert_eq!(cuts[0], r.ellipsize(dummy, width, false, 11), "nothing follows the start");
     assert!(cuts[1].text.ends_with("... two"), "{cuts:?}");
 }
 
@@ -187,25 +160,15 @@ fn ellipsize_apart_keeps_the_plain_cut_where_no_letter_after_the_shared_start_fi
 fn ellipsize_name_keeps_the_extension_and_the_end_that_tells_names_apart() {
     let r = TextRenderer::load(&FontConfig::default());
     let w = |s: &str| r.measure(s, false, 11);
-    let names = [
-        "Screenshot 2026-12-20 03-04-05.png",
-        "Screenshot 2026-12-20 03-04-17.png",
-    ];
+    let names = ["Screenshot 2026-12-20 03-04-05.png", "Screenshot 2026-12-20 03-04-17.png"];
     let width = w("Screenshot 2026...");
-    let cuts: Vec<String> = (names.iter())
-        .map(|n| r.ellipsize_name(n, width, false, 11).text.into_owned())
-        .collect();
+    let cuts: Vec<String> =
+        (names.iter()).map(|n| r.ellipsize_name(n, width, false, 11).text.into_owned()).collect();
     for (name, cut) in names.iter().zip(&cuts) {
-        assert!(
-            cut.ends_with(".png") && cut.contains("..."),
-            "{name}: {cut}"
-        );
+        assert!(cut.ends_with(".png") && cut.contains("..."), "{name}: {cut}");
         assert!(w(cut) <= width, "{cut} fits {width}");
         let (head, tail) = cut.split_once("...").unwrap();
-        assert!(
-            name.starts_with(head) && name.ends_with(tail),
-            "{name}: {cut}"
-        );
+        assert!(name.starts_with(head) && name.ends_with(tail), "{name}: {cut}");
     }
     assert_ne!(cuts[0], cuts[1], "the seconds stay");
     assert_eq!(r.ellipsize_name(names[0], w(names[0]), false, 11), names[0]);
@@ -228,10 +191,7 @@ fn ellipsize_name_keeps_a_combining_mark_with_its_letter() {
         let Some((_, tail)) = cut.text.split_once("...") else {
             continue;
         };
-        assert!(
-            !tail.starts_with('\u{301}'),
-            "{width}: the end starts with its letter: {cut:?}"
-        );
+        assert!(!tail.starts_with('\u{301}'), "{width}: the end starts with its letter: {cut:?}");
     }
 }
 
@@ -243,20 +203,13 @@ fn ellipsize_keeping_cuts_before_the_kept_end_then_from_the_start() {
     let keep = " on Virtual-2".len();
     let cut = |width| r.ellipsize_keeping(label, keep, width, false, 11);
     assert_eq!(cut(w(label)), label);
-    assert_eq!(
-        cut(w("2. Red Hat... on Virtual-2")),
-        "2. Red Hat... on Virtual-2"
-    );
+    assert_eq!(cut(w("2. Red Hat... on Virtual-2")), "2. Red Hat... on Virtual-2");
     assert_eq!(
         cut(w("2... on Virtual-2")),
         "2... on Virtual-2",
         "no dot or space runs into the ellipsis"
     );
-    assert_eq!(
-        cut(w("...Virtual-2")),
-        "...Virtual-2",
-        "the start gives way"
-    );
+    assert_eq!(cut(w("...Virtual-2")), "...Virtual-2", "the start gives way");
     for width in w("...") + 1..w(label) {
         assert!(w(&cut(width).text) <= width, "{width}: {:?}", cut(width));
     }
@@ -343,10 +296,8 @@ fn a_bitmap_font_file_loads_as_the_second_dialog_font() {
     if !std::path::Path::new(path).exists() {
         return;
     }
-    let r = TextRenderer::load(&FontConfig {
-        shell_dlg: Some(path.into()),
-        ..FontConfig::default()
-    });
+    let r =
+        TextRenderer::load(&FontConfig { shell_dlg: Some(path.into()), ..FontConfig::default() });
     let second = r.dialog(DialogFont::ShellDlg);
     assert!(r.has_shell_dlg());
     assert_eq!(['E', 'N'].map(|c| second.advance(c, false, 11)), [7, 8]);
@@ -358,10 +309,8 @@ fn a_bitmap_font_doubles_its_strike_at_scale_2_and_else_takes_the_ui_font() {
     if !std::path::Path::new(path).exists() {
         return;
     }
-    let r = TextRenderer::load(&FontConfig {
-        shell_dlg: Some(path.into()),
-        ..FontConfig::default()
-    });
+    let r =
+        TextRenderer::load(&FontConfig { shell_dlg: Some(path.into()), ..FontConfig::default() });
     let second = r.dialog(DialogFont::ShellDlg);
     let text = "Reprise Settings";
     let rect = Rect::new(0, 0, 120, 20);
@@ -378,10 +327,7 @@ fn a_bitmap_font_doubles_its_strike_at_scale_2_and_else_takes_the_ui_font() {
         .max()
         .expect("the strike inks at scale 1")
         + 1;
-    assert!(
-        (width - 2..=width).contains(&right),
-        "ink ends at {right}, measure gives {width}"
-    );
+    assert!((width - 2..=width).contains(&right), "ink ends at {right}, measure gives {width}");
     for y in 0..40 {
         for x in 0..240 {
             assert_eq!(
@@ -450,15 +396,7 @@ fn draws_pixels_inside_rect_only() {
     let r = renderer();
     let mut c = Canvas::new(60, 20);
     let rect = Rect::new(2, 2, 40, 16);
-    r.draw(
-        &mut c,
-        rect,
-        "Start",
-        true,
-        Color::rgb(255, 255, 255),
-        Align::Left,
-        11,
-    );
+    r.draw(&mut c, rect, "Start", true, Color::rgb(255, 255, 255), Align::Left, 11);
     let inside = (0..60)
         .flat_map(|x| (0..20).map(move |y| (x, y)))
         .filter(|&(x, y)| c.get(x, y) != 0)
@@ -475,45 +413,25 @@ fn draws_pixels_inside_rect_only() {
 
 #[test]
 fn mono_mode_yields_solid_pixels() {
-    let r = TextRenderer::load(&FontConfig {
-        antialias: false,
-        ..FontConfig::default()
-    });
+    let r = TextRenderer::load(&FontConfig { antialias: false, ..FontConfig::default() });
     let mut c = Canvas::new(60, 20);
-    r.draw(
-        &mut c,
-        Rect::new(0, 0, 60, 20),
-        "Wg",
-        true,
-        Color::rgb(255, 255, 255),
-        Align::Left,
-        11,
-    );
+    r.draw(&mut c, Rect::new(0, 0, 60, 20), "Wg", true, Color::rgb(255, 255, 255), Align::Left, 11);
     for p in &c.pixels {
-        assert!(
-            *p == 0 || *p == 0xFFFFFFFF,
-            "unexpected blended pixel {p:#x}"
-        );
+        assert!(*p == 0 || *p == 0xFFFFFFFF, "unexpected blended pixel {p:#x}");
     }
     // `blit_mask` thresholds when antialias is off, so the coverage FreeType returned must
     // itself be bilevel.
     let cache = r.cache.borrow();
     assert!(!cache.is_empty(), "expected rasterized glyphs");
     for g in cache.values() {
-        assert!(
-            g.bitmap.iter().all(|&b| b == 0 || b == 255),
-            "mono coverage has a blended byte"
-        );
+        assert!(g.bitmap.iter().all(|&b| b == 0 || b == 255), "mono coverage has a blended byte");
     }
 }
 
 #[test]
 fn grayscale_mode_blends() {
     // Wine's Tahoma has bilevel bitmap strikes from 8 to 16 px but none at 14.
-    let r = TextRenderer::load(&FontConfig {
-        antialias: true,
-        ..FontConfig::default()
-    });
+    let r = TextRenderer::load(&FontConfig { antialias: true, ..FontConfig::default() });
     let mut c = Canvas::new(60, 20);
     c.fill_rect(Rect::new(0, 0, 60, 20), Color::rgb(0, 0, 0));
     r.draw(
@@ -528,20 +446,14 @@ fn grayscale_mode_blends() {
     let partial = c.pixels.iter().any(|&p| p != 0xFF000000 && p != 0xFFFFFFFF);
     assert!(partial, "expected at least one antialiased pixel");
     assert!(
-        r.cache
-            .borrow()
-            .values()
-            .any(|g| g.bitmap.iter().any(|&b| b > 0 && b < 255)),
+        r.cache.borrow().values().any(|g| g.bitmap.iter().any(|&b| b > 0 && b < 255)),
         "grayscale coverage is bilevel"
     );
 }
 
 #[test]
 fn italic_is_the_families_slanted_face_when_installed() {
-    let cfg = FontConfig {
-        family: vec!["DejaVu Sans".into()],
-        ..FontConfig::default()
-    };
+    let cfg = FontConfig { family: vec!["DejaVu Sans".into()], ..FontConfig::default() };
     let t = TextRenderer::load(&cfg);
     if !t.has_face("DejaVu Sans") {
         crate::pins::skip!("DejaVu Sans is not installed");
@@ -597,11 +509,7 @@ fn an_italic_config_loads_an_italic_face_when_one_exists() {
     let Some(&family) = slanted.first() else {
         return;
     };
-    let cfg = FontConfig {
-        family: vec![family.into()],
-        italic: true,
-        ..FontConfig::default()
-    };
+    let cfg = FontConfig { family: vec![family.into()], italic: true, ..FontConfig::default() };
     let t = TextRenderer::load(&cfg);
     assert!(t.has_face(family), "{family} loads");
     assert!(t.is_italic(), "{family} loads its italic face");
@@ -630,11 +538,7 @@ fn center_alignment_moves_text_right() {
         Align::Center,
         11,
     );
-    let first = |c: &Canvas| {
-        (0..100)
-            .find(|&x| (0..20).any(|y| c.get(x, y) != 0))
-            .unwrap()
-    };
+    let first = |c: &Canvas| (0..100).find(|&x| (0..20).any(|y| c.get(x, y) != 0)).unwrap();
     assert!(first(&center) > first(&left) + 20);
 }
 
@@ -652,10 +556,7 @@ fn glyph_cache_is_reused() {
 
 #[test]
 fn tahoma_widths_match_hdmx() {
-    let r = TextRenderer::load(&FontConfig {
-        antialias: false,
-        ..FontConfig::default()
-    });
+    let r = TextRenderer::load(&FontConfig { antialias: false, ..FontConfig::default() });
     crate::pins::fonts();
     assert_eq!(r.measure("Start", false, 11), 24);
     assert_eq!(r.measure("Start", true, 11), 29);
@@ -668,26 +569,15 @@ fn the_cjk_chars_of_a_string_with_kana_or_hangul_take_its_language() {
     use crate::fontfallback::Lang::{Ja, Ko};
     assert_eq!(
         pieces("a漢の"),
-        [
-            Piece::Char('a'),
-            Piece::Hinted('漢', Ja),
-            Piece::Hinted('の', Ja)
-        ]
+        [Piece::Char('a'), Piece::Hinted('漢', Ja), Piece::Hinted('の', Ja)]
     );
-    assert_eq!(
-        pieces("漢한"),
-        [Piece::Hinted('漢', Ko), Piece::Hinted('한', Ko)]
-    );
+    assert_eq!(pieces("漢한"), [Piece::Hinted('漢', Ko), Piece::Hinted('한', Ko)]);
     assert_eq!(
         pieces("汉字"),
         [Piece::Char('汉'), Piece::Char('字')],
         "Han alone keeps the locale's order"
     );
-    let han = |text| {
-        (r.drawn(text, false).into_iter())
-            .find(|d| d.text == "漢")
-            .map(|d| d.piece)
-    };
+    let han = |text| (r.drawn(text, false).into_iter()).find(|d| d.text == "漢").map(|d| d.piece);
     assert_eq!(
         han("の\u{5D0}漢"),
         Some(Piece::Hinted('漢', Ja)),
@@ -713,17 +603,9 @@ fn a_japanese_name_cut_to_kanji_draws_its_kanji_in_japanese() {
     assert_eq!(cut, "漢字...");
     assert_eq!(cut.lang, Some(Ja));
     let drawn = r.pinned(cut.lang);
-    let pieces: Vec<_> = drawn
-        .pieces(&cut.text, false)
-        .map(|(.., p)| p)
-        .take(2)
-        .collect();
+    let pieces: Vec<_> = drawn.pieces(&cut.text, false).map(|(.., p)| p).take(2).collect();
     assert_eq!(pieces, [Piece::Hinted('漢', Ja), Piece::Hinted('字', Ja)]);
-    assert_eq!(
-        drawn.measure(&cut.text, false, 11),
-        12 * 2 + 15,
-        "measured as it was cut"
-    );
+    assert_eq!(drawn.measure(&cut.text, false, 11), 12 * 2 + 15, "measured as it was cut");
     let kept = r.ellipsize_keeping("漢字漢字の.txt", 4, 12 + 15 + 20, false, 11);
     assert_eq!((&*kept.text, kept.lang), ("漢....txt", Some(Ja)));
 }
@@ -736,9 +618,8 @@ fn a_wrapped_line_before_the_first_kana_draws_in_the_body_s_language() {
     assert_eq!(lines, ["漢字", "字の"]);
     assert!(lines.iter().all(|l| l.lang == Some(Ja)));
     let first = &lines[0];
-    let pieces: Vec<_> = (r.pinned(first.lang).pieces(&first.text, false))
-        .map(|(.., p)| p)
-        .collect();
+    let pieces: Vec<_> =
+        (r.pinned(first.lang).pieces(&first.text, false)).map(|(.., p)| p).collect();
     assert_eq!(pieces, [Piece::Hinted('漢', Ja), Piece::Hinted('字', Ja)]);
     let capped = wrap_capped(&r, "漢字 字の 漢字", 12 * 2 + 15, 11, false, 1);
     assert_eq!((&*capped[0].text, capped[0].lang), ("漢字...", Some(Ja)));
@@ -748,15 +629,8 @@ fn a_wrapped_line_before_the_first_kana_draws_in_the_body_s_language() {
 fn a_cut_of_latin_text_pins_no_language() {
     let r = TextRenderer::cjk_stub(9, 12);
     assert_eq!(r.ellipsize("Printers", 20, false, 11).lang, None);
-    assert!(
-        wrap(&r, "Printers and Faxes", 40, 11)
-            .iter()
-            .all(|l| l.lang.is_none())
-    );
-    assert!(
-        std::ptr::eq(r.pinned(None), &r),
-        "an unpinned cut draws with the renderer itself"
-    );
+    assert!(wrap(&r, "Printers and Faxes", 40, 11).iter().all(|l| l.lang.is_none()));
+    assert!(std::ptr::eq(r.pinned(None), &r), "an unpinned cut draws with the renderer itself");
 }
 
 fn missing_chars(r: &TextRenderer, n: usize) -> Vec<char> {
@@ -776,10 +650,7 @@ fn missing_chars(r: &TextRenderer, n: usize) -> Vec<char> {
 
 #[test]
 fn a_char_the_ui_face_lacks_draws_from_a_fallback_face() {
-    let r = TextRenderer::load(&FontConfig {
-        antialias: true,
-        ..FontConfig::default()
-    });
+    let r = TextRenderer::load(&FontConfig { antialias: true, ..FontConfig::default() });
     let face = r.face(false).expect("a face");
     if face.get_char_index('中' as usize).is_some()
         || !matches!(
@@ -792,15 +663,7 @@ fn a_char_the_ui_face_lacks_draws_from_a_fallback_face() {
     let draw = |text: &str| {
         let mut c = Canvas::new(40, 20);
         let white = Color::rgb(255, 255, 255);
-        r.draw(
-            &mut c,
-            Rect::new(0, 0, 40, 20),
-            text,
-            false,
-            white,
-            Align::Left,
-            11,
-        );
+        r.draw(&mut c, Rect::new(0, 0, 40, 20), text, false, white, Align::Left, 11);
         c.pixels
     };
     let han = draw("中");
@@ -814,10 +677,7 @@ fn a_char_the_ui_face_lacks_draws_from_a_fallback_face() {
 
 #[test]
 fn mono_text_draws_a_fallback_char_from_a_bitmap_face_at_scale_1_only() {
-    let r = TextRenderer::load(&FontConfig {
-        antialias: false,
-        ..FontConfig::default()
-    });
+    let r = TextRenderer::load(&FontConfig { antialias: false, ..FontConfig::default() });
     let face = r.face(false).expect("a face");
     if face.get_char_index('中' as usize).is_some()
         || !matches!(
@@ -828,37 +688,20 @@ fn mono_text_draws_a_fallback_char_from_a_bitmap_face_at_scale_1_only() {
         return;
     }
     let bitmap = r.fallback_face('中', false, true, None).is_some_and(|f| {
-        let strikes = fixed_sizes(&f)
-            .iter()
-            .map(|s| ((s.y_ppem + 32) >> 6) as u32);
+        let strikes = fixed_sizes(&f).iter().map(|s| ((s.y_ppem + 32) >> 6) as u32);
         fallback_strike(strikes, 11).is_some()
     });
     let draw = |scale: i32| {
         let mut c = Canvas::with_scale(40, 20, scale);
         let white = Color::rgb(255, 255, 255);
-        r.draw(
-            &mut c,
-            Rect::new(0, 0, 40, 20),
-            "中",
-            false,
-            white,
-            Align::Left,
-            11,
-        );
+        r.draw(&mut c, Rect::new(0, 0, 40, 20), "中", false, white, Align::Left, 11);
         c
     };
     let is_mono = |c: &Canvas| c.pixels.iter().all(|&p| p == 0 || p == 0xFFFF_FFFF);
     let (one, two) = (draw(1), draw(2));
     assert!(one.pixels.iter().any(|&p| p != 0), "the glyph inks");
-    assert_eq!(
-        is_mono(&one),
-        bitmap,
-        "mono from a bitmap face, else smoothed"
-    );
-    assert!(
-        two.pixels.iter().any(|&p| p != 0),
-        "the glyph inks at scale 2"
-    );
+    assert_eq!(is_mono(&one), bitmap, "mono from a bitmap face, else smoothed");
+    assert!(two.pixels.iter().any(|&p| p != 0), "the glyph inks at scale 2");
     assert!(!is_mono(&two), "smoothed outline at scale 2");
 }
 
@@ -884,13 +727,8 @@ pub(super) fn block_strike_face(px: u32) -> (PathBuf, Face) {
 
 #[test]
 fn a_bitmap_strike_at_the_device_size_draws_only_for_an_output_at_scale_1() {
-    let r = TextRenderer::load(&FontConfig {
-        antialias: false,
-        ..FontConfig::default()
-    });
-    if r.face(false)
-        .is_none_or(|f| f.get_char_index('中' as usize).is_some())
-    {
+    let r = TextRenderer::load(&FontConfig { antialias: false, ..FontConfig::default() });
+    if r.face(false).is_none_or(|f| f.get_char_index('中' as usize).is_some()) {
         return;
     }
     let (path, face) = block_strike_face(22);
@@ -907,29 +745,14 @@ fn a_bitmap_strike_at_the_device_size_draws_only_for_an_output_at_scale_1() {
     let draw = |t: &TextRenderer| {
         let mut c = Canvas::new(40, 30);
         let white = Color::rgb(255, 255, 255);
-        t.draw(
-            &mut c,
-            Rect::new(0, 0, 40, 30),
-            "中",
-            false,
-            white,
-            Align::Left,
-            22,
-        );
+        t.draw(&mut c, Rect::new(0, 0, 40, 30), "中", false, white, Align::Left, 22);
         c
     };
     let lit = |c: &Canvas| c.pixels.iter().filter(|&&p| p == 0xFFFF_FFFF).count();
     let (one, two) = (draw(&r), draw(at_2));
     std::fs::remove_file(&path).ok();
-    assert_eq!(
-        lit(&one),
-        22 * 22,
-        "the 22 px strike's block at output scale 1"
-    );
-    assert!(
-        two.pixels.iter().any(|&p| p != 0),
-        "the glyph inks at output scale 2"
-    );
+    assert_eq!(lit(&one), 22 * 22, "the 22 px strike's block at output scale 1");
+    assert!(two.pixels.iter().any(|&p| p != 0), "the glyph inks at output scale 2");
     assert_ne!(lit(&two), 22 * 22, "no strike block at output scale 2");
     if let Ok(Some(_)) = crate::fontfallback::fontconfig_face_for('中', false, false, None) {
         assert!(
@@ -993,10 +816,7 @@ fn glyph_cache_never_exceeds_its_cap() {
         }
     }
     assert_eq!(peak, GLYPH_CAP, "the fill reaches the cap");
-    assert!(
-        r.cache.borrow().len() < 10,
-        "the cache was cleared at the cap"
-    );
+    assert!(r.cache.borrow().len() < 10, "the cache was cleared at the cap");
 }
 
 #[test]
@@ -1071,11 +891,7 @@ fn span_is_the_prefix_width_and_the_char_advance() {
     assert_eq!(r.span(text, 6, false, 11), (r.measure(text, false, 11), 0));
     assert_eq!(
         r.span_and_measure(text, 2, true, 11),
-        (
-            r.measure("Sé", true, 11),
-            r.advance('a', true, 11),
-            r.measure(text, true, 11)
-        )
+        (r.measure("Sé", true, 11), r.advance('a', true, 11), r.measure(text, true, 11))
     );
 }
 
@@ -1087,10 +903,7 @@ fn wrap_chars_fills_lines_to_the_column_count() {
         "a line takes a word that ends exactly on the column"
     );
     assert_eq!(wrap_chars("one\ntwo three", 20), vec!["one", "two three"]);
-    assert_eq!(
-        wrap_chars("toolongword x", 4),
-        vec!["tool", "ongw", "ord", "x"]
-    );
+    assert_eq!(wrap_chars("toolongword x", 4), vec!["tool", "ongw", "ord", "x"]);
     assert!(wrap_chars("  ", 10).is_empty(), "blank text has no lines");
 }
 
@@ -1108,16 +921,9 @@ fn wrap_chars_breaks_a_long_word_after_its_last_separator_that_fits() {
         wrap_chars("in /srv/projects/Downloads/archive", 18),
         vec!["in", "/srv/projects/", "Downloads/archive"]
     );
-    assert_eq!(
-        wrap_chars("a_very-long.name", 7),
-        vec!["a_very-", "long.", "name"]
-    );
+    assert_eq!(wrap_chars("a_very-long.name", 7), vec!["a_very-", "long.", "name"]);
     assert_eq!(wrap_chars("/abcdef", 3), vec!["/ab", "cde", "f"]);
-    assert_eq!(
-        wrap_chars("ab", 0),
-        vec!["a", "b"],
-        "a line holds one char at least"
-    );
+    assert_eq!(wrap_chars("ab", 0), vec!["a", "b"], "a line holds one char at least");
 }
 
 #[test]
@@ -1129,15 +935,9 @@ fn wrap_breaks_a_word_wider_than_the_line_at_the_widest_prefix() {
     assert!(lines.len() >= 3, "{lines:?}");
     assert_eq!(super::cut::texts(&lines).concat(), word);
     for pair in lines.windows(2) {
-        assert!(
-            r.measure(&pair[0].text, false, 11) <= max_w,
-            "{pair:?} fits {max_w}"
-        );
+        assert!(r.measure(&pair[0].text, false, 11) <= max_w, "{pair:?} fits {max_w}");
         let more = format!("{}{}", pair[0].text, pair[1].text.chars().next().unwrap());
-        assert!(
-            r.measure(&more, false, 11) > max_w,
-            "{more:?} is over {max_w}"
-        );
+        assert!(r.measure(&more, false, 11) > max_w, "{more:?} is over {max_w}");
     }
 }
 
@@ -1146,19 +946,13 @@ fn wrap_keeps_words_that_fit_whole() {
     let r = renderer();
     let body = "Original folder /srv/projects/Documents";
     let max_w = r.measure("/srv/projects/Documents", false, 11);
-    assert_eq!(
-        wrap(&r, body, max_w, 11),
-        vec!["Original folder", "/srv/projects/Documents"]
-    );
+    assert_eq!(wrap(&r, body, max_w, 11), vec!["Original folder", "/srv/projects/Documents"]);
 }
 
 #[test]
 fn wrap_breaks_on_width_and_newlines() {
     let r = renderer();
-    assert_eq!(
-        wrap(&r, "one two\nthree", 10_000, 11),
-        vec!["one two", "three"]
-    );
+    assert_eq!(wrap(&r, "one two\nthree", 10_000, 11), vec!["one two", "three"]);
     assert!(wrap(&r, "aaaa bbbb cccc dddd eeee ffff", 40, 11).len() > 1);
 }
 
@@ -1170,26 +964,14 @@ fn wrap_capped_keeps_the_head_of_the_wrap_and_ends_a_cut_in_an_ellipsis() {
     let capped = wrap_capped(&r, &body, 120, 11, false, 3);
     assert_eq!(capped.len(), 3);
     assert_eq!(capped[..2], full[..2]);
-    assert!(
-        capped[2].text.ends_with("..."),
-        "{:?} ends in ...",
-        capped[2]
-    );
+    assert!(capped[2].text.ends_with("..."), "{:?} ends in ...", capped[2]);
     assert!(r.measure(&capped[2].text, false, 11) <= 120);
     let short = wrap_capped(&r, "one two", 120, 11, false, 3);
     assert_eq!(short, ["one two"], "a body that fits is not cut");
     let three = wrap_capped(&r, "one\ntwo\nthree", 120, 11, false, 3);
-    assert_eq!(
-        three,
-        ["one", "two", "three"],
-        "exactly max lines is not cut"
-    );
+    assert_eq!(three, ["one", "two", "three"], "exactly max lines is not cut");
     let blank = wrap_capped(&r, "\n\nfoo", 120, 11, false, 1);
-    assert_eq!(
-        blank,
-        ["..."],
-        "blank lines cut before the text still show the cut"
-    );
+    assert_eq!(blank, ["..."], "blank lines cut before the text still show the cut");
     assert!(wrap_capped(&r, " \n ", 120, 11, false, 1).is_empty());
 }
 
@@ -1202,16 +984,10 @@ fn wrap_fills_each_line_to_the_measured_width() {
             let lines = wrap_bold(&r, body, max_w, 11, bold);
             assert_eq!(super::cut::texts(&lines).join(" "), body);
             for pair in lines.windows(2) {
-                assert!(
-                    r.measure(&pair[0].text, bold, 11) <= max_w,
-                    "{pair:?} fits {max_w}"
-                );
+                assert!(r.measure(&pair[0].text, bold, 11) <= max_w, "{pair:?} fits {max_w}");
                 let next = pair[1].text.split(' ').next().unwrap();
                 let joined = format!("{} {next}", pair[0].text);
-                assert!(
-                    r.measure(&joined, bold, 11) > max_w,
-                    "{joined:?} is over {max_w}"
-                );
+                assert!(r.measure(&joined, bold, 11) > max_w, "{joined:?} is over {max_w}");
             }
         }
     }
@@ -1235,25 +1011,14 @@ fn text_on_a_scale_2_canvas_is_rasterized_at_twice_the_size_on_the_same_layout()
     let draw = |s: i32| {
         let mut c = Canvas::with_scale(60, 20, s);
         let rect = Rect::new(4, 0, 56, 20);
-        r.draw(
-            &mut c,
-            rect,
-            "HHH",
-            false,
-            Color::rgb(0, 0, 0),
-            Align::Left,
-            11,
-        );
+        r.draw(&mut c, rect, "HHH", false, Color::rgb(0, 0, 0), Align::Left, 11);
         ink_box(&c)
     };
     let (a, b) = (draw(1), draw(2));
     assert!(a.2 > a.0, "expected ink at scale 1");
     let near = |got: i32, want: i32| (got - want).abs() <= 2;
     assert!(near(b.0, 2 * a.0), "left edge {b:?} is twice {a:?}");
-    assert!(
-        near(b.1, 2 * a.1) && near(b.3, 2 * a.3),
-        "rows {b:?} are twice {a:?}"
-    );
+    assert!(near(b.1, 2 * a.1) && near(b.3, 2 * a.3), "rows {b:?} are twice {a:?}");
     assert!(near(b.2, 2 * a.2), "right edge {b:?} is twice {a:?}");
 }
 
@@ -1283,11 +1048,7 @@ fn coverage_unpacks_every_bitmap_depth() {
         [255, 0, 255, 0, 255, 0, 0, 0, 0, 85]
     );
     assert_eq!(
-        expand(
-            FT_PIXEL_MODE_GRAY4,
-            3,
-            vec![0xF0, 0xF0, 0xF0, 0x00, 0x00, 0x80]
-        ),
+        expand(FT_PIXEL_MODE_GRAY4, 3, vec![0xF0, 0xF0, 0xF0, 0x00, 0x00, 0x80]),
         [255, 0, 255, 0, 255, 0, 0, 0, 0, 136]
     );
     assert_eq!(expand(FT_PIXEL_MODE_GRAY, 5, want.clone()), want);
@@ -1300,24 +1061,15 @@ fn the_family_with_the_most_of_some_characters_is_an_installed_one() {
     assert!(super::families().contains(&family), "{family}");
     assert_eq!(super::family_with_most(&['\u{10FFFE}'], ""), None);
     let next = super::family_with_most(&['a', 'b'], &family);
-    assert!(
-        next.is_some_and(|(f, _)| f != family),
-        "the family left out"
-    );
+    assert!(next.is_some_and(|(f, _)| f != family), "the family left out");
 }
 
 #[test]
 fn a_deferred_renderer_reads_its_fonts_on_first_use_and_draws_as_a_loaded_one() {
-    let cfg = FontConfig {
-        shell_dlg: Some("Tahoma".into()),
-        ..FontConfig::default()
-    };
+    let cfg = FontConfig { shell_dlg: Some("Tahoma".into()), ..FontConfig::default() };
     let (late, loaded) = (TextRenderer::deferred(&cfg), TextRenderer::load(&cfg));
     assert!(!late.has_read_fonts() && loaded.has_read_fonts());
-    assert_eq!(
-        late.measure("Volume", false, 11),
-        loaded.measure("Volume", false, 11)
-    );
+    assert_eq!(late.measure("Volume", false, 11), loaded.measure("Volume", false, 11));
     assert!(late.has_read_fonts());
     assert_eq!(late.has_shell_dlg(), loaded.has_shell_dlg());
     for made in [TextRenderer::deferred(&cfg), TextRenderer::load(&cfg)] {
@@ -1367,15 +1119,7 @@ fn ink_cut_by_a_line_too_short_for_it_is_listed_and_a_scrolled_view_cut_is_not()
     let mut c = Canvas::new(200, 60);
     let black = Color::rgb(0, 0, 0);
     let ((), cuts) = crate::pins::clipped_ink(|| {
-        r.draw(
-            &mut c,
-            Rect::new(0, 0, 200, 13),
-            "Volume",
-            false,
-            black,
-            Align::Left,
-            11,
-        );
+        r.draw(&mut c, Rect::new(0, 0, 200, 13), "Volume", false, black, Align::Left, 11);
         r.draw_clipped(
             &mut c,
             Rect::new(0, 20, 200, 13),
@@ -1387,51 +1131,17 @@ fn ink_cut_by_a_line_too_short_for_it_is_listed_and_a_scrolled_view_cut_is_not()
             11,
         );
     });
-    assert_eq!(
-        cuts,
-        [],
-        "11 px text fits a 13 px line, and a viewport cut is the view's"
-    );
+    assert_eq!(cuts, [], "11 px text fits a 13 px line, and a viewport cut is the view's");
     let ((), cuts) = crate::pins::clipped_ink(|| {
-        r.draw(
-            &mut c,
-            Rect::new(0, 0, 200, 13),
-            "Volume",
-            false,
-            black,
-            Align::Left,
-            22,
-        );
-        r.draw(
-            &mut c,
-            Rect::new(0, 20, 20, 30),
-            "Wide",
-            false,
-            black,
-            Align::Left,
-            11,
-        );
+        r.draw(&mut c, Rect::new(0, 0, 200, 13), "Volume", false, black, Align::Left, 22);
+        r.draw(&mut c, Rect::new(0, 20, 20, 30), "Wide", false, black, Align::Left, 11);
     });
-    let cut: Vec<_> = cuts
-        .iter()
-        .map(|c| (c.text.as_str(), c.rows > 0, c.cols > 0))
-        .collect();
+    let cut: Vec<_> = cuts.iter().map(|c| (c.text.as_str(), c.rows > 0, c.cols > 0)).collect();
     assert_eq!(cut, [("Volume", true, false), ("Wide", false, true)]);
     let ((), cuts) = crate::pins::clipped_ink(|| {});
     assert_eq!(cuts, []);
-    r.draw(
-        &mut c,
-        Rect::new(0, 0, 200, 13),
-        "Volume",
-        false,
-        black,
-        Align::Left,
-        22,
-    );
-    assert!(
-        !crate::pins::watching_clips(),
-        "nothing is noted outside a watch"
-    );
+    r.draw(&mut c, Rect::new(0, 0, 200, 13), "Volume", false, black, Align::Left, 22);
+    assert!(!crate::pins::watching_clips(), "nothing is noted outside a watch");
 }
 
 #[test]
@@ -1477,11 +1187,7 @@ fn a_tahoma_j_that_hooks_left_of_its_pen_starts_its_ink_at_the_rect_edge() {
             .min();
         if lead > 0 {
             moved.push((px, lead));
-            assert_eq!(
-                first,
-                Some(rect.x),
-                "{px} px: the hook's ink starts at the rect's x"
-            );
+            assert_eq!(first, Some(rect.x), "{px} px: the hook's ink starts at the rect's x");
         } else {
             assert!(first >= Some(rect.x), "{px} px: ink starts in the rect");
         }
@@ -1519,9 +1225,8 @@ fn draw_inks_a_clear_canvas_where_it_inks_an_opaque_one_at_scale_1_and_2() {
 }
 
 fn each_end_glyph(mut f: impl FnMut(&TextRenderer, String, bool, u32, &str)) {
-    for (family, antialias) in ["Tahoma", "DejaVu Sans"]
-        .into_iter()
-        .flat_map(|f| [(f, false), (f, true)])
+    for (family, antialias) in
+        ["Tahoma", "DejaVu Sans"].into_iter().flat_map(|f| [(f, false), (f, true)])
     {
         let r = TextRenderer::load(&FontConfig {
             family: vec![family.into()],
@@ -1545,10 +1250,7 @@ fn a_run_fitted_to_its_advances_or_its_ink_keeps_its_ink_at_scale_2_as_at_scale_
     let mut cut = Vec::new();
     each_end_glyph(|r, run, bold, px, what| {
         let h = 3 * px as i32;
-        let fits = [
-            ("advances", r.measure(&run, bold, px)),
-            ("ink", r.ink_width(&run, bold, px)),
-        ];
+        let fits = [("advances", r.measure(&run, bold, px)), ("ink", r.ink_width(&run, bold, px))];
         for (fit, w) in fits {
             let rect = Rect::new(4, 0, w, h);
             let cols = |s| {
@@ -1560,10 +1262,7 @@ fn a_run_fitted_to_its_advances_or_its_ink_keeps_its_ink_at_scale_2_as_at_scale_
                 cuts.iter().map(|c| c.cols).sum::<u32>()
             };
             if cols(1) == 0 && cols(2) > 0 {
-                cut.push(format!(
-                    "{what}, fitted to its {fit}: {run:?} {} cols",
-                    cols(2)
-                ));
+                cut.push(format!("{what}, fitted to its {fit}: {run:?} {} cols", cols(2)));
             }
         }
     });
@@ -1573,14 +1272,9 @@ fn a_run_fitted_to_its_advances_or_its_ink_keeps_its_ink_at_scale_2_as_at_scale_
 #[test]
 fn a_run_as_wide_as_its_ink_reach_keeps_its_ink_at_scale_1_and_2() {
     crate::pins::fonts();
-    let tahoma = TextRenderer::load(&FontConfig {
-        family: vec!["Tahoma".into()],
-        ..FontConfig::default()
-    });
-    assert!(
-        tahoma.ink_after("only if", false, 17) > 0,
-        "Tahoma's f overhangs"
-    );
+    let tahoma =
+        TextRenderer::load(&FontConfig { family: vec!["Tahoma".into()], ..FontConfig::default() });
+    assert!(tahoma.ink_after("only if", false, 17) > 0, "Tahoma's f overhangs");
     assert_eq!(tahoma.ink_after("only io", false, 17), 0);
     let mut cut = Vec::new();
     each_end_glyph(|r, run, bold, px, what| {
@@ -1589,15 +1283,7 @@ fn a_run_as_wide_as_its_ink_reach_keeps_its_ink_at_scale_1_and_2() {
         for s in [1, 2] {
             let mut c = Canvas::with_scale(40 + h as u32, h as u32, s);
             let ((), cuts) = crate::pins::clipped_ink(|| {
-                r.draw(
-                    &mut c,
-                    rect,
-                    &run,
-                    bold,
-                    Color::rgb(0, 0, 0),
-                    Align::Left,
-                    px,
-                );
+                r.draw(&mut c, rect, &run, bold, Color::rgb(0, 0, 0), Align::Left, px);
             });
             if let Some(c) = cuts.first() {
                 cut.push(format!("{what} @{s}: {run:?} {} cols", c.cols));
@@ -1617,16 +1303,7 @@ fn a_glyph_with_room_in_its_line_draws_at_scale_2_where_its_pen_puts_it() {
         let draw = |line: Option<Rect>| {
             let mut c = Canvas::with_scale(60 + h as u32, h as u32, 2);
             let line = line.unwrap_or(c.bounds());
-            r.draw_run(
-                &mut c,
-                20,
-                baseline,
-                line,
-                &run,
-                bold,
-                Color::rgb(0, 0, 0),
-                px,
-            );
+            r.draw_run(&mut c, 20, baseline, line, &run, bold, Color::rgb(0, 0, 0), px);
             c.pixels
         };
         let room = Rect::new(17, 0, r.measure(&run, bold, px) + 6, h);
@@ -1662,10 +1339,7 @@ fn a_mnemonic_underline_at_scale_2_moves_with_its_glyph() {
         };
         let mut plain = Canvas::with_scale(w, h as u32, 2);
         r.draw(&mut plain, fitted, &run, bold, black, Align::Left, px);
-        if plain.pixels[ul_row as usize..][..4 * w as usize]
-            .iter()
-            .any(|&p| p != 0)
-        {
+        if plain.pixels[ul_row as usize..][..4 * w as usize].iter().any(|&p| p != 0) {
             return;
         }
         let mut marked = Canvas::with_scale(w, h as u32, 2);
@@ -1677,9 +1351,7 @@ fn a_mnemonic_underline_at_scale_2_moves_with_its_glyph() {
             let all = c.bounds();
             let line = line.unwrap_or(all);
             let part = last..run.len();
-            r.draw_part(
-                &mut c, fitted.x, baseline, all, line, &run, part, bold, black, px,
-            );
+            r.draw_part(&mut c, fitted.x, baseline, all, line, &run, part, bold, black, px);
             left(&c, 0..2 * h)
         };
         let (Some(ul), Some(at), Some(free)) = (ul, glyph(Some(fitted)), glyph(None)) else {
@@ -1687,17 +1359,10 @@ fn a_mnemonic_underline_at_scale_2_moves_with_its_glyph() {
         };
         moved += (at != free) as usize;
         if ul - dx != at - free {
-            wrong.push(format!(
-                "{what}: {run:?} glyph moved {} underline {}",
-                at - free,
-                ul - dx
-            ));
+            wrong.push(format!("{what}: {run:?} glyph moved {} underline {}", at - free, ul - dx));
         }
     });
-    assert!(
-        moved > 0,
-        "some last glyph moves in a rect fitted to its advances"
-    );
+    assert!(moved > 0, "some last glyph moves in a rect fitted to its advances");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -1714,14 +1379,8 @@ fn a_smooth_glyphs_fringe_under_an_eighth_of_coverage_is_not_drawn_ink() {
         colour: None,
         source: None,
     };
-    assert_eq!(
-        glyph(vec![0x1f, 0xff, 0x20], true).drawn_span(),
-        Some((3, 5))
-    );
-    assert_eq!(
-        glyph(vec![0x1f, 0xff, 0x5f], false).drawn_span(),
-        Some((3, 4))
-    );
+    assert_eq!(glyph(vec![0x1f, 0xff, 0x20], true).drawn_span(), Some((3, 5)));
+    assert_eq!(glyph(vec![0x1f, 0xff, 0x5f], false).drawn_span(), Some((3, 4)));
 }
 
 /// DejaVu Sans' hinted "s" is 7 px wide at 11 px but 11 px at 22, so glyphs drawn from doubled
@@ -1737,11 +1396,8 @@ fn a_word_at_scale_2_spaces_its_glyphs_evenly_within_its_logical_width() {
         });
         for px in [11, 13] {
             let line = "Taskbar Start Desktops Windows";
-            let pens: Vec<(i32, i32)> = r
-                .pens(line, false, px, 2, 10)
-                .iter()
-                .map(|g| (g.pen, g.dx))
-                .collect();
+            let pens: Vec<(i32, i32)> =
+                r.pens(line, false, px, 2, 10).iter().map(|g| (g.pen, g.dx)).collect();
             let mut at = 0;
             for word in line.split(' ') {
                 let n = word.chars().count();
@@ -1749,11 +1405,7 @@ fn a_word_at_scale_2_spaces_its_glyphs_evenly_within_its_logical_width() {
                 let start = 10 + r.measure(&line[..at], false, px);
                 assert_eq!(p[0], (start, 2 * start), "{word} starts at its logical pen");
                 if let Some(&(after, dx)) = pens.get(at + n) {
-                    assert_eq!(
-                        dx,
-                        2 * after,
-                        "the space after {word} starts at its logical pen"
-                    );
+                    assert_eq!(dx, 2 * after, "the space after {word} starts at its logical pen");
                 }
                 let off: Vec<i32> = p
                     .windows(2)
@@ -1778,10 +1430,7 @@ fn a_word_at_scale_2_spaces_its_glyphs_evenly_within_its_logical_width() {
 fn first_graphemes_keeps_a_flag_an_emoji_sequence_and_an_accent_whole() {
     assert_eq!(first_graphemes("abc", 2), "ab");
     assert_eq!(first_graphemes("abc", 5), "abc");
-    assert_eq!(
-        first_graphemes("a\u{1f1f3}\u{1f1f4}b", 2),
-        "a\u{1f1f3}\u{1f1f4}"
-    );
+    assert_eq!(first_graphemes("a\u{1f1f3}\u{1f1f4}b", 2), "a\u{1f1f3}\u{1f1f4}");
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     assert_eq!(first_graphemes(&format!("{family}x"), 1), family);
     assert_eq!(first_graphemes("e\u{301}t\u{e9}", 1), "e\u{301}");
@@ -1793,10 +1442,7 @@ fn shown_exact_escapes_what_draws_nothing_and_keeps_the_rest() {
     assert_eq!(shown_exact("Café ünï 日本"), "Café ünï 日本");
     assert_eq!(shown_exact("a\nb\tc\rd"), r"a\u{a}b\u{9}c\u{d}d");
     assert_eq!(shown_exact("a  b"), r"a \u{20}b");
-    assert_eq!(
-        shown_exact("a\u{a0}b\u{2028}c\u{85}"),
-        r"a\u{a0}b\u{2028}c\u{85}"
-    );
+    assert_eq!(shown_exact("a\u{a0}b\u{2028}c\u{85}"), r"a\u{a0}b\u{2028}c\u{85}");
     assert_eq!(shown_exact("x\u{200b}\u{202e}y"), r"x\u{200b}\u{202e}y");
     assert_eq!(
         shown_exact("\u{34f}\u{fe0f}\u{e0100}\u{180b}\u{17b4}\u{3164}\u{2800}"),
@@ -1812,11 +1458,7 @@ fn shown_exact_escapes_what_draws_nothing_and_keeps_the_rest() {
         "e\u{301}\u{302}\\u{303}\\u{304}x\u{301}",
         "a mark after two in a row is escaped"
     );
-    assert_eq!(
-        shown_exact("/tmp/a "),
-        r"/tmp/a\u{20}",
-        "a space at the end"
-    );
+    assert_eq!(shown_exact("/tmp/a "), r"/tmp/a\u{20}", "a space at the end");
 }
 
 #[test]
@@ -1842,24 +1484,14 @@ fn an_access_key_on_a_descender_underlines_below_its_ink() {
                     .filter(|&y| (0..50 * scale).any(|x| at(&marked, x, y) != at(&plain, x, y)))
                     .collect();
                 let what = format!("{ch} at {px} px, scale {scale}");
-                assert_eq!(
-                    rows.len(),
-                    scale as usize,
-                    "{what}: the underline is a pixel thick"
-                );
+                assert_eq!(rows.len(), scale as usize, "{what}: the underline is a pixel thick");
                 let ink_end = (0..30 * scale).rev().find(|&y| dark(&plain, y)).unwrap() + 1;
                 let baseline = scale * r.baseline(rr, false, px).unwrap();
                 match ch {
-                    'e' => assert_eq!(
-                        rows[0],
-                        baseline + scale,
-                        "{what}: a row under the baseline"
-                    ),
-                    _ => assert_eq!(
-                        rows[0],
-                        ink_end + scale,
-                        "{what}: a clear row below the ink"
-                    ),
+                    'e' => {
+                        assert_eq!(rows[0], baseline + scale, "{what}: a row under the baseline")
+                    }
+                    _ => assert_eq!(rows[0], ink_end + scale, "{what}: a clear row below the ink"),
                 }
             }
         }
@@ -1887,11 +1519,7 @@ fn a_descender_underline_stays_inside_a_tight_rect() {
             let (inside, clear) = (rr.scaled(scale), at(&plain, 0, 0));
             for y in 0..30 * scale {
                 for x in (0..50 * scale).filter(|&x| !inside.contains(x, y)) {
-                    assert_eq!(
-                        at(&marked, x, y),
-                        clear,
-                        "{what}: ({x}, {y}) is outside the rect"
-                    );
+                    assert_eq!(at(&marked, x, y), clear, "{what}: ({x}, {y}) is outside the rect");
                 }
             }
             let rows: Vec<i32> = (0..30 * scale)

@@ -20,10 +20,7 @@ pub fn clear_recent_at(file: &Path) -> std::io::Result<()> {
 }
 
 pub fn path(name: &str) -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join(format!("{name}.toml"))
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join(format!("{name}.toml"))
 }
 
 /// The state in `path`: the default when the file can't be read, and, with a warning, when it
@@ -69,9 +66,7 @@ where
         Other(serde::de::IgnoredAny),
     }
     Ok(match Keys::deserialize(d)? {
-        Keys::Table(keys) => (keys.into_iter())
-            .filter_map(|(k, on)| on.then_some(k))
-            .collect(),
+        Keys::Table(keys) => (keys.into_iter()).filter_map(|(k, on)| on.then_some(k)).collect(),
         Keys::Listed(keys) => keys.into_iter().collect(),
         Keys::Other(_) => K::from_iter([]),
     })
@@ -176,11 +171,7 @@ mod tests {
         save(&path, &kept);
         assert_eq!(load::<Kept>(&path), kept);
         std::fs::write(&path, "n = \"three\"\n").unwrap();
-        assert_eq!(
-            load::<Kept>(&path),
-            Kept::default(),
-            "a bad file is ignored"
-        );
+        assert_eq!(load::<Kept>(&path), Kept::default(), "a bad file is ignored");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -221,17 +212,9 @@ mod tests {
         assert!(save_changes(&path, &base, &a));
         assert_eq!(load::<Shared>(&path), a, "a broken file is replaced");
         std::fs::write(&path, "mode = \"tiles\"\nsize = \"big\"\n").unwrap();
-        assert_eq!(
-            load::<Shared>(&path),
-            Shared::default(),
-            "a wrong type reads nothing"
-        );
+        assert_eq!(load::<Shared>(&path), Shared::default(), "a wrong type reads nothing");
         save_changes(&path, &base, &a);
-        assert_eq!(
-            load::<Shared>(&path),
-            a,
-            "a file with a wrong type is replaced"
-        );
+        assert_eq!(load::<Shared>(&path), a, "a file with a wrong type is replaced");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

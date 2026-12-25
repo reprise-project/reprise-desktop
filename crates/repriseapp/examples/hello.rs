@@ -16,18 +16,9 @@ struct Hello {
 
 impl Hello {
     fn new() -> Hello {
-        let close = Rect::new(
-            SIZE.0 - 12 - BUTTON_W,
-            SIZE.1 - 12 - BUTTON_H,
-            BUTTON_W,
-            BUTTON_H,
-        );
+        let close = Rect::new(SIZE.0 - 12 - BUTTON_W, SIZE.1 - 12 - BUTTON_H, BUTTON_W, BUTTON_H);
         let form = Form::new(vec![
-            Item::label(
-                "text",
-                Rect::new(12, 16, SIZE.0 - 24, 16),
-                "Hello from Reprise.",
-            ),
+            Item::label("text", Rect::new(12, 16, SIZE.0 - 24, 16), "Hello from Reprise."),
             Item::button("close", close, "Close", true, true),
         ]);
         Hello { form }
@@ -48,10 +39,7 @@ impl App for Hello {
     }
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
-        let quit = Reply {
-            quit: true,
-            ..Reply::none()
-        };
+        let quit = Reply { quit: true, ..Reply::none() };
         if ev == Event::CloseRequest {
             return quit;
         }
@@ -66,10 +54,7 @@ impl App for Hello {
 
     fn draw(&mut self, _win: WinId, c: &mut Canvas, ctx: &Ctx) {
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        let p = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let p = Paint { s: 1, ..ctx.theme.paint() };
         form::draw(c, &ctx.text, &p, &self.form, true, ctx.theme.fonts.size_px);
     }
 }

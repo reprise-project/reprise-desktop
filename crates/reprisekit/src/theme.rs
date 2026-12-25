@@ -30,10 +30,8 @@ impl Color {
             let v = u32::from_str_radix(hex, 16).ok()?;
             return Some(Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8));
         }
-        let parts: Vec<u8> = s
-            .split_whitespace()
-            .map(|p| p.parse().ok())
-            .collect::<Option<Vec<_>>>()?;
+        let parts: Vec<u8> =
+            s.split_whitespace().map(|p| p.parse().ok()).collect::<Option<Vec<_>>>()?;
         if parts.len() != 3 {
             return None;
         }
@@ -49,11 +47,7 @@ impl Color {
         const fn ch(a: u8, b: u8, n: u8) -> u8 {
             ((a as u32 * (255 - n as u32) + b as u32 * n as u32 + 127) / 255) as u8
         }
-        Color::rgb(
-            ch(self.r, to.r, n),
-            ch(self.g, to.g, n),
-            ch(self.b, to.b, n),
-        )
+        Color::rgb(ch(self.r, to.r, n), ch(self.g, to.g, n), ch(self.b, to.b, n))
     }
 
     pub fn argb(self) -> u32 {
@@ -61,23 +55,14 @@ impl Color {
     }
 
     pub fn as_f32(self) -> [f32; 4] {
-        [
-            self.r as f32 / 255.0,
-            self.g as f32 / 255.0,
-            self.b as f32 / 255.0,
-            1.0,
-        ]
+        [self.r as f32 / 255.0, self.g as f32 / 255.0, self.b as f32 / 255.0, 1.0]
     }
 
     pub fn luminance(self) -> f64 {
         static LINEAR: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
             std::array::from_fn(|v| {
                 let v = v as f64 / 255.0;
-                if v <= 0.04045 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
             })
         });
         let lin = |v: u8| LINEAR[usize::from(v)];
@@ -187,10 +172,7 @@ named_fields!(ColorScheme, Color, {
 /// Surfaces and the ink drawn on them, by [`ColorScheme::set`] name.
 const INKS: &[(&[&str], &str)] = &[
     (&["active_title", "gradient_active_title"], "title_text"),
-    (
-        &["inactive_title", "gradient_inactive_title"],
-        "inactive_title_text",
-    ),
+    (&["inactive_title", "gradient_inactive_title"], "inactive_title_text"),
     (&["button_face"], "button_text"),
     (&["window"], "window_text"),
     (&["hilight"], "hilight_text"),
@@ -219,11 +201,7 @@ impl ColorScheme {
     /// `c`, or the dark shadow where `c` is the face's own colour (the High Contrast schemes), so a
     /// 1 px line still shows.
     pub(crate) fn line_on_face(&self, c: Color) -> Color {
-        if c == self.button_face {
-            self.button_dk_shadow
-        } else {
-            c
-        }
+        if c == self.button_face { self.button_dk_shadow } else { c }
     }
 
     /// For a 3D edge's lit sides: High Contrast White's hilight is its face, so they take the dark
@@ -331,11 +309,7 @@ pub struct GroupPlace {
 
 impl GroupPlace {
     fn scaled(self, n: i32) -> GroupPlace {
-        GroupPlace {
-            right: self.right * n,
-            top: self.top * n,
-            height: self.height * n,
-        }
+        GroupPlace { right: self.right * n, top: self.top * n, height: self.height * n }
     }
 }
 
@@ -356,10 +330,7 @@ impl CaptionGroup {
     /// `grow` px taller, each cell widened in proportion so the strip keeps its shape.
     pub fn grown(&self, grow: i32) -> CaptionGroup {
         let h = self.restored.height;
-        let tall = |p: GroupPlace| GroupPlace {
-            height: p.height + grow,
-            ..p
-        };
+        let tall = |p: GroupPlace| GroupPlace { height: p.height + grow, ..p };
         CaptionGroup {
             widths: self.widths.map(|w| w + (w * grow + h / 2) / h),
             restored: tall(self.restored),
@@ -372,21 +343,13 @@ impl CaptionGroup {
     /// hits: maximized, they reach up to the frame's top and close its right edge, so a pointer
     /// thrown into the screen's corner lands on close.
     pub fn layout(&self, frame_w: i32, maximized: bool) -> (Rect, [Rect; 3]) {
-        let p = if maximized {
-            self.maximized
-        } else {
-            self.restored
-        };
+        let p = if maximized { self.maximized } else { self.restored };
         let n = self.divider;
         let [min, max, close] = self.widths;
         let width = min + max + close - 2 * n;
         let x = frame_w - p.right - width;
         let cell = |dx: i32, w: i32| Rect::new(x + dx, p.top, w, p.height);
-        let mut cells = [
-            cell(0, min),
-            cell(min - n, max),
-            cell(min + max - 2 * n, close),
-        ];
+        let mut cells = [cell(0, min), cell(min - n, max), cell(min + max - 2 * n, close)];
         if maximized {
             for c in &mut cells {
                 *c = Rect::new(c.x, 0, c.width, c.bottom());
@@ -476,11 +439,7 @@ impl TextUnits {
 
     /// Text set at `px` where the layout was drawn for `base`.
     pub fn new(px: u32, base: u32) -> TextUnits {
-        if px == base || base == 0 {
-            TextUnits::ONE
-        } else {
-            TextUnits { px, base }
-        }
+        if px == base || base == 0 { TextUnits::ONE } else { TextUnits { px, base } }
     }
 
     pub fn is_one(self) -> bool {
@@ -542,23 +501,13 @@ impl TextUnits {
     /// size.
     pub fn within_rect(self, r: Rect) -> Rect {
         let (x, y) = (self.design(r.x), self.design(r.y));
-        Rect::new(
-            x,
-            y,
-            self.within(r.right()) - x,
-            self.within(r.bottom()) - y,
-        )
+        Rect::new(x, y, self.within(r.right()) - x, self.within(r.bottom()) - y)
     }
 
     /// The least 100% rect that [`TextUnits::rect`] grows to cover `r`, a rect at the text size.
     pub fn covering(self, r: Rect) -> Rect {
         let (x, y) = (self.within(r.x), self.within(r.y));
-        Rect::new(
-            x,
-            y,
-            self.design(r.right()) - x,
-            self.design(r.bottom()) - y,
-        )
+        Rect::new(x, y, self.design(r.right()) - x, self.design(r.bottom()) - y)
     }
 
     /// `r` moved to where its top-left maps, its size kept: a picture or a fixed control.
@@ -636,12 +585,7 @@ impl Default for Theme {
 impl Metrics {
     /// A press at event `time` ms, for [`crate::pointer::DoubleClick`] pairing.
     pub fn click(&self, x: i32, y: i32, time: u32) -> crate::pointer::Click {
-        crate::pointer::Click {
-            x,
-            y,
-            time,
-            double_ms: self.double_click_ms,
-        }
+        crate::pointer::Click { x, y, time, double_ms: self.double_click_ms }
     }
 }
 
@@ -747,10 +691,7 @@ impl Theme {
         Theme {
             colors: p.cs.clone(),
             metrics: Metrics::default().scaled(p.s),
-            fonts: FontConfig {
-                size_px: px,
-                ..FontConfig::default()
-            },
+            fonts: FontConfig { size_px: px, ..FontConfig::default() },
             scale: p.s,
             look: p.look.clone(),
             text: p.text,
@@ -780,20 +721,10 @@ mod tests {
     fn a_rect_within_grows_back_to_fit_inside_the_rect_it_came_from() {
         let r = Rect::new(7, 13, 75, 23);
         assert_eq!(TextUnits::ONE.within_rect(r), r);
-        for u in [
-            TextUnits::new(14, 11),
-            TextUnits::new(17, 11),
-            TextUnits::new(22, 11),
-        ] {
+        for u in [TextUnits::new(14, 11), TextUnits::new(17, 11), TextUnits::new(22, 11)] {
             let back = u.rect(u.within_rect(r));
-            assert!(
-                back.x >= r.x && back.y >= r.y,
-                "{u:?}: {back:?} starts inside {r:?}"
-            );
-            assert!(
-                back.right() <= r.right() && back.bottom() <= r.bottom(),
-                "{u:?}: {back:?}"
-            );
+            assert!(back.x >= r.x && back.y >= r.y, "{u:?}: {back:?} starts inside {r:?}");
+            assert!(back.right() <= r.right() && back.bottom() <= r.bottom(), "{u:?}: {back:?}");
         }
         assert_eq!(
             TextUnits::new(22, 11).within_rect(Rect::new(20, 40, 150, 46)),
@@ -833,23 +764,12 @@ mod tests {
         for (pct, side) in [(100, 16), (125, 19), (150, 23), (175, 25), (200, 29)] {
             let t = Theme::default().with_text_size(pct);
             assert_eq!(t.icon_size(), side, "{pct}%");
-            assert_eq!(
-                side,
-                ICON_SIZE + t.line_growth(),
-                "{pct}%: as far as a line grows"
-            );
-            assert!(
-                side <= t.text.icon(ICON_SIZE),
-                "{pct}%: no further than a tree's icon"
-            );
+            assert_eq!(side, ICON_SIZE + t.line_growth(), "{pct}%: as far as a line grows");
+            assert!(side <= t.text.icon(ICON_SIZE), "{pct}%: no further than a tree's icon");
             assert_eq!(t.scaled(2).icon_size(), 2 * side, "{pct}% at scale 2");
         }
         let u = TextUnits::new(22, 11);
-        assert_eq!(
-            u.icon_within(16, 40),
-            32,
-            "a row grown further holds the whole growth"
-        );
+        assert_eq!(u.icon_within(16, 40), 32, "a row grown further holds the whole growth");
         assert_eq!(u.icon_within(16, -3), 16, "never smaller");
     }
 
@@ -902,12 +822,7 @@ mod tests {
         assert_eq!(big.fonts.size_px, 17);
         let m = &big.metrics;
         assert_eq!(
-            (
-                m.caption_height,
-                m.menu_item_height,
-                m.startmenu_item_height,
-                m.taskbar_height
-            ),
+            (m.caption_height, m.menu_item_height, m.startmenu_item_height, m.taskbar_height),
             (25, 27, 39, 35)
         );
         assert_eq!(m.start_button_width, 71, "the label's 33 px are 50");
@@ -936,11 +851,7 @@ mod tests {
             (g.widths, g.divider, g.restored.height, g.maximized.height)
         };
         assert_eq!(strip(100), ([30, 28, 49], 1, 20, 19));
-        assert_eq!(
-            strip(150),
-            ([41, 38, 66], 1, 27, 26),
-            "the joined strip keeps its shape"
-        );
+        assert_eq!(strip(150), ([41, 38, 66], 1, 27, 26), "the joined strip keeps its shape");
         assert_eq!(strip(200), ([51, 48, 83], 1, 34, 33));
         let blue = crate::interfaces::theme_for(crate::interface::Interface::Blue);
         let side = |pct| blue.with_text_size(pct).metrics.caption_button_height;

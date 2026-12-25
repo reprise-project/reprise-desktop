@@ -31,11 +31,7 @@ fn dist(x: f32, y: f32, cx: f32, cy: f32) -> f32 {
 fn from_hue(hue: f32, dark: bool) -> FlowPalette {
     let s = |l: f32, c: f32, h: f32| oklch(l, c, h).map(to_srgb);
     // The disc is gold, unless the hue is near gold: then its opposite.
-    let warm = if (lit(hue, 180.0) - hue).abs() < 40.0 {
-        hue + 180.0
-    } else {
-        80.0
-    };
+    let warm = if (lit(hue, 180.0) - hue).abs() < 40.0 { hue + 180.0 } else { 80.0 };
     if dark {
         FlowPalette {
             bg: [(0.0, s(0.17, 0.02, hue)), (1.0, s(0.22, 0.035, hue))],
@@ -72,41 +68,25 @@ fn named(v: &str) -> FlowPalette {
     match v {
         "night" => FlowPalette {
             bg: [(0.0, hex(0x16161e)), (1.0, hex(0x1f2233))],
-            ink: [
-                (0.0, hex(0x3d59a1)),
-                (0.55, hex(0x7aa2f7)),
-                (1.0, hex(0xbb9af7)),
-            ],
+            ink: [(0.0, hex(0x3d59a1)), (0.55, hex(0x7aa2f7)), (1.0, hex(0xbb9af7))],
             disc: [(0.0, hex(0xffb07a)), (1.0, hex(0xf0c27a))],
             ink_a: 0.55,
         },
         "ink" => FlowPalette {
             bg: [(0.0, hex(0xf3eee4)), (1.0, hex(0xe9e2d5))],
-            ink: [
-                (0.0, hex(0x1d2a3a)),
-                (0.6, hex(0x24384d)),
-                (1.0, hex(0x2f4a5f)),
-            ],
+            ink: [(0.0, hex(0x1d2a3a)), (0.6, hex(0x24384d)), (1.0, hex(0x2f4a5f))],
             disc: [(0.0, hex(0x1f6f78)), (1.0, hex(0x2a8a8a))],
             ink_a: 0.7,
         },
         "teal" => FlowPalette {
             bg: [(0.0, hex(0x0c4247)), (1.0, hex(0x14585a))],
-            ink: [
-                (0.0, hex(0x4f9a90)),
-                (0.6, hex(0x8cc7b8)),
-                (1.0, hex(0xd6eee3)),
-            ],
+            ink: [(0.0, hex(0x4f9a90)), (0.6, hex(0x8cc7b8)), (1.0, hex(0xd6eee3))],
             disc: [(0.0, hex(0xf0d9a0)), (1.0, hex(0xe5b865))],
             ink_a: 0.6,
         },
         _ => FlowPalette {
             bg: [(0.0, hex(0x17110f)), (1.0, hex(0x231915))],
-            ink: [
-                (0.0, hex(0x6b3a24)),
-                (0.6, hex(0xc36a3a)),
-                (1.0, hex(0xf0b072)),
-            ],
+            ink: [(0.0, hex(0x6b3a24)), (0.6, hex(0xc36a3a)), (1.0, hex(0xf0b072))],
             disc: [(0.0, hex(0xf6ead2)), (1.0, hex(0xe8dcc4))],
             ink_a: 0.6,
         },
@@ -174,10 +154,7 @@ fn draw(w: usize, h: usize, pal: &FlowPalette, seed: u32) -> Vec<u32> {
         let m = (2.0 * hh / dsep) as usize;
         for j in 0..m {
             for i in 0..n {
-                seeds.push((
-                    -hw + (i as f32 + rng.f()) * dsep,
-                    -hh + (j as f32 + rng.f()) * dsep,
-                ));
+                seeds.push((-hw + (i as f32 + rng.f()) * dsep, -hh + (j as f32 + rng.f()) * dsep));
             }
         }
         for i in (1..seeds.len()).rev() {
@@ -332,11 +309,8 @@ fn draw(w: usize, h: usize, pal: &FlowPalette, seed: u32) -> Vec<u32> {
                         let ux = (pxx - w as f32 * 0.5) / scale;
                         let uy = (py - h as f32 * 0.5) / scale;
                         let sd = (dist(ux, uy, cx, cy) - cr) * scale;
-                        let side_cov = if sg.in_disc {
-                            clamp01(0.5 - sd)
-                        } else {
-                            clamp01(0.5 + sd)
-                        };
+                        let side_cov =
+                            if sg.in_disc { clamp01(0.5 - sd) } else { clamp01(0.5 + sd) };
                         cv *= side_cov * sg.alpha;
                         let o = &mut ink[(yy - first) * w + xx];
                         if cv > o.0 {

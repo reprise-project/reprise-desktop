@@ -135,10 +135,7 @@ impl Heading {
     }
 
     pub fn of(entry: Entry) -> Option<Heading> {
-        GROUPS
-            .iter()
-            .find(|(_, rows)| rows.contains(&entry))
-            .map(|(h, _)| *h)
+        GROUPS.iter().find(|(_, rows)| rows.contains(&entry)).map(|(h, _)| *h)
     }
 
     /// The first page under the heading, which the heading opens on.
@@ -265,10 +262,7 @@ const PROGRAM_ALIASES: &[(&str, &str)] = &[("power", "reprise-power.desktop")];
 /// The list entry a `--page` name opens.
 pub fn named(slug: &str) -> Option<Entry> {
     Page::named(slug).map(Entry::Page).or_else(|| {
-        PROGRAM_ALIASES
-            .iter()
-            .find(|(old, _)| *old == slug)
-            .map(|&(_, id)| Entry::Program(id))
+        PROGRAM_ALIASES.iter().find(|(old, _)| *old == slug).map(|&(_, id)| Entry::Program(id))
     })
 }
 
@@ -291,9 +285,7 @@ impl Page {
     }
 
     pub fn index(self) -> usize {
-        Page::all()
-            .position(|p| p == self)
-            .expect("every page is in GROUPS")
+        Page::all().position(|p| p == self).expect("every page is in GROUPS")
     }
 
     pub fn label(self) -> String {
@@ -341,11 +333,8 @@ impl Page {
     /// process, as its catalog loads once.
     pub fn keywords(self) -> &'static [String] {
         static KEYWORDS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
-        let all = KEYWORDS.get_or_init(|| {
-            Page::all()
-                .map(|p| split_keywords(&p.keywords_text()))
-                .collect()
-        });
+        let all = KEYWORDS
+            .get_or_init(|| Page::all().map(|p| split_keywords(&p.keywords_text())).collect());
         &all[self.index()]
     }
 
@@ -427,22 +416,15 @@ impl Page {
             None => {}
         }
         let label = self.label();
-        let page: Vec<&str> = [label.as_str()]
-            .into_iter()
-            .chain(keywords.iter().copied())
-            .collect();
-        let all: Vec<&str> = page
-            .iter()
-            .copied()
-            .chain(terms.iter().map(|(_, l)| l.as_str()))
-            .collect();
+        let page: Vec<&str> =
+            [label.as_str()].into_iter().chain(keywords.iter().copied()).collect();
+        let all: Vec<&str> =
+            page.iter().copied().chain(terms.iter().map(|(_, l)| l.as_str())).collect();
         if !all_words(query, &all) {
             return None;
         }
-        let rest: Vec<&str> = query
-            .split_whitespace()
-            .filter(|w| !page.iter().any(|h| word_starts(w, h)))
-            .collect();
+        let rest: Vec<&str> =
+            query.split_whitespace().filter(|w| !page.iter().any(|h| word_starts(w, h))).collect();
         terms
             .iter()
             .find(|(_, l)| rest.iter().any(|w| word_starts(w, l)))
@@ -466,15 +448,11 @@ impl Page {
     /// `None` when no control or several do ("mouse speed" names three speeds).
     fn sole_control(self, query: &str, terms: &[(&'static str, String)]) -> Option<&'static str> {
         let label = self.label();
-        let rest: Vec<&str> = query
-            .split_whitespace()
-            .filter(|w| !word_starts(w, &label))
-            .collect();
+        let rest: Vec<&str> =
+            query.split_whitespace().filter(|w| !word_starts(w, &label)).collect();
         let rest = rest.join(" ");
-        let mut ids = terms
-            .iter()
-            .filter(|(_, l)| all_words(&rest, &[l.as_str()]))
-            .map(|&(id, _)| id);
+        let mut ids =
+            terms.iter().filter(|(_, l)| all_words(&rest, &[l.as_str()])).map(|&(id, _)| id);
         let id = ids.next()?;
         ids.all(|other| other == id).then_some(id)
     }
@@ -524,12 +502,9 @@ impl Page {
 
     /// The page `name` opens: its slug, or an old name the page went by.
     pub fn named(name: &str) -> Option<Page> {
-        Page::all().find(|p| p.slug() == name).or_else(|| {
-            ALIASES
-                .iter()
-                .find(|(old, _)| *old == name)
-                .map(|&(_, p)| p)
-        })
+        Page::all()
+            .find(|p| p.slug() == name)
+            .or_else(|| ALIASES.iter().find(|(old, _)| *old == name).map(|&(_, p)| p))
     }
 }
 
@@ -556,11 +531,8 @@ impl Program {
     /// [`Page::keywords`] for the program.
     pub fn keywords(&self) -> &'static [String] {
         static KEYWORDS: OnceLock<Vec<Vec<String>>> = OnceLock::new();
-        let all = KEYWORDS.get_or_init(|| {
-            (PROGRAMS.iter())
-                .map(|p| split_keywords(&(p.keywords)()))
-                .collect()
-        });
+        let all = KEYWORDS
+            .get_or_init(|| (PROGRAMS.iter()).map(|p| split_keywords(&(p.keywords)())).collect());
         let at =
             (PROGRAMS.iter().position(|p| p.id == self.id)).expect("every program is in PROGRAMS");
         &all[at]
@@ -580,9 +552,7 @@ impl Program {
 }
 
 fn keyword_for<'k>(query: &str, name: &str, keywords: &[&'k str]) -> Option<&'k str> {
-    let rest: Vec<&str> = (query.split_whitespace())
-        .filter(|w| !word_starts(w, name))
-        .collect();
+    let rest: Vec<&str> = (query.split_whitespace()).filter(|w| !word_starts(w, name)).collect();
     if rest.is_empty() {
         return None;
     }
@@ -593,11 +563,7 @@ fn keyword_for<'k>(query: &str, name: &str, keywords: &[&'k str]) -> Option<&'k 
 }
 
 pub fn split_keywords(text: &str) -> Vec<String> {
-    (text.split(','))
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
-        .map(String::from)
-        .collect()
+    (text.split(',')).map(str::trim).filter(|k| !k.is_empty()).map(String::from).collect()
 }
 
 fn find_by_name(query: &str, name: &str, keywords: &[&str]) -> Option<Hit> {
@@ -699,9 +665,7 @@ mod tests {
         let words = Page::all()
             .flat_map(|p| p.keywords().iter().map(move |k| (p.label(), k.as_str())))
             .chain(
-                PROGRAMS
-                    .iter()
-                    .flat_map(|p| p.keywords().iter().map(|k| (p.label(), k.as_str()))),
+                PROGRAMS.iter().flat_map(|p| p.keywords().iter().map(|k| (p.label(), k.as_str()))),
             );
         let dead: Vec<(String, &str)> = words
             .inspect(|(owner, k)| assert_eq!(*k, k.to_lowercase(), "{owner}: {k}"))
@@ -712,14 +676,8 @@ mod tests {
 
     #[test]
     fn the_slugs_the_compositor_and_portal_pass_are_current() {
-        for s in [
-            "night-light",
-            "keyboard",
-            "shortcuts",
-            "taskbar",
-            "background",
-            "text-and-keys",
-        ] {
+        for s in ["night-light", "keyboard", "shortcuts", "taskbar", "background", "text-and-keys"]
+        {
             assert_eq!(Page::named(s).map(Page::slug).as_deref(), Some(s));
         }
     }
@@ -728,45 +686,27 @@ mod tests {
     fn a_page_is_found_by_label_then_keyword_then_control_label() {
         assert_eq!(Page::NightLight.find("night"), Some(Hit::Label));
         assert_eq!(Page::FontsAndIcons.find("icons fonts"), Some(Hit::Label));
-        assert_eq!(
-            Page::FontsAndIcons.find("smoothing"),
-            Some(Hit::Keyword(None))
-        );
-        assert_eq!(
-            Page::FontsAndIcons.find("font smoothing"),
-            Some(Hit::Keyword(None))
-        );
-        assert_eq!(
-            Page::FontsAndIcons.find("antialias"),
-            Some(Hit::Keyword(None))
-        );
+        assert_eq!(Page::FontsAndIcons.find("smoothing"), Some(Hit::Keyword(None)));
+        assert_eq!(Page::FontsAndIcons.find("font smoothing"), Some(Hit::Keyword(None)));
+        assert_eq!(Page::FontsAndIcons.find("antialias"), Some(Hit::Keyword(None)));
         assert_eq!(
             Page::DefaultPrograms.find("default browser"),
             Some(Hit::Keyword(Some("dp_browser")))
         );
-        assert_eq!(
-            Page::Keyboard.find("delay"),
-            Some(Hit::Control("repeat_delay"))
-        );
+        assert_eq!(Page::Keyboard.find("delay"), Some(Hit::Control("repeat_delay")));
         assert_eq!(
             Page::Keyboard.find("keyboard delay"),
             Some(Hit::Control("repeat_delay")),
             "the label takes one word, a control the other"
         );
-        assert_eq!(
-            Page::Switcher.find("picture size"),
-            Some(Hit::Control("switcher_size"))
-        );
+        assert_eq!(Page::Switcher.find("picture size"), Some(Hit::Control("switcher_size")));
         assert_eq!(
             Page::Shortcuts.find("hotkeys"),
             Some(Hit::Keyword(None)),
             "the bindings have their own page"
         );
         assert_eq!(Page::Keyboard.find("hotkeys"), None);
-        assert_eq!(
-            Page::Shortcuts.find("keyboard shortcuts"),
-            Some(Hit::Keyword(None))
-        );
+        assert_eq!(Page::Shortcuts.find("keyboard shortcuts"), Some(Hit::Keyword(None)));
         assert_eq!(Page::Keyboard.find("keyboard shortcuts"), None);
         assert_eq!(Page::Keyboard.find("delay zzz"), None);
         assert_eq!(Page::Keyboard.find(""), None);
@@ -775,41 +715,26 @@ mod tests {
 
     #[test]
     fn the_app_permissions_list_is_found_by_what_it_holds() {
-        for q in [
-            "permission",
-            "capture",
-            "screenshot",
-            "background",
-            "location",
-        ] {
+        for q in ["permission", "capture", "screenshot", "background", "location"] {
             assert!(Page::Privacy.find(q).is_some(), "{q}");
         }
     }
 
     #[test]
     fn a_keyword_hit_names_the_one_control_holding_the_words_the_label_lacks() {
-        assert_eq!(
-            Page::Privacy.find("history"),
-            Some(Hit::Keyword(Some("clipboard_history")))
-        );
+        assert_eq!(Page::Privacy.find("history"), Some(Hit::Keyword(Some("clipboard_history"))));
         assert_eq!(
             Page::Notifications.find("quiet hours"),
             Some(Hit::Keyword(Some("quiet_hours")))
         );
-        assert_eq!(
-            Page::Switcher.find("3d"),
-            Some(Hit::Keyword(Some("switcher_flip")))
-        );
+        assert_eq!(Page::Switcher.find("3d"), Some(Hit::Keyword(Some("switcher_flip"))));
         assert_eq!(Page::Switcher.find("flip"), Some(Hit::Keyword(None)));
         assert_eq!(
             Page::Mouse.find("mouse speed"),
             Some(Hit::Keyword(None)),
             "three speeds: none is the one"
         );
-        assert_eq!(
-            Hit::Keyword(Some("quiet_hours")).focus(),
-            Some("quiet_hours")
-        );
+        assert_eq!(Hit::Keyword(Some("quiet_hours")).focus(), Some("quiet_hours"));
         assert_eq!(Hit::Control("repeat_delay").focus(), Some("repeat_delay"));
         assert_eq!(Hit::Label.focus(), None);
     }
@@ -829,10 +754,7 @@ mod tests {
             "the keyword holding both words before one holding either"
         );
         let network = program("reprise-network.desktop").unwrap();
-        assert_eq!(
-            network.keyword_for("wifi", "Network Connections"),
-            Some("wifi")
-        );
+        assert_eq!(network.keyword_for("wifi", "Network Connections"), Some("wifi"));
         assert_eq!(network.keyword_for("network", "Network Connections"), None);
     }
 
@@ -855,11 +777,7 @@ mod tests {
         let find = |q| Page::NightLight.find_among(q, keywords, &pseudo);
         assert_eq!(find("sunsét"), sun);
         assert_eq!(find("sunset"), None);
-        assert_eq!(
-            Page::NightLight.find("sunset"),
-            sun,
-            "English draws English"
-        );
+        assert_eq!(Page::NightLight.find("sunset"), sun, "English draws English");
     }
 
     #[test]
@@ -890,10 +808,7 @@ mod tests {
     #[test]
     fn screen_capture_is_found_by_its_formats_and_codecs() {
         for q in ["jxl", "hevc", "screen recording", "screenshots", "opus"] {
-            assert!(
-                matches!(Page::ScreenCapture.find(q), Some(Hit::Keyword(_))),
-                "{q}"
-            );
+            assert!(matches!(Page::ScreenCapture.find(q), Some(Hit::Keyword(_))), "{q}");
         }
         assert_eq!(Page::named("screen-capture"), Some(Page::ScreenCapture));
         assert_eq!(Page::Sound.find("screen recording"), None);
@@ -902,10 +817,7 @@ mod tests {
     #[test]
     fn record_finds_the_shortcuts_beside_screen_capture() {
         for q in ["record", "screen recording", "record an area"] {
-            assert!(
-                matches!(Page::Shortcuts.find(q), Some(Hit::Keyword(_))),
-                "{q}"
-            );
+            assert!(matches!(Page::Shortcuts.find(q), Some(Hit::Keyword(_))), "{q}");
         }
         assert!(Page::ScreenCapture.find("record").is_some());
     }
@@ -916,10 +828,7 @@ mod tests {
             ("bigger", &[Page::TextKeys, Page::MagnifierFilters][..]),
             ("accent", &[Page::Keyboard, Page::Appearance]),
             ("caret", &[Page::MagnifierFilters]),
-            (
-                "ease of access",
-                &[Page::TextKeys, Page::PointerAlerts, Page::MagnifierFilters],
-            ),
+            ("ease of access", &[Page::TextKeys, Page::PointerAlerts, Page::MagnifierFilters]),
             ("onyx", &[Page::Appearance]),
             ("on-screen keyboard", &[Page::Keyboard]),
             ("make text bigger", &[Page::TextKeys, Page::Display]),
@@ -946,10 +855,7 @@ mod tests {
     #[test]
     fn power_names_power_options() {
         assert_eq!(Page::named("power"), None);
-        assert_eq!(
-            named("power"),
-            Some(Entry::Program("reprise-power.desktop"))
-        );
+        assert_eq!(named("power"), Some(Entry::Program("reprise-power.desktop")));
         let labels: Vec<String> = links().map(|p| p.label()).collect();
         assert_eq!(
             labels,
@@ -1029,10 +935,7 @@ mod tests {
                 assert_ne!(label, heading, "an entry under {heading} has its own name");
             }
         }
-        assert_eq!(
-            trail("network"),
-            Some((Heading::Network, "Airplane and Proxy".to_string()))
-        );
+        assert_eq!(trail("network"), Some((Heading::Network, "Airplane and Proxy".to_string())));
     }
 
     #[test]
@@ -1045,10 +948,7 @@ mod tests {
             trail("reprise-printers.desktop"),
             Some((Heading::Devices, "Printers".to_string()))
         );
-        assert_eq!(
-            trail("night-light"),
-            Some((Heading::DisplaySound, "Night Light".to_string()))
-        );
+        assert_eq!(trail("night-light"), Some((Heading::DisplaySound, "Night Light".to_string())));
         assert_eq!(
             trail("power"),
             Some((Heading::System, "Power Options".to_string())),
@@ -1059,11 +959,7 @@ mod tests {
 
     #[test]
     fn a_heading_opens_on_its_first_page() {
-        assert_eq!(
-            Heading::Network.first_page(),
-            Some(Page::Network),
-            "past its program"
-        );
+        assert_eq!(Heading::Network.first_page(), Some(Page::Network), "past its program");
         assert_eq!(Heading::Devices.first_page(), Some(Page::Keyboard));
     }
 
@@ -1103,22 +999,10 @@ mod tests {
 
     #[test]
     fn a_program_is_found_by_its_name_then_its_keywords() {
-        let power = PROGRAMS
-            .iter()
-            .find(|p| p.id == "reprise-power.desktop")
-            .unwrap();
-        assert_eq!(
-            power.find("options power", "Power Options"),
-            Some(Hit::Label)
-        );
-        assert_eq!(
-            power.find("sleep", "Power Options"),
-            Some(Hit::Keyword(None))
-        );
-        assert_eq!(
-            power.find("power sleep", "Power Options"),
-            Some(Hit::Keyword(None))
-        );
+        let power = PROGRAMS.iter().find(|p| p.id == "reprise-power.desktop").unwrap();
+        assert_eq!(power.find("options power", "Power Options"), Some(Hit::Label));
+        assert_eq!(power.find("sleep", "Power Options"), Some(Hit::Keyword(None)));
+        assert_eq!(power.find("power sleep", "Power Options"), Some(Hit::Keyword(None)));
         assert_eq!(
             power.find("hibernate", "Power Options"),
             Some(Hit::Keyword(None)),

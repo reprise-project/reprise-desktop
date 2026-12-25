@@ -63,10 +63,7 @@ pub enum PasteTo {
     /// A folder entry's Paste.
     Folder(PathBuf),
     /// A launcher's Paste: its program opens the clipboard's files, the launcher itself left out.
-    App {
-        app: Box<apps::AppEntry>,
-        launcher: PathBuf,
-    },
+    App { app: Box<apps::AppEntry>, launcher: PathBuf },
     /// A zip's Paste, or a Paste in a compressed folder of one: the clipboard's files go into the
     /// zip or that folder of it ([`Explorer::zip_into`]).
     Zip(PathBuf),
@@ -347,8 +344,7 @@ impl Pending {
         match self {
             Pending::Put(p) => {
                 let it = &p.items[index];
-                it.folder(&p.dir)
-                    .join(it.src.file_name().unwrap_or_default())
+                it.folder(&p.dir).join(it.src.file_name().unwrap_or_default())
             }
             Pending::Restore(r) => r.items[index].1.clone(),
         }
@@ -495,10 +491,7 @@ fn bin_paste_refused(items: &[BinItem], dir: &Path) -> Option<String> {
     let off_drive = (items.iter()).find(|it| {
         reprisefs::trash::entry_drive(&it.path).is_some_and(|top| !dir.starts_with(top))
     })?;
-    Some(tr!(
-        "fileops-bin-paste-off-drive",
-        name = shown(&off_drive.path)
-    ))
+    Some(tr!("fileops-bin-paste-off-drive", name = shown(&off_drive.path)))
 }
 
 /// The path `make` made an item at, with its undo entry, for [`Explorer::act_undoably`].
@@ -542,10 +535,7 @@ fn delete_planned(
 
 /// Whether `it` is a document of a type that prints with `lp` there, not a launcher or a script.
 fn prints(it: &reprisefs::listing::Item, lp: bool) -> bool {
-    let launcher = matches!(
-        it.shortcut.as_deref(),
-        Some(reprisefs::apps::Shortcut::App(_))
-    );
+    let launcher = matches!(it.shortcut.as_deref(), Some(reprisefs::apps::Shortcut::App(_)));
     let script = matches!(it.program, Some(reprisefs::program::Program::Script));
     !it.is_dir && !launcher && !script && reprisefs::props::prints(it.mime.as_deref(), lp)
 }
@@ -589,9 +579,7 @@ impl Explorer {
             return Reply::none();
         };
         Reply {
-            copy: Some(reprisefs::ops::shell_paths(
-                items.iter().map(|it| it.path.as_path()),
-            )),
+            copy: Some(reprisefs::ops::shell_paths(items.iter().map(|it| it.path.as_path()))),
             ..Default::default()
         }
     }
@@ -646,10 +634,7 @@ impl Explorer {
     /// [`Explorer::rotate`] of the pictures `paths` in the folder shown.
     pub(crate) fn rotate_paths(&mut self, paths: Vec<PathBuf>, cw: bool, ctx: &mut Ctx) -> Reply {
         let from = self.place.title_in(&self.shares.shares);
-        self.remove(
-            crate::removing::PendingRemoval::rotate(paths, cw, from),
-            ctx,
-        );
+        self.remove(crate::removing::PendingRemoval::rotate(paths, cw, from), ctx);
         Reply::redraw()
     }
 
@@ -688,18 +673,13 @@ impl Explorer {
             }
             set
         };
-        self.act(
-            ctx,
-            Action::changes(&title),
-            work,
-            move |ex, set, ctx| match set {
-                Ok(()) => Reply::none(),
-                Err(error) => {
-                    let text = tr!("background-failed", error = error);
-                    ex.message_box(&title, text, ctx)
-                }
-            },
-        )
+        self.act(ctx, Action::changes(&title), work, move |ex, set, ctx| match set {
+            Ok(()) => Reply::none(),
+            Err(error) => {
+                let text = tr!("background-failed", error = error);
+                ex.message_box(&title, text, ctx)
+            }
+        })
     }
 
     /// View as a slide show: the Image Viewer's slideshow walking the folder in this window's sort
@@ -746,9 +726,8 @@ impl Explorer {
         let Some(plays) = Plays::of(&self.roots, &self.place) else {
             return Reply::none();
         };
-        let below = self
-            .playable_below_here()
-            .map(|(mime, paths)| (mime.to_string(), paths.to_vec()));
+        let below =
+            self.playable_below_here().map(|(mime, paths)| (mime.to_string(), paths.to_vec()));
         match playlist(self.playable(plays)).or(below) {
             Some((mime, paths)) => self.play(&mime, &paths, ctx),
             None => Reply::none(),
@@ -881,56 +860,40 @@ impl Explorer {
         let name = file_label(&dir);
         let work = move |_: &Gate| playable_below(Plays::Songs, &dir, &globs, &|| false);
         let title = play_title(enqueue);
-        self.act(
-            ctx,
-            Action::reads(title.clone()),
-            work,
-            move |ex, found, ctx| {
-                let Some((mime, paths)) = found.files else {
-                    let text = match found.unread {
-                        Some((folder, why)) => tr!(
-                            "play-folder-unread",
-                            folder = file_label(&folder),
-                            why = reprisekit::ioerr::why(&why)
-                        ),
-                        None if found.more => tr!(
-                            "play-folder-none-among",
-                            folder = name.as_str(),
-                            count = ENTRIES_BELOW
-                        ),
-                        None => tr!("play-folder-no-songs", folder = name.as_str()),
-                    };
-                    return ex.warning_over(None, &title, text, ctx);
-                };
-                let to = if enqueue { "yes" } else { "no" };
-                let part = found.more.then(|| {
-                    tr!(
-                        "play-folder-part",
-                        folder = name.as_str(),
-                        enqueue = to,
-                        count = paths.len()
-                    )
-                });
-                let shut = found.unread.map(|(folder, why)| {
-                    tr!(
-                        "play-folder-shut",
+        self.act(ctx, Action::reads(title.clone()), work, move |ex, found, ctx| {
+            let Some((mime, paths)) = found.files else {
+                let text = match found.unread {
+                    Some((folder, why)) => tr!(
+                        "play-folder-unread",
                         folder = file_label(&folder),
-                        enqueue = to,
                         why = reprisekit::ioerr::why(&why)
-                    )
-                });
-                let left_out: Vec<String> = part.into_iter().chain(shut).collect();
-                if left_out.is_empty() {
-                    return ex.play_read(&mime, &paths, enqueue, ctx);
-                }
-                let next = Next::Play {
-                    mime,
-                    paths,
-                    enqueue,
+                    ),
+                    None if found.more => {
+                        tr!("play-folder-none-among", folder = name.as_str(), count = ENTRIES_BELOW)
+                    }
+                    None => tr!("play-folder-no-songs", folder = name.as_str()),
                 };
-                ex.warning_before(Some(next), &title, left_out.join("\n\n"), ctx)
-            },
-        )
+                return ex.warning_over(None, &title, text, ctx);
+            };
+            let to = if enqueue { "yes" } else { "no" };
+            let part = found.more.then(|| {
+                tr!("play-folder-part", folder = name.as_str(), enqueue = to, count = paths.len())
+            });
+            let shut = found.unread.map(|(folder, why)| {
+                tr!(
+                    "play-folder-shut",
+                    folder = file_label(&folder),
+                    enqueue = to,
+                    why = reprisekit::ioerr::why(&why)
+                )
+            });
+            let left_out: Vec<String> = part.into_iter().chain(shut).collect();
+            if left_out.is_empty() {
+                return ex.play_read(&mime, &paths, enqueue, ctx);
+            }
+            let next = Next::Play { mime, paths, enqueue };
+            ex.warning_before(Some(next), &title, left_out.join("\n\n"), ctx)
+        })
     }
 
     /// `paths`, songs or videos in playing order, added to the playlist of `app`
@@ -1055,13 +1018,8 @@ impl Explorer {
         added: Option<reprisefs::appimage::Added>,
         ctx: &mut Ctx,
     ) -> Reply {
-        let said = added.map(|a| {
-            tr!(
-                "start-menu-added",
-                name = a.name.as_str(),
-                folder = a.folder
-            )
-        });
+        let said =
+            added.map(|a| tr!("start-menu-added", name = a.name.as_str(), folder = a.folder));
         self.start_menu_said = None;
         match said {
             Some(text)
@@ -1087,20 +1045,13 @@ impl Explorer {
         self.clip_scratch.0 = None;
         self.bin_cut.clear();
         self.refresh_chrome(ctx);
-        Reply {
-            redraw: true,
-            copy_files: Some(FileClip { cut, paths }),
-            ..Default::default()
-        }
+        Reply { redraw: true, copy_files: Some(FileClip { cut, paths }), ..Default::default() }
     }
 
     pub fn begin_paste(&mut self, shortcut: bool) -> Reply {
         if let Some((zip, inner)) = self.zip_view().filter(|_| !shortcut) {
             self.paste = Some(PasteTo::Zip(crate::place::in_archive(zip, inner)));
-            return Reply {
-                paste_files: true,
-                ..Default::default()
-            };
+            return Reply { paste_files: true, ..Default::default() };
         }
         if self.place.read_only() {
             return Reply::none();
@@ -1112,11 +1063,7 @@ impl Explorer {
         // A picture alone on the clipboard saves as a file of its own.
         let image =
             !shortcut && !repriseapp::clipboard_has_files() && repriseapp::clipboard_has_image();
-        Reply {
-            paste_files: !image,
-            paste_image: image,
-            ..Default::default()
-        }
+        Reply { paste_files: !image, paste_image: image, ..Default::default() }
     }
 
     /// The clipboard's picture for a Paste into the place on view or a folder's item, saved there
@@ -1162,12 +1109,7 @@ impl Explorer {
             Action::changes(tr!("fileops-write-pasted-paste")),
             work,
             move |ex, made, ctx| {
-                ex.item_made(
-                    &tr!("fileops-write-pasted-the-pasted-picture"),
-                    made,
-                    true,
-                    ctx,
-                )
+                ex.item_made(&tr!("fileops-write-pasted-the-pasted-picture"), made, true, ctx)
             },
         )
     }
@@ -1181,11 +1123,7 @@ impl Explorer {
         let image = matches!(self.paste, Some(PasteTo::Folder(_)))
             && !repriseapp::clipboard_has_files()
             && repriseapp::clipboard_has_image();
-        Reply {
-            paste_files: !image,
-            paste_image: image,
-            ..Default::default()
-        }
+        Reply { paste_files: !image, paste_image: image, ..Default::default() }
     }
 
     /// A file paste as the tests deliver it: a cut as read 1.
@@ -1280,10 +1218,7 @@ impl Explorer {
         let items = (paths.into_iter())
             .map(|path| {
                 let cut = self.bin_cut.iter().find(|(p, _)| *p == path);
-                BinItem {
-                    record: cut.map(|(_, t)| t.clone()),
-                    path,
-                }
+                BinItem { record: cut.map(|(_, t)| t.clone()), path }
             })
             .collect();
         self.restore_into(items, Some(dir), read, ctx)
@@ -1319,10 +1254,8 @@ impl Explorer {
         if let Some((zip, inner)) = self.zip_into(dir) {
             return self.put_in_zip(paths, (&zip, &inner), ctx);
         }
-        let puts: Vec<(PathBuf, DropOp)> = paths
-            .iter()
-            .filter_map(|src| Some((src.clone(), plan(src)?)))
-            .collect();
+        let puts: Vec<(PathBuf, DropOp)> =
+            paths.iter().filter_map(|src| Some((src.clone(), plan(src)?))).collect();
         if puts.is_empty() {
             return Reply::none();
         }
@@ -1367,17 +1300,11 @@ impl Explorer {
                 .collect();
             let into_itself = (puts.iter())
                 .position(|p| reprisefs::ops::into_own_tree(&p.src, &into, p.op, p.is_app));
-            let clashes = replace::clashes(
-                puts.iter().map(|p| (p.src.as_path(), p.op, p.is_app)),
-                &into,
-            );
+            let clashes =
+                replace::clashes(puts.iter().map(|p| (p.src.as_path(), p.op, p.is_app)), &into);
             let sources = puts.iter().map(|p| (p.src.as_path(), p.op));
             let clashes = replace::Clashes::read(clashes, sources, |_| into.clone());
-            Checked {
-                into_itself,
-                clashes,
-                puts,
-            }
+            Checked { into_itself, clashes, puts }
         };
         let to = (dir.to_path_buf(), select_landed);
         let check = move || -> JobDone {
@@ -1431,11 +1358,7 @@ impl Explorer {
             } else if front.look.gave_up() {
                 let c = self.clashing.pop_front()?;
                 log::warn!("explorer: a put's check into {} gave up", c.dir.display());
-                self.message_box(
-                    &c.title,
-                    reprisefs::deadline::not_responding(false, false),
-                    ctx,
-                );
+                self.message_box(&c.title, reprisefs::deadline::not_responding(false, false), ctx);
             } else {
                 break;
             }
@@ -1456,11 +1379,7 @@ impl Explorer {
                 (p.op).failure(&file_label(&p.src), &reprisefs::ops::PutError::Subfolder);
             return self.message_box(&title, text, ctx);
         }
-        let folders = c
-            .puts
-            .iter()
-            .map(|p| p.is_dir && p.op != DropOp::Shortcut)
-            .collect();
+        let folders = c.puts.iter().map(|p| p.is_dir && p.op != DropOp::Shortcut).collect();
         if c.puts.iter().any(|p| p.id.is_some()) {
             self.app_index.ready();
         }
@@ -1472,13 +1391,7 @@ impl Explorer {
                     true => self.program_icon_name(&p.src, ctx),
                     false => self.icon_name_as(&p.src, p.is_dir, ctx),
                 };
-                let CheckedPut {
-                    src,
-                    op,
-                    is_app,
-                    id,
-                    ..
-                } = p;
+                let CheckedPut { src, op, is_app, id, .. } = p;
                 let command = apps::open_command_as(&src, p.is_dir);
                 let index = &self.app_index;
                 let entry = id.and_then(|id| index.iter().find(|a| a.id == id));
@@ -1536,15 +1449,10 @@ impl Explorer {
             Step::Cancelled => Reply::none(),
             Step::Ask { .. } if waits => self.raise(Dialog::Paste(Box::new((pending, asker)))),
             Step::Ask { clash, .. } => {
-                let files: Vec<_> = (asker.asked().into_iter())
-                    .map(|at| (at.0, pending.files(&at)))
-                    .collect();
+                let files: Vec<_> =
+                    (asker.asked().into_iter()).map(|at| (at.0, pending.files(&at))).collect();
                 let held = pending.zip().cloned();
-                let ask = Asking {
-                    pending,
-                    asker,
-                    focus: None,
-                };
+                let ask = Asking { pending, asker, focus: None };
                 let read = move || {
                     let is_12h = reprisefs::locale::is_12h();
                     let existing = |path: PathBuf| match &held {
@@ -1611,11 +1519,7 @@ impl Explorer {
 
     /// Raises the replace prompt for `ask` on its files as `read`, None for a folder's.
     fn open_replace(&mut self, ask: Asking, read: Option<AskedFiles>, ctx: &mut Ctx) -> Reply {
-        let Asking {
-            pending,
-            mut asker,
-            focus,
-        } = ask;
+        let Asking { pending, mut asker, focus } = ask;
         let mut sides = Vec::new();
         if let Some(read) = read {
             asker.compared(read.alike);
@@ -1677,9 +1581,7 @@ impl Explorer {
             Pending::Put(_) => replacebox::Op::Put,
             Pending::Restore(_) => replacebox::Op::Restore,
         };
-        let skip_same = (sides.is_some())
-            .then(|| pending.skip_same(&asker))
-            .flatten();
+        let skip_same = (sides.is_some()).then(|| pending.skip_same(&asker)).flatten();
         let fields = replacebox::Fields {
             op,
             name: file_label(&dest),
@@ -1762,12 +1664,10 @@ impl Explorer {
             bins: pending.bins.map(|b| *b),
             history: Some(self.undos.clone()),
         };
-        let job = PutJob::start_asking(
-            batch,
-            pending.dir.clone(),
-            self.action_deadline,
-            move || wake.wake(),
-        );
+        let job =
+            PutJob::start_asking(batch, pending.dir.clone(), self.action_deadline, move || {
+                wake.wake()
+            });
         wake_to_show(ctx);
         let to = self.title_of(&Place::from_path(&pending.dir));
         let progress = crate::copydlg::Progress::new(job.meter().clone(), pending.kind, from, to);
@@ -1819,11 +1719,7 @@ impl Explorer {
                 }
                 match &ev {
                     PutEvent::Unfinished { paths } => amiss.unfinished(paths),
-                    PutEvent::Beside {
-                        path,
-                        name,
-                        changed,
-                    } => amiss.beside(path, name, *changed),
+                    PutEvent::Beside { path, name, changed } => amiss.beside(path, name, *changed),
                     PutEvent::OldBeside { path, name } => amiss.old_beside(path, name),
                     PutEvent::Apart { index, how } => {
                         if let Some((src, ..)) = u.ops.get(*index) {
@@ -1977,12 +1873,7 @@ impl Explorer {
                     put.gone |= over.gone;
                     put.batch.extend(over.steps);
                 }
-                PutEvent::Failed {
-                    index,
-                    error,
-                    merged,
-                    inside,
-                } => {
+                PutEvent::Failed { index, error, merged, inside } => {
                     let (_, op, name, _) = &put.ops[index];
                     let failure = match merged || inside {
                         true => op.failure(name, &error),
@@ -2005,11 +1896,9 @@ impl Explorer {
                     let op = put.ops.first().map_or(DropOp::Copy, |o| o.1);
                     put.failed.get_or_insert(op.unflushed(&error));
                 }
-                PutEvent::Beside {
-                    path,
-                    name,
-                    changed,
-                } => put.left_out.beside(&path, &name, changed),
+                PutEvent::Beside { path, name, changed } => {
+                    put.left_out.beside(&path, &name, changed)
+                }
                 PutEvent::OldBeside { path, name } => put.left_out.old_beside(&path, &name),
                 PutEvent::Apart { index, how } => {
                     put.left_out.apart(&put.ops[index].0, &put.dir, &how);
@@ -2099,10 +1988,7 @@ impl Explorer {
         Some(Reply {
             cut_moved: (put.cut)
                 .filter(|_| !put.cut_moved.is_empty())
-                .map(|read| CutMoved {
-                    read,
-                    moved: put.cut_moved,
-                })
+                .map(|read| CutMoved { read, moved: put.cut_moved })
                 .into_iter()
                 .collect(),
             ..reply
@@ -2142,9 +2028,8 @@ impl Explorer {
         }
         let (tx, rx) = std::sync::mpsc::channel::<UndoEdit>();
         let (undos, done, wake) = (self.undos.clone(), self.jobs_tx.clone(), ctx.wake.clone());
-        let spawned = std::thread::Builder::new()
-            .name("reprise-explorer-undo".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-explorer-undo".into()).spawn(move || {
                 for edit in rx {
                     if done.send(edit(&undos)).is_ok() {
                         wake.wake();
@@ -2208,9 +2093,8 @@ impl Explorer {
         let tx = self.jobs_tx.clone();
         let wake = ctx.wake.clone();
         self.jobs_pending += 1;
-        let spawned = std::thread::Builder::new()
-            .name("reprise-explorer-job".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-explorer-job".into()).spawn(move || {
                 if tx.send(work()).is_ok() {
                     wake.wake();
                 }
@@ -2267,12 +2151,8 @@ impl Explorer {
             && self.put_queue.is_empty()
             && self.clashing.is_empty()
             && self.unsettled.iter().all(|u| u.job.settled())
-            && !(self.dialogs.iter()).any(|d| {
-                matches!(
-                    d,
-                    Dialog::Paste(_) | Dialog::Reading(_) | Dialog::Replace(_)
-                )
-            })
+            && !(self.dialogs.iter())
+                .any(|d| matches!(d, Dialog::Paste(_) | Dialog::Reading(_) | Dialog::Replace(_)))
     }
 
     pub(crate) fn busy(&self) -> bool {
@@ -2314,10 +2194,7 @@ impl Explorer {
         // A password check is a job the close would wait for.
         self.archives.cancel();
         self.archives.close_beside();
-        self.closing = self
-            .dialogs
-            .iter()
-            .any(|d| !matches!(d, Dialog::Reading(_)));
+        self.closing = self.dialogs.iter().any(|d| !matches!(d, Dialog::Reading(_)));
         // A paste's work stays: behind a prompt whose files are being read, `take_asking` and
         // `ask_pastes` answer them in turn.
         let kept = self.kept_sheets();
@@ -2333,10 +2210,7 @@ impl Explorer {
             self.stop_view();
             return Reply::none();
         }
-        Reply {
-            quit: true,
-            ..Default::default()
-        }
+        Reply { quit: true, ..Default::default() }
     }
 
     /// The closed window's turn after an event ([`Explorer::owe_boxes`]), quitting its process
@@ -2561,9 +2435,8 @@ impl Explorer {
             })
             .and_then(|worn| self.list_icons.name_of(worn))
             .map(str::to_string);
-        let names: Vec<&str> = (own_icon.as_deref().into_iter())
-            .chain(TRASH_ICON.iter().copied())
-            .collect();
+        let names: Vec<&str> =
+            (own_icon.as_deref().into_iter()).chain(TRASH_ICON.iter().copied()).collect();
         let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
         let entries = self.archives.kept(&zip).unwrap_or_default();
         let no_undo = reprisefs::zipwrite::delete_undo(&entries, &roots).err();
@@ -2603,10 +2476,7 @@ impl Explorer {
             }
             _ => false,
         };
-        let name = roots
-            .first()
-            .map(|r| reprisefs::bincap::label(r))
-            .unwrap_or_default();
+        let name = roots.first().map(|r| reprisefs::bincap::label(r)).unwrap_or_default();
         let kind = ConfirmKind::of(roots.len(), is_dir);
         let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
         self.zip_delete_box((zip, roots), (kind, &name, icon), Some(no_undo))
@@ -2617,9 +2487,7 @@ impl Explorer {
     /// drive whose bin could not be read is named, in a box of its own when there is nothing to ask.
     pub fn confirm_empty_bin(&mut self, ctx: &mut Ctx) -> Reply {
         let work = |_: &Gate| {
-            let counted = Bins::system()
-                .map(|bins| bins.counted())
-                .unwrap_or_default();
+            let counted = Bins::system().map(|bins| bins.counted()).unwrap_or_default();
             let one = counted.only().map(|f| {
                 let meta = std::fs::symlink_metadata(&f).ok();
                 let is_dir = meta.as_ref().is_some_and(|m| m.is_dir());
@@ -2633,28 +2501,23 @@ impl Explorer {
             });
             (counted, one)
         };
-        self.act(
-            ctx,
-            Action::reads(delete_title()),
-            work,
-            |ex, (counted, one), ctx| {
-                let count = counted.count();
-                if count == 0 {
-                    return match counted.left_out() {
-                        Some(text) => ex.message_box(&delete_title(), text, ctx),
-                        None => Reply::none(),
-                    };
-                }
-                let (name, is_dir) = one.unwrap_or_default();
-                let kind = ConfirmKind::of(count, is_dir);
-                let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
-                let (paths, none) = (Vec::new(), BinLack::None);
-                let asked = Some(counted.clone());
-                let mut c = ex.delete_question(kind, &name, paths, true, none, icon, asked, None);
-                c.text = counted.lead(c.text, ex.folders.show_hidden);
-                ex.raise(Dialog::Confirm(c))
-            },
-        )
+        self.act(ctx, Action::reads(delete_title()), work, |ex, (counted, one), ctx| {
+            let count = counted.count();
+            if count == 0 {
+                return match counted.left_out() {
+                    Some(text) => ex.message_box(&delete_title(), text, ctx),
+                    None => Reply::none(),
+                };
+            }
+            let (name, is_dir) = one.unwrap_or_default();
+            let kind = ConfirmKind::of(count, is_dir);
+            let icon = IconSlot::chrome(&mut ctx.icons, TRASH_ICON, 32);
+            let (paths, none) = (Vec::new(), BinLack::None);
+            let asked = Some(counted.clone());
+            let mut c = ex.delete_question(kind, &name, paths, true, none, icon, asked, None);
+            c.text = counted.lead(c.text, ex.folders.show_hidden);
+            ex.raise(Dialog::Confirm(c))
+        })
     }
 
     /// `--delete`: Delete, or Shift+Delete with `erase`, on `paths` with no folder window, asked
@@ -2691,53 +2554,42 @@ impl Explorer {
             };
             (read_mode(&read, erase), one)
         };
-        self.act(
-            ctx,
-            Action::reads(delete_title()),
-            work,
-            move |ex, ((mode, others), one), ctx| {
-                match (mode.ask, undo) {
-                    (false, Some(entry)) => {
-                        return ex.reverse_entry(entry, mode.erases(), false, ctx);
-                    }
-                    (false, None) => return ex.delete_now(&paths, &mode.erase, ctx),
-                    (true, _) => {}
+        self.act(ctx, Action::reads(delete_title()), work, move |ex, ((mode, others), one), ctx| {
+            match (mode.ask, undo) {
+                (false, Some(entry)) => {
+                    return ex.reverse_entry(entry, mode.erases(), false, ctx);
                 }
-                let is_dir = one.as_ref().is_some_and(|(_, d)| *d);
-                let name = match (paths.as_slice(), one) {
-                    ([p], Some((label, _))) => label.unwrap_or_else(|| file_label(p)),
-                    _ => String::new(),
-                };
-                let own = match paths.as_slice() {
-                    [p] if mode.erases() => Some(ex.icon_name_as(p, is_dir, ctx)),
-                    _ => None,
-                };
-                let names: Vec<&str> = (own.as_deref().into_iter())
-                    .chain(TRASH_ICON.iter().copied())
-                    .collect();
-                let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
-                let kind = ConfirmKind::of(paths.len(), is_dir);
-                let erase = mode.erases();
-                // Said of the shortcuts, as what they open may be selected in the window under it.
-                let shortcuts = undo.is_some() && ex.undo == Some(Label::Shortcut) && !erase;
-                let shortcuts = shortcuts.then(|| {
-                    tr!(
-                        "fileops-undo-shortcuts",
-                        count = paths.len(),
-                        name = name.as_str()
-                    )
-                });
-                let mut c =
-                    ex.delete_question(kind, &name, paths, erase, mode.no_bin, icon, None, None);
-                if let Some(text) = shortcuts {
-                    c.text = text;
-                }
-                c.text = mode.lead(others.lead(kind, c.text));
-                c.erase_each = mode.erase;
-                c.undo = undo.map(|entry| (entry, erase));
-                ex.raise(Dialog::Confirm(c))
-            },
-        )
+                (false, None) => return ex.delete_now(&paths, &mode.erase, ctx),
+                (true, _) => {}
+            }
+            let is_dir = one.as_ref().is_some_and(|(_, d)| *d);
+            let name = match (paths.as_slice(), one) {
+                ([p], Some((label, _))) => label.unwrap_or_else(|| file_label(p)),
+                _ => String::new(),
+            };
+            let own = match paths.as_slice() {
+                [p] if mode.erases() => Some(ex.icon_name_as(p, is_dir, ctx)),
+                _ => None,
+            };
+            let names: Vec<&str> =
+                (own.as_deref().into_iter()).chain(TRASH_ICON.iter().copied()).collect();
+            let icon = IconSlot::chrome(&mut ctx.icons, &names, 32);
+            let kind = ConfirmKind::of(paths.len(), is_dir);
+            let erase = mode.erases();
+            // Said of the shortcuts, as what they open may be selected in the window under it.
+            let shortcuts = undo.is_some() && ex.undo == Some(Label::Shortcut) && !erase;
+            let shortcuts = shortcuts
+                .then(|| tr!("fileops-undo-shortcuts", count = paths.len(), name = name.as_str()));
+            let mut c =
+                ex.delete_question(kind, &name, paths, erase, mode.no_bin, icon, None, None);
+            if let Some(text) = shortcuts {
+                c.text = text;
+            }
+            c.text = mode.lead(others.lead(kind, c.text));
+            c.erase_each = mode.erase;
+            c.undo = undo.map(|entry| (entry, erase));
+            ex.raise(Dialog::Confirm(c))
+        })
     }
 
     /// `--put`: `sources` copied, moved or linked into `dir` as a paste puts them, with no folder
@@ -2777,9 +2629,7 @@ impl Explorer {
         }
         let mut items = self.selected_bin_items();
         if items.is_empty() {
-            items = (0..self.items.len())
-                .filter_map(|i| self.bin_item(i))
-                .collect();
+            items = (0..self.items.len()).filter_map(|i| self.bin_item(i)).collect();
         }
         self.restore_items(items, ctx)
     }
@@ -2834,36 +2684,25 @@ impl Explorer {
             Ok((items, to, clashes, gone))
         };
         let title = tr!("removing-poll-removal-error-restoring-file-or-folder");
-        self.act(
-            ctx,
-            Action::looks(title.clone()),
-            work,
-            move |ex, done, ctx| {
-                let (items, to, clashes, gone) = match done {
-                    Ok(done) => done,
-                    Err(text) => return ex.message_box(&title, text, ctx),
-                };
-                if clashes.iter().all(Option::is_none) {
-                    let items = items.into_iter().map(|it| (it, None)).collect();
-                    let restore =
-                        crate::removing::PendingRemoval::restore(items, into, read, after_close);
-                    ex.remove(restore, ctx);
-                    return Reply::none();
-                }
-                let items = (items.into_iter().zip(to))
-                    .map(|(it, to)| (it, to.unwrap_or_default()))
-                    .collect();
-                let pending = Pending::Restore(PendingRestore {
-                    items,
-                    into,
-                    read,
-                    after_close,
-                });
-                // A merge sends what it replaces to the bin with no numbered name to take.
-                let asker = Asker::new(clashes).keeping(KeepBoth::Items).losing(gone);
-                ex.ask_replace(pending, asker, ctx)
-            },
-        )
+        self.act(ctx, Action::looks(title.clone()), work, move |ex, done, ctx| {
+            let (items, to, clashes, gone) = match done {
+                Ok(done) => done,
+                Err(text) => return ex.message_box(&title, text, ctx),
+            };
+            if clashes.iter().all(Option::is_none) {
+                let items = items.into_iter().map(|it| (it, None)).collect();
+                let restore =
+                    crate::removing::PendingRemoval::restore(items, into, read, after_close);
+                ex.remove(restore, ctx);
+                return Reply::none();
+            }
+            let items =
+                (items.into_iter().zip(to)).map(|(it, to)| (it, to.unwrap_or_default())).collect();
+            let pending = Pending::Restore(PendingRestore { items, into, read, after_close });
+            // A merge sends what it replaces to the bin with no numbered name to take.
+            let asker = Asker::new(clashes).keeping(KeepBoth::Items).losing(gone);
+            ex.ask_replace(pending, asker, ctx)
+        })
     }
 
     /// Yes on the Confirm box: on a job, remove each path `erase` marks and trash the rest as one
@@ -2985,9 +2824,7 @@ impl Explorer {
         if self.place.read_only() {
             return Reply::none();
         }
-        let existing: Vec<String> = (self.all_items().iter())
-            .map(|it| it.name.clone())
-            .collect();
+        let existing: Vec<String> = (self.all_items().iter()).map(|it| it.name.clone()).collect();
         let (name, title) = match kind {
             New::Folder => (names::new_folder_name(&existing), tr!("new-folder-name")),
             New::TextDocument => (
@@ -3006,12 +2843,7 @@ impl Explorer {
             if !gate.change(&dir) {
                 return Err(std::io::ErrorKind::Interrupted.into());
             }
-            let file = || {
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&path)
-            };
+            let file = || std::fs::OpenOptions::new().write(true).create_new(true).open(&path);
             let made = match kind {
                 New::Folder => std::fs::create_dir(&path),
                 New::TextDocument => file().map(drop),
@@ -3019,8 +2851,7 @@ impl Explorer {
                     std::io::Write::write_all(&mut f, &reprisefs::zipwrite::EMPTY_ZIP)
                 }),
             };
-            made.map(|()| path)
-                .map_err(|e| reprisefs::netshare::met(&dir, e))
+            made.map(|()| path).map_err(|e| reprisefs::netshare::met(&dir, e))
         };
         self.act_undoably(
             ctx,
@@ -3191,10 +3022,7 @@ impl Explorer {
         });
         let text = match sendto::mail(handler, &paths) {
             sendto::Mail::Spawn(argv) => {
-                return Reply {
-                    spawn: vec![argv],
-                    ..Reply::none()
-                };
+                return Reply { spawn: vec![argv], ..Reply::none() };
             }
             sendto::Mail::NoXdgEmail => tr!("send-to-mail-no-xdg-email"),
             sendto::Mail::NoMailProgram => tr!("send-to-mail-no-program"),
@@ -3276,17 +3104,11 @@ impl Explorer {
         use crate::commands::Command;
         match cmd {
             Command::OpenWith(i) => {
-                let app = self
-                    .open_with_apps
-                    .get(*i)
-                    .and_then(|&a| self.app_index.get(a));
-                app.map(|a| a.listed_icon().to_string())
-                    .into_iter()
-                    .collect()
+                let app = self.open_with_apps.get(*i).and_then(|&a| self.app_index.get(a));
+                app.map(|a| a.listed_icon().to_string()).into_iter().collect()
             }
-            Command::SendTo(i) => (self.send_to.get(*i)).map_or(Vec::new(), |r| {
-                r.icons.iter().map(|n| n.to_string()).collect()
-            }),
+            Command::SendTo(i) => (self.send_to.get(*i))
+                .map_or(Vec::new(), |r| r.icons.iter().map(|n| n.to_string()).collect()),
             _ => Vec::new(),
         }
     }
@@ -3295,11 +3117,7 @@ impl Explorer {
         let Some(path) = self.open_with_path.clone() else {
             return Reply::none();
         };
-        let Some(app) = self
-            .open_with_apps
-            .get(i)
-            .and_then(|&a| self.app_index.get(a))
-        else {
+        let Some(app) = self.open_with_apps.get(i).and_then(|&a| self.app_index.get(a)) else {
             return Reply::none();
         };
         if let Some(image) = reprisefs::appimage::of_entry(app) {
@@ -3309,10 +3127,7 @@ impl Explorer {
             Ok(argv) => {
                 let (scope, dir, name) =
                     (Some(app.id.app_id()), app.path.clone(), app.name.clone());
-                Reply {
-                    redraw: true,
-                    ..self.start_app(vec![argv], scope, dir, &name)
-                }
+                Reply { redraw: true, ..self.start_app(vec![argv], scope, dir, &name) }
             }
             Err(refused) => self.exec_refused(&refused, ctx),
         }
@@ -3323,9 +3138,7 @@ impl Explorer {
         let picked = self.selected_local().unwrap_or_default();
         let shortcuts = picked.into_iter().filter(|it| it.shortcut.is_some());
         Reply {
-            spawn: shortcuts
-                .map(|it| reprisefs::program::notepad_argv(&it.path))
-                .collect(),
+            spawn: shortcuts.map(|it| reprisefs::program::notepad_argv(&it.path)).collect(),
             ..Reply::none()
         }
     }
@@ -3348,10 +3161,7 @@ impl Explorer {
         let in_paint = match pictures.is_empty() {
             true => Reply::none(),
             false => Reply {
-                spawn: pictures
-                    .iter()
-                    .map(|p| reprisefs::program::paint_argv(p))
-                    .collect(),
+                spawn: pictures.iter().map(|p| reprisefs::program::paint_argv(p)).collect(),
                 spawn_app: Some(reprisefs::apps::AppId::from_static("reprise-paint")),
                 ..Reply::none()
             },
@@ -3384,10 +3194,7 @@ impl Explorer {
             }
         }
         let (scope, dir) = (Some(app.id.app_id()), app.path.clone());
-        Reply {
-            redraw: true,
-            ..self.start_app(argvs, scope, dir, &app.name)
-        }
+        Reply { redraw: true, ..self.start_app(argvs, scope, dir, &app.name) }
     }
 
     /// Print on the selected files ([`Explorer::print_paths`]).
@@ -3457,10 +3264,7 @@ impl Explorer {
             Some(_) => tr!("fileops-choose-program-for-properties"),
             None => tr!("fileops-choose-program-for-open-with"),
         };
-        let action = Action {
-            sheet,
-            ..Action::reads(title)
-        };
+        let action = Action { sheet, ..Action::reads(title) };
         self.act(ctx, action, work, move |ex, (path, kept, seen), ctx| {
             if sheet.is_some_and(|s| !ex.sheet_up(s)) {
                 return Reply::none();
@@ -3495,9 +3299,8 @@ impl Explorer {
         );
         let stand_in = reprisefs::apps::StandIn::new(apps, program_default, default);
         let listed: Vec<usize> = recommended.iter().chain(&others).copied().collect();
-        let names: std::collections::HashMap<usize, String> = (listed.iter().copied())
-            .zip(reprisefs::apps::shown_names(apps, &listed))
-            .collect();
+        let names: std::collections::HashMap<usize, String> =
+            (listed.iter().copied()).zip(reprisefs::apps::shown_names(apps, &listed)).collect();
         let program = |i: usize| Program {
             id: apps[i].id.to_string(),
             name: names[&i].clone(),
@@ -3513,10 +3316,7 @@ impl Explorer {
             ow.select_id(apps[d].id.as_str());
         }
         if sheet.is_some() {
-            ow.always = Check {
-                on: true,
-                enabled: false,
-            };
+            ow.always = Check { on: true, enabled: false };
         } else if kept.is_none() {
             ow.target = Target::Untyped;
             ow.always.enabled = false;
@@ -3549,19 +3349,13 @@ impl Explorer {
             .and_then(|default| self.app_index.iter().find(|a| a.id == *default));
         let keeps_default = kept.is_some();
         let found = kept.or_else(|| self.app_index.iter().find(|a| a.id == id));
-        let Some(app) = found
-            .cloned()
-            .or_else(|| self.browsed_entry(&id, &c, always))
-        else {
+        let Some(app) = found.cloned().or_else(|| self.browsed_entry(&id, &c, always)) else {
             if c.sheet.is_some() || !Path::new(&id).is_absolute() {
                 return Reply::redraw_all();
             }
             if reprisefs::appimage::is_image(Path::new(&id)) {
                 let opened = self.open_in_image(id.into(), vec![c.path], run_question(), ctx);
-                return Reply {
-                    redraw_all: true,
-                    ..opened
-                };
+                return Reply { redraw_all: true, ..opened };
             }
             return Reply {
                 redraw_all: true,
@@ -3575,12 +3369,8 @@ impl Explorer {
         {
             let id = app.id.clone();
             let (shown, name) = (id.to_string(), app.name.clone());
-            let next = (c.sheet.is_none()).then(|| {
-                Next::Open(Box::new(FileIn {
-                    app: app.clone(),
-                    file: c.path.clone(),
-                }))
-            });
+            let next = (c.sheet.is_none())
+                .then(|| Next::Open(Box::new(FileIn { app: app.clone(), file: c.path.clone() })));
             let written =
                 DEFAULT_WRITES.send(move || reprisefs::props::set_default_app(&mime, &id));
             // A close waits for this job, so for the write, CLOSE_WAIT at most.
@@ -3597,12 +3387,7 @@ impl Explorer {
                 log::warn!("explorer: cannot make {shown} the default: {why}");
                 Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
                     let text = tr!("fileops-default-not-kept", program = name, why = why);
-                    ex.warning_before(
-                        next,
-                        &tr!("fileops-choose-program-for-open-with"),
-                        text,
-                        ctx,
-                    )
+                    ex.warning_before(next, &tr!("fileops-choose-program-for-open-with"), text, ctx)
                 })
             });
             // The program's window would cover the box about a choice that was not kept.
@@ -3620,11 +3405,7 @@ impl Explorer {
     pub(crate) fn start_next(&mut self, next: Next, ctx: &mut Ctx) -> Reply {
         match next {
             Next::Open(file) => self.open_file_in(*file, ctx),
-            Next::Play {
-                mime,
-                paths,
-                enqueue,
-            } => self.play_read(&mime, &paths, enqueue, ctx),
+            Next::Play { mime, paths, enqueue } => self.play_read(&mime, &paths, enqueue, ctx),
         }
     }
 
@@ -3632,10 +3413,7 @@ impl Explorer {
     fn open_file_in(&mut self, FileIn { app, file }: FileIn, ctx: &mut Ctx) -> Reply {
         if let Some(image) = reprisefs::appimage::of_entry(&app) {
             let opened = self.open_in_image(image, vec![file], run_question(), ctx);
-            return Reply {
-                redraw_all: true,
-                ..opened
-            };
+            return Reply { redraw_all: true, ..opened };
         }
         match reprisefs::apps::open_argv(&app, &repriseconf::current().terminal, &file) {
             Ok(argv) => Reply {
@@ -3845,10 +3623,7 @@ impl Explorer {
         let (head, redo) = self.undos.heads();
         let held = head.or(redo).and_then(|_| self.undos.held_by_job());
         self.undo_held = held;
-        let (head, redo) = (
-            head.filter(|_| held.is_none()),
-            redo.filter(|_| held.is_none()),
-        );
+        let (head, redo) = (head.filter(|_| held.is_none()), redo.filter(|_| held.is_none()));
         self.undo_entry = head.map(|(id, _)| id);
         self.undo = head.map(|(_, label)| label);
         self.redo_entry = redo.map(|(id, _)| id);
@@ -3856,19 +3631,13 @@ impl Explorer {
     }
 
     pub(crate) fn bin_item(&self, i: usize) -> Option<BinItem> {
-        self.items.get(i).map(|it| BinItem {
-            path: it.path.clone(),
-            record: it.trashed.as_deref().cloned(),
-        })
+        self.items
+            .get(i)
+            .map(|it| BinItem { path: it.path.clone(), record: it.trashed.as_deref().cloned() })
     }
 
     pub(crate) fn selected_bin_items(&self) -> Vec<BinItem> {
-        self.sv
-            .selection
-            .set
-            .iter()
-            .filter_map(|&i| self.bin_item(i))
-            .collect()
+        self.sv.selection.set.iter().filter_map(|&i| self.bin_item(i)).collect()
     }
 
     /// The paths a file operation on the selection acts on: [`Explorer::picked`]'s.
@@ -3933,11 +3702,7 @@ pub(crate) struct Clashing {
 }
 
 /// A replace prompt whose sides are still being read, and when the read gives up.
-pub(crate) type ReadingSides = (
-    Asking,
-    repriseapp::listjob::Job<Option<AskedFiles>>,
-    Deadline,
-);
+pub(crate) type ReadingSides = (Asking, repriseapp::listjob::Job<Option<AskedFiles>>, Deadline);
 
 /// The files a question may be about ([`Asker::asked`]), read off the loop: by item its two sides,
 /// and what comparing them found ([`Asker::compared`]).
@@ -3974,13 +3739,7 @@ pub(crate) struct ReadSide {
 impl ReadSide {
     fn of(path: PathBuf, is_12h: bool) -> ReadSide {
         let (size, modified) = replace::facts(&path, is_12h);
-        ReadSide {
-            is_dir: path.is_dir(),
-            path,
-            size,
-            modified,
-            held: None,
-        }
+        ReadSide { is_dir: path.is_dir(), path, size, modified, held: None }
     }
 }
 
@@ -4017,11 +3776,7 @@ fn inside_of(asker: &Asker, into_zip: bool) -> replacebox::Inside {
 
 /// The 32 px picture a delete question about one file or folder shows.
 fn question_icon(ctx: &mut Ctx, is_dir: bool) -> IconSlot {
-    let names: &[&str] = if is_dir {
-        &["folder"]
-    } else {
-        &["text-x-generic"]
-    };
+    let names: &[&str] = if is_dir { &["folder"] } else { &["text-x-generic"] };
     IconSlot::chrome(&mut ctx.icons, names, 32)
 }
 
@@ -4128,12 +3883,7 @@ pub(crate) fn playable_below(
         };
         let mut entries: Vec<_> = (entries.flatten())
             .filter(|e| !e.file_name().as_encoded_bytes().starts_with(b"."))
-            .map(|e| {
-                (
-                    reprisekit::names::natural_key(&e.file_name().to_string_lossy()),
-                    e,
-                )
-            })
+            .map(|e| (reprisekit::names::natural_key(&e.file_name().to_string_lossy()), e))
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0));
         let room = ENTRIES_BELOW.saturating_sub(w.read);
@@ -4185,9 +3935,7 @@ fn playlist<'a>(
 ) -> Option<(String, Vec<PathBuf>)> {
     let first = files.next()?;
     let mime = first.mime.clone()?;
-    let paths = std::iter::once(first)
-        .chain(files)
-        .map(|it| it.path.clone());
+    let paths = std::iter::once(first).chain(files).map(|it| it.path.clone());
     Some((mime, paths.collect()))
 }
 
@@ -4213,10 +3961,7 @@ pub(crate) fn play_argvs(
     }
     let takes_lists = (app.mime_types.iter()).any(|m| PLAYLIST_TYPES.contains(&m.as_str()));
     if argvs.len() > 1 && !takes_lists {
-        log::info!(
-            "explorer: {} opens one file and no playlist: playing the first song",
-            app.name
-        );
+        log::info!("explorer: {} opens one file and no playlist: playing the first song", app.name);
         argvs.truncate(1);
     }
     if argvs.len() > 1 {
@@ -4260,9 +4005,8 @@ pub(crate) fn write_playlist(dir: &Path, paths: &[PathBuf]) -> std::io::Result<P
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     static WRITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let lines: Vec<&str> = (paths.iter().filter_map(|p| p.to_str()))
-        .filter(|p| !p.contains(['\n', '\r']))
-        .collect();
+    let lines: Vec<&str> =
+        (paths.iter().filter_map(|p| p.to_str())).filter(|p| !p.contains(['\n', '\r'])).collect();
     if lines.is_empty() {
         return Err(std::io::Error::other("no path fits on a playlist line"));
     }
@@ -4271,15 +4015,9 @@ pub(crate) fn write_playlist(dir: &Path, paths: &[PathBuf]) -> std::io::Result<P
     let now = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH))
         .unwrap_or_default()
         .as_nanos();
-    let list = dir.join(format!(
-        "reprise-play-all-{now}-{}-{n}.m3u8",
-        std::process::id()
-    ));
-    let mut file = (std::fs::File::options()
-        .write(true)
-        .create_new(true)
-        .mode(0o600))
-    .open(&list)?;
+    let list = dir.join(format!("reprise-play-all-{now}-{}-{n}.m3u8", std::process::id()));
+    let mut file =
+        (std::fs::File::options().write(true).create_new(true).mode(0o600)).open(&list)?;
     if let Err(e) = file.write_all(text.as_bytes()) {
         let _ = std::fs::remove_file(&list);
         return Err(e);

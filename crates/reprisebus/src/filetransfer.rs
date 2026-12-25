@@ -64,14 +64,9 @@ impl FileTransfer {
         if chunk.is_empty() {
             return Err(zbus::Error::Failure("no dragged file can be sent".into()));
         }
-        let options = [
-            ("writable", Variant::from(false)),
-            ("autostop", Variant::from(true)),
-        ];
-        let key: String = self
-            .call("StartTransfer", &(options_dict(&options),))?
-            .body()
-            .deserialize()?;
+        let options = [("writable", Variant::from(false)), ("autostop", Variant::from(true))];
+        let key: String =
+            self.call("StartTransfer", &(options_dict(&options),))?.body().deserialize()?;
         while !chunk.is_empty() {
             let call: Vec<Fd> = chunk.iter().map(Fd::from).collect();
             let added = self.call("AddFiles", &(key.as_str(), call, options_dict(&[])));
@@ -85,10 +80,8 @@ impl FileTransfer {
     }
 
     pub fn retrieve(&self, key: &str) -> zbus::Result<Vec<PathBuf>> {
-        let files: Vec<String> = self
-            .call("RetrieveFiles", &(key, options_dict(&[])))?
-            .body()
-            .deserialize()?;
+        let files: Vec<String> =
+            self.call("RetrieveFiles", &(key, options_dict(&[])))?.body().deserialize()?;
         Ok(files.into_iter().map(PathBuf::from).collect())
     }
 
@@ -100,10 +93,7 @@ impl FileTransfer {
     where
         B: zbus::export::serde::ser::Serialize + zbus::DynamicType,
     {
-        crate::wait(
-            self.conn
-                .call_method(Some(NAME), PATH, Some(INTERFACE), method, body),
-        )
+        crate::wait(self.conn.call_method(Some(NAME), PATH, Some(INTERFACE), method, body))
     }
 }
 
@@ -193,10 +183,7 @@ impl Transfers {
     }
 
     pub fn on(ft: Option<FileTransfer>) -> Transfers {
-        Transfers {
-            ft,
-            sent: Arc::default(),
-        }
+        Transfers { ft, sent: Arc::default() }
     }
 
     pub fn offered(&self) -> bool {
@@ -274,9 +261,7 @@ static SENDING: AtomicUsize = AtomicUsize::new(0);
 impl Sending {
     fn enter() -> Option<Sending> {
         SENDING
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < MAX_SENDING).then_some(n + 1)
-            })
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < MAX_SENDING).then_some(n + 1))
             .ok()
             .map(|_| Sending)
     }
@@ -335,10 +320,7 @@ fn options_dict<'a>(
 /// `O_PATH` is what the portal takes, and does not open the contents. An error for anything but a
 /// file or a folder, followed through links.
 fn open_path(path: &Path) -> std::io::Result<OwnedFd> {
-    let file: File = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH)
-        .open(path)?;
+    let file: File = OpenOptions::new().read(true).custom_flags(libc::O_PATH).open(path)?;
     let kind = file.metadata()?.file_type();
     if !kind.is_file() && !kind.is_dir() {
         return Err(std::io::Error::other("neither a file nor a folder"));
@@ -410,9 +392,7 @@ mod tests {
             .spawn()
             .ok()?;
         let mut line = String::new();
-        BufReader::new(child.stdout.take()?)
-            .read_line(&mut line)
-            .ok()?;
+        BufReader::new(child.stdout.take()?).read_line(&mut line).ok()?;
         Some(Bus(child, line.trim().to_string(), dir))
     }
 
@@ -476,12 +456,7 @@ mod tests {
                 return Err(zbus::fdo::Error::Failed("no such transfer".into()));
             }
             let seen = self.0.lock().unwrap();
-            Ok(seen
-                .added
-                .iter()
-                .flatten()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect())
+            Ok(seen.added.iter().flatten().map(|p| p.to_string_lossy().into_owned()).collect())
         }
 
         fn stop_transfer(&self, key: String) {
@@ -518,10 +493,7 @@ mod tests {
             return;
         };
         let dir = tempfile::tempdir().unwrap();
-        let paths = files(
-            dir.path(),
-            (0..FDS_PER_CALL + 4).map(|i| format!("f{i} x.txt")),
-        );
+        let paths = files(dir.path(), (0..FDS_PER_CALL + 4).map(|i| format!("f{i} x.txt")));
         let ft = FileTransfer::on(connect(&bus.1)).expect("the interface answers");
         let key = ft.send(&paths).unwrap();
         assert_eq!(key, "key1");
@@ -529,10 +501,7 @@ mod tests {
             let seen = seen.lock().unwrap();
             let opts = &seen.options[0];
             assert!(!bool::try_from(&opts["writable"]).unwrap(), "read-only");
-            assert!(
-                bool::try_from(&opts["autostop"]).unwrap(),
-                "ends at retrieval"
-            );
+            assert!(bool::try_from(&opts["autostop"]).unwrap(), "ends at retrieval");
             let per_call: Vec<usize> = seen.added.iter().map(Vec::len).collect();
             assert_eq!(per_call, [FDS_PER_CALL, 4]);
             assert!(seen.o_path, "every fd is O_PATH");
@@ -587,9 +556,7 @@ mod tests {
         transfers.send_key(paths.to_vec(), move |bytes| {
             let _ = tx.send(bytes);
         });
-        rx.recv_timeout(Duration::from_secs(5))
-            .ok()
-            .and_then(|b| decode_key(&b))
+        rx.recv_timeout(Duration::from_secs(5)).ok().and_then(|b| decode_key(&b))
     }
 
     #[test]
@@ -604,13 +571,10 @@ mod tests {
         assert_eq!(key_of(&Transfers::on(None), &paths), None);
         let transfers = Transfers::on(Some(ft));
         assert!(transfers.offered());
-        let keys: Vec<Option<String>> = (0..MAX_PER_DRAG + 1)
-            .map(|_| key_of(&transfers, &paths))
-            .collect();
-        let want: Vec<Option<String>> = (1..=MAX_PER_DRAG)
-            .map(|i| Some(format!("key{i}")))
-            .chain([None])
-            .collect();
+        let keys: Vec<Option<String>> =
+            (0..MAX_PER_DRAG + 1).map(|_| key_of(&transfers, &paths)).collect();
+        let want: Vec<Option<String>> =
+            (1..=MAX_PER_DRAG).map(|i| Some(format!("key{i}"))).chain([None]).collect();
         assert_eq!(keys, want, "past {MAX_PER_DRAG} a drag sends no key");
         assert!(seen.lock().unwrap().stopped.is_empty());
         drop(transfers);
@@ -667,11 +631,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let runtime = home.path().join("run");
         std::fs::create_dir(&runtime).unwrap();
-        std::fs::set_permissions(
-            &runtime,
-            std::os::unix::fs::PermissionsExt::from_mode(0o700),
-        )
-        .unwrap();
+        std::fs::set_permissions(&runtime, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .unwrap();
         let env = [
             ("HOME", home.path()),
             ("XDG_RUNTIME_DIR", runtime.as_path()),
@@ -684,9 +645,6 @@ mod tests {
         let target = FileTransfer::on(connect(&bus.1)).unwrap();
         assert_eq!(target.retrieve(&key).unwrap(), paths);
         assert!(target.retrieve(&key).is_err());
-        let _ = Command::new("fusermount3")
-            .args(["-u", "-z"])
-            .arg(runtime.join("doc"))
-            .status();
+        let _ = Command::new("fusermount3").args(["-u", "-z"]).arg(runtime.join("doc")).status();
     }
 }

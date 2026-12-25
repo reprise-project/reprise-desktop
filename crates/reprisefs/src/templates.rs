@@ -38,10 +38,7 @@ pub fn list(dir: &Path) -> Vec<Template> {
         .filter(|e| e.path().is_file())
         .map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            Template {
-                path: e.path(),
-                label: crate::names::stem(&name).to_string(),
-            }
+            Template { path: e.path(), label: crate::names::stem(&name).to_string() }
         })
         .collect();
     found.sort_by_cached_key(|t| (t.label.to_lowercase(), t.path.clone()));
@@ -52,16 +49,11 @@ pub fn list(dir: &Path) -> Vec<Template> {
 /// file's mode, writable by its owner, plus the template's execute bits where it is readable. The
 /// open does not block on a FIFO.
 pub fn make(template: &Path, dir: &Path) -> io::Result<PathBuf> {
-    let mut from = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(template)?;
+    let mut from =
+        std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(template)?;
     let meta = from.metadata()?;
     if !meta.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            tr!("template-not-a-file"),
-        ));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, tr!("template-not-a-file")));
     }
     let name = template.file_name().unwrap_or_default().to_string_lossy();
     let (mut to, path) = crate::ops::create_new_numbered(dir, &name)?;
@@ -85,12 +77,7 @@ pub fn new_menu_icons(
     has: &dyn Fn(&str) -> bool,
 ) -> Vec<Option<String>> {
     let text = crate::icons::drawn_icon_for_file(Path::new("a.txt"));
-    let mut names = vec![
-        Some("folder".to_string()),
-        None,
-        None,
-        Some(text.to_string()),
-    ];
+    let mut names = vec![Some("folder".to_string()), None, None, Some(text.to_string())];
     names.extend(templates.iter().map(|t| {
         let name = t.path.file_name().unwrap_or_default().to_string_lossy();
         Some(crate::icons::pick_icon(mime_of(&name).as_deref(), has))
@@ -106,10 +93,7 @@ mod tests {
 
     #[test]
     fn the_new_menus_rows_wear_a_folder_a_text_file_each_templates_type_and_a_zip() {
-        let report = Template {
-            path: PathBuf::from("/t/Report.odt"),
-            label: "Report".into(),
-        };
+        let report = Template { path: PathBuf::from("/t/Report.odt"), label: "Report".into() };
         let mime_of = |name: &str| {
             (name == "Report.odt").then(|| "application/vnd.oasis.opendocument.text".to_string())
         };
@@ -152,10 +136,7 @@ mod tests {
         fs::create_dir(&dest).unwrap();
         assert_eq!(make(&template, &dest).unwrap(), dest.join("Report.odt"));
         assert_eq!(make(&template, &dest).unwrap(), dest.join("Report (2).odt"));
-        assert_eq!(
-            fs::read_to_string(dest.join("Report (2).odt")).unwrap(),
-            "body"
-        );
+        assert_eq!(fs::read_to_string(dest.join("Report (2).odt")).unwrap(), "body");
     }
 
     #[test]
@@ -213,10 +194,7 @@ mod tests {
     #[test]
     fn a_templates_folder_set_to_home_turns_templates_off() {
         let home = Path::new("/home/u");
-        for line in [
-            "XDG_TEMPLATES_DIR=\"$HOME\"",
-            "XDG_TEMPLATES_DIR=\"$HOME/\"",
-        ] {
+        for line in ["XDG_TEMPLATES_DIR=\"$HOME\"", "XDG_TEMPLATES_DIR=\"$HOME/\""] {
             let dir = crate::places::parse_user_dir(line, home, "TEMPLATES").unwrap();
             assert_eq!(unless_home(dir, home), None, "{line}");
         }

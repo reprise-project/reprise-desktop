@@ -48,9 +48,7 @@ pub(super) struct Span {
 
 impl Span {
     fn centre(&self, fit: &SpotFit, s: i32) -> f32 {
-        let at = self.pointer.map_or((self.right - self.x) / s / 2, |p| {
-            (p - self.x).div_euclid(s)
-        });
+        let at = self.pointer.map_or((self.right - self.x) / s / 2, |p| (p - self.x).div_euclid(s));
         at as f32 + 0.5 + fit.dx
     }
 }
@@ -119,11 +117,7 @@ pub(super) fn draw_task_button(
     });
     match lit.zip(frames) {
         Some((t, f)) => {
-            let spot = Spot {
-                fit: &t.fit,
-                span,
-                glow: task.glow,
-            };
+            let spot = Spot { fit: &t.fit, span, glow: task.glow };
             draw_spot(canvas, &spot, f, r, state, 0, s);
         }
         None => style.draw(canvas, r, part, state, s),
@@ -131,10 +125,7 @@ pub(super) fn draw_task_button(
 }
 
 pub(super) fn label_pair(style: &Style, r: Rect, s: i32) -> i32 {
-    (style
-        .part(Part::TaskLabelEdge)
-        .map_or(0, |p| design_size(p, State::Normal).0)
-        * s)
+    (style.part(Part::TaskLabelEdge).map_or(0, |p| design_size(p, State::Normal).0) * s)
         .min(r.width / 2)
 }
 
@@ -155,16 +146,8 @@ pub(super) fn draw_labelled(
     let part = Part::TaskLabel;
     draw_task_button(canvas, style, task, part, frame, state, span, s);
     let rest = state == State::Normal;
-    let edges_have = |st| {
-        style
-            .part(Part::TaskLabelEdge)
-            .is_some_and(|p| p.states.contains(&st))
-    };
-    let own = if state == State::Attention && !edges_have(state) {
-        State::Checked
-    } else {
-        state
-    };
+    let edges_have = |st| style.part(Part::TaskLabelEdge).is_some_and(|p| p.states.contains(&st));
+    let own = if state == State::Attention && !edges_have(state) { State::Checked } else { state };
     let left = match prev {
         None => (State::Normal, EDGE_ROW_START),
         Some(p) if rest && is_lit(p) => (p, EDGE_NEXT_LEFT),
@@ -237,9 +220,7 @@ pub(super) fn draw_slot_light(
 }
 
 fn slot_edge_width(style: &Style, s: i32) -> i32 {
-    style
-        .part(Part::SlotEdge)
-        .map_or(0, |p| design_size(p, State::Hot).0 * s)
+    style.part(Part::SlotEdge).map_or(0, |p| design_size(p, State::Hot).0 * s)
 }
 
 pub(super) fn draw_slot_edges(
@@ -355,15 +336,7 @@ pub(super) fn draw_dimmed_number(
     }
     if text.has_colour(label, PAGER_BOLD, size) {
         let pass = text.colour_only();
-        pass.draw(
-            &mut colour,
-            local,
-            label,
-            PAGER_BOLD,
-            ink,
-            Align::Center,
-            size,
-        );
+        pass.draw(&mut colour, local, label, PAGER_BOLD, ink, Align::Center, size);
         colour.fade(alpha, 255);
         canvas.blit_over(r.x, r.y, &colour);
     }
@@ -379,8 +352,6 @@ pub(super) fn stacked(style: &Style, slot: Rect, stack: Option<u8>, s: i32) -> (
     let n = (i32::from(stack.unwrap_or(1)) - 1).clamp(0, most);
     let w = design_size(p, State::Normal).0 * s;
     let front = Rect::new(slot.x, slot.y, slot.width - n * w, slot.height);
-    let edges = (0..n)
-        .map(|k| Rect::new(front.right() + k * w, slot.y, w, slot.height))
-        .collect();
+    let edges = (0..n).map(|k| Rect::new(front.right() + k * w, slot.y, w, slot.height)).collect();
     (front, edges)
 }

@@ -6,9 +6,8 @@ use std::path::Path;
 use toml_edit::{DocumentMut, Item, Table, TableLike};
 
 pub fn display_to_config(config: &str, state: &str) -> Result<Option<(String, String)>, String> {
-    let mut st: DocumentMut = state
-        .parse()
-        .map_err(|_| format!("state: {}", crate::state::not_toml(state)))?;
+    let mut st: DocumentMut =
+        state.parse().map_err(|_| format!("state: {}", crate::state::not_toml(state)))?;
     let Some(Item::Table(display)) = st.remove("display") else {
         return Ok(None);
     };
@@ -31,8 +30,7 @@ pub fn display_to_config(config: &str, state: &str) -> Result<Option<(String, St
             None => cfg.as_table_mut(),
             Some(name) => {
                 let t = cfg.entry(name).or_insert_with(|| Item::Table(Table::new()));
-                t.as_table_like_mut()
-                    .ok_or_else(|| format!("config: {name} is not a table"))?
+                t.as_table_like_mut().ok_or_else(|| format!("config: {name} is not a table"))?
             }
         };
         let mut v = v.clone();
@@ -90,31 +88,22 @@ mod tests {
 
     #[test]
     fn display_keys_move_into_the_config() {
-        let (config, state) = display_to_config("terminal = \"foot\"\n", STATE)
-            .unwrap()
-            .unwrap();
+        let (config, state) = display_to_config("terminal = \"foot\"\n", STATE).unwrap().unwrap();
         let c = crate::config::Config::parse(&config).unwrap();
-        assert_eq!(
-            c.wallpaper.image.as_deref(),
-            Some(std::path::Path::new("/w/a.jpg"))
-        );
+        assert_eq!(c.wallpaper.image.as_deref(), Some(std::path::Path::new("/w/a.jpg")));
         assert_eq!(c.wallpaper.position, crate::wallpaper::Position::Tile);
         assert_eq!(c.color_scheme.as_deref(), Some("Brick"));
         assert_eq!(c.system_icons, vec!["recycle-bin".to_string()]);
         assert!(config.contains("background = \"#102030\""));
-        assert!(
-            config.starts_with("terminal = \"foot\"\n"),
-            "the file's own lines stay first"
-        );
+        assert!(config.starts_with("terminal = \"foot\"\n"), "the file's own lines stay first");
         assert!(!state.contains("[display]"));
         assert!(state.contains("run_history"), "the rest of the state stays");
     }
 
     #[test]
     fn the_stored_value_replaces_the_configs() {
-        let (config, _) = display_to_config("[wallpaper]\nimage = \"/mine.png\"\n", STATE)
-            .unwrap()
-            .unwrap();
+        let (config, _) =
+            display_to_config("[wallpaper]\nimage = \"/mine.png\"\n", STATE).unwrap().unwrap();
         assert!(config.contains("/w/a.jpg"));
         assert!(!config.contains("/mine.png"));
     }
@@ -147,10 +136,7 @@ mod tests {
 
     #[test]
     fn no_display_table_is_nothing_to_do() {
-        assert_eq!(
-            display_to_config("terminal = \"foot\"\n", "run_history = []\n"),
-            Ok(None)
-        );
+        assert_eq!(display_to_config("terminal = \"foot\"\n", "run_history = []\n"), Ok(None));
     }
 
     #[test]
@@ -184,9 +170,7 @@ mod tests {
 
     #[test]
     fn system_icons_land_at_the_top_level_of_a_config_ending_in_a_table() {
-        let (config, _) = display_to_config("[idle]\nlock_after = 60\n", STATE)
-            .unwrap()
-            .unwrap();
+        let (config, _) = display_to_config("[idle]\nlock_after = 60\n", STATE).unwrap().unwrap();
         let c = crate::config::Config::parse(&config).unwrap();
         assert_eq!(c.system_icons, vec!["recycle-bin".to_string()]);
         assert_eq!(c.idle.lock_after, 60);

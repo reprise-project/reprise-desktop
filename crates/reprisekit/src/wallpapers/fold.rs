@@ -24,42 +24,22 @@ struct FoldPalette {
 fn palette(v: &str) -> FoldPalette {
     match v {
         "teal" => FoldPalette {
-            ramp: [
-                (0.0, 0x0a3a3e),
-                (0.45, 0x1b6764),
-                (0.75, 0x4f9790),
-                (1.0, 0xbfe0d3),
-            ],
+            ramp: [(0.0, 0x0a3a3e), (0.45, 0x1b6764), (0.75, 0x4f9790), (1.0, 0xbfe0d3)],
             grain: 0.012,
             accent: 0xe3aa48,
         },
         "steel" => FoldPalette {
-            ramp: [
-                (0.0, 0x13304f),
-                (0.45, 0x2b5a8c),
-                (0.75, 0x5f8cbc),
-                (1.0, 0xd3e1ee),
-            ],
+            ramp: [(0.0, 0x13304f), (0.45, 0x2b5a8c), (0.75, 0x5f8cbc), (1.0, 0xd3e1ee)],
             grain: 0.012,
             accent: 0xe8826a,
         },
         "sand" => FoldPalette {
-            ramp: [
-                (0.0, 0x8a7357),
-                (0.45, 0xc4b08f),
-                (0.75, 0xe2d5bd),
-                (1.0, 0xfbf7ef),
-            ],
+            ramp: [(0.0, 0x8a7357), (0.45, 0xc4b08f), (0.75, 0xe2d5bd), (1.0, 0xfbf7ef)],
             grain: 0.01,
             accent: 0xc4512a,
         },
         _ => FoldPalette {
-            ramp: [
-                (0.0, 0x0b0c12),
-                (0.45, 0x1b1d2a),
-                (0.75, 0x343a58),
-                (1.0, 0x8094d0),
-            ],
+            ramp: [(0.0, 0x0b0c12), (0.45, 0x1b1d2a), (0.75, 0x343a58), (1.0, 0x8094d0)],
             grain: 0.01,
             accent: 0xff9e64,
         },
@@ -68,11 +48,7 @@ fn palette(v: &str) -> FoldPalette {
 
 fn tri(u: f32) -> (f32, f32) {
     let f = u - u.floor();
-    if f < 0.5 {
-        (2.0 * f, 2.0)
-    } else {
-        (2.0 - 2.0 * f, -2.0)
-    }
+    if f < 0.5 { (2.0 * f, 2.0) } else { (2.0 - 2.0 * f, -2.0) }
 }
 
 fn draw(w: usize, h: usize, v: &str, seed: u32) -> Vec<C> {
@@ -124,11 +100,7 @@ fn draw(w: usize, h: usize, v: &str, seed: u32) -> Vec<C> {
     };
     let pick = tone(0.47, -0.2).1;
     let paint = |t: f32, id: (i32, i32)| {
-        if id == pick {
-            mul(accent, 0.86 + 0.45 * (t - 0.5))
-        } else {
-            ramp.at(t)
-        }
+        if id == pick { mul(accent, 0.86 + 0.45 * (t - 0.5)) } else { ramp.at(t) }
     };
     each(w, h, |_, _, x, y| {
         let lift =

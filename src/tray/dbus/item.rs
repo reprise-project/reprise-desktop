@@ -119,11 +119,7 @@ const TIP_TEXT_CHARS: usize = 64 << 10;
 fn tip_text(title: &str, description: &str) -> String {
     let body = crate::tray::notify::plain_text(description, TIP_TEXT_CHARS);
     let lines: Vec<String> = (title.split('\n'))
-        .chain(
-            body.trim_end()
-                .split('\n')
-                .filter(|_| !body.trim().is_empty()),
-        )
+        .chain(body.trim_end().split('\n').filter(|_| !body.trim().is_empty()))
         .take(TIP_LINES)
         .map(|l| shown_line(l, TIP_CHARS))
         .collect();
@@ -242,12 +238,7 @@ async fn read_item(
             let (name, icon) = entry.map_or((app_id.clone(), None), |e| (e.name, e.icon));
             (app_id.clone(), Some(name), files, icon)
         }
-        AppIdentity::Unknown => (
-            item_key(None, None, None, bus),
-            None,
-            IconFiles::Refused,
-            None,
-        ),
+        AppIdentity::Unknown => (item_key(None, None, None, bus), None, IconFiles::Refused, None),
     };
     let ours = matches!(identity, AppIdentity::Host { .. })
         && crate::tray::place::REPRISE_ITEMS.contains(&key.as_str())
@@ -267,9 +258,7 @@ async fn read_item(
         named: Arc::from([]),
         menu_path: menu.map(|p| p.as_str().to_string()).filter(|p| p != "/"),
         is_menu: is_menu == Some(true),
-        passive: status
-            .as_deref()
-            .is_some_and(|s| s.eq_ignore_ascii_case("Passive")),
+        passive: status.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("Passive")),
         pid,
         app_id: super::notifications::app_id_of(&identity, apps),
         sandboxed: matches!(identity, AppIdentity::Sandboxed { .. }),
@@ -386,11 +375,7 @@ pub(super) async fn provide_token(conn: &Connection, item: &TrayItem, token: &st
 /// The item's next `Activate` came from a key, so what it opens shows its keyboard cues at once.
 /// Only Reprise's items serve this.
 pub(super) async fn provide_by_key(conn: &Connection, item: &TrayItem, token: Option<String>) {
-    let data = Handoff {
-        token,
-        by_key: true,
-    }
-    .platform_data();
+    let data = Handoff { token, by_key: true }.platform_data();
     if let Ok(proxy) = uncached_proxy(conn, &item.service, &item.path, ITEM_INTERFACE).await
         && let Err(e) = proxy.call_method("ProvidePlatformData", &(data,)).await
     {

@@ -1,12 +1,7 @@
 use super::*;
 
 fn unread(id: &str, uid: u32, seat: &str) -> Unread {
-    Unread {
-        id: id.into(),
-        uid,
-        user: String::new(),
-        seat: seat.into(),
-    }
+    Unread { id: id.into(), uid, user: String::new(), seat: seat.into() }
 }
 
 #[test]
@@ -23,10 +18,7 @@ fn a_session_logind_could_not_describe_at_recovery_gets_no_session_beside_it_unt
     );
     assert_eq!(
         quiet(effects),
-        [
-            front(FrontEvent::Verified { conn: 7 }),
-            to_worker(2, ToWorker::Cancel),
-        ]
+        [front(FrontEvent::Verified { conn: 7 }), to_worker(2, ToWorker::Cancel),]
     );
     assert_eq!(run.after(REFUSE_DELAY).fire(Timer::Refuse(7)), denied(7, 0));
     run.removed("c1", Some("g1"));
@@ -48,11 +40,7 @@ fn a_session_logind_could_not_describe_at_recovery_counts_as_running_at_start() 
     let mut run = Run::machine(autologin_anna());
     run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
     assert_eq!(run.recover(vec![]), []);
-    assert_eq!(
-        run.start(),
-        [],
-        "the seat shows a session, and autologin waits"
-    );
+    assert_eq!(run.start(), [], "the seat shows a session, and autologin waits");
 
     let mut run = Run::machine(autologin_anna());
     run.d.recover_unread(vec![unread("c1", ANNA, "seat0")]);
@@ -73,10 +61,7 @@ fn a_console_login_for_a_user_whose_session_logind_could_not_describe_starts_non
             effects.as_slice(),
             [
                 Effect::Kill(WorkerId(2)),
-                Effect::Reply(GreeterReply::Error {
-                    kind: ErrorKind::Failed,
-                    ..
-                })
+                Effect::Reply(GreeterReply::Error { kind: ErrorKind::Failed, .. })
             ]
         ),
         "{effects:?}"
@@ -100,10 +85,7 @@ fn a_session_read_after_recovery_never_replaces_its_users_session_in_the_table()
             .any(|e| matches!(e, Effect::Log(Level::Warn, text) if text.contains("c1"))),
         "{effects:?}"
     );
-    assert_eq!(
-        run.d.sessions.by_uid(ANNA).map(|e| e.id.as_str()),
-        Some("c9")
-    );
+    assert_eq!(run.d.sessions.by_uid(ANNA).map(|e| e.id.as_str()), Some("c9"));
     assert!(run.d.sessions.by_id("c1").is_none());
 }
 
@@ -127,11 +109,7 @@ fn an_unread_session_on_screen_read_as_closing_brings_the_login_screen() {
         seat_active: Some("c1".into()),
     };
     assert_eq!(run.on(read), greeter_spawn(1));
-    assert_eq!(
-        run.removed("c1", None),
-        [],
-        "the login screen is already up"
-    );
+    assert_eq!(run.removed("c1", None), [], "the login screen is already up");
 }
 
 #[test]
@@ -154,9 +132,7 @@ fn a_session_left_out_of_the_table_on_screen_that_ends_brings_the_login_screen()
 #[test]
 fn only_seat0_sessions_logind_could_not_describe_at_recovery_hold_back_remote_logins() {
     let mut run = Run::machine(config(enabled()));
-    let kept = run
-        .d
-        .recover_unread(vec![unread("c1", ANNA, ""), unread("c3", BERT, "seat0")]);
+    let kept = run.d.recover_unread(vec![unread("c1", ANNA, ""), unread("c3", BERT, "seat0")]);
     assert_eq!(kept, [unread("c3", BERT, "seat0")]);
     run.d.recover(vec![], None);
     run.start();
@@ -175,18 +151,11 @@ fn a_seat0_session_read_after_recovery_joins_the_table_and_is_linked() {
     };
     assert_eq!(
         run.on(read("c1")),
-        [
-            Effect::OpenIntake { uid: ANNA },
-            Effect::Inhibit(Inhibit::Idle),
-        ]
+        [Effect::OpenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
     );
     assert_eq!(run.d.sessions.by_id("c1").map(|e| e.background), Some(true));
     assert_eq!(run.on(read("c1")), [], "a second read changes nothing");
-    assert_eq!(
-        run.on(Input::IntakeOpen { uid: ANNA }),
-        [],
-        "nothing waits on the link"
-    );
+    assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), [], "nothing waits on the link");
     assert_eq!(
         quiet(run.verify(7, 2, "anna", ANNA)),
         [
@@ -204,10 +173,7 @@ fn a_session_read_after_recovery_that_is_no_seat0_user_session_stops_holding_bac
     run.d.recover(vec![], None);
     run.start();
     let session = logind("c1", "anna", ANNA, 0, "manager", "systemd-user");
-    let read = Input::SessionRead {
-        session,
-        seat_active: Some("g1".into()),
-    };
+    let read = Input::SessionRead { session, seat_active: Some("g1".into()) };
     assert_eq!(run.on(read), []);
     assert!(run.d.sessions.by_id("c1").is_none());
     run.anna_in_background(7, 2);
@@ -223,10 +189,7 @@ fn recovery_marks_sessions_off_the_seat_background_and_links_only_them() {
     ];
     assert_eq!(
         run.d.recover(found, Some("c3")),
-        [
-            Effect::OpenIntake { uid: ANNA },
-            Effect::Inhibit(Inhibit::Idle),
-        ]
+        [Effect::OpenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
     );
     let background = |id| run.d.sessions.by_id(id).map(|e| e.background);
     assert_eq!(background("c1"), Some(true));
@@ -240,27 +203,13 @@ fn recovery_marks_sessions_off_the_seat_background_and_links_only_them() {
 
 #[test]
 fn a_recovered_switched_away_console_session_holds_no_inhibitor_and_never_ends_unviewed() {
-    let remote = MachineRemote {
-        end_disconnected_after_min: Some(30),
-        ..enabled()
-    };
+    let remote = MachineRemote { end_disconnected_after_min: Some(30), ..enabled() };
     let mut run = Run::machine(config(remote));
-    run.d
-        .viewed_before(Some(BTreeSet::from(["c1".to_string()])));
+    run.d.viewed_before(Some(BTreeSet::from(["c1".to_string()])));
     let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login")];
-    assert_eq!(
-        run.d.recover(found, Some("g1")),
-        [link_look_up(ANNA, "anna")]
-    );
-    assert_eq!(
-        run.viewers(ANNA, 1),
-        [Effect::Inhibit(Inhibit::SleepAndIdle)]
-    );
-    assert_eq!(
-        run.viewers(ANNA, 0),
-        [Effect::Inhibit(Inhibit::Nothing)],
-        "no Disconnected timer"
-    );
+    assert_eq!(run.d.recover(found, Some("g1")), [link_look_up(ANNA, "anna")]);
+    assert_eq!(run.viewers(ANNA, 1), [Effect::Inhibit(Inhibit::SleepAndIdle)]);
+    assert_eq!(run.viewers(ANNA, 0), [Effect::Inhibit(Inhibit::Nothing)], "no Disconnected timer");
 }
 
 #[test]
@@ -272,10 +221,7 @@ fn with_remote_logins_off_recovery_links_only_background_sessions() {
     ];
     assert_eq!(
         run.d.recover(found, Some("g1")),
-        [
-            Effect::OpenIntake { uid: ANNA },
-            Effect::Inhibit(Inhibit::Idle),
-        ]
+        [Effect::OpenIntake { uid: ANNA }, Effect::Inhibit(Inhibit::Idle),]
     );
 }
 
@@ -283,8 +229,7 @@ fn with_remote_logins_off_recovery_links_only_background_sessions() {
 /// client in.
 fn bert_viewed_at_restart(remote: MachineRemote) -> (Run, Vec<Effect>) {
     let mut run = Run::machine(config(remote));
-    run.d
-        .viewed_before(Some(BTreeSet::from(["c3".to_string()])));
+    run.d.viewed_before(Some(BTreeSet::from(["c3".to_string()])));
     let found = vec![
         logind("c1", "anna", ANNA, 7, "user", Mode::Login.service()),
         logind("c3", "bert", BERT, 8, "user", Mode::Login.service()),
@@ -325,10 +270,7 @@ fn a_session_linked_at_a_restart_stays_listed_and_reopens_once_until_its_link_re
         BTreeSet::from(["c3".to_string()]),
         "listed for a second restart before the link reports"
     );
-    assert_eq!(
-        run.on(Input::IntakeLost { uid: BERT }),
-        [Effect::ReopenIntake { uid: BERT }]
-    );
+    assert_eq!(run.on(Input::IntakeLost { uid: BERT }), [Effect::ReopenIntake { uid: BERT }]);
     assert_eq!(run.d.viewed_ids(), BTreeSet::from(["c3".to_string()]));
     assert_eq!(run.on(Input::IntakeOpen { uid: BERT }), []);
     run.viewers(BERT, 0);
@@ -354,11 +296,7 @@ fn a_session_linked_at_a_restart_is_not_linked_again_when_remote_logins_turn_on_
 #[test]
 fn with_remote_logins_on_a_restart_looks_up_the_group_for_a_session_that_had_a_client() {
     let (run, effects) = bert_viewed_at_restart(enabled());
-    assert_eq!(
-        effects,
-        [link_look_up(BERT, "bert")],
-        "anna's session had no client"
-    );
+    assert_eq!(effects, [link_look_up(BERT, "bert")], "anna's session had no client");
     assert_eq!(run.d.viewed_ids(), BTreeSet::new());
 }
 
@@ -378,17 +316,13 @@ fn with_remote_logins_on_a_restart_links_no_console_session_without_a_client() {
         seat_active: Some("c1".into()),
     };
     let effects = run.on(read);
-    assert!(
-        !effects.iter().any(linking),
-        "a session read late: {effects:?}"
-    );
+    assert!(!effects.iter().any(linking), "a session read late: {effects:?}");
 }
 
 #[test]
 fn a_session_with_a_client_read_after_a_restart_is_linked_with_remote_logins_off() {
     let mut run = Run::machine(config(MachineRemote::default()));
-    run.d
-        .viewed_before(Some(BTreeSet::from(["c3".to_string()])));
+    run.d.viewed_before(Some(BTreeSet::from(["c3".to_string()])));
     run.d.recover_unread(vec![unread("c3", BERT, "seat0")]);
     run.d.recover(vec![], Some("g1"));
     assert_eq!(run.d.viewed_ids(), BTreeSet::from(["c3".to_string()]));
@@ -403,40 +337,17 @@ fn a_session_with_a_client_read_after_a_restart_is_linked_with_remote_logins_off
 #[test]
 fn a_recovered_background_session_outside_the_group_is_linked_without_a_look_up() {
     let mut run = Run::machine(config(enabled()));
-    let found = vec![logind(
-        "c1",
-        "anna",
-        ANNA,
-        7,
-        "user",
-        "reprise-login-remote",
-    )];
+    let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login-remote")];
     let effects = run.d.recover(found, Some("g1"));
-    assert!(
-        !(effects.iter()).any(|e| matches!(e, Effect::LookUp { .. })),
-        "{effects:?}"
-    );
-    assert!(
-        effects.contains(&Effect::OpenIntake { uid: ANNA }),
-        "{effects:?}"
-    );
+    assert!(!(effects.iter()).any(|e| matches!(e, Effect::LookUp { .. })), "{effects:?}");
+    assert!(effects.contains(&Effect::OpenIntake { uid: ANNA }), "{effects:?}");
 }
 
 #[test]
 fn a_recovered_background_session_ends_once_its_server_reports_no_client_or_never_reports() {
-    let remote = MachineRemote {
-        end_disconnected_after_min: Some(30),
-        ..MachineRemote::default()
-    };
+    let remote = MachineRemote { end_disconnected_after_min: Some(30), ..MachineRemote::default() };
     let mut run = Run::machine(config(remote));
-    let found = vec![logind(
-        "c1",
-        "anna",
-        ANNA,
-        7,
-        "user",
-        "reprise-login-remote",
-    )];
+    let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login-remote")];
     run.d.recover(found, Some("g1"));
     assert_eq!(run.on(Input::IntakeOpen { uid: ANNA }), []);
     assert_eq!(
@@ -449,19 +360,9 @@ fn a_recovered_background_session_ends_once_its_server_reports_no_client_or_neve
         [disconnect_arm("c1", 1, 30), Effect::Inhibit(Inhibit::Idle)]
     );
 
-    let remote = MachineRemote {
-        end_disconnected_after_min: Some(30),
-        ..enabled()
-    };
+    let remote = MachineRemote { end_disconnected_after_min: Some(30), ..enabled() };
     let mut run = Run::machine(config(remote));
-    let found = vec![logind(
-        "c1",
-        "anna",
-        ANNA,
-        7,
-        "user",
-        "reprise-login-remote",
-    )];
+    let found = vec![logind("c1", "anna", ANNA, 7, "user", "reprise-login-remote")];
     run.d.recover(found, Some("g1"));
     let effects = run.on(Input::IntakeLost { uid: ANNA });
     assert!(

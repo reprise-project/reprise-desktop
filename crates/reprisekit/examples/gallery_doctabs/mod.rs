@@ -44,16 +44,7 @@ fn states() -> Vec<(&'static str, TabStrip)> {
                 s.held = Some(DocHit::Menu);
             }),
         ),
-        (
-            "dragged",
-            with(&|s| {
-                s.dragging = Some(Drag {
-                    tab: 0,
-                    grab: 20,
-                    x: 110,
-                })
-            }),
-        ),
+        ("dragged", with(&|s| s.dragging = Some(Drag { tab: 0, grab: 20, x: 110 }))),
         (
             "+ alone",
             with(&|s| {
@@ -86,22 +77,13 @@ fn looks() -> Vec<(String, Theme, bool)> {
     for v in reprisekit::blue::Variant::ALL {
         out.push((v.name().to_string(), interfaces::blue_theme(v), false));
     }
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t.clone(), true));
         out.push((format!("Glass {mode:?} off glass"), t, false));
     }
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
         let g = reprisekit::glass::Settings {
             mode,
             style: reprisekit::glass::Style::Onyx,
@@ -119,41 +101,18 @@ pub fn render(s: i32) -> Canvas {
     let label_w = 140;
     let grown = |u: TextUnits| tabstrip::doc_height(u) - tabstrip::doc_height(TextUnits::ONE);
     let row_h = ROW_H + looks.iter().map(|l| grown(l.1.text)).max().unwrap_or(0);
-    let strip_w = looks
-        .iter()
-        .map(|l| l.1.text.len(STRIP_W))
-        .max()
-        .unwrap_or(STRIP_W);
-    let (w, h) = (
-        label_w + states.len() as i32 * (strip_w + 10),
-        20 + looks.len() as i32 * row_h,
-    );
+    let strip_w = looks.iter().map(|l| l.1.text.len(STRIP_W)).max().unwrap_or(STRIP_W);
+    let (w, h) = (label_w + states.len() as i32 * (strip_w + 10), 20 + looks.len() as i32 * row_h);
     let mut c = super::blurred_stripes(w * s, h * s);
     let head = TextRenderer::load(&FontConfig::default());
     for (j, (name, _)) in states.iter().enumerate() {
         let r = Rect::new(label_w + j as i32 * (strip_w + 10), 2, strip_w, 16).scaled(s);
-        head.draw(
-            &mut c,
-            r,
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
+        head.draw(&mut c, r, name, true, Color::rgb(0xFF, 0xFF, 0xFF), Align::Left, 11 * s as u32);
     }
     for (i, (name, base, on_glass)) in looks.iter().enumerate() {
         let y = 20 + i as i32 * row_h;
         let r = Rect::new(4, y, label_w - 8, 22).scaled(s);
-        head.draw(
-            &mut c,
-            r,
-            name,
-            true,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            Align::Left,
-            11 * s as u32,
-        );
+        head.draw(&mut c, r, name, true, Color::rgb(0xFF, 0xFF, 0xFF), Align::Left, 11 * s as u32);
         let one = TextRenderer::load(&base.fonts);
         let theme = base.scaled(s);
         let text = TextRenderer::load(&theme.fonts);

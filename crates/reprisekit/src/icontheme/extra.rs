@@ -38,9 +38,7 @@ impl<F: FnMut(&Path, usize) -> HashSet<OsString>> ExtraTree<F> {
             return &self.unlisted;
         }
         let list = &mut self.list;
-        self.listed
-            .entry(dir.to_path_buf())
-            .or_insert_with(|| list(dir, EXTRA_MAX_ENTRIES))
+        self.listed.entry(dir.to_path_buf()).or_insert_with(|| list(dir, EXTRA_MAX_ENTRIES))
     }
 
     /// Files `name` (no extension) may be for `px`, best first: `hicolor/<size>/<context>/` exact,
@@ -50,9 +48,7 @@ impl<F: FnMut(&Path, usize) -> HashSet<OsString>> ExtraTree<F> {
         let base = self.base.clone();
         let found_in = |tree: &mut Self, dir: &Path| -> Vec<PathBuf> {
             let names = tree.entries(dir);
-            (files.iter().filter(|f| names.contains(*f)))
-                .map(|f| dir.join(f))
-                .collect()
+            (files.iter().filter(|f| names.contains(*f))).map(|f| dir.join(f)).collect()
         };
         // First, so the tree's folders can't use up the listings.
         let flat = found_in(self, &base);
@@ -88,10 +84,7 @@ fn size_of_dir(dir: &OsStr) -> Option<Option<i32>> {
     let (size, scale) = dir.split_once('@').unwrap_or((dir, "1"));
     let (w, h) = size.split_once('x')?;
     let (w, h, scale): (i32, i32, i32) = (w.parse().ok()?, h.parse().ok()?, scale.parse().ok()?);
-    (w == h && w > 0 && scale > 0)
-        .then(|| w.checked_mul(scale))
-        .flatten()
-        .map(Some)
+    (w == h && w > 0 && scale > 0).then(|| w.checked_mul(scale)).flatten().map(Some)
 }
 
 /// The size folder's place in the search for `px`, lowest first.

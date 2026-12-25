@@ -15,18 +15,12 @@ fn stub() -> TextRenderer {
 }
 
 fn glass(mode: crate::glass::Mode) -> Theme {
-    let g = crate::glass::Settings {
-        mode,
-        ..Default::default()
-    };
+    let g = crate::glass::Settings { mode, ..Default::default() };
     interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
 }
 
 fn cm() -> ControlMetrics {
-    glass(crate::glass::Mode::Light)
-        .look
-        .controls_at_100()
-        .grown(TextUnits::default())
+    glass(crate::glass::Mode::Light).look.controls_at_100().grown(TextUnits::default())
 }
 
 fn lay() -> Layout {
@@ -36,15 +30,8 @@ fn lay() -> Layout {
 
 fn trail() -> NavRow {
     let mut nr = NavRow::default();
-    let crumb = |label: &str| Crumb {
-        label: label.into(),
-        target: label.into(),
-    };
-    let crumbs = vec![
-        crumb("Control Panel"),
-        crumb("Network"),
-        crumb("Network Connections"),
-    ];
+    let crumb = |label: &str| Crumb { label: label.into(), target: label.into() };
+    let crumbs = vec![crumb("Control Panel"), crumb("Network"), crumb("Network Connections")];
     nr.crumbs.set_place(crumbs, None, "Network Connections");
     nr.search.set_cue("Network Connections");
     nr
@@ -70,9 +57,7 @@ fn the_buttons_address_and_search_share_one_row() {
 #[test]
 fn at_the_least_width_the_address_keeps_its_least_and_nothing_overlaps() {
     for pct in [100, 150, 200] {
-        let cm = glass(crate::glass::Mode::Light)
-            .with_text_size(pct)
-            .controls();
+        let cm = glass(crate::glass::Mode::Light).with_text_size(pct).controls();
         let w = min_width(&cm);
         let l = layout(Rect::new(0, 0, w, height(&cm)), &cm);
         assert_eq!(l.address.width, cm.text.len(ADDRESS_MIN), "{pct}%");
@@ -88,19 +73,10 @@ fn a_point_hits_the_part_under_it_and_the_field_while_the_host_edits() {
     let l = lay();
     let bl = nr.crumbs_layout(&l, &stub(), PX, &cm());
     let back = mid(l.buttons.back);
-    assert_eq!(
-        hit_at(&nr, None, back),
-        Some(Hit::Buttons(navbuttons::Hit::Back))
-    );
+    assert_eq!(hit_at(&nr, None, back), Some(Hit::Buttons(navbuttons::Hit::Back)));
     let seg = mid(bl.segments[1].button);
-    assert_eq!(
-        hit_at(&nr, None, seg),
-        Some(Hit::Crumbs(breadcrumb::Hit::Segment(1)))
-    );
-    assert_eq!(
-        hit_at(&nr, None, mid(l.search)),
-        Some(Hit::Search(searchfield::Hit::Field))
-    );
+    assert_eq!(hit_at(&nr, None, seg), Some(Hit::Crumbs(breadcrumb::Hit::Segment(1))));
+    assert_eq!(hit_at(&nr, None, mid(l.search)), Some(Hit::Search(searchfield::Hit::Field)));
     let gap = (l.address.right() + 2, l.address.y + 4);
     assert_eq!(hit_at(&nr, None, gap), Some(Hit::Row));
     assert_eq!(hit_at(&nr, None, (10, l.row.bottom() + 1)), None);
@@ -119,19 +95,13 @@ fn a_crumb_fires_on_a_release_over_itself_and_the_icon_starts_the_edit() {
     let bl = nr.crumbs_layout(&l, &text, PX, &cm);
     let (x, y) = mid(bl.segments[0].button);
     let h = hit(&nr, &l, None, &text, PX, &cm, x, y).expect("on the row");
-    assert_eq!(
-        nr.press(h, x, false, &l, &text, PX, &cm),
-        Event::Crumb(breadcrumb::Event::Redraw)
-    );
+    assert_eq!(nr.press(h, x, false, &l, &text, PX, &cm), Event::Crumb(breadcrumb::Event::Redraw));
     assert_eq!(nr.held(), Some(Held::Crumbs));
     let go = breadcrumb::Event::Go("Control Panel".into());
     assert_eq!(nr.release(&l, &text, PX, &cm, x, y), Some(Event::Crumb(go)));
     assert_eq!(nr.release(&l, &text, PX, &cm, x, y), None, "nothing held");
     let icon = Hit::Crumbs(breadcrumb::Hit::Icon);
-    assert_eq!(
-        nr.press(icon, bl.icon.x, false, &l, &text, PX, &cm),
-        Event::EditAddress
-    );
+    assert_eq!(nr.press(icon, bl.icon.x, false, &l, &text, PX, &cm), Event::EditAddress);
 }
 
 #[test]
@@ -143,26 +113,16 @@ fn back_is_greyed_with_no_place_behind_and_the_clear_button_empties_the_search()
     assert_eq!(nr.press(back, 0, false, &l, &text, PX, &cm), Event::Redraw);
     assert_eq!(nr.held(), None, "a greyed Back holds nothing");
     let recent = Hit::Buttons(navbuttons::Hit::Recent);
-    assert_eq!(
-        nr.press(recent, 0, false, &l, &text, PX, &cm),
-        Event::Redraw,
-        "nothing recent"
-    );
+    assert_eq!(nr.press(recent, 0, false, &l, &text, PX, &cm), Event::Redraw, "nothing recent");
     let field = Hit::Search(searchfield::Hit::Field);
-    assert_eq!(
-        nr.press(field, l.search.x + 9, false, &l, &text, PX, &cm),
-        Event::SearchFocus
-    );
+    assert_eq!(nr.press(field, l.search.x + 9, false, &l, &text, PX, &cm), Event::SearchFocus);
     nr.search.edit = crate::textedit::TextEdit::new("wire", false);
     let (x, y) = mid(searchfield::clear_rect(l.search, cm.text));
     let clear = hit(&nr, &l, None, &text, PX, &cm, x, y).expect("on the row");
     assert_eq!(clear, Hit::Search(searchfield::Hit::Clear));
     nr.press(clear, x, false, &l, &text, PX, &cm);
     assert_eq!(nr.held(), Some(Held::Clear));
-    assert_eq!(
-        nr.release(&l, &text, PX, &cm, x, y),
-        Some(Event::SearchCleared)
-    );
+    assert_eq!(nr.release(&l, &text, PX, &cm, x, y), Some(Event::SearchCleared));
     assert_eq!(nr.search.text(), "");
 }
 
@@ -175,10 +135,7 @@ fn hover_lights_a_crumb_only_while_the_address_is_not_edited() {
     let (x, y) = mid(bl.segments[2].button);
     assert!(nr.hover(&l, false, &text, PX, &cm, x, y));
     assert_eq!(nr.crumbs.hot, Some(breadcrumb::Part::Segment(2)));
-    assert!(
-        nr.hover(&l, true, &text, PX, &cm, x, y),
-        "editing puts it out"
-    );
+    assert!(nr.hover(&l, true, &text, PX, &cm, x, y), "editing puts it out");
     assert_eq!(nr.crumbs.hot, None);
     nr.hover(&l, false, &text, PX, &cm, x, y);
     assert!(nr.leave());
@@ -207,12 +164,7 @@ fn split(search_w: i32) -> Layout {
 }
 
 fn click(x: i32, time: u32) -> Click {
-    Click {
-        x,
-        y: 10,
-        time,
-        double_ms: 500,
-    }
+    Click { x, y: 10, time, double_ms: 500 }
 }
 
 #[test]
@@ -226,9 +178,7 @@ fn the_split_layout_at_the_default_width_is_the_plain_one_with_the_gap_a_splitte
 #[test]
 fn a_split_search_field_keeps_its_least_and_leaves_the_address_its_least() {
     for pct in [100, 150, 200] {
-        let cm = glass(crate::glass::Mode::Light)
-            .with_text_size(pct)
-            .controls();
+        let cm = glass(crate::glass::Mode::Light).with_text_size(pct).controls();
         let row = Rect::new(0, 0, ROW_W, height(&cm));
         let wide = split_layout(row, 5000, &cm);
         assert_eq!(wide.address.width, cm.text.len(ADDRESS_MIN), "{pct}%");
@@ -236,11 +186,7 @@ fn a_split_search_field_keeps_its_least_and_leaves_the_address_its_least() {
         let narrow = split_layout(row, 1, &cm);
         assert_eq!(narrow.search.width, cm.text.len(SEARCH_MIN), "{pct}%");
         let s = narrow.splitter.expect("the splitter");
-        assert_eq!(
-            (s.x, s.right()),
-            (narrow.address.right(), narrow.search.x),
-            "{pct}%"
-        );
+        assert_eq!((s.x, s.right()), (narrow.address.right(), narrow.search.x), "{pct}%");
     }
 }
 
@@ -251,10 +197,7 @@ fn the_gap_hits_the_splitter_with_the_sideways_arrow_only_in_the_split_layout() 
     let at = |l: &Layout| hit(&nr, l, None, &stub(), PX, &cm(), x, y);
     assert_eq!(at(&l), Some(Hit::Splitter));
     assert_eq!(at(&lay()), Some(Hit::Row));
-    assert_eq!(
-        shape(&nr, &l, None, &stub(), PX, &cm(), x, y),
-        Some(Shape::ColResize)
-    );
+    assert_eq!(shape(&nr, &l, None, &stub(), PX, &cm(), x, y), Some(Shape::ColResize));
 }
 
 #[test]
@@ -275,9 +218,7 @@ fn a_held_splitter_gives_the_width_under_the_pointer_and_lets_go_on_release() {
 #[test]
 fn a_drag_at_any_text_size_lands_the_splitter_on_the_pointer_and_keeps_the_address_least() {
     for pct in [100, 150, 200] {
-        let cm = glass(crate::glass::Mode::Light)
-            .with_text_size(pct)
-            .controls();
+        let cm = glass(crate::glass::Mode::Light).with_text_size(pct).controls();
         let row = Rect::new(0, 0, ROW_W, height(&cm));
         let l = split_layout(row, searchfield::NAV_WIDTH, &cm);
         let s = l.splitter.expect("the splitter");
@@ -311,16 +252,9 @@ fn a_double_click_on_the_splitter_asks_for_the_default_width_and_holds_nothing()
     let l = split(200);
     nr.press_splitter(&l, click(677, 1000));
     nr.release(&l, &stub(), PX, &cm(), 677, 10);
-    assert_eq!(
-        nr.press_splitter(&l, click(677, 1200)),
-        Event::SplitterReset
-    );
+    assert_eq!(nr.press_splitter(&l, click(677, 1200)), Event::SplitterReset);
     assert_eq!(nr.held(), None);
-    assert_eq!(
-        nr.press_splitter(&l, click(677, 1300)),
-        Event::Redraw,
-        "a third press starts over"
-    );
+    assert_eq!(nr.press_splitter(&l, click(677, 1300)), Event::Redraw, "a third press starts over");
 }
 
 #[test]
@@ -346,18 +280,7 @@ fn drawn(theme: &Theme, nr: &NavRow, focus: Option<Focus>, s: i32) -> Canvas {
     c.fill_rect(c.bounds(), GLASS);
     let px = theme.fonts.size_px;
     let caret = Caret::new(true, true);
-    draw(
-        &mut c,
-        &text,
-        &scaled.paint(),
-        nr,
-        &l,
-        None,
-        focus,
-        caret,
-        px,
-        &cm,
-    );
+    draw(&mut c, &text, &scaled.paint(), nr, &l, None, focus, caret, px, &cm);
     c
 }
 
@@ -376,11 +299,8 @@ fn the_row_pins_over_glass_light_and_dark_at_scale_1_and_2() {
     hot.crumbs.hot = Some(breadcrumb::Part::Segment(1));
     let mut typed = trail();
     typed.search.edit = crate::textedit::TextEdit::new("wire", false);
-    let states = [
-        ("rest", trail(), None),
-        ("crumb hot", hot, None),
-        ("search", typed, Some(Focus::Search)),
-    ];
+    let states =
+        [("rest", trail(), None), ("crumb hot", hot, None), ("search", typed, Some(Focus::Search))];
     let mut got = Vec::new();
     for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
         let theme = glass(mode);
@@ -401,18 +321,9 @@ fn under_glass_the_closing_rows_carry_the_client_top_edge_on_the_glass() {
     let closing = theme.controls().rebar.closing;
     for s in [1, 2] {
         let mut c = drawn(&theme, &trail(), None, s);
-        assert_eq!(
-            c.take_glass_top(),
-            h + closing,
-            "the glass runs down the closing rows"
-        );
+        assert_eq!(c.take_glass_top(), h + closing, "the glass runs down the closing rows");
         let scaled = theme.scaled(s);
-        let edge = scaled
-            .look
-            .style()
-            .unwrap()
-            .part(Part::ClientTopEdge)
-            .unwrap();
+        let edge = scaled.look.style().unwrap().part(Part::ClientTopEdge).unwrap();
         let state = match theme.active {
             true => State::Normal,
             false => State::Inactive,

@@ -73,11 +73,7 @@ fn manager(c: &proxy::Change) -> Result<(), String> {
 /// The log line for a change the manager refused: the variables' names, never their values,
 /// which may hold a password.
 pub(crate) fn refused(c: &proxy::Change, why: &str) -> String {
-    tr!(
-        "proxyhost-refused",
-        names = c.names().join(" "),
-        why = why.to_string()
-    )
+    tr!("proxyhost-refused", names = c.names().join(" "), why = why.to_string())
 }
 
 impl SettingsApp {
@@ -103,10 +99,7 @@ impl SettingsApp {
         self.proxy.want = read.want;
         self.proxy.sent = read.sent;
         self.proxy.vars = read.vars;
-        pages::show_proxy(
-            &mut self.sheet.pages[Page::Network.index()],
-            &self.proxy.want,
-        );
+        pages::show_proxy(&mut self.sheet.pages[Page::Network.index()], &self.proxy.want);
     }
 
     #[cfg(test)]
@@ -167,9 +160,8 @@ impl SettingsApp {
             self.proxy.again = true;
             return;
         }
-        let new: Vec<(&str, String)> = (self.proxy.vars.iter())
-            .map(|(k, v)| (k.as_str(), v.clone()))
-            .collect();
+        let new: Vec<(&str, String)> =
+            (self.proxy.vars.iter()).map(|(k, v)| (k.as_str(), v.clone())).collect();
         let change = proxy::change(&self.proxy.sent, &new);
         if change.is_empty() {
             return;

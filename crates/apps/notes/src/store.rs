@@ -34,12 +34,7 @@ pub fn load(dir: &Path) -> Vec<Saved> {
             let text = std::fs::read_to_string(&path).ok()?;
             let meta = std::fs::read_to_string(path.with_extension("note")).unwrap_or_default();
             let (colour, size) = parse_meta(&meta);
-            Some(Saved {
-                id,
-                text,
-                colour,
-                size,
-            })
+            Some(Saved { id, text, colour, size })
         })
         .collect();
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -84,10 +79,7 @@ pub fn remove(dir: &Path, id: &str) {
 
 /// Milliseconds since the epoch, one later for each `taken` one.
 pub fn new_id(now_ms: u128, taken: impl Fn(&str) -> bool) -> String {
-    (now_ms..)
-        .map(|n| format!("{n:016}"))
-        .find(|id| !taken(id))
-        .unwrap_or_default()
+    (now_ms..).map(|n| format!("{n:016}")).find(|id| !taken(id)).unwrap_or_default()
 }
 
 fn meta_text(colour: Colour, size: Option<(i32, i32)>) -> String {

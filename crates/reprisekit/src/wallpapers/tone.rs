@@ -6,20 +6,12 @@ use super::par_rows;
 pub type C = [f32; 3];
 
 pub const fn hex(c: u32) -> C {
-    [
-        ((c >> 16) & 255) as f32 / 255.0,
-        ((c >> 8) & 255) as f32 / 255.0,
-        (c & 255) as f32 / 255.0,
-    ]
+    [((c >> 16) & 255) as f32 / 255.0, ((c >> 8) & 255) as f32 / 255.0, (c & 255) as f32 / 255.0]
 }
 
 #[inline]
 pub fn mix(a: C, b: C, t: f32) -> C {
-    [
-        a[0] + (b[0] - a[0]) * t,
-        a[1] + (b[1] - a[1]) * t,
-        a[2] + (b[2] - a[2]) * t,
-    ]
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
 #[inline]
@@ -63,20 +55,12 @@ pub fn smooth(e0: f32, e1: f32, x: f32) -> f32 {
 }
 
 pub fn to_linear(c: f32) -> f32 {
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
 pub fn to_srgb(c: f32) -> f32 {
     let c = c.max(0.0);
-    if c <= 0.003_130_8 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    }
+    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
 pub fn oklab(c: C) -> C {
@@ -151,11 +135,7 @@ impl Ramp {
                 let k = (j + 1).min(labs.len() - 1);
                 let (t0, a) = labs[j];
                 let (t1, b) = labs[k];
-                let f = if t1 > t0 {
-                    sat((t - t0) / (t1 - t0))
-                } else {
-                    0.0
-                };
+                let f = if t1 > t0 { sat((t - t0) / (t1 - t0)) } else { 0.0 };
                 from_oklab(mix(a, b, f))
             })
             .collect();
@@ -223,9 +203,7 @@ pub fn quantise_grain(px: &[C], w: usize, grain: f32, seed: u32) -> Vec<u32> {
             let dh = hash_land(x as i32, y as i32, seed ^ 0x5EED_0001);
             let ch = |k: u32, v: f32| {
                 let d = (((dh >> k) & 0xFF) as f32 + ((dh >> (k + 8)) & 0xFF) as f32) / 255.0 - 1.0;
-                ((v * g).clamp(0.0, 1.0) * 255.0 + d * 0.9)
-                    .round()
-                    .clamp(0.0, 255.0) as u32
+                ((v * g).clamp(0.0, 1.0) * 255.0 + d * 0.9).round().clamp(0.0, 255.0) as u32
             };
             *o = argb(ch(0, c[0]), ch(8, c[1]), ch(16, c[2]));
         }
@@ -243,16 +221,9 @@ impl Shoulder {
         let t = (0..=SHOULDER_N)
             .map(|i| {
                 let x = i as f32 / SHOULDER_N as f32 * SHOULDER_MAX;
-                let y = if x < 0.7 {
-                    x
-                } else {
-                    0.7 + 0.3 * (1.0 - (-(x - 0.7) / 0.3).exp())
-                };
-                let s = if y <= 0.003_130_8 {
-                    12.92 * y
-                } else {
-                    1.055 * y.powf(1.0 / 2.4) - 0.055
-                };
+                let y = if x < 0.7 { x } else { 0.7 + 0.3 * (1.0 - (-(x - 0.7) / 0.3).exp()) };
+                let s =
+                    if y <= 0.003_130_8 { 12.92 * y } else { 1.055 * y.powf(1.0 / 2.4) - 0.055 };
                 s * 255.0
             })
             .collect();
@@ -281,9 +252,8 @@ pub fn quantise_shoulder_rows(px: &[C], w: usize, first: usize, out: &mut [u32])
         for (x, o) in row.iter_mut().enumerate() {
             let p = px[y * w + x];
             let i = first + y * w + x;
-            let mut z = (i as u64)
-                .wrapping_add(0x9e37_79b9_7f4a_7c15)
-                .wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let mut z =
+                (i as u64).wrapping_add(0x9e37_79b9_7f4a_7c15).wrapping_mul(0xbf58_476d_1ce4_e5b9);
             z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
             z ^= z >> 31;
             let mut v = [0u32; 3];

@@ -32,11 +32,7 @@ pub fn path() -> PathBuf {
 
 impl KeptFrames {
     pub fn empty(path: PathBuf) -> KeptFrames {
-        KeptFrames {
-            path,
-            sets: BTreeMap::new(),
-            clock: 0,
-        }
+        KeptFrames { path, sets: BTreeMap::new(), clock: 0 }
     }
 
     /// Drops only the entries that do not read, are too small or have too long a key.
@@ -126,10 +122,7 @@ impl KeptFrames {
                 let Ok(mut t) = toml::Table::try_from(frame) else {
                     continue;
                 };
-                t.insert(
-                    "used".into(),
-                    i64::try_from(*used).unwrap_or(i64::MAX).into(),
-                );
+                t.insert("used".into(), i64::try_from(*used).unwrap_or(i64::MAX).into());
                 inner.insert(app.clone(), t.into());
             }
             table.insert(set.clone(), inner.into());

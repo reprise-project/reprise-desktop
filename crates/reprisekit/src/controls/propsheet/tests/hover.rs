@@ -34,16 +34,8 @@ fn a_blue_sheet_lights_the_closed_tab_under_the_pointer() {
     assert_eq!(s.tabs.hot, Some(1));
     let c = drawn(&s, &theme);
     let hot = &crate::blue::Variant::Blue.scheme().tab_item.hot;
-    assert_eq!(
-        c.get(t.x + 20, t.y),
-        hot.mark.unwrap().argb(),
-        "the hot tab's lit outline"
-    );
-    assert_eq!(
-        c.get(t.x + 20, t.y + 1),
-        hot.down[0].1.argb(),
-        "the hot tab's light band"
-    );
+    assert_eq!(c.get(t.x + 20, t.y), hot.mark.unwrap().argb(), "the hot tab's lit outline");
+    assert_eq!(c.get(t.x + 20, t.y + 1), hot.down[0].1.argb(), "the hot tab's light band");
     let open = s.layout(&text, px).tabs[0];
     let (ox, oy) = (open.x + 5, open.y + 5);
     assert_eq!(s.motion(ox, oy, s.hit(ox, oy, &text, px)), Event::Redraw);
@@ -71,11 +63,7 @@ fn a_blue_sheet_lights_its_page_and_a_tab_switch_leaves_it() {
     assert_eq!(s.click(hit), Event::Redraw);
     assert_eq!(s.tabs.open, 1);
     assert_eq!(s.tabs.hot, None, "the tab just opened is not lit");
-    assert_eq!(
-        lit(&s),
-        crate::pointer::Interaction::Idle,
-        "the page left behind"
-    );
+    assert_eq!(lit(&s), crate::pointer::Interaction::Idle, "the page left behind");
     // Ctrl+Tab with a button held lets the page left behind go of it.
     let ok = s.pages[1].index_of(OK).unwrap();
     let r = s.pages[1].items[ok].rect;

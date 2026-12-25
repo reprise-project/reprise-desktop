@@ -99,19 +99,8 @@ pub fn layout(row: Rect, cm: &ControlMetrics) -> Layout {
     let inner = Rect::new(row.x, row.y, row.width - NAV_RIGHT, row.height);
     let search = searchfield::nav_layout(inner, field_h, cm.text);
     let ax = buttons.frame().right() + NAV_ADDRESS_GAP;
-    let address = Rect::new(
-        ax,
-        search.y,
-        (search.x - NAV_SEARCH_GAP - ax).max(0),
-        field_h,
-    );
-    Layout {
-        row,
-        buttons,
-        address,
-        search,
-        splitter: None,
-    }
+    let address = Rect::new(ax, search.y, (search.x - NAV_SEARCH_GAP - ax).max(0), field_h);
+    Layout { row, buttons, address, search, splitter: None }
 }
 
 /// [`layout`] with the search field `search_w` wide at 100% text, narrowed so the address keeps
@@ -121,10 +110,7 @@ pub fn split_layout(row: Rect, search_w: i32, cm: &ControlMetrics) -> Layout {
     let u = cm.text;
     let right = lay.search.right();
     let widest = right - lay.address.x - u.len(ADDRESS_MIN) - NAV_SEARCH_GAP;
-    let w = (u.len(search_w).min(widest))
-        .max(u.len(SEARCH_MIN))
-        .min(right - row.x)
-        .max(0);
+    let w = (u.len(search_w).min(widest)).max(u.len(SEARCH_MIN)).min(right - row.x).max(0);
     lay.search.x = right - w;
     lay.search.width = w;
     lay.address.width = (lay.search.x - NAV_SEARCH_GAP - lay.address.x).max(0);
@@ -215,8 +201,7 @@ impl NavRow {
                 Event::Redraw
             }
             Hit::Search(searchfield::Hit::Field) => {
-                self.search
-                    .nav_click(lay.search, cm.text, x, extend, text, px, 1);
+                self.search.nav_click(lay.search, cm.text, x, extend, text, px, 1);
                 Event::SearchFocus
             }
             Hit::Crumbs(breadcrumb::Hit::Icon | breadcrumb::Hit::Empty) => Event::EditAddress,
@@ -253,9 +238,7 @@ impl NavRow {
         let u = cm.text;
         let right = lay.search.right();
         let widest = right - lay.address.x - u.len(ADDRESS_MIN) - NAV_SEARCH_GAP;
-        let w = (right - (x - grab) - NAV_SEARCH_GAP)
-            .min(widest)
-            .max(u.len(SEARCH_MIN));
+        let w = (right - (x - grab) - NAV_SEARCH_GAP).min(widest).max(u.len(SEARCH_MIN));
         Some(u.within(w))
     }
 
@@ -311,13 +294,7 @@ impl NavRow {
         y: i32,
     ) -> bool {
         let mut lit = self.buttons.hover(navbuttons::hit(&lay.buttons, x, y));
-        lit |= (self.search).hover(searchfield::nav_hit(
-            &self.search,
-            lay.search,
-            cm.text,
-            x,
-            y,
-        ));
+        lit |= (self.search).hover(searchfield::nav_hit(&self.search, lay.search, cm.text, x, y));
         if lay.address.contains(x, y) && !editing {
             let bl = self.crumbs_layout(lay, text, px, cm);
             lit |= self.crumbs.hover(breadcrumb::hit(&self.crumbs, &bl, x, y));
@@ -451,10 +428,7 @@ pub fn draw(
     if focus.is_some() || c.reaches_rows(row.scaled(p.s), cm.rebar.closing * p.s) {
         draw_parts(c, text, p, nr, lay, field, focus, caret, px, cm);
     }
-    let edge = p
-        .look
-        .style()
-        .filter(|st| st.part(Part::ClientTopEdge).is_some());
+    let edge = p.look.style().filter(|st| st.part(Part::ClientTopEdge).is_some());
     match edge {
         Some(st) => {
             let foot = Rect::new(row.x, row.bottom(), row.width, cm.rebar.closing);

@@ -22,10 +22,7 @@ fn test_ctx() -> Ctx {
 
 fn started(dir: &Path) -> Notes {
     let mut n = Notes::new(Some(dir.to_path_buf()), false);
-    assert_eq!(
-        n.start(repriseapp::Waker::noop()),
-        repriseapp::Start::Continue
-    );
+    assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Continue);
     n
 }
 
@@ -65,13 +62,7 @@ fn typing_draws_the_lines_it_changes() {
             let window = NOTE_SIZE.0 * NOTE_SIZE.1;
             let mut w = FrameCheck::new(&mut n, win, Target::plain(scale), &mut ctx);
             let undo = edit_key('z' as u32, EditKey::Undo);
-            for ev in [
-                typed("g"),
-                typed("j"),
-                sym_key(keysym::DOWN),
-                typed("w"),
-                undo,
-            ] {
+            for ev in [typed("g"), typed("j"), sym_key(keysym::DOWN), typed("w"), undo] {
                 let what = format!("{look:?}, {ev:?}");
                 let Event::Key(k) = &ev else { unreachable!() };
                 let up = Event::KeyUp(k.clone());
@@ -90,11 +81,7 @@ fn typing_draws_the_lines_it_changes() {
             let esc = sym_key(keysym::ESCAPE);
             assert_eq!(w.event(&mut n, esc, &mut ctx), Frame::Whole);
             w.event(&mut n, press(60, 60, BTN_LEFT), &mut ctx);
-            w.event(
-                &mut n,
-                Event::Pointer(PointerInput::Motion { x: 90, y: 90 }),
-                &mut ctx,
-            );
+            w.event(&mut n, Event::Pointer(PointerInput::Motion { x: 90, y: 90 }), &mut ctx);
             w.event(&mut n, release(90, 90), &mut ctx);
         }
     }
@@ -119,31 +106,15 @@ fn char_key(c: char) -> Event {
 }
 
 fn sym_key(sym: u32) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods::default(),
-        edit: None,
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
 }
 
 fn press(x: i32, y: i32, button: u32) -> Event {
-    Event::Pointer(PointerInput::Press {
-        x,
-        y,
-        button,
-        time: 0,
-        mods: Mods::default(),
-    })
+    Event::Pointer(PointerInput::Press { x, y, button, time: 0, mods: Mods::default() })
 }
 
 fn release(x: i32, y: i32) -> Event {
-    Event::Pointer(PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    })
+    Event::Pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() })
 }
 
 fn click(n: &mut Notes, win: WinId, (x, y): (i32, i32), ctx: &mut Ctx) -> Reply {
@@ -168,11 +139,7 @@ fn a_first_start_opens_one_empty_note_and_keeps_it() {
     assert_eq!(kids[0].title, "Sticky Note");
     assert_eq!(kids[0].size, NOTE_SIZE);
     assert_eq!(n.parent(kids[0].id), None, "a window of its own");
-    assert_eq!(
-        kept(dir.path()).len(),
-        1,
-        "written before anything is typed"
-    );
+    assert_eq!(kept(dir.path()).len(), 1, "written before anything is typed");
 }
 
 #[test]
@@ -192,10 +159,7 @@ fn a_shift_press_selects_from_the_caret() {
             y: r.y + 4,
             button: BTN_LEFT,
             time,
-            mods: Mods {
-                shift,
-                ..Mods::default()
-            },
+            mods: Mods { shift, ..Mods::default() },
         };
         n.event(win, Event::Pointer(press), &mut ctx);
         n.event(win, release(x, r.y + 4), &mut ctx);
@@ -209,20 +173,13 @@ fn a_shift_press_selects_from_the_caret() {
 fn alt_and_a_letter_types_nothing() {
     let mut ctx = test_ctx();
     let mut n = Notes::new(None, false);
-    let win = n.add(Saved {
-        id: "1".into(),
-        text: "milk".into(),
-        colour: Colour::Yellow,
-        size: None,
-    });
+    let win =
+        n.add(Saved { id: "1".into(), text: "milk".into(), colour: Colour::Yellow, size: None });
     let key = |alt: bool| {
         Event::Key(KeyInput {
             sym: 'z' as u32,
             utf8: Some("z".into()),
-            mods: Mods {
-                alt,
-                ..Mods::default()
-            },
+            mods: Mods { alt, ..Mods::default() },
             edit: Some(EditKey::Insert("z".into())),
         })
     };
@@ -246,10 +203,7 @@ fn a_new_note_grows_with_the_text_size() {
 fn a_login_start_with_no_notes_ends_at_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut n = Notes::new(Some(dir.path().to_path_buf()), true);
-    assert_eq!(
-        n.start(repriseapp::Waker::noop()),
-        repriseapp::Start::Exit(0)
-    );
+    assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Exit(0));
     assert!(kept(dir.path()).is_empty(), "no note made");
 }
 
@@ -271,15 +225,9 @@ fn a_failed_save_is_kept_pending_and_told_once() {
         error.close();
         assert_eq!(n.parent(shown), Some(win));
         assert!(n.save_due(later() + Autosave::DELAY));
-        assert!(
-            !n.notes[0].error.is_shown(),
-            "a second failure in a row is not told again"
-        );
+        assert!(!n.notes[0].error.is_shown(), "a second failure in a row is not told again");
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert!(
-            !n.save_due(later() + 2 * Autosave::DELAY),
-            "the retry went through"
-        );
+        assert!(!n.save_due(later() + 2 * Autosave::DELAY), "the retry went through");
         assert_eq!(kept(dir.path())[0].text, "Buy milk");
     }
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -312,10 +260,7 @@ fn moving_the_caret_waits_on_no_write() {
         sym: keysym::LEFT,
         utf8: None,
         mods: Mods::default(),
-        edit: Some(EditKey::Left {
-            select: true,
-            word: false,
-        }),
+        edit: Some(EditKey::Left { select: true, word: false }),
     });
     let reply = n.event(win, left, &mut ctx);
     assert!(reply.redraw, "the caret moved");
@@ -337,26 +282,15 @@ fn a_close_writes_what_waits_and_ends_the_program() {
 #[test]
 fn kept_notes_come_back_with_their_text_colour_size_and_own_place() {
     let dir = tempfile::tempdir().unwrap();
-    for (id, text, colour) in [
-        ("1", "one", Colour::Green),
-        ("2", "two\nlines", Colour::Blue),
-    ] {
+    for (id, text, colour) in [("1", "one", Colour::Green), ("2", "two\nlines", Colour::Blue)] {
         store::write(
             dir.path(),
-            &Saved {
-                id: id.into(),
-                text: text.into(),
-                colour,
-                size: Some((300, 220)),
-            },
+            &Saved { id: id.into(), text: text.into(), colour, size: Some((300, 220)) },
         )
         .unwrap();
     }
     let mut n = Notes::new(Some(dir.path().to_path_buf()), true);
-    assert_eq!(
-        n.start(repriseapp::Waker::noop()),
-        repriseapp::Start::Continue
-    );
+    assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Continue);
     let kids = n.children();
     let titles: Vec<&str> = kids.iter().map(|k| k.title.as_str()).collect();
     assert_eq!(titles, ["one", "two"]);
@@ -485,10 +419,7 @@ fn plus_opens_a_note_in_the_same_colour_and_ctrl_n_too() {
         Event::Key(KeyInput {
             sym: 0x6e,
             utf8: Some("n".into()),
-            mods: Mods {
-                ctrl: true,
-                ..Mods::default()
-            },
+            mods: Mods { ctrl: true, ..Mods::default() },
             edit: None,
         }),
         &mut ctx,
@@ -527,10 +458,7 @@ fn x_deletes_an_empty_note_at_once_and_asks_for_one_with_text() {
     let reply = n.event(ask, sym_key(keysym::RETURN), &mut ctx);
     assert!(n.notes.is_empty());
     assert!(reply.quit, "the last note gone ends the program");
-    assert!(
-        std::fs::read_dir(dir.path()).unwrap().next().is_none(),
-        "its files went too"
-    );
+    assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none(), "its files went too");
 }
 
 #[test]
@@ -555,11 +483,7 @@ fn a_delete_question_stays_on_its_note_and_answers_for_it_when_another_note_asks
     n.event(ask_a, sym_key(keysym::RETURN), &mut ctx);
     assert_eq!(n.notes.len(), 1, "Yes on A's question deletes A");
     assert_eq!(n.notes[0].win, b);
-    assert_eq!(
-        n.notes[0].asks.win(),
-        Some(ask_b),
-        "B's question is still up"
-    );
+    assert_eq!(n.notes[0].asks.win(), Some(ask_b), "B's question is still up");
     n.event(ask_b, sym_key(keysym::ESCAPE), &mut ctx);
     assert_eq!(n.notes.len(), 1, "No on B's question keeps B");
 }
@@ -578,11 +502,7 @@ fn a_note_has_no_frame_and_its_strip_and_edges_move_and_resize_it() {
     let corner = Grip::Resize(reprisekit::frame::Edges::BOTTOM | reprisekit::frame::Edges::RIGHT);
     assert_eq!(n.grip(win, (w - 1, h - 1), NOTE_SIZE), Some(corner));
     n.open_menu(win, (20, 40), false, &ctx);
-    assert_eq!(
-        n.grip(win, (w / 2, 10), NOTE_SIZE),
-        None,
-        "the menu takes the press"
-    );
+    assert_eq!(n.grip(win, (w / 2, 10), NOTE_SIZE), None, "the menu takes the press");
     assert_eq!(n.grip(win.named_in("confirm"), (1, 1), NOTE_SIZE), None);
 }
 
@@ -605,11 +525,7 @@ fn long_note_in(theme: Theme, scale: i32, light: fn() -> Option<Theme>) -> Canva
         size: None,
     });
     n.event(win, Event::Focus(true), &mut ctx);
-    n.event(
-        win,
-        Event::Pointer(PointerInput::Motion { x: 8, y: 8 }),
-        &mut ctx,
-    );
+    n.event(win, Event::Pointer(PointerInput::Motion { x: 8, y: 8 }), &mut ctx);
     let mut c = Canvas::with_scale(NOTE_SIZE.0 as u32, NOTE_SIZE.1 as u32, scale);
     ctx.at_scale(scale, |ctx| n.draw(win, &mut c, ctx));
     c
@@ -640,11 +556,7 @@ fn a_note_in_a_dark_interface_draws_as_in_its_light_one() {
     }
     for scale in [1, 2] {
         for (name, mode, light) in [
-            (
-                "Blue",
-                blue as fn(bool) -> Theme,
-                (|| Some(blue(false))) as fn() -> _,
-            ),
+            ("Blue", blue as fn(bool) -> Theme, (|| Some(blue(false))) as fn() -> _),
             ("Glass", glass, || Some(glass(false))),
         ] {
             let dark = long_note_in(mode(true), scale, light);
@@ -677,12 +589,7 @@ fn the_edit_and_its_scroll_bar_leave_the_edge_whole_in_every_interface() {
 }
 
 fn edit_key(sym: u32, edit: EditKey) -> Event {
-    Event::Key(KeyInput {
-        sym,
-        utf8: None,
-        mods: Mods::default(),
-        edit: Some(edit),
-    })
+    Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: Some(edit) })
 }
 
 const PARAGRAPH: &str = "Call the plumber about the sink before Friday, and ask whether the old tap \
@@ -692,12 +599,8 @@ const PARAGRAPH: &str = "Call the plumber about the sink before Friday, and ask 
 fn a_long_paragraph_wraps_and_rewraps_when_the_note_is_resized() {
     let mut ctx = test_ctx();
     let mut n = Notes::new(None, false);
-    let win = n.add(Saved {
-        id: "1".into(),
-        text: PARAGRAPH.into(),
-        colour: Colour::Yellow,
-        size: None,
-    });
+    let win =
+        n.add(Saved { id: "1".into(), text: PARAGRAPH.into(), colour: Colour::Yellow, size: None });
     n.event(win, Event::Focus(true), &mut ctx);
     let rows = |n: &Notes, ctx: &Ctx| {
         let lay = n.edit_layout(n.note(win).unwrap(), ctx);
@@ -706,31 +609,16 @@ fn a_long_paragraph_wraps_and_rewraps_when_the_note_is_resized() {
     };
     let narrow = rows(&n, &ctx);
     assert!(narrow > 2, "{narrow} rows");
-    n.event(
-        win,
-        edit_key(keysym::END, EditKey::End { select: false }),
-        &mut ctx,
-    );
+    n.event(win, edit_key(keysym::END, EditKey::End { select: false }), &mut ctx);
     let end = n.notes[0].edit.caret();
     assert!(end.col < PARAGRAPH.len(), "End stays on the first row");
     n.event(win, sym_key(keysym::DOWN), &mut ctx);
-    n.event(
-        win,
-        edit_key(keysym::HOME, EditKey::Home { select: false }),
-        &mut ctx,
-    );
-    assert_eq!(
-        n.notes[0].edit.caret().col,
-        end.col + 1,
-        "the second row's start"
-    );
+    n.event(win, edit_key(keysym::HOME, EditKey::Home { select: false }), &mut ctx);
+    assert_eq!(n.notes[0].edit.caret().col, end.col + 1, "the second row's start");
     ctx.size = (NOTE_SIZE.0 * 2, NOTE_SIZE.1);
     n.event(win, Event::Resized, &mut ctx);
     let wide = rows(&n, &ctx);
-    assert!(
-        wide < narrow,
-        "{wide} rows at twice the width, {narrow} before"
-    );
+    assert!(wide < narrow, "{wide} rows at twice the width, {narrow} before");
 }
 
 #[test]
@@ -748,16 +636,8 @@ fn a_wrapped_note_pins_in_every_interface_at_scale_1_and_2() {
                 size: None,
             });
             n.event(win, Event::Focus(true), &mut ctx);
-            n.event(
-                win,
-                edit_key(keysym::END, EditKey::End { select: false }),
-                &mut ctx,
-            );
-            n.event(
-                win,
-                Event::Pointer(PointerInput::Motion { x: 8, y: 8 }),
-                &mut ctx,
-            );
+            n.event(win, edit_key(keysym::END, EditKey::End { select: false }), &mut ctx);
+            n.event(win, Event::Pointer(PointerInput::Motion { x: 8, y: 8 }), &mut ctx);
             let mut c = Canvas::with_scale(NOTE_SIZE.0 as u32, NOTE_SIZE.1 as u32, scale);
             ctx.at_scale(scale, |ctx| n.draw(win, &mut c, ctx));
             got.push((format!("{i:?}@{scale}"), fnv(&c)));
@@ -792,12 +672,7 @@ fn wake_until(n: &mut Notes, what: &str, done: impl Fn(&Notes, &Reply) -> bool) 
 }
 
 fn keep(dir: &Path, id: &str, text: &str) {
-    let saved = Saved {
-        id: id.into(),
-        text: text.into(),
-        colour: Colour::Green,
-        size: None,
-    };
+    let saved = Saved { id: id.into(), text: text.into(), colour: Colour::Green, size: None };
     store::write(dir, &saved).unwrap();
 }
 
@@ -809,24 +684,14 @@ fn a_start_on_a_folder_that_does_not_answer_opens_a_note_and_adds_the_kept_ones_
     let go = stop_home(&n);
     let start = Instant::now();
     n.load();
-    assert_eq!(
-        n.start(repriseapp::Waker::noop()),
-        repriseapp::Start::Continue
-    );
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "the start waited on the folder"
-    );
+    assert_eq!(n.start(repriseapp::Waker::noop()), repriseapp::Start::Continue);
+    assert!(start.elapsed() < Duration::from_secs(5), "the start waited on the folder");
     assert_eq!(n.notes.len(), 1, "a new note shows at once");
     go.send(()).unwrap();
-    let reply = wake_until(&mut n, "the kept note never landed", |n, _| {
-        n.notes.len() == 2
-    });
+    let reply = wake_until(&mut n, "the kept note never landed", |n, _| n.notes.len() == 2);
     assert!(reply.redraw_all && !reply.quit);
     assert!(n.notes.iter().any(|n| n.edit.text() == "kept"));
-    wake_until(&mut n, "the new note was never written", |_, _| {
-        kept(dir.path()).len() == 2
-    });
+    wake_until(&mut n, "the new note was never written", |_, _| kept(dir.path()).len() == 2);
 }
 
 #[test]
@@ -857,19 +722,11 @@ fn a_note_deleted_while_its_save_waits_on_the_folder_stays_deleted() {
     let start = Instant::now();
     assert!(!n.save_due(later()), "the save is out");
     n.delete(win);
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "the loop waited on the folder"
-    );
+    assert!(start.elapsed() < Duration::from_secs(5), "the loop waited on the folder");
     go.send(()).unwrap();
     let synced = n.home.send(|| ());
-    synced
-        .wait(Duration::from_secs(30))
-        .expect("the worker ran");
-    assert!(
-        kept(dir.path()).is_empty(),
-        "the save left behind did not bring it back"
-    );
+    synced.wait(Duration::from_secs(30)).expect("the worker ran");
+    assert!(kept(dir.path()).is_empty(), "the save left behind did not bring it back");
 }
 
 #[test]
@@ -886,17 +743,13 @@ fn a_save_that_fails_past_the_wait_is_told_on_a_wake() {
     // Root writes into any folder, so there is nothing to check.
     if std::fs::File::create(dir.path().join("probe")).is_err() {
         go.send(()).unwrap();
-        wake_until(&mut n, "the failure was never told", |n, _| {
-            n.notes[0].error.is_shown()
-        });
+        wake_until(&mut n, "the failure was never told", |n, _| n.notes[0].error.is_shown());
         assert!(n.notes[0].save.pending(), "the save is tried again");
         std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
         let go = stop_home(&n);
         assert!(!n.save_due(later()), "the retry is out");
         go.send(()).unwrap();
-        wake_until(&mut n, "the late save never cleared the failure", |n, _| {
-            !n.failing
-        });
+        wake_until(&mut n, "the late save never cleared the failure", |n, _| !n.failing);
     }
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
@@ -930,11 +783,7 @@ fn asks_to_close_unsaved(n: &Notes) -> WinId {
     let note = &n.notes[0];
     let (b, ask) = note.asks.up().expect("the question is up");
     assert_eq!((*ask, b.fields.default), (Ask::CloseUnsaved, 1));
-    assert!(
-        b.fields.text.contains("Permission denied"),
-        "{}",
-        b.fields.text
-    );
+    assert!(b.fields.text.contains("Permission denied"), "{}", b.fields.text);
     assert!(!note.error.is_shown(), "one box says why");
     assert_eq!(note.edit.text(), "Buy milk");
     assert!(!n.closing && n.children().iter().any(|c| c.id == note.win));
@@ -978,10 +827,7 @@ fn the_box_that_says_a_note_was_not_saved_holds_back_no_close() {
         let shown = n.notes[0].error.win().expect("the box");
         let kids = n.children();
         let child = kids.iter().find(|c| c.id == shown).expect("its window");
-        assert!(
-            !child.modal,
-            "a modal box would keep the close from the note"
-        );
+        assert!(!child.modal, "a modal box would keep the close from the note");
         assert!(!n.event(win, Event::CloseRequest, &mut ctx).quit);
         asks_to_close_unsaved(&n);
     }
@@ -1031,19 +877,11 @@ fn a_new_note_with_a_kept_notes_id_takes_a_fresh_one_and_leaves_the_kept_note_wh
     // Kept from before the clock stepped back to the new note's millisecond.
     keep(dir.path(), &id, "kept");
     go.send(()).unwrap();
-    wake_until(&mut n, "the kept note never landed", |n, _| {
-        n.notes.len() == 2
-    });
+    wake_until(&mut n, "the kept note never landed", |n, _| n.notes.len() == 2);
     let new = n.note(win).unwrap();
     assert_ne!(new.id, id, "the new note took a fresh id");
-    assert!(
-        n.notes
-            .iter()
-            .any(|k| k.id == id && k.edit.text() == "kept")
-    );
-    wake_until(&mut n, "the new note was never written", |_, _| {
-        kept(dir.path()).len() == 2
-    });
+    assert!(n.notes.iter().any(|k| k.id == id && k.edit.text() == "kept"));
+    wake_until(&mut n, "the new note was never written", |_, _| kept(dir.path()).len() == 2);
     let on_disk = kept(dir.path());
     let text_of = |id: &str| on_disk.iter().find(|s| s.id == id).map(|s| s.text.clone());
     assert_eq!(text_of(&id).as_deref(), Some("kept"));
@@ -1070,11 +908,7 @@ fn a_new_note_with_an_unreadable_notes_id_leaves_that_file_alone() {
     });
     assert_ne!(n.note(win).unwrap().id, id, "the new note took a fresh id");
     assert_eq!(kept(dir.path())[0].text, "new");
-    assert_eq!(
-        std::fs::read(&file).unwrap(),
-        bytes,
-        "the unreadable note is whole"
-    );
+    assert_eq!(std::fs::read(&file).unwrap(), bytes, "the unreadable note is whole");
 }
 
 #[test]

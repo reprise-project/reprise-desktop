@@ -26,18 +26,10 @@ pub fn lines(state: &State) -> Vec<String> {
     let mut out = Vec::new();
     let pos = state.pointer_location();
     let hit = state.scene_hit(pos);
-    out.push(format!(
-        "pointer at {:.0},{:.0} over {}",
-        pos.x,
-        pos.y,
-        describe_hit(state, &hit)
-    ));
+    out.push(format!("pointer at {:.0},{:.0} over {}", pos.x, pos.y, describe_hit(state, &hit)));
     let pointer = state.seat.get_pointer();
     let focus = (pointer.as_ref()).and_then(|p| p.current_focus());
-    out.push(format!(
-        "pointer focus: {}",
-        describe_focus(state, focus.as_ref())
-    ));
+    out.push(format!("pointer focus: {}", describe_focus(state, focus.as_ref())));
     out.push(format!("pointer grab: {}", grab(state)));
     out.push(format!(
         "buttons: down {} seat {:?} commit {:?} bind {:?} consent {:?} wake {}",
@@ -59,17 +51,10 @@ pub fn lines(state: &State) -> Vec<String> {
         state.panels.colorpick.is_some(),
     ));
     for bar in &state.bars {
-        out.push(format!(
-            "taskbar {}: {}",
-            bar.output.name(),
-            bar.input_parts()
-        ));
+        out.push(format!("taskbar {}: {}", bar.output.name(), bar.input_parts()));
     }
     if let Some(k) = &state.bar_shared.keys {
-        let on = state
-            .bar(k.bar)
-            .map(|b| b.output.name())
-            .unwrap_or_default();
+        let on = state.bar(k.bar).map(|b| b.output.name()).unwrap_or_default();
         out.push(format!("taskbar keys: {on} at {:?}", k.at));
     }
     let open: Vec<_> = Popup::open(state).map(|p| format!("{p:?}")).collect();
@@ -90,9 +75,7 @@ pub fn lines(state: &State) -> Vec<String> {
     let kfocus = (keyboard.as_ref()).and_then(|k| k.current_focus());
     out.push(format!(
         "keyboard focus: {}{}",
-        kfocus
-            .as_ref()
-            .map_or("none".into(), |s| describe_surface(state, s)),
+        kfocus.as_ref().map_or("none".into(), |s| describe_surface(state, s)),
         match keyboard.is_some_and(|k| k.is_grabbed()) {
             true => ", grabbed",
             false => "",
@@ -100,9 +83,7 @@ pub fn lines(state: &State) -> Vec<String> {
     ));
     out.push(format!(
         "focused window: {}",
-        state
-            .focused
-            .map_or("none".into(), |w| describe_window(state, w))
+        state.focused.map_or("none".into(), |w| describe_window(state, w))
     ));
     out.push(format!("constraint: {}", constraint(state)));
     out
@@ -147,11 +128,7 @@ fn describe_window(state: &State, w: crate::window::WindowId) -> String {
 
 fn describe_surface(state: &State, surface: &WlSurface) -> String {
     let root = crate::constraint::root_of(surface);
-    let sub = if &root != surface {
-        "subsurface of "
-    } else {
-        ""
-    };
+    let sub = if &root != surface { "subsurface of " } else { "" };
     if let Some(w) = state.window_for_surface(&root) {
         return format!("{sub}{}", describe_window(state, w));
     }
@@ -255,10 +232,7 @@ mod tests {
             h.dispatch();
             let before = lines(&h.state);
             assert!(has(&before, "popups: none"), "{style}: {before:#?}");
-            assert!(
-                has(&before, "taskbar TEST-1: held start=false"),
-                "{style}: {before:#?}"
-            );
+            assert!(has(&before, "taskbar TEST-1: held start=false"), "{style}: {before:#?}");
             let bar = h.state.bars[0].tree;
             h.state.toggle_start(bar);
             let open = lines(&h.state);
@@ -278,20 +252,14 @@ mod tests {
         let w = h.state.focused.expect("the window has the keyboard");
         let idle = lines(&h.state);
         assert!(has(&idle, "pointer grab: none"), "{idle:#?}");
-        assert!(
-            has(&idle, &format!("keyboard focus: window {w:?} (test.app)")),
-            "{idle:#?}"
-        );
+        assert!(has(&idle, &format!("keyboard focus: window {w:?} (test.app)")), "{idle:#?}");
         h.map_popup(&mut c, t, 100, 80);
         let held = lines(&h.state);
         assert!(has(&held, "pointer grab: client popup"), "{held:#?}");
         assert!(has(&held, "client popups: open"), "{held:#?}");
         assert!(!has(&held, "Notes"), "no window title: {held:#?}");
         assert!(
-            has(
-                &held,
-                &format!("keyboard focus: popup of window {w:?} (test.app), grabbed")
-            ),
+            has(&held, &format!("keyboard focus: popup of window {w:?} (test.app), grabbed")),
             "{held:#?}"
         );
     }

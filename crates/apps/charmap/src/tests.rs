@@ -19,17 +19,12 @@ fn window() -> CharMapWindow {
 }
 
 fn key(sym: u32, ctrl: bool) -> Event {
-    let utf8 = char::from_u32(sym)
-        .filter(|c| c.is_ascii_graphic())
-        .map(String::from);
+    let utf8 = char::from_u32(sym).filter(|c| c.is_ascii_graphic()).map(String::from);
     Event::Key(KeyInput {
         sym,
         edit: reprisekit::textedit::key_for(sym, ctrl, false, utf8.as_deref()),
         utf8,
-        mods: Mods {
-            ctrl,
-            ..Default::default()
-        },
+        mods: Mods { ctrl, ..Default::default() },
     })
 }
 
@@ -54,11 +49,7 @@ fn arrows_move_the_pick_and_enter_adds_it_to_copy() {
     w.event(MAIN, key(keysym::RETURN, false), &mut ctx);
     assert_eq!(w.form.edit_text(charmap::TO_COPY), want.to_string());
     let reply = w.event(MAIN, key(0x63, true), &mut ctx);
-    assert_eq!(
-        reply.copy,
-        Some(want.to_string()),
-        "Ctrl+C on the grid copies the pick"
-    );
+    assert_eq!(reply.copy, Some(want.to_string()), "Ctrl+C on the grid copies the pick");
 }
 
 #[test]
@@ -69,11 +60,7 @@ fn a_double_click_appends_and_copy_puts_the_field_on_the_clipboard() {
     let at = (r.x + 3, r.y + 3);
     w.event(MAIN, press(at, 1000), &mut ctx);
     assert_eq!(w.map.picked(), Some('#'));
-    assert_eq!(
-        w.form.edit_text(charmap::TO_COPY),
-        "",
-        "one click only picks"
-    );
+    assert_eq!(w.form.edit_text(charmap::TO_COPY), "", "one click only picks");
     w.event(MAIN, press(at, 1100), &mut ctx);
     assert_eq!(w.form.edit_text(charmap::TO_COPY), "#");
     w.form_event(form::Event::Pressed(charmap::SELECT), &ctx);
@@ -117,10 +104,7 @@ fn a_search_narrows_the_grid() {
         edit.key(EditKey::Insert("digit".into()));
     }
     w.form_event(form::Event::Changed(charmap::SEARCH), &ctx);
-    assert_eq!(
-        w.map.shown,
-        ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
-    );
+    assert_eq!(w.map.shown, ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
     assert_eq!(w.map.picked(), Some('0'));
 }
 
@@ -135,10 +119,7 @@ fn the_window_follows_the_text_size_and_asks_once() {
     let reply = w.event(MAIN, Event::Resized, &mut ctx);
     assert_eq!(reply.size, Some(grown));
     let reply = w.event(MAIN, Event::Resized, &mut ctx);
-    assert_eq!(
-        reply.size, None,
-        "a window held at its old size is not asked again"
-    );
+    assert_eq!(reply.size, None, "a window held at its old size is not asked again");
 }
 
 #[test]

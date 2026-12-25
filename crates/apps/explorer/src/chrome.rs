@@ -50,12 +50,8 @@ impl Explorer {
         let px = toolbar::big_icon(ctx.theme.text);
         let (waits, icons) = (&mut self.chrome_waits, &mut ctx.icons);
         let mut icon = |names: &[&str]| chrome_icon_unread(waits, icons, names, px);
-        let (back, forward, up, folders) = (
-            icon(&["go-previous"]),
-            icon(&["go-next"]),
-            icon(&["go-up"]),
-            icon(&["folder"]),
-        );
+        let (back, forward, up, folders) =
+            (icon(&["go-previous"]), icon(&["go-next"]), icon(&["go-up"]), icon(&["folder"]));
         // Few themes carry a view icon, so the drawn one stands in rather than the program icon.
         let scale = icons.scale();
         let views = (waits.first(icons, &["view-list"], px))
@@ -73,12 +69,7 @@ impl Explorer {
                 label: Some(String::new()),
                 enabled: false,
             },
-            toolbar::Item::Button {
-                id: toolbar::UP,
-                icon: up,
-                label: None,
-                enabled: true,
-            },
+            toolbar::Item::Button { id: toolbar::UP, icon: up, label: None, enabled: true },
             toolbar::Item::Separator,
             toolbar::Item::Button {
                 id: toolbar::FOLDERS,
@@ -231,9 +222,8 @@ impl Explorer {
             &|n| ctx.icons.has_unread(n),
         );
         let waits = &mut self.chrome_waits;
-        self.new_icons = (names.iter())
-            .map(|n| waits.first(&mut ctx.icons, &[n.as_deref()?], px))
-            .collect();
+        self.new_icons =
+            (names.iter()).map(|n| waits.first(&mut ctx.icons, &[n.as_deref()?], px)).collect();
     }
 
     /// Fetches the chrome's icons again once the names their stand-ins waited on landed.
@@ -255,11 +245,7 @@ impl Explorer {
             .map(|names| self.chrome_waits.first(&mut ctx.icons, names, px));
         self.special_icons = (self.specials.iter())
             .map(|&(_, name)| {
-                (
-                    name,
-                    self.chrome_waits
-                        .first(&mut ctx.icons, &[name, "folder"], px),
-                )
+                (name, self.chrome_waits.first(&mut ctx.icons, &[name, "folder"], px))
             })
             .collect();
         self.wear_new_icons(ctx);
@@ -271,14 +257,8 @@ impl Explorer {
     /// The status panels, task pane and toolbar's enabled states, which every navigation and selection
     /// change moves. Menus are not rebuilt here: every key and press syncs them before the bar can open.
     pub(crate) fn refresh_chrome(&mut self, ctx: &mut Ctx) {
-        let chosen: Vec<usize> = self
-            .sv
-            .selection
-            .set
-            .iter()
-            .copied()
-            .filter(|&i| i < self.items.len())
-            .collect();
+        let chosen: Vec<usize> =
+            self.sv.selection.set.iter().copied().filter(|&i| i < self.items.len()).collect();
         // With nothing selected the panels count the whole folder; with a selection they count it instead.
         let sized: Box<dyn Iterator<Item = &Item>> = if chosen.is_empty() {
             Box::new(self.items.iter())
@@ -318,11 +298,8 @@ impl Explorer {
         {
             let links = (self.archives).links_in(file, inner, self.folders.show_hidden);
             if links > 0 {
-                self.status.panels[0].text = tr!(
-                    "status-objects-links",
-                    objects = self.items.len(),
-                    links = links
-                );
+                self.status.panels[0].text =
+                    tr!("status-objects-links", objects = self.items.len(), links = links);
             }
         }
         if chosen.is_empty()
@@ -386,10 +363,7 @@ impl Explorer {
                 toolbar::Item::Separator => {}
             }
         }
-        (
-            self.navrow.buttons.can_back,
-            self.navrow.buttons.can_forward,
-        ) = (back, fwd);
+        (self.navrow.buttons.can_back, self.navrow.buttons.can_forward) = (back, fwd);
         self.sync_details(ctx);
         self.cmdbar.pane_shown = self.settings.preview_pane;
         self.sync_pane(ctx);
@@ -408,10 +382,8 @@ impl Explorer {
             Place::Archive(..) => BarPlace::Archive,
             _ => BarPlace::Folder,
         };
-        let chosen: Vec<usize> = (self.sv.selection.set.iter())
-            .copied()
-            .filter(|&i| i < self.items.len())
-            .collect();
+        let chosen: Vec<usize> =
+            (self.sv.selection.set.iter()).copied().filter(|&i| i < self.items.len()).collect();
         let picked = match chosen[..] {
             [] => Picked::Nothing,
             [i] if self.place == Place::Computer => Picked::Drive {
@@ -454,11 +426,7 @@ impl Explorer {
         let (menu, waits) = match part {
             Hit::Item(i) => match self.cmdbar_acts.get(i).cloned() {
                 Some(BarAct { menu: Some(m), .. })
-                    if self
-                        .cmdbar
-                        .left
-                        .get(i)
-                        .is_some_and(|it| it.drop == Drop::Menu) =>
+                    if self.cmdbar.left.get(i).is_some_and(|it| it.drop == Drop::Menu) =>
                 {
                     self.bar_menu(m, ctx)
                 }
@@ -531,13 +499,7 @@ impl Explorer {
 
     pub fn cmdbar_layout(&self, rect: Rect, ctx: &Ctx) -> commandbar::Layout {
         let t = &ctx.theme;
-        commandbar::layout(
-            &self.cmdbar,
-            rect,
-            &ctx.text,
-            t.fonts.size_px,
-            &t.controls(),
-        )
+        commandbar::layout(&self.cmdbar, rect, &ctx.text, t.fonts.size_px, &t.controls())
     }
 
     pub fn more_held(&self) -> bool {
@@ -548,9 +510,7 @@ impl Explorer {
     /// window holds the keyboard.
     pub fn cmdbar_shown(&self) -> Commandbar {
         Commandbar {
-            pressed: (self.popup.as_ref())
-                .and_then(|p| p.from_bar)
-                .or(self.cmdbar.pressed),
+            pressed: (self.popup.as_ref()).and_then(|p| p.from_bar).or(self.cmdbar.pressed),
             focus: self.cmdbar.focus.filter(|_| self.keyboard),
             ..self.cmdbar.clone()
         }
@@ -621,10 +581,7 @@ pub(crate) fn crumbs_for(
 ) -> (Vec<Crumb>, Vec<Place>) {
     let places = crumb_places(place, &drive_mounts(drives, shares));
     let crumbs = (places.iter())
-        .map(|p| Crumb {
-            label: crumb_label(p, drives, shares),
-            target: crumb_target(p, shares),
-        })
+        .map(|p| Crumb { label: crumb_label(p, drives, shares), target: crumb_target(p, shares) })
         .collect();
     (crumbs, places)
 }
@@ -679,11 +636,7 @@ struct Worn {
 
 impl Worn {
     fn new() -> Worn {
-        Worn {
-            menu: Menu::default(),
-            names: Vec::new(),
-            waits: IconWaits::default(),
-        }
+        Worn { menu: Menu::default(), names: Vec::new(), waits: IconWaits::default() }
     }
 
     /// A row going to `place`, wearing the icon file `file` or else the first of `names` the
@@ -752,13 +705,7 @@ impl Explorer {
                 }
                 foldertree::Own::None | foldertree::Own::Mount | foldertree::Own::Unread => None,
             };
-            m.row(
-                item,
-                Command::GoTo(place.clone()),
-                (file, names),
-                &mut ctx.icons,
-                px,
-            );
+            m.row(item, Command::GoTo(place.clone()), (file, names), &mut ctx.icons, px);
         }
         if rows.is_empty() {
             let empty = MenuItem::entry(tr!("chrome-crumb-menu-empty")).enabled(false);
@@ -778,19 +725,11 @@ impl Explorer {
         let places = crumb_places(&self.place, &self.drive_mounts);
         let px = crate::fileops::menu_icon_px(&ctx.theme);
         let mut m = Worn::new();
-        let n = folded
-            .min(self.navrow.crumbs.crumbs.len())
-            .min(places.len());
+        let n = folded.min(self.navrow.crumbs.crumbs.len()).min(places.len());
         for (c, place) in self.navrow.crumbs.crumbs[..n].iter().zip(&places).rev() {
             let names = self.place_icon_names(place);
             let item = MenuItem::entry(c.label.clone());
-            m.row(
-                item,
-                Command::Navigate(c.target.clone()),
-                (None, names),
-                &mut ctx.icons,
-                px,
-            );
+            m.row(item, Command::Navigate(c.target.clone()), (None, names), &mut ctx.icons, px);
         }
         if n == 0 {
             return None;
@@ -800,13 +739,7 @@ impl Explorer {
         for (label, place) in self.nav_places().1 {
             let names = self.place_icon_names(&place);
             let item = MenuItem::entry(label).bold(root == Some(&place));
-            m.row(
-                item,
-                Command::GoTo(place),
-                (None, names),
-                &mut ctx.icons,
-                px,
-            );
+            m.row(item, Command::GoTo(place), (None, names), &mut ctx.icons, px);
         }
         Some(m.popup(at, ctx))
     }
@@ -836,12 +769,7 @@ impl Explorer {
             Ok(rows) => self.crumb_menu(&rows, current.as_ref(), ctx),
             Err(job) => {
                 let shown = self.crumb_menu(&[], None, ctx);
-                self.crumb_menu = Some(CrumbMenu {
-                    shown: shown.menu.clone(),
-                    at,
-                    current,
-                    job,
-                });
+                self.crumb_menu = Some(CrumbMenu { shown: shown.menu.clone(), at, current, job });
                 shown
             }
         };
@@ -958,18 +886,9 @@ fn plain(label: String, run: Command) -> Row {
 
 /// Organize first; a writable folder ends on New folder, whose drop holds the New rows.
 pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
-    let mut rows: Vec<Row> = vec![(
-        tr!("commandbar-organize"),
-        Command::Nothing,
-        Drop::Menu,
-        Some(BarMenu::Organize),
-    )];
-    let connect = || {
-        plain(
-            tr!("commandbar-connect-to-server"),
-            Command::ConnectToServer,
-        )
-    };
+    let mut rows: Vec<Row> =
+        vec![(tr!("commandbar-organize"), Command::Nothing, Drop::Menu, Some(BarMenu::Organize))];
+    let connect = || plain(tr!("commandbar-connect-to-server"), Command::ConnectToServer);
     let extract = |rows: &mut Vec<Row>| {
         if f.can_extract {
             rows.push(plain(tr!("commandbar-extract-all"), Command::ExtractAll));
@@ -978,16 +897,12 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
     match (f.place, f.picked) {
         (BarPlace::RecycleBin(0), Picked::Nothing) => {}
         (BarPlace::RecycleBin(_), Picked::Nothing) => {
-            rows.push(plain(
-                tr!("commandbar-empty-recycle-bin"),
-                Command::EmptyRecycleBin,
-            ));
+            rows.push(plain(tr!("commandbar-empty-recycle-bin"), Command::EmptyRecycleBin));
             rows.push(plain(tr!("commandbar-restore-all-items"), Command::Restore));
         }
-        (BarPlace::RecycleBin(_), Picked::Several { .. }) => rows.push(plain(
-            tr!("commandbar-restore-the-selected-items"),
-            Command::Restore,
-        )),
+        (BarPlace::RecycleBin(_), Picked::Several { .. }) => {
+            rows.push(plain(tr!("commandbar-restore-the-selected-items"), Command::Restore))
+        }
         (BarPlace::RecycleBin(_), _) => {
             rows.push(plain(tr!("commandbar-restore-this-item"), Command::Restore))
         }
@@ -1001,10 +916,7 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
                     None => {}
                 }
             }
-            rows.push(plain(
-                tr!("commandbar-system-properties"),
-                Command::SystemInformation,
-            ));
+            rows.push(plain(tr!("commandbar-system-properties"), Command::SystemInformation));
             if f.can_connect {
                 rows.push(connect());
             }
@@ -1017,11 +929,7 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
         }
         (BarPlace::Folder, picked) => {
             match picked {
-                Picked::File {
-                    image,
-                    archive,
-                    print,
-                } => {
+                Picked::File { image, archive, print } => {
                     rows.push((
                         tr!("commandbar-open"),
                         Command::Open,
@@ -1053,10 +961,7 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
                 rows.push(plain(tr!("commandbar-slide-show"), Command::SlideShow));
             }
             if f.play_selection {
-                rows.push(plain(
-                    tr!("commandbar-play-selection"),
-                    Command::PlaySelection,
-                ));
+                rows.push(plain(tr!("commandbar-play-selection"), Command::PlaySelection));
             }
             if f.play_all {
                 rows.push(plain(tr!("commandbar-play-all"), Command::PlayAll));
@@ -1066,10 +971,7 @@ pub(crate) fn commands_for(f: &BarFacts) -> Vec<(commandbar::Item, BarAct)> {
     }
     (rows.into_iter().enumerate())
         .map(|(i, (label, run, drop, menu))| {
-            (
-                commandbar::Item::new(label, i as u32).drop(drop),
-                BarAct { run, menu },
-            )
+            (commandbar::Item::new(label, i as u32).drop(drop), BarAct { run, menu })
         })
         .collect()
 }

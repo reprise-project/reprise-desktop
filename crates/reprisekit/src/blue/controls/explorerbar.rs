@@ -20,14 +20,11 @@ const X_ACROSS: f64 = 2.0;
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let s = v.scheme();
-    let head = PartImage::new(
-        strip(&s.explorer_bar_header.normal, d),
-        &[State::Normal],
-        Layout::Vertical,
-    )
-    .sizing(Insets::new(0, 0, 1, 1))
-    .outset(Insets::new(0, 0, 0, 1))
-    .at_scale(d);
+    let head =
+        PartImage::new(strip(&s.explorer_bar_header.normal, d), &[State::Normal], Layout::Vertical)
+            .sizing(Insets::new(0, 0, 1, 1))
+            .outset(Insets::new(0, 0, 0, 1))
+            .at_scale(d);
     vec![
         (Part::ExplorerBarHeader, head),
         (Part::ExplorerBarClose, close_sized(v, d, CLOSE_W, CLOSE_H)),
@@ -38,18 +35,9 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
 pub(super) fn close_sized(v: Tone, d: i32, w: i32, h: i32) -> PartImage {
     let faces = &v.scheme().explorer_bar_close;
     let ink = faces.hot.mark.unwrap_or(faces.normal.rim);
-    let atlas = close(
-        [None, Some(&faces.hot), Some(&faces.pressed)],
-        ink,
-        (w, h),
-        d,
-    );
-    PartImage::new(
-        atlas,
-        &[State::Normal, State::Hot, State::Pressed],
-        Layout::Vertical,
-    )
-    .at_scale(d)
+    let atlas = close([None, Some(&faces.hot), Some(&faces.pressed)], ink, (w, h), d);
+    PartImage::new(atlas, &[State::Normal, State::Hot, State::Pressed], Layout::Vertical)
+        .at_scale(d)
 }
 
 fn along(v: i32, d: i32, len: i32) -> f64 {
@@ -60,11 +48,7 @@ fn strip(face: &Face, d: i32) -> Canvas {
     let across = stops(face.across);
     let line = premul(face.rim, 255);
     shape::draw(STRIP_W, 2, d, |x, y| {
-        if (y as i32) < d {
-            Stops(&across).at(along(x as i32, d, STRIP_W))
-        } else {
-            line
-        }
+        if (y as i32) < d { Stops(&across).at(along(x as i32, d, STRIP_W)) } else { line }
     })
 }
 
@@ -98,10 +82,7 @@ fn box_face(f: &Face, (w, h): (i32, i32), d: i32) -> Vec<Px> {
         let tx = inside((x + 0.5) / f64::from(w), w);
         let base = Stops(&down).at(ty);
         let off = Stops(&across).at(tx);
-        (
-            255.0,
-            std::array::from_fn(|i| (base.1[i] + off.1[i] - mid.1[i]).clamp(0.0, 255.0)),
-        )
+        (255.0, std::array::from_fn(|i| (base.1[i] + off.1[i] - mid.1[i]).clamp(0.0, 255.0)))
     })
 }
 
@@ -155,11 +136,7 @@ mod tests {
     use crate::pins::fnv;
 
     fn part(v: Tone, d: i32, which: Part) -> PartImage {
-        parts(v, d)
-            .into_iter()
-            .find(|(p, _)| *p == which)
-            .map(|(_, img)| img)
-            .unwrap()
+        parts(v, d).into_iter().find(|(p, _)| *p == which).map(|(_, img)| img).unwrap()
     }
 
     fn frame(v: Tone, d: i32, i: i32) -> Canvas {

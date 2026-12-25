@@ -89,11 +89,7 @@ impl AddressBar {
         combo.edit = Some(TextEdit::new(combo.value(), false));
         combo.icon = combo.items.get(selected).and_then(|i| i.icon.clone());
         combo.complete = Some(Box::new(PathComplete::new(Scope::Rooted)));
-        AddressBar {
-            combo,
-            go_icon,
-            go_hot: false,
-        }
+        AddressBar { combo, go_icon, go_hot: false }
     }
 
     pub fn text(&self) -> &str {
@@ -209,10 +205,8 @@ impl AddressBar {
     /// Closes the lists a press misses. Returns whether the press goes no further: one that closes
     /// the drop list does not, one that closes the completion list goes on.
     pub fn press_outside(&mut self, hit: Hit) -> bool {
-        let inside = matches!(
-            hit,
-            Hit::Combo(combo::Hit::Drop | combo::Hit::Row(_) | combo::Hit::Bar(_))
-        );
+        let inside =
+            matches!(hit, Hit::Combo(combo::Hit::Drop | combo::Hit::Row(_) | combo::Hit::Bar(_)));
         if matches!(hit, Hit::Completion(_)) {
             return false;
         }
@@ -385,15 +379,7 @@ pub fn draw_label_and_go(
             .and_then(|st| st.text_color(Part::RebarBand, State::Normal))
             .unwrap_or(cs.button_text)
     });
-    text.draw(
-        c,
-        lay.label.scaled(s),
-        &address(),
-        false,
-        label_ink,
-        Align::Left,
-        px,
-    );
+    text.draw(c, lay.label.scaled(s), &address(), false, label_ink, Align::Left, px);
     let on_glass = glass_ink.filter(|_| !ab.go_hot);
     let go_ink = on_glass.unwrap_or(cs.button_text);
     let ground = on_glass.map_or(cs.button_face, glass_ground);
@@ -403,11 +389,7 @@ pub fn draw_label_and_go(
 /// Dark under a light ink, light under a dark one: the glass lies under the canvas, so its colour
 /// is not known here.
 fn glass_ground(ink: Color) -> Color {
-    if ink.luminance() > 0.5 {
-        Color::rgb(0, 0, 0)
-    } else {
-        Color::rgb(255, 255, 255)
-    }
+    if ink.luminance() > 0.5 { Color::rgb(0, 0, 0) } else { Color::rgb(255, 255, 255) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -421,18 +403,7 @@ pub fn draw_field(
     caret: Caret,
     px: u32,
 ) {
-    combo::draw(
-        c,
-        text,
-        p,
-        &ab.combo,
-        &lay.combo,
-        focus,
-        false,
-        caret,
-        combo::ComboLit::IDLE,
-        px,
-    );
+    combo::draw(c, text, p, &ab.combo, &lay.combo, focus, false, caret, combo::ComboLit::IDLE, px);
 }
 
 /// A flat toolbar button, lit only under the pointer, its frame
@@ -514,22 +485,9 @@ pub fn access(
     parent: NodeId,
 ) -> NodeId {
     let all = lay.label.union(&lay.field).union(&lay.go);
-    let bar = tree.push(
-        parent,
-        "address",
-        access::named(Role::Toolbar, all, &address()),
-    );
+    let bar = tree.push(parent, "address", access::named(Role::Toolbar, all, &address()));
     let label = tree.push(bar, "label", access::label(lay.label, &address(), true));
-    let focus = combo::access(
-        &ab.combo,
-        &lay.combo,
-        text,
-        px,
-        tree,
-        bar,
-        "combo",
-        &address(),
-    );
+    let focus = combo::access(&ab.combo, &lay.combo, text, px, tree, bar, "combo", &address());
     let combo = Tree::id_of(bar, "combo");
     if let Some(n) = tree.get_mut(combo) {
         n.push_labelled_by(label);
@@ -613,14 +571,7 @@ mod tests {
             px,
         );
         if open {
-            draw_list(
-                &mut c,
-                &text,
-                &classic_paint(&theme.colors, 1),
-                ab,
-                &lay,
-                px,
-            );
+            draw_list(&mut c, &text, &classic_paint(&theme.colors, 1), ab, &lay, px);
         }
         (c, theme, lay)
     }
@@ -653,15 +604,7 @@ mod tests {
         let mut c = Canvas::new(792, 90);
         c.fill_rect(c.bounds(), MARK);
         let ink = theme.colors.button_text;
-        draw_go(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &ab,
-            lay.go,
-            (theme.colors.button_face, ink),
-            11,
-        );
+        draw_go(&mut c, &text, &theme.paint(), &ab, lay.go, (theme.colors.button_face, ink), 11);
         for (x, lit) in [(736, false), (737, true), (787, true), (788, false)] {
             assert_eq!(c.get(x, 72) != MARK.argb(), lit, "x {x}");
         }
@@ -682,10 +625,8 @@ mod tests {
                 let text = TextRenderer::stub(theme.fonts.size_px, |_| 6);
                 let band = Rect::new(0, 0, 200, HEIGHT);
                 let cm = theme.look.controls_at_100();
-                let grounds = [
-                    ("face", theme.colors.button_face, None),
-                    ("dark glass", smoked, Some(white)),
-                ];
+                let grounds =
+                    [("face", theme.colors.button_face, None), ("dark glass", smoked, Some(white))];
                 for ((name, ground, glass_ink), hot) in
                     grounds.into_iter().flat_map(|g| [(g, false), (g, true)])
                 {
@@ -704,10 +645,7 @@ mod tests {
                     let glyph = dark_glyph(go_icon_px(theme.text) * d, 1);
                     let (before, after) = (paint(None), paint(Some(glyph)));
                     let k = drawn_contrast(&before, &after);
-                    assert!(
-                        k >= 3.0,
-                        "{v:?} @{d} {name} hot {hot}: Go reads at {k:.2}:1"
-                    );
+                    assert!(k >= 3.0, "{v:?} @{d} {name} hot {hot}: Go reads at {k:.2}:1");
                     got.push((format!("{v:?} @{d} {name} hot {hot}"), fnv(&after)));
                 }
             }
@@ -720,10 +658,7 @@ mod tests {
         let theme = crate::interfaces::theme_for(crate::interface::Interface::Classic);
         let cm = theme.look.controls_at_100();
         assert_eq!(go_width(&cm, HEIGHT, 14), GO_W);
-        assert_eq!(
-            go_width(&cm, HEIGHT, 80),
-            GO_ICON_X + GO_ICON + GO_TEXT_GAP + 80 + GO_ICON_X
-        );
+        assert_eq!(go_width(&cm, HEIGHT, 80), GO_ICON_X + GO_ICON + GO_TEXT_GAP + 80 + GO_ICON_X);
     }
 
     #[test]
@@ -732,12 +667,7 @@ mod tests {
         let ab = bar();
         let text = TextRenderer::load(&FontConfig::default());
         use crate::blue::Variant;
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let theme = crate::interfaces::blue_theme(v);
             let p = theme.paint();
             let lay = layout(&ab, &text, 11, BAND, &theme.look.controls_at_100());
@@ -768,11 +698,7 @@ mod tests {
         let mut ab = bar();
         assert_eq!(ab.list_key(&Key::Down), None, "closed, Down is the field's");
         assert_eq!(ab.list_key(&Key::Drop), Some(Event::Redraw));
-        assert_eq!(
-            ab.combo.open,
-            Some(1),
-            "the drop key opens on the picked place"
-        );
+        assert_eq!(ab.combo.open, Some(1), "the drop key opens on the picked place");
         ab.list_key(&Key::Down);
         assert_eq!(ab.combo.open, Some(2));
         assert_eq!(ab.list_key(&Key::Enter), Some(Event::Pick(2)));
@@ -783,33 +709,19 @@ mod tests {
             assert_eq!(ab.combo.open, None, "{close:?} closes the list");
         }
         ab.combo.toggle();
-        assert_eq!(
-            ab.list_key(&Key::Char('a')),
-            None,
-            "a letter is the field's"
-        );
+        assert_eq!(ab.list_key(&Key::Char('a')), None, "a letter is the field's");
     }
 
     #[test]
     fn a_press_off_the_open_list_closes_it_and_the_pointer_lights_its_rows() {
         let mut ab = bar();
-        assert!(
-            !ab.press_outside(Hit::Nothing),
-            "closed, a press is the window's"
-        );
+        assert!(!ab.press_outside(Hit::Nothing), "closed, a press is the window's");
         ab.combo.toggle();
         assert!(!ab.hover(Hit::Nothing));
         assert!(ab.hover(Hit::Combo(combo::Hit::Row(0))));
         assert_eq!(ab.combo.open, Some(0), "the row under the pointer lights");
-        for on_list in [
-            combo::Hit::Row(2),
-            combo::Hit::Drop,
-            combo::Hit::Bar(BarHit::Forward),
-        ] {
-            assert!(
-                !ab.press_outside(Hit::Combo(on_list)),
-                "{on_list:?} is the list's"
-            );
+        for on_list in [combo::Hit::Row(2), combo::Hit::Drop, combo::Hit::Bar(BarHit::Forward)] {
+            assert!(!ab.press_outside(Hit::Combo(on_list)), "{on_list:?} is the list's");
         }
         assert!(ab.combo.open.is_some());
         assert!(ab.press_outside(Hit::Combo(combo::Hit::Field)));
@@ -827,10 +739,8 @@ mod tests {
         }
         let (pc, edit) = ab.combo.completion_mut().expect("a completed field");
         while let Some(want) = pc.take_want() {
-            let names = ["Desktop", "Documents", "Downloads"].map(|name| pathcomplete::Entry {
-                name: name.into(),
-                dir: true,
-            });
+            let names = ["Desktop", "Documents", "Downloads"]
+                .map(|name| pathcomplete::Entry { name: name.into(), dir: true });
             pc.set_listing(edit, &want, names.into());
         }
         assert_eq!(pc.rows(), ["Desktop/", "Documents/", "Downloads/"]);
@@ -839,12 +749,9 @@ mod tests {
 
     #[test]
     fn a_press_off_the_completion_list_closes_it_and_goes_on() {
-        for hit in [
-            Hit::Nothing,
-            Hit::Go,
-            Hit::Combo(combo::Hit::Field),
-            Hit::Combo(combo::Hit::Drop),
-        ] {
+        for hit in
+            [Hit::Nothing, Hit::Go, Hit::Combo(combo::Hit::Field), Hit::Combo(combo::Hit::Drop)]
+        {
             let mut ab = completing();
             assert!(!ab.press_outside(hit), "a press on {hit:?} goes on");
             assert!(!ab.combo.completing(), "a press on {hit:?} closes the list");
@@ -882,10 +789,7 @@ mod tests {
     #[test]
     fn the_place_and_go_icons_grow_with_the_band() {
         let one = Theme::default().text;
-        assert_eq!(
-            (field_icon_px(one), go_icon_px(one), combo::row_icon_px(one)),
-            (16, 20, 16)
-        );
+        assert_eq!((field_icon_px(one), go_icon_px(one), combo::row_icon_px(one)), (16, 20, 16));
         let theme = Theme::default().with_text_size(200);
         let u = theme.text;
         assert_eq!(height(u), 44);
@@ -900,27 +804,11 @@ mod tests {
         let lay = layout(&ab, &text, px, band, &theme.controls());
         let field = lay.combo.icon.expect("the place icon's box");
         assert_eq!((field.width, field.height), (32, 32));
-        assert_eq!(
-            field.y - band.y,
-            (band.height - 32) / 2,
-            "centred down the band"
-        );
-        assert!(
-            lay.combo.text.x >= field.right(),
-            "the path starts past the icon"
-        );
+        assert_eq!(field.y - band.y, (band.height - 32) / 2, "centred down the band");
+        assert!(lay.combo.text.x >= field.right(), "the path starts past the icon");
         let mut c = Canvas::new(900, band.height as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &ab,
-            &lay,
-            false,
-            Caret::new(false, true),
-            px,
-        );
+        draw(&mut c, &text, &theme.paint(), &ab, &lay, false, Caret::new(false, true), px);
         let spans = |colour: Color, r: Rect| {
             let at: Vec<(i32, i32)> = (r.y..r.bottom())
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -935,19 +823,12 @@ mod tests {
         assert_eq!(spans(red, lay.field), field, "the place icon fills its box");
         let go = spans(green, lay.go);
         assert_eq!((go.width, go.height), (40, 40));
-        assert_eq!(
-            go.y - band.y,
-            (band.height - 40) / 2,
-            "Go's icon centred down the band"
-        );
+        assert_eq!(go.y - band.y, (band.height - 40) / 2, "Go's icon centred down the band");
         let ink = theme.colors.button_text.argb();
         let label = (go.right()..lay.go.right())
             .find(|&x| (band.y..band.bottom()).any(|y| c.get(x, y) == ink))
             .expect("Go's label inks");
-        assert!(
-            label >= go.right() + GO_TEXT_GAP,
-            "Go's label starts past its icon"
-        );
+        assert!(label >= go.right() + GO_TEXT_GAP, "Go's label starts past its icon");
     }
 
     #[test]
@@ -1009,10 +890,7 @@ mod tests {
         assert_eq!(c.get(722, 70), cs.button_text.argb(), "arrow row");
         assert_eq!(c.get(733, 59), cs.button_face.argb(), "no frame");
         assert_eq!(c.get(789, 80), cs.button_face.argb());
-        assert_eq!(
-            c.get(EXPECTED_GO_ICON.x, EXPECTED_GO_ICON.y),
-            Color::rgb(0, 128, 0).argb()
-        );
+        assert_eq!(c.get(EXPECTED_GO_ICON.x, EXPECTED_GO_ICON.y), Color::rgb(0, 128, 0).argb());
         assert_eq!(
             c.get(EXPECTED_GO_ICON.right() - 1, EXPECTED_GO_ICON.bottom() - 1),
             Color::rgb(0, 128, 0).argb()
@@ -1025,10 +903,7 @@ mod tests {
         let mut hot = bar();
         hot.go_hot = true;
         let (c, _, _) = render(&hot, false, false);
-        assert_eq!(
-            c.get(EXPECTED_GO.x, EXPECTED_GO.y),
-            cs.button_hilight.argb()
-        );
+        assert_eq!(c.get(EXPECTED_GO.x, EXPECTED_GO.y), cs.button_hilight.argb());
         assert_eq!(
             c.get(EXPECTED_GO.right() - 1, EXPECTED_GO.bottom() - 1),
             cs.button_shadow.argb()
@@ -1054,19 +929,13 @@ mod tests {
         assert_eq!(c.get(EXPECTED_ROW0_ICON_X, 82), yellow);
         assert_eq!(c.get(EXPECTED_ROW0_ICON_X - 1, 82), cs.window.argb());
         assert_eq!(c.get(EXPECTED_ROW1_ICON_X, 98), yellow);
-        assert_eq!(
-            EXPECTED_ROW1_ICON_X - EXPECTED_ROW0_ICON_X,
-            combo::INDENT_STEP
-        );
+        assert_eq!(EXPECTED_ROW1_ICON_X - EXPECTED_ROW0_ICON_X, combo::INDENT_STEP);
         assert_eq!(
             ink(&c, Rect::new(69, 82, 120, 16), cs.window),
             EXPECTED_ROW0_INK,
             "Desktop's label"
         );
-        assert_eq!(
-            c.get(EXPECTED_ROW1_HL.x + 4, EXPECTED_ROW1_HL.y + 4),
-            cs.hilight.argb()
-        );
+        assert_eq!(c.get(EXPECTED_ROW1_HL.x + 4, EXPECTED_ROW1_HL.y + 4), cs.hilight.argb());
         assert_eq!(
             c.get(EXPECTED_ROW1_HL.x - 1, EXPECTED_ROW1_HL.y + 4),
             cs.window.argb(),
@@ -1116,15 +985,7 @@ mod tests {
         );
         ab.combo.toggle();
         assert_eq!(
-            ab.click(
-                Hit::Combo(combo::Hit::Row(4)),
-                200,
-                false,
-                &lay,
-                &text,
-                11,
-                1
-            ),
+            ab.click(Hit::Combo(combo::Hit::Row(4)), 200, false, &lay, &text, 11, 1),
             Event::Pick(4)
         );
         assert_eq!(ab.text(), "CD Drive (/media)");
@@ -1146,19 +1007,8 @@ mod tests {
         ab.click(Hit::Combo(combo::Hit::Field), 72, false, &lay, &text, 11, 1);
         assert_eq!(ab.combo.edit.as_ref().unwrap().caret(), 0);
         let w = text.measure("My Documents", false, 11);
-        ab.click(
-            Hit::Combo(combo::Hit::Field),
-            72 + w,
-            false,
-            &lay,
-            &text,
-            11,
-            1,
-        );
-        assert_eq!(
-            ab.combo.edit.as_ref().unwrap().caret(),
-            "My Documents".len()
-        );
+        ab.click(Hit::Combo(combo::Hit::Field), 72 + w, false, &lay, &text, 11, 1);
+        assert_eq!(ab.combo.edit.as_ref().unwrap().caret(), "My Documents".len());
     }
 
     #[test]
@@ -1204,16 +1054,7 @@ mod tests {
         let band = Rect::new(0, 79, 792, 22);
         let lay = layout(&open, &text, px, band, &theme.look.controls_at_100());
         c.etched_hline_t(0, 792, band.y - 2, cs, 1);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(cs, 1),
-            &open,
-            &lay,
-            false,
-            Caret::Unfocused,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(cs, 1), &open, &lay, false, Caret::Unfocused, px);
         draw_list(&mut c, &text, &classic_paint(cs, 1), &open, &lay, px);
         crate::raster::write_preview(&c, "addressbar-preview.png");
     }

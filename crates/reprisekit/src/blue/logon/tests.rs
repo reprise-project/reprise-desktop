@@ -20,21 +20,17 @@ fn luma(p: u32) -> u32 {
 }
 
 fn users() -> Vec<LogonUser> {
-    [
-        ("alice", "Alice Liddell"),
-        ("bob", ""),
-        ("carol", "Carol Shaw"),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, (name, real))| LogonUser {
-        name: name.into(),
-        real_name: real.into(),
-        picture: (i == 0).then(|| userpic::draw(userpic::ALL[5], 96)),
-        note: (i == 1).then_some(UserNote::LoggedOn),
-        stock: i,
-    })
-    .collect()
+    [("alice", "Alice Liddell"), ("bob", ""), ("carol", "Carol Shaw")]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, real))| LogonUser {
+            name: name.into(),
+            real_name: real.into(),
+            picture: (i == 0).then(|| userpic::draw(userpic::ALL[5], 96)),
+            note: (i == 1).then_some(UserNote::LoggedOn),
+            stock: i,
+        })
+        .collect()
 }
 
 fn states() -> Vec<(&'static str, Logon)> {
@@ -109,17 +105,11 @@ fn shown(m: &Logon, v: impl Into<Tone>, s: i32, show: Show) -> (Canvas, LogonLay
 /// [`shown`] with the text at `pct` percent.
 fn shown_at(m: &Logon, v: impl Into<Tone>, s: i32, pct: u32, show: Show) -> (Canvas, LogonLayout) {
     let t = v.into();
-    let theme = crate::interfaces::blue_theme_in(t.variant, t.dark)
-        .with_text_size(pct)
-        .scaled(s);
+    let theme = crate::interfaces::blue_theme_in(t.variant, t.dark).with_text_size(pct).scaled(s);
     let text = TextRenderer::load(&theme.fonts);
     let title = TextRenderer::load(
-        &TextSpec {
-            family: vec!["Tahoma".into()],
-            family_sizes: Vec::new(),
-            ..title_text()
-        }
-        .font(),
+        &TextSpec { family: vec!["Tahoma".into()], family_sizes: Vec::new(), ..title_text() }
+            .font(),
     );
     let l = layout(m, &theme, &text, OUTPUT);
     let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);
@@ -161,16 +151,8 @@ fn the_focused_badge_wears_a_soft_ring_in_every_scheme() {
             assert_ne!(fnv(&rest), fnv(&focused), "{v:?} @{s}: the focus shows");
             assert!(alpha(focused.get(0, 0)) < 16, "{v:?} @{s}: clear corner");
             let mid = BADGE * s / 2;
-            assert_eq!(
-                focused.get(mid, 0),
-                sc.welcome_text.argb(),
-                "{v:?} @{s}: ring"
-            );
-            assert_eq!(
-                focused.get(mid, mid),
-                sc.welcome_band.argb(),
-                "{v:?} @{s}: fill"
-            );
+            assert_eq!(focused.get(mid, 0), sc.welcome_text.argb(), "{v:?} @{s}: ring");
+            assert_eq!(focused.get(mid, mid), sc.welcome_band.argb(), "{v:?} @{s}: fill");
             if s == 2 {
                 let soft = (0..BADGE * s).any(|i| (1..255).contains(&alpha(focused.get(i, i))));
                 assert!(soft, "{v:?}: the rounded corner is anti-aliased");
@@ -194,28 +176,18 @@ fn blue_tiles_have_clear_corners_and_soft_edges_at_2() {
             assert!(alpha(f.get(x, y)) < 40, "d={d}: corner ({x}, {y}) is clear");
         }
         assert_eq!(f.get(0, n / 2), frame.argb(), "d={d}: the rim");
-        assert_eq!(
-            alpha(f.get(n / 2, n / 2)),
-            255,
-            "d={d}: the picture is opaque"
-        );
+        assert_eq!(alpha(f.get(n / 2, n / 2)), 255, "d={d}: the picture is opaque");
 
         let all: Vec<Canvas> = TILE_STATES.iter().map(|&st| go(st, d)).collect();
         for (i, a) in all.iter().enumerate() {
-            assert!(
-                alpha(a.get(0, 0)) < 40,
-                "d={d}: the arrow's corner is clear"
-            );
+            assert!(alpha(a.get(0, 0)) < 40, "d={d}: the arrow's corner is clear");
             for b in &all[i + 1..] {
                 assert_ne!(a.pixels, b.pixels, "d={d}: arrow states differ");
             }
         }
         let mid = GO * d / 2;
         assert_eq!(alpha(all[0].get(mid, 2 * d)), 255, "the arrow is opaque");
-        assert!(
-            alpha(all[4].get(mid, 2 * d)) < 128,
-            "a greyed arrow lets the field through"
-        );
+        assert!(alpha(all[4].get(mid, 2 * d)) < 128, "a greyed arrow lets the field through");
 
         if d == 2 {
             let soft = |c: &Canvas| {
@@ -246,10 +218,7 @@ fn a_tiles_band_is_rounded_on_the_left_and_fades_out_to_the_right() {
     for d in [1, 2] {
         let b = band(sc, 200, TILE_H, d);
         let (w, h) = (200 * d, TILE_H * d);
-        assert!(
-            alpha(b.get(0, 0)) < 40,
-            "d={d}: the top-left corner is clear"
-        );
+        assert!(alpha(b.get(0, 0)) < 40, "d={d}: the top-left corner is clear");
         assert_eq!(
             b.get(0, h / 2),
             sc.welcome_tile_hot.argb(),
@@ -265,16 +234,8 @@ fn the_bands_and_the_field_take_each_schemes_colours() {
         let sc = v.scheme();
         let b = backdrop(sc, 400, 600, 1);
         assert_eq!(b.get(200, 10), sc.welcome_band.argb(), "{v:?}: top band");
-        assert_eq!(
-            b.get(200, 590),
-            sc.welcome_band.argb(),
-            "{v:?}: bottom band"
-        );
-        assert_ne!(
-            b.get(200, TOP_H - 1),
-            sc.welcome_band.argb(),
-            "{v:?}: the top band's lit rule"
-        );
+        assert_eq!(b.get(200, 590), sc.welcome_band.argb(), "{v:?}: bottom band");
+        assert_ne!(b.get(200, TOP_H - 1), sc.welcome_band.argb(), "{v:?}: the top band's lit rule");
         assert!(
             luma(b.get(80, 200)) > luma(b.get(399, 500)),
             "{v:?}: the glow side is brighter than the far side"
@@ -291,32 +252,21 @@ fn over_a_picture_the_field_dims_it_and_the_bands_stay() {
         let sc = Variant::Blue.scheme();
         let f = frame(l.output);
         let mark_side = (f.middle.x + 8) * s;
-        for y in [
-            f.middle.y + 4,
-            f.middle.y + f.middle.height / 2,
-            f.bottom.y - 4,
-        ] {
+        for y in [f.middle.y + 4, f.middle.y + f.middle.height / 2, f.bottom.y - 4] {
             assert_eq!(
                 c.get(mark_side, y * s),
                 u32::from(PICTURE_DIM) << 24,
                 "@{s}: the field at {y} is translucent black"
             );
         }
-        assert_eq!(
-            c.get(mark_side, 10 * s),
-            sc.welcome_band.argb(),
-            "@{s}: top band"
-        );
+        assert_eq!(c.get(mark_side, 10 * s), sc.welcome_band.argb(), "@{s}: top band");
         assert_eq!(
             c.get(mark_side, (OUTPUT.height - 10) * s),
             sc.welcome_band.argb(),
             "@{s}: bottom band"
         );
         let rule = c.get(f.split * s, (f.middle.y + f.middle.height / 2) * s);
-        assert!(
-            alpha(rule) > u32::from(PICTURE_DIM),
-            "@{s}: the middle rule stays"
-        );
+        assert!(alpha(rule) > u32::from(PICTURE_DIM), "@{s}: the middle rule stays");
     }
 }
 
@@ -334,11 +284,7 @@ fn contrast(a: u32, b: u32) -> f64 {
         let [b, g, r, _] = p.to_le_bytes();
         let lin = |c: u8| {
             let c = f64::from(c) / 255.0;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
         };
         0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
     };
@@ -356,10 +302,7 @@ fn every_schemes_text_is_4_5_to_1_on_the_glow_the_field_and_a_hot_tile() {
             ("hot tile", sc.welcome_tile_hot),
         ] {
             let ratio = sc.welcome_text.contrast(ground);
-            assert!(
-                ratio >= 4.5,
-                "{v:?}: the text is 4.5:1 on the {what}, got {ratio:.2}"
-            );
+            assert!(ratio >= 4.5, "{v:?}: the text is 4.5:1 on the {what}, got {ratio:.2}");
         }
     }
 }
@@ -371,10 +314,9 @@ fn over_a_bright_or_dark_picture_the_text_reads_with_no_dark_rim() {
     m.over_picture = true;
     let ink = Variant::Blue.scheme().welcome_text.argb();
     let mut got = Vec::new();
-    for (name, picture) in [
-        ("bright", Color::rgb(0xFF, 0xF4, 0xC8)),
-        ("dark", Color::rgb(0x18, 0x20, 0x30)),
-    ] {
+    for (name, picture) in
+        [("bright", Color::rgb(0xFF, 0xF4, 0xC8)), ("dark", Color::rgb(0x18, 0x20, 0x30))]
+    {
         for s in [1, 2] {
             let (c, l) = laid_over(&m, picture, s);
             got.push((format!("tiles over a {name} picture @{s}"), fnv(&c)));
@@ -430,10 +372,7 @@ fn blue_hit_finds_tiles_and_turn_off() {
     }
     assert_eq!(hit(&l, tile.x + 4, tile.y + 4), Some(Part::Tile(1)));
     let below = l.rect(Part::Tile(2)).unwrap();
-    assert!(
-        below.y >= tile.bottom(),
-        "the open tile pushes the next one down"
-    );
+    assert!(below.y >= tile.bottom(), "the open tile pushes the next one down");
 }
 
 #[test]
@@ -445,15 +384,12 @@ fn turn_off_and_switch_user_show_their_whole_words_at_every_scale_and_text_size(
             let theme = blue_theme(Variant::Blue).with_text_size(pct).scaled(s);
             let text = TextRenderer::load(&theme.fonts);
             let l = layout(&m, &theme, &text, OUTPUT);
-            for (part, words) in [
-                (Part::Power, strings::turn_off()),
-                (Part::SwitchUser, switch_label()),
-            ] {
+            for (part, words) in
+                [(Part::Power, strings::turn_off()), (Part::SwitchUser, switch_label())]
+            {
                 let r = l.rect(part).expect("the lock offers both");
                 let room = (r.width - POWER - POWER_GAP) * s;
-                let drawn = text
-                    .for_output(s)
-                    .measure(&words, false, design_px(&theme) * s as u32);
+                let drawn = text.for_output(s).measure(&words, false, design_px(&theme) * s as u32);
                 assert!(
                     drawn <= room,
                     "{part:?} at scale {s}, {pct}%: {drawn} px of words in {room} px"
@@ -471,16 +407,12 @@ fn blue_insets_double_exactly_at_scale_2() {
         let pic = userpic::draw(userpic::ALL[1], (PICTURE * d) as u32);
         let f = framed(&pic, rim, d);
         let row = FRAMED * d / 2;
-        let rim_w = (0..FRAMED * d)
-            .take_while(|&x| f.get(x, row) == rim.argb())
-            .count() as i32;
+        let rim_w = (0..FRAMED * d).take_while(|&x| f.get(x, row) == rim.argb()).count() as i32;
         assert_eq!(rim_w, FRAME * d, "d={d}: the picture frame's rim");
 
         let field = field_box(white, rim, 40, FIELD_H, d);
         let row = FIELD_H * d / 2;
-        let line = (0..40 * d)
-            .take_while(|&x| field.get(x, row) == rim.argb())
-            .count() as i32;
+        let line = (0..40 * d).take_while(|&x| field.get(x, row) == rim.argb()).count() as i32;
         assert_eq!(line, d, "d={d}: the field's rim");
     }
 
@@ -541,11 +473,7 @@ fn the_focused_and_the_open_tile_stay_in_view_on_a_short_output() {
 fn column_is_how_many_tiles_the_output_shows() {
     let theme = blue_theme(Variant::Blue);
     let text = TextRenderer::load(&theme.fonts);
-    for output in [
-        Rect::new(0, 0, 960, 540),
-        OUTPUT,
-        Rect::new(0, 0, 1920, 1080),
-    ] {
+    for output in [Rect::new(0, 0, 960, 540), OUTPUT, Rect::new(0, 0, 1920, 1080)] {
         let n = column(&theme, output);
         let m = Logon::new(Interface::Blue, many(12), true, None);
         let l = layout(&m, &theme, &text, output);
@@ -608,19 +536,10 @@ fn the_backdrop_is_kept_for_each_output_size() {
     let sc = Variant::Blue.scheme();
     let a = cached_backdrop(sc, 64, 48, 1, true);
     let b = cached_backdrop(sc, 80, 60, 1, true);
-    assert!(
-        Rc::ptr_eq(&a, &cached_backdrop(sc, 64, 48, 1, true)),
-        "the first size"
-    );
-    assert!(
-        Rc::ptr_eq(&b, &cached_backdrop(sc, 80, 60, 1, true)),
-        "the second size"
-    );
+    assert!(Rc::ptr_eq(&a, &cached_backdrop(sc, 64, 48, 1, true)), "the first size");
+    assert!(Rc::ptr_eq(&b, &cached_backdrop(sc, 80, 60, 1, true)), "the second size");
     let clear = cached_backdrop(sc, 64, 48, 1, false);
-    assert!(
-        !Rc::ptr_eq(&a, &clear),
-        "over a picture, a backdrop of its own"
-    );
+    assert!(!Rc::ptr_eq(&a, &clear), "over a picture, a backdrop of its own");
 }
 
 fn locked_states() -> Vec<(&'static str, Logon)> {
@@ -654,10 +573,7 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
         ("locked arrow focused", arrow),
         ("locked remote", remote),
         ("locked remote on another day with caps lock", remote_caps),
-        (
-            "locked remote from three computers with caps lock",
-            remote_from,
-        ),
+        ("locked remote from three computers with caps lock", remote_from),
         ("locked typed with caps lock and badge", typed),
         ("locked failed", failed),
         ("locked busy", busy),
@@ -713,15 +629,11 @@ fn the_remote_lock_notice_fits_whole_under_caps_lock() {
 #[test]
 fn the_reason_for_a_new_password_fits_whole_beside_its_question() {
     let many: Vec<LogonUser> = (users().into_iter().cycle().take(12).enumerate())
-        .map(|(i, u)| LogonUser {
-            name: format!("user{i}"),
-            ..u
-        })
+        .map(|(i, u)| LogonUser { name: format!("user{i}"), ..u })
         .collect();
     for (pct, s) in [100, 125, 150].into_iter().flat_map(|p| [(p, 1), (p, 2)]) {
-        let theme = crate::interfaces::blue_theme_in(Variant::Blue, false)
-            .with_text_size(pct)
-            .scaled(s);
+        let theme =
+            crate::interfaces::blue_theme_in(Variant::Blue, false).with_text_size(pct).scaled(s);
         let text = TextRenderer::load(&theme.fonts);
         for output in [OUTPUT, Rect::new(0, 0, 800, 600)] {
             for (tile, users) in [(None, vec![]), (Some(1), users()), (Some(7), many.clone())] {
@@ -808,25 +720,13 @@ fn the_blue_lock_opens_its_one_tile_and_ends_the_bottom_band_with_switch_user() 
     );
     let switch = l.rect(Part::SwitchUser).expect("Switch User");
     let power = l.rect(Part::Power).unwrap();
-    assert_eq!(
-        switch.right(),
-        OUTPUT.right() - POWER_X,
-        "at the band's right end"
-    );
-    assert_eq!(
-        (switch.y, switch.height),
-        (power.y, power.height),
-        "level with Turn off"
-    );
+    assert_eq!(switch.right(), OUTPUT.right() - POWER_X, "at the band's right end");
+    assert_eq!((switch.y, switch.height), (power.y, power.height), "level with Turn off");
     assert_eq!(hit(&l, switch.x + 2, switch.y + 2), Some(Part::SwitchUser));
     let (_, alone) = states.last().unwrap();
-    assert_eq!(
-        drawn(alone, Variant::Blue, 1).1.rect(Part::SwitchUser),
-        None
-    );
-    let drawn_all: Vec<u64> = (states.iter())
-        .map(|(_, m)| fnv(&drawn(m, Variant::Blue, 1).0))
-        .collect();
+    assert_eq!(drawn(alone, Variant::Blue, 1).1.rect(Part::SwitchUser), None);
+    let drawn_all: Vec<u64> =
+        (states.iter()).map(|(_, m)| fnv(&drawn(m, Variant::Blue, 1).0)).collect();
     for (i, a) in drawn_all.iter().enumerate() {
         assert!(!drawn_all[i + 1..].contains(a), "{} repeats", states[i].0);
     }
@@ -836,22 +736,13 @@ fn the_blue_lock_opens_its_one_tile_and_ends_the_bottom_band_with_switch_user() 
 fn a_user_without_a_picture_gets_the_stock_picture_of_its_place_in_the_list() {
     crate::pins::fonts();
     let lock = |stock, picture| {
-        let user = LogonUser {
-            name: "dave".into(),
-            real_name: String::new(),
-            picture,
-            note: None,
-            stock,
-        };
+        let user =
+            LogonUser { name: "dave".into(), real_name: String::new(), picture, note: None, stock };
         let m = Logon::locked(Interface::Blue, user, true, true);
         fnv(&drawn(&m, Variant::Blue, 1).0)
     };
     let third = userpic::draw(userpic::ALL[2], PICTURE as u32);
-    assert_eq!(
-        lock(2, None),
-        lock(0, Some(third)),
-        "the third stock picture"
-    );
+    assert_eq!(lock(2, None), lock(0, Some(third)), "the third stock picture");
     assert_ne!(lock(2, None), lock(0, None));
 }
 
@@ -870,23 +761,13 @@ fn the_blue_chrome_is_the_same_on_every_screen_and_holds_no_column() {
                 "{v:?}: the chrome draws as on the tiles"
             );
         }
-        assert!(
-            chrome.pixels != drawn(&tiles, v, 1).0.pixels,
-            "{v:?}: the tiles are left out"
-        );
+        assert!(chrome.pixels != drawn(&tiles, v, 1).0.pixels, "{v:?}: the tiles are left out");
         let all_but = shown(&tiles, v, 1, Show::AllBut(Part::Tile(0))).0;
-        assert!(
-            all_but.pixels == drawn(&tiles, v, 1).0.pixels,
-            "{v:?}: no frame is carried"
-        );
+        assert!(all_but.pixels == drawn(&tiles, v, 1).0.pixels, "{v:?}: no frame is carried");
         let backdrop = backdrop(v.scheme(), OUTPUT.width, OUTPUT.height, 1);
         let r = l.rect(Part::Tile(0)).unwrap();
         let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
-        assert_eq!(
-            chrome.get(x, y),
-            backdrop.get(x, y),
-            "{v:?}: the backdrop under a tile"
-        );
+        assert_eq!(chrome.get(x, y), backdrop.get(x, y), "{v:?}: the backdrop under a tile");
     }
 }
 
@@ -921,18 +802,12 @@ fn the_admin_heading_shows_whole_in_a_wider_face_at_every_text_size() {
             let k = lines(theme.text);
             let n = heading.len() as i32;
             let top = field.bottom() + ROW_GAP + n * k.line;
-            assert!(
-                top + k.line <= frame(OUTPUT).bottom.y,
-                "{pct}% @{s}: above the bottom band"
-            );
+            assert!(top + k.line <= frame(OUTPUT).bottom.y, "{pct}% @{s}: above the bottom band");
             let inked = (top * s..(top + k.line) * s)
                 .flat_map(|y| (field.x * s..(field.x + TILE_W) * s).map(move |x| (x, y)))
                 .filter(|&(x, y)| c.get(x, y) != base.get(x, y))
                 .count();
-            assert!(
-                inked > 0,
-                "{pct}% @{s}: the heading's line {n} of {n} under Caps Lock"
-            );
+            assert!(inked > 0, "{pct}% @{s}: the heading's line {n} of {n} under Caps Lock");
         }
     }
 }
@@ -983,11 +858,7 @@ fn ease_states() -> Vec<(&'static str, Logon)> {
     focused.focus = Part::EaseOfAccess;
     let mut hot = rest.clone();
     hot.lit = Some((Part::EaseOfAccess, Interaction::Hot));
-    vec![
-        ("ease of access", rest),
-        ("ease of access focused", focused),
-        ("ease of access hot", hot),
-    ]
+    vec![("ease of access", rest), ("ease of access focused", focused), ("ease of access hot", hot)]
 }
 
 #[test]

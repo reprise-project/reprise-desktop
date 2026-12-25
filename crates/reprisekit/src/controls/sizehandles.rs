@@ -53,13 +53,7 @@ pub struct Drag {
 
 impl Drag {
     pub fn new(handle: Handle, start: (i32, i32), from: (i32, i32)) -> Drag {
-        Drag {
-            handle,
-            start,
-            at: start,
-            from,
-            size: from,
-        }
+        Drag { handle, start, at: start, from, size: from }
     }
 
     /// In window px along the axes the handle moves: negative past the left or top, 0 inside.
@@ -75,16 +69,8 @@ impl Drag {
         };
         let (mx, my) = self.handle.moves();
         (
-            if mx {
-                out(self.at.0, view.x, view.right())
-            } else {
-                0
-            },
-            if my {
-                out(self.at.1, view.y, view.bottom())
-            } else {
-                0
-            },
+            if mx { out(self.at.0, view.x, view.right()) } else { 0 },
+            if my { out(self.at.1, view.y, view.bottom()) } else { 0 },
         )
     }
 
@@ -101,16 +87,8 @@ impl Drag {
         let side = |from: i32, d: i32| (from + (2 * d * q + p).div_euclid(2 * p)).clamp(1, max);
         let (mx, my) = self.handle.moves();
         let size = (
-            if mx {
-                side(self.from.0, at.0 - self.start.0)
-            } else {
-                self.from.0
-            },
-            if my {
-                side(self.from.1, at.1 - self.start.1)
-            } else {
-                self.from.1
-            },
+            if mx { side(self.from.0, at.0 - self.start.0) } else { self.from.0 },
+            if my { side(self.from.1, at.1 - self.start.1) } else { self.from.1 },
         );
         std::mem::replace(&mut self.size, size) != size
     }
@@ -158,9 +136,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Handle> {
 
 /// [`hit`] on a [`device_layout`] of `k` device px a handle px, at device px `(x, y)`.
 pub fn device_hit(lay: &Layout, k: i32, x: i32, y: i32) -> Option<Handle> {
-    Handle::ALL
-        .into_iter()
-        .find(|&h| lay.rect(h).inset(-SLOP * k).contains(x, y))
+    Handle::ALL.into_iter().find(|&h| lay.rect(h).inset(-SLOP * k).contains(x, y))
 }
 
 pub fn draw(c: &mut Canvas, p: &Paint, lay: &Layout) {
@@ -186,11 +162,7 @@ pub fn access(lay: &Layout, tree: &mut Tree, parent: NodeId) {
             Handle::Bottom => ("size-bottom", tr!("size-handle-bottom")),
             Handle::Corner => ("size-corner", tr!("size-handle-corner")),
         };
-        tree.push(
-            parent,
-            name,
-            access::titled(Role::Splitter, lay.rect(h), &label),
-        );
+        tree.push(parent, name, access::titled(Role::Splitter, lay.rect(h), &label));
     }
 }
 
@@ -251,11 +223,7 @@ mod tests {
         for h in Handle::ALL {
             let r = lay.rect(h).scaled(2);
             assert_eq!(c.get(r.x, r.y), hilight, "{h:?} top-left at scale 2");
-            assert_eq!(
-                c.get(r.right() - 1, r.bottom() - 1),
-                hilight,
-                "{h:?} bottom-right"
-            );
+            assert_eq!(c.get(r.right() - 1, r.bottom() - 1), hilight, "{h:?} bottom-right");
         }
     }
 
@@ -268,11 +236,7 @@ mod tests {
         assert_eq!(hit(&lay, 45, 25), Some(Handle::Corner));
         assert_eq!(hit(&lay, 47, 27), Some(Handle::Corner));
         assert_eq!(hit(&lay, 30, 14), None, "the sheet itself");
-        assert_eq!(
-            hit(&lay, 45, 4),
-            None,
-            "the right edge away from its handle"
-        );
+        assert_eq!(hit(&lay, 45, 4), None, "the right edge away from its handle");
     }
 
     #[test]

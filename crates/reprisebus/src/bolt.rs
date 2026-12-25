@@ -153,44 +153,21 @@ pub async fn found(conn: &Connection) -> zbus::Result<Found> {
         }
     }
     // Unnamed devices sort as the programs word them in English.
-    devices.sort_by_key(|d| {
-        (
-            d.label_or("Thunderbolt device").to_lowercase(),
-            d.uid.clone(),
-        )
-    });
-    Ok(Found {
-        domains: domains.len(),
-        devices,
-    })
+    devices.sort_by_key(|d| (d.label_or("Thunderbolt device").to_lowercase(), d.uid.clone()));
+    Ok(Found { domains: domains.len(), devices })
 }
 
 /// [`found`] on the system bus, blocking for at most [`crate::METHOD_TIMEOUT`] a call.
 pub fn read() -> Option<Found> {
     let conn = crate::system().ok()?;
-    crate::wait(found(&conn))
-        .inspect_err(|e| log::info!("bolt: {e}"))
-        .ok()
+    crate::wait(found(&conn)).inspect_err(|e| log::info!("bolt: {e}")).ok()
 }
 
 fn rules() -> Vec<OwnedMatchRule> {
-    let signal = || {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NAME)
-    };
-    let manager = |member| {
-        signal()
-            .interface(MANAGER)
-            .member(member)
-            .path(PATH)
-            .build()
-    };
-    let props = signal()
-        .interface(PROPERTIES)
-        .member("PropertiesChanged")
-        .path_namespace(PATH)
-        .build();
+    let signal = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NAME);
+    let manager = |member| signal().interface(MANAGER).member(member).path(PATH).build();
+    let props =
+        signal().interface(PROPERTIES).member("PropertiesChanged").path_namespace(PATH).build();
     [manager("DeviceAdded"), manager("DeviceRemoved"), props]
         .into_iter()
         .filter_map(|r| r.ok().map(Into::into))
@@ -367,17 +344,11 @@ mod tests {
         }
         #[zbus(property)]
         fn set_policy(&mut self, p: String) {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(format!("Policy {} {p}", self.uid));
+            self.calls.lock().unwrap().push(format!("Policy {} {p}", self.uid));
             self.policy = p;
         }
         fn authorize(&mut self, flags: String) {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(format!("Authorize {} {flags:?}", self.uid));
+            self.calls.lock().unwrap().push(format!("Authorize {} {flags:?}", self.uid));
         }
     }
 
@@ -395,17 +366,11 @@ mod tests {
             self.devices.clone()
         }
         fn enroll_device(&self, uid: String, policy: String, flags: String) -> OwnedObjectPath {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(format!("EnrollDevice {uid} {policy} {flags:?}"));
+            self.calls.lock().unwrap().push(format!("EnrollDevice {uid} {policy} {flags:?}"));
             OwnedObjectPath::try_from(DOCK).unwrap()
         }
         fn forget_device(&self, uid: String) {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(format!("ForgetDevice {uid}"));
+            self.calls.lock().unwrap().push(format!("ForgetDevice {uid}"));
         }
         #[zbus(signal)]
         async fn device_added(
@@ -433,10 +398,7 @@ mod tests {
         crate::testbus::serve(
             &c,
             PATH,
-            FakeManager {
-                devices: paths.to_vec(),
-                calls: calls.clone(),
-            },
+            FakeManager { devices: paths.to_vec(), calls: calls.clone() },
         )
         .await;
         crate::testbus::serve(&c, HOST, fake("host-uid", "host", "authorized", calls)).await;
@@ -446,18 +408,9 @@ mod tests {
     }
 
     async fn set_status(c: &Connection, path: &str, status: &str) {
-        let iface = c
-            .object_server()
-            .interface::<_, FakeDevice>(path)
-            .await
-            .unwrap();
+        let iface = c.object_server().interface::<_, FakeDevice>(path).await.unwrap();
         iface.get_mut().await.status = status.into();
-        iface
-            .get()
-            .await
-            .status_changed(iface.signal_emitter())
-            .await
-            .unwrap();
+        iface.get().await.status_changed(iface.signal_emitter()).await.unwrap();
     }
 
     fn dock(status: Status) -> Device {
@@ -499,11 +452,7 @@ mod tests {
     fn only_a_connected_device_boltd_leaves_alone_waits() {
         assert!(dock(Status::Connected).waiting());
         assert!(!dock(Status::Authorized).waiting());
-        let auto = Device {
-            stored: true,
-            auto: true,
-            ..dock(Status::Connected)
-        };
+        let auto = Device { stored: true, auto: true, ..dock(Status::Connected) };
         assert!(!auto.waiting(), "boltd authorizes an auto device itself");
     }
 
@@ -523,10 +472,7 @@ mod tests {
             |stored, policy, iommu| device(DOCK, &props(stored, policy), iommu).unwrap().auto;
         assert!(auto(true, "auto", false));
         assert!(auto(true, "iommu", true));
-        assert!(
-            !auto(true, "iommu", false),
-            "boltd leaves it waiting with the IOMMU off"
-        );
+        assert!(!auto(true, "iommu", false), "boltd leaves it waiting with the IOMMU off");
         assert!(!auto(true, "manual", true));
         assert!(!auto(false, "auto", true), "not enrolled");
     }
@@ -541,13 +487,7 @@ mod tests {
             let _bolt = fake_bolt(&bus.1, &calls).await;
             found(&connect(&bus.1).await).await.unwrap()
         });
-        assert_eq!(
-            got,
-            Found {
-                domains: 1,
-                devices: vec![dock(Status::Connected)],
-            }
-        );
+        assert_eq!(got, Found { domains: 1, devices: vec![dock(Status::Connected)] });
     }
 
     struct FakeDomain(bool);
@@ -624,10 +564,7 @@ mod tests {
             )
             .await;
             let m = server.interface::<_, FakeManager>(PATH).await.unwrap();
-            m.get_mut()
-                .await
-                .devices
-                .push(OwnedObjectPath::try_from(DRIVE).unwrap());
+            m.get_mut().await.devices.push(OwnedObjectPath::try_from(DRIVE).unwrap());
             FakeManager::device_added(
                 m.signal_emitter(),
                 OwnedObjectPath::try_from(DRIVE).unwrap(),
@@ -659,15 +596,9 @@ mod tests {
             let d = dock(Status::Connected);
             apply(&conn, &d, Change::Authorize).await.unwrap();
             apply(&conn, &d, Change::Always).await.unwrap();
-            let stored = Device {
-                stored: true,
-                ..d.clone()
-            };
+            let stored = Device { stored: true, ..d.clone() };
             apply(&conn, &stored, Change::Always).await.unwrap();
-            let away = Device {
-                status: Status::Disconnected,
-                ..stored.clone()
-            };
+            let away = Device { status: Status::Disconnected, ..stored.clone() };
             apply(&conn, &away, Change::Always).await.unwrap();
             apply(&conn, &stored, Change::Forget).await.unwrap();
         });

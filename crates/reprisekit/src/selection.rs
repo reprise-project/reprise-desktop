@@ -158,20 +158,13 @@ impl Selection {
     pub fn band_select(&mut self, touched: BTreeSet<usize>, base: &BTreeSet<usize>, ctrl: bool) {
         self.placed = false;
         self.focus = touched.iter().next_back().copied();
-        self.set = if ctrl {
-            base.symmetric_difference(&touched).copied().collect()
-        } else {
-            touched
-        };
+        self.set =
+            if ctrl { base.symmetric_difference(&touched).copied().collect() } else { touched };
     }
 
     pub fn remove_index(&mut self, i: usize) {
-        self.set = self
-            .set
-            .iter()
-            .filter(|&&j| j != i)
-            .map(|&j| if j > i { j - 1 } else { j })
-            .collect();
+        self.set =
+            self.set.iter().filter(|&&j| j != i).map(|&j| if j > i { j - 1 } else { j }).collect();
         self.focus = shift_index(self.focus, i);
         self.anchor = shift_index(self.anchor, i);
     }
@@ -206,9 +199,7 @@ pub fn follow<K: PartialEq>(
 ) -> Option<usize> {
     let find = |i: usize| (0..new.len()).find(|&j| new[j] == old[i] && takes(j));
     let at = at.min(old.len().checked_sub(1)?);
-    find(at)
-        .or_else(|| (at + 1..old.len()).find_map(find))
-        .or_else(|| (0..at).rev().find_map(find))
+    find(at).or_else(|| (at + 1..old.len()).find_map(find)).or_else(|| (0..at).rev().find_map(find))
 }
 
 pub fn scroll_into_view(top: &mut usize, i: usize, visible: usize) {
@@ -253,8 +244,7 @@ impl TypeAhead {
     }
 
     fn adds_at(&self, now: Instant) -> bool {
-        self.last
-            .is_some_and(|t| now.saturating_duration_since(t) <= TYPE_AHEAD_GAP)
+        self.last.is_some_and(|t| now.saturating_duration_since(t) <= TYPE_AHEAD_GAP)
     }
 
     pub fn find<S: AsRef<str>>(
@@ -300,17 +290,11 @@ impl TypeAhead {
         ch: char,
     ) -> Option<usize> {
         let names: Vec<S> = names.into_iter().collect();
-        self.find_by(
-            names.len(),
-            starts_in(sel),
-            ch,
-            Instant::now(),
-            |k, prefix| {
-                let name = names[k].as_ref();
-                let bare = name.strip_prefix('.').unwrap_or(name);
-                starts_with_folded(name, prefix) || starts_with_folded(bare, prefix)
-            },
-        )
+        self.find_by(names.len(), starts_in(sel), ch, Instant::now(), |k, prefix| {
+            let name = names[k].as_ref();
+            let bare = name.strip_prefix('.').unwrap_or(name);
+            starts_with_folded(name, prefix) || starts_with_folded(bare, prefix)
+        })
     }
 
     pub fn find_any<'a, R: IntoIterator<Item = &'a str>>(
@@ -389,9 +373,7 @@ impl TypeAhead {
             true => (&self.typed[..self.first], starts.0),
             false => (self.typed.as_str(), starts.1),
         };
-        (0..n)
-            .map(|k| (start + k) % n)
-            .find(|&k| matches(k, prefix))
+        (0..n).map(|k| (start + k) % n).find(|&k| matches(k, prefix))
     }
 }
 
@@ -464,15 +446,8 @@ mod tests {
         assert_eq!(step_index(Some(0), -1, 0), None);
     }
 
-    const ROWS: [&str; 7] = [
-        "Write",
-        "Other Programs:",
-        "Image Viewer",
-        "Notepad",
-        "Draw",
-        "Web Browser",
-        "Notes",
-    ];
+    const ROWS: [&str; 7] =
+        ["Write", "Other Programs:", "Image Viewer", "Notepad", "Draw", "Web Browser", "Notes"];
 
     #[test]
     fn one_letter_steps_to_the_next_row_starting_with_it_and_wraps() {
@@ -499,23 +474,11 @@ mod tests {
         let ms = |m| t0 + Duration::from_millis(m);
         let mut t = TypeAhead::default();
         assert_eq!(t.find_at(ROWS, Some(0), 'n', ms(0)), Some(3));
-        assert_eq!(
-            t.find_at(ROWS, Some(3), 'o', ms(400)),
-            Some(3),
-            "\"no\" stays on Notepad"
-        );
+        assert_eq!(t.find_at(ROWS, Some(3), 'o', ms(400)), Some(3), "\"no\" stays on Notepad");
         assert_eq!(t.find_at(ROWS, Some(3), 't', ms(800)), Some(3));
         assert_eq!(t.find_at(ROWS, Some(3), 'E', ms(1700)), Some(3));
-        assert_eq!(
-            t.find_at(ROWS, Some(3), 's', ms(2500)),
-            Some(6),
-            "\"notes\""
-        );
-        assert_eq!(
-            t.find_at(ROWS, Some(6), 'x', ms(3000)),
-            None,
-            "\"notesx\" matches nothing"
-        );
+        assert_eq!(t.find_at(ROWS, Some(3), 's', ms(2500)), Some(6), "\"notes\"");
+        assert_eq!(t.find_at(ROWS, Some(6), 'x', ms(3000)), None, "\"notesx\" matches nothing");
         assert_eq!(
             t.find_at(ROWS, Some(6), 'd', ms(4100)),
             Some(4),
@@ -550,11 +513,7 @@ mod tests {
         assert_eq!(t.find_at(rows, Some(0), 'й', ms(0)), Some(1));
         assert_eq!(t.find_at(rows, Some(1), 'Ё', ms(2000)), Some(2));
         assert_eq!(t.find_at(rows, Some(2), 'и', ms(4000)), Some(0));
-        assert_eq!(
-            t.find_at(rows, Some(0), 'и', ms(4200)),
-            Some(0),
-            "и skips йод"
-        );
+        assert_eq!(t.find_at(rows, Some(0), 'и', ms(4200)), Some(0), "и skips йод");
 
         let rows = ["иван", "йод", "ёлка"];
         let mut t = TypeAhead::default();
@@ -575,23 +534,11 @@ mod tests {
         let rows = ["ｶｲﾛ", "ｶﾞｲﾄﾞ", "パン", "ﾊﾟﾝ"];
         let mut t = TypeAhead::default();
         assert_eq!(t.find_at(rows, Some(0), 'ガ', ms(0)), Some(1));
-        assert_eq!(
-            t.find_at(rows, Some(1), 'ﾊ', ms(2000)),
-            None,
-            "ﾊ skips パン"
-        );
-        assert_eq!(
-            t.find_at(rows, Some(1), 'ﾟ', ms(2200)),
-            Some(2),
-            "ﾊ then ﾟ is パ"
-        );
+        assert_eq!(t.find_at(rows, Some(1), 'ﾊ', ms(2000)), None, "ﾊ skips パン");
+        assert_eq!(t.find_at(rows, Some(1), 'ﾟ', ms(2200)), Some(2), "ﾊ then ﾟ is パ");
         assert_eq!(t.find_at(rows, Some(2), 'ﾝ', ms(2400)), Some(2), "\"パン\"");
         assert_eq!(t.find_at(rows, Some(2), 'パ', ms(4000)), Some(3));
-        assert_eq!(
-            t.find_at(rows, Some(0), 'カ', ms(6000)),
-            Some(0),
-            "カ skips ｶﾞｲﾄﾞ"
-        );
+        assert_eq!(t.find_at(rows, Some(0), 'カ', ms(6000)), Some(0), "カ skips ｶﾞｲﾄﾞ");
         assert_eq!(t.find_at(rows, Some(0), '\u{3099}', ms(6200)), Some(1));
     }
 
@@ -601,11 +548,7 @@ mod tests {
         let ms = |m| t0 + Duration::from_millis(m);
         let rows = ["Sand", "Straße", "Strasse 2", "Æble", "aerial", "Ｆｕｌｌ"];
         let mut t = TypeAhead::default();
-        assert_eq!(
-            t.find_at(rows, Some(0), 'ß', ms(0)),
-            None,
-            "ß alone is \"ss\""
-        );
+        assert_eq!(t.find_at(rows, Some(0), 'ß', ms(0)), None, "ß alone is \"ss\"");
         for (k, ch) in "straß".chars().enumerate() {
             t.find_at(rows, Some(0), ch, ms(2000 + 100 * k as u64));
         }
@@ -613,11 +556,7 @@ mod tests {
         for (k, ch) in "strass".chars().enumerate() {
             t.find_at(rows, Some(2), ch, ms(4000 + 100 * k as u64));
         }
-        assert_eq!(
-            t.find_at(rows, Some(2), 'e', ms(4600)),
-            Some(2),
-            "\"strasse\" keeps its row"
-        );
+        assert_eq!(t.find_at(rows, Some(2), 'e', ms(4600)), Some(2), "\"strasse\" keeps its row");
         assert_eq!(t.find_at(rows, Some(0), 'Æ', ms(6000)), Some(3));
         assert_eq!(
             t.find_at(rows, Some(3), 'Æ', ms(6200)),
@@ -686,38 +625,20 @@ mod tests {
     fn ctrl_click_toggles_and_anchors_on_the_clicked_item() {
         let mut s = Selection::default();
         s.click(2, Mods::default());
-        s.click(
-            7,
-            Mods {
-                ctrl: true,
-                shift: false,
-            },
-        );
+        s.click(7, Mods { ctrl: true, shift: false });
         assert_eq!(s.set, BTreeSet::from([2, 7]));
         assert_eq!(s.anchor, Some(7));
         assert_eq!(s.focus, Some(7));
 
-        s.click(
-            7,
-            Mods {
-                ctrl: true,
-                shift: false,
-            },
-        );
+        s.click(7, Mods { ctrl: true, shift: false });
         assert_eq!(s.set, BTreeSet::from([2]));
         assert_eq!(s.anchor, Some(7));
     }
 
     #[test]
     fn a_shift_click_after_a_ctrl_click_ranges_from_the_ctrl_clicked_item() {
-        let ctrl = Mods {
-            ctrl: true,
-            shift: false,
-        };
-        let shift = Mods {
-            ctrl: false,
-            shift: true,
-        };
+        let ctrl = Mods { ctrl: true, shift: false };
+        let shift = Mods { ctrl: false, shift: true };
         let mut s = Selection::default();
         s.click(10, Mods::default());
         s.click(300, ctrl);
@@ -727,13 +648,7 @@ mod tests {
         let mut s = Selection::default();
         s.click(10, Mods::default());
         s.click(300, ctrl);
-        s.click(
-            305,
-            Mods {
-                ctrl: true,
-                shift: true,
-            },
-        );
+        s.click(305, Mods { ctrl: true, shift: true });
         assert_eq!(
             s.set,
             std::iter::once(10).chain(300..=305).collect(),
@@ -745,26 +660,14 @@ mod tests {
     fn shift_click_selects_the_range_from_anchor() {
         let mut s = Selection::default();
         s.click(2, Mods::default());
-        s.click(
-            5,
-            Mods {
-                ctrl: false,
-                shift: true,
-            },
-        );
+        s.click(5, Mods { ctrl: false, shift: true });
         assert_eq!(s.set, BTreeSet::from([2, 3, 4, 5]));
         assert_eq!(s.anchor, Some(2));
         assert_eq!(s.focus, Some(5));
 
         let mut r = Selection::default();
         r.click(5, Mods::default());
-        r.click(
-            2,
-            Mods {
-                ctrl: false,
-                shift: true,
-            },
-        );
+        r.click(2, Mods { ctrl: false, shift: true });
         assert_eq!(r.set, BTreeSet::from([2, 3, 4, 5]));
     }
 
@@ -772,34 +675,16 @@ mod tests {
     fn ctrl_shift_click_adds_the_range_to_the_existing_set() {
         let mut s = Selection::default();
         s.click(0, Mods::default());
-        s.click(
-            2,
-            Mods {
-                ctrl: true,
-                shift: false,
-            },
-        );
+        s.click(2, Mods { ctrl: true, shift: false });
         s.anchor = Some(5);
-        s.click(
-            7,
-            Mods {
-                ctrl: true,
-                shift: true,
-            },
-        );
+        s.click(7, Mods { ctrl: true, shift: true });
         assert_eq!(s.set, BTreeSet::from([0, 2, 5, 6, 7]));
     }
 
     #[test]
     fn shift_click_without_an_anchor_is_a_plain_click() {
         let mut s = Selection::default();
-        s.click(
-            4,
-            Mods {
-                ctrl: false,
-                shift: true,
-            },
-        );
+        s.click(4, Mods { ctrl: false, shift: true });
         assert_eq!(s.set, BTreeSet::from([4]));
         assert_eq!(s.anchor, Some(4));
         assert_eq!(s.focus, Some(4));
@@ -832,22 +717,13 @@ mod tests {
         assert_eq!(s.single(), None);
         s.click(3, Mods::default());
         assert_eq!(s.single(), Some(3));
-        s.click(
-            4,
-            Mods {
-                ctrl: true,
-                shift: false,
-            },
-        );
+        s.click(4, Mods { ctrl: true, shift: false });
         assert_eq!(s.single(), None);
     }
 
     #[test]
     fn a_shift_range_in_a_shown_order_runs_in_that_order() {
-        let shift = Mods {
-            ctrl: false,
-            shift: true,
-        };
+        let shift = Mods { ctrl: false, shift: true };
         let order = [0, 3, 1, 2];
         let mut s = Selection::default();
         s.click_in(&order, 0, Mods::default());
@@ -860,19 +736,12 @@ mod tests {
         s.click_in(&[], 1, shift);
         assert_eq!(s.set, BTreeSet::from([0, 1]), "no order is index order");
 
-        let ctrl = Mods {
-            ctrl: true,
-            shift: false,
-        };
+        let ctrl = Mods { ctrl: true, shift: false };
         let mut s = Selection::default();
         s.click(7, Mods::default());
         s.click_in(&order, 3, ctrl);
         s.move_focus_in(&order, 1, ctrl);
-        assert_eq!(
-            s.set,
-            BTreeSet::from([3, 7]),
-            "an index the order lacks stays"
-        );
+        assert_eq!(s.set, BTreeSet::from([3, 7]), "an index the order lacks stays");
         assert_eq!(s.anchor, Some(3));
     }
 
@@ -881,24 +750,12 @@ mod tests {
         let mut s = Selection::default();
         s.click(2, Mods::default());
 
-        s.move_focus(
-            5,
-            Mods {
-                ctrl: false,
-                shift: true,
-            },
-        );
+        s.move_focus(5, Mods { ctrl: false, shift: true });
         assert_eq!(s.set, BTreeSet::from([2, 3, 4, 5]));
         assert_eq!(s.anchor, Some(2));
         assert_eq!(s.focus, Some(5));
 
-        s.move_focus(
-            8,
-            Mods {
-                ctrl: true,
-                shift: false,
-            },
-        );
+        s.move_focus(8, Mods { ctrl: true, shift: false });
         assert_eq!(s.set, BTreeSet::from([2, 3, 4, 5]), "ctrl only moves focus");
         assert_eq!(s.focus, Some(8));
 
@@ -910,16 +767,7 @@ mod tests {
 
     #[test]
     fn an_entered_list_ranges_shift_from_its_focus_and_a_ctrl_click_anchors_it() {
-        let (ctrl, shift) = (
-            Mods {
-                ctrl: true,
-                shift: false,
-            },
-            Mods {
-                ctrl: false,
-                shift: true,
-            },
-        );
+        let (ctrl, shift) = (Mods { ctrl: true, shift: false }, Mods { ctrl: false, shift: true });
         let fresh = || {
             let mut s = Selection::default();
             s.enter(400);
@@ -931,37 +779,21 @@ mod tests {
         let mut s = fresh();
         s.click(300, ctrl);
         s.click(305, shift);
-        assert_eq!(
-            s.set,
-            (300..=305).collect(),
-            "Ctrl+click 300, Shift+click 305"
-        );
+        assert_eq!(s.set, (300..=305).collect(), "Ctrl+click 300, Shift+click 305");
 
         let mut s = fresh();
         s.click(5, shift);
-        assert_eq!(
-            s.set,
-            (0..=5).collect(),
-            "a Shift+click ranges from the focus"
-        );
+        assert_eq!(s.set, (0..=5).collect(), "a Shift+click ranges from the focus");
 
         let mut s = fresh();
         s.move_focus(3, ctrl);
         s.click(3, ctrl);
         s.move_focus(4, shift);
-        assert_eq!(
-            s.set,
-            BTreeSet::from([3, 4]),
-            "Ctrl+Space at 3, then Shift+Down"
-        );
+        assert_eq!(s.set, BTreeSet::from([3, 4]), "Ctrl+Space at 3, then Shift+Down");
 
         let mut s = fresh();
         s.move_focus(1, shift);
-        assert_eq!(
-            s.set,
-            BTreeSet::from([0, 1]),
-            "Shift+Down from the entered row"
-        );
+        assert_eq!(s.set, BTreeSet::from([0, 1]), "Shift+Down from the entered row");
     }
 
     #[test]
@@ -979,11 +811,7 @@ mod tests {
         assert_eq!(s.set, touched);
 
         s.band_select(BTreeSet::new(), &base, false);
-        assert_eq!(
-            (s.set.len(), s.focus),
-            (0, None),
-            "a band touching nothing leaves no focus"
-        );
+        assert_eq!((s.set.len(), s.focus), (0, None), "a band touching nothing leaves no focus");
     }
 
     #[test]

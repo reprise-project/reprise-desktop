@@ -206,16 +206,8 @@ impl Kind {
 
 /// What [`fold`] reads; RSSI only for whether BlueZ reports one.
 const ADAPTER_KEYS: &[&str] = &["Powered", "PowerState", "Discoverable", "Discovering"];
-const DEVICE_KEYS: &[&str] = &[
-    "Address",
-    "Name",
-    "Alias",
-    "Icon",
-    "Class",
-    "Paired",
-    "Trusted",
-    "Connected",
-];
+const DEVICE_KEYS: &[&str] =
+    &["Address", "Name", "Alias", "Icon", "Class", "Paired", "Trusted", "Connected"];
 const BATTERY_KEYS: &[&str] = &["Percentage"];
 const RSSI: &str = "RSSI";
 
@@ -240,10 +232,7 @@ impl Change {
             _ => return false,
         };
         let names = |list: &[String], key: &str| list.iter().any(|k| k == key);
-        if keys
-            .iter()
-            .any(|k| names(&self.changed, k) || names(&self.invalidated, k))
-        {
+        if keys.iter().any(|k| names(&self.changed, k) || names(&self.invalidated, k)) {
             return true;
         }
         let heard = (self.iface == DEVICE_IFACE)
@@ -303,16 +292,9 @@ pub fn fold(objects: &Objects) -> Snapshot {
     let mut paths: Vec<&OwnedObjectPath> = objects.keys().collect();
     paths.sort_by(|a, b| a.as_str().cmp(b.as_str()));
     let adapters: Vec<Adapter> = (paths.iter())
-        .filter_map(|p| {
-            objects[*p]
-                .get(ADAPTER_IFACE)
-                .map(|a| adapter_of(p.as_str(), a))
-        })
+        .filter_map(|p| objects[*p].get(ADAPTER_IFACE).map(|a| adapter_of(p.as_str(), a)))
         .collect();
-    let Some(adapter) = (adapters.iter().find(|a| a.powered))
-        .or(adapters.first())
-        .cloned()
-    else {
+    let Some(adapter) = (adapters.iter().find(|a| a.powered)).or(adapters.first()).cloned() else {
         return Snapshot::default();
     };
     let prefix = format!("{}/", adapter.path);
@@ -321,22 +303,13 @@ pub fn fold(objects: &Objects) -> Snapshot {
         .filter(|p| p.as_str().starts_with(&prefix))
         .filter_map(|p| {
             let ifaces = &objects[*p];
-            ifaces
-                .get(DEVICE_IFACE)
-                .map(|d| device_of(p.as_str(), d, ifaces.get(BATTERY_IFACE)))
+            ifaces.get(DEVICE_IFACE).map(|d| device_of(p.as_str(), d, ifaces.get(BATTERY_IFACE)))
         })
         .collect();
     devices.sort_by(|a, b| {
-        a.alias
-            .to_lowercase()
-            .cmp(&b.alias.to_lowercase())
-            .then(a.address.cmp(&b.address))
+        a.alias.to_lowercase().cmp(&b.alias.to_lowercase()).then(a.address.cmp(&b.address))
     });
-    Snapshot {
-        adapter: Some(adapter),
-        devices,
-        ..Snapshot::default()
-    }
+    Snapshot { adapter: Some(adapter), devices, ..Snapshot::default() }
 }
 
 /// Both are Bluetooth addresses, as obexd names a session's two ends.
@@ -345,10 +318,7 @@ pub fn device_at(objects: &Objects, adapter: &str, address: &str) -> Option<Devi
         prop::<String>(p, "Address").is_some_and(|a| a.eq_ignore_ascii_case(want))
     };
     let under = objects.iter().find_map(|(p, ifaces)| {
-        ifaces
-            .get(ADAPTER_IFACE)
-            .filter(|a| same(a, adapter))
-            .map(|_| format!("{}/", p.as_str()))
+        ifaces.get(ADAPTER_IFACE).filter(|a| same(a, adapter)).map(|_| format!("{}/", p.as_str()))
     })?;
     objects.iter().find_map(|(p, ifaces)| {
         let d = ifaces.get(DEVICE_IFACE)?;
@@ -400,11 +370,7 @@ pub fn status_line(d: &Device) -> String {
 
 pub fn battery_row(d: &Device) -> String {
     match d.battery {
-        Some(b) => tr!(
-            "battery-row",
-            alias = d.alias.as_str(),
-            percent = b.to_string()
-        ),
+        Some(b) => tr!("battery-row", alias = d.alias.as_str(), percent = b.to_string()),
         None => d.alias.clone(),
     }
 }
@@ -663,10 +629,7 @@ mod tests {
     #[test]
     fn a_device_name_stays_on_one_line_in_the_prompt() {
         let a = "AA:BB:CC:DD:EE:FF";
-        assert_eq!(
-            label("Phone\n\nFile: \u{202e}evil", a),
-            format!("Phone  File:  evil ({a})")
-        );
+        assert_eq!(label("Phone\n\nFile: \u{202e}evil", a), format!("Phone  File:  evil ({a})"));
         assert_eq!(label("\n\t", a), a);
         assert_eq!(label("Phone", a), format!("Phone ({a})"));
     }
@@ -682,21 +645,12 @@ mod tests {
     #[test]
     fn device_at_finds_the_device_under_the_named_adapter() {
         let with_address = |mut ifaces: HashMap<String, Props>, address: &str| {
-            ifaces
-                .get_mut(ADAPTER_IFACE)
-                .unwrap()
-                .insert("Address".into(), s(address));
+            ifaces.get_mut(ADAPTER_IFACE).unwrap().insert("Address".into(), s(address));
             ifaces
         };
         let mut o = Objects::new();
-        o.insert(
-            path("/org/bluez/hci0"),
-            with_address(adapter(true, "on"), "00:AA:01:00:00:00"),
-        );
-        o.insert(
-            path("/org/bluez/hci1"),
-            with_address(adapter(true, "on"), "00:AA:01:01:00:00"),
-        );
+        o.insert(path("/org/bluez/hci0"), with_address(adapter(true, "on"), "00:AA:01:00:00:00"));
+        o.insert(path("/org/bluez/hci1"), with_address(adapter(true, "on"), "00:AA:01:01:00:00"));
         o.insert(
             path("/org/bluez/hci1/dev_AA_BB_CC_DD_EE_01"),
             device(Some("Phone"), "Phone", "phone", true),
@@ -722,10 +676,7 @@ mod tests {
         o.insert(path("/org/bluez/hci2"), adapter(true, "on"));
         o.insert(path("/org/bluez/hci1"), adapter(true, "on"));
         o.insert(path("/org/bluez/hci0"), adapter(false, "off-blocked"));
-        o.insert(
-            path("/org/bluez/hci0/dev_AA"),
-            device(Some("Pad"), "Pad", "input-gaming", true),
-        );
+        o.insert(path("/org/bluez/hci0/dev_AA"), device(Some("Pad"), "Pad", "input-gaming", true));
         o.insert(
             path("/org/bluez/hci1/dev_BB"),
             device(Some("Cans"), "Cans", "audio-headphones", true),
@@ -741,10 +692,7 @@ mod tests {
         let mut o = Objects::new();
         o.insert(path("/org/bluez/hci1"), adapter(false, "off"));
         o.insert(path("/org/bluez/hci0"), adapter(false, "off-blocked"));
-        o.insert(
-            path("/org/bluez/hci0/dev_AA"),
-            device(Some("Pad"), "Pad", "input-gaming", true),
-        );
+        o.insert(path("/org/bluez/hci0/dev_AA"), device(Some("Pad"), "Pad", "input-gaming", true));
         let snap = fold(&o);
         let a = snap.adapter.expect("hci0");
         assert_eq!(a.path, "/org/bluez/hci0");
@@ -756,10 +704,7 @@ mod tests {
     fn alias_is_the_title_and_name_is_optional() {
         let mut o = Objects::new();
         o.insert(path("/org/bluez/hci0"), adapter(true, "on"));
-        o.insert(
-            path("/org/bluez/hci0/dev_AA"),
-            device(None, "AA-BB-CC-DD-EE-01", "", false),
-        );
+        o.insert(path("/org/bluez/hci0/dev_AA"), device(None, "AA-BB-CC-DD-EE-01", "", false));
         let d = &fold(&o).devices[0];
         assert_eq!(d.name, None);
         assert_eq!(d.alias, "AA-BB-CC-DD-EE-01");
@@ -772,10 +717,7 @@ mod tests {
         let mut o = Objects::new();
         o.insert(path("/org/bluez/hci0"), adapter(true, "on"));
         let mut dev = device(Some("Cans"), "Cans", "audio-headphones", true);
-        dev.insert(
-            BATTERY_IFACE.into(),
-            props(vec![("Percentage", OwnedVariant::from(80u8))]),
-        );
+        dev.insert(BATTERY_IFACE.into(), props(vec![("Percentage", OwnedVariant::from(80u8))]));
         o.insert(path("/org/bluez/hci0/dev_AA"), dev);
         assert_eq!(fold(&o).devices[0].battery, Some(80));
     }
@@ -786,17 +728,9 @@ mod tests {
         assert_eq!(Kind::from_icon("input-tablet"), Some(Kind::Mouse));
         assert_eq!(Kind::from_icon("modem"), Some(Kind::Phone));
         assert_eq!(Kind::from_icon("camera-photo"), None);
-        assert_eq!(
-            Kind::from_class(0x240404),
-            Some(Kind::Headset),
-            "wearable headset"
-        );
+        assert_eq!(Kind::from_class(0x240404), Some(Kind::Headset), "wearable headset");
         assert_eq!(Kind::from_class(0x240418), Some(Kind::Headphones));
-        assert_eq!(
-            Kind::from_class(0x240414),
-            Some(Kind::Speaker),
-            "loudspeaker"
-        );
+        assert_eq!(Kind::from_class(0x240414), Some(Kind::Speaker), "loudspeaker");
         assert_eq!(Kind::from_class(0x000508), Some(Kind::Gamepad));
         assert_eq!(Kind::from_class(0x000540), Some(Kind::Keyboard));
         assert_eq!(Kind::from_class(0x000580), Some(Kind::Mouse));
@@ -807,11 +741,7 @@ mod tests {
 
     #[test]
     fn by_group_orders_groups_then_names() {
-        let d = |alias: &str, kind| Device {
-            alias: alias.into(),
-            kind,
-            ..Device::default()
-        };
+        let d = |alias: &str, kind| Device { alias: alias.into(), kind, ..Device::default() };
         let devs = [
             d("zed pad", Kind::Gamepad),
             d("Phone", Kind::Phone),
@@ -835,10 +765,7 @@ mod tests {
 
     #[test]
     fn battery_row_adds_the_percent_when_known() {
-        let mut d = Device {
-            alias: "Cans".into(),
-            ..Device::default()
-        };
+        let mut d = Device { alias: "Cans".into(), ..Device::default() };
         assert_eq!(battery_row(&d), "Cans");
         d.battery = Some(80);
         assert_eq!(battery_row(&d), "Cans \u{2014} 80%");
@@ -868,40 +795,23 @@ mod tests {
             "The device no longer knows this computer. Remove it and add it again."
         );
         assert_eq!(
-            plain_error(
-                "org.bluez.Error.Failed",
-                "br-connection-profile-unavailable"
-            ),
+            plain_error("org.bluez.Error.Failed", "br-connection-profile-unavailable"),
             "br-connection-profile-unavailable",
             "any other connection detail reads as itself"
         );
         assert_eq!(plain_error("org.bluez.Error.Weird", "detail"), "detail");
-        assert_eq!(
-            plain_error("org.bluez.Error.Weird", ""),
-            "org.bluez.Error.Weird"
-        );
+        assert_eq!(plain_error("org.bluez.Error.Weird", ""), "org.bluez.Error.Weird");
     }
 
     #[test]
     fn an_unanswered_request_reads_as_closed() {
         let (done, wait) = async_channel::bounded(1);
-        let mut req = AgentRequest {
-            device: "/d".into(),
-            ask: Ask::PinCode,
-            done: Some(done),
-        };
+        let mut req = AgentRequest { device: "/d".into(), ask: Ask::PinCode, done: Some(done) };
         req.answer(Answer::Pin("0000".into()));
         assert_eq!(wait.try_recv(), Ok(Answer::Pin("0000".into())));
         let (done, wait) = async_channel::bounded::<Answer>(1);
-        drop(AgentRequest {
-            device: "/d".into(),
-            ask: Ask::PinCode,
-            done: Some(done),
-        });
-        assert!(
-            wait.try_recv().is_err(),
-            "a dropped request closes its channel"
-        );
+        drop(AgentRequest { device: "/d".into(), ask: Ask::PinCode, done: Some(done) });
+        assert!(wait.try_recv().is_err(), "a dropped request closes its channel");
     }
 
     fn everything() -> Objects {
@@ -955,15 +865,9 @@ mod tests {
             ("AdvertisingData", u32v(1_u32)),
             ("PreferredBearer", s("last-used")),
         ]);
-        let battery = props(vec![
-            ("Percentage", OwnedVariant::from(80_u8)),
-            ("Source", s("HFP")),
-        ]);
+        let battery = props(vec![("Percentage", OwnedVariant::from(80_u8)), ("Source", s("HFP"))]);
         Objects::from([
-            (
-                path("/org/bluez/hci0"),
-                HashMap::from([(ADAPTER_IFACE.to_string(), adapter)]),
-            ),
+            (path("/org/bluez/hci0"), HashMap::from([(ADAPTER_IFACE.to_string(), adapter)])),
             (
                 path("/org/bluez/hci0/dev_AA"),
                 HashMap::from([
@@ -1007,14 +911,8 @@ mod tests {
         };
         let gatt = "org.bluez.GattCharacteristic1";
         for (c, alters) in [
-            (
-                change(DEVICE_IFACE, &["RSSI", "ManufacturerData"], &[]),
-                false,
-            ),
-            (
-                change(DEVICE_IFACE, &["ServiceData", "TxPower"], &[]),
-                false,
-            ),
+            (change(DEVICE_IFACE, &["RSSI", "ManufacturerData"], &[]), false),
+            (change(DEVICE_IFACE, &["ServiceData", "TxPower"], &[]), false),
             (change(gatt, &["Value"], &[]), false),
             (change(DEVICE_IFACE, &[], &["RSSI"]), true),
             (change(DEVICE_IFACE, &["Connected"], &[]), true),
@@ -1025,10 +923,7 @@ mod tests {
         }
         let mut quiet = last.clone();
         quiet.devices[0].heard = false;
-        assert!(
-            change(DEVICE_IFACE, &["RSSI"], &[]).alters(&quiet),
-            "a device heard again"
-        );
+        assert!(change(DEVICE_IFACE, &["RSSI"], &[]).alters(&quiet), "a device heard again");
         let mut elsewhere = change(DEVICE_IFACE, &["RSSI"], &[]);
         elsewhere.path = "/org/bluez/hci1/dev_BB".into();
         assert!(!elsewhere.alters(&quiet), "a device of another adapter");

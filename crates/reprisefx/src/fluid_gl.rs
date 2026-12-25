@@ -26,10 +26,7 @@ pub(crate) struct Prog {
 impl Prog {
     /// `name`'s location; -1, which GL ignores, for one the program lacks.
     fn at(&self, name: &str) -> i32 {
-        self.uniforms
-            .iter()
-            .find(|(n, _)| n == name)
-            .map_or(-1, |&(_, at)| at)
+        self.uniforms.iter().find(|(n, _)| n == name).map_or(-1, |&(_, at)| at)
     }
 }
 
@@ -80,11 +77,7 @@ pub(crate) fn link(gl: &ffi::Gles2, frag: &str) -> Result<Prog, GlesError> {
         unsafe { gl.DeleteProgram(id) };
         return Err(GlesError::ProgramLinkError);
     }
-    Ok(Prog {
-        id,
-        position: position as u32,
-        uniforms: uniforms(gl, id).into(),
-    })
+    Ok(Prog { id, position: position as u32, uniforms: uniforms(gl, id).into() })
 }
 
 fn uniforms(gl: &ffi::Gles2, id: u32) -> Vec<(String, i32)> {
@@ -199,10 +192,7 @@ pub(crate) fn draw(
     let mut v = Vec::with_capacity(rects.len() * 12);
     for r in rects {
         let (x0, y0) = (r.loc.x as f32 / w, r.loc.y as f32 / h);
-        let (x1, y1) = (
-            (r.loc.x + r.size.w) as f32 / w,
-            (r.loc.y + r.size.h) as f32 / h,
-        );
+        let (x1, y1) = ((r.loc.x + r.size.w) as f32 / w, (r.loc.y + r.size.h) as f32 / h);
         v.extend_from_slice(&[x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1]);
     }
     target(gl, fbo, to);
@@ -222,10 +212,7 @@ pub(crate) fn draw(
         }
         gl.Disable(ffi::SCISSOR_TEST);
         gl.UseProgram(prog.id);
-        for (unit, t) in std::iter::once(from)
-            .chain(extra.iter().copied())
-            .enumerate()
-        {
+        for (unit, t) in std::iter::once(from).chain(extra.iter().copied()).enumerate() {
             gl.ActiveTexture(ffi::TEXTURE0 + unit as u32);
             gl.BindTexture(ffi::TEXTURE_2D, t.id);
         }
@@ -238,14 +225,7 @@ pub(crate) fn draw(
         if gl.VertexAttribDivisor.is_loaded() {
             gl.VertexAttribDivisor(prog.position, 0);
         }
-        gl.VertexAttribPointer(
-            prog.position,
-            2,
-            ffi::FLOAT,
-            ffi::FALSE,
-            0,
-            v.as_ptr().cast(),
-        );
+        gl.VertexAttribPointer(prog.position, 2, ffi::FLOAT, ffi::FALSE, 0, v.as_ptr().cast());
         gl.DrawArrays(ffi::TRIANGLES, 0, (v.len() / 2) as i32);
         gl.DisableVertexAttribArray(prog.position);
         gl.Disable(ffi::BLEND);
@@ -287,13 +267,7 @@ fn release(gl: &ffi::Gles2, fbo: u32) {
     // SAFETY: the context is current and `fbo` is a live framebuffer of it.
     unsafe {
         gl.BindFramebuffer(ffi::FRAMEBUFFER, fbo);
-        gl.FramebufferTexture2D(
-            ffi::FRAMEBUFFER,
-            ffi::COLOR_ATTACHMENT0,
-            ffi::TEXTURE_2D,
-            0,
-            0,
-        );
+        gl.FramebufferTexture2D(ffi::FRAMEBUFFER, ffi::COLOR_ATTACHMENT0, ffi::TEXTURE_2D, 0, 0);
         gl.BindFramebuffer(ffi::FRAMEBUFFER, 0);
     }
 }
@@ -328,9 +302,6 @@ mod tests {
             position: 0,
             uniforms: vec![("size".to_string(), 3), ("force".to_string(), 5)].into(),
         };
-        assert_eq!(
-            (prog.at("force"), prog.at("size"), prog.at("tile")),
-            (5, 3, -1)
-        );
+        assert_eq!((prog.at("force"), prog.at("size"), prog.at("tile")), (5, 3, -1));
     }
 }

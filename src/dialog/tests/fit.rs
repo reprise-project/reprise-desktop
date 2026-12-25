@@ -13,10 +13,7 @@ fn an_open_dialog_lays_out_again_at_a_new_text_size() {
             Dialog::run(&history()),
             yes_no("a.txt"),
             Dialog::location_prompt(
-                &locationprompt::Fields {
-                    program: "Maps".into(),
-                    icon: None,
-                },
+                &locationprompt::Fields { program: "Maps".into(), icon: None },
                 "maps.desktop".into(),
                 &text,
                 px,
@@ -52,10 +49,7 @@ fn measured_forms() -> Vec<Measured> {
             closed: endsession::Closed::None,
             room: None,
         }),
-        Measured::Location(locationprompt::Fields {
-            program: "Maps".into(),
-            icon: None,
-        }),
+        Measured::Location(locationprompt::Fields { program: "Maps".into(), icon: None }),
         Measured::Consent(reprisekit::controls::msgbox::Fields {
             text: crate::dialogview::tests::calc_launcher().text,
             icon: Some(crate::raster::Canvas::new(32, 32)),
@@ -85,10 +79,7 @@ fn a_measured_dialog_is_built_again_at_a_new_text_size_and_font() {
     });
     let one = Theme::default();
     let big = Theme::default().with_text_size(200);
-    let mut moves = vec![
-        ((&one, &tahoma), (&big, &tahoma)),
-        ((&big, &tahoma), (&one, &tahoma)),
-    ];
+    let mut moves = vec![((&one, &tahoma), (&big, &tahoma)), ((&big, &tahoma), (&one, &tahoma))];
     if dejavu.has_face("DejaVu Sans") {
         moves.push(((&one, &dejavu), (&one, &tahoma)));
     }
@@ -99,10 +90,7 @@ fn a_measured_dialog_is_built_again_at_a_new_text_size_and_font() {
             let mut new = opened_measured(m, to, to_text);
             // The form built again keeps its wait, which holds the time it opened.
             let old = d.form().expect("a form").open_page();
-            new.form_mut()
-                .expect("a form")
-                .open_page_mut()
-                .carry_gate(old);
+            new.form_mut().expect("a form").open_page_mut().carry_gate(old);
             assert!(d == new, "form {i}");
         }
     }
@@ -117,10 +105,7 @@ fn a_measured_dialog_built_again_keeps_what_its_controls_hold() {
     for m in measured_forms() {
         let mut d = opened_measured(&m, &Theme::default(), &text);
         let form = d.form_mut().expect("a form").open_page_mut();
-        let rows = vec![endsession::Row {
-            name: "Mail".into(),
-            reason: String::new(),
-        }];
+        let rows = vec![endsession::Row { name: "Mail".into(), reason: String::new() }];
         match m {
             Measured::Location(_) => form.set_check(locationprompt::REMEMBER, false),
             Measured::EndSession(_) => {
@@ -184,11 +169,7 @@ fn system_dialog(theme: &Theme) -> Dialog {
         })
         .collect();
     let w = Wording::of(theme);
-    Dialog::tray_customize(TrayCustomize::system(
-        w,
-        entries,
-        theme.look.controls_at_100(),
-    ))
+    Dialog::tray_customize(TrayCustomize::system(w, entries, theme.look.controls_at_100()))
 }
 
 #[test]
@@ -205,16 +186,9 @@ fn the_tray_customize_page_grows_and_fits_its_output() {
     let huge = glass.with_text_size(200);
     d.fit_in(&huge, &text, AREA_1080P, 1);
     let l = DialogLayout::compute(&huge, &d);
-    assert!(
-        l.size.0 <= AREA_1080P.0 && l.size.1 <= AREA_1080P.1,
-        "{:?}",
-        l.size
-    );
+    assert!(l.size.0 <= AREA_1080P.0 && l.size.1 <= AREA_1080P.1, "{:?}", l.size);
     let client = l.page.unwrap();
-    let tray = d
-        .tray()
-        .unwrap()
-        .layout(&text, huge.fonts.size_px, (client.x, client.y));
+    let tray = d.tray().unwrap().layout(&text, huge.fonts.size_px, (client.x, client.y));
     assert!(tray.page_bar.is_some(), "the page scrolls");
     assert_eq!(tray.band.unwrap().bottom(), client.bottom());
     d.fit_in(&glass, &text, AREA_1080P, 1);
@@ -230,11 +204,7 @@ fn the_glass_tray_customize_page_fits_an_800x600_output_at_200() {
     let mut d = tray_dialog(&theme);
     d.fit_in(&theme, &text, AREA_600, 1);
     let l = DialogLayout::compute(&theme, &d);
-    assert!(
-        l.size.0 <= AREA_600.0 && l.size.1 <= AREA_600.1,
-        "{:?}",
-        l.size
-    );
+    assert!(l.size.0 <= AREA_600.0 && l.size.1 <= AREA_600.1, "{:?}", l.size);
     let tray = d.tray().unwrap();
     let client = tray.client();
     let parts = tray.layout(&text, theme.fonts.size_px, (0, 0));
@@ -262,11 +232,7 @@ fn the_tray_customize_dialog_fits_a_small_output_at_200() {
         let huge = theme.with_text_size(200);
         d.fit_in(&huge, &text, AREA_768, 1);
         let l = DialogLayout::compute(&huge, &d);
-        assert!(
-            l.size.0 <= AREA_768.0 && l.size.1 <= AREA_768.1,
-            "{i:?}: {:?}",
-            l.size
-        );
+        assert!(l.size.0 <= AREA_768.0 && l.size.1 <= AREA_768.1, "{i:?}: {:?}", l.size);
         let tray = d.tray().unwrap();
         let client = tray.client();
         let parts = tray.layout(&text, huge.fonts.size_px, (0, 0));
@@ -306,14 +272,8 @@ fn the_session_end_box_gives_up_list_rows_to_fit_a_short_work_area() {
     use reprisekit::interface::Interface;
     const SHORT: (i32, i32) = (720, 396);
     let text = tahoma();
-    let list_h = |d: &mut Dialog| {
-        d.end_session_form()
-            .unwrap()
-            .item(endsession::LIST)
-            .unwrap()
-            .rect
-            .height
-    };
+    let list_h =
+        |d: &mut Dialog| d.end_session_form().unwrap().item(endsession::LIST).unwrap().rect.height;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = reprisekit::interfaces::theme_for(i).with_text_size(150);
         let mut d = opened_measured(&measured_forms()[0], &theme, &text);
@@ -330,10 +290,7 @@ fn the_session_end_box_gives_up_list_rows_to_fit_a_short_work_area() {
 }
 
 fn form_dialogs(theme: &Theme, text: &TextRenderer) -> Vec<Dialog> {
-    measured_forms()
-        .iter()
-        .map(|m| opened_measured(m, theme, text))
-        .collect()
+    measured_forms().iter().map(|m| opened_measured(m, theme, text)).collect()
 }
 
 fn template_dialogs() -> Vec<Dialog> {
@@ -484,10 +441,7 @@ fn run_grows_with_the_text_size() {
             assert!(r.height >= u.len(LINE_H) - 1, "{pct}%");
         }
         let field = l.field.unwrap();
-        assert!(
-            field.height >= px as i32 + 6,
-            "{pct}%: the field holds a line"
-        );
+        assert!(field.height >= px as i32 + 6, "{pct}%: the field holds a line");
         assert!(l.lines.last().unwrap().0.bottom() <= field.y);
         d.key(Key::Drop);
         let (_, list) = draw_drop(&theme, &text, &d).unwrap();
@@ -495,10 +449,7 @@ fn run_grows_with_the_text_size() {
         assert_eq!(list.height, rows * u.len(13) + 2, "{pct}%");
         for b in &l.buttons {
             assert!(b.y >= field.bottom(), "{pct}%");
-            assert!(
-                b.right() <= l.size.0 - 3 && b.bottom() <= l.size.1 - 3,
-                "{pct}%"
-            );
+            assert!(b.right() <= l.size.0 - 3 && b.bottom() <= l.size.1 - 3, "{pct}%");
         }
         let c = render(&theme, &text, &l, &d);
         assert_eq!((c.width as i32, c.height as i32), l.size);
@@ -522,10 +473,7 @@ fn prompts_and_form_dialogs_grow_with_the_text_size() {
     let icon = l.icon.unwrap();
     assert_eq!((icon.width, icon.height), (ICON_PX, ICON_PX));
 
-    let fields = locationprompt::Fields {
-        program: "Maps".into(),
-        icon: None,
-    };
+    let fields = locationprompt::Fields { program: "Maps".into(), icon: None };
     let at = |theme: &Theme| {
         let (px, u) = (theme.fonts.size_px, theme.text);
         let mut d = Dialog::location_prompt(&fields, "maps.desktop".into(), &text, px, u);
@@ -550,12 +498,7 @@ fn bar_dialogs() -> Vec<Dialog> {
     vec![
         Dialog::run_not_found("a|b"),
         Dialog::run_other_computer("file://nas/a|b", "smb://nas/a|b"),
-        Dialog::ask_run(
-            "/d/a|b.sh".into(),
-            ScriptOpen::Terminal,
-            Program::Script,
-            &q,
-        ),
+        Dialog::ask_run("/d/a|b.sh".into(), ScriptOpen::Terminal, Program::Script, &q),
         Dialog::ask_open("/d/a|b.txt".into(), None, false, &q),
         Dialog::ask_mount("/d/a|b.iso".into()),
         Dialog::ask_remove_from_start("/d/a|b.AppImage".into()),
@@ -613,22 +556,16 @@ fn a_bar_hanging_past_the_descent_keeps_its_ink() {
                 for s in [1, 2] {
                     let (_, cuts) =
                         reprisekit::pins::clipped_ink(|| drawn_at(&theme, &text, d.clone(), s));
-                    cut.extend(cuts.into_iter().map(|c| {
-                        (
-                            format!("{} {pct}% @{s} {title}", i.as_str()),
-                            c.text,
-                            c.rows,
-                        )
-                    }));
+                    cut.extend(
+                        cuts.into_iter().map(|c| {
+                            (format!("{} {pct}% @{s} {title}", i.as_str()), c.text, c.rows)
+                        }),
+                    );
                 }
             }
         }
     }
-    assert_eq!(
-        cut,
-        Vec::new(),
-        "(look, text size, scale, box, line, ink rows cut)"
-    );
+    assert_eq!(cut, Vec::new(), "(look, text size, scale, box, line, ink rows cut)");
 }
 
 #[test]

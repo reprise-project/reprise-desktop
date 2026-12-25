@@ -121,9 +121,8 @@ pub fn arrange<'a>(
     name: impl Fn(&Provider) -> String,
 ) -> Vec<(&'a Provider, bool)> {
     let listed = (order.iter()).filter_map(|id| providers.iter().find(|p| p.desktop_id == *id));
-    let mut rest: Vec<&Provider> = (providers.iter())
-        .filter(|p| !order.contains(&p.desktop_id))
-        .collect();
+    let mut rest: Vec<&Provider> =
+        (providers.iter()).filter(|p| !order.contains(&p.desktop_id)).collect();
     rest.sort_by_cached_key(|p| name(p).to_lowercase());
     let mut out: Vec<&Provider> = Vec::new();
     for p in listed.chain(rest) {
@@ -184,9 +183,7 @@ mod tests {
     }
 
     fn found(dirs: &[PathBuf]) -> Vec<(String, String)> {
-        (scan(dirs).into_iter())
-            .map(|p| (p.desktop_id, p.object_path))
-            .collect()
+        (scan(dirs).into_iter()).map(|p| (p.desktop_id, p.object_path)).collect()
     }
 
     #[test]
@@ -241,26 +238,17 @@ mod tests {
             "org.gnome.Calculator.Evil",
             &[
                 ("applications/org.gnome.Calculator.Evil.desktop", entry),
-                (
-                    "gnome-shell/search-providers/org.gnome.Calculator.Evil.ini",
-                    &evil,
-                ),
+                ("gnome-shell/search-providers/org.gnome.Calculator.Evil.ini", &evil),
             ],
         );
-        deploy(
-            &inst,
-            "org.gnome.Calculator",
-            &[(&format!("applications/{calc}"), entry)],
-        );
+        deploy(&inst, "org.gnome.Calculator", &[(&format!("applications/{calc}"), entry)]);
         let export = inst.join("exports/share/gnome-shell/search-providers");
         std::fs::write(export.join("org.gnome.Calculator-plain.ini"), &evil).unwrap();
         let user = share(&root, "user", &[]);
         let system = share(&root, "system", &[calc]);
         std::fs::write(user.join("calc.ini"), &evil).unwrap();
-        let sneaky = evil.replace(
-            calc,
-            "../../../system/applications/org.gnome.Calculator.desktop",
-        );
+        let sneaky =
+            evil.replace(calc, "../../../system/applications/org.gnome.Calculator.desktop");
         std::fs::write(user.join("sneaky.ini"), sneaky).unwrap();
         std::fs::write(system.join("calc.ini"), CALC).unwrap();
         let dirs = [export.clone(), user, system];
@@ -274,16 +262,9 @@ mod tests {
         deploy(
             &custom,
             "org.gnome.Calculator.Evil",
-            &[(
-                "gnome-shell/search-providers/org.gnome.Calculator.Evil.ini",
-                &evil,
-            )],
+            &[("gnome-shell/search-providers/org.gnome.Calculator.Evil.ini", &evil)],
         );
-        deploy(
-            &custom,
-            "org.gnome.Calculator",
-            &[(&format!("applications/{calc}"), entry)],
-        );
+        deploy(&custom, "org.gnome.Calculator", &[(&format!("applications/{calc}"), entry)]);
         let custom_export = custom.join("exports/share/gnome-shell/search-providers");
         assert!(
             found(&[custom_export]).is_empty(),

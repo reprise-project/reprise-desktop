@@ -53,10 +53,7 @@ impl Rewrite<'_> {
 /// timing, HRD or pic_struct, and its fields. A level that fits a frame holds two in its DPB.
 pub fn two_refs(nal: &[u8]) -> Result<(Vec<u8>, Sps), Error> {
     let rbsp = unescape(&nal[1..]);
-    let mut c = Rewrite {
-        r: Reader::new(&rbsp),
-        w: Writer::default(),
-    };
+    let mut c = Rewrite { r: Reader::new(&rbsp), w: Writer::default() };
     unsupported(c.u(8)? == 100, "a profile other than High")?;
     c.u(8)?; // constraint_set flags
     c.u(8)?; // level_idc
@@ -179,11 +176,7 @@ pub fn pps(nal: &[u8]) -> Result<Pps, Error> {
     let deblocking_fields = r.flag()?;
     r.flag()?; // constrained_intra_pred_flag
     unsupported(!r.flag()?, "redundant pictures")?;
-    Ok(Pps {
-        id,
-        num_ref_idx_l0_default_active_minus1,
-        deblocking_fields,
-    })
+    Ok(Pps { id, num_ref_idx_l0_default_active_minus1, deblocking_fields })
 }
 
 /// How a slice's picture is marked and predicted in the merged stream.
@@ -409,10 +402,7 @@ mod tests {
 
     fn fields(nal: &[u8]) -> Vec<(&'static str, u32)> {
         let rbsp = unescape(&nal[1..]);
-        let mut f = Fields {
-            r: Reader::new(&rbsp),
-            out: Vec::new(),
-        };
+        let mut f = Fields { r: Reader::new(&rbsp), out: Vec::new() };
         f.u("profile_idc", 8);
         f.u("constraint_set_flags", 8);
         f.u("level_idc", 8);
@@ -516,20 +506,14 @@ mod tests {
         let (rewritten, sps) = two_refs(&NVENC_SPS).unwrap();
         assert_eq!(sps.log2_max_frame_num, 8);
         assert_eq!(fields(&rewritten), expected);
-        assert_eq!(
-            two_refs(&rewritten).unwrap().0,
-            rewritten,
-            "a rewritten SPS stays as it is"
-        );
+        assert_eq!(two_refs(&rewritten).unwrap().0, rewritten, "a rewritten SPS stays as it is");
     }
 
     /// A 1920x1080 SPS shaped like [`NVENC_SPS`], with NAL and VCL HRD as asked, each with two
     /// SchedSelIdx entries.
     fn sps_with_hrd(nal: bool, vcl: bool) -> Vec<u8> {
         let mut w = Writer::default();
-        [(8, 100), (8, 0), (8, 42)]
-            .into_iter()
-            .for_each(|(n, v)| w.u(n, v));
+        [(8, 100), (8, 0), (8, 42)].into_iter().for_each(|(n, v)| w.u(n, v));
         [0, 1, 0, 0].into_iter().for_each(|v| w.ue(v));
         w.u(2, 0); // qpprime_y_zero_transform_bypass_flag, seq_scaling_matrix_present_flag
         [4, 2, 2].into_iter().for_each(|v| w.ue(v));
@@ -544,9 +528,7 @@ mod tests {
         w.u(24, 0x010101);
         w.flag(false); // chroma_loc_info_present_flag
         w.flag(true); // timing_info_present_flag
-        [(32, 1000), (32, 120_000), (1, 1)]
-            .into_iter()
-            .for_each(|(n, v)| w.u(n, v));
+        [(32, 1000), (32, 120_000), (1, 1)].into_iter().for_each(|(n, v)| w.u(n, v));
         for present in [nal, vcl] {
             w.flag(present);
             if present {
@@ -582,11 +564,7 @@ mod tests {
                 "nal {nal}, vcl {vcl}: low_delay_hrd_flag"
             );
             let rewritten = two_refs(&sps).unwrap().0;
-            assert_eq!(
-                fields(&rewritten),
-                without_timing_and_hrd(coded),
-                "nal {nal}, vcl {vcl}"
-            );
+            assert_eq!(fields(&rewritten), without_timing_and_hrd(coded), "nal {nal}, vcl {vcl}");
         }
     }
 }

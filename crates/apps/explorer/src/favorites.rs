@@ -104,10 +104,7 @@ impl Organize {
 
 impl Explorer {
     pub(crate) fn favorites(&self) -> std::sync::Arc<Vec<Favorite>> {
-        self.pins
-            .as_ref()
-            .map(|p| p.favorites())
-            .unwrap_or_default()
+        self.pins.as_ref().map(|p| p.favorites()).unwrap_or_default()
     }
 
     pub(crate) fn favorite_dir(&self) -> Option<PathBuf> {
@@ -139,10 +136,7 @@ impl Explorer {
 
     pub(crate) fn open_organize(&mut self) -> Reply {
         let shown = self.favorites().to_vec();
-        let form = self.built(fav::organize(
-            &rows(&shown),
-            (!shown.is_empty()).then_some(0),
-        ));
+        let form = self.built(fav::organize(&rows(&shown), (!shown.is_empty()).then_some(0)));
         self.raise(Dialog::Organize(Box::new(Organize { form, shown })))
     }
 
@@ -214,10 +208,7 @@ impl Explorer {
             return Reply::none();
         };
         let picked = fav::selected(&o.form).and_then(|i| o.shown.get(i).cloned());
-        let named = o
-            .form
-            .focus()
-            .is_some_and(|i| o.form.items[i].id == fav::NAME);
+        let named = o.form.focus().is_some_and(|i| o.form.items[i].id == fav::NAME);
         let edit: Box<dyn FnOnce(&mut Bookmarks) -> bool + Send> = match (out, picked) {
             (form::Event::Changed(fav::LIST), _) => {
                 fav::show_selected(&mut o.form, &rows(&o.shown));
@@ -312,9 +303,8 @@ mod tests {
     }
 
     fn pick(ex: &mut Explorer, row: usize, ctx: &mut Ctx) {
-        if let Some(Control::ListBox { list, .. }) = organize_form(ex)
-            .item_mut(fav::LIST)
-            .map(|i| &mut i.control)
+        if let Some(Control::ListBox { list, .. }) =
+            organize_form(ex).item_mut(fav::LIST).map(|i| &mut i.control)
         {
             list.selected = Some(row);
         }
@@ -359,12 +349,7 @@ mod tests {
         let Some(Dialog::AddFavorite(a)) = ex.dialogs.up_mut() else {
             panic!("Add Favorite is up");
         };
-        let own = work
-            .path()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let own = work.path().file_name().unwrap().to_string_lossy().into_owned();
         assert_eq!(a.name.value(), Some(own));
         if let Some(Control::Edit { edit, .. }) =
             a.name.form.item_mut("name").map(|i| &mut i.control)
@@ -423,11 +408,7 @@ mod tests {
         ex.dialog_outcome(form::Event::Pressed(fav::UP), &mut ctx);
         landed(&mut ex);
         assert_eq!(listed(&mut ex), ["NAS", "A", "Recent"]);
-        assert_eq!(
-            fav::selected(organize_form(&mut ex)),
-            Some(0),
-            "the pick moves along"
-        );
+        assert_eq!(fav::selected(organize_form(&mut ex)), Some(0), "the pick moves along");
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             "smb://nas/share NAS\n\n# note\nfile:///srv/a A\nrecent:/// Recent\n"
@@ -455,11 +436,7 @@ mod tests {
         wait_for(&mut ex, |ex| ex.favorites().len() == 2);
         assert!(ex.favorites_changed());
         assert_eq!(listed(&mut ex), ["B", "A"]);
-        assert_eq!(
-            fav::selected(organize_form(&mut ex)),
-            Some(1),
-            "the pick stays on A"
-        );
+        assert_eq!(fav::selected(organize_form(&mut ex)), Some(1), "the pick stays on A");
     }
 
     #[test]
@@ -477,18 +454,11 @@ mod tests {
         match ex.dialog() {
             Some(Dialog::Message { title, text, .. }) => {
                 assert_eq!(title, "Favorites");
-                assert!(
-                    text.starts_with("Explorer cannot save your Favorites."),
-                    "{text}"
-                );
+                assert!(text.starts_with("Explorer cannot save your Favorites."), "{text}");
             }
             _ => panic!("a message box is up"),
         }
-        assert_eq!(
-            std::fs::read_to_string(&file).unwrap(),
-            big,
-            "left as it was"
-        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), big, "left as it was");
     }
 
     #[test]
@@ -537,17 +507,9 @@ mod tests {
         let (_dir, file) = with_file("file:///nonexistent-fav/Gone\nsftp://h/srv Server\n");
         let ex = reading(&file, &mut ctx);
         let rows = ex.menu_state().favorites;
-        let got: Vec<(&str, bool, RowIcon)> = rows
-            .iter()
-            .map(|r| (r.label.as_str(), r.go.is_some(), r.icon))
-            .collect();
-        assert_eq!(
-            got,
-            [
-                ("Gone", false, RowIcon::Folder),
-                ("Server", true, RowIcon::Server)
-            ]
-        );
+        let got: Vec<(&str, bool, RowIcon)> =
+            rows.iter().map(|r| (r.label.as_str(), r.go.is_some(), r.icon)).collect();
+        assert_eq!(got, [("Gone", false, RowIcon::Folder), ("Server", true, RowIcon::Server)]);
     }
 
     #[test]
@@ -579,9 +541,7 @@ mod tests {
         let mut ex = reading(&file, &mut ctx);
         ex.build_tree(&mut ctx);
         let rows = |ex: &Explorer| -> Vec<String> {
-            (ex.tree.roots[0].children.iter())
-                .map(|n| n.label.clone())
-                .collect()
+            (ex.tree.roots[0].children.iter()).map(|n| n.label.clone()).collect()
         };
         let before = rows(&ex);
 

@@ -16,11 +16,7 @@ pub struct Budget {
 
 impl Budget {
     pub fn new(limit: usize) -> Budget {
-        Budget {
-            used: AtomicUsize::new(0),
-            limit,
-            refused: AtomicBool::new(false),
-        }
+        Budget { used: AtomicUsize::new(0), limit, refused: AtomicBool::new(false) }
     }
 
     pub fn refused(&self) -> bool {
@@ -48,11 +44,9 @@ pub unsafe extern "C-unwind" fn alloc(opaque: *mut c_void, size: usize) -> *mut 
     let Ok(layout) = Layout::from_size_align(total, HEADER) else {
         return refuse();
     };
-    let room = budget
-        .used
-        .try_update(Ordering::Relaxed, Ordering::Relaxed, |u| {
-            u.checked_add(total).filter(|&n| n <= budget.limit)
-        });
+    let room = budget.used.try_update(Ordering::Relaxed, Ordering::Relaxed, |u| {
+        u.checked_add(total).filter(|&n| n <= budget.limit)
+    });
     if room.is_err() {
         return refuse();
     }

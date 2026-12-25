@@ -28,11 +28,7 @@ const LOOK: MenuLook = MenuLook {
     arrow_inset: 13,
     arrow: Color::rgb(0x27, 0x27, 0x27),
     greyed: super::GREYED_CHOICE_TEXT,
-    heading: Color::rgb(
-        (INK_HEADER >> 16) as u8,
-        (INK_HEADER >> 8) as u8,
-        INK_HEADER as u8,
-    ),
+    heading: Color::rgb((INK_HEADER >> 16) as u8, (INK_HEADER >> 8) as u8, INK_HEADER as u8),
     check_at: (7, 5),
     radio_at: (7, 7),
     shadow: None,
@@ -140,19 +136,10 @@ fn boxes(boxes: &[(&LightBox, State)], w: i32, h: i32, d: i32) -> PartImage {
 
 pub fn parts(d: i32) -> [(Part, PartImage); 6] {
     let row = LOOK.row;
-    let lit = boxes(
-        &[(&LIT, State::Hot), (&LIT_GREYED, State::Disabled)],
-        BOX_W,
-        row,
-        d,
-    )
-    .sizing(BOX_GRID);
+    let lit = boxes(&[(&LIT, State::Hot), (&LIT_GREYED, State::Disabled)], BOX_W, row, d)
+        .sizing(BOX_GRID);
     let check = boxes(
-        &[
-            (&CHECK, State::Normal),
-            (&CHECK_LIT, State::Hot),
-            (&CHECK_GREYED, State::Disabled),
-        ],
+        &[(&CHECK, State::Normal), (&CHECK_LIT, State::Hot), (&CHECK_GREYED, State::Disabled)],
         row,
         row,
         d,
@@ -175,10 +162,7 @@ pub(super) fn bar_parts(inks: &BarInks, titles: [&Title; 2], d: i32) -> [(Part, 
     frames.blit_over(0, 0, &title(titles[0], d));
     frames.blit_over(0, TITLE_H * d, &title(titles[1], d));
     [
-        (
-            Part::MenuBar,
-            one(bar(inks, d), &[State::Normal]).sizing(Insets::new(1, 0, 1, 2)),
-        ),
+        (Part::MenuBar, one(bar(inks, d), &[State::Normal]).sizing(Insets::new(1, 0, 1, 2))),
         (
             Part::MenuBarItem,
             one(frames, &[State::Hot, State::Pressed]).sizing(Insets::new(4, 4, 4, 4)),
@@ -227,11 +211,7 @@ fn bar(inks: &BarInks, d: i32) -> Canvas {
             19 => opaque(inks.under),
             _ => {
                 let mid = Stops(&face).at(centre(y, d));
-                if x == 1 {
-                    mid
-                } else {
-                    mix(mid, opaque(0xFFFFFF), 0.5)
-                }
+                if x == 1 { mid } else { mix(mid, opaque(0xFFFFFF), 0.5) }
             }
         }
     })
@@ -257,20 +237,8 @@ const TITLE_HOT: Title = Title {
         (15.0, 0x999DA9),
         (17.0, 0x7C808C),
     ],
-    line: [
-        (1.0, 0xFDFDFE),
-        (8.5, 0xE9EDF7),
-        (8.5, 0xD4D6DF),
-        (15.0, 0xE8EBF4),
-        (16.0, 0xEEF0F9),
-    ],
-    fill: [
-        (2.0, 0xF6F8FA),
-        (6.0, 0xD6DAE8),
-        (8.5, 0xD1D7E6),
-        (8.5, 0xC2C7D8),
-        (15.0, 0xDFE2F3),
-    ],
+    line: [(1.0, 0xFDFDFE), (8.5, 0xE9EDF7), (8.5, 0xD4D6DF), (15.0, 0xE8EBF4), (16.0, 0xEEF0F9)],
+    fill: [(2.0, 0xF6F8FA), (6.0, 0xD6DAE8), (8.5, 0xD1D7E6), (8.5, 0xC2C7D8), (15.0, 0xDFE2F3)],
     shadow: 0.0,
 };
 
@@ -282,20 +250,8 @@ const TITLE_OPEN: Title = Title {
         (15.0, 0x4E4F55),
         (17.0, 0x404247),
     ],
-    line: [
-        (1.0, 0x9FA0A2),
-        (3.0, 0xC8CAD0),
-        (5.5, 0xCDD1DB),
-        (5.5, 0xC2C8D9),
-        (16.0, 0xD5DAE9),
-    ],
-    fill: [
-        (2.0, 0xB6B8BC),
-        (3.0, 0xC8CAD0),
-        (5.5, 0xCDD1DB),
-        (5.5, 0xC2C8D9),
-        (15.0, 0xD6DBEA),
-    ],
+    line: [(1.0, 0x9FA0A2), (3.0, 0xC8CAD0), (5.5, 0xCDD1DB), (5.5, 0xC2C8D9), (16.0, 0xD5DAE9)],
+    fill: [(2.0, 0xB6B8BC), (3.0, 0xC8CAD0), (5.5, 0xCDD1DB), (5.5, 0xC2C8D9), (15.0, 0xD6DBEA)],
     shadow: 0.25,
 };
 
@@ -307,9 +263,7 @@ fn title(t: &Title, d: i32) -> Canvas {
         1 => Stops(&line).at(y),
         _ => Stops(&fill).at(y),
     });
-    draw(TITLE_W, TITLE_H, d, |x, y| {
-        px[(y as i32 * TITLE_W * d + x as i32) as usize]
-    })
+    draw(TITLE_W, TITLE_H, d, |x, y| px[(y as i32 * TITLE_W * d + x as i32) as usize])
 }
 
 const TICK_INK: u32 = 0x0D0C9D;
@@ -409,12 +363,7 @@ mod tests {
         desk.push(MenuItem::item("&Undo Delete").shortcut(Some("Ctrl+Z".into())));
         let mut c = Canvas::new(500, 300);
         c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
-        let cx = MenuCtx {
-            text: &text,
-            theme,
-            px: theme.fonts.size_px,
-            within: c.bounds(),
-        };
+        let cx = MenuCtx { text: &text, theme, px: theme.fonts.size_px, within: c.bounds() };
         let mut chain = PopupMenu::open(&desk, (20, 20), &cx, false);
         for &k in keys {
             chain.key(&desk, k, &cx);
@@ -440,60 +389,27 @@ mod tests {
         let theme = theme_for(Interface::Glass);
         let (c, chain) = desktop(&theme, &[]);
         let l = &chain.levels()[0].layout;
-        let pitch: Vec<i32> = l
-            .rows
-            .iter()
-            .map(|r| (r.y, r.height))
-            .map(|p| p.1)
-            .collect();
+        let pitch: Vec<i32> = l.rows.iter().map(|r| (r.y, r.height)).map(|p| p.1).collect();
         assert_eq!(pitch, [22, 22, 8, 22, 22], "rows 22 px, a separator 8");
         assert_eq!(l.rows[0].y, 3, "the first row 3 px down");
         let (x, y) = (20, 20);
         assert_eq!(c.get(x, y + 40), rgb(0x949595), "the frame");
         assert_eq!(c.get(x + 1, y + 40), rgb(0xF4F5F5), "the ring");
-        assert_eq!(
-            c.get(x + 2, y + 40),
-            rgb(0xF4F5F5),
-            "the ring's second column"
-        );
-        assert_eq!(
-            c.get(x + 3, y + 2),
-            rgb(0xF4F5F5),
-            "the ring above the gutter"
-        );
+        assert_eq!(c.get(x + 2, y + 40), rgb(0xF4F5F5), "the ring's second column");
+        assert_eq!(c.get(x + 3, y + 2), rgb(0xF4F5F5), "the ring above the gutter");
         for gx in [3, 28] {
             assert_eq!(c.get(x + gx, y + 3), rgb(0xEFF0F0), "the gutter at {gx}");
         }
         assert_eq!(c.get(x + 29, y + 30), rgb(0xE0E2E2), "the divider");
-        assert_eq!(
-            c.get(x + 30, y + 30),
-            rgb(0xFFFFFF),
-            "the divider's light column"
-        );
+        assert_eq!(c.get(x + 30, y + 30), rgb(0xFFFFFF), "the divider's light column");
         assert_eq!(c.get(x + 31, y + 30), rgb(0xEFEEEF), "the face");
         let sep = y + l.rows[2].y;
-        assert_eq!(
-            c.get(x + 31, sep + 4),
-            rgb(0xDEDFDF),
-            "the separator's line"
-        );
-        assert_eq!(
-            c.get(x + 31, sep + 5),
-            rgb(0xFFFFFF),
-            "the separator's light line"
-        );
+        assert_eq!(c.get(x + 31, sep + 4), rgb(0xDEDFDF), "the separator's line");
+        assert_eq!(c.get(x + 31, sep + 5), rgb(0xFFFFFF), "the separator's light line");
         assert_eq!(c.get(x + 31, sep + 3), rgb(0xEFEEEF), "above the line");
-        assert_eq!(
-            c.get(x + 28, sep + 4),
-            rgb(0xEFF0F0),
-            "the gutter under the line"
-        );
+        assert_eq!(c.get(x + 28, sep + 4), rgb(0xEFF0F0), "the gutter under the line");
         let right = x + l.width - 4;
-        assert_eq!(
-            c.get(right, sep + 4),
-            rgb(0xDEDFDF),
-            "the line to the row's end"
-        );
+        assert_eq!(c.get(right, sep + 4), rgb(0xDEDFDF), "the line to the row's end");
     }
 
     #[test]
@@ -550,24 +466,12 @@ mod tests {
         assert!(navy(c.get(x + 7 + 1, y + 7 + 5)), "the bullet's navy rim");
         let lit = c.get(x + 7 + 5, y + 7 + 2);
         assert!((lit >> 16) & 0xFF > 0x90, "its light spot: {lit:08X}");
-        assert_eq!(
-            c.get(x + 22, y + 11),
-            rgb(0xEFF0F0),
-            "the gutter past the box"
-        );
+        assert_eq!(c.get(x + 22, y + 11), rgb(0xEFF0F0), "the gutter past the box");
         let (x, y) = at(4);
         assert_eq!(c.get(x + 7 + 7, y + 5 + 1), rgb(0x0D0C9D), "the tick");
-        assert_eq!(
-            c.get(x + 7 + 2, y + 5 + 7),
-            rgb(0x0D0C9D),
-            "the tick's short stroke"
-        );
+        assert_eq!(c.get(x + 7 + 2, y + 5 + 7), rgb(0x0D0C9D), "the tick's short stroke");
         let (_, unpicked_y) = at(2);
-        assert_eq!(
-            c.get(x + 10, unpicked_y),
-            rgb(0xEFF0F0),
-            "no box on an unpicked row"
-        );
+        assert_eq!(c.get(x + 10, unpicked_y), rgb(0xEFF0F0), "no box on an unpicked row");
 
         let (c, chain) = desktop(&theme, &[MenuKey::Down, MenuKey::Right, MenuKey::Up]);
         let sub = &chain.levels()[1];
@@ -584,19 +488,10 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let mut menu = MenuTree::new();
         menu.push(MenuItem::item("&Name").checked(true).enabled(false));
-        menu.push(
-            MenuItem::item("&Size")
-                .radio(true)
-                .checked(true)
-                .enabled(false),
-        );
+        menu.push(MenuItem::item("&Size").radio(true).checked(true).enabled(false));
         for style in [Style::Glass, Style::Onyx] {
             for mode in Mode::ALL {
-                let g = Settings {
-                    style,
-                    mode,
-                    ..Settings::default()
-                };
+                let g = Settings { style, mode, ..Settings::default() };
                 let theme =
                     crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
                 let look = theme.look.style().and_then(|st| st.menu.as_ref());
@@ -628,11 +523,7 @@ mod tests {
                         assert_eq!(c.get(x + 10, y), rgb(0xC6C8CA), "the greyed box's outline");
                     }
                     assert_eq!(c.get(x + 7 + 7, y + 5 + 1), grey, "{what}: the tick");
-                    assert_eq!(
-                        c.get(x + 7 + 2, y + 5 + 7),
-                        grey,
-                        "{what}: its short stroke"
-                    );
+                    assert_eq!(c.get(x + 7 + 2, y + 5 + 7), grey, "{what}: its short stroke");
                     let (x, y) = at(&chain, 1);
                     assert_eq!(c.get(x + 7 + 4, y + 7 + 4), grey, "{what}: the bullet");
                 }
@@ -650,11 +541,7 @@ mod tests {
         let tip = (y..y + r.height)
             .filter(|&py| c.get(end - 13, py) == rgb(0x272727))
             .collect::<Vec<_>>();
-        assert_eq!(
-            tip,
-            (y + 7..y + 14).collect::<Vec<_>>(),
-            "the arrow's first column"
-        );
+        assert_eq!(tip, (y + 7..y + 14).collect::<Vec<_>>(), "the arrow's first column");
         assert_eq!(c.get(end - 10, y + 10), rgb(0x272727), "its point");
         assert_ne!(c.get(end - 14, y + 10), rgb(0x272727), "nothing left of it");
         let sub = &chain.levels()[1];
@@ -673,22 +560,10 @@ mod tests {
         let out = [0x8D8D8D, 0xABABAB, 0xD4D4D4, 0xF2F2F2, 0xFDFDFD];
         for (i, &v) in out.iter().enumerate() {
             assert_eq!(c.get(m.right() + i as i32, mid), rgb(v), "right, {i} out");
-            assert_eq!(
-                c.get(m.x + 40, m.bottom() + i as i32),
-                rgb(v),
-                "below, {i} out"
-            );
+            assert_eq!(c.get(m.x + 40, m.bottom() + i as i32), rgb(v), "below, {i} out");
         }
-        assert_eq!(
-            c.get(m.right(), m.y + 3),
-            rgb(0xFFFFFF),
-            "none at the top corner"
-        );
-        assert_eq!(
-            c.get(m.x + 3, m.bottom()),
-            rgb(0xFFFFFF),
-            "none at the left corner"
-        );
+        assert_eq!(c.get(m.right(), m.y + 3), rgb(0xFFFFFF), "none at the top corner");
+        assert_eq!(c.get(m.x + 3, m.bottom()), rgb(0xFFFFFF), "none at the left corner");
     }
 
     use crate::pins::fnv;
@@ -708,19 +583,12 @@ mod tests {
             assert_eq!(a.sizing, b.sizing, "{p:?}: the nine-grid in design px");
         }
         let part = |parts: &[(Part, crate::style::PartImage)], p: Part| {
-            parts
-                .iter()
-                .find(|q| q.0 == p)
-                .map(|q| q.1.clone())
-                .unwrap()
+            parts.iter().find(|q| q.0 == p).map(|q| q.1.clone()).unwrap()
         };
         let titles = part(&two, Part::MenuBarItem);
         let (hot, open) = (titles.frame(State::Hot), titles.frame(State::Pressed));
         for f in [hot, open] {
-            assert!(
-                titles.atlas.get(f.x, f.y) >> 24 < 8,
-                "a title's corner clear"
-            );
+            assert!(titles.atlas.get(f.x, f.y) >> 24 < 8, "a title's corner clear");
         }
         let frame = |f: crate::raster::Rect| titles.atlas.copy_rect(f);
         assert_ne!(fnv(&frame(hot)), fnv(&frame(open)), "hot and open differ");
@@ -755,10 +623,7 @@ mod tests {
     }
 
     fn popup_theme(mode: super::Mode, scale: i32) -> Theme {
-        let s = super::super::Settings {
-            mode,
-            ..super::super::Settings::default()
-        };
+        let s = super::super::Settings { mode, ..super::super::Settings::default() };
         let theme = crate::interfaces::theme_with(
             Interface::Glass,
             crate::blue::Variant::default(),
@@ -817,27 +682,16 @@ mod tests {
         assert_eq!(c.get(x + 27, y + 30), rgb(0xE0E1E3), "the divider");
         assert_eq!(c.get(x + 40, y + 30), rgb(0xF3F4F5), "the face");
         let sep = y + l.rows[2].y;
-        assert_eq!(
-            c.get(x + 40, sep + 3),
-            rgb(0xD9DADD),
-            "the separator's line"
-        );
+        assert_eq!(c.get(x + 40, sep + 3), rgb(0xD9DADD), "the separator's line");
         assert_eq!(c.get(x + 40, sep + 4), rgb(0xFFFFFF), "its light line");
         let (right, bottom) = (x + l.width, y + l.height);
-        assert_eq!(
-            c.get(right, y + 20),
-            rgb(0xFFFFFF),
-            "no shadow at the right"
-        );
+        assert_eq!(c.get(right, y + 20), rgb(0xFFFFFF), "no shadow at the right");
         assert_eq!(c.get(x + 20, bottom), rgb(0xFFFFFF), "no shadow below");
 
         let plain = theme_for(Interface::Glass);
         assert!(plain.look.style().unwrap().menu.unwrap().shadow.is_some());
         let (_, menu) = options(&plain, false);
-        assert!(
-            l.width < menu.levels()[0].layout.width,
-            "narrower than the other menus"
-        );
+        assert!(l.width < menu.levels()[0].layout.width, "narrower than the other menus");
         let dark = popup_theme(Mode::Dark, 1);
         let (d, _) = options(&dark, false);
         assert_ne!(d.get(x + 40, y + 30), c.get(x + 40, y + 30), "a dark face");
@@ -923,12 +777,8 @@ mod tests {
         use crate::style::State;
         let mut got = Vec::new();
         for pct in [150, 200] {
-            let h = theme_for(Interface::Glass)
-                .with_text_size(pct)
-                .controls()
-                .menubar
-                .plain
-                .frame_h;
+            let h =
+                theme_for(Interface::Glass).with_text_size(pct).controls().menubar.plain.frame_h;
             for d in [1, 2] {
                 for state in [State::Hot, State::Pressed] {
                     got.push((format!("{pct} {d} {state:?}"), fnv(&title_at(h, state, d))));
@@ -944,22 +794,12 @@ mod tests {
         let text = TextRenderer::load(&FontConfig::default());
         let px = theme.fonts.size_px;
         let titles = vec![Title::new("&File"), Title::new("&Edit")];
-        let lay = Layout::compute(
-            &text,
-            px,
-            Rect::new(0, 0, 200, 40),
-            &titles,
-            &MenuTitles::CLASSIC,
-        );
+        let lay =
+            Layout::compute(&text, px, Rect::new(0, 0, 200, 40), &titles, &MenuTitles::CLASSIC);
         let paint = |open, hot, active| {
             let mut c = Canvas::new(200, 40);
-            let p = crate::look::Paint {
-                active,
-                ..theme.paint()
-            };
-            menubar::draw(
-                &mut c, &text, &p, &lay, &titles, open, hot, false, false, px,
-            );
+            let p = crate::look::Paint { active, ..theme.paint() };
+            menubar::draw(&mut c, &text, &p, &lay, &titles, open, hot, false, false, px);
             c
         };
         let rest = paint(None, None, true);
@@ -973,29 +813,14 @@ mod tests {
         let open = paint(Some(1), None, true);
         let grey = |v: u32| (v >> 8) & 0xFF;
         let (side, fill) = (hot.get(f.x, f.y + 8), hot.get(f.x + 4, f.y + 8));
-        assert!(
-            grey(side) < grey(fill),
-            "the hot frame's side darker than its fill"
-        );
+        assert!(grey(side) < grey(fill), "the hot frame's side darker than its fill");
         assert!(
             grey(open.get(f.x, f.y + 8)) + 0x30 < grey(side),
             "the open frame's side darker still"
         );
-        assert_eq!(
-            hot.get(f.x + 4, f.y + 2),
-            rgb(0xF6F8FA),
-            "the hot fill's top"
-        );
-        assert_eq!(
-            hot.get(f.x + 4, f.bottom() - 1),
-            rgb(0x7C808C),
-            "the hot frame's foot"
-        );
-        assert_eq!(
-            open.get(f.x + 4, f.y + 2),
-            rgb(0xB6B8BC),
-            "the open fill's top"
-        );
+        assert_eq!(hot.get(f.x + 4, f.y + 2), rgb(0xF6F8FA), "the hot fill's top");
+        assert_eq!(hot.get(f.x + 4, f.bottom() - 1), rgb(0x7C808C), "the hot frame's foot");
+        assert_eq!(open.get(f.x + 4, f.y + 2), rgb(0xB6B8BC), "the open fill's top");
         let ink = |c: &Canvas| {
             (f.y..f.bottom())
                 .flat_map(|y| (f.x + 5..f.right() - 4).map(move |x| (x, y)))
@@ -1018,10 +843,7 @@ mod tests {
         use super::Mode;
         crate::pins::fonts();
         let text = TextRenderer::load(&FontConfig::default());
-        let titles: Vec<Title> = ["&File", "&Edit", "&View"]
-            .into_iter()
-            .map(Title::new)
-            .collect();
+        let titles: Vec<Title> = ["&File", "&Edit", "&View"].into_iter().map(Title::new).collect();
         let states = [
             ("rest", None, None, true),
             ("hot", None, Some(1), true),
@@ -1030,10 +852,7 @@ mod tests {
         ];
         let mut got = Vec::new();
         for mode in Mode::ALL {
-            let settings = super::super::Settings {
-                mode,
-                ..super::super::Settings::default()
-            };
+            let settings = super::super::Settings { mode, ..super::super::Settings::default() };
             let base = crate::interfaces::theme_with(
                 Interface::Glass,
                 crate::blue::Variant::default(),
@@ -1041,10 +860,7 @@ mod tests {
                 &settings,
             );
             for s in [1, 2] {
-                let theme = Theme {
-                    look: base.look.at_scale(s),
-                    ..base.clone()
-                };
+                let theme = Theme { look: base.look.at_scale(s), ..base.clone() };
                 let px = theme.fonts.size_px;
                 let bar = Rect::new(0, 0, 160, 20);
                 let m = theme.controls().menubar.plain;
@@ -1052,10 +868,7 @@ mod tests {
                 let mut rests = Vec::new();
                 for (name, open, hot, active) in states {
                     let mut c = Canvas::with_scale(160, 20, s);
-                    let p = crate::look::Paint {
-                        active,
-                        ..theme.paint()
-                    };
+                    let p = crate::look::Paint { active, ..theme.paint() };
                     menubar::draw(&mut c, &text, &p, &lay, &titles, open, hot, true, false, px);
                     assert!(
                         c.pixels.iter().all(|&v| v >> 24 == 0xFF),

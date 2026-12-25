@@ -106,10 +106,7 @@ impl Watcher {
             let mut items = lock(&self.items);
             match admit(&items, &key, &app) {
                 Admission::Known => {}
-                Admission::New => items.push(Published {
-                    key: key.clone(),
-                    app,
-                }),
+                Admission::New => items.push(Published { key: key.clone(), app }),
                 Admission::TotalFull => {
                     log::warn!("tray: refusing item {key}: {MAX_REGISTRATIONS} already registered");
                     return;
@@ -122,10 +119,7 @@ impl Watcher {
                 }
             }
         }
-        let _ = self
-            .registrations
-            .send(Wake::Registered { bus, path })
-            .await;
+        let _ = self.registrations.send(Wake::Registered { bus, path }).await;
         let _ = Self::status_notifier_item_registered(&emitter, &key).await;
     }
 

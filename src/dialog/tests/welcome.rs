@@ -7,20 +7,11 @@ use reprisekit::powerpanel::Updates;
 fn log_off_and_turn_off_answer_enter_and_access_keys() {
     let mut d = log_off();
     assert_eq!(d.key(Key::Enter), Outcome::Act(Action::Exit));
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("l".into()))),
-        Outcome::Act(Action::Exit)
-    );
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("z".into()))),
-        Outcome::Nothing
-    );
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("l".into()))), Outcome::Act(Action::Exit));
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("z".into()))), Outcome::Nothing);
     assert_eq!(d.key(Key::Escape), Outcome::Close);
     let mut t = turn_off();
-    assert_eq!(
-        t.key(Key::Enter),
-        Outcome::EndSession(Goal::TurnOff, "systemctl poweroff".into())
-    );
+    assert_eq!(t.key(Key::Enter), Outcome::EndSession(Goal::TurnOff, "systemctl poweroff".into()));
     assert_eq!(
         t.key(Key::Edit(EditKey::Insert("S".into()))),
         Outcome::StandBy("systemctl suspend".into())
@@ -45,14 +36,8 @@ fn welcome_panels_take_the_panels_layout() {
     assert!(t.frame.is_none() && t.icon.is_none());
     assert_eq!(t.buttons[..3], lay.cells[..]);
     assert_eq!(t.buttons[3], lay.cancel);
-    assert_eq!(
-        t.hit(&turn_off, 156, 100, &text, theme.fonts.size_px),
-        Some(DialogHit::Button(1))
-    );
-    assert_eq!(
-        t.hit(&turn_off, 250, 175, &text, theme.fonts.size_px),
-        Some(DialogHit::Button(3))
-    );
+    assert_eq!(t.hit(&turn_off, 156, 100, &text, theme.fonts.size_px), Some(DialogHit::Button(1)));
+    assert_eq!(t.hit(&turn_off, 250, 175, &text, theme.fonts.size_px), Some(DialogHit::Button(3)));
     assert_eq!(
         t.hit(&turn_off, 100, 20, &text, theme.fonts.size_px),
         None,
@@ -86,19 +71,7 @@ fn under_glass_the_panels_are_framed_unless_they_are_always_blue() {
         let cancel = l.buttons[icons];
         assert_eq!((cancel.width, cancel.height), (BUTTON_W, BUTTON_H));
         assert_eq!(client.right() - cancel.right(), GLASS_WELCOME_MARGIN);
-        let c = draw_at(
-            &theme,
-            &text,
-            &l,
-            None,
-            None,
-            &d,
-            None,
-            Cues::NONE,
-            true,
-            None,
-            None,
-        );
+        let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
         for (i, r) in row.iter().enumerate() {
             let choice = d.buttons[i].choice.expect("a big button");
             let tile = icon(choice, TileState::Normal, reprisekit::powerpanel::ICON, 1);
@@ -143,32 +116,14 @@ fn a_blend_of_the_scheme(cs: &reprisekit::theme::ColorScheme, p: u32) -> bool {
 #[test]
 fn under_classic_high_contrast_the_panels_are_framed_in_the_schemes_colours() {
     for name in reprisekit::schemes::names().filter(|n| n.starts_with("High Contrast")) {
-        let theme = Theme {
-            colors: reprisekit::schemes::scheme(name).unwrap(),
-            ..Theme::default()
-        };
+        let theme =
+            Theme { colors: reprisekit::schemes::scheme(name).unwrap(), ..Theme::default() };
         let cs = &theme.colors;
         let text = TextRenderer::load(&theme.fonts);
         for d in [log_off(), turn_off()] {
             let l = DialogLayout::compute(&theme, &d);
-            assert!(
-                l.power.is_none() && l.frame.is_some(),
-                "{name} {}: framed",
-                d.title
-            );
-            let c = draw_at(
-                &theme,
-                &text,
-                &l,
-                None,
-                None,
-                &d,
-                None,
-                Cues::ALL,
-                true,
-                None,
-                None,
-            );
+            assert!(l.power.is_none() && l.frame.is_some(), "{name} {}: framed", d.title);
+            let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::ALL, true, None, None);
             let tiles: Vec<Rect> = (l.buttons.iter().zip(&d.buttons))
                 .filter(|(_, b)| b.choice.is_some())
                 .map(|(r, _)| {
@@ -189,10 +144,7 @@ fn under_classic_high_contrast_the_panels_are_framed_in_the_schemes_colours() {
         colors: reprisekit::schemes::scheme("High Contrast Black").unwrap(),
         ..Theme::default()
     };
-    assert!(
-        DialogLayout::compute(&theme, &blue).power.is_some(),
-        "always Blue"
-    );
+    assert!(DialogLayout::compute(&theme, &blue).power.is_some(), "always Blue");
 }
 
 #[test]
@@ -212,11 +164,7 @@ fn restart_into_is_a_button_after_cancel_left_of_it_under_glass() {
     let g = DialogLayout::compute(&glass, &d);
     let (cancel, into) = (g.buttons[3], g.buttons[4]);
     assert_eq!(into.y, cancel.y);
-    assert_eq!(
-        cancel.x - into.right(),
-        reprisekit::classic::widgets::BUTTON_GAP,
-        "left of Cancel"
-    );
+    assert_eq!(cancel.x - into.right(), reprisekit::classic::widgets::BUTTON_GAP, "left of Cancel");
     if let Style::Welcome(w) = &mut d.style {
         w.panel.focus = reprisekit::powerpanel::Part::RestartInto;
     }
@@ -235,24 +183,8 @@ fn assert_draws_as_the_power_panel(theme: &Theme, d: &Dialog, cancel: Option<&Th
         unreachable!("a Welcome panel");
     };
     let paint = cancel.map(Theme::paint);
-    for lit in [
-        None,
-        Some((2, Interaction::Hot)),
-        Some((3, Interaction::Pressed)),
-    ] {
-        let c = draw_at(
-            theme,
-            &text,
-            &l,
-            None,
-            None,
-            d,
-            lit,
-            Cues::ALL,
-            true,
-            None,
-            None,
-        );
+    for lit in [None, Some((2, Interaction::Hot)), Some((3, Interaction::Pressed))] {
+        let c = draw_at(theme, &text, &l, None, None, d, lit, Cues::ALL, true, None, None);
         let mut want = Canvas::new(lay.size.0 as u32, lay.size.1 as u32);
         let part = lit.map(|(i, how)| (if i < 3 { Part::Big(i) } else { Part::Cancel }, how));
         draw_power_panel(
@@ -301,11 +233,7 @@ fn keys_walk_the_focus_and_the_buttons_follow_it() {
     assert_eq!(d.key(Key::Tab { back: true }), Outcome::Redraw);
     assert_eq!(focused(&d), Some(3), "Cancel");
     d.key(Key::Tab { back: false });
-    assert_eq!(
-        focused(&d),
-        Some(1),
-        "Tab wraps past the greyed Switch User"
-    );
+    assert_eq!(focused(&d), Some(1), "Tab wraps past the greyed Switch User");
 
     let mut d = turn_off();
     let order: Vec<_> = (0..4)
@@ -326,44 +254,24 @@ fn keys_walk_the_focus_and_the_buttons_follow_it() {
         "a reader focuses Restart"
     );
     assert_eq!(focused(&d), Some(2));
-    assert_eq!(
-        d.key(Key::Space),
-        Outcome::EndSession(Goal::Restart, "systemctl reboot".into())
-    );
+    assert_eq!(d.key(Key::Space), Outcome::EndSession(Goal::Restart, "systemctl reboot".into()));
 }
 
 #[test]
 fn shift_turns_stand_by_into_hibernate() {
     let mut d = Dialog::turn_off(
-        &PowerConfig {
-            standby: String::new(),
-            hibernate: "systemctl hibernate".into(),
-            ..power()
-        },
+        &PowerConfig { standby: String::new(), hibernate: "systemctl hibernate".into(), ..power() },
         false,
     );
     assert!(!d.buttons[0].enabled, "no standby command greys Stand By");
     assert_eq!(d.welcome_shift(true), Outcome::Redraw);
     assert_eq!(d.buttons[0].label, "&Hibernate");
     assert!(d.buttons[0].enabled && d.buttons[0].tip.is_some());
-    assert_eq!(
-        d.key(Key::Char('h')),
-        Outcome::Hibernate("systemctl hibernate".into())
-    );
+    assert_eq!(d.key(Key::Char('h')), Outcome::Hibernate("systemctl hibernate".into()));
     assert_eq!(d.welcome_shift(false), Outcome::Redraw);
     assert_eq!(d.buttons[0].label, "&Stand By");
-    let mut plain = Dialog::turn_off(
-        &PowerConfig {
-            hibernate: String::new(),
-            ..power()
-        },
-        false,
-    );
-    assert_eq!(
-        plain.welcome_shift(true),
-        Outcome::Nothing,
-        "no hibernate command"
-    );
+    let mut plain = Dialog::turn_off(&PowerConfig { hibernate: String::new(), ..power() }, false);
+    assert_eq!(plain.welcome_shift(true), Outcome::Nothing, "no hibernate command");
 }
 
 #[test]
@@ -388,11 +296,7 @@ fn ends(goal: Goal, updates: Updates) -> Outcome {
         Goal::Restart => "systemctl reboot",
         _ => "systemctl poweroff",
     };
-    Outcome::EndSessionUpdates {
-        goal,
-        cmd: cmd.into(),
-        updates,
-    }
+    Outcome::EndSessionUpdates { goal, cmd: cmd.into(), updates }
 }
 
 #[test]
@@ -400,24 +304,14 @@ fn a_prepared_update_turns_turn_off_and_restart_into_their_install_variants() {
     let mut t = turn_off_with_updates();
     assert_eq!(t.key(Key::Enter), ends(Goal::TurnOff, Updates::Install));
     assert_eq!(t.press(4), Outcome::Redraw, "the check box");
-    assert_eq!(
-        t.key(Key::Access('r')),
-        ends(Goal::Restart, Updates::Skip),
-        "unticked by the user"
-    );
+    assert_eq!(t.key(Key::Access('r')), ends(Goal::Restart, Updates::Skip), "unticked by the user");
     assert_eq!(
         t.key(Key::Edit(EditKey::Insert("S".into()))),
         Outcome::StandBy("systemctl suspend".into()),
         "Stand By installs nothing"
     );
-    assert!(
-        !log_off().offer_updates(true, false),
-        "Log Off has no check box"
-    );
-    assert!(
-        !Dialog::greeter_turn_off().offer_updates(true, false),
-        "nor the login screen's"
-    );
+    assert!(!log_off().offer_updates(true, false), "Log Off has no check box");
+    assert!(!Dialog::greeter_turn_off().offer_updates(true, false), "nor the login screen's");
     assert!(t.offer_updates(false, true));
     assert_eq!(
         t.key(Key::Access('u')),
@@ -449,33 +343,21 @@ fn a_ticked_box_greys_restart_into_and_lays_out_beside_it() {
     let mut t = turn_off();
     assert!(t.offer_restart_into(true));
     assert!(t.offer_updates(true, false));
-    let into = t
-        .buttons
-        .iter()
-        .position(|b| b.action == DialogAction::RestartInto);
+    let into = t.buttons.iter().position(|b| b.action == DialogAction::RestartInto);
     let into = into.expect("Restart Into...");
     assert!(!t.buttons[into].enabled, "greyed while the box is ticked");
     assert_eq!(t.key(Key::Access('i')), Outcome::Nothing);
-    let check = t
-        .buttons
-        .iter()
-        .position(|b| b.action == DialogAction::ToggleUpdates);
+    let check = t.buttons.iter().position(|b| b.action == DialogAction::ToggleUpdates);
     assert_eq!(t.press(check.unwrap()), Outcome::Redraw);
     assert!(t.buttons[into].enabled, "live once unticked");
     let theme = Theme::default();
     let glass = theme_for(Interface::Glass);
     let g = DialogLayout::compute(&glass, &t);
     let (cancel, into, check) = (g.buttons[3], g.buttons[4], g.buttons[5]);
-    assert!(
-        check.right() < into.x && into.right() < cancel.x,
-        "{check:?} {into:?} {cancel:?}"
-    );
+    assert!(check.right() < into.x && into.right() < cancel.x, "{check:?} {into:?} {cancel:?}");
     let l = DialogLayout::compute(&theme, &t);
     let lay = l.power.as_ref().unwrap();
-    assert_eq!(
-        (l.buttons[4], l.buttons[5]),
-        (lay.restart_into.unwrap(), lay.updates.unwrap())
-    );
+    assert_eq!((l.buttons[4], l.buttons[5]), (lay.restart_into.unwrap(), lay.updates.unwrap()));
 }
 
 #[test]
@@ -486,10 +368,7 @@ fn the_check_box_sits_left_of_cancel_in_the_panel_and_the_framed_dialog() {
     let l = DialogLayout::compute(&theme, &t);
     let lay = l.power.as_ref().unwrap();
     assert_eq!(Some(l.buttons[4]), lay.updates);
-    assert_eq!(
-        l.hit(&t, 15, 175, &text, theme.fonts.size_px),
-        Some(DialogHit::Button(4))
-    );
+    assert_eq!(l.hit(&t, 15, 175, &text, theme.fonts.size_px), Some(DialogHit::Button(4)));
     let glass = theme_for(Interface::Glass);
     let g = DialogLayout::compute(&glass, &t);
     let client = g.frame.as_ref().expect("a frame").client;
@@ -508,12 +387,7 @@ fn the_framed_dialog_draws_and_names_the_check_box() {
     let l = DialogLayout::compute(&glass, &t);
     let with = render(&glass, &text, &l, &t);
     let plain = turn_off();
-    let without = render(
-        &glass,
-        &text,
-        &DialogLayout::compute(&glass, &plain),
-        &plain,
-    );
+    let without = render(&glass, &text, &DialogLayout::compute(&glass, &plain), &plain);
     let r = l.buttons[4];
     let differs = (r.y..r.bottom())
         .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
@@ -527,10 +401,7 @@ fn the_framed_dialog_draws_and_names_the_check_box() {
         .find(|n| n.role() == reprisekit::access::accesskit::Role::CheckBox)
         .expect("a check box");
     assert_eq!(check.label(), Some("Install updates"));
-    assert_eq!(
-        check.toggled(),
-        Some(reprisekit::access::accesskit::Toggled::True)
-    );
+    assert_eq!(check.toggled(), Some(reprisekit::access::accesskit::Toggled::True));
 }
 
 #[test]
@@ -540,15 +411,9 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
         Interface::Glass,
         Default::default(),
         false,
-        &Settings {
-            style: Glass::Onyx,
-            ..Settings::default()
-        },
+        &Settings { style: Glass::Onyx, ..Settings::default() },
     );
-    let dots = Cues {
-        focus: true,
-        keys: false,
-    };
+    let dots = Cues { focus: true, keys: false };
     let mut got = Vec::new();
     for (name, theme) in [("Glass", theme_for(Interface::Glass)), ("Onyx", onyx)] {
         let text = TextRenderer::load(&theme.fonts);
@@ -570,10 +435,7 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
                     None,
                     None,
                 );
-                got.push((
-                    format!("{name} {s} {focus} focused"),
-                    reprisekit::pins::fnv(&c),
-                ));
+                got.push((format!("{name} {s} {focus} focused"), reprisekit::pins::fnv(&c)));
                 drawn.push((c, l.buttons[1].scaled(s)));
                 d.key(Key::Right);
             }
@@ -582,10 +444,7 @@ fn under_glass_and_onyx_the_focused_icon_button_pins_at_scale_1_and_2() {
                 .flat_map(|y| (r.x..r.right()).map(move |x| (x, y)))
                 .filter(|&(x, y)| drawn[0].0.get(x, y) != drawn[1].0.get(x, y))
                 .count();
-            assert!(
-                differs > 40,
-                "{name} @{s}: Turn Off shows its focus ({differs} px)"
-            );
+            assert!(differs > 40, "{name} @{s}: Turn Off shows its focus ({differs} px)");
         }
     }
     let pins = reprisekit::crate_dir!().join("tests/pins/welcome_focus.txt");

@@ -52,11 +52,7 @@ pub fn quality_qp(codec: Codec, quality: u8) -> u8 {
 /// lossless, which few players open.
 fn on_scale(quality: u8, worst: u8, default: u8) -> u8 {
     let q = u32::from(quality.clamp(1, 100));
-    let (worst, default, knee) = (
-        u32::from(worst),
-        u32::from(default),
-        u32::from(DEFAULT_QUALITY),
-    );
+    let (worst, default, knee) = (u32::from(worst), u32::from(default), u32::from(DEFAULT_QUALITY));
     let down = |from: u32, to: u32, at: u32, span: u32| from - ((from - to) * at + span / 2) / span;
     let v = match q <= knee {
         true => down(worst, default, q - 1, knee - 1),
@@ -118,10 +114,8 @@ fn settings(
                     vec![("rc_mode", "CQP".into()), low_power_pair(low_power)]
                 }
                 (Backend::Software, _) => {
-                    let mut o = vec![
-                        software_preset(codec),
-                        ("crf", quality_crf(codec, q).to_string()),
-                    ];
+                    let mut o =
+                        vec![software_preset(codec), ("crf", quality_crf(codec, q).to_string())];
                     // SVT-AV1 else holds back some 65 pictures, which a file cut off loses; these
                     // hold 25 at the same size and quality.
                     if codec == Codec::Av1 {
@@ -137,13 +131,7 @@ fn settings(
                 }
                 _ => constant_qp(backend, qp),
             };
-            return Rate {
-                bit_rate: 0,
-                max_rate: 0,
-                buffer_size: 0,
-                global_quality,
-                options,
-            };
+            return Rate { bit_rate: 0, max_rate: 0, buffer_size: 0, global_quality, options };
         }
         RateControl::Average(kbit) => (kbit, false),
         RateControl::Constant(kbit) => (kbit, true),
@@ -263,21 +251,14 @@ mod tests {
     fn the_default_quality_codes_h264_at_crf_23_and_qp_24() {
         assert_eq!(quality_crf(Codec::H264, DEFAULT_QUALITY), 23);
         assert_eq!(quality_qp(Codec::H264, DEFAULT_QUALITY), 24);
-        let sw = rate(
-            Backend::Software,
-            Codec::H264,
-            RateControl::Quality(DEFAULT_QUALITY),
-        );
+        let sw = rate(Backend::Software, Codec::H264, RateControl::Quality(DEFAULT_QUALITY));
         assert_eq!(sw.options, pairs(&[("preset", "veryfast"), ("crf", "23")]));
         let va = rate(
             Backend::Vaapi { low_power: true },
             Codec::H264,
             RateControl::Quality(DEFAULT_QUALITY),
         );
-        assert_eq!(
-            va.options,
-            pairs(&[("rc_mode", "CQP"), ("qp", "24"), ("low_power", "1")])
-        );
+        assert_eq!(va.options, pairs(&[("rc_mode", "CQP"), ("qp", "24"), ("low_power", "1")]));
         assert_eq!((sw.bit_rate, va.bit_rate), (0, 0));
     }
 
@@ -285,19 +266,13 @@ mod tests {
     fn vaapi_av1_takes_its_q_index_as_the_contexts_quality() {
         let lp = Backend::Vaapi { low_power: true };
         let av1 = rate(lp, Codec::Av1, RateControl::Quality(DEFAULT_QUALITY));
-        assert_eq!(
-            av1.options,
-            pairs(&[("rc_mode", "CQP"), ("low_power", "1")])
-        );
+        assert_eq!(av1.options, pairs(&[("rc_mode", "CQP"), ("low_power", "1")]));
         assert_eq!(av1.global_quality, 128);
         let h265 = rate(lp, Codec::H265, RateControl::Quality(DEFAULT_QUALITY));
         assert!(h265.options.contains(&("qp", "28".into())));
         assert_eq!(h265.global_quality, 0, "H.265 takes its qp option");
         let codec = ffmpeg::encoder::find_by_name("libx264").expect("libx264");
-        let mut ctx = ffmpeg::codec::Context::new_with_codec(codec)
-            .encoder()
-            .video()
-            .unwrap();
+        let mut ctx = ffmpeg::codec::Context::new_with_codec(codec).encoder().video().unwrap();
         apply(&av1, &mut ctx);
         // SAFETY: reading a field of a context not yet opened.
         assert_eq!(unsafe { (*ctx.as_ptr()).global_quality }, 128);
@@ -317,14 +292,8 @@ mod tests {
     #[test]
     fn average_and_constant_set_each_backends_mode_and_the_rate() {
         let c = rate(Backend::Nvenc, Codec::H265, RateControl::Constant(8000));
-        assert_eq!(
-            c.options,
-            pairs(&[("rc", "cbr"), ("preset", "p4"), ("cbr_padding", "1")])
-        );
-        assert_eq!(
-            (c.bit_rate, c.max_rate, c.buffer_size),
-            (8_000_000, 8_000_000, 8_000_000)
-        );
+        assert_eq!(c.options, pairs(&[("rc", "cbr"), ("preset", "p4"), ("cbr_padding", "1")]));
+        assert_eq!((c.bit_rate, c.max_rate, c.buffer_size), (8_000_000, 8_000_000, 8_000_000));
         let a = rate(Backend::Vulkan, Codec::Av1, RateControl::Average(8000));
         assert_eq!(a.options, pairs(&[("rc_mode", "vbr")]));
         assert_eq!((a.max_rate, a.buffer_size), (16_000_000, 16_000_000));
@@ -336,25 +305,15 @@ mod tests {
         assert_eq!(n.options, pairs(&[("rc", "vbr"), ("preset", "p4")]));
         let s = rate(Backend::Software, Codec::Av1, RateControl::Average(2000));
         assert_eq!((s.max_rate, s.buffer_size), (0, 4_000_000));
-        let s = settings(
-            Backend::Software,
-            Codec::Av1,
-            RateControl::Constant(2000),
-            || true,
-        );
-        assert!(
-            s.options
-                .contains(&("svtav1-params", "pred-struct=1".into()))
-        );
+        let s = settings(Backend::Software, Codec::Av1, RateControl::Constant(2000), || true);
+        assert!(s.options.contains(&("svtav1-params", "pred-struct=1".into())));
         assert_eq!((s.max_rate, s.buffer_size), (2_000_000, 2_000_000));
     }
 
     #[test]
     fn a_constant_rate_on_an_svt_av1_that_deadlocks_in_cbr_runs_as_an_average_one() {
         let held = |codec, rate| {
-            settings(Backend::Software, codec, rate, || {
-                panic!("asked about SVT-AV1 for {rate:?}")
-            })
+            settings(Backend::Software, codec, rate, || panic!("asked about SVT-AV1 for {rate:?}"))
         };
         let not_held =
             |backend, codec| settings(backend, codec, RateControl::Constant(2000), || false);
@@ -365,20 +324,14 @@ mod tests {
         held(Codec::Av1, RateControl::Quality(55));
         held(Codec::H264, RateControl::Constant(2000));
         let va = Backend::Vaapi { low_power: false };
-        assert_eq!(
-            not_held(va, Codec::Av1).options[0],
-            ("rc_mode", "CBR".into())
-        );
+        assert_eq!(not_held(va, Codec::Av1).options[0], ("rc_mode", "CBR".into()));
     }
 
     #[test]
     fn the_svt_av1_behind_ffmpegs_encoder_reports_its_version() {
         if ::ffmpeg::encoder::find_by_name("libsvtav1").is_some() {
             let v = svt_version().expect("svt_av1_get_version in the global scope");
-            assert!(
-                v.trim_start_matches('v').starts_with(char::is_numeric),
-                "{v}"
-            );
+            assert!(v.trim_start_matches('v').starts_with(char::is_numeric), "{v}");
         }
     }
 

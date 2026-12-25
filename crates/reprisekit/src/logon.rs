@@ -170,11 +170,7 @@ pub struct LogonUser {
 
 impl LogonUser {
     pub fn shown(&self) -> &str {
-        if self.real_name.is_empty() {
-            &self.name
-        } else {
-            &self.real_name
-        }
+        if self.real_name.is_empty() { &self.name } else { &self.real_name }
     }
 
     /// For this user's lock: another account may have the same full name.
@@ -598,12 +594,9 @@ impl Logon {
                 .chain(switch)
                 .chain([Submit, Cancel, Power])
                 .collect(),
-            (Interface::Blue, _) if unlocking => [Password, Submit]
-                .into_iter()
-                .chain(badge)
-                .chain([Power])
-                .chain(switch)
-                .collect(),
+            (Interface::Blue, _) if unlocking => {
+                [Password, Submit].into_iter().chain(badge).chain([Power]).chain(switch).collect()
+            }
             (Interface::Classic, _) => [Name, Password]
                 .into_iter()
                 .chain(badge)
@@ -611,12 +604,9 @@ impl Logon {
                 .chain([Submit, Cancel, Power])
                 .collect(),
             (Interface::Blue, Screen::Tiles) => tiles.chain([Power]).chain(ease).collect(),
-            (Interface::Blue, Screen::Tile(_)) => [Password, Submit]
-                .into_iter()
-                .chain(badge)
-                .chain([Power])
-                .chain(ease)
-                .collect(),
+            (Interface::Blue, Screen::Tile(_)) => {
+                [Password, Submit].into_iter().chain(badge).chain([Power]).chain(ease).collect()
+            }
             (Interface::Blue, Screen::Typed) => [Name, Password, Submit]
                 .into_iter()
                 .chain(badge)
@@ -648,11 +638,7 @@ impl Logon {
             stops.retain(|p| !matches!(p, Power | PowerMenu));
         }
         if let Some(np) = &self.media {
-            stops.extend(
-                (Transport::ALL.into_iter())
-                    .filter(|&t| np.can(t))
-                    .map(Media),
-            );
+            stops.extend((Transport::ALL.into_iter()).filter(|&t| np.can(t)).map(Media));
         }
         stops
     }
@@ -727,10 +713,7 @@ impl Logon {
             return None;
         }
         let stops = self.stops();
-        let password = self
-            .prompt
-            .is_none()
-            .then(|| (Part::Password, text::password()));
+        let password = self.prompt.is_none().then(|| (Part::Password, text::password()));
         [(Part::Name, text::user_name())]
             .into_iter()
             .chain(password)
@@ -781,9 +764,9 @@ impl Logon {
             Part::Layout => Some(LogonAction::NextLayout),
             Part::EaseOfAccess if !self.offers_ease_of_access() => None,
             Part::EaseOfAccess => Some(LogonAction::EaseOfAccess),
-            Part::Media(t) => (self.media.as_ref())
-                .filter(|np| np.can(t))
-                .map(|_| LogonAction::Media(t)),
+            Part::Media(t) => {
+                (self.media.as_ref()).filter(|np| np.can(t)).map(|_| LogonAction::Media(t))
+            }
             Part::MessageOk => {
                 self.note(Change::MessageOk);
                 self.message = None;
@@ -931,9 +914,7 @@ impl Logon {
     }
 
     pub fn standing(&self) -> Option<String> {
-        (self.message.clone())
-            .or_else(|| self.hint.clone())
-            .or_else(|| self.heading())
+        (self.message.clone()).or_else(|| self.hint.clone()).or_else(|| self.heading())
     }
 
     /// Switch User's screen, with the focus on `left`, the account that switched away. A lock, an
@@ -1100,16 +1081,8 @@ impl Logon {
             _ => return None,
         };
         let last = if row { n } else { n.saturating_sub(1) };
-        let j = if forward {
-            (i + 1).min(last)
-        } else {
-            i.saturating_sub(1)
-        };
-        self.focus = if j == n {
-            Part::OtherUser
-        } else {
-            Part::Tile(j)
-        };
+        let j = if forward { (i + 1).min(last) } else { i.saturating_sub(1) };
+        self.focus = if j == n { Part::OtherUser } else { Part::Tile(j) };
         self.scroll_to(j);
         None
     }
@@ -1190,11 +1163,7 @@ impl Logon {
                 .map_or_else(|| split_mnemonic(&text::password()).0, |p| p.text.clone()),
             Part::Submit | Part::MessageOk => text::ok(),
             Part::Cancel => text::cancel(),
-            Part::Tile(i) => self
-                .users
-                .get(i)
-                .map(|u| u.shown().to_owned())
-                .unwrap_or_default(),
+            Part::Tile(i) => self.users.get(i).map(|u| u.shown().to_owned()).unwrap_or_default(),
             Part::OtherUser => text::other_user(),
             Part::SwitchUser => text::switch_user(),
             Part::Power => match self.interface {
@@ -1205,9 +1174,7 @@ impl Logon {
             Part::PowerMenu => text::power_options(),
             Part::Layout => self.layout.clone().unwrap_or_default(),
             Part::EaseOfAccess => text::ease_of_access(),
-            Part::Media(t) => (self.media.as_ref())
-                .map(|np| np.glyph(t).1)
-                .unwrap_or_default(),
+            Part::Media(t) => (self.media.as_ref()).map(|np| np.glyph(t).1).unwrap_or_default(),
         }
     }
 }
@@ -1279,10 +1246,7 @@ pub enum Show {
 }
 
 pub fn hit(l: &LogonLayout, x: i32, y: i32) -> Option<Part> {
-    l.parts
-        .iter()
-        .find(|(_, r)| r.contains(x, y))
-        .map(|(p, _)| *p)
+    l.parts.iter().find(|(_, r)| r.contains(x, y)).map(|(p, _)| *p)
 }
 
 /// The message is a polite live region with a new id per failure, so a reader also speaks one that
@@ -1298,11 +1262,7 @@ pub fn access(m: &Logon, l: &LogonLayout, tree: &mut Tree) {
     };
     let strip = match (&m.media, l.media) {
         (Some(np), Some(r)) => {
-            let group = tree.push(
-                ROOT,
-                "media",
-                ax::named(Role::Group, r, &text::now_playing()),
-            );
+            let group = tree.push(ROOT, "media", ax::named(Role::Group, r, &text::now_playing()));
             let said = media::label(np);
             if !said.is_empty() {
                 tree.push(group, "media text", ax::static_text(r, &said, true));
@@ -1388,10 +1348,7 @@ pub fn message_lines(
             last.push_str("...");
         }
     }
-    lines
-        .iter()
-        .map(|l| text.ellipsize(&l.text, width, false, px).into_owned())
-        .collect()
+    lines.iter().map(|l| text.ellipsize(&l.text, width, false, px).into_owned()).collect()
 }
 
 /// `label` cut to `width` on its words alone; its access key's marker stays while the key survives

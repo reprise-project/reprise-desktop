@@ -90,10 +90,7 @@ pub fn preshared(s: &Settings, setting: &str) -> Vec<(String, Zeroizing<String>)
     };
     (peers.iter())
         .filter_map(|peer| {
-            let (public, v) = (
-                peer_text(peer, "public-key"),
-                peer_text(peer, "preshared-key"),
-            );
+            let (public, v) = (peer_text(peer, "public-key"), peer_text(peer, "preshared-key"));
             let key = Field::Preshared(public.to_owned()).key();
             (valid(public) && valid(v)).then(|| (key, Zeroizing::new(v.to_owned())))
         })
@@ -173,10 +170,7 @@ mod tests {
         assert_eq!(w(None, 1, 0), Some(vec![Field::Private]));
         assert_eq!(w(Some("short="), 0, 0), Some(vec![Field::Private]));
         assert_eq!(w(Some(KEY), 0, 0), None);
-        assert_eq!(
-            w(Some(KEY), rules::NOT_SAVED, 0),
-            Some(vec![Field::Private])
-        );
+        assert_eq!(w(Some(KEY), rules::NOT_SAVED, 0), Some(vec![Field::Private]));
         assert_eq!(w(None, rules::NOT_REQUIRED, ASK), None);
     }
 
@@ -185,11 +179,7 @@ mod tests {
         let w = |peers: &[(&str, Option<&str>, Option<u32>)], flags| {
             wanted(&profile(Some(KEY), 0, peers), flags)
         };
-        assert_eq!(
-            w(&[(PEER_A, None, None)], 0),
-            None,
-            "no flags key: not required"
-        );
+        assert_eq!(w(&[(PEER_A, None, None)], 0), None, "no flags key: not required");
         assert_eq!(
             w(&[(PEER_A, None, Some(4))], ASK),
             Some(vec![Field::Private]),
@@ -198,15 +188,8 @@ mod tests {
         assert_eq!(w(&[(PEER_A, None, Some(1))], 0), Some(vec![psk(PEER_A)]));
         assert_eq!(w(&[(PEER_A, None, Some(0))], 0), Some(vec![psk(PEER_A)]));
         assert_eq!(w(&[(PEER_A, Some(KEY), Some(0))], 0), None);
-        assert_eq!(
-            w(&[(PEER_A, Some("nope"), Some(0))], 0),
-            Some(vec![psk(PEER_A)])
-        );
-        assert_eq!(
-            w(&[("not a key", None, Some(1))], 0),
-            None,
-            "an invalid peer"
-        );
+        assert_eq!(w(&[(PEER_A, Some("nope"), Some(0))], 0), Some(vec![psk(PEER_A)]));
+        assert_eq!(w(&[("not a key", None, Some(1))], 0), None, "an invalid peer");
         let both = w(&[(PEER_A, None, Some(2)), (PEER_B, None, Some(1))], 0);
         assert_eq!(both, Some(vec![psk(PEER_A), psk(PEER_B)]));
     }
@@ -221,9 +204,7 @@ mod tests {
         let s = profile(Some(KEY), 0, &peers);
         let carried = |asked: &[Field], flags| -> Vec<String> {
             let asked: Vec<String> = asked.iter().map(Field::key).collect();
-            (need::carried(&s, SETTING, &asked, flags).into_iter())
-                .map(|(k, _)| k)
-                .collect()
+            (need::carried(&s, SETTING, &asked, flags).into_iter()).map(|(k, _)| k).collect()
         };
         assert_eq!(
             carried(&[psk(PEER_B)], ASK),
@@ -233,10 +214,7 @@ mod tests {
         assert!(carried(&[Field::Private, psk(PEER_A)], ASK).is_empty());
         assert!(carried(&[psk(PEER_B)], 0).is_empty(), "a read");
         let bad = profile(Some(KEY), 0, &[(PEER_A, Some("short="), Some(0))]);
-        assert!(
-            preshared(&bad, SETTING).is_empty(),
-            "only keys NetworkManager takes"
-        );
+        assert!(preshared(&bad, SETTING).is_empty(), "only keys NetworkManager takes");
     }
 
     #[test]
@@ -247,10 +225,7 @@ mod tests {
 
     #[test]
     fn an_interactive_request_wanting_nothing_asks_the_agents_keys() {
-        let peers = [
-            (PEER_A, Some(KEY), Some(rules::AGENT_OWNED)),
-            (PEER_B, None, None),
-        ];
+        let peers = [(PEER_A, Some(KEY), Some(rules::AGENT_OWNED)), (PEER_B, None, None)];
         let s = profile(Some(KEY), rules::AGENT_OWNED, &peers);
         assert_eq!(wanted(&s, 0), None);
         assert_eq!(wanted(&s, ASK), Some(vec![Field::Private, psk(PEER_A)]));

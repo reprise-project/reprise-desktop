@@ -72,10 +72,7 @@ fn settings_changes_defer_the_write() {
     ctx.at_pick = false;
     let _ = app.event(MAIN, Event::Resized, &mut ctx);
     let ex = app.inner.as_mut().expect("the window");
-    assert!(
-        ex.settings_dirty,
-        "a resize the user gives marks the settings"
-    );
+    assert!(ex.settings_dirty, "a resize the user gives marks the settings");
     for cmd in [
         Command::Mode(reprisekit::controls::shellview::Mode::Details),
         Command::Sort(1),
@@ -98,20 +95,13 @@ fn a_settings_change_is_written_a_moment_later_once_for_a_burst() {
     let now = std::time::Instant::now();
     ex.save_settings_due(now, &ctx);
     assert_eq!(ex.settings_due, None, "nothing changed, nothing waits");
-    let _ = ex.run(
-        Command::Mode(reprisekit::controls::shellview::Mode::Details),
-        &mut ctx,
-    );
+    let _ = ex.run(Command::Mode(reprisekit::controls::shellview::Mode::Details), &mut ctx);
     ex.save_settings_due(now, &ctx);
     let due = ex.settings_due.expect("the change waits to be written");
     assert!(ex.settings_dirty, "not written at once");
     let _ = ex.run(Command::ToggleStatusBar, &mut ctx);
     ex.save_settings_due(now + crate::SETTINGS_SAVE_AFTER / 2, &ctx);
-    assert_eq!(
-        ex.settings_due,
-        Some(due),
-        "a change meanwhile joins that write"
-    );
+    assert_eq!(ex.settings_due, Some(due), "a change meanwhile joins that write");
     assert!(ex.settings_dirty);
     ex.save_settings_due(due, &ctx);
     assert!(!ex.settings_dirty, "written once the wait is up");
@@ -238,35 +228,19 @@ fn a_held_opening_size_keeps_the_saved_size_and_a_users_size_is_saved() {
     resized(&mut app, &mut ctx, 200, (792, 573), true);
     assert_eq!(app.initial_size(), (1584, 1146));
     resized(&mut app, &mut ctx, 200, held, true);
-    assert_eq!(
-        saved(&mut app, &ctx),
-        (792, 573),
-        "a held pick keeps the default"
-    );
+    assert_eq!(saved(&mut app, &ctx), (792, 573), "a held pick keeps the default");
     resized(&mut app, &mut ctx, 100, held, true);
     resized(&mut app, &mut ctx, 100, (792, 573), true);
     assert_eq!(app.initial_size(), (792, 573));
     assert_eq!(saved(&mut app, &ctx), (792, 573));
 
     resized(&mut app, &mut ctx, 100, (900, 600), false);
-    assert_eq!(
-        saved(&mut app, &ctx),
-        (900, 600),
-        "a size the user gives is saved"
-    );
+    assert_eq!(saved(&mut app, &ctx), (900, 600), "a size the user gives is saved");
     resized(&mut app, &mut ctx, 200, (1800, 1000), true);
     assert_eq!(app.initial_size(), (1800, 1200));
-    assert_eq!(
-        saved(&mut app, &ctx),
-        (900, 600),
-        "a held pick keeps the user's size"
-    );
+    assert_eq!(saved(&mut app, &ctx), (900, 600), "a held pick keeps the user's size");
     resized(&mut app, &mut ctx, 200, (1400, 900), false);
-    assert_eq!(
-        saved(&mut app, &ctx),
-        (700, 450),
-        "a size the user gives at 200% is saved"
-    );
+    assert_eq!(saved(&mut app, &ctx), (700, 450), "a size the user gives at 200% is saved");
     resized(&mut app, &mut ctx, 100, (1400, 900), false);
     assert_eq!(app.initial_size(), (700, 450));
 }
@@ -316,11 +290,7 @@ fn under_glass_the_closing_rows_run_under_the_nav_row_and_the_header_under_the_c
     ex.sv.mode = shellview::Mode::Details;
     let lay = ex.layout(&ctx);
     let sl = ex.shell_layout(&ctx).expect("the shell layout");
-    assert_eq!(
-        lay.etch_y,
-        sl.nav.bottom(),
-        "the closing rows start under the nav row"
-    );
+    assert_eq!(lay.etch_y, sl.nav.bottom(), "the closing rows start under the nav row");
     let header = ex.view_layout(lay.view, &ctx).body;
     assert_eq!(
         header.y,
@@ -354,11 +324,7 @@ fn under_glass_the_nav_row_is_clear_over_the_frames_glass() {
         "the drawn row reports its rows and the closing rows its edge lies on"
     );
     let gap = sl.back_fwd.right();
-    assert_eq!(
-        c.get(gap, 17) >> 24,
-        0,
-        "the glass between the pill and the address"
-    );
+    assert_eq!(c.get(gap, 17) >> 24, 0, "the glass between the pill and the address");
     assert_eq!(c.get(400, 1) >> 24, 0, "above the fields");
     let search = sl.search;
     let face = c.get(search.x + 4, search.y + search.height / 2) >> 24;
@@ -452,10 +418,7 @@ fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
         let docs = dir.path().join("Documents");
         std::fs::create_dir(&docs).expect("mkdir");
         let mut ex = test_explorer(Place::Folder(docs), &mut ctx);
-        ex.run(
-            Command::ToggleLayout(crate::commands::LayoutPart::PreviewPane),
-            &mut ctx,
-        );
+        ex.run(Command::ToggleLayout(crate::commands::LayoutPart::PreviewPane), &mut ctx);
         let sl = ex.shell_layout(&ctx).expect("Glass takes the shell layout");
         assert_eq!((sl.buttons.back.width, sl.buttons.recent.width), (50, 30));
         assert_eq!(sl.back_fwd.width, 2 * (57 + 15));
@@ -465,15 +428,10 @@ fn at_200_percent_the_glass_nav_row_and_command_bar_grow_with_the_text() {
         for s in [1, 2] {
             let mut c = Canvas::with_scale(1100, 600, s);
             ctx.at_scale(s, |ctx| window::draw(&ex, &mut c, ctx));
-            for (part, r) in [
-                ("buttons", sl.back_fwd),
-                ("search", sl.search),
-                ("command bar", sl.command),
-            ] {
-                got.push((
-                    format!("{look} {part} @{s}"),
-                    reprisekit::pins::fnv_in(&c, r),
-                ));
+            for (part, r) in
+                [("buttons", sl.back_fwd), ("search", sl.search), ("command bar", sl.command)]
+            {
+                got.push((format!("{look} {part} @{s}"), reprisekit::pins::fnv_in(&c, r)));
             }
         }
     }
@@ -501,15 +459,8 @@ fn a_test_build_writes_a_dependencys_numbers_in_english_whatever_lc_numeric() {
         .env_remove("REPRISE_TEST_LOCALE")
         .output()
         .expect("rerun the test");
-    assert!(
-        out.status.success(),
-        "the child failed:\n{}",
-        String::from_utf8_lossy(&out.stdout)
-    );
-    assert!(
-        String::from_utf8_lossy(&out.stdout).contains("1 passed"),
-        "the child ran the test"
-    );
+    assert!(out.status.success(), "the child failed:\n{}", String::from_utf8_lossy(&out.stdout));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"), "the child ran the test");
 }
 
 #[test]
@@ -535,10 +486,7 @@ fn a_folder_scrolled_to_its_end_shows_its_first_file_once_the_window_is_maximize
         shellview::cell_hit(&ex.sv, &sl, first.x + 4, first.y + 4),
         shellview::Hit::Entry(0)
     );
-    assert!(
-        sl.body.contains(first.x + 4, first.y + 4),
-        "the first file shows"
-    );
+    assert!(sl.body.contains(first.x + 4, first.y + 4), "the first file shows");
 }
 
 #[test]
@@ -561,10 +509,7 @@ fn a_narrowing_window_takes_the_folders_bar_down_before_the_list() {
             u.len(400) - reprisekit::controls::explorerbar::SPLITTER_W - u.len(160),
             "{pct}%: the bar gives way"
         );
-        assert_eq!(
-            ex.explorer_bar.width, 300,
-            "{pct}%: the bar's own width is kept"
-        );
+        assert_eq!(ex.explorer_bar.width, 300, "{pct}%: the bar's own width is kept");
     }
 }
 
@@ -596,10 +541,7 @@ fn a_narrowed_folders_bar_follows_the_splitter_drag_from_where_it_shows() {
         for (dx, shown) in [(-u.len(10), widest - u.len(10)), (u.len(10), widest)] {
             ex.pointer(repriseapp::PointerInput::Motion { x: x + dx, y }, &mut ctx);
             let moved = ex.layout(&ctx).bar.expect("the Folders bar shows");
-            assert_eq!(
-                moved.header.width, shown,
-                "{pct}%, {dx} px: the bar's width"
-            );
+            assert_eq!(moved.header.width, shown, "{pct}%, {dx} px: the bar's width");
             assert_eq!(
                 u.len(ex.explorer_bar.width),
                 shown,
@@ -631,26 +573,14 @@ fn the_narrowest_window_keeps_the_menu_titles_the_list_and_the_status_panels() {
             bar.header.width >= u.len(reprisekit::controls::explorerbar::MIN_W),
             "{look:?} at {pct}%"
         );
-        assert!(
-            w - bar.splitter.right() >= u.len(160),
-            "{look:?} at {pct}%: the list"
-        );
+        assert!(w - bar.splitter.right() >= u.len(160), "{look:?} at {pct}%: the list");
         let help = *ex.bar_layout(&ctx).frames.last().expect("titles");
-        assert!(
-            help.right() <= lay.menu.right(),
-            "{look:?} at {pct}%: Help at {help:?}"
-        );
+        assert!(help.right() <= lay.menu.right(), "{look:?} at {pct}%: Help at {help:?}");
         let panels = statusbar::layout(&ex.status, lay.status.expect("status bar"), u);
         let zone = *panels.last().expect("panels");
-        assert!(
-            zone.right() <= w,
-            "{look:?} at {pct}%: the zone panel at {zone:?}"
-        );
+        assert!(zone.right() <= w, "{look:?} at {pct}%: the zone panel at {zone:?}");
         ex.settings.folders = false;
         let (bare, _) = ex.min_size(repriseapp::MAIN).expect("a least size");
-        assert!(
-            bare < w,
-            "{look:?} at {pct}%: no Folders bar, a narrower least size"
-        );
+        assert!(bare < w, "{look:?} at {pct}%: no Folders bar, a narrower least size");
     }
 }

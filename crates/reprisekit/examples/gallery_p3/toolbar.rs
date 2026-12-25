@@ -52,20 +52,10 @@ fn big(hot: usize, pressed: Option<usize>) -> ToolBar {
 }
 
 fn small() -> ToolBar {
-    let button = |id, enabled| Item::Button {
-        id,
-        icon: None,
-        label: None,
-        enabled,
-    };
+    let button = |id, enabled| Item::Button { id, icon: None, label: None, enabled };
     ToolBar {
         items: vec![
-            Item::DropButton {
-                id: toolbar::BACK,
-                icon: None,
-                label: None,
-                enabled: true,
-            },
+            Item::DropButton { id: toolbar::BACK, icon: None, label: None, enabled: true },
             button(toolbar::UP, true),
             button(toolbar::NEW_FOLDER, false),
             Item::DropButton {
@@ -88,11 +78,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let px = theme.fonts.size_px;
     let p = theme.paint();
     let cm = theme.look.controls_at_100();
-    let one_band = rebar::Rebar {
-        bands: vec![rebar::Band {
-            height: toolbar::height(true, &cm),
-        }],
-    };
+    let one_band = rebar::Rebar { bands: vec![rebar::Band { height: toolbar::height(true, &cm) }] };
     let band_h = rebar::height(&one_band, &cm.rebar);
     for (i, tb) in [big(5, None), big(4, Some(2))].iter().enumerate() {
         let rr = Rect::new(r.x, r.y + 4 + i as i32 * (band_h + 4), 420, band_h);
@@ -101,10 +87,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         let rects = toolbar::layout(tb, text, px, band, &cm);
         toolbar::draw(c, text, &p, tb, band, &rects, px);
     }
-    let tb = ToolBar {
-        more_hot: true,
-        ..big(0, None)
-    };
+    let tb = ToolBar { more_hot: true, ..big(0, None) };
     let rr = Rect::new(r.x, r.y + 4 + 2 * (band_h + 4), 180, band_h);
     rebar::draw(c, &p, &one_band, rr);
     let band = rebar::layout(&one_band, rr, &cm.rebar)[0];

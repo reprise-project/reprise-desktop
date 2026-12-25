@@ -32,14 +32,10 @@ const ALLOWED_UP: &[(&str, &str)] = &[];
 
 #[test]
 fn prod_code_references_only_its_own_layer_and_below() {
-    let found: BTreeSet<(String, String)> = crate_refs()
-        .into_iter()
-        .filter(|(file, path)| is_upward(file, path))
-        .collect();
-    let allowed: BTreeSet<(String, String)> = ALLOWED_UP
-        .iter()
-        .map(|&(f, p)| (f.to_string(), p.to_string()))
-        .collect();
+    let found: BTreeSet<(String, String)> =
+        crate_refs().into_iter().filter(|(file, path)| is_upward(file, path)).collect();
+    let allowed: BTreeSet<(String, String)> =
+        ALLOWED_UP.iter().map(|&(f, p)| (f.to_string(), p.to_string())).collect();
 
     let mut msg = String::new();
     for (file, path) in found.difference(&allowed) {
@@ -75,10 +71,7 @@ fn controls_draw_edit_text_through_look() {
 }
 
 fn layer_of(top: &str) -> &'static str {
-    LAYERS
-        .iter()
-        .find(|(_, mods, _)| mods.contains(&top))
-        .map_or("core", |l| l.0)
+    LAYERS.iter().find(|(_, mods, _)| mods.contains(&top)).map_or("core", |l| l.0)
 }
 
 fn below(layer: &str) -> &'static [&'static str] {
@@ -103,25 +96,16 @@ fn crate_refs() -> BTreeSet<(String, String)> {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files = scan_all(&src);
     // A path to a top-level module named in lib.rs is not an item of lib.rs.
-    let tops: BTreeSet<String> = files[&src.join("lib.rs")]
-        .children
-        .iter()
-        .map(|c| module_of(&src, c).remove(0))
-        .collect();
+    let tops: BTreeSet<String> =
+        files[&src.join("lib.rs")].children.iter().map(|c| module_of(&src, c).remove(0)).collect();
     let mut refs = BTreeSet::new();
     let mut todo = vec![src.join("lib.rs")];
     while let Some(file) = todo.pop() {
-        let scan = files
-            .remove(&file)
-            .unwrap_or_else(|| panic!("no {}", file.display()));
+        let scan = files.remove(&file).unwrap_or_else(|| panic!("no {}", file.display()));
         let rel = file.strip_prefix(&src).unwrap().to_str().unwrap();
         for path in scan.refs {
             let top = path.split("::").next().unwrap();
-            let path = if tops.contains(top) {
-                path
-            } else {
-                format!("lib::{path}")
-            };
+            let path = if tops.contains(top) { path } else { format!("lib::{path}") };
             refs.insert((rel.to_string(), path));
         }
         todo.extend(scan.children);
@@ -156,19 +140,14 @@ fn scan_all(src: &Path) -> HashMap<PathBuf, Scan> {
                 })
             })
             .collect();
-        workers
-            .into_iter()
-            .flat_map(|w| w.join().unwrap())
-            .collect()
+        workers.into_iter().flat_map(|w| w.join().unwrap()).collect()
     })
 }
 
 fn module_of(src: &Path, file: &Path) -> Vec<String> {
     let rel = file.strip_prefix(src).unwrap().with_extension("");
-    let mut module: Vec<String> = rel
-        .components()
-        .map(|c| c.as_os_str().to_str().unwrap().to_string())
-        .collect();
+    let mut module: Vec<String> =
+        rel.components().map(|c| c.as_os_str().to_str().unwrap().to_string()).collect();
     if matches!(module.last().map(String::as_str), Some("mod" | "lib")) {
         module.pop();
     }
@@ -189,14 +168,7 @@ fn scan(src: &Path, file: &Path) -> Scan {
         Some("lib" | "mod") => file.parent().unwrap().to_path_buf(),
         _ => file.with_extension(""),
     };
-    let mut v = Refs {
-        module,
-        dir,
-        scan: Scan {
-            refs: BTreeSet::new(),
-            children: Vec::new(),
-        },
-    };
+    let mut v = Refs { module, dir, scan: Scan { refs: BTreeSet::new(), children: Vec::new() } };
     v.visit_file_mut(&mut ast);
     v.scan
 }
@@ -205,21 +177,12 @@ fn scan(src: &Path, file: &Path) -> Scan {
 fn drop_number_rows(text: &str) -> String {
     let number = |t: &str| {
         t.starts_with(|c: char| c.is_ascii_digit())
-            && t.chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
+            && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
     };
     text.lines()
         .map(|line| {
-            let mut items = line
-                .split(',')
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .peekable();
-            if items.peek().is_some() && items.all(number) {
-                ""
-            } else {
-                line
-            }
+            let mut items = line.split(',').map(str::trim).filter(|t| !t.is_empty()).peekable();
+            if items.peek().is_some() && items.all(number) { "" } else { line }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -376,11 +339,7 @@ impl VisitMut for Refs {
             }
             None => {
                 let file = dir.with_extension("rs");
-                let file = if file.exists() {
-                    file
-                } else {
-                    dir.join("mod.rs")
-                };
+                let file = if file.exists() { file } else { dir.join("mod.rs") };
                 self.scan.children.push(file);
             }
         }

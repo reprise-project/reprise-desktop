@@ -161,12 +161,7 @@ mod tests {
     use crate::pins::fnv;
     use crate::theme::FontConfig;
 
-    const SPACING: Spacing = Spacing {
-        line: 13,
-        step: 15,
-        gap: 8,
-        between: 9,
-    };
+    const SPACING: Spacing = Spacing { line: 13, step: 15, gap: 8, between: 9 };
 
     fn rows() -> Vec<Row> {
         let row = |name: &str, aside: &str, lines: &str, fill: Option<f64>| Row {
@@ -180,12 +175,7 @@ mod tests {
         };
         vec![
             row("/dev/sda1", "vfat", "/boot", Some(0.11)),
-            row(
-                "/dev/sda2",
-                "btrfs",
-                "/, /home, /srv, /var/lib/containers/storage",
-                Some(0.62),
-            ),
+            row("/dev/sda2", "btrfs", "/, /home, /srv, /var/lib/containers/storage", Some(0.62)),
             row("/dev/sda3", "", "Not mounted", None),
         ]
     }
@@ -201,20 +191,14 @@ mod tests {
         assert!(narrow[1].aside.y > narrow[1].name.y, "the aside drops");
         assert!(narrow[1].lines.len() > 1, "the lines wrap");
         for (r, _) in &narrow[1].lines {
-            assert!(
-                r.right() <= narrow[1].share.x,
-                "a line stays clear of the share"
-            );
+            assert!(r.right() <= narrow[1].share.x, "a line stays clear of the share");
         }
         assert_eq!(
             narrow[1].name.y,
             narrow[0].total.bottom() + SPACING.between,
             "rows stack with the gap between"
         );
-        assert_eq!(
-            wide[2].share.width, 0,
-            "a row without a fill shows no share"
-        );
+        assert_eq!(wide[2].share.width, 0, "a row without a fill shows no share");
     }
 
     #[test]
@@ -247,10 +231,7 @@ mod tests {
             for d in [1, 2] {
                 let theme = crate::interfaces::theme_for(i);
                 let look = theme.look.at_scale(d);
-                let p = Paint {
-                    look: &look,
-                    ..theme.paint()
-                };
+                let p = Paint { look: &look, ..theme.paint() };
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let lay = layout(&rows, &text, px, (5, 5), 150, SPACING);

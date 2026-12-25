@@ -193,10 +193,8 @@ impl Explorer {
                 |told| tell_removal(&d.name, told, &mut notice),
             );
             Box::new(move |ex: &mut Explorer, ctx: &mut Ctx| {
-                let title = tr!(
-                    "volumes-eject-device-problem-ejecting-name",
-                    name = d.name.as_str()
-                );
+                let title =
+                    tr!("volumes-eject-device-problem-ejecting-name", name = d.name.as_str());
                 match done {
                     Ok(()) => Reply::none(),
                     Err(e) if !force && e.may_be_in_use() => {
@@ -334,10 +332,7 @@ impl Explorer {
                     ),
                     Err(_) => Reply::none(),
                 };
-                Reply {
-                    redraw_all: true,
-                    ..reply
-                }
+                Reply { redraw_all: true, ..reply }
             }
         }
     }
@@ -448,14 +443,7 @@ impl Explorer {
         };
         let (path, exec) = (it.path.clone(), it.exec);
         let how = reprisefs::program::Confirm::on_open(repriseconf::current().confirm_scripts);
-        self.open_file(
-            &path,
-            exec,
-            repriseconf::current().script_open,
-            how,
-            Follow::Here,
-            ctx,
-        )
+        self.open_file(&path, exec, repriseconf::current().script_open, how, Follow::Here, ctx)
     }
 
     /// Eject: safely remove the drive under the single selected row, or unmount and detach the
@@ -612,9 +600,7 @@ impl Explorer {
             return None;
         }
         let it = self.items.get(i)?;
-        place::row_volume(&self.volumes, it)
-            .filter(|v| self.labelable(v))
-            .cloned()
+        place::row_volume(&self.volumes, it).filter(|v| self.labelable(v)).cloned()
     }
 
     /// Whether `v` takes a new label: a file system UDisks2 can label, writable and not the
@@ -675,9 +661,8 @@ impl Explorer {
         let title = tr!("volumes-relabel-rename");
         // An Apply before this one changed the label the sheet opened with, so the drive is
         // matched by what a label leaves alone.
-        let now = (self.volumes.volume(&picked.path))
-            .filter(|v| v.same_but_label(&picked))
-            .cloned();
+        let now =
+            (self.volumes.volume(&picked.path)).filter(|v| v.same_but_label(&picked)).cloned();
         let Some(picked) = now else {
             return self.message_over(Some(sheet), &title, drive_changed(), ctx);
         };
@@ -776,10 +761,8 @@ impl Explorer {
             Some(v) => Some(Volume { label, ..v.clone() }.name(None)),
             None => label,
         };
-        let mut all: Vec<_> = (self.drives.iter())
-            .filter(|o| o.mount != d.mount)
-            .cloned()
-            .collect();
+        let mut all: Vec<_> =
+            (self.drives.iter()).filter(|o| o.mount != d.mount).cloned().collect();
         all.push(d);
         reprisefs::places::mark_twins(&mut all);
         all.pop()
@@ -936,10 +919,7 @@ pub(crate) fn label_limit_title() -> String {
 
 fn too_long_text(limit: Option<usize>) -> String {
     match limit {
-        Some(n) => tr!(
-            "volumes-too-long-text-the-name-is-too-long-for",
-            n = n.to_string()
-        ),
+        Some(n) => tr!("volumes-too-long-text-the-name-is-too-long-for", n = n.to_string()),
         None => tr!("volumes-too-long-text-the-name-is-too-long-for-2"),
     }
 }
@@ -950,21 +930,14 @@ pub(crate) fn relabel_failed_text(name: &str, fs_type: &str, e: &Error) -> Strin
     match e.kind {
         ErrorKind::Changed => drive_changed(),
         ErrorKind::TimedOut | ErrorKind::GaveUp | ErrorKind::NoService => e.message.clone(),
-        ErrorKind::NotAuthorized => tr!(
-            "volumes-relabel-failed-text-you-do-not-have-permission-to",
-            name = name
-        ),
+        ErrorKind::NotAuthorized => {
+            tr!("volumes-relabel-failed-text-you-do-not-have-permission-to", name = name)
+        }
         ErrorKind::Busy => {
-            tr!(
-                "volumes-relabel-failed-text-name-is-in-use-close-any",
-                name = name
-            )
+            tr!("volumes-relabel-failed-text-name-is-in-use-close-any", name = name)
         }
         _ if label_too_long(&e.message) => too_long_text(label_limit(&e.message, fs_type)),
-        _ => tr!(
-            "volumes-relabel-failed-text-cannot-rename-name",
-            name = name
-        ),
+        _ => tr!("volumes-relabel-failed-text-cannot-rename-name", name = name),
     }
 }
 

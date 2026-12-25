@@ -54,10 +54,7 @@ impl SettingsApp {
                     log::warn!("open windows: {e}");
                     Vec::new()
                 });
-                (found.into_iter())
-                    .filter(|w| w.button)
-                    .map(|w| (w.app_id, w.title))
-                    .collect()
+                (found.into_iter()).filter(|w| w.button).map(|w| (w.app_id, w.title)).collect()
             }));
         }
         Reply::redraw_all()

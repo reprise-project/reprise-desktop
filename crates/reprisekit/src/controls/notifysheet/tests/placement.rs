@@ -21,19 +21,13 @@ fn the_stack_grows_away_from_the_tray_on_every_edge() {
     let chip = Some((90, 28));
     assert_eq!(
         place_stack(u, &three, chip, Edge::Bottom),
-        (
-            vec![(1552, 946), (1552, 842), (1552, 738)],
-            Some((1822, 702))
-        )
+        (vec![(1552, 946), (1552, 842), (1552, 738)], Some((1822, 702)))
     );
     assert_eq!(
         place_stack(u, &three, chip, Edge::Right).0,
         vec![(1552, 946), (1552, 842), (1552, 738)]
     );
-    assert_eq!(
-        place_stack(u, &three, None, Edge::Left).0,
-        vec![(8, 946), (8, 842), (8, 738)]
-    );
+    assert_eq!(place_stack(u, &three, None, Edge::Left).0, vec![(8, 946), (8, 842), (8, 738)]);
     assert_eq!(
         place_stack(u, &three, chip, Edge::Top),
         (vec![(1552, 8), (1552, 112), (1552, 216)], Some((1822, 320)))
@@ -50,16 +44,9 @@ fn a_stack_too_tall_stays_inside_the_usable_area() {
 #[test]
 fn an_arriving_sheet_rises_14_px_and_fades_in() {
     let rest = Rect::new(100, 500, 360, 120);
-    assert_eq!(
-        pose(0.0, rest, RISE, 1, 0.95),
-        (Rect::new(109, 517, 342, 114), 0.0)
-    );
+    assert_eq!(pose(0.0, rest, RISE, 1, 0.95), (Rect::new(109, 517, 342, 114), 0.0));
     assert_eq!(pose(1.0, rest, RISE, 1, 0.95), (rest, 1.0));
-    assert_eq!(
-        pose(1.3, rest, RISE, 1, 0.95),
-        (rest, 1.0),
-        "k past 1 is clamped"
-    );
+    assert_eq!(pose(1.3, rest, RISE, 1, 0.95), (rest, 1.0), "k past 1 is clamped");
 }
 
 #[test]

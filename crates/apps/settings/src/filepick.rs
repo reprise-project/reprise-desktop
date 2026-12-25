@@ -26,9 +26,7 @@ pub(crate) enum Pick {
 }
 
 fn home() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 fn pick_keep(
@@ -122,16 +120,9 @@ impl SettingsApp {
                     } else {
                         tr!("filepick-open")
                     },
-                    mode: if pick == Pick::Export {
-                        DlgMode::Save
-                    } else {
-                        DlgMode::Open
-                    },
+                    mode: if pick == Pick::Export { DlgMode::Save } else { DlgMode::Open },
                     multiple: false,
-                    filters: vec![
-                        tr!("filepick-reprise-settings-toml"),
-                        tr!("filepick-all-files"),
-                    ],
+                    filters: vec![tr!("filepick-reprise-settings-toml"), tr!("filepick-all-files")],
                 },
             ),
         };

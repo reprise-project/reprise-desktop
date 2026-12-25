@@ -165,11 +165,7 @@ pub fn inside(src: &Path, dir: &Path, as_link: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
     let at = match (src.parent(), src.file_name()) {
         (Some(parent), Some(name)) if as_link => {
-            let parent = if parent.as_os_str().is_empty() {
-                Path::new(".")
-            } else {
-                parent
-            };
+            let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
             resolved(parent).join(name)
         }
         _ => resolved(src),
@@ -209,12 +205,7 @@ pub(crate) fn check_write(dir: &Path) -> io::Result<()> {
     let c = std::ffi::CString::new(dir.as_os_str().as_bytes())?;
     // SAFETY: `c` is a NUL-terminated path that outlives the call.
     let r = unsafe {
-        libc::faccessat(
-            libc::AT_FDCWD,
-            c.as_ptr(),
-            libc::W_OK | libc::X_OK,
-            libc::AT_EACCESS,
-        )
+        libc::faccessat(libc::AT_FDCWD, c.as_ptr(), libc::W_OK | libc::X_OK, libc::AT_EACCESS)
     };
     match r {
         0 => Ok(()),
@@ -230,9 +221,7 @@ pub(crate) fn unstopped(why: &str) -> &str {
 /// `dir/name`, numbered `name (2)`... ([`crate::names::first_free`]) if
 /// taken.
 pub fn unique_path(dir: &Path, name: impl AsRef<OsStr>) -> PathBuf {
-    dir.join(crate::names::first_free(name.as_ref(), |c| {
-        dir.join(c).exists()
-    }))
+    dir.join(crate::names::first_free(name.as_ref(), |c| dir.join(c).exists()))
 }
 
 /// Create a new file at the first free name of [`unique_path`]'s
@@ -243,11 +232,7 @@ pub fn create_new_numbered(dir: &Path, name: &str) -> io::Result<(std::fs::File,
     let mut last = None;
     for candidate in crate::names::numbered(OsStr::new(name), crate::names::paren).take(1000) {
         let path = dir.join(candidate);
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(f) => return Ok((f, path)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last = Some(e),
             Err(e) => return Err(e),
@@ -282,41 +267,28 @@ pub fn rename_numbered(from: &Path, to: &Path) -> io::Result<PathBuf> {
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::new(
-        io::ErrorKind::AlreadyExists,
-        tr!("numbered-names-taken"),
-    ))
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, tr!("numbered-names-taken")))
 }
 
 /// `from` linked to `to`, which link(2) refuses with EEXIST when taken, then `from` unlinked.
 fn link_over(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::hard_link(from, to)?;
     if let Err(e) = std::fs::remove_file(from) {
-        log::warn!(
-            "file ops: {} stays beside {}: {e}",
-            from.display(),
-            to.display()
-        );
+        log::warn!("file ops: {} stays beside {}: {e}", from.display(), to.display());
     }
     Ok(())
 }
 
 /// Whether link(2) failed because the file system has no hard links.
 fn no_links(e: &io::Error) -> bool {
-    matches!(
-        e.raw_os_error(),
-        Some(libc::EPERM | libc::EOPNOTSUPP | libc::ENOSYS)
-    )
+    matches!(e.raw_os_error(), Some(libc::EPERM | libc::EOPNOTSUPP | libc::ENOSYS))
 }
 
 /// The folder of `paths`, items of one folder, and their names as bsdtar takes them after
 /// `-C folder --`: bsdtar reads `-C dir` and `@archive` among the names even past `--`, so a
 /// name starting with `-` or `@` goes in as `./name`.
 pub(crate) fn members(paths: &[PathBuf]) -> (&Path, Vec<OsString>) {
-    let dir = paths
-        .first()
-        .and_then(|p| p.parent())
-        .unwrap_or(Path::new("."));
+    let dir = paths.first().and_then(|p| p.parent()).unwrap_or(Path::new("."));
     let names = paths
         .iter()
         .map(|p| {
@@ -422,10 +394,7 @@ impl DropOp {
     /// items landed ([`crate::jobs::PutEvent::Unflushed`]).
     pub fn unflushed(self, error: &dyn std::fmt::Display) -> (String, String) {
         let why = error.to_string();
-        (
-            self.failure_title(),
-            tr!("put-unflushed", why = why.as_str()),
-        )
+        (self.failure_title(), tr!("put-unflushed", why = why.as_str()))
     }
 
     /// The box telling that the files skipped as the same were not all looked at again
@@ -451,10 +420,7 @@ impl DropOp {
     /// ([`crate::jobs::PutJob::late`]), as its title and text.
     pub fn landed_late(self, name: &str) -> (String, String) {
         let op = self.arg();
-        (
-            tr!("landed-late-title", op = op),
-            tr!("landed-late", op = op, name = name),
-        )
+        (tr!("landed-late-title", op = op), tr!("landed-late", op = op, name = name))
     }
 
     /// The title of this op's error box.
@@ -477,9 +443,7 @@ impl DropOp {
 
     /// The op [`DropOp::arg`] names.
     pub fn from_arg(arg: &str) -> Option<DropOp> {
-        [DropOp::Copy, DropOp::Move, DropOp::Shortcut]
-            .into_iter()
-            .find(|op| op.arg() == arg)
+        [DropOp::Copy, DropOp::Move, DropOp::Shortcut].into_iter().find(|op| op.arg() == arg)
     }
 }
 

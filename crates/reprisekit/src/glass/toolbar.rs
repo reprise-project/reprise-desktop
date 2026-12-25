@@ -6,14 +6,8 @@ use crate::shape::{Px, Stops, centre, draw, ringed};
 use crate::style::{Layout, Part, PartImage, State};
 use crate::theme::Color;
 
-const STATES: [State; 6] = [
-    State::Normal,
-    State::Hot,
-    State::Pressed,
-    State::Disabled,
-    State::Checked,
-    State::CheckedHot,
-];
+const STATES: [State; 6] =
+    [State::Normal, State::Hot, State::Pressed, State::Disabled, State::Checked, State::CheckedHot];
 
 /// Every frame's height, and its fixed rows at the top and the bottom.
 const H: i32 = 24;
@@ -60,12 +54,8 @@ const HOT_RING: [(f64, Px); 5] = [
 
 const HELD_OUTLINE: Px = grey(84.0);
 const HELD_SPLIT_EDGE: Px = grey(150.0);
-const HELD_FACE: [(f64, Px); 4] = [
-    (1.0, grey(233.0)),
-    (11.5, grey(233.0)),
-    (11.5, grey(228.0)),
-    (22.0, grey(234.0)),
-];
+const HELD_FACE: [(f64, Px); 4] =
+    [(1.0, grey(233.0)), (11.5, grey(233.0)), (11.5, grey(228.0)), (22.0, grey(234.0))];
 const HELD_TOP_SHADE: f64 = 0.32;
 const HELD_TOP_FADE: f64 = 0.45;
 const HELD_LEFT_SHADE: f64 = 0.20;
@@ -229,12 +219,7 @@ pub fn glass_separator(d: i32) -> PartImage {
         }
     }
     PartImage::new(a, &[State::Normal], Layout::Vertical)
-        .sizing(Insets::new(
-            SEP_X + 2,
-            SEP_INSET,
-            SEP_W - SEP_X - 2,
-            SEP_INSET,
-        ))
+        .sizing(Insets::new(SEP_X + 2, SEP_INSET, SEP_W - SEP_X - 2, SEP_INSET))
         .at_scale(d)
 }
 
@@ -274,10 +259,7 @@ mod tests {
             Interface::Glass,
             crate::blue::Variant::default(),
             false,
-            &Settings {
-                mode: Mode::Dark,
-                ..Settings::default()
-            },
+            &Settings { mode: Mode::Dark, ..Settings::default() },
         )
     }
 
@@ -297,11 +279,7 @@ mod tests {
 
     #[track_caller]
     fn pin(c: &Canvas, x: i32, y: i32, rgb: u32, what: &str) {
-        assert_eq!(
-            c.get(x, y),
-            0xFF00_0000 | rgb,
-            "{what}: ({x}, {y}) is {rgb:06X}"
-        );
+        assert_eq!(c.get(x, y), 0xFF00_0000 | rgb, "{what}: ({x}, {y}) is {rgb:06X}");
     }
 
     #[test]
@@ -318,23 +296,14 @@ mod tests {
             corner(&hot, 71, h - 1, "hot clear corner");
             assert!(lum(hot.get(36, 11)) > lum(hot.get(36, 12)) + 8, "hot step");
             assert!(lum(hot.get(36, 2)) > lum(hot.get(36, 11)), "hot top light");
-            assert!(
-                lum(hot.get(1, 5)) > lum(hot.get(36, 5)),
-                "hot ring over face"
-            );
+            assert!(lum(hot.get(1, 5)) > lum(hot.get(36, 5)), "hot ring over face");
 
             let held = button(&theme, h, State::Pressed, None);
             pin(&held, 0, h / 2, 0x545454, "held left outline");
             pin(&held, 71, h / 2, 0x545454, "held right outline");
             corner(&held, 0, 0, "held clear corner");
-            assert!(
-                lum(held.get(36, 1)) + 50 < lum(held.get(36, 11)),
-                "held top shade"
-            );
-            assert!(
-                lum(held.get(1, 9)) + 30 < lum(held.get(36, 9)),
-                "held left shade"
-            );
+            assert!(lum(held.get(36, 1)) + 50 < lum(held.get(36, 11)), "held top shade");
+            assert!(lum(held.get(1, 9)) + 30 < lum(held.get(36, 9)), "held left shade");
         }
     }
     #[test]
@@ -346,10 +315,7 @@ mod tests {
         }
         for st in [State::Normal, State::Disabled] {
             let c = button(&theme, 30, st, None);
-            assert!(
-                (0..30).all(|y| (0..72).all(|x| c.get(x, y) == BAND)),
-                "{st:?}"
-            );
+            assert!((0..30).all(|y| (0..72).all(|x| c.get(x, y) == BAND)), "{st:?}");
         }
     }
 
@@ -360,19 +326,10 @@ mod tests {
         pin(&hot, 59, 15, 0xAAAAAA, "split line");
         pin(&hot, 59, 0, 0xC9C9C9, "split line in the top outline");
         pin(&hot, 59, 29, 0xC9C9C9, "split line in the bottom outline");
-        pin(
-            &hot,
-            58,
-            0,
-            0xAAAAAA,
-            "main part's top outline runs to the line",
-        );
+        pin(&hot, 58, 0, 0xAAAAAA, "main part's top outline runs to the line");
         pin(&hot, 58, 5, 0xFCFCFC, "main part's inner column");
         pin(&hot, 60, 5, 0xFCFCFC, "drop part's inner column");
-        assert!(
-            (hot.get(57, 5) & 0xFF) < 0xFC,
-            "main part's face under its ring"
-        );
+        assert!((hot.get(57, 5) & 0xFF) < 0xFC, "main part's face under its ring");
         pin(&hot, 71, 15, 0xAAAAAA, "drop part's right outline");
         corner(&hot, 71, 0, "drop part's clear corner");
         corner(&hot, 0, 0, "main part's clear corner");
@@ -393,11 +350,7 @@ mod tests {
             draw_separator(&mut c, &theme.paint(), big, Rect::new(0, 0, w as i32, 30));
             for y in 0..30 {
                 let line = (2..28).contains(&y);
-                let (dark, light) = if line {
-                    (0xFF9D9E9E, 0xFFFFFFFF)
-                } else {
-                    (BAND, BAND)
-                };
+                let (dark, light) = if line { (0xFF9D9E9E, 0xFFFFFFFF) } else { (BAND, BAND) };
                 assert_eq!(c.get(2, y), dark, "{w} dark column y {y}");
                 assert_eq!(c.get(3, y), light, "{w} light column y {y}");
                 for x in (0..w as i32).filter(|x| ![2, 3].contains(x)) {
@@ -411,9 +364,7 @@ mod tests {
     fn the_rebar_is_flat_and_closes_with_its_own_line() {
         let theme = glass();
         let cm = theme.look.controls_at_100();
-        let rb = Rebar {
-            bands: [22, 30, 22].map(|height| Band { height }).into(),
-        };
+        let rb = Rebar { bands: [22, 30, 22].map(|height| Band { height }).into() };
         let h = rebar::height(&rb, &cm.rebar);
         assert_eq!(h, 78, "three bands and two 2 px gaps");
         assert_eq!((cm.rebar.top, cm.rebar.closing), (0, 2));
@@ -434,13 +385,7 @@ mod tests {
         let st = theme.look.style().unwrap();
         let mut c = Canvas::new(3, 22);
         c.fill_rect(c.bounds(), Color::rgb(0xF6, 0xF7, 0xF7));
-        st.draw(
-            &mut c,
-            Rect::new(0, 0, 3, 22),
-            Part::RebarGripper,
-            State::Normal,
-            1,
-        );
+        st.draw(&mut c, Rect::new(0, 0, 3, 22), Part::RebarGripper, State::Normal, 1);
         let want = [
             [0xFDFCFD, 0xFDFCFD, 0xF6F7F7],
             [0xFDFCFD, 0xE1E0E1, 0xBBBABB],
@@ -461,12 +406,7 @@ mod tests {
         let px = theme.fonts.size_px;
         let mut bar = menubar::Bar::new(vec![("&File", vec![]), ("&Edit", vec![])]);
         bar.banded = true;
-        let lay = bar.layout(
-            &text,
-            px,
-            Rect::new(0, 0, 300, 22),
-            &theme.look.controls_at_100(),
-        );
+        let lay = bar.layout(&text, px, Rect::new(0, 0, 300, 22), &theme.look.controls_at_100());
         let mut c = Canvas::new(300, 22);
         c.fill_rect(c.bounds(), Color::rgb(0xF6, 0xF7, 0xF7));
         bar.draw(&mut c, &text, &theme, &lay);
@@ -482,9 +422,7 @@ mod tests {
         rebar::draw(
             &mut c,
             &theme.paint(),
-            &Rebar {
-                bands: vec![Band { height: 29 }],
-            },
+            &Rebar { bands: vec![Band { height: 29 }] },
             Rect::new(0, 0, 40, 29),
         );
         assert_eq!(c.get(20, 10), band.argb(), "dark band");
@@ -521,10 +459,7 @@ mod tests {
             Interface::Glass,
             crate::blue::Variant::default(),
             false,
-            &Settings {
-                material: Material::Smoked,
-                ..Settings::default()
-            },
+            &Settings { material: Material::Smoked, ..Settings::default() },
         )
     }
 
@@ -537,20 +472,14 @@ mod tests {
 
     #[test]
     fn toolbar_buttons_pin_at_scale_1_and_2() {
-        let got: Vec<_> = [
-            ("light", glass()),
-            ("dark", dark_glass()),
-            ("smoked", smoked_glass()),
-        ]
-        .iter()
-        .flat_map(|(name, t)| {
-            [Part::ToolbarButton, Part::ToolbarDrop]
-                .into_iter()
-                .flat_map(move |p| {
+        let got: Vec<_> = [("light", glass()), ("dark", dark_glass()), ("smoked", smoked_glass())]
+            .iter()
+            .flat_map(|(name, t)| {
+                [Part::ToolbarButton, Part::ToolbarDrop].into_iter().flat_map(move |p| {
                     [1, 2].map(|d| (format!("{name} {p:?} {d}"), fnv(&part_at(t, p, d).atlas)))
                 })
-        })
-        .collect();
+            })
+            .collect();
         crate::pins::check("glass/toolbar_buttons", &got);
     }
 

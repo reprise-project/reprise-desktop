@@ -29,12 +29,7 @@ fn sheet(labels: &[&str], size: (i32, i32)) -> PropSheet {
             Form::new(vec![Item::new(
                 "check",
                 Rect::new(20, 50, 13, 13),
-                Control::Check {
-                    label: (*l).into(),
-                    checked: false,
-                    enabled: true,
-                    mixed: None,
-                },
+                Control::Check { label: (*l).into(), checked: false, enabled: true, mixed: None },
             )])
         })
         .collect();
@@ -45,63 +40,34 @@ fn check_page(label: &str) -> Form {
     Form::new(vec![Item::new(
         "check",
         Rect::new(20, 50, 13, 13),
-        Control::Check {
-            label: label.into(),
-            checked: false,
-            enabled: true,
-            mixed: None,
-        },
+        Control::Check { label: label.into(), checked: false, enabled: true, mixed: None },
     )])
 }
 
 const LIST_GROUPS: &[(&str, &[pagelist::Item])] = &[
-    (
-        "Look",
-        &[
-            pagelist::Item::Page("Night Light"),
-            pagelist::Item::Page("Effects"),
-        ],
-    ),
+    ("Look", &[pagelist::Item::Page("Night Light"), pagelist::Item::Page("Effects")]),
     ("Input", &[pagelist::Item::Page("Mouse")]),
 ];
 
 fn list_sheet() -> PropSheet {
-    let pages = ["Night Light", "Effects", "Mouse"]
-        .into_iter()
-        .map(check_page)
-        .collect();
+    let pages = ["Night Light", "Effects", "Mouse"].into_iter().map(check_page).collect();
     PropSheet::with_list(LIST_GROUPS, pages, (398, 424))
 }
 
 const LINK_GROUPS: &[(&str, &[pagelist::Item])] = &[
-    (
-        "Look",
-        &[
-            pagelist::Item::Page("Night Light"),
-            pagelist::Item::Page("Effects"),
-        ],
-    ),
+    ("Look", &[pagelist::Item::Page("Night Light"), pagelist::Item::Page("Effects")]),
     (
         "Devices",
         &[
-            pagelist::Item::Link {
-                label: "Bluetooth",
-                name: "Bluetooth",
-            },
+            pagelist::Item::Link { label: "Bluetooth", name: "Bluetooth" },
             pagelist::Item::Page("Mouse"),
-            pagelist::Item::Link {
-                label: "Printers",
-                name: "Printers",
-            },
+            pagelist::Item::Link { label: "Printers", name: "Printers" },
         ],
     ),
 ];
 
 fn link_sheet() -> PropSheet {
-    let pages = ["Night Light", "Effects", "Mouse"]
-        .into_iter()
-        .map(check_page)
-        .collect();
+    let pages = ["Night Light", "Effects", "Mouse"].into_iter().map(check_page).collect();
     PropSheet::with_list(LINK_GROUPS, pages, (398, 424))
 }
 

@@ -178,26 +178,16 @@ impl Others {
 
     /// `text`, led by whose files the delete takes and what could not be looked at.
     pub fn lead(&self, kind: ConfirmKind, text: String) -> String {
-        let many = if kind == ConfirmKind::Multiple {
-            "yes"
-        } else {
-            "no"
-        };
+        let many = if kind == ConfirmKind::Multiple { "yes" } else { "no" };
         let unseen = (self.at_least).then(|| tr!("delete-others-unseen", many = many));
         let lead = match (self.whose(kind, many), unseen) {
-            (Some(whose), Some(unseen)) => tr!(
-                "delete-lead-join",
-                first = whose.as_str(),
-                then = unseen.as_str()
-            ),
+            (Some(whose), Some(unseen)) => {
+                tr!("delete-lead-join", first = whose.as_str(), then = unseen.as_str())
+            }
             (Some(lead), None) | (None, Some(lead)) => lead,
             (None, None) => return text,
         };
-        tr!(
-            "delete-prompt-lead",
-            lead = lead.as_str(),
-            question = text.as_str()
-        )
+        tr!("delete-prompt-lead", lead = lead.as_str(), question = text.as_str())
     }
 
     pub fn names(&self) -> Option<String> {
@@ -218,26 +208,17 @@ impl Others {
         let least = if self.at_least { "yes" } else { "no" };
         Some(match (kind, count) {
             (ConfirmKind::File, _) => tr!("delete-others-file", people = people),
-            (_, 0) if self.inner > 0 => tr!(
-                "delete-others-inside",
-                many = many,
-                people = people,
-                count = self.inner
-            ),
+            (_, 0) if self.inner > 0 => {
+                tr!("delete-others-inside", many = many, people = people, count = self.inner)
+            }
             (ConfirmKind::Folder, 0) => tr!("delete-others-folder", people = people),
             (ConfirmKind::Multiple, 0) => tr!("delete-others-folders", people = people),
-            (ConfirmKind::Folder, _) => tr!(
-                "delete-others-in-folder",
-                people = people,
-                count = count,
-                least = least
-            ),
-            (ConfirmKind::Multiple, _) => tr!(
-                "delete-others-among",
-                people = people,
-                count = count,
-                least = least
-            ),
+            (ConfirmKind::Folder, _) => {
+                tr!("delete-others-in-folder", people = people, count = count, least = least)
+            }
+            (ConfirmKind::Multiple, _) => {
+                tr!("delete-others-among", people = people, count = count, least = least)
+            }
         })
     }
 }
@@ -280,11 +261,7 @@ mod tests {
             std::fs::write(at(name), "").expect("write");
         }
         std::os::unix::fs::symlink(at("flat"), at("flat/link")).expect("link");
-        let ann = |files| Others {
-            people: vec!["Ann".into()],
-            files,
-            ..Default::default()
-        };
+        let ann = |files| Others { people: vec!["Ann".into()], files, ..Default::default() };
         assert_eq!(look(&[at("flat")], &[]), ann(3), "a link is one file");
         assert_eq!(look(&[at("flat"), at("c.txt")], &[]), ann(4));
         assert_eq!(look(&[at("empty")], &[]), ann(0), "the folder is hers");
@@ -298,24 +275,13 @@ mod tests {
     fn the_question_is_led_by_whose_files_go_and_how_many() {
         let said = |kind, people: &[&str], files, at_least| {
             let people = people.iter().map(|p| p.to_string()).collect();
-            let others = Others {
-                people,
-                files,
-                inner: 0,
-                at_least,
-            };
+            let others = Others { people, files, inner: 0, at_least };
             others.lead(kind, "Sure?".into())
         };
         use ConfirmKind::{File, Folder, Multiple};
         assert_eq!(said(File, &[], 0, false), "Sure?");
-        assert_eq!(
-            said(File, &["Ann"], 1, false),
-            "This file belongs to Ann. Sure?"
-        );
-        assert_eq!(
-            said(Folder, &["Ann"], 0, false),
-            "This folder belongs to Ann. Sure?"
-        );
+        assert_eq!(said(File, &["Ann"], 1, false), "This file belongs to Ann. Sure?");
+        assert_eq!(said(Folder, &["Ann"], 0, false), "This folder belongs to Ann. Sure?");
         assert_eq!(
             said(Folder, &["Ann", "Bob"], 1204, false),
             "1204 files in this folder belong to Ann and Bob. Sure?"
@@ -378,10 +344,7 @@ mod tests {
         let past = Instant::now();
         let cut = look_until(&[at("mine")], &[], past);
         assert!(cut.at_least && cut.ask());
-        let nobody = Others {
-            at_least: true,
-            ..Default::default()
-        };
+        let nobody = Others { at_least: true, ..Default::default() };
         assert!(nobody.ask());
         assert_eq!(
             nobody.lead(ConfirmKind::Multiple, "Sure?".into()),

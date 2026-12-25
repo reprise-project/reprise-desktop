@@ -72,19 +72,11 @@ impl Rights {
             });
         }
         if !keeps_modes(path) {
-            return Some(Rights {
-                owner: None,
-                lines: None,
-                choices: None,
-                unkept: true,
-            });
+            return Some(Rights { owner: None, lines: None, choices: None, unkept: true });
         }
         let acl = own_list(path).ok()?;
         let rights = Rights::new((meta.uid(), meta.gid()), meta.mode(), acl.as_deref())?;
-        Some(Rights {
-            choices: Some(Choices::read(path, &meta, acl.as_deref())),
-            ..rights
-        })
+        Some(Rights { choices: Some(Choices::read(path, &meta, acl.as_deref())), ..rights })
     }
 
     /// Whether the drive keeps permissions to show.
@@ -130,12 +122,7 @@ impl Rights {
             (Who::Everyone, words(bits(0), sticky)),
         ];
         lines.extend((named.into_iter()).map(|(a, r)| (Who::Named(a), words(r, sticky))));
-        Some(Rights {
-            owner: Some(uid),
-            lines: Some(lines),
-            choices: None,
-            unkept: false,
-        })
+        Some(Rights { owner: Some(uid), lines: Some(lines), choices: None, unkept: false })
     }
 
     /// What `items` share; None when one has none to show. Links have no say in the permissions.
@@ -145,10 +132,7 @@ impl Rights {
         items.try_fold(first, |all, one| {
             let one = one?;
             if all.unkept || one.unkept {
-                return Some(Rights {
-                    unkept: true,
-                    ..all
-                });
+                return Some(Rights { unkept: true, ..all });
             }
             let lines = match (all.lines, &one.lines) {
                 (Some(l), one) if l.is_empty() => one.clone(),
@@ -203,10 +187,7 @@ impl Rights {
         let labels = (self.choices.as_ref()).map(|c| c.labels(names));
         let Some(all) = &self.lines else {
             let differ = (tr!("rights-differ"), 0);
-            return [differ]
-                .into_iter()
-                .chain(labels.into_iter().flatten())
-                .collect();
+            return [differ].into_iter().chain(labels.into_iter().flatten()).collect();
         };
         let line = |(who, rights): &(Who, String)| {
             let rights = rights.as_str();
@@ -287,10 +268,7 @@ pub(crate) fn only_ours(folder: &Path, uid: u32) -> bool {
 
 fn shown(account: Account, names: &Names) -> (String, usize) {
     let (Account::User(id) | Account::Group(id)) = account;
-    names
-        .get(&account)
-        .cloned()
-        .unwrap_or_else(|| (id.to_string(), 0))
+    names.get(&account).cloned().unwrap_or_else(|| (id.to_string(), 0))
 }
 
 /// `line` and its kept bytes: those after `name` in it, and `name`'s own.
@@ -324,10 +302,7 @@ impl Lookups {
                 let _ = tx.send(name.clone());
             }
         };
-        match std::thread::Builder::new()
-            .name("account-name".into())
-            .spawn(answer)
-        {
+        match std::thread::Builder::new().name("account-name".into()).spawn(answer) {
             Ok(_) => _ = out.insert(account, vec![tx]),
             Err(e) => log::warn!("reprisefs: cannot start a thread for a name: {e}"),
         }
@@ -576,14 +551,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temp dir");
         assert!(Rights::read(dir.path()).is_some());
         assert!(modes_kept(0xef53));
-        for made_up in [
-            0x4d44,
-            0x2011_bab0,
-            0x7366_746e,
-            0x6969,
-            0xff53_4d42,
-            0x6573_5546,
-        ] {
+        for made_up in [0x4d44, 0x2011_bab0, 0x7366_746e, 0x6969, 0xff53_4d42, 0x6573_5546] {
             assert!(!modes_kept(made_up), "{made_up:#x}");
         }
     }

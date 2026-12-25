@@ -19,21 +19,16 @@ fn a_large_request_past_the_limit_is_refused_and_one_within_it_is_not() {
         (a.is_ok(), b.is_ok())
     })
     .unwrap();
-    assert_eq!(
-        got,
-        (true, false),
-        "the first fits, the second would pass 1 MiB"
-    );
+    assert_eq!(got, (true, false), "the first fits, the second would pass 1 MiB");
     assert!(spent.refused);
     assert_eq!(spent.large, 2);
 }
 
 #[test]
 fn a_small_request_past_the_limit_still_succeeds() {
-    let (held, spent) = heapcap::within(LARGE, || {
-        (0..8).map(|_| vec![1u8; LARGE - 1]).collect::<Vec<_>>()
-    })
-    .unwrap();
+    let (held, spent) =
+        heapcap::within(LARGE, || (0..8).map(|_| vec![1u8; LARGE - 1]).collect::<Vec<_>>())
+            .unwrap();
     assert_eq!(held.len(), 8);
     assert!(!spent.refused, "nothing was large");
     assert!(spent.peak >= 8 * (LARGE - 1));
@@ -109,10 +104,7 @@ fn a_nested_call_is_held_to_the_room_its_outer_call_has_left() {
         heapcap::within(usize::MAX, || take(2 << 20).unwrap()).unwrap()
     })
     .unwrap();
-    assert!(
-        outer.peak >= 2 << 20,
-        "the inner peak counts toward the outer"
-    );
+    assert!(outer.peak >= 2 << 20, "the inner peak counts toward the outer");
 }
 
 #[test]
@@ -120,14 +112,7 @@ fn the_test_hook_refuses_only_the_large_request_it_names() {
     let (got, spent) =
         heapcap::within_refusing(usize::MAX, 1, || [0, 1, 2].map(|_| take(LARGE).is_ok())).unwrap();
     assert_eq!(got, [true, false, true]);
-    assert_eq!(
-        spent,
-        Spent {
-            peak: spent.peak,
-            refused: true,
-            large: 3
-        }
-    );
+    assert_eq!(spent, Spent { peak: spent.peak, refused: true, large: 3 });
 }
 
 #[test]

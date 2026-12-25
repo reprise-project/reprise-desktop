@@ -15,19 +15,14 @@ const APP_ID_MAX: usize = 255;
 
 impl Asker {
     pub fn process(pid: u32) -> Asker {
-        Asker {
-            pid: Some(pid),
-            app_id: None,
-        }
+        Asker { pid: Some(pid), app_id: None }
     }
 
     /// Window tag `tag` with this asker behind it: `TAG asked-by:PID:APP_ID`.
     pub fn onto(&self, tag: &str) -> String {
         let space = if tag.is_empty() { "" } else { " " };
         let pid = self.pid.map(|p| p.to_string()).unwrap_or_default();
-        let app = (self.app_id.as_deref())
-            .filter(|a| a.len() <= APP_ID_MAX)
-            .unwrap_or_default();
+        let app = (self.app_id.as_deref()).filter(|a| a.len() <= APP_ID_MAX).unwrap_or_default();
         format!("{tag}{space}{MARK}{pid}:{app}")
     }
 
@@ -55,10 +50,7 @@ mod tests {
 
     #[test]
     fn a_tag_gives_back_its_asker() {
-        let app = |pid, id: &str| Asker {
-            pid,
-            app_id: Some(id.into()),
-        };
+        let app = |pid, id: &str| Asker { pid, app_id: Some(id.into()) };
         for asker in [
             Asker::default(),
             Asker::process(41),

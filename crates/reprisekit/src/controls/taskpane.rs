@@ -44,12 +44,7 @@ pub struct Row {
 
 impl Row {
     pub fn new(text: impl Into<String>, icon: Option<Canvas>) -> Self {
-        Self {
-            icon,
-            text: text.into(),
-            enabled: true,
-            shield: false,
-        }
+        Self { icon, text: text.into(), enabled: true, shield: false }
     }
 }
 
@@ -69,19 +64,11 @@ pub struct Section {
 
 impl Section {
     pub fn links(title: impl Into<String>, rows: Vec<Row>) -> Self {
-        Self {
-            title: title.into(),
-            open: true,
-            body: Body::Links(rows),
-        }
+        Self { title: title.into(), open: true, body: Body::Links(rows) }
     }
 
     pub fn lines(title: impl Into<String>, lines: Vec<(String, bool)>) -> Self {
-        Self {
-            title: title.into(),
-            open: true,
-            body: Body::Lines(lines),
-        }
+        Self { title: title.into(), open: true, body: Body::Lines(lines) }
     }
 
     /// A hidden section draws no header or body, but the gap under it stays.
@@ -195,11 +182,7 @@ pub fn layout(tp: &TaskPane, text: &TextRenderer, px: u32, r: Rect, cm: &Control
         Body::Links(rows) => Some(rows),
         Body::Lines(_) => None,
     });
-    let icon = if links.flatten().any(|r| r.icon.is_some()) {
-        icon_px(cm.text)
-    } else {
-        ICON
-    };
+    let icon = if links.flatten().any(|r| r.icon.is_some()) { icon_px(cm.text) } else { ICON };
     let lay_at = |top, sb| lay_in(tp, text, px, r, sb, top, &cm.task, icon);
     let mut lay = lay_at(tp.top, None);
     if lay.content_h > r.height {
@@ -289,10 +272,7 @@ fn lay_in(
             }
             Body::Lines(lines) => {
                 body_lines = lines_of(text, lines, lines_width(sect_w), px);
-                let text_h: i32 = body_lines
-                    .iter()
-                    .map(|(l, _)| line_h(&l.text, tm.line))
-                    .sum();
+                let text_h: i32 = body_lines.iter().map(|(l, _)| line_h(&l.text, tm.line)).sum();
                 BODY_TOP_PAD + text_h + LINES_BOTTOM_PAD + 1
             }
         };
@@ -441,10 +421,7 @@ impl TaskPane {
         if r.y < lay.frame.y {
             self.scroll(r.y - lay.frame.y, lay);
         } else if r.bottom() > lay.frame.bottom() {
-            self.scroll(
-                (r.bottom() - lay.frame.bottom()).min(r.y - lay.frame.y),
-                lay,
-            );
+            self.scroll((r.bottom() - lay.frame.bottom()).min(r.y - lay.frame.y), lay);
         }
     }
 
@@ -463,11 +440,7 @@ impl TaskPane {
             Hit::ScrollDown => SCROLL_STEP,
             _ => return self.press(hit),
         };
-        if self.scroll(dy, lay) {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if self.scroll(dy, lay) { Event::Redraw } else { Event::None }
     }
 
     fn press(&mut self, hit: Hit) -> Event {
@@ -516,11 +489,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, tp: &TaskPane, lay: 
             (head.width - TEXT_INSET - TITLE_RIGHT).max(0) * s,
             hr.height,
         );
-        let ptr = if tp.hot_header == Some(i) {
-            Interaction::Hot
-        } else {
-            Interaction::Idle
-        };
+        let ptr = if tp.hot_header == Some(i) { Interaction::Hot } else { Interaction::Idle };
         look::draw_header(c, text, p, hr, title, &sect.title, sect.open, ptr, px);
         if !sect.open || body.height == 0 {
             continue;
@@ -648,12 +617,8 @@ pub fn access(tp: &TaskPane, lay: &Layout, tree: &mut Tree, parent: NodeId) -> O
         match &s.body {
             Body::Links(rows) => {
                 for (i, row) in rows.iter().enumerate() {
-                    let r = lay
-                        .targets
-                        .get(k)
-                        .and_then(|rs| rs.get(i))
-                        .copied()
-                        .unwrap_or_default();
+                    let r =
+                        lay.targets.get(k).and_then(|rs| rs.get(i)).copied().unwrap_or_default();
                     let mut n = access::titled(Role::Link, r, &row.text);
                     access::focusable(&mut n, row.enabled);
                     if row.shield {
@@ -728,10 +693,7 @@ mod tests {
                 ),
                 Section::lines(
                     "Details",
-                    vec![
-                        ("My Documents".into(), true),
-                        ("System Folder".into(), false),
-                    ],
+                    vec![("My Documents".into(), true), ("System Folder".into(), false)],
                 ),
             ],
             ..Default::default()
@@ -746,13 +708,7 @@ mod tests {
     fn sections_stack_with_their_gaps() {
         let (theme, text) = renderer();
         let tp = pane();
-        let lay = layout(
-            &tp,
-            &text,
-            theme.fonts.size_px,
-            PANE,
-            &ControlMetrics::CLASSIC,
-        );
+        let lay = layout(&tp, &text, theme.fonts.size_px, PANE, &ControlMetrics::CLASSIC);
         assert_eq!(lay.headers[0], Rect::new(SECTION_L, HEADER0_Y, 186, 23));
         assert_eq!(lay.headers[0].right() - 1, SECTION_R);
         assert_eq!(lay.headers[0].y, PANE.y + TaskMetrics::CLASSIC.top);
@@ -775,14 +731,7 @@ mod tests {
             assert_eq!(lay.headers[0].height, band, "{pct}%");
             assert_eq!(lay.bodies[0].y, HEADER0_Y + band, "{pct}%");
             let mut c = Canvas::new(200, 600);
-            draw(
-                &mut c,
-                &text,
-                &classic_paint(&theme.colors, 1),
-                &pane(),
-                &lay,
-                px,
-            );
+            draw(&mut c, &text, &classic_paint(&theme.colors, 1), &pane(), &lay, px);
             let h = lay.headers[0];
             let ink = theme.colors.button_text.argb();
             let x = h.right() - CHEVRON_RIGHT + 3;
@@ -800,13 +749,8 @@ mod tests {
             draw_band(&mut one, &text, &blue, r, px);
             let mut big = Canvas::new(186, band as u32);
             draw_band(&mut big, &text, &blue, Rect::new(0, 0, 186, band), px);
-            let mark = crate::blue::Variant::Blue
-                .scheme()
-                .task_collapse
-                .normal
-                .mark
-                .unwrap()
-                .argb();
+            let mark =
+                crate::blue::Variant::Blue.scheme().task_collapse.normal.mark.unwrap().argb();
             let marks = |c: &Canvas, h: i32| -> Vec<(i32, i32)> {
                 (0..h)
                     .flat_map(|y| (186 - 24..186).map(move |x| (x, y)))
@@ -814,46 +758,22 @@ mod tests {
                     .collect()
             };
             let down = (band - native) / 2;
-            let moved: Vec<(i32, i32)> = marks(&one, native)
-                .into_iter()
-                .map(|(x, y)| (x, y + down))
-                .collect();
+            let moved: Vec<(i32, i32)> =
+                marks(&one, native).into_iter().map(|(x, y)| (x, y + down)).collect();
             assert!(!moved.is_empty(), "{pct}%: the chevrons show");
-            assert_eq!(
-                marks(&big, band),
-                moved,
-                "{pct}%: the chevrons move down half the growth"
-            );
+            assert_eq!(marks(&big, band), moved, "{pct}%: the chevrons move down half the growth");
             for y in 0..native - 2 {
                 assert_eq!(big.get(100, y), one.get(100, y), "{pct}%: the band at {y}");
             }
             let fill = big.get(100, native - 2);
-            assert_eq!(
-                big.get(100, band - 2),
-                fill,
-                "{pct}%: the stretched fill row"
-            );
-            assert_eq!(
-                big.get(100, band - 1),
-                one.get(100, native - 1),
-                "{pct}%: the last row"
-            );
+            assert_eq!(big.get(100, band - 2), fill, "{pct}%: the stretched fill row");
+            assert_eq!(big.get(100, band - 1), one.get(100, native - 1), "{pct}%: the last row");
         }
     }
 
     fn draw_band(c: &mut Canvas, text: &TextRenderer, theme: &Theme, r: Rect, px: u32) {
         let title = Rect::new(r.x + 13, r.y + 2, 0, r.height);
-        look::draw_header(
-            c,
-            text,
-            &theme.paint(),
-            r,
-            title,
-            "",
-            true,
-            Interaction::Idle,
-            px,
-        );
+        look::draw_header(c, text, &theme.paint(), r, title, "", true, Interaction::Idle, px);
     }
 
     #[test]
@@ -883,10 +803,7 @@ mod tests {
                 ("My Documents".into(), true),
                 ("System Folder".into(), false),
                 (String::new(), false),
-                (
-                    "Date Modified: Yesterday, September 13, 2026, 8:25 PM".into(),
-                    false,
-                ),
+                ("Date Modified: Yesterday, September 13, 2026, 8:25 PM".into(), false),
             ],
         );
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
@@ -894,11 +811,7 @@ mod tests {
         let wrapped = &lay.lines[2];
         assert_eq!(wrapped.len(), 5);
         assert_eq!((&*wrapped[0].0.text, wrapped[0].1), ("My Documents", true));
-        assert_eq!(
-            (&*wrapped[2].0.text, wrapped[2].1),
-            ("", false),
-            "the gap stays one line"
-        );
+        assert_eq!((&*wrapped[2].0.text, wrapped[2].1), ("", false), "the gap stays one line");
         assert!(wrapped[3].0.text.starts_with("Date Modified: "));
         assert!(!wrapped[4].0.text.is_empty());
         // Laid out regular, a bold line would fit on one line and overrun the box when drawn.
@@ -912,10 +825,7 @@ mod tests {
             );
         }
         assert_eq!(
-            bold.iter()
-                .map(|(l, _)| &*l.text)
-                .collect::<Vec<_>>()
-                .join(" "),
+            bold.iter().map(|(l, _)| &*l.text).collect::<Vec<_>>().join(" "),
             long,
             "no word is lost"
         );
@@ -930,13 +840,7 @@ mod tests {
         crate::pins::fonts();
         let (theme, text) = renderer();
         let tp = pane();
-        let lay = layout(
-            &tp,
-            &text,
-            theme.fonts.size_px,
-            PANE,
-            &ControlMetrics::CLASSIC,
-        );
+        let lay = layout(&tp, &text, theme.fonts.size_px, PANE, &ControlMetrics::CLASSIC);
         let rows = &lay.rows[0];
         assert_eq!(rows.iter().map(|r| r.y).collect::<Vec<_>>(), ROW_TOPS);
         assert_eq!(rows[0].height, ROW_H);
@@ -949,10 +853,7 @@ mod tests {
         let text_w =
             text_right(lay.bodies[0].x, lay.bodies[0].width) - (rows[1].x + ICON + ICON_GAP);
         assert_eq!(text_w, 137);
-        assert_eq!(
-            lay.link_lines[0][1],
-            vec!["Publish this folder to the", "Web"]
-        );
+        assert_eq!(lay.link_lines[0][1], vec!["Publish this folder to the", "Web"]);
     }
 
     #[test]
@@ -984,10 +885,7 @@ mod tests {
                 ("New Rich Text Document".into(), true),
                 ("Rich Text Document".into(), false),
                 gap.clone(),
-                (
-                    "Date Modified: Monday, September 14, 2026, 3:43 PM".into(),
-                    false,
-                ),
+                ("Date Modified: Monday, September 14, 2026, 3:43 PM".into(), false),
                 gap,
                 ("Size: 4.00 KB".into(), false),
             ],
@@ -1056,11 +954,7 @@ mod tests {
         assert!(!links.is_empty());
         let targets = lay.targets.iter().flatten();
         for (b, t) in links.iter().zip(targets) {
-            assert_eq!(
-                *b,
-                crate::access::bounds(*t),
-                "the node is the link's hit box"
-            );
+            assert_eq!(*b, crate::access::bounds(*t), "the node is the link's hit box");
             let (x, y) = (((b.x0 + b.x1) / 2.0) as i32, ((b.y0 + b.y1) / 2.0) as i32);
             assert!(
                 matches!(hit(&tp, &lay, x, y), Hit::Row(..)),
@@ -1081,11 +975,7 @@ mod tests {
         assert!(tp.tab_key(keysym::F6, false));
         assert_eq!(tp.focus, Some(Stop::Header(0)));
         assert_eq!(tp.key(keysym::UP), Some(Event::Redraw));
-        assert_eq!(
-            tp.focus,
-            Some(Stop::Header(0)),
-            "Up holds at the first stop"
-        );
+        assert_eq!(tp.focus, Some(Stop::Header(0)), "Up holds at the first stop");
         assert_eq!(tp.key(keysym::DOWN), Some(Event::Redraw));
         assert_eq!(tp.focus, Some(Stop::Row(0, 0)));
         assert_eq!(tp.key(keysym::RETURN), Some(Event::Row(0, 0)));
@@ -1116,13 +1006,7 @@ mod tests {
         let (theme, text) = renderer();
         let mut tp = pane();
         tp.focus = Some(Stop::Row(0, 0));
-        let lay = layout(
-            &tp,
-            &text,
-            theme.fonts.size_px,
-            PANE,
-            &ControlMetrics::CLASSIC,
-        );
+        let lay = layout(&tp, &text, theme.fonts.size_px, PANE, &ControlMetrics::CLASSIC);
         assert_eq!(tp.click(Hit::Header(0), &lay), Event::Toggle(0));
         assert_eq!(tp.focus, Some(Stop::Header(0)));
         assert_eq!(
@@ -1140,19 +1024,12 @@ mod tests {
             rows[1].enabled = false;
         }
         let stops = tp.stops();
-        assert_eq!(
-            stops[..3],
-            [Stop::Header(0), Stop::Row(0, 0), Stop::Row(0, 2)]
-        );
+        assert_eq!(stops[..3], [Stop::Header(0), Stop::Row(0, 0), Stop::Row(0, 2)]);
         assert!(tp.step(false));
         assert_eq!(tp.focus, Some(Stop::Header(0)));
         assert_eq!(tp.activate(), Event::Toggle(0));
         assert!(tp.step(false));
-        assert_eq!(
-            tp.focus,
-            Some(Stop::Header(1)),
-            "a closed section's links are skipped"
-        );
+        assert_eq!(tp.focus, Some(Stop::Header(1)), "a closed section's links are skipped");
         assert!(tp.step(true));
         assert!(!tp.step(true), "Shift+Tab past the first stop lets go");
         assert_eq!(tp.focus, None);
@@ -1166,10 +1043,7 @@ mod tests {
         let lay = layout(&tp, &text, px, PANE, &ControlMetrics::CLASSIC);
         let mut tree = Tree::window("Folder", (200, 600));
         let id = access(&tp, &lay, &mut tree, crate::access::ROOT).expect("the focused link");
-        assert_eq!(
-            tree.get(id).and_then(|n| n.label()),
-            Some(link_text(&tp, 0, 2))
-        );
+        assert_eq!(tree.get(id).and_then(|n| n.label()), Some(link_text(&tp, 0, 2)));
     }
 
     #[test]
@@ -1194,11 +1068,7 @@ mod tests {
             tp.focus = Some(Stop::Row(0, 0));
             let ringed = draw_at(&tp);
             let r = lay.rows[0][0];
-            assert_ne!(
-                ringed.get(r.x, r.y),
-                plain.get(r.x, r.y),
-                "{i:?}: the ring's corner"
-            );
+            assert_ne!(ringed.get(r.x, r.y), plain.get(r.x, r.y), "{i:?}: the ring's corner");
             assert_eq!(
                 ringed.get(r.x + 3, r.y + 3),
                 plain.get(r.x + 3, r.y + 3),
@@ -1215,10 +1085,7 @@ mod tests {
         tp.reveal(&lay);
         let lay = layout(&tp, &text, px, short, &ControlMetrics::CLASSIC);
         let last = stop_rect(&lay, tp.focus.unwrap()).unwrap();
-        assert!(
-            last.bottom() <= short.bottom() && last.y >= short.y,
-            "{last:?}"
-        );
+        assert!(last.bottom() <= short.bottom() && last.y >= short.y, "{last:?}");
     }
 
     #[test]
@@ -1226,11 +1093,7 @@ mod tests {
         use crate::interface::Interface;
         crate::pins::fonts();
         const INK: u32 = 0xFF12_3456;
-        let labels = [
-            "Make a new folder",
-            "Publish this folder to the Web",
-            "Desktop",
-        ];
+        let labels = ["Make a new folder", "Publish this folder to the Web", "Desktop"];
         let (mut sizes, mut cut, mut hashes) = (Vec::new(), Vec::new(), Vec::new());
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             for pct in [100, 125, 150, 175, 200] {
@@ -1245,18 +1108,14 @@ mod tests {
                     let tp = TaskPane {
                         sections: vec![Section::links(
                             "File and Folder Tasks",
-                            (labels.iter())
-                                .map(|&l| Row::new(l, Some(ic.clone())))
-                                .collect(),
+                            (labels.iter()).map(|&l| Row::new(l, Some(ic.clone()))).collect(),
                         )],
                         ..Default::default()
                     };
                     let r = Rect::new(0, 0, base.text.len(200), base.text.len(240));
                     let lay = layout(&tp, &text, px, r, &cm);
-                    let unlabelled = Layout {
-                        link_lines: vec![vec![Vec::new(); labels.len()]],
-                        ..lay.clone()
-                    };
+                    let unlabelled =
+                        Layout { link_lines: vec![vec![Vec::new(); labels.len()]], ..lay.clone() };
                     assert_eq!(lay.icon, icon, "{i:?} at {pct}%");
                     let theme = base.scaled(s);
                     let drawn = |lay: &Layout| {
@@ -1289,9 +1148,7 @@ mod tests {
                             (icon + ROW_PAD) * s <= row.height,
                             "{at}: the icon stands in its row"
                         );
-                        let inked = (c.copy_rect(row).pixels.iter())
-                            .filter(|&&p| p == INK)
-                            .count();
+                        let inked = (c.copy_rect(row).pixels.iter()).filter(|&&p| p == INK).count();
                         assert_eq!(
                             inked,
                             (icon * s * icon * s) as usize,
@@ -1318,15 +1175,8 @@ mod tests {
             }
         }
         assert_eq!(cut, Vec::new(), "(look, text size, scale, line)");
-        let at = |pct| {
-            (sizes.iter())
-                .filter(move |&&(p, _)| p == pct)
-                .map(|&(_, icon)| icon)
-        };
-        assert!(
-            at(100).all(|icon| icon == ICON),
-            "16 px at 100% in every look"
-        );
+        let at = |pct| (sizes.iter()).filter(move |&&(p, _)| p == pct).map(|&(_, icon)| icon);
+        assert!(at(100).all(|icon| icon == ICON), "16 px at 100% in every look");
         assert!(at(200).all(|icon| icon == 32), "32 px at 200%");
         crate::pins::check("controls/taskpane_icons_200", &hashes);
     }
@@ -1336,15 +1186,9 @@ mod tests {
         use crate::icon::testing::{dark_glyph, drawn_contrast};
         use crate::interface::Interface;
         crate::pins::fonts();
-        let dark = crate::glass::Settings {
-            mode: crate::glass::Mode::Dark,
-            ..Default::default()
-        };
+        let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
         let looks = [
-            (
-                "blue dark",
-                crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true),
-            ),
+            ("blue dark", crate::interfaces::blue_theme_in(crate::blue::Variant::Blue, true)),
             (
                 "glass dark",
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
@@ -1374,14 +1218,7 @@ mod tests {
                     };
                     let lay = layout(&tp, &text, px, r, &cm);
                     let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-                    draw(
-                        &mut c,
-                        &text,
-                        &theme.paint(),
-                        &tp,
-                        &lay,
-                        theme.fonts.size_px,
-                    );
+                    draw(&mut c, &text, &theme.paint(), &tp, &lay, theme.fonts.size_px);
                     c
                 };
                 let side = (icon_px(base.text) * s) as u32;
@@ -1404,11 +1241,8 @@ mod tests {
             let (px, cm) = (base.fonts.size_px, base.controls());
             let r = Rect::new(0, 0, 200, 120);
             let pane = |shield: bool| {
-                let row = |label: &str, enabled: bool| Row {
-                    enabled,
-                    shield,
-                    ..Row::new(label, None)
-                };
+                let row =
+                    |label: &str, enabled: bool| Row { enabled, shield, ..Row::new(label, None) };
                 TaskPane {
                     sections: vec![Section::links(
                         "Printer Tasks",
@@ -1607,10 +1441,8 @@ mod tests {
         assert_eq!(c.get(cx + 6, cy + 3), ink, "the arrow's right foot");
         assert_eq!(c.get(cx + 3, cy + 4), ink, "the second arrow");
         assert_eq!(c.get(cx + 3, cy - 1), face);
-        assert!(
-            (HEADER0_Y..HEADER0_Y + 23).any(|y| c.get(SECTION_L + TEXT_INSET, y) == ink
-                || c.get(SECTION_L + TEXT_INSET + 1, y) == ink)
-        );
+        assert!((HEADER0_Y..HEADER0_Y + 23).any(|y| c.get(SECTION_L + TEXT_INSET, y) == ink
+            || c.get(SECTION_L + TEXT_INSET + 1, y) == ink));
         assert_eq!(c.get(ICON_X, ROW_TOPS[0]), Color::rgb(255, 255, 153).argb());
         assert!(
             (ROW_TOPS[0]..ROW_TOPS[0] + 16).any(|y| c.get(LINK_INK_X, y) == cs.window_text.argb())
@@ -1640,14 +1472,7 @@ mod tests {
         let desktop = lay.rows[1][0];
         lay.rows.truncate(1);
         let mut c = Canvas::new(200, 582);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &tp,
-            &lay,
-            px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &tp, &lay, px);
         assert_eq!(c.get(100, HEADER1_Y), theme.colors.button_face.argb());
         assert_eq!(c.get(desktop.x, desktop.y), theme.colors.window.argb());
     }
@@ -1661,15 +1486,10 @@ mod tests {
         let theme = crate::interfaces::blue_theme(v);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
-        let links = |rows: &[&str]| {
-            rows.iter()
-                .map(|r| Row::new(*r, Some(Canvas::new(16, 16))))
-                .collect()
-        };
-        let mut details_section = Section::lines(
-            "Details",
-            vec![("p3".into(), true), ("File Folder".into(), false)],
-        );
+        let links =
+            |rows: &[&str]| rows.iter().map(|r| Row::new(*r, Some(Canvas::new(16, 16)))).collect();
+        let mut details_section =
+            Section::lines("Details", vec![("p3".into(), true), ("File Folder".into(), false)]);
         details_section.open = details_open;
         let tp = TaskPane {
             sections: vec![
@@ -1779,22 +1599,12 @@ mod tests {
     fn render_taskpane() {
         let (theme, text) = renderer();
         let mut tp = pane();
-        tp.sections.push(Section::links(
-            "Collapsed Tasks",
-            vec![Row::new("Nothing to see", None)],
-        ));
+        tp.sections.push(Section::links("Collapsed Tasks", vec![Row::new("Nothing to see", None)]));
         tp.sections[3].open = false;
         let r = Rect::new(0, 0, 200, 420);
         let lay = layout(&tp, &text, theme.fonts.size_px, r, &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(200, 420);
-        draw(
-            &mut c,
-            &text,
-            &classic_paint(&theme.colors, 1),
-            &tp,
-            &lay,
-            theme.fonts.size_px,
-        );
+        draw(&mut c, &text, &classic_paint(&theme.colors, 1), &tp, &lay, theme.fonts.size_px);
         crate::raster::write_preview(&c, "taskpane-preview.png");
     }
 }

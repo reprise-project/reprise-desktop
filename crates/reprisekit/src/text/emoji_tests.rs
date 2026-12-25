@@ -34,15 +34,7 @@ fn ink(c: &Canvas, paper: u32) -> Option<(i32, i32, i32, i32)> {
 fn on_white(r: &TextRenderer, text: &str, w: i32, s: i32) -> Canvas {
     let mut c = Canvas::with_scale(w as u32, 20, s);
     c.fill_rect(c.bounds(), WHITE);
-    r.draw(
-        &mut c,
-        Rect::new(0, 0, w, 20),
-        text,
-        false,
-        BLACK,
-        Align::Left,
-        PX,
-    );
+    r.draw(&mut c, Rect::new(0, 0, w, 20), text, false, BLACK, Align::Left, PX);
     c
 }
 
@@ -52,10 +44,7 @@ fn an_emoji_draws_in_colour_inside_its_advance_and_line_at_scale_1_and_2() {
     let adv = r.measure("😀", false, PX);
     assert_eq!(adv, r.advance('😀', false, PX));
     assert!((12..=16).contains(&adv), "about an em and a quarter: {adv}");
-    assert_eq!(
-        r.measure("a😀b", false, PX),
-        r.measure("ab", false, PX) + adv
-    );
+    assert_eq!(r.measure("a😀b", false, PX), r.measure("ab", false, PX) + adv);
     let (ascent, descent, _) = r.line_metrics(false, PX).unwrap();
     let baseline = r.baseline(Rect::new(0, 0, 40, 20), false, PX).unwrap();
     for s in [1, 2] {
@@ -102,16 +91,7 @@ fn a_caret_and_selection_line_up_with_the_emoji_drawn() {
     let (start, end) = (1, 1 + '😀'.len_utf8());
     let hl = Rect::new(at(start), 0, at(end) - at(start), 20);
     for s in [1, 2] {
-        let h = r.highlight(
-            hl,
-            text,
-            start..end,
-            0,
-            Rect::new(0, 0, 40, 20),
-            false,
-            PX,
-            s,
-        );
+        let h = r.highlight(hl, text, start..end, 0, Rect::new(0, 0, 40, 20), false, PX, s);
         let c = on_white(&r, "😀", 40, s);
         let (x0, x1, _, _) = ink(&c, WHITE.argb()).unwrap();
         let pen = s * at(start);
@@ -132,15 +112,7 @@ fn inked_text_draws_an_emoji_as_its_coverage_in_the_text_colour() {
     let mut c = Canvas::new(40, 20);
     c.fill_rect(c.bounds(), WHITE);
     let ink = r.inked();
-    ink.draw(
-        &mut c,
-        Rect::new(0, 0, 40, 20),
-        "😀",
-        false,
-        grey,
-        Align::Left,
-        PX,
-    );
+    ink.draw(&mut c, Rect::new(0, 0, 40, 20), "😀", false, grey, Align::Left, PX);
     assert!(c.pixels.iter().all(|&p| !hued(p)), "no colour");
     assert!(c.pixels.contains(&grey.argb()), "solid grey under the face");
     assert_eq!(ink.measure("😀", false, PX), r.measure("😀", false, PX));
@@ -152,15 +124,7 @@ fn an_emoji_on_a_translucent_canvas_keeps_its_colour_and_the_text_its_ink() {
     let r = tahoma();
     let mut c = Canvas::new(60, 20);
     let red = Color::rgb(0xFF, 0, 0);
-    r.draw(
-        &mut c,
-        Rect::new(0, 0, 60, 20),
-        "II😀",
-        false,
-        red,
-        Align::Left,
-        PX,
-    );
+    r.draw(&mut c, Rect::new(0, 0, 60, 20), "II😀", false, red, Align::Left, PX);
     let emoji_x = r.measure("II", false, PX);
     let (w, _) = c.device_size();
     let at = |x: i32, y: i32| c.pixels[(y * w as i32 + x) as usize];
@@ -169,16 +133,10 @@ fn an_emoji_on_a_translucent_canvas_keeps_its_colour_and_the_text_its_ink() {
         .map(|(x, y)| at(x, y))
         .filter(|&p| p >> 24 != 0)
         .collect();
-    assert!(
-        !left.is_empty() && left.iter().all(|&p| p & 0xFFFF == 0),
-        "the I's are red"
-    );
+    assert!(!left.is_empty() && left.iter().all(|&p| p & 0xFFFF == 0), "the I's are red");
     let emoji = (0..20).flat_map(|y| (emoji_x..60).map(move |x| (x, y)));
     let yellow = |p: u32| p >> 24 != 0 && hued(p) && (p >> 8) & 0xFF > 0x40;
-    assert!(
-        emoji.map(|(x, y)| at(x, y)).any(yellow),
-        "the face is yellow"
-    );
+    assert!(emoji.map(|(x, y)| at(x, y)).any(yellow), "the face is yellow");
 }
 
 #[test]
@@ -187,15 +145,7 @@ fn a_font_sample_draws_no_emoji_from_another_face() {
     let t = TextRenderer::from_file(&dir.join("tahoma.ttf"), 0).expect("Tahoma");
     let mut c = Canvas::new(40, 20);
     c.fill_rect(c.bounds(), WHITE);
-    t.draw(
-        &mut c,
-        Rect::new(0, 0, 40, 20),
-        "😀",
-        false,
-        BLACK,
-        Align::Left,
-        PX,
-    );
+    t.draw(&mut c, Rect::new(0, 0, 40, 20), "😀", false, BLACK, Align::Left, PX);
     assert!(c.pixels.iter().all(|&p| !hued(p)));
 }
 
@@ -229,10 +179,8 @@ fn emoji_text_pins_at_scale_1_and_2() {
                 }
                 _ => {
                     let lit = Rect::new(3, 1, w - 2, h);
-                    r.inked()
-                        .draw(&mut c, lit, text, false, cs.button_hilight, Align::Left, PX);
-                    r.inked()
-                        .draw(&mut c, rect, text, false, cs.gray_text, Align::Left, PX);
+                    r.inked().draw(&mut c, lit, text, false, cs.button_hilight, Align::Left, PX);
+                    r.inked().draw(&mut c, rect, text, false, cs.gray_text, Align::Left, PX);
                 }
             }
             fnv(&c)
@@ -252,9 +200,7 @@ fn emoji_of(r: &TextRenderer, text: &str, part: std::ops::Range<usize>, s: i32) 
     let mut c = Canvas::with_scale(40, 20, s);
     c.fill_rect(c.bounds(), WHITE);
     let baseline = r.baseline(line, false, PX).unwrap();
-    r.draw_part(
-        &mut c, 0, baseline, line, line, text, part, false, WHITE, PX,
-    );
+    r.draw_part(&mut c, 0, baseline, line, line, text, part, false, WHITE, PX);
     c
 }
 
@@ -265,9 +211,7 @@ fn a_selection_holds_an_emoji_sequence_whole_when_it_holds_its_first_byte() {
     let baseline = r.baseline(line, false, PX);
     for seq in SEQUENCES {
         let text = format!("a{seq}b");
-        let cuts: Vec<usize> = (0..=text.len())
-            .filter(|&i| text.is_char_boundary(i))
-            .collect();
+        let cuts: Vec<usize> = (0..=text.len()).filter(|&i| text.is_char_boundary(i)).collect();
         for s in [1, 2] {
             let whole = emoji_of(&r, &text, 0..text.len(), s);
             let (x0, x1, _, _) = ink(&whole, WHITE.argb()).expect("the emoji inks");

@@ -116,20 +116,14 @@ impl Recording {
 
     /// A recording whose recorder, with a pid no process has, finishes its file.
     pub fn stopped(target: Target) -> Recording {
-        Recording {
-            stopped: Some(Instant::now()),
-            ..Recording::running(target)
-        }
+        Recording { stopped: Some(Instant::now()), ..Recording::running(target) }
     }
 }
 
 type Shape = (f64, smithay::utils::Transform);
 
 fn shape(output: &Output) -> Shape {
-    (
-        output.current_scale().fractional_scale(),
-        output.current_transform(),
-    )
+    (output.current_scale().fractional_scale(), output.current_transform())
 }
 
 /// A recording's file as made: its path, and its device and inode, so a name swapped in the
@@ -143,10 +137,7 @@ struct Made {
 impl Made {
     fn of(file: &std::fs::File, path: PathBuf) -> std::io::Result<Made> {
         let m = file.metadata()?;
-        Ok(Made {
-            path,
-            id: (m.dev(), m.ino()),
-        })
+        Ok(Made { path, id: (m.dev(), m.ino()) })
     }
 
     /// The name's metadata when it is still the file made; blocking.
@@ -267,10 +258,7 @@ impl State {
         let boxes: Vec<Rect> = outputs.iter().map(|o| self.layout_box(Some(o))).collect();
         let (i, local) = pick_output(area, &boxes)?;
         let whole = local == Rect::new(0, 0, boxes[i].width, boxes[i].height);
-        Some(Target {
-            output: outputs[i].clone(),
-            area: (!whole).then_some(local),
-        })
+        Some(Target { output: outputs[i].clone(), area: (!whole).then_some(local) })
     }
 
     fn start_recording(&mut self, target: Target) {
@@ -328,11 +316,10 @@ impl State {
         r.finish_by = Some(Instant::now() + finish_cap(written));
         let timer = Timer::from_duration(STOP_GRACE);
         let armed =
-            self.handle
-                .insert_source(timer, move |_, _, state| match state.stop_overdue(pid) {
-                    true => TimeoutAction::ToDuration(STOP_GRACE),
-                    false => TimeoutAction::Drop,
-                });
+            self.handle.insert_source(timer, move |_, _, state| match state.stop_overdue(pid) {
+                true => TimeoutAction::ToDuration(STOP_GRACE),
+                false => TimeoutAction::Drop,
+            });
         if let Err(e) = armed {
             log::warn!("stopping {PROGRAM}: no timer: {}", e.error);
         }
@@ -408,23 +395,14 @@ impl State {
             }
             Err(e) => {
                 remove_later(self, made);
-                let why = tr!(
-                    "recording-not-started",
-                    program = PROGRAM,
-                    error = e.to_string()
-                );
+                let why = tr!("recording-not-started", program = PROGRAM, error = e.to_string());
                 return self.recording_ended(None, Ended::NotStarted(why));
             }
         };
-        log::info!(
-            "screen recording into {} (pid {})",
-            made.path.display(),
-            child.id()
-        );
+        log::info!("screen recording into {} (pid {})", made.path.display(), child.id());
         self.grant_recorder(child.id());
-        let pidfd = pidfd_open(child.id())
-            .inspect_err(|e| log::warn!("no pidfd for {PROGRAM}: {e}"))
-            .ok();
+        let pidfd =
+            pidfd_open(child.id()).inspect_err(|e| log::warn!("no pidfd for {PROGRAM}: {e}")).ok();
         let (killed, closing) = (Arc::<AtomicBool>::default(), Arc::<AtomicBool>::default());
         if let Some(r) = self.recording.as_mut() {
             r.pid = Some(child.id());
@@ -456,21 +434,11 @@ impl State {
             Ended::Exited { made, ok: true, .. } => {
                 saved_notice(self, &tr!("recording-saved"), &made.path, None)
             }
-            Ended::Exited {
-                made,
-                status: Some(STOPPED_UNSTARTED),
-                ..
-            } => {
+            Ended::Exited { made, status: Some(STOPPED_UNSTARTED), .. } => {
                 log::info!("screen recording stopped before a picture was written");
                 remove_later(self, made);
             }
-            Ended::Exited {
-                made,
-                status: None,
-                killed: true,
-                held: Held::Pictures,
-                ..
-            } => {
+            Ended::Exited { made, status: None, killed: true, held: Held::Pictures, .. } => {
                 log::warn!("screen recording killed while finishing; its file is kept");
                 saved_notice(
                     self,
@@ -479,42 +447,22 @@ impl State {
                     Some(&tr!("recording-cut-short")),
                 );
             }
-            Ended::Exited {
-                made,
-                status: Some(SOUND_STOPPED),
-                last_line,
-                ..
-            } => {
+            Ended::Exited { made, status: Some(SOUND_STOPPED), last_line, .. } => {
                 log::warn!("screen recording lost its sound: {last_line}");
                 let note = tr!("recording-sound-stopped", reason = last_line);
                 saved_notice(self, &tr!("recording-saved"), &made.path, Some(&note));
             }
-            Ended::Exited {
-                made,
-                status: Some(MICROPHONE_STOPPED),
-                last_line,
-                ..
-            } => {
+            Ended::Exited { made, status: Some(MICROPHONE_STOPPED), last_line, .. } => {
                 log::warn!("screen recording lost its microphone: {last_line}");
                 saved_notice(self, &tr!("recording-saved"), &made.path, Some(&last_line));
             }
-            Ended::Exited {
-                made,
-                status,
-                last_line,
-                held: Held::Pictures,
-                ..
-            } => {
+            Ended::Exited { made, status, last_line, held: Held::Pictures, .. } => {
                 let why = failed_why(status, last_line);
                 log::warn!("screen recording ended early: {why}");
                 stopped_early_notice(self, &made.path, &why);
             }
             Ended::Exited {
-                made,
-                status,
-                last_line,
-                held: Held::Nothing | Held::Header,
-                ..
+                made, status, last_line, held: Held::Nothing | Held::Header, ..
             } => {
                 remove_later(self, made);
                 let why = failed_why(status, last_line);
@@ -560,10 +508,7 @@ pub fn border_target(
     let r = (state.recording.as_ref()).filter(|r| r.pid.is_some() && r.runs())?;
     let a = r.target.area?;
     let area = smithay::utils::Rectangle::new((a.x, a.y).into(), (a.width, a.height).into());
-    Some(crate::captureborder::Captured::Region(
-        r.target.output.clone(),
-        area,
-    ))
+    Some(crate::captureborder::Captured::Region(r.target.output.clone(), area))
 }
 
 /// Whether a stopped recorder is finishing its file.
@@ -597,10 +542,7 @@ pub fn pick_output(area: Rect, outputs: &[Rect]) -> Option<(usize, Rect)> {
         .filter(|(_, c)| !c.is_empty())
         .max_by_key(|(_, c)| i64::from(c.width) * i64::from(c.height))?;
     let b = outputs[i];
-    Some((
-        i,
-        Rect::new(clip.x - b.x, clip.y - b.y, clip.width, clip.height),
-    ))
+    Some((i, Rect::new(clip.x - b.x, clip.y - b.y, clip.width, clip.height)))
 }
 
 /// What a recording hears besides the screen.
@@ -680,9 +622,7 @@ fn work(pid: u32) -> Option<Work> {
     let tick = |i: usize| fields.get(i)?.parse::<u64>().ok();
     let io = std::fs::read_to_string(format!("/proc/{pid}/io")).unwrap_or_default();
     let bytes = |key: &str| {
-        (io.lines())
-            .find_map(|l| l.strip_prefix(key)?.trim().parse::<u64>().ok())
-            .unwrap_or(0)
+        (io.lines()).find_map(|l| l.strip_prefix(key)?.trim().parse::<u64>().ok()).unwrap_or(0)
     };
     Some(Work {
         cpu: tick(11)? + tick(12)?,
@@ -806,11 +746,7 @@ fn file_notice(state: &mut State, summary: &str, body: &str, path: &Path) {
     let open = OwnAction::Open(path.to_path_buf());
     let folder = OwnAction::Run(reprisefs::apps::open_location_argv(path));
     let actions = vec![
-        (
-            crate::tray::notify::DEFAULT_ACTION.to_string(),
-            String::new(),
-            open.clone(),
-        ),
+        (crate::tray::notify::DEFAULT_ACTION.to_string(), String::new(), open.clone()),
         ("open".to_string(), tr!("recording-action-open"), open),
         ("folder".to_string(), tr!("recording-action-folder"), folder),
     ];
@@ -825,19 +761,11 @@ fn make_file(secs: i64) -> Result<(std::fs::File, Made), String> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let dir = folder(videos, home).ok_or_else(|| tr!("recording-no-home"))?;
     std::fs::create_dir_all(&dir).map_err(|e| {
-        tr!(
-            "recording-cannot-make",
-            path = dir.display().to_string(),
-            error = e.to_string()
-        )
+        tr!("recording-cannot-make", path = dir.display().to_string(), error = e.to_string())
     })?;
     let name = file_name(&reprisefs::locale::localtime(secs));
     let cannot = |e: std::io::Error| {
-        tr!(
-            "recording-cannot-write",
-            path = dir.display().to_string(),
-            error = e.to_string()
-        )
+        tr!("recording-cannot-write", path = dir.display().to_string(), error = e.to_string())
     };
     let (file, path) = reprisefs::ops::create_new_numbered(&dir, &name).map_err(cannot)?;
     let made = Made::of(&file, path).map_err(cannot)?;
@@ -923,26 +851,11 @@ mod tests {
         }
 
         h.state.config.recent_files = false;
-        saved_notice(
-            &mut h.state,
-            &tr!("recording-saved"),
-            &dir.join("Off.mp4"),
-            None,
-        );
+        saved_notice(&mut h.state, &tr!("recording-saved"), &dir.join("Off.mp4"), None);
         h.state.config.recent_files = true;
-        saved_notice(
-            &mut h.state,
-            &tr!("recording-saved"),
-            &dir.join("Screencast On.mp4"),
-            None,
-        );
-        h.until("the recording is in the recent files", |_| {
-            listed("Screencast%20On.mp4")
-        });
-        assert!(
-            !listed("Off.mp4"),
-            "nothing recorded while recent files are off"
-        );
+        saved_notice(&mut h.state, &tr!("recording-saved"), &dir.join("Screencast On.mp4"), None);
+        h.until("the recording is in the recent files", |_| listed("Screencast%20On.mp4"));
+        assert!(!listed("Off.mp4"), "nothing recorded while recent files are off");
     }
 
     #[test]
@@ -954,26 +867,17 @@ mod tests {
             "A library the recorder needs did not load."
         );
         assert_eq!(failed_why(Some(1), "no output".into()), "no output");
-        assert_eq!(
-            failed_why(Some(1), String::new()),
-            "The recorder stopped with status 1."
-        );
+        assert_eq!(failed_why(Some(1), String::new()), "The recorder stopped with status 1.");
         assert_eq!(failed_why(None, String::new()), "The recorder was killed.");
     }
 
     #[test]
     fn a_stop_interrupts_the_recorder_and_after_it_was_reaped_signals_nothing() {
         use std::os::unix::process::ExitStatusExt;
-        let mut live = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let mut live = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         signal(&pidfd_open(live.id()).unwrap(), libc::SIGINT).unwrap();
         assert_eq!(live.wait().unwrap().signal(), Some(libc::SIGINT));
-        let mut child = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .unwrap();
+        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
         let fd = pidfd_open(child.id()).unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
@@ -985,10 +889,7 @@ mod tests {
     fn ignoring_int(pid: u32) {
         let ignores = || {
             let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
-            let mask = status
-                .lines()
-                .find_map(|l| l.strip_prefix("SigIgn:"))
-                .unwrap();
+            let mask = status.lines().find_map(|l| l.strip_prefix("SigIgn:")).unwrap();
             u64::from_str_radix(mask.trim(), 16).unwrap() & (1 << (libc::SIGINT - 1)) != 0
         };
         let until = Instant::now() + Duration::from_secs(5);
@@ -1009,10 +910,7 @@ mod tests {
         };
         let until = Instant::now() + Duration::from_secs(10);
         while !waiting() {
-            assert!(
-                Instant::now() < until,
-                "the shell waits on its sleep within 10 s"
-            );
+            assert!(Instant::now() < until, "the shell waits on its sleep within 10 s");
             std::thread::sleep(Duration::from_millis(10));
         }
     }
@@ -1022,10 +920,8 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
-        let mut deaf = std::process::Command::new("sh")
-            .args(["-c", "trap '' INT; sleep 30"])
-            .spawn()
-            .unwrap();
+        let mut deaf =
+            std::process::Command::new("sh").args(["-c", "trap '' INT; sleep 30"]).spawn().unwrap();
         let pid = deaf.id();
         let mut r = Recording::running(Target { output, area: None });
         r.pid = Some(pid);
@@ -1089,10 +985,7 @@ mod tests {
         let killed = h.state.recording.as_ref().unwrap().killed.clone();
         let output = h.state.recording.as_ref().unwrap().target.output.clone();
         let cell = crate::tray::recording_cell(&h.state, &output).expect("the Recording cell");
-        h.pointer_to(
-            f64::from(cell.x + cell.width / 2),
-            f64::from(cell.y + cell.height / 2),
-        );
+        h.pointer_to(f64::from(cell.x + cell.width / 2), f64::from(cell.y + cell.height / 2));
         for _ in 0..2 {
             h.button(crate::input::BTN_LEFT, true);
             h.button(crate::input::BTN_LEFT, false);
@@ -1123,20 +1016,9 @@ mod tests {
 
     #[test]
     fn a_recorder_blocked_on_its_storage_is_waited_for_and_an_idle_one_is_not() {
-        let idle = Work {
-            cpu: 7,
-            read: 0,
-            written: 1 << 20,
-            blocked: false,
-        };
-        let blocked = Work {
-            blocked: true,
-            ..idle
-        };
-        let writing = Work {
-            written: 2 << 20,
-            ..idle
-        };
+        let idle = Work { cpu: 7, read: 0, written: 1 << 20, blocked: false };
+        let blocked = Work { blocked: true, ..idle };
+        let writing = Work { written: 2 << 20, ..idle };
         let waits = |now, closing| still_finishing(Some(idle), now, closing);
         assert!(!waits(Some(idle), false));
         assert!(waits(Some(idle), true), "it closes its file");
@@ -1186,13 +1068,7 @@ mod tests {
         };
         h.state.recording_ended(None, ended);
         assert!(path.exists(), "kept");
-        let n = &h
-            .state
-            .notify
-            .log
-            .get(crate::notifyview::last_own(&h.state))
-            .unwrap()
-            .n;
+        let n = &h.state.notify.log.get(crate::notifyview::last_own(&h.state)).unwrap().n;
         assert_eq!(n.summary, "Screen recording not finished");
         assert_eq!(
             n.body,
@@ -1219,13 +1095,7 @@ mod tests {
         };
         h.state.recording_ended(None, ended);
         h.until("the file removed", |_| !path.exists());
-        assert!(
-            h.state
-                .notify
-                .log
-                .get(crate::notifyview::last_own(&h.state))
-                .is_none()
-        );
+        assert!(h.state.notify.log.get(crate::notifyview::last_own(&h.state)).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -1233,10 +1103,8 @@ mod tests {
     fn the_border_leaves_an_area_whose_recording_is_finishing() {
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
-        h.state.recording = Some(Recording::running(Target {
-            output,
-            area: Some(Rect::new(10, 10, 200, 100)),
-        }));
+        h.state.recording =
+            Some(Recording::running(Target { output, area: Some(Rect::new(10, 10, 200, 100)) }));
         assert!(border_target(&h.state).is_some());
         h.state.recording.as_mut().unwrap().stopped = Some(Instant::now());
         assert!(border_target(&h.state).is_none());
@@ -1257,12 +1125,7 @@ mod tests {
             (Some(1), "", false, "The recorder stopped with status 1."),
             (None, "", false, killed),
             (None, info, false, killed),
-            (
-                Some(134),
-                info,
-                false,
-                "The recorder stopped with status 134.",
-            ),
+            (Some(134), info, false, "The recorder stopped with status 134."),
             (None, "", true, killed),
         ] {
             for held in [Held::Pictures, Held::Nothing, Held::Header] {
@@ -1334,13 +1197,7 @@ mod tests {
             };
             h.state.recording_ended(None, ended);
             assert!(path.exists(), "kept");
-            let n = &h
-                .state
-                .notify
-                .log
-                .get(crate::notifyview::last_own(&h.state))
-                .unwrap()
-                .n;
+            let n = &h.state.notify.log.get(crate::notifyview::last_own(&h.state)).unwrap().n;
             assert_eq!(n.summary, "Screen recording saved");
             assert_eq!(n.body, body);
             assert!(n.actions.iter().any(|(key, _)| key == "folder"));
@@ -1353,21 +1210,13 @@ mod tests {
         use smithay::output::Scale;
         let mut h = crate::harness::Harness::new();
         let output = h.output("TEST-1", 1024, 768);
-        let whole = Target {
-            output: output.clone(),
-            area: None,
-        };
+        let whole = Target { output: output.clone(), area: None };
         h.state.recording = Some(Recording::running(whole.clone()));
         output.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
         h.state.update_layout();
-        assert!(
-            h.state.recording.as_ref().unwrap().runs(),
-            "a whole screen goes on"
-        );
-        h.state.recording = Some(Recording::running(Target {
-            area: Some(Rect::new(10, 10, 200, 100)),
-            ..whole
-        }));
+        assert!(h.state.recording.as_ref().unwrap().runs(), "a whole screen goes on");
+        h.state.recording =
+            Some(Recording::running(Target { area: Some(Rect::new(10, 10, 200, 100)), ..whole }));
         output.change_current_state(None, None, Some(Scale::Fractional(1.5)), None);
         h.state.update_layout();
         assert!(!h.state.recording.as_ref().unwrap().runs());
@@ -1388,10 +1237,7 @@ mod tests {
             folder(Some(videos), Some(home.clone())),
             Some(PathBuf::from("/h/Videos/Screencasts"))
         );
-        assert_eq!(
-            folder(None, Some(home)),
-            Some(PathBuf::from("/h/Screencasts"))
-        );
+        assert_eq!(folder(None, Some(home)), Some(PathBuf::from("/h/Screencasts")));
     }
 
     #[test]
@@ -1419,12 +1265,7 @@ mod tests {
             [PROGRAM, "--fd", "7", "--output", "DP-1"]
         );
         assert_eq!(
-            words(recorder_argv(
-                7,
-                "DP-1",
-                Some(Rect::new(10, 20, 300, 200)),
-                Heard::Played
-            ))[5..],
+            words(recorder_argv(7, "DP-1", Some(Rect::new(10, 20, 300, 200)), Heard::Played))[5..],
             ["--area", "10,20,300,200", "--sound"]
         );
         assert_eq!(
@@ -1444,11 +1285,7 @@ mod tests {
         assert_eq!(Heard::of(&shot(false, true)), Heard::Nothing);
         assert_eq!(Heard::of(&shot(true, false)), Heard::Played);
         assert_eq!(Heard::of(&shot(true, true)), Heard::PlayedAndMicrophone);
-        assert_eq!(
-            Heard::of(&Default::default()),
-            Heard::Nothing,
-            "off by default"
-        );
+        assert_eq!(Heard::of(&Default::default()), Heard::Nothing, "off by default");
     }
 
     #[test]
@@ -1457,9 +1294,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.mp4");
         let boxes = |names: &[&[u8; 4]]| -> Vec<u8> {
-            (names.iter())
-                .flat_map(|n| [&[0, 0, 0, 12][..], *n, &[7; 4]].concat())
-                .collect()
+            (names.iter()).flat_map(|n| [&[0, 0, 0, 12][..], *n, &[7; 4]].concat()).collect()
         };
         let header = boxes(&[b"ftyp", b"free", b"free", b"moov"]);
         let with = |more: &[u8]| [&header[..], more].concat();
@@ -1470,11 +1305,7 @@ mod tests {
             ("a fragment", with(&boxes(&[b"moof", b"mdat"])), Pictures),
             ("a fragment begun", with(&boxes(&[b"moof"])), Pictures),
             ("a torn box", with(&[0, 0, 0]), Pictures),
-            (
-                "a box past the end",
-                with(&boxes(&[b"free"])[..10]),
-                Pictures,
-            ),
+            ("a box past the end", with(&boxes(&[b"free"])[..10]), Pictures),
             ("a box of no size", with(&[0; 8]), Pictures),
             ("no movie", b"some other text".to_vec(), Pictures),
         ] {
@@ -1501,10 +1332,7 @@ mod tests {
         std::fs::remove_file(&name).unwrap();
         std::os::unix::fs::symlink(&victim, &name).unwrap();
         made.remove();
-        assert!(
-            name.symlink_metadata().unwrap().is_symlink(),
-            "the planted link stays"
-        );
+        assert!(name.symlink_metadata().unwrap().is_symlink(), "the planted link stays");
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "keep");
         std::fs::remove_file(&name).unwrap();
         let (file, made) = reprisefs::ops::create_new_numbered(&dir, "a.mp4").unwrap();

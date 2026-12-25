@@ -20,13 +20,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [Kind; 5] = [
-        Kind::Blank,
-        Kind::Starfield,
-        Kind::Mystify,
-        Kind::Logo,
-        Kind::Photos,
-    ];
+    pub const ALL: [Kind; 5] =
+        [Kind::Blank, Kind::Starfield, Kind::Mystify, Kind::Logo, Kind::Photos];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -49,9 +44,7 @@ impl Kind {
     }
 
     pub fn parse(s: &str) -> Option<Kind> {
-        Kind::ALL
-            .into_iter()
-            .find(|k| k.name().eq_ignore_ascii_case(s.trim()))
+        Kind::ALL.into_iter().find(|k| k.name().eq_ignore_ascii_case(s.trim()))
     }
 
     pub fn animates(self) -> bool {
@@ -72,13 +65,7 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Options {
-        Options {
-            speed: 5,
-            stars: 200,
-            shapes: 2,
-            cycle_colors: true,
-            photo_seconds: 10,
-        }
+        Options { speed: 5, stars: 200, shapes: 2, cycle_colors: true, photo_seconds: 10 }
     }
 }
 
@@ -203,12 +190,7 @@ enum Scene {
     Blank,
     Stars(Vec<Star>),
     Shapes(Vec<Shape>),
-    Logo {
-        word: Canvas,
-        at: (f32, f32),
-        vel: (f32, f32),
-        color: usize,
-    },
+    Logo { word: Canvas, at: (f32, f32), vel: (f32, f32), color: usize },
     Photos(Box<Photos>),
 }
 
@@ -244,11 +226,7 @@ impl Saver {
                         let z = rng.range(0.05, 1.0);
                         let (sx, sy) = (w as f32 / 2.0, h as f32 / 2.0);
                         let k = w.max(h) as f32 * 0.25 / z;
-                        Star {
-                            x: rng.range(-sx, sx) / k,
-                            y: rng.range(-sy, sy) / k,
-                            z,
-                        }
+                        Star { x: rng.range(-sx, sx) / k, y: rng.range(-sy, sy) / k, z }
                     })
                     .collect(),
             ),
@@ -263,10 +241,7 @@ impl Saver {
                             let mut heading = || {
                                 let sx = if rng.next() & 1 == 0 { 1.0 } else { -1.0 };
                                 let sy = if rng.next() & 1 == 0 { 1.0 } else { -1.0 };
-                                (
-                                    sx * rng.range(0.5, 1.5) * step,
-                                    sy * rng.range(0.5, 1.5) * step,
-                                )
+                                (sx * rng.range(0.5, 1.5) * step, sy * rng.range(0.5, 1.5) * step)
                             };
                             let vel = [heading(), heading(), heading(), heading()];
                             Shape {
@@ -284,25 +259,11 @@ impl Saver {
                 let x = rng.range(0.0, (w as f32 - word.width as f32).max(0.0));
                 let y = rng.range(0.0, (h as f32 - word.height as f32).max(0.0));
                 let v = w.min(h) as f32 / 150.0 * opts.pace();
-                Scene::Logo {
-                    word,
-                    at: (x, y),
-                    vel: (v, v * 0.75),
-                    color: 0,
-                }
+                Scene::Logo { word, at: (x, y), vel: (v, v * 0.75), color: 0 }
             }
             Kind::Photos => Scene::Photos(Box::default()),
         };
-        Saver {
-            kind,
-            opts,
-            w,
-            h,
-            rng,
-            scene,
-            carry: 0,
-            scale: 1,
-        }
+        Saver { kind, opts, w, h, rng, scene, carry: 0, scale: 1 }
     }
 
     /// For a host at `scale` device px a unit: [`Saver::logo`] and the pictures Photos asks for are
@@ -350,11 +311,7 @@ impl Saver {
                     s.z -= 0.012 * pace;
                     let (px, py) = project(s, w, h);
                     if s.z <= 0.02 || px < 0.0 || py < 0.0 || px >= w || py >= h {
-                        *s = Star {
-                            x: rng.range(-1.0, 1.0),
-                            y: rng.range(-1.0, 1.0),
-                            z: 1.0,
-                        };
+                        *s = Star { x: rng.range(-1.0, 1.0), y: rng.range(-1.0, 1.0), z: 1.0 };
                     }
                 }
             }
@@ -379,12 +336,7 @@ impl Saver {
                     }
                 }
             }
-            Scene::Logo {
-                word,
-                at,
-                vel,
-                color,
-            } => {
+            Scene::Logo { word, at, vel, color } => {
                 let s = self.scale as u32;
                 let (ww, wh) = ((word.width / s) as f32, (word.height / s) as f32);
                 at.0 += vel.0;
@@ -492,9 +444,7 @@ impl Saver {
         let Scene::Photos(p) = &self.scene else {
             return None;
         };
-        p.incoming
-            .as_ref()
-            .map(|_| (p.fade_ms as f32 / PHOTO_FADE_MS as f32).min(1.0))
+        p.incoming.as_ref().map(|_| (p.fade_ms as f32 / PHOTO_FADE_MS as f32).min(1.0))
     }
 
     pub fn photo_wait_ms(&self) -> Option<u64> {
@@ -628,13 +578,8 @@ fn star_color(s: &Star) -> Color {
 
 /// The outline now, then every `TRAIL_GAP`th one before it.
 fn outlines(s: &Shape) -> impl Iterator<Item = &[(f32, f32); 4]> {
-    std::iter::once(&s.at).chain(
-        s.history
-            .iter()
-            .skip(TRAIL_GAP - 1)
-            .step_by(TRAIL_GAP)
-            .take(TRAIL - 1),
-    )
+    std::iter::once(&s.at)
+        .chain(s.history.iter().skip(TRAIL_GAP - 1).step_by(TRAIL_GAP).take(TRAIL - 1))
 }
 
 fn project(s: &Star, w: f32, h: f32) -> (f32, f32) {
@@ -698,11 +643,7 @@ fn line_canvas(text: &TextRenderer, line: &str, size_px: u32, max_w: i32, scale:
     let pad = (size_px / 2) as i32;
     let room = (max_w - 2 * pad).max(1);
     let shown = text.ellipsize(line, room, false, size_px);
-    let w = text
-        .pinned(shown.lang)
-        .measure(&shown.text, false, size_px)
-        .min(room)
-        + 2 * pad;
+    let w = text.pinned(shown.lang).measure(&shown.text, false, size_px).min(room) + 2 * pad;
     let h = (size_px as i32 * 3 / 2) + 2 * pad;
     let mut c = Canvas::with_scale(w.max(1) as u32, h.max(1) as u32, scale);
     c.fill_rect(c.bounds(), Color::rgb(0, 0, 0));
@@ -750,9 +691,7 @@ fn tint(white: &Canvas, color: Color) -> Canvas {
 }
 
 pub fn fit(src: &Canvas, w: u32, h: u32) -> Canvas {
-    fit_from(src.width, src.height, w, h, |fw, fh| {
-        src.resample_box(fw, fh)
-    })
+    fit_from(src.width, src.height, w, h, |fw, fh| src.resample_box(fw, fh))
 }
 
 /// [`fit`] for a picture `scaled(fw, fh)` resamples, so a decoder reads its own buffer.
@@ -769,11 +708,7 @@ pub fn fit_from(
         return out;
     }
     let (fw, fh) = fit_size(sw, sh, w, h);
-    out.blit_canvas(
-        (w as i32 - fw as i32) / 2,
-        (h as i32 - fh as i32) / 2,
-        &scaled(fw, fh),
-    );
+    out.blit_canvas((w as i32 - fw as i32) / 2, (h as i32 - fh as i32) / 2, &scaled(fw, fh));
     out
 }
 
@@ -824,18 +759,9 @@ mod tests {
 
     #[test]
     fn options_are_held_to_their_ranges() {
-        let o = Options {
-            speed: 0,
-            stars: 5000,
-            shapes: 9,
-            cycle_colors: false,
-            photo_seconds: 1,
-        }
-        .clamped();
-        assert_eq!(
-            (o.speed, o.stars, o.shapes, o.photo_seconds),
-            (1, 1000, 4, 3)
-        );
+        let o = Options { speed: 0, stars: 5000, shapes: 9, cycle_colors: false, photo_seconds: 1 }
+            .clamped();
+        assert_eq!((o.speed, o.stars, o.shapes, o.photo_seconds), (1, 1000, 4, 3));
     }
 
     #[test]
@@ -874,13 +800,9 @@ mod tests {
     fn stars_fly_out_from_the_middle() {
         let opts = Options::default();
         let mut s = Saver::new(Kind::Starfield, &opts, 152, 112, 7, &text());
-        let Scene::Stars(before) = s.scene.clone() else {
-            unreachable!()
-        };
+        let Scene::Stars(before) = s.scene.clone() else { unreachable!() };
         s.step();
-        let Scene::Stars(after) = &s.scene else {
-            unreachable!()
-        };
+        let Scene::Stars(after) = &s.scene else { unreachable!() };
         let off = |st: &Star| {
             let (x, y) = project(st, 152.0, 112.0);
             ((x - 76.0).powi(2) + (y - 56.0).powi(2)).sqrt()
@@ -905,14 +827,9 @@ mod tests {
 
     #[test]
     fn mystify_shapes_stay_on_screen_and_trail_outlines() {
-        let opts = Options {
-            speed: 10,
-            ..Options::default()
-        };
+        let opts = Options { speed: 10, ..Options::default() };
         let (s, _) = run(Kind::Mystify, &opts, 500);
-        let Scene::Shapes(shapes) = &s.scene else {
-            unreachable!()
-        };
+        let Scene::Shapes(shapes) = &s.scene else { unreachable!() };
         assert_eq!(shapes.len(), 2);
         for sh in shapes {
             assert_eq!(sh.history.len(), TRAIL * TRAIL_GAP);
@@ -937,9 +854,7 @@ mod tests {
             s.step();
         }
         let marks = s.marks();
-        let Scene::Stars(stars) = &s.scene else {
-            unreachable!()
-        };
+        let Scene::Stars(stars) = &s.scene else { unreachable!() };
         assert_eq!(marks.len(), 200, "one per star");
         for (m, st) in marks.iter().zip(stars) {
             assert_eq!(m.from, m.to, "a star has no length");
@@ -956,11 +871,7 @@ mod tests {
     #[test]
     fn mystify_marks_close_each_outline_of_the_trail() {
         let marks = marks_at(Kind::Mystify, 1920, 1080, 40);
-        assert_eq!(
-            marks.len(),
-            2 * TRAIL * 4,
-            "two shapes, five outlines, four edges"
-        );
+        assert_eq!(marks.len(), 2 * TRAIL * 4, "two shapes, five outlines, four edges");
         for quad in marks.chunks(4) {
             for i in 0..4 {
                 assert_eq!(quad[i].to, quad[(i + 1) % 4].from, "edges meet");
@@ -968,11 +879,7 @@ mod tests {
                 assert_eq!(quad[i].width, 2.0);
             }
         }
-        assert_ne!(
-            marks[0].color,
-            marks[TRAIL * 4].color,
-            "each shape its own hue"
-        );
+        assert_ne!(marks[0].color, marks[TRAIL * 4].color, "each shape its own hue");
         for m in &marks {
             for (x, y) in [m.from, m.to] {
                 assert!((0.0..1920.0).contains(&x) && (0.0..1080.0).contains(&y));
@@ -993,11 +900,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            marks_at(Kind::Mystify, 152, 112, 1)
-                .iter()
-                .all(|m| m.width == 1.0)
-        );
+        assert!(marks_at(Kind::Mystify, 152, 112, 1).iter().all(|m| m.width == 1.0));
         for kind in [Kind::Blank, Kind::Logo, Kind::Photos] {
             assert!(marks_at(kind, 152, 112, 1).is_empty(), "{kind:?}");
         }
@@ -1015,15 +918,8 @@ mod tests {
         for _ in 0..400 {
             s.step();
         }
-        assert_ne!(
-            s.logo_color(),
-            first,
-            "a bounce in 400 steps changes the colour"
-        );
-        let still = Options {
-            cycle_colors: false,
-            ..Options::default()
-        };
+        assert_ne!(s.logo_color(), first, "a bounce in 400 steps changes the colour");
+        let still = Options { cycle_colors: false, ..Options::default() };
         let mut s = Saver::new(Kind::Logo, &still, 152, 112, 7, &text());
         for _ in 0..400 {
             s.step();
@@ -1043,13 +939,11 @@ mod tests {
 
     /// Whether every aligned 2x2 block is one level, as in a scale-1 drawing doubled.
     fn doubled(word: &Canvas, px: &[(i32, i32, u32)]) -> bool {
-        px.iter()
-            .filter(|&&(x, y, _)| x % 2 == 0 && y % 2 == 0)
-            .all(|&(x, y, v)| {
-                [(x + 1, y), (x, y + 1), (x + 1, y + 1)]
-                    .iter()
-                    .all(|&(x, y)| word.get(x, y) & 0xFF == v)
-            })
+        px.iter().filter(|&&(x, y, _)| x % 2 == 0 && y % 2 == 0).all(|&(x, y, v)| {
+            [(x + 1, y), (x, y + 1), (x + 1, y + 1)]
+                .iter()
+                .all(|&(x, y)| word.get(x, y) & 0xFF == v)
+        })
     }
 
     #[test]
@@ -1060,10 +954,7 @@ mod tests {
         assert_eq!((w2.width, w2.height), (w1.width * 2, w1.height * 2));
         let words = [("@1".into(), fnv(&w1)), ("@2".into(), fnv(&w2))];
         crate::pins::check("saver/logo_word", &words);
-        assert!(
-            !doubled(&w2, &last_letter(&w2)),
-            "monochrome, still redrawn"
-        );
+        assert!(!doubled(&w2, &last_letter(&w2)), "monochrome, still redrawn");
         let (mut one, mut two) = (one, two);
         for _ in 0..400 {
             one.step();
@@ -1075,10 +966,7 @@ mod tests {
 
     #[test]
     fn a_smoothed_logo_word_has_soft_curves_at_scale_2() {
-        let smooth = TextRenderer::load(&FontConfig {
-            antialias: true,
-            ..FontConfig::default()
-        });
+        let smooth = TextRenderer::load(&FontConfig { antialias: true, ..FontConfig::default() });
         let s =
             Saver::new(Kind::Logo, &Options::default(), 480, 270, 7, &smooth).at_scale(&smooth, 2);
         let word = s.logo().unwrap();
@@ -1114,25 +1002,15 @@ mod tests {
         let lit = |r: Rect| {
             (r.y..r.bottom()).any(|y| (r.x..r.right()).any(|x| c.get(x, y) & 0xFF_FFFF != 0))
         };
-        assert!(
-            lit(Rect::new(x, y, note.width as i32, note.height as i32)),
-            "ink in the middle"
-        );
+        assert!(lit(Rect::new(x, y, note.width as i32, note.height as i32)), "ink in the middle");
         assert!(!lit(Rect::new(0, 0, 480, y)), "black above it");
         assert!(note.width < 480, "it fits the screen");
         let mut sharp =
             Saver::new(Kind::Photos, &Options::default(), 480, 270, 1, &text).at_scale(&text, 2);
         sharp.no_photos(&text, None);
         let n = sharp.note().unwrap();
-        assert_eq!(
-            sharp.note_at().unwrap().0,
-            (480 - n.width as i32 / 2) / 2,
-            "units at scale 2"
-        );
-        let notes = [
-            ("@1 folder".into(), fnv(note)),
-            ("@2 no folder".into(), fnv(n)),
-        ];
+        assert_eq!(sharp.note_at().unwrap().0, (480 - n.width as i32 / 2) / 2, "units at scale 2");
+        let notes = [("@1 folder".into(), fnv(note)), ("@2 no folder".into(), fnv(n))];
         crate::pins::check("saver/no_photos", &notes);
         s.push_photo(Canvas::new(480, 270));
         assert!(s.note().is_none(), "a picture takes the line away");
@@ -1140,15 +1018,9 @@ mod tests {
 
     #[test]
     fn photos_ask_once_fade_in_then_hold() {
-        let opts = Options {
-            photo_seconds: 3,
-            ..Options::default()
-        };
+        let opts = Options { photo_seconds: 3, ..Options::default() };
         let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
-        assert!(
-            s.take_photo_request(),
-            "the first picture is asked for at once"
-        );
+        assert!(s.take_photo_request(), "the first picture is asked for at once");
         assert!(!s.take_photo_request(), "and only once");
         assert_eq!(s.photo_wait_ms(), None, "nothing changes until it comes");
         let mut red = Canvas::new(4, 2);
@@ -1203,10 +1075,7 @@ mod tests {
 
     #[test]
     fn a_photo_held_in_one_wait_asks_for_the_next_when_it_ends() {
-        let opts = Options {
-            photo_seconds: 3,
-            ..Options::default()
-        };
+        let opts = Options { photo_seconds: 3, ..Options::default() };
         let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
         assert!(s.take_photo_request());
         s.push_photo(Canvas::new(4, 2));
@@ -1215,18 +1084,12 @@ mod tests {
         let wait = s.photo_wait_ms().unwrap();
         assert_eq!(wait, 3000);
         s.advance(wait);
-        assert!(
-            s.take_photo_request(),
-            "the next is asked for after one 3 s wait"
-        );
+        assert!(s.take_photo_request(), "the next is asked for after one 3 s wait");
     }
 
     #[test]
     fn a_round_without_a_picture_asks_again_one_hold_later() {
-        let opts = Options {
-            photo_seconds: 3,
-            ..Options::default()
-        };
+        let opts = Options { photo_seconds: 3, ..Options::default() };
         let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
         assert!(s.take_photo_request());
         s.photo_missed();
@@ -1248,10 +1111,7 @@ mod tests {
 
     #[test]
     fn a_rounds_own_time_does_not_count_toward_the_next_hold() {
-        let opts = Options {
-            photo_seconds: 3,
-            ..Options::default()
-        };
+        let opts = Options { photo_seconds: 3, ..Options::default() };
         let mut s = Saver::new(Kind::Photos, &opts, 4, 2, 1, &text());
         for shown in [false, true] {
             if shown {
@@ -1260,18 +1120,11 @@ mod tests {
                 s.advance(3000);
             }
             assert!(s.take_photo_request(), "shown {shown}");
-            assert_eq!(
-                s.photo_wait_ms(),
-                None,
-                "shown {shown}: no wait while asked"
-            );
+            assert_eq!(s.photo_wait_ms(), None, "shown {shown}: no wait while asked");
             s.advance(10_000);
             s.photo_missed();
             s.advance(0);
-            assert!(
-                !s.take_photo_request(),
-                "shown {shown}: one hold after the miss"
-            );
+            assert!(!s.take_photo_request(), "shown {shown}: one hold after the miss");
             assert_eq!(s.photo_wait_ms(), Some(3000), "shown {shown}");
             s.advance(3000);
         }

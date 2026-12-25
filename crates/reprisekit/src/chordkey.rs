@@ -102,8 +102,7 @@ impl<F: Fn(u32, u32, u32) -> Option<u32>> Layouts<F> {
     /// The key that stands for the sign `sym` without typing it.
     pub fn key_standing_for(&self, sym: u32) -> Option<u32> {
         TYPING_KEYS.into_iter().find(|&key| {
-            self.typed(key)
-                .is_some_and(|t| t != sym && self.stands_for(key, &[t]) == Some(sym))
+            self.typed(key).is_some_and(|t| t != sym && self.stands_for(key, &[t]) == Some(sym))
         })
     }
 
@@ -148,9 +147,7 @@ mod tests {
                 row.chars().nth(at as usize).map(to_sym)
             },
         };
-        layouts
-            .latin(code, &[to_sym(typed)])
-            .and_then(char::from_u32)
+        layouts.latin(code, &[to_sym(typed)]).and_then(char::from_u32)
     }
 
     #[test]

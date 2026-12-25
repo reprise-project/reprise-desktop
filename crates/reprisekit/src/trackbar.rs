@@ -59,19 +59,12 @@ impl TrackBar {
     }
 
     pub fn untick(self) -> TrackBar {
-        TrackBar {
-            ticks: false,
-            ..self
-        }
+        TrackBar { ticks: false, ..self }
     }
 
     /// A tick under every `tick_every`th position and the last.
     pub fn paged(self, page: usize, tick_every: usize) -> TrackBar {
-        TrackBar {
-            page,
-            tick_every: tick_every.max(1),
-            ..self
-        }
+        TrackBar { page, tick_every: tick_every.max(1), ..self }
     }
 
     /// Returns whether it moved.
@@ -120,16 +113,7 @@ fn offsets(tb: &TrackBar, len: i32, floor: bool, inset: i32, k: i32) -> Vec<i32>
     let track = (len - 2 * inset - k).max(0);
     let n = tb.count.max(1) as i32;
     let half = if floor { 0 } else { n - 1 };
-    (0..n)
-        .map(|i| {
-            inset
-                + if n > 1 {
-                    (i * track * 2 + half) / (2 * (n - 1))
-                } else {
-                    0
-                }
-        })
-        .collect()
+    (0..n).map(|i| inset + if n > 1 { (i * track * 2 + half) / (2 * (n - 1)) } else { 0 }).collect()
 }
 
 /// Top-left at (`x`, `y`), the channel `w` wide.
@@ -141,10 +125,8 @@ pub fn layout(tb: &TrackBar, x: i32, y: i32, w: i32) -> Layout {
 pub fn layout_grown(tb: &TrackBar, x: i32, y: i32, w: i32, k: i32) -> Layout {
     let k = k.max(1);
     let channel = Rect::new(x, y + k * CHANNEL_Y, w, k * CHANNEL_H);
-    let ticks: Vec<i32> = offsets(tb, w, false, k * TRACK_INSET, k)
-        .into_iter()
-        .map(|o| x + o)
-        .collect();
+    let ticks: Vec<i32> =
+        offsets(tb, w, false, k * TRACK_INSET, k).into_iter().map(|o| x + o).collect();
     let cx = ticks[tb.pos.min(ticks.len() - 1)];
     let (tw, th) = (k * THUMB_W, k * THUMB_H);
     let thumb = Rect::new(cx - half(tw, k), y, tw, th);
@@ -185,12 +167,8 @@ pub fn layout_vertical_sized(
 ) -> Layout {
     let k = k.max(1);
     let (thumb_w, thumb_h) = (k * thumb_w, k * thumb_h);
-    let channel = Rect::new(
-        x + k * VTHUMB_X + k * ((thumb_w / k - CHANNEL_H) / 2),
-        y,
-        k * CHANNEL_H,
-        h,
-    );
+    let channel =
+        Rect::new(x + k * VTHUMB_X + k * ((thumb_w / k - CHANNEL_H) / 2), y, k * CHANNEL_H, h);
     // A tick's top row: a grown tick is `k` rows tall.
     let bottom = y + h - k;
     let ticks: Vec<i32> = offsets(tb, h, true, (k * TRACK_INSET).max(half(thumb_h, k)), k)
@@ -221,10 +199,7 @@ pub fn at_position(lay: &Layout, pos: usize) -> Layout {
     } else {
         t.x = c - half(t.width, lay.grow);
     }
-    Layout {
-        thumb: t,
-        ..lay.clone()
-    }
+    Layout { thumb: t, ..lay.clone() }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -242,21 +217,13 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
     if !lay.bounds.contains(x, y) {
         return None;
     }
-    let before = if lay.vertical {
-        y >= lay.thumb.bottom()
-    } else {
-        x < lay.thumb.x
-    };
+    let before = if lay.vertical { y >= lay.thumb.bottom() } else { x < lay.thumb.x };
     Some(if before { Hit::Left } else { Hit::Right })
 }
 
 /// Nearest a pointer x (its y on a vertical trackbar), for a drag.
 pub fn position_at(lay: &Layout, x: i32) -> usize {
-    lay.ticks
-        .iter()
-        .enumerate()
-        .min_by_key(|&(_, &t)| (t - x).abs())
-        .map_or(0, |(i, _)| i)
+    lay.ticks.iter().enumerate().min_by_key(|&(_, &t)| (t - x).abs()).map_or(0, |(i, _)| i)
 }
 
 /// Logical: at every `every`th position and the last, one each side of the thumb, `len` px long
@@ -287,12 +254,7 @@ pub fn boost_shade(lay: &Layout) -> Option<Rect> {
     let full = *lay.ticks.get(lay.full_at?)?;
     let (ch, k) = (lay.channel, lay.grow);
     Some(if lay.vertical {
-        Rect::new(
-            ch.x + k,
-            ch.y + k,
-            (ch.width - 2 * k).max(0),
-            (full - ch.y).max(0),
-        )
+        Rect::new(ch.x + k, ch.y + k, (ch.width - 2 * k).max(0), (full - ch.y).max(0))
     } else {
         Rect::new(
             full + k,
@@ -314,13 +276,7 @@ pub fn boost_zone(lay: &Layout, end_len: i32) -> Option<(Rect, [Rect; 2])> {
     let k = lay.grow;
     let (left, right) = (lay.bounds.x + 4 * k, lay.bounds.right() - 4 * k);
     let len = k * end_len;
-    Some((
-        shade,
-        [
-            Rect::new(left - len, full, len, k),
-            Rect::new(right, full, len, k),
-        ],
-    ))
+    Some((shade, [Rect::new(left - len, full, len, k), Rect::new(right, full, len, k)]))
 }
 
 /// A slider at its tick index, 0 to the last tick.
@@ -332,14 +288,7 @@ pub fn access(
     key: impl std::hash::Hash,
 ) -> NodeId {
     let last = tb.count.saturating_sub(1) as f64;
-    let mut n = access::range(
-        Role::Slider,
-        lay.bounds,
-        tb.pos as f64,
-        0.0,
-        last,
-        tb.enabled,
-    );
+    let mut n = access::range(Role::Slider, lay.bounds, tb.pos as f64, 0.0, last, tb.enabled);
     n.set_orientation(if lay.vertical {
         accesskit::Orientation::Vertical
     } else {
@@ -354,11 +303,7 @@ mod tests {
 
     #[test]
     fn a_zero_count_trackbar_stays_at_position_zero() {
-        let mut tb = TrackBar {
-            pos: 0,
-            count: 0,
-            ..TrackBar::new(0, 1)
-        };
+        let mut tb = TrackBar { pos: 0, count: 0, ..TrackBar::new(0, 1) };
         assert!(!tb.step(1));
         assert!(!tb.step(-1));
         assert!(!tb.set(3));
@@ -372,9 +317,7 @@ mod tests {
         assert_eq!(l.channel, Rect::new(69, 322, 71, 4));
         assert_eq!(
             l.ticks,
-            vec![
-                74, 78, 81, 85, 88, 92, 95, 99, 102, 106, 109, 113, 116, 120, 123, 127, 130, 134
-            ]
+            vec![74, 78, 81, 85, 88, 92, 95, 99, 102, 106, 109, 113, 116, 120, 123, 127, 130, 134]
         );
         assert_eq!(l.thumb, Rect::new(115, 315, 11, 21));
         assert_eq!(hit(&l, 120, 320), Some(Hit::Thumb));
@@ -394,10 +337,7 @@ mod tests {
         assert_eq!(shade, Rect::new(l.channel.x + 1, 11, 2, full - 10));
         assert_eq!(marks[0], Rect::new(10, full, 4, 1));
         assert_eq!(marks[1], Rect::new(l.bounds.right() - 4, full, 4, 1));
-        assert_eq!(
-            boost_zone(&layout_vertical(&TrackBar::new(0, 21), 10, 10, 140), 4),
-            None
-        );
+        assert_eq!(boost_zone(&layout_vertical(&TrackBar::new(0, 21), 10, 10, 140), 4), None);
         assert_eq!(boost_zone(&layout(&tb, 0, 0, 100), 4), None);
     }
 
@@ -408,11 +348,7 @@ mod tests {
         assert_eq!(one.ticks[20], 45);
         assert_eq!(boost_shade(&one), Some(Rect::new(46, 8, 24, 2)));
         let two = layout_grown(&tb, 0, 0, 142, 2);
-        assert_eq!(
-            boost_shade(&two),
-            Some(Rect::new(92, 16, 48, 4)),
-            "grown, it doubles"
-        );
+        assert_eq!(boost_shade(&two), Some(Rect::new(92, 16, 48, 4)), "grown, it doubles");
         assert_eq!(boost_shade(&layout(&TrackBar::new(0, 21), 0, 0, 71)), None);
     }
 
@@ -424,20 +360,10 @@ mod tests {
         assert_eq!(two.thumb, Rect::new(2 * one.thumb.x, 0, 22, 42));
         assert_eq!(two.channel, Rect::new(0, 14, 142, 8));
         assert_eq!(two.bounds.height, 2 * HEIGHT);
-        assert_eq!(
-            two.ticks,
-            one.ticks.iter().map(|t| 2 * t).collect::<Vec<_>>()
-        );
+        assert_eq!(two.ticks, one.ticks.iter().map(|t| 2 * t).collect::<Vec<_>>());
         let last = at_position(&two, 10).thumb;
-        assert_eq!(
-            last,
-            layout_grown(&TrackBar::new(10, 11), 0, 0, 142, 2).thumb
-        );
-        assert_eq!(
-            last.right(),
-            142,
-            "the last thumb ends on the channel's end"
-        );
+        assert_eq!(last, layout_grown(&TrackBar::new(10, 11), 0, 0, 142, 2).thumb);
+        assert_eq!(last.right(), 142, "the last thumb ends on the channel's end");
 
         let up = TrackBar::new(2, 7).boosted(Some(5));
         let one = layout_vertical_with(&up, 0, 0, 71, 21, 1);
@@ -445,17 +371,11 @@ mod tests {
         assert_eq!(two.bounds, Rect::new(0, 0, 2 * VERTICAL_WIDTH, 142));
         assert_eq!(two.channel, Rect::new(2 * one.channel.x, 0, 8, 142));
         assert_eq!(two.thumb, Rect::new(10, 2 * one.thumb.y, 42, 22));
-        assert_eq!(
-            two.ticks,
-            one.ticks.iter().map(|t| 2 * t).collect::<Vec<_>>()
-        );
+        assert_eq!(two.ticks, one.ticks.iter().map(|t| 2 * t).collect::<Vec<_>>());
         let double = |r: &Rect| Rect::new(2 * r.x, 2 * r.y, 2 * r.width, 2 * r.height);
         assert_eq!(
             vertical_ticks(&two, 1, 3, 4),
-            vertical_ticks(&one, 1, 3, 4)
-                .iter()
-                .map(double)
-                .collect::<Vec<_>>()
+            vertical_ticks(&one, 1, 3, 4).iter().map(double).collect::<Vec<_>>()
         );
         let (shade, marks) = boost_zone(&two, 4).expect("a boosted trackbar");
         let (shade_1, marks_1) = boost_zone(&one, 4).expect("a boosted trackbar");

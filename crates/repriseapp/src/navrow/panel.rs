@@ -79,10 +79,7 @@ pub fn crumbs(me: &str) -> Option<(Vec<Crumb>, String, String)> {
     let root = tr!("navrow-control-panel");
     let heading_label = heading.label();
     let program = pages::program(me).map(|p| Target::Program(p.id));
-    let crumb = |label: &str, t: Target| Crumb {
-        label: label.to_string(),
-        target: t.text(),
-    };
+    let crumb = |label: &str, t: Target| Crumb { label: label.to_string(), target: t.text() };
     let own = program.unwrap_or(Target::Settings);
     let crumbs = vec![
         crumb(&root, Target::Settings),
@@ -111,10 +108,7 @@ pub fn chevron(me: &str, i: usize) -> Vec<(MenuItem, Option<String>)> {
         (item, live.then(|| t.text()))
     };
     match i {
-        0 => GROUPS
-            .iter()
-            .map(|(h, _)| row(&h.label(), Target::Heading(*h)))
-            .collect(),
+        0 => GROUPS.iter().map(|(h, _)| row(&h.label(), Target::Heading(*h))).collect(),
         1 => {
             let Some((heading, _)) = pages::trail(me) else {
                 return Vec::new();
@@ -169,12 +163,7 @@ pub fn row_target(text: &str) -> Option<Target> {
 
 /// The page, program or heading the last `\`-separated part of `text` names, without case.
 pub fn typed(text: &str) -> Option<Target> {
-    let name = text
-        .trim()
-        .trim_end_matches('\\')
-        .rsplit('\\')
-        .next()?
-        .trim();
+    let name = text.trim().trim_end_matches('\\').rsplit('\\').next()?.trim();
     let is = |s: &str| s.eq_ignore_ascii_case(name);
     if is(&tr!("navrow-control-panel")) {
         return Some(Target::Settings);
@@ -213,25 +202,15 @@ mod tests {
         assert_eq!(argv(0), Some(vec!["reprise-settings".into()]));
         assert_eq!(
             argv(1),
-            Some(vec![
-                "reprise-settings".into(),
-                "--page".into(),
-                "airplane-and-proxy".into()
-            ])
+            Some(vec!["reprise-settings".into(), "--page".into(), "airplane-and-proxy".into()])
         );
         assert_eq!(argv(2), None, "this window is already open");
     }
 
     #[test]
     fn a_row_opens_places_and_never_a_program() {
-        assert_eq!(
-            row_place("heading:system"),
-            Some(Target::Heading(Heading::System))
-        );
-        assert_eq!(
-            row_place("Network"),
-            Some(Target::Heading(Heading::Network))
-        );
+        assert_eq!(row_place("heading:system"), Some(Target::Heading(Heading::System)));
+        assert_eq!(row_place("Network"), Some(Target::Heading(Heading::Network)));
         assert_eq!(row_place(&format!("program:{ME}")), None);
         assert_eq!(
             Target::parse(&format!("program:{ME}")),
@@ -256,32 +235,19 @@ mod tests {
         let rows = chevron(ME, 1);
         let own = rows.first().expect("the window's own row");
         assert_eq!(own.1, None, "the window's own row opens nothing");
-        assert_eq!(
-            labels(rows),
-            [
-                "Network Connections",
-                "Airplane and Proxy",
-                "Remote Desktop"
-            ]
-        );
+        assert_eq!(labels(rows), ["Network Connections", "Airplane and Proxy", "Remote Desktop"]);
     }
 
     #[test]
     fn the_windows_own_crumb_is_a_leaf() {
         let mut nav = Nav::default();
         assert!(set_place(&mut nav, ME));
-        assert!(
-            nav.row.crumbs.leaf,
-            "no chevron follows Network Connections"
-        );
+        assert!(nav.row.crumbs.leaf, "no chevron follows Network Connections");
     }
 
     #[test]
     fn a_typed_page_or_program_name_opens_it_and_anything_else_nothing() {
-        assert_eq!(
-            typed("night light"),
-            Some(Target::Page(pages::Page::NightLight))
-        );
+        assert_eq!(typed("night light"), Some(Target::Page(pages::Page::NightLight)));
         assert_eq!(
             typed("Control Panel\\Devices\\Printers"),
             Some(Target::Program("reprise-printers.desktop"))
@@ -294,20 +260,12 @@ mod tests {
     fn text_that_names_nothing_is_unknown_and_the_box_names_it() {
         assert!(unknown("Netwrk Conections"));
         assert!(unknown("Control Panel\\Nowhere"));
-        let known = [
-            "printers",
-            "heading:system",
-            "Control Panel",
-            "Control Panel\\Devices\\",
-            "  ",
-        ];
+        let known =
+            ["printers", "heading:system", "Control Panel", "Control Panel\\Devices\\", "  "];
         for known in known {
             assert!(!unknown(known), "{known:?}");
         }
-        assert_eq!(
-            not_found("zzz"),
-            "Cannot find 'zzz'. Check the spelling and try again."
-        );
+        assert_eq!(not_found("zzz"), "Cannot find 'zzz'. Check the spelling and try again.");
     }
 
     #[test]
@@ -315,15 +273,8 @@ mod tests {
         let printers = Some(Target::Program("reprise-printers.desktop"));
         assert_eq!(row_target("Printers"), printers);
         assert_eq!(row_target("program:reprise-printers.desktop"), None);
-        assert_eq!(
-            row_target("heading:system"),
-            Some(Target::Heading(Heading::System))
-        );
-        assert_eq!(
-            row_place("Printers"),
-            None,
-            "Settings searches for it instead"
-        );
+        assert_eq!(row_target("heading:system"), Some(Target::Heading(Heading::System)));
+        assert_eq!(row_place("Printers"), None, "Settings searches for it instead");
     }
 
     #[test]

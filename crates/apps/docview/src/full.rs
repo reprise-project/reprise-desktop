@@ -53,10 +53,7 @@ impl Viewer {
         self.seek = None;
         self.copying = None;
         self.follow_head = false;
-        Reply {
-            fullscreen: Some(on),
-            ..Reply::redraw_all()
-        }
+        Reply { fullscreen: Some(on), ..Reply::redraw_all() }
     }
 
     /// Out of full screen: the pages where they stood, or the page gone to there at the top.
@@ -91,10 +88,7 @@ impl Viewer {
         let scale = fit.min(most);
         let mut col = pagecolumn::pages(page, Spread::One, scale, 0.0, 0.0);
         let r = col.rects[0];
-        let at = (
-            (room.width - r.width) / 2 - r.x,
-            (room.height - r.height) / 2 - r.y,
-        );
+        let at = ((room.width - r.width) / 2 - r.x, (room.height - r.height) / 2 - r.y);
         col.rects = vec![r; doc.shown.len()];
         let mut screen = scroller();
         screen.size = (room.width.max(1) as u32, room.height.max(1) as u32);

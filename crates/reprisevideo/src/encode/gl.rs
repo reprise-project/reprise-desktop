@@ -108,14 +108,7 @@ impl Gl {
             let _ = egl.terminate(display);
             return Err(EncodeError("no glEGLImageTargetTexture2DOES".into()));
         };
-        Ok(Gl {
-            egl,
-            display,
-            context,
-            gl,
-            image_target,
-            gbm,
-        })
+        Ok(Gl { egl, display, context, gl, image_target, gbm })
     }
 
     pub fn current(&self) -> Result<(), EncodeError> {
@@ -143,10 +136,7 @@ impl Gl {
         (w, h): (u32, u32),
     ) -> Result<egl::Image, EncodeError> {
         if planes.is_empty() || planes.len() > PLANE_ATTRIBS.len() {
-            return Err(EncodeError(format!(
-                "{} planes do not import",
-                planes.len()
-            )));
+            return Err(EncodeError(format!("{} planes do not import", planes.len())));
         }
         let mut attribs = vec![
             egl::WIDTH as egl::Attrib,
@@ -208,10 +198,7 @@ pub unsafe fn program(gl: &glow::Context, fragment: &str) -> Result<glow::Progra
     unsafe {
         let program = gl.create_program().map_err(gl_err("program"))?;
         let mut shaders = Vec::new();
-        for (kind, source) in [
-            (glow::VERTEX_SHADER, VERTEX),
-            (glow::FRAGMENT_SHADER, fragment),
-        ] {
+        for (kind, source) in [(glow::VERTEX_SHADER, VERTEX), (glow::FRAGMENT_SHADER, fragment)] {
             let shader = gl.create_shader(kind).map_err(gl_err("shader"))?;
             gl.shader_source(shader, source);
             gl.compile_shader(shader);

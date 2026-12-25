@@ -204,11 +204,7 @@ fn draw(w: usize, h: usize, p: &Ridges, seed: u32) -> Img {
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
             let rise = lerp(0.012, 0.27, t.powf(1.2));
             let s = seed.wrapping_add(100 + i as u32 * 17);
-            let tree_h = if t > 0.55 {
-                lerp(0.007, 0.05, (t - 0.55) / 0.45)
-            } else {
-                0.0
-            };
+            let tree_h = if t > 0.55 { lerp(0.007, 0.05, (t - 0.55) / 0.45) } else { 0.0 };
             let tops = tops_for(w, h, |u| {
                 let r = ridged(u * freq + 3.1 * i as f32, 0.37 * i as f32, 6, s);
                 let f = fbm(u * freq, 1.3 * i as f32, 5, s + 1) * 0.5 + 0.5;
@@ -222,13 +218,7 @@ fn draw(w: usize, h: usize, p: &Ridges, seed: u32) -> Img {
                 }
                 top
             });
-            Layer {
-                t,
-                base,
-                amp,
-                tops,
-                col: mix(p.far, p.near, t.powf(0.7)),
-            }
+            Layer { t, base, amp, tops, col: mix(p.far, p.near, t.powf(0.7)) }
         })
         .collect();
     let haze: Vec<C> = (0..w)
@@ -239,22 +229,12 @@ fn draw(w: usize, h: usize, p: &Ridges, seed: u32) -> Img {
         .collect();
     let wisps = Field::new(w, h, (hf / 270.0).max(2.0), |x, y| {
         let (u, v) = ((x - w as f32 * 0.5) / hf, y / hf);
-        let n = fbm(
-            u * 2.2 + fbm(u, v * 6.0, 2, seed + 71) * 0.5,
-            v * 26.0,
-            4,
-            seed + 70,
-        );
+        let n = fbm(u * 2.2 + fbm(u, v * 6.0, 2, seed + 71) * 0.5, v * 26.0, 4, seed + 70);
         smooth(0.0, 0.5, n)
     });
     let sun_u = p.sky.sun[0];
     let min_top: Vec<f32> = (0..w)
-        .map(|x| {
-            layers
-                .iter()
-                .map(|l| col_min(&l.tops, x))
-                .fold(f32::MAX, f32::min)
-        })
+        .map(|x| layers.iter().map(|l| col_min(&l.tops, x)).fold(f32::MAX, f32::min))
         .collect();
     let mut out: Vec<C> = vec![[0.0; 3]; w * h];
     par_rows(&mut out, w, |y, row| {
@@ -272,10 +252,7 @@ fn draw(w: usize, h: usize, p: &Ridges, seed: u32) -> Img {
                 .iter()
                 .rposition(|l| {
                     v - 2.0 * px
-                        > l.tops[x * SS..x * SS + SS]
-                            .iter()
-                            .copied()
-                            .fold(f32::MIN, f32::max)
+                        > l.tops[x * SS..x * SS + SS].iter().copied().fold(f32::MIN, f32::max)
                 })
                 .unwrap_or(0);
             for (i, l) in layers.iter().enumerate().skip(first) {

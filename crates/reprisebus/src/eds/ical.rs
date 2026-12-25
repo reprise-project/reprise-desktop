@@ -19,18 +19,9 @@ pub struct Occurrence {
 
 /// The first second of `date` and of the next day.
 pub fn day_bounds(date: Date, local: &TimeZone) -> Option<(i64, i64)> {
-    let start = date
-        .to_zoned_datetime(local.clone())
-        .ok()?
-        .timestamp()
-        .as_second();
-    let end = (date
-        .tomorrow()
-        .ok()?
-        .to_zoned_datetime(local.clone())
-        .ok()?)
-    .timestamp()
-    .as_second();
+    let start = date.to_zoned_datetime(local.clone()).ok()?.timestamp().as_second();
+    let end =
+        (date.tomorrow().ok()?.to_zoned_datetime(local.clone()).ok()?).timestamp().as_second();
     Some((start, end))
 }
 
@@ -40,10 +31,8 @@ pub fn occurrences(objects: &[String], date: Date, local: &TimeZone) -> Vec<Occu
         return Vec::new();
     };
     let mut zones = Zones::new(local);
-    let events: Vec<Event> = (objects.iter())
-        .flat_map(|o| parse(o))
-        .filter(|e| !e.cancelled)
-        .collect();
+    let events: Vec<Event> =
+        (objects.iter()).flat_map(|o| parse(o)).filter(|e| !e.cancelled).collect();
     // A detached instance stands in for the occurrence its RECURRENCE-ID names.
     let mut moved: HashMap<&str, Vec<i64>> = HashMap::new();
     for e in &events {
@@ -75,23 +64,14 @@ pub fn occurrences(objects: &[String], date: Date, local: &TimeZone) -> Vec<Occu
             overlaps(first, length, day).then_some(first)
         };
         if let Some(s) = at {
-            out.push(Occurrence {
-                summary: e.summary.clone(),
-                all_day,
-                start: s,
-                end: s + length,
-            });
+            out.push(Occurrence { summary: e.summary.clone(), all_day, start: s, end: s + length });
         }
     }
     out
 }
 
 fn overlaps(start: i64, length: i64, (from, to): (i64, i64)) -> bool {
-    if length == 0 {
-        (from..to).contains(&start)
-    } else {
-        start < to && start + length > from
-    }
+    if length == 0 { (from..to).contains(&start) } else { start < to && start + length > from }
 }
 
 /// `start`'s wall time on the day's date, else on the date before or after, whichever overlaps the
@@ -104,19 +84,12 @@ fn recurrence_on(
     skip: &[i64],
 ) -> Option<i64> {
     let zone = zones.of(start);
-    let here = Timestamp::from_second(day.0)
-        .ok()?
-        .to_zoned_datetime(zone.clone())
-        .date();
+    let here = Timestamp::from_second(day.0).ok()?.to_zoned_datetime(zone.clone()).date();
     let dates = [Some(here), here.yesterday().ok(), here.tomorrow().ok()];
     let starts: Vec<i64> = (dates.into_iter().flatten())
         .filter_map(|d| {
             let s = match start.value {
-                Value::Date(_) => d
-                    .to_zoned_datetime(zone.clone())
-                    .ok()?
-                    .timestamp()
-                    .as_second(),
+                Value::Date(_) => d.to_zoned_datetime(zone.clone()).ok()?.timestamp().as_second(),
                 Value::DateTime(dt) => (zone.to_ambiguous_zoned_datetime(d.to_datetime(dt.time())))
                     .compatible()
                     .ok()?
@@ -166,10 +139,7 @@ struct Zones {
 
 impl Zones {
     fn new(local: &TimeZone) -> Zones {
-        Zones {
-            local: local.clone(),
-            named: HashMap::new(),
-        }
+        Zones { local: local.clone(), named: HashMap::new() }
     }
 
     fn of(&mut self, t: &Time) -> TimeZone {
@@ -302,20 +272,14 @@ fn content_line(line: &str) -> Option<(String, Params, &str)> {
     let params = parts
         .filter_map(|p| {
             let (k, v) = p.split_once('=')?;
-            Some((
-                k.trim().to_ascii_uppercase(),
-                v.trim_matches('"').to_string(),
-            ))
+            Some((k.trim().to_ascii_uppercase(), v.trim_matches('"').to_string()))
         })
         .collect();
     Some((name, params, value))
 }
 
 fn param<'a>(params: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    params
-        .iter()
-        .find(|(k, _)| k == name)
-        .map(|(_, v)| v.as_str())
+    params.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }
 
 /// `20261113`, or `20261113T093000` with `Z` for UTC.
@@ -329,10 +293,7 @@ fn time(params: &[(String, String)], value: &str) -> Option<Time> {
     )
     .ok()?;
     if v.len() == 8 || param(params, "VALUE").is_some_and(|t| t.eq_ignore_ascii_case("DATE")) {
-        return Some(Time {
-            value: Value::Date(date),
-            zone: Zone::Local,
-        });
+        return Some(Time { value: Value::Date(date), zone: Zone::Local });
     }
     if v.as_bytes().get(8) != Some(&b'T') {
         return None;
@@ -340,9 +301,7 @@ fn time(params: &[(String, String)], value: &str) -> Option<Time> {
     let (h, m, s) = (num(9..11)?, num(11..13)?, num(13..15)?);
     // `T240000` is read as the next midnight; any other time out of range drops the value.
     let dt = if (h, m, s) == (24, 0, 0) {
-        date.tomorrow()
-            .ok()?
-            .to_datetime(jiff::civil::Time::midnight())
+        date.tomorrow().ok()?.to_datetime(jiff::civil::Time::midnight())
     } else {
         let t = jiff::civil::Time::new(
             i8::try_from(h).ok()?,
@@ -359,10 +318,7 @@ fn time(params: &[(String, String)], value: &str) -> Option<Time> {
     } else {
         Zone::Local
     };
-    Some(Time {
-        value: Value::DateTime(dt),
-        zone,
-    })
+    Some(Time { value: Value::DateTime(dt), zone })
 }
 
 /// A DURATION (`PT1H30M`, `P1D`, `P2W`) in seconds; a negative one reads as none.
@@ -429,9 +385,7 @@ mod tests {
 
     /// Wall time `h:m` on 2026-11-13 in Budapest (UTC+1).
     fn at(h: i64, m: i64) -> i64 {
-        let midnight = day_bounds(Date::constant(2026, 11, 13), &budapest())
-            .unwrap()
-            .0;
+        let midnight = day_bounds(Date::constant(2026, 11, 13), &budapest()).unwrap().0;
         midnight + h * 3600 + m * 60
     }
 
@@ -450,10 +404,7 @@ mod tests {
             event("SUMMARY:Floating\nDTSTART:20261113T070000\n"),
         ];
         let got = on(&objects, DAY);
-        let times: Vec<_> = got
-            .iter()
-            .map(|o| (o.summary.as_str(), o.start, o.end))
-            .collect();
+        let times: Vec<_> = got.iter().map(|o| (o.summary.as_str(), o.start, o.end)).collect();
         assert_eq!(
             times,
             [
@@ -476,11 +427,7 @@ mod tests {
         assert_eq!(got.len(), 3);
         assert!(got.iter().all(|o| o.all_day));
         assert_eq!((got[0].start, got[0].end), (at(0, 0), at(24, 0)));
-        assert_eq!(
-            (got[1].start, got[1].end),
-            (at(0, 0), at(24, 0)),
-            "one day without DTEND"
-        );
+        assert_eq!((got[1].start, got[1].end), (at(0, 0), at(24, 0)), "one day without DTEND");
         assert!(got[2].start < at(0, 0) && got[2].end > at(24, 0));
     }
 
@@ -516,10 +463,8 @@ mod tests {
             "SUMMARY:Night\nDTSTART;TZID=Europe/Budapest:20261101T230000\nDTEND;TZID=Europe/Budapest:20261102T070000\nRRULE:FREQ=DAILY\n",
         );
         assert_eq!(on(std::slice::from_ref(&nights), DAY)[0].start, at(23, 0));
-        let excluded = nights.replace(
-            "RRULE",
-            "EXDATE;TZID=Europe/Budapest:20261113T230000\r\nRRULE",
-        );
+        let excluded =
+            nights.replace("RRULE", "EXDATE;TZID=Europe/Budapest:20261113T230000\r\nRRULE");
         assert_eq!(
             on(&[excluded], DAY)[0].start,
             at(-1, 0),
@@ -565,10 +510,7 @@ mod tests {
         let minute_60 = event("SUMMARY:Minute\nDTSTART:20261113T106000\n");
         let fine = event("SUMMARY:Fine\nDTSTART:20261113T100000Z\n");
         let got = on(&[bad_start, end_of_day, bad_exdate, minute_60, fine], DAY);
-        let times: Vec<_> = got
-            .iter()
-            .map(|o| (o.summary.as_str(), o.start, o.end))
-            .collect();
+        let times: Vec<_> = got.iter().map(|o| (o.summary.as_str(), o.start, o.end)).collect();
         assert_eq!(
             times,
             [

@@ -71,11 +71,7 @@ pub enum Making {
     },
     /// The folder at `from`, the node at `path`, renamed. The click that committed it is
     /// dropped: its release has passed by the time the rename lands.
-    Rename {
-        from: PathBuf,
-        path: reprisekit::controls::treeview::Path,
-        job: Job<Renamed>,
-    },
+    Rename { from: PathBuf, path: reprisekit::controls::treeview::Path, job: Job<Renamed> },
 }
 
 pub enum Renamed {
@@ -127,26 +123,16 @@ pub fn prompt(pick: Pick, items: &[PathBuf]) -> String {
     let what = match items {
         [one] => format!(
             "'{}'",
-            one.file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default()
+            one.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
         ),
-        many => tr!(
-            "browse-prompt-selected-items",
-            count = many.len().to_string()
-        ),
+        many => tr!("browse-prompt-selected-items", count = many.len().to_string()),
     };
     let (verb, button) = match pick {
         Pick::Move => ("move", tr!("browse-prompt-move")),
         Pick::Copy => ("copy", tr!("browse-prompt-copy")),
         Pick::Extract => return tr!("browse-prompt-extract", what = what),
     };
-    tr!(
-        "browse-prompt-pick-the-folder-to-verb-what",
-        verb = verb,
-        what = what,
-        button = button
-    )
+    tr!("browse-prompt-pick-the-folder-to-verb-what", verb = verb, what = what, button = button)
 }
 
 /// A folder the picker can put things in: a place with a directory this process
@@ -178,11 +164,7 @@ pub fn rename_target(from: &Path, typed: &str) -> Option<Result<PathBuf, String>
     let dir = from.parent()?;
     let old = from.file_name()?.to_string_lossy().into_owned();
     let existing: Vec<String> = std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
+        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
         .unwrap_or_default();
     match reprisefs::names::verdict(&old, typed, &existing) {
         Verdict::Cancel => None,
@@ -254,9 +236,7 @@ impl Explorer {
             Pick::Copy => tr!("browse-items-copy"),
             Pick::Extract => tr!("browse-items-extract"),
         };
-        let archive_picks = (pick == Pick::Copy)
-            .then(|| self.archive_picks(&items))
-            .flatten();
+        let archive_picks = (pick == Pick::Copy).then(|| self.archive_picks(&items)).flatten();
         let mut b = Browse {
             bf: BrowseFolder::new(prompt(pick, &items), accept, tree),
             places,
@@ -279,11 +259,7 @@ impl Explorer {
         if here.is_none() || b.picked() != here {
             b.bf.set_focus(browsefolder::Focus::Tree);
         }
-        let lay = b.bf.layout(
-            &self.dialog_text,
-            self.forms.fonts.size_px,
-            &self.forms.controls(),
-        );
+        let lay = b.bf.layout(&self.dialog_text, self.forms.fonts.size_px, &self.forms.controls());
         b.bf.tree.follow(&lay.tree);
         self.raise(Dialog::Browse(b))
     }
@@ -314,23 +290,17 @@ impl Explorer {
             }
             _ => {}
         }
-        let lay = b.bf.layout(
-            &self.dialog_text,
-            self.forms.fonts.size_px,
-            &self.forms.controls(),
-        );
+        let lay = b.bf.layout(&self.dialog_text, self.forms.fonts.size_px, &self.forms.controls());
         let press = match ev {
-            Event::Pointer(
-                p @ PointerInput::Press {
-                    button: BTN_LEFT, ..
-                },
-            ) if b.bf.tree.edit.is_some() => Some(p),
+            Event::Pointer(p @ PointerInput::Press { button: BTN_LEFT, .. })
+                if b.bf.tree.edit.is_some() =>
+            {
+                Some(p)
+            }
             _ => None,
         };
         let cued = match &ev {
-            Event::Key(k) => {
-                b.bf.cue(k.mods.alt || matches!(k.sym, keysym::ALT_L | keysym::ALT_R))
-            }
+            Event::Key(k) => b.bf.cue(k.mods.alt || matches!(k.sym, keysym::ALT_L | keysym::ALT_R)),
             _ => false,
         };
         let out = match ev {
@@ -338,39 +308,21 @@ impl Explorer {
                 Some(key) => b.bf.key(&lay, key),
                 None => browsefolder::Event::None,
             },
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) if b.bf.tree.edit.is_some() => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. })
+                if b.bf.tree.edit.is_some() =>
+            {
                 let hit = b.bf.hit(&lay, x, y);
                 b.bf.click(&lay, hit)
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, time, .. }) => {
                 let hit = b.bf.hit(&lay, x, y);
                 let double = b.clicks.press(hit, ctx.theme.metrics.click(x, y, time));
-                if double {
-                    b.bf.double_click(&lay, hit)
-                } else {
-                    b.bf.click(&lay, hit)
-                }
+                if double { b.bf.double_click(&lay, hit) } else { b.bf.click(&lay, hit) }
             }
             Event::Pointer(PointerInput::Motion { x, y }) => {
                 b.bf.motion(&lay, &self.dialog_text, self.forms.fonts.size_px, x, y)
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_MIDDLE,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_MIDDLE, .. }) => {
                 let px = self.forms.fonts.size_px;
                 match b.bf.middle_press(&lay, &self.dialog_text, px, x, y) {
                     true => {
@@ -425,20 +377,15 @@ impl Explorer {
                     let dir = writable_dir(&at)?;
                     Some(match make_new_folder(&dir) {
                         Ok((made, id)) => Ok((made, id, kids())),
-                        Err(e) => Err(tr!(
-                            "browse-event-cannot-create-new-folder-e",
-                            e = e.to_string()
-                        )),
+                        Err(e) => {
+                            Err(tr!("browse-event-cannot-create-new-folder-e", e = e.to_string()))
+                        }
                     })
                 };
                 match self.read_job(ctx, make) {
                     Ok(made) => return self.new_folder_landed(b, &place, &p, made, ctx),
                     Err(job) => {
-                        b.making = Some(Making::New {
-                            under: place,
-                            at: p,
-                            job,
-                        });
+                        b.making = Some(Making::New { under: place, at: p, job });
                         Reply::redraw()
                     }
                 }
@@ -567,11 +514,10 @@ impl Explorer {
             }
             self.refill_browse_in(&mut b, under, Some(p.as_slice()), ctx);
             let name = made.file_name().map(|n| n.to_string_lossy().into_owned());
-            let row = b.bf.tree.node(&p).and_then(|n| {
-                n.children
-                    .iter()
-                    .position(|c| Some(&c.label) == name.as_ref())
-            });
+            let row =
+                b.bf.tree
+                    .node(&p)
+                    .and_then(|n| n.children.iter().position(|c| Some(&c.label) == name.as_ref()));
             if let Some(i) = row {
                 let lay = b.bf.layout(
                     &self.dialog_text,
@@ -646,10 +592,7 @@ impl Explorer {
         done: Renamed,
         ctx: &mut Ctx,
     ) -> Option<Reply> {
-        let old = from
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let old = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let (to, id, kids) = match done {
             Renamed::Kept => return Some(Reply::none()),
             Renamed::Refused(text) => {
@@ -692,11 +635,10 @@ impl Explorer {
                 self.refill_browse_in(b, holder, Some(parent.as_slice()), ctx);
             }
             let name = to.file_name().map(|n| n.to_string_lossy().into_owned());
-            let row = b.bf.tree.node(&parent).and_then(|n| {
-                n.children
-                    .iter()
-                    .position(|c| Some(&c.label) == name.as_ref())
-            });
+            let row =
+                b.bf.tree
+                    .node(&parent)
+                    .and_then(|n| n.children.iter().position(|c| Some(&c.label) == name.as_ref()));
             if let Some(i) = row {
                 b.bf.tree.selected = Some([parent.as_slice(), &[i]].concat());
                 let lay = b.bf.layout(
@@ -1034,10 +976,7 @@ mod tests {
             "a copy there makes Copy of"
         );
         assert!(accept_ok(Pick::Move, &file, &Place::Folder(t.join("sub"))));
-        assert!(
-            !accept_ok(Pick::Move, &folder, &Place::Folder(t.join("sub"))),
-            "into itself"
-        );
+        assert!(!accept_ok(Pick::Move, &folder, &Place::Folder(t.join("sub"))), "into itself");
         assert!(
             !accept_ok(Pick::Copy, &folder, &Place::Folder(t.join("sub/deeper"))),
             "below itself"
@@ -1071,11 +1010,7 @@ mod tests {
             .into_iter()
             .map(|d| {
                 let place = Place::Folder(d.clone());
-                (
-                    d,
-                    accept_ok(Pick::Copy, &file, &place),
-                    new_folder_ok(&place),
-                )
+                (d, accept_ok(Pick::Copy, &file, &place), new_folder_ok(&place))
             })
             .collect();
         std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1097,10 +1032,8 @@ mod tests {
         for d in [&one, &two] {
             std::fs::create_dir(d).unwrap();
         }
-        let mut tree = TreeView::new(
-            vec![Node::new("one", false), Node::new("two", false)],
-            Style::Picker,
-        );
+        let mut tree =
+            TreeView::new(vec![Node::new("one", false), Node::new("two", false)], Style::Picker);
         tree.roots[1].id = 1;
         tree.selected = Some(vec![0]);
         let mut b = Browse {

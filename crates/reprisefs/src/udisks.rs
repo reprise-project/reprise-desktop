@@ -274,9 +274,7 @@ pub fn label_refuses(fs_type: &str, label: &str) -> Option<BadLabelChar> {
         "xfs" => return label.contains(' ').then_some(BadLabelChar::Space),
         _ => return None,
     };
-    label
-        .contains(|c| listed.contains(c))
-        .then_some(BadLabelChar::Listed(listed))
+    label.contains(|c| listed.contains(c)).then_some(BadLabelChar::Listed(listed))
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -301,16 +299,13 @@ impl Snapshot {
     /// The volume behind `/dev/sdb1` or `/dev/mapper/luks-...`, as
     /// `/proc/mounts` names it.
     pub fn volume_by_device(&self, device: &str) -> Option<&Volume> {
-        self.volumes
-            .iter()
-            .find(|v| v.device == device || v.preferred == device)
+        self.volumes.iter().find(|v| v.device == device || v.preferred == device)
     }
 
     /// Whether the device `/proc/mounts` names is a removable volume
     /// (a cleartext one included).
     pub fn removable_device(&self, device: &str) -> bool {
-        self.volume_by_device(device)
-            .is_some_and(|v| self.removable(v))
+        self.volume_by_device(device).is_some_and(|v| self.removable(v))
     }
 
     pub fn disk_of(&self, v: &Volume) -> Option<&Disk> {
@@ -389,23 +384,16 @@ impl Snapshot {
 
     /// Every volume on drive `disk`, cleartext ones included.
     pub fn volumes_on(&self, disk: &str) -> Vec<&Volume> {
-        self.volumes
-            .iter()
-            .filter(|v| v.disk.as_deref() == Some(disk))
-            .collect()
+        self.volumes.iter().filter(|v| v.disk.as_deref() == Some(disk)).collect()
     }
 }
 
 fn flag(p: &Props, key: &str) -> bool {
-    p.get(key)
-        .and_then(|v| bool::try_from(v.clone()).ok())
-        .unwrap_or(false)
+    p.get(key).and_then(|v| bool::try_from(v.clone()).ok()).unwrap_or(false)
 }
 
 fn text(p: &Props, key: &str) -> String {
-    p.get(key)
-        .and_then(|v| String::try_from(v.clone()).ok())
-        .unwrap_or_default()
+    p.get(key).and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default()
 }
 
 /// An object path property, None for `/` (UDisks2's "none").
@@ -489,10 +477,7 @@ fn volume_of(path: &str, ifaces: &HashMap<String, Props>, block: &Props) -> Volu
         full_label,
         fs_type: text(block, "IdType"),
         uuid: text(block, "IdUUID"),
-        size: block
-            .get("Size")
-            .and_then(|v| u64::try_from(v.clone()).ok())
-            .unwrap_or(0),
+        size: block.get("Size").and_then(|v| u64::try_from(v.clone()).ok()).unwrap_or(0),
         filesystem: fs.is_some(),
         mounts: fs
             .and_then(|f| f.get("MountPoints"))
@@ -500,9 +485,7 @@ fn volume_of(path: &str, ifaces: &HashMap<String, Props>, block: &Props) -> Volu
             .map(|ms| ms.into_iter().map(bytes_path).collect())
             .unwrap_or_default(),
         fstab: fstab_dirs(block),
-        swap: ifaces
-            .get(SWAPSPACE_IFACE)
-            .is_some_and(|s| flag(s, "Active")),
+        swap: ifaces.get(SWAPSPACE_IFACE).is_some_and(|s| flag(s, "Active")),
         encrypted: crypt.is_some(),
         cleartext: crypt.and_then(|c| object(c, "CleartextDevice")),
         backing: object(block, "CryptoBackingDevice"),
@@ -517,9 +500,7 @@ fn volume_of(path: &str, ifaces: &HashMap<String, Props>, block: &Props) -> Volu
 /// The image file behind a loop device this user set up. UDisks2 reports `SetupByUID` 0 for
 /// root and for one not set up through it (losetup, fstab, snaps), so root owns none.
 fn own_loop(lp: &Props, uid: u32) -> Option<PathBuf> {
-    let by = lp
-        .get("SetupByUID")
-        .and_then(|v| u32::try_from(v.clone()).ok());
+    let by = lp.get("SetupByUID").and_then(|v| u32::try_from(v.clone()).ok());
     let file = dev_name(lp, "BackingFile");
     (uid != 0 && by == Some(uid) && !file.is_empty()).then(|| PathBuf::from(file))
 }
@@ -544,11 +525,7 @@ fn fold_for(objects: &Objects, uid: u32) -> Snapshot {
     disks.sort_by(|a, b| a.path.cmp(&b.path));
     let mut volumes: Vec<Volume> = objects
         .iter()
-        .filter_map(|(p, ifaces)| {
-            ifaces
-                .get(BLOCK_IFACE)
-                .map(|b| volume_of(p.as_str(), ifaces, b))
-        })
+        .filter_map(|(p, ifaces)| ifaces.get(BLOCK_IFACE).map(|b| volume_of(p.as_str(), ifaces, b)))
         .collect();
     let images: HashMap<String, (PathBuf, bool)> = objects
         .iter()
@@ -560,29 +537,20 @@ fn fold_for(objects: &Objects, uid: u32) -> Snapshot {
     let tables: HashMap<String, String> = objects
         .iter()
         .filter_map(|(p, ifaces)| {
-            Some((
-                p.to_string(),
-                object(ifaces.get(PARTITION_IFACE)?, "Table")?,
-            ))
+            Some((p.to_string(), object(ifaces.get(PARTITION_IFACE)?, "Table")?))
         })
         .collect();
     for v in &mut volumes {
         let table = tables.get(&v.path).cloned();
         let whole = table.as_deref().unwrap_or(&v.path);
         if let Some((file, whole_fs)) = images.get(whole) {
-            v.image = Some(Image {
-                file: file.clone(),
-                loop_path: whole.to_string(),
-            });
+            v.image = Some(Image { file: file.clone(), loop_path: whole.to_string() });
             v.system = false;
             v.ignore |= table.is_some() && *whole_fs;
         }
     }
-    let containers: HashMap<String, Volume> = volumes
-        .iter()
-        .filter(|v| v.encrypted)
-        .map(|v| (v.path.clone(), v.clone()))
-        .collect();
+    let containers: HashMap<String, Volume> =
+        volumes.iter().filter(|v| v.encrypted).map(|v| (v.path.clone(), v.clone())).collect();
     for v in &mut volumes {
         if let Some(c) = v.backing.as_ref().and_then(|b| containers.get(b)) {
             v.disk = v.disk.take().or_else(|| c.disk.clone());
@@ -598,11 +566,7 @@ fn fold_for(objects: &Objects, uid: u32) -> Snapshot {
         .and_then(|(_, ifaces)| ifaces.get(MANAGER_IFACE)?.get("SupportedFilesystems"))
         .and_then(|v| Vec::<String>::try_from(v.clone()).ok())
         .unwrap_or_default();
-    Snapshot {
-        disks,
-        volumes,
-        filesystems,
-    }
+    Snapshot { disks, volumes, filesystems }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -651,20 +615,12 @@ pub fn classify(name: &str, message: &str) -> Error {
         Some(n) if n.starts_with("NotAuthorized") => ErrorKind::NotAuthorized,
         _ => ErrorKind::Other,
     };
-    Error {
-        kind,
-        message: message.trim().to_string(),
-        came_off: Vec::new(),
-        stuck: None,
-    }
+    Error { kind, message: message.trim().to_string(), came_off: Vec::new(), stuck: None }
 }
 
 impl From<zbus::Error> for Error {
     fn from(e: zbus::Error) -> Error {
-        let late = |kind, message| Error {
-            message,
-            ..bare(kind)
-        };
+        let late = |kind, message| Error { message, ..bare(kind) };
         match polkit::refusal(&e, |_| false, || false) {
             Some(Refusal::TimedOut) => {
                 return late(ErrorKind::TimedOut, reprisekit::kit_tr!("polkit-timed-out"));
@@ -690,43 +646,26 @@ impl From<zbus::Error> for Error {
 
 impl Error {
     pub fn no_service() -> Error {
-        Error {
-            message: tr!("udisks-missing"),
-            ..bare(ErrorKind::NoService)
-        }
+        Error { message: tr!("udisks-missing"), ..bare(ErrorKind::NoService) }
     }
 
     /// This error of a call whose prompt was open too long in the call's own words: `nothing` for
     /// one that changed nothing, `unsure` for one that may have.
     fn late(self, nothing: String, unsure: String) -> Error {
         match self.kind {
-            ErrorKind::TimedOut => Error {
-                message: nothing,
-                ..self
-            },
-            ErrorKind::GaveUp => Error {
-                message: unsure,
-                ..self
-            },
+            ErrorKind::TimedOut => Error { message: nothing, ..self },
+            ErrorKind::GaveUp => Error { message: unsure, ..self },
             _ => self,
         }
     }
 }
 
 fn io_error(e: std::io::Error) -> Error {
-    Error {
-        message: reprisekit::ioerr::why(&e),
-        ..bare(ErrorKind::Other)
-    }
+    Error { message: reprisekit::ioerr::why(&e), ..bare(ErrorKind::Other) }
 }
 
 fn bare(kind: ErrorKind) -> Error {
-    Error {
-        kind,
-        message: String::new(),
-        came_off: Vec::new(),
-        stuck: None,
-    }
+    Error { kind, message: String::new(), came_off: Vec::new(), stuck: None }
 }
 
 /// What Unlock Drive says of a drive still locked as its administrator prompt was open too long,
@@ -774,9 +713,8 @@ const SETTLE: Duration = Duration::from_millis(150);
 /// `post` gets a whole [`Snapshot`] at once and after every burst of changes, nothing for a read
 /// that failed, which is tried again, and one empty snapshot without a system bus.
 pub fn follow(post: impl FnMut(Snapshot) + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new()
-        .name("udisks".into())
-        .spawn(move || zbus::block_on(run(post)))
+    if let Err(e) =
+        std::thread::Builder::new().name("udisks".into()).spawn(move || zbus::block_on(run(post)))
     {
         log::warn!("could not start the UDisks2 thread: {e}");
     }
@@ -835,15 +773,8 @@ async fn run_on(conn: &zbus::Connection, mut post: impl FnMut(Snapshot)) {
 }
 
 async fn read(conn: &zbus::Connection) -> zbus::Result<Snapshot> {
-    let reply = conn
-        .call_method(
-            Some(NAME),
-            ROOT,
-            Some(OBJECT_MANAGER),
-            "GetManagedObjects",
-            &(),
-        )
-        .await?;
+    let reply =
+        conn.call_method(Some(NAME), ROOT, Some(OBJECT_MANAGER), "GetManagedObjects", &()).await?;
     Ok(fold(&reply.body().deserialize::<Objects>()?))
 }
 
@@ -910,12 +841,7 @@ impl Udisks {
     {
         let path = ObjectPath::try_from(path)?;
         let call = (self.conn).call_method(Some(NAME), &path, Some(iface), method, body);
-        Ok(reprisebus::wait(polkit::asking_by(
-            self.limit,
-            self.flight,
-            self.withdraw,
-            call,
-        ))?)
+        Ok(reprisebus::wait(polkit::asking_by(self.limit, self.flight, self.withdraw, call))?)
     }
 
     /// Mount the file system on `volume`; where it went.
@@ -935,8 +861,7 @@ impl Udisks {
     }
 
     pub fn unmount(&self, volume: &str) -> Result<(), Error> {
-        self.call(volume, FILESYSTEM_IFACE, "Unmount", &(no_options(),))
-            .map(|_| ())
+        self.call(volume, FILESYSTEM_IFACE, "Unmount", &(no_options(),)).map(|_| ())
     }
 
     /// Unlock the encrypted `volume`; its cleartext volume.
@@ -959,8 +884,7 @@ impl Udisks {
             let options = HashMap::from([("auth.no_user_interaction", Variant::from(!prompt))]);
             let body = &(label, options);
             let call =
-                self.conn
-                    .call_method(Some(NAME), &path, Some(FILESYSTEM_IFACE), "SetLabel", body);
+                self.conn.call_method(Some(NAME), &path, Some(FILESYSTEM_IFACE), "SetLabel", body);
             let call = polkit::asking(polkit::PROMPT_TIMEOUT, prompt, call);
             reprisebus::wait(call).map(|_| ())
         };
@@ -1012,8 +936,7 @@ impl Udisks {
     }
 
     pub fn lock(&self, volume: &str) -> Result<(), Error> {
-        self.call(volume, ENCRYPTED_IFACE, "Lock", &(no_options(),))
-            .map(|_| ())
+        self.call(volume, ENCRYPTED_IFACE, "Lock", &(no_options(),)).map(|_| ())
     }
 
     /// Mount disk image `file` read-only, or else its partitions; where the first went. This user's
@@ -1061,12 +984,8 @@ impl Udisks {
     fn loop_setup(&self, file: &Path) -> Result<String, Error> {
         let f = std::fs::File::open(file).map_err(io_error)?;
         let options = HashMap::from([("read-only", Variant::from(true))]);
-        let reply = self.call(
-            MANAGER,
-            MANAGER_IFACE,
-            "LoopSetup",
-            &(zbus::Fd::from(&f), options),
-        )?;
+        let reply =
+            self.call(MANAGER, MANAGER_IFACE, "LoopSetup", &(zbus::Fd::from(&f), options))?;
         let o: OwnedObjectPath = reply.body().deserialize()?;
         Ok(o.as_str().to_string())
     }
@@ -1083,17 +1002,14 @@ impl Udisks {
                     std::thread::sleep(SETTLE);
                 }
                 let snap = self.snapshot()?;
-                return Ok((snap.image_volumes(loop_path).into_iter())
-                    .cloned()
-                    .collect());
+                return Ok((snap.image_volumes(loop_path).into_iter()).cloned().collect());
             }
             std::thread::sleep(PROBE_POLL);
         }
     }
 
     fn delete_loop(&self, loop_path: &str) -> Result<(), Error> {
-        self.call(loop_path, LOOP_IFACE, "Delete", &(no_options(),))
-            .map(|_| ())
+        self.call(loop_path, LOOP_IFACE, "Delete", &(no_options(),)).map(|_| ())
     }
 
     /// Eject a disk image: unmount every file system on loop device `loop_path`, partitions
@@ -1109,11 +1025,7 @@ impl Udisks {
         on.sort_by_key(|v| v.path == loop_path);
         // The image is only read, so a call without an answer leaves no data to wait for.
         let unsure = |e: Error, message: String| match e.kind {
-            ErrorKind::GaveUp => Error {
-                kind: ErrorKind::Other,
-                message,
-                ..e
-            },
+            ErrorKind::GaveUp => Error { kind: ErrorKind::Other, message, ..e },
             _ => e,
         };
         let mut came_off = Vec::new();
@@ -1202,14 +1114,12 @@ impl Udisks {
                     came_off: Vec::new(),
                     stuck: None,
                 },
-                ErrorKind::TimedOut => Error {
-                    message: tr!("eject-not-stopped-late"),
-                    ..bare(ErrorKind::Other)
-                },
-                ErrorKind::GaveUp => Error {
-                    message: tr!("eject-not-stopped-unsure"),
-                    ..bare(ErrorKind::GaveUp)
-                },
+                ErrorKind::TimedOut => {
+                    Error { message: tr!("eject-not-stopped-late"), ..bare(ErrorKind::Other) }
+                }
+                ErrorKind::GaveUp => {
+                    Error { message: tr!("eject-not-stopped-unsure"), ..bare(ErrorKind::GaveUp) }
+                }
                 _ => e,
             }
         })
@@ -1263,9 +1173,7 @@ fn cut_short(
                 }
             }
         };
-        let looks = std::thread::Builder::new()
-            .name("removal-writes".into())
-            .spawn_scoped(s, look);
+        let looks = std::thread::Builder::new().name("removal-writes".into()).spawn_scoped(s, look);
         let removed = remove();
         let by_itself = matches!(removed, Ok(true));
         if by_itself {
@@ -1310,9 +1218,8 @@ pub fn telling_when_slow<T>(remove: impl FnOnce() -> T, slow: impl FnOnce() + Se
     use std::sync::mpsc::{RecvTimeoutError, channel};
     let (done, wait) = channel::<()>();
     std::thread::scope(|s| {
-        let told = std::thread::Builder::new()
-            .name("removal-notice".into())
-            .spawn_scoped(s, move || {
+        let told =
+            std::thread::Builder::new().name("removal-notice".into()).spawn_scoped(s, move || {
                 if wait.recv_timeout(WRITING_AFTER) == Err(RecvTimeoutError::Timeout) {
                     slow();
                 }
@@ -1420,11 +1327,7 @@ fn already_off(names: &[String]) -> String {
             let rest = rest.join(", ");
             format!(
                 " {}",
-                tr!(
-                    "already-unmounted-many",
-                    rest = rest.as_str(),
-                    last = last.as_str()
-                )
+                tr!("already-unmounted-many", rest = rest.as_str(), last = last.as_str())
             )
         }
     }
@@ -1445,10 +1348,7 @@ pub(crate) mod tests {
         assert!(telling_when_slow(waits, || tell.send(()).unwrap()));
         assert_eq!(
             writing_balloon("Kingston DataTraveler"),
-            (
-                "Writing to Kingston DataTraveler".to_string(),
-                "Do not unplug it yet.".to_string()
-            )
+            ("Writing to Kingston DataTraveler".to_string(), "Do not unplug it yet.".to_string())
         );
     }
 
@@ -1525,15 +1425,9 @@ pub(crate) mod tests {
     pub(crate) fn objects() -> Objects {
         let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
         let mut m = Objects::new();
-        m.insert(
-            path(&format!("{DR}/Stick")),
-            drive("Kingston", "DataTraveler", true, "usb"),
-        );
+        m.insert(path(&format!("{DR}/Stick")), drive("Kingston", "DataTraveler", true, "usb"));
         m.insert(path(&format!("{DR}/Vault")), drive("", "", true, "usb"));
-        m.insert(
-            path(&format!("{DR}/Ssd")),
-            drive("ATA", "Samsung SSD", false, ""),
-        );
+        m.insert(path(&format!("{DR}/Ssd")), drive("ATA", "Samsung SSD", false, ""));
         m.insert(
             path(&format!("{BD}/sdb")),
             HashMap::from([(
@@ -1546,13 +1440,7 @@ pub(crate) mod tests {
             HashMap::from([
                 (
                     BLOCK_IFACE.to_string(),
-                    block(
-                        "/dev/sdb1",
-                        &format!("{DR}/Stick"),
-                        "KINGSTON",
-                        "vfat",
-                        false,
-                    ),
+                    block("/dev/sdb1", &format!("{DR}/Stick"), "KINGSTON", "vfat", false),
                 ),
                 (
                     FILESYSTEM_IFACE.to_string(),
@@ -1580,10 +1468,7 @@ pub(crate) mod tests {
             path(&format!("{BD}/dm_2d0")),
             HashMap::from([
                 (BLOCK_IFACE.to_string(), clear),
-                (
-                    FILESYSTEM_IFACE.to_string(),
-                    props(vec![("MountPoints", aay(&[]))]),
-                ),
+                (FILESYSTEM_IFACE.to_string(), props(vec![("MountPoints", aay(&[]))])),
             ]),
         );
         m.insert(
@@ -1593,10 +1478,7 @@ pub(crate) mod tests {
                     BLOCK_IFACE.to_string(),
                     block("/dev/sda2", &format!("{DR}/Ssd"), "", "ext4", true),
                 ),
-                (
-                    FILESYSTEM_IFACE.to_string(),
-                    props(vec![("MountPoints", aay(&[]))]),
-                ),
+                (FILESYSTEM_IFACE.to_string(), props(vec![("MountPoints", aay(&[]))])),
             ]),
         );
         m
@@ -1624,10 +1506,7 @@ pub(crate) mod tests {
             !clear.system && clear.auto,
             "and its container's hints, not the system hint of a volume with no drive"
         );
-        assert_eq!(
-            snap.disk_of(clear).unwrap().name(),
-            "USB Mass Storage Device"
-        );
+        assert_eq!(snap.disk_of(clear).unwrap().name(), "USB Mass Storage Device");
     }
 
     #[test]
@@ -1647,10 +1526,9 @@ pub(crate) mod tests {
         let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
         let mut m = objects();
         m.remove(&path(&format!("{BD}/dm_2d0")));
-        m.get_mut(&path(&format!("{BD}/sdc"))).unwrap().insert(
-            ENCRYPTED_IFACE.to_string(),
-            props(vec![("CleartextDevice", o("/"))]),
-        );
+        m.get_mut(&path(&format!("{BD}/sdc")))
+            .unwrap()
+            .insert(ENCRYPTED_IFACE.to_string(), props(vec![("CleartextDevice", o("/"))]));
         let snap = fold(&m);
         let names: Vec<&str> = snap.unmounted().iter().map(|v| v.device.as_str()).collect();
         assert_eq!(names, ["/dev/sdc"]);
@@ -1682,10 +1560,7 @@ pub(crate) mod tests {
             classify("org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain", "").kind,
             ErrorKind::NotAuthorized
         );
-        assert_eq!(
-            classify("org.freedesktop.UDisks2.Error.Failed", "x").kind,
-            ErrorKind::Other
-        );
+        assert_eq!(classify("org.freedesktop.UDisks2.Error.Failed", "x").kind, ErrorKind::Other);
     }
 
     #[test]
@@ -1731,15 +1606,9 @@ pub(crate) mod tests {
     async fn interface_added(conn: &zbus::Connection) {
         let path = OwnedObjectPath::try_from(format!("{ROOT}/drives/new")).unwrap();
         let added = (path, HashMap::<String, Props>::new());
-        conn.emit_signal(
-            None::<&str>,
-            ROOT,
-            OBJECT_MANAGER,
-            "InterfacesAdded",
-            &added,
-        )
-        .await
-        .unwrap();
+        conn.emit_signal(None::<&str>, ROOT, OBJECT_MANAGER, "InterfacesAdded", &added)
+            .await
+            .unwrap();
     }
 
     #[test]
@@ -1749,11 +1618,7 @@ pub(crate) mod tests {
             return;
         };
         let [drives, burst, reads] = [1, 0, 0].map(|n| Arc::new(AtomicUsize::new(n)));
-        let manager = Bursty {
-            drives: drives.clone(),
-            burst: burst.clone(),
-            reads: reads.clone(),
-        };
+        let manager = Bursty { drives: drives.clone(), burst: burst.clone(), reads: reads.clone() };
         let service = zbus::block_on(async {
             let c = testbus::connect(&bus.1).await;
             testbus::serve(&c, ROOT, manager).await;
@@ -1814,30 +1679,15 @@ pub(crate) mod tests {
                 Some("You do not have permission to open this drive."),
             ),
             (
-                reply(
-                    "org.freedesktop.DBus.Error.ServiceUnknown",
-                    "The name is not activatable",
-                ),
+                reply("org.freedesktop.DBus.Error.ServiceUnknown", "The name is not activatable"),
                 Some(missing),
             ),
-            (
-                reply("org.freedesktop.DBus.Error.NameHasNoOwner", ""),
-                Some(missing),
-            ),
-            (
-                failed("wrong fs type, bad option, bad superblock on /dev/sdb1"),
-                Some(damaged),
-            ),
+            (reply("org.freedesktop.DBus.Error.NameHasNoOwner", ""), Some(missing)),
+            (failed("wrong fs type, bad option, bad superblock on /dev/sdb1"), Some(damaged)),
             (failed("unknown filesystem type 'x'"), Some(damaged)),
             // What libmount 2.42.4 says on EUCLEAN, EBADMSG and EIO.
-            (
-                failed("fsconfig() failed: Structure needs cleaning"),
-                Some(damaged),
-            ),
-            (
-                failed("cannot mount; probably corrupted filesystem on /dev/sdb1"),
-                Some(damaged),
-            ),
+            (failed("fsconfig() failed: Structure needs cleaning"), Some(damaged)),
+            (failed("cannot mount; probably corrupted filesystem on /dev/sdb1"), Some(damaged)),
             (failed("can't read superblock on /dev/sdb1"), Some(damaged)),
             (
                 failed("Das Dateisystem ist beschädigt."),
@@ -1861,10 +1711,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_call_with_no_answer_says_the_change_may_not_have_been_made() {
-        let io = zbus::Error::from(std::io::Error::new(
-            std::io::ErrorKind::TimedOut,
-            "timed out",
-        ));
+        let io = zbus::Error::from(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"));
         let late = Error::from(io);
         assert_eq!(late.kind, ErrorKind::GaveUp);
         assert_eq!(
@@ -1889,13 +1736,7 @@ pub(crate) mod tests {
         let mut ifaces = HashMap::from([
             (
                 BLOCK_IFACE.to_string(),
-                block(
-                    &format!("/dev/{name}"),
-                    "/",
-                    "",
-                    if fs { "iso9660" } else { "" },
-                    true,
-                ),
+                block(&format!("/dev/{name}"), "/", "", if fs { "iso9660" } else { "" }, true),
             ),
             (
                 LOOP_IFACE.to_string(),
@@ -1905,10 +1746,7 @@ pub(crate) mod tests {
         if fs {
             let block = ifaces.get_mut(BLOCK_IFACE).unwrap();
             block.insert("IdLabel".into(), s("DEBIAN_13"));
-            ifaces.insert(
-                FILESYSTEM_IFACE.to_string(),
-                props(vec![("MountPoints", aay(&[]))]),
-            );
+            ifaces.insert(FILESYSTEM_IFACE.to_string(), props(vec![("MountPoints", aay(&[]))]));
         }
         ifaces
     }
@@ -1920,18 +1758,9 @@ pub(crate) mod tests {
         mounted: &[&str],
     ) -> HashMap<String, Props> {
         HashMap::from([
-            (
-                BLOCK_IFACE.to_string(),
-                block(&format!("/dev/{name}"), "/", "", fs_type, true),
-            ),
-            (
-                PARTITION_IFACE.to_string(),
-                props(vec![("Table", o(&format!("{BD}/{table}")))]),
-            ),
-            (
-                FILESYSTEM_IFACE.to_string(),
-                props(vec![("MountPoints", aay(mounted))]),
-            ),
+            (BLOCK_IFACE.to_string(), block(&format!("/dev/{name}"), "/", "", fs_type, true)),
+            (PARTITION_IFACE.to_string(), props(vec![("Table", o(&format!("{BD}/{table}")))])),
+            (FILESYSTEM_IFACE.to_string(), props(vec![("MountPoints", aay(mounted))])),
         ])
     }
 
@@ -1956,10 +1785,7 @@ pub(crate) mod tests {
         let iso = snap.volume_by_device("/dev/loop0").unwrap();
         assert_eq!(
             iso.image,
-            Some(Image {
-                file: "/home/u/debian.iso".into(),
-                loop_path: format!("{BD}/loop0"),
-            })
+            Some(Image { file: "/home/u/debian.iso".into(), loop_path: format!("{BD}/loop0") })
         );
         assert!(snap.removable(iso), "though UDisks2 calls it the system's");
         assert!(!iso.holds_system(), "set up by this user, so theirs");
@@ -1967,31 +1793,19 @@ pub(crate) mod tests {
         let other = snap.volume_by_device("/dev/loop1").unwrap();
         assert_eq!(other.image, None);
         assert!(!snap.removable(other));
-        assert!(
-            other.holds_system(),
-            "another user's loop device keeps HintSystem"
-        );
+        assert!(other.holds_system(), "another user's loop device keeps HintSystem");
         let root = fold_for(&m, 0);
         assert!(
-            root.volumes
-                .iter()
-                .all(|v| v.image.is_none() && v.holds_system()),
+            root.volumes.iter().all(|v| v.image.is_none() && v.holds_system()),
             "SetupByUID 0 is also a loop device not set up through UDisks2"
         );
-        assert_eq!(
-            snap.image_of(Path::new("/var/lib/snapd/snaps/core.snap"), |_| None),
-            None
-        );
+        assert_eq!(snap.image_of(Path::new("/var/lib/snapd/snaps/core.snap"), |_| None), None);
         assert_eq!(
             snap.image_of(Path::new("/home/u/debian.iso"), |_| None),
             Some(&*format!("{BD}/loop0"))
         );
         let names: Vec<&str> = snap.unmounted().iter().map(|v| v.device.as_str()).collect();
-        assert_eq!(
-            names,
-            ["/dev/loop0"],
-            "an image not mounted yet is listed like a stick"
-        );
+        assert_eq!(names, ["/dev/loop0"], "an image not mounted yet is listed like a stick");
     }
 
     #[test]
@@ -2023,9 +1837,7 @@ pub(crate) mod tests {
         let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
         let mut m = Objects::new();
         let mut luks = loop_dev("loop0", "/home/u/vault.img", uid(), false);
-        luks.get_mut(BLOCK_IFACE)
-            .unwrap()
-            .insert("IdType".into(), s("crypto_LUKS"));
+        luks.get_mut(BLOCK_IFACE).unwrap().insert("IdType".into(), s("crypto_LUKS"));
         luks.insert(
             ENCRYPTED_IFACE.to_string(),
             props(vec![("CleartextDevice", o(&format!("{BD}/dm_2d0")))]),
@@ -2053,53 +1865,35 @@ pub(crate) mod tests {
     fn a_partitioned_images_partitions_carry_it_and_a_hybrid_isos_are_ignored() {
         let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
         let mut m = Objects::new();
-        m.insert(
-            path(&format!("{BD}/loop0")),
-            loop_dev("loop0", "/home/u/disk.img", uid(), false),
-        );
+        m.insert(path(&format!("{BD}/loop0")), loop_dev("loop0", "/home/u/disk.img", uid(), false));
         m.insert(
             path(&format!("{BD}/loop0p1")),
             partition("loop0p1", "loop0", "vfat", &["/run/media/u/BOOT"]),
         );
-        m.insert(
-            path(&format!("{BD}/loop0p2")),
-            partition("loop0p2", "loop0", "ext4", &[]),
-        );
+        m.insert(path(&format!("{BD}/loop0p2")), partition("loop0p2", "loop0", "ext4", &[]));
         m.insert(
             path(&format!("{BD}/loop1")),
             loop_dev("loop1", "/home/u/hybrid.iso", uid(), true),
         );
-        m.insert(
-            path(&format!("{BD}/loop1p1")),
-            partition("loop1p1", "loop1", "iso9660", &[]),
-        );
+        m.insert(path(&format!("{BD}/loop1p1")), partition("loop1p1", "loop1", "iso9660", &[]));
         let snap = fold(&m);
-        let parts: Vec<&str> = snap
-            .image_volumes(&format!("{BD}/loop0"))
-            .iter()
-            .map(|v| v.device.as_str())
-            .collect();
+        let parts: Vec<&str> =
+            snap.image_volumes(&format!("{BD}/loop0")).iter().map(|v| v.device.as_str()).collect();
         assert_eq!(parts, ["/dev/loop0p1", "/dev/loop0p2"]);
         assert_eq!(
             snap.volume_by_device("/dev/loop0p2").unwrap().name(None),
             "disk.img",
             "an unlabelled partition is named after its image"
         );
-        let hybrid: Vec<&str> = snap
-            .image_volumes(&format!("{BD}/loop1"))
-            .iter()
-            .map(|v| v.device.as_str())
-            .collect();
+        let hybrid: Vec<&str> =
+            snap.image_volumes(&format!("{BD}/loop1")).iter().map(|v| v.device.as_str()).collect();
         assert_eq!(hybrid, ["/dev/loop1"], "the whole ISO, not its partition");
         let drives = snap.image_drives();
         assert_eq!(drives.len(), 1, "only what is mounted");
         assert_eq!(drives[0].mount, PathBuf::from("/run/media/u/BOOT"));
         assert_eq!(drives[0].device, "/dev/loop0p1");
         assert!(
-            !snap
-                .volume_by_device("/dev/loop0p1")
-                .unwrap()
-                .holds_system(),
+            !snap.volume_by_device("/dev/loop0p1").unwrap().holds_system(),
             "an image's partition is the user's too"
         );
         assert!(drives[0].removable && !drives[0].optical);
@@ -2163,19 +1957,10 @@ pub(crate) mod tests {
         assert_eq!(snap.filesystems, types);
         assert!(snap.can_label(&stick(&snap)), "the FAT stick");
         let locked = snap.volume(&format!("{BD}/sdc")).unwrap();
-        assert!(
-            !snap.can_label(locked),
-            "an encrypted container has no file system"
-        );
-        let f2fs = Volume {
-            fs_type: "f2fs".into(),
-            ..stick(&snap)
-        };
+        assert!(!snap.can_label(locked), "an encrypted container has no file system");
+        let f2fs = Volume { fs_type: "f2fs".into(), ..stick(&snap) };
         assert!(!snap.can_label(&f2fs), "F2FS is labelled only when made");
-        let xfs = Volume {
-            fs_type: "xfs".into(),
-            ..stick(&snap)
-        };
+        let xfs = Volume { fs_type: "xfs".into(), ..stick(&snap) };
         assert!(!snap.can_label(&xfs), "a type UDisks2 does not list");
     }
 
@@ -2186,20 +1971,13 @@ pub(crate) mod tests {
         for bad in ["A:B", "MY.DISK", "A+B", "[X]", "Q?", "\"Q\""] {
             assert_eq!(label_refuses("vfat", bad), fat, "{bad}");
         }
-        assert_eq!(
-            label_refuses("exfat", "A*B"),
-            Some(BadLabelChar::Listed(EXFAT_REFUSES))
-        );
+        assert_eq!(label_refuses("exfat", "A*B"), Some(BadLabelChar::Listed(EXFAT_REFUSES)));
         assert_eq!(label_refuses("exfat", "Photos 2026.1"), None);
         assert_eq!(label_refuses("xfs", "DATA 2"), Some(BadLabelChar::Space));
         assert_eq!(label_refuses("xfs", "DATA:2"), None);
         assert_eq!(label_refuses("ext4", "a:b*c?"), None, "ext takes any byte");
         for fs in ["ext4", "btrfs", "vfat"] {
-            assert_eq!(
-                label_refuses(fs, "A\nB"),
-                Some(BadLabelChar::Control),
-                "{fs}"
-            );
+            assert_eq!(label_refuses(fs, "A\nB"), Some(BadLabelChar::Control), "{fs}");
         }
     }
 
@@ -2211,30 +1989,20 @@ pub(crate) mod tests {
         let ssd = snap.volume(&format!("{BD}/sda2")).unwrap();
         assert!(ssd.holds_system(), "HintSystem on the internal disk");
         for at in SYSTEM_MOUNTS {
-            let v = Volume {
-                mounts: vec![at.into()],
-                ..stick.clone()
-            };
+            let v = Volume { mounts: vec![at.into()], ..stick.clone() };
             assert!(v.holds_system(), "mounted at {at}");
         }
-        let persistence = Volume {
-            mounts: vec!["/run/live/persistence/sdb3".into()],
-            ..stick.clone()
-        };
+        let persistence =
+            Volume { mounts: vec!["/run/live/persistence/sdb3".into()], ..stick.clone() };
         assert!(persistence.holds_system(), "a live system's persistence");
-        let home = Volume {
-            mounts: vec!["/home".into()],
-            ..stick.clone()
-        };
+        let home = Volume { mounts: vec!["/home".into()], ..stick.clone() };
         assert!(!home.holds_system(), "mounted at /home");
     }
 
     /// A block's `Configuration` with one fstab entry mounting it at `dir`.
     fn fstab(dir: &str) -> OwnedVariant {
-        let entry = HashMap::from([(
-            "dir".to_string(),
-            Variant::from(format!("{dir}\0").into_bytes()),
-        )]);
+        let entry =
+            HashMap::from([("dir".to_string(), Variant::from(format!("{dir}\0").into_bytes()))]);
         OwnedVariant::try_from(Variant::from(vec![("fstab".to_string(), entry)])).unwrap()
     }
 
@@ -2244,24 +2012,16 @@ pub(crate) mod tests {
         let sdb1 = OwnedObjectPath::try_from(format!("{BD}/sdb1")).unwrap();
         let block = m.get_mut(&sdb1).unwrap().get_mut(BLOCK_IFACE).unwrap();
         block.insert("Configuration".into(), fstab("/home"));
-        m.get_mut(&sdb1)
-            .unwrap()
-            .insert(SWAPSPACE_IFACE.into(), props(vec![("Active", b(true))]));
+        m.get_mut(&sdb1).unwrap().insert(SWAPSPACE_IFACE.into(), props(vec![("Active", b(true))]));
         let snap = fold(&m);
         let stick = snap.volume(&sdb1).unwrap();
         assert_eq!(stick.fstab, [PathBuf::from("/home")]);
         assert!(stick.swap, "Swapspace.Active");
         assert!(stick.system_needs(), "listed in fstab at /home");
-        let plain = Volume {
-            fstab: vec![],
-            ..stick.clone()
-        };
+        let plain = Volume { fstab: vec![], ..stick.clone() };
         assert!(!plain.system_needs(), "mounted under /run/media");
         for at in SYSTEM_MOUNTS.iter().chain(&SYSTEM_DATA) {
-            let v = Volume {
-                mounts: vec![at.into()],
-                ..plain.clone()
-            };
+            let v = Volume { mounts: vec![at.into()], ..plain.clone() };
             assert!(v.system_needs(), "mounted at {at}");
         }
         let ssd = snap.volume(&format!("{BD}/sda2")).unwrap();
@@ -2271,31 +2031,18 @@ pub(crate) mod tests {
     #[test]
     fn an_eject_refusal_reads_in_words() {
         let text = |kind, message: &str| {
-            let e = Error {
-                kind,
-                message: message.into(),
-                came_off: Vec::new(),
-                stuck: None,
-            };
+            let e = Error { kind, message: message.into(), came_off: Vec::new(), stuck: None };
             eject_failed_text("STICK", &e)
         };
         assert_eq!(
-            text(
-                ErrorKind::Busy,
-                "Error unmounting /dev/sdb1: target is busy"
-            )
-            .as_deref(),
+            text(ErrorKind::Busy, "Error unmounting /dev/sdb1: target is busy").as_deref(),
             Some(
                 "'STICK' is in use: a program is using a file on it. Close any program or window \
                  using it, and then try again."
             )
         );
         assert_eq!(
-            text(
-                ErrorKind::NotAuthorized,
-                "Not authorized to perform operation"
-            )
-            .as_deref(),
+            text(ErrorKind::NotAuthorized, "Not authorized to perform operation").as_deref(),
             Some("You do not have permission to eject 'STICK'.")
         );
         assert_eq!(text(ErrorKind::Cancelled, ""), None, "a dismissed prompt");
@@ -2305,10 +2052,7 @@ pub(crate) mod tests {
             Some("The password prompt was open too long, so 'STICK' was not ejected. Try again."),
             "another volume may have come off before"
         );
-        let unmounting = Error {
-            stuck: Some("STICK".into()),
-            ..bare(ErrorKind::GaveUp)
-        };
+        let unmounting = Error { stuck: Some("STICK".into()), ..bare(ErrorKind::GaveUp) };
         assert_eq!(
             eject_failed_text("Kingston", &unmounting).as_deref(),
             Some(
@@ -2353,39 +2097,15 @@ pub(crate) mod tests {
         let snap = fold(&objects());
         let stick = snap.volume(&format!("{BD}/sdb1")).unwrap();
         assert_eq!(stick.uuid, "uuid/dev/sdb1");
-        let mounted_elsewhere = Volume {
-            mounts: Vec::new(),
-            ..stick.clone()
-        };
-        assert!(
-            stick.same_as(&mounted_elsewhere),
-            "a mount is not the drive"
-        );
+        let mounted_elsewhere = Volume { mounts: Vec::new(), ..stick.clone() };
+        assert!(stick.same_as(&mounted_elsewhere), "a mount is not the drive");
         let others = [
-            Volume {
-                uuid: "other".into(),
-                ..stick.clone()
-            },
-            Volume {
-                size: stick.size + 1,
-                ..stick.clone()
-            },
-            Volume {
-                fs_type: "exfat".into(),
-                ..stick.clone()
-            },
-            Volume {
-                full_label: String::new(),
-                ..stick.clone()
-            },
-            Volume {
-                path: format!("{BD}/sdc1"),
-                ..stick.clone()
-            },
-            Volume {
-                disk: Some(format!("{DR}/Another_Stick")),
-                ..stick.clone()
-            },
+            Volume { uuid: "other".into(), ..stick.clone() },
+            Volume { size: stick.size + 1, ..stick.clone() },
+            Volume { fs_type: "exfat".into(), ..stick.clone() },
+            Volume { full_label: String::new(), ..stick.clone() },
+            Volume { path: format!("{BD}/sdc1"), ..stick.clone() },
+            Volume { disk: Some(format!("{DR}/Another_Stick")), ..stick.clone() },
         ];
         for other in &others {
             assert!(!stick.same_as(other), "{other:?}");
@@ -2396,38 +2116,17 @@ pub(crate) mod tests {
     fn a_relabel_asks_polkit_about_the_action_udisks_checks() {
         let image = Image::default();
         let cases = [
+            (Volume { image: Some(image.clone()), ..Default::default() }, false, "modify-device"),
             (
-                Volume {
-                    image: Some(image.clone()),
-                    ..Default::default()
-                },
-                false,
-                "modify-device",
-            ),
-            (
-                Volume {
-                    image: Some(image),
-                    system: false,
-                    ..Default::default()
-                },
+                Volume { image: Some(image), system: false, ..Default::default() },
                 true,
                 "modify-device",
             ),
-            (
-                Volume {
-                    system: true,
-                    ..Default::default()
-                },
-                true,
-                "modify-device-system",
-            ),
+            (Volume { system: true, ..Default::default() }, true, "modify-device-system"),
             (Volume::default(), true, "modify-device"),
             (Volume::default(), false, "modify-device-other-seat"),
             (
-                Volume {
-                    backing: Some(format!("{BD}/sdc")),
-                    ..Default::default()
-                },
+                Volume { backing: Some(format!("{BD}/sdc")), ..Default::default() },
                 true,
                 "modify-device-system",
             ),
@@ -2440,10 +2139,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_drive_is_on_the_users_seat_while_a_session_of_theirs_is_in_front_there() {
-        let disk = |seat: &str| Disk {
-            seat: seat.into(),
-            ..Default::default()
-        };
+        let disk = |seat: &str| Disk { seat: seat.into(), ..Default::default() };
         let record = "NAME=u\nACTIVE_SEATS=seat0\n";
         assert!(on_user_seat(Some(&disk("seat0")), record));
         assert!(!on_user_seat(Some(&disk("seat1")), record));
@@ -2455,10 +2151,7 @@ pub(crate) mod tests {
     fn a_volume_without_a_label_is_named_by_its_drive() {
         let v = Volume::default();
         assert_eq!(v.name(None), "Removable Disk");
-        let cd = Disk {
-            optical: true,
-            ..Disk::default()
-        };
+        let cd = Disk { optical: true, ..Disk::default() };
         assert_eq!(v.name(Some(&cd)), "CD Drive");
     }
 
@@ -2564,9 +2257,7 @@ pub(crate) mod tests {
                 _fd: zbus::OwnedFd,
                 options: HashMap<String, OwnedVariant>,
             ) -> OwnedObjectPath {
-                let ro = options
-                    .get("read-only")
-                    .and_then(|v| bool::try_from(v.clone()).ok());
+                let ro = options.get("read-only").and_then(|v| bool::try_from(v.clone()).ok());
                 let mut st = self.0.lock().unwrap();
                 st.calls.push(format!("LoopSetup read-only={ro:?}"));
                 st.set_up = true;
@@ -2579,9 +2270,7 @@ pub(crate) mod tests {
         #[zbus::interface(name = "org.freedesktop.UDisks2.Filesystem")]
         impl Filesystem {
             fn mount(&self, options: HashMap<String, OwnedVariant>) -> String {
-                let how = options
-                    .get("options")
-                    .and_then(|v| String::try_from(v.clone()).ok());
+                let how = options.get("options").and_then(|v| String::try_from(v.clone()).ok());
                 let mut st = self.0.lock().unwrap();
                 st.calls.push(format!("Mount {} options={how:?}", self.1));
                 st.mounted.push(self.1.to_string());
@@ -2627,13 +2316,8 @@ pub(crate) mod tests {
                         "Not authorized to perform operation".into(),
                     ));
                 }
-                let prompted = if st.password {
-                    " after its own prompt"
-                } else {
-                    ""
-                };
-                st.calls
-                    .push(format!("SetLabel {} {label}{prompted}", self.1));
+                let prompted = if st.password { " after its own prompt" } else { "" };
+                st.calls.push(format!("SetLabel {} {label}{prompted}", self.1));
                 Ok(())
             }
         }
@@ -2708,10 +2392,7 @@ pub(crate) mod tests {
             };
             let e = unlock(false, Some(1)).expect_err("the prompt was withdrawn");
             assert_eq!(e.kind, ErrorKind::TimedOut);
-            assert_eq!(
-                e.message,
-                "The prompt was open too long. The drive is still locked."
-            );
+            assert_eq!(e.message, "The prompt was open too long. The drive is still locked.");
             assert!(calls(&f).is_empty());
 
             let clear = unlock(true, Some(0)).expect("typed as the box gave up");
@@ -2758,8 +2439,7 @@ pub(crate) mod tests {
                     st.calls.push("CheckAuthorization polkit refuses".into());
                     return (false, false, HashMap::new());
                 }
-                st.calls
-                    .push(format!("CheckAuthorization {action} flags={flags}"));
+                st.calls.push(format!("CheckAuthorization {action} flags={flags}"));
                 let detail = |k: &str| HashMap::from([(k.to_string(), "true".to_string())]);
                 if !st.password {
                     return (true, false, HashMap::new());
@@ -2767,11 +2447,7 @@ pub(crate) mod tests {
                 if flags == 0 {
                     return match st.prompt {
                         Prompt::NotKept => (false, true, HashMap::new()),
-                        _ => (
-                            false,
-                            true,
-                            detail("polkit.retains_authorization_after_challenge"),
-                        ),
+                        _ => (false, true, detail("polkit.retains_authorization_after_challenge")),
                     };
                 }
                 st.swapped |= st.swap_on_prompt;
@@ -2822,10 +2498,7 @@ pub(crate) mod tests {
                 let mut b = zbus::connection::Builder::address(bus.1.as_str())
                     .name(NAME)
                     .name("org.freedesktop.PolicyKit1")
-                    .serve_at(
-                        "/org/freedesktop/PolicyKit1/Authority",
-                        Authority(state.clone()),
-                    )
+                    .serve_at("/org/freedesktop/PolicyKit1/Authority", Authority(state.clone()))
                     .serve_at(ROOT, ObjectManager(state.clone()))
                     .serve_at(MANAGER, Manager(state.clone()))
                     .serve_at(format!("{BD}/vault"), Encrypted(state.clone()))
@@ -2836,16 +2509,10 @@ pub(crate) mod tests {
                 b.build().await.expect("serve")
             });
             let client = zbus::block_on(async {
-                zbus::connection::Builder::address(bus.1.as_str())
-                    .build()
-                    .await
-                    .expect("connect")
+                zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("connect")
             });
             Some(Fake {
-                udisks: Udisks {
-                    sys: dir.path().join("sys"),
-                    ..Udisks::on(client)
-                },
+                udisks: Udisks { sys: dir.path().join("sys"), ..Udisks::on(client) },
                 state,
                 file,
                 _service: service,
@@ -2867,10 +2534,7 @@ pub(crate) mod tests {
             assert_eq!(at, PathBuf::from("/run/media/u/loop0"));
             assert_eq!(
                 calls(&f),
-                [
-                    "LoopSetup read-only=Some(true)",
-                    "Mount loop0 options=Some(\"ro\")"
-                ]
+                ["LoopSetup read-only=Some(true)", "Mount loop0 options=Some(\"ro\")"]
             );
         }
 
@@ -2906,10 +2570,7 @@ pub(crate) mod tests {
             std::fs::write(held.join("backing_file"), gone).unwrap();
             f.state.lock().unwrap().mounted.clear();
             f.udisks.mount_image(&f.file).expect("mounted");
-            assert_eq!(
-                calls(&f),
-                [mounted, "LoopSetup read-only=Some(true)", mounted]
-            );
+            assert_eq!(calls(&f), [mounted, "LoopSetup read-only=Some(true)", mounted]);
         }
 
         #[test]
@@ -2922,10 +2583,7 @@ pub(crate) mod tests {
                 mount_failed_text(Mounting::Image, &e).as_deref(),
                 Some("disk.img holds no file system that can be opened.")
             );
-            assert_eq!(
-                calls(&f),
-                ["LoopSetup read-only=Some(true)", "Delete loop0"]
-            );
+            assert_eq!(calls(&f), ["LoopSetup read-only=Some(true)", "Delete loop0"]);
         }
 
         #[test]
@@ -2936,10 +2594,7 @@ pub(crate) mod tests {
             let at = loop0(&f);
             f.udisks.set_label(&at, "PHOTOS").expect("labelled");
             assert_eq!(calls(&f), ["SetLabel loop0 PHOTOS"]);
-            let long = f
-                .udisks
-                .set_label(&at, "HOLIDAY PHOTOS")
-                .expect_err("too long");
+            let long = f.udisks.set_label(&at, "HOLIDAY PHOTOS").expect_err("too long");
             assert_eq!(long.kind, ErrorKind::Other);
             assert_eq!(
                 long.message,
@@ -2971,11 +2626,7 @@ pub(crate) mod tests {
             }
             let e = f.udisks.set_label(&at, "MUSIC").expect_err("swapped");
             assert_eq!(e.kind, ErrorKind::Changed);
-            assert_eq!(
-                calls(&f),
-                [QUIET, PROMPT],
-                "the other file system keeps its label"
-            );
+            assert_eq!(calls(&f), [QUIET, PROMPT], "the other file system keeps its label");
         }
 
         #[test]
@@ -2989,10 +2640,7 @@ pub(crate) mod tests {
                 (st.password, st.prompt) = (true, Prompt::NotKept);
             }
             f.udisks.set_label(&at, "PHOTOS").expect("labelled");
-            assert_eq!(
-                calls(&f),
-                [QUIET, "SetLabel loop0 PHOTOS after its own prompt"]
-            );
+            assert_eq!(calls(&f), [QUIET, "SetLabel loop0 PHOTOS after its own prompt"]);
         }
 
         #[test]
@@ -3006,10 +2654,7 @@ pub(crate) mod tests {
                 (st.password, st.prompt) = (true, Prompt::KeptForAnother);
             }
             f.udisks.set_label(&at, "PHOTOS").expect("labelled");
-            assert_eq!(
-                calls(&f),
-                [QUIET, PROMPT, "SetLabel loop0 PHOTOS after its own prompt"]
-            );
+            assert_eq!(calls(&f), [QUIET, PROMPT, "SetLabel loop0 PHOTOS after its own prompt"]);
         }
 
         #[test]
@@ -3046,13 +2691,8 @@ pub(crate) mod tests {
             f.udisks.mount_image(&f.file).expect("mounted");
             f.state.lock().unwrap().calls.clear();
             let snap = f.udisks.snapshot().unwrap();
-            f.udisks
-                .eject_image(&snap, &format!("{BD}/loop0"))
-                .expect("ejected");
-            assert_eq!(
-                calls(&f),
-                ["Unmount loop0p1", "Unmount loop0p2", "Delete loop0"]
-            );
+            f.udisks.eject_image(&snap, &format!("{BD}/loop0")).expect("ejected");
+            assert_eq!(calls(&f), ["Unmount loop0p1", "Unmount loop0p2", "Delete loop0"]);
         }
 
         #[test]
@@ -3064,10 +2704,8 @@ pub(crate) mod tests {
             f.state.lock().unwrap().calls.clear();
             f.state.lock().unwrap().busy = Some("loop0p2");
             let snap = f.udisks.snapshot().unwrap();
-            let e = f
-                .udisks
-                .eject_image(&snap, &format!("{BD}/loop0"))
-                .expect_err("PHOTOS is busy");
+            let e =
+                f.udisks.eject_image(&snap, &format!("{BD}/loop0")).expect_err("PHOTOS is busy");
             assert_eq!(calls(&f), ["Unmount loop0p1"], "the loop device stays");
             assert_eq!(
                 eject_failed_text("NEWDATA", &e).as_deref(),
@@ -3146,12 +2784,8 @@ pub(crate) mod tests {
             let path = |p: &str| OwnedObjectPath::try_from(p.to_string()).unwrap();
             let mut m = Objects::new();
             for (name, ejects, powers_off) in DRIVES {
-                let mut d = drive(
-                    "Vendor",
-                    name,
-                    name != "Ssd",
-                    if name == "Ssd" { "" } else { "usb" },
-                );
+                let mut d =
+                    drive("Vendor", name, name != "Ssd", if name == "Ssd" { "" } else { "usb" });
                 let p = d.get_mut(DRIVE_IFACE).unwrap();
                 p.insert("Optical".into(), b(name == "Cd"));
                 p.insert("Ejectable".into(), b(ejects));
@@ -3190,10 +2824,7 @@ pub(crate) mod tests {
                 }
                 let mut ifaces = HashMap::from([
                     (BLOCK_IFACE.to_string(), blk),
-                    (
-                        FILESYSTEM_IFACE.to_string(),
-                        props(vec![("MountPoints", aay(&[&at]))]),
-                    ),
+                    (FILESYSTEM_IFACE.to_string(), props(vec![("MountPoints", aay(&[&at]))])),
                 ]);
                 if st.swap == Some(name) {
                     ifaces.remove(FILESYSTEM_IFACE);
@@ -3328,21 +2959,12 @@ pub(crate) mod tests {
                 b.build().await.expect("serve")
             });
             let client = zbus::block_on(async {
-                zbus::connection::Builder::address(bus.1.as_str())
-                    .build()
-                    .await
-                    .expect("connect")
+                zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("connect")
             });
             let sys = tempfile::tempdir().unwrap();
             let mut udisks = Udisks::on(client);
             udisks.sys = sys.path().to_path_buf();
-            Some(Fake {
-                udisks,
-                state,
-                sys,
-                _service: service,
-                _bus: bus,
-            })
+            Some(Fake { udisks, state, sys, _service: service, _bus: bus })
         }
 
         impl Fake {
@@ -3357,12 +2979,7 @@ pub(crate) mod tests {
 
             /// Stacks kernel device `holder` on block device `name` in the fake sysfs.
             fn hold(&self, name: &str, holder: &str) {
-                let dir = self
-                    .sys
-                    .path()
-                    .join("class/block")
-                    .join(name)
-                    .join("holders");
+                let dir = self.sys.path().join("class/block").join(name).join("holders");
                 std::fs::create_dir_all(dir.join(holder)).unwrap();
             }
         }
@@ -3373,10 +2990,7 @@ pub(crate) mod tests {
                 return;
             };
             f.remove("Stick").expect("removed");
-            assert_eq!(
-                f.calls(),
-                ["Unmount sdb1", "Unmount sdb2", "PowerOff Stick"]
-            );
+            assert_eq!(f.calls(), ["Unmount sdb1", "Unmount sdb2", "PowerOff Stick"]);
         }
 
         #[test]
@@ -3395,10 +3009,7 @@ pub(crate) mod tests {
             };
             f.remove("Reader").expect("ejected");
             f.remove("Bay").expect("unmounted");
-            assert_eq!(
-                f.calls(),
-                ["Unmount mmcblk0p1", "Eject Reader", "Unmount sdd1"]
-            );
+            assert_eq!(f.calls(), ["Unmount mmcblk0p1", "Eject Reader", "Unmount sdd1"]);
         }
 
         #[test]
@@ -3413,26 +3024,17 @@ pub(crate) mod tests {
 
         #[test]
         fn a_refused_lock_leaves_the_encrypted_stick_powered() {
-            let Some(f) = fake(State {
-                lock_fails: true,
-                ..State::default()
-            }) else {
+            let Some(f) = fake(State { lock_fails: true, ..State::default() }) else {
                 return;
             };
             let e = f.remove("Vault").expect_err("not locked");
-            assert_eq!(
-                e.message,
-                "Error locking /dev/dm-0: Device or resource busy"
-            );
+            assert_eq!(e.message, "Error locking /dev/dm-0: Device or resource busy");
             assert_eq!(f.calls(), ["Unmount dm_2d0"]);
         }
 
         #[test]
         fn a_refused_power_off_is_an_error_rather_than_safe_to_remove() {
-            let Some(f) = fake(State {
-                power_off_fails: true,
-                ..State::default()
-            }) else {
+            let Some(f) = fake(State { power_off_fails: true, ..State::default() }) else {
                 return;
             };
             let e = f.remove("Stick").expect_err("still held");
@@ -3459,10 +3061,8 @@ pub(crate) mod tests {
                 ("0 2", Goes::Never, Some(REFUSED)),
                 ("0 2", Goes::ByPowerOff, None),
             ] {
-                let Some(f) = fake(State {
-                    power_off_fails: says.is_some(),
-                    ..State::default()
-                }) else {
+                let Some(f) = fake(State { power_off_fails: says.is_some(), ..State::default() })
+                else {
                     return;
                 };
                 let block = f.sys.path().join("class/block/sdb1");
@@ -3477,10 +3077,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_power_off_without_an_answer_says_not_to_unplug_the_drive() {
-            let Some(f) = fake(State {
-                power_off_silent: true,
-                ..State::default()
-            }) else {
+            let Some(f) = fake(State { power_off_silent: true, ..State::default() }) else {
                 return;
             };
             let e = f.remove("Stick").expect_err("no answer");
@@ -3506,10 +3103,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_stick_holding_a_system_volume_is_refused_before_any_call() {
-            let Some(f) = fake(State {
-                home: Some("sdb2"),
-                ..State::default()
-            }) else {
+            let Some(f) = fake(State { home: Some("sdb2"), ..State::default() }) else {
                 return;
             };
             let e = f.remove("Stick").expect_err("holds /home");
@@ -3524,10 +3118,7 @@ pub(crate) mod tests {
         fn a_stick_with_swap_or_a_volume_stacked_on_it_is_refused_before_any_call() {
             const HELD: &str = "Part of this drive is in use as swap space or by an LVM or RAID \
                                 volume, so it cannot be removed safely.";
-            let Some(f) = fake(State {
-                swap: Some("sdb2"),
-                ..State::default()
-            }) else {
+            let Some(f) = fake(State { swap: Some("sdb2"), ..State::default() }) else {
                 return;
             };
             assert_eq!(f.remove("Stick").expect_err("swap").message, HELD);
@@ -3539,10 +3130,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_busy_file_system_stops_the_removal_with_udisks_reason() {
-            let Some(f) = fake(State {
-                busy: Some("sdb2"),
-                ..State::default()
-            }) else {
+            let Some(f) = fake(State { busy: Some("sdb2"), ..State::default() }) else {
                 return;
             };
             let e = f.remove("Stick").expect_err("busy");
@@ -3555,10 +3143,7 @@ pub(crate) mod tests {
 
         #[test]
         fn a_refused_unmount_stops_the_removal() {
-            let Some(f) = fake(State {
-                denied: Some("sdb1"),
-                ..State::default()
-            }) else {
+            let Some(f) = fake(State { denied: Some("sdb1"), ..State::default() }) else {
                 return;
             };
             let e = f.remove("Stick").expect_err("refused");

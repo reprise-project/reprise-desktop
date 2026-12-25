@@ -273,20 +273,12 @@ fn toolbar() -> Form {
         .enumerate()
         .map(|(i, (id, label))| {
             let x = PAD + i as i32 * (BUTTON_W + GAP);
-            Item::button(
-                id,
-                Rect::new(x, PAD, BUTTON_W, BUTTON_H),
-                label,
-                true,
-                false,
-            )
+            Item::button(id, Rect::new(x, PAD, BUTTON_W, BUTTON_H), label, true, false)
         })
         .collect();
     let x = PAD + BUTTONS.len() as i32 * (BUTTON_W + GAP) + 2 * GAP;
     items.push(Item::label_at(PAGE, x, PAD + 5, PAGE_W, ""));
-    let mut f = Form::new(items)
-        .set_in(DialogFont::ShellDlg)
-        .labels_at_ink();
+    let mut f = Form::new(items).set_in(DialogFont::ShellDlg).labels_at_ink();
     f.focus_id(CLOSE);
     f
 }
@@ -350,10 +342,7 @@ pub fn sheet_size(paper: (i32, i32), zoom: Zoom, room: Rect, s: i32) -> (u32, u3
     let (w, h) = match zoom {
         Zoom::Actual => {
             let dpi = SCREEN_DPI * s;
-            (
-                pagesetup::px(paper.0, dpi) as i64,
-                pagesetup::px(paper.1, dpi) as i64,
-            )
+            (pagesetup::px(paper.0, dpi) as i64, pagesetup::px(paper.1, dpi) as i64)
         }
         Zoom::Page => {
             let rw = ((room.width - 2 * INSET - SHADOW) * s) as i64;
@@ -395,19 +384,11 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pv: &Preview, lay: &
             0 => tr!("printpreview-laying-out"),
             _ => tr!("printpreview-drawing"),
         };
-        let r = Rect::new(
-            lay.bar.x,
-            lay.bar.bottom(),
-            lay.bar.width,
-            lay.view.view.height,
-        );
+        let r = Rect::new(lay.bar.x, lay.bar.bottom(), lay.bar.width, lay.view.view.height);
         imageview::draw_message(c, text, r, &note, (ground, p.cs.button_hilight), px);
         return;
     };
-    let src = Source {
-        picture: sheet,
-        rendered: Some(sheet),
-    };
+    let src = Source { picture: sheet, rendered: Some(sheet) };
     imageview::draw(c, p, &pv.view, src, &lay.view, ground);
     let (ox, oy) = pv.view.origin(&lay.view);
     let s = lay.view.s;
@@ -417,14 +398,8 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, pv: &Preview, lay: &
     let clip = lay.view.device_view();
     c.in_device_px(|c| {
         c.with_clip(clip, |c| {
-            c.fill_rect(
-                Rect::new(ox + w + s, oy + SHADOW * s, SHADOW * s, h + s),
-                shadow,
-            );
-            c.fill_rect(
-                Rect::new(ox + SHADOW * s, oy + h + s, w + s, SHADOW * s),
-                shadow,
-            );
+            c.fill_rect(Rect::new(ox + w + s, oy + SHADOW * s, SHADOW * s, h + s), shadow);
+            c.fill_rect(Rect::new(ox + SHADOW * s, oy + h + s, w + s, SHADOW * s), shadow);
             for edge in [
                 Rect::new(ox - s, oy - s, w + 2 * s, s),
                 Rect::new(ox - s, oy + h, w + 2 * s, s),
@@ -450,11 +425,7 @@ pub fn access(
         0 => tr!("printpreview-laying-out"),
         _ => pv.label(),
     };
-    tree.push(
-        parent,
-        "sheet",
-        access::titled(Role::Image, lay.view.view, &name),
-    );
+    tree.push(parent, "sheet", access::titled(Role::Image, lay.view.view, &name));
     focus
 }
 

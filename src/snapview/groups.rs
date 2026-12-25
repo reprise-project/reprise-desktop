@@ -82,9 +82,7 @@ impl Snapping {
         with: Option<WindowId>,
     ) -> Vec<Rect> {
         let same = |g: &Group| g.output == output && g.desktop == desktop && g.layout == *layout;
-        let joined = with
-            .and_then(|m| self.group_index(m))
-            .filter(|&i| same(&self.groups[i]));
+        let joined = with.and_then(|m| self.group_index(m)).filter(|&i| same(&self.groups[i]));
         match joined {
             Some(i) => {
                 let leader = self.groups[i].members[0].1;
@@ -206,8 +204,7 @@ impl Snapping {
         layout: &ZoneLayout,
         live: &dyn Fn(WindowId) -> bool,
     ) -> bool {
-        self.active_on(output, live)
-            .is_some_and(|a| a.layout == *layout)
+        self.active_on(output, live).is_some_and(|a| a.layout == *layout)
     }
 
     /// Makes the newest live group of `layout` there, if any, the active layout, so a window
@@ -403,13 +400,11 @@ impl Snapping {
         }
         let group = self.group_of(w);
         let joins = self.landing(output, &layout, true, work, &live).0;
-        let occupant = from
-            .filter(|_| joins.is_some() && joins == group)
-            .and_then(|f| {
-                let g = &self.groups[self.group_index(w)?];
-                let o = (g.members.iter()).find(|&&(z, m)| z == zone && m != w && live(m))?;
-                Some((o.1, f))
-            });
+        let occupant = from.filter(|_| joins.is_some() && joins == group).and_then(|f| {
+            let g = &self.groups[self.group_index(w)?];
+            let o = (g.members.iter()).find(|&&(z, m)| z == zone && m != w && live(m))?;
+            Some((o.1, f))
+        });
         let zones = self.apply(w, output, layout, explicit, true, work, zone, &live)?;
         if let Some((o, f)) = occupant
             && let Some(i) = self.group_index(w)
@@ -420,10 +415,7 @@ impl Snapping {
             let id = g.id;
             self.record(id);
         }
-        Some(KeyLanding {
-            zones,
-            swapped: occupant,
-        })
+        Some(KeyLanding { zones, swapped: occupant })
     }
 
     /// An on-screen member holding the zone is covered and leaves.
@@ -443,8 +435,7 @@ impl Snapping {
         let Some(g) = self.groups.iter_mut().find(|g| g.id == id) else {
             return Vec::new();
         };
-        g.members
-            .retain(|&(z, m)| m != w && (z != zone || !live(m)));
+        g.members.retain(|&(z, m)| m != w && (z != zone || !live(m)));
         g.members.push((zone, w));
         let zones = g.splits.zones(work).to_vec();
         self.record(id);
@@ -458,15 +449,9 @@ impl Snapping {
         count: usize,
         live: impl Fn(WindowId) -> bool,
     ) -> Vec<usize> {
-        let members = self
-            .group_index(w)
-            .map_or(&[][..], |i| &self.groups[i].members);
+        let members = self.group_index(w).map_or(&[][..], |i| &self.groups[i].members);
         (0..count)
-            .filter(|z| {
-                !members
-                    .iter()
-                    .any(|&(mz, m)| mz == *z && (m == w || live(m)))
-            })
+            .filter(|z| !members.iter().any(|&(mz, m)| mz == *z && (m == w || live(m))))
             .collect()
     }
 
@@ -476,12 +461,7 @@ impl Snapping {
             let group = self.groups[i].clone();
             let zone = group.members.iter().find(|m| m.1 == w)?.0;
             let active = (self.active.get(&(group.output.clone(), group.desktop))).cloned();
-            Some(MoveUndo {
-                window: w,
-                group,
-                zone,
-                active,
-            })
+            Some(MoveUndo { window: w, group, zone, active })
         });
     }
 
@@ -499,10 +479,7 @@ impl Snapping {
                 g.members.retain(|&(z, _)| z != u.zone);
                 g.members.push((u.zone, w));
             }
-            None => self.groups.push(Group {
-                members: vec![(u.zone, w)],
-                ..u.group.clone()
-            }),
+            None => self.groups.push(Group { members: vec![(u.zone, w)], ..u.group.clone() }),
         }
         if let Some(a) = u.active {
             let key = (u.group.output.clone(), u.group.desktop);
@@ -530,10 +507,8 @@ impl Snapping {
     /// Undoes [`Self::take_out`]. Active layouts come back only where none took their place.
     pub fn put_back(&mut self, left: LeftGroups, ws: &[WindowId]) {
         for saved in left.groups {
-            let back: Vec<(usize, WindowId)> = (saved.members.iter())
-                .copied()
-                .filter(|m| ws.contains(&m.1))
-                .collect();
+            let back: Vec<(usize, WindowId)> =
+                (saved.members.iter()).copied().filter(|m| ws.contains(&m.1)).collect();
             if back.is_empty() {
                 continue;
             }
@@ -543,10 +518,7 @@ impl Snapping {
             let id = saved.id;
             match self.groups.iter_mut().find(|g| g.id == id) {
                 Some(g) => g.members.extend(back),
-                None => self.groups.push(Group {
-                    members: back,
-                    ..saved
-                }),
+                None => self.groups.push(Group { members: back, ..saved }),
             }
             self.record(id);
         }
@@ -560,10 +532,7 @@ impl Snapping {
     }
 
     pub fn shares_group(&self, a: WindowId, b: WindowId) -> bool {
-        a == b
-            || self
-                .group_of(a)
-                .is_some_and(|g| self.group_of(b) == Some(g))
+        a == b || self.group_of(a).is_some_and(|g| self.group_of(b) == Some(g))
     }
 
     pub fn group_of(&self, w: WindowId) -> Option<u64> {
@@ -616,20 +585,14 @@ impl Snapping {
                 continue;
             }
             let old = (g.output.clone(), g.desktop);
-            let layout = (self
-                .active
-                .get(&old)
-                .filter(|a| a.layout == g.layout)
-                .cloned())
-            .unwrap_or_else(|| ActiveLayout {
-                layout: g.layout.clone(),
-                explicit: false,
-                splits: g.splits.clone(),
-                by_corner: false,
-            });
-            self.active
-                .entry((g.output.clone(), current))
-                .or_insert(layout);
+            let layout = (self.active.get(&old).filter(|a| a.layout == g.layout).cloned())
+                .unwrap_or_else(|| ActiveLayout {
+                    layout: g.layout.clone(),
+                    explicit: false,
+                    splits: g.splits.clone(),
+                    by_corner: false,
+                });
+            self.active.entry((g.output.clone(), current)).or_insert(layout);
             self.groups[i].desktop = current;
             self.drop_unheld_layout(&old);
         }
@@ -645,9 +608,7 @@ impl Snapping {
             return (followers, None);
         };
         let followed: Vec<Edges> = partners.iter().map(|p| p.side).collect();
-        let kept: Vec<Edges> = (followed.iter().copied())
-            .chain(open.iter().map(|o| o.0))
-            .collect();
+        let kept: Vec<Edges> = (followed.iter().copied()).chain(open.iter().map(|o| o.0)).collect();
         let off_zone = crate::snap::lone_side(start, r, edges, &kept);
         let kept = if off_zone { followed } else { kept };
         let mut moves: Vec<(bool, i32, i32)> = Vec::new();
@@ -658,20 +619,12 @@ impl Snapping {
             }
             done.push(side);
             let vertical = side == Edges::LEFT || side == Edges::RIGHT;
-            let (from, to) = (
-                crate::snap::side_at(start, side),
-                crate::snap::side_at(r, side),
-            );
+            let (from, to) = (crate::snap::side_at(start, side), crate::snap::side_at(r, side));
             if from != to {
                 moves.push((vertical, from, to));
             }
         }
-        let end = SizeEnd {
-            window,
-            start,
-            moves,
-            off_zone,
-        };
+        let end = SizeEnd { window, start, moves, off_zone };
         (followers, Some(end))
     }
 
@@ -694,15 +647,9 @@ impl Snapping {
             return;
         };
         let g = &mut self.groups[i];
-        let from = (
-            std::mem::replace(&mut g.output, output.to_string()),
-            g.desktop,
-        );
+        let from = (std::mem::replace(&mut g.output, output.to_string()), g.desktop);
         let layout = g.layout.clone();
-        if let Some(a) = (self.active.get(&from))
-            .filter(|a| a.layout == layout)
-            .cloned()
-        {
+        if let Some(a) = (self.active.get(&from)).filter(|a| a.layout == layout).cloned() {
             self.active.entry((output.to_string(), from.1)).or_insert(a);
         }
     }
@@ -813,11 +760,7 @@ impl Snapping {
             .filter(|&&(_, m)| m != w && live(m))
             .filter_map(|&(z, _)| zones.get(z).copied())
             .collect();
-        Some(crate::snap::tiled_sides(
-            *zones.get(own)?,
-            g.splits.work(),
-            &others,
-        ))
+        Some(crate::snap::tiled_sides(*zones.get(own)?, g.splits.work(), &others))
     }
 
     fn group_index(&self, w: WindowId) -> Option<usize> {

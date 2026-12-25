@@ -20,16 +20,10 @@ pub enum TrayMsg {
 /// "Pixel: 80%, charging", or the name alone before a charge is reported.
 pub fn status(d: &Device) -> String {
     match d.battery {
-        Some(b) if b.charging => tr!(
-            "status-charging",
-            name = d.name.as_str(),
-            charge = b.charge.to_string()
-        ),
-        Some(b) => tr!(
-            "status",
-            name = d.name.as_str(),
-            charge = b.charge.to_string()
-        ),
+        Some(b) if b.charging => {
+            tr!("status-charging", name = d.name.as_str(), charge = b.charge.to_string())
+        }
+        Some(b) => tr!("status", name = d.name.as_str(), charge = b.charge.to_string()),
         None => d.name.clone(),
     }
 }
@@ -38,32 +32,22 @@ pub fn status(d: &Device) -> String {
 pub fn rows(devices: &[Device]) -> Rows<TrayMsg> {
     let mut rows = Rows::default();
     if devices.is_empty() {
-        rows.add(TrayMsg::NoDevices, |id| {
-            Node::inert(id, tr!("menu-no-devices"))
-        });
+        rows.add(TrayMsg::NoDevices, |id| Node::inert(id, tr!("menu-no-devices")));
     }
     for d in devices {
-        rows.add(TrayMsg::Status(d.id.clone()), |id| {
-            Node::inert(id, status(d))
-        });
+        rows.add(TrayMsg::Status(d.id.clone()), |id| Node::inert(id, status(d)));
         if d.ring {
-            rows.add(TrayMsg::Ring(d.id.clone()), |id| {
-                Node::row(id, tr!("menu-ring")).marked()
-            });
+            rows.add(TrayMsg::Ring(d.id.clone()), |id| Node::row(id, tr!("menu-ring")).marked());
         }
         if d.share {
-            rows.add(TrayMsg::Send(d.id.clone()), |id| {
-                Node::row(id, tr!("menu-send")).marked()
-            });
+            rows.add(TrayMsg::Send(d.id.clone()), |id| Node::row(id, tr!("menu-send")).marked());
         }
         rows.separator();
     }
     if devices.is_empty() {
         rows.separator();
     }
-    rows.add(TrayMsg::Settings, |id| {
-        Node::row(id, tr!("menu-settings")).marked().as_default()
-    });
+    rows.add(TrayMsg::Settings, |id| Node::row(id, tr!("menu-settings")).marked().as_default());
     rows
 }
 
@@ -109,11 +93,7 @@ pub fn start(waker: repriseapp::Waker) -> reprisetray::Started {
         notify_icon: "phone",
         raise: Raise::Activate,
     };
-    reprisetray::start(
-        config,
-        shown(None),
-        std::sync::Arc::new(move || waker.wake()),
-    )
+    reprisetray::start(config, shown(None), std::sync::Arc::new(move || waker.wake()))
 }
 
 #[cfg(test)]
@@ -133,9 +113,7 @@ mod tests {
     }
 
     fn labels(devices: &[Device]) -> Vec<(String, bool)> {
-        (rows(devices).into_nodes().into_iter())
-            .map(|n| (n.label, n.enabled))
-            .collect()
+        (rows(devices).into_nodes().into_iter()).map(|n| (n.label, n.enabled)).collect()
     }
 
     #[test]
@@ -170,33 +148,18 @@ mod tests {
             ]
         );
         assert_eq!(tooltip(&devices), "Pixel: 80%, charging\nTab");
-        assert_eq!(
-            status(&phone("p", "Pixel", Some((15, false)))),
-            "Pixel: 15%"
-        );
+        assert_eq!(status(&phone("p", "Pixel", Some((15, false)))), "Pixel: 15%");
     }
 
     #[test]
     fn clicks_map_to_their_device_and_status_rows_do_nothing() {
-        let devices = [
-            phone("p1", "Pixel", Some((80, false))),
-            phone("p2", "Moto", None),
-        ];
+        let devices = [phone("p1", "Pixel", Some((80, false))), phone("p2", "Moto", None)];
         let click = |row: TrayMsg| translate(Rows::clicked(&row), &devices);
-        assert_eq!(
-            click(TrayMsg::Ring("p2".into())),
-            Some(TrayMsg::Ring("p2".into()))
-        );
-        assert_eq!(
-            click(TrayMsg::Send("p1".into())),
-            Some(TrayMsg::Send("p1".into()))
-        );
+        assert_eq!(click(TrayMsg::Ring("p2".into())), Some(TrayMsg::Ring("p2".into())));
+        assert_eq!(click(TrayMsg::Send("p1".into())), Some(TrayMsg::Send("p1".into())));
         assert_eq!(click(TrayMsg::Settings), Some(TrayMsg::Settings));
         assert_eq!(click(TrayMsg::Status("p1".into())), None);
-        assert_eq!(
-            translate(Msg::Activate(0, 0), &devices),
-            Some(TrayMsg::Settings)
-        );
+        assert_eq!(translate(Msg::Activate(0, 0), &devices), Some(TrayMsg::Settings));
         assert_eq!(translate(Msg::Scroll(1), &devices), None);
         let settings = rows(&devices).into_nodes().into_iter().last().unwrap();
         assert!(settings.default, "a left click opens the settings");
@@ -212,10 +175,6 @@ mod tests {
             panic!("an icon with art");
         };
         assert_eq!(art, "phone");
-        assert_eq!(
-            *icon,
-            Icon::Name("phone".into()),
-            "a theme icon for other hosts"
-        );
+        assert_eq!(*icon, Icon::Name("phone".into()), "a theme icon for other hosts");
     }
 }

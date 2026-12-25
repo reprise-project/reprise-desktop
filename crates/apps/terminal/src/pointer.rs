@@ -178,11 +178,7 @@ pub fn wheel(rows: i32, cell: CellAt, mode: TermMode) -> Wheel {
         return Wheel::Write(one.repeat(n));
     }
     if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
-        let lead = if mode.contains(TermMode::APP_CURSOR) {
-            b'O'
-        } else {
-            b'['
-        };
+        let lead = if mode.contains(TermMode::APP_CURSOR) { b'O' } else { b'[' };
         let arrow = if rows < 0 { b'A' } else { b'B' };
         return Wheel::Write([0x1b, lead, arrow].repeat(n));
     }
@@ -209,13 +205,9 @@ impl Terminal {
             {
                 self.bar_press(x, y, button, ctx)
             }
-            PointerInput::Press {
-                x,
-                y,
-                button,
-                time,
-                mods,
-            } if self.w.chrome.press.is_none() && grid.contains(x, y) => {
+            PointerInput::Press { x, y, button, time, mods }
+                if self.w.chrome.press.is_none() && grid.contains(x, y) =>
+            {
                 self.grid_press(x, y, button, time, mods, ctx)
             }
             PointerInput::Motion { x, y } if self.w.bar.holding() => self.bar_drag(x, y, ctx),
@@ -250,9 +242,7 @@ impl Terminal {
             }
             PointerInput::Leave if !self.w.bar.holding() => {
                 let lit = self.w.bar.leave() && ctx.styled();
-                let reply = self
-                    .chrome_pointer(p, ctx)
-                    .and(self.hover(None, None, (0, 0)));
+                let reply = self.chrome_pointer(p, ctx).and(self.hover(None, None, (0, 0)));
                 match lit {
                     true => reply.and(Reply::redraw()),
                     false => reply,
@@ -280,20 +270,14 @@ impl Terminal {
         if let Some(tab) = self.w.tabs.current() {
             tab.scroll(Scroll::Delta(-rows as i32));
         }
-        Reply {
-            tick: self.w.bar.ticking(),
-            ..Reply::redraw()
-        }
+        Reply { tick: self.w.bar.ticking(), ..Reply::redraw() }
     }
 
     fn bar_drag(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
         let Some((sb, bar, thumb_min)) = self.bar_at(ctx) else {
             return Reply::none();
         };
-        let lit = self
-            .w
-            .bar
-            .hover(termgrid::bar_hit(sb, bar, thumb_min, x, y));
+        let lit = self.w.bar.hover(termgrid::bar_hit(sb, bar, thumb_min, x, y));
         let to = self
             .w
             .bar
@@ -326,11 +310,7 @@ impl Terminal {
         if let Some(tab) = self.w.tabs.current().filter(|_| rows != 0) {
             tab.scroll(Scroll::Delta(-rows as i32));
         }
-        Reply {
-            redraw: rows != 0,
-            tick: self.w.bar.ticking(),
-            ..Reply::none()
-        }
+        Reply { redraw: rows != 0, tick: self.w.bar.ticking(), ..Reply::none() }
     }
 
     /// Pulls the point inside the grid's cells first.
@@ -387,19 +367,12 @@ impl Terminal {
         }
         match button {
             BTN_LEFT => {
-                let clicks = self
-                    .w
-                    .mouse
-                    .clicks
-                    .press(ctx.theme.metrics.click(x, y, time));
+                let clicks = self.w.mouse.clicks.press(ctx.theme.metrics.click(x, y, time));
                 tab.with_term(|t| select(t, kind(clicks), cell, hit.side));
                 self.w.mouse.selecting = true;
                 Reply::redraw()
             }
-            BTN_MIDDLE => Reply {
-                paste_primary: true,
-                ..Default::default()
-            },
+            BTN_MIDDLE => Reply { paste_primary: true, ..Default::default() },
             BTN_RIGHT => {
                 let selected = tab.selection().is_some_and(|s| !s.is_empty());
                 self.open_grid_menu(self.address_at(cell), selected, (x, y), ctx, false)
@@ -414,10 +387,7 @@ impl Terminal {
             return Reply::none();
         };
         tab.with_term(select_all);
-        Reply {
-            copy_primary: tab.selection().filter(|s| !s.is_empty()),
-            ..Reply::redraw()
-        }
+        Reply { copy_primary: tab.selection().filter(|s| !s.is_empty()), ..Reply::redraw() }
     }
 
     fn grid_drag(&mut self, x: i32, y: i32, ctx: &Ctx) -> Reply {
@@ -483,13 +453,7 @@ impl Terminal {
             Some(_) => Some(TipOn::Link(m.hovers)),
             None => button,
         };
-        let rest = Rest::moved(
-            was.map(|t| t.rest),
-            on,
-            at,
-            shown,
-            std::time::Instant::now(),
-        );
+        let rest = Rest::moved(was.map(|t| t.rest), on, at, shown, std::time::Instant::now());
         let kept = shown && rest == was.map(|t| t.rest);
         m.tip = rest.map(|rest| Tip { rest, shown: kept });
         let gone = shown && !kept;
@@ -515,10 +479,7 @@ impl Terminal {
             t.shown = true;
             return Reply::redraw();
         }
-        Reply {
-            tick: true,
-            ..Reply::none()
-        }
+        Reply { tick: true, ..Reply::none() }
     }
 
     /// The next motion over its link or button waits afresh.
@@ -639,16 +600,12 @@ impl Terminal {
     /// A file waits for the token the reply asks for ([`Terminal::open_file`]).
     pub(crate) fn open_target(&mut self, target: links::Target) -> Reply {
         match target {
-            links::Target::Uri(uri) => Reply {
-                spawn: vec![vec!["xdg-open".into(), uri.into()]],
-                ..Reply::none()
-            },
+            links::Target::Uri(uri) => {
+                Reply { spawn: vec![vec!["xdg-open".into(), uri.into()]], ..Reply::none() }
+            }
             links::Target::File(path) => {
                 self.files.push_back(path);
-                Reply {
-                    handoffs: 1,
-                    ..Reply::none()
-                }
+                Reply { handoffs: 1, ..Reply::none() }
             }
         }
     }
@@ -686,11 +643,7 @@ mod tests {
     fn drag_selects_simple() {
         let mut t = term("hello world\r\nsecond line");
         select(&mut t, SelectionType::Simple, (2, 0), Side::Left);
-        assert_eq!(
-            t.selection_to_string(),
-            None,
-            "a press alone selects nothing"
-        );
+        assert_eq!(t.selection_to_string(), None, "a press alone selects nothing");
         extend(&mut t, (3, 1), Side::Right);
         assert_eq!(t.selection_to_string().as_deref(), Some("llo world\nseco"));
     }
@@ -721,34 +674,15 @@ mod tests {
     fn mouse_report_sgr() {
         let sgr = TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
         assert_eq!(report(0, true, (4, 2), sgr), Some(b"\x1b[<0;5;3M".to_vec()));
-        assert_eq!(
-            report(0, false, (4, 2), sgr),
-            Some(b"\x1b[<0;5;3m".to_vec())
-        );
-        let ctrl = Mods {
-            ctrl: true,
-            ..Mods::default()
-        };
-        assert_eq!(
-            report(2 + mods_code(ctrl), true, (0, 0), sgr),
-            Some(b"\x1b[<18;1;1M".to_vec())
-        );
+        assert_eq!(report(0, false, (4, 2), sgr), Some(b"\x1b[<0;5;3m".to_vec()));
+        let ctrl = Mods { ctrl: true, ..Mods::default() };
+        assert_eq!(report(2 + mods_code(ctrl), true, (0, 0), sgr), Some(b"\x1b[<18;1;1M".to_vec()));
         let normal = TermMode::MOUSE_REPORT_CLICK;
         assert_eq!(report(0, true, (4, 2), normal), Some(b"\x1b[M %#".to_vec()));
-        assert_eq!(
-            report(1, false, (4, 2), normal),
-            Some(b"\x1b[M#%#".to_vec())
-        );
-        assert_eq!(
-            report(0, true, (223, 0), normal),
-            None,
-            "past the normal limit"
-        );
+        assert_eq!(report(1, false, (4, 2), normal), Some(b"\x1b[M#%#".to_vec()));
+        assert_eq!(report(0, true, (223, 0), normal), None, "past the normal limit");
         let utf8 = normal | TermMode::UTF8_MOUSE;
-        assert_eq!(
-            report(0, true, (200, 0), utf8),
-            Some("\x1b[M \u{e9}!".as_bytes().to_vec())
-        );
+        assert_eq!(report(0, true, (200, 0), utf8), Some("\x1b[M \u{e9}!".as_bytes().to_vec()));
     }
 
     #[test]
@@ -757,18 +691,9 @@ mod tests {
         assert_eq!(wheel(-3, (0, 0), plain), Wheel::Scroll(3));
         assert_eq!(wheel(3, (0, 0), plain), Wheel::Scroll(-3));
         let alt = plain | TermMode::ALT_SCREEN;
-        assert_eq!(
-            wheel(-2, (0, 0), alt),
-            Wheel::Write(b"\x1b[A\x1b[A".to_vec())
-        );
-        assert_eq!(
-            wheel(1, (0, 0), alt | TermMode::APP_CURSOR),
-            Wheel::Write(b"\x1bOB".to_vec())
-        );
+        assert_eq!(wheel(-2, (0, 0), alt), Wheel::Write(b"\x1b[A\x1b[A".to_vec()));
+        assert_eq!(wheel(1, (0, 0), alt | TermMode::APP_CURSOR), Wheel::Write(b"\x1bOB".to_vec()));
         let sgr = alt | TermMode::MOUSE_REPORT_CLICK | TermMode::SGR_MOUSE;
-        assert_eq!(
-            wheel(1, (1, 1), sgr),
-            Wheel::Write(b"\x1b[<65;2;2M".to_vec())
-        );
+        assert_eq!(wheel(1, (1, 1), sgr), Wheel::Write(b"\x1b[<65;2;2M".to_vec()));
     }
 }

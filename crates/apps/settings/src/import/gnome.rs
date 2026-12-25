@@ -44,10 +44,7 @@ impl Value {
 
 /// GVariant text: strings, booleans, numbers (a type word before them skipped), arrays and tuples.
 pub(super) fn parse_value(text: &str) -> Option<Value> {
-    let mut p = Parser {
-        s: text.as_bytes(),
-        at: 0,
-    };
+    let mut p = Parser { s: text.as_bytes(), at: 0 };
     let v = p.value()?;
     p.space();
     (p.at == p.s.len()).then_some(v)
@@ -76,10 +73,7 @@ impl Parser<'_> {
 
     fn word(&mut self) -> &str {
         let start = self.at;
-        while self
-            .peek()
-            .is_some_and(|c| c.is_ascii_alphanumeric() || b"_.-+".contains(&c))
-        {
+        while self.peek().is_some_and(|c| c.is_ascii_alphanumeric() || b"_.-+".contains(&c)) {
             self.at += 1;
         }
         std::str::from_utf8(&self.s[start..self.at]).unwrap_or("")
@@ -379,9 +373,7 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
     let get = |dir: &str, key: &str| keys.get(&(dir.to_string(), key.to_string()));
     let mut out = Vec::new();
 
-    let dark = get(INTERFACE, "color-scheme")
-        .and_then(Value::str)
-        .map(|s| s == "prefer-dark");
+    let dark = get(INTERFACE, "color-scheme").and_then(Value::str).map(|s| s == "prefer-dark");
     let picture = |key: &str| get(BACKGROUND, key).and_then(Value::str).and_then(uri_path);
     let dark_picture = picture("picture-uri-dark")
         .filter(|p| reprisefs::pictures::is_picture(std::path::Path::new(p)));
@@ -427,10 +419,7 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
             }
         }
         if !layouts.is_empty() {
-            out.push(Setting::Layouts {
-                layout: layouts.join(","),
-                variant: variants.join(","),
-            });
+            out.push(Setting::Layouts { layout: layouts.join(","), variant: variants.join(",") });
         }
     }
     if let Some(opts) = get(SOURCES, "xkb-options") {
@@ -441,11 +430,7 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
         out.push(Setting::LayoutPerWindow(b));
     }
     if get(KEYBOARD, "repeat").and_then(Value::bool) == Some(false) {
-        out.push(other(
-            &tr!("import-key-repeat"),
-            &tr!("import-off"),
-            super::no_setting(),
-        ));
+        out.push(other(&tr!("import-key-repeat"), &tr!("import-off"), super::no_setting()));
     }
     if let Some(ms) = get(KEYBOARD, "repeat-interval").and_then(Value::num)
         && ms > 0.0
@@ -525,11 +510,7 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
         out.push(Setting::TextSize(super::percent(f * 100.0)));
     }
     if let Some(c) = get(INTERFACE, "clock-format").and_then(Value::str) {
-        let shown = if c == "12h" {
-            &tr!("import-12-hour")
-        } else {
-            &tr!("import-24-hour")
-        };
+        let shown = if c == "12h" { &tr!("import-12-hour") } else { &tr!("import-24-hour") };
         out.push(other(&tr!("import-clock"), shown, super::clock_why()));
     }
     if let Some(t) = get(INTERFACE, "cursor-theme").and_then(Value::str) {
@@ -541,10 +522,9 @@ pub(super) fn settings(dump: &str) -> Vec<Setting> {
     if let Some(b) = get(INTERFACE, "enable-hot-corners").and_then(Value::bool) {
         out.push(Setting::HotCorner(b));
     }
-    for (key, what) in [
-        ("gtk-theme", tr!("import-gtk-theme")),
-        ("icon-theme", tr!("import-icon-theme")),
-    ] {
+    for (key, what) in
+        [("gtk-theme", tr!("import-gtk-theme")), ("icon-theme", tr!("import-icon-theme"))]
+    {
         if let Some(t) = get(INTERFACE, key).and_then(Value::str) {
             out.push(other(&what, t, super::look()));
         }

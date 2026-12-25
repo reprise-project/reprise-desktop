@@ -142,16 +142,11 @@ fn a_program_folder_that_cannot_be_listed_stays_whole() {
 #[test]
 fn the_largest_caches_stand_alone_and_the_rest_together() {
     let entry = |name: &str, size| (OsString::from(name), size);
-    let mut entries: Vec<_> = (1..=12)
-        .map(|i| entry(&format!("p{i:02}"), i * 10))
-        .collect();
+    let mut entries: Vec<_> = (1..=12).map(|i| entry(&format!("p{i:02}"), i * 10)).collect();
     entries.push(entry("empty", 0));
     let got = caches(entries);
     let names: Vec<_> = got.iter().map(Cache::name).collect();
-    assert_eq!(
-        names[..2],
-        [Some(OsStr::new("p12")), Some(OsStr::new("p11"))]
-    );
+    assert_eq!(names[..2], [Some(OsStr::new("p12")), Some(OsStr::new("p11"))]);
     assert_eq!((names.len(), names[10]), (11, None));
     assert_eq!(got[10].names, ["p02", "p01", "empty"]);
     assert_eq!(got[10].size, 30);
@@ -162,12 +157,7 @@ fn the_largest_caches_stand_alone_and_the_rest_together() {
 fn only_the_confirmed_caches_go() {
     let t = tempfile::tempdir().unwrap();
     let cache = t.path().join("cache");
-    for f in [
-        "browser/a",
-        "shaders/b",
-        "reprise/zip-undo/c",
-        "reprise/fonts",
-    ] {
+    for f in ["browser/a", "shaders/b", "reprise/zip-undo/c", "reprise/fonts"] {
         let f = cache.join(f);
         fs::create_dir_all(f.parent().unwrap()).unwrap();
         fs::write(f, vec![1u8; 64 * 1024]).unwrap();
@@ -175,9 +165,7 @@ fn only_the_confirmed_caches_go() {
     let p = places(&cache);
     let mut found = p.count(Part::Caches);
     assert_eq!(found.size, found.caches.iter().map(|c| c.size).sum::<u64>());
-    found
-        .caches
-        .retain(|c| c.name() != Some(OsStr::new("shaders")));
+    found.caches.retain(|c| c.name() != Some(OsStr::new("shaders")));
     assert!(p.left(Part::Caches, &found) >= 128 * 1024);
     fs::write(cache.join("later"), b"made after the count").unwrap();
     p.clean(Part::Caches, &found).unwrap();
@@ -299,9 +287,8 @@ fn emptying_the_recycle_bin_leaves_what_came_after_the_count() {
     let counted = p.count(Part::RecycleBin);
     delete("late");
     p.clean(Part::RecycleBin, &counted).unwrap();
-    let left: Vec<_> = (fs::read_dir(bin.join("files")).unwrap())
-        .map(|e| e.unwrap().file_name())
-        .collect();
+    let left: Vec<_> =
+        (fs::read_dir(bin.join("files")).unwrap()).map(|e| e.unwrap().file_name()).collect();
     assert_eq!(left, ["late"]);
     assert!(bin.join("info/late.trashinfo").exists());
 }
@@ -338,20 +325,13 @@ fn with_pkexec(dir: &Path, log: &Path, status: i32, why: &str) -> Places {
         "echo \"$*$(env | grep ^SHELL=)\" >> '{}'\necho '{why}' >&2\nexit {status}",
         log.display()
     );
-    Places {
-        pkexec: Some(script(dir, "pkexec", &body)),
-        ..places(&dir.join("cache"))
-    }
+    Places { pkexec: Some(script(dir, "pkexec", &body)), ..places(&dir.join("cache")) }
 }
 
 #[test]
 fn the_package_cache_counts_what_paccache_would_remove_and_pkexec_removes_it() {
     let t = tempfile::tempdir().unwrap();
-    let (log, old, kept) = (
-        t.path().join("log"),
-        t.path().join("old"),
-        t.path().join("kept"),
-    );
+    let (log, old, kept) = (t.path().join("log"), t.path().join("old"), t.path().join("kept"));
     fs::write(&old, vec![1u8; 64 * 1024]).unwrap();
     fs::write(&kept, vec![1u8; 64 * 1024]).unwrap();
     let body = format!(
@@ -362,9 +342,7 @@ fn the_package_cache_counts_what_paccache_would_remove_and_pkexec_removes_it() {
     );
     let paccache = script(t.path(), "paccache", &body);
     let p = Places {
-        packages: Some(Packages::Pacman {
-            paccache: paccache.clone(),
-        }),
+        packages: Some(Packages::Pacman { paccache: paccache.clone() }),
         ..with_pkexec(t.path(), &log, 0, "")
     };
     let found = p.count(Part::Packages);
@@ -400,10 +378,7 @@ fn apts_package_cache_counts_its_packages_and_is_cleaned_by_apt_get() {
     let size = p.count(Part::Packages).size;
     assert!((256 * 1024..320 * 1024).contains(&size), "{size}");
     p.empty(Part::Packages).unwrap();
-    assert_eq!(
-        fs::read_to_string(&log).unwrap(),
-        "/usr/bin/apt-get clean\n"
-    );
+    assert_eq!(fs::read_to_string(&log).unwrap(), "/usr/bin/apt-get clean\n");
 }
 
 #[test]
@@ -445,9 +420,7 @@ fn only_archived_journal_files_begun_before_the_limit_count() {
         size > 0
     };
     assert!(size_with(&format!("system@{id}-{old}.journal")));
-    assert!(size_with(&format!(
-        "user-1000@{old}-0123456789abcdef.journal~"
-    )));
+    assert!(size_with(&format!("user-1000@{old}-0123456789abcdef.journal~")));
     let restored = folder.join(format!("system@{id}-{new}.journal"));
     fs::write(&restored, vec![1u8; 64 * 1024]).unwrap();
     let file = fs::File::options().write(true).open(&restored).unwrap();
@@ -462,10 +435,7 @@ fn only_archived_journal_files_begun_before_the_limit_count() {
     ] {
         assert!(!size_with(&kept), "{kept}");
     }
-    let p = Places {
-        journals: Some(j),
-        ..with_pkexec(t.path(), &log, 0, "")
-    };
+    let p = Places { journals: Some(j), ..with_pkexec(t.path(), &log, 0, "") };
     p.empty(Part::Journals).unwrap();
     assert_eq!(
         fs::read_to_string(&log).unwrap(),
@@ -499,11 +469,9 @@ fn a_dismissed_or_refused_prompt_is_told_from_a_tool_that_failed() {
     assert!(matches!(clean(127, refused), Uncleaned::NotAllowed));
     let no_agent = "Error creating textual authentication agent";
     let reported = "no /etc/shells\n\nThis incident has been reported.";
-    for (status, why, told) in [
-        (127, no_agent, no_agent),
-        (127, reported, "no /etc/shells"),
-        (100, "why", "why"),
-    ] {
+    for (status, why, told) in
+        [(127, no_agent, no_agent), (127, reported, "no /etc/shells"), (100, "why", "why")]
+    {
         assert_eq!(failed(clean(status, why)), told);
     }
 }
@@ -589,9 +557,8 @@ fn flatpak_lists_without_removing_and_removes_only_confirmed_runtimes_still_unus
     };
     let found = p.count(Part::Flatpak);
     assert_eq!(found.size, 3200);
-    let items: Vec<(&str, &str, bool)> = (found.items.iter())
-        .map(|r| (r.id.as_str(), r.branch.as_str(), r.system))
-        .collect();
+    let items: Vec<(&str, &str, bool)> =
+        (found.items.iter()).map(|r| (r.id.as_str(), r.branch.as_str(), r.system)).collect();
     assert_eq!(
         items,
         [
@@ -651,10 +618,7 @@ fn flatpak_lists_only_the_system_installation_while_the_user_has_none() {
         ..places(&t.path().join("cache"))
     };
     assert_eq!(p.count(Part::Flatpak), Found::nothing(true));
-    assert_eq!(
-        fs::read_to_string(&log).unwrap(),
-        "--default-arch\nuninstall --unused --system\n"
-    );
+    assert_eq!(fs::read_to_string(&log).unwrap(), "--default-arch\nuninstall --unused --system\n");
     assert!(!user.exists());
 }
 
@@ -665,10 +629,7 @@ fn a_cache_folder_that_is_home_or_above_it_is_refused() {
     fs::create_dir_all(home.join("Documents")).unwrap();
     fs::write(home.join("Documents/letter.txt"), b"keep").unwrap();
     for cache in [home.clone(), t.path().to_path_buf(), home.join("..")] {
-        let p = Places {
-            home: Some(home.clone()),
-            ..places(&cache)
-        };
+        let p = Places { home: Some(home.clone()), ..places(&cache) };
         for part in [Part::Caches, Part::Thumbnails] {
             assert_eq!(p.count(part), Found::nothing(false), "{cache:?} {part:?}");
             assert!(p.empty(part).is_err(), "{cache:?} {part:?}");
@@ -683,10 +644,7 @@ fn a_cache_folder_holding_the_data_folder_is_refused() {
     let cache = t.path().join("c");
     fs::create_dir_all(cache.join("data/app")).unwrap();
     fs::write(cache.join("data/app/state"), b"keep").unwrap();
-    let p = Places {
-        kept: vec![cache.join("data")],
-        ..places(&cache)
-    };
+    let p = Places { kept: vec![cache.join("data")], ..places(&cache) };
     assert_eq!(p.count(Part::Caches), Found::nothing(false));
     assert!(p.empty(Part::Caches).is_err());
     assert!(cache.join("data/app/state").exists());
@@ -701,11 +659,8 @@ fn a_cache_folder_holding_where_a_user_folder_link_leads_is_refused() {
     let home = t.path().join("u");
     fs::create_dir(&home).unwrap();
     symlink(cache.join("docs"), home.join("Documents")).unwrap();
-    let p = Places {
-        home: Some(home.clone()),
-        kept: vec![home.join("Documents")],
-        ..places(&cache)
-    };
+    let p =
+        Places { home: Some(home.clone()), kept: vec![home.join("Documents")], ..places(&cache) };
     assert_eq!(p.count(Part::Caches), Found::nothing(false));
     assert!(p.empty(Part::Caches).is_err());
     assert!(cache.join("docs/letter.txt").exists());
@@ -715,10 +670,7 @@ fn a_cache_folder_holding_where_a_user_folder_link_leads_is_refused() {
 fn without_a_home_the_cache_folder_is_refused() {
     let t = tempfile::tempdir().unwrap();
     fs::write(t.path().join("blob"), b"keep").unwrap();
-    let p = Places {
-        home: None,
-        ..places(t.path())
-    };
+    let p = Places { home: None, ..places(t.path()) };
     for part in [Part::Caches, Part::Thumbnails] {
         assert_eq!(p.count(part), Found::nothing(false), "{part:?}");
     }
@@ -729,22 +681,10 @@ fn without_a_home_the_cache_folder_is_refused() {
 #[test]
 fn only_the_default_cache_folder_may_be_a_drive_root() {
     let (cache, parent) = ((40, 7), (41, 2));
-    assert!(
-        !foreign_root(cache, parent, true, Some(cache)),
-        "~/.cache as its own subvolume"
-    );
-    assert!(
-        foreign_root(cache, parent, true, Some((40, 9))),
-        "another drive root"
-    );
-    assert!(
-        foreign_root(cache, parent, false, None),
-        "a root found by its parent's device"
-    );
-    assert!(
-        foreign_root((40, 2), (40, 2), false, None),
-        "a folder that is its own parent"
-    );
+    assert!(!foreign_root(cache, parent, true, Some(cache)), "~/.cache as its own subvolume");
+    assert!(foreign_root(cache, parent, true, Some((40, 9))), "another drive root");
+    assert!(foreign_root(cache, parent, false, None), "a root found by its parent's device");
+    assert!(foreign_root((40, 2), (40, 2), false, None), "a folder that is its own parent");
     assert!(!foreign_root(cache, (40, 3), false, None), "a plain folder");
 }
 
@@ -783,30 +723,19 @@ fn a_set_stop_ends_a_count_early() {
 #[test]
 fn a_part_the_system_lacks_is_not_offered() {
     let t = tempfile::tempdir().unwrap();
-    let p = Places {
-        cache: None,
-        ..places(t.path())
-    };
+    let p = Places { cache: None, ..places(t.path()) };
     assert!(p.parts().is_empty());
     let all = Places {
         bins: Some(Bins::new(t.path().join("Trash"), Vec::new())),
         flatpak: Some("/bin/true".into()),
         coredumpctl: Some("/bin/true".into()),
         pkexec: Some("/bin/true".into()),
-        packages: Some(Packages::Pacman {
-            paccache: "/bin/true".into(),
-        }),
-        journals: Some(Journals {
-            journalctl: "/bin/true".into(),
-            folders: Vec::new(),
-        }),
+        packages: Some(Packages::Pacman { paccache: "/bin/true".into() }),
+        journals: Some(Journals { journalctl: "/bin/true".into(), folders: Vec::new() }),
         ..places(t.path())
     };
     assert_eq!(all.parts(), Part::ALL);
-    let no_pkexec = Places {
-        pkexec: None,
-        ..all
-    };
+    let no_pkexec = Places { pkexec: None, ..all };
     assert!(!no_pkexec.parts().iter().any(|p| p.as_root()));
 }
 
@@ -831,11 +760,7 @@ fn a_read_only_folder_deep_in_the_thumbnails_keeps_its_files_and_the_rest_goes()
     let p = places(&cache);
     let got = p.empty(Part::Thumbnails);
     let left = p.count(Part::Thumbnails).size;
-    let names: Vec<_> = fs::read_dir(&large)
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name())
-        .collect();
+    let names: Vec<_> = fs::read_dir(&large).unwrap().flatten().map(|e| e.file_name()).collect();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     // SAFETY: geteuid cannot fail.
     if unsafe { libc::geteuid() } == 0 {
@@ -846,16 +771,9 @@ fn a_read_only_folder_deep_in_the_thumbnails_keeps_its_files_and_the_rest_goes()
         told => panic!("{told:?}"),
     };
     assert_eq!(kind, io::ErrorKind::PermissionDenied);
-    assert_eq!(
-        names,
-        ["locked"],
-        "every file next to the read-only folder goes"
-    );
+    assert_eq!(names, ["locked"], "every file next to the read-only folder goes");
     assert!(locked.join("held.png").exists());
-    assert!(
-        !cache.join("thumbnails/normal").exists(),
-        "the other folders go"
-    );
+    assert!(!cache.join("thumbnails/normal").exists(), "the other folders go");
     let blocks = |p: &Path| fs::symlink_metadata(p).unwrap().blocks() * 512;
     assert_eq!(
         left,

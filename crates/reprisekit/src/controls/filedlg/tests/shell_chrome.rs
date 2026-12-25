@@ -11,20 +11,12 @@ const DISK: FolderId = 21;
 const WORK: FolderId = 12;
 
 fn glass_theme(mode: crate::glass::Mode) -> Theme {
-    let g = crate::glass::Settings {
-        mode,
-        ..Default::default()
-    };
+    let g = crate::glass::Settings { mode, ..Default::default() };
     crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
 }
 
 fn crumb(id: FolderId, label: &str, depth: usize) -> Crumb {
-    Crumb {
-        id,
-        label: label.into(),
-        depth,
-        icon: None,
-    }
+    Crumb { id, label: label.into(), depth, icon: None }
 }
 
 fn docs(entries: Vec<shellview::Entry>) -> Folder {
@@ -45,22 +37,14 @@ fn work() -> Folder {
     Folder {
         id: WORK,
         parent: Some(DOCS),
-        crumbs: vec![
-            crumb(HOME, "Home", 0),
-            crumb(DOCS, "Documents", 1),
-            crumb(WORK, "Work", 2),
-        ],
+        crumbs: vec![crumb(HOME, "Home", 0), crumb(DOCS, "Documents", 1), crumb(WORK, "Work", 2)],
         entries: vec![file("plan.txt")],
     }
 }
 
 fn places() -> Vec<Place> {
-    let place = |label: &str, pinned| Place {
-        label: label.into(),
-        icon: None,
-        enabled: true,
-        pinned,
-    };
+    let place =
+        |label: &str, pinned| Place { label: label.into(), icon: None, enabled: true, pinned };
     vec![
         place("Home", false),
         place("Documents", false),
@@ -81,20 +65,8 @@ fn dialog(mode: DlgMode) -> FileDlg {
         places(),
     );
     d.set_place_folders(vec![Some(HOME), Some(DOCS), Some(ROOT), Some(30)]);
-    d.set_drives(
-        Some(2),
-        vec![NavDrive {
-            label: "Disk".into(),
-            icon: None,
-            id: DISK,
-        }],
-    );
-    d.set_listing(docs(vec![
-        dir("Letters"),
-        dir("Music"),
-        file("notes.txt"),
-        file("Report.txt"),
-    ]));
+    d.set_drives(Some(2), vec![NavDrive { label: "Disk".into(), icon: None, id: DISK }]);
+    d.set_listing(docs(vec![dir("Letters"), dir("Music"), file("notes.txt"), file("Report.txt")]));
     d
 }
 
@@ -143,10 +115,7 @@ fn segment(d: &FileDlg, text: &TextRenderer, i: usize) -> breadcrumb::Segment {
     let cm = d.drawn.0.get();
     let l = parts(d);
     let bl = d.chrome.nav.crumbs_layout(&l.nav, text, 12, &cm);
-    *bl.segments
-        .iter()
-        .find(|s| s.crumb == i)
-        .expect("a segment")
+    *bl.segments.iter().find(|s| s.crumb == i).expect("a segment")
 }
 
 fn key(d: &mut FileDlg, k: form::Key) -> Event {
@@ -179,10 +148,7 @@ fn glass_opens_at_the_shell_client_and_classic_keeps_its_own() {
     let cm = theme.controls();
     let min = d.min_client();
     assert_eq!(min.0, navrow::min_width(&cm).max(420));
-    assert!(
-        min.0 <= CLIENT.0 && min.1 <= CLIENT.1,
-        "{min:?} fits Classic's client"
-    );
+    assert!(min.0 <= CLIENT.0 && min.1 <= CLIENT.1, "{min:?} fits Classic's client");
     let mut c = dialog(DlgMode::Open);
     c.follow_look(&crate::interfaces::theme_for(Interface::Blue).paint());
     assert_eq!((c.client(), c.min_client()), (CLIENT, CLIENT));
@@ -201,11 +167,7 @@ fn the_chrome_stacks_nav_row_bar_pane_view_and_band() {
     assert_eq!(f.content.bottom(), f.band_y);
     let pane = f.pane.expect("the pane shows");
     assert_eq!(pane.width, 158 + 1);
-    assert_eq!(
-        lay.shell.frame.x,
-        pane.right() - 3,
-        "the view's ring hides under the pane"
-    );
+    assert_eq!(lay.shell.frame.x, pane.right() - 3, "the view's ring hides under the pane");
     assert!(lay.filename.y > f.band_y && lay.filetype.field.y == lay.filename.y);
     assert!(lay.filetype.field.x > lay.filename.right());
     assert_eq!(lay.cancel.right(), d.client().0 - 12);
@@ -238,10 +200,7 @@ fn the_extra_rows_sit_under_file_name_at_every_text_size() {
         let shifted = d.extra().unwrap().placed_at(d.extra_origin(client(&d)));
         let r = shifted.rect("encoding").unwrap();
         assert_eq!(r.x, lay.filename.x, "{pct}%: under File name");
-        assert!(
-            r.y > lay.filename.bottom() && r.bottom() < lay.accept.y,
-            "{pct}%"
-        );
+        assert!(r.y > lay.filename.bottom() && r.bottom() < lay.accept.y, "{pct}%");
         assert_eq!(d.overflows(&text, px), Vec::new(), "{pct}%");
     }
 }
@@ -249,9 +208,7 @@ fn the_extra_rows_sit_under_file_name_at_every_text_size() {
 #[test]
 fn the_crumbs_are_the_folders_chain_and_a_segment_lists_its_folder() {
     let (mut d, _, text) = glass(DlgMode::Open);
-    let labels: Vec<&str> = (d.chrome.nav.crumbs.crumbs.iter())
-        .map(|c| c.label.as_str())
-        .collect();
+    let labels: Vec<&str> = (d.chrome.nav.crumbs.crumbs.iter()).map(|c| c.label.as_str()).collect();
     assert_eq!(labels, ["Home", "Documents"]);
     let home = segment(&d, &text, 0);
     let got = click(&mut d, &text, mid(home.button));
@@ -265,10 +222,7 @@ fn back_forward_and_the_recent_places_walk_the_history() {
     d.set_listing(folder(40, None, vec![]));
     assert!(d.chrome.nav.buttons.can_back && !d.chrome.nav.buttons.can_forward);
     let back = parts(&d).nav.buttons.back;
-    assert_eq!(
-        click(&mut d, &text, mid(back))[1],
-        format!("{:?}", Event::NeedListing(WORK))
-    );
+    assert_eq!(click(&mut d, &text, mid(back))[1], format!("{:?}", Event::NeedListing(WORK)));
     d.set_listing(work());
     assert!(d.chrome.nav.buttons.can_forward);
     let recent = parts(&d).nav.buttons.recent;
@@ -278,16 +232,10 @@ fn back_forward_and_the_recent_places_walk_the_history() {
     let ev = d.jump(-1);
     assert!(matches!(ev, Event::NeedListing(DOCS)));
     d.set_listing(docs(vec![]));
-    assert_eq!(
-        (d.history.clone(), d.forward.clone()),
-        (vec![], vec![40, WORK])
-    );
+    assert_eq!((d.history.clone(), d.forward.clone()), (vec![], vec![40, WORK]));
     assert!(matches!(d.jump(2), Event::NeedListing(40)));
     d.set_listing(folder(40, None, vec![]));
-    assert_eq!(
-        (d.history.clone(), d.forward.clone()),
-        (vec![DOCS, WORK], vec![])
-    );
+    assert_eq!((d.history.clone(), d.forward.clone()), (vec![DOCS, WORK], vec![]));
 }
 
 #[test]
@@ -295,24 +243,15 @@ fn the_last_chevron_lists_the_view_and_another_asks_the_host() {
     let (mut d, _, text) = glass(DlgMode::Open);
     let last = segment(&d, &text, 1);
     click(&mut d, &text, mid(last.chevron));
-    assert_eq!(
-        d.context.as_ref().and_then(|c| c.menu),
-        Some(Menu::Chevron(1))
-    );
+    assert_eq!(d.context.as_ref().and_then(|c| c.menu), Some(Menu::Chevron(1)));
     assert_eq!(menu_labels(&d), ["Letters", "Music"]);
     key(&mut d, form::Key::Escape);
     let first = segment(&d, &text, 0);
     let got = click(&mut d, &text, mid(first.chevron));
     assert_eq!(got[0], format!("{:?}", Event::NeedChevron(HOME)));
     assert_eq!(menu_labels(&d), ["(Empty)"]);
-    assert!(
-        !d.set_chevron(DOCS, vec![("x".into(), 99)]),
-        "not the folder asked about"
-    );
-    assert!(d.set_chevron(
-        HOME,
-        vec![("Desktop".into(), 50), ("Documents".into(), DOCS)]
-    ));
+    assert!(!d.set_chevron(DOCS, vec![("x".into(), 99)]), "not the folder asked about");
+    assert!(d.set_chevron(HOME, vec![("Desktop".into(), 50), ("Documents".into(), DOCS)]));
     assert_eq!(menu_labels(&d), ["Desktop", "Documents"]);
 }
 
@@ -324,11 +263,7 @@ fn a_chevron_row_and_a_folded_crumb_go_to_the_folder_with_id_zero() {
     d.set_listing(Folder {
         id: WORK,
         parent: Some(START),
-        crumbs: vec![
-            crumb(HOME, "Home", 0),
-            crumb(START, "Documents", 1),
-            crumb(WORK, "Work", 2),
-        ],
+        crumbs: vec![crumb(HOME, "Home", 0), crumb(START, "Documents", 1), crumb(WORK, "Work", 2)],
         entries: vec![file("plan.txt")],
     });
     shot(&d, &glass_theme(crate::glass::Mode::Light), &text, 1);
@@ -336,17 +271,11 @@ fn a_chevron_row_and_a_folded_crumb_go_to_the_folder_with_id_zero() {
     click(&mut d, &text, mid(first.chevron));
     assert!(d.set_chevron(HOME, vec![("Documents".into(), START)]));
     key(&mut d, form::Key::Down);
-    assert!(matches!(
-        key(&mut d, form::Key::Enter),
-        Event::NeedListing(START)
-    ));
+    assert!(matches!(key(&mut d, form::Key::Enter), Event::NeedListing(START)));
     d.drawn.7.set(2);
     d.open_menu(Menu::Folded, Rect::default(), true);
     assert_eq!(menu_labels(&d), ["Documents", "Home"]);
-    assert!(matches!(
-        key(&mut d, form::Key::Enter),
-        Event::NeedListing(START)
-    ));
+    assert!(matches!(key(&mut d, form::Key::Enter), Event::NeedListing(START)));
 }
 
 #[test]
@@ -356,17 +285,11 @@ fn a_completion_row_pressed_under_the_chrome_fills_file_name() {
     typed(&mut d, "Le");
     let (pc, edit) = d.completion();
     let want = pc.take_want().expect("the list asks for the folder");
-    let letters = pathcomplete::Entry {
-        name: "Letters".into(),
-        dir: true,
-    };
+    let letters = pathcomplete::Entry { name: "Letters".into(), dir: true };
     pc.set_listing(edit, &want, vec![letters]);
     assert!(d.complete.is_open());
     let (r, hit) = (client(&d), Some(Hit::Completion(0)));
-    assert!(
-        d.press_with(&text, 12, r, hit, press_at((0, 0)), false)
-            .is_none()
-    );
+    assert!(d.press_with(&text, 12, r, hit, press_at((0, 0)), false).is_none());
     d.click_at(r, hit, Mods::default(), (0, 0));
     assert!(d.file_name().starts_with("Letters"), "{}", d.file_name());
 }
@@ -402,12 +325,7 @@ fn leaving_the_chrome_ends_a_search() {
     assert_eq!(picked, ["Report.txt"]);
     let f5 = d.shortcut(client(&d), crate::textedit::keysym::F5, false, false, false);
     assert!(matches!(f5, Some(Event::Refresh)));
-    d.set_listing(docs(vec![
-        dir("Letters"),
-        dir("Music"),
-        file("notes.txt"),
-        file("Report.txt"),
-    ]));
+    d.set_listing(docs(vec![dir("Letters"), dir("Music"), file("notes.txt"), file("Report.txt")]));
     assert_eq!(names(&d).len(), 4);
 }
 
@@ -429,10 +347,7 @@ fn enter_in_a_search_never_accepts_a_file_the_search_hides() {
     d.shortcut(client(&d), u32::from('e'), true, false, false);
     typed(&mut d, "RE");
     assert_eq!(names(&d), ["Report.txt"]);
-    assert!(matches!(
-        key(&mut d, form::Key::Enter),
-        Event::Search { .. }
-    ));
+    assert!(matches!(key(&mut d, form::Key::Enter), Event::Search { .. }));
     key(&mut d, form::Key::Escape);
     assert_eq!(d.focus, Focus::Search);
     let accepted = key(&mut d, form::Key::Enter);
@@ -466,14 +381,9 @@ fn a_name_landing_during_a_search_renames_its_results_crumb_and_the_folder_after
     let (mut d, _, _) = glass(DlgMode::Open);
     d.shortcut(client(&d), u32::from('e'), true, false, false);
     typed(&mut d, "RE");
-    assert!(
-        d.rename_crumb(DOCS, "Papers"),
-        "the shown folder's name changes"
-    );
+    assert!(d.rename_crumb(DOCS, "Papers"), "the shown folder's name changes");
     let labels = |d: &FileDlg| -> Vec<String> {
-        (d.chrome.nav.crumbs.crumbs.iter())
-            .map(|c| c.label.clone())
-            .collect()
+        (d.chrome.nav.crumbs.crumbs.iter()).map(|c| c.label.clone()).collect()
     };
     assert_eq!(labels(&d), ["Search results in Papers"]);
     key(&mut d, form::Key::Escape);
@@ -492,22 +402,14 @@ fn searching_twenty_thousand_entries_copies_no_thumbnail() {
         ..file(&name)
     };
     let entries = (0..10_000)
-        .flat_map(|i| {
-            [
-                pictured(format!("photo{i:05}.jpg")),
-                pictured(format!("scan{i:05}.png")),
-            ]
-        })
+        .flat_map(|i| [pictured(format!("photo{i:05}.jpg")), pictured(format!("scan{i:05}.png"))])
         .collect();
     d.set_listing(docs(entries));
     let pixels = |e: &shellview::Entry| e.thumb.as_ref().map(|t| t.pixels.as_ptr());
-    let listed: std::collections::HashMap<String, _> = (d.entries().iter())
-        .map(|e| (e.name.clone(), pixels(e)))
-        .collect();
+    let listed: std::collections::HashMap<String, _> =
+        (d.entries().iter()).map(|e| (e.name.clone(), pixels(e))).collect();
     let copied = |d: &FileDlg, late: &str| {
-        (d.entries().iter())
-            .filter(|e| e.name != late && pixels(e) != listed[&e.name])
-            .count()
+        (d.entries().iter()).filter(|e| e.name != late && pixels(e) != listed[&e.name]).count()
     };
     d.shortcut(client(&d), u32::from('e'), true, false, false);
     typed(&mut d, "j");
@@ -518,33 +420,14 @@ fn searching_twenty_thousand_entries_copies_no_thumbnail() {
     typed(&mut d, "pg");
     let shown = names(&d);
     assert_eq!(shown.len(), 10_000);
-    assert!(
-        shown.iter().all(|n| n.starts_with("photo")),
-        "only the photos"
-    );
-    assert_eq!(
-        copied(&d, late),
-        0,
-        "the narrowed thumbnails are the listed ones"
-    );
+    assert!(shown.iter().all(|n| n.starts_with("photo")), "only the photos");
+    assert_eq!(copied(&d, late), 0, "the narrowed thumbnails are the listed ones");
     let at = |d: &FileDlg| d.entries().iter().find(|e| e.name == late).map(pixels);
-    assert_eq!(
-        at(&d),
-        Some(arrived),
-        "a thumbnail that came mid-search stays"
-    );
+    assert_eq!(at(&d), Some(arrived), "a thumbnail that came mid-search stays");
     key(&mut d, form::Key::Escape);
     assert_eq!(d.entries().len(), 20_000);
-    assert_eq!(
-        copied(&d, late),
-        0,
-        "the whole listing keeps its thumbnails"
-    );
-    assert_eq!(
-        at(&d),
-        Some(arrived),
-        "the whole listing gets the new thumbnail"
-    );
+    assert_eq!(copied(&d, late), 0, "the whole listing keeps its thumbnails");
+    assert_eq!(at(&d), Some(arrived), "the whole listing gets the new thumbnail");
 }
 
 #[test]
@@ -560,11 +443,7 @@ fn a_star_or_question_mark_narrows_the_view_to_the_names_it_matches_whole() {
         n => file(n),
     });
     d.set_listing(folder(id, None, relisted.to_vec()));
-    assert_eq!(
-        names(&d),
-        ["notes.txt"],
-        "the folder listed again narrows to *.txt"
-    );
+    assert_eq!(names(&d), ["notes.txt"], "the folder listed again narrows to *.txt");
 }
 
 #[test]
@@ -604,10 +483,7 @@ fn a_paste_goes_into_the_search_or_the_address_with_the_keyboard() {
     let edit = d.chrome.nav.crumbs.edit.combo.edit.as_ref();
     assert_eq!(edit.map(|e| e.text()), Some("/etc"));
     key(&mut d, form::Key::Escape);
-    assert!(
-        !d.paste("/tmp"),
-        "a paste after the address closed goes nowhere"
-    );
+    assert!(!d.paste("/tmp"), "a paste after the address closed goes nowhere");
 }
 
 #[test]
@@ -616,18 +492,11 @@ fn new_folder_ends_the_search_and_a_relist_keeps_it() {
     d.shortcut(client(&d), u32::from('f'), true, false, false);
     typed(&mut d, "t");
     assert_eq!(names(&d), ["Letters", "notes.txt", "Report.txt"]);
-    d.set_listing(docs(vec![
-        dir("Letters"),
-        file("notes.txt"),
-        file("old.md"),
-    ]));
+    d.set_listing(docs(vec![dir("Letters"), file("notes.txt"), file("old.md")]));
     assert_eq!(names(&d), ["Letters", "notes.txt"]);
     let new = parts(&d).bar.items[1].main;
     let got = click(&mut d, &text, mid(new));
-    assert_eq!(
-        got[1],
-        format!("{:?}", Event::CreateFolder("New Folder".into()))
-    );
+    assert_eq!(got[1], format!("{:?}", Event::CreateFolder("New Folder".into())));
     assert_eq!(d.chrome.nav.search.text(), "");
     d.set_listing(work());
     assert!(d.chrome.unsearched.is_none());
@@ -635,10 +504,7 @@ fn new_folder_ends_the_search_and_a_relist_keeps_it() {
 
 fn found(name: &str, folder: &str, is_dir: bool) -> shellview::Entry {
     let e = if is_dir { dir(name) } else { file(name) };
-    shellview::Entry {
-        folder: folder.into(),
-        ..e
-    }
+    shellview::Entry { folder: folder.into(), ..e }
 }
 
 /// Returns the search's serial.
@@ -663,11 +529,7 @@ fn enter_in_the_search_asks_below_the_folder_and_a_new_enter_replaces_the_search
     let (mut d, _, _) = glass(DlgMode::Open);
     d.shortcut(client(&d), u32::from('e'), true, false, false);
     typed(&mut d, "plan ");
-    let Event::Search {
-        serial: first,
-        text,
-    } = key(&mut d, form::Key::Enter)
-    else {
+    let Event::Search { serial: first, text } = key(&mut d, form::Key::Enter) else {
         panic!("Enter in the search searches");
     };
     assert_eq!(text, "plan", "the text is trimmed");
@@ -677,10 +539,7 @@ fn enter_in_the_search_asks_below_the_folder_and_a_new_enter_replaces_the_search
     };
     assert_ne!(first, second);
     assert_eq!(d.searching(), Some(second));
-    assert!(
-        !d.set_found(first, plan_results()),
-        "the first answer is dropped"
-    );
+    assert!(!d.set_found(first, plan_results()), "the first answer is dropped");
     assert!(names(&d).is_empty(), "the folder's names stay narrowed");
     assert!(d.set_found(second, plan_results()));
     assert_eq!(names(&d), ["Plans", "plan.txt"]);
@@ -696,25 +555,13 @@ fn results_show_their_folders_until_the_text_changes_or_esc_empties_it() {
     let serial = search(&mut d, "plan");
     assert!(d.set_found(serial, plan_results()));
     let titles: Vec<&str> = d.shell.columns.iter().map(|c| c.title.as_str()).collect();
-    assert_eq!(
-        titles,
-        ["Name", "In Folder", "Size", "Type", "Date Modified"]
-    );
+    assert_eq!(titles, ["Name", "In Folder", "Size", "Type", "Date Modified"]);
     assert_eq!(d.shell.sort, Some((3, false)), "still by Type, descending");
     assert_eq!(d.entries()[1].folder, "/home/u/Documents");
-    assert_eq!(
-        d.chrome.nav.crumbs.crumbs[0].label,
-        "Search results in Documents"
-    );
+    assert_eq!(d.chrome.nav.crumbs.crumbs[0].label, "Search results in Documents");
     assert_eq!(d.remembered().sort, shellview::Field::Kind);
-    assert!(matches!(
-        key(&mut d, form::Key::Edit(EditKey::Insert("x".into()))),
-        Event::Refresh
-    ));
-    assert!(
-        names(&d).is_empty(),
-        "the folder narrows to \"planx\" again"
-    );
+    assert!(matches!(key(&mut d, form::Key::Edit(EditKey::Insert("x".into()))), Event::Refresh));
+    assert!(names(&d).is_empty(), "the folder narrows to \"planx\" again");
     assert_eq!(d.shell.fields, shellview::details_fields());
     assert_eq!(d.shell.sort, Some((2, false)));
     let serial = search(&mut d, "");
@@ -731,11 +578,7 @@ fn results_show_in_details_and_the_folder_s_view_comes_back_after() {
     let serial = search(&mut d, "plan");
     assert!(d.set_found(serial, plan_results()));
     assert_eq!(d.view(), Mode::Details);
-    assert_eq!(
-        d.remembered().mode,
-        Mode::Icons,
-        "the folder's view is kept"
-    );
+    assert_eq!(d.remembered().mode, Mode::Icons, "the folder's view is kept");
     assert!(matches!(key(&mut d, form::Key::Escape), Event::Refresh));
     assert_eq!(d.view(), Mode::Icons);
     for picked in [Mode::List, Mode::Details] {
@@ -759,32 +602,20 @@ fn a_filter_or_hidden_change_ends_the_results_before_the_relist() {
     let serial = search(&mut d, "plan");
     assert!(d.set_found(serial, plan_results()));
     d.filetype.selected = 1;
-    assert!(matches!(
-        d.filter_event(0, Event::None),
-        Event::FilterChanged(1)
-    ));
+    assert!(matches!(d.filter_event(0, Event::None), Event::FilterChanged(1)));
     assert!(!d.found_shown(), "results read under the old filter go");
     let waiting = search(&mut d, "plan");
     d.filetype.selected = 0;
-    assert!(matches!(
-        d.filter_event(1, Event::None),
-        Event::FilterChanged(0)
-    ));
+    assert!(matches!(d.filter_event(1, Event::None), Event::FilterChanged(0)));
     assert_eq!(d.searching(), None, "a search under way stops");
-    assert!(
-        !d.set_found(waiting, plan_results()),
-        "its answer is dropped"
-    );
+    assert!(!d.set_found(waiting, plan_results()), "its answer is dropped");
 }
 
 #[test]
 fn two_selected_results_of_one_name_are_picked_by_both_paths() {
     let (mut d, _, _) = glass(DlgMode::Open);
     let serial = search(&mut d, "plan");
-    let twins = vec![
-        found("plan.txt", "/home/u/a", false),
-        found("plan.txt", "/home/u/b", false),
-    ];
+    let twins = vec![found("plan.txt", "/home/u/a", false), found("plan.txt", "/home/u/b", false)];
     assert!(d.set_found(serial, twins));
     d.shell.selection.set = [0, 1].into();
     let names = d.pick_names(vec!["plan.txt".into(), "plan.txt".into()]);
@@ -860,16 +691,7 @@ fn organize_holds_the_dialogs_verbs_and_hides_the_pane() {
     click(&mut d, &text, mid(organize));
     assert_eq!(
         menu_labels(&d),
-        [
-            "New folder",
-            "-",
-            "Select All",
-            "-",
-            "Layout",
-            "-",
-            "Delete",
-            "Rename"
-        ]
+        ["New folder", "-", "Select All", "-", "Layout", "-", "Delete", "Rename"]
     );
     let view_x = parts(&d).frame.view.x;
     d.context_pick(0, 4, false);
@@ -877,10 +699,7 @@ fn organize_holds_the_dialogs_verbs_and_hides_the_pane() {
     d.context_pick(1, 0, false);
     shot(&d, &d.menu_theme(d.text), &text, 1);
     assert!(!d.chrome.pane);
-    assert!(
-        parts(&d).frame.view.x < view_x,
-        "the view takes the pane's room"
-    );
+    assert!(parts(&d).frame.view.x < view_x, "the view takes the pane's room");
     let (mut f, _, text) = glass(DlgMode::Folder);
     let organize = parts(&f).bar.items[0].main;
     click(&mut f, &text, mid(organize));
@@ -905,41 +724,15 @@ fn the_pane_lists_places_and_drives_and_opens_them() {
     let (mut d, _, text) = glass(DlgMode::Open);
     let tree = &d.chrome.tree;
     let rows: Vec<String> = (tree.visible().iter())
-        .map(|r| {
-            tree.node(&r.path)
-                .map_or("", |n| n.label.as_str())
-                .to_string()
-        })
+        .map(|r| tree.node(&r.path).map_or("", |n| n.label.as_str()).to_string())
         .collect();
-    assert_eq!(
-        rows,
-        [
-            "Favorites",
-            "Home",
-            "Documents",
-            "Projects",
-            "",
-            "Computer",
-            "Disk"
-        ]
-    );
+    assert_eq!(rows, ["Favorites", "Home", "Documents", "Projects", "", "Computer", "Disk"]);
     assert_eq!(tree.selected, Some(vec![0, 1]), "Documents is shown");
     let tl = parts(&d).tree.expect("the pane");
-    let row = |i: usize| {
-        (
-            tl.body.x + 40,
-            tl.body.y + i as i32 * tl.row_h + tl.row_h / 2,
-        )
-    };
-    assert_eq!(
-        click(&mut d, &text, row(1))[0],
-        format!("{:?}", Event::NeedPlace(0))
-    );
+    let row = |i: usize| (tl.body.x + 40, tl.body.y + i as i32 * tl.row_h + tl.row_h / 2);
+    assert_eq!(click(&mut d, &text, row(1))[0], format!("{:?}", Event::NeedPlace(0)));
     assert_eq!(d.focus, Focus::NavPane);
-    assert_eq!(
-        click(&mut d, &text, row(6))[0],
-        format!("{:?}", Event::NeedListing(DISK))
-    );
+    assert_eq!(click(&mut d, &text, row(6))[0], format!("{:?}", Event::NeedListing(DISK)));
     let r = client(&d);
     let at = row(3);
     let hit = d.hit(&text, 12, r, at.0, at.1);
@@ -972,15 +765,9 @@ fn tab_walks_the_chrome_then_the_band() {
             F::Address
         ]
     );
-    assert!(
-        d.chrome.nav.crumbs.editing(),
-        "Tab into the address edits it"
-    );
+    assert!(d.chrome.nav.crumbs.editing(), "Tab into the address edits it");
     key(&mut d, form::Key::Tab { back: false });
-    assert!(
-        !d.chrome.nav.crumbs.editing(),
-        "and out of it ends the edit"
-    );
+    assert!(!d.chrome.nav.crumbs.editing(), "and out of it ends the edit");
 }
 
 #[test]
@@ -1012,10 +799,7 @@ fn the_keys_go_back_up_and_refresh_under_the_chrome() {
     let f5 = d.shortcut(r, crate::textedit::keysym::F5, false, false, false);
     assert!(matches!(f5, Some(Event::Refresh)));
     d.focus = Focus::Shell;
-    assert!(matches!(
-        key(&mut d, form::Key::Backspace),
-        Event::NeedListing(HOME)
-    ));
+    assert!(matches!(key(&mut d, form::Key::Backspace), Event::NeedListing(HOME)));
     d.focus = Focus::Search;
     typed(&mut d, "x");
     assert!(matches!(key(&mut d, form::Key::Backspace), Event::Refresh));
@@ -1048,11 +832,7 @@ fn the_access_tree_names_the_chromes_parts() {
     let mut tree = Tree::window("Open", d.client());
     d.access(&mut tree, client(&d), &text, 12);
     let focus = tree.get(tree.focus()).expect("the focused node");
-    assert_eq!(
-        focus.label(),
-        Some("New folder"),
-        "the button the arrows are on"
-    );
+    assert_eq!(focus.label(), Some("New folder"), "the button the arrows are on");
 }
 
 #[test]
@@ -1069,16 +849,9 @@ fn a_live_look_switch_relayouts_and_keeps_the_dialogs_state() {
     assert!(d.follow_look(&blue.paint()));
     assert!(d.context.is_none(), "menus close");
     assert_eq!(d.client(), CLIENT, "at its opening size it takes Classic's");
-    assert_eq!(
-        (d.folder(), d.file_name(), d.view()),
-        (Some(DOCS), "notes.txt", Mode::Tiles)
-    );
+    assert_eq!((d.folder(), d.file_name(), d.view()), (Some(DOCS), "notes.txt", Mode::Tiles));
     assert_eq!(d.shell.selection.single(), Some(2));
-    assert!(
-        d.layout(&text, 11, client(&d), &blue.controls())
-            .chrome
-            .is_none()
-    );
+    assert!(d.layout(&text, 11, client(&d), &blue.controls()).chrome.is_none());
     d.focus = Focus::LookIn;
     assert!(d.follow_look(&glass_theme(crate::glass::Mode::Dark).paint()));
     assert_eq!(d.focus, Focus::FileName, "Look in is gone");
@@ -1125,17 +898,12 @@ fn the_chrome_is_drawn_as_pinned() {
     type Setup = fn(&mut FileDlg, &TextRenderer);
     let states: [(&str, DlgMode, Setup); 11] = [
         ("open", DlgMode::Open, |_, _| {}),
-        ("save", DlgMode::Save, |d, _| {
-            d.set_file_name("Letter to Ann")
-        }),
+        ("save", DlgMode::Save, |d, _| d.set_file_name("Letter to Ann")),
         ("folder", DlgMode::Folder, |_, _| {}),
         ("chevron", DlgMode::Open, |d, t| {
             let first = segment(d, t, 0);
             click(d, t, mid(first.chevron));
-            d.set_chevron(
-                HOME,
-                vec![("Desktop".into(), 50), ("Documents".into(), DOCS)],
-            );
+            d.set_chevron(HOME, vec![("Desktop".into(), 50), ("Documents".into(), DOCS)]);
             let r = client(d);
             let s = segment(d, t, 1);
             d.motion(t, 12, r, mid(s.button).0, mid(s.button).1);
@@ -1212,11 +980,7 @@ fn a_missing_pin_greys_in_the_pane_and_never_lights() {
     let mut got = Vec::new();
     for style in crate::glass::Style::ALL {
         for mode in crate::glass::Mode::ALL {
-            let g = crate::glass::Settings {
-                mode,
-                style,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, style, ..Default::default() };
             let theme =
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             let text = TextRenderer::load(&theme.fonts);
@@ -1257,8 +1021,7 @@ fn a_missing_pin_greys_in_the_pane_and_never_lights() {
             d.access(&mut tree, client(&d), &text, 12);
             let pin = tree.find(crate::access::accesskit::Role::TreeItem, "Projects");
             assert!(
-                pin.and_then(|id| tree.get(id))
-                    .is_some_and(|n| n.is_disabled()),
+                pin.and_then(|id| tree.get(id)).is_some_and(|n| n.is_disabled()),
                 "{style:?} {mode:?}: the access tree marks Projects disabled"
             );
         }
@@ -1273,27 +1036,14 @@ fn a_missing_pin_refuses_the_click_and_the_arrows() {
     p[3].enabled = false;
     d.set_places(p, vec![Some(HOME), Some(DOCS), Some(ROOT), None]);
     let tl = parts(&d).tree.expect("the pane");
-    let row = |i: usize| {
-        (
-            tl.body.x + 40,
-            tl.body.y + i as i32 * tl.row_h + tl.row_h / 2,
-        )
-    };
-    assert_eq!(
-        d.chrome.tree.selected,
-        Some(vec![0, 1]),
-        "Documents is shown"
-    );
+    let row = |i: usize| (tl.body.x + 40, tl.body.y + i as i32 * tl.row_h + tl.row_h / 2);
+    assert_eq!(d.chrome.tree.selected, Some(vec![0, 1]), "Documents is shown");
     assert_eq!(
         click(&mut d, &text, row(3))[0],
         format!("{:?}", Event::None),
         "a click on Projects does nothing"
     );
-    assert_eq!(
-        d.chrome.tree.selected,
-        Some(vec![0, 1]),
-        "Documents keeps the selection"
-    );
+    assert_eq!(d.chrome.tree.selected, Some(vec![0, 1]), "Documents keeps the selection");
     d.focus = Focus::NavPane;
     key(&mut d, form::Key::Down);
     assert_eq!(
@@ -1302,11 +1052,7 @@ fn a_missing_pin_refuses_the_click_and_the_arrows() {
         "Down steps past Projects and the gap onto Computer"
     );
     key(&mut d, form::Key::Up);
-    assert_eq!(
-        d.chrome.tree.selected,
-        Some(vec![0, 1]),
-        "Up steps back past Projects"
-    );
+    assert_eq!(d.chrome.tree.selected, Some(vec![0, 1]), "Up steps back past Projects");
 }
 
 #[test]
@@ -1326,13 +1072,7 @@ fn every_control_has_a_name_in_each_mode_look_and_view() {
                 shot(&d, &theme, &text, 1);
                 (d, text)
             };
-            for view in [
-                Mode::List,
-                Mode::Details,
-                Mode::Thumbnails,
-                Mode::Tiles,
-                Mode::Icons,
-            ] {
+            for view in [Mode::List, Mode::Details, Mode::Thumbnails, Mode::Tiles, Mode::Icons] {
                 d.shell.mode = view;
                 let mut tree = Tree::window("Open", d.client());
                 d.access(&mut tree, client(&d), &text, 12);
@@ -1410,10 +1150,7 @@ fn a_middle_press_off_the_text_fields_takes_nothing() {
     let bar = parts(&d).bar.items[0].main;
     assert!(!middle(&mut d, &text, mid(bar)));
     let address = parts(&d).nav.address;
-    assert!(
-        !middle(&mut d, &text, mid(address)),
-        "the crumbs are no field"
-    );
+    assert!(!middle(&mut d, &text, mid(address)), "the crumbs are no field");
 }
 
 #[test]
@@ -1426,10 +1163,7 @@ fn a_glass_details_divider_drags_and_esc_puts_it_back() {
     let hit = d.hit(&text, 12, r, x, y);
     assert_eq!(hit, Some(Hit::Shell(shellview::Hit::Divider(0))));
     let width = d.shell.columns[0].width;
-    assert!(
-        d.press_with(&text, 12, r, hit, press_at((x, y)), false)
-            .is_none()
-    );
+    assert!(d.press_with(&text, 12, r, hit, press_at((x, y)), false).is_none());
     d.click_at(r, hit, Mods::default(), (x, y));
     d.motion(&text, 12, r, x + 30, y);
     assert!(d.shell.columns[0].width > width, "the drag widens Name");

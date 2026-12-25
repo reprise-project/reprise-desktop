@@ -67,10 +67,9 @@ pub fn default_wallpaper(i: Interface) -> Option<Builtin> {
     match i {
         Interface::Classic => None,
         Interface::Blue => Builtin::named(Design::Tarn, "blue"),
-        Interface::Glass => Some(Builtin {
-            design: Design::Flow,
-            variant: wallpapers::Variant::Glass,
-        }),
+        Interface::Glass => {
+            Some(Builtin { design: Design::Flow, variant: wallpapers::Variant::Glass })
+        }
     }
 }
 
@@ -91,10 +90,7 @@ pub fn every_look() -> Vec<(String, Theme)> {
         out.push((format!("Blue {v:?}"), blue_theme(v)));
     }
     for mode in [glass::Mode::Light, glass::Mode::Dark] {
-        let g = glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = glass::Settings { mode, ..Default::default() };
         out.push((
             format!("Glass {mode:?}"),
             theme_with(Interface::Glass, Default::default(), false, &g),
@@ -114,19 +110,15 @@ pub fn theme_with(
     match i {
         Interface::Classic => Theme::default(),
         Interface::Blue => blue_theme_in(variant, dark),
-        Interface::Glass if dark => glass_theme(glass::style(&glass::Settings {
-            mode: glass::Mode::Dark,
-            ..*glass
-        })),
+        Interface::Glass if dark => {
+            glass_theme(glass::style(&glass::Settings { mode: glass::Mode::Dark, ..*glass }))
+        }
         Interface::Glass => glass_theme(glass::style(glass)),
     }
 }
 
 fn glass_theme(s: Arc<Style>) -> Theme {
-    Theme {
-        fonts: glass::text_font(),
-        ..styled(s)
-    }
+    Theme { fonts: glass::text_font(), ..styled(s) }
 }
 
 pub fn blue_theme(v: blue::Variant) -> Theme {
@@ -231,10 +223,8 @@ pub fn overflows(
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let fonts = theme_for(i).fonts;
         for family in &faces(i) {
-            let text = TextRenderer::load(&FontConfig {
-                family: vec![family.clone()],
-                ..fonts.clone()
-            });
+            let text =
+                TextRenderer::load(&FontConfig { family: vec![family.clone()], ..fonts.clone() });
             if !text.has_face(family) {
                 continue;
             }
@@ -302,10 +292,7 @@ pub fn opaque_bar(theme: &Theme, glass: &glass::Settings, small: bool) -> Theme 
         true => glass::small_bar_style(&g),
         false => glass::style(&g),
     };
-    Theme {
-        look: Look::Styled(style),
-        ..theme.clone()
-    }
+    Theme { look: Look::Styled(style), ..theme.clone() }
 }
 
 fn styled(s: Arc<Style>) -> Theme {
@@ -507,12 +494,10 @@ pub fn overview_titles(
         .collect();
     let cut = |text: &TextRenderer, bold, size| {
         (text.ellipsize_apart(&rooms, bold, size).iter().zip(&rooms))
-            .map(
-                |(cut, &(t, w))| match *cut == text.ellipsize(t, w, bold, size) {
-                    true => t.to_string(),
-                    false => cut.text.to_string(),
-                },
-            )
+            .map(|(cut, &(t, w))| match *cut == text.ellipsize(t, w, bold, size) {
+                true => t.to_string(),
+                false => cut.text.to_string(),
+            })
             .collect()
     };
     match theme.look.style() {
@@ -653,13 +638,7 @@ fn glass_fallback<'a>(
 }
 
 fn with_icons<'a>(cells: &[ThumbCell<'a>], fallback: Option<&'a Canvas>) -> Vec<ThumbCell<'a>> {
-    cells
-        .iter()
-        .map(|c| ThumbCell {
-            icon: c.icon.or(fallback),
-            ..*c
-        })
-        .collect()
+    cells.iter().map(|c| ThumbCell { icon: c.icon.or(fallback), ..*c }).collect()
 }
 
 /// `canvas` starts clear.
@@ -727,11 +706,9 @@ pub fn draw_start_panel_backed(
     let glassy = theme.glass().is_some() && glass.see_through() && glass.style == wanted;
     let style = match &theme.look {
         Look::Styled(s) if glassy && menu.mode == glass.mode => s.clone(),
-        _ => glass::style(&glass::Settings {
-            transparency: glassy,
-            ..menu
-        })
-        .at_scale(l.scale.max(1)),
+        _ => {
+            glass::style(&glass::Settings { transparency: glassy, ..menu }).at_scale(l.scale.max(1))
+        }
     };
     glass::startpanel::draw_backed(back, canvas, &style, text, p, l, pressed, caret);
     if let Some(bar) = l.tree_bar {
@@ -765,10 +742,7 @@ mod tests {
         let style = theme.look.style().unwrap();
         let caption = std::rc::Rc::downgrade(&look::caption_text(style));
         let italic = std::rc::Rc::downgrade(&startpanel::search::italic(&theme.fonts));
-        let bell = TrayArt::Bell {
-            unseen: 0,
-            dnd: false,
-        };
+        let bell = TrayArt::Bell { unseen: 0, dnd: false };
         tray_art(Interface::Classic, bell, 16);
         // Another test may decode the shared picture again between the two.
         let dropped = (0..100).any(|_| {
@@ -815,13 +789,7 @@ mod tests {
             vec![],
         ];
         let desks: Vec<Desk> = (["Desktop 1", "Mail", "Desktop 3"].iter().zip(&maps))
-            .map(|(name, windows)| Desk {
-                name,
-                windows,
-                live: &[],
-                icons: &[],
-                wallpaper: None,
-            })
+            .map(|(name, windows)| Desk { name, windows, live: &[], icons: &[], wallpaper: None })
             .collect();
         let mut got = Vec::new();
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
@@ -858,20 +826,10 @@ mod tests {
         let area = Rect::new(0, 0, 640, 360);
         let desks: Vec<Desk> = ["Desktop 1", "Mail", "Desktop 3"]
             .iter()
-            .map(|name| Desk {
-                name,
-                windows: &[],
-                live: &[],
-                icons: &[],
-                wallpaper: None,
-            })
+            .map(|name| Desk { name, windows: &[], live: &[], icons: &[], wallpaper: None })
             .collect();
         let contrasted = |style, c: Contrast| {
-            let settings = glass::Settings {
-                style,
-                contrast: Some(c),
-                ..Default::default()
-            };
+            let settings = glass::Settings { style, contrast: Some(c), ..Default::default() };
             theme_with(Interface::Glass, Default::default(), false, &settings)
         };
         let mut looks: Vec<(String, Theme, [Color; 2])> =
@@ -882,10 +840,7 @@ mod tests {
                     (format!("{i:?}"), theme, [ink; 2])
                 })
                 .into();
-        let two = Theme {
-            colors: Contrast::Two.colors(),
-            ..Theme::default()
-        };
+        let two = Theme { colors: Contrast::Two.colors(), ..Theme::default() };
         let green = two.colors.button_text;
         looks.push(("Classic Two".into(), two, [green; 2]));
         for style in [glass::Style::Glass, glass::Style::Onyx] {
@@ -943,13 +898,7 @@ mod tests {
         let area = Rect::new(0, 0, 640, 360);
         let mail = [Rect::new(40, 30, 280, 200), Rect::new(260, 120, 340, 220)];
         let desks = [
-            Desk {
-                name: "Desktop 1",
-                windows: &[],
-                live: &[],
-                icons: &[],
-                wallpaper: None,
-            },
+            Desk { name: "Desktop 1", windows: &[], live: &[], icons: &[], wallpaper: None },
             Desk {
                 name: "Mail",
                 windows: &mail,
@@ -1019,25 +968,13 @@ mod tests {
                 let mut c = Canvas::new((area.width * s) as u32, (area.height * s) as u32);
                 draw_overview_desktops(&mut c, &theme, &text, &row, &desks, area, 1, None, None);
                 let low = q.bottom() - 1;
-                assert_eq!(
-                    c.get(q.x, low),
-                    green.argb(),
-                    "{i:?}@{s}: the wallpaper's left"
-                );
-                assert_eq!(
-                    c.get(q.right() - 1, low),
-                    amber.argb(),
-                    "{i:?}@{s}: its right"
-                );
+                assert_eq!(c.get(q.x, low), green.argb(), "{i:?}@{s}: the wallpaper's left");
+                assert_eq!(c.get(q.right() - 1, low), amber.argb(), "{i:?}@{s}: its right");
                 let p = row.pictures[1];
                 let frame = theme.colors.window_frame.argb();
                 assert_eq!(c.get(p.x, low), frame, "{i:?}@{s}: the frame round it");
                 let w = map_box(p, area, mail[0], s);
-                assert_eq!(
-                    c.get(w.x, w.y + w.height / 2),
-                    frame,
-                    "{i:?}@{s}: the window over it"
-                );
+                assert_eq!(c.get(w.x, w.y + w.height / 2), frame, "{i:?}@{s}: the window over it");
                 let first = wallpaper_box(row.pictures[0], s);
                 assert_eq!(
                     c.get(first.x, first.y),
@@ -1086,10 +1023,7 @@ mod tests {
                 let q = row.pictures[1];
                 let big = map_box(q, area, mail[0], s);
                 let least = MAP_ICON_LEAST * s;
-                assert!(
-                    big.width >= least && big.height >= least,
-                    "{i:?}@{s}: {big:?}"
-                );
+                assert!(big.width >= least && big.height >= least, "{i:?}@{s}: {big:?}");
                 let (x, y) = (big.x + big.width / 2, big.y + big.height / 2);
                 assert_eq!(c.get(x, y), red.argb(), "{i:?}@{s}: the icon in the middle");
                 let small = map_box(q, area, mail[1], s).intersect(&q);
@@ -1126,21 +1060,12 @@ mod tests {
                     let (w, h) = (300 * n, base.metrics.taskbar_height * n);
                     let mut c = Canvas::new(w as u32, h as u32);
                     let st = t.look.style().unwrap();
-                    st.draw(
-                        &mut c,
-                        Rect::new(0, 0, w, h),
-                        Part::Taskbar,
-                        State::Normal,
-                        n,
-                    );
+                    st.draw(&mut c, Rect::new(0, 0, w, h), Part::Taskbar, State::Normal, n);
                     assert!(
                         c.pixels.iter().all(|p| p >> 24 == 0xFF),
                         "{style:?} small={small} at {n}: opaque"
                     );
-                    got.push((
-                        format!("{style:?} small={small} at {n}"),
-                        crate::pins::fnv(&c),
-                    ));
+                    got.push((format!("{style:?} small={small} at {n}"), crate::pins::fnv(&c)));
                 }
             }
         }
@@ -1165,11 +1090,7 @@ mod tests {
             "light mode tints flow: {light}"
         );
         g.color = glass::swatch("ruby").expect("ruby is a swatch");
-        assert_ne!(
-            resolve_wallpaper(flow, &g),
-            light,
-            "a new colour, a new tint"
-        );
+        assert_ne!(resolve_wallpaper(flow, &g), light, "a new colour, a new tint");
         g.mode = glass::Mode::Dark;
         assert_eq!(resolve_wallpaper(flow, &g).to_string(), "flow/night");
     }
@@ -1178,10 +1099,7 @@ mod tests {
     fn a_coloured_swatch_keeps_its_hue_wallpaper_and_slate_and_frost_turn_grey() {
         let flow = default_wallpaper(Interface::Glass).unwrap();
         for w in glass::SWATCHES {
-            let g = glass::Settings {
-                color: w.color,
-                ..glass::Settings::default()
-            };
+            let g = glass::Settings { color: w.color, ..glass::Settings::default() };
             let rgb = w.color.argb() & 0xFF_FFFF;
             let want = match w.name {
                 "slate" | "frost" => wallpapers::Variant::Grey { dark: false },
@@ -1198,10 +1116,7 @@ mod tests {
     fn a_sample_takes_the_scheme_of_its_own_interface() {
         let g = glass::Settings::default();
         let brick = crate::schemes::scheme("Brick").expect("Brick is a Classic scheme");
-        assert_eq!(
-            sample_theme(Interface::Classic, "Brick", false, &g, None).colors,
-            brick
-        );
+        assert_eq!(sample_theme(Interface::Classic, "Brick", false, &g, None).colors, brick);
         assert_eq!(
             sample_theme(Interface::Blue, "Olive Green", false, &g, None),
             blue_theme(blue::Variant::Olive)
@@ -1214,14 +1129,8 @@ mod tests {
             sample_theme(Interface::Classic, "Olive Green", false, &g, None),
             Theme::default()
         );
-        assert_eq!(
-            sample_theme(Interface::Classic, "", false, &g, None),
-            Theme::default()
-        );
-        let ruby = glass::Settings {
-            color: glass::swatch("ruby").expect("ruby is a swatch"),
-            ..g
-        };
+        assert_eq!(sample_theme(Interface::Classic, "", false, &g, None), Theme::default());
+        let ruby = glass::Settings { color: glass::swatch("ruby").expect("ruby is a swatch"), ..g };
         assert_eq!(
             sample_theme(Interface::Glass, "Brick", false, &ruby, None),
             theme_with(Interface::Glass, blue::Variant::Blue, false, &ruby),
@@ -1239,13 +1148,7 @@ mod tests {
             assert_eq!(c.get(1, 1), teal.argb(), "{i:?}");
         }
         let brick = crate::schemes::scheme("Brick").expect("Brick is a Classic scheme");
-        let t = sample_theme(
-            Interface::Classic,
-            "Brick",
-            false,
-            &glass::Settings::default(),
-            None,
-        );
+        let t = sample_theme(Interface::Classic, "Brick", false, &glass::Settings::default(), None);
         let c = look::draw_sample(false, &t, 1, &text, None);
         assert_eq!(c.get(1, 1), brick.background.argb());
     }
@@ -1292,10 +1195,7 @@ mod tests {
         let mut got = Vec::new();
         let mut corners = Vec::new();
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let g = glass::Settings {
-                mode,
-                ..glass::Settings::default()
-            };
+            let g = glass::Settings { mode, ..glass::Settings::default() };
             let dark = mode == glass::Mode::Dark;
             let desktop = resolve_wallpaper(tarn, &g);
             let t = sample_theme(Interface::Blue, "", dark, &g, None);
@@ -1386,14 +1286,8 @@ mod tests {
             switcher_grid(&theme_for(Interface::Glass)).shadow,
             glass::switcher::GRID.shadow
         );
-        assert_eq!(
-            switcher_grid(&theme_for(Interface::Classic)).shadow,
-            Insets::ZERO
-        );
-        assert_eq!(
-            switcher_grid(&theme_for(Interface::Blue)).shadow,
-            Insets::ZERO
-        );
+        assert_eq!(switcher_grid(&theme_for(Interface::Classic)).shadow, Insets::ZERO);
+        assert_eq!(switcher_grid(&theme_for(Interface::Blue)).shadow, Insets::ZERO);
     }
 
     #[test]
@@ -1407,10 +1301,7 @@ mod tests {
     #[test]
     fn the_dark_flag_darkens_glass_as_its_own_mode_does() {
         let light = glass::Settings::default();
-        let dark = glass::Settings {
-            mode: glass::Mode::Dark,
-            ..light
-        };
+        let dark = glass::Settings { mode: glass::Mode::Dark, ..light };
         let theme = |flag, g: &glass::Settings| {
             theme_with(Interface::Glass, blue::Variant::Blue, flag, g).colors
         };
@@ -1443,53 +1334,24 @@ mod tests {
     fn theme_for_glass_is_translucent_and_rounded() {
         let t = theme_for(Interface::Glass);
         assert_eq!(t.metrics.frame_width, 8, "glass borders are 8 px");
-        assert_eq!(
-            t.metrics.caption_height, 22,
-            "the top band is 8 + 22 = 30 px"
-        );
+        assert_eq!(t.metrics.caption_height, 22, "the top band is 8 + 22 = 30 px");
         assert_eq!(t.glass().map(|g| g.corner), Some(&[5, 3, 2, 1, 1, 1][..]));
-        assert_eq!(
-            theme_for(Interface::Blue).glass(),
-            None,
-            "Blue has no backdrop"
-        );
+        assert_eq!(theme_for(Interface::Blue).glass(), None, "Blue has no backdrop");
         assert_eq!(Theme::default().glass(), None, "Classic has no backdrop");
     }
 
     #[test]
     fn glass_settings_change_the_style() {
-        let a = theme_with(
-            Interface::Glass,
-            blue::Variant::Blue,
-            false,
-            &glass::Settings::default(),
-        );
-        let opaque = glass::Settings {
-            transparency: false,
-            ..Default::default()
-        };
+        let a =
+            theme_with(Interface::Glass, blue::Variant::Blue, false, &glass::Settings::default());
+        let opaque = glass::Settings { transparency: false, ..Default::default() };
         let b = theme_with(Interface::Glass, blue::Variant::Blue, false, &opaque);
         // Row 10 of the atlas's stretched middle is plain glass, clear of outline and light line.
-        let fa = a
-            .look
-            .style()
-            .unwrap()
-            .part(crate::style::Part::Caption)
-            .unwrap()
-            .atlas
-            .get(221, 10);
-        let fb = b
-            .look
-            .style()
-            .unwrap()
-            .part(crate::style::Part::Caption)
-            .unwrap()
-            .atlas
-            .get(221, 10);
-        assert!(
-            fa >> 24 < 0xff,
-            "translucent glass has alpha below 255: {fa:08x}"
-        );
+        let fa =
+            a.look.style().unwrap().part(crate::style::Part::Caption).unwrap().atlas.get(221, 10);
+        let fb =
+            b.look.style().unwrap().part(crate::style::Part::Caption).unwrap().atlas.get(221, 10);
+        assert!(fa >> 24 < 0xff, "translucent glass has alpha below 255: {fa:08x}");
         assert_eq!(fb >> 24, 0xff, "opaque glass is opaque: {fb:08x}");
     }
 
@@ -1497,18 +1359,10 @@ mod tests {
     fn glass_themes_built_from_different_art_settings_differ() {
         let theme =
             |g: &glass::Settings| theme_with(Interface::Glass, blue::Variant::Blue, false, g);
-        let sky = glass::Settings {
-            color: glass::swatch("sky").unwrap(),
-            ..glass::Settings::default()
-        };
-        let ruby = glass::Settings {
-            color: glass::swatch("ruby").unwrap(),
-            ..sky
-        };
-        let smoked = glass::Settings {
-            material: glass::Material::Smoked,
-            ..sky
-        };
+        let sky =
+            glass::Settings { color: glass::swatch("sky").unwrap(), ..glass::Settings::default() };
+        let ruby = glass::Settings { color: glass::swatch("ruby").unwrap(), ..sky };
+        let smoked = glass::Settings { material: glass::Material::Smoked, ..sky };
         assert_ne!(theme(&sky), theme(&ruby), "the colour tells them apart");
         assert_ne!(theme(&sky), theme(&smoked), "the material tells them apart");
         assert_eq!(
@@ -1517,9 +1371,6 @@ mod tests {
             "the blur draws no art of the style's"
         );
         assert_eq!(theme(&sky).scaled(2), theme(&sky).scaled(2));
-        assert_eq!(
-            theme(&sky).with_text_size(150),
-            theme(&sky).with_text_size(150)
-        );
+        assert_eq!(theme(&sky).with_text_size(150), theme(&sky).with_text_size(150));
     }
 }

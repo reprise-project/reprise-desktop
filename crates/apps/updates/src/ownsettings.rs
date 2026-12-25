@@ -56,11 +56,7 @@ impl Settings {
                 }
                 tr!("installer-settings-gone")
             }
-            Err(e) => tr!(
-                "installer-settings-failed",
-                folder = folder,
-                why = e.to_string()
-            ),
+            Err(e) => tr!("installer-settings-failed", folder = folder, why = e.to_string()),
         }
     }
 }
@@ -74,10 +70,8 @@ fn is_folder(path: &Path) -> bool {
 fn held(app: &str, installs: &[PathBuf]) -> Option<usize> {
     let folders = |dir: &Path| -> Option<Vec<PathBuf>> {
         match std::fs::read_dir(dir) {
-            Ok(all) => (all
-                .map(|e| e.map(|e| e.path()).ok())
-                .collect::<Option<Vec<_>>>())
-            .map(|v| v.into_iter().filter(|p| is_folder(p)).collect()),
+            Ok(all) => (all.map(|e| e.map(|e| e.path()).ok()).collect::<Option<Vec<_>>>())
+                .map(|v| v.into_iter().filter(|p| is_folder(p)).collect()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Some(Vec::new()),
             Err(_) => None,
         }
@@ -143,14 +137,7 @@ mod tests {
         let w = World::new("offer");
         let own = w.settings().unwrap();
         assert_eq!(own.dir, w.home().join(".var/app").join(APP));
-        for bad in [
-            "",
-            ".",
-            "..",
-            "../..",
-            "org.example/App",
-            "org.example.Gone",
-        ] {
+        for bad in ["", ".", "..", "../..", "org.example/App", "org.example.Gone"] {
             assert_eq!(Settings::of(bad, &w.home(), &w.installs), None, "{bad}");
         }
         w.install(0, "beta");

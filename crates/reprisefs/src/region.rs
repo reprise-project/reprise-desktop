@@ -24,13 +24,8 @@ pub const VARS: [&str; 15] = [
 ];
 
 /// The categories a formats locale sets: dates and times, numbers, money, measures, paper.
-pub const FORMATS: [&str; 5] = [
-    "LC_TIME",
-    "LC_NUMERIC",
-    "LC_MONETARY",
-    "LC_MEASUREMENT",
-    "LC_PAPER",
-];
+pub const FORMATS: [&str; 5] =
+    ["LC_TIME", "LC_NUMERIC", "LC_MONETARY", "LC_MEASUREMENT", "LC_PAPER"];
 
 /// A display language and the locale its formats follow, None for the language's own.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,17 +38,9 @@ impl Choice {
     /// `pairs`' `LANG`, and the first format variable's locale where it differs. None without
     /// `LANG`.
     pub fn of(pairs: &[(String, String)]) -> Option<Choice> {
-        let get = |k: &str| {
-            pairs
-                .iter()
-                .find(|(n, _)| n == k)
-                .map(|(_, v)| normalize(v))
-        };
+        let get = |k: &str| pairs.iter().find(|(n, _)| n == k).map(|(_, v)| normalize(v));
         let language = get("LANG")?;
-        let formats = FORMATS
-            .iter()
-            .find_map(|k| get(k))
-            .filter(|f| *f != language);
+        let formats = FORMATS.iter().find_map(|k| get(k)).filter(|f| *f != language);
         Some(Choice { language, formats })
     }
 
@@ -69,10 +56,7 @@ impl Choice {
             out.extend(FORMATS.iter().map(|k| (k.to_string(), f.clone())));
         }
         out.extend(
-            pairs
-                .iter()
-                .filter(|(k, _)| k != "LANG" && !FORMATS.contains(&k.as_str()))
-                .cloned(),
+            pairs.iter().filter(|(k, _)| k != "LANG" && !FORMATS.contains(&k.as_str())).cloned(),
         );
         out
     }
@@ -114,16 +98,10 @@ fn unquote(v: &str) -> &str {
 
 /// `LANG` and the format variables first, then the other lines `text` had, comments kept.
 pub fn rewrite(text: &str, choice: &Choice) -> String {
-    let mut out: String = choice
-        .merge(&[])
-        .iter()
-        .map(|(k, v)| format!("{k}={v}\n"))
-        .collect();
+    let mut out: String = choice.merge(&[]).iter().map(|(k, v)| format!("{k}={v}\n")).collect();
     for line in text.lines() {
-        let set = line
-            .trim()
-            .split_once('=')
-            .is_some_and(|(k, _)| k == "LANG" || FORMATS.contains(&k));
+        let set =
+            line.trim().split_once('=').is_some_and(|(k, _)| k == "LANG" || FORMATS.contains(&k));
         if !set {
             out.push_str(line);
             out.push('\n');
@@ -133,9 +111,7 @@ pub fn rewrite(text: &str, choice: &Choice) -> String {
 }
 
 pub fn user_conf() -> PathBuf {
-    reprisexdg::config_home()
-        .unwrap_or_default()
-        .join("locale.conf")
+    reprisexdg::config_home().unwrap_or_default().join("locale.conf")
 }
 
 /// Write `choice` into the locale.conf at `path`, keeping its other lines.
@@ -166,10 +142,7 @@ pub fn session_env(text: &str) -> Vec<(&'static str, Option<String>)> {
 
 /// The UTF-8 locales `locale -a` lists, sorted, written as [`normalize`] does.
 pub fn installed() -> Vec<String> {
-    let out = std::process::Command::new("locale")
-        .arg("-a")
-        .env("LC_ALL", "C")
-        .output();
+    let out = std::process::Command::new("locale").arg("-a").env("LC_ALL", "C").output();
     match out {
         Ok(o) if o.status.success() => utf8_locales(&String::from_utf8_lossy(&o.stdout)),
         Ok(o) => {
@@ -222,10 +195,7 @@ impl Loaded {
             if p.is_null() {
                 return String::new();
             }
-            CStr::from_ptr(p)
-                .to_str()
-                .map(str::to_string)
-                .unwrap_or_default()
+            CStr::from_ptr(p).to_str().map(str::to_string).unwrap_or_default()
         }
     }
 
@@ -334,15 +304,7 @@ fn money(l: &Loaded, amount: f64) -> String {
     let mut buf = [0u8; 128];
     // SAFETY: `buf` is writable for its length, the format NUL-terminated and takes the one
     // double passed, `l.0` a live locale object; strfmon_l writes at most that many bytes.
-    let n = unsafe {
-        strfmon_l(
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-            l.0,
-            c"%n".as_ptr(),
-            amount,
-        )
-    };
+    let n = unsafe { strfmon_l(buf.as_mut_ptr().cast(), buf.len(), l.0, c"%n".as_ptr(), amount) };
     match usize::try_from(n) {
         Ok(n) => String::from_utf8_lossy(&buf[..n]).trim().to_string(),
         Err(_) => String::new(),
@@ -369,9 +331,7 @@ mod tests {
     use super::*;
 
     fn pairs(p: &[(&str, &str)]) -> Vec<(String, String)> {
-        p.iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect()
+        p.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
     }
 
     #[test]
@@ -385,39 +345,24 @@ mod tests {
     #[test]
     fn the_listing_keeps_utf_8_language_and_territory_locales() {
         let listing = "C\nC.utf8\nPOSIX\nde_DE\nde_DE.utf8\nen_US.utf8\nca_ES.utf8@valencia\n";
-        assert_eq!(
-            utf8_locales(listing),
-            ["ca_ES.UTF-8@valencia", "de_DE.UTF-8", "en_US.UTF-8"]
-        );
+        assert_eq!(utf8_locales(listing), ["ca_ES.UTF-8@valencia", "de_DE.UTF-8", "en_US.UTF-8"]);
     }
 
     #[test]
     fn a_choice_is_lang_and_the_formats_that_differ() {
-        let c = Choice::of(&pairs(&[
-            ("LANG", "de_DE.utf8"),
-            ("LC_TIME", "en_GB.UTF-8"),
-        ]));
+        let c = Choice::of(&pairs(&[("LANG", "de_DE.utf8"), ("LC_TIME", "en_GB.UTF-8")]));
         assert_eq!(
             c,
-            Some(Choice {
-                language: "de_DE.UTF-8".into(),
-                formats: Some("en_GB.UTF-8".into()),
-            })
+            Some(Choice { language: "de_DE.UTF-8".into(), formats: Some("en_GB.UTF-8".into()) })
         );
-        let same = Choice::of(&pairs(&[
-            ("LANG", "de_DE.UTF-8"),
-            ("LC_TIME", "de_DE.UTF-8"),
-        ]));
+        let same = Choice::of(&pairs(&[("LANG", "de_DE.UTF-8"), ("LC_TIME", "de_DE.UTF-8")]));
         assert_eq!(same.unwrap().formats, None);
         assert_eq!(Choice::of(&pairs(&[("LC_TIME", "de_DE.UTF-8")])), None);
     }
 
     #[test]
     fn merging_sets_lang_and_every_format_and_keeps_the_rest() {
-        let c = Choice {
-            language: "de_DE.UTF-8".into(),
-            formats: Some("en_GB.UTF-8".into()),
-        };
+        let c = Choice { language: "de_DE.UTF-8".into(), formats: Some("en_GB.UTF-8".into()) };
         let had = pairs(&[
             ("LANG", "en_US.UTF-8"),
             ("LC_COLLATE", "C.UTF-8"),
@@ -439,23 +384,14 @@ mod tests {
         );
         assert!(merged[1..6].iter().all(|(_, v)| v == "en_GB.UTF-8"));
         let own = Choice { formats: None, ..c };
-        assert_eq!(
-            own.merge(&had),
-            pairs(&[("LANG", "de_DE.UTF-8"), ("LC_COLLATE", "C.UTF-8")])
-        );
+        assert_eq!(own.merge(&had), pairs(&[("LANG", "de_DE.UTF-8"), ("LC_COLLATE", "C.UTF-8")]));
     }
 
     #[test]
     fn a_rewrite_keeps_comments_and_other_variables() {
         let text = "# mine\nLANG=en_US.UTF-8\nLC_TIME=\"fr_FR.UTF-8\"\nLC_COLLATE=C.UTF-8\n";
-        let c = Choice {
-            language: "de_DE.UTF-8".into(),
-            formats: None,
-        };
-        assert_eq!(
-            rewrite(text, &c),
-            "LANG=de_DE.UTF-8\n# mine\nLC_COLLATE=C.UTF-8\n"
-        );
+        let c = Choice { language: "de_DE.UTF-8".into(), formats: None };
+        assert_eq!(rewrite(text, &c), "LANG=de_DE.UTF-8\n# mine\nLC_COLLATE=C.UTF-8\n");
         assert_eq!(parse(&rewrite("", &c)), pairs(&[("LANG", "de_DE.UTF-8")]));
     }
 
@@ -463,10 +399,7 @@ mod tests {
     fn the_saved_file_reads_back_as_the_choice() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("cfg/locale.conf");
-        let c = Choice {
-            language: "hu_HU.UTF-8".into(),
-            formats: Some("en_US.UTF-8".into()),
-        };
+        let c = Choice { language: "hu_HU.UTF-8".into(), formats: Some("en_US.UTF-8".into()) };
         save(&path, &c).unwrap();
         let back = Choice::of(&parse(&std::fs::read_to_string(&path).unwrap()));
         assert_eq!(back, Some(c));
@@ -480,10 +413,7 @@ mod tests {
         std::fs::write(&real, "LANG=C.UTF-8\n").unwrap();
         let link = dir.path().join("locale.conf");
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let c = Choice {
-            language: "hu_HU.UTF-8".into(),
-            formats: None,
-        };
+        let c = Choice { language: "hu_HU.UTF-8".into(), formats: None };
         save(&link, &c).unwrap();
         assert!(link.symlink_metadata().unwrap().file_type().is_symlink());
         let back = Choice::of(&parse(&std::fs::read_to_string(&real).unwrap()));
@@ -501,10 +431,7 @@ mod tests {
         assert_eq!(env.len(), VARS.len());
 
         let time_only = session_env("LC_TIME=en_GB.UTF-8\n");
-        assert!(
-            !time_only.iter().any(|(k, _)| *k == "LANG"),
-            "the inherited LANG stays"
-        );
+        assert!(!time_only.iter().any(|(k, _)| *k == "LANG"), "the inherited LANG stays");
         assert!(session_env("# nothing\n").is_empty());
     }
 

@@ -113,11 +113,7 @@ fn welcome_and_sticky_notes_start_only_with_something_to_do_or_when_nothing_tell
     write(&root, "state.toml", b"\xff");
     std::fs::remove_dir_all(&notes).unwrap();
     write(&root, "notes", b"");
-    assert_eq!(
-        starts(false),
-        "reprise-welcome reprise-notes",
-        "what cannot be read starts"
-    );
+    assert_eq!(starts(false), "reprise-welcome reprise-notes", "what cannot be read starts");
 }
 
 #[test]
@@ -133,10 +129,7 @@ fn a_helper_starts_once_when_its_hardware_appears() {
     h.until("Power", |_| crate::spawn::recorded().len() > 1);
     check(&mut h.state);
     h.run_for(200);
-    assert_eq!(
-        crate::spawn::recorded(),
-        ["reprise-bluetooth", "reprise-power"]
-    );
+    assert_eq!(crate::spawn::recorded(), ["reprise-bluetooth", "reprise-power"]);
     assert_eq!(ids(&h.state.helpers.waiting), ["reprise-printers"]);
 }
 

@@ -46,11 +46,7 @@ pub(crate) struct Tools {
 
 impl Default for Tools {
     fn default() -> Tools {
-        Tools {
-            lp: true,
-            bsdtar: true,
-            password: true,
-        }
+        Tools { lp: true, bsdtar: true, password: true }
     }
 }
 
@@ -68,11 +64,7 @@ impl Tools {
 impl AppIndexWatch {
     /// `scan_owed`: the scan at start gave up, so one follows the first sync.
     pub(crate) fn new(scan_owed: bool) -> AppIndexWatch {
-        AppIndexWatch {
-            scan_again: scan_owed,
-            unindexed: scan_owed,
-            ..AppIndexWatch::default()
-        }
+        AppIndexWatch { scan_again: scan_owed, unindexed: scan_owed, ..AppIndexWatch::default() }
     }
 
     #[cfg(test)]
@@ -238,13 +230,11 @@ pub(crate) fn arm(state: &mut State) {
     }
     let since = state.apps_watch.scanned.map(|t| t.elapsed());
     let wait = reprisefs::folderwatch::settle_with(since, SETTLE, GAP);
-    let token = state
-        .handle
-        .insert_source(Timer::from_duration(wait), |_, _, state| {
-            state.apps_watch.settle = None;
-            rescan(state);
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_duration(wait), |_, _, state| {
+        state.apps_watch.settle = None;
+        rescan(state);
+        TimeoutAction::Drop
+    });
     match token {
         Ok(t) => state.apps_watch.settle = Some(t),
         Err(_) => rescan(state),
@@ -309,9 +299,7 @@ mod tests {
         ) {
             return;
         }
-        let apps = reprisexdg::data_home()
-            .expect("a data home")
-            .join("applications");
+        let apps = reprisexdg::data_home().expect("a data home").join("applications");
         std::fs::create_dir_all(&apps).expect("mkdir");
         let stopped = crate::harness::StoppedMount::over(&apps);
         let config = crate::config::Config::default();
@@ -330,9 +318,7 @@ mod tests {
         }
         let entry =
             |name: &str| format!("[Desktop Entry]\nType=Application\nName={name}\nExec=true\n");
-        let apps = reprisexdg::data_home()
-            .expect("a data home")
-            .join("applications");
+        let apps = reprisexdg::data_home().expect("a data home").join("applications");
         let remote = crate::harness::scratch().join("appindex-linked/remote");
         std::fs::create_dir_all(&apps).expect("mkdir");
         std::fs::create_dir_all(&remote).expect("mkdir");
@@ -355,10 +341,7 @@ mod tests {
             }
         };
         until(&mut h, "fresh.desktop");
-        assert!(
-            indexed(&h, "fresh.desktop"),
-            "the program beside the stopped folder is indexed"
-        );
+        assert!(indexed(&h, "fresh.desktop"), "the program beside the stopped folder is indexed");
         assert!(!indexed(&h, "remote-jukebox.desktop"));
 
         drop(stopped);
@@ -396,16 +379,13 @@ mod tests {
         let listed = || {
             let (apps, files) = reprisefs::apps::scan_files(std::slice::from_ref(&apps));
             crate::startmenu::uninstall_offers(&files);
-            apps.iter()
-                .any(|a| a.id.as_str() == "remote-jukebox.desktop")
+            apps.iter().any(|a| a.id.as_str() == "remote-jukebox.desktop")
         };
 
         let late = crate::harness::StoppedMount::over(&remote);
         assert!(!listed(), "a walk goes on without the late folder");
         drop(late);
-        answered
-            .recv_timeout(Duration::from_secs(5))
-            .expect("the late answer runs the hooks");
+        answered.recv_timeout(Duration::from_secs(5)).expect("the late answer runs the hooks");
         assert!(listed(), "a walk lists it again once it answers");
 
         let stopped = crate::harness::StoppedMount::over(&remote);
@@ -417,10 +397,7 @@ mod tests {
             std::slice::from_ref(&apps),
             "no folder below a link is watched"
         );
-        assert!(
-            started.elapsed() < reprisexdg::worker::WAIT * 2,
-            "only the first walk waits"
-        );
+        assert!(started.elapsed() < reprisexdg::worker::WAIT * 2, "only the first walk waits");
         drop(stopped);
     }
 
@@ -475,10 +452,7 @@ mod tests {
         assert!(w.drain(), "the applications directory made: rescan");
         w.sync(&wants(&dirs));
         std::fs::write(root.join("share/other.txt"), "x").unwrap();
-        assert!(
-            !w.drain(),
-            "a file beside the applications directory: no rescan"
-        );
+        assert!(!w.drain(), "a file beside the applications directory: no rescan");
         std::fs::write(dirs[0].join("app.desktop"), "").unwrap();
         assert!(w.drain(), "a new entry: rescan");
 
@@ -568,12 +542,8 @@ mod tests {
         let ways: [(&str, &dyn Fn() -> std::io::Result<()>); 4] = [
             ("the folder deleted", &|| std::fs::remove_dir_all(&deep)),
             ("the tree deleted", &|| std::fs::remove_dir_all(&top)),
-            ("the tree moved away", &|| {
-                std::fs::rename(&top, base.join("bin"))
-            }),
-            ("the applications folder moved away", &|| {
-                std::fs::rename(&root, base.join("old"))
-            }),
+            ("the tree moved away", &|| std::fs::rename(&top, base.join("bin"))),
+            ("the applications folder moved away", &|| std::fs::rename(&root, base.join("old"))),
         ];
         let mut missed = Vec::new();
         for (how, leave) in ways {
@@ -621,16 +591,12 @@ mod tests {
         gone.recv_timeout(Duration::from_secs(30)).unwrap();
         assert!(!h.state.apps_watch.watch.drain(), "no watch is taken in");
         drop(land);
-        h.until("a scan is due", |s| {
-            s.apps_watch.settle.is_some() || s.apps_watch.scanning
-        });
+        h.until("a scan is due", |s| s.apps_watch.settle.is_some() || s.apps_watch.scanning);
     }
 
     #[test]
     fn entries_three_folders_down_leave_the_index_each_time_they_go() {
-        let apps = reprisexdg::data_home()
-            .expect("a data home")
-            .join("applications");
+        let apps = reprisexdg::data_home().expect("a data home").join("applications");
         let top = apps.join("wine-again");
         let deep = top.join("Programs/Npp");
         let mut h = crate::harness::Harness::new();
@@ -661,20 +627,13 @@ mod tests {
         let text = "[Desktop Entry]\nType=Application\nName=Gone\nExec=true\n";
         let app = reprisefs::apps::parse_desktop(text, &id).unwrap();
         let file = crate::harness::scratch().join("appindex-gone/Gone.desktop");
-        let left = reprisefs::wine::Leftover {
-            name: "Gone".into(),
-            file: file.clone(),
-        };
-        let ways: [fn(&mut State, reprisefs::wine::Leftover); 2] = [
-            |s, left| s.recycle_leftovers(vec![left]),
-            |s, left| s.recycle_icon(left.file),
-        ];
+        let left = reprisefs::wine::Leftover { name: "Gone".into(), file: file.clone() };
+        let ways: [fn(&mut State, reprisefs::wine::Leftover); 2] =
+            [|s, left| s.recycle_leftovers(vec![left]), |s, left| s.recycle_icon(left.file)];
         for remove in ways {
             h.state.app_index = vec![app.clone()];
             remove(&mut h.state, left.clone());
-            h.until("the entry left the index", |s| {
-                !s.app_index.iter().any(|a| a.id == id)
-            });
+            h.until("the entry left the index", |s| !s.app_index.iter().any(|a| a.id == id));
             assert!(h.state.dialogs.views.is_empty(), "nothing more is asked");
         }
         let link = crate::harness::scratch().join("appindex-dead-link.desktop");
@@ -719,10 +678,7 @@ mod tests {
         assert!(!h.state.apps_watch.watch.syncing(), "the sync landed");
         std::fs::write(root.join("app.desktop"), "").unwrap();
         let watch = h.state.apps_watch.watch.watch.as_mut().unwrap();
-        assert!(
-            watch.drain(),
-            "the directory is watched once the sync lands"
-        );
+        assert!(watch.drain(), "the directory is watched once the sync lands");
     }
 
     #[test]

@@ -83,10 +83,7 @@ impl Design {
     }
 
     pub fn hue_driven(self) -> bool {
-        matches!(
-            self,
-            Design::Caustic | Design::Reeded | Design::Panes | Design::Flow
-        )
+        matches!(self, Design::Caustic | Design::Reeded | Design::Panes | Design::Flow)
     }
 }
 
@@ -112,10 +109,7 @@ pub struct Builtin {
 impl Builtin {
     pub fn named(design: Design, variant: &str) -> Option<Builtin> {
         let v = design.variants().iter().find(|v| **v == variant)?;
-        Some(Builtin {
-            design,
-            variant: Variant::Named(v),
-        })
+        Some(Builtin { design, variant: Variant::Named(v) })
     }
 
     pub fn parse(s: &str) -> Result<Builtin, String> {
@@ -125,26 +119,17 @@ impl Builtin {
             format!("no built-in wallpaper {d:?} (one of {})", all.join(", "))
         })?;
         if v.is_empty() {
-            return Ok(Builtin {
-                design,
-                variant: Variant::Named(design.variants()[0]),
-            });
+            return Ok(Builtin { design, variant: Variant::Named(design.variants()[0]) });
         }
         if v == "glass" && design.hue_driven() {
-            return Ok(Builtin {
-                design,
-                variant: Variant::Glass,
-            });
+            return Ok(Builtin { design, variant: Variant::Glass });
         }
         if let Some(dark) = [("grey", false), ("grey-dark", true)]
             .into_iter()
             .find_map(|(name, dark)| (v == name).then_some(dark))
             && design.hue_driven()
         {
-            return Ok(Builtin {
-                design,
-                variant: Variant::Grey { dark },
-            });
+            return Ok(Builtin { design, variant: Variant::Grey { dark } });
         }
         if let Some(rest) = v.strip_prefix("hue-")
             && design.hue_driven()
@@ -156,10 +141,7 @@ impl Builtin {
             if let Ok(hue) = deg.parse::<u16>()
                 && hue < 360
             {
-                return Ok(Builtin {
-                    design,
-                    variant: Variant::Hue { hue, dark },
-                });
+                return Ok(Builtin { design, variant: Variant::Hue { hue, dark } });
             }
         }
         Builtin::named(design, v).ok_or_else(|| {
@@ -186,10 +168,7 @@ impl Builtin {
             (Variant::Glass, Design::Flow, true) => Variant::Named("night"),
             (Variant::Named("blue"), Design::Tarn, true) => Variant::Named("night"),
             (Variant::Glass, _, _) => match hue {
-                Some(hue) => Variant::Hue {
-                    hue: hue % 360,
-                    dark,
-                },
+                Some(hue) => Variant::Hue { hue: hue % 360, dark },
                 None => Variant::Grey { dark },
             },
             (v, _, _) => v,
@@ -233,9 +212,7 @@ pub fn render(b: Builtin, w: u32, h: u32, seed: u32) -> Canvas {
         Design::Flow => flow::render(wu, hu, b.variant, seed),
     };
     if let Variant::Grey { .. } = b.variant {
-        par_rows(&mut px, wu, |_, row| {
-            row.iter_mut().for_each(|p| *p = tone::grey_px(*p))
-        });
+        par_rows(&mut px, wu, |_, row| row.iter_mut().for_each(|p| *p = tone::grey_px(*p)));
     }
     Canvas::from_pixels(wu as u32, hu as u32, px)
 }
@@ -344,10 +321,7 @@ pub fn par_bands<T: Send>(out: &mut [T], row_len: usize, f: impl Fn(usize, &mut 
 /// In picture heights from the centre.
 fn centred(x: usize, y: usize, w: usize, h: usize) -> (f32, f32) {
     let s = h as f32;
-    (
-        (x as f32 + 0.5 - w as f32 * 0.5) / s,
-        (y as f32 + 0.5 - h as f32 * 0.5) / s,
-    )
+    ((x as f32 + 0.5 - w as f32 * 0.5) / s, (y as f32 + 0.5 - h as f32 * 0.5) / s)
 }
 
 fn each(w: usize, h: usize, f: impl Fn(usize, usize, f32, f32) -> tone::C + Sync) -> Vec<tone::C> {

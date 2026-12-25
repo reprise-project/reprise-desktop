@@ -52,10 +52,7 @@ pub(crate) fn pick_key(cmd: editmenu::Command) -> KeyInput {
     KeyInput {
         sym,
         utf8: None,
-        mods: Mods {
-            ctrl,
-            ..Mods::default()
-        },
+        mods: Mods { ctrl, ..Mods::default() },
         edit: key_for(sym, ctrl, false, None),
     }
 }
@@ -120,12 +117,7 @@ impl EditMenu {
                 self.open = Some(Open { win, menu });
                 Outcome::Redraw
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_RIGHT,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_RIGHT, .. }) => {
                 self.pending = Some((win, (*x, *y)));
                 Outcome::Pass
             }
@@ -224,11 +216,7 @@ mod tests {
             Item::edit("name", NAME, "alpha beta", true),
             Item::edit("password", PASSWORD, "", true),
         ]);
-        if let Some(Item {
-            control: Control::Edit { edit, .. },
-            ..
-        }) = f.item_mut("password")
-        {
+        if let Some(Item { control: Control::Edit { edit, .. }, .. }) = f.item_mut("password") {
             *edit = TextEdit::secret();
             edit.paste("pw", &[]);
         }
@@ -263,10 +251,7 @@ mod tests {
         Event::Key(KeyInput {
             sym,
             utf8: utf8.map(str::to_string),
-            mods: Mods {
-                shift,
-                ..Mods::default()
-            },
+            mods: Mods { shift, ..Mods::default() },
             edit: None,
         })
     }
@@ -292,10 +277,7 @@ mod tests {
         let at = (NAME.x + 40, NAME.y + 8);
         let ev = right_press(at.0, at.1);
         let spot = drawn(&f, &ctx);
-        assert_eq!(
-            m.event(MAIN, &ev, spot.as_ref(), true, &cx(&ctx)),
-            Outcome::Pass
-        );
+        assert_eq!(m.event(MAIN, &ev, spot.as_ref(), true, &cx(&ctx)), Outcome::Pass);
         assert!(m.is_pending(MAIN));
         form_input(&mut f, &ev, &ctx);
         assert_eq!(f.focus(), f.index_of("name"), "the press focused the field");
@@ -328,10 +310,7 @@ mod tests {
         let mut m = EditMenu::default();
         let spot = drawn(&f, &ctx);
         let open = key(keysym::F10, None, true);
-        assert_eq!(
-            m.event(MAIN, &open, spot.as_ref(), false, &cx(&ctx)),
-            Outcome::Redraw
-        );
+        assert_eq!(m.event(MAIN, &open, spot.as_ref(), false, &cx(&ctx)), Outcome::Redraw);
         assert_eq!(rows(&m), [false, false, true, true, false, true, true]);
 
         let Outcome::Run(k) = m.event(MAIN, &key(0x63, Some("c"), false), None, false, &cx(&ctx))
@@ -348,22 +327,12 @@ mod tests {
         );
 
         assert!(
-            form_clipboard(
-                f.focused_edit(),
-                &Event::Key(pick_key(editmenu::Command::Paste))
-            )
-            .paste
+            form_clipboard(f.focused_edit(), &Event::Key(pick_key(editmenu::Command::Paste))).paste
         );
         let delete = Event::Key(pick_key(editmenu::Command::Delete));
-        assert_eq!(
-            form_input(&mut f, &delete, &ctx),
-            Some(form::Event::Changed("name"))
-        );
+        assert_eq!(form_input(&mut f, &delete, &ctx), Some(form::Event::Changed("name")));
         assert_eq!(name(&f), "");
-        assert!(
-            drawn(&f, &ctx).is_some_and(|s| s.can_undo),
-            "the delete can be undone"
-        );
+        assert!(drawn(&f, &ctx).is_some_and(|s| s.can_undo), "the delete can be undone");
         let undo = Event::Key(pick_key(editmenu::Command::Undo));
         form_input(&mut f, &undo, &ctx);
         assert_eq!(name(&f), "alpha beta", "Undo puts it back");
@@ -378,21 +347,11 @@ mod tests {
         let ctx = ctx();
         let mut f = form();
         f.focus_id("password");
-        form_input(
-            &mut f,
-            &Event::Key(pick_key(editmenu::Command::SelectAll)),
-            &ctx,
-        );
+        form_input(&mut f, &Event::Key(pick_key(editmenu::Command::SelectAll)), &ctx);
         let mut m = EditMenu::default();
         let spot = drawn(&f, &ctx);
         assert!(spot.as_ref().is_some_and(|s| s.secret && s.selected));
-        m.event(
-            MAIN,
-            &key(keysym::MENU, None, false),
-            spot.as_ref(),
-            true,
-            &cx(&ctx),
-        );
+        m.event(MAIN, &key(keysym::MENU, None, false), spot.as_ref(), true, &cx(&ctx));
         assert_eq!(
             rows(&m),
             [false, false, false, false, true, true, true],
@@ -412,17 +371,8 @@ mod tests {
         spot.multiline = true;
         let mut m = EditMenu::default();
         let menu = key(keysym::MENU, None, false);
-        assert_eq!(
-            m.event(MAIN, &menu, Some(&spot), true, &cx(&ctx)),
-            Outcome::Pass
-        );
-        m.event(
-            MAIN,
-            &right_press(NAME.x + 2, NAME.y + 2),
-            Some(&spot),
-            true,
-            &cx(&ctx),
-        );
+        assert_eq!(m.event(MAIN, &menu, Some(&spot), true, &cx(&ctx)), Outcome::Pass);
+        m.event(MAIN, &right_press(NAME.x + 2, NAME.y + 2), Some(&spot), true, &cx(&ctx));
         assert!(!m.drawn(MAIN, Some(&spot), true, &cx(&ctx)));
         assert!(m.menu(MAIN).is_none());
     }
@@ -439,21 +389,12 @@ mod tests {
             Outcome::Taken
         );
         assert_eq!(
-            m.event(
-                MAIN,
-                &key(keysym::ESCAPE, None, false),
-                None,
-                true,
-                &cx(&ctx)
-            ),
+            m.event(MAIN, &key(keysym::ESCAPE, None, false), None, true, &cx(&ctx)),
             Outcome::Redraw
         );
         assert!(!m.is_open(MAIN));
         m.event(MAIN, &menu, Some(&spot), true, &cx(&ctx));
-        assert_eq!(
-            m.event(MAIN, &Event::Focus(false), None, true, &cx(&ctx)),
-            Outcome::Pass
-        );
+        assert_eq!(m.event(MAIN, &Event::Focus(false), None, true, &cx(&ctx)), Outcome::Pass);
         assert!(!m.is_open(MAIN));
     }
 }

@@ -9,10 +9,7 @@ pub struct History<T> {
 
 impl<T> History<T> {
     pub fn new(first: T) -> Self {
-        Self {
-            entries: vec![first],
-            at: 0,
-        }
+        Self { entries: vec![first], at: 0 }
     }
 
     pub fn current(&self) -> &T {
@@ -69,9 +66,7 @@ impl<T> History<T> {
 
     /// Nearest first, for the Forward button's drop-down.
     pub fn forward_list(&self) -> Vec<&T> {
-        self.entries[(self.at + 1).min(self.entries.len())..]
-            .iter()
-            .collect()
+        self.entries[(self.at + 1).min(self.entries.len())..].iter().collect()
     }
 
     /// `None` and unchanged past the start; 0 stays put.

@@ -16,21 +16,13 @@ fn a_list_widened_within_bounds_takes_its_longest_row_and_moves_left_to_stay_ins
     let field = Rect::new(300, 10, 120, COMBO_H);
     let mut lay = layout(&c, field, &cm);
     widen_within(&c, &mut lay, Rect::new(0, 0, 1000, 600), &text, 11);
-    assert_eq!(
-        (lay.list.x, lay.list.width),
-        (300, need),
-        "its longest row, from the field"
-    );
+    assert_eq!((lay.list.x, lay.list.width), (300, need), "its longest row, from the field");
     let mut lay = layout(&c, field, &cm);
     widen_within(&c, &mut lay, Rect::new(0, 0, 400, 600), &text, 11);
     assert_eq!(lay.list.right(), 400, "moved left to end at the edge");
     let mut lay = layout(&c, field, &cm);
     widen_within(&c, &mut lay, Rect::new(0, 0, 150, 600), &text, 11);
-    assert_eq!(
-        (lay.list.x, lay.list.width),
-        (0, 150),
-        "no wider than the bounds"
-    );
+    assert_eq!((lay.list.x, lay.list.width), (0, 150), "no wider than the bounds");
     let mut lay = layout(&c, field, &cm);
     widen_within(&c, &mut lay, Rect::new(0, 0, 100, 600), &text, 11);
     assert_eq!(
@@ -61,11 +53,7 @@ fn a_list_sized_to_its_rows_drops_whole_with_an_added_row() {
     c.select_text("Gone");
     assert!(c.toggle());
     let l = layout(&c, field, &cm);
-    assert_eq!(
-        (l.list.height, l.scrollbar),
-        (2 * l.row_h + 2, None),
-        "both rows and no scrollbar"
-    );
+    assert_eq!((l.list.height, l.scrollbar), (2 * l.row_h + 2, None), "both rows and no scrollbar");
     c.select_text("Installed");
     c.select_text("Gone");
     assert_eq!((c.items.len(), c.rows), (2, 2), "the row is added once");
@@ -73,18 +61,11 @@ fn a_list_sized_to_its_rows_drops_whole_with_an_added_row() {
     let mut set = Combo::new(&[], 0, 1);
     set.set_rows(&["a".into(), "b".into(), "c".into()], 0, 12);
     set.select_text("d");
-    assert!(
-        layout(&set, field, &cm).scrollbar.is_none(),
-        "set_rows keeps its 12 rows"
-    );
+    assert!(layout(&set, field, &cm).scrollbar.is_none(), "set_rows keeps its 12 rows");
 
     let mut full = Combo::new(&["a"; 8], 0, 8);
     full.select_or_add(None, "b");
-    assert_eq!(
-        (full.items.len(), full.rows),
-        (9, 8),
-        "a list of eight scrolls to the added row"
-    );
+    assert_eq!((full.items.len(), full.rows), (9, 8), "a list of eight scrolls to the added row");
     assert!(layout(&full, field, &cm).scrollbar.is_some());
 }
 
@@ -95,11 +76,7 @@ fn a_row_standing_for_a_value_is_picked_by_it_and_shows_its_text() {
     c.select_value("slate-id");
     assert_eq!(c.selected, 1);
     assert_eq!(c.items[1].stands_for(), "slate-id");
-    assert_eq!(
-        c.items[2].stands_for(),
-        "Harbor",
-        "a row without one stands for its text"
-    );
+    assert_eq!(c.items[2].stands_for(), "Harbor", "a row without one stands for its text");
     c.select_value("Harbor");
     assert_eq!(c.selected, 2);
     c.select_value("gone-id");
@@ -114,38 +91,15 @@ fn a_popped_list_draws_alone_as_draw_list_does_and_moves_where_it_was_put() {
     let field = Rect::new(10, 10, 120, COMBO_H);
     let cm = ControlMetrics::CLASSIC;
     let mut c = combo();
-    let mut p = Popped {
-        combo: &mut c,
-        field,
-        cm,
-        px: 11,
-    };
+    let mut p = Popped { combo: &mut c, field, cm, px: 11 };
     assert!(p.spots().is_empty());
     p.combo.toggle();
     let lay = layout(p.combo, field, &cm);
-    assert_eq!(
-        p.spots(),
-        [Spot {
-            rect: lay.list,
-            anchor: Anchor::Below(field)
-        }]
-    );
+    assert_eq!(p.spots(), [Spot { rect: lay.list, anchor: Anchor::Below(field) }]);
     let mut whole = Canvas::new(200, 120);
     let paint = classic_paint(&theme.colors, 1);
     let items = p.combo.items.clone();
-    draw_list(
-        &mut whole,
-        &text,
-        &paint,
-        &items,
-        p.combo.open,
-        0,
-        8,
-        lay.list,
-        None,
-        None,
-        11,
-    );
+    draw_list(&mut whole, &text, &paint, &items, p.combo.open, 0, 8, lay.list, None, None, 11);
     let r = lay.list;
     let mut own = Canvas::new(r.width as u32, r.height as u32);
     p.draw_level(0, &mut own, (-r.x, -r.y), &theme, &text);
@@ -172,11 +126,7 @@ fn a_reader_scrolls_a_dropped_row_in_and_the_highlight_stays() {
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut c = Combo::new(&names, 0, 8);
     let text = TextRenderer::load(&FontConfig::default());
-    let lay = layout(
-        &c,
-        Rect::new(10, 10, 120, COMBO_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&c, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     let tree_of = |c: &Combo| {
         let mut tree = Tree::window("", (200, 300));
         access(c, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
@@ -184,11 +134,7 @@ fn a_reader_scrolls_a_dropped_row_in_and_the_highlight_stays() {
     };
     let tree = tree_of(&c);
     let row = tree.find(Role::ListBoxOption, "Row 20").unwrap();
-    assert_eq!(
-        tree.get(row).unwrap().bounds(),
-        None,
-        "a closed list has no rows to show"
-    );
+    assert_eq!(tree.get(row).unwrap().bounds(), None, "a closed list has no rows to show");
     assert!(c.toggle());
     let tree = tree_of(&c);
     let shown = tree.find(Role::ListBoxOption, "Row 7").unwrap();
@@ -209,11 +155,7 @@ fn a_reader_hears_each_row_s_place_in_the_list() {
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let mut c = Combo::new(&names, 0, 8);
     let text = TextRenderer::load(&FontConfig::default());
-    let lay = layout(
-        &c,
-        Rect::new(10, 10, 120, COMBO_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&c, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     assert!(c.toggle());
     let mut tree = Tree::window("", (200, 300));
     access(&c, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
@@ -226,11 +168,7 @@ fn a_combo_carries_its_picked_rows_text_as_its_value() {
     use crate::access::{ROOT, Tree};
     let mut c = Combo::new(&["Slate", "Sky", "Rose"], 1, 8);
     let text = TextRenderer::load(&FontConfig::default());
-    let lay = layout(
-        &c,
-        Rect::new(10, 10, 120, COMBO_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&c, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     let value = |c: &Combo| {
         let mut tree = Tree::window("", (200, 300));
         let id = Tree::id_of(ROOT, "combo");
@@ -239,32 +177,20 @@ fn a_combo_carries_its_picked_rows_text_as_its_value() {
     };
     assert_eq!(value(&c).as_deref(), Some("Sky"));
     assert!(c.toggle());
-    assert_eq!(
-        value(&c).as_deref(),
-        Some("Sky"),
-        "open, it still holds the picked row"
-    );
+    assert_eq!(value(&c).as_deref(), Some("Sky"), "open, it still holds the picked row");
 }
 
 #[test]
 fn layout_puts_the_button_inside_the_edge_and_the_list_under_the_field() {
     let c = combo();
-    let l = layout(
-        &c,
-        Rect::new(24, 119, 192, COMBO_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let l = layout(&c, Rect::new(24, 119, 192, COMBO_H), &ControlMetrics::CLASSIC);
     assert_eq!(l.drop, Rect::new(198, 121, 16, 17));
     assert_eq!(l.highlight, Rect::new(27, 122, 171, 15));
     assert_eq!(l.text.x, 28);
     assert_eq!(l.list, Rect::new(24, 140, 192, 3 * 13 + 2));
     assert!(l.scrollbar.is_none());
     let mut many = Combo::new(&["a"; 30], 0, 8);
-    let l = layout(
-        &many,
-        Rect::new(0, 0, 100, COMBO_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let l = layout(&many, Rect::new(0, 0, 100, COMBO_H), &ControlMetrics::CLASSIC);
     assert_eq!(l.list.height, 8 * 13 + 2);
     assert_eq!(l.scrollbar, Some(Rect::new(83, 22, 16, 104)));
     // The list only counts while open.
@@ -301,24 +227,8 @@ fn a_blue_combo_drop_is_15_px_and_3_px_clear_of_the_highlight() {
     let mut canvas = Canvas::new(198, 27);
     canvas.fill_rect(canvas.bounds(), cs.button_face);
     let p = theme.paint();
-    draw(
-        &mut canvas,
-        &text,
-        &p,
-        &c,
-        &l,
-        true,
-        true,
-        Caret::Unfocused,
-        ComboLit::IDLE,
-        11,
-    );
-    let line = crate::blue::Variant::Blue
-        .scheme()
-        .edit_border
-        .normal
-        .rim
-        .argb();
+    draw(&mut canvas, &text, &p, &c, &l, true, true, Caret::Unfocused, ComboLit::IDLE, 11);
+    let line = crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb();
     let white = cs.window.argb();
     let dots = [cs.hilight.inverted().argb(), cs.button_text.argb()];
     for y in 6..21 {
@@ -353,27 +263,12 @@ fn a_greyed_blue_combo_has_a_c9c7ba_line_and_its_button_a_white_well() {
     let cs = &theme.colors;
     let mut c = combo();
     c.enabled = false;
-    let l = layout(
-        &c,
-        Rect::new(3, 3, 120, COMBO_H),
-        &theme.look.controls_at_100(),
-    );
+    let l = layout(&c, Rect::new(3, 3, 120, COMBO_H), &theme.look.controls_at_100());
     assert_eq!(l.drop, Rect::new(106, 5, 15, 17));
     let mut canvas = Canvas::new(126, 27);
     canvas.fill_rect(canvas.bounds(), cs.button_face);
     let p = theme.paint();
-    draw(
-        &mut canvas,
-        &text,
-        &p,
-        &c,
-        &l,
-        false,
-        false,
-        Caret::Unfocused,
-        ComboLit::IDLE,
-        11,
-    );
+    draw(&mut canvas, &text, &p, &c, &l, false, false, Caret::Unfocused, ComboLit::IDLE, 11);
     let greyed = crate::blue::Variant::Blue.scheme().edit_border.disabled;
     let (line, ring) = (greyed.rim.argb(), greyed.inner.argb());
     let (face, white) = (cs.button_face.argb(), cs.window.argb());
@@ -408,11 +303,7 @@ fn a_greyed_blue_combo_has_a_c9c7ba_line_and_its_button_a_white_well() {
             if (x - 106).min(120 - x) < 2 && (y - 5).min(21 - y) < 2 {
                 continue;
             }
-            assert_eq!(
-                canvas.get(x, y),
-                drop.get(x, y),
-                "greyed drop at ({x}, {y})"
-            );
+            assert_eq!(canvas.get(x, y), drop.get(x, y), "greyed drop at ({x}, {y})");
         }
     }
 }
@@ -426,11 +317,7 @@ fn a_greyed_blue_combo_on_a_page_rings_its_face_with_the_page() {
     let page = Rect::new(9, 49, 386, 495);
     let mut c = Combo::new(&["Center", "Tile", "Stretch"], 2, 8);
     c.enabled = false;
-    let l = layout(
-        &c,
-        Rect::new(306, 308, 75, COMBO_H),
-        &theme.look.controls_at_100(),
-    );
+    let l = layout(&c, Rect::new(306, 308, 75, COMBO_H), &theme.look.controls_at_100());
     let mut bare = Canvas::new(400, 560);
     bare.fill_rect(bare.bounds(), face);
     crate::look::widgets::draw_page(&mut bare, &p, page);
@@ -438,46 +325,19 @@ fn a_greyed_blue_combo_on_a_page_rings_its_face_with_the_page() {
     let mut on_dialog = Canvas::new(400, 560);
     on_dialog.fill_rect(on_dialog.bounds(), face);
     for (canvas, paint) in [(&mut on_page, p.on_page(page)), (&mut on_dialog, p)] {
-        draw(
-            canvas,
-            &text,
-            &paint,
-            &c,
-            &l,
-            false,
-            false,
-            Caret::Unfocused,
-            ComboLit::IDLE,
-            11,
-        );
+        draw(canvas, &text, &paint, &c, &l, false, false, Caret::Unfocused, ComboLit::IDLE, 11);
     }
     let greyed = crate::blue::Variant::Blue.scheme().edit_border.disabled;
-    let (line, ring, white, facev) = (
-        greyed.rim.argb(),
-        greyed.inner.argb(),
-        0xFFFF_FFFF,
-        face.argb(),
-    );
+    let (line, ring, white, facev) =
+        (greyed.rim.argb(), greyed.inner.argb(), 0xFFFF_FFFF, face.argb());
     let well = l.drop.x - 1;
     assert_eq!(l.field.bottom(), 329);
     for y in 311..326 {
         let row: Vec<u32> = (306..310).map(|x| on_page.get(x, y)).collect();
-        assert_eq!(
-            row,
-            [line, ring, bare.get(308, y), facev],
-            "left edge at y {y}"
-        );
+        assert_eq!(row, [line, ring, bare.get(308, y), facev], "left edge at y {y}");
         let row: Vec<u32> = (well - 3..=well).map(|x| on_page.get(x, y)).collect();
-        assert_eq!(
-            row,
-            [facev, bare.get(well - 2, y), ring, white],
-            "right of the text at y {y}"
-        );
-        assert_eq!(
-            on_dialog.get(308, y),
-            facev,
-            "on the dialog the ring is face at y {y}"
-        );
+        assert_eq!(row, [facev, bare.get(well - 2, y), ring, white], "right of the text at y {y}");
+        assert_eq!(on_dialog.get(308, y), facev, "on the dialog the ring is face at y {y}");
     }
     for x in 308..well - 1 {
         let col: Vec<u32> = (308..311).map(|y| on_page.get(x, y)).collect();
@@ -490,11 +350,7 @@ fn a_greyed_blue_combo_on_a_page_rings_its_face_with_the_page() {
     let mut long = Combo::new(&["Reprise Classic"], 0, 8);
     long.enabled = false;
     for w in 50..80 {
-        let l = layout(
-            &long,
-            Rect::new(306, 308, w, COMBO_H),
-            &theme.look.controls_at_100(),
-        );
+        let l = layout(&long, Rect::new(306, 308, w, COMBO_H), &theme.look.controls_at_100());
         let mut c = bare.clone();
         draw(
             &mut c,
@@ -517,11 +373,7 @@ fn a_greyed_blue_combo_on_a_page_rings_its_face_with_the_page() {
             );
         }
     }
-    assert_eq!(
-        on_page.get(308, 320),
-        0xFFF6_F4EE,
-        "the page's own pixel at row 320"
-    );
+    assert_eq!(on_page.get(308, 320), 0xFFF6_F4EE, "the page's own pixel at row 320");
 }
 
 #[test]
@@ -531,18 +383,10 @@ fn a_classic_combo_frame_is_the_field_frame_in_both_states() {
     let r = Rect::new(2, 2, 60, 21);
     for (enabled, fill) in [(true, p.cs.window), (false, p.cs.button_face)] {
         let (mut a, mut b) = (Canvas::new(64, 25), Canvas::new(64, 25));
-        let look = ComboLook {
-            enabled,
-            focused: false,
-            ptr: Interaction::Idle,
-            editable: false,
-        };
+        let look = ComboLook { enabled, focused: false, ptr: Interaction::Idle, editable: false };
         draw_combo_frame(&mut a, &p, r, Rect::new(44, 4, 16, 17), fill, look);
         crate::classic::widgets::draw_field_frame(&mut b, &p, r, fill);
-        assert!(
-            a == b,
-            "Classic's combo frame (enabled {enabled}) is its sunken edge"
-        );
+        assert!(a == b, "Classic's combo frame (enabled {enabled}) is its sunken edge");
     }
 }
 
@@ -617,12 +461,7 @@ fn a_greyed_row_is_skipped_refused_and_drawn_grey() {
     let text = TextRenderer::load(&FontConfig::default());
     let cs = &theme.colors;
     let rows = c.items.len();
-    let list = Rect::new(
-        0,
-        0,
-        120,
-        rows as i32 * ControlMetrics::CLASSIC.combo_row + 2,
-    );
+    let list = Rect::new(0, 0, 120, rows as i32 * ControlMetrics::CLASSIC.combo_row + 2);
     let mut canvas = Canvas::new(120, list.height as u32);
     draw_list(
         &mut canvas,
@@ -721,11 +560,7 @@ fn draws_the_field_highlight_and_button_pixels() {
     );
     assert_eq!(dis.get(180, 130), cs.button_face.argb());
     assert_eq!(dis.get(205, 127), cs.button_shadow.argb());
-    assert_eq!(
-        dis.get(209, 128),
-        cs.button_hilight.argb(),
-        "greyed arrow copy"
-    );
+    assert_eq!(dis.get(209, 128), cs.button_hilight.argb(), "greyed arrow copy");
     // Focused by a click the dots wait until the keyboard is used.
     let mut nocue = Canvas::new(240, 160);
     nocue.fill_rect(nocue.bounds(), cs.button_face);
@@ -758,53 +593,21 @@ fn a_click_at_scale_2_lands_on_the_character_drawn_there() {
     let text = TextRenderer::load(&FontConfig::default());
     let (s, px) = (2, 22);
     let mut c = combo();
-    c.edit = Some(TextEdit::new(
-        "C:\\Documents and Settings\\All Users",
-        false,
-    ));
+    c.edit = Some(TextEdit::new("C:\\Documents and Settings\\All Users", false));
     let lay = layout(&c, Rect::new(0, 0, 120, COMBO_H), &ControlMetrics::CLASSIC);
     let theme = Theme::default();
     let mut canvas = Canvas::new(240, 2 * COMBO_H as u32);
     let p = classic_paint(&theme.colors, s);
     let caret = Caret::new(true, true);
-    draw(
-        &mut canvas,
-        &text,
-        &p,
-        &c,
-        &lay,
-        false,
-        false,
-        Caret::Unfocused,
-        ComboLit::IDLE,
-        px,
-    );
-    assert_eq!(
-        c.first.get(),
-        0,
-        "without the focus the field shows its start"
-    );
+    draw(&mut canvas, &text, &p, &c, &lay, false, false, Caret::Unfocused, ComboLit::IDLE, px);
+    assert_eq!(c.first.get(), 0, "without the focus the field shows its start");
     assert_eq!(index_at(&c, &lay, &text, px, s, lay.text.x), 0);
-    draw(
-        &mut canvas,
-        &text,
-        &p,
-        &c,
-        &lay,
-        true,
-        false,
-        caret,
-        ComboLit::IDLE,
-        px,
-    );
+    draw(&mut canvas, &text, &p, &c, &lay, true, false, caret, ComboLit::IDLE, px);
     let edit = c.edit.as_ref().unwrap();
     let tr = lay.text.scaled(s);
     let first = c.first.get();
     assert_eq!(first, edit_first_visible(&text, edit, tr.width, px, 0));
-    assert!(
-        first > 0,
-        "the caret at the end scrolls the start out of view"
-    );
+    assert!(first > 0, "the caret at the end scrolls the start out of view");
     let k = first + 3;
     let dx = tr.x + text.measure(&edit.text()[first..k], false, px);
     assert_eq!(index_at(&c, &lay, &text, px, s, dx / s), k);
@@ -819,33 +622,13 @@ fn a_shell_row_highlight_ends_one_px_past_its_label_at_scale_2() {
     let items = [ListItem::shell("Harbor", Some(Canvas::new(32, 32)), 0)];
     let mut c = Canvas::new(400, 40);
     let list = Rect::new(0, 0, 200, SHELL_ROW_H + 2);
-    draw_list(
-        &mut c,
-        &text,
-        &classic_paint(cs, s),
-        &items,
-        Some(0),
-        0,
-        1,
-        list,
-        None,
-        None,
-        px,
-    );
+    draw_list(&mut c, &text, &classic_paint(cs, s), &items, Some(0), 0, 1, list, None, None, px);
     // (1 + 3 + 16 + 4) px, scaled: frame, icon inset, icon, gap.
     let tx = (1 + LIST_ICON_X + 16 + ICON_GAP) * s;
     let right = tx + text.measure("Harbor", false, px) + s;
     let mid = SHELL_ROW_H * s / 2;
-    assert_ne!(
-        c.get(right - 1, mid),
-        cs.window.argb(),
-        "the ring on the highlight's last column"
-    );
-    assert_eq!(
-        c.get(right, mid),
-        cs.window.argb(),
-        "white past the highlight"
-    );
+    assert_ne!(c.get(right - 1, mid), cs.window.argb(), "the ring on the highlight's last column");
+    assert_eq!(c.get(right, mid), cs.window.argb(), "white past the highlight");
 }
 
 #[test]
@@ -857,10 +640,7 @@ fn a_greyed_shell_row_draws_its_icon_at_half() {
     icon.fill_rect(Rect::new(0, 0, 16, 16), red);
     let items = [
         ListItem::shell("Desktop", Some(icon.clone()), 0),
-        ListItem {
-            greyed: true,
-            ..ListItem::shell("Gone", Some(icon), 0)
-        },
+        ListItem { greyed: true, ..ListItem::shell("Gone", Some(icon), 0) },
     ];
     let list = Rect::new(0, 0, 200, 2 * SHELL_ROW_H + 2);
     let mut c = Canvas::new(200, list.height as u32);
@@ -875,11 +655,7 @@ fn a_greyed_shell_row_draws_its_icon_at_half() {
     let mut half = Canvas::new(1, 1);
     half.fill_rect(half.bounds(), theme.colors.window);
     half.blit_over_faded(0, 0, &dot, 1, 2);
-    assert_eq!(
-        greyed,
-        half.get(0, 0),
-        "a greyed row's icon at half over the window"
-    );
+    assert_eq!(greyed, half.get(0, 0), "a greyed row's icon at half over the window");
 }
 
 #[test]
@@ -898,24 +674,9 @@ fn grown_shell_rows_grow_and_centre_their_icons() {
         assert_eq!(combo.row_h(&theme.controls()), row_h, "{pct}%");
         let list = Rect::new(0, 0, 200, 2 * row_h + 2);
         let mut c = Canvas::new(200, list.height as u32);
-        let p = Paint {
-            text: theme.text,
-            ..classic_paint(&theme.colors, 1)
-        };
+        let p = Paint { text: theme.text, ..classic_paint(&theme.colors, 1) };
         let px = theme.fonts.size_px;
-        draw_list(
-            &mut c,
-            &text,
-            &p,
-            &items,
-            Some(1),
-            0,
-            2,
-            list,
-            None,
-            None,
-            px,
-        );
+        draw_list(&mut c, &text, &p, &items, Some(1), 0, 2, list, None, None, px);
         let x = 1 + LIST_ICON_X + INDENT_STEP;
         let dy = (row_h - 16) / 2;
         let top = 1 + row_h + dy;
@@ -940,10 +701,7 @@ fn a_shell_list_widens_its_icon_column_for_larger_icons() {
     let text = TextRenderer::load(&FontConfig::default());
     let red = Color::rgb(0xFF, 0, 0);
     let theme = Theme::default().with_text_size(200);
-    let p = Paint {
-        text: theme.text,
-        ..classic_paint(&theme.colors, 1)
-    };
+    let p = Paint { text: theme.text, ..classic_paint(&theme.colors, 1) };
     let px = theme.fonts.size_px;
     for side in [16, 32] {
         let mut icon = Canvas::new(side as u32, side as u32);
@@ -952,17 +710,12 @@ fn a_shell_list_widens_its_icon_column_for_larger_icons() {
         let list = Rect::new(0, 0, 200, 32 + 2);
         let mut c = Canvas::new(200, list.height as u32);
         draw_list(&mut c, &text, &p, &items, None, 0, 1, list, None, None, px);
-        let reds: Vec<i32> = (0..200)
-            .filter(|&x| (0..list.height).any(|y| c.get(x, y) == red.argb()))
-            .collect();
+        let reds: Vec<i32> =
+            (0..200).filter(|&x| (0..list.height).any(|y| c.get(x, y) == red.argb())).collect();
         let x = 1 + LIST_ICON_X;
         let left = x;
         assert_eq!(reds.first(), Some(&left), "{side} px: icon left");
-        assert_eq!(
-            reds.last(),
-            Some(&(left + side - 1)),
-            "{side} px: icon right"
-        );
+        assert_eq!(reds.last(), Some(&(left + side - 1)), "{side} px: icon right");
         let ink = (left + side..199).find(|&x| {
             (1..list.height - 1).any(|y| c.get(x, y) == theme.colors.button_text.argb())
         });
@@ -985,19 +738,11 @@ fn text_dropped_on_an_editable_field_lands_at_the_drop_caret_selected() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     let (mut c, lay) = run_box("foot");
-    assert!(
-        !c.drag_over(&lay, lay.drop.x + 2, 10),
-        "the drop button takes nothing"
-    );
+    assert!(!c.drag_over(&lay, lay.drop.x + 2, 10), "the drop button takes nothing");
     assert!(c.drop_x.is_none());
     let x = lay.text.x + text.measure("fo", false, px);
     assert!(c.drag_over(&lay, x, 10));
-    assert!(c.drop_text(
-        &lay,
-        &crate::textedit::DropLine::Text("X".into()),
-        &text,
-        px
-    ));
+    assert!(c.drop_text(&lay, &crate::textedit::DropLine::Text("X".into()), &text, px));
     let edit = c.edit.as_ref().unwrap();
     assert_eq!(edit.text(), "foXot");
     assert_eq!(edit.selected_text(), "X");
@@ -1006,11 +751,7 @@ fn text_dropped_on_an_editable_field_lands_at_the_drop_caret_selected() {
 
 #[test]
 fn a_plain_open_or_greyed_combo_takes_no_drop() {
-    let lay = layout(
-        &combo(),
-        Rect::new(0, 0, 120, COMBO_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&combo(), Rect::new(0, 0, 120, COMBO_H), &ControlMetrics::CLASSIC);
     assert!(!combo().drag_over(&lay, 20, 10), "a pick list has no caret");
     let (mut c, lay) = run_box("x");
     c.open = Some(0);
@@ -1057,11 +798,7 @@ fn a_drag_resting_at_the_fields_edge_scrolls_it_and_the_drop_caret_shows() {
     let after = shot(&c);
     c.drag_leave();
     let plain = shot(&c);
-    assert_eq!(
-        c.first.get(),
-        end,
-        "without a drag the caret pins the view again"
-    );
+    assert_eq!(c.first.get(), end, "without a drag the caret pins the view again");
     let changed: Vec<(i32, i32)> = (0..COMBO_H)
         .flat_map(|y| (0..120).map(move |x| (x, y)))
         .filter(|&(x, y)| before.get(x, y) != after.get(x, y))
@@ -1070,24 +807,14 @@ fn a_drag_resting_at_the_fields_edge_scrolls_it_and_the_drop_caret_shows() {
     cols.dedup();
     cols.sort();
     cols.dedup();
-    assert_eq!(
-        cols.len(),
-        2,
-        "the drop caret moved from one column to another: {cols:?}"
-    );
+    assert_eq!(cols.len(), 2, "the drop caret moved from one column to another: {cols:?}");
     assert!(
         [lay.text.x - 1, lay.text.x].contains(&cols[0]),
         "the field's left edge, where it rested, or beside a stem there: {cols:?}"
     );
-    assert!(
-        (x - 4..=x + 4).contains(&cols[1]),
-        "near the pointer: {cols:?}"
-    );
+    assert!((x - 4..=x + 4).contains(&cols[1]), "near the pointer: {cols:?}");
     let bar = changed.iter().filter(|&&(cx, _)| cx == cols[1]);
-    assert!(
-        bar.clone()
-            .all(|&(cx, cy)| after.get(cx, cy) == cs.button_text.argb())
-    );
+    assert!(bar.clone().all(|&(cx, cy)| after.get(cx, cy) == cs.button_text.argb()));
     assert!(bar.count() >= 8, "a line tall");
     assert_ne!(plain.pixels, after.pixels);
 }
@@ -1100,11 +827,8 @@ fn ends_in_dots(c: &Canvas, r: Rect, back: u32) -> bool {
         .filter(|&(x, y)| c.get(x, y) != back)
         .collect();
     let last = inked.iter().map(|p| p.0).max().unwrap_or(r.x);
-    let rows: std::collections::HashSet<i32> = inked
-        .iter()
-        .filter(|p| p.0 > last - 7)
-        .map(|p| p.1)
-        .collect();
+    let rows: std::collections::HashSet<i32> =
+        inked.iter().filter(|p| p.0 > last - 7).map(|p| p.1).collect();
     !inked.is_empty() && rows.len() <= 2
 }
 
@@ -1118,40 +842,14 @@ fn a_value_or_row_wider_than_its_room_ends_in_an_ellipsis() {
     let l = layout(&c, Rect::new(0, 0, 160, COMBO_H), &ControlMetrics::CLASSIC);
     let mut canvas = Canvas::new(160, COMBO_H as u32);
     let p = classic_paint(cs, 1);
-    draw(
-        &mut canvas,
-        &text,
-        &p,
-        &c,
-        &l,
-        false,
-        true,
-        Caret::Unfocused,
-        ComboLit::IDLE,
-        11,
-    );
+    draw(&mut canvas, &text, &p, &c, &l, false, true, Caret::Unfocused, ComboLit::IDLE, 11);
     assert!(ends_in_dots(&canvas, l.text, cs.window.argb()), "the field");
 
     let list = Rect::new(0, 0, 160, 2 * ControlMetrics::CLASSIC.combo_row + 2);
     let mut canvas = Canvas::new(160, list.height as u32);
-    draw_list(
-        &mut canvas,
-        &text,
-        &p,
-        &c.items,
-        None,
-        0,
-        2,
-        list,
-        None,
-        None,
-        11,
-    );
+    draw_list(&mut canvas, &text, &p, &c.items, None, 0, 2, list, None, None, 11);
     let first = Rect::new(1, 1, 158, ControlMetrics::CLASSIC.combo_row);
-    assert!(
-        ends_in_dots(&canvas, first, cs.window.argb()),
-        "the first row"
-    );
+    assert!(ends_in_dots(&canvas, first, cs.window.argb()), "the first row");
 }
 
 #[test]
@@ -1165,11 +863,7 @@ fn a_key_picks_on_a_closed_combo_and_moves_the_highlight_on_an_open_one() {
     assert_eq!(c.key(Key::Drop), Act::Redraw);
     assert_eq!(c.open, Some(0));
     assert_eq!(c.key(Key::End), Act::Redraw);
-    assert_eq!(
-        (c.open, c.selected),
-        (Some(2), 0),
-        "the pick waits for Enter"
-    );
+    assert_eq!((c.open, c.selected), (Some(2), 0), "the pick waits for Enter");
     assert_eq!(c.key(Key::Left), Act::None, "Left is not a list key");
     assert_eq!(c.key(Key::Enter), Act::Picked(2));
     assert_eq!(c.open, None);
@@ -1192,22 +886,14 @@ fn a_letter_finds_the_next_row_it_starts_skipping_greyed_rows() {
     let apart = |c: &mut Combo| c.typed = Default::default();
     apart(&mut c);
     assert_eq!(c.key(Key::Char('h')), Act::Picked(1));
-    assert_eq!(
-        c.key(Key::Char('h')),
-        Act::Redraw,
-        "the only H row stays picked"
-    );
+    assert_eq!(c.key(Key::Char('h')), Act::Redraw, "the only H row stays picked");
     assert_eq!(c.key(Key::Char('x')), Act::Redraw, "a typo in a name");
     apart(&mut c);
     assert_eq!(c.key(Key::Char('x')), Act::None, "no row: the host's key");
     c.toggle();
     apart(&mut c);
     assert_eq!(c.key(Key::Char('s')), Act::Redraw);
-    assert_eq!(
-        (c.open, c.selected),
-        (Some(3), 1),
-        "an open list moves its highlight"
-    );
+    assert_eq!((c.open, c.selected), (Some(3), 1), "an open list moves its highlight");
     assert_eq!(c.key(Key::Enter), Act::Picked(3));
 }
 
@@ -1270,19 +956,11 @@ fn a_list_dropped_within_room_goes_under_its_field_else_over_it_else_where_more_
     let field = Rect::new(10, 100, 200, COMBO_H);
     assert!(c.toggle());
     c.drop_within(field, &cm, room, 8);
-    assert_eq!(
-        at(&c, field),
-        (field.bottom(), full),
-        "eight rows under the field"
-    );
+    assert_eq!(at(&c, field), (field.bottom(), full), "eight rows under the field");
     assert_eq!(c.top, 12 - 7, "the picked row shows at the bottom");
     let low = Rect::new(10, 560, 200, COMBO_H);
     c.drop_within(low, &cm, room, 8);
-    assert_eq!(
-        at(&c, low),
-        (low.y - full, full),
-        "eight rows over a field near the bottom"
-    );
+    assert_eq!(at(&c, low), (low.y - full, full), "eight rows over a field near the bottom");
     let mid = Rect::new(10, 4 * row + 2, 200, COMBO_H);
     let tight = Rect::new(0, 0, 400, mid.bottom() + 5 * row + 2);
     c.drop_within(mid, &cm, tight, 8);
@@ -1294,11 +972,7 @@ fn a_list_dropped_within_room_goes_under_its_field_else_over_it_else_where_more_
     let mut few = Combo::new(&["a", "b"], 0, 8);
     assert!(few.toggle());
     few.drop_within(field, &cm, room, 8);
-    assert_eq!(
-        at(&few, field),
-        (field.bottom(), 2 * row + 2),
-        "as many rows as it has"
-    );
+    assert_eq!(at(&few, field), (field.bottom(), 2 * row + 2), "as many rows as it has");
 }
 
 #[test]
@@ -1330,19 +1004,7 @@ fn a_grown_open_lists_text_starts_under_the_fields() {
                 px,
             );
             combo.open = Some(0);
-            draw_list(
-                &mut c,
-                &text,
-                &p,
-                &combo.items,
-                None,
-                0,
-                2,
-                lay.list,
-                None,
-                None,
-                px,
-            );
+            draw_list(&mut c, &text, &p, &combo.items, None, 0, 2, lay.list, None, None, px);
             combo.open = None;
             let ink = theme.colors.button_text.argb();
             let left = |r: Rect| {
@@ -1385,10 +1047,7 @@ fn a_refill_keeps_the_pick_the_open_lists_highlight_and_its_first_row_on_their_v
     let mut added = Combo::new(&["Default"], 0, 8);
     added.select_value("Theme 09");
     c.refill(&added);
-    assert!(
-        c.items.iter().all(|i| i.text != "Theme 09"),
-        "not from's added row"
-    );
+    assert!(c.items.iter().all(|i| i.text != "Theme 09"), "not from's added row");
     assert_eq!(c.value(), "Theme 05", "a pick the rows lack is added");
     assert_eq!((c.items.len(), c.open, c.top), (2, None, 0));
 }
@@ -1411,13 +1070,8 @@ fn swatch_rows_box_their_colours_and_the_field_shows_the_picked_one() {
         let combo = Combo::with_items(items, 1, 4);
         let field = Rect::new(0, 0, 140, COMBO_H);
         let lay = layout(&combo, field, &cm);
-        let icon = lay
-            .icon
-            .expect("the picked row's swatch takes the icon's place");
-        assert!(
-            lay.text.x > icon.right(),
-            "{look:?}: the text after the swatch"
-        );
+        let icon = lay.icon.expect("the picked row's swatch takes the icon's place");
+        assert!(lay.text.x > icon.right(), "{look:?}: the text after the swatch");
         for s in [1, 2] {
             let p = Paint { s, ..theme.paint() };
             let px = theme.fonts.size_px * s as u32;
@@ -1435,19 +1089,7 @@ fn swatch_rows_box_their_colours_and_the_field_shows_the_picked_one() {
                 ComboLit::default(),
                 px,
             );
-            draw_list(
-                &mut c,
-                &text,
-                &p,
-                &combo.items,
-                Some(0),
-                0,
-                4,
-                lay.list,
-                None,
-                None,
-                px,
-            );
+            draw_list(&mut c, &text, &p, &combo.items, Some(0), 0, 4, lay.list, None, None, px);
             let mid = |r: Rect| c.get(r.x * s + r.width * s / 2, r.y * s + r.height * s / 2);
             let ink = theme.colors.window_text.argb();
             assert_eq!(mid(icon), green.argb(), "{look:?} x{s}: the field's swatch");
@@ -1460,11 +1102,7 @@ fn swatch_rows_box_their_colours_and_the_field_shows_the_picked_one() {
                 let y = lay.list.y + 1 + i * lay.row_h;
                 Rect::new(lay.list.x + FIELD_PAD, y + 1, lay.row_h, lay.row_h - 2)
             };
-            assert_eq!(
-                mid(row(0)),
-                red.argb(),
-                "{look:?} x{s}: a highlighted row's swatch"
-            );
+            assert_eq!(mid(row(0)), red.argb(), "{look:?} x{s}: a highlighted row's swatch");
             assert_eq!(
                 c.get(row(0).x * s - 1, row(0).y * s),
                 theme.colors.hilight.argb(),
@@ -1496,16 +1134,9 @@ fn a_swatch_row_and_its_combo_are_described_by_the_colour() {
     use crate::access::{ROOT, Tree};
     let text = TextRenderer::load(&FontConfig::default());
     let navy = Color::rgb(0x10, 0x20, 0x80);
-    let items = vec![
-        ListItem::new("Plain"),
-        ListItem::new("Custom...").with_swatch(Some(navy)),
-    ];
+    let items = vec![ListItem::new("Plain"), ListItem::new("Custom...").with_swatch(Some(navy))];
     let combo = Combo::with_items(items, 1, 4);
-    let lay = layout(
-        &combo,
-        Rect::new(10, 10, 120, COMBO_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&combo, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (200, 300));
     access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Name");
     let described = |id| tree.get(id).and_then(|n| n.description());
@@ -1521,11 +1152,7 @@ fn a_combo_and_its_text_input_carry_the_name_they_were_given() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut combo = Combo::new(&["a", "b"], 0, 4);
     combo.edit = Some(TextEdit::new("a", false));
-    let lay = layout(
-        &combo,
-        Rect::new(10, 10, 120, COMBO_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&combo, Rect::new(10, 10, 120, COMBO_H), &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (200, 300));
     access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Address");
     let id = Tree::id_of(ROOT, "combo");
@@ -1546,10 +1173,7 @@ fn completing() -> Combo {
     }
     let (pc, e) = c.completion_mut().expect("a completed field");
     let want = pc.take_want().expect("the typed folder is asked for");
-    let entries = ["Desktop", "Documents"].map(|name| Entry {
-        name: name.into(),
-        dir: true,
-    });
+    let entries = ["Desktop", "Documents"].map(|name| Entry { name: name.into(), dir: true });
     pc.set_listing(e, &want, entries.into());
     c
 }
@@ -1562,11 +1186,7 @@ fn an_editable_combos_completion_lies_under_its_field_and_takes_keys_and_presses
     let mut c = completing();
     assert!(c.completing());
     let lay = completion_layout(&c, field, None, &cm).expect("the list shows");
-    assert_eq!(
-        lay.list.y,
-        field.bottom(),
-        "the list starts under the field"
-    );
+    assert_eq!(lay.list.y, field.bottom(), "the list starts under the field");
     let (x, y) = (field.x + 10, field.bottom() + 1 + cm.combo_row / 2);
     assert_eq!(completion_hit(&c, &lay, x, y), Some(Some(0)));
     assert_eq!(completion_hit(&c, &lay, x, field.y + 2), None, "the field");
@@ -1576,10 +1196,7 @@ fn an_editable_combos_completion_lies_under_its_field_and_takes_keys_and_presses
 
     let mut c = completing();
     c.toggle();
-    assert!(
-        !c.completion_key(&Key::Down),
-        "the open drop list keeps Down"
-    );
+    assert!(!c.completion_key(&Key::Down), "the open drop list keeps Down");
     c.toggle();
     c.take_completion(Some(1));
     assert_eq!(c.text(), "~/Documents/", "a press takes its row");
@@ -1626,13 +1243,7 @@ fn an_editable_combos_completion_reads_out_its_rows_and_draws_unless_hosted() {
 fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
     use crate::access::{ROOT, Tree};
     use crate::interface::Interface;
-    let plain = vec![
-        ListItem::new("Fill"),
-        ListItem {
-            greyed: true,
-            ..ListItem::new("Span")
-        },
-    ];
+    let plain = vec![ListItem::new("Fill"), ListItem { greyed: true, ..ListItem::new("Span") }];
     let mut shell_items = plain.clone();
     for it in &mut shell_items {
         it.icon = Some(Canvas::new(16, 16));
@@ -1650,9 +1261,7 @@ fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
             let field = Rect::new(0, 0, 140, COMBO_H);
             let lay = layout(&combo, field, &cm);
             let mut tree = Tree::window("", (200, 300));
-            let focus = access(
-                &combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Position",
-            );
+            let focus = access(&combo, &lay, &text, 11, &mut tree, ROOT, "combo", "Position");
             let span = tree.find(Role::ListBoxOption, "Span").unwrap();
             assert_eq!(focus, span, "{look:?}: the greyed pick has the focus");
             let node = tree.get(span).unwrap();
@@ -1664,36 +1273,17 @@ fn an_open_list_on_a_greyed_pick_rings_the_row_and_leaves_it_grey() {
                 let px = theme.fonts.size_px * s as u32;
                 let l = lay.list;
                 let mut c = Canvas::new((l.right() * s) as u32, (l.bottom() * s) as u32);
-                draw_list(
-                    &mut c,
-                    &text,
-                    &p,
-                    &combo.items,
-                    combo.open,
-                    0,
-                    2,
-                    l,
-                    None,
-                    None,
-                    px,
-                );
+                draw_list(&mut c, &text, &p, &combo.items, combo.open, 0, 2, l, None, None, px);
                 let row = Rect::new(l.x + 1, l.y + 1 + lay.row_h, l.width - 2, lay.row_h).scaled(s);
                 let inks: std::collections::HashSet<u32> = (row.x..row.right())
                     .flat_map(|x| (row.y..row.bottom()).map(move |y| (x, y)))
                     .map(|(x, y)| c.get(x, y))
                     .collect();
-                let kind = if items[0].icon.is_some() {
-                    "shell"
-                } else {
-                    "plain"
-                };
+                let kind = if items[0].icon.is_some() { "shell" } else { "plain" };
                 let at = format!("{look:?} x{s} {kind}");
                 assert!(!inks.contains(&cs.hilight.argb()), "{at}: no highlight");
                 assert!(inks.contains(&cs.gray_text.argb()), "{at}: grey text");
-                assert!(
-                    inks.contains(&cs.window_text.argb()),
-                    "{at}: the focus ring"
-                );
+                assert!(inks.contains(&cs.window_text.argb()), "{at}: the focus ring");
                 got.push((at, crate::pins::fnv(&c)));
             }
         }
@@ -1714,17 +1304,9 @@ fn a_closed_editable_combo_selects_no_row_for_a_reader() {
         tree.get(slate).unwrap().is_selected()
     };
     let mut c = Combo::new(&["Reprise Classic", "Slate", "Harbor"], 1, 8);
-    assert_eq!(
-        selected(&c),
-        Some(true),
-        "a closed drop-down list shows its pick"
-    );
+    assert_eq!(selected(&c), Some(true), "a closed drop-down list shows its pick");
     c.edit = Some(TextEdit::new("Slate", false));
-    assert_eq!(
-        selected(&c),
-        Some(false),
-        "closed, the field holds the value"
-    );
+    assert_eq!(selected(&c), Some(false), "closed, the field holds the value");
     assert!(c.toggle());
     assert_eq!(selected(&c), Some(true), "open, the pick is selected");
 }

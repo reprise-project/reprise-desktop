@@ -37,10 +37,8 @@ impl State {
             // Nothing tells which program asked for the session's end.
             At::Dialog(id) => (self.dialogs.views.iter().find(|v| v.id == id))
                 .and_then(|v| crate::location::asker(&v.dialog)),
-            At::Pick => (self.panels.region.as_ref()).map_or_else(
-                || self.panels.colorpick.as_ref()?.asker_app(),
-                |v| v.asker_app(),
-            ),
+            At::Pick => (self.panels.region.as_ref())
+                .map_or_else(|| self.panels.colorpick.as_ref()?.asker_app(), |v| v.asker_app()),
         };
         (self.inputproto.answering_app())
             .zip(asker.filter(|a| !a.is_empty()))
@@ -51,8 +49,7 @@ impl State {
     /// from now, so a press another program heard before does not count against it.
     pub(crate) fn note_prompt_became(&mut self, w: WindowId, was: bool) {
         if !was && self.prompt_window(w) {
-            self.keyboard_turn
-                .restart_window(w, SERIAL_COUNTER.next_serial());
+            self.keyboard_turn.restart_window(w, SERIAL_COUNTER.next_serial());
         }
     }
 
@@ -80,9 +77,8 @@ impl State {
         };
         let holder = self.keyboard_client();
         let held = holder.as_ref().map(|k| self.program_of(k));
-        let Some(prompt_program) = (self.win(prompt))
-            .and_then(|x| x.wl_client())
-            .map(|c| self.program_of(&c.id()))
+        let Some(prompt_program) =
+            (self.win(prompt)).and_then(|x| x.wl_client()).map(|c| self.program_of(&c.id()))
         else {
             return false;
         };
@@ -194,14 +190,13 @@ impl State {
     pub fn consent_refuses_text(&mut self, route: &KeyRoute) -> bool {
         let at = match route {
             _ if !self.app_input() => None,
-            KeyRoute::Client => (self
-                .focused
-                .filter(|&w| self.win(w).is_some_and(|w| w.consent)))
-            .map(At::Window),
-            KeyRoute::Dialog => (self
-                .active_dialog_id()
-                .filter(|_| self.consent_form_has_keyboard()))
-            .map(At::Dialog),
+            KeyRoute::Client => {
+                (self.focused.filter(|&w| self.win(w).is_some_and(|w| w.consent))).map(At::Window)
+            }
+            KeyRoute::Dialog => {
+                (self.active_dialog_id().filter(|_| self.consent_form_has_keyboard()))
+                    .map(At::Dialog)
+            }
             _ => None,
         };
         let Some(at) = at else {
@@ -220,13 +215,9 @@ impl State {
             return None;
         }
         let at = match self.scene_hit(pos) {
-            Hit::Surface {
-                window: Some(w), ..
+            Hit::Surface { window: Some(w), .. } | Hit::Frame { window: w, .. } => {
+                self.win(w).is_some_and(|x| x.consent).then_some(At::Window(w))
             }
-            | Hit::Frame { window: w, .. } => self
-                .win(w)
-                .is_some_and(|x| x.consent)
-                .then_some(At::Window(w)),
             Hit::Dialog { index, .. } => (self.dialogs.views.get(index))
                 .filter(|v| v.dialog.form().is_some_and(|f| f.open_page().is_consent()))
                 .map(|v| At::Dialog(v.id)),
@@ -280,9 +271,7 @@ impl State {
                 && (self.keyring_grant.arm_ref(w)).is_some_and(|arm| !arm.press(Instant::now()))
         };
         match self.scene_hit(pos) {
-            Hit::Surface {
-                window: Some(w), ..
-            } => {
+            Hit::Surface { window: Some(w), .. } => {
                 let unseen = || waits || crate::wake::window_unseen(self, w);
                 keyring_shut(w)
                     || self.prompt_window(w) && (unseen() || self.aim_lost(At::Window(w)))
@@ -338,11 +327,7 @@ impl State {
             }
             return self.consent_refuses_press(pos);
         }
-        if let Hit::Surface {
-            window: Some(w),
-            surface,
-            ..
-        } = self.scene_hit(pos)
+        if let Hit::Surface { window: Some(w), surface, .. } = self.scene_hit(pos)
             && self.focused != Some(w)
             && (self.keyring_grant.arm_ref(w).is_some()
                 || self.prompt_window(w) && self.aimed_before(w))
@@ -378,11 +363,7 @@ impl State {
             return false;
         }
         let arm = reprisekit::controls::form::CONSENT_ARM;
-        let within = if self.second_press() {
-            arm.max(self.double_click())
-        } else {
-            arm
-        };
+        let within = if self.second_press() { arm.max(self.double_click()) } else { arm };
         let presser = self.inputproto.session;
         (self.pointers.slid).is_some_and(|(w, at)| w == what && at.elapsed() < within)
             || (self.pointers.led.iter())
@@ -515,19 +496,13 @@ pub(crate) mod tests {
         let app = h.map_toplevel(&mut c, "app", 300, 150);
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
-        assert_eq!(
-            h.state.focused,
-            Some(prompt.id),
-            "the prompt has the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(prompt.id), "the prompt has the keyboard");
         ((p, prompt), (c, app))
     }
 
     pub(crate) fn tap(h: &mut Harness, source: InputSource, code: u32) {
         for down in [true, false] {
-            h.from(source, |s| {
-                s.handle_key((code + 8).into(), down, InputTime::now())
-            });
+            h.from(source, |s| s.handle_key((code + 8).into(), down, InputTime::now()));
         }
     }
 
@@ -682,10 +657,7 @@ pub(crate) mod tests {
             h.dispatch();
             crate::harness::clock::advance(CONSENT_ARM);
             let close = h.state.dialogs.views[0].layout.close.expect("a close box");
-            let to = (
-                400 - close.x - close.width / 2,
-                300 - close.y - close.height / 2,
-            );
+            let to = (400 - close.x - close.width / 2, 300 - close.y - close.height / 2);
             moves(&mut h, to);
             h.button(LEFT, true);
             h.button(LEFT, false);
@@ -757,10 +729,7 @@ pub(crate) mod tests {
         h.dispatch();
         let lock = h.lock_pointer(&mut c, app, false, hint);
         assert!(h.state.pointers.constrained.is_some(), "the lock is on");
-        assert!(
-            !h.state.pointers.unheard,
-            "nothing else makes it look again"
-        );
+        assert!(!h.state.pointers.unheard, "nothing else makes it look again");
         let compositor: wayland_client::protocol::wl_compositor::WlCompositor =
             c.bind("wl_compositor", 1);
         let elsewhere = compositor.create_region(&c.qh(), ());
@@ -791,10 +760,7 @@ pub(crate) mod tests {
         crate::harness::clock::advance(CONSENT_ARM * 2);
         let v = &h.state.dialogs.views[0];
         let close = v.layout.close.expect("a close box");
-        let at = (
-            v.x + close.x + close.width / 2,
-            v.y + close.y + close.height / 2,
-        );
+        let at = (v.x + close.x + close.width / 2, v.y + close.y + close.height / 2);
         let at = (f64::from(at.0), f64::from(at.1));
         h.pointer_to(at.0, at.1);
         h.state.note_led(None);
@@ -812,10 +778,8 @@ pub(crate) mod tests {
 
     /// The location prompt opens, as it does on its own when a program asks for the location.
     pub(crate) fn open_location_prompt(h: &mut Harness) {
-        let fields = reprisekit::controls::locationprompt::Fields {
-            program: "Maps".into(),
-            icon: None,
-        };
+        let fields =
+            reprisekit::controls::locationprompt::Fields { program: "Maps".into(), icon: None };
         let t = &h.state.config.theme;
         let (px, u) = (t.fonts.size_px, t.text);
         let d = crate::dialog::Dialog::location_prompt(
@@ -830,10 +794,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn arm(h: &mut Harness) {
-        let f = h
-            .state
-            .consent_dialog_mut()
-            .expect("the prompt has the keyboard");
+        let f = h.state.consent_dialog_mut().expect("the prompt has the keyboard");
         f.consent_focused(Instant::now() - CONSENT_ARM);
     }
 
@@ -842,11 +803,7 @@ pub(crate) mod tests {
         let mut h = Harness::new();
         location_prompt(&mut h);
         tap(&mut h, InputSource::Physical, KEY_ESC);
-        assert_eq!(
-            h.state.dialogs.views.len(),
-            1,
-            "Escape at once does nothing"
-        );
+        assert_eq!(h.state.dialogs.views.len(), 1, "Escape at once does nothing");
         arm(&mut h);
         tap(&mut h, InputSource::Physical, KEY_ESC);
         assert!(h.state.dialogs.views.is_empty(), "Escape later closes it");
@@ -932,11 +889,7 @@ pub(crate) mod tests {
                 "{way}: the window leaves and enters after the menu closed: {:?}",
                 p.side.focus_log
             );
-            assert_eq!(
-                p.side.keyboard_focus,
-                Some(window),
-                "{way}: the window keeps it"
-            );
+            assert_eq!(p.side.keyboard_focus, Some(window), "{way}: the window keeps it");
         }
     }
 
@@ -967,11 +920,7 @@ pub(crate) mod tests {
         p.side.focus_log.clear();
         h.state.rearm_consent();
         h.roundtrip(&mut p);
-        assert_eq!(
-            p.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the menu closes"
-        );
+        assert_eq!(p.side.popups_done, std::slice::from_ref(&menu.popup), "the menu closes");
         let window = p.side.shells[prompt.shell].surface.clone();
         assert!(
             entered_afresh(&p.side.focus_log, &window, &[menu.popup]),
@@ -996,11 +945,7 @@ pub(crate) mod tests {
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         let window = p.side.shells[prompt.shell].surface.clone();
-        assert_eq!(
-            p.side.keyboard_focus,
-            Some(window.clone()),
-            "the prompt has it"
-        );
+        assert_eq!(p.side.keyboard_focus, Some(window.clone()), "the prompt has it");
         p.side.focus_log.clear();
         h.state.rearm_consent();
         h.roundtrip(&mut p);
@@ -1015,11 +960,7 @@ pub(crate) mod tests {
         assert!(!h.state.dnd.running(), "the drag ends");
         assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
         assert!(!crate::popupgrab::open(&h.state), "no menu holds the seat");
-        assert_eq!(
-            c.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the other menu closes"
-        );
+        assert_eq!(c.side.popups_done, std::slice::from_ref(&menu.popup), "the other menu closes");
     }
 
     type Surface = wayland_client::protocol::wl_surface::WlSurface;
@@ -1029,11 +970,7 @@ pub(crate) mod tests {
         let mut p = h.connect_as(crate::mapfocus::TEST_PROMPT_PID);
         let prompt = h.map_toplevel(&mut p, crate::mapfocus::CONSENT_APP_ID, 300, 150);
         let window = p.side.shells[prompt.shell].surface.clone();
-        assert_eq!(
-            p.side.keyboard_focus,
-            Some(window.clone()),
-            "the prompt has it"
-        );
+        assert_eq!(p.side.keyboard_focus, Some(window.clone()), "the prompt has it");
         (p, window)
     }
 
@@ -1042,11 +979,7 @@ pub(crate) mod tests {
         let mut kio = h.connect_as(crate::mapfocus::TEST_LISTED_PROMPT_PID);
         let login = h.map_modal_of(&mut kio, "org.kde.kiod6", None, (300, 200));
         let window = kio.side.shells[login.shell].surface.clone();
-        assert_eq!(
-            kio.side.keyboard_focus,
-            Some(window.clone()),
-            "the box has it"
-        );
+        assert_eq!(kio.side.keyboard_focus, Some(window.clone()), "the box has it");
         (kio, window)
     }
 
@@ -1066,11 +999,7 @@ pub(crate) mod tests {
         assert!(!h.state.dnd.running(), "the drag ends");
         assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
         assert!(!crate::popupgrab::open(&h.state), "no menu holds the seat");
-        assert_eq!(
-            c.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the other menu closes"
-        );
+        assert_eq!(c.side.popups_done, std::slice::from_ref(&menu.popup), "the other menu closes");
     }
 
     /// An app's window and a panel that takes no keyboard: the app's client, the panel's and the
@@ -1115,11 +1044,7 @@ pub(crate) mod tests {
         let (mut p, window) = map_prompt(&mut h);
         let menu = h.map_popup(&mut b, target, 100, 80);
         h.roundtrip(&mut p);
-        assert_eq!(
-            b.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the drop menu closes"
-        );
+        assert_eq!(b.side.popups_done, std::slice::from_ref(&menu.popup), "the drop menu closes");
         assert_eq!(p.side.keyboard_focus, Some(window), "the prompt keeps it");
     }
 
@@ -1132,11 +1057,7 @@ pub(crate) mod tests {
         h.roundtrip(&mut bar);
         h.roundtrip(&mut p);
         let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
-        assert!(
-            bar.side.popups_done.is_empty(),
-            "{:?}",
-            bar.side.popups_done
-        );
+        assert!(bar.side.popups_done.is_empty(), "{:?}", bar.side.popups_done);
         assert_eq!(bar.side.keyboard_focus, Some(menu.surface));
     }
 
@@ -1160,11 +1081,7 @@ pub(crate) mod tests {
             h.roundtrip(&mut bar);
             let prompt = map(&mut h, &mut p, main);
             let window = p.side.shells[prompt.shell].surface.clone();
-            assert_eq!(
-                p.side.keyboard_focus,
-                Some(window.clone()),
-                "{which}: the prompt has it"
-            );
+            assert_eq!(p.side.keyboard_focus, Some(window.clone()), "{which}: the prompt has it");
             let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
             h.roundtrip(&mut p);
             assert_eq!(
@@ -1185,11 +1102,7 @@ pub(crate) mod tests {
         open_location_prompt(&mut h);
         arm(&mut h);
         let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
-        assert_eq!(
-            bar.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the menu closes"
-        );
+        assert_eq!(bar.side.popups_done, std::slice::from_ref(&menu.popup), "the menu closes");
         tap(&mut h, InputSource::Physical, KEY_ESC);
         assert!(h.state.dialogs.views.is_empty(), "Escape closes the prompt");
         tap(&mut h, InputSource::Physical, KEY_A);
@@ -1207,11 +1120,7 @@ pub(crate) mod tests {
         assert_eq!(bar.side.keyboard_focus, Some(menu.surface.clone()));
         open_location_prompt(&mut h);
         h.roundtrip(&mut bar);
-        assert_eq!(
-            bar.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the menu closes"
-        );
+        assert_eq!(bar.side.popups_done, std::slice::from_ref(&menu.popup), "the menu closes");
         arm(&mut h);
         tap(&mut h, InputSource::Physical, KEY_ESC);
         assert!(h.state.dialogs.views.is_empty(), "Escape closes the prompt");
@@ -1263,19 +1172,12 @@ pub(crate) mod tests {
         dropdown.xdg.destroy();
         dropdown.surface.destroy();
         h.roundtrip(&mut p);
-        assert_eq!(
-            p.side.keyboard_focus, None,
-            "the lock leaves the prompt no keyboard"
-        );
+        assert_eq!(p.side.keyboard_focus, None, "the lock leaves the prompt no keyboard");
         crate::lockview::unlock(&mut h.state);
         h.dispatch();
         h.roundtrip(&mut p);
         let window = p.side.shells[prompt.shell].surface.clone();
-        assert_eq!(
-            p.side.keyboard_focus,
-            Some(window),
-            "the prompt has it back"
-        );
+        assert_eq!(p.side.keyboard_focus, Some(window), "the prompt has it back");
         let after = h.state.keyboard_turn.window_since(prompt.id);
         assert!(
             after.is_some() && after != before,
@@ -1312,16 +1214,11 @@ pub(crate) mod tests {
         let other = h.map_toplevel(&mut net, "reprise.network", 200, 100);
         h.state.focus_window(other.id);
         h.roundtrip(&mut net);
-        assert!(
-            !h.state.prompt_window(other.id),
-            "a main window is no prompt"
-        );
+        assert!(!h.state.prompt_window(other.id), "a main window is no prompt");
         h.click(20.0, 10.0);
         h.roundtrip(&mut bar);
         let owner = net.side.shells[main.shell].toplevel.clone();
-        net.side.shells[other.shell]
-            .toplevel
-            .set_parent(Some(&owner));
+        net.side.shells[other.shell].toplevel.set_parent(Some(&owner));
         h.roundtrip(&mut net);
         assert!(h.state.prompt_window(other.id), "its dialog is one");
         assert_eq!(h.state.focused, Some(other.id), "it keeps the keyboard");
@@ -1365,11 +1262,7 @@ pub(crate) mod tests {
         );
         p.hide_popup(&dropdown);
         h.roundtrip(&mut p);
-        assert_eq!(
-            p.side.keyboard_focus,
-            Some(window),
-            "the prompt has it back"
-        );
+        assert_eq!(p.side.keyboard_focus, Some(window), "the prompt has it back");
         let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
         assert!(
             bar.side.popups_done.is_empty(),
@@ -1392,11 +1285,7 @@ pub(crate) mod tests {
             h.state.focus_window(other.id);
             h.state.focus_window(prompt.id);
             h.roundtrip(&mut p);
-            assert_eq!(
-                h.state.focused,
-                Some(prompt.id),
-                "{programs}: the prompt has it"
-            );
+            assert_eq!(h.state.focused, Some(prompt.id), "{programs}: the prompt has it");
             let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
             assert_eq!(
                 bar.side.popups_done,
@@ -1422,10 +1311,7 @@ pub(crate) mod tests {
                 h.state.rearm_consent();
             }
             h.roundtrip(&mut p);
-            assert!(
-                !keyboard.is_withheld(),
-                "{how}: the prompt has the keys back"
-            );
+            assert!(!keyboard.is_withheld(), "{how}: the prompt has the keys back");
             let menu = h.panel_popup(&mut bar, &panel, 120, 90, true);
             assert_eq!(
                 bar.side.popups_done,
@@ -1509,17 +1395,10 @@ pub(crate) mod tests {
         h.state.rearm_consent();
         h.roundtrip(&mut p);
         let after = h.state.keyboard_turn.window_since(prompt.id);
-        assert!(
-            after.is_some() && after != before,
-            "the prompt got the keyboard afresh"
-        );
+        assert!(after.is_some() && after != before, "the prompt got the keyboard afresh");
         let menu = drop_and_open_menu(&mut h, &mut b, target);
         h.roundtrip(&mut p);
-        assert_eq!(
-            b.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the drop menu closes"
-        );
+        assert_eq!(b.side.popups_done, std::slice::from_ref(&menu.popup), "the drop menu closes");
     }
 
     #[test]
@@ -1540,11 +1419,7 @@ pub(crate) mod tests {
             let id = crate::mapfocus::CONSENT_APP_ID;
             let prompt = h.map_modal_of(&mut p, id, owner, (300, 150));
             let window = p.side.shells[prompt.shell].surface.clone();
-            assert_eq!(
-                h.state.focused,
-                Some(prompt.id),
-                "{programs}: the prompt has it"
-            );
+            assert_eq!(h.state.focused, Some(prompt.id), "{programs}: the prompt has it");
             let menu = drop_and_open_menu(&mut h, &mut b, target);
             h.roundtrip(&mut p);
             assert_eq!(
@@ -1552,11 +1427,7 @@ pub(crate) mod tests {
                 std::slice::from_ref(&menu.popup),
                 "{programs}: the drop menu closes"
             );
-            assert_eq!(
-                p.side.keyboard_focus,
-                Some(window),
-                "{programs}: the prompt keeps it"
-            );
+            assert_eq!(p.side.keyboard_focus, Some(window), "{programs}: the prompt keeps it");
         }
     }
 
@@ -1589,11 +1460,7 @@ pub(crate) mod tests {
         assert!(h.state.drag_running(), "the drag started");
         let menu = drop_and_open_menu(&mut h, &mut b, target);
         h.roundtrip(&mut p);
-        assert_eq!(
-            b.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the drop menu closes"
-        );
+        assert_eq!(b.side.popups_done, std::slice::from_ref(&menu.popup), "the drop menu closes");
     }
 
     #[test]
@@ -1616,11 +1483,7 @@ pub(crate) mod tests {
         assert_eq!(h.state.focused, Some(key_box.id), "the key box keeps it");
         let menu = drop_and_open_menu(&mut h, &mut b, target);
         h.roundtrip(&mut net);
-        assert_eq!(
-            b.side.popups_done,
-            std::slice::from_ref(&menu.popup),
-            "the drop menu closes"
-        );
+        assert_eq!(b.side.popups_done, std::slice::from_ref(&menu.popup), "the drop menu closes");
     }
 
     #[test]
@@ -1631,11 +1494,7 @@ pub(crate) mod tests {
         crate::saverview::start(&mut h.state, reprisekit::saver::Kind::Blank);
         h.from(InputSource::Physical, crate::idle::notify_activity);
         tap(&mut h, InputSource::Physical, KEY_ESC);
-        assert_eq!(
-            h.state.dialogs.views.len(),
-            1,
-            "the Escape that woke the screen does nothing"
-        );
+        assert_eq!(h.state.dialogs.views.len(), 1, "the Escape that woke the screen does nothing");
     }
 
     #[test]
@@ -1654,16 +1513,9 @@ pub(crate) mod tests {
             "the first click after the unlock answers nothing"
         );
         tap(&mut h, InputSource::Physical, KEY_ESC);
-        assert_eq!(
-            h.state.dialogs.views.len(),
-            1,
-            "an Escape right after the unlock does nothing"
-        );
+        assert_eq!(h.state.dialogs.views.len(), 1, "an Escape right after the unlock does nothing");
         arm(&mut h);
-        assert!(
-            !h.state.consent_refuses_press(at),
-            "a click after the wait answers it"
-        );
+        assert!(!h.state.consent_refuses_press(at), "a click after the wait answers it");
     }
 
     #[test]
@@ -1696,11 +1548,7 @@ pub(crate) mod tests {
         h.dispatch();
         tap(&mut h, InputSource::Physical, KEY_A);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.keys,
-            [],
-            "a key right after the unlock types nothing"
-        );
+        assert_eq!(gcr.side.keys, [], "a key right after the unlock types nothing");
     }
 
     #[test]
@@ -1710,30 +1558,18 @@ pub(crate) mod tests {
         arm(&mut h);
         let v = &h.state.dialogs.views[0];
         let at = Point::from((f64::from(v.x + 40), f64::from(v.y + 40)));
-        assert!(matches!(
-            h.state.scene_hit(at),
-            crate::input::Hit::Dialog { .. }
-        ));
-        assert!(
-            !h.state.consent_refuses_press(at),
-            "armed with the keyboard"
-        );
+        assert!(matches!(h.state.scene_hit(at), crate::input::Hit::Dialog { .. }));
+        assert!(!h.state.consent_refuses_press(at), "armed with the keyboard");
         let mut c = h.connect();
         let app = h.map_toplevel(&mut c, "app", 100, 100);
         h.state.focus_window(app.id);
         h.dispatch();
         assert_eq!(h.state.active_dialog_id(), None);
-        assert!(
-            h.state.consent_refuses_press(at),
-            "the press that brings the keyboard back"
-        );
+        assert!(h.state.consent_refuses_press(at), "the press that brings the keyboard back");
         let id = h.state.dialogs.views[0].id;
         h.click(at.x, at.y);
         assert_eq!(h.state.active_dialog_id(), Some(id), "and it does");
-        assert!(
-            h.state.consent_refuses_press(at),
-            "a second click inside the arm is refused"
-        );
+        assert!(h.state.consent_refuses_press(at), "a second click inside the arm is refused");
         assert!(
             h.state.dialogs.views.iter().any(|v| v.id == id),
             "and nothing answered the prompt"
@@ -1749,14 +1585,10 @@ pub(crate) mod tests {
         a.slow_keys_delay = 1;
         h.state.aids_configured();
         let accepted = |h: &mut Harness, source| {
-            h.from(source, |s| {
-                s.handle_key((KEY_A + 8).into(), true, InputTime::now())
-            });
+            h.from(source, |s| s.handle_key((KEY_A + 8).into(), true, InputTime::now()));
             std::thread::sleep(std::time::Duration::from_millis(20));
             h.dispatch();
-            h.from(source, |s| {
-                s.handle_key((KEY_A + 8).into(), false, InputTime::now())
-            });
+            h.from(source, |s| s.handle_key((KEY_A + 8).into(), false, InputTime::now()));
         };
         accepted(&mut h, InputSource::App);
         h.roundtrip(&mut p);
@@ -1766,10 +1598,7 @@ pub(crate) mod tests {
         );
         accepted(&mut h, InputSource::Remote);
         h.roundtrip(&mut p);
-        assert!(
-            p.side.keys.contains(&(KEY_A, true)),
-            "the viewer's held key does"
-        );
+        assert!(p.side.keys.contains(&(KEY_A, true)), "the viewer's held key does");
     }
 
     #[test]
@@ -1782,9 +1611,7 @@ pub(crate) mod tests {
             (a.bounce_keys, a.bounce_keys_delay) = (true, 30);
             h.state.aids_configured();
             let key = |h: &mut Harness, source, down| {
-                h.from(source, |s| {
-                    s.handle_key((KEY_A + 8).into(), down, InputTime::now())
-                });
+                h.from(source, |s| s.handle_key((KEY_A + 8).into(), down, InputTime::now()));
             };
             for down in [true, false, true] {
                 key(&mut h, InputSource::App, down);
@@ -1806,16 +1633,9 @@ pub(crate) mod tests {
         location_prompt(&mut h);
         arm(&mut h);
         tap(&mut h, InputSource::App, KEY_ESC);
-        assert_eq!(
-            h.state.dialogs.views.len(),
-            1,
-            "an app's Escape does nothing"
-        );
+        assert_eq!(h.state.dialogs.views.len(), 1, "an app's Escape does nothing");
         tap(&mut h, InputSource::Remote, KEY_ESC);
-        assert!(
-            h.state.dialogs.views.is_empty(),
-            "the viewer's Escape closes it"
-        );
+        assert!(h.state.dialogs.views.is_empty(), "the viewer's Escape closes it");
     }
 
     /// The keyring's prompt mapped through an armed grant over the network program's window,
@@ -1835,11 +1655,7 @@ pub(crate) mod tests {
         h.state.keyring_grant.arm(Instant::now());
         let mut gcr = h.connect_as(crate::mapfocus::TEST_PROMPTER_PID);
         let prompt = h.map_toplevel(&mut gcr, "gcr-prompter", 300, 200);
-        assert_eq!(
-            h.state.focused,
-            Some(prompt.id),
-            "the prompt has the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(prompt.id), "the prompt has the keyboard");
         let arm = h.state.keyring_grant.arm_of(prompt.id).unwrap();
         let now = Instant::now();
         assert!(
@@ -1870,11 +1686,7 @@ pub(crate) mod tests {
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
         tap(&mut h, InputSource::Physical, KEY_A);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.keys,
-            [(KEY_A, true), (KEY_A, false)],
-            "a key after the arm types"
-        );
+        assert_eq!(gcr.side.keys, [(KEY_A, true), (KEY_A, false)], "a key after the arm types");
     }
 
     #[test]
@@ -1887,11 +1699,7 @@ pub(crate) mod tests {
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
         click(&mut h, InputSource::Physical, &prompt);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.buttons.len(),
-            2,
-            "a click after the arm presses and releases"
-        );
+        assert_eq!(gcr.side.buttons.len(), 2, "a click after the arm presses and releases");
     }
 
     #[test]
@@ -1904,20 +1712,12 @@ pub(crate) mod tests {
         h.state.focus_window(editor.id);
         click(&mut h, InputSource::Physical, &prompt);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            h.state.focused,
-            Some(prompt.id),
-            "the click gives it the keyboard"
-        );
+        assert_eq!(h.state.focused, Some(prompt.id), "the click gives it the keyboard");
         assert_eq!(gcr.side.buttons, [], "and presses nothing");
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
         click(&mut h, InputSource::Physical, &prompt);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.buttons.len(),
-            2,
-            "the next click after the arm presses"
-        );
+        assert_eq!(gcr.side.buttons.len(), 2, "the next click after the arm presses");
     }
 
     #[test]
@@ -1930,10 +1730,7 @@ pub(crate) mod tests {
         let (x, y) = centre(&h, &prompt);
         h.tap(x, y);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.touch_down_serial, 0,
-            "a touch right away reaches nothing"
-        );
+        assert_eq!(gcr.side.touch_down_serial, 0, "a touch right away reaches nothing");
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
         h.tap(x, y);
         h.roundtrip(&mut gcr);
@@ -1979,17 +1776,11 @@ pub(crate) mod tests {
         gcr.side.text_inputs[ti].commit();
         h.roundtrip(&mut gcr);
         h.roundtrip(&mut ime);
-        assert!(
-            ime.side.ims[0].active(),
-            "the prompt's entry has the input method"
-        );
+        assert!(ime.side.ims[0].active(), "the prompt's entry has the input method");
         ime.im_commit_string(0, "x");
         h.roundtrip(&mut ime);
         h.roundtrip(&mut gcr);
-        assert!(
-            gcr.side.text_commits.is_empty(),
-            "text typed ahead reaches nothing"
-        );
+        assert!(gcr.side.text_commits.is_empty(), "text typed ahead reaches nothing");
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
         ime.im_commit_string(0, "y");
         h.roundtrip(&mut ime);
@@ -2018,11 +1809,7 @@ pub(crate) mod tests {
             h.roundtrip(gcr);
         };
         echo(&mut h, &mut ime, &mut gcr);
-        assert_eq!(
-            gcr.side.keys,
-            [],
-            "the echo of a key typed ahead reaches nothing"
-        );
+        assert_eq!(gcr.side.keys, [], "the echo of a key typed ahead reaches nothing");
         age_keyring_arm(&mut h, prompt.id, CONSENT_ARM);
         echo(&mut h, &mut ime, &mut gcr);
         assert_eq!(
@@ -2048,9 +1835,7 @@ pub(crate) mod tests {
     }
 
     fn app_key(h: &mut Harness, down: bool) {
-        h.from(InputSource::App, |s| {
-            s.handle_key((KEY_A + 8).into(), down, InputTime::now())
-        });
+        h.from(InputSource::App, |s| s.handle_key((KEY_A + 8).into(), down, InputTime::now()));
     }
 
     pub(crate) fn consent_prompt(h: &mut Harness) -> TestClient {
@@ -2182,10 +1967,7 @@ pub(crate) mod tests {
         p.side.text_inputs[ti].commit();
         h.roundtrip(&mut p);
         h.roundtrip(&mut ime);
-        assert!(
-            ime.side.ims[0].active(),
-            "the prompt's field has the input method"
-        );
+        assert!(ime.side.ims[0].active(), "the prompt's field has the input method");
         (ime, p, ti)
     }
 
@@ -2201,10 +1983,7 @@ pub(crate) mod tests {
         let (mut ime, mut p, _) = prompt_field_after_an_apps_key(&mut h);
         im_text(&mut h, &mut ime, &mut p, "x");
         im_text(&mut h, &mut ime, &mut p, "y");
-        assert!(
-            p.side.text_commits.is_empty(),
-            "the answer to the app's key, in two commits"
-        );
+        assert!(p.side.text_commits.is_empty(), "the answer to the app's key, in two commits");
         h.key(KEY_A, true);
         h.key(KEY_A, false);
         im_text(&mut h, &mut ime, &mut p, "z");
@@ -2297,11 +2076,7 @@ pub(crate) mod tests {
         h.roundtrip(&mut ime);
         h.key(KEY_ENTER, false);
         h.roundtrip(&mut gcr);
-        assert_eq!(
-            gcr.side.keys,
-            [],
-            "the echo of a key typed ahead reaches nothing"
-        );
+        assert_eq!(gcr.side.keys, [], "the echo of a key typed ahead reaches nothing");
         assert_eq!(h.state.ime.vk.refused_echoes(), 1);
         age_keyring_arm(h, prompt.id, CONSENT_ARM);
         (gcr, ime, vk)

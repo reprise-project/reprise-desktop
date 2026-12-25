@@ -58,15 +58,7 @@ pub fn draw_heading(
     label: &str,
     px: u32,
 ) {
-    text.draw(
-        c,
-        r,
-        label,
-        false,
-        inks.heading,
-        Align::Left,
-        heading_px(px),
-    );
+    text.draw(c, r, label, false, inks.heading, Align::Left, heading_px(px));
 }
 
 /// `group` is a group box's rect: `label` moves from `lr` to its left edge, and a rule runs to its
@@ -100,9 +92,7 @@ pub fn draw_section(
 }
 
 fn greyed_heading_ink(p: &Paint) -> Color {
-    p.look.style().map_or(p.cs.gray_text, |st| {
-        styled::disabled_ink(st, Part::GroupBox, p)
-    })
+    p.look.style().map_or(p.cs.gray_text, |st| styled::disabled_ink(st, Part::GroupBox, p))
 }
 
 /// `task` links over a deep pane take its own inks ([`PageInks::pane_text`]); `gray` is a dead
@@ -173,11 +163,9 @@ mod tests {
 
     #[test]
     fn only_a_look_with_page_inks_draws_a_pane() {
-        for (i, draws) in [
-            (Interface::Classic, false),
-            (Interface::Blue, false),
-            (Interface::Glass, true),
-        ] {
+        for (i, draws) in
+            [(Interface::Classic, false), (Interface::Blue, false), (Interface::Glass, true)]
+        {
             let theme = theme_for(i);
             let mut c = Canvas::new(20, 40);
             c.fill_rect(c.bounds(), Color::rgb(1, 2, 3));

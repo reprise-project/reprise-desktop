@@ -51,10 +51,7 @@ pub(crate) fn user_choice(conf: &Path, env: impl Fn(&str) -> Option<String>) -> 
                 .collect::<Vec<_>>(),
         );
     }
-    Choice::of(&pairs).unwrap_or(Choice {
-        language: "C.UTF-8".into(),
-        formats: None,
-    })
+    Choice::of(&pairs).unwrap_or(Choice { language: "C.UTF-8".into(), formats: None })
 }
 
 /// Adds the `also` locales that `installed` lacks. One that does not load is named as not
@@ -92,11 +89,7 @@ fn read(conf: PathBuf) -> Reading {
         also.push(&c.language);
         also.extend(c.formats.as_deref());
     }
-    Reading {
-        locales: with_names(region::installed(), &also),
-        user,
-        system,
-    }
+    Reading { locales: with_names(region::installed(), &also), user, system }
 }
 
 fn read_system() -> System {
@@ -145,10 +138,7 @@ fn set_language(language: String) {
 /// localed keeps a variable left out and drops one equal to `LANG`, so formats that follow the
 /// language go as the language's locale.
 pub(crate) fn localed_pairs(want: &Choice, locale: &[(String, String)]) -> Vec<(String, String)> {
-    let every = Choice {
-        formats: Some(want.formats_locale().to_string()),
-        ..want.clone()
-    };
+    let every = Choice { formats: Some(want.formats_locale().to_string()), ..want.clone() };
     every.merge(locale)
 }
 
@@ -226,19 +216,14 @@ impl SettingsApp {
             let done = match take(rx) {
                 Ok(None) => None,
                 Ok(Some(r)) => Some(r),
-                Err(()) => Some(Err(Some(tr!(
-                    "regionhost-the-systems-language-could-not-be"
-                )))),
+                Err(()) => Some(Err(Some(tr!("regionhost-the-systems-language-could-not-be")))),
             };
             if let Some(set) = done {
                 self.region_set = None;
                 if let Some(r) = &mut self.region {
                     r.setting = false;
                     if let (Ok(locale), System::Read { may_set, .. }) = (&set, &r.system) {
-                        r.system = System::Read {
-                            locale: locale.clone(),
-                            may_set: *may_set,
-                        };
+                        r.system = System::Read { locale: locale.clone(), may_set: *may_set };
                     }
                 }
                 if let Err(Some(why)) = set {
@@ -388,18 +373,12 @@ mod tests {
         let from_env = user_choice(&conf, env);
         assert_eq!(
             from_env,
-            Choice {
-                language: "en_US.UTF-8".into(),
-                formats: Some("en_GB.UTF-8".into()),
-            }
+            Choice { language: "en_US.UTF-8".into(), formats: Some("en_GB.UTF-8".into()) }
         );
         std::fs::write(&conf, "LANG=de_DE.UTF-8\n").unwrap();
         assert_eq!(
             user_choice(&conf, env),
-            Choice {
-                language: "de_DE.UTF-8".into(),
-                formats: None,
-            },
+            Choice { language: "de_DE.UTF-8".into(), formats: None },
             "the file's LANG stands for the whole locale"
         );
         std::fs::write(&conf, "LC_TIME=de_DE.UTF-8\n").unwrap();
@@ -408,10 +387,7 @@ mod tests {
             Some("de_DE.UTF-8"),
             "a file without LANG keeps the inherited one"
         );
-        assert_eq!(
-            user_choice(&dir.path().join("none"), |_| None).language,
-            "C.UTF-8"
-        );
+        assert_eq!(user_choice(&dir.path().join("none"), |_| None).language, "C.UTF-8");
     }
 
     #[test]
@@ -421,10 +397,7 @@ mod tests {
             ("LC_TIME".into(), "hu_HU.UTF-8".into()),
             ("LC_NAME".into(), "hu_HU.UTF-8".into()),
         ];
-        let de = Choice {
-            language: "de_DE.UTF-8".into(),
-            formats: None,
-        };
+        let de = Choice { language: "de_DE.UTF-8".into(), formats: None };
         let sent = localed_pairs(&de, &system);
         let get = |k: &str| sent.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("LANG"), Some("de_DE.UTF-8"));
@@ -436,10 +409,7 @@ mod tests {
 
     #[test]
     fn a_locale_in_use_is_offered_even_when_not_listed() {
-        let l = with_names(
-            vec!["en_US.UTF-8".into()],
-            &["xx_NOPE.UTF-8", "en_US.UTF-8"],
-        );
+        let l = with_names(vec!["en_US.UTF-8".into()], &["xx_NOPE.UTF-8", "en_US.UTF-8"]);
         let codes: Vec<&str> = l.iter().map(|(c, _)| c.as_str()).collect();
         assert_eq!(codes.len(), 2);
         let name = |code: &str| l.iter().find(|(c, _)| c == code).unwrap().1.clone();
@@ -447,10 +417,6 @@ mod tests {
         assert!(!name("en_US.UTF-8").contains("not installed"));
         let c = with_names(vec![], &["C.UTF-8"]);
         assert_eq!(c.len(), 1);
-        assert!(
-            !c[0].1.contains("not installed"),
-            "the C library's own locale: {}",
-            c[0].1
-        );
+        assert!(!c[0].1.contains("not installed"), "the C library's own locale: {}", c[0].1);
     }
 }

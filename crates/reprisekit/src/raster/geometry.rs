@@ -8,12 +8,7 @@ pub struct Rect {
 
 impl Rect {
     pub const fn new(x: i32, y: i32, width: i32, height: i32) -> Self {
-        Rect {
-            x,
-            y,
-            width,
-            height,
-        }
+        Rect { x, y, width, height }
     }
     /// Saturates, so a client's rect near `i32::MAX` clips to nothing.
     pub fn right(&self) -> i32 {
@@ -26,12 +21,7 @@ impl Rect {
         x >= self.x && y >= self.y && x < self.right() && y < self.bottom()
     }
     pub fn inset(&self, n: i32) -> Rect {
-        Rect::new(
-            self.x + n,
-            self.y + n,
-            (self.width - 2 * n).max(0),
-            (self.height - 2 * n).max(0),
-        )
+        Rect::new(self.x + n, self.y + n, (self.width - 2 * n).max(0), (self.height - 2 * n).max(0))
     }
     pub fn intersects(self, o: Rect) -> bool {
         self.x < o.right() && o.x < self.right() && self.y < o.bottom() && o.y < self.bottom()
@@ -41,12 +31,7 @@ impl Rect {
         let y0 = self.y.max(o.y);
         let x1 = self.right().min(o.right());
         let y1 = self.bottom().min(o.bottom());
-        Rect::new(
-            x0,
-            y0,
-            x1.saturating_sub(x0).max(0),
-            y1.saturating_sub(y0).max(0),
-        )
+        Rect::new(x0, y0, x1.saturating_sub(x0).max(0), y1.saturating_sub(y0).max(0))
     }
     pub fn union(&self, o: &Rect) -> Rect {
         let x = self.x.min(o.x);
@@ -148,12 +133,7 @@ impl Insets {
     pub const ZERO: Insets = Insets::new(0, 0, 0, 0);
 
     pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Insets {
-        Insets {
-            left,
-            top,
-            right,
-            bottom,
-        }
+        Insets { left, top, right, bottom }
     }
 
     pub fn scaled(&self, n: i32) -> Insets {
@@ -210,16 +190,8 @@ pub(super) fn nine_axis(
     let b = b.clamp(0, src_len - a);
     if k > 1 && a + b > len {
         let l1 = (len + k - 1) / k;
-        let (s, mid) = nine_axis(
-            (d / k).min(l1 - 1),
-            l1,
-            src0 / k,
-            src_len / k,
-            a / k,
-            b / k,
-            fill,
-            1,
-        );
+        let (s, mid) =
+            nine_axis((d / k).min(l1 - 1), l1, src0 / k, src_len / k, a / k, b / k, fill, 1);
         return (s * k, mid);
     }
     let (ta, tb) = fit_margins(a, b, len);
@@ -267,26 +239,9 @@ pub fn nine_source(
         return None;
     }
     let (fill_x, fill_y) = fill.axes();
-    let (sx, mid_x) = nine_axis(
-        x - to.x,
-        to.width,
-        from.x,
-        from.width,
-        m.left,
-        m.right,
-        fill_x,
-        k,
-    );
-    let (sy, mid_y) = nine_axis(
-        y - to.y,
-        to.height,
-        from.y,
-        from.height,
-        m.top,
-        m.bottom,
-        fill_y,
-        k,
-    );
+    let (sx, mid_x) = nine_axis(x - to.x, to.width, from.x, from.width, m.left, m.right, fill_x, k);
+    let (sy, mid_y) =
+        nine_axis(y - to.y, to.height, from.y, from.height, m.top, m.bottom, fill_y, k);
     if border_only && mid_x && mid_y {
         return None;
     }
@@ -300,10 +255,7 @@ pub fn fit_size(w: u32, h: u32, max: (u32, u32)) -> (u32, u32) {
         return (w, h);
     }
     let scale = (mw as f64 / w as f64).min(mh as f64 / h as f64);
-    (
-        ((w as f64 * scale).round() as u32).max(1),
-        ((h as f64 * scale).round() as u32).max(1),
-    )
+    (((w as f64 * scale).round() as u32).max(1), ((h as f64 * scale).round() as u32).max(1))
 }
 
 /// By its edges, in fractional px.

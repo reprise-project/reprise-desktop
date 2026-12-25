@@ -28,9 +28,7 @@ impl NightSchedule {
     }
 
     pub fn parse(s: &str) -> Option<NightSchedule> {
-        [NightSchedule::Sun, NightSchedule::Fixed]
-            .into_iter()
-            .find(|n| n.name() == s)
+        [NightSchedule::Sun, NightSchedule::Fixed].into_iter().find(|n| n.name() == s)
     }
 }
 
@@ -151,9 +149,7 @@ impl Follow {
     }
 
     pub fn parse(name: &str) -> Option<Follow> {
-        [Follow::Pointer, Follow::PointerAndFocus]
-            .into_iter()
-            .find(|f| f.name() == name)
+        [Follow::Pointer, Follow::PointerAndFocus].into_iter().find(|f| f.name() == name)
     }
 
     pub fn focus(self) -> bool {

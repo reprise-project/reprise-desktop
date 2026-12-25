@@ -43,11 +43,7 @@ impl Combo {
         let page = self.rows as i32;
         let rows = match h {
             Hit::Row(i) => {
-                return if self.pick(i) {
-                    Act::Picked(i)
-                } else {
-                    Act::Redraw
-                };
+                return if self.pick(i) { Act::Picked(i) } else { Act::Redraw };
             }
             Hit::Field | Hit::Drop => {
                 self.open = None;
@@ -59,11 +55,7 @@ impl Combo {
             Hit::Bar(BarHit::PageForward) => page,
             Hit::Bar(BarHit::Thumb(_) | BarHit::Track) => return Act::None,
         };
-        if self.scroll(rows) {
-            Act::Redraw
-        } else {
-            Act::None
-        }
+        if self.scroll(rows) { Act::Redraw } else { Act::None }
     }
 
     /// `None` leaves the key to the host. An editable combo leaves characters, Left / Right and
@@ -95,11 +87,7 @@ impl Combo {
         }
         let changed = match key {
             Key::Drop => {
-                return if self.toggle() {
-                    Act::Redraw
-                } else {
-                    Act::None
-                };
+                return if self.toggle() { Act::Redraw } else { Act::None };
             }
             Key::Up => self.step(false),
             Key::Down => self.step(true),
@@ -122,11 +110,7 @@ impl Combo {
             }
             _ => false,
         };
-        if changed {
-            Act::Picked(self.selected)
-        } else {
-            Act::None
-        }
+        if changed { Act::Picked(self.selected) } else { Act::None }
     }
 }
 
@@ -134,9 +118,7 @@ impl Combo {
 fn live_names(items: &[ListItem]) -> impl Iterator<Item = Vec<&str>> {
     items.iter().map(|it| match it.greyed {
         true => Vec::new(),
-        false => std::iter::once(it.text.as_str())
-            .chain(it.also.as_deref())
-            .collect(),
+        false => std::iter::once(it.text.as_str()).chain(it.also.as_deref()).collect(),
     })
 }
 

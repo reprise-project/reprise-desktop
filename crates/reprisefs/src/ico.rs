@@ -70,19 +70,9 @@ mod tests {
 
     #[test]
     fn a_file_without_a_png_to_pick_stays_itself() {
-        let bmp = ico(&[
-            (16, 16, 32, &[40, 0, 0, 0]),
-            (8, 8, 32, b"\x89PNG\r\n\x1a\n"),
-        ]);
+        let bmp = ico(&[(16, 16, 32, &[40, 0, 0, 0]), (8, 8, 32, b"\x89PNG\r\n\x1a\n")]);
         let short = &ico(&[(16, 16, 32, b"")])[..20];
-        for file in [
-            &bmp[..],
-            short,
-            &[0, 0, 1, 0, 0, 0],
-            &[0, 0, 1, 0],
-            b"GIF89a",
-            b"",
-        ] {
+        for file in [&bmp[..], short, &[0, 0, 1, 0, 0, 0], &[0, 0, 1, 0], b"GIF89a", b""] {
             assert_eq!(picture(file), file);
         }
     }

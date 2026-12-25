@@ -16,13 +16,7 @@ pub fn canvas_from_rgba(w: u32, h: u32, rgba: &[u8]) -> Option<Canvas> {
         return None;
     }
     let mut c = Canvas::new(w, h);
-    for (i, px) in rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .take((w * h) as usize)
-        .enumerate()
-    {
+    for (i, px) in rgba.as_chunks::<4>().0.iter().take((w * h) as usize).enumerate() {
         c.pixels[i] = premultiplied(px);
     }
     Some(c)
@@ -43,9 +37,7 @@ pub fn png_to_canvas_resampled(
 ) -> Result<Canvas, String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder
-        .read_info()
-        .map_err(|e| format!("bad png header: {e}"))?;
+    let mut reader = decoder.read_info().map_err(|e| format!("bad png header: {e}"))?;
     let (sw, sh) = (reader.info().width, reader.info().height);
     if sw == 0 || sh == 0 || sw > max_side || sh > max_side {
         return Err(format!("refusing a {sw}x{sh} png"));
@@ -154,21 +146,15 @@ fn adam7_resampled<R: std::io::BufRead + std::io::Seek>(
 pub fn png_to_canvas(bytes: &[u8], max_side: u32) -> Result<Canvas, String> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder
-        .read_info()
-        .map_err(|e| format!("bad png header: {e}"))?;
+    let mut reader = decoder.read_info().map_err(|e| format!("bad png header: {e}"))?;
     // Checked before the buffer is sized, so a lying header costs nothing.
     let (hw, hh) = (reader.info().width, reader.info().height);
     if hw == 0 || hh == 0 || hw > max_side || hh > max_side {
         return Err(format!("refusing a {hw}x{hh} png"));
     }
-    let size = reader
-        .output_buffer_size()
-        .ok_or("png output buffer overflows")?;
+    let size = reader.output_buffer_size().ok_or("png output buffer overflows")?;
     let mut buf = vec![0u8; size];
-    let info = reader
-        .next_frame(&mut buf)
-        .map_err(|e| format!("png data: {e}"))?;
+    let info = reader.next_frame(&mut buf).map_err(|e| format!("png data: {e}"))?;
     let (w, h) = (info.width, info.height);
     let rgba = png_rgba(&buf[..info.buffer_size()], info.color_type)
         .ok_or("unsupported png color type")?;
@@ -194,11 +180,7 @@ pub(crate) fn png_rgba(buf: &[u8], color_type: png::ColorType) -> Option<Cow<'_,
             .flat_map(|p| [p[0], p[0], p[0], p[1]])
             .collect::<Vec<u8>>()
             .into(),
-        C::Grayscale => buf
-            .iter()
-            .flat_map(|&g| [g, g, g, 255])
-            .collect::<Vec<u8>>()
-            .into(),
+        C::Grayscale => buf.iter().flat_map(|&g| [g, g, g, 255]).collect::<Vec<u8>>().into(),
         C::Indexed => return None,
     })
 }
@@ -347,10 +329,7 @@ fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Opt
     let drawn = match drawn {
         Ok(drawn) => drawn,
         Err(wait) => {
-            log::debug!(
-                "icon {}: not drawn, the svg decoder is down",
-                path.display()
-            );
+            log::debug!("icon {}: not drawn, the svg decoder is down", path.display());
             if let Some(wait) = wait {
                 held(wait);
             }
@@ -359,9 +338,7 @@ fn decode_svg(path: &Path, bytes: &[u8], sizes: &[u32], images: bool) -> Vec<Opt
     };
     let mut drawn = drawn.into_iter();
     let mut canvas = |px: u32| {
-        let pixels = drawn
-            .next()
-            .unwrap_or_else(|| Err("no picture drawn".into()));
+        let pixels = drawn.next().unwrap_or_else(|| Err("no picture drawn".into()));
         match pixels {
             // The decoder draws no text, so an icon drawn only in text comes out blank: it counts
             // as no icon.
@@ -411,11 +388,7 @@ pub fn decode(path: &Path, px: u32) -> Option<Canvas> {
 
 pub fn is_icon_file(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str());
-    ext.is_some_and(|e| {
-        ["png", "svg", "jpg", "jpeg"]
-            .iter()
-            .any(|x| e.eq_ignore_ascii_case(x))
-    })
+    ext.is_some_and(|e| ["png", "svg", "jpg", "jpeg"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
 /// For an icon file a peer named, read elsewhere within [`MAX_ICON_BYTES`]. An SVG embedding a
@@ -433,21 +406,11 @@ pub fn decode_bytes_at(
 ) -> Vec<Option<Canvas>> {
     let fits = |px: &u32| (1..=MAX_ICON_DIMENSION).contains(px);
     if bytes.starts_with(PNG_SIGNATURE) || bytes.starts_with(JPEG_SIGNATURE) {
-        return (sizes.iter())
-            .map(|&px| decode_read(path, bytes, px, images))
-            .collect();
+        return (sizes.iter()).map(|&px| decode_read(path, bytes, px, images)).collect();
     }
     let fitting: Vec<u32> = sizes.iter().copied().filter(fits).collect();
     let mut drawn = decode_svg(path, bytes, &fitting, images).into_iter();
-    (sizes.iter())
-        .map(|px| {
-            if fits(px) {
-                drawn.next().flatten()
-            } else {
-                None
-            }
-        })
-        .collect()
+    (sizes.iter()).map(|px| if fits(px) { drawn.next().flatten() } else { None }).collect()
 }
 
 fn decode_read(path: &Path, bytes: &[u8], px: u32, images: bool) -> Option<Canvas> {
@@ -482,10 +445,7 @@ pub(super) fn open_icon_file(path: &Path) -> std::io::Result<std::fs::File> {
     use std::io::{Error, ErrorKind};
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
-    let held = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_PATH)
-        .open(path)?;
+    let held = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_PATH).open(path)?;
     if !held.metadata()?.file_type().is_file() {
         return Err(Error::new(ErrorKind::InvalidInput, "not a regular file"));
     }

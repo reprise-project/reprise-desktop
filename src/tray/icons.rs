@@ -23,16 +23,11 @@ const MAX_PIXMAP_SIDE: i32 = MAX_ICON_DIMENSION as i32;
 /// For each size the smallest entry at least that wide, else the widest, shrunk to the widest size
 /// it serves.
 pub fn item_pixmaps(raw: &[(i32, i32, &[u8])], sizes: &[i32]) -> Vec<IconSource> {
-    let usable = || {
-        raw.iter()
-            .enumerate()
-            .filter(|(_, (w, h, b))| pixmap_len(*w, *h, b.len()).is_some())
-    };
+    let usable =
+        || raw.iter().enumerate().filter(|(_, (w, h, b))| pixmap_len(*w, *h, b.len()).is_some());
     let mut picked: Vec<(usize, i32)> = Vec::with_capacity(sizes.len());
     for &size in sizes {
-        let fit = usable()
-            .filter(|(_, (w, ..))| *w >= size)
-            .min_by_key(|(_, (w, ..))| *w);
+        let fit = usable().filter(|(_, (w, ..))| *w >= size).min_by_key(|(_, (w, ..))| *w);
         let Some((i, _)) = fit.or_else(|| usable().max_by_key(|(_, (w, ..))| *w)) else {
             continue;
         };
@@ -76,11 +71,7 @@ pub(super) fn pixmap_to_source(w: i32, h: i32, argb_be: &[u8]) -> Option<IconSou
         .iter()
         .map(|p| premultiply(u32::from_be_bytes(*p)))
         .collect();
-    Some(IconSource {
-        width: w as u32,
-        height: h as u32,
-        pixels,
-    })
+    Some(IconSource { width: w as u32, height: h as u32, pixels })
 }
 
 /// 48 and 96 px feed the Glass sheet's icon slot.
@@ -175,10 +166,7 @@ pub fn decode_item_icons(
     theme_path: Option<&Path>,
     sizes: &[i32],
 ) -> [Vec<IconSource>; 3] {
-    let mut reads = Reads {
-        files,
-        left: FETCH_BYTES,
-    };
+    let mut reads = Reads { files, left: FETCH_BYTES };
     // One tree for the three names, so its folder cap holds for the item.
     let mut tree = theme_path.map(|dir| ExtraTree::new(dir, |d: &Path, max| files.list(d, max)));
     names.map(|name| {
@@ -215,9 +203,7 @@ fn decode_item_icon<F: FnMut(&Path, usize) -> HashSet<OsString>>(
     for &px in sizes {
         let own = (tree.as_mut().zip(u32::try_from(px).ok())).and_then(|(tree, dpx)| {
             tree.files(bare, px).into_iter().find_map(|path| {
-                let bytes = read
-                    .entry(path.clone())
-                    .or_insert_with(|| reads.read(&path));
+                let bytes = read.entry(path.clone()).or_insert_with(|| reads.read(&path));
                 let decoded = files.decode(&path, bytes.as_deref()?, dpx);
                 if decoded.is_none() {
                     *bytes = None;
@@ -241,9 +227,7 @@ fn closest_at(sources: &[IconSource], px: i32) -> Option<usize> {
 
 /// Those [`closest`] draws from at any of `sizes`.
 pub fn drawn_from(sources: &[IconSource], sizes: &[i32]) -> Vec<IconSource> {
-    let drawn: Vec<usize> = (sizes.iter())
-        .filter_map(|&px| closest_at(sources, px))
-        .collect();
+    let drawn: Vec<usize> = (sizes.iter()).filter_map(|&px| closest_at(sources, px)).collect();
     (sources.iter().enumerate())
         .filter(|(i, _)| drawn.contains(i))
         .map(|(_, s)| s.clone())
@@ -251,9 +235,7 @@ pub fn drawn_from(sources: &[IconSource], sizes: &[i32]) -> Vec<IconSource> {
 }
 
 pub fn art_sources(i: Interface, art: TrayArt, sizes: &[i32]) -> Vec<IconSource> {
-    (sizes.iter())
-        .map(|&px| reprisekit::interfaces::tray_art(i, art, px).into())
-        .collect()
+    (sizes.iter()).map(|&px| reprisekit::interfaces::tray_art(i, art, px).into()).collect()
 }
 
 /// Px, each once and ascending: a tray cell's and the Customize list's at each draw scale.
@@ -266,9 +248,8 @@ pub fn icon_sizes(scales: &[i32], cell: i32, list: i32) -> Vec<i32> {
 
 /// [`icon_sizes`] at the outputs' draw scales and the text size.
 pub(super) fn drawn_sizes(state: &State) -> Vec<i32> {
-    let mut scales: Vec<i32> = (state.scene.outputs().iter())
-        .map(|o| state.draw_scale_at(Some(o)))
-        .collect();
+    let mut scales: Vec<i32> =
+        (state.scene.outputs().iter()).map(|o| state.draw_scale_at(Some(o))).collect();
     if scales.is_empty() {
         scales.push(1);
     }
@@ -296,11 +277,8 @@ pub fn item_canvas(item: &TrayItem, px: i32) -> Option<TrayIcon> {
     let attention = &item.attention;
     let wants =
         item.needs_attention && !(attention.pixmaps.is_empty() && attention.named.is_empty());
-    let (pixmaps, named) = if wants {
-        (&attention.pixmaps, &attention.named)
-    } else {
-        (&item.pixmaps, &item.named)
-    };
+    let (pixmaps, named) =
+        if wants { (&attention.pixmaps, &attention.named) } else { (&item.pixmaps, &item.named) };
     let icon = closest(pixmaps, px).or_else(|| closest(named, px))?;
     let side = px / 2;
     let badge = (side > 0)
@@ -338,11 +316,7 @@ pub fn bar_icons(state: &mut State, px: i32, revealed: usize) -> Vec<Option<Arc<
         let from = t.hidden.len().saturating_sub(revealed);
         t.hidden[from..].to_vec()
     });
-    let items: Vec<TrayItem> = state
-        .tray
-        .as_ref()
-        .map(|t| t.shown().to_vec())
-        .unwrap_or_default();
+    let items: Vec<TrayItem> = state.tray.as_ref().map(|t| t.shown().to_vec()).unwrap_or_default();
     let (lead, trail): (Vec<_>, Vec<_>) =
         builtin::shown(state).into_iter().partition(|b| b.leads());
     let own =

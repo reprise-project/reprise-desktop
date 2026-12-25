@@ -198,10 +198,7 @@ mod tests {
         assert_eq!(profile(40.0, 24.0), 0.0, "nothing past the band");
         assert_eq!(profile(12.0, 24.0), 0.25, "a quarter at half the band");
         let row: Vec<f32> = (0..=24).map(|d| profile(d as f32, 24.0)).collect();
-        assert!(
-            row.windows(2).all(|w| w[1] < w[0]),
-            "falls row by row: {row:?}"
-        );
+        assert!(row.windows(2).all(|w| w[1] < w[0]), "falls row by row: {row:?}");
         let slope = |d: f32| (profile(d + 0.01, 24.0) - profile(d, 24.0)) / 0.01;
         assert!(slope(0.0).abs() < 1e-3, "flat at the edge");
         assert!(slope(23.99).abs() < 1e-3, "flat at the band");
@@ -263,11 +260,7 @@ mod tests {
         assert!((spec(l) - 1.0).abs() < 1e-6, "facing the light: full");
         assert!((spec(away) - SPEC_BACK).abs() < 1e-6, "facing away");
         assert!((spec(UP) - 0.737).abs() < 1e-3, "a top edge: {}", spec(UP));
-        assert!(
-            (spec(LEFT) - 0.463).abs() < 1e-3,
-            "a left edge: {}",
-            spec(LEFT)
-        );
+        assert!((spec(LEFT) - 0.463).abs() < 1e-3, "a left edge: {}", spec(LEFT));
         assert!(spec(DOWN) < spec(UP) && spec(RIGHT) < spec(LEFT));
         let square = [l[1], -l[0]];
         assert!((spec(square) - SPEC_FLOOR).abs() < 1e-3, "square to it");
@@ -278,11 +271,7 @@ mod tests {
         let l = Lens::new(Material::Molten, rect(100, 100, 400, 300), OUT.into(), 1.0).unwrap();
         let at = |d: f32| l.light(UP, d) / (l.rim * spec(UP));
         assert!((at(0.0) - 1.3).abs() < 1e-6, "rim and glow at the edge");
-        assert!(
-            at(1.0) < 0.67,
-            "the line has mostly gone 1 px in: {}",
-            at(1.0)
-        );
+        assert!(at(1.0) < 0.67, "the line has mostly gone 1 px in: {}", at(1.0));
         assert!(at(5.0) > 0.1, "the glow still shows 5 px in: {}", at(5.0));
         assert!((at(GLOW) - (-GLOW).exp()).abs() < 1e-6, "gone at its depth");
         let l2 = Lens::new(Material::Molten, rect(100, 100, 800, 600), OUT.into(), 2.0).unwrap();
@@ -307,10 +296,7 @@ mod tests {
     #[test]
     fn the_highlight_screens_and_takes_the_backdrops_hue() {
         let dark = screen([0.4; 3], [0.4; 3], 0.0);
-        assert!(
-            dark.iter().all(|c| (c - 0.4).abs() < 1e-6),
-            "no light: {dark:?}"
-        );
+        assert!(dark.iter().all(|c| (c - 0.4).abs() < 1e-6), "no light: {dark:?}");
         let [g] = [screen([0.4; 3], [0.4; 3], 0.5)[0]];
         assert!((g - 0.7).abs() < 1e-6, "screen, not add: {g}");
         assert_eq!(screen([0.9; 3], [0.9; 3], 1.0), [1.0; 3]);

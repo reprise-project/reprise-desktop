@@ -52,11 +52,7 @@ impl State {
         if rects.is_empty() {
             return;
         }
-        self.bell_flash = BellFlash {
-            rects,
-            window: shown,
-            since: Some(now),
-        };
+        self.bell_flash = BellFlash { rects, window: shown, since: Some(now) };
         redraw(self);
     }
 
@@ -81,10 +77,8 @@ impl State {
 
     /// On each unlocked output, above the windows, panels and menus.
     fn flash_screens(&mut self, color: [f32; 4]) -> Vec<RectId> {
-        let outputs: Vec<Output> = (self.scene.outputs().iter())
-            .filter(|o| !self.locked_on(o))
-            .cloned()
-            .collect();
+        let outputs: Vec<Output> =
+            (self.scene.outputs().iter()).filter(|o| !self.locked_on(o)).cloned().collect();
         let mut rects = Vec::new();
         for o in &outputs {
             let b = self.layout_box(Some(o));
@@ -114,11 +108,7 @@ pub fn frame(state: &mut State) {
 }
 
 fn frame_at(state: &mut State, now: Instant) {
-    let Some(since) = state
-        .bell_flash
-        .since
-        .filter(|_| !state.bell_flash.rects.is_empty())
-    else {
+    let Some(since) = state.bell_flash.since.filter(|_| !state.bell_flash.rects.is_empty()) else {
         return;
     };
     match color(now.saturating_duration_since(since)) {
@@ -181,11 +171,7 @@ mod tests {
         let [r] = h.state.bell_flash.rects[..] else {
             panic!("one rect");
         };
-        assert_eq!(
-            h.state.scene.parent(r),
-            Some(win.tree),
-            "in the window's tree"
-        );
+        assert_eq!(h.state.scene.parent(r), Some(win.tree), "in the window's tree");
         let size = h.state.scene.rect_size(r).unwrap();
         assert_eq!((size.w, size.h), win.geom.total, "the whole frame");
         frame_at(&mut h.state, t0 + FLASH / 2);

@@ -85,10 +85,7 @@ fn tests_serve_interfaces_only_through_testbus_serve() {
     let mut files = Vec::new();
     sources(&root.join("crates"), &mut files);
     sources(&root.join("src"), &mut files);
-    let skipped = [
-        root.join("crates/reprisebus/src/testbus.rs"),
-        root.join(file!()),
-    ];
+    let skipped = [root.join("crates/reprisebus/src/testbus.rs"), root.join(file!())];
     let mut found = Vec::new();
     for file in files.iter().filter(|f| !skipped.contains(f)) {
         let text = std::fs::read_to_string(file).unwrap();

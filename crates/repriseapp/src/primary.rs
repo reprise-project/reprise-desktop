@@ -72,9 +72,8 @@ impl Primary {
             return None;
         }
         let offer = self.device.as_ref()?.data().selection_offer()?;
-        let mime = MIMES
-            .iter()
-            .find(|m| offer.with_mime_types(|types| types.iter().any(|t| t == *m)))?;
+        let mime =
+            MIMES.iter().find(|m| offer.with_mime_types(|types| types.iter().any(|t| t == *m)))?;
         offer.receive(mime.to_string()).ok()
     }
 }
@@ -98,11 +97,7 @@ impl PrimarySelectionSourceHandler for Host {
         mime: String,
         fd: WritePipe,
     ) {
-        let ours = self
-            .primary
-            .source
-            .as_ref()
-            .is_some_and(|s| s.inner() == source);
+        let ours = self.primary.source.as_ref().is_some_and(|s| s.inner() == source);
         if ours && MIMES.contains(&mime.as_str()) {
             reprisefs::pipe::write_detached(fd.into(), self.primary.text.clone());
         }
@@ -114,12 +109,7 @@ impl PrimarySelectionSourceHandler for Host {
         _: &QueueHandle<Self>,
         source: &ZwpPrimarySelectionSourceV1,
     ) {
-        if self
-            .primary
-            .source
-            .as_ref()
-            .is_some_and(|s| s.inner() == source)
-        {
+        if self.primary.source.as_ref().is_some_and(|s| s.inner() == source) {
             self.primary.source = None;
         }
     }

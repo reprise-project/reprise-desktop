@@ -124,9 +124,7 @@ impl Svc {
     /// or Name without it.
     pub fn filler(&self) -> (usize, i32) {
         let desc = self.cols.iter().position(|&c| c == SvcCol::Description);
-        desc.map_or((0, SvcCol::Name.width()), |i| {
-            (i, SvcCol::Description.width())
-        })
+        desc.map_or((0, SvcCol::Name.width()), |i| (i, SvcCol::Description.width()))
     }
 
     /// Every column fits its title, and Status, Startup and Group their widest value. Name fits its
@@ -149,9 +147,8 @@ impl Svc {
         let (own, name_floor) = (own.max(title(i)), SvcCol::Name.width().max(title(0)));
         (self.list.view).fit_titles(&ctx.text, &p, px, u);
         for (c, col) in self.cols.iter().zip(&mut self.list.view.columns) {
-            let widest = (c.values().iter())
-                .map(|v| listview::cell_width(v, &ctx.text, px, u))
-                .max();
+            let widest =
+                (c.values().iter()).map(|v| listview::cell_width(v, &ctx.text, px, u)).max();
             col.width = col.width.max(widest.unwrap_or(0));
         }
         if i > 0 && !name_sized {
@@ -181,13 +178,8 @@ pub enum SvcCol {
 
 impl SvcCol {
     /// In table order, every one shown by default.
-    pub const ALL: [SvcCol; 5] = [
-        SvcCol::Name,
-        SvcCol::Description,
-        SvcCol::Status,
-        SvcCol::Startup,
-        SvcCol::Group,
-    ];
+    pub const ALL: [SvcCol; 5] =
+        [SvcCol::Name, SvcCol::Description, SvcCol::Status, SvcCol::Startup, SvcCol::Group];
 
     /// Its name in the state file.
     pub fn key(self) -> &'static str {
@@ -230,10 +222,7 @@ impl SvcCol {
         match self {
             SvcCol::Status => services::Status::ALL.map(services::Status::text).to_vec(),
             SvcCol::Startup => services::Startup::ALL.map(services::Startup::text).to_vec(),
-            SvcCol::Group => vec![
-                services::group(Manager::User),
-                services::group(Manager::System),
-            ],
+            SvcCol::Group => vec![services::group(Manager::User), services::group(Manager::System)],
             SvcCol::Name | SvcCol::Description => Vec::new(),
         }
     }
@@ -251,18 +240,12 @@ impl SvcCol {
 
 impl TaskMgr {
     fn post(&self, ctx: &Ctx) -> Post {
-        Post {
-            tx: self.svc.tx.clone(),
-            wake: ctx.wake.clone(),
-        }
+        Post { tx: self.svc.tx.clone(), wake: ctx.wake.clone() }
     }
 
     pub(crate) fn read_services(&self, files: bool) {
         if let Some(r) = &self.svc.reader {
-            let _ = r.send(Read {
-                system: self.svc.system,
-                files,
-            });
+            let _ = r.send(Read { system: self.svc.system, files });
         }
     }
 
@@ -299,16 +282,11 @@ impl TaskMgr {
             rows.sort_by_cached_key(|s| (Reverse(text(s)), s.name.clone(), s.manager));
         }
         let (filter, failed_only) = (self.svc.filter.as_str(), self.svc.failed_only);
-        self.svc.shown = (0..rows.len())
-            .filter(|&i| services::shows(&rows[i], filter, failed_only))
-            .collect();
+        self.svc.shown =
+            (0..rows.len()).filter(|&i| services::shows(&rows[i], filter, failed_only)).collect();
         let shown = || self.svc.shown.iter().map(|&i| &self.svc.rows[i]);
-        self.svc.list.view.rows = shown()
-            .map(|s| listview::Row {
-                icon: None,
-                cells: self.svc.cells(s),
-            })
-            .collect();
+        self.svc.list.view.rows =
+            shown().map(|s| listview::Row { icon: None, cells: self.svc.cells(s) }).collect();
         let at = keep.and_then(|(m, n)| shown().position(|s| s.key() == (m, &n)));
         self.svc.list.view.selection.set_only(at);
         let n = self.svc.shown.len();
@@ -378,9 +356,7 @@ impl TaskMgr {
             let live = self.service_may(s, verb);
             rows.push((MenuItem::Separator, None));
             rows.push((
-                MenuItem::item(&tr!("menu-start-at-login"))
-                    .checked(on)
-                    .enabled(live),
+                MenuItem::item(&tr!("menu-start-at-login")).checked(on).enabled(live),
                 live.then_some(Act::Service(verb)),
             ));
         }
@@ -404,17 +380,10 @@ impl TaskMgr {
     }
 
     pub(crate) fn service_verb(&mut self, verb: Verb, ctx: &mut Ctx) -> Reply {
-        let Some(s) = self
-            .selected_service()
-            .filter(|s| self.service_may(s, verb))
-        else {
+        let Some(s) = self.selected_service().filter(|s| self.service_may(s, verb)) else {
             return Reply::none();
         };
-        let job = Job {
-            manager: s.manager,
-            name: s.name.clone(),
-            verb,
-        };
+        let job = Job { manager: s.manager, name: s.name.clone(), verb };
         if verb != Verb::Stop {
             self.run_service_job(job, ctx);
             return Reply::redraw();
@@ -466,11 +435,7 @@ impl TaskMgr {
                 Msg::Reread(r) => reread = reread.max(Some(r == Reread::Files)),
                 // A read asked before the box last changed would bring back or hide rows.
                 Msg::Listed { system, .. } if system != self.svc.system => {}
-                Msg::Listed {
-                    rows,
-                    manage_system,
-                    ..
-                } => self.take_services(rows, manage_system),
+                Msg::Listed { rows, manage_system, .. } => self.take_services(rows, manage_system),
                 Msg::Done(job, r) => {
                     self.svc.busy.remove(&(job.manager, job.name.clone()));
                     if let Err(failed) = r
@@ -481,11 +446,7 @@ impl TaskMgr {
                     }
                     self.read_services(true);
                 }
-                Msg::Log {
-                    manager,
-                    name,
-                    read,
-                } => {
+                Msg::Log { manager, name, read } => {
                     if let Some(l) =
                         (self.svc.log.as_mut()).filter(|l| l.manager == manager && l.name == name)
                     {

@@ -63,13 +63,7 @@ pub fn items() -> Vec<Item> {
         Filter::Lanczos3 => tr!("resize-lanczos"),
     });
     let filters = filters.each_ref().map(String::as_str);
-    items.push(Item::label_at(
-        "filter-label",
-        22,
-        131,
-        84,
-        &tr!("resize-filter"),
-    ));
+    items.push(Item::label_at("filter-label", 22, 131, 84, &tr!("resize-filter")));
     let first = Filter::ALL.iter().position(|f| *f == FIRST_FILTER);
     items.push(Item::new(
         FILTER,
@@ -131,11 +125,7 @@ pub fn follow(f: &mut Form, id: &str, (w, h): (i32, i32), max_side: i32) {
 }
 
 pub fn number(f: &Form, id: &str, lo: i32, hi: i32) -> Option<i32> {
-    f.edit_text(id)
-        .trim()
-        .parse::<i32>()
-        .ok()
-        .filter(|n| (lo..=hi).contains(n))
+    f.edit_text(id).trim().parse::<i32>().ok().filter(|n| (lo..=hi).contains(n))
 }
 
 /// The size the fields ask a `w` x `h` picture to take, each side at most `max_side`; else the
@@ -150,10 +140,7 @@ pub fn size(f: &Form, (w, h): (i32, i32), max_side: i32) -> Result<(i32, i32), S
     if pixels {
         return Ok((rh, rv));
     }
-    let (sw, sh) = (
-        scaled(w.into(), rh.into(), 100),
-        scaled(h.into(), rv.into(), 100),
-    );
+    let (sw, sh) = (scaled(w.into(), rh.into(), 100), scaled(h.into(), rv.into(), 100));
     let (longer, max_side) = (sw.max(sh), i64::from(max_side));
     let fit = |s: i64| match longer > max_side {
         true => scaled(s, max_side, longer),

@@ -92,10 +92,7 @@ impl Mode {
 
     /// The greeter, autologin and NLA stacks have no prompting module.
     fn relays_prompts(self) -> bool {
-        matches!(
-            self,
-            Mode::Login | Mode::Reauth | Mode::Remote | Mode::Check
-        )
+        matches!(self, Mode::Login | Mode::Reauth | Mode::Remote | Mode::Check)
     }
 
     fn opens_session(self) -> bool {
@@ -137,11 +134,7 @@ impl fmt::Debug for ToWorker {
             ToWorker::Begin { .. } => f.write_str("Begin { <redacted> }"),
             ToWorker::Answer(Some(_)) => f.write_str("Answer(<redacted>)"),
             ToWorker::Answer(None) => f.write_str("Answer(None)"),
-            ToWorker::Start {
-                vt,
-                background,
-                interface,
-            } => (f.debug_struct("Start"))
+            ToWorker::Start { vt, background, interface } => (f.debug_struct("Start"))
                 .field("vt", vt)
                 .field("background", background)
                 .field("interface", interface)
@@ -210,10 +203,7 @@ impl SocketConverse {
         if self.ended.get() {
             return None;
         }
-        let prompt = FromWorker::Prompt {
-            kind,
-            text: text.to_owned(),
-        };
+        let prompt = FromWorker::Prompt { kind, text: text.to_owned() };
         let answer = match write_msg(&mut self.sock, &prompt) {
             Ok(()) => read_until_stopped::<ToWorker>(&self.sock, self.stop),
             Err(e) => Err(e),
@@ -321,11 +311,7 @@ pub fn session_env(
 }
 
 fn shell(user: &PasswdEntry) -> &str {
-    if user.shell.is_empty() {
-        "/bin/sh"
-    } else {
-        &user.shell
-    }
+    if user.shell.is_empty() { "/bin/sh" } else { &user.shell }
 }
 
 /// A bare name is looked up on the session's `PATH`.
@@ -359,10 +345,7 @@ pub fn find_program(name: &str, path: &str) -> Option<PathBuf> {
     path.split(':')
         .filter(|dir| !dir.is_empty())
         .map(|dir| Path::new(dir).join(name))
-        .find(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+        .find(|p| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
 }
 
 /// Returns the worker's exit status.
@@ -384,14 +367,7 @@ pub fn worker_main(mode: Mode, mut sock: UnixStream) -> i32 {
         log::error!("worker: socket timeout: {e}");
         return 1;
     }
-    match login(
-        mode,
-        &mut sock,
-        &STOP,
-        Pam::start,
-        users::lookup,
-        &mut Console,
-    ) {
+    match login(mode, &mut sock, &STOP, Pam::start, users::lookup, &mut Console) {
         Login::Done(status) => status,
         Login::Opened(session) => run_session(session, mode, &mut sock),
     }
@@ -422,18 +398,11 @@ fn login<P: LoginPam, V: Vts>(
 ) -> Login<P, V::Held> {
     let stopped = || stop.load(Ordering::Relaxed);
     let (user, autologin_user, greeter_socket, rhost) = match read_until_stopped(sock, stop) {
-        Ok(ToWorker::Begin {
-            user,
-            autologin_user,
-            greeter_socket,
-            rhost,
-        }) => (user, autologin_user, greeter_socket, rhost),
+        Ok(ToWorker::Begin { user, autologin_user, greeter_socket, rhost }) => {
+            (user, autologin_user, greeter_socket, rhost)
+        }
         Ok(_) => {
-            return Login::Done(fail(
-                sock,
-                ErrorKind::Failed,
-                "the first frame is not Begin",
-            ));
+            return Login::Done(fail(sock, ErrorKind::Failed, "the first frame is not Begin"));
         }
         Err(_) => return Login::Done(1),
     };
@@ -454,9 +423,7 @@ fn login<P: LoginPam, V: Vts>(
         may_leave = c.may_leave.clone();
         Box::new(c)
     } else {
-        Box::new(Unattended {
-            refused: refused.clone(),
-        })
+        Box::new(Unattended { refused: refused.clone() })
     };
     let cancelled = || stopped() || ended.as_ref().is_some_and(|e| e.get());
 
@@ -488,11 +455,8 @@ fn login<P: LoginPam, V: Vts>(
         Ok(account) => account,
         Err(text) => return Login::Done(fail(sock, ErrorKind::Failed, &text)),
     };
-    let authenticated = FromWorker::Authenticated {
-        user: account.name.clone(),
-        uid: account.uid,
-        expired,
-    };
+    let authenticated =
+        FromWorker::Authenticated { user: account.name.clone(), uid: account.uid, expired };
     if write_msg(sock, &authenticated).is_err() {
         return Login::Done(1);
     }
@@ -500,15 +464,9 @@ fn login<P: LoginPam, V: Vts>(
         return Login::Done(0);
     }
     let start = match read_until_stopped(sock, stop) {
-        Ok(ToWorker::Start {
-            vt,
-            background,
-            interface,
-        }) if (1..=vt::LAST_VT).contains(&vt) => Start {
-            vt,
-            background,
-            interface,
-        },
+        Ok(ToWorker::Start { vt, background, interface }) if (1..=vt::LAST_VT).contains(&vt) => {
+            Start { vt, background, interface }
+        }
         Ok(ToWorker::Start { vt, .. }) => {
             let text = format!("VT {vt} is out of range");
             return Login::Done(fail(sock, ErrorKind::Failed, &text));
@@ -516,13 +474,7 @@ fn login<P: LoginPam, V: Vts>(
         _ => return Login::Done(1),
     };
     match open(&mut pam, vts, mode, &account, start, &stopped) {
-        Ok((tty, groups)) => Login::Opened(Opened {
-            pam,
-            account,
-            greeter_socket,
-            tty,
-            groups,
-        }),
+        Ok((tty, groups)) => Login::Opened(Opened { pam, account, greeter_socket, tty, groups }),
         Err(_) if stopped() => Login::Done(1),
         Err(text) => Login::Done(fail(sock, ErrorKind::Failed, &text)),
     }
@@ -600,13 +552,7 @@ fn account_of(
 
 fn fail(sock: &mut UnixStream, kind: ErrorKind, text: &str) -> i32 {
     log::warn!("worker: {text}");
-    let _ = write_msg(
-        sock,
-        &FromWorker::Failed {
-            kind,
-            text: text.to_owned(),
-        },
-    );
+    let _ = write_msg(sock, &FromWorker::Failed { kind, text: text.to_owned() });
     1
 }
 
@@ -619,16 +565,8 @@ struct Start {
 
 /// PAM's modules, the login profile and the user's own locale.conf may override the locale.
 fn pam_vars(mode: Mode, start: Start, locale_conf: &str) -> Vec<(String, String)> {
-    let Start {
-        vt,
-        background,
-        interface,
-    } = start;
-    let class = if mode == Mode::Greeter {
-        "greeter"
-    } else {
-        "user"
-    };
+    let Start { vt, background, interface } = start;
+    let class = if mode == Mode::Greeter { "greeter" } else { "user" };
     let mut vars: Vec<(String, String)> = [
         ("XDG_SEAT", "seat0"),
         ("XDG_VTNR", &vt.to_string()),
@@ -668,8 +606,7 @@ fn open<V: Vts>(
     }
     let tty = vts.hold(vt).map_err(|e| format!("/dev/tty{vt}: {e}"))?;
     if !background {
-        vts.activate_and_wait(vt, stopped)
-            .map_err(|e| format!("VT {vt}: {e}"))?;
+        vts.activate_and_wait(vt, stopped).map_err(|e| format!("VT {vt}: {e}"))?;
     }
     if stopped() {
         return Err("stopped".into());
@@ -693,13 +630,7 @@ fn open<V: Vts>(
 
 /// The status is 0 only when the program exited with 0.
 fn run_session(session: Opened<Pam, File>, mode: Mode, sock: &mut UnixStream) -> i32 {
-    let Opened {
-        mut pam,
-        account,
-        greeter_socket,
-        tty,
-        groups,
-    } = session;
+    let Opened { mut pam, account, greeter_socket, tty, groups } = session;
     let ran = run_program(&mut pam, mode, &account, greeter_socket, groups, sock);
     let closed = pam.close_session();
     let deleted = Pam::delete_cred(&mut pam);
@@ -723,10 +654,8 @@ fn run_program(
     sock: &mut UnixStream,
 ) -> Result<bool, String> {
     let pam_env = pam.env();
-    let Some(session_id) = pam_env
-        .iter()
-        .find(|(k, _)| k == "XDG_SESSION_ID")
-        .map(|(_, v)| v.clone())
+    let Some(session_id) =
+        pam_env.iter().find(|(k, _)| k == "XDG_SESSION_ID").map(|(_, v)| v.clone())
     else {
         return Err("pam_systemd registered no session (no XDG_SESSION_ID)".into());
     };
@@ -751,10 +680,7 @@ fn run_program(
         unsafe { launch.exec() };
     }
     drop(launch);
-    let started = FromWorker::Started {
-        session_id,
-        uid: account.uid,
-    };
+    let started = FromWorker::Started { session_id, uid: account.uid };
     if write_msg(sock, &started).is_err() {
         log::warn!("worker: the daemon is gone; the session runs on");
     }
@@ -776,8 +702,7 @@ fn establish_creds(
     c: &mut impl Creds,
     account: &[libc::gid_t],
 ) -> Result<Vec<libc::gid_t>, String> {
-    c.set_groups(account)
-        .map_err(|e| format!("setgroups: {e}"))?;
+    c.set_groups(account).map_err(|e| format!("setgroups: {e}"))?;
     c.establish_cred().map_err(|e| e.to_string())?;
     c.groups().map_err(|e| {
         if let Err(d) = c.delete_cred() {
@@ -1048,11 +973,8 @@ impl Launch {
         groups: Vec<libc::gid_t>,
     ) -> Result<Launch, String> {
         let nul = |what: &str| format!("{what} holds a NUL byte");
-        let path_var = env
-            .iter()
-            .rev()
-            .find(|(k, _)| k == "PATH")
-            .map_or(SESSION_PATH, |(_, v)| v.as_str());
+        let path_var =
+            env.iter().rev().find(|(k, _)| k == "PATH").map_or(SESSION_PATH, |(_, v)| v.as_str());
         let path = find_program(&argv[0], path_var)
             .ok_or_else(|| format!("{} is not on {path_var}", argv[0]))?;
         let path = CString::new(path.as_os_str().as_bytes()).map_err(|_| nul("program"))?;
@@ -1061,10 +983,8 @@ impl Launch {
             .map(CString::new)
             .collect::<Result<_, _>>()
             .map_err(|_| nul("argv"))?;
-        let envp: Vec<CString> = env
-            .into_iter()
-            .filter_map(|(k, v)| CString::new(format!("{k}={v}")).ok())
-            .collect();
+        let envp: Vec<CString> =
+            env.into_iter().filter_map(|(k, v)| CString::new(format!("{k}={v}")).ok()).collect();
         Ok(Launch {
             path,
             argv_ptrs: pointers(&argv),
@@ -1154,11 +1074,7 @@ impl Launch {
             if self.no_new_privs && libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0 {
                 fail(b"reprise-login: cannot set no_new_privs\n");
             }
-            libc::execve(
-                self.path.as_ptr(),
-                self.argv_ptrs.as_ptr(),
-                self.envp_ptrs.as_ptr(),
-            );
+            libc::execve(self.path.as_ptr(), self.argv_ptrs.as_ptr(), self.envp_ptrs.as_ptr());
             let msg = b"reprise-login: cannot run the session's program\n";
             libc::write(2, msg.as_ptr().cast(), msg.len());
             libc::_exit(127)
@@ -1214,11 +1130,7 @@ unsafe fn own_session() -> Result<(), &'static [u8]> {
 
 /// NULL-terminated, for `execve`.
 fn pointers(strings: &[CString]) -> Vec<*const c_char> {
-    strings
-        .iter()
-        .map(|s| s.as_ptr())
-        .chain(std::iter::once(std::ptr::null()))
-        .collect()
+    strings.iter().map(|s| s.as_ptr()).chain(std::iter::once(std::ptr::null())).collect()
 }
 
 fn journal_address() -> libc::sockaddr_un {

@@ -31,12 +31,7 @@ pub struct Feed<T> {
 
 impl<T: Clone + Default + PartialEq> Feed<T> {
     pub fn new(tx: Sender<T>, waker: impl Fn() + Send + 'static) -> Feed<T> {
-        Feed {
-            tx,
-            waker: Box::new(waker),
-            last: None,
-            down: false,
-        }
+        Feed { tx, waker: Box::new(waker), last: None, down: false }
     }
 
     /// False once the receiver is gone.
@@ -62,11 +57,7 @@ impl<T: Clone + Default + PartialEq> Feed<T> {
 
     /// Send the default value, for a source that is not there.
     pub fn unavailable(&mut self) -> Run {
-        if self.send(T::default()) {
-            Run::Ended { delivered: false }
-        } else {
-            Run::Closed
-        }
+        if self.send(T::default()) { Run::Ended { delivered: false } } else { Run::Closed }
     }
 
     fn outage_starts(&mut self) -> bool {
@@ -83,11 +74,7 @@ impl<T: Clone + Default + PartialEq> Feed<T> {
 
 /// The minimum after a run that delivered, else doubled up to the maximum.
 pub fn next_pause(pause: Duration, delivered: bool) -> Duration {
-    if delivered {
-        RETRY_MIN
-    } else {
-        (pause * 2).min(RETRY_MAX)
-    }
+    if delivered { RETRY_MIN } else { (pause * 2).min(RETRY_MAX) }
 }
 
 /// Calls `run` until it returns [`Run::Closed`], pausing between runs.
@@ -97,23 +84,21 @@ pub fn follow<T: Clone + Default + PartialEq + Send + 'static>(
     waker: impl Fn() + Send + 'static,
     mut run: impl FnMut(&mut Feed<T>) -> Run + Send + 'static,
 ) {
-    let spawned = std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            let mut feed = Feed::new(tx, waker);
-            let mut pause = RETRY_MIN;
-            loop {
-                match run(&mut feed) {
-                    Run::Closed => break,
-                    Run::Owned => pause = RETRY_MIN,
-                    Run::Ended { delivered } => {
-                        feed.ended(delivered);
-                        pause = next_pause(pause, delivered);
-                        std::thread::sleep(pause);
-                    }
+    let spawned = std::thread::Builder::new().name(name.into()).spawn(move || {
+        let mut feed = Feed::new(tx, waker);
+        let mut pause = RETRY_MIN;
+        loop {
+            match run(&mut feed) {
+                Run::Closed => break,
+                Run::Owned => pause = RETRY_MIN,
+                Run::Ended { delivered } => {
+                    feed.ended(delivered);
+                    pause = next_pause(pause, delivered);
+                    std::thread::sleep(pause);
                 }
             }
-        });
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("could not start the {name} thread: {e}");
     }

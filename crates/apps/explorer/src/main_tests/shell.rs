@@ -39,11 +39,7 @@ fn key(sym: u32, utf8: Option<&str>, alt: bool) -> KeyInput {
     KeyInput {
         sym,
         utf8: utf8.map(str::to_string),
-        mods: repriseapp::Mods {
-            ctrl: false,
-            shift: false,
-            alt,
-        },
+        mods: repriseapp::Mods { ctrl: false, shift: false, alt },
         edit: reprisekit::textedit::key_for(sym, false, false, utf8),
     }
 }
@@ -67,12 +63,9 @@ fn a_disconnected_share_in_the_navigation_pane_connects_on_enter_and_not_on_an_a
         ["smb://nas/public", "sftp://bob@box/srv", "smb://den/"].map(|uri| node(&ex, uri));
     ex.focus = Focus::Tree;
     ex.tree.selected = Some(nas.clone());
-    for (sym, at) in [
-        (keysym::DOWN, &bob),
-        (keysym::DOWN, &den),
-        (keysym::UP, &bob),
-        (keysym::UP, &nas),
-    ] {
+    for (sym, at) in
+        [(keysym::DOWN, &bob), (keysym::DOWN, &den), (keysym::UP, &bob), (keysym::UP, &nas)]
+    {
         ex.key(key(sym, None, false), &mut ctx);
         assert_eq!(ex.tree.selected.as_ref(), Some(at));
         assert!(ex.connection.is_none() && ex.dialog().is_none());
@@ -100,38 +93,18 @@ fn the_glass_layout_puts_back_forward_address_and_search_in_one_row() {
     assert_eq!(sl.back_fwd, Rect::new(2, 3, 72, 29));
     assert_eq!(sl.address, Rect::new(76, 6, 599, 22), "the spare width");
     assert_eq!(sl.search, Rect::new(681, 6, 109, 22), "109 wide, 2 px in");
-    assert_eq!(
-        ex.glass_top(&ctx),
-        34,
-        "the nav row is clear over the glass"
-    );
+    assert_eq!(ex.glass_top(&ctx), 34, "the nav row is clear over the glass");
     assert_eq!(sl.menu, None, "the menu bar waits for Alt");
-    assert_eq!(
-        sl.command,
-        Rect::new(0, 36, 792, 31),
-        "under the 2 px closing line"
-    );
+    assert_eq!(sl.command, Rect::new(0, 36, 792, 31), "under the 2 px closing line");
     assert_eq!(sl.view.y + FIELD_PAD, 67, "the view under the command bar");
     let pane = sl.nav_pane.expect("the navigation pane shows");
     let details = sl.details.expect("the details pane shows");
     assert_eq!((pane.x, pane.y), (0, 67));
-    assert_eq!(
-        pane.bottom(),
-        details.y,
-        "the pane runs down to the details pane"
-    );
+    assert_eq!(pane.bottom(), details.y, "the pane runs down to the details pane");
     assert_eq!(details.bottom(), 573, "the details pane along the foot");
-    assert_eq!(
-        sl.view.x + FIELD_PAD,
-        pane.right(),
-        "the view right of the pane"
-    );
+    assert_eq!(sl.view.x + FIELD_PAD, pane.right(), "the view right of the pane");
     let lay = ex.layout(&ctx);
-    assert_eq!(
-        lay.tree,
-        lay.bar.map(|b| b.body),
-        "the pane's tree fills it"
-    );
+    assert_eq!(lay.tree, lay.bar.map(|b| b.body), "the pane's tree fills it");
     let lay = ex.layout(&ctx);
     assert_eq!((lay.toolbar, lay.address, lay.status), (None, None, None));
     assert!(!ex.bar.banded, "the bar draws its own strip");
@@ -174,11 +147,7 @@ fn alt_shows_the_menu_bar_and_a_second_alt_hides_it() {
     assert_eq!(sl.menu, Some(Rect::new(0, 36, 792, 21)), "a 21 px row");
     assert_eq!(sl.view.y, view.y + 21, "the view moves down under it");
     assert_eq!(ex.bar.active, Some(0), "File is lit");
-    assert_eq!(
-        ex.bar_layout(&ctx).bar.height,
-        21,
-        "the strip fills the row"
-    );
+    assert_eq!(ex.bar_layout(&ctx).bar.height, 21, "the strip fills the row");
     alt_tap(&mut ex, &mut ctx);
     assert_eq!(shell(&ex, &ctx).menu, None);
     assert_eq!(shell(&ex, &ctx).view, view);
@@ -195,18 +164,8 @@ fn shift_then_alt_switches_the_layout_and_leaves_the_menu_bar_hidden() {
     };
     ex.key(key(keysym::SHIFT_L, None, false), &mut ctx);
     ex.key(shifted(keysym::ALT_L), &mut ctx);
-    route(
-        &mut ex,
-        MAIN,
-        Event::KeyUp(shifted(keysym::ALT_L)),
-        &mut ctx,
-    );
-    route(
-        &mut ex,
-        MAIN,
-        Event::KeyUp(shifted(keysym::SHIFT_L)),
-        &mut ctx,
-    );
+    route(&mut ex, MAIN, Event::KeyUp(shifted(keysym::ALT_L)), &mut ctx);
+    route(&mut ex, MAIN, Event::KeyUp(shifted(keysym::SHIFT_L)), &mut ctx);
     assert_eq!(shell(&ex, &ctx).menu, None);
     assert_eq!(ex.bar.active, None, "no menu is lit");
 }
@@ -241,10 +200,7 @@ fn the_bar_hides_when_its_menu_closes_and_focus_returns_to_the_view() {
     ex.key(key('f' as u32, Some("f"), true), &mut ctx);
     ex.key(key(keysym::ESCAPE, None, false), &mut ctx);
     assert_eq!(ex.bar.open, None);
-    assert!(
-        shell(&ex, &ctx).menu.is_some(),
-        "the first Escape closes File only"
-    );
+    assert!(shell(&ex, &ctx).menu.is_some(), "the first Escape closes File only");
     ex.key(key(keysym::ESCAPE, None, false), &mut ctx);
     assert_eq!(shell(&ex, &ctx).menu, None);
     assert_eq!(ex.focus, Focus::View);
@@ -260,24 +216,10 @@ fn the_bar_hides_when_its_menu_closes_and_focus_returns_to_the_view() {
 
 fn press_at(ex: &mut Explorer, x: i32, y: i32, ctx: &mut Ctx) {
     ex.pointer(
-        PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            time: 0,
-            mods: Default::default(),
-        },
+        PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() },
         ctx,
     );
-    ex.pointer(
-        PointerInput::Release {
-            x,
-            y,
-            button: BTN_LEFT,
-            mods: Default::default(),
-        },
-        ctx,
-    );
+    ex.pointer(PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() }, ctx);
 }
 
 #[test]
@@ -295,12 +237,7 @@ fn every_control_in_the_window_has_a_name() {
         let parts: Vec<_> = dir.path().iter().map(|p| p.to_string_lossy()).collect();
         let shared: Vec<_> = (parts.iter())
             .filter(|p| parts.iter().filter(|q| q == p).count() > 1)
-            .flat_map(|p| {
-                [
-                    format!(" share \"{p}\""),
-                    format!(" share \"Folders in {p}\""),
-                ]
-            })
+            .flat_map(|p| [format!(" share \"{p}\""), format!(" share \"Folders in {p}\"")])
             .collect();
         let found: Vec<_> = (tree.unnamed().into_iter())
             .filter(|f| !shared.iter().any(|s| f.ends_with(s.as_str())))
@@ -325,10 +262,7 @@ fn the_item_list_and_the_tool_bars_carry_names() {
         let folder = dir.path().file_name().unwrap().to_str().unwrap();
         let mut tree = reprisekit::access::Tree::window("", ctx.size);
         window::access(&ex, &mut tree, &ctx);
-        assert!(
-            tree.find(Role::ListBox, folder).is_some(),
-            "{i:?}: {folder}"
-        );
+        assert!(tree.find(Role::ListBox, folder).is_some(), "{i:?}: {folder}");
         for bar in bars {
             assert!(tree.find(Role::Toolbar, bar).is_some(), "{i:?}: {bar}");
         }
@@ -362,13 +296,7 @@ fn tab_walks_the_address_search_command_bar_and_navigation_pane_and_enter_opens_
     let sl = shell(&ex, &ctx);
     let l = ex.cmdbar_layout(sl.command, &ctx);
     let organize = l.items[0].main;
-    ex.pointer(
-        PointerInput::Motion {
-            x: organize.x + 4,
-            y: organize.y + 4,
-        },
-        &mut ctx,
-    );
+    ex.pointer(PointerInput::Motion { x: organize.x + 4, y: organize.y + 4 }, &mut ctx);
     assert!(ex.cmdbar.hot.is_some(), "Organize lights under the pointer");
     ex.pointer(PointerInput::Leave, &mut ctx);
     assert_eq!(ex.cmdbar.hot, None);
@@ -395,10 +323,7 @@ fn the_lit_command_bar_button_is_the_focused_node() {
     };
     assert_eq!(focused(&ex, &ctx), [ex.cmdbar.left[0].label.clone()]);
     ex.key(key(keysym::RIGHT, None, false), &mut ctx);
-    assert_eq!(
-        ex.cmdbar.focus,
-        Some(reprisekit::controls::commandbar::Hit::Item(1))
-    );
+    assert_eq!(ex.cmdbar.focus, Some(reprisekit::controls::commandbar::Hit::Item(1)));
     assert_eq!(focused(&ex, &ctx), [ex.cmdbar.left[1].label.clone()]);
 }
 
@@ -408,21 +333,14 @@ fn layout_menu_bar_keeps_it_shown_and_persists() {
     let (_dir, mut ex) = in_folder(&mut ctx);
     let view = 2;
     let cmd = menus::command_for(view, &[0, 0], &ex.menu_state());
-    assert_eq!(
-        cmd,
-        Command::ToggleLayout(LayoutPart::MenuBar),
-        "View > Layout"
-    );
+    assert_eq!(cmd, Command::ToggleLayout(LayoutPart::MenuBar), "View > Layout");
     ex.run(cmd, &mut ctx);
     assert!(ex.settings.menu_bar);
     assert!(!ex.bar.is_active());
     assert!(shell(&ex, &ctx).menu.is_some(), "shown without Alt");
     alt_tap(&mut ex, &mut ctx);
     alt_tap(&mut ex, &mut ctx);
-    assert!(
-        shell(&ex, &ctx).menu.is_some(),
-        "Alt does not hide a kept bar"
-    );
+    assert!(shell(&ex, &ctx).menu.is_some(), "Alt does not hide a kept bar");
     let saved = toml::to_string(&ex.settings).expect("serialize");
     let back: Settings = toml::from_str(&saved).expect("parse");
     assert!(back.menu_bar, "{saved}");
@@ -443,18 +361,11 @@ fn glass_layout_keys_do_not_follow_blue_folders_or_status_bar() {
         ex.run(cmd, &mut ctx);
     }
     assert_eq!(panes(&ex.settings), (false, true, true));
-    assert_eq!(
-        shell(&ex, &ctx),
-        before,
-        "the shell layout reads none of them"
-    );
+    assert_eq!(shell(&ex, &ctx), before, "the shell layout reads none of them");
     ex.run(Command::ToggleLayout(LayoutPart::NavPane), &mut ctx);
     ex.run(Command::ToggleLayout(LayoutPart::DetailsPane), &mut ctx);
     assert_eq!(panes(&ex.settings), (false, false, false));
-    assert!(
-        !ex.settings.folders && !ex.settings.status_bar,
-        "left as Blue set them"
-    );
+    assert!(!ex.settings.folders && !ex.settings.status_bar, "left as Blue set them");
     let back: Settings =
         toml::from_str(&toml::to_string(&ex.settings).expect("serialize")).expect("parse");
     assert_eq!(panes(&back), (false, false, false));
@@ -481,10 +392,7 @@ fn the_search_cue_names_the_folder() {
     let mut ctx = glass(false);
     let mut ex = test_explorer(Place::Folder(reports.clone()), &mut ctx);
     assert_eq!(ex.navrow.search.cue_label(), "Search Reports");
-    ex.run(
-        Command::GoTo(Place::Folder(dir.path().to_path_buf())),
-        &mut ctx,
-    );
+    ex.run(Command::GoTo(Place::Folder(dir.path().to_path_buf())), &mut ctx);
     let name = Place::Folder(dir.path().to_path_buf()).title();
     assert_eq!(ex.navrow.search.cue_label(), format!("Search {name}"));
 }
@@ -506,14 +414,8 @@ fn the_clear_button_empties_search_and_restores_the_folder() {
     let clear = reprisekit::controls::searchfield::clear_rect(sl.search, ctx.theme.text);
     let (cx, cy) = (clear.x + clear.width / 2, clear.y + clear.height / 2);
     press_at(&mut ex, sl.search.x + 20, cy, &mut ctx);
-    assert_eq!(
-        ex.focus,
-        Focus::Search,
-        "a click in the field takes the keyboard"
-    );
-    ex.navrow
-        .search
-        .key(reprisekit::textedit::EditKey::Insert("report".into()));
+    assert_eq!(ex.focus, Focus::Search, "a click in the field takes the keyboard");
+    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("report".into()));
     press(&mut ex, keysym::RETURN, &mut ctx);
     assert_eq!(ex.items.len(), 1, "the hit alone");
     press_at(&mut ex, cx, cy, &mut ctx);
@@ -536,16 +438,8 @@ fn the_nav_row_at_the_minimum_width_keeps_search_and_one_crumb() {
         let u = ctx.theme.controls().text;
         ctx.size = (w, 400);
         let sl = shell(&ex, &ctx);
-        assert_eq!(
-            sl.search.width,
-            u.len(109),
-            "{pct}%: search keeps its width"
-        );
-        assert_eq!(
-            sl.address.width,
-            u.len(reprisekit::controls::navrow::ADDRESS_MIN),
-            "{pct}%"
-        );
+        assert_eq!(sl.search.width, u.len(109), "{pct}%: search keeps its width");
+        assert_eq!(sl.address.width, u.len(reprisekit::controls::navrow::ADDRESS_MIN), "{pct}%");
         assert!(sl.back_fwd.right() <= sl.address.x, "{pct}%");
         assert!(sl.address.right() < sl.search.x, "{pct}%");
         assert!(sl.search.right() < w, "{pct}%");
@@ -602,9 +496,7 @@ fn the_nav_row_pins_light_and_dark_at_scale_1_and_2() {
                 "typed" => {
                     ex.navrow.buttons.hot = None;
                     ex.navrow.search.hot = Some(reprisekit::controls::searchfield::Hit::Clear);
-                    ex.navrow
-                        .search
-                        .key(reprisekit::textedit::EditKey::Insert("notes".into()));
+                    ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("notes".into()));
                 }
                 _ => {}
             }
@@ -634,9 +526,7 @@ fn a_search_miss_note_pins_in_classic_and_glass_at_scale_1_and_2() {
         let (_dir, mut ex) = in_folder(&mut ctx);
         ex.search_run = |_, _| Some(Vec::new());
         ex.search_focus();
-        ex.navrow
-            .search
-            .key(reprisekit::textedit::EditKey::Insert("milk".into()));
+        ex.navrow.search.key(reprisekit::textedit::EditKey::Insert("milk".into()));
         ex.run_search(&mut ctx);
         wake_until(&mut ex, &mut ctx, |ex| ex.search.shown().is_some());
         // Glass's view frame reaches under the navigation pane's scroll bar, whose thumb
@@ -712,9 +602,7 @@ fn a_crumb_click_goes_to_its_folder() {
     let bl =
         reprisekit::controls::breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
     let a = dir.path().join("a");
-    let i = (ex.navrow.crumbs.crumbs.iter())
-        .position(|c| c.label == "a")
-        .expect("a crumb for a");
+    let i = (ex.navrow.crumbs.crumbs.iter()).position(|c| c.label == "a").expect("a crumb for a");
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
     let (x, y) = (seg.button.x + 2, seg.button.y + seg.button.height / 2);
     press_at(&mut ex, x, y, &mut ctx);
@@ -737,16 +625,10 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
     let sl = shell(&ex, &ctx);
     let (px, cm) = (ctx.theme.fonts.size_px, ctx.theme.controls());
     let bl = breadcrumb::layout(&ex.navrow.crumbs, sl.address, &ctx.text, px, &cm);
-    let i = (ex.navrow.crumbs.crumbs.iter())
-        .position(|c| c.label == "a")
-        .expect("a crumb for a");
+    let i = (ex.navrow.crumbs.crumbs.iter()).position(|c| c.label == "a").expect("a crumb for a");
     let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
     let at = (seg.button.x + 2, seg.button.y + seg.button.height / 2);
-    let files = Offered {
-        files: true,
-        link: false,
-        text: true,
-    };
+    let files = Offered { files: true, link: false, text: true };
 
     // In from the field's blank, past the last crumb, as a pointer coming up from the view does.
     let blank = (bl.empty.x + bl.empty.width / 2, at.1);
@@ -754,16 +636,9 @@ fn a_drop_on_a_crumb_moves_into_its_folder() {
     ex.drag_files(vec![file.clone()], &ctx);
     let r = ex.drag_over(at.0, at.1, &ctx);
     let accept = r.drag_accept.flatten().expect("the crumb takes it");
-    assert_eq!(
-        accept.preferred,
-        Some(DragAction::Move),
-        "a move inside a drive"
-    );
+    assert_eq!(accept.preferred, Some(DragAction::Move), "a move inside a drive");
     assert_eq!(ex.navrow.crumbs.hot, Some(breadcrumb::Part::Segment(i)));
-    assert_eq!(
-        ex.address.combo.drop_x, None,
-        "the Address shows no drop caret"
-    );
+    assert_eq!(ex.address.combo.drop_x, None, "the Address shows no drop caret");
 
     ex.drag_landed(at.0, at.1, repriseapp::DropId(0), &ctx);
     ex.drag_drop(
@@ -810,11 +685,7 @@ fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
         let seg = bl.segments.iter().find(|s| s.crumb == i).expect("shown");
         (seg.button.x + 2, seg.button.y + seg.button.height / 2)
     };
-    let files = Offered {
-        files: true,
-        link: false,
-        text: true,
-    };
+    let files = Offered { files: true, link: false, text: true };
     let start = at(0);
     ex.drag_enter(start.0, start.1, files, false, &ctx);
     ex.drag_files(vec![file.clone()], &ctx);
@@ -841,21 +712,11 @@ fn a_crumb_inside_a_read_only_compressed_folder_refuses_a_drop() {
 }
 
 fn drag(ex: &mut Explorer, from: i32, to: i32, y: i32, ctx: &mut Ctx) {
-    let press = PointerInput::Press {
-        x: from,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Default::default(),
-    };
+    let press =
+        PointerInput::Press { x: from, y, button: BTN_LEFT, time: 0, mods: Default::default() };
     ex.pointer(press, ctx);
     ex.pointer(PointerInput::Motion { x: to, y }, ctx);
-    let release = PointerInput::Release {
-        x: to,
-        y,
-        button: BTN_LEFT,
-        mods: Default::default(),
-    };
+    let release = PointerInput::Release { x: to, y, button: BTN_LEFT, mods: Default::default() };
     ex.pointer(release, ctx);
 }
 
@@ -869,11 +730,7 @@ fn the_navigation_pane_opens_158_wide_with_a_1_px_divider_grown_with_the_text() 
     assert_eq!(bar.splitter, Rect::new(158, pane.y, 1, pane.height));
     let cm = ctx.theme.clone().with_text_size(200).controls();
     let big = window::shell_layout((1600, 900), &ex.settings, false, 0, &cm);
-    assert_eq!(
-        big.nav_pane.map(|r| r.width),
-        Some(317),
-        "316 at 200% and the divider"
-    );
+    assert_eq!(big.nav_pane.map(|r| r.width), Some(317), "316 at 200% and the divider");
 }
 
 #[test]
@@ -886,23 +743,13 @@ fn the_divider_drags_from_either_side_clamps_and_keeps_glasss_own_width() {
     assert_eq!(ex.settings.nav_width, 260, "taken 2 px right of the line");
     let before = ex.settings.nav_width;
     drag(&mut ex, 259, 300, y, &mut ctx);
-    assert_eq!(
-        ex.settings.nav_width, before,
-        "the pane's own scrollbar left of the line keeps it"
-    );
+    assert_eq!(ex.settings.nav_width, before, "the pane's own scrollbar left of the line keeps it");
     assert_eq!(shell(&ex, &ctx).nav_pane.map(|r| r.width), Some(261));
     assert_eq!(ex.settings.bar_width, folders, "Blue's Folders width stays");
     drag(&mut ex, 262, 20, y, &mut ctx);
-    assert_eq!(
-        ex.settings.nav_width,
-        reprisekit::controls::explorerbar::MIN_W
-    );
+    assert_eq!(ex.settings.nav_width, reprisekit::controls::explorerbar::MIN_W);
     drag(&mut ex, 100, 5000, y, &mut ctx);
-    assert_eq!(
-        ex.settings.nav_width,
-        792 - 1 - 200,
-        "the view keeps 200 px"
-    );
+    assert_eq!(ex.settings.nav_width, 792 - 1 - 200, "the view keeps 200 px");
     let shape = |ex: &Explorer, x| ex.shape_at(x, y, &ctx);
     let line = 792 - 1 - 200;
     assert_eq!(shape(&ex, line + 4), reprisekit::pointer::Shape::ColResize);
@@ -911,25 +758,14 @@ fn the_divider_drags_from_either_side_clamps_and_keeps_glasss_own_width() {
 
 #[test]
 fn the_navigation_pane_width_round_trips_the_state_file() {
-    let s = Settings {
-        nav_width: 240,
-        ..Settings::default()
-    };
+    let s = Settings { nav_width: 240, ..Settings::default() };
     let text = toml::to_string(&s).expect("serialise");
     let back: Settings = toml::from_str(&text).expect("parse");
     assert_eq!((back.nav_width, back.bar_width), (240, 200));
     let old: Settings = toml::from_str("bar_width = 260\n").expect("parse");
-    assert_eq!(
-        old.nav_width,
-        crate::settings::NAV_W,
-        "an older file opens at 158"
-    );
-    let huge = Settings {
-        nav_width: i32::MAX,
-        preview_width: i32::MAX,
-        ..Settings::default()
-    }
-    .clamped();
+    assert_eq!(old.nav_width, crate::settings::NAV_W, "an older file opens at 158");
+    let huge =
+        Settings { nav_width: i32::MAX, preview_width: i32::MAX, ..Settings::default() }.clamped();
     assert_eq!(
         (huge.nav_width, huge.preview_width),
         (crate::settings::MAX_PANE_W, crate::settings::MAX_PANE_W)
@@ -943,10 +779,7 @@ fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
     let gap = shell(&ex, &ctx).splitter;
     assert_eq!(gap, Rect::new(675, 0, 6, 34));
     let (x, y) = (gap.x + 2, gap.y + 10);
-    assert_eq!(
-        ex.shape_at(x, y, &ctx),
-        reprisekit::pointer::Shape::ColResize
-    );
+    assert_eq!(ex.shape_at(x, y, &ctx), reprisekit::pointer::Shape::ColResize);
     ex.settings_dirty = false;
     press_at(&mut ex, x, y, &mut ctx);
     assert!(!ex.settings_dirty, "a click without a drag saves nothing");
@@ -960,31 +793,18 @@ fn the_gap_before_search_drags_its_width_and_a_double_click_puts_it_back() {
     assert_eq!(sl.address.right(), sl.splitter.x);
     press_at(&mut ex, sl.splitter.x + 2, y, &mut ctx);
     press_at(&mut ex, sl.splitter.x + 2, y, &mut ctx);
-    assert_eq!(
-        ex.settings.search_width,
-        reprisekit::controls::searchfield::NAV_WIDTH
-    );
+    assert_eq!(ex.settings.search_width, reprisekit::controls::searchfield::NAV_WIDTH);
     assert_eq!(shell(&ex, &ctx).splitter, gap);
 }
 
 #[test]
 fn the_search_width_round_trips_the_state_file_and_keeps_its_least() {
-    let s = Settings {
-        search_width: 240,
-        ..Settings::default()
-    };
+    let s = Settings { search_width: 240, ..Settings::default() };
     let back: Settings = toml::from_str(&toml::to_string(&s).expect("serialise")).expect("parse");
     assert_eq!(back.search_width, 240);
     let old: Settings = toml::from_str("nav_width = 200\n").expect("parse");
-    assert_eq!(
-        old.search_width,
-        reprisekit::controls::searchfield::NAV_WIDTH
-    );
-    let tiny = Settings {
-        search_width: 0,
-        ..Settings::default()
-    }
-    .clamped();
+    assert_eq!(old.search_width, reprisekit::controls::searchfield::NAV_WIDTH);
+    let tiny = Settings { search_width: 0, ..Settings::default() }.clamped();
     assert_eq!(tiny.search_width, reprisekit::controls::navrow::SEARCH_MIN);
 }
 
@@ -1029,11 +849,7 @@ fn the_command_bar_draws_the_keyboards_command_only_while_it_holds_the_keyboard(
             assert_eq!(ex.focus, Focus::Commands, "{style:?}");
         };
         into_bar(&mut ex, &mut ctx);
-        assert_ne!(
-            bar(&ex, &ctx),
-            plain,
-            "{style:?}: the keyboard's command shows"
-        );
+        assert_ne!(bar(&ex, &ctx), plain, "{style:?}: the keyboard's command shows");
 
         ex.event(MAIN, tab(), &mut ctx);
         assert_eq!(bar(&ex, &ctx), plain, "{style:?}: plain after Tab away");
@@ -1042,41 +858,19 @@ fn the_command_bar_draws_the_keyboards_command_only_while_it_holds_the_keyboard(
         let view = shell(&ex, &ctx).view;
         let (x, y) = (view.x + view.width / 2, view.bottom() - 10);
         for input in [
-            PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time: 0,
-                mods: Default::default(),
-            },
-            PointerInput::Release {
-                x,
-                y,
-                button: BTN_LEFT,
-                mods: Default::default(),
-            },
+            PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Default::default() },
+            PointerInput::Release { x, y, button: BTN_LEFT, mods: Default::default() },
         ] {
             ex.event(MAIN, Event::Pointer(input), &mut ctx);
         }
         assert_eq!(ex.focus, Focus::View, "{style:?}");
         assert_eq!(ex.cmdbar.focus, None, "{style:?}");
-        assert_eq!(
-            bar(&ex, &ctx),
-            plain,
-            "{style:?}: plain after a click in the list"
-        );
+        assert_eq!(bar(&ex, &ctx), plain, "{style:?}: plain after a click in the list");
 
         into_bar(&mut ex, &mut ctx);
         let reply = ex.event(MAIN, Event::Focus(false), &mut ctx);
-        assert!(
-            reply.redraw,
-            "{style:?}: the bar redraws as the window lets go"
-        );
-        assert_eq!(
-            bar(&ex, &ctx),
-            plain,
-            "{style:?}: plain in an inactive window"
-        );
+        assert!(reply.redraw, "{style:?}: the bar redraws as the window lets go");
+        assert_eq!(bar(&ex, &ctx), plain, "{style:?}: plain in an inactive window");
     }
 }
 
@@ -1145,15 +939,8 @@ fn the_file_list_keys_from_its_first_item_and_rings_it_once_a_key_comes() {
         ctrl_space.mods.ctrl = true;
         app.event(MAIN, Event::Key(ctrl_space), &mut ctx);
         let sel = &app.inner.as_ref().unwrap().sv.selection;
-        assert_eq!(
-            (sel.focus, sel.picked()),
-            (Some(0), None),
-            "{look}: Ctrl+Space drops it"
-        );
-        assert!(
-            app.event(MAIN, Event::Focus(false), &mut ctx).redraw,
-            "{look}"
-        );
+        assert_eq!((sel.focus, sel.picked()), (Some(0), None), "{look}: Ctrl+Space drops it");
+        assert!(app.event(MAIN, Event::Focus(false), &mut ctx).redraw, "{look}");
         assert!(!app.inner.as_ref().unwrap().sv.focus_ring, "{look}");
     }
 }
@@ -1181,10 +968,7 @@ fn space_selects_the_focused_item_before_it_previews_it() {
     shift_space.mods.shift = true;
     ex.event(MAIN, Event::Key(shift_space), &mut ctx);
     let sel = &ex.sv.selection;
-    assert!(
-        sel.is(0) && sel.is(1),
-        "Shift+Space extends the selection from the anchor"
-    );
+    assert!(sel.is(0) && sel.is(1), "Shift+Space extends the selection from the anchor");
 }
 
 #[test]
@@ -1195,11 +979,7 @@ fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
         ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
         ctx
     };
-    for (look, mut ctx) in [
-        ("classic", test_ctx()),
-        ("blue", blue()),
-        ("glass", glass(false)),
-    ] {
+    for (look, mut ctx) in [("classic", test_ctx()), ("blue", blue()), ("glass", glass(false))] {
         let dir = tempfile::tempdir().expect("a temp dir");
         std::fs::create_dir(dir.path().join("sub")).expect("mkdir");
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
@@ -1250,15 +1030,9 @@ fn the_folders_tree_marks_its_selection_by_whether_it_holds_the_keyboard() {
         assert!(!ex.tree.focus_ring, "{look}");
         let left = tree_pixels(&mut app, &ctx);
         app.inner.as_mut().unwrap().focus = Focus::Tree;
-        assert!(
-            held != left,
-            "{look}: the selection greys once the file list takes the keyboard"
-        );
+        assert!(held != left, "{look}: the selection greys once the file list takes the keyboard");
         let unringed = tree_pixels(&mut app, &ctx);
-        assert!(
-            unringed != left,
-            "{look}: the selection greys without the ring alone"
-        );
+        assert!(unringed != left, "{look}: the selection greys without the ring alone");
         app.event(MAIN, Event::Focus(false), &mut ctx);
         assert_eq!(app.inner.as_ref().unwrap().focus, Focus::Tree, "{look}");
         let unfocused = tree_pixels(&mut app, &ctx);
@@ -1342,10 +1116,7 @@ fn a_classic_file_list_greys_its_selection_while_its_window_is_inactive() {
         let mut c = Canvas::with_scale(ctx.size.0 as u32, ctx.size.1 as u32, 1);
         app.draw(MAIN, &mut c, ctx);
         let view = c.copy_rect(view);
-        view.pixels
-            .iter()
-            .filter(|&&px| px == cs.hilight.argb())
-            .count()
+        view.pixels.iter().filter(|&&px| px == cs.hilight.argb()).count()
     };
     app.event(MAIN, Event::Focus(true), &mut ctx);
     app.inner.as_mut().unwrap().focus = Focus::View;
@@ -1412,16 +1183,8 @@ fn a_letter_in_a_folder_just_opened_finds_its_first_match() {
     let names: Vec<_> = ex.sv.entries.iter().map(|e| e.name.clone()).collect();
     assert_eq!(ex.sv.selection.focus, Some(0), "{names:?}");
     assert!(names[0].starts_with("apple"), "{names:?}");
-    ex.event(
-        MAIN,
-        Event::Key(key(u32::from('a'), Some("a"), false)),
-        &mut ctx,
-    );
-    assert_eq!(
-        ex.sv.selection.picked(),
-        Some(0),
-        "A finds apple, not avocado"
-    );
+    ex.event(MAIN, Event::Key(key(u32::from('a'), Some("a"), false)), &mut ctx);
+    assert_eq!(ex.sv.selection.picked(), Some(0), "A finds apple, not avocado");
 }
 
 #[test]
@@ -1458,11 +1221,7 @@ fn page_down_and_page_up_move_the_views_selection() {
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(Some(0));
     press(&mut ex, keysym::PAGE_DOWN, &mut ctx);
-    assert_eq!(
-        ex.sv.selection.single(),
-        Some(2),
-        "a one-page folder's last file"
-    );
+    assert_eq!(ex.sv.selection.single(), Some(2), "a one-page folder's last file");
     press(&mut ex, keysym::KP_PAGE_UP, &mut ctx);
     assert_eq!(ex.sv.selection.single(), Some(0));
 }
@@ -1519,10 +1278,7 @@ fn plain(look: Interface) -> Ctx {
 fn a_hover_in_details_draws_its_rows_as_a_whole_frame_does() {
     use reprisekit::controls::shellview::Mode::Details;
     use reprisekit::glass::Style;
-    assert!(
-        sweep(plain(Interface::Blue), Details, 100) > 4,
-        "its titles"
-    );
+    assert!(sweep(plain(Interface::Blue), Details, 100) > 4, "its titles");
     assert!(sweep(glass_in(Style::Glass, false), Details, 200) > 20);
     assert!(sweep(glass_in(Style::Onyx, true), Details, 100) > 20);
 }
@@ -1557,19 +1313,13 @@ fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
     let key = |sym: u32, shift: bool, utf8: Option<&str>| repriseapp::KeyInput {
         sym,
         utf8: utf8.map(str::to_string),
-        mods: repriseapp::Mods {
-            shift,
-            ..Default::default()
-        },
+        mods: repriseapp::Mods { shift, ..Default::default() },
         edit: reprisekit::textedit::key_for(sym, false, shift, utf8),
     };
     let mut most = 0;
-    for (field, scale) in [
-        (Focus::Address, 1),
-        (Focus::Search, 1),
-        (Focus::Address, 2),
-        (Focus::Search, 2),
-    ] {
+    for (field, scale) in
+        [(Focus::Address, 1), (Focus::Search, 1), (Focus::Address, 2), (Focus::Search, 2)]
+    {
         let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
         ex.focus = field;
         let complete = ex.address.combo.complete.as_mut();
@@ -1581,14 +1331,10 @@ fn typing(mut ctx: Ctx, pct: u32, hosted: bool) -> i32 {
         let target = reprisekit::raster::Target::plain(scale);
         let mut frames = FrameCheck::new(&mut app, MAIN, target, &mut ctx);
         let letters = |s: &str| -> Vec<_> {
-            (s.chars())
-                .map(|c| key(c as u32, false, Some(&c.to_string())))
-                .collect()
+            (s.chars()).map(|c| key(c as u32, false, Some(&c.to_string()))).collect()
         };
-        let (shift_left, back) = (
-            key(keysym::LEFT, true, None),
-            key(keysym::BACKSPACE, false, None),
-        );
+        let (shift_left, back) =
+            (key(keysym::LEFT, true, None), key(keysym::BACKSPACE, false, None));
         let mut keys = letters("tmp gj");
         keys.extend([shift_left.clone(), shift_left, back.clone()]);
         keys.push(key(keysym::HOME, false, None));
@@ -1694,13 +1440,7 @@ fn scroll_through(
     let turn = |notches: i32| {
         let (v120, rows) = ((0, 120 * notches), 3 * notches);
         let (lines, mods) = ((0, rows), Default::default());
-        let wheel = PointerInput::Wheel {
-            x,
-            y,
-            v120,
-            lines,
-            mods,
-        };
+        let wheel = PointerInput::Wheel { x, y, v120, lines, mods };
         (point(wheel), point(PointerInput::Scroll { x, y, rows }))
     };
     let mut frames = FrameCheck::new(&mut app, MAIN, target, ctx);
@@ -1717,10 +1457,7 @@ fn scroll_through(
         show(&mut app, &[wheel], scroll, ctx);
     }
     let ((wheel, scroll), (again, back)) = (turn(1), turn(-2));
-    let hover = point(PointerInput::Motion {
-        x: x + 9,
-        y: y + 40,
-    });
+    let hover = point(PointerInput::Motion { x: x + 9, y: y + 40 });
     show(&mut app, &[wheel, scroll, hover, again], back, ctx);
     let (wheel, home) = turn(-2);
     show(&mut app, &[wheel], home, ctx);
@@ -1730,10 +1467,7 @@ fn scroll_through(
         Mode::List => (sl.hscroll.expect("the columns overflow"), (1, 0)),
         _ => (sl.vscroll.expect("the rows overflow"), (0, 1)),
     };
-    let (bx, by) = (
-        bar.x + bar.width.min(bar.height) / 2,
-        bar.y + bar.width.min(bar.height) / 2,
-    );
+    let (bx, by) = (bar.x + bar.width.min(bar.height) / 2, bar.y + bar.width.min(bar.height) / 2);
     // Past the arrow, on the thumb's first px.
     let at = |n: i32| (bx + along.0 * n, by + along.1 * n);
     let (gx, gy) = at(16);
@@ -1744,12 +1478,7 @@ fn scroll_through(
         time: 0,
         mods: Default::default(),
     };
-    show(
-        &mut app,
-        &[],
-        point(PointerInput::Motion { x: gx, y: gy }),
-        ctx,
-    );
+    show(&mut app, &[], point(PointerInput::Motion { x: gx, y: gy }), ctx);
     show(&mut app, &[], point(press), ctx);
     for n in [17, 19, 22, 60, 20] {
         let (x, y) = at(n);
@@ -1792,8 +1521,7 @@ fn a_scroll_asks_for_the_thumbnails_of_what_came_near() {
     let mut ctx = glass_in(reprisekit::glass::Style::Glass, false);
     ctx.size = (620, 430);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.sv
-        .set_mode(reprisekit::controls::shellview::Mode::Thumbnails);
+    ex.sv.set_mode(reprisekit::controls::shellview::Mode::Thumbnails);
     let mut app = window(ex);
     let _ = app.event(MAIN, Event::Focus(true), &mut ctx);
     let view = app.inner.as_ref().expect("the window").layout(&ctx).view;
@@ -1822,17 +1550,8 @@ fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
         ctx.text = TextRenderer::load(&ctx.theme.fonts).into();
         let (_dir, mut ex) = in_folder(&mut ctx);
         let press = |ex: &mut Explorer, x, y, shift, ctx: &mut Ctx| {
-            let mods = repriseapp::Mods {
-                shift,
-                ..Default::default()
-            };
-            let press = PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                time: 0,
-                mods,
-            };
+            let mods = repriseapp::Mods { shift, ..Default::default() };
+            let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods };
             ex.pointer(press, ctx);
         };
         ex.run(Command::SearchFocus, &mut ctx);

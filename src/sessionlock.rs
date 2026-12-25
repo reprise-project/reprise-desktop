@@ -93,9 +93,7 @@ pub(crate) struct CoverWait<K> {
 
 impl<K: PartialEq> CoverWait<K> {
     pub(crate) fn new(outputs: Vec<K>) -> Self {
-        CoverWait {
-            waiting: outputs.into_iter().map(|o| (o, false)).collect(),
-        }
+        CoverWait { waiting: outputs.into_iter().map(|o| (o, false)).collect() }
     }
 
     pub(crate) fn add(&mut self, output: K) {
@@ -204,11 +202,7 @@ pub fn confirmed(state: &mut State) -> bool {
 }
 
 pub fn holds_input(state: &State) -> bool {
-    state
-        .lock
-        .console
-        .as_ref()
-        .is_some_and(|l| l.client.is_some())
+    state.lock.console.as_ref().is_some_and(|l| l.client.is_some())
 }
 
 pub fn is_lock_surface(state: &State, surface: &WlSurface) -> bool {
@@ -331,13 +325,7 @@ impl SessionLockHandler for State {
             });
         });
         if let Some(c) = client(self) {
-            c.surfaces.push(LockSurfaceNode {
-                surface,
-                output,
-                node,
-                sent: (0, 0),
-                mapped: false,
-            });
+            c.surfaces.push(LockSurfaceNode { surface, output, node, sent: (0, 0), mapped: false });
         }
         fit_all(self, false);
     }
@@ -396,28 +384,18 @@ pub fn stalled(state: &mut State, output: &Output) {
 /// Configures each lock surface to its output's size. An output outside the layout gets a size too,
 /// or the locker waits for it forever, but shows nothing.
 fn fit_all(state: &mut State, send: bool) {
-    let outputs: Vec<(Output, crate::raster::Rect)> = state
-        .scene
-        .outputs()
-        .iter()
-        .map(|o| (o.clone(), state.layout_box(Some(o))))
-        .collect();
+    let outputs: Vec<(Output, crate::raster::Rect)> =
+        state.scene.outputs().iter().map(|o| (o.clone(), state.layout_box(Some(o)))).collect();
     let State { lock, scene, .. } = state;
     let Some(c) = lock.console.as_mut().and_then(|l| l.client.as_mut()) else {
         return;
     };
     for s in &mut c.surfaces {
-        let b = outputs
-            .iter()
-            .find(|(o, _)| *o == s.output)
-            .map(|(_, b)| *b)
-            .unwrap_or_default();
+        let b = outputs.iter().find(|(o, _)| *o == s.output).map(|(_, b)| *b).unwrap_or_default();
         let (w, h) = if b.width > 0 {
             (b.width, b.height)
         } else {
-            s.output
-                .current_mode()
-                .map_or((1, 1), |m| (m.size.w, m.size.h))
+            s.output.current_mode().map_or((1, 1), |m| (m.size.w, m.size.h))
         };
         scene.set_position(s.node, b.x, b.y);
         scene.set_enabled(s.node, b.width > 0);
@@ -436,12 +414,8 @@ fn fit_all(state: &mut State, send: bool) {
 pub fn refit(state: &mut State) {
     let outputs: Vec<Output> = state.scene.outputs().to_vec();
     if let Some(wait) = client(state).and_then(|c| c.wait.as_mut()) {
-        let gone: Vec<Output> = wait
-            .waiting
-            .iter()
-            .map(|(o, _)| o.clone())
-            .filter(|o| !outputs.contains(o))
-            .collect();
+        let gone: Vec<Output> =
+            wait.waiting.iter().map(|(o, _)| o.clone()).filter(|o| !outputs.contains(o)).collect();
         for o in &gone {
             wait.forget(o);
         }
@@ -463,11 +437,9 @@ pub fn raise(state: &mut State) {
 pub fn commit(state: &mut State, surface: &WlSurface) {
     let has_buffer =
         with_renderer_surface_state(surface, |s| s.buffer().is_some()).unwrap_or(false);
-    let Some(s) = client(state).and_then(|c| {
-        c.surfaces
-            .iter_mut()
-            .find(|s| s.surface.wl_surface() == surface)
-    }) else {
+    let Some(s) = client(state)
+        .and_then(|c| c.surfaces.iter_mut().find(|s| s.surface.wl_surface() == surface))
+    else {
         return;
     };
     let newly = has_buffer && !s.mapped;
@@ -569,10 +541,7 @@ pub fn motion(state: &mut State, pos: Point<f64, Logical>, time: InputTime) -> b
     let Some(tree) = client(state).map(|c| c.tree) else {
         return false;
     };
-    let hit = state
-        .scene
-        .node_at(tree, pos)
-        .and_then(|h| h.surface.map(|s| (s, h.origin)));
+    let hit = state.scene.node_at(tree, pos).and_then(|h| h.surface.map(|s| (s, h.origin)));
     if hit.is_none() {
         state.set_cursor("default");
     }
@@ -649,10 +618,7 @@ mod tests {
         let mut c = h.connect();
         let (lock, surface) = h.map_lock_surface(&mut c);
         assert!(!confirmed(&mut h.state), "the lock waits for its covers");
-        assert!(
-            keyboard_focus(&h).is_some(),
-            "the locker holds the keyboard"
-        );
+        assert!(keyboard_focus(&h).is_some(), "the locker holds the keyboard");
         lock.destroy();
         h.roundtrip(&mut c);
         assert!(h.state.console_locked(), "the session stays locked");
@@ -708,13 +674,7 @@ mod tests {
         );
         h.roundtrip(&mut window);
         window.side.buttons.clear();
-        Held {
-            h,
-            window,
-            locker,
-            lock,
-            at: (x, y),
-        }
+        Held { h, window, locker, lock, at: (x, y) }
     }
 
     /// `go` ends the locker's hold with a button down on its surface; it returns a locker that
@@ -726,28 +686,14 @@ mod tests {
             ClientSideLock,
         ) -> Option<crate::harness::TestClient>,
     ) {
-        let Held {
-            mut h,
-            window: mut c,
-            locker,
-            lock,
-            at: (x, y),
-        } = a_button_held_over_a_window();
+        let Held { mut h, window: mut c, locker, lock, at: (x, y) } = a_button_held_over_a_window();
         let _alive = go(&mut h, locker, lock);
 
         let nothing_behind = |h: &crate::harness::Harness, when: &str| {
             assert!(h.state.console_locked(), "{when}: the session stays locked");
             assert!(!holds_input(&h.state), "{when}: the locker is let go");
-            assert_eq!(
-                pointer_surface(h),
-                None,
-                "{when}: no client has the pointer"
-            );
-            assert_eq!(
-                keyboard_focus(h),
-                None,
-                "{when}: no client has the keyboard"
-            );
+            assert_eq!(pointer_surface(h), None, "{when}: no client has the pointer");
+            assert_eq!(keyboard_focus(h), None, "{when}: no client has the keyboard");
         };
         nothing_behind(&h, "with the button down");
         let grabbed = h.state.seat.get_pointer().unwrap().is_grabbed();
@@ -779,10 +725,7 @@ mod tests {
         crate::lockview::unlock(&mut held.h.state);
         held.h.pointer_to(held.at.0, held.at.1);
         assert!(!held.h.state.console_locked());
-        assert!(
-            pointer_surface(&held.h).is_some(),
-            "the window has the pointer again"
-        );
+        assert!(pointer_surface(&held.h).is_some(), "the window has the pointer again");
         held.h.button(crate::harness::LEFT, false);
         held.h.roundtrip(&mut held.window);
         assert_eq!(held.window.side.buttons, [], "the window hears no button");
@@ -821,10 +764,7 @@ mod tests {
         let mut b = h.connect();
         let (_new, _surface) = h.map_lock_surface(&mut b);
         assert!(holds_input(&h.state));
-        assert!(
-            !confirmed(&mut h.state),
-            "the newer lock waits for its covers"
-        );
+        assert!(!confirmed(&mut h.state), "the newer lock waits for its covers");
         old.unlock_and_destroy();
         h.roundtrip(&mut a);
         assert!(h.state.console_locked(), "the console stays locked");
@@ -849,11 +789,7 @@ mod tests {
         h.key(KEY_A, false);
         h.roundtrip(l);
         assert_eq!(l.side.keyboard_focus.as_ref(), Some(surface));
-        assert_eq!(
-            l.side.keys,
-            [(KEY_A, true), (KEY_A, false)],
-            "the locker hears the key"
-        );
+        assert_eq!(l.side.keys, [(KEY_A, true), (KEY_A, false)], "the locker hears the key");
     }
 
     #[test]

@@ -67,9 +67,8 @@ impl State {
         let mut wrote = false;
         let (d, names) = (self.desktops, &self.config.workspace_names);
         if (self.xwayland.told_desktops.as_ref()).is_none_or(|t| t.0 != d || t.1 != *names) {
-            let shown: Vec<String> = (0..d.count)
-                .map(|n| crate::config::desktop_name(names, n))
-                .collect();
+            let shown: Vec<String> =
+                (0..d.count).map(|n| crate::config::desktop_name(names, n)).collect();
             let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
             wrote = true;
             match wm.set_spaces(index(d.count), index(d.current), &shown) {
@@ -77,11 +76,7 @@ impl State {
                 Err(e) => log::debug!("x11 desktops: {e}"),
             }
         }
-        for win in self
-            .windows
-            .iter()
-            .filter(|w| w.mapped && !w.override_redirect)
-        {
+        for win in self.windows.iter().filter(|w| w.mapped && !w.override_redirect) {
             if let Some(x) = win.x11() {
                 let want = self.x11_assignment(win.id);
                 if x.space_assignment() != Some(want) {
@@ -192,10 +187,7 @@ mod tests {
     }
 
     fn atom(conn: &RustConnection, name: &str) -> u32 {
-        (conn.intern_atom(false, name.as_bytes()).unwrap())
-            .reply()
-            .unwrap()
-            .atom
+        (conn.intern_atom(false, name.as_bytes()).unwrap()).reply().unwrap().atom
     }
 
     /// Window `window`'s property `name` as 32-bit values, empty when unset.
@@ -210,10 +202,7 @@ mod tests {
     }
 
     fn xid(h: &Harness, w: WindowId) -> u32 {
-        (h.state.win(w))
-            .and_then(|w| w.x11())
-            .map(|x| x.window_id())
-            .expect("an X11 window")
+        (h.state.win(w)).and_then(|w| w.x11()).map(|x| x.window_id()).expect("an X11 window")
     }
 
     /// The X client sends the root window an EWMH message `name` about `window`.
@@ -239,17 +228,9 @@ mod tests {
         h.state.move_to_desktop(&[w], 2);
         assert_eq!(read(2, &mut h), [2], "moved to desktop 3 it reads 2");
         h.state.set_all_desktops(w, true);
-        assert_eq!(
-            read(ALL, &mut h),
-            [ALL],
-            "on every desktop it reads 0xFFFFFFFF"
-        );
+        assert_eq!(read(ALL, &mut h), [ALL], "on every desktop it reads 0xFFFFFFFF");
         h.state.set_all_desktops(w, false);
-        assert_eq!(
-            read(0, &mut h),
-            [0],
-            "back on the shown desktop 1 it reads 0"
-        );
+        assert_eq!(read(0, &mut h), [0], "back on the shown desktop 1 it reads 0");
     }
 
     #[test]
@@ -260,9 +241,7 @@ mod tests {
         h.map_x11(&x, "test.desk", 200, 150);
         let root = x.root();
         h.state.switch_desktop(1);
-        let current = x_answer(&mut h, &x, &vec![1], |c| {
-            prop32(c, root, "_NET_CURRENT_DESKTOP")
-        });
+        let current = x_answer(&mut h, &x, &vec![1], |c| prop32(c, root, "_NET_CURRENT_DESKTOP"));
         assert_eq!(current, [1], "desktop 2 shows");
         let count = x_once(&mut h, &x, |c| prop32(c, root, "_NET_NUMBER_OF_DESKTOPS"));
         assert_eq!(count, [3]);
@@ -287,9 +266,7 @@ mod tests {
             assert!(supported.contains(&a), "_NET_SUPPORTED lists atom {a}");
         }
         h.state.set_desktop_count(2);
-        let count = x_answer(&mut h, &x, &vec![2], |c| {
-            prop32(c, root, "_NET_NUMBER_OF_DESKTOPS")
-        });
+        let count = x_answer(&mut h, &x, &vec![2], |c| prop32(c, root, "_NET_NUMBER_OF_DESKTOPS"));
         assert_eq!(count, [2], "a reload to two desktops reads 2");
     }
 
@@ -324,9 +301,7 @@ mod tests {
             )
             .unwrap();
         x.conn().flush().unwrap();
-        h.until("the window takes its owner's desktop", |s| {
-            s.desktop_of(w) == Some(2)
-        });
+        h.until("the window takes its owner's desktop", |s| s.desktop_of(w) == Some(2));
         assert_eq!(told(&h), Some(SpaceAssignment::Single(2)));
     }
 
@@ -338,18 +313,12 @@ mod tests {
         let w = h.map_x11(&x, "test.desk", 200, 150);
         let id = xid(&h, w);
         ask(&x, id, "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
-        h.until("the window moves to desktop 3", |s| {
-            s.desktop_of(w) == Some(2)
-        });
+        h.until("the window moves to desktop 3", |s| s.desktop_of(w) == Some(2));
         assert_eq!(h.state.desktops.current, 0, "desktop 1 stays shown");
         ask(&x, id, "_NET_WM_DESKTOP", [ALL, 2, 0, 0, 0]);
-        h.until("the window is on every desktop", |s| {
-            s.desktop_of(w).is_none()
-        });
+        h.until("the window is on every desktop", |s| s.desktop_of(w).is_none());
         ask(&x, id, "_NET_WM_DESKTOP", [1, 2, 0, 0, 0]);
-        h.until("the window moves to desktop 2", |s| {
-            s.desktop_of(w) == Some(1)
-        });
+        h.until("the window moves to desktop 2", |s| s.desktop_of(w) == Some(1));
         ask(&x, id, "_NET_WM_DESKTOP", [3, 2, 0, 0, 0]);
         ask(&x, x.root(), "_NET_CURRENT_DESKTOP", [7, 0, 0, 0, 0]);
         ask(&x, x.root(), "_NET_CURRENT_DESKTOP", [2, 0, 0, 0, 0]);
@@ -370,9 +339,7 @@ mod tests {
         h.map_x11(&x, "test.other", 200, 150);
         h.state.ask_attention(w);
         ask(&x, xid(&h, w), "_NET_WM_DESKTOP", [2, 2, 0, 0, 0]);
-        h.until("the window moves to desktop 3", |s| {
-            s.desktop_of(w) == Some(2)
-        });
+        h.until("the window moves to desktop 3", |s| s.desktop_of(w) == Some(2));
         assert!(h.state.pager_buttons()[2].attention, "desktop 3 is marked");
     }
 
@@ -467,11 +434,7 @@ mod tests {
             ..Default::default()
         }];
         let w = h.map_x11_set(&x, "test.ruled", (200, 150), ("_NET_WM_DESKTOP", &[ALL]));
-        assert_eq!(
-            h.state.desktop_of(w),
-            Some(0),
-            "it opens on desktop 1 alone"
-        );
+        assert_eq!(h.state.desktop_of(w), Some(0), "it opens on desktop 1 alone");
     }
 
     #[test]
@@ -482,15 +445,9 @@ mod tests {
         let here = h.map_x11(&x, "test.desk", 200, 150);
         assert_eq!(h.state.focused, Some(here));
         let w = h.map_x11_set(&x, "test.desk", (200, 150), ("_NET_WM_DESKTOP", &[2]));
-        assert_eq!(
-            h.state.focused,
-            Some(here),
-            "the shown window keeps the focus"
-        );
+        assert_eq!(h.state.focused, Some(here), "the shown window keeps the focus");
         assert!(h.state.win(w).unwrap().attention.is_some());
-        let asks: Vec<bool> = (h.state.pager_buttons().iter())
-            .map(|p| p.attention)
-            .collect();
+        let asks: Vec<bool> = (h.state.pager_buttons().iter()).map(|p| p.attention).collect();
         assert_eq!(asks, [false, false, true], "desktop 3 asks for attention");
     }
 

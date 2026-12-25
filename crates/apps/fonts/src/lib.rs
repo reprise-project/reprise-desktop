@@ -227,10 +227,7 @@ impl Viewer {
 
     fn answer(&mut self, ev: form::Event, ctx: &mut Ctx) -> Reply {
         match ev {
-            form::Event::Cancel => Reply {
-                quit: true,
-                ..Default::default()
-            },
+            form::Event::Cancel => Reply { quit: true, ..Default::default() },
             form::Event::Pressed(fontview::INSTALL) if self.install.removes() => {
                 self.start_remove(ctx)
             }
@@ -238,11 +235,8 @@ impl Viewer {
                 self.start_install(ctx)
             }
             form::Event::Changed(fontview::FACE) => {
-                let i = self
-                    .form
-                    .as_ref()
-                    .and_then(|f| f.combo_selected(fontview::FACE))
-                    .unwrap_or(0);
+                let i =
+                    self.form.as_ref().and_then(|f| f.combo_selected(fontview::FACE)).unwrap_or(0);
                 if i != self.picked && self.job.is_none() {
                     self.pick(i);
                     self.rebuild();
@@ -256,10 +250,7 @@ impl Viewer {
 
     fn dispatch(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
-            Event::CloseRequest => Reply {
-                quit: true,
-                ..Default::default()
-            },
+            Event::CloseRequest => Reply { quit: true, ..Default::default() },
             Event::Wake => self.landed(),
             ev => {
                 self.form(ctx);
@@ -277,11 +268,7 @@ impl Viewer {
             .get(self.picked)
             .map(FaceNames::title)
             .filter(|t| !t.is_empty())
-            .or_else(|| {
-                self.path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-            })
+            .or_else(|| self.path.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_else(|| tr!("title"))
     }
 }
@@ -346,10 +333,7 @@ impl App for Viewer {
         if self.asks.owns(win) {
             return self.asks.draw(c, &forms, &ctx.text);
         }
-        let p = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = Paint { s: 1, ..forms.paint() };
         let px = forms.fonts.size_px;
         self.form(ctx);
         let form = self.form.as_ref().expect("built above");
@@ -381,10 +365,7 @@ impl repriseapp::Extended for Viewer {
         if self.asks.owns(win) {
             return None;
         }
-        let form = repriseapp::DropForm {
-            form: self.form.as_mut()?,
-            px: None,
-        };
+        let form = repriseapp::DropForm { form: self.form.as_mut()?, px: None };
         Some(repriseapp::ReaderForm::Form(form))
     }
 
@@ -395,15 +376,9 @@ impl repriseapp::Extended for Viewer {
         let px = ctx.forms().fonts.size_px;
         let title = self.title_of();
         let form = self.form(ctx).clone();
-        if let Some(f) = fontview::access(
-            tree,
-            reprisekit::access::ROOT,
-            &form,
-            ctx.size,
-            &ctx.text,
-            px,
-            &title,
-        ) {
+        if let Some(f) =
+            fontview::access(tree, reprisekit::access::ROOT, &form, ctx.size, &ctx.text, px, &title)
+        {
             tree.set_focus(f);
         }
     }
@@ -439,17 +414,11 @@ mod tests {
         v.install = Install::No;
         v.rebuild();
         v.form.as_mut().unwrap().focus_id(fontview::INSTALL);
-        let button = |v: &Viewer| match &v
-            .form
-            .as_ref()
-            .unwrap()
-            .item(fontview::INSTALL)
-            .unwrap()
-            .control
-        {
-            form::Control::Button { label, enabled, .. } => (label.clone(), *enabled),
-            _ => unreachable!(),
-        };
+        let button =
+            |v: &Viewer| match &v.form.as_ref().unwrap().item(fontview::INSTALL).unwrap().control {
+                form::Control::Button { label, enabled, .. } => (label.clone(), *enabled),
+                _ => unreachable!(),
+            };
         assert_eq!(button(&v), ("&Install".into(), true));
         v.install = Install::Running;
         v.rebuild();
@@ -457,11 +426,7 @@ mod tests {
         v.install = Install::User;
         v.rebuild();
         assert_eq!(button(&v), ("&Remove".into(), true));
-        assert_eq!(
-            v.form.as_ref().unwrap().focus(),
-            None,
-            "a second Enter does not remove it"
-        );
+        assert_eq!(v.form.as_ref().unwrap().focus(), None, "a second Enter does not remove it");
     }
 
     fn test_ctx() -> Ctx {
@@ -510,11 +475,7 @@ mod tests {
         let _bin = reprisefs::trash::TempBin::at(tmp.path());
         let mut ctx = test_ctx();
         let mut v = Viewer::new(reprisekit::pins::fonts().join("tahoma.ttf"));
-        assert_eq!(
-            v.install,
-            Install::System,
-            "the test fonts are no one's own"
-        );
+        assert_eq!(v.install, Install::System, "the test fonts are no one's own");
         assert!(v.own_files().is_empty());
         let copy = install::copy_in(&v.path, &user_dir().unwrap()).unwrap();
         v.added = Some(copy.clone());
@@ -545,16 +506,8 @@ mod tests {
         v.start_remove(&mut ctx);
         let (asked, files) = v.asks.up().expect("asks");
         assert_eq!(files, std::slice::from_ref(&both));
-        assert!(
-            asked.fields.text.contains("both.ttc"),
-            "{}",
-            asked.fields.text
-        );
-        assert!(
-            asked.fields.text.ends_with("\nTahoma Bold"),
-            "{}",
-            asked.fields.text
-        );
+        assert!(asked.fields.text.contains("both.ttc"), "{}", asked.fields.text);
+        assert!(asked.fields.text.ends_with("\nTahoma Bold"), "{}", asked.fields.text);
         assert!(v.job.is_none() && both.exists());
         let win = v.asks.win().unwrap();
         v.event(win, Event::CloseRequest, &mut ctx);

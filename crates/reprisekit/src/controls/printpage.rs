@@ -27,12 +27,7 @@ pub fn text_pages(
         let ends = breaks.iter().copied().chain(std::iter::once(line.len()));
         let n = breaks.len();
         for (r, (start, end)) in starts.zip(ends).enumerate() {
-            rows.push(Row {
-                line: i,
-                start,
-                end,
-                last: r == n,
-            });
+            rows.push(Row { line: i, start, end, last: r == n });
         }
     }
     let mut pages: Vec<Vec<Row>> = rows.chunks(per_page).map(<[Row]>::to_vec).collect();
@@ -151,10 +146,7 @@ pub fn band(codes: &str, s: &Stamp) -> Band {
         }
     }
     for part in [&mut b.left, &mut b.centre, &mut b.right] {
-        *part = part
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
+        *part = part.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     }
     b
 }
@@ -192,22 +184,13 @@ impl Frame {
 
     pub fn footer(&self, line_h: i32) -> Option<Rect> {
         let bottom = self.bottom.clamp(0, self.height);
-        centred_row(
-            Rect::new(0, self.height - bottom, self.width, bottom),
-            line_h,
-        )
+        centred_row(Rect::new(0, self.height - bottom, self.width, bottom), line_h)
     }
 }
 
 fn centred_row(margin: Rect, line_h: i32) -> Option<Rect> {
-    (margin.height >= line_h).then(|| {
-        Rect::new(
-            margin.x,
-            margin.y + (margin.height - line_h) / 2,
-            margin.width,
-            line_h,
-        )
-    })
+    (margin.height >= line_h)
+        .then(|| Rect::new(margin.x, margin.y + (margin.height - line_h) / 2, margin.width, line_h))
 }
 
 pub fn draw_framed_page(
@@ -233,10 +216,7 @@ pub fn framed_runs(
     footer: &Band,
 ) -> Vec<Run> {
     let mut runs = row_runs(m, lines, rows, frame.top, frame.width);
-    let bands = [
-        (header, frame.header(m.line_h)),
-        (footer, frame.footer(m.line_h)),
-    ];
+    let bands = [(header, frame.header(m.line_h)), (footer, frame.footer(m.line_h))];
     for (band, row) in bands {
         let Some(row) = row else {
             continue;
@@ -271,23 +251,14 @@ pub fn place(size: (u32, u32), dpi: u32, room: Rect, scaling: Scaling) -> Rect {
         let px = |n: u32| n.min(i32::MAX as u32) as i32;
         return fit(px(size.0), px(size.1), room);
     }
-    Rect::new(
-        room.x + (room.width - w) / 2,
-        room.y + (room.height - h) / 2,
-        w,
-        h,
-    )
+    Rect::new(room.x + (room.width - w) / 2, room.y + (room.height - h) / 2, w, h)
 }
 
 /// As large as fits with its shape kept, centred.
 pub fn fit(w: i32, h: i32, room: Rect) -> Rect {
     let (w, h) = (w.max(1) as i64, h.max(1) as i64);
     let (rw, rh) = (room.width as i64, room.height as i64);
-    let (fw, fh) = if rw * h <= rh * w {
-        (rw, rw * h / w)
-    } else {
-        (rh * w / h, rh)
-    };
+    let (fw, fh) = if rw * h <= rh * w { (rw, rw * h / w) } else { (rh * w / h, rh) };
     Rect::new(
         room.x + ((rw - fw) / 2) as i32,
         room.y + ((rh - fh) / 2) as i32,
@@ -301,12 +272,7 @@ mod tests {
     use super::*;
 
     fn metrics() -> Metrics {
-        Metrics {
-            font_px: 10,
-            line_h: 10,
-            tab_cols: 4,
-            ..Metrics::default()
-        }
+        Metrics { font_px: 10, line_h: 10, tab_cols: 4, ..Metrics::default() }
     }
 
     fn stub() -> TextRenderer {
@@ -317,10 +283,8 @@ mod tests {
     fn long_lines_wrap_at_the_width_and_rows_fill_pages_of_the_height() {
         let lines = vec!["aaaa bbbb cccc".to_string(), String::new(), "d".into()];
         let pages = text_pages(&stub(), &metrics(), &lines, 100, 25);
-        let rows: Vec<Vec<(usize, usize, usize)>> = pages
-            .iter()
-            .map(|p| p.iter().map(|r| (r.line, r.start, r.end)).collect())
-            .collect();
+        let rows: Vec<Vec<(usize, usize, usize)>> =
+            pages.iter().map(|p| p.iter().map(|r| (r.line, r.start, r.end)).collect()).collect();
         assert_eq!(
             rows,
             vec![vec![(0, 0, 10), (0, 10, 14)], vec![(1, 0, 0), (2, 0, 1)]],
@@ -336,19 +300,11 @@ mod tests {
     }
 
     fn stamp(page: u32) -> Stamp<'static> {
-        Stamp {
-            file: "notes.txt",
-            page,
-            date: "11/27/2026",
-            time: "9:05 AM",
-        }
+        Stamp { file: "notes.txt", page, date: "11/27/2026", time: "9:05 AM" }
     }
 
     fn centred(s: &str) -> Band {
-        Band {
-            centre: s.into(),
-            ..Band::default()
-        }
+        Band { centre: s.into(), ..Band::default() }
     }
 
     #[test]
@@ -364,19 +320,11 @@ mod tests {
     fn align_codes_send_what_follows_left_centre_or_right() {
         assert_eq!(
             band("&lLeft &f&cMid&rPage &p", &stamp(2)),
-            Band {
-                left: "Left notes.txt".into(),
-                centre: "Mid".into(),
-                right: "Page 2".into(),
-            }
+            Band { left: "Left notes.txt".into(), centre: "Mid".into(), right: "Page 2".into() }
         );
         assert_eq!(
             band("a&rb&lc", &stamp(1)),
-            Band {
-                left: "c".into(),
-                centre: "a".into(),
-                right: "b".into(),
-            }
+            Band { left: "c".into(), centre: "a".into(), right: "b".into() }
         );
     }
 
@@ -387,20 +335,11 @@ mod tests {
 
     #[test]
     fn header_and_footer_rows_sit_centred_in_their_margins_and_skip_thin_ones() {
-        let frame = Frame {
-            width: 200,
-            height: 1000,
-            top: 100,
-            bottom: 60,
-        };
+        let frame = Frame { width: 200, height: 1000, top: 100, bottom: 60 };
         assert_eq!(frame.header(20), Some(Rect::new(0, 40, 200, 20)));
         assert_eq!(frame.footer(20), Some(Rect::new(0, 960, 200, 20)));
         let tight = Frame { top: 19, ..frame };
-        assert_eq!(
-            tight.header(20),
-            None,
-            "a margin thinner than a row prints none"
-        );
+        assert_eq!(tight.header(20), None, "a margin thinner than a row prints none");
     }
 
     #[test]
@@ -415,26 +354,16 @@ mod tests {
             [(0, 230), (240, 0), (240, 60)],
             "with no centre part the right one keeps its width"
         );
-        assert_eq!(
-            band_rooms(300, 10, [500, 0, 0]),
-            [(0, 300), (0, 0), (300, 0)]
-        );
+        assert_eq!(band_rooms(300, 10, [500, 0, 0]), [(0, 300), (0, 0), (300, 0)]);
         let [l, c, r] = band_rooms(300, 10, [0, 400, 50]);
-        assert_eq!(
-            c,
-            (0, 300),
-            "a centre part wider than the row takes all of it"
-        );
+        assert_eq!(c, (0, 300), "a centre part wider than the row takes all of it");
         assert!(l.1 <= 0 && r.1 <= 0);
         for widths in [[90, 120, 90], [10, 280, 10], [0, 0, 400]] {
             let rooms = band_rooms(300, 10, widths);
             let used: Vec<(i32, i32)> = rooms.into_iter().filter(|r| r.1 > 0).collect();
             for (i, a) in used.iter().enumerate() {
                 for b in &used[i + 1..] {
-                    assert!(
-                        a.0 + a.1 <= b.0 || b.0 + b.1 <= a.0,
-                        "{widths:?}: {a:?} {b:?}"
-                    );
+                    assert!(a.0 + a.1 <= b.0 || b.0 + b.1 <= a.0, "{widths:?}: {a:?} {b:?}");
                 }
             }
         }
@@ -442,10 +371,7 @@ mod tests {
 
     #[test]
     fn control_characters_in_a_header_print_as_spaces() {
-        let s = Stamp {
-            file: "a\tb\nc.txt",
-            ..stamp(1)
-        };
+        let s = Stamp { file: "a\tb\nc.txt", ..stamp(1) };
         assert_eq!(band("&f\u{7}", &s), centred("a b c.txt "));
     }
 
@@ -456,16 +382,8 @@ mod tests {
             size_px: 10,
             ..crate::theme::FontConfig::default()
         });
-        let m = Metrics {
-            tab_cols: 4,
-            ..Metrics::for_font(&text, 10)
-        };
-        let frame = Frame {
-            width: 200,
-            height: 300,
-            top: 40,
-            bottom: 40,
-        };
+        let m = Metrics { tab_cols: 4, ..Metrics::for_font(&text, 10) };
+        let frame = Frame { width: 200, height: 300, top: 40, bottom: 40 };
         let lines = vec!["body".to_string()];
         let pages = text_pages(&text, &m, &lines, 200, 220);
         let inked = |c: &Canvas, from: i32, to: i32| {
@@ -481,10 +399,7 @@ mod tests {
             &Band::default(),
         );
         assert!(!inked(&blank, 0, 40) && !inked(&blank, 260, 300));
-        assert!(
-            inked(&blank, 40, 50),
-            "the text starts below the top margin"
-        );
+        assert!(inked(&blank, 40, 50), "the text starts below the top margin");
         let c = draw_framed_page(
             &text,
             &m,
@@ -494,18 +409,9 @@ mod tests {
             &centred("Head"),
             &centred("Foot"),
         );
-        assert!(
-            inked(&c, 15, 25),
-            "the header is in the middle of the top margin"
-        );
-        assert!(
-            inked(&c, 275, 285),
-            "the footer in the middle of the bottom one"
-        );
-        assert!(
-            !inked(&c, 40 + m.line_h, 260),
-            "neither runs into the text's room"
-        );
+        assert!(inked(&c, 15, 25), "the header is in the middle of the top margin");
+        assert!(inked(&c, 275, 285), "the footer in the middle of the bottom one");
+        assert!(!inked(&c, 40 + m.line_h, 260), "neither runs into the text's room");
     }
 
     #[test]
@@ -513,51 +419,27 @@ mod tests {
         let room = Rect::new(10, 20, 200, 100);
         assert_eq!(fit(400, 100, room), Rect::new(10, 45, 200, 50));
         assert_eq!(fit(50, 100, room), Rect::new(85, 20, 50, 100));
-        assert_eq!(
-            fit(1, 1, room),
-            Rect::new(60, 20, 100, 100),
-            "small ones grow"
-        );
+        assert_eq!(fit(1, 1, room), Rect::new(60, 20, 100, 100), "small ones grow");
     }
 
     #[test]
     fn a_picture_that_fits_prints_at_its_own_resolution_unless_fitted() {
         let a4_body = Rect::new(2000, 2500, 17000, 24700);
         let icon = place((48, 48), 96, a4_body, Scaling::Actual);
-        assert_eq!(
-            (icon.width, icon.height),
-            (1270, 1270),
-            "48 px at 96 dpi is 12.7 mm"
-        );
+        assert_eq!((icon.width, icon.height), (1270, 1270), "48 px at 96 dpi is 12.7 mm");
         assert_eq!(
             (icon.x, icon.y),
             (2000 + (17000 - 1270) / 2, 2500 + (24700 - 1270) / 2),
             "centred between the margins"
         );
         let scan = place((1800, 600), 300, a4_body, Scaling::Actual);
-        assert_eq!(
-            (scan.width, scan.height),
-            (15240, 5080),
-            "1800 px at 300 dpi is 152.4 mm"
-        );
+        assert_eq!((scan.width, scan.height), (15240, 5080), "1800 px at 300 dpi is 152.4 mm");
         let photo = place((4000, 3000), 72, a4_body, Scaling::Actual);
-        assert_eq!(
-            photo,
-            fit(4000, 3000, a4_body),
-            "a picture larger than the body is fitted"
-        );
+        assert_eq!(photo, fit(4000, 3000, a4_body), "a picture larger than the body is fitted");
         let wide = place((25_000_000, 1), 24, a4_body, Scaling::Actual);
-        assert_eq!(
-            wide,
-            fit(25_000_000, 1, a4_body),
-            "a size past i32 is fitted, not wrapped"
-        );
+        assert_eq!(wide, fit(25_000_000, 1, a4_body), "a size past i32 is fitted, not wrapped");
         let fitted = place((48, 48), 96, a4_body, Scaling::Fit);
-        assert_eq!(
-            (fitted.width, fitted.height),
-            (17000, 17000),
-            "Fit to page fills the width"
-        );
+        assert_eq!((fitted.width, fitted.height), (17000, 17000), "Fit to page fills the width");
     }
 
     #[test]
@@ -578,11 +460,7 @@ mod tests {
                 .count();
             (rows, ink)
         };
-        let short = Metrics {
-            font_px: 50,
-            line_h: 50,
-            ..Metrics::default()
-        };
+        let short = Metrics { font_px: 50, line_h: 50, ..Metrics::default() };
         let (rows, short_ink) = inked_rows(&short);
         assert!(
             rows.first().is_some_and(|&y| y < short.line_h),
@@ -590,19 +468,9 @@ mod tests {
             rows.first()
         );
         let m = Metrics::for_font(&face, 50);
-        assert!(
-            m.line_h > 50,
-            "a row is as tall as the face's line, {}",
-            m.line_h
-        );
+        assert!(m.line_h > 50, "a row is as tall as the face's line, {}", m.line_h);
         let (rows, ink) = inked_rows(&m);
-        assert_eq!(
-            ink, short_ink,
-            "every accent and descender pixel prints either way"
-        );
-        assert!(
-            rows.iter().all(|y| (m.line_h..2 * m.line_h).contains(y)),
-            "{rows:?}"
-        );
+        assert_eq!(ink, short_ink, "every accent and descender pixel prints either way");
+        assert!(rows.iter().all(|y| (m.line_h..2 * m.line_h).contains(y)), "{rows:?}");
     }
 }

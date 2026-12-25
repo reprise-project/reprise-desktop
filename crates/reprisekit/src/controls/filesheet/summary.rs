@@ -3,14 +3,8 @@ use crate::classic::widgets::BUTTON_H;
 use crate::controls::form::{Control, Form, Item};
 use crate::raster::Rect;
 
-pub const SUMMARY_IDS: [&str; 6] = [
-    "sum_title",
-    "sum_subject",
-    "sum_author",
-    "sum_category",
-    "sum_keywords",
-    "sum_comments",
-];
+pub const SUMMARY_IDS: [&str; 6] =
+    ["sum_title", "sum_subject", "sum_author", "sum_category", "sum_keywords", "sum_comments"];
 pub const SUMMARY_ADVANCED: &str = "sum_advanced";
 fn summary_labels() -> [String; 6] {
     [
@@ -72,25 +66,10 @@ pub fn summary_page(values: Option<&[String; 6]>, photo: &PhotoFacts) -> Form {
         &labels[5],
     ));
     items.push(Item::memo(SUMMARY_IDS[5], SUM_COMMENTS, value(5), live));
-    items.push(button(
-        SUMMARY_ADVANCED,
-        SUM_ADVANCED,
-        &tr!("filesheet-summary-advanced"),
-        false,
-    ));
+    items.push(button(SUMMARY_ADVANCED, SUM_ADVANCED, &tr!("filesheet-summary-advanced"), false));
     let facts = [
-        (
-            "sum_l_taken",
-            "sum_taken",
-            tr!("filesheet-summary-taken"),
-            &photo.taken,
-        ),
-        (
-            "sum_l_camera",
-            "sum_camera",
-            tr!("filesheet-summary-camera"),
-            &photo.camera,
-        ),
+        ("sum_l_taken", "sum_taken", tr!("filesheet-summary-taken"), &photo.taken),
+        ("sum_l_camera", "sum_camera", tr!("filesheet-summary-camera"), &photo.camera),
     ];
     let mut y = SUM_PHOTO_SEP.y + SEP_TO_ROW;
     for (label_id, id, label, value) in facts {
@@ -128,10 +107,7 @@ pub fn no_summary_page() -> Form {
             22,
             44,
             310,
-            &[
-                &tr!("filesheet-summary-there-are-no-summary-properties-in"),
-                "sources.",
-            ],
+            &[&tr!("filesheet-summary-there-are-no-summary-properties-in"), "sources."],
         ),
         button(
             "ns_simple",

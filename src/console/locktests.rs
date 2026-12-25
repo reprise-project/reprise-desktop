@@ -28,9 +28,7 @@ const SUPER: u32 = 125;
 pub(super) const HUNTER2: [u32; 7] = [35, 22, 49, 20, 18, 19, 3];
 
 fn covers(h: &Harness, side: Side) -> Vec<String> {
-    (h.state.lock.on(side).iter())
-        .flat_map(|l| l.covered())
-        .collect()
+    (h.state.lock.on(side).iter()).flat_map(|l| l.covered()).collect()
 }
 
 fn field(h: &Harness, side: Side) -> String {
@@ -105,10 +103,7 @@ fn the_remote_idle_lock_covers_the_remote_screens_only() {
     crate::idle::config_changed(&mut h.state);
     assert!(!h.state.desktop_locked());
     h.until("the idle lock", |s| s.desktop_locked());
-    assert!(
-        active.elapsed() >= Duration::from_secs(1),
-        "locked after lock_after"
-    );
+    assert!(active.elapsed() >= Duration::from_secs(1), "locked after lock_after");
     assert_remote_locked(&h);
     let remote = &crate::virtualout::remote_outputs(&h.state)[0];
     let area = reprisescene::output_rect(remote).expect("in the layout");
@@ -172,10 +167,7 @@ fn a_remote_password_that_must_be_changed_unlocks_with_a_notice_and_no_back_off(
         assert!(!h.state.desktop_locked(), "the remote side unlocks");
     }
     assert!(h.state.console_locked(), "the console stays locked");
-    assert!(
-        crate::notifyview::balloon_up(&h.state),
-        "a notice says the password has expired"
-    );
+    assert!(crate::notifyview::balloon_up(&h.state), "a notice says the password has expired");
     assert!(
         (h.state.lock.remote_backoff.wait(Instant::now())).is_zero(),
         "no unlock counts as a failure"
@@ -195,11 +187,7 @@ fn lock_mode_publishes_only_the_remote_sides_lock() {
             })
             .collect()
     };
-    assert_eq!(
-        sent(&mut h),
-        [false],
-        "unlocked while only the console is locked"
-    );
+    assert_eq!(sent(&mut h), [false], "unlocked while only the console is locked");
     lockview::lock_remote(&mut h.state);
     assert_eq!(sent(&mut h), [true]);
     assert!(sent(&mut h).is_empty(), "once per change");
@@ -218,10 +206,7 @@ fn views_sent(
         .collect()
 }
 
-const SEEN: View = View {
-    viewed: true,
-    locked: false,
-};
+const SEEN: View = View { viewed: true, locked: false };
 
 #[test]
 fn lock_mode_publishes_the_remote_view_unlocked_until_the_remote_side_locks() {
@@ -230,10 +215,7 @@ fn lock_mode_publishes_the_remote_view_unlocked_until_the_remote_side_locks() {
     assert!(h.state.console_locked());
     assert_eq!(views_sent(&mut h, &heard), [SEEN], "the client sees it");
     lockview::lock_remote(&mut h.state);
-    let locked = View {
-        viewed: true,
-        locked: true,
-    };
+    let locked = View { viewed: true, locked: true };
     assert_eq!(views_sent(&mut h, &heard), [locked]);
     assert!(views_sent(&mut h, &heard).is_empty(), "once per change");
 
@@ -252,10 +234,7 @@ fn a_session_off_the_seat_is_seen_while_a_lock_mode_client_is_joined() {
     assert_eq!(views_sent(&mut h, &heard), [SEEN], "the console in front");
     lockview::seat_away(&mut h.state, true);
     lockview::lock(&mut h.state);
-    let unseen = View {
-        viewed: false,
-        locked: true,
-    };
+    let unseen = View { viewed: false, locked: true };
     assert_eq!(views_sent(&mut h, &heard), [unseen], "nobody sees it");
 
     let mut portal = h.connect_portal();
@@ -275,10 +254,7 @@ fn a_session_off_the_seat_is_seen_while_a_remote_client_drives_it() {
     let (_tx, _wake, heard) = crate::tray::headless(&mut h.state);
     assert_eq!(views_sent(&mut h, &heard), [SEEN], "the console in front");
     lockview::seat_away(&mut h.state, true);
-    let unseen = View {
-        viewed: false,
-        locked: false,
-    };
+    let unseen = View { viewed: false, locked: false };
     assert_eq!(views_sent(&mut h, &heard), [unseen], "nobody sees it");
 
     let peer = h.ei_remote_session();
@@ -371,23 +347,12 @@ fn the_console_lock_says_since_when_a_remote_client_holds_the_session() {
         let l = h.state.lock.console.as_ref().expect("locked");
         l.view.model.said()
     };
-    let today = RemoteSince {
-        time: time_text(began),
-        date: None,
-        clients: Vec::new(),
-    };
+    let today = RemoteSince { time: time_text(began), date: None, clients: Vec::new() };
     assert_eq!(said(&h), Some(remote_in_use(&today)));
     TEST_CLOCK.set(began + 24 * 60 * 60);
     crate::lockview::clock_ticked(&mut h.state);
-    let yesterday = RemoteSince {
-        date: Some(short_date_text(began)),
-        ..today
-    };
-    assert_eq!(
-        said(&h),
-        Some(remote_in_use(&yesterday)),
-        "a day on, the notice gives the date"
-    );
+    let yesterday = RemoteSince { date: Some(short_date_text(began)), ..today };
+    assert_eq!(said(&h), Some(remote_in_use(&yesterday)), "a day on, the notice gives the date");
     lock.object.destroy();
     h.roundtrip(&mut portal);
     assert_eq!(
@@ -406,37 +371,19 @@ fn the_console_lock_names_the_addresses_the_portal_sets() {
         l.view.model.said()
     };
     let from = |clients: &[&str]| {
-        let mut since = h
-            .state
-            .lock
-            .console
-            .as_ref()
-            .unwrap()
-            .view
-            .model
-            .remote_since
-            .clone();
+        let mut since = h.state.lock.console.as_ref().unwrap().view.model.remote_since.clone();
         let since: &mut RemoteSince = since.as_mut().expect("the remote notice");
         since.clients = clients.iter().map(|c| c.to_string()).collect();
         Some(remote_in_use(since))
     };
-    let (none, one, two) = (
-        from(&[]),
-        from(&["192.0.2.7"]),
-        from(&["192.0.2.7", "192.0.2.8"]),
-    );
+    let (none, one, two) = (from(&[]), from(&["192.0.2.7"]), from(&["192.0.2.7", "192.0.2.8"]));
     assert_eq!(said(&h), none, "no address before set_clients");
-    lock.object
-        .set_clients("192.0.2.7 ::ffff:192.0.2.8 <b>x</b> 192.0.2.7".into());
+    lock.object.set_clients("192.0.2.7 ::ffff:192.0.2.8 <b>x</b> 192.0.2.7".into());
     h.roundtrip(&mut portal);
     assert_eq!(said(&h), two, "each IP address once, a mapped one as IPv4");
     let shown = said(&h).unwrap_or_default();
-    assert!(
-        shown.contains("at 192.0.2.7 and one other computer"),
-        "{shown}"
-    );
-    lock.object
-        .set_clients(format!("192.0.2.7 {}", " ".repeat(1024)));
+    assert!(shown.contains("at 192.0.2.7 and one other computer"), "{shown}");
+    lock.object.set_clients(format!("192.0.2.7 {}", " ".repeat(1024)));
     h.roundtrip(&mut portal);
     assert_eq!(said(&h), two, "a list over 1024 bytes is ignored");
     lock.object.set_clients("192.0.2.7".into());
@@ -445,18 +392,11 @@ fn the_console_lock_names_the_addresses_the_portal_sets() {
     let late = portal.lock_screen();
     late.object.set_clients("198.51.100.1".into());
     h.roundtrip(&mut portal);
-    assert_eq!(
-        said(&h),
-        one,
-        "an object not holding lock mode sets nothing"
-    );
+    assert_eq!(said(&h), one, "an object not holding lock mode sets nothing");
     late.object.destroy();
     lock.object.destroy();
     h.roundtrip(&mut portal);
-    assert!(
-        h.state.console.clients.is_empty(),
-        "lock mode over, forgotten"
-    );
+    assert!(h.state.console.clients.is_empty(), "lock mode over, forgotten");
 }
 
 #[test]
@@ -532,10 +472,7 @@ fn the_remote_screen_checks_its_password_under_the_remote_service() {
     h.from(InputSource::Remote, lockview::lock_desktop);
     remote_submit(&mut h, "hunter2");
     settle(&mut h);
-    assert!(
-        !h.state.desktop_locked(),
-        "the remote service takes the password"
-    );
+    assert!(!h.state.desktop_locked(), "the remote service takes the password");
 }
 
 #[test]
@@ -549,27 +486,17 @@ fn remote_unlock_failures_back_off() {
         remote_submit(&mut h, "nope");
         fourth = (sent, Instant::now());
         settle(&mut h);
-        assert_eq!(
-            message(&h, Side::Remote).as_deref(),
-            Some(lock::incorrect().as_str())
-        );
+        assert_eq!(message(&h, Side::Remote).as_deref(), Some(lock::incorrect().as_str()));
     }
     let fifth = Instant::now();
     remote_submit(&mut h, "hunter2");
-    let remote = h
-        .state
-        .lock
-        .remote
-        .as_ref()
-        .expect("the remote side stays locked");
+    let remote = h.state.lock.remote.as_ref().expect("the remote side stays locked");
     assert!(remote.pending.is_none(), "the fifth try is not checked");
     // The fourth check failed within `fourth` and the fifth came after `fifth`: the 2 s wait
     // left at the fifth lies between these, and shows in whole seconds rounded up.
     let two = Duration::from_secs(2);
-    let (least, most) = (
-        two.saturating_sub(fourth.0.elapsed()),
-        two.saturating_sub(fifth - fourth.1),
-    );
+    let (least, most) =
+        (two.saturating_sub(fourth.0.elapsed()), two.saturating_sub(fifth - fourth.1));
     let secs = |d: Duration| d.as_secs() + u64::from(d.subsec_nanos() > 0);
     let shown = message(&h, Side::Remote).expect("a message");
     assert!(
@@ -652,10 +579,7 @@ fn both_sides_verifying_at_once_each_get_their_own_verdict() {
     let _ = std::fs::remove_file(verdict_gate());
     assert!(!h.state.desktop_locked(), "the remote side unlocks");
     assert!(h.state.console_locked(), "the console stays locked");
-    assert_eq!(
-        message(&h, Side::Console).as_deref(),
-        Some(lock::incorrect().as_str())
-    );
+    assert_eq!(message(&h, Side::Console).as_deref(), Some(lock::incorrect().as_str()));
 }
 
 #[test]
@@ -665,12 +589,7 @@ fn a_physical_lock_key_in_lock_mode_keeps_the_console_screen_and_leaves_the_remo
     h.key(L, true);
     h.key(L, false);
     h.key(SUPER, false);
-    let console = h
-        .state
-        .lock
-        .console
-        .as_ref()
-        .expect("the console stays locked");
+    let console = h.state.lock.console.as_ref().expect("the console stays locked");
     assert!(console.screen_shown(), "the console's screen is up");
     assert_eq!(covers(&h, Side::Console), ["eDP-1"]);
     assert!(!h.state.desktop_locked(), "the remote side stays unlocked");
@@ -712,15 +631,8 @@ fn the_remote_sides_lock_neither_enters_nor_fades() {
     let (mut h, _portal, _lock) = in_lock_mode_with(config);
     hunter2(&mut h);
     h.from(InputSource::Remote, lockview::lock_desktop);
-    let remote = h
-        .state
-        .lock
-        .on(Side::Remote)
-        .expect("the remote side is locked");
-    assert!(
-        remote.view.play.is_none(),
-        "nothing plays on the remote side"
-    );
+    let remote = h.state.lock.on(Side::Remote).expect("the remote side is locked");
+    assert!(remote.view.play.is_none(), "nothing plays on the remote side");
     remote_submit(&mut h, "hunter2");
     settle(&mut h);
     assert!(!h.state.desktop_locked(), "the remote side unlocks");
@@ -812,8 +724,5 @@ fn lock_mode_ending_under_the_remote_lock_never_wakes_a_window() {
     h.roundtrip(&mut portal);
     h.roundtrip(&mut c);
     assert!(h.state.console_locked(), "the console's lock stays");
-    assert!(
-        !c.side.shells[t.shell].suspended[heard..].contains(&false),
-        "no configure wakes it"
-    );
+    assert!(!c.side.shells[t.shell].suspended[heard..].contains(&false), "no configure wakes it");
 }

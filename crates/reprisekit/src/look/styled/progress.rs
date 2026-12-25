@@ -42,11 +42,7 @@ fn draw_bar(
     if !st.has_parts(&[Part::ProgressBar, chunk]) {
         return false;
     }
-    let state = if enabled {
-        State::Normal
-    } else {
-        State::Disabled
-    };
+    let state = if enabled { State::Normal } else { State::Disabled };
     let bar = r.scaled(p.s);
     st.draw(c, bar, Part::ProgressBar, state, p.s);
     let inner = st.content_rect(Part::ProgressBar, bar, p.s);
@@ -58,10 +54,8 @@ fn draw_bar(
         let logical = inner.width / p.s.max(1);
         let w = (logical as f64 * fraction.clamp(0.0, 1.0)).round() as i32 * p.s;
         let run = Rect::new(inner.x, inner.y, w, inner.height);
-        let pitch = st
-            .part(chunk)
-            .map_or(1, |img| (img.frame(state).width / img.scale).max(1))
-            * p.s;
+        let pitch =
+            st.part(chunk).map_or(1, |img| (img.frame(state).width / img.scale).max(1)) * p.s;
         c.with_clip(run, |c| {
             let mut x = inner.x;
             while x < inner.x + w {
@@ -92,9 +86,7 @@ pub fn draw_glint(st: &Style, c: &mut Canvas, p: &Paint, r: Rect, fraction: f64)
     if let Some(at) = at {
         let x = run.x - gw + (f64::from(run.width + gw) * at).round() as i32;
         let band = Rect::new(x, run.y, gw, run.height);
-        c.with_clip(run, |c| {
-            st.draw(c, band, Part::ProgressGlint, State::Normal, p.s)
-        });
+        c.with_clip(run, |c| st.draw(c, band, Part::ProgressGlint, State::Normal, p.s));
     }
     c.ask_frame(next, bar);
 }
@@ -152,12 +144,7 @@ mod tests {
         let r = Rect::new(3, 3, 101, 13);
         st.draw(&mut c, r, Part::ProgressBar, State::Normal, 1);
         let at = |dx: i32, dy: i32| c.get(r.x + dx, r.y + dy);
-        let rim = crate::blue::Variant::Blue
-            .scheme()
-            .progress_bar
-            .normal
-            .rim
-            .argb();
+        let rim = crate::blue::Variant::Blue.scheme().progress_bar.normal.rim.argb();
         let blue = |p: u32| p & 0xFF;
         for (x, y) in [(0, 0), (100, 0), (0, 12), (100, 12)] {
             assert!(
@@ -166,11 +153,7 @@ mod tests {
             );
         }
         assert_eq!(at(0, 6), rim, "the left rim runs straight past the corner");
-        assert_eq!(
-            at(100, 6),
-            rim,
-            "the right rim runs straight past the corner"
-        );
+        assert_eq!(at(100, 6), rim, "the right rim runs straight past the corner");
         assert_eq!(at(50, 0), rim, "the top rim runs straight");
         assert_eq!(at(50, 12), rim, "the bottom rim runs straight");
         assert_eq!(at(50, 6), 0xFFFF_FFFF, "white behind the fill");
@@ -183,10 +166,7 @@ mod tests {
         let (mut enabled, mut disabled) = (Canvas::new(110, 26), Canvas::new(110, 26));
         draw_progress(&mut enabled, &theme.paint(), r, 0.6, true);
         draw_progress(&mut disabled, &theme.paint(), r, 0.6, false);
-        assert!(
-            enabled == disabled,
-            "a disabled progress bar repeats the enabled trough and fill"
-        );
+        assert!(enabled == disabled, "a disabled progress bar repeats the enabled trough and fill");
     }
 
     /// A full bar's 95 px run lands its 12th block whole and one pixel of its gap.
@@ -200,11 +180,7 @@ mod tests {
         let block = |x: i32| c.get(r.x + 4 + x, row);
         let ink = chunk_px(0, 3);
         let white = 0xFFFF_FFFF;
-        assert_eq!(
-            block(0),
-            ink,
-            "the first block starts flush with the content rect"
-        );
+        assert_eq!(block(0), ink, "the first block starts flush with the content rect");
         assert_eq!(block(5), ink, "a block is 6 px wide");
         assert_eq!(block(6), white, "the gap shows the trough's white");
         assert_eq!(block(8), ink, "the next block starts one 8 px pitch in");
@@ -222,11 +198,7 @@ mod tests {
         let block = |x: i32| c.get(r.x + 4 + x, row);
         let ink = chunk_px(0, 3);
         assert_eq!(block(8), ink, "the second block's first column shows");
-        assert_eq!(
-            block(9),
-            ink,
-            "its second column is the last the run reaches"
-        );
+        assert_eq!(block(9), ink, "its second column is the last the run reaches");
         assert_eq!(block(10), 0xFFFF_FFFF, "the run's edge cuts it there");
     }
 
@@ -320,27 +292,16 @@ mod tests {
             let (first, last) = (lit[0], lit[lit.len() - 1]);
             assert!(last - first < 40 * s, "{s}: one band, {first} to {last}");
             let centre = (first + last) / 2;
-            assert!(
-                (centre - (3 + 45) * s).abs() <= 2 * s,
-                "{s}: mid-run sits mid-fill: {centre}"
-            );
+            assert!((centre - (3 + 45) * s).abs() <= 2 * s, "{s}: mid-run sits mid-fill: {centre}");
             let ask = mid.take_frame_ask().expect("a running glint asks");
             assert_eq!(ask.after, GLINT_FRAME);
             assert_eq!(ask.rects, vec![r.scaled(s)]);
             let mut resting = draw(Some(GLINT_SWEEP));
-            assert_eq!(
-                resting.pixels, still.pixels,
-                "{s}: a resting glint draws nothing"
-            );
-            let ask = resting
-                .take_frame_ask()
-                .expect("a resting glint asks for its next run");
+            assert_eq!(resting.pixels, still.pixels, "{s}: a resting glint draws nothing");
+            let ask = resting.take_frame_ask().expect("a resting glint asks for its next run");
             assert_eq!(ask.after, GLINT_REST);
             let start = draw(Some(Duration::ZERO));
-            assert_eq!(
-                start.pixels, still.pixels,
-                "{s}: the run starts left of the fill"
-            );
+            assert_eq!(start.pixels, still.pixels, "{s}: the run starts left of the fill");
             let mut full = Canvas::new((160 * s) as u32, (24 * s) as u32);
             full.set_clock(Some(GLINT_SWEEP / 2));
             draw_running_progress(&mut full, &p, r, 1.0);

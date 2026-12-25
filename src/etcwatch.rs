@@ -92,18 +92,9 @@ pub fn zone_changed(state: &mut State) {
 mod tests {
     use super::*;
 
-    const NOTHING: Changed = Changed {
-        zone: false,
-        accounts: false,
-    };
-    const ZONE: Changed = Changed {
-        zone: true,
-        ..NOTHING
-    };
-    const ACCOUNT: Changed = Changed {
-        accounts: true,
-        ..NOTHING
-    };
+    const NOTHING: Changed = Changed { zone: false, accounts: false };
+    const ZONE: Changed = Changed { zone: true, ..NOTHING };
+    const ACCOUNT: Changed = Changed { accounts: true, ..NOTHING };
 
     #[test]
     fn a_passwd_renamed_over_the_old_one_is_seen_and_its_lock_is_not() {

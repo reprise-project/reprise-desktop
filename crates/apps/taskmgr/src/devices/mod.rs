@@ -35,10 +35,7 @@ struct AutoUsage {
 
 impl AutoUsage {
     fn read(root: &Path, m: &parts::Mount, now: Instant, wait: Duration) -> AutoUsage {
-        AutoUsage {
-            usage: parts::usage(root, m),
-            retry: (now + wait, wait),
-        }
+        AutoUsage { usage: parts::usage(root, m), retry: (now + wait, wait) }
     }
 }
 
@@ -218,10 +215,7 @@ impl Sampler {
     }
 
     fn rescan(&mut self, now: Instant) -> bool {
-        if self
-            .scanned
-            .is_some_and(|t| now.saturating_duration_since(t) < RESCAN)
-        {
+        if self.scanned.is_some_and(|t| now.saturating_duration_since(t) < RESCAN) {
             return false;
         }
         self.scanned = Some(now);
@@ -291,9 +285,8 @@ impl Sampler {
             nets: self.nets(now),
             ..Readings::default()
         };
-        let mut gpus: Vec<GpuReading> = (self.cards.iter())
-            .map(|(c, link)| self.gpu(c, *link, &sensors))
-            .collect();
+        let mut gpus: Vec<GpuReading> =
+            (self.cards.iter()).map(|(c, link)| self.gpu(c, *link, &sensors)).collect();
         let fdinfo = self.proc_gpu || gpus.iter().any(|g| g.source == Source::None && !g.asleep);
         if fdinfo {
             let nv = nvml_cards(&gpus, self.proc_gpu && !self.nested_pids);
@@ -359,10 +352,7 @@ impl Sampler {
             .filter_map(|(a, _)| Some((a.name.clone(), netspeed::read_iface(&self.root, &a.name)?)))
             .collect();
         let found = net::pick(&net::addresses());
-        let rates = self
-            .net_meter
-            .sample_each(now, &counters)
-            .unwrap_or_default();
+        let rates = self.net_meter.sample_each(now, &counters).unwrap_or_default();
         if let Some(w) = self.wifi.as_mut() {
             let up_wifi = (self.nets.iter())
                 .filter(|(a, _)| a.kind == net::Kind::WiFi && net::up(&self.root, &a.name));
@@ -375,9 +365,7 @@ impl Sampler {
                 let wifi = self.wifi.as_ref().filter(|_| a.kind == net::Kind::WiFi);
                 Some(NetReading {
                     adapter: a.clone(),
-                    rate: (rates.iter())
-                        .find(|(n, _)| *n == a.name && up)
-                        .map(|(_, r)| *r),
+                    rate: (rates.iter()).find(|(n, _)| *n == a.name && up).map(|(_, r)| *r),
                     total,
                     up,
                     speed: up
@@ -406,19 +394,11 @@ impl Sampler {
         if g.asleep {
             return g;
         }
-        g.extra = gpu::Extra {
-            link,
-            ..gpu::extra(&self.root, c)
-        };
-        if let Some(chip) = sensors
-            .iter()
-            .find(|s| s.device.as_deref() == Some(c.dev.as_path()))
-        {
+        g.extra = gpu::Extra { link, ..gpu::extra(&self.root, c) };
+        if let Some(chip) = sensors.iter().find(|s| s.device.as_deref() == Some(c.dev.as_path())) {
             g.temp = chip.first(hwmon::Unit::Celsius);
             g.extra.watts = chip.first(hwmon::Unit::Watts);
-            g.fan = chip
-                .first(hwmon::Unit::Rpm)
-                .map(|v| hwmon::Unit::Rpm.text(v));
+            g.fan = chip.first(hwmon::Unit::Rpm).map(|v| hwmon::Unit::Rpm.text(v));
         }
         if c.driver == "amdgpu" {
             g.busy = gpu::amd_busy(&c.dev);
@@ -459,10 +439,8 @@ impl Sampler {
         self.drm_fds.retain(|k, _| running.contains(k));
         let mut clients = Vec::new();
         for &(pid, start) in procs {
-            let fds = self
-                .drm_fds
-                .entry((pid, start))
-                .or_insert_with(|| fdinfo::drm_fds(&proc, pid));
+            let fds =
+                self.drm_fds.entry((pid, start)).or_insert_with(|| fdinfo::drm_fds(&proc, pid));
             for &fd in fds.iter() {
                 if let Some(c) = fdinfo::read_client(&proc, pid, fd) {
                     clients.push((pid, c));

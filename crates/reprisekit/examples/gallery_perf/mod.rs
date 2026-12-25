@@ -11,24 +11,10 @@ use reprisekit::text::TextRenderer;
 use reprisekit::theme::Theme;
 
 fn looks() -> Vec<Theme> {
-    let mut out = vec![
-        interfaces::classic(),
-        interfaces::theme_for(Interface::Blue),
-    ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
-        out.push(interfaces::theme_with(
-            Interface::Glass,
-            Default::default(),
-            false,
-            &g,
-        ));
+    let mut out = vec![interfaces::classic(), interfaces::theme_for(Interface::Blue)];
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
+        out.push(interfaces::theme_with(Interface::Glass, Default::default(), false, &g));
     }
     out
 }
@@ -48,33 +34,18 @@ pub fn render(scale: i32) -> Canvas {
     let mut c = Canvas::with_scale(w as u32, (h * looks.len() as i32) as u32, scale);
     for (i, theme) in looks.iter().enumerate() {
         let look = theme.look.at_scale(scale);
-        let p = Paint {
-            look: &look,
-            ..theme.paint()
-        };
+        let p = Paint { look: &look, ..theme.paint() };
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let y = i as i32 * h;
         c.fill_rect(Rect::new(0, y, w, h), theme.colors.button_face);
-        perfgraph::draw_meter(
-            &mut c,
-            &text,
-            &p,
-            Rect::new(8, y + 8, 60, 104),
-            0.42,
-            "42 %",
-            px,
-        );
+        perfgraph::draw_meter(&mut c, &text, &p, Rect::new(8, y + 8, 60, 104), 0.42, "42 %", px);
         perfgraph::draw(&mut c, &p, Rect::new(76, y + 8, 140, 104), &[&cpu]);
         perfgraph::draw(&mut c, &p, Rect::new(224, y + 8, 148, 104), &[&mem, &swap]);
         for (k, (level, enabled)) in [(0.2, true), (0.85, true), (0.5, false)].iter().enumerate() {
             let x = 382 + k as i32 * (peakmeter::WIDTH + 4);
             let lay = peakmeter::layout(Rect::new(x, y + 8, peakmeter::WIDTH, 104));
-            let m = PeakMeter {
-                level: *level,
-                hold: None,
-                enabled: *enabled,
-            };
+            let m = PeakMeter { level: *level, hold: None, enabled: *enabled };
             peakmeter::draw(&mut c, &p, &m, &lay);
         }
     }
@@ -102,21 +73,13 @@ pub fn usage_list(scale: i32) -> Canvas {
         ),
         row("/dev/nvme0n1p3", "", "Not mounted", None, ""),
     ];
-    let spacing = Spacing {
-        line: 13,
-        step: 15,
-        gap: 8,
-        between: 9,
-    };
+    let spacing = Spacing { line: 13, step: 15, gap: 8, between: 9 };
     let (w, h) = (420, 250);
     let looks = looks();
     let mut c = Canvas::with_scale(w as u32, (h * looks.len() as i32) as u32, scale);
     for (i, theme) in looks.iter().enumerate() {
         let look = theme.look.at_scale(scale);
-        let p = Paint {
-            look: &look,
-            ..theme.paint()
-        };
+        let p = Paint { look: &look, ..theme.paint() };
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let y = i as i32 * h;

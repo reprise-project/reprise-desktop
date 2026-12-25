@@ -13,11 +13,7 @@ const END_NARROW: (f64, f64) = (5.5, 15.0);
 const END_WIDE: (f64, f64) = (6.0, 12.0);
 
 fn end(m: &Metrics) -> (f64, f64) {
-    if m.start_right > 20 {
-        END_WIDE
-    } else {
-        END_NARROW
-    }
+    if m.start_right > 20 { END_WIDE } else { END_NARROW }
 }
 
 const STATES: [State; 3] = [State::Normal, State::Hot, State::Pressed];
@@ -34,11 +30,7 @@ pub fn start_button_sized(s: &Scheme, d: i32, w: i32, h: i32) -> PartImage {
     let (rx, ry) = end(&m);
     let k = f64::from(h) / f64::from(m.taskbar_height);
     let end = (rx * k, ry * k);
-    let faces = [
-        &s.start_button.normal,
-        &s.start_button.hot,
-        &s.start_button.pressed,
-    ];
+    let faces = [&s.start_button.normal, &s.start_button.hot, &s.start_button.pressed];
     let mut a = Canvas::new((w * d) as u32, (h * d) as u32 * faces.len() as u32);
     for (i, f) in faces.into_iter().enumerate() {
         a.blit_over(0, i as i32 * h * d, &frame(f, &m, (w, h), end, d));
@@ -59,10 +51,7 @@ fn frame(f: &Face, m: &Metrics, (w, h): (i32, i32), (rx, ry): (f64, f64), d: i32
     // `across` shades the face relative to the middle, so the middle stays `down` alone.
     let mid = f64::from(m.start_left + m.start_middle / 2) + 0.5;
     let level = across.at(mid / w0);
-    let (left, right) = (
-        f64::from(m.start_left),
-        f64::from(m.start_left + m.start_middle) + extra,
-    );
+    let (left, right) = (f64::from(m.start_left), f64::from(m.start_left + m.start_middle) + extra);
     let rim = shape::premul(f.rim, 255);
     let (fw, fh) = (f64::from(w) * k, f64::from(h) * k);
     shape::draw(w, h, d, |x, y| {
@@ -70,14 +59,7 @@ fn frame(f: &Face, m: &Metrics, (w, h): (i32, i32), (rx, ry): (f64, f64), d: i32
         if outer == 0.0 {
             return CLEAR;
         }
-        let inner = pill(
-            x,
-            y - k,
-            fw - k,
-            fh - 2.0 * k,
-            (rx - 1.0) * k,
-            (ry - 1.0) * k,
-        );
+        let inner = pill(x, y - k, fw - k, fh - 2.0 * k, (rx - 1.0) * k, (ry - 1.0) * k);
         let cx = shape::centre(x as i32, d) + 0.5;
         let cy = shape::centre(y as i32, d) + 0.5;
         // The rim draws the end itself, so `across` stops at the column inside it.
@@ -93,10 +75,7 @@ fn frame(f: &Face, m: &Metrics, (w, h): (i32, i32), (rx, ry): (f64, f64), d: i32
 }
 
 fn shade(base: Px, across: Px, level: Px) -> Px {
-    (
-        255.0,
-        std::array::from_fn(|i| (base.1[i] + across.1[i] - level.1[i]).clamp(0.0, 255.0)),
-    )
+    (255.0, std::array::from_fn(|i| (base.1[i] + across.1[i] - level.1[i]).clamp(0.0, 255.0)))
 }
 
 /// Coverage of the device pixel at (`x`, `y`) by a `w` x `h` bar flat on the left, its right
@@ -129,10 +108,7 @@ fn pill(x: f64, y: f64, w: f64, h: f64, rx: f64, ry: f64) -> f64 {
     let mut n = 0;
     for j in 0..8 {
         for i in 0..8 {
-            if inside(
-                x + (f64::from(i) + 0.5) / 8.0,
-                y + (f64::from(j) + 0.5) / 8.0,
-            ) {
+            if inside(x + (f64::from(i) + 0.5) / 8.0, y + (f64::from(j) + 0.5) / 8.0) {
                 n += 1;
             }
         }
@@ -187,11 +163,7 @@ mod tests {
                 for (st, (w, h, px)) in STATES.iter().zip(&frames) {
                     let at = |x: i32, y: i32| px[(y * w + x) as usize];
                     assert_eq!(alpha(at(w - 1, 0)), 0, "{v:?} {st:?} top-right clear");
-                    assert_eq!(
-                        alpha(at(w - 1, h - 1)),
-                        0,
-                        "{v:?} {st:?} bottom-right clear"
-                    );
+                    assert_eq!(alpha(at(w - 1, h - 1)), 0, "{v:?} {st:?} bottom-right clear");
                     for y in 0..*h {
                         assert_eq!(alpha(at(0, y)), 255, "{v:?} {st:?} left edge row {y}");
                     }
@@ -238,11 +210,7 @@ mod tests {
                 &v.scheme().start_button.hot,
                 &v.scheme().start_button.pressed,
             ]) {
-                let rim = lum(
-                    u32::from(face.rim.r),
-                    u32::from(face.rim.g),
-                    u32::from(face.rim.b),
-                );
+                let rim = lum(u32::from(face.rim.r), u32::from(face.rim.g), u32::from(face.rim.b));
                 let (w, h, px) = frame_of(&start_button(v.scheme(), 2), *st);
                 let ch = |p: u32, s: u32| (p >> s) & 0xFF;
                 let darkest = px

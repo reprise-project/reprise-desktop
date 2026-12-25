@@ -37,10 +37,7 @@ impl Spot {
             anchor: match self.anchor {
                 Anchor::Point(x, y) => Anchor::Point(x + dx, y + dy),
                 Anchor::Below(r) => Anchor::Below(m(r)),
-                Anchor::Beside { rect, dy: d } => Anchor::Beside {
-                    rect: m(rect),
-                    dy: d,
-                },
+                Anchor::Beside { rect, dy: d } => Anchor::Beside { rect: m(rect), dy: d },
             },
         }
     }
@@ -156,8 +153,7 @@ impl<T: Chain> Hosted for Option<T> {
         text: &TextRenderer,
     ) {
         if let Some(t) = self {
-            t.chain()
-                .draw_level(level, by, c, theme, text, theme.access_keys);
+            t.chain().draw_level(level, by, c, theme, text, theme.access_keys);
         }
     }
     fn host(&mut self) {
@@ -175,7 +171,6 @@ impl<T: Chain> Hosted for Option<T> {
         self.as_mut().is_some_and(|t| t.chain_mut().settle(now))
     }
     fn wheel(&mut self, x: i32, y: i32, rows: i32) -> bool {
-        self.as_mut()
-            .is_some_and(|t| t.chain_mut().wheel(x, y, rows))
+        self.as_mut().is_some_and(|t| t.chain_mut().wheel(x, y, rows))
     }
 }

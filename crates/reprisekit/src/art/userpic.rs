@@ -46,9 +46,7 @@ pub fn saved_stock(c: &Canvas) -> Option<Picture> {
         d.pixels.len() == c.pixels.len()
             && (d.pixels.iter()).zip(&c.pixels).all(|(a, b)| near(*a, *b))
     };
-    (ALL.iter().zip(drawn))
-        .find(|(_, d)| same(d))
-        .map(|(p, _)| *p)
+    (ALL.iter().zip(drawn)).find(|(_, d)| same(d)).map(|(p, _)| *p)
 }
 
 const SS: u32 = 4;
@@ -271,14 +269,8 @@ fn planet(u: f32, v: f32) -> Color {
         let band = ((rv + 0.24) / 0.08) as i32 % 2 == 1;
         return if band { PLANET_BAND } else { PLANET };
     }
-    const STARS: [(f32, f32); 6] = [
-        (0.12, 0.14),
-        (0.84, 0.1),
-        (0.2, 0.82),
-        (0.9, 0.74),
-        (0.66, 0.9),
-        (0.08, 0.5),
-    ];
+    const STARS: [(f32, f32); 6] =
+        [(0.12, 0.14), (0.84, 0.1), (0.2, 0.82), (0.9, 0.74), (0.66, 0.9), (0.08, 0.5)];
     if STARS.iter().any(|&(x, y)| in_circle(u, v, x, y, 0.018)) {
         return STAR;
     }
@@ -374,16 +366,9 @@ mod tests {
     fn a_saved_stock_picture_is_known_and_another_picture_is_not() {
         let saved = draw(Picture::Balloon, SAVED_PX);
         assert_eq!(saved_stock(&saved), Some(Picture::Balloon));
-        assert_eq!(
-            saved_stock(&draw(Picture::Balloon, 48)),
-            None,
-            "another size"
-        );
+        assert_eq!(saved_stock(&draw(Picture::Balloon, 48)), None, "another size");
         let mut other = saved.clone();
-        other.fill_rect(
-            crate::raster::Rect::new(0, 0, 10, 10),
-            Color::rgb(255, 0, 255),
-        );
+        other.fill_rect(crate::raster::Rect::new(0, 0, 10, 10), Color::rgb(255, 0, 255));
         assert_eq!(saved_stock(&other), None);
     }
 

@@ -409,17 +409,10 @@ impl BrowseFolder {
 
     pub fn motion(&mut self, lay: &Layout, text: &TextRenderer, px: u32, x: i32, y: i32) -> Event {
         let tl = &lay.tree;
-        let over = self
-            .hit(lay, x, y)
-            .and_then(button_of)
-            .filter(|_| self.thumb.is_none());
+        let over = self.hit(lay, x, y).and_then(button_of).filter(|_| self.thumb.is_none());
         let lit = self.buttons.motion(over);
         let free = self.thumb.is_none() && !self.buttons.holding();
-        let hot = if free {
-            self.tree.hover(tl, text, px, x, y)
-        } else {
-            self.tree.unhover()
-        };
+        let hot = if free { self.tree.hover(tl, text, px, x, y) } else { self.tree.unhover() };
         let moved = match self.thumb {
             Some(Thumb::Vertical(grab)) => {
                 let top = self.tree.top_at(tl, y, grab);
@@ -431,11 +424,7 @@ impl BrowseFolder {
             }
             None => false,
         };
-        if moved || lit || hot {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if moved || lit || hot { Event::Redraw } else { Event::None }
     }
 
     pub fn release(&mut self) -> Event {
@@ -449,11 +438,7 @@ impl BrowseFolder {
     }
 
     pub fn leave(&mut self) -> Event {
-        if self.buttons.leave() | self.tree.unhover() {
-            Event::Redraw
-        } else {
-            Event::None
-        }
+        if self.buttons.leave() | self.tree.unhover() { Event::Redraw } else { Event::None }
     }
 
     pub fn wheel(&mut self, lay: &Layout, x: i32, y: i32, rows: i32) -> Event {
@@ -547,11 +532,7 @@ impl BrowseFolder {
                     Key::Home => i64::MIN / 2,
                     _ => i64::MAX / 2,
                 };
-                if self.tree.step(step, tl) && moved(self) {
-                    self.picked()
-                } else {
-                    Event::None
-                }
+                if self.tree.step(step, tl) && moved(self) { self.picked() } else { Event::None }
             }
             Key::Left | Key::Char('-') => {
                 if !self.tree.collapse_selected(tl) {
@@ -618,12 +599,7 @@ impl BrowseFolder {
         draw_lines(c, text, cs, lay.hint, &hint(p), line_h, px, s);
         draw_size_grip(c, p, lay.grip.scaled(s));
         let buttons = [
-            (
-                lay.new_folder,
-                &new_folder_label(),
-                self.new_folder_enabled,
-                Focus::NewFolder,
-            ),
+            (lay.new_folder, &new_folder_label(), self.new_folder_enabled, Focus::NewFolder),
             (lay.accept, &self.accept, self.accept_enabled, Focus::Accept),
             (lay.cancel, &tr!("cancel"), true, Focus::Cancel),
         ];
@@ -653,11 +629,7 @@ impl BrowseFolder {
     ) {
         let root = access::ROOT;
         let lay = self.layout(text, px, cm);
-        tree.push(
-            root,
-            "prompt",
-            access::static_text(lay.prompt, &self.prompt, true),
-        );
+        tree.push(root, "prompt", access::static_text(lay.prompt, &self.prompt, true));
         let tv = treeview::access(
             &self.tree,
             &lay.tree,
@@ -691,12 +663,7 @@ impl BrowseFolder {
         let cancel = tree.push(
             root,
             "cancel",
-            access::button(
-                lay.cancel,
-                &tr!("cancel"),
-                true,
-                self.default() == Focus::Cancel,
-            ),
+            access::button(lay.cancel, &tr!("cancel"), true, self.default() == Focus::Cancel),
         );
         tree.push(root, "hint", access::label(lay.hint, &hint(p), true));
         tree.set_focus(match self.focus {
@@ -765,18 +732,10 @@ mod tests {
         let d = sample();
         let lay = d.layout(&text(), 11, &ControlMetrics::CLASSIC);
         assert_eq!(lay.tree.frame, Rect::new(17, 60, 286, 208), "tree frame");
-        assert_eq!(
-            lay.new_folder,
-            Rect::new(15, 317, 105, 23),
-            "Make New Folder"
-        );
+        assert_eq!(lay.new_folder, Rect::new(15, 317, 105, 23), "Make New Folder");
         assert_eq!(lay.accept, Rect::new(147, 317, 75, 23), "accept");
         assert_eq!(lay.cancel, Rect::new(228, 317, 75, 23), "Cancel");
-        assert_eq!(
-            (lay.prompt.x, lay.prompt.y, lay.prompt.width),
-            (15, 12, 290),
-            "prompt column"
-        );
+        assert_eq!((lay.prompt.x, lay.prompt.y, lay.prompt.width), (15, 12, 290), "prompt column");
         assert_eq!((lay.hint.x, lay.hint.y), (15, 287), "hint line");
     }
 
@@ -806,22 +765,14 @@ mod tests {
         assert_eq!(lay.tree.frame, Rect::new(17, 60, 446, 328), "tree");
         assert_eq!(lay.prompt.width, 450, "prompt column");
         assert_eq!((lay.hint.y, lay.hint.width), (407, 450), "hint");
-        assert_eq!(
-            lay.new_folder,
-            Rect::new(15, 437, 105, 23),
-            "Make New Folder"
-        );
+        assert_eq!(lay.new_folder, Rect::new(15, 437, 105, 23), "Make New Folder");
         assert_eq!(lay.accept, Rect::new(307, 437, 75, 23), "accept");
         assert_eq!(lay.cancel, Rect::new(388, 437, 75, 23), "Cancel");
         assert_eq!(lay.grip, Rect::new(462, 455, 16, 16), "grip");
         d.set_size((100, 100), &t, 11, &cm);
         assert_eq!(d.size(), MIN, "no smaller than 310x262");
         let lay = d.layout(&t, 11, &cm);
-        assert_eq!(
-            lay.tree.frame,
-            Rect::new(17, 60, 278, 119),
-            "tree at the least"
-        );
+        assert_eq!(lay.tree.frame, Rect::new(17, 60, 278, 119), "tree at the least");
         assert_eq!(lay.hint.y, 198, "hint at the least");
         assert_eq!(
             (lay.new_folder.y, lay.accept.x, lay.cancel.x),
@@ -840,34 +791,14 @@ mod tests {
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         d.draw(&mut c, &t, &classic_paint(cs, 1), &lay, 11);
         let (w, h) = CLIENT;
-        assert_eq!(
-            c.get(w - 12, h - 1),
-            cs.button_hilight.argb(),
-            "bottom row, x 306"
-        );
-        assert_eq!(
-            c.get(w - 11, h - 1),
-            cs.button_shadow.argb(),
-            "bottom row, x 307"
-        );
-        assert_eq!(
-            c.get(w - 1, h - 12),
-            cs.button_hilight.argb(),
-            "right column, y 339"
-        );
-        assert_eq!(
-            c.get(w - 1, h - 1),
-            cs.button_face.argb(),
-            "the corner itself"
-        );
+        assert_eq!(c.get(w - 12, h - 1), cs.button_hilight.argb(), "bottom row, x 306");
+        assert_eq!(c.get(w - 11, h - 1), cs.button_shadow.argb(), "bottom row, x 307");
+        assert_eq!(c.get(w - 1, h - 12), cs.button_hilight.argb(), "right column, y 339");
+        assert_eq!(c.get(w - 1, h - 1), cs.button_face.argb(), "the corner itself");
         let hit = d.hit(&lay, w - 4, h - 4);
         assert_eq!(hit, Some(Hit::Grip));
         assert_eq!(d.click(&lay, hit), Event::Resize);
-        assert_eq!(
-            d.hit(&lay, 302, 336),
-            Some(Hit::Cancel),
-            "Cancel's edge wins over the grip"
-        );
+        assert_eq!(d.hit(&lay, 302, 336), Some(Hit::Cancel), "Cancel's edge wins over the grip");
     }
 
     #[test]
@@ -887,10 +818,7 @@ mod tests {
             d.key(&lay, form::Key::Tab { back: false });
             seen.push(d.focus);
         }
-        assert_eq!(
-            seen,
-            [Focus::NewFolder, Focus::Accept, Focus::Cancel, Focus::Tree]
-        );
+        assert_eq!(seen, [Focus::NewFolder, Focus::Accept, Focus::Cancel, Focus::Tree]);
         assert!(!d.tree.inactive, "the tree has the focus again");
         d.key(&lay, form::Key::Tab { back: true });
         assert_eq!(d.focus, Focus::Cancel);
@@ -904,11 +832,7 @@ mod tests {
         assert_eq!(d.key(&lay, form::Key::Enter), Event::Accept(vec![0, 1]));
         assert_eq!(d.key(&lay, form::Key::Escape), Event::Cancel);
         d.focus = Focus::Cancel;
-        assert_eq!(
-            d.key(&lay, form::Key::Enter),
-            Event::Cancel,
-            "Enter on Cancel cancels"
-        );
+        assert_eq!(d.key(&lay, form::Key::Enter), Event::Cancel, "Enter on Cancel cancels");
     }
 
     #[test]
@@ -973,11 +897,7 @@ mod tests {
         d.key(&lay, form::Key::Up);
         assert_eq!(d.tree.selected, Some(vec![0, 0]));
         assert_eq!(d.key(&lay, form::Key::Right), Event::Expand(vec![0, 0]));
-        assert_eq!(
-            d.key(&lay, form::Key::Char('+')),
-            Event::Redraw,
-            "already open"
-        );
+        assert_eq!(d.key(&lay, form::Key::Char('+')), Event::Redraw, "already open");
     }
 
     #[test]
@@ -1016,26 +936,10 @@ mod tests {
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         d.draw(&mut c, &t, &classic_paint(cs, 1), &lay, 11);
-        assert_eq!(
-            c.get(17, 100),
-            cs.button_shadow.argb(),
-            "tree frame outer left at x 17"
-        );
-        assert_eq!(
-            c.get(18, 100),
-            cs.button_dk_shadow.argb(),
-            "tree frame inner left at x 18"
-        );
-        assert_eq!(
-            c.get(301, 100),
-            cs.button_light.argb(),
-            "tree frame inner right at x 301"
-        );
-        assert_eq!(
-            c.get(147, 325),
-            cs.button_text.argb(),
-            "accept's default ring at x 147"
-        );
+        assert_eq!(c.get(17, 100), cs.button_shadow.argb(), "tree frame outer left at x 17");
+        assert_eq!(c.get(18, 100), cs.button_dk_shadow.argb(), "tree frame inner left at x 18");
+        assert_eq!(c.get(301, 100), cs.button_light.argb(), "tree frame inner right at x 301");
+        assert_eq!(c.get(147, 325), cs.button_text.argb(), "accept's default ring at x 147");
         assert_eq!(
             c.get(15, 325),
             cs.button_hilight.argb(),
@@ -1048,11 +952,7 @@ mod tests {
         assert!(inked(289, 300), "hint ink between y 289 and 299");
         let pick_y = lay.tree.body.y + 17 + 17 + 8; // row 2: Stuff
         let pick_x = lay.tree.body.x + 42; // the band, a px left of the label at 43
-        assert_eq!(
-            c.get(pick_x, pick_y),
-            cs.button_face.argb(),
-            "the pick is inactive"
-        );
+        assert_eq!(c.get(pick_x, pick_y), cs.button_face.argb(), "the pick is inactive");
     }
 
     #[test]
@@ -1181,12 +1081,8 @@ mod tests {
         let mut d = sample();
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         d.new_folder_made(vec![0, 1], &lay);
-        let ed = |d: &BrowseFolder| {
-            d.tree
-                .edit
-                .as_ref()
-                .map(|(p, e)| (p.clone(), e.text().to_string()))
-        };
+        let ed =
+            |d: &BrowseFolder| d.tree.edit.as_ref().map(|(p, e)| (p.clone(), e.text().to_string()));
         assert_eq!(ed(&d), Some((vec![0, 1], "Stuff".into())), "open on it");
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         assert!(lay.edit.is_some(), "the box is laid out");
@@ -1195,10 +1091,7 @@ mod tests {
         }
         assert_eq!(d.key(&lay, form::Key::Space), Event::None, "no button");
         assert_eq!(d.key(&lay, form::Key::Access('m')), Event::None);
-        assert_eq!(
-            d.key(&lay, form::Key::Enter),
-            Event::Rename(vec![0, 1], "Pix".into())
-        );
+        assert_eq!(d.key(&lay, form::Key::Enter), Event::Rename(vec![0, 1], "Pix".into()));
         assert_eq!(ed(&d), None, "closed");
         assert_eq!(d.focus, Focus::Tree, "the tree keeps the focus");
     }
@@ -1211,13 +1104,7 @@ mod tests {
         d.reopen_edit(vec![0, 1], "Pix");
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         d.key(&lay, form::Key::Edit(EditKey::Home { select: false }));
-        d.key(
-            &lay,
-            form::Key::Edit(EditKey::Right {
-                select: true,
-                word: false,
-            }),
-        );
+        d.key(&lay, form::Key::Edit(EditKey::Right { select: true, word: false }));
         assert_eq!(d.settle_pick().as_deref(), Some("P"));
         assert_eq!(d.settle_pick(), None, "a pick is offered once");
         let r = lay.edit.expect("the box");
@@ -1262,10 +1149,7 @@ mod tests {
         assert_eq!(d.click(&lay, inside), Event::None);
         assert!(d.tree.edit.is_some(), "still open");
         let cancel = d.hit(&lay, lay.cancel.x + 5, lay.cancel.y + 5);
-        assert_eq!(
-            d.click(&lay, cancel),
-            Event::Rename(vec![0, 1], "Pix".into())
-        );
+        assert_eq!(d.click(&lay, cancel), Event::Rename(vec![0, 1], "Pix".into()));
         assert_eq!(d.release(), Event::None, "the click held no button");
     }
 
@@ -1301,10 +1185,7 @@ mod tests {
         for k in ["q", "/", "z", "a/b"] {
             d.key(&lay, form::Key::Edit(EditKey::Insert(k.into())));
         }
-        assert_eq!(
-            d.key(&lay, form::Key::Enter),
-            Event::Rename(vec![0, 1], "qz".into())
-        );
+        assert_eq!(d.key(&lay, form::Key::Enter), Event::Rename(vec![0, 1], "qz".into()));
     }
 
     #[test]
@@ -1338,10 +1219,7 @@ mod tests {
         let same =
             (0..CLIENT.1).all(|y| (0..CLIENT.0).all(|x| typed.get(x, y) == untouched.get(x, y)));
         assert!(same, "the keys drew no dots");
-        assert_eq!(
-            d.key(&lay, form::Key::Enter),
-            Event::Rename(vec![0, 1], "qz".into())
-        );
+        assert_eq!(d.key(&lay, form::Key::Enter), Event::Rename(vec![0, 1], "qz".into()));
         assert!(d.cue(false), "with the box closed a key brings the cue out");
     }
 
@@ -1365,28 +1243,21 @@ mod tests {
     fn a_long_name_leaves_the_scrollbar_its_presses() {
         let t = text();
         let mut d = sample();
-        d.tree.roots[0]
-            .children
-            .extend((0..20).map(|k| Node::new(&format!("Folder {k}"), false)));
+        d.tree.roots[0].children.extend((0..20).map(|k| Node::new(&format!("Folder {k}"), false)));
         d.reopen_edit(vec![0, 1], &"W".repeat(60));
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         let sb = lay.tree.scrollbar.expect("the rows overflow");
         let r = lay.edit.expect("the box");
         assert!(r.right() <= lay.tree.body.right(), "{r:?} within the body");
         let arrow = d.hit(&lay, sb.x + 5, sb.y + 5);
-        assert!(
-            matches!(arrow, Some(Hit::Tree(treeview::Hit::VBar(_)))),
-            "{arrow:?}"
-        );
+        assert!(matches!(arrow, Some(Hit::Tree(treeview::Hit::VBar(_)))), "{arrow:?}");
     }
 
     #[test]
     fn a_held_thumb_lights_no_button() {
         let t = text();
         let mut d = sample();
-        d.tree.roots[0]
-            .children
-            .extend((0..20).map(|k| Node::new(&format!("Folder {k}"), false)));
+        d.tree.roots[0].children.extend((0..20).map(|k| Node::new(&format!("Folder {k}"), false)));
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         let sb = lay.tree.scrollbar.expect("the rows overflow");
         let hit = (sb.y..sb.bottom())
@@ -1395,20 +1266,14 @@ mod tests {
             .expect("a thumb");
         d.click(&lay, hit);
         d.motion(&lay, &t, 11, lay.accept.x + 20, lay.accept.y + 10);
-        assert_eq!(
-            d.buttons.of(Focus::Accept),
-            crate::pointer::Interaction::Idle
-        );
+        assert_eq!(d.buttons.of(Focus::Accept), crate::pointer::Interaction::Idle);
     }
 
     #[test]
     fn alt_m_makes_a_new_folder() {
         let mut d = sample();
         let lay = d.layout(&text(), 11, &ControlMetrics::CLASSIC);
-        assert_eq!(
-            d.key(&lay, form::Key::Access('m')),
-            Event::NewFolder(vec![0, 1])
-        );
+        assert_eq!(d.key(&lay, form::Key::Access('m')), Event::NewFolder(vec![0, 1]));
         assert_eq!(d.key(&lay, form::Key::Access('n')), Event::None);
     }
 
@@ -1421,11 +1286,7 @@ mod tests {
         d.key(&lay, form::Key::Tab { back: false });
         assert_eq!(d.focus, Focus::Cancel, "Tab from New Folder passes Accept");
         d.key(&lay, form::Key::Tab { back: true });
-        assert_eq!(
-            d.focus,
-            Focus::NewFolder,
-            "Shift+Tab from Cancel passes Accept"
-        );
+        assert_eq!(d.focus, Focus::NewFolder, "Shift+Tab from Cancel passes Accept");
     }
 
     #[test]
@@ -1447,11 +1308,7 @@ mod tests {
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         d.draw(&mut c, &t, &classic_paint(cs, 1), &lay, 11);
-        assert_eq!(
-            c.get(228, 325),
-            cs.button_text.argb(),
-            "Cancel's ring at x 228"
-        );
+        assert_eq!(c.get(228, 325), cs.button_text.argb(), "Cancel's ring at x 228");
         assert_eq!(
             c.get(147, 325),
             cs.button_hilight.argb(),
@@ -1471,11 +1328,7 @@ mod tests {
     }
 
     fn thumb_at(d: &BrowseFolder, lay: &Layout, sb: Rect, horizontal: bool) -> (i32, i32) {
-        let cross = if horizontal {
-            sb.y + sb.height / 2
-        } else {
-            sb.x + sb.width / 2
-        };
+        let cross = if horizontal { sb.y + sb.height / 2 } else { sb.x + sb.width / 2 };
         let len = if horizontal { sb.width } else { sb.height };
         let start = if horizontal { sb.x } else { sb.y };
         (start..start + len)
@@ -1515,11 +1368,7 @@ mod tests {
         assert_eq!(d.motion(&lay, &t, 11, x, y + 40), Event::Redraw);
         let dragged = d.tree.top;
         assert!(dragged > 0, "the tree follows the thumb");
-        assert_eq!(
-            d.motion(&lay, &t, 11, x, y + 40),
-            Event::None,
-            "no move, no redraw"
-        );
+        assert_eq!(d.motion(&lay, &t, 11, x, y + 40), Event::None, "no move, no redraw");
         d.release();
         assert_eq!(d.motion(&lay, &t, 11, x, y + 80), Event::None);
         assert_eq!(d.tree.top, dragged, "a released thumb stays put");
@@ -1548,10 +1397,7 @@ mod tests {
             "Pick the folder to move '{}' to, then click Move.",
             "quarterly report draft for the regional sales meeting ".repeat(3)
         );
-        assert!(
-            text::wrap(&t, &d.prompt, 290, 11).len() > 3,
-            "four lines or more"
-        );
+        assert!(text::wrap(&t, &d.prompt, 290, 11).len() > 3, "four lines or more");
         let lay = d.layout(&t, 11, &ControlMetrics::CLASSIC);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         d.draw(&mut c, &t, &classic_paint(cs, 1), &lay, 11);
@@ -1559,10 +1405,7 @@ mod tests {
             (y0..y1).any(|y| (14..300).any(|x| c.get(x, y) == cs.button_text.argb()))
         };
         assert!(inked(40, 51), "third line ink between y 40 and 50");
-        assert!(
-            !inked(51, 60),
-            "nothing between the third line and the tree"
-        );
+        assert!(!inked(51, 60), "nothing between the third line and the tree");
     }
 
     #[test]
@@ -1570,16 +1413,10 @@ mod tests {
         use crate::glass::{Mode, Settings};
         use crate::interface::Interface;
         use crate::interfaces::{theme_for, theme_with};
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        };
+        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
         let themes = [
             ("glass", theme_for(Interface::Glass)),
-            (
-                "glass dark",
-                theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
             ("classic", theme_for(Interface::Classic)),
             ("blue", theme_for(Interface::Blue)),
         ];
@@ -1604,10 +1441,7 @@ mod tests {
                     let lay = d.layout(&t, px, &cm);
                     let mut c = Canvas::with_scale(w as u32, h as u32, s);
                     let scaled = theme.scaled(s);
-                    let p = Paint {
-                        s: 1,
-                        ..scaled.paint()
-                    };
+                    let p = Paint { s: 1, ..scaled.paint() };
                     d.draw(&mut c, &t, &p, &lay, px);
                     got.push((tag.clone(), crate::pins::hash(&c)));
                     let cs = &theme.colors;

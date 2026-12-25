@@ -96,9 +96,7 @@ pub fn scan(root: &Path) -> Vec<Adapter> {
 
 /// In Mb/s, while the interface reports one.
 pub fn speed(root: &Path, name: &str) -> Option<u64> {
-    let v: i64 = read_trim(&root.join("sys/class/net").join(name).join("speed"))?
-        .parse()
-        .ok()?;
+    let v: i64 = read_trim(&root.join("sys/class/net").join(name).join("speed"))?.parse().ok()?;
     u64::try_from(v).ok().filter(|v| *v > 0)
 }
 

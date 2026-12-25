@@ -40,10 +40,7 @@ impl Peer {
     /// The app the sandbox socket `context` was opened for, when it names one.
     pub fn of_context(context: &Sandbox) -> Option<Peer> {
         let id = context.app_id.as_deref().filter(|id| !id.is_empty())?;
-        Some(Peer::App {
-            engine: context.engine.clone().unwrap_or_default(),
-            id: id.into(),
-        })
+        Some(Peer::App { engine: context.engine.clone().unwrap_or_default(), id: id.into() })
     }
 
     pub fn of(sandbox: &ClientSandbox) -> Peer {
@@ -52,15 +49,13 @@ impl Peer {
         }
         let app = sandbox.app_id.as_deref().filter(|id| !id.is_empty());
         match (sandbox.process, app) {
-            (Process::Flatpak, Some(id)) => Peer::App {
-                engine: FLATPAK_ENGINE.into(),
-                id: id.into(),
-            },
+            (Process::Flatpak, Some(id)) => {
+                Peer::App { engine: FLATPAK_ENGINE.into(), id: id.into() }
+            }
             // Every app and instance of one snap.
-            (Process::Snap, Some(id)) => Peer::App {
-                engine: "snap".into(),
-                id: id.split('_').next().unwrap_or(id).into(),
-            },
+            (Process::Snap, Some(id)) => {
+                Peer::App { engine: "snap".into(), id: id.split('_').next().unwrap_or(id).into() }
+            }
             _ => Peer::Pid(sandbox.pid),
         }
     }
@@ -93,11 +88,7 @@ impl Census {
             return None;
         }
         count.live += 1;
-        Some(Held {
-            census: self.clone(),
-            peer,
-            cap,
-        })
+        Some(Held { census: self.clone(), peer, cap })
     }
 
     #[cfg(test)]
@@ -146,10 +137,7 @@ pub fn admit(state: &mut State, stream: UnixStream, context: Option<Sandbox>, ca
 }
 
 fn insert_client(state: &mut State, stream: UnixStream, data: ClientState, place: Held) {
-    if let Err(e) = state
-        .dh
-        .insert_client(stream, Arc::new(data.holding(place)))
-    {
+    if let Err(e) = state.dh.insert_client(stream, Arc::new(data.holding(place))) {
         log::warn!("client refused: {e}");
     }
 }
@@ -236,9 +224,7 @@ where
             timer.is_ok()
         }),
     };
-    let token = handle
-        .insert_source(lenient, callback)
-        .map_err(|e| e.error)?;
+    let token = handle.insert_source(lenient, callback).map_err(|e| e.error)?;
     me.set(Some(token));
     Ok(token)
 }
@@ -379,20 +365,14 @@ mod tests {
     }
 
     fn app(engine: &str, id: &str) -> Peer {
-        Peer::App {
-            engine: engine.into(),
-            id: id.into(),
-        }
+        Peer::App { engine: engine.into(), id: id.into() }
     }
 
     #[test]
     fn a_sandboxed_app_counts_as_one_peer_across_its_processes_and_sockets() {
         let flatpak = app(FLATPAK_ENGINE, "org.example.App");
-        let on_its_socket = client(
-            Some((FLATPAK_ENGINE, "org.example.App")),
-            Process::Flatpak,
-            None,
-        );
+        let on_its_socket =
+            client(Some((FLATPAK_ENGINE, "org.example.App")), Process::Flatpak, None);
         assert_eq!(Peer::of(&on_its_socket), flatpak);
         let on_the_main_socket = client(None, Process::Flatpak, Some("org.example.App"));
         assert_eq!(Peer::of(&on_the_main_socket), flatpak);
@@ -401,11 +381,7 @@ mod tests {
             app("snap", "editor")
         );
         assert_eq!(
-            Peer::of(&client(
-                Some(("org.other", "org.example.App")),
-                Process::Host,
-                None
-            )),
+            Peer::of(&client(Some(("org.other", "org.example.App")), Process::Host, None)),
             app("org.other", "org.example.App"),
             "another engine's app id is its own peer"
         );
@@ -417,10 +393,7 @@ mod tests {
             Peer::of(&client(Some((FLATPAK_ENGINE, "")), Process::Host, None)),
             Peer::Pid(Some(7))
         );
-        assert_eq!(
-            Peer::of(&client(None, Process::Flatpak, None)),
-            Peer::Pid(Some(7))
-        );
+        assert_eq!(Peer::of(&client(None, Process::Flatpak, None)), Peer::Pid(Some(7)));
         assert_eq!(
             Peer::of(&client(None, Process::Host, Some("org.example.App"))),
             Peer::Pid(Some(7)),
@@ -432,9 +405,8 @@ mod tests {
     fn one_turn_accepts_at_most_a_batch() {
         let mut h = Harness::new();
         let path = listening(&mut h, "batch", PER_PEER);
-        let _streams: Vec<UnixStream> = (0..100)
-            .map(|_| UnixStream::connect(&path).expect("connect"))
-            .collect();
+        let _streams: Vec<UnixStream> =
+            (0..100).map(|_| UnixStream::connect(&path).expect("connect")).collect();
         h.dispatch();
         assert_eq!(h.state.census.live(&us()), BATCH);
         h.dispatch();
@@ -469,9 +441,8 @@ mod tests {
         let mut h = Harness::new();
         let (path, _open) = sandbox_socket(&mut h, "sandbox", "org.example.Batch");
         let sandboxed = app(FLATPAK_ENGINE, "org.example.Batch");
-        let _streams: Vec<UnixStream> = (0..100)
-            .map(|_| UnixStream::connect(&path).expect("connect"))
-            .collect();
+        let _streams: Vec<UnixStream> =
+            (0..100).map(|_| UnixStream::connect(&path).expect("connect")).collect();
         h.dispatch();
         assert_eq!(h.state.census.live(&sandboxed), BATCH);
         h.dispatch();
@@ -496,10 +467,7 @@ mod tests {
             matches!(read, Err(e) if e.kind() == io::ErrorKind::WouldBlock)
         };
         // Not 0: poll(2) refuses more descriptors than the limit.
-        let spent = libc::rlimit {
-            rlim_cur: 1,
-            rlim_max: 1,
-        };
+        let spent = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
         // SAFETY: `spent` is a valid rlimit.
         let r = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &spent) };
         assert_eq!(r, 0);
@@ -522,24 +490,15 @@ mod tests {
     fn connections_past_the_cap_are_closed_and_the_loop_turns() {
         let mut h = Harness::new();
         let path = listening(&mut h, "cap", 4);
-        let mut streams: Vec<UnixStream> = (0..6)
-            .map(|_| UnixStream::connect(&path).expect("connect"))
-            .collect();
+        let mut streams: Vec<UnixStream> =
+            (0..6).map(|_| UnixStream::connect(&path).expect("connect")).collect();
         h.dispatch();
         assert_eq!(h.state.census.live(&us()), 4);
-        assert!(
-            streams[..4].iter().all(|s| !closed(s)),
-            "the first 4 stay open"
-        );
-        assert!(
-            streams[4..].iter().all(closed),
-            "the 5th and 6th are closed"
-        );
+        assert!(streams[..4].iter().all(|s| !closed(s)), "the first 4 stay open");
+        assert!(streams[4..].iter().all(closed), "the 5th and 6th are closed");
 
         drop(streams.remove(0));
-        h.until("a closed client gives back its place", |s| {
-            s.census.live(&us()) == 3
-        });
+        h.until("a closed client gives back its place", |s| s.census.live(&us()) == 3);
         let late = UnixStream::connect(&path).expect("connect");
         h.dispatch();
         assert_eq!(h.state.census.live(&us()), 4);
@@ -590,18 +549,11 @@ mod tests {
                 },
             )
             .expect("insert");
-            Reads {
-                event_loop,
-                run,
-                done,
-                _client: client,
-            }
+            Reads { event_loop, run, done, _client: client }
         }
 
         fn turn(&mut self, wait: Duration) {
-            self.event_loop
-                .dispatch(Some(wait), &mut ())
-                .expect("the loop runs on");
+            self.event_loop.dispatch(Some(wait), &mut ()).expect("the loop runs on");
         }
 
         fn until_read(&mut self, n: usize) {

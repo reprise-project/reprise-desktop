@@ -68,11 +68,7 @@ impl SettingsApp {
             return true;
         };
         let edits = d.edits.clone();
-        if self
-            .defaults_writes
-            .last()
-            .is_some_and(|w| w.edits == edits)
-        {
+        if self.defaults_writes.last().is_some_and(|w| w.edits == edits) {
             return true;
         }
         self.write_defaults(edits)
@@ -226,9 +222,8 @@ impl SettingsApp {
         let loaded = d.loaded_current(&t.mime);
         let twin = loaded.map(|l| reprisefs::apps::listed_as(apps, &listed, l, &removed));
         let stand_in = reprisefs::apps::StandIn::new(apps, loaded, twin);
-        let names: std::collections::HashMap<usize, String> = (listed.iter().copied())
-            .zip(reprisefs::apps::shown_names(apps, &listed))
-            .collect();
+        let names: std::collections::HashMap<usize, String> =
+            (listed.iter().copied()).zip(reprisefs::apps::shown_names(apps, &listed)).collect();
         let program = |i: usize| Program {
             id: apps[i].id.to_string(),
             name: names[&i].clone(),
@@ -247,10 +242,7 @@ impl SettingsApp {
         if let Some(i) = default {
             ow.select_id(apps[i].id.as_str());
         }
-        ow.always = openwith::Check {
-            on: true,
-            enabled: false,
-        };
+        ow.always = openwith::Check { on: true, enabled: false };
         self.chooser = Some(Chooser {
             purpose: Choosing::Default(t.mime.clone()),
             stand_in,
@@ -279,8 +271,7 @@ impl SettingsApp {
         let out = match ev {
             Event::CloseRequest => openwith::Event::Cancel,
             ev => {
-                let lay =
-                    c.ow.layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
+                let lay = c.ow.layout(&self.dialog_text, dt.fonts.size_px, (0, 0), &dt.controls());
                 c.input.event(&mut c.ow, &lay, &ev, &ctx.theme.metrics)
             }
         };

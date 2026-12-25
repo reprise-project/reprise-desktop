@@ -14,13 +14,8 @@ const PROBE_DEADLINE: Duration = Duration::from_secs(5);
 const TAG_MAX: usize = 200;
 
 /// Playlist types filed under `audio/`: lists of files, not sound.
-const PLAYLISTS: &[&str] = &[
-    "audio/x-mpegurl",
-    "audio/mpegurl",
-    "audio/x-scpls",
-    "audio/x-ms-asx",
-    "audio/x-ms-wax",
-];
+const PLAYLISTS: &[&str] =
+    &["audio/x-mpegurl", "audio/mpegurl", "audio/x-scpls", "audio/x-ms-asx", "audio/x-ms-wax"];
 
 pub fn is_audio(mime: &str) -> bool {
     mime.starts_with("audio/") && !PLAYLISTS.contains(&mime)
@@ -47,10 +42,7 @@ pub fn enqueuer(
 /// the action, as its command line may not pass a switch on. None when neither takes files.
 pub fn enqueues(app: &crate::apps::AppEntry) -> Option<crate::apps::AppEntry> {
     let with = |exec_line: String| {
-        let entry = crate::apps::AppEntry {
-            exec_line,
-            ..app.clone()
-        };
+        let entry = crate::apps::AppEntry { exec_line, ..app.clone() };
         entry.takes_files().then_some(entry)
     };
     let action = (app.actions.iter()).find(|a| a.id.eq_ignore_ascii_case("enqueue"));
@@ -67,9 +59,7 @@ pub fn enqueues(app: &crate::apps::AppEntry) -> Option<crate::apps::AppEntry> {
         "org.gnome.Rhythmbox3" => return with("rhythmbox-client --enqueue %U".into()),
         _ => return None,
     };
-    let code = ["%U", "%F", "%u", "%f"]
-        .into_iter()
-        .find(|c| app.exec_line.contains(c))?;
+    let code = ["%U", "%F", "%u", "%f"].into_iter().find(|c| app.exec_line.contains(c))?;
     with((app.exec_line).replacen(code, &format!("{switch} {code}"), 1))
 }
 
@@ -204,10 +194,7 @@ fn parse(json: &str, audio: bool) -> Option<Media> {
         .and_then(|d| d.parse::<f64>().ok())
         .filter(|s| s.is_finite() && *s > 0.0)
         .and_then(|s| Duration::try_from_secs_f64(s).ok());
-    let streams = v["streams"]
-        .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
+    let streams = v["streams"].as_array().map(Vec::as_slice).unwrap_or_default();
     let tag = |key: &str| {
         std::iter::once(&format["tags"])
             .chain(streams.iter().map(|s| &s["tags"]))
@@ -218,10 +205,7 @@ fn parse(json: &str, audio: bool) -> Option<Media> {
             .find_map(shown_tag)
     };
     if !audio {
-        return Some(Media {
-            length,
-            ..Media::default()
-        });
+        return Some(Media { length, ..Media::default() });
     }
     let track = tag("track").and_then(|t| {
         let digits = t.split('/').next().unwrap_or_default().trim();
@@ -299,12 +283,8 @@ mod tests {
             eprintln!("SKIPPED: ffprobe does not run here");
             return;
         }
-        let secs = |s| {
-            Probe::Read(Media {
-                length: Some(Duration::from_secs(s)),
-                ..Media::default()
-            })
-        };
+        let secs =
+            |s| Probe::Read(Media { length: Some(Duration::from_secs(s)), ..Media::default() });
         assert_eq!((&got[1], &got[3]), (&Probe::Nothing, &Probe::Alone));
         assert_eq!(got[5], Probe::Skipped);
         // How far the other lane came before the hang ran out depends on the machine.
@@ -356,23 +336,14 @@ mod tests {
         let mp4 = r#"{"streams":[{"tags":{"title":"x"}}],"format":{"duration":"2.0","tags":{"title":"Clip"}}}"#;
         assert_eq!(
             parse(mp4, false),
-            Some(Media {
-                length: Some(Duration::from_secs(2)),
-                ..Media::default()
-            })
+            Some(Media { length: Some(Duration::from_secs(2)), ..Media::default() })
         );
     }
 
     #[test]
     fn a_missing_or_unusable_duration_and_blank_tags_read_as_none() {
         let odd = r#"{"format":{"duration":"N/A","tags":{"title":"  ","artist":"a\nb"}}}"#;
-        assert_eq!(
-            parse(odd, true),
-            Some(Media {
-                artist: Some("ab".into()),
-                ..Media::default()
-            })
-        );
+        assert_eq!(parse(odd, true), Some(Media { artist: Some("ab".into()), ..Media::default() }));
         assert_eq!(parse("not json", true), None);
     }
 

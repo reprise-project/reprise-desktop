@@ -34,9 +34,8 @@ pub use edits::{KEPT_MOST, Kept, NoUndo, delete_undo};
 pub(crate) use edits::{is_copy_name, never_back, set_out};
 
 /// A zip holding nothing: its end-of-central-directory record alone.
-pub const EMPTY_ZIP: [u8; 22] = [
-    b'P', b'K', 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-];
+pub const EMPTY_ZIP: [u8; 22] =
+    [b'P', b'K', 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 /// The most bytes a save into a zip ([`ArchiveJob::update_entry`]) rewrites, counted once on the
 /// zip itself and once on the files it holds.
@@ -138,30 +137,19 @@ impl Unwritten {
 enum Writes<'a> {
     /// With `keep_modes` each takes the mode of the file it replaces. With `shown`, the listing the
     /// person was asked about, only a file as listed there is replaced.
-    Adds {
-        keep_modes: bool,
-        shown: Option<&'a [Entry]>,
-        asks: Option<Asks<'a>>,
-    },
+    Adds { keep_modes: bool, shown: Option<&'a [Entry]>, asks: Option<Asks<'a>> },
     /// Nothing added: every file written again with the password's keys.
     Key(&'a Password),
     /// Nothing added: what a write added left out again ([`take_out`]).
     Out(&'a Entries),
     /// Nothing added: the entries at or below `roots` left out, with `keep` copied first into a
     /// file there for Undo, and left alone unless that copy holds exactly them.
-    Delete {
-        roots: &'a [PathBuf],
-        keep: Option<&'a Path>,
-    },
+    Delete { roots: &'a [PathBuf], keep: Option<&'a Path> },
     /// Nothing added but a Delete's copy, its entries put back ([`put_back`]).
     Back(&'a Kept),
     /// Nothing added: the entry `from` and everything below it moved to `to`; with `now`, only
     /// while the entries at `from` are what it fingerprints.
-    Rename {
-        from: &'a Path,
-        to: &'a Path,
-        now: Option<&'a Entries>,
-    },
+    Rename { from: &'a Path, to: &'a Path, now: Option<&'a Entries> },
 }
 
 /// How a job asks about an item it cannot read ([`Surveyed::look`]), and what that left out.
@@ -188,9 +176,7 @@ impl Rekey {
 
     /// The Rekey [`Rekey::arg`] names.
     pub fn from_arg(arg: &str) -> Option<Rekey> {
-        [Rekey::Add, Rekey::Remove, Rekey::Change]
-            .into_iter()
-            .find(|r| r.word() == arg)
+        [Rekey::Add, Rekey::Remove, Rekey::Change].into_iter().find(|r| r.word() == arg)
     }
 
     fn word(self) -> &'static str {
@@ -404,9 +390,7 @@ impl ArchiveJob {
         let rekey = password.rekey();
         ArchiveJob::rewriting_as(
             "reprisefs-zip-password",
-            (zip, move |zip: &Path, why: &str| {
-                key_failure(rekey, zip, why)
-            }),
+            (zip, move |zip: &Path, why: &str| key_failure(rekey, zip, why)),
             wake,
             move |zip, m, _| rekeyed(zip, &password, m).map(|()| (ForUndo::Barrier, None)),
         )
@@ -443,25 +427,13 @@ impl ArchiveJob {
         ArchiveJob::on_thread(name, meter, wake, move |_, send| {
             let (ev, then) = match body(&zip, &watched, send) {
                 Ok((undo, note)) => (
-                    Some(ArchiveEvent::Landed {
-                        index: 0,
-                        into: zip.clone(),
-                        undo,
-                    }),
-                    note.map(|text| ArchiveEvent::Failed {
-                        index: 0,
-                        text,
-                        why: None,
-                    }),
+                    Some(ArchiveEvent::Landed { index: 0, into: zip.clone(), undo }),
+                    note.map(|text| ArchiveEvent::Failed { index: 0, text, why: None }),
                 ),
                 Err(Unwritten::Cancelled) => (None, None),
                 Err(Unwritten::Unkept(no_undo)) => (Some(ArchiveEvent::Unkept { no_undo }), None),
                 Err(e) => (
-                    Some(ArchiveEvent::Failed {
-                        index: 0,
-                        text: fail(&zip, &e.why()),
-                        why: None,
-                    }),
+                    Some(ArchiveEvent::Failed { index: 0, text: fail(&zip, &e.why()), why: None }),
                     None,
                 ),
             };
@@ -506,9 +478,8 @@ fn make(
         let linked = (left_out.iter())
             .filter(|p| p.parent() == Some(under))
             .filter_map(|p| p.file_name().map(OsStr::to_owned));
-        let existing: Vec<String> = (held.chain(linked))
-            .map(|n| n.to_string_lossy().into_owned())
-            .collect();
+        let existing: Vec<String> =
+            (held.chain(linked)).map(|n| n.to_string_lossy().into_owned()).collect();
         let name = match made {
             Made::Folder => crate::names::new_folder_name(&existing),
             Made::TextDocument => crate::names::new_text_document_name(&existing),
@@ -553,11 +524,7 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
     }
     let to = stage.path().join(inner);
     if let Some(parent) = to.parent() {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(parent)
-            .map_err(io)?;
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(parent).map_err(io)?;
     }
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -574,15 +541,8 @@ fn update(zip: &Path, inner: &Path, bytes: &[u8], m: &Arc<Meter>) -> Result<Rewr
         under: PathBuf::new(),
         over: Over::Replaces,
     };
-    let bound = Bound {
-        most: Some(UPDATE_MOST),
-        deadline: None,
-    };
-    let writes = Writes::Adds {
-        keep_modes: true,
-        shown: None,
-        asks: None,
-    };
+    let bound = Bound { most: Some(UPDATE_MOST), deadline: None };
+    let writes = Writes::Adds { keep_modes: true, shown: None, asks: None };
     rewrite_keeping(zip, &mut |_, _| Ok(vec![adding.clone()]), m, bound, writes).map(|(_, r)| r)
 }
 
@@ -626,11 +586,7 @@ fn rename(
     }
     let to = from.with_file_name(name);
     let mut pick = |_: &[Entry], _: &HashSet<PathBuf>| Ok(Vec::new());
-    let writes = Writes::Rename {
-        from,
-        to: &to,
-        now: None,
-    };
+    let writes = Writes::Rename { from, to: &to, now: None };
     rewrite_keeping(zip, &mut pick, m, Bound::default(), writes)
 }
 
@@ -658,11 +614,7 @@ pub(crate) fn rename_back(
         return Err(Unwritten::Failed(tr!("archive-unread")));
     };
     let mut pick = |_: &[Entry], _: &HashSet<PathBuf>| Ok(Vec::new());
-    let writes = Writes::Rename {
-        from: at,
-        to: from,
-        now: Some(now),
-    };
+    let writes = Writes::Rename { from: at, to: from, now: Some(now) };
     rewrite_keeping(zip, &mut pick, m, Bound::default(), writes).map(|(_, r)| r)
 }
 
@@ -743,10 +695,7 @@ fn fingerprint<'a>(held: &'a [archive::Stored], roots: &[PathBuf]) -> (Vec<&'a P
     let roots: HashSet<&Path> = roots.iter().map(PathBuf::as_path).collect();
     let mut digest = 0u64;
     let mut under = Vec::new();
-    for h in held
-        .iter()
-        .filter(|h| h.path.ancestors().any(|a| roots.contains(a)))
-    {
+    for h in held.iter().filter(|h| h.path.ancestors().any(|a| roots.contains(a))) {
         let mut f = crate::undo::Fnv::default();
         f.write(h.path.as_os_str().as_bytes());
         f.write(&[0, u8::from(h.folder)]);
@@ -792,11 +741,7 @@ fn recorded(
     if under.len() != added.len() {
         return Wrote::Unrecorded;
     }
-    Wrote::Added(Entries {
-        roots,
-        count: under.len() as u64,
-        digest,
-    })
+    Wrote::Added(Entries { roots, count: under.len() as u64, digest })
 }
 
 /// The undo of a write that put `added` into `zip`: the zip rewritten without everything at or
@@ -814,12 +759,7 @@ fn taken_out(zip: &Path, added: &Entries) -> Result<HashSet<PathBuf>, String> {
         let name = root.unwrap_or_default().to_string_lossy();
         let zip = zip.file_name().unwrap_or_default().to_string_lossy();
         let roots = added.roots.len();
-        tr!(
-            "archive-undo-changed",
-            roots = roots,
-            name = &*name,
-            zip = &*zip
-        )
+        tr!("archive-undo-changed", roots = roots, name = &*name, zip = &*zip)
     };
     let held = archive::zip_stored(zip).ok_or_else(changed)?;
     let (under, digest) = fingerprint(&held, &added.roots);
@@ -889,26 +829,14 @@ pub fn failure(zip: &Path, why: &str) -> String {
 /// The error box's text for `rekey` that failed on `zip` for `why`.
 pub fn key_failure(rekey: Rekey, zip: &Path, why: &str) -> String {
     let name = zip.file_name().unwrap_or_default().to_string_lossy();
-    tr!(
-        "archive-key-failed",
-        doing = rekey.word(),
-        name = &*name,
-        why = why
-    )
+    tr!("archive-key-failed", doing = rekey.word(), name = &*name, why = why)
 }
 
 /// A rewrite adding files with their own modes.
-const PLAIN: Writes<'static> = Writes::Adds {
-    keep_modes: false,
-    shown: None,
-    asks: None,
-};
+const PLAIN: Writes<'static> = Writes::Adds { keep_modes: false, shown: None, asks: None };
 
 fn too_large(bytes: u64, most: u64) -> String {
-    let (size, most) = (
-        crate::props::short_size(bytes),
-        crate::props::short_size_floor(most),
-    );
+    let (size, most) = (crate::props::short_size(bytes), crate::props::short_size_floor(most));
     tr!("archive-update-too-large", size = size, most = most)
 }
 
@@ -927,11 +855,7 @@ struct Watched {
 impl Watch {
     fn start(m: Arc<Meter>, after: Duration) -> Watch {
         let state = Arc::new((
-            Mutex::new(Watched {
-                left: after,
-                done: false,
-                passed: false,
-            }),
+            Mutex::new(Watched { left: after, done: false, passed: false }),
             Condvar::new(),
         ));
         let shared = state.clone();
@@ -1026,23 +950,12 @@ fn rewrite_keeping(
     bound: Bound,
     writes: Writes,
 ) -> Result<(Wrote, Rewrote), Unwritten> {
-    let forced = std::env::var(DEADLINE_ENV)
-        .ok()
-        .and_then(|s| s.parse().ok());
+    let forced = std::env::var(DEADLINE_ENV).ok().and_then(|s| s.parse().ok());
     #[cfg(test)]
     let forced = forced.or_else(|| tests::deadline_of(zip));
-    let bound = Bound {
-        deadline: forced.map(Duration::from_secs).or(bound.deadline),
-        ..bound
-    };
+    let bound = Bound { deadline: forced.map(Duration::from_secs).or(bound.deadline), ..bound };
     // A save goes into the zip its file came out of, so it never follows the name to another.
-    let stay = matches!(
-        writes,
-        Writes::Adds {
-            keep_modes: true,
-            ..
-        }
-    );
+    let stay = matches!(writes, Writes::Adds { keep_modes: true, .. });
     let held = match open_held(zip, m, stay) {
         Ok(held) => held,
         Err(_) if m.cancelled() => return Err(Unwritten::Cancelled),
@@ -1106,11 +1019,7 @@ fn rewrite_watched(
     let old_key = password.and_then(Password::old_key);
     let new_key = password.and_then(Password::new_key);
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
-    let Held {
-        file,
-        meta: before,
-        lock: _held,
-    } = held;
+    let Held { file, meta: before, lock: _held } = held;
     if let Some(most) = most
         && before.len() > most
     {
@@ -1180,10 +1089,7 @@ fn rewrite_watched(
     }
     let most_new = MAX_ENTRIES.saturating_sub(old.len() as u64);
     let mut surveyed = Surveyed::default();
-    if let Writes::Adds {
-        asks: Some(asks), ..
-    } = writes
-    {
+    if let Writes::Adds { asks: Some(asks), .. } = writes {
         for a in &adds {
             let items: Vec<PathBuf> = a.names.iter().map(|n| a.dir.join(n)).collect();
             let entry = |p: &Path| {
@@ -1207,9 +1113,7 @@ fn rewrite_watched(
     }
     let adds = adds.as_slice();
     let staged: HashSet<PathBuf> = match keep_modes {
-        true => (adds.iter())
-            .flat_map(|a| a.names.iter().map(|n| a.under.join(n)))
-            .collect(),
+        true => (adds.iter()).flat_map(|a| a.names.iter().map(|n| a.under.join(n))).collect(),
         false => HashSet::new(),
     };
     let unders: HashSet<&Path> = (adds.iter())
@@ -1244,14 +1148,9 @@ fn rewrite_watched(
         return Err(crate::ops::PutError::Occupied { folder }.to_string());
     }
     let adds_at = |p: &Path| kinds.contains_key(p) || linked_in.contains(p);
-    if let Writes::Adds {
-        shown: Some(shown), ..
-    } = writes
-    {
-        let mut over: Vec<Entry> = (old.iter())
-            .filter(|e| e.kind == Kind::File && adds_at(&e.path))
-            .cloned()
-            .collect();
+    if let Writes::Adds { shown: Some(shown), .. } = writes {
+        let mut over: Vec<Entry> =
+            (old.iter()).filter(|e| e.kind == Kind::File && adds_at(&e.path)).cloned().collect();
         archive::sum_as_listed(zip, &mut over);
         let (over, shown) = (by_path(&over), by_path(shown));
         // A rewrite can give an entry it keeps another time or mode, never other bytes.
@@ -1291,18 +1190,10 @@ fn rewrite_watched(
         _ => Path::new("."),
     };
     if out_most > extract::Limits::of(dir).bytes {
-        return Err(tr!(
-            "archive-no-room",
-            size = crate::props::short_size(out_most)
-        ));
+        return Err(tr!("archive-no-room", size = crate::props::short_size(out_most)));
     }
     let keeping = match (writes, &edit.taken) {
-        (
-            Writes::Delete {
-                keep: Some(dir), ..
-            },
-            Some(taken),
-        ) => {
+        (Writes::Delete { keep: Some(dir), .. }, Some(taken)) => {
             if let Err(no) = edits::delete_undo(&old, &taken.roots) {
                 return unkept(no);
             }
@@ -1327,22 +1218,14 @@ fn rewrite_watched(
         Some(_) => bytes,
         None => kept_bytes,
     };
-    m.add_totals(Totals {
-        bytes: checked.saturating_add(bytes),
-        items: expected.len() as u64,
-    });
+    m.add_totals(Totals { bytes: checked.saturating_add(bytes), items: expected.len() as u64 });
     m.set_phase(Phase::Copying);
     if let Some(key) = old_key {
         if deadline.is_none() {
             watch.reset(Duration::from_secs(2 * budget));
         }
         m.set_current(zip.file_name().unwrap_or_default());
-        let mut read = |n: u64| {
-            m.settle(Totals {
-                bytes: n.min(checked),
-                items: 0,
-            })
-        };
+        let mut read = |n: u64| m.settle(Totals { bytes: n.min(checked), items: 0 });
         if !archive::decrypts_whole(&file, key, (budget, &mut read), m)? {
             return Err(tr!("archive-key-undecrypted"));
         }
@@ -1353,18 +1236,12 @@ fn rewrite_watched(
             if deadline.is_none() {
                 watch.reset(Duration::from_secs(2 * cpu));
             }
-            let total = Totals {
-                bytes: kept_bytes,
-                items: kept_listed.len() as u64,
-            };
+            let total = Totals { bytes: kept_bytes, items: kept_listed.len() as u64 };
             match keep_copy(&file, into, (taken, &kept_listed), (cpu, total), m) {
                 Ok(kept) => Some(kept),
                 Err(why) if m.cancelled() || watch.passed() => return Err(why),
                 Err(why) => {
-                    log::warn!(
-                        "reprisefs: a Delete in {} keeps no copy: {why}",
-                        zip.display()
-                    );
+                    log::warn!("reprisefs: a Delete in {} keeps no copy: {why}", zip.display());
                     return unkept(NoUndo::Unkept(why));
                 }
             }
@@ -1426,21 +1303,14 @@ fn rewrite_watched(
         };
         // In the order the child asks: it reads an entry before it writes it.
         let keys: Vec<Key> = [old_key, new_key].into_iter().flatten().cloned().collect();
-        let total = Totals {
-            bytes,
-            items: expected.len() as u64,
-        };
+        let total = Totals { bytes, items: expected.len() as u64 };
         let sink = out.try_clone().map_err(io)?;
         run(
             &argvs,
             (input, sink),
             (&keys, &portal),
             (budget, out_most),
-            Written {
-                from: checked,
-                total,
-                packed: password.is_some(),
-            },
+            Written { from: checked, total, packed: password.is_some() },
             m,
         )
         .map_err(|why| extract::unwritten(why, dir, out_most))?;
@@ -1477,26 +1347,16 @@ fn rewrite_watched(
         }
         Writes::Rename { from, to, now } => {
             let stored = archive::zip_stored(&tmp.0).ok_or_else(mismatch)?;
-            let before = edit
-                .renaming
-                .as_ref()
-                .map_or(&[][..], |(_, _, b)| b.as_slice());
+            let before = edit.renaming.as_ref().map_or(&[][..], |(_, _, b)| b.as_slice());
             if !edits::renamed_whole(&stored, (to, before), (from, &old, &listing)) {
                 return Err(mismatch());
             }
             let roots = vec![to.to_path_buf()];
             let (under, digest) = fingerprint(&stored, &roots);
-            let now_at = Entries {
-                count: under.len() as u64,
-                digest,
-                roots,
-            };
+            let now_at = Entries { count: under.len() as u64, digest, roots };
             match now {
                 Some(_) => Wrote::Nothing,
-                None => Wrote::Renamed {
-                    from: from.to_path_buf(),
-                    now: now_at,
-                },
+                None => Wrote::Renamed { from: from.to_path_buf(), now: now_at },
             }
         }
         Writes::Adds { .. } | Writes::Key(_) | Writes::Out(_) => {
@@ -1525,17 +1385,10 @@ fn rewrite_watched(
         let _ = m.flush_wait(|| d.sync_all());
     }
     m.set_phase(Phase::Finishing);
-    let rewrote = Rewrote {
-        read,
-        left: ZipFile::of(&ours),
-    };
+    let rewrote = Rewrote { read, left: ZipFile::of(&ours) };
     let wrote = match (kept, edit.taken) {
         (Some(file), Some(taken)) => Wrote::Deleted(
-            Kept {
-                entries: taken,
-                copy: file.path.clone(),
-                zip: rewrote.left,
-            },
+            Kept { entries: taken, copy: file.path.clone(), zip: rewrote.left },
             file,
         ),
         _ => wrote,
@@ -1546,9 +1399,8 @@ fn rewrite_watched(
 /// The most bytes a zip of `expected`, `bytes` of files, takes: their bytes, a little over for
 /// compression that does not pay, headers and names.
 fn out_most(bytes: u64, expected: &[Listed]) -> u64 {
-    let names = (expected.iter())
-        .map(|e| e.0.as_os_str().len() as u64)
-        .fold(0u64, u64::saturating_add);
+    let names =
+        (expected.iter()).map(|e| e.0.as_os_str().len() as u64).fold(0u64, u64::saturating_add);
     bytes
         .saturating_add(bytes / 256)
         .saturating_add((expected.len() as u64).saturating_mul(ENTRY_OVERHEAD))
@@ -1571,16 +1423,10 @@ fn keep_copy(
     let most = out_most(total.bytes, listing);
     let others = edits::copies_size(dir);
     if others.saturating_add(most) > edits::COPIES_MOST {
-        return Err(tr!(
-            "archive-copy-full",
-            size = crate::props::short_size(others)
-        ));
+        return Err(tr!("archive-copy-full", size = crate::props::short_size(others)));
     }
     if most > extract::Limits::of(dir).bytes {
-        return Err(tr!(
-            "archive-no-room",
-            size = crate::props::short_size(most)
-        ));
+        return Err(tr!("archive-no-room", size = crate::props::short_size(most)));
     }
     let input = file.try_clone().map_err(io)?;
     let sink = out.try_clone().map_err(io)?;
@@ -1589,11 +1435,7 @@ fn keep_copy(
         (input, sink),
         (&[], &[]),
         (cpu, most),
-        Written {
-            from: 0,
-            total,
-            packed: true,
-        },
+        Written { from: 0, total, packed: true },
         m,
     )
     .map_err(|why| extract::unwritten(why, dir, most))?;
@@ -1654,10 +1496,7 @@ fn kept_apart(tmp: Temp, zip: &Path) -> String {
         }
     };
     std::mem::forget(tmp);
-    tr!(
-        "archive-update-kept",
-        kept = kept.to_string_lossy().into_owned()
-    )
+    tr!("archive-update-kept", kept = kept.to_string_lossy().into_owned())
 }
 
 /// Renames `from`, in the folder of `zip`, to the first free name numbered from `zip`'s: that name.
@@ -1881,10 +1720,9 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
             false => std::fs::remove_file(&path).map(|()| None),
         });
         match done {
-            Ok(Some(free)) => log::info!(
-                "reprisefs: {shown} left by a rewrite is {} now",
-                free.display()
-            ),
+            Ok(Some(free)) => {
+                log::info!("reprisefs: {shown} left by a rewrite is {} now", free.display())
+            }
             Ok(None) => log::info!("reprisefs: removed {shown} left by a rewrite"),
             Err(e) => log::warn!("reprisefs: {shown} left by a rewrite stays: {e}"),
         }
@@ -1893,10 +1731,7 @@ fn sweep_temps(dir: &Path, zip: &Path, stale: Duration) {
 
 /// The name of the file whose rewrite's temp file `name` is (`.<name>.<16 hex digits>.zipwrite`).
 fn temp_of(name: &str) -> Option<&str> {
-    let inner = name
-        .strip_prefix('.')?
-        .strip_suffix(TEMP_SUFFIX)?
-        .strip_suffix('.')?;
+    let inner = name.strip_prefix('.')?.strip_suffix(TEMP_SUFFIX)?.strip_suffix('.')?;
     let (of, tag) = inner.rsplit_once('.')?;
     let tagged = tag.len() == 16 && tag.bytes().all(|b| b.is_ascii_hexdigit());
     (tagged && !of.is_empty()).then_some(of)
@@ -2027,9 +1862,7 @@ fn link_at(work: &Scratch, at: &str, dir: &Path) -> Result<(), String> {
     use std::os::unix::fs::DirBuilderExt;
     let link = work.path().join(at);
     let parent = link.parent().unwrap_or(work.path());
-    (std::fs::DirBuilder::new().recursive(true).mode(0o700))
-        .create(parent)
-        .map_err(io)?;
+    (std::fs::DirBuilder::new().recursive(true).mode(0o700)).create(parent).map_err(io)?;
     std::os::unix::fs::symlink(dir, &link).map_err(io)
 }
 
@@ -2081,9 +1914,8 @@ fn stages(
     let os = |s: &str| OsString::from(s);
     let mut argvs = Vec::new();
     if let Some(excluded) = excluded {
-        let mut first: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", "pax"]
-            .map(os)
-            .into();
+        let mut first: Vec<OsString> =
+            ["bsdtar", "-c", "-f", "-", "--format", "pax"].map(os).into();
         first.extend(leaving_out(work, excluded.into_iter())?);
         first.extend(rules.iter().cloned());
         // The zip's stdin opened again by path, so bsdtar reads its central directory.
@@ -2109,9 +1941,8 @@ fn stages(
             }
         }
         let list = write_list(work, "names", &names)?;
-        let mut argv: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", "zip", "-n"]
-            .map(os)
-            .into();
+        let mut argv: Vec<OsString> =
+            ["bsdtar", "-c", "-f", "-", "--format", "zip", "-n"].map(os).into();
         for (at, under) in unders.into_iter().enumerate() {
             argv.extend(edits::put_under(&format!("{mark}/{at}"), under)?);
         }
@@ -2123,9 +1954,7 @@ fn stages(
         argvs.push(argv);
     }
     if adds.is_empty() {
-        let mut last: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", "zip"]
-            .map(os)
-            .into();
+        let mut last: Vec<OsString> = ["bsdtar", "-c", "-f", "-", "--format", "zip"].map(os).into();
         if !argvs.is_empty() {
             last.push(os("@-"));
         }
@@ -2160,9 +1989,8 @@ fn key_secs(entries: u64) -> u64 {
 /// open, every file written again, encrypted when `encrypt`.
 fn keyed_stage(zip: std::os::fd::RawFd, encrypt: bool) -> Vec<OsString> {
     let os = |s: &str| OsString::from(s);
-    let mut argv: Vec<OsString> = ["bsdtar", "-c", "-v", "-f", "/proc/self/fd/1", "--format"]
-        .map(os)
-        .into();
+    let mut argv: Vec<OsString> =
+        ["bsdtar", "-c", "-v", "-f", "/proc/self/fd/1", "--format"].map(os).into();
     argv.push(os("zip"));
     if encrypt {
         argv.extend([os("--options"), os(ENCRYPTION)]);
@@ -2230,9 +2058,9 @@ fn run(
         };
         match (last, err) {
             (true, err) => last_err = err,
-            (false, Some(mut err)) => drains.push(std::thread::spawn(move || {
-                extract::tail(&mut err, STDERR_TAIL)
-            })),
+            (false, Some(mut err)) => {
+                drains.push(std::thread::spawn(move || extract::tail(&mut err, STDERR_TAIL)))
+            }
             (false, None) => {}
         }
         kids.push(child);
@@ -2253,10 +2081,8 @@ fn run(
     }
     let mut statuses: Vec<_> = kids.iter_mut().map(Child::wait).collect();
     statuses.push(last.wait());
-    let mut stderrs: Vec<Vec<u8>> = drains
-        .into_iter()
-        .map(|d| d.join().unwrap_or_default())
-        .collect();
+    let mut stderrs: Vec<Vec<u8>> =
+        drains.into_iter().map(|d| d.join().unwrap_or_default()).collect();
     stderrs.push(said);
     match read {
         Ok(true) => {}
@@ -2310,24 +2136,18 @@ mod tests {
     pub(super) fn ran(argvs: &[Vec<OsString>]) {
         let patterns = |argv: &Vec<OsString>| {
             let list = argv.iter().skip_while(|a| *a != "-X").nth(1);
-            list.map_or(0, |l| {
-                std::fs::read(l).unwrap().split(|b| *b == b'\n').count() - 1
-            })
+            list.map_or(0, |l| std::fs::read(l).unwrap().split(|b| *b == b'\n').count() - 1)
         };
         RAN.set(argvs.iter().map(patterns).collect());
     }
 
     /// The seconds a test gives a rewrite of `zip`.
     pub(super) fn deadline_of(zip: &Path) -> Option<u64> {
-        (DEADLINES.lock().unwrap().iter())
-            .find(|(z, _)| z == zip)
-            .map(|(_, secs)| *secs)
+        (DEADLINES.lock().unwrap().iter()).find(|(z, _)| z == zip).map(|(_, secs)| *secs)
     }
 
     pub(super) fn reached(zip: &Path, at: Hook) {
-        let hook = (HOOKS.lock().unwrap().iter())
-            .find(|(z, _)| z == zip)
-            .map(|(_, h)| h.clone());
+        let hook = (HOOKS.lock().unwrap().iter()).find(|(z, _)| z == zip).map(|(_, h)| h.clone());
         if let Some(hook) = hook {
             hook(at);
         }
@@ -2341,10 +2161,7 @@ mod tests {
                 HOOKS.lock().unwrap().retain(|(z, _)| *z != self.0);
             }
         }
-        HOOKS
-            .lock()
-            .unwrap()
-            .push((zip.to_path_buf(), Arc::new(hook)));
+        HOOKS.lock().unwrap().push((zip.to_path_buf(), Arc::new(hook)));
         Unhook(zip.to_path_buf())
     }
 
@@ -2406,9 +2223,7 @@ mod tests {
     }
 
     fn undo(zip: &Path, added: &Entries) -> Result<(), String> {
-        take_out(zip, added, &meter())
-            .map(|_| ())
-            .map_err(|e| e.why())
+        take_out(zip, added, &meter()).map(|_| ()).map_err(|e| e.why())
     }
 
     /// Every entry the zip holds, links included, by path.
@@ -2438,10 +2253,7 @@ mod tests {
 
     #[test]
     fn undoing_the_older_of_two_pastes_takes_out_its_own_entries_alone() {
-        let (_t, zip) = zip_of(
-            &[("kept.txt", "kept")],
-            &[("one/a.txt", "a"), ("two.txt", "2")],
-        );
+        let (_t, zip) = zip_of(&[("kept.txt", "kept")], &[("one/a.txt", "a"), ("two.txt", "2")]);
         let older = pasted(&zip, &["one"]);
         let newer = pasted(&zip, &["two.txt"]);
         assert_eq!(held(&zip), ["kept.txt", "one", "one/a.txt", "two.txt"]);
@@ -2464,11 +2276,7 @@ mod tests {
             .expect("bsdtar runs");
         assert!(status.success());
         let added = pasted(&zip, &["n.txt"]);
-        assert_eq!(
-            held(&zip),
-            ["kept.txt", "n.txt"],
-            "the ./ entry is not one of them"
-        );
+        assert_eq!(held(&zip), ["kept.txt", "n.txt"], "the ./ entry is not one of them");
         undo(&zip, &added).expect("the paste comes out");
         assert_eq!(held(&zip), ["kept.txt"]);
     }
@@ -2480,11 +2288,7 @@ mod tests {
         update(&zip, Path::new("n.txt"), b"xyz", &meter()).expect("saved over");
         let before = std::fs::read(&zip).expect("read");
         assert_eq!(undo(&zip, &added), Err(CHANGED.to_string()));
-        assert_eq!(
-            std::fs::read(&zip).expect("read"),
-            before,
-            "the zip is left alone"
-        );
+        assert_eq!(std::fs::read(&zip).expect("read"), before, "the zip is left alone");
     }
 
     #[test]
@@ -2498,11 +2302,7 @@ mod tests {
             Err("what went into a.zip with it has changed since.".to_string()),
             "two items share one fingerprint, so neither is named"
         );
-        assert_eq!(
-            std::fs::read(&zip).expect("read"),
-            before,
-            "the zip is left alone"
-        );
+        assert_eq!(std::fs::read(&zip).expect("read"), before, "the zip is left alone");
     }
 
     #[test]
@@ -2561,11 +2361,7 @@ mod tests {
 
     #[test]
     fn a_pasted_link_goes_in_as_a_link_and_not_as_what_it_points_at() {
-        let links = [
-            ("ln", "-> big.txt"),
-            ("dead", "-> gone"),
-            ("big.txt", "target"),
-        ];
+        let links = [("ln", "-> big.txt"), ("dead", "-> gone"), ("big.txt", "target")];
         let (t, zip) = zip_of(&[("a.txt", "a")], &links);
         pasting(&zip, &["ln", "dead"]).expect("written");
         let out = t.path().join("out");
@@ -2579,10 +2375,7 @@ mod tests {
             .expect("bsdtar runs");
         assert!(status.success());
         let says = |n: &str| std::fs::read_link(out.join(n)).expect("a link");
-        assert_eq!(
-            (says("ln"), says("dead")),
-            ("big.txt".into(), "gone".into())
-        );
+        assert_eq!((says("ln"), says("dead")), ("big.txt".into(), "gone".into()));
         assert!(!out.join("big.txt").exists());
         let target = std::fs::read_to_string(t.path().join("src/big.txt"));
         assert_eq!(target.expect("read"), "target");
@@ -2614,10 +2407,7 @@ mod tests {
                 over,
             };
             rewrite(&zip, &[adding], &meter(), Bound::default()).expect("written");
-            assert_eq!(
-                (held(&zip), lists("n.txt")),
-                (with_d.map(String::from).into(), file)
-            );
+            assert_eq!((held(&zip), lists("n.txt")), (with_d.map(String::from).into(), file));
         }
     }
 
@@ -2626,16 +2416,9 @@ mod tests {
         let (t, zip) = zip_of(&[("n.txt", "-> d")], &[("n.txt", "-> d")]);
         let src = t.path().join("src");
         by_hand(&zip, &["-C", src.to_str().expect("utf-8"), "n.txt"]);
-        assert_eq!(
-            held(&zip),
-            ["n.txt", "n.txt"],
-            "as two older pastes left it"
-        );
+        assert_eq!(held(&zip), ["n.txt", "n.txt"], "as two older pastes left it");
         pasting(&zip, &["n.txt"]).expect("written");
-        assert_eq!(
-            (held(&zip), RAN.take().len()),
-            (vec!["n.txt".to_string()], 1)
-        );
+        assert_eq!((held(&zip), RAN.take().len()), (vec!["n.txt".to_string()], 1));
 
         std::fs::write(&zip, EMPTY_ZIP).expect("write");
         let added = pasted(&zip, &["n.txt"]);
@@ -2700,23 +2483,13 @@ mod tests {
             over: Over::Replaces,
         }];
         let reads = |argvs: &[Vec<OsString>]| -> Vec<bool> {
-            (argvs.iter())
-                .map(|a| a.iter().any(|w| w.as_bytes().starts_with(b"@")))
-                .collect()
+            (argvs.iter()).map(|a| a.iter().any(|w| w.as_bytes().starts_with(b"@"))).collect()
         };
         let adds = (&adds[..], "mark");
         let argvs = stages(&work(), None, adds, (&[], None)).expect("stages");
-        assert_eq!(
-            reads(&argvs),
-            [false],
-            "the one stage adds and reads no archive"
-        );
+        assert_eq!(reads(&argvs), [false], "the one stage adds and reads no archive");
         let argvs = stages(&work(), Some(Vec::new()), adds, (&[], None)).expect("stages");
-        assert_eq!(
-            reads(&argvs),
-            [true, true],
-            "a kept zip is read and passed on"
-        );
+        assert_eq!(reads(&argvs), [true, true], "a kept zip is read and passed on");
     }
 
     fn events(job: ArchiveJob) -> Vec<ArchiveEvent> {
@@ -2791,24 +2564,15 @@ mod tests {
             named.sort();
             assert_eq!(named, [Path::new("d/pipe"), Path::new(shut)]);
             let own = |all: &[(PathBuf, bool, u32, u64)]| {
-                all.iter()
-                    .find(|e| e.0 == Path::new("d/shut/x.txt"))
-                    .cloned()
+                all.iter().find(|e| e.0 == Path::new("d/shut/x.txt")).cloned()
             };
-            assert_eq!(
-                own(&stored(&zip)),
-                own(&before.1),
-                "the zip's own file stays"
-            );
+            assert_eq!(own(&stored(&zip)), own(&before.1), "the zip's own file stays");
             assert!(held(&zip).contains(&"d/a.txt".to_string()));
 
             let landed = std::fs::read(&zip).expect("read");
             let nothing = answered(adds(shut), Decision::Skip);
             assert!(
-                matches!(
-                    &nothing[..],
-                    [ArchiveEvent::Unread { .. }, ArchiveEvent::Finished]
-                ),
+                matches!(&nothing[..], [ArchiveEvent::Unread { .. }, ArchiveEvent::Finished]),
                 "{nothing:?}"
             );
             assert_eq!(std::fs::read(&zip).expect("read"), landed);
@@ -2830,10 +2594,7 @@ mod tests {
             "a timeout gets a box"
         );
         let cancelled = ArchiveJob::rewriting("t", zip, || {}, |_, _| Err(Unwritten::Cancelled));
-        assert!(matches!(
-            events(cancelled).as_slice(),
-            [ArchiveEvent::Finished]
-        ));
+        assert!(matches!(events(cancelled).as_slice(), [ArchiveEvent::Finished]));
     }
 
     #[test]
@@ -2854,9 +2615,7 @@ mod tests {
             let zip = zip.clone();
             move || paste(&zip, &["b.txt"])
         });
-        renaming
-            .recv_timeout(Duration::from_secs(60))
-            .expect("the first reaches its rename");
+        renaming.recv_timeout(Duration::from_secs(60)).expect("the first reaches its rename");
         let second = std::thread::spawn({
             let zip = zip.clone();
             move || paste(&zip, &["c.txt"])
@@ -2866,10 +2625,7 @@ mod tests {
         // The second passes its rename too, once the first has put its zip in place.
         go.send(()).unwrap();
         let (first, second) = (first.join().unwrap(), second.join().unwrap());
-        assert!(
-            waited.is_ok(),
-            "the second waits while the first holds the zip"
-        );
+        assert!(waited.is_ok(), "the second waits while the first holds the zip");
         assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
         assert_eq!(held(&zip), ["a.txt", "b.txt", "c.txt"]);
     }
@@ -2936,10 +2692,7 @@ mod tests {
                 panic!("{temps:?}");
             };
             let name = temp.file_name().unwrap().to_string_lossy();
-            assert!(
-                out.unwrap_err().contains(&*name),
-                "the error names the only copy"
-            );
+            assert!(out.unwrap_err().contains(&*name), "the error names the only copy");
             assert_eq!(held(temp), both);
 
             age(temp);
@@ -3063,10 +2816,7 @@ mod tests {
         });
         let until = Instant::now() + Duration::from_secs(30);
         while tries.load(Ordering::SeqCst) < 24 {
-            assert!(
-                Instant::now() < until,
-                "the wait goes on past six deadlines"
-            );
+            assert!(Instant::now() < until, "the wait goes on past six deadlines");
             std::thread::sleep(Duration::from_millis(5));
         }
         drop(refused);
@@ -3082,10 +2832,7 @@ mod tests {
         m: &Arc<Meter>,
         deadline: Duration,
         clock: &crate::progress::Clock,
-    ) -> (
-        std::sync::mpsc::Receiver<()>,
-        Arc<std::sync::atomic::AtomicBool>,
-    ) {
+    ) -> (std::sync::mpsc::Receiver<()>, Arc<std::sync::atomic::AtomicBool>) {
         let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (gave_up, given) = std::sync::mpsc::channel();
         crate::progress::watch(m, &ended, deadline, clock.clone(), "packing", move |_| {
@@ -3100,15 +2847,9 @@ mod tests {
         let (t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
         let big = t.path().join("made/big");
         let noise = std::fs::File::open("/dev/urandom").unwrap();
-        std::io::copy(
-            &mut noise.take(32 << 20),
-            &mut std::fs::File::create(&big).unwrap(),
-        )
-        .unwrap();
-        by_hand(
-            &zip,
-            &["-C", t.path().join("made").to_str().unwrap(), "big"],
-        );
+        std::io::copy(&mut noise.take(32 << 20), &mut std::fs::File::create(&big).unwrap())
+            .unwrap();
+        by_hand(&zip, &["-C", t.path().join("made").to_str().unwrap(), "big"]);
         let added = pasted(&zip, &["b.txt"]);
 
         let (m, clock) = (meter(), crate::progress::Clock::held());
@@ -3151,11 +2892,7 @@ mod tests {
             (std::fs::File::open(&zip).unwrap(), out),
             (&[], &[]),
             (60, 1 << 20),
-            Written {
-                from: 0,
-                total: Totals::default(),
-                packed: false,
-            },
+            Written { from: 0, total: Totals::default(), packed: false },
             &m,
         );
         crate::extract::tests::LOOKED.set(None);
@@ -3177,17 +2914,10 @@ mod tests {
             };
             let got = run(
                 &[child(first), child(last)],
-                (
-                    std::fs::File::open("/dev/null").unwrap(),
-                    tempfile::tempfile().unwrap(),
-                ),
+                (std::fs::File::open("/dev/null").unwrap(), tempfile::tempfile().unwrap()),
                 (&[], &[]),
                 (60, 1 << 20),
-                Written {
-                    from: 0,
-                    total: Totals::default(),
-                    packed: false,
-                },
+                Written { from: 0, total: Totals::default(), packed: false },
                 &meter(),
             );
             assert_eq!(got, Err(why.to_string()), "{first}, {last}");
@@ -3217,11 +2947,7 @@ mod tests {
             if deleted {
                 delete_kept(&zip, "a.txt", &undo);
                 let copy = top_copy(&undo);
-                why = tr!(
-                    "archive-undo-kept",
-                    why = why,
-                    copy = copy.display().to_string()
-                );
+                why = tr!("archive-undo-kept", why = why, copy = copy.display().to_string());
             } else {
                 let (wrote, rewrote) = pasting(&zip, &["c.txt"]).unwrap();
                 let Wrote::Added(added) = wrote else {
@@ -3247,11 +2973,8 @@ mod tests {
                     }
                 }
             });
-            let mut job = RemoveJob::start(
-                steps.map(|s| Removal::Undo(Box::new(s))).collect(),
-                None,
-                || {},
-            );
+            let mut job =
+                RemoveJob::start(steps.map(|s| Removal::Undo(Box::new(s))).collect(), None, || {});
             meter.set(job.meter().clone()).unwrap();
             let until = Instant::now() + Duration::from_secs(30);
             let mut got = Vec::new();
@@ -3261,19 +2984,12 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
             DEADLINES.lock().unwrap().retain(|(z, _)| *z != zip);
-            let [
-                RemoveEvent::Failed { index: 0, error },
-                RemoveEvent::Finished,
-            ] = &got[..]
-            else {
+            let [RemoveEvent::Failed { index: 0, error }, RemoveEvent::Finished] = &got[..] else {
                 panic!("a failure and the end, not {got:?}");
             };
             assert_eq!(reprisekit::ioerr::why(error), why);
             let left = undo.put_back(u, running, 0, Some(error), Default::default());
-            assert!(
-                left.is_some() && undo.label() == label,
-                "it can be tried again"
-            );
+            assert!(left.is_some() && undo.label() == label, "it can be tried again");
             assert_eq!(std::fs::read(&zip).unwrap(), before);
         }
     }
@@ -3296,9 +3012,7 @@ mod tests {
             let zip = zip.clone();
             move || paste(&zip, &["b.txt"])
         });
-        renaming
-            .recv_timeout(Duration::from_secs(60))
-            .expect("the paste reaches its rename");
+        renaming.recv_timeout(Duration::from_secs(60)).expect("the paste reaches its rename");
         let m = meter();
         let save = std::thread::spawn({
             let (zip, m) = (zip.clone(), m.clone());
@@ -3322,10 +3036,7 @@ mod tests {
         std::fs::write(&tmp, "theirs").unwrap();
         let why = kept_apart(Temp(tmp.clone()), &zip);
         assert!(why.ends_with("was kept as a (2).zip."), "{why}");
-        assert_eq!(
-            std::fs::read(t.path().join("a (2).zip")).unwrap(),
-            b"theirs"
-        );
+        assert_eq!(std::fs::read(t.path().join("a (2).zip")).unwrap(), b"theirs");
         assert!(!tmp.exists());
         assert_eq!(temp_of("a (2).zip"), None);
     }
@@ -3338,8 +3049,7 @@ mod tests {
         paste(&long, &["b.txt"]).unwrap();
         assert_eq!(held(&long), ["a.txt", "b.txt"]);
         let (f, left) = crate::ops::create_temp_ending(&long, None, TEMP_SUFFIX).unwrap();
-        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60))
-            .unwrap();
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(60)).unwrap();
         drop(f);
         sweep_temps(long.parent().unwrap(), &long, Duration::from_secs(1));
         assert!(!left.exists(), "{}", left.display());
@@ -3355,10 +3065,7 @@ mod tests {
         let free = rename_free(&tmp, (t.path(), OsStr::new("a.zip")), |n| n == "a.zip");
         assert_eq!(free.unwrap(), "a (3).zip");
         assert_eq!(std::fs::read(t.path().join("a (2).zip")).unwrap(), b"other");
-        assert_eq!(
-            std::fs::read(t.path().join("a (3).zip")).unwrap(),
-            b"theirs"
-        );
+        assert_eq!(std::fs::read(t.path().join("a (3).zip")).unwrap(), b"theirs");
     }
 
     #[test]
@@ -3366,10 +3073,7 @@ mod tests {
         let (_t, zip) = zip_of(&[("a.txt", "a")], &[("b.txt", "b")]);
         let other = zip.with_file_name("other.zip");
         std::fs::copy(&zip, &other).unwrap();
-        by_hand(
-            &other,
-            &["-C", zip.with_file_name("src").to_str().unwrap(), "b.txt"],
-        );
+        by_hand(&other, &["-C", zip.with_file_name("src").to_str().unwrap(), "b.txt"]);
         let theirs = std::fs::read(&other).unwrap();
         let _hook = hook(&zip, {
             let (zip, other) = (zip.clone(), other.clone());
@@ -3381,11 +3085,7 @@ mod tests {
         });
         let out = paste(&zip, &["b.txt"]);
         assert_eq!(out.err(), Some(tr!("archive-update-changed")));
-        assert_eq!(
-            std::fs::read(&zip).unwrap(),
-            theirs,
-            "the zip put there stays"
-        );
+        assert_eq!(std::fs::read(&zip).unwrap(), theirs, "the zip put there stays");
         let left: Vec<_> = std::fs::read_dir(zip.parent().unwrap())
             .unwrap()
             .flatten()
@@ -3396,11 +3096,9 @@ mod tests {
 
     /// Every entry `zip` holds by its central directory: path, folder, CRC-32 and size.
     fn stored(zip: &Path) -> Vec<(PathBuf, bool, u32, u64)> {
-        let mut all: Vec<_> = (archive::zip_stored(zip)
-            .expect("a central directory")
-            .iter())
-        .map(|s| (s.path.clone(), s.folder, s.crc, s.size))
-        .collect();
+        let mut all: Vec<_> = (archive::zip_stored(zip).expect("a central directory").iter())
+            .map(|s| (s.path.clone(), s.folder, s.crc, s.size))
+            .collect();
         all.sort();
         all
     }
@@ -3456,17 +3154,11 @@ mod tests {
         let before = (stored(&zip), modes(&zip));
         let gone = kept(&zip, &["docs", ODD], &keep);
         assert_eq!(held(&zip), ["docs2/c.txt", "top.txt"]);
-        assert_eq!(
-            gone.entries.roots,
-            [PathBuf::from(ODD), PathBuf::from("docs")]
-        );
+        assert_eq!(gone.entries.roots, [PathBuf::from(ODD), PathBuf::from("docs")]);
         assert!(gone.copy.starts_with(&keep), "the copy is in its folder");
         put_back(&zip, &gone, &meter()).expect("Undo puts them back");
         assert_eq!((stored(&zip), modes(&zip)), before);
-        assert!(
-            !gone.copy.exists(),
-            "the copy goes once its entries are back"
-        );
+        assert!(!gone.copy.exists(), "the copy goes once its entries are back");
     }
 
     #[test]
@@ -3489,29 +3181,16 @@ mod tests {
         gone.zip = rewrote.left;
         let before = std::fs::read(&zip).expect("read");
         let refused = put_back(&zip, &gone, &meter()).expect_err("a.txt is taken");
-        assert_eq!(
-            refused.why(),
-            "'a.txt' cannot go back: an item of that name is there now."
-        );
+        assert_eq!(refused.why(), "'a.txt' cannot go back: an item of that name is there now.");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
         assert!(gone.copy.exists(), "a refused Undo keeps the copy");
 
         let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
         let gone = kept(&zip, &["a.txt"], &t.path().join("keep"));
-        by_hand(
-            &gone.copy,
-            &[
-                "-C",
-                t.path().join("made").to_str().expect("utf-8"),
-                "b.txt",
-            ],
-        );
+        by_hand(&gone.copy, &["-C", t.path().join("made").to_str().expect("utf-8"), "b.txt"]);
         let before = std::fs::read(&zip).expect("read");
         let refused = put_back(&zip, &gone, &meter()).expect_err("the copy holds more");
-        assert_eq!(
-            refused.why(),
-            "the copy of 'a.txt' kept for Undo is gone or has changed."
-        );
+        assert_eq!(refused.why(), "the copy of 'a.txt' kept for Undo is gone or has changed.");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
     }
 
@@ -3543,13 +3222,10 @@ mod tests {
 
     #[test]
     fn a_delete_past_what_undo_keeps_deletes_nothing_unless_asked_for_good() {
-        let files: Vec<(String, String)> = (0..=MOST_ROOTS)
-            .map(|i| (format!("{i}"), "x".into()))
-            .collect();
-        let files: Vec<(&str, &str)> = files
-            .iter()
-            .map(|(n, b)| (n.as_str(), b.as_str()))
-            .collect();
+        let files: Vec<(String, String)> =
+            (0..=MOST_ROOTS).map(|i| (format!("{i}"), "x".into())).collect();
+        let files: Vec<(&str, &str)> =
+            files.iter().map(|(n, b)| (n.as_str(), b.as_str())).collect();
         let (t, zip) = zip_of(&files, &[]);
         let before = std::fs::read(&zip).expect("read");
         let many: Vec<PathBuf> = files.iter().map(|(n, _)| PathBuf::from(n)).collect();
@@ -3571,10 +3247,7 @@ mod tests {
             crc: None,
         };
         let roots = [PathBuf::from("a.txt")];
-        assert_eq!(
-            delete_undo(&[entry(KEPT_MOST + 1)], &roots),
-            Err(NoUndo::Large)
-        );
+        assert_eq!(delete_undo(&[entry(KEPT_MOST + 1)], &roots), Err(NoUndo::Large));
         assert_eq!(delete_undo(&[entry(KEPT_MOST)], &roots), Ok(()));
     }
 
@@ -3585,10 +3258,7 @@ mod tests {
         let keep = t.path().join("keep");
         std::fs::write(&keep, "a file where the folder goes").expect("write");
         let refused = delete(&zip, &[PathBuf::from("a.txt")], Some(&keep), &meter());
-        assert!(
-            matches!(&refused, Err(Unwritten::Unkept(NoUndo::Unkept(_)))),
-            "{refused:?}"
-        );
+        assert!(matches!(&refused, Err(Unwritten::Unkept(NoUndo::Unkept(_)))), "{refused:?}");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
     }
 
@@ -3603,31 +3273,19 @@ mod tests {
         assert!(
             matches!(
                 &got[..],
-                [
-                    ArchiveEvent::Landed {
-                        undo: ForUndo::Nothing,
-                        ..
-                    },
-                    ArchiveEvent::Finished
-                ]
+                [ArchiveEvent::Landed { undo: ForUndo::Nothing, .. }, ArchiveEvent::Finished]
             ),
             "{got:?}"
         );
         let copy = undo.top(|_, u| match u {
-            crate::undo::Undoable::InZip {
-                wrote: ZipUndo::Deleted(kept),
-                ..
-            } => kept.copy.clone(),
+            crate::undo::Undoable::InZip { wrote: ZipUndo::Deleted(kept), .. } => kept.copy.clone(),
             u => panic!("a Delete in a zip: {u:?}"),
         });
         let copy = copy.expect("the job pushed its entry");
         assert_eq!(copy.parent(), undo.kept_dir().as_deref());
         use std::os::unix::fs::PermissionsExt;
         let mode = |p: &Path| std::fs::metadata(p).expect("stat").permissions().mode() & 0o777;
-        assert_eq!(
-            (mode(copy.parent().expect("its folder")), mode(&copy)),
-            (0o700, 0o600)
-        );
+        assert_eq!((mode(copy.parent().expect("its folder")), mode(&copy)), (0o700, 0o600));
 
         let own = crate::undo::SharedUndo::default();
         let job =
@@ -3636,12 +3294,7 @@ mod tests {
         assert!(
             matches!(
                 &got[..],
-                [
-                    ArchiveEvent::Unkept {
-                        no_undo: NoUndo::Unkept(_)
-                    },
-                    ArchiveEvent::Finished
-                ]
+                [ArchiveEvent::Unkept { no_undo: NoUndo::Unkept(_) }, ArchiveEvent::Finished]
             ),
             "{got:?}"
         );
@@ -3673,10 +3326,7 @@ mod tests {
         let gone = {
             let keep = t.path().join("keep");
             let roots = [bad.clone()];
-            match delete(&zip, &roots, Some(&keep), &meter())
-                .expect("deleted")
-                .0
-            {
+            match delete(&zip, &roots, Some(&keep), &meter()).expect("deleted").0 {
                 Wrote::Deleted(kept, file) => {
                     file.keep();
                     kept
@@ -3690,10 +3340,7 @@ mod tests {
 
         rename(&zip, &bad, OsStr::new("b.txt"), &meter()).expect("renamed");
         renamed(&zip, "d", "e").expect("renamed");
-        assert_eq!(
-            names(),
-            [raw(b"a.txt"), raw(b"b.txt"), raw(b"e/caf\x82.txt")]
-        );
+        assert_eq!(names(), [raw(b"a.txt"), raw(b"b.txt"), raw(b"e/caf\x82.txt")]);
 
         let key = Key::new(zeroize::Zeroizing::new("pw".into())).expect("a key");
         rekeyed(&zip, &Password::Add(key.clone()), &meter()).expect("a password");
@@ -3713,10 +3360,7 @@ mod tests {
         let outside: Vec<(&str, &str)> = outside.iter().map(|n| (n.as_str(), "new")).collect();
         let (t, zip) = zip_of(&files, &outside);
         let gone = kept(&zip, &["folder"], &t.path().join("keep"));
-        assert_eq!(
-            (held(&zip), RAN.take()),
-            (own.map(String::from).into(), vec![1, 0])
-        );
+        assert_eq!((held(&zip), RAN.take()), (own.map(String::from).into(), vec![1, 0]));
         put_back(&zip, &gone, &meter()).expect("Undo puts them back");
         assert_eq!(held(&zip).len(), 1003);
 
@@ -3724,27 +3368,15 @@ mod tests {
             .map(|i| Adding {
                 dir: t.path().join("src").join(i.to_string()),
                 names: vec![format!("n{i}").into()],
-                under: if i % 2 == 0 {
-                    ODD.into()
-                } else {
-                    PathBuf::new()
-                },
-                over: if i % 3 == 0 {
-                    Over::Keeps
-                } else {
-                    Over::Replaces
-                },
+                under: if i % 2 == 0 { ODD.into() } else { PathBuf::new() },
+                over: if i % 3 == 0 { Over::Keeps } else { Over::Replaces },
             })
             .collect();
         rewrite(&zip, &adds, &meter(), Bound::default()).expect("written");
         assert_eq!(RAN.take().len(), 2);
         let held = held(&zip);
         assert_eq!(held.len(), 1003 + 50);
-        for name in own
-            .map(String::from)
-            .into_iter()
-            .chain([format!("{ODD}/n48"), "n49".into()])
-        {
+        for name in own.map(String::from).into_iter().chain([format!("{ODD}/n48"), "n49".into()]) {
             assert!(held.contains(&name), "{name}");
         }
     }
@@ -3764,14 +3396,8 @@ mod tests {
 
     #[test]
     fn delete_rename_and_their_undo_keep_a_zips_dot_slash_names() {
-        let (t, zip) = zip_of(
-            &[
-                ("docs/a.txt", "a"),
-                ("docs/sub/b.txt", "bb"),
-                ("top.txt", "top"),
-            ],
-            &[],
-        );
+        let (t, zip) =
+            zip_of(&[("docs/a.txt", "a"), ("docs/sub/b.txt", "bb"), ("top.txt", "top")], &[]);
         let status = std::process::Command::new("bsdtar")
             .args(["-c", "--format", "zip", "-f"])
             .arg(&zip)
@@ -3792,13 +3418,7 @@ mod tests {
         };
         assert_eq!(
             held(&zip),
-            [
-                "papers",
-                "papers/a.txt",
-                "papers/sub",
-                "papers/sub/b.txt",
-                "top.txt"
-            ]
+            ["papers", "papers/a.txt", "papers/sub", "papers/sub/b.txt", "top.txt"]
         );
         rename_back(&zip, &from, &now, &meter()).expect("Undo renames it back");
         assert_eq!((stored(&zip), modes(&zip)), before);
@@ -3823,22 +3443,12 @@ mod tests {
     /// Deletes `root` from `zip` on a job keeping its copy for `undo`, which takes its entry.
     fn delete_kept(zip: &Path, root: &str, undo: &crate::undo::SharedUndo) {
         let keep = Keep::Copy(undo.clone());
-        let got = events(ArchiveJob::delete_in_zip(
-            zip.to_path_buf(),
-            vec![root.into()],
-            keep,
-            || {},
-        ));
+        let got =
+            events(ArchiveJob::delete_in_zip(zip.to_path_buf(), vec![root.into()], keep, || {}));
         assert!(
             matches!(
                 &got[..],
-                [
-                    ArchiveEvent::Landed {
-                        undo: ForUndo::Nothing,
-                        ..
-                    },
-                    ArchiveEvent::Finished
-                ]
+                [ArchiveEvent::Landed { undo: ForUndo::Nothing, .. }, ArchiveEvent::Finished]
             ),
             "{got:?}"
         );
@@ -3847,10 +3457,7 @@ mod tests {
     /// The copy the Delete on top of `undo` keeps.
     fn top_copy(undo: &crate::undo::SharedUndo) -> PathBuf {
         let copy = undo.top(|_, u| match u {
-            crate::undo::Undoable::InZip {
-                wrote: ZipUndo::Deleted(kept),
-                ..
-            } => kept.copy.clone(),
+            crate::undo::Undoable::InZip { wrote: ZipUndo::Deleted(kept), .. } => kept.copy.clone(),
             u => panic!("a Delete in a zip: {u:?}"),
         });
         copy.expect("an entry")
@@ -3910,10 +3517,7 @@ mod tests {
         let job = ArchiveJob::delete_in_zip(zip.clone(), vec!["b.txt".into()], keep, || {});
         let until = Instant::now() + Duration::from_secs(5);
         while job.meter().phase() != Phase::Waiting {
-            assert!(
-                Instant::now() < until,
-                "the job says it waits for the history"
-            );
+            assert!(Instant::now() < until, "the job says it waits for the history");
             std::thread::sleep(Duration::from_millis(5));
         }
         drop(lock);
@@ -3921,21 +3525,11 @@ mod tests {
         assert!(
             matches!(
                 &got[..],
-                [
-                    ArchiveEvent::Landed {
-                        undo: ForUndo::Nothing,
-                        ..
-                    },
-                    ArchiveEvent::Finished
-                ]
+                [ArchiveEvent::Landed { undo: ForUndo::Nothing, .. }, ArchiveEvent::Finished]
             ),
             "{got:?}"
         );
-        assert_eq!(
-            undo.label(),
-            Some(crate::undo::Label::Delete),
-            "a retried push lands"
-        );
+        assert_eq!(undo.label(), Some(crate::undo::Label::Delete), "a retried push lands");
     }
 
     #[test]
@@ -3953,10 +3547,7 @@ mod tests {
         );
         let got = events(save);
         assert!(
-            matches!(
-                &got[..],
-                [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
-            ),
+            matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
             "{got:?}"
         );
         undo_top(&undo).expect("Undo puts a.txt back into the saved zip");
@@ -3981,10 +3572,7 @@ mod tests {
         );
         let got = events(save);
         assert!(
-            matches!(
-                &got[..],
-                [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]
-            ),
+            matches!(&got[..], [ArchiveEvent::Landed { .. }, ArchiveEvent::Finished]),
             "{got:?}"
         );
         let refused = undo_top(&undo).expect_err("another zip").to_string();
@@ -4016,13 +3604,8 @@ mod tests {
         }];
         let shown = Arc::new(archive::list(&zip, &meter()).expect("it lists"));
         let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, shown, || {}));
-        let [
-            ArchiveEvent::Landed {
-                undo: ForUndo::Entry(paste),
-                ..
-            },
-            ArchiveEvent::Finished,
-        ] = &got[..]
+        let [ArchiveEvent::Landed { undo: ForUndo::Entry(paste), .. }, ArchiveEvent::Finished] =
+            &got[..]
         else {
             panic!("a paste with an undo entry: {got:?}");
         };
@@ -4056,10 +3639,7 @@ mod tests {
         let shown = Arc::new(archive::list(&zip, &meter()).expect("it lists"));
         let got = events(ArchiveJob::add_to_zip(zip.clone(), adds, shown, || {}));
         let [
-            ArchiveEvent::Landed {
-                undo: ForUndo::Rewrote(at, rewrote),
-                ..
-            },
+            ArchiveEvent::Landed { undo: ForUndo::Rewrote(at, rewrote), .. },
             ArchiveEvent::Finished,
         ] = &got[..]
         else {
@@ -4075,10 +3655,7 @@ mod tests {
     fn undo_of_a_delete_refuses_a_file_on_its_inode_written_since() {
         let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[]);
         let gone = kept(&zip, &["a.txt"], &t.path().join("keep"));
-        let same = std::fs::File::options()
-            .write(true)
-            .open(&zip)
-            .expect("open");
+        let same = std::fs::File::options().write(true).open(&zip).expect("open");
         let later = std::time::SystemTime::now() + Duration::from_secs(60);
         same.set_modified(later).expect("set its time");
         let refused = put_back(&zip, &gone, &meter()).expect_err("another file");
@@ -4106,10 +3683,7 @@ mod tests {
                 "it is not the compressed folder 'a.txt' was deleted from: another file took its \
                  place since.",
             ),
-            (
-                changed,
-                "the copy of 'a.txt' kept for Undo is gone or has changed.",
-            ),
+            (changed, "the copy of 'a.txt' kept for Undo is gone or has changed."),
             (gone, ""),
         ];
         for (spoil, why) in cases {
@@ -4131,11 +3705,7 @@ mod tests {
             );
             assert!(held(&out).contains(&"a.txt".into()), "the copy is set out");
             assert!(!copy.exists());
-            assert_eq!(
-                undo.label(),
-                Some(crate::undo::Label::New),
-                "the Delete's step is gone"
-            );
+            assert_eq!(undo.label(), Some(crate::undo::Label::New), "the Delete's step is gone");
         }
 
         let (t, zip) = zip_of(&[("a.txt", "a"), ("b.txt", "b")], &[("a.txt", "new")]);
@@ -4171,10 +3741,7 @@ mod tests {
         std::fs::remove_file(&zip).expect("remove");
         assert!(edits::never_back(&zip, &gone), "removed from its folder");
         gone.zip.dev ^= 1;
-        assert!(
-            !edits::never_back(&zip, &gone),
-            "its folder is a mount point left behind"
-        );
+        assert!(!edits::never_back(&zip, &gone), "its folder is a mount point left behind");
     }
 
     #[test]
@@ -4187,28 +3754,19 @@ mod tests {
         big.set_len(edits::COPIES_MOST).expect("a sparse copy");
         let before = std::fs::read(&zip).expect("read");
         let refused = deleted(&zip, &["a.txt"], &keep).err().unwrap_or_default();
-        assert!(
-            refused.contains("the copies kept for earlier Deletes already take"),
-            "{refused}"
-        );
+        assert!(refused.contains("the copies kept for earlier Deletes already take"), "{refused}");
         assert_eq!(std::fs::read(&zip).expect("read"), before);
     }
 
     #[test]
     fn a_rename_moves_a_folder_keeping_each_entrys_crc_and_mode_and_undo_moves_it_back() {
-        let (_t, zip) = zip_of(
-            &[("d/a.txt", "a"), ("d/sub/b.txt", "bb"), ("dx/c.txt", "c")],
-            &[],
-        );
+        let (_t, zip) = zip_of(&[("d/a.txt", "a"), ("d/sub/b.txt", "bb"), ("dx/c.txt", "c")], &[]);
         let before = (stored(&zip), modes(&zip));
         let Ok(Wrote::Renamed { from, now }) = renamed(&zip, "d", ODD) else {
             panic!("a rename with an undo entry");
         };
         let odd = |p: &str| format!("{ODD}{p}");
-        assert_eq!(
-            held(&zip),
-            [odd("/a.txt"), odd("/sub/b.txt"), "dx/c.txt".into()]
-        );
+        assert_eq!(held(&zip), [odd("/a.txt"), odd("/sub/b.txt"), "dx/c.txt".into()]);
         rename_back(&zip, &from, &now, &meter()).expect("Undo renames it back");
         assert_eq!((stored(&zip), modes(&zip)), before);
     }
@@ -4267,10 +3825,7 @@ mod tests {
         m.ask(crate::progress::Cause::Item);
         m.set_paused(false);
         std::thread::sleep(Duration::from_millis(900));
-        assert!(
-            !watch.passed() && !m.cancelled(),
-            "the rewrite keeps its time"
-        );
+        assert!(!watch.passed() && !m.cancelled(), "the rewrite keeps its time");
         m.decide(Decision::Skip);
         let until = Instant::now() + Duration::from_secs(60);
         while !watch.passed() {

@@ -20,11 +20,7 @@ fn delete_account() -> msgbox::Fields {
     msgbox::Fields {
         text: "Delete the account Ada?".into(),
         icon: None,
-        buttons: vec![
-            "&Delete Files".into(),
-            "&Keep Files".into(),
-            "Cancel".into(),
-        ],
+        buttons: vec!["&Delete Files".into(), "&Keep Files".into(), "Cancel".into()],
         default: 2,
         shield: [true, true, false],
         ..Default::default()
@@ -81,11 +77,8 @@ pub fn render(s: i32) -> Canvas {
         let x = LABEL_W + box_w + GAP;
         c.blit_canvas(x * s, (y + 4) * s, &l);
 
-        let row = |label: &str, enabled: bool| Row {
-            enabled,
-            shield: true,
-            ..Row::new(label, None)
-        };
+        let row =
+            |label: &str, enabled: bool| Row { enabled, shield: true, ..Row::new(label, None) };
         let tp = TaskPane {
             sections: vec![Section::links(
                 "Tasks",
@@ -108,9 +101,7 @@ pub fn render(s: i32) -> Canvas {
             left: vec![
                 commandbar::Item::new("Organize", 0).drop(Drop::Menu),
                 commandbar::Item::new("Add a printer", 1).shield(true),
-                commandbar::Item::new("Pause printing", 2)
-                    .shield(true)
-                    .enabled(false),
+                commandbar::Item::new("Pause printing", 2).shield(true).enabled(false),
             ],
             ..Default::default()
         };
@@ -127,9 +118,7 @@ pub fn render(s: i32) -> Canvas {
             MenuItem::item("&Open").bold(true),
             MenuItem::Separator,
             MenuItem::item("Set as De&fault Printer").shield(true),
-            MenuItem::item("Pa&use Printing")
-                .shield(true)
-                .enabled(false),
+            MenuItem::item("Pa&use Printing").shield(true).enabled(false),
             MenuItem::item("P&roperties"),
         ];
         let style = MenuStyle::context_for(base, &rows).fit(&one, &rows, base.fonts.size_px, 300);

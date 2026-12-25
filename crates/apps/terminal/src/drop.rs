@@ -15,10 +15,7 @@ fn kind_for(o: Offered) -> Option<DropKind> {
 }
 
 pub(crate) fn enter(ev: &Event) -> Option<Accept> {
-    let Event::DragEnter {
-        offered, source, ..
-    } = ev
-    else {
+    let Event::DragEnter { offered, source, .. } = ev else {
         return None;
     };
     kind_for(*offered).map(|k| repriseapp::fielddrop::accept_as(k, *source))
@@ -62,10 +59,7 @@ mod tests {
             PathBuf::from("/home/u/My Files"),
             PathBuf::from("/home/u/it's"),
         ]);
-        assert_eq!(
-            typed(&files),
-            "/home/u/notes.txt '/home/u/My Files' '/home/u/it'\\''s' "
-        );
+        assert_eq!(typed(&files), "/home/u/notes.txt '/home/u/My Files' '/home/u/it'\\''s' ");
     }
 
     #[test]
@@ -99,11 +93,7 @@ mod tests {
             x: 0,
             y: 0,
             offered: offered(true, false, false),
-            source: Actions {
-                copy: true,
-                move_: true,
-                ask: false,
-            },
+            source: Actions { copy: true, move_: true, ask: false },
             action: None,
             own: false,
         };

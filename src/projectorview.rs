@@ -46,10 +46,7 @@ impl ProjectorView {
 }
 
 fn place(area: Rect, size: (i32, i32)) -> (i32, i32) {
-    (
-        area.x + (area.width - size.0) / 2,
-        area.y + (area.height - size.1) / 2,
-    )
+    (area.x + (area.width - size.0) / 2, area.y + (area.height - size.1) / 2)
 }
 
 /// `mods` are the bind's modifiers. Opens the switcher, or moves to the next choice while open.
@@ -58,11 +55,7 @@ pub fn bind(state: &mut State, mods: u32) {
         if let Some(s) = state.projector.shown.as_mut() {
             s.moved = true;
         }
-        let e = state
-            .projector
-            .shown
-            .as_mut()
-            .map(|s| s.model.key(Key::Next));
+        let e = state.projector.shown.as_mut().map(|s| s.model.key(Key::Next));
         if let Some(e) = e {
             act(state, e);
         }
@@ -79,19 +72,13 @@ fn open(state: &mut State, mods: u32) {
     state.close_menu();
     crate::snappickerview::hide(state);
     let p = state.pointer_location();
-    let Some(output) = state
-        .output_at(p.x, p.y)
-        .or_else(|| state.console_primary())
-    else {
+    let Some(output) = state.output_at(p.x, p.y).or_else(|| state.console_primary()) else {
         return;
     };
     let (now, connected) = state.projection();
     let model = Projector::new(now, connected);
     let layout = ProjectorLayout::compute(state.config.theme.text);
-    let at = place(
-        state.usable_area(Some(&output)),
-        (layout.width, layout.height),
-    );
+    let at = place(state.usable_area(Some(&output)), (layout.width, layout.height));
     let scene = &mut state.scene;
     let tree = scene.tree_create(state.layers.menu);
     scene.set_data(tree, Some(SceneOwner::Projector));
@@ -251,10 +238,7 @@ mod tests {
     #[test]
     fn the_panel_sits_in_the_middle_of_the_usable_area() {
         assert_eq!(place(Rect::new(0, 0, 1920, 1050), (400, 120)), (760, 465));
-        assert_eq!(
-            place(Rect::new(1920, 30, 1280, 994), (400, 120)),
-            (2360, 467)
-        );
+        assert_eq!(place(Rect::new(1920, 30, 1280, 994), (400, 120)), (2360, 467));
     }
 
     fn lit(h: &Harness) -> Projection {
@@ -316,12 +300,7 @@ mod tests {
         h.state.move_to(a.id, 1920 + 140, 60);
         h.pointer_to(1920.0 + 640.0, 360.0);
         bind(&mut h.state, keys::MOD_LOGO);
-        let s = h
-            .state
-            .projector
-            .shown
-            .as_ref()
-            .expect("the switcher opens");
+        let s = h.state.projector.shown.as_ref().expect("the switcher opens");
         let i = (Projection::ALL.iter())
             .position(|&p| p == Projection::Duplicate)
             .expect("a Duplicate tile");
@@ -340,11 +319,7 @@ mod tests {
         );
         h.button(BTN_LEFT, false);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.buttons,
-            [],
-            "a hears neither the press nor the release"
-        );
+        assert_eq!(c.side.buttons, [], "a hears neither the press nor the release");
         let pointer = h.state.seat.get_pointer().expect("a pointer");
         assert!(!pointer.is_grabbed(), "no click grab is left");
     }

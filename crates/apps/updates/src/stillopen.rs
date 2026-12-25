@@ -20,10 +20,7 @@ pub struct Programs {
 
 impl Programs {
     pub fn new(id: &str, name: &str) -> Programs {
-        Programs {
-            named: vec![(id.into(), shown_line(name, NAME_MAX))],
-            snap: None,
-        }
+        Programs { named: vec![(id.into(), shown_line(name, NAME_MAX))], snap: None }
     }
 
     pub fn add(&mut self, entries: &Entries) {
@@ -122,10 +119,7 @@ mod tests {
     #[test]
     fn an_app_of_the_snap_without_an_entry_counts_and_one_of_another_instance_does_not() {
         let uuid = "8e9cd6a2-e943-4957-ace9-1bdf78a5316c";
-        let programs = Programs {
-            snap: Some("maps".into()),
-            ..Programs::new("maps_maps", "Maps")
-        };
+        let programs = Programs { snap: Some("maps".into()), ..Programs::new("maps_maps", "Maps") };
         let open = |app: &str| open(&programs, &[&format!("snap.{app}-{uuid}.scope")]);
         assert_eq!(open("maps.helper").as_deref(), Some("Maps"));
         assert_eq!(open("maps_two.maps"), None);

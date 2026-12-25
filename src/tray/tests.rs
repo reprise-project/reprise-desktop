@@ -20,16 +20,10 @@ fn a_remembered_icon_file_is_never_read_on_the_loop() {
     let file = "/srv/icons/tray.png";
     let mut icons = IconCache::new(crate::icontheme::IconTheme::load("none", &[]));
     assert!(past_icon(&mut icons, Some(file), 16).is_empty());
-    assert_eq!(
-        icons.take_wanted(),
-        [(file.to_string(), 16), (file.to_string(), 32)]
-    );
+    assert_eq!(icons.take_wanted(), [(file.to_string(), 16), (file.to_string(), 32)]);
     icons.put_file(file, 16, Some(Canvas::new(16, 16)));
     icons.put_file(file, 32, None);
-    let widths: Vec<u32> = past_icon(&mut icons, Some(file), 16)
-        .iter()
-        .map(|s| s.width)
-        .collect();
+    let widths: Vec<u32> = past_icon(&mut icons, Some(file), 16).iter().map(|s| s.width).collect();
     assert_eq!(widths, [16]);
 }
 
@@ -62,11 +56,7 @@ fn a_text_size_or_scale_change_sends_the_new_icon_sizes() {
     crate::configwatch::reload(&mut h.state, large);
     let list = shellview::list_icon_px(h.state.config.theme.controls().text);
     let cell = h.state.config.theme.icon_size();
-    assert_eq!(
-        (cell, list),
-        (23, 25),
-        "the cell and list icons grow at 150%"
-    );
+    assert_eq!((cell, list), (23, 25), "the cell and list icons grow at 150%");
     assert_eq!(sizes(), [vec![cell, list]]);
 
     output.change_current_state(None, None, Some(Scale::Fractional(2.0)), None);
@@ -99,11 +89,7 @@ fn a_remembered_row_takes_its_icon_file_when_it_lands() {
     let mut t = TrayCustomize::new(
         traycustomize::Wording::Classic,
         vec![entry("live", Vec::new())],
-        vec![
-            entry("gone", past),
-            entry("other", Vec::new()),
-            entry("phone", Vec::new()),
-        ],
+        vec![entry("gone", past), entry("other", Vec::new()), entry("phone", Vec::new())],
         None,
         reprisekit::metrics::ControlMetrics::CLASSIC,
     );
@@ -119,34 +105,17 @@ fn a_remembered_row_takes_its_icon_file_when_it_lands() {
         ("live".to_string(), kept(file)),
         ("gone".to_string(), kept(file)),
         ("other".to_string(), kept("/srv/icons/other.png")),
-        (
-            "phone".to_string(),
-            Remembered {
-                art: Some(TrayArt::Phone.id()),
-                ..kept(file)
-            },
-        ),
+        ("phone".to_string(), Remembered { art: Some(TrayArt::Phone.id()), ..kept(file) }),
     ]
     .into_iter()
     .collect();
     icons.put_file(file, 16, Some(Canvas::new(16, 16)));
     let glass = Interface::Glass;
-    assert!(!refill_past(
-        &mut t,
-        &choices,
-        &mut icons,
-        "/srv/icons/else.png",
-        glass
-    ));
+    assert!(!refill_past(&mut t, &choices, &mut icons, "/srv/icons/else.png", glass));
     assert!(refill_past(&mut t, &choices, &mut icons, file, glass));
-    let widths: Vec<Vec<u32>> = (t.entries.iter())
-        .map(|e| e.icon.iter().map(|s| s.width).collect())
-        .collect();
-    assert_eq!(
-        widths,
-        [vec![], vec![16], vec![], vec![]],
-        "a row Glass draws the art of keeps it"
-    );
+    let widths: Vec<Vec<u32>> =
+        (t.entries.iter()).map(|e| e.icon.iter().map(|s| s.width).collect()).collect();
+    assert_eq!(widths, [vec![], vec![16], vec![], vec![]], "a row Glass draws the art of keeps it");
 }
 
 #[test]
@@ -170,16 +139,8 @@ fn a_remembered_reprise_item_shows_the_interfaces_own_picture() {
         assert!(!seen.contains(&drawn), "{i:?} draws its own");
         seen.push(drawn);
     }
-    let bell = row(&TrayArt::Bell {
-        unseen: 0,
-        dnd: false,
-    }
-    .id());
-    assert_eq!(
-        past_art(Interface::Glass, &bell, 24),
-        None,
-        "a compositor cell's id is refused"
-    );
+    let bell = row(&TrayArt::Bell { unseen: 0, dnd: false }.id());
+    assert_eq!(past_art(Interface::Glass, &bell, 24), None, "a compositor cell's id is refused");
 }
 
 #[test]
@@ -217,10 +178,7 @@ fn an_open_customize_list_repictures_its_rows_for_a_new_interface() {
     repicture(&mut t, live, &choices, &mut icons, Interface::Glass);
     let glass = past_art(Interface::Glass, &phone, list).expect("Glass draws the phone");
     assert_eq!(*t.entries[1].icon, glass[..], "Glass's picture");
-    assert_eq!(
-        t.entries[0].icon, live_icon,
-        "a live row takes what it draws"
-    );
+    assert_eq!(t.entries[0].icon, live_icon, "a live row takes what it draws");
     repicture(&mut t, live, &choices, &mut icons, Interface::Classic);
     let classic = past_art(Interface::Classic, &phone, list).expect("Classic draws the phone");
     assert_ne!(classic, glass);
@@ -278,9 +236,7 @@ fn an_open_customize_list_rewords_its_rows_for_a_new_interface() {
     };
     let choices = [("phone".to_string(), phone)].into_iter().collect();
     let words = |t: &TrayCustomize| -> Vec<(String, String)> {
-        (t.entries.iter())
-            .map(|e| (e.name.clone(), e.detail.clone()))
-            .collect()
+        (t.entries.iter()).map(|e| (e.name.clone(), e.detail.clone())).collect()
     };
     let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
     reword(&mut t, Wording::Classic, &[&volume], &choices);
@@ -303,11 +259,7 @@ fn a_balloon_about_a_tray_picture_draws_the_interfaces_own_at_each_size() {
     let mut n = Notification::new(1, "Low battery".into(), String::new());
     n.app_icon = theme_icon.clone();
     let sent = super::closest(&theme_icon, 18);
-    assert_eq!(
-        n.app_icon().at(Interface::Glass, 18),
-        sent,
-        "no art, the sent icon"
-    );
+    assert_eq!(n.app_icon().at(Interface::Glass, 18), sent, "no art, the sent icon");
     n.art = Some(TrayArt::Phone);
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for px in [18, 46, 50, 100] {
@@ -315,20 +267,12 @@ fn a_balloon_about_a_tray_picture_draws_the_interfaces_own_at_each_size() {
             assert_eq!(n.app_icon().at(i, px), Some(own), "{i:?} at {px}");
         }
     }
-    assert_eq!(
-        n.app_icon.as_slice(),
-        theme_icon.as_slice(),
-        "the sent icon is kept"
-    );
+    assert_eq!(n.app_icon.as_slice(), theme_icon.as_slice(), "the sent icon is kept");
 }
 
 #[test]
 fn the_balloon_icon_is_the_picture_else_the_app_icon() {
-    let src = |w: u32| IconSource {
-        width: w,
-        height: w,
-        pixels: Vec::new(),
-    };
+    let src = |w: u32| IconSource { width: w, height: w, pixels: Vec::new() };
     let mut n = Notification::new(1, "s".into(), "b".into());
     n.app_icon = vec![src(16)];
     n.art = Some(TrayArt::Phone);
@@ -343,11 +287,8 @@ use crate::startmenu::MenuItem;
 
 #[test]
 fn a_tray_cell_is_placed_from_the_bars_own_strip() {
-    let right = crate::barplace::place(
-        Rect::new(0, 0, 1920, 1080),
-        reprisekit::taskbar::Edge::Right,
-        60,
-    );
+    let right =
+        crate::barplace::place(Rect::new(0, 0, 1920, 1080), reprisekit::taskbar::Edge::Right, 60);
     assert_eq!(
         bar_cell(right.shown, Rect::new(4, 1000, 16, 16)),
         Rect::new(1864, 1000, 16, 16),
@@ -358,10 +299,7 @@ fn a_tray_cell_is_placed_from_the_bars_own_strip() {
         reprisekit::taskbar::Edge::Bottom,
         30,
     );
-    assert_eq!(
-        bar_cell(bottom.shown, Rect::new(1200, 7, 16, 16)),
-        Rect::new(3120, 697, 16, 16)
-    );
+    assert_eq!(bar_cell(bottom.shown, Rect::new(1200, 7, 16, 16)), Rect::new(3120, 697, 16, 16));
 }
 
 #[test]
@@ -370,21 +308,13 @@ fn a_click_reaches_the_item_at_the_cells_centre_on_the_bars_screen_side_edge() {
     let screen = Rect::new(0, 0, 1920, 1080);
     let bottom = crate::barplace::place(screen, Edge::Bottom, 30);
     let cell = Rect::new(1841, 1057, 16, 16);
-    assert_eq!(
-        bottom.click_point(cell),
-        (1849, 1050),
-        "a bottom bar's top edge"
-    );
+    assert_eq!(bottom.click_point(cell), (1849, 1050), "a bottom bar's top edge");
     let top = crate::barplace::place(screen, Edge::Top, 30);
     let cell = Rect::new(1841, 7, 16, 16);
     assert_eq!(top.click_point(cell), (1849, 30), "a top bar's foot");
     let left = crate::barplace::place(screen, Edge::Left, 60);
     let cell = Rect::new(22, 1000, 16, 16);
-    assert_eq!(
-        left.click_point(cell),
-        (60, 1008),
-        "a left bar's right edge"
-    );
+    assert_eq!(left.click_point(cell), (60, 1008), "a left bar's right edge");
 }
 
 #[test]
@@ -394,9 +324,7 @@ fn an_item_hears_a_click_at_the_point_it_is_given() {
         (BTN_MIDDLE, true, ClickKind::SecondaryActivate),
         (BTN_RIGHT, false, ClickKind::ContextMenu),
     ] {
-        match click_command("a".into(), (1849, 1050), button, has_menu, false, || {
-            "t".into()
-        }) {
+        match click_command("a".into(), (1849, 1050), button, has_menu, false, || "t".into()) {
             Some(TrayCommand::Click { id, x, y, kind, .. }) => assert_eq!(
                 (id.as_str(), x, y, kind),
                 ("a", 1849, 1050, want),
@@ -407,8 +335,7 @@ fn an_item_hears_a_click_at_the_point_it_is_given() {
     }
     assert!(
         matches!(
-            click_command("a".into(), (1849, 1050), BTN_RIGHT, true, false, || "t"
-                .into()),
+            click_command("a".into(), (1849, 1050), BTN_RIGHT, true, false, || "t".into()),
             Some(TrayCommand::GetLayout { parent: 0, .. })
         ),
         "a right click on an item with a menu asks for the menu's layout"
@@ -421,18 +348,10 @@ fn an_item_hears_a_click_at_the_point_it_is_given() {
 
 #[test]
 fn an_activation_carries_a_token_and_a_context_menu_none() {
-    for (button, want) in [
-        (BTN_LEFT, Some("t")),
-        (BTN_MIDDLE, Some("t")),
-        (BTN_RIGHT, None),
-    ] {
+    for (button, want) in [(BTN_LEFT, Some("t")), (BTN_MIDDLE, Some("t")), (BTN_RIGHT, None)] {
         match click_command("a".into(), (0, 0), button, false, false, || "t".into()) {
             Some(TrayCommand::Click { token, .. }) => {
-                assert_eq!(
-                    token.as_deref(),
-                    want,
-                    "button {button:#x} carries {want:?}"
-                )
+                assert_eq!(token.as_deref(), want, "button {button:#x} carries {want:?}")
             }
             other => panic!("button {button:#x}: a click, not {other:?}"),
         }
@@ -443,29 +362,17 @@ fn an_activation_carries_a_token_and_a_context_menu_none() {
 fn clip_cuts_on_a_char_boundary() {
     assert_eq!(clip("héllo".into(), 2), "hé");
     assert_eq!(clip("hi".into(), 5), "hi");
-    assert_eq!(
-        clip("x".repeat(1000), BODY_CHARS).chars().count(),
-        BODY_CHARS
-    );
+    assert_eq!(clip("x".repeat(1000), BODY_CHARS).chars().count(), BODY_CHARS);
 }
 
 #[test]
 fn clip_releases_the_cut_off_capacity() {
     let clipped = clip("x".repeat(1 << 20), 255);
-    assert!(
-        clipped.capacity() < 1024,
-        "clip kept {}",
-        clipped.capacity()
-    );
+    assert!(clipped.capacity() < 1024, "clip kept {}", clipped.capacity());
 }
 
 fn request(id: &str, node: i32, depth: usize, row: usize) -> SubmenuRequest {
-    SubmenuRequest {
-        id: id.into(),
-        node,
-        depth,
-        row,
-    }
+    SubmenuRequest { id: id.into(), node, depth, row }
 }
 
 #[test]
@@ -517,10 +424,7 @@ fn closing_menus_drops_the_requests_they_belong_to() {
 #[test]
 fn split_mnemonic_keys_the_first_single_underscore_and_keeps_doubles() {
     assert_eq!(split_mnemonic("_File"), ("File".into(), Some(0)));
-    assert_eq!(
-        split_mnemonic("Save _As..."),
-        ("Save As...".into(), Some(5))
-    );
+    assert_eq!(split_mnemonic("Save _As..."), ("Save As...".into(), Some(5)));
     assert_eq!(split_mnemonic("100__percent"), ("100_percent".into(), None));
     assert_eq!(split_mnemonic("a__b _c _d"), ("a_b c d".into(), Some(4)));
     assert_eq!(split_mnemonic("Café _Öl"), ("Café Öl".into(), Some(5)));
@@ -576,9 +480,7 @@ fn cells(
     left_out: (usize, usize),
 ) -> Vec<Option<Cell>> {
     let row = Row::new(revealed, &vec![false; items], own, left_out);
-    (0..revealed + items + own.len())
-        .map(|i| row.at(i))
-        .collect()
+    (0..revealed + items + own.len()).map(|i| row.at(i)).collect()
 }
 
 #[test]
@@ -587,21 +489,9 @@ fn revealed_cells_lead_then_the_leading_cells_the_items_and_the_other_cells() {
     let own = [Own::Layout, Own::Displays, Own::Sharing];
     assert_eq!(
         cells(2, 2, &own, (0, 0)),
-        [
-            Hidden(0),
-            Hidden(1),
-            Builtin(0),
-            Item(0),
-            Item(1),
-            Builtin(1),
-            Builtin(2)
-        ]
-        .map(Some)
+        [Hidden(0), Hidden(1), Builtin(0), Item(0), Item(1), Builtin(1), Builtin(2)].map(Some)
     );
-    assert_eq!(
-        cells(0, 0, &own[1..], (0, 0)),
-        [Builtin(0), Builtin(1)].map(Some)
-    );
+    assert_eq!(cells(0, 0, &own[1..], (0, 0)), [Builtin(0), Builtin(1)].map(Some));
 }
 
 #[test]
@@ -619,15 +509,7 @@ fn a_short_bar_drops_its_ordinary_cells_from_the_last_and_keeps_the_live_ones() 
         |left_out| -> Vec<Cell> { cells(0, 3, &own, left_out).into_iter().flatten().collect() };
     assert_eq!(
         left((2, 0)),
-        [
-            Builtin(0),
-            Item(2),
-            Builtin(1),
-            Builtin(2),
-            Builtin(3),
-            Builtin(4),
-            Builtin(5)
-        ]
+        [Builtin(0), Item(2), Builtin(1), Builtin(2), Builtin(3), Builtin(4), Builtin(5)]
     );
     assert_eq!(left((3, 1)), [0, 1, 2, 3, 5].map(Builtin));
     assert_eq!(left((3, 2)), [0, 1, 3, 5].map(Builtin));
@@ -677,14 +559,8 @@ fn a_whole_run_keeps_every_picture() {
 
 #[test]
 fn passive_items_are_hidden_and_the_rest_stay_on_the_bar() {
-    assert_eq!(
-        placement(&item("a", true), Behaviour::Auto, true),
-        Place::Hidden
-    );
-    assert_eq!(
-        placement(&item("a", false), Behaviour::Auto, true),
-        Place::Bar
-    );
+    assert_eq!(placement(&item("a", true), Behaviour::Auto, true), Place::Hidden);
+    assert_eq!(placement(&item("a", false), Behaviour::Auto, true), Place::Bar);
 }
 
 #[test]
@@ -721,18 +597,12 @@ fn balloon(key: &str, app_id: Option<&str>, pid: i32) -> Notification {
 fn a_muted_app_stays_muted_after_it_restarts() {
     let choices = BTreeMap::from([("mailer".to_string(), mute(Some("org.example.Mail")))]);
     let restarted = balloon("Mail", Some("org.example.Mail"), 300);
-    assert!(
-        muted(&choices, [], &restarted),
-        "muted with no item of it registered yet"
-    );
+    assert!(muted(&choices, [], &restarted), "muted with no item of it registered yet");
     let mut item = item(":1.9/StatusNotifierItem", false);
     (item.key, item.app_id, item.pid) =
         ("mailer".into(), Some("org.example.Mail".into()), Some(300));
     let unpicked = BTreeMap::from([("mailer".to_string(), mute(None))]);
-    assert!(
-        muted(&unpicked, [&item], &restarted),
-        "muted through its registered item"
-    );
+    assert!(muted(&unpicked, [&item], &restarted), "muted through its registered item");
 }
 
 #[test]
@@ -757,10 +627,7 @@ fn another_app_is_not_muted() {
     assert!(!muted(&choices, [&item], &unscoped));
     let hidden = BTreeMap::from([(
         "mailer".to_string(),
-        Remembered {
-            behaviour: Behaviour::Hide,
-            ..mute(Some("org.example.Mail"))
-        },
+        Remembered { behaviour: Behaviour::Hide, ..mute(Some("org.example.Mail")) },
     )]);
     let own = balloon("Mail", Some("org.example.Mail"), 100);
     assert!(!muted(&hidden, [&item], &own), "Hide keeps the balloons");
@@ -771,17 +638,9 @@ fn without_an_app_a_mute_goes_by_program_key_then_process() {
     let mut item = item(":1.4/StatusNotifierItem", false);
     (item.key, item.pid) = ("nm-applet".into(), Some(100));
     let choices = BTreeMap::from([("nm-applet".to_string(), mute(None))]);
-    assert!(muted(
-        &choices,
-        [&item],
-        &balloon("NetworkManager", None, 100)
-    ));
+    assert!(muted(&choices, [&item], &balloon("NetworkManager", None, 100)));
     assert!(muted(&choices, [], &balloon("nm-applet", None, 400)));
-    assert!(!muted(
-        &choices,
-        [&item],
-        &balloon("NetworkManager", None, 101)
-    ));
+    assert!(!muted(&choices, [&item], &balloon("NetworkManager", None, 101)));
 }
 
 #[test]
@@ -792,10 +651,7 @@ fn an_item_needing_attention_leaves_the_overflow_unless_muted() {
     assert_eq!(placement(&calling, Behaviour::Auto, true), Place::Bar);
     assert_eq!(placement(&calling, Behaviour::Mute, true), Place::Hidden);
     let (mut bar, mut hidden) = (Vec::new(), vec![item("a", false)]);
-    assert!(
-        merge(&mut bar, &mut hidden, calling),
-        "the status change redraws"
-    );
+    assert!(merge(&mut bar, &mut hidden, calling), "the status change redraws");
     assert_eq!((bar.len(), hidden.len()), (1, 0));
 }
 
@@ -816,25 +672,10 @@ fn new_choices_move_items_and_keep_the_order_in_each_list() {
     choices.insert("b".to_string(), keep(Behaviour::Hide));
     choices.insert("p".to_string(), keep(Behaviour::Show));
     let mut off = Vec::new();
-    arrange(
-        [&mut bar, &mut hidden, &mut off],
-        &choices,
-        &order,
-        true,
-        &[],
-    );
+    arrange([&mut bar, &mut hidden, &mut off], &choices, &order, true, &[]);
     assert_eq!((ids(&bar), ids(&hidden)), (vec!["a", "c", "p"], vec!["b"]));
-    arrange(
-        [&mut bar, &mut hidden, &mut off],
-        &choices,
-        &order,
-        false,
-        &[],
-    );
-    assert_eq!(
-        (ids(&bar), ids(&hidden)),
-        (vec!["a", "b", "c", "p"], vec![])
-    );
+    arrange([&mut bar, &mut hidden, &mut off], &choices, &order, false, &[]);
+    assert_eq!((ids(&bar), ids(&hidden)), (vec!["a", "b", "c", "p"], vec![]));
 }
 
 #[test]
@@ -851,25 +692,10 @@ fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
     let (mut bar, mut hidden, mut off) = (vec![phone], vec![volume], Vec::new());
     let choices = BTreeMap::new();
     let turned_off = [SystemIcon::Volume, SystemIcon::Clock];
-    arrange(
-        [&mut bar, &mut hidden, &mut off],
-        &choices,
-        &order,
-        true,
-        &turned_off,
-    );
+    arrange([&mut bar, &mut hidden, &mut off], &choices, &order, true, &turned_off);
     let none: Vec<&str> = Vec::new();
-    assert_eq!(
-        (ids(&bar), ids(&hidden), ids(&off)),
-        (vec!["phone"], none.clone(), vec!["volume"])
-    );
-    arrange(
-        [&mut bar, &mut hidden, &mut off],
-        &choices,
-        &order,
-        true,
-        &[],
-    );
+    assert_eq!((ids(&bar), ids(&hidden), ids(&off)), (vec!["phone"], none.clone(), vec!["volume"]));
+    arrange([&mut bar, &mut hidden, &mut off], &choices, &order, true, &[]);
     assert_eq!(
         (ids(&bar), ids(&hidden), ids(&off)),
         (vec!["phone"], vec!["volume"], none.clone()),
@@ -880,10 +706,7 @@ fn a_system_icon_turned_off_leaves_the_bar_and_the_flyout_and_comes_back() {
     let at = super::place::place(&busy, Behaviour::Show, true, &turned_off);
     assert_eq!(at, Place::Off, "off whatever its behaviour");
     merge_item([&mut bar, &mut hidden, &mut off], &order, busy, at);
-    assert_eq!(
-        (ids(&bar), ids(&hidden), ids(&off)),
-        (vec!["phone"], none, vec!["volume"])
-    );
+    assert_eq!((ids(&bar), ids(&hidden), ids(&off)), (vec!["phone"], none, vec!["volume"]));
 }
 
 /// `icons_off` keeps a name this build does not know, and a state file read later still notes the
@@ -897,11 +720,7 @@ fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
     let dir = (h.state.config_path.parent().unwrap()).join("tray-system-list-ok");
     std::fs::create_dir_all(&dir).unwrap();
     h.state.config_path = dir.join("config.toml");
-    std::fs::write(
-        &h.state.config_path,
-        "[taskbar]\nicons_off = [\"futurething\"]\n",
-    )
-    .unwrap();
+    std::fs::write(&h.state.config_path, "[taskbar]\nicons_off = [\"futurething\"]\n").unwrap();
     let (tx, wake, _heard) = super::headless(&mut h.state);
     let mut volume = item("volume", false);
     volume.art = Some(TrayArt::Volume(Volume::High));
@@ -916,11 +735,7 @@ fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
     let customize = h.state.dialogs.views.last().expect("Customize").id;
     h.state.apply_dialog(Outcome::TraySystemIcons);
     let list = h.state.dialogs.views.last_mut().expect("the list");
-    assert_eq!(
-        list.parent,
-        Some(customize),
-        "the list is Customize's child"
-    );
+    assert_eq!(list.parent, Some(customize), "the list is Customize's child");
     let t = list.dialog.tray_mut().expect("the system icons' list");
     let row = (t.entries.iter_mut()).find(|e| e.key == "volume").unwrap();
     row.behaviour = Behaviour::Hide;
@@ -933,27 +748,16 @@ fn the_system_lists_ok_turns_an_item_off_through_the_write_and_the_reload() {
 
     crate::configwrite::flush();
     let text = std::fs::read_to_string(&h.state.config_path).unwrap();
-    assert!(
-        text.contains("icons_off = [\"volume\", \"futurething\"]"),
-        "{text}"
-    );
+    assert!(text.contains("icons_off = [\"volume\", \"futurething\"]"), "{text}");
     crate::configwatch::reload(&mut h.state, crate::config::Config::default());
-    assert_eq!(
-        tray(&h),
-        (1, 0),
-        "a file without the key brings Volume back"
-    );
+    assert_eq!(tray(&h), (1, 0), "a file without the key brings Volume back");
     let written = crate::config::Config::parse(&text).unwrap();
     crate::configwatch::reload(&mut h.state, written);
     assert_eq!(tray(&h), (0, 1), "the written file turns it off again");
 
     super::take_saved(&mut h.state, &crate::state::Persisted::default());
     let order = h.state.tray.as_ref().unwrap().order.keys();
-    assert_eq!(
-        order,
-        ["volume"],
-        "an item turned off keeps its place in the order"
-    );
+    assert_eq!(order, ["volume"], "an item turned off keeps its place in the order");
 }
 
 #[test]
@@ -976,11 +780,7 @@ fn ok_keeps_only_choices_away_from_auto_and_names_them() {
     net.icon_name = Some("/app/share/icons/network.png".into());
     net.saved_icon = Some("network-wired".into());
     net.app_id = Some("nm-applet".into());
-    net.art = Some(TrayArt::Net {
-        icon: NetIcon::Wired,
-        vpn: false,
-        limited: false,
-    });
+    net.art = Some(TrayArt::Net { icon: NetIcon::Wired, vpn: false, limited: false });
     let picked = vec![
         ("nm-applet".to_string(), Behaviour::Show),
         ("gone".to_string(), Behaviour::Mute),
@@ -999,10 +799,7 @@ fn ok_keeps_only_choices_away_from_auto_and_names_them() {
         }
     );
     assert_eq!(choices["gone"].behaviour, Behaviour::Mute);
-    assert_eq!(
-        choices["gone"].name, "Old Applet",
-        "a past item keeps its name"
-    );
+    assert_eq!(choices["gone"].name, "Old Applet", "a past item keeps its name");
     remember(&mut choices, &[("gone".into(), Behaviour::Auto)], &[]);
     assert!(!choices.contains_key("gone"), "back to Auto: forgotten");
     assert!(!choices.contains_key("other"));
@@ -1026,14 +823,9 @@ fn one_decode_of_an_items_names_reads_at_most_its_byte_budget() {
         r#"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8"/></svg>"#,
     )
     .unwrap();
-    assert_eq!(
-        2 * crate::icontheme::MAX_ICON_BYTES,
-        super::icons::FETCH_BYTES
-    );
-    let icons = std::sync::Mutex::new(IconCache::new(crate::icontheme::IconTheme::load(
-        "none",
-        &[],
-    )));
+    assert_eq!(2 * crate::icontheme::MAX_ICON_BYTES, super::icons::FETCH_BYTES);
+    let icons =
+        std::sync::Mutex::new(IconCache::new(crate::icontheme::IconTheme::load("none", &[])));
     let decoded = || {
         let names = [Some("x"), None, None];
         let [named, ..] =
@@ -1055,10 +847,8 @@ fn a_host_items_svg_embedding_a_raster_draws_and_a_sandboxed_ones_is_refused() {
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="8" height="16" fill="#00f"/><image x="8" width="8" height="16" href="data:image/png;base64,{DOT}"/></svg>"##
     );
     std::fs::write(dir.join("tray.svg"), svg).unwrap();
-    let icons = std::sync::Mutex::new(IconCache::new(crate::icontheme::IconTheme::load(
-        "none",
-        &[],
-    )));
+    let icons =
+        std::sync::Mutex::new(IconCache::new(crate::icontheme::IconTheme::load("none", &[])));
     let rect_and_picture = |files: &super::IconFiles, name: &str| {
         let [named, ..] =
             super::decode_item_icons(&icons, files, [Some(name), None, None], None, &[16]);
@@ -1072,11 +862,7 @@ fn a_host_items_svg_embedding_a_raster_draws_and_a_sandboxed_ones_is_refused() {
     );
     let root = std::os::fd::OwnedFd::from(std::fs::File::open(&dir).unwrap());
     let confined = super::IconFiles::Confined(reprisefs::confined::Confined::Root(root));
-    assert_eq!(
-        rect_and_picture(&confined, "/tray.svg"),
-        None,
-        "a sandbox's is refused"
-    );
+    assert_eq!(rect_and_picture(&confined, "/tray.svg"), None, "a sandbox's is refused");
 }
 
 #[test]
@@ -1095,14 +881,7 @@ fn a_loaded_path_icon_is_kept_only_where_its_row_vouches_for_it() {
         ("c".to_string(), row("/usr/share/pixmaps/c.png", true)),
     ]));
     let icons: Vec<Option<&str>> = loaded.values().map(|r| r.icon.as_deref()).collect();
-    assert_eq!(
-        icons,
-        [
-            None,
-            Some("network-wired"),
-            Some("/usr/share/pixmaps/c.png")
-        ]
-    );
+    assert_eq!(icons, [None, Some("network-wired"), Some("/usr/share/pixmaps/c.png")]);
     assert!(loaded.values().all(|r| r.icon_trusted));
 }
 
@@ -1126,10 +905,7 @@ fn tray_overflow_follows_its_taskbar_key_in_every_look() {
         "off under Glass: no ^, the tray as it is without overflow"
     );
     let classic_on = parse("[taskbar]\ntray_overflow = true\n");
-    assert!(
-        shows_chevron(&classic_on, 1),
-        "on under Classic: the ^ shows"
-    );
+    assert!(shows_chevron(&classic_on, 1), "on under Classic: the ^ shows");
 }
 
 #[test]
@@ -1170,11 +946,7 @@ fn items_registering_in_another_order_take_the_cells_of_the_last_session() {
     assert_eq!(ids(&bar), ["network", "sound", "mail"]);
     assert_eq!(next, order, "no key is added twice");
     merge_in(&mut bar, &mut hidden, &mut next, item("chat", false));
-    assert_eq!(
-        ids(&bar),
-        ["network", "sound", "mail", "chat"],
-        "a new key goes last"
-    );
+    assert_eq!(ids(&bar), ["network", "sound", "mail", "chat"], "a new key goes last");
 }
 
 #[test]
@@ -1184,18 +956,11 @@ fn a_full_order_drops_its_oldest_unregistered_key() {
     assert!(order.move_key("k63", Some("k0"), None));
     assert!(order.note("new", false, |k| k == "k0"));
     assert_eq!(order.keys().len(), 64);
-    assert_eq!(
-        order.keys()[0],
-        "k63",
-        "k63 is the newest: it stays, leftmost"
-    );
+    assert_eq!(order.keys()[0], "k63", "k63 is the newest: it stays, leftmost");
     assert_eq!(order.keys()[1], "k0", "k0 is registered: it stays");
     assert!(!order.keys().contains(&"k1".to_string()), "k1 went");
     assert_eq!(order.seen()[..2], ["k0", "k2"]);
-    assert!(
-        !order.note("new", false, |_| false),
-        "a known key changes nothing"
-    );
+    assert!(!order.note("new", false, |_| false), "a known key changes nothing");
 }
 
 fn keys(order: &Order) -> Vec<&str> {
@@ -1215,28 +980,19 @@ fn a_moved_key_lands_before_the_key_after_its_gap_else_after_the_key_before() {
     assert!(order.move_key("c", Some("a"), None));
     assert_eq!(keys(&order), ["c", "a", "b", "d"], "dropped first");
     let mut order = abcd();
-    assert!(
-        !order.move_key("b", Some("c"), Some("a")),
-        "dropped in place"
-    );
+    assert!(!order.move_key("b", Some("c"), Some("a")), "dropped in place");
     assert_eq!(order, abcd());
 }
 
 #[test]
 fn a_new_reprise_item_goes_last_and_another_new_item_before_the_reprise_items() {
     let mut order = Order::default();
-    for (key, ours) in [
-        ("reprise-sound", true),
-        ("nm-applet", false),
-        ("reprise-network", true),
-        ("chat", false),
-    ] {
+    for (key, ours) in
+        [("reprise-sound", true), ("nm-applet", false), ("reprise-network", true), ("chat", false)]
+    {
         assert!(order.note(key, ours, |_| true));
     }
-    assert_eq!(
-        keys(&order),
-        ["nm-applet", "chat", "reprise-sound", "reprise-network"]
-    );
+    assert_eq!(keys(&order), ["nm-applet", "chat", "reprise-sound", "reprise-network"]);
     order.note("reprise-power", false, |_| true);
     assert_eq!(
         keys(&order)[2],
@@ -1268,22 +1024,13 @@ fn strings(keys: &[&str]) -> Vec<String> {
 #[test]
 fn an_order_saved_before_the_row_moves_reprise_items_right_once() {
     let first_seen = ["reprise-sound", "nm-applet", "reprise-network", "chat"];
-    let p = crate::state::Persisted {
-        tray_order: strings(&first_seen),
-        ..Default::default()
-    };
+    let p = crate::state::Persisted { tray_order: strings(&first_seen), ..Default::default() };
     let (order, normalised) = Order::saved(&p);
     assert!(normalised, "the file is written back with its row");
-    assert_eq!(
-        keys(&order),
-        ["nm-applet", "chat", "reprise-sound", "reprise-network"]
-    );
+    assert_eq!(keys(&order), ["nm-applet", "chat", "reprise-sound", "reprise-network"]);
     assert_eq!(order.seen(), first_seen, "the first-seen order stays");
     let p = crate::state::Persisted::default();
-    assert!(
-        !Order::saved(&p).1,
-        "a file with no order has nothing to move"
-    );
+    assert!(!Order::saved(&p).1, "a file with no order has nothing to move");
 }
 
 #[test]
@@ -1308,23 +1055,12 @@ fn a_saved_row_loads_as_it_was_with_a_reprise_item_on_the_left() {
 
 #[test]
 fn a_new_third_party_item_lands_before_the_trailing_reprise_run() {
-    let row = [
-        "reprise-sound",
-        "nm-applet",
-        "reprise-network",
-        "reprise-power",
-    ];
+    let row = ["reprise-sound", "nm-applet", "reprise-network", "reprise-power"];
     let mut order = Order::new(strings(&row));
     assert!(order.note("chat", false, |_| true));
     assert_eq!(
         keys(&order),
-        [
-            "reprise-sound",
-            "nm-applet",
-            "chat",
-            "reprise-network",
-            "reprise-power"
-        ]
+        ["reprise-sound", "nm-applet", "chat", "reprise-network", "reprise-power"]
     );
     let mut order = Order::new(strings(&["reprise-sound", "nm-applet"]));
     order.note("chat", false, |_| true);
@@ -1380,32 +1116,18 @@ fn only_a_change_to_what_the_cell_draws_redraws_the_tray() {
     a.title = "Power".into();
     a.menu_path = Some("/Menu".into());
     a.pid = Some(42);
-    assert!(
-        !merge(&mut bar, &mut hidden, a.clone()),
-        "tooltip, title, menu and pid are not drawn"
-    );
+    assert!(!merge(&mut bar, &mut hidden, a.clone()), "tooltip, title, menu and pid are not drawn");
     assert_eq!(bar[0].tooltip, "Battery 80%", "the model still takes them");
-    let red = IconSource {
-        width: 1,
-        height: 1,
-        pixels: vec![0xFFFF_0000],
-    };
+    let red = IconSource { width: 1, height: 1, pixels: vec![0xFFFF_0000] };
     a.pixmaps = Arc::from([red.clone()]);
     assert!(merge(&mut bar, &mut hidden, a.clone()), "a new pixmap");
     a.pixmaps = Arc::from([red]);
-    assert!(
-        !merge(&mut bar, &mut hidden, a.clone()),
-        "the same pixels in a new Arc"
-    );
+    assert!(!merge(&mut bar, &mut hidden, a.clone()), "the same pixels in a new Arc");
     a.icon_name = Some("battery-low".into());
     assert!(merge(&mut bar, &mut hidden, a.clone()), "an icon name");
     a.icon_theme_path = Some("/opt/icons".into());
     assert!(merge(&mut bar, &mut hidden, a.clone()), "a theme path");
-    a.named = Arc::from([IconSource {
-        width: 1,
-        height: 1,
-        pixels: vec![0xFF00_FF00],
-    }]);
+    a.named = Arc::from([IconSource { width: 1, height: 1, pixels: vec![0xFF00_FF00] }]);
     assert!(merge(&mut bar, &mut hidden, a.clone()), "a decoded name");
     a.passive = true;
     assert!(merge(&mut bar, &mut hidden, a), "Passive: off the bar");
@@ -1460,10 +1182,7 @@ fn item_pixmaps_keeps_an_entry_per_drawn_size_of_at_most_1024_px_shrunk_to_it() 
     let kept = item_pixmaps(&big, &[16, 32]);
     let widths: Vec<u32> = kept.iter().map(|p| p.width).collect();
     assert_eq!(widths, [32], "one 256 px entry out of 30, shrunk to 32");
-    assert!(
-        item_pixmaps(&[entry(1025)], &[16]).is_empty(),
-        "1025 px is dropped"
-    );
+    assert!(item_pixmaps(&[entry(1025)], &[16]).is_empty(), "1025 px is dropped");
 }
 
 #[test]
@@ -1472,10 +1191,7 @@ fn an_items_only_pixmap_of_512_px_is_kept_shrunk_to_the_widest_drawn_size() {
     let kept = item_pixmaps(&[(512, 512, &pixels[..])], &[16, 20, 32]);
     let sides: Vec<(u32, u32)> = kept.iter().map(|p| (p.width, p.height)).collect();
     assert_eq!(sides, [(32, 32)]);
-    assert!(
-        kept[0].pixels.iter().all(|&p| p == 0xFF00_00FF),
-        "opaque blue"
-    );
+    assert!(kept[0].pixels.iter().all(|&p| p == 0xFF00_00FF), "opaque blue");
 }
 
 fn node(id: i32, label: &str) -> MenuNode {
@@ -1509,29 +1225,11 @@ fn a_name_row_sharing_a_marked_rows_letter_takes_no_key() {
 fn menu_items_maps_nodes_and_skips_invisible() {
     let nodes = vec![
         node(1, "_Connect"),
-        MenuNode {
-            separator: true,
-            ..node(2, "")
-        },
-        MenuNode {
-            visible: false,
-            ..node(3, "hidden")
-        },
-        MenuNode {
-            enabled: false,
-            checked: Some(true),
-            has_children: true,
-            ..node(4, "More")
-        },
-        MenuNode {
-            default: true,
-            ..node(5, "Open")
-        },
-        MenuNode {
-            checked: Some(true),
-            radio: true,
-            ..node(6, "Balanced")
-        },
+        MenuNode { separator: true, ..node(2, "") },
+        MenuNode { visible: false, ..node(3, "hidden") },
+        MenuNode { enabled: false, checked: Some(true), has_children: true, ..node(4, "More") },
+        MenuNode { default: true, ..node(5, "Open") },
+        MenuNode { checked: Some(true), radio: true, ..node(6, "Balanced") },
     ];
     let (items, ids) = menu_items(&nodes);
     assert_eq!(items.len(), 5);
@@ -1542,18 +1240,8 @@ fn menu_items_maps_nodes_and_skips_invisible() {
         "the label's _ marks its access key"
     );
     assert_eq!(items[1], MenuItem::Separator);
-    assert_eq!(
-        items[2],
-        MenuItem::entry("More")
-            .enabled(false)
-            .checked(true)
-            .submenu(true)
-    );
-    assert_eq!(
-        items[3],
-        MenuItem::entry("Open").bold(true),
-        "the default row is bold"
-    );
+    assert_eq!(items[2], MenuItem::entry("More").enabled(false).checked(true).submenu(true));
+    assert_eq!(items[3], MenuItem::entry("Open").bold(true), "the default row is bold");
     assert_eq!(
         items[4],
         MenuItem::entry("Balanced").checked(true).radio(true),
@@ -1563,14 +1251,8 @@ fn menu_items_maps_nodes_and_skips_invisible() {
 
 #[test]
 fn a_tray_menu_draws_no_separator_twice_or_at_an_end() {
-    let line = |id| MenuNode {
-        separator: true,
-        ..node(id, "")
-    };
-    let hidden = |id| MenuNode {
-        visible: false,
-        ..node(id, "Plugin")
-    };
+    let line = |id| MenuNode { separator: true, ..node(id, "") };
+    let hidden = |id| MenuNode { visible: false, ..node(id, "Plugin") };
     let nodes = [
         hidden(1),
         line(2),
@@ -1610,9 +1292,8 @@ fn twenty_touchpad_frames_of_one_and_a_half_px_scroll_an_item_twice() {
     h.pointer_to(x + 2.0, y);
     while heard.try_recv().is_ok() {}
     for _ in 0..20 {
-        let frame = AxisFrame::new(InputTime::now())
-            .source(AxisSource::Finger)
-            .value(Axis::Vertical, -1.5);
+        let frame =
+            AxisFrame::new(InputTime::now()).source(AxisSource::Finger).value(Axis::Vertical, -1.5);
         h.state.handle_axis(frame);
     }
     let scrolls: Vec<i32> = std::iter::from_fn(|| heard.try_recv().ok())
@@ -1626,16 +1307,9 @@ fn twenty_touchpad_frames_of_one_and_a_half_px_scroll_an_item_twice() {
 
 #[test]
 fn a_tray_item_without_tooltip_or_title_is_named_by_its_key() {
-    let item = super::TrayItem {
-        key: "nm-applet".into(),
-        title: " ".into(),
-        ..Default::default()
-    };
+    let item = super::TrayItem { key: "nm-applet".into(), title: " ".into(), ..Default::default() };
     assert_eq!(item.name(), "nm-applet");
-    let titled = super::TrayItem {
-        title: "Network".into(),
-        ..item.clone()
-    };
+    let titled = super::TrayItem { title: "Network".into(), ..item.clone() };
     assert_eq!(titled.name(), "Network");
 }
 
@@ -1646,22 +1320,15 @@ fn task_manager_s_log_off_ends_the_session_as_start_does_and_says_when_it_did_no
     h.state.env.session_id = Some("7".into());
     let own = reprisebus::netagent::served_session(&reprisebus::logind::own_cgroup(), "7");
     let (reply, answer) = async_channel::bounded(1);
-    let disconnect = |session: &str| TrayEvent::Disconnect {
-        session: session.into(),
-        reply: reply.clone(),
-    };
-    let log_off = |session: &str| TrayEvent::LogOff {
-        session: session.into(),
-        reply: reply.clone(),
-    };
+    let disconnect =
+        |session: &str| TrayEvent::Disconnect { session: session.into(), reply: reply.clone() };
+    let log_off =
+        |session: &str| TrayEvent::LogOff { session: session.into(), reply: reply.clone() };
     super::handle_event(&mut h.state, disconnect(&own));
     assert!(!h.state.console_locked(), "no login screen to go to");
     assert_eq!(answer.try_recv(), Ok(false), "Task Manager is told");
     super::handle_event(&mut h.state, log_off("another"));
-    assert!(
-        h.state.ending.is_none(),
-        "another Reprise desktop of the user owns the name"
-    );
+    assert!(h.state.ending.is_none(), "another Reprise desktop of the user owns the name");
     assert_eq!(answer.try_recv(), Ok(false));
     super::handle_event(&mut h.state, log_off(&own));
     let e = h.state.ending.as_ref().expect("the log off under way");
@@ -1687,10 +1354,7 @@ fn the_system_lists_ok_names_the_icons_turned_off_in_their_order() {
         ("volume".to_string(), Behaviour::Hide),
         ("network".to_string(), Behaviour::Show),
     ];
-    assert_eq!(
-        super::customize::picked_off(&picked),
-        [SystemIcon::Volume, SystemIcon::Power]
-    );
+    assert_eq!(super::customize::picked_off(&picked), [SystemIcon::Volume, SystemIcon::Power]);
 }
 
 /// Hands `ev` to the loop as the bus thread does, and dispatches it.
@@ -1741,14 +1405,8 @@ fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session
     assert!(h.state.magnifier.zooms(&a), "the first pick zooms in");
     h.pointer_to(1500.0, 400.0);
     assert_eq!(ask(&mut h, ScreenAct::Magnify, &own), Ok(true));
-    assert!(
-        !h.state.magnifier.zooms(&b),
-        "a pick on the other screen zooms nothing"
-    );
-    assert!(
-        !h.state.magnifier.any_zoomed(),
-        "and turns the first screen's zoom off"
-    );
+    assert!(!h.state.magnifier.zooms(&b), "a pick on the other screen zooms nothing");
+    assert!(!h.state.magnifier.any_zoomed(), "and turns the first screen's zoom off");
     assert_eq!(ask(&mut h, ScreenAct::Screenshot, &own), Ok(true));
     let region = h.state.panels.region.as_ref().expect("the picker opens");
     assert!(!region.model.records(), "for a screenshot, not a recording");
@@ -1759,15 +1417,9 @@ fn the_screen_entries_zoom_record_and_open_the_picker_and_refuse_another_session
     h.state.close_region();
     crate::lockview::lock(&mut h.state);
     assert_eq!(ask(&mut h, ScreenAct::Magnify, &own), Ok(false));
-    assert!(
-        !h.state.magnifier.any_zoomed(),
-        "the lock screen stays at 1x"
-    );
+    assert!(!h.state.magnifier.any_zoomed(), "the lock screen stays at 1x");
     assert_eq!(ask(&mut h, ScreenAct::Screenshot, &own), Ok(false));
-    assert!(
-        h.state.panels.region.is_none(),
-        "no picker over the lock screen"
-    );
+    assert!(h.state.panels.region.is_none(), "no picker over the lock screen");
     assert_eq!(
         ask(&mut h, ScreenAct::Record, &own),
         Ok(false),
@@ -1797,14 +1449,7 @@ fn opens_late(button: u32, mut meanwhile: impl FnMut(&mut crate::harness::Harnes
     h.state.input_to_reprise();
     type_a(&mut h);
     let icon = Rect::new(900, 740, 16, 16);
-    click_item(
-        &mut h.state,
-        output,
-        "chat".into(),
-        icon,
-        (908, 740),
-        button,
-    );
+    click_item(&mut h.state, output, "chat".into(), icon, (908, 740), button);
     if button == BTN_LEFT {
         assert!(!asks_menu(), "the item activates first");
         meanwhile(&mut h, 0);
@@ -1827,11 +1472,7 @@ fn opens_late(button: u32, mut meanwhile: impl FnMut(&mut crate::harness::Harnes
         has_children: false,
         default: false,
     };
-    let layout = TrayEvent::MenuLayout {
-        id: "chat".into(),
-        parent: 0,
-        items: vec![row],
-    };
+    let layout = TrayEvent::MenuLayout { id: "chat".into(), parent: 0, items: vec![row] };
     handle_event(&mut h.state, layout);
     let tray = h.state.tray.as_ref().expect("the tray");
     assert!(tray.pending_menu.is_none(), "the request is over");
@@ -1859,8 +1500,5 @@ fn a_late_tray_menu_stays_shut_once_the_user_typed_or_pressed_on() {
         let press = |h: &mut crate::harness::Harness| h.state.pressed_into(None);
         assert!(!opens_late(button, at(1, press)), "{button:#x}: pressed");
     }
-    assert!(
-        !opens_late(BTN_LEFT, at(0, type_a)),
-        "typed before the item said it has no Activate"
-    );
+    assert!(!opens_late(BTN_LEFT, at(0, type_a)), "typed before the item said it has no Activate");
 }

@@ -83,17 +83,10 @@ pub fn encode(k: &KeyInput, mode: TermMode) -> Option<Vec<u8>> {
         ESCAPE => vec![0x1b],
         _ => match m.ctrl.then(|| ctrl_byte(k.sym)).flatten() {
             Some(b) => vec![b],
-            None => text
-                .filter(|t| !t.chars().any(char::is_control))?
-                .as_bytes()
-                .to_vec(),
+            None => text.filter(|t| !t.chars().any(char::is_control))?.as_bytes().to_vec(),
         },
     };
-    Some(if m.alt {
-        [&[0x1b], &bytes[..]].concat()
-    } else {
-        bytes
-    })
+    Some(if m.alt { [&[0x1b], &bytes[..]].concat() } else { bytes })
 }
 
 /// Wrapped in the bracketed-paste marks when the program asked for them, with any marks inside cut
@@ -103,10 +96,7 @@ pub fn bracket_paste(text: &str, mode: TermMode) -> Vec<u8> {
     let text = clean.as_ref();
     if mode.contains(TermMode::BRACKETED_PASTE) {
         let inner = match text.contains('\x1b') {
-            true => text
-                .replace("\x1b[200~", "")
-                .replace("\x1b[201~", "")
-                .into(),
+            true => text.replace("\x1b[200~", "").replace("\x1b[201~", "").into(),
             false => std::borrow::Cow::Borrowed(text),
         };
         return [b"\x1b[200~", inner.as_bytes(), b"\x1b[201~"].concat();
@@ -130,11 +120,7 @@ pub fn bracket_paste(text: &str, mode: TermMode) -> Vec<u8> {
 pub fn pasteable(text: &str) -> std::borrow::Cow<'_, str> {
     let drop = |c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r');
     match text.contains(drop) {
-        true => text
-            .chars()
-            .filter(|&c| !drop(c))
-            .collect::<String>()
-            .into(),
+        true => text.chars().filter(|&c| !drop(c)).collect::<String>().into(),
         false => text.into(),
     }
 }
@@ -161,11 +147,7 @@ const F10: u32 = 0xffc7;
 const MENU: u32 = 0xff67;
 
 fn lower(sym: u32) -> u32 {
-    if (0x41..=0x5a).contains(&sym) {
-        sym + 0x20
-    } else {
-        sym
-    }
+    if (0x41..=0x5a).contains(&sym) { sym + 0x20 } else { sym }
 }
 
 fn ctrl_byte(sym: u32) -> Option<u8> {
@@ -211,9 +193,7 @@ fn sequence(sym: u32, param: u8, mode: TermMode) -> Option<Vec<u8>> {
             vec![0x1b, b'O', c]
         });
     }
-    const TILDE_F: [u8; 16] = [
-        15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34,
-    ];
+    const TILDE_F: [u8; 16] = [15, 17, 18, 19, 20, 21, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34];
     let tilde = match sym {
         INSERT | KP_INSERT => Some(2),
         0xffff | 0xff9f => Some(3),
@@ -263,12 +243,7 @@ mod tests {
     const BACKSPACE: u32 = 0xff08;
 
     fn key(sym: u32, utf8: Option<&str>, ctrl: bool, shift: bool, alt: bool) -> KeyInput {
-        KeyInput {
-            sym,
-            utf8: utf8.map(str::to_owned),
-            mods: Mods { ctrl, shift, alt },
-            edit: None,
-        }
+        KeyInput { sym, utf8: utf8.map(str::to_owned), mods: Mods { ctrl, shift, alt }, edit: None }
     }
 
     fn plain(sym: u32, utf8: Option<&str>) -> KeyInput {
@@ -292,10 +267,7 @@ mod tests {
         assert_eq!(encode(&plain(0x61, Some("a")), none()), Some(b"a".to_vec()));
         let alt_a = key(0x61, Some("a"), false, false, true);
         assert_eq!(encode(&alt_a, none()), Some(b"\x1ba".to_vec()));
-        assert_eq!(
-            encode(&plain(0xe9, Some("é")), none()),
-            Some("é".as_bytes().to_vec())
-        );
+        assert_eq!(encode(&plain(0xe9, Some("é")), none()), Some("é".as_bytes().to_vec()));
     }
 
     #[test]
@@ -313,16 +285,10 @@ mod tests {
     #[test]
     fn cursor_keys_follow_app_cursor() {
         assert_eq!(encode(&plain(UP, None), none()), Some(b"\x1b[A".to_vec()));
-        assert_eq!(
-            encode(&plain(UP, None), TermMode::APP_CURSOR),
-            Some(b"\x1bOA".to_vec())
-        );
+        assert_eq!(encode(&plain(UP, None), TermMode::APP_CURSOR), Some(b"\x1bOA".to_vec()));
         let shift_up = key(UP, None, false, true, false);
         assert_eq!(encode(&shift_up, none()), Some(b"\x1b[1;2A".to_vec()));
-        assert_eq!(
-            encode(&shift_up, TermMode::APP_CURSOR),
-            Some(b"\x1b[1;2A".to_vec())
-        );
+        assert_eq!(encode(&shift_up, TermMode::APP_CURSOR), Some(b"\x1b[1;2A".to_vec()));
         let ctrl_left = key(0xff51, None, true, false, false);
         assert_eq!(encode(&ctrl_left, none()), Some(b"\x1b[1;5D".to_vec()));
     }
@@ -330,14 +296,8 @@ mod tests {
     #[test]
     fn keypad_app_mode() {
         assert_eq!(encode(&plain(KP_1, Some("1")), none()), Some(b"1".to_vec()));
-        assert_eq!(
-            encode(&plain(KP_1, Some("1")), TermMode::APP_KEYPAD),
-            Some(b"\x1bOq".to_vec())
-        );
-        assert_eq!(
-            encode(&plain(KP_ENTER, Some("\r")), none()),
-            Some(b"\r".to_vec())
-        );
+        assert_eq!(encode(&plain(KP_1, Some("1")), TermMode::APP_KEYPAD), Some(b"\x1bOq".to_vec()));
+        assert_eq!(encode(&plain(KP_ENTER, Some("\r")), none()), Some(b"\r".to_vec()));
         assert_eq!(
             encode(&plain(KP_ENTER, Some("\r")), TermMode::APP_KEYPAD),
             Some(b"\x1bOM".to_vec())
@@ -356,10 +316,7 @@ mod tests {
 
     #[test]
     fn backspace_is_del() {
-        assert_eq!(
-            encode(&plain(BACKSPACE, Some("\x08")), none()),
-            Some(vec![0x7f])
-        );
+        assert_eq!(encode(&plain(BACKSPACE, Some("\x08")), none()), Some(vec![0x7f]));
         let alt_bs = key(BACKSPACE, Some("\x08"), false, false, true);
         assert_eq!(encode(&alt_bs, none()), Some(vec![0x1b, 0x7f]));
         let ctrl_bs = key(BACKSPACE, Some("\x08"), true, false, false);
@@ -386,10 +343,7 @@ mod tests {
 
     #[test]
     fn an_input_method_commit_goes_through() {
-        assert_eq!(
-            encode(&plain(0, Some("日本")), none()),
-            Some("日本".as_bytes().to_vec())
-        );
+        assert_eq!(encode(&plain(0, Some("日本")), none()), Some("日本".as_bytes().to_vec()));
     }
 
     #[test]
@@ -400,10 +354,7 @@ mod tests {
             b"\x1b[200~a[201~b\nc\x1b[201~".to_vec(),
             "an end mark inside loses its ESC and cannot end the paste"
         );
-        assert_eq!(
-            bracket_paste("a\nb\r\nc\r\r\n", none()),
-            b"a\rb\rc\r\r".to_vec()
-        );
+        assert_eq!(bracket_paste("a\nb\r\nc\r\r\n", none()), b"a\rb\rc\r\r".to_vec());
     }
 
     #[test]
@@ -465,15 +416,8 @@ mod tests {
             "a full-screen program gets Shift+F10"
         );
         assert_eq!(shortcut(&plain(MENU, None), none()), Some(ContextMenu));
-        assert_eq!(
-            shortcut(&plain(MENU, None), TermMode::ALT_SCREEN),
-            Some(ContextMenu)
-        );
-        assert_eq!(
-            shortcut(&plain(F10, None), none()),
-            None,
-            "F10 goes to the program"
-        );
+        assert_eq!(shortcut(&plain(MENU, None), TermMode::ALT_SCREEN), Some(ContextMenu));
+        assert_eq!(shortcut(&plain(F10, None), none()), None, "F10 goes to the program");
     }
 
     #[test]

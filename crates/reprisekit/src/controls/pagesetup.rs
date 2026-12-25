@@ -51,17 +51,12 @@ const LETTER: usize = 0;
 const A4: usize = 4;
 
 /// Territories that print on Letter; the rest of the world prints on A4.
-const LETTER_TERRITORIES: [&str; 12] = [
-    "US", "CA", "MX", "PR", "PH", "CO", "VE", "CL", "CR", "GT", "PA", "SV",
-];
+const LETTER_TERRITORIES: [&str; 12] =
+    ["US", "CA", "MX", "PR", "PH", "CO", "VE", "CL", "CR", "GT", "PA", "SV"];
 
 /// `locale` is LC_PAPER's or LANG's form (`en_US.UTF-8`).
 pub fn paper_for_locale(locale: &str) -> &'static Paper {
-    let territory = locale
-        .split(['.', '@'])
-        .next()
-        .and_then(|l| l.split_once('_'))
-        .map(|(_, t)| t);
+    let territory = locale.split(['.', '@']).next().and_then(|l| l.split_once('_')).map(|(_, t)| t);
     match territory {
         Some(t) if LETTER_TERRITORIES.contains(&t) => &PAPERS[LETTER],
         _ => &PAPERS[A4],
@@ -142,10 +137,7 @@ impl PageSetup {
     }
 
     fn paper_at(&self) -> usize {
-        PAPERS
-            .iter()
-            .position(|p| p.media == self.paper)
-            .unwrap_or(A4)
+        PAPERS.iter().position(|p| p.media == self.paper).unwrap_or(A4)
     }
 
     /// As the page lies, in hundredths of a millimetre.
@@ -239,12 +231,7 @@ pub fn form(s: &PageSetup, kind: Kind) -> Form {
         c.selected = s.paper_at();
     }
     let margin = |i: usize, x: i32, y: i32| {
-        Item::edit(
-            MARGIN_IDS[i],
-            Rect::new(x, y, EDIT_W, EDIT_H),
-            &mm_text(s.margins[i]),
-            true,
-        )
+        Item::edit(MARGIN_IDS[i], Rect::new(x, y, EDIT_W, EDIT_H), &mm_text(s.margins[i]), true)
     };
     let label = |id, x, y, text: String| Item::label_at(id, x, y + 4, 50, &text);
     let (mx, my) = (MARGIN_GROUP.x, MARGIN_GROUP.y);
@@ -290,12 +277,7 @@ pub fn form(s: &PageSetup, kind: Kind) -> Form {
     items.extend([
         Item::button(
             OK,
-            Rect::new(
-                CLIENT.0 - PAD - 2 * BUTTON_W - 6,
-                BUTTONS_Y,
-                BUTTON_W,
-                BUTTON_H,
-            ),
+            Rect::new(CLIENT.0 - PAD - 2 * BUTTON_W - 6, BUTTONS_Y, BUTTON_W, BUTTON_H),
             &tr!("ok"),
             true,
             true,
@@ -308,9 +290,7 @@ pub fn form(s: &PageSetup, kind: Kind) -> Form {
             false,
         ),
     ]);
-    let mut f = Form::new(items)
-        .set_in(DialogFont::ShellDlg)
-        .labels_at_ink();
+    let mut f = Form::new(items).set_in(DialogFont::ShellDlg).labels_at_ink();
     f.focus_id(PAPER);
     f
 }
@@ -323,9 +303,7 @@ fn mm_text(v: i32) -> String {
     let sep = &crate::i18n::separators().decimal;
     match v % MM {
         0 => (v / MM).to_string(),
-        r => format!("{}{sep}{:02}", v / MM, r.abs())
-            .trim_end_matches('0')
-            .to_string(),
+        r => format!("{}{sep}{:02}", v / MM, r.abs()).trim_end_matches('0').to_string(),
     }
 }
 
@@ -338,11 +316,7 @@ pub fn parse_mm(s: &str) -> Option<i32> {
     if whole.is_empty() && frac.is_empty() || !digits(whole) || !digits(frac) || frac.len() > 2 {
         return None;
     }
-    let whole: i32 = if whole.is_empty() {
-        0
-    } else {
-        whole.parse().ok()?
-    };
+    let whole: i32 = if whole.is_empty() { 0 } else { whole.parse().ok()? };
     let frac: i32 = format!("{frac:0<2}").parse().ok()?;
     let v = whole.checked_mul(MM)?.checked_add(frac)?;
     (v <= MAX_MARGIN).then_some(v)
@@ -376,10 +350,7 @@ pub fn read(f: &Form) -> Result<PageSetup, Refusal> {
     for (m, id) in margins.iter_mut().zip(MARGIN_IDS) {
         *m = parse_mm(f.edit_text(id)).ok_or(Refusal::Number(id))?;
     }
-    let s = PageSetup {
-        margins,
-        ..shown(f)
-    };
+    let s = PageSetup { margins, ..shown(f) };
     match s.crowded() {
         Some(id) => Err(Refusal::NoRoom(id)),
         None => Ok(s),
@@ -424,21 +395,14 @@ const INK: Color = Color::rgb(160, 160, 160);
 /// `s`'s page drawn as large as fits in `r` (logical px), scaled by `p.s`.
 pub fn draw_preview(c: &mut Canvas, p: &Paint, s: &PageSetup, r: Rect) {
     let (w, h) = s.size();
-    let room = (
-        r.width - 2 * PREVIEW_INSET - SHADOW,
-        r.height - 2 * PREVIEW_INSET - SHADOW,
-    );
+    let room = (r.width - 2 * PREVIEW_INSET - SHADOW, r.height - 2 * PREVIEW_INSET - SHADOW);
     let (sw, sh) = if room.0 as i64 * h as i64 > room.1 as i64 * w as i64 {
         ((room.1 as i64 * w as i64 / h as i64) as i32, room.1)
     } else {
         (room.0, (room.0 as i64 * h as i64 / w as i64) as i32)
     };
-    let sheet = Rect::new(
-        r.x + (r.width - SHADOW - sw) / 2,
-        r.y + (r.height - SHADOW - sh) / 2,
-        sw,
-        sh,
-    );
+    let sheet =
+        Rect::new(r.x + (r.width - SHADOW - sw) / 2, r.y + (r.height - SHADOW - sh) / 2, sw, sh);
     let at = |v: Rect| v.scaled(p.s);
     let shadow = Rect::new(sheet.x + SHADOW, sheet.y + SHADOW, sw, sh);
     c.fill_rect(at(shadow), p.cs.button_dk_shadow);

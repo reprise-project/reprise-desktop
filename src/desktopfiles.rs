@@ -58,11 +58,7 @@ impl State {
     /// Takes them out of `config.toml`; Reprise Settings can bring them back.
     pub fn hide_system_icons(&mut self, names: &[String]) {
         let icons = &self.config.system_icons;
-        let shown: Vec<String> = icons
-            .iter()
-            .filter(|n| !names.contains(n))
-            .cloned()
-            .collect();
+        let shown: Vec<String> = icons.iter().filter(|n| !names.contains(n)).cloned().collect();
         if shown.len() == icons.len() {
             return;
         }
@@ -132,11 +128,8 @@ impl State {
     }
 
     pub fn open_icon_chooser(&mut self, index: usize) {
-        let Some(path) = self
-            .desktop
-            .as_ref()
-            .and_then(|v| v.entries.get(index))
-            .map(|e| e.path.clone())
+        let Some(path) =
+            self.desktop.as_ref().and_then(|v| v.entries.get(index)).map(|e| e.path.clone())
         else {
             return;
         };
@@ -160,11 +153,7 @@ fn properties_paths(entries: &[DesktopEntry], set: &[usize], index: usize) -> Ve
         .map(|e| e.path.clone())
         .collect();
     match files.len() {
-        0 | 1 => entries
-            .get(index)
-            .map(|e| e.path.clone())
-            .into_iter()
-            .collect(),
+        0 | 1 => entries.get(index).map(|e| e.path.clone()).into_iter().collect(),
         _ => files,
     }
 }
@@ -210,10 +199,7 @@ mod tests {
         );
         assert_eq!(
             set_for_delete(&entries, &[1, 4]),
-            (
-                Vec::new(),
-                vec![PathBuf::from("/d/a.txt"), PathBuf::from("/d/b.txt")]
-            )
+            (Vec::new(), vec![PathBuf::from("/d/a.txt"), PathBuf::from("/d/b.txt")])
         );
     }
 
@@ -222,23 +208,14 @@ mod tests {
         let docs = desktop::place("documents").unwrap();
         let entries = vec![docs, file("a.txt"), file("b.txt")];
         let path = |n: &str| PathBuf::from("/d").join(n);
-        assert_eq!(
-            properties_paths(&entries, &[0, 1, 2], 2),
-            [path("b.txt"), path("a.txt")]
-        );
+        assert_eq!(properties_paths(&entries, &[0, 1, 2], 2), [path("b.txt"), path("a.txt")]);
         assert_eq!(
             properties_paths(&entries, &[0, 1], 1),
             [path("a.txt")],
             "a place is no file to share the sheet"
         );
-        assert_eq!(
-            properties_paths(&entries, &[0, 1, 2], 0),
-            [path("a.txt"), path("b.txt")]
-        );
-        assert_eq!(
-            properties_paths(&entries, &[], 0),
-            [entries[0].path.clone()]
-        );
+        assert_eq!(properties_paths(&entries, &[0, 1, 2], 0), [path("a.txt"), path("b.txt")]);
+        assert_eq!(properties_paths(&entries, &[], 0), [entries[0].path.clone()]);
     }
 
     #[test]
@@ -255,11 +232,7 @@ mod tests {
     /// The command lines of the file jobs started, after the program's name.
     fn jobs(h: &Harness) -> Vec<Vec<String>> {
         (h.state.filejobs.jobs.iter())
-            .map(|j| {
-                (j.args.iter())
-                    .map(|a| a.to_string_lossy().into_owned())
-                    .collect()
-            })
+            .map(|j| (j.args.iter()).map(|a| a.to_string_lossy().into_owned()).collect())
             .collect()
     }
 
@@ -268,22 +241,15 @@ mod tests {
         crate::spawn::record();
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
-        h.state
-            .trash_files(vec![PathBuf::from("/d/a.txt"), PathBuf::from("/d/b.txt")]);
+        h.state.trash_files(vec![PathBuf::from("/d/a.txt"), PathBuf::from("/d/b.txt")]);
         h.state.delete_files(vec![PathBuf::from("/d/c.txt")], true);
         h.state.delete_files(Vec::new(), false);
         assert_eq!(
             jobs(&h),
-            [
-                vec!["--delete", "/d/a.txt", "/d/b.txt"],
-                vec!["--delete", "--erase", "/d/c.txt"],
-            ]
+            [vec!["--delete", "/d/a.txt", "/d/b.txt"], vec!["--delete", "--erase", "/d/c.txt"],]
         );
         assert_eq!(crate::spawn::recorded(), [EXPLORER, EXPLORER]);
-        assert!(
-            h.state.dialogs.views.is_empty(),
-            "Explorer asks, not the desktop"
-        );
+        assert!(h.state.dialogs.views.is_empty(), "Explorer asks, not the desktop");
     }
 
     #[test]
@@ -293,10 +259,7 @@ mod tests {
         h.output("TEST-1", 1024, 768);
         h.state.empty_bin();
         assert_eq!(jobs(&h), [vec!["--empty-bin"]]);
-        let mut sleeper = std::process::Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("sleep");
+        let mut sleeper = std::process::Command::new("sleep").arg("30").spawn().expect("sleep");
         crate::spawn::adopt(sleeper.id() as libc::pid_t, "sleep");
         h.state.filejobs.jobs[0].pid = sleeper.id();
         h.state.empty_bin();

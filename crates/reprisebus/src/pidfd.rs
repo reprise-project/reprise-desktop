@@ -37,11 +37,7 @@ pub fn peer(socket: &impl AsRawFd) -> io::Result<OwnedFd> {
 
 /// The pid of the process that connected `socket`'s peer end (`SO_PEERCRED`).
 pub fn peer_pid(socket: &impl AsRawFd) -> io::Result<u32> {
-    let mut cred = libc::ucred {
-        pid: 0,
-        uid: 0,
-        gid: 0,
-    };
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
     let mut len = size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: getsockopt writes at most `len` bytes into `cred`.
     let r = unsafe {
@@ -73,9 +69,8 @@ fn owned(fd: libc::c_long) -> io::Result<OwnedFd> {
 pub fn pid_of(fd: &impl AsFd) -> io::Result<Option<u32>> {
     let fd = fd.as_fd().as_raw_fd();
     let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}"))?;
-    let pid = (info.lines())
-        .find_map(|l| l.strip_prefix("Pid:"))
-        .ok_or(io::ErrorKind::InvalidData)?;
+    let pid =
+        (info.lines()).find_map(|l| l.strip_prefix("Pid:")).ok_or(io::ErrorKind::InvalidData)?;
     let pid: i64 = pid.trim().parse().map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(u32::try_from(pid).ok().filter(|&p| p > 0))
 }

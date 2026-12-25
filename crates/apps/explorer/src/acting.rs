@@ -31,38 +31,22 @@ pub(crate) struct Action {
 
 impl Action {
     pub(crate) fn reads(title: impl Into<String>) -> Action {
-        Action {
-            title: title.into(),
-            changes: false,
-            sheet: None,
-            steps: false,
-        }
+        Action { title: title.into(), changes: false, sheet: None, steps: false }
     }
 
     /// One that reads as it goes through a tree, given up once its steps
     /// ([`reprisefs::progress::go_on`]) stand still.
     pub(crate) fn looks(title: impl Into<String>) -> Action {
-        Action {
-            steps: true,
-            ..Action::reads(title)
-        }
+        Action { steps: true, ..Action::reads(title) }
     }
 
     pub(crate) fn changes(title: impl Into<String>) -> Action {
-        Action {
-            title: title.into(),
-            changes: true,
-            sheet: None,
-            steps: false,
-        }
+        Action { title: title.into(), changes: true, sheet: None, steps: false }
     }
 
     /// The action asked for by the sheet `sheet`.
     pub(crate) fn of(self, sheet: crate::dialogs::SheetId) -> Action {
-        Action {
-            sheet: Some(sheet),
-            ..self
-        }
+        Action { sheet: Some(sheet), ..self }
     }
 }
 
@@ -78,9 +62,8 @@ impl Deadline {
     pub(crate) fn start(after: Duration, ctx: &Ctx) -> Deadline {
         let (timer, ended) = std::sync::mpsc::channel::<()>();
         let wake = ctx.wake.clone();
-        let spawned = std::thread::Builder::new()
-            .name("reprise-explorer-deadline".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-explorer-deadline".into()).spawn(move || {
                 if ended.recv_timeout(after) == Err(RecvTimeoutError::Timeout) {
                     wake.wake();
                 }
@@ -88,10 +71,7 @@ impl Deadline {
         if let Err(e) = spawned {
             log::warn!("explorer: no deadline timer ({e}); the next wake checks it");
         }
-        Deadline {
-            until: Instant::now() + after,
-            _timer: timer,
-        }
+        Deadline { until: Instant::now() + after, _timer: timer }
     }
 
     pub(crate) fn passed(&self, now: Instant) -> bool {
@@ -206,12 +186,7 @@ impl Explorer {
         };
         let wake = ctx.wake.clone();
         look.give_up_after(self.action_deadline, move || wake.wake());
-        self.acting.push(Acting {
-            gate,
-            action,
-            look,
-            take: taker(job, then),
-        });
+        self.acting.push(Acting { gate, action, look, take: taker(job, then) });
         Reply::none()
     }
 
@@ -232,11 +207,7 @@ impl Explorer {
             if a.look.gave_up()
                 && let Some(changing) = a.gate.give_up()
             {
-                log::warn!(
-                    "explorer: {} gave up after {:?}",
-                    a.action.title,
-                    self.action_deadline
-                );
+                log::warn!("explorer: {} gave up after {:?}", a.action.title, self.action_deadline);
                 let text = reprisefs::deadline::not_responding(a.action.changes, changing);
                 let r = self.message_over(a.action.sheet, &a.action.title, text, ctx);
                 reply = Some(and(reply, r));
@@ -330,10 +301,7 @@ mod tests {
         wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
         assert_eq!(
             message(&ex),
-            Some((
-                "Rename",
-                "The location is not responding. Nothing was changed."
-            ))
+            Some(("Rename", "The location is not responding. Nothing was changed."))
         );
         assert!(!ex.busy(), "a close no longer waits for it");
 
@@ -341,10 +309,7 @@ mod tests {
         ex.held = None;
         std::thread::sleep(Duration::from_millis(100));
         ex.wake(&mut ctx);
-        assert!(
-            dir.path().join("one.txt").exists(),
-            "the late answer is dropped"
-        );
+        assert!(dir.path().join("one.txt").exists(), "the late answer is dropped");
         assert!(!dir.path().join("two.txt").exists());
     }
 
@@ -365,12 +330,7 @@ mod tests {
             wait.recv().expect("the test lets it go");
             std::fs::write(&write, "1").expect("write");
         };
-        ex.act(
-            &mut ctx,
-            Action::changes("New Text Document"),
-            work,
-            |_, (), _| Reply::none(),
-        );
+        ex.act(&mut ctx, Action::changes("New Text Document"), work, |_, (), _| Reply::none());
         // Only a wake gives up, so the work is under way before the first wake checks the deadline.
         assert_eq!(changed.recv_timeout(crate::LIST_WAIT), Ok(true));
         wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
@@ -437,9 +397,7 @@ mod tests {
             }
         };
         let action = Action::looks("Restore");
-        ex.act(&mut ctx, action, work, |ex, (), ctx| {
-            ex.message_box("Restore", "done", ctx)
-        });
+        ex.act(&mut ctx, action, work, |ex, (), ctx| ex.message_box("Restore", "done", ctx));
         assert!(ex.busy());
         wake_until(&mut ex, &mut ctx, |ex| message(ex).is_some());
         assert_eq!(message(&ex), Some(("Restore", "done")));

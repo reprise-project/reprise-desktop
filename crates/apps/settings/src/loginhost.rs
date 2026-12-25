@@ -81,12 +81,7 @@ impl Login {
 
     fn picked_name(&self) -> Option<String> {
         let p = self.picked.as_deref()?;
-        Some(
-            p.file_name()
-                .unwrap_or(p.as_os_str())
-                .to_string_lossy()
-                .into_owned(),
-        )
+        Some(p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned())
     }
 }
 
@@ -200,10 +195,7 @@ pub(crate) fn run_helper(
     withdraw: &Withdraw,
 ) -> io::Result<Output> {
     if !helper.exists() {
-        let why = tr!(
-            "loginhost-not-installed",
-            path = helper.display().to_string()
-        );
+        let why = tr!("loginhost-not-installed", path = helper.display().to_string());
         return Err(io::Error::new(io::ErrorKind::NotFound, why));
     }
     let (stdin, stderr) = {
@@ -226,13 +218,7 @@ pub(crate) fn run_helper(
     let wrote = stdin.map(|mut s| s.write_all(input));
     let status = loop {
         let mut held = withdraw.lock();
-        if let Some(status) = held
-            .child
-            .as_mut()
-            .map(Child::try_wait)
-            .transpose()?
-            .flatten()
-        {
+        if let Some(status) = held.child.as_mut().map(Child::try_wait).transpose()?.flatten() {
             held.child.take();
             break status;
         }
@@ -243,11 +229,7 @@ pub(crate) fn run_helper(
     if let Some(mut e) = stderr {
         e.read_to_end(&mut why)?;
     }
-    let out = Output {
-        status,
-        stdout: Vec::new(),
-        stderr: why,
-    };
+    let out = Output { status, stdout: Vec::new(), stderr: why };
     match wrote {
         // A refusal before the helper read its input closes the pipe; its exit tells why.
         Some(Err(e)) if out.status.success() => Err(e),
@@ -273,12 +255,9 @@ fn read_tagged(path: &Path) -> Result<(MachineConfig, String), Message> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => {
             log::warn!("{at}: {e}");
-            return Err(tr!(
-                "loginhost-unreadable",
-                at = at.to_string(),
-                why = e.to_string()
-            )
-            .into());
+            return Err(
+                tr!("loginhost-unreadable", at = at.to_string(), why = e.to_string()).into()
+            );
         }
     };
     let tag = file_tag(text.as_deref().map(str::as_bytes));
@@ -287,13 +266,8 @@ fn read_tagged(path: &Path) -> Result<(MachineConfig, String), Message> {
         return Ok((config, tag));
     }
     log::warn!("{at}: {}", warnings.join("; "));
-    Err(Message::list(&warnings, 0).within(|warnings| {
-        tr!(
-            "loginhost-unusable",
-            at = at.to_string(),
-            warnings = warnings
-        )
-    }))
+    Err(Message::list(&warnings, 0)
+        .within(|warnings| tr!("loginhost-unusable", at = at.to_string(), warnings = warnings)))
 }
 
 /// Read as the user so the helper never opens a path of theirs, and decoded as the helper will, so
@@ -542,10 +516,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn login_picture(&mut self, path: PathBuf) {
-        let name = path
-            .file_name()
-            .unwrap_or(path.as_os_str())
-            .to_string_lossy();
+        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
         let mut head = [0; 8];
         let read = std::fs::File::open(&path).and_then(|mut f| {
             let len = f.metadata()?.len();
@@ -561,10 +532,7 @@ impl SettingsApp {
                 ));
             }
             Ok((_, n)) if !picture_magic(&head[..n]) => {
-                return self.fail(&tr!(
-                    "loginhost-picture-not-supported",
-                    name = name.to_string()
-                ));
+                return self.fail(&tr!("loginhost-picture-not-supported", name = name.to_string()));
             }
             Ok(_) => {}
             Err(e) => {
@@ -602,12 +570,8 @@ impl SettingsApp {
             self.fail_with(Message::from(not_saved()).then(Message::list(&warnings, 0)));
             return false;
         }
-        let (cfg, loaded, run, path) = (
-            l.want.clone(),
-            l.loaded.clone(),
-            self.login_run,
-            self.login_files.config.clone(),
-        );
+        let (cfg, loaded, run, path) =
+            (l.want.clone(), l.loaded.clone(), self.login_run, self.login_files.config.clone());
         let (sent, sent_picture) = (cfg.clone(), l.picked.clone());
         let picked = l.picked.clone();
         let withdraw = Withdraw::default();

@@ -31,11 +31,7 @@ const ENTRY_ROOTS: [&str; 3] = ["/efi", "/boot", "/boot/efi"];
 const ENTRY_READ: u64 = 64 * 1024;
 
 /// systemd-boot's own entries that a restart has no use for: firmware setup has its own row.
-const HIDDEN: [&str; 3] = [
-    "auto-reboot-to-firmware-setup",
-    "auto-poweroff",
-    "auto-reboot",
-];
+const HIDDEN: [&str; 3] = ["auto-reboot-to-firmware-setup", "auto-poweroff", "auto-reboot"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BootTarget {
@@ -48,11 +44,7 @@ pub struct BootTarget {
 
 impl BootTarget {
     pub(crate) fn firmware(password: bool) -> BootTarget {
-        BootTarget {
-            entry: None,
-            title: tr!("pow-firmware-setup"),
-            password,
-        }
+        BootTarget { entry: None, title: tr!("pow-firmware-setup"), password }
     }
 
     pub fn kind(&self) -> Kind {
@@ -190,10 +182,7 @@ pub async fn aimed(conn: &zbus::Connection) -> Vec<Aimed> {
         }
     };
     let mut out = Vec::new();
-    match proxy
-        .get_property::<String>("RebootToBootLoaderEntry")
-        .await
-    {
+    match proxy.get_property::<String>("RebootToBootLoaderEntry").await {
         Ok(id) if id.is_empty() => {}
         Ok(id) => out.push(Aimed::Set(BootTarget {
             title: title_under(&ENTRY_ROOTS.map(PathBuf::from), &id).unwrap_or_else(|| pretty(&id)),
@@ -217,24 +206,16 @@ pub async fn aimed(conn: &zbus::Connection) -> Vec<Aimed> {
 
 /// `ids` as targets, titled from their files under `roots`; titles two entries share carry the id.
 fn entries(ids: &[String], password: bool, roots: &[PathBuf]) -> Vec<BootTarget> {
-    let shown: Vec<&String> = ids
-        .iter()
-        .filter(|id| !HIDDEN.contains(&id.as_str()))
-        .collect();
-    let titles: Vec<String> = (shown.iter())
-        .map(|id| title_under(roots, id).unwrap_or_else(|| pretty(id)))
-        .collect();
+    let shown: Vec<&String> = ids.iter().filter(|id| !HIDDEN.contains(&id.as_str())).collect();
+    let titles: Vec<String> =
+        (shown.iter()).map(|id| title_under(roots, id).unwrap_or_else(|| pretty(id))).collect();
     (shown.iter().zip(&titles))
         .map(|(id, title)| {
             let shared = titles.iter().filter(|t| *t == title).count() > 1;
             BootTarget {
                 entry: Some(id.to_string()),
                 title: match shared {
-                    true => tr!(
-                        "pow-boot-entry-shared",
-                        title = title.as_str(),
-                        id = id.as_str()
-                    ),
+                    true => tr!("pow-boot-entry-shared", title = title.as_str(), id = id.as_str()),
                     false => title.clone(),
                 },
                 password,
@@ -248,10 +229,7 @@ fn title_under(roots: &[PathBuf], id: &str) -> Option<String> {
     if !id.ends_with(".conf") || id.contains('/') {
         return None;
     }
-    roots
-        .iter()
-        .map(|r| r.join("loader/entries").join(id))
-        .find_map(|p| read_title(&p))
+    roots.iter().map(|r| r.join("loader/entries").join(id)).find_map(|p| read_title(&p))
 }
 
 /// Only from a regular file (a FIFO would block the job) and only its first [`ENTRY_READ`] bytes.
@@ -261,9 +239,7 @@ fn read_title(path: &Path) -> Option<String> {
         return None;
     }
     let mut bytes = Vec::new();
-    (std::fs::File::open(path).ok()?.take(ENTRY_READ))
-        .read_to_end(&mut bytes)
-        .ok()?;
+    (std::fs::File::open(path).ok()?.take(ENTRY_READ)).read_to_end(&mut bytes).ok()?;
     let text = String::from_utf8_lossy(&bytes);
     text.lines().find_map(|l| {
         let (key, value) = l.trim().split_once(char::is_whitespace)?;
@@ -275,9 +251,7 @@ fn read_title(path: &Path) -> Option<String> {
 /// Without `auto-` and the file extension, words apart, the first capitalised.
 fn pretty(id: &str) -> String {
     let stem = id.strip_prefix("auto-").unwrap_or(id);
-    let stem = (stem.strip_suffix(".conf"))
-        .or_else(|| stem.strip_suffix(".efi"))
-        .unwrap_or(stem);
+    let stem = (stem.strip_suffix(".conf")).or_else(|| stem.strip_suffix(".efi")).unwrap_or(stem);
     let words = stem.replace(['-', '_'], " ");
     let mut chars = words.trim().chars();
     match chars.next() {
@@ -291,10 +265,8 @@ fn pretty(id: &str) -> String {
 pub fn refresh(state: &mut State) {
     state.spawn_job(|| {
         let (targets, hibernation) = zbus::block_on(async {
-            let conn = zbus::connection::Builder::system()
-                .method_timeout(CALL_TIMEOUT)
-                .build()
-                .await;
+            let conn =
+                zbus::connection::Builder::system().method_timeout(CALL_TIMEOUT).build().await;
             match conn {
                 Ok(conn) => (offer(&conn).await, hibernation(&conn).await),
                 Err(e) => (Err(e.clone()), Err(e)),
@@ -397,12 +369,7 @@ pub fn open_menu(state: &mut State, keys: bool) {
     let targets = state.boot_targets.clone();
     state.close_menu();
     let items = menu_items(&targets);
-    state.push_context_menu(
-        at,
-        items,
-        MenuKind::RestartInto(targets),
-        MenuFrom::Elsewhere,
-    );
+    state.push_context_menu(at, items, MenuKind::RestartInto(targets), MenuFrom::Elsewhere);
     if keys && !state.menus.is_empty() {
         state.enter_menu_keys();
     }

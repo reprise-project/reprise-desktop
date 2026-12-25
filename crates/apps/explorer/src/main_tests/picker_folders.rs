@@ -19,20 +19,14 @@ fn picker_pick(ex: &Explorer) -> (Option<Place>, Option<String>) {
         panic!("the picker is up");
     };
     let place =
-        b.bf.tree
-            .selected
-            .as_deref()
-            .and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
+        b.bf.tree.selected.as_deref().and_then(|p| foldertree::place_of(&b.bf.tree, &b.places, p));
     let typed = b.bf.tree.edit.as_ref().map(|(_, e)| e.text().to_string());
     (place, typed)
 }
 
 /// The error box over the picker, as (title, text), while one is up.
 fn picker_error(ex: &Explorer) -> Option<(String, String)> {
-    let kid = ex
-        .children()
-        .into_iter()
-        .find(|k| k.id == crate::browse::ERROR)?;
+    let kid = ex.children().into_iter().find(|k| k.id == crate::browse::ERROR)?;
     assert!(kid.modal, "the error box is modal over the picker");
     Some((kid.title, ex.browse_error_fields()?.text))
 }
@@ -96,10 +90,7 @@ fn the_pickers_new_folder_is_named_in_place() {
     ex.finish_puts(&mut ctx);
     ex.undo_last(&mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        made.is_dir() && !photos.exists(),
-        "Undo takes the name back"
-    );
+    assert!(made.is_dir() && !photos.exists(), "Undo takes the name back");
 }
 
 /// Home has a node under the Desktop and one under Computer.
@@ -113,11 +104,7 @@ fn the_pickers_new_folder_and_rename_refill_the_folders_other_node() {
         let Some(Dialog::Browse(b)) = ex.dialogs.up_mut() else {
             panic!("the picker is up");
         };
-        let at =
-            b.bf.tree
-                .selected
-                .clone()
-                .expect("the picker picks the folder");
+        let at = b.bf.tree.selected.clone().expect("the picker picks the folder");
         assert_eq!(foldertree::place_of(&b.bf.tree, &b.places, &at), Some(here));
         let node = b.bf.tree.node(&at).cloned().expect("the folder's node");
         b.bf.tree.roots.push(node);
@@ -219,9 +206,7 @@ fn a_pickers_new_folder_and_rename_landing_after_cancel_keep_their_undo() {
     assert!(ex.dialog().is_none(), "Cancel closes the picker");
     drop(closed);
     ex.held = None;
-    wake_until(&mut ex, &mut ctx, |ex| {
-        ex.undo == Some(reprisefs::undo::Label::Rename)
-    });
+    wake_until(&mut ex, &mut ctx, |ex| ex.undo == Some(reprisefs::undo::Label::Rename));
     assert!(dir.path().join("Photos").is_dir() && !second.exists());
 }
 
@@ -310,12 +295,7 @@ fn the_pickers_error_box_closes_on_the_release_over_ok() {
     assert!(picker_error(&ex).is_some(), "the error box is up");
     let fields = ex.browse_error_fields().expect("the error box's fields");
     let (px, u) = (ex.forms.fonts.size_px, ex.forms.text);
-    let f = ex.built(reprisekit::controls::msgbox::form(
-        &fields,
-        &ex.dialog_text,
-        px,
-        u,
-    ));
+    let f = ex.built(reprisekit::controls::msgbox::form(&fields, &ex.dialog_text, px, u));
     let r = f.item(reprisekit::controls::msgbox::OK).expect("OK").rect;
     let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
     let mut c = reprisekit::raster::Canvas::new(400, 200);
@@ -342,11 +322,7 @@ fn a_click_on_move_names_the_new_folder_and_moves() {
     assert!(picker_error(&ex).is_some(), "the error box is up");
     assert!(ex.put.is_none(), "a refused name moves nothing");
     ex.browse_error_event(Event::CloseRequest);
-    assert_eq!(
-        picker_pick(&ex).1.as_deref(),
-        Some("New Folder"),
-        "reopened"
-    );
+    assert_eq!(picker_pick(&ex).1.as_deref(), Some("New Folder"), "reopened");
 
     type_in(&mut ex, "Photos", &mut ctx);
     click_at(&mut ex, x, y, &mut ctx);
@@ -365,18 +341,13 @@ fn the_pickers_new_folder_has_no_plus_box() {
     ex.dialog_event(Event::Key(key_in(keysym::ESCAPE)), &mut ctx);
     let (lay, tree) = browse_state(&ex, &ctx);
     let path = tree.selected.clone().expect("the new folder is the pick");
-    assert!(
-        !tree.node(&path).expect("its node").has_children,
-        "an empty folder cannot open"
-    );
+    assert!(!tree.node(&path).expect("its node").has_children, "an empty folder cannot open");
     let rows = tree.visible();
     let i = tree.selected_row(&rows).expect("in the rows");
     let depth = rows[i].depth as i32;
     let body = lay.tree.body;
-    let (bx, by) = (
-        body.x - tree.left + 3 + depth * 19 - 15,
-        body.y + (i - tree.top) as i32 * 17 + 4,
-    );
+    let (bx, by) =
+        (body.x - tree.left + 3 + depth * 19 - 15, body.y + (i - tree.top) as i32 * 17 + 4);
     let mut c = Canvas::new(
         reprisekit::controls::browsefolder::CLIENT.0 as u32,
         reprisekit::controls::browsefolder::CLIENT.1 as u32,
@@ -398,9 +369,7 @@ fn the_pickers_folder_holding_only_a_compressed_folder_has_no_plus_box() {
     let (_, tree) = browse_state(&ex, &ctx);
     let here = tree.selected.clone().expect("the folder is the pick");
     let node = tree.node(&here).expect("its node");
-    let sub = (node.children.iter())
-        .find(|c| c.label == "sub")
-        .expect("sub's node");
+    let sub = (node.children.iter()).find(|c| c.label == "sub").expect("sub's node");
     assert!(!sub.has_children, "the picker lists no compressed folder");
 }
 
@@ -414,10 +383,7 @@ fn the_pickers_buttons_act_on_the_release() {
     let (x, y) = (lay.cancel.x + 10, lay.cancel.y + 10);
     ex.dialog_event(press_at(x, y, 5000), &mut ctx);
     assert!(ex.dialog().is_some(), "the press leaves it up");
-    ex.dialog_event(
-        Event::Pointer(PointerInput::Motion { x: 5, y: 5 }),
-        &mut ctx,
-    );
+    ex.dialog_event(Event::Pointer(PointerInput::Motion { x: 5, y: 5 }), &mut ctx);
     ex.dialog_event(release_at(5, 5), &mut ctx);
     assert!(ex.dialog().is_some(), "a release off Cancel too");
     click_at(&mut ex, x, y, &mut ctx);
@@ -443,10 +409,7 @@ fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
         b.bf.tree.top = 0;
     }
     let (x, y) = (body.x + 20, body.y + 20);
-    ex.dialog_event(
-        Event::Pointer(PointerInput::Scroll { x, y, rows: 3 }),
-        &mut ctx,
-    );
+    ex.dialog_event(Event::Pointer(PointerInput::Scroll { x, y, rows: 3 }), &mut ctx);
     assert_eq!(top(&ex), 3, "the wheel moved the tree three rows");
 
     let (lay, tree) = browse_state(&ex, &ctx);
@@ -463,10 +426,7 @@ fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
         })
         .expect("a thumb on the bar");
     ex.dialog_event(press_at(tx, ty, 5000), &mut ctx);
-    ex.dialog_event(
-        Event::Pointer(PointerInput::Motion { x: tx, y: ty + 30 }),
-        &mut ctx,
-    );
+    ex.dialog_event(Event::Pointer(PointerInput::Motion { x: tx, y: ty + 30 }), &mut ctx);
     let dragged = top(&ex);
     assert!(dragged > 3, "the tree follows the thumb");
     ex.dialog_event(
@@ -478,10 +438,7 @@ fn the_pickers_tree_takes_the_wheel_and_a_thumb_drag() {
         }),
         &mut ctx,
     );
-    ex.dialog_event(
-        Event::Pointer(PointerInput::Motion { x: tx, y: ty + 90 }),
-        &mut ctx,
-    );
+    ex.dialog_event(Event::Pointer(PointerInput::Motion { x: tx, y: ty + 90 }), &mut ctx);
     assert_eq!(top(&ex), dragged, "a released thumb stays put");
 }
 
@@ -517,9 +474,7 @@ fn a_click_on_a_picker_row_opens_it() {
     };
     assert_eq!(b.bf.tree.selected, Some(sub_path.clone()), "picked");
     assert!(
-        b.bf.tree
-            .node(&sub_path)
-            .is_some_and(|n| n.expanded && n.children.len() == 1),
+        b.bf.tree.node(&sub_path).is_some_and(|n| n.expanded && n.children.len() == 1),
         "opened and filled"
     );
 }
@@ -568,10 +523,7 @@ fn a_pickers_new_folder_that_fails_keeps_the_picker_and_says_why() {
         .expect("a dangling link where the new folder would go");
     ex.open_browse(crate::browse::Pick::Copy, &mut ctx);
     click_at(&mut ex, 60, 328, &mut ctx);
-    assert!(
-        matches!(ex.dialog(), Some(Dialog::Browse(_))),
-        "the picker stays up"
-    );
+    assert!(matches!(ex.dialog(), Some(Dialog::Browse(_))), "the picker stays up");
     let (title, text) = picker_error(&ex).expect("the error box over the picker");
     assert_eq!(title, "Error Creating Folder");
     assert!(text.starts_with("Cannot create New Folder: "), "{text}");
@@ -585,11 +537,7 @@ fn edit_key(sym: u32, edit: reprisekit::textedit::EditKey, ctrl: bool, shift: bo
     Event::Key(repriseapp::KeyInput {
         sym,
         utf8: None,
-        mods: repriseapp::Mods {
-            ctrl,
-            shift,
-            ..Default::default()
-        },
+        mods: repriseapp::Mods { ctrl, shift, ..Default::default() },
         edit: Some(edit),
     })
 }
@@ -605,10 +553,7 @@ fn the_pickers_rename_box_takes_ctrl_c_v_a_pick_and_a_middle_press_pastes_at_the
     assert_eq!(typed(&ex).as_deref(), Some("New Folder"));
 
     let copy = edit_key(u32::from('c'), EditKey::Copy, true, false);
-    assert_eq!(
-        ex.dialog_event(copy, &mut ctx).copy.as_deref(),
-        Some("New Folder")
-    );
+    assert_eq!(ex.dialog_event(copy, &mut ctx).copy.as_deref(), Some("New Folder"));
     let paste = edit_key(u32::from('v'), EditKey::Paste, true, false);
     assert!(ex.dialog_event(paste, &mut ctx).paste);
     ex.dialog_event(Event::Pasted("Photos\nmore".into()), &mut ctx);

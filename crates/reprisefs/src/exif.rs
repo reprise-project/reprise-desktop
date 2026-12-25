@@ -102,9 +102,7 @@ fn apart(file: &(impl Source + ?Sized), most: usize) -> Option<Result<Vec<u8>, (
     // The offset of the TIFF after these 4 bytes.
     let tiff = body.and_then(|mut body| {
         let skip = body.first_chunk().map(|b| u32::from_be_bytes(*b) as usize);
-        let at = skip
-            .and_then(|s| s.checked_add(4))
-            .filter(|&at| at < body.len());
+        let at = skip.and_then(|s| s.checked_add(4)).filter(|&at| at < body.len());
         Ok(body.split_off(at.ok_or(())?))
     });
     Some(tiff)
@@ -227,11 +225,7 @@ mod tests {
     use super::*;
     use crate::stillfile::{Jxl, Pixels, PngLevel, encode};
 
-    const JXL: Still = Still::Jxl(Jxl {
-        lossless: false,
-        quality: 90,
-        effort: 7,
-    });
+    const JXL: Still = Still::Jxl(Jxl { lossless: false, quality: 90, effort: 7 });
 
     #[test]
     fn a_copy_of_a_heic_or_tiff_has_its_date_and_words_and_one_of_broken_exif_says_so() {
@@ -253,11 +247,7 @@ mod tests {
                 let copy = words.carried(copy, &how);
                 let copy = carried(copy, &how, tiff_of(file).as_deref(), (2, 2));
                 let back = tiff_in_head(&copy).unwrap();
-                assert_eq!(
-                    orient::exif_taken(&back),
-                    orient::exif_taken(&small),
-                    "{name}"
-                );
+                assert_eq!(orient::exif_taken(&back), orient::exif_taken(&small), "{name}");
                 assert!(orient::exif_taken(&back).is_some());
                 assert_eq!(PhotoText::of(&copy), words, "{name}");
             }
@@ -335,17 +325,10 @@ mod tests {
         }
         let bmp = encode(px, 2, 2, &Still::Bmp).unwrap();
         assert_eq!(with_exif(&bmp, &Still::Bmp, tiff), None);
-        let wide = [
-            JXL_CONTAINER,
-            b"\0\0\0\x01xml \0\0\0\0\0\0\0\x11<",
-            b"\0\0\0\x10Exif\0\0\0\x02..MM",
-        ]
-        .concat();
-        assert_eq!(
-            tiff_of(&wide).as_deref(),
-            Some(&b"MM"[..]),
-            "after a 64-bit box"
-        );
+        let wide =
+            [JXL_CONTAINER, b"\0\0\0\x01xml \0\0\0\0\0\0\0\x11<", b"\0\0\0\x10Exif\0\0\0\x02..MM"]
+                .concat();
+        assert_eq!(tiff_of(&wide).as_deref(), Some(&b"MM"[..]), "after a 64-bit box");
         let mut bad = png.clone();
         bad[33 + 8] ^= 1;
         assert_eq!(tiff_of(&bad), None, "an eXIf with a wrong CRC");

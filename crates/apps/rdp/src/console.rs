@@ -104,11 +104,7 @@ impl Console {
             }
         }
         run.viewers.insert(id, Some(monitors));
-        Joined {
-            console: self.clone(),
-            id,
-            lock: run.lock,
-        }
+        Joined { console: self.clone(), id, lock: run.lock }
     }
 
     /// Joins the run going on in place of its other viewers, its layout kept once
@@ -124,11 +120,7 @@ impl Console {
         if run.lock {
             run.owner = Some(id);
         }
-        Some(Place(Joined {
-            console: self.clone(),
-            id,
-            lock: run.lock,
-        }))
+        Some(Place(Joined { console: self.clone(), id, lock: run.lock }))
     }
 
     fn publish(&self, layout: Vec<Monitor>) {
@@ -317,11 +309,7 @@ pub(crate) mod tests {
     pub(crate) fn configured(
         laptop_screen: LaptopScreen,
         locker: bool,
-    ) -> (
-        Console,
-        watch::Sender<RemoteDesktop>,
-        watch::Receiver<Status>,
-    ) {
+    ) -> (Console, watch::Sender<RemoteDesktop>, watch::Receiver<Status>) {
         on_seat(laptop_screen, locker, Seat::reading(Some(false)).1)
     }
 
@@ -330,21 +318,11 @@ pub(crate) mod tests {
         laptop_screen: LaptopScreen,
         locker: bool,
         seat: Seat,
-    ) -> (
-        Console,
-        watch::Sender<RemoteDesktop>,
-        watch::Receiver<Status>,
-    ) {
-        let (config, config_rx) = watch::channel(RemoteDesktop {
-            laptop_screen,
-            ..RemoteDesktop::default()
-        });
+    ) -> (Console, watch::Sender<RemoteDesktop>, watch::Receiver<Status>) {
+        let (config, config_rx) =
+            watch::channel(RemoteDesktop { laptop_screen, ..RemoteDesktop::default() });
         let (status, status_rx) = watch::channel(Status::default());
-        (
-            Console::new(status, config_rx, move || locker, seat),
-            config,
-            status_rx,
-        )
+        (Console::new(status, config_rx, move || locker, seat), config, status_rx)
     }
 
     pub(crate) fn layout(monitors: &[(i32, i32, u32, u32)]) -> DisplayControlMonitorLayout {
@@ -368,13 +346,7 @@ pub(crate) mod tests {
         put(40);
         put(u32::try_from(monitors.len()).unwrap());
         for &(primary, x, y, w, h) in monitors {
-            for v in [
-                u32::from(primary),
-                x.cast_unsigned(),
-                y.cast_unsigned(),
-                w,
-                h,
-            ] {
+            for v in [u32::from(primary), x.cast_unsigned(), y.cast_unsigned(), w, h] {
                 put(v);
             }
             (0..5).for_each(|_| put(0));
@@ -435,17 +407,9 @@ pub(crate) mod tests {
         let last = vec![(0, 0, 1440, 900, 100)];
         layouts.send(last.clone()).unwrap();
         tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(
-            published(&status),
-            FIRST,
-            "a burst still coming is not published"
-        );
+        assert_eq!(published(&status), FIRST, "a burst still coming is not published");
         tokio::time::sleep(Duration::from_millis(60)).await;
-        assert_eq!(
-            published(&status),
-            last,
-            "the burst's last layout, 250 ms after it"
-        );
+        assert_eq!(published(&status), last, "the burst's last layout, 250 ms after it");
         assert_eq!(*passed.lock().unwrap(), [last], "and it alone is passed on");
     }
 
@@ -463,16 +427,8 @@ pub(crate) mod tests {
         later.follow(rx, move |layout| to.lock().unwrap().push(layout.to_vec()));
         let _ = layouts.send(SECOND.to_vec());
         tokio::time::sleep(SETTLE * 2).await;
-        assert_eq!(
-            *passed.lock().unwrap(),
-            [SECOND],
-            "its picture is fitted to its own layout"
-        );
-        assert_eq!(
-            published(&status),
-            FIRST,
-            "nor are its Display Control layouts"
-        );
+        assert_eq!(*passed.lock().unwrap(), [SECOND], "its picture is fitted to its own layout");
+        assert_eq!(published(&status), FIRST, "nor are its Display Control layouts");
         drop(later);
         assert_eq!(published(&status), FIRST, "its leaving moves nothing");
         drop(first);
@@ -489,22 +445,12 @@ pub(crate) mod tests {
         drop(first);
         assert_eq!(published(&status), SECOND, "the second viewer's monitors");
         let last = vec![(0, 0, 1440, 900, 100)];
-        assert!(
-            console.publish_as(second.id, last.clone()),
-            "it owns the run"
-        );
+        assert!(console.publish_as(second.id, last.clone()), "it owns the run");
         assert_eq!(published(&status), last);
         drop(third);
-        assert_eq!(
-            published(&status),
-            last,
-            "a later viewer leaving moves nothing"
-        );
+        assert_eq!(published(&status), last, "a later viewer leaving moves nothing");
         drop(second);
-        assert!(
-            published(&status).is_empty(),
-            "the run ends with the last viewer"
-        );
+        assert!(published(&status).is_empty(), "the run ends with the last viewer");
     }
 
     #[tokio::test(start_paused = true)]
@@ -519,26 +465,14 @@ pub(crate) mod tests {
         let resized = vec![(0, 0, 1440, 900, 100)];
         layouts.send(resized.clone()).unwrap();
         tokio::time::sleep(SETTLE * 2).await;
-        assert_eq!(
-            published(&status),
-            FIRST,
-            "the first viewer still owns the run"
-        );
+        assert_eq!(published(&status), FIRST, "the first viewer still owns the run");
         drop(first);
         assert!(later.owns());
-        assert_eq!(
-            published(&status),
-            resized,
-            "its last layout, not the monitors it joined with"
-        );
+        assert_eq!(published(&status), resized, "its last layout, not the monitors it joined with");
         let wider = vec![(0, 0, 1600, 900, 100)];
         layouts.send(wider.clone()).unwrap();
         tokio::time::sleep(SETTLE * 2).await;
-        assert_eq!(
-            published(&status),
-            wider,
-            "and the layouts it sends from then on"
-        );
+        assert_eq!(published(&status), wider, "and the layouts it sends from then on");
         assert_eq!(*passed.lock().unwrap(), [resized, wider]);
     }
 
@@ -575,17 +509,10 @@ pub(crate) mod tests {
         let replacing = console.take_over().expect("the run is going on");
         drop(first);
         assert!(replacing.0.lock(), "the run stays in lock mode");
-        assert_eq!(
-            published(&status),
-            FIRST,
-            "the run goes on until its monitors come"
-        );
+        assert_eq!(published(&status), FIRST, "the run goes on until its monitors come");
         assert!(console.publish_as(replacing.0.id, SECOND.to_vec()));
         assert_eq!(published(&status), SECOND);
-        assert!(
-            !console.publish_as(0, FIRST.to_vec()),
-            "the replaced viewer no longer publishes"
-        );
+        assert!(!console.publish_as(0, FIRST.to_vec()), "the replaced viewer no longer publishes");
         assert_eq!(published(&status), SECOND);
     }
 
@@ -649,17 +576,9 @@ pub(crate) mod tests {
         let fourth = console.join(SECOND.to_vec());
         let (second_ran, third_ran) = (counted(&second), counted(&third));
         drop(fourth);
-        assert_eq!(
-            (second_ran(), third_ran()),
-            (0, 0),
-            "a viewer that does not own leaves"
-        );
+        assert_eq!((second_ran(), third_ran()), (0, 0), "a viewer that does not own leaves");
         drop(first);
-        assert_eq!(
-            (second_ran(), third_ran()),
-            (1, 0),
-            "the next viewer owns the run"
-        );
+        assert_eq!((second_ran(), third_ran()), (1, 0), "the next viewer owns the run");
 
         let replacing = console.take_over().expect("the run is going on");
         drop(second);

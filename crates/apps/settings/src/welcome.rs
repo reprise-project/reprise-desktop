@@ -170,10 +170,7 @@ pub use crate::backgroundpage::RowIcons;
 
 pub fn row_icons(icons: &mut IconCache, px: i32) -> RowIcons {
     let none = (icons.get("process-stop", px)).or_else(|| icons.get("dialog-cancel", px));
-    (
-        none.map(Rc::new),
-        icons.get("image-x-generic", px).map(Rc::new),
-    )
+    (none.map(Rc::new), icons.get("image-x-generic", px).map(Rc::new))
 }
 
 /// Reads the folders: off the loop.
@@ -223,10 +220,7 @@ pub fn thumbs(
 pub fn decode(want: &str) -> MonitorPicture {
     let (w, h) = backgroundpage::DECODE_MAX;
     let (canvas, source_w) = match backgroundpage::builtin(want) {
-        Some(b) => (
-            Some(backgroundpage::draw_builtin(b, &Default::default(), w, h)),
-            w,
-        ),
+        Some(b) => (Some(backgroundpage::draw_builtin(b, &Default::default(), w, h)), w),
         None => match crate::wallpapers::expand(want) {
             Some(file) => {
                 let d = repriseapp::decode::Decoders::default_set().decode_file(&file, (w, h));
@@ -236,11 +230,7 @@ pub fn decode(want: &str) -> MonitorPicture {
             None => (None, 0),
         },
     };
-    MonitorPicture {
-        path: want.to_string(),
-        canvas,
-        source_w,
-    }
+    MonitorPicture { path: want.to_string(), canvas, source_w }
 }
 
 pub use crate::backgroundpage::Picture as MonitorPicture;
@@ -318,20 +308,14 @@ pub fn write(
 /// else the machine settings' `[login] interface`: another login manager names none.
 pub fn first_login_interface() -> Option<Interface> {
     let worn = std::env::var(repriselogin::INTERFACE_ENV).ok();
-    worn_else_login(
-        worn.as_deref(),
-        Path::new(repriselogin::machine::MACHINE_CONFIG),
-    )
+    worn_else_login(worn.as_deref(), Path::new(repriselogin::machine::MACHINE_CONFIG))
 }
 
 fn worn_else_login(worn: Option<&str>, login: &Path) -> Option<Interface> {
     if let Some(name) = worn {
         match Interface::parse(name) {
             Some(i) => return Some(i),
-            None => log::warn!(
-                "{}: no interface is named {name:?}",
-                repriselogin::INTERFACE_ENV
-            ),
+            None => log::warn!("{}: no interface is named {name:?}", repriselogin::INTERFACE_ENV),
         }
     }
     login_interface_in(login)
@@ -339,10 +323,7 @@ fn worn_else_login(worn: Option<&str>, login: &Path) -> Option<Interface> {
 
 fn login_interface_in(login: &Path) -> Option<Interface> {
     let text = std::fs::read_to_string(login).ok()?;
-    let named = repriselogin::machine::MachineConfig::parse(&text)
-        .0
-        .login
-        .interface?;
+    let named = repriselogin::machine::MachineConfig::parse(&text).0.login.interface?;
     Interface::parse(named.as_str())
 }
 
@@ -355,10 +336,7 @@ pub fn adopt_interface(path: &Path, look: Interface) -> Option<String> {
         if repriseconf::get(&doc, &INTERFACE).is_some() || read(text).interface == look {
             return Err(None);
         }
-        let picks = Picks {
-            interface: look,
-            ..read(text)
-        };
+        let picks = Picks { interface: look, ..read(text) };
         let (base, want) = with(text, &picks, &[]);
         model::save(text, &want, &base).map_err(Some)
     });
@@ -381,12 +359,7 @@ mod tests {
     use super::*;
 
     fn picks(interface: Interface, dark: bool, text_size: u32) -> Picks {
-        Picks {
-            interface,
-            dark,
-            text_size,
-            wallpaper: None,
-        }
+        Picks { interface, dark, text_size, wallpaper: None }
     }
 
     fn written(text: &str, p: Picks) -> String {
@@ -400,10 +373,7 @@ mod tests {
         let text = "[appearance]\ninterface = \"blue\"\nmode = \"hours\"\n";
         repriseapp::set_session_dark(true);
         assert!(read(text).dark, "Dark is ticked while the session is dark");
-        assert!(
-            sample(text, &read(text)).colors.is_dark(),
-            "and the sample is dark"
-        );
+        assert!(sample(text, &read(text)).colors.is_dark(), "and the sample is dark");
         assert!(
             written(text, picks(Interface::Blue, true, 100)).contains("mode = \"hours\""),
             "a tick that matches keeps the schedule"
@@ -414,10 +384,7 @@ mod tests {
         );
         repriseapp::set_session_dark(false);
         assert!(!read(text).dark, "Dark is clear while the session is light");
-        assert!(
-            !sample(text, &read(text)).colors.is_dark(),
-            "and the sample is light"
-        );
+        assert!(!sample(text, &read(text)).colors.is_dark(), "and the sample is light");
     }
 
     #[test]
@@ -428,21 +395,14 @@ mod tests {
                     [[keybinds]]\nkeys = \"Ctrl+Alt+l\"\naction = \"launcher\"\n";
         assert_eq!(
             ready_keys(text),
-            ReadyKeys {
-                launcher: Some("Ctrl+Alt+L".into()),
-                clipboard: None,
-                overlay: false,
-            }
+            ReadyKeys { launcher: Some("Ctrl+Alt+L".into()), clipboard: None, overlay: false }
         );
     }
 
     #[test]
     fn a_write_takes_only_the_touched_picks() {
         let file = "[appearance]\ninterface = \"glass\"\n";
-        let touched = Touched {
-            text_size: true,
-            ..Touched::default()
-        };
+        let touched = Touched { text_size: true, ..Touched::default() };
         let p = touched.over(read(file), &picks(Interface::Classic, false, 150));
         assert_eq!(p, picks(Interface::Glass, false, 150), "Glass stays");
     }
@@ -451,10 +411,7 @@ mod tests {
     fn a_pick_that_leaves_the_text_size_keeps_one_off_the_steps() {
         let file = "[accessibility]\ntext_size = 110\n";
         assert_eq!(read(file).text_size, 110);
-        let touched = Touched {
-            interface: true,
-            ..Touched::default()
-        };
+        let touched = Touched { interface: true, ..Touched::default() };
         let p = touched.over(read(file), &picks(Interface::Glass, false, 100));
         let out = written(file, p);
         assert_eq!(read(&out), picks(Interface::Glass, false, 110), "{out}");
@@ -487,11 +444,7 @@ mod tests {
         assert_eq!(light, "", "Light is the default mode");
         let scheme = "[appearance]\ncolor_scheme = \"Nord\"\n";
         assert!(read(scheme).dark, "a dark Classic scheme reads as dark");
-        assert_eq!(
-            written(scheme, picks(Interface::Classic, false, 100)),
-            "",
-            "Light drops it"
-        );
+        assert_eq!(written(scheme, picks(Interface::Classic, false, 100)), "", "Light drops it");
     }
 
     #[test]
@@ -532,19 +485,9 @@ mod tests {
         assert_eq!(values.len(), list.items.len());
         assert_eq!(values[list.selected.unwrap()], wallpaper("", &glass, None));
         let other = values[2].clone();
-        let out = written(
-            "",
-            Picks {
-                wallpaper: Some(other.clone()),
-                ..classic.clone()
-            },
-        );
+        let out = written("", Picks { wallpaper: Some(other.clone()), ..classic.clone() });
         assert_eq!(wallpaper(&out, &classic, None), other, "{out}");
-        assert_eq!(
-            wallpaper(&out, &glass, None),
-            other,
-            "a picked one stays under Glass"
-        );
+        assert_eq!(wallpaper(&out, &glass, None), other, "a picked one stays under Glass");
     }
 
     #[test]
@@ -557,46 +500,26 @@ mod tests {
             ..picks(Interface::Classic, false, 100)
         };
         let none = picks(Interface::Classic, false, 100);
-        assert_eq!(
-            wallpaper(text, &none, Some("DP-1")),
-            "/own.png",
-            "DP-1 wears its own"
-        );
+        assert_eq!(wallpaper(text, &none, Some("DP-1")), "/own.png", "DP-1 wears its own");
         assert_eq!(wallpaper(text, &flow, Some("DP-1")), "reprise:flow");
-        assert_ne!(
-            monitor_file(text, &flow, Some("DP-1")),
-            "",
-            "the monitor shows the pick"
-        );
+        assert_ne!(monitor_file(text, &flow, Some("DP-1")), "", "the monitor shows the pick");
         let path = std::env::temp_dir().join(format!("welcome-all-{}.toml", std::process::id()));
         std::fs::write(&path, text).unwrap();
-        let touched = Touched {
-            wallpaper: true,
-            ..Touched::default()
-        };
+        let touched = Touched { wallpaper: true, ..Touched::default() };
         let out = write(&path, &flow, touched, &["DP-1".into()]);
         let _ = std::fs::remove_file(&path);
         let s = model::load(&out.unwrap());
         assert_eq!(s.wallpaper, "reprise:flow");
         assert_eq!(s.slideshow, "", "the slideshow stops");
-        let own: Vec<_> = (s.output_wallpapers.iter())
-            .map(|o| (o.name.as_str(), o.wallpaper.as_str()))
-            .collect();
+        let own: Vec<_> =
+            (s.output_wallpapers.iter()).map(|o| (o.name.as_str(), o.wallpaper.as_str())).collect();
         assert_eq!(own, [("HDMI-1", "/off.png")], "only DP-1 is connected");
     }
 
     #[test]
     fn the_sample_shows_the_picks() {
-        assert!(
-            sample("", &picks(Interface::Glass, false, 100))
-                .glass()
-                .is_some()
-        );
-        assert!(
-            sample("", &picks(Interface::Classic, false, 100))
-                .glass()
-                .is_none()
-        );
+        assert!(sample("", &picks(Interface::Glass, false, 100)).glass().is_some());
+        assert!(sample("", &picks(Interface::Classic, false, 100)).glass().is_none());
         let dark = sample("", &picks(Interface::Classic, true, 100));
         assert!(dark.colors.is_dark(), "Classic's dark scheme is dark");
     }
@@ -633,16 +556,10 @@ mod tests {
         let login = dir.path().join("login.toml");
         std::fs::write(&login, "[login]\ninterface = \"glass\"\n").unwrap();
         assert_eq!(worn_else_login(Some("blue"), &login), Some(Interface::Blue));
-        assert_eq!(
-            worn_else_login(Some("purple"), &login),
-            Some(Interface::Glass)
-        );
+        assert_eq!(worn_else_login(Some("purple"), &login), Some(Interface::Glass));
         assert_eq!(worn_else_login(None, &login), Some(Interface::Glass));
         let none = dir.path().join("none.toml");
-        assert_eq!(
-            worn_else_login(Some("classic"), &none),
-            Some(Interface::Classic)
-        );
+        assert_eq!(worn_else_login(Some("classic"), &none), Some(Interface::Classic));
         assert_eq!(worn_else_login(None, &none), None);
     }
 }

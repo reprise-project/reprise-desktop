@@ -4,67 +4,36 @@ use super::*;
 fn the_appearance_page_geometry() {
     let s = built();
     let p = Page::Appearance;
-    assert_eq!(
-        rect(&s, p, appearancepage::SAMPLE),
-        Rect::new(24, 44, 350, 188)
-    );
+    assert_eq!(rect(&s, p, appearancepage::SAMPLE), Rect::new(24, 44, 350, 188));
     assert_eq!(rect(&s, p, "face_label"), Rect::new(20, 235, 72, 13));
-    assert_eq!(
-        rect(&s, p, appearancepage::FACE_LIGHT),
-        Rect::new(96, 235, 12, 12)
-    );
-    assert_eq!(
-        rect(&s, p, appearancepage::FACE_DARK),
-        Rect::new(156, 235, 12, 12)
-    );
+    assert_eq!(rect(&s, p, appearancepage::FACE_LIGHT), Rect::new(96, 235, 12, 12));
+    assert_eq!(rect(&s, p, appearancepage::FACE_DARK), Rect::new(156, 235, 12, 12));
     assert_eq!(rect(&s, p, "interface_label"), Rect::new(20, 252, 196, 13));
     assert_eq!(rect(&s, p, "interface"), Rect::new(20, 268, 196, 21));
     assert_eq!(rect(&s, p, "scheme_label"), Rect::new(20, 298, 196, 13));
-    assert_eq!(
-        rect(&s, p, appearancepage::CLASSIC_SCHEME),
-        Rect::new(20, 314, 196, 21)
-    );
+    assert_eq!(rect(&s, p, appearancepage::CLASSIC_SCHEME), Rect::new(20, 314, 196, 21));
     assert_eq!(rect(&s, p, "mode_label"), Rect::new(232, 252, 146, 13));
     assert_eq!(rect(&s, p, "mode"), Rect::new(232, 268, 146, 21));
-    assert_eq!(
-        rect(&s, p, "dark_hours_label"),
-        Rect::new(232, 298, 146, 13)
-    );
+    assert_eq!(rect(&s, p, "dark_hours_label"), Rect::new(232, 298, 146, 13));
     assert_eq!(rect(&s, p, "dark_from"), Rect::new(232, 314, 62, 20));
     assert_eq!(rect(&s, p, "dark_to"), Rect::new(316, 314, 62, 20));
-    assert_eq!(
-        rect(&s, p, "dark_scheme_label"),
-        Rect::new(20, 344, 196, 13)
-    );
-    assert_eq!(
-        rect(&s, p, appearancepage::DARK_SCHEME),
-        Rect::new(20, 360, 196, 21)
-    );
+    assert_eq!(rect(&s, p, "dark_scheme_label"), Rect::new(20, 344, 196, 13));
+    assert_eq!(rect(&s, p, appearancepage::DARK_SCHEME), Rect::new(20, 360, 196, 21));
     inside_page(&s, p);
     let b = under("blue");
     assert_eq!(rect(&b, p, "mode"), Rect::new(232, 268, 146, 21));
     assert_eq!(rect(&b, p, "dark_from"), Rect::new(232, 314, 62, 20));
-    assert!(
-        b.pages[p.index()]
-            .item(appearancepage::DARK_SCHEME)
-            .is_none()
-    );
+    assert!(b.pages[p.index()].item(appearancepage::DARK_SCHEME).is_none());
     inside_page(&b, p);
     let g = under("glass");
-    assert_eq!(
-        rect(&g, p, appearancepage::GLASS_COLOR),
-        Rect::new(20, 314, 90, 21)
-    );
+    assert_eq!(rect(&g, p, appearancepage::GLASS_COLOR), Rect::new(20, 314, 90, 21));
     assert_eq!(rect(&g, p, "style_label"), Rect::new(126, 298, 90, 13));
     assert_eq!(rect(&g, p, "glass_style"), Rect::new(126, 314, 90, 21));
     assert_eq!(rect(&g, p, "material_label"), Rect::new(20, 344, 90, 13));
     assert_eq!(rect(&g, p, "glass_material"), Rect::new(20, 360, 90, 21));
     assert_eq!(rect(&g, p, "frame_label"), Rect::new(126, 344, 90, 13));
     assert_eq!(rect(&g, p, "glass_frame"), Rect::new(126, 360, 90, 21));
-    assert_eq!(
-        rect(&g, p, "glass_transparency"),
-        Rect::new(20, 390, 13, 13)
-    );
+    assert_eq!(rect(&g, p, "glass_transparency"), Rect::new(20, 390, 13, 13));
     assert_eq!(rect(&g, p, "glass_fast_drag"), Rect::new(20, 410, 13, 13));
     assert_eq!(rect(&g, p, "glass_blur_frames"), Rect::new(20, 430, 13, 13));
     assert_eq!(rect(&g, p, "glass_opaque_max"), Rect::new(20, 450, 13, 13));
@@ -91,16 +60,9 @@ fn the_classic_dark_scheme_lists_the_dark_schemes_and_greys_under_light() {
     let mut s = with(&got);
     let (names, at) = rows(&s, p, appearancepage::DARK_SCHEME);
     assert_eq!(names[at], "One Dark", "the default shows picked");
-    assert!(
-        names
-            .iter()
-            .all(|n| { reprisekit::schemes::scheme(n).is_some_and(|c| c.is_dark()) })
-    );
+    assert!(names.iter().all(|n| { reprisekit::schemes::scheme(n).is_some_and(|c| c.is_dark()) }));
     assert!(names.contains(&"Nord".to_string()) && !names.contains(&"Brick".to_string()));
-    assert!(
-        !enabled_on(&s, p, appearancepage::DARK_SCHEME),
-        "greyed under Light"
-    );
+    assert!(!enabled_on(&s, p, appearancepage::DARK_SCHEME), "greyed under Light");
     pick(&mut s, &mut got, p, "mode", 1);
     assert!(enabled_on(&s, p, appearancepage::DARK_SCHEME));
     let nord = names.iter().position(|n| n == "Nord").unwrap();
@@ -127,19 +89,13 @@ fn a_classic_high_contrast_scheme_shows_in_dark_mode_and_greys_the_dark_scheme()
         reprisekit::schemes::scheme("High Contrast #1").unwrap(),
         "the sample wears it in dark mode"
     );
-    assert!(
-        !enabled_on(&s, p, appearancepage::DARK_SCHEME),
-        "the dark scheme is greyed"
-    );
+    assert!(!enabled_on(&s, p, appearancepage::DARK_SCHEME), "the dark scheme is greyed");
 }
 
 #[test]
 fn the_mode_combo_offers_the_schedules_and_the_hours_grey_unless_picked() {
     let p = Page::Appearance;
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
     assert_eq!(
         rows(&s, p, "mode"),
@@ -164,33 +120,22 @@ fn the_mode_combo_offers_the_schedules_and_the_hours_grey_unless_picked() {
     for id in appearancepage::DARK_HOURS {
         assert!(enabled_on(&s, p, id), "{id} comes back under set hours");
     }
-    assert_eq!(
-        rect(&s, p, "dark_hours_label"),
-        Rect::new(232, 410, 146, 13)
-    );
+    assert_eq!(rect(&s, p, "dark_hours_label"), Rect::new(232, 410, 146, 13));
     assert_eq!(rect(&s, p, "dark_from"), Rect::new(232, 426, 62, 20));
     assert_eq!(rect(&s, p, "dark_to"), Rect::new(316, 426, 62, 20));
     inside_page(&s, p);
-    if let Some(Control::Time(tf)) = s.pages[p.index()]
-        .item_mut("dark_from")
-        .map(|i| &mut i.control)
+    if let Some(Control::Time(tf)) =
+        s.pages[p.index()].item_mut("dark_from").map(|i| &mut i.control)
     {
         tf.set(21, 30, 0);
     }
     read_one(&s, "dark_from", &mut got);
-    assert_eq!(
-        (got.dark_from.as_str(), got.dark_to.as_str()),
-        ("21:30", "07:00")
-    );
+    assert_eq!((got.dark_from.as_str(), got.dark_to.as_str()), ("21:30", "07:00"));
 }
 
 #[test]
 fn the_dark_hours_row_pins_its_pixels_in_every_look() {
-    let s = Settings {
-        interface: "glass".into(),
-        mode: "hours".into(),
-        ..Settings::default()
-    };
+    let s = Settings { interface: "glass".into(), mode: "hours".into(), ..Settings::default() };
     let mut f = appearancepage::page(&s, Area::MIN);
     write_form(&mut f, &s);
     // The sample's Glass captions take a test font, as their own face is the machine's.
@@ -220,21 +165,14 @@ fn the_preview_row_pins_its_pixels_in_every_look() {
     f.set_check(appearancepage::FACE_DARK, true);
     let dark = row_pins(&f, row);
     let dark_2 = row_pins_at(&f, row, 2);
-    check_rows(
-        "preview_row",
-        &["light", "dark", "dark at scale 2"],
-        &[light, dark, dark_2],
-    );
+    check_rows("preview_row", &["light", "dark", "dark at scale 2"], &[light, dark, dark_2]);
 }
 
 #[test]
 fn the_preview_radios_start_on_the_modes_face_and_write_no_key() {
     let p = Page::Appearance;
     for (mode, dark) in [("light", false), ("dark", true)] {
-        let mut got = Settings {
-            mode: mode.into(),
-            ..Settings::default()
-        };
+        let mut got = Settings { mode: mode.into(), ..Settings::default() };
         let s = with(&got);
         let f = &s.pages[p.index()];
         assert_eq!(f.checked(appearancepage::FACE_DARK), Some(dark), "{mode}");
@@ -268,11 +206,7 @@ fn a_reader_hears_the_preview_radios_as_the_preview() {
 #[test]
 fn a_reader_hears_the_picked_scheme_and_the_intensity() {
     use reprisekit::access::{self, Tree, accesskit::Role};
-    let s = Settings {
-        interface: "glass".into(),
-        glass_intensity: 30,
-        ..Settings::default()
-    };
+    let s = Settings { interface: "glass".into(), glass_intensity: 30, ..Settings::default() };
     let mut f = appearancepage::page(&s, Area::MIN);
     write_form(&mut f, &s);
     let theme = Theme::default();
@@ -302,32 +236,20 @@ fn a_reader_hears_the_picked_scheme_and_the_intensity() {
 #[test]
 fn glass_material_and_frame_combos_write_their_keys() {
     let p = Page::Appearance;
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
     assert_eq!(
         rows(&s, p, "glass_material"),
         (vec!["Frosted".into(), "Smoked".into(), "Molten".into()], 0)
     );
-    assert_eq!(
-        rows(&s, p, "glass_frame"),
-        (vec!["Rounded".into(), "Square".into()], 0)
-    );
+    assert_eq!(rows(&s, p, "glass_frame"), (vec!["Rounded".into(), "Square".into()], 0));
     pick(&mut s, &mut got, p, "glass_material", 1);
     pick(&mut s, &mut got, p, "glass_frame", 1);
-    assert_eq!(
-        (got.glass_material.as_str(), got.glass_frame.as_str()),
-        ("smoked", "square")
-    );
+    assert_eq!((got.glass_material.as_str(), got.glass_frame.as_str()), ("smoked", "square"));
     let g = appearancepage::glass(&got);
     assert_eq!(
         (g.material, g.frame),
-        (
-            reprisekit::glass::Material::Smoked,
-            reprisekit::glass::Frame::Square
-        ),
+        (reprisekit::glass::Material::Smoked, reprisekit::glass::Frame::Square),
         "the sample draws with them"
     );
 }
@@ -335,15 +257,9 @@ fn glass_material_and_frame_combos_write_their_keys() {
 #[test]
 fn the_style_combo_writes_glass_style() {
     let p = Page::Appearance;
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
-    assert_eq!(
-        rows(&s, p, "glass_style"),
-        (vec!["Glass".into(), "Glass: Onyx".into()], 0)
-    );
+    assert_eq!(rows(&s, p, "glass_style"), (vec!["Glass".into(), "Glass: Onyx".into()], 0));
     pick(&mut s, &mut got, p, "glass_style", 1);
     assert_eq!(got.glass_style, "onyx");
     assert_eq!(
@@ -362,10 +278,7 @@ fn glass_notification_combo_writes_its_key() {
         ..Settings::default()
     };
     let mut s = with(&got);
-    assert_eq!(
-        rows(&s, p, "glass_notification_style").0[..3],
-        ["Lozenge", "Halo", "Droplet"]
-    );
+    assert_eq!(rows(&s, p, "glass_notification_style").0[..3], ["Lozenge", "Halo", "Droplet"]);
     pick(&mut s, &mut got, p, "glass_notification_style", 0);
     assert_eq!(got.glass_notification_style, "lozenge");
     pick(&mut s, &mut got, p, "glass_notification_style", 1);
@@ -395,24 +308,13 @@ fn the_glass_rows_show_under_glass_only() {
             assert!(s.pages[p.index()].item(id).is_none(), "{id} under {i}");
         }
     }
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
-    assert!(
-        glass_rows
-            .iter()
-            .all(|id| s.pages[p.index()].item(id).is_some())
-    );
+    assert!(glass_rows.iter().all(|id| s.pages[p.index()].item(id).is_some()));
     s.pages[p.index()].focus_id("interface");
     pick(&mut s, &mut got, p, "interface", 1);
     assert_eq!(got.interface, "blue");
-    assert!(
-        s.pages[p.index()]
-            .item(appearancepage::GLASS_COLOR)
-            .is_none()
-    );
+    assert!(s.pages[p.index()].item(appearancepage::GLASS_COLOR).is_none());
     assert_eq!(
         rows(&s, p, appearancepage::BLUE_SCHEME).0,
         [
@@ -428,20 +330,12 @@ fn the_glass_rows_show_under_glass_only() {
             "Steel"
         ]
     );
-    assert!(
-        glass_rows
-            .iter()
-            .all(|id| s.pages[p.index()].item(id).is_none())
-    );
+    assert!(glass_rows.iter().all(|id| s.pages[p.index()].item(id).is_none()));
     let focused = |s: &PropSheet| {
         let form = &s.pages[p.index()];
         form.focus().map(|f| form.items[f].id)
     };
-    assert_eq!(
-        focused(&s),
-        Some("interface"),
-        "the rebuild keeps the focus"
-    );
+    assert_eq!(focused(&s), Some("interface"), "the rebuild keeps the focus");
     // A revert moves the interface under the scheme combo: the focus goes to the new interface's.
     s.pages[p.index()].focus_id(appearancepage::BLUE_SCHEME);
     got.interface = "glass".into();
@@ -453,30 +347,14 @@ fn the_glass_rows_show_under_glass_only() {
 fn the_scheme_list_is_the_interfaces_own() {
     let p = Page::Appearance;
     let (classic, at) = rows(&built(), p, appearancepage::CLASSIC_SCHEME);
-    assert_eq!(
-        classic[at],
-        appearancepage::classic_default(),
-        "no key: the default row"
-    );
+    assert_eq!(classic[at], appearancepage::classic_default(), "no key: the default row");
     let mut got = Settings::default();
     let mut s = with(&got);
-    let brick = classic
-        .iter()
-        .position(|n| n == "Brick")
-        .expect("Brick is a Classic scheme");
+    let brick = classic.iter().position(|n| n == "Brick").expect("Brick is a Classic scheme");
     pick(&mut s, &mut got, p, appearancepage::CLASSIC_SCHEME, brick);
     assert_eq!(got.color_scheme, "Brick");
-    let standard = classic
-        .iter()
-        .position(|n| n == appearancepage::classic_default())
-        .unwrap();
-    pick(
-        &mut s,
-        &mut got,
-        p,
-        appearancepage::CLASSIC_SCHEME,
-        standard,
-    );
+    let standard = classic.iter().position(|n| n == appearancepage::classic_default()).unwrap();
+    pick(&mut s, &mut got, p, appearancepage::CLASSIC_SCHEME, standard);
     assert_eq!(got.color_scheme, "", "the default row writes no key");
     let (glass, at) = rows(&under("glass"), p, appearancepage::GLASS_COLOR);
     assert_eq!(
@@ -486,19 +364,11 @@ fn the_scheme_list_is_the_interfaces_own() {
     );
     assert_eq!(glass.last(), Some(&appearancepage::custom_row()));
     assert_eq!((glass[0].as_str(), at), ("Sky", 0));
-    let named: Vec<String> = reprisekit::glass::swatch_names()
-        .map(|n| n[..1].to_uppercase() + &n[1..])
-        .collect();
-    assert_eq!(
-        glass[..named.len()],
-        named[..],
-        "each swatch row is its name capitalised"
-    );
+    let named: Vec<String> =
+        reprisekit::glass::swatch_names().map(|n| n[..1].to_uppercase() + &n[1..]).collect();
+    assert_eq!(glass[..named.len()], named[..], "each swatch row is its name capitalised");
     let (blue, _) = rows(&under("blue"), p, appearancepage::BLUE_SCHEME);
-    let named: Vec<&str> = reprisekit::blue::Variant::ALL
-        .iter()
-        .map(|v| v.name())
-        .collect();
+    let named: Vec<&str> = reprisekit::blue::Variant::ALL.iter().map(|v| v.name()).collect();
     assert_eq!(blue, named, "each Blue row reads as its variant's name");
 }
 
@@ -509,16 +379,10 @@ fn high_contrast_schemes_follow_the_others() {
     let n = rows.len();
     assert_eq!(
         &rows[n - 4..],
-        [
-            "High Contrast #1",
-            "High Contrast #2",
-            "High Contrast Black",
-            "High Contrast White"
-        ]
+        ["High Contrast #1", "High Contrast #2", "High Contrast Black", "High Contrast White"]
     );
-    let rest: Vec<&str> = reprisekit::schemes::names()
-        .filter(|n| !n.starts_with("High Contrast"))
-        .collect();
+    let rest: Vec<&str> =
+        reprisekit::schemes::names().filter(|n| !n.starts_with("High Contrast")).collect();
     assert_eq!(&rows[..n - 4], rest.as_slice());
 }
 
@@ -529,66 +393,39 @@ fn a_custom_glass_colour_keeps_its_row() {
         crate::model::load("[appearance]\ninterface = \"glass\"\n[glass]\ncolor = \"#102030\"\n");
     let mut s = with(&got);
     let (list, at) = rows(&s, p, appearancepage::GLASS_COLOR);
-    assert_eq!(
-        (list.last().cloned(), at),
-        (Some(appearancepage::custom_row()), list.len() - 1)
-    );
+    assert_eq!((list.last().cloned(), at), (Some(appearancepage::custom_row()), list.len() - 1));
     let untouched = got.clone();
     read_one(&s, "interface", &mut got);
     assert_eq!(got, untouched, "an untouched sheet writes nothing");
     pick(&mut s, &mut got, p, appearancepage::GLASS_COLOR, 3);
     assert_eq!(got.glass_color, "leaf");
-    assert_eq!(
-        rows(&s, p, appearancepage::GLASS_COLOR).0.len(),
-        list.len(),
-        "Custom stays"
-    );
-    pick(
-        &mut s,
-        &mut got,
-        p,
-        appearancepage::GLASS_COLOR,
-        list.len() - 1,
-    );
+    assert_eq!(rows(&s, p, appearancepage::GLASS_COLOR).0.len(), list.len(), "Custom stays");
+    pick(&mut s, &mut got, p, appearancepage::GLASS_COLOR, list.len() - 1);
     assert_eq!(got.glass_color, "#102030");
 }
 
 #[test]
 fn the_backdrop_rows_grey_without_transparency() {
     let p = Page::Appearance;
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
-    let rows = [
-        "glass_fast_drag",
-        "glass_blur_frames",
-        "glass_streaks",
-        "blur_label",
-        "glass_blur",
-    ];
+    let rows =
+        ["glass_fast_drag", "glass_blur_frames", "glass_streaks", "blur_label", "glass_blur"];
     for id in rows {
         assert!(enabled_on(&s, p, id), "{id}");
     }
     tick(&mut s, &mut got, p, "glass_transparency", false);
     assert!(!got.glass_transparency);
     for id in rows {
-        assert!(
-            !enabled_on(&s, p, id),
-            "opaque glass has no backdrop for {id}"
-        );
+        assert!(!enabled_on(&s, p, id), "opaque glass has no backdrop for {id}");
     }
 }
 
 #[test]
 fn the_opaque_when_maximized_row_greys_without_transparency_except_under_onyx() {
     let p = Page::Appearance;
-    let mut got = Settings {
-        interface: "glass".into(),
-        glass_transparency: false,
-        ..Settings::default()
-    };
+    let mut got =
+        Settings { interface: "glass".into(), glass_transparency: false, ..Settings::default() };
     let mut s = with(&got);
     assert!(!enabled_on(&s, p, "glass_opaque_max"), "Glass, opaque");
     tick(&mut s, &mut got, p, "glass_transparency", true);
@@ -605,19 +442,11 @@ fn the_opaque_when_maximized_row_greys_without_transparency_except_under_onyx() 
 #[test]
 fn the_reflections_grey_on_smoked_and_molten_glass() {
     let p = Page::Appearance;
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
     for (row, on) in [(1, false), (2, false), (0, true)] {
         pick(&mut s, &mut got, p, "glass_material", row);
-        assert_eq!(
-            enabled_on(&s, p, "glass_streaks"),
-            on,
-            "{} glass",
-            got.glass_material
-        );
+        assert_eq!(enabled_on(&s, p, "glass_streaks"), on, "{} glass", got.glass_material);
         assert!(enabled_on(&s, p, "glass_blur"), "{}", got.glass_material);
     }
 }
@@ -625,19 +454,15 @@ fn the_reflections_grey_on_smoked_and_molten_glass() {
 #[test]
 fn the_blur_trackbar_starts_at_blur_1() {
     let p = Page::Appearance;
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
     let Some(Control::TrackBar(t)) = s.pages[p.index()].item("glass_blur").map(|i| &i.control)
     else {
         panic!("a blur trackbar");
     };
     assert_eq!((t.pos, t.count), (1, 5), "the default blur 2 of 1..5");
-    if let Some(Control::TrackBar(t)) = s.pages[p.index()]
-        .item_mut("glass_blur")
-        .map(|i| &mut i.control)
+    if let Some(Control::TrackBar(t)) =
+        s.pages[p.index()].item_mut("glass_blur").map(|i| &mut i.control)
     {
         t.set(0);
     }
@@ -648,23 +473,16 @@ fn the_blur_trackbar_starts_at_blur_1() {
 #[test]
 fn the_start_button_glow_trackbar_writes_orb_glow() {
     let p = Page::Taskbar;
-    let mut got = Settings {
-        interface: "glass".into(),
-        glass_orb_glow: 70,
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), glass_orb_glow: 70, ..Settings::default() };
     let mut s = with(&got);
-    let Some(Control::TrackBar(t)) = s.pages[p.index()]
-        .item("glass_orb_glow")
-        .map(|i| &i.control)
+    let Some(Control::TrackBar(t)) = s.pages[p.index()].item("glass_orb_glow").map(|i| &i.control)
     else {
         panic!("a Start button glow trackbar");
     };
     assert_eq!((t.pos, t.count), (70, 101), "70 of 0..100");
     for v in [0, 50, 100] {
-        if let Some(Control::TrackBar(t)) = s.pages[p.index()]
-            .item_mut("glass_orb_glow")
-            .map(|i| &mut i.control)
+        if let Some(Control::TrackBar(t)) =
+            s.pages[p.index()].item_mut("glass_orb_glow").map(|i| &mut i.control)
         {
             t.set(v);
         }
@@ -686,14 +504,7 @@ fn the_sample_follows_the_glass_settings() {
     let p = Page::Appearance;
     let draw = |s: &PropSheet| {
         let mut c = Canvas::new(s.size.0 as u32, s.size.1 as u32);
-        form::draw(
-            &mut c,
-            &text,
-            &Theme::default().paint(),
-            &s.pages[p.index()],
-            false,
-            px,
-        );
+        form::draw(&mut c, &text, &Theme::default().paint(), &s.pages[p.index()], false, px);
         c
     };
     let drawn_in_pending = |s: &PropSheet, got: &Settings| match &s.pages[p.index()]
@@ -701,32 +512,20 @@ fn the_sample_follows_the_glass_settings() {
         .unwrap()
         .control
     {
-        Control::Sample {
-            theme: Theme {
-                look: Look::Styled(a),
-                ..
-            },
-            ..
-        } => Arc::ptr_eq(a, &glass::style(&appearancepage::glass(got))),
+        Control::Sample { theme: Theme { look: Look::Styled(a), .. }, .. } => {
+            Arc::ptr_eq(a, &glass::style(&appearancepage::glass(got)))
+        }
         _ => panic!("a Glass sample"),
     };
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
     let before = draw(&s);
     pick(&mut s, &mut got, p, appearancepage::GLASS_COLOR, 3);
     assert_eq!(got.glass_color, "leaf");
     assert!(drawn_in_pending(&s, &got), "the colour");
-    assert_ne!(
-        draw(&s).pixels,
-        before.pixels,
-        "a redraw shows the leaf glass"
-    );
-    if let Some(Control::TrackBar(t)) = s.pages[p.index()]
-        .item_mut("glass_intensity")
-        .map(|i| &mut i.control)
+    assert_ne!(draw(&s).pixels, before.pixels, "a redraw shows the leaf glass");
+    if let Some(Control::TrackBar(t)) =
+        s.pages[p.index()].item_mut("glass_intensity").map(|i| &mut i.control)
     {
         t.set(80);
     }
@@ -741,14 +540,11 @@ fn the_sample_follows_the_glass_settings() {
 #[test]
 fn a_glass_sample_lies_on_the_wallpaper_the_desktop_will_show() {
     let p = Page::Appearance;
-    let desktop = |s: &PropSheet| match &s.pages[p.index()]
-        .item(appearancepage::SAMPLE)
-        .unwrap()
-        .control
-    {
-        Control::Sample { desktop, .. } => desktop.map(|b| b.to_string()),
-        _ => panic!("the sample"),
-    };
+    let desktop =
+        |s: &PropSheet| match &s.pages[p.index()].item(appearancepage::SAMPLE).unwrap().control {
+            Control::Sample { desktop, .. } => desktop.map(|b| b.to_string()),
+            _ => panic!("the sample"),
+        };
     let mut got = Settings {
         interface: "glass".into(),
         glass_color: "ruby".into(),
@@ -757,11 +553,7 @@ fn a_glass_sample_lies_on_the_wallpaper_the_desktop_will_show() {
     let mut s = with(&got);
     let flow = crate::backgroundpage::builtin(&got.wallpaper).expect("Glass's own wallpaper");
     let ruby = reprisekit::interfaces::resolve_wallpaper(flow, &appearancepage::glass(&got));
-    assert_eq!(
-        desktop(&s),
-        Some(ruby.to_string()),
-        "light, in the ruby glass"
-    );
+    assert_eq!(desktop(&s), Some(ruby.to_string()), "light, in the ruby glass");
     got.glass_color = "leaf".into();
     follow(&mut s, &got);
     let leaf = desktop(&s).expect("the leaf picture");
@@ -789,34 +581,20 @@ fn a_glass_sample_lies_on_the_wallpaper_the_desktop_will_show() {
 #[test]
 fn a_blue_sample_lies_on_the_built_in_the_desktop_will_show() {
     let p = Page::Appearance;
-    let desktop = |s: &PropSheet| match &s.pages[p.index()]
-        .item(appearancepage::SAMPLE)
-        .unwrap()
-        .control
-    {
-        Control::Sample { desktop, .. } => desktop.map(|b| b.to_string()),
-        _ => panic!("the sample"),
-    };
-    let mut got = Settings {
-        interface: "blue".into(),
-        ..Settings::for_interface("blue")
-    };
+    let desktop =
+        |s: &PropSheet| match &s.pages[p.index()].item(appearancepage::SAMPLE).unwrap().control {
+            Control::Sample { desktop, .. } => desktop.map(|b| b.to_string()),
+            _ => panic!("the sample"),
+        };
+    let mut got = Settings { interface: "blue".into(), ..Settings::for_interface("blue") };
     let mut s = with(&got);
-    assert_eq!(
-        desktop(&s).as_deref(),
-        Some("tarn/blue"),
-        "light, on Blue's own wallpaper"
-    );
+    assert_eq!(desktop(&s).as_deref(), Some("tarn/blue"), "light, on Blue's own wallpaper");
     got.mode = "dark".into();
     appearancepage::show_mode_face(&mut s, &got);
     assert_eq!(desktop(&s).as_deref(), Some("tarn/night"), "dark");
     got.wallpaper = "reprise:terraces/harvest".into();
     follow(&mut s, &got);
-    assert_eq!(
-        desktop(&s).as_deref(),
-        Some("terraces/harvest"),
-        "a picked built-in"
-    );
+    assert_eq!(desktop(&s).as_deref(), Some("terraces/harvest"), "a picked built-in");
     got.slideshow = "/w".into();
     follow(&mut s, &got);
     assert_eq!(desktop(&s), None, "a slideshow keeps the desktop colour");
@@ -833,20 +611,10 @@ fn the_sample_draws_the_pending_scheme() {
     let p = Page::Appearance;
     let draw = |s: &PropSheet| {
         let mut c = Canvas::new(s.size.0 as u32, s.size.1 as u32);
-        form::draw(
-            &mut c,
-            &text,
-            &Theme::default().paint(),
-            &s.pages[p.index()],
-            false,
-            px,
-        );
+        form::draw(&mut c, &text, &Theme::default().paint(), &s.pages[p.index()], false, px);
         c
     };
-    let s = with(&Settings {
-        color_scheme: "Brick".into(),
-        ..Settings::default()
-    });
+    let s = with(&Settings { color_scheme: "Brick".into(), ..Settings::default() });
     let r = s.on_page(appearancepage::SAMPLE_RECT);
     let brick = reprisekit::schemes::scheme("Brick").expect("Brick is a Classic scheme");
     assert_eq!(draw(&s).get(r.x + 3, r.y + 3), brick.background.argb());
@@ -855,72 +623,35 @@ fn the_sample_draws_the_pending_scheme() {
         background: "#102030".into(),
         ..Settings::default()
     });
-    assert_eq!(
-        draw(&g).get(r.x + 3, r.y + 3),
-        Color::rgb(0x10, 0x20, 0x30).argb()
-    );
+    assert_eq!(draw(&g).get(r.x + 3, r.y + 3), Color::rgb(0x10, 0x20, 0x30).argb());
 }
 
 #[test]
 fn the_background_page_geometry() {
     let s = built();
     let p = Page::Background;
-    assert_eq!(
-        rect(&s, p, backgroundpage::MONITOR),
-        Rect::new(20, 44, 191, 168)
-    );
+    assert_eq!(rect(&s, p, backgroundpage::MONITOR), Rect::new(20, 44, 191, 168));
     assert_eq!(rect(&s, p, "wallpaper_label"), Rect::new(219, 44, 66, 13));
-    assert_eq!(
-        rect(&s, p, backgroundpage::MODE),
-        Rect::new(289, 40, 89, 21)
-    );
+    assert_eq!(rect(&s, p, backgroundpage::MODE), Rect::new(289, 40, 89, 21));
     assert_eq!(rect(&s, p, "position_label"), Rect::new(219, 230, 75, 13));
-    assert_eq!(
-        rect(&s, p, "wallpaper_position"),
-        Rect::new(219, 246, 75, 21)
-    );
+    assert_eq!(rect(&s, p, "wallpaper_position"), Rect::new(219, 246, 75, 21));
     assert_eq!(rect(&s, p, "color_label"), Rect::new(303, 230, 75, 13));
     assert_eq!(rect(&s, p, "background"), Rect::new(303, 246, 75, 21));
     assert_eq!(rect(&s, p, "use_for_label"), Rect::new(219, 276, 44, 13));
-    assert_eq!(
-        rect(&s, p, backgroundpage::USE_FOR),
-        Rect::new(267, 272, 111, 21)
-    );
+    assert_eq!(rect(&s, p, backgroundpage::USE_FOR), Rect::new(267, 272, 111, 21));
     assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 222, 191, 160));
     assert_eq!(rect(&s, p, "extensions_label"), Rect::new(32, 334, 167, 13));
-    assert_eq!(
-        rect(&s, p, backgroundpage::EXTENSIONS),
-        Rect::new(32, 350, 167, 21)
-    );
-    for (i, id) in ["documents", "computer", "home", "desktop_icons"]
-        .into_iter()
-        .enumerate()
-    {
-        assert_eq!(
-            rect(&s, p, id),
-            Rect::new(32, 244 + 22 * i as i32, 13, 13),
-            "{id}"
-        );
+    assert_eq!(rect(&s, p, backgroundpage::EXTENSIONS), Rect::new(32, 350, 167, 21));
+    for (i, id) in ["documents", "computer", "home", "desktop_icons"].into_iter().enumerate() {
+        assert_eq!(rect(&s, p, id), Rect::new(32, 244 + 22 * i as i32, 13, 13), "{id}");
     }
-    assert_eq!(
-        rect(&s, p, backgroundpage::WALLPAPER),
-        Rect::new(219, 66, 159, 123)
-    );
-    assert_eq!(
-        rect(&s, p, backgroundpage::BROWSE),
-        Rect::new(303, 196, 75, 23)
-    );
+    assert_eq!(rect(&s, p, backgroundpage::WALLPAPER), Rect::new(219, 66, 159, 123));
+    assert_eq!(rect(&s, p, backgroundpage::BROWSE), Rect::new(303, 196, 75, 23));
     assert_eq!(rect(&s, p, "widgets_group"), Rect::new(219, 300, 159, 82));
     assert_eq!(rect(&s, p, "widget_clock"), Rect::new(231, 322, 13, 13));
     assert_eq!(rect(&s, p, "widget_meter"), Rect::new(231, 366, 13, 13));
-    assert_eq!(
-        rect(&s, p, backgroundpage::INTERVAL),
-        Rect::new(154, 392, 120, 21)
-    );
-    assert_eq!(
-        rect(&s, p, "slideshow_shuffle"),
-        Rect::new(284, 396, 13, 13)
-    );
+    assert_eq!(rect(&s, p, backgroundpage::INTERVAL), Rect::new(154, 392, 120, 21));
+    assert_eq!(rect(&s, p, "slideshow_shuffle"), Rect::new(284, 396, 13, 13));
     assert_eq!(rect(&s, p, WATER), Rect::new(20, 424, 13, 13));
     assert_eq!(rect(&s, p, WATER_STYLE), Rect::new(132, 420, 80, 21));
     assert_eq!(rect(&s, p, "water_note"), Rect::new(218, 424, 160, 13));
@@ -948,10 +679,7 @@ fn the_position_greys_without_a_wallpaper() {
     let p = Page::Background;
     let s = built();
     assert!(!enabled_on(&s, p, "wallpaper_position") && !enabled_on(&s, p, "position_label"));
-    let s = with(&Settings {
-        wallpaper: "/w/a.png".into(),
-        ..Settings::default()
-    });
+    let s = with(&Settings { wallpaper: "/w/a.png".into(), ..Settings::default() });
     assert!(enabled_on(&s, p, "wallpaper_position") && enabled_on(&s, p, "position_label"));
 }
 
@@ -965,10 +693,7 @@ fn the_extensions_combo_writes_hide_extensions_and_stays_live_without_the_files(
     pick(&mut s, &mut got, p, backgroundpage::EXTENSIONS, 0);
     assert!(!got.hide_extensions);
     tick(&mut s, &mut got, p, "desktop_icons", false);
-    assert!(
-        enabled_on(&s, p, backgroundpage::EXTENSIONS),
-        "Explorer still reads the key"
-    );
+    assert!(enabled_on(&s, p, backgroundpage::EXTENSIONS), "Explorer still reads the key");
 }
 
 #[test]
@@ -989,21 +714,9 @@ fn the_colour_button_shows_the_desktop_the_look_gives() {
         .iter()
         .position(|n| n == "Brick")
         .unwrap();
-    pick(
-        &mut s,
-        &mut got,
-        Page::Appearance,
-        appearancepage::CLASSIC_SCHEME,
-        brick,
-    );
-    assert_eq!(
-        colour(&s),
-        reprisekit::schemes::scheme("Brick").unwrap().background
-    );
-    let s = with(&Settings {
-        background: "#336699".into(),
-        ..Settings::default()
-    });
+    pick(&mut s, &mut got, Page::Appearance, appearancepage::CLASSIC_SCHEME, brick);
+    assert_eq!(colour(&s), reprisekit::schemes::scheme("Brick").unwrap().background);
+    let s = with(&Settings { background: "#336699".into(), ..Settings::default() });
     assert_eq!(colour(&s), Color::rgb(0x33, 0x66, 0x99));
 }
 
@@ -1012,23 +725,13 @@ fn the_monitor_shows_the_colour_then_the_picture_and_keeps_it_while_the_next_is_
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     let at = Page::Background.index();
-    let mut want = Settings {
-        background: "#102030".into(),
-        ..Settings::default()
-    };
+    let mut want = Settings { background: "#102030".into(), ..Settings::default() };
     let mut s = with(&want);
     let r = s.on_page(backgroundpage::MONITOR_RECT);
     let (sx, sy, _, _) = reprisekit::classic::assets::MONITOR_SCREEN;
     let at_screen = |s: &PropSheet, x: i32, y: i32| {
         let mut c = Canvas::new(s.size.0 as u32, s.size.1 as u32);
-        form::draw(
-            &mut c,
-            &text,
-            &Theme::default().paint(),
-            &s.pages[at],
-            false,
-            px,
-        );
+        form::draw(&mut c, &text, &Theme::default().paint(), &s.pages[at], false, px);
         c.get(r.x + sx + x, r.y + sy + y)
     };
     let bg = 0xFF10_2030;
@@ -1043,57 +746,17 @@ fn the_monitor_shows_the_colour_then_the_picture_and_keeps_it_while_the_next_is_
     want.wallpaper_position = "center".into();
     let mut red = Canvas::new(8, 8);
     red.fill_rect(red.bounds(), Color::rgb(255, 0, 0));
-    let pic = backgroundpage::Picture {
-        path: "/w/red.png".into(),
-        canvas: Some(red),
-        source_w: 960,
-    };
-    backgroundpage::show(
-        &mut s.pages[at],
-        &want,
-        "/w/red.png",
-        Some(&pic),
-        None,
-        false,
-    );
-    assert_eq!(
-        at_screen(&s, 76, 56),
-        0xFFFF_0000,
-        "the middle of the screen"
-    );
-    assert_eq!(
-        at_screen(&s, 2, 2),
-        bg,
-        "the colour round a centred picture"
-    );
+    let pic =
+        backgroundpage::Picture { path: "/w/red.png".into(), canvas: Some(red), source_w: 960 };
+    backgroundpage::show(&mut s.pages[at], &want, "/w/red.png", Some(&pic), None, false);
+    assert_eq!(at_screen(&s, 76, 56), 0xFFFF_0000, "the middle of the screen");
+    assert_eq!(at_screen(&s, 2, 2), bg, "the colour round a centred picture");
     want.wallpaper = "/w/blue.png".into();
-    backgroundpage::show(
-        &mut s.pages[at],
-        &want,
-        "/w/blue.png",
-        Some(&pic),
-        None,
-        true,
-    );
-    assert_eq!(
-        at_screen(&s, 76, 56),
-        0xFFFF_0000,
-        "red stays while blue is decoded"
-    );
+    backgroundpage::show(&mut s.pages[at], &want, "/w/blue.png", Some(&pic), None, true);
+    assert_eq!(at_screen(&s, 76, 56), 0xFFFF_0000, "red stays while blue is decoded");
     backgroundpage::show(&mut s.pages[at], &want, "", None, None, true);
-    assert_eq!(
-        at_screen(&s, 76, 56),
-        0xFFFF_0000,
-        "red stays while a slideshow folder is listed"
-    );
-    backgroundpage::show(
-        &mut s.pages[at],
-        &want,
-        "/w/blue.png",
-        Some(&pic),
-        None,
-        false,
-    );
+    assert_eq!(at_screen(&s, 76, 56), 0xFFFF_0000, "red stays while a slideshow folder is listed");
+    backgroundpage::show(&mut s.pages[at], &want, "/w/blue.png", Some(&pic), None, false);
     assert_eq!(at_screen(&s, 76, 56), bg, "blue did not decode: the colour");
 }
 
@@ -1107,27 +770,12 @@ fn the_fonts_and_icons_page_geometry() {
     assert_eq!(rect(&s, p, "font_shell_dlg"), Rect::new(116, 114, 180, 20));
     assert_eq!(rect(&s, p, "shell_dlg_browse"), Rect::new(300, 113, 66, 23));
     assert_eq!(rect(&s, p, "font_size_px"), Rect::new(32, 114, 50, 20));
-    assert_eq!(
-        rect(&s, p, "font_size_units"),
-        Rect::new(GX + 56, 118, 20, 13)
-    );
+    assert_eq!(rect(&s, p, "font_size_units"), Rect::new(GX + 56, 118, 20, 13));
     assert_eq!(rect(&s, p, "smoothing_group"), Rect::new(20, 164, 358, 98));
-    assert_eq!(
-        rect(&s, p, "font_antialias"),
-        Rect::new(GX + 88, 186, 13, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "font_subpixel"),
-        Rect::new(GX + 88, 208, 100, 21)
-    );
-    assert_eq!(
-        rect(&s, p, "contrast_label"),
-        Rect::new(GX + 196, 212, 58, 13)
-    );
-    assert_eq!(
-        rect(&s, p, "font_contrast"),
-        Rect::new(GX + 258, 208, 72, 21)
-    );
+    assert_eq!(rect(&s, p, "font_antialias"), Rect::new(GX + 88, 186, 13, 13));
+    assert_eq!(rect(&s, p, "font_subpixel"), Rect::new(GX + 88, 208, 100, 21));
+    assert_eq!(rect(&s, p, "contrast_label"), Rect::new(GX + 196, 212, 58, 13));
+    assert_eq!(rect(&s, p, "font_contrast"), Rect::new(GX + 258, 208, 72, 21));
     assert_eq!(rect(&s, p, "font_smoothing").y, 234);
     assert_eq!(rect(&s, p, "icons_group"), Rect::new(20, 270, 358, 48));
     assert_eq!(rect(&s, p, "icon_theme"), Rect::new(92, 290, 274, 21));
@@ -1139,17 +787,11 @@ fn the_fonts_and_icons_page_geometry() {
     assert_eq!(rect(&s, p, "caption_units"), Rect::new(344, 348, 20, 13));
     assert_eq!(rect(&s, p, "toolkits_group"), Rect::new(20, 380, 358, 88));
     assert_eq!(rect(&s, p, "gtk_theme"), Rect::new(120, 398, 246, 21));
-    assert_eq!(
-        rect(&s, p, "qt_platform_theme"),
-        Rect::new(120, 424, 246, 21)
-    );
+    assert_eq!(rect(&s, p, "qt_platform_theme"), Rect::new(120, 424, 246, 21));
     assert_eq!(rect(&s, p, "gtk4_colors"), Rect::new(32, 450, 13, 13));
     assert_eq!(rect(&s, p, "toolkits_note").y, 470);
     let fi = &s.pages[p.index()];
-    assert!(
-        fi.item("menus_group").is_none(),
-        "the Menus group is on Effects"
-    );
+    assert!(fi.item("menus_group").is_none(), "the Menus group is on Effects");
     inside_page(&s, p);
 }
 
@@ -1198,10 +840,7 @@ fn fonts_and_icons_name_the_text_size_page_and_both_smoothings() {
         panic!("a link, as on Display: {:?}", note.control);
     };
     assert!(enabled);
-    assert_eq!(
-        label,
-        "Text size on the Text and Keys page enlarges all text."
-    );
+    assert_eq!(label, "Text size on the Text and Keys page enlarges all text.");
     assert_eq!(lines(&s, p, "reprise_text_label"), ["Reprise text:"]);
     assert_eq!(lines(&s, p, "smoothing_label"), ["&Other programs:"]);
 }
@@ -1232,10 +871,7 @@ fn the_effects_page_geometry() {
     assert_eq!(rect(&s, p, "tooltip_fade"), Rect::new(GX, 266, 13, 13));
     assert_eq!(rect(&s, p, "preview_fade"), Rect::new(GX, 288, 13, 13));
     assert_eq!(rect(&s, p, "switcher_fade"), Rect::new(GX, 310, 13, 13));
-    assert_eq!(
-        rect(&s, p, "minimize_animation"),
-        Rect::new(GX, 332, 13, 13)
-    );
+    assert_eq!(rect(&s, p, "minimize_animation"), Rect::new(GX, 332, 13, 13));
     assert_eq!(rect(&s, p, "task_button_slide"), Rect::new(GX, 354, 13, 13));
     assert_eq!(rect(&s, p, "switcher_glide"), Rect::new(GX, 376, 13, 13));
     assert_eq!(rect(&s, p, "menus_group"), Rect::new(20, 410, 358, 74));
@@ -1253,15 +889,9 @@ fn effects_put_units_after_their_fields() {
     let p = Page::Effects;
     assert_eq!(lines(&s, p, "open_label"), ["&Open:"]);
     assert_eq!(rect(&s, p, "open_units"), Rect::new(GX + 116, 114, 20, 13));
-    assert_eq!(
-        rect(&s, p, "shadow_units"),
-        Rect::new(GX + 118, 432, 20, 13)
-    );
+    assert_eq!(rect(&s, p, "shadow_units"), Rect::new(GX + 118, 432, 20, 13));
     assert_eq!(lines(&s, p, "shadow_units"), ["px"]);
-    assert_eq!(
-        rect(&s, p, "menu_fade_units"),
-        Rect::new(GX + 118, 458, 20, 13)
-    );
+    assert_eq!(rect(&s, p, "menu_fade_units"), Rect::new(GX + 118, 458, 20, 13));
     inside_page(&s, p);
 }
 
@@ -1276,31 +906,20 @@ fn the_menu_timings_go_in_and_come_back_out_on_effects() {
     };
     let s = with(&want);
     let fx = &s.pages[Page::Effects.index()];
-    let value = |id: &str| match &fx
-        .item(id)
-        .unwrap_or_else(|| panic!("{id} is on Effects"))
-        .control
-    {
-        Control::UpDown(u) => u.value(),
-        _ => panic!("{id} is an up-down"),
-    };
-    assert_eq!(
-        (
-            value("menu_shadow"),
-            value("menu_hover_ms"),
-            value("menu_fade_ms")
-        ),
-        (4, 250, 0)
-    );
+    let value =
+        |id: &str| match &fx.item(id).unwrap_or_else(|| panic!("{id} is on Effects")).control {
+            Control::UpDown(u) => u.value(),
+            _ => panic!("{id} is an up-down"),
+        };
+    assert_eq!((value("menu_shadow"), value("menu_hover_ms"), value("menu_fade_ms")), (4, 250, 0));
     let mut got = Settings::default();
     read_all(&s, &mut got);
     assert_eq!(got, want);
 }
 
 fn set_check(s: &mut PropSheet, got: &mut Settings, id: &str, on: bool) {
-    if let Some(Control::Check { checked, .. }) = s.pages[Page::Effects.index()]
-        .item_mut(id)
-        .map(|i| &mut i.control)
+    if let Some(Control::Check { checked, .. }) =
+        s.pages[Page::Effects.index()].item_mut(id).map(|i| &mut i.control)
     {
         *checked = on;
     }
@@ -1316,10 +935,7 @@ fn the_effect_spins_grey_with_their_check() {
     assert!(enabled_on(&s, p, "window_open_ms") && enabled_on(&s, p, "hover_out_ms"));
     set_check(&mut s, &mut got, "window_animation", false);
     assert!(!enabled_on(&s, p, "window_open_ms") && !enabled_on(&s, p, "window_close_ms"));
-    assert!(
-        enabled_on(&s, p, "hover_in_ms"),
-        "the other group keeps going"
-    );
+    assert!(enabled_on(&s, p, "hover_in_ms"), "the other group keeps going");
     set_check(&mut s, &mut got, "hover_fade", false);
     assert!(!enabled_on(&s, p, "hover_in_ms") && !enabled_on(&s, p, "hover_out_ms"));
 }
@@ -1361,10 +977,7 @@ fn reduce_motion_greys_every_motion_and_shows_on_magnifier_and_filters_too() {
     );
     set_check(&mut s, &mut got, "reduce_motion", false);
     assert!(motion.iter().all(|id| enabled_on(&s, p, id)));
-    assert_eq!(
-        s.pages[vision.index()].checked(crate::magnifierpage::REDUCE_MOTION),
-        Some(false)
-    );
+    assert_eq!(s.pages[vision.index()].checked(crate::magnifierpage::REDUCE_MOTION), Some(false));
 }
 
 #[test]
@@ -1383,10 +996,8 @@ fn reduce_motion_greys_the_task_slide_and_desktop_switch_with_a_note() {
         (Page::VirtualDesktops, "desktop_animation_ms"),
         (Page::VirtualDesktops, "duration_units"),
     ];
-    let notes = [
-        (Page::Taskbar, "taskbar_slide_note"),
-        (Page::VirtualDesktops, "desktop_animation_note"),
-    ];
+    let notes =
+        [(Page::Taskbar, "taskbar_slide_note"), (Page::VirtualDesktops, "desktop_animation_note")];
     assert!(held.iter().all(|&(p, id)| enabled_on(&s, p, id)));
     for (p, id) in notes {
         assert_eq!(lines(&s, p, id), [""], "{id} is blank");
@@ -1395,18 +1006,12 @@ fn reduce_motion_greys_the_task_slide_and_desktop_switch_with_a_note() {
     for (p, id) in held {
         assert!(!enabled_on(&s, p, id), "{id} greys");
     }
-    assert_eq!(
-        lines(&s, Page::Taskbar, "taskbar_slide_note"),
-        ["(Reduce motion)"]
-    );
+    assert_eq!(lines(&s, Page::Taskbar, "taskbar_slide_note"), ["(Reduce motion)"]);
     assert_eq!(
         lines(&s, Page::VirtualDesktops, "desktop_animation_note"),
         ["Off while Reduce motion is on (Effects page)"]
     );
-    assert!(
-        enabled_on(&s, Page::VirtualDesktops, "desktops"),
-        "the desktop count is no motion"
-    );
+    assert!(enabled_on(&s, Page::VirtualDesktops, "desktops"), "the desktop count is no motion");
     set_check(&mut s, &mut got, "reduce_motion", false);
     assert!(held.iter().all(|&(p, id)| enabled_on(&s, p, id)));
     for (p, id) in notes {
@@ -1421,15 +1026,9 @@ fn the_night_light_page_geometry() {
     assert_eq!(rect(&s, p, "nl_enabled"), Rect::new(20, 44, 13, 13));
     assert_eq!(rect(&s, p, "nl_color_group"), Rect::new(20, 70, 358, 76));
     assert_eq!(rect(&s, p, "nl_temp_value"), Rect::new(286, 90, 80, 13));
-    assert_eq!(
-        rect(&s, p, "nl_temperature"),
-        Rect::new(78, 111, 238, trackbar::HEIGHT)
-    );
+    assert_eq!(rect(&s, p, "nl_temperature"), Rect::new(78, 111, 238, trackbar::HEIGHT));
     assert_eq!(rect(&s, p, "nl_cool"), Rect::new(322, 117, 44, 13));
-    assert_eq!(
-        rect(&s, p, "nl_schedule_group"),
-        Rect::new(20, 156, 358, 104)
-    );
+    assert_eq!(rect(&s, p, "nl_schedule_group"), Rect::new(20, 156, 358, 104));
     assert_eq!(rect(&s, p, "nl_sun"), Rect::new(32, 178, 12, 12));
     assert_eq!(rect(&s, p, "nl_fixed"), Rect::new(32, 200, 12, 12));
     assert_eq!(rect(&s, p, "nl_from"), Rect::new(90, 226, 70, 20));
@@ -1481,19 +1080,13 @@ fn the_night_light_controls_follow_the_check_box_and_the_schedule() {
     for id in ["nl_temperature", "nl_warm", "nl_sun", "nl_from"] {
         assert!(!enabled(&off, id), "{id} greys while off");
     }
-    let sun = Settings {
-        nl_enabled: true,
-        ..Settings::default()
-    };
+    let sun = Settings { nl_enabled: true, ..Settings::default() };
     let s = with(&sun);
     assert!(enabled(&s, "nl_temperature"));
     assert!(enabled(&s, "nl_fixed"));
     assert!(!enabled(&s, "nl_from"), "sunset needs no times");
     assert!(!enabled(&s, "nl_to_label"));
-    let fixed = Settings {
-        nl_schedule: "fixed".into(),
-        ..sun
-    };
+    let fixed = Settings { nl_schedule: "fixed".into(), ..sun };
     let s = with(&fixed);
     assert!(enabled(&s, "nl_from"));
     assert!(enabled(&s, "nl_to_label"));
@@ -1511,10 +1104,7 @@ fn automatic_toolkits_are_the_first_rows() {
         ..Settings::default()
     };
     read_all(&sheet, &mut got);
-    assert_eq!(
-        (got.gtk_theme.as_str(), got.qt_platform_theme.as_str()),
-        ("auto", "auto")
-    );
+    assert_eq!((got.gtk_theme.as_str(), got.qt_platform_theme.as_str()), ("auto", "auto"));
     let odd = Settings {
         gtk_theme: "Gone".into(),
         qt_platform_theme: "lxqt".into(),
@@ -1522,10 +1112,7 @@ fn automatic_toolkits_are_the_first_rows() {
     };
     let mut got = Settings::default();
     read_all(&with(&odd), &mut got);
-    assert_eq!(
-        (got.gtk_theme.as_str(), got.qt_platform_theme.as_str()),
-        ("Gone", "lxqt")
-    );
+    assert_eq!((got.gtk_theme.as_str(), got.qt_platform_theme.as_str()), ("Gone", "lxqt"));
 }
 
 #[test]
@@ -1541,10 +1128,7 @@ fn reprise_toolkits_are_the_second_rows_and_qt_needs_a_tool() {
     assert_eq!(page.combo_selected("qt_platform_theme"), Some(1));
     let mut got = Settings::default();
     read_all(&sheet, &mut got);
-    assert_eq!(
-        (got.gtk_theme.as_str(), got.qt_platform_theme.as_str()),
-        ("reprise", "reprise")
-    );
+    assert_eq!((got.gtk_theme.as_str(), got.qt_platform_theme.as_str()), ("reprise", "reprise"));
     let qt_row = |tools| {
         let page = fonts_and_icons(Area::MIN, &[], &[], tools, SMOOTH_W);
         match &page.item("qt_platform_theme").unwrap().control {
@@ -1576,21 +1160,11 @@ fn a_wide_fonts_and_icons_page_puts_subpixels_and_contrast_beside_smoothing_whil
     assert_eq!(at("icons_group").y, 244);
     assert_eq!(at("toolkits_note").y, 444);
     let narrow = appearance::fonts_and_icons(Area::MIN, &[], &[], true, SMOOTH_W);
-    for (name, f) in [
-        ("a column too narrow", form(100, SMOOTH_W)),
-        ("a long label", form(200, SMOOTH_W + 1)),
-    ] {
-        for id in [
-            "subpixel_label",
-            "font_subpixel",
-            "contrast_label",
-            "font_contrast",
-        ] {
-            assert_eq!(
-                placed(&f, id),
-                placed(&narrow, id),
-                "{name}: {id} sits on its own row"
-            );
+    for (name, f) in
+        [("a column too narrow", form(100, SMOOTH_W)), ("a long label", form(200, SMOOTH_W + 1))]
+    {
+        for id in ["subpixel_label", "font_subpixel", "contrast_label", "font_contrast"] {
+            assert_eq!(placed(&f, id), placed(&narrow, id), "{name}: {id} sits on its own row");
         }
         assert_eq!(placed(&f, "font_smoothing").y, 234, "{name}");
         assert_eq!(placed(&f, "smoothing_group").height, 98, "{name}");
@@ -1604,10 +1178,7 @@ fn smooth_the_edges_fits_beside_subpixels_in_every_look() {
         let theme = reprisekit::interfaces::theme_for(i);
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
         let w = appearance::smooth_w(&text, &theme);
-        assert!(
-            w <= SMOOTH_W,
-            "{i:?}: Smooth the edges is {w} px, its room {SMOOTH_W}"
-        );
+        assert!(w <= SMOOTH_W, "{i:?}: Smooth the edges is {w} px, its room {SMOOTH_W}");
     }
 }
 
@@ -1625,11 +1196,7 @@ fn subpixels_start_off_read_back_their_pick_and_grey_with_smoothing() {
     let sheet = with(&Settings::default());
     let page = &sheet.pages[Page::FontsAndIcons.index()];
     assert_eq!(page.combo_selected("font_subpixel"), Some(0));
-    let rgb = Settings {
-        font_antialias: true,
-        font_subpixel: "rgb".into(),
-        ..Settings::default()
-    };
+    let rgb = Settings { font_antialias: true, font_subpixel: "rgb".into(), ..Settings::default() };
     let sheet = with(&rgb);
     let page = &sheet.pages[Page::FontsAndIcons.index()];
     assert_eq!(page.combo_selected("font_subpixel"), Some(2));
@@ -1637,10 +1204,7 @@ fn subpixels_start_off_read_back_their_pick_and_grey_with_smoothing() {
     let mut got = Settings::default();
     read_all(&sheet, &mut got);
     assert_eq!(got.font_subpixel, "rgb");
-    let sheet = with(&Settings {
-        font_antialias: false,
-        ..rgb
-    });
+    let sheet = with(&Settings { font_antialias: false, ..rgb });
     for id in ["subpixel_label", "font_subpixel"] {
         assert!(!enabled(&sheet, id), "{id} greys");
     }
@@ -1660,11 +1224,8 @@ fn text_contrast_starts_off_reads_back_its_pick_and_greys_with_smoothing() {
     let sheet = with(&Settings::default());
     let page = &sheet.pages[Page::FontsAndIcons.index()];
     assert_eq!(page.combo_selected("font_contrast"), Some(0));
-    let strong = Settings {
-        font_antialias: true,
-        font_contrast: "strong".into(),
-        ..Settings::default()
-    };
+    let strong =
+        Settings { font_antialias: true, font_contrast: "strong".into(), ..Settings::default() };
     let sheet = with(&strong);
     let page = &sheet.pages[Page::FontsAndIcons.index()];
     assert_eq!(page.combo_selected("font_contrast"), Some(2));
@@ -1672,10 +1233,7 @@ fn text_contrast_starts_off_reads_back_its_pick_and_greys_with_smoothing() {
     let mut got = Settings::default();
     read_all(&sheet, &mut got);
     assert_eq!(got.font_contrast, "strong");
-    let sheet = with(&Settings {
-        font_antialias: false,
-        ..strong
-    });
+    let sheet = with(&Settings { font_antialias: false, ..strong });
     for id in ["contrast_label", "font_contrast"] {
         assert!(!enabled(&sheet, id), "{id} greys");
     }
@@ -1686,15 +1244,9 @@ fn font_smoothing_starts_on_grayscale_and_reads_back_its_pick() {
     let sheet = with(&Settings::default());
     let page = &sheet.pages[Page::FontsAndIcons.index()];
     assert_eq!(page.combo_selected("font_smoothing"), Some(0));
-    let none = Settings {
-        font_smoothing: "none".into(),
-        ..Settings::default()
-    };
+    let none = Settings { font_smoothing: "none".into(), ..Settings::default() };
     let sheet = with(&none);
-    assert_eq!(
-        sheet.pages[Page::FontsAndIcons.index()].combo_selected("font_smoothing"),
-        Some(2)
-    );
+    assert_eq!(sheet.pages[Page::FontsAndIcons.index()].combo_selected("font_smoothing"), Some(2));
     let mut got = Settings::default();
     read_all(&sheet, &mut got);
     assert_eq!(got.font_smoothing, "none");
@@ -1702,10 +1254,7 @@ fn font_smoothing_starts_on_grayscale_and_reads_back_its_pick() {
 
 #[test]
 fn the_icon_theme_list_shows_names_and_saves_folder_ids() {
-    let want = Settings {
-        icon_theme: "hicolor".into(),
-        ..Settings::default()
-    };
+    let want = Settings { icon_theme: "hicolor".into(), ..Settings::default() };
     let mut sheet = with(&want);
     let page = &mut sheet.pages[Page::FontsAndIcons.index()];
     let Some(Control::Combo(c)) = page.item("icon_theme").map(|i| &i.control) else {
@@ -1722,10 +1271,7 @@ fn the_icon_theme_list_shows_names_and_saves_folder_ids() {
 
 #[test]
 fn an_unlisted_icon_theme_still_shows() {
-    let want = Settings {
-        icon_theme: "gone".into(),
-        ..Settings::default()
-    };
+    let want = Settings { icon_theme: "gone".into(), ..Settings::default() };
     let mut sheet = with(&want);
     let mut got = Settings::default();
     read_all(&sheet, &mut got);
@@ -1733,9 +1279,7 @@ fn an_unlisted_icon_theme_still_shows() {
     let page = &mut sheet.pages[Page::FontsAndIcons.index()];
     let item = page.item_mut("icon_theme").expect("the theme combo");
     let field = item.rect;
-    let Control::Combo(c) = &mut item.control else {
-        panic!("the theme combo")
-    };
+    let Control::Combo(c) = &mut item.control else { panic!("the theme combo") };
     assert_eq!(c.items.len(), 3, "both themes and the unlisted one");
     c.toggle();
     let cm = reprisekit::controls::metrics::ControlMetrics::CLASSIC;
@@ -1750,10 +1294,7 @@ fn an_unlisted_icon_theme_still_shows() {
 #[test]
 fn water_styles_list_the_fluids() {
     let keys: Vec<_> = WATER_STYLES.iter().map(|c| c.0).collect();
-    assert_eq!(
-        keys,
-        ["calm", "lively", "rain", "ink", "glow", "sparks", "neon"]
-    );
+    assert_eq!(keys, ["calm", "lively", "rain", "ink", "glow", "sparks", "neon"]);
     let labels: Vec<_> = WATER_STYLES.iter().skip(3).map(|c| (c.1)()).collect();
     assert_eq!(labels, ["Ink", "Glow", "Sparks", "Neon"]);
     for (key, _) in WATER_STYLES {
@@ -1769,19 +1310,13 @@ fn water_note_sits_right_of_the_style_combo_and_greys_when_off() {
     let note = rect(&s, p, "water_note");
     assert!(note.x > combo.right(), "{note:?} right of {combo:?}");
     assert_eq!(lines(&s, p, "water_note"), ["Drag on the desktop to stir."]);
-    let mut want = Settings {
-        wallpaper_water: "off".into(),
-        ..Settings::default()
-    };
+    let mut want = Settings { wallpaper_water: "off".into(), ..Settings::default() };
     follow(&mut s, &want);
     assert!(!enabled_on(&s, p, "water_note"));
     want.wallpaper_water = "calm".into();
     follow(&mut s, &want);
     assert!(enabled_on(&s, p, WATER_STYLE));
-    assert!(
-        !enabled_on(&s, p, "water_note"),
-        "dragging draws a selection box under Calm"
-    );
+    assert!(!enabled_on(&s, p, "water_note"), "dragging draws a selection box under Calm");
     want.wallpaper_water = "ink".into();
     follow(&mut s, &want);
     assert!(enabled_on(&s, p, "water_note"));
@@ -1790,25 +1325,15 @@ fn water_note_sits_right_of_the_style_combo_and_greys_when_off() {
 #[test]
 fn the_water_style_greys_while_water_is_off() {
     let mut s = built();
-    let mut want = Settings {
-        wallpaper_water: "off".into(),
-        ..Settings::default()
-    };
+    let mut want = Settings { wallpaper_water: "off".into(), ..Settings::default() };
     follow(&mut s, &want);
-    assert!(
-        !enabled_on(&s, Page::Background, WATER_STYLE),
-        "greyed while off"
-    );
+    assert!(!enabled_on(&s, Page::Background, WATER_STYLE), "greyed while off");
     want.wallpaper_water = "rain".into();
     follow(&mut s, &want);
     assert!(enabled_on(&s, Page::Background, WATER_STYLE));
     write_forms(&mut s, &want);
     let page = &s.pages[Page::Background.index()];
-    assert_eq!(
-        page.combo_selected(WATER_STYLE),
-        Some(2),
-        "Rain is the third row"
-    );
+    assert_eq!(page.combo_selected(WATER_STYLE), Some(2), "Rain is the third row");
     assert!(matches!(
         page.item(WATER).map(|i| &i.control),
         Some(Control::Check { checked: true, .. })
@@ -1823,10 +1348,8 @@ fn the_water_style_greys_while_water_is_off() {
 #[test]
 fn the_widget_boxes_tick_what_stands_and_write_desktop_widgets() {
     let p = Page::Background;
-    let mut got = Settings {
-        desktop_widgets: vec!["meter".into(), "clock".into()],
-        ..Settings::default()
-    };
+    let mut got =
+        Settings { desktop_widgets: vec!["meter".into(), "clock".into()], ..Settings::default() };
     let mut s = with(&got);
     let page = &s.pages[p.index()];
     assert_eq!(page.checked("widget_clock"), Some(true));
@@ -1863,10 +1386,7 @@ fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
     use crate::backgroundpage::{USE_FOR, follow, follow_use_for, page};
     let form_for = |monitors: &[backgroundpage::Monitor], desktops: i64, pick: usize| {
         let mut f = page(crate::pages::Area::MIN);
-        let s = Settings {
-            desktops,
-            ..Settings::default()
-        };
+        let s = Settings { desktops, ..Settings::default() };
         follow(&mut f, &s);
         follow_use_for(&mut f, &s, monitors);
         f.set_combo(USE_FOR, pick);
@@ -1885,9 +1405,8 @@ fn the_use_for_row_with_monitors_pins_its_pixels_at_scale_1_and_2() {
     }
     let row = Rect::new(219, 270, 159, 25);
     let states = [form(1, 0), form(1, 2), form(4, 0), cut];
-    let rows: Vec<[u64; 3]> = (states.iter())
-        .flat_map(|f| [row_pins_at(f, row, 1), row_pins_at(f, row, 2)])
-        .collect();
+    let rows: Vec<[u64; 3]> =
+        (states.iter()).flat_map(|f| [row_pins_at(f, row, 1), row_pins_at(f, row, 2)]).collect();
     assert!(
         rows[0] != rows[2] && rows[0] != rows[4],
         "the second monitor and everywhere differ from all monitors"
@@ -1929,13 +1448,7 @@ fn picking_a_glass_swatch_sets_its_intensity_and_custom_keeps_it() {
     assert_eq!(shown(&s), usize::from(w.intensity), "the slider moved");
 
     got.glass_intensity = 11;
-    pick(
-        &mut s,
-        &mut got,
-        p,
-        appearancepage::GLASS_COLOR,
-        reprisekit::glass::SWATCHES.len(),
-    );
+    pick(&mut s, &mut got, p, appearancepage::GLASS_COLOR, reprisekit::glass::SWATCHES.len());
     assert_eq!(got.glass_color, "#336699");
     assert_eq!(got.glass_intensity, 11, "Custom keeps the slider");
     assert_eq!(shown(&s), 11);
@@ -1944,20 +1457,14 @@ fn picking_a_glass_swatch_sets_its_intensity_and_custom_keeps_it() {
 #[test]
 fn the_opaque_when_maximized_row_follows_the_style_default_and_writes_the_key() {
     let p = Page::Appearance;
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
     tick(&mut s, &mut got, p, "glass_opaque_max", true);
     assert!(got.glass_opaque_max);
     let base = "[appearance]\ninterface = \"glass\"\n";
     let text = crate::model::save(base, &got, &crate::model::load(base)).unwrap();
     assert!(text.contains("opaque_when_maximized = true"), "{text}");
-    assert!(
-        crate::model::load(&text).glass_opaque_max,
-        "it reads back on"
-    );
+    assert!(crate::model::load(&text).glass_opaque_max, "it reads back on");
 
     let onyx =
         crate::model::load("[appearance]\ninterface = \"glass\"\n[glass]\nstyle = \"onyx\"\n");
@@ -1975,10 +1482,7 @@ fn blue_says_the_high_contrast_schemes_come_with_classic_and_glass() {
     inside_page(&s, Page::Appearance);
     for interface in ["classic", "glass"] {
         let s = under(interface);
-        assert!(
-            s.pages[Page::Appearance.index()].item(id).is_none(),
-            "{interface}"
-        );
+        assert!(s.pages[Page::Appearance.index()].item(id).is_none(), "{interface}");
     }
 }
 
@@ -1986,10 +1490,7 @@ fn blue_says_the_high_contrast_schemes_come_with_classic_and_glass() {
 fn glass_picks_a_high_contrast_scheme_and_greys_the_glass_rows() {
     let p = Page::Appearance;
     let id = appearancepage::CONTRAST;
-    let mut got = Settings {
-        interface: "glass".into(),
-        ..Settings::default()
-    };
+    let mut got = Settings { interface: "glass".into(), ..Settings::default() };
     let mut s = with(&got);
     inside_page(&s, p);
     assert_eq!(
@@ -2019,25 +1520,15 @@ fn glass_picks_a_high_contrast_scheme_and_greys_the_glass_rows() {
         assert!(!enabled_on(&s, p, row), "{row} greys");
     }
     for row in ["glass_blur", "glass_streaks", "glass_opaque_max"] {
-        assert!(
-            !enabled_on(&s, p, row),
-            "{row} greys with the backdrop rows"
-        );
+        assert!(!enabled_on(&s, p, row), "{row} greys with the backdrop rows");
     }
     pick(&mut s, &mut got, p, id, 0);
     assert_eq!(got.color_scheme, "");
     for row in glassy {
         assert!(enabled_on(&s, p, row), "{row} is back");
     }
-    let brick = Settings {
-        color_scheme: "Brick".into(),
-        ..got.clone()
-    };
-    assert_eq!(
-        rows(&with(&brick), p, id).1,
-        0,
-        "a Classic scheme shows as None"
-    );
+    let brick = Settings { color_scheme: "Brick".into(), ..got.clone() };
+    assert_eq!(rows(&with(&brick), p, id).1, 0, "a Classic scheme shows as None");
     assert_eq!(appearancepage::glass(&brick).contrast, None);
 }
 
@@ -2050,13 +1541,7 @@ fn appearance_tab_order(s: &mut PropSheet) -> Vec<&'static str> {
         order.push(form.items[form.focus().unwrap()].id);
     }
     order.retain(|id| {
-        ![
-            propsheet::OK,
-            propsheet::CANCEL,
-            propsheet::APPLY,
-            propsheet::RESTORE,
-        ]
-        .contains(id)
+        ![propsheet::OK, propsheet::CANCEL, propsheet::APPLY, propsheet::RESTORE].contains(id)
     });
     order
 }
@@ -2071,10 +1556,8 @@ fn appearance_tabs_in_reading_order_in_every_interface() {
             ..Settings::default()
         });
         let order = appearance_tab_order(&mut s);
-        let at: Vec<(i32, i32)> = (order.iter())
-            .map(|id| rect(&s, Page::Appearance, id))
-            .map(|r| (r.y, r.x))
-            .collect();
+        let at: Vec<(i32, i32)> =
+            (order.iter()).map(|id| rect(&s, Page::Appearance, id)).map(|r| (r.y, r.x)).collect();
         assert!(
             at.is_sorted(),
             "{interface}: Tab goes top to bottom, left to right in a row: {order:?} at {at:?}"

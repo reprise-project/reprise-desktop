@@ -82,14 +82,7 @@ impl FrameStats {
 
     pub fn take(&mut self) -> FrameStats {
         let (last_flip, chained) = (self.last_flip, self.chained);
-        std::mem::replace(
-            self,
-            FrameStats {
-                last_flip,
-                chained,
-                ..FrameStats::default()
-            },
-        )
+        std::mem::replace(self, FrameStats { last_flip, chained, ..FrameStats::default() })
     }
 }
 
@@ -114,11 +107,7 @@ pub fn rows(stats: &FrameStats, secs: f64, own: u32, pixels: u64, totals: &Total
     let renders = stats.renders.saturating_sub(own);
     let none = || "-".to_string();
     let frames = renders > 0;
-    let cpu = if frames {
-        avg_max(stats.renders, stats.cpu_total, stats.cpu_max)
-    } else {
-        none()
-    };
+    let cpu = if frames { avg_max(stats.renders, stats.cpu_total, stats.cpu_max) } else { none() };
     let flips = if frames && stats.flips > 0 {
         avg_max(stats.flips, stats.flip_total, stats.flip_max)
     } else {
@@ -127,11 +116,7 @@ pub fn rows(stats: &FrameStats, secs: f64, own: u32, pixels: u64, totals: &Total
     let damage = if frames && stats.damaged > 0 {
         let n = f64::from(stats.damaged);
         let share = stats.area as f64 / n / pixels.max(1) as f64 * 100.0;
-        format!(
-            "{:.1} rects, {:.1}% area",
-            f64::from(stats.rects) / n,
-            share.min(100.0)
-        )
+        format!("{:.1} rects, {:.1}% area", f64::from(stats.rects) / n, share.min(100.0))
     } else {
         none()
     };
@@ -147,14 +132,9 @@ pub fn rows(stats: &FrameStats, secs: f64, own: u32, pixels: u64, totals: &Total
     } else {
         none()
     };
-    let rss = totals
-        .rss
-        .map_or_else(none, |b| format!("{:.1} MB", b as f64 / (1024.0 * 1024.0)));
+    let rss = totals.rss.map_or_else(none, |b| format!("{:.1} MB", b as f64 / (1024.0 * 1024.0)));
     vec![
-        Row::new(
-            &tr!("misc-debug-renders"),
-            format!("{:.0}", f64::from(renders) / secs.max(1e-3)),
-        ),
+        Row::new(&tr!("misc-debug-renders"), format!("{:.0}", f64::from(renders) / secs.max(1e-3))),
         Row::new(&tr!("misc-debug-cpu-render"), cpu),
         Row::new(&tr!("misc-debug-flip-interval"), flips),
         Row::new(&tr!("misc-debug-handoff-commit"), commits),
@@ -225,12 +205,10 @@ pub fn config_changed(state: &mut State) {
         return;
     }
     if state.debug.timer.is_none() {
-        let token = state
-            .handle
-            .insert_source(Timer::from_duration(PERIOD), |_, _, state| {
-                tick(state);
-                TimeoutAction::ToDuration(PERIOD)
-            });
+        let token = state.handle.insert_source(Timer::from_duration(PERIOD), |_, _, state| {
+            tick(state);
+            TimeoutAction::ToDuration(PERIOD)
+        });
         match token {
             Ok(t) => state.debug.timer = Some(t),
             Err(e) => log::warn!("debug overlay: no timer: {}", e.error),
@@ -251,8 +229,7 @@ fn clear(state: &mut State) {
 }
 
 fn remove(state: &mut State, mut p: Panel) {
-    p.backdrop
-        .set(&mut state.scene, &state.glass, p.glass_tree, None);
+    p.backdrop.set(&mut state.scene, &state.glass, p.glass_tree, None);
     state.scene.destroy(p.tree);
 }
 
@@ -273,18 +250,13 @@ fn tick(state: &mut State) {
     // A copy shares its source's usable area: its panel stacks under the panels already there.
     let mut stacks: Vec<((i32, i32), i32)> = Vec::new();
     for o in &outputs {
-        let stats = crate::backend::take_stats(state, o)
-            .filter(|_| last.is_some())
-            .unwrap_or_default();
-        let pixels = o
-            .current_mode()
-            .map_or(1, |m| (m.size.w.max(0) as u64) * (m.size.h.max(0) as u64));
+        let stats =
+            crate::backend::take_stats(state, o).filter(|_| last.is_some()).unwrap_or_default();
+        let pixels =
+            o.current_mode().map_or(1, |m| (m.size.w.max(0) as u64) * (m.size.h.max(0) as u64));
         let at = panels.iter().position(|p| &p.output == o);
         let own = at.map_or(0, |i| std::mem::take(&mut panels[i].own));
-        let want = StatsPanel {
-            title: title(o),
-            rows: rows(&stats, secs, own, pixels, &totals),
-        };
+        let want = StatsPanel { title: title(o), rows: rows(&stats, secs, own, pixels, &totals) };
         let (w, h) = statspanel::size(want.rows.len(), state.config.theme.text);
         let corner = panel_origin(state.usable_area(Some(o)), w);
         let below = h + GAP;
@@ -359,8 +331,7 @@ fn draw(state: &mut State, p: &mut Panel, want: StatsPanel) {
         }),
         _ => None,
     };
-    p.backdrop
-        .set(&mut state.scene, &state.glass, p.glass_tree, pane);
+    p.backdrop.set(&mut state.scene, &state.glass, p.glass_tree, pane);
     state.scene.set_position(p.buffer, -m.left, -m.top);
     upload_scaled(&mut state.scene, p.buffer, &canvas, scale);
     p.shown = want;
@@ -448,17 +419,9 @@ mod tests {
         s.flipped(ms(0), true);
         s.flipped(ms(16), true);
         s.flipped(ms(36), false);
-        let totals = Totals {
-            clients: 3,
-            windows: 2,
-            surfaces: 9,
-            rss: Some(80 * 1024 * 1024),
-        };
+        let totals = Totals { clients: 3, windows: 2, surfaces: 9, rss: Some(80 * 1024 * 1024) };
         let r = rows(&s, 0.5, 0, 10_000, &totals);
-        let v: Vec<(&str, &str)> = r
-            .iter()
-            .map(|r| (r.label.as_str(), r.value.as_str()))
-            .collect();
+        let v: Vec<(&str, &str)> = r.iter().map(|r| (r.label.as_str(), r.value.as_str())).collect();
         assert_eq!(
             v,
             [
@@ -537,22 +500,13 @@ mod tests {
         let drawn = s.scene.buffer_canvas(p.buffer).expect("the panel's raster");
         let theme = s.config.theme.scaled(1);
         let with = |text| statspanel::draw(&theme, text, &p.shown).pixels;
-        assert!(
-            drawn == with(s.text.for_target(p.target)),
-            "drawn for its target"
-        );
-        assert!(
-            drawn != with(s.text.for_output(1)),
-            "the text draws per subpixel"
-        );
+        assert!(drawn == with(s.text.for_target(p.target)), "drawn for its target");
+        assert!(drawn != with(s.text.for_output(1)), "the text draws per subpixel");
     }
 
     #[test]
     fn the_panel_sits_in_the_usable_areas_top_right_corner() {
-        assert_eq!(
-            panel_origin(Rect::new(0, 30, 1920, 1050), 236),
-            (1920 - 236 - GAP, 30 + GAP)
-        );
+        assert_eq!(panel_origin(Rect::new(0, 30, 1920, 1050), 236), (1920 - 236 - GAP, 30 + GAP));
         assert_eq!(panel_origin(Rect::new(100, 0, 200, 600), 236), (100, GAP));
     }
 }

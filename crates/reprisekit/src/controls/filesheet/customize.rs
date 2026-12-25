@@ -36,13 +36,8 @@ pub fn customize_page() -> Form {
     }
     items.push(template);
     items.push(
-        Item::check(
-            "cu_all",
-            31,
-            113,
-            &tr!("filesheet-customize-also-apply-this-template-to-all"),
-        )
-        .enabled(false),
+        Item::check("cu_all", 31, 113, &tr!("filesheet-customize-also-apply-this-template-to-all"))
+            .enabled(false),
     );
     items.push(Item::group(
         "cu_g1",
@@ -60,18 +55,8 @@ pub fn customize_page() -> Form {
             &tr!("filesheet-customize-the-contents"),
         ],
     ));
-    items.push(Item::label_at(
-        "cu_preview_l",
-        226,
-        162,
-        100,
-        &tr!("filesheet-customize-preview"),
-    ));
-    items.push(Item::picture(
-        CUSTOM_PREVIEW,
-        Rect::new(225, 181, PREVIEW_PX, PREVIEW_PX),
-        None,
-    ));
+    items.push(Item::label_at("cu_preview_l", 226, 162, 100, &tr!("filesheet-customize-preview")));
+    items.push(Item::picture(CUSTOM_PREVIEW, Rect::new(225, 181, PREVIEW_PX, PREVIEW_PX), None));
     items.push(button(
         CHOOSE_PICTURE,
         Rect::new(31, 222, 98, BUTTON_H),
@@ -105,11 +90,7 @@ pub fn customize_page() -> Form {
         &tr!("filesheet-customize-change-icon"),
         true,
     ));
-    items.push(Item::picture(
-        CUSTOM_ICON,
-        Rect::new(251, 343, ICON_PX, ICON_PX),
-        None,
-    ));
+    items.push(Item::picture(CUSTOM_ICON, Rect::new(251, 343, ICON_PX, ICON_PX), None));
     Form::new(items)
 }
 
@@ -213,30 +194,15 @@ pub fn change_icon_form(
             270,
             &tr!("filesheet-customize-select-an-icon-from-the-list"),
         ),
-        Item::new(
-            CHANGE_ICON_LIST,
-            list_rect,
-            Control::IconList(Box::new(icons)),
-        ),
+        Item::new(CHANGE_ICON_LIST, list_rect, Control::IconList(Box::new(icons))),
         button(
             CHANGE_ICON_RESTORE,
             Rect::new(11, 292, 105, BUTTON_H),
             &tr!("filesheet-customize-restore-defaults"),
             true,
         ),
-        Item::button(
-            CHANGE_ICON_OK,
-            Rect::new(122, 292, BUTTON_W, BUTTON_H),
-            "OK",
-            true,
-            true,
-        ),
-        button(
-            CHANGE_ICON_CANCEL,
-            Rect::new(203, 292, BUTTON_W, BUTTON_H),
-            &tr!("cancel"),
-            true,
-        ),
+        Item::button(CHANGE_ICON_OK, Rect::new(122, 292, BUTTON_W, BUTTON_H), "OK", true, true),
+        button(CHANGE_ICON_CANCEL, Rect::new(203, 292, BUTTON_W, BUTTON_H), &tr!("cancel"), true),
     ];
     if !restore {
         items.retain(|i| i.id != CHANGE_ICON_RESTORE);

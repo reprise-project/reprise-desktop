@@ -28,8 +28,7 @@ pub(crate) const TEXT_MIME: &str = "text/plain;charset=utf-8";
 impl Host {
     /// Read off the live offer, as `CLIPBOARD_TEXT` is.
     pub(crate) fn clipboard_text(&self) -> bool {
-        self.selection_offer()
-            .is_some_and(|o| o.with_mime_types(text_mime).is_some())
+        self.selection_offer().is_some_and(|o| o.with_mime_types(text_mime).is_some())
     }
 
     /// The clipboard for a file dialog's File name
@@ -41,10 +40,7 @@ impl Host {
             return false;
         };
         match ev {
-            Event::Key(KeyInput {
-                edit: Some(EditKey::Copy | EditKey::Cut),
-                ..
-            }) => {
+            Event::Key(KeyInput { edit: Some(EditKey::Copy | EditKey::Cut), .. }) => {
                 let text = (fd.dlg.focused_edit())
                     .filter(|e| !e.is_secret())
                     .map(|e| e.selected_text().to_string())
@@ -54,18 +50,11 @@ impl Host {
                 }
                 false
             }
-            Event::Key(KeyInput {
-                edit: Some(EditKey::Paste),
-                ..
-            }) if fd.dlg.focused_edit().is_some() => {
+            Event::Key(KeyInput { edit: Some(EditKey::Paste), .. })
+                if fd.dlg.focused_edit().is_some() =>
+            {
                 fd.dlg.ask_paste();
-                self.apply(
-                    win,
-                    Reply {
-                        paste: true,
-                        ..Reply::none()
-                    },
-                );
+                self.apply(win, Reply { paste: true, ..Reply::none() });
                 true
             }
             Event::Pasted(text) | Event::PastedPrimary(text) => {
@@ -141,13 +130,9 @@ impl Host {
             return;
         };
         let id = self.await_paste(win);
-        self.read_paste(
-            id,
-            read_pipe,
-            PASTE_TIMEOUT,
-            PasteBuf::default(),
-            move |buf| buf.map(|b| Event::Pasted(pasted_text(mime, b))),
-        );
+        self.read_paste(id, read_pipe, PASTE_TIMEOUT, PasteBuf::default(), move |buf| {
+            buf.map(|b| Event::Pasted(pasted_text(mime, b)))
+        });
     }
 
     /// A cut marked in [`reprisefs::fileclip::KDE_CUT`] is read first, then the files, both through
@@ -207,29 +192,24 @@ impl Host {
             None => (self.await_paste(win), PASTE_TIMEOUT),
         };
         let offer = offer.clone();
-        let reading = read_capped(
-            &self.loop_handle,
-            pipe,
-            timeout,
-            move |host: &mut Host, buf| {
-                let Some(buf) = buf else {
-                    return host.paste_landed(id, None);
-                };
-                let Mark::Sandboxed(app) = mark else {
-                    let clip = pasted_files(mime, buf.bytes(), kde_cut);
-                    return host.files_pasted(id, offer, clip);
-                };
-                let bytes = buf.bytes().to_vec();
-                host.off_loop(
-                    move || {
-                        let clip = pasted_files(mime, &bytes, kde_cut);
-                        let root = reprisefs::dropdata::document_root();
-                        sandboxed_files(&root, app.as_deref(), clip)
-                    },
-                    move |host, clip| host.files_pasted(id, offer, clip),
-                );
-            },
-        );
+        let reading = read_capped(&self.loop_handle, pipe, timeout, move |host: &mut Host, buf| {
+            let Some(buf) = buf else {
+                return host.paste_landed(id, None);
+            };
+            let Mark::Sandboxed(app) = mark else {
+                let clip = pasted_files(mime, buf.bytes(), kde_cut);
+                return host.files_pasted(id, offer, clip);
+            };
+            let bytes = buf.bytes().to_vec();
+            host.off_loop(
+                move || {
+                    let clip = pasted_files(mime, &bytes, kde_cut);
+                    let root = reprisefs::dropdata::document_root();
+                    sandboxed_files(&root, app.as_deref(), clip)
+                },
+                move |host, clip| host.files_pasted(id, offer, clip),
+            );
+        });
         if !reading {
             self.paste_wait.land(id, None);
         }
@@ -247,10 +227,7 @@ impl Host {
             return;
         };
         let moved: HashSet<&PathBuf> = done.moved.iter().collect();
-        let left: Vec<PathBuf> = (held.iter())
-            .filter(|p| !moved.contains(p))
-            .cloned()
-            .collect();
+        let left: Vec<PathBuf> = (held.iter()).filter(|p| !moved.contains(p)).cloned().collect();
         let trim = Trim::of(left.clone(), offered_here(&read), self.exit);
         if trim == Trim::Keep {
             return;
@@ -296,15 +273,10 @@ impl Host {
         let Ok(pipe) = offer.receive(fileclip::KDE_CUT.to_string()) else {
             return;
         };
-        read_capped(
-            &self.loop_handle,
-            pipe,
-            PASTE_TIMEOUT,
-            move |host: &mut Host, buf| {
-                let marked = buf.is_some_and(|b| fileclip::is_cut_marker(b.bytes()));
-                host.settle_cut(offer, source.files, marked);
-            },
-        );
+        read_capped(&self.loop_handle, pipe, PASTE_TIMEOUT, move |host: &mut Host, buf| {
+            let marked = buf.is_some_and(|b| fileclip::is_cut_marker(b.bytes()));
+            host.settle_cut(offer, source.files, marked);
+        });
     }
 
     /// [`Host::retry_cut_trim`] once the cut marker, if any, is read.
@@ -312,23 +284,18 @@ impl Host {
         let Ok(pipe) = offer.receive(mime.to_string()) else {
             return;
         };
-        read_capped(
-            &self.loop_handle,
-            pipe,
-            PASTE_TIMEOUT,
-            move |host: &mut Host, buf| {
-                // A newer offer, or a leave, brings its own retry.
-                let current = host.selection_offer().as_ref() == Some(&offer);
-                let (Some(buf), true, true) = (buf, current, host.kb_on.is_some()) else {
-                    return;
-                };
-                let held = held_cut(reprisefs::fileclip::decode(mime, buf.bytes()), marked);
-                if let Some(left) = host.cut_reads.settle(&held) {
-                    let trim = Trim::of(left, offered_here(&offer), host.exit);
-                    host.trim_cut(&held, trim);
-                }
-            },
-        );
+        read_capped(&self.loop_handle, pipe, PASTE_TIMEOUT, move |host: &mut Host, buf| {
+            // A newer offer, or a leave, brings its own retry.
+            let current = host.selection_offer().as_ref() == Some(&offer);
+            let (Some(buf), true, true) = (buf, current, host.kb_on.is_some()) else {
+                return;
+            };
+            let held = held_cut(reprisefs::fileclip::decode(mime, buf.bytes()), marked);
+            if let Some(left) = host.cut_reads.settle(&held) {
+                let trim = Trim::of(left, offered_here(&offer), host.exit);
+                host.trim_cut(&held, trim);
+            }
+        });
     }
 
     pub(crate) fn copy_image(&mut self, png: Arc<Vec<u8>>) {
@@ -357,9 +324,7 @@ impl Host {
         let id = self.await_paste(win);
         let buf = PasteBuf::capped(MAX_IMAGE_BYTES);
         self.read_paste(id, pipe, PASTE_TIMEOUT, buf, |buf| {
-            Some(Event::PastedImage(
-                buf.map(|b| b.bytes().to_vec()).unwrap_or_default(),
-            ))
+            Some(Event::PastedImage(buf.map(|b| b.bytes().to_vec()).unwrap_or_default()))
         });
     }
 
@@ -371,15 +336,13 @@ impl Host {
     fn await_paste(&mut self, win: WinId) -> PasteId {
         let id = self.paste_wait.begin(win);
         let timer = Timer::from_duration(PASTE_HOLD);
-        let _ = self
-            .loop_handle
-            .insert_source(timer, move |_, _, host: &mut Host| {
-                if host.paste_wait.release(id) {
-                    log::info!("paste: no answer in {PASTE_HOLD:?}; input goes on");
-                    host.replay_input();
-                }
-                TimeoutAction::Drop
-            });
+        let _ = self.loop_handle.insert_source(timer, move |_, _, host: &mut Host| {
+            if host.paste_wait.release(id) {
+                log::info!("paste: no answer in {PASTE_HOLD:?}; input goes on");
+                host.replay_input();
+            }
+            TimeoutAction::Drop
+        });
         id
     }
 
@@ -393,13 +356,10 @@ impl Host {
         buf: PasteBuf,
         make_event: impl FnOnce(Option<PasteBuf>) -> Option<Event> + 'static,
     ) {
-        let reading = read_capped_in(
-            &self.loop_handle,
-            pipe,
-            timeout,
-            buf,
-            move |host: &mut Host, buf| host.paste_landed(id, make_event(buf)),
-        );
+        let reading =
+            read_capped_in(&self.loop_handle, pipe, timeout, buf, move |host: &mut Host, buf| {
+                host.paste_landed(id, make_event(buf))
+            });
         if !reading {
             self.paste_wait.land(id, None);
         }
@@ -515,27 +475,19 @@ const IMAGE_MIMES: [&str; 11] = [
 
 /// The type an image paste reads.
 pub(crate) fn image_mime(types: &[String]) -> Option<&'static str> {
-    IMAGE_MIMES
-        .into_iter()
-        .find(|m| types.iter().any(|t| t == m))
+    IMAGE_MIMES.into_iter().find(|m| types.iter().any(|t| t == m))
 }
 
 /// Best first; `STRING` is X11's Latin-1.
 const PASTE_MIMES: [&str; 5] = [TEXT_MIME, "text/plain", "UTF8_STRING", "TEXT", "STRING"];
 
 pub(crate) fn pasted_text(mime: &str, buf: PasteBuf) -> String {
-    if mime == "STRING" {
-        buf.into_latin1_text()
-    } else {
-        buf.into_text()
-    }
+    if mime == "STRING" { buf.into_latin1_text() } else { buf.into_text() }
 }
 
 /// The type a text paste reads.
 pub(crate) fn text_mime(types: &[String]) -> Option<&'static str> {
-    PASTE_MIMES
-        .into_iter()
-        .find(|m| types.iter().any(|t| t == m))
+    PASTE_MIMES.into_iter().find(|m| types.iter().any(|t| t == m))
 }
 
 thread_local! {
@@ -673,11 +625,7 @@ impl<O> CutReads<O> {
     const KEPT: usize = 8;
 
     pub(crate) const fn new() -> CutReads<O> {
-        CutReads {
-            last: 0,
-            reads: VecDeque::new(),
-            due: VecDeque::new(),
-        }
+        CutReads { last: 0, reads: VecDeque::new(), due: VecDeque::new() }
     }
 
     pub(crate) fn read(&mut self, offer: O, held: Vec<PathBuf>) -> CutId {
@@ -739,18 +687,10 @@ mod tests {
         let mut reads = CutReads::new();
         let held = vec![PathBuf::from("/a")];
         let (a, b) = (reads.read("a", held.clone()), reads.read("b", vec![]));
-        assert_eq!(
-            reads.take(a),
-            Some(("a", held)),
-            "an older read names its own offer and files"
-        );
+        assert_eq!(reads.take(a), Some(("a", held)), "an older read names its own offer and files");
         assert_eq!(reads.take(a), None, "once");
         reads.clear();
-        assert_eq!(
-            reads.take(b),
-            None,
-            "a copy forgets the cuts read before it"
-        );
+        assert_eq!(reads.take(b), None, "a copy forgets the cuts read before it");
         let first = reads.read("c", vec![]);
         for _ in 0..CutReads::<&str>::KEPT {
             reads.read("d", vec![]);
@@ -793,10 +733,7 @@ mod tests {
     #[test]
     fn a_copy_of_the_same_files_holds_no_cut() {
         let paths = vec![PathBuf::from("/a")];
-        let clip = |cut| FileClip {
-            paths: paths.clone(),
-            cut,
-        };
+        let clip = |cut| FileClip { paths: paths.clone(), cut };
         assert_eq!(held_cut(clip(true), false), paths, "a gnome cut");
         assert_eq!(held_cut(clip(false), true), paths, "a KDE cut marker");
         assert_eq!(held_cut(clip(false), false), [] as [PathBuf; 0], "a copy");
@@ -806,10 +743,8 @@ mod tests {
     fn a_trim_leaves_the_other_reads_of_its_cut_holding_what_stayed() {
         let p = |s: &str| PathBuf::from(s);
         let mut reads = CutReads::new();
-        let (first, second) = (
-            reads.read("x", vec![p("/a"), p("/b")]),
-            reads.read("y", vec![p("/a"), p("/b")]),
-        );
+        let (first, second) =
+            (reads.read("x", vec![p("/a"), p("/b")]), reads.read("y", vec![p("/a"), p("/b")]));
         let other = reads.read("z", vec![p("/c")]);
         reads.take(first);
         reads.rekey(&[p("/a"), p("/b")], &[p("/b")]);
@@ -819,14 +754,8 @@ mod tests {
 
     #[test]
     fn a_reply_joined_to_another_keeps_both_cuts_moved() {
-        let moved = |read| CutMoved {
-            read: CutId(read),
-            moved: vec![PathBuf::from("/a")],
-        };
-        let reply = |read| Reply {
-            cut_moved: vec![moved(read)],
-            ..Reply::none()
-        };
+        let moved = |read| CutMoved { read: CutId(read), moved: vec![PathBuf::from("/a")] };
+        let reply = |read| Reply { cut_moved: vec![moved(read)], ..Reply::none() };
         assert_eq!(reply(1).and(reply(2)).cut_moved, [moved(1), moved(2)]);
     }
 
@@ -852,20 +781,8 @@ mod tests {
         assert_eq!(got.paths, [doc], "a copy of a document lent to it");
         assert!(!got.cut);
         for (mime, body, kde_cut, app, why) in [
-            (
-                GNOME_FILES,
-                format!("copy\n{key}"),
-                false,
-                app,
-                "a path in the sandbox",
-            ),
-            (
-                GNOME_FILES,
-                format!("copy\n{doc_uri}\n{key}"),
-                false,
-                app,
-                "one path outside",
-            ),
+            (GNOME_FILES, format!("copy\n{key}"), false, app, "a path in the sandbox"),
+            (GNOME_FILES, format!("copy\n{doc_uri}\n{key}"), false, app, "one path outside"),
             (
                 GNOME_FILES,
                 format!("copy\n{other_uri}"),
@@ -873,27 +790,11 @@ mod tests {
                 app,
                 "a document lent to another app",
             ),
-            (
-                GNOME_FILES,
-                format!("copy\n{doc_uri}"),
-                false,
-                None,
-                "no app",
-            ),
+            (GNOME_FILES, format!("copy\n{doc_uri}"), false, None, "no app"),
             (GNOME_FILES, format!("cut\n{doc_uri}"), false, app, "a cut"),
-            (
-                URI_LIST,
-                format!("{doc_uri}\r\n"),
-                true,
-                app,
-                "a cut marked beside a URI list",
-            ),
+            (URI_LIST, format!("{doc_uri}\r\n"), true, app, "a cut marked beside a URI list"),
         ] {
-            assert_eq!(
-                paste(mime, &body, kde_cut, app),
-                FileClip::default(),
-                "{why}"
-            );
+            assert_eq!(paste(mime, &body, kde_cut, app), FileClip::default(), "{why}");
         }
         let host = pasted_files(GNOME_FILES, format!("cut\n{key}").as_bytes(), false);
         assert!(host.cut && !host.paths.is_empty(), "a host program's cut");
@@ -907,10 +808,7 @@ mod tests {
     fn an_image_paste_takes_png_first_and_skips_text() {
         let both = types(&["image/jpeg", TEXT_MIME, PNG_MIME]);
         assert_eq!(image_mime(&both), Some(PNG_MIME));
-        assert_eq!(
-            image_mime(&types(&["text/html", "image/bmp"])),
-            Some("image/bmp")
-        );
+        assert_eq!(image_mime(&types(&["text/html", "image/bmp"])), Some("image/bmp"));
         assert_eq!(image_mime(&types(&[TEXT_MIME, "image/svg+xml"])), None);
     }
 
@@ -920,13 +818,7 @@ mod tests {
             let offered = types(&["image/jxl", "image/avif", cheaper]);
             assert_eq!(image_mime(&offered), Some(cheaper));
         }
-        assert_eq!(
-            image_mime(&types(&[TEXT_MIME, "image/avif", "image/jxl"])),
-            Some("image/jxl")
-        );
-        assert_eq!(
-            image_mime(&types(&[TEXT_MIME, "image/avif"])),
-            Some("image/avif")
-        );
+        assert_eq!(image_mime(&types(&[TEXT_MIME, "image/avif", "image/jxl"])), Some("image/jxl"));
+        assert_eq!(image_mime(&types(&[TEXT_MIME, "image/avif"])), Some("image/avif"));
     }
 }

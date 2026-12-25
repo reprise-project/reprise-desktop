@@ -105,35 +105,17 @@ fn the_classic_dialog_is_centred_and_ok_wears_the_default_ring() {
         let (c, l, theme) = drawn(&m, s);
         let cs = &theme.colors;
         let d = l.dialog.expect("a dialog");
-        assert!(
-            (d.x - (OUTPUT.width - d.right())).abs() <= 1,
-            "@{s}: centred across, {d:?}"
-        );
-        assert!(
-            (d.y - (OUTPUT.height - d.bottom())).abs() <= 1,
-            "@{s}: centred down, {d:?}"
-        );
-        assert_eq!(
-            c.get(0, 0),
-            cs.background.argb(),
-            "@{s}: the desktop colour"
-        );
-        assert_eq!(
-            c.get(d.x * s, d.y * s),
-            cs.button_face.argb(),
-            "@{s}: the frame"
-        );
+        assert!((d.x - (OUTPUT.width - d.right())).abs() <= 1, "@{s}: centred across, {d:?}");
+        assert!((d.y - (OUTPUT.height - d.bottom())).abs() <= 1, "@{s}: centred down, {d:?}");
+        assert_eq!(c.get(0, 0), cs.background.argb(), "@{s}: the desktop colour");
+        assert_eq!(c.get(d.x * s, d.y * s), cs.button_face.argb(), "@{s}: the frame");
         let ok = l.rect(Part::Submit).unwrap().scaled(s);
         let cancel = l.rect(Part::Cancel).unwrap().scaled(s);
         let ring = cs.button_text.argb();
         let mid = ok.y + ok.height / 2;
         assert_eq!(c.get(ok.x, mid), ring, "@{s}: OK's ring on the left");
         assert_eq!(c.get(ok.right() - 1, mid), ring, "@{s}: and the right");
-        assert_eq!(
-            c.get(ok.x + s, mid),
-            cs.button_hilight.argb(),
-            "@{s}: bevel inside it"
-        );
+        assert_eq!(c.get(ok.x + s, mid), cs.button_hilight.argb(), "@{s}: bevel inside it");
         assert_eq!(
             c.get(cancel.x, cancel.y + cancel.height / 2),
             cs.button_hilight.argb(),
@@ -142,11 +124,7 @@ fn the_classic_dialog_is_centred_and_ok_wears_the_default_ring() {
         assert!(cancel.x > ok.right(), "@{s}: OK comes first");
         let power = l.rect(Part::Power).unwrap();
         let name = l.rect(Part::Name).unwrap();
-        assert_eq!(
-            power.right(),
-            name.right(),
-            "the buttons line up with the fields"
-        );
+        assert_eq!(power.right(), name.right(), "the buttons line up with the fields");
     }
 }
 
@@ -158,16 +136,8 @@ fn over_a_picture_only_the_dialog_is_drawn() {
         let (c, l, theme) = drawn(&m, s);
         let d = l.dialog.expect("a dialog").scaled(s);
         assert_eq!(c.get(0, 0), 0, "@{s}: the picture shows around the dialog");
-        assert_eq!(
-            c.get(d.x - 1, d.y + d.height / 2),
-            0,
-            "@{s}: up to its edge"
-        );
-        assert_eq!(
-            c.get(d.x, d.y),
-            theme.colors.button_face.argb(),
-            "@{s}: the frame"
-        );
+        assert_eq!(c.get(d.x - 1, d.y + d.height / 2), 0, "@{s}: up to its edge");
+        assert_eq!(c.get(d.x, d.y), theme.colors.button_face.argb(), "@{s}: the frame");
     }
 }
 
@@ -223,17 +193,10 @@ fn a_greyed_ok_holding_the_focus_while_verifying_draws_no_focus_and_takes_no_ent
             .flat_map(|y| (ok.x..ok.right()).map(move |x| (x, y)))
             .filter(|&(x, y)| a.get(x, y) != b.get(x, y))
             .count();
-        assert_eq!(
-            differ, 0,
-            "@{s}: the greyed OK draws as one without the focus"
-        );
+        assert_eq!(differ, 0, "@{s}: the greyed OK draws as one without the focus");
     }
     assert_eq!(focused.key(crate::logon::LogonKey::Enter), None);
-    assert_eq!(
-        focused.focus,
-        Part::Submit,
-        "the focus stays for when it lights"
-    );
+    assert_eq!(focused.focus, Part::Submit, "the focus stays for when it lights");
 }
 
 #[test]
@@ -249,11 +212,7 @@ fn the_dialog_grows_with_the_text_and_the_badge_stays_at_the_message_end() {
     for l in [&one, &grown] {
         let badge = l.rect(Part::Layout).unwrap();
         let power = l.rect(Part::Power).unwrap();
-        assert_eq!(
-            badge.right(),
-            power.right(),
-            "the badge ends where the buttons do"
-        );
+        assert_eq!(badge.right(), power.right(), "the badge ends where the buttons do");
         assert!(badge.bottom() <= power.y, "above the buttons");
         assert_eq!(badge.width, 16, "the badge keeps the taskbar cell's size");
     }
@@ -310,10 +269,7 @@ fn alt_underlines_the_user_name_and_password_labels_and_no_button() {
         }
         let (name, password) = (l.rect(Part::Name).unwrap(), l.rect(Part::Password).unwrap());
         let rows = Rect::new(0, name.y, name.x, password.bottom() - name.y).scaled(s);
-        assert!(
-            changed.iter().all(|&(x, y)| rows.contains(x, y)),
-            "only the labels change at {s}"
-        );
+        assert!(changed.iter().all(|&(x, y)| rows.contains(x, y)), "only the labels change at {s}");
     }
     let mut lock = locked_states().remove(0).1;
     let (plain, _, _) = drawn(&lock, 1);
@@ -321,9 +277,7 @@ fn alt_underlines_the_user_name_and_password_labels_and_no_button() {
     let (cued, l, _) = drawn(&lock, 1);
     let password = l.rect(Part::Password).unwrap();
     assert!(
-        differing(&plain, &cued)
-            .iter()
-            .all(|&(_, y)| y >= password.y && y < password.bottom()),
+        differing(&plain, &cued).iter().all(|&(_, y)| y >= password.y && y < password.bottom()),
         "the lock underlines Password: alone, not its fixed User name: or Switch User"
     );
 }
@@ -332,27 +286,18 @@ fn alt_underlines_the_user_name_and_password_labels_and_no_button() {
 fn a_prompt_label_draws_its_ampersand() {
     let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     let asked = "Token & PIN:";
-    m.ask(crate::logon::Prompt {
-        text: asked.into(),
-        echo: false,
-    });
+    m.ask(crate::logon::Prompt { text: asked.into(), echo: false });
     for s in [1, 2] {
         let (c, l, theme) = drawn(&m, s);
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px * s as u32 / theme.scale.max(1) as u32;
         let g = geometry(&theme, OUTPUT, MESSAGE_LINES);
         let row = l.rect(Part::Password).unwrap().scaled(s);
-        let r = Rect::new(
-            g.label_x * s,
-            row.y,
-            theme.text.len(LABEL_W) * s,
-            row.height,
-        );
+        let r = Rect::new(g.label_x * s, row.y, theme.text.len(LABEL_W) * s, row.height);
         let mut want = c.clone();
         want.fill_rect(r, theme.colors.button_face);
         let ink = theme.colors.button_text;
-        text.for_output(s)
-            .draw(&mut want, r, asked, false, ink, Align::Left, px);
+        text.for_output(s).draw(&mut want, r, asked, false, ink, Align::Left, px);
         assert!(c == want, "@{s}: the label reads {asked:?}");
     }
 }
@@ -367,10 +312,7 @@ fn a_question_s_label_is_drawn_whole_beside_a_narrower_field() {
             let field = |asked: Option<&str>| {
                 let mut m = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
                 if let Some(asked) = asked {
-                    m.ask(crate::logon::Prompt {
-                        text: asked.into(),
-                        echo: false,
-                    });
+                    m.ask(crate::logon::Prompt { text: asked.into(), echo: false });
                 }
                 let l = layout(&m, &theme, &text, OUTPUT);
                 let (name, password) = (l.rect(Part::Name), l.rect(Part::Password));
@@ -380,11 +322,7 @@ fn a_question_s_label_is_drawn_whole_beside_a_narrower_field() {
             let plain = field(None);
             assert_eq!(field(Some("PIN:")), plain, "{pct}% @{s}");
             let label_x = geometry(&theme, OUTPUT, MESSAGE_LINES).label_x;
-            for asked in [
-                "Current password: ",
-                "New password: ",
-                "Retype new password: ",
-            ] {
+            for asked in ["Current password: ", "New password: ", "Retype new password: "] {
                 let r = field(Some(asked));
                 let room = (r.x - label_x) * s;
                 let px = theme.fonts.size_px;
@@ -431,10 +369,7 @@ fn locked_states() -> Vec<(&'static str, Logon)> {
         ("locked", rest),
         ("locked remote", remote),
         ("locked remote on another day with caps lock", remote_caps),
-        (
-            "locked remote from three computers with caps lock",
-            remote_from,
-        ),
+        ("locked remote from three computers with caps lock", remote_from),
         ("locked typed", typed),
         ("locked caps lock and badge", caps),
         ("locked failed", failed),
@@ -555,11 +490,7 @@ fn the_classic_lock_fixes_the_name_and_starts_the_button_row_with_switch_user() 
     }
     let (_, alone) = locked_states().pop().unwrap();
     let l = drawn(&alone, 1).1;
-    assert_eq!(
-        l.rect(Part::SwitchUser),
-        None,
-        "no Switch User unless offered"
-    );
+    assert_eq!(l.rect(Part::SwitchUser), None, "no Switch User unless offered");
     assert!(l.rect(Part::Power).is_some(), "Shut Down... stays");
 }
 
@@ -578,20 +509,14 @@ fn the_classic_lock_without_power_moves_ok_and_cancel_into_shut_downs_place() {
 
 #[test]
 fn the_classic_lock_states_are_distinct() {
-    let hashes: Vec<_> = (locked_states().iter())
-        .map(|(n, m)| (*n, fnv(&drawn(m, 1).0)))
-        .collect();
+    let hashes: Vec<_> = (locked_states().iter()).map(|(n, m)| (*n, fnv(&drawn(m, 1).0))).collect();
     for (i, (a, ha)) in hashes.iter().enumerate() {
         for (b, hb) in &hashes[i + 1..] {
             assert_ne!(ha, hb, "{a} and {b} draw the same");
         }
     }
     let login = Logon::new(Interface::Classic, Vec::new(), false, Some("anna"));
-    assert_ne!(
-        fnv(&drawn(&login, 1).0),
-        hashes[0].1,
-        "the lock differs from the login dialog"
-    );
+    assert_ne!(fnv(&drawn(&login, 1).0), hashes[0].1, "the lock differs from the login dialog");
 }
 
 fn assert_admin_heading_whole(theme: &Theme, text: &TextRenderer, s: i32) {
@@ -608,19 +533,12 @@ fn assert_admin_heading_whole(theme: &Theme, text: &TextRenderer, s: i32) {
         let flag = m.caps_lock;
         assert_eq!(
             l.dialog,
-            Some(
-                geometry(theme, OUTPUT, rows.max(MESSAGE_LINES))
-                    .chrome
-                    .dialog
-            ),
+            Some(geometry(theme, OUTPUT, rows.max(MESSAGE_LINES)).chrome.dialog),
             "@{s}, caps {flag}: the message is {rows} rows"
         );
         let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);
         draw(&mut c, m, &l, theme, t, s);
-        let (password, ok) = (
-            l.rect(Part::Password).unwrap(),
-            l.rect(Part::Submit).unwrap(),
-        );
+        let (password, ok) = (l.rect(Part::Password).unwrap(), l.rect(Part::Submit).unwrap());
         let left = (l.dialog.unwrap().x + PAD) * s;
         let face = theme.colors.button_face.argb();
         for row in 0..rows as i32 {
@@ -628,11 +546,7 @@ fn assert_admin_heading_whole(theme: &Theme, text: &TextRenderer, s: i32) {
             let inked = (top..top + LINE_H * s)
                 .flat_map(|y| (left..ok.x * s).map(move |x| (x, y)))
                 .any(|(x, y)| c.get(x, y) != face);
-            assert!(
-                inked,
-                "@{s}, caps {flag}: row {} of {rows} is inked",
-                row + 1
-            );
+            assert!(inked, "@{s}, caps {flag}: row {} of {rows} is inked", row + 1);
         }
     }
 }
@@ -683,11 +597,7 @@ fn the_message_keeps_its_descenders_at_every_text_size_and_scale() {
             let mut c = Canvas::new((OUTPUT.width * s) as u32, (OUTPUT.height * s) as u32);
             let ((), cuts) =
                 crate::pins::clipped_ink(|| draw(&mut c, &m, &l, &theme, text.for_output(s), s));
-            cut.extend(
-                cuts.into_iter()
-                    .filter(|c| c.rows > 0)
-                    .map(|c| (pct, s, c.text, c.rows)),
-            );
+            cut.extend(cuts.into_iter().filter(|c| c.rows > 0).map(|c| (pct, s, c.text, c.rows)));
         }
     }
     assert_eq!(cut, Vec::new(), "(text size, scale, line, ink rows cut)");
@@ -760,15 +670,9 @@ fn ease_of_access_is_a_square_button_starting_the_row() {
     let (_, l, _) = drawn(&ease_states().remove(0).1, 1);
     let ease = l.rect(Part::EaseOfAccess).expect("Ease of Access");
     let ok = l.rect(Part::Submit).unwrap();
-    assert_eq!(
-        (ease.y, ease.height, ease.width),
-        (ok.y, ok.height, ok.height)
-    );
+    assert_eq!((ease.y, ease.height, ease.width), (ok.y, ok.height, ok.height));
     let name = l.rect(Part::Name).unwrap();
-    assert!(
-        ease.right() < ok.x && ease.x < name.x,
-        "{ease:?} starts the row"
-    );
+    assert!(ease.right() < ok.x && ease.x < name.x, "{ease:?} starts the row");
     let plain = Logon::new(Interface::Classic, Vec::new(), false, Some("alice"));
     assert_eq!(drawn(&plain, 1).1.rect(Part::EaseOfAccess), None);
 }
@@ -776,10 +680,7 @@ fn ease_of_access_is_a_square_button_starting_the_row() {
 #[test]
 fn accented_capitals_keep_their_ink_in_the_prompt_message_and_track() {
     let mut asked = Logon::new(Interface::Classic, Vec::new(), false, Some("Őszi Éva"));
-    asked.prompt = Some(crate::logon::Prompt {
-        text: "Őszi Ária:".into(),
-        echo: true,
-    });
+    asked.prompt = Some(crate::logon::Prompt { text: "Őszi Ária:".into(), echo: true });
     asked.message = Some("Ünnepi Őr".into());
     let user = crate::logon::LogonUser {
         name: "eva".into(),

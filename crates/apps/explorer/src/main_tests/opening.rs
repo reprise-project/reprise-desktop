@@ -10,11 +10,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
         std::fs::set_permissions(&p, std::fs::Permissions::from_mode(mode)).expect("chmod");
         p
     };
-    put(
-        "a.sh",
-        b"#!/bin/sh\nprintf %s \"$XDG_ACTIVATION_TOKEN\" >part && mv part ran\n",
-        0o755,
-    );
+    put("a.sh", b"#!/bin/sh\nprintf %s \"$XDG_ACTIVATION_TOKEN\" >part && mv part ran\n", 0o755);
     put("b.sh", b"#!/no/such/shell\n", 0o755);
     let photo = put("c.png", b"\x89PNG\r\n\x1a\n", 0o755);
     let plain = put("d.sh", b"#!/bin/sh\ntouch ran\n", 0o644);
@@ -31,10 +27,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     let ran = || {
         let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !marker.exists() {
-            assert!(
-                std::time::Instant::now() < end,
-                "the script ran in its folder"
-            );
+            assert!(std::time::Instant::now() < end, "the script ran in its folder");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         let token = std::fs::read_to_string(&marker).unwrap();
@@ -52,10 +45,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     assert!(ex.dialog().is_none());
     let open =
         |i: usize, ex: &mut Explorer, ctx: &mut Ctx| open_as(i, ScriptOpen::Terminal, ex, ctx);
-    assert!(
-        open(0, &mut ex, &mut ctx).spawn.is_empty(),
-        "run, not opened"
-    );
+    assert!(open(0, &mut ex, &mut ctx).spawn.is_empty(), "run, not opened");
     hand(&mut ex, Some("in a terminal"), &mut ctx);
     assert_eq!(ran(), "in a terminal");
     assert!(ex.dialog().is_none());
@@ -63,11 +53,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     let term_argv = std::fs::read_to_string(state.join("term-argv")).expect("the terminal ran");
     let a_sh = dir.path().join("a.sh");
     let term_argv: Vec<&str> = term_argv.lines().collect();
-    assert_eq!(
-        term_argv[..3],
-        ["-e", "/bin/sh", "-c"],
-        "the config's terminal keeps it open"
-    );
+    assert_eq!(term_argv[..3], ["-e", "/bin/sh", "-c"], "the config's terminal keeps it open");
     let [title, _ended, _ask, script] = term_argv[term_argv.len() - 4..] else {
         unreachable!("four of them");
     };
@@ -78,10 +64,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     match ex.take_up().expect("the error box is up") {
         crate::dialogs::Dialog::Message { title, text, .. } => {
             assert_eq!(title, "b.sh");
-            assert_eq!(
-                text,
-                "Cannot run b.sh: The program that runs it was not found."
-            );
+            assert_eq!(text, "Cannot run b.sh: The program that runs it was not found.");
         }
         _ => panic!("a failed run raises a message box"),
     }
@@ -89,11 +72,7 @@ fn opening_an_executable_script_runs_it_in_its_folder_with_its_token() {
     for (i, path) in [(2, photo), (3, plain)] {
         let reply = open(i, &mut ex, &mut ctx);
         assert_eq!(reply.spawn.len(), 1);
-        assert_eq!(
-            reply.spawn[0].last(),
-            Some(&path.into_os_string()),
-            "opened"
-        );
+        assert_eq!(reply.spawn[0].last(), Some(&path.into_os_string()), "opened");
         assert_eq!(reply.handoffs, 0, "the host asks for the opener's token");
     }
 }
@@ -137,16 +116,9 @@ fn mount_wears_the_shield_for_a_standard_account() {
         ex.admin = admin.into();
         ex.ask_mount_image("/tmp/a.iso".into(), &mut ctx);
         let form = ex.box_form(ctx.size).expect("the mount question's form");
-        BUTTON_IDS[..2]
-            .iter()
-            .map(|id| form.item(id).expect("a button").shield)
-            .collect::<Vec<_>>()
+        BUTTON_IDS[..2].iter().map(|id| form.item(id).expect("a button").shield).collect::<Vec<_>>()
     };
-    assert_eq!(
-        mounts(false),
-        [true, false],
-        "Mount wears it, Cancel does not"
-    );
+    assert_eq!(mounts(false), [true, false], "Mount wears it, Cancel does not");
     assert_eq!(mounts(true), [false, false]);
 }
 
@@ -183,10 +155,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
     let asked = |ex: &crate::Explorer| match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c)) => {
             assert_eq!(c.title, "Open File");
-            assert_eq!(
-                c.buttons(),
-                ["&Run", "Run in &Terminal", "Open in &Notepad", "Cancel"]
-            );
+            assert_eq!(c.buttons(), ["&Run", "Run in &Terminal", "Open in &Notepad", "Cancel"]);
             c.script.is_some()
         }
         _ => false,
@@ -203,10 +172,7 @@ fn opening_an_executable_script_asks_before_it_runs() {
     assert!(ex.dialog().is_none());
     assert_eq!(
         reply.spawn,
-        [vec![
-            std::ffi::OsString::from("reprise-notepad"),
-            script.clone().into_os_string()
-        ]],
+        [vec![std::ffi::OsString::from("reprise-notepad"), script.clone().into_os_string()]],
         "Open in Notepad"
     );
     assert!(!marker.exists());
@@ -308,26 +274,17 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
         edit: None,
     });
     ex.dialog_event(enter, &mut ctx);
-    assert!(
-        question(&ex).is_some(),
-        "a key as the box opens is held back"
-    );
+    assert!(question(&ex).is_some(), "a key as the box opens is held back");
     let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[1]), &mut ctx);
     assert_eq!(
         reply.spawn,
-        [vec![
-            std::ffi::OsString::from("reprise-notepad"),
-            path.clone().into_os_string()
-        ]],
+        [vec![std::ffi::OsString::from("reprise-notepad"), path.clone().into_os_string()]],
         "Open as Text"
     );
 
     open(&mut ex, &mut ctx);
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
-    assert!(
-        ex.dialog().is_none() && reply.spawn.is_empty(),
-        "Cancel, the default"
-    );
+    assert!(ex.dialog().is_none() && reply.spawn.is_empty(), "Cancel, the default");
 
     open(&mut ex, &mut ctx);
     std::fs::write(&path, entry("ruin")).expect("write");
@@ -339,10 +296,7 @@ fn opening_a_launcher_not_allowed_yet_asks_and_allow_launching_launches_what_it_
         "the second box says the file changed: {}",
         text(&ex)
     );
-    assert!(
-        reprisefs::apps::read_trusted(&path).is_none(),
-        "nothing marked"
-    );
+    assert!(reprisefs::apps::read_trusted(&path).is_none(), "nothing marked");
     ex.dialog_outcome(Event::Default, &mut ctx);
 
     std::fs::write(&path, entry("true")).expect("write");
@@ -409,11 +363,7 @@ fn allow_launching_from_the_item_menu_asks_with_the_launcher_box() {
     }
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
     ex.sv.selection.set_only(at(&ex));
-    assert_eq!(
-        row(&mut ex, &mut ctx),
-        None,
-        "an allowed launcher has no row"
-    );
+    assert_eq!(row(&mut ex, &mut ctx), None, "an allowed launcher has no row");
 }
 
 #[test]
@@ -429,10 +379,7 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     ex.sv.selection.set_only(Some(0));
 
     ex.open_selected(&mut ctx);
-    assert_eq!(
-        question(&ex).expect("the launcher box is up"),
-        ["Open as &Text", "Cancel"]
-    );
+    assert_eq!(question(&ex).expect("the launcher box is up"), ["Open as &Text", "Cancel"]);
     match ex.dialog() {
         Some(crate::dialogs::Dialog::Confirm(c)) => {
             assert!(c.text.contains("too long to show"), "{}", c.text)
@@ -442,10 +389,7 @@ fn a_launcher_too_long_to_show_whole_offers_open_as_text_and_no_allow_launching(
     let reply = ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
     assert_eq!(
         reply.spawn,
-        [vec![
-            std::ffi::OsString::from("reprise-notepad"),
-            path.clone().into_os_string()
-        ]],
+        [vec![std::ffi::OsString::from("reprise-notepad"), path.clone().into_os_string()]],
         "Open as Text"
     );
     assert!(reprisefs::apps::read_trusted(&path).is_none(), "not marked");
@@ -483,10 +427,7 @@ fn opening_an_elf_file_asks_run_or_cancel() {
 
     let reply = ex.open_selected(&mut ctx);
     assert!(reply.spawn.is_empty(), "nothing spawns before the answer");
-    assert_eq!(
-        question(&ex).expect("the question is up"),
-        ["&Run", "Cancel"]
-    );
+    assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
     ex.dialog_outcome(Event::Default, &mut ctx);
     assert!(ex.dialog().is_none(), "Cancel, the default, closes it");
 
@@ -494,10 +435,9 @@ fn opening_an_elf_file_asks_run_or_cancel() {
     ex.dialog_outcome(Event::Pressed(BUTTON_IDS[0]), &mut ctx);
     hand(&mut ex, Some("run"), &mut ctx);
     match ex.take_up() {
-        Some(crate::dialogs::Dialog::Message { text, .. }) => assert_eq!(
-            text,
-            "Cannot run invoice.pdf: It is not a program this computer can run."
-        ),
+        Some(crate::dialogs::Dialog::Message { text, .. }) => {
+            assert_eq!(text, "Cannot run invoice.pdf: It is not a program this computer can run.")
+        }
         _ => panic!("Run tried to run it"),
     }
 }
@@ -530,11 +470,7 @@ fn opened_names(reply: &repriseapp::Reply) -> Vec<String> {
 fn of_several_files_opened_together_the_documents_wait_for_the_question_about_a_program() {
     use reprisekit::controls::form::Event;
     let dir = tempfile::tempdir().expect("a temp dir");
-    for (name, bytes) in [
-        ("a.txt", &b"a"[..]),
-        ("setup.exe", b"MZ\x90\0"),
-        ("z.txt", b"z"),
-    ] {
+    for (name, bytes) in [("a.txt", &b"a"[..]), ("setup.exe", b"MZ\x90\0"), ("z.txt", b"z")] {
         std::fs::write(dir.path().join(name), bytes).expect("write");
     }
     let mut ctx = test_ctx();
@@ -593,9 +529,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     std::fs::write(&exe, b"MZ\x90\0").expect("write");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
-        "50:application/x-msdownload:*.exe\n",
-    ]));
+    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:application/x-msdownload:*.exe\n"]));
     let bin = tempfile::tempdir().expect("a temp dir");
     let opener = program_in(bin.path(), "opener");
     let script = "#!/bin/sh\nprintf %s \"$1\" >\"$0.part\" && mv \"$0.part\" \"$0.ran\"\n";
@@ -612,15 +546,9 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
 
     let reply = ex.open_selected(&mut ctx);
     assert!(reply.spawn.is_empty(), "nothing opens before the answer");
-    assert_eq!(
-        question(&ex).expect("the question is up"),
-        ["&Run", "Cancel"]
-    );
+    assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
-    assert!(
-        reply.spawn.is_empty() && ex.dialog().is_none(),
-        "Cancel, the default, opens nothing"
-    );
+    assert!(reply.spawn.is_empty() && ex.dialog().is_none(), "Cancel, the default, opens nothing");
 
     let run = |ex: &mut Explorer, ctx: &mut Ctx| {
         ex.open_selected(ctx);
@@ -635,10 +563,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
     hand(&mut ex, Some("run"), &mut ctx);
     match ex.dialog() {
         Some(crate::dialogs::Dialog::Message { text, .. }) => {
-            assert!(
-                text.contains("setup.exe") && text.contains("changed"),
-                "{text}"
-            )
+            assert!(text.contains("setup.exe") && text.contains("changed"), "{text}")
         }
         other => panic!("no box: {:?}", other.is_some()),
     }
@@ -652,10 +577,7 @@ fn opening_a_runnable_type_asks_before_its_program_opens_it() {
         assert!(std::time::Instant::now() < end, "its program opens it");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert_eq!(
-        std::fs::read_to_string(&ran).unwrap(),
-        exe.to_string_lossy()
-    );
+    assert_eq!(std::fs::read_to_string(&ran).unwrap(), exe.to_string_lossy());
 }
 
 #[test]
@@ -672,10 +594,7 @@ fn opening_a_runnable_type_no_program_takes_asks_open_with() {
         ex.sv.selection.set_only(Some(0));
         let reply = ex.open_selected(&mut ctx);
         assert!(reply.spawn.is_empty(), "{name}: nothing runs");
-        assert!(
-            matches!(ex.dialog(), Some(crate::dialogs::Dialog::ChooseProgram(_))),
-            "{name}"
-        );
+        assert!(matches!(ex.dialog(), Some(crate::dialogs::Dialog::ChooseProgram(_))), "{name}");
     }
 }
 
@@ -727,15 +646,9 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
     }
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
-        "60:application/vnd.appimage:*.AppImage\n",
-    ]));
-    let added = || {
-        Some(reprisefs::appimage::Added {
-            name: "Tool".into(),
-            folder: "Office",
-        })
-    };
+    ex.globs =
+        Arc::new(reprisefs::apps::MimeDb::parse(["60:application/vnd.appimage:*.AppImage\n"]));
+    let added = || Some(reprisefs::appimage::Added { name: "Tool".into(), folder: "Office" });
     let path = dir.path().join("a.AppImage");
     const SAID: &str = "'Tool' was added to the Start menu, in Office.";
     ex.sv.selection.set_only(Some(0));
@@ -756,18 +669,14 @@ fn add_to_start_menu_says_the_folder_in_the_status_bar_or_a_box() {
     ex.settings.status_bar = false;
     ex.start_menu_changed(path.clone(), added(), &mut ctx);
     assert!(
-        matches!(
-            ex.dialog(),
-            Some(crate::dialogs::Dialog::Message { warning: true, .. })
-        ),
+        matches!(ex.dialog(), Some(crate::dialogs::Dialog::Message { warning: true, .. })),
         "no status bar to say it in, and no error"
     );
 
     let mut ctx = super::shell::glass(false);
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
-        "60:application/vnd.appimage:*.AppImage\n",
-    ]));
+    ex.globs =
+        Arc::new(reprisefs::apps::MimeDb::parse(["60:application/vnd.appimage:*.AppImage\n"]));
     ex.settings.status_bar = true;
     ex.sv.selection.set_only(Some(0));
     assert_eq!(ex.lone_startable().as_ref(), Some(&path));
@@ -786,17 +695,13 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     let mode = || std::fs::metadata(&tool).expect("stat").permissions().mode() & 0o777;
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
-        "60:application/vnd.appimage:*.AppImage\n",
-    ]));
+    ex.globs =
+        Arc::new(reprisefs::apps::MimeDb::parse(["60:application/vnd.appimage:*.AppImage\n"]));
     ex.app_index = opener_index();
     ex.sv.selection.set_only(Some(0));
 
     ex.open_selected(&mut ctx);
-    assert_eq!(
-        question(&ex).expect("the question is up"),
-        ["&Allow and Run", "Cancel"]
-    );
+    assert_eq!(question(&ex).expect("the question is up"), ["&Allow and Run", "Cancel"]);
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question is up");
     };
@@ -805,10 +710,7 @@ fn a_downloaded_program_runs_once_allow_and_run_gives_it_the_execute_bit() {
     assert!(form.is_consent(), "the permission lasts");
     assert!(counts_the_click_that_raises_it(&ex));
     let reply = ex.dialog_outcome(Event::Default, &mut ctx);
-    assert!(
-        reply.handoffs == 0 && ex.dialog().is_none(),
-        "Enter cancels"
-    );
+    assert!(reply.handoffs == 0 && ex.dialog().is_none(), "Enter cancels");
     assert_eq!(mode(), 0o644, "Cancel leaves the file as it was");
 
     ex.open_selected(&mut ctx);
@@ -845,10 +747,7 @@ fn opening_a_patch_a_registry_file_a_shortcut_or_an_hta_asks_and_enter_cancels()
 
         let reply = ex.open_selected(&mut ctx);
         assert!(reply.spawn.is_empty(), "{name}: nothing opens first");
-        assert_eq!(
-            question(&ex).expect("the question is up"),
-            ["&Run", "Cancel"]
-        );
+        assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
         let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
             panic!("{name}: the question is up");
         };
@@ -868,18 +767,14 @@ fn opening_a_file_of_a_type_wine_registers_asks_and_enter_cancels() {
     std::fs::write(dir.path().join("x.pif"), b"plain").expect("write");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
-        "50:application/x-wine-extension-pif:*.pif\n",
-    ]));
+    ex.globs =
+        Arc::new(reprisefs::apps::MimeDb::parse(["50:application/x-wine-extension-pif:*.pif\n"]));
     ex.app_index = handler_of("application/x-wine-extension-pif");
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.open_selected(&mut ctx);
     assert!(reply.spawn.is_empty(), "nothing opens first");
-    assert_eq!(
-        question(&ex).expect("the question is up"),
-        ["&Run", "Cancel"]
-    );
+    assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question is up");
     };
@@ -905,21 +800,13 @@ fn opening_a_file_whose_program_is_a_wine_association_asks_and_enter_cancels() {
     };
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse([
-        "50:text/javascript:*.js\n",
-    ]));
-    ex.app_index = index(
-        "wine-extension-js.desktop",
-        "wine start /ProgIDOpen JSFile %f",
-    );
+    ex.globs = Arc::new(reprisefs::apps::MimeDb::parse(["50:text/javascript:*.js\n"]));
+    ex.app_index = index("wine-extension-js.desktop", "wine start /ProgIDOpen JSFile %f");
     ex.sv.selection.set_only(Some(0));
 
     let reply = ex.open_selected(&mut ctx);
     assert!(reply.spawn.is_empty(), "nothing opens first");
-    assert_eq!(
-        question(&ex).expect("the question is up"),
-        ["&Run", "Cancel"]
-    );
+    assert_eq!(question(&ex).expect("the question is up"), ["&Run", "Cancel"]);
     let Some(crate::dialogs::Dialog::Confirm(c)) = ex.dialog() else {
         panic!("the question is up");
     };
@@ -963,11 +850,7 @@ fn always_use_goes_by_the_name_and_is_greyed_for_one_that_tells_nothing() {
     use reprisekit::controls::openwith::Target;
     let dir = tempfile::tempdir().expect("a temp dir");
     for (name, bytes, mime) in [
-        (
-            "data.QQZ",
-            &b"\0\xff\x07"[..],
-            Some("application/x-extension-qqz"),
-        ),
+        ("data.QQZ", &b"\0\xff\x07"[..], Some("application/x-extension-qqz")),
         ("data", b"\0\xff\x07", None),
         ("LICENSE", b"All rights", None),
     ] {
@@ -1080,18 +963,12 @@ fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
     let gate = Arc::new(std::sync::RwLock::new(()));
     let closed = gate.write().expect("lock");
     ex.held = Some(gate.clone());
-    assert_eq!(
-        ex.open_selected_as(ScriptOpen::Run, &mut ctx),
-        Reply::none()
-    );
+    assert_eq!(ex.open_selected_as(ScriptOpen::Run, &mut ctx), Reply::none());
     drop(closed);
     ex.held = None;
     let end = std::time::Instant::now() + LIST_WAIT;
     while ex.wake(&mut ctx).handoffs == 0 {
-        assert!(
-            std::time::Instant::now() < end,
-            "the late read asks for the token"
-        );
+        assert!(std::time::Instant::now() < end, "the late read asks for the token");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
 
@@ -1105,10 +982,7 @@ fn a_program_that_answers_late_raises_its_box_on_a_later_wake() {
     match ex.take_up().expect("the error box is up") {
         crate::dialogs::Dialog::Message { title, text, .. } => {
             assert_eq!(title, "b.sh");
-            assert_eq!(
-                text,
-                "Cannot run b.sh: The program that runs it was not found."
-            );
+            assert_eq!(text, "Cannot run b.sh: The program that runs it was not found.");
         }
         _ => panic!("a failed run raises a message box"),
     }
@@ -1156,11 +1030,7 @@ fn a_file_opened_late_opens_when_another_answer_lands_in_the_same_wake() {
     let here = Place::Folder(dir.path().to_path_buf());
     let mut ex = test_explorer(here.clone(), &mut ctx);
     ex.app_index = opener_index();
-    let at = ex
-        .items
-        .iter()
-        .position(|it| it.path == p)
-        .expect("a.txt listed");
+    let at = ex.items.iter().position(|it| it.path == p).expect("a.txt listed");
     ex.sv.selection.set_only(Some(at));
 
     let gate = Arc::new(std::sync::RwLock::new(()));
@@ -1235,10 +1105,7 @@ fn a_disk_image_being_mounted_says_so_until_it_is_done() {
     };
     // No UDisks2 on this bus, so the mount fails.
     let client = zbus::block_on(async {
-        zbus::connection::Builder::address(bus.1.as_str())
-            .build()
-            .await
-            .expect("the client")
+        zbus::connection::Builder::address(bus.1.as_str()).build().await.expect("the client")
     });
     let dir = tempfile::tempdir().expect("a temp dir");
     let image = dir.path().join("stick.img");
@@ -1263,9 +1130,8 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     std::fs::write(&photo, b"\x89PNG\r\n\x1a\n").expect("write");
     let mut ctx = test_ctx();
     let mut ex = test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
-    let modified = (ex.sv.fields.iter())
-        .position(|f| *f == Field::Modified)
-        .expect("a Date Modified column");
+    let modified =
+        (ex.sv.fields.iter()).position(|f| *f == Field::Modified).expect("a Date Modified column");
     ex.sv.sort = Some((modified, false));
     let open = |ex: &mut Explorer, ctx: &mut Ctx| {
         ex.sv.selection.set_only(Some(0));
@@ -1305,10 +1171,7 @@ fn a_picture_opens_in_the_image_viewer_with_the_windows_sort() {
     ex.sv.selection.set_only(Some(at));
     let spawn = ex.open_selected_as(ScriptOpen::Terminal, &mut ctx).spawn;
     let (named, found) = spawn[0].split_at(spawn[0].len() - 3);
-    assert!(
-        named.ends_with(&[deep.clone().into_os_string()]),
-        "{spawn:?}"
-    );
+    assert!(named.ends_with(&[deep.clone().into_os_string()]), "{spawn:?}");
     let mut pictures: Vec<_> = found[1..].to_vec();
     pictures.sort();
     assert_eq!(found[0], "--found");

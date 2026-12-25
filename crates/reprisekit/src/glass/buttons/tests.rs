@@ -49,39 +49,19 @@ fn every_part_has_its_size_and_frames() {
         help.extend([st; 2]);
     }
     let [(_, g), (_, m), (_, d), (_, h)] = parts(&s);
-    assert_eq!(
-        (g.atlas.width, g.atlas.height, &g.states),
-        (105, 11 * 20, &group)
-    );
-    assert_eq!(
-        (m.atlas.width, m.atlas.height, &m.states),
-        (105, 11 * 19, &group)
-    );
-    let close = vec![
-        State::Normal,
-        State::Inactive,
-        State::Hot,
-        State::Pressed,
-        State::InactiveHot,
-    ];
-    assert_eq!(
-        (d.atlas.width, d.atlas.height, &d.states),
-        (49, 5 * 20, &close)
-    );
-    assert_eq!(
-        (h.atlas.width, h.atlas.height, &h.states),
-        (78, 8 * 20, &help)
-    );
+    assert_eq!((g.atlas.width, g.atlas.height, &g.states), (105, 11 * 20, &group));
+    assert_eq!((m.atlas.width, m.atlas.height, &m.states), (105, 11 * 19, &group));
+    let close =
+        vec![State::Normal, State::Inactive, State::Hot, State::Pressed, State::InactiveHot];
+    assert_eq!((d.atlas.width, d.atlas.height, &d.states), (49, 5 * 20, &close));
+    assert_eq!((h.atlas.width, h.atlas.height, &h.states), (78, 8 * 20, &help));
 }
 
 #[test]
 fn sky_keeps_its_strips() {
     let s = Settings::default();
     let p = parts(&s);
-    let got: Vec<_> = p
-        .iter()
-        .map(|(name, img)| (name.to_string(), fnv(img)))
-        .collect();
+    let got: Vec<_> = p.iter().map(|(name, img)| (name.to_string(), fnv(img))).collect();
     crate::pins::check("glass/caption_strips", &got);
     let g = &p[0].1;
     for (st, n, x, y, want, what) in [
@@ -99,10 +79,7 @@ fn sky_keeps_its_strips() {
     }
     let h = &p[3].1;
     let top = at(h, State::Normal, 0, 14, 4);
-    assert!(
-        top >> 24 == 0xFF && top & 0xFF >= 0xB0,
-        "the ?'s light top on row 4: {top:08X}"
-    );
+    assert!(top >> 24 == 0xFF && top & 0xFF >= 0xB0, "the ?'s light top on row 4: {top:08X}");
     let edge = at(h, State::Normal, 0, 14, 3);
     assert!(edge & 0xFF < 0x90, "its dark outline on row 3: {edge:08X}");
 }
@@ -121,100 +98,37 @@ fn each_group_state_has_its_key_pixel() {
     let s = Settings::default();
     let g = caption_group(&s, 1);
     let group = |st, n, x, y| at(&g, st, n, x, y);
-    near(
-        group(State::Normal, 0, 65, 14),
-        [185, 93, 75],
-        WITHIN,
-        "close at rest is red",
-    );
+    near(group(State::Normal, 0, 65, 14), [185, 93, 75], WITHIN, "close at rest is red");
     near(
         group(State::Inactive, 0, 65, 14),
         [158, 164, 170],
         WITHIN,
         "an inactive window's close is grey glass",
     );
-    near(
-        group(State::Hot, 2, 65, 14),
-        [201, 78, 27],
-        WITHIN,
-        "close lit, brighter",
-    );
-    near(
-        group(State::Pressed, 2, 65, 14),
-        [108, 48, 9],
-        WITHIN,
-        "held, close darkens",
-    );
+    near(group(State::Hot, 2, 65, 14), [201, 78, 27], WITHIN, "close lit, brighter");
+    near(group(State::Pressed, 2, 65, 14), [108, 48, 9], WITHIN, "held, close darkens");
     near(
         group(State::InactiveHot, 2, 65, 14),
         [201, 78, 27],
         WITHIN,
         "an inactive window's close lights red too",
     );
-    near(
-        group(State::Normal, 0, 15, 17),
-        [199, 206, 215],
-        WITHIN,
-        "minimize's foot at rest",
-    );
-    near(
-        group(State::Hot, 0, 15, 17),
-        [11, 254, 251],
-        WITHIN,
-        "minimize's cyan spot",
-    );
-    near(
-        group(State::Hot, 1, 43, 17),
-        [10, 254, 251],
-        WITHIN,
-        "maximize's",
-    );
-    near(
-        group(State::Hot, 2, 78, 17),
-        [245, 232, 119],
-        WITHIN,
-        "close lit, its foot yellow",
-    );
-    near(
-        group(State::Hot, 0, 5, 5),
-        [154, 196, 224],
-        WITHIN,
-        "minimize lit, pale blue",
-    );
-    near(
-        group(State::Pressed, 0, 5, 5),
-        [116, 154, 179],
-        WITHIN,
-        "held, darker",
-    );
+    near(group(State::Normal, 0, 15, 17), [199, 206, 215], WITHIN, "minimize's foot at rest");
+    near(group(State::Hot, 0, 15, 17), [11, 254, 251], WITHIN, "minimize's cyan spot");
+    near(group(State::Hot, 1, 43, 17), [10, 254, 251], WITHIN, "maximize's");
+    near(group(State::Hot, 2, 78, 17), [245, 232, 119], WITHIN, "close lit, its foot yellow");
+    near(group(State::Hot, 0, 5, 5), [154, 196, 224], WITHIN, "minimize lit, pale blue");
+    near(group(State::Pressed, 0, 5, 5), [116, 154, 179], WITHIN, "held, darker");
     let m = max_caption_group(&s, 1);
-    near(
-        at(&m, State::Normal, 0, 65, 13),
-        [183, 92, 73],
-        WITHIN,
-        "maximized, close's red",
-    );
-    near(
-        at(&m, State::Hot, 1, 43, 15),
-        [47, 216, 229],
-        WITHIN,
-        "restore glows cyan",
-    );
+    near(at(&m, State::Normal, 0, 65, 13), [183, 92, 73], WITHIN, "maximized, close's red");
+    near(at(&m, State::Hot, 1, 43, 15), [47, 216, 229], WITHIN, "restore glows cyan");
     assert_eq!(
         at(&m, State::Normal, 0, 40, 8) >> 24,
         at(&m, State::Normal, 0, 33, 8) >> 24,
         "restore's front pane is the body's glass"
     );
-    assert_eq!(
-        at(&m, State::Normal, 0, 37, 6),
-        0xFFFB_FBFB,
-        "restore's white frame"
-    );
-    assert_eq!(
-        at(&m, State::Normal, 0, 40, 3),
-        0xFFFF_FFFF,
-        "restore's top"
-    );
+    assert_eq!(at(&m, State::Normal, 0, 37, 6), 0xFFFB_FBFB, "restore's white frame");
+    assert_eq!(at(&m, State::Normal, 0, 40, 3), 0xFFFF_FFFF, "restore's top");
     assert_eq!(at(&m, State::Normal, 0, 40, 2), 0xFF53_5666, "its outline");
     for (st, n, want, what) in [
         (State::Normal, 0, 0x9745_5362, "at rest"),
@@ -224,42 +138,17 @@ fn each_group_state_has_its_key_pixel() {
         assert_eq!(at(&m, st, n, 40, 9), want, "restore's hollow {what}");
     }
     let d = dialog_close(&s, 1);
-    near(
-        at(&d, State::Normal, 0, 0, 10),
-        [221, 226, 229],
-        WITHIN,
-        "the dialog close's own halo",
-    );
+    near(at(&d, State::Normal, 0, 0, 10), [221, 226, 229], WITHIN, "the dialog close's own halo");
     let [r, g, b] = over_grey(at(&d, State::Normal, 0, 1, 10));
     assert!(
         r <= 90 && r > g + 30 && r > b + 30,
         "and its outline, dark red over the close box's red: ({r}, {g}, {b})"
     );
-    near(
-        at(&d, State::Normal, 0, 10, 14),
-        [184, 91, 72],
-        WITHIN,
-        "its red body",
-    );
+    near(at(&d, State::Normal, 0, 10, 14), [184, 91, 72], WITHIN, "its red body");
     let h = help_strip(&s, 1);
-    near(
-        at(&h, State::Normal, 0, 6, 14),
-        [138, 148, 163],
-        WITHIN,
-        "a grey glass ? box",
-    );
-    near(
-        at(&h, State::Hot, 0, 6, 14),
-        [44, 137, 185],
-        WITHIN,
-        "the ? blue under the pointer",
-    );
-    near(
-        at(&h, State::Pressed, 0, 6, 14),
-        [19, 90, 121],
-        WITHIN,
-        "and darker held",
-    );
+    near(at(&h, State::Normal, 0, 6, 14), [138, 148, 163], WITHIN, "a grey glass ? box");
+    near(at(&h, State::Hot, 0, 6, 14), [44, 137, 185], WITHIN, "the ? blue under the pointer");
+    near(at(&h, State::Pressed, 0, 6, 14), [19, 90, 121], WITHIN, "and darker held");
     let [r, g, b] = over_grey(at(&h, State::Normal, 0, 29, 10));
     assert!(
         r > g + 50 && r > b + 50,
@@ -271,38 +160,19 @@ fn each_group_state_has_its_key_pixel() {
 fn a_lit_cells_glow_bleeds_into_its_neighbours() {
     let g = caption_group(&Settings::default(), 1);
     let moved = |st, n, x, y| {
-        let (a, b) = (
-            over_grey(at(&g, State::Normal, 0, x, y)),
-            over_grey(at(&g, st, n, x, y)),
-        );
+        let (a, b) = (over_grey(at(&g, State::Normal, 0, x, y)), over_grey(at(&g, st, n, x, y)));
         (0..3).map(|i| (a[i] - b[i]).abs()).max().unwrap()
     };
     let near_divider = moved(State::Hot, 0, 31, 5);
     let further = moved(State::Hot, 0, 35, 5);
     assert!(near_divider > 40, "2 px past the divider: {near_divider}");
-    assert!(
-        further > 10 && further < near_divider,
-        "6 px past it, less: {further}"
-    );
-    assert!(
-        moved(State::Hot, 0, 31, 0) > 20,
-        "up through the light line's row"
-    );
-    assert_eq!(
-        moved(State::Hot, 0, 65, 10),
-        0,
-        "close, 37 px on, keeps its look"
-    );
+    assert!(further > 10 && further < near_divider, "6 px past it, less: {further}");
+    assert!(moved(State::Hot, 0, 31, 0) > 20, "up through the light line's row");
+    assert_eq!(moved(State::Hot, 0, 65, 10), 0, "close, 37 px on, keeps its look");
     let [r, _, b] = over_grey(at(&g, State::Hot, 2, 54, 5));
     let [r0, _, b0] = over_grey(at(&g, State::Normal, 0, 54, 5));
-    assert!(
-        r - b > r0 - b0 + 30,
-        "maximize's edge warms beside lit close"
-    );
-    assert!(
-        moved(State::Pressed, 1, 27, 5) > 30,
-        "maximize held glows into minimize"
-    );
+    assert!(r - b > r0 - b0 + 30, "maximize's edge warms beside lit close");
+    assert!(moved(State::Pressed, 1, 27, 5) > 30, "maximize held glows into minimize");
     assert_eq!(moved(State::Hot, 0, 41, 15), 0, "13 px past minimize");
     assert_eq!(moved(State::Hot, 2, 44, 15), 0, "13 px short of close");
 }
@@ -316,14 +186,7 @@ fn a_lit_end_cell_keeps_the_strips_dark_outline_and_round_corner() {
     for (img, st, n, x, corner, what) in [
         (&g, State::Hot, 0, 1, 2, "minimize lit"),
         (&g, State::Pressed, 0, 1, 2, "minimize held"),
-        (
-            &g,
-            State::InactiveHot,
-            0,
-            1,
-            2,
-            "minimize lit on another window",
-        ),
+        (&g, State::InactiveHot, 0, 1, 2, "minimize lit on another window"),
         (&g, State::Hot, 2, 103, 102, "close lit"),
         (&g, State::Pressed, 2, 103, 102, "close held"),
         (&d, State::Hot, 0, 1, 2, "the dialog close lit, left end"),
@@ -336,10 +199,7 @@ fn a_lit_end_cell_keeps_the_strips_dark_outline_and_round_corner() {
             px.iter().all(|&v| v <= 90),
             "{what}: the outline at ({x}, 10) is {px:?}, no channel above 90"
         );
-        let (o, l) = (
-            lum(at(img, st, n, corner, 16)),
-            lum(at(img, st, n, corner, 18)),
-        );
+        let (o, l) = (lum(at(img, st, n, corner, 16)), lum(at(img, st, n, corner, 18)));
         assert!(
             l - o > 150,
             "{what}: the corner's outline ({corner}, 16) at {o} is darker than its halo at {l}"
@@ -371,26 +231,19 @@ fn the_bodies_follow_the_glass_and_closes_red_lets_it_through() {
     let mut capped = 0;
     for s in settings() {
         let to = caption_group(&s, 1);
-        for (surface, state) in [
-            (Surface::Active, State::Normal),
-            (Surface::Inactive, State::Inactive),
-        ] {
+        for (surface, state) in
+            [(Surface::Active, State::Normal), (Surface::Inactive, State::Inactive)]
+        {
             let (a_sky, p_sky) = tint::plain(&sky, surface);
             let (a_s, p_s) = tint::plain(&s, surface);
             let moved: [f64; 3] =
                 std::array::from_fn(|i| grey_of((a_s, p_s))[i] - grey_of((a_sky, p_sky))[i]);
-            let what = format!(
-                "{state:?}, {:?} {:?} at {}",
-                s.color, s.material, s.intensity
-            );
+            let what = format!("{state:?}, {:?} {:?} at {}", s.color, s.material, s.intensity);
             for (x, y) in [(5, 2), (5, 12), (33, 14)] {
                 let (a0, c0) = tint::split(at(&from, state, 0, x, y));
                 let (a1, c1) = tint::split(at(&to, state, 0, x, y));
                 let added = a0 - a_sky;
-                assert!(
-                    a_sky + added < DENSE_CEILING,
-                    "Sky is not capped at ({x}, {y})"
-                );
+                assert!(a_sky + added < DENSE_CEILING, "Sky is not capped at ({x}, {y})");
                 if a_s + added > DENSE_CEILING {
                     capped += 1;
                     let want = a_s.max(DENSE_CEILING).round();
@@ -427,10 +280,8 @@ fn the_bodies_follow_the_glass_and_closes_red_lets_it_through() {
                 ))
             };
             let (b0, b1) = (body(&Paint::new(&sky, surface)), body(&p));
-            let (g0, g1) = (
-                over_grey(at(&from, state, 0, 65, 12)),
-                over_grey(at(&to, state, 0, 65, 12)),
-            );
+            let (g0, g1) =
+                (over_grey(at(&from, state, 0, 65, 12)), over_grey(at(&to, state, 0, 65, 12)));
             let keep = 1.0 - red.0 / 255.0;
             for i in 0..3 {
                 let want = (b1[i] - b0[i]) * keep;
@@ -474,30 +325,15 @@ fn no_setting_clips_a_bodys_colour() {
 #[test]
 fn smoked_reads_darker_molten_lighter_and_close_stays_red() {
     let lum = |px: u32| over_grey(px).iter().sum::<i32>();
-    let of = |material| {
-        caption_group(
-            &Settings {
-                material,
-                ..Settings::default()
-            },
-            1,
-        )
-    };
-    let (f, sm, mo) = (
-        of(Material::Frosted),
-        of(Material::Smoked),
-        of(Material::Molten),
-    );
+    let of = |material| caption_group(&Settings { material, ..Settings::default() }, 1);
+    let (f, sm, mo) = (of(Material::Frosted), of(Material::Smoked), of(Material::Molten));
     for (x, y) in [(5, 2), (5, 12), (65, 4), (65, 12)] {
         let (a, b, c) = (
             lum(at(&f, State::Normal, 0, x, y)),
             lum(at(&sm, State::Normal, 0, x, y)),
             lum(at(&mo, State::Normal, 0, x, y)),
         );
-        assert!(
-            b < a && a < c,
-            "({x}, {y}): Smoked {b} < Frosted {a} < Molten {c}"
-        );
+        assert!(b < a && a < c, "({x}, {y}): Smoked {b} < Frosted {a} < Molten {c}");
     }
     for img in [&f, &sm, &mo] {
         let [r, g, b] = over_grey(at(img, State::Normal, 0, 65, 12));
@@ -508,46 +344,26 @@ fn smoked_reads_darker_molten_lighter_and_close_stays_red() {
 #[test]
 fn a_glow_takes_the_glass_colours_hue_and_close_keeps_its_own() {
     let ruby = SWATCHES.iter().find(|w| w.name == "ruby").unwrap();
-    let red = Settings {
-        color: ruby.color,
-        intensity: ruby.intensity,
-        ..Settings::default()
-    };
+    let red = Settings { color: ruby.color, intensity: ruby.intensity, ..Settings::default() };
     let frost = SWATCHES.iter().find(|w| w.name == "frost").unwrap();
-    let white = Settings {
-        color: frost.color,
-        intensity: frost.intensity,
-        ..Settings::default()
-    };
+    let white = Settings { color: frost.color, intensity: frost.intensity, ..Settings::default() };
     let spot = |s: &Settings| over_grey(at(&caption_group(s, 1), State::Hot, 0, 15, 16));
     let [r, g, b] = spot(&Settings::default());
-    assert!(
-        g > r + 100 && b > r + 100,
-        "Sky's spot is cyan: ({r}, {g}, {b})"
-    );
+    assert!(g > r + 100 && b > r + 100, "Sky's spot is cyan: ({r}, {g}, {b})");
     let [r, g, b] = spot(&red);
     assert!(r > g + 100 && r > b + 60, "Ruby's is red: ({r}, {g}, {b})");
     let [r, g, b] = spot(&white);
-    assert!(
-        r.abs_diff(g) < 12 && g.abs_diff(b) < 12,
-        "Frost's is white: ({r}, {g}, {b})"
-    );
+    assert!(r.abs_diff(g) < 12 && g.abs_diff(b) < 12, "Frost's is white: ({r}, {g}, {b})");
     let close = |s: &Settings| at(&caption_group(s, 1), State::Hot, 2, 80, 17);
 
     let [r, g, b] = over_grey(close(&red));
-    assert!(
-        r > b + 100 && g > b,
-        "close's spot stays orange on Ruby: ({r}, {g}, {b})"
-    );
+    assert!(r > b + 100 && g > b, "close's spot stays orange on Ruby: ({r}, {g}, {b})");
 }
 
 #[test]
 fn with_transparency_off_every_part_is_opaque() {
     for s in settings() {
-        let s = Settings {
-            transparency: false,
-            ..s
-        };
+        let s = Settings { transparency: false, ..s };
         for n in [1, 2] {
             for (name, img) in parts_at(&s, n) {
                 assert!(
@@ -562,20 +378,13 @@ fn with_transparency_off_every_part_is_opaque() {
     }
 }
 
-const PARTS: [Part; 4] = [
-    Part::CaptionGroup,
-    Part::MaxCaptionGroup,
-    Part::CloseButton,
-    Part::HelpButton,
-];
+const PARTS: [Part; 4] =
+    [Part::CaptionGroup, Part::MaxCaptionGroup, Part::CloseButton, Part::HelpButton];
 
 #[test]
 fn the_style_at_scale_2_paints_the_caption_buttons_at_2() {
     for frame in crate::glass::Frame::ALL {
-        let style = crate::glass::style(&Settings {
-            frame,
-            ..Settings::default()
-        });
+        let style = crate::glass::style(&Settings { frame, ..Settings::default() });
         let two = style.at_scale(2);
         for part in PARTS {
             assert_eq!(two.part(part).unwrap().scale, 2, "{frame:?} {part:?}");
@@ -584,21 +393,12 @@ fn the_style_at_scale_2_paints_the_caption_buttons_at_2() {
     }
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass).scaled(2);
     let scaled = theme.look.style().unwrap();
-    assert_eq!(
-        scaled.part(Part::CaptionGroup).unwrap().scale,
-        2,
-        "a scaled theme's"
-    );
+    assert_eq!(scaled.part(Part::CaptionGroup).unwrap().scale, 2, "a scaled theme's");
 }
 
 const CORNER2: i32 = 13;
 
-type StripFrames = (
-    &'static str,
-    &'static Strip,
-    bool,
-    &'static [(State, Option<usize>)],
-);
+type StripFrames = (&'static str, &'static Strip, bool, &'static [(State, Option<usize>)]);
 const STRIPS: [StripFrames; 4] = [
     ("group", &GROUP, false, &GROUP_FRAMES),
     ("maximized group", &MAX_GROUP, true, &GROUP_FRAMES),
@@ -676,9 +476,8 @@ fn a_strip_at_scale_2_is_its_scale_1_design_twice_over() {
 #[test]
 fn the_spot_at_scale_2_shades_every_row() {
     let g = caption_group(&Settings::default(), 2);
-    for (st, n) in [State::Hot, State::Pressed]
-        .into_iter()
-        .flat_map(|st| (0..3).map(move |n| (st, n)))
+    for (st, n) in
+        [State::Hot, State::Pressed].into_iter().flat_map(|st| (0..3).map(move |n| (st, n)))
     {
         let (x0, x1, _) = GROUP.cells[n];
         let x = x0 + x1;
@@ -756,16 +555,9 @@ fn a_strips_corners_at_scale_2_are_round_and_antialiased() {
 fn the_strips_at_scale_2_keep_their_pixels_at_sky() {
     let mut got = Vec::new();
     for frame in [crate::glass::Frame::Rounded, crate::glass::Frame::Square] {
-        let style = crate::glass::style(&Settings {
-            frame,
-            ..Settings::default()
-        })
-        .at_scale(2);
+        let style = crate::glass::style(&Settings { frame, ..Settings::default() }).at_scale(2);
         for part in PARTS {
-            got.push((
-                format!("{frame:?} {part:?}"),
-                fnv(style.part(part).unwrap()),
-            ));
+            got.push((format!("{frame:?} {part:?}"), fnv(style.part(part).unwrap())));
         }
     }
     crate::pins::check("glass/caption_strips_at_2", &got);
@@ -780,11 +572,7 @@ fn a_glass_dialog_draws_the_help_strip_from_its_help_box_to_its_close_box() {
     let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::HELP_DIALOG);
     let help = g.help_box();
     let strip = Rect::new(help.x, help.y, 78, 20);
-    assert_eq!(
-        strip.right(),
-        g.buttons[2].right(),
-        "the strip ends with close"
-    );
+    assert_eq!(strip.right(), g.buttons[2].right(), "the strip ends with close");
     let draw = |active: bool, ptr: Interaction, hot: bool, pressed: bool| {
         let close = crate::frame::CaptionButton::Close;
         let st = FrameState {
@@ -802,14 +590,7 @@ fn a_glass_dialog_draws_the_help_strip_from_its_help_box_to_its_close_box() {
     };
     let frame = |state: State, n: usize| {
         let mut c = Canvas::new(78, 20);
-        style.draw_nth(
-            &mut c,
-            Rect::new(0, 0, 78, 20),
-            Part::HelpButton,
-            state,
-            n,
-            1,
-        );
+        style.draw_nth(&mut c, Rect::new(0, 0, 78, 20), Part::HelpButton, state, n, 1);
         c
     };
     for (active, ptr, hot, pressed, state, n) in [
@@ -882,10 +663,7 @@ fn a_glass_dialog_without_a_close_box_draws_the_help_cell_alone() {
     let theme = crate::interfaces::theme_for(crate::interface::Interface::Glass);
     let style = theme.look.style().unwrap();
     let text = TextRenderer::load(&theme.fonts);
-    let chrome = Chrome {
-        buttons: ButtonSet::None,
-        ..Chrome::HELP_DIALOG
-    };
+    let chrome = Chrome { buttons: ButtonSet::None, ..Chrome::HELP_DIALOG };
     let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, chrome);
     let with_close = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::DIALOG);
     let help = g.help_box();
@@ -902,17 +680,8 @@ fn a_glass_dialog_without_a_close_box_draws_the_help_cell_alone() {
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
     crate::look::draw_dialog_frame(&mut c, &theme, &text, &g, &st, Interaction::Hot);
     let mut strip = Canvas::new(78, 20);
-    style.draw(
-        &mut strip,
-        Rect::new(0, 0, 78, 20),
-        Part::HelpButton,
-        State::Hot,
-        1,
-    );
-    let bare = Chrome {
-        help: false,
-        ..chrome
-    };
+    style.draw(&mut strip, Rect::new(0, 0, 78, 20), Part::HelpButton, State::Hot, 1);
+    let bare = Chrome { help: false, ..chrome };
     let bare = FrameGeometry::layout(&theme.metrics, 300, 60, false, bare);
     let mut plain = Canvas::new(g.total.0 as u32, g.total.1 as u32);
     crate::look::draw_dialog_frame(&mut plain, &theme, &text, &bare, &st, Interaction::Idle);
@@ -945,11 +714,7 @@ fn a_glass_dialog_at_scale_2_draws_the_help_strip_painted_at_2() {
     assert_eq!(style.part(Part::HelpButton).unwrap().scale, 2);
     let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, Chrome::HELP_DIALOG).scaled(2);
     let help = g.help_box();
-    assert_eq!(
-        help.x + 156,
-        g.buttons[2].right(),
-        "the strip runs 156 px to close's end"
-    );
+    assert_eq!(help.x + 156, g.buttons[2].right(), "the strip runs 156 px to close's end");
     let st = FrameState {
         title: "Run",
         active: true,
@@ -962,13 +727,7 @@ fn a_glass_dialog_at_scale_2_draws_the_help_strip_painted_at_2() {
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
     crate::look::draw_dialog_frame(&mut c, &two, &text, &g, &st, Interaction::Hot);
     let mut want = Canvas::new(156, 40);
-    style.draw(
-        &mut want,
-        Rect::new(0, 0, 156, 40),
-        Part::HelpButton,
-        State::Hot,
-        2,
-    );
+    style.draw(&mut want, Rect::new(0, 0, 156, 40), Part::HelpButton, State::Hot, 2);
     for y in 0..40 {
         for x in 0..156 {
             assert_eq!(
@@ -978,10 +737,7 @@ fn a_glass_dialog_at_scale_2_draws_the_help_strip_painted_at_2() {
             );
         }
     }
-    let chrome = Chrome {
-        buttons: ButtonSet::None,
-        ..Chrome::HELP_DIALOG
-    };
+    let chrome = Chrome { buttons: ButtonSet::None, ..Chrome::HELP_DIALOG };
     let g = FrameGeometry::layout(&theme.metrics, 300, 60, false, chrome).scaled(2);
     let help = g.help_box();
     let mut c = Canvas::new(g.total.0 as u32, g.total.1 as u32);
@@ -1003,11 +759,7 @@ fn grown_style(
     n: i32,
     grow: i32,
 ) -> std::sync::Arc<crate::style::Style> {
-    let st = crate::glass::style(&Settings {
-        frame,
-        ..Settings::default()
-    })
-    .at_scale(n);
+    let st = crate::glass::style(&Settings { frame, ..Settings::default() }).at_scale(n);
     let side = st.metrics.caption_group.unwrap().restored.height + grow;
     st.at_button_side(side).expect("a grown side builds")
 }
@@ -1029,10 +781,7 @@ const GROWN_PARTS: [Part; 5] = [
 #[test]
 fn grown_strips_are_as_big_as_the_frame_lays_them_out() {
     for frame in FRAMES {
-        let base = crate::glass::style(&Settings {
-            frame,
-            ..Settings::default()
-        });
+        let base = crate::glass::style(&Settings { frame, ..Settings::default() });
         let g = base.metrics.caption_group.unwrap();
         for grow in GROWN {
             let want = g.grown(grow);
@@ -1101,10 +850,7 @@ fn a_grown_strip_draws_each_state_apart() {
                 .collect();
             for i in 0..frames.len() {
                 for j in 0..i {
-                    assert_ne!(
-                        frames[i], frames[j],
-                        "{frame:?} +{grow}: frames {j} and {i}"
-                    );
+                    assert_ne!(frames[i], frames[j], "{frame:?} +{grow}: frames {j} and {i}");
                 }
             }
         }
@@ -1126,10 +872,7 @@ fn glyph_box(img: &PartImage, x0: i32, x1: i32) -> (i32, i32) {
         .filter(|&(x, y)| white(x, y))
         .collect();
     let span = |v: Vec<i32>| v.iter().max().unwrap() - v.iter().min().unwrap() + 1;
-    (
-        span(pts.iter().map(|p| p.0).collect()),
-        span(pts.iter().map(|p| p.1).collect()),
-    )
+    (span(pts.iter().map(|p| p.0).collect()), span(pts.iter().map(|p| p.1).collect()))
 }
 
 #[test]
@@ -1159,9 +902,6 @@ fn a_grown_strip_is_drawn_afresh_at_scale_2() {
                 })
             })
         };
-        assert!(
-            corner(0) && corner(w - 2 * CORNER2),
-            "+{grow}: smooth corners at 2"
-        );
+        assert!(corner(0) && corner(w - 2 * CORNER2), "+{grow}: smooth corners at 2");
     }
 }

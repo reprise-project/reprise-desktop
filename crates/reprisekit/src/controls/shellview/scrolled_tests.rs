@@ -32,10 +32,7 @@ fn long(mode: Mode, grouped: bool, times: usize) -> ShellView {
     });
     sv.set_entries(entries.collect());
     if grouped {
-        let titled = |first: usize| Group {
-            title: format!("From {first} gj"),
-            first,
-        };
+        let titled = |first: usize| Group { title: format!("From {first} gj"), first };
         sv.groups = [0, 1, 9, 20].map(titled).into();
     }
     sv.selection.set = [0, 3, 4, 8, 15, 22].into();
@@ -170,18 +167,9 @@ fn a_view_with_something_over_its_cells_draws_whole() {
     type Put = (&'static str, fn(&mut ShellView));
     let over: [Put; 6] = [
         ("nothing", |_| {}),
-        ("a rename box", |sv| {
-            sv.edit = Some((2, TextEdit::new("a", false)))
-        }),
-        ("a marquee", |sv| {
-            sv.marquee = Some(Rect::new(20, 40, 30, 30))
-        }),
-        ("a note", |sv| {
-            sv.note = Some(Note {
-                text: "None".into(),
-                ..Default::default()
-            })
-        }),
+        ("a rename box", |sv| sv.edit = Some((2, TextEdit::new("a", false)))),
+        ("a marquee", |sv| sv.marquee = Some(Rect::new(20, 40, 30, 30))),
+        ("a note", |sv| sv.note = Some(Note { text: "None".into(), ..Default::default() })),
         ("a drop target", |sv| sv.drop_target = Some(3)),
         ("a column sideways", |sv| sv.left += 20),
     ];

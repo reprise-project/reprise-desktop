@@ -166,17 +166,10 @@ impl Search {
         let cancel = Arc::new(AtomicBool::new(false));
         self.running = Some(Running {
             serial: self.serial,
-            asked: Asked {
-                place: place.clone(),
-                text: text.to_string(),
-            },
+            asked: Asked { place: place.clone(), text: text.to_string() },
             cancel: cancel.clone(),
         });
-        Some(Started {
-            serial: self.serial,
-            query,
-            cancel,
-        })
+        Some(Started { serial: self.serial, query, cancel })
     }
 
     /// Stops the run under way and drops the results; true when either was there.
@@ -285,10 +278,7 @@ pub(crate) fn again_labels() -> Vec<String> {
 pub(crate) fn term_keys() -> Vec<TermKey> {
     let values = |words: Vec<(&str, String)>| {
         (words.into_iter())
-            .map(|(text, label)| TermValue {
-                label,
-                text: text.to_string(),
-            })
+            .map(|(text, label)| TermValue { label, text: text.to_string() })
             .collect()
     };
     let kinds = Kind::ALL.map(|k| {
@@ -361,11 +351,7 @@ impl Explorer {
     pub(crate) fn follow_search_text(&mut self, now: Instant, ctx: &mut Ctx) -> (Reply, bool) {
         let text = self.navrow.search.text().trim();
         if text != self.narrow.seen {
-            let after = if text.is_empty() {
-                Duration::ZERO
-            } else {
-                NARROW_AFTER
-            };
+            let after = if text.is_empty() { Duration::ZERO } else { NARROW_AFTER };
             self.narrow.seen = text.to_string();
             if text.is_empty()
                 && let Some(left) = self.cancel_search(ctx)
@@ -458,9 +444,7 @@ impl Explorer {
         let Some(lay) = self.terms_layout(ctx) else {
             return (false, false);
         };
-        let lit = self
-            .terms
-            .hover(droplist::hit(&self.terms.list, &lay, x, y));
+        let lit = self.terms.hover(droplist::hit(&self.terms.list, &lay, x, y));
         (lay.list.contains(x, y), lit)
     }
 
@@ -499,18 +483,11 @@ impl Explorer {
         let scale = ctx.icons.scale();
         let sizes = shellview::listing_px(self.sv.mode, ctx.theme.text);
         let read = move || {
-            let Started {
-                serial,
-                query,
-                cancel,
-            } = started;
+            let Started { serial, query, cancel } = started;
             let at = Instant::now() + query.budget;
             let paths = run(&query, &cancel);
             let no_tool = paths.is_none();
-            let halt = reprisefs::listing::Halt {
-                at,
-                cancel: &cancel,
-            };
+            let halt = reprisefs::listing::Halt { at, cancel: &cancel };
             let items = reprisefs::listing::items_at(
                 paths.as_deref().unwrap_or_default(),
                 &globs,
@@ -546,10 +523,7 @@ impl Explorer {
                 if self.note_act == NoteAct::SearchAgain {
                     let text = tr!("search-running");
                     self.show_note(
-                        Some(shellview::Note {
-                            text,
-                            ..Default::default()
-                        }),
+                        Some(shellview::Note { text, ..Default::default() }),
                         NoteAct::None,
                     );
                 }
@@ -667,11 +641,7 @@ impl Explorer {
     /// once the place's listing lands.
     fn search_again_in(&mut self, i: usize, ctx: &mut Ctx) -> Reply {
         let text = self.navrow.search.text().trim().to_string();
-        let Some(place) = again_places()
-            .into_iter()
-            .nth(i)
-            .filter(|_| !text.is_empty())
-        else {
+        let Some(place) = again_places().into_iter().nth(i).filter(|_| !text.is_empty()) else {
             return Reply::none();
         };
         let reply = self.go(place.clone(), ctx);
@@ -682,9 +652,7 @@ impl Explorer {
     /// place's listing lands.
     pub(crate) fn search_in_place(&mut self, text: String, ctx: &mut Ctx) -> Reply {
         self.navrow.search.clear();
-        self.navrow
-            .search
-            .key(reprisekit::textedit::EditKey::Insert(text));
+        self.navrow.search.key(reprisekit::textedit::EditKey::Insert(text));
         self.run_search(ctx)
     }
 
@@ -728,22 +696,11 @@ mod tests {
     #[test]
     fn a_search_needs_text_and_a_folder() {
         let mut s = Search::default();
-        assert!(
-            s.start(&folder("/data"), "  ", false, &Arc::default())
-                .is_none()
-        );
-        assert!(
-            s.start(&Place::Computer, "notes", false, &Arc::default())
-                .is_none()
-        );
-        assert!(
-            s.start(&Place::RecycleBin, "notes", false, &Arc::default())
-                .is_none()
-        );
+        assert!(s.start(&folder("/data"), "  ", false, &Arc::default()).is_none());
+        assert!(s.start(&Place::Computer, "notes", false, &Arc::default()).is_none());
+        assert!(s.start(&Place::RecycleBin, "notes", false, &Arc::default()).is_none());
         assert!(!s.running());
-        let run = s
-            .start(&folder("/data"), " notes ", true, &Arc::default())
-            .expect("a run");
+        let run = s.start(&folder("/data"), " notes ", true, &Arc::default()).expect("a run");
         assert_eq!(run.query.text, "notes", "the text is trimmed");
         assert_eq!(run.query.root, PathBuf::from("/data"));
         assert_eq!(run.query.depth, None, "every level under the folder");
@@ -754,23 +711,13 @@ mod tests {
     #[test]
     fn a_new_search_stops_the_one_under_way_whose_answer_is_then_dropped() {
         let mut s = Search::default();
-        let first = s
-            .start(&folder("/data"), "a", false, &Arc::default())
-            .expect("first");
-        let second = s
-            .start(&folder("/data"), "ab", false, &Arc::default())
-            .expect("second");
+        let first = s.start(&folder("/data"), "a", false, &Arc::default()).expect("first");
+        let second = s.start(&folder("/data"), "ab", false, &Arc::default()).expect("second");
         assert!(first.cancel.load(Ordering::Relaxed), "the first run stops");
         assert!(!second.cancel.load(Ordering::Relaxed));
         assert!(!s.landed(first.serial, false), "its answer is dropped");
         assert!(s.landed(second.serial, false));
-        assert_eq!(
-            s.shown(),
-            Some(&Asked {
-                place: folder("/data"),
-                text: "ab".into()
-            })
-        );
+        assert_eq!(s.shown(), Some(&Asked { place: folder("/data"), text: "ab".into() }));
         assert!(!s.running());
         assert_eq!(s.caption(&[]).as_deref(), Some("Search results in data"));
     }
@@ -779,31 +726,17 @@ mod tests {
     fn a_change_during_a_run_is_held_and_searches_once_more_after_it_lands() {
         let mut s = Search::default();
         assert!(!s.hold_change(), "no run: the change refreshes at once");
-        let run = s
-            .start(&folder("/data"), "a", false, &Arc::default())
-            .expect("a run");
+        let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         let later = Instant::now() + RERUN_AFTER;
         assert!(s.hold_change());
         assert!(s.hold_change(), "every change during the run is held");
-        assert_eq!(
-            s.take_stale(later),
-            Stale::None,
-            "not while the run is under way"
-        );
+        assert_eq!(s.take_stale(later), Stale::None, "not while the run is under way");
         assert!(s.landed(run.serial, false));
-        assert_eq!(
-            s.take_stale(later),
-            Stale::Now,
-            "the landed run searches once more"
-        );
+        assert_eq!(s.take_stale(later), Stale::Now, "the landed run searches once more");
         assert_eq!(s.take_stale(later), Stale::None);
-        let run = s
-            .start(&folder("/data"), "a", false, &Arc::default())
-            .expect("a run");
+        let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         assert!(s.hold_change());
-        let fresh = s
-            .start(&folder("/data"), "a", false, &Arc::default())
-            .expect("a new run");
+        let fresh = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a new run");
         assert_eq!(
             s.take_stale(later + RERUN_AFTER),
             Stale::None,
@@ -816,20 +749,14 @@ mod tests {
     fn a_held_change_searches_again_five_seconds_after_the_last_run_started() {
         let mut s = Search::default();
         let before = Instant::now();
-        let run = s
-            .start(&folder("/data"), "a", false, &Arc::default())
-            .expect("a run");
+        let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         assert!(s.hold_change());
         assert!(s.landed(run.serial, false));
         let Stale::WakeAt(at) = s.take_stale(Instant::now()) else {
             panic!("a re-run right after a landing waits for a wake");
         };
         assert!(at >= before + RERUN_AFTER && at <= Instant::now() + RERUN_AFTER);
-        assert_eq!(
-            s.take_stale(Instant::now()),
-            Stale::None,
-            "one wake per deadline"
-        );
+        assert_eq!(s.take_stale(Instant::now()), Stale::None, "one wake per deadline");
         assert!(s.hold_change(), "results shown: the change is held too");
         assert_eq!(s.take_stale(at), Stale::Now, "due once the 5 s are up");
         assert_eq!(s.take_stale(at), Stale::None);
@@ -839,15 +766,11 @@ mod tests {
     fn cancel_stops_the_run_and_drops_the_results() {
         let mut s = Search::default();
         assert!(!s.cancel(), "nothing to cancel");
-        let run = s
-            .start(&folder("/data"), "a", false, &Arc::default())
-            .expect("a run");
+        let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         assert!(s.cancel());
         assert!(run.cancel.load(Ordering::Relaxed));
         assert!(!s.landed(run.serial, false), "a cancelled run never shows");
-        let run = s
-            .start(&folder("/data"), "a", false, &Arc::default())
-            .expect("a run");
+        let run = s.start(&folder("/data"), "a", false, &Arc::default()).expect("a run");
         assert!(s.landed(run.serial, false));
         assert!(s.cancel());
         assert_eq!(s.shown(), None);

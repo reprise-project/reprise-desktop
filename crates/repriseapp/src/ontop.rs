@@ -1,12 +1,6 @@
 //! Reprise's private `reprise_on_top_v1` protocol, for
 //! [`Extended::on_top`](crate::Extended::on_top) and [`Event::OnTop`](crate::Event::OnTop).
-#![allow(
-    non_upper_case_globals,
-    non_camel_case_types,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(non_upper_case_globals, non_camel_case_types, unused_imports, dead_code, clippy::all)]
 
 // File::open in the scanner macros leaves cargo no dependency edge on the XML.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-on-top-v1.xml");

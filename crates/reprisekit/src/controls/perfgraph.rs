@@ -22,32 +22,20 @@ pub struct History {
 
 impl History {
     pub fn new(cap: usize) -> History {
-        History {
-            samples: Vec::with_capacity(cap),
-            cap: cap.max(2),
-            ticks: 0,
-            unbounded: false,
-        }
+        History { samples: Vec::with_capacity(cap), cap: cap.max(2), ticks: 0, unbounded: false }
     }
 
     /// A history of a quantity such as a rate, kept as pushed; [`History::scaled`] gives the
     /// fractions a graph draws.
     pub fn unbounded(cap: usize) -> History {
-        History {
-            unbounded: true,
-            ..History::new(cap)
-        }
+        History { unbounded: true, ..History::new(cap) }
     }
 
     pub fn push(&mut self, v: f64) {
         if self.samples.len() == self.cap {
             self.samples.remove(0);
         }
-        let v = if self.unbounded {
-            v.max(0.0)
-        } else {
-            v.clamp(0.0, 1.0)
-        };
+        let v = if self.unbounded { v.max(0.0) } else { v.clamp(0.0, 1.0) };
         self.samples.push(v as f32);
         self.ticks += 1;
     }
@@ -94,11 +82,7 @@ pub fn draw(c: &mut Canvas, p: &Paint, r: Rect, lines: &[&History]) {
         return;
     };
     let samples: Vec<&[f32]> = lines.iter().map(|h| h.samples()).collect();
-    let g = Graph {
-        lines: &samples,
-        span: first.cap(),
-        ticks: first.ticks(),
-    };
+    let g = Graph { lines: &samples, span: first.cap(), ticks: first.ticks() };
     draw_perf_graph(c, p, r, &g);
 }
 
@@ -151,11 +135,7 @@ mod tests {
         assert_eq!(h.peak(), 1000.0);
         let s = h.scaled(500.0);
         assert_eq!(s.samples(), [1.0f32, 0.0, 0.5], "clamped to the whole");
-        assert_eq!(
-            (s.cap(), s.ticks()),
-            (3, 4),
-            "scrolled as far as the original"
-        );
+        assert_eq!((s.cap(), s.ticks()), (3, 4), "scrolled as far as the original");
     }
 
     #[test]
@@ -171,10 +151,7 @@ mod tests {
             let theme = crate::interfaces::theme_for(i);
             for d in [1, 2] {
                 let look = theme.look.at_scale(d);
-                let p = Paint {
-                    look: &look,
-                    ..theme.paint()
-                };
+                let p = Paint { look: &look, ..theme.paint() };
                 let mut c = Canvas::with_scale(220, 100, d);
                 draw(&mut c, &p, Rect::new(5, 5, 200, 90), &[&cpu, &swap]);
                 got.push((format!("{i:?} @{d}"), fnv(&c)));

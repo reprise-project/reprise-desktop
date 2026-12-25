@@ -4,12 +4,7 @@ use crate::orient::{exif_camera, exif_taken_at, upright_exif, without_pictures};
 /// IFD0 follows `gap` bytes of pixels; `more` goes into it. The Exif IFD has a date and a maker
 /// note.
 pub(crate) fn photo(big: bool, gap: usize, more: Vec<(u16, u16, u32, Vec<u8>)>) -> Vec<u8> {
-    let entry = |(tag, kind, count, value)| Entry {
-        tag,
-        kind,
-        count,
-        value,
-    };
+    let entry = |(tag, kind, count, value)| Entry { tag, kind, count, value };
     let ascii = |tag, text: &str| {
         let value = [text.as_bytes(), b"\0"].concat();
         entry((tag, 2, value.len() as u32, value))
@@ -19,10 +14,7 @@ pub(crate) fn photo(big: bool, gap: usize, more: Vec<(u16, u16, u32, Vec<u8>)>) 
         false => b"II*\0\0\0\0\0".to_vec(),
     };
     out.resize(8 + gap.next_multiple_of(2), 0xab);
-    let sub = [
-        ascii(0x9003, "2018:06:13 18:12:33"),
-        entry((0x927c, 7, 6, b"SECRET".to_vec())),
-    ];
+    let sub = [ascii(0x9003, "2018:06:13 18:12:33"), entry((0x927c, 7, 6, b"SECRET".to_vec()))];
     let sub = put_ifd(&mut out, big, &sub);
     let mut top = vec![
         entry((0x100, 4, 1, long(big, 2).to_vec())),
@@ -65,11 +57,7 @@ fn a_tiff_s_date_and_camera_come_out_without_its_pixels_facing_and_maker_note() 
 fn a_broken_tiff_gives_nothing_that_is_past_its_end() {
     let file = photo(false, 0, vec![(0x10e, 2, u32::MAX, vec![1; 5])]);
     let exif = exif(&file[..], 4096).unwrap().unwrap();
-    assert_eq!(
-        exif_camera(&exif).as_deref(),
-        Some("Imacon"),
-        "without the rest"
-    );
+    assert_eq!(exif_camera(&exif).as_deref(), Some("Imacon"), "without the rest");
     for at in 0..file.len() {
         for to in [0, 1, 0xff] {
             let mut file = file.clone();
@@ -79,11 +67,7 @@ fn a_broken_tiff_gives_nothing_that_is_past_its_end() {
             }
         }
     }
-    assert_eq!(
-        super::exif(&b"II*\0\x08\0\0\0\0\0\0\0\0\0"[..], 64),
-        None,
-        "no tags"
-    );
+    assert_eq!(super::exif(&b"II*\0\x08\0\0\0\0\0\0\0\0\0"[..], 64), None, "no tags");
 }
 
 #[test]
@@ -93,9 +77,7 @@ fn a_date_behind_a_pointer_of_the_ifd_type_is_read_and_a_tag_left_out_is_told() 
     assert!(taken(&file).is_some());
     assert!(skips(&file[..]), "a description past the most");
     let mut file = photo(true, 0, vec![]);
-    let pointer = (file.windows(4))
-        .position(|w| w == b"\x87\x69\0\x04")
-        .unwrap();
+    let pointer = (file.windows(4)).position(|w| w == b"\x87\x69\0\x04").unwrap();
     file[pointer + 3] = 13;
     assert!(taken(&file).is_some() && !skips(&file[..]));
     file[pointer + 3] = 7;
@@ -106,9 +88,7 @@ fn a_date_behind_a_pointer_of_the_ifd_type_is_read_and_a_tag_left_out_is_told() 
 /// more as it can list, each the same 64 KB of the file.
 fn greedy() -> Vec<u8> {
     let mut out = b"MM\0*\0\0\0\x08\0\x01\x87\x69\0\x04\0\0\0\x01\0\0\0\x1a\0\0\0\0".to_vec();
-    let tags: Vec<u16> = (1..=u16::MAX)
-        .filter(|t| !PICTURE_TAGS.contains(t))
-        .collect();
+    let tags: Vec<u16> = (1..=u16::MAX).filter(|t| !PICTURE_TAGS.contains(t)).collect();
     out.extend((tags.len() as u16).to_be_bytes());
     let values = (out.len() + 12 * tags.len()) as u32;
     for (i, tag) in tags.iter().enumerate() {

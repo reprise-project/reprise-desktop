@@ -1128,10 +1128,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
 }
 
 pub fn scheme(name: &str) -> Option<ColorScheme> {
-    SCHEMES
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, c)| c.clone())
+    SCHEMES.iter().find(|(n, _)| *n == name).map(|(_, c)| c.clone())
 }
 
 pub fn name_of(cs: &ColorScheme) -> Option<&'static str> {
@@ -1140,9 +1137,7 @@ pub fn name_of(cs: &ColorScheme) -> Option<&'static str> {
 
 /// In these, art drops its own colours for the scheme's. A `[colors]` override ends it.
 pub fn is_high_contrast(cs: &ColorScheme) -> bool {
-    SCHEMES
-        .iter()
-        .any(|(n, c)| n.starts_with("High Contrast") && c == cs)
+    SCHEMES.iter().any(|(n, c)| n.starts_with("High Contrast") && c == cs)
 }
 
 /// For a 1 px line alone on `cs`'s face or window: the shadow, which High Contrast has at or near
@@ -1173,19 +1168,10 @@ pub(crate) fn high_contrast_themes() -> Vec<(String, crate::theme::Theme)> {
     [Contrast::Black, Contrast::White]
         .into_iter()
         .flat_map(|k| {
-            let classic = Theme {
-                colors: k.colors(),
-                ..Theme::default()
-            };
-            let glass = Settings {
-                contrast: Some(k),
-                ..Settings::default()
-            };
+            let classic = Theme { colors: k.colors(), ..Theme::default() };
+            let glass = Settings { contrast: Some(k), ..Settings::default() };
             let glass = theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass);
-            [
-                (format!("Classic {k:?}"), classic),
-                (format!("Glass {k:?}"), glass),
-            ]
+            [(format!("Classic {k:?}"), classic), (format!("Glass {k:?}"), glass)]
         })
         .collect()
 }
@@ -1198,11 +1184,7 @@ pub(crate) fn high_contrast_glass() -> Vec<(String, crate::theme::Theme)> {
         .into_iter()
         .flat_map(|style| Contrast::ALL.map(|k| (style, k)))
         .map(|(style, k)| {
-            let g = Settings {
-                style,
-                contrast: Some(k),
-                ..Settings::default()
-            };
+            let g = Settings { style, contrast: Some(k), ..Settings::default() };
             let theme =
                 crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             (format!("{style:?} {k:?}"), theme)
@@ -1216,25 +1198,17 @@ pub(crate) fn in_scheme(cs: &ColorScheme, argb: u32) -> bool {
     let inks: Vec<Color> = cs.pairs().into_iter().map(|(_, c)| c).collect();
     let ch = |v: u32, k: u32| f64::from((v >> k) & 0xFF);
     let p = [16, 8, 0].map(|k| ch(argb, k));
-    inks.iter()
-        .flat_map(|a| inks.iter().map(move |b| (a, b)))
-        .any(|(a, b)| {
-            let (a, b) = (
-                [a.r, a.g, a.b].map(f64::from),
-                [b.r, b.g, b.b].map(f64::from),
-            );
-            let d: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
-            let len = d.iter().map(|v| v * v).sum::<f64>();
-            let t = if len == 0.0 {
-                0.0
-            } else {
-                ((0..3).map(|i| (p[i] - a[i]) * d[i]).sum::<f64>() / len).clamp(0.0, 1.0)
-            };
-            (0..3)
-                .map(|i| (p[i] - a[i] - t * d[i]).powi(2))
-                .sum::<f64>()
-                <= 4.0
-        })
+    inks.iter().flat_map(|a| inks.iter().map(move |b| (a, b))).any(|(a, b)| {
+        let (a, b) = ([a.r, a.g, a.b].map(f64::from), [b.r, b.g, b.b].map(f64::from));
+        let d: [f64; 3] = std::array::from_fn(|i| b[i] - a[i]);
+        let len = d.iter().map(|v| v * v).sum::<f64>();
+        let t = if len == 0.0 {
+            0.0
+        } else {
+            ((0..3).map(|i| (p[i] - a[i]) * d[i]).sum::<f64>() / len).clamp(0.0, 1.0)
+        };
+        (0..3).map(|i| (p[i] - a[i] - t * d[i]).powi(2)).sum::<f64>() <= 4.0
+    })
 }
 
 pub const PALETTE: [Color; 20] = [
@@ -1296,19 +1270,13 @@ mod tests {
     #[test]
     fn eggplant_text_is_white_on_teal_and_black_on_the_face() {
         let teal = Color::rgb(88, 128, 120);
-        assert_eq!(
-            text_colours("Eggplant"),
-            [WHITE, teal, WHITE, BLACK, teal, BLACK, BLACK]
-        );
+        assert_eq!(text_colours("Eggplant"), [WHITE, teal, WHITE, BLACK, teal, BLACK, BLACK]);
     }
 
     #[test]
     fn lilac_text_is_white_on_violet_and_black_in_windows() {
         let violet = Color::rgb(90, 78, 177);
-        assert_eq!(
-            text_colours("Lilac"),
-            [WHITE, WHITE, WHITE, BLACK, violet, BLACK, BLACK]
-        );
+        assert_eq!(text_colours("Lilac"), [WHITE, WHITE, WHITE, BLACK, violet, BLACK, BLACK]);
     }
 
     #[test]
@@ -1333,15 +1301,7 @@ mod tests {
         let grey = Color::rgb(128, 128, 128);
         assert_eq!(
             text_colours("Red, White, and Blue"),
-            [
-                WHITE,
-                Color::rgb(192, 192, 192),
-                WHITE,
-                BLACK,
-                grey,
-                BLACK,
-                BLACK
-            ]
+            [WHITE, Color::rgb(192, 192, 192), WHITE, BLACK, grey, BLACK, BLACK]
         );
     }
 
@@ -1374,10 +1334,7 @@ mod tests {
 
     #[test]
     fn high_contrast_tips_wear_the_window_pair() {
-        for (name, cs) in SCHEMES
-            .iter()
-            .filter(|(n, _)| n.starts_with("High Contrast"))
-        {
+        for (name, cs) in SCHEMES.iter().filter(|(n, _)| n.starts_with("High Contrast")) {
             assert_eq!(
                 (cs.info_bk, cs.info_text),
                 (cs.window, cs.window_text),
@@ -1389,16 +1346,9 @@ mod tests {
     #[test]
     fn every_schemes_text_is_4_5_to_1_on_its_fill_and_high_contrast_7_to_1() {
         for (name, cs) in SCHEMES {
-            let least = if name.starts_with("High Contrast") {
-                7.0
-            } else {
-                4.5
-            };
+            let least = if name.starts_with("High Contrast") { 7.0 } else { 4.5 };
             for (what, ratio) in text_pairs(cs) {
-                assert!(
-                    ratio >= least,
-                    "{name}: {what} is {least}:1 on its fill, got {ratio:.2}"
-                );
+                assert!(ratio >= least, "{name}: {what} is {least}:1 on its fill, got {ratio:.2}");
             }
         }
     }
@@ -1410,15 +1360,9 @@ mod tests {
                 continue;
             }
             let on_face = cs.gray_text.contrast(cs.button_face);
-            assert!(
-                on_face >= 3.0,
-                "{name}: gray_text is 3:1 on the face, got {on_face:.2}"
-            );
+            assert!(on_face >= 3.0, "{name}: gray_text is 3:1 on the face, got {on_face:.2}");
             let step = cs.button_text.contrast(cs.gray_text);
-            assert!(
-                step >= 2.0,
-                "{name}: button_text is 2:1 against gray_text, got {step:.2}"
-            );
+            assert!(step >= 2.0, "{name}: button_text is 2:1 against gray_text, got {step:.2}");
         }
     }
 
@@ -1427,10 +1371,7 @@ mod tests {
         for v in crate::blue::Tone::ALL {
             let cs = v.scheme().system.colors();
             for (what, ratio) in text_pairs(&cs) {
-                assert!(
-                    ratio >= 4.5,
-                    "{v:?}: {what} is 4.5:1 on its fill, got {ratio:.2}"
-                );
+                assert!(ratio >= 4.5, "{v:?}: {what} is 4.5:1 on its fill, got {ratio:.2}");
             }
         }
     }
@@ -1440,10 +1381,7 @@ mod tests {
         for v in crate::blue::Tone::ALL {
             let cs = v.scheme().system.colors();
             let ratio = cs.hot_light.contrast(cs.button_face);
-            assert!(
-                ratio >= 4.5,
-                "{v:?}: hot_light is 4.5:1 on the face, got {ratio:.2}"
-            );
+            assert!(ratio >= 4.5, "{v:?}: hot_light is 4.5:1 on the face, got {ratio:.2}");
         }
     }
 
@@ -1451,10 +1389,7 @@ mod tests {
     fn glass_text_and_links_are_4_5_to_1_on_their_fill_light_and_dark() {
         use crate::glass;
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let settings = glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let settings = glass::Settings { mode, ..Default::default() };
             let cs = crate::interfaces::theme_with(
                 crate::interface::Interface::Glass,
                 crate::blue::Variant::Blue,
@@ -1475,27 +1410,16 @@ mod tests {
     #[test]
     fn every_schemes_links_are_4_5_to_1_on_the_face_and_high_contrast_7_to_1() {
         for (name, cs) in SCHEMES {
-            let least = if name.starts_with("High Contrast") {
-                7.0
-            } else {
-                4.5
-            };
+            let least = if name.starts_with("High Contrast") { 7.0 } else { 4.5 };
             let ratio = cs.hot_light.contrast(cs.button_face);
-            assert!(
-                ratio >= least,
-                "{name}: hot_light is {least}:1 on the face, got {ratio:.2}"
-            );
+            assert!(ratio >= least, "{name}: hot_light is {least}:1 on the face, got {ratio:.2}");
         }
     }
 
     #[test]
     fn high_contrast_links_are_purple_on_black_and_black_on_white() {
         let purple = Color::rgb(216, 112, 216);
-        for name in [
-            "High Contrast #1",
-            "High Contrast #2",
-            "High Contrast Black",
-        ] {
+        for name in ["High Contrast #1", "High Contrast #2", "High Contrast Black"] {
             assert_eq!(scheme(name).unwrap().hot_light, purple, "{name}");
         }
         assert_eq!(scheme("High Contrast White").unwrap().hot_light, BLACK);

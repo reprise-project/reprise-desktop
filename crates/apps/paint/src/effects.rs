@@ -47,12 +47,7 @@ pub(crate) enum Work {
     Effect(Effect),
     /// Resizes the whole picture to `size`, then skews it by `skew` degrees, with `bg` in the
     /// corners.
-    Stretch {
-        size: (i32, i32),
-        filter: Filter,
-        skew: (i32, i32),
-        bg: u32,
-    },
+    Stretch { size: (i32, i32), filter: Filter, skew: (i32, i32), bg: u32 },
 }
 
 /// Tests put their own in.
@@ -61,12 +56,7 @@ pub(crate) type Run = fn(&Bitmap, Work) -> Bitmap;
 pub(crate) fn run(src: &Bitmap, work: Work) -> Bitmap {
     match work {
         Work::Effect(e) => src.with_effect(e),
-        Work::Stretch {
-            size: (w, h),
-            filter,
-            skew: (sh, sv),
-            bg,
-        } => {
+        Work::Stretch { size: (w, h), filter, skew: (sh, sv), bg } => {
             let out = src.resized(w, h, filter);
             match (sh, sv) {
                 (0, 0) => out,
@@ -167,10 +157,7 @@ impl Paint {
             job.want.keep = true;
             return;
         }
-        self.request(Want {
-            work: Work::Effect(e),
-            keep: true,
-        });
+        self.request(Want { work: Work::Effect(e), keep: true });
     }
 
     /// Kept as one step once the worker lands.
@@ -198,21 +185,14 @@ impl Paint {
         let Some((_, f)) = &mut self.dialog else {
             return small;
         };
-        let note = if small {
-            String::new()
-        } else {
-            tr!("effect-preview-off")
-        };
+        let note = if small { String::new() } else { tr!("effect-preview-off") };
         f.set_text(dialogs::PREVIEW_OFF, &note);
         small && f.checked(dialogs::PREVIEW) != Some(false)
     }
 
     pub(crate) fn preview_effect(&mut self, e: Effect) {
         self.fx.due = None;
-        self.request(Want {
-            work: Work::Effect(e),
-            keep: false,
-        });
+        self.request(Want { work: Work::Effect(e), keep: false });
     }
 
     /// Starts the settled fields' preview. True while one is still due.
@@ -258,22 +238,15 @@ impl Paint {
         let run = self.effect_run;
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
         let (poster, answer) = repriseapp::Poster::channel(waker);
-        let worker = std::thread::Builder::new()
-            .name("paint-effect".into())
-            .spawn(move || {
-                let job = std::panic::AssertUnwindSafe(|| run(&src, want.work));
-                poster.post(std::panic::catch_unwind(job).ok());
-            });
+        let worker = std::thread::Builder::new().name("paint-effect".into()).spawn(move || {
+            let job = std::panic::AssertUnwindSafe(|| run(&src, want.work));
+            poster.post(std::panic::catch_unwind(job).ok());
+        });
         if let Err(e) = worker {
             log::warn!("effect worker: {e}");
             return self.effect_failed(want);
         }
-        self.fx.running = Some(Job {
-            generation: self.fx.generation,
-            want,
-            rect,
-            answer,
-        });
+        self.fx.running = Some(Job { generation: self.fx.generation, want, rect, answer });
         None
     }
 

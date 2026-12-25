@@ -18,10 +18,7 @@ impl Pdf {
         let mut at = 0;
         while let Some(o) = find(&pdf[at..], b" 0 obj\n") {
             let line = pdf[..at + o].iter().rposition(|&b| b == b'\n').unwrap() + 1;
-            let id: usize = std::str::from_utf8(&pdf[line..at + o])
-                .unwrap()
-                .parse()
-                .unwrap();
+            let id: usize = std::str::from_utf8(&pdf[line..at + o]).unwrap().parse().unwrap();
             let body = at + o + 7;
             let end = body + find(&pdf[body..], b"\nendobj\n").unwrap();
             let (dict, data) = match find(&pdf[body..end], b"\nstream\n") {
@@ -38,10 +35,7 @@ impl Pdf {
                     };
                     (dict, data)
                 }
-                None => (
-                    String::from_utf8_lossy(&pdf[body..end]).into_owned(),
-                    Vec::new(),
-                ),
+                None => (String::from_utf8_lossy(&pdf[body..end]).into_owned(), Vec::new()),
             };
             objects.insert(id, (dict, data));
             at = end;
@@ -60,20 +54,14 @@ impl Pdf {
     /// From `key N 0 R` or `key [N 0 R]`.
     pub fn reference(dict: &str, key: &str) -> Option<usize> {
         let rest = &dict[dict.find(&format!("{key} "))? + key.len() + 1..];
-        rest.split_whitespace()
-            .next()?
-            .trim_start_matches('[')
-            .parse()
-            .ok()
+        rest.split_whitespace().next()?.trim_start_matches('[').parse().ok()
     }
 
     pub fn pages(&self) -> Vec<usize> {
         let tree = self.dict(2);
         let kids = &tree[tree.find("/Kids [").unwrap() + 7..];
         let kids = &kids[..kids.find(']').unwrap()];
-        kids.split(" 0 R")
-            .filter_map(|k| k.trim().parse().ok())
-            .collect()
+        kids.split(" 0 R").filter_map(|k| k.trim().parse().ok()).collect()
     }
 
     /// By resource name.
@@ -87,12 +75,7 @@ impl Pdf {
         let words: Vec<&str> = fonts.split_whitespace().collect();
         words
             .chunks(4)
-            .map(|w| {
-                (
-                    w[0].trim_start_matches('/').to_string(),
-                    w[1].parse().unwrap(),
-                )
-            })
+            .map(|w| (w[0].trim_start_matches('/').to_string(), w[1].parse().unwrap()))
             .collect()
     }
 
@@ -127,9 +110,8 @@ impl Pdf {
 
     /// The text of each run (`BT` to `ET`) on page `page`, read through its fonts' maps.
     pub fn runs(&self, page: usize) -> Vec<String> {
-        let maps: HashMap<String, HashMap<u16, String>> = (self.fonts(page).into_iter())
-            .map(|(name, id)| (name, self.to_unicode(id)))
-            .collect();
+        let maps: HashMap<String, HashMap<u16, String>> =
+            (self.fonts(page).into_iter()).map(|(name, id)| (name, self.to_unicode(id))).collect();
         let mut runs = Vec::new();
         let mut map = None;
         for line in self.content(page).lines() {
@@ -142,9 +124,7 @@ impl Pdf {
                 let units: Vec<u16> = (hex.as_bytes().chunks(4))
                     .map(|c| u16::from_str_radix(std::str::from_utf8(c).unwrap(), 16).unwrap())
                     .collect();
-                runs.last_mut()
-                    .unwrap()
-                    .push_str(&String::from_utf16(&units).unwrap());
+                runs.last_mut().unwrap().push_str(&String::from_utf16(&units).unwrap());
             } else if let Some(tj) = line.strip_suffix(" TJ") {
                 let run = runs.last_mut().unwrap();
                 for code in tj.split('<').skip(1) {

@@ -40,20 +40,14 @@ pub fn apply(state: &mut State, theme: IconTheme) {
     state.invalidate_desktop();
     state.invalidate_dialogs();
     crate::tray::invalidate_icons(state);
-    crate::tray::send(
-        state,
-        crate::tray::TrayCommand::IconTheme(state.icons.theme()),
-    );
+    crate::tray::send(state, crate::tray::TrayCommand::IconTheme(state.icons.theme()));
     // An install can change which theme GTK and the Qt conf are told to draw with.
     if crate::toolkits::refresh(state) {
         crate::spawn::export_session_env(&state.env);
     }
     let appearance = crate::tray::settings::Appearance::live(state);
     state.sync_x11_look(&appearance);
-    crate::tray::send(
-        state,
-        crate::tray::TrayCommand::Appearance(Box::new(appearance)),
-    );
+    crate::tray::send(state, crate::tray::TrayCommand::Appearance(Box::new(appearance)));
     relook(state);
     watch(state);
 }
@@ -91,19 +85,16 @@ fn watch(state: &mut State) {
     };
     state.icon_watch.stop = Some(stop);
     let theme = state.icons.theme();
-    let spawned = std::thread::Builder::new()
-        .name("icon-watch".into())
-        .spawn(move || {
-            theme.warm();
-            let (dirs, read) = (theme.watch_dirs(), home_read(&theme));
-            let watched = Arc::downgrade(&theme);
-            drop(theme);
-            if let Ok(Woke::Changed) =
-                reprisefs::dirchange::wait_or_read(&dirs, SETTLE, &stopped, read)
-            {
-                let _ = tx.send(watched);
-            }
-        });
+    let spawned = std::thread::Builder::new().name("icon-watch".into()).spawn(move || {
+        theme.warm();
+        let (dirs, read) = (theme.watch_dirs(), home_read(&theme));
+        let watched = Arc::downgrade(&theme);
+        drop(theme);
+        if let Ok(Woke::Changed) = reprisefs::dirchange::wait_or_read(&dirs, SETTLE, &stopped, read)
+        {
+            let _ = tx.send(watched);
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("icon theme watch: {e}");
     }

@@ -41,10 +41,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
 /// The size a client is first told before any picture was shared.
-pub const UNSHARED: DesktopSize = DesktopSize {
-    width: 1024,
-    height: 768,
-};
+pub const UNSHARED: DesktopSize = DesktopSize { width: 1024, height: 768 };
 /// What PipeWire's screen streams name the program.
 const APP: &str = "Remote Desktop";
 /// The most monitors a client's Display Control layout may give, as many as its Client Monitor
@@ -138,10 +135,8 @@ pub struct Links {
 /// What the stream offers while H.264 is sent: the tiled modifiers when there are any. LINEAR
 /// stays out, as the producer keeps a format the new offer still allows.
 fn h264_modifiers(importable: &[u64]) -> Vec<u64> {
-    let tiled: Vec<u64> = (importable.iter())
-        .copied()
-        .filter(|&m| m != DRM_FORMAT_MOD_LINEAR)
-        .collect();
+    let tiled: Vec<u64> =
+        (importable.iter()).copied().filter(|&m| m != DRM_FORMAT_MOD_LINEAR).collect();
     match tiled.is_empty() {
         true => importable.to_vec(),
         false => tiled,
@@ -406,23 +401,14 @@ impl Sharing {
             *armed.lock().unwrap() = false;
             return Err(e);
         }
-        let session = Session {
-            grant: Arc::new(grant),
-            _streams: streams,
-            silence: None,
-            armed,
-        };
+        let session = Session { grant: Arc::new(grant), _streams: streams, silence: None, armed };
         Ok((session, lives))
     }
 }
 
 fn screen_rects(screens: &[portal::Screen]) -> Vec<ScreenRect> {
     (screens.iter())
-        .map(|s| ScreenRect {
-            position: s.position,
-            logical: s.size,
-            pixels: s.size,
-        })
+        .map(|s| ScreenRect { position: s.position, logical: s.size, pixels: s.size })
         .collect()
 }
 
@@ -481,10 +467,7 @@ impl RdpServerDisplay for Display {
         let scale = self.client.scale();
         match console::from_display_control(&layout, MAX_MONITORS, scale) {
             Ok(monitors) => {
-                log::info!(
-                    "Display Control layout received: {}",
-                    console::described(&monitors)
-                );
+                log::info!("Display Control layout received: {}", console::described(&monitors));
                 let _ = self.layouts.send(monitors);
             }
             Err(why) => log::warn!("Display Control layout ignored: {why}"),
@@ -571,10 +554,7 @@ impl RdpServerDisplay for Display {
             joint.set_max_pointer(context.max_pointer_size);
         }
         live.activate();
-        Ok(Box::new(Updates {
-            live: Some(live),
-            slot: self.live.clone(),
-        }))
+        Ok(Box::new(Updates { live: Some(live), slot: self.live.clone() }))
     }
 }
 
@@ -759,12 +739,7 @@ impl Live {
         moves: SharedMoves,
         links: Links,
     ) -> Live {
-        let Links {
-            mut config,
-            status,
-            lives,
-            ..
-        } = links;
+        let Links { mut config, status, lives, .. } = links;
         lives.fetch_add(1, Ordering::Relaxed);
         let cfg = *config.borrow_and_update();
         // The config may have moved on since the stream started.
@@ -881,10 +856,7 @@ impl Live {
             let refresh = (self.refresh_at)
                 .filter(|_| self.pending.is_none() && !self.busy)
                 .map(tokio::time::Instant::from_std);
-            let opening = self
-                .held_resize
-                .and(self.h264.as_ref())
-                .map(|p| p.gfx.clone());
+            let opening = self.held_resize.and(self.h264.as_ref()).map(|p| p.gfx.clone());
             let negotiated = async {
                 if let Some(gfx) = &opening {
                     gfx.negotiated().await;
@@ -1149,10 +1121,7 @@ impl Live {
             true => "a graphics reset",
             false => "a reactivation",
         };
-        self.note(format_args!(
-            "the client is resized to {}x{} by {by}",
-            want.width, want.height
-        ));
+        self.note(format_args!("the client is resized to {}x{} by {by}", want.width, want.height));
         match reset {
             true => {
                 self.queue.push_back(DisplayUpdate::GraphicsResize(want));
@@ -1220,10 +1189,7 @@ impl Live {
             // An opening from here on is one this frame was not readied for.
             self.opens.borrow_and_update();
             match path.gfx.prepare(layout, self.screen, now) {
-                Prepared::Ready {
-                    new,
-                    avc444: offered,
-                } => {
+                Prepared::Ready { new, avc444: offered } => {
                     if !path.on {
                         log::info!("sending H.264");
                         path.on = true;
@@ -1235,9 +1201,7 @@ impl Live {
                     avc444 = offered && sharp_text(self.quality);
                 }
                 Prepared::Behind => {
-                    self.note(format_args!(
-                        "the frame waits for the client's acknowledgements"
-                    ));
+                    self.note(format_args!("the frame waits for the client's acknowledgements"));
                     self.pending = Some(frame);
                     self.next_at = now + self.interval;
                     return;
@@ -1261,9 +1225,7 @@ impl Live {
         if !h264 && fitted {
             match self.h264.as_ref().is_some_and(|p| p.gfx.negotiating()) {
                 true => {
-                    self.note(format_args!(
-                        "the frame waits while the client opens the pipeline"
-                    ));
+                    self.note(format_args!("the frame waits while the client opens the pipeline"));
                     self.pending = Some(frame);
                     self.next_at = now + self.interval;
                 }
@@ -1348,10 +1310,7 @@ impl Live {
             return;
         };
         let order = choice::order(self.choice, &path.picture.backends());
-        let rest: Vec<Backend> = (order.into_iter())
-            .skip_while(|&b| b != stuck)
-            .skip(1)
-            .collect();
+        let rest: Vec<Backend> = (order.into_iter()).skip_while(|&b| b != stuck).skip(1).collect();
         let next = rest.first().copied();
         match next {
             Some(b) => log::warn!(
@@ -1417,14 +1376,7 @@ impl Live {
                 self.sent(sent, still(data.len() >= RESIDUE_BYTES));
                 !sent
             }
-            Ok(Encoded::Avc444 {
-                main,
-                aux,
-                regions,
-                layout,
-                aux_refresh,
-                split,
-            }) => {
+            Ok(Encoded::Avc444 { main, aux, regions, layout, aux_refresh, split }) => {
                 self.coding("AVC444");
                 let aux_bytes = aux.as_ref().map(Vec::len);
                 log::debug!(
@@ -1437,11 +1389,7 @@ impl Live {
                     true => Still::Refreshed(AUX_GAP),
                     false => still(residue),
                 };
-                let video = Video::Avc444 {
-                    main: &main,
-                    aux: aux.as_deref(),
-                    layout,
-                };
+                let video = Video::Avc444 { main: &main, aux: aux.as_deref(), layout };
                 let sent = self.send(video, &regions);
                 self.sent(sent, still);
                 !sent
@@ -1544,10 +1492,8 @@ impl Live {
         if cursor.image.is_some() && seat.position != Some((self.screen, cursor.position)) {
             drop(seat);
             let clamp = |v: i32, max: u32| v.clamp(0, max.saturating_sub(1) as i32) as u32;
-            let p = (
-                clamp(cursor.position.0, frame.size.0),
-                clamp(cursor.position.1, frame.size.1),
-            );
+            let p =
+                (clamp(cursor.position.0, frame.size.0), clamp(cursor.position.1, frame.size.1));
             let layout = self.joint.desk.lock().unwrap();
             let Some(at) = layout.layout().to_client(self.screen, p) else {
                 return;
@@ -1572,11 +1518,10 @@ impl Live {
         moves.sent();
         drop(moves);
         self.joint.seat.lock().unwrap().position = Some((self.screen, position));
-        self.queue
-            .push_back(DisplayUpdate::PointerPosition(PointerPositionAttribute {
-                x: at.0,
-                y: at.1,
-            }));
+        self.queue.push_back(DisplayUpdate::PointerPosition(PointerPositionAttribute {
+            x: at.0,
+            y: at.1,
+        }));
     }
 }
 
@@ -1639,12 +1584,7 @@ fn bounds(rects: &[stream::Rect]) -> stream::Rect {
     let y = rects.iter().map(|r| r.y).min().unwrap_or(0);
     let right = rects.iter().map(|r| r.x + r.width).max().unwrap_or(0);
     let bottom = rects.iter().map(|r| r.y + r.height).max().unwrap_or(0);
-    stream::Rect {
-        x,
-        y,
-        width: right - x,
-        height: bottom - y,
-    }
+    stream::Rect { x, y, width: right - x, height: bottom - y }
 }
 
 /// `image` cropped to its visible part, the hotspot kept inside, and scaled down to at most `max`
@@ -1689,12 +1629,7 @@ fn rdp_pointer(image: &CursorImage, max: usize) -> RGBAPointer {
             })
             .collect()
     };
-    let data = straight
-        .chunks_exact(width * 4)
-        .rev()
-        .flatten()
-        .copied()
-        .collect();
+    let data = straight.chunks_exact(width * 4).rev().flatten().copied().collect();
     RGBAPointer {
         cache_index: 0,
         width: width as u16,
@@ -1734,11 +1669,7 @@ fn shrink(src: &[u8], from: (usize, usize), to: (usize, usize)) -> Vec<u8> {
                 }
             }
             out.extend([0, 1, 2].map(|i| straighten(sum[i], sum[3])));
-            out.push(if thin {
-                top
-            } else {
-                ((sum[3] + area / 2) / area) as u8
-            });
+            out.push(if thin { top } else { ((sum[3] + area / 2) / area) as u8 });
         }
     }
     out

@@ -76,11 +76,9 @@ impl Link {
     pub fn send(&self, msg: Msg) {
         let ask = matches!(msg, Msg::ClientAsks(_));
         if !self.mailbox.send(msg) && ask {
-            let _ = self
-                .rdp
-                .send(ServerEvent::Clipboard(ClipboardMessage::SendFormatData(
-                    OwnedFormatDataResponse::new_error(),
-                )));
+            let _ = self.rdp.send(ServerEvent::Clipboard(ClipboardMessage::SendFormatData(
+                OwnedFormatDataResponse::new_error(),
+            )));
         }
     }
 }
@@ -157,23 +155,21 @@ pub fn start(
 fn follow(mut locked: watch::Receiver<bool>, mailbox: Mailbox) -> Option<oneshot::Sender<()>> {
     let (following, mut dropped) = oneshot::channel();
     let passes = mailbox.clone();
-    let spawned = std::thread::Builder::new()
-        .name("clipboard-lock".into())
-        .spawn(move || {
-            zbus::block_on(async move {
-                loop {
-                    tokio::select! {
-                        changed = locked.changed() => {
-                            locked.borrow_and_update();
-                            if changed.is_err() || !passes.send(Msg::LockChanged) {
-                                return;
-                            }
+    let spawned = std::thread::Builder::new().name("clipboard-lock".into()).spawn(move || {
+        zbus::block_on(async move {
+            loop {
+                tokio::select! {
+                    changed = locked.changed() => {
+                        locked.borrow_and_update();
+                        if changed.is_err() || !passes.send(Msg::LockChanged) {
+                            return;
                         }
-                        _ = &mut dropped => return,
                     }
+                    _ = &mut dropped => return,
                 }
-            });
+            }
         });
+    });
     match spawned {
         Ok(_) => Some(following),
         Err(e) => {
@@ -234,15 +230,7 @@ fn connect(mailbox: Mailbox) -> Result<(Connection, EventQueue<App>, Wl), String
         .map_err(|_| "the compositor offers no ext_data_control_manager_v1".to_string())?;
     let seat: WlSeat = (globals.bind(&qh, 1..=1, ())).map_err(|_| "no seat".to_string())?;
     let device = manager.get_data_device(&seat, &qh, ());
-    let wl = Wl {
-        manager,
-        device,
-        qh,
-        mailbox,
-        offer: None,
-        source: None,
-        echoes: 0,
-    };
+    let wl = Wl { manager, device, qh, mailbox, offer: None, source: None, echoes: 0 };
     Ok((conn, queue, wl))
 }
 
@@ -264,9 +252,7 @@ fn serve(
         app.model.desktop_copied(mimes);
     }
     while running {
-        queue
-            .dispatch_pending(&mut app)
-            .map_err(|e| e.to_string())?;
+        queue.dispatch_pending(&mut app).map_err(|e| e.to_string())?;
         if app.done {
             return Err("the data control device finished".into());
         }
@@ -280,10 +266,7 @@ fn serve(
         let Some(guard) = queue.prepare_read() else {
             continue;
         };
-        let mut fds = [
-            pollin(guard.connection_fd().as_raw_fd()),
-            pollin(woken.as_raw_fd()),
-        ];
+        let mut fds = [pollin(guard.connection_fd().as_raw_fd()), pollin(woken.as_raw_fd())];
         let timeout = app.model.deadline().map_or(-1, |due| {
             let left = due.saturating_duration_since(Instant::now());
             i32::try_from(left.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX)
@@ -319,11 +302,7 @@ fn serve(
 }
 
 fn pollin(fd: i32) -> libc::pollfd {
-    libc::pollfd {
-        fd,
-        events: libc::POLLIN,
-        revents: 0,
-    }
+    libc::pollfd { fd, events: libc::POLLIN, revents: 0 }
 }
 
 /// Passes waiting messages to the model; false on [`Msg::Stop`].

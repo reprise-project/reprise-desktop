@@ -114,19 +114,13 @@ fn bar(
 fn page_rect(track: Rect, thumb: Rect, page: ScrollHit, horizontal: bool) -> Option<Rect> {
     let r = match (page, horizontal) {
         (ScrollHit::PageBack, false) => Rect::new(track.x, track.y, track.width, thumb.y - track.y),
-        (ScrollHit::PageForward, false) => Rect::new(
-            track.x,
-            thumb.bottom(),
-            track.width,
-            track.bottom() - thumb.bottom(),
-        ),
+        (ScrollHit::PageForward, false) => {
+            Rect::new(track.x, thumb.bottom(), track.width, track.bottom() - thumb.bottom())
+        }
         (ScrollHit::PageBack, true) => Rect::new(track.x, track.y, thumb.x - track.x, track.height),
-        (ScrollHit::PageForward, true) => Rect::new(
-            thumb.right(),
-            track.y,
-            track.right() - thumb.right(),
-            track.height,
-        ),
+        (ScrollHit::PageForward, true) => {
+            Rect::new(thumb.right(), track.y, track.right() - thumb.right(), track.height)
+        }
         _ => return None,
     };
     (!r.is_empty()).then_some(r)
@@ -221,15 +215,7 @@ mod tests {
     fn vbar_lit(w: i32, h: i32, top: usize, visible: usize, lit: Lit<ScrollHit>) -> Canvas {
         let theme = theme_for(Interface::Blue);
         let mut c = Canvas::new(w as u32, h as u32);
-        draw_scrollbar(
-            &mut c,
-            &theme.paint(),
-            Rect::new(0, 0, w, h),
-            top,
-            visible,
-            20,
-            lit,
-        );
+        draw_scrollbar(&mut c, &theme.paint(), Rect::new(0, 0, w, h), top, visible, 20, lit);
         c
     }
 
@@ -240,15 +226,7 @@ mod tests {
     fn hbar_lit(w: i32, h: i32, left: usize, visible: usize, lit: Lit<ScrollHit>) -> Canvas {
         let theme = theme_for(Interface::Blue);
         let mut c = Canvas::new(w as u32, h as u32);
-        draw_hscrollbar(
-            &mut c,
-            &theme.paint(),
-            Rect::new(0, 0, w, h),
-            left,
-            visible,
-            20,
-            lit,
-        );
+        draw_hscrollbar(&mut c, &theme.paint(), Rect::new(0, 0, w, h), left, visible, 20, lit);
         c
     }
 
@@ -338,23 +316,9 @@ mod tests {
         assert_arrow(&hot, left, Part::ScrollArrowLeft, State::Hot);
         assert_arrow(&hot, right, Part::ScrollArrowRight, State::Normal);
         let rest = |part, x, y| art(part, State::Normal, x, y);
-        assert_ne!(
-            hot.get(2, 8),
-            rest(Part::ScrollArrowLeft, 2, 8),
-            "the hot face"
-        );
-        assert_ne!(
-            hot.get(8, 3),
-            rest(Part::ScrollArrowLeft, 8, 3),
-            "the hot top"
-        );
-        let held = hbar_lit(
-            120,
-            17,
-            3,
-            5,
-            Some((ScrollHit::Forward, Interaction::Pressed)),
-        );
+        assert_ne!(hot.get(2, 8), rest(Part::ScrollArrowLeft, 2, 8), "the hot face");
+        assert_ne!(hot.get(8, 3), rest(Part::ScrollArrowLeft, 8, 3), "the hot top");
+        let held = hbar_lit(120, 17, 3, 5, Some((ScrollHit::Forward, Interaction::Pressed)));
         assert_arrow(&held, right, Part::ScrollArrowRight, State::Pressed);
         assert_arrow(&held, left, Part::ScrollArrowLeft, State::Normal);
         assert_ne!(
@@ -374,13 +338,7 @@ mod tests {
         let t = Rect::new(0, 17, 17, 22);
         let at_rest = vbar(17, 120, 0, 5);
         let hot = vbar_lit(17, 120, 0, 5, Some((ScrollHit::Thumb, Interaction::Hot)));
-        let held = vbar_lit(
-            17,
-            120,
-            0,
-            5,
-            Some((ScrollHit::Thumb, Interaction::Pressed)),
-        );
+        let held = vbar_lit(17, 120, 0, 5, Some((ScrollHit::Thumb, Interaction::Pressed)));
         assert!(hot == held, "a held thumb draws as a hot one");
         for y in [0, 1, 2, 3, 4, 17, 18, 19, 20, 21] {
             for x in [0, 1, 2, 8, 15, 16] {
@@ -410,16 +368,8 @@ mod tests {
     #[test]
     fn a_held_page_draws_the_track_pressed_up_to_the_thumb() {
         let rest = vbar(17, 120, 8, 5);
-        let thumb_y = (17..103)
-            .find(|&y| rest.get(8, y) != rest.get(8, 17))
-            .expect("the thumb");
-        let back = vbar_lit(
-            17,
-            120,
-            8,
-            5,
-            Some((ScrollHit::PageBack, Interaction::Pressed)),
-        );
+        let thumb_y = (17..103).find(|&y| rest.get(8, y) != rest.get(8, 17)).expect("the thumb");
+        let back = vbar_lit(17, 120, 8, 5, Some((ScrollHit::PageBack, Interaction::Pressed)));
         for y in [17, 30, thumb_y - 1] {
             assert_eq!(back.get(0, y), held_edge(), "row {y}: the pressed edge");
             assert_eq!(back.get(8, y), held_middle(), "row {y}: the pressed middle");
@@ -428,32 +378,12 @@ mod tests {
         for y in [thumb_y, 100, 102] {
             assert_eq!(back.get(8, y), rest.get(8, y), "row {y}: as at rest");
         }
-        let forward = vbar_lit(
-            17,
-            120,
-            8,
-            5,
-            Some((ScrollHit::PageForward, Interaction::Pressed)),
-        );
-        assert_eq!(
-            forward.get(8, 102),
-            held_middle(),
-            "the page below the thumb"
-        );
-        assert_eq!(
-            forward.get(8, 17),
-            rest.get(8, 17),
-            "the page above: at rest"
-        );
+        let forward = vbar_lit(17, 120, 8, 5, Some((ScrollHit::PageForward, Interaction::Pressed)));
+        assert_eq!(forward.get(8, 102), held_middle(), "the page below the thumb");
+        assert_eq!(forward.get(8, 17), rest.get(8, 17), "the page above: at rest");
         let hot = vbar_lit(17, 120, 8, 5, Some((ScrollHit::PageBack, Interaction::Hot)));
         assert!(hot == rest, "the track has no hot look");
-        let h = hbar_lit(
-            120,
-            17,
-            8,
-            5,
-            Some((ScrollHit::PageBack, Interaction::Pressed)),
-        );
+        let h = hbar_lit(120, 17, 8, 5, Some((ScrollHit::PageBack, Interaction::Pressed)));
         assert_eq!(h.get(17, 0), held_edge(), "the pressed edge row");
         assert_eq!(h.get(17, 8), held_middle(), "the pressed middle row");
     }
@@ -463,10 +393,7 @@ mod tests {
         let rest = vbar(17, 120, 0, 20);
         for hit in [ScrollHit::Back, ScrollHit::Forward, ScrollHit::PageBack] {
             for how in [Interaction::Hot, Interaction::Pressed] {
-                assert!(
-                    vbar_lit(17, 120, 0, 20, Some((hit, how))) == rest,
-                    "{hit:?} {how:?}"
-                );
+                assert!(vbar_lit(17, 120, 0, 20, Some((hit, how))) == rest, "{hit:?} {how:?}");
             }
         }
     }
@@ -494,16 +421,9 @@ mod tests {
                 );
             }
         }
-        assert_eq!(
-            c.get(t.x + 5, t.y + 7),
-            grip_light(),
-            "the grip's first ridge"
-        );
+        assert_eq!(c.get(t.x + 5, t.y + 7), grip_light(), "the grip's first ridge");
         assert_eq!(c.get(t.x + 11, t.y + 8), grip_dark());
-        assert_eq!(
-            c.get(t.x + 5, t.y + 6),
-            art(Part::ScrollThumbV, State::Normal, 5, 6)
-        );
+        assert_eq!(c.get(t.x + 5, t.y + 6), art(Part::ScrollThumbV, State::Normal, 5, 6));
         assert_eq!(count(&c, t, grip_light()), 24, "four light ridges of 6");
         assert_eq!(count(&c, t, grip_dark()), 24, "four dark ridges of 6");
     }
@@ -531,12 +451,8 @@ mod tests {
     fn a_17_px_thumb_puts_its_odd_spare_row_below_the_grip() {
         let st = blue::style();
         let t = Rect::new(0, 0, 17, 17);
-        let g = super::grip_rect(
-            &st,
-            Part::ScrollGripV,
-            st.content_rect(Part::ScrollThumbV, t, 1),
-            1,
-        );
+        let g =
+            super::grip_rect(&st, Part::ScrollGripV, st.content_rect(Part::ScrollThumbV, t, 1), 1);
         assert_eq!(g, Some(Rect::new(5, 4, 7, 8)));
     }
 
@@ -544,20 +460,11 @@ mod tests {
     fn a_10_px_thumb_keeps_its_5_px_ends_and_nothing_between() {
         let st = blue::style();
         let mut c = Canvas::new(17, 10);
-        st.draw(
-            &mut c,
-            Rect::new(0, 0, 17, 10),
-            Part::ScrollThumbV,
-            State::Normal,
-            1,
-        );
+        st.draw(&mut c, Rect::new(0, 0, 17, 10), Part::ScrollThumbV, State::Normal, 1);
         for x in 0..17 {
             for y in 0..5 {
                 assert_eq!(c.get(x, y), art(Part::ScrollThumbV, State::Normal, x, y));
-                assert_eq!(
-                    c.get(x, 5 + y),
-                    art(Part::ScrollThumbV, State::Normal, x, 17 + y)
-                );
+                assert_eq!(c.get(x, 5 + y), art(Part::ScrollThumbV, State::Normal, x, 17 + y));
             }
         }
     }
@@ -626,13 +533,7 @@ mod tests {
     fn a_16_px_blue_thumb_drops_one_of_its_twin_middle_columns() {
         let st = blue::style();
         let mut c = Canvas::new(16, 22);
-        st.draw(
-            &mut c,
-            Rect::new(0, 0, 16, 22),
-            Part::ScrollThumbV,
-            State::Normal,
-            1,
-        );
+        st.draw(&mut c, Rect::new(0, 0, 16, 22), Part::ScrollThumbV, State::Normal, 1);
         for y in 0..22 {
             for x in 0..16 {
                 let from = if x < 7 { x } else { x + 1 };
@@ -649,15 +550,7 @@ mod tests {
     fn a_blue_bar_on_a_scale_2_canvas_draws_its_chevron_solid() {
         let theme = theme_for(Interface::Blue);
         let mut c = Canvas::with_scale(17, 120, 2);
-        draw_scrollbar(
-            &mut c,
-            &theme.paint(),
-            Rect::new(0, 0, 17, 120),
-            3,
-            5,
-            20,
-            None,
-        );
+        draw_scrollbar(&mut c, &theme.paint(), Rect::new(0, 0, 17, 120), 3, 5, 20, None);
         for (x, y) in [(7, 7), (9, 7), (7, 103 + 9), (9, 103 + 9)] {
             assert_eq!(c.get(x, y), glyph(), "({x}, {y})");
         }
@@ -700,11 +593,7 @@ mod tests {
     ) -> (Canvas, Canvas) {
         let theme = theme_for(interface);
         let p = theme.paint();
-        let (w, h) = if horizontal {
-            (len, thick)
-        } else {
-            (thick, len)
-        };
+        let (w, h) = if horizontal { (len, thick) } else { (thick, len) };
         let sb = Rect::new(2, 2, w, h);
         let half = len / 2;
         let (back, forward) = if horizontal {
@@ -712,20 +601,15 @@ mod tests {
         } else {
             (Rect::new(2, 2, w, half), Rect::new(2, 2 + half, w, half))
         };
-        let (mut bar, mut arrows) = (
-            Canvas::new(w as u32 + 4, h as u32 + 4),
-            Canvas::new(w as u32 + 4, h as u32 + 4),
-        );
+        let (mut bar, mut arrows) =
+            (Canvas::new(w as u32 + 4, h as u32 + 4), Canvas::new(w as u32 + 4, h as u32 + 4));
         if horizontal {
             draw_hscrollbar(&mut bar, &p, sb, 0, 5, 20, None);
         } else {
             draw_scrollbar(&mut bar, &p, sb, 0, 5, 20, None);
         }
-        let (a, b) = if horizontal {
-            (Arrow::Left, Arrow::Right)
-        } else {
-            (Arrow::Up, Arrow::Down)
-        };
+        let (a, b) =
+            if horizontal { (Arrow::Left, Arrow::Right) } else { (Arrow::Up, Arrow::Down) };
         match p.look.style() {
             Some(st) => {
                 let (pa, pb) = if horizontal {
@@ -838,10 +722,7 @@ mod tests {
     #[test]
     fn a_glass_or_onyx_arrow_held_at_its_end_of_travel_stays_hot() {
         let styled = crate::glass::Style::ALL.map(|style| {
-            let g = crate::glass::Settings {
-                style,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { style, ..Default::default() };
             crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
         });
         let blue = theme_for(Interface::Blue);

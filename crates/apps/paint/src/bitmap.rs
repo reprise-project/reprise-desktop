@@ -56,11 +56,7 @@ fn shift(i: i32, lines: i32, deg: i32) -> i32 {
 impl Bitmap {
     pub fn new(w: i32, h: i32, fill: u32) -> Bitmap {
         let (w, h) = (w.max(1), h.max(1));
-        Bitmap {
-            w,
-            h,
-            px: vec![fill; w as usize * h as usize],
-        }
+        Bitmap { w, h, px: vec![fill; w as usize * h as usize] }
     }
 
     pub fn bounds(&self) -> Rect {
@@ -294,19 +290,11 @@ impl Bitmap {
                 a << 24 | ch(16) | ch(8) | ch(0)
             })
             .collect();
-        Bitmap {
-            w: c.width as i32,
-            h: c.height as i32,
-            px,
-        }
+        Bitmap { w: c.width as i32, h: c.height as i32, px }
     }
 
     pub fn to_rgba(&self) -> RgbaImage {
-        let bytes = self
-            .px
-            .iter()
-            .flat_map(|p| p.rotate_left(8).to_be_bytes())
-            .collect();
+        let bytes = self.px.iter().flat_map(|p| p.rotate_left(8).to_be_bytes()).collect();
         RgbaImage::from_raw(self.w as u32, self.h as u32, bytes).expect("w*h pixels")
     }
 
@@ -314,10 +302,7 @@ impl Bitmap {
         Bitmap {
             w: img.width() as i32,
             h: img.height() as i32,
-            px: img
-                .pixels()
-                .map(|p| normal(u32::from_be_bytes(p.0).rotate_right(8)))
-                .collect(),
+            px: img.pixels().map(|p| normal(u32::from_be_bytes(p.0).rotate_right(8))).collect(),
         }
     }
 
@@ -326,10 +311,7 @@ impl Bitmap {
     }
 
     pub fn to_rgb(&self) -> Vec<u8> {
-        self.px
-            .iter()
-            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
-            .collect()
+        self.px.iter().flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect()
     }
 
     /// Over `under`, as premultiplied canvas pixels.
@@ -404,11 +386,7 @@ mod tests {
             "the fill does not leak through the corners"
         );
         assert_eq!(r, Some(Rect::new(1, 1, 1, 1)));
-        assert_eq!(
-            b.flood(1, 1, R),
-            None,
-            "filling a colour with itself changes nothing"
-        );
+        assert_eq!(b.flood(1, 1, R), None, "filling a colour with itself changes nothing");
     }
 
     #[test]
@@ -495,11 +473,7 @@ mod tests {
         assert_eq!(over(R, WHITE), R);
         assert_eq!(over(TRANSPARENT, 0xFF11_2233), 0xFF11_2233);
         assert_eq!(over(0x8000_0000, WHITE), 0xFF7F_7F7F);
-        assert_eq!(
-            over(0x8000_0000, TRANSPARENT),
-            0x8000_0000,
-            "no halo over clear"
-        );
+        assert_eq!(over(0x8000_0000, TRANSPARENT), 0x8000_0000, "no halo over clear");
         assert_eq!(over(TRANSPARENT, 0x8011_2233), 0x8011_2233);
         assert_eq!(over(0x80FF_0000, 0x8000_00FF), 0xC0AA_0055);
     }

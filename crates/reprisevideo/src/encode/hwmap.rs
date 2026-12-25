@@ -140,9 +140,8 @@ fn needs_swap(devices: &Devices, fourcc: u32, sw: ffi::AVPixelFormat) -> Result<
     if !may_swap(devices.gpu, sw) {
         return Ok(false);
     }
-    ANSWERS.get((devices.node.clone(), fourcc), Instant::now, || {
-        reads_right_with(devices, fourcc, sw)
-    })
+    ANSWERS
+        .get((devices.node.clone(), fourcc), Instant::now, || reads_right_with(devices, fourcc, sw))
 }
 
 static ANSWERS: LazyLock<Answers<(PathBuf, u32)>> = LazyLock::new(|| Answers::new(CHECK_WAIT));
@@ -250,10 +249,7 @@ impl Drop for Running<'_> {
 
 impl<K: Eq + std::hash::Hash> Answers<K> {
     fn new(wait: Duration) -> Self {
-        Answers {
-            keys: Mutex::default(),
-            wait,
-        }
+        Answers { keys: Mutex::default(), wait }
     }
 
     /// The soonest instant a key `of` picks may answer; `None` when all their answers are kept.
@@ -263,10 +259,7 @@ impl<K: Eq + std::hash::Hash> Answers<K> {
             .filter(|(k, _)| of(k))
             .filter_map(|(_, key)| match &*key.lock() {
                 Answer { kept: Some(_), .. } => None,
-                Answer {
-                    checking: Some(started),
-                    ..
-                } => Some(*started + self.wait),
+                Answer { checking: Some(started), .. } => Some(*started + self.wait),
                 Answer { unchecked, .. } => unchecked.as_ref().map(|(_, due)| *due),
             })
             .min()
@@ -314,10 +307,7 @@ impl<K: Eq + std::hash::Hash> Answers<K> {
         }
         answer.checking = Some(Instant::now());
         drop(answer);
-        let running = Running {
-            key: &key,
-            now: &now,
-        };
+        let running = Running { key: &key, now: &now };
         running.settle(check())
     }
 }
@@ -330,9 +320,7 @@ fn reads_right_with(
     sw: ffi::AVPixelFormat,
 ) -> Result<bool, Failure> {
     let linear = probe::test_frame(&devices.node, fourcc, &[DRM_FORMAT_MOD_LINEAR]);
-    let first = match linear
-        .map_err(Failure::from)
-        .and_then(|f| reads_right(devices, &f, sw, true))
+    let first = match linear.map_err(Failure::from).and_then(|f| reads_right(devices, &f, sw, true))
     {
         Err(Failure::Unchecked(e)) => e,
         done => return done,
@@ -340,16 +328,12 @@ fn reads_right_with(
     log::debug!("a LINEAR test frame: {first}; trying the driver's modifiers");
     let modifiers = probe::driver_modifiers(&devices.node);
     let own = match modifiers.is_empty() {
-        true => Err(EncodeError(format!(
-            "{}'s planes list no tiled modifier",
-            devices.node.display()
-        ))),
+        true => {
+            Err(EncodeError(format!("{}'s planes list no tiled modifier", devices.node.display())))
+        }
         false => probe::test_frame(&devices.node, fourcc, &modifiers),
     };
-    match own
-        .map_err(Failure::from)
-        .and_then(|f| reads_right(devices, &f, sw, false))
-    {
+    match own.map_err(Failure::from).and_then(|f| reads_right(devices, &f, sw, false)) {
         Err(Failure::Unchecked(e)) => Err(Failure::Unchecked(EncodeError(format!(
             "LINEAR: {first}; the driver's modifiers: {e}"
         )))),
@@ -424,9 +408,7 @@ fn reads_right(
             }
         }
     }
-    Err(Failure::Wrong(EncodeError(
-        "red reads off with and without swapping red and blue".into(),
-    )))
+    Err(Failure::Wrong(EncodeError("red reads off with and without swapping red and blue".into())))
 }
 
 /// An mpv user shader for libplacebo that swaps red and blue as it reads the picture, at the
@@ -444,22 +426,14 @@ pub struct Devices {
 impl Devices {
     /// CUDA is found through Vulkan, which names the node's GPU.
     pub fn open(gpu: Gpu, node: &Path) -> Result<Devices, EncodeError> {
-        let vulkan = || {
-            derive(
-                ffi::AVHWDeviceType::VULKAN,
-                &create(ffi::AVHWDeviceType::DRM, node)?,
-            )
-        };
+        let vulkan =
+            || derive(ffi::AVHWDeviceType::VULKAN, &create(ffi::AVHWDeviceType::DRM, node)?);
         let device = match gpu {
             Gpu::Vaapi => create(ffi::AVHWDeviceType::VAAPI, node)?,
             Gpu::Vulkan => vulkan()?,
             Gpu::Cuda => derive(ffi::AVHWDeviceType::CUDA, &vulkan()?)?,
         };
-        Ok(Devices {
-            gpu,
-            device,
-            node: node.to_path_buf(),
-        })
+        Ok(Devices { gpu, device, node: node.to_path_buf() })
     }
 }
 
@@ -470,10 +444,7 @@ fn create(kind: ffi::AVHWDeviceType, node: &Path) -> Result<Ref, EncodeError> {
     // SAFETY: `ptr` receives an owned reference; `name` outlives the call.
     let ret =
         unsafe { ffi::av_hwdevice_ctx_create(&mut ptr, kind, name.as_ptr(), ptr::null_mut(), 0) };
-    check(
-        ret,
-        &format!("{}: {} device", node.display(), type_name(kind)),
-    )?;
+    check(ret, &format!("{}: {} device", node.display(), type_name(kind)))?;
     Ref::new(ptr).ok_or_else(|| EncodeError("no device".into()))
 }
 
@@ -491,9 +462,7 @@ fn type_name(kind: ffi::AVHWDeviceType) -> String {
     match name.is_null() {
         true => format!("{kind:?}"),
         // SAFETY: a static NUL-terminated name.
-        false => unsafe { CStr::from_ptr(name) }
-            .to_string_lossy()
-            .into_owned(),
+        false => unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned(),
     }
 }
 
@@ -563,9 +532,7 @@ pub(super) fn drm_frame(
         )));
     }
     if planes.iter().any(|p| p.object >= objects.len()) {
-        return Err(EncodeError(
-            "a plane lies outside the frame's buffers".into(),
-        ));
+        return Err(EncodeError("a plane lies outside the frame's buffers".into()));
     }
     // SAFETY: all-zero is a valid descriptor (no objects, no layers).
     let mut desc: ffi::AVDRMFrameDescriptor = unsafe { std::mem::zeroed() };
@@ -586,10 +553,7 @@ pub(super) fn drm_frame(
         slot.offset = plane.offset as isize;
         slot.pitch = plane.stride as isize;
     }
-    let hold = Box::into_raw(Box::new(DrmHold {
-        desc,
-        _objects: objects.to_vec(),
-    }));
+    let hold = Box::into_raw(Box::new(DrmHold { desc, _objects: objects.to_vec() }));
     let mut out = frame::Video::empty();
     // SAFETY: the buffer wraps the boxed descriptor and frees the box when the last frame
     // referencing it goes; the frame takes that one reference.
@@ -674,9 +638,9 @@ impl Converter {
         // A GPU maps each frame up to the part's bottom right.
         let read = (origin.0 + size.0, origin.1 + size.1);
         let route = match devices {
-            Some(d) if d.gpu == Gpu::Cuda => Route::Cuda(CudaViews::new(
-                &d.node, &d.device, origin, size, target, target, None,
-            )?),
+            Some(d) if d.gpu == Gpu::Cuda => {
+                Route::Cuda(CudaViews::new(&d.node, &d.device, origin, size, target, target, None)?)
+            }
             Some(d) => {
                 let mapped = frames(&d.device, d.gpu.pixel(), sw, read, 0)?;
                 let sizes = (origin, read, target);
@@ -692,19 +656,10 @@ impl Converter {
                 let sws = Scaler::new(sw, size, to, target, super::cpu_threads_for(size))?;
                 // SAFETY: a live scaler.
                 unsafe { to_bt709(sws.0.as_ptr()) };
-                Route::Cpu {
-                    sws,
-                    out: frame::Video::new(Pixel::YUV420P, target.0, target.1),
-                }
+                Route::Cpu { sws, out: frame::Video::new(Pixel::YUV420P, target.0, target.1) }
             }
         };
-        Ok(Converter {
-            size,
-            target,
-            fourcc,
-            origin,
-            route,
-        })
+        Ok(Converter { size, target, fourcc, origin, route })
     }
 
     /// Whether the part read is cut out on a GPU.
@@ -802,10 +757,7 @@ impl Scaler {
             ((*c).src_w, (*c).src_h) = (size.0 as libc::c_int, size.1 as libc::c_int);
             ((*c).dst_w, (*c).dst_h) = (target.0 as libc::c_int, target.1 as libc::c_int);
             ((*c).src_format, (*c).dst_format) = (from.0, to.0);
-            check(
-                ffi::sws_init_context(c, ptr::null_mut(), ptr::null_mut()),
-                "colour conversion",
-            )?;
+            check(ffi::sws_init_context(c, ptr::null_mut(), ptr::null_mut()), "colour conversion")?;
             Ok(sws)
         }
     }
@@ -842,10 +794,7 @@ impl Scaler {
             if (*s).buf[0].is_null() {
                 return Err(EncodeError("colour conversion: no source buffer".into()));
             }
-            check(
-                ffi::sws_scale_frame(c, out.as_mut_ptr(), s),
-                "colour conversion",
-            )?;
+            check(ffi::sws_scale_frame(c, out.as_mut_ptr(), s), "colour conversion")?;
         }
         Ok(())
     }
@@ -916,13 +865,7 @@ fn mapped_frame(
     mapped: &Ref,
     gpu: Gpu,
 ) -> Result<frame::Video, EncodeError> {
-    let FrameBuffer::Dmabuf {
-        objects,
-        fourcc,
-        modifier,
-        planes,
-    } = &frame.buffer
-    else {
+    let FrameBuffer::Dmabuf { objects, fourcc, modifier, planes } = &frame.buffer else {
         return Err(EncodeError("a shared-memory frame cannot be mapped".into()));
     };
     let read = (origin.0 + size.0, origin.1 + size.1);
@@ -968,12 +911,7 @@ pub(super) fn read_rgb(
             f(data, *stride);
             Ok(())
         }
-        FrameBuffer::Dmabuf {
-            objects,
-            modifier,
-            planes,
-            ..
-        } => {
+        FrameBuffer::Dmabuf { objects, modifier, planes, .. } => {
             if *modifier != DRM_FORMAT_MOD_LINEAR {
                 return Err(EncodeError(format!(
                     "modifier {modifier:#x} cannot be read by the CPU"
@@ -1006,10 +944,7 @@ pub(super) fn map(drm: &frame::Video, mapped: &Ref, gpu: Gpu) -> Result<frame::V
         let o = out.as_mut_ptr();
         (*o).hw_frames_ctx = mapped.new_ref();
         (*o).format = gpu.pixel().0;
-        check(
-            ffi::av_hwframe_map(o, drm.as_ptr(), flags as i32),
-            "dma-buf map",
-        )?;
+        check(ffi::av_hwframe_map(o, drm.as_ptr(), flags as i32), "dma-buf map")?;
     }
     Ok(out)
 }
@@ -1053,10 +988,7 @@ fn graph(
         (*par).format = gpu.pixel().0;
         (*par).width = w as i32;
         (*par).height = h as i32;
-        (*par).time_base = ffi::AVRational {
-            num: 1,
-            den: frame_rate.max(1) as i32,
-        };
+        (*par).time_base = ffi::AVRational { num: 1, den: frame_rate.max(1) as i32 };
         (*par).sample_aspect_ratio = ffi::AVRational { num: 1, den: 1 };
         (*par).color_space = space;
         (*par).color_range = range;
@@ -1064,27 +996,16 @@ fn graph(
         let ret = ffi::av_buffersrc_parameters_set(source, par);
         ffi::av_free(par as *mut _);
         check(ret, "conversion source")?;
-        check(
-            ffi::avfilter_init_str(source, ptr::null()),
-            "conversion source",
-        )?;
+        check(ffi::avfilter_init_str(source, ptr::null()), "conversion source")?;
         let converter = alloc(&convert, c"convert")?;
         (*converter).hw_device_ctx = device.new_ref();
-        check(
-            ffi::avfilter_init_str(converter, options.as_ptr()),
-            convert.name(),
-        )?;
+        check(ffi::avfilter_init_str(converter, options.as_ptr()), convert.name())?;
         let out = alloc(&sink, c"out")?;
         check(ffi::avfilter_init_str(out, ptr::null()), "conversion sink")?;
-        check(
-            ffi::avfilter_link(source, 0, converter, 0),
-            "conversion link",
-        )?;
+        check(ffi::avfilter_link(source, 0, converter, 0), "conversion link")?;
         check(ffi::avfilter_link(converter, 0, out, 0), "conversion link")?;
     }
-    graph
-        .validate()
-        .map_err(|e| EncodeError(format!("conversion graph: {e}")))?;
+    graph.validate().map_err(|e| EncodeError(format!("conversion graph: {e}")))?;
     Ok(graph)
 }
 
@@ -1093,19 +1014,9 @@ fn filter(
     input: &frame::Video,
 ) -> Result<frame::Video, EncodeError> {
     let err = |e: ffmpeg::Error| EncodeError(format!("colour conversion: {e}"));
-    graph
-        .get("in")
-        .expect("the graph's source")
-        .source()
-        .add(input)
-        .map_err(err)?;
+    graph.get("in").expect("the graph's source").source().add(input).map_err(err)?;
     let mut out = frame::Video::empty();
-    graph
-        .get("out")
-        .expect("the graph's sink")
-        .sink()
-        .frame(&mut out)
-        .map_err(err)?;
+    graph.get("out").expect("the graph's sink").sink().frame(&mut out).map_err(err)?;
     Ok(out)
 }
 
@@ -1155,10 +1066,7 @@ mod tests {
 
     /// Plane `i` without its row padding.
     fn rows(f: &frame::Video, i: usize, bytes: usize, rows: usize) -> Vec<u8> {
-        (0..rows)
-            .flat_map(|r| &f.data(i)[r * f.stride(i)..][..bytes])
-            .copied()
-            .collect()
+        (0..rows).flat_map(|r| &f.data(i)[r * f.stride(i)..][..bytes]).copied().collect()
     }
 
     #[test]
@@ -1344,25 +1252,16 @@ mod tests {
             let asked = Instant::now();
             assert!(answers.get(1, Instant::now, twice).is_err());
             let took = asked.elapsed();
-            assert!(
-                took < Duration::from_millis(500),
-                "a caller after the deadline: {took:?}"
-            );
+            assert!(took < Duration::from_millis(500), "a caller after the deadline: {took:?}");
             assert_eq!(answers.get(2, Instant::now, || Ok(false)).ok(), Some(false));
-            let due = answers
-                .due(|&k| k == 1)
-                .expect("a running check is pending");
+            let due = answers.due(|&k| k == 1).expect("a running check is pending");
             assert!(due <= asked, "due at the check's deadline");
             release.send(()).unwrap();
             assert_eq!(hung.join().unwrap().ok(), Some(true));
         });
         assert_eq!(answers.due(|_| true), None, "an answer is kept");
         let kept = answers.get(1, Instant::now, || panic!("checked again"));
-        assert_eq!(
-            kept.ok(),
-            Some(true),
-            "the answer of the check that ended late is kept"
-        );
+        assert_eq!(kept.ok(), Some(true), "the answer of the check that ended late is kept");
     }
 
     #[test]
@@ -1380,9 +1279,7 @@ mod tests {
             });
             on_start.recv().unwrap();
             let waiter = s.spawn(move || {
-                answers.get(1, Instant::now, || {
-                    panic!("checked before the retry is due")
-                })
+                answers.get(1, Instant::now, || panic!("checked before the retry is due"))
             });
             let key = answers.keys.lock().unwrap()[&1].clone();
             let parked = Instant::now() + Duration::from_secs(10);
@@ -1395,11 +1292,7 @@ mod tests {
             assert_eq!(waiter.join().unwrap().unwrap_err().0, "the check panicked");
         });
         let due = Instant::now() + RETRY_AFTER[0];
-        assert_eq!(
-            answers.get(1, || due, || Ok(true)).ok(),
-            Some(true),
-            "a retry answers"
-        );
+        assert_eq!(answers.get(1, || due, || Ok(true)).ok(), Some(true), "a retry answers");
     }
 
     /// The test pattern converted to NV12, with red and blue traded when `traded`, and its
@@ -1452,9 +1345,8 @@ mod tests {
         let read_stretched = read(&stretched).unwrap();
         let mut tiled = converted_pattern(false, true);
         let (side, stride) = (probe::TEST_SIDE as usize, tiled.stride(0));
-        let linear: Vec<u8> = (0..side)
-            .flat_map(|y| tiled.data(0)[y * stride..y * stride + side].to_vec())
-            .collect();
+        let linear: Vec<u8> =
+            (0..side).flat_map(|y| tiled.data(0)[y * stride..y * stride + side].to_vec()).collect();
         // The LINEAR rows read as Y-tiled: 128-byte by 32-row tiles of 16-byte columns.
         for y in 0..side {
             for x in 0..side {
@@ -1463,11 +1355,7 @@ mod tests {
                 tiled.data_mut(0)[y * stride + x] = linear[at];
             }
         }
-        assert_eq!(
-            read(&tiled).unwrap(),
-            Read::Missing,
-            "a LINEAR picture read as Y-tiled"
-        );
+        assert_eq!(read(&tiled).unwrap(), Read::Missing, "a LINEAR picture read as Y-tiled");
         assert!(
             matches!(read_stretched, Read::Levels(..)),
             "luma at other levels: {read_stretched:?}"

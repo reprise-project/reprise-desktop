@@ -32,9 +32,8 @@ pub fn group(
     content_type: Option<&str>,
     default: Option<&DesktopId>,
 ) -> (Vec<Program>, Vec<Program>) {
-    let opens: Vec<usize> = content_type
-        .map(|m| reprisefs::apps::declares(apps, m))
-        .unwrap_or_default();
+    let opens: Vec<usize> =
+        content_type.map(|m| reprisefs::apps::declares(apps, m)).unwrap_or_default();
     let default = listed_id(choices, apps, default);
     let picks = picks(choices, apps);
     let (mut rec, mut oth) = (Vec::new(), Vec::new());
@@ -52,21 +51,12 @@ pub fn group(
                 icon: apps[i].icon.clone(),
                 tell: apps[i].id.stem().into(),
             },
-            None => Program {
-                id: id.clone(),
-                name: id.clone(),
-                icon: None,
-                tell: id.clone(),
-            },
+            None => Program { id: id.clone(), name: id.clone(), icon: None, tell: id.clone() },
         };
         let recommended = content_type.is_none()
             || at.is_some_and(|i| opens.contains(&i))
             || default.as_ref().is_some_and(|d| Some(d) == full.as_ref());
-        if recommended {
-            rec.push(p)
-        } else {
-            oth.push(p)
-        }
+        if recommended { rec.push(p) } else { oth.push(p) }
     }
     rec.sort_by_key(|p| p.name.to_lowercase());
     oth.sort_by_key(|p| p.name.to_lowercase());
@@ -102,9 +92,7 @@ fn listed_id(choices: &[String], apps: &[AppEntry], id: Option<&DesktopId>) -> O
 /// The choice whose row stands for `id` ([`listed_id`]).
 fn row_for<'a>(choices: &'a [String], apps: &[AppEntry], id: &DesktopId) -> Option<&'a String> {
     let listed = listed_id(choices, apps, Some(id))?;
-    choices
-        .iter()
-        .find(|c| DesktopId::named(c).as_ref() == Some(&listed))
+    choices.iter().find(|c| DesktopId::named(c).as_ref() == Some(&listed))
 }
 
 /// Browse... is greyed, as the answer must be one of the caller's ids.
@@ -119,10 +107,7 @@ fn chooser(input: &Input, apps: &[AppEntry], default: Option<&DesktopId>) -> Ope
         ow.select_id(id);
     }
     ow.browse_enabled = false;
-    ow.always = Check {
-        on: false,
-        enabled: input.content_type.is_some(),
-    };
+    ow.always = Check { on: false, enabled: input.content_type.is_some() };
     if let Some(last) = &input.last_choice {
         let row = DesktopId::named(last).and_then(|d| row_for(&input.choices, apps, &d));
         ow.select_id(row.unwrap_or(last));
@@ -196,10 +181,7 @@ impl Choose {
         }
         self.out.lock().unwrap().choice = Some(id);
         self.picked = true;
-        Reply {
-            handoffs: 1,
-            ..Default::default()
-        }
+        Reply { handoffs: 1, ..Default::default() }
     }
 
     /// The chooser laid out in the window's client, which the work area may hold shorter than
@@ -207,15 +189,11 @@ impl Choose {
     fn layout(&mut self, ctx: &Ctx) -> openwith::Layout {
         self.ow.room = Some(ctx.size.1);
         let forms = ctx.forms();
-        self.ow
-            .layout(&ctx.text, forms.fonts.size_px, (0, 0), &forms.controls())
+        self.ow.layout(&ctx.text, forms.fonts.size_px, (0, 0), &forms.controls())
     }
 
     fn quit() -> Reply {
-        Reply {
-            quit: true,
-            ..Default::default()
-        }
+        Reply { quit: true, ..Default::default() }
     }
 }
 
@@ -268,8 +246,7 @@ impl App for Choose {
             ev if !armed(&mut self.arm, &ev, Instant::now()) => return Reply::none(),
             ev => {
                 let lay = self.layout(ctx);
-                self.input_state
-                    .event(&mut self.ow, &lay, &ev, &ctx.theme.metrics)
+                self.input_state.event(&mut self.ow, &lay, &ev, &ctx.theme.metrics)
             }
         };
         match out {
@@ -291,10 +268,7 @@ impl App for Choose {
         self.ow.draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.forms().paint()
-            },
+            &Paint { s: 1, ..ctx.forms().paint() },
             &lay,
             self.icon.as_ref(),
             &rows,
@@ -343,9 +317,7 @@ pub fn run_dialog() {
         }
     });
     let Some(input) = rx.recv().ok().and_then(|d| {
-        toml::from_str::<Input>(&d)
-            .map_err(|e| log::warn!("appchoose input: {e}"))
-            .ok()
+        toml::from_str::<Input>(&d).map_err(|e| log::warn!("appchoose input: {e}")).ok()
     }) else {
         return;
     };
@@ -437,14 +409,8 @@ mod tests {
         ];
         let choices = vec!["zed".into(), "vim".into(), "ark.desktop".into()];
         let (rec, oth) = group(&choices, &apps, Some("text/plain"), None);
-        assert_eq!(
-            rec.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
-            ["vim"]
-        );
-        assert_eq!(
-            oth.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
-            ["ark.desktop", "zed"]
-        );
+        assert_eq!(rec.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["vim"]);
+        assert_eq!(oth.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["ark.desktop", "zed"]);
         assert_eq!(rec[0].name, "Vim");
         assert_eq!(rec[0].icon.as_deref(), Some("Vim-icon"));
     }
@@ -489,25 +455,15 @@ mod tests {
 
     #[test]
     fn a_link_keeps_its_link_heading_in_the_chooser() {
-        let input = Input {
-            choices: vec!["firefox".into()],
-            link: true,
-            ..Default::default()
-        };
+        let input = Input { choices: vec!["firefox".into()], link: true, ..Default::default() };
         assert_eq!(chooser(&input, &[], None).target, openwith::Target::Link);
-        let file = Input {
-            link: false,
-            ..input
-        };
+        let file = Input { link: false, ..input };
         assert_eq!(chooser(&file, &[], None).target, openwith::Target::File);
     }
 
     #[test]
     fn the_type_s_default_is_recommended_and_picked_unless_last_choice_is_offered() {
-        let apps = vec![
-            e("vim.desktop", "Vim", &["text/plain"]),
-            e("zed.desktop", "Zed", &[]),
-        ];
+        let apps = vec![e("vim.desktop", "Vim", &["text/plain"]), e("zed.desktop", "Zed", &[])];
         let input = Input {
             content_type: Some("text/plain".into()),
             choices: vec!["vim".into(), "zed".into()],
@@ -518,10 +474,7 @@ mod tests {
         assert_eq!(names, [&openwith::recommended(), "Vim", "Zed"]);
         assert_eq!(ow.chosen().map(|p| p.id.as_str()), Some("zed"));
         let ow = chooser(
-            &Input {
-                last_choice: Some("vim".into()),
-                ..input.clone()
-            },
+            &Input { last_choice: Some("vim".into()), ..input.clone() },
             &apps,
             Some(&"zed.desktop".parse().unwrap()),
         );
@@ -545,27 +498,14 @@ mod tests {
         apps[0].shown = false;
         let input = Input {
             content_type: Some(mail.into()),
-            choices: vec![
-                "thunderbird".into(),
-                "thunderbird_thunderbird".into(),
-                "mutt".into(),
-            ],
+            choices: vec!["thunderbird".into(), "thunderbird_thunderbird".into(), "mutt".into()],
             ..Default::default()
         };
         let ow = chooser(&input, &apps, Some(&"thunderbird.desktop".parse().unwrap()));
         let names: Vec<&str> = ow.list.rows.iter().map(|r| r.label()).collect();
-        assert_eq!(
-            names,
-            [&openwith::recommended(), "Mutt", "Thunderbird Mail"]
-        );
-        assert_eq!(
-            ow.chosen().map(|p| p.id.as_str()),
-            Some("thunderbird_thunderbird")
-        );
-        let last = Input {
-            last_choice: Some("thunderbird".into()),
-            ..input.clone()
-        };
+        assert_eq!(names, [&openwith::recommended(), "Mutt", "Thunderbird Mail"]);
+        assert_eq!(ow.chosen().map(|p| p.id.as_str()), Some("thunderbird_thunderbird"));
+        let last = Input { last_choice: Some("thunderbird".into()), ..input.clone() };
         let ow = chooser(&last, &apps, Some(&"mutt.desktop".parse().unwrap()));
         assert_eq!(
             ow.chosen().map(|p| p.id.as_str()),
@@ -576,10 +516,7 @@ mod tests {
 
     #[test]
     fn an_update_regroups_the_list_and_keeps_the_pick() {
-        let apps = vec![
-            e("vim.desktop", "Vim", &["text/plain"]),
-            e("zed.desktop", "Zed", &[]),
-        ];
+        let apps = vec![e("vim.desktop", "Vim", &["text/plain"]), e("zed.desktop", "Zed", &[])];
         let input = Input {
             content_type: Some("text/plain".into()),
             choices: vec!["zed".into()],
@@ -587,44 +524,22 @@ mod tests {
             ..Default::default()
         };
         let mut app = choose(input, apps);
-        let update = Update {
-            choices: vec!["vim".into(), "zed".into(), "ark".into()],
-        };
-        app.pending
-            .lock()
-            .unwrap()
-            .push(toml::to_string(&update).unwrap());
+        let update = Update { choices: vec!["vim".into(), "zed".into(), "ark".into()] };
+        app.pending.lock().unwrap().push(toml::to_string(&update).unwrap());
         app.apply_updates();
         let names: Vec<&str> = app.ow.list.rows.iter().map(|r| r.label()).collect();
-        assert_eq!(
-            names,
-            [
-                &openwith::recommended(),
-                "Vim",
-                &openwith::others(),
-                "ark",
-                "Zed"
-            ]
-        );
+        assert_eq!(names, [&openwith::recommended(), "Vim", &openwith::others(), "ark", "Zed"]);
         assert_eq!(app.ow.chosen().map(|p| p.id.as_str()), Some("zed"));
         assert_eq!(app.input.choices, update.choices);
         assert_eq!(app.row_icons.len(), 5, "one icon slot per row");
-        assert!(
-            app.pending.lock().unwrap().is_empty(),
-            "the update is used up"
-        );
+        assert!(app.pending.lock().unwrap().is_empty(), "the update is used up");
     }
 
     #[test]
     fn enter_chooses_only_once_the_chooser_has_had_the_keyboard_for_its_wait() {
         use repriseapp::{KeyInput, Mods};
         const RETURN: u32 = 0xff0d;
-        let key = || KeyInput {
-            sym: RETURN,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        };
+        let key = || KeyInput { sym: RETURN, utf8: None, mods: Mods::default(), edit: None };
         let input = Input {
             choices: vec!["zed".into()],
             last_choice: Some("zed".into()),
@@ -641,16 +556,12 @@ mod tests {
         );
         assert_eq!(app.out.lock().unwrap().choice, None);
         app.event(repriseapp::MAIN, Event::KeyUp(key()), &mut ctx);
-        app.arm
-            .focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
+        app.arm.focused(Instant::now() - reprisekit::controls::form::CONSENT_ARM);
         let armed = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
         assert_eq!(armed.handoffs, 1, "the pick asks for its own token");
         let again = app.event(repriseapp::MAIN, Event::Key(key()), &mut ctx);
         assert_eq!((again.handoffs, again.quit), (0, false), "picked once");
-        let handoff = reprisebus::instance::Handoff {
-            token: Some("t".into()),
-            by_key: true,
-        };
+        let handoff = reprisebus::instance::Handoff { token: Some("t".into()), by_key: true };
         let handed = app.event(repriseapp::MAIN, Event::Handoff(handoff), &mut ctx);
         assert!(handed.quit);
         let out = app.out.lock().unwrap().clone();
@@ -665,15 +576,8 @@ mod tests {
         let mut ctx = crate::dialog::test_ctx(200);
         let reply = app.event(repriseapp::MAIN, Event::Resized, &mut ctx);
         let want = openwith::client(&ctx.forms().controls());
-        assert_ne!(
-            want,
-            openwith::client(&crate::dialog::test_ctx(100).forms().controls())
-        );
-        assert_eq!(
-            reply.size,
-            Some(want),
-            "the fixed chooser asks for its 200% size"
-        );
+        assert_ne!(want, openwith::client(&crate::dialog::test_ctx(100).forms().controls()));
+        assert_eq!(reply.size, Some(want), "the fixed chooser asks for its 200% size");
     }
 
     #[test]
@@ -685,59 +589,38 @@ mod tests {
         std::fs::write(&png, reprisekit::raster::to_png(&c)).unwrap();
         let mut zed = e("zed.desktop", "Zed", &[]);
         zed.icon = Some(png.display().to_string());
-        let input = Input {
-            choices: vec!["zed".into()],
-            ..Default::default()
-        };
+        let input = Input { choices: vec!["zed".into()], ..Default::default() };
         let mut app = choose(input, vec![zed]);
         for text_size in [100, 200, 100] {
             let ctx = crate::dialog::test_ctx(text_size);
             let (w, h) = openwith::client(&ctx.forms().controls());
             app.draw(repriseapp::MAIN, &mut Canvas::new(w as u32, h as u32), &ctx);
             let want = grouplist::icon_px(ctx.forms().controls().text);
-            let sizes: Vec<_> = (app.row_icons.iter().flatten())
-                .map(|c| (c.width, c.height))
-                .collect();
+            let sizes: Vec<_> =
+                (app.row_icons.iter().flatten()).map(|c| (c.width, c.height)).collect();
             assert_eq!(sizes, [(want as u32, want as u32)], "at {text_size}%");
         }
     }
 
     #[test]
     fn a_chooser_held_short_by_the_work_area_keeps_ok_and_cancel_inside() {
-        let input = Input {
-            choices: (0..20).map(|i| format!("app{i}")).collect(),
-            ..Default::default()
-        };
+        let input =
+            Input { choices: (0..20).map(|i| format!("app{i}")).collect(), ..Default::default() };
         let mut app = choose(input, Vec::new());
         let ctx = crate::dialog::test_ctx(125);
         let (w, h) = openwith::client(&ctx.forms().controls());
         let ctx = ctx.with_size((w, h - 41));
         let lay = app.layout(&ctx);
-        for (r, what) in [
-            (lay.ok, "OK"),
-            (lay.cancel, "Cancel"),
-            (lay.check, "the box"),
-        ] {
+        for (r, what) in [(lay.ok, "OK"), (lay.cancel, "Cancel"), (lay.check, "the box")] {
             assert!(r.bottom() <= h - 41, "{what} ends inside the client: {r:?}");
         }
         let full = app.layout(&ctx.with_size((w, h)));
-        assert_eq!(
-            full.ok.bottom() - lay.ok.bottom(),
-            41,
-            "the list gives up the 41 px"
-        );
+        assert_eq!(full.ok.bottom() - lay.ok.bottom(), 41, "the list gives up the 41 px");
     }
 
     #[test]
     fn the_box_greys_without_a_type_and_browse_is_always_greyed() {
-        let ow = chooser(
-            &Input {
-                choices: vec!["a".into()],
-                ..Default::default()
-            },
-            &[],
-            None,
-        );
+        let ow = chooser(&Input { choices: vec!["a".into()], ..Default::default() }, &[], None);
         assert!(!ow.always.enabled);
         assert!(!ow.browse_enabled);
         let ow = chooser(

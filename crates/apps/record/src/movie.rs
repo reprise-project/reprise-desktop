@@ -128,8 +128,7 @@ impl Movie {
         out: &mut Vec<Packet>,
     ) -> Result<(), CodeError> {
         let mut picture = (self.converter.convert(frame)).map_err(CodeError::Unreadable)?;
-        self.send(&mut picture, pts, out)
-            .map_err(CodeError::Encoder)?;
+        self.send(&mut picture, pts, out).map_err(CodeError::Encoder)?;
         self.last = Some((picture, pts));
         self.changed = pts;
         Ok(())
@@ -165,14 +164,9 @@ impl Movie {
         });
         let from = out.len();
         self.encoder.send(picture, pts, out)?;
-        let coded = out[from..]
-            .iter()
-            .filter(|p| p.is_key())
-            .filter_map(|p| p.pts());
+        let coded = out[from..].iter().filter(|p| p.is_key()).filter_map(|p| p.pts());
         self.last_key = self.last_key.max(coded.max());
-        self.given = self
-            .given
-            .max(out[from..].iter().filter_map(|p| p.pts()).max());
+        self.given = self.given.max(out[from..].iter().filter_map(|p| p.pts()).max());
         if key {
             self.last_key = Some(pts);
         }
@@ -201,28 +195,14 @@ mod tests {
     }
 
     fn coding(codec: Codec, rate: RateControl) -> Coding {
-        Coding {
-            codec,
-            rate,
-            rate_hint: 60,
-            keyframe_s: 4,
-        }
+        Coding { codec, rate, rate_hint: 60, keyframe_s: 4 }
     }
 
     fn open_with(coding: Coding, size: (u32, u32), origin: (u32, u32)) -> Movie {
         ffmpeg::util::log::set_level(ffmpeg::util::log::Level::Quiet);
         let node = Path::new(reprisevideo::encode::probe::RENDER_NODE);
         let frame = (size.0.max(64), size.1.max(48));
-        Movie::open(
-            Backend::Software,
-            &coding,
-            node,
-            XRGB8888,
-            frame,
-            size,
-            origin,
-        )
-        .unwrap()
+        Movie::open(Backend::Software, &coding, node, XRGB8888, frame, size, origin).unwrap()
     }
 
     fn x264(size: (u32, u32), origin: (u32, u32)) -> Movie {
@@ -241,12 +221,8 @@ mod tests {
         let extradata = unsafe { (*movie.encoder().as_ptr()).extradata_size };
         assert!(extradata > 0, "SPS and PPS for the container's header");
         let mut out = Vec::new();
-        movie
-            .code(&frame((64, 48), (200, 40, 40)), 0, &mut out)
-            .unwrap();
-        movie
-            .code(&frame((64, 48), (40, 200, 40)), 250, &mut out)
-            .unwrap();
+        movie.code(&frame((64, 48), (200, 40, 40)), 0, &mut out).unwrap();
+        movie.code(&frame((64, 48), (40, 200, 40)), 250, &mut out).unwrap();
         movie.finish(1000, &mut out).unwrap();
         let pts: Vec<_> = out.iter().map(|p| p.pts()).collect();
         assert_eq!(pts, [Some(0), Some(250), Some(1000)]);
@@ -261,10 +237,7 @@ mod tests {
         assert!(!movie.cut_on_gpu());
         assert!(movie.takes(&frame((64, 48), (0, 0, 0)), (33, 21)));
         assert!(!movie.takes(&frame((64, 48), (0, 0, 0)), (40, 21)));
-        assert!(
-            !movie.takes(&frame((80, 48), (0, 0, 0)), (33, 21)),
-            "a frame of another size"
-        );
+        assert!(!movie.takes(&frame((80, 48), (0, 0, 0)), (33, 21)), "a frame of another size");
     }
 
     #[test]
@@ -272,9 +245,7 @@ mod tests {
         for codec in Codec::ALL {
             let mut movie = software(codec, RateControl::Quality(55), (64, 64));
             let mut out = Vec::new();
-            movie
-                .code(&frame((64, 64), (200, 40, 40)), 0, &mut out)
-                .unwrap();
+            movie.code(&frame((64, 64), (200, 40, 40)), 0, &mut out).unwrap();
             movie.finish(500, &mut out).unwrap();
             let pts: Vec<_> = out.iter().map(|p| p.pts()).collect();
             assert_eq!(pts, [Some(0), Some(500)], "{}", codec.label());
@@ -289,9 +260,7 @@ mod tests {
         let mut out = Vec::new();
         movie.repeat(10, &mut out).unwrap();
         assert!(out.is_empty(), "nothing to repeat yet");
-        movie
-            .code(&frame((64, 64), (40, 200, 40)), 0, &mut out)
-            .unwrap();
+        movie.code(&frame((64, 64), (40, 200, 40)), 0, &mut out).unwrap();
         movie.repeat(33, &mut out).unwrap();
         movie.finish(66, &mut out).unwrap();
         let pts: Vec<_> = out.iter().map(|p| p.pts()).collect();
@@ -313,31 +282,18 @@ mod tests {
 
     #[test]
     fn sparse_changes_get_a_keyframe_once_the_interval_has_passed() {
-        let rates = [
-            RateControl::Quality(55),
-            RateControl::Average(2000),
-            RateControl::Constant(2000),
-        ];
+        let rates =
+            [RateControl::Quality(55), RateControl::Average(2000), RateControl::Constant(2000)];
         for (codec, rate) in Codec::ALL.into_iter().flat_map(|c| rates.map(|r| (c, r))) {
-            let coding = Coding {
-                codec,
-                rate,
-                rate_hint: 30,
-                keyframe_s: 1,
-            };
+            let coding = Coding { codec, rate, rate_hint: 30, keyframe_s: 1 };
             let mut movie = open_with(coding, (64, 64), (0, 0));
             let mut out = Vec::new();
             for (i, ms) in (0..=2400).step_by(400).enumerate() {
                 let v = 100 + 3 * i as u8;
-                movie
-                    .code(&frame((64, 64), (v, v, v)), ms, &mut out)
-                    .unwrap();
+                movie.code(&frame((64, 64), (v, v, v)), ms, &mut out).unwrap();
             }
             movie.finish(2400, &mut out).unwrap();
-            let keys: Vec<_> = (out.iter())
-                .filter(|p| p.is_key())
-                .map(|p| p.pts())
-                .collect();
+            let keys: Vec<_> = (out.iter()).filter(|p| p.is_key()).map(|p| p.pts()).collect();
             assert_eq!(
                 keys,
                 [Some(0), Some(1200), Some(2400)],

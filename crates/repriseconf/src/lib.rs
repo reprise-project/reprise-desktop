@@ -53,10 +53,7 @@ pub fn config_path() -> PathBuf {
 
 /// The compositor's state file, `$XDG_STATE_HOME/reprise/state.toml`.
 pub fn state_path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("state.toml")
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join("state.toml")
 }
 
 /// Where the compositor keeps copies of the configured backgrounds ([`reprisefs::keptpicture`]).
@@ -111,12 +108,7 @@ fn current_at(
         };
         let base = last_here.map(|l| (l.cfg.clone(), l.table.clone()));
         let (cfg, table) = parsed(&path, text, base);
-        let next = Last {
-            path,
-            stamp,
-            cfg: cfg.clone(),
-            table,
-        };
+        let next = Last { path, stamp, cfg: cfg.clone(), table };
         *last = Some(next);
         cfg
     })
@@ -197,11 +189,8 @@ pub struct ThumbnailCache {
 }
 
 impl ThumbnailCache {
-    pub const DEFAULT: ThumbnailCache = ThumbnailCache {
-        enabled: true,
-        max_mb: 512,
-        external_thumbnailers: true,
-    };
+    pub const DEFAULT: ThumbnailCache =
+        ThumbnailCache { enabled: true, max_mb: 512, external_thumbnailers: true };
     /// A thumbnail is at most 64 KiB of pixels at scale 1, 256 KiB at scale 2 and 1 MiB
     /// at its largest.
     pub const MAX_MB: std::ops::RangeInclusive<u32> = 1..=4096;
@@ -361,10 +350,7 @@ pub fn get<'a>(doc: &'a DocumentMut, key: &Key) -> Option<&'a Item> {
 }
 
 fn prefix_of(d: &Decor) -> String {
-    d.prefix()
-        .and_then(|s| s.as_str())
-        .unwrap_or_default()
-        .to_string()
+    d.prefix().and_then(|s| s.as_str()).unwrap_or_default().to_string()
 }
 
 fn segments(path: &str) -> impl Iterator<Item = &str> {
@@ -404,11 +390,7 @@ pub fn remove(doc: &mut DocumentMut, key: &Key) {
     }
     let prefix = entry_prefix(table, key.name);
     let top_table = key.table.is_empty() && table.get(key.name).is_some_and(|i| !i.is_value());
-    let next = table
-        .iter()
-        .map(|(n, _)| n.to_string())
-        .skip_while(|n| n != key.name)
-        .nth(1);
+    let next = table.iter().map(|(n, _)| n.to_string()).skip_while(|n| n != key.name).nth(1);
     if let Some(t) = table_of_mut(doc, key.table) {
         t.remove(key.name);
     }
@@ -434,20 +416,14 @@ fn entry_prefix(t: &dyn TableLike, name: &str) -> String {
         Some(Item::ArrayOfTables(a)) => {
             a.get(0).map(|tb| prefix_of(tb.decor())).unwrap_or_default()
         }
-        _ => t
-            .key(name)
-            .map(|k| prefix_of(k.leaf_decor()))
-            .unwrap_or_default(),
+        _ => t.key(name).map(|k| prefix_of(k.leaf_decor())).unwrap_or_default(),
     }
 }
 
 fn prepend_entry_prefix(t: &mut dyn TableLike, name: &str, prefix: &str) {
     let join = |old: String| {
-        let old = if prefix.ends_with("\n\n") {
-            old.trim_start_matches('\n').to_string()
-        } else {
-            old
-        };
+        let old =
+            if prefix.ends_with("\n\n") { old.trim_start_matches('\n').to_string() } else { old };
         format!("{prefix}{old}")
     };
     match t.get_mut(name) {
@@ -508,11 +484,7 @@ fn after_table(doc: &DocumentMut, table: &str) -> Option<(String, String)> {
             })
             .cloned()
     } else {
-        names
-            .iter()
-            .position(|n| n == name)
-            .and_then(|i| names.get(i + 1))
-            .cloned()
+        names.iter().position(|n| n == name).and_then(|i| names.get(i + 1)).cloned()
     };
     match next {
         Some(next) => Some((parent.to_string(), next)),
@@ -678,19 +650,13 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("a.toml");
         std::fs::create_dir_all(dir.join("a.toml.bad-3")).unwrap();
-        for (text, copy) in [
-            ("x", "a.toml.bad"),
-            ("x", "a.toml.bad"),
-            ("y", "a.toml.bad-2"),
-            ("z", "a.toml.bad-4"),
-        ] {
+        for (text, copy) in
+            [("x", "a.toml.bad"), ("x", "a.toml.bad"), ("y", "a.toml.bad-2"), ("z", "a.toml.bad-4")]
+        {
             std::fs::write(&path, text).unwrap();
             assert_eq!(keep_bad(&path).unwrap(), dir.join(copy));
         }
-        assert_eq!(
-            std::fs::read_to_string(dir.join("a.toml.bad")).unwrap(),
-            "x"
-        );
+        assert_eq!(std::fs::read_to_string(dir.join("a.toml.bad")).unwrap(), "x");
         let long = dir.join("a".repeat(252));
         std::fs::write(&long, "x").unwrap();
         assert!(keep_bad(&long).is_err(), "no copy's name is taken");
@@ -749,10 +715,7 @@ external_thumbnailers = false
         assert!(c.confirm_scripts);
         assert!(!c.recent_files);
         assert!(c.location);
-        assert_eq!(
-            c.glass.color,
-            reprisekit::theme::Color::rgb(0x10, 0x20, 0x30)
-        );
+        assert_eq!(c.glass.color, reprisekit::theme::Color::rgb(0x10, 0x20, 0x30));
         assert_eq!(c.theme.fonts.shell_dlg, None);
         assert_eq!(c.theme.fonts.family, d.theme.fonts.family);
         assert_eq!(c.theme.fonts.antialias, d.theme.fonts.antialias);
@@ -811,11 +774,7 @@ external_thumbnailers = false
         write_atomic(&path, "[remote_desktop]\nport = 4000\nmax_viewers = 2\n").unwrap();
         assert_eq!((read().port, read().max_viewers), (4000, 2));
         write_atomic(&path, "[remote_desktop]\nport = 70000\nmax_viewers = 3\n").unwrap();
-        assert_eq!(
-            (read().port, read().max_viewers),
-            (4000, 3),
-            "the bad port keeps 4000"
-        );
+        assert_eq!((read().port, read().max_viewers), (4000, 3), "the bad port keeps 4000");
         write_atomic(&path, "[remote_desktop\nport = 4001\n").unwrap();
         assert_eq!((read().port, read().max_viewers), (4000, 3), "not TOML");
         std::fs::write(&path, b"[remote_desktop]\nport = 4002\n\xff\n").unwrap();
@@ -878,10 +837,7 @@ external_thumbnailers = false
             std::fs::write(&at, "terminal = \"st\"\n").unwrap();
             let until = std::time::Instant::now() + LONG;
             while checks.stuck() {
-                assert!(
-                    std::time::Instant::now() < until,
-                    "the check never finished"
-                );
+                assert!(std::time::Instant::now() < until, "the check never finished");
                 std::thread::yield_now();
             }
             std::fs::remove_file(&at).unwrap();
@@ -936,10 +892,7 @@ external_thumbnailers = false
         };
         let set = warn("# mine\n[taskbar]\nheight = 30\n", 25).unwrap();
         assert_eq!(read(&set).bluetooth.battery_warning, 25);
-        assert!(
-            set.contains("# mine\n[taskbar]\nheight = 30\n"),
-            "the rest of the file stays"
-        );
+        assert!(set.contains("# mine\n[taskbar]\nheight = 30\n"), "the rest of the file stays");
         let back = warn(&set, 15).unwrap();
         assert!(!back.contains("bluetooth"), "{back}");
         assert!(warn("[bluetooth\n", 25).is_err());
@@ -969,10 +922,7 @@ external_thumbnailers = false
     fn saving_the_automatic_time_zone_writes_only_on() {
         let set = with_auto_time_zone("# mine\n[taskbar]\nheight = 30\n", true).unwrap();
         assert!(read(&set).auto_time_zone);
-        assert!(
-            set.contains("# mine\n[taskbar]\nheight = 30\n"),
-            "the rest of the file stays"
-        );
+        assert!(set.contains("# mine\n[taskbar]\nheight = 30\n"), "the rest of the file stays");
         let back = with_auto_time_zone(&set, false).unwrap();
         assert!(!back.contains("time_zone"), "{back}");
     }
@@ -995,9 +945,7 @@ external_thumbnailers = false
             })
         };
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let second = edit::<()>(&path, |text| Ok(format!("{text}b = 2\n")))
-            .unwrap()
-            .unwrap();
+        let second = edit::<()>(&path, |text| Ok(format!("{text}b = 2\n"))).unwrap().unwrap();
         slow.join().unwrap();
         assert_eq!(second, "a = 1\nb = 2\n");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "a = 1\nb = 2\n");
@@ -1018,16 +966,9 @@ external_thumbnailers = false
         let before = std::fs::metadata(&path).unwrap().ino();
         let r = edit::<()>(&path, |text| Ok(text.to_string())).unwrap();
         assert_eq!(r, Ok("a = 1\n".to_string()));
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().ino(),
-            before,
-            "the file was not replaced"
-        );
+        assert_eq!(std::fs::metadata(&path).unwrap().ino(), before, "the file was not replaced");
         let absent = dir.join("absent.toml");
-        assert_eq!(
-            edit::<()>(&absent, |_| Ok(String::new())).unwrap(),
-            Ok(String::new())
-        );
+        assert_eq!(edit::<()>(&absent, |_| Ok(String::new())).unwrap(), Ok(String::new()));
         assert!(!absent.exists(), "no empty file is created");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1046,17 +987,9 @@ external_thumbnailers = false
 
         write_atomic(&link, "new").unwrap();
 
-        assert!(
-            std::fs::symlink_metadata(&link)
-                .unwrap()
-                .file_type()
-                .is_symlink()
-        );
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "new");
-        assert_eq!(
-            std::fs::metadata(&real).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        assert_eq!(std::fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1087,11 +1020,7 @@ external_thumbnailers = false
     fn set_refuses_to_replace_a_scalar_with_a_table() {
         let mut d = doc("idle = 5
 ");
-        let err = set(
-            &mut d,
-            &key("idle.battery", "suspend_after"),
-            Value::from(900),
-        );
+        let err = set(&mut d, &key("idle.battery", "suspend_after"), Value::from(900));
         assert_eq!(err, Err(SetError::NotATable("idle".into())));
         assert_eq!(
             d.to_string(),
@@ -1119,24 +1048,14 @@ x = 1
     #[test]
     fn set_creates_a_nested_table_with_its_own_header() {
         let mut d = doc("");
-        set(
-            &mut d,
-            &key("idle.battery", "suspend_after"),
-            Value::from(900),
-        )
-        .unwrap();
+        set(&mut d, &key("idle.battery", "suspend_after"), Value::from(900)).unwrap();
         assert_eq!(d.to_string(), "[idle.battery]\nsuspend_after = 900\n");
     }
 
     #[test]
     fn set_leaves_an_existing_parent_alone() {
         let mut d = doc("[idle]\nlock_after = 1\n");
-        set(
-            &mut d,
-            &key("idle.battery", "suspend_after"),
-            Value::from(900),
-        )
-        .unwrap();
+        set(&mut d, &key("idle.battery", "suspend_after"), Value::from(900)).unwrap();
         assert_eq!(
             d.to_string(),
             "[idle]\nlock_after = 1\n\n[idle.battery]\nsuspend_after = 900\n"
@@ -1193,10 +1112,7 @@ name = \"Virtual-1\"
             doc("[idle]\nlock_after = 1\n\n[idle.battery]\n# a note\nsuspend_after = 900\n");
         remove(&mut d, &key("idle.battery", "suspend_after"));
         assert!(get(&d, &key("idle.battery", "suspend_after")).is_none());
-        assert_eq!(
-            get(&d, &key("idle", "lock_after")).and_then(Item::as_integer),
-            Some(1)
-        );
+        assert_eq!(get(&d, &key("idle", "lock_after")).and_then(Item::as_integer), Some(1));
         assert!(d.to_string().contains("# a note"), "{}", d);
     }
 
@@ -1234,11 +1150,7 @@ name = \"Virtual-1\"
         assert_eq!(d.to_string(), "[a]\nx = 1\n\n# the end\n\n[b]\ny = 2\n");
         remove(&mut d, &key("b", "y"));
         remove_table_if_empty(&mut d, "b");
-        assert_eq!(
-            d.to_string(),
-            text,
-            "emptied, the table goes with no header left"
-        );
+        assert_eq!(d.to_string(), text, "emptied, the table goes with no header left");
     }
 
     #[test]

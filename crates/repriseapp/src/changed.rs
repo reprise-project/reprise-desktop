@@ -103,10 +103,8 @@ impl SlotChanged {
 /// no more, or nothing in the window changed.
 pub(crate) fn areas(rects: impl IntoIterator<Item = Rect>, size: (i32, i32)) -> Vec<Rect> {
     let window = Rect::new(0, 0, size.0, size.1);
-    let mut areas: Vec<Rect> = (rects.into_iter())
-        .map(|r| r.intersect(&window))
-        .filter(|r| !r.is_empty())
-        .collect();
+    let mut areas: Vec<Rect> =
+        (rects.into_iter()).map(|r| r.intersect(&window)).filter(|r| !r.is_empty()).collect();
     while join_cheapest(&mut areas, PASS)
         || (areas.len() > PASSES && join_cheapest(&mut areas, i64::MAX))
     {}
@@ -168,17 +166,12 @@ mod tests {
         assert!(areas([Rect::new(0, 900, 50, 50)], WINDOW).is_empty());
         assert!(areas([], WINDOW).is_empty());
         let (top, low) = (Rect::new(0, 0, 1000, 395), Rect::new(0, 405, 1000, 395));
-        assert!(
-            areas([top, low], WINDOW).is_empty(),
-            "the join is the window"
-        );
+        assert!(areas([top, low], WINDOW).is_empty(), "the join is the window");
     }
 
     #[test]
     fn a_frame_takes_at_most_four_passes() {
-        let parts: Vec<Rect> = (0..9)
-            .map(|i| Rect::new(i * 200, i * 100, 20, 20))
-            .collect();
+        let parts: Vec<Rect> = (0..9).map(|i| Rect::new(i * 200, i * 100, 20, 20)).collect();
         let areas = areas(parts.iter().copied(), (1900, 1000));
         assert!((1..=4).contains(&areas.len()), "{areas:?}");
         assert!((parts.iter()).all(|p| areas.iter().any(|a| a.intersect(p) == *p)));
@@ -189,11 +182,7 @@ mod tests {
         let mut c = SlotChanged::default();
         assert_eq!(due(&mut c), Due::Whole);
         c.add([ROW, Rect::default(), Rect::new(210, 105, 20, 5)]);
-        assert_eq!(
-            due(&mut c),
-            Due::Rects(vec![ROW]),
-            "a rect inside another adds none"
-        );
+        assert_eq!(due(&mut c), Due::Rects(vec![ROW]), "a rect inside another adds none");
         c.add([Rect::new(210, 105, 20, 5), ROW]);
         assert_eq!(due(&mut c), Due::Rects(vec![ROW]));
         assert!(c.is_empty());
@@ -210,11 +199,7 @@ mod tests {
     #[test]
     fn a_scroll_takes_the_rects_named_before_it_along() {
         const LIST: Rect = Rect::new(200, 50, 700, 600);
-        let by = |dy: i32| Scrolled {
-            area: LIST,
-            dx: 0,
-            dy,
-        };
+        let by = |dy: i32| Scrolled { area: LIST, dx: 0, dy };
         let strip = Rect::new(200, 632, 700, 18);
         let bar = Rect::new(900, 50, 17, 600);
         // What came in at the foot, moved up by a second step.
@@ -238,18 +223,8 @@ mod tests {
                 Some(-36),
                 vec![strip, first],
             ),
-            (
-                "there and back",
-                vec![(Some(-18), strip), (Some(18), bar)],
-                None,
-                vec![strip, bar],
-            ),
-            (
-                "a rect outside",
-                vec![(None, bar), (Some(-18), strip)],
-                Some(-18),
-                vec![bar, strip],
-            ),
+            ("there and back", vec![(Some(-18), strip), (Some(18), bar)], None, vec![strip, bar]),
+            ("a rect outside", vec![(None, bar), (Some(-18), strip)], Some(-18), vec![bar, strip]),
         ];
         for (what, events, moved, rects) in cases {
             let mut c = SlotChanged::default();
@@ -271,10 +246,7 @@ mod tests {
 
         let mut c = SlotChanged::default();
         c.scroll(by(-18));
-        c.scroll(Scrolled {
-            area: bar,
-            ..by(-18)
-        });
+        c.scroll(Scrolled { area: bar, ..by(-18) });
         c.add([strip, bar]);
         assert_eq!(due(&mut c), Due::Whole, "two areas");
     }
@@ -284,30 +256,18 @@ mod tests {
         let mut c = SlotChanged::default();
         c.heard(true);
         c.add([ROW]);
-        assert_eq!(
-            due(&mut c),
-            Due::Rects(vec![ROW]),
-            "pointer motion is believed"
-        );
+        assert_eq!(due(&mut c), Due::Rects(vec![ROW]), "pointer motion is believed");
 
         c.heard(false);
         c.heard(true);
         c.named();
         c.add([ROW]);
-        assert_eq!(
-            due(&mut c),
-            Due::Whole,
-            "a named answer does not speak for an earlier one"
-        );
+        assert_eq!(due(&mut c), Due::Whole, "a named answer does not speak for an earlier one");
         c.drawn();
 
         c.heard(false);
         c.named();
         c.add([ROW]);
-        assert_eq!(
-            due(&mut c),
-            Due::Rects(vec![ROW]),
-            "a key's answer named its rects"
-        );
+        assert_eq!(due(&mut c), Due::Rects(vec![ROW]), "a key's answer named its rects");
     }
 }

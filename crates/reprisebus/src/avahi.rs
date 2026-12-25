@@ -27,12 +27,8 @@ pub const IPP_TYPES: [&str; 2] = ["_ipps._tcp", "_ipp._tcp"];
 
 /// The service types CUPS's dnssd backend reports printers for, the IPP ones first, as in
 /// [`IPP_TYPES`]: a printer announced as several shows as the first.
-pub const PRINTER_TYPES: [&str; 4] = [
-    "_ipps._tcp",
-    "_ipp._tcp",
-    "_pdl-datastream._tcp",
-    "_printer._tcp",
-];
+pub const PRINTER_TYPES: [&str; 4] =
+    ["_ipps._tcp", "_ipp._tcp", "_pdl-datastream._tcp", "_printer._tcp"];
 
 /// A service as ItemNew and ItemRemove name it: interface, protocol, name, type, domain.
 pub type Key = (i32, i32, String, String, String);
@@ -72,18 +68,12 @@ impl Origin {
 
 impl Service {
     pub fn origin(&self) -> Origin {
-        Origin {
-            host: self.host.clone(),
-            uuid: self.get("uuid").map(str::to_string),
-        }
+        Origin { host: self.host.clone(), uuid: self.get("uuid").map(str::to_string) }
     }
 
     /// `k` is a lower-case TXT key.
     pub fn get(&self, k: &str) -> Option<&str> {
-        self.txt
-            .iter()
-            .find(|(key, v)| key == k && !v.is_empty())
-            .map(|(_, v)| v.as_str())
+        self.txt.iter().find(|(key, v)| key == k && !v.is_empty()).map(|(_, v)| v.as_str())
     }
 
     /// A queue some cupsd shares: its TXT names the queue's CUPS printer type.
@@ -146,9 +136,7 @@ pub fn service_of(uri: &str, types: &[&str]) -> Option<(String, String)> {
     // The last type is the service's: a name may hold one of its own.
     let (service, _domain) = host.rsplit_once("._tcp.")?;
     let (name, label) = service.rsplit_once('.')?;
-    let kind = types
-        .iter()
-        .find(|t| t.strip_suffix("._tcp") == Some(label))?;
+    let kind = types.iter().find(|t| t.strip_suffix("._tcp") == Some(label))?;
     let name = name.replace("\\.", ".").replace("\\\\", "\\");
     Some((name, kind.to_string()))
 }
@@ -208,20 +196,13 @@ async fn start_on(
     // Subscribed before the browsers exist: their first signals can beat the method reply.
     // The sender keeps other peers' broadcasts out of the queue; those sent to this connection
     // alone still come in, for [`from_avahi`] to tell.
-    let rule = MatchRule::builder()
-        .msg_type(Type::Signal)
-        .sender(DEST)
-        .interface(BROWSER)
-        .build()?;
+    let rule =
+        MatchRule::builder().msg_type(Type::Signal).sender(DEST).interface(BROWSER).build()?;
     let signals = MessageStream::for_match_rule(rule, conn, NonZeroUsize::new(1024)).await?;
     let server = Proxy::new(conn, DEST, "/", SERVER).await?;
     let mut paths = Vec::new();
     for kind in types {
-        paths.push(
-            server
-                .call("ServiceBrowserNew", &(UNSPEC, proto, *kind, "", 0u32))
-                .await?,
-        );
+        paths.push(server.call("ServiceBrowserNew", &(UNSPEC, proto, *kind, "", 0u32)).await?);
     }
     Ok((signals, paths))
 }
@@ -237,29 +218,13 @@ pub fn item(msg: &Message) -> Option<(Key, u32)> {
     Some(((iface, proto, name, kind, domain), flags))
 }
 
-type Resolved = (
-    i32,
-    i32,
-    String,
-    String,
-    String,
-    String,
-    i32,
-    String,
-    u16,
-    Vec<Vec<u8>>,
-    u32,
-);
+type Resolved = (i32, i32, String, String, String, String, i32, String, u16, Vec<Vec<u8>>, u32);
 
 /// To an address of `aproto`; `None` when it does not resolve.
 async fn resolve(server: &Proxy<'_>, key: &Key, aproto: i32) -> Option<Service> {
     let (iface, proto, name, kind, domain) = key;
-    let r: zbus::Result<Resolved> = server
-        .call(
-            "ResolveService",
-            &(*iface, *proto, name, kind, domain, aproto, 0u32),
-        )
-        .await;
+    let r: zbus::Result<Resolved> =
+        server.call("ResolveService", &(*iface, *proto, name, kind, domain, aproto, 0u32)).await;
     match r {
         Ok((_, _, _, _, _, host, _, address, port, txt, flags)) => Some(Service {
             name: name.clone(),
@@ -292,9 +257,7 @@ const FIRST_WAIT: Duration = Duration::from_secs(1);
 
 /// [`browse_on`] a new system bus connection, for at most `budget`. Empty without avahi-daemon.
 pub fn browse(types: &[&str], proto: i32, budget: Duration) -> Vec<Service> {
-    with_system_bus(budget, async |conn, deadline| {
-        browse_on(conn, types, proto, deadline).await
-    })
+    with_system_bus(budget, async |conn, deadline| browse_on(conn, types, proto, deadline).await)
 }
 
 /// `browse` gets the connection and the deadline `budget` from now; `T::default()` without a system
@@ -354,9 +317,7 @@ pub async fn browse_on(
     let owner = by(deadline, crate::name_owner(conn, DEST)).await.flatten();
     let ours = |m: &Message| {
         from_avahi(m, owner.as_deref())
-            && m.header()
-                .path()
-                .is_some_and(|p| paths.iter().any(|q| q.as_str() == p.as_str()))
+            && m.header().path().is_some_and(|p| paths.iter().any(|q| q.as_str() == p.as_str()))
     };
     let now = Instant::now();
     let browsing = now + deadline.saturating_duration_since(now) * 3 / 4;
@@ -465,14 +426,7 @@ pub fn follow(
     };
     let owner = owner(conn);
     let first = Instant::now() + FIRST_WAIT;
-    crate::wait(follow_on(
-        &server,
-        signals,
-        owner.as_deref(),
-        paths,
-        first,
-        change,
-    ));
+    crate::wait(follow_on(&server, signals, owner.as_deref(), paths, first, change));
 }
 
 async fn follow_on(
@@ -561,10 +515,7 @@ async fn follow_on(
                 let Some((key, _)) = item(&msg) else {
                     continue;
                 };
-                if let Some(Announced {
-                    service: Some(s), ..
-                }) = seen.add(key.clone())
-                {
+                if let Some(Announced { service: Some(s), .. }) = seen.add(key.clone()) {
                     change(Change::Found(key, s.clone()));
                 }
             }
@@ -620,11 +571,7 @@ impl Places {
 
     /// When the next place is free at the latest; `None` when no service of `seen` waits for one.
     fn freed(&self, seen: &Seen) -> Option<Instant> {
-        self.held
-            .values()
-            .min()
-            .copied()
-            .filter(|_| seen.unasked() > 0)
+        self.held.values().min().copied().filter(|_| seen.unasked() > 0)
     }
 }
 
@@ -671,10 +618,7 @@ impl Seen {
         }
         let a = self.all.entry(id).or_insert_with(|| {
             self.turns += 1;
-            Announced {
-                turn: self.turns,
-                ..Default::default()
-            }
+            Announced { turn: self.turns, ..Default::default() }
         });
         if a.keys.contains(&key) {
             return None;
@@ -700,9 +644,7 @@ impl Seen {
 
     /// The service first in line to resolve, through its first key, and the resolve's ticket.
     fn start(&mut self) -> Option<(Key, u64)> {
-        let a = (self.all.values_mut())
-            .filter(|a| a.waits())
-            .min_by_key(|a| a.turn)?;
+        let a = (self.all.values_mut()).filter(|a| a.waits()).min_by_key(|a| a.turn)?;
         self.tickets += 1;
         a.resolving = Some(self.tickets);
         Some((a.keys[0].clone(), self.tickets))
@@ -745,10 +687,7 @@ impl Seen {
     }
 
     fn services(&self) -> Vec<Service> {
-        self.all
-            .values()
-            .filter_map(|a| a.service.clone())
-            .collect()
+        self.all.values().filter_map(|a| a.service.clone()).collect()
     }
 }
 
@@ -772,13 +711,7 @@ mod tests {
     }
 
     fn key(iface: i32, proto: i32, name: &str) -> Key {
-        (
-            iface,
-            proto,
-            name.into(),
-            "_ipp._tcp".into(),
-            "local".into(),
-        )
+        (iface, proto, name.into(), "_ipp._tcp".into(), "local".into())
     }
 
     /// avahi-daemon's Server: browsers that announce `names` after 200 ms, and a spoofer that
@@ -809,9 +742,7 @@ mod tests {
             let c = &self.spoofer;
             for to in [None, Some(client)] {
                 for _ in 0..2000 {
-                    c.emit_signal(to, "/browser/0", BROWSER, "CacheExhausted", &())
-                        .await
-                        .unwrap();
+                    c.emit_signal(to, "/browser/0", BROWSER, "CacheExhausted", &()).await.unwrap();
                 }
             }
             // Answered once the bus has passed on every signal before it.
@@ -840,9 +771,7 @@ mod tests {
             std::thread::spawn(move || {
                 zbus::block_on(async move {
                     let send = async |c: &Connection, member: &str| {
-                        c.emit_signal(Some(dest.as_str()), &at, BROWSER, member, &())
-                            .await
-                            .unwrap()
+                        c.emit_signal(Some(dest.as_str()), &at, BROWSER, member, &()).await.unwrap()
                     };
                     send(&spoofer, "AllForNow").await;
                     async_io::Timer::after(Duration::from_millis(200)).await;
@@ -884,19 +813,7 @@ mod tests {
             self.resolving.fetch_sub(1, Relaxed);
             let txt = vec![b"rp=ipp/print".to_vec()];
             let addr = "10.0.0.9".to_string();
-            (
-                iface,
-                proto,
-                name,
-                kind,
-                domain,
-                "fast.local".into(),
-                0,
-                addr,
-                631,
-                txt,
-                0,
-            )
+            (iface, proto, name, kind, domain, "fast.local".into(), 0, addr, 631, txt, 0)
         }
     }
 
@@ -968,10 +885,7 @@ mod tests {
             return;
         };
         assert_eq!(found, names);
-        assert!(
-            most <= MOST,
-            "{most} resolves were out at once, none of them silent"
-        );
+        assert!(most <= MOST, "{most} resolves were out at once, none of them silent");
     }
 
     /// `silent` names that never resolve, then `last`.
@@ -1033,11 +947,7 @@ mod tests {
         seen.add(key(3, 0, "Attic"));
         assert_eq!(names(&seen), ["Attic", "Lab"], "one entry per service");
         seen.remove(&key(2, 0, "Lab"));
-        assert_eq!(
-            names(&seen),
-            ["Attic", "Lab"],
-            "Lab is still announced over IPv6"
-        );
+        assert_eq!(names(&seen), ["Attic", "Lab"], "Lab is still announced over IPv6");
         seen.remove(&key(2, 1, "Lab"));
         assert_eq!(names(&seen), ["Attic"]);
     }
@@ -1059,11 +969,7 @@ mod tests {
         seen.add(key(3, 0, "Attic"));
         let (attic, t3) = seen.start().unwrap();
         seen.failed(&attic, t3);
-        assert_eq!(
-            names(&seen),
-            ["Lab"],
-            "a service with no key left is forgotten"
-        );
+        assert_eq!(names(&seen), ["Lab"], "a service with no key left is forgotten");
     }
 
     #[test]
@@ -1092,9 +998,7 @@ mod tests {
         assert!(seen.full, "the ones left out are logged once");
         seen.add(key(3, 0, "P0"));
         assert_eq!(
-            seen.all
-                .get(&("P0".into(), "_ipp._tcp".into(), "local".into()))
-                .map(|a| a.keys.len()),
+            seen.all.get(&("P0".into(), "_ipp._tcp".into(), "local".into())).map(|a| a.keys.len()),
             Some(2),
             "a kept one still gains interfaces"
         );
@@ -1102,22 +1006,11 @@ mod tests {
 
     #[test]
     fn a_service_uri_is_the_dnssd_one_cups_writes() {
-        let s = service(
-            "Office Jet",
-            "_ipp._tcp",
-            &["rp=ipp/print", "UUID=0b2c-11"],
-            0,
-        );
-        assert_eq!(
-            s.uri(),
-            "dnssd://Office%20Jet._ipp._tcp.local/?uuid=0b2c-11"
-        );
+        let s = service("Office Jet", "_ipp._tcp", &["rp=ipp/print", "UUID=0b2c-11"], 0);
+        assert_eq!(s.uri(), "dnssd://Office%20Jet._ipp._tcp.local/?uuid=0b2c-11");
         assert_eq!(s.get("uuid"), Some("0b2c-11"), "keys read lower-cased");
         let shared = service("Hall @ desk", "_ipp._tcp", &["printer-type=0x809046"], 0);
-        assert_eq!(
-            shared.uri(),
-            "dnssd://Hall%20%40%20desk._ipp._tcp.local/cups"
-        );
+        assert_eq!(shared.uri(), "dnssd://Hall%20%40%20desk._ipp._tcp.local/cups");
         assert_eq!(
             service("Lab v2.1", "_ipps._tcp", &[], 0).uri(),
             "dnssd://Lab%20v2.1._ipps._tcp.local/",

@@ -48,13 +48,7 @@ pub fn panel(c: &mut Canvas, r: Rect, d: i32, see_through: bool) {
     let (w, h) = (f64::from(r.width), f64::from(r.height));
     let cov = |x: f64, y: f64, i: f64| {
         let rr = ((FRAME_R - i) * k).max(0.0);
-        rounded4(
-            x - i * k,
-            y - i * k,
-            w - 2.0 * i * k,
-            h - 2.0 * i * k,
-            [rr, rr, 0.0, 0.0],
-        )
+        rounded4(x - i * k, y - i * k, w - 2.0 * i * k, h - 2.0 * i * k, [rr, rr, 0.0, 0.0])
     };
     for y in 0..r.height {
         let t = (f64::from(y) + 0.5) / h;
@@ -159,23 +153,16 @@ pub const PICTURE_AT: (i32, i32) = (5, 5);
 
 fn picture_frame(d: i32) -> Canvas {
     let last = f64::from(FRAME - 1);
-    let pixels = ringed(
-        FRAME,
-        FRAME,
-        FRAME_RADIUS,
-        FRAME_RINGS,
-        d,
-        |x, y, i| match i {
-            0 => px(FRAME_OUTLINE),
-            1 => {
-                let t = smooth((x / last + y / last - 1.0) / 0.25);
-                mix(px(FRAME_RIM[0]), px(FRAME_RIM[1]), t)
-            }
-            2 | 3 => px(FRAME_GLASS),
-            4 => px(FRAME_INNER),
-            _ => CLEAR,
-        },
-    );
+    let pixels = ringed(FRAME, FRAME, FRAME_RADIUS, FRAME_RINGS, d, |x, y, i| match i {
+        0 => px(FRAME_OUTLINE),
+        1 => {
+            let t = smooth((x / last + y / last - 1.0) / 0.25);
+            mix(px(FRAME_RIM[0]), px(FRAME_RIM[1]), t)
+        }
+        2 | 3 => px(FRAME_GLASS),
+        4 => px(FRAME_INNER),
+        _ => CLEAR,
+    });
     canvas(FRAME * d, &pixels)
 }
 
@@ -184,11 +171,7 @@ fn picture_frame(d: i32) -> Canvas {
 pub(super) fn parts(s: &Settings, d: i32, glass: Vec<(Part, PartImage)>) -> Vec<(Part, PartImage)> {
     let dark = s.mode == Mode::Dark;
     let pane_part = |img: PartImage| {
-        if dark {
-            super::dark::remap_part(img)
-        } else {
-            img
-        }
+        if dark { super::dark::remap_part(img) } else { img }
     };
     let [hot_left, hot_all, lit_result] = if dark {
         [&DARK_SELECTED_HOT, &DARK_SELECTED_HOT, &DARK_SELECTED]
@@ -202,15 +185,9 @@ pub(super) fn parts(s: &Settings, d: i32, glass: Vec<(Part, PartImage)>) -> Vec<
         (Part::StartHotAll, row_part(hot_all, 23, d)),
         (Part::StartLitResult, row_part(lit_result, 22, d)),
         (Part::StartHotRight, one(hot_right(d), HOT_RIGHT_GRID, d)),
-        (
-            Part::StartRuleLeft,
-            pane_part(one(rule(&[RULE_LEFT]), none, 1)),
-        ),
+        (Part::StartRuleLeft, pane_part(one(rule(&[RULE_LEFT]), none, 1))),
         (Part::StartRuleRight, one(rule(&RULE_RIGHT), none, 1)),
-        (
-            Part::StartSearchField,
-            pane_part(one(field_in(&FIELD, d), FIELD_GRID, d)),
-        ),
+        (Part::StartSearchField, pane_part(one(field_in(&FIELD, d), FIELD_GRID, d))),
         (Part::StartPictureFrame, one(picture_frame(d), none, d)),
     ];
     glass
@@ -410,18 +387,10 @@ pub fn buttons(
         } else if f64::from(row) >= rows - 2.0 {
             opaque(f.foot)
         } else if yd < mid {
-            mix(
-                opaque(f.upper[0]),
-                opaque(f.upper[1]),
-                share(yd, 2, mid as i32 - 1),
-            )
+            mix(opaque(f.upper[0]), opaque(f.upper[1]), share(yd, 2, mid as i32 - 1))
         } else {
             let foot = (rows - 3.0) as i32;
-            mix(
-                opaque(f.lower[0]),
-                opaque(f.lower[1]),
-                share(yd, mid as i32, foot),
-            )
+            mix(opaque(f.lower[0]), opaque(f.lower[1]), share(yd, mid as i32, foot))
         };
         let side = x < x0 + d || x >= x1 - d;
         if side && row > 1 && f64::from(row) < rows - 2.0 {
@@ -443,27 +412,13 @@ pub fn buttons(
         let yd = centre(y, d);
         for x in -d..group.width + d {
             let (fx, fy) = (f64::from(x), f64::from(y));
-            let halo = rounded(
-                fx + dk,
-                fy + dk,
-                w + 2.0 * dk,
-                h + 2.0 * dk,
-                (GROUP_R + 1.0) * dk,
-            );
+            let halo = rounded(fx + dk, fy + dk, w + 2.0 * dk, h + 2.0 * dk, (GROUP_R + 1.0) * dk);
             if halo == 0.0 {
                 continue;
             }
             let [c0, c1] = [cov(fx, fy, 0.0), cov(fx, fy, 1.0)];
-            let inner = if c1 > 0.0 {
-                face_at(group.x + x, yd)
-            } else {
-                CLEAR
-            };
-            let halo_ink = if flat.is_some() {
-                CLEAR
-            } else {
-                px(GROUP_HALO)
-            };
+            let inner = if c1 > 0.0 { face_at(group.x + x, yd) } else { CLEAR };
+            let halo_ink = if flat.is_some() { CLEAR } else { px(GROUP_HALO) };
             let p = shape::shares(&[(halo_ink, halo - c0), (line, c0 - c1), (inner, c1)]);
             let (cx, cy) = (group.x + x, group.y + y);
             c.put_raw(cx, cy, pack(over(p, unpack(c.get(cx, cy)))));
@@ -478,11 +433,7 @@ pub fn buttons(
         let ink = flat.map_or(GLYPH_WHITE, |f| f.buttons[i].1);
         move |_| opaque(ink)
     };
-    let shadow = if flat.is_some() {
-        (0.0, 0)
-    } else {
-        GLYPH_SHADOW
-    };
+    let shadow = if flat.is_some() { (0.0, 0) } else { GLYPH_SHADOW };
     let power = power_mark();
     let at = centred(segments[0].0, segments[0].1, &power);
     mark(c, &power, at, k, glyph_ink(0), shadow);
@@ -508,22 +459,12 @@ mod tests {
     use crate::pins::fnv;
 
     fn onyx(mode: Mode) -> Settings {
-        Settings {
-            style: Style::Onyx,
-            mode,
-            ..Settings::default()
-        }
+        Settings { style: Style::Onyx, mode, ..Settings::default() }
     }
 
     /// The parts Onyx paints over Glass's, hashed.
     fn own(mode: Mode, d: i32) -> Vec<(String, u64)> {
-        let glass = super::super::startpanel::parts(
-            &Settings {
-                mode,
-                ..Settings::default()
-            },
-            d,
-        );
+        let glass = super::super::startpanel::parts(&Settings { mode, ..Settings::default() }, d);
         super::super::startpanel::parts(&onyx(mode), d)
             .iter()
             .zip(&glass)
@@ -549,10 +490,7 @@ mod tests {
     #[test]
     fn onyx_paints_the_parts_glass_names() {
         let names = |s: &Settings| -> Vec<Part> {
-            super::super::startpanel::parts(s, 1)
-                .into_iter()
-                .map(|(p, _)| p)
-                .collect()
+            super::super::startpanel::parts(s, 1).into_iter().map(|(p, _)| p).collect()
         };
         assert_eq!(names(&onyx(Mode::Light)), names(&Settings::default()));
     }
@@ -571,22 +509,11 @@ mod tests {
             assert_eq!(c.get(0, 0), 0, "at {d}: the top corner is clear");
             assert_eq!(c.get(w - 1, 0), 0, "at {d}: both top corners are");
             assert!(c.get(0, h - 1) >> 24 > 200, "at {d}: the foot is square");
-            assert!(
-                c.get(200 * d, 300 * d) >> 24 < 255,
-                "at {d}: the glass lets light through"
-            );
+            assert!(c.get(200 * d, 300 * d) >> 24 < 255, "at {d}: the glass lets light through");
             let mut solid = Canvas::new(w as u32, h as u32);
             panel(&mut solid, Rect::new(0, 0, w, h), d, false);
-            assert_eq!(
-                solid.get(200 * d, 300 * d) >> 24,
-                255,
-                "at {d}: opaque glass"
-            );
-            assert_eq!(
-                solid.get(w - 1, 0),
-                0,
-                "at {d}: the opaque frame's corner is clear"
-            );
+            assert_eq!(solid.get(200 * d, 300 * d) >> 24, 255, "at {d}: opaque glass");
+            assert_eq!(solid.get(w - 1, 0), 0, "at {d}: the opaque frame's corner is clear");
         }
         let mut c = Canvas::new(40, 40);
         panel(&mut c, Rect::new(0, 0, 40, 40), 2, true);
@@ -645,11 +572,7 @@ mod tests {
                 let hot = Flat::new(&cs, states);
                 let what = format!("{} button {i}", c.name());
                 assert_eq!(hot.buttons[i], rest.buttons[i], "{what}: the resting inks");
-                assert_eq!(
-                    hot.ringed,
-                    states.map(|s| s == State::Hot),
-                    "{what}: ringed"
-                );
+                assert_eq!(hot.ringed, states.map(|s| s == State::Hot), "{what}: ringed");
             }
         }
     }
@@ -665,9 +588,8 @@ mod tests {
                 for &(name, states) in &STATES {
                     let flat = Flat::new(&cs, states);
                     let drawn = group_in(states, d, Some(&flat));
-                    if let Some(hot) = name
-                        .strip_suffix(" held")
-                        .map(|b| &seen[&format!("{b} hot")])
+                    if let Some(hot) =
+                        name.strip_suffix(" held").map(|b| &seen[&format!("{b} hot")])
                     {
                         assert_ne!(&drawn, hot, "{} {name} {d}: held is not hot", c.name());
                     }
@@ -704,12 +626,7 @@ mod tests {
                 }
                 assert_eq!(a.get(0, 0), 0, "at {d}: the corner is clear");
             }
-            got.extend(
-                STATES
-                    .iter()
-                    .zip(&drawn)
-                    .map(|((n, _), c)| (format!("{n} {d}"), fnv(c))),
-            );
+            got.extend(STATES.iter().zip(&drawn).map(|((n, _), c)| (format!("{n} {d}"), fnv(c))));
         }
         crate::pins::check("glass/onyx_start_buttons", &got);
         let c = group([State::Normal; 3], 2);
@@ -722,22 +639,11 @@ mod tests {
         let rest = group([State::Normal; 3], 1);
         let lit = group([State::Normal, State::Hot, State::Normal], 1);
         let column = |c: &Canvas, x: i32| (4..22).map(|y| c.get(x, y)).collect::<Vec<_>>();
-        assert_eq!(
-            column(&rest, 20),
-            column(&lit, 20),
-            "the power button stays"
-        );
-        assert_ne!(
-            column(&rest, 60),
-            column(&lit, 60),
-            "the lock button lights"
-        );
+        assert_eq!(column(&rest, 20), column(&lit, 20), "the power button stays");
+        assert_ne!(column(&rest, 60), column(&lit, 60), "the lock button lights");
         assert_eq!(column(&rest, 115), column(&lit, 115), "the arrow stays");
         for x in [2 + 52, 2 + 105] {
-            assert!(
-                column(&lit, x).iter().all(|&p| p == 0xFF00_0000),
-                "divider at {x}"
-            );
+            assert!(column(&lit, x).iter().all(|&p| p == 0xFF00_0000), "divider at {x}");
         }
     }
 }

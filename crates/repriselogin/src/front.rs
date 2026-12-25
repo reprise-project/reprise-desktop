@@ -99,10 +99,7 @@ mod tests {
     fn wire_shapes_are_pinned() {
         assert_eq!(body(&FrontRequest::Hello), r#""hello""#);
         assert_eq!(
-            body(&FrontEvent::Denied {
-                conn: 7,
-                backoff_s: 4
-            }),
+            body(&FrontEvent::Denied { conn: 7, backoff_s: 4 }),
             r#"{"denied":{"conn":7,"backoff_s":4}}"#
         );
     }
@@ -110,14 +107,8 @@ mod tests {
     #[test]
     fn an_authenticate_round_trips_with_its_secret_in_hex() {
         for (secret, kind) in [
-            (
-                Secret::Password(Zeroizing::new("hunter2".into())),
-                "password",
-            ),
-            (
-                Secret::Delegated(Zeroizing::new("hunter2".into())),
-                "delegated",
-            ),
+            (Secret::Password(Zeroizing::new("hunter2".into())), "password"),
+            (Secret::Delegated(Zeroizing::new("hunter2".into())), "delegated"),
         ] {
             let sent = authenticate(secret);
             let json = body(&sent);
@@ -138,10 +129,7 @@ mod tests {
             handover: Box::new(crate::handover::tests::hand_over()),
         };
         let json = body(&sent);
-        assert!(
-            json.starts_with(r#"{"ready":{"conn":9,"handover":{"conn":9,"#),
-            "{json}"
-        );
+        assert!(json.starts_with(r#"{"ready":{"conn":9,"handover":{"conn":9,"#), "{json}");
         assert_eq!(decode::<FrontRequest>(json.as_bytes()).unwrap(), sent);
     }
 

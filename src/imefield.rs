@@ -48,16 +48,9 @@ use crate::{
 pub enum ImEvent {
     Activate,
     Deactivate,
-    Surrounding {
-        text: String,
-        cursor: u32,
-        anchor: u32,
-    },
+    Surrounding { text: String, cursor: u32, anchor: u32 },
     ChangedElsewhere,
-    ContentType {
-        secret: bool,
-        multiline: bool,
-    },
+    ContentType { secret: bool, multiline: bool },
     Done,
 }
 
@@ -126,9 +119,7 @@ impl FieldIme {
 
     pub fn caret(&self) -> Option<Rect> {
         let (x, y) = self.origin;
-        self.caret
-            .filter(|_| self.active())
-            .map(|c| Rect::new(c.x + x, c.y + y, c.width, c.height))
+        self.caret.filter(|_| self.active()).map(|c| Rect::new(c.x + x, c.y + y, c.width, c.height))
     }
 
     pub fn preedit(&self) -> Option<&Preedit> {
@@ -190,10 +181,8 @@ pub fn spot_logical(mut spot: TextSpot, scale: i32) -> TextSpot {
     let s = scale.max(1);
     let down = |r: Rect| {
         let (x0, y0) = (r.x.div_euclid(s), r.y.div_euclid(s));
-        let (x1, y1) = (
-            (r.x + r.width + s - 1).div_euclid(s),
-            (r.y + r.height + s - 1).div_euclid(s),
-        );
+        let (x1, y1) =
+            ((r.x + r.width + s - 1).div_euclid(s), (r.y + r.height + s - 1).div_euclid(s));
         Rect::new(x0, y0, x1 - x0, y1 - y0)
     };
     spot.field = down(spot.field);
@@ -316,9 +305,7 @@ impl ObjectData<State> for ImMaker {
         client_id: ClientId,
         object_id: ObjectId,
     ) {
-        self.inner
-            .clone()
-            .destroyed(handle, data, client_id, object_id);
+        self.inner.clone().destroyed(handle, data, client_id, object_id);
     }
 }
 
@@ -349,11 +336,7 @@ impl ObjectData<State> for ImTap {
         }
         if edits && data.ime.vk.text_answers_app(&client_id) {
             let session = data.ime.vk.turn_session();
-            let route = if serving {
-                KeyRoute::Dialog
-            } else {
-                KeyRoute::Client
-            };
+            let route = if serving { KeyRoute::Dialog } else { KeyRoute::Client };
             let refused = data.with_session(crate::inputproto::InputSource::App, session, |s| {
                 s.consent_refuses_text(&route)
             });
@@ -385,9 +368,7 @@ impl ObjectData<State> for ImTap {
             }
             zwp_input_method_v2::REQ_DELETE_SURROUNDING_TEXT_OPCODE if serving => {
                 let (before, after) = (int(msg.args.first()), int(msg.args.get(1)));
-                data.ime
-                    .field
-                    .delete_surrounding(before as u32, after as u32);
+                data.ime.field.delete_surrounding(before as u32, after as u32);
             }
             zwp_input_method_v2::REQ_COMMIT_OPCODE => {
                 committed = serving;
@@ -430,9 +411,7 @@ impl ObjectData<State> for ImTap {
                 data.redraw_editor(e);
             }
         }
-        self.inner
-            .clone()
-            .destroyed(handle, data, client_id, object_id);
+        self.inner.clone().destroyed(handle, data, client_id, object_id);
         // Smithay took the client's text inputs away with it; Reprise serves them again.
         data.seat.text_input().enter();
     }
@@ -459,11 +438,7 @@ impl State {
                     spot.field = Rect::default();
                     spot.home = Rect::default();
                 }
-                self.ime.drawn = Some(DrawnField {
-                    editor,
-                    spot,
-                    origin,
-                });
+                self.ime.drawn = Some(DrawnField { editor, spot, origin });
             }
             None => {
                 if self.ime.drawn.as_ref().is_some_and(|d| d.editor == editor) {
@@ -521,10 +496,7 @@ impl State {
     /// The press of `code`, on its way to Reprise's own field under `route`, through the field's
     /// compose sequence: true when the sequence took it.
     pub fn compose_field_key(&mut self, route: &KeyRoute, code: Keycode) -> bool {
-        let Some(field) = self
-            .own_field()
-            .filter(|f| field_editor(route) == Some(f.editor))
-        else {
+        let Some(field) = self.own_field().filter(|f| field_editor(route) == Some(f.editor)) else {
             return false;
         };
         let Some(keyboard) = self.seat.get_keyboard() else {
@@ -556,10 +528,7 @@ impl State {
     fn own_field(&self) -> Option<OwnField> {
         let editor = self.editor()?;
         let drawn = self.ime.drawn.as_ref().filter(|d| d.editor == editor);
-        Some(OwnField {
-            editor,
-            drawn: drawn.map(|d| d.spot.home),
-        })
+        Some(OwnField { editor, drawn: drawn.map(|d| d.spot.home) })
     }
 
     /// A sequence begun in one of Reprise's fields ends as the keyboard turns to another or none.
@@ -587,10 +556,7 @@ impl State {
     pub fn ime_takes_field_keys(&self) -> bool {
         self.ime.field.active()
             && self.seat.input_method().keyboard_grabbed()
-            && self
-                .seat
-                .get_keyboard()
-                .is_some_and(|kb| crate::textinput::ime_holds_keyboard(&kb))
+            && self.seat.get_keyboard().is_some_and(|kb| crate::textinput::ime_holds_keyboard(&kb))
     }
 
     pub fn ime_field_key(&mut self, key: u32, pressed: bool) -> bool {
@@ -649,11 +615,7 @@ impl State {
             match editor {
                 Editor::Rename => self.rename_edit(key),
                 _ => {
-                    let k = DialogKey {
-                        syms: Vec::new(),
-                        mods: 0,
-                        edit: Some(key),
-                    };
+                    let k = DialogKey { syms: Vec::new(), mods: 0, edit: Some(key) };
                     match editor {
                         Editor::Launcher => self.launcher_key(&k),
                         Editor::StartPanel => self.start_panel_key(&k),
@@ -672,10 +634,9 @@ impl State {
     }
 
     fn ime_field_popup(&mut self, id: ObjectId, surface: ObjectId) {
-        let (Ok(role), Ok(surface)) = (
-            ZwpInputPopupSurfaceV2::from_id(&self.dh, id),
-            WlSurface::from_id(&self.dh, surface),
-        ) else {
+        let (Ok(role), Ok(surface)) =
+            (ZwpInputPopupSurfaceV2::from_id(&self.dh, id), WlSurface::from_id(&self.dh, surface))
+        else {
             return;
         };
         self.ime_adopt_popup(role, surface);
@@ -699,18 +660,11 @@ fn send(im: &ZwpInputMethodV2, e: ImEvent) {
     match e {
         ImEvent::Activate => im.activate(),
         ImEvent::Deactivate => im.deactivate(),
-        ImEvent::Surrounding {
-            text,
-            cursor,
-            anchor,
-        } => im.surrounding_text(text, cursor, anchor),
+        ImEvent::Surrounding { text, cursor, anchor } => im.surrounding_text(text, cursor, anchor),
         ImEvent::ChangedElsewhere => im.text_change_cause(ChangeCause::Other),
         ImEvent::ContentType { secret, multiline } => {
             let (hint, purpose) = if secret {
-                (
-                    ContentHint::SensitiveData | ContentHint::HiddenText,
-                    ContentPurpose::Password,
-                )
+                (ContentHint::SensitiveData | ContentHint::HiddenText, ContentPurpose::Password)
             } else if multiline {
                 (ContentHint::Multiline, ContentPurpose::Normal)
             } else {
@@ -732,11 +686,7 @@ mod tests {
             field: Rect::new(100, 50, 200, 15),
             home: Rect::new(100, 50, 200, 15),
             caret: Rect::new(x, 51, 1, 13),
-            surrounding: Some(Surrounding {
-                text: text.into(),
-                cursor,
-                anchor: cursor,
-            }),
+            surrounding: Some(Surrounding { text: text.into(), cursor, anchor: cursor }),
             secret: false,
             multiline: false,
             can_undo: false,
@@ -748,11 +698,7 @@ mod tests {
     }
 
     fn field(x: i32, text: &str, cursor: usize) -> DrawnField {
-        DrawnField {
-            editor: Editor::Launcher,
-            spot: spot(x, text, cursor),
-            origin: (0, 0),
-        }
+        DrawnField { editor: Editor::Launcher, spot: spot(x, text, cursor), origin: (0, 0) }
     }
 
     #[test]
@@ -762,15 +708,8 @@ mod tests {
             f.sync(Some(field(104, "ab", 2))),
             [
                 ImEvent::Activate,
-                ImEvent::Surrounding {
-                    text: "ab".into(),
-                    cursor: 2,
-                    anchor: 2
-                },
-                ImEvent::ContentType {
-                    secret: false,
-                    multiline: false
-                },
+                ImEvent::Surrounding { text: "ab".into(), cursor: 2, anchor: 2 },
+                ImEvent::ContentType { secret: false, multiline: false },
                 ImEvent::Done,
             ]
         );
@@ -796,10 +735,7 @@ mod tests {
         f.sync(Some(field(104, "ab", 2)));
         f.preedit_string(Some("ni".into()), 2, 2);
         f.done();
-        let moved = DrawnField {
-            origin: (500, 300),
-            ..field(104, "ab", 2)
-        };
+        let moved = DrawnField { origin: (500, 300), ..field(104, "ab", 2) };
         assert_eq!(f.sync(Some(moved)), [], "still the same field");
         assert!(f.preedit().is_some(), "and still composing");
         assert_eq!(f.caret(), Some(Rect::new(604, 351, 1, 13)));
@@ -821,10 +757,7 @@ mod tests {
     fn another_field_is_left_before_it_is_served() {
         let mut f = FieldIme::default();
         f.sync(Some(field(104, "ab", 2)));
-        let run = DrawnField {
-            editor: Editor::Dialog,
-            ..field(104, "ab", 2)
-        };
+        let run = DrawnField { editor: Editor::Dialog, ..field(104, "ab", 2) };
         let events = f.sync(Some(run));
         assert_eq!(
             events[..3],
@@ -878,21 +811,14 @@ mod tests {
     fn a_password_field_says_so_and_sends_no_text() {
         let mut f = FieldIme::default();
         let pw = DrawnField {
-            spot: TextSpot {
-                surrounding: None,
-                secret: true,
-                ..spot(104, "", 0)
-            },
+            spot: TextSpot { surrounding: None, secret: true, ..spot(104, "", 0) },
             ..field(104, "", 0)
         };
         assert_eq!(
             f.sync(Some(pw)),
             [
                 ImEvent::Activate,
-                ImEvent::ContentType {
-                    secret: true,
-                    multiline: false
-                },
+                ImEvent::ContentType { secret: true, multiline: false },
                 ImEvent::Done
             ]
         );
@@ -905,19 +831,10 @@ mod tests {
             field_want(bound, locked, client, editor, Some(&drawn)).is_some()
         };
         assert!(want(true, false, false, Some(Editor::Launcher)));
-        assert!(
-            !want(false, false, false, Some(Editor::Launcher)),
-            "no input method"
-        );
+        assert!(!want(false, false, false, Some(Editor::Launcher)), "no input method");
         assert!(!want(true, true, false, Some(Editor::Launcher)), "locked");
-        assert!(
-            !want(true, false, true, Some(Editor::Launcher)),
-            "a client has the keys"
-        );
-        assert!(
-            !want(true, false, false, Some(Editor::Dialog)),
-            "drawn for another field"
-        );
+        assert!(!want(true, false, true, Some(Editor::Launcher)), "a client has the keys");
+        assert!(!want(true, false, false, Some(Editor::Dialog)), "drawn for another field");
         assert!(!want(true, false, false, None), "no field");
     }
 
@@ -982,10 +899,7 @@ mod harness_tests {
             events.contains(&ImHeard::Deactivate),
             "the dropped text input deactivated it: {events:?}"
         );
-        assert!(
-            m.side.ims[0].active(),
-            "the Run box activated it again: {events:?}"
-        );
+        assert!(m.side.ims[0].active(), "the Run box activated it again: {events:?}");
     }
 
     #[test]
@@ -1008,10 +922,7 @@ mod harness_tests {
         h.run_for(20);
         h.roundtrip(&mut c);
         h.roundtrip(&mut m);
-        assert!(
-            !c.side.text_input_entered[ti],
-            "the window's text input is left"
-        );
+        assert!(!c.side.text_input_entered[ti], "the window's text input is left");
         assert!(h.state.ime.field.active(), "the Run box's field has it");
         assert!(m.side.ims[0].active());
 
@@ -1022,10 +933,7 @@ mod harness_tests {
         assert!(c.side.text_input_entered[ti], "entered again");
         enable(&mut h, &mut c, &mut m);
         assert!(!h.state.ime.field.active());
-        assert!(
-            m.side.ims[0].active(),
-            "the window's text input has it back"
-        );
+        assert!(m.side.ims[0].active(), "the window's text input has it back");
     }
 
     #[test]
@@ -1042,15 +950,8 @@ mod harness_tests {
         std::fs::write(desk.join("a.txt"), "").unwrap();
         crate::desktopview::create(&mut h.state, desk, Default::default(), None);
         h.state.rescan_desktop();
-        h.until("the file listed", |s| {
-            s.desktop.as_ref().is_some_and(|d| !d.entries.is_empty())
-        });
-        h.state
-            .desktop
-            .as_mut()
-            .unwrap()
-            .selection
-            .set_only(Some(0));
+        h.until("the file listed", |s| s.desktop.as_ref().is_some_and(|d| !d.entries.is_empty()));
+        h.state.desktop.as_mut().unwrap().selection.set_only(Some(0));
         let settle = |h: &mut Harness, m: &mut TestClient| {
             for _ in 0..3 {
                 h.run_for(20);
@@ -1091,10 +992,7 @@ mod harness_tests {
         assert_eq!(m.side.ims[0].grab_keys, [(KEY_A, true), (KEY_A, false)]);
         m.im_preedit_string(0, "ni");
         settle(&mut h, &mut m);
-        assert_eq!(
-            h.state.ime_field_preedit(Editor::Dialog).map(|p| p.text),
-            Some("ni".into())
-        );
+        assert_eq!(h.state.ime_field_preedit(Editor::Dialog).map(|p| p.text), Some("ni".into()));
 
         h.key(KEY_ESC, true);
         h.key(KEY_ESC, false);
@@ -1140,10 +1038,7 @@ mod harness_tests {
             h.run_for(20);
             h.roundtrip(&mut c);
             h.roundtrip(&mut m);
-            assert!(
-                h.state.ime_takes_field_keys(),
-                "clip {clip}: the field has it"
-            );
+            assert!(h.state.ime_takes_field_keys(), "clip {clip}: the field has it");
 
             c.side.keys.clear();
             h.key(KEY_ENTER, true);
@@ -1156,11 +1051,7 @@ mod harness_tests {
             h.roundtrip(&mut c);
             let open = h.state.panels.clipview.is_some() || h.state.panels.emojiview.is_some();
             assert!(!open, "clip {clip}: Enter picked");
-            let want = if clip {
-                [(47, true), (47, false)]
-            } else {
-                [(1, true), (1, false)]
-            };
+            let want = if clip { [(47, true), (47, false)] } else { [(1, true), (1, false)] };
             assert_eq!(c.side.keys, want, "clip {clip}: the window hears the pick");
             assert!(c.side.text_input_entered[ti], "clip {clip}");
             m.side.ims[0].events.clear();
@@ -1191,10 +1082,7 @@ mod harness_tests {
         h.state.toggle_launcher();
         h.roundtrip(&mut seats);
         h.roundtrip(&mut inert);
-        assert!(
-            seats.side.ims[0].active(),
-            "the seat's input method serves the Run box"
-        );
+        assert!(seats.side.ims[0].active(), "the seat's input method serves the Run box");
         assert_eq!(
             inert.side.ims[0].events,
             [ImHeard::Unavailable],

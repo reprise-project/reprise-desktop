@@ -236,11 +236,8 @@ impl State {
     /// Past `desktop::DRAG_PX` the band selects every icon whose picture or label it touches,
     /// toggled against the press-time set with Ctrl.
     pub fn drag_marquee(&mut self, lx: f64, ly: f64) {
-        let (grid, u, px) = (
-            self.desktop_grid(),
-            self.config.theme.text,
-            self.config.theme.fonts.size_px,
-        );
+        let (grid, u, px) =
+            (self.desktop_grid(), self.config.theme.text, self.config.theme.fonts.size_px);
         let Some(view) = self.desktop.as_mut() else {
             return;
         };
@@ -266,9 +263,7 @@ impl State {
         let touched = (view.entries.iter().zip(&view.cells).enumerate())
             .filter(|(_, (_, cell))| touches(cell))
             .filter(|(_, (e, cell))| {
-                desktop::hit_rects(text, &e.label, px, grid, u, **cell)
-                    .iter()
-                    .any(touches)
+                desktop::hit_rects(text, &e.label, px, grid, u, **cell).iter().any(touches)
             })
             .map(|(i, _)| i)
             .collect();
@@ -320,9 +315,7 @@ impl State {
             return Vec::new();
         };
         let edges = view.band_nodes.iter().map(|&n| n.into());
-        edges
-            .chain(view.band_box.iter().flatten().map(|&r| r.into()))
-            .collect()
+        edges.chain(view.band_box.iter().flatten().map(|&r| r.into())).collect()
     }
 
     /// The dots are the desktop colour's inverse; each edge crops one of two cached strips, so a
@@ -393,8 +386,7 @@ impl State {
                 (f64::from(crop.width), f64::from(crop.height)).into(),
             );
             self.scene.buffer_set_source_box(n, Some(source));
-            self.scene
-                .buffer_set_dest_size(n, Some((edge.width, edge.height).into()));
+            self.scene.buffer_set_dest_size(n, Some((edge.width, edge.height).into()));
             self.scene.set_position(n, edge.x, edge.y);
             self.scene.raise_to_top(n);
             self.scene.set_enabled(n, true);
@@ -413,15 +405,10 @@ impl State {
         let Some(view) = self.desktop.as_ref() else {
             return Vec::new();
         };
-        aimed_in(
-            &view.entries,
-            &self.selection_around(index),
-            index,
-            files_only,
-        )
-        .into_iter()
-        .map(|i| source_of(&view.entries[i]))
-        .collect()
+        aimed_in(&view.entries, &self.selection_around(index), index, files_only)
+            .into_iter()
+            .map(|i| source_of(&view.entries[i]))
+            .collect()
     }
 
     pub(crate) fn select_icon(&mut self, index: Option<usize>) {

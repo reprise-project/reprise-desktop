@@ -106,28 +106,10 @@ fn pane_form() -> Form {
     let task_w = PANE_W - 2 * TASK_X;
     let task = |k: i32| TASK_Y + k * TASK_PITCH;
     Form::new(vec![
-        Item::label_at(
-            "intro",
-            x,
-            HEADING.bottom() + 6,
-            LIST.width,
-            &tr!("accounts-intro"),
-        ),
+        Item::label_at("intro", x, HEADING.bottom() + 6, LIST.width, &tr!("accounts-intro")),
         Item::task_at(ADD, TASK_X, task(0), task_w, &tr!("accounts-task-add")),
-        Item::task_at(
-            PROPS,
-            TASK_X,
-            task(1),
-            task_w,
-            &tr!("accounts-task-properties"),
-        ),
-        Item::task_at(
-            REMOVE,
-            TASK_X,
-            task(2),
-            task_w,
-            &tr!("accounts-task-remove"),
-        ),
+        Item::task_at(PROPS, TASK_X, task(1), task_w, &tr!("accounts-task-properties")),
+        Item::task_at(REMOVE, TASK_X, task(2), task_w, &tr!("accounts-task-remove")),
         Item::button(
             CLOSE,
             Rect::new(PANE_LIST.right() - BUTTON_W, CLOSE_Y, BUTTON_W, BUTTON_H),
@@ -245,8 +227,7 @@ impl Users {
 
     fn show_status(&mut self) {
         let intro = tr!("accounts-intro");
-        self.form
-            .set_text("intro", self.status.as_deref().unwrap_or(&intro));
+        self.form.set_text("intro", self.status.as_deref().unwrap_or(&intro));
     }
 
     /// For a Standard account: adding and removing an account ask for an administrator.
@@ -297,12 +278,7 @@ impl Users {
     /// The list's rect at the text size the form was last drawn at.
     pub fn list_rect(&self) -> Rect {
         let r = self.design_list();
-        self.at(Rect::new(
-            r.x,
-            r.y,
-            r.width - self.narrow,
-            r.height - self.short,
-        ))
+        self.at(Rect::new(r.x, r.y, r.width - self.narrow, r.height - self.short))
     }
 
     pub fn selected(&self) -> Option<&User> {
@@ -321,13 +297,9 @@ impl Users {
         self.rows = rows;
         self.pictures = pictures;
         self.list.entries = entries(&self.rows, self.query());
-        self.list.labels = (self.rows.iter())
-            .map(|u| u.shown_name().to_string())
-            .collect();
+        self.list.labels = (self.rows.iter()).map(|u| u.shown_name().to_string()).collect();
         let yours = self.rows.iter().position(|u| u.you);
-        let pick = keep
-            .and_then(|uid| self.rows.iter().position(|u| u.uid == uid))
-            .or(yours);
+        let pick = keep.and_then(|uid| self.rows.iter().position(|u| u.uid == uid)).or(yours);
         self.list.select_row(pick);
         self.list.clamp(self.list_rect(), self.form.units());
         self.failed = None;
@@ -375,8 +347,7 @@ impl Users {
         let live = self.failed.is_none() && self.loaded;
         self.form.set_enabled(ADD, live);
         // Your own account cannot be deleted from inside its session.
-        self.form
-            .set_enabled(REMOVE, picked == Some(false) && !self.busy);
+        self.form.set_enabled(REMOVE, picked == Some(false) && !self.busy);
         self.form.set_enabled(PROPS, picked.is_some());
     }
 
@@ -496,11 +467,7 @@ impl Users {
         }
         if self.pane {
             let r = self.heading();
-            tree.push(
-                root,
-                "heading",
-                access::label(r, &tr!("accounts-heading"), true),
-            );
+            tree.push(root, "heading", access::label(r, &tr!("accounts-heading"), true));
         }
         let list = self.list_rect();
         if let Some(line) = self.blank_text() {
@@ -511,12 +478,7 @@ impl Users {
         let row = tilelist::access(
             &self.list,
             &lay,
-            |i| {
-                (
-                    self.rows[i].shown_name().to_string(),
-                    caption(&self.rows[i]),
-                )
-            },
+            |i| (self.rows[i].shown_name().to_string(), caption(&self.rows[i])),
             tree,
             root,
             "accounts",
@@ -530,10 +492,7 @@ impl Users {
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
         let cs = &ctx.theme.colors;
         let forms = ctx.forms();
-        let form_paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let form_paint = Paint { s: 1, ..forms.paint() };
         c.fill_rect(c.bounds(), cs.button_face);
         let fpx = forms.fonts.size_px;
         self.form.drawn_with(&form_paint);
@@ -547,10 +506,7 @@ impl Users {
             self.nav.draw(c, lay, ctx);
         }
         let px = ctx.theme.fonts.size_px;
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         let cm = ctx.theme.controls();
         let list = self.list_rect();
         if let Some(line) = self.blank_text() {
@@ -558,27 +514,19 @@ impl Users {
             return;
         }
         let lay = tilelist::layout(&self.list, list, &cm);
-        tilelist::draw(
-            c,
-            &ctx.text,
-            &paint,
-            &self.list,
-            &lay,
-            px,
-            |c, r, i, sel| {
-                let u = &self.rows[i];
-                let cap = caption(u);
-                let tile = Tile {
-                    icon: self.pictures.get(i),
-                    title: u.shown_name(),
-                    tag: "",
-                    detail: "",
-                    caption: &cap,
-                    greyed: false,
-                };
-                tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
-            },
-        );
+        tilelist::draw(c, &ctx.text, &paint, &self.list, &lay, px, |c, r, i, sel| {
+            let u = &self.rows[i];
+            let cap = caption(u);
+            let tile = Tile {
+                icon: self.pictures.get(i),
+                title: u.shown_name(),
+                tag: "",
+                detail: "",
+                caption: &cap,
+                greyed: false,
+            };
+            tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
+        });
         if let Some(lay) = &row {
             self.nav.draw_lists(c, lay, ctx);
         }
@@ -711,23 +659,13 @@ pub(crate) mod tests {
         let mut u = Users::new();
         u.restyle(true);
         u.form.drawn_with(&theme.paint());
-        u.refresh(
-            vec![user(1000, "jo", true, true), user(1001, "sam", true, false)],
-            faces(2),
-        );
+        u.refresh(vec![user(1000, "jo", true, true), user(1001, "sam", true, false)], faces(2));
         let short = u.design_list().height - 165;
         u.fit((t.size(u.client()).0, t.len(u.client().1 - short)), t);
         let lay = tilelist::layout(&u.list, u.list_rect(), &cm);
-        assert_eq!(
-            lay.page, 3,
-            "your account and the Other accounts heading show whole"
-        );
+        assert_eq!(lay.page, 3, "your account and the Other accounts heading show whole");
         let other = lay.slots.last().expect("a slot");
-        assert_eq!(
-            u.list.entries[other.entry],
-            Entry::Row(1),
-            "sam shows in part"
-        );
+        assert_eq!(u.list.entries[other.entry], Entry::Row(1), "sam shows in part");
         assert!(other.rect.y < lay.inner.bottom() && other.rect.bottom() > lay.inner.bottom());
     }
 
@@ -742,26 +680,13 @@ pub(crate) mod tests {
         let right = PANE_LIST.right() - u.narrow;
         assert!(u.narrow > 0 && right <= room, "the list narrows to {right}");
         for it in &u.form.items {
-            assert!(
-                it.rect.right() <= room,
-                "{} {:?} inside the client",
-                it.id,
-                it.rect
-            );
+            assert!(it.rect.right() <= room, "{} {:?} inside the client", it.id, it.rect);
         }
         let close = u.form.item(CLOSE).unwrap().rect;
-        assert_eq!(
-            close.right(),
-            right,
-            "Close stays under the list's right edge"
-        );
+        assert_eq!(close.right(), right, "Close stays under the list's right edge");
         assert_eq!(u.form.item("intro").unwrap().rect.right(), right);
         u.fit((u150.len(300), full.1), u150);
-        assert_eq!(
-            PANE_LIST.width - u.narrow,
-            MIN_LIST_W,
-            "never under its least width"
-        );
+        assert_eq!(PANE_LIST.width - u.narrow, MIN_LIST_W, "never under its least width");
         u.fit(full, u150);
         assert_eq!(u.narrow, 0, "the whole client gives it back");
         let close = u.form.item(CLOSE).unwrap().rect;
@@ -778,10 +703,7 @@ pub(crate) mod tests {
         let remove = u.form.item(REMOVE).unwrap().rect;
         let props = u.form.item(PROPS).unwrap().rect;
         assert_eq!(LIST.width - u.narrow, MIN_ROW_W);
-        assert!(
-            props.x >= remove.right(),
-            "Properties {props:?} right of Remove {remove:?}"
-        );
+        assert!(props.x >= remove.right(), "Properties {props:?} right of Remove {remove:?}");
     }
 
     fn enabled(u: &Users, id: &str) -> bool {
@@ -803,10 +725,7 @@ pub(crate) mod tests {
         assert!(u.list_rect().x >= PANE_W, "{:?}", u.list_rect());
         for id in [ADD, PROPS, REMOVE] {
             let control = &u.form.item(id).unwrap().control;
-            assert!(
-                matches!(control, form::Control::Link { task: true, .. }),
-                "{id}"
-            );
+            assert!(matches!(control, form::Control::Link { task: true, .. }), "{id}");
         }
         assert!(enabled(&u, ADD) && enabled(&u, PROPS) && !enabled(&u, REMOVE));
         u.list_focus = true;
@@ -816,10 +735,7 @@ pub(crate) mod tests {
         u.restyle(false);
         assert_eq!(u.client(), CLIENT);
         let control = &u.form.item(REMOVE).unwrap().control;
-        assert!(matches!(
-            control,
-            form::Control::Button { enabled: true, .. }
-        ));
+        assert!(matches!(control, form::Control::Button { enabled: true, .. }));
     }
 
     #[test]
@@ -846,10 +762,7 @@ pub(crate) mod tests {
         let mut got = Vec::new();
         for mode in [Mode::Light, Mode::Dark] {
             for k in [1, 2] {
-                let g = Settings {
-                    mode,
-                    ..Settings::default()
-                };
+                let g = Settings { mode, ..Settings::default() };
                 let theme = reprisekit::interfaces::theme_with(
                     Interface::Glass,
                     Default::default(),
@@ -882,10 +795,7 @@ pub(crate) mod tests {
                 let glass = (0..row_h).all(|y| c.get(1, y) >> 24 == 0);
                 assert!(glass, "{mode:?} x{k}: the row's edge is the glass");
                 let pane = c.get(2, row_h + 200);
-                assert!(
-                    pane != cs.window.argb() && pane != cs.button_face.argb(),
-                    "{mode:?}"
-                );
+                assert!(pane != cs.window.argb() && pane != cs.button_face.argb(), "{mode:?}");
                 let hd = Rect::new(HEADING.x, HEADING.y + row_h, HEADING.width, HEADING.height);
                 let heading = (hd.y..hd.bottom())
                     .any(|y| (hd.x..hd.right()).any(|x| c.get(x, y) == inks.heading.argb()));
@@ -960,11 +870,7 @@ pub(crate) mod tests {
         u.set_row(0);
         assert_eq!(u.list.entries, entries(&u.rows, ""));
         u.refresh(three(), faces(3));
-        assert_eq!(
-            u.list.entries,
-            entries(&u.rows, ""),
-            "a refresh keeps it off"
-        );
+        assert_eq!(u.list.entries, entries(&u.rows, ""), "a refresh keeps it off");
         assert_eq!(u.nav.row.search.text(), "zzz");
         u.restyle(true);
         u.set_row(30);
@@ -985,10 +891,7 @@ pub(crate) mod tests {
         assert_eq!(u.selected().map(|s| s.login.as_str()), Some("al"));
         assert!(enabled(&u, REMOVE));
         assert_eq!(u.delete_key(), Outcome::Remove(1001));
-        assert_eq!(
-            u.event(form::Event::Pressed(PROPS)),
-            Outcome::Properties(1001)
-        );
+        assert_eq!(u.event(form::Event::Pressed(PROPS)), Outcome::Properties(1001));
     }
 
     fn stop(u: &Users) -> &'static str {
@@ -1020,11 +923,7 @@ pub(crate) mod tests {
         u.list_focus = false;
         u.form.set_focus(None);
         u.tab(true);
-        assert_eq!(
-            stop(&u),
-            CLOSE,
-            "Shift+Tab from outside takes the last stop"
-        );
+        assert_eq!(stop(&u), CLOSE, "Shift+Tab from outside takes the last stop");
 
         u.form.focus_id(REMOVE);
         u.set_busy(true);
@@ -1040,11 +939,7 @@ pub(crate) mod tests {
 
         u.focus_first();
         u.fail("AccountsService is not running.".into());
-        assert_eq!(
-            stop(&u),
-            CLOSE,
-            "a failed read takes the keyboard off the list"
-        );
+        assert_eq!(stop(&u), CLOSE, "a failed read takes the keyboard off the list");
         u.focus_first();
         assert_eq!(stop(&u), CLOSE, "a list with no accounts is no stop");
     }
@@ -1097,12 +992,7 @@ pub(crate) mod tests {
     #[test]
     fn an_account_says_no_password_and_a_locked_one_only_what_is_known() {
         let says = |off, expired, password_mode| {
-            let u = User {
-                off,
-                expired,
-                password_mode,
-                ..user(1001, "al", false, false)
-            };
+            let u = User { off, expired, password_mode, ..user(1001, "al", false, false) };
             caption(&u).replace("Standard user - al", "")
         };
         use PasswordMode::{Empty, Regular};
@@ -1125,13 +1015,7 @@ pub(crate) mod tests {
         );
         assert!(!enabled(&u, ADD) && !enabled(&u, PROPS));
         assert_eq!(caption(&three()[0]), "Administrator - jo");
-        let on = User {
-            logged_on: true,
-            ..three()[1].clone()
-        };
-        assert_eq!(
-            caption(&on),
-            format!("{} - Logged on", caption(&three()[1]))
-        );
+        let on = User { logged_on: true, ..three()[1].clone() };
+        assert_eq!(caption(&on), format!("{} - Logged on", caption(&three()[1])));
     }
 }

@@ -6,10 +6,7 @@ use crate::textedit::TextEdit;
 
 pub const CLIENT: (i32, i32) = (320, 79);
 
-const ROWS: Rows = Rows {
-    client: CLIENT,
-    label_w: 64,
-};
+const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
 
 pub const OK: &str = "ok";
 pub const CANCEL: &str = "cancel";
@@ -36,11 +33,7 @@ impl NameBox {
             Item::new(
                 NAME,
                 ROWS.field(MARGIN, EDIT_H),
-                Control::Edit {
-                    edit,
-                    first: Default::default(),
-                    enabled: true,
-                },
+                Control::Edit { edit, first: Default::default(), enabled: true },
             ),
         ];
         items.extend(ROWS.ok_cancel(OK, CANCEL));
@@ -87,15 +80,10 @@ mod tests {
         assert_eq!(d.value().as_deref(), Some("&Run..."));
         let ev = d.form.key(form::Key::Edit(EditKey::Insert("R&un".into())));
         assert_eq!(d.event(ev), Outcome::Redraw);
-        assert_eq!(
-            d.event(form::Event::Default),
-            Outcome::Accept("R&un".into())
-        );
+        assert_eq!(d.event(form::Event::Default), Outcome::Accept("R&un".into()));
         let ev = d.form.key(form::Key::Edit(EditKey::SelectAll));
         d.event(ev);
-        let ev = d
-            .form
-            .key(form::Key::Edit(EditKey::Backspace { word: false }));
+        let ev = d.form.key(form::Key::Edit(EditKey::Backspace { word: false }));
         d.event(ev);
         assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::None);
         assert_eq!(d.event(form::Event::Cancel), Outcome::Cancel);

@@ -35,10 +35,7 @@ fn answer(r: &SvgRequest, input: &mut impl Read, output: &mut impl Write) -> io:
     input.read_exact(&mut bytes)?;
     for &px in &r.sizes {
         let drawn = match reprisesvg::draw(&bytes, px, r.images) {
-            Ok(image) => Drawn::Picture {
-                side: image.side,
-                pixels: image.pixels,
-            },
+            Ok(image) => Drawn::Picture { side: image.side, pixels: image.pixels },
             Err(why) => Drawn::Refused(why),
         };
         drawn.write_to(output)?;
@@ -55,12 +52,8 @@ mod tests {
     const DASHES: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="M0 0L16 16L0 16L16 0" stroke="#000" stroke-dasharray="0.00025 0.00025"/></svg>"##;
 
     fn request(file: &[u8], sizes: &[u32]) -> Vec<u8> {
-        let mut b = SvgRequest {
-            len: file.len() as u64,
-            images: false,
-            sizes: sizes.to_vec(),
-        }
-        .to_bytes();
+        let mut b =
+            SvgRequest { len: file.len() as u64, images: false, sizes: sizes.to_vec() }.to_bytes();
         b.extend_from_slice(file);
         b
     }
@@ -79,10 +72,7 @@ mod tests {
             let want = reprisesvg::draw(ICON.as_bytes(), px, false).unwrap();
             assert_eq!(
                 Drawn::read_from(&mut out, px).unwrap(),
-                Drawn::Picture {
-                    side: px,
-                    pixels: want.pixels
-                }
+                Drawn::Picture { side: px, pixels: want.pixels }
             );
         }
         let Drawn::Refused(why) = Drawn::read_from(&mut out, 16).unwrap() else {
@@ -92,10 +82,7 @@ mod tests {
         for px in [16, 32] {
             assert_eq!(Drawn::read_from(&mut out, px).unwrap(), Drawn::TooLarge);
         }
-        assert!(matches!(
-            Drawn::read_from(&mut out, 24).unwrap(),
-            Drawn::Picture { side: 24, .. }
-        ));
+        assert!(matches!(Drawn::read_from(&mut out, 24).unwrap(), Drawn::Picture { side: 24, .. }));
         assert!(out.is_empty());
     }
 
@@ -106,10 +93,7 @@ mod tests {
         let mut out = Vec::new();
         assert!(serve(&mut none.as_slice(), &mut out).is_err());
         let mut out = out.as_slice();
-        assert_eq!(
-            Drawn::read_from(&mut out, 16).unwrap(),
-            Drawn::Failed("0 sizes asked".into())
-        );
+        assert_eq!(Drawn::read_from(&mut out, 16).unwrap(), Drawn::Failed("0 sizes asked".into()));
         assert!(out.is_empty(), "nothing after it is answered");
     }
 

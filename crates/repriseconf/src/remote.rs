@@ -101,11 +101,7 @@ impl EncoderChoice {
             EncoderChoice::Software => codec.software_name(),
             EncoderChoice::Auto | EncoderChoice::None => return label.into(),
         };
-        if self == using {
-            label.into()
-        } else {
-            format!("{label} ({chosen} unavailable)")
-        }
+        if self == using { label.into() } else { format!("{label} ({chosen} unavailable)") }
     }
 }
 
@@ -214,34 +210,17 @@ fn read(t: &toml::Table, k: RemoteDesktop) -> (RemoteDesktop, Vec<&'static str>)
     let mut bad = Vec::new();
     let rd = RemoteDesktop {
         port: key(t, "port", &mut bad, d.port, k.port, |v| {
-            v.as_integer()
-                .and_then(|p| u16::try_from(p).ok())
-                .filter(|&p| p != 0)
+            v.as_integer().and_then(|p| u16::try_from(p).ok()).filter(|&p| p != 0)
         }),
-        quality: key(t, "quality", &mut bad, d.quality, k.quality, |v| {
-            v.clone().try_into().ok()
-        }),
+        quality: key(t, "quality", &mut bad, d.quality, k.quality, |v| v.clone().try_into().ok()),
         frame_rate: key(t, "frame_rate", &mut bad, d.frame_rate, k.frame_rate, |v| {
-            v.as_integer()
-                .filter(|r| matches!(r, 30 | 60 | 120 | 144))
-                .map(|r| r as u32)
+            v.as_integer().filter(|r| matches!(r, 30 | 60 | 120 | 144)).map(|r| r as u32)
         }),
-        encoder: key(t, "encoder", &mut bad, d.encoder, k.encoder, |v| {
-            v.clone().try_into().ok()
-        }),
+        encoder: key(t, "encoder", &mut bad, d.encoder, k.encoder, |v| v.clone().try_into().ok()),
         sound: key(t, "sound", &mut bad, d.sound, k.sound, toml::Value::as_bool),
-        max_viewers: key(
-            t,
-            "max_viewers",
-            &mut bad,
-            d.max_viewers,
-            k.max_viewers,
-            |v| {
-                v.as_integer()
-                    .filter(|n| (1..=16).contains(n))
-                    .map(|n| n as usize)
-            },
-        ),
+        max_viewers: key(t, "max_viewers", &mut bad, d.max_viewers, k.max_viewers, |v| {
+            v.as_integer().filter(|n| (1..=16).contains(n)).map(|n| n as usize)
+        }),
         lock_on_leave: key(
             t,
             "lock_on_leave",
@@ -250,18 +229,9 @@ fn read(t: &toml::Table, k: RemoteDesktop) -> (RemoteDesktop, Vec<&'static str>)
             k.lock_on_leave,
             toml::Value::as_bool,
         ),
-        lock_grace_s: key(
-            t,
-            "lock_grace_s",
-            &mut bad,
-            d.lock_grace_s,
-            k.lock_grace_s,
-            |v| {
-                v.as_integer()
-                    .filter(|s| (0..=60).contains(s))
-                    .map(|s| s as u32)
-            },
-        ),
+        lock_grace_s: key(t, "lock_grace_s", &mut bad, d.lock_grace_s, k.lock_grace_s, |v| {
+            v.as_integer().filter(|s| (0..=60).contains(s)).map(|s| s as u32)
+        }),
         capture_border: key(
             t,
             "capture_border",
@@ -270,22 +240,12 @@ fn read(t: &toml::Table, k: RemoteDesktop) -> (RemoteDesktop, Vec<&'static str>)
             k.capture_border,
             toml::Value::as_bool,
         ),
-        laptop_screen: key(
-            t,
-            "laptop_screen",
-            &mut bad,
-            d.laptop_screen,
-            k.laptop_screen,
-            |v| v.clone().try_into().ok(),
-        ),
-        second_client: key(
-            t,
-            "second_client",
-            &mut bad,
-            d.second_client,
-            k.second_client,
-            |v| v.clone().try_into().ok(),
-        ),
+        laptop_screen: key(t, "laptop_screen", &mut bad, d.laptop_screen, k.laptop_screen, |v| {
+            v.clone().try_into().ok()
+        }),
+        second_client: key(t, "second_client", &mut bad, d.second_client, k.second_client, |v| {
+            v.clone().try_into().ok()
+        }),
         avc444_split_encoders: key(
             t,
             "avc444_split_encoders",
@@ -332,14 +292,8 @@ mod tests {
     #[test]
     fn a_stand_in_encoder_names_the_one_chosen_for_the_codec() {
         use EncoderChoice::*;
-        assert_eq!(
-            Nvenc.status(Vaapi, Codec::Av1),
-            "VA-API AV1 (NVENC unavailable)"
-        );
-        assert_eq!(
-            Software.status(Vaapi, Codec::Av1),
-            "VA-API AV1 (SVT-AV1 unavailable)"
-        );
+        assert_eq!(Nvenc.status(Vaapi, Codec::Av1), "VA-API AV1 (NVENC unavailable)");
+        assert_eq!(Software.status(Vaapi, Codec::Av1), "VA-API AV1 (SVT-AV1 unavailable)");
         assert_eq!(Auto.status(Software, Codec::H265), "Software H.265");
         assert_eq!(Vulkan.status(Vulkan, Codec::H264), "Vulkan H.264");
         assert!(Auto.label(Codec::Av1).is_none());
@@ -388,10 +342,7 @@ quality = \"sharp\"",
         )
         .unwrap();
         let d = from_table(&t);
-        assert_eq!(
-            (d.port, d.frame_rate, d.quality),
-            (3389, 30, Quality::Sharp)
-        );
+        assert_eq!((d.port, d.frame_rate, d.quality), (3389, 30, Quality::Sharp));
     }
 
     #[test]
@@ -399,28 +350,19 @@ quality = \"sharp\"",
         let t: toml::Table =
             toml::from_str("port = 0\nsound = \"off\"\nquality = \"ultra\"").unwrap();
         let (rd, bad) = read(&t, RemoteDesktop::default());
-        assert_eq!(
-            (rd.port, rd.sound, rd.quality),
-            (3389, true, Quality::Balanced)
-        );
+        assert_eq!((rd.port, rd.sound, rd.quality), (3389, true, Quality::Balanced));
         assert_eq!(bad, ["port", "quality", "sound"]);
     }
 
     #[test]
     fn lock_on_leave_reads_true_or_false() {
-        for (text, want, invalid) in [
-            ("false", false, false),
-            ("true", true, false),
-            ("0", true, true),
-        ] {
+        for (text, want, invalid) in
+            [("false", false, false), ("true", true, false), ("0", true, true)]
+        {
             let t: toml::Table = toml::from_str(&format!("lock_on_leave = {text}")).unwrap();
             let (rd, bad) = read(&t, RemoteDesktop::default());
             assert_eq!(rd.lock_on_leave, want, "lock_on_leave = {text}");
-            assert_eq!(
-                bad.contains(&"lock_on_leave"),
-                invalid,
-                "lock_on_leave = {text}"
-            );
+            assert_eq!(bad.contains(&"lock_on_leave"), invalid, "lock_on_leave = {text}");
         }
     }
 
@@ -448,56 +390,38 @@ quality = \"sharp\"",
             let t: toml::Table = toml::from_str(&format!("lock_grace_s = {text}")).unwrap();
             let (rd, bad) = read(&t, RemoteDesktop::default());
             assert_eq!(rd.lock_grace_s, want, "lock_grace_s = {text}");
-            assert_eq!(
-                bad.contains(&"lock_grace_s"),
-                invalid,
-                "lock_grace_s = {text}"
-            );
+            assert_eq!(bad.contains(&"lock_grace_s"), invalid, "lock_grace_s = {text}");
         }
     }
 
     #[test]
     fn capture_border_reads_true_or_false() {
-        for (text, want, invalid) in [
-            ("true", true, false),
-            ("false", false, false),
-            ("\"on\"", false, true),
-        ] {
+        for (text, want, invalid) in
+            [("true", true, false), ("false", false, false), ("\"on\"", false, true)]
+        {
             let t: toml::Table = toml::from_str(&format!("capture_border = {text}")).unwrap();
             let (rd, bad) = read(&t, RemoteDesktop::default());
             assert_eq!(rd.capture_border, want, "capture_border = {text}");
-            assert_eq!(
-                bad.contains(&"capture_border"),
-                invalid,
-                "capture_border = {text}"
-            );
+            assert_eq!(bad.contains(&"capture_border"), invalid, "capture_border = {text}");
         }
     }
 
     #[test]
     fn avc444_split_encoders_is_on_unless_false() {
-        for (text, want, invalid) in [
-            ("false", false, false),
-            ("true", true, false),
-            ("\"off\"", true, true),
-        ] {
+        for (text, want, invalid) in
+            [("false", false, false), ("true", true, false), ("\"off\"", true, true)]
+        {
             let t: toml::Table =
                 toml::from_str(&format!("avc444_split_encoders = {text}")).unwrap();
             let (rd, bad) = read(&t, RemoteDesktop::default());
-            assert_eq!(
-                rd.avc444_split_encoders, want,
-                "avc444_split_encoders = {text}"
-            );
+            assert_eq!(rd.avc444_split_encoders, want, "avc444_split_encoders = {text}");
             assert_eq!(
                 bad.contains(&"avc444_split_encoders"),
                 invalid,
                 "avc444_split_encoders = {text}"
             );
         }
-        assert!(
-            from_table(&toml::Table::new()).avc444_split_encoders,
-            "a missing key"
-        );
+        assert!(from_table(&toml::Table::new()).avc444_split_encoders, "a missing key");
     }
 
     #[test]
@@ -510,20 +434,12 @@ quality = \"sharp\"",
             let t: toml::Table = toml::from_str(&format!("laptop_screen = {text}")).unwrap();
             let (rd, bad) = read(&t, RemoteDesktop::default());
             assert_eq!(rd.laptop_screen, want, "laptop_screen = {text}");
-            assert_eq!(
-                bad.contains(&"laptop_screen"),
-                invalid,
-                "laptop_screen = {text}"
-            );
+            assert_eq!(bad.contains(&"laptop_screen"), invalid, "laptop_screen = {text}");
         }
         for s in [LaptopScreen::Show, LaptopScreen::Lock] {
             let t: toml::Table =
                 toml::from_str(&format!("laptop_screen = \"{}\"", s.name())).unwrap();
-            assert_eq!(
-                from_table(&t).laptop_screen,
-                s,
-                "{s:?} reads back by its name"
-            );
+            assert_eq!(from_table(&t).laptop_screen, s, "{s:?} reads back by its name");
         }
     }
 
@@ -543,23 +459,13 @@ quality = \"sharp\"",
         for c in [SecondClient::Join, SecondClient::Replace] {
             let t: toml::Table =
                 toml::from_str(&format!("second_client = \"{}\"", c.name())).unwrap();
-            assert_eq!(
-                from_table(&t).second_client,
-                c,
-                "{c:?} reads back by its name"
-            );
+            assert_eq!(from_table(&t).second_client, c, "{c:?} reads back by its name");
         }
     }
 
     #[test]
     fn frame_rate_is_30_60_120_or_144() {
-        for (text, want) in [
-            ("30", 30),
-            ("120", 120),
-            ("144", 144),
-            ("45", 60),
-            ("240", 60),
-        ] {
+        for (text, want) in [("30", 30), ("120", 120), ("144", 144), ("45", 60), ("240", 60)] {
             let t: toml::Table = toml::from_str(&format!("frame_rate = {text}")).unwrap();
             assert_eq!(from_table(&t).frame_rate, want, "frame_rate = {text}");
         }
@@ -567,14 +473,7 @@ quality = \"sharp\"",
 
     #[test]
     fn max_viewers_is_1_to_16() {
-        for (text, want) in [
-            ("1", 1),
-            ("16", 16),
-            ("0", 4),
-            ("17", 4),
-            ("-1", 4),
-            ("\"2\"", 4),
-        ] {
+        for (text, want) in [("1", 1), ("16", 16), ("0", 4), ("17", 4), ("-1", 4), ("\"2\"", 4)] {
             let t: toml::Table = toml::from_str(&format!("max_viewers = {text}")).unwrap();
             let (rd, bad) = read(&t, RemoteDesktop::default());
             assert_eq!(rd.max_viewers, want, "max_viewers = {text}");
@@ -606,11 +505,7 @@ quality = \"sharp\"",
     #[test]
     fn quality_sets_the_quantizer() {
         assert_eq!(
-            [
-                Quality::Speed.qp(),
-                Quality::Balanced.qp(),
-                Quality::Sharp.qp()
-            ],
+            [Quality::Speed.qp(), Quality::Balanced.qp(), Quality::Sharp.qp()],
             [30, 25, 21]
         );
     }

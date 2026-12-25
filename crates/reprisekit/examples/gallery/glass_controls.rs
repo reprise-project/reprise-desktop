@@ -74,41 +74,21 @@ pub fn render_glass_wells(theme: &Theme) -> Canvas {
         Item::new(
             "full",
             Rect::new(10, 10, 160, 120),
-            Control::Picture {
-                canvas: picture(156, 116),
-                frame: 2,
-                sharp: None,
-            },
+            Control::Picture { canvas: picture(156, 116), frame: 2, sharp: None },
         ),
         Item::new(
             "thin",
             Rect::new(190, 10, 160, 120),
-            Control::Picture {
-                canvas: picture(158, 118),
-                frame: 1,
-                sharp: None,
-            },
+            Control::Picture { canvas: picture(158, 118), frame: 1, sharp: None },
         ),
         Item::new("spectrum", Rect::new(370, 10, 154, 15), Control::Spectrum),
         Item::new(
             "sample",
             Rect::new(540, 10, 350, 188),
-            Control::Sample {
-                themes: false,
-                theme: theme.clone(),
-                icon: None,
-                desktop: None,
-            },
+            Control::Sample { themes: false, theme: theme.clone(), icon: None, desktop: None },
         ),
     ]);
-    form::draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &form,
-        false,
-        theme.fonts.size_px,
-    );
+    form::draw(&mut c, &text, &theme.paint(), &form, false, theme.fonts.size_px);
     c
 }
 
@@ -118,13 +98,10 @@ pub fn render_glass_lists(theme: &Theme) -> Canvas {
     let cm = theme.look.controls_at_100();
     let mut c = Canvas::new(950, 250);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    for (i, (sort, hot, held)) in [
-        ((0, true), Some(1), None),
-        ((0, false), Some(0), Some(2)),
-        ((1, true), None, Some(0)),
-    ]
-    .into_iter()
-    .enumerate()
+    for (i, (sort, hot, held)) in
+        [((0, true), Some(1), None), ((0, false), Some(0), Some(2)), ((1, true), None, Some(0))]
+            .into_iter()
+            .enumerate()
     {
         let mut lv = listview::sample();
         lv.sort = Some(sort);
@@ -177,27 +154,15 @@ pub fn render_glass_marquees(theme: &Theme) -> Canvas {
     let mut c = Canvas::new(950, 110);
     c.fill_rect(c.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
     let p = theme.paint();
-    let backs = [
-        Color::rgb(0, 0, 0),
-        Color::rgb(0xFF, 0xFF, 0xFF),
-        Color::rgb(0x80, 0x80, 0x80),
-    ];
+    let backs = [Color::rgb(0, 0, 0), Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0x80, 0x80, 0x80)];
     for (i, back) in backs.into_iter().enumerate() {
         let x = 10 + 200 * i as i32;
         c.fill_rect(Rect::new(x, 10, 180, 90), back);
-        draw_marquee(
-            &mut c,
-            &p,
-            Rect::new(x + 30, 25, 170, 60),
-            Color::rgb(0, 0, 0),
-        );
+        draw_marquee(&mut c, &p, Rect::new(x + 30, 25, 170, 60), Color::rgb(0, 0, 0));
     }
     for i in 0..10 {
         let shade = if i % 2 == 0 { 0x30 } else { 0xD0 };
-        c.fill_rect(
-            Rect::new(620 + 32 * i, 10, 32, 90),
-            Color::rgb(shade, shade, shade),
-        );
+        c.fill_rect(Rect::new(620 + 32 * i, 10, 32, 90), Color::rgb(shade, shade, shade));
     }
     draw_marquee(&mut c, &p, Rect::new(640, 20, 280, 70), Color::rgb(0, 0, 0));
     c
@@ -251,17 +216,10 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
             more_held: false,
         }
     };
-    let one_band = rebar::Rebar {
-        bands: vec![rebar::Band {
-            height: toolbar::height(true, &cm),
-        }],
-    };
+    let one_band = rebar::Rebar { bands: vec![rebar::Band { height: toolbar::height(true, &cm) }] };
     let band_h = rebar::height(&one_band, &cm.rebar);
-    let strips = [
-        big(0, None, Some(4), true),
-        big(4, Some(1), Some(4), true),
-        big(6, Some(2), None, false),
-    ];
+    let strips =
+        [big(0, None, Some(4), true), big(4, Some(1), Some(4), true), big(6, Some(2), None, false)];
     for (i, tb) in strips.iter().enumerate() {
         let rr = Rect::new(10, 10 + i as i32 * (band_h + 12), 420, band_h);
         rebar::draw(&mut c, &p, &one_band, rr);
@@ -271,25 +229,10 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
     }
     let small = ToolBar {
         items: vec![
-            Item::DropButton {
-                id: toolbar::BACK,
-                icon: None,
-                label: None,
-                enabled: true,
-            },
-            Item::Button {
-                id: toolbar::UP,
-                icon: None,
-                label: None,
-                enabled: true,
-            },
+            Item::DropButton { id: toolbar::BACK, icon: None, label: None, enabled: true },
+            Item::Button { id: toolbar::UP, icon: None, label: None, enabled: true },
             Item::Separator,
-            Item::Button {
-                id: toolbar::NEW_FOLDER,
-                icon: None,
-                label: None,
-                enabled: false,
-            },
+            Item::Button { id: toolbar::NEW_FOLDER, icon: None, label: None, enabled: false },
             Item::DropButton {
                 id: toolbar::VIEWS,
                 icon: Some(viewsicon::draw16()),
@@ -308,9 +251,7 @@ pub fn render_glass_toolbars(theme: &Theme) -> Canvas {
     let rects = toolbar::layout(&small, &text, px, strip, &cm);
     toolbar::draw(&mut c, &text, &p, &small, strip, &rects, px);
     let stack = rebar::Rebar {
-        bands: [22, toolbar::height(true, &cm), 22]
-            .map(|height| rebar::Band { height })
-            .into(),
+        bands: [22, toolbar::height(true, &cm), 22].map(|height| rebar::Band { height }).into(),
     };
     let sr = Rect::new(460, 60, 480, rebar::height(&stack, &cm.rebar));
     rebar::draw(&mut c, &p, &stack, sr);
@@ -336,12 +277,7 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     let mut c = Canvas::new(950, 430);
     c.fill_rect(Rect::new(0, 0, 950, 110), theme.colors.button_face);
     c.fill_rect(Rect::new(0, 200, 950, 230), theme.colors.button_face);
-    let bars = [
-        (0.0, true, 18),
-        (0.05, true, 18),
-        (0.25, true, 18),
-        (0.5, true, 18),
-    ];
+    let bars = [(0.0, true, 18), (0.05, true, 18), (0.25, true, 18), (0.5, true, 18)];
     let more = [(1.0, true, 18), (0.5, false, 18), (0.5, true, 16)];
     for (i, (f, enabled, h)) in bars.into_iter().chain(more).enumerate() {
         let r = Rect::new(10 + 133 * i as i32, 10, 120, h);
@@ -358,12 +294,7 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     .into_iter()
     .enumerate()
     {
-        let lay = trackbar::layout(
-            &trackbar::TrackBar::new(4, 11),
-            10 + 180 * i as i32,
-            50,
-            160,
-        );
+        let lay = trackbar::layout(&trackbar::TrackBar::new(4, 11), 10 + 180 * i as i32, 50, 160);
         draw_trackbar(&mut c, &p, &lay, enabled, focused, ptr);
     }
     let stripes = blurred_stripes(950, 90);
@@ -416,17 +347,10 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
         draw_vertical_trackbar(&mut c, &p, &lay, enabled, focused, ptr);
     }
     // Share bars as a drive tile (10 px) and a list row (14 px) draw them.
-    for (i, (f, h)) in [(0.0, 10), (0.3, 10), (0.9, 10), (0.5, 14), (1.0, 14)]
-        .into_iter()
-        .enumerate()
+    for (i, (f, h)) in
+        [(0.0, 10), (0.3, 10), (0.9, 10), (0.5, 14), (1.0, 14)].into_iter().enumerate()
     {
-        draw_share_bar(
-            &mut c,
-            &p,
-            Rect::new(330 + 120 * i as i32, 270, 110, h),
-            f,
-            true,
-        );
+        draw_share_bar(&mut c, &p, Rect::new(330 + 120 * i as i32, 270, 110, h), f, true);
     }
     // Moving parts at a clock: a running bar with its glint mid-run, and a default button at
     // rest and at its pulse's peak.
@@ -434,27 +358,13 @@ pub fn render_glass_ranges(theme: &Theme) -> Canvas {
     bar.set_clock(Some(reprisekit::anim::GLINT_SWEEP / 2));
     draw_running_progress(&mut bar, &p, Rect::new(0, 0, 150, 18), 0.6);
     c.blit_canvas(330, 215, &bar);
-    for (i, at) in [Duration::ZERO, reprisekit::anim::PULSE_PERIOD / 2]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, at) in [Duration::ZERO, reprisekit::anim::PULSE_PERIOD / 2].into_iter().enumerate() {
         let mut b = c.scratch(75, 23);
         b.fill_rect(b.bounds(), theme.colors.button_face);
         b.set_clock(Some(at));
         let r = Rect::new(0, 0, 75, 23);
         let p = reprisekit::look::Paint { active: true, ..p };
-        draw_button(
-            &mut b,
-            &text,
-            &p,
-            r,
-            "OK",
-            true,
-            idle,
-            true,
-            false,
-            theme.fonts.size_px,
-        );
+        draw_button(&mut b, &text, &p, r, "OK", true, idle, true, false, theme.fonts.size_px);
         c.blit_canvas(500 + 85 * i as i32, 213, &b);
     }
     c
@@ -488,12 +398,7 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     desk.push(MenuItem::Separator);
     desk.push(MenuItem::item("Screen &resolution").icon(Some(icon.clone())));
     desk.push(MenuItem::item("Personali&ze").icon(Some(icon)));
-    let cx = MenuCtx {
-        text: &text,
-        theme,
-        px: theme.fonts.size_px,
-        within: c.bounds(),
-    };
+    let cx = MenuCtx { text: &text, theme, px: theme.fonts.size_px, within: c.bounds() };
     let mut chain = PopupMenu::open(&desk, (540, 10), &cx, true);
     chain.key(&desk, MenuKey::Right, &cx);
     for _ in 0..5 {
@@ -514,10 +419,7 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     ] {
         shut.push(item);
     }
-    let cx = MenuCtx {
-        theme: &options,
-        ..cx
-    };
+    let cx = MenuCtx { theme: &options, ..cx };
     let mut chain = PopupMenu::open(&shut, (410, 10), &cx, false);
     for _ in 0..3 {
         chain.key(&shut, MenuKey::Down, &cx);
@@ -526,22 +428,13 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
 
     let mut file = Canvas::new(16, 16);
     file.fill_rect(Rect::new(3, 1, 10, 14), Color::rgb(250, 250, 250));
-    file.ring_t(
-        Rect::new(3, 1, 10, 14),
-        Color::rgb(120, 120, 120),
-        Color::rgb(120, 120, 120),
-        1,
-    );
+    file.ring_t(Rect::new(3, 1, 10, 14), Color::rgb(120, 120, 120), Color::rgb(120, 120, 120), 1);
     let mut jump = MenuTree::new();
     for item in [
         MenuItem::heading("Recent"),
         MenuItem::entry("notes.txt").icon(Some(file.clone())),
-        MenuItem::entry("todo.txt")
-            .icon(Some(file.clone()))
-            .detail(Some("~/Documents".into())),
-        MenuItem::entry("todo.txt")
-            .icon(Some(file))
-            .detail(Some("~/Desktop".into())),
+        MenuItem::entry("todo.txt").icon(Some(file.clone())).detail(Some("~/Documents".into())),
+        MenuItem::entry("todo.txt").icon(Some(file)).detail(Some("~/Desktop".into())),
         MenuItem::heading("Tasks"),
         MenuItem::entry("New Window"),
         MenuItem::Separator,
@@ -551,11 +444,7 @@ pub fn render_glass_menus(theme: &Theme) -> Canvas {
     ] {
         jump.push(item);
     }
-    let cx = MenuCtx {
-        theme,
-        within: Rect::new(0, 250, 400, 250),
-        ..cx
-    };
+    let cx = MenuCtx { theme, within: Rect::new(0, 250, 400, 250), ..cx };
     let mut chain = PopupMenu::open(&jump, (10, 260), &cx, false);
     chain.key(&jump, MenuKey::Down, &cx);
     chain.draw(&mut c, theme, &text, true);
@@ -621,10 +510,7 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
         "From Ann: Lunch at noon?",
         &["Reply", "Mark as read"],
         &[],
-        Some(tooltip::NotifyReply {
-            placeholder: "Write a reply",
-            send: "Send",
-        }),
+        Some(tooltip::NotifyReply { placeholder: "Write a reply", send: "Send" }),
         true,
     );
     let typed = reprisekit::textedit::TextEdit::new("Sounds good", false);
@@ -647,16 +533,8 @@ pub fn render_glass_balloons(theme: &Theme) -> Canvas {
         "Ends your session and shuts down the computer so that you can safely turn off power.",
     );
     c.blit_over(8, 140, &tip);
-    let short = tooltip::notify_layout(
-        theme,
-        &text,
-        "Battery low",
-        "8% left.",
-        &[],
-        &[],
-        None,
-        false,
-    );
+    let short =
+        tooltip::notify_layout(theme, &text, "Battery low", "8% left.", &[], &[], None, false);
     let short =
         tooltip::draw_notify_balloon(theme, &text, &short, Some(&icon), &[], None, None, None);
     for x in [8, 328, 644] {
@@ -676,23 +554,11 @@ pub fn render_glass_fields(theme: &Theme) -> Canvas {
     let px = theme.fonts.size_px;
     let mut c = Canvas::new(950, 150);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    let edits = [
-        (false, Interaction::Idle),
-        (false, Interaction::Hot),
-        (true, Interaction::Idle),
-    ];
+    let edits = [(false, Interaction::Idle), (false, Interaction::Hot), (true, Interaction::Idle)];
     for (i, (focused, ptr)) in edits.into_iter().enumerate() {
         let r = Rect::new(10 + i as i32 * 80, 10, 75, 21);
         let inner = draw_edit_field(&mut c, &p, r, theme.colors.window, focused, ptr);
-        text.draw(
-            &mut c,
-            inner,
-            "Edit",
-            false,
-            theme.colors.button_text,
-            Align::Left,
-            px,
-        );
+        text.draw(&mut c, inner, "Edit", false, theme.colors.button_text, Align::Left, px);
     }
     let greyed = form::Form::new(vec![
         Item::edit("greyed", Rect::new(250, 10, 75, 21), "Greyed", false),
@@ -706,40 +572,12 @@ pub fn render_glass_fields(theme: &Theme) -> Canvas {
         (340, 10, false, false, true, idle),
         (490, 10, false, true, true, idle),
         (640, 10, false, false, false, idle),
-        (
-            790,
-            10,
-            false,
-            false,
-            true,
-            lit(Interaction::Hot, Interaction::Hot),
-        ),
+        (790, 10, false, false, true, lit(Interaction::Hot, Interaction::Hot)),
         (10, 45, true, false, true, idle),
         (160, 45, true, true, true, idle),
-        (
-            490,
-            45,
-            true,
-            false,
-            true,
-            lit(Interaction::Hot, Interaction::Idle),
-        ),
-        (
-            640,
-            45,
-            true,
-            false,
-            true,
-            lit(Interaction::Hot, Interaction::Hot),
-        ),
-        (
-            790,
-            45,
-            false,
-            false,
-            true,
-            lit(Interaction::Pressed, Interaction::Pressed),
-        ),
+        (490, 45, true, false, true, lit(Interaction::Hot, Interaction::Idle)),
+        (640, 45, true, false, true, lit(Interaction::Hot, Interaction::Hot)),
+        (790, 45, false, false, true, lit(Interaction::Pressed, Interaction::Pressed)),
     ];
     for (x, y, editable, focus, enabled, lit) in combos {
         let mut cb = combo::Combo::new(&["(None)", "Blank"], 0, 8);
@@ -749,18 +587,7 @@ pub fn render_glass_fields(theme: &Theme) -> Canvas {
         }
         let r = Rect::new(x, y, 140, combo::COMBO_H);
         let lay = combo::layout(&cb, r, &cm);
-        combo::draw(
-            &mut c,
-            &text,
-            &p,
-            &cb,
-            &lay,
-            focus,
-            focus,
-            Caret::Unfocused,
-            lit,
-            px,
-        );
+        combo::draw(&mut c, &text, &p, &cb, &lay, focus, focus, Caret::Unfocused, lit, px);
     }
     for (i, enabled) in [true, false].into_iter().enumerate() {
         let mut ud = updown::UpDown::new(10, 1, 9999);
@@ -785,12 +612,7 @@ pub fn render_glass_fields(theme: &Theme) -> Canvas {
         let field = Rect::new(x, 100, 40, 21);
         c.fill_rect(field, theme.colors.window);
         st.draw(&mut c, field, Part::EditBorder, State::Normal, 1);
-        let drop = Rect::new(
-            field.right() - 2 - cm.combo_drop,
-            field.y + 2,
-            cm.combo_drop,
-            17,
-        );
+        let drop = Rect::new(field.right() - 2 - cm.combo_drop, field.y + 2, cm.combo_drop, 17);
         st.draw(&mut c, drop, Part::ComboDrop, state, 1);
         x += 46;
     }
@@ -838,22 +660,8 @@ pub fn render_glass_open_lists(theme: &Theme) -> Canvas {
         cb.top = top;
         cb.open = Some(hot);
         let lay = combo::layout(&cb, r, &cm);
-        let lit = combo::ComboLit {
-            frame: Interaction::Pressed,
-            drop: Interaction::Pressed,
-        };
-        combo::draw(
-            &mut c,
-            &text,
-            &p,
-            &cb,
-            &lay,
-            true,
-            false,
-            Caret::Unfocused,
-            lit,
-            px,
-        );
+        let lit = combo::ComboLit { frame: Interaction::Pressed, drop: Interaction::Pressed };
+        combo::draw(&mut c, &text, &p, &cb, &lay, true, false, Caret::Unfocused, lit, px);
         combo::draw_list(
             &mut c,
             &text,
@@ -908,9 +716,7 @@ pub fn render_glass_choices(theme: &Theme) -> Canvas {
     c.fill_rect(c.bounds(), theme.colors.button_face);
     let choices = form::Form::new(vec![
         Item::check("check", 10, 10, "&Check box").checked(true),
-        Item::check("greyed_check", 10, 34, "&Greyed check box")
-            .checked(true)
-            .enabled(false),
+        Item::check("greyed_check", 10, 34, "&Greyed check box").checked(true).enabled(false),
         Item::radio("radio", 200, 10, "&Radio", "radio").checked(true),
         Item::radio("greyed_radio", 200, 34, "Gr&eyed radio", "greyed")
             .checked(true)
@@ -919,22 +725,12 @@ pub fn render_glass_choices(theme: &Theme) -> Canvas {
         Item::button("ok", Rect::new(520, 8, 75, 23), "OK", true, false),
         Item::button("apply", Rect::new(605, 8, 75, 23), "&Apply", false, false),
     ]);
-    form::draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &choices,
-        false,
-        theme.fonts.size_px,
-    );
+    form::draw(&mut c, &text, &theme.paint(), &choices, false, theme.fonts.size_px);
     let st = theme.look.style().unwrap();
     let states = [State::Normal, State::Hot, State::Pressed, State::Disabled];
     let mut x = 10;
     for (part, checks) in [
-        (
-            Part::CheckBox,
-            &[Check::Unchecked, Check::Checked, Check::Mixed][..],
-        ),
+        (Part::CheckBox, &[Check::Unchecked, Check::Checked, Check::Mixed][..]),
         (Part::Radio, &[Check::Unchecked, Check::Checked][..]),
     ] {
         for &check in checks {

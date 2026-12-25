@@ -23,11 +23,8 @@ pub fn draw(
     for (i, c) in cells.iter().enumerate().take(layout.cells.len()) {
         let (row, pic) = (layout.titles[i], layout.pictures[i]);
         let on = hot == Some(i) || lit == Some(i);
-        let (bg, fg) = if on {
-            (cs.hilight, cs.hilight_text)
-        } else {
-            (cs.button_face, cs.button_text)
-        };
+        let (bg, fg) =
+            if on { (cs.hilight, cs.hilight_text) } else { (cs.button_face, cs.button_text) };
         canvas.fill_rect(row, bg);
         if c.picture.is_none() {
             canvas.fill_rect(pic, cs.button_shadow);
@@ -38,11 +35,7 @@ pub fn draw(
                 }
             };
             let (w, h) = (icon.width as i32, icon.height as i32);
-            canvas.blit_over(
-                pic.x + (pic.width - w) / 2,
-                pic.y + (pic.height - h) / 2,
-                icon,
-            );
+            canvas.blit_over(pic.x + (pic.width - w) / 2, pic.y + (pic.height - h) / 2, icon);
         }
         let close = layout.assist_close(i).filter(|_| hot == Some(i));
         let mut x = row.x + 8 * s;
@@ -53,8 +46,7 @@ pub fn draw(
         let end = close.map_or(row.right() - 8 * s, |b| b.x - 4 * s);
         if let Some(title) = text.ellipsize_showing(c.title, end - x, false, size) {
             let at = Rect::new(x, row.y, end - x, row.height);
-            text.pinned(title.lang)
-                .draw(canvas, at, &title.text, false, fg, Align::Left, size);
+            text.pinned(title.lang).draw(canvas, at, &title.text, false, fg, Align::Left, size);
         }
         if let Some(b) = close {
             widgets::draw_close_box(canvas, &p, b);
@@ -76,12 +68,7 @@ pub(crate) mod tests {
         let l = OverviewLayout::compute_assist(2, Rect::new(0, 0, 480, 400), (960, 800));
         let cells: Vec<Cell> = ["Notepad", "Terminal"]
             .iter()
-            .map(|&title| Cell {
-                title,
-                icon: None,
-                picture: None,
-                stand_in: None,
-            })
+            .map(|&title| Cell { title, icon: None, picture: None, stand_in: None })
             .collect();
         let mut c = Canvas::new(480, 400);
         draw(&mut c, &t, &text, &l, &cells, None, Some(1));
@@ -91,16 +78,8 @@ pub(crate) mod tests {
         let whole = want.bounds();
         st.draw(&mut want, whole, Part::CloseButton, State::Normal, 1);
         let (x, y) = (b.width / 2, 3);
-        assert_eq!(
-            c.get(b.x + x, b.y + y),
-            want.get(x, y),
-            "Blue's close button"
-        );
-        assert_ne!(
-            c.get(b.x + x, b.y + y),
-            t.colors.button_face.argb(),
-            "not a grey box"
-        );
+        assert_eq!(c.get(b.x + x, b.y + y), want.get(x, y), "Blue's close button");
+        assert_ne!(c.get(b.x + x, b.y + y), t.colors.button_face.argb(), "not a grey box");
     }
 
     /// Twelve cards in a zone `zone` wide and 420 tall, for one screen half 720 x 450.
@@ -108,12 +87,7 @@ pub(crate) mod tests {
         let l = OverviewLayout::compute_assist(12, Rect::new(0, 0, zone, 420), (720, 450));
         let titles = ["hello-01.txt - Notepad", "Untitled - Notepad"];
         let cells = (0..12)
-            .map(|i| Cell {
-                title: titles[i % 2],
-                icon: None,
-                picture: None,
-                stand_in: None,
-            })
+            .map(|i| Cell { title: titles[i % 2], icon: None, picture: None, stand_in: None })
             .collect();
         (l, cells)
     }
@@ -152,21 +126,12 @@ pub(crate) mod tests {
         let l = OverviewLayout::compute_assist(2, zone, (960, 800));
         let cells: Vec<Cell> = ["Notepad", "Terminal"]
             .iter()
-            .map(|&title| Cell {
-                title,
-                icon: None,
-                picture: None,
-                stand_in: None,
-            })
+            .map(|&title| Cell { title, icon: None, picture: None, stand_in: None })
             .collect();
         let mut c = Canvas::new(480, 400);
         draw(&mut c, &t, &text, &l, &cells, None, Some(1));
         assert_eq!(c.get(5, 5) >> 24, 0, "the 13 px margin is clear");
-        assert_eq!(
-            c.get(13, 13),
-            cs.button_shadow.argb(),
-            "the well's sunken edge"
-        );
+        assert_eq!(c.get(13, 13), cs.button_shadow.argb(), "the well's sunken edge");
         let h = l.titles[1];
         assert_eq!(c.get(h.x + 2, h.y + 2), cs.hilight.argb(), "the hot header");
         let inks = |r: Rect| {
@@ -183,10 +148,7 @@ pub(crate) mod tests {
             unlit.contains(&cs.button_text.argb()) && !unlit.contains(&cs.hilight.argb()),
             "the unlit header's title is button text on no highlight"
         );
-        assert!(
-            lit.contains(&cs.hilight_text.argb()),
-            "the hot header's title is highlight text"
-        );
+        assert!(lit.contains(&cs.hilight_text.argb()), "the hot header's title is highlight text");
         let x = l.assist_close(1).unwrap();
         assert_ne!(
             c.get(x.x + x.width / 2, x.y + x.height / 2),

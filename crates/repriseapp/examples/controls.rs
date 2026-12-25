@@ -25,11 +25,7 @@ fn build_form() -> Form {
         Item::new(
             "lbl",
             Rect::new(12, 14, 70, 13),
-            Control::Label {
-                text: "Fi&nd what:".into(),
-                enabled: true,
-                align: Align::Left,
-            },
+            Control::Label { text: "Fi&nd what:".into(), enabled: true, align: Align::Left },
         ),
         Item::new(
             "find",
@@ -43,10 +39,7 @@ fn build_form() -> Form {
         Item::new(
             "grp",
             Rect::new(12, 48, 180, 74),
-            Control::Group {
-                title: "Direction".into(),
-                enabled: true,
-            },
+            Control::Group { title: "Direction".into(), enabled: true },
         ),
         Item::radio("up", 24, 68, "&Up", "dir"),
         Item::radio("down", 24, 90, "&Down", "dir").checked(true),
@@ -61,11 +54,7 @@ fn build_form() -> Form {
                 mixed: None,
             },
         ),
-        Item::new(
-            "track",
-            Rect::new(24, 140, 71, trackbar::HEIGHT),
-            Control::TrackBar(greyed),
-        ),
+        Item::new("track", Rect::new(24, 140, 71, trackbar::HEIGHT), Control::TrackBar(greyed)),
         Item::edit("greyed", Rect::new(212, 116, 150, 20), "Greyed text", false),
         Item::combo("list", 212, 146, 150, &["(None)", "Blank"], 4),
         Item::check("box", 24, 196, "&Check box"),
@@ -77,18 +66,8 @@ fn build_form() -> Form {
 fn build_bar() -> StatusBar {
     StatusBar {
         panels: vec![
-            Panel {
-                text: String::new(),
-                width: 0,
-                pad: statusbar::TEXT_PAD,
-                icon: None,
-            },
-            Panel {
-                text: "Ln 1, Col 1".into(),
-                width: 356,
-                pad: statusbar::TEXT_PAD,
-                icon: None,
-            },
+            Panel { text: String::new(), width: 0, pad: statusbar::TEXT_PAD, icon: None },
+            Panel { text: "Ln 1, Col 1".into(), width: 356, pad: statusbar::TEXT_PAD, icon: None },
         ],
         grip: true,
         slider: None,
@@ -96,11 +75,7 @@ fn build_bar() -> StatusBar {
 }
 
 fn reply_for(out: form::Event) -> Reply {
-    if out == form::Event::None {
-        Reply::none()
-    } else {
-        Reply::redraw()
-    }
+    if out == form::Event::None { Reply::none() } else { Reply::redraw() }
 }
 
 impl App for Controls {
@@ -116,10 +91,7 @@ impl App for Controls {
 
     fn event(&mut self, _win: WinId, ev: Event, ctx: &mut Ctx) -> Reply {
         match ev {
-            Event::CloseRequest => Reply {
-                quit: true,
-                ..Default::default()
-            },
+            Event::CloseRequest => Reply { quit: true, ..Default::default() },
             Event::Blink => {
                 self.form.blink(ctx.caret_on);
                 Reply::redraw()
@@ -130,19 +102,14 @@ impl App for Controls {
                 };
                 reply_for(self.form.key(key))
             }
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button: BTN_LEFT,
-                ..
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) => {
                 let px = ctx.theme.fonts.size_px;
                 let hit = self.form.hit(x, y, &ctx.text, px);
                 reply_for(self.form.click(hit))
             }
-            Event::Pointer(PointerInput::Release {
-                button: BTN_LEFT, ..
-            }) => reply_for(self.form.release()),
+            Event::Pointer(PointerInput::Release { button: BTN_LEFT, .. }) => {
+                reply_for(self.form.release())
+            }
             Event::Pointer(PointerInput::Motion { x, y }) => {
                 let px = ctx.theme.fonts.size_px;
                 let hit = self.form.hit(x, y, &ctx.text, px);
@@ -158,34 +125,9 @@ impl App for Controls {
         let cs = &ctx.theme.colors;
         let px = ctx.theme.fonts.size_px;
         c.fill_rect(Rect::new(0, 0, ctx.size.0, ctx.size.1), cs.button_face);
-        form::draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
-            &self.form,
-            true,
-            px,
-        );
-        let r = Rect::new(
-            0,
-            ctx.size.1 - statusbar::HEIGHT,
-            ctx.size.0,
-            statusbar::HEIGHT,
-        );
-        statusbar::draw(
-            c,
-            &ctx.text,
-            &Paint {
-                s: 1,
-                ..ctx.theme.paint()
-            },
-            &self.bar,
-            r,
-            px,
-        );
+        form::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &self.form, true, px);
+        let r = Rect::new(0, ctx.size.1 - statusbar::HEIGHT, ctx.size.0, statusbar::HEIGHT);
+        statusbar::draw(c, &ctx.text, &Paint { s: 1, ..ctx.theme.paint() }, &self.bar, r, px);
     }
 }
 
@@ -193,9 +135,6 @@ impl repriseapp::Extended for Controls {}
 
 fn main() {
     env_logger::init();
-    repriseapp::run(Box::new(Controls {
-        form: build_form(),
-        bar: build_bar(),
-    }))
-    .unwrap_or_else(|e| e.exit());
+    repriseapp::run(Box::new(Controls { form: build_form(), bar: build_bar() }))
+        .unwrap_or_else(|e| e.exit());
 }

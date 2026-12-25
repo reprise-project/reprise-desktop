@@ -118,17 +118,11 @@ impl Shown {
     }
 
     pub(crate) fn resized(self, r: Resize) -> Shown {
-        Shown {
-            resize: Some(r),
-            ..self
-        }
+        Shown { resize: Some(r), ..self }
     }
 
     pub(crate) fn cropped(self, r: Rect) -> Shown {
-        Shown {
-            crop: Some(r),
-            ..self
-        }
+        Shown { crop: Some(r), ..self }
     }
 
     fn edited(&self) -> bool {
@@ -183,17 +177,10 @@ pub(crate) struct Saving {
 pub(crate) enum Saved {
     /// Save As's copy, without the picture's color profile when the encoder refused it, and under
     /// another name without its Exif when that cannot be read.
-    As {
-        profile_refused: bool,
-        exif_lost: bool,
-    },
+    As { profile_refused: bool, exif_lost: bool },
     /// The picture's file turned: the picture as it now shows, and the file's size and
     /// fingerprint.
-    Turned {
-        canvas: Canvas,
-        bytes: u64,
-        fingerprint: u64,
-    },
+    Turned { canvas: Canvas, bytes: u64, fingerprint: u64 },
     /// The file changed after it opened, so the turn wrote nothing.
     Changed,
 }
@@ -210,10 +197,7 @@ fn faced(c: &Canvas, by: Orient) -> Canvas {
 /// `c` as straight RGBA.
 fn rgba(c: &Canvas) -> RgbaImage {
     let mut px = c.to_argb_be();
-    px.as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .for_each(|p| p.rotate_left(1));
+    px.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.rotate_left(1));
     RgbaImage::from_raw(c.width, c.height, px).expect("4 bytes a pixel")
 }
 
@@ -252,47 +236,30 @@ fn save_copy(from: &Shown, to: &Path, how: &Still, encode: Encoder) -> Result<Sa
         // Its Exif would be gone.
         Err(why) if from.crop.is_some() => {
             log::warn!("imageviewer: {} for a crop: {why}", from.path.display());
-            return Err(tr!(
-                "crop-unreadable",
-                name = reprisefs::bincap::label(&from.path)
-            ));
+            return Err(tr!("crop-unreadable", name = reprisefs::bincap::label(&from.path)));
         }
         Err(e) if over && e.kind() != std::io::ErrorKind::NotFound => {
             log::warn!("imageviewer: {} to save over it: {e}", from.path.display());
-            return Err(tr!(
-                "over-unreadable",
-                name = reprisefs::bincap::label(&from.path)
-            ));
+            return Err(tr!("over-unreadable", name = reprisefs::bincap::label(&from.path)));
         }
         Err(_) => None,
     };
     let changed = (file.as_ref()).is_some_and(|bytes| fingerprint(bytes) != from.fingerprint);
     if changed && over && from.crop.is_none() {
-        return Err(tr!(
-            "over-changed",
-            name = reprisefs::bincap::label(&from.path)
-        ));
+        return Err(tr!("over-changed", name = reprisefs::bincap::label(&from.path)));
     }
     // Only the screen still holds a picture turned there.
     let file = file.filter(|_| !changed || from.by == Orient::UPRIGHT || from.crop.is_some());
     let fresh = match &file {
         // The frame was put on another picture.
         Some(_) if changed && from.crop.is_some() => {
-            return Err(tr!(
-                "crop-changed",
-                name = reprisefs::bincap::label(&from.path)
-            ));
+            return Err(tr!("crop-changed", name = reprisefs::bincap::label(&from.path)));
         }
-        Some(bytes) if changed => Some(
-            Decoders::viewer_set()
-                .decode_to_save(bytes, Budget::viewer())
-                .map_err(|_| {
-                    tr!(
-                        "changed-unreadable",
-                        name = reprisefs::bincap::label(&from.path)
-                    )
-                })?,
-        ),
+        Some(bytes) if changed => {
+            Some(Decoders::viewer_set().decode_to_save(bytes, Budget::viewer()).map_err(|_| {
+                tr!("changed-unreadable", name = reprisefs::bincap::label(&from.path))
+            })?)
+        }
         _ => None,
     };
     let (picture, profile) = match &fresh {
@@ -416,11 +383,7 @@ impl Viewer {
             (self.host).open_at(start.as_deref(), crate::dialogs::pictures, fields, units);
         saveas::add_quality_row(&mut dlg, self.quality);
         saveas::start_on(&mut dlg, path, self.quality);
-        self.saveas = Some(SaveAs {
-            dlg,
-            from,
-            then: None,
-        });
+        self.saveas = Some(SaveAs { dlg, from, then: None });
     }
 
     pub(crate) fn saveas_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -539,25 +502,14 @@ impl Viewer {
     ) {
         let waker = self.waker.clone().unwrap_or_else(Waker::noop);
         match Worker::spawn("imageviewer-save", waker, work) {
-            Ok(job) => {
-                self.saving = Some(Saving {
-                    job,
-                    path,
-                    close: false,
-                    then: None,
-                })
-            }
+            Ok(job) => self.saving = Some(Saving { job, path, close: false, then: None }),
             Err(e) => self.save_failed(&path, e.to_string()),
         }
     }
 
     fn save_failed(&mut self, path: &Path, error: String) {
         log::warn!("save {}: {error}", path.display());
-        self.fail_save(&tr!(
-            "save-failed",
-            name = reprisefs::bincap::label(path),
-            error = error
-        ));
+        self.fail_save(&tr!("save-failed", name = reprisefs::bincap::label(path), error = error));
     }
 
     fn fail_save(&mut self, text: &str) {
@@ -595,17 +547,9 @@ impl Viewer {
     /// one the box shows and Save As stays.
     pub(crate) fn save_woke(&mut self) -> Option<Reply> {
         let done = self.saving.as_ref()?.job.ended()?;
-        let Saving {
-            path,
-            mut close,
-            then,
-            ..
-        } = self.saving.take()?;
+        let Saving { path, mut close, then, .. } = self.saving.take()?;
         let missing = match done {
-            Ok(Saved::As {
-                profile_refused,
-                exif_lost,
-            }) => {
+            Ok(Saved::As { profile_refused, exif_lost }) => {
                 let name = reprisefs::bincap::label(&path);
                 let said = [
                     profile_refused.then(|| tr!("saved-without-profile", name = name.as_str())),
@@ -645,11 +589,7 @@ impl Viewer {
                     }
                 }
             }
-            Ok(Saved::Turned {
-                canvas,
-                bytes,
-                fingerprint,
-            }) => {
+            Ok(Saved::Turned { canvas, bytes, fingerprint }) => {
                 self.turned(&path, canvas, bytes, fingerprint);
                 match then {
                     Some(Leave::Quit) => close = true,
@@ -698,10 +638,7 @@ impl Viewer {
             close = false;
             self.fail_save(&text);
         }
-        Some(Reply {
-            quit: close,
-            ..Reply::redraw_all()
-        })
+        Some(Reply { quit: close, ..Reply::redraw_all() })
     }
 
     /// Keeps the zoom.
@@ -710,12 +647,7 @@ impl Viewer {
             return;
         }
         if let Some(p) = self.picture.take() {
-            self.reshow(Picture {
-                frames: vec![(Arc::new(canvas), 0)],
-                bytes,
-                fingerprint,
-                ..p
-            });
+            self.reshow(Picture { frames: vec![(Arc::new(canvas), 0)], bytes, fingerprint, ..p });
         }
     }
 
@@ -741,8 +673,7 @@ impl Viewer {
             ..Default::default()
         };
         let b = MsgBox::on_template(tr!("name"), Template::MessageBox, fields);
-        self.questions
-            .ask_over(SAVE_AS, b, Question::Replace(path, how));
+        self.questions.ask_over(SAVE_AS, b, Question::Replace(path, how));
     }
 
     pub(crate) fn turn_unsaved(&self) -> bool {
@@ -772,9 +703,7 @@ impl Viewer {
         if (self.questions.iter()).any(|(_, q)| matches!(q, Question::Leave(..))) {
             return Reply::none();
         }
-        let name = (self.folder.current())
-            .map(reprisefs::bincap::label)
-            .unwrap_or_default();
+        let name = (self.folder.current()).map(reprisefs::bincap::label).unwrap_or_default();
         let over = self.over();
         let Message { text, lists, .. } = match over {
             Over::Whole => tr!("save-turn-over", name = name).into(),
@@ -817,18 +746,12 @@ impl Viewer {
                 self.show(path);
                 Reply::redraw_all()
             }
-            Leave::Quit => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            Leave::Quit => Reply { quit: true, ..Reply::none() },
         }
     }
 
     pub(crate) fn question_event(&mut self, win: WinId, ev: Event, ctx: &Ctx) -> Reply {
-        match self
-            .questions
-            .event(win, &ev, &self.dialog_text, &self.forms)
-        {
+        match self.questions.event(win, &ev, &self.dialog_text, &self.forms) {
             Answer::Closed(Question::Replace(path, how), Some(0)) => self.save_as(path, how),
             Answer::Closed(Question::Leave(to, Over::Whole), Some(0)) => {
                 let Some(from) = self.shown() else {
@@ -849,9 +772,9 @@ impl Viewer {
                 Reply::redraw_all()
             }
             Answer::Closed(Question::Leave(to, _), Some(1)) => self.go_to(to),
-            Answer::Closed(Question::Background(path), Some(b @ (0 | 1))) => self
-                .background_on(&path, &answered_screens(b == 1, ctx))
-                .and(Reply::redraw_all()),
+            Answer::Closed(Question::Background(path), Some(b @ (0 | 1))) => {
+                self.background_on(&path, &answered_screens(b == 1, ctx)).and(Reply::redraw_all())
+            }
             Answer::Closed(..) => Reply::redraw_all(),
             Answer::Redraw => Reply::redraw(),
             Answer::None => Reply::none(),
@@ -873,8 +796,7 @@ mod tests {
             if let Some(exif) = exif {
                 enc.set_exif_metadata(exif.to_vec()).unwrap();
             }
-            enc.write_image(&[0; 12], 2, 2, image::ExtendedColorType::Rgb8)
-                .unwrap();
+            enc.write_image(&[0; 12], 2, 2, image::ExtendedColorType::Rgb8).unwrap();
             b
         };
         let tagged = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x01\0\0\0\0\0\0";
@@ -885,13 +807,9 @@ mod tests {
             Rewrite::ScreenOnly(Why::Exif(orient::Stuck::Unreadable)),
             "IFD0 past the segment"
         );
-        let png = encode(Pixels::Rgb(&[0; 12]), 2, 2, &saveas::types(90)[0], None)
-            .unwrap()
-            .bytes;
+        let png = encode(Pixels::Rgb(&[0; 12]), 2, 2, &saveas::types(90)[0], None).unwrap().bytes;
         assert_eq!(Rewrite::of(&png), Rewrite::ScreenOnly(Why::Type));
-        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp, None)
-            .unwrap()
-            .bytes;
+        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp, None).unwrap().bytes;
         assert_eq!(Rewrite::of(&bmp), Rewrite::ScreenOnly(Why::Type));
     }
 
@@ -913,13 +831,9 @@ mod tests {
 
     #[test]
     fn only_a_png_of_pixel_chunks_alone_is_written_over_whole() {
-        let png = encode(Pixels::Rgba(&[9; 16]), 2, 2, &saveas::types(90)[0], None)
-            .unwrap()
-            .bytes;
+        let png = encode(Pixels::Rgba(&[9; 16]), 2, 2, &saveas::types(90)[0], None).unwrap().bytes;
         assert_eq!(Over::of(&png), Over::Whole);
-        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp, None)
-            .unwrap()
-            .bytes;
+        let bmp = encode(Pixels::Rgb(&[0; 12]), 2, 2, &Still::Bmp, None).unwrap().bytes;
         assert_eq!(Over::of(&bmp), Over::Never, "not a PNG");
         assert_eq!(Over::of(&png[..png.len() - 6]), Over::Never, "cut short");
         let after_ihdr = |kind: &[u8; 4]| {
@@ -930,11 +844,7 @@ mod tests {
             b.extend(&png[33..]);
             b
         };
-        assert_eq!(
-            Over::of(&after_ihdr(b"ABCD")),
-            Over::Never,
-            "an unknown critical chunk"
-        );
+        assert_eq!(Over::of(&after_ihdr(b"ABCD")), Over::Never, "an unknown critical chunk");
         let trailer = [&png[..], b"PK\x03\x04"].concat();
         assert_eq!(Over::of(&trailer), Over::Never, "bytes past the end");
         let lost = |kinds: &[&[u8; 4]]| {
@@ -946,42 +856,24 @@ mod tests {
         };
         assert_eq!(
             lost(&[b"sBIT", b"cICP"]),
-            Over::Loses(Losses {
-                profile: true,
-                details: true,
-                ..Losses::default()
-            })
+            Over::Loses(Losses { profile: true, details: true, ..Losses::default() })
         );
         assert_eq!(
             lost(&[b"iCCP", b"sRGB"]),
-            Over::Loses(Losses {
-                profile: true,
-                ..Losses::default()
-            })
+            Over::Loses(Losses { profile: true, ..Losses::default() })
         );
         assert_eq!(lost(&[b"sRGB", b"gAMA", b"cHRM", b"pHYs"]), Over::Whole);
         let tiff = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
         let exif = chunk(*b"eXIf", tiff).unwrap();
-        assert_eq!(
-            Over::of(&with_chunks(&png, std::slice::from_ref(&exif)).unwrap()),
-            Over::Whole
-        );
-        let exif_lost = Over::Loses(Losses {
-            exif: true,
-            ..Losses::default()
-        });
+        assert_eq!(Over::of(&with_chunks(&png, std::slice::from_ref(&exif)).unwrap()), Over::Whole);
+        let exif_lost = Over::Loses(Losses { exif: true, ..Losses::default() });
         let mut bad_crc = exif.clone();
         *bad_crc.last_mut().unwrap() ^= 1;
         let long = b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x04\0\0\0\x01\0\0\0\x06\0\0\0\0";
         let end = png.len() - 12;
         let (kept, unread) = (ExifFate::Kept, ExifFate::Lost);
         for (file, want, fate, why) in [
-            (
-                with_chunks(&png, &[exif.clone(), exif.clone()]),
-                Over::Whole,
-                kept,
-                "twice",
-            ),
+            (with_chunks(&png, &[exif.clone(), exif.clone()]), Over::Whole, kept, "twice"),
             (
                 with_chunks(&png, &[chunk(*b"eXIf", long).unwrap()]),
                 Over::Whole,
@@ -994,12 +886,7 @@ mod tests {
                 kept,
                 "after IDAT, where the screen shows no facing from it",
             ),
-            (
-                with_chunks(&png, &[bad_crc]),
-                exif_lost,
-                unread,
-                "a wrong CRC",
-            ),
+            (with_chunks(&png, &[bad_crc]), exif_lost, unread, "a wrong CRC"),
             (
                 with_chunks(&png, &[chunk(*b"eXIf", b"").unwrap()]),
                 exif_lost,
@@ -1009,16 +896,9 @@ mod tests {
         ] {
             let file = file.unwrap();
             assert_eq!(Over::of(&file), want, "{why}");
-            assert_eq!(
-                ExifFate::of(&file),
-                fate,
-                "{why}: what Save As does with it"
-            );
+            assert_eq!(ExifFate::of(&file), fate, "{why}: what Save As does with it");
         }
-        let details = Over::Loses(Losses {
-            details: true,
-            ..Losses::default()
-        });
+        let details = Over::Loses(Losses { details: true, ..Losses::default() });
         assert_eq!(lost(&[b"pHYs", b"pHYs"]), details, "twice");
         let phys = |crc: u32| {
             let mut c = [0, 0, 0, 9].to_vec();
@@ -1036,12 +916,6 @@ mod tests {
             Over::Never,
             "an unknown critical chunk beside a carried one"
         );
-        assert_eq!(
-            lost(&[b"acTL"]),
-            Over::Loses(Losses {
-                animated: true,
-                ..Losses::default()
-            })
-        );
+        assert_eq!(lost(&[b"acTL"]), Over::Loses(Losses { animated: true, ..Losses::default() }));
     }
 }

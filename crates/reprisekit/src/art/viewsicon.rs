@@ -23,11 +23,7 @@ pub fn draw24_grown(px: i32, scale: i32) -> Canvas {
     let dev = px.max(1) * s;
     let k = (dev + 23) / 24;
     let art = icons::VIEWS_24.canvas_at(k).at_scale(1);
-    let sized = if dev == 24 * k {
-        art
-    } else {
-        art.resample_box(dev as u32, dev as u32)
-    };
+    let sized = if dev == 24 * k { art } else { art.resample_box(dev as u32, dev as u32) };
     sized.at_scale(s)
 }
 
@@ -46,18 +42,11 @@ mod tests {
     fn the_grown_big_icon_is_as_wide_as_asked_and_the_24_px_one_at_100() {
         let at100 = draw24_grown(24, 1);
         assert_eq!((at100.width, at100.scale()), (24, 1));
-        assert_eq!(
-            at100.pixels,
-            draw24().pixels,
-            "the 24 px art itself at 100%"
-        );
+        assert_eq!(at100.pixels, draw24().pixels, "the 24 px art itself at 100%");
         let grown = draw24_grown(37, 1);
         assert_eq!((grown.width, grown.height), (37, 37));
         let (x0, x1) = ink_box(&grown).0;
-        assert!(
-            x1 - x0 >= 29,
-            "the window spans the grown icon, got {x0}..={x1}"
-        );
+        assert!(x1 - x0 >= 29, "the window spans the grown icon, got {x0}..={x1}");
         let doubled = draw24_grown(24, 2);
         assert_eq!((doubled.width, doubled.device_size()), (24, (48, 48)));
         assert_eq!(draw24_grown(37, 2).device_size(), (74, 74));
@@ -92,16 +81,8 @@ mod tests {
 
     #[test]
     fn the_window_is_centred_in_its_box() {
-        assert_eq!(
-            ink_box(&draw24()),
-            ((2, 21), (3, 20)),
-            "24 px: x 2..=21, y 3..=20"
-        );
-        assert_eq!(
-            ink_box(&draw16()),
-            ((1, 14), (1, 14)),
-            "16 px: x 1..=14, y 1..=14"
-        );
+        assert_eq!(ink_box(&draw24()), ((2, 21), (3, 20)), "24 px: x 2..=21, y 3..=20");
+        assert_eq!(ink_box(&draw16()), ((1, 14), (1, 14)), "16 px: x 1..=14, y 1..=14");
     }
 
     #[test]
@@ -112,11 +93,7 @@ mod tests {
         assert_eq!(px(&c, 5, 7), Some(TILE_Y), "top-left tile from (5, 7)");
         assert_eq!(px(&c, 13, 7), Some(TILE_B), "top-right tile from (13, 7)");
         assert_eq!(px(&c, 5, 14), Some(TILE_G), "bottom-left tile from (5, 14)");
-        assert_eq!(
-            px(&c, 18, 18),
-            Some(TILE_R),
-            "bottom-right tile to (18, 18)"
-        );
+        assert_eq!(px(&c, 18, 18), Some(TILE_R), "bottom-right tile to (18, 18)");
         assert_eq!(px(&c, 11, 10), Some(BODY), "white gutter at x 11..=12");
     }
 
@@ -140,11 +117,7 @@ mod tests {
         assert_eq!(px(&c, 3, 5), Some(TILE_Y), "top-left tile from (3, 5)");
         assert_eq!(px(&c, 9, 5), Some(TILE_B), "top-right tile from (9, 5)");
         assert_eq!(px(&c, 3, 10), Some(TILE_G), "bottom-left tile from (3, 10)");
-        assert_eq!(
-            px(&c, 12, 12),
-            Some(TILE_R),
-            "bottom-right tile to (12, 12)"
-        );
+        assert_eq!(px(&c, 12, 12), Some(TILE_R), "bottom-right tile to (12, 12)");
         assert_eq!(px(&c, 7, 6), Some(BODY), "white gutter at x 7..=8");
     }
 }

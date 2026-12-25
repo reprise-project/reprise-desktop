@@ -47,10 +47,7 @@ impl Kept {
                 return;
             }
             if let Err(e) = repriseconf::filedialog::save_to(&path, &app, &lines) {
-                log::warn!(
-                    "file dialog: could not store {app:?}'s in {}: {e}",
-                    path.display()
-                );
+                log::warn!("file dialog: could not store {app:?}'s in {}: {e}", path.display());
             }
         });
     }
@@ -88,10 +85,7 @@ pub fn opening(
     let most = (area.width - pad.0, area.height - pad.1);
     let client = (w.min(most.0).max(min.0), h.min(most.1).max(min.1));
     let frame = (client.0 + pad.0, client.1 + pad.1);
-    Opening {
-        client,
-        at: on.map(|(at, _)| crate::window::keep_inside(at, frame, area)),
-    }
+    Opening { client, at: on.map(|(at, _)| crate::window::keep_inside(at, frame, area)) }
 }
 
 impl State {
@@ -107,9 +101,7 @@ impl State {
     }
 
     fn file_dialog_kept(&self, w: WindowId) -> Option<Geometry> {
-        (self.wm.file_dialog.geometry)
-            .get(&self.file_dialog_app(w))
-            .copied()
+        (self.wm.file_dialog.geometry).get(&self.file_dialog_app(w)).copied()
     }
 
     /// A dialog over a window or a Reprise dialog keeps its place only on that one's output; any
@@ -128,8 +120,7 @@ impl State {
         let m = &self.config.theme.metrics;
         Some(opening(
             g.at,
-            g.size_at(self.config.accessibility.text_size)
-                .unwrap_or((win.client_w, win.client_h)),
+            g.size_at(self.config.accessibility.text_size).unwrap_or((win.client_w, win.client_h)),
             win.size_limits().min,
             self.frame_pad(win.chrome()),
             m.caption_height + m.frame_width,
@@ -208,19 +199,13 @@ impl State {
 mod tests {
     use super::*;
 
-    const G: Geometry = Geometry {
-        at: Some((1500, 300)),
-        size: Some((700, 600)),
-    };
+    const G: Geometry = Geometry { at: Some((1500, 300)), size: Some((700, 600)) };
 
     fn screens() -> Screens {
         Screens {
             outputs: vec![
                 (Rect::new(0, 0, 1920, 1080), Rect::new(0, 0, 1920, 1050)),
-                (
-                    Rect::new(1920, 0, 1280, 1024),
-                    Rect::new(1920, 0, 1280, 1024),
-                ),
+                (Rect::new(1920, 0, 1280, 1024), Rect::new(1920, 0, 1280, 1024)),
             ],
             fallback: Rect::new(0, 0, 1920, 1050),
         }
@@ -230,10 +215,7 @@ mod tests {
     const PAD: (i32, i32) = (8, 34);
 
     fn at(x: i32, y: i32) -> Geometry {
-        Geometry {
-            at: Some((x, y)),
-            ..G
-        }
+        Geometry { at: Some((x, y)), ..G }
     }
 
     use crate::harness::Harness;
@@ -352,10 +334,7 @@ mod tests {
         by(&mut h, 0.0, 40.0);
         h.roundtrip(&mut c);
         let sized = h.state.win(d.id).unwrap().frame_rect();
-        assert!(
-            sized.width != f.width && sized.height != f.height,
-            "{sized:?}"
-        );
+        assert!(sized.width != f.width && sized.height != f.height, "{sized:?}");
         h.state.cancel_interaction();
         h.roundtrip(&mut c);
         assert_eq!(h.state.win(d.id).unwrap().frame_rect(), f, "undone");
@@ -418,11 +397,7 @@ mod tests {
         c.destroy(d);
         h.roundtrip(&mut c);
         let (d, at) = dialog(&mut h, &mut c, "reprise.portal", a);
-        assert_eq!(
-            at,
-            (40, 60),
-            "a dialog opened for A opens where A's was left"
-        );
+        assert_eq!(at, (40, 60), "a dialog opened for A opens where A's was left");
         c.destroy(d);
         h.roundtrip(&mut c);
         assert_eq!(dialog(&mut h, &mut c, "org.example.B", b).1, (300, 100));
@@ -452,10 +427,7 @@ mod tests {
         let k = Kept::parse(PathBuf::from("/nowhere"), text);
         assert_eq!(
             k.geometry.get("org.example.A"),
-            Some(&Geometry {
-                at: Some((5, 6)),
-                size: Some((600, 400)),
-            })
+            Some(&Geometry { at: Some((5, 6)), size: Some((600, 400)) })
         );
         assert_eq!(k.geometry.get("org.example.B"), None, "no geometry kept");
         assert!(k.geometry.contains_key(OWN_APP));
@@ -466,11 +438,7 @@ mod tests {
         let s = screens();
         let open = |g: Geometry| opening(g.at, g.size_at(100).unwrap(), MIN, PAD, 30, &s).at;
         assert_eq!(open(at(100, 100)), Some((100, 100)));
-        assert_eq!(
-            open(at(2000, 300)),
-            Some((2000, 300)),
-            "on the second output"
-        );
+        assert_eq!(open(at(2000, 300)), Some((2000, 300)), "on the second output");
     }
 
     #[test]
@@ -483,10 +451,7 @@ mod tests {
             Some((2000, 1024 - 634)),
             "past the second output's bottom"
         );
-        let one = Screens {
-            outputs: vec![s.outputs[0]],
-            fallback: s.fallback,
-        };
+        let one = Screens { outputs: vec![s.outputs[0]], fallback: s.fallback };
         assert_eq!(
             opening(Some((1800, 300)), (700, 600), MIN, PAD, 30, &one).at,
             Some((1920 - 708, 300)),
@@ -506,14 +471,8 @@ mod tests {
         assert_eq!(open(at(2000, 1030)), None, "below the shorter output");
         assert_eq!(open(at(100, -30)), None, "above the top");
         assert_eq!(open(at(3200, 100)), None, "right of the last output");
-        let none = Screens {
-            outputs: vec![],
-            fallback: Rect::new(0, 0, 1920, 1050),
-        };
-        assert_eq!(
-            opening(G.at, G.size_at(100).unwrap(), MIN, PAD, 30, &none).at,
-            None
-        );
+        let none = Screens { outputs: vec![], fallback: Rect::new(0, 0, 1920, 1050) };
+        assert_eq!(opening(G.at, G.size_at(100).unwrap(), MIN, PAD, 30, &none).at, None);
     }
 
     #[test]
@@ -522,16 +481,8 @@ mod tests {
         let size = |g: Geometry, ts| opening(g.at, g.size_at(ts).unwrap(), MIN, PAD, 30, &s).client;
         assert_eq!(size(at(100, 100), 100), (700, 600));
         assert_eq!(size(at(100, 100), 150), (1050, 900), "grown with the text");
-        assert_eq!(
-            size(at(100, 100), 200),
-            (1400, 1050 - 34),
-            "no taller than the work area"
-        );
-        assert_eq!(
-            size(at(2000, 100), 200),
-            (1280 - 8, 1024 - 34),
-            "inside the second output"
-        );
+        assert_eq!(size(at(100, 100), 200), (1400, 1050 - 34), "no taller than the work area");
+        assert_eq!(size(at(2000, 100), 200), (1280 - 8, 1024 - 34), "inside the second output");
         assert_eq!(
             size(at(5000, 100), 200),
             (1400, 1050 - 34),

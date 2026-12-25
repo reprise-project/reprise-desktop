@@ -14,11 +14,7 @@ fn every_page_at_200_percent_text_cuts_no_line_beyond_the_listed_ones() {
     let into = cut.clone();
     collect_pages(Some(Box::new(move |_, page| {
         let mut found = into.borrow_mut();
-        found.extend(
-            pins::take_clipped()
-                .into_iter()
-                .map(|c| (page.to_string(), c)),
-        );
+        found.extend(pins::take_clipped().into_iter().map(|c| (page.to_string(), c)));
     })));
     pins::clipped_ink(|| {
         interfaces::set_text_size(200);

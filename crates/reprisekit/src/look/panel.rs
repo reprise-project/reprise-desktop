@@ -76,10 +76,8 @@ fn paint(
     body: impl FnOnce(&mut Canvas),
 ) -> Canvas {
     let m = spec.shadow;
-    let mut c = Canvas::new(
-        ((w + m.left + m.right) * s) as u32,
-        ((h + m.top + m.bottom) * s) as u32,
-    );
+    let mut c =
+        Canvas::new(((w + m.left + m.right) * s) as u32, ((h + m.top + m.bottom) * s) as u32);
     let all = c.bounds();
     style.draw(&mut c, all, part, State::Normal, s);
     let mut inner = Canvas::new((w * s) as u32, (h * s) as u32);
@@ -123,9 +121,7 @@ mod tests {
         let (style, spec) = glass(&theme).expect("Glass has a panel");
         assert_eq!(margin(&theme), Insets::new(12, 11, 11, 8));
         let red = Color::rgb(0xFF, 0, 0);
-        let c = draw(style, spec, 100, 60, 1, |c| {
-            c.fill_rect(Rect::new(40, 20, 4, 4), red)
-        });
+        let c = draw(style, spec, 100, 60, 1, |c| c.fill_rect(Rect::new(40, 20, 4, 4), red));
         assert_eq!((c.width, c.height), (123, 79), "100x60 and the shadow");
         let a = |x: i32, y: i32| c.get(x, y) >> 24;
         assert!(a(12 + 50, 11 + 50) > 0, "glass at the panel's middle");
@@ -135,10 +131,7 @@ mod tests {
     }
 
     fn glass_theme(mode: crate::glass::Mode) -> Theme {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
     }
 
@@ -173,11 +166,7 @@ mod tests {
                     at(&inked, 45, 21),
                     at(&inked, 80, 45)
                 );
-                assert_eq!(
-                    inked.get(l + 41 * s, t + 21 * s),
-                    INK.argb(),
-                    "{what}: the ink"
-                );
+                assert_eq!(inked.get(l + 41 * s, t + 21 * s), INK.argb(), "{what}: the ink");
             }
         }
     }
@@ -203,24 +192,15 @@ mod tests {
                     .any(|y| (r.x..r.right()).any(|x| c.get(m.left + x, m.top + y) == ink))
             };
             let badge = arrange::draw_badge(&theme, &text, &[1]);
-            assert!(
-                writes(&badge, Rect::new(60, 60, 60, 60)),
-                "{name}: Identify"
-            );
+            assert!(writes(&badge, Rect::new(60, 60, 60, 60)), "{name}: Identify");
             let k = keysheet::KeySheet { groups: Vec::new() };
             let lay = keysheet::layout(&k, &theme, &text, (1920, 500));
             let sheet = keysheet::draw(&theme, &text, &k, &lay);
             assert!(writes(&sheet, lay.title), "{name}: the shortcut sheet");
-            let stats = statspanel::StatsPanel {
-                title: "Frames".into(),
-                rows: Vec::new(),
-            };
+            let stats = statspanel::StatsPanel { title: "Frames".into(), rows: Vec::new() };
             let (w, h) = statspanel::size(0, theme.text);
             let c = statspanel::draw(&theme, &text, &stats);
-            assert!(
-                writes(&c, Rect::new(4, 4, w - 8, h - 8)),
-                "{name}: the frame statistics"
-            );
+            assert!(writes(&c, Rect::new(4, 4, w - 8, h - 8)), "{name}: the frame statistics");
         }
     }
 }

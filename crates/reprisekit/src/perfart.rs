@@ -165,11 +165,7 @@ mod tests {
 
     fn graph(lines: &[&[f32]], span: usize, ticks: u64) -> Graph<'static> {
         let lines: Vec<&'static [f32]> = lines.iter().map(|l| &*l.to_vec().leak()).collect();
-        Graph {
-            lines: lines.leak(),
-            span,
-            ticks,
-        }
+        Graph { lines: lines.leak(), span, ticks }
     }
 
     #[test]

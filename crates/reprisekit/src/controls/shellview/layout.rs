@@ -29,9 +29,7 @@ struct Fitted<'a> {
 /// `k + 1`.
 fn run_starts(sv: &ShellView) -> Vec<usize> {
     let n = sv.entries.len();
-    std::iter::once(0)
-        .chain(sv.groups.iter().map(|g| g.first.min(n)))
-        .collect()
+    std::iter::once(0).chain(sv.groups.iter().map(|g| g.first.min(n))).collect()
 }
 
 fn runs(starts: &[usize], n: usize) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
@@ -62,12 +60,7 @@ fn list_flow(sv: &ShellView, body: Rect, u: TextUnits, fitted: Option<Fitted>) -
         true => LIST_TOP,
         false => u.len(listview::GROUP_H),
     };
-    let area = Rect::new(
-        body.x,
-        body.y + head,
-        body.width,
-        (body.height - head).max(0),
-    );
+    let area = Rect::new(body.x, body.y + head, body.width, (body.height - head).max(0));
     let rows = iconview::rows_per_column(list_cell(u), area);
     let starts = run_starts(sv);
     let mut first_cols = vec![0];
@@ -80,9 +73,8 @@ fn list_flow(sv: &ShellView, body: Rect, u: TextUnits, fitted: Option<Fitted>) -
             let cap = (body.width / 2).max(fixed);
             let gap = u.len(LIST_COL_GAP);
             let lead = u.len(ICON_PX) + listview::NAME_GAP + gap;
-            let mut widths: Vec<i32> = (widest(rows, &starts).iter())
-                .map(|w| (lead + w).min(cap))
-                .collect();
+            let mut widths: Vec<i32> =
+                (widest(rows, &starts).iter()).map(|w| (lead + w).min(cap)).collect();
             for (g, title) in titles.iter().enumerate() {
                 let cols = first_cols[g + 1]..first_cols[g + 2];
                 let need = (listview::GROUP_TEXT_X + title + gap).min(cap);
@@ -95,13 +87,7 @@ fn list_flow(sv: &ShellView, body: Rect, u: TextUnits, fitted: Option<Fitted>) -
         }
         None => vec![fixed; *first_cols.last().unwrap()],
     };
-    ListFlow {
-        area,
-        rows,
-        widths,
-        starts,
-        first_cols,
-    }
+    ListFlow { area, rows, widths, starts, first_cols }
 }
 
 /// What `draw` fills with the highlight, for the rename box and click tests. Measured on demand:
@@ -122,9 +108,7 @@ pub fn label_rect(sv: &ShellView, lay: &Layout, i: usize, text: &TextRenderer, p
             Rect::new(
                 cell.x + x,
                 cell.y,
-                text.pinned(shown.lang)
-                    .measure(&shown.text, false, px)
-                    .min(w),
+                text.pinned(shown.lang).measure(&shown.text, false, px).min(w),
                 cell.height,
             )
         }
@@ -211,15 +195,7 @@ pub(crate) fn layout_titled(
     titles: &[i32],
 ) -> Layout {
     let widest = |rows, starts: &[usize]| column_widest(names, rows, starts);
-    layout_in(
-        sv,
-        r,
-        cm,
-        Some(Fitted {
-            widest: &widest,
-            titles,
-        }),
-    )
+    layout_in(sv, r, cm, Some(Fitted { widest: &widest, titles }))
 }
 
 /// Measures nothing: `label_rect` does, on demand. A List group's header is cut at `body`'s left
@@ -232,11 +208,8 @@ fn layout_in(sv: &ShellView, r: Rect, cm: &ControlMetrics, fitted: Option<Fitted
     match sv.mode {
         Mode::List => {
             let sunken = frame.inset(FIELD_PAD);
-            let overflows = list_flow(sv, sunken, cm.text, fitted)
-                .widths
-                .iter()
-                .sum::<i32>()
-                > sunken.width;
+            let overflows =
+                list_flow(sv, sunken, cm.text, fitted).widths.iter().sum::<i32>() > sunken.width;
             let (body, hscroll) = if overflows {
                 let h = (sunken.height - cm.scroll).max(0);
                 let bar = Rect::new(sunken.x, sunken.y + h, sunken.width, cm.scroll);
@@ -406,10 +379,7 @@ impl Fit {
             return;
         };
         if self.lines_up(sv) {
-            debug_assert!(
-                self.holds(sv),
-                "entries changed without ShellView::names_changed"
-            );
+            debug_assert!(self.holds(sv), "entries changed without ShellView::names_changed");
             return;
         }
         let mut known = HashMap::with_capacity(sv.entries.len());
@@ -460,9 +430,7 @@ impl Fit {
         {
             return Rc::clone(w);
         }
-        let w: Rc<[i32]> = (groups.iter())
-            .map(|g| text.measure(&g.title, true, *px))
-            .collect();
+        let w: Rc<[i32]> = (groups.iter()).map(|g| text.measure(&g.title, true, *px)).collect();
         let titles = groups.iter().map(|g| g.title.clone()).collect();
         *held = Some((titles, Rc::clone(&w)));
         w
@@ -560,10 +528,7 @@ impl LayoutCache {
             true => fit.titles(&sv.groups),
             false => Rc::from([]),
         };
-        let fitted = fitted.then_some(Fitted {
-            widest: &widest,
-            titles: &titles,
-        });
+        let fitted = fitted.then_some(Fitted { widest: &widest, titles: &titles });
         let lay = Rc::new(layout_in(sv, r, cm, fitted));
         *slot = Some((LayoutKey::of(sv, r, cm, serial), Rc::clone(&lay)));
         lay

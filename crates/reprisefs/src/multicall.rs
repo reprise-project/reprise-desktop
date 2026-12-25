@@ -76,10 +76,9 @@ const INSTALL_DIRS: &[&str] = &["/usr/bin/", "/usr/local/bin/"];
 /// The kernel appends " (deleted)" once an upgrade replaces the file.
 pub fn is_installed_exe(exe: &[u8], program: &str) -> bool {
     let exe = exe.strip_suffix(b" (deleted)").unwrap_or(exe);
-    INSTALL_DIRS.iter().any(|d| {
-        exe.strip_prefix(d.as_bytes())
-            .is_some_and(|name| name == program.as_bytes())
-    })
+    INSTALL_DIRS
+        .iter()
+        .any(|d| exe.strip_prefix(d.as_bytes()).is_some_and(|name| name == program.as_bytes()))
 }
 
 /// Its own binary, or the installed multi-call binary started as `program`.
@@ -94,10 +93,7 @@ pub fn runs_installed(pid: i32, program: &str) -> bool {
 
 fn cmdline_args(cmdline: &[u8]) -> Vec<OsString> {
     let cmdline = cmdline.strip_suffix(b"\0").unwrap_or(cmdline);
-    cmdline
-        .split(|&b| b == 0)
-        .map(|a| OsStr::from_bytes(a).to_owned())
-        .collect()
+    cmdline.split(|&b| b == 0).map(|a| OsStr::from_bytes(a).to_owned()).collect()
 }
 
 #[cfg(test)]
@@ -118,12 +114,7 @@ mod tests {
 
     #[test]
     fn the_binary_by_its_own_name_takes_the_program_from_the_first_argument() {
-        let a = args(&[
-            "/usr/bin/reprise-apps",
-            "reprise-settings",
-            "--page",
-            "taskbar",
-        ]);
+        let a = args(&["/usr/bin/reprise-apps", "reprise-settings", "--page", "taskbar"]);
         assert_eq!(split(&a), Some(("reprise-settings", &a[2..])));
         let a = args(&["/proc/self/exe", "reprise-explorer"]);
         assert_eq!(split(&a), Some(("reprise-explorer", &a[2..])));

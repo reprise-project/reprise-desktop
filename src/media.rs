@@ -100,17 +100,8 @@ pub struct Reading {
 /// Named by connector; `seq` comes back in the report so replies apply in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DisplayJob {
-    Read {
-        display: String,
-        value: Value,
-        seq: u64,
-    },
-    Set {
-        display: String,
-        value: Value,
-        level: u8,
-        seq: u64,
-    },
+    Read { display: String, value: Value, seq: u64 },
+    Set { display: String, value: Value, level: u8, seq: u64 },
 }
 
 impl DisplayJob {
@@ -151,13 +142,8 @@ pub struct DisplayReport {
 
 /// Keep only the latest read and the latest set of each display and value, in queue order: a write lands on the last level asked for.
 pub fn fold_display(jobs: Vec<DisplayJob>) -> Vec<DisplayJob> {
-    let key = |j: &DisplayJob| {
-        (
-            j.display().to_owned(),
-            j.value(),
-            matches!(j, DisplayJob::Set { .. }),
-        )
-    };
+    let key =
+        |j: &DisplayJob| (j.display().to_owned(), j.value(), matches!(j, DisplayJob::Set { .. }));
     let keys: Vec<_> = jobs.iter().map(key).collect();
     jobs.into_iter()
         .enumerate()
@@ -172,12 +158,7 @@ fn not_answering(job: &DisplayJob) -> DisplayReport {
         DisplayJob::Read { value, .. } => (Outcome::Read(None), *value),
         DisplayJob::Set { value, .. } => (Outcome::Failed(None), *value),
     };
-    DisplayReport {
-        display: job.display().to_owned(),
-        value,
-        seq: job.seq(),
-        outcome,
-    }
+    DisplayReport { display: job.display().to_owned(), value, seq: job.seq(), outcome }
 }
 
 /// Folds a burst: consecutive volume and keyboard backlight steps add up, anything else keeps its
@@ -237,10 +218,7 @@ pub fn backlight_floor(max: u32) -> u32 {
 /// By its `type`: `raw` beats `platform` beats ACPI's `firmware` stub. A device with no `type` file
 /// (every keyboard backlight under `leds`) ranks last.
 fn device_rank(class_dir: &std::path::Path, name: &str) -> u8 {
-    match std::fs::read_to_string(class_dir.join(name).join("type"))
-        .ok()
-        .as_deref()
-        .map(str::trim)
+    match std::fs::read_to_string(class_dir.join(name).join("type")).ok().as_deref().map(str::trim)
     {
         Some("raw") => 0,
         Some("platform") => 1,
@@ -269,11 +247,7 @@ fn sysfs_device(class: &str, pick: impl Fn(&str) -> bool) -> Option<(String, u32
 
 fn sysfs_levels(class_dir: &Path, name: &str) -> Option<(u32, u32)> {
     let read = |f: &str| -> Option<u32> {
-        std::fs::read_to_string(class_dir.join(name).join(f))
-            .ok()?
-            .trim()
-            .parse()
-            .ok()
+        std::fs::read_to_string(class_dir.join(name).join(f)).ok()?.trim().parse().ok()
     };
     Some((read("brightness")?, read("max_brightness")?))
 }
@@ -291,14 +265,8 @@ pub struct Sysfs {
 impl Sysfs {
     pub fn from_var(v: Option<std::ffi::OsString>) -> Sysfs {
         match v {
-            Some(root) => Sysfs {
-                root: root.into(),
-                direct: true,
-            },
-            None => Sysfs {
-                root: "/sys".into(),
-                direct: false,
-            },
+            Some(root) => Sysfs { root: root.into(), direct: true },
+            None => Sysfs { root: "/sys".into(), direct: false },
         }
     }
 
@@ -330,37 +298,28 @@ enum Panel {
 /// the `ddc` link names. A driver that hangs its I2C adapters on the card (NVIDIA's) gives a
 /// connector neither: [`Panel::DdcUnlisted`].
 fn panel_for(drm: &std::path::Path, output: &str) -> Option<Panel> {
-    let conn = std::fs::read_dir(drm)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .find(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .and_then(|n| n.strip_prefix("card"))
-                .and_then(|n| n.split_once('-'))
-                .is_some_and(|(card, name)| {
-                    name == output && !card.is_empty() && card.bytes().all(|b| b.is_ascii_digit())
-                })
-        })?;
+    let conn = std::fs::read_dir(drm).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_prefix("card"))
+            .and_then(|n| n.split_once('-'))
+            .is_some_and(|(card, name)| {
+                name == output && !card.is_empty() && card.bytes().all(|b| b.is_ascii_digit())
+            })
+    })?;
     let children: Vec<String> = std::fs::read_dir(&conn)
         .ok()?
         .flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
-    if let Some(bl) = children
-        .iter()
-        .find(|n| conn.join(n).join("max_brightness").is_file())
-    {
+    if let Some(bl) = children.iter().find(|n| conn.join(n).join("max_brightness").is_file()) {
         return Some(Panel::Backlight(bl.clone()));
     }
     let bus = |n: &str| n.strip_prefix("i2c-")?.parse::<u32>().ok();
-    let listed = children.iter().find_map(|n| bus(n)).or_else(|| {
-        bus(std::fs::read_link(conn.join("ddc"))
-            .ok()?
-            .file_name()?
-            .to_str()?)
-    });
+    let listed = children
+        .iter()
+        .find_map(|n| bus(n))
+        .or_else(|| bus(std::fs::read_link(conn.join("ddc")).ok()?.file_name()?.to_str()?));
     if let Some(listed) = listed {
         return Some(Panel::Ddc(listed));
     }
@@ -453,10 +412,7 @@ async fn set_brightness(buses: &mut Buses, subsystem: &str, name: &str, v: u32) 
     )
     .await
     {
-        Ok(session) => match session
-            .call_method("SetBrightness", &(subsystem, name, v))
-            .await
-        {
+        Ok(session) => match session.call_method("SetBrightness", &(subsystem, name, v)).await {
             Ok(_) => true,
             Err(e) => {
                 log::warn!("media: SetBrightness({subsystem}, {name}) failed: {e}");
@@ -481,20 +437,13 @@ struct Lane {
 
 impl Lane {
     fn new() -> Lane {
-        Lane {
-            ddc_max: None,
-            ddcutil: vec!["ddcutil".into()],
-            detected_bus: None,
-        }
+        Lane { ddc_max: None, ddcutil: vec!["ddcutil".into()], detected_bus: None }
     }
 }
 
 fn backlight_read(sysfs: &Sysfs, name: &str) -> Option<Reading> {
     let (cur, max) = sysfs_levels(&sysfs.class("backlight"), name)?;
-    Some(Reading {
-        level: to_percent(cur, max),
-        floor: 1,
-    })
+    Some(Reading { level: to_percent(cur, max), floor: 1 })
 }
 
 /// Level 0 writes 0, turning the backlight off; other levels keep [`backlight_floor`].
@@ -515,11 +464,7 @@ async fn backlight_write(buses: &mut Buses, sysfs: &Sysfs, name: &str, level: u8
 /// Drops a ddcutil that is not installed, so the lane tries it once.
 async fn ddcutil(lane: &mut Lane, args: &[&str]) -> Option<String> {
     let (program, lead) = lane.ddcutil.split_first()?;
-    let args: Vec<&str> = lead
-        .iter()
-        .map(String::as_str)
-        .chain(args.iter().copied())
-        .collect();
+    let args: Vec<&str> = lead.iter().map(String::as_str).chain(args.iter().copied()).collect();
     match spawned(program, &args).await {
         Ok(out) => out,
         Err(e) => {
@@ -545,12 +490,7 @@ fn parse_detect(out: &str, connector: &str) -> Option<u32> {
             continue;
         };
         match key.trim() {
-            "I2C bus" => {
-                bus = v
-                    .trim()
-                    .strip_prefix("/dev/i2c-")
-                    .and_then(|n| n.parse().ok())
-            }
+            "I2C bus" => bus = v.trim().strip_prefix("/dev/i2c-").and_then(|n| n.parse().ok()),
             "DRM connector" if v.trim() == connector => return bus,
             _ => {}
         }
@@ -571,25 +511,13 @@ async fn ddc_detect(lane: &mut Lane, connector: &str) -> Option<u32> {
 /// read-back: on some monitors those cost seconds, more than JOB_TIMEOUT.
 async fn ddc_read(lane: &mut Lane, bus: u32) -> Option<Reading> {
     let bus = bus.to_string();
-    let out = ddcutil(
-        lane,
-        &[
-            "--bus",
-            &bus,
-            "--skip-ddc-checks",
-            "getvcp",
-            VCP_BRIGHTNESS,
-            "--brief",
-        ],
-    )
-    .await;
+    let out =
+        ddcutil(lane, &["--bus", &bus, "--skip-ddc-checks", "getvcp", VCP_BRIGHTNESS, "--brief"])
+            .await;
     let read = out.as_deref().and_then(parse_getvcp);
     lane.ddc_max = read.map(|(_, max)| max);
     let (cur, max) = read?;
-    Some(Reading {
-        level: to_percent(cur, max),
-        floor: 0,
-    })
+    Some(Reading { level: to_percent(cur, max), floor: 0 })
 }
 
 async fn ddc_write(lane: &mut Lane, bus: u32, level: u8) -> bool {
@@ -601,20 +529,9 @@ async fn ddc_write(lane: &mut Lane, bus: u32, level: u8) -> bool {
         },
     };
     let (bus, v) = (bus.to_string(), from_percent(level, max, 0).to_string());
-    ddcutil(
-        lane,
-        &[
-            "--bus",
-            &bus,
-            "--skip-ddc-checks",
-            "--noverify",
-            "setvcp",
-            VCP_BRIGHTNESS,
-            &v,
-        ],
-    )
-    .await
-    .is_some()
+    ddcutil(lane, &["--bus", &bus, "--skip-ddc-checks", "--noverify", "setvcp", VCP_BRIGHTNESS, &v])
+        .await
+        .is_some()
 }
 
 async fn perform_display(
@@ -651,12 +568,7 @@ async fn perform_display(
             }
         }
     };
-    DisplayReport {
-        display: job.display().to_owned(),
-        value: job.value(),
-        seq: job.seq(),
-        outcome,
-    }
+    DisplayReport { display: job.display().to_owned(), value: job.value(), seq: job.seq(), outcome }
 }
 
 const PLAYER_NAME_MAX: usize = 64;
@@ -677,21 +589,13 @@ async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
             wpctl(&["set-volume", "@DEFAULT_AUDIO_SINK@", &arg, "-l", &limit]).await?;
             let (level, muted) =
                 parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]).await?)?;
-            Some(Report::Volume {
-                level,
-                muted,
-                device: None,
-            })
+            Some(Report::Volume { level, muted, device: None })
         }
         Job::Mute => {
             wpctl(&["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"]).await?;
             let (level, muted) =
                 parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SINK@"]).await?)?;
-            Some(Report::Volume {
-                level,
-                muted,
-                device: None,
-            })
+            Some(Report::Volume { level, muted, device: None })
         }
         Job::MicMute(Some(monitor)) => {
             // Jobs run one at a time, so this reads the mute the press before wrote.
@@ -701,30 +605,20 @@ async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
             let (program, args) = repriseaudio::mute_command(monitor, muted);
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             command(program, &args).await?;
-            Some(Report::Mic {
-                muted,
-                device: None,
-            })
+            Some(Report::Mic { muted, device: None })
         }
         Job::MicMute(None) => {
             wpctl(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"]).await?;
             let (_, muted) =
                 parse_wpctl_volume(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SOURCE@"]).await?)?;
-            Some(Report::Mic {
-                muted,
-                device: None,
-            })
+            Some(Report::Mic { muted, device: None })
         }
         Job::Kbd(n) => {
             let (name, cur, max) = sysfs_device("leds", |n| n.ends_with("::kbd_backlight"))?;
             // No floor: a keyboard backlight is meant to go all the way off.
             let v = next_level(cur, max, n, 0);
-            set_brightness(buses, "leds", &name, v)
-                .await
-                .then_some(())?;
-            Some(Report::Kbd {
-                level: v as f64 / max.max(1) as f64,
-            })
+            set_brightness(buses, "leds", &name, v).await.then_some(())?;
+            Some(Report::Kbd { level: v as f64 / max.max(1) as f64 })
         }
         Job::Player { method, bus, name } => {
             let r = player(buses.session().await?, method, &bus, name).await;
@@ -740,12 +634,8 @@ async fn perform(buses: &mut Buses, job: Job) -> Option<Report> {
 
 async fn perform_radio(conn: &Connection, job: &Job) -> Option<Report> {
     let r = match job {
-        Job::Wifi => reprisebus::airplane::toggle_wifi(conn)
-            .await
-            .map(Report::Wifi),
-        Job::Airplane => reprisebus::airplane::toggle(conn)
-            .await
-            .map(Report::Airplane),
+        Job::Wifi => reprisebus::airplane::toggle_wifi(conn).await.map(Report::Wifi),
+        Job::Airplane => reprisebus::airplane::toggle(conn).await.map(Report::Airplane),
         _ => return None,
     };
     r.inspect_err(|e| log::warn!("media: {job:?}: {e}")).ok()
@@ -757,9 +647,7 @@ async fn player(
     bus: &str,
     name: String,
 ) -> Option<Report> {
-    conn.call_method(Some(bus), MPRIS_PATH, Some(MPRIS_PLAYER), method, &())
-        .await
-        .ok()?;
+    conn.call_method(Some(bus), MPRIS_PATH, Some(MPRIS_PLAYER), method, &()).await.ok()?;
     Some(Report::Player { name, verb: method })
 }
 
@@ -804,10 +692,7 @@ fn caught<T>(job: &dyn std::fmt::Debug, fut: impl Future<Output = T>) -> Option<
 }
 
 fn no_buses() -> Buses {
-    Buses {
-        system: None,
-        session: None,
-    }
+    Buses { system: None, session: None }
 }
 
 fn worker(jobs: Receiver<Job>, reports: channel::Sender<Report>, sysfs: Sysfs) {
@@ -899,13 +784,11 @@ fn to_lane(
     if !lanes.contains_key(&panel) {
         let (tx, rx) = std::sync::mpsc::channel();
         let (lane_sysfs, lane_reports) = (sysfs.clone(), reports.clone());
-        let spawned = std::thread::Builder::new()
-            .name("media-lane".into())
-            .spawn(move || {
-                run_lane(rx, &lane_sysfs, Lane::new(), JOB_TIMEOUT, |r| {
-                    let _ = lane_reports.send(Report::Display(r));
-                })
-            });
+        let spawned = std::thread::Builder::new().name("media-lane".into()).spawn(move || {
+            run_lane(rx, &lane_sysfs, Lane::new(), JOB_TIMEOUT, |r| {
+                let _ = lane_reports.send(Report::Display(r));
+            })
+        });
         if spawned.is_err() {
             log::warn!("media: no lane thread for {panel:?}");
             let _ = reports.send(Report::Display(not_answering(&job)));
@@ -939,11 +822,8 @@ fn run_lane(
                 lane.detected_bus =
                     guarded(&job, DETECT_TIMEOUT, ddc_detect(&mut lane, &connector)).flatten();
             }
-            let done = guarded(
-                &job,
-                timeout,
-                perform_display(&mut buses, sysfs, &mut lane, job.clone()),
-            );
+            let done =
+                guarded(&job, timeout, perform_display(&mut buses, sysfs, &mut lane, job.clone()));
             match done {
                 Some(r) => report(r),
                 None => {
@@ -993,9 +873,7 @@ fn take_rfkill_key(state: &State) -> Option<RegistrationToken> {
                 }
             }
         });
-    added
-        .inspect_err(|e| log::warn!("media: no /dev/rfkill source ({})", e.error))
-        .ok()
+    added.inspect_err(|e| log::warn!("media: no /dev/rfkill source ({})", e.error)).ok()
 }
 
 /// Level actions keep stepping while the key is held; the toggles fire once per press.
@@ -1015,17 +893,15 @@ impl State {
     pub fn media_setup(&mut self) {
         let (jtx, jrx) = std::sync::mpsc::channel::<Job>();
         let (rtx, rrx) = channel::channel::<Report>();
-        let added = self
-            .handle
-            .insert_source(rrx, |event, _, state| match event {
-                channel::Event::Msg(Report::Display(d)) => crate::displays::report(state, d),
-                channel::Event::Msg(r) => {
-                    log::debug!("media: {r:?}");
-                    let r = state.key_input.media.devices.named(r);
-                    state.show_osd(&r);
-                }
-                channel::Event::Closed => {}
-            });
+        let added = self.handle.insert_source(rrx, |event, _, state| match event {
+            channel::Event::Msg(Report::Display(d)) => crate::displays::report(state, d),
+            channel::Event::Msg(r) => {
+                log::debug!("media: {r:?}");
+                let r = state.key_input.media.devices.named(r);
+                state.show_osd(&r);
+            }
+            channel::Event::Closed => {}
+        });
         if let Err(e) = added {
             log::warn!("media: no report source ({}); media keys are off", e.error);
             return;
@@ -1034,9 +910,8 @@ impl State {
         if sysfs.root != Path::new("/sys") {
             log::info!("media: display controls use {}", sysfs.root.display());
         }
-        let spawned = std::thread::Builder::new()
-            .name("media".into())
-            .spawn(move || worker(jrx, rtx, sysfs));
+        let spawned =
+            std::thread::Builder::new().name("media".into()).spawn(move || worker(jrx, rtx, sysfs));
         if spawned.is_err() {
             log::warn!("media: no worker thread; media keys are off");
             return;
@@ -1143,16 +1018,8 @@ impl State {
     /// ([`Players::target`](reprisebus::mpris::Players::target)), by its unique bus name.
     pub(crate) fn player_job(&self, method: &'static str) -> Option<Job> {
         let (well_known, p) = self.preview_players.players.target()?;
-        let identity = if p.identity.is_empty() {
-            well_known
-        } else {
-            &p.identity
-        };
-        Some(Job::Player {
-            method,
-            bus: p.owner.clone(),
-            name: player_name(identity),
-        })
+        let identity = if p.identity.is_empty() { well_known } else { &p.identity };
+        Some(Job::Player { method, bus: p.owner.clone(), name: player_name(identity) })
     }
 
     pub(crate) fn send_job(&self, job: Job) {
@@ -1203,10 +1070,7 @@ mod tests {
         std::os::unix::fs::symlink("../../../i2c-3", d.0.join("card1-HDMI-A-1/ddc")).unwrap();
         mk("card1");
 
-        assert_eq!(
-            panel_for(&d.0, "eDP-1"),
-            Some(Panel::Backlight("amdgpu_bl1".into()))
-        );
+        assert_eq!(panel_for(&d.0, "eDP-1"), Some(Panel::Backlight("amdgpu_bl1".into())));
         assert_eq!(panel_for(&d.0, "DP-2"), Some(Panel::Ddc(8)));
         assert_eq!(panel_for(&d.0, "HDMI-A-1"), Some(Panel::Ddc(3)));
         assert_eq!(panel_for(&d.0, "DP-1"), None);
@@ -1221,10 +1085,7 @@ mod tests {
         mk("card1-eDP-1/device/device/i2c-4");
         mk("card0-Virtual-1/device/device");
 
-        assert_eq!(
-            panel_for(&d.0, "DP-1"),
-            Some(Panel::DdcUnlisted("card1-DP-1".into()))
-        );
+        assert_eq!(panel_for(&d.0, "DP-1"), Some(Panel::DdcUnlisted("card1-DP-1".into())));
         assert_eq!(panel_for(&d.0, "eDP-1"), None);
         assert_eq!(panel_for(&d.0, "Virtual-1"), None);
     }
@@ -1310,10 +1171,7 @@ Invalid display
             h.key(MICMUTE, false);
         }
         let toggle = Job::MicMute(Some(repriseaudio::monitor_id(5)));
-        assert_eq!(
-            jobs.try_iter().collect::<Vec<_>>(),
-            [toggle.clone(), toggle]
-        );
+        assert_eq!(jobs.try_iter().collect::<Vec<_>>(), [toggle.clone(), toggle]);
     }
 
     #[test]
@@ -1326,10 +1184,7 @@ Invalid display
     #[test]
     fn wpctl_volume_lines_parse() {
         assert_eq!(parse_wpctl_volume("Volume: 0.45\n"), Some((0.45, false)));
-        assert_eq!(
-            parse_wpctl_volume("Volume: 1.00 [MUTED]"),
-            Some((1.0, true))
-        );
+        assert_eq!(parse_wpctl_volume("Volume: 1.00 [MUTED]"), Some((1.0, true)));
         assert_eq!(parse_wpctl_volume("Volume: 1.20"), Some((1.2, false)));
         assert_eq!(parse_wpctl_volume("Volume: 2.00"), Some((1.5, false)));
         assert_eq!(parse_wpctl_volume("garbage"), None);
@@ -1386,18 +1241,12 @@ Invalid display
         d.device("acpi_video0", Some("firmware"));
         d.device("intel_backlight", Some("raw"));
         d.device("dell_backlight", Some("platform"));
-        assert_eq!(
-            pick_device(&d.0, |_| true).as_deref(),
-            Some("intel_backlight")
-        );
+        assert_eq!(pick_device(&d.0, |_| true).as_deref(), Some("intel_backlight"));
 
         let d = TempDir::new("rank-platform");
         d.device("acpi_video0", Some("firmware"));
         d.device("dell_backlight", Some("platform"));
-        assert_eq!(
-            pick_device(&d.0, |_| true).as_deref(),
-            Some("dell_backlight")
-        );
+        assert_eq!(pick_device(&d.0, |_| true).as_deref(), Some("dell_backlight"));
 
         let d = TempDir::new("rank-tie");
         d.device("b_backlight", Some("raw"));
@@ -1432,31 +1281,18 @@ Invalid display
         assert_eq!(step_percent(98, 1, 1), 100);
         assert_eq!(step_percent(3, -1, 1), 1);
         assert_eq!(step_percent(1, -1, 1), 1);
-        assert_eq!(
-            step_percent(0, -1, 1),
-            0,
-            "a level under the floor is not raised"
-        );
+        assert_eq!(step_percent(0, -1, 1), 0, "a level under the floor is not raised");
         assert_eq!(step_percent(2, -1, 0), 0);
         assert_eq!(step_percent(40, -2, 0), 30);
         assert_eq!(step_percent(50, 0, 1), 50);
     }
 
     fn read(display: &str, seq: u64) -> DisplayJob {
-        DisplayJob::Read {
-            display: display.into(),
-            value: Value::Brightness,
-            seq,
-        }
+        DisplayJob::Read { display: display.into(), value: Value::Brightness, seq }
     }
 
     fn set(display: &str, level: u8, seq: u64) -> DisplayJob {
-        DisplayJob::Set {
-            display: display.into(),
-            value: Value::Brightness,
-            level,
-            seq,
-        }
+        DisplayJob::Set { display: display.into(), value: Value::Brightness, level, seq }
     }
 
     #[test]
@@ -1473,11 +1309,7 @@ Invalid display
     #[test]
     fn displays_sharing_a_lane_fold_apart() {
         assert_eq!(
-            fold_display(vec![
-                set("eDP-1", 40, 1),
-                set("eDP-2", 60, 2),
-                set("eDP-1", 45, 3)
-            ]),
+            fold_display(vec![set("eDP-1", 40, 1), set("eDP-2", 60, 2), set("eDP-1", 45, 3)]),
             vec![set("eDP-2", 60, 2), set("eDP-1", 45, 3)]
         );
     }
@@ -1493,27 +1325,15 @@ Invalid display
                 outcome: Outcome::Read(None),
             }
         );
-        assert_eq!(
-            not_answering(&set("DP-2", 40, 8)).outcome,
-            Outcome::Failed(None)
-        );
+        assert_eq!(not_answering(&set("DP-2", 40, 8)).outcome, Outcome::Failed(None));
     }
 
     #[test]
     fn the_sysfs_root_comes_from_the_environment() {
-        assert_eq!(
-            Sysfs::from_var(None),
-            Sysfs {
-                root: "/sys".into(),
-                direct: false
-            }
-        );
+        assert_eq!(Sysfs::from_var(None), Sysfs { root: "/sys".into(), direct: false });
         assert_eq!(
             Sysfs::from_var(Some("/tmp/fake".into())),
-            Sysfs {
-                root: "/tmp/fake".into(),
-                direct: true
-            }
+            Sysfs { root: "/tmp/fake".into(), direct: true }
         );
     }
 
@@ -1526,11 +1346,7 @@ Invalid display
     #[test]
     fn a_backlight_reads_and_writes_under_a_sysfs_root() {
         let d = TempDir::new("backlight");
-        write(
-            &d.0,
-            "class/drm/card1-eDP-1/amdgpu_bl1/max_brightness",
-            "65535",
-        );
+        write(&d.0, "class/drm/card1-eDP-1/amdgpu_bl1/max_brightness", "65535");
         write(&d.0, "class/backlight/amdgpu_bl1/brightness", "32768");
         write(&d.0, "class/backlight/amdgpu_bl1/max_brightness", "65535");
         let sysfs = Sysfs::from_var(Some(d.0.clone().into()));
@@ -1539,13 +1355,7 @@ Invalid display
         let mut run =
             |job| zbus::block_on(perform_display(&mut buses, &sysfs, &mut lane, job)).outcome;
 
-        assert_eq!(
-            run(read("eDP-1", 1)),
-            Outcome::Read(Some(Reading {
-                level: 50,
-                floor: 1
-            }))
-        );
+        assert_eq!(run(read("eDP-1", 1)), Outcome::Read(Some(Reading { level: 50, floor: 1 })));
         assert_eq!(run(set("eDP-1", 25, 2)), Outcome::Wrote);
         assert_eq!(
             std::fs::read_to_string(d.0.join("class/backlight/amdgpu_bl1/brightness")).unwrap(),
@@ -1569,10 +1379,7 @@ Invalid display
         let bin = d.0.join("ddcutil");
         write(&d.0, "ddcutil", &format!("{script}\n"));
         let sysfs = Sysfs::from_var(Some(d.0.clone().into()));
-        let lane = Lane {
-            ddcutil: vec!["sh".into(), bin.to_str().unwrap().into()],
-            ..Lane::new()
-        };
+        let lane = Lane { ddcutil: vec!["sh".into(), bin.to_str().unwrap().into()], ..Lane::new() };
         (d, sysfs, lane)
     }
 
@@ -1597,28 +1404,17 @@ esac"#
         jobs.send(read("DP-1", 1)).unwrap();
         jobs.send(set("DP-1", 50, 2)).unwrap();
         drop(jobs);
-        run_lane(rx, &sysfs, lane, JOB_TIMEOUT, |r| {
-            tx.send(r.outcome).unwrap()
-        });
+        run_lane(rx, &sysfs, lane, JOB_TIMEOUT, |r| tx.send(r.outcome).unwrap());
 
         assert_eq!(
             reports.try_iter().collect::<Vec<_>>(),
-            vec![
-                Outcome::Read(Some(Reading {
-                    level: 100,
-                    floor: 0
-                })),
-                Outcome::Wrote
-            ]
+            vec![Outcome::Read(Some(Reading { level: 100, floor: 0 })), Outcome::Wrote]
         );
         assert_eq!(
             std::fs::read_to_string(d.0.join("set")).unwrap().trim(),
             "--bus 4 --skip-ddc-checks --noverify setvcp 10 225"
         );
-        assert_eq!(
-            std::fs::read_to_string(d.0.join("detects")).unwrap(),
-            "detect\n"
-        );
+        assert_eq!(std::fs::read_to_string(d.0.join("detects")).unwrap(), "detect\n");
     }
 
     #[test]
@@ -1643,21 +1439,12 @@ esac"#,
             std::fs::read_to_string(d.0.join("set")).unwrap().trim(),
             "--bus 8 --skip-ddc-checks --noverify setvcp 10 100"
         );
-        assert_eq!(
-            run(read("DP-2", 2)),
-            Outcome::Read(Some(Reading {
-                level: 15,
-                floor: 0
-            }))
-        );
+        assert_eq!(run(read("DP-2", 2)), Outcome::Read(Some(Reading { level: 15, floor: 0 })));
     }
 
     #[test]
     fn a_missing_ddcutil_is_tried_once() {
-        let mut lane = Lane {
-            ddcutil: vec!["/nonexistent/ddcutil".into()],
-            ..Lane::new()
-        };
+        let mut lane = Lane { ddcutil: vec!["/nonexistent/ddcutil".into()], ..Lane::new() };
         assert_eq!(zbus::block_on(ddc_read(&mut lane, 8)), None);
         assert!(
             lane.ddcutil.is_empty(),
@@ -1673,9 +1460,7 @@ esac"#,
         jobs.send(set("DP-2", 40, 9)).unwrap();
         drop(jobs);
         let started = std::time::Instant::now();
-        run_lane(rx, &sysfs, lane, Duration::from_millis(200), |r| {
-            tx.send(r).unwrap()
-        });
+        run_lane(rx, &sysfs, lane, Duration::from_millis(200), |r| tx.send(r).unwrap());
         assert!(started.elapsed() < Duration::from_secs(2));
         assert_eq!(
             reports.try_iter().collect::<Vec<_>>(),

@@ -45,11 +45,7 @@ impl Default for Sources {
     fn default() -> Sources {
         Sources {
             socket: ACCOUNT_SOCKET.into(),
-            manager: if cfg!(test) {
-                || login::Manager::Missing
-            } else {
-                login::manager
-            },
+            manager: if cfg!(test) { || login::Manager::Missing } else { login::manager },
             has_group: || !matches!(group(REMOTE_GROUP), Ok(None)),
             config: MACHINE_CONFIG.into(),
             retry: Duration::from_secs(5),
@@ -121,30 +117,21 @@ pub fn read(src: &Sources, failed: log::Level) -> Found {
     };
     let state = (src.manager)();
     let log_on = LogOn::read(src, state);
-    let idle = |manager| Found {
-        manager,
-        access: Access::Allowed,
-        log_on: log_on.clone(),
-    };
+    let idle = |manager| Found { manager, access: Access::Allowed, log_on: log_on.clone() };
     let (answer, access) = match state {
         login::Manager::Missing => return idle(Manager::Missing),
         login::Manager::Stopped => return idle(Manager::Stopped),
         login::Manager::Running => {
             match ask(&src.socket, &AccountRequest::Status, STATUS_TIMEOUT) {
-                Ok(AccountReply::Status {
-                    remote_password,
-                    access,
-                }) => (answer_of(remote_password), access_of(access)),
+                Ok(AccountReply::Status { remote_password, access }) => {
+                    (answer_of(remote_password), access_of(access))
+                }
                 Ok(other) => silent(format!("answered {other:?}")),
                 Err(e) => silent(e),
             }
         }
     };
-    Found {
-        manager: Manager::Running(answer),
-        access,
-        log_on,
-    }
+    Found { manager: Manager::Running(answer), access, log_on }
 }
 
 fn answer_of(held: RemotePassword) -> Answer {
@@ -226,11 +213,7 @@ impl Remote {
         let Change { action, from, .. } = self.change.take()?;
         let ended = match got {
             Ok(AccountReply::Done) => {
-                if let Some(Found {
-                    manager: m @ Manager::Running(_),
-                    ..
-                }) = &mut self.found
-                {
+                if let Some(Found { manager: m @ Manager::Running(_), .. }) = &mut self.found {
                     *m = Manager::Running(Answer::Has(action != Action::Remove));
                 }
                 self.reading = None;

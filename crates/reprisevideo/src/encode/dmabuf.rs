@@ -31,10 +31,7 @@ impl<'a> DmabufRead<'a> {
             )
         };
         if ptr == libc::MAP_FAILED {
-            return Err(EncodeError(format!(
-                "dma-buf map: {}",
-                std::io::Error::last_os_error()
-            )));
+            return Err(EncodeError(format!("dma-buf map: {}", std::io::Error::last_os_error())));
         }
         if let Err(e) = sync(fd, DMA_BUF_SYNC_READ) {
             // SAFETY: the mapping made above, which nothing else holds.
@@ -83,9 +80,7 @@ mod tests {
     fn a_buffer_without_a_cpu_access_window_is_not_read() {
         // SAFETY: a fresh memfd, owned from here on.
         let fd = unsafe { OwnedFd::from_raw_fd(libc::memfd_create(c"frame".as_ptr(), 0)) };
-        std::fs::File::from(fd.try_clone().unwrap())
-            .set_len(4096)
-            .unwrap();
+        std::fs::File::from(fd.try_clone().unwrap()).set_len(4096).unwrap();
         let Err(EncodeError(e)) = DmabufRead::new(&fd, 4096) else {
             panic!("a memfd has no DMA_BUF_IOCTL_SYNC, so it is not mapped");
         };

@@ -18,10 +18,8 @@ use tokio_rustls::rustls::{KeyLog, ServerConfig};
 const CERT: &str = "cert.pem";
 const KEY: &str = "key.pem";
 /// Key types a stored identity keeps; any other is replaced by a P-384 one.
-const STRONG: [&rcgen::SignatureAlgorithm; 2] = [
-    &rcgen::PKCS_ECDSA_P384_SHA384,
-    &rcgen::PKCS_ECDSA_P521_SHA512,
-];
+const STRONG: [&rcgen::SignatureAlgorithm; 2] =
+    [&rcgen::PKCS_ECDSA_P384_SHA384, &rcgen::PKCS_ECDSA_P521_SHA512];
 
 pub struct Identity {
     /// SHA-256 of the DER, as uppercase hex pairs joined by `:`.
@@ -92,10 +90,7 @@ fn load_or_create_with(
     match load(dir) {
         Ok((identity, None)) => Ok(identity),
         Ok((stored, Some(alg))) => {
-            log::warn!(
-                "{}: the certificate's key is {alg:?}; making a P-384 one",
-                dir.display()
-            );
+            log::warn!("{}: the certificate's key is {alg:?}; making a P-384 one", dir.display());
             match regenerate(dir) {
                 Ok(identity) => Ok(identity),
                 Err(e) => {
@@ -130,10 +125,7 @@ fn regenerate_for(dir: &Path, host: String) -> io::Result<Identity> {
     params.distinguished_name = rcgen::DistinguishedName::new();
     (params.distinguished_name).push(rcgen::DnType::CommonName, host);
     let cert = params.self_signed(&key).map_err(io::Error::other)?;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
+    fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
     owner_only(dir)?;
     replace_all(
         &[
@@ -204,11 +196,7 @@ fn thumbprint(der: &[u8]) -> String {
 }
 
 fn fingerprint(der: &[u8]) -> String {
-    Sha256::digest(der)
-        .iter()
-        .map(|b| format!("{b:02X}"))
-        .collect::<Vec<_>>()
-        .join(":")
+    Sha256::digest(der).iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":")
 }
 
 /// Through a temporary file of `mode`, whatever the umask, so `path` never holds half of it.
@@ -241,11 +229,7 @@ fn stage(tmp: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
         Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
-    let mut f = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(tmp)?;
+    let mut f = fs::OpenOptions::new().write(true).create_new(true).mode(mode).open(tmp)?;
     f.set_permissions(fs::Permissions::from_mode(mode))?;
     f.write_all(contents)?;
     f.sync_all()
@@ -255,11 +239,7 @@ fn stage(tmp: &Path, contents: &[u8], mode: u32) -> io::Result<()> {
 fn temporary(path: &Path) -> PathBuf {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(format!(
-        ".{}-{}.tmp",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
+    tmp.push(format!(".{}-{}.tmp", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     PathBuf::from(tmp)
 }
 
@@ -316,15 +296,10 @@ mod tests {
         let (a, b) = (temporary(&key), temporary(&key));
         assert_ne!(a, b);
         let name = |p: &Path| p.file_name().unwrap().to_str().unwrap().to_owned();
-        assert!(
-            name(&a).starts_with(&format!("key.pem.{}-", std::process::id())),
-            "{a:?}"
-        );
+        assert!(name(&a).starts_with(&format!("key.pem.{}-", std::process::id())), "{a:?}");
         regenerate(dir.path()).unwrap();
-        let mut left: Vec<_> = fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let mut left: Vec<_> =
+            fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         left.sort();
         assert_eq!(left, ["cert.pem", "key.pem"]);
     }
@@ -339,16 +314,11 @@ mod tests {
         let mode = |name| fs::metadata(dir.join(name)).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(KEY), 0o600);
         assert_eq!(mode(CERT), 0o600);
-        assert_eq!(
-            fs::metadata(&dir).unwrap().permissions().mode() & 0o777,
-            0o700
-        );
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
     }
 
     fn stored_algorithm(dir: &Path) -> &'static rcgen::SignatureAlgorithm {
-        rcgen::KeyPair::from_pem(&fs::read_to_string(dir.join(KEY)).unwrap())
-            .unwrap()
-            .algorithm()
+        rcgen::KeyPair::from_pem(&fs::read_to_string(dir.join(KEY)).unwrap()).unwrap().algorithm()
     }
 
     /// Writes a self-signed identity with a key of `alg` into `dir`, returning its fingerprint.
@@ -411,10 +381,8 @@ mod tests {
             .expect_err("a file in a missing folder cannot be written");
         assert_eq!(e.kind(), io::ErrorKind::NotFound);
         assert_eq!(fs::read_to_string(&key).unwrap(), "old");
-        let left: Vec<_> = fs::read_dir(dir.path())
-            .unwrap()
-            .map(|e| e.unwrap().file_name())
-            .collect();
+        let left: Vec<_> =
+            fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left, ["key.pem"]);
     }
 
@@ -436,17 +404,12 @@ mod tests {
         fs::write(dir.path().join(KEY), other.serialize_pem()).unwrap();
         let replaced = load_or_create(dir.path()).unwrap().fingerprint;
         assert_ne!(replaced, stored);
-        assert_ne!(
-            fs::read_to_string(dir.path().join(KEY)).unwrap(),
-            other.serialize_pem()
-        );
+        assert_ne!(fs::read_to_string(dir.path().join(KEY)).unwrap(), other.serialize_pem());
         assert_eq!(load_or_create(dir.path()).unwrap().fingerprint, replaced);
     }
 
     fn group_names(config: &ServerConfig) -> Vec<NamedGroup> {
-        (config.crypto_provider().kx_groups.iter())
-            .map(|g| g.name())
-            .collect()
+        (config.crypto_provider().kx_groups.iter()).map(|g| g.name()).collect()
     }
 
     #[test]
@@ -515,34 +478,22 @@ mod tests {
         let first = load_or_create(dir.path()).unwrap();
         let second = regenerate(dir.path()).unwrap();
         assert_ne!(first.fingerprint, second.fingerprint);
-        assert_eq!(
-            load_or_create(dir.path()).unwrap().fingerprint,
-            second.fingerprint
-        );
+        assert_eq!(load_or_create(dir.path()).unwrap().fingerprint, second.fingerprint);
     }
 
     #[test]
     fn the_thumbprint_is_the_sha1_of_the_certificate_in_lowercase_hex() {
-        assert_eq!(
-            thumbprint(b"abc"),
-            "a9993e364706816aba3e25717850c26c9cd0d89d"
-        );
-        let t = load_or_create(tempfile::tempdir().unwrap().path())
-            .unwrap()
-            .thumbprint;
+        assert_eq!(thumbprint(b"abc"), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        let t = load_or_create(tempfile::tempdir().unwrap().path()).unwrap().thumbprint;
         assert_eq!(t.len(), 40);
     }
 
     #[test]
     fn the_fingerprint_is_uppercase_hex_pairs() {
-        let f = load_or_create(tempfile::tempdir().unwrap().path())
-            .unwrap()
-            .fingerprint;
+        let f = load_or_create(tempfile::tempdir().unwrap().path()).unwrap().fingerprint;
         assert_eq!(f.len(), 32 * 3 - 1);
         assert!(f.split(':').all(|p| {
-            p.len() == 2
-                && p.chars()
-                    .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
+            p.len() == 2 && p.chars().all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
         }));
     }
 
@@ -575,16 +526,10 @@ mod tests {
         let key_log: Arc<dyn KeyLog> = Arc::new(NoLog);
         let config = identity.server_config(false, true, Some(key_log.clone()));
         assert!(config.enable_secret_extraction);
-        assert!(std::ptr::addr_eq(
-            Arc::as_ptr(&config.key_log),
-            Arc::as_ptr(&key_log)
-        ));
+        assert!(std::ptr::addr_eq(Arc::as_ptr(&config.key_log), Arc::as_ptr(&key_log)));
         let plain = identity.server_config(false, false, None);
         assert!(!plain.enable_secret_extraction);
-        assert!(!std::ptr::addr_eq(
-            Arc::as_ptr(&plain.key_log),
-            Arc::as_ptr(&key_log)
-        ));
+        assert!(!std::ptr::addr_eq(Arc::as_ptr(&plain.key_log), Arc::as_ptr(&key_log)));
     }
 
     #[test]
@@ -592,10 +537,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let first = load_or_create(dir.path()).unwrap();
         fs::write(dir.path().join(KEY), "not a key").unwrap();
-        assert_ne!(
-            load_or_create(dir.path()).unwrap().fingerprint,
-            first.fingerprint
-        );
+        assert_ne!(load_or_create(dir.path()).unwrap().fingerprint, first.fingerprint);
     }
 
     #[test]
@@ -609,11 +551,7 @@ mod tests {
             .err()
             .expect("a certificate that cannot be read is an error");
         assert_eq!(e.kind(), io::ErrorKind::IsADirectory);
-        assert_eq!(
-            fs::read(dir.path().join(KEY)).unwrap(),
-            key,
-            "the key is kept"
-        );
+        assert_eq!(fs::read(dir.path().join(KEY)).unwrap(), key, "the key is kept");
     }
 
     #[test]
@@ -623,10 +561,7 @@ mod tests {
             eprintln!("skipped: the kernel has no Landlock");
             return;
         }
-        let out = std::process::Command::new("uname")
-            .arg("-n")
-            .output()
-            .unwrap();
+        let out = std::process::Command::new("uname").arg("-n").output().unwrap();
         let node = String::from_utf8(out.stdout).unwrap().trim().to_owned();
         // The ruleset binds this thread only and refuses every file read.
         std::thread::spawn(move || {

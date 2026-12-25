@@ -62,11 +62,7 @@ pub fn shadow_reach(theme: &Theme) -> i32 {
 pub(super) fn cast_menu_shadow(theme: &Theme, c: &mut Canvas, r: Rect) {
     match menu_look(theme) {
         Some(m) => crate::look::styled::menu::draw_shadow(&m, c, r, theme.scale.max(1)),
-        None => c.blit_over(
-            r.x,
-            r.y,
-            &draw_shadow(r.width, r.height, shadow_reach(theme)),
-        ),
+        None => c.blit_over(r.x, r.y, &draw_shadow(r.width, r.height, shadow_reach(theme))),
     }
 }
 

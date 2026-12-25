@@ -169,9 +169,7 @@ impl AddFinger {
     }
 
     pub fn picked(&self) -> Option<Finger> {
-        Finger::ALL
-            .into_iter()
-            .find(|f| self.form.checked(f.key()) == Some(true))
+        Finger::ALL.into_iter().find(|f| self.form.checked(f.key()) == Some(true))
     }
 
     fn buttons(&self, list: &[(&'static str, &str)]) -> Vec<Item> {
@@ -210,10 +208,9 @@ impl AddFinger {
                 );
             }
         }
-        items.extend(self.buttons(&[
-            (START, &tr!("addfinger-start")),
-            (CANCEL, &tr!("addfinger-cancel")),
-        ]));
+        items.extend(
+            self.buttons(&[(START, &tr!("addfinger-start")), (CANCEL, &tr!("addfinger-cancel"))]),
+        );
         items
     }
 
@@ -225,11 +222,8 @@ impl AddFinger {
         };
         let done = done.unwrap_or(0);
         let bar = Rect::new(M, BAR_Y, W - 2 * M, BAR_H);
-        let count = if of == 0 {
-            String::new()
-        } else {
-            tr!("addfinger-count", done = done, of = of)
-        };
+        let count =
+            if of == 0 { String::new() } else { tr!("addfinger-count", done = done, of = of) };
         vec![
             self.text(3, text),
             Item::progress(BAR, bar, done, of).named(tr!("addfinger-scans")),
@@ -317,11 +311,7 @@ impl AddFinger {
 
     pub fn started(&mut self) {
         if let Step::Waiting(finger) = self.step {
-            self.go(Step::Scanning {
-                finger,
-                done: 0,
-                hint: None,
-            });
+            self.go(Step::Scanning { finger, done: 0, hint: None });
         }
     }
 
@@ -356,11 +346,7 @@ impl AddFinger {
                 return self.fail(finger, tr!("addfinger-error-reader"));
             }
         };
-        self.go(Step::Scanning {
-            finger,
-            done,
-            hint: Some(hint),
-        });
+        self.go(Step::Scanning { finger, done, hint: Some(hint) });
     }
 
     fn fail(&mut self, finger: Finger, why: String) {

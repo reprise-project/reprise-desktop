@@ -11,10 +11,7 @@ use crate::selection::Mods;
 /// across row ends. With nothing selected, a plain arrow selects a focus not yet drawn or placed by
 /// the list.
 pub fn step(sv: &mut ShellView, dir: IconMove, lay: &Layout, mods: Mods) -> bool {
-    let arrow = matches!(
-        dir,
-        IconMove::Up | IconMove::Down | IconMove::Left | IconMove::Right
-    );
+    let arrow = matches!(dir, IconMove::Up | IconMove::Down | IconMove::Left | IconMove::Right);
     if arrow
         && !mods.shift
         && !mods.ctrl

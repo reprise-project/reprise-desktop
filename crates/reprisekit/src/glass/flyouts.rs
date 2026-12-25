@@ -18,10 +18,7 @@ pub const SHADOW: Insets = shadow::ACTIVE_DESIGN.margins;
 /// Where nothing blurs, the border lies over the active frame's opaque colour.
 pub fn look(mode: Mode) -> FlyoutLook {
     let [r, g, b] = Surface::Active.opaque_under(mode);
-    FlyoutLook {
-        shadow: SHADOW,
-        opaque_under: Color::rgb(r, g, b),
-    }
+    FlyoutLook { shadow: SHADOW, opaque_under: Color::rgb(r, g, b) }
 }
 
 /// Wide enough that no two of the shadow's corners meet, so its middle row and column are the
@@ -42,21 +39,9 @@ pub fn shadow_part(d: i32) -> PartImage {
         for y in 0..dest.height {
             for x in 0..dest.width {
                 // An edge piece is a design pixel long: it repeats along.
-                let sx = if src.width < dest.width {
-                    x % pw
-                } else {
-                    src.x + x
-                };
-                let sy = if src.height < dest.height {
-                    y % ph
-                } else {
-                    src.y + y
-                };
-                c.put_raw(
-                    dest.x + m.left * d + x,
-                    dest.y + m.top * d + y,
-                    piece.get(sx, sy),
-                );
+                let sx = if src.width < dest.width { x % pw } else { src.x + x };
+                let sy = if src.height < dest.height { y % ph } else { src.y + y };
+                c.put_raw(dest.x + m.left * d + x, dest.y + m.top * d + y, piece.get(sx, sy));
             }
         }
     }
@@ -101,9 +86,8 @@ const HOT_DAY: LightBox = LightBox {
 pub const TODAY_SIZE: (i32, i32) = (24, 15);
 
 /// One shade per row of the step-back arrow, right-aligned in its 4 columns.
-const ARROW_SHADES: [u32; 7] = [
-    0x3B3B3B, 0x3A3A3A, 0x383838, 0x313131, 0x262626, 0x191919, 0x0B0B0B,
-];
+const ARROW_SHADES: [u32; 7] =
+    [0x3B3B3B, 0x3A3A3A, 0x383838, 0x313131, 0x262626, 0x191919, 0x0B0B0B];
 const ARROW_HOT: u32 = 0x0066CC;
 
 fn arrows(next: bool) -> Canvas {
@@ -124,10 +108,7 @@ fn arrows(next: bool) -> Canvas {
 pub fn parts(d: i32) -> [(Part, PartImage); 4] {
     let (w, h) = TODAY_SIZE;
     let day_box = |boxes: &[(&LightBox, State)]| {
-        let frames: Vec<Canvas> = boxes
-            .iter()
-            .map(|(b, _)| panel::light_box(b, w, h, d))
-            .collect();
+        let frames: Vec<Canvas> = boxes.iter().map(|(b, _)| panel::light_box(b, w, h, d)).collect();
         let states: Vec<State> = boxes.iter().map(|&(_, st)| st).collect();
         PartImage::new(Canvas::stacked(&frames), &states, Layout::Vertical)
             .sizing(Insets::new(3, 3, 3, 3))
@@ -139,10 +120,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 4] {
         img
     };
     [
-        (
-            Part::CalendarToday,
-            day_box(&[(&TODAY, State::Normal), (&TODAY_HOT, State::Hot)]),
-        ),
+        (Part::CalendarToday, day_box(&[(&TODAY, State::Normal), (&TODAY_HOT, State::Hot)])),
         (Part::CalendarDay, day_box(&[(&HOT_DAY, State::Hot)])),
         (Part::CalendarPrev, arrow(false)),
         (Part::CalendarNext, arrow(true)),
@@ -186,11 +164,7 @@ mod tests {
         };
         assert_eq!(at(&day, State::Hot, 12, 0), 0xFFA8_CBF7, "the pale line");
         assert_eq!(at(&day, State::Hot, 12, 2), 0xFFF5_F9FF, "the fill's top");
-        assert_eq!(
-            at(&today, State::Hot, 12, 0),
-            0xFF00_66CC,
-            "today keeps its line"
-        );
+        assert_eq!(at(&today, State::Hot, 12, 0), 0xFF00_66CC, "today keeps its line");
         assert_eq!(at(&today, State::Hot, 12, 12), 0xFFB8_D7FF, "a deeper foot");
         assert_eq!(at(&today, State::Normal, 12, 12), 0xFFD0_E5FF);
         let [(_, today2), (_, day2), ..] = parts(2);
@@ -209,14 +183,7 @@ mod tests {
         assert_eq!((w, h), (13 + 40 + 18, 12 + 40 + 19));
         assert_eq!(p.atlas.get(13 + 20, 12 + 20), 0, "clear over the frame");
         let left = shadow::ACTIVE.pieces[shadow::LEFT].get(12, 0);
-        assert_eq!(
-            p.atlas.get(12, 12 + 20) >> 24,
-            u32::from(left),
-            "the left edge"
-        );
-        assert!(
-            p.atlas.get(13 + 20, 12 + 40) >> 24 > 0,
-            "shade under the frame"
-        );
+        assert_eq!(p.atlas.get(12, 12 + 20) >> 24, u32::from(left), "the left edge");
+        assert!(p.atlas.get(13 + 20, 12 + 40) >> 24 > 0, "shade under the frame");
     }
 }

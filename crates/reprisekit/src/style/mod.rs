@@ -328,8 +328,7 @@ impl Style {
             return Some(st.clone());
         }
         let st = Arc::new(
-            self.clone()
-                .with_painted_group(&[Part::CheckBox, Part::Radio], move || paint(side)),
+            self.clone().with_painted_group(&[Part::CheckBox, Part::Radio], move || paint(side)),
         );
         kept.push((side, st.clone()));
         Some(st)
@@ -342,10 +341,7 @@ impl Style {
         label: i32,
         paint: impl Fn(i32, i32) -> PartImage + Send + Sync + 'static,
     ) -> Style {
-        self.start_pill = Some(StartPill {
-            label,
-            paint: Arc::new(paint),
-        });
+        self.start_pill = Some(StartPill { label, paint: Arc::new(paint) });
         self
     }
 
@@ -382,9 +378,7 @@ impl Style {
         let st = Arc::new(
             paint(side)
                 .into_iter()
-                .fold(self.clone(), |st, (part, img)| {
-                    st.with_painted(part, move || img)
-                }),
+                .fold(self.clone(), |st, (part, img)| st.with_painted(part, move || img)),
         );
         kept.push((side, st.clone()));
         Some(st)
@@ -407,19 +401,12 @@ impl Style {
 
     /// [`Style::at_scale`] where it builds anew: None when this style already draws at `n`.
     pub fn rebuilt_at(&self, n: i32) -> Option<Arc<Style>> {
-        let build = self
-            .rescale
-            .as_ref()
-            .filter(|_| n > 1 && n != self.built_at)?;
+        let build = self.rescale.as_ref().filter(|_| n > 1 && n != self.built_at)?;
         let mut kept = lock(&self.rescaled.0);
         if let Some((_, st)) = kept.iter().find(|(k, _)| *k == n) {
             return Some(st.clone());
         }
-        let st = Arc::new(Style {
-            built_at: n,
-            rescale: Some(build.clone()),
-            ..build(n)
-        });
+        let st = Arc::new(Style { built_at: n, rescale: Some(build.clone()), ..build(n) });
         kept.push((n, st.clone()));
         Some(st)
     }
@@ -437,22 +424,15 @@ impl Style {
             kept.iter().map(|(_, st)| st.clone()).collect()
         };
         let drawn = |part: &Part| {
-            let at = |st: &Style| {
-                st.parts
-                    .get(part)
-                    .is_some_and(|a| LazyLock::get(a).is_some())
-            };
+            let at = |st: &Style| st.parts.get(part).is_some_and(|a| LazyLock::get(a).is_some());
             at(self) || kept.iter().any(|st| at(st))
         };
         let parts: Vec<Part> = (at_n.parts.iter())
             .filter(|(part, art)| LazyLock::get(art).is_none() && drawn(part))
             .map(|(part, _)| *part)
             .collect();
-        let spot_drawn = |st: &Style| {
-            st.task_spot
-                .as_deref()
-                .is_some_and(|s| LazyLock::get(s).is_some())
-        };
+        let spot_drawn =
+            |st: &Style| st.task_spot.as_deref().is_some_and(|s| LazyLock::get(s).is_some());
         let spot = !spot_drawn(&at_n) && (spot_drawn(self) || kept.iter().any(|st| spot_drawn(st)));
         let mut blooms: Vec<(State, u8)> = Vec::new();
         for st in std::iter::once(self).chain(&kept) {
@@ -496,9 +476,8 @@ impl Style {
     /// ([`crate::frame::caption_button_sides`]); None when there is nothing to build.
     pub fn warm_button_sides(self: &Arc<Style>, n: i32, sides: &[i32]) -> Option<Warm> {
         let at_n = self.at_scale(n);
-        let sides: Vec<i32> = (sides.iter().copied())
-            .filter(|&side| at_n.builds_side(side))
-            .collect();
+        let sides: Vec<i32> =
+            (sides.iter().copied()).filter(|&side| at_n.builds_side(side)).collect();
         (!sides.is_empty()).then_some(Warm {
             style: at_n,
             scale: n,
@@ -548,9 +527,8 @@ impl Style {
         }
         if let Some(paint) = self.bar_close.clone() {
             let bar = self.controls.grown(text).bar;
-            self = self.with_painted(Part::ExplorerBarClose, move || {
-                paint(bar.close_w, bar.close_h)
-            });
+            self =
+                self.with_painted(Part::ExplorerBarClose, move || paint(bar.close_w, bar.close_h));
         }
         let Some(pill) = self.start_pill.clone() else {
             return self;
@@ -814,8 +792,7 @@ impl Style {
         part: Part,
         paint: impl FnOnce() -> PartImage + Send + 'static,
     ) -> Style {
-        self.parts
-            .insert(part, Arc::new(LazyLock::new(Box::new(paint))));
+        self.parts.insert(part, Arc::new(LazyLock::new(Box::new(paint))));
         self
     }
 
@@ -849,9 +826,7 @@ impl Style {
         let each = |paint: ButtonSide| -> ButtonSide {
             let f = f.clone();
             Arc::new(move |side| {
-                (paint(side).into_iter())
-                    .map(|(part, img)| (part, f(part, img)))
-                    .collect()
+                (paint(side).into_iter()).map(|(part, img)| (part, f(part, img))).collect()
             })
         };
         self.button_side = self.button_side.take().map(each);
@@ -865,9 +840,7 @@ impl Style {
         }
         if let Some(marks) = self.task_marks.take() {
             self.task_marks = Some(Arc::new(move |k| {
-                (marks(k).into_iter())
-                    .map(|(part, img)| (part, f(part, img)))
-                    .collect()
+                (marks(k).into_iter()).map(|(part, img)| (part, f(part, img))).collect()
             }));
         }
         self
@@ -919,15 +892,12 @@ impl Style {
         state: State,
         pick: impl FnOnce() -> Color + Send + 'static,
     ) -> Style {
-        self.text_colors
-            .insert((part, state), Arc::new(LazyLock::new(Box::new(pick))));
+        self.text_colors.insert((part, state), Arc::new(LazyLock::new(Box::new(pick))));
         self
     }
 
     pub fn with_text_colors(self, inks: Vec<(Part, State, Color)>) -> Style {
-        inks.into_iter().fold(self, |st, (part, state, c)| {
-            st.with_text_color(part, state, c)
-        })
+        inks.into_iter().fold(self, |st, (part, state, c)| st.with_text_color(part, state, c))
     }
 
     pub(crate) fn text_color_keys(&self) -> Vec<(Part, State)> {
@@ -935,9 +905,7 @@ impl Style {
     }
 
     pub fn text_color(&self, part: Part, state: State) -> Option<Color> {
-        self.text_colors
-            .get(&(part, state))
-            .map(|c| *LazyLock::force(c))
+        self.text_colors.get(&(part, state)).map(|c| *LazyLock::force(c))
     }
 
     pub fn draw_check(
@@ -1018,10 +986,7 @@ impl Style {
     }
 
     pub fn content_rect(&self, part: Part, r: Rect, s: i32) -> Rect {
-        let m = self
-            .part(part)
-            .map_or(Insets::ZERO, |p| p.content)
-            .scaled(s);
+        let m = self.part(part).map_or(Insets::ZERO, |p| p.content).scaled(s);
         Rect::new(
             r.x + m.left,
             r.y + m.top,
@@ -1046,9 +1011,7 @@ impl Style {
 
 impl std::fmt::Debug for Style {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Style")
-            .field("name", &self.name)
-            .finish_non_exhaustive()
+        f.debug_struct("Style").field("name", &self.name).finish_non_exhaustive()
     }
 }
 

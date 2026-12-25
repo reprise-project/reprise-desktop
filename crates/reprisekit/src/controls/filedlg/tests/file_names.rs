@@ -7,11 +7,7 @@ fn ctrl_and_shift_clicks_select_several_files_when_multiple() {
     d.click(R, entry_hit(3), CTRL);
     assert_eq!(d.file_name(), "\"c.txt\" \"a.txt\"");
     d.click(R, entry_hit(2), SHIFT);
-    assert_eq!(
-        d.file_name(),
-        "\"b.txt\" \"c.txt\"",
-        "shift ranges from the Ctrl+clicked file"
-    );
+    assert_eq!(d.file_name(), "\"b.txt\" \"c.txt\"", "shift ranges from the Ctrl+clicked file");
 }
 
 #[test]
@@ -87,17 +83,10 @@ fn accept_carries_names_with_a_quote_in_them() {
 
 #[test]
 fn quoted_names_split_and_a_plain_name_stays_whole() {
-    assert_eq!(
-        split_names("\"a b.txt\" \"c.txt\""),
-        vec!["a b.txt", "c.txt"]
-    );
+    assert_eq!(split_names("\"a b.txt\" \"c.txt\""), vec!["a b.txt", "c.txt"]);
     assert_eq!(split_names("a b.txt"), vec!["a b.txt"]);
     assert_eq!(split_names("  "), Vec::<String>::new());
-    assert_eq!(
-        split_names("x \"y\""),
-        vec!["x \"y\""],
-        "quotes split only from the start"
-    );
+    assert_eq!(split_names("x \"y\""), vec!["x \"y\""], "quotes split only from the start");
 }
 
 fn save_dlg() -> FileDlg {
@@ -114,11 +103,7 @@ fn a_paste_goes_into_file_name_when_its_paste_key_was_pressed_there() {
     d.ask_paste();
     d.focus = Focus::Shell;
     assert!(d.paste("notes.txt\nsecond line"));
-    assert_eq!(
-        d.file_name(),
-        "notes.txt",
-        "its first line replaces the selection"
-    );
+    assert_eq!(d.file_name(), "notes.txt", "its first line replaces the selection");
     d.ask_paste();
     assert!(!d.paste("other"), "the list takes no paste");
     assert_eq!(d.file_name(), "notes.txt");
@@ -166,10 +151,7 @@ fn entering_a_typed_folder_name_empties_the_field() {
             Mods::default(),
         );
     }
-    assert!(matches!(
-        d.key(R, form::Key::Enter, None, Mods::default()),
-        Event::NeedListing(_)
-    ));
+    assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::NeedListing(_)));
     assert_eq!(d.file_name(), "");
 }
 
@@ -208,10 +190,7 @@ fn double_clicking_a_folder_enters_it_in_every_mode() {
         let mut d = multi(mode, false);
         d.click(R, entry_hit(0), Mods::default());
         assert!(
-            matches!(
-                d.double_click(&text(), 11, R, entry_hit(0), (0, 0)),
-                Event::NeedListing(900)
-            ),
+            matches!(d.double_click(&text(), 11, R, entry_hit(0), (0, 0)), Event::NeedListing(900)),
             "{mode:?}"
         );
     }
@@ -227,10 +206,7 @@ fn double_clicking_a_file_accepts_it() {
     }
     let mut f = multi(DlgMode::Folder, false);
     assert!(
-        matches!(
-            f.double_click(&text(), 11, R, entry_hit(2), (0, 0)),
-            Event::Redraw | Event::None
-        ),
+        matches!(f.double_click(&text(), 11, R, entry_hit(2), (0, 0)), Event::Redraw | Event::None),
         "no file pick in folder mode"
     );
 }
@@ -242,15 +218,8 @@ fn space_on_the_focused_accept_button_accepts_and_is_text_in_the_name_field() {
     d.set_file_name("a.txt");
     let space = || form::Key::Edit(EditKey::Insert(" ".into()));
     d.focus = Focus::FileName;
-    assert!(matches!(
-        d.key(R, space(), Some(' '), Mods::default()),
-        Event::Redraw
-    ));
-    assert_eq!(
-        d.file_name(),
-        " ",
-        "Space in the name field is text, typed over the selected name"
-    );
+    assert!(matches!(d.key(R, space(), Some(' '), Mods::default()), Event::Redraw));
+    assert_eq!(d.file_name(), " ", "Space in the name field is text, typed over the selected name");
     d.set_file_name("a.txt");
     d.focus = Focus::Accept;
     match d.key(R, space(), Some(' '), Mods::default()) {
@@ -342,11 +311,7 @@ fn the_listing_selects_and_scrolls_to_the_file_file_name_names() {
     let mut d = multi(DlgMode::Save, false);
     d.shell.mode = shellview::Mode::Details;
     d.set_listing(folder(2, Some(1), files(40)));
-    assert_eq!(
-        d.shell.selection.focus,
-        Some(0),
-        "nothing named: the first row"
-    );
+    assert_eq!(d.shell.selection.focus, Some(0), "nothing named: the first row");
 
     d.set_file_name("f35.txt");
     assert_eq!(d.shell.selection.focus, Some(35));
@@ -369,10 +334,7 @@ fn a_folder_picked_in_save_leaves_the_typed_name_and_enter_in_the_list_opens_it(
     let mut d = save_dlg();
     d.click(R, entry_hit(0), Mods::default());
     assert_eq!(d.file_name(), "report.pdf");
-    assert!(matches!(
-        d.key(R, form::Key::Enter, None, Mods::default()),
-        Event::NeedListing(900)
-    ));
+    assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::NeedListing(900)));
     assert_eq!(d.file_name(), "report.pdf", "kept into the folder");
     let mut open = multi(DlgMode::Open, false);
     open.click(R, entry_hit(0), Mods::default());
@@ -406,10 +368,7 @@ fn a_new_folder_in_save_leaves_the_typed_name() {
     let mut d = save_dlg();
     d.expect("New Folder", true);
     d.set_listing(folder(1, None, vec![dir("New Folder"), dir("sub")]));
-    assert!(
-        d.shell.edit.is_some(),
-        "the new folder is in the rename box"
-    );
+    assert!(d.shell.edit.is_some(), "the new folder is in the rename box");
     assert_eq!(d.file_name(), "report.pdf");
 }
 
@@ -449,11 +408,7 @@ fn a_given_name_is_one_name_till_edited_and_typed_text_is_split() {
 fn two_selected_files_are_two_names_beside_a_file_named_as_both() {
     let both = r#""a.txt" "b.txt""#;
     let mut d = multi(DlgMode::Open, true);
-    d.set_listing(folder(
-        1,
-        None,
-        vec![file("a.txt"), file("b.txt"), file(both)],
-    ));
+    d.set_listing(folder(1, None, vec![file("a.txt"), file("b.txt"), file(both)]));
     let at = |d: &FileDlg, name| {
         let i = d.shell.entries.iter().position(|e| e.name == name);
         entry_hit(i.unwrap())
@@ -470,10 +425,7 @@ fn two_selected_files_are_two_names_beside_a_file_named_as_both() {
 fn in_name(d: &FileDlg, t: &TextRenderer, n: usize) -> (i32, i32) {
     let inner = d.name_inner(t, 11, R);
     let shown = &d.file_name()[d.name_first()..][..n];
-    (
-        inner.x + t.measure(shown, false, 11),
-        inner.y + inner.height / 2,
-    )
+    (inner.x + t.measure(shown, false, 11), inner.y + inner.height / 2)
 }
 
 fn press_name(d: &mut FileDlg, t: &TextRenderer, n: usize, time: u32, shift: bool) {
@@ -553,10 +505,7 @@ fn a_long_name_scrolls_only_as_far_as_the_caret_needs() {
     drawn(&d, &t);
     let first = d.name_first();
     assert!(first > 0, "the caret at the end shows");
-    let left = EditKey::Left {
-        select: false,
-        word: false,
-    };
+    let left = EditKey::Left { select: false, word: false };
     d.filename.key(EditKey::End { select: false });
     for _ in 0..5 {
         d.key(R, form::Key::Edit(left.clone()), None, Mods::default());

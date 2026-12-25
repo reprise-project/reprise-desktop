@@ -106,13 +106,7 @@ struct Asks<'a> {
 }
 
 fn asks(token: &Token) -> Asks<'static> {
-    Asks {
-        app: APP,
-        sender: "1_42",
-        cursor: CURSOR_EMBEDDED,
-        persist: 2,
-        token: token.clone(),
-    }
+    Asks { app: APP, sender: "1_42", cursor: CURSOR_EMBEDDED, persist: 2, token: token.clone() }
 }
 
 struct Went {
@@ -163,17 +157,7 @@ impl Desk {
         .await;
         let stops = follow_stops(portal.clone(), sessions.clone(), lock.clone(), link);
         zruntime::spawn(stops).detach();
-        Some(Desk {
-            client,
-            portal,
-            sessions,
-            lock,
-            screens,
-            grants,
-            compositor,
-            input,
-            _bus: bus,
-        })
+        Some(Desk { client, portal, sessions, lock, screens, grants, compositor, input, _bus: bus })
     }
 
     async fn screen() -> Option<Desk> {
@@ -213,9 +197,7 @@ impl Desk {
             path: session,
             code,
             persist: u32::try_from(&results["persist_mode"]).unwrap(),
-            token: results
-                .remove("restore_data")
-                .map(|t| t.try_into().unwrap()),
+            token: results.remove("restore_data").map(|t| t.try_into().unwrap()),
         }
     }
 
@@ -272,10 +254,7 @@ macro_rules! on_desk {
 
 #[test]
 fn a_program_goes_on_with_a_share_it_was_just_allowed_without_a_second_question() {
-    for share in [
-        Target::Output(SCREEN.into()),
-        Target::Toplevel(WINDOW.into()),
-    ] {
+    for share in [Target::Output(SCREEN.into()), Target::Toplevel(WINDOW.into())] {
         on_desk!(desk = Desk::new(share.clone(), false, STOPS), {
             let first = desk.share(asks(&None)).await;
             assert_eq!((first.code, first.persist), (RESPONSE_OK, 1));
@@ -296,41 +275,14 @@ fn a_program_goes_on_with_a_share_it_was_just_allowed_without_a_second_question(
 fn another_connection_app_or_cursor_mode_and_an_unknown_id_are_asked() {
     on_desk!(desk = Desk::screen(), {
         let first = desk.share(asks(&None)).await;
-        let unknown = Some(restore_data(
-            APP,
-            "allowed:00112233445566778899aabbccddeeff",
-        ));
+        let unknown = Some(restore_data(APP, "allowed:00112233445566778899aabbccddeeff"));
         let (_, _, of_b) = restore_data("org.example.B", &grant_of(&first.token));
         let of_b = Some((RESTORE_VENDOR.to_string(), RESTORE_VERSION, of_b));
         let cases = [
-            (
-                "another connection",
-                Asks {
-                    sender: "1_43",
-                    ..asks(&first.token)
-                },
-            ),
-            (
-                "another app with the token",
-                Asks {
-                    app: "org.example.B",
-                    ..asks(&first.token)
-                },
-            ),
-            (
-                "another app with the id",
-                Asks {
-                    app: "org.example.B",
-                    ..asks(&of_b)
-                },
-            ),
-            (
-                "another cursor mode",
-                Asks {
-                    cursor: CURSOR_METADATA,
-                    ..asks(&first.token)
-                },
-            ),
+            ("another connection", Asks { sender: "1_43", ..asks(&first.token) }),
+            ("another app with the token", Asks { app: "org.example.B", ..asks(&first.token) }),
+            ("another app with the id", Asks { app: "org.example.B", ..asks(&of_b) }),
+            ("another cursor mode", Asks { cursor: CURSOR_METADATA, ..asks(&first.token) }),
             ("a backend that restarted", asks(&unknown)),
         ];
         for (n, (name, by)) in (2..).zip(cases) {
@@ -348,16 +300,11 @@ fn grant_of(token: &Token) -> String {
 
 /// What a remembered token allows.
 fn kept_of(token: &Token) -> String {
-    kept_grant(token.as_ref().unwrap(), APP)
-        .unwrap()
-        .1
-        .to_string()
+    kept_grant(token.as_ref().unwrap(), APP).unwrap().1.to_string()
 }
 
 fn grant_of_app(token: &Token, app: &str) -> String {
-    restored_grant(token.as_ref().unwrap(), app)
-        .unwrap()
-        .to_string()
+    restored_grant(token.as_ref().unwrap(), app).unwrap().to_string()
 }
 
 #[test]
@@ -378,12 +325,7 @@ fn a_stop_after_the_program_closed_its_session_ends_the_share_too() {
     on_desk!(desk = Desk::screen(), {
         let first = desk.share(asks(&None)).await;
         // Its closing shows when the Stop was heard, as this share has no session left.
-        let _other = desk
-            .share(Asks {
-                sender: "1_43",
-                ..asks(&None)
-            })
-            .await;
+        let _other = desk.share(Asks { sender: "1_43", ..asks(&None) }).await;
         desk.close(&first).await;
         desk.stop(APP);
         assert!(desk.all_closed().await);
@@ -395,11 +337,7 @@ fn a_stop_after_the_program_closed_its_session_ends_the_share_too() {
 #[test]
 fn a_stop_ends_its_share_while_another_apps_session_waits_to_close() {
     on_desk!(desk = Desk::screen(), {
-        let other = Asks {
-            app: "org.example.B",
-            sender: "1_43",
-            ..asks(&None)
-        };
+        let other = Asks { app: "org.example.B", sender: "1_43", ..asks(&None) };
         let (first, second) = (desk.share(asks(&None)).await, desk.share(other).await);
         let (free, freed) = std::sync::mpsc::channel::<()>();
         let (took, taken) = std::sync::mpsc::channel();
@@ -492,11 +430,7 @@ fn a_restore_already_casting_when_its_share_ends_is_cancelled() {
                 let s = sessions[p.as_str()].screencast().unwrap();
                 s.casts.len()
             };
-            assert_eq!(
-                (casts(&first.path), casts(&restored.path)),
-                (1, 0),
-                "{name}"
-            );
+            assert_eq!((casts(&first.path), casts(&restored.path)), (1, 0), "{name}");
         });
     }
 }
@@ -505,12 +439,7 @@ fn a_restore_already_casting_when_its_share_ends_is_cancelled() {
 fn nothing_goes_on_when_the_program_did_not_ask_or_the_compositor_tells_no_stop() {
     let screen = || Target::Output(SCREEN.into());
     on_desk!(desk = Desk::screen(), {
-        let once = desk
-            .share(Asks {
-                persist: 0,
-                ..asks(&None)
-            })
-            .await;
+        let once = desk.share(Asks { persist: 0, ..asks(&None) }).await;
         assert_eq!((once.persist, once.token), (0, None));
     });
     on_desk!(desk = Desk::new(screen(), false, STOPS - 1), {
@@ -522,58 +451,41 @@ fn nothing_goes_on_when_the_program_did_not_ask_or_the_compositor_tells_no_stop(
 
 #[test]
 fn a_remembered_share_outlives_a_lock_and_its_connection() {
-    on_desk!(
-        desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
-        {
-            let first = desk.share(asks(&None)).await;
-            assert_eq!((first.code, first.persist), (RESPONSE_OK, 2));
-            assert_eq!(kept_of(&first.token), "output:DP-1");
-            desk.lock.set_desktop_locked(true);
-            desk.lock.set_desktop_locked(false);
-            let later = desk
-                .share(Asks {
-                    sender: "1_43",
-                    ..asks(&first.token)
-                })
-                .await;
-            assert_eq!((later.code, later.persist), (RESPONSE_OK, 2));
-            assert_eq!(kept_of(&later.token), "output:DP-1");
-            assert_eq!(desk.questions(), 1);
-        }
-    );
+    on_desk!(desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS), {
+        let first = desk.share(asks(&None)).await;
+        assert_eq!((first.code, first.persist), (RESPONSE_OK, 2));
+        assert_eq!(kept_of(&first.token), "output:DP-1");
+        desk.lock.set_desktop_locked(true);
+        desk.lock.set_desktop_locked(false);
+        let later = desk.share(Asks { sender: "1_43", ..asks(&first.token) }).await;
+        assert_eq!((later.code, later.persist), (RESPONSE_OK, 2));
+        assert_eq!(kept_of(&later.token), "output:DP-1");
+        assert_eq!(desk.questions(), 1);
+    });
 }
 
 #[test]
 fn a_stop_makes_the_next_remembered_start_ask_and_an_allow_brings_the_permission_back() {
-    on_desk!(
-        desk = Desk::new(Target::Toplevel(WINDOW.into()), true, STOPS),
-        {
-            let first = desk.share(asks(&None)).await;
-            assert_eq!(kept_of(&first.token), "toplevel:w1");
-            assert_eq!(*desk.screens.kept.lock().unwrap(), None);
-            desk.stop(APP);
-            *desk.screens.cancels.lock().unwrap() = true;
-            let quick = desk.share(asks(&first.token)).await;
-            assert_eq!((quick.code, quick.persist), (RESPONSE_CANCELLED, 0));
-            assert_eq!(desk.questions(), 2);
-            // The frontend dropped the token as the start before used it.
-            let other_connection = Asks {
-                sender: "1_43",
-                ..asks(&None)
-            };
-            let again = desk.share(other_connection).await;
-            assert_eq!((again.code, again.persist), (RESPONSE_OK, 2));
-            assert_eq!(desk.questions(), 3, "a Cancel leaves it asking");
-            assert_eq!(
-                *desk.screens.kept.lock().unwrap(),
-                Some(desk.screens.share.clone())
-            );
-            assert_eq!(kept_of(&again.token), "toplevel:w1");
-            let later = desk.share(asks(&again.token)).await;
-            assert_eq!((later.code, later.persist), (RESPONSE_OK, 2));
-            assert_eq!(desk.questions(), 3, "remembered as before");
-        }
-    );
+    on_desk!(desk = Desk::new(Target::Toplevel(WINDOW.into()), true, STOPS), {
+        let first = desk.share(asks(&None)).await;
+        assert_eq!(kept_of(&first.token), "toplevel:w1");
+        assert_eq!(*desk.screens.kept.lock().unwrap(), None);
+        desk.stop(APP);
+        *desk.screens.cancels.lock().unwrap() = true;
+        let quick = desk.share(asks(&first.token)).await;
+        assert_eq!((quick.code, quick.persist), (RESPONSE_CANCELLED, 0));
+        assert_eq!(desk.questions(), 2);
+        // The frontend dropped the token as the start before used it.
+        let other_connection = Asks { sender: "1_43", ..asks(&None) };
+        let again = desk.share(other_connection).await;
+        assert_eq!((again.code, again.persist), (RESPONSE_OK, 2));
+        assert_eq!(desk.questions(), 3, "a Cancel leaves it asking");
+        assert_eq!(*desk.screens.kept.lock().unwrap(), Some(desk.screens.share.clone()));
+        assert_eq!(kept_of(&again.token), "toplevel:w1");
+        let later = desk.share(asks(&again.token)).await;
+        assert_eq!((later.code, later.persist), (RESPONSE_OK, 2));
+        assert_eq!(desk.questions(), 3, "remembered as before");
+    });
 }
 
 #[test]
@@ -597,88 +509,73 @@ fn a_share_allowed_without_remember_leaves_the_apps_other_permissions_asking() {
 
 #[test]
 fn a_stop_of_another_app_leaves_a_remembered_start_without_a_question() {
-    on_desk!(
-        desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
-        {
-            let first = desk.share(asks(&None)).await;
-            desk.stop("org.example.B");
-            assert_eq!(desk.share(asks(&first.token)).await.code, RESPONSE_OK);
-            assert_eq!(desk.questions(), 1);
-        }
-    );
+    on_desk!(desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS), {
+        let first = desk.share(asks(&None)).await;
+        desk.stop("org.example.B");
+        assert_eq!(desk.share(asks(&first.token)).await.code, RESPONSE_OK);
+        assert_eq!(desk.questions(), 1);
+    });
 }
 
 #[test]
 fn a_remembered_start_for_the_connection_alone_gets_a_token_of_its_own() {
-    on_desk!(
-        desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
-        {
-            let id = |went: &Went| {
-                let token = went.token.as_ref().unwrap();
-                kept_grant(token, APP).unwrap().0.to_string()
-            };
-            let first = desk.share(asks(&None)).await;
-            let same = desk.share(asks(&first.token)).await;
-            assert_eq!(id(&same), id(&first));
-            let once = Asks {
-                persist: 1,
-                ..asks(&first.token)
-            };
-            let once = desk.share(once).await;
-            assert_eq!((once.code, once.persist), (RESPONSE_OK, 1));
-            assert_ne!(id(&once), id(&first));
-            assert_eq!(desk.questions(), 1);
-            desk.share(asks(&first.token)).await;
-            assert_eq!(desk.questions(), 2, "the first token restores no more");
-        }
-    );
+    on_desk!(desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS), {
+        let id = |went: &Went| {
+            let token = went.token.as_ref().unwrap();
+            kept_grant(token, APP).unwrap().0.to_string()
+        };
+        let first = desk.share(asks(&None)).await;
+        let same = desk.share(asks(&first.token)).await;
+        assert_eq!(id(&same), id(&first));
+        let once = Asks { persist: 1, ..asks(&first.token) };
+        let once = desk.share(once).await;
+        assert_eq!((once.code, once.persist), (RESPONSE_OK, 1));
+        assert_ne!(id(&once), id(&first));
+        assert_eq!(desk.questions(), 1);
+        desk.share(asks(&first.token)).await;
+        assert_eq!(desk.questions(), 2, "the first token restores no more");
+    });
 }
 
 #[test]
 fn a_remembered_start_whose_permission_is_forgotten_on_its_way_is_cancelled() {
-    on_desk!(
-        desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
-        {
-            let first = desk.share(asks(&None)).await;
-            let forget = |grants: grants::Grants| {
-                zbus::block_on(grants.revoke(stops::Kind::Screen, APP));
-            };
-            let grants = desk.grants.clone();
-            *desk.screens.on_cast.lock().unwrap() = Some(Box::new(move || forget(grants)));
-            let second = desk.share(asks(&first.token)).await;
-            assert_eq!((second.code, desk.questions()), (RESPONSE_CANCELLED, 1));
-            let third = desk.share(asks(&first.token)).await;
-            assert_eq!((third.code, desk.questions()), (RESPONSE_OK, 2));
-            assert!(third.token.is_some(), "allowed anew");
-            assert_eq!(desk.share(asks(&third.token)).await.code, RESPONSE_OK);
-            assert_eq!(desk.questions(), 2);
-            let grants = desk.grants.clone();
-            *desk.screens.on_cast.lock().unwrap() = Some(Box::new(move || forget(grants)));
-            let asked = desk.share(asks(&None)).await;
-            assert_eq!(asked.code, RESPONSE_OK, "the person allowed this one");
-            let kept = asked.token.as_ref().and_then(|t| kept_grant(t, APP));
-            assert_eq!(kept, None, "but not the next");
-        }
-    );
+    on_desk!(desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS), {
+        let first = desk.share(asks(&None)).await;
+        let forget = |grants: grants::Grants| {
+            zbus::block_on(grants.revoke(stops::Kind::Screen, APP));
+        };
+        let grants = desk.grants.clone();
+        *desk.screens.on_cast.lock().unwrap() = Some(Box::new(move || forget(grants)));
+        let second = desk.share(asks(&first.token)).await;
+        assert_eq!((second.code, desk.questions()), (RESPONSE_CANCELLED, 1));
+        let third = desk.share(asks(&first.token)).await;
+        assert_eq!((third.code, desk.questions()), (RESPONSE_OK, 2));
+        assert!(third.token.is_some(), "allowed anew");
+        assert_eq!(desk.share(asks(&third.token)).await.code, RESPONSE_OK);
+        assert_eq!(desk.questions(), 2);
+        let grants = desk.grants.clone();
+        *desk.screens.on_cast.lock().unwrap() = Some(Box::new(move || forget(grants)));
+        let asked = desk.share(asks(&None)).await;
+        assert_eq!(asked.code, RESPONSE_OK, "the person allowed this one");
+        let kept = asked.token.as_ref().and_then(|t| kept_grant(t, APP));
+        assert_eq!(kept, None, "but not the next");
+    });
 }
 
 #[test]
 fn a_remembered_start_already_casting_when_its_app_is_stopped_is_cancelled() {
-    on_desk!(
-        desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS),
-        {
-            let first = desk.share(asks(&None)).await;
-            let (compositor, input) = (desk.compositor.try_clone().unwrap(), desk.input);
-            *desk.screens.on_cast.lock().unwrap() =
-                Some(Box::new(move || tell_stop(&compositor, input, APP)));
-            let second = desk.share(asks(&first.token)).await;
-            assert_eq!(second.code, RESPONSE_CANCELLED);
-            assert_eq!(desk.questions(), 1);
-            // The frontend dropped the token as that start used it.
-            let third = desk.share(asks(&None)).await;
-            assert_eq!((third.code, desk.questions()), (RESPONSE_OK, 2));
-            let kept = desk.screens.kept.lock().unwrap().clone();
-            assert_eq!(kept, Some(Target::Output(SCREEN.into())));
-        }
-    );
+    on_desk!(desk = Desk::new(Target::Output(SCREEN.into()), true, STOPS), {
+        let first = desk.share(asks(&None)).await;
+        let (compositor, input) = (desk.compositor.try_clone().unwrap(), desk.input);
+        *desk.screens.on_cast.lock().unwrap() =
+            Some(Box::new(move || tell_stop(&compositor, input, APP)));
+        let second = desk.share(asks(&first.token)).await;
+        assert_eq!(second.code, RESPONSE_CANCELLED);
+        assert_eq!(desk.questions(), 1);
+        // The frontend dropped the token as that start used it.
+        let third = desk.share(asks(&None)).await;
+        assert_eq!((third.code, desk.questions()), (RESPONSE_OK, 2));
+        let kept = desk.screens.kept.lock().unwrap().clone();
+        assert_eq!(kept, Some(Target::Output(SCREEN.into())));
+    });
 }

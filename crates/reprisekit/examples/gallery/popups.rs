@@ -59,25 +59,15 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     };
     let draw =
         |lay: &SheetLayout, with_pic: bool, hot: Option<NotifyHit>, typed: Option<&TextEdit>| {
-            let icons = SheetIcons {
-                app: Some(&app),
-                picture: with_pic.then_some(&picture),
-                actions: &[],
-            };
+            let icons =
+                SheetIcons { app: Some(&app), picture: with_pic.then_some(&picture), actions: &[] };
             let reply = typed.map(|t| (t, Caret::Shown, None));
             notifysheet::draw_sheet(theme, &text, lay, icons, None, None, hot, reply)
         };
-    let rest = content(
-        "New message",
-        "Lunch at noon? I booked the table by the window.",
-    );
+    let rest = content("New message", "Lunch at noon? I booked the table by the window.");
     let rest_lay = lay(&rest, false);
     c.blit_over(0, 0, &draw(&rest_lay, false, None, None));
-    c.blit_over(
-        470 * s,
-        0,
-        &draw(&rest_lay, false, Some(NotifyHit::Body), None),
-    );
+    c.blit_over(470 * s, 0, &draw(&rest_lay, false, Some(NotifyHit::Body), None));
     let actions = SheetContent {
         app: "Chat",
         title: "Ana",
@@ -88,24 +78,13 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     };
     let actions_lay = lay(&actions, false);
     let row = rest_lay.height.max(170 * s);
-    c.blit_over(
-        0,
-        row,
-        &draw(&actions_lay, true, Some(NotifyHit::Button(0)), None),
-    );
+    c.blit_over(0, row, &draw(&actions_lay, true, Some(NotifyHit::Button(0)), None));
     let reply = SheetContent {
-        reply: Some(NotifyReply {
-            placeholder: "Write a reply",
-            send: "Send",
-        }),
+        reply: Some(NotifyReply { placeholder: "Write a reply", send: "Send" }),
         ..actions
     };
     let typed = TextEdit::new("Sounds good", false);
-    c.blit_over(
-        470 * s,
-        row,
-        &draw(&lay(&reply, true), true, None, Some(&typed)),
-    );
+    c.blit_over(470 * s, row, &draw(&lay(&reply, true), true, None, Some(&typed)));
 
     let stack = [
         content("New message", "Lunch at noon?"),
@@ -121,19 +100,13 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
         },
     ];
     let lays: Vec<SheetLayout> = stack.iter().map(|c| lay(c, false)).collect();
-    let footprints: Vec<(i32, i32)> = lays
-        .iter()
-        .map(|l| (l.footprint.width / s, l.footprint.height / s))
-        .collect();
+    let footprints: Vec<(i32, i32)> =
+        lays.iter().map(|l| (l.footprint.width / s, l.footprint.height / s)).collect();
     let (cw, ch) = chip_layout(theme, &text, 2);
     let usable = Rect::new(0, 340, 950, 360);
     let (spots, chip_at) = place_stack(usable, &footprints, Some((cw / s, ch / s)), Edge::Bottom);
     for (l, (x, y)) in lays.iter().zip(spots) {
-        c.blit_over(
-            x * s - l.footprint.x,
-            y * s - l.footprint.y,
-            &draw(l, false, None, None),
-        );
+        c.blit_over(x * s - l.footprint.x, y * s - l.footprint.y, &draw(l, false, None, None));
     }
     if let Some((x, y)) = chip_at {
         c.blit_over(x * s, y * s, &draw_chip(theme, &text, 2, false));
@@ -142,16 +115,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     let look = notifysheet::notify_look(theme).expect("Glass draws sheets");
     let icon_in = |colour: Color| {
         let mut icon = Canvas::new(slot as u32, slot as u32);
-        icon.blit_mask(
-            0,
-            0,
-            slot as usize,
-            slot as usize,
-            &mask,
-            colour,
-            true,
-            clip,
-        );
+        icon.blit_mask(0, 0, slot as usize, slot as usize, &mask, colour, true, clip);
         icon
     };
     let red = icon_in(Color::rgb(0xD8, 0x3A, 0x2E));
@@ -162,11 +126,8 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
             .expect("Glass draws sheets")
     };
     let halo = |lay: &SheetLayout, icon: &Canvas, with_pic: bool| {
-        let icons = SheetIcons {
-            app: Some(icon),
-            picture: with_pic.then_some(&picture),
-            actions: &[],
-        };
+        let icons =
+            SheetIcons { app: Some(icon), picture: with_pic.then_some(&picture), actions: &[] };
         let tint = (look.colour)(icon);
         notifysheet::draw_sheet(theme, &text, lay, icons, tint, None, None, None)
     };
@@ -183,10 +144,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
         (
             &grey,
             false,
-            SheetContent {
-                app: "System",
-                ..content("Updates installed", "Restart to finish.")
-            },
+            SheetContent { app: "System", ..content("Updates installed", "Restart to finish.") },
         ),
         (
             &blue,
@@ -208,18 +166,12 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     }
     let stack = &singles[..3];
     let lays: Vec<SheetLayout> = stack.iter().map(|(_, _, c)| halo_lay(c)).collect();
-    let footprints: Vec<(i32, i32)> = lays
-        .iter()
-        .map(|l| (l.footprint.width / s, l.footprint.height / s))
-        .collect();
+    let footprints: Vec<(i32, i32)> =
+        lays.iter().map(|l| (l.footprint.width / s, l.footprint.height / s)).collect();
     let usable = Rect::new(470, 720, 480, 600);
     let (spots, chip_at) = place_stack(usable, &footprints, Some((cw / s, ch / s)), Edge::Bottom);
     for ((l, (x, y)), (icon, _, _)) in lays.iter().zip(spots).zip(stack) {
-        c.blit_over(
-            x * s - l.footprint.x,
-            y * s - l.footprint.y,
-            &halo(l, icon, false),
-        );
+        c.blit_over(x * s - l.footprint.x, y * s - l.footprint.y, &halo(l, icon, false));
     }
     if let Some((x, y)) = chip_at {
         c.blit_over(x * s, y * s, &draw_chip(theme, &text, 2, false));
@@ -235,10 +187,7 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
         picture: with_pic.then_some(&art),
         actions: &[],
     };
-    let note = content(
-        "New message",
-        "Lunch at noon? I booked the table by the window.",
-    );
+    let note = content("New message", "Lunch at noon? I booked the table by the window.");
     let long = SheetContent {
         app: "Chat",
         title: "Ana",
@@ -259,18 +208,9 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     };
     let opening = notifysheet::open_layout(&drop_lay(&long, false), &drop_lay(&long, true), 0.5);
     let column: [(SheetLayout, Canvas); 4] = [
-        (
-            drop_lay(&note, false),
-            draw_drop(&drop_lay(&note, false), false, None),
-        ),
-        (
-            drop_lay(&long, true),
-            draw_drop(&drop_lay(&long, true), false, hot),
-        ),
-        (
-            drop_lay(&song, false),
-            draw_drop(&drop_lay(&song, false), true, None),
-        ),
+        (drop_lay(&note, false), draw_drop(&drop_lay(&note, false), false, None)),
+        (drop_lay(&long, true), draw_drop(&drop_lay(&long, true), false, hot)),
+        (drop_lay(&song, false), draw_drop(&drop_lay(&song, false), true, None)),
         (
             opening,
             notifysheet::draw_sheet_opening(
@@ -294,10 +234,8 @@ pub fn render_glass_notify_sheets(theme: &Theme) -> Canvas {
     }
     let stack = [&note, &song, &long];
     let lays: Vec<SheetLayout> = stack.iter().map(|c| drop_lay(c, false)).collect();
-    let footprints: Vec<(i32, i32)> = lays
-        .iter()
-        .map(|l| (l.footprint.width / s, l.footprint.height / s))
-        .collect();
+    let footprints: Vec<(i32, i32)> =
+        lays.iter().map(|l| (l.footprint.width / s, l.footprint.height / s)).collect();
     let usable = Rect::new(470, 1340, 480, 270);
     let (spots, chip_at) = place_stack(usable, &footprints, Some((cw / s, ch / s)), Edge::Bottom);
     for ((l, (x, y)), sc) in lays.iter().zip(spots).zip(stack) {
@@ -389,20 +327,11 @@ pub fn render_glass_sheet_clock(n: i32) -> Canvas {
     const CELL: (i32, i32) = (160, 128);
     let mut c = Canvas::new((2 * CELL.0 * n) as u32, (CELL.1 * n) as u32);
     for (i, mode) in [Mode::Light, Mode::Dark].into_iter().enumerate() {
-        let g = Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = Settings { mode, ..Default::default() };
         let theme = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         let x = i as i32 * CELL.0;
-        c.fill_rect(
-            Rect::new(x, 0, CELL.0, CELL.1).scaled(n),
-            theme.colors.button_face,
-        );
-        let p = reprisekit::look::Paint {
-            s: n,
-            ..theme.paint()
-        };
+        c.fill_rect(Rect::new(x, 0, CELL.0, CELL.1).scaled(n), theme.colors.button_face);
+        let p = reprisekit::look::Paint { s: n, ..theme.paint() };
         let face = Face { h: 10, m: 9, s: 30 };
         draw_sheet_clock(&mut c, &p, Rect::new(x + 14, 14, 132, 100), face);
     }
@@ -430,50 +359,26 @@ pub fn render_glass_flyouts(theme: &Theme) -> Canvas {
     ] {
         cal.now = Some(now);
         cal.time = Some(time.into());
-        at(
-            &mut c,
-            x,
-            620,
-            &calendar::draw_popup(theme, &text, &cal, hot),
-        );
+        at(&mut c, x, 620, &calendar::draw_popup(theme, &text, &cal, hot));
     }
-    at(
-        &mut c,
-        250,
-        20,
-        &notifyhistory::draw(theme, &text, &notifyhistory::sample()),
-    );
-    let rows = [
-        "cargo build --release",
-        "Image, 1920x1080",
-        "hello world 👋🏽",
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, label)| Row {
-        id: i as u64,
-        label: label.into(),
-        searched: Vec::new(),
-        icon: None,
-        image: false,
-    })
-    .collect();
+    at(&mut c, 250, 20, &notifyhistory::draw(theme, &text, &notifyhistory::sample()));
+    let rows = ["cargo build --release", "Image, 1920x1080", "hello world 👋🏽"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, label)| Row {
+            id: i as u64,
+            label: label.into(),
+            searched: Vec::new(),
+            icon: None,
+            image: false,
+        })
+        .collect();
     let clip = ClipHistory::new(rows);
-    at(
-        &mut c,
-        20,
-        330,
-        &cliphistory::draw(theme, &text, &clip, true, None),
-    );
+    at(&mut c, 20, 330, &cliphistory::draw(theme, &text, &clip, true, None));
     let font = EmojiFont::load();
     let recent = ["👍", "🎉"].into_iter().filter_map(Entry::get).collect();
     let picker = emojipicker::EmojiPicker::new(recent, catalog(font.as_ref()));
-    at(
-        &mut c,
-        430,
-        330,
-        &emojipicker::draw(theme, &text, font.as_ref(), &picker, true, None),
-    );
+    at(&mut c, 430, 330, &emojipicker::draw(theme, &text, font.as_ref(), &picker, true, None));
     let mut b = colorbutton::ColorButton::new(Color::rgb(58, 110, 165), schemes::PALETTE.to_vec());
     b.toggle();
     let button = Rect::new(820, 330, 75, 21);
@@ -501,10 +406,7 @@ pub fn render_glass_items(theme: &Theme) -> Canvas {
     };
     for (k, inactive) in [false, true].into_iter().enumerate() {
         let mut lv = listview::ListView {
-            columns: vec![
-                listview::Column::new("Name", 110),
-                listview::Column::new("Size", 60),
-            ],
+            columns: vec![listview::Column::new("Name", 110), listview::Column::new("Size", 60)],
             rows: rows(7),
             focus_ring: true,
             inactive,
@@ -541,32 +443,16 @@ pub fn render_glass_items(theme: &Theme) -> Canvas {
     shellview::draw(&mut c, &text, &p, &sv, &sl, sv.bars.lit(), px);
     // Desktop cells over a dark and a light wallpaper: selected, under the pointer, both, the
     // selection while a window has the keyboard, and the focus alone.
-    let picked = item::Mark {
-        selected: true,
-        ..item::Mark::default()
-    };
+    let picked = item::Mark { selected: true, ..item::Mark::default() };
     let marks = [
         picked,
-        item::Mark {
-            hot: true,
-            ..item::Mark::default()
-        },
-        item::Mark {
-            hot: true,
-            ..picked
-        },
-        item::Mark {
-            dim: true,
-            ..picked
-        },
-        item::Mark {
-            ring: true,
-            ..item::Mark::default()
-        },
+        item::Mark { hot: true, ..item::Mark::default() },
+        item::Mark { hot: true, ..picked },
+        item::Mark { dim: true, ..picked },
+        item::Mark { ring: true, ..item::Mark::default() },
     ];
-    for (k, bg) in [Color::rgb(0x1F, 0x4E, 0x79), Color::rgb(0xB8, 0xD8, 0xF0)]
-        .into_iter()
-        .enumerate()
+    for (k, bg) in
+        [Color::rgb(0x1F, 0x4E, 0x79), Color::rgb(0xB8, 0xD8, 0xF0)].into_iter().enumerate()
     {
         let at = Rect::new(10 + k as i32 * 470, 165, 460, 60);
         c.fill_rect(at, bg);
@@ -611,9 +497,8 @@ pub fn render_desktop_labels(scale: i32) -> Canvas {
             let at = Rect::new(col as i32 * w, row as i32 * h, w, h);
             let at = Rect::new(at.x * scale, at.y * scale, w * scale, h * scale);
             c.fill_rect(at, ground);
-            for (k, (name, picked)) in [("Recycle Bin", false), ("My Documents", true)]
-                .into_iter()
-                .enumerate()
+            for (k, (name, picked)) in
+                [("Recycle Bin", false), ("My Documents", true)].into_iter().enumerate()
             {
                 let x = at.x + (5 + k as i32 * iconview::CELL) * scale;
                 let y = at.y + 5 * scale;
@@ -647,34 +532,20 @@ pub fn render_glass_popup_parts(theme: &Theme) -> Canvas {
     let p = theme.paint();
     let mut c = Canvas::new(950, 200);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    let backs = [
-        Color::rgb(0, 0, 0),
-        Color::rgb(0x80, 0x80, 0x80),
-        Color::rgb(0xFF, 0xFF, 0xFF),
-    ];
+    let backs = [Color::rgb(0, 0, 0), Color::rgb(0x80, 0x80, 0x80), Color::rgb(0xFF, 0xFF, 0xFF)];
     for (i, back) in backs.into_iter().enumerate() {
         c.fill_rect(Rect::new(0, 50 * i as i32, 350, 50), back);
     }
     c.blit_canvas(0, 150, &blurred_stripes(350, 50));
-    let lines: Vec<String> = ["Dimensions: 800 x 600", "Type: JPEG Image"]
-        .iter()
-        .map(|l| l.to_string())
-        .collect();
+    let lines: Vec<String> =
+        ["Dimensions: 800 x 600", "Type: JPEG Image"].iter().map(|l| l.to_string()).collect();
     for i in 0..4 {
         let y = 50 * i + 8;
-        c.blit_over(
-            8,
-            y,
-            &tooltip::draw_tip(theme, &text, "Contains the files you deleted"),
-        );
+        c.blit_over(8, y, &tooltip::draw_tip(theme, &text, "Contains the files you deleted"));
         if i == 3 {
             c.blit_over(200, y - 6, &infotip::draw(theme, &text, &lines, 1));
         } else {
-            c.blit_over(
-                200,
-                y - 4,
-                &tooltip::draw_tip(theme, &text, "Volume\nMuted"),
-            );
+            c.blit_over(200, y - 4, &tooltip::draw_tip(theme, &text, "Volume\nMuted"));
         }
     }
     for (i, enabled) in [true, false].into_iter().enumerate() {
@@ -726,12 +597,7 @@ pub fn render_calendar_events(scale: i32) -> Canvas {
         event(false, 9, "9:30", "Standup"),
         event(false, 13, "13:00", "Lunch with Anna"),
         event(false, 16, "16:00", "Call with the New York office"),
-        event(
-            false,
-            17,
-            "17:00",
-            "A very long event summary that cannot fit on one row",
-        ),
+        event(false, 17, "17:00", "A very long event summary that cannot fit on one row"),
     ];
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let (cw, ch) = (380 * scale, 380 * scale);
@@ -751,13 +617,10 @@ pub fn render_calendar_events(scale: i32) -> Canvas {
         let mut picked = Agenda::new((2026, 11, 20), true);
         picked.set_events(Vec::new());
         let reading = Agenda::new((2026, 11, 13), true);
-        for (row, (agenda, hot)) in [
-            (today, PopupHit::Event(0)),
-            (picked, PopupHit::Day(24)),
-            (reading, PopupHit::Day(13)),
-        ]
-        .into_iter()
-        .enumerate()
+        for (row, (agenda, hot)) in
+            [(today, PopupHit::Event(0)), (picked, PopupHit::Day(24)), (reading, PopupHit::Day(13))]
+                .into_iter()
+                .enumerate()
         {
             cal.agenda = Some(agenda);
             let panel = calendar::draw_popup(&theme, &text, &cal, hot);
@@ -771,30 +634,17 @@ pub fn render_calendar_events(scale: i32) -> Canvas {
 pub fn render_device_rows(scale: i32) -> Canvas {
     use reprisekit::controls::listbox::{self, ListBox, TALL_ROW_H};
     use reprisekit::controls::peakmeter::PeakMeter;
-    let meter = |level, enabled| {
-        Some(PeakMeter {
-            level,
-            hold: None,
-            enabled,
-        })
-    };
+    let meter = |level, enabled| Some(PeakMeter { level, hold: None, enabled });
     let list = ListBox {
         tall: true,
-        detail: ["Default Device", "Ready", "Ready"]
-            .map(String::from)
-            .to_vec(),
+        detail: ["Default Device", "Ready", "Ready"].map(String::from).to_vec(),
         meters: vec![meter(0.7, true), meter(0.0, true), meter(0.0, false)],
         ..ListBox::new(
-            ["Speakers", "HDMI Output", "Headset Microphone"]
-                .map(String::from)
-                .to_vec(),
+            ["Speakers", "HDMI Output", "Headset Microphone"].map(String::from).to_vec(),
             Some(0),
         )
     };
-    let greyed = ListBox {
-        enabled: false,
-        ..list.clone()
-    };
+    let greyed = ListBox { enabled: false, ..list.clone() };
     let frame = Rect::new(10, 10, 300, 3 * TALL_ROW_H + 4);
     let (cw, rh) = (frame.width + 20, frame.height + 20);
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
@@ -860,13 +710,7 @@ pub fn render_clip_pictures(scale: i32) -> Canvas {
                     icon,
                 })
                 .collect();
-            cliphistory::draw(
-                &theme,
-                text.for_output(scale),
-                &ClipHistory::new(clips),
-                true,
-                None,
-            )
+            cliphistory::draw(&theme, text.for_output(scale), &ClipHistory::new(clips), true, None)
         })
         .collect();
     let gap = 20 * scale;
@@ -904,9 +748,7 @@ pub fn render_preview_media() -> Canvas {
     let mut window = Canvas::new(160, 96);
     window.fill_rect(window.bounds(), Color::rgb(0xFF, 0xFF, 0xFF));
     window.fill_rect(Rect::new(0, 0, 160, 8), Color::rgb(0xDD, 0xE6, 0xF2));
-    for (i, look) in [Interface::Classic, Interface::Blue, Interface::Glass]
-        .into_iter()
-        .enumerate()
+    for (i, look) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
         let theme = cued(interfaces::theme_for(look));
         let text = TextRenderer::load(&theme.fonts);
@@ -956,9 +798,7 @@ pub fn render_now_playing() -> Canvas {
     let (w, h) = (480, 430);
     let mut c = Canvas::new(3 * w as u32, 2 * h as u32);
     c.fill_rect(c.bounds(), Theme::default().colors.background);
-    for (i, look) in [Interface::Classic, Interface::Blue, Interface::Glass]
-        .into_iter()
-        .enumerate()
+    for (i, look) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate()
     {
         let theme = cued(interfaces::theme_for(look));
         let text = TextRenderer::load(&theme.fonts);
@@ -994,14 +834,7 @@ pub fn render_now_playing() -> Canvas {
                 let next = st.button(Transport::Next);
                 vp.press(&lay, next.x + 4, next.y + 4);
             }
-            volumepopup::draw(
-                &mut c,
-                &theme,
-                &text,
-                &vp,
-                &lay,
-                reprisekit::flyout::Backdrop::None,
-            );
+            volumepopup::draw(&mut c, &theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::None);
         }
     }
     c
@@ -1011,12 +844,7 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
     let names = [
         ("Firefox", 16, false, Color::rgb(230, 110, 30)),
         ("mpv", 8, true, Color::rgb(110, 60, 140)),
-        (
-            "Music Player: Evening Mix",
-            12,
-            false,
-            Color::rgb(40, 150, 90),
-        ),
+        ("Music Player: Evening Mix", 12, false, Color::rgb(40, 150, 90)),
         ("Video Call", 20, false, Color::rgb(50, 110, 200)),
         ("Game", 6, false, Color::rgb(200, 40, 50)),
         ("Podcasts", 14, false, Color::rgb(150, 60, 190)),
@@ -1025,12 +853,7 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
     let mut speaker = Canvas::new(32, 32);
     speaker.fill_rect(Rect::new(2, 2, 28, 28), Color::rgb(85, 85, 85));
     volumepopup::Mix {
-        master: volumepopup::Level {
-            pos: 14,
-            mute: false,
-            live: true,
-            icon: Some(speaker),
-        },
+        master: volumepopup::Level { pos: 14, mute: false, live: true, icon: Some(speaker) },
         outputs: vec!["Speakers".into(), "Headphones".into()],
         output: Some(0),
         inputs: vec!["Microphone".into()],
@@ -1060,16 +883,10 @@ fn sample_mix(apps: usize) -> volumepopup::Mix {
 /// Each meter fell from a louder peak whose hold still shows; mpv's greys as it is muted.
 fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = &Theme {
-        look: theme.look.at_scale(n),
-        ..theme.clone()
-    };
+    let theme = &Theme { look: theme.look.at_scale(n), ..theme.clone() };
     let mut c = Canvas::with_scale(620, 460, n);
     c.fill_rect(c.bounds(), theme.colors.background);
-    let m = volumepopup::Mix {
-        metered: true,
-        ..sample_mix(4)
-    };
+    let m = volumepopup::Mix { metered: true, ..sample_mix(4) };
     let mut vp = volumepopup::VolumePopup::new(&m);
     let t = std::time::Instant::now();
     let peaks = |key: Option<&str>| match key {
@@ -1080,19 +897,10 @@ fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
         _ => Some(0.95),
     };
     vp.feed(t, peaks);
-    vp.feed(t + std::time::Duration::from_millis(400), |key| {
-        peaks(key).map(|v| v * 0.6)
-    });
+    vp.feed(t + std::time::Duration::from_millis(400), |key| peaks(key).map(|v| v * 0.6));
     let edge = reprisekit::taskbar::Edge::Bottom;
     let lay = volumepopup::layout(&vp, theme, &text, (310, 456), edge, c.bounds());
-    volumepopup::draw(
-        &mut c,
-        theme,
-        &text,
-        &vp,
-        &lay,
-        reprisekit::flyout::Backdrop::None,
-    );
+    volumepopup::draw(&mut c, theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::None);
     c
 }
 
@@ -1101,10 +909,7 @@ fn render_volume_popup_meters(theme: &Theme, n: i32) -> Canvas {
 fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     // As a program draws: logical lengths on a canvas `n` device px each, the look's parts at `n`.
-    let theme = &Theme {
-        look: theme.look.at_scale(n),
-        ..theme.clone()
-    };
+    let theme = &Theme { look: theme.look.at_scale(n), ..theme.clone() };
     let mut c = Canvas::with_scale(950, 930, n);
     c.fill_rect(c.bounds(), theme.colors.background);
     let edge = reprisekit::taskbar::Edge::Bottom;
@@ -1121,14 +926,7 @@ fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
     let mut vp = volumepopup::VolumePopup::new(&seven);
     vp.first = 1;
     let lay = volumepopup::layout(&vp, theme, &text, (475, 490), edge, c.bounds());
-    volumepopup::draw(
-        &mut c,
-        theme,
-        &text,
-        &vp,
-        &lay,
-        reprisekit::flyout::Backdrop::None,
-    );
+    volumepopup::draw(&mut c, theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::None);
     let mut boosted = sample_mix(2);
     boosted.boost = true;
     boosted.master.pos = 24;
@@ -1139,37 +937,20 @@ fn render_volume_popup(theme: &Theme, n: i32) -> Canvas {
         o.toggle();
     }
     let lay = volumepopup::layout(&vp, theme, &text, (237, 920), edge, c.bounds());
-    volumepopup::draw(
-        &mut c,
-        theme,
-        &text,
-        &vp,
-        &lay,
-        reprisekit::flyout::Backdrop::None,
-    );
+    volumepopup::draw(&mut c, theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::None);
     let mut m = sample_mix(2);
     m.outputs = (1..=10).map(|i| format!("Output {i}")).collect();
     let mut vp = volumepopup::VolumePopup::new(&m);
     vp.output.toggle();
     let lay = volumepopup::layout(&vp, theme, &text, (712, 920), edge, c.bounds());
-    volumepopup::draw(
-        &mut c,
-        theme,
-        &text,
-        &vp,
-        &lay,
-        reprisekit::flyout::Backdrop::None,
-    );
+    volumepopup::draw(&mut c, theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::None);
     c
 }
 
 /// The pointer rests on a cut name with its tip up.
 fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = &Theme {
-        look: theme.look.at_scale(n),
-        ..theme.clone()
-    };
+    let theme = &Theme { look: theme.look.at_scale(n), ..theme.clone() };
     let mut c = Canvas::with_scale(520, 460, n);
     c.fill_rect(c.bounds(), theme.colors.background);
     let mut m = sample_mix(2);
@@ -1178,18 +959,8 @@ fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
     let vp = volumepopup::VolumePopup::new(&m);
     let edge = reprisekit::taskbar::Edge::Bottom;
     let lay = volumepopup::layout(&vp, theme, &text, (260, 456), edge, c.bounds());
-    volumepopup::draw(
-        &mut c,
-        theme,
-        &text,
-        &vp,
-        &lay,
-        reprisekit::flyout::Backdrop::None,
-    );
-    let name = lay.columns[1]
-        .as_ref()
-        .expect("the first program is shown")
-        .label;
+    volumepopup::draw(&mut c, theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::None);
+    let name = lay.columns[1].as_ref().expect("the first program is shown").label;
     let at = (name.x + name.width / 2, name.y + name.height / 2);
     if let Some((_, full)) = volumepopup::cut_name(&vp, theme, &text, &lay, at.0, at.1) {
         c.report_tip(reprisekit::raster::ReportedTip { text: full, at });
@@ -1201,32 +972,18 @@ fn render_volume_popup_stream_tip(theme: &Theme, n: i32) -> Canvas {
 /// Its border drawn translucent, as over glass.
 fn render_volume_popup_blurred(theme: &Theme, n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
-    let theme = &Theme {
-        look: theme.look.at_scale(n),
-        ..theme.clone()
-    };
+    let theme = &Theme { look: theme.look.at_scale(n), ..theme.clone() };
     let mut c = Canvas::with_scale(360, 380, n);
     c.fill_rect(c.bounds(), theme.colors.background);
     let vp = volumepopup::VolumePopup::new(&sample_mix(1));
     let edge = reprisekit::taskbar::Edge::Bottom;
     let lay = volumepopup::layout(&vp, theme, &text, (180, 376), edge, c.bounds());
-    volumepopup::draw(
-        &mut c,
-        theme,
-        &text,
-        &vp,
-        &lay,
-        reprisekit::flyout::Backdrop::Blurred,
-    );
+    volumepopup::draw(&mut c, theme, &text, &vp, &lay, reprisekit::flyout::Backdrop::Blurred);
     c
 }
 
 pub fn write_volume_popups(with_blue: bool, n: i32) {
-    let at = if n == 1 {
-        String::new()
-    } else {
-        format!("-x{n}")
-    };
+    let at = if n == 1 { String::new() } else { format!("-x{n}") };
     let mut looks = vec![("", Interface::Classic)];
     if with_blue {
         looks.extend([("-blue", Interface::Blue), ("-glass", Interface::Glass)]);
@@ -1266,24 +1023,12 @@ pub const LONG_DEVICE: &str = "Bluetooth Headphones WH-1000XM4 Hands-Free Headse
 
 pub fn display_lines() -> osd::Lines {
     use osd::Level;
-    let line = |icon, label: &str, level| osd::Line {
-        icon,
-        label: label.to_string(),
-        level,
-    };
+    let line = |icon, label: &str, level| osd::Line { icon, label: label.to_string(), level };
     osd::Lines {
         title: "Brightness".to_string(),
         lines: vec![
-            line(
-                &reprisekit::art::icons::LAPTOP,
-                "Built-in display",
-                Level::At(60),
-            ),
-            line(
-                &reprisekit::art::icons::MONITOR,
-                "DELL U2720Q",
-                Level::At(40),
-            ),
+            line(&reprisekit::art::icons::LAPTOP, "Built-in display", Level::At(60)),
+            line(&reprisekit::art::icons::MONITOR, "DELL U2720Q", Level::At(40)),
             line(&reprisekit::art::icons::MONITOR, "LG 27GL850", Level::Fixed),
         ],
     }
@@ -1294,17 +1039,9 @@ pub fn display_panel(tabs: usize) -> displaypanel::DisplayPanel {
     let rows = display_lines()
         .lines
         .into_iter()
-        .map(|l| displaypanel::Row {
-            label: l.label,
-            icon: l.icon,
-            level: l.level,
-        })
+        .map(|l| displaypanel::Row { label: l.label, icon: l.icon, level: l.level })
         .collect();
-    let night = displaypanel::Night {
-        enabled: true,
-        on: true,
-        state: "until 07:00".to_string(),
-    };
+    let night = displaypanel::Night { enabled: true, on: true, state: "until 07:00".to_string() };
     let mut p = displaypanel::DisplayPanel::new(rows, night);
     for _ in 0..tabs {
         p.key(displaypanel::Key::Tab);
@@ -1353,13 +1090,7 @@ pub fn render_popups_text_size(pct: u32) -> Canvas {
             ]
         })
         .collect();
-    let col_w = panels
-        .iter()
-        .flatten()
-        .map(|p| p.width as i32)
-        .max()
-        .unwrap_or(0)
-        + 20;
+    let col_w = panels.iter().flatten().map(|p| p.width as i32).max().unwrap_or(0) + 20;
     let col_h = |col: &Vec<Canvas>| col.iter().map(|p| p.height as i32 + 10).sum::<i32>();
     let h = panels.iter().map(col_h).max().unwrap_or(0) + 10;
     let mut c = blurred_stripes(col_w * looks.len() as i32 + 10, h);
@@ -1388,11 +1119,7 @@ pub fn render_glass_popups() -> Canvas {
         ("Music Player: Next", None, None),
     ];
     for (i, (title, meter, device)) in osds.into_iter().enumerate() {
-        let o = osd::Osd {
-            title: title.to_string(),
-            meter,
-            device: device.map(str::to_string),
-        };
+        let o = osd::Osd { title: title.to_string(), meter, device: device.map(str::to_string) };
         let panel = osd::draw(&theme, &text, &o, Some(&icon));
         let (x, y) = (30 + (i as i32 % 2) * 300, 30 + (i as i32 / 2) * 100);
         c.blit_over(x - m.left, y - m.top, &panel);
@@ -1419,10 +1146,7 @@ fn launcher_sample() -> launcher::Launcher {
     small.fill_rect(Rect::new(1, 1, 14, 14), Color::rgb(40, 120, 220));
     let mut l = launcher::Launcher::new();
     l.key(launcher::Key::Char(EditKey::Insert("no".into())));
-    l.set_calc(Some(launcher::Row {
-        name: "= 14".to_string(),
-        icon: Some(small.clone()),
-    }));
+    l.set_calc(Some(launcher::Row { name: "= 14".to_string(), icon: Some(small.clone()) }));
     l.set_settings(
         vec![launcher::FoundRow {
             name: "Notifications".to_string(),
@@ -1501,16 +1225,10 @@ pub fn render_glass_launcher_dark(n: i32) -> Canvas {
     let mut l = launcher_sample();
     l.key(launcher::Key::Down);
     let mut icon = Canvas::new(32 * n as u32, 32 * n as u32);
-    icon.fill_rect(
-        Rect::new(4 * n, 6 * n, 24 * n, 20 * n),
-        Color::rgb(80, 193, 255),
-    );
+    icon.fill_rect(Rect::new(4 * n, 6 * n, 24 * n, 20 * n), Color::rgb(80, 193, 255));
     let panel = launcher::draw(&theme, &text, &l, Some(&icon), true, None);
     let (w, h) = (panel.width as i32, panel.height as i32);
-    let mut c = blurred_stripes(
-        w + (60 - m.left - m.right) * n,
-        h + (60 - m.top - m.bottom) * n,
-    );
+    let mut c = blurred_stripes(w + (60 - m.left - m.right) * n, h + (60 - m.top - m.bottom) * n);
     c.blit_over((30 - m.left) * n, (30 - m.top) * n, &panel);
     c
 }
@@ -1529,9 +1247,7 @@ pub fn render_launchers(pct: u32) -> Canvas {
     };
     let rows: [Vec<Canvas>; 2] = [
         vec![draw(Interface::Classic, &l), draw(Interface::Blue, &l)],
-        [Interface::Classic, Interface::Blue, Interface::Glass]
-            .map(|i| draw(i, &none))
-            .into(),
+        [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| draw(i, &none)).into(),
     ];
     let row_w = |r: &[Canvas]| r.iter().map(|p| p.width as i32 + 30).sum::<i32>() + 30;
     let row_h = |r: &[Canvas]| r.iter().map(|p| p.height as i32).max().unwrap_or(0) + 30;
@@ -1561,10 +1277,7 @@ pub fn render_balloon_pictures(scale: i32) -> Canvas {
             c.fill_rect(Rect::new(0, y as i32, w as i32, 1), sky);
         }
         let ground = h as i32 * 2 / 3;
-        c.fill_rect(
-            Rect::new(0, ground, w as i32, h as i32 - ground),
-            Color::rgb(70, 140, 60),
-        );
+        c.fill_rect(Rect::new(0, ground, w as i32, h as i32 - ground), Color::rgb(70, 140, 60));
         c.fill_rect(
             Rect::new(w as i32 / 8, h as i32 / 8, w as i32 / 6, w as i32 / 6),
             Color::rgb(250, 220, 80),
@@ -1575,10 +1288,7 @@ pub fn render_balloon_pictures(scale: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let (cw, ch) = (330 * scale, 300 * scale);
     let mut c = Canvas::new((3 * cw) as u32, (2 * ch) as u32);
-    for (row, look) in [Interface::Classic, Interface::Blue]
-        .into_iter()
-        .enumerate()
-    {
+    for (row, look) in [Interface::Classic, Interface::Blue].into_iter().enumerate() {
         let theme = interfaces::theme_for(look).scaled(scale);
         let cell = Rect::new(0, row as i32 * ch, 3 * cw, ch);
         c.fill_rect(cell, theme.colors.background);

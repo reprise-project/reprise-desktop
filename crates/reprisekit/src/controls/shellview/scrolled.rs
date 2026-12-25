@@ -51,11 +51,7 @@ impl ShellView {
             || self.moving.is_some()
             || self.note.is_some()
             || self.drop_target.is_some();
-        let stands = Place {
-            first: was.first,
-            lights: was.lights,
-            ..now
-        };
+        let stands = Place { first: was.first, lights: was.lights, ..now };
         let (dx, dy) = (now.first.x - was.first.x, now.first.y - was.first.y);
         if overlaid || stands != *was || (dx == 0) == (dy == 0) {
             return None;

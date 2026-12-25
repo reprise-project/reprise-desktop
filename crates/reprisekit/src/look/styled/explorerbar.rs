@@ -41,28 +41,16 @@ mod tests {
             let sentinel = Color::rgb(1, 2, 3);
             let mut c = Canvas::new(300, 30);
             c.fill_rect(c.bounds(), sentinel);
-            draw_strip(
-                &mut c,
-                &p,
-                Rect::new(0, 0, 300, 30),
-                Rect::new(0, 0, 300, 22),
-            );
+            draw_strip(&mut c, &p, Rect::new(0, 0, 300, 30), Rect::new(0, 0, 300, 22));
             for x in [0, 150, 299] {
                 for y in 1..22 {
                     assert_eq!(c.get(x, y), c.get(x, 0), "{v:?} column {x} row {y}");
                 }
             }
-            assert!(
-                sum(c.get(0, 0)) > sum(c.get(299, 0)),
-                "{v:?} light at the left"
-            );
+            assert!(sum(c.get(0, 0)) > sum(c.get(299, 0)), "{v:?} light at the left");
             let line = v.scheme().explorer_bar_header.normal.rim.argb();
             assert_eq!(c.get(100, 22), line, "{v:?} the line");
-            assert_eq!(
-                c.get(100, 23),
-                sentinel.argb(),
-                "{v:?} the body is the host's"
-            );
+            assert_eq!(c.get(100, 23), sentinel.argb(), "{v:?} the body is the host's");
         }
     }
 
@@ -88,19 +76,11 @@ mod tests {
                 (0..4).all(|i| ((a >> (8 * i)) & 0xFF).abs_diff((b >> (8 * i)) & 0xFF) <= 8)
             };
             assert!(near(hot.get(0, 0), sentinel.argb()), "{v:?} open corner");
-            assert_eq!(
-                hot.get(4, 0),
-                faces.hot.rim.argb(),
-                "{v:?} the box's top edge"
-            );
+            assert_eq!(hot.get(4, 0), faces.hot.rim.argb(), "{v:?} the box's top edge");
             assert!(!dark(hot.get(3, 2)), "{v:?} its lit face");
             assert!(dark(hot.get(6, 5)), "{v:?} the X lit");
             let held = draw(Interaction::Pressed);
-            assert_eq!(
-                held.get(4, 0),
-                faces.pressed.rim.argb(),
-                "{v:?} the held edge"
-            );
+            assert_eq!(held.get(4, 0), faces.pressed.rim.argb(), "{v:?} the held edge");
             assert!(!dark(held.get(6, 5)), "{v:?} held, the X moves right");
             assert!(dark(held.get(7, 5)), "{v:?} the X held");
         }
@@ -109,11 +89,7 @@ mod tests {
     #[test]
     fn a_blue_bar_lays_out_without_a_ring() {
         let cm = blue_theme(Variant::Blue).look.controls_at_100();
-        let lay = layout(
-            &ExplorerBar::new("Folders"),
-            Rect::new(0, 83, 204, 300),
-            &cm,
-        );
+        let lay = layout(&ExplorerBar::new("Folders"), Rect::new(0, 83, 204, 300), &cm);
         assert_eq!(lay.header, Rect::new(0, 83, 200, 22));
         assert_eq!(lay.body, Rect::new(0, 106, 200, 277));
         assert_eq!(lay.close, Rect::new(179, 83, 20, 17));
@@ -128,20 +104,13 @@ mod tests {
             let p = theme.paint();
             let mut c = Canvas::new(120, 60);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            draw_strip(
-                &mut c,
-                &p,
-                Rect::new(0, 0, 120, 60),
-                Rect::new(0, 0, 120, 44),
-            );
+            draw_strip(&mut c, &p, Rect::new(0, 0, 120, 60), Rect::new(0, 0, 120, 44));
             draw_close(&mut c, &p, Rect::new(60, 0, 40, 34), Interaction::Hot);
             let blocks = (0..17)
                 .flat_map(|y| (30..50).map(move |x| (2 * x, 2 * y)))
                 .filter(|&(x, y)| {
                     let a = c.get(x, y);
-                    [(1, 0), (0, 1), (1, 1)]
-                        .iter()
-                        .any(|&(dx, dy)| c.get(x + dx, y + dy) != a)
+                    [(1, 0), (0, 1), (1, 1)].iter().any(|&(dx, dy)| c.get(x + dx, y + dy) != a)
                 })
                 .count();
             assert!(blocks > 20, "{v:?}: {blocks} mixed blocks at 2");

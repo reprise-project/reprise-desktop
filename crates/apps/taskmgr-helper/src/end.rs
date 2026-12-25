@@ -52,11 +52,7 @@ fn pidfd_send_signal(fd: &OwnedFd, sig: i32) -> io::Result<()> {
             0,
         )
     };
-    if r == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 fn failed(e: io::Error) -> Ended {
@@ -109,19 +105,13 @@ mod tests {
     #[test]
     fn init_kernel_threads_and_a_reused_pid_are_refused() {
         assert_eq!(judge(1, 0, 5, 5), Some(Ended::Refused(Refusal::Init)));
-        assert_eq!(
-            judge(2, KERNEL_THREAD, 5, 5),
-            Some(Ended::Refused(Refusal::KernelThread))
-        );
+        assert_eq!(judge(2, KERNEL_THREAD, 5, 5), Some(Ended::Refused(Refusal::KernelThread)));
         assert_eq!(judge(300, 0, 6, 5), Some(Ended::Gone), "another start time");
         assert_eq!(judge(300, 4194560, 5, 5), None);
     }
 
     fn sleeper() -> (std::process::Child, u32, u64) {
-        let child = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
+        let child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
         let pid = child.id();
         let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
         (child, pid, parse_stat(&stat).unwrap().1)
@@ -132,10 +122,7 @@ mod tests {
         let proc = Path::new("/proc");
         let (mut child, pid, start) = sleeper();
         assert_eq!(end(proc, pid, start + 1, Signal::Term), Ended::Gone);
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "a later start is left alone"
-        );
+        assert!(child.try_wait().unwrap().is_none(), "a later start is left alone");
         assert_eq!(end(proc, pid, start, Signal::Term), Ended::Sent);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
@@ -153,10 +140,7 @@ mod tests {
         let pid = child.id();
         let stat = std::fs::read(format!("/proc/{pid}/stat")).unwrap();
         let start = parse_stat(&String::from_utf8_lossy(&stat)).unwrap().1;
-        assert_eq!(
-            end(Path::new("/proc"), pid, start, Signal::Term),
-            Ended::Sent
-        );
+        assert_eq!(end(Path::new("/proc"), pid, start, Signal::Term), Ended::Sent);
         use std::os::unix::process::ExitStatusExt;
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM));
     }
@@ -194,10 +178,7 @@ mod tests {
         // A TERM sent to the thread would end this test process. pidfd_open refuses the tid
         // with ENOENT, or EINVAL on older kernels.
         let ended = end(Path::new("/proc"), tid, start, Signal::Term);
-        assert!(
-            matches!(ended, Ended::Gone | Ended::Failed(libc::EINVAL)),
-            "{ended:?}"
-        );
+        assert!(matches!(ended, Ended::Gone | Ended::Failed(libc::EINVAL)), "{ended:?}");
         stop_tx.send(()).unwrap();
         thread.join().unwrap();
     }

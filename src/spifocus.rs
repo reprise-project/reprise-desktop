@@ -63,10 +63,7 @@ pub enum Origin {
 /// GTK 4 counts from its window geometry, inside the shadow it draws, and GTK 3 from its surface.
 /// Qt counts from the window's content, which is the surface under server-side decorations.
 fn origin_of(name: &str, version: &str) -> Origin {
-    let major = version
-        .split('.')
-        .next()
-        .and_then(|m| m.parse::<u32>().ok());
+    let major = version.split('.').next().and_then(|m| m.parse::<u32>().ok());
     if name.eq_ignore_ascii_case("gtk") && major.is_some_and(|m| m >= 4) {
         Origin::Geometry
     } else {
@@ -136,9 +133,7 @@ fn listen(tx: channel::Sender<Heard>) -> Option<Listener> {
             let _ = stopped.recv().await;
         }));
     };
-    let spawned = std::thread::Builder::new()
-        .name("spi-focus".into())
-        .spawn(run);
+    let spawned = std::thread::Builder::new().name("spi-focus".into()).spawn(run);
     match spawned {
         Ok(_) => Some(Listener { _stop: stop }),
         Err(e) => {
@@ -158,9 +153,7 @@ fn retry_level(failed: u32) -> log::Level {
 
 async fn connect_and_follow(tx: &channel::Sender<Heard>) -> zbus::Result<()> {
     let at = reprisebus::a11y::address(&zbus::Connection::session().await?).await?;
-    let conn = zbus::connection::Builder::address(at.as_str())
-        .build()
-        .await?;
+    let conn = zbus::connection::Builder::address(at.as_str()).build().await?;
     follow(&conn, |h| tx.send(h).is_ok()).await
 }
 
@@ -196,11 +189,7 @@ async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::
                 .and_then(|(sender, path)| limiter.heard(&sender, path, Instant::now())),
             Step::Read(Some(done)) => {
                 if let (Some(who), Some(rect)) = (done.who, done.rect)
-                    && !post(Heard {
-                        who,
-                        rect,
-                        at: done.heard,
-                    })
+                    && !post(Heard { who, rect, at: done.heard })
                 {
                     return Ok(());
                 }
@@ -216,13 +205,8 @@ async fn follow(conn: &zbus::Connection, post: impl Fn(Heard) -> bool) -> zbus::
 /// Toolkits then send the event while `conn` is on the bus.
 async fn register(conn: &zbus::Connection) {
     let body = (EVENT, Vec::<&str>::new());
-    let call = conn.call_method(
-        Some(REGISTRY),
-        REGISTRY_PATH,
-        Some(REGISTRY),
-        "RegisterEvent",
-        &body,
-    );
+    let call =
+        conn.call_method(Some(REGISTRY), REGISTRY_PATH, Some(REGISTRY), "RegisterEvent", &body);
     let late = async {
         async_io::Timer::after(REGISTER_WAIT).await;
         Err(zbus::Error::Failure("no answer".into()))
@@ -278,10 +262,7 @@ async fn extents(conn: &zbus::Connection, dbus: &zbus::fdo::DBusProxy<'_>, r: Re
             let pid = dbus.get_connection_unix_process_id(name).await.ok()?;
             let name = toolkit(conn, &r.sender, "ToolkitName").await;
             let version = toolkit(conn, &r.sender, "Version").await;
-            let origin = origin_of(
-                name.as_deref().unwrap_or(""),
-                version.as_deref().unwrap_or(""),
-            );
+            let origin = origin_of(name.as_deref().unwrap_or(""), version.as_deref().unwrap_or(""));
             who = Some(Who { pid, origin });
         }
         let reply = conn
@@ -303,12 +284,7 @@ async fn extents(conn: &zbus::Connection, dbus: &zbus::fdo::DBusProxy<'_>, r: Re
         None
     };
     let rect = future::or(work, late).await;
-    Done {
-        sender: r.sender,
-        who,
-        rect,
-        heard: r.heard,
-    }
+    Done { sender: r.sender, who, rect, heard: r.heard }
 }
 
 /// Of `sender`'s `Application` interface.
@@ -376,13 +352,7 @@ impl Sender {
         let not_before = self.last.map_or(now, |last| (last + GAP).max(now));
         self.busy = true;
         self.last = Some(not_before);
-        Read {
-            sender: sender.to_owned(),
-            path,
-            who: self.who,
-            heard,
-            not_before,
-        }
+        Read { sender: sender.to_owned(), path, who: self.who, heard, not_before }
     }
 }
 
@@ -397,10 +367,7 @@ mod tests {
     use super::{GAP, Heard, Limiter, MAX_SENDERS, Origin, Read, Who, follow, origin_of};
     use crate::raster::Rect;
 
-    const WHO: Who = Who {
-        pid: 42,
-        origin: Origin::Surface,
-    };
+    const WHO: Who = Who { pid: 42, origin: Origin::Surface };
 
     fn read(
         sender: &str,
@@ -409,23 +376,14 @@ mod tests {
         heard: Instant,
         not_before: Instant,
     ) -> Option<Read> {
-        Some(Read {
-            sender: sender.into(),
-            path: path.into(),
-            who,
-            heard,
-            not_before,
-        })
+        Some(Read { sender: sender.into(), path: path.into(), who, heard, not_before })
     }
 
     #[test]
     fn a_senders_reads_go_one_at_a_time_gap_apart_and_the_latest_focus_waits() {
         let t0 = Instant::now();
         let mut l = Limiter::default();
-        assert_eq!(
-            l.heard(":1.5", "/a".into(), t0),
-            read(":1.5", "/a", None, t0, t0)
-        );
+        assert_eq!(l.heard(":1.5", "/a".into(), t0), read(":1.5", "/a", None, t0, t0));
         assert_eq!(l.heard(":1.5", "/b".into(), t0), None, "one read at a time");
         let tc = t0 + Duration::from_millis(5);
         assert_eq!(l.heard(":1.5", "/c".into(), tc), None);
@@ -438,10 +396,7 @@ mod tests {
         );
         let t2 = t0 + GAP * 5;
         assert_eq!(l.done(":1.5", None, t2), None, "nothing waits");
-        assert_eq!(
-            l.heard(":1.5", "/d".into(), t2),
-            read(":1.5", "/d", Some(WHO), t2, t2)
-        );
+        assert_eq!(l.heard(":1.5", "/d".into(), t2), read(":1.5", "/d", Some(WHO), t2, t2));
     }
 
     #[test]
@@ -457,23 +412,13 @@ mod tests {
         let t0 = Instant::now();
         let mut l = Limiter::default();
         assert!(l.heard(":1.1", "/a".into(), t0).is_some());
-        assert!(
-            l.heard(":1.2", "/a".into(), t0).is_some(),
-            "another sender reads at once"
-        );
+        assert!(l.heard(":1.2", "/a".into(), t0).is_some(), "another sender reads at once");
         for n in 3..=MAX_SENDERS {
             assert!(l.heard(&format!(":1.{n}"), "/a".into(), t0).is_some());
         }
-        assert_eq!(
-            l.heard(":2.0", "/a".into(), t0),
-            None,
-            "every sender is reading"
-        );
+        assert_eq!(l.heard(":2.0", "/a".into(), t0), None, "every sender is reading");
         l.done(":1.1", None, t0);
-        assert!(
-            l.heard(":2.0", "/a".into(), t0).is_some(),
-            "an idle sender made room"
-        );
+        assert!(l.heard(":2.0", "/a".into(), t0).is_some(), "an idle sender made room");
     }
 
     #[test]
@@ -482,11 +427,7 @@ mod tests {
         assert_eq!(origin_of("gtk", "5.0"), Origin::Geometry);
         assert_eq!(origin_of("gtk", "3.24.52"), Origin::Surface);
         assert_eq!(origin_of("Qt", "6.12.1"), Origin::Surface);
-        assert_eq!(
-            origin_of("", ""),
-            Origin::Surface,
-            "a program that does not say"
-        );
+        assert_eq!(origin_of("", ""), Origin::Surface, "a program that does not say");
     }
 
     struct Application;
@@ -560,19 +501,11 @@ mod tests {
         let coord_types = Arc::new(std::sync::Mutex::new(Vec::new()));
         let (registry, app) = zbus::block_on(async {
             let registry = connect(&bus.1).await;
-            registry
-                .request_name("org.a11y.atspi.Registry")
-                .await
-                .unwrap();
-            let r = Registry {
-                events: events.clone(),
-                registered: registered.clone(),
-            };
+            registry.request_name("org.a11y.atspi.Registry").await.unwrap();
+            let r = Registry { events: events.clone(), registered: registered.clone() };
             serve(&registry, "/org/a11y/atspi/registry", r).await;
             let app = connect(&bus.1).await;
-            let objects = || Objects {
-                coord_types: coord_types.clone(),
-            };
+            let objects = || Objects { coord_types: coord_types.clone() };
             serve(&app, "/ok", objects()).await;
             serve(&app, "/hung", objects()).await;
             serve(&app, "/org/a11y/atspi/accessible/root", Application).await;
@@ -586,9 +519,7 @@ mod tests {
                 let _ = follow(&conn, |h| tx.send(h).is_ok()).await;
             });
         });
-        until("the focus event registered", || {
-            registered.load(Ordering::SeqCst)
-        });
+        until("the focus event registered", || registered.load(Ordering::SeqCst));
         assert_eq!(*events.lock().unwrap(), ["object:state-changed:focused"]);
 
         zbus::block_on(async {
@@ -596,13 +527,8 @@ mod tests {
             focus(&app, "/hung", 1).await;
             focus(&app, "/ok", 1).await;
         });
-        let got = heard
-            .recv_timeout(Duration::from_secs(10))
-            .expect("a focus");
-        let want = Who {
-            pid: std::process::id(),
-            origin: Origin::Geometry,
-        };
+        let got = heard.recv_timeout(Duration::from_secs(10)).expect("a focus");
+        let want = Who { pid: std::process::id(), origin: Origin::Geometry };
         assert_eq!(
             (got.who, got.rect),
             (want, Rect::new(10, 20, 30, 40)),

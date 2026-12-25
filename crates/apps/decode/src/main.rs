@@ -8,9 +8,7 @@ static HEAP: Capped = Capped;
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let hevc = args
-        .pop_if(|a| a == reprise_decode_protocol::HEVC_ARG)
-        .is_some();
+    let hevc = args.pop_if(|a| a == reprise_decode_protocol::HEVC_ARG).is_some();
     let serving = args == ["--serve"];
     let limits = Limits::from_args(&args);
     if limits.is_none() && !serving {

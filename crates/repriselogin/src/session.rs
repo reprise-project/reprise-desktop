@@ -37,15 +37,10 @@ mod tests {
     fn wire_shapes_are_pinned() {
         let body = |m: &SessionRequest| encode(m).unwrap()[4..].to_vec();
         assert_eq!(
-            body(&SessionRequest::Hello {
-                interface: Interface::Glass
-            }),
+            body(&SessionRequest::Hello { interface: Interface::Glass }),
             br#"{"type":"hello","interface":"glass"}"#
         );
-        assert_eq!(
-            body(&SessionRequest::SwitchUser),
-            br#"{"type":"switch_user"}"#
-        );
+        assert_eq!(body(&SessionRequest::SwitchUser), br#"{"type":"switch_user"}"#);
         assert_eq!(
             body(&SessionRequest::Outputs {
                 outputs: vec![ShownOutput {
@@ -61,22 +56,13 @@ mod tests {
             }),
             br#"{"type":"outputs","outputs":[{"name":"DP-1","mode":{"width":1920,"height":1080,"refresh_mhz":null},"quarters":4,"monitor":"Dell|U2720Q|"}]}"#
         );
+        assert_eq!(encode(&SessionReply::Refused).unwrap()[4..], *br#"{"type":"refused"}"#);
         assert_eq!(
-            encode(&SessionReply::Refused).unwrap()[4..],
-            *br#"{"type":"refused"}"#
-        );
-        assert_eq!(
-            encode(&SessionReply::LoginScreen {
-                high_contrast: Some(true)
-            })
-            .unwrap()[4..],
+            encode(&SessionReply::LoginScreen { high_contrast: Some(true) }).unwrap()[4..],
             *br#"{"type":"login_screen","high_contrast":true}"#
         );
         assert_eq!(
-            encode(&SessionReply::LoginScreen {
-                high_contrast: None
-            })
-            .unwrap()[4..],
+            encode(&SessionReply::LoginScreen { high_contrast: None }).unwrap()[4..],
             *br#"{"type":"login_screen","high_contrast":null}"#
         );
     }

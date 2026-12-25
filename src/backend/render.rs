@@ -62,13 +62,11 @@ fn shows_yuv(renderer: &mut GlesRenderer, elements: &[OutputElement]) -> bool {
         allocator::Buffer,
         renderer::element::{RenderElement, UnderlyingStorage},
     };
-    elements
-        .iter()
-        .any(|e| match e.underlying_storage(renderer) {
-            Some(UnderlyingStorage::Wayland(b)) => smithay::wayland::dmabuf::get_dmabuf(b)
-                .is_ok_and(|d| !reprisescene::plane_format(d.format().code)),
-            _ => false,
-        })
+    elements.iter().any(|e| match e.underlying_storage(renderer) {
+        Some(UnderlyingStorage::Wayland(b)) => smithay::wayland::dmabuf::get_dmabuf(b)
+            .is_ok_and(|d| !reprisescene::plane_format(d.format().code)),
+        _ => false,
+    })
 }
 
 /// Not while a window is dragged or resized, which would move and retest the plane every frame.
@@ -234,10 +232,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     let filter = crate::magnifier::filter_matrix(&config.accessibility);
     let wanted = crate::glass::wanted(config);
     let late = wanted
-        && glass.trails_on(
-            &output,
-            crate::glass::drag_shows_on(scene, dragged, &output),
-        )
+        && glass.trails_on(&output, crate::glass::drag_shows_on(scene, dragged, &output))
         && glass.show_last(scene, &output);
     if !late {
         glass.update_screen_backdrop(&mut b.renderer, scene, &output, clear, wanted, under);
@@ -274,10 +269,8 @@ pub(super) fn render(state: &mut State, head: Head) {
             .iter()
             .position(|e| e.kind() != smithay::backend::renderer::element::Kind::Cursor)
             .unwrap_or(elements.len());
-        elements.splice(
-            below_pointer..below_pointer,
-            border.into_iter().map(OutputElement::Border),
-        );
+        elements
+            .splice(below_pointer..below_pointer, border.into_iter().map(OutputElement::Border));
     }
     if let Some(fade) = fade {
         elements.insert(0, OutputElement::Border(fade));
@@ -357,14 +350,7 @@ pub(super) fn render(state: &mut State, head: Head) {
     let water_moves = water.next_step(&output).is_some();
     let held = crate::reblur::catch_up(held, water_moves);
     let owed = crate::reblur::catch_up(owed, water_moves);
-    let flight = InFlight {
-        started,
-        held,
-        feedback,
-        pointer: false,
-        drew,
-        prompts: Some(prompts),
-    };
+    let flight = InFlight { started, held, feedback, pointer: false, drew, prompts: Some(prompts) };
     let flipping = drawn && send_flip(s, modeset, flight);
     // The late glass update runs after the flip is sent, so its blur stays off this frame's path.
     let late_changed = late && glass.update_late(&mut b.renderer, scene, &output, clear);
@@ -400,9 +386,8 @@ pub(super) fn render(state: &mut State, head: Head) {
     if let Some(at) = state.water.next_step(&output) {
         schedule_step(state, &output, at);
     }
-    let asked = (state.backend.as_ref())
-        .and_then(|b| b.surfaces.get(&head))
-        .is_none_or(|s| s.needs_redraw);
+    let asked =
+        (state.backend.as_ref()).and_then(|b| b.surfaces.get(&head)).is_none_or(|s| s.needs_redraw);
     if !flipping && !asked {
         state.glass.output_stopped(&output);
     }
@@ -455,22 +440,10 @@ fn render_copy(
         glass_hold(None, Under::Anywhere),
     );
     glass.update_copy_backdrop(&mut b.renderer, scene, source, clear, wanted);
-    let parts = Parts {
-        scene,
-        cursor,
-        cursors,
-        pointer,
-        scanout: false,
-    };
+    let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let shown = (source, output);
-    let mut elements = crate::mirror::elements(
-        &mut b.renderer,
-        copy_frames,
-        parts,
-        shown,
-        (0, 0).into(),
-        true,
-    );
+    let mut elements =
+        crate::mirror::elements(&mut b.renderer, copy_frames, parts, shown, (0, 0).into(), true);
     if let Some(fade) = fade {
         elements.insert(0, OutputElement::Border(fade));
     }
@@ -554,11 +527,7 @@ fn own_cursor(
     own: bool,
     seat: &smithay::input::pointer::CursorImageStatus,
 ) -> &smithay::input::pointer::CursorImageStatus {
-    if own {
-        &crate::console::pointer::CURSOR
-    } else {
-        seat
-    }
+    if own { &crate::console::pointer::CURSOR } else { seat }
 }
 
 /// Pointer motion alone (`Ask::Pointer`): moves the pointer's plane and queues that. Returns as
@@ -570,15 +539,7 @@ pub(super) fn pointer_frame(
     started: std::time::Instant,
 ) -> Option<Option<Ended>> {
     let (pointer, own) = crate::console::pointer::drawn_on(state, output, state.pointer_location());
-    let State {
-        backend,
-        scene,
-        cursor,
-        saver,
-        cursors,
-        magnifier,
-        ..
-    } = state;
+    let State { backend, scene, cursor, saver, cursors, magnifier, .. } = state;
     let cursor = crate::saverview::cursor(saver, own_cursor(own, cursor));
     let b = backend.as_mut()?;
     let quiet = b.quiet();
@@ -591,13 +552,7 @@ pub(super) fn pointer_frame(
     if !geo.to_f64().contains(pointer) {
         return (!s.pointer_shown).then_some(Some(Ended::Empty(drew)));
     }
-    let parts = Parts {
-        scene,
-        cursor,
-        cursors,
-        pointer,
-        scanout: false,
-    };
+    let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let elements =
         crate::render::pointer_elements(&mut b.renderer, parts, output, pointer - geo.loc.to_f64());
     let [element] = elements.as_slice() else {
@@ -611,14 +566,8 @@ pub(super) fn pointer_frame(
     let ready = quiet && s.track.idle();
     let mut here = None;
     let ended = cursor_moved(moved, drew, |drew| {
-        let flight = InFlight {
-            started,
-            held: None,
-            feedback: None,
-            pointer: true,
-            drew,
-            prompts: None,
-        };
+        let flight =
+            InFlight { started, held: None, feedback: None, pointer: true, drew, prompts: None };
         if !s.thread.main_commits(kind, ready) {
             return send_flip(s, modeset, flight);
         }
@@ -693,10 +642,7 @@ pub(super) fn retired(state: &mut State, head: Head) {
     };
     if let Some(h) = b.retiring.remove(&head) {
         let _ = h.join();
-        log::debug!(
-            "{:?}: its commit thread dropped the compositor and ended",
-            head.crtc
-        );
+        log::debug!("{:?}: its commit thread dropped the compositor and ended", head.crtc);
     }
     on_quiet(state);
     render_waiting(state);
@@ -713,11 +659,7 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
         && let Some(w) = waited
     {
         let kind = done.kind;
-        log::warn!(
-            "{}: {kind:?} returned after {:.1} s",
-            s.output.name(),
-            w.as_secs_f64()
-        );
+        log::warn!("{}: {kind:?} returned after {:.1} s", s.output.name(), w.as_secs_f64());
     }
     if let commit::Phase::Busy { since, .. } = s.track.phase() {
         let t = commit::Times {
@@ -759,10 +701,7 @@ pub(super) fn committed(state: &mut State, head: Head, done: commit::Done<Out>) 
     let gamma_failed = !ok && done.kind == commit::Kind::Gamma;
     let after = s.track.done(ok, std::time::Instant::now());
     if let Some(wait) = after.backoff {
-        log::warn!(
-            "{name}: the next modeset waits {} s (failed or slow)",
-            wait.as_secs()
-        );
+        log::warn!("{name}: the next modeset waits {} s (failed or slow)", wait.as_secs());
     }
     let flipped_frame = matches!(done.kind, commit::Kind::Flip { .. });
     let mut flight = s.flight.take().filter(|_| flipped_frame);
@@ -902,17 +841,10 @@ pub(super) fn capture_drew(pointer_only: bool, scene_kept: bool, water: &Stepped
 }
 
 fn held_back(state: &mut State, head: Head) -> bool {
-    let Some(s) = state
-        .backend
-        .as_mut()
-        .and_then(|b| b.surfaces.get_mut(&head))
-    else {
+    let Some(s) = state.backend.as_mut().and_then(|b| b.surfaces.get_mut(&head)) else {
         return false;
     };
-    let retry = s
-        .track
-        .retry_at()
-        .filter(|_| lock(&s.compositor).surface().commit_pending());
+    let retry = s.track.retry_at().filter(|_| lock(&s.compositor).surface().commit_pending());
     let not_before = s.pace.not_before.max(retry);
     let Some(wait) = crate::framepace::render_wait(not_before, std::time::Instant::now()) else {
         s.pace.not_before = None;
@@ -921,15 +853,13 @@ fn held_back(state: &mut State, head: Head) -> bool {
     if s.render_timer.is_some() {
         return true;
     }
-    let token = state
-        .handle
-        .insert_source(Timer::from_duration(wait), move |_, _, state| {
-            if let Some(s) = surface_mut(state, head) {
-                s.render_timer = None;
-            }
-            render(state, head);
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+        if let Some(s) = surface_mut(state, head) {
+            s.render_timer = None;
+        }
+        render(state, head);
+        TimeoutAction::Drop
+    });
     match token {
         Ok(t) => {
             s.render_timer = Some(t);
@@ -968,11 +898,7 @@ pub(super) fn due_now(gone: bool, off: bool, active: bool, ready: bool) -> Due {
 
 /// `refresh` is in mHz.
 pub(super) fn callback_interval(refresh: i32, active: bool) -> Duration {
-    if active {
-        crate::framepace::interval(refresh)
-    } else {
-        INACTIVE_CALLBACK
-    }
+    if active { crate::framepace::interval(refresh) } else { INACTIVE_CALLBACK }
 }
 
 fn due(state: &State, head: Head) -> Option<(Due, Output)> {
@@ -1081,27 +1007,25 @@ pub(super) fn callbacks_after_a_frame(state: &mut State, head: Head, shown: bool
         return;
     }
     let fires = std::time::Instant::now() + wait;
-    let token = state
-        .handle
-        .insert_source(Timer::from_deadline(fires), move |_, _, state| {
-            let Some(b) = state.backend.as_mut() else {
-                return TimeoutAction::Drop;
-            };
-            let active = b.session.is_active();
-            let held = b.held(head, std::time::Instant::now());
-            let Some(s) = b.surfaces.get_mut(&head) else {
-                return TimeoutAction::Drop;
-            };
-            if s.callback_timer != Some(fires) {
-                return TimeoutAction::Drop;
-            }
-            s.callback_timer = None;
-            if waits_for_frame(s.needs_redraw || s.idle_scheduled, s.hw.off, held, active) {
-                return TimeoutAction::Drop;
-            }
-            callbacks_done(state, head);
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_deadline(fires), move |_, _, state| {
+        let Some(b) = state.backend.as_mut() else {
+            return TimeoutAction::Drop;
+        };
+        let active = b.session.is_active();
+        let held = b.held(head, std::time::Instant::now());
+        let Some(s) = b.surfaces.get_mut(&head) else {
+            return TimeoutAction::Drop;
+        };
+        if s.callback_timer != Some(fires) {
+            return TimeoutAction::Drop;
+        }
+        s.callback_timer = None;
+        if waits_for_frame(s.needs_redraw || s.idle_scheduled, s.hw.off, held, active) {
+            return TimeoutAction::Drop;
+        }
+        callbacks_done(state, head);
+        TimeoutAction::Drop
+    });
     match token {
         Ok(_) => s.callback_timer = Some(fires),
         Err(e) => log::warn!("frame callback timer: {}", e.error),

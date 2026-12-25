@@ -70,9 +70,7 @@ struct Api {
 
 fn api() -> Result<&'static Api, EncodeError> {
     static API: OnceLock<Result<Api, String>> = OnceLock::new();
-    API.get_or_init(load)
-        .as_ref()
-        .map_err(|e| EncodeError(e.clone()))
+    API.get_or_init(load).as_ref().map_err(|e| EncodeError(e.clone()))
 }
 
 fn load() -> Result<Api, String> {
@@ -116,9 +114,7 @@ fn check(api: &Api, ret: CuResult, what: &str) -> Result<(), EncodeError> {
     // SAFETY: CUDA returns a static name or leaves the pointer null.
     let name = match unsafe { (api.error_name)(ret, &mut name) } == 0 && !name.is_null() {
         // SAFETY: a static NUL-terminated name.
-        true => unsafe { CStr::from_ptr(name) }
-            .to_string_lossy()
-            .into_owned(),
+        true => unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned(),
         false => format!("error {ret}"),
     };
     Err(EncodeError(format!("{what}: {name}")))

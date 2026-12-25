@@ -46,18 +46,12 @@ fn typed(ch: char) -> KeyInput {
 }
 
 fn alt(sym: u32) -> KeyInput {
-    let mods = Mods {
-        alt: true,
-        ..Mods::default()
-    };
+    let mods = Mods { alt: true, ..Mods::default() };
     key_with(sym, mods, None)
 }
 
 fn ctrl(ch: char) -> KeyInput {
-    let mods = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
+    let mods = Mods { ctrl: true, ..Mods::default() };
     key_with(ch as u32, mods, None)
 }
 
@@ -86,10 +80,7 @@ fn enter_in_the_address_goes_to_the_typed_text() {
     };
     assert_eq!(t, "printers");
     assert_eq!(n.focus(), None);
-    assert_eq!(
-        panel::typed(&t),
-        Some(panel::Target::Program("reprise-printers.desktop"))
-    );
+    assert_eq!(panel::typed(&t), Some(panel::Target::Program("reprise-printers.desktop")));
 }
 
 #[test]
@@ -140,19 +131,8 @@ fn a_crumb_click_goes_and_a_chevron_asks_for_its_menu() {
     let bl = n.crumbs_layout(&l, &ctx);
     let seg = bl.segments[0].button;
     let (x, y) = (seg.x + seg.width / 2, seg.y + seg.height / 2);
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods: Mods::default() };
     assert_eq!(n.pointer(&press, &l, &ctx).0, Some(Out::Redraw));
     let go = Some(Out::Go("settings".into()));
     assert_eq!(n.pointer(&release, &l, &ctx).0, go);
@@ -164,10 +144,7 @@ fn a_crumb_click_goes_and_a_chevron_asks_for_its_menu() {
         time: 0,
         mods: Mods::default(),
     };
-    assert_eq!(
-        n.pointer(&press, &l, &ctx).0,
-        Some(Out::Menu(Menu::Chevron(1), chev))
-    );
+    assert_eq!(n.pointer(&press, &l, &ctx).0, Some(Out::Menu(Menu::Chevron(1), chev)));
     n.menu_closed();
     assert_eq!(n.row.crumbs.open_menu, None);
 }
@@ -178,13 +155,7 @@ fn a_press_on_the_place_icon_edits_and_a_press_off_the_row_ends_the_edit() {
     let mut n = nav();
     let l = n.layout(&ctx);
     let icon = n.crumbs_layout(&l, &ctx).icon;
-    let at = |x, y| PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let at = |x, y| PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     n.pointer(&at(icon.x + 2, icon.y + 2), &l, &ctx);
     assert_eq!(n.focus(), Some(Focus::Address));
     let (out, relit) = n.pointer(&at(20, 200), &l, &ctx);
@@ -204,10 +175,7 @@ fn access_hands_the_keyboard_node_of_the_part_with_it() {
     n.set_focus(Some(Focus::Search));
     let mut t = Tree::window("Network Connections", ctx.size);
     let id = n.access(&l, &mut t, root, &ctx).expect("the search has it");
-    assert_eq!(
-        t.get(id).map(|n| n.role()),
-        Some(reprisekit::access::accesskit::Role::TextInput)
-    );
+    assert_eq!(t.get(id).map(|n| n.role()), Some(reprisekit::access::accesskit::Role::TextInput));
 }
 
 #[test]
@@ -244,10 +212,7 @@ fn f4_in_the_address_opens_its_history_and_a_history_press_keeps_the_edit() {
     n.row.crumbs.set_history(rows.clone());
     n.key(&alt('d' as u32));
     assert_eq!(n.key(&key(keysym::F4)), Some(Out::Redraw));
-    assert!(
-        n.row.crumbs.edit.combo.open.is_some(),
-        "F4 drops the history"
-    );
+    assert!(n.row.crumbs.edit.combo.open.is_some(), "F4 drops the history");
     let down = alt(keysym::DOWN);
     n.key(&key(keysym::ESCAPE));
     assert_eq!(n.key(&down), Some(Out::Redraw));
@@ -288,15 +253,9 @@ fn the_place_icon_grows_with_the_text_and_the_scale() {
     let mut icon = PlaceIcon::default();
     let u = c.theme.text;
     assert!(icon.follow(&names, u, &mut c.icons));
-    assert!(
-        !icon.follow(&names, u, &mut c.icons),
-        "nothing moved, nothing fetched"
-    );
+    assert!(!icon.follow(&names, u, &mut c.icons), "nothing moved, nothing fetched");
     c.icons.set_scale(2);
-    assert!(
-        icon.follow(&names, u, &mut c.icons),
-        "fetched again at the new scale"
-    );
+    assert!(icon.follow(&names, u, &mut c.icons), "fetched again at the new scale");
     panel::set_place(&mut n, ME);
     assert_eq!(worn(&n), Some(grown as u32), "a new place keeps it");
 }
@@ -306,14 +265,7 @@ fn a_retyped_address_edits_the_typed_text_selected() {
     let mut n = nav();
     n.retype("zzz");
     assert_eq!(n.focus(), Some(Focus::Address));
-    let edit = n
-        .row
-        .crumbs
-        .edit
-        .combo
-        .edit
-        .as_ref()
-        .expect("an editable field");
+    let edit = n.row.crumbs.edit.combo.edit.as_ref().expect("an editable field");
     assert_eq!(edit.text(), "zzz");
     assert_eq!(edit.selected_text(), "zzz", "typing again replaces it");
 }
@@ -327,32 +279,17 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
     for ch in "wire".chars() {
         n.key(&typed(ch));
     }
-    let shift = Mods {
-        shift: true,
-        ..Mods::default()
-    };
+    let shift = Mods { shift: true, ..Mods::default() };
     n.key(&key_with(keysym::HOME, shift, None));
     n.key_up(&key(keysym::SHIFT_L));
-    assert_eq!(
-        crate::keys::take_clipboard().copy_primary.as_deref(),
-        Some("wire")
-    );
+    assert_eq!(crate::keys::take_clipboard().copy_primary.as_deref(), Some("wire"));
     n.key_up(&key(keysym::SHIFT_L));
     assert_eq!(crate::keys::take_clipboard(), Reply::none(), "offered once");
 
     n.key(&alt('d' as u32));
-    let middle = |x, y| PointerInput::Press {
-        x,
-        y,
-        button: BTN_MIDDLE,
-        time: 0,
-        mods: Mods::default(),
-    };
-    let (out, _) = n.pointer(
-        &middle(l.search.x + 1, l.search.y + l.search.height / 2),
-        &l,
-        &ctx,
-    );
+    let middle =
+        |x, y| PointerInput::Press { x, y, button: BTN_MIDDLE, time: 0, mods: Mods::default() };
+    let (out, _) = n.pointer(&middle(l.search.x + 1, l.search.y + l.search.height / 2), &l, &ctx);
     assert_eq!(out, Some(Out::Redraw));
     assert_eq!(n.focus(), Some(Focus::Search));
     assert!(crate::keys::take_clipboard().paste_primary);
@@ -360,20 +297,14 @@ fn a_shift_pick_is_offered_on_shift_up_and_a_middle_press_pastes_at_the_press() 
     assert_eq!(n.row.search.text(), "vpnwire");
 
     n.key(&alt('d' as u32));
-    let typed_from = n
-        .focused_edit()
-        .map(|e| e.text().to_string())
-        .expect("the address edits");
+    let typed_from = n.focused_edit().map(|e| e.text().to_string()).expect("the address edits");
     let al = addressbar::field_layout(&n.row.crumbs.edit, l.address, &ctx.theme.controls());
     let t = al.combo.text;
     let (out, _) = n.pointer(&middle(t.x + 1, t.y + t.height / 2), &l, &ctx);
     assert_eq!(out, Some(Out::Redraw));
     assert!(crate::keys::take_clipboard().paste_primary);
     assert_eq!(n.paste("x"), Some(Out::Redraw));
-    assert_eq!(
-        n.focused_edit().map(|e| e.text().to_string()),
-        Some(format!("x{typed_from}"))
-    );
+    assert_eq!(n.focused_edit().map(|e| e.text().to_string()), Some(format!("x{typed_from}")));
 }
 
 #[test]
@@ -387,10 +318,7 @@ fn a_shift_press_selects_from_the_caret_in_the_search_and_the_address() {
             y,
             button: BTN_LEFT,
             time: 0,
-            mods: Mods {
-                shift,
-                ..Mods::default()
-            },
+            mods: Mods { shift, ..Mods::default() },
         };
         n.pointer(&press, &l, &ctx);
         let e = n.focused_edit().expect("a field has the keyboard");

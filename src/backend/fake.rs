@@ -174,9 +174,7 @@ pub fn idle(state: &mut State) {
 
 /// None for an output with no power state.
 pub(super) fn power_of(state: &State, output: &Output) -> Option<bool> {
-    (state.test_power.iter())
-        .find(|(o, _)| o == output)
-        .map(|(_, on)| *on)
+    (state.test_power.iter()).find(|(o, _)| o == output).map(|(_, on)| *on)
 }
 
 /// Whether `output` has a power state.

@@ -64,9 +64,7 @@ fn rig_turned(w: i32, h: i32, transform: Transform) -> Option<Rig> {
                 String::new()
             } else {
                 // SAFETY: GL returns a NUL-terminated string it owns.
-                unsafe { std::ffi::CStr::from_ptr(name.cast()) }
-                    .to_string_lossy()
-                    .into_owned()
+                unsafe { std::ffi::CStr::from_ptr(name.cast()) }.to_string_lossy().into_owned()
             }
         })
         .unwrap_or_default();
@@ -137,10 +135,7 @@ impl Rig {
         let age = self.frames.min(1);
         self.frames += 1;
         let size = self.transform.transform_size(self.size);
-        let mut fb = self
-            .renderer
-            .bind(&mut self.target)
-            .expect("bind the target");
+        let mut fb = self.renderer.bind(&mut self.target).expect("bind the target");
         let drew = self
             .tracker
             .render_output(&mut self.renderer, &mut fb, age, els, [0.0, 0.0, 0.0, 1.0])
@@ -149,19 +144,10 @@ impl Rig {
             .is_some_and(|d| !d.is_empty());
         let mapping = self
             .renderer
-            .copy_framebuffer(
-                &fb,
-                Rectangle::from_size((size.w, size.h).into()),
-                Fourcc::Abgr8888,
-            )
+            .copy_framebuffer(&fb, Rectangle::from_size((size.w, size.h).into()), Fourcc::Abgr8888)
             .expect("read back");
         let bytes = self.renderer.map_texture(&mapping).expect("map").to_vec();
-        let px = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| [p[0], p[1], p[2]])
-            .collect();
+        let px = bytes.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect();
         (Shot { w: size.w, px }, drew)
     }
 
@@ -198,11 +184,7 @@ fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
 
 /// Default glass with the streaks off, so a flat backdrop stays flat.
 fn plain(material: Material) -> Settings {
-    Settings {
-        material,
-        streaks: false,
-        ..Settings::default()
-    }
+    Settings { material, streaks: false, ..Settings::default() }
 }
 
 /// What the glass draws over a flat backdrop `b` under `surface`'s chrome:
@@ -213,9 +195,7 @@ fn lifted(s: &Settings, surface: Surface, b: [u8; 3]) -> [f64; 3] {
 }
 
 fn near(got: [u8; 3], want: [f64; 3], within: f64) -> bool {
-    got.iter()
-        .zip(want)
-        .all(|(&g, w)| (f64::from(g) - w).abs() <= within)
+    got.iter().zip(want).all(|(&g, w)| (f64::from(g) - w).abs() <= within)
 }
 
 #[test]
@@ -228,27 +208,14 @@ fn the_glass_is_the_backdrop_through_the_cpu_lift() {
     };
     let cases = [
         (plain(Material::Frosted), Surface::Active),
-        (
-            colour([201, 24, 15], 75, Material::Frosted),
-            Surface::Inactive,
-        ),
-        (
-            colour([49, 193, 201], 53, Material::Frosted),
-            Surface::Taskbar,
-        ),
+        (colour([201, 24, 15], 75, Material::Frosted), Surface::Inactive),
+        (colour([49, 193, 201], 53, Material::Frosted), Surface::Taskbar),
         (colour([11, 162, 0], 39, Material::Frosted), Surface::Active),
-        (
-            Settings {
-                mode: Mode::Dark,
-                ..plain(Material::Frosted)
-            },
-            Surface::Active,
-        ),
+        (Settings { mode: Mode::Dark, ..plain(Material::Frosted) }, Surface::Active),
         (plain(Material::Smoked), Surface::Inactive),
     ];
-    let shapes: Vec<[Shape; 1]> = (0..cases.len() as i32)
-        .map(|i| [Shape::rect(rect(10 + 60 * i, 10, 40, 60))])
-        .collect();
+    let shapes: Vec<[Shape; 1]> =
+        (0..cases.len() as i32).map(|i| [Shape::rect(rect(10 + 60 * i, 10, 40, 60))]).collect();
     let backdrops = [
         [255, 255, 255],
         [0, 0, 0],
@@ -266,10 +233,7 @@ fn the_glass_is_the_backdrop_through_the_cpu_lift() {
             .zip(&shapes)
             .zip(&glasses)
             .map(|(((s, surface), shape), g)| {
-                let f = GlassFrame {
-                    surface: Some(*surface),
-                    ..r.frame(shape, &[], s)
-                };
+                let f = GlassFrame { surface: Some(*surface), ..r.frame(shape, &[], s) };
                 g.element(&r.fx, &f).unwrap()
             })
             .collect();
@@ -296,10 +260,7 @@ fn smoked_glass_scales_each_channel_by_the_transmission_and_no_chrome_leaves_the
     let (smoked, bare) = (Glass::new(), Glass::new());
     let a = [Shape::rect(rect(10, 10, 80, 60))];
     let c = [Shape::rect(rect(110, 10, 80, 60))];
-    let bare_frame = GlassFrame {
-        surface: None,
-        ..r.frame(&c, &[], &frosted)
-    };
+    let bare_frame = GlassFrame { surface: None, ..r.frame(&c, &[], &frosted) };
     let els = vec![
         smoked.element(&r.fx, &r.frame(&a, &[], &s)).unwrap(),
         bare.element(&r.fx, &bare_frame).unwrap(),
@@ -317,11 +278,7 @@ fn smoked_glass_scales_each_channel_by_the_transmission_and_no_chrome_leaves_the
         "Smoked is the backdrop times the transmission, {transmitted:?}: {:?}",
         p.at(50, 40)
     );
-    assert!(
-        near(p.at(150, 40), b.map(f64::from), 1.0),
-        "no chrome: {:?}",
-        p.at(150, 40)
-    );
+    assert!(near(p.at(150, 40), b.map(f64::from), 1.0), "no chrome: {:?}", p.at(150, 40));
     assert!(
         !near(p.at(150, 40), lifted(&frosted, Surface::Active, b), 1.0),
         "Frosted under a frame would lift it"
@@ -331,26 +288,20 @@ fn smoked_glass_scales_each_channel_by_the_transmission_and_no_chrome_leaves_the
 /// `s`'s glass over a flat backdrop `b` under each of `surfaces`, side by side.
 fn glass_over(r: &mut Rig, s: &Settings, surfaces: &[Surface], b: [u8; 3]) -> Vec<[u8; 3]> {
     let back = r.backdrop(|_, _| b);
-    let shapes: Vec<[Shape; 1]> = (0..surfaces.len() as i32)
-        .map(|i| [Shape::rect(rect(10 + 60 * i, 10, 40, 60))])
-        .collect();
+    let shapes: Vec<[Shape; 1]> =
+        (0..surfaces.len() as i32).map(|i| [Shape::rect(rect(10 + 60 * i, 10, 40, 60))]).collect();
     let glasses: Vec<Glass> = surfaces.iter().map(|_| Glass::new()).collect();
     let els = surfaces
         .iter()
         .zip(&shapes)
         .zip(&glasses)
         .map(|((surface, shape), g)| {
-            let f = GlassFrame {
-                surface: Some(*surface),
-                ..r.frame(shape, &[], s)
-            };
+            let f = GlassFrame { surface: Some(*surface), ..r.frame(shape, &[], s) };
             g.element(&r.fx, &f).unwrap()
         })
         .collect();
     let (p, _) = r.render(els, &back);
-    (0..surfaces.len() as i32)
-        .map(|i| p.at(30 + 60 * i, 40))
-        .collect()
+    (0..surfaces.len() as i32).map(|i| p.at(30 + 60 * i, 40)).collect()
 }
 
 const SURFACES: [Surface; 3] = [Surface::Active, Surface::Inactive, Surface::Taskbar];
@@ -358,11 +309,7 @@ const SURFACES: [Surface; 3] = [Surface::Active, Surface::Inactive, Surface::Tas
 #[test]
 fn full_transmission_and_no_lift_leave_the_lifted_backdrop() {
     let Some(mut r) = rig(200, 80) else { return };
-    let s = Settings {
-        transmission: [100; 3],
-        inactive_lift: 0,
-        ..plain(Material::Frosted)
-    };
+    let s = Settings { transmission: [100; 3], inactive_lift: 0, ..plain(Material::Frosted) };
     for b in [[255, 255, 255], [0, 0, 0], [128, 128, 128], [40, 90, 170]] {
         let got = glass_over(&mut r, &s, &SURFACES, b);
         for (surface, got) in SURFACES.iter().zip(got) {
@@ -374,10 +321,7 @@ fn full_transmission_and_no_lift_leave_the_lifted_backdrop() {
                 (b[i] + l.gain * (c * y - l.mean * b[i] - (c - l.mean) * 0.5)).clamp(0.0, 1.0)
             });
             let want = l.dim.over(sum).map(|v| f64::from(v) * 255.0);
-            assert!(
-                near(got, want, 1.0),
-                "{surface:?} over {b:?} is {want:?}: {got:?}"
-            );
+            assert!(near(got, want, 1.0), "{surface:?} over {b:?} is {want:?}: {got:?}");
         }
     }
 }
@@ -385,14 +329,8 @@ fn full_transmission_and_no_lift_leave_the_lifted_backdrop() {
 #[test]
 fn transmission_lets_blue_through_more_than_red_over_grey() {
     let Some(mut r) = rig(200, 80) else { return };
-    let whole = Settings {
-        transmission: [100; 3],
-        ..plain(Material::Frosted)
-    };
-    let cool = Settings {
-        transmission: [80, 90, 100],
-        ..whole
-    };
+    let whole = Settings { transmission: [100; 3], ..plain(Material::Frosted) };
+    let cool = Settings { transmission: [80, 90, 100], ..whole };
     let grey = [128, 128, 128];
     let before = glass_over(&mut r, &whole, &[Surface::Active], grey)[0];
     let after = glass_over(&mut r, &cool, &[Surface::Active], grey)[0];
@@ -401,24 +339,14 @@ fn transmission_lets_blue_through_more_than_red_over_grey() {
         drop[0] > drop[1] && drop[1] > drop[2] && drop[2] == 0,
         "red falls most, blue not at all: {before:?} to {after:?}"
     );
-    assert!(
-        near(after, lifted(&cool, Surface::Active, grey), 1.0),
-        "{after:?}"
-    );
+    assert!(near(after, lifted(&cool, Surface::Active, grey), 1.0), "{after:?}");
 }
 
 #[test]
 fn the_inactive_lift_brightens_light_backdrops_only_under_an_unfocused_frame() {
     let Some(mut r) = rig(200, 80) else { return };
-    let flat = Settings {
-        transmission: [100; 3],
-        inactive_lift: 0,
-        ..plain(Material::Frosted)
-    };
-    let lit = Settings {
-        inactive_lift: 50,
-        ..flat
-    };
+    let flat = Settings { transmission: [100; 3], inactive_lift: 0, ..plain(Material::Frosted) };
+    let lit = Settings { inactive_lift: 50, ..flat };
     let sum = |p: [u8; 3]| p.iter().map(|&v| u32::from(v)).sum::<u32>();
     for (b, gain) in [([255, 255, 255], 1), ([190, 190, 190], 60)] {
         let before = glass_over(&mut r, &flat, &SURFACES, b);
@@ -429,23 +357,13 @@ fn the_inactive_lift_brightens_light_backdrops_only_under_an_unfocused_frame() {
             before[1],
             after[1]
         );
-        assert_eq!(
-            (after[0], after[2]),
-            (before[0], before[2]),
-            "focused and taskbar over {b:?}"
-        );
+        assert_eq!((after[0], after[2]), (before[0], before[2]), "focused and taskbar over {b:?}");
         assert!(near(after[1], lifted(&lit, Surface::Inactive, b), 1.0));
     }
     let black = [0, 0, 0];
     let dark = glass_over(&mut r, &lit, &SURFACES, black);
-    for (got, was) in dark
-        .into_iter()
-        .zip(glass_over(&mut r, &flat, &SURFACES, black))
-    {
-        assert!(
-            near(got, was.map(f64::from), 1.0),
-            "black stays: {was:?} to {got:?}"
-        );
+    for (got, was) in dark.into_iter().zip(glass_over(&mut r, &flat, &SURFACES, black)) {
+        assert!(near(got, was.map(f64::from), 1.0), "black stays: {was:?} to {got:?}");
     }
 }
 
@@ -455,19 +373,10 @@ fn smoked_glass_takes_the_transmission_and_no_inactive_lift() {
     let whole = plain(Material::Smoked);
     let grey = [190, 190, 190];
     let before = glass_over(&mut r, &whole, &SURFACES, grey);
-    let lit = Settings {
-        inactive_lift: 50,
-        ..whole
-    };
+    let lit = Settings { inactive_lift: 50, ..whole };
     assert_eq!(glass_over(&mut r, &lit, &SURFACES, grey), before, "no lift");
-    let cool = Settings {
-        transmission: [80, 90, 100],
-        ..whole
-    };
-    for (surface, got) in SURFACES
-        .iter()
-        .zip(glass_over(&mut r, &cool, &SURFACES, grey))
-    {
+    let cool = Settings { transmission: [80, 90, 100], ..whole };
+    for (surface, got) in SURFACES.iter().zip(glass_over(&mut r, &cool, &SURFACES, grey)) {
         assert!(
             got[0] < got[1] && got[1] < got[2] && near(got, lifted(&cool, *surface, grey), 1.0),
             "{surface:?}: {got:?}"
@@ -479,10 +388,7 @@ fn smoked_glass_takes_the_transmission_and_no_inactive_lift() {
 fn edge_spread(r: &mut Rig, blur: u8, quality: Quality, scale: f64) -> f64 {
     let (w, h) = (r.size.w, r.size.h);
     let back = r.backdrop(|x, _| if x < w / 2 { [0; 3] } else { [255; 3] });
-    let s = Settings {
-        blur,
-        ..plain(Material::Frosted)
-    };
+    let s = Settings { blur, ..plain(Material::Frosted) };
     let glass = Glass::new();
     let shapes = [Shape::rect(rect(0, 0, w, h))];
     let mut f = r.frame(&shapes, &[], &s);
@@ -499,10 +405,7 @@ fn edge_spread(r: &mut Rig, blur: u8, quality: Quality, scale: f64) -> f64 {
 /// Two sigmas of the blur: from where `row` passes 15.9% of white to 84.1%.
 fn crossing_width(row: &[f64]) -> f64 {
     let cross = |level: f64| {
-        let i = row
-            .iter()
-            .position(|&v| v >= level)
-            .expect("the row reaches the level");
+        let i = row.iter().position(|&v| v >= level).expect("the row reaches the level");
         let (a, b) = (row[i - 1], row[i]);
         (i - 1) as f64 + (level - a) / (b - a)
     };
@@ -539,17 +442,10 @@ fn each_strength_spreads_an_edge_by_its_sigma() {
 fn a_bright_spot_spreads_no_farther_than_the_reach() {
     let Some(mut r) = rig(240, 240) else { return };
     let back = r.backdrop(|x, y| {
-        if (112..128).contains(&x) && (112..128).contains(&y) {
-            [255; 3]
-        } else {
-            [0; 3]
-        }
+        if (112..128).contains(&x) && (112..128).contains(&y) { [255; 3] } else { [0; 3] }
     });
     for blur in 1..=5u8 {
-        let s = Settings {
-            blur,
-            ..plain(Material::Frosted)
-        };
+        let s = Settings { blur, ..plain(Material::Frosted) };
         let glass = Glass::new();
         let shapes = [Shape::rect(rect(0, 0, 240, 240))];
         let mut f = r.frame(&shapes, &[], &s);
@@ -560,10 +456,7 @@ fn a_bright_spot_spreads_no_farther_than_the_reach() {
         let reach = blur::reach(blur, Material::Frosted, Quality::Full, 1.0);
         let sigma = 2.0 * blur::sigma(blur, Material::Frosted);
         let lit = |d: i32| p.at(128 + d, 120)[0];
-        assert!(
-            lit(sigma.round() as i32) > 0,
-            "blur {blur}: light {sigma} px past the spot"
-        );
+        assert!(lit(sigma.round() as i32) > 0, "blur {blur}: light {sigma} px past the spot");
         assert_eq!(lit(reach), 0, "blur {blur}: none {reach} px past it");
         assert!(lit(0) < 255, "blur {blur}: the spot is spread");
     }
@@ -572,13 +465,8 @@ fn a_bright_spot_spreads_no_farther_than_the_reach() {
 #[test]
 fn holes_and_the_margin_show_the_backdrop_untouched() {
     let Some(mut r) = rig(200, 160) else { return };
-    let pattern = |x: i32, y: i32| {
-        [
-            (x * 5 % 256) as u8,
-            (y * 3 % 256) as u8,
-            ((x ^ y) * 7 % 256) as u8,
-        ]
-    };
+    let pattern =
+        |x: i32, y: i32| [(x * 5 % 256) as u8, (y * 3 % 256) as u8, ((x ^ y) * 7 % 256) as u8];
     let back = r.backdrop(pattern);
     let s = Settings::default();
     let glass = Glass::new();
@@ -592,11 +480,7 @@ fn holes_and_the_margin_show_the_backdrop_untouched() {
     for (x, y) in [(39, 30), (30, 100), (170, 140), (100, 131)] {
         assert_eq!(p.at(x, y), pattern(x, y), "({x}, {y}) is past the glass");
     }
-    assert_ne!(
-        p.at(45, 45),
-        pattern(45, 45),
-        "the frame around the hole is glass"
-    );
+    assert_ne!(p.at(45, 45), pattern(45, 45), "the frame around the hole is glass");
     assert_ne!(p.at(100, 125), pattern(100, 125), "below the hole is glass");
 }
 
@@ -624,13 +508,7 @@ fn a_frame_over_a_source_reads_past_its_own_client() {
 fn a_frame_beside_a_client_flush_with_the_output_edge_reads_past_it() {
     let Some(mut r) = rig(320, 200) else { return };
     let s = plain(Material::Frosted);
-    let p = frame_beside_client(
-        &mut r,
-        &s,
-        rect(0, 0, 320, 200),
-        rect(40, 40, 240, 160),
-        1.0,
-    );
+    let p = frame_beside_client(&mut r, &s, rect(0, 0, 320, 200), rect(40, 40, 240, 160), 1.0);
     let edges = [
         (39, 120, "left"),
         (280, 120, "right"),
@@ -666,20 +544,13 @@ fn frame_beside_client(
         hold: false,
     };
     let mut picture = Picture::new();
-    picture
-        .update(&mut r.renderer, &r.fx, &u)
-        .expect("the picture blurs");
+    picture.update(&mut r.renderer, &r.fx, &u).expect("the picture blurs");
     let src = picture.source().expect("a drawn picture");
     let shapes = [Shape::rect(shape)];
     let holes = [hole];
-    let f = GlassFrame {
-        source: Some(&src),
-        scale,
-        ..r.frame(&shapes, &holes, s)
-    };
+    let f = GlassFrame { source: Some(&src), scale, ..r.frame(&shapes, &holes, s) };
     r.frames = 0;
-    r.render(vec![Glass::new().element(&r.fx, &f).unwrap()], &black)
-        .0
+    r.render(vec![Glass::new().element(&r.fx, &f).unwrap()], &black).0
 }
 
 fn assert_white(p: &Shot, s: &Settings, edges: &[(i32, i32, &str)], case: &str) {
@@ -699,17 +570,11 @@ fn a_rounded_corner_leaves_its_outside_clear() {
     let white = r.backdrop(|_, _| [255; 3]);
     let s = plain(Material::Frosted);
     let glass = Glass::new();
-    let shapes = [Shape {
-        rect: rect(20, 20, 100, 60),
-        radii: [12.0, 0.0, 6.0, 0.0],
-    }];
+    let shapes = [Shape { rect: rect(20, 20, 100, 60), radii: [12.0, 0.0, 6.0, 0.0] }];
     let el = glass.element(&r.fx, &r.frame(&shapes, &[], &s)).unwrap();
     let (p, _) = r.render(vec![el], &white);
     let glass_px = p.at(70, 50);
-    assert!(
-        glass_px[0] < 245,
-        "the middle is lifted glass: {glass_px:?}"
-    );
+    assert!(glass_px[0] < 245, "the middle is lifted glass: {glass_px:?}");
     assert_eq!(p.at(20, 20), [255; 3], "the top-left corner is cut");
     assert_eq!(p.at(22, 22), [255; 3], "and in from it");
     assert_eq!(p.at(23, 20), [255; 3], "along the top edge");
@@ -761,19 +626,14 @@ fn blur_into(
         scale: 1.0,
         hold,
     };
-    picture
-        .update(&mut r.renderer, &r.fx, &u)
-        .expect("the picture blurs");
+    picture.update(&mut r.renderer, &r.fx, &u).expect("the picture blurs");
     picture.source().expect("a drawn picture")
 }
 
 #[test]
 fn at_scale_2_a_quarter_backdrop_blurs_to_the_spread_of_a_half_one() {
     let Some(mut r) = rig(400, 40) else { return };
-    let s = Settings {
-        blur: 3,
-        ..plain(Material::Frosted)
-    };
+    let s = Settings { blur: 3, ..plain(Material::Frosted) };
     let shapes = [Shape::rect(rect(0, 0, 400, 40))];
     let black = r.backdrop(|_, _| [0; 3]);
     let mut spread = |scale: f64| {
@@ -790,16 +650,10 @@ fn at_scale_2_a_quarter_backdrop_blurs_to_the_spread_of_a_half_one() {
             hold: false,
         };
         let mut picture = Picture::new();
-        picture
-            .update(&mut r.renderer, &r.fx, &u)
-            .expect("the picture blurs");
+        picture.update(&mut r.renderer, &r.fx, &u).expect("the picture blurs");
         let src = picture.source().expect("a drawn picture");
-        let f = GlassFrame {
-            source: Some(&src),
-            surface: None,
-            scale,
-            ..r.frame(&shapes, &[], &s)
-        };
+        let f =
+            GlassFrame { source: Some(&src), surface: None, scale, ..r.frame(&shapes, &[], &s) };
         r.frames = 0;
         let (p, _) = r.render(vec![Glass::new().element(&r.fx, &f).unwrap()], &black);
         let row: Vec<f64> = (0..400).map(|x| f64::from(p.at(x, 20)[0])).collect();
@@ -841,14 +695,9 @@ fn a_backdrop_drawn_in_the_blurs_frame_blurs_as_one_drawn_before_it() {
             };
             let draw: Option<reprisefx::Drawing<'_>> = inside.then_some(&mut draw);
             let mut picture = Picture::new();
-            picture
-                .update_drawing(&mut r.renderer, &r.fx, &u, draw)
-                .expect("the picture blurs");
+            picture.update_drawing(&mut r.renderer, &r.fx, &u, draw).expect("the picture blurs");
             let src = picture.source().expect("a drawn picture");
-            let f = GlassFrame {
-                source: Some(&src),
-                ..r.frame(&shapes, &[], &s)
-            };
+            let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
             r.frames = 0;
             let (p, _) = r.render(vec![Glass::new().element(&r.fx, &f).unwrap()], &black);
             shown.push(p.px);
@@ -872,17 +721,10 @@ fn a_source_is_drawn_in_place_of_the_frame_and_only_its_changes_redraw() {
     let mut picture = Picture::new();
     let white = half_backdrop(&mut r, |_, _| [255; 3]);
     let src = blur_into(&mut r, &mut picture, &white, &[], &s, Quality::Full, false);
-    let f = GlassFrame {
-        source: Some(&src),
-        ..r.frame(&shapes, &[], &s)
-    };
+    let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
     let (before, _) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
     assert!(
-        near(
-            before.at(160, 100),
-            lifted(&s, Surface::Active, [255; 3]),
-            2.0
-        ),
+        near(before.at(160, 100), lifted(&s, Surface::Active, [255; 3]), 2.0),
         "the glass shows the source: {:?}",
         before.at(160, 100)
     );
@@ -892,53 +734,22 @@ fn a_source_is_drawn_in_place_of_the_frame_and_only_its_changes_redraw() {
     assert!(!drew, "nothing changed: nothing is drawn");
 
     // A change past the glass's reach leaves it.
-    let src = blur_into(
-        &mut r,
-        &mut picture,
-        &white,
-        &[rect(310, 0, 10, 10)],
-        &s,
-        Quality::Full,
-        false,
-    );
-    let f = GlassFrame {
-        source: Some(&src),
-        ..r.frame(&shapes, &[], &s)
-    };
+    let src =
+        blur_into(&mut r, &mut picture, &white, &[rect(310, 0, 10, 10)], &s, Quality::Full, false);
+    let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
     let (_, drew) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
     assert!(!drew, "a change past the reach is not the glass's");
 
     // A grey square under one corner redraws the glass near it alone.
     let square = |x: i32, y: i32| (20..28).contains(&x) && (20..28).contains(&y);
-    let grey = half_backdrop(
-        &mut r,
-        |x, y| if square(x, y) { [128; 3] } else { [255; 3] },
-    );
-    let src = blur_into(
-        &mut r,
-        &mut picture,
-        &grey,
-        &[rect(40, 40, 16, 16)],
-        &s,
-        Quality::Full,
-        false,
-    );
-    let f = GlassFrame {
-        source: Some(&src),
-        ..r.frame(&shapes, &[], &s)
-    };
+    let grey = half_backdrop(&mut r, |x, y| if square(x, y) { [128; 3] } else { [255; 3] });
+    let src =
+        blur_into(&mut r, &mut picture, &grey, &[rect(40, 40, 16, 16)], &s, Quality::Full, false);
+    let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
     let (p, drew) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
     assert!(drew, "a change within the reach redraws the glass");
-    assert!(
-        p.at(48, 48)[0] < before.at(48, 48)[0],
-        "over the square: {:?}",
-        p.at(48, 48)
-    );
-    assert_eq!(
-        p.at(250, 150),
-        before.at(250, 150),
-        "far from it the glass is as it was"
-    );
+    assert!(p.at(48, 48)[0] < before.at(48, 48)[0], "over the square: {:?}", p.at(48, 48));
+    assert_eq!(p.at(250, 150), before.at(250, 150), "far from it the glass is as it was");
 }
 
 #[test]
@@ -947,27 +758,11 @@ fn glass_over_a_source_cut_to_a_crop_draws_there_what_it_draws_whole() {
     let black = r.backdrop(|_, _| [0; 3]);
     let s = plain(Material::Molten);
     let mut picture = Picture::new();
-    let stripes = half_backdrop(&mut r, |x, y| {
-        [(x * 9 % 256) as u8, (y * 5 % 256) as u8, 90]
-    });
-    let src = blur_into(
-        &mut r,
-        &mut picture,
-        &stripes,
-        &[],
-        &s,
-        Quality::Full,
-        false,
-    );
-    let shapes = [Shape {
-        rect: rect(20, 20, 240, 160),
-        radii: [12.0; 4],
-    }];
+    let stripes = half_backdrop(&mut r, |x, y| [(x * 9 % 256) as u8, (y * 5 % 256) as u8, 90]);
+    let src = blur_into(&mut r, &mut picture, &stripes, &[], &s, Quality::Full, false);
+    let shapes = [Shape { rect: rect(20, 20, 240, 160), radii: [12.0; 4] }];
     let holes = [rect(40, 50, 200, 110)];
-    let f = GlassFrame {
-        source: Some(&src),
-        ..r.frame(&shapes, &holes, &s)
-    };
+    let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &holes, &s) };
     let whole = Glass::new().element(&r.fx, &f).unwrap();
     let (want, _) = r.render(vec![whole], &black);
     let crop = rect(13, 31, 150, 90);
@@ -986,10 +781,7 @@ fn glass_over_a_source_cut_to_a_crop_draws_there_what_it_draws_whole() {
 #[test]
 fn a_picture_redrawn_where_it_changed_is_the_picture_drawn_whole() {
     let Some(mut r) = rig(240, 160) else { return };
-    let s = Settings {
-        blur: 3,
-        ..Settings::default()
-    };
+    let s = Settings { blur: 3, ..Settings::default() };
     let all = [Shape::rect(rect(0, 0, 240, 160))];
     let corner = [Shape::rect(rect(0, 0, 70, 50))];
     let black = r.backdrop(|_, _| [0; 3]);
@@ -1071,20 +863,13 @@ fn a_picture_blurs_a_change_once_it_is_needed() {
     let glass_right = [Shape::rect(rect(150, 10, 80, 140))];
     // A square on the right, far from the left's reach.
     let after = |x: i32, y: i32| {
-        if (90..105).contains(&x) && (30..50).contains(&y) {
-            [250, 20, 90]
-        } else {
-            detail(x, y)
-        }
+        if (90..105).contains(&x) && (30..50).contains(&y) { [250, 20, 90] } else { detail(x, y) }
     };
     let changed = [rect(180, 60, 30, 40)];
     let first = half_backdrop(&mut r, detail);
     let second = half_backdrop(&mut r, after);
     let shot = |r: &mut Rig, shapes: &[Shape], src: &Source| {
-        let f = GlassFrame {
-            source: Some(src),
-            ..r.frame(shapes, &[], &s)
-        };
+        let f = GlassFrame { source: Some(src), ..r.frame(shapes, &[], &s) };
         r.frames = 0;
         let el = Glass::new().element(&r.fx, &f).unwrap();
         r.render(vec![el], &black).0
@@ -1100,17 +885,13 @@ fn a_picture_blurs_a_change_once_it_is_needed() {
             hold: false,
             needed,
         };
-        p.update(&mut r.renderer, &r.fx, &u)
-            .expect("the picture blurs");
+        p.update(&mut r.renderer, &r.fx, &u).expect("the picture blurs");
         p.source().expect("a drawn picture")
     };
     let mut part = Picture::new();
     update(&mut r, &mut part, &first, &[], Some(&left[..]));
     let src = update(&mut r, &mut part, &second, &changed[..], Some(&left[..]));
-    assert!(
-        !part.is_stale(),
-        "the change is not needed: nothing is stale"
-    );
+    assert!(!part.is_stale(), "the change is not needed: nothing is stale");
     let left_before = shot(&mut r, &glass_left, &src);
     let src = update(&mut r, &mut part, &second, &[], Some(&right[..]));
     let got = shot(&mut r, &glass_right, &src);
@@ -1137,25 +918,16 @@ fn a_picture_blurs_a_change_once_it_is_needed() {
 fn glass_over_a_source_is_glass_over_the_same_frame() {
     let Some(mut r) = rig(240, 160) else { return };
     let s = Settings::default();
-    let shapes = [Shape {
-        rect: rect(40, 30, 140, 90),
-        radii: [14.0, 0.0, 8.0, 4.0],
-    }];
+    let shapes = [Shape { rect: rect(40, 30, 140, 90), radii: [14.0, 0.0, 8.0, 4.0] }];
     let holes = [];
     let frame = r.backdrop(|x, y| detail(x / 2, y / 2));
-    let f = GlassFrame {
-        surface: Some(Surface::Active),
-        ..r.frame(&shapes, &holes, &s)
-    };
+    let f = GlassFrame { surface: Some(Surface::Active), ..r.frame(&shapes, &holes, &s) };
     r.frames = 0;
     let (want, _) = r.render(vec![Glass::new().element(&r.fx, &f).unwrap()], &frame);
     let mut picture = Picture::new();
     let back = half_backdrop(&mut r, detail);
     let src = blur_into(&mut r, &mut picture, &back, &[], &s, Quality::Full, false);
-    let f = GlassFrame {
-        source: Some(&src),
-        ..f
-    };
+    let f = GlassFrame { source: Some(&src), ..f };
     r.frames = 0;
     let (got, _) = r.render(vec![Glass::new().element(&r.fx, &f).unwrap()], &frame);
     let (d, x, y) = worst(&got, &want);
@@ -1177,35 +949,22 @@ fn a_held_picture_keeps_its_blur_until_a_refresh() {
     let mut picture = Picture::new();
     let grey = half_backdrop(&mut r, |_, _| [128; 3]);
     let src = blur_into(&mut r, &mut picture, &grey, &[], &s, Quality::Full, true);
-    let f = GlassFrame {
-        source: Some(&src),
-        ..r.frame(&shapes, &[], &s)
-    };
+    let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
     let (first, _) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
     assert!(!picture.is_stale(), "the first update draws, held or not");
 
     let white = half_backdrop(&mut r, |_, _| [255; 3]);
     let all = [rect(0, 0, 160, 120)];
     let src = blur_into(&mut r, &mut picture, &white, &all, &s, Quality::Full, true);
-    let f = GlassFrame {
-        source: Some(&src),
-        ..r.frame(&shapes, &[], &s)
-    };
+    let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
     let (p, drew) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
     assert!(!drew, "a held picture redraws no glass");
-    assert_eq!(
-        p.at(80, 60),
-        first.at(80, 60),
-        "a held picture keeps its blur"
-    );
+    assert_eq!(p.at(80, 60), first.at(80, 60), "a held picture keeps its blur");
     assert!(picture.is_stale(), "and says so");
 
     picture.refresh();
     let src = blur_into(&mut r, &mut picture, &white, &[], &s, Quality::Full, true);
-    let f = GlassFrame {
-        source: Some(&src),
-        ..r.frame(&shapes, &[], &s)
-    };
+    let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &[], &s) };
     let (p, _) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
     assert!(
         near(p.at(80, 60), lifted(&s, Surface::Active, [255; 3]), 2.0),
@@ -1230,16 +989,8 @@ fn a_held_blur_waits_for_a_refresh() {
     let white = r.backdrop(|_, _| [255; 3]);
     let held = GlassFrame { hold: true, ..f };
     let (p, _) = r.render(vec![glass.element(&r.fx, &held).unwrap()], &white);
-    assert_eq!(
-        p.at(80, 60),
-        first.at(80, 60),
-        "a held glass keeps its blur"
-    );
-    assert_eq!(
-        p.at(10, 10),
-        [255; 3],
-        "while the backdrop changes around it"
-    );
+    assert_eq!(p.at(80, 60), first.at(80, 60), "a held glass keeps its blur");
+    assert_eq!(p.at(10, 10), [255; 3], "while the backdrop changes around it");
     assert!(glass.is_stale(), "and says so");
 
     glass.refresh();
@@ -1252,25 +1003,9 @@ fn a_held_blur_waits_for_a_refresh() {
     assert!(!glass.is_stale());
 
     let moved = [Shape::rect(rect(32, 30, 100, 60))];
-    let (p, _) = r.render(
-        vec![
-            glass
-                .element(
-                    &r.fx,
-                    &GlassFrame {
-                        shapes: &moved,
-                        ..held
-                    },
-                )
-                .unwrap(),
-        ],
-        &grey,
-    );
-    assert_eq!(
-        p.at(80, 60),
-        first.at(80, 60),
-        "a move blurs again, held or not"
-    );
+    let (p, _) = r
+        .render(vec![glass.element(&r.fx, &GlassFrame { shapes: &moved, ..held }).unwrap()], &grey);
+    assert_eq!(p.at(80, 60), first.at(80, 60), "a move blurs again, held or not");
 }
 
 #[test]
@@ -1317,11 +1052,7 @@ fn glass_on_two_outputs_keeps_each_outputs_damage() {
         damage(&r, &sources, 0).is_some_and(|d| !d.is_empty()),
         "a change under the glass on output 0 redraws it there"
     );
-    assert_eq!(
-        damage(&r, &sources, 1),
-        Some(Vec::new()),
-        "and leaves output 1's glass alone"
-    );
+    assert_eq!(damage(&r, &sources, 1), Some(Vec::new()), "and leaves output 1's glass alone");
 }
 
 #[test]
@@ -1329,31 +1060,21 @@ fn only_frosted_glass_shows_the_streaks() {
     let Some(mut r) = rig(640, 360) else { return };
     let black = r.backdrop(|_, _| [0; 3]);
     let mut lit = |material, streaks| {
-        let s = Settings {
-            material,
-            streaks,
-            ..Settings::default()
-        };
+        let s = Settings { material, streaks, ..Settings::default() };
         let glass = Glass::new();
         let shapes = [Shape::rect(rect(0, 0, 640, 360))];
         let mut f = r.frame(&shapes, &[], &s);
         f.surface = None;
         r.frames = 0;
         let (p, _) = r.render(vec![glass.element(&r.fx, &f).unwrap()], &black);
-        p.px.iter()
-            .map(|c| u64::from(c[0]) + u64::from(c[1]) + u64::from(c[2]))
-            .sum::<u64>()
+        p.px.iter().map(|c| u64::from(c[0]) + u64::from(c[1]) + u64::from(c[2])).sum::<u64>()
     };
     assert!(
         lit(Material::Frosted, true) > lit(Material::Frosted, false),
         "Frosted shows streaks over black"
     );
     for material in [Material::Smoked, Material::Molten] {
-        assert_eq!(
-            lit(material, true),
-            lit(material, false),
-            "{material:?} shows no streaks"
-        );
+        assert_eq!(lit(material, true), lit(material, false), "{material:?} shows no streaks");
     }
 }
 
@@ -1363,15 +1084,8 @@ fn onyx_lays_its_streaks_over_the_lifted_glass_and_leaves_the_corners_clear() {
     for grey in [128u8, 255] {
         let back = r.backdrop(|_, _| [grey; 3]);
         let mut shot = |streaks| {
-            let s = Settings {
-                style: Style::Onyx,
-                streaks,
-                ..Settings::default()
-            };
-            let shapes = [Shape {
-                rect: rect(0, 0, 640, 360),
-                radii: [12.0; 4],
-            }];
+            let s = Settings { style: Style::Onyx, streaks, ..Settings::default() };
+            let shapes = [Shape { rect: rect(0, 0, 640, 360), radii: [12.0; 4] }];
             let f = r.frame(&shapes, &[], &s);
             let glass = Glass::new().element(&r.fx, &f).unwrap();
             r.frames = 0;
@@ -1396,16 +1110,10 @@ fn every_output_pixel_shows_the_streak_along_its_own_diagonal() {
     for (w, h) in [(1280, 720), (641, 361)] {
         let Some(mut r) = rig(w, h) else { return };
         let black = r.backdrop(|_, _| [0; 3]);
-        for (style, scale) in [
-            (Style::Glass, 1.0),
-            (Style::Glass, 1.5),
-            (Style::Onyx, 1.0),
-            (Style::Onyx, 2.0),
-        ] {
-            let s = Settings {
-                style,
-                ..Settings::default()
-            };
+        for (style, scale) in
+            [(Style::Glass, 1.0), (Style::Glass, 1.5), (Style::Onyx, 1.0), (Style::Onyx, 2.0)]
+        {
+            let s = Settings { style, ..Settings::default() };
             let shapes = [Shape::rect(rect(0, 0, w, h))];
             let mut f = r.frame(&shapes, &[], &s);
             (f.surface, f.scale) = (None, scale);
@@ -1455,12 +1163,7 @@ fn detail(x: i32, y: i32) -> [u8; 3] {
 fn worst(a: &Shot, b: &Shot) -> (u8, i32, i32) {
     let mut out = (0, 0, 0);
     for (i, (p, q)) in a.px.iter().zip(&b.px).enumerate() {
-        let d = p
-            .iter()
-            .zip(q)
-            .map(|(p, q)| p.abs_diff(*q))
-            .max()
-            .unwrap_or(0);
+        let d = p.iter().zip(q).map(|(p, q)| p.abs_diff(*q)).max().unwrap_or(0);
         if d > out.0 {
             out = (d, i as i32 % a.w, i as i32 / a.w);
         }
@@ -1476,10 +1179,7 @@ fn turned_glass(
     s: &Settings,
     surface: Option<Surface>,
 ) -> GlassElement {
-    let shapes = [Shape {
-        rect: rect(40, 30, 140, 90),
-        radii: [14.0, 0.0, 8.0, 4.0],
-    }];
+    let shapes = [Shape { rect: rect(40, 30, 140, 90), radii: [14.0, 0.0, 8.0, 4.0] }];
     let holes = [rect(56, 54, 100, 50)];
     glass
         .element(
@@ -1516,22 +1216,11 @@ fn a_turned_output_shows_the_glass_as_an_upright_one_does() {
         let back = upright.backdrop(paint);
         let glass = Glass::new();
         let el = turned_glass(&upright.fx, &glass, upright.size, &s, surface);
-        want.push(seen(
-            &mut upright,
-            &[El::Glass(el), El::Back(back_element(&back))],
-        ));
+        want.push(seen(&mut upright, &[El::Glass(el), El::Back(back_element(&back))]));
     }
     assert_ne!(want[0].at(110, 40), detail(110, 40), "the glass blurs");
-    assert_eq!(
-        want[0].at(40, 30),
-        detail(40, 30),
-        "its top-left corner is cut"
-    );
-    assert_eq!(
-        want[0].at(100, 80),
-        detail(100, 80),
-        "the hole shows the backdrop"
-    );
+    assert_eq!(want[0].at(40, 30), detail(40, 30), "its top-left corner is cut");
+    assert_eq!(want[0].at(100, 80), detail(100, 80), "the hole shows the backdrop");
     let lit = want[1].px.iter().filter(|p| p[0] > 8).count();
     assert!(lit > 1000, "the streaks show over black: {lit} px");
     for t in [
@@ -1565,11 +1254,7 @@ fn a_turned_output_shows_the_glass_as_an_upright_one_does() {
 #[test]
 fn a_region_capture_shows_the_glass_in_place() {
     let (w, h) = (240, 160);
-    let s = Settings {
-        blur: 1,
-        material: Material::Frosted,
-        ..Settings::default()
-    };
+    let s = Settings { blur: 1, material: Material::Frosted, ..Settings::default() };
     // The region holds the glass and its reach, so it reads what the
     // whole output does.
     let origin: Point<i32, Physical> = (12, 8).into();
@@ -1591,11 +1276,7 @@ fn a_region_capture_shows_the_glass_in_place() {
         let el = turned_glass(&part.fx, &glass, (w, h).into(), &s, Some(Surface::Active));
         let shift = Point::default() - origin;
         let els = [
-            El::Moved(RelocateRenderElement::from_element(
-                el,
-                shift,
-                Relocate::Relative,
-            )),
+            El::Moved(RelocateRenderElement::from_element(el, shift, Relocate::Relative)),
             El::MovedBack(RelocateRenderElement::from_element(
                 back_element(&back),
                 shift,
@@ -1651,11 +1332,7 @@ fn molten_bends_what_lies_past_its_edge_into_it() {
         u16::from(m) + 100 < u16::from(f),
         "4 px in, Molten shows the dark band from 20 px out: {m} against {f}"
     );
-    assert_eq!(
-        molten.at(100, 60),
-        [255; 3],
-        "past the band the backdrop lies where it is"
-    );
+    assert_eq!(molten.at(100, 60), [255; 3], "past the band the backdrop lies where it is");
 }
 
 #[test]
@@ -1667,11 +1344,7 @@ fn molten_lights_a_rim_except_on_the_output_border() {
     let shapes = [Shape::rect(rect(0, 80, 200, 40))];
     let (molten, frosted) = molten_and_frosted(&mut r, &grey, &shapes);
     let middle = molten.at(100, 100)[0];
-    assert_eq!(
-        frosted.at(100, 80),
-        frosted.at(100, 100),
-        "Frosted has none"
-    );
+    assert_eq!(frosted.at(100, 80), frosted.at(100, 100), "Frosted has none");
     assert!(
         molten.at(100, 80)[0] > middle + 60,
         "the top edge's rim: {:?} over {middle}",
@@ -1694,18 +1367,9 @@ fn molten_lights_its_edges_from_up_and_to_the_left() {
     let (molten, _) = molten_and_frosted(&mut r, &grey, &shapes);
     let [top, bottom, left, right] =
         [(100, 30), (100, 89), (40, 60), (159, 60)].map(|(x, y)| molten.at(x, y)[0]);
-    assert!(
-        top > bottom,
-        "the top edge faces the light: {top} over {bottom}"
-    );
-    assert!(
-        bottom > left,
-        "the bottom bounces it back: {bottom} over {left}"
-    );
-    assert!(
-        left > right,
-        "the left edge leans toward it: {left} over {right}"
-    );
+    assert!(top > bottom, "the top edge faces the light: {top} over {bottom}");
+    assert!(bottom > left, "the bottom bounces it back: {bottom} over {left}");
+    assert!(left > right, "the left edge leans toward it: {left} over {right}");
 }
 
 #[test]
@@ -1717,11 +1381,7 @@ fn molten_splits_colours_where_it_bends_and_saturates_the_rest() {
     let shapes = [Shape::rect(rect(40, 30, 120, 60))];
     let (molten, _) = molten_and_frosted(&mut r, &back, &shapes);
     let [red, _, blue] = molten.at(100, 43);
-    assert!(
-        blue > red + 4,
-        "blue over red 13 px in: {:?}",
-        molten.at(100, 43)
-    );
+    assert!(blue > red + 4, "blue over red 13 px in: {:?}", molten.at(100, 43));
     let pink = r.backdrop(|_, _| [180, 120, 120]);
     let (molten, frosted) = molten_and_frosted(&mut r, &pink, &shapes);
     let spread = |c: [u8; 3]| c[0] - c[1];
@@ -1818,19 +1478,11 @@ fn a_turned_card_lands_where_its_map_puts_each_quadrant() {
         assert_eq!(got, want, "picture point ({u}, {v}) at ({x:.1}, {y:.1})");
     }
     let b = cards[0].bounds;
-    assert_eq!(
-        p.at(b.x - 2, b.y - 2),
-        [0, 0, 0],
-        "outside the bounds is clear"
-    );
+    assert_eq!(p.at(b.x - 2, b.y - 2), [0, 0, 0], "outside the bounds is clear");
     // The right edge is shorter: above its top corner, inside the bounds,
     // lies nothing.
     let (x, y) = m.map(64.0, 0.0).unwrap();
-    assert_eq!(
-        p.at(x as i32 - 1, y as i32 - 2),
-        [0, 0, 0],
-        "the turned edge leaves a gap"
-    );
+    assert_eq!(p.at(x as i32 - 1, y as i32 - 2), [0, 0, 0], "the turned edge leaves a gap");
 }
 
 #[test]
@@ -1885,35 +1537,18 @@ fn a_card_draws_a_dark_one_pixel_outline_all_round_at_any_size() {
     // Opaque white, at full size from (4, 2) and at half size from
     // (12, 6): either way its outermost pixel is half black.
     for (s, x0, y0) in [(1.0, 4, 2), (0.5, 12, 6)] {
-        let m = Homography([
-            [s, 0.0, f64::from(x0)],
-            [0.0, s, f64::from(y0)],
-            [0.0, 0.0, 1.0],
-        ]);
+        let m = Homography([[s, 0.0, f64::from(x0)], [0.0, s, f64::from(y0)], [0.0, 0.0, 1.0]]);
         let card = FlipCard::new();
         let el = card.element(&fx, &tex, 0, m, 1.0, false).unwrap();
         let (p, _) = r.render_elements(&[El::Card(el)]);
         let (x1, y1) = (x0 + (64.0 * s) as i32 - 1, y0 + (32.0 * s) as i32 - 1);
         let mid = (y0 + y1) / 2;
-        for (x, y) in [
-            (x0, mid),
-            (x1, mid),
-            ((x0 + x1) / 2, y0),
-            ((x0 + x1) / 2, y1),
-            (x0, y0),
-        ] {
+        for (x, y) in [(x0, mid), (x1, mid), ((x0 + x1) / 2, y0), ((x0 + x1) / 2, y1), (x0, y0)] {
             let [v, ..] = p.at(x, y);
-            assert!(
-                (126..=129).contains(&v),
-                "scale {s}: outline at ({x}, {y}) is {v}"
-            );
+            assert!((126..=129).contains(&v), "scale {s}: outline at ({x}, {y}) is {v}");
         }
         for (x, y) in [(x0 + 1, mid), (x1 - 1, mid), ((x0 + x1) / 2, y0 + 1)] {
-            assert_eq!(
-                p.at(x, y),
-                [255; 3],
-                "scale {s}: ({x}, {y}) inside the outline"
-            );
+            assert_eq!(p.at(x, y), [255; 3], "scale {s}: ({x}, {y}) inside the outline");
         }
     }
 }
@@ -1955,10 +1590,7 @@ fn a_fine_checker_drawn_at_a_quarter_size_is_an_even_grey() {
 fn glass_shrunk_to_half_resolution_is_the_glass_on_the_output_downscaled() {
     let Some(mut r) = rig(240, 160) else { return };
     let ramp = |x: i32, y: i32| [(x * 2) as u8, (y * 3) as u8, (x + y) as u8];
-    let shapes = [Shape {
-        rect: rect(41, 31, 141, 91),
-        radii: [14.0, 0.0, 8.0, 4.0],
-    }];
+    let shapes = [Shape { rect: rect(41, 31, 141, 91), radii: [14.0, 0.0, 8.0, 4.0] }];
     let holes = [rect(57, 55, 100, 51)];
     let black = r.backdrop(|_, _| [0; 3]);
     let half: Size<i32, Physical> = (120, 80).into();
@@ -1969,19 +1601,13 @@ fn glass_shrunk_to_half_resolution_is_the_glass_on_the_output_downscaled() {
         .expect("a half-resolution target");
     // The lookups' move out from the hole curves the ramp near it, so a 2x2 mean and the
     // shrunk pixel's one lookup part by a little more there.
-    for (material, within) in [
-        (Material::Frosted, 4),
-        (Material::Smoked, 4),
-        (Material::Molten, 7),
-    ] {
+    for (material, within) in [(Material::Frosted, 4), (Material::Smoked, 4), (Material::Molten, 7)]
+    {
         let s = plain(material);
         let mut picture = Picture::new();
         let back = half_backdrop(&mut r, ramp);
         let src = blur_into(&mut r, &mut picture, &back, &[], &s, Quality::Full, false);
-        let f = GlassFrame {
-            source: Some(&src),
-            ..r.frame(&shapes, &holes, &s)
-        };
+        let f = GlassFrame { source: Some(&src), ..r.frame(&shapes, &holes, &s) };
         r.frames = 0;
         let (full, _) = r.render(vec![Glass::new().element(&r.fx, &f).unwrap()], &black);
 
@@ -2061,10 +1687,8 @@ fn glass_over_a_backdrop_of_part_of_the_output_is_glass_over_the_whole_one() {
     let Some(mut r) = rig(w, h) else { return };
     let black = r.backdrop(|_, _| [0; 3]);
     type Holed = (Rectangle<i32, Physical>, Vec<Rectangle<i32, Physical>>);
-    let glasses: [Holed; 2] = [
-        (rect(0, 560, w, 40), vec![]),
-        (rect(301, 203, 377, 201), vec![rect(309, 233, 361, 163)]),
-    ];
+    let glasses: [Holed; 2] =
+        [(rect(0, 560, w, 40), vec![]), (rect(301, 203, 377, 201), vec![rect(309, 233, 361, 163)])];
     let blurs = [
         (1.0, 2, Quality::Full),
         (1.0, 5, Quality::Full),
@@ -2075,11 +1699,7 @@ fn glass_over_a_backdrop_of_part_of_the_output_is_glass_over_the_whole_one() {
         for ((scale, blur, quality), (shape, holes)) in
             (blurs.iter()).flat_map(|b| glasses.iter().map(move |g| (*b, g)))
         {
-            let s = Settings {
-                blur,
-                material,
-                ..Settings::default()
-            };
+            let s = Settings { blur, material, ..Settings::default() };
             let bend = Lens::new(material, *shape, r.size, scale).map_or(0, |l| l.reach());
             let keep = match holes.is_empty() {
                 true => 0,

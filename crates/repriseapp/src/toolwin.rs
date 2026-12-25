@@ -1,12 +1,6 @@
 //! Reprise's private `reprise_tool_window_v1` protocol: where a tool window sits over its owner
 //! ([`Ctx::child_over`](crate::Ctx::child_over)).
-#![allow(
-    non_upper_case_globals,
-    non_camel_case_types,
-    unused_imports,
-    dead_code,
-    clippy::all
-)]
+#![allow(non_upper_case_globals, non_camel_case_types, unused_imports, dead_code, clippy::all)]
 
 // File::open in the scanner macros leaves cargo no dependency edge on the XML.
 const _: &[u8] = include_bytes!("../../../protocols/reprise-tool-window-v1.xml");

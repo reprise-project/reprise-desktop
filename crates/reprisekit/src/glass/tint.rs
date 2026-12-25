@@ -42,20 +42,11 @@ pub struct Fit {
 }
 
 const fn mix(colour: u8, afterglow: u8, blur: u8) -> Balance {
-    Balance {
-        colour,
-        afterglow,
-        blur,
-    }
+    Balance { colour, afterglow, blur }
 }
 
 const fn swatch(name: &'static str, color: Color, intensity: u8, balance: Balance) -> Swatch {
-    Swatch {
-        name,
-        color,
-        intensity,
-        balance,
-    }
+    Swatch { name, color, intensity, balance }
 }
 
 /// The balances the swatches come at, from faint to strong.
@@ -97,24 +88,12 @@ pub const INTENSITY_ROWS: [(u8, Balance); 5] = [
     (100, mix(85, 0, 15)),
 ];
 
-pub const ACTIVE: Fit = Fit {
-    alpha: (0.94, 0.056),
-    colour: (0.97, 5.5),
-    opaque: 0.40,
-};
+pub const ACTIVE: Fit = Fit { alpha: (0.94, 0.056), colour: (0.97, 5.5), opaque: 0.40 };
 
 /// Under half the focused alpha and colour, so an unfocused window reads paler.
-pub const INACTIVE: Fit = Fit {
-    alpha: (0.40, 0.01),
-    colour: (0.39, 12.0),
-    opaque: 0.15,
-};
+pub const INACTIVE: Fit = Fit { alpha: (0.40, 0.01), colour: (0.39, 12.0), opaque: 0.15 };
 
-pub const TASKBAR: Fit = Fit {
-    alpha: (0.96, 0.043),
-    colour: (0.98, 5.5),
-    opaque: 0.40,
-};
+pub const TASKBAR: Fit = Fit { alpha: (0.96, 0.043), colour: (0.98, 5.5), opaque: 0.40 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
@@ -157,11 +136,7 @@ impl Surface {
         match self {
             Surface::Active | Surface::Inactive => {
                 let i = (self == Surface::Inactive) as usize;
-                if dark {
-                    art::OPAQUE_UNDER_DARK[i]
-                } else {
-                    art::OPAQUE_UNDER[i]
-                }
+                if dark { art::OPAQUE_UNDER_DARK[i] } else { art::OPAQUE_UNDER[i] }
             }
             Surface::Taskbar if dark => bar::BAR_OPAQUE_UNDER_DARK,
             Surface::Taskbar => bar::BAR_OPAQUE_UNDER,
@@ -172,10 +147,8 @@ impl Surface {
 /// (colour, afterglow, blur) as fractions, linear between [`INTENSITY_ROWS`] and the swatches' own
 /// intensities.
 pub fn balance(intensity: u8) -> [f64; 3] {
-    let knots = INTENSITY_ROWS
-        .iter()
-        .copied()
-        .chain(SWATCHES.iter().map(|w| (w.intensity, w.balance)));
+    let knots =
+        INTENSITY_ROWS.iter().copied().chain(SWATCHES.iter().map(|w| (w.intensity, w.balance)));
     let (mut lo, mut hi) = (INTENSITY_ROWS[0], INTENSITY_ROWS[4]);
     for (i, b) in knots {
         if i <= intensity && i >= lo.0 {
@@ -185,17 +158,9 @@ pub fn balance(intensity: u8) -> [f64; 3] {
             hi = (i, b);
         }
     }
-    let t = if hi.0 == lo.0 {
-        0.0
-    } else {
-        f64::from(intensity - lo.0) / f64::from(hi.0 - lo.0)
-    };
+    let t = if hi.0 == lo.0 { 0.0 } else { f64::from(intensity - lo.0) / f64::from(hi.0 - lo.0) };
     let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * t) / 100.0;
-    [
-        mix(lo.1.colour, hi.1.colour),
-        mix(lo.1.afterglow, hi.1.afterglow),
-        mix(lo.1.blur, hi.1.blur),
-    ]
+    [mix(lo.1.colour, hi.1.colour), mix(lo.1.afterglow, hi.1.afterglow), mix(lo.1.blur, hi.1.blur)]
 }
 
 pub const SMOKE: Color = Color::rgb(0x0F, 0x0F, 0x11);
@@ -224,10 +189,7 @@ pub fn material_glass(s: &Settings) -> ([f64; 3], [f64; 3]) {
             let k = SMOKE_TINT * f64::from(s.intensity) / 100.0;
             let grey = [SMOKE.r, SMOKE.g, SMOKE.b].map(f64::from);
             let blur = SMOKE_BLUR * bb;
-            (
-                std::array::from_fn(|i| grey[i] + k * (c[i] - grey[i])),
-                [1.0 - blur, 0.0, blur],
-            )
+            (std::array::from_fn(|i| grey[i] + k * (c[i] - grey[i])), [1.0 - blur, 0.0, blur])
         }
         Material::Molten => {
             let (cm, am) = (MOLTEN_GLASS * cb, MOLTEN_GLASS * ab);
@@ -251,10 +213,7 @@ fn formula(surface: Surface, s: &Settings) -> (f64, [f64; 3]) {
 }
 
 fn sky() -> Settings {
-    Settings {
-        color: SWATCHES[0].color,
-        ..Settings::default()
-    }
+    Settings { color: SWATCHES[0].color, ..Settings::default() }
 }
 
 /// How far `s` moves `surface`'s plain glass from the art's, in levels.
@@ -307,12 +266,7 @@ pub fn lift(s: &Settings, surface: Surface) -> Lift {
         if transmit == [1.0; 3] && boost == 0.0 {
             return Lift::NONE;
         }
-        return Lift {
-            transmit,
-            boost,
-            dim,
-            ..Lift::NONE
-        };
+        return Lift { transmit, boost, dim, ..Lift::NONE };
     }
     let c = c.map(|v| v / 255.0);
     Lift {
@@ -327,10 +281,7 @@ pub fn lift(s: &Settings, surface: Surface) -> Lift {
 
 /// So a white wallpaper shows through as a mid-tone that white labels and their dark halo read
 /// over.
-pub const LABEL_DIM: Dim = Dim {
-    knee: 0.35,
-    keep: 0.2,
-};
+pub const LABEL_DIM: Dim = Dim { knee: 0.35, keep: 0.2 };
 
 /// Whether `surface` lays white labels over glass that lets a bright backdrop through. Smoked's
 /// glass is dark.
@@ -356,12 +307,7 @@ pub struct Recolour {
 }
 
 impl Recolour {
-    pub const NONE: Recolour = Recolour {
-        a0: 0.0,
-        da: 0.0,
-        dp: [0.0; 3],
-        under: None,
-    };
+    pub const NONE: Recolour = Recolour { a0: 0.0, da: 0.0, dp: [0.0; 3], under: None };
 
     /// With transparency off the plain glass lands on the art's opaque colour moved by
     /// `opaque·((255 - Sky) - r·(255 - C))` per channel, `r` the glass's colour share over Sky's at
@@ -438,20 +384,11 @@ mod tests {
 
     /// Every channel passed whole and no inactive lift, so a lift holds the afterglow alone.
     fn clear() -> Settings {
-        Settings {
-            transmission: [100; 3],
-            inactive_lift: 0,
-            ..Settings::default()
-        }
+        Settings { transmission: [100; 3], inactive_lift: 0, ..Settings::default() }
     }
 
     fn settings(rgb: [u8; 3], intensity: u8, transparency: bool) -> Settings {
-        Settings {
-            color: Color::rgb(rgb[0], rgb[1], rgb[2]),
-            intensity,
-            transparency,
-            ..clear()
-        }
+        Settings { color: Color::rgb(rgb[0], rgb[1], rgb[2]), intensity, transparency, ..clear() }
     }
 
     #[test]
@@ -494,20 +431,11 @@ mod tests {
         let d = Settings::default();
         for surface in SURFACES {
             let r = Recolour::new(&d, surface);
-            let frame = art::PLAIN
-                .iter()
-                .chain(art::LINES.as_flattened())
-                .chain(&art::SHEEN);
+            let frame = art::PLAIN.iter().chain(art::LINES.as_flattened()).chain(&art::SHEEN);
             for &px in frame {
                 assert_eq!(r.px(px), px, "{surface:?}, the frame's {px:#010x} as it is");
             }
-            let opaque = Recolour::new(
-                &Settings {
-                    transparency: false,
-                    ..d
-                },
-                surface,
-            );
+            let opaque = Recolour::new(&Settings { transparency: false, ..d }, surface);
             assert_eq!(
                 opaque.under,
                 Some(surface.opaque_under(Mode::Light)),
@@ -522,10 +450,7 @@ mod tests {
             let rgb = [w.color.r, w.color.g, w.color.b];
             for surface in SURFACES {
                 let s = settings(rgb, w.intensity, true);
-                let off = Settings {
-                    transparency: false,
-                    ..s
-                };
+                let off = Settings { transparency: false, ..s };
                 let px = Recolour::new(&s, surface).px(surface.plain_px());
                 assert_eq!(
                     opaque(px, backing(&s, surface)),
@@ -541,19 +466,12 @@ mod tests {
     fn with_transparency_off_dark_mode_lays_the_glass_over_a_dark_colour() {
         for surface in SURFACES {
             let glass = |mode| {
-                let s = Settings {
-                    mode,
-                    transparency: false,
-                    ..Settings::default()
-                };
+                let s = Settings { mode, transparency: false, ..Settings::default() };
                 let px = Recolour::new(&s, surface).px(surface.plain_px());
                 [16, 8, 0].map(|sh| (px >> sh) & 0xFF)
             };
             let (light, dark) = (glass(Mode::Light), glass(Mode::Dark));
-            assert!(
-                light.iter().all(|&c| c > 150),
-                "{surface:?}: light {light:?}"
-            );
+            assert!(light.iter().all(|&c| c > 150), "{surface:?}: light {light:?}");
             assert!(dark.iter().all(|&c| c < 100), "{surface:?}: dark {dark:?}");
         }
     }
@@ -635,11 +553,7 @@ mod tests {
         let w = (255.0 - sa) / (255.0 - 62.0);
         assert!((0.6..0.7).contains(&w), "the sheen passes {w}");
         assert_eq!(ra, (sa + w * ruby.da).round(), "the sheen's alpha");
-        assert_eq!(
-            rp[1],
-            (sp[1] + w * ruby.dp[1]).max(0.0).round(),
-            "its green"
-        );
+        assert_eq!(rp[1], (sp[1] + w * ruby.dp[1]).max(0.0).round(), "its green");
     }
 
     /// The alpha, and what the glass shows over a black and a white backdrop, in levels.
@@ -650,19 +564,14 @@ mod tests {
     }
 
     fn sky_in(material: Material, intensity: u8) -> Settings {
-        Settings {
-            material,
-            intensity,
-            ..clear()
-        }
+        Settings { material, intensity, ..clear() }
     }
 
     #[test]
     fn smoked_glass_is_a_tinted_smoke_grey_that_lets_less_through() {
-        for (intensity, want) in [
-            (42, (170, [16, 25, 29], [101, 110, 114])),
-            (75, (197, [25, 38, 48], [83, 96, 106])),
-        ] {
+        for (intensity, want) in
+            [(42, (170, [16, 25, 29], [101, 110, 114])), (75, (197, [25, 38, 48], [83, 96, 106]))]
+        {
             let s = sky_in(Material::Smoked, intensity);
             assert_eq!(
                 over_black_and_white(&s, Surface::Active),
@@ -691,10 +600,9 @@ mod tests {
 
     #[test]
     fn molten_glass_is_lighter_than_frosted() {
-        for (intensity, want) in [
-            (42, (47, [0, 13, 27], [208, 221, 234])),
-            (75, (112, [40, 71, 101], [183, 214, 244])),
-        ] {
+        for (intensity, want) in
+            [(42, (47, [0, 13, 27], [208, 221, 234])), (75, (112, [40, 71, 101], [183, 214, 244]))]
+        {
             let s = sky_in(Material::Molten, intensity);
             assert_eq!(
                 over_black_and_white(&s, Surface::Active),
@@ -705,10 +613,7 @@ mod tests {
         for i in 0..=100 {
             let [cf, af, bf] = balance(i);
             let (_, [cm, am, bm]) = material_glass(&sky_in(Material::Molten, i));
-            assert!(
-                cm < cf,
-                "less colour than Frosted at {i}: {cm} against {cf}"
-            );
+            assert!(cm < cf, "less colour than Frosted at {i}: {cm} against {cf}");
             assert!(am <= af, "no more afterglow at {i}");
             assert!(bm > bf, "more blur than Frosted at {i}");
             assert!((cm + am + bm - 1.0).abs() < 1e-9, "the shares sum to 1");
@@ -717,24 +622,13 @@ mod tests {
 
     #[test]
     fn glass_with_no_afterglow_keeps_the_label_dim_under_its_lift_and_smoked_takes_no_lift() {
-        let full = Settings {
-            mode: Mode::Dark,
-            intensity: 100,
-            ..clear()
-        };
+        let full = Settings { mode: Mode::Dark, intensity: 100, ..clear() };
         assert_eq!(material_glass(&full).1[1], 0.0, "no afterglow at 100");
         assert_eq!(lift(&full, Surface::Inactive), Lift::NONE, "clear glass");
-        let lit = Settings {
-            inactive_lift: 50,
-            ..full
-        };
+        let lit = Settings { inactive_lift: 50, ..full };
         let l = lift(&lit, Surface::Inactive);
         assert_eq!((l.boost, l.dim), (0.5, LABEL_DIM));
-        let smoked = Settings {
-            material: Material::Smoked,
-            transmission: [80, 90, 100],
-            ..lit
-        };
+        let smoked = Settings { material: Material::Smoked, transmission: [80, 90, 100], ..lit };
         let l = lift(&smoked, Surface::Inactive);
         assert_eq!((l.transmit, l.boost), ([0.8, 0.9, 1.0], 0.0));
     }
@@ -744,22 +638,13 @@ mod tests {
     fn lifted_and_linear(s: &Settings, surface: Surface, b: [f32; 3]) -> ([f64; 3], [f64; 3]) {
         let (a, p) = plain(s, surface);
         let over = |b: [f32; 3]| std::array::from_fn(|i| p[i] + (255.0 - a) * f64::from(b[i]));
-        let lift = Lift {
-            dim: Dim::NONE,
-            ..lift(s, surface)
-        };
+        let lift = Lift { dim: Dim::NONE, ..lift(s, surface) };
         (over(lift.over(b)), over(b))
     }
 
     #[test]
     fn the_lifted_plain_glass_gains_the_afterglow_the_one_alpha_fit_misses() {
-        let backdrops = [
-            [0.5, 0.5, 0.5],
-            [0.2, 0.4, 0.7],
-            [0.7, 0.5, 0.3],
-            [0.25; 3],
-            [0.8; 3],
-        ];
+        let backdrops = [[0.5, 0.5, 0.5], [0.2, 0.4, 0.7], [0.7, 0.5, 0.3], [0.25; 3], [0.8; 3]];
         for w in [SWATCHES[0], SWATCHES[2], SWATCHES[7], SWATCHES[11]] {
             for surface in SURFACES {
                 let s = settings([w.color.r, w.color.g, w.color.b], w.intensity, true);
@@ -806,25 +691,13 @@ mod tests {
         let slate = lift(&settings([83, 83, 83], 53, true), Surface::Active);
         for g in [0.1, 0.5, 0.9] {
             let got = slate.over([g; 3]);
-            assert!(
-                got.iter().all(|v| (v - g).abs() < 1e-6),
-                "Slate over grey {g}: {got:?}"
-            );
+            assert!(got.iter().all(|v| (v - g).abs() < 1e-6), "Slate over grey {g}: {got:?}");
         }
         let b = [0.1, 0.6, 0.9];
         let got = slate.over(b);
-        assert!(
-            got[0] > b[0] && got[2] < b[2],
-            "Slate over {b:?} greys it: {got:?}"
-        );
-        assert_eq!(
-            lift(&sky_in(Material::Smoked, 75), Surface::Active),
-            Lift::NONE
-        );
-        assert_eq!(
-            lift(&settings([112, 175, 252], 42, false), Surface::Active),
-            Lift::NONE
-        );
+        assert!(got[0] > b[0] && got[2] < b[2], "Slate over {b:?} greys it: {got:?}");
+        assert_eq!(lift(&sky_in(Material::Smoked, 75), Surface::Active), Lift::NONE);
+        assert_eq!(lift(&settings([112, 175, 252], 42, false), Surface::Active), Lift::NONE);
         assert_eq!(
             lift(&sky_in(Material::Frosted, 100), Surface::Active),
             Lift::NONE,
@@ -832,26 +705,16 @@ mod tests {
         );
         let molten = lift(&sky_in(Material::Molten, 42), Surface::Active).gain;
         let frosted = lift(&sky_in(Material::Frosted, 42), Surface::Active).gain;
-        assert!(
-            molten > 0.0 && molten < frosted,
-            "Molten lifts less: {molten} {frosted}"
-        );
+        assert!(molten > 0.0 && molten < frosted, "Molten lifts less: {molten} {frosted}");
     }
 
     #[test]
     fn pale_glass_under_white_labels_dims_and_other_glass_does_not() {
         use crate::glass::Mode;
-        let mode = |mode, material| Settings {
-            mode,
-            ..sky_in(material, 42)
-        };
+        let mode = |mode, material| Settings { mode, ..sky_in(material, 42) };
         for (s, surface, dims) in [
             (mode(Mode::Light, Material::Frosted), Surface::Active, false),
-            (
-                mode(Mode::Light, Material::Molten),
-                Surface::Inactive,
-                false,
-            ),
+            (mode(Mode::Light, Material::Molten), Surface::Inactive, false),
             (mode(Mode::Light, Material::Frosted), Surface::Taskbar, true),
             (mode(Mode::Light, Material::Smoked), Surface::Active, false),
             (mode(Mode::Dark, Material::Smoked), Surface::Taskbar, false),
@@ -862,10 +725,7 @@ mod tests {
             let want = if dims { LABEL_DIM } else { Dim::NONE };
             assert_eq!(lift(&s, surface).dim, want, "{s:?} {surface:?}");
         }
-        let opaque = Settings {
-            transparency: false,
-            ..mode(Mode::Dark, Material::Frosted)
-        };
+        let opaque = Settings { transparency: false, ..mode(Mode::Dark, Material::Frosted) };
         assert_eq!(lift(&opaque, Surface::Active), Lift::NONE, "opaque glass");
     }
 

@@ -217,9 +217,8 @@ impl Wayland {
             }
         }
         let mut state = State::new();
-        let shm: wl_shm::WlShm = globals
-            .bind(&qh, 1..=1, ())
-            .map_err(|e| format!("wl_shm: {e}"))?;
+        let shm: wl_shm::WlShm =
+            globals.bind(&qh, 1..=1, ()).map_err(|e| format!("wl_shm: {e}"))?;
         // A compositor without window sources still shares outputs, so a missing manager is
         // no error.
         fn optional<I, U>(
@@ -301,11 +300,7 @@ impl Wayland {
     }
 
     pub fn outputs(&self) -> Vec<OutputInfo> {
-        self.state
-            .outputs
-            .iter()
-            .map(|(_, _, i)| i.clone())
-            .collect()
+        self.state.outputs.iter().map(|(_, _, i)| i.clone()).collect()
     }
 
     pub fn numbered_outputs(&mut self) -> Vec<OutputInfo> {
@@ -341,17 +336,11 @@ impl Wayland {
         let Target::Output(name) = target else {
             return None;
         };
-        (self.state.outputs.iter())
-            .find(|(_, _, i)| &i.name == name)
-            .map(|(_, _, i)| i.global)
+        (self.state.outputs.iter()).find(|(_, _, i)| &i.name == name).map(|(_, _, i)| i.global)
     }
 
     pub fn toplevels(&self) -> Vec<ToplevelInfo> {
-        self.state
-            .toplevels
-            .iter()
-            .map(|(_, i)| i.clone())
-            .collect()
+        self.state.toplevels.iter().map(|(_, i)| i.clone()).collect()
     }
 
     pub fn open_session(
@@ -395,36 +384,18 @@ impl Wayland {
         source: ExtImageCaptureSourceV1,
         paint_cursor: bool,
     ) -> Result<CaptureSession, String> {
-        let manager = self
-            .copy_capture
-            .as_ref()
-            .ok_or("no ext_image_copy_capture_manager_v1")?;
-        let options = if paint_cursor {
-            Options::PaintCursors
-        } else {
-            Options::empty()
-        };
+        let manager = self.copy_capture.as_ref().ok_or("no ext_image_copy_capture_manager_v1")?;
+        let options = if paint_cursor { Options::PaintCursors } else { Options::empty() };
         let session = manager.create_session(&source, options, &self.qh, Which::Main);
         self.await_constraints(Which::Main)?;
-        Ok(CaptureSession {
-            session,
-            source,
-            cursor: None,
-        })
+        Ok(CaptureSession { session, source, cursor: None })
     }
 
     /// For the metadata cursor mode. Fails when the seat has no pointer or the source (a window)
     /// has no cursor; the caller then hides the cursor.
     pub fn open_cursor_session(&mut self, session: &mut CaptureSession) -> Result<(), String> {
-        let manager = self
-            .copy_capture
-            .as_ref()
-            .ok_or("no ext_image_copy_capture_manager_v1")?;
-        let pointer = self
-            .state
-            .pointer
-            .as_ref()
-            .ok_or("the seat has no pointer")?;
+        let manager = self.copy_capture.as_ref().ok_or("no ext_image_copy_capture_manager_v1")?;
+        let pointer = self.state.pointer.as_ref().ok_or("the seat has no pointer")?;
         let cursor = manager.create_pointer_cursor_session(&session.source, pointer, &self.qh, ());
         let capture = cursor.get_capture_session(&self.qh, Which::Cursor);
         self.await_constraints(Which::Cursor).map_err(|e| {
@@ -473,11 +444,7 @@ impl Wayland {
         if self.dmabuf.is_none() {
             return Err("no zwp_linux_dmabuf_v1".into());
         }
-        let dev = self
-            .state
-            .main
-            .dmabuf_device
-            .ok_or("the session named no dma-buf device")?;
+        let dev = self.state.main.dmabuf_device.ok_or("the session named no dma-buf device")?;
         Gbm::open(dev)
     }
 
@@ -495,9 +462,7 @@ impl Wayland {
         let mut planes = Vec::new();
         let params = dmabuf.create_params(&self.qh, ());
         for i in 0..bo.plane_count() as i32 {
-            let fd = bo
-                .fd_for_plane(i)
-                .map_err(|e| format!("gbm plane {i} fd: {e}"))?;
+            let fd = bo.fd_for_plane(i).map_err(|e| format!("gbm plane {i} fd: {e}"))?;
             let (offset, stride) = (bo.offset(i), bo.stride_for_plane(i));
             let len = plane_len(fd.as_fd(), offset)?;
             params.add(
@@ -508,12 +473,7 @@ impl Wayland {
                 (modifier >> 32) as u32,
                 modifier as u32,
             );
-            planes.push(Plane {
-                fd,
-                offset,
-                stride,
-                len,
-            });
+            planes.push(Plane { fd, offset, stride, len });
         }
         // A bad buffer here is a protocol error, but the compositor announced this format and
         // modifier.
@@ -526,15 +486,7 @@ impl Wayland {
             (),
         );
         params.destroy();
-        Ok(DmaBuffer {
-            bo,
-            buffer,
-            width: w,
-            height: h,
-            fourcc,
-            modifier,
-            planes,
-        })
+        Ok(DmaBuffer { bo, buffer, width: w, height: h, fourcc, modifier, planes })
     }
 
     pub fn cursor_info(&self) -> CursorInfo {
@@ -623,10 +575,7 @@ impl Wayland {
     ) -> Asked {
         let frame = session.create_frame(&self.qh, which);
         frame.attach_buffer(buf.wl_buffer());
-        for r in stale
-            .iter()
-            .filter(|r| r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0)
-        {
+        for r in stale.iter().filter(|r| r.x >= 0 && r.y >= 0 && r.width > 0 && r.height > 0) {
             frame.damage_buffer(r.x, r.y, r.width, r.height);
         }
         frame.capture();
@@ -641,8 +590,7 @@ impl Wayland {
         if let Some(r) = s.frame.take() {
             return Some(r.map_err(CaptureError::Failed));
         }
-        s.stopped
-            .then_some(Err(CaptureError::Failed(FailureReason::Stopped)))
+        s.stopped.then_some(Err(CaptureError::Failed(FailureReason::Stopped)))
     }
 
     fn capture_on(
@@ -691,14 +639,8 @@ fn whole(buf: &dyn CaptureBuffer) -> [Rect; 1] {
 
 fn shm_layout(w: u32, h: u32) -> Result<(i32, i32), String> {
     let too_big = || format!("a {w}x{h} buffer is too big for wl_shm");
-    let stride = i32::try_from(w)
-        .ok()
-        .and_then(|w| w.checked_mul(4))
-        .ok_or_else(too_big)?;
-    let size = i32::try_from(h)
-        .ok()
-        .and_then(|h| h.checked_mul(stride))
-        .ok_or_else(too_big)?;
+    let stride = i32::try_from(w).ok().and_then(|w| w.checked_mul(4)).ok_or_else(too_big)?;
+    let size = i32::try_from(h).ok().and_then(|h| h.checked_mul(stride)).ok_or_else(too_big)?;
     Ok((stride, size))
 }
 
@@ -726,11 +668,7 @@ fn pump(
     state: &mut State,
     left: Duration,
 ) -> Result<(), CaptureError> {
-    if queue
-        .dispatch_pending(state)
-        .map_err(|_| CaptureError::Gone)?
-        > 0
-    {
+    if queue.dispatch_pending(state).map_err(|_| CaptureError::Gone)? > 0 {
         return Ok(());
     }
     // The rest of the requests go on a later round; the poll also wakes when the socket drains.
@@ -745,11 +683,7 @@ fn pump(
     };
     let mut pfd = libc::pollfd {
         fd: guard.connection_fd().as_raw_fd(),
-        events: if unflushed {
-            libc::POLLIN | libc::POLLOUT
-        } else {
-            libc::POLLIN
-        },
+        events: if unflushed { libc::POLLIN | libc::POLLOUT } else { libc::POLLIN },
         revents: 0,
     };
     let ms = left.as_millis().min(i32::MAX as u128) as i32;
@@ -770,9 +704,7 @@ fn pump(
         Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
         Err(_) => return Err(CaptureError::Gone),
     }
-    queue
-        .dispatch_pending(state)
-        .map_err(|_| CaptureError::Gone)?;
+    queue.dispatch_pending(state).map_err(|_| CaptureError::Gone)?;
     Ok(())
 }
 
@@ -839,10 +771,7 @@ impl Constraints {
 pub struct CaptureSession {
     session: ExtImageCopyCaptureSessionV1,
     source: ExtImageCaptureSourceV1,
-    cursor: Option<(
-        ExtImageCopyCaptureCursorSessionV1,
-        ExtImageCopyCaptureSessionV1,
-    )>,
+    cursor: Option<(ExtImageCopyCaptureCursorSessionV1, ExtImageCopyCaptureSessionV1)>,
 }
 
 impl Drop for CaptureSession {
@@ -899,10 +828,8 @@ impl Gbm {
             if md.rdev() != dev {
                 continue;
             }
-            let render = path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with("renderD"));
+            let render =
+                path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("renderD"));
             if render || found.is_none() {
                 found = Some(path);
             }
@@ -921,9 +848,8 @@ impl Gbm {
     /// A driver that does not answer the query (virgl) is asked through a test allocation.
     pub fn plane_count(&self, w: u32, h: u32, fourcc: u32, modifier: u64) -> Result<u32, String> {
         let format = gbm::Format::try_from(fourcc).map_err(|_| format!("fourcc {fourcc:#x}"))?;
-        if let Some(n) = self
-            .device
-            .format_modifier_plane_count(format, gbm::Modifier::from(modifier))
+        if let Some(n) =
+            self.device.format_modifier_plane_count(format, gbm::Modifier::from(modifier))
         {
             return Ok(n);
         }
@@ -943,11 +869,8 @@ impl Gbm {
     ) -> Result<gbm::BufferObject<()>, String> {
         let format = gbm::Format::try_from(fourcc).map_err(|_| format!("fourcc {fourcc:#x}"))?;
         let invalid: u64 = gbm::Modifier::Invalid.into();
-        let mods: Vec<gbm::Modifier> = modifiers
-            .iter()
-            .filter(|m| **m != invalid)
-            .map(|m| gbm::Modifier::from(*m))
-            .collect();
+        let mods: Vec<gbm::Modifier> =
+            modifiers.iter().filter(|m| **m != invalid).map(|m| gbm::Modifier::from(*m)).collect();
         if mods.is_empty() {
             return Err("no explicit modifiers to allocate with".into());
         }
@@ -1012,9 +935,8 @@ pub struct Head {
 /// Numbers each output by its place among `heads` (off ones too), as Settings > Display does. One
 /// that is no head (a virtual or remote screen) follows them, in name order.
 fn number_outputs(outputs: &mut [OutputInfo], heads: &[Head]) {
-    let mut others: Vec<&OutputInfo> = (outputs.iter())
-        .filter(|o| !heads.iter().any(|h| h.name == o.name))
-        .collect();
+    let mut others: Vec<&OutputInfo> =
+        (outputs.iter()).filter(|o| !heads.iter().any(|h| h.name == o.name)).collect();
     others.sort_by(|a, b| a.name.cmp(&b.name));
     let monitors: Vec<_> = (heads.iter().map(|h| (&h.name, &h.make, &h.model)))
         .chain(others.iter().map(|o| (&o.name, &o.make, &o.model)))
@@ -1152,22 +1074,12 @@ fn map_memfd(fd: BorrowedFd<'_>, len: usize) -> Result<ShmMap, String> {
     // SAFETY: a plain read-only shared mapping of a file we own; the
     // result is checked against MAP_FAILED.
     let ptr = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            len,
-            libc::PROT_READ,
-            libc::MAP_SHARED,
-            fd.as_raw_fd(),
-            0,
-        )
+        libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, fd.as_raw_fd(), 0)
     };
     if ptr == libc::MAP_FAILED {
         return Err("mmap failed".into());
     }
-    Ok(ShmMap {
-        ptr: ptr as *const u8,
-        len,
-    })
+    Ok(ShmMap { ptr: ptr as *const u8, len })
 }
 
 impl ShmBuffer {
@@ -1184,8 +1096,7 @@ fn read_fd(fd: BorrowedFd<'_>, size: usize) -> Result<Vec<u8>, String> {
     use std::os::unix::fs::FileExt;
     let file = std::fs::File::from(fd.try_clone_to_owned().map_err(|e| format!("dup: {e}"))?);
     let mut out = vec![0u8; size];
-    file.read_exact_at(&mut out, 0)
-        .map_err(|e| format!("reading the capture buffer: {e}"))?;
+    file.read_exact_at(&mut out, 0).map_err(|e| format!("reading the capture buffer: {e}"))?;
     Ok(out)
 }
 
@@ -1217,9 +1128,7 @@ fn memfd(size: usize) -> Result<OwnedFd, String> {
 fn plane_len(fd: BorrowedFd<'_>, offset: u32) -> Result<u32, String> {
     use std::io::{Seek, SeekFrom};
     let mut file = std::fs::File::from(fd.try_clone_to_owned().map_err(|e| format!("dup: {e}"))?);
-    let total = file
-        .seek(SeekFrom::End(0))
-        .map_err(|e| format!("dma-buf size: {e}"))?;
+    let total = file.seek(SeekFrom::End(0)).map_err(|e| format!("dma-buf size: {e}"))?;
     total
         .checked_sub(u64::from(offset))
         .and_then(|n| u32::try_from(n).ok())
@@ -1233,17 +1142,11 @@ fn bind_outputs(
     xdg: Option<&ZxdgOutputManagerV1>,
 ) {
     let list = globals.contents().clone_list();
-    for g in list
-        .iter()
-        .filter(|g| g.interface == wl_output::WlOutput::interface().name)
-    {
+    for g in list.iter().filter(|g| g.interface == wl_output::WlOutput::interface().name) {
         let version = g.version.min(4);
         let out: wl_output::WlOutput = globals.registry().bind(g.name, version, qh, ());
         let xo = xdg.map(|m| m.get_xdg_output(&out, qh, ()));
-        let info = OutputInfo {
-            global: g.name,
-            ..Default::default()
-        };
+        let info = OutputInfo { global: g.name, ..Default::default() };
         state.outputs.push((out, xo, info));
     }
 }
@@ -1280,12 +1183,9 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
             wl_output::Event::Geometry { make, model, .. } => {
                 (info.make, info.model) = (make, model)
             }
-            wl_output::Event::Mode {
-                width,
-                height,
-                refresh,
-                flags: WEnum::Value(f),
-            } if f.contains(wl_output::Mode::Current) => {
+            wl_output::Event::Mode { width, height, refresh, flags: WEnum::Value(f) }
+                if f.contains(wl_output::Mode::Current) =>
+            {
                 info.refresh = refresh;
                 info.pixels = (width, height);
                 // Without xdg-output the mode is the best size we have.
@@ -1362,10 +1262,7 @@ impl Dispatch<ZxdgOutputV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some((_, _, info)) = state
-            .outputs
-            .iter_mut()
-            .find(|(_, x, _)| x.as_ref() == Some(xo))
+        let Some((_, _, info)) = state.outputs.iter_mut().find(|(_, x, _)| x.as_ref() == Some(xo))
         else {
             return;
         };
@@ -1454,25 +1351,18 @@ impl Dispatch<ExtImageCopyCaptureSessionV1, Which> for State {
                 s.dmabuf_formats.clear();
                 s.dmabuf_device = None;
             }
-            ext_image_copy_capture_session_v1::Event::ShmFormat {
-                format: WEnum::Value(f),
-            } => s.shm_formats.push(f),
+            ext_image_copy_capture_session_v1::Event::ShmFormat { format: WEnum::Value(f) } => {
+                s.shm_formats.push(f)
+            }
             ext_image_copy_capture_session_v1::Event::DmabufDevice { device } => {
                 if let Ok(raw) = <[u8; std::mem::size_of::<libc::dev_t>()]>::try_from(&device[..]) {
                     s.dmabuf_device = Some(libc::dev_t::from_ne_bytes(raw));
                 }
             }
             ext_image_copy_capture_session_v1::Event::DmabufFormat { format, modifiers } => {
-                let modifiers = modifiers
-                    .as_chunks::<8>()
-                    .0
-                    .iter()
-                    .map(|c| u64::from_ne_bytes(*c))
-                    .collect();
-                s.dmabuf_formats.push(DmabufFormat {
-                    fourcc: format,
-                    modifiers,
-                });
+                let modifiers =
+                    modifiers.as_chunks::<8>().0.iter().map(|c| u64::from_ne_bytes(*c)).collect();
+                s.dmabuf_formats.push(DmabufFormat { fourcc: format, modifiers });
             }
             ext_image_copy_capture_session_v1::Event::Done => s.constraints_done = true,
             ext_image_copy_capture_session_v1::Event::Stopped => s.stopped = true,
@@ -1493,20 +1383,12 @@ impl Dispatch<ExtImageCopyCaptureFrameV1, Which> for State {
         let s = state.session(*which);
         match event {
             ext_image_copy_capture_frame_v1::Event::Ready => s.frame = Some(Ok(())),
-            ext_image_copy_capture_frame_v1::Event::Damage {
-                x,
-                y,
-                width,
-                height,
-            } => s.damage.push(Rect {
-                x,
-                y,
-                width,
-                height,
-            }),
-            ext_image_copy_capture_frame_v1::Event::Failed {
-                reason: WEnum::Value(r),
-            } => s.frame = Some(Err(r)),
+            ext_image_copy_capture_frame_v1::Event::Damage { x, y, width, height } => {
+                s.damage.push(Rect { x, y, width, height })
+            }
+            ext_image_copy_capture_frame_v1::Event::Failed { reason: WEnum::Value(r) } => {
+                s.frame = Some(Err(r))
+            }
             ext_image_copy_capture_frame_v1::Event::Failed { .. } => {
                 s.frame = Some(Err(FailureReason::Unknown))
             }
@@ -1547,9 +1429,7 @@ impl Dispatch<wl_seat::WlSeat, ()> for State {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
-        if let wl_seat::Event::Capabilities {
-            capabilities: WEnum::Value(caps),
-        } = event
+        if let wl_seat::Event::Capabilities { capabilities: WEnum::Value(caps) } = event
             && caps.contains(wl_seat::Capability::Pointer)
             && state.pointer.is_none()
         {
@@ -1622,10 +1502,7 @@ impl Wayland {
 #[cfg(test)]
 pub(crate) fn sync_done() -> Vec<u8> {
     let (callback, size, opcode, serial) = (2u32, 12u32, 0u32, 7u32);
-    [callback, size << 16 | opcode, serial]
-        .into_iter()
-        .flat_map(u32::to_ne_bytes)
-        .collect()
+    [callback, size << 16 | opcode, serial].into_iter().flat_map(u32::to_ne_bytes).collect()
 }
 
 #[cfg(test)]
@@ -1645,35 +1522,20 @@ mod tests {
 
     #[test]
     fn outputs_that_are_no_head_are_numbered_after_the_heads_by_name() {
-        let output = |name: &str| OutputInfo {
-            name: name.into(),
-            ..OutputInfo::default()
-        };
-        let mut outputs = [
-            output("RDP-2"),
-            output("DP-2"),
-            output("RDP-1"),
-            output("eDP-1"),
-        ];
-        let heads = ["eDP-1", "DP-1", "DP-2"].map(|name| Head {
-            name: name.into(),
-            ..Head::default()
-        });
+        let output = |name: &str| OutputInfo { name: name.into(), ..OutputInfo::default() };
+        let mut outputs = [output("RDP-2"), output("DP-2"), output("RDP-1"), output("eDP-1")];
+        let heads =
+            ["eDP-1", "DP-1", "DP-2"].map(|name| Head { name: name.into(), ..Head::default() });
         number_outputs(&mut outputs, &heads);
-        let numbers: Vec<(&str, usize)> = (outputs.iter())
-            .map(|o| (o.name.as_str(), o.number))
-            .collect();
+        let numbers: Vec<(&str, usize)> =
+            (outputs.iter()).map(|o| (o.name.as_str(), o.number)).collect();
         assert_eq!(
             numbers,
             [("RDP-2", 5), ("DP-2", 3), ("RDP-1", 4), ("eDP-1", 1)],
             "DP-1 is off and keeps its number"
         );
         number_outputs(&mut outputs, &[]);
-        assert_eq!(
-            outputs.map(|o| o.number),
-            [3, 1, 2, 4],
-            "without heads, by name"
-        );
+        assert_eq!(outputs.map(|o| o.number), [3, 1, 2, 4], "without heads, by name");
     }
 
     #[test]
@@ -1690,15 +1552,9 @@ mod tests {
             ..OutputInfo::default()
         }];
         number_outputs(&mut outputs, &[qemu("Virtual-1"), qemu("Virtual-2")]);
-        assert_eq!(
-            outputs[0].label, "QEMU Monitor (Virtual-1)",
-            "Virtual-2 is off"
-        );
+        assert_eq!(outputs[0].label, "QEMU Monitor (Virtual-1)", "Virtual-2 is off");
         number_outputs(&mut outputs, &[]);
-        assert_eq!(
-            outputs[0].label, "QEMU Monitor",
-            "without heads, among the outputs"
-        );
+        assert_eq!(outputs[0].label, "QEMU Monitor", "without heads, among the outputs");
     }
 
     #[test]
@@ -1709,10 +1565,7 @@ mod tests {
             "narrow",
             "an import laid out from the frame's 1440 px width"
         );
-        assert_eq!(
-            keep_wide("narrow", "wide", 5888, Err("no import".into())),
-            "narrow"
-        );
+        assert_eq!(keep_wide("narrow", "wide", 5888, Err("no import".into())), "narrow");
     }
 
     #[test]
@@ -1725,51 +1578,25 @@ mod tests {
                 Some(wider),
                 "a {width}-wide XRGB8888 LINEAR buffer is allocated {wider} wide"
             );
-            assert_eq!(
-                wider * 4 % LINEAR_PITCH,
-                0,
-                "{wider} px rows are 256-byte multiples"
-            );
+            assert_eq!(wider * 4 % LINEAR_PITCH, 0, "{wider} px rows are 256-byte multiples");
         }
-        assert_eq!(
-            linear_width(linear, 7680, 1920, 32),
-            None,
-            "1920 px rows already are"
-        );
+        assert_eq!(linear_width(linear, 7680, 1920, 32), None, "1920 px rows already are");
         assert_eq!(
             linear_width(linear, 10752, 2662, 32),
             None,
             "a driver that pads to 256 bytes keeps its buffer"
         );
-        assert_eq!(
-            linear_width(linear, 2662 * 3, 2662, 24),
-            Some(2816),
-            "24 bpp: 256 px"
-        );
+        assert_eq!(linear_width(linear, 2662 * 3, 2662, 24), Some(2816), "24 bpp: 256 px");
         let y_tiled = 0x0100_0000_0000_0002;
-        assert_eq!(
-            linear_width(y_tiled, 10648, 2662, 32),
-            None,
-            "a tiled buffer is kept"
-        );
+        assert_eq!(linear_width(y_tiled, 10648, 2662, 32), None, "a tiled buffer is kept");
     }
 
     #[test]
     fn pick_format_takes_only_a_32_bpp_format() {
         use wl_shm::Format::*;
-        assert_eq!(
-            offering(vec![Rgb565, Xbgr8888, Argb8888]).pick_format(),
-            Some(Argb8888)
-        );
-        assert_eq!(
-            offering(vec![Rgb565, Xbgr8888]).pick_format(),
-            Some(Xbgr8888)
-        );
-        assert_eq!(
-            offering(vec![Rgb565, Rgb888]).pick_format(),
-            None,
-            "no 8888 format: None"
-        );
+        assert_eq!(offering(vec![Rgb565, Xbgr8888, Argb8888]).pick_format(), Some(Argb8888));
+        assert_eq!(offering(vec![Rgb565, Xbgr8888]).pick_format(), Some(Xbgr8888));
+        assert_eq!(offering(vec![Rgb565, Rgb888]).pick_format(), None, "no 8888 format: None");
     }
 
     #[test]
@@ -1789,10 +1616,7 @@ mod tests {
         let fd = memfd(4096).expect("memfd");
         assert_eq!(plane_len(fd.as_fd(), 0), Ok(4096));
         assert_eq!(plane_len(fd.as_fd(), 3072), Ok(1024));
-        assert!(
-            plane_len(fd.as_fd(), 5000).is_err(),
-            "an offset past the end errs"
-        );
+        assert!(plane_len(fd.as_fd(), 5000).is_err(), "an offset past the end errs");
     }
 
     #[test]
@@ -1803,14 +1627,9 @@ mod tests {
         let mut state = State::new();
         conn.display().sync(&queue.handle(), ());
         let start = Instant::now();
-        let r = dispatch_until(&mut queue, &mut state, Duration::from_millis(100), |s| {
-            s.synced
-        });
+        let r = dispatch_until(&mut queue, &mut state, Duration::from_millis(100), |s| s.synced);
         assert!(r.is_err(), "the wait ends in an error");
-        assert!(
-            start.elapsed() < Duration::from_secs(1),
-            "the wait ends at its deadline"
-        );
+        assert!(start.elapsed() < Duration::from_secs(1), "the wait ends at its deadline");
         assert!(!state.synced);
     }
 
@@ -1833,10 +1652,7 @@ mod tests {
             }
         }
         assert!(blocked, "the silent peer's socket fills up");
-        assert_eq!(
-            pump(&mut queue, &mut state, Duration::from_millis(10)),
-            Ok(())
-        );
+        assert_eq!(pump(&mut queue, &mut state, Duration::from_millis(10)), Ok(()));
     }
 
     #[test]
@@ -1851,10 +1667,7 @@ mod tests {
     fn reading_past_the_end_of_the_memfd_fails() {
         let fd = memfd(4096).expect("memfd");
         assert_eq!(read_fd(fd.as_fd(), 4096).map(|v| v.len()), Ok(4096));
-        assert!(
-            read_fd(fd.as_fd(), 8192).is_err(),
-            "a short read is an error"
-        );
+        assert!(read_fd(fd.as_fd(), 8192).is_err(), "a short read is an error");
     }
 
     #[test]

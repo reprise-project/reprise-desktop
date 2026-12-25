@@ -46,20 +46,14 @@ impl<A: Clone> Popup<A> {
         let (items, actions): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
         let tree = MenuTree::flat(items);
         let chain = PopupMenu::open(&tree, (x, y), &menu_ctx(ctx), by_keyboard);
-        Some(Popup {
-            tree,
-            chain,
-            actions,
-        })
+        Some(Popup { tree, chain, actions })
     }
 
     fn step(&self, act: MenuAction) -> Step<A> {
         match act {
-            MenuAction::Chosen(path) => Step::Chosen(
-                path.first()
-                    .and_then(|&i| self.actions.get(i).cloned())
-                    .flatten(),
-            ),
+            MenuAction::Chosen(path) => {
+                Step::Chosen(path.first().and_then(|&i| self.actions.get(i).cloned()).flatten())
+            }
             MenuAction::Close => Step::Closed,
             MenuAction::Redraw => Step::Redraw,
             MenuAction::None => Step::None,
@@ -84,8 +78,7 @@ impl<A: Clone> Popup<A> {
     }
 
     pub fn draw(&self, c: &mut Canvas, ctx: &Ctx) {
-        self.chain
-            .draw(c, &ctx.theme, &ctx.text, ctx.theme.access_keys);
+        self.chain.draw(c, &ctx.theme, &ctx.text, ctx.theme.access_keys);
     }
 
     pub fn access(&self, tree: &mut Tree, parent: NodeId) -> NodeId {

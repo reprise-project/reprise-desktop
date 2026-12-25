@@ -43,10 +43,7 @@ pub fn access(state: &State) -> reprisekit::access::Tree {
             (d, Rect::new(b.at.0 - ox, b.at.1 - oy, w, h))
         })
         .collect();
-    let chip = v
-        .chip
-        .as_ref()
-        .map(|c| (c.more, Rect::new(c.at.0, c.at.1, c.size.0, c.size.1)));
+    let chip = v.chip.as_ref().map(|c| (c.more, Rect::new(c.at.0, c.at.1, c.size.0, c.size.1)));
     let rect = laid
         .iter()
         .map(|(_, r)| *r)
@@ -104,17 +101,9 @@ pub fn access(state: &State) -> reprisekit::access::Tree {
                 &mut tree,
                 ROOT,
             ),
-            Drawn::Sheet(lay) => access_sheet(
-                b.serial,
-                lay,
-                off,
-                &says,
-                reply,
-                &state.text,
-                px,
-                &mut tree,
-                ROOT,
-            ),
+            Drawn::Sheet(lay) => {
+                access_sheet(b.serial, lay, off, &says, reply, &state.text, px, &mut tree, ROOT)
+            }
         };
         if reply.is_some() || focus.is_none() {
             focus = Some(node);
@@ -123,11 +112,7 @@ pub fn access(state: &State) -> reprisekit::access::Tree {
     if let Some((more, r)) = chip {
         let at = Rect::new(r.x - rect.x, r.y - rect.y, r.width, r.height);
         let name = tr!("notify-more", count = more.to_string());
-        tree.push(
-            ROOT,
-            "chip",
-            reprisekit::access::button(at, &name, true, false),
-        );
+        tree.push(ROOT, "chip", reprisekit::access::button(at, &name, true, false));
     }
     tree.set_focus(focus.unwrap_or(ROOT));
     tree

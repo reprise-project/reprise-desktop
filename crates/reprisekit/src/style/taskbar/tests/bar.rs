@@ -1,9 +1,7 @@
 use super::*;
 
 fn clock_rows(c: &Canvas, bare: &Canvas, k: Rect) -> Vec<i32> {
-    (k.y..k.bottom())
-        .filter(|&y| (k.x..k.right()).any(|x| c.get(x, y) != bare.get(x, y)))
-        .collect()
+    (k.y..k.bottom()).filter(|&y| (k.x..k.right()).any(|x| c.get(x, y) != bare.get(x, y))).collect()
 }
 
 #[test]
@@ -33,11 +31,7 @@ fn a_glass_start_is_the_orb_in_any_colour_and_intensity() {
     assert!(s.taskbar.orb, "an orb at intensity 80");
     let (c, _) = glass_bar_in(&s, 40, "", None);
     let (d, _) = glass_bar("", None);
-    assert_ne!(
-        c.get(26, 25),
-        d.get(26, 25),
-        "the orb takes the glass colour"
-    );
+    assert_ne!(c.get(26, 25), d.get(26, 25), "the orb takes the glass colour");
     assert_ne!(c.get(200, 20), d.get(200, 20), "the bar's glass does not");
 }
 
@@ -48,24 +42,12 @@ fn a_glass_bar_draws_its_bar_orb_and_buttons_from_the_art() {
     let (c, l) = glass_bar("", Some(Canvas::new(24, 24)));
     let part = |part, state, r: Rect, x, y| {
         let mut w = Canvas::new(1920, 40);
-        s.draw(
-            &mut w,
-            Rect::new(0, 0, 1920, 40),
-            Part::Taskbar,
-            State::Normal,
-            1,
-        );
+        s.draw(&mut w, Rect::new(0, 0, 1920, 40), Part::Taskbar, State::Normal, 1);
         s.draw(&mut w, r, part, state, 1);
         w.get(x, y)
     };
     let mut alone = Canvas::new(1920, 40);
-    s.draw(
-        &mut alone,
-        Rect::new(0, 0, 1920, 40),
-        Part::Taskbar,
-        State::Normal,
-        1,
-    );
+    s.draw(&mut alone, Rect::new(0, 0, 1920, 40), Part::Taskbar, State::Normal, 1);
     let veiled = over_veil(s, &l);
     assert_eq!(c.get(1000, 20), veiled.get(1000, 20), "the bar's glass");
     assert_ne!(c.get(1000, 20), alone.get(1000, 20), "veiled under the row");
@@ -74,10 +56,7 @@ fn a_glass_bar_draws_its_bar_orb_and_buttons_from_the_art() {
         part(Part::StartButton, State::Normal, l.start, 26, 19),
         "the orb, with no label on it"
     );
-    for (i, state) in [State::Normal, State::Checked, State::Hot]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, state) in [State::Normal, State::Checked, State::Hot].into_iter().enumerate() {
         let r = l.tasks[i];
         let mut want = over_veil(s, &l);
         label_in(&mut want, s, label_frame(r, 1), state, 1);
@@ -92,10 +71,7 @@ fn a_glass_bar_draws_its_bar_orb_and_buttons_from_the_art() {
 #[test]
 fn the_orbs_icon_sits_centred_on_it() {
     let mut icon = Canvas::new(24, 24);
-    icon.fill_rect(
-        Rect::new(0, 0, 24, 24),
-        crate::theme::Color::rgb(0xFF, 0, 0xFF),
-    );
+    icon.fill_rect(Rect::new(0, 0, 24, 24), crate::theme::Color::rgb(0xFF, 0, 0xFF));
     let magenta = icon.get(0, 0);
     let (c, _) = glass_bar("", Some(icon));
     assert_eq!(c.get(15, 8), magenta, "top-left at (15, 8)");
@@ -114,22 +90,13 @@ fn a_two_line_clock_sets_the_time_over_the_date() {
         .filter(|&(x, y)| c.get(x, y) != bare.get(x, y))
         .collect();
     let rows = |lo: i32, hi: i32| -> Vec<(i32, i32)> {
-        ink.iter()
-            .copied()
-            .filter(|&(_, y)| y >= lo && y < hi)
-            .collect()
+        ink.iter().copied().filter(|&(_, y)| y >= lo && y < hi).collect()
     };
     let (time, date) = (rows(0, 20), rows(20, 40));
     assert!(!time.is_empty() && !date.is_empty(), "both lines ink");
     let bottom = |v: &[(i32, i32)]| v.iter().map(|&(_, y)| y).max().unwrap();
-    assert!(
-        (15..=17).contains(&bottom(&time)),
-        "the time sits on row 17"
-    );
-    assert!(
-        (32..=34).contains(&bottom(&date)),
-        "the date sits on row 34"
-    );
+    assert!((15..=17).contains(&bottom(&time)), "the time sits on row 17");
+    assert!((32..=34).contains(&bottom(&date)), "the date sits on row 34");
     let centre = |v: &[(i32, i32)]| {
         let lo = v.iter().map(|&(x, _)| x).min().unwrap();
         let hi = v.iter().map(|&(x, _)| x).max().unwrap();
@@ -144,44 +111,29 @@ fn a_two_line_clock_sets_the_time_over_the_date() {
 fn grown_clock_rows(pct: u32, height: i32) -> (Vec<i32>, TaskbarLayout) {
     let theme = theme_for(Interface::Glass).with_text_size(pct);
     let s = theme.look.style().unwrap();
-    let metrics = crate::theme::Metrics {
-        taskbar_height: height,
-        ..theme.metrics.clone()
-    };
+    let metrics = crate::theme::Metrics { taskbar_height: height, ..theme.metrics.clone() };
     let counts = TaskbarCounts::default();
     let l = TaskbarLayout::compute(&metrics, &theme.taskbar_shape(), 1920, true, counts, 120);
     let text = TextRenderer::load(&theme.fonts);
     let start = TextRenderer::load(&s.start_text.font());
     let draw = |clock: &str| {
-        let st = TaskbarState {
-            clock: clock.into(),
-            ..state_with_tasks(&[])
-        };
+        let st = TaskbarState { clock: clock.into(), ..state_with_tasks(&[]) };
         let mut c = Canvas::new(1920, height as u32);
         draw_taskbar(&mut c, s, &theme, &text, &start, &l, &st);
         c
     };
-    let clock = if l.clock_lines.is_some() {
-        "12:34\n27.09.2026"
-    } else {
-        "12:34"
-    };
+    let clock = if l.clock_lines.is_some() { "12:34\n27.09.2026" } else { "12:34" };
     let (bare, c) = (draw(""), draw(clock));
     (clock_rows(&c, &bare, l.clock), l)
 }
 
 #[test]
 fn a_clock_whose_two_lines_outgrow_the_bar_keeps_to_one() {
-    let g = theme_for(Interface::Glass)
-        .with_text_size(200)
-        .line_growth();
+    let g = theme_for(Interface::Glass).with_text_size(200).line_growth();
     assert!(g > 0, "200% text grows a line");
     let short = 28 + g;
     let (rows, l) = grown_clock_rows(200, short);
-    assert_eq!(
-        l.clock_lines, None,
-        "two 200% lines need more than {short} px"
-    );
+    assert_eq!(l.clock_lines, None, "two 200% lines need more than {short} px");
     let (top, bottom) = (rows[0], *rows.last().unwrap());
     assert!(
         top >= 2 && bottom < short - 2,
@@ -209,10 +161,7 @@ fn the_default_glass_bar_sets_the_time_over_the_date_at_150_and_200_percent() {
         let clock = "12:34\n27.09.2026";
         let face = TextRenderer::load(&base.fonts);
         let wide = face.measure("27.09.2026", false, base.fonts.size_px);
-        let counts = TaskbarCounts {
-            tasks: 2,
-            ..TaskbarCounts::default()
-        };
+        let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
         let l = TaskbarLayout::compute(&base.metrics, &shape, 800, true, counts, wide);
         assert!(l.clock_lines.is_some(), "{pct}%: two lines on {h} px");
         for d in [1, 2] {
@@ -252,11 +201,7 @@ fn an_unlocked_glass_bars_grips_stand_out_from_the_bar_beside_them() {
                     theme.metrics.taskbar_height
                 },
             };
-            let counts = TaskbarCounts {
-                quick: 2,
-                tasks: 1,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { quick: 2, tasks: 1, ..TaskbarCounts::default() };
             let l = TaskbarLayout::compute_on(
                 &theme.metrics,
                 &s.taskbar,
@@ -277,13 +222,9 @@ fn an_unlocked_glass_bars_grips_stand_out_from_the_bar_beside_them() {
                 };
                 for k in 0..2 {
                     let (line, beside): (Vec<_>, Vec<_>) = if edge.is_side() {
-                        (g.x..g.right())
-                            .map(|x| (c.get(x, g.y + k), c.get(x, g.y - 1)))
-                            .unzip()
+                        (g.x..g.right()).map(|x| (c.get(x, g.y + k), c.get(x, g.y - 1))).unzip()
                     } else {
-                        (g.y..g.bottom())
-                            .map(|y| (c.get(g.x + k, y), c.get(g.x - 1, y)))
-                            .unzip()
+                        (g.y..g.bottom()).map(|y| (c.get(g.x + k, y), c.get(g.x - 1, y))).unzip()
                     };
                     assert!(
                         line.iter().zip(&beside).all(|(&a, &b)| shows(a, b)),
@@ -315,26 +256,14 @@ fn an_unlocked_bar_marks_each_grip_with_the_taskbar_atlas_row_27_colour() {
     let text = TextRenderer::load(&FontConfig::default());
     let start = TextRenderer::load(&s.start_text.font());
     let mut c = Canvas::new(800, 30);
-    draw_taskbar(
-        &mut c,
-        s,
-        &theme,
-        &text,
-        &start,
-        &layout,
-        &state_with_tasks(&[]),
-    );
+    draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &state_with_tasks(&[]));
     assert_eq!(c.get(g.x, g.y + 1), want);
 }
 
 fn bar_with_strip(i: Interface, hot: bool) -> (Canvas, TaskbarLayout) {
     let theme = theme_for(i);
     let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts {
-        tasks: 1,
-        show_desktop: true,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tasks: 1, show_desktop: true, ..TaskbarCounts::default() };
     let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, 40);
     let text = TextRenderer::load(&FontConfig::default());
     let start = TextRenderer::load(&s.start_text.font());
@@ -371,13 +300,7 @@ fn blue_draws_its_strip_as_a_task_button_lit_under_the_pointer() {
         let r = layout.show_desktop.unwrap();
         assert_eq!(r, Rect::new(1895, 3, 25, 25));
         let mut base = Canvas::new(1920, 30);
-        s.draw(
-            &mut base,
-            Rect::new(0, 0, 1920, 30),
-            Part::Taskbar,
-            State::Normal,
-            1,
-        );
+        s.draw(&mut base, Rect::new(0, 0, 1920, 30), Part::Taskbar, State::Normal, 1);
         s.draw(&mut base, r, Part::TaskButton, state, 1);
         for (x, y) in [(1, 1), (2, 12), (12, 12), (23, 23)] {
             assert_eq!(
@@ -404,10 +327,7 @@ fn doubles_outside(one: &Canvas, two: &Canvas, skip: std::ops::Range<i32>) -> bo
 fn blue_bar_at_1_and_2(flag: bool) -> (Canvas, Canvas, std::ops::Range<i32>) {
     let theme = theme_for(Interface::Blue);
     let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts {
-        tray: 1,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tray: 1, ..TaskbarCounts::default() };
     let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
     let draw = |theme: &Theme, layout: &TaskbarLayout| {
         let text = TextRenderer::load(&theme.fonts);
@@ -444,16 +364,10 @@ fn blue_s_start_mark_is_the_16_px_drawing_and_the_32_px_one_at_scale_2() {
     let (one, two, label) = blue_bar_at_1_and_2(false);
     let theme = theme_for(Interface::Blue);
     let s = theme.look.style().unwrap();
-    let counts = TaskbarCounts {
-        tray: 1,
-        ..TaskbarCounts::default()
-    };
+    let counts = TaskbarCounts { tray: 1, ..TaskbarCounts::default() };
     let l = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, counts, 40);
     let flag = l.start.x + 10..label.end;
-    assert!(
-        doubles_outside(&one, &two, flag),
-        "the bar around the mark doubles"
-    );
+    assert!(doubles_outside(&one, &two, flag), "the bar around the mark doubles");
     let ink = s.start_text.color;
     let (x, y) = (l.start.x + 11, l.start.y + 6);
     crate::art::logo::assert_drawn(&one, x, y, 16, ink);
@@ -463,13 +377,7 @@ fn blue_s_start_mark_is_the_16_px_drawing_and_the_32_px_one_at_scale_2() {
 #[test]
 fn the_glass_orb_carries_the_mark_in_white_without_a_theme_logo() {
     let (c, l) = glass_bar("", None);
-    let s = theme_for(Interface::Glass)
-        .look
-        .style()
-        .unwrap()
-        .taskbar
-        .start_icon
-        * ORB_MARK_SHARE.0
+    let s = theme_for(Interface::Glass).look.style().unwrap().taskbar.start_icon * ORB_MARK_SHARE.0
         / ORB_MARK_SHARE.1;
     let d = l.start_disc.unwrap_or(l.start);
     crate::art::logo::assert_path_drawn(
@@ -488,10 +396,7 @@ fn ink_size(c: &Canvas, r: Rect, ink: u32) -> (i32, i32) {
         .collect();
     let xs = || hits.iter().map(|p| p.0);
     let ys = || hits.iter().map(|p| p.1);
-    (
-        xs().max().unwrap() - xs().min().unwrap() + 1,
-        ys().max().unwrap() - ys().min().unwrap() + 1,
-    )
+    (xs().max().unwrap() - xs().min().unwrap() + 1, ys().max().unwrap() - ys().min().unwrap() + 1)
 }
 
 fn blue_clock_bar(clock: &str) -> (Canvas, TaskbarLayout) {
@@ -499,21 +404,13 @@ fn blue_clock_bar(clock: &str) -> (Canvas, TaskbarLayout) {
     let s = theme.look.style().unwrap();
     let text = TextRenderer::load(&theme.fonts);
     // The Start label's own faces are whichever the machine installs; the clock is what is read.
-    let start = TextRenderer::load(&FontConfig {
-        family: vec!["Tahoma".into()],
-        ..s.start_text.font()
-    });
-    let counts = TaskbarCounts {
-        tray: 2,
-        ..TaskbarCounts::default()
-    };
+    let start =
+        TextRenderer::load(&FontConfig { family: vec!["Tahoma".into()], ..s.start_text.font() });
+    let counts = TaskbarCounts { tray: 2, ..TaskbarCounts::default() };
     let w = text.measure(clock, false, theme.fonts.size_px);
     let layout = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, w);
-    let st = TaskbarState {
-        clock: clock.into(),
-        tray_icons: vec![None, None],
-        ..state_with_tasks(&[])
-    };
+    let st =
+        TaskbarState { clock: clock.into(), tray_icons: vec![None, None], ..state_with_tasks(&[]) };
     let mut c = Canvas::new(1920, 30);
     draw_taskbar(&mut c, s, &theme, &text, &start, &layout, &st);
     (c, layout)
@@ -545,11 +442,7 @@ fn blue_sets_the_clock_in_its_48_px_box_12_px_from_the_end() {
             (Some(x0), Some(x1)),
             "{clock}: its first and last inked columns"
         );
-        assert_eq!(
-            (ys().min(), ys().max()),
-            (Some(11), Some(18)),
-            "{clock}: its rows"
-        );
+        assert_eq!((ys().min(), ys().max()), (Some(11), Some(18)), "{clock}: its rows");
     }
 }
 
@@ -568,10 +461,7 @@ fn every_variant_sets_the_start_label_and_the_clock_as_blue_does() {
         assert_eq!(s.taskbar, blue.taskbar, "{v:?}: the clock box and tray");
     }
     assert_eq!(
-        style_for(Variant::Ember)
-            .start_text
-            .shadow
-            .map(|sh| sh.color),
+        style_for(Variant::Ember).start_text.shadow.map(|sh| sh.color),
         Some(Color::rgb(0x00, 0x00, 0x00)),
         "ember's label casts a black shadow"
     );
@@ -583,16 +473,10 @@ fn blues_tray_icons_sit_2_px_apart_6_px_before_the_clock_in_a_well_from_11_px_be
     for w in [39, 45, 46] {
         let theme = theme_for(Interface::Blue);
         let s = theme.look.style().unwrap();
-        let counts = TaskbarCounts {
-            tray: 2,
-            ..TaskbarCounts::default()
-        };
+        let counts = TaskbarCounts { tray: 2, ..TaskbarCounts::default() };
         let l = TaskbarLayout::compute(&theme.metrics, &s.taskbar, 1920, true, counts, w);
         assert_eq!(l.clock, Rect::new(1860, 3, 48, 25), "{w} px of text");
-        assert_eq!(
-            l.tray,
-            [Rect::new(1820, 8, 16, 16), Rect::new(1838, 8, 16, 16)]
-        );
+        assert_eq!(l.tray, [Rect::new(1820, 8, 16, 16), Rect::new(1838, 8, 16, 16)]);
         assert_eq!(l.notification, Rect::new(1809, 0, 111, 30));
     }
 }
@@ -601,21 +485,12 @@ fn blues_tray_icons_sit_2_px_apart_6_px_before_the_clock_in_a_well_from_11_px_be
 fn a_styled_clock_at_scale_2_is_set_at_twice_the_scale_1_font_size() {
     let theme = theme_for(Interface::Blue);
     let s = theme.look.style().unwrap();
-    let layout = TaskbarLayout::compute(
-        &theme.metrics,
-        &s.taskbar,
-        800,
-        true,
-        TaskbarCounts::default(),
-        40,
-    );
+    let layout =
+        TaskbarLayout::compute(&theme.metrics, &s.taskbar, 800, true, TaskbarCounts::default(), 40);
     let draw = |theme: &Theme, layout: &TaskbarLayout| {
         let text = TextRenderer::load(&theme.fonts);
         let start = TextRenderer::load(&s.start_text.font());
-        let st = TaskbarState {
-            clock: "12:34".into(),
-            ..state_with_tasks(&[])
-        };
+        let st = TaskbarState { clock: "12:34".into(), ..state_with_tasks(&[]) };
         let mut c = Canvas::new(layout.width as u32, layout.height as u32);
         draw_taskbar(&mut c, s, theme, &text, &start, layout, &st);
         ink_size(&c, layout.clock, s.bar_text.argb())
@@ -639,17 +514,9 @@ fn glass_bar_at(
 ) -> (Canvas, TaskbarLayout) {
     use crate::taskbar::{Bands, BarSpan, ClockText, TaskRow};
     let shape = s.taskbar;
-    let counts = TaskbarCounts {
-        tasks: 3,
-        tray: 1,
-        show_desktop: true,
-        ..TaskbarCounts::default()
-    };
-    let span = BarSpan {
-        edge,
-        length: 600,
-        thickness: t,
-    };
+    let counts =
+        TaskbarCounts { tasks: 3, tray: 1, show_desktop: true, ..TaskbarCounts::default() };
+    let span = BarSpan { edge, length: 600, thickness: t };
     let mut l = TaskbarLayout::compute_on(
         &theme.metrics,
         &shape,
@@ -691,37 +558,28 @@ fn a_glass_bar_at_scale_2_draws_its_parts_painted_at_2_where_scale_1_puts_them()
                 let (c, l) = glass_bar_at(theme, s, (edge, t), hot, 2);
                 let (w, ht) = (l.width, l.height);
                 let mut want = Canvas::new(w as u32, ht as u32);
-                l.edge
-                    .draw_art(&mut want, Rect::new(0, 0, w, ht), |a, along| {
-                        s.draw(a, along, Part::Taskbar, State::Normal, 2);
-                        let well = l.to_along(l.notification);
-                        s.draw(a, well, Part::TrayArea, State::Normal, 2);
-                    });
+                l.edge.draw_art(&mut want, Rect::new(0, 0, w, ht), |a, along| {
+                    s.draw(a, along, Part::Taskbar, State::Normal, 2);
+                    let well = l.to_along(l.notification);
+                    s.draw(a, well, Part::TrayArea, State::Normal, 2);
+                });
                 let px = s.taskbar.task_icon * 2;
                 let icon = solid_icon(crate::theme::Color::rgb(160, 1, 3), px);
                 for (i, &slot) in l.tasks.iter().enumerate() {
-                    let st = if i == 1 {
-                        State::Checked
-                    } else {
-                        State::Normal
-                    };
+                    let st = if i == 1 { State::Checked } else { State::Normal };
                     let (front, edges) = stacked(s, slot, l.stacks.get(i).copied(), 2);
                     for (k, e) in edges.iter().enumerate() {
                         s.draw_nth(&mut want, *e, Part::TaskStack, st, k, 2);
                     }
                     s.draw(&mut want, front, Part::TaskButton, st, 2);
-                    let (x, y) = (
-                        front.x + (front.width - px) / 2,
-                        front.y + (front.height - px) / 2,
-                    );
+                    let (x, y) =
+                        (front.x + (front.width - px) / 2, front.y + (front.height - px) / 2);
                     want.blit_canvas(x, y, &icon);
                 }
                 let strip = l.show_desktop.unwrap();
                 want.clear_rect(strip);
                 let lit = if hot { State::Hot } else { State::Normal };
-                l.edge.draw_art(&mut want, strip, |a, at| {
-                    s.draw(a, at, Part::ShowDesktop, lit, 2)
-                });
+                l.edge.draw_art(&mut want, strip, |a, at| s.draw(a, at, Part::ShowDesktop, lit, 2));
                 let what = format!("{h} px bar along {edge:?}, strip lit {hot}");
                 let first = l.tasks[0];
                 let rects = l.tasks.iter().copied().chain([strip, l.notification]);
@@ -757,15 +615,7 @@ fn blue_bar_at(pct: u32, d: i32) -> (Canvas, TaskbarLayout, Style) {
     let start = TextRenderer::load(&s.start_text.font());
     let l = l.scaled(d);
     let mut c = Canvas::new(l.width as u32, l.height as u32);
-    draw_taskbar(
-        &mut c,
-        &s,
-        &theme,
-        &text,
-        &start,
-        &l,
-        &state_with_tasks(&[]),
-    );
+    draw_taskbar(&mut c, &s, &theme, &text, &start, &l, &state_with_tasks(&[]));
     (c, l, s)
 }
 
@@ -776,10 +626,7 @@ fn the_blue_start_pill_fills_a_grown_bar_and_holds_its_grown_label() {
         for d in [1, 2] {
             let (c, l, s) = blue_bar_at(pct, d);
             let st = l.start;
-            assert_eq!(
-                st.height, l.height,
-                "{pct}% s{d}: the pill is as tall as the bar"
-            );
+            assert_eq!(st.height, l.height, "{pct}% s{d}: the pill is as tall as the bar");
             let pill = s.part(Part::StartButton).unwrap();
             let f = pill.frame(State::Normal);
             assert_eq!(

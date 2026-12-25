@@ -134,9 +134,7 @@ impl DisplayPanel {
             .enumerate()
             .filter(|(_, r)| matches!(r.level, Level::At(_)))
             .map(|(i, _)| Focus::Row(i));
-        rows.chain(self.night.enabled.then_some(Focus::Night))
-            .chain([Focus::Settings])
-            .collect()
+        rows.chain(self.night.enabled.then_some(Focus::Night)).chain([Focus::Settings]).collect()
     }
 
     fn first_focus(&self) -> Focus {
@@ -144,15 +142,11 @@ impl DisplayPanel {
     }
 
     fn is_at(&self, i: usize) -> bool {
-        self.rows
-            .get(i)
-            .is_some_and(|r| matches!(r.level, Level::At(_)))
+        self.rows.get(i).is_some_and(|r| matches!(r.level, Level::At(_)))
     }
 
     fn adjustable(&self, label: &str) -> Option<usize> {
-        self.rows
-            .iter()
-            .position(|r| r.label == label && matches!(r.level, Level::At(_)))
+        self.rows.iter().position(|r| r.label == label && matches!(r.level, Level::At(_)))
     }
 
     /// The focus and a held slider follow their display by label; a held display that went or
@@ -352,13 +346,7 @@ pub fn layout(cm: &ControlMetrics, panel: &DisplayPanel, text: &TextRenderer, px
                 )),
                 _ => None,
             };
-            RowLayout {
-                block,
-                icon,
-                label,
-                percent,
-                slider,
-            }
+            RowLayout { block, icon, label, percent, slider }
         })
         .collect();
     y += ABOVE;
@@ -374,15 +362,7 @@ pub fn layout(cm: &ControlMetrics, panel: &DisplayPanel, text: &TextRenderer, px
     let lw = text.measure(&settings(), false, px);
     let settings = Rect::new(right - lw, y, lw, line);
     y += line + FOOT + e + PAD;
-    Layout {
-        size: (w, y),
-        rows,
-        separator,
-        night_box,
-        night_label,
-        night_state,
-        settings,
-    }
+    Layout { size: (w, y), rows, separator, night_box, night_label, night_state, settings }
 }
 
 pub fn hit(lay: &Layout, x: i32, y: i32) -> Hit {
@@ -412,13 +392,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
     let (w, h) = lay.size;
     let mut c = Canvas::new((w * s) as u32, (h * s) as u32);
     let all = c.bounds();
-    flyout::draw_panel(
-        theme,
-        &mut c,
-        all,
-        cs.button_face,
-        flyout::Backdrop::Blurred,
-    );
+    flyout::draw_panel(theme, &mut c, all, cs.button_face, flyout::Backdrop::Blurred);
     let ring = |c: &mut Canvas, r: Rect| {
         draw_focus_ring(c, p, r.inset(-RING_PAD).scaled(s), cs.button_text);
     };
@@ -433,24 +407,13 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
     };
     for (i, (row, rl)) in panel.rows.iter().zip(&lay.rows).enumerate() {
         row.icon.paint(&mut c, rl.icon.x * s, rl.icon.y * s, s);
-        let label_ink = if row.level == Level::Fixed {
-            cs.gray_text
-        } else {
-            cs.button_text
-        };
+        let label_ink = if row.level == Level::Fixed { cs.gray_text } else { cs.button_text };
         let lr = rl.label.scaled(s);
         let label = text.ellipsize(&row.label, lr.width, false, px);
-        text.pinned(label.lang)
-            .draw(&mut c, lr, &label.text, false, label_ink, Align::Left, px);
+        text.pinned(label.lang).draw(&mut c, lr, &label.text, false, label_ink, Align::Left, px);
         match row.level {
             Level::At(v) => put(&mut c, rl.percent, &format!("{v}%"), cs.button_text, true),
-            Level::Fixed => put(
-                &mut c,
-                rl.percent,
-                &osd::not_adjustable(),
-                cs.gray_text,
-                true,
-            ),
+            Level::Fixed => put(&mut c, rl.percent, &osd::not_adjustable(), cs.gray_text, true),
             Level::Unread => {}
         }
         if let Some(sl) = &rl.slider {
@@ -473,11 +436,7 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
     let night = &panel.night;
     let b = lay.night_box.scaled(s);
     let night_ink = if night.enabled {
-        let ptr = if panel.hot == Hit::Night {
-            Interaction::Hot
-        } else {
-            Interaction::Idle
-        };
+        let ptr = if panel.hot == Hit::Night { Interaction::Hot } else { Interaction::Idle };
         draw_checkbox(&mut c, p, b, night.on, ptr);
         cs.button_text
     } else {
@@ -502,12 +461,8 @@ pub fn draw(theme: &Theme, text: &TextRenderer, panel: &DisplayPanel) -> Canvas 
 pub fn access(panel: &DisplayPanel, lay: &Layout, tree: &mut Tree, parent: NodeId) -> NodeId {
     let mut focused = parent;
     for (i, (row, rl)) in panel.rows.iter().zip(&lay.rows).enumerate() {
-        let line = Rect::new(
-            rl.label.x,
-            rl.label.y,
-            rl.percent.right() - rl.label.x,
-            rl.label.height,
-        );
+        let line =
+            Rect::new(rl.label.x, rl.label.y, rl.percent.right() - rl.label.x, rl.label.height);
         let id = match (row.level, &rl.slider) {
             (Level::At(v), Some(sl)) => {
                 let id = trackbar::access(&track(v), sl, tree, parent, row.label.as_str());
@@ -518,11 +473,7 @@ pub fn access(panel: &DisplayPanel, lay: &Layout, tree: &mut Tree, parent: NodeI
             }
             (Level::Fixed, _) => {
                 let text = format!("{}: {}", row.label, osd::not_adjustable());
-                tree.push(
-                    parent,
-                    row.label.as_str(),
-                    access::static_text(line, &text, false),
-                )
+                tree.push(parent, row.label.as_str(), access::static_text(line, &text, false))
             }
             _ => {
                 let n = access::static_text(line, &row.label, true);
@@ -535,11 +486,7 @@ pub fn access(panel: &DisplayPanel, lay: &Layout, tree: &mut Tree, parent: NodeI
     }
     let night = &panel.night;
     let r = lay.night_box.join(&lay.night_label);
-    let toggled = if night.on {
-        accesskit::Toggled::True
-    } else {
-        accesskit::Toggled::False
-    };
+    let toggled = if night.on { accesskit::Toggled::True } else { accesskit::Toggled::False };
     let mut n = access::toggle(Role::CheckBox, r, &night_light(), toggled, night.enabled);
     if !night.state.is_empty() {
         n.set_description(night.state.as_str());
@@ -575,22 +522,14 @@ mod tests {
             .enumerate()
             .map(|(i, &level)| Row {
                 label: LABELS[i].into(),
-                icon: if i == 0 {
-                    &icons::LAPTOP
-                } else {
-                    &icons::MONITOR
-                },
+                icon: if i == 0 { &icons::LAPTOP } else { &icons::MONITOR },
                 level,
             })
             .collect()
     }
 
     fn night(enabled: bool, on: bool) -> Night {
-        Night {
-            enabled,
-            on,
-            state: "until 07:00".into(),
-        }
+        Night { enabled, on, state: "until 07:00".into() }
     }
 
     fn text() -> TextRenderer {
@@ -669,10 +608,7 @@ mod tests {
         let lay = layout(&ControlMetrics::CLASSIC, &p, &text, 11);
         let s = lay.rows[0].slider.as_ref().unwrap();
         let (x20, x30) = (s.ticks[20], s.ticks[30]);
-        assert_eq!(
-            p.press(&lay, x20, s.channel.y + 1),
-            Event::Set { row: 0, level: 20 }
-        );
+        assert_eq!(p.press(&lay, x20, s.channel.y + 1), Event::Set { row: 0, level: 20 });
         assert_eq!(p.held(), Some(0));
         assert_eq!(p.drag(&lay, x30), Event::Set { row: 0, level: 30 });
         assert_eq!(p.drag(&lay, x30), Event::None);
@@ -739,10 +675,7 @@ mod tests {
     }
 
     fn three() -> DisplayPanel {
-        DisplayPanel::new(
-            rows(&[Level::At(60), Level::At(40), Level::At(75)]),
-            night(true, true),
-        )
+        DisplayPanel::new(rows(&[Level::At(60), Level::At(40), Level::At(75)]), night(true, true))
     }
 
     #[test]
@@ -769,16 +702,10 @@ mod tests {
         assert_eq!(fl.size, (330, 113));
         let f = &fl.rows[0];
         assert_eq!(f.percent.right(), 318);
-        assert_eq!(
-            f.percent.width,
-            text.measure(&osd::not_adjustable(), false, 11)
-        );
+        assert_eq!(f.percent.width, text.measure(&osd::not_adjustable(), false, 11));
         assert_eq!(f.label.right(), f.percent.x - 10);
         assert!(f.slider.is_none());
-        let glass = ControlMetrics {
-            flyout_border: 8,
-            ..cm
-        };
+        let glass = ControlMetrics { flyout_border: 8, ..cm };
         assert_eq!(layout(&glass, &p, &text, 11).size, (342, 285));
     }
 
@@ -850,11 +777,7 @@ mod tests {
         let p = DisplayPanel::new(rs, night(true, true));
         let lay = layout(&theme.controls(), &p, &text, 11);
         let c = draw(&theme, &text, &p);
-        assert!(
-            text.ellipsize(&long, lay.rows[0].label.width, false, 11)
-                .text
-                .ends_with("...")
-        );
+        assert!(text.ellipsize(&long, lay.rows[0].label.width, false, 11).text.ends_with("..."));
         for (r, ink) in [(&lay.rows[0], cs.button_text), (&lay.rows[1], cs.gray_text)] {
             let band = Rect::new(r.percent.x - 10, r.label.y, 10, r.label.height);
             assert!(!any_px(&c, band, |px| px == ink.argb()), "{band:?}");
@@ -887,10 +810,7 @@ mod tests {
     #[test]
     fn the_panel_pins_per_interface_at_scale_1_and_2() {
         crate::pins::fonts();
-        let got: Vec<_> = pin_cases()
-            .iter()
-            .map(|(name, c)| (name.to_string(), fnv(c)))
-            .collect();
+        let got: Vec<_> = pin_cases().iter().map(|(name, c)| (name.to_string(), fnv(c))).collect();
         crate::pins::check("controls/display_panel", &got);
     }
 
@@ -934,15 +854,9 @@ mod tests {
         assert_eq!(n.min_numeric_value(), Some(0.0));
         assert_eq!(n.max_numeric_value(), Some(100.0));
         assert!(tree.find(Role::Slider, "DELL U2720Q").is_some());
-        assert!(
-            tree.find(Role::Label, "LG 27GL850: Not adjustable")
-                .is_some()
-        );
+        assert!(tree.find(Role::Label, "LG 27GL850: Not adjustable").is_some());
         let check = tree.find(Role::CheckBox, "Night light").unwrap();
-        assert_eq!(
-            tree.get(check).unwrap().toggled(),
-            Some(accesskit::Toggled::True)
-        );
+        assert_eq!(tree.get(check).unwrap().toggled(), Some(accesskit::Toggled::True));
         assert!(tree.find(Role::Link, "Settings...").is_some());
         assert_eq!(id, slider);
     }

@@ -104,12 +104,7 @@ mod tests {
     fn a_lit_button_draws_its_frame_at_both_strip_heights() {
         for v in Variant::ALL {
             for h in [30, 22] {
-                for st in [
-                    State::Hot,
-                    State::Pressed,
-                    State::Checked,
-                    State::CheckedHot,
-                ] {
+                for st in [State::Hot, State::Pressed, State::Checked, State::CheckedHot] {
                     let outline = rim(v, st);
                     let c = button(v, h, st, None);
                     assert_eq!(c.get(0, h / 2), outline, "{v:?} {h} {st:?} left outline");
@@ -126,10 +121,7 @@ mod tests {
         for v in Variant::ALL {
             for st in [State::Normal, State::Disabled] {
                 let c = button(v, 30, st, None);
-                assert!(
-                    (0..30).all(|y| (0..72).all(|x| c.get(x, y) == MARK)),
-                    "{v:?} {st:?}"
-                );
+                assert!((0..30).all(|y| (0..72).all(|x| c.get(x, y) == MARK)), "{v:?} {st:?}");
             }
         }
     }
@@ -174,22 +166,13 @@ mod tests {
     fn classic_has_no_toolbar_parts() {
         let theme = interfaces::theme_for(crate::interface::Interface::Classic);
         assert!(theme.look.style().is_none());
-        assert!(
-            blue::style()
-                .part(crate::style::Part::ToolbarButton)
-                .is_some()
-        );
+        assert!(blue::style().part(crate::style::Part::ToolbarButton).is_some());
     }
 
     #[test]
     fn toolbar_parts_double_at_scale_2() {
         for h in [30, 22] {
-            for st in [
-                State::Hot,
-                State::Pressed,
-                State::Checked,
-                State::CheckedHot,
-            ] {
+            for st in [State::Hot, State::Pressed, State::Checked, State::CheckedHot] {
                 assert!(
                     blue_doubles_at_paint_scale_2(72, h as u32, |c, p| {
                         let r = Rect::new(0, 0, 72, h).scaled(p.s);
@@ -203,11 +186,8 @@ mod tests {
                 draw_button(c, p, r, Some(60 * p.s), State::Hot);
             }));
         }
-        assert!(doubles_at_paint_scale_2(
-            crate::interface::Interface::Blue,
-            6,
-            30,
-            |c, p| draw_separator(c, p, true, Rect::new(0, 0, 6, 30).scaled(p.s)),
-        ));
+        assert!(doubles_at_paint_scale_2(crate::interface::Interface::Blue, 6, 30, |c, p| {
+            draw_separator(c, p, true, Rect::new(0, 0, 6, 30).scaled(p.s))
+        },));
     }
 }

@@ -11,23 +11,21 @@ use zbus::connection::Builder;
 /// display and answers unlocked. `status` reads locked only once that owner says so.
 pub fn follow(status: watch::Sender<Status>) -> watch::Receiver<bool> {
     let (locked, rx) = watch::channel(true);
-    let spawned = std::thread::Builder::new()
-        .name("desktop-lock".into())
-        .spawn(move || {
-            let report = |lock| {
-                publish(&locked, &status, lock);
-                std::future::ready(())
-            };
-            let ended = match reprisebus::connect(Builder::session()) {
-                Ok(conn) => reprisebus::wait(reprisebus::desklock::follow(
-                    &conn,
-                    kept(crate::wayland::compositor_pid),
-                    report,
-                )),
-                Err(e) => format!("no session bus: {e}"),
-            };
-            publish(&locked, &status, Lock::Unknown(ended));
-        });
+    let spawned = std::thread::Builder::new().name("desktop-lock".into()).spawn(move || {
+        let report = |lock| {
+            publish(&locked, &status, lock);
+            std::future::ready(())
+        };
+        let ended = match reprisebus::connect(Builder::session()) {
+            Ok(conn) => reprisebus::wait(reprisebus::desklock::follow(
+                &conn,
+                kept(crate::wayland::compositor_pid),
+                report,
+            )),
+            Err(e) => format!("no session bus: {e}"),
+        };
+        publish(&locked, &status, Lock::Unknown(ended));
+    });
     if let Err(e) = spawned {
         log::warn!("cannot follow the desktop's lock: {e}; the clipboard is not shared");
     }
@@ -89,9 +87,6 @@ mod tests {
         assert!(!*clipboard.borrow() && !served.borrow().locked);
         publish(&locked, &status, Lock::Unknown("gone".into()));
         assert!(*clipboard.borrow(), "the clipboard stays closed");
-        assert!(
-            !served.borrow().locked,
-            "an unknown lock is not shown as locked"
-        );
+        assert!(!served.borrow().locked, "an unknown lock is not shown as locked");
     }
 }

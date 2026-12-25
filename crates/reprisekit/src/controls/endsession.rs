@@ -170,31 +170,18 @@ struct Plan {
 /// The prompt at 100% for text set at `px`, which grows by `u`: each paragraph wraps at the
 /// width its column grows to.
 fn plan(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Plan {
-    let wrap = |body: &str, w| {
-        crate::text::wrap(text, body, w, px)
-            .into_iter()
-            .map(String::from)
-    };
+    let wrap = |body: &str, w| crate::text::wrap(text, body, w, px).into_iter().map(String::from);
     let intro: Vec<String> = wrap(&f.intro(), u.len(W - TEXT_X - MARGIN)).collect();
     let intro_end = TEXT_Y + intro.len() as i32 * LINE_H;
     let list_y = intro_end.max(ICON_XY.1 + ICON) + GAP;
     let outro: Vec<String> = wrap(&f.outro(), u.len(W - 2 * MARGIN)).collect();
     let below_list = GAP + outro.len() as i32 * LINE_H + BUTTON_GAP_Y + BUTTON_H + MARGIN;
-    let over = f
-        .room
-        .map_or(0, |room| list_y + list_h(LIST_ROWS) + below_list - room);
+    let over = f.room.map_or(0, |room| list_y + list_h(LIST_ROWS) + below_list - room);
     let rows = (LIST_ROWS - (over.max(0) + listbox::ROW_H - 1) / listbox::ROW_H).max(MIN_ROWS);
     let list_h = list_h(rows);
     let outro_y = list_y + list_h + GAP;
     let button_y = outro_y + outro.len() as i32 * LINE_H + BUTTON_GAP_Y;
-    Plan {
-        intro,
-        list_y,
-        list_h,
-        outro,
-        outro_y,
-        button_y,
-    }
+    Plan { intro, list_y, list_h, outro, outro_y, button_y }
 }
 
 /// It depends on no row, so refilling the list never moves the frame.
@@ -224,31 +211,18 @@ pub fn form(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> Form {
     let intro: Vec<&str> = p.intro.iter().map(String::as_str).collect();
     items.push(Item::lines(
         INTRO,
-        Rect::new(
-            TEXT_X,
-            TEXT_Y,
-            W - TEXT_X - MARGIN,
-            intro.len() as i32 * LINE_H,
-        ),
+        Rect::new(TEXT_X, TEXT_Y, W - TEXT_X - MARGIN, intro.len() as i32 * LINE_H),
         &intro,
     ));
     items.push(Item::new(
         LIST,
         Rect::new(MARGIN, p.list_y, W - 2 * MARGIN, p.list_h),
-        Control::ListBox {
-            list: list(&f.rows),
-            icons: Vec::new(),
-        },
+        Control::ListBox { list: list(&f.rows), icons: Vec::new() },
     ));
     let outro: Vec<&str> = p.outro.iter().map(String::as_str).collect();
     items.push(Item::lines(
         f.outro_id(),
-        Rect::new(
-            MARGIN,
-            p.outro_y,
-            W - 2 * MARGIN,
-            outro.len() as i32 * LINE_H,
-        ),
+        Rect::new(MARGIN, p.outro_y, W - 2 * MARGIN, outro.len() as i32 * LINE_H),
         &outro,
     ));
     let cancel_x = W - MARGIN - BUTTON_W;
@@ -280,10 +254,7 @@ pub fn unchecked(form: &Form) -> bool {
 
 /// Built for a critical battery ([`Fields::critical`]).
 pub fn critical(form: &Form) -> bool {
-    matches!(
-        form.item(CANCEL).map(|i| &i.control),
-        Some(Control::Button { enabled: false, .. })
-    )
+    matches!(form.item(CANCEL).map(|i| &i.control), Some(Control::Button { enabled: false, .. }))
 }
 
 /// Whole rows.
@@ -332,11 +303,7 @@ pub fn set_rows(form: &mut Form, rows: &[Row]) -> Refill {
         .and_then(|name| new.items.iter().position(|n| n == name));
     new.top = lb.top.min(new.items.len().saturating_sub(shown));
     *lb = new;
-    if added {
-        Refill::Added
-    } else {
-        Refill::Changed
-    }
+    if added { Refill::Added } else { Refill::Changed }
 }
 
 pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, form: &Form, px: u32) {
@@ -359,10 +326,7 @@ mod tests {
     }
 
     fn row(name: &str, reason: &str) -> Row {
-        Row {
-            name: name.into(),
-            reason: reason.into(),
-        }
+        Row { name: name.into(), reason: reason.into() }
     }
 
     fn fields() -> Fields {
@@ -397,16 +361,11 @@ mod tests {
         let mut tree = Tree::window("Log Off", (400, 300));
         f.access(&mut tree, ROOT, &text, px);
         let read = |name: &str| {
-            let row = tree
-                .find(Role::ListBoxOption, name)
-                .expect("a row per program");
+            let row = tree.find(Role::ListBoxOption, name).expect("a row per program");
             tree.get(row).unwrap().description().map(str::to_string)
         };
         assert_eq!(read("Untitled - Notepad"), None);
-        assert_eq!(
-            read("Text Editor").as_deref(),
-            Some("There are unsaved documents")
-        );
+        assert_eq!(read("Text Editor").as_deref(), Some("There are unsaved documents"));
         assert_eq!(tree.unnamed(), Vec::<String>::new());
     }
 
@@ -433,11 +392,7 @@ mod tests {
         assert_eq!(rows_of(&f).2, Some(1), "the row is picked");
         let cancel = f.item(CANCEL).unwrap().rect;
         let button = f.hit(cancel.x + 4, cancel.y + 4, &text, px);
-        assert_eq!(
-            double_click(&mut f, button),
-            None,
-            "a button is left to the form"
-        );
+        assert_eq!(double_click(&mut f, button), None, "a button is left to the form");
     }
 
     #[test]
@@ -452,15 +407,7 @@ mod tests {
         f.key(Key::Down);
         assert_eq!(key(&mut f, Key::Enter), Some(Choice::Show(1)));
         assert_eq!(key(&mut f, Key::Escape), None, "Escape is the form's");
-        let mut empty = form(
-            &Fields {
-                rows: Vec::new(),
-                ..fields()
-            },
-            &text,
-            px,
-            TextUnits::ONE,
-        );
+        let mut empty = form(&Fields { rows: Vec::new(), ..fields() }, &text, px, TextUnits::ONE);
         empty.focus_id(LIST);
         assert_eq!(key(&mut empty, Key::Enter), None, "no row to show");
     }
@@ -485,11 +432,7 @@ mod tests {
         rows[0].reason = "Reworded".into();
         assert_eq!(set_rows(&mut f, &rows), Refill::Changed, "a new reason");
         rows.reverse();
-        assert_eq!(
-            set_rows(&mut f, &rows),
-            Refill::Changed,
-            "the rows in another order"
-        );
+        assert_eq!(set_rows(&mut f, &rows), Refill::Changed, "the rows in another order");
         rows.push(row("Untitled - Notepad", ""));
         assert_eq!(set_rows(&mut f, &rows), Refill::Added, "a second Notepad");
         rows.pop();
@@ -502,10 +445,7 @@ mod tests {
         use crate::controls::form::Key;
         let (text, px) = rend();
         for critical in [false, true] {
-            let f = Fields {
-                critical,
-                ..fields()
-            };
+            let f = Fields { critical, ..fields() };
             let mut f = form(&f, &text, px, TextUnits::ONE);
             assert!(f.is_consent());
             let focus = f.focus();
@@ -517,39 +457,24 @@ mod tests {
                 );
                 assert_eq!(f.focus(), focus, "{ch:?}, critical {critical}");
             }
-            let enter = if critical {
-                Event::Default
-            } else {
-                Event::Pressed(CANCEL)
-            };
+            let enter = if critical { Event::Default } else { Event::Pressed(CANCEL) };
             assert_eq!(f.key(Key::Enter), enter, "Enter, critical {critical}");
             assert_eq!(choice(&enter), Some(Choice::Cancel));
-            assert_eq!(
-                f.key(Key::Escape),
-                Event::Cancel,
-                "Escape, critical {critical}"
-            );
+            assert_eq!(f.key(Key::Escape), Event::Cancel, "Escape, critical {critical}");
             assert_eq!(
                 f.key(Key::Access('n')),
                 Event::Pressed(END_NOW),
                 "Alt+N, critical {critical}"
             );
             f.focus_id(END_NOW);
-            assert_eq!(
-                f.key(Key::Enter),
-                enter,
-                "Enter on End Now, critical {critical}"
-            );
+            assert_eq!(f.key(Key::Enter), enter, "Enter on End Now, critical {critical}");
         }
     }
 
     #[test]
     fn a_critical_prompt_greys_cancel_and_says_the_programs_end() {
         let (text, px) = rend();
-        let f = Fields {
-            critical: true,
-            ..fields()
-        };
+        let f = Fields { critical: true, ..fields() };
         assert!(f.outro().contains("critically low"));
         let form = form(&f, &text, px, TextUnits::ONE);
         assert!(critical(&form));
@@ -569,16 +494,9 @@ mod tests {
     #[test]
     fn an_unchecked_prompt_says_reprise_could_not_check_and_that_end_now_asks() {
         let (text, px) = rend();
-        let f = Fields {
-            unchecked: true,
-            ..fields()
-        };
+        let f = Fields { unchecked: true, ..fields() };
         assert!(f.intro().contains("could not check"), "{}", f.intro());
-        assert!(
-            f.intro().contains("before Reprise logs off"),
-            "{}",
-            f.intro()
-        );
+        assert!(f.intro().contains("before Reprise logs off"), "{}", f.intro());
         assert!(f.outro().contains("asks them to close"), "{}", f.outro());
         assert!(unchecked(&form(&f, &text, px, TextUnits::ONE)));
         assert!(!unchecked(&form(&fields(), &text, px, TextUnits::ONE)));
@@ -623,10 +541,7 @@ mod tests {
         let (text, px) = rend();
         let whole = client(&fields(), &text, px, TextUnits::ONE).1;
         let list_h = |room| {
-            let f = Fields {
-                room: Some(room),
-                ..fields()
-            };
+            let f = Fields { room: Some(room), ..fields() };
             let form = form(&f, &text, px, TextUnits::ONE);
             let size = client(&f, &text, px, TextUnits::ONE);
             (form.item(LIST).unwrap().rect.height, size.1)
@@ -640,14 +555,9 @@ mod tests {
     #[test]
     fn a_list_given_its_rows_back_scrolls_up_to_show_them() {
         let (text, px) = rend();
-        let f = Fields {
-            rows: (0..6).map(|i| row(&format!("Program {i}"), "")).collect(),
-            ..fields()
-        };
-        let short = Fields {
-            room: Some(10),
-            ..f.clone()
-        };
+        let f =
+            Fields { rows: (0..6).map(|i| row(&format!("Program {i}"), "")).collect(), ..fields() };
+        let short = Fields { room: Some(10), ..f.clone() };
         let mut old = form(&short, &text, px, TextUnits::ONE);
         if let Some(Control::ListBox { list, .. }) = old.item_mut(LIST).map(|i| &mut i.control) {
             list.top = 4;
@@ -673,19 +583,12 @@ mod tests {
         if let Some(Control::ListBox { list, .. }) = f.item_mut(LIST).map(|i| &mut i.control) {
             list.selected = Some(1);
         }
-        assert!(
-            set_rows(&mut f, &fields().rows) == Refill::Same,
-            "the same rows change nothing"
-        );
+        assert!(set_rows(&mut f, &fields().rows) == Refill::Same, "the same rows change nothing");
         let fewer = [row("Text Editor", "There are unsaved documents")];
         assert_eq!(set_rows(&mut f, &fewer), Refill::Changed);
         assert_eq!(
             rows_of(&f),
-            (
-                vec!["Text Editor".into()],
-                vec![fewer[0].reason.clone()],
-                Some(0)
-            )
+            (vec!["Text Editor".into()], vec![fewer[0].reason.clone()], Some(0))
         );
         assert_eq!(set_rows(&mut f, &[]), Refill::Changed);
         assert_eq!(rows_of(&f).2, None, "a program gone takes the pick with it");
@@ -704,26 +607,14 @@ mod tests {
         draw(&mut c, &text, &theme.paint(), &f, px);
         let r = |id: &str| f.item(id).unwrap().rect;
         let (end, cancel, list) = (r(END_NOW), r(CANCEL), r(LIST));
-        assert_eq!(
-            c.get(cancel.x, cancel.y + 5),
-            cs.button_text.argb(),
-            "Cancel's default ring"
-        );
-        assert_eq!(
-            c.get(end.x, end.y + 5),
-            cs.button_hilight.argb(),
-            "End Now's raised edge"
-        );
+        assert_eq!(c.get(cancel.x, cancel.y + 5), cs.button_text.argb(), "Cancel's default ring");
+        assert_eq!(c.get(end.x, end.y + 5), cs.button_hilight.argb(), "End Now's raised edge");
         assert_eq!(
             c.get(list.x, list.y + 10),
             cs.button_shadow.argb(),
             "the list's sunken outer edge"
         );
-        assert_eq!(
-            c.get(list.right() - 4, list.y + 4),
-            cs.window.argb(),
-            "the list's well"
-        );
+        assert_eq!(c.get(list.right() - 4, list.y + 4), cs.window.argb(), "the list's well");
         let ink = |x0: i32, x1: i32, y: i32, color: u32| {
             (x0..x1)
                 .flat_map(|x| (y..y + listbox::ROW_H).map(move |y| (x, y)))
@@ -732,17 +623,9 @@ mod tests {
         };
         let row0 = list.y + 2;
         let tx = list.x + 2 + listbox::TEXT_X;
+        assert!(ink(tx, tx + 80, row0, cs.button_text.argb()) > 20, "the first program's name");
         assert!(
-            ink(tx, tx + 80, row0, cs.button_text.argb()) > 20,
-            "the first program's name"
-        );
-        assert!(
-            ink(
-                tx + 60,
-                list.right() - 2,
-                row0 + listbox::ROW_H,
-                cs.gray_text.argb()
-            ) > 20,
+            ink(tx + 60, list.right() - 2, row0 + listbox::ROW_H, cs.gray_text.argb()) > 20,
             "the second program's reason, dimmed"
         );
         assert!(
@@ -776,10 +659,7 @@ mod tests {
                 .flat_map(|y| (end.x..end.right()).map(move |x| (x, y)))
                 .filter(|&(x, y)| c.get(x, y) != classic.get(x, y))
                 .count();
-            assert!(
-                differs > 100,
-                "{i:?}: End Now is the look's button ({differs} px)"
-            );
+            assert!(differs > 100, "{i:?}: End Now is the look's button ({differs} px)");
         }
     }
 
@@ -787,20 +667,11 @@ mod tests {
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_endsession() {
         let (text, px) = rend();
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let fields = fields();
         let (w, h) = client(&fields, &text, px, TextUnits::ONE);
         let mut c = Canvas::new(w as u32, h as u32);
-        draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &form(&fields, &text, px, TextUnits::ONE),
-            px,
-        );
+        draw(&mut c, &text, &theme.paint(), &form(&fields, &text, px, TextUnits::ONE), px);
         crate::raster::write_preview(&c, "endsession-preview.png");
     }
 }

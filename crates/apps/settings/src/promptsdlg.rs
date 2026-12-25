@@ -20,18 +20,11 @@ use reprisekit::{kit_tr, tr};
 
 pub const CLIENT: (i32, i32) = (340, 260);
 
-const ROWS: Rows = Rows {
-    client: CLIENT,
-    label_w: 64,
-};
+const ROWS: Rows = Rows { client: CLIENT, label_w: 64 };
 const NOTE: Rect = Rect::new(MARGIN, MARGIN, ROWS.inner_w(), 3 * LINE_H);
 const LIST_LABEL_Y: i32 = NOTE.y + NOTE.height + 8;
-const LIST: Rect = Rect::new(
-    MARGIN,
-    LIST_LABEL_Y + LINE_H + 4,
-    ROWS.inner_w(),
-    6 * listbox::ROW_H + 4,
-);
+const LIST: Rect =
+    Rect::new(MARGIN, LIST_LABEL_Y + LINE_H + 4, ROWS.inner_w(), 6 * listbox::ROW_H + 4);
 const BUTTONS_Y: i32 = LIST.y + LIST.height + 6;
 const RESTORE_W: i32 = 100;
 
@@ -88,16 +81,8 @@ pub fn rows(
     listed
         .iter()
         .map(|l| match entry_for(apps, l, which) {
-            Some(a) => Row {
-                name: a.name.clone(),
-                icon: a.icon.clone(),
-                detail: l.clone(),
-            },
-            None => Row {
-                name: l.clone(),
-                icon: None,
-                detail: String::new(),
-            },
+            Some(a) => Row { name: a.name.clone(), icon: a.icon.clone(), detail: l.clone() },
+            None => Row { name: l.clone(), icon: None, detail: String::new() },
         })
         .collect()
 }
@@ -137,10 +122,7 @@ impl PromptsDialog {
             Item::new(
                 PROGRAMS,
                 LIST,
-                Control::ListBox {
-                    list: ListBox::new(Vec::new(), None),
-                    icons: Vec::new(),
-                },
+                Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
             ),
             Rows::button(ADD, MARGIN, BUTTONS_Y, &tr!("promptsdlg-add"), false),
             Rows::button(
@@ -214,10 +196,7 @@ impl PromptsDialog {
     pub fn set_icons(&mut self, get: &mut dyn FnMut(&str) -> Option<Canvas>) {
         let icons = (self.rows.iter())
             .map(|r| {
-                (r.icon.as_deref())
-                    .and_then(&mut *get)
-                    .or_else(|| get(PROGRAM_ICON))
-                    .map(Rc::new)
+                (r.icon.as_deref()).and_then(&mut *get).or_else(|| get(PROGRAM_ICON)).map(Rc::new)
             })
             .collect();
         if let Some(Control::ListBox { icons: at, .. }) =
@@ -354,18 +333,8 @@ mod tests {
 
     fn apps() -> Vec<AppEntry> {
         vec![
-            app(
-                "org.kde.ksecretd.desktop",
-                "KDE Wallet Service",
-                "ksecretd",
-                "kwalletmanager",
-            ),
-            app(
-                "org.example.Vault.desktop",
-                "Vault",
-                "/opt/vault/bin/vault-ask --prompt",
-                "vault",
-            ),
+            app("org.kde.ksecretd.desktop", "KDE Wallet Service", "ksecretd", "kwalletmanager"),
+            app("org.example.Vault.desktop", "Vault", "/opt/vault/bin/vault-ask --prompt", "vault"),
             app("org.example.Ask.desktop", "Ask", "ask-pass", "ask"),
         ]
     }
@@ -389,10 +358,7 @@ mod tests {
     }
 
     fn lit(d: &PromptsDialog, id: &str) -> bool {
-        matches!(
-            d.form.item(id).map(|i| &i.control),
-            Some(Control::Button { enabled: true, .. })
-        )
+        matches!(d.form.item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
     }
 
     fn pick(d: &mut PromptsDialog, i: usize) {
@@ -441,11 +407,7 @@ mod tests {
         let mut d = dialog(DEFAULT_PROMPTS);
         assert_eq!(
             shown(&d),
-            (
-                strings(&["KDE Wallet Service", "kiod6"]),
-                strings(&["ksecretd", ""]),
-                None
-            )
+            (strings(&["KDE Wallet Service", "kiod6"]), strings(&["ksecretd", ""]), None)
         );
         assert!(!lit(&d, REMOVE) && !lit(&d, RESTORE));
         assert!(lit(&d, ADD) && lit(&d, OK));
@@ -477,10 +439,7 @@ mod tests {
         d.event(form::Event::Pressed(RESTORE));
         assert_eq!(d.listed, DEFAULT_PROMPTS);
         assert!(!lit(&d, RESTORE) && !lit(&d, REMOVE));
-        assert_eq!(
-            d.event(form::Event::Pressed(OK)),
-            Outcome::Accept(defaults())
-        );
+        assert_eq!(d.event(form::Event::Pressed(OK)), Outcome::Accept(defaults()));
     }
 
     #[test]
@@ -523,10 +482,7 @@ mod tests {
         let shim = dir.path().join("ask-pass");
         std::fs::write(&shim, b"#!/bin/sh\nexec ask-pass-qt \"$@\"\n").unwrap();
         let why = program_file(&shim).unwrap_err();
-        assert!(
-            why.contains("script"),
-            "the refusal says it is a script: {why}"
-        );
+        assert!(why.contains("script"), "the refusal says it is a script: {why}");
     }
 
     #[test]
@@ -541,10 +497,7 @@ mod tests {
             );
         }
         let at = |id| d.form.item(id).unwrap().rect;
-        assert!(
-            at(ADD).bottom() + 8 <= at(OK).y,
-            "the list's buttons clear OK"
-        );
+        assert!(at(ADD).bottom() + 8 <= at(OK).y, "the list's buttons clear OK");
         assert_eq!(at(RESTORE).right(), at(PROGRAMS).right());
     }
 }

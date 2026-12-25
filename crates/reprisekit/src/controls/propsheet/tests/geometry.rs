@@ -65,11 +65,7 @@ fn folder_page(id: &'static str) -> Form {
         Item::new(
             "label",
             Rect::new(20, 50, 100, 13),
-            Control::Label {
-                text: "Type:".into(),
-                enabled: true,
-                align: Align::Left,
-            },
+            Control::Label { text: "Type:".into(), enabled: true, align: Align::Left },
         ),
         Item::new(
             id,
@@ -84,11 +80,7 @@ fn folder_page(id: &'static str) -> Form {
         Item::new(
             "adv",
             Rect::new(250, 70, BUTTON_W, BUTTON_H),
-            Control::Button {
-                label: "Ad&vanced...".into(),
-                enabled: true,
-                default: false,
-            },
+            Control::Button { label: "Ad&vanced...".into(), enabled: true, default: false },
         ),
     ])
 }
@@ -96,11 +88,7 @@ fn folder_page(id: &'static str) -> Form {
 fn folder_sheet() -> PropSheet {
     PropSheet::new(
         &["General", "Sharing", "Customize"],
-        vec![
-            folder_page("ro"),
-            folder_page("share"),
-            folder_page("custom"),
-        ],
+        vec![folder_page("ro"), folder_page("share"), folder_page("custom")],
         FOLDER_SIZE,
     )
 }
@@ -111,23 +99,14 @@ fn folder_properties_geometry() {
     let px = Theme::default().fonts.size_px;
     let l = folder_sheet().layout(&text, px);
     assert_eq!(l.tabs[0].y, FOLDER_STRIP_Y);
-    assert_eq!(
-        l.tabs[0].x, FOLDER_PAGE_LEFT,
-        "the open tab starts at the margin"
-    );
+    assert_eq!(l.tabs[0].x, FOLDER_PAGE_LEFT, "the open tab starts at the margin");
     assert_eq!((l.page.x, l.page.y), (FOLDER_PAGE_LEFT, FOLDER_PAGE_TOP));
     assert_eq!(l.page.right() - 1, FOLDER_PAGE_RIGHT);
     assert_eq!(l.page.bottom() - 1, FOLDER_PAGE_BOTTOM);
     for r in [l.ok, l.cancel, l.apply] {
-        assert_eq!(
-            (r.width, r.height, r.y),
-            (BUTTON_W, BUTTON_H, FOLDER_BUTTON_Y)
-        );
+        assert_eq!((r.width, r.height, r.y), (BUTTON_W, BUTTON_H, FOLDER_BUTTON_Y));
     }
-    assert_eq!(
-        (l.ok.x, l.cancel.x, l.apply.x),
-        (FOLDER_OK_X, FOLDER_CANCEL_X, FOLDER_APPLY_X)
-    );
+    assert_eq!((l.ok.x, l.cancel.x, l.apply.x), (FOLDER_OK_X, FOLDER_CANCEL_X, FOLDER_APPLY_X));
     assert_eq!(l.apply.right(), FOLDER_SIZE.0 - MARGIN);
     assert_eq!(l.cancel.x - l.ok.right(), BUTTON_PITCH - BUTTON_W);
 }
@@ -136,10 +115,9 @@ fn folder_properties_geometry() {
 fn the_same_rule_gives_the_compositors_sheets() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
-    for (size, want_page, want_buttons) in [
-        (BIN, BIN_PAGE, BIN_BUTTONS),
-        (DISPLAY, DISPLAY_PAGE, DISPLAY_BUTTONS),
-    ] {
+    for (size, want_page, want_buttons) in
+        [(BIN, BIN_PAGE, BIN_BUTTONS), (DISPLAY, DISPLAY_PAGE, DISPLAY_BUTTONS)]
+    {
         let mut s = folder_sheet();
         s.size = size;
         let l = s.layout(&text, px);
@@ -214,11 +192,9 @@ fn the_sheet_buttons_hang_under_the_sheet_outside_the_page_panel() {
     let mut tree = Tree::window("T", s.size);
     let (panel, _) = s.access(&mut tree, ROOT, &text, 11);
     let children = |id| tree.get(id).unwrap().children().to_vec();
-    for (role, name) in [
-        (Role::DefaultButton, "OK"),
-        (Role::Button, "Cancel"),
-        (Role::Button, "Apply"),
-    ] {
+    for (role, name) in
+        [(Role::DefaultButton, "OK"), (Role::Button, "Cancel"), (Role::Button, "Apply")]
+    {
         let b = tree.find(role, name).expect(name);
         assert!(children(ROOT).contains(&b), "{name} is the sheet's");
         assert!(!children(panel).contains(&b), "{name} is not the page's");
@@ -248,10 +224,7 @@ fn alt_a_presses_apply_only_when_it_is_live() {
     assert_eq!(s.key(form::Key::Char('A'), None), Event::Apply);
     assert_eq!(s.key(form::Key::Char('a'), None), Event::Apply);
     // A letter the page wants still goes to the page: "&Read-only".
-    assert_eq!(
-        s.key(form::Key::Char('r'), None),
-        Event::Page(0, form::Event::Changed("ro"))
-    );
+    assert_eq!(s.key(form::Key::Char('r'), None), Event::Page(0, form::Event::Changed("ro")));
     assert_eq!(s.key(form::Key::Char('z'), None), Event::None);
 }
 
@@ -265,39 +238,15 @@ fn draws_the_folder_sheets_frames_and_buttons() {
     let mut c = Canvas::new(FOLDER_SIZE.0 as u32, FOLDER_SIZE.1 as u32);
     c.fill_rect(c.bounds(), cs.button_face);
     draw(&mut c, &text, &classic_paint(cs, 1), &s, false, px);
-    assert_eq!(
-        c.get(FOLDER_PAGE_LEFT, FOLDER_PAGE_TOP + 40),
-        cs.button_hilight.argb()
-    );
-    assert_eq!(
-        c.get(FOLDER_PAGE_RIGHT, FOLDER_PAGE_TOP + 40),
-        cs.button_dk_shadow.argb()
-    );
-    assert_eq!(
-        c.get(FOLDER_PAGE_LEFT + 40, FOLDER_PAGE_BOTTOM),
-        cs.button_dk_shadow.argb()
-    );
-    assert_eq!(
-        c.get(FOLDER_PAGE_LEFT, FOLDER_STRIP_Y + 12),
-        cs.button_hilight.argb()
-    );
-    assert_eq!(
-        c.get(FOLDER_PAGE_RIGHT - 20, FOLDER_PAGE_TOP),
-        cs.button_hilight.argb()
-    );
+    assert_eq!(c.get(FOLDER_PAGE_LEFT, FOLDER_PAGE_TOP + 40), cs.button_hilight.argb());
+    assert_eq!(c.get(FOLDER_PAGE_RIGHT, FOLDER_PAGE_TOP + 40), cs.button_dk_shadow.argb());
+    assert_eq!(c.get(FOLDER_PAGE_LEFT + 40, FOLDER_PAGE_BOTTOM), cs.button_dk_shadow.argb());
+    assert_eq!(c.get(FOLDER_PAGE_LEFT, FOLDER_STRIP_Y + 12), cs.button_hilight.argb());
+    assert_eq!(c.get(FOLDER_PAGE_RIGHT - 20, FOLDER_PAGE_TOP), cs.button_hilight.argb());
     assert_eq!(c.get(FOLDER_OK_X, FOLDER_BUTTON_Y), cs.button_text.argb());
-    assert_eq!(
-        c.get(FOLDER_CANCEL_X, FOLDER_BUTTON_Y),
-        cs.button_hilight.argb()
-    );
-    assert_eq!(
-        c.get(FOLDER_APPLY_X, FOLDER_BUTTON_Y),
-        cs.button_hilight.argb()
-    );
-    assert_eq!(
-        c.get(FOLDER_APPLY_X + BUTTON_W - 1, FOLDER_BUTTON_Y),
-        cs.button_dk_shadow.argb()
-    );
+    assert_eq!(c.get(FOLDER_CANCEL_X, FOLDER_BUTTON_Y), cs.button_hilight.argb());
+    assert_eq!(c.get(FOLDER_APPLY_X, FOLDER_BUTTON_Y), cs.button_hilight.argb());
+    assert_eq!(c.get(FOLDER_APPLY_X + BUTTON_W - 1, FOLDER_BUTTON_Y), cs.button_dk_shadow.argb());
 }
 
 #[test]
@@ -310,14 +259,7 @@ fn render_propsheet_folder() {
     let (w, h) = s.size;
     let mut c = Canvas::new(w as u32, h as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        &s,
-        true,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &s, true, theme.fonts.size_px);
     crate::raster::write_preview(&c, "propsheet-folder.png");
 }
 
@@ -330,14 +272,7 @@ fn render_propsheet() {
     let (w, h) = s.size;
     let mut c = Canvas::new(w as u32, h as u32);
     c.fill_rect(c.bounds(), theme.colors.button_face);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        &s,
-        true,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &s, true, theme.fonts.size_px);
     crate::raster::write_preview(&c, "propsheet.png");
 }
 
@@ -346,10 +281,7 @@ fn preview_sheet() -> PropSheet {
         Item::new(
             "device_group",
             Rect::new(14, 40, 321, 60),
-            Control::Group {
-                title: "Device volume".into(),
-                enabled: true,
-            },
+            Control::Group { title: "Device volume".into(), enabled: true },
         ),
         Item::new(
             "volume",
@@ -359,12 +291,7 @@ fn preview_sheet() -> PropSheet {
         Item::new(
             "mute",
             Rect::new(224, 66, 13, 13),
-            Control::Check {
-                label: "&Mute".into(),
-                checked: false,
-                enabled: true,
-                mixed: None,
-            },
+            Control::Check { label: "&Mute".into(), checked: false, enabled: true, mixed: None },
         ),
         Item::new(
             "hint",
@@ -377,9 +304,5 @@ fn preview_sheet() -> PropSheet {
         ),
     ]);
     let blank = Form::new(vec![]);
-    PropSheet::new(
-        &["Volume", "Sounds", "Audio"],
-        vec![page, blank.clone(), blank],
-        (361, 292),
-    )
+    PropSheet::new(&["Volume", "Sounds", "Audio"], vec![page, blank.clone(), blank], (361, 292))
 }

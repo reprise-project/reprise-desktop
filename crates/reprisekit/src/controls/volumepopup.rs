@@ -216,10 +216,7 @@ pub enum Pick {
 
 fn volume_bar(pos: usize, boost: bool) -> TrackBar {
     let count = if boost { BOOST_STEPS } else { STEPS };
-    TrackBar::new(pos, count)
-        .paged(4, 2)
-        .untick()
-        .boosted(boost.then_some(STEPS - 1))
+    TrackBar::new(pos, count).paged(4, 2).untick().boosted(boost.then_some(STEPS - 1))
 }
 
 impl Column {
@@ -252,9 +249,7 @@ impl Column {
 }
 
 fn app_outputs(mix: &Mix) -> Vec<String> {
-    std::iter::once(default().to_string())
-        .chain(mix.outputs.iter().cloned())
-        .collect()
+    std::iter::once(default().to_string()).chain(mix.outputs.iter().cloned()).collect()
 }
 
 fn app_output(a: &AppLevel) -> usize {
@@ -374,11 +369,7 @@ impl VolumePopup {
             Some((names.clone(), Some(app_output(a))))
         };
         for c in columns.iter_mut().filter(|c| c.meter.is_some()) {
-            let kept = self
-                .columns
-                .iter()
-                .find(|o| o.key == c.key)
-                .and_then(|o| o.meter);
+            let kept = self.columns.iter().find(|o| o.key == c.key).and_then(|o| o.meter);
             c.meter = kept.or(c.meter);
         }
         let remap = Remap::sync(&mut self.columns, &mut columns, held, rows, LIST_ROWS);

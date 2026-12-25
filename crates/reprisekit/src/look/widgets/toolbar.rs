@@ -64,15 +64,8 @@ pub fn draw_glass_separator(c: &mut Canvas, p: &Paint, big: bool, r: Rect) {
 /// How far a button's icon, label and arrow move right and down.
 pub fn content_shift(p: &Paint, state: State) -> i32 {
     let latched = matches!(state, State::Checked | State::CheckedHot);
-    let styled = p
-        .look
-        .style()
-        .is_some_and(|st| st.part(Part::ToolbarButton).is_some());
-    if state == State::Pressed || (latched && styled) {
-        p.s
-    } else {
-        0
-    }
+    let styled = p.look.style().is_some_and(|st| st.part(Part::ToolbarButton).is_some());
+    if state == State::Pressed || (latched && styled) { p.s } else { 0 }
 }
 
 pub fn draw_label(

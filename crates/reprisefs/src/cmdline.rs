@@ -5,9 +5,7 @@ const SHOWN_MAX: usize = 32;
 
 /// `s` without control characters and cut to [`SHOWN_MAX`]; None when nothing is left.
 pub fn clean(s: &str) -> Option<String> {
-    let s: String = (s.chars().filter(|c| !c.is_control()))
-        .take(SHOWN_MAX)
-        .collect();
+    let s: String = (s.chars().filter(|c| !c.is_control())).take(SHOWN_MAX).collect();
     (!s.trim().is_empty()).then_some(s)
 }
 
@@ -21,19 +19,14 @@ pub fn hint(argv: &[&str]) -> Option<String> {
         "--" => (false, *rest.next()?),
         a => (false, a),
     };
-    let words: Vec<&str> = (text.split_whitespace())
-        .take_while(|w| !may_be_secret(w))
-        .collect();
+    let words: Vec<&str> = (text.split_whitespace()).take_while(|w| !may_be_secret(w)).collect();
     let mut h = words.join(" ");
     if !script {
         let path = h.split(['?', '#']).next().unwrap_or(&h);
         let name = path.trim_end_matches('/').rsplit('/').next();
         h = name.unwrap_or(path).to_string();
     }
-    if h.contains('@')
-        || h.split_once(':')
-            .is_some_and(|(_, after)| !after.is_empty())
-    {
+    if h.contains('@') || h.split_once(':').is_some_and(|(_, after)| !after.is_empty()) {
         return None;
     }
     clean(&h)
@@ -52,9 +45,7 @@ fn may_be_secret(word: &str) -> bool {
     word.starts_with('-')
         || word.contains('=')
         || word.contains("://")
-        || std::iter::once(word)
-            .chain(after_users)
-            .any(|w| path_on_host(w) == Some(true))
+        || std::iter::once(word).chain(after_users).any(|w| path_on_host(w) == Some(true))
 }
 
 /// Not a folder: an address, a name with a port, or one that ends as a domain does.
@@ -62,9 +53,7 @@ fn is_host(s: &str) -> bool {
     let (name, port) = s.rsplit_once(':').unwrap_or((s, ""));
     let domain = || {
         let labels: Vec<&str> = name.split('.').collect();
-        let ends = labels
-            .last()
-            .is_some_and(|l| l.len() > 1 && l.chars().all(char::is_alphabetic));
+        let ends = labels.last().is_some_and(|l| l.len() > 1 && l.chars().all(char::is_alphabetic));
         labels.len() > 1 && ends && labels.iter().all(|l| !l.is_empty())
     };
     let digits = !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit());
@@ -86,10 +75,7 @@ mod tests {
             hint_of("/usr/bin/node --max-old-space-size=64 /srv/app/server.js"),
             Some("server.js".into())
         );
-        assert_eq!(
-            hint_of("/usr/bin/python3 -m http.server 8765"),
-            Some("http.server".into())
-        );
+        assert_eq!(hint_of("/usr/bin/python3 -m http.server 8765"), Some("http.server".into()));
         assert_eq!(hint_of("/usr/bin/sh -c x"), Some("x".into()));
         assert_eq!(
             hint(&["sh", "-c", "mysql --password=x db"]),
@@ -102,24 +88,13 @@ mod tests {
             Some("import time; time.sleep(3000)".into())
         );
         assert_eq!(hint(&["sh", "-c", &"y".repeat(50)]), Some("y".repeat(32)));
-        assert_eq!(
-            hint_of("/usr/bin/foot --server"),
-            None,
-            "a bare flag tells nothing"
-        );
+        assert_eq!(hint_of("/usr/bin/foot --server"), None, "a bare flag tells nothing");
         assert_eq!(hint_of("bash"), None);
         assert_eq!(hint_of("/usr/bin/prog --password=hunter2"), None);
-        assert_eq!(
-            hint_of("/usr/bin/prog --token=8f3a00 build"),
-            Some("build".into())
-        );
+        assert_eq!(hint_of("/usr/bin/prog --token=8f3a00 build"), Some("build".into()));
         assert_eq!(hint_of("/usr/bin/sshpass -p secret ssh host"), None);
         assert_eq!(hint_of("ssh -- box"), Some("box".into()));
-        assert_eq!(
-            hint_of("/usr/bin/python3 -u serve.py"),
-            None,
-            "a short flag may take a value"
-        );
+        assert_eq!(hint_of("/usr/bin/python3 -u serve.py"), None, "a short flag may take a value");
         assert_eq!(hint_of("/usr/bin/curl user:pass@host"), None);
         assert_eq!(hint_of("/usr/bin/mysql root:secret"), None);
         assert_eq!(hint(&["prog", "a\u{1b}[31mb"]), Some("a[31mb".into()));
@@ -135,15 +110,9 @@ mod tests {
             (&["watch", "run\n-psecret"], Some("run")),
             (&["watch", "deploy TOKEN=abc now"], Some("deploy")),
             (&["watch", "curl https://host.example/SECRET"], Some("curl")),
-            (
-                &["curl", "https://hooks.example/services/T0/B0/SECRET"],
-                None,
-            ),
+            (&["curl", "https://hooks.example/services/T0/B0/SECRET"], None),
             (&["wget", "https://host.example/get?token=abc"], None),
-            (
-                &["sh", "-c", "curl https://host.example/SECRET"],
-                Some("curl"),
-            ),
+            (&["sh", "-c", "curl https://host.example/SECRET"], Some("curl")),
             (&["make", "deploy", "DEPLOY_TOKEN=abc"], Some("deploy")),
             (&["sleep", "300"], Some("300")),
             (&["less", "/srv/my notes/to do.txt"], Some("to do.txt")),
@@ -157,10 +126,7 @@ mod tests {
             (&["curl", "user@nas/hooks/SECRET"], None),
             (&["curl", "hooks.example/@user/SECRET"], None),
             (&["less", "@types/node/index.d.ts"], Some("index.d.ts")),
-            (
-                &["sh", "-c", "curl hooks.example/services/SECRET"],
-                Some("curl"),
-            ),
+            (&["sh", "-c", "curl hooks.example/services/SECRET"], Some("curl")),
             (&["less", "../notes/to-do.txt"], Some("to-do.txt")),
             (&["less", ".config/reprise.conf"], Some("reprise.conf")),
             (&["less", "linux-6.1/README"], Some("README")),

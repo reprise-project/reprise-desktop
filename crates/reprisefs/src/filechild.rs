@@ -137,34 +137,21 @@ mod tests {
 
     #[test]
     fn an_answer_printed_on_a_clean_exit_is_a_pick() {
-        let out = Output {
-            paths: vec![b"/tmp/a.pdf".to_vec()],
-            filter: Some(1),
-            choices: vec![],
-        };
+        let out = Output { paths: vec![b"/tmp/a.pdf".to_vec()], filter: Some(1), choices: vec![] };
         let text = toml::to_string(&out).unwrap();
-        assert_eq!(
-            run("cat >/dev/null; printf %s \"$1\"", &text),
-            Answer::Picked(out)
-        );
+        assert_eq!(run("cat >/dev/null; printf %s \"$1\"", &text), Answer::Picked(out));
     }
 
     #[test]
     fn a_clean_exit_with_nothing_picked_is_a_cancel() {
         assert_eq!(run("cat >/dev/null", ""), Answer::Cancelled);
         let none = toml::to_string(&Output::default()).unwrap();
-        assert_eq!(
-            run("cat >/dev/null; printf %s \"$1\"", &none),
-            Answer::Cancelled
-        );
+        assert_eq!(run("cat >/dev/null; printf %s \"$1\"", &none), Answer::Cancelled);
     }
 
     #[test]
     fn a_failed_or_killed_child_is_a_failure_not_a_cancel() {
-        assert!(matches!(
-            run("cat >/dev/null; exit 3", ""),
-            Answer::Failed(_)
-        ));
+        assert!(matches!(run("cat >/dev/null; exit 3", ""), Answer::Failed(_)));
         assert!(matches!(run("kill -9 $$", ""), Answer::Failed(_)));
     }
 }

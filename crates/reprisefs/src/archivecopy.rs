@@ -40,19 +40,9 @@ pub fn set_origin(copy: &Path, archive: &Path, entry: &Path) -> io::Result<()> {
 pub(crate) fn set_xattr(dir: &CStr, name: &CStr, value: &[u8]) -> io::Result<()> {
     // SAFETY: `dir` and `name` are NUL-terminated, and `value` is valid for its length.
     let set = unsafe {
-        libc::setxattr(
-            dir.as_ptr(),
-            name.as_ptr(),
-            value.as_ptr().cast(),
-            value.len(),
-            0,
-        )
+        libc::setxattr(dir.as_ptr(), name.as_ptr(), value.as_ptr().cast(), value.len(), 0)
     };
-    if set == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
+    if set == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 pub(crate) fn remove_xattr(dir: &CStr, name: &CStr) -> io::Result<()> {
@@ -66,14 +56,8 @@ pub(crate) fn remove_xattr(dir: &CStr, name: &CStr) -> io::Result<()> {
 pub(crate) fn get_xattr(dir: &CStr, name: &CStr) -> Option<PathBuf> {
     let mut buf = vec![0u8; libc::PATH_MAX as usize];
     // SAFETY: `dir` and `name` are NUL-terminated, and `buf` is writable for its length.
-    let got = unsafe {
-        libc::getxattr(
-            dir.as_ptr(),
-            name.as_ptr(),
-            buf.as_mut_ptr().cast(),
-            buf.len(),
-        )
-    };
+    let got =
+        unsafe { libc::getxattr(dir.as_ptr(), name.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
     buf.truncate(usize::try_from(got).ok()?);
     Some(PathBuf::from(OsString::from_vec(buf)))
 }
@@ -153,9 +137,7 @@ pub fn rewrite_copy(copy: &Path, bytes: &[u8]) -> io::Result<()> {
     crate::archive::rewriting(copy, || {
         let mode = std::fs::Permissions::from_mode(0o444);
         let (mut f, tmp) = crate::ops::create_temp_beside(copy, Some(mode))?;
-        let written = f
-            .write_all(bytes)
-            .and_then(|()| std::fs::rename(&tmp, copy));
+        let written = f.write_all(bytes).and_then(|()| std::fs::rename(&tmp, copy));
         if written.is_err() {
             let _ = std::fs::remove_file(&tmp);
         }
@@ -189,9 +171,7 @@ pub fn lasting_background(picture: &Path) -> io::Result<PathBuf> {
     let dir = reprisexdg::data_home()
         .ok_or_else(|| io::Error::other(tr!("background-no-data-dir")))?
         .join("reprise/backgrounds");
-    let name = picture
-        .file_name()
-        .ok_or_else(|| io::Error::other(tr!("background-no-name")))?;
+    let name = picture.file_name().ok_or_else(|| io::Error::other(tr!("background-no-name")))?;
     // The config holds the path as UTF-8.
     let name = OsString::from(name.to_string_lossy().into_owned());
     let bytes = std::fs::read(picture)?;

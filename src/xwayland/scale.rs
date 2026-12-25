@@ -49,9 +49,7 @@ pub(super) fn xft_dpi(scale: u32) -> u32 {
 /// In 1024ths of a dpi, as XSETTINGS carry it; None unless `value` is a number from 1 to 4096.
 pub(super) fn dpi_in_1024ths(value: &str) -> Option<i32> {
     let dpi: f64 = value.trim().parse().ok()?;
-    (1.0..=4096.0)
-        .contains(&dpi)
-        .then(|| (dpi * 1024.0).round() as i32)
+    (1.0..=4096.0).contains(&dpi).then(|| (dpi * 1024.0).round() as i32)
 }
 
 /// `RESOURCE_MANAGER`'s text `resources` with its `Xft.dpi` line set to `value`, or dropped for
@@ -86,9 +84,7 @@ pub(crate) fn hold_cursor_scale(image: &CursorImageStatus) {
         return;
     };
     with_states(surface, |s| {
-        let held = s
-            .data_map
-            .get_or_insert_threadsafe(|| CursorScale(Mutex::new(scale)));
+        let held = s.data_map.get_or_insert_threadsafe(|| CursorScale(Mutex::new(scale)));
         *lock(&held.0) = scale;
     });
 }
@@ -96,10 +92,7 @@ pub(crate) fn hold_cursor_scale(image: &CursorImageStatus) {
 /// How much larger than its client-scaled size cursor `surface` is drawn: the scale
 /// [`hold_cursor_scale`] kept for Xwayland's cursor, else 1.
 pub(crate) fn cursor_scale(surface: &WlSurface) -> f64 {
-    with_states(surface, |s| {
-        (s.data_map.get::<CursorScale>()).map(|c| *lock(&c.0))
-    })
-    .unwrap_or(1.0)
+    with_states(surface, |s| (s.data_map.get::<CursorScale>()).map(|c| *lock(&c.0))).unwrap_or(1.0)
 }
 
 /// Sets `client`'s scale to `scale`; the scale it had when that changed it.
@@ -146,10 +139,8 @@ impl State {
                 o.change_current_state(None, None, None, None);
             }
             let at = |v: i32| (f64::from(v) * old / scale).round() as i32;
-            let held: Vec<_> = (self.windows.iter())
-                .filter(|w| self.layout_holds(w.id))
-                .map(|w| w.id)
-                .collect();
+            let held: Vec<_> =
+                (self.windows.iter()).filter(|w| self.layout_holds(w.id)).map(|w| w.id).collect();
             for w in &mut self.windows {
                 let Kind::X11(x) = &w.kind else {
                     continue;
@@ -297,24 +288,14 @@ mod tests {
     }
 
     fn xid(h: &Harness, w: WindowId) -> u32 {
-        (h.state.win(w))
-            .and_then(|w| w.x11())
-            .map(|x| x.window_id())
-            .expect("an X11 window")
+        (h.state.win(w)).and_then(|w| w.x11()).map(|x| x.window_id()).expect("an X11 window")
     }
 
     /// Where X puts window `xid` on its root, and its size, in X pixels.
     fn x_rect(conn: &RustConnection, root: u32, xid: u32) -> (i32, i32, i32, i32) {
-        let at = (conn.translate_coordinates(xid, root, 0, 0).unwrap())
-            .reply()
-            .unwrap();
+        let at = (conn.translate_coordinates(xid, root, 0, 0).unwrap()).reply().unwrap();
         let geo = conn.get_geometry(xid).unwrap().reply().unwrap();
-        (
-            at.dst_x.into(),
-            at.dst_y.into(),
-            geo.width.into(),
-            geo.height.into(),
-        )
+        (at.dst_x.into(), at.dst_y.into(), geo.width.into(), geo.height.into())
     }
 
     fn x_pointer(conn: &RustConnection, root: u32) -> (i32, i32) {
@@ -350,10 +331,8 @@ mod tests {
     /// bytes.
     fn xsettings_all(conn: &RustConnection) -> (u32, Vec<(String, u32, XValue)>) {
         let atom = |name: &[u8]| conn.intern_atom(false, name).unwrap().reply().unwrap().atom;
-        let owner = (conn.get_selection_owner(atom(b"_XSETTINGS_S0")).unwrap())
-            .reply()
-            .unwrap()
-            .owner;
+        let owner =
+            (conn.get_selection_owner(atom(b"_XSETTINGS_S0")).unwrap()).reply().unwrap().owner;
         assert_ne!(owner, x11rb::NONE, "a window owns _XSETTINGS_S0");
         let settings = atom(b"_XSETTINGS_SETTINGS");
         let b = (conn.get_property(false, owner, settings, settings, 0, 1 << 12))
@@ -467,11 +446,7 @@ mod tests {
         let w = h.map_x11(&x, "test.sharp", 400, 300);
         h.x11_settle(w);
         let win = h.state.win(w).unwrap();
-        assert_eq!(
-            win.client_size(),
-            (200, 150),
-            "400x300 X pixels in the layout"
-        );
+        assert_eq!(win.client_size(), (200, 150), "400x300 X pixels in the layout");
         let (cx, cy) = win.client_origin();
         let frame = win.frame_rect();
         assert!(
@@ -488,9 +463,7 @@ mod tests {
         let got = x_answer(&mut h, &x, &want, |c| x_pointer(c, x.root()));
         assert_eq!(got, want, "the pointer reaches X at twice its layout point");
 
-        let got = x_answer(&mut h, &x, &"Xft.dpi:\t192\n".to_string(), |c| {
-            resources(c, x.root())
-        });
+        let got = x_answer(&mut h, &x, &"Xft.dpi:\t192\n".to_string(), |c| resources(c, x.root()));
         assert_eq!(got, "Xft.dpi:\t192\n", "toolkits are told 96 dpi per scale");
         let got = x_answer(&mut h, &x, &published(2, 2), xsettings);
         assert_eq!(got, published(2, 2), "XSETTINGS says scale 2 at 192 dpi");
@@ -569,8 +542,7 @@ mod tests {
         let conn = x.conn();
         conn.xfixes_query_version(5, 0).unwrap().reply().unwrap();
         conn.xfixes_hide_cursor(id).unwrap();
-        conn.warp_pointer(x11rb::NONE, id, 0, 0, 0, 0, 300, 100)
-            .unwrap();
+        conn.warp_pointer(x11rb::NONE, id, 0, 0, 0, 0, 300, 100).unwrap();
         conn.flush().unwrap();
         let main = h.state.win(w).unwrap().wl_surface().clone();
         h.until("Xwayland locks the pointer with a hint", |s| {
@@ -595,11 +567,7 @@ mod tests {
         let push = Point::from((40.0, 40.0));
         h.state.pointer_moved(push, (push, push), InputTime::now());
         let held = Point::from((f64::from(cx + 50), f64::from(cy + 25)));
-        assert_eq!(
-            h.state.pointer_location(),
-            held,
-            "the lock holds the pointer"
-        );
+        assert_eq!(h.state.pointer_location(), held, "the lock holds the pointer");
         // Xwayland moves the pointer it draws by the motion, 80x80 X pixels, and hints there.
         let moved = Some(Point::from((190.0, 90.0)));
         h.until("Xwayland hints where the motion took its pointer", |s| {
@@ -609,10 +577,7 @@ mod tests {
         h.state.drop_window_focus();
         h.run_for(20);
         h.state.refresh_constraint();
-        assert_eq!(
-            h.state.pointers.constrained, None,
-            "the window lost the keys"
-        );
+        assert_eq!(h.state.pointers.constrained, None, "the window lost the keys");
         assert_eq!(
             h.state.pointer_location(),
             Point::from((f64::from(cx + 190), f64::from(cy + 90))),
@@ -632,10 +597,7 @@ mod tests {
         h.state.open_overview();
         h.run_for(20);
         h.state.refresh_constraint();
-        assert_eq!(
-            h.state.pointers.constrained, None,
-            "free under the overview"
-        );
+        assert_eq!(h.state.pointers.constrained, None, "free under the overview");
         assert_eq!(
             h.state.pointer_location(),
             Point::from((f64::from(cx + 150), f64::from(cy + 50))),
@@ -659,10 +621,7 @@ mod tests {
         h.state.open_overview();
         h.run_for(20);
         h.state.refresh_constraint();
-        assert_eq!(
-            h.state.pointers.constrained, None,
-            "free under the overview"
-        );
+        assert_eq!(h.state.pointers.constrained, None, "free under the overview");
         assert_eq!(
             h.state.pointer_location(),
             Point::from((f64::from(cx + 150), f64::from(cy + 50))),
@@ -687,10 +646,7 @@ mod tests {
             let (x, y, _, _) = x_rect(c, x.root(), id);
             (x, y)
         });
-        assert_eq!(
-            got, want,
-            "X's origin saturates at 32767 instead of wrapping"
-        );
+        assert_eq!(got, want, "X's origin saturates at 32767 instead of wrapping");
     }
 
     #[test]
@@ -847,10 +803,7 @@ mod tests {
         let w = h.map_x11(&x, "test.ignores", 1800, 1400);
         h.x11_settle(w);
         let (cw, ch) = h.state.win(w).unwrap().client_size();
-        assert!(
-            2 * cw > 1024 && 2 * ch > 768,
-            "{cw}x{ch} doubled passes 1024x768"
-        );
+        assert!(2 * cw > 1024 && 2 * ch > 768, "{cw}x{ch} doubled passes 1024x768");
         let snapped = h.map_x11(&x, "test.snapped", 400, 300);
         h.x11_settle(snapped);
         let out = h.state.scene.outputs()[0].clone();
@@ -883,15 +836,9 @@ mod tests {
         h.until("the window draws its X size at scale 1", |s| {
             s.win(w).unwrap().client_size() != (cw, ch)
         });
-        assert!(
-            h.state.win(w).unwrap().at_x11_kept(),
-            "the window waits at its kept size"
-        );
+        assert!(h.state.win(w).unwrap().at_x11_kept(), "the window waits at its kept size");
         end_kept_wait(&mut h);
-        assert!(
-            h.state.win(w).unwrap().x11_kept.is_none(),
-            "the wait is over"
-        );
+        assert!(h.state.win(w).unwrap().x11_kept.is_none(), "the wait is over");
         drawn(&mut h, w);
         let win = h.state.win(w).unwrap();
         let (f, size) = (win.unshaded_frame(), win.client_size());
@@ -917,10 +864,8 @@ mod tests {
     fn x_watch(h: &mut Harness, x: &X11Client, xid: u32) -> (i32, i32) {
         x_once(h, x, |c| {
             let atom = |name: &[u8]| c.intern_atom(false, name).unwrap().reply().unwrap().atom;
-            let owner = (c.get_selection_owner(atom(b"_XSETTINGS_S0")).unwrap())
-                .reply()
-                .unwrap()
-                .owner;
+            let owner =
+                (c.get_selection_owner(atom(b"_XSETTINGS_S0")).unwrap()).reply().unwrap().owner;
             let watch = |w, mask| {
                 let aux = ChangeWindowAttributesAux::new().event_mask(mask);
                 c.change_window_attributes(w, &aux).unwrap();
@@ -957,13 +902,7 @@ mod tests {
         /// Window `xid`, watched through [`x_watch`], of `x_size` X pixels at `scale`.
         fn new(xid: u32, scale: i32, x_size: (i32, i32), min: Option<(i32, i32)>) -> Self {
             let units = (x_size.0 / scale, x_size.1 / scale);
-            Self {
-                xid,
-                scale,
-                x_size,
-                units,
-                min,
-            }
+            Self { xid, scale, x_size, units, min }
         }
 
         fn configured(&mut self, x_size: (i32, i32)) {
@@ -984,10 +923,7 @@ mod tests {
     fn follow_xsettings(h: &mut Harness, x: &X11Client, windows: &mut [&mut Toolkit], to: i32) {
         let end = std::time::Instant::now() + crate::harness::CEILING;
         let settings = x_once(h, x, |c| {
-            (c.intern_atom(false, b"_XSETTINGS_SETTINGS").unwrap())
-                .reply()
-                .unwrap()
-                .atom
+            (c.intern_atom(false, b"_XSETTINGS_SETTINGS").unwrap()).reply().unwrap().atom
         });
         let px = |v: i32| u32::try_from(v).unwrap();
         let mut asked: Vec<Option<u16>> = vec![None; windows.len()];
@@ -1071,11 +1007,7 @@ mod tests {
         let w = h.map_x11(&x, "test.follows", 600, 400);
         h.x11_settle(w);
         let size = h.state.win(w).unwrap().client_size();
-        assert_eq!(
-            size,
-            (600, 400),
-            "the window's layout size at native scale off"
-        );
+        assert_eq!(size, (600, 400), "the window's layout size at native scale off");
         let snapped = h.map_x11(&x, "test.snapped", 400, 300);
         h.x11_settle(snapped);
         snap_left(&mut h, snapped);
@@ -1175,15 +1107,9 @@ mod tests {
             false => (size.0 * 2, size.1 * 2),
         };
         drawn(h, w);
-        h.until("the window draws its kept X size", |s| {
-            s.win(w).unwrap().client_size() == kept
-        });
+        h.until("the window draws its kept X size", |s| s.win(w).unwrap().client_size() == kept);
         let f = h.state.win(w).unwrap().unshaded_frame();
-        assert_eq!(
-            (f.x, f.y),
-            at,
-            "the window stays at {at:?} at its kept size {kept:?}"
-        );
+        assert_eq!((f.x, f.y), at, "the window stays at {at:?} at its kept size {kept:?}");
     }
 
     #[test]
@@ -1420,11 +1346,7 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         };
-        assert_eq!(
-            got,
-            published(3, 3),
-            "scale 3 at 288 dpi under the next serial"
-        );
+        assert_eq!(got, published(3, 3), "scale 3 at 288 dpi under the next serial");
     }
 
     #[test]
@@ -1438,11 +1360,7 @@ mod tests {
         out.change_current_state(None, None, Some(Scale::Integer(1)), None);
         h.state.update_layout();
         let win = h.state.win(menu).unwrap();
-        assert_eq!(
-            (win.x, win.y),
-            (300, 200),
-            "the menu's layout place at scale 1"
-        );
+        assert_eq!((win.x, win.y), (300, 200), "the menu's layout place at scale 1");
     }
 
     #[test]
@@ -1478,10 +1396,7 @@ mod tests {
         assert_eq!(got, want, "the resources' own Xft.dpi of 120 is back");
         let values = |c: &RustConnection| {
             let (_, settings) = xsettings(c);
-            settings
-                .into_iter()
-                .map(|(n, _, v)| (n, v))
-                .collect::<Vec<_>>()
+            settings.into_iter().map(|(n, _, v)| (n, v)).collect::<Vec<_>>()
         };
         let settings = super::super::xsettings::settings(1, 120 * 1024);
         let want: Vec<_> = settings.map(|(n, v)| (n.to_owned(), v)).into();
@@ -1507,24 +1422,14 @@ mod tests {
 
         h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
         let want = (cx + 50, cy + 25);
-        assert_eq!(
-            x_answer(&mut h, &x, &want, |c| x_pointer(c, x.root())),
-            want
-        );
+        assert_eq!(x_answer(&mut h, &x, &want, |c| x_pointer(c, x.root())), want);
 
         let menu = x_menu(&mut h, &x, (300, 200), (120, 80));
         let win = h.state.win(menu).unwrap();
         assert_eq!((win.x, win.y), (300, 200));
         assert_eq!(win.client_size(), (120, 80));
-        assert!(
-            !resources(x.conn(), x.root()).contains("Xft.dpi"),
-            "the resources are left alone"
-        );
-        assert_eq!(
-            xsettings(x.conn()),
-            (1, vec![]),
-            "XSETTINGS carry only the look"
-        );
+        assert!(!resources(x.conn(), x.root()).contains("Xft.dpi"), "the resources are left alone");
+        assert_eq!(xsettings(x.conn()), (1, vec![]), "XSETTINGS carry only the look");
     }
 
     #[test]
@@ -1558,20 +1463,12 @@ mod tests {
         let bits = conn.generate_id().unwrap();
         conn.create_pixmap(1, bits, x.root(), 16, 16).unwrap();
         let gc = conn.generate_id().unwrap();
-        conn.create_gc(gc, bits, &CreateGCAux::new().foreground(1))
-            .unwrap();
-        let all = Rectangle {
-            x: 0,
-            y: 0,
-            width: 16,
-            height: 16,
-        };
+        conn.create_gc(gc, bits, &CreateGCAux::new().foreground(1)).unwrap();
+        let all = Rectangle { x: 0, y: 0, width: 16, height: 16 };
         conn.poly_fill_rectangle(bits, gc, &[all]).unwrap();
         let cursor = conn.generate_id().unwrap();
-        conn.create_cursor(
-            cursor, bits, bits, 0, 0, 0, 0xffff, 0xffff, 0xffff, hot.0, hot.1,
-        )
-        .unwrap();
+        conn.create_cursor(cursor, bits, bits, 0, 0, 0, 0xffff, 0xffff, 0xffff, hot.0, hot.1)
+            .unwrap();
         conn.change_window_attributes(xid, &ChangeWindowAttributesAux::new().cursor(cursor))
             .unwrap();
         x_once(h, x, |c| {
@@ -1581,9 +1478,7 @@ mod tests {
 
     /// Waits until Xwayland shows the 16x16 cursor `define_cursor` set.
     fn until_defined_cursor(h: &mut Harness) {
-        h.until("Xwayland sets the 16x16 cursor", |s| {
-            x11_cursor(s) == Some(Size::from((16, 16)))
-        });
+        h.until("Xwayland sets the 16x16 cursor", |s| x11_cursor(s) == Some(Size::from((16, 16))));
     }
 
     /// The buffer size of the cursor Xwayland set, once it has one.
@@ -1603,10 +1498,7 @@ mod tests {
     fn cursor_at_2(
         h: &mut Harness,
         renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
-    ) -> (
-        Vec<Rectangle<i32, smithay::utils::Physical>>,
-        Point<i32, smithay::utils::Physical>,
-    ) {
+    ) -> (Vec<Rectangle<i32, smithay::utils::Physical>>, Point<i32, smithay::utils::Physical>) {
         use smithay::backend::renderer::element::Element as _;
         let s = &mut h.state;
         let parts = crate::render::Parts {
@@ -1641,10 +1533,8 @@ mod tests {
             h.pointer_to(f64::from(cx + 50), f64::from(cy + 25));
             until_defined_cursor(&mut h);
 
-            let expected = (
-                vec![Rectangle::new((0, 0).into(), (32, 32).into())],
-                Point::from((22, 22)),
-            );
+            let expected =
+                (vec![Rectangle::new((0, 0).into(), (32, 32).into())], Point::from((22, 22)));
             assert_eq!(
                 cursor_at_2(&mut h, &mut renderer),
                 expected,
@@ -1696,9 +1586,6 @@ mod tests {
             (format!("{kept}Xft.dpi:\t192\n"), Some("120".into()))
         );
         assert_eq!(with_xft_dpi(old, None), (kept.into(), Some("120".into())));
-        assert_eq!(
-            with_xft_dpi("", Some("144")),
-            ("Xft.dpi:\t144\n".into(), None)
-        );
+        assert_eq!(with_xft_dpi("", Some("144")), ("Xft.dpi:\t144\n".into(), None));
     }
 }

@@ -19,13 +19,7 @@ use crate::spifocus::Origin;
 
 use proto::reprise_focus_v1::{self, RepriseFocusV1};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros give cargo no dependency edge on the XML; this makes one.
     const _: &[u8] = include_bytes!("../protocols/reprise-focus-v1.xml");
@@ -190,11 +184,7 @@ pub fn heard(state: &mut State, heard: crate::spifocus::Heard) {
     let at = match heard.who.origin {
         Origin::Surface => (0, 0),
         Origin::Geometry => with_states(&keys, |s| {
-            let g = s
-                .cached_state
-                .get::<SurfaceCachedState>()
-                .current()
-                .geometry;
+            let g = s.cached_state.get::<SurfaceCachedState>().current().geometry;
             g.map_or((0, 0), |g| (g.loc.x, g.loc.y))
         }),
     };
@@ -229,10 +219,8 @@ fn store(state: &mut State, surface: &WlSurface, rect: Option<Rect>, source: Sou
         p.cell(source).replace(now)
     });
     if was != now && state.client_hearing_keys().as_ref() == Some(surface) {
-        let zoomed: Vec<_> = (state.scene.outputs().iter())
-            .filter(|o| state.magnifier.zooms(o))
-            .cloned()
-            .collect();
+        let zoomed: Vec<_> =
+            (state.scene.outputs().iter()).filter(|o| state.magnifier.zooms(o)).cloned().collect();
         for o in &zoomed {
             crate::backend::schedule(state, o);
         }
@@ -276,13 +264,9 @@ impl Dispatch2<RepriseFocusV1, State> for FocusData {
     ) {
         let (surface, rect) = match request {
             reprise_focus_v1::Request::Destroy => return,
-            reprise_focus_v1::Request::Set {
-                surface,
-                x,
-                y,
-                width,
-                height,
-            } => (surface, Some(clamped(Rect::new(x, y, width, height)))),
+            reprise_focus_v1::Request::Set { surface, x, y, width, height } => {
+                (surface, Some(clamped(Rect::new(x, y, width, height))))
+            }
             reprise_focus_v1::Request::Clear { surface } => (surface, None),
         };
         if surface.client().map(|c| c.id()) == Some(client.id()) {
@@ -331,8 +315,7 @@ mod tests {
         h.roundtrip(&mut c);
         let server = h.state.win(t.id).expect("the window").wl_surface().clone();
         let at = |x, y, w, hh| {
-            h.state
-                .surface_rect(&server, Rectangle::new((x, y).into(), (w, hh).into()))
+            h.state.surface_rect(&server, Rectangle::new((x, y).into(), (w, hh).into()))
         };
         assert_eq!(held(&h), at(500, 400, 80, 24), "the reported control");
 
@@ -362,11 +345,7 @@ mod tests {
             .server
             .object_from_protocol_id(&h.state.dh, popup.surface.id().protocol_id())
             .expect("the popup's surface on the compositor's side");
-        assert_eq!(
-            h.state.client_hearing_keys(),
-            Some(server),
-            "the menu takes the keys"
-        );
+        assert_eq!(h.state.client_hearing_keys(), Some(server), "the menu takes the keys");
         assert_eq!(held(&h), reported, "the toplevel's reported control");
     }
 
@@ -385,19 +364,13 @@ mod tests {
         h.roundtrip(&mut c);
         let w = h.state.win(t.id).expect("the window");
         let frame = w.frame_rect();
-        let pid = h
-            .state
-            .surface_pid(w.wl_surface())
-            .expect("the client's pid");
+        let pid = h.state.surface_pid(w.wl_surface()).expect("the client's pid");
         (h, c, frame, u32::try_from(pid).expect("a pid"))
     }
 
     fn heard_at(pid: u32, x: i32, y: i32, w: i32, hh: i32) -> Heard {
         Heard {
-            who: Who {
-                pid,
-                origin: Origin::Surface,
-            },
+            who: Who { pid, origin: Origin::Surface },
             rect: Rect::new(x, y, w, hh),
             at: std::time::Instant::now(),
         }
@@ -405,10 +378,7 @@ mod tests {
 
     /// From the coordinates of the surface hearing the keys.
     fn on_screen(h: &Harness, x: i32, y: i32, w: i32, hh: i32) -> Option<Rect> {
-        let keys = h
-            .state
-            .client_hearing_keys()
-            .expect("a surface hears the keys");
+        let keys = h.state.client_hearing_keys().expect("a surface hears the keys");
         (h.state).surface_rect(&keys, Rectangle::new((x, y).into(), (w, hh).into()))
     }
 
@@ -445,18 +415,10 @@ mod tests {
         let late = heard_at(pid, 500, 400, 80, 24);
         let late = heard_before_the_keys(&h, late, HEARD_EARLY + Duration::from_millis(1));
         crate::focusproto::heard(&mut h.state, late);
-        assert_eq!(
-            held(&h),
-            Some(frame_b),
-            "the first window's focus came late"
-        );
+        assert_eq!(held(&h), Some(frame_b), "the first window's focus came late");
 
         crate::focusproto::heard(&mut h.state, heard_at(pid, 20, 30, 90, 22));
-        assert_eq!(
-            held(&h),
-            on_screen(&h, 20, 30, 90, 22),
-            "the second window's"
-        );
+        assert_eq!(held(&h), on_screen(&h, 20, 30, 90, 22), "the second window's");
     }
 
     #[test]
@@ -490,10 +452,7 @@ mod tests {
     #[test]
     fn a_window_keeps_its_heard_focus_when_its_program_opens_another_window_just_after() {
         let (mut h, mut c, _frame, pid) = zoomed_window(false);
-        let keys = h
-            .state
-            .client_hearing_keys()
-            .expect("the window hears the keys");
+        let keys = h.state.client_hearing_keys().expect("the window hears the keys");
         let a = h.state.window_for_surface(&keys).expect("its window");
         let mut early = heard_at(pid, 20, 30, 90, 22);
         early.at += Duration::from_secs(3600);
@@ -508,10 +467,7 @@ mod tests {
     #[test]
     fn a_focus_heard_just_before_a_menu_took_the_keys_leaves_its_window() {
         let (mut h, mut c, frame, pid) = zoomed_window(false);
-        let keys = h
-            .state
-            .client_hearing_keys()
-            .expect("the window hears the keys");
+        let keys = h.state.client_hearing_keys().expect("the window hears the keys");
         let id = h.state.window_for_surface(&keys).expect("its window");
         let t = crate::harness::Toplevel { id, shell: 0 };
         let mut early = heard_at(pid, 20, 30, 90, 22);
@@ -532,10 +488,7 @@ mod tests {
         let (mut h, mut c, _frame, pid) = zoomed_window(false);
         let mut early = heard_at(pid, 20, 30, 90, 22);
         early.at += Duration::from_secs(3600);
-        let keys = h
-            .state
-            .client_hearing_keys()
-            .expect("the window hears the keys");
+        let keys = h.state.client_hearing_keys().expect("the window hears the keys");
         let a = h.state.window_for_surface(&keys).expect("its window");
         crate::focusproto::heard(&mut h.state, early);
         let mut reporter = h.connect();
@@ -627,20 +580,12 @@ mod tests {
         h.state.zoom(ZoomStep::In);
         h.roundtrip(&mut c);
         assert_eq!(c.side.focus_follow, [0, 1, 0, 1]);
-        assert_eq!(
-            held(&h),
-            Some(frame),
-            "a report from the last zoom is stale"
-        );
+        assert_eq!(held(&h), Some(frame), "a report from the last zoom is stale");
 
         h.state.config.accessibility.magnifier_follow = Follow::Pointer;
         h.state.sync_focus_reports();
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.focus_follow,
-            [0, 1, 0, 1, 0],
-            "pointer only asks for none"
-        );
+        assert_eq!(c.side.focus_follow, [0, 1, 0, 1, 0], "pointer only asks for none");
     }
 
     #[test]

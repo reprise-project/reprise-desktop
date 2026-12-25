@@ -94,14 +94,7 @@ pub(super) struct Level {
 }
 
 fn opens_sub(items: &[MenuItem], row: usize) -> bool {
-    matches!(
-        items.get(row),
-        Some(MenuItem::Entry {
-            submenu: true,
-            enabled: true,
-            ..
-        })
-    )
+    matches!(items.get(row), Some(MenuItem::Entry { submenu: true, enabled: true, .. }))
 }
 
 fn label(key: &str) -> String {
@@ -131,10 +124,7 @@ impl FileDlg {
             let pinned = |i: usize| self.places.places.get(i).is_some_and(|p| p.pinned);
             let open = self.places.places.get(i).is_some_and(|p| p.enabled);
             return vec![
-                Row::Cmd(
-                    MenuItem::item(&label("open")).bold(true).enabled(open),
-                    Cmd::OpenPlace,
-                ),
+                Row::Cmd(MenuItem::item(&label("open")).bold(true).enabled(open), Cmd::OpenPlace),
                 Row::Separator,
                 Row::Cmd(MenuItem::item(&label("unpin")), Cmd::Unpin),
                 Row::Separator,
@@ -142,10 +132,7 @@ impl FileDlg {
                     MenuItem::item(&label("up")).enabled(i > 0 && pinned(i - 1)),
                     Cmd::Shift(true),
                 ),
-                Row::Cmd(
-                    MenuItem::item(&label("down")).enabled(pinned(i + 1)),
-                    Cmd::Shift(false),
-                ),
+                Row::Cmd(MenuItem::item(&label("down")).enabled(pinned(i + 1)), Cmd::Shift(false)),
             ];
         }
         if c.on_item {
@@ -156,31 +143,20 @@ impl FileDlg {
                 Row::Separator,
             ];
             if let Some(pinned) = self.pinnable() {
-                let (key, cmd) = if pinned {
-                    ("unpin", Cmd::Pin(false))
-                } else {
-                    ("pin", Cmd::Pin(true))
-                };
+                let (key, cmd) =
+                    if pinned { ("unpin", Cmd::Pin(false)) } else { ("pin", Cmd::Pin(true)) };
                 rows.extend([Row::Cmd(MenuItem::item(&label(key)), cmd), Row::Separator]);
             }
             rows.extend([
-                Row::Cmd(
-                    MenuItem::item(&label("delete")).enabled(n > 0 && here),
-                    Cmd::Delete,
-                ),
-                Row::Cmd(
-                    MenuItem::item(&label("rename")).enabled(n == 1 && here),
-                    Cmd::Rename,
-                ),
+                Row::Cmd(MenuItem::item(&label("delete")).enabled(n > 0 && here), Cmd::Delete),
+                Row::Cmd(MenuItem::item(&label("rename")).enabled(n == 1 && here), Cmd::Rename),
             ]);
             return rows;
         }
         let mut views: Vec<_> = views_items()
             .into_iter()
             .map(|(name, mode)| {
-                let item = MenuItem::entry(name)
-                    .radio(true)
-                    .checked(mode == self.shell.mode);
+                let item = MenuItem::entry(name).radio(true).checked(mode == self.shell.mode);
                 (item, Some(Cmd::View(mode)))
             })
             .collect();
@@ -228,9 +204,7 @@ impl FileDlg {
 
     /// What each open level's rows do, root first.
     pub(super) fn context_cmds(&self, c: &Context) -> Vec<Vec<Option<Cmd>>> {
-        (self.context_items(c).into_iter())
-            .map(|(_, cmds)| cmds)
-            .collect()
+        (self.context_items(c).into_iter()).map(|(_, cmds)| cmds).collect()
     }
 
     /// Whether the one selected entry is a folder the menu can pin, and if so whether it is
@@ -331,10 +305,9 @@ impl FileDlg {
     /// separator.
     pub(super) fn context_hit(&self, levels: &[Level], x: i32, y: i32) -> Option<Hit> {
         levels.iter().enumerate().rev().find_map(|(level, l)| {
-            l.rect.contains(x, y).then(|| Hit::Menu {
-                level,
-                row: l.layout.hit(x - l.rect.x, y - l.rect.y),
-            })
+            l.rect
+                .contains(x, y)
+                .then(|| Hit::Menu { level, row: l.layout.hit(x - l.rect.x, y - l.rect.y) })
         })
     }
 
@@ -342,10 +315,7 @@ impl FileDlg {
     /// the menu and goes no further.
     pub(super) fn context_click(&mut self, hit: Option<Hit>, shift: bool) -> Event {
         match hit {
-            Some(Hit::Menu {
-                level,
-                row: Some(row),
-            }) => self.context_pick(level, row, shift),
+            Some(Hit::Menu { level, row: Some(row) }) => self.context_pick(level, row, shift),
             Some(Hit::Menu { row: None, .. }) => Event::None,
             _ => {
                 self.context = None;
@@ -399,11 +369,7 @@ impl FileDlg {
         };
         match key {
             form::Key::Up | form::Key::Down => {
-                let step = if matches!(key, form::Key::Down) {
-                    1
-                } else {
-                    -1
-                };
+                let step = if matches!(key, form::Key::Down) { 1 } else { -1 };
                 let hot = step_selection(items, c.hot[depth], step, KeyStops::Enabled);
                 set(self, &|c| c.hot[depth] = hot)
             }
@@ -527,18 +493,12 @@ impl FileDlg {
                 Event::Redraw
             }
             Cmd::ToggleHidden => self.toggle_hidden(),
-            Cmd::Pin(pin) => match self
-                .shell
-                .selection
-                .single()
-                .and_then(|i| self.shell.entries.get(i))
-            {
-                Some(e) => Event::PinEntry {
-                    name: e.name.clone(),
-                    pin,
-                },
-                None => Event::None,
-            },
+            Cmd::Pin(pin) => {
+                match self.shell.selection.single().and_then(|i| self.shell.entries.get(i)) {
+                    Some(e) => Event::PinEntry { name: e.name.clone(), pin },
+                    None => Event::None,
+                }
+            }
             Cmd::OpenPlace | Cmd::Unpin | Cmd::Shift(_) => Event::None,
         }
     }
@@ -548,11 +508,7 @@ impl FileDlg {
     pub(super) fn context_from_keys(&mut self, r: Rect) -> Event {
         let cm = self.drawn.0.get();
         let lay = self.shell_layout(r, &cm);
-        let focused = self
-            .shell
-            .selection
-            .focus
-            .filter(|&i| self.shell.selection.is(i));
+        let focused = self.shell.selection.focus.filter(|&i| self.shell.selection.is(i));
         let (on_item, at) = match focused {
             Some(i) => {
                 shellview::ensure_visible(&mut self.shell, i, &lay);

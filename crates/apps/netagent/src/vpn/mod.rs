@@ -41,11 +41,7 @@ pub struct Row {
 
 impl fmt::Debug for Row {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "Row({:?}, {:?}, secret {})",
-            self.key, self.label, self.secret
-        )
+        write!(f, "Row({:?}, {:?}, secret {})", self.key, self.label, self.secret)
     }
 }
 
@@ -139,9 +135,7 @@ pub fn read(out: &[u8]) -> Result<Answer, Bad> {
 
 /// 0, NetworkManager's default, when not given.
 pub fn flags(data: &HashMap<String, Zeroizing<String>>, key: &str) -> u32 {
-    data.get(&format!("{key}-flags"))
-        .and_then(|f| f.trim().parse().ok())
-        .unwrap_or(0)
+    data.get(&format!("{key}-flags")).and_then(|f| f.trim().parse().ok()).unwrap_or(0)
 }
 
 /// Agent-owned by `vpn.data`'s flags, sorted.
@@ -175,10 +169,7 @@ pub fn refusable<'a>(kept: &'a [String], hints: &[String]) -> Vec<&'a str> {
         return Vec::new();
     }
     let named = named(hints);
-    (kept.iter())
-        .map(String::as_str)
-        .filter(|k| named.is_empty() || named.contains(k))
-        .collect()
+    (kept.iter()).map(String::as_str).filter(|k| named.is_empty() || named.contains(k)).collect()
 }
 
 /// By the rule in `agent/vpn_secrets.rs`'s header; `answered` is whether the agent answered a
@@ -204,9 +195,7 @@ pub fn refused(
         .filter(|h| h.starts_with("x-dynamic-challenge"))
         .filter_map(|h| h.rsplit(':').next())
         .collect();
-    let named: Vec<&str> = (named(hints).into_iter())
-        .filter(|n| !challenges.contains(n))
-        .collect();
+    let named: Vec<&str> = (named(hints).into_iter()).filter(|n| !challenges.contains(n)).collect();
     all.extend(named.iter().map(|n| n.to_string()));
     all.sort();
     all.dedup();
@@ -229,9 +218,7 @@ pub struct Secrets(pub Vec<(String, Zeroizing<String>)>);
 
 impl fmt::Debug for Secrets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_set()
-            .entries(self.0.iter().map(|(k, _)| k))
-            .finish()
+        f.debug_set().entries(self.0.iter().map(|(k, _)| k)).finish()
     }
 }
 
@@ -245,10 +232,7 @@ impl Secrets {
 
     #[cfg(test)]
     pub fn get(&self, key: &str) -> Option<&str> {
-        self.0
-            .iter()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v.as_str())
+        self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -273,9 +257,8 @@ struct Group<'a>(&'a Secrets);
 impl Serialize for Group<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         // Borrowed, so the secrets are copied only into the message.
-        let dict: HashMap<&str, &str> = (self.0.0.iter())
-            .map(|(k, v)| (k.as_str(), v.as_str()))
-            .collect();
+        let dict: HashMap<&str, &str> =
+            (self.0.0.iter()).map(|(k, v)| (k.as_str(), v.as_str())).collect();
         let mut group = s.serialize_map(Some(1))?;
         group.serialize_entry("secrets", &Variant::from(dict))?;
         group.end()
@@ -287,10 +270,7 @@ mod tests {
     use super::*;
 
     fn data(pairs: &[(&str, &str)]) -> HashMap<String, Zeroizing<String>> {
-        pairs
-            .iter()
-            .map(|(k, v)| (k.to_string(), Zeroizing::new(v.to_string())))
-            .collect()
+        pairs.iter().map(|(k, v)| (k.to_string(), Zeroizing::new(v.to_string()))).collect()
     }
 
     const OPENVPN: &[u8] =
@@ -309,18 +289,11 @@ mod tests {
         );
         let a = read(out.as_bytes()).unwrap().asked;
         assert_eq!(a.title, "Office VPN");
-        assert!(
-            a.description.starts_with("Line 1\nxx"),
-            "{:?}",
-            &a.description[..9]
-        );
+        assert!(a.description.starts_with("Line 1\nxx"), "{:?}", &a.description[..9]);
         assert_eq!(a.description.chars().count(), DESCRIPTION_MAX);
         assert!(a.description.ends_with("x..."));
         assert_eq!(a.rows[0].label.chars().count(), LABEL_MAX);
-        assert_eq!(
-            crate::shown(&"é".repeat(TITLE_MAX), TITLE_MAX, false),
-            "é".repeat(TITLE_MAX)
-        );
+        assert_eq!(crate::shown(&"é".repeat(TITLE_MAX), TITLE_MAX, false), "é".repeat(TITLE_MAX));
     }
 
     #[test]
@@ -362,20 +335,14 @@ mod tests {
 
     #[test]
     fn an_answer_of_another_version_or_past_the_row_cap_is_refused() {
-        assert_eq!(
-            read(b"[VPN Plugin UI]\nVersion=1\n").err(),
-            Some(Bad::Version(Some(1)))
-        );
+        assert_eq!(read(b"[VPN Plugin UI]\nVersion=1\n").err(), Some(Bad::Version(Some(1))));
         assert_eq!(read(b"\n").err(), Some(Bad::Version(None)), "no version");
         let mut many = String::from("[VPN Plugin UI]\nVersion=2\n");
         for i in 0..=ROWS_MAX {
             many.push_str(&format!("[s{i}]\nShouldAsk=true\n"));
         }
         assert_eq!(read(many.as_bytes()).err(), Some(Bad::TooManyRows));
-        let long = format!(
-            "[VPN Plugin UI]\nVersion=2\n[{}]\nValue=x\n",
-            "k".repeat(KEY_MAX + 1)
-        );
+        let long = format!("[VPN Plugin UI]\nVersion=2\n[{}]\nValue=x\n", "k".repeat(KEY_MAX + 1));
         assert!(matches!(read(long.as_bytes()), Err(Bad::Key(_))));
     }
 
@@ -405,10 +372,8 @@ mod tests {
         assert_eq!(refusable(&kept, &refused), ["password"]);
         let message = hints(&["x-vpn-message:Try again."]);
         assert_eq!(refusable(&kept, &message), ["password", "cert-pass"]);
-        let challenge = hints(&[
-            "x-dynamic-challenge:challenge-response",
-            "x-vpn-message:Enter the code",
-        ]);
+        let challenge =
+            hints(&["x-dynamic-challenge:challenge-response", "x-vpn-message:Enter the code"]);
         assert!(refusable(&kept, &challenge).is_empty(), "a second factor");
     }
 
@@ -432,14 +397,8 @@ mod tests {
             "nothing answered or sent before"
         );
         a.note("u", &Slot::new(SETTING, "password"), t, window);
-        assert_eq!(
-            refused(&none, &none, &reask, asks, at("u", t)),
-            ["password"]
-        );
-        assert!(
-            refused(&none, &none, &reask, asks, at("v", t)).is_empty(),
-            "another connection"
-        );
+        assert_eq!(refused(&none, &none, &reask, asks, at("u", t)), ["password"]);
+        assert!(refused(&none, &none, &reask, asks, at("v", t)).is_empty(), "another connection");
         let late = t + window + Duration::from_secs(1);
         assert!(
             refused(&none, &none, &reask, asks, at("u", late)).is_empty(),
@@ -474,10 +433,8 @@ mod tests {
             "hints naming nothing count only kept and sent secrets: a typed one has no name here"
         );
         a.note("u", &Slot::new(SETTING, "challenge-response"), t, window);
-        let challenge = s(&[
-            "x-dynamic-challenge:challenge-response",
-            "x-vpn-message:Enter the code",
-        ]);
+        let challenge =
+            s(&["x-dynamic-challenge:challenge-response", "x-vpn-message:Enter the code"]);
         assert!(
             refused(&none, &none, &challenge, asks, at("u", t)).is_empty(),
             "a challenge asked again within the window is a new one"

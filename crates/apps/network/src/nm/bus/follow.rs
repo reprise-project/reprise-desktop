@@ -169,11 +169,7 @@ pub(super) fn follow(
             _ => None,
         };
         let _ = wakes
-            .send(Wake::Ran {
-                device,
-                error: Some(not_joined(&joining, &name, why)),
-                reply,
-            })
+            .send(Wake::Ran { device, error: Some(not_joined(&joining, &name, why)), reply })
             .await;
     })
     .detach();
@@ -221,10 +217,7 @@ async fn settle(conn: &Connection, active: &str, device: Option<&str>) -> Option
         None if flag(&props, "Vpn") => None,
         None => own_device(),
     };
-    let mut settle = Settle {
-        vpn: flag(&props, "Vpn"),
-        ..Settle::default()
-    };
+    let mut settle = Settle { vpn: flag(&props, "Vpn"), ..Settle::default() };
     if let Some(done) = settle.feed(Seen::Active(uint(&props, "State"), 0)) {
         return done.map(|why| (why, id));
     }
@@ -237,18 +230,11 @@ async fn settle(conn: &Connection, active: &str, device: Option<&str>) -> Option
         if !from_active && from != device {
             return Step::Go;
         }
-        let from_vpn = m
-            .header()
-            .interface()
-            .is_some_and(|i| i.as_str() == VPN_IFACE);
+        let from_vpn = m.header().interface().is_some_and(|i| i.as_str() == VPN_IFACE);
         let seen = if from_active && from_vpn {
-            m.body()
-                .deserialize::<(u32, u32)>()
-                .map(|(state, _)| Seen::Vpn(state))
+            m.body().deserialize::<(u32, u32)>().map(|(state, _)| Seen::Vpn(state))
         } else if from_active {
-            m.body()
-                .deserialize::<(u32, u32)>()
-                .map(|(state, reason)| Seen::Active(state, reason))
+            m.body().deserialize::<(u32, u32)>().map(|(state, reason)| Seen::Active(state, reason))
         } else {
             m.body()
                 .deserialize::<(u32, u32, u32)>()

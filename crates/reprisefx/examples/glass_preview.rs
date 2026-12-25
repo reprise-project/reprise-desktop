@@ -65,10 +65,7 @@ struct Window {
 impl Window {
     fn new(x: i32, y: i32, w: i32, h: i32, surface: Surface, material: Material) -> Window {
         Window {
-            frame: [Shape {
-                rect: rect(x, y, w, h),
-                radii: [8.0, 8.0, 0.0, 0.0],
-            }],
+            frame: [Shape { rect: rect(x, y, w, h), radii: [8.0, 8.0, 0.0, 0.0] }],
             client: [rect(x + 8, y + 30, w - 16, h - 38)],
             surface,
             material,
@@ -78,10 +75,7 @@ impl Window {
 }
 
 fn main() {
-    let blur: u8 = std::env::args()
-        .nth(1)
-        .and_then(|a| a.parse().ok())
-        .unwrap_or(2);
+    let blur: u8 = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(2);
     let mut renderer = headless::renderer().expect("an EGL device");
     let fx = GlassFx::new(&mut renderer).expect("the glass shaders compile");
 
@@ -113,11 +107,7 @@ fn main() {
                glass: &Glass,
                surface,
                material| {
-        let s = Settings {
-            blur,
-            material,
-            ..Settings::default()
-        };
+        let s = Settings { blur, material, ..Settings::default() };
         let f = GlassFrame {
             shapes,
             holes,
@@ -134,14 +124,7 @@ fn main() {
         };
         els.extend(glass.element(&fx, &f).map(El::Glass));
     };
-    add(
-        &mut els,
-        &taskbar,
-        &[],
-        &taskbar_glass,
-        Surface::Taskbar,
-        Material::Frosted,
-    );
+    add(&mut els, &taskbar, &[], &taskbar_glass, Surface::Taskbar, Material::Frosted);
     for w in windows.iter().rev() {
         els.push(El::Solid(SolidColorRenderElement::new(
             Id::new(),
@@ -150,9 +133,7 @@ fn main() {
             [0.96, 0.96, 0.96, 1.0],
             Kind::Unspecified,
         )));
-        add(
-            &mut els, &w.frame, &w.client, &w.glass, w.surface, w.material,
-        );
+        add(&mut els, &w.frame, &w.client, &w.glass, w.surface, w.material);
     }
     els.push(El::Back(TextureRenderElement::from_texture_buffer(
         (0.0, 0.0),
@@ -163,9 +144,8 @@ fn main() {
         Kind::Unspecified,
     )));
 
-    let mut target: GlesTexture = renderer
-        .create_buffer(Fourcc::Abgr8888, (W, H).into())
-        .expect("an offscreen target");
+    let mut target: GlesTexture =
+        renderer.create_buffer(Fourcc::Abgr8888, (W, H).into()).expect("an offscreen target");
     let mut tracker = OutputDamageTracker::new((W, H), 1.0, Transform::Normal);
     let mut fb = renderer.bind(&mut target).expect("bind the target");
     tracker
@@ -183,8 +163,6 @@ fn main() {
     let mut enc = png::Encoder::new(std::io::BufWriter::new(file), W as u32, H as u32);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
-    enc.write_header()
-        .and_then(|mut w| w.write_image_data(&rgba))
-        .expect("write the PNG");
+    enc.write_header().and_then(|mut w| w.write_image_data(&rgba)).expect("write the PNG");
     println!("{}", path.canonicalize().unwrap_or(path).display());
 }

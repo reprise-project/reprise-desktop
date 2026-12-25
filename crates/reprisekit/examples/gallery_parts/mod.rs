@@ -30,10 +30,7 @@ pub fn write_all(n: i32) {
         let dark = if t.dark { "-dark" } else { "" };
         write_preview(
             || page(&st, colors.button_face, colors.button_text, n),
-            &format!(
-                "reprisekit-gallery-parts-blue-{}{dark}.png",
-                t.variant.as_str()
-            ),
+            &format!("reprisekit-gallery-parts-blue-{}{dark}.png", t.variant.as_str()),
         );
     }
     let onyx_opaque = Settings {
@@ -43,25 +40,10 @@ pub fn write_all(n: i32) {
     };
     let glass = [
         ("sky", Settings::default()),
-        (
-            "dark",
-            Settings {
-                mode: Mode::Dark,
-                ..Settings::default()
-            },
-        ),
-        (
-            "smoked",
-            Settings {
-                material: Material::Smoked,
-                ..Settings::default()
-            },
-        ),
+        ("dark", Settings { mode: Mode::Dark, ..Settings::default() }),
+        ("smoked", Settings { material: Material::Smoked, ..Settings::default() }),
         ("onyx-opaque", onyx_opaque),
-        (
-            "onyx-opaque-bar",
-            reprisekit::glass::opaque_bar(&onyx_opaque),
-        ),
+        ("onyx-opaque-bar", reprisekit::glass::opaque_bar(&onyx_opaque)),
     ];
     for (name, s) in glass {
         let theme =
@@ -104,23 +86,14 @@ fn frames(st: &Style, part: Part) -> Vec<Frame> {
                 Some(k) => img.check_frame(k, state),
                 None => img.frame_nth(state, nth),
             };
-            let size = (
-                (atlas.width / img.scale).min(MAX_W),
-                (atlas.height / img.scale).min(MAX_H),
-            );
+            let size =
+                ((atlas.width / img.scale).min(MAX_W), (atlas.height / img.scale).min(MAX_H));
             let label = match check {
                 Some(k) => format!("{k:?} {state:?}"),
                 None if nth > 0 => format!("{state:?} #{nth}"),
                 None => format!("{state:?}"),
             };
-            Frame {
-                label,
-                size,
-                part,
-                state,
-                nth,
-                check,
-            }
+            Frame { label, size, part, state, nth, check }
         })
         .collect()
 }
@@ -132,11 +105,7 @@ fn page(st: &Style, back: Color, ink: Color, n: i32) -> Canvas {
     let mut placed: Vec<(String, Rect, Option<Frame>)> = Vec::new();
     let mut y = GAP;
     for part in parts {
-        placed.push((
-            format!("{part:?}"),
-            Rect::new(GAP, y, LABEL_W, STATE_H),
-            None,
-        ));
+        placed.push((format!("{part:?}"), Rect::new(GAP, y, LABEL_W, STATE_H), None));
         let (mut x, mut row_h) = (LABEL_W + GAP, 0);
         for f in frames(st, part) {
             let (w, h) = f.size;
@@ -144,11 +113,7 @@ fn page(st: &Style, back: Color, ink: Color, n: i32) -> Canvas {
                 (x, y) = (LABEL_W + GAP, y + row_h + GAP);
                 row_h = 0;
             }
-            placed.push((
-                f.label.clone(),
-                Rect::new(x, y, w.max(1), h.max(1)),
-                Some(f),
-            ));
+            placed.push((f.label.clone(), Rect::new(x, y, w.max(1), h.max(1)), Some(f)));
             x += w.max(LABEL_MIN) + GAP;
             row_h = row_h.max(STATE_H + h);
         }

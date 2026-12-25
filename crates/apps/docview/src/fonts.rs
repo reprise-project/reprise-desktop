@@ -18,23 +18,11 @@ struct Slot {
 }
 
 const fn latin(family: &'static CStr, bold: bool, italic: bool) -> Slot {
-    Slot {
-        family,
-        lang: None,
-        ch: 'A',
-        bold,
-        italic,
-    }
+    Slot { family, lang: None, ch: 'A', bold, italic }
 }
 
 const fn cjk(family: &'static CStr, lang: &'static CStr, ch: char) -> Slot {
-    Slot {
-        family,
-        lang: Some(lang),
-        ch,
-        bold: false,
-        italic: false,
-    }
+    Slot { family, lang: Some(lang), ch, bold: false, italic: false }
 }
 
 /// In the order [`latin_slot`] and [`cjk_slot`] count in.
@@ -230,10 +218,7 @@ fn load(path: &Path) -> std::io::Result<FontData> {
     if ptr == libc::MAP_FAILED {
         return Err(std::io::Error::last_os_error());
     }
-    Ok(Arc::new(Map {
-        ptr: ptr.cast(),
-        len: len as usize,
-    }))
+    Ok(Arc::new(Map { ptr: ptr.cast(), len: len as usize }))
 }
 
 #[cfg(test)]
@@ -253,10 +238,7 @@ mod tests {
 
     fn cid(family: CidFamily, serif: bool) -> FallbackFontQuery {
         FallbackFontQuery {
-            character_collection: Some(CharacterCollection {
-                family,
-                supplement: 0,
-            }),
+            character_collection: Some(CharacterCollection { family, supplement: 0 }),
             ..query(false, serif, true, false)
         }
     }
@@ -265,33 +247,16 @@ mod tests {
     fn each_query_takes_the_slot_of_its_kind() {
         let at = |q: &FallbackFontQuery| {
             let s = &SLOTS[slot_of(q)];
-            (
-                s.family.to_str().unwrap(),
-                s.lang.map(|l| l.to_str().unwrap()),
-                s.bold,
-                s.italic,
-            )
+            (s.family.to_str().unwrap(), s.lang.map(|l| l.to_str().unwrap()), s.bold, s.italic)
         };
-        assert_eq!(
-            at(&query(false, false, false, false)),
-            ("sans-serif", None, false, false)
-        );
-        assert_eq!(
-            at(&query(false, true, true, false)),
-            ("serif", None, true, false)
-        );
-        assert_eq!(
-            at(&query(true, true, true, true)),
-            ("monospace", None, true, true)
-        );
+        assert_eq!(at(&query(false, false, false, false)), ("sans-serif", None, false, false));
+        assert_eq!(at(&query(false, true, true, false)), ("serif", None, true, false));
+        assert_eq!(at(&query(true, true, true, true)), ("monospace", None, true, true));
         assert_eq!(
             at(&cid(CidFamily::AdobeJapan1, false)),
             ("sans-serif", Some("ja"), false, false)
         );
-        assert_eq!(
-            at(&cid(CidFamily::AdobeGB1, true)),
-            ("serif", Some("zh-cn"), false, false)
-        );
+        assert_eq!(at(&cid(CidFamily::AdobeGB1, true)), ("serif", Some("zh-cn"), false, false));
         assert_eq!(at(&cid(CidFamily::AdobeCNS1, false)).1, Some("zh-tw"));
         assert_eq!(at(&cid(CidFamily::AdobeKorea1, false)).1, Some("ko"));
         assert_eq!(
@@ -307,35 +272,16 @@ mod tests {
         let file = dir.path().join("face.ttc");
         std::fs::write(&file, b"not a font, but bytes").unwrap();
         let faces = [
-            Face {
-                slot: 12,
-                index: 0,
-                path: file.clone(),
-            },
-            Face {
-                slot: 14,
-                index: 2,
-                path: file.clone(),
-            },
-            Face {
-                slot: 0,
-                index: 0,
-                path: dir.path().join("gone.ttf"),
-            },
+            Face { slot: 12, index: 0, path: file.clone() },
+            Face { slot: 14, index: 2, path: file.clone() },
+            Face { slot: 0, index: 0, path: dir.path().join("gone.ttf") },
         ];
         let m = Mapped::map(&faces);
         std::fs::File::create(&file).unwrap();
         assert_eq!(m.mapped_bytes(), 21);
         let (data, index) = m.resolve(&FontQuery::Fallback(cid(CidFamily::AdobeGB1, false)));
-        assert_eq!(
-            ((*data).as_ref(), index),
-            (&b"not a font, but bytes"[..], 2)
-        );
+        assert_eq!(((*data).as_ref(), index), (&b"not a font, but bytes"[..], 2));
         let (data, _) = m.resolve(&FontQuery::Fallback(query(false, false, false, false)));
-        assert_ne!(
-            (*data).as_ref(),
-            &b"not a font, but bytes"[..],
-            "hayro's own sans"
-        );
+        assert_ne!((*data).as_ref(), &b"not a font, but bytes"[..], "hayro's own sans");
     }
 }

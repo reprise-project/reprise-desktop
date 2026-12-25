@@ -65,9 +65,7 @@ impl SvgRequest {
             ));
         }
         if kind != SVG {
-            return refused(format!(
-                "a request of kind {kind} to reprise-decode --serve"
-            ));
+            return refused(format!("a request of kind {kind} to reprise-decode --serve"));
         }
         if images > 1 {
             return refused(format!("an images flag of {images}"));
@@ -86,11 +84,7 @@ impl SvgRequest {
         }
         let mut len = [0; 8];
         len.copy_from_slice(&head[2..10]);
-        Ok(Some(Ok(SvgRequest {
-            len: u64::from_le_bytes(len),
-            images: images == 1,
-            sizes,
-        })))
+        Ok(Some(Ok(SvgRequest { len: u64::from_le_bytes(len), images: images == 1, sizes })))
     }
 }
 
@@ -178,9 +172,7 @@ impl Drawn {
                 input.read_exact(&mut size)?;
                 let (w, h) = (crate::word(&size, 0), crate::word(&size, 4));
                 if w != Some(side) || h != Some(side) || side > SIDE_MAX {
-                    return Err(bad(format!(
-                        "a picture of {w:?} x {h:?} for {side} px asked"
-                    )));
+                    return Err(bad(format!("a picture of {w:?} x {h:?} for {side} px asked")));
                 }
                 let mut bytes = vec![[0; 4]; side as usize * side as usize];
                 input.read_exact(bytes.as_flattened_mut())?;
@@ -204,21 +196,12 @@ mod tests {
     }
 
     fn with(sizes: Vec<u32>) -> Vec<u8> {
-        SvgRequest {
-            len: 1,
-            images: false,
-            sizes,
-        }
-        .to_bytes()
+        SvgRequest { len: 1, images: false, sizes }.to_bytes()
     }
 
     #[test]
     fn an_svg_request_reads_back_as_written() {
-        let r = SvgRequest {
-            len: 0x0102_0304_0506,
-            images: true,
-            sizes: vec![16, 1024],
-        };
+        let r = SvgRequest { len: 0x0102_0304_0506, images: true, sizes: vec![16, 1024] };
         let b = r.to_bytes();
         assert_eq!(b[..2], [PROTOCOL, SVG], "the version, then the kind");
         assert_eq!(b.len(), HEAD_LEN + 8);
@@ -252,26 +235,16 @@ mod tests {
     fn a_request_of_another_version_or_kind_is_refused() {
         let mut newer = with(vec![16]);
         newer[0] = PROTOCOL + 1;
-        assert!(
-            ask(&newer)
-                .unwrap_err()
-                .starts_with("reprise-decode is from another version")
-        );
+        assert!(ask(&newer).unwrap_err().starts_with("reprise-decode is from another version"));
         let mut jxl = with(vec![16]);
         jxl[1] = 1;
-        assert_eq!(
-            ask(&jxl),
-            Err("a request of kind 1 to reprise-decode --serve".into())
-        );
+        assert_eq!(ask(&jxl), Err("a request of kind 1 to reprise-decode --serve".into()));
     }
 
     #[test]
     fn each_drawn_reply_reads_back_as_written_one_after_another() {
         let replies = [
-            Drawn::Picture {
-                side: 3,
-                pixels: (0..9).map(|i| 0x8040_2010 + i).collect(),
-            },
+            Drawn::Picture { side: 3, pixels: (0..9).map(|i| 0x8040_2010 + i).collect() },
             Drawn::TooLarge,
             Drawn::Refused("svg refused: past the render budget".into()),
             Drawn::Failed("another version".into()),
@@ -290,27 +263,17 @@ mod tests {
     #[test]
     fn a_drawn_reply_of_another_size_a_long_text_or_cut_short_is_refused() {
         let mut bytes = Vec::new();
-        Drawn::Picture {
-            side: 2,
-            pixels: vec![0; 4],
-        }
-        .write_to(&mut bytes)
-        .unwrap();
+        Drawn::Picture { side: 2, pixels: vec![0; 4] }.write_to(&mut bytes).unwrap();
         let kind = |b: &[u8], side| Drawn::read_from(&mut &b[..], side).unwrap_err().kind();
         assert_eq!(kind(&bytes, 3), io::ErrorKind::InvalidData);
-        assert_eq!(
-            kind(&bytes[..bytes.len() - 1], 2),
-            io::ErrorKind::UnexpectedEof
-        );
+        assert_eq!(kind(&bytes[..bytes.len() - 1], 2), io::ErrorKind::UnexpectedEof);
         let mut long = vec![REPLY_UNREADABLE];
         long.extend(((TEXT_MAX + 1) as u16).to_le_bytes());
         long.resize(long.len() + TEXT_MAX + 1, b'x');
         assert_eq!(kind(&long, 2), io::ErrorKind::InvalidData);
         assert_eq!(kind(&[9], 2), io::ErrorKind::InvalidData);
         let mut written = Vec::new();
-        Drawn::Refused("y".repeat(5000))
-            .write_to(&mut written)
-            .unwrap();
+        Drawn::Refused("y".repeat(5000)).write_to(&mut written).unwrap();
         let Drawn::Refused(why) = Drawn::read_from(&mut written.as_slice(), 2).unwrap() else {
             panic!("refused")
         };

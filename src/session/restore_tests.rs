@@ -124,11 +124,7 @@ fn a_two_tab_group_comes_back_in_its_order_with_its_tab_shown() {
     let (mut h, mut c) = restoring(s);
     let b = foot(&mut h, &mut c, "b");
     let a = foot(&mut h, &mut c, "a");
-    assert_eq!(
-        h.state.tabs.groups.members_of(a),
-        [a, b],
-        "the saved tab order"
-    );
+    assert_eq!(h.state.tabs.groups.members_of(a), [a, b], "the saved tab order");
     assert_eq!(h.state.tabs.groups.shown_of(a), a, "the tab that showed");
 }
 
@@ -189,10 +185,7 @@ fn a_tab_group_whose_other_window_stays_away_is_no_group() {
     h.state.join_tabs(b, a, usize::MAX, false);
     let (mut h, mut c) = restoring(saved(&mut h));
     let a = foot(&mut h, &mut c, "a");
-    assert!(
-        h.state.tabs.groups.group_of(a).is_none(),
-        "a group of one dissolves"
-    );
+    assert!(h.state.tabs.groups.group_of(a).is_none(), "a group of one dissolves");
 }
 
 #[test]
@@ -327,11 +320,7 @@ fn a_window_back_with_the_title_of_one_outside_the_snap_group_takes_no_zone() {
     let left = foot(&mut h, &mut c, "~");
     h.roundtrip(&mut c);
     assert!(h.state.wm.snap.group_of(notes).is_none());
-    assert_eq!(
-        frame(&h, left),
-        zones[0],
-        "the first free zone by saved order"
-    );
+    assert_eq!(frame(&h, left), zones[0], "the first free zone by saved order");
 }
 
 #[test]
@@ -352,11 +341,7 @@ fn untitled_windows_fill_the_tab_group_first_and_then_the_snap_zones() {
     h.roundtrip(&mut c);
     let snap = &h.state.wm.snap;
     let tabs = &h.state.tabs.groups;
-    assert_eq!(
-        tabs.members_of(w[0]),
-        [w[0], w[1]],
-        "the first two are the tabs"
-    );
+    assert_eq!(tabs.members_of(w[0]), [w[0], w[1]], "the first two are the tabs");
     assert!(snap.group_of(w[0]).is_none() && snap.group_of(w[1]).is_none());
     assert!(snap.shares_group(w[2], w[3]), "the next two the snap pair");
     assert!(tabs.group_of(w[2]).is_none() && tabs.group_of(w[3]).is_none());
@@ -405,11 +390,7 @@ fn windows_that_name_their_argument_each_start_their_program_with_it() {
         .collect();
     assert_eq!(
         argvs,
-        [
-            vec!["foot", "/d/a.txt"],
-            vec!["foot", "/d/b.txt"],
-            vec!["foot"]
-        ],
+        [vec!["foot", "/d/a.txt"], vec!["foot", "/d/b.txt"], vec!["foot"]],
         "one start per argument, one plain for the window naming none"
     );
     crate::spawn::record();
@@ -448,10 +429,7 @@ fn a_hidden_helper_the_bus_started_is_not_saved_while_a_hidden_app_in_a_scope_is
     foot(&mut h, &mut c, "a");
     let ids = saved_ids(
         &mut h,
-        &[
-            ("gimp", super::TEST_SCOPED_PID),
-            ("gcr-prompter", super::TEST_BUS_HELPER_PID),
-        ],
+        &[("gimp", super::TEST_SCOPED_PID), ("gcr-prompter", super::TEST_BUS_HELPER_PID)],
     );
     assert_eq!(ids, ["foot", "gimp"]);
 }
@@ -482,9 +460,7 @@ fn a_window_left_out_keeps_no_zone_in_its_snap_group() {
     h.roundtrip(&mut other);
     assert!(h.state.wm.snap.shares_group(left, right.id));
     let (.., snaps, salt) = saved(&mut h);
-    let marks: Vec<_> = (snaps.iter())
-        .flat_map(|g| g.members.iter().map(|m| m.mark))
-        .collect();
+    let marks: Vec<_> = (snaps.iter()).flat_map(|g| g.members.iter().map(|m| m.mark)).collect();
     assert_eq!(marks, [super::TitleMark::of("left", salt)]);
 }
 
@@ -571,11 +547,7 @@ fn a_restored_window_naming_its_argument_goes_back_to_its_desktop() {
     let b = named(&mut h, &mut c, "/d/b.txt");
     let a = named(&mut h, &mut c, "/d/a.txt");
     assert_eq!(h.state.win(b.id).unwrap().desktop, 2);
-    assert_eq!(
-        h.state.win(a.id).unwrap().desktop,
-        1,
-        "not only the first back"
-    );
+    assert_eq!(h.state.win(a.id).unwrap().desktop, 1, "not only the first back");
 }
 
 #[test]
@@ -613,9 +585,7 @@ fn a_snapped_window_maximized_at_the_end_comes_back_maximized() {
     h.state.set_maximized(left, true);
     h.roundtrip(&mut c);
     let s = saved(&mut h);
-    let members: Vec<_> = (s.2.iter().flat_map(|g| &g.members))
-        .map(|m| m.mark)
-        .collect();
+    let members: Vec<_> = (s.2.iter().flat_map(|g| &g.members)).map(|m| m.mark).collect();
     assert_eq!(
         members,
         [super::TitleMark::of("right", s.3)],
@@ -661,10 +631,8 @@ fn a_maximized_window_on_the_second_output_and_desktop_comes_back_there() {
 
 #[test]
 fn restore_starts_a_program_at_most_32_times() {
-    let windows = (0..200).map(|i| super::SavedWindow {
-        reopen: Some(format!("/d/{i}")),
-        ..Default::default()
-    });
+    let windows = (0..200)
+        .map(|i| super::SavedWindow { reopen: Some(format!("/d/{i}")), ..Default::default() });
     let foot = SavedApp {
         app_id: "foot".into(),
         entry: "foot.desktop".into(),
@@ -686,10 +654,7 @@ fn a_program_in_no_group_whose_own_windows_come_back_late_is_not_started_again()
     }
     let (mut h, mut c) = restoring(saved(&mut h));
     foot(&mut h, &mut c, "a");
-    assert!(
-        h.state.session.regrouping.restarts.is_empty(),
-        "no restart waits for b and c"
-    );
+    assert!(h.state.session.regrouping.restarts.is_empty(), "no restart waits for b and c");
 }
 
 #[test]
@@ -711,11 +676,7 @@ fn two_windows_naming_one_folder_each_start_and_come_back_on_their_desktop_in_th
     h.roundtrip(&mut c);
     let at = frame(&h, other);
     let s = saved(&mut h);
-    assert_eq!(
-        s.0[0].starts(),
-        [Some("/etc"), Some("/etc")],
-        "a start each"
-    );
+    assert_eq!(s.0[0].starts(), [Some("/etc"), Some("/etc")], "a start each");
     let (mut h, mut c) = restoring(s);
     h.state.desktops.count = 2;
     // Both start at once: each plans the maximized window's place before either maps.
@@ -729,10 +690,7 @@ fn two_windows_naming_one_folder_each_start_and_come_back_on_their_desktop_in_th
     h.roundtrip(&mut c);
     let win = |t: crate::harness::Toplevel| h.state.win(t.id).unwrap();
     assert_eq!((win(one).desktop, win(two).desktop), (1, 0));
-    assert!(
-        win(one).maximized,
-        "the first back takes the maximized window's place"
-    );
+    assert!(win(one).maximized, "the first back takes the maximized window's place");
     assert!(!win(two).maximized, "the second opens normal");
     assert_eq!(frame(&h, two.id), at, "in its own frame");
 }
@@ -761,10 +719,7 @@ fn a_program_maximizing_its_own_window_keeps_it_maximized_when_matched_by_order(
     h.resize_self(&mut c, other, w.max(500), ht.max(400));
     h.roundtrip(&mut c);
     assert!(h.state.win(own.id).unwrap().maximized, "its client asked");
-    assert!(
-        !h.state.win(other.id).unwrap().maximized,
-        "the normal saved window is left"
-    );
+    assert!(!h.state.win(other.id).unwrap().maximized, "the normal saved window is left");
 }
 
 #[test]
@@ -786,22 +741,14 @@ fn a_restored_program_back_under_another_app_id_from_its_entrys_scope_takes_its_
     let mut started = h.connect_as(super::TEST_RESTORED_DEMO_PID);
     let back = h.open_toplevel(&mut started, "gtk3-demo", |_| {});
     let planned = h.state.win(back.id).unwrap().placement.clone();
-    assert_eq!(
-        planned.and_then(|p| p.desktop),
-        Some(1),
-        "planned at its first configure"
-    );
+    assert_eq!(planned.and_then(|p| p.desktop), Some(1), "planned at its first configure");
     h.resize_self(&mut started, back, 500, 400);
     let back = back.id;
     let again = h.map_toplevel(&mut started, "gtk3-demo", 500, 400).id;
     h.roundtrip(&mut started);
     let desktop = |w| h.state.win(w).unwrap().desktop;
     assert_eq!(desktop(unrelated), 0, "a window from no restore scope");
-    assert_eq!(
-        desktop(back),
-        1,
-        "the restore's window on its saved desktop"
-    );
+    assert_eq!(desktop(back), 1, "the restore's window on its saved desktop");
     assert_eq!(frame(&h, back), at, "in its saved frame");
     assert_eq!(desktop(again), 0, "its saved window is taken");
 }
@@ -817,11 +764,7 @@ fn an_x11_window_drawing_its_own_shadow_is_saved_at_the_frame_it_shows_and_comes
     h.state.move_to(w, 560, 320);
     let s = saved(&mut h);
     let f = s.0[0].windows[0].frame.clone().expect("a saved frame");
-    assert_eq!(
-        (f.x, f.y, f.width, f.height),
-        (586, 343, 800, 647),
-        "the frame inside its shadow"
-    );
+    assert_eq!((f.x, f.y, f.width, f.height), (586, 343, 800, 647), "the frame inside its shadow");
     drop(x);
     let (mut h, mut c) = restoring(s);
     let back = h.map_toplevel(&mut c, "Gtk3-demo", 500, 400).id;
@@ -884,11 +827,7 @@ fn a_tab_group_back_under_another_app_id_from_its_entrys_scope_regroups() {
     });
     assert_eq!(s.1.len(), 1, "one tab group saved");
     let (h, _c, a, b) = demo_pair_back(s);
-    assert_eq!(
-        h.state.tabs.groups.members_of(a),
-        [a, b],
-        "the saved tab order"
-    );
+    assert_eq!(h.state.tabs.groups.members_of(a), [a, b], "the saved tab order");
     assert_eq!(h.state.tabs.groups.shown_of(a), a, "the tab that showed");
 }
 
@@ -934,9 +873,8 @@ fn restoring_apps(
 ) -> (Harness, TestClient) {
     let (mut h, mut c) = desk();
     index(&mut h, ids);
-    let open: Vec<WindowId> = (ids.iter())
-        .map(|a| h.map_titled(&mut c, a, a, (500, 400)).id)
-        .collect();
+    let open: Vec<WindowId> =
+        (ids.iter()).map(|a| h.map_titled(&mut c, a, a, (500, 400)).id).collect();
     h.state.focus_window(open[active]);
     let (apps, tabs, snaps, salt) = saved(&mut h);
     drop(h);
@@ -975,11 +913,7 @@ fn windows_back_in_another_order_take_their_saved_task_buttons_and_the_active_on
         ["alpha", "foot", "bravo", "charlie", "delta"],
         "the saved order, with the window outside the restore keeping its place"
     );
-    assert_eq!(
-        h.state.focused,
-        Some(charlie),
-        "the window active at the save"
-    );
+    assert_eq!(h.state.focused, Some(charlie), "the window active at the save");
     h.state.anchor_units(vec![(vec![alpha], None, 0)]);
     assert_eq!(
         h.state.win(alpha).unwrap().restored_rank,
@@ -996,15 +930,8 @@ fn the_saved_active_window_leaves_the_keyboard_where_a_user_turn_put_it() {
     h.state.turns.key_to(None);
     h.state.focus_taskbar(false);
     let bravo = back(&mut h, &mut c, "bravo");
-    assert_ne!(
-        h.state.focused,
-        Some(bravo),
-        "the window active at the save"
-    );
-    assert!(
-        h.state.bar_shared.keys.is_some(),
-        "the keyboard stays on the taskbar"
-    );
+    assert_ne!(h.state.focused, Some(bravo), "the window active at the save");
+    assert!(h.state.bar_shared.keys.is_some(), "the keyboard stays on the taskbar");
 }
 
 #[test]

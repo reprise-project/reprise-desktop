@@ -183,10 +183,7 @@ enum Shown {
 }
 
 fn framed(source: &ImageCaptureSource) -> bool {
-    source
-        .user_data()
-        .get::<crate::framedproto::Framed>()
-        .is_some()
+    source.user_data().get::<crate::framedproto::Framed>().is_some()
 }
 
 fn shown(source: &ImageCaptureSource) -> Option<Shown> {
@@ -238,9 +235,7 @@ impl Captures {
     }
 
     fn take_sessions(&mut self, taken: impl Fn(&Session) -> bool) -> Vec<Session> {
-        let (stopped, kept) = std::mem::take(&mut self.sessions)
-            .into_iter()
-            .partition(taken);
+        let (stopped, kept) = std::mem::take(&mut self.sessions).into_iter().partition(taken);
         self.sessions = kept;
         stopped
     }
@@ -253,8 +248,7 @@ impl Captures {
                 d.borrow_mut().forget();
             }
         }
-        self.effects
-            .retain(|(s, _)| !stopped.iter().any(|x| x == s));
+        self.effects.retain(|(s, _)| !stopped.iter().any(|x| x == s));
     }
 
     /// Stops the sessions of the connections sharing with `sharer`; whether one shared. Its other
@@ -453,9 +447,8 @@ pub fn locks_changed(state: &mut State) {
             shown_now.push(w);
         }
     }
-    let locked: Vec<WindowId> = (shown_now.iter().copied())
-        .filter(|&w| state.window_locked(w))
-        .collect();
+    let locked: Vec<WindowId> =
+        (shown_now.iter().copied()).filter(|&w| state.window_locked(w)).collect();
     let was = std::mem::replace(&mut state.captures.locked, locked.clone());
     for w in shown_now {
         if was.contains(&w) != locked.contains(&w) {
@@ -481,9 +474,8 @@ fn wait_on(state: &mut State, output: &Output) {
 }
 
 fn take_waiting(state: &mut State, taken: impl Fn(&Waiting) -> bool) -> Vec<Waiting> {
-    let (now, rest): (Vec<Waiting>, Vec<Waiting>) = std::mem::take(&mut state.captures.waiting)
-        .into_iter()
-        .partition(taken);
+    let (now, rest): (Vec<Waiting>, Vec<Waiting>) =
+        std::mem::take(&mut state.captures.waiting).into_iter().partition(taken);
     state.captures.waiting = rest;
     now
 }
@@ -498,9 +490,8 @@ pub fn pointer_moved(state: &mut State) {
         let Some(Shown::Output(output)) = shown(&s.source()) else {
             continue;
         };
-        let at = reprisescene::output_rect(&output)
-            .filter(|r| r.to_f64().contains(pointer))
-            .map(|r| {
+        let at =
+            reprisescene::output_rect(&output).filter(|r| r.to_f64().contains(pointer)).map(|r| {
                 let scale = output.current_scale().fractional_scale();
                 let p = (pointer - r.loc.to_f64()).to_physical(scale).to_i32_round();
                 (p.x, p.y).into()
@@ -531,10 +522,7 @@ struct Stream<'a> {
 
 enum Ask {
     /// `asked` is what the client says it damaged in its buffer.
-    Ext {
-        asked: Vec<Rectangle<i32, Buffer>>,
-        effects: Rc<RefCell<crate::glass::Effects>>,
-    },
+    Ext { asked: Vec<Rectangle<i32, Buffer>>, effects: Rc<RefCell<crate::glass::Effects>> },
     /// `waits` (`copy_with_damage`): not drawn while its buffer holds the latest picture.
     Wlr { waits: bool },
 }
@@ -595,23 +583,10 @@ fn render_scene_into(
     let clear = clear_color(&config.theme.colors);
     let wanted = crate::glass::wanted(config);
     glass.update_copy_backdrop(renderer, scene, drawn_from, clear, wanted);
-    let parts = Parts {
-        scene,
-        cursor,
-        cursors,
-        pointer,
-        scanout: false,
-    };
+    let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let shown = (output, fitted.as_ref());
-    let (elements, clear) = scene_elements(
-        renderer,
-        copy_frames,
-        parts,
-        shown,
-        origin,
-        with_cursor,
-        clear,
-    );
+    let (elements, clear) =
+        scene_elements(renderer, copy_frames, parts, shown, origin, with_cursor, clear);
     let scale = output.current_scale().fractional_scale();
     let at = (size, scale, transform);
     draw_stream(renderer, readbacks, at, (&elements, clear), target, stream)
@@ -654,10 +629,7 @@ fn draw_stream(
             let Some(since) = damage.wlr_frame(at, stream.buffer, waits) else {
                 return Ok(None);
             };
-            (
-                draw(renderer, readbacks, at, elements, clear, target),
-                since,
-            )
+            (draw(renderer, readbacks, at, elements, clear, target), since)
         }
     };
     let mut drawn = drawn?;
@@ -736,9 +708,8 @@ struct ShmCopy {
 fn rows_of(rects: &[Rectangle<i32, Buffer>], size: Size<i32, Physical>) -> Range<i32> {
     let area = Rectangle::from_size((size.w, size.h).into());
     let reached = rects.iter().filter_map(|r| r.intersection(area));
-    let (top, bottom) = reached.fold((size.h, 0), |(t, b), r| {
-        (t.min(r.loc.y), b.max(r.loc.y + r.size.h))
-    });
+    let (top, bottom) =
+        reached.fold((size.h, 0), |(t, b), r| (t.min(r.loc.y), b.max(r.loc.y + r.size.h)));
     top..bottom.max(top)
 }
 
@@ -758,11 +729,7 @@ fn draw<E: RenderElement<GlesRenderer>>(
                 .render_output(renderer, &mut fb, 0, elements, clear)
                 .map_err(|e| format!("{e:?}"))?;
             crate::gpufence::issued(renderer, &result.sync);
-            Ok(Drawn {
-                sync: result.sync,
-                shm: None,
-                damage: vec![whole(size)],
-            })
+            Ok(Drawn { sync: result.sync, shm: None, damage: vec![whole(size)] })
         }
         Target::Shm(buffer) => {
             let fourcc = shm_fourcc(buffer, size)?;
@@ -803,11 +770,7 @@ fn draw_region(
             let mut fb = renderer.bind(&mut dmabuf).map_err(|e| e.to_string())?;
             let sync = paint(renderer, &mut fb, view, drawing, region, effects)?;
             crate::gpufence::issued(renderer, &sync);
-            Ok(Drawn {
-                sync,
-                shm: None,
-                damage: Vec::new(),
-            })
+            Ok(Drawn { sync, shm: None, damage: Vec::new() })
         }
         Target::Shm(buffer) => {
             let fourcc = shm_fourcc(buffer, size)?;
@@ -844,11 +807,7 @@ fn shm_drawn(
     }
     let sync = crate::gpufence::sync_now(renderer)?;
     crate::gpufence::issued(renderer, &sync);
-    Ok(Drawn {
-        sync,
-        shm: Some(copy),
-        damage,
-    })
+    Ok(Drawn { sync, shm: Some(copy), damage })
 }
 
 /// Draws each pixel of `region` (output pixels) once, however many of its rectangles cover it.
@@ -860,9 +819,7 @@ fn paint<E: RenderElement<GlesRenderer>>(
     region: &[Rectangle<i32, Physical>],
     effects: &mut crate::glass::Effects,
 ) -> Result<SyncPoint, String> {
-    let mut frame = renderer
-        .render(fb, size, transform.invert())
-        .map_err(|e| e.to_string())?;
+    let mut frame = renderer.render(fb, size, transform.invert()).map_err(|e| e.to_string())?;
     let scale = Scale::from(scale);
     let region = disjoint(region);
     crate::glass::draw_damaged(&mut frame, elements, scale, &region, clear, Some(effects))
@@ -905,8 +862,7 @@ impl ShmCopy {
     fn fill(&self, renderer: &mut GlesRenderer) -> Result<(), String> {
         let rows = rows_of(&self.copied, self.size);
         let first = rows.start;
-        self.slot
-            .bytes(renderer, rows, |bytes| self.copy(bytes, first))?
+        self.slot.bytes(renderer, rows, |bytes| self.copy(bytes, first))?
     }
 
     /// `bytes` holds the picture's rows from `first` on.
@@ -930,13 +886,7 @@ impl ShmCopy {
             // SAFETY: `pool` is the client's mapped pool of `pool_len`
             // bytes, and the check above keeps every row from `offset` inside it.
             unsafe {
-                copy_rects(
-                    (bytes, first),
-                    pool.add(offset),
-                    stride,
-                    self.size,
-                    &self.copied,
-                )
+                copy_rects((bytes, first), pool.add(offset), stride, self.size, &self.copied)
             };
             Ok(())
         })
@@ -1025,12 +975,10 @@ fn keep(state: &mut State, slot: Slot) {
     }
     let timer = Timer::from_duration(crate::readback::IDLE);
     let armed =
-        state
-            .handle
-            .insert_source(timer, |_, _, state| match expire(state, Instant::now()) {
-                Some(at) => TimeoutAction::ToInstant(at),
-                None => TimeoutAction::Drop,
-            });
+        state.handle.insert_source(timer, |_, _, state| match expire(state, Instant::now()) {
+            Some(at) => TimeoutAction::ToInstant(at),
+            None => TimeoutAction::Drop,
+        });
     if let Err(e) = armed {
         log::warn!("capture buffers: no expiry timer: {e}");
         state.captures.readbacks.disarm();
@@ -1140,33 +1088,15 @@ fn render_framed(state: &mut State, w: WindowId, target: Target<'_>) -> Result<D
     let (tree, frame) = (win.tree, frame_shown(win));
     let shadow = win.shadow.map(reprisescene::NodeId::from);
     let under = state.glass_under(w);
-    let State {
-        backend,
-        captures,
-        scene,
-        glass,
-        config,
-        ..
-    } = state;
+    let State { backend, captures, scene, glass, config, .. } = state;
     let (renderer, readbacks) = capture_renderer(backend, captures)?;
     crate::gpufence::ready(renderer)?;
     let elements: Vec<OutputElement> = if let Some(o) = output.filter(|_| !locked) {
         // No blur of what lies behind, which would show what the window covers.
-        let settings = reprisekit::glass::Settings {
-            transparency: false,
-            ..config.glass
-        };
-        glass.begin(
-            &o,
-            settings,
-            reprisefx::Quality::default(),
-            crate::glass::Hold::No,
-        );
+        let settings = reprisekit::glass::Settings { transparency: false, ..config.glass };
+        glass.begin(&o, settings, reprisefx::Quality::default(), crate::glass::Hold::No);
         let view = reprisescene::View::new(
-            Rectangle::new(
-                (frame.x, frame.y).into(),
-                (frame.width, frame.height).into(),
-            ),
+            Rectangle::new((frame.x, frame.y).into(), (frame.width, frame.height).into()),
             scale,
         );
         (scene.render_elements_of_without(renderer, tree, &view, &shadow))
@@ -1226,10 +1156,7 @@ fn over_colour(
 
 /// Sends `c` unless its size is the one last sent.
 fn advertise(session: &SessionRef, c: &BufferConstraints) {
-    if session
-        .current_constraints()
-        .is_none_or(|old| old.size != c.size)
-    {
+    if session.current_constraints().is_none_or(|old| old.size != c.size) {
         session.update_constraints(c.clone());
     }
 }
@@ -1252,10 +1179,7 @@ fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Fram
             let stream = Stream {
                 damage,
                 buffer: &buffer,
-                ask: Ask::Ext {
-                    asked: frame.damage(),
-                    effects: Rc::default(),
-                },
+                ask: Ask::Ext { asked: frame.damage(), effects: Rc::default() },
             };
             let drawn = render_window(state, w, Target::of(&buffer), stream);
             (drawn, Some(damage))
@@ -1275,26 +1199,16 @@ fn fill_window(state: &mut State, w: WindowId, session: &SessionRef, frame: Fram
     let frame_ref = FrameRef::clone(&frame);
     if drawn.is_ok() {
         fresh(session).clear();
-        state
-            .captures
-            .drawing
-            .push((frame_ref.clone(), session.clone()));
+        state.captures.drawing.push((frame_ref.clone(), session.clone()));
     }
     let what = format!("capture of window {w:?}");
     let session = session.clone();
-    complete(
-        state,
-        drawn,
-        frame,
-        Transform::Normal,
-        what,
-        move |state, ready| {
-            state.captures.drawing.retain(|(f, _)| *f != frame_ref);
-            if !ready {
-                unseen(&session);
-            }
-        },
-    );
+    complete(state, drawn, frame, Transform::Normal, what, move |state, ready| {
+        state.captures.drawing.retain(|(f, _)| *f != frame_ref);
+        if !ready {
+            unseen(&session);
+        }
+    });
 }
 
 /// Sends `frame` ready once `drawn` is done, or fails it. `then` runs first, told whether it went
@@ -1358,15 +1272,7 @@ fn fill_cursor(state: &mut State, session: &CursorSessionRef, frame: Frame) {
     let scale = output.current_scale().fractional_scale();
     let side = cursor_side(&output);
     let pointer = state.pointer_location();
-    let State {
-        backend,
-        scene,
-        cursor,
-        saver,
-        cursors,
-        captures,
-        ..
-    } = state;
+    let State { backend, scene, cursor, saver, cursors, captures, .. } = state;
     let cursor = crate::saverview::cursor(saver, cursor);
     let Ok((renderer, readbacks)) = capture_renderer(backend, captures) else {
         return frame.fail(CaptureFailureReason::Unknown);
@@ -1375,37 +1281,18 @@ fn fill_cursor(state: &mut State, session: &CursorSessionRef, frame: Frame) {
         log::warn!("cursor capture on {}: {e}", output.name());
         return frame.fail(CaptureFailureReason::Unknown);
     }
-    let parts = Parts {
-        scene,
-        cursor,
-        cursors,
-        pointer,
-        scanout: false,
-    };
+    let parts = Parts { scene, cursor, cursors, pointer, scanout: false };
     let (elements, hotspot) = cursor_image(renderer, parts, Scale::from(scale));
     let at = ((side, side).into(), scale, Transform::Normal);
-    let drawn = draw(
-        renderer,
-        readbacks,
-        at,
-        &elements,
-        Color32F::TRANSPARENT,
-        Target::of(&buffer),
-    );
+    let drawn =
+        draw(renderer, readbacks, at, &elements, Color32F::TRANSPARENT, Target::of(&buffer));
     let what = format!("cursor capture on {}", output.name());
     let session = session.clone();
-    complete(
-        state,
-        drawn,
-        frame,
-        Transform::Normal,
-        what,
-        move |_, ready| {
-            if ready {
-                session.set_cursor_hotspot((hotspot.x, hotspot.y));
-            }
-        },
-    );
+    complete(state, drawn, frame, Transform::Normal, what, move |_, ready| {
+        if ready {
+            session.set_cursor_hotspot((hotspot.x, hotspot.y));
+        }
+    });
 }
 
 /// A frame asked before its source resized keeps the old size, which smithay lets through when it
@@ -1434,18 +1321,11 @@ fn fill_ext(state: &mut State, output: &Output, session: &SessionRef, frame: Fra
     if !fits(&buffer, size) {
         return frame.fail(CaptureFailureReason::BufferConstraints);
     }
-    let effects = recent(
-        &mut state.captures.effects,
-        session.clone(),
-        CACHED_SESSIONS,
-    );
+    let effects = recent(&mut state.captures.effects, session.clone(), CACHED_SESSIONS);
     let stream = Stream {
         damage: session_damage(session),
         buffer: &buffer,
-        ask: Ask::Ext {
-            asked: frame.damage(),
-            effects,
-        },
+        ask: Ask::Ext { asked: frame.damage(), effects },
     };
     let drawn = match render_into(
         state,
@@ -1468,26 +1348,16 @@ fn fill_ext(state: &mut State, output: &Output, session: &SessionRef, frame: Fra
     let frame_ref = FrameRef::clone(&frame);
     if drawn.is_ok() {
         fresh(session).clear();
-        state
-            .captures
-            .drawing
-            .push((frame_ref.clone(), session.clone()));
+        state.captures.drawing.push((frame_ref.clone(), session.clone()));
     }
     let what = format!("capture of {}", output.name());
     let session = session.clone();
-    complete(
-        state,
-        drawn,
-        frame,
-        Transform::Normal,
-        what,
-        move |state, ready| {
-            state.captures.drawing.retain(|(f, _)| *f != frame_ref);
-            if !ready {
-                unseen(&session);
-            }
-        },
-    );
+    complete(state, drawn, frame, Transform::Normal, what, move |state, ready| {
+        state.captures.drawing.retain(|(f, _)| *f != frame_ref);
+        if !ready {
+            unseen(&session);
+        }
+    });
 }
 
 /// Hands `screencopy` back when it waits for a change.
@@ -1504,9 +1374,7 @@ fn fill_wlr(state: &mut State, screencopy: Screencopy) -> Option<Screencopy> {
     let stream = Stream {
         damage: &damage,
         buffer: &screencopy.wl_buffer,
-        ask: Ask::Wlr {
-            waits: screencopy.with_damage,
-        },
+        ask: Ask::Wlr { waits: screencopy.with_damage },
     };
     let drawn = render_into(
         state,
@@ -1663,9 +1531,7 @@ impl Asked {
 }
 
 fn asked(session: &SessionRef) -> &Asked {
-    session
-        .user_data()
-        .insert_if_missing_threadsafe(Asked::default);
+    session.user_data().insert_if_missing_threadsafe(Asked::default);
     session.user_data().get::<Asked>().expect("inserted above")
 }
 
@@ -1718,9 +1584,7 @@ fn sharer_of_client(d: &ClientState) -> Option<Sharer> {
     } else if d.remote_capture.load(Ordering::Relaxed) {
         Some(Sharer::RemoteDesktop)
     } else {
-        Some(Sharer::App(
-            d.capture_app.get().cloned().unwrap_or_default(),
-        ))
+        Some(Sharer::App(d.capture_app.get().cloned().unwrap_or_default()))
     }
 }
 
@@ -1810,10 +1674,7 @@ pub fn stop_sharer(state: &mut State, sharer: &Sharer) -> bool {
 /// The connections of the wlr recordings live now, each once.
 fn wlr_recorders(state: &State) -> Vec<(ClientId, Arc<dyn ClientData>)> {
     let mut ids: Vec<ClientId> = Vec::new();
-    for id in crate::captureborder::recorded_wlr(state)
-        .into_iter()
-        .filter_map(|k| k.2)
-    {
+    for id in crate::captureborder::recorded_wlr(state).into_iter().filter_map(|k| k.2) {
         if !ids.contains(&id) {
             ids.push(id);
         }
@@ -1825,22 +1686,18 @@ fn wlr_recorders(state: &State) -> Vec<(ClientId, Arc<dyn ClientData>)> {
 }
 
 fn screencopy_stopped(client: &Client) -> bool {
-    client
-        .get_data::<ClientState>()
-        .is_some_and(|d| d.screencopy_stopped.load(Ordering::Relaxed))
+    client.get_data::<ClientState>().is_some_and(|d| d.screencopy_stopped.load(Ordering::Relaxed))
 }
 
 fn for_remote_desktop(session: &SessionRef) -> bool {
     session.client().is_some_and(|c| {
-        c.get_data::<ClientState>()
-            .is_some_and(|d| d.remote_capture.load(Ordering::Relaxed))
+        c.get_data::<ClientState>().is_some_and(|d| d.remote_capture.load(Ordering::Relaxed))
     })
 }
 
 fn for_recorder(session: &SessionRef) -> bool {
     session.client().is_some_and(|c| {
-        c.get_data::<ClientState>()
-            .is_some_and(|d| d.recorder_capture.load(Ordering::Relaxed))
+        c.get_data::<ClientState>().is_some_and(|d| d.recorder_capture.load(Ordering::Relaxed))
     })
 }
 
@@ -1850,9 +1707,7 @@ fn wlr_key(screencopy: &Screencopy) -> WlrKey {
 }
 
 fn fresh(session: &SessionRef) -> &Fresh {
-    session
-        .user_data()
-        .insert_if_missing_threadsafe(Fresh::default);
+    session.user_data().insert_if_missing_threadsafe(Fresh::default);
     session.user_data().get::<Fresh>().expect("inserted above")
 }
 
@@ -1872,11 +1727,7 @@ struct SessionDamage<B = WlBuffer> {
 
 impl<B> Default for SessionDamage<B> {
     fn default() -> Self {
-        SessionDamage {
-            tracked: None,
-            buffers: Vec::new(),
-            in_flight: Vec::new(),
-        }
+        SessionDamage { tracked: None, buffers: Vec::new(), in_flight: Vec::new() }
     }
 }
 
@@ -1902,11 +1753,7 @@ impl<B: Kept> SessionDamage<B> {
         elements: &[E],
     ) -> Vec<Rectangle<i32, Physical>> {
         let (size, scale, transform) = view;
-        if self
-            .tracked
-            .as_ref()
-            .is_none_or(|(v, c, _)| *v != view || *c != clear)
-        {
+        if self.tracked.as_ref().is_none_or(|(v, c, _)| *v != view || *c != clear) {
             let tracker = OutputDamageTracker::new(size, scale, transform);
             self.tracked = Some((view, clear, tracker));
             self.buffers.clear();
@@ -2071,22 +1918,14 @@ fn unseen(session: &SessionRef) {
 }
 
 fn session_damage(session: &SessionRef) -> &RefCell<SessionDamage> {
-    session
-        .user_data()
-        .insert_if_missing(|| RefCell::new(SessionDamage::<WlBuffer>::default()));
-    session
-        .user_data()
-        .get::<RefCell<SessionDamage>>()
-        .expect("inserted above")
+    session.user_data().insert_if_missing(|| RefCell::new(SessionDamage::<WlBuffer>::default()));
+    session.user_data().get::<RefCell<SessionDamage>>().expect("inserted above")
 }
 
 impl ScreencopyHandler for State {
     fn screencopy_frame(&mut self, screencopy: Screencopy) {
         // Dropping it fails the frame.
-        if screencopy
-            .wl_client()
-            .is_some_and(|c| screencopy_stopped(&c))
-        {
+        if screencopy.wl_client().is_some_and(|c| screencopy_stopped(&c)) {
             return;
         }
         let key = wlr_key(&screencopy);
@@ -2226,17 +2065,11 @@ impl ImageCopyCaptureHandler for State {
                 fill_window(self, w, session, frame)
             }
             Some(Shown::Output(o)) => {
-                self.captures.waiting.push(Waiting::Ext {
-                    session: session.clone(),
-                    frame,
-                });
+                self.captures.waiting.push(Waiting::Ext { session: session.clone(), frame });
                 wait_on(self, &o);
             }
             Some(Shown::Window(w)) => {
-                self.captures.waiting.push(Waiting::Ext {
-                    session: session.clone(),
-                    frame,
-                });
+                self.captures.waiting.push(Waiting::Ext { session: session.clone(), frame });
                 self.wake_window(w);
             }
         }
@@ -2392,23 +2225,14 @@ mod tests {
         let (a, b) = (Id::new(), Id::new());
         let mut d = SessionDamage::<u32>::default();
         let still = solid(&a, (500, 300, 200, 100));
-        frame(
-            &mut d,
-            hd(),
-            1,
-            &[solid(&b, (10, 10, 2, 16)), still.clone()],
-        );
+        frame(&mut d, hd(), 1, &[solid(&b, (10, 10, 2, 16)), still.clone()]);
         let (changed, drawn) = frame(&mut d, hd(), 1, &[solid(&b, (12, 10, 2, 16)), still]);
         assert!(
             covers(&changed, rect(10, 10, 4, 16)),
             "the caret's old and new place: {changed:?}"
         );
         assert!(area(&changed) <= 4 * 16, "and nothing else: {changed:?}");
-        assert_eq!(
-            area(&drawn),
-            area(&changed),
-            "the frame draws what it reports: {drawn:?}"
-        );
+        assert_eq!(area(&drawn), area(&changed), "the frame draws what it reports: {drawn:?}");
         assert!(covers(&changed, rect(12, 10, 2, 16)) && covers(&drawn, rect(10, 10, 4, 16)));
     }
 
@@ -2422,30 +2246,16 @@ mod tests {
         }
         let (changed, drawn) = frame(&mut d, hd(), 1, &caret(100));
         assert_eq!(area(&changed), 2 * 2 * 16, "one move");
-        assert_eq!(
-            area(&drawn),
-            area(&changed),
-            "buffer 1 missed nothing else: {drawn:?}"
-        );
+        assert_eq!(area(&drawn), area(&changed), "buffer 1 missed nothing else: {drawn:?}");
         frame(&mut d, hd(), 2, &caret(200));
         frame(&mut d, hd(), 3, &caret(300));
         let (changed, drawn) = frame(&mut d, hd(), 1, &caret(300));
         assert_eq!(changed, Rects::new(), "nothing moved since the last frame");
         for x in [100, 200] {
-            assert!(
-                covers(&drawn, rect(x, 10, 2, 16)),
-                "the caret left {x}: {drawn:?}"
-            );
+            assert!(covers(&drawn, rect(x, 10, 2, 16)), "the caret left {x}: {drawn:?}");
         }
-        assert!(
-            covers(&drawn, rect(300, 10, 2, 16)),
-            "and reached 300: {drawn:?}"
-        );
-        assert_eq!(
-            area(&drawn),
-            3 * 2 * 16,
-            "the two frames into buffers 2 and 3, no more"
-        );
+        assert!(covers(&drawn, rect(300, 10, 2, 16)), "and reached 300: {drawn:?}");
+        assert_eq!(area(&drawn), 3 * 2 * 16, "the two frames into buffers 2 and 3, no more");
     }
 
     #[test]
@@ -2584,14 +2394,8 @@ mod tests {
         let after = h.state.win(t.id).unwrap().frame_rect();
         let elements = capture_elements(&mut renderer, &mut h, &output, None);
         let damage = d.changed(hd(), CLEAR, &elements);
-        assert!(
-            covers(&damage, physical(before)),
-            "the old place {before:?}: {damage:?}"
-        );
-        assert!(
-            covers(&damage, physical(after)),
-            "the new place {after:?}: {damage:?}"
-        );
+        assert!(covers(&damage, physical(before)), "the old place {before:?}: {damage:?}");
+        assert!(covers(&damage, physical(after)), "the new place {after:?}: {damage:?}");
         assert!(
             !damage.iter().any(|r| r.overlaps(rect(0, 0, 50, 50))),
             "(0,0)-(50,50) is untouched: {damage:?}"
@@ -2612,8 +2416,7 @@ mod tests {
         d.changed(hd(), CLEAR, &elements);
         let bar = h.state.bars[0].tree;
         h.state.toggle_start(bar);
-        h.state
-            .menu_open_step(std::time::Instant::now() + std::time::Duration::from_secs(5));
+        h.state.menu_open_step(std::time::Instant::now() + std::time::Duration::from_secs(5));
         h.dispatch();
         let m = h.state.menus.last().expect("the start menu is open");
         let menu = rect(m.x, m.y, m.layout.width, m.layout.height);
@@ -2639,10 +2442,7 @@ mod tests {
         let damage = d.changed(hd(), CLEAR, &elements);
         assert!(!damage.is_empty(), "the pointer moved");
         for p in [(300, 300), (900, 500)] {
-            assert!(
-                damage.iter().any(|r| r.contains(p)),
-                "the pointer's place {p:?}: {damage:?}"
-            );
+            assert!(damage.iter().any(|r| r.contains(p)), "the pointer's place {p:?}: {damage:?}");
         }
         assert!(area(&damage) < 2 * 128 * 128, "and little else: {damage:?}");
     }
@@ -2657,9 +2457,8 @@ mod tests {
             .create_buffer(smithay::backend::allocator::Fourcc::Abgr8888, (w, h).into())
             .expect("a texture");
         let mut fb = renderer.bind(&mut texture).expect("bound");
-        let mut frame = renderer
-            .render(&mut fb, (w, h).into(), Transform::Normal)
-            .expect("a frame");
+        let mut frame =
+            renderer.render(&mut fb, (w, h).into(), Transform::Normal).expect("a frame");
         frame.clear(colour, &[rect(0, 0, w, h)]).expect("cleared");
         let _ = frame.finish().expect("finished");
         drop(fb);
@@ -2698,29 +2497,15 @@ mod tests {
         let region = [rect(8, 8, 4, 4)];
         let mut fb = renderer.bind(&mut texture).expect("bound");
         let mut effects = Default::default();
-        let _ = super::paint(
-            &mut renderer,
-            &mut fb,
-            view,
-            (&elements, CLEAR),
-            &region,
-            &mut effects,
-        )
-        .expect("drawn");
+        let _ =
+            super::paint(&mut renderer, &mut fb, view, (&elements, CLEAR), &region, &mut effects)
+                .expect("drawn");
         drop(fb);
         let px = pixels(&mut renderer, &mut texture, size);
         let at = |x: usize, y: usize| px[(y * 64 + x) * 4..][..3].to_vec();
-        assert_eq!(
-            at(9, 9),
-            [255, 0, 0],
-            "inside the region the frame is drawn"
-        );
+        assert_eq!(at(9, 9), [255, 0, 0], "inside the region the frame is drawn");
         for (x, y) in [(0, 0), (7, 9), (12, 9), (9, 12), (63, 47)] {
-            assert_eq!(
-                at(x, y),
-                [0, 0, 255],
-                "({x},{y}) keeps what the buffer held"
-            );
+            assert_eq!(at(x, y), [0, 0, 255], "({x},{y}) keeps what the buffer held");
         }
     }
 
@@ -2745,23 +2530,13 @@ mod tests {
         let region = [rect(0, 0, 16, 16), rect(8, 8, 16, 16), rect(8, 8, 4, 4)];
         let mut fb = renderer.bind(&mut texture).expect("bound");
         let mut effects = Default::default();
-        let _ = super::paint(
-            &mut renderer,
-            &mut fb,
-            view,
-            (&elements, CLEAR),
-            &region,
-            &mut effects,
-        )
-        .expect("drawn");
+        let _ =
+            super::paint(&mut renderer, &mut fb, view, (&elements, CLEAR), &region, &mut effects)
+                .expect("drawn");
         drop(fb);
         let px = pixels(&mut renderer, &mut texture, size);
         let at = |x: usize, y: usize| px[(y * 32 + x) * 4..][..3].to_vec();
-        assert_eq!(
-            at(10, 10),
-            at(2, 2),
-            "where the parts overlap, as where one lies"
-        );
+        assert_eq!(at(10, 10), at(2, 2), "where the parts overlap, as where one lies");
         assert_eq!(at(20, 20), at(2, 2));
     }
 
@@ -2774,13 +2549,7 @@ mod tests {
         let region = [Rectangle::<i32, Buffer>::new((1, 1).into(), (2, 5).into())];
         // SAFETY: `out` holds 3 rows `stride` apart, each wider than the picture's.
         unsafe {
-            super::copy_rects(
-                (&picture[4 * 4..], 1),
-                out.as_mut_ptr(),
-                stride,
-                size,
-                &region,
-            )
+            super::copy_rects((&picture[4 * 4..], 1), out.as_mut_ptr(), stride, size, &region)
         };
         for y in 0..3 {
             for x in 0..4 {
@@ -2793,10 +2562,7 @@ mod tests {
                 assert_eq!(got, want, "pixel ({x},{y})");
             }
         }
-        assert!(
-            out[16..stride].iter().all(|&b| b == 0),
-            "the stride's padding is left"
-        );
+        assert!(out[16..stride].iter().all(|&b| b == 0), "the stride's padding is left");
     }
 
     #[test]
@@ -2804,19 +2570,9 @@ mod tests {
         let size = Size::new(1280, 720);
         let r = |x, y, w, h| Rectangle::<i32, Buffer>::new((x, y).into(), (w, h).into());
         assert_eq!(super::rows_of(&[r(10, 100, 2, 16)], size), 100..116);
-        assert_eq!(
-            super::rows_of(&[r(10, 100, 2, 16), r(500, 40, 9, 9)], size),
-            40..116
-        );
-        assert_eq!(
-            super::rows_of(&[r(0, 700, 5, 50)], size),
-            700..720,
-            "cut at the bottom"
-        );
-        assert!(
-            super::rows_of(&[], size).is_empty(),
-            "nothing drawn, nothing read"
-        );
+        assert_eq!(super::rows_of(&[r(10, 100, 2, 16), r(500, 40, 9, 9)], size), 40..116);
+        assert_eq!(super::rows_of(&[r(0, 700, 5, 50)], size), 700..720, "cut at the bottom");
+        assert!(super::rows_of(&[], size).is_empty(), "nothing drawn, nothing read");
     }
 
     #[test]
@@ -2830,9 +2586,7 @@ mod tests {
         client.ext_frame(&mut h, &mut s);
         let tracked = || super::session_damage(&session).borrow().tracked.is_some();
         let none: &[SolidColorRenderElement] = &[];
-        super::session_damage(&session)
-            .borrow_mut()
-            .changed(hd(), CLEAR, none);
+        super::session_damage(&session).borrow_mut().changed(hd(), CLEAR, none);
         assert!(tracked(), "a frame that waits keeps the damage");
 
         let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {
@@ -2944,15 +2698,13 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 64, 48);
         let mut client = h.connect_capture((64, 48));
-        let mut sessions: Vec<_> = (0..=super::CACHED_SESSIONS)
-            .map(|_| client.ext_session(&mut h))
-            .collect();
+        let mut sessions: Vec<_> =
+            (0..=super::CACHED_SESSIONS).map(|_| client.ext_session(&mut h)).collect();
         for s in &mut sessions {
             client.ext_frame(&mut h, s);
         }
-        let refs: Vec<super::SessionRef> = (h.state.captures.sessions.iter())
-            .map(|s| s.as_ref())
-            .collect();
+        let refs: Vec<super::SessionRef> =
+            (h.state.captures.sessions.iter()).map(|s| s.as_ref()).collect();
         let cached = |h: &Harness| -> Vec<usize> {
             (h.state.captures.effects.iter())
                 .map(|(s, _)| refs.iter().position(|r| r == s).expect("a session"))
@@ -2960,18 +2712,10 @@ mod tests {
         };
         assert_eq!(cached(&h), [1, 2, 3, 4], "0 copied least lately");
         client.ext_frame(&mut h, &mut sessions[0]);
-        assert_eq!(
-            cached(&h),
-            [2, 3, 4, 0],
-            "0 copied again, 1 the least lately"
-        );
+        assert_eq!(cached(&h), [2, 3, 4, 0], "0 copied again, 1 the least lately");
         let three = sessions.remove(3);
         client.ext_end(&mut h, three);
-        assert_eq!(
-            cached(&h),
-            [2, 4, 0],
-            "a closed session's caches go with it"
-        );
+        assert_eq!(cached(&h), [2, 4, 0], "a closed session's caches go with it");
     }
 
     /// None without a renderer.
@@ -3004,10 +2748,7 @@ mod tests {
             let copy = client.wlr_copy_with_damage_into(&mut h, &buffer);
             land(&mut h);
             client.roundtrip(&mut h);
-            assert!(
-                client.wlr_ready(&copy).is_some(),
-                "read after the render: {after}"
-            );
+            assert!(client.wlr_ready(&copy).is_some(), "read after the render: {after}");
             let picture = crate::harness::CaptureClient::pixels(&memory);
             assert!(
                 !picture.contains(&UNWRITTEN),
@@ -3045,10 +2786,7 @@ mod tests {
         crate::backend::take_asked_outputs();
         assert_eq!(expire(&mut h.state, later()), None);
         assert!(h.state.freeing.is_some(), "a single frame is a screenshot");
-        assert!(
-            crate::backend::take_asked_outputs().is_empty(),
-            "no output draws for it"
-        );
+        assert!(crate::backend::take_asked_outputs().is_empty(), "no output draws for it");
 
         h.state.keep_textures();
         client.ext_frame(&mut h, &mut session);
@@ -3066,10 +2804,7 @@ mod tests {
         let first = client.wlr_copy_with_damage_into(&mut h, &buffer);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(
-            client.wlr_ready(&first).is_some(),
-            "the first copy comes ready"
-        );
+        assert!(client.wlr_ready(&first).is_some(), "the first copy comes ready");
         let _second = client.wlr_copy_with_damage_into(&mut h, &buffer);
         assert_eq!(
             h.state.captures.waiting.len(),
@@ -3078,11 +2813,7 @@ mod tests {
         );
         crate::backend::take_asks();
         super::output_drawn(&mut h.state, &output, super::Drew::Scene);
-        assert_eq!(
-            h.state.captures.waiting.len(),
-            1,
-            "nothing changed: it waits on"
-        );
+        assert_eq!(h.state.captures.waiting.len(), 1, "nothing changed: it waits on");
         assert_eq!(
             crate::backend::take_asks(),
             [],
@@ -3111,27 +2842,16 @@ mod tests {
         for s in [&mut bare, &mut with] {
             client.ext_frame(&mut h, s);
         }
-        assert_eq!(
-            h.state.captures.waiting.len(),
-            2,
-            "both second frames wait for a change"
-        );
+        assert_eq!(h.state.captures.waiting.len(), 2, "both second frames wait for a change");
         let bare_session = h.state.captures.sessions[0].as_ref();
         super::output_drawn(&mut h.state, &output, super::Drew::Pointer);
         let waiting: Vec<bool> = (h.state.captures.waiting.iter())
             .map(|w| matches!(w, super::Waiting::Ext { session, .. } if *session == bare_session))
             .collect();
-        assert_eq!(
-            waiting,
-            [true],
-            "the capture without the pointer has nothing new and waits on"
-        );
+        assert_eq!(waiting, [true], "the capture without the pointer has nothing new and waits on");
         assert!(!super::fresh(&bare_session).get());
         super::output_drawn(&mut h.state, &output, super::Drew::Scene);
-        assert!(
-            h.state.captures.waiting.is_empty(),
-            "a frame anything else asked for fills it"
-        );
+        assert!(h.state.captures.waiting.is_empty(), "a frame anything else asked for fills it");
     }
 
     /// A change outside a zoomed monitor's view draws an empty frame; a capture shows the whole
@@ -3150,10 +2870,7 @@ mod tests {
         let mut c = h.connect();
         h.map_toplevel(&mut c, "test.app", 20, 20);
         let owed = frame_ended(&mut h.state, &output, false, Ended::Lost(Drew::Scene));
-        assert!(
-            owed,
-            "a lost scene frame leaves the captures owed the scene"
-        );
+        assert!(owed, "a lost scene frame leaves the captures owed the scene");
         assert_eq!(h.state.captures.waiting.len(), 1, "the frame waits on");
         let owed = frame_ended(&mut h.state, &output, owed, Ended::Empty(Drew::Scene));
         assert!(
@@ -3183,10 +2900,7 @@ mod tests {
         let mut c = h.connect();
         h.map_toplevel(&mut c, "test.app", 20, 20);
         super::output_drawn(&mut h.state, &output, super::Drew::Scene);
-        assert!(
-            h.state.captures.waiting.is_empty(),
-            "a change it shows fills it"
-        );
+        assert!(h.state.captures.waiting.is_empty(), "a change it shows fills it");
     }
 
     #[test]
@@ -3219,9 +2933,7 @@ mod tests {
         let session = h.state.captures.sessions[0].as_ref();
         assert!(!super::fresh(&session).get(), "the first frame is filled");
         let root = h.state.scene.root();
-        h.state
-            .scene
-            .rect_create(root, (4, 4), [1.0, 0.0, 0.0, 1.0]);
+        h.state.scene.rect_create(root, (4, 4), [1.0, 0.0, 0.0, 1.0]);
         crate::virtualout::ask(&mut h.state, &o, crate::backend::Ask::Pointer);
         h.run_for(100);
         assert!(
@@ -3277,10 +2989,7 @@ mod tests {
         let first = client.wlr_copy_with_damage_into(&mut h, &buffer);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(
-            client.wlr_ready(&first).is_some(),
-            "the first copy comes ready"
-        );
+        assert!(client.wlr_ready(&first).is_some(), "the first copy comes ready");
         for _ in 0..3 {
             let waits = client.wlr_copy_with_damage_into(&mut h, &buffer);
             assert_eq!(h.state.captures.waiting.len(), 1, "a copy waits");
@@ -3298,10 +3007,7 @@ mod tests {
         let id = s.client().expect("its client");
         h.state.drop_client(id);
         h.dispatch();
-        assert!(
-            h.state.captures.waiting.is_empty(),
-            "nor does a copy whose client went"
-        );
+        assert!(h.state.captures.waiting.is_empty(), "nor does a copy whose client went");
     }
 
     /// 64x48, its first frames over.
@@ -3347,12 +3053,8 @@ mod tests {
         assert!(h.state.captures.waiting.is_empty(), "no copy waits");
     }
 
-    const CAPTURED: Option<Presented> = Some(Presented::Shown {
-        refresh_ns: 33_333_333,
-    });
-    const UNCAPTURED: Option<Presented> = Some(Presented::Shown {
-        refresh_ns: 1_000_000_000,
-    });
+    const CAPTURED: Option<Presented> = Some(Presented::Shown { refresh_ns: 33_333_333 });
+    const UNCAPTURED: Option<Presented> = Some(Presented::Shown { refresh_ns: 1_000_000_000 });
 
     fn run_past_hold(h: &mut Harness) {
         h.run_for(crate::captureborder::HOLD.as_millis() as u64 + 50);
@@ -3367,10 +3069,7 @@ mod tests {
         let t = h.map_toplevel(&mut c, "timed", 20, 20);
         let mut client = h.connect_capture((64, 48));
         for attempt in 0.. {
-            assert!(
-                attempt < 10,
-                "a tick within the hold of the recorder's copy"
-            );
+            assert!(attempt < 10, "a tick within the hold of the recorder's copy");
             record_twice(&mut h, &mut client);
             let copied = crate::captureborder::last_recorded(&h.state).expect("a recording");
             let shown = refresh_shown(&mut h, &mut c, (t, 0xff00_8000 + attempt), &o);
@@ -3403,10 +3102,7 @@ mod tests {
         client.roundtrip(&mut h);
         let waiting = client.wlr_copy_with_damage_into(&mut h, &buffer);
         assert_eq!(h.state.captures.waiting.len(), 1, "a copy waits");
-        assert!(super::stop_sharer(
-            &mut h.state,
-            &super::Sharer::App(String::new())
-        ));
+        assert!(super::stop_sharer(&mut h.state, &super::Sharer::App(String::new())));
         client.roundtrip(&mut h);
         assert!(client.wlr_failed(&waiting));
         assert!(crate::captureborder::recorded_wlr(&h.state).is_empty());
@@ -3424,10 +3120,7 @@ mod tests {
         let latest = client.wlr_copy_with_damage_into(&mut h, &buffer);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(
-            client.wlr_ready(&latest).is_some(),
-            "a copy into a new buffer comes ready"
-        );
+        assert!(client.wlr_ready(&latest).is_some(), "a copy into a new buffer comes ready");
         let resumed = client.wlr_copy_with_damage_into(&mut h, &buffer);
         assert_eq!(h.state.captures.waiting.len(), 1, "a copy waits");
         run_past_hold(&mut h);
@@ -3436,15 +3129,8 @@ mod tests {
         let _ = refresh_shown(&mut h, &mut c, (t, 0xff00_8000), &o);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(
-            client.wlr_ready(&resumed).is_some(),
-            "the waiting copy fills"
-        );
-        assert_eq!(
-            recorded(&h),
-            1,
-            "recorded between the filled copy and the recorder's next"
-        );
+        assert!(client.wlr_ready(&resumed).is_some(), "the waiting copy fills");
+        assert_eq!(recorded(&h), 1, "recorded between the filled copy and the recorder's next");
         run_past_hold(&mut h);
         assert_eq!(recorded(&h), 0, "the hold ends after the filled copy");
     }
@@ -3523,10 +3209,7 @@ mod tests {
         );
         h.run_for(200);
         client.roundtrip(&mut h);
-        assert!(
-            ext_waits(&h) && client.wlr_ready(&copy).is_none(),
-            "they wait on"
-        );
+        assert!(ext_waits(&h) && client.wlr_ready(&copy).is_none(), "they wait on");
         let mut c = h.connect();
         h.map_toplevel(&mut c, "test.app", 20, 20);
         h.run_for(100);
@@ -3560,10 +3243,7 @@ mod tests {
         }
         assert!(waits(&h), "on a still screen a frame waits for a change");
         client.ext_frame_into(&mut h, &mut ext, &buffer);
-        assert!(
-            !waits(&h),
-            "the frame asked after the withdrawn one is filled at once"
-        );
+        assert!(!waits(&h), "the frame asked after the withdrawn one is filled at once");
         let session = h.state.captures.sessions[0].as_ref();
         assert_eq!(
             super::session_damage(&session).borrow().buffers.len(),
@@ -3584,10 +3264,7 @@ mod tests {
         let first = client.wlr_copy_with_damage_into(&mut h, &buffer);
         land(&mut h);
         client.roundtrip(&mut h);
-        assert!(
-            client.wlr_ready(&first).is_some(),
-            "the first copy comes ready"
-        );
+        assert!(client.wlr_ready(&first).is_some(), "the first copy comes ready");
         // The first copy that waits borders the recording, which asks for a frame of its own.
         client.wlr_copy_with_damage_into(&mut h, &buffer).destroy();
         client.roundtrip(&mut h);
@@ -3613,11 +3290,7 @@ mod tests {
         land(&mut h);
         client.roundtrip(&mut h);
         let whole = Some(&[(0, 0, 64, 48)][..]);
-        assert_eq!(
-            client.wlr_ready(&first),
-            whole,
-            "a buffer not seen comes whole"
-        );
+        assert_eq!(client.wlr_ready(&first), whole, "a buffer not seen comes whole");
         assert_eq!(
             client.wlr_ready(&second),
             whole,
@@ -3636,9 +3309,7 @@ mod tests {
         client.roundtrip(&mut h);
         assert!(client.wlr_ready(&first).is_some(), "the copy comes ready");
         let held = |h: &Harness| -> usize {
-            (h.state.captures.wlr_streams.iter())
-                .map(|(_, d)| d.borrow().buffers.len())
-                .sum()
+            (h.state.captures.wlr_streams.iter()).map(|(_, d)| d.borrow().buffers.len()).sum()
         };
         assert_eq!(held(&h), 1, "the view keeps the buffer it filled");
         buffer.destroy();
@@ -3658,10 +3329,7 @@ mod tests {
         h.state.set_desktop_count(2);
         h.state.move_to_desktop(&[t.id], 1);
         h.roundtrip(&mut c);
-        assert!(
-            !c.heard_suspended(t),
-            "its capture needs the client drawing"
-        );
+        assert!(!c.heard_suspended(t), "its capture needs the client drawing");
         crate::lockview::lock(&mut h.state);
         h.roundtrip(&mut c);
         assert!(c.heard_suspended(t), "the lock wins");
@@ -3688,22 +3356,13 @@ mod tests {
         let mut s = client.window_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
         client.ext_frame(&mut h, &mut s);
-        assert!(
-            h.state.captures.waiting.is_empty(),
-            "the first frame is filled"
-        );
-        assert!(
-            !super::fresh(&session).get(),
-            "and the next waits for a change"
-        );
+        assert!(h.state.captures.waiting.is_empty(), "the first frame is filled");
+        assert!(!super::fresh(&session).get(), "and the next waits for a change");
 
         h.draw_self(&mut c, t, 0xff20_4060);
         let buffer = client.buffer();
         client.ext_frame_dropped(&mut h, &mut s, &buffer);
-        assert!(
-            h.state.captures.drawing.is_empty(),
-            "the frame drawn is forgotten once destroyed"
-        );
+        assert!(h.state.captures.drawing.is_empty(), "the frame drawn is forgotten once destroyed");
         client.ext_frame(&mut h, &mut s);
         assert!(
             h.state.captures.waiting.is_empty(),
@@ -3719,9 +3378,7 @@ mod tests {
         let mut s = client.ext_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
         let none: &[SolidColorRenderElement] = &[];
-        super::session_damage(&session)
-            .borrow_mut()
-            .changed(hd(), CLEAR, none);
+        super::session_damage(&session).borrow_mut().changed(hd(), CLEAR, none);
         client.ext_frame(&mut h, &mut s);
         assert!(
             super::session_damage(&session).borrow().tracked.is_none(),
@@ -3738,11 +3395,7 @@ mod tests {
         let mut s = client.ext_session(&mut h);
         let session = h.state.captures.sessions[0].as_ref();
         client.ext_frame(&mut h, &mut s);
-        assert_eq!(
-            h.state.captures.effects.len(),
-            1,
-            "a copied session has glass caches"
-        );
+        assert_eq!(h.state.captures.effects.len(), 1, "a copied session has glass caches");
         super::fresh(&session).clear();
         client.ext_frame(&mut h, &mut s);
         let Some(super::Waiting::Ext { frame, .. }) = h.state.captures.waiting.first() else {
@@ -3773,10 +3426,7 @@ mod tests {
         assert_eq!(h.state.image_copy_capture_state.cursor_sessions().len(), 1);
         client.ext_end(&mut h, s);
         assert!(
-            h.state
-                .image_copy_capture_state
-                .cursor_sessions()
-                .is_empty(),
+            h.state.image_copy_capture_state.cursor_sessions().is_empty(),
             "a destroyed pointer session is let go, with all it keeps"
         );
     }
@@ -3786,12 +3436,7 @@ mod tests {
         let mut h = Harness::new();
         h.output("TEST-1", 1024, 768);
         let b = h.output("TEST-2", 2048, 1536);
-        b.change_current_state(
-            None,
-            None,
-            Some(smithay::output::Scale::Fractional(2.0)),
-            None,
-        );
+        b.change_current_state(None, None, Some(smithay::output::Scale::Fractional(2.0)), None);
         h.state.update_layout();
         let mut c = h.connect();
         let t = h.map_toplevel(&mut c, "test.app", 200, 100);
@@ -3838,16 +3483,8 @@ mod tests {
             let mut client = h.connect_capture((size.w, size.h));
             let session = client.window_session(&mut h);
             let (buffer, memory) = client.filled_buffer(MARK);
-            let mut s = WindowStream {
-                h,
-                app,
-                window,
-                client,
-                session,
-                buffer,
-                memory,
-                width: size.w,
-            };
+            let mut s =
+                WindowStream { h, app, window, client, session, buffer, memory, width: size.w };
             assert_eq!(s.frame(), Some(vec![(0, 0, size.w, size.h)]));
             assert!(s.pixels().iter().all(|&p| p == 0x0020_4060));
             s
@@ -3855,8 +3492,7 @@ mod tests {
 
         /// The damage the next frame reports, or None when it waits.
         fn frame(&mut self) -> Option<Vec<(i32, i32, i32, i32)>> {
-            self.client
-                .ext_frame_clean_into(&mut self.h, &mut self.session, &self.buffer);
+            self.client.ext_frame_clean_into(&mut self.h, &mut self.session, &self.buffer);
             self.landed()
         }
 
@@ -3906,11 +3542,7 @@ mod tests {
         super::fresh(&session).mark();
         assert_eq!(s.frame(), None);
         assert_eq!(s.h.state.captures.waiting.len(), 1);
-        assert_eq!(
-            s.h.state.captures.waking,
-            [s.window.id],
-            "its client is asked to draw"
-        );
+        assert_eq!(s.h.state.captures.waking, [s.window.id], "its client is asked to draw");
         s.h.draw_part(&mut s.app, s.window, 0xff80_1010, (10, 20, 30, 8));
         assert_eq!(s.landed(), Some(vec![(10, 20, 30, 8)]));
     }
@@ -3925,10 +3557,7 @@ mod tests {
         for argb in [0xff80_1010, 0xff10_8010] {
             s.h.draw_part(&mut s.app, s.window, argb, (10, 20, 30, 8));
             assert!(s.frame().is_some());
-            assert!(
-                s.pixels().iter().all(|&p| p == 0),
-                "blank to the last pixel"
-            );
+            assert!(s.pixels().iter().all(|&p| p == 0), "blank to the last pixel");
             s.mark((100, 50));
         }
         crate::lockview::unlock(&mut s.h.state);
@@ -4018,11 +3647,7 @@ mod tests {
 
         c.side.shells[t.shell].surface.commit();
         h.roundtrip(&mut c);
-        assert_eq!(
-            h.state.captures.waiting.len(),
-            1,
-            "a bare commit leaves it waiting"
-        );
+        assert_eq!(h.state.captures.waiting.len(), 1, "a bare commit leaves it waiting");
         assert!(!super::fresh(&session).get(), "and the next frame not due");
 
         h.draw_self(&mut c, t, 0xff20_4060);
@@ -4042,10 +3667,7 @@ mod tests {
             "{framed:?} holds the frame around {client:?}"
         );
         let other = h.connect_capture((framed.w, framed.h));
-        assert!(
-            !other.offers_framed(),
-            "a client but the portal cannot bind it"
-        );
+        assert!(!other.offers_framed(), "a client but the portal cannot bind it");
         let mut portal = h.connect_portal_capture((framed.w, framed.h));
         assert!(portal.offers_framed());
         let s = portal.framed_session(&mut h);
@@ -4073,16 +3695,8 @@ mod tests {
         client.roundtrip(&mut h);
         let picture = crate::harness::CaptureClient::pixels(&memory);
         let at = |x: i32, y: i32| picture[(y * size.w + x) as usize] & 0x00ff_ffff;
-        assert_eq!(
-            at(cx - f.x + 10, cy - f.y + 10),
-            0x0020_4060,
-            "the client inside"
-        );
-        assert_ne!(
-            at(f.width / 2, (cy - f.y) / 2),
-            0x0020_4060,
-            "the title bar above it"
-        );
+        assert_eq!(at(cx - f.x + 10, cy - f.y + 10), 0x0020_4060, "the client inside");
+        assert_ne!(at(f.width / 2, (cy - f.y) / 2), 0x0020_4060, "the title bar above it");
         assert!(!picture.contains(&UNWRITTEN), "every pixel drawn");
         client.ext_end(&mut h, s);
     }
@@ -4152,10 +3766,7 @@ mod tests {
         f.clear();
         assert!(!f.get(), "a delivered frame leaves the next one waiting");
         f.mark();
-        assert!(
-            f.get(),
-            "a commit with no frame waiting fills the next at once"
-        );
+        assert!(f.get(), "a commit with no frame waiting fills the next at once");
         f.mark();
         f.clear();
         assert!(!f.get());
@@ -4184,11 +3795,7 @@ mod tests {
         assert_eq!(wlr(&mut d, 2, true, &caret(0)), None, "and so does 2");
         let first = wlr(&mut d, 1, true, &caret(100)).expect("the change reaches 1");
         let second = wlr(&mut d, 2, true, &caret(100)).expect("and 2");
-        assert_eq!(
-            area(&first),
-            2 * 2 * 16,
-            "the caret's two places: {first:?}"
-        );
+        assert_eq!(area(&first), 2 * 2 * 16, "the caret's two places: {first:?}");
         assert_eq!(second, first, "2 measured from its own last frame");
     }
 
@@ -4235,11 +3842,7 @@ mod tests {
             Some(whole(1280, 720)),
             "the lost frame's buffer goes whole"
         );
-        assert_eq!(
-            wlr(&mut d, 2, true, &caret(200)),
-            None,
-            "the other kept its frame"
-        );
+        assert_eq!(wlr(&mut d, 2, true, &caret(200)), None, "the other kept its frame");
     }
 
     #[test]
@@ -4258,11 +3861,7 @@ mod tests {
         assert_eq!(copy(&a), Some(whole(1280, 720)), "a first copy");
         assert_eq!(copy(&a), None, "an unchanged view waits");
         assert_eq!(copy(&b), Some(whole(1280, 720)), "the buffer is new to b");
-        assert_eq!(
-            copy(&a),
-            Some(whole(1280, 720)),
-            "the buffer holds b's picture"
-        );
+        assert_eq!(copy(&a), Some(whole(1280, 720)), "the buffer holds b's picture");
     }
 
     #[test]
@@ -4315,11 +3914,7 @@ mod tests {
         let zero = super::recent(&mut kept, 0, super::WLR_VIEWS);
         super::recent(&mut kept, 8, super::WLR_VIEWS);
         let views: Vec<u32> = kept.iter().map(|(v, _)| *v).collect();
-        assert_eq!(
-            views,
-            [2, 3, 4, 5, 6, 7, 0, 8],
-            "1 went, 0 was copied again"
-        );
+        assert_eq!(views, [2, 3, 4, 5, 6, 7, 0, 8], "1 went, 0 was copied again");
         assert!(Rc::ptr_eq(&zero, &kept[6].1), "0 kept its damage");
     }
 
@@ -4365,11 +3960,7 @@ mod tests {
             drop(fb);
             let px = pixels(&mut renderer, &mut texture, (64, 48));
             let found = red_bounds(&px, (64, 48));
-            assert_eq!(
-                super::to_buffer(view, r),
-                found,
-                "{transform:?}, drawn whole"
-            );
+            assert_eq!(super::to_buffer(view, r), found, "{transform:?}, drawn whole");
             assert_eq!(super::from_buffer(view, found), r, "{transform:?} back");
 
             let mut texture = filled(&mut renderer, (64, 48), CLEAR);
@@ -4381,11 +3972,7 @@ mod tests {
             drop(fb);
             let px = pixels(&mut renderer, &mut texture, (64, 48));
             let found = red_bounds(&px, (64, 48));
-            assert_eq!(
-                super::to_buffer(view, r),
-                found,
-                "{transform:?}, in a region"
-            );
+            assert_eq!(super::to_buffer(view, r), found, "{transform:?}, in a region");
         }
     }
 
@@ -4443,11 +4030,7 @@ mod tests {
             };
             vec![
                 Glazed::Glass(glass.element(&fx, &f).expect("glass")),
-                Glazed::Solid(solid(
-                    &patch,
-                    rect(at.0, at.1, 12, 12),
-                    [0.0, 0.0, 0.0, 1.0],
-                )),
+                Glazed::Solid(solid(&patch, rect(at.0, at.1, 12, 12), [0.0, 0.0, 0.0, 1.0])),
                 Glazed::Solid(solid(&back, rect(0, 0, 320, 200), [1.0, 1.0, 1.0, 1.0])),
             ]
         };
@@ -4455,11 +4038,7 @@ mod tests {
         let mut effects = crate::glass::Effects::default();
         let mut target = filled(&mut renderer, size, CLEAR);
         let scribble = rect(166, 108, 4, 4);
-        for (at, asked) in [
-            ((140, 90), None),
-            ((170, 105), None),
-            ((170, 105), Some(scribble)),
-        ] {
+        for (at, asked) in [((140, 90), None), ((170, 105), None), ((170, 105), Some(scribble))] {
             let shown = elements(at);
             d.changed(view, CLEAR, &shown);
             let asked: Vec<Rectangle<i32, Buffer>> = asked
@@ -4467,12 +4046,9 @@ mod tests {
                 .map(|r| {
                     use smithay::backend::renderer::{Frame, Renderer};
                     let mut fb = renderer.bind(&mut target).expect("bound");
-                    let mut frame = renderer
-                        .render(&mut fb, view.0, Transform::Normal)
-                        .expect("a frame");
-                    frame
-                        .clear(Color32F::new(1.0, 0.0, 0.0, 1.0), &[r])
-                        .expect("scribbled");
+                    let mut frame =
+                        renderer.render(&mut fb, view.0, Transform::Normal).expect("a frame");
+                    frame.clear(Color32F::new(1.0, 0.0, 0.0, 1.0), &[r]).expect("scribbled");
                     let _ = frame.finish().expect("finished");
                     Rectangle::new((r.loc.x, r.loc.y).into(), (r.size.w, r.size.h).into())
                 })
@@ -4502,10 +4078,7 @@ mod tests {
             .expect("drawn whole as the screen is");
         drop(fb);
         let fresh = pixels(&mut renderer, &mut fresh, size);
-        let differ = partial
-            .chunks(4)
-            .zip(fresh.chunks(4))
-            .filter(|(a, b)| a != b);
+        let differ = partial.chunks(4).zip(fresh.chunks(4)).filter(|(a, b)| a != b);
         assert_eq!(differ.count(), 0, "pixels unlike a whole capture's");
     }
 }

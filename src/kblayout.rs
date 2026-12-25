@@ -45,10 +45,7 @@ pub fn labels(kb: &crate::config::KeyboardConfig) -> Vec<Described> {
         return Vec::new();
     }
     let reg = reprisefs::xkb::load(&kb.rules);
-    pairs
-        .iter()
-        .map(|(l, v)| reprisefs::xkb::describe(&reg, l, v))
-        .collect()
+    pairs.iter().map(|(l, v)| reprisefs::xkb::describe(&reg, l, v)).collect()
 }
 
 impl State {
@@ -58,11 +55,7 @@ impl State {
             return;
         };
         let kb = self.keyboard_config();
-        let layout = if kb.layout.is_empty() {
-            "default"
-        } else {
-            kb.layout.as_str()
-        };
+        let layout = if kb.layout.is_empty() { "default" } else { kb.layout.as_str() };
         self.ime.vk.forget_keymap();
         match keyboard.set_xkb_config(self, crate::config::xkb_config(&kb)) {
             Ok(()) => {
@@ -136,9 +129,7 @@ impl State {
     /// None while nothing switches, as for the taskbar's cell.
     pub fn layout_badge(&self) -> Option<String> {
         let layouts = &self.key_input.layouts;
-        (layouts.switchable())
-            .then(|| layouts.active().map(|d| d.short.clone()))
-            .flatten()
+        (layouts.switchable()).then(|| layouts.active().map(|d| d.short.clone())).flatten()
     }
 
     /// The layout a key locks; a key that switches only while held, or for the next key, leaves it.
@@ -159,12 +150,8 @@ impl State {
         if !self.config.osd.layout || self.greeter.login.is_some() || self.ime.vk.foreign() {
             return;
         }
-        let name = (self
-            .key_input
-            .layouts
-            .active()
-            .map(|d| d.description.clone()))
-        .or_else(|| self.keymap_layout());
+        let name = (self.key_input.layouts.active().map(|d| d.description.clone()))
+            .or_else(|| self.keymap_layout());
         if let Some(name) = name.filter(|n| !n.is_empty()) {
             self.show_osd(&crate::media::Report::Layout(name));
         }
@@ -206,9 +193,8 @@ impl State {
         let Some(keyboard) = self.seat.get_keyboard() else {
             return;
         };
-        keyboard.with_xkb_state(self, |mut ctx| {
-            ctx.set_layout(smithay::input::keyboard::Layout(idx))
-        });
+        keyboard
+            .with_xkb_state(self, |mut ctx| ctx.set_layout(smithay::input::keyboard::Layout(idx)));
         self.ime_grab_modifiers();
         self.follow_layout();
     }
@@ -220,9 +206,7 @@ impl State {
             return;
         }
         let kept = |w| self.win(w).and_then(|x| x.layout);
-        let group = kept(w)
-            .or_else(|| self.owner(w).and_then(kept))
-            .unwrap_or(0);
+        let group = kept(w).or_else(|| self.owner(w).and_then(kept)).unwrap_or(0);
         if let Some(x) = self.win_mut(w) {
             x.layout = Some(group);
         }
@@ -249,16 +233,12 @@ impl State {
         let (mut items, mut rows): (Vec<_>, Vec<_>) = (0..)
             .zip(&layouts.labels)
             .map(|(i, d)| {
-                let item = MenuItem::entry(&d.description)
-                    .radio(true)
-                    .checked(i == layouts.current);
+                let item =
+                    MenuItem::entry(&d.description).radio(true).checked(i == layouts.current);
                 (item, Some(Row::Layout(i)))
             })
             .unzip();
-        items.extend([
-            MenuItem::Separator,
-            MenuItem::item(&tr!("layout-menu-settings")),
-        ]);
+        items.extend([MenuItem::Separator, MenuItem::item(&tr!("layout-menu-settings"))]);
         rows.extend([None, Some(Row::Settings)]);
         let usable = self.usable_area(Some(output));
         let layout = MenuStyle::context_for(&self.config.theme, &items)
@@ -300,10 +280,7 @@ mod tests {
         assert!(labels(&kb).is_empty());
         kb.layout = "us".into();
         assert!(labels(&kb).is_empty());
-        let layouts = Layouts {
-            labels: labels(&kb),
-            current: 0,
-        };
+        let layouts = Layouts { labels: labels(&kb), current: 0 };
         assert!(!layouts.switchable());
     }
 
@@ -322,12 +299,7 @@ mod tests {
     /// The second is focused, the first on hu.
     fn two_windows(
         per_window: bool,
-    ) -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        WindowId,
-        WindowId,
-    ) {
+    ) -> (crate::harness::Harness, crate::harness::TestClient, WindowId, WindowId) {
         let text = format!("[keyboard]\nlayout = \"us,hu\"\nlayout_per_window = {per_window}\n");
         let mut h =
             crate::harness::Harness::with_config(crate::config::Config::parse(&text).unwrap());
@@ -345,10 +317,7 @@ mod tests {
     #[test]
     fn each_window_gets_back_its_layout_and_a_new_one_starts_on_the_first() {
         let (mut h, mut c, a, b) = two_windows(true);
-        assert_eq!(
-            h.state.key_input.layouts.current, 0,
-            "a new window starts on us"
-        );
+        assert_eq!(h.state.key_input.layouts.current, 0, "a new window starts on us");
         h.roundtrip(&mut c);
         assert_eq!(c.side.group, 0, "the client hears us");
         h.state.focus_window(a);
@@ -497,24 +466,16 @@ mod tests {
         };
         assert_eq!(set(|k| k.repeat_rate = 30), None);
         assert_eq!(set(|k| k.layout = "us,de".into()), None, "us stays active");
-        assert_eq!(
-            set(|k| k.layout = "de,us".into()).as_deref(),
-            Some("German")
-        );
-        assert_eq!(
-            set(|k| k.layout = "us".into()).as_deref(),
-            Some("English (US)")
-        );
+        assert_eq!(set(|k| k.layout = "de,us".into()).as_deref(), Some("German"));
+        assert_eq!(set(|k| k.layout = "us".into()).as_deref(), Some("English (US)"));
     }
 
     #[test]
     fn an_edit_that_leaves_the_layout_list_alone_keeps_the_second_layout() {
         let mut h = desk("layout = \"us,de\"");
         h.state.set_layout(1);
-        let edits: [fn(&mut crate::config::KeyboardConfig); 2] = [
-            |k| k.repeat_rate = 30,
-            |k| k.options = "compose:ralt".into(),
-        ];
+        let edits: [fn(&mut crate::config::KeyboardConfig); 2] =
+            [|k| k.repeat_rate = 30, |k| k.options = "compose:ralt".into()];
         for edit in edits {
             let old = h.state.config.keyboard.clone();
             edit(&mut h.state.config.keyboard);
@@ -534,13 +495,11 @@ mod tests {
         let t = crate::osdview::access(&h.state).expect("a tree with the panel");
         let mut published = reprisekit::access::Published::default();
         let u = published.update(t);
-        let alert = (u.nodes.iter().map(|(_, n)| n))
-            .find(|n| n.role() == Role::Alert)
-            .expect("the alert");
+        let alert =
+            (u.nodes.iter().map(|(_, n)| n)).find(|n| n.role() == Role::Alert).expect("the alert");
         assert_eq!(alert.label(), Some("Keyboard layout: German"));
         assert_eq!(alert.live(), Some(Live::Polite));
-        h.state
-            .show_osd(&crate::media::Report::Touchpad { on: true });
+        h.state.show_osd(&crate::media::Report::Touchpad { on: true });
         assert!(crate::osdview::access(&h.state).is_none());
     }
 }

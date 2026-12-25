@@ -24,15 +24,8 @@ const GLOSS_ALPHA: u8 = 120;
 const GRID: f64 = 16.0;
 /// The Back arrow on the grid, tip first, clockwise: a head 13 tall over a shaft 6 tall. Forward
 /// mirrors it and Up turns it.
-const BACK: [(f64, f64); 7] = [
-    (1.5, 8.0),
-    (8.0, 1.5),
-    (8.0, 5.0),
-    (14.5, 5.0),
-    (14.5, 11.0),
-    (8.0, 11.0),
-    (8.0, 14.5),
-];
+const BACK: [(f64, f64); 7] =
+    [(1.5, 8.0), (8.0, 1.5), (8.0, 5.0), (14.5, 5.0), (14.5, 11.0), (8.0, 11.0), (8.0, 14.5)];
 /// Device px of slot per device px of rim.
 const RIM_PER: f64 = 20.0;
 /// The gloss's centre and radii on the grid.
@@ -53,20 +46,15 @@ pub fn draw(arrow: Arrow, px: i32) -> Canvas {
     let off = (rim_w / 2.0 - mid).rem_euclid(1.0);
     let snap_across = |v: f64| {
         let d = v - mid;
-        if d == 0.0 {
-            v
-        } else {
-            mid + d.signum() * ((d.abs() - off).round() + off)
-        }
+        if d == 0.0 { v } else { mid + d.signum() * ((d.abs() - off).round() + off) }
     };
     let turn = |(x, y): (f64, f64)| match arrow {
         Arrow::Back => (x, y),
         Arrow::Forward => (side - x, y),
         Arrow::Up => (y, x),
     };
-    let body: Vec<(f64, f64)> = (BACK.iter())
-        .map(|&(x, y)| turn((snap(x * k), snap_across(y * k))))
-        .collect();
+    let body: Vec<(f64, f64)> =
+        (BACK.iter()).map(|&(x, y)| turn((snap(x * k), snap_across(y * k)))).collect();
     let mut outline = body.clone();
     outline.extend([body[0], body[1]]);
     let solid = |c: Color| premul(c, 255);
@@ -124,11 +112,8 @@ mod tests {
     #[test]
     fn forward_mirrors_back_and_up_turns_it() {
         for n in SIZES {
-            let (back, fwd, up) = (
-                draw(Arrow::Back, n),
-                draw(Arrow::Forward, n),
-                draw(Arrow::Up, n),
-            );
+            let (back, fwd, up) =
+                (draw(Arrow::Back, n), draw(Arrow::Forward, n), draw(Arrow::Up, n));
             let mid = n / 2;
             assert!(alpha(&back, n / 8, mid) > 0, "{n}: Back's tip on the left");
             assert_eq!(alpha(&back, n - 1 - n / 8, 1), 0, "{n}: Back's tail is low");
@@ -201,10 +186,7 @@ mod tests {
             let corner = (0..3 * k)
                 .flat_map(|y| (n * 13 / 16..n).map(move |x| (x, n * 5 / 16 - k + y)))
                 .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));
-            assert!(
-                corner,
-                "{n}: partial alpha round the shaft's top right corner"
-            );
+            assert!(corner, "{n}: partial alpha round the shaft's top right corner");
             let slope = (0..n / 2)
                 .flat_map(|y| (0..n / 2).map(move |x| (x, y)))
                 .any(|(x, y)| (1..255).contains(&alpha(&c, x, y)));

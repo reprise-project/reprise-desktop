@@ -68,10 +68,7 @@ impl Csi {
     fn param(&mut self, b: u8) {
         match b {
             b'0'..=b'9' if self.seps == 0 => {
-                self.first = self
-                    .first
-                    .saturating_mul(10)
-                    .saturating_add((b - b'0').into())
+                self.first = self.first.saturating_mul(10).saturating_add((b - b'0').into())
             }
             b':' | b';' => self.seps += 1,
             b' '..=b'/' | b'<'..=b'?' => self.marked = true,
@@ -125,10 +122,7 @@ impl Filter {
                 }
                 State::Osc if self.runs() => {
                     let room = (2 + OSC_MAX - self.held.len()).min(input.len() - i);
-                    let run = input[i..i + room]
-                        .iter()
-                        .position(|&b| b < 0x20)
-                        .unwrap_or(room);
+                    let run = input[i..i + room].iter().position(|&b| b < 0x20).unwrap_or(room);
                     self.held.extend_from_slice(&input[i..i + run]);
                     i += run;
                 }
@@ -150,10 +144,7 @@ impl Filter {
     fn pass(&mut self, input: &[u8]) -> usize {
         let mut i = 0;
         loop {
-            i += input[i..]
-                .iter()
-                .position(|&b| b == ESC)
-                .unwrap_or(input.len() - i);
+            i += input[i..].iter().position(|&b| b == ESC).unwrap_or(input.len() - i);
             if !self.runs() {
                 return i;
             }
@@ -215,10 +206,7 @@ impl Filter {
                     if !held {
                         out.append(&mut self.held);
                     }
-                    self.state = State::Csi(Csi {
-                        held,
-                        ..Csi::default()
-                    });
+                    self.state = State::Csi(Csi { held, ..Csi::default() });
                 }
                 // vte runs C0 controls without leaving its escape state, so they may go first.
                 _ if runs_inside(b) => out.push(b),
@@ -333,11 +321,9 @@ impl Filter {
     fn link(&mut self) {
         let end = match links::osc8(&self.held[2..]) {
             Osc8::Open => {
-                let passed = self
-                    .links
-                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-                        (n < links::LINKS_MAX).then_some(n + 1)
-                    });
+                let passed = self.links.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                    (n < links::LINKS_MAX).then_some(n + 1)
+                });
                 passed.is_err()
             }
             Osc8::Long => true,
@@ -468,10 +454,7 @@ mod tests {
         long.extend_from_slice(b"\x07b");
         let (term, _) = parsed(&long);
         let uri = |c| term.grid()[Point::new(Line(0), Column(c))].hyperlink();
-        assert_eq!(
-            uri(0).map(|l| l.uri().to_owned()).as_deref(),
-            Some("https://x")
-        );
+        assert_eq!(uri(0).map(|l| l.uri().to_owned()).as_deref(), Some("https://x"));
         assert_eq!(uri(1), None, "the dropped open ends the link");
     }
 
@@ -509,10 +492,7 @@ mod tests {
         long.resize(7 + (OSC52_MAX + 1024) / 4 * 4, b'A');
         long.push(0x07);
         let ev = events(&long);
-        assert!(
-            !ev.iter().any(|e| matches!(e, Event::ClipboardStore(..))),
-            "the store is dropped"
-        );
+        assert!(!ev.iter().any(|e| matches!(e, Event::ClipboardStore(..))), "the store is dropped");
     }
 
     #[test]
@@ -521,8 +501,7 @@ mod tests {
         let seq = format!("\x1b]52;c;{}\x07", "eXl5".repeat(33_333));
         let ev = events(seq.as_bytes());
         assert!(
-            ev.iter()
-                .any(|e| matches!(e, Event::ClipboardStore(_, t) if *t == text)),
+            ev.iter().any(|e| matches!(e, Event::ClipboardStore(_, t) if *t == text)),
             "a 100 KB store arrives whole"
         );
     }
@@ -558,11 +537,7 @@ mod tests {
             let osc = [before, &long[..], &b"after"[..]].concat();
             assert_eq!(first_line(&osc), "after", "{what} then a long OSC");
             let push = [pushes.as_bytes(), before, &b"\x1b[22tafter"[..]].concat();
-            assert_eq!(
-                first_line(&push),
-                "after",
-                "{what} then a push past the cap"
-            );
+            assert_eq!(first_line(&push), "after", "{what} then a push past the cap");
         }
     }
 
@@ -601,11 +576,7 @@ mod tests {
         for _ in 0..DEPTH_MAX {
             f.feed(push, &mut out);
         }
-        assert_eq!(
-            out.len(),
-            DEPTH_MAX * push.len(),
-            "a reset emptied the stack"
-        );
+        assert_eq!(out.len(), DEPTH_MAX * push.len(), "a reset emptied the stack");
     }
 
     #[test]
@@ -630,10 +601,7 @@ mod tests {
     fn osc7_found_across_chunks_with_either_terminator() {
         let mut f = Filter::default();
         let mut out = Vec::new();
-        assert_eq!(
-            f.feed(b"hi \x1b]0;title\x07 \x1b]7;file://h", &mut out),
-            None
-        );
+        assert_eq!(f.feed(b"hi \x1b]0;title\x07 \x1b]7;file://h", &mut out), None);
         assert_eq!(
             f.feed(b"/x\x1b", &mut out),
             Some("file://h/x".into()),
@@ -644,11 +612,7 @@ mod tests {
             f.feed(b"\x1b]7;file:///a\x07\x1b]7;file:///b\x07", &mut out),
             Some("file:///b".into())
         );
-        assert_eq!(
-            f.feed(b"\x1b[31m\x1b]70;x\x07", &mut out),
-            None,
-            "OSC 70 is not OSC 7"
-        );
+        assert_eq!(f.feed(b"\x1b[31m\x1b]70;x\x07", &mut out), None, "OSC 70 is not OSC 7");
     }
 
     /// xorshift64*, so a failing case replays from its printed seed.
@@ -755,10 +719,7 @@ mod tests {
     /// Where a filter taking runs and one going byte by byte first differ on `input`.
     fn diverges(input: &[u8], mut reads: impl Iterator<Item = usize>) -> Option<String> {
         let mut runs = Filter::default();
-        let mut bytes = Filter {
-            byte_path: true,
-            ..Filter::default()
-        };
+        let mut bytes = Filter { byte_path: true, ..Filter::default() };
         let (mut a, mut b) = (Vec::new(), Vec::new());
         let mut i = 0;
         while i < input.len() {
@@ -766,9 +727,7 @@ mod tests {
             let read = &input[i..i + n];
             let (ua, ub) = (runs.feed(read, &mut a), bytes.feed(read, &mut b));
             if ua != ub {
-                return Some(format!(
-                    "OSC 7 after byte {i}+{n}: {ua:?}, byte path {ub:?}"
-                ));
+                return Some(format!("OSC 7 after byte {i}+{n}: {ua:?}, byte path {ub:?}"));
             }
             if a != b {
                 return Some(format!("output after byte {i}+{n}"));

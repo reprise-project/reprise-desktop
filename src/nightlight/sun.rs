@@ -71,10 +71,7 @@ pub fn sun(day: i64, lat: f64, lon: f64) -> Sun {
         (Err(e), _) | (_, Err(e)) => return e,
     };
     // Again with the sun where it is at each event, not at noon.
-    match (
-        event(day, lat, lon, rise, -1.0),
-        event(day, lat, lon, set, 1.0),
-    ) {
+    match (event(day, lat, lon, rise, -1.0), event(day, lat, lon, set, 1.0)) {
         (Ok(rise), Ok(set)) => Sun::Normal { rise, set },
         (Err(e), _) | (_, Err(e)) => e,
     }
@@ -103,11 +100,7 @@ mod tests {
         let Sun::Normal { rise: r, set: s } = sun(day, lat, lon) else {
             panic!("{place}: the sun rises and sets");
         };
-        assert!(
-            (r - rise).abs() <= 120,
-            "{place}: rise off by {} s",
-            r - rise
-        );
+        assert!((r - rise).abs() <= 120, "{place}: rise off by {} s", r - rise);
         assert!((s - set).abs() <= 120, "{place}: set off by {} s", s - set);
     }
 
@@ -115,39 +108,15 @@ mod tests {
     fn sunrise_and_sunset_match_published_tables() {
         // London, midsummer: 04:43 and 21:21 BST.
         let (lat, lon) = (51.5074, -0.1278);
-        check(
-            "London June",
-            lat,
-            lon,
-            utc(2024, 6, 20, 3, 43),
-            utc(2024, 6, 20, 20, 21),
-        );
+        check("London June", lat, lon, utc(2024, 6, 20, 3, 43), utc(2024, 6, 20, 20, 21));
         // London, midwinter: 08:04 and 15:53 GMT.
-        check(
-            "London Dec",
-            lat,
-            lon,
-            utc(2024, 12, 21, 8, 4),
-            utc(2024, 12, 21, 15, 53),
-        );
+        check("London Dec", lat, lon, utc(2024, 12, 21, 8, 4), utc(2024, 12, 21, 15, 53));
         // New York, midwinter: 07:16 and 16:32 EST.
         let (lat, lon) = (40.7128, -74.0060);
-        check(
-            "New York",
-            lat,
-            lon,
-            utc(2024, 12, 21, 12, 16),
-            utc(2024, 12, 21, 21, 32),
-        );
+        check("New York", lat, lon, utc(2024, 12, 21, 12, 16), utc(2024, 12, 21, 21, 32));
         // Sydney, its midwinter: 07:00 and 16:54 AEST.
         let (lat, lon) = (-33.8688, 151.2093);
-        check(
-            "Sydney",
-            lat,
-            lon,
-            utc(2024, 6, 20, 21, 0),
-            utc(2024, 6, 21, 6, 54),
-        );
+        check("Sydney", lat, lon, utc(2024, 6, 20, 21, 0), utc(2024, 6, 21, 6, 54));
     }
 
     #[test]

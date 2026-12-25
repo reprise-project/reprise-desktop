@@ -11,10 +11,7 @@ use reprisebus::follow::{self, Feed, Run, follow};
 
 /// Current first; older daemons own only the second. Each name is also the interface at its path.
 const DAEMONS: [(&str, &str); 2] = [
-    (
-        "org.freedesktop.UPower.PowerProfiles",
-        "/org/freedesktop/UPower/PowerProfiles",
-    ),
+    ("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
     ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles"),
 ];
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
@@ -52,11 +49,7 @@ fn fold(props: &HashMap<String, OwnedVariant>, owner: &str) -> Profiles {
         .get("ActiveProfile")
         .and_then(|v| String::try_from(v.clone()).ok())
         .unwrap_or_default();
-    Profiles {
-        available,
-        active,
-        owner: owner.into(),
-    }
+    Profiles { available, active, owner: owner.into() }
 }
 
 type Changed = (String, HashMap<String, OwnedVariant>, Vec<String>);
@@ -77,23 +70,12 @@ async fn properties(
 }
 
 async fn all_props(props: &Proxy<'_>, name: &str) -> Option<HashMap<String, OwnedVariant>> {
-    props
-        .call_method("GetAll", &(name,))
-        .await
-        .ok()?
-        .body()
-        .deserialize()
-        .ok()
+    props.call_method("GetAll", &(name,)).await.ok()?.body().deserialize().ok()
 }
 
 async fn find(
     conn: &Connection,
-) -> Option<(
-    &'static str,
-    &'static str,
-    Proxy<'static>,
-    HashMap<String, OwnedVariant>,
-)> {
+) -> Option<(&'static str, &'static str, Proxy<'static>, HashMap<String, OwnedVariant>)> {
     for (name, path) in DAEMONS {
         if let Some(props) = properties(conn, name, path).await
             && let Some(all) = all_props(&props, name).await
@@ -136,9 +118,7 @@ async fn run(feed: &mut Feed<Profiles>) -> Run {
     if let Some(all) = all_props(&props, name).await {
         store = all;
     }
-    let owner = reprisebus::name_owner(&conn, name)
-        .await
-        .unwrap_or_default();
+    let owner = reprisebus::name_owner(&conn, name).await.unwrap_or_default();
     if !feed.send(fold(&store, &owner)) {
         return Run::Closed;
     }
@@ -184,9 +164,8 @@ impl Setter {
     ) -> Setter {
         let (picks, waiting) = std::sync::mpsc::channel::<Pick>();
         let (failed, failures) = std::sync::mpsc::channel();
-        let spawned = std::thread::Builder::new()
-            .name("reprise-power-profile".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-power-profile".into()).spawn(move || {
                 for first in &waiting {
                     let pick = waiting.try_iter().last().unwrap_or(first);
                     if let Err((why, state)) = reprisebus::wait(switch(bus(), pick)) {
@@ -258,9 +237,8 @@ impl Hold {
     pub fn start(waker: repriseapp::Waker) -> Hold {
         let (tx, rx) = std::sync::mpsc::channel::<bool>();
         let (answer, answers) = std::sync::mpsc::channel::<bool>();
-        let spawned = std::thread::Builder::new()
-            .name("reprise-power-hold".into())
-            .spawn(move || {
+        let spawned =
+            std::thread::Builder::new().name("reprise-power-hold".into()).spawn(move || {
                 // The proxy keeps the connection, and with it the hold, alive.
                 let mut held: Option<(Proxy<'static>, u32)> = None;
                 for on in rx {
@@ -330,12 +308,7 @@ async fn take_hold() -> Option<(Proxy<'static>, u32)> {
 pub fn watch(waker: repriseapp::Waker) -> (Receiver<Profiles>, Setter) {
     let (tx, rx) = std::sync::mpsc::channel();
     let setter = Setter::start(reprisebus::system, tx.clone(), waker.clone());
-    follow(
-        "reprise-power-profiles",
-        tx,
-        move || waker.wake(),
-        |feed| zbus::block_on(run(feed)),
-    );
+    follow("reprise-power-profiles", tx, move || waker.wake(), |feed| zbus::block_on(run(feed)));
     (rx, setter)
 }
 
@@ -378,10 +351,7 @@ mod tests {
     fn props(list: &[&str], active: &str) -> HashMap<String, OwnedVariant> {
         let list: Vec<_> = list.iter().map(|p| profile(p)).collect();
         HashMap::from([
-            (
-                "Profiles".to_string(),
-                Variant::from(list).try_to_owned().unwrap(),
-            ),
+            ("Profiles".to_string(), Variant::from(list).try_to_owned().unwrap()),
             (
                 "ActiveProfile".to_string(),
                 Variant::from(active.to_string()).try_to_owned().unwrap(),
@@ -391,10 +361,7 @@ mod tests {
 
     #[test]
     fn fold_lists_the_profiles_in_the_daemons_order() {
-        let p = fold(
-            &props(&["power-saver", "balanced", "performance"], "balanced"),
-            "",
-        );
+        let p = fold(&props(&["power-saver", "balanced", "performance"], "balanced"), "");
         assert_eq!(p.available, ["power-saver", "balanced", "performance"]);
         assert_eq!(p.active, "balanced");
     }
@@ -404,11 +371,7 @@ mod tests {
         let p = fold(&props(&["power-saver", "balanced"], "power-saver"), "");
         assert_eq!(p.available, ["power-saver", "balanced"]);
         assert_eq!(p.active, "power-saver");
-        assert_eq!(
-            fold(&HashMap::new(), ""),
-            Profiles::default(),
-            "no daemon, no profiles"
-        );
+        assert_eq!(fold(&HashMap::new(), ""), Profiles::default(), "no daemon, no profiles");
     }
 
     #[test]
@@ -428,11 +391,7 @@ mod tests {
         let (daemon, me) = (connect(), connect());
         let (set, gate) = (Arc::default(), Arc::default());
         let (asked, asks) = std::sync::mpsc::channel();
-        let served = Daemon {
-            set: Arc::clone(&set),
-            asked,
-            gate: Arc::clone(&gate),
-        };
+        let served = Daemon { set: Arc::clone(&set), asked, gate: Arc::clone(&gate) };
         let (name, path) = DAEMONS[0];
         reprisebus::wait(testbus::serve(&daemon, path, served));
         reprisebus::wait(daemon.request_name(name)).unwrap();
@@ -446,9 +405,7 @@ mod tests {
         pick("performance");
         drop(shut);
         let taken = || set.lock().unwrap().clone();
-        testbus::until("the last pick", || {
-            taken().last().is_some_and(|p| p == "performance")
-        });
+        testbus::until("the last pick", || taken().last().is_some_and(|p| p == "performance"));
         assert_eq!(taken(), ["power-saver", "performance"]);
         assert_eq!(setter.failures(), Vec::<String>::new());
     }

@@ -44,11 +44,7 @@ pub enum Outcome {
 
 pub const SIZE: (i32, i32) = (360, 270);
 pub fn tabs() -> [String; 3] {
-    [
-        tr!("folderopts-tab-general"),
-        tr!("folderopts-tab-view"),
-        tr!("folderopts-tab-file-types"),
-    ]
+    [tr!("folderopts-tab-general"), tr!("folderopts-tab-view"), tr!("folderopts-tab-file-types")]
 }
 pub const DEFAULTS: &str = "defaults";
 pub const PROGRAMS: &str = "programs";
@@ -62,14 +58,7 @@ pub struct FolderSheet {
 }
 
 fn restore_defaults() -> Item {
-    Item::button_at(
-        DEFAULTS,
-        250,
-        200,
-        95,
-        &tr!("folderopts-restore-defaults"),
-        true,
-    )
+    Item::button_at(DEFAULTS, 250, 200, 95, &tr!("folderopts-restore-defaults"), true)
 }
 
 impl FolderSheet {
@@ -87,27 +76,11 @@ impl FolderSheet {
     pub(crate) fn page_general(&self) -> Form {
         let p = &self.pending;
         Form::new(vec![
-            Item::group(
-                "browse",
-                Rect::new(15, 40, 330, 70),
-                &tr!("folderopts-browse-folders"),
-            ),
-            Item::radio(
-                "same",
-                27,
-                60,
-                &tr!("folderopts-open-each-folder-in-the-same"),
-                "browse",
-            )
-            .checked(!p.new_window),
-            Item::radio(
-                "own",
-                27,
-                82,
-                &tr!("folderopts-open-each-folder-in-its-own"),
-                "browse",
-            )
-            .checked(p.new_window),
+            Item::group("browse", Rect::new(15, 40, 330, 70), &tr!("folderopts-browse-folders")),
+            Item::radio("same", 27, 60, &tr!("folderopts-open-each-folder-in-the-same"), "browse")
+                .checked(!p.new_window),
+            Item::radio("own", 27, 82, &tr!("folderopts-open-each-folder-in-its-own"), "browse")
+                .checked(p.new_window),
             Item::group(
                 "click",
                 Rect::new(15, 120, 330, 70),
@@ -141,22 +114,10 @@ impl FolderSheet {
                 Rect::new(15, 40, 330, 70),
                 &tr!("folderopts-hidden-files-and-folders"),
             ),
-            Item::radio(
-                "hide",
-                27,
-                60,
-                &tr!("folderopts-do-not-show-hidden-files-and"),
-                "hidden",
-            )
-            .checked(!p.show_hidden),
-            Item::radio(
-                "show",
-                27,
-                82,
-                &tr!("folderopts-show-hidden-files-and-folders"),
-                "hidden",
-            )
-            .checked(p.show_hidden),
+            Item::radio("hide", 27, 60, &tr!("folderopts-do-not-show-hidden-files-and"), "hidden")
+                .checked(!p.show_hidden),
+            Item::radio("show", 27, 82, &tr!("folderopts-show-hidden-files-and-folders"), "hidden")
+                .checked(p.show_hidden),
             Item::check(
                 "extensions",
                 21,
@@ -164,20 +125,10 @@ impl FolderSheet {
                 &tr!("folderopts-hide-extensions-for-known-file-types"),
             )
             .checked(p.hide_extensions),
-            Item::check(
-                "tips",
-                21,
-                146,
-                &tr!("folderopts-show-pop-up-description-for-folder"),
-            )
-            .checked(p.tips),
-            Item::check(
-                "thumbs",
-                21,
-                168,
-                &tr!("folderopts-do-not-cache-thumbnails"),
-            )
-            .checked(!p.cache_thumbnails),
+            Item::check("tips", 21, 146, &tr!("folderopts-show-pop-up-description-for-folder"))
+                .checked(p.tips),
+            Item::check("thumbs", 21, 168, &tr!("folderopts-do-not-cache-thumbnails"))
+                .checked(!p.cache_thumbnails),
             restore_defaults(),
         ])
     }
@@ -189,14 +140,7 @@ impl FolderSheet {
                 Rect::new(15, 42, 330, 2 * LINE_H),
                 &[&tr!("folderopts-types-about")],
             ),
-            Item::button_at(
-                PROGRAMS,
-                15,
-                78,
-                120,
-                &tr!("folderopts-default-programs"),
-                true,
-            ),
+            Item::button_at(PROGRAMS, 15, 78, 120, &tr!("folderopts-default-programs"), true),
         ])
     }
 
@@ -235,17 +179,11 @@ impl FolderSheet {
         match ev {
             propsheet::Event::Redraw => Outcome::Redraw,
             propsheet::Event::Cancel => Outcome::Close,
-            propsheet::Event::Ok => Outcome::Save {
-                settings: self.pending,
-                close: true,
-            },
+            propsheet::Event::Ok => Outcome::Save { settings: self.pending, close: true },
             propsheet::Event::Apply => {
                 self.applied = self.pending;
                 self.rebuild();
-                Outcome::Save {
-                    settings: self.pending,
-                    close: false,
-                }
+                Outcome::Save { settings: self.pending, close: false }
             }
             propsheet::Event::Page(_, FormEvent::Pressed(PROGRAMS)) => Outcome::DefaultPrograms,
             propsheet::Event::Page(page, FormEvent::Pressed(DEFAULTS)) => {

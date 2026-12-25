@@ -71,22 +71,11 @@ const DESTRUCTIVE_TEXT_DARK: [Color; 2] =
     [Color::rgb(0xf6, 0x61, 0x51), Color::rgb(0xff, 0x7b, 0x63)];
 
 fn readable(inks: &[Color], grounds: &[Color], least: f64) -> Color {
-    let worst = |ink: Color| {
-        grounds
-            .iter()
-            .map(|g| ink.contrast(*g))
-            .fold(f64::INFINITY, f64::min)
-    };
+    let worst = |ink: Color| grounds.iter().map(|g| ink.contrast(*g)).fold(f64::INFINITY, f64::min);
     inks.iter()
         .copied()
         .find(|&ink| worst(ink) >= least)
-        .unwrap_or_else(|| {
-            if worst(BLACK) >= worst(WHITE) {
-                BLACK
-            } else {
-                WHITE
-            }
-        })
+        .unwrap_or_else(|| if worst(BLACK) >= worst(WHITE) { BLACK } else { WHITE })
 }
 
 pub fn colors(cs: &ColorScheme, interface: Interface) -> Vec<(&'static str, Color)> {
@@ -97,11 +86,7 @@ pub fn colors(cs: &ColorScheme, interface: Interface) -> Vec<(&'static str, Colo
     };
     let header_text = readable(&[caption_text], &[caption], OWN_PAIR);
     let least = READABLE_BACKDROP.min(header_text.contrast(caption));
-    let backdrop = if header_text.contrast(inactive) >= least {
-        inactive
-    } else {
-        caption
-    };
+    let backdrop = if header_text.contrast(inactive) >= least { inactive } else { caption };
     let paper = [cs.window, cs.button_face];
     let (destructive, destructive_text) = if cs.is_dark() {
         (DESTRUCTIVE_DARK, DESTRUCTIVE_TEXT_DARK)
@@ -110,30 +95,13 @@ pub fn colors(cs: &ColorScheme, interface: Interface) -> Vec<(&'static str, Colo
     };
     let mut colors = vec![
         ("accent_bg_color", cs.hilight),
-        (
-            "accent_fg_color",
-            readable(&[cs.hilight_text], &[cs.hilight], OWN_PAIR),
-        ),
-        (
-            "accent_color",
-            readable(
-                &[cs.hilight, cs.hot_light, cs.window_text],
-                &paper,
-                READABLE,
-            ),
-        ),
+        ("accent_fg_color", readable(&[cs.hilight_text], &[cs.hilight], OWN_PAIR)),
+        ("accent_color", readable(&[cs.hilight, cs.hot_light, cs.window_text], &paper, READABLE)),
         ("destructive_bg_color", destructive),
-        (
-            "destructive_fg_color",
-            readable(&[WHITE], &[destructive], READABLE),
-        ),
+        ("destructive_fg_color", readable(&[WHITE], &[destructive], READABLE)),
         (
             "destructive_color",
-            readable(
-                &[destructive_text[0], destructive_text[1], cs.window_text],
-                &paper,
-                READABLE,
-            ),
+            readable(&[destructive_text[0], destructive_text[1], cs.window_text], &paper, READABLE),
         ),
         ("window_bg_color", cs.button_face),
         ("window_fg_color", cs.button_text),
@@ -179,11 +147,7 @@ pub(super) fn border(cs: &ColorScheme) -> Color {
 
 fn edge(cs: &ColorScheme) -> Option<Color> {
     (cs.window.contrast(cs.button_face) < CARD_GROUND).then(|| {
-        readable(
-            &[cs.window_text, cs.button_text],
-            &[cs.window, cs.button_face, cs.menu],
-            READABLE,
-        )
+        readable(&[cs.window_text, cs.button_text], &[cs.window, cs.button_face, cs.menu], READABLE)
     })
 }
 
@@ -287,21 +251,14 @@ mod tests {
         let colours = format!("{MARKER}\n\n{}\n", colors_css(&cs, Interface::Classic));
         let edges = css.strip_prefix(&colours).expect("the colours come first");
         assert!(edges.starts_with(&named_colors(&cs, Interface::Classic)));
-        assert!(edges.ends_with(&crate::classic::gtk3::gtk4_inline_bevels(
-            &cs,
-            gtk_units(150)
-        )));
-        for want in [
-            "@define-color theme_bg_color #d4d0c8;",
-            "@define-color reprise_shadow #808080;",
-        ] {
+        assert!(edges.ends_with(&crate::classic::gtk3::gtk4_inline_bevels(&cs, gtk_units(150))));
+        for want in
+            ["@define-color theme_bg_color #d4d0c8;", "@define-color reprise_shadow #808080;"]
+        {
             assert!(edges.lines().any(|l| l == want), "missing {want}");
         }
         for url in css.split("url(\"").skip(1) {
-            assert!(
-                url.starts_with("data:image/png;base64,"),
-                "pictures are inline"
-            );
+            assert!(url.starts_with("data:image/png;base64,"), "pictures are inline");
         }
         assert_ne!(
             css,
@@ -313,11 +270,9 @@ mod tests {
     #[test]
     fn edges_only_under_classic_and_when_asked() {
         let cs = ColorScheme::default();
-        for (i, edges) in [
-            (Interface::Classic, false),
-            (Interface::Blue, true),
-            (Interface::Glass, true),
-        ] {
+        for (i, edges) in
+            [(Interface::Classic, false), (Interface::Blue, true), (Interface::Glass, true)]
+        {
             assert_eq!(
                 css(&cs, i, 150, edges),
                 format!("{MARKER}\n\n{}", colors_css(&cs, i)),
@@ -339,10 +294,7 @@ mod tests {
 
     #[test]
     fn glass_dark_takes_its_face_for_header_bars() {
-        let settings = glass::Settings {
-            mode: glass::Mode::Dark,
-            ..Default::default()
-        };
+        let settings = glass::Settings { mode: glass::Mode::Dark, ..Default::default() };
         let cs =
             interfaces::theme_with(Interface::Glass, blue::Variant::Blue, false, &settings).colors;
         assert!(cs.is_dark());
@@ -368,10 +320,7 @@ mod tests {
     #[test]
     fn blue_header_bars_take_the_caption() {
         let cs = interfaces::blue_theme(blue::Variant::Silver).colors;
-        assert_eq!(
-            get(&cs, Interface::Blue, "headerbar_bg_color"),
-            cs.active_title
-        );
+        assert_eq!(get(&cs, Interface::Blue, "headerbar_bg_color"), cs.active_title);
     }
 
     #[test]
@@ -396,21 +345,12 @@ mod tests {
     fn high_contrast_black_parts_its_sidebars_and_list_rows_in_grey() {
         let hcb = schemes::scheme("High Contrast Black").unwrap();
         for name in ["border_color", "sidebar_border_color", "card_shade_color"] {
-            assert_eq!(
-                get(&hcb, Interface::Classic, name),
-                hcb.button_hilight,
-                "{name}"
-            );
+            assert_eq!(get(&hcb, Interface::Classic, name), hcb.button_hilight, "{name}");
         }
         let std = ColorScheme::default();
-        assert_eq!(
-            get(&std, Interface::Classic, "border_color"),
-            std.button_shadow
-        );
+        assert_eq!(get(&std, Interface::Classic, "border_color"), std.button_shadow);
         assert!(
-            !colors(&std, Interface::Classic)
-                .iter()
-                .any(|(n, _)| *n == "card_shade_color"),
+            !colors(&std, Interface::Classic).iter().any(|(n, _)| *n == "card_shade_color"),
             "the card's own shade stands"
         );
     }
@@ -456,20 +396,14 @@ mod tests {
 
     #[test]
     fn high_contrast_surfaces_get_an_edge_in_the_text_colour() {
-        let hcb = colors_css(
-            &schemes::scheme("High Contrast Black").unwrap(),
-            Interface::Classic,
-        );
+        let hcb = colors_css(&schemes::scheme("High Contrast Black").unwrap(), Interface::Classic);
         assert!(hcb.ends_with(
             "\nlist.boxed-list,\nlist.content,\nlist.boxed-list-separate > row,\n.card,\n\
              floating-sheet > sheet,\nbottom-sheet > sheet {\n  \
              box-shadow: 0 0 0 1px #ffffff;\n}\n\
              \npopover > arrow,\npopover > contents {\n  border-color: #ffffff;\n}\n"
         ));
-        let hcw = colors_css(
-            &schemes::scheme("High Contrast White").unwrap(),
-            Interface::Classic,
-        );
+        let hcw = colors_css(&schemes::scheme("High Contrast White").unwrap(), Interface::Classic);
         assert!(hcw.contains("bottom-sheet > sheet {\n  box-shadow: 0 0 0 1px #000000;\n}\n"));
         assert!(hcw.ends_with("popover > contents {\n  border-color: #000000;\n}\n"));
         for name in ["High Contrast #1", "High Contrast #2"] {
@@ -493,37 +427,19 @@ mod tests {
         edged.sort();
         assert_eq!(
             edged,
-            [
-                "High Contrast #1",
-                "High Contrast #2",
-                "High Contrast Black",
-                "High Contrast White"
-            ]
+            ["High Contrast #1", "High Contrast #2", "High Contrast Black", "High Contrast White"]
         );
     }
 
     fn looks() -> Vec<(String, ColorScheme, Interface)> {
         let mut looks: Vec<(String, ColorScheme, Interface)> = schemes::names()
-            .map(|n| {
-                (
-                    n.to_string(),
-                    schemes::scheme(n).unwrap(),
-                    Interface::Classic,
-                )
-            })
+            .map(|n| (n.to_string(), schemes::scheme(n).unwrap(), Interface::Classic))
             .collect();
         for v in blue::Variant::ALL {
-            looks.push((
-                v.name().into(),
-                interfaces::blue_theme(v).colors,
-                Interface::Blue,
-            ));
+            looks.push((v.name().into(), interfaces::blue_theme(v).colors, Interface::Blue));
         }
         for mode in [glass::Mode::Light, glass::Mode::Dark] {
-            let settings = glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let settings = glass::Settings { mode, ..Default::default() };
             let cs =
                 interfaces::theme_with(Interface::Glass, blue::Variant::Blue, false, &settings);
             looks.push((format!("Glass {mode:?}"), cs.colors, Interface::Glass));
@@ -545,10 +461,7 @@ mod tests {
                 ("headerbar_fg_color", "headerbar_backdrop_color", OWN_PAIR),
             ] {
                 let ratio = at(ink).contrast(at(ground));
-                assert!(
-                    ratio >= least,
-                    "{name}: {ink} on {ground} reads at {ratio:.2}"
-                );
+                assert!(ratio >= least, "{name}: {ink} on {ground} reads at {ratio:.2}");
             }
         }
     }

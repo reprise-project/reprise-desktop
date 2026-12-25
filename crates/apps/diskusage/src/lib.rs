@@ -224,13 +224,7 @@ fn buttons(bar: bool) -> Vec<Item> {
     let mut x = MARGIN;
     let mut items = Vec::new();
     for (id, label, w) in button_rows().into_iter().filter(|_| !bar) {
-        items.push(Item::button(
-            id,
-            Rect::new(x, MARGIN, w, BUTTON_H),
-            &label,
-            true,
-            false,
-        ));
+        items.push(Item::button(id, Rect::new(x, MARGIN, w, BUTTON_H), &label, true, false));
         x += w + 6;
     }
     for (id, y) in LINES {
@@ -243,10 +237,7 @@ impl DiskUsage {
     fn new(root: PathBuf) -> DiskUsage {
         let columns = columns()
             .into_iter()
-            .map(|(t, w, right)| Column {
-                right,
-                ..Column::new(&t, w)
-            })
+            .map(|(t, w, right)| Column { right, ..Column::new(&t, w) })
             .collect();
         let mut list: List<Lines> = List::new(columns);
         list.view.frame = true;
@@ -382,10 +373,8 @@ impl DiskUsage {
         let Some(scan) = &self.scan else {
             return;
         };
-        let (answered, waited) = (
-            scan.answered(),
-            self.started.elapsed() >= reprisefs::deadline::ACTION_DEADLINE,
-        );
+        let (answered, waited) =
+            (scan.answered(), self.started.elapsed() >= reprisefs::deadline::ACTION_DEADLINE);
         let t = scan.tree();
         let folder = |p: &Path| t.find(p).filter(|&id| t.node(id).kind == Kind::Dir);
         let mut at = folder(&self.at);
@@ -401,9 +390,8 @@ impl DiskUsage {
                 self.back.pop();
             }
         }
-        self.list.view.rows.lines = at.map_or_else(Vec::new, |at| {
-            model::lines(&t, at, self.sort.0, self.sort.1)
-        });
+        self.list.view.rows.lines =
+            at.map_or_else(Vec::new, |at| model::lines(&t, at, self.sort.0, self.sort.1));
         self.list.view.rows.unnamed = true;
         let status = model::status(&t, at, answered, waited);
         drop(t);
@@ -413,8 +401,7 @@ impl DiskUsage {
         self.list.view.selection.set_only(keep);
         self.form.set_text("path", &self.at.display().to_string());
         self.form.set_text("status", &status);
-        self.form
-            .set_text("disk", &model::disk(self.disk.get().copied()));
+        self.form.set_text("disk", &model::disk(self.disk.get().copied()));
         self.form.set_enabled("back", !self.back.is_empty());
         self.form.set_enabled("up", self.at.parent().is_some());
         self.form.set_enabled("cleanup", !self.cleaning);
@@ -426,11 +413,7 @@ impl DiskUsage {
         };
         let commands = (button_rows().into_iter().enumerate())
             .map(|(i, (id, label, _))| {
-                let label = if id == "back" {
-                    tr!("commandbar-back")
-                } else {
-                    label
-                };
+                let label = if id == "back" { tr!("commandbar-back") } else { label };
                 (label, i as u32, live(id))
             })
             .collect();
@@ -477,8 +460,7 @@ impl DiskUsage {
     }
 
     fn bar_layout(&self, ctx: &Ctx) -> reprisekit::controls::commandbar::Layout {
-        self.cmdbar
-            .layout(self.bar_rect(ctx), &ctx.forms(), &ctx.text)
+        self.cmdbar.layout(self.bar_rect(ctx), &ctx.forms(), &ctx.text)
     }
 
     fn bar_out(&mut self, out: cmdbar::Out, by_keyboard: bool, ctx: &Ctx) -> Reply {
@@ -508,9 +490,7 @@ impl DiskUsage {
     }
 
     fn picked(&self) -> Option<&Line> {
-        self.list
-            .selected()
-            .and_then(|i| self.list.view.rows.lines.get(i))
+        self.list.selected().and_then(|i| self.list.view.rows.lines.get(i))
     }
 
     fn picked_path(&self) -> Option<PathBuf> {
@@ -563,12 +543,7 @@ impl DiskUsage {
             let paths = std::slice::from_ref(&path);
             let others = reprisefs::owners::others(paths);
             let mode = reprisefs::dialogops::delete_mode(paths, false);
-            poster.post(Trashed::Looked {
-                path,
-                kind,
-                mode,
-                others,
-            });
+            poster.post(Trashed::Looked { path, kind, mode, others });
         });
         Reply::redraw()
     }
@@ -620,12 +595,7 @@ impl DiskUsage {
         let mut boxes = false;
         for step in done {
             let (path, result) = match step {
-                Trashed::Looked {
-                    path,
-                    kind,
-                    mode,
-                    others,
-                } => {
+                Trashed::Looked { path, kind, mode, others } => {
                     self.looking.retain(|p| *p != path);
                     // The bin refuses what a Delete would erase, and says why.
                     match (mode.ask || others.ask()) && !mode.erases() {
@@ -709,11 +679,7 @@ impl DiskUsage {
         let failed: Vec<String> = (done.iter())
             .filter_map(|c| {
                 let part = cleanup::name(c.part);
-                Some(tr!(
-                    "cleanup-failed-row",
-                    part = part,
-                    reason = c.failure()?
-                ))
+                Some(tr!("cleanup-failed-row", part = part, reason = c.failure()?))
             })
             .collect();
         let dismissed = |c: &cleanup::Cleaned| matches!(c.left, Some(Uncleaned::Dismissed));
@@ -818,10 +784,7 @@ impl DiskUsage {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
         if let Some(cl) = &self.cleanup {
-            let paint = Paint {
-                s: 1,
-                ..forms.paint()
-            };
+            let paint = Paint { s: 1, ..forms.paint() };
             form::draw(c, &ctx.text, &paint, &cl.form, true, forms.fonts.size_px);
         }
     }
@@ -832,19 +795,10 @@ impl DiskUsage {
         };
         let trashable = line.kind != Kind::Mount;
         let rows = vec![
-            (
-                item(&tr!("menu-open"), line.opens()),
-                line.opens().then(|| Act::Open(path.clone())),
-            ),
-            (
-                item(&tr!("menu-explore"), true),
-                Some(Act::Explore(path.clone())),
-            ),
+            (item(&tr!("menu-open"), line.opens()), line.opens().then(|| Act::Open(path.clone()))),
+            (item(&tr!("menu-explore"), true), Some(Act::Explore(path.clone()))),
             (MenuItem::Separator, None),
-            (
-                item(&tr!("menu-trash"), trashable),
-                trashable.then_some(Act::Trash(path)),
-            ),
+            (item(&tr!("menu-trash"), trashable), trashable.then_some(Act::Trash(path))),
         ];
         self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
         Reply::redraw()
@@ -946,15 +900,8 @@ impl DiskUsage {
         let r = self.list_rect(ctx);
         let redraw = |b: bool| if b { Reply::redraw() } else { Reply::none() };
         Some(match *ev {
-            PointerInput::Press {
-                x, y, button, time, ..
-            } if r.contains(x, y) => {
-                let at = Click {
-                    x,
-                    y,
-                    time,
-                    double_ms: ctx.theme.metrics.double_click_ms,
-                };
+            PointerInput::Press { x, y, button, time, .. } if r.contains(x, y) => {
+                let at = Click { x, y, time, double_ms: ctx.theme.metrics.double_click_ms };
                 self.cmdbar.blur();
                 match self.list.press(at, button, r, ctx) {
                     Press::Activate(_) => self.open_picked(ctx),
@@ -994,10 +941,7 @@ impl DiskUsage {
             Event::Wake => return self.wake(),
             Event::CloseRequest => {
                 self.scan = None;
-                return Reply {
-                    quit: true,
-                    ..Reply::none()
-                };
+                return Reply { quit: true, ..Reply::none() };
             }
             Event::Resized => {
                 let r = self.list_rect(ctx);
@@ -1086,10 +1030,7 @@ impl DiskUsage {
     fn draw_main(&self, c: &mut Canvas, ctx: &Ctx) {
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-        let paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let paint = Paint { s: 1, ..forms.paint() };
         form::draw(c, &ctx.text, &paint, &self.form, true, forms.fonts.size_px);
         if self.glass {
             let l = self.bar_layout(ctx);
@@ -1108,10 +1049,7 @@ fn explore(path: &Path) -> Reply {
         true => vec!["reprise-explorer".into(), path.into()],
         false => vec!["reprise-explorer".into(), "--select".into(), path.into()],
     };
-    Reply {
-        spawn: vec![argv],
-        ..Reply::none()
-    }
+    Reply { spawn: vec![argv], ..Reply::none() }
 }
 
 impl App for DiskUsage {
@@ -1209,10 +1147,7 @@ impl App for DiskUsage {
             PICK => {
                 if let Some(d) = &self.pick {
                     let (w, h) = d.client();
-                    let paint = Paint {
-                        s: 1,
-                        ..forms.paint()
-                    };
+                    let paint = Paint { s: 1, ..forms.paint() };
                     let r = Rect::new(0, 0, w, h);
                     d.draw(c, &ctx.text, &paint, r, forms.fonts.size_px);
                 }
@@ -1240,10 +1175,7 @@ impl repriseapp::Extended for DiskUsage {
         if win != PICK {
             return None;
         }
-        Some(repriseapp::FileDrop {
-            dlg: self.pick.as_mut()?,
-            host: &mut self.host,
-        })
+        Some(repriseapp::FileDrop { dlg: self.pick.as_mut()?, host: &mut self.host })
     }
 
     fn parent(&self, win: WinId) -> Option<WinId> {
@@ -1286,20 +1218,11 @@ impl repriseapp::Extended for DiskUsage {
                         self.cmdbar.access(&l, tree, ACCESS_ROOT)
                     })
                     .flatten();
-                let focus = self
-                    .form
-                    .access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
+                let focus = self.form.access(tree, ACCESS_ROOT, &ctx.text, forms.fonts.size_px);
                 let lay = self.list.layout(self.list_rect(ctx), ctx);
-                let list = self
-                    .list
-                    .view
-                    .access(&lay, tree, ACCESS_ROOT, "usage", &tr!("list"));
+                let list = self.list.view.access(&lay, tree, ACCESS_ROOT, "usage", &tr!("list"));
                 // The list takes no key while the focus is parked: the reader stays on the window.
-                let rest = if self.form.parked() {
-                    ACCESS_ROOT
-                } else {
-                    list
-                };
+                let rest = if self.form.parked() { ACCESS_ROOT } else { list };
                 tree.set_focus(bar.or(focus).unwrap_or(rest));
             }
         }
@@ -1328,10 +1251,7 @@ pub fn main(args: Vec<OsString>) {
     let root = root
         .or_else(|| std::env::var_os("HOME").map(PathBuf::from))
         .unwrap_or_else(|| PathBuf::from("/"));
-    let d = DiskUsage {
-        cleanup_at_start,
-        ..DiskUsage::new(root)
-    };
+    let d = DiskUsage { cleanup_at_start, ..DiskUsage::new(root) };
     repriseapp::run(Box::new(d)).unwrap_or_else(|e| e.exit());
 }
 

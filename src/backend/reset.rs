@@ -61,9 +61,7 @@ impl Return {
     /// The delay before checking `master` again: logind reports the session active before it hands
     /// DRM master back, and a reset sent without master is refused (EACCES).
     pub fn master_wait(&self, master: bool, now: Instant) -> Option<Duration> {
-        let waited = self
-            .since
-            .map_or(Duration::MAX, |s| now.saturating_duration_since(s));
+        let waited = self.since.map_or(Duration::MAX, |s| now.saturating_duration_since(s));
         (!master && waited < MASTER_WAIT).then_some(MASTER_POLL)
     }
 }
@@ -78,11 +76,7 @@ impl super::commit::Committer for Device {
     type Output = ();
 
     fn commit(&mut self, _: super::commit::Kind, (): ()) -> Result<(), String> {
-        if self.atomic {
-            reset_atomic(&self.fd)
-        } else {
-            reset_legacy(&self.fd)
-        }
+        if self.atomic { reset_atomic(&self.fd) } else { reset_legacy(&self.fd) }
     }
 }
 
@@ -94,17 +88,13 @@ pub(super) fn props<H: ResourceHandle>(
     h: H,
     names: &mut HashMap<property::Handle, String>,
 ) -> Result<Props, String> {
-    let set = fd
-        .get_properties(h)
-        .map_err(|e| format!("properties: {e}"))?;
+    let set = fd.get_properties(h).map_err(|e| format!("properties: {e}"))?;
     let mut out = Props::new();
     for (prop, value) in set {
         let name = match names.entry(prop) {
             Entry::Occupied(e) => e.into_mut(),
             Entry::Vacant(e) => {
-                let info = fd
-                    .get_property(prop)
-                    .map_err(|e| format!("property: {e}"))?;
+                let info = fd.get_property(prop).map_err(|e| format!("property: {e}"))?;
                 e.insert(info.name().to_string_lossy().into_owned())
             }
         };
@@ -114,17 +104,12 @@ pub(super) fn props<H: ResourceHandle>(
 }
 
 fn handle_of(props: &Props, name: &str) -> Result<property::Handle, String> {
-    props
-        .get(name)
-        .map(|(h, _)| *h)
-        .ok_or_else(|| format!("no {name} property"))
+    props.get(name).map(|(h, _)| *h).ok_or_else(|| format!("no {name} property"))
 }
 
 /// One ALLOW_MODESET commit, as Smithay's `reset_state`.
 fn reset_atomic(fd: &DrmDeviceFd) -> Result<(), String> {
-    let res = fd
-        .resource_handles()
-        .map_err(|e| format!("resources: {e}"))?;
+    let res = fd.resource_handles().map_err(|e| format!("resources: {e}"))?;
     let planes = fd.plane_handles().map_err(|e| format!("planes: {e}"))?;
     let mut names = HashMap::new();
     let mut req = AtomicModeReq::new();
@@ -135,29 +120,21 @@ fn reset_atomic(fd: &DrmDeviceFd) -> Result<(), String> {
     for &pl in &planes {
         let p = props(fd, pl, &mut names)?;
         req.add_property(pl, handle_of(&p, "CRTC_ID")?, property::Value::CRTC(None));
-        req.add_property(
-            pl,
-            handle_of(&p, "FB_ID")?,
-            property::Value::Framebuffer(None),
-        );
+        req.add_property(pl, handle_of(&p, "FB_ID")?, property::Value::Framebuffer(None));
     }
     for &c in res.crtcs() {
         let p = props(fd, c, &mut names)?;
         req.add_property(c, handle_of(&p, "ACTIVE")?, property::Value::Boolean(false));
         req.add_property(c, handle_of(&p, "MODE_ID")?, property::Value::Unknown(0));
     }
-    fd.atomic_commit(AtomicCommitFlags::ALLOW_MODESET, req)
-        .map_err(|e| format!("disable all: {e}"))
+    fd.atomic_commit(AtomicCommitFlags::ALLOW_MODESET, req).map_err(|e| format!("disable all: {e}"))
 }
 
 /// As Smithay's legacy `reset_state`.
 fn reset_legacy(fd: &DrmDeviceFd) -> Result<(), String> {
-    let res = fd
-        .resource_handles()
-        .map_err(|e| format!("resources: {e}"))?;
+    let res = fd.resource_handles().map_err(|e| format!("resources: {e}"))?;
     for &c in res.crtcs() {
-        fd.set_crtc(c, None, (0, 0), &[], None)
-            .map_err(|e| format!("{c:?} off: {e}"))?;
+        fd.set_crtc(c, None, (0, 0), &[], None).map_err(|e| format!("{c:?} off: {e}"))?;
     }
     Ok(())
 }
@@ -171,11 +148,7 @@ mod tests {
         let mut r = Return::default();
         let t = Instant::now();
         r.activated(t);
-        assert_eq!(
-            r.master_wait(false, t),
-            Some(MASTER_POLL),
-            "waits for master"
-        );
+        assert_eq!(r.master_wait(false, t), Some(MASTER_POLL), "waits for master");
         assert_eq!(r.master_wait(false, t + MASTER_WAIT / 2), Some(MASTER_POLL));
         assert_eq!(r.master_wait(true, t), None, "master: the reset goes now");
         assert_eq!(
@@ -192,10 +165,7 @@ mod tests {
         r.activated(Instant::now());
         assert!(r.pending() && r.ready());
         r.sent();
-        assert!(
-            r.pending() && !r.ready(),
-            "one reset on the thread at a time"
-        );
+        assert!(r.pending() && !r.ready(), "one reset on the thread at a time");
         assert!(r.done(true));
         assert!(!r.pending() && !r.ready());
     }

@@ -13,9 +13,8 @@ fn onyx(extra: &str) -> (Harness, TestClient) {
 /// By output name, after the loop turn ends.
 fn opaque(h: &mut Harness) -> Vec<(String, bool)> {
     h.dispatch();
-    let mut bars: Vec<(String, bool)> = (h.state.bars.iter())
-        .map(|b| (b.output.name(), b.opaque))
-        .collect();
+    let mut bars: Vec<(String, bool)> =
+        (h.state.bars.iter()).map(|b| (b.output.name(), b.opaque)).collect();
     bars.sort();
     bars
 }
@@ -32,10 +31,7 @@ fn a_maximized_window_makes_its_bar_opaque_until_it_is_restored() {
     h.state.set_maximized(t.id, true);
     h.roundtrip(&mut c);
     assert_eq!(opaque(&mut h), one(true), "maximized: opaque");
-    assert!(
-        h.state.bars[0].drawn.is_some(),
-        "the bar is drawn again on the turn it flips"
-    );
+    assert!(h.state.bars[0].drawn.is_some(), "the bar is drawn again on the turn it flips");
     h.state.set_maximized(t.id, false);
     h.roundtrip(&mut c);
     assert_eq!(opaque(&mut h), one(false), "restored again: glass");

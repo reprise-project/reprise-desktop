@@ -101,19 +101,10 @@ fn size_controls(
     let sized = live && !rule.remove_immediately;
     bar.enabled = sized;
     let mut items = vec![
-        Item::check(
-            "no_bin",
-            check_x,
-            93,
-            &tr!("binsheet-do-not-move-files-to-the"),
-        )
-        .checked(rule.remove_immediately)
-        .enabled(live),
-        Item::new(
-            "size",
-            Rect::new(bar_x, 143, 211, trackbar::HEIGHT),
-            Control::TrackBar(bar),
-        ),
+        Item::check("no_bin", check_x, 93, &tr!("binsheet-do-not-move-files-to-the"))
+            .checked(rule.remove_immediately)
+            .enabled(live),
+        Item::new("size", Rect::new(bar_x, 143, 211, trackbar::HEIGHT), Control::TrackBar(bar)),
         Item::aligned(
             "pct",
             Rect::new(pct_x, 176, 41, 13),
@@ -160,35 +151,21 @@ impl BinSheet {
             Item::group("group", Rect::new(21, 70, 296, 161), ""),
             // The second radio sits on the group's top line, which breaks for it.
             Item::new("gap", Rect::new(30, 70, 156, 2), Control::Blank),
-            Item::radio(
-                "all",
-                31,
-                64,
-                &tr!("binsheet-use-one-setting-for-all-drives"),
-                "drives",
-            )
-            .checked(!p.independent),
+            Item::radio("all", 31, 64, &tr!("binsheet-use-one-setting-for-all-drives"), "drives")
+                .checked(!p.independent),
         ];
         items.extend(size_controls(
             30,
             54,
             139,
             46,
-            &[
-                &tr!("binsheet-maximum-size-of-recycle-bin"),
-                &tr!("binsheet-percent-of-each-drive"),
-            ],
+            &[&tr!("binsheet-maximum-size-of-recycle-bin"), &tr!("binsheet-percent-of-each-drive")],
             p.global,
             !p.independent,
         ));
         items.push(
-            Item::check(
-                "confirm",
-                30,
-                242,
-                &tr!("binsheet-display-delete-confirmation-dialog"),
-            )
-            .checked(p.confirm),
+            Item::check("confirm", 30, 242, &tr!("binsheet-display-delete-confirmation-dialog"))
+                .checked(p.confirm),
         );
         let aging = p.older_than_days > 0;
         let mut days = UpDown::new(i32::from(self.days), 1, i32::from(MAX_DAYS));
@@ -212,17 +189,9 @@ impl BinSheet {
             false => rule.cap(d.size),
         };
         let mut items = vec![
-            Item::label(
-                "size_of_l",
-                Rect::new(21, 41, 120, 13),
-                &tr!("binsheet-size-of-drive"),
-            ),
+            Item::label("size_of_l", Rect::new(21, 41, 120, 13), &tr!("binsheet-size-of-drive")),
             Item::label("size_of", Rect::new(153, 41, 160, 13), &short_size(d.size)),
-            Item::label(
-                "reserved_l",
-                Rect::new(21, 63, 120, 13),
-                &tr!("binsheet-space-reserved"),
-            ),
+            Item::label("reserved_l", Rect::new(21, 63, 120, 13), &tr!("binsheet-space-reserved")),
             Item::label(
                 "reserved",
                 Rect::new(153, 63, 160, 13),
@@ -292,9 +261,8 @@ impl BinSheet {
             return false;
         }
         let open = self.sheet.tabs.open;
-        let open_key = (open.checked_sub(1))
-            .and_then(|i| self.drives.get(i))
-            .map(|d| d.key.clone());
+        let open_key =
+            (open.checked_sub(1)).and_then(|i| self.drives.get(i)).map(|d| d.key.clone());
         let reopen =
             (open_key.and_then(|k| drives.iter().position(|d| d.key == k))).map_or(0, |i| i + 1);
         self.drives = drives;
@@ -308,17 +276,11 @@ impl BinSheet {
         match ev {
             propsheet::Event::Redraw => Outcome::Redraw,
             propsheet::Event::Cancel => Outcome::Close,
-            propsheet::Event::Ok => Outcome::Save {
-                settings: self.pending.clone(),
-                close: true,
-            },
+            propsheet::Event::Ok => Outcome::Save { settings: self.pending.clone(), close: true },
             propsheet::Event::Apply => {
                 self.applied = self.pending.clone();
                 self.rebuild();
-                Outcome::Save {
-                    settings: self.pending.clone(),
-                    close: false,
-                }
+                Outcome::Save { settings: self.pending.clone(), close: false }
             }
             propsheet::Event::Page(page, FormEvent::Changed(id)) => self.changed(page, id),
             propsheet::Event::Page(..) => Outcome::Redraw,

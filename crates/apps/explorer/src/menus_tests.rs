@@ -30,43 +30,19 @@ fn copy_and_move_to_folder_take_the_selected_files_to_the_folder_picker() {
         let edit = bar_rows(s, 1);
         [enabled(&edit, 8), enabled(&edit, 9)]
     };
-    let file = MenuState {
-        selection: 1,
-        ..Default::default()
-    };
+    let file = MenuState { selection: 1, ..Default::default() };
     assert_eq!(label(&bar_rows(&file, 1), 8), "Copy To Folder...");
     assert_eq!(label(&bar_rows(&file, 1), 9), "Move To Folder...");
     assert_eq!(command_for(1, &[8], &file), Command::CopyTo);
     assert_eq!(command_for(1, &[9], &file), Command::MoveTo);
     assert_eq!(rows(&file), [true, true]);
-    assert_eq!(
-        rows(&MenuState::default()),
-        [false, false],
-        "nothing selected"
-    );
-    let read_only = MenuState {
-        read_only: true,
-        ..file.clone()
-    };
-    assert_eq!(
-        rows(&read_only),
-        [true, false],
-        "a read-only place copies out"
-    );
-    let shell = MenuState {
-        shell_rows: 1,
-        ..file.clone()
-    };
+    assert_eq!(rows(&MenuState::default()), [false, false], "nothing selected");
+    let read_only = MenuState { read_only: true, ..file.clone() };
+    assert_eq!(rows(&read_only), [true, false], "a read-only place copies out");
+    let shell = MenuState { shell_rows: 1, ..file.clone() };
     assert_eq!(rows(&shell), [false, false], "only desktop rows selected");
-    let bin = MenuState {
-        bin: Some(1),
-        ..read_only
-    };
-    assert_eq!(
-        rows(&bin),
-        [false, false],
-        "the Recycle Bin restores instead"
-    );
+    let bin = MenuState { bin: Some(1), ..read_only };
+    assert_eq!(rows(&bin), [false, false], "the Recycle Bin restores instead");
 }
 
 #[test]
@@ -82,10 +58,7 @@ fn a_folder_sorts_from_tools_and_organize_whatever_is_picked_and_one_of_photos_f
         selection: 1,
         ..MenuState::default()
     };
-    let read_only = MenuState {
-        read_only: true,
-        ..photos.clone()
-    };
+    let read_only = MenuState { read_only: true, ..photos.clone() };
     for (state, want) in [
         (&photos, Some((true, Command::SortPhotosHere))),
         (&read_only, Some((false, Command::SortPhotosHere))),
@@ -96,10 +69,7 @@ fn a_folder_sorts_from_tools_and_organize_whatever_is_picked_and_one_of_photos_f
             assert_eq!(run(menu), want);
         }
     }
-    let bills = MenuState {
-        sort_photos_here: false,
-        ..photos.clone()
-    };
+    let bills = MenuState { sort_photos_here: false, ..photos.clone() };
     let here = Some((true, Command::SortPhotosHere));
     assert_eq!(run(&bar_menus(&bills)[4].1), here);
     assert_eq!(run(&organize_menu(&bills, &no_glyphs)), here);
@@ -113,10 +83,7 @@ fn the_tools_rows() {
     assert_eq!(labels, ["Synchronize...", "", "Folder Options..."]);
     assert!(!enabled(&tools, 0), "Synchronize has nothing behind it");
     assert!(enabled(&tools, 2));
-    assert_eq!(
-        command_for(4, &[2], &MenuState::default()),
-        Command::FolderOptions
-    );
+    assert_eq!(command_for(4, &[2], &MenuState::default()), Command::FolderOptions);
 }
 
 #[test]
@@ -193,13 +160,7 @@ fn the_current_mode_is_the_bulleted_row() {
         (Mode::List, 8),
         (Mode::Details, 9),
     ] {
-        let view = bar_rows(
-            &MenuState {
-                mode,
-                ..Default::default()
-            },
-            2,
-        );
+        let view = bar_rows(&MenuState { mode, ..Default::default() }, 2);
         for (i, item) in view.iter().enumerate().take(10).skip(4) {
             let MenuItem::Entry { checked, radio, .. } = item else {
                 panic!("view row {i} is a separator");
@@ -229,10 +190,7 @@ fn edits_first_row_is_undo_and_names_the_action() {
     assert!(!enabled(&edit, 0));
     assert_eq!(label(&edit, 0), "Undo");
 
-    let state = MenuState {
-        can_undo: Some(reprisefs::undo::Label::Delete),
-        ..Default::default()
-    };
+    let state = MenuState { can_undo: Some(reprisefs::undo::Label::Delete), ..Default::default() };
     let edit = bar_rows(&state, 1);
     assert!(enabled(&edit, 0));
     assert_eq!(label(&edit, 0), "Undo Delete");
@@ -254,11 +212,7 @@ fn the_undo_and_redo_rows_name_each_kind_of_action() {
         "Sort",
     ];
     for (kind, name) in reprisefs::undo::Label::ALL.into_iter().zip(names) {
-        let state = MenuState {
-            can_undo: Some(kind),
-            can_redo: Some(kind),
-            ..Default::default()
-        };
+        let state = MenuState { can_undo: Some(kind), can_redo: Some(kind), ..Default::default() };
         let edit = bar_rows(&state, 1);
         assert_eq!(label(&edit, 0), format!("Undo {name}"));
         assert_eq!(label(&edit, 1), format!("Redo {name}"));
@@ -268,19 +222,15 @@ fn the_undo_and_redo_rows_name_each_kind_of_action() {
 #[test]
 fn redo_follows_undo_in_edit_and_organize_and_joins_the_background_menu_when_there_is_one() {
     let none = MenuState::default();
-    let redo = MenuState {
-        can_redo: Some(reprisefs::undo::Label::Move),
-        ..Default::default()
-    };
+    let redo = MenuState { can_redo: Some(reprisefs::undo::Label::Move), ..Default::default() };
     assert_eq!(command_for(1, &[1], &none), Command::Redo);
     assert!(!enabled(&bar_rows(&none, 1), 1));
     assert_eq!(label(&bar_rows(&redo, 1), 1), "Redo Move");
     assert!(enabled(&bar_rows(&redo, 1), 1));
     for s in [&none, &redo] {
         let organize = organize_menu(s, &no_glyphs);
-        let at = (organize.items().iter())
-            .position(|i| label_of(i) == "Undo")
-            .expect("Organize's Undo");
+        let at =
+            (organize.items().iter()).position(|i| label_of(i) == "Undo").expect("Organize's Undo");
         assert!(label_of(&organize.items()[at + 1]).starts_with("Redo"));
     }
     let rows = |s: &MenuState| -> Vec<String> {
@@ -297,21 +247,9 @@ fn files_item_rows_grey_with_no_selection() {
         assert!(!enabled(&none, i), "file row {i}");
     }
     assert!(enabled(&none, 5), "Properties is the folder's own sheet");
-    let nowhere = bar_rows(
-        &MenuState {
-            read_only: true,
-            ..Default::default()
-        },
-        0,
-    );
+    let nowhere = bar_rows(&MenuState { read_only: true, ..Default::default() }, 0);
     assert!(!enabled(&nowhere, 5), "no sheet where there is no folder");
-    let some = bar_rows(
-        &MenuState {
-            selection: 1,
-            ..Default::default()
-        },
-        0,
-    );
+    let some = bar_rows(&MenuState { selection: 1, ..Default::default() }, 0);
     for i in [2, 3, 4, 5] {
         assert!(enabled(&some, i), "file row {i}");
     }
@@ -321,25 +259,15 @@ fn files_item_rows_grey_with_no_selection() {
 #[test]
 fn paste_greys_without_a_clipboard_and_in_a_read_only_place() {
     assert!(!enabled(&bar_rows(&MenuState::default(), 1), 5));
-    let s = MenuState {
-        can_paste: true,
-        ..Default::default()
-    };
+    let s = MenuState { can_paste: true, ..Default::default() };
     assert!(enabled(&bar_rows(&s, 1), 5));
-    let s = MenuState {
-        can_paste: true,
-        read_only: true,
-        ..Default::default()
-    };
+    let s = MenuState { can_paste: true, read_only: true, ..Default::default() };
     assert!(!enabled(&bar_rows(&s, 1), 5));
 }
 
 #[test]
 fn a_picture_alone_lights_paste_but_not_paste_shortcut() {
-    let s = MenuState {
-        can_paste_image: true,
-        ..Default::default()
-    };
+    let s = MenuState { can_paste_image: true, ..Default::default() };
     let edit = bar_rows(&s, 1);
     assert!(enabled(&edit, 5), "Paste");
     assert!(!enabled(&edit, 6), "Paste Shortcut links files only");
@@ -352,13 +280,7 @@ fn the_status_bar_row_checks_itself() {
         panic!("not an entry");
     };
     assert!(checked);
-    let off = bar_rows(
-        &MenuState {
-            status_bar: false,
-            ..Default::default()
-        },
-        2,
-    );
+    let off = bar_rows(&MenuState { status_bar: false, ..Default::default() }, 2);
     let MenuItem::Entry { checked, .. } = &off[1] else {
         panic!("not an entry");
     };
@@ -368,33 +290,17 @@ fn the_status_bar_row_checks_itself() {
 #[test]
 fn hidden_items_is_ticked_with_hidden_items_shown_and_takes_ctrl_h_from_history() {
     let row = |hidden| {
-        let rows = bar_rows(
-            &MenuState {
-                hidden,
-                ..Default::default()
-            },
-            2,
-        );
+        let rows = bar_rows(&MenuState { hidden, ..Default::default() }, 2);
         match &rows[12] {
-            MenuItem::Entry {
-                label,
-                checked,
-                shortcut,
-                ..
-            } => (label.clone(), *checked, shortcut.clone()),
+            MenuItem::Entry { label, checked, shortcut, .. } => {
+                (label.clone(), *checked, shortcut.clone())
+            }
             MenuItem::Separator | MenuItem::Heading(_) => panic!("not an entry"),
         }
     };
-    assert_eq!(
-        row(false),
-        ("Hidden Items".into(), false, Some("Ctrl+H".into()))
-    );
+    assert_eq!(row(false), ("Hidden Items".into(), false, Some("Ctrl+H".into())));
     assert!(row(true).1);
-    let bar = bar_menus(&MenuState::default())[2]
-        .1
-        .at(&[2])
-        .expect("Explorer Bar")
-        .clone();
+    let bar = bar_menus(&MenuState::default())[2].1.at(&[2]).expect("Explorer Bar").clone();
     let history = &bar.items()[1];
     assert!(
         matches!(history, MenuItem::Entry { label, shortcut: None, .. } if label == "History"),
@@ -442,77 +348,50 @@ fn the_bars_submenu_rows_dispatch() {
     for i in 0..4 {
         assert_eq!(command_for(2, &[11, i], &s), Command::Sort(i));
     }
-    let moved = MenuState {
-        sort_cols: vec![Some(0), Some(2), Some(1), Some(3)],
-        ..MenuState::default()
-    };
+    let moved =
+        MenuState { sort_cols: vec![Some(0), Some(2), Some(1), Some(3)], ..MenuState::default() };
     let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[11, i], &moved)).collect();
     assert_eq!(
         sorts,
         [0, 2, 1, 3].map(Command::Sort),
         "Size and Type sort the columns a drag moved them to"
     );
-    let hidden = MenuState {
-        sort_cols: vec![Some(0), None, Some(1), Some(2)],
-        ..MenuState::default()
-    };
+    let hidden =
+        MenuState { sort_cols: vec![Some(0), None, Some(1), Some(2)], ..MenuState::default() };
     let sorts: Vec<Command> = (0..4).map(|i| command_for(2, &[11, i], &hidden)).collect();
     assert_eq!(
         sorts,
-        [
-            Command::Sort(0),
-            Command::Nothing,
-            Command::Sort(1),
-            Command::Sort(2)
-        ],
+        [Command::Sort(0), Command::Nothing, Command::Sort(1), Command::Sort(2)],
         "a hidden Size has no column to sort"
     );
     assert_eq!(command_for(2, &[15, 0], &s), Command::Back);
     assert_eq!(command_for(2, &[15, 1], &s), Command::Forward);
     assert_eq!(command_for(2, &[15, 2], &s), Command::Up);
-    assert_eq!(
-        command_for(2, &[15, 6], &s),
-        Command::GoTo(Place::Documents)
-    );
+    assert_eq!(command_for(2, &[15, 6], &s), Command::GoTo(Place::Documents));
     assert_eq!(command_for(2, &[15, 7], &s), Command::GoTo(Place::Home));
     assert_eq!(command_for(2, &[15, 8], &s), Command::GoTo(Place::Computer));
-    assert_eq!(
-        command_for(2, &[15, 9], &s),
-        Command::GoTo(Place::network())
-    );
+    assert_eq!(command_for(2, &[15, 9], &s), Command::GoTo(Place::network()));
 }
 
 #[test]
 fn the_toolbars_submenu_checks_what_is_shown() {
-    let s = MenuState {
-        toolbars: [true, false, false],
-        ..Default::default()
-    };
+    let s = MenuState { toolbars: [true, false, false], ..Default::default() };
     let sub = bar_menus(&s)[2].1.at(&[0]).expect("Toolbars").clone();
     let rows = sub.items();
     assert_eq!(label(rows, 0), "Standard Buttons");
-    let MenuItem::Entry { checked, .. } = &rows[0] else {
-        panic!()
-    };
+    let MenuItem::Entry { checked, .. } = &rows[0] else { panic!() };
     assert!(checked);
-    let MenuItem::Entry { checked, .. } = &rows[1] else {
-        panic!()
-    };
+    let MenuItem::Entry { checked, .. } = &rows[1] else { panic!() };
     assert!(!checked, "the Address Bar is off");
     assert!(!enabled(rows, 2));
 }
 
 #[test]
 fn the_arrange_submenu_bullets_the_sort_column() {
-    let s = MenuState {
-        sort: (2, true),
-        ..Default::default()
-    };
+    let s = MenuState { sort: (2, true), ..Default::default() };
     let sub = bar_menus(&s)[2].1.at(&[11]).expect("Arrange").clone();
     for i in 0..4 {
-        let MenuItem::Entry { checked, radio, .. } = &sub.items()[i] else {
-            panic!("row {i}")
-        };
+        let MenuItem::Entry { checked, radio, .. } = &sub.items()[i] else { panic!("row {i}") };
         assert!(radio);
         assert_eq!(*checked, i == 2, "row {i}");
     }
@@ -521,29 +400,17 @@ fn the_arrange_submenu_bullets_the_sort_column() {
 #[test]
 fn show_in_groups_checks_its_state_and_greys_where_it_cannot_change() {
     let row = |groups| {
-        let s = MenuState {
-            groups,
-            ..Default::default()
-        };
+        let s = MenuState { groups, ..Default::default() };
         let sub = arrange_menu(&s);
         let i = (0..sub.items().len())
             .find(|&i| label(sub.items(), i).replace('&', "") == "Show in Groups")
             .expect("the row");
-        let MenuItem::Entry {
-            checked, enabled, ..
-        } = &sub.items()[i]
-        else {
-            panic!()
-        };
+        let MenuItem::Entry { checked, enabled, .. } = &sub.items()[i] else { panic!() };
         (*checked, *enabled, sub.command(&[i]))
     };
     assert_eq!(row((false, true)), (false, true, Command::ShowInGroups));
     assert_eq!(row((true, true)), (true, true, Command::ShowInGroups));
-    assert_eq!(
-        row((true, false)),
-        (true, false, Command::ShowInGroups),
-        "Computer's own groups"
-    );
+    assert_eq!(row((true, false)), (true, false, Command::ShowInGroups), "Computer's own groups");
     let bg = background_menu(&MenuState::default());
     assert!(
         (bg.items().iter()).any(|it| label_of(it).replace('&', "") == "Arrange Icons By"),
@@ -554,13 +421,9 @@ fn show_in_groups_checks_its_state_and_greys_where_it_cannot_change() {
 #[test]
 fn customize_this_folder_is_live_where_the_folder_has_that_page() {
     for on in [false, true] {
-        let m = background_menu(&MenuState {
-            customize: on,
-            ..MenuState::default()
-        });
-        let i = (0..m.items().len())
-            .find(|&i| m.command(&[i]) == Command::Customize)
-            .expect("the row");
+        let m = background_menu(&MenuState { customize: on, ..MenuState::default() });
+        let i =
+            (0..m.items().len()).find(|&i| m.command(&[i]) == Command::Customize).expect("the row");
         assert_eq!(enabled(m.items(), i), on);
     }
 }
@@ -568,32 +431,20 @@ fn customize_this_folder_is_live_where_the_folder_has_that_page() {
 #[test]
 fn a_printable_file_has_print_under_open() {
     let plain = MenuState::default();
-    let printable = MenuState {
-        print: true,
-        ..MenuState::default()
-    };
+    let printable = MenuState { print: true, ..MenuState::default() };
     let m = item_menu(&printable, ItemKind::File, &[], &[]);
     assert_eq!(label(m.items(), 1), "Print");
     assert_eq!(m.command(&[1]), Command::Print);
     assert_eq!(label(m.items(), 2), "Open With");
     let m = item_menu(&plain, ItemKind::File, &[], &[]);
-    assert_eq!(
-        label(m.items(), 1),
-        "Open With",
-        "no Print row without print"
-    );
+    assert_eq!(label(m.items(), 1), "Open With", "no Print row without print");
 }
 
 #[test]
 fn the_context_menus_answer_for_their_submenu_rows() {
     let s = MenuState::default();
     let apps = [("Notepad".to_string(), None), ("Browser".to_string(), None)];
-    let m = item_menu(
-        &s,
-        ItemKind::File,
-        &apps,
-        &[("Desktop".to_string(), true, None)],
-    );
+    let m = item_menu(&s, ItemKind::File, &apps, &[("Desktop".to_string(), true, None)]);
     assert_eq!(label(m.items(), 1), "Open With");
     assert_eq!(m.command(&[1, 0]), Command::OpenWith(0));
     assert_eq!(m.command(&[1, 1]), Command::OpenWith(1));
@@ -639,14 +490,9 @@ fn live(m: &Menu) -> Vec<(String, Command)> {
 
 #[test]
 fn the_tree_menu_of_a_place_greys_its_file_rows() {
-    let open = [
-        ("Expand".to_string(), Command::ToggleNode),
-        ("Open".to_string(), Command::OpenNode),
-    ];
-    assert_eq!(
-        live(&tree_menu(false, true, false, None, DriveRows::default())),
-        open
-    );
+    let open =
+        [("Expand".to_string(), Command::ToggleNode), ("Open".to_string(), Command::OpenNode)];
+    assert_eq!(live(&tree_menu(false, true, false, None, DriveRows::default())), open);
     let bin = tree_menu(false, true, true, None, DriveRows::default());
     let props = ("Properties".to_string(), Command::NodeProperties);
     assert_eq!(live(&bin), [open[0].clone(), open[1].clone(), props]);
@@ -654,10 +500,7 @@ fn the_tree_menu_of_a_place_greys_its_file_rows() {
 
 #[test]
 fn a_drives_tree_menu_offers_disk_usage_eject_and_its_sheet() {
-    let drive = DriveRows {
-        disk_usage: true,
-        eject: Some(false),
-    };
+    let drive = DriveRows { disk_usage: true, eject: Some(false) };
     let rows = |drive| live(&tree_menu(false, true, true, None, drive));
     let named = |label: &str, cmd| (label.to_string(), cmd);
     assert_eq!(
@@ -670,14 +513,8 @@ fn a_drives_tree_menu_offers_disk_usage_eject_and_its_sheet() {
             named("Properties", Command::NodeProperties),
         ]
     );
-    let share = DriveRows {
-        eject: Some(true),
-        ..drive
-    };
-    assert_eq!(
-        rows(share)[3],
-        named("Disconnect", Command::Node(Verb::Eject))
-    );
+    let share = DriveRows { eject: Some(true), ..drive };
+    assert_eq!(rows(share)[3], named("Disconnect", Command::Node(Verb::Eject)));
 }
 
 #[test]
@@ -707,19 +544,11 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
         ("Expand", true, Command::ToggleNode),
         ("Open", true, Command::OpenNode),
         ("Open in New Tab", true, Command::Node(Verb::OpenInNewTab)),
-        (
-            "Open in New Window",
-            true,
-            Command::Node(Verb::OpenInNewWindow),
-        ),
+        ("Open in New Window", true, Command::Node(Verb::OpenInNewWindow)),
         ("Open in Terminal", true, Command::Node(Verb::OpenTerminal)),
         ("Pin to Places", true, Command::NodePin(true)),
         ("Disk Usage", true, Command::Node(Verb::DiskUsage)),
-        (
-            "Sort into Folders by Date...",
-            true,
-            Command::Node(Verb::SortPhotos),
-        ),
+        ("Sort into Folders by Date...", true, Command::Node(Verb::SortPhotos)),
         ("Sharing and Security...", false, Command::Nothing),
         ("Compress to 'src.zip'", true, Command::Node(Verb::Compress)),
         ("Send To", true, Command::Nothing),
@@ -738,22 +567,14 @@ fn a_tree_folders_menu_holds_the_lists_folder_rows_on_the_node() {
     let rename = (0..favorite.items().len())
         .find(|&i| label(favorite.items(), i) == "Rename")
         .expect("Rename");
-    assert!(
-        !enabled(favorite.items(), rename),
-        "a Favorites row greys Rename"
-    );
-    let send = (0..m.items().len())
-        .find(|&i| label(m.items(), i) == "Send To")
-        .expect("Send To");
+    assert!(!enabled(favorite.items(), rename), "a Favorites row greys Rename");
+    let send = (0..m.items().len()).find(|&i| label(m.items(), i) == "Send To").expect("Send To");
     assert_eq!(m.command(&[send, 0]), Command::NodeSendTo(0));
     assert!(m.tree().child(send).is_some_and(|t| t.items().len() == 2));
     let bold = |i: usize| matches!(m.items()[i], MenuItem::Entry { bold: true, .. });
     assert!(bold(0) && !bold(1), "Expand is the default, not Open");
 
-    let empty = MenuState {
-        can_paste: false,
-        ..s
-    };
+    let empty = MenuState { can_paste: false, ..s };
     let m = tree_folder_menu(true, true, true, &empty, &[]);
     let paste = (0..m.items().len()).find(|&i| label(m.items(), i) == "Paste");
     assert!(paste.is_some_and(|i| !enabled(m.items(), i)), "Paste greys");
@@ -782,20 +603,12 @@ fn an_archives_menu_extracts_all_here_or_into_its_folder() {
     let s = MenuState::default();
     let plain = item_menu(&s, ItemKind::File, &[], &[]);
     let rows = |m: &Menu| {
-        (0..m.items().len())
-            .map(|i| label(m.items(), i).to_string())
-            .collect::<Vec<_>>()
+        (0..m.items().len()).map(|i| label(m.items(), i).to_string()).collect::<Vec<_>>()
     };
     assert!(!rows(&plain).iter().any(|r| r.starts_with("Extract")));
-    let s = MenuState {
-        extract: Some("pack/".into()),
-        ..MenuState::default()
-    };
+    let s = MenuState { extract: Some("pack/".into()), ..MenuState::default() };
     let m = item_menu(&s, ItemKind::File, &[], &[]);
-    let at = rows(&m)
-        .iter()
-        .position(|r| r == "Extract Here")
-        .expect("Extract Here");
+    let at = rows(&m).iter().position(|r| r == "Extract Here").expect("Extract Here");
     assert_eq!(label(m.items(), at - 2), "Open With", "under Open With");
     assert_eq!(label(m.items(), at - 1), "Extract All...");
     assert_eq!(m.command(&[at - 1]), Command::ExtractAll);
@@ -833,11 +646,7 @@ fn a_compressed_folders_entries_open_copy_or_extract_and_nothing_else() {
 
 #[test]
 fn a_compressed_folder_offers_extract_all_in_file_and_the_background_menu() {
-    let shown = |archive| MenuState {
-        archive,
-        read_only: true,
-        ..MenuState::default()
-    };
+    let shown = |archive| MenuState { archive, read_only: true, ..MenuState::default() };
     let find = |m: &Menu| (0..m.items().len()).find(|&i| label(m.items(), i) == "Extract All...");
     let file = &bar_menus(&shown(true))[0].1;
     let i = find(file).expect("File has Extract All...");
@@ -868,9 +677,7 @@ fn file_starts_with_the_selected_files_own_rows_then_its_own() {
         ..MenuState::default()
     };
     let file = &bar_menus(&s)[0].1;
-    let rows: Vec<&str> = (0..file.items().len())
-        .map(|i| label(file.items(), i))
-        .collect();
+    let rows: Vec<&str> = (0..file.items().len()).map(|i| label(file.items(), i)).collect();
     let want = [
         "Open",
         "Print",
@@ -895,18 +702,12 @@ fn file_starts_with_the_selected_files_own_rows_then_its_own() {
     assert_eq!(file.command(&[6, 0]), Command::SendTo(0));
     assert_eq!(file.command(&[8]), Command::CopyAsPath);
 
-    let ejects = MenuState {
-        eject: true,
-        ..s.clone()
-    };
+    let ejects = MenuState { eject: true, ..s.clone() };
     let file = &bar_menus(&ejects)[0].1;
     let ejects = (0..file.items().len()).filter(|&i| label(file.items(), i) == "Eject");
     assert_eq!(ejects.count(), 1, "Eject shows once");
 
-    let none = MenuState {
-        item: None,
-        ..s.clone()
-    };
+    let none = MenuState { item: None, ..s.clone() };
     assert_eq!(label(bar_menus(&none)[0].1.items(), 0), "New");
     let bin = MenuState { bin: Some(1), ..s };
     assert_eq!(label(bar_menus(&bin)[0].1.items(), 0), "Restore");
@@ -924,33 +725,18 @@ fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
     };
     let m = item_menu(&s, ItemKind::File, &[], &[]);
     let rows: Vec<&str> = (0..m.items().len()).map(|i| label(m.items(), i)).collect();
-    let want = [
-        "Open",
-        "",
-        "Copy",
-        "",
-        "Extract to Downloads",
-        "Extract All...",
-        "",
-        "Delete",
-        "Rename",
-    ];
+    let want =
+        ["Open", "", "Copy", "", "Extract to Downloads", "Extract All...", "", "Delete", "Rename"];
     assert_eq!(rows, want);
     assert_eq!(m.command(&[7]), Command::Delete { erase: false });
     assert_eq!(m.command(&[8]), Command::Rename);
     assert!(enabled_by_label(&bar_rows(&s, 0), "Delete"));
     assert!(enabled_by_label(&bar_rows(&s, 0), "Rename"));
-    assert!(
-        !enabled_by_label(&bar_rows(&s, 1), "Cut"),
-        "an entry is not cut"
-    );
+    assert!(!enabled_by_label(&bar_rows(&s, 1), "Cut"), "an entry is not cut");
     let organize = organize_menu(&s, &no_glyphs);
     assert!(enabled_by_label(organize.items(), "Delete"));
     assert!(enabled_by_label(organize.items(), "Rename"));
-    let shut = MenuState {
-        into_zip: false,
-        ..s
-    };
+    let shut = MenuState { into_zip: false, ..s };
     assert!(!enabled_by_label(&bar_rows(&shut, 0), "Delete"));
     assert!(!enabled_by_label(&bar_rows(&shut, 0), "Rename"));
     assert_eq!(item_menu(&shut, ItemKind::File, &[], &[]).items().len(), 6);
@@ -959,9 +745,7 @@ fn a_zip_that_takes_files_deletes_and_renames_its_entries() {
 #[test]
 fn compress_to_names_its_zip_above_send_to_on_files_and_folders() {
     let rows = |m: &Menu| {
-        (0..m.items().len())
-            .map(|i| label(m.items(), i).to_string())
-            .collect::<Vec<_>>()
+        (0..m.items().len()).map(|i| label(m.items(), i).to_string()).collect::<Vec<_>>()
     };
     let plain = item_menu(&MenuState::default(), ItemKind::File, &[], &[]);
     assert!(!rows(&plain).iter().any(|r| r.starts_with("Compress")));
@@ -972,10 +756,7 @@ fn compress_to_names_its_zip_above_send_to_on_files_and_folders() {
     };
     for kind in [ItemKind::File, ItemKind::Folder] {
         let m = item_menu(&s, kind, &[], &[]);
-        let at = rows(&m)
-            .iter()
-            .position(|r| r == "Compress to 'R&D.zip'")
-            .expect("Compress to");
+        let at = rows(&m).iter().position(|r| r == "Compress to 'R&D.zip'").expect("Compress to");
         assert_eq!(m.command(&[at]), Command::Compress);
         assert_eq!(label(m.items(), at + 1), "Send To", "{kind:?}");
     }
@@ -999,16 +780,12 @@ fn compress_to_and_extract_grey_without_their_programs() {
             ..MenuState::default()
         };
         let m = item_menu(&s, ItemKind::File, &[], &[]);
-        [
-            "Extract All...",
-            "Extract Here",
-            "Extract to pack/",
-            "Compress to 'pack.zip'",
-        ]
-        .map(|want| {
-            let i = (0..m.items().len()).find(|&i| label(m.items(), i) == want);
-            enabled(m.items(), i.expect(want))
-        })
+        ["Extract All...", "Extract Here", "Extract to pack/", "Compress to 'pack.zip'"].map(
+            |want| {
+                let i = (0..m.items().len()).find(|&i| label(m.items(), i) == want);
+                enabled(m.items(), i.expect(want))
+            },
+        )
     };
     assert_eq!(live(false, false), [true; 4]);
     assert_eq!(live(true, false), [true, true, true, false]);
@@ -1019,11 +796,7 @@ fn compress_to_and_extract_grey_without_their_programs() {
 fn a_zip_that_takes_writes_has_add_a_password_under_its_extract_rows() {
     use reprisefs::zipwrite::Rekey;
     let rows = |zip_password: Option<bool>| {
-        let s = MenuState {
-            extract: Some("pack/".into()),
-            zip_password,
-            ..MenuState::default()
-        };
+        let s = MenuState { extract: Some("pack/".into()), zip_password, ..MenuState::default() };
         let m = item_menu(&s, ItemKind::File, &[], &[]);
         let at = (0..m.items().len()).position(|i| label(m.items(), i) == "Extract to pack/");
         let at = at.expect("Extract to");
@@ -1034,22 +807,13 @@ fn a_zip_that_takes_writes_has_add_a_password_under_its_extract_rows() {
     };
     assert_eq!(
         rows(Some(false)),
-        [(
-            "Add a Password...".to_string(),
-            Command::Password(Rekey::Add)
-        )]
+        [("Add a Password...".to_string(), Command::Password(Rekey::Add))]
     );
     assert_eq!(
         rows(Some(true)),
         [
-            (
-                "Remove Password...".to_string(),
-                Command::Password(Rekey::Remove)
-            ),
-            (
-                "Change Password...".to_string(),
-                Command::Password(Rekey::Change)
-            ),
+            ("Remove Password...".to_string(), Command::Password(Rekey::Remove)),
+            ("Change Password...".to_string(), Command::Password(Rekey::Change)),
         ],
         "a zip with a password"
     );
@@ -1059,10 +823,7 @@ fn a_zip_that_takes_writes_has_add_a_password_under_its_extract_rows() {
 #[test]
 fn a_disk_images_menu_mounts_by_default_and_still_opens() {
     let bold = |m: &Menu, i: usize| matches!(&m.items()[i], MenuItem::Entry { bold: true, .. });
-    let s = MenuState {
-        disk_image: true,
-        ..MenuState::default()
-    };
+    let s = MenuState { disk_image: true, ..MenuState::default() };
     let m = item_menu(&s, ItemKind::File, &[], &[]);
     assert_eq!(label(m.items(), 0), "Mount");
     assert!(bold(&m, 0), "the default row");
@@ -1078,18 +839,9 @@ fn a_disk_images_menu_mounts_by_default_and_still_opens() {
 
 #[test]
 fn a_launcher_has_paste_under_copy_and_no_open_with() {
-    let s = MenuState {
-        selection: 1,
-        can_paste: true,
-        read_only: true,
-        ..Default::default()
-    };
-    let m = item_menu(
-        &s,
-        ItemKind::Launcher { takes_files: true },
-        &[("Notepad".into(), None)],
-        &[],
-    );
+    let s = MenuState { selection: 1, can_paste: true, read_only: true, ..Default::default() };
+    let m =
+        item_menu(&s, ItemKind::Launcher { takes_files: true }, &[("Notepad".into(), None)], &[]);
     let labels: Vec<&str> = (0..m.items().len()).map(|i| label(m.items(), i)).collect();
     assert_eq!(
         labels,
@@ -1113,10 +865,7 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
         ]
     );
     assert_eq!(m.command(&[8]), Command::PasteOnItem);
-    assert!(
-        enabled(m.items(), 8),
-        "Paste opens files, so a read-only place keeps it"
-    );
+    assert!(enabled(m.items(), 8), "Paste opens files, so a read-only place keeps it");
     let file = item_menu(&s, ItemKind::File, &[], &[]);
     assert!(
         (0..file.items().len()).all(|i| file.command(&[i]) != Command::PasteOnItem),
@@ -1124,45 +873,25 @@ fn a_launcher_has_paste_under_copy_and_no_open_with() {
     );
     let no_files = item_menu(&s, ItemKind::Launcher { takes_files: false }, &[], &[]);
     assert_eq!(no_files.command(&[8]), Command::PasteOnItem);
-    assert!(
-        !enabled(no_files.items(), 8),
-        "Paste greys on a launcher whose command takes no file"
-    );
+    assert!(!enabled(no_files.items(), 8), "Paste greys on a launcher whose command takes no file");
 }
 
 #[test]
 fn a_folder_has_paste_into_it_under_copy() {
-    let s = MenuState {
-        selection: 1,
-        can_paste: true,
-        ..Default::default()
-    };
+    let s = MenuState { selection: 1, can_paste: true, ..Default::default() };
     let m = item_menu(&s, ItemKind::Folder, &[], &[]);
-    let copy = (0..m.items().len())
-        .position(|i| label(m.items(), i) == "Copy")
-        .expect("Copy");
+    let copy = (0..m.items().len()).position(|i| label(m.items(), i) == "Copy").expect("Copy");
     assert_eq!(label(m.items(), copy + 1), "Paste");
     assert_eq!(m.command(&[copy + 1]), Command::PasteOnItem);
     assert!(enabled(m.items(), copy + 1));
-    let read_only = MenuState {
-        read_only: true,
-        ..s
-    };
+    let read_only = MenuState { read_only: true, ..s };
     let m = item_menu(&read_only, ItemKind::Folder, &[], &[]);
-    assert!(
-        !enabled(m.items(), copy + 1),
-        "a drive under Computer takes no paste"
-    );
+    assert!(!enabled(m.items(), copy + 1), "a drive under Computer takes no paste");
 }
 
 #[test]
 fn a_read_only_place_greys_every_writing_row() {
-    let s = MenuState {
-        read_only: true,
-        selection: 1,
-        can_paste: true,
-        ..Default::default()
-    };
+    let s = MenuState { read_only: true, selection: 1, can_paste: true, ..Default::default() };
     let m = item_menu(&s, ItemKind::File, &[], &[]);
     for (i, _) in m.items().iter().enumerate() {
         let c = m.command(&[i]);
@@ -1180,11 +909,7 @@ fn a_read_only_place_greys_every_writing_row() {
 fn send_to_rows_carry_their_icons() {
     let s = MenuState::default();
     let send_to = [
-        (
-            "Mail Recipient".to_string(),
-            true,
-            Some(Canvas::new(16, 16)),
-        ),
+        ("Mail Recipient".to_string(), true, Some(Canvas::new(16, 16))),
         ("Desktop (create shortcut)".to_string(), false, None),
     ];
     let m = item_menu(&s, ItemKind::File, &[], &send_to);
@@ -1198,10 +923,7 @@ fn send_to_rows_carry_their_icons() {
 
 #[test]
 fn an_ampersand_in_a_program_or_target_name_shows_and_is_no_access_key() {
-    let s = MenuState {
-        selection: 1,
-        ..Default::default()
-    };
+    let s = MenuState { selection: 1, ..Default::default() };
     let open_with = [("R&D Viewer".to_string(), None)];
     let send_to = [("R&D share".to_string(), true, None)];
     let m = item_menu(&s, ItemKind::File, &open_with, &send_to);
@@ -1211,21 +933,11 @@ fn an_ampersand_in_a_program_or_target_name_shows_and_is_no_access_key() {
             .unwrap_or_else(|| panic!("a {name} row"));
         m.at(&[at]).unwrap().items()
     };
-    for (rows, want) in [
-        (sub("Open With"), "R&D Viewer"),
-        (sub("Send To"), "R&D share"),
-    ] {
+    for (rows, want) in [(sub("Open With"), "R&D Viewer"), (sub("Send To"), "R&D share")] {
         assert_eq!(label(rows, 0), want);
-        assert_eq!(
-            rows[0].access_key(),
-            Some('r'),
-            "{want}: the first letter, not D"
-        );
+        assert_eq!(rows[0].access_key(), Some('r'), "{want}: the first letter, not D");
     }
-    let s = MenuState {
-        extract: Some("R&D/".into()),
-        ..s
-    };
+    let s = MenuState { extract: Some("R&D/".into()), ..s };
     let m = item_menu(&s, ItemKind::File, &[], &[]);
     let row = (m.items().iter())
         .find(|r| matches!(r, MenuItem::Entry { label, .. } if label.starts_with("Extract to")))
@@ -1236,31 +948,16 @@ fn an_ampersand_in_a_program_or_target_name_shows_and_is_no_access_key() {
 
 #[test]
 fn only_a_removable_drives_menu_has_eject() {
-    let fixed = MenuState {
-        read_only: true,
-        selection: 1,
-        ..Default::default()
-    };
+    let fixed = MenuState { read_only: true, selection: 1, ..Default::default() };
     let has_eject = |m: &Menu| (0..m.items().len()).any(|i| m.command(&[i]) == Command::Eject);
     assert!(!has_eject(&item_menu(&fixed, ItemKind::Folder, &[], &[])));
-    let s = MenuState {
-        eject: true,
-        ..fixed
-    };
+    let s = MenuState { eject: true, ..fixed };
     let m = item_menu(&s, ItemKind::Folder, &[], &[]);
     let rows = m.items();
-    let at = (0..rows.len())
-        .find(|&i| m.command(&[i]) == Command::Eject)
-        .expect("an Eject row");
+    let at = (0..rows.len()).find(|&i| m.command(&[i]) == Command::Eject).expect("an Eject row");
     assert_eq!(label(rows, at), "Eject");
     assert!(enabled(rows, at));
-    assert!(matches!(
-        rows[at],
-        MenuItem::Entry {
-            mnemonic: Some(1),
-            ..
-        }
-    ));
+    assert!(matches!(rows[at], MenuItem::Entry { mnemonic: Some(1), .. }));
     assert!(matches!(rows[at - 1], MenuItem::Separator));
     assert!(matches!(rows[at + 1], MenuItem::Separator));
     assert_eq!(label(rows, 4), "Disk Usage", "on a drive too");
@@ -1270,67 +967,33 @@ fn only_a_removable_drives_menu_has_eject() {
 
 #[test]
 fn the_file_menu_ejects_a_removable_drive() {
-    let fixed = MenuState {
-        read_only: true,
-        selection: 1,
-        ..Default::default()
-    };
+    let fixed = MenuState { read_only: true, selection: 1, ..Default::default() };
     let file = bar_rows(&fixed, 0);
-    assert_eq!(
-        label(&file, 2),
-        "Create Shortcut",
-        "no Eject on a fixed drive"
-    );
-    let removable = MenuState {
-        eject: true,
-        ..fixed
-    };
+    assert_eq!(label(&file, 2), "Create Shortcut", "no Eject on a fixed drive");
+    let removable = MenuState { eject: true, ..fixed };
     let file = bar_rows(&removable, 0);
     assert_eq!(label(&file, 2), "Eject");
     assert!(enabled(&file, 2));
     assert!(matches!(file[3], MenuItem::Separator));
     assert_eq!(command_for(0, &[2], &removable), Command::Eject);
-    let share = MenuState {
-        share: true,
-        ..removable
-    };
+    let share = MenuState { share: true, ..removable };
     assert_eq!(label(&bar_rows(&share, 0), 2), "Disconnect");
 }
 
 #[test]
 fn a_recycle_bin_items_menu_is_restore_cut_delete_properties() {
-    let s = MenuState {
-        read_only: true,
-        selection: 1,
-        bin: Some(2),
-        ..Default::default()
-    };
+    let s = MenuState { read_only: true, selection: 1, bin: Some(2), ..Default::default() };
     let m = item_menu(&s, ItemKind::File, &[("Notepad".into(), None)], &[]);
     let rows = m.items();
     let labels: Vec<&str> = (0..rows.len()).map(|i| label(rows, i)).collect();
-    assert_eq!(
-        labels,
-        [
-            "Restore",
-            "",
-            "Cut",
-            "Copy as Path",
-            "",
-            "Delete",
-            "",
-            "Properties"
-        ]
-    );
+    assert_eq!(labels, ["Restore", "", "Cut", "Copy as Path", "", "Delete", "", "Properties"]);
     assert_eq!(m.command(&[0]), Command::Restore);
     assert!(enabled(rows, 0));
     assert!(enabled(rows, 2), "Cut moves the item out on a paste");
     assert_eq!(m.command(&[2]), Command::Cut);
     let edit = bar_rows(&s, 1);
     assert!(enabled_by_label(&edit, "Cut") && !enabled_by_label(&edit, "Copy"));
-    assert!(
-        !enabled(rows, 3),
-        "Copy as Path greys: the item has no path of its own"
-    );
+    assert!(!enabled(rows, 3), "Copy as Path greys: the item has no path of its own");
     assert!(enabled(rows, 5));
     assert_eq!(m.command(&[5]), Command::Delete { erase: true });
     assert_eq!(m.command(&[7]), Command::Properties);
@@ -1347,16 +1010,10 @@ fn a_recycle_bin_items_menu_is_restore_cut_delete_properties() {
 #[test]
 fn copy_as_path_follows_copy_and_greys_without_local_paths() {
     for local in [true, false] {
-        let s = MenuState {
-            selection: 1,
-            local_paths: local,
-            ..Default::default()
-        };
+        let s = MenuState { selection: 1, local_paths: local, ..Default::default() };
         let m = item_menu(&s, ItemKind::File, &[], &[]);
         let rows = m.items();
-        let copy = (0..rows.len())
-            .find(|&i| label(rows, i) == "Copy")
-            .expect("Copy");
+        let copy = (0..rows.len()).find(|&i| label(rows, i) == "Copy").expect("Copy");
         assert_eq!(label(rows, copy + 1), "Copy as Path");
         assert_eq!(m.command(&[copy + 1]), Command::CopyAsPath);
         assert_eq!(enabled(rows, copy + 1), local);
@@ -1365,12 +1022,8 @@ fn copy_as_path_follows_copy_and_greys_without_local_paths() {
 
 #[test]
 fn files_first_row_in_the_recycle_bin_is_restore_or_empty() {
-    let bin = |selection, n| MenuState {
-        read_only: true,
-        selection,
-        bin: Some(n),
-        ..Default::default()
-    };
+    let bin =
+        |selection, n| MenuState { read_only: true, selection, bin: Some(n), ..Default::default() };
     let file = |s: &MenuState| (bar_rows(s, 0), command_for(0, &[0], s));
 
     let (rows, cmd) = file(&bin(1, 3));
@@ -1389,24 +1042,13 @@ fn files_first_row_in_the_recycle_bin_is_restore_or_empty() {
 
 #[test]
 fn the_recycle_bin_deletes_for_good_and_copies_nothing() {
-    let s = MenuState {
-        read_only: true,
-        selection: 1,
-        bin: Some(2),
-        ..Default::default()
-    };
+    let s = MenuState { read_only: true, selection: 1, bin: Some(2), ..Default::default() };
     let file = bar_rows(&s, 0);
     assert_eq!(label(&file, 3), "Delete");
     assert!(enabled(&file, 3));
     assert_eq!(command_for(0, &[3], &s), Command::Delete { erase: true });
-    assert!(
-        !enabled(&file, 2) && !enabled(&file, 4),
-        "Create Shortcut and Rename grey"
-    );
-    let none = MenuState {
-        selection: 0,
-        ..s.clone()
-    };
+    assert!(!enabled(&file, 2) && !enabled(&file, 4), "Create Shortcut and Rename grey");
+    let none = MenuState { selection: 0, ..s.clone() };
     assert!(!enabled(&bar_rows(&none, 0), 3), "nothing to delete");
 
     let edit = bar_rows(&s, 1);
@@ -1417,17 +1059,7 @@ fn the_recycle_bin_deletes_for_good_and_copies_nothing() {
     let arrange = arrange_menu(&s);
     let items = arrange.items();
     let sorts: Vec<&str> = (0..6).map(|i| label(items, i)).collect();
-    assert_eq!(
-        sorts,
-        [
-            "Name",
-            "Original Location",
-            "Date Deleted",
-            "Size",
-            "Type",
-            "Modified"
-        ]
-    );
+    assert_eq!(sorts, ["Name", "Original Location", "Date Deleted", "Size", "Type", "Modified"]);
 }
 
 #[test]
@@ -1446,69 +1078,41 @@ fn a_scripts_menu_runs_it_in_place_of_open_with_the_default_bold() {
     let m = item_menu(&s, ItemKind::Script(Run), &[], &[]);
     assert!(bold(m.items(), 0) && !bold(m.items(), 1));
     let m = item_menu(&s, ItemKind::File, &[], &[]);
-    assert_eq!(
-        label(m.items(), 0),
-        "Open",
-        "a binary or document keeps Open"
-    );
+    assert_eq!(label(m.items(), 0), "Open", "a binary or document keeps Open");
 }
 
 #[test]
 fn open_in_terminal_shows_on_a_folder_and_the_background_of_a_place_on_disk() {
     let rows = |m: &Menu| -> Vec<(String, Command)> {
-        (0..m.items().len())
-            .map(|i| (label(m.items(), i).to_string(), m.command(&[i])))
-            .collect()
+        (0..m.items().len()).map(|i| (label(m.items(), i).to_string(), m.command(&[i]))).collect()
     };
     let has = |m: &Menu, cmd: Command| rows(m).contains(&("Open in Terminal".into(), cmd));
     let s = MenuState::default();
     let folder = item_menu(&s, ItemKind::Folder, &[], &[]);
-    assert_eq!(
-        rows(&folder)[4],
-        ("Open in Terminal".into(), Command::OpenTerminal)
-    );
+    assert_eq!(rows(&folder)[4], ("Open in Terminal".into(), Command::OpenTerminal));
     assert!(enabled(folder.items(), 4));
     let back = background_menu(&s);
-    assert_eq!(
-        rows(&back)[4],
-        ("Open in Terminal".into(), Command::OpenTerminalHere)
-    );
+    assert_eq!(rows(&back)[4], ("Open in Terminal".into(), Command::OpenTerminalHere));
     for kind in [
         ItemKind::File,
         ItemKind::Launcher { takes_files: true },
         ItemKind::Script(ScriptOpen::Run),
     ] {
-        assert!(
-            !has(&item_menu(&s, kind, &[], &[]), Command::OpenTerminal),
-            "{kind:?}"
-        );
+        assert!(!has(&item_menu(&s, kind, &[], &[]), Command::OpenTerminal), "{kind:?}");
     }
 
-    let computer = MenuState {
-        read_only: true,
-        ..MenuState::default()
-    };
+    let computer = MenuState { read_only: true, ..MenuState::default() };
     assert!(!has(&background_menu(&computer), Command::OpenTerminalHere));
     let drive = item_menu(&computer, ItemKind::Folder, &[], &[]);
     assert!(!has(&drive, Command::OpenTerminal));
-    let bin = MenuState {
-        read_only: true,
-        bin: Some(1),
-        ..MenuState::default()
-    };
+    let bin = MenuState { read_only: true, bin: Some(1), ..MenuState::default() };
     assert!(!has(&background_menu(&bin), Command::OpenTerminalHere));
-    assert!(!has(
-        &item_menu(&bin, ItemKind::Folder, &[], &[]),
-        Command::OpenTerminal
-    ));
+    assert!(!has(&item_menu(&bin, ItemKind::Folder, &[], &[]), Command::OpenTerminal));
 }
 
 #[test]
 fn a_lone_folders_menu_pins_or_unpins_it() {
-    let pinned = |p| MenuState {
-        pinned: p,
-        ..MenuState::default()
-    };
+    let pinned = |p| MenuState { pinned: p, ..MenuState::default() };
     let m = item_menu(&pinned(Some(false)), ItemKind::Folder, &[], &[]);
     assert_eq!(label(m.items(), 5), "Pin to Places");
     assert_eq!(m.command(&[5]), Command::Pin(true));
@@ -1534,21 +1138,14 @@ fn a_tree_node_with_a_folder_pins_or_unpins_it() {
 
 #[test]
 fn the_recycle_bin_with_nothing_selected_offers_properties() {
-    let bin = MenuState {
-        read_only: true,
-        bin: Some(0),
-        ..MenuState::default()
-    };
+    let bin = MenuState { read_only: true, bin: Some(0), ..MenuState::default() };
     let live = |m: &Menu| {
         (0..m.items().len())
             .any(|i| m.command(&[i]) == Command::Properties && enabled(m.items(), i))
     };
     assert!(live(&bar_menus(&bin)[0].1), "File > Properties");
     assert!(live(&background_menu(&bin)), "the background's Properties");
-    let computer = MenuState {
-        read_only: true,
-        ..MenuState::default()
-    };
+    let computer = MenuState { read_only: true, ..MenuState::default() };
     assert!(!live(&background_menu(&computer)), "Computer has none");
 }
 
@@ -1571,14 +1168,7 @@ fn a_shell_rows_menu_opens_it_and_has_properties_where_its_place_has_a_sheet() {
         let labels: Vec<&str> = (0..rows.len()).map(|i| label(rows, i)).collect();
         assert_eq!(
             labels,
-            [
-                "Open",
-                "Open in New Tab",
-                "Open in New Window",
-                "Explore",
-                "",
-                "Properties"
-            ],
+            ["Open", "Open in New Tab", "Open in New Window", "Explore", "", "Properties"],
             "{place:?}"
         );
         assert!(matches!(rows[0], MenuItem::Entry { bold: true, .. }));
@@ -1590,56 +1180,26 @@ fn a_shell_rows_menu_opens_it_and_has_properties_where_its_place_has_a_sheet() {
 
 #[test]
 fn the_file_rows_grey_while_only_desktop_rows_are_selected() {
-    let only_rows = MenuState {
-        selection: 2,
-        shell_rows: 2,
-        ..Default::default()
-    };
-    let with_a_file = MenuState {
-        selection: 3,
-        ..only_rows.clone()
-    };
-    for (title, want) in [
-        (0, "Create Shortcut"),
-        (0, "Delete"),
-        (0, "Rename"),
-        (1, "Cut"),
-        (1, "Copy"),
-    ] {
-        assert!(
-            !enabled_by_label(&bar_rows(&only_rows, title), want),
-            "{want} greys"
-        );
-        assert!(
-            enabled_by_label(&bar_rows(&with_a_file, title), want),
-            "{want} takes the file"
-        );
+    let only_rows = MenuState { selection: 2, shell_rows: 2, ..Default::default() };
+    let with_a_file = MenuState { selection: 3, ..only_rows.clone() };
+    for (title, want) in
+        [(0, "Create Shortcut"), (0, "Delete"), (0, "Rename"), (1, "Cut"), (1, "Copy")]
+    {
+        assert!(!enabled_by_label(&bar_rows(&only_rows, title), want), "{want} greys");
+        assert!(enabled_by_label(&bar_rows(&with_a_file, title), want), "{want} takes the file");
     }
     assert!(enabled_by_label(&bar_rows(&only_rows, 0), "Properties"));
 }
 
 #[test]
 fn properties_greys_while_the_selected_rows_have_no_sheet() {
-    let sheetless = MenuState {
-        selection: 1,
-        shell_rows: 1,
-        sheetless: true,
-        ..Default::default()
-    };
+    let sheetless =
+        MenuState { selection: 1, shell_rows: 1, sheetless: true, ..Default::default() };
     assert!(!enabled_by_label(&bar_rows(&sheetless, 0), "Properties"));
-    assert!(!enabled_by_label(
-        background_menu(&sheetless).items(),
-        "Properties"
-    ));
-    let with_sheet = MenuState {
-        sheetless: false,
-        ..sheetless.clone()
-    };
+    assert!(!enabled_by_label(background_menu(&sheetless).items(), "Properties"));
+    let with_sheet = MenuState { sheetless: false, ..sheetless.clone() };
     assert!(enabled_by_label(&bar_rows(&with_sheet, 0), "Properties"));
-    assert!(enabled_by_label(
-        background_menu(&with_sheet).items(),
-        "Properties"
-    ));
+    assert!(enabled_by_label(background_menu(&with_sheet).items(), "Properties"));
 }
 
 /// Adds to `out` each access key rows of one level of `tree` share, under `path`. A greyed row
@@ -1745,11 +1305,7 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             local_paths: true,
             ..MenuState::default()
         },
-        MenuState {
-            bin: Some(2),
-            selection: 1,
-            ..MenuState::default()
-        },
+        MenuState { bin: Some(2), selection: 1, ..MenuState::default() },
         MenuState {
             selection: 1,
             archive: true,
@@ -1771,16 +1327,8 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
             let m = tree_folder_menu(expanded, true, true, s, &targets);
             shared_keys(&m.tree(), &format!("{n} tree folder"), &mut found);
         }
-        shared_keys(
-            &background_menu(s).tree(),
-            &format!("{n} background"),
-            &mut found,
-        );
-        shared_keys(
-            &organize_menu(s, &no_glyphs).tree(),
-            &format!("{n} organize"),
-            &mut found,
-        );
+        shared_keys(&background_menu(s).tree(), &format!("{n} background"), &mut found);
+        shared_keys(&organize_menu(s, &no_glyphs).tree(), &format!("{n} organize"), &mut found);
         let kinds = [
             ItemKind::Folder,
             ItemKind::File,
@@ -1791,38 +1339,24 @@ fn no_two_rows_of_a_menu_in_any_look_share_an_access_key() {
         for kind in kinds {
             // A launcher's type never prints or plays, so its Paste has P alone.
             let launcher = matches!(kind, ItemKind::Launcher { .. });
-            let s = &MenuState {
-                print: s.print && !launcher,
-                play: s.play && !launcher,
-                ..s.clone()
-            };
+            let s =
+                &MenuState { print: s.print && !launcher, play: s.play && !launcher, ..s.clone() };
             let m = item_menu(s, kind, &apps, &targets);
             shared_keys(&m.tree(), &format!("{n} {kind:?}"), &mut found);
         }
     }
     let ejects = [None, Some(false), Some(true)];
-    let drives = ejects.map(|eject| DriveRows {
-        disk_usage: true,
-        eject,
-    });
+    let drives = ejects.map(|eject| DriveRows { disk_usage: true, eject });
     for drive in [DriveRows::default()].into_iter().chain(drives) {
         for pinned in [None, Some(false), Some(true)] {
             let m = tree_menu(true, true, true, pinned, drive);
             shared_keys(&m.tree(), &format!("tree {drive:?} {pinned:?}"), &mut found);
         }
     }
-    shared_keys(
-        &views_menu(Mode::Icons, &no_glyphs).tree(),
-        "views",
-        &mut found,
-    );
+    shared_keys(&views_menu(Mode::Icons, &no_glyphs).tree(), "views", &mut found);
     let drop = drop_menu(DropOp::Move, repriseapp::Actions::ALL);
     shared_keys(&drop.tree(), "drop", &mut found);
-    assert!(
-        found.is_empty(),
-        "rows sharing an access key:\n{}",
-        found.join("\n")
-    );
+    assert!(found.is_empty(), "rows sharing an access key:\n{}", found.join("\n"));
 }
 
 #[test]
@@ -1839,10 +1373,7 @@ fn a_compressed_folder_of_a_zip_that_takes_files_pastes_and_makes_new_items() {
     assert!(!enabled_by_label(back.items(), "Paste Shortcut"));
     assert!(enabled_by_label(back.items(), "New"));
     assert!(enabled_by_label(&bar_rows(&s, 1), "Paste"));
-    assert!(enabled_by_label(
-        organize_menu(&s, &no_glyphs).items(),
-        "Paste"
-    ));
+    assert!(enabled_by_label(organize_menu(&s, &no_glyphs).items(), "Paste"));
     for (row, live) in [
         ("Folder", true),
         ("Shortcut...", false),
@@ -1851,38 +1382,22 @@ fn a_compressed_folder_of_a_zip_that_takes_files_pastes_and_makes_new_items() {
     ] {
         assert_eq!(enabled_by_label(new_menu(&s).items(), row), live, "{row}");
     }
-    let shut = MenuState {
-        into_zip: false,
-        ..s
-    };
+    let shut = MenuState { into_zip: false, ..s };
     assert!(!enabled_by_label(background_menu(&shut).items(), "Paste"));
     assert!(!enabled_by_label(background_menu(&shut).items(), "New"));
-    assert!(!enabled_by_label(
-        organize_menu(&shut, &no_glyphs).items(),
-        "Paste"
-    ));
+    assert!(!enabled_by_label(organize_menu(&shut, &no_glyphs).items(), "Paste"));
 }
 
 fn worn(m: &Menu) -> Vec<String> {
     let tree = m.tree();
     let mut out = Vec::new();
     for (i, item) in m.items().iter().enumerate() {
-        if let MenuItem::Entry {
-            label,
-            icon: Some(_),
-            ..
-        } = item
-        {
+        if let MenuItem::Entry { label, icon: Some(_), .. } = item {
             out.push(label.replace('&', ""));
         }
         if let Some(sub) = tree.child(i) {
             for item in sub.items() {
-                if let MenuItem::Entry {
-                    label,
-                    icon: Some(_),
-                    ..
-                } = item
-                {
+                if let MenuItem::Entry { label, icon: Some(_), .. } = item {
                     out.push(format!("> {}", label.replace('&', "")));
                 }
             }
@@ -1897,27 +1412,13 @@ fn some_glyph(_: CmdGlyph) -> Option<Canvas> {
 
 #[test]
 fn organize_puts_glyphs_on_the_clipboard_rows_layout_delete_and_the_hidden_panes() {
-    let state = MenuState {
-        layout: [false, false, false, true],
-        ..MenuState::default()
-    };
+    let state = MenuState { layout: [false, false, false, true], ..MenuState::default() };
     assert_eq!(
         worn(&organize_menu(&state, &some_glyph)),
-        [
-            "Cut",
-            "Copy",
-            "Paste",
-            "Layout",
-            "> Details pane",
-            "> Preview pane",
-            "Delete"
-        ],
+        ["Cut", "Copy", "Paste", "Layout", "> Details pane", "> Preview pane", "Delete"],
         "the shown navigation pane keeps its check in place of a glyph"
     );
-    assert_eq!(
-        worn(&organize_menu(&state, &no_glyphs)),
-        Vec::<String>::new()
-    );
+    assert_eq!(worn(&organize_menu(&state, &no_glyphs)), Vec::<String>::new());
 }
 
 #[test]
@@ -1932,12 +1433,7 @@ fn every_views_row_wears_its_glyph_and_the_current_one_stays_checked() {
 
 #[test]
 fn a_text_files_menu_has_edit_under_print_and_copy_as_path_under_copy() {
-    let s = MenuState {
-        print: true,
-        edit: true,
-        local_paths: true,
-        ..MenuState::default()
-    };
+    let s = MenuState { print: true, edit: true, local_paths: true, ..MenuState::default() };
     let m = item_menu(&s, ItemKind::File, &[], &[]);
     assert_eq!(label(m.items(), 2), "Edit");
     assert_eq!(m.command(&[2]), Command::Edit);
@@ -1957,18 +1453,13 @@ fn arrange_icons_by_gives_each_row_its_own_access_key() {
         (&crate::settings::SONG_FIELDS, false, 12),
         (&crate::settings::SONG_FIELDS, true, 14),
     ] {
-        let arrange = arrange_menu(&MenuState {
-            songs: songs.to_vec(),
-            pictures,
-            ..MenuState::default()
-        });
+        let arrange =
+            arrange_menu(&MenuState { songs: songs.to_vec(), pictures, ..MenuState::default() });
         let mut keys: Vec<char> = (arrange.items().iter())
             .filter_map(|i| match i {
-                MenuItem::Entry {
-                    label,
-                    mnemonic: Some(at),
-                    ..
-                } => label.chars().nth(*at)?.to_lowercase().next(),
+                MenuItem::Entry { label, mnemonic: Some(at), .. } => {
+                    label.chars().nth(*at)?.to_lowercase().next()
+                }
                 _ => None,
             })
             .collect();
@@ -1984,25 +1475,12 @@ fn a_music_folders_arrange_icons_by_sorts_artist_album_and_length_after_modified
     let s = MenuState {
         songs: crate::settings::SONG_FIELDS[2..].to_vec(),
         sort: (2, true),
-        sort_cols: vec![
-            Some(0),
-            Some(4),
-            Some(5),
-            Some(6),
-            Some(1),
-            Some(2),
-            Some(3),
-        ],
+        sort_cols: vec![Some(0), Some(4), Some(5), Some(6), Some(1), Some(2), Some(3)],
         ..MenuState::default()
     };
     let arrange = arrange_menu(&s);
     let rows: Vec<(String, Command)> = (4..7)
-        .map(|i| {
-            (
-                label(arrange.items(), i).replace('&', ""),
-                arrange.command(&[i]),
-            )
-        })
+        .map(|i| (label(arrange.items(), i).replace('&', ""), arrange.command(&[i])))
         .collect();
     assert_eq!(
         rows,
@@ -2012,9 +1490,7 @@ fn a_music_folders_arrange_icons_by_sorts_artist_album_and_length_after_modified
             ("Length".to_string(), Command::Sort(3)),
         ]
     );
-    let MenuItem::Entry { checked, .. } = &arrange.items()[5] else {
-        panic!("Album's row")
-    };
+    let MenuItem::Entry { checked, .. } = &arrange.items()[5] else { panic!("Album's row") };
     assert!(checked, "sorted by Album, its row carries the bullet");
 }
 
@@ -2054,12 +1530,7 @@ fn a_picture_folders_arrange_icons_by_ends_in_date_taken_and_dimensions() {
 fn keyed_rows(m: &Menu) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (i, item) in m.items().iter().enumerate() {
-        if let MenuItem::Entry {
-            label,
-            shortcut: Some(s),
-            ..
-        } = item
-        {
+        if let MenuItem::Entry { label, shortcut: Some(s), .. } = item {
             out.push((label.clone(), s.clone()));
         }
         if let Some(sub) = m.at(&[i]) {
@@ -2071,14 +1542,8 @@ fn keyed_rows(m: &Menu) -> Vec<(String, String)> {
 
 #[test]
 fn the_menu_bar_shows_the_keys_that_run_its_rows() {
-    let s = MenuState {
-        selection: 1,
-        ..Default::default()
-    };
-    let shown: Vec<_> = bar_menus(&s)
-        .iter()
-        .flat_map(|(_, m)| keyed_rows(m))
-        .collect();
+    let s = MenuState { selection: 1, ..Default::default() };
+    let shown: Vec<_> = bar_menus(&s).iter().flat_map(|(_, m)| keyed_rows(m)).collect();
     let want = [
         ("Folder", "Ctrl+Shift+N"),
         ("New Window", "Ctrl+N"),

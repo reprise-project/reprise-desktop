@@ -17,27 +17,17 @@ impl State {
             return None;
         }
         // Glass draws for the screen the area is mostly on.
-        let output = self.output_at(
-            f64::from(area.x + area.width / 2),
-            f64::from(area.y + area.height / 2),
-        );
+        let output =
+            self.output_at(f64::from(area.x + area.width / 2), f64::from(area.y + area.height / 2));
         let quality = crate::glass::quality(&self.interaction, &self.config.glass);
         let whole = output.as_ref().filter(|o| {
             self.layout_box(Some(o)) == area && o.current_scale().fractional_scale() == scale
         });
         let whole = whole.cloned();
         let wanted = crate::glass::wanted(&self.config);
-        let State {
-            backend,
-            scene,
-            glass,
-            config,
-            ..
-        } = self;
+        let State { backend, scene, glass, config, .. } = self;
         let renderer = &mut backend.as_mut()?.renderer;
-        (crate::gpufence::ready(renderer))
-            .map_err(|e| log::warn!("snapshot: {e}"))
-            .ok()?;
+        (crate::gpufence::ready(renderer)).map_err(|e| log::warn!("snapshot: {e}")).ok()?;
         let clear = crate::render::clear_color(&config.theme.colors);
         if let Some(o) = &output {
             glass.begin(o, config.glass, quality, crate::glass::Hold::No);
@@ -63,9 +53,7 @@ impl State {
     pub fn own_stills(&mut self, outputs: &[Output]) -> Vec<Option<Canvas>> {
         let shown = self.config.debug.overlay_in_captures;
         crate::notifyview::without_balloons(self, |s| {
-            s.without_debug_panels(shown, |s| {
-                outputs.iter().map(|o| s.output_still(o)).collect()
-            })
+            s.without_debug_panels(shown, |s| outputs.iter().map(|o| s.output_still(o)).collect())
         })
     }
 
@@ -87,12 +75,7 @@ impl State {
         let Some(still) = self.render_area(area, scale) else {
             return false;
         };
-        let State {
-            backend,
-            magnifier,
-            scene,
-            ..
-        } = self;
+        let State { backend, magnifier, scene, .. } = self;
         let Some(renderer) = backend.as_mut().map(|b| &mut b.renderer) else {
             return false;
         };
@@ -109,16 +92,12 @@ impl State {
         h: i32,
         scale: f64,
     ) -> Option<GlesTexture> {
-        self.render_area(Rect::new(at.0, at.1, w, h), scale)
-            .map(Target::into_texture)
+        self.render_area(Rect::new(at.0, at.1, w, h), scale).map(Target::into_texture)
     }
 }
 
 /// Rec. 601 luma.
-const GREY: Matrix = Matrix {
-    rows: [[0.299, 0.587, 0.114, 0.0]; 3],
-    linear: false,
-};
+const GREY: Matrix = Matrix { rows: [[0.299, 0.587, 0.114, 0.0]; 3], linear: false };
 
 fn grey_or_as_drawn(
     renderer: &mut GlesRenderer,
@@ -165,12 +144,7 @@ mod tests {
     use smithay::backend::renderer::element::solid::SolidColorRenderElement;
     use smithay::backend::renderer::utils::CommitCounter;
 
-    const BLUE: [f32; 4] = [
-        0x3a as f32 / 255.0,
-        0x6e as f32 / 255.0,
-        0xa5 as f32 / 255.0,
-        1.0,
-    ];
+    const BLUE: [f32; 4] = [0x3a as f32 / 255.0, 0x6e as f32 / 255.0, 0xa5 as f32 / 255.0, 1.0];
 
     /// 2x1: a blue pixel, then a red one.
     fn still(r: &mut GlesRenderer) -> Target {

@@ -26,12 +26,7 @@ pub(super) struct ListRow<'a> {
 /// `cell_s` is already scaled; the icon column is `slot` px wide.
 fn label_area(cell_s: Rect, s: i32, slot: i32) -> Rect {
     let x = (slot + listview::NAME_GAP) * s;
-    Rect::new(
-        cell_s.x + x,
-        cell_s.y,
-        (cell_s.width - x).max(0),
-        cell_s.height,
-    )
+    Rect::new(cell_s.x + x, cell_s.y, (cell_s.width - x).max(0), cell_s.height)
 }
 
 pub(super) fn draw_list_row(
@@ -49,13 +44,9 @@ pub(super) fn draw_list_row(
     let shown = text.ellipsize_name(row.name, label_full.width, false, px);
     // A look that boxes its items boxes the icon and name, 3 px past the name's ink.
     let ink_w = text.pinned(shown.lang).measure(&shown.text, false, px);
-    let item_box = Rect::new(
-        cell_s.x,
-        cell_s.y,
-        label_full.x - cell_s.x + ink_w + 3 * s,
-        cell_s.height,
-    )
-    .intersect(&clip_s);
+    let item_box =
+        Rect::new(cell_s.x, cell_s.y, label_full.x - cell_s.x + ink_w + 3 * s, cell_s.height)
+            .intersect(&clip_s);
     let boxed = item::draw_item(c, p, item_box, row.mark);
     if let Some(icon) = row.icon {
         let icon = &*crate::icon::on_ground(icon, cs.window, cs.window_text, s);

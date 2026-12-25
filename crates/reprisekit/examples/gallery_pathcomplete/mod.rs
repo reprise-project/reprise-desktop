@@ -56,10 +56,8 @@ pub fn render_terms(scale: i32) -> Canvas {
         let theme = interfaces::theme_for(look).scaled(scale);
         let mut cell = Canvas::new((W * scale) as u32, (H * scale) as u32);
         cell.fill_rect(cell.bounds(), theme.colors.button_face);
-        let values = ["Folder", "Document", "Picture", "Music"].map(|v| TermValue {
-            label: v.into(),
-            text: v.to_lowercase(),
-        });
+        let values = ["Folder", "Document", "Picture", "Music"]
+            .map(|v| TermValue { label: v.into(), text: v.to_lowercase() });
         let mut terms = SearchTerms::new(vec![TermKey {
             label: "Kind:".into(),
             key: "kind:".into(),
@@ -110,10 +108,7 @@ pub fn render_run(scale: i32) -> Canvas {
                 dlgtemplate::layout_at(Template::Run, text, px, &fields, base.text, scale).client();
             let mut combo = Combo::new(&["notepad"], 0, 8);
             combo.edit = Some(TextEdit::new("", true));
-            let field = Field {
-                label: "&Open:".into(),
-                combo,
-            };
+            let field = Field { label: "&Open:".into(), combo };
             let mut f = dlgtemplate::field_form(&lay, None, field, &buttons, 0);
             f.set_completion(FIELD_IDS[1], PathComplete::new(Scope::Shell));
             for ch in "~/Do".chars() {
@@ -123,10 +118,10 @@ pub fn render_run(scale: i32) -> Canvas {
                 && let Some(want) = pc.take_want()
             {
                 let (listed, _) = completing("~/Do");
-                let rows = listed.rows().iter().map(|r| Entry {
-                    name: r.trim_end_matches('/').into(),
-                    dir: r.ends_with('/'),
-                });
+                let rows = listed
+                    .rows()
+                    .iter()
+                    .map(|r| Entry { name: r.trim_end_matches('/').into(), dir: r.ends_with('/') });
                 pc.set_listing(edit, &want, rows.collect());
             }
             let theme = base.scaled(scale);
@@ -155,20 +150,10 @@ fn completing(typed: &str) -> (PathComplete, TextEdit) {
     for ch in typed.chars() {
         pc.edit(&mut edit, EditKey::Insert(ch.to_string()));
     }
-    let names = [
-        ("Documents", true),
-        ("Downloads", true),
-        ("Docs.txt", false),
-        ("Dockerfile", false),
-    ];
+    let names =
+        [("Documents", true), ("Downloads", true), ("Docs.txt", false), ("Dockerfile", false)];
     if let Some(want) = pc.take_want() {
-        let entries = names
-            .iter()
-            .map(|&(name, dir)| Entry {
-                name: name.into(),
-                dir,
-            })
-            .collect();
+        let entries = names.iter().map(|&(name, dir)| Entry { name: name.into(), dir }).collect();
         pc.set_listing(&mut edit, &want, entries);
     }
     (pc, edit)

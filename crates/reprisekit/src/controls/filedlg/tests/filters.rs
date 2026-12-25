@@ -4,16 +4,9 @@ use super::*;
 fn a_type_label_carries_its_pattern_in_parentheses() {
     assert_eq!(type_pattern("Text Documents (*.txt)"), Some("*.txt"));
     assert_eq!(type_pattern("All Files (*.*)"), Some("*.*"));
-    assert_eq!(
-        type_pattern("Background Files (*.bmp;*.png) "),
-        Some("*.bmp;*.png")
-    );
+    assert_eq!(type_pattern("Background Files (*.bmp;*.png) "), Some("*.bmp;*.png"));
     assert_eq!(type_pattern("Programs"), None);
-    assert_eq!(
-        type_pattern("Notes (draft)"),
-        None,
-        "no wildcard, no pattern"
-    );
+    assert_eq!(type_pattern("Notes (draft)"), None, "no wildcard, no pattern");
 }
 
 #[test]
@@ -21,10 +14,7 @@ fn a_pattern_keeps_names_any_of_its_globs_match() {
     assert!(pattern_keeps("*.txt", "notes.TXT"));
     assert!(!pattern_keeps("*.txt", "bash"));
     assert!(pattern_keeps("*.txt; *.log", "boot.log"));
-    assert!(
-        pattern_keeps("*.*", "bash"),
-        "*.* keeps a name without a dot"
-    );
+    assert!(pattern_keeps("*.*", "bash"), "*.* keeps a name without a dot");
     assert!(pattern_keeps("*", "bash"));
     assert!(pattern_keeps("b?sh", "bash"));
     assert!(!pattern_keeps("", "bash"));
@@ -54,17 +44,10 @@ fn the_files_of_type_list_opens_above_when_it_would_pass_the_bottom() {
     let field = d.layout(&t, 11, R, &ControlMetrics::CLASSIC).filetype.field;
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
     let list = d.layout(&t, 11, R, &ControlMetrics::CLASSIC).filetype.list;
-    assert!(
-        list.bottom() <= R.bottom(),
-        "the list ends inside the client"
-    );
+    assert!(list.bottom() <= R.bottom(), "the list ends inside the client");
     assert_eq!(list.bottom(), field.y, "it sits right on top of the field");
     let hit = d.hit(&t, 11, R, list.x + 10, list.y + 3);
-    assert_eq!(
-        hit,
-        Some(Hit::FileType(combo::Hit::Row(0))),
-        "its first row takes the click"
-    );
+    assert_eq!(hit, Some(Hit::FileType(combo::Hit::Row(0))), "its first row takes the click");
 }
 
 #[test]
@@ -93,10 +76,7 @@ fn a_typed_pattern_filters_instead_of_accepting() {
     assert_eq!(d.file_name(), "*.conf", "the field keeps the pattern alone");
     d.type_file_name("/e*/a.txt");
     assert!(
-        matches!(
-            d.key(R, form::Key::Enter, None, Mods::default()),
-            Event::Accept(_)
-        ),
+        matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::Accept(_)),
         "a pattern in the folder part is a name"
     );
 }
@@ -108,10 +88,7 @@ fn picking_a_type_drops_the_typed_pattern() {
     d.apply_wildcard("*.txt");
     assert_eq!(d.wildcard(), Some("*.txt"));
     d.key(R, form::Key::Tab { back: false }, None, Mods::default());
-    assert!(matches!(
-        d.key(R, form::Key::Down, None, Mods::default()),
-        Event::FilterChanged(1)
-    ));
+    assert!(matches!(d.key(R, form::Key::Down, None, Mods::default()), Event::FilterChanged(1)));
     assert_eq!(d.wildcard(), None);
 }
 
@@ -120,17 +97,11 @@ fn a_listed_name_or_folder_mode_takes_no_pattern() {
     let mut d = multi(DlgMode::Open, false);
     d.set_listing(folder(2, None, vec![file("why?.txt")]));
     d.type_file_name("why?.txt");
-    assert!(matches!(
-        d.key(R, form::Key::Enter, None, Mods::default()),
-        Event::Accept(_)
-    ));
+    assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::Accept(_)));
     assert_eq!(d.wildcard(), None);
     let mut d = multi(DlgMode::Folder, false);
     d.type_file_name("*");
-    assert!(matches!(
-        d.key(R, form::Key::Enter, None, Mods::default()),
-        Event::Accept(_)
-    ));
+    assert!(matches!(d.key(R, form::Key::Enter, None, Mods::default()), Event::Accept(_)));
 }
 
 #[test]
@@ -147,15 +118,8 @@ fn many_filters_open_a_list_that_stays_inside_the_top() {
         vec![],
     );
     d.click(R, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
-    let list = d
-        .layout(&text(), 11, R, &ControlMetrics::CLASSIC)
-        .filetype
-        .list;
-    assert!(
-        list.y >= 0,
-        "the list starts at y {} inside the client",
-        list.y
-    );
+    let list = d.layout(&text(), 11, R, &ControlMetrics::CLASSIC).filetype.list;
+    assert!(list.y >= 0, "the list starts at y {} inside the client", list.y);
     assert!(list.bottom() <= R.bottom());
 }
 
@@ -165,10 +129,7 @@ fn an_open_filter_list_takes_clicks_over_the_choice_rows() {
     let (w, h) = d.client();
     let big = Rect::new(0, 0, w, h);
     d.click(big, Some(Hit::FileType(combo::Hit::Drop)), Mods::default());
-    let list = d
-        .layout(&text(), 11, big, &ControlMetrics::CLASSIC)
-        .filetype
-        .list;
+    let list = d.layout(&text(), 11, big, &ControlMetrics::CLASSIC).filetype.list;
     let row1 = list.y + 1 + d.filetype.row_h(&ControlMetrics::CLASSIC) + 2;
     assert!(row1 > EXTRA_Y, "the second row lies over the extra rows");
     let hit = d.hit(&text(), 11, big, list.x + 20, row1);
@@ -191,10 +152,7 @@ fn set_filter_picks_the_row_and_clamps() {
 fn picking_another_filter_says_so() {
     let mut d = multi(DlgMode::Open, false);
     d.focus = Focus::FileType;
-    assert!(matches!(
-        d.key(R, form::Key::Down, None, Mods::default()),
-        Event::FilterChanged(1)
-    ));
+    assert!(matches!(d.key(R, form::Key::Down, None, Mods::default()), Event::FilterChanged(1)));
     assert!(matches!(
         d.key(R, form::Key::Down, None, Mods::default()),
         Event::Redraw | Event::None
@@ -211,11 +169,7 @@ fn a_pattern_gives_its_first_plain_globs_extension() {
     assert_eq!(ext("*.html;*.htm").as_deref(), Some("html"));
     assert_eq!(ext("*;*.*;*.htm").as_deref(), Some("htm"));
     assert_eq!(ext("*.[hH][tT][mM][lL]").as_deref(), Some("html"));
-    assert_eq!(
-        ext("*.[ch]"),
-        None,
-        "a class of two letters names no one extension"
-    );
+    assert_eq!(ext("*.[ch]"), None, "a class of two letters names no one extension");
 }
 
 #[test]
@@ -263,18 +217,10 @@ fn save_adds_the_types_extension_to_a_bare_unquoted_name() {
     d.set_file_name("notes.md");
     assert_eq!(d.with_type_ext(picked("notes.md")), picked("notes.md"));
     d.type_file_name("\"notes\"");
-    assert_eq!(
-        d.with_type_ext(picked("notes")),
-        picked("notes"),
-        "a quoted name is kept as typed"
-    );
+    assert_eq!(d.with_type_ext(picked("notes")), picked("notes"), "a quoted name is kept as typed");
     d.set_filter(1);
     d.set_file_name("notes");
-    assert_eq!(
-        d.with_type_ext(picked("notes")),
-        picked("notes"),
-        "All Files adds nothing"
-    );
+    assert_eq!(d.with_type_ext(picked("notes")), picked("notes"), "All Files adds nothing");
 }
 
 #[test]
@@ -334,16 +280,9 @@ fn the_name_and_the_type_follow_each_other_under_a_hosts_plain_labels() {
         vec![],
     );
     d.set_file_name("b.png");
-    d.set_type_patterns(vec![
-        "*.[pP][nN][gG]".into(),
-        "*.[jJ][pP][gG]".into(),
-        String::new(),
-    ]);
+    d.set_type_patterns(vec!["*.[pP][nN][gG]".into(), "*.[jJ][pP][gG]".into(), String::new()]);
     d.focus = Focus::FileType;
-    assert!(matches!(
-        d.key(R, form::Key::Down, None, Mods::default()),
-        Event::FilterChanged(1)
-    ));
+    assert!(matches!(d.key(R, form::Key::Down, None, Mods::default()), Event::FilterChanged(1)));
     assert_eq!(d.file_name(), "b.jpg");
     d.focus = Focus::FileName;
     d.filename.select_all();
@@ -362,10 +301,7 @@ fn save_adds_the_first_extension_of_a_type_with_several_globs() {
         Fields {
             title: "Save As".into(),
             accept_label: "Save".into(),
-            filters: vec![
-                "Web Page (*.html;*.htm)".into(),
-                "Web Page, complete".into(),
-            ],
+            filters: vec!["Web Page (*.html;*.htm)".into(), "Web Page, complete".into()],
             mode: DlgMode::Save,
             multiple: false,
         },
@@ -374,10 +310,7 @@ fn save_adds_the_first_extension_of_a_type_with_several_globs() {
     let picked = |name: &str| PathBuf::from("/home/u").join(name);
     d.set_file_name("page");
     assert_eq!(d.with_type_ext(picked("page")), picked("page.html"));
-    d.set_type_patterns(vec![
-        String::new(),
-        "*.[hH][tT][mM];*.[hH][tT][mM][lL]".into(),
-    ]);
+    d.set_type_patterns(vec![String::new(), "*.[hH][tT][mM];*.[hH][tT][mM][lL]".into()]);
     assert_eq!(
         d.with_type_ext(picked("page")),
         picked("page"),
@@ -415,10 +348,7 @@ fn pictures_save() -> FileDlg {
 fn picking_another_type_in_save_gives_the_name_its_extension() {
     let mut d = pictures_save();
     d.focus = Focus::FileType;
-    assert!(matches!(
-        d.key(R, form::Key::Down, None, Mods::default()),
-        Event::FilterChanged(1)
-    ));
+    assert!(matches!(d.key(R, form::Key::Down, None, Mods::default()), Event::FilterChanged(1)));
     assert_eq!(d.file_name(), "b-dark.jpg");
     d.key(R, form::Key::Down, None, Mods::default());
     assert_eq!(d.file_name(), "b-dark.bmp");
@@ -426,11 +356,7 @@ fn picking_another_type_in_save_gives_the_name_its_extension() {
     assert_eq!(d.file_name(), "b-dark.bmp", "All Files names no extension");
     d.set_file_name("notes.txt");
     d.key(R, form::Key::Up, None, Mods::default());
-    assert_eq!(
-        d.file_name(),
-        "notes.txt",
-        "an extension no type names stays"
-    );
+    assert_eq!(d.file_name(), "notes.txt", "an extension no type names stays");
 }
 
 #[test]
@@ -438,20 +364,11 @@ fn a_typed_extension_in_save_picks_its_type() {
     let mut d = pictures_save();
     assert_eq!(d.filter(), 0);
     d.set_file_name("x-test.jpeg");
-    assert_eq!(
-        d.filter(),
-        1,
-        "set_file_name picks the type its extension names"
-    );
+    assert_eq!(d.filter(), 1, "set_file_name picks the type its extension names");
     d.set_file_name("x-test");
     d.focus = Focus::FileName;
     let edit = |k| form::Key::Edit(k);
-    d.key(
-        R,
-        edit(EditKey::End { select: false }),
-        None,
-        Mods::default(),
-    );
+    d.key(R, edit(EditKey::End { select: false }), None, Mods::default());
     let mut last = Event::None;
     for c in ".png".chars() {
         last = d.key(R, edit(EditKey::Insert(c.into())), None, Mods::default());
@@ -516,29 +433,10 @@ fn a_filter_set_after_the_name_holds_until_the_name_changes() {
     d.focus = Focus::FileName;
     d.key(R, form::Key::Tab { back: false }, None, Mods::default());
     d.key(R, form::Key::Tab { back: true }, None, Mods::default());
-    assert_eq!(
-        d.filter(),
-        1,
-        "input that leaves File name alone keeps the type"
-    );
-    d.key(
-        R,
-        form::Key::Edit(EditKey::End { select: false }),
-        None,
-        Mods::default(),
-    );
-    d.key(
-        R,
-        form::Key::Edit(EditKey::Backspace { word: false }),
-        None,
-        Mods::default(),
-    );
-    d.key(
-        R,
-        form::Key::Edit(EditKey::Insert("g".into())),
-        None,
-        Mods::default(),
-    );
+    assert_eq!(d.filter(), 1, "input that leaves File name alone keeps the type");
+    d.key(R, form::Key::Edit(EditKey::End { select: false }), None, Mods::default());
+    d.key(R, form::Key::Edit(EditKey::Backspace { word: false }), None, Mods::default());
+    d.key(R, form::Key::Edit(EditKey::Insert("g".into())), None, Mods::default());
     assert_eq!(d.filter(), 0, "an edit of the name moves it");
 }
 

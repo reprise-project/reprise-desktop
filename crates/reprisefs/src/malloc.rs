@@ -46,13 +46,9 @@ mod tests {
             return;
         }
         pin_mmap_threshold();
-        let big = std::thread::spawn(|| vec![1u8; 16 * MMAP_THRESHOLD])
-            .join()
-            .unwrap();
+        let big = std::thread::spawn(|| vec![1u8; 16 * MMAP_THRESHOLD]).join().unwrap();
         drop(big);
-        let block = std::thread::spawn(|| vec![1u8; 2 * MMAP_THRESHOLD])
-            .join()
-            .unwrap();
+        let block = std::thread::spawn(|| vec![1u8; 2 * MMAP_THRESHOLD]).join().unwrap();
         assert!(is_mapped(&block), "a 2 MiB block is mapped");
     }
 }

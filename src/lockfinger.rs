@@ -64,12 +64,7 @@ pub enum Line {
 const NO_FINGER: &str = "-";
 
 pub fn parse(line: &str) -> Option<Line> {
-    let prompt = |text: &str, echo| {
-        Line::Prompt(lock::Prompt {
-            text: text.to_string(),
-            echo,
-        })
-    };
+    let prompt = |text: &str, echo| Line::Prompt(lock::Prompt { text: text.to_string(), echo });
     if let Some(t) = line.strip_prefix("?? ") {
         Some(prompt(t, true))
     } else if let Some(t) = line.strip_prefix("? ") {
@@ -165,8 +160,7 @@ impl Conversation {
 
     /// Spawn `c` as the child: stdout piped, stdin piped with `input` or else /dev/null, empty signal mask, SIGINT at its default action (an ignored SIGINT survives exec) and SIGKILL when the compositor dies. A restart after a panic execs in place, which sends no death signal: `spawn::adopt_orphans` interrupts a fingerprint child then, so it lets go of the reader.
     fn spawn(mut c: Command, input: bool) -> std::io::Result<Conversation> {
-        c.stdin(if input { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped());
+        c.stdin(if input { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped());
         // SAFETY: runs between fork and exec; sigemptyset, pthread_sigmask, signal and prctl are
         // async-signal-safe and nothing allocates.
         unsafe {
@@ -193,12 +187,7 @@ impl Conversation {
             let flags = libc::fcntl(fd, libc::F_GETFL);
             libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
         }
-        Ok(Conversation {
-            child,
-            stdin,
-            stdout,
-            buf: Vec::new(),
-        })
+        Ok(Conversation { child, stdin, stdout, buf: Vec::new() })
     }
 
     /// For a conversation that hangs; dropping it reaps the child.
@@ -301,10 +290,7 @@ impl PasswordFor {
     /// A remote login passes the account stack too, so an expired or locked account is refused; a
     /// password that must be changed still reaches the running session.
     fn verifier(self) -> lock::PamVerifier {
-        lock::PamVerifier {
-            service: self.service(),
-            account: self == PasswordFor::RemoteDesktop,
-        }
+        lock::PamVerifier { service: self.service(), account: self == PasswordFor::RemoteDesktop }
     }
 }
 
@@ -331,10 +317,7 @@ pub fn password_main(user: &str, purpose: PasswordFor) -> i32 {
 /// Points fd 1 at /dev/null, so nothing a PAM module prints can pass for a line.
 fn lines_out() -> Option<std::fs::File> {
     let out = std::io::stdout().as_fd().try_clone_to_owned().ok()?;
-    let null = std::fs::File::options()
-        .write(true)
-        .open("/dev/null")
-        .ok()?;
+    let null = std::fs::File::options().write(true).open("/dev/null").ok()?;
     // SAFETY: both fds are open; dup2 replaces fd 1, which nothing here holds a borrow of.
     if unsafe { libc::dup2(null.as_raw_fd(), libc::STDOUT_FILENO) } < 0 {
         return None;
@@ -443,9 +426,7 @@ fn authenticate(user: &str, out: std::fs::File) -> c_int {
     // A failure is final here (the conversation is not started over), so
     // libpam's delay after one would only hold the lock's SIGINT up.
     let _ = pam.skip_fail_delay();
-    pam.authenticate()
-        .err()
-        .map_or(ffi::PAM_SUCCESS, |e| e.code)
+    pam.authenticate().err().map_or(ffi::PAM_SUCCESS, |e| e.code)
 }
 
 /// A prompt ends the conversation: there is nothing to answer it with.
@@ -473,9 +454,7 @@ pub(crate) mod tests {
     fn only_the_known_line_kinds_parse() {
         assert_eq!(
             parse("I Place your finger on the fingerprint reader"),
-            Some(Line::Info(
-                "Place your finger on the fingerprint reader".into()
-            ))
+            Some(Line::Info("Place your finger on the fingerprint reader".into()))
         );
         assert_eq!(
             parse("E Failed to match fingerprint"),
@@ -490,17 +469,10 @@ pub(crate) mod tests {
         assert_eq!(parse("-"), Some(Line::NoFinger));
         assert_eq!(parse("- "), None);
         assert_eq!(parse("I"), None, "a text line needs its space");
-        let prompt = |text: &str, echo| {
-            Some(Line::Prompt(lock::Prompt {
-                text: text.into(),
-                echo,
-            }))
-        };
+        let prompt =
+            |text: &str, echo| Some(Line::Prompt(lock::Prompt { text: text.into(), echo }));
         assert_eq!(parse("? One-time code:"), prompt("One-time code:", false));
-        assert_eq!(
-            parse("?? Verification code:"),
-            prompt("Verification code:", true)
-        );
+        assert_eq!(parse("?? Verification code:"), prompt("Verification code:", true));
         assert_eq!(parse("?Code:"), None, "a prompt needs its space");
     }
 
@@ -576,16 +548,8 @@ pub(crate) mod tests {
     #[test]
     fn each_further_prompt_goes_out_and_takes_the_next_line_as_its_answer() {
         let mut out = Vec::new();
-        password_conversation(
-            &TwoPrompts,
-            "someone",
-            &b"hunter2\n123456\n4321\n"[..],
-            &mut out,
-        );
-        assert_eq!(
-            String::from_utf8(out).unwrap(),
-            "?? Verification code:\n? PIN:\n= 0\n"
-        );
+        password_conversation(&TwoPrompts, "someone", &b"hunter2\n123456\n4321\n"[..], &mut out);
+        assert_eq!(String::from_utf8(out).unwrap(), "?? Verification code:\n? PIN:\n= 0\n");
         let mut out = Vec::new();
         password_conversation(&TwoPrompts, "someone", &b"hunter2\n123456\n"[..], &mut out);
         assert!(
@@ -648,10 +612,7 @@ pub(crate) mod tests {
         input.extend_from_slice(b"\nnext\n");
         let mut input = &input[..];
         assert_eq!(read_answer(&mut input), None, "too long for PAM");
-        assert_eq!(
-            read_answer(&mut input).as_deref().map(String::as_str),
-            Some("next")
-        );
+        assert_eq!(read_answer(&mut input).as_deref().map(String::as_str), Some("next"));
     }
 
     #[test]
@@ -670,10 +631,7 @@ pub(crate) mod tests {
         }
         assert_eq!(
             lines,
-            [Line::Prompt(lock::Prompt {
-                text: "One-time code:".into(),
-                echo: false
-            })]
+            [Line::Prompt(lock::Prompt { text: "One-time code:".into(), echo: false })]
         );
         c.answer(b"123456").expect("the child reads on");
         assert_eq!(read_all(&mut c), [Line::Result(0)]);
@@ -709,19 +667,13 @@ pub(crate) mod tests {
     #[test]
     fn a_line_split_across_reads_is_joined() {
         let mut c = sh("printf 'I Pla'; sleep 0.1; printf 'ce\\n= 9\\n'");
-        assert_eq!(
-            read_all(&mut c),
-            [Line::Info("Place".into()), Line::Result(9)]
-        );
+        assert_eq!(read_all(&mut c), [Line::Info("Place".into()), Line::Result(9)]);
     }
 
     /// Gone or a zombie.
     pub(crate) fn ended(pid: libc::pid_t) -> bool {
         match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
-            Ok(stat) => stat
-                .rsplit(')')
-                .next()
-                .is_some_and(|s| s.trim_start().starts_with('Z')),
+            Ok(stat) => stat.rsplit(')').next().is_some_and(|s| s.trim_start().starts_with('Z')),
             Err(_) => true,
         }
     }
@@ -768,10 +720,7 @@ pub(crate) mod tests {
             reap_ended(Instant::now());
             ended(pid)
         });
-        assert!(
-            start.elapsed() >= RELEASE_GRACE,
-            "killed only after its grace"
-        );
+        assert!(start.elapsed() >= RELEASE_GRACE, "killed only after its grace");
         crate::spawn::reap_children();
     }
 }

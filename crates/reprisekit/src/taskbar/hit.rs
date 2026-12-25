@@ -149,17 +149,13 @@ impl TaskbarLayout {
 
     /// Rect of the orb's own buffer: the rows past the bar and, while its menu is open, the Start rect too.
     pub fn start_orb(&self, held: bool) -> Option<Rect> {
-        self.start_above
-            .map(|a| if held { a.union(&self.start) } else { a })
+        self.start_above.map(|a| if held { a.union(&self.start) } else { a })
     }
 
     pub fn on_disc(&self, x: i32, y: i32) -> bool {
         self.start_disc.is_some_and(|d| {
             // Doubled, so the half-pixel centres stay whole.
-            let (dx, dy) = (
-                2 * x + 1 - (2 * d.x + d.width),
-                2 * y + 1 - (2 * d.y + d.height),
-            );
+            let (dx, dy) = (2 * x + 1 - (2 * d.x + d.width), 2 * y + 1 - (2 * d.y + d.height));
             dx * dx + dy * dy <= d.width * d.width
         })
     }

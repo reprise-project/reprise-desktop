@@ -65,10 +65,7 @@ mod tests {
 
     #[test]
     fn the_address_space_holds_the_program_the_file_the_fonts_and_the_heap() {
-        let l = Limits {
-            file: 64 << 20,
-            cpu_seconds: 600,
-        };
+        let l = Limits { file: 64 << 20, cpu_seconds: 600 };
         let set = limits(l, 100 << 20, 20 << 20, 8 << 20);
         assert_eq!(
             set.address_space,
@@ -88,10 +85,7 @@ mod tests {
         assert_eq!(call(libc::SYS_read, [3, 0, 0, 0, 0, 0]), kill);
         assert_eq!(call(libc::SYS_write, [1, 0, 0, 0, 0, 0]), allow);
         assert_eq!(call(libc::SYS_getrandom, [0; 6]), allow);
-        assert_eq!(
-            call(libc::SYS_openat, [0; 6]),
-            libc::SECCOMP_RET_ERRNO | libc::EACCES as u32
-        );
+        assert_eq!(call(libc::SYS_openat, [0; 6]), libc::SECCOMP_RET_ERRNO | libc::EACCES as u32);
         let thread = libc::CLONE_THREAD as u64;
         assert_eq!(call(libc::SYS_clone, [thread, 0, 0, 0, 0, 0]), kill);
         assert_eq!(call(libc::SYS_socket, [1, 2, 0, 0, 0, 0]), kill);

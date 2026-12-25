@@ -40,11 +40,8 @@ pub fn draw_check(
     greyed: bool,
     s: i32,
 ) -> bool {
-    let (mark, at) = if radio {
-        (Part::MenuRadioMark, m.radio_at)
-    } else {
-        (Part::MenuCheckMark, m.check_at)
-    };
+    let (mark, at) =
+        if radio { (Part::MenuRadioMark, m.radio_at) } else { (Part::MenuCheckMark, m.check_at) };
     let Some(img) = st.part(mark) else {
         return false;
     };
@@ -55,11 +52,7 @@ pub fn draw_check(
     let f = img.frame(State::Normal);
     let (w, h) = (f.width / img.scale, f.height / img.scale);
     let to = Rect::new(r.x + at.0 * s, r.y + at.1 * s, w * s, h * s);
-    let state = if greyed {
-        State::Disabled
-    } else {
-        State::Normal
-    };
+    let state = if greyed { State::Disabled } else { State::Normal };
     st.draw(c, to, mark, state, s);
     true
 }

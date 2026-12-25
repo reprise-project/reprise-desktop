@@ -11,11 +11,7 @@ fn classic_shape_reproduces_the_default_layout() {
 
 #[test]
 fn a_full_height_shape_lays_start_and_the_well_edge_to_edge() {
-    let m = Metrics {
-        taskbar_height: 30,
-        start_button_width: 97,
-        ..Metrics::default()
-    };
+    let m = Metrics { taskbar_height: 30, start_button_width: 97, ..Metrics::default() };
     let shape = TaskbarShape {
         start: Rect::new(0, 0, 0, 30),
         button_top: 3,
@@ -44,10 +40,7 @@ fn a_full_height_shape_lays_start_and_the_well_edge_to_edge() {
     };
     let l = TaskbarLayout::compute(&m, &shape, 1920, true, counts(0, 1, 2), 40);
     assert_eq!(l.start, Rect::new(0, 0, 97, 30));
-    assert_eq!(
-        (l.tasks[0].x, l.tasks[0].y, l.tasks[0].height),
-        (104, 3, 25)
-    );
+    assert_eq!((l.tasks[0].x, l.tasks[0].y, l.tasks[0].height), (104, 3, 25));
     assert_eq!(l.notification.y, 0);
     assert_eq!(l.notification.height, 30);
     assert_eq!(l.notification.right(), 1920);
@@ -113,10 +106,7 @@ fn hit_testing() {
 fn every_cell(l: &TaskbarLayout) -> Vec<(TaskbarHit, Rect)> {
     let mut cells = vec![(TaskbarHit::Start, l.start), (TaskbarHit::Clock, l.clock)];
     let each = |hit: fn(usize) -> TaskbarHit, v: &[Rect]| {
-        v.iter()
-            .enumerate()
-            .map(move |(i, &r)| (hit(i), r))
-            .collect::<Vec<_>>()
+        v.iter().enumerate().map(move |(i, &r)| (hit(i), r)).collect::<Vec<_>>()
     };
     cells.extend(each(TaskbarHit::Grip, &l.grips));
     cells.extend(each(TaskbarHit::Quick, &l.quick));
@@ -134,16 +124,10 @@ fn every_cell(l: &TaskbarLayout) -> Vec<(TaskbarHit, Rect)> {
 fn edge_pixel(l: &TaskbarLayout, r: Rect) -> ((i32, i32), Rect) {
     let (cx, cy) = (r.x + r.width / 2, r.y + r.height / 2);
     match l.edge {
-        Edge::Bottom => (
-            (cx, l.height - 1),
-            Rect::new(cx, r.bottom(), 1, l.height - r.bottom()),
-        ),
+        Edge::Bottom => ((cx, l.height - 1), Rect::new(cx, r.bottom(), 1, l.height - r.bottom())),
         Edge::Top => ((cx, 0), Rect::new(cx, 0, 1, r.y)),
         Edge::Left => ((0, cy), Rect::new(0, cy, r.x, 1)),
-        Edge::Right => (
-            (l.width - 1, cy),
-            Rect::new(r.right(), cy, l.width - r.right(), 1),
-        ),
+        Edge::Right => ((l.width - 1, cy), Rect::new(r.right(), cy, l.width - r.right(), 1)),
     }
 }
 
@@ -160,32 +144,16 @@ fn every_cell_takes_the_screen_edge_pixel_across_from_it() {
             chevron: true,
             ..TaskbarCounts::default()
         },
-        TaskbarCounts {
-            quick: 2,
-            tasks: 60,
-            tray: 1,
-            ..TaskbarCounts::default()
-        },
+        TaskbarCounts { quick: 2, tasks: 60, tray: 1, ..TaskbarCounts::default() },
     ];
-    let bands = Bands {
-        tasks_first: false,
-        first_width: Some(60),
-    };
+    let bands = Bands { tasks_first: false, first_width: Some(60) };
     let mut seen = std::collections::HashSet::new();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(look);
         let shape = theme.taskbar_shape();
         for edge in Edge::ALL {
-            let thickness = if edge.is_side() {
-                100
-            } else {
-                theme.metrics.taskbar_height
-            };
-            let span = BarSpan {
-                edge,
-                length: if edge.is_side() { 700 } else { 1000 },
-                thickness,
-            };
+            let thickness = if edge.is_side() { 100 } else { theme.metrics.taskbar_height };
+            let span = BarSpan { edge, length: if edge.is_side() { 700 } else { 1000 }, thickness };
             for (c, locked) in counts.iter().zip([false, true]) {
                 let l = TaskbarLayout::compute_on(
                     &theme.metrics,
@@ -199,9 +167,8 @@ fn every_cell_takes_the_screen_edge_pixel_across_from_it() {
                 let cells = every_cell(&l);
                 for &(hit, r) in &cells {
                     let ((x, y), between) = edge_pixel(&l, r);
-                    let shielded = cells
-                        .iter()
-                        .any(|&(h, o)| h != hit && !o.intersect(&between).is_empty());
+                    let shielded =
+                        cells.iter().any(|&(h, o)| h != hit && !o.intersect(&between).is_empty());
                     if shielded {
                         continue;
                     }
@@ -242,10 +209,7 @@ fn tray_sits_left_of_clock_and_narrows_tasks() {
     assert_eq!(two.tray[1].x - two.tray[0].right(), 4);
     assert_eq!(two.tray[0].width, crate::icon::ICON_SIZE);
     assert_eq!(two.tray[0].height, crate::icon::ICON_SIZE);
-    assert_eq!(
-        two.tray[0].y,
-        4 + (m.taskbar_height - 6 - crate::icon::ICON_SIZE) / 2
-    );
+    assert_eq!(two.tray[0].y, 4 + (m.taskbar_height - 6 - crate::icon::ICON_SIZE) / 2);
     // A single task button is capped at task_button_max_width either way,
     // so compare the available span instead: two icons cost 40 px.
     let avail = |l: &TaskbarLayout| l.tasks_limit() - l.tasks_x();
@@ -260,16 +224,9 @@ fn tray_cells_that_reach_the_clock_are_dropped() {
     let m = Metrics::default();
     let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 400, true, counts(0, 1, 16), 30);
     assert!(!l.tray.is_empty() && l.tray.len() < 16);
-    assert!(
-        (l.band_x..l.band_x + 20).contains(&l.tray[0].x),
-        "as many as fit"
-    );
+    assert!((l.band_x..l.band_x + 20).contains(&l.tray[0].x), "as many as fit");
     for r in &l.tray {
-        assert!(
-            r.right() <= l.clock.x - 6,
-            "cell at {} ends 6 px before the clock",
-            r.x
-        );
+        assert!(r.right() <= l.clock.x - 6, "cell at {} ends 6 px before the clock", r.x);
     }
 }
 
@@ -290,10 +247,7 @@ fn notification_well_wraps_the_tray_and_clock() {
 fn quick_launch_sits_between_start_and_the_tasks() {
     let m = Metrics::default();
     let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, counts(2, 1, 0), 30);
-    assert_eq!(
-        l.quick,
-        vec![Rect::new(59, 4, 23, 22), Rect::new(82, 4, 23, 22)]
-    );
+    assert_eq!(l.quick, vec![Rect::new(59, 4, 23, 22), Rect::new(82, 4, 23, 22)]);
     assert_eq!(l.tasks_x(), 109);
     assert_eq!(l.tasks[0].x, 109);
     assert_eq!(l.hit(70, 10), TaskbarHit::Quick(0));
@@ -345,22 +299,13 @@ fn pager_leads_quick_launch_in_its_band() {
 fn unlocked_taskbar_puts_a_grip_before_each_band() {
     let m = Metrics::default();
     let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, false, counts(2, 1, 0), 30);
-    assert_eq!(
-        l.grips,
-        vec![Rect::new(61, 6, 3, 18), Rect::new(120, 6, 3, 18)]
-    );
+    assert_eq!(l.grips, vec![Rect::new(61, 6, 3, 18), Rect::new(120, 6, 3, 18)]);
     assert_eq!(l.quick[0], Rect::new(68, 4, 23, 22));
     assert_eq!(l.tasks[0].x, 127);
     assert_eq!(l.hit(62, 10), TaskbarHit::Grip(0));
     assert_eq!(l.hit(119, 10), TaskbarHit::Grip(1));
     assert_eq!(l.hit(126, 10), TaskbarHit::Nothing);
-    assert_eq!(
-        l.bands,
-        Bands {
-            tasks_first: false,
-            first_width: Some(46)
-        }
-    );
+    assert_eq!(l.bands, Bands { tasks_first: false, first_width: Some(46) });
     assert!(l.on_quick_band(66, 10) && l.on_quick_band(118, 10));
     assert!(!l.on_quick_band(127, 10));
     let idle = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, false, counts(2, 0, 0), 30);
@@ -375,10 +320,7 @@ fn unlocked_taskbar_puts_a_grip_before_each_band() {
 #[test]
 fn first_band_width_moves_the_second_band() {
     let m = Metrics::default();
-    let wide = |w| Bands {
-        tasks_first: false,
-        first_width: Some(w),
-    };
+    let wide = |w| Bands { tasks_first: false, first_width: Some(w) };
     let l = TaskbarLayout::compute_with(
         &m,
         &TaskbarShape::CLASSIC,
@@ -401,11 +343,7 @@ fn first_band_width_moves_the_second_band() {
         30,
         wide(10),
     );
-    assert_eq!(
-        l.grips[1].x,
-        68 + 14 + 6,
-        "the Quick Launch band shrinks to its »"
-    );
+    assert_eq!(l.grips[1].x, 68 + 14 + 6, "the Quick Launch band shrinks to its »");
     let l = TaskbarLayout::compute_with(
         &m,
         &TaskbarShape::CLASSIC,
@@ -432,23 +370,10 @@ fn first_band_width_moves_the_second_band() {
 #[test]
 fn tasks_first_puts_quick_launch_after_the_task_band() {
     let m = Metrics::default();
-    let b = Bands {
-        tasks_first: true,
-        first_width: Some(425),
-    };
-    let l = TaskbarLayout::compute_with(
-        &m,
-        &TaskbarShape::CLASSIC,
-        800,
-        false,
-        counts(2, 1, 0),
-        30,
-        b,
-    );
-    assert_eq!(
-        l.grips,
-        vec![Rect::new(61, 6, 3, 18), Rect::new(499, 6, 3, 18)]
-    );
+    let b = Bands { tasks_first: true, first_width: Some(425) };
+    let l =
+        TaskbarLayout::compute_with(&m, &TaskbarShape::CLASSIC, 800, false, counts(2, 1, 0), 30, b);
+    assert_eq!(l.grips, vec![Rect::new(61, 6, 3, 18), Rect::new(499, 6, 3, 18)]);
     assert_eq!(l.tasks[0], Rect::new(68, 4, 160, 22));
     assert_eq!(l.tasks_limit(), 493);
     assert_eq!(l.quick[0].x, 506);
@@ -462,10 +387,7 @@ fn tasks_first_puts_quick_launch_after_the_task_band() {
         false,
         counts(2, 1, 0),
         30,
-        Bands {
-            tasks_first: true,
-            first_width: None,
-        },
+        Bands { tasks_first: true, first_width: None },
     );
     assert_eq!(l.grips[1].x, 68 + 160 + 6);
     let l = TaskbarLayout::compute_with(
@@ -475,21 +397,11 @@ fn tasks_first_puts_quick_launch_after_the_task_band() {
         false,
         counts(2, 1, 0),
         30,
-        Bands {
-            tasks_first: true,
-            first_width: Some(0),
-        },
+        Bands { tasks_first: true, first_width: Some(0) },
     );
     assert_eq!(l.grips[1].x, 68 + 66 + 6);
-    let l = TaskbarLayout::compute_with(
-        &m,
-        &TaskbarShape::CLASSIC,
-        800,
-        false,
-        counts(0, 1, 0),
-        30,
-        b,
-    );
+    let l =
+        TaskbarLayout::compute_with(&m, &TaskbarShape::CLASSIC, 800, false, counts(0, 1, 0), 30, b);
     assert_eq!(l.grips.len(), 1);
     assert_eq!(l.tasks[0].x, 68);
     assert_eq!(l.bands, Bands::default());
@@ -499,32 +411,13 @@ fn tasks_first_puts_quick_launch_after_the_task_band() {
 fn an_open_tray_run_reaches_a_quick_band_dragged_short() {
     let m = Metrics::default();
     let lay = |bands: Bands| {
-        let span = BarSpan {
-            edge: Edge::Bottom,
-            length: 800,
-            thickness: m.taskbar_height,
-        };
-        let counts = TaskbarCounts {
-            quick: 12,
-            reveal: i32::MAX,
-            ..arrow_counts(2, 30, 0)
-        };
+        let span = BarSpan { edge: Edge::Bottom, length: 800, thickness: m.taskbar_height };
+        let counts = TaskbarCounts { quick: 12, reveal: i32::MAX, ..arrow_counts(2, 30, 0) };
         let clock = ClockText { time: 30, date: 30 };
-        TaskbarLayout::compute_on(
-            &m,
-            &TaskbarShape::CLASSIC,
-            span,
-            false,
-            counts,
-            clock,
-            bands,
-        )
+        TaskbarLayout::compute_on(&m, &TaskbarShape::CLASSIC, span, false, counts, clock, bands)
     };
     let whole = lay(Bands::default());
-    let short = lay(Bands {
-        tasks_first: false,
-        first_width: Some(60),
-    });
+    let short = lay(Bands { tasks_first: false, first_width: Some(60) });
     let more = short.quick_more.expect("a » cell");
     let arrow = short.chevron.expect("the arrow");
     assert_eq!(
@@ -539,11 +432,7 @@ fn an_open_tray_run_reaches_a_quick_band_dragged_short() {
 fn a_quick_band_shorter_than_its_buttons_ends_in_a_more_cell() {
     let m = Metrics::default();
     let lay = |bands: Bands, edge: Edge| {
-        let span = BarSpan {
-            edge,
-            length: 800,
-            thickness: m.taskbar_height,
-        };
+        let span = BarSpan { edge, length: 800, thickness: m.taskbar_height };
         let clock = ClockText { time: 30, date: 30 };
         TaskbarLayout::compute_on(
             &m,
@@ -555,10 +444,7 @@ fn a_quick_band_shorter_than_its_buttons_ends_in_a_more_cell() {
             bands,
         )
     };
-    let wide = |w| Bands {
-        tasks_first: false,
-        first_width: Some(w),
-    };
+    let wide = |w| Bands { tasks_first: false, first_width: Some(w) };
     let whole = lay(Bands::default(), Edge::Bottom);
     assert_eq!((whole.quick.len(), whole.quick_more), (5, None));
     let x0 = whole.quick[0].x;
@@ -574,37 +460,21 @@ fn a_quick_band_shorter_than_its_buttons_ends_in_a_more_cell() {
     let least = lay(wide(0), Edge::Bottom);
     assert_eq!(least.quick, vec![]);
     assert_eq!(least.quick_more, Some(Rect::new(x0, 4, 14, 22)));
-    assert_eq!(
-        least.grips[1].x,
-        x0 + 14 + 6,
-        "the band keeps room for the » alone"
-    );
+    assert_eq!(least.grips[1].x, x0 + 14 + 6, "the band keeps room for the » alone");
 
     let top = lay(wide(83), Edge::Top);
     assert_eq!(top.quick_more, Some(Rect::new(x0 + 69, 2, 14, 22)));
     assert_eq!(three.scaled(2).quick_more, Some(r.scaled(2)));
 
-    let after = lay(
-        Bands {
-            tasks_first: true,
-            first_width: Some(2000),
-        },
-        Edge::Bottom,
-    );
-    let r = after
-        .quick_more
-        .expect("a task band dragged over the tools leaves the »");
+    let after = lay(Bands { tasks_first: true, first_width: Some(2000) }, Edge::Bottom);
+    let r = after.quick_more.expect("a task band dragged over the tools leaves the »");
     assert_eq!(after.quick, vec![]);
     assert_eq!(r.right(), after.tasks_limit() + 13 + 14);
 }
 
 #[test]
 fn a_short_column_quick_band_gives_its_last_cell_to_the_more_cell() {
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 600,
-        thickness: 60,
-    };
+    let span = BarSpan { edge: Edge::Left, length: 600, thickness: 60 };
     let lay = |first_width| {
         TaskbarLayout::compute_on(
             &Metrics::default(),
@@ -613,10 +483,7 @@ fn a_short_column_quick_band_gives_its_last_cell_to_the_more_cell() {
             false,
             counts(7, 1, 0),
             ClockText { time: 30, date: 0 },
-            Bands {
-                tasks_first: false,
-                first_width,
-            },
+            Bands { tasks_first: false, first_width },
         )
     };
     let whole = lay(None);
@@ -624,10 +491,7 @@ fn a_short_column_quick_band_gives_its_last_cell_to_the_more_cell() {
     let two_rows = lay(Some(2 * 23));
     assert_eq!(two_rows.quick, whole.quick[..3].to_vec());
     assert_eq!(two_rows.quick_more, Some(whole.quick[3]));
-    assert_eq!(
-        two_rows.hit(30, whole.quick[3].y + 5),
-        TaskbarHit::QuickMore
-    );
+    assert_eq!(two_rows.hit(30, whole.quick[3].y + 5), TaskbarHit::QuickMore);
     let least = lay(Some(0));
     assert_eq!(least.quick, vec![whole.quick[0]]);
     assert_eq!(least.quick_more, Some(whole.quick[1]));
@@ -640,10 +504,7 @@ fn dragging_a_grip_resizes_or_swaps_the_bands() {
     let d = Bands::default();
     assert_eq!(
         l.drag_band(d, Band::Tasks, 315),
-        Bands {
-            tasks_first: false,
-            first_width: Some(241)
-        }
+        Bands { tasks_first: false, first_width: Some(241) }
     );
     let back = l.drag_band(d, Band::Tasks, 50);
     assert!(!back.tasks_first);
@@ -660,30 +521,14 @@ fn dragging_a_grip_resizes_or_swaps_the_bands() {
     assert_eq!(l.drag_band(d, Band::Quick, 100), d);
     assert_eq!(
         l.drag_band(d, Band::Quick, 499),
-        Bands {
-            tasks_first: true,
-            first_width: Some(425)
-        }
+        Bands { tasks_first: true, first_width: Some(425) }
     );
-    let t = Bands {
-        tasks_first: true,
-        first_width: Some(425),
-    };
-    let l = TaskbarLayout::compute_with(
-        &m,
-        &TaskbarShape::CLASSIC,
-        800,
-        false,
-        counts(2, 1, 0),
-        30,
-        t,
-    );
+    let t = Bands { tasks_first: true, first_width: Some(425) };
+    let l =
+        TaskbarLayout::compute_with(&m, &TaskbarShape::CLASSIC, 800, false, counts(2, 1, 0), 30, t);
     assert_eq!(
         l.drag_band(t, Band::Quick, 200),
-        Bands {
-            tasks_first: true,
-            first_width: Some(126)
-        }
+        Bands { tasks_first: true, first_width: Some(126) }
     );
     let back = l.drag_band(t, Band::Quick, 40);
     assert!(back.tasks_first);
@@ -725,16 +570,9 @@ fn a_row_out_of_room_shrinks_its_buttons_to_the_icon_then_ends_in_a_more_cell() 
         l.lay_tasks(&m, &shape, &[1; 40], row);
         let more = l.more.expect("forty buttons overrun an 800 px row");
         let last = *l.tasks.last().unwrap();
-        assert_eq!(
-            more.right(),
-            l.tasks_limit(),
-            "{row:?}: the » cell ends the row"
-        );
+        assert_eq!(more.right(), l.tasks_limit(), "{row:?}: the » cell ends the row");
         assert_eq!((more.width, more.y, more.height), (14, last.y, last.height));
-        assert!(
-            last.right() + shape.labelled.gap <= more.x,
-            "{row:?}: {last:?} {more:?}"
-        );
+        assert!(last.right() + shape.labelled.gap <= more.x, "{row:?}: {last:?} {more:?}");
         assert_eq!(l.hit(more.x + 7, more.y + 5), TaskbarHit::More);
     }
     l.lay_tasks(&m, &shape, &[1; 40], TaskRow::Shared);
@@ -755,9 +593,7 @@ fn the_more_cells_grow_with_the_text_like_the_buttons_beside_them() {
     assert_eq!(more.width, 14 + grow);
     assert_eq!(more.right(), l.tasks_limit());
     let l = TaskbarLayout::compute(&theme.metrics, &shape, 1200, true, counts(60, 0, 0), 60);
-    let quick_more = l
-        .quick_more
-        .expect("sixty Quick Launch buttons overrun their band");
+    let quick_more = l.quick_more.expect("sixty Quick Launch buttons overrun their band");
     assert_eq!(quick_more.width, 14 + grow);
     assert!(l.quick.last().unwrap().right() <= quick_more.x);
 }
@@ -785,10 +621,7 @@ fn an_overflowing_rows_last_button_stays_flush_with_the_more_cell_as_the_tray_gr
                 .map(|(r, _)| r.width)
                 .collect();
             let (least, most) = (widths.iter().min().unwrap(), widths.iter().max().unwrap());
-            assert!(
-                most - least <= 1,
-                "{row:?}: labelled buttons share the room"
-            );
+            assert!(most - least <= 1, "{row:?}: labelled buttons share the room");
         }
     }
 }
@@ -804,10 +637,7 @@ fn a_task_band_dragged_shut_keeps_its_least_length_grown_with_the_text() {
             false,
             counts(2, 1, 0),
             30,
-            Bands {
-                tasks_first: true,
-                first_width: Some(0),
-            },
+            Bands { tasks_first: true, first_width: Some(0) },
         );
         assert_eq!(l.grips[1].x - l.tasks_x(), least + 6, "{pct}% text");
     }

@@ -23,21 +23,17 @@ const GAP: i32 = 10;
 const COLS: i32 = 3;
 
 pub fn users() -> Vec<LogonUser> {
-    [
-        ("alice", "Alice Liddell"),
-        ("bob", ""),
-        ("carol", "Carol Shaw"),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, (name, real))| LogonUser {
-        name: name.into(),
-        real_name: real.into(),
-        picture: Some(userpic::draw(userpic::ALL[i], userpic::SAVED_PX)),
-        note: [Some(UserNote::Remote), Some(UserNote::LoggedOn), None][i],
-        stock: i,
-    })
-    .collect()
+    [("alice", "Alice Liddell"), ("bob", ""), ("carol", "Carol Shaw")]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, real))| LogonUser {
+            name: name.into(),
+            real_name: real.into(),
+            picture: Some(userpic::draw(userpic::ALL[i], userpic::SAVED_PX)),
+            note: [Some(UserNote::Remote), Some(UserNote::LoggedOn), None][i],
+            stock: i,
+        })
+        .collect()
 }
 
 /// Each screen, its Blue scheme and the built-in wallpaper standing in for a picture beneath.
@@ -100,11 +96,7 @@ fn screens() -> Vec<(Logon, Tone, Option<&'static str>)> {
         .chain(playing)
         .map(|m| (m, Variant::Blue.into()))
         .chain(blue_screens())
-        .chain(
-            glass::screens()
-                .into_iter()
-                .map(|m| (m, Variant::Blue.into())),
-        )
+        .chain(glass::screens().into_iter().map(|m| (m, Variant::Blue.into())))
         .map(|(m, v)| (m, v, None))
         .chain(pictured)
         .chain(eased)
@@ -151,23 +143,14 @@ pub fn render(scale: i32) -> Canvas {
         .collect();
     let rows = (screens.len() as i32 + COLS - 1) / COLS;
     let at = |i: i32, n: i32| (GAP + i * (n + GAP)) * scale;
-    let mut c = Canvas::new(
-        at(COLS, OUTPUT.width) as u32,
-        at(rows, OUTPUT.height) as u32,
-    );
+    let mut c = Canvas::new(at(COLS, OUTPUT.width) as u32, at(rows, OUTPUT.height) as u32);
     c.fill_rect(c.bounds(), Color::rgb(0x60, 0x60, 0x60));
     for (i, (m, v, picture, contrast)) in screens.iter().enumerate() {
-        let g = reprisekit::glass::Settings {
-            contrast: *contrast,
-            ..Default::default()
-        };
+        let g = reprisekit::glass::Settings { contrast: *contrast, ..Default::default() };
         let theme = theme_with(m.interface, v.variant, v.dark, &g).scaled(scale);
         let text = TextRenderer::load(&theme.fonts);
         let l = logon_layout(m, &theme, &text, OUTPUT);
-        let (w, h) = (
-            (OUTPUT.width * scale) as u32,
-            (OUTPUT.height * scale) as u32,
-        );
+        let (w, h) = ((OUTPUT.width * scale) as u32, (OUTPUT.height * scale) as u32);
         let mut screen = match default_wallpaper(m.interface) {
             _ if contrast.is_some() => {
                 let mut c = Canvas::new(w, h);
@@ -187,11 +170,7 @@ pub fn render(scale: i32) -> Canvas {
             draw_logon(&mut screen, m, &l, &theme, text.for_output(scale), scale);
         }
         let i = i as i32;
-        c.blit_canvas(
-            at(i % COLS, OUTPUT.width),
-            at(i / COLS, OUTPUT.height),
-            &screen,
-        );
+        c.blit_canvas(at(i % COLS, OUTPUT.width), at(i / COLS, OUTPUT.height), &screen);
     }
     c
 }

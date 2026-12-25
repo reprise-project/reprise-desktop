@@ -56,46 +56,29 @@ fn a_string_paste_reads_as_latin1_and_the_others_as_utf8() {
         buf
     };
     assert_eq!(pasted_text("STRING", buf(b"caf\xe9")), "caf\u{e9}");
-    assert_eq!(
-        pasted_text("UTF8_STRING", buf("caf\u{e9}".as_bytes())),
-        "caf\u{e9}"
-    );
-    assert_eq!(
-        pasted_text("TEXT", buf("caf\u{e9}".as_bytes())),
-        "caf\u{e9}"
-    );
+    assert_eq!(pasted_text("UTF8_STRING", buf("caf\u{e9}".as_bytes())), "caf\u{e9}");
+    assert_eq!(pasted_text("TEXT", buf("caf\u{e9}".as_bytes())), "caf\u{e9}");
 }
 
 #[test]
 fn an_image_or_files_on_the_clipboard_is_no_text() {
     assert_eq!(text_mime(&types(&["image/png", "image/bmp"])), None);
-    assert_eq!(
-        text_mime(&types(&["text/uri-list", "x-special/gnome-copied-files"])),
-        None
-    );
+    assert_eq!(text_mime(&types(&["text/uri-list", "x-special/gnome-copied-files"])), None);
     assert_eq!(text_mime(&types(&["text/html"])), None);
     assert_eq!(text_mime(&[]), None);
 }
 
 #[test]
 fn reply_merge_keeps_primary() {
-    let first = Reply {
-        copy_primary: Some("old".into()),
-        paste_primary: false,
-        ..Default::default()
-    };
-    let then = Reply {
-        copy_primary: Some("new".into()),
-        paste_primary: true,
-        ..Default::default()
-    };
+    let first =
+        Reply { copy_primary: Some("old".into()), paste_primary: false, ..Default::default() };
+    let then =
+        Reply { copy_primary: Some("new".into()), paste_primary: true, ..Default::default() };
     let merged = first.clone().and(then);
     assert_eq!(merged.copy_primary.as_deref(), Some("old"));
     assert!(merged.paste_primary);
-    let filled = Reply::default().and(Reply {
-        copy_primary: Some("new".into()),
-        ..Default::default()
-    });
+    let filled =
+        Reply::default().and(Reply { copy_primary: Some("new".into()), ..Default::default() });
     assert_eq!(filled.copy_primary.as_deref(), Some("new"));
 }
 
@@ -128,33 +111,20 @@ fn a_reply_names_what_changed_beside_the_answers_joined_to_it() {
     let both = Reply::changed(vec![a]).and(Reply::changed(vec![b]));
     assert_eq!((both.redraw, &both.changed), (false, &vec![a, b]));
     assert!(both.draws() && Reply::redraw().draws() && !Reply::none().draws());
-    assert!(
-        crate::deliver::redraws(&both, MAIN, MAIN),
-        "a reader reads it again"
-    );
+    assert!(crate::deliver::redraws(&both, MAIN, MAIN), "a reader reads it again");
     assert!(both.and(Reply::redraw()).redraw);
 
     let (row, foot) = (Rect::new(0, 40, 80, 9), Rect::new(0, 50, 80, 10));
-    let by = Scrolled {
-        area: Rect::new(0, 0, 80, 60),
-        dx: 0,
-        dy: -10,
-    };
+    let by = Scrolled { area: Rect::new(0, 0, 80, 60), dx: 0, dy: -10 };
     let turn = || Reply::scrolled(by, vec![foot]);
     let both = turn().and(Reply::changed(vec![row]));
     assert_eq!((both.scrolled, &both.changed), (Some(by), &vec![foot, row]));
     assert!(both.names() && both.draws());
     for before in [turn(), Reply::changed(vec![row])] {
-        assert!(
-            before.and(turn()).redraw,
-            "named in px from before the move"
-        );
+        assert!(before.and(turn()).redraw, "named in px from before the move");
     }
 
-    let same = || Reply {
-        unchanged: true,
-        ..Reply::none()
-    };
+    let same = || Reply { unchanged: true, ..Reply::none() };
     assert!(same().names() && same().and(same()).names() && !same().draws());
     assert!(!same().and(Reply::none()).names(), "the other said nothing");
     assert!(!same().and(Reply::redraw()).names());
@@ -195,19 +165,12 @@ fn a_redrawn_frame_damages_the_bands_that_changed() {
     let whole: Vec<u8> = now.iter().flat_map(|p| p.to_le_bytes()).collect();
     assert!(target == whole, "the bands bring the last frame up to date");
 
-    assert_eq!(
-        changed_rects(&shown, &last, 40),
-        Some(vec![(0, 0, 1, 1)]),
-        "the same pixels"
-    );
+    assert_eq!(changed_rects(&shown, &last, 40), Some(vec![(0, 0, 1, 1)]), "the same pixels");
     assert_eq!(changed_rects(&shown[4..], &now, 40), None, "another size");
 
     let mut scrolled = last.clone();
     scrolled[..40 * 29].fill(0);
-    assert_eq!(
-        changed_rects(&shown, &scrolled, 40),
-        Some(vec![(0, 0, 40, 29)])
-    );
+    assert_eq!(changed_rects(&shown, &scrolled, 40), Some(vec![(0, 0, 40, 29)]));
     scrolled[40 * 29] = 0;
     assert_eq!(changed_rects(&shown, &scrolled, 40), None, "half the rows");
 }
@@ -215,38 +178,21 @@ fn a_redrawn_frame_damages_the_bands_that_changed() {
 #[test]
 fn a_frame_is_compared_with_the_attached_buffer_while_that_holds_the_last_one() {
     assert_eq!(last_frame(1, (0, false), true, false), Some(1));
-    assert_eq!(
-        last_frame(1, (0, true), true, false),
-        Some(1),
-        "a new other"
-    );
+    assert_eq!(last_frame(1, (0, true), true, false), Some(1), "a new other");
     assert_eq!(last_frame(1, (1, false), true, false), Some(1), "released");
     assert_eq!(last_frame(1, (1, true), true, false), None, "made anew");
     assert_eq!(last_frame(1, (0, false), false, false), None, "not mapped");
-    assert_eq!(
-        last_frame(1, (0, false), true, true),
-        None,
-        "the glass moved"
-    );
+    assert_eq!(last_frame(1, (0, false), true, true), None, "the glass moved");
 }
 
 #[test]
 fn a_spawned_program_is_handed_over_unreaped_as_this_process_s_child() {
     let (tx, rx) = std::sync::mpsc::channel();
-    spawn_then(
-        &["true".into()],
-        None,
-        None,
-        &Default::default(),
-        move |pid| {
-            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-            let ppid = stat
-                .rsplit(") ")
-                .next()
-                .and_then(|rest| rest.split(' ').nth(1));
-            tx.send(ppid.map(str::to_owned)).unwrap();
-        },
-    )
+    spawn_then(&["true".into()], None, None, &Default::default(), move |pid| {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let ppid = stat.rsplit(") ").next().and_then(|rest| rest.split(' ').nth(1));
+        tx.send(ppid.map(str::to_owned)).unwrap();
+    })
     .unwrap();
     let ppid = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
     assert_eq!(ppid, Some(std::process::id().to_string()));
@@ -261,10 +207,8 @@ fn a_spawn_runs_in_its_folder_and_one_whose_folder_is_gone_fails() {
     let pwd = format!("pwd -P > '{}'", out.display());
     let argv = ["sh".into(), "-c".into(), pwd.into()];
     let (tx, rx) = std::sync::mpsc::channel();
-    spawn_then(&argv, Some(&game), None, &Default::default(), move |_| {
-        tx.send(()).unwrap()
-    })
-    .unwrap();
+    spawn_then(&argv, Some(&game), None, &Default::default(), move |_| tx.send(()).unwrap())
+        .unwrap();
     rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
     let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !std::fs::read_to_string(&out).is_ok_and(|s| s.ends_with('\n')) {
@@ -274,18 +218,8 @@ fn a_spawn_runs_in_its_folder_and_one_whose_folder_is_gone_fails() {
     let real = format!("{}\n", game.canonicalize().unwrap().display());
     assert_eq!(std::fs::read_to_string(&out).unwrap(), real);
 
-    let gone = spawn_then(
-        &argv,
-        Some(&t.path().join("gone")),
-        None,
-        &Default::default(),
-        |_| {},
-    );
-    assert_eq!(
-        gone.map_err(|e| e.kind()),
-        Err(std::io::ErrorKind::NotFound),
-        "no fallback folder"
-    );
+    let gone = spawn_then(&argv, Some(&t.path().join("gone")), None, &Default::default(), |_| {});
+    assert_eq!(gone.map_err(|e| e.kind()), Err(std::io::ErrorKind::NotFound), "no fallback folder");
 }
 
 #[test]
@@ -305,10 +239,7 @@ fn a_start_in_a_gone_folder_reports_the_folder_and_one_that_cannot_run_why() {
     };
     let (title, text) = report("true", &gone);
     assert_eq!(title, "true");
-    assert!(
-        text.contains(&format!("{}, isn't", gone.display())),
-        "{text}"
-    );
+    assert!(text.contains(&format!("{}, isn't", gone.display())), "{text}");
     let (_, text) = report("/nonexistent/reprise-program", t.path());
     assert!(text.starts_with("Cannot run reprise-program"), "{text}");
 }
@@ -345,10 +276,7 @@ fn a_start_through_reprise_still_asks_for_a_token() {
 
 #[test]
 fn a_start_reprise_does_not_take_carries_the_programs_own_token() {
-    let handoff = reprisebus::instance::Handoff {
-        token: Some("own-token".into()),
-        by_key: true,
-    };
+    let handoff = reprisebus::instance::Handoff { token: Some("own-token".into()), by_key: true };
     let mut handed = None;
     let started = start_through(
         &["true".into()],
@@ -367,10 +295,7 @@ fn a_start_reprise_does_not_take_carries_the_programs_own_token() {
 
 #[test]
 fn a_start_reprise_takes_carries_no_token() {
-    let handoff = reprisebus::instance::Handoff {
-        token: Some("own-token".into()),
-        by_key: true,
-    };
+    let handoff = reprisebus::instance::Handoff { token: Some("own-token".into()), by_key: true };
     let mut asked = None;
     let started = start_through(
         &["true".into()],
@@ -387,11 +312,7 @@ fn a_start_reprise_takes_carries_no_token() {
     let asked = asked.expect("asked Reprise");
     assert_eq!(
         asked,
-        reprisebus::tray::Start {
-            argv: vec!["true".into()],
-            by_key: true,
-            ..Default::default()
-        },
+        reprisebus::tray::Start { argv: vec!["true".into()], by_key: true, ..Default::default() },
         "the command line and the key, no token"
     );
 }
@@ -404,15 +325,9 @@ fn reply_merge_starts_each_spawn_in_the_folder_it_asked_for() {
         ..Default::default()
     };
     let same = spawn("a", "/a").and(spawn("b", "/a"));
-    assert_eq!(
-        same.spawn,
-        [vec![OsString::from("a")], vec![OsString::from("b")]]
-    );
+    assert_eq!(same.spawn, [vec![OsString::from("a")], vec![OsString::from("b")]]);
     assert_eq!(same.spawn_dir, Some("/a".into()));
-    assert_eq!(
-        spawn("a", "/a").and(Reply::default()).spawn_dir,
-        Some("/a".into())
-    );
+    assert_eq!(spawn("a", "/a").and(Reply::default()).spawn_dir, Some("/a".into()));
     let at = |argv: &str, dir: &str| {
         let argv = vec![OsString::from(argv)];
         (argv, Some(PathBuf::from(dir)), None)
@@ -422,10 +337,7 @@ fn reply_merge_starts_each_spawn_in_the_folder_it_asked_for() {
     assert_eq!(apart.spawn_each, [at("a", "/a"), at("b", "/b")]);
     let more = apart.and(spawn("c", "/c"));
     assert_eq!(more.spawn_each, [at("a", "/a"), at("b", "/b")]);
-    assert_eq!(
-        (more.spawn, more.spawn_dir),
-        (vec![at("c", "/c").0], at("c", "/c").1)
-    );
+    assert_eq!((more.spawn, more.spawn_dir), (vec![at("c", "/c").0], at("c", "/c").1));
 }
 
 #[test]
@@ -439,13 +351,7 @@ fn reply_merge_keeps_the_app_of_each_spawn_a_failure_box_names() {
     let both = spawn("one").and(spawn("two"));
     assert!(both.spawn.is_empty());
     let apps: Vec<_> = both.spawn_each.into_iter().map(|(.., app)| app).collect();
-    assert_eq!(
-        apps,
-        [
-            reprisefs::apps::AppId::new("one"),
-            reprisefs::apps::AppId::new("two")
-        ]
-    );
+    assert_eq!(apps, [reprisefs::apps::AppId::new("one"), reprisefs::apps::AppId::new("two")]);
 }
 
 #[test]
@@ -466,44 +372,24 @@ fn a_start_that_does_not_answer_reports_at_its_deadline_and_drops_its_late_failu
 
 #[test]
 fn a_scoped_start_is_named_after_its_program() {
-    let argv: Vec<OsString> = ["systemd-run", "--user", "--scope", "--", "/usr/bin/notepad"]
-        .map(OsString::from)
-        .into();
+    let argv: Vec<OsString> =
+        ["systemd-run", "--user", "--scope", "--", "/usr/bin/notepad"].map(OsString::from).into();
     assert_eq!(crate::reply::program_name(&argv), "notepad");
 }
 
 #[test]
 fn a_failure_whose_window_closed_shows_over_the_last_focused_window() {
-    let (w2, w3, ask) = (
-        WinId::named("two"),
-        WinId::named("three"),
-        WinId::named("box"),
-    );
+    let (w2, w3, ask) = (WinId::named("two"), WinId::named("three"), WinId::named("box"));
     let live = [(w2, None), (w3, None), (ask, Some(w3))];
-    assert_eq!(
-        failure_window(w2, Some(ask), &live),
-        Some(w2),
-        "its own while it lives"
-    );
-    assert_eq!(
-        failure_window(MAIN, Some(ask), &live),
-        Some(w3),
-        "the box's toplevel"
-    );
-    assert_eq!(
-        failure_window(MAIN, None, &live),
-        Some(w2),
-        "the first toplevel"
-    );
+    assert_eq!(failure_window(w2, Some(ask), &live), Some(w2), "its own while it lives");
+    assert_eq!(failure_window(MAIN, Some(ask), &live), Some(w3), "the box's toplevel");
+    assert_eq!(failure_window(MAIN, None, &live), Some(w2), "the first toplevel");
     assert_eq!(failure_window(MAIN, Some(MAIN), &[]), None);
 }
 
 #[test]
 fn reply_merge_keeps_every_token_asked_for() {
-    let asks = |handoffs| Reply {
-        handoffs,
-        ..Default::default()
-    };
+    let asks = |handoffs| Reply { handoffs, ..Default::default() };
     assert_eq!(asks(1).and(asks(2)).handoffs, 3);
     assert_eq!(asks(1).and(Reply::redraw()).handoffs, 1);
 }
@@ -511,14 +397,8 @@ fn reply_merge_keeps_every_token_asked_for() {
 #[test]
 fn reply_merge_keeps_the_first_shape_asked_for() {
     use reprisekit::pointer::Shape;
-    let asks = |pointer| Reply {
-        pointer,
-        ..Default::default()
-    };
-    assert_eq!(
-        asks(Shape::Text).and(asks(Shape::Hand)).pointer,
-        Shape::Text
-    );
+    let asks = |pointer| Reply { pointer, ..Default::default() };
+    assert_eq!(asks(Shape::Text).and(asks(Shape::Hand)).pointer, Shape::Text);
     assert_eq!(Reply::redraw().and(asks(Shape::Hand)).pointer, Shape::Hand);
 }
 
@@ -545,10 +425,7 @@ impl App for Picker {
 
 impl crate::Extended for Picker {
     fn drop_file_dialog(&mut self, _: WinId) -> Option<FileDrop<'_>> {
-        Some(FileDrop {
-            dlg: &mut self.dlg,
-            host: &mut self.host,
-        })
+        Some(FileDrop { dlg: &mut self.dlg, host: &mut self.host })
     }
 }
 
@@ -569,10 +446,7 @@ fn a_file_dialogs_views_menu_is_the_windows_popup_while_open() {
         mode: DlgMode::Open,
         multiple: false,
     };
-    let mut app = Picker {
-        dlg: FileDlg::new(fields, vec![]),
-        host: filedlg::Host::default(),
-    };
+    let mut app = Picker { dlg: FileDlg::new(fields, vec![]), host: filedlg::Host::default() };
     let spots = |app: &mut Picker| app.popup(MAIN, &ctx).map(|h| h.spots().len());
     assert_eq!(spots(&mut app), Some(0), "nothing to show while closed");
     let (w, h) = app.dlg.client();
@@ -595,10 +469,7 @@ fn a_covered_file_dialog_lets_go_of_its_marquee() {
         mode: DlgMode::Open,
         multiple: true,
     };
-    let mut app = Picker {
-        dlg: FileDlg::new(fields, vec![]),
-        host: filedlg::Host::default(),
-    };
+    let mut app = Picker { dlg: FileDlg::new(fields, vec![]), host: filedlg::Host::default() };
     let (w, h) = app.dlg.client();
     let r = Rect::new(0, 0, w, h);
     let background = Some(Hit::Shell(shellview::Hit::Background));
@@ -667,11 +538,7 @@ impl crate::Extended for AtHundred {
 
 #[test]
 fn a_program_gets_its_theme_at_the_text_size_unless_it_opts_out() {
-    let kept = || Kept {
-        kept: (100, 100),
-        min: None,
-        fixed: false,
-    };
+    let kept = || Kept { kept: (100, 100), min: None, fixed: false };
     let theme = Theme::default();
     let sized = crate::look::sized(theme.clone(), &kept(), 150);
     assert_eq!(sized, theme.with_text_size(150));
@@ -683,18 +550,9 @@ fn a_program_gets_its_theme_at_the_text_size_unless_it_opts_out() {
 fn a_kept_size_under_the_minimum_opens_at_the_minimum() {
     let app = |kept, min, fixed| Kept { kept, min, fixed };
     let min = Some((544, 528));
-    assert_eq!(
-        opening_size(&app((760, 500), min, false)),
-        ((760, 528), (544, 528))
-    );
-    assert_eq!(
-        opening_size(&app((900, 700), min, false)),
-        ((900, 700), (544, 528))
-    );
-    assert_eq!(
-        opening_size(&app((50, 20), None, false)),
-        (MIN_SIZE, MIN_SIZE)
-    );
+    assert_eq!(opening_size(&app((760, 500), min, false)), ((760, 528), (544, 528)));
+    assert_eq!(opening_size(&app((900, 700), min, false)), ((900, 700), (544, 528)));
+    assert_eq!(opening_size(&app((50, 20), None, false)), (MIN_SIZE, MIN_SIZE));
     assert_eq!(
         opening_size(&app((300, 200), min, true)),
         ((300, 200), (300, 200)),
@@ -710,11 +568,7 @@ fn the_draw_scale_rounds_the_fraction_up_and_fits_max_side() {
     assert_eq!(draw_scale(Some(120), 2, (640, 480)), 1, "the fraction wins");
     assert_eq!(draw_scale(None, 3, (640, 480)), 3);
     assert_eq!(draw_scale(None, 0, (640, 480)), 1);
-    assert_eq!(
-        draw_scale(None, 4, (MAX_SIDE / 2, 10)),
-        2,
-        "a side past MAX_SIDE"
-    );
+    assert_eq!(draw_scale(None, 4, (MAX_SIDE / 2, 10)), 2, "a side past MAX_SIDE");
     assert_eq!(draw_scale(None, 4, (MAX_SIDE, 10)), 1);
 }
 
@@ -764,14 +618,8 @@ fn a_flyouts_blur_region_is_its_panels_border_in_rects_that_do_not_overlap() {
     let area: i32 = rects.iter().map(|r| r.width * r.height).sum();
     assert_eq!(area, 100 * 80 - 84 * 64);
     for (i, a) in rects.iter().enumerate() {
-        assert!(
-            !a.intersects(panel.inset(8)),
-            "{a:?} keeps out of the inside"
-        );
-        assert!(
-            rects[i + 1..].iter().all(|b| !a.intersects(*b)),
-            "{a:?} overlaps"
-        );
+        assert!(!a.intersects(panel.inset(8)), "{a:?} keeps out of the inside");
+        assert!(rects[i + 1..].iter().all(|b| !a.intersects(*b)), "{a:?} overlaps");
     }
     assert_eq!(ring(Rect::new(0, 0, 10, 10), 8), [Rect::new(0, 0, 10, 10)]);
 }
@@ -789,16 +637,9 @@ fn a_tool_window_frame_counts_as_moved_only_when_it_changes() {
     let at = |x| Rect::new(x, 10, 200, 30);
     assert!(ctx.tool_frame_moved(fonts, at(0)), "the first frame");
     assert!(!ctx.tool_frame_moved(fonts, at(0)), "the same frame again");
-    assert!(
-        ctx.tool_frame_moved(colors, at(0)),
-        "another window's frame"
-    );
+    assert!(ctx.tool_frame_moved(colors, at(0)), "another window's frame");
     assert!(ctx.tool_frame_moved(fonts, at(5)), "a moved frame");
-    assert_eq!(
-        ctx.child_over(fonts),
-        Some(at(5)),
-        "the moved frame replaces the first"
-    );
+    assert_eq!(ctx.child_over(fonts), Some(at(5)), "the moved frame replaces the first");
     assert_eq!(ctx.tool_frames.len(), 2);
 }
 
@@ -885,16 +726,11 @@ fn a_window_at_scale_2_paints_glass_parts_at_2() {
     );
     let mut blocks = Canvas::with_scale(40, 30, 2);
     draw_close_box(&mut blocks, &theme.paint(), r);
-    assert!(
-        program.pixels != blocks.pixels,
-        "not the scale-1 part in 2x2 blocks"
-    );
+    assert!(program.pixels != blocks.pixels, "not the scale-1 part in 2x2 blocks");
     let split = (0..30_usize).any(|y| {
         (0..40).any(|x| {
             let at = |dx: usize, dy: usize| program.pixels[(2 * y + dy) * 80 + 2 * x + dx];
-            [at(1, 0), at(0, 1), at(1, 1)]
-                .iter()
-                .any(|&p| p != at(0, 0))
+            [at(1, 0), at(0, 1), at(1, 1)].iter().any(|&p| p != at(0, 0))
         })
     });
     assert!(split, "some 2x2 block of device px is not one colour");
@@ -925,42 +761,19 @@ fn a_window_at_scale_2_paints_the_blue_status_bar_at_2() {
     );
     let mut blocks = Canvas::with_scale(120, 30, 2);
     draw_bar(&mut blocks, &theme.paint(), r);
-    assert!(
-        program.pixels != blocks.pixels,
-        "not the scale-1 bar in 2x2 blocks"
-    );
+    assert!(program.pixels != blocks.pixels, "not the scale-1 bar in 2x2 blocks");
 }
 
 #[test]
 fn a_modal_child_gates_input_but_not_the_flyout() {
     let key = Event::Pointer(PointerInput::Leave);
-    assert!(input_blocked(
-        &key,
-        Some(WinId::named("error")),
-        MAIN,
-        false
-    ));
-    assert!(!input_blocked(
-        &key,
-        Some(WinId::named("error")),
-        WinId::named("error"),
-        false
-    ));
+    assert!(input_blocked(&key, Some(WinId::named("error")), MAIN, false));
+    assert!(!input_blocked(&key, Some(WinId::named("error")), WinId::named("error"), false));
     assert!(
-        !input_blocked(
-            &key,
-            Some(WinId::named("error")),
-            WinId::named("flyout"),
-            true
-        ),
+        !input_blocked(&key, Some(WinId::named("error")), WinId::named("flyout"), true),
         "a flyout covers the modal child, so it must still take input"
     );
-    assert!(!input_blocked(
-        &Event::Resized,
-        Some(WinId::named("error")),
-        MAIN,
-        false
-    ));
+    assert!(!input_blocked(&Event::Resized, Some(WinId::named("error")), MAIN, false));
     assert!(!input_blocked(&key, None, MAIN, false));
 }
 
@@ -1006,19 +819,11 @@ fn a_progress_box_takes_input_beside_a_box_over_its_parent_and_not_under_its_own
     assert!(!stands_beside(Caption::Help, false, false), "a sheet");
     assert!(!stands_beside(Caption::Window, false, false));
 
-    let slots = [
-        (MAIN, false),
-        (PROGRESS, false),
-        (SHEET, false),
-        (FAILED, true),
-    ];
+    let slots = [(MAIN, false), (PROGRESS, false), (SHEET, false), (FAILED, true)];
     let modal = modal_over(PROGRESS, true, slots.into_iter(), parent);
     assert_eq!(modal, None, "the box over the main window leaves it free");
     for ev in [Event::Pointer(PointerInput::Leave), Event::CloseRequest] {
-        assert!(
-            !input_blocked(&ev, modal, PROGRESS, false),
-            "{ev:?} arrives"
-        );
+        assert!(!input_blocked(&ev, modal, PROGRESS, false), "{ev:?} arrives");
     }
     for win in [MAIN, SHEET] {
         assert_eq!(
@@ -1028,12 +833,7 @@ fn a_progress_box_takes_input_beside_a_box_over_its_parent_and_not_under_its_own
         );
     }
 
-    let own = [
-        (MAIN, false),
-        (PROGRESS, false),
-        (FAILED, true),
-        (OWN, true),
-    ];
+    let own = [(MAIN, false), (PROGRESS, false), (FAILED, true), (OWN, true)];
     assert_eq!(
         modal_over(PROGRESS, true, own.into_iter(), parent),
         Some(OWN),
@@ -1049,25 +849,10 @@ fn a_window_is_tagged_again_as_its_password_field_comes_and_goes() {
         (None, tagged(help, true), "help", Some("help password-box")),
         (None, tagged(plain, false), "", None),
         (Some((help, true)), tagged(help, true), "help", None),
-        (
-            Some((help, true)),
-            tagged(help, false),
-            "help",
-            Some("help"),
-        ),
+        (Some((help, true)), tagged(help, false), "help", Some("help")),
         (Some((plain, true)), tagged(plain, false), "", Some("")),
-        (
-            Some((plain, false)),
-            tagged(plain, true),
-            "",
-            Some("password-box"),
-        ),
-        (
-            Some((plain, false)),
-            tagged(help, false),
-            "help",
-            Some("help"),
-        ),
+        (Some((plain, false)), tagged(plain, true), "", Some("password-box")),
+        (Some((plain, false)), tagged(help, false), "help", Some("help")),
     ] {
         let was = was.map(|(caption, password)| tagged(caption, password));
         let tag = retag(was, now, || own.to_string());
@@ -1095,14 +880,8 @@ fn a_child_whose_parent_window_leaves_is_asked_to_close_once() {
     let open = [MAIN, FIND, SHEET, ADVANCED];
     let left = [MAIN, FIND, ADVANCED];
     assert_eq!(orphaned(&open, &left, parent), vec![ADVANCED]);
-    assert!(
-        orphaned(&left, &left, parent).is_empty(),
-        "asked once, while its parent stays gone"
-    );
-    assert!(
-        orphaned(&open, &[MAIN, FIND], parent).is_empty(),
-        "the box left with its sheet"
-    );
+    assert!(orphaned(&left, &left, parent).is_empty(), "asked once, while its parent stays gone");
+    assert!(orphaned(&open, &[MAIN, FIND], parent).is_empty(), "the box left with its sheet");
     let moved = |w: WinId| (w != MAIN).then_some(MAIN);
     assert!(
         orphaned(&open, &left, moved).is_empty(),
@@ -1125,16 +904,10 @@ fn only_the_windows_a_reply_draws_again_are_read_again() {
     let own = Reply::redraw();
     assert!(redraws(&own, WinId::named("dlg"), WinId::named("dlg")));
     assert!(!redraws(&own, WinId::named("dlg"), MAIN), "another window");
-    let named = Reply {
-        redraw_wins: vec![MAIN],
-        ..Reply::none()
-    };
+    let named = Reply { redraw_wins: vec![MAIN], ..Reply::none() };
     assert!(redraws(&named, WinId::named("dlg"), MAIN));
     assert!(!redraws(&named, WinId::named("dlg"), WinId::named("dlg")));
-    let all = Reply {
-        redraw_all: true,
-        ..Reply::none()
-    };
+    let all = Reply { redraw_all: true, ..Reply::none() };
     assert!(redraws(&all, WinId::named("dlg"), MAIN));
 }
 
@@ -1144,11 +917,7 @@ fn a_file_uri_names_a_local_absolute_path_only() {
         file://other/etc/passwd\r\nfile://host\r\nfile:relative\r\n";
     assert_eq!(
         reprisefs::fileclip::decode(URI_LIST, list).paths,
-        vec![
-            PathBuf::from("/tmp/a b"),
-            PathBuf::from("/etc/x"),
-            PathBuf::from("/y")
-        ]
+        vec![PathBuf::from("/tmp/a b"), PathBuf::from("/etc/x"), PathBuf::from("/y")]
     );
 }
 
@@ -1162,23 +931,9 @@ fn a_modal_child_refuses_drags_over_the_windows_behind_it() {
         action: None,
         own: false,
     };
-    let motion = Event::DragMotion {
-        x: 0,
-        y: 0,
-        action: None,
-    };
-    assert!(input_blocked(
-        &enter,
-        Some(WinId::named("error")),
-        MAIN,
-        false
-    ));
-    assert!(input_blocked(
-        &motion,
-        Some(WinId::named("error")),
-        MAIN,
-        false
-    ));
+    let motion = Event::DragMotion { x: 0, y: 0, action: None };
+    assert!(input_blocked(&enter, Some(WinId::named("error")), MAIN, false));
+    assert!(input_blocked(&motion, Some(WinId::named("error")), MAIN, false));
     let drop = Event::DragDrop {
         x: 0,
         y: 0,
@@ -1187,18 +942,8 @@ fn a_modal_child_refuses_drags_over_the_windows_behind_it() {
         source: Actions::ALL,
         drop: crate::DropId(0),
     };
-    assert!(input_blocked(
-        &drop,
-        Some(WinId::named("error")),
-        MAIN,
-        false
-    ));
-    assert!(!input_blocked(
-        &enter,
-        Some(WinId::named("error")),
-        WinId::named("error"),
-        false
-    ));
+    assert!(input_blocked(&drop, Some(WinId::named("error")), MAIN, false));
+    assert!(!input_blocked(&enter, Some(WinId::named("error")), WinId::named("error"), false));
     assert!(!input_blocked(
         &Event::DragLeave { landed: None },
         Some(WinId::named("error")),
@@ -1234,10 +979,7 @@ fn the_newest_modal_child_is_the_one_that_gates() {
         (WinId::named("error"), true),
     ];
     assert_eq!(top_modal(slots.into_iter()), Some(WinId::named("error")));
-    assert_eq!(
-        top_modal(slots[..3].iter().copied()),
-        Some(WinId::named("open"))
-    );
+    assert_eq!(top_modal(slots[..3].iter().copied()), Some(WinId::named("open")));
     assert_eq!(top_modal([(MAIN, false)].into_iter()), None);
 }
 
@@ -1250,17 +992,10 @@ fn a_modal_child_gates_only_the_windows_it_sits_over() {
         SECOND => None,
         _ => Some(MAIN),
     };
-    assert_eq!(
-        root_of(WinId::named("confirm"), parent),
-        WinId::named("second")
-    );
+    assert_eq!(root_of(WinId::named("confirm"), parent), WinId::named("second"));
     assert_eq!(root_of(WinId::named("find"), parent), MAIN);
     assert_eq!(root_of(MAIN, parent), MAIN);
-    let slots = [
-        (MAIN, false),
-        (WinId::named("second"), false),
-        (WinId::named("confirm"), true),
-    ];
+    let slots = [(MAIN, false), (WinId::named("second"), false), (WinId::named("confirm"), true)];
     assert_eq!(modal_over(MAIN, false, slots.into_iter(), parent), None);
     assert_eq!(
         modal_over(WinId::named("second"), false, slots.into_iter(), parent),
@@ -1280,11 +1015,7 @@ fn a_modal_child_covers_the_windows_it_newly_gates() {
     let boxed = [(MAIN, Some(ERROR)), (LAYOUT, Some(ERROR)), (ERROR, None)];
     assert_eq!(newly_covered(&free, &boxed), vec![MAIN, LAYOUT]);
     let dialog = [(MAIN, Some(LAYOUT)), (LAYOUT, None)];
-    assert_eq!(
-        newly_covered(&dialog, &boxed),
-        vec![LAYOUT],
-        "the main window was gated already"
-    );
+    assert_eq!(newly_covered(&dialog, &boxed), vec![LAYOUT], "the main window was gated already");
     assert!(newly_covered(&boxed, &dialog).is_empty(), "the box closed");
     assert!(newly_covered(&boxed, &boxed).is_empty());
 }
@@ -1309,23 +1040,11 @@ fn a_child_opened_while_the_main_window_is_hidden_goes_under_it_once_it_maps() {
         None,
         "hidden: it stays unparented, with no request"
     );
-    assert_eq!(
-        reparent_to(set, Some(MAIN), Some(false)),
-        None,
-        "shown, not mapped yet"
-    );
+    assert_eq!(reparent_to(set, Some(MAIN), Some(false)), None, "shown, not mapped yet");
     let set = reparent_to(set, Some(MAIN), Some(true)).expect("mapped: it moves");
     assert_eq!(set, Some(MAIN));
-    assert_eq!(
-        reparent_to(set, Some(MAIN), Some(true)),
-        None,
-        "under it already"
-    );
-    assert_eq!(
-        reparent_to(set, None, None),
-        Some(None),
-        "no parent wanted: unparented"
-    );
+    assert_eq!(reparent_to(set, Some(MAIN), Some(true)), None, "under it already");
+    assert_eq!(reparent_to(set, None, None), Some(None), "no parent wanted: unparented");
 }
 
 #[test]
@@ -1364,18 +1083,12 @@ fn a_flyout_is_made_dropped_or_left() {
         panel: None,
         by_key: false,
     };
-    assert_eq!(
-        flyout_wanted(Some(f.clone()), None),
-        (None, Some(f.clone()))
-    );
+    assert_eq!(flyout_wanted(Some(f.clone()), None), (None, Some(f.clone())));
     assert_eq!(
         flyout_wanted(None, Some(WinId::named("flyout"))),
         (Some(WinId::named("flyout")), None)
     );
-    assert_eq!(
-        flyout_wanted(Some(f.clone()), Some(WinId::named("flyout"))),
-        (None, None)
-    );
+    assert_eq!(flyout_wanted(Some(f.clone()), Some(WinId::named("flyout"))), (None, None));
     let g = Flyout {
         id: WinId::named("other"),
         at: (0, 0),
@@ -1392,21 +1105,9 @@ fn a_flyout_is_made_dropped_or_left() {
 #[test]
 fn a_flyout_shows_its_keyboard_cues_after_a_key_or_a_tray_click_by_key() {
     use reprisekit::cues::Cues;
-    assert_eq!(
-        flyout_cues(false, false),
-        Cues::NONE,
-        "opened by the pointer"
-    );
-    assert_eq!(
-        flyout_cues(true, false),
-        Cues::ALL,
-        "the last input here a key"
-    );
-    assert_eq!(
-        flyout_cues(false, true),
-        Cues::ALL,
-        "the tray click came by key"
-    );
+    assert_eq!(flyout_cues(false, false), Cues::NONE, "opened by the pointer");
+    assert_eq!(flyout_cues(true, false), Cues::ALL, "the last input here a key");
+    assert_eq!(flyout_cues(false, true), Cues::ALL, "the tray click came by key");
 }
 
 #[test]
@@ -1427,10 +1128,7 @@ fn the_flyout_goes_on_the_output_under_its_point() {
 fn a_flyout_point_on_no_known_output_moves_into_the_output_it_enters() {
     let (i, mut p) = FlyoutPoint::place(&[], (2000, 1050));
     assert_eq!((i, p.anchor((1280, 1024))), (None, (2000, 1050)));
-    assert!(
-        p.entered((1920, 0), (1280, 1080)),
-        "the first output entered places it"
-    );
+    assert!(p.entered((1920, 0), (1280, 1080)), "the first output entered places it");
     assert_eq!(p.anchor((1280, 1080)), (80, 1050));
     assert!(!p.entered((0, 0), (1920, 1080)), "a later enter leaves it");
     assert_eq!(p.anchor((1280, 1080)), (80, 1050));
@@ -1444,29 +1142,13 @@ fn a_flyouts_point_keeps_its_place_on_the_taskbar_when_the_output_changes_size()
         (767, 517),
         "as far from the bottom right corner at scale 2"
     );
-    assert_eq!(
-        tray.anchor((1920, 1080)),
-        (1727, 1057),
-        "and back at scale 1"
-    );
+    assert_eq!(tray.anchor((1920, 1080)), (1727, 1057), "and back at scale 1");
     let top = FlyoutPoint::on_output((40, 25), (1920, 1080));
-    assert_eq!(
-        top.anchor((960, 540)),
-        (40, 25),
-        "a top bar's start keeps the top left corner"
-    );
+    assert_eq!(top.anchor((960, 540)), (40, 25), "a top bar's start keeps the top left corner");
     let near = FlyoutPoint::on_output((900, 25), (1920, 1080));
-    assert_eq!(
-        near.anchor((768, 432)),
-        (767, 25),
-        "a shrink keeps it inside the canvas"
-    );
+    assert_eq!(near.anchor((768, 432)), (767, 25), "a shrink keeps it inside the canvas");
     assert_eq!(near.anchor((960, 540)), (900, 25));
-    assert_eq!(
-        near.anchor((1920, 1080)),
-        (900, 25),
-        "a round trip lands where it opened"
-    );
+    assert_eq!(near.anchor((1920, 1080)), (900, 25), "a round trip lands where it opened");
 }
 
 #[test]
@@ -1482,11 +1164,7 @@ fn a_configure_at_a_new_size_moves_the_flyouts_anchor_for_the_program() {
     ctx.size = (1920, 1080);
     assert_eq!(ctx.anchor(), (1727, 1057));
     ctx.size = (960, 540);
-    assert_eq!(
-        ctx.anchor(),
-        (767, 517),
-        "the size the program is handed moves it"
-    );
+    assert_eq!(ctx.anchor(), (767, 517), "the size the program is handed moves it");
 }
 
 #[test]
@@ -1516,18 +1194,9 @@ fn a_size_the_program_picked_outlasts_a_repeated_configure() {
 
 #[test]
 fn an_open_window_takes_what_its_program_asks() {
-    assert_eq!(
-        regrown((398, 424), None, (398, 424), Some((597, 636)), None),
-        ((597, 636), None)
-    );
-    assert_eq!(
-        regrown((900, 700), None, (816, 792), None, None),
-        ((900, 792), Some((900, 700)))
-    );
-    assert_eq!(
-        regrown((900, 900), None, (816, 792), None, None),
-        ((900, 900), None)
-    );
+    assert_eq!(regrown((398, 424), None, (398, 424), Some((597, 636)), None), ((597, 636), None));
+    assert_eq!(regrown((900, 700), None, (816, 792), None, None), ((900, 792), Some((900, 700))));
+    assert_eq!(regrown((900, 900), None, (816, 792), None, None), ((900, 900), None));
     assert_eq!(
         regrown((1088, 1000), None, (544, 528), None, Some((760, 680))),
         ((760, 680), None),
@@ -1560,20 +1229,12 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     let at200 = at100.refitted(min200, None, Some((1088, 1056)), 200);
     assert_eq!(at200.size, (1088, 1002));
     let at200 = at200.configured(ask(996, 576), Some((1904, 976)), false, false);
-    assert_eq!(
-        at200.size,
-        (1088, 976),
-        "the taller taskbar's bounds hold it"
-    );
+    assert_eq!(at200.size, (1088, 976), "the taller taskbar's bounds hold it");
     let at200 = at200.configured(ask(1088, 976), None, false, false);
     assert_eq!(at200.size, (1088, 976));
 
     let back = at200.refitted(min100, None, Some((948, 532)), 100);
-    assert_eq!(
-        back.size,
-        (996, 576),
-        "100% gives back the size the user gave"
-    );
+    assert_eq!(back.size, (996, 576), "100% gives back the size the user gave");
     let back = back.configured(ask(1088, 976), Some((1904, 1002)), false, false);
     assert_eq!(back.size, (996, 576));
     assert_eq!(back.given, None);
@@ -1585,10 +1246,7 @@ fn a_size_the_user_gave_comes_back_when_the_text_size_does() {
     assert_eq!(at200.refitted(min100, None, None, 100).size, (996, 576));
 
     let dragged = at200.configured(ask(1200, 990), None, true, false);
-    assert_eq!(
-        dragged.given, None,
-        "a resize drag gives the window a new size"
-    );
+    assert_eq!(dragged.given, None, "a resize drag gives the window a new size");
     assert_eq!(dragged.refitted(min100, None, None, 100).size, (1200, 990));
 }
 
@@ -1611,22 +1269,14 @@ fn a_size_the_compositor_gave_scales_with_the_text_size_and_comes_back() {
     assert!(!kept.at_pick());
     let min = (313, 1);
     let at200 = kept.refitted(min, None, Some((1584, 940)), 200);
-    assert_eq!(
-        at200.size,
-        (1568, 916),
-        "twice the kept size, short of the pick"
-    );
+    assert_eq!(at200.size, (1568, 916), "twice the kept size, short of the pick");
     let at150 = kept.refitted(min, None, Some((1188, 705)), 150);
     assert_eq!(at150.size, (1176, 687));
     let back = at200.refitted(min, None, Some((792, 470)), 100);
     assert_eq!(back.size, (784, 458), "the kept size again");
     assert_eq!(back.given, None);
     let past = kept.refitted(min, None, Some((1000, 600)), 200);
-    assert_eq!(
-        past.size,
-        (1000, 600),
-        "the pick, under twice the kept size"
-    );
+    assert_eq!(past.size, (1000, 600), "the pick, under twice the kept size");
 }
 
 /// The hand-made size is larger than the picks at 100% and at 150%.
@@ -1761,11 +1411,7 @@ fn a_size_the_bounds_cut_stays_the_users() {
     let repeated = sized.configured(ask(1000, 600), SCALE2, false, false);
     assert_eq!(repeated.size, (944, 462));
     let back = repeated.configured(ask(1000, 600), SCALE1, false, false);
-    assert_eq!(
-        back.size,
-        (944, 462),
-        "944x462 under a repeated ask, not 1904x1002"
-    );
+    assert_eq!(back.size, (944, 462), "944x462 under a repeated ask, not 1904x1002");
 }
 
 #[test]
@@ -1880,10 +1526,7 @@ fn a_new_pick_cut_by_the_bounds_is_held() {
 #[test]
 fn a_window_grown_past_new_bounds_is_held_inside_them() {
     let (pick, now) = ((760, 680), Some((1912, 990)));
-    assert_eq!(
-        rebounded((1088, 1016), pick, (false, false), now),
-        (1088, 990)
-    );
+    assert_eq!(rebounded((1088, 1016), pick, (false, false), now), (1088, 990));
 }
 
 /// The width is the compositor's; the height is the pick, cut by the bounds.
@@ -1975,11 +1618,7 @@ fn a_maximize_same_bounds_or_a_later_configure_asking_the_size_the_window_left_t
     };
     let maxed = grown.configured((Some(378), Some(464)), Some((954, 464)), false, true);
     assert_eq!(maxed.size, (378, 464), "a maximize");
-    let bounded = Fit {
-        size: (584, 464),
-        bounds: Some((954, 464)),
-        ..grown
-    };
+    let bounded = Fit { size: (584, 464), bounds: Some((954, 464)), ..grown };
     let kept = bounded.configured((Some(378), Some(464)), Some((954, 464)), false, false);
     assert_eq!(kept.size, (378, 464), "a configure under the same bounds");
     let later = grown.configured((None, None), Some((954, 478)), false, false);
@@ -2015,16 +1654,8 @@ fn settings_opened(bounds: (i32, i32)) -> Fit {
 /// its last ask.
 fn switched(fit: Fit, bounds: (i32, i32)) -> Fit {
     let last = fit.asked.1.expect("asked a height");
-    let asked = (
-        fit.asked.0,
-        Some(if fit.size.1 > bounds.1 {
-            bounds.1
-        } else {
-            last
-        }),
-    );
-    fit.configured(asked, Some(bounds), false, false)
-        .configured(asked, None, false, false)
+    let asked = (fit.asked.0, Some(if fit.size.1 > bounds.1 { bounds.1 } else { last }));
+    fit.configured(asked, Some(bounds), false, false).configured(asked, None, false, false)
 }
 
 #[test]
@@ -2061,10 +1692,7 @@ fn an_interface_switch_leaves_a_window_inside_its_bounds_at_its_size() {
         text: 100,
     }
     .configured((None, None), Some(classic), false, false);
-    assert_eq!(
-        fit.configured((None, None), Some(glass), false, false).size,
-        (552, 532)
-    );
+    assert_eq!(fit.configured((None, None), Some(glass), false, false).size, (552, 532));
 }
 
 /// A side the compositor asks for (maximized, fullscreen) is its own.
@@ -2073,14 +1701,8 @@ fn a_size_the_window_picks_stays_inside_the_bounds() {
     let bounds = Some((1914, 1026));
     assert_eq!(held_size((1200, 1300), (None, None), bounds), (1200, 1026));
     assert_eq!(held_size((2100, 900), (None, None), bounds), (1914, 900));
-    assert_eq!(
-        held_size((1920, 1080), (Some(1920), Some(1080)), bounds),
-        (1920, 1080)
-    );
-    assert_eq!(
-        held_size((1200, 1300), (Some(1200), None), bounds),
-        (1200, 1026)
-    );
+    assert_eq!(held_size((1920, 1080), (Some(1920), Some(1080)), bounds), (1920, 1080));
+    assert_eq!(held_size((1200, 1300), (Some(1200), None), bounds), (1200, 1026));
     assert_eq!(held_size((1200, 1300), (None, None), None), (1200, 1300));
 }
 
@@ -2090,23 +1712,14 @@ fn a_kept_canvas_copies_what_the_buffer_missed_over_the_last_two_frames() {
     let (a, b, c) = ((0, 0, 4, 4), (10, 0, 2, 2), (20, 4, 6, 6));
     assert_eq!(stale_copy(&mut stale, 0, true, Some(vec![a])), None);
     assert_eq!(stale_copy(&mut stale, 1, true, Some(vec![b])), None);
-    assert_eq!(
-        stale_copy(&mut stale, 0, false, Some(vec![c])),
-        Some(vec![b, c])
-    );
-    assert_eq!(
-        stale_copy(&mut stale, 1, false, Some(vec![])),
-        Some(vec![c])
-    );
+    assert_eq!(stale_copy(&mut stale, 0, false, Some(vec![c])), Some(vec![b, c]));
+    assert_eq!(stale_copy(&mut stale, 1, false, Some(vec![])), Some(vec![c]));
     assert_eq!(
         stale_copy(&mut stale, 1, false, Some(vec![a])),
         Some(vec![a]),
         "a buffer drawn twice running lags only the new damage"
     );
-    assert_eq!(
-        stale_copy(&mut stale, 0, false, Some(vec![])),
-        Some(vec![a])
-    );
+    assert_eq!(stale_copy(&mut stale, 0, false, Some(vec![])), Some(vec![a]));
 }
 
 #[test]
@@ -2124,10 +1737,7 @@ fn a_new_buffer_or_a_canvas_drawn_whole_copies_whole() {
         None,
         "the buffer missed a frame drawn whole"
     );
-    assert_eq!(
-        stale_copy(&mut stale, 0, false, Some(vec![a])),
-        Some(vec![a])
-    );
+    assert_eq!(stale_copy(&mut stale, 0, false, Some(vec![a])), Some(vec![a]));
 }
 
 #[test]
@@ -2139,9 +1749,7 @@ fn a_buffer_left_unused_lags_at_most_32_rects_covering_every_frame() {
     let rects = stale[1].clone().expect("rects");
     assert!(rects.len() <= 32, "{} rects", rects.len());
     let covered = |px: i32, py: i32| {
-        rects
-            .iter()
-            .any(|&(x, y, w, h)| (x..x + w).contains(&px) && (y..y + h).contains(&py))
+        rects.iter().any(|&(x, y, w, h)| (x..x + w).contains(&px) && (y..y + h).contains(&py))
     };
     assert!((0..100).all(|i| covered(i, 2 * i)));
 }
@@ -2150,16 +1758,9 @@ fn a_buffer_left_unused_lags_at_most_32_rects_covering_every_frame() {
 fn rect_copies_touch_only_the_rects_inside_the_buffer() {
     let pixels: Vec<u32> = (1..=12).collect();
     let mut target = [0u8; 48];
-    copy_rects(
-        &mut target,
-        &pixels,
-        4,
-        Some(&[(1, 1, 2, 1), (3, 2, 5, 9), (-2, -2, 3, 3)]),
-    );
-    let got: Vec<u32> = target
-        .chunks(4)
-        .map(|b| u32::from_le_bytes(b.try_into().unwrap()))
-        .collect();
+    copy_rects(&mut target, &pixels, 4, Some(&[(1, 1, 2, 1), (3, 2, 5, 9), (-2, -2, 3, 3)]));
+    let got: Vec<u32> =
+        target.chunks(4).map(|b| u32::from_le_bytes(b.try_into().unwrap())).collect();
     assert_eq!(got, [1, 0, 0, 0, 0, 6, 7, 0, 0, 0, 0, 12]);
     copy_rects(&mut target, &pixels, 4, None);
     assert_eq!(target[44..], 12u32.to_le_bytes());
@@ -2175,12 +1776,7 @@ fn the_frame_check_finds_a_rect_the_buffer_missed() {
     let row = Rect::new(4, 2, 6, 3);
     whole.fill_rect(row, reprisekit::theme::Color::rgb(1, 2, 3));
     assert_eq!(differs_in(&buffer, &whole), row);
-    copy_rects(
-        &mut buffer,
-        &whole.pixels,
-        40,
-        Some(&buffer_damage(&[row], 2)),
-    );
+    copy_rects(&mut buffer, &whole.pixels, 40, Some(&buffer_damage(&[row], 2)));
     assert!(differs_in(&buffer, &whole).is_empty());
 }
 
@@ -2197,10 +1793,7 @@ fn a_rect_another_holds_is_listed_once() {
     let mut stale = [Some(vec![]), Some(vec![])];
     let (meter, light) = ((10, 10, 4, 40), (10, 20, 4, 4));
     stale_copy(&mut stale, 0, false, Some(vec![light, meter]));
-    assert_eq!(
-        stale_copy(&mut stale, 1, false, Some(vec![meter])),
-        Some(vec![meter])
-    );
+    assert_eq!(stale_copy(&mut stale, 1, false, Some(vec![meter])), Some(vec![meter]));
 }
 
 #[test]
@@ -2215,13 +1808,7 @@ fn pixels_land_in_shm_byte_order() {
 }
 
 fn child(id: WinId) -> Child {
-    Child {
-        id,
-        title: format!("{id:?}"),
-        size: (300, 150),
-        fixed: true,
-        modal: false,
-    }
+    Child { id, title: format!("{id:?}"), size: (300, 150), fixed: true, modal: false }
 }
 
 #[test]
@@ -2239,9 +1826,7 @@ fn a_paste_writer_that_never_writes_is_dropped_at_the_timeout() {
     );
     let mut got = None;
     for _ in 0..10 {
-        event_loop
-            .dispatch(Duration::from_millis(20), &mut got)
-            .expect("dispatch");
+        event_loop.dispatch(Duration::from_millis(20), &mut got).expect("dispatch");
     }
     let err = writer.write(b"x").expect_err("the read end is closed");
     assert_eq!(err.kind(), ErrorKind::BrokenPipe);
@@ -2288,10 +1873,7 @@ fn only_the_keyboards_window_blinks_its_caret_and_a_waiting_tip_blinks_anywhere(
         !takes_blinks(MAIN, turns, false, Some(find)),
         "a caret in a window without the keyboard"
     );
-    assert!(
-        !takes_blinks(MAIN, turns, false, None),
-        "nothing has the keyboard"
-    );
+    assert!(!takes_blinks(MAIN, turns, false, None), "nothing has the keyboard");
     assert!(takes_blinks(MAIN, None, true, None), "a label tip waits");
     assert!(!takes_blinks(MAIN, None, false, Some(MAIN)));
 
@@ -2398,9 +1980,7 @@ fn a_ping_from_another_thread_wakes_the_loop() {
     });
 
     for _ in 0..20 {
-        event_loop
-            .dispatch(Duration::from_millis(50), &mut ())
-            .expect("dispatch");
+        event_loop.dispatch(Duration::from_millis(50), &mut ()).expect("dispatch");
         if woke.load(Ordering::SeqCst) {
             return;
         }
@@ -2454,12 +2034,7 @@ fn a_panicking_step_rescues_its_data_before_the_panic_goes_on() {
 
 #[test]
 fn only_a_window_without_a_caption_asks_for_no_frame() {
-    for c in [
-        Caption::Window,
-        Caption::Prompt,
-        Caption::Help,
-        Caption::Fixed,
-    ] {
+    for c in [Caption::Window, Caption::Prompt, Caption::Help, Caption::Fixed] {
         assert_eq!(decorations(c), WindowDecorations::RequestServer, "{c:?}");
         assert_eq!(decoration_mode(c), DecorationMode::Server, "{c:?}");
     }
@@ -2508,10 +2083,7 @@ fn a_fixed_window_cut_by_its_bounds_regrows_when_they_grow() {
         text: 100,
     };
     let sized = sized.refitted((544, 300), None, Some((948, 532)), 100);
-    assert_eq!(
-        sized.configured(ask(600, 400), big, false, false).size,
-        (600, 400)
-    );
+    assert_eq!(sized.configured(ask(600, 400), big, false, false).size, (600, 400));
 }
 
 #[test]
@@ -2525,10 +2097,7 @@ fn a_toplevel_the_keyboard_left_draws_inactive_until_the_keyboard_or_a_new_activ
 
     a.left();
     a.configured(true);
-    assert!(
-        !a.shows(),
-        "a configure keeping it activated keeps it inactive"
-    );
+    assert!(!a.shows(), "a configure keeping it activated keeps it inactive");
     a.configured(false);
     a.configured(true);
     assert!(a.shows(), "a new activation turns it active");
@@ -2543,13 +2112,7 @@ fn a_toplevel_the_keyboard_left_draws_inactive_until_the_keyboard_or_a_new_activ
 /// A theme whose one icon is a solid 0xff20_8040 square at 16 to 64 px.
 pub(crate) fn one_icon_theme(root: &std::path::Path, name: &str) -> IconCache {
     let theme = root.join("flat");
-    let dirs = [
-        "16x16/apps",
-        "24x24/apps",
-        "32x32/apps",
-        "48x48/apps",
-        "64x64/apps",
-    ];
+    let dirs = ["16x16/apps", "24x24/apps", "32x32/apps", "48x48/apps", "64x64/apps"];
     let mut index = format!("[Icon Theme]\nName=Flat\nDirectories={}\n", dirs.join(","));
     for (d, px) in dirs.iter().zip([16u32, 24, 32, 48, 64]) {
         index += &format!("\n[{d}]\nSize={px}\nType=Fixed\n");
@@ -2565,12 +2128,7 @@ pub(crate) fn one_icon_theme(root: &std::path::Path, name: &str) -> IconCache {
 
 fn box_ctx(icons: IconCache) -> Ctx {
     let theme = Theme::default();
-    Ctx::new(
-        theme.clone(),
-        Rc::new(TextRenderer::load(&theme.fonts)),
-        icons,
-        Waker::noop(),
-    )
+    Ctx::new(theme.clone(), Rc::new(TextRenderer::load(&theme.fonts)), icons, Waker::noop())
 }
 
 #[test]
@@ -2580,10 +2138,7 @@ fn a_box_icon_the_theme_carries_is_the_theme_s_picture() {
     let icon = ctx.box_icon(ERROR_ICON);
     assert_ne!(icon, reprisekit::art::standin::draw(ERROR_ICON, 32, 1));
     assert_eq!((icon.width, icon.height), (32, 32));
-    assert!(
-        icon.pixels.iter().all(|&p| p == 0xff20_8040),
-        "the theme's square"
-    );
+    assert!(icon.pixels.iter().all(|&p| p == 0xff20_8040), "the theme's square");
 }
 
 #[test]
@@ -2593,10 +2148,7 @@ fn a_box_icon_at_scale_2_is_64_device_px() {
     ctx.icons.set_scale(2);
     let icon = ctx.box_icon(ERROR_ICON);
     assert_eq!((icon.device_size(), icon.scale()), ((64, 64), 2));
-    assert!(
-        icon.pixels.iter().all(|&p| p == 0xff20_8040),
-        "the theme's square"
-    );
+    assert!(icon.pixels.iter().all(|&p| p == 0xff20_8040), "the theme's square");
     let standin = ctx.box_icon(QUESTION_ICON);
     assert_eq!((standin.device_size(), standin.scale()), ((64, 64), 2));
 }

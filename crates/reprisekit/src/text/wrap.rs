@@ -15,9 +15,7 @@ pub fn wrap_bold(
     let lang = text.lang_for(body);
     let text = text.pinned(lang);
     let space = text.advance(' ', bold, size);
-    let lines = wrap_by(body, max_w, space, usize::MAX, |w| {
-        text.measure(w, bold, size)
-    });
+    let lines = wrap_by(body, max_w, space, usize::MAX, |w| text.measure(w, bold, size));
     cuts(lines, lang)
 }
 
@@ -34,9 +32,8 @@ pub fn wrap_capped(
     let lang = text.lang_for(body);
     let text = text.pinned(lang);
     let space = text.advance(' ', bold, size);
-    let mut lines = wrap_by(body, max_w, space, max.saturating_add(1), |w| {
-        text.measure(w, bold, size)
-    });
+    let mut lines =
+        wrap_by(body, max_w, space, max.saturating_add(1), |w| text.measure(w, bold, size));
     if lines.len() > max {
         lines.truncate(max);
         if let Some(last) = lines.last_mut() {
@@ -50,18 +47,11 @@ pub fn wrap_capped(
 }
 
 fn cuts(lines: Vec<String>, lang: Option<Lang>) -> Vec<Cut<'static>> {
-    (lines.into_iter())
-        .map(|l| Cut {
-            text: l.into(),
-            lang,
-        })
-        .collect()
+    (lines.into_iter()).map(|l| Cut { text: l.into(), lang }).collect()
 }
 
 pub fn wrap_chars(body: &str, cols: usize) -> Vec<String> {
-    wrap_by(body, cols as i32, 1, usize::MAX, |w| {
-        w.chars().count() as i32
-    })
+    wrap_by(body, cols as i32, 1, usize::MAX, |w| w.chars().count() as i32)
 }
 
 /// Stops once it holds `cap` lines.

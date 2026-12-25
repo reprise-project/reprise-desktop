@@ -44,9 +44,7 @@ impl Need {
     /// `power_icon`: `[power] always_show_icon`, which wants the icon without a battery too.
     fn met(self, root: &Path, power_icon: bool) -> bool {
         match self {
-            Need::Adapter => names(&root.join("sys/class/bluetooth"))
-                .iter()
-                .any(|n| is_adapter(n)),
+            Need::Adapter => names(&root.join("sys/class/bluetooth")).iter().any(|n| is_adapter(n)),
             Need::Battery if power_icon => true,
             Need::Battery => {
                 let class = root.join("sys/class/power_supply");
@@ -98,9 +96,7 @@ fn has_printer(saved: u64, ppds: &[String], elsewhere: bool) -> bool {
 
 fn names(dir: &Path) -> Vec<String> {
     let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    entries
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect()
+    entries.map(|e| e.file_name().to_string_lossy().into_owned()).collect()
 }
 
 /// What starts, and what this login has nothing for. An entry whose need cannot be read starts, as
@@ -132,8 +128,7 @@ fn notes_there(dir: PathBuf) -> bool {
 
 /// What starts at login, and the helpers with nothing to do yet.
 pub(super) fn split(run: Vec<Entry>, root: &Path, power_icon: bool) -> (Vec<Entry>, Vec<Entry>) {
-    run.into_iter()
-        .partition(|e| Need::of(e).is_none_or(|n| n.met(root, power_icon)))
+    run.into_iter().partition(|e| Need::of(e).is_none_or(|n| n.met(root, power_icon)))
 }
 
 /// The watches come before the first look, so what appeared since the login read is not missed.
@@ -177,11 +172,7 @@ pub(crate) fn check(state: &mut State) {
 /// The source goes once nothing waits for `need`.
 fn look(state: &mut State, need: Need) -> PostAction {
     check(state);
-    if waits(&state.helpers, need) {
-        PostAction::Continue
-    } else {
-        PostAction::Remove
-    }
+    if waits(&state.helpers, need) { PostAction::Continue } else { PostAction::Remove }
 }
 
 fn watch_devices(state: &mut State, need: Need) {
@@ -212,12 +203,7 @@ fn watch_devices(state: &mut State, need: Need) {
 
 fn printer_wants(root: &Path) -> Vec<Want> {
     (CUPS.iter().map(|cups| root.join(cups)))
-        .flat_map(|cups| {
-            [
-                want(&cups, &["printers.conf"]),
-                want(&cups.join("ppd"), &[]),
-            ]
-        })
+        .flat_map(|cups| [want(&cups, &["printers.conf"]), want(&cups.join("ppd"), &[])])
         .collect()
 }
 

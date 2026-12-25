@@ -30,11 +30,7 @@ fn row_edge(b: &BalloonLook, y: i32, h: i32) -> (i32, i32) {
     let n = b.corner.len() as i32;
     let at = |y: i32| -> i32 {
         let from_edge = y.min(h - 1 - y);
-        if from_edge < n {
-            b.corner[from_edge as usize]
-        } else {
-            0
-        }
+        if from_edge < n { b.corner[from_edge as usize] } else { 0 }
     };
     let o = at(y);
     let from_edge = y.min(h - 1 - y);
@@ -103,10 +99,7 @@ fn draw_shadow(b: &BalloonLook, sh: &BalloonShadow, c: &mut Canvas, r: Rect, tai
     let (tail_dev, reach) = (tail_h * unit, BalloonShadow::REACH * unit);
     let top = if tail.down { dev.y } else { dev.y - tail_dev };
     let bottom = dev.bottom() + if tail.down { tail_dev } else { 0 } + reach;
-    let (w, h) = (
-        (dev.width + reach).max(0) as usize,
-        (bottom - top).max(0) as usize,
-    );
+    let (w, h) = ((dev.width + reach).max(0) as usize, (bottom - top).max(0) as usize);
     // The outline from the bubble's top-left, device px.
     let (bw, bh) = (f64::from(dev.width), f64::from(dev.height));
     let side = f64::from(tail.x * c.scale() - dev.x);
@@ -215,21 +208,13 @@ mod tests {
             unit: 1,
             corner: 3,
             tail: (18, 12),
-            shadow: BalloonShadow {
-                opacity: 0.3,
-                blur: 1.2,
-                offset: 2.0,
-            },
+            shadow: BalloonShadow { opacity: 0.3, blur: 1.2, offset: 2.0 },
         };
         let first = kept_mask(key(200, true), || vec![1, 2, 3]);
         let again = kept_mask(key(200, true), || unreachable!("drawn again"));
         assert!(Rc::ptr_eq(&first, &again));
         let other = kept_mask(key(200, false), || vec![4]);
         assert_eq!(&other[..], [4], "another stem draws its own");
-        assert_eq!(
-            &kept_mask(key(201, true), || vec![5])[..],
-            [5],
-            "another size too"
-        );
+        assert_eq!(&kept_mask(key(201, true), || vec![5])[..], [5], "another size too");
     }
 }

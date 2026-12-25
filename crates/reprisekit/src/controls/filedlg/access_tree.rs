@@ -81,11 +81,8 @@ impl FileDlg {
         labelled(tree, filename, l);
         let complete = self.completion_layout(&lay, (!self.hosted).then_some(r));
         pathcomplete::access(&self.complete, &complete, tree, filename);
-        let accept = tree.push(
-            root,
-            "accept",
-            access::button(lay.accept, &labels.accept, true, true),
-        );
+        let accept =
+            tree.push(root, "accept", access::button(lay.accept, &labels.accept, true, true));
         let filetype = self.has_types().then(|| {
             let l = label(tree, "filetype label", lay.filetype_label, &labels.filetype);
 
@@ -101,15 +98,12 @@ impl FileDlg {
             labelled(tree, Tree::id_of(root, "filetype"), l);
             filetype
         });
-        let cancel = tree.push(
-            root,
-            "cancel",
-            access::button(lay.cancel, &cancel_label(), true, false),
-        );
-        let extra = self.extra.as_ref().and_then(|(f, _)| {
-            f.placed_at(self.extra_origin(r))
-                .access(tree, root, text, px)
-        });
+        let cancel =
+            tree.push(root, "cancel", access::button(lay.cancel, &cancel_label(), true, false));
+        let extra = self
+            .extra
+            .as_ref()
+            .and_then(|(f, _)| f.placed_at(self.extra_origin(r)).access(tree, root, text, px));
         tree.set_focus(match self.focus {
             Focus::FileName => filename,
             Focus::FileType => filetype.unwrap_or(filename),

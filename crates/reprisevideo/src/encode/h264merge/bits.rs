@@ -251,23 +251,14 @@ mod tests {
             .collect();
         rbsp.extend([0, 0]);
         let escaped = escape(&rbsp);
-        assert!(
-            !escaped
-                .windows(3)
-                .any(|w| w[0] == 0 && w[1] == 0 && w[2] <= 2)
-        );
+        assert!(!escaped.windows(3).any(|w| w[0] == 0 && w[1] == 0 && w[2] <= 2));
         assert_ne!(escaped.last(), Some(&0));
         assert_eq!(unescape(&escaped), rbsp);
     }
 
     #[test]
     fn nal_units_split_on_both_start_code_lengths() {
-        let au = [
-            0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 0x67, 1, 0, 0, 0, 0, 1, 0x68, 2, 0,
-        ];
-        assert_eq!(
-            nal_units(&au),
-            [&[9, 0xf0][..], &[0x67, 1][..], &[0x68, 2][..]]
-        );
+        let au = [0, 0, 0, 1, 9, 0xf0, 0, 0, 1, 0x67, 1, 0, 0, 0, 0, 1, 0x68, 2, 0];
+        assert_eq!(nal_units(&au), [&[9, 0xf0][..], &[0x67, 1][..], &[0x68, 2][..]]);
     }
 }

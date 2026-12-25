@@ -29,26 +29,12 @@ pub fn draw(px: i32) -> Canvas {
     let at = |pts: &[(f64, f64)]| -> Vec<(f64, f64)> {
         pts.iter().map(|&(x, y)| (x * k, y * k)).collect()
     };
-    let body = at(&[
-        (NEAR, NEAR),
-        (FAR, NEAR),
-        (FAR, FOLD_AT),
-        (FOLD_AT, FAR),
-        (NEAR, FAR),
-    ]);
-    let outline = at(&[
-        (NEAR, NEAR),
-        (FAR, NEAR),
-        (FAR, FOLD_AT),
-        (FOLD_AT, FAR),
-        (NEAR, FAR),
-        (NEAR, NEAR),
-    ]);
+    let body = at(&[(NEAR, NEAR), (FAR, NEAR), (FAR, FOLD_AT), (FOLD_AT, FAR), (NEAR, FAR)]);
+    let outline =
+        at(&[(NEAR, NEAR), (FAR, NEAR), (FAR, FOLD_AT), (FOLD_AT, FAR), (NEAR, FAR), (NEAR, NEAR)]);
     let fold = at(&[(FOLD_AT, FAR), (FOLD_AT, FOLD_AT), (FAR, FOLD_AT)]);
-    let lines: Vec<Vec<(f64, f64)>> = LINES
-        .iter()
-        .map(|&(y, to)| at(&[(4.0, y), (to, y)]))
-        .collect();
+    let lines: Vec<Vec<(f64, f64)>> =
+        LINES.iter().map(|&(y, to)| at(&[(4.0, y), (to, y)])).collect();
     let solid = |c: Color| premul(c, 255);
     let paper = [(0.0, solid(PAPER_TOP)), (1.0, solid(PAPER_FOOT))];
     let ink = |c: Color, cover: f64| shape::scale(solid(c), cover);
@@ -89,10 +75,8 @@ mod tests {
 
     #[test]
     fn the_note_icon_pins_at_every_size() {
-        let got: Vec<_> = SIZES
-            .iter()
-            .map(|&n| (format!("{n}"), crate::pins::fnv(&draw(n))))
-            .collect();
+        let got: Vec<_> =
+            SIZES.iter().map(|&n| (format!("{n}"), crate::pins::fnv(&draw(n)))).collect();
         crate::pins::check("art/noteicon", &got);
     }
 
@@ -105,11 +89,7 @@ mod tests {
             assert_eq!(alpha(&c, last, 0), 0, "{n}: top right");
             assert_eq!(alpha(&c, 0, last), 0, "{n}: bottom left");
             let past = n * 15 / 16 - 1;
-            assert_eq!(
-                alpha(&c, past, past),
-                0,
-                "{n}: the folded corner is cut away"
-            );
+            assert_eq!(alpha(&c, past, past), 0, "{n}: the folded corner is cut away");
         }
     }
 
@@ -120,10 +100,7 @@ mod tests {
             let paper = c.get(n * 3 / 16, n * 12 / 16);
             assert_eq!(paper >> 24, 255, "{n}: opaque paper");
             let (r, g, b) = ((paper >> 16) & 0xFF, (paper >> 8) & 0xFF, paper & 0xFF);
-            assert!(
-                r > 240 && g > 200 && b < 140,
-                "{n}: yellow, got {paper:08x}"
-            );
+            assert!(r > 240 && g > 200 && b < 140, "{n}: yellow, got {paper:08x}");
             let fold = c.get(n * 12 / 16, n * 12 / 16);
             assert!(
                 (fold >> 8) & 0xFF < g,
@@ -151,14 +128,9 @@ mod tests {
         for n in SIZES {
             let path = root.join(format!("{n}x{n}/apps/reprise-notes.png"));
             let file = std::fs::File::open(&path).unwrap_or_else(|e| {
-                panic!(
-                    "{}: {e}; run `cargo run -p reprisekit --example note_icon`",
-                    path.display()
-                )
+                panic!("{}: {e}; run `cargo run -p reprisekit --example note_icon`", path.display())
             });
-            let mut png = png::Decoder::new(std::io::BufReader::new(file))
-                .read_info()
-                .unwrap();
+            let mut png = png::Decoder::new(std::io::BufReader::new(file)).read_info().unwrap();
             let mut buf = vec![0; png.output_buffer_size().unwrap()];
             let info = png.next_frame(&mut buf).unwrap();
             assert_eq!((info.width, info.height), (n as u32, n as u32));

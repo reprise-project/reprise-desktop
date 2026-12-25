@@ -126,11 +126,7 @@ impl Shell {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
         let caller = lock(&self.responding).ending(hdr);
-        let ev = TrayEvent::WindowsOf {
-            pids,
-            caller,
-            reply,
-        };
+        let ev = TrayEvent::WindowsOf { pids, caller, reply };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or(0))
     }
@@ -145,11 +141,7 @@ impl Shell {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        let ev = TrayEvent::OnScreen {
-            act,
-            session,
-            reply,
-        };
+        let ev = TrayEvent::OnScreen { act, session, reply };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or(false))
     }
@@ -164,15 +156,9 @@ impl Shell {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        let caller = (act == WindowAct::EndTask)
-            .then(|| lock(&self.responding).ending(hdr))
-            .flatten();
-        let ev = TrayEvent::OnWindow {
-            id,
-            act,
-            caller,
-            reply,
-        };
+        let caller =
+            (act == WindowAct::EndTask).then(|| lock(&self.responding).ending(hdr)).flatten();
+        let ev = TrayEvent::OnWindow { id, act, caller, reply };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or(false))
     }
@@ -219,11 +205,7 @@ impl Shell {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, &hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        emit(
-            &self.events,
-            self.eventfd,
-            TrayEvent::LogOff { session, reply },
-        );
+        emit(&self.events, self.eventfd, TrayEvent::LogOff { session, reply });
         Ok(answer.recv().await.unwrap_or(false))
     }
 
@@ -237,11 +219,7 @@ impl Shell {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, &hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        emit(
-            &self.events,
-            self.eventfd,
-            TrayEvent::Disconnect { session, reply },
-        );
+        emit(&self.events, self.eventfd, TrayEvent::Disconnect { session, reply });
         Ok(answer.recv().await.unwrap_or(false))
     }
 
@@ -287,8 +265,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         session: String,
     ) -> zbus::fdo::Result<bool> {
-        self.on_screen(conn, &hdr, session, ScreenAct::Magnify)
-            .await
+        self.on_screen(conn, &hdr, session, ScreenAct::Magnify).await
     }
 
     /// As the screenshot-region bind does. False while locked, or for a `session` this compositor
@@ -299,8 +276,7 @@ impl Shell {
         #[zbus(header)] hdr: Header<'_>,
         session: String,
     ) -> zbus::fdo::Result<bool> {
-        self.on_screen(conn, &hdr, session, ScreenAct::Screenshot)
-            .await
+        self.on_screen(conn, &hdr, session, ScreenAct::Screenshot).await
     }
 
     /// As Create New Task over the caller's window, or as Start's Run... when the caller shows
@@ -340,11 +316,7 @@ impl Shell {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, &hdr).await?;
         let (reply, answer) = async_channel::bounded(1);
-        emit(
-            &self.events,
-            self.eventfd,
-            TrayEvent::SetPrimary { output, reply },
-        );
+        emit(&self.events, self.eventfd, TrayEvent::SetPrimary { output, reply });
         Ok(answer.recv().await.unwrap_or(false))
     }
 
@@ -356,11 +328,7 @@ impl Shell {
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &hdr).await?;
         let saver = saver_preview(saver).map_err(zbus::fdo::Error::InvalidArgs)?;
-        emit(
-            &self.events,
-            self.eventfd,
-            TrayEvent::PreviewScreenSaver(saver),
-        );
+        emit(&self.events, self.eventfd, TrayEvent::PreviewScreenSaver(saver));
         Ok(())
     }
 
@@ -471,11 +439,7 @@ impl Shell {
         };
         let (lineage, session) = crate::mapfocus::lineage(caller);
         let (reply, answer) = async_channel::bounded(1);
-        let ev = TrayEvent::ActivationFor {
-            lineage,
-            session,
-            reply,
-        };
+        let ev = TrayEvent::ActivationFor { lineage, session, reply };
         emit(&self.events, self.eventfd, ev);
         Ok(answer.recv().await.unwrap_or_default())
     }
@@ -518,12 +482,7 @@ impl Shell {
         }
         let (lineage, session) = crate::mapfocus::lineage(asker);
         let (reply, answer) = async_channel::bounded(1);
-        let ev = TrayEvent::Launch {
-            start,
-            lineage,
-            session,
-            reply,
-        };
+        let ev = TrayEvent::Launch { start, lineage, session, reply };
         emit(&self.events, self.eventfd, ev);
         (answer.recv().await).map_err(|_| zbus::fdo::Error::Failed("the compositor stopped".into()))
     }
@@ -539,29 +498,15 @@ impl Shell {
         self.host_only.check(conn, &hdr).await?;
         use crate::streamwindow::{lineage, read_proc};
         let own = i32::try_from(std::process::id()).unwrap_or(0);
-        let session: Vec<i32> = lineage(own, &[], read_proc)
-            .iter()
-            .map(|s| s.host)
-            .collect();
+        let session: Vec<i32> = lineage(own, &[], read_proc).iter().map(|s| s.host).collect();
         let lineages = pids
             .iter()
             .filter_map(|&p| i32::try_from(p).ok())
             .map(|p| lineage(p, &session, read_proc))
             .collect();
         let (reply, answer) = async_channel::bounded(1);
-        emit(
-            &self.events,
-            self.eventfd,
-            TrayEvent::WindowIcon {
-                lineages,
-                title,
-                reply,
-            },
-        );
-        Ok(answer
-            .recv()
-            .await
-            .unwrap_or_else(|_| reprisebus::tray::WindowIcon::wire(None)))
+        emit(&self.events, self.eventfd, TrayEvent::WindowIcon { lineages, title, reply });
+        Ok(answer.recv().await.unwrap_or_else(|_| reprisebus::tray::WindowIcon::wire(None)))
     }
 
     async fn tablet_pads(
@@ -622,11 +567,7 @@ async fn installed_caller(
     };
     asker
         .and_then(|p| i32::try_from(p).ok())
-        .filter(|&p| {
-            programs
-                .iter()
-                .any(|program| crate::inputproto::runs_installed(p, program))
-        })
+        .filter(|&p| programs.iter().any(|program| crate::inputproto::runs_installed(p, program)))
         .ok_or_else(|| zbus::fdo::Error::AccessDenied(refused.into()))
 }
 
@@ -671,11 +612,7 @@ fn saver_preview(
     }
     .clamped();
     let folder = (!p.folder.is_empty()).then(|| std::path::PathBuf::from(p.folder));
-    Ok(repriseconf::config::ScreensaverConfig {
-        kind,
-        options,
-        folder,
-    })
+    Ok(repriseconf::config::ScreensaverConfig { kind, options, folder })
 }
 
 fn sizes_now(sizes: &Sizes) -> Vec<i32> {
@@ -833,21 +770,13 @@ impl Loop {
             return;
         };
         lock(published).retain(|p| p.key != key);
-        if let Ok(iface) = self
-            .conn
-            .object_server()
-            .interface::<_, Watcher>(WATCHER_PATH)
-            .await
-        {
+        if let Ok(iface) = self.conn.object_server().interface::<_, Watcher>(WATCHER_PATH).await {
             let _ = Watcher::status_notifier_item_unregistered(iface.signal_emitter(), key).await;
         }
     }
 
     async fn notifications(&self) -> zbus::Result<InterfaceRef<Notifications>> {
-        self.conn
-            .object_server()
-            .interface::<_, Notifications>(NOTIFY_PATH)
-            .await
+        self.conn.object_server().interface::<_, Notifications>(NOTIFY_PATH).await
     }
 
     /// Notification `id`'s signals, addressed to its sender: a typed reply or token is for it alone.
@@ -877,13 +806,7 @@ impl Loop {
         let (stop, stopped) = async_channel::bounded::<()>(1);
         self.fetching.insert(
             key.clone(),
-            Fetch {
-                id: fetch,
-                reading: reading.clone(),
-                again: false,
-                retry,
-                _stop: stop,
-            },
+            Fetch { id: fetch, reading: reading.clone(), again: false, retry, _stop: stop },
         );
         let (conn, icons, sizes) = (self.conn.clone(), self.icons.clone(), self.sizes.clone());
         let (identities, apps) = (self.identities.clone(), self.apps.clone());
@@ -895,12 +818,7 @@ impl Loop {
             let read = fetch_item(&conn, &icons, &sizes, &identities, &apps, &bus, &path).await;
             let decoded = read.as_ref().is_none_or(|r| r.1);
             let item = read.map(|r| Box::new(r.0));
-            Wake::Fetched {
-                key,
-                fetch,
-                item,
-                decoded,
-            }
+            Wake::Fetched { key, fetch, item, decoded }
         };
         let read = futures_util::stream::once(read).take_until(async move {
             let _ = stopped.recv().await;
@@ -954,19 +872,12 @@ impl Loop {
             return;
         }
         let existed = self.items.insert(key, item.clone()).is_some();
-        self.emit(if existed {
-            TrayEvent::Updated(item)
-        } else {
-            TrayEvent::Added(item)
-        });
+        self.emit(if existed { TrayEvent::Updated(item) } else { TrayEvent::Added(item) });
     }
 
     /// Reads the item again, or mutes it for a while when it sends too many.
     fn item_changed(&mut self, key: String, now: Instant) {
-        let changes = self.changes.entry(key.clone()).or_insert(Changes {
-            since: now,
-            count: 0,
-        });
+        let changes = self.changes.entry(key.clone()).or_insert(Changes { since: now, count: 0 });
         if !changes.note(now) {
             self.refresh_item(&key);
             return;
@@ -982,8 +893,7 @@ impl Loop {
                 async_io::Timer::after(after).await;
                 Wake::Unmuted(key)
             };
-            self.streams
-                .push(futures_util::stream::once(unmute).boxed());
+            self.streams.push(futures_util::stream::once(unmute).boxed());
         }
     }
 
@@ -1046,16 +956,8 @@ impl Loop {
     }
 
     async fn remove_items_on(&mut self, bus: &str) {
-        let shown = self
-            .items
-            .values()
-            .filter(|i| i.service == bus)
-            .map(|i| i.id.clone());
-        let read = self
-            .fetching
-            .keys()
-            .filter(|k| split_service(k).0 == bus)
-            .cloned();
+        let shown = self.items.values().filter(|i| i.service == bus).map(|i| i.id.clone());
+        let read = self.fetching.keys().filter(|k| split_service(k).0 == bus).cloned();
         let gone: Vec<String> = shown.chain(read).collect();
         for key in gone {
             self.remove_item(&key).await;
@@ -1065,14 +967,7 @@ impl Loop {
     async fn handle_command(&mut self, cmd: TrayCommand) -> bool {
         let peer = |id: &str| self.items.get(id).cloned();
         match cmd {
-            TrayCommand::Click {
-                id,
-                x,
-                y,
-                kind,
-                token,
-                by_key,
-            } => {
+            TrayCommand::Click { id, x, y, kind, token, by_key } => {
                 if let Some(p) = peer(&id) {
                     let (conn, events, eventfd) =
                         (self.conn.clone(), self.events.clone(), self.eventfd);
@@ -1094,11 +989,7 @@ impl Loop {
                     });
                 }
             }
-            TrayCommand::Scroll {
-                id,
-                delta,
-                orientation,
-            } => {
+            TrayCommand::Scroll { id, delta, orientation } => {
                 if let Some(p) = peer(&id) {
                     let conn = self.conn.clone();
                     self.spawn(async move {
@@ -1118,18 +1009,10 @@ impl Loop {
                         Some(p) => get_layout(&conn, &p, parent).await.unwrap_or_default(),
                         None => Vec::new(),
                     };
-                    emit(
-                        &events,
-                        eventfd,
-                        TrayEvent::MenuLayout { id, parent, items },
-                    );
+                    emit(&events, eventfd, TrayEvent::MenuLayout { id, parent, items });
                 });
             }
-            TrayCommand::MenuEvent {
-                id,
-                item: node,
-                token,
-            } => {
+            TrayCommand::MenuEvent { id, item: node, token } => {
                 if let Some(p) = peer(&id) {
                     let conn = self.conn.clone();
                     self.spawn(async move {
@@ -1146,9 +1029,8 @@ impl Loop {
             }
             TrayCommand::NotResponding(hung) => {
                 lock(&self.responding).hung = hung.clone();
-                let shell = (self.conn.object_server())
-                    .interface::<_, Shell>(reprisebus::tray::PATH)
-                    .await;
+                let shell =
+                    (self.conn.object_server()).interface::<_, Shell>(reprisebus::tray::PATH).await;
                 if let Ok(iface) = shell {
                     let _ = Shell::not_responding_changed(iface.signal_emitter(), &hung).await;
                 }
@@ -1224,10 +1106,7 @@ impl Loop {
     /// For a [`HOSTED`] name. Once a connection that took one of ours lets it go, every name is
     /// asked for again.
     async fn hosted_moved(&mut self, name: &str, old_owner: &str, new_owner: &str) {
-        let ours = self
-            .conn
-            .unique_name()
-            .is_some_and(|u| u.as_str() == old_owner);
+        let ours = self.conn.unique_name().is_some_and(|u| u.as_str() == old_owner);
         if ours && !new_owner.is_empty() {
             log::warn!("tray: {new_owner} took {name}; asking again once it lets go");
             self.taken.insert(name.into(), new_owner.into());
@@ -1339,17 +1218,10 @@ impl Loop {
                     self.remove_item(&format!("{bus}{path}")).await;
                 }
                 Wake::ItemChanged(key) => self.item_changed(key, Instant::now()),
-                Wake::Fetched {
-                    key,
-                    fetch,
-                    item,
-                    decoded,
-                } => self.fetched(key, fetch, item, decoded).await,
-                Wake::Owner {
-                    name,
-                    old_owner,
-                    new_owner,
-                } => {
+                Wake::Fetched { key, fetch, item, decoded } => {
+                    self.fetched(key, fetch, item, decoded).await
+                }
+                Wake::Owner { name, old_owner, new_owner } => {
                     if new_owner.is_empty() {
                         self.left(&name).await;
                     }
@@ -1413,23 +1285,14 @@ fn pumped<T: Send + 'static>(
     .boxed()
 }
 
-const HOSTED: [&str; 5] = [
-    NOTIFY_NAME,
-    SETTINGS_NAME,
-    reprisebus::tray::NAME,
-    SCREENSAVER_NAME,
-    WATCHER_NAME,
-];
+const HOSTED: [&str; 5] =
+    [NOTIFY_NAME, SETTINGS_NAME, reprisebus::tray::NAME, SCREENSAVER_NAME, WATCHER_NAME];
 
 /// A session that defers to another Reprise session takes only names nobody holds and lets none go,
 /// so it never takes that session's notifications, tray or settings over.
 fn name_flags(defers: bool) -> zbus::fdo::RequestNameFlags {
     use zbus::fdo::RequestNameFlags;
-    if defers {
-        RequestNameFlags::DO_NOT_QUEUE
-    } else {
-        RequestNameFlags::default()
-    }
+    if defers { RequestNameFlags::DO_NOT_QUEUE } else { RequestNameFlags::default() }
 }
 
 /// For when the session given way to ended: only names nobody holds, replaceable by a later
@@ -1443,11 +1306,7 @@ fn retake_flags() -> zbus::fdo::RequestNameFlags {
 /// its holder leaves.
 fn screensaver_flags(defers: bool) -> zbus::fdo::RequestNameFlags {
     let flags = name_flags(defers);
-    if defers {
-        flags
-    } else {
-        flags.difference(zbus::fdo::RequestNameFlags::DO_NOT_QUEUE)
-    }
+    if defers { flags } else { flags.difference(zbus::fdo::RequestNameFlags::DO_NOT_QUEUE) }
 }
 
 /// On both its paths, then asks for the name.
@@ -1510,11 +1369,8 @@ struct Kept {
 async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     let (events, eventfd) = (kept.events.clone(), kept.eventfd);
     let flags = name_flags(kept.defers);
-    let (icons, senders, identities) = (
-        kept.icons.clone(),
-        kept.senders.clone(),
-        kept.identities.clone(),
-    );
+    let (icons, senders, identities) =
+        (kept.icons.clone(), kept.senders.clone(), kept.identities.clone());
     let builder = match address {
         Some(address) => zbus::connection::Builder::address(address),
         None => zbus::connection::Builder::session(),
@@ -1538,11 +1394,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         .map_err(|e| format!("DBus proxy: {e}"))?;
     if let Some(s) = signal_stream(&dbus, "NameOwnerChanged", |m| {
         let (name, old_owner, new_owner): (String, String, String) = m.body().deserialize().ok()?;
-        Some(Wake::Owner {
-            name,
-            old_owner,
-            new_owner,
-        })
+        Some(Wake::Owner { name, old_owner, new_owner })
     })
     .await
     {
@@ -1552,11 +1404,8 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     let host_name = format!("org.kde.StatusNotifierHost-{}", std::process::id());
     let (reg_tx, reg_rx) = async_channel::unbounded::<Wake>();
     let published = Arc::new(Mutex::new(Vec::new()));
-    let watcher = Watcher {
-        items: published.clone(),
-        registrations: reg_tx,
-        identities: identities.clone(),
-    };
+    let watcher =
+        Watcher { items: published.clone(), registrations: reg_tx, identities: identities.clone() };
     conn.object_server()
         .at(WATCHER_PATH, watcher)
         .await
@@ -1595,12 +1444,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     }
     let current = kept.appearance.clone();
     conn.object_server()
-        .at(
-            SETTINGS_PATH,
-            Settings {
-                current: current.clone(),
-            },
-        )
+        .at(SETTINGS_PATH, Settings { current: current.clone() })
         .await
         .map_err(|e| format!("object server (settings): {e}"))?;
     match own(&conn, SETTINGS_NAME, flags).await {
@@ -1625,15 +1469,10 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
         .await
         .map_err(|e| format!("object server (tray): {e}"))?;
     if let Err(e) = own(&conn, reprisebus::tray::NAME, flags).await {
-        log::warn!(
-            "tray: {}: {e}; Customize... reaches nobody",
-            reprisebus::tray::NAME
-        );
+        log::warn!("tray: {}: {e}; Customize... reaches nobody", reprisebus::tray::NAME);
     }
     let own_watcher = own(&conn, WATCHER_NAME, flags).await.is_ok();
-    conn.request_name(host_name.as_str())
-        .await
-        .map_err(|e| format!("host name: {e}"))?;
+    conn.request_name(host_name.as_str()).await.map_err(|e| format!("host name: {e}"))?;
 
     let (published, idle_watcher) = if own_watcher {
         log::info!("tray: hosting {WATCHER_NAME}");
@@ -1664,10 +1503,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
             reprisebus::bounded::property(&foreign, "RegisteredStatusNotifierItems")
                 .await
                 .unwrap_or_default();
-        for (bus, path) in existing
-            .iter()
-            .filter_map(|s| resolve_registration(s, None))
-        {
+        for (bus, path) in existing.iter().filter_map(|s| resolve_registration(s, None)) {
             push_known_item(&mut streams, bus, path);
         }
         (None, Some((published, reg_rx)))
@@ -1675,9 +1511,7 @@ async fn setup(kept: &Kept, address: Option<&str>) -> Result<Loop, String> {
     let watcher_proxy = Proxy::new(&conn, WATCHER_NAME, WATCHER_PATH, WATCHER_IFACE)
         .await
         .map_err(|e| format!("watcher proxy: {e}"))?;
-    let _ = watcher_proxy
-        .call_method("RegisterStatusNotifierHost", &(host_name.as_str(),))
-        .await;
+    let _ = watcher_proxy.call_method("RegisterStatusNotifierHost", &(host_name.as_str(),)).await;
 
     Ok(Loop {
         conn,

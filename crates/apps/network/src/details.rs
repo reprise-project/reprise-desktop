@@ -67,10 +67,7 @@ impl Details {
         let top = btn_y - form::BAND_ABOVE;
         form.band = Some(Rect::new(0, top, W, btn_y + BUTTON_H + MARGIN - top));
         form.focus_id("close");
-        Details {
-            form,
-            client: (W, btn_y + BUTTON_H + MARGIN),
-        }
+        Details { form, client: (W, btn_y + BUTTON_H + MARGIN) }
     }
 
     pub fn title() -> String {
@@ -100,9 +97,7 @@ fn when(secs: i64) -> String {
 /// A second name server's row has no label. `when` writes a lease time.
 fn rows(d: &nm::Device, when: &dyn Fn(i64) -> String) -> Vec<(String, String)> {
     let mut out = vec![(tr!("details-mac"), d.mac.clone())];
-    let mask = (d.ip4.as_ref())
-        .map(|ip| nm::subnet_mask(ip.prefix))
-        .unwrap_or_default();
+    let mask = (d.ip4.as_ref()).map(|ip| nm::subnet_mask(ip.prefix)).unwrap_or_default();
     let ip = d.ip4.clone().unwrap_or_default();
     out.push((tr!("details-dhcp"), yes_no(ip.dhcp)));
     out.push((tr!("details-ip"), ip.addr.clone()));
@@ -161,14 +156,8 @@ mod tests {
                 }),
             }),
             ip6: vec![
-                nm::Ip6 {
-                    addr: "2001:db8::241".into(),
-                    prefix: 64,
-                },
-                nm::Ip6 {
-                    addr: "fe80::5054:ff:fe12:3456".into(),
-                    prefix: 64,
-                },
+                nm::Ip6 { addr: "2001:db8::241".into(), prefix: 64 },
+                nm::Ip6 { addr: "fe80::5054:ff:fe12:3456".into(), prefix: 64 },
             ],
             ..nm::Device::default()
         }
@@ -192,9 +181,8 @@ mod tests {
             ("IPv6 Address", "2001:db8::241"),
             ("Link-local IPv6 Address", "fe80::5054:ff:fe12:3456"),
         ];
-        let want: Vec<(String, String)> = (want.iter())
-            .map(|(l, v)| (l.to_string(), v.to_string()))
-            .collect();
+        let want: Vec<(String, String)> =
+            (want.iter()).map(|(l, v)| (l.to_string(), v.to_string())).collect();
         assert_eq!(got, want);
     }
 
@@ -215,11 +203,7 @@ mod tests {
     #[test]
     fn close_enter_and_escape_close_the_box() {
         let mut b = Details::new(&wired());
-        for ev in [
-            form::Event::Pressed("close"),
-            form::Event::Default,
-            form::Event::Cancel,
-        ] {
+        for ev in [form::Event::Pressed("close"), form::Event::Default, form::Event::Cancel] {
             assert_eq!(b.event(ev), Outcome::Close);
         }
     }
@@ -234,10 +218,7 @@ mod tests {
             ip.dns = (0..40).map(|n| format!("10.0.0.{n}")).collect();
         }
         let capped = Details::new(&many);
-        assert_eq!(
-            capped.client.1,
-            TOP + 16 * ROW_H + BUTTON_GAP_Y + BUTTON_H + MARGIN
-        );
+        assert_eq!(capped.client.1, TOP + 16 * ROW_H + BUTTON_GAP_Y + BUTTON_H + MARGIN);
     }
 
     #[test]

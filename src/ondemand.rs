@@ -14,10 +14,7 @@ pub struct OnDemand<M> {
 
 impl<M> Default for OnDemand<M> {
     fn default() -> OnDemand<M> {
-        OnDemand {
-            start: None,
-            messages: None,
-        }
+        OnDemand { start: None, messages: None }
     }
 }
 
@@ -35,10 +32,7 @@ impl<M: Send + 'static> OnDemand<M> {
                 .map(drop)
                 .inspect_err(|e| log::warn!("no {thread} thread: {e}"))
         };
-        OnDemand {
-            start: Some(Box::new(start)),
-            messages: None,
-        }
+        OnDemand { start: Some(Box::new(start)), messages: None }
     }
 
     /// Start the thread when `on` and none runs; close its receiver when not.
@@ -74,10 +68,7 @@ impl<M: Send + 'static> OnDemand<M> {
             let _ = starts.send(messages);
             Ok(())
         };
-        let watcher = OnDemand {
-            start: Some(Box::new(start)),
-            messages: None,
-        };
+        let watcher = OnDemand { start: Some(Box::new(start)), messages: None };
         (watcher, started)
     }
 }

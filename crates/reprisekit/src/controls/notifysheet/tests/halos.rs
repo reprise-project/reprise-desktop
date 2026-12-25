@@ -8,27 +8,15 @@ fn the_halo_style_draws_the_halo_shape() {
 #[test]
 fn the_halo_icon_stands_half_outside_the_sheet() {
     let lay = halo(&content("Mail", "New", "Hi"));
-    assert_eq!(
-        lay.icon,
-        Rect::new(lay.sheet.x + 9, lay.sheet.y - 25, 50, 50)
-    );
-    assert_eq!(
-        (lay.footprint.y, lay.footprint.bottom()),
-        (lay.icon.y, lay.sheet.bottom())
-    );
-    assert_eq!(
-        (lay.sheet.width, lay.well, lay.badge),
-        (360, Well::Squircle, None)
-    );
+    assert_eq!(lay.icon, Rect::new(lay.sheet.x + 9, lay.sheet.y - 25, 50, 50));
+    assert_eq!((lay.footprint.y, lay.footprint.bottom()), (lay.icon.y, lay.sheet.bottom()));
+    assert_eq!((lay.sheet.width, lay.well, lay.badge), (360, Well::Squircle, None));
 }
 
 #[test]
 fn the_breakout_takes_the_pointer() {
     let lay = halo(&content("Mail", "New", "Hi"));
-    assert_eq!(
-        sheet_hit(&lay, lay.icon.x + 25, lay.icon.y + 5),
-        Some(NotifyHit::Body)
-    );
+    assert_eq!(sheet_hit(&lay, lay.icon.x + 25, lay.icon.y + 5), Some(NotifyHit::Body));
     assert_eq!(
         sheet_hit(&lay, lay.sheet.right() - 40, lay.icon.y + 5),
         None,
@@ -38,22 +26,13 @@ fn the_breakout_takes_the_pointer() {
 
 #[test]
 fn a_halo_sender_picture_sits_beside_the_title() {
-    let with = halo(&SheetContent {
-        has_picture: true,
-        ..content("Chat", "Ana", "Lunch?")
-    });
+    let with = halo(&SheetContent { has_picture: true, ..content("Chat", "Ana", "Lunch?") });
     let p = with.picture.unwrap();
-    assert_eq!(
-        (p.width, p.height, with.parts.title.x),
-        (28, 28, p.right() + 8)
-    );
+    assert_eq!((p.width, p.height, with.parts.title.x), (28, 28, p.right() + 8));
     assert_eq!((p.x, p.y), (with.sheet.x + 18, with.parts.title.y));
     assert_eq!(with.parts.body.x, with.parts.title.x);
     assert_eq!(with.badge, None, "the app icon keeps the well");
-    assert_eq!(
-        halo(&content("Chat", "Ana", "Lunch?")).parts.title.x,
-        with.sheet.x + 18
-    );
+    assert_eq!(halo(&content("Chat", "Ana", "Lunch?")).parts.title.x, with.sheet.x + 18);
 }
 
 #[test]
@@ -65,42 +44,23 @@ fn the_halo_text_runs_full_width_under_the_app_line() {
     assert_eq!((t.y, t.right()), (sh.y + 33, sh.right() - 18));
     assert_eq!(lay.parts.body.right(), sh.right() - 18);
     assert_eq!((lay.app_px, lay.title_px, lay.body_px), (12, 15, 14));
-    assert_eq!(
-        lay.parts.close,
-        Rect::new(sh.right() - 36, sh.y + 13, 20, 20)
-    );
-    assert!(
-        !lay.parts.close.intersects(t),
-        "the title row clears the close button"
-    );
+    assert_eq!(lay.parts.close, Rect::new(sh.right() - 36, sh.y + 13, 20, 20));
+    assert!(!lay.parts.close.intersects(t), "the title row clears the close button");
     assert_eq!(sh.bottom(), lay.parts.body.bottom() + 18);
 }
 
 #[test]
 fn halo_pills_span_the_sheet_under_the_body() {
     let acts = ["Open", "Later"];
-    let lay = halo(&SheetContent {
-        actions: &acts,
-        has_picture: true,
-        ..content("Mail", "New", "Hi")
-    });
+    let lay =
+        halo(&SheetContent { actions: &acts, has_picture: true, ..content("Mail", "New", "Hi") });
     let b = lay.parts.buttons[1];
     assert_eq!(b.right(), lay.sheet.right() - 18);
     assert!(lay.parts.buttons[0].y > lay.picture.unwrap().bottom());
     assert_eq!(lay.sheet.bottom(), b.bottom() + 18);
-    let c = SheetContent {
-        actions: &acts,
-        reply: Some(REPLY),
-        ..content("Chat", "Ana", "Lunch?")
-    };
-    let open = sheet_layout(
-        &theme_for(Interface::Glass),
-        &text(),
-        SheetShape::Halo,
-        &c,
-        true,
-    )
-    .unwrap();
+    let c = SheetContent { actions: &acts, reply: Some(REPLY), ..content("Chat", "Ana", "Lunch?") };
+    let open =
+        sheet_layout(&theme_for(Interface::Glass), &text(), SheetShape::Halo, &c, true).unwrap();
     assert_eq!(open.parts.field.unwrap().x, open.sheet.x + 18);
 }
 
@@ -112,33 +72,16 @@ fn halo_case(case: usize, theme: &Theme, t: &TextRenderer) -> Canvas {
     let (c, hot, tint) = match case {
         0 => (base, None, None),
         1 => (base, Some(NotifyHit::Close), None),
-        2 => (
-            SheetContent {
-                actions: &acts,
-                ..base
-            },
-            Some(NotifyHit::Button(0)),
-            None,
-        ),
-        3 => (
-            SheetContent {
-                has_picture: true,
-                ..base
-            },
-            None,
-            None,
-        ),
+        2 => (SheetContent { actions: &acts, ..base }, Some(NotifyHit::Button(0)), None),
+        3 => (SheetContent { has_picture: true, ..base }, None, None),
         4 => (base, None, Some(red)),
         _ => (base, None, Some(blue)),
     };
     let lay = sheet_layout(theme, t, SheetShape::Halo, &c, false).unwrap();
     let app = disc(tint.unwrap_or(Color::rgb(0x80, 0x80, 0x80)), 48 * s);
     let picture = swatch(Color::rgb(0xE0, 0x6A, 0x2E), 28 * s);
-    let icons = SheetIcons {
-        app: Some(&app),
-        picture: c.has_picture.then_some(&picture),
-        actions: &[],
-    };
+    let icons =
+        SheetIcons { app: Some(&app), picture: c.has_picture.then_some(&picture), actions: &[] };
     draw_sheet(theme, t, &lay, icons, tint, None, hot, None)
 }
 
@@ -147,21 +90,12 @@ fn disc(c: Color, side: i32) -> Canvas {
     let r = f64::from(side) * 0.42;
     let mid = f64::from(side) / 2.0;
     crate::shape::draw(side, side, 1, |x, y| {
-        scale(
-            crate::shape::premul(c, 255),
-            crate::shape::ellipse(x, y, mid, mid, r, r),
-        )
+        scale(crate::shape::premul(c, 255), crate::shape::ellipse(x, y, mid, mid, r, r))
     })
 }
 
-const HALO_CASES: [&str; 6] = [
-    "resting",
-    "hot close",
-    "two actions",
-    "picture",
-    "red tint",
-    "blue tint",
-];
+const HALO_CASES: [&str; 6] =
+    ["resting", "hot close", "two actions", "picture", "red tint", "blue tint"];
 
 #[test]
 fn halo_pins() {
@@ -184,26 +118,13 @@ fn a_halo_canvas_is_its_layout_with_the_icon_in_the_well() {
     for s in [1, 2] {
         let theme = glass(false, s);
         let t = text();
-        let c = SheetContent {
-            has_picture: true,
-            ..content("Chat", "Ana", "Lunch?")
-        };
+        let c = SheetContent { has_picture: true, ..content("Chat", "Ana", "Lunch?") };
         let lay = sheet_layout(&theme, &t, SheetShape::Halo, &c, false).unwrap();
         let blue = Color::rgb(0x2E, 0x7D, 0xE0);
-        let (app, pic) = (
-            swatch(blue, 50 * s),
-            swatch(Color::rgb(0xE0, 0x6A, 0x2E), 28 * s),
-        );
-        let icons = SheetIcons {
-            app: Some(&app),
-            picture: Some(&pic),
-            actions: &[],
-        };
+        let (app, pic) = (swatch(blue, 50 * s), swatch(Color::rgb(0xE0, 0x6A, 0x2E), 28 * s));
+        let icons = SheetIcons { app: Some(&app), picture: Some(&pic), actions: &[] };
         let drawn = draw_sheet(&theme, &t, &lay, icons, Some(blue), None, None, None);
-        assert_eq!(
-            (drawn.width as i32, drawn.height as i32),
-            (lay.width, lay.height)
-        );
+        assert_eq!((drawn.width as i32, drawn.height as i32), (lay.width, lay.height));
         let i = lay.icon;
         assert_eq!(drawn.get(i.x + 25 * s, i.y + 4 * s), 0xFF2E_7DE0, "x{s}");
         let p = lay.picture.unwrap();

@@ -51,11 +51,7 @@ fn radio_form() -> Form {
         Item::new(
             "ok",
             Rect::new(10, 90, 75, 23),
-            Control::Button {
-                label: "OK".into(),
-                enabled: true,
-                default: true,
-            },
+            Control::Button { label: "OK".into(), enabled: true, default: true },
         ),
     ])
 }
@@ -71,11 +67,7 @@ fn edit_form() -> Form {
         Item::new(
             "lbl",
             Rect::new(10, 10, 60, 13),
-            Control::Label {
-                text: "Fi&nd what:".into(),
-                enabled: true,
-                align: Align::Left,
-            },
+            Control::Label { text: "Fi&nd what:".into(), enabled: true, align: Align::Left },
         ),
         Item::new(
             "find",
@@ -89,11 +81,7 @@ fn edit_form() -> Form {
         Item::new(
             "ok",
             Rect::new(10, 40, 75, 23),
-            Control::Button {
-                label: "OK".into(),
-                enabled: true,
-                default: true,
-            },
+            Control::Button { label: "OK".into(), enabled: true, default: true },
         ),
     ])
 }
@@ -103,11 +91,7 @@ fn form() -> Form {
         Item::new(
             "lbl",
             Rect::new(10, 10, 60, 13),
-            Control::Label {
-                text: "&Theme:".into(),
-                enabled: true,
-                align: Align::Left,
-            },
+            Control::Label { text: "&Theme:".into(), enabled: true, align: Align::Left },
         ),
         Item::new(
             "combo",
@@ -124,28 +108,16 @@ fn form() -> Form {
                 mixed: None,
             },
         ),
-        Item::new(
-            "spin",
-            Rect::new(10, 80, 50, 20),
-            Control::UpDown(UpDown::new(10, 1, 99)),
-        ),
+        Item::new("spin", Rect::new(10, 80, 50, 20), Control::UpDown(UpDown::new(10, 1, 99))),
         Item::new(
             "ok",
             Rect::new(10, 110, 75, 23),
-            Control::Button {
-                label: "OK".into(),
-                enabled: true,
-                default: true,
-            },
+            Control::Button { label: "OK".into(), enabled: true, default: true },
         ),
         Item::new(
             "cancel",
             Rect::new(90, 110, 75, 23),
-            Control::Button {
-                label: "Cancel".into(),
-                enabled: true,
-                default: false,
-            },
+            Control::Button { label: "Cancel".into(), enabled: true, default: false },
         ),
     ])
 }

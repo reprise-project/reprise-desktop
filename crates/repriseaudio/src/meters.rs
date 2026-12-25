@@ -173,10 +173,7 @@ impl Default for Meters {
         if !lacking.is_empty() {
             warn!("{} not installed; no level meters", lacking.join(" and "));
         }
-        Meters {
-            missing: !lacking.is_empty(),
-            ..Meters::with(recorder)
-        }
+        Meters { missing: !lacking.is_empty(), ..Meters::with(recorder) }
     }
 }
 
@@ -196,25 +193,17 @@ impl Meters {
     /// Calls `wake` from a recorder's thread when its level rises from silence or it ends, so a
     /// host may stop its ticks while every level is silent.
     pub fn waking(self, wake: impl Fn() + Send + Sync + 'static) -> Meters {
-        Meters {
-            wake: Some(Arc::new(wake)),
-            ..self
-        }
+        Meters { wake: Some(Arc::new(wake)), ..self }
     }
 
     /// [`Meters::keep`] is due again.
     pub fn retrying(&self) -> bool {
-        self.slots
-            .values()
-            .any(|s| matches!(s, Slot::Waiting { .. }))
+        self.slots.values().any(|s| matches!(s, Slot::Waiting { .. }))
     }
 
     /// The microphone indicator names a recorder by `app`.
     pub fn named(self, app: &str) -> Meters {
-        Meters {
-            app: app.to_string(),
-            ..self
-        }
+        Meters { app: app.to_string(), ..self }
     }
 
     /// No `pw-record` or `stdbuf` on `PATH`: nothing is metered.
@@ -224,10 +213,7 @@ impl Meters {
 
     #[cfg(test)]
     fn metered(&self) -> Vec<Target> {
-        (self.slots.iter())
-            .filter(|(_, s)| !matches!(s, Slot::GaveUp))
-            .map(|(&t, _)| t)
-            .collect()
+        (self.slots.iter()).filter(|(_, s)| !matches!(s, Slot::GaveUp)).map(|(&t, _)| t).collect()
     }
 
     /// Meters the first [`MAX_METERS`] of `targets` and stops the rest. Call it on every tick that
@@ -331,12 +317,7 @@ fn recorder(t: Target, app: &str) -> Command {
     let mut cmd = Command::new(UNBUFFER);
     cmd.args(["-o0", RECORDER])
         .args(["--raw", "--format", "f32", "--latency", "50ms"])
-        .args([
-            "--rate",
-            &RATE.to_string(),
-            "--channels",
-            &CHANNELS.to_string(),
-        ])
+        .args(["--rate", &RATE.to_string(), "--channels", &CHANNELS.to_string()])
         .args(["--target", &t.serial().to_string(), "-P", &props, "-"]);
     cmd
 }
@@ -351,17 +332,11 @@ fn start(mut cmd: Command, epoch: Instant, wake: Option<Wake>) -> std::io::Resul
             Ok(())
         });
     }
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
+    let mut child =
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
     let out = child.stdout.take().expect("stdout is piped");
     let shared = Arc::new(Shared::default());
-    let mut meter = Meter {
-        child,
-        shared: shared.clone(),
-    };
+    let mut meter = Meter { child, shared: shared.clone() };
     std::thread::Builder::new()
         .name("reprise-meter".into())
         .spawn(move || follow_levels(out, &shared, epoch, wake.as_deref()))
@@ -397,9 +372,7 @@ fn follow_levels(
         {
             w();
         }
-        shared
-            .level
-            .store((level as f32).to_bits(), Ordering::Relaxed);
+        shared.level.store((level as f32).to_bits(), Ordering::Relaxed);
         let ms = u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
         shared.read_at.store(ms.max(1), Ordering::Relaxed);
     }
@@ -461,19 +434,15 @@ mod tests {
             (Target(Kind::Source(50)), false, false),
         ] {
             let cmd = recorder(t, "");
-            let a: Vec<String> = (cmd.get_args())
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect();
+            let a: Vec<String> =
+                (cmd.get_args()).map(|a| a.to_string_lossy().into_owned()).collect();
             let after = |flag: &str| {
                 let i = a.iter().position(|x| x == flag).expect(flag);
                 a[i + 1].clone()
             };
             assert_eq!(
                 (cmd.get_program().to_str(), &a[..2]),
-                (
-                    Some("stdbuf"),
-                    &["-o0".to_string(), RECORDER.to_string()][..]
-                ),
+                (Some("stdbuf"), &["-o0".to_string(), RECORDER.to_string()][..]),
                 "unbuffered"
             );
             assert_eq!(after("--target"), t.serial().to_string(), "{t:?}");
@@ -496,14 +465,9 @@ mod tests {
     #[test]
     fn a_named_recorder_carries_its_name_quoted() {
         let cmd = recorder(Target(Kind::Source(50)), r#"Sounds "and" Audio\"#);
-        let a: Vec<String> = (cmd.get_args())
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let a: Vec<String> = (cmd.get_args()).map(|a| a.to_string_lossy().into_owned()).collect();
         let props = &a[a.iter().position(|x| x == "-P").unwrap() + 1];
-        assert!(
-            props.contains(r#"application.name = "Sounds \"and\" Audio\\" }"#),
-            "{props}"
-        );
+        assert!(props.contains(r#"application.name = "Sounds \"and\" Audio\\" }"#), "{props}");
     }
 
     /// A sink, a source and a playing stream, as `pw-dump` reports them.
@@ -532,40 +496,15 @@ mod tests {
         let (sink, source) = (&snap.sinks[0], &snap.sources[0]);
         let stream = &snap.apps[0].streams[0];
         assert!(stream.running, "its node runs");
-        assert_eq!(
-            Target::monitor(&snap, sink),
-            Some(Target(Kind::Monitor(40)))
-        );
-        assert_eq!(
-            Target::stream(&snap, stream),
-            Some(Target(Kind::Stream(60)))
-        );
-        assert_eq!(
-            Target::monitor(&snap, source),
-            None,
-            "a source has no monitor"
-        );
-        assert_eq!(
-            Target::source(&snap, source),
-            Some(Target(Kind::Source(50)))
-        );
+        assert_eq!(Target::monitor(&snap, sink), Some(Target(Kind::Monitor(40))));
+        assert_eq!(Target::stream(&snap, stream), Some(Target(Kind::Stream(60))));
+        assert_eq!(Target::monitor(&snap, source), None, "a source has no monitor");
+        assert_eq!(Target::source(&snap, source), Some(Target(Kind::Source(50))));
         assert_eq!(Target::source(&snap, sink), None, "a sink is no source");
         let elsewhere = Snapshot::default();
-        assert_eq!(
-            Target::monitor(&elsewhere, sink),
-            None,
-            "not one of its sinks"
-        );
-        assert_eq!(
-            Target::stream(&elsewhere, stream),
-            None,
-            "not one of its streams"
-        );
-        assert_eq!(
-            Target::source(&elsewhere, source),
-            None,
-            "not one of its sources"
-        );
+        assert_eq!(Target::monitor(&elsewhere, sink), None, "not one of its sinks");
+        assert_eq!(Target::stream(&elsewhere, stream), None, "not one of its streams");
+        assert_eq!(Target::source(&elsewhere, source), None, "not one of its sources");
         let mut monitored = snap.clone();
         let monitor = Device::monitor_of(sink, 1.0, false, Default::default());
         monitored.sources.push(monitor.clone());
@@ -592,10 +531,7 @@ mod tests {
         assert_eq!(meter_scale(2.0), 1.0, "past full scale stays full");
         assert_eq!(meter_scale(0.0), 0.0);
         assert_eq!(meter_scale(0.001), 0.0, "-60 dB");
-        assert!(
-            (meter_scale(0.1) - 2.0 / 3.0).abs() < 1e-9,
-            "-20 dB is two thirds up"
-        );
+        assert!((meter_scale(0.1) - 2.0 / 3.0).abs() < 1e-9, "-20 dB is two thirds up");
     }
 
     #[test]
@@ -628,11 +564,7 @@ mod tests {
         let stream: Vec<u8> = [0.0, 0.5, 0.5, 0.0].into_iter().flat_map(slice).collect();
         let shared = Shared::default();
         follow_levels(stream.as_slice(), &shared, Instant::now(), Some(&wake));
-        assert_eq!(
-            woke.load(Ordering::Relaxed),
-            2,
-            "the rise and the end, not each loud slice"
-        );
+        assert_eq!(woke.load(Ordering::Relaxed), 2, "the rise and the end, not each loud slice");
     }
 
     /// Sleeps once, then ends: chained between slices it stalls the stream.
@@ -652,10 +584,7 @@ mod tests {
             woke.fetch_add(1, Ordering::Relaxed);
         };
         let loud = slice(0.5);
-        let stream = loud
-            .as_slice()
-            .chain(Stall(STALE + SLICE_TIME))
-            .chain(loud.as_slice());
+        let stream = loud.as_slice().chain(Stall(STALE + SLICE_TIME)).chain(loud.as_slice());
         let shared = Shared::default();
         follow_levels(stream, &shared, Instant::now(), Some(&wake));
         assert_eq!(
@@ -721,9 +650,8 @@ mod tests {
             c.arg("30");
             c
         });
-        let targets: Vec<Target> = (0..MAX_METERS as u64 + 4)
-            .map(|s| Target(Kind::Stream(s)))
-            .collect();
+        let targets: Vec<Target> =
+            (0..MAX_METERS as u64 + 4).map(|s| Target(Kind::Stream(s))).collect();
         let now = Instant::now();
         m.keep(&targets, now);
         assert_eq!(m.slots.len(), MAX_METERS);
@@ -753,10 +681,7 @@ mod tests {
 
     #[test]
     fn without_a_recorder_nothing_is_metered() {
-        let mut m = Meters {
-            missing: true,
-            ..Meters::default()
-        };
+        let mut m = Meters { missing: true, ..Meters::default() };
         let t = Target(Kind::Monitor(7));
         m.keep(&[t], Instant::now());
         assert_eq!(m.level(t, Instant::now()), None);

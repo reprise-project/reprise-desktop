@@ -31,12 +31,8 @@ pub(super) fn start_reply(state: &mut State, id: u32) {
         expand(state, i, field);
         return;
     }
-    let Some(n) = state
-        .notify
-        .log
-        .get(id)
-        .filter(|e| e.can_invoke(INLINE_REPLY))
-        .map(|e| e.n.clone())
+    let Some(n) =
+        state.notify.log.get(id).filter(|e| e.can_invoke(INLINE_REPLY)).map(|e| e.n.clone())
     else {
         return;
     };
@@ -59,22 +55,13 @@ pub(super) fn start_reply(state: &mut State, id: u32) {
 
 /// Focused; empty without a draft.
 pub(super) fn take_draft(drafts: &mut Vec<(u32, ReplyField)>, id: u32) -> ReplyField {
-    let field = drafts
-        .iter()
-        .position(|(i, _)| *i == id)
-        .map(|at| drafts.remove(at).1);
-    ReplyField {
-        focused: true,
-        ..field.unwrap_or_default()
-    }
+    let field = drafts.iter().position(|(i, _)| *i == id).map(|at| drafts.remove(at).1);
+    ReplyField { focused: true, ..field.unwrap_or_default() }
 }
 
 fn expand(state: &mut State, i: usize, field: ReplyField) {
-    let replies = state
-        .notify
-        .stack
-        .get(i)
-        .is_some_and(|b| b.item.note().is_some_and(|n| n.reply.is_some()));
+    let replies =
+        state.notify.stack.get(i).is_some_and(|b| b.item.note().is_some_and(|n| n.reply.is_some()));
     if replies {
         let focused = field.focused;
         state.notify.stack[i].reply = Some(field);
@@ -98,9 +85,7 @@ fn collapse(state: &mut State) -> Option<ReplyField> {
 
 /// Any text typed is kept for the next Reply while the history holds the notification.
 pub(super) fn collapse_idle(state: &mut State) {
-    let id = replying(&state.notify)
-        .and_then(|i| state.notify.stack[i].item.note())
-        .map(|n| n.id);
+    let id = replying(&state.notify).and_then(|i| state.notify.stack[i].item.note()).map(|n| n.id);
     let Some(field) = collapse(state) else {
         return;
     };
@@ -108,22 +93,14 @@ pub(super) fn collapse_idle(state: &mut State) {
         return;
     };
     let v = &mut state.notify;
-    v.drafts
-        .retain(|(i, _)| *i != id && v.log.get(*i).is_some());
-    v.drafts.push((
-        id,
-        ReplyField {
-            focused: false,
-            ..field
-        },
-    ));
+    v.drafts.retain(|(i, _)| *i != id && v.log.get(*i).is_some());
+    v.drafts.push((id, ReplyField { focused: false, ..field }));
 }
 
 pub(super) fn send_reply(state: &mut State, text: String) {
     let v = &state.notify;
-    let Some((id, resident)) = replying(v)
-        .and_then(|i| v.stack[i].item.note())
-        .map(|n| (n.id, n.resident))
+    let Some((id, resident)) =
+        replying(v).and_then(|i| v.stack[i].item.note()).map(|n| (n.id, n.resident))
     else {
         return;
     };

@@ -45,10 +45,7 @@ impl Shading {
             Lie::Upright => (face.across, face.down),
             Lie::Down => (face.down, face.across),
         };
-        Shading {
-            side: stops(side),
-            along: stops(along),
-        }
+        Shading { side: stops(side), along: stops(along) }
     }
 
     fn side(&self, p: f64, n: i32) -> Px {
@@ -72,10 +69,7 @@ impl Shading {
 
 /// `a` plus `b` less `base`, per channel: two shadings laid one over the other.
 fn sum(a: Px, b: Px, base: Px) -> Px {
-    (
-        255.0,
-        std::array::from_fn(|i| (a.1[i] + b.1[i] - base.1[i]).clamp(0.0, 255.0)),
-    )
+    (255.0, std::array::from_fn(|i| (a.1[i] + b.1[i] - base.1[i]).clamp(0.0, 255.0)))
 }
 
 /// `len` design px long: the track edge in column 0, the rounded button over the rest, and `face`'s
@@ -91,11 +85,7 @@ fn button(
 ) -> Canvas {
     let w = THICK - 1;
     let edge = sh.side(0.0, THICK);
-    let base = shape::mix(
-        sh.side(f64::from(seam.0), THICK),
-        sh.along(f64::from(seam.1), len),
-        0.5,
-    );
+    let base = shape::mix(sh.side(f64::from(seam.0), THICK), sh.along(f64::from(seam.1), len), 0.5);
     let (last_x, last_y) = (f64::from(w - 1), f64::from(len - 1));
     let px = shape::ringed(w, len, RADIUS, RINGS, d, |x, y, i| {
         if i == RINGS {
@@ -119,10 +109,7 @@ fn button(
             _ => down,
         }
     });
-    let ink = face
-        .mark
-        .map(|c| shape::premul(c, 255))
-        .unwrap_or_else(|| sh.darkest());
+    let ink = face.mark.map(|c| shape::premul(c, 255)).unwrap_or_else(|| sh.darkest());
     let k = f64::from(d);
     let line: Option<Vec<(f64, f64)>> = chevron.map(|flip| {
         CHEVRON
@@ -132,16 +119,12 @@ fn button(
     });
     let upright = shape::draw(THICK, len, d, |x, y| {
         let bx = x as i32 - d;
-        let under = if bx < 0 {
-            edge
-        } else {
-            shape::over(px[(y as i32 * w * d + bx) as usize], edge)
-        };
+        let under =
+            if bx < 0 { edge } else { shape::over(px[(y as i32 * w * d + bx) as usize], edge) };
         match &line {
-            Some(pts) => shape::over(
-                shape::scale(ink, shape::stroke(x, y, pts, CHEVRON_WIDTH * k)),
-                under,
-            ),
+            Some(pts) => {
+                shape::over(shape::scale(ink, shape::stroke(x, y, pts, CHEVRON_WIDTH * k)), under)
+            }
             None => under,
         }
     });
@@ -201,17 +184,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let arrow = |faces: [&Face; 4], greyed: &Face, lie: Lie, flip: bool| {
         let mut frames: Vec<Canvas> = faces
             .iter()
-            .map(|f| {
-                button(
-                    f,
-                    &Shading::of(f, lie),
-                    lie,
-                    THICK,
-                    ARROW_SEAM,
-                    Some(flip),
-                    d,
-                )
-            })
+            .map(|f| button(f, &Shading::of(f, lie), lie, THICK, ARROW_SEAM, Some(flip), d))
             .collect();
         if lie == Lie::Down && faces[3] == faces[0] {
             // No greyed face of its own: grey as the upright arrow does.
@@ -273,12 +246,9 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         ),
         (
             Part::ScrollThumbV,
-            thumb(
-                [&tv.normal, &tv.hot, &tv.pressed, &tv.disabled],
-                Lie::Upright,
-            )
-            .sizing(Insets::new(7, 5, 9, 5))
-            .content(Insets::new(0, 3, 0, 3)),
+            thumb([&tv.normal, &tv.hot, &tv.pressed, &tv.disabled], Lie::Upright)
+                .sizing(Insets::new(7, 5, 9, 5))
+                .content(Insets::new(0, 3, 0, 3)),
         ),
         (
             Part::ScrollThumbH,
@@ -289,24 +259,14 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         (
             Part::ScrollGripV,
             grips(
-                [
-                    Some(&gv.normal),
-                    Some(&gv.hot),
-                    Some(&gv.pressed),
-                    gv.disabled.as_ref(),
-                ],
+                [Some(&gv.normal), Some(&gv.hot), Some(&gv.pressed), gv.disabled.as_ref()],
                 Lie::Upright,
             ),
         ),
         (
             Part::ScrollGripH,
             grips(
-                [
-                    Some(&gh.normal),
-                    Some(&gh.hot),
-                    Some(&gh.pressed),
-                    gh.disabled.as_ref(),
-                ],
+                [Some(&gh.normal), Some(&gh.hot), Some(&gh.pressed), gh.disabled.as_ref()],
                 Lie::Down,
             ),
         ),
@@ -418,11 +378,7 @@ mod tests {
                 let img = part(v, *p, 1);
                 for (i, &a) in STATES.iter().enumerate() {
                     for &b in &STATES[i + 1..] {
-                        assert_ne!(
-                            pixels(&img, a),
-                            pixels(&img, b),
-                            "{v:?} {p:?} {a:?} vs {b:?}"
-                        );
+                        assert_ne!(pixels(&img, a), pixels(&img, b), "{v:?} {p:?} {a:?} vs {b:?}");
                     }
                 }
             }
@@ -431,50 +387,26 @@ mod tests {
             for (p, own) in [
                 (
                     Part::ScrollThumbV,
-                    [
-                        tv.hot != tv.normal,
-                        tv.pressed != tv.hot,
-                        tv.disabled != tv.normal,
-                    ],
+                    [tv.hot != tv.normal, tv.pressed != tv.hot, tv.disabled != tv.normal],
                 ),
                 (
                     Part::ScrollThumbH,
-                    [
-                        th.hot != th.normal,
-                        th.pressed != th.hot,
-                        th.disabled != th.normal,
-                    ],
+                    [th.hot != th.normal, th.pressed != th.hot, th.disabled != th.normal],
                 ),
                 (
                     Part::ScrollGripV,
-                    [
-                        gv.hot != gv.normal,
-                        gv.pressed != gv.hot,
-                        gv.disabled != Some(gv.normal),
-                    ],
+                    [gv.hot != gv.normal, gv.pressed != gv.hot, gv.disabled != Some(gv.normal)],
                 ),
                 (
                     Part::ScrollGripH,
-                    [
-                        gh.hot != gh.normal,
-                        gh.pressed != gh.hot,
-                        gh.disabled != Some(gh.normal),
-                    ],
+                    [gh.hot != gh.normal, gh.pressed != gh.hot, gh.disabled != Some(gh.normal)],
                 ),
             ] {
                 let img = part(v, p, 1);
                 let f = |st| pixels(&img, st);
                 assert_eq!(f(State::Hot) != f(State::Normal), own[0], "{v:?} {p:?} lit");
-                assert_eq!(
-                    f(State::Pressed) != f(State::Hot),
-                    own[1],
-                    "{v:?} {p:?} held"
-                );
-                assert_eq!(
-                    f(State::Disabled) != f(State::Normal),
-                    own[2],
-                    "{v:?} {p:?} greyed"
-                );
+                assert_eq!(f(State::Pressed) != f(State::Hot), own[1], "{v:?} {p:?} held");
+                assert_eq!(f(State::Disabled) != f(State::Normal), own[2], "{v:?} {p:?} greyed");
             }
             for p in [Part::ScrollTrackV, Part::ScrollTrackH] {
                 let img = part(v, p, 1);
@@ -533,26 +465,10 @@ mod tests {
         for v in Tone::ALL {
             let s = v.scheme();
             for (p, face, pts) in [
-                (
-                    Part::ScrollArrowUp,
-                    &s.scroll_arrow_up.normal,
-                    [(7, 7), (9, 7)],
-                ),
-                (
-                    Part::ScrollArrowDown,
-                    &s.scroll_arrow_down.normal,
-                    [(7, 9), (9, 9)],
-                ),
-                (
-                    Part::ScrollArrowLeft,
-                    &s.scroll_arrow_left.normal,
-                    [(7, 7), (7, 9)],
-                ),
-                (
-                    Part::ScrollArrowRight,
-                    &s.scroll_arrow_right.normal,
-                    [(9, 7), (9, 9)],
-                ),
+                (Part::ScrollArrowUp, &s.scroll_arrow_up.normal, [(7, 7), (9, 7)]),
+                (Part::ScrollArrowDown, &s.scroll_arrow_down.normal, [(7, 9), (9, 9)]),
+                (Part::ScrollArrowLeft, &s.scroll_arrow_left.normal, [(7, 7), (7, 9)]),
+                (Part::ScrollArrowRight, &s.scroll_arrow_right.normal, [(9, 7), (9, 9)]),
             ] {
                 let ink = shape::pack(shape::premul(face.mark.unwrap(), 255));
                 let img = part(v, p, 1);
@@ -597,16 +513,8 @@ mod tests {
             let dark = px(&g, State::Normal, 6, 1);
             assert_ne!(light, dark, "{v:?}");
             for row in [0, 2, 4, 6] {
-                assert_eq!(
-                    px(&g, State::Normal, 6, row),
-                    0,
-                    "{v:?} right of a light line"
-                );
-                assert_eq!(
-                    px(&g, State::Normal, 0, row + 1),
-                    0,
-                    "{v:?} left of a dark line"
-                );
+                assert_eq!(px(&g, State::Normal, 6, row), 0, "{v:?} right of a light line");
+                assert_eq!(px(&g, State::Normal, 0, row + 1), 0, "{v:?} left of a dark line");
                 assert_eq!(px(&g, State::Normal, 3, row), light, "{v:?}");
                 assert_eq!(px(&g, State::Normal, 3, row + 1), dark, "{v:?}");
             }
@@ -615,11 +523,7 @@ mod tests {
             let t = part(v, Part::ScrollTrackV, 2);
             for st in TRACK_STATES {
                 assert_eq!(px(&t, st, 0, 0), px(&t, st, 1, 0), "{v:?} {st:?} left edge");
-                assert_eq!(
-                    px(&t, st, 32, 0),
-                    px(&t, st, 33, 0),
-                    "{v:?} {st:?} right edge"
-                );
+                assert_eq!(px(&t, st, 32, 0), px(&t, st, 33, 0), "{v:?} {st:?} right edge");
             }
         }
     }

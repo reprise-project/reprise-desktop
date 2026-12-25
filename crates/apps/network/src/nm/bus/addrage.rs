@@ -17,10 +17,7 @@ pub fn since(iface: &str) -> Option<Instant> {
         return None;
     }
     let stamp = oldest_stamp(index).ok()??;
-    let mut now = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: fills the one timespec passed.
     if unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut now) } != 0 {
         return None;
@@ -34,11 +31,7 @@ pub fn since(iface: &str) -> Option<Instant> {
 fn oldest_stamp(index: u32) -> io::Result<Option<u32>> {
     // SAFETY: a plain socket call; the descriptor is owned below.
     let fd = unsafe {
-        libc::socket(
-            libc::AF_NETLINK,
-            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
-            libc::NETLINK_ROUTE,
-        )
+        libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_ROUTE)
     };
     if fd < 0 {
         return Err(io::Error::last_os_error());
@@ -157,11 +150,7 @@ mod tests {
         let mut oldest = None;
         assert!(!scan(&chunk, 2, &mut oldest), "the dump goes on");
         assert_eq!(oldest, Some(4_000));
-        assert!(scan(
-            &message(libc::NLMSG_DONE as u16, &[0; 4]),
-            2,
-            &mut oldest
-        ));
+        assert!(scan(&message(libc::NLMSG_DONE as u16, &[0; 4]), 2, &mut oldest));
         assert_eq!(oldest, Some(4_000));
     }
 

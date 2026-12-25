@@ -209,16 +209,14 @@ pub fn wait_for(state: &mut State, outputs: Vec<Output>) {
         return;
     }
     let deadline = Instant::now() + picture_cap();
-    let timer = state
-        .handle
-        .insert_source(Timer::from_deadline(deadline), |_, _, state| {
-            if let Some(p) = state.wake.picture.as_mut() {
-                p.timer = None;
-                log::warn!("wake: no picture in time; prompts arm without it");
-                end(state);
-            }
-            TimeoutAction::Drop
-        });
+    let timer = state.handle.insert_source(Timer::from_deadline(deadline), |_, _, state| {
+        if let Some(p) = state.wake.picture.as_mut() {
+            p.timer = None;
+            log::warn!("wake: no picture in time; prompts arm without it");
+            end(state);
+        }
+        TimeoutAction::Drop
+    });
     let timer = match timer {
         Ok(t) => t,
         Err(e) => {
@@ -393,21 +391,15 @@ pub fn lit_output(state: &State) -> Option<Output> {
     let lit = (state.carry_outputs().into_iter())
         .filter(|o| crate::backend::output_power(state, o) == Some(true));
     // Reversed, so a tie goes to the first.
-    let rank = |o: &Output| {
-        (
-            state.wake.presenting.contains(o),
-            Some(o) == pointed.as_ref(),
-        )
-    };
+    let rank = |o: &Output| (state.wake.presenting.contains(o), Some(o) == pointed.as_ref());
     lit.rev().max_by_key(rank)
 }
 
 /// A client switched an output off, or a placer pass ran: each prompt window and consent form
 /// [`unseen`] where it is moves to a lit output ([`show_prompt`]).
 pub fn show_prompts(state: &mut State) {
-    let prompts: Vec<WindowId> = (state.windows.iter().map(|x| x.id))
-        .filter(|&w| state.prompt_window(w))
-        .collect();
+    let prompts: Vec<WindowId> =
+        (state.windows.iter().map(|x| x.id)).filter(|&w| state.prompt_window(w)).collect();
     for w in prompts {
         show_prompt(state, w);
     }
@@ -764,10 +756,7 @@ mod tests {
         let to = Point::from((f64::from(r.x + 20), f64::from(r.y + r.height / 2)));
         input(&mut h, |s| s.pointer_to(to, InputTime::now()));
         h.roundtrip(&mut c);
-        assert!(
-            c.side.motions > motions,
-            "the waking motion reaches the window"
-        );
+        assert!(c.side.motions > motions, "the waking motion reaches the window");
         click(&mut h);
         h.roundtrip(&mut c);
         assert_eq!(c.side.buttons, [(LEFT, true), (LEFT, false)]);
@@ -805,11 +794,7 @@ mod tests {
             h.state.keys_pointer(server, Pointer::Button(LEFT, down));
         }
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.buttons,
-            [(LEFT, true), (LEFT, false)],
-            "only the second click"
-        );
+        assert_eq!(c.side.buttons, [(LEFT, true), (LEFT, false)], "only the second click");
     }
 
     #[test]
@@ -842,25 +827,16 @@ mod tests {
         let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
         let enters = c.side.enters;
         h.state.set_output_power(&o, false);
-        input(&mut h, |s| {
-            s.pointer_to((10.0, 10.0).into(), InputTime::now())
-        });
+        input(&mut h, |s| s.pointer_to((10.0, 10.0).into(), InputTime::now()));
         h.roundtrip(&mut c);
         assert_eq!(c.side.enters, enters, "motion re-arms nothing");
         crate::wake::age_client_off(&mut h.state, crate::wake::CLIENT_OFF_FLOOR);
         h.state.set_output_power(&o, true);
         h.roundtrip(&mut c);
-        assert!(
-            crate::wake::awaits_picture(&h.state),
-            "the picture is awaited"
-        );
+        assert!(crate::wake::awaits_picture(&h.state), "the picture is awaited");
         present(&mut h, &o);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.enters,
-            enters + 1,
-            "the prompt hears the keyboard once"
-        );
+        assert_eq!(c.side.enters, enters + 1, "the prompt hears the keyboard once");
     }
 
     #[test]
@@ -1103,10 +1079,7 @@ mod tests {
         assert_eq!(c.side.enters, enters + 1);
         h.state.set_output_power(&o, false);
         h.state.set_output_power(&o, true);
-        assert!(
-            crate::wake::awaits_picture(&h.state),
-            "a short off right after that re-arm waits"
-        );
+        assert!(crate::wake::awaits_picture(&h.state), "a short off right after that re-arm waits");
         present(&mut h, &o);
         crate::wake::age_shown(&mut h.state, CONSENT_ARM);
         toggle(&mut h);
@@ -1132,11 +1105,7 @@ mod tests {
             assert!(crate::wake::awaits_picture(&h.state), "short off {round}");
             present(&mut h, &o);
             h.roundtrip(&mut c);
-            assert_eq!(
-                c.side.enters,
-                enters + round,
-                "it arms again once the picture is back"
-            );
+            assert_eq!(c.side.enters, enters + round, "it arms again once the picture is back");
         }
     }
 
@@ -1173,10 +1142,7 @@ mod tests {
         assert!(!crate::wake::awaits_picture(&h.state));
         h.state.set_output_power(&o, false);
         h.state.set_output_power(&o, true);
-        assert!(
-            crate::wake::awaits_picture(&h.state),
-            "right after the re-arm"
-        );
+        assert!(crate::wake::awaits_picture(&h.state), "right after the re-arm");
         present(&mut h, &o);
         crate::wake::age_shown(&mut h.state, CONSENT_ARM);
         for _ in 0..3 {
@@ -1198,11 +1164,7 @@ mod tests {
         let enters = c.side.enters;
         present(&mut h, &o);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.enters,
-            enters + 1,
-            "it arms once the picture is back"
-        );
+        assert_eq!(c.side.enters, enters + 1, "it arms once the picture is back");
     }
 
     #[test]
@@ -1243,11 +1205,7 @@ mod tests {
         let enters = c.side.enters;
         present(&mut h, &o);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.enters,
-            enters + 1,
-            "it arms once the picture is back"
-        );
+        assert_eq!(c.side.enters, enters + 1, "it arms once the picture is back");
     }
 
     #[test]
@@ -1277,11 +1235,7 @@ mod tests {
         let enters = c.side.enters;
         present(&mut h, &o);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.enters,
-            enters + 1,
-            "it arms once the picture is back"
-        );
+        assert_eq!(c.side.enters, enters + 1, "it arms once the picture is back");
     }
 
     #[test]
@@ -1339,17 +1293,10 @@ mod tests {
         let (mut c, _) = window(&mut h, Some(TEST_PROMPT_PID), "reprise.polkit");
         let enters = c.side.enters;
         h.state.set_output_power(&o, true);
-        assert!(
-            crate::wake::awaits_picture(&h.state),
-            "the prompt armed while nothing showed"
-        );
+        assert!(crate::wake::awaits_picture(&h.state), "the prompt armed while nothing showed");
         present(&mut h, &o);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.enters,
-            enters + 1,
-            "it arms again once the picture is back"
-        );
+        assert_eq!(c.side.enters, enters + 1, "it arms again once the picture is back");
     }
 
     #[test]
@@ -1380,9 +1327,7 @@ mod tests {
         let other = h.add_output("p", 800, 600, Some((800, 0)));
         h.state.test_power.push((other.clone(), false));
         crate::idle::screen_off(&mut h.state);
-        input(&mut h, |s| {
-            s.pointer_to((10.0, 10.0).into(), InputTime::now())
-        });
+        input(&mut h, |s| s.pointer_to((10.0, 10.0).into(), InputTime::now()));
         crate::wake::rendered(&mut h.state, &o, true, false);
         crate::wake::presented(&mut h.state, &o);
         h.state.set_output_power(&other, true);
@@ -1500,10 +1445,7 @@ mod tests {
         c.side.focus_log.clear();
         crate::idle::screen_off(&mut h.state);
         tap(&mut h, KEY_A);
-        assert!(
-            crate::popupgrab::open(&h.state),
-            "the popup holds the seat through the wake"
-        );
+        assert!(crate::popupgrab::open(&h.state), "the popup holds the seat through the wake");
         present(&mut h, &o);
         h.roundtrip(&mut c);
         assert!(!crate::popupgrab::open(&h.state), "the popup closes");
@@ -1512,19 +1454,12 @@ mod tests {
             entered_afresh(&c.side.focus_log, &window, &[popup.popup]),
             "the prompt window leaves and enters after the popup closed"
         );
-        assert_eq!(
-            c.side.keyboard_focus,
-            Some(window),
-            "the prompt window keeps it"
-        );
+        assert_eq!(c.side.keyboard_focus, Some(window), "the prompt window keeps it");
     }
 
     #[test]
     fn a_window_that_is_no_prompt_hears_no_leave_or_enter_on_a_wake() {
-        let cases = [
-            (None, "org.example.Editor"),
-            (Some(TEST_NETWORK_PID), "reprise.network"),
-        ];
+        let cases = [(None, "org.example.Editor"), (Some(TEST_NETWORK_PID), "reprise.network")];
         for (pid, app_id) in cases {
             let mut h = Harness::new();
             let o = monitor(&mut h);
@@ -1568,11 +1503,7 @@ mod tests {
         tap(&mut h, KEY_A);
         click(&mut h);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.buttons,
-            [],
-            "a click before the picture is back is refused"
-        );
+        assert_eq!(c.side.buttons, [], "a click before the picture is back is refused");
         assert_eq!(c.side.enters, enters, "no enter before the picture is back");
         present(&mut h, &o);
         h.roundtrip(&mut c);
@@ -1593,11 +1524,7 @@ mod tests {
         tap(&mut h, KEY_A);
         present(&mut h, &o);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.keys,
-            [],
-            "keys before the picture is back are refused"
-        );
+        assert_eq!(c.side.keys, [], "keys before the picture is back are refused");
         assert_eq!(c.side.enters, enters + 1);
     }
 
@@ -1616,10 +1543,7 @@ mod tests {
             "a click while the screen is still dark answers nothing"
         );
         crate::wake::rendered(&mut h.state, &o, true, false);
-        assert!(
-            h.state.consent_refuses_press(at),
-            "a frame drawn is not yet shown"
-        );
+        assert!(h.state.consent_refuses_press(at), "a frame drawn is not yet shown");
         present(&mut h, &o);
         assert!(
             h.state.consent_refuses_press(at),
@@ -1628,10 +1552,7 @@ mod tests {
         tap(&mut h, KEY_ESC);
         assert_eq!(h.state.dialogs.views.len(), 1, "nor does Escape");
         arm(&mut h);
-        assert!(
-            !h.state.consent_refuses_press(at),
-            "a click after the wait answers it"
-        );
+        assert!(!h.state.consent_refuses_press(at), "a click after the wait answers it");
     }
 
     #[test]
@@ -1643,25 +1564,16 @@ mod tests {
         open_location_prompt(&mut h);
         arm(&mut h);
         crate::idle::screen_off(&mut h.state);
-        input(&mut h, |s| {
-            s.pointer_to((10.0, 10.0).into(), InputTime::now())
-        });
+        input(&mut h, |s| s.pointer_to((10.0, 10.0).into(), InputTime::now()));
         let deadline = crate::wake::deadline(&h.state);
         assert!(deadline.is_some());
         h.state.set_output_power(&other, true);
-        assert_eq!(
-            crate::wake::deadline(&h.state),
-            deadline,
-            "a joining output adds no time"
-        );
+        assert_eq!(crate::wake::deadline(&h.state), deadline, "a joining output adds no time");
         crate::wake::end(&mut h.state);
         assert!(!crate::wake::awaits_picture(&h.state));
         let v = &h.state.dialogs.views[0];
         let at = Point::from((f64::from(v.x + 40), f64::from(v.y + 40)));
-        assert!(
-            h.state.consent_refuses_press(at),
-            "the prompt's wait starts at the deadline"
-        );
+        assert!(h.state.consent_refuses_press(at), "the prompt's wait starts at the deadline");
         arm(&mut h);
         assert!(!h.state.consent_refuses_press(at));
     }
@@ -1676,9 +1588,7 @@ mod tests {
         crate::idle::screen_off(&mut h.state);
         tap(&mut h, KEY_A);
         assert!(crate::wake::awaits_picture(&h.state), "no picture yet");
-        h.until("the cap timer ends the wait", |s| {
-            !crate::wake::awaits_picture(s)
-        });
+        h.until("the cap timer ends the wait", |s| !crate::wake::awaits_picture(s));
         h.roundtrip(&mut c);
         assert_eq!(c.side.enters, enters + 1, "the prompt re-arms");
     }
@@ -1690,19 +1600,11 @@ mod tests {
         let other = h.add_output("p", 800, 600, Some((800, 0)));
         h.state.test_power.push((other.clone(), true));
         crate::idle::screen_off(&mut h.state);
-        input(&mut h, |s| {
-            s.pointer_to((10.0, 10.0).into(), InputTime::now())
-        });
+        input(&mut h, |s| s.pointer_to((10.0, 10.0).into(), InputTime::now()));
         present(&mut h, &o);
-        assert!(
-            crate::wake::awaits_picture(&h.state),
-            "the second output has shown nothing"
-        );
+        assert!(crate::wake::awaits_picture(&h.state), "the second output has shown nothing");
         h.state.set_output_power(&other, false);
-        assert!(
-            !crate::wake::awaits_picture(&h.state),
-            "an output gone dark leaves the wait"
-        );
+        assert!(!crate::wake::awaits_picture(&h.state), "an output gone dark leaves the wait");
     }
 
     #[test]
@@ -1717,10 +1619,7 @@ mod tests {
         let at = Point::from((f64::from(v.x + 40), f64::from(v.y + 40)));
         assert!(h.state.consent_refuses_press(at), "nothing shows yet");
         present(&mut h, &o);
-        assert!(
-            h.state.consent_refuses_press(at),
-            "the wait starts with the picture"
-        );
+        assert!(h.state.consent_refuses_press(at), "the wait starts with the picture");
         arm(&mut h);
         assert!(!h.state.consent_refuses_press(at));
     }

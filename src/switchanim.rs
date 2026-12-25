@@ -62,43 +62,22 @@ pub fn pieces(
             let (old, new) = slide_shift(area.width, forward, e);
             let old = Rect::new(area.x + old, area.y, area.width, area.height);
             let new = Rect::new(area.x + new, area.y, area.width, area.height);
-            (
-                clipped(old, area, still, 1.0),
-                clipped(new, area, still, 1.0),
-            )
+            (clipped(old, area, still, 1.0), clipped(new, area, still, 1.0))
         }
         SwitchStyle::SlideVertical => {
             let shift = sign * (e * area.height as f64).round() as i32;
             let old = Rect::new(area.x, area.y + shift, area.width, area.height);
             let new = Rect::new(area.x, old.y - sign * area.height, area.width, area.height);
-            (
-                clipped(old, area, still, 1.0),
-                clipped(new, area, still, 1.0),
-            )
+            (clipped(old, area, still, 1.0), clipped(new, area, still, 1.0))
         }
-        SwitchStyle::Fade => (
-            Some(Piece {
-                dest: area,
-                src: whole,
-                opacity: fading,
-            }),
-            None,
-        ),
+        SwitchStyle::Fade => (Some(Piece { dest: area, src: whole, opacity: fading }), None),
         SwitchStyle::Zoom => {
             let s = 1.0 - (1.0 - ZOOM_TO) * e;
             let w = (area.width as f64 * s).round() as i32;
             let h = (area.height as f64 * s).round() as i32;
-            let dest = Rect::new(
-                area.x + (area.width - w) / 2,
-                area.y + (area.height - h) / 2,
-                w,
-                h,
-            );
-            let old = (!dest.is_empty()).then_some(Piece {
-                dest,
-                src: whole,
-                opacity: fading,
-            });
+            let dest =
+                Rect::new(area.x + (area.width - w) / 2, area.y + (area.height - h) / 2, w, h);
+            let old = (!dest.is_empty()).then_some(Piece { dest, src: whole, opacity: fading });
             (old, None)
         }
         SwitchStyle::Wipe => {
@@ -221,11 +200,7 @@ impl State {
             let Some(old) = self.still_of(&output, b, tree) else {
                 continue;
             };
-            let whole = Piece {
-                dest: b,
-                src: Rect::new(0, 0, b.width, b.height),
-                opacity: 1.0,
-            };
+            let whole = Piece { dest: b, src: Rect::new(0, 0, b.width, b.height), opacity: 1.0 };
             self.place_still(&old, b, Some(whole));
             screens.push(Screen {
                 fullscreen: self.fullscreen_on(b),
@@ -410,12 +385,8 @@ impl State {
     }
 
     fn show_only_desktop(&mut self, n: usize) -> Vec<(TreeId, bool)> {
-        let all: Vec<(WindowId, TreeId)> = self
-            .windows
-            .iter()
-            .filter(|w| w.mapped)
-            .map(|w| (w.id, w.tree))
-            .collect();
+        let all: Vec<(WindowId, TreeId)> =
+            self.windows.iter().filter(|w| w.mapped).map(|w| (w.id, w.tree)).collect();
         let mut was = Vec::with_capacity(all.len());
         for (w, tree) in all {
             was.push((tree, self.scene.enabled(tree)));
@@ -454,11 +425,8 @@ impl State {
             return;
         };
         let style = a.style;
-        let outputs: Vec<(Output, Rect, bool)> = a
-            .screens
-            .iter()
-            .map(|s| (s.output.clone(), s.still, s.fullscreen))
-            .collect();
+        let outputs: Vec<(Output, Rect, bool)> =
+            a.screens.iter().map(|s| (s.output.clone(), s.still, s.fullscreen)).collect();
         let mut fits = Vec::with_capacity(outputs.len());
         for (output, b, was_full) in outputs {
             let area = if was_full || self.fullscreen_on(b) {
@@ -466,11 +434,7 @@ impl State {
             } else {
                 self.usable_area(Some(&output)).intersect(&b)
             };
-            let new = if needs_new_still(style) {
-                self.still_of(&output, b, tree)
-            } else {
-                None
-            };
+            let new = if needs_new_still(style) { self.still_of(&output, b, tree) } else { None };
             fits.push((area, new));
         }
         let mut screens = std::mem::take(&mut self.switch_anim.screens);
@@ -552,8 +516,7 @@ impl State {
             (f64::from(p.src.width) * sx, f64::from(p.src.height) * sy).into(),
         );
         self.scene.buffer_set_source_box(node, Some(src));
-        self.scene
-            .buffer_set_dest_size(node, Some((p.dest.width, p.dest.height).into()));
+        self.scene.buffer_set_dest_size(node, Some((p.dest.width, p.dest.height).into()));
         self.scene.set_opacity(node, p.opacity);
         self.scene.set_position(node, p.dest.x, p.dest.y);
         self.scene.set_enabled(node, true);
@@ -580,10 +543,7 @@ impl State {
         scene.buffer_set_texture(node, renderer, texture);
         scene.set_input(node, Input::Passthrough);
         scene.set_enabled(node, false);
-        Some(Still {
-            node,
-            px: (size.w, size.h),
-        })
+        Some(Still { node, px: (size.w, size.h) })
     }
 
     /// Counts only a fullscreen window that keeps its screen ([`State::restack`]).
@@ -613,10 +573,7 @@ mod tests {
     #[test]
     fn a_lock_mid_swipe_drops_the_swipe_and_its_slide() {
         let config = crate::config::Config {
-            base: repriseconf::config::Config {
-                workspaces: 4,
-                ..Default::default()
-            },
+            base: repriseconf::config::Config { workspaces: 4, ..Default::default() },
             ..Default::default()
         };
         let mut h = crate::harness::Harness::with_config(config);
@@ -703,11 +660,7 @@ mod tests {
         let (old, new) = at(SwitchStyle::Zoom, true, 1.0);
         let old = old.unwrap();
         assert_eq!(old.dest, Rect::new(150, 38, 900, 684));
-        assert_eq!(
-            old.src,
-            Rect::new(0, 0, 1000, 760),
-            "the whole still, scaled"
-        );
+        assert_eq!(old.src, Rect::new(0, 0, 1000, 760), "the whole still, scaled");
         assert_eq!(old.opacity, 0.0);
         assert_eq!(new, None);
         assert_eq!(at(SwitchStyle::Zoom, true, 0.0).0.unwrap().dest, A);
@@ -744,11 +697,7 @@ mod tests {
         assert_eq!(slide_shift(1000, true, 0.25), (-250, 750));
         assert_eq!(slide_shift(1000, false, 0.25), (250, -750));
         assert_eq!(slide_shift(1000, true, 1.0), (-1000, 0));
-        assert_eq!(
-            slide_shift(1000, false, 1.5),
-            (1000, 0),
-            "clamped to the way"
-        );
+        assert_eq!(slide_shift(1000, false, 1.5), (1000, 0), "clamped to the way");
     }
 
     #[test]

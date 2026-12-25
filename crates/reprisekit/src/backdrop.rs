@@ -14,26 +14,10 @@ pub struct Tap {
 pub fn kawase_taps(offset: f64) -> [Tap; 4] {
     let o = offset;
     [
-        Tap {
-            dx: -o,
-            dy: -o,
-            alpha: 1.0,
-        },
-        Tap {
-            dx: o,
-            dy: -o,
-            alpha: 0.5,
-        },
-        Tap {
-            dx: -o,
-            dy: o,
-            alpha: 1.0 / 3.0,
-        },
-        Tap {
-            dx: o,
-            dy: o,
-            alpha: 0.25,
-        },
+        Tap { dx: -o, dy: -o, alpha: 1.0 },
+        Tap { dx: o, dy: -o, alpha: 0.5 },
+        Tap { dx: -o, dy: o, alpha: 1.0 / 3.0 },
+        Tap { dx: o, dy: o, alpha: 0.25 },
     ]
 }
 
@@ -63,11 +47,7 @@ pub fn rounded_rects(w: i32, h: i32, corner: &[i32]) -> Vec<Rect> {
 /// The radius of the round corner a stepped `corner` table approximates
 /// (`corner_radius_fits_the_glass_corner`). 0 for an empty table.
 pub fn corner_radius(corner: &[i32]) -> f32 {
-    if corner.is_empty() {
-        0.0
-    } else {
-        corner.len() as f32 + 1.0
-    }
+    if corner.is_empty() { 0.0 } else { corner.len() as f32 + 1.0 }
 }
 
 /// A corner table for radius `N + 1`: row `i` loses the pixels whose centres
@@ -124,10 +104,7 @@ pub struct Dim {
 }
 
 impl Dim {
-    pub const NONE: Dim = Dim {
-        knee: 1.0,
-        keep: 1.0,
-    };
+    pub const NONE: Dim = Dim { knee: 1.0, keep: 1.0 };
 
     pub fn over(&self, b: [f32; 3]) -> [f32; 3] {
         let l = luma(b);
@@ -173,9 +150,7 @@ impl Lift {
     /// An opaque `0xAARRGGBB` backdrop pixel, lifted and rounded.
     pub fn px(&self, px: u32) -> u32 {
         let ch = |shift: u32| ((px >> shift) & 0xFF) as f32 / 255.0;
-        let [r, g, b] = self
-            .over([ch(16), ch(8), ch(0)])
-            .map(|v| (v * 255.0).round() as u32);
+        let [r, g, b] = self.over([ch(16), ch(8), ch(0)]).map(|v| (v * 255.0).round() as u32);
         px & 0xFF00_0000 | r << 16 | g << 8 | b
     }
 
@@ -203,10 +178,7 @@ mod tests {
 
     #[test]
     fn a_dim_keeps_dark_backdrops_and_hue_and_never_jumps() {
-        let dim = Dim {
-            knee: 0.4,
-            keep: 0.25,
-        };
+        let dim = Dim { knee: 0.4, keep: 0.25 };
         let b = [0.2, 0.3, 0.5];
         assert_eq!(dim.over(b), b, "under the knee");
         assert_eq!(Dim::NONE.over([1.0; 3]), [1.0; 3], "no dim");
@@ -221,25 +193,16 @@ mod tests {
         for i in 0..=1000 {
             let g = i as f32 / 1000.0;
             let l = luma(dim.over([g; 3]));
-            assert!(
-                l >= last && l - last <= 0.001 + 1e-6,
-                "grey {g}: {l} after {last}"
-            );
+            assert!(l >= last && l - last <= 0.001 + 1e-6, "grey {g}: {l} after {last}");
             last = l;
         }
     }
 
     #[test]
     fn transmission_scales_each_channel_and_the_boost_lifts_light_backdrops_most() {
-        let cool = Lift {
-            transmit: [0.8, 0.9, 1.0],
-            ..Lift::NONE
-        };
+        let cool = Lift { transmit: [0.8, 0.9, 1.0], ..Lift::NONE };
         assert_eq!(cool.over([0.5; 3]), [0.4, 0.45, 0.5]);
-        let boost = Lift {
-            boost: 0.5,
-            ..Lift::NONE
-        };
+        let boost = Lift { boost: 0.5, ..Lift::NONE };
         assert_eq!(boost.over([0.0; 3]), [0.0; 3], "black stays");
         let mid = boost.over([0.6; 3]);
         assert!(mid.iter().all(|v| (v - 0.78).abs() < 1e-6), "{mid:?}");
@@ -266,10 +229,7 @@ mod tests {
     fn a_round_corner_table_steps_its_radius() {
         let t: [i32; 25] = round_corner();
         assert_eq!(corner_radius(&t), 26.0);
-        assert!(
-            t.windows(2).all(|w| w[0] >= w[1]),
-            "insets shrink toward the straight edge"
-        );
+        assert!(t.windows(2).all(|w| w[0] >= w[1]), "insets shrink toward the straight edge");
         assert_eq!(t[24], 0);
         for (row, &got) in t.iter().enumerate() {
             let (r, cy) = (26.0_f64, row as f64 + 0.5);
@@ -286,16 +246,9 @@ mod tests {
     fn taps_average_four_diagonal_samples() {
         let t = kawase_taps(1.5);
         let offs: Vec<(f64, f64)> = t.iter().map(|t| (t.dx, t.dy)).collect();
-        assert_eq!(
-            offs,
-            vec![(-1.5, -1.5), (1.5, -1.5), (-1.5, 1.5), (1.5, 1.5)]
-        );
+        assert_eq!(offs, vec![(-1.5, -1.5), (1.5, -1.5), (-1.5, 1.5), (1.5, 1.5)]);
         let alphas: Vec<f32> = t.iter().map(|t| t.alpha).collect();
-        assert_eq!(
-            alphas,
-            vec![1.0, 0.5, 1.0 / 3.0, 0.25],
-            "a running mean of four draws"
-        );
+        assert_eq!(alphas, vec![1.0, 0.5, 1.0 / 3.0, 0.25], "a running mean of four draws");
     }
 
     #[test]
@@ -339,11 +292,7 @@ mod tests {
         let rects = rounded_rects(20, 3, &[5, 3, 2]);
         assert_eq!(
             rects,
-            vec![
-                Rect::new(5, 0, 10, 1),
-                Rect::new(3, 1, 14, 1),
-                Rect::new(5, 2, 10, 1)
-            ]
+            vec![Rect::new(5, 0, 10, 1), Rect::new(3, 1, 14, 1), Rect::new(5, 2, 10, 1)]
         );
     }
 

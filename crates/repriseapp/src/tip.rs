@@ -56,19 +56,11 @@ mod tests {
         pointer_entered(false);
         let first = Rest::moved(None, Some(1), (5, 5), false, t0).unwrap();
         let again = Rest::moved(Some(first), Some(1), (6, 5), false, t1).unwrap();
-        assert_eq!(
-            (again.since, again.at),
-            (t1, (6, 5)),
-            "not up yet: the wait starts over"
-        );
+        assert_eq!((again.since, again.at), (t1, (6, 5)), "not up yet: the wait starts over");
         let up = Rest::moved(Some(first), Some(1), (6, 5), true, t1).unwrap();
         assert_eq!(up, first, "up: the tip stays where it came up");
         let other = Rest::moved(Some(first), Some(2), (9, 9), true, t1).unwrap();
-        assert_eq!(
-            (other.on, other.since),
-            (2, t1),
-            "another target waits afresh"
-        );
+        assert_eq!((other.on, other.since), (2, t1), "another target waits afresh");
         assert_eq!(Rest::moved(Some(first), None, (0, 0), true, t1), None);
         assert!(!first.due(t1, Duration::from_millis(600)));
         assert!(first.due(t0 + Duration::from_millis(600), Duration::from_millis(600)));

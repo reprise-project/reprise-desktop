@@ -67,22 +67,14 @@ pub enum Outcome {
 }
 
 fn edit(id: &'static str, x: i32, y: i32, w: i32, text: &str, secret: bool) -> Item {
-    let mut e = if secret {
-        TextEdit::secret()
-    } else {
-        TextEdit::new(text, false)
-    };
+    let mut e = if secret { TextEdit::secret() } else { TextEdit::new(text, false) };
     if secret {
         e.paste(text, &[]);
     }
     Item::new(
         id,
         Rect::new(x, y, w, FIELD_H),
-        Control::Edit {
-            edit: e,
-            first: Cell::new(0),
-            enabled: true,
-        },
+        Control::Edit { edit: e, first: Cell::new(0), enabled: true },
     )
 }
 
@@ -135,14 +127,7 @@ fn iface_page(cfg: &wg::Config) -> Form {
         label("iface_l", 1, &tr!("wg-interface")),
         edit("iface", FIELD_X, row_y(1), FIELD_W, &cfg.iface, false),
         label("key_l", 2, &tr!("wg-private-key")),
-        edit(
-            "key",
-            FIELD_X,
-            row_y(2),
-            FIELD_W - GEN_W - 6,
-            &cfg.private_key,
-            true,
-        ),
+        edit("key", FIELD_X, row_y(2), FIELD_W - GEN_W - 6, &cfg.private_key, true),
         Item::button_at(
             "generate",
             FIELD_RIGHT - GEN_W,
@@ -160,23 +145,9 @@ fn iface_page(cfg: &wg::Config) -> Form {
         )
         .read_only(),
         label("addr_l", 4, &tr!("wg-addresses")),
-        edit(
-            "addr",
-            FIELD_X,
-            row_y(4),
-            FIELD_W,
-            &wg::join(&cfg.addresses),
-            false,
-        ),
+        edit("addr", FIELD_X, row_y(4), FIELD_W, &wg::join(&cfg.addresses), false),
         label("dns_l", 5, &tr!("wg-dns")),
-        edit(
-            "dns",
-            FIELD_X,
-            row_y(5),
-            FIELD_W,
-            &wg::join(&cfg.dns),
-            false,
-        ),
+        edit("dns", FIELD_X, row_y(5), FIELD_W, &wg::join(&cfg.dns), false),
         label("port_l", 6, &tr!("wg-listen-port")),
         edit("port", FIELD_X, row_y(6), 70, &port, false),
         Item::label_at(
@@ -218,30 +189,17 @@ pub fn peer_line(i: usize, p: &wg::Peer) -> String {
 }
 
 fn peer_label(id: &'static str, i: i32, text: &str) -> Item {
-    Item::label_at(
-        id,
-        PEER_LABEL_X,
-        PEER_ROW_Y + i * PITCH + LABEL_DY,
-        96,
-        text,
-    )
+    Item::label_at(id, PEER_LABEL_X, PEER_ROW_Y + i * PITCH + LABEL_DY, 96, text)
 }
 
 fn peers_page(peers: &[wg::Peer]) -> Form {
-    let lines: Vec<String> = peers
-        .iter()
-        .enumerate()
-        .map(|(i, p)| peer_line(i, p))
-        .collect();
+    let lines: Vec<String> = peers.iter().enumerate().map(|(i, p)| peer_line(i, p)).collect();
     let selected = (!peers.is_empty()).then_some(0);
     Form::new(vec![
         Item::new(
             "peers",
             LIST,
-            Control::ListBox {
-                list: ListBox::new(lines, selected),
-                icons: vec![],
-            },
+            Control::ListBox { list: ListBox::new(lines, selected), icons: vec![] },
         )
         .named(tr!("wg-peer-list")),
         Item::button_at("add", SIDE_X, LIST.y, SIDE_W, &tr!("wg-add"), true),
@@ -257,41 +215,13 @@ fn peers_page(peers: &[wg::Peer]) -> Form {
         peer_label("pk_l", 0, &tr!("wg-peer-public-key")),
         edit("pk", PEER_FIELD_X, PEER_ROW_Y, PEER_FIELD_W, "", false),
         peer_label("psk_l", 1, &tr!("wg-peer-preshared")),
-        edit(
-            "psk",
-            PEER_FIELD_X,
-            PEER_ROW_Y + PITCH,
-            PEER_FIELD_W,
-            "",
-            true,
-        ),
+        edit("psk", PEER_FIELD_X, PEER_ROW_Y + PITCH, PEER_FIELD_W, "", true),
         peer_label("endpoint_l", 2, &tr!("wg-peer-endpoint")),
-        edit(
-            "endpoint",
-            PEER_FIELD_X,
-            PEER_ROW_Y + 2 * PITCH,
-            PEER_FIELD_W,
-            "",
-            false,
-        ),
+        edit("endpoint", PEER_FIELD_X, PEER_ROW_Y + 2 * PITCH, PEER_FIELD_W, "", false),
         peer_label("allowed_l", 3, &tr!("wg-peer-allowed")),
-        edit(
-            "allowed",
-            PEER_FIELD_X,
-            PEER_ROW_Y + 3 * PITCH,
-            PEER_FIELD_W,
-            "",
-            false,
-        ),
+        edit("allowed", PEER_FIELD_X, PEER_ROW_Y + 3 * PITCH, PEER_FIELD_W, "", false),
         peer_label("keepalive_l", 4, &tr!("wg-peer-keepalive")),
-        edit(
-            "keepalive",
-            PEER_FIELD_X,
-            PEER_ROW_Y + 4 * PITCH,
-            60,
-            "",
-            false,
-        ),
+        edit("keepalive", PEER_FIELD_X, PEER_ROW_Y + 4 * PITCH, 60, "", false),
         Item::label_at(
             "keepalive_hint",
             PEER_FIELD_X + 70,
@@ -368,10 +298,7 @@ impl WgSheet {
         if self.conn_path.is_none() {
             tr!("vpn-wg-title-new")
         } else {
-            tr!(
-                "vpn-wg-title",
-                name = self.sheet.pages[TAB_IFACE].edit_text("name")
-            )
+            tr!("vpn-wg-title", name = self.sheet.pages[TAB_IFACE].edit_text("name"))
         }
     }
 
@@ -381,10 +308,7 @@ impl WgSheet {
 
     fn show_peer(&mut self, i: Option<usize>) {
         self.shown = i.filter(|&i| i < self.peers.len());
-        let peer = self
-            .shown
-            .map(|i| self.peers[i].clone())
-            .unwrap_or_default();
+        let peer = self.shown.map(|i| self.peers[i].clone()).unwrap_or_default();
         let live = self.shown.is_some();
         let f = self.peers_form();
         set_field(f, "pk", &peer.public_key);
@@ -392,11 +316,7 @@ impl WgSheet {
         set_cue(f, "psk", &psk_cue(&peer));
         set_field(f, "endpoint", &peer.endpoint);
         set_field(f, "allowed", &wg::join(&peer.allowed_ips));
-        set_field(
-            f,
-            "keepalive",
-            &peer.keepalive.map(|k| k.to_string()).unwrap_or_default(),
-        );
+        set_field(f, "keepalive", &peer.keepalive.map(|k| k.to_string()).unwrap_or_default());
         for id in PEER_FIELDS {
             f.set_enabled(id, live);
         }
@@ -405,12 +325,8 @@ impl WgSheet {
     }
 
     fn sync_list(&mut self) {
-        let lines: Vec<String> = self
-            .peers
-            .iter()
-            .enumerate()
-            .map(|(i, p)| peer_line(i, p))
-            .collect();
+        let lines: Vec<String> =
+            self.peers.iter().enumerate().map(|(i, p)| peer_line(i, p)).collect();
         let shown = self.shown;
         if let Some(Control::ListBox { list, .. }) =
             self.peers_form().item_mut("peers").map(|i| &mut i.control)
@@ -590,8 +506,7 @@ impl WgSheet {
                     let next = (!self.peers.is_empty()).then(|| i.min(self.peers.len() - 1));
                     self.show_peer(next);
                     self.sync_list();
-                    self.peers_form()
-                        .focus_id(if next.is_some() { "remove" } else { "add" });
+                    self.peers_form().focus_id(if next.is_some() { "remove" } else { "add" });
                 }
                 Outcome::Redraw
             }
@@ -608,10 +523,7 @@ const MEMO: Rect = Rect::new(LABEL_X, ROW_Y + 2 * PITCH + 18, PLUGIN_CLIENT.0 - 
 
 /// `key = value`, one a line.
 pub fn data_text(data: &[(String, String)]) -> String {
-    data.iter()
-        .map(|(k, v)| format!("{k} = {v}"))
-        .collect::<Vec<_>>()
-        .join("\n")
+    data.iter().map(|(k, v)| format!("{k} = {v}")).collect::<Vec<_>>().join("\n")
 }
 
 /// A line with no `=` is a key with an empty value.
@@ -639,13 +551,7 @@ impl PluginSheet {
             label("name_l", 0, &tr!("vpn-connection-name")),
             edit("name", FIELD_X, row_y(0), w, name, false),
             label("kind_l", 1, &tr!("plugin-type")),
-            Item::label_at(
-                "kind",
-                FIELD_X,
-                row_y(1) + LABEL_DY,
-                w,
-                &nm::vpn_kind_label(kind),
-            ),
+            Item::label_at("kind", FIELD_X, row_y(1) + LABEL_DY, w, &nm::vpn_kind_label(kind)),
             Item::label_at(
                 "data_l",
                 LABEL_X,
@@ -669,17 +575,11 @@ impl PluginSheet {
             Buttons::OkCancel,
         );
         sheet.pages[0].focus_id("name");
-        PluginSheet {
-            sheet,
-            conn_path: conn_path.to_string(),
-        }
+        PluginSheet { sheet, conn_path: conn_path.to_string() }
     }
 
     pub fn window_title(&self) -> String {
-        tr!(
-            "vpn-plugin-title",
-            name = self.sheet.pages[0].edit_text("name")
-        )
+        tr!("vpn-plugin-title", name = self.sheet.pages[0].edit_text("name"))
     }
 
     pub fn values(&self) -> (String, Vec<(String, String)>) {
@@ -795,23 +695,12 @@ fn auth_page(cfg: &ovpn::Config) -> Form {
     items.extend(file_row("key", "key_browse", row_y(2), &cfg.key));
     items.push(label("keypass_l", 3, &tr!("ovpn-key-password")));
     items.push(edit("keypass", FIELD_X, row_y(3), FIELD_W, "", true));
-    items.push(Item::group(
-        "static_g",
-        STATIC_GROUP,
-        &tr!("ovpn-static-group"),
-    ));
+    items.push(Item::group("static_g", STATIC_GROUP, &tr!("ovpn-static-group")));
     items.push(static_label("static_l", 0, &tr!("ovpn-static-file")));
-    items.extend(file_row(
-        "static",
-        "static_browse",
-        STATIC_ROW_Y,
-        &cfg.static_key,
-    ));
+    items.extend(file_row("static", "static_browse", STATIC_ROW_Y, &cfg.static_key));
     items.push(static_label("direction_l", 1, &tr!("ovpn-direction")));
     let none = tr!("ovpn-direction-none");
-    let directions: Vec<&str> = std::iter::once(none.as_str())
-        .chain(ovpn::DIRECTIONS)
-        .collect();
+    let directions: Vec<&str> = std::iter::once(none.as_str()).chain(ovpn::DIRECTIONS).collect();
     items.push(Item::combo(
         "direction",
         FIELD_X,
@@ -884,16 +773,11 @@ impl OvpnSheet {
     }
 
     pub fn window_title(&self) -> String {
-        tr!(
-            "vpn-ovpn-title",
-            name = self.sheet.pages[TAB_GENERAL].edit_text("name")
-        )
+        tr!("vpn-ovpn-title", name = self.sheet.pages[TAB_GENERAL].edit_text("name"))
     }
 
     fn auth(&self) -> ovpn::Auth {
-        let i = self.sheet.pages[TAB_GENERAL]
-            .combo_selected("type")
-            .unwrap_or(0);
+        let i = self.sheet.pages[TAB_GENERAL].combo_selected("type").unwrap_or(0);
         ovpn::Auth::ALL.get(i).copied().unwrap_or_default()
     }
 
@@ -904,32 +788,16 @@ impl OvpnSheet {
             g.set_enabled(id, a.user());
         }
         g.set_enabled("password", a.user() && !self.greyed.0);
-        set_cue(
-            g,
-            "password",
-            &secret_cue(a.user(), self.greyed.0, self.saved.0),
-        );
+        set_cue(g, "password", &secret_cue(a.user(), self.greyed.0, self.saved.0));
         let p = &mut self.sheet.pages[TAB_AUTH];
         for id in ["ca_l", "ca", "ca_browse"] {
             p.set_enabled(id, a.ca());
         }
-        for id in [
-            "cert_l",
-            "cert",
-            "cert_browse",
-            "key_l",
-            "key",
-            "key_browse",
-            "keypass_l",
-        ] {
+        for id in ["cert_l", "cert", "cert_browse", "key_l", "key", "key_browse", "keypass_l"] {
             p.set_enabled(id, a.certs());
         }
         p.set_enabled("keypass", a.certs() && !self.greyed.1);
-        set_cue(
-            p,
-            "keypass",
-            &secret_cue(a.certs(), self.greyed.1, self.saved.1),
-        );
+        set_cue(p, "keypass", &secret_cue(a.certs(), self.greyed.1, self.saved.1));
         for id in [
             "static_l",
             "static",
@@ -1068,9 +936,7 @@ mod tests {
     fn the_sheets_fit_their_text() {
         let over = reprisekit::interfaces::form_overflows(|_, _, _| {
             let wg = WgSheet::new(&cfg(), None).sheet.pages;
-            let plugin = PluginSheet::new("/Settings/3", "Work", "openvpn", &[])
-                .sheet
-                .pages;
+            let plugin = PluginSheet::new("/Settings/3", "Work", "openvpn", &[]).sheet.pages;
             let openvpn = OvpnSheet::new("/Settings/5", &ovpn_cfg()).sheet.pages;
             tabs()
                 .into_iter()
@@ -1095,10 +961,7 @@ mod tests {
     #[test]
     fn ok_on_untouched_stored_keys_saves_them_as_kept() {
         let mut s = WgSheet::new(&kept(), Some("/Settings/4".into()));
-        assert_eq!(
-            s.event(propsheet::Event::Ok),
-            Outcome::Save(Box::new(kept()))
-        );
+        assert_eq!(s.event(propsheet::Event::Ok), Outcome::Save(Box::new(kept())));
     }
 
     #[test]
@@ -1107,10 +970,7 @@ mod tests {
         set_field(&mut s.sheet.pages[TAB_PEERS], "psk", KEY_A);
         s.take_peer_fields();
         assert!(matches!(s.event(propsheet::Event::Ok), Outcome::Problem(_)));
-        assert_eq!(
-            s.sheet.tabs.open, TAB_IFACE,
-            "the sheet turns to the private key"
-        );
+        assert_eq!(s.sheet.tabs.open, TAB_IFACE, "the sheet turns to the private key");
         let f = &s.sheet.pages[TAB_IFACE];
         assert_eq!(f.focus(), f.index_of("key"));
     }
@@ -1158,10 +1018,7 @@ mod tests {
         type_into(&mut s.sheet.pages[TAB_IFACE], "pub", "x");
         assert_eq!(copied(&mut s).as_deref(), Some(PUBLIC_A));
 
-        s.event(propsheet::Event::Page(
-            TAB_IFACE,
-            form::Event::Pressed("generate"),
-        ));
+        s.event(propsheet::Event::Page(TAB_IFACE, form::Event::Pressed("generate")));
         let public = shown_key(&s);
         assert_ne!(public, PUBLIC_A);
         type_into(&mut s.sheet.pages[TAB_IFACE], "pub", "x");
@@ -1221,20 +1078,14 @@ mod tests {
     #[test]
     fn ok_hands_back_the_connection_as_it_was_loaded() {
         let mut s = WgSheet::new(&cfg(), Some("/Settings/4".into()));
-        assert_eq!(
-            s.event(propsheet::Event::Ok),
-            Outcome::Save(Box::new(cfg()))
-        );
+        assert_eq!(s.event(propsheet::Event::Ok), Outcome::Save(Box::new(cfg())));
         assert_eq!(s.window_title(), "Away Properties");
     }
 
     #[test]
     fn generate_puts_a_new_key_in_and_shows_its_public_half() {
         let mut s = WgSheet::new(&cfg(), None);
-        s.event(propsheet::Event::Page(
-            TAB_IFACE,
-            form::Event::Pressed("generate"),
-        ));
+        s.event(propsheet::Event::Page(TAB_IFACE, form::Event::Pressed("generate")));
         let key = s.sheet.pages[TAB_IFACE].edit_text("key").to_string();
         assert_ne!(key, KEY_A);
         assert_eq!(Some(shown_key(&s)), wg::public_key(&key));
@@ -1254,13 +1105,7 @@ mod tests {
             Control::ListBox { list, .. } => list.items.clone(),
             _ => vec![],
         };
-        assert_eq!(
-            lines,
-            [
-                "Peer 1: vpn.example.org:51820",
-                "Peer 2: yAnz5TF+lXXJte14..."
-            ]
-        );
+        assert_eq!(lines, ["Peer 1: vpn.example.org:51820", "Peer 2: yAnz5TF+lXXJte14..."]);
         let saved = match s.event(propsheet::Event::Ok) {
             Outcome::Save(c) => c,
             other => panic!("{other:?}"),
@@ -1325,19 +1170,13 @@ mod tests {
         assert_eq!(parse_data(&data_text(&data)), data);
         assert_eq!(
             parse_data("a=1\n\n  flag  \n= x\n"),
-            [
-                ("a".to_string(), "1".to_string()),
-                ("flag".into(), "".into())
-            ]
+            [("a".to_string(), "1".to_string()), ("flag".into(), "".into())]
         );
         let mut s = PluginSheet::new("/Settings/3", "Work", "openvpn", &data);
         assert_eq!(s.window_title(), "Work Properties");
         assert_eq!(
             s.event(propsheet::Event::Ok),
-            Outcome::SavePlugin {
-                name: "Work".into(),
-                data
-            }
+            Outcome::SavePlugin { name: "Work".into(), data }
         );
     }
 
@@ -1346,13 +1185,7 @@ mod tests {
         let data = vec![("dev".to_string(), "tun".to_string())];
         let mut s = PluginSheet::new("/Settings/3", "Work", "vpnc", &data);
         s.sheet.pages[0].focus_id("data");
-        s.sheet.key(
-            form::Key::DocEdge {
-                end: true,
-                select: false,
-            },
-            None,
-        );
+        s.sheet.key(form::Key::DocEdge { end: true, select: false }, None);
         let ev = s.sheet.key(form::Key::Enter, None);
         assert_eq!(s.event(ev), Outcome::Redraw);
         for ch in "mtu=1400".chars() {
@@ -1363,10 +1196,7 @@ mod tests {
             s.event(ev),
             Outcome::SavePlugin {
                 name: "Work".into(),
-                data: vec![
-                    ("dev".to_string(), "tun".to_string()),
-                    ("mtu".into(), "1400".into())
-                ]
+                data: vec![("dev".to_string(), "tun".to_string()), ("mtu".into(), "1400".into())]
             }
         );
     }
@@ -1399,14 +1229,7 @@ mod tests {
         let s = WgSheet::new(&cfg(), None);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &s.sheet,
-            true,
-            theme.fonts.size_px,
-        );
+        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, theme.fonts.size_px);
         let f = &s.sheet.pages[TAB_IFACE];
         let key = f.item("key").unwrap().rect;
         let field = |r: Rect| (r.x + 4..r.right() - 4).map(move |x| (x, r.y + r.height / 2));
@@ -1464,14 +1287,8 @@ mod tests {
     fn ok_on_an_untouched_openvpn_sheet_saves_it_as_loaded() {
         let mut s = OvpnSheet::new("/Settings/5", &ovpn_cfg());
         assert_eq!(s.window_title(), "Office Properties");
-        assert_eq!(
-            s.event(propsheet::Event::Ok),
-            Outcome::SaveOpenVpn(Box::new(ovpn_cfg()))
-        );
-        assert_eq!(
-            cue_of(&s.sheet.pages[TAB_GENERAL], "password"),
-            keep_password_cue()
-        );
+        assert_eq!(s.event(propsheet::Event::Ok), Outcome::SaveOpenVpn(Box::new(ovpn_cfg())));
+        assert_eq!(cue_of(&s.sheet.pages[TAB_GENERAL], "password"), keep_password_cue());
     }
 
     fn secret_cues(s: &OvpnSheet) -> (String, String) {
@@ -1494,11 +1311,7 @@ mod tests {
         for (auth, cues) in cases {
             let mut cfg = ovpn_cfg();
             cfg.auth = auth;
-            assert_eq!(
-                secret_cues(&OvpnSheet::new("/Settings/5", &cfg)),
-                cues,
-                "{auth:?}"
-            );
+            assert_eq!(secret_cues(&OvpnSheet::new("/Settings/5", &cfg)), cues, "{auth:?}");
             cfg.held = Some(vec![]);
             assert_eq!(
                 secret_cues(&OvpnSheet::new("/Settings/5", &cfg)),
@@ -1528,10 +1341,7 @@ mod tests {
         cfg.auth = ovpn::Auth::Tls;
         let mut s = OvpnSheet::new("/Settings/5", &cfg);
         s.sheet.pages[TAB_GENERAL].set_combo("type", ovpn::Auth::Password.index());
-        s.event(propsheet::Event::Page(
-            TAB_GENERAL,
-            form::Event::Changed("type"),
-        ));
+        s.event(propsheet::Event::Page(TAB_GENERAL, form::Event::Changed("type")));
         assert_eq!(secret_cues(&s), (keep_password_cue(), String::new()));
     }
 
@@ -1622,10 +1432,7 @@ mod tests {
             let mut s = WgSheet::new(&c, Some("/Settings/4".into()));
             for (page, id) in [(TAB_IFACE, "key"), (TAB_PEERS, "psk")] {
                 let cue = cue_of(&s.sheet.pages[page], id);
-                assert_eq!(
-                    cue, "",
-                    "{id}: clearing it drops the key, nothing asks for it"
-                );
+                assert_eq!(cue, "", "{id}: clearing it drops the key, nothing asks for it");
             }
             edit_peer(&mut s, "pk", KEY_A);
             edit_peer(&mut s, "pk", public_key);
@@ -1658,29 +1465,19 @@ mod tests {
             assert_eq!(live(ap, "keypass"), certs, "{auth:?} key password");
             assert_eq!(live(ap, "direction"), stat, "{auth:?} direction");
         }
-        assert_eq!(
-            s.config().cert,
-            "/srv/vpn/u.crt",
-            "a greyed field keeps its value"
-        );
+        assert_eq!(s.config().cert, "/srv/vpn/u.crt", "a greyed field keeps its value");
     }
 
     #[test]
     fn browse_names_its_field_and_the_pick_fills_it() {
         let mut s = OvpnSheet::new("/Settings/5", &ovpn_cfg());
         assert_eq!(
-            s.event(propsheet::Event::Page(
-                TAB_AUTH,
-                form::Event::Pressed("key_browse")
-            )),
+            s.event(propsheet::Event::Page(TAB_AUTH, form::Event::Pressed("key_browse"))),
             Outcome::Browse("key")
         );
         s.set_path("key", "/srv/vpn/new.key");
         assert_eq!(s.config().key, "/srv/vpn/new.key");
-        assert_eq!(
-            s.path_of("ca"),
-            Some(std::path::PathBuf::from("/srv/vpn/ca.crt"))
-        );
+        assert_eq!(s.path_of("ca"), Some(std::path::PathBuf::from("/srv/vpn/ca.crt")));
     }
 
     #[test]
@@ -1720,14 +1517,7 @@ mod tests {
         s.sheet.open_tab(TAB_AUTH);
         let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &s.sheet,
-            true,
-            theme.fonts.size_px,
-        );
+        propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, theme.fonts.size_px);
         let f = &s.sheet.pages[TAB_AUTH];
         let rgb = |x, y| c.get(x, y) & 0xffffff;
         let face = |id: &str| {
@@ -1756,27 +1546,15 @@ mod tests {
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_vpn_sheets() {
-        let theme = reprisekit::theme::Theme {
-            access_keys: true,
-            ..reprisekit::theme::Theme::default()
-        };
+        let theme =
+            reprisekit::theme::Theme { access_keys: true, ..reprisekit::theme::Theme::default() };
         let text = reprisekit::text::TextRenderer::load(&reprisekit::theme::FontConfig::default());
         let mut s = WgSheet::new(&cfg(), None);
-        for (i, name) in ["vpn-sheet-wireguard.png", "vpn-sheet-peers.png"]
-            .iter()
-            .enumerate()
-        {
+        for (i, name) in ["vpn-sheet-wireguard.png", "vpn-sheet-peers.png"].iter().enumerate() {
             s.sheet.open_tab(i);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &s.sheet,
-                true,
-                theme.fonts.size_px,
-            );
+            propsheet::draw(&mut c, &text, &theme.paint(), &s.sheet, true, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, name);
         }
         let p = PluginSheet::new(
@@ -1787,31 +1565,15 @@ mod tests {
         );
         let mut c = Canvas::new(PLUGIN_CLIENT.0 as u32, PLUGIN_CLIENT.1 as u32);
         c.fill_rect(c.bounds(), theme.colors.button_face);
-        propsheet::draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &p.sheet,
-            true,
-            theme.fonts.size_px,
-        );
+        propsheet::draw(&mut c, &text, &theme.paint(), &p.sheet, true, theme.fonts.size_px);
         reprisekit::raster::write_preview(&c, "vpn-sheet-plugin.png");
         let mut o = OvpnSheet::new("/Settings/5", &ovpn_cfg());
-        for (i, name) in ["vpn-sheet-openvpn.png", "vpn-sheet-openvpn-auth.png"]
-            .iter()
-            .enumerate()
+        for (i, name) in ["vpn-sheet-openvpn.png", "vpn-sheet-openvpn-auth.png"].iter().enumerate()
         {
             o.sheet.open_tab(i);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            propsheet::draw(
-                &mut c,
-                &text,
-                &theme.paint(),
-                &o.sheet,
-                true,
-                theme.fonts.size_px,
-            );
+            propsheet::draw(&mut c, &text, &theme.paint(), &o.sheet, true, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, name);
         }
     }

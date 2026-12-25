@@ -57,11 +57,7 @@ impl State {
             pointer.relative_motion(
                 self,
                 self.pointers.focus.clone().map(|(s, o)| (s.into(), o)),
-                &RelativeMotionEvent {
-                    delta: relative.0,
-                    delta_unaccel: relative.1,
-                    time,
-                },
+                &RelativeMotionEvent { delta: relative.0, delta_unaccel: relative.1, time },
             );
         }
         self.refresh_constraint();
@@ -81,9 +77,7 @@ impl State {
             return false;
         };
         let held = with_pointer_constraint(surface, &pointer, |c| c.is_some_and(|c| c.is_active()));
-        held && self
-            .client_hearing_keys()
-            .is_some_and(|focus| root_of(&focus) == root_of(surface))
+        held && self.client_hearing_keys().is_some_and(|focus| root_of(&focus) == root_of(surface))
     }
 
     fn constrain(
@@ -131,11 +125,7 @@ impl State {
     }
 
     fn focus_origin(&self, surface: &WlSurface) -> Option<Point<f64, Logical>> {
-        self.pointers
-            .focus
-            .as_ref()
-            .filter(|(s, _)| s == surface)
-            .map(|(_, o)| *o)
+        self.pointers.focus.as_ref().filter(|(s, _)| s == surface).map(|(_, o)| *o)
     }
 
     /// With the surface's origin.
@@ -286,9 +276,7 @@ pub(crate) fn root_of(surface: &WlSurface) -> WlSurface {
 }
 
 fn surface_size(surface: &WlSurface) -> Size<i32, Logical> {
-    with_renderer_surface_state(surface, |s| s.surface_size())
-        .flatten()
-        .unwrap_or_default()
+    with_renderer_surface_state(surface, |s| s.surface_size()).flatten().unwrap_or_default()
 }
 
 /// The Add rects clipped to the surface; no region confines to the whole surface.
@@ -366,17 +354,11 @@ mod tests {
     use super::*;
 
     fn add(x: i32, y: i32, w: i32, h: i32) -> (RectangleKind, Rectangle<i32, Logical>) {
-        (
-            RectangleKind::Add,
-            Rectangle::new((x, y).into(), (w, h).into()),
-        )
+        (RectangleKind::Add, Rectangle::new((x, y).into(), (w, h).into()))
     }
 
     fn sub(x: i32, y: i32, w: i32, h: i32) -> (RectangleKind, Rectangle<i32, Logical>) {
-        (
-            RectangleKind::Subtract,
-            Rectangle::new((x, y).into(), (w, h).into()),
-        )
+        (RectangleKind::Subtract, Rectangle::new((x, y).into(), (w, h).into()))
     }
 
     fn p(x: f64, y: f64) -> Point<f64, Logical> {
@@ -473,10 +455,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let rect = |x, y, w, h| Rectangle::new((x, y).into(), (w, h).into());
-        assert_eq!(
-            clip(Some(vec![add(1, 1, i32::MAX, i32::MAX)])),
-            [(true, rect(1, 1, 299, 199))]
-        );
+        assert_eq!(clip(Some(vec![add(1, 1, i32::MAX, i32::MAX)])), [(true, rect(1, 1, 299, 199))]);
         assert_eq!(
             clip(Some(vec![add(400, 0, 10, 10), sub(5, 5, 900, 900)])),
             [(false, rect(5, 5, 900, 900))],
@@ -545,11 +524,7 @@ mod tests {
             h.key(KEY_ESC, false);
             h.run_for(20);
             h.state.refresh_constraint();
-            assert_eq!(
-                h.state.pointers.constrained.as_ref(),
-                Some(&main),
-                "confined again"
-            );
+            assert_eq!(h.state.pointers.constrained.as_ref(), Some(&main), "confined again");
         }
     }
 
@@ -570,10 +545,7 @@ mod tests {
             h.state.open_overview();
             h.run_for(20);
             h.state.refresh_constraint();
-            assert_eq!(
-                h.state.pointers.constrained, None,
-                "free under the overview"
-            );
+            assert_eq!(h.state.pointers.constrained, None, "free under the overview");
             assert_eq!(
                 h.state.pointer_location(),
                 p(f64::from(x + 120), f64::from(y + 80)),

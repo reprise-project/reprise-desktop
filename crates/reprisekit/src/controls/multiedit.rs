@@ -31,10 +31,7 @@ pub struct Pos {
 impl Spot for Pos {
     fn after(self, s: &str) -> Pos {
         match s.rfind('\n') {
-            None => Pos {
-                line: self.line,
-                col: self.col + s.len(),
-            },
+            None => Pos { line: self.line, col: self.col + s.len() },
             Some(i) => Pos {
                 line: self.line + s.bytes().filter(|&b| b == b'\n').count(),
                 col: s.len() - i - 1,
@@ -58,11 +55,7 @@ fn match_at(hay: &str, i: usize, needle: &str, match_case: bool) -> Option<usize
     let mut used = 0;
     for nc in needle.chars() {
         let hc = h.next()?;
-        let same = if match_case {
-            hc == nc
-        } else {
-            hc.to_lowercase().eq(nc.to_lowercase())
-        };
+        let same = if match_case { hc == nc } else { hc.to_lowercase().eq(nc.to_lowercase()) };
         if !same {
             return None;
         }
@@ -80,46 +73,26 @@ pub fn find(lines: &[String], query: &str, from: Pos, o: &FindOpts) -> Option<(P
     let start_line = from.line.min(lines.len() - 1);
     if o.down {
         for (line, s) in lines.iter().enumerate().skip(start_line) {
-            let lo = if line == from.line {
-                from.col.min(s.len())
-            } else {
-                0
-            };
+            let lo = if line == from.line { from.col.min(s.len()) } else { 0 };
             for col in lo..=s.len() {
                 if !s.is_char_boundary(col) {
                     continue;
                 }
                 if let Some(len) = match_at(s, col, query, o.match_case) {
-                    return Some((
-                        Pos { line, col },
-                        Pos {
-                            line,
-                            col: col + len,
-                        },
-                    ));
+                    return Some((Pos { line, col }, Pos { line, col: col + len }));
                 }
             }
         }
     } else {
         for (line, s) in lines[..=start_line].iter().enumerate().rev() {
-            let hi = if line == from.line {
-                from.col.min(s.len())
-            } else {
-                s.len() + 1
-            };
+            let hi = if line == from.line { from.col.min(s.len()) } else { s.len() + 1 };
             let mut best = None;
             for col in 0..hi.min(s.len() + 1) {
                 if !s.is_char_boundary(col) {
                     continue;
                 }
                 if let Some(len) = match_at(s, col, query, o.match_case) {
-                    best = Some((
-                        Pos { line, col },
-                        Pos {
-                            line,
-                            col: col + len,
-                        },
-                    ));
+                    best = Some((Pos { line, col }, Pos { line, col: col + len }));
                 }
             }
             if best.is_some() {
@@ -156,10 +129,7 @@ fn replace_in(line: &str, query: &str, with: &str, o: &FindOpts) -> Option<(Stri
             i += used;
             n += 1;
         } else {
-            let ch = line[i..]
-                .chars()
-                .next()
-                .expect("i is a char boundary in the line");
+            let ch = line[i..].chars().next().expect("i is a char boundary in the line");
             out.push(ch);
             i += ch.len_utf8();
         }
@@ -254,10 +224,7 @@ impl Composed {
         s: i32,
         seen: Option<Seen>,
     ) -> (Layout, View) {
-        let body = Body {
-            own,
-            composed: Some(self),
-        };
+        let body = Body { own, composed: Some(self) };
         let laid = lay_out(text, m, body, lay.frame, s);
         let mut to = view;
         let Some(seen) = seen else {
@@ -298,10 +265,7 @@ impl Composed {
         let (from, to) = self.run;
         match col <= from.col {
             true => Pos { line: 0, col },
-            false => Pos {
-                line: to.line,
-                col: col - from.col + to.col,
-            },
+            false => Pos { line: to.line, col: col - from.col + to.col },
         }
     }
 }
@@ -326,10 +290,7 @@ struct Body<'a> {
 
 impl<'a> From<&'a MultiEdit> for Body<'a> {
     fn from(own: &'a MultiEdit) -> Self {
-        Body {
-            own,
-            composed: None,
-        }
+        Body { own, composed: None }
     }
 }
 
@@ -427,12 +388,7 @@ impl Widths {
         let i = found.unwrap_or(1 - self.recent);
         let slot = &mut self.slots[i];
         if found.is_none() || slot.px.len() != n {
-            *slot = WidthSlot {
-                key,
-                px: vec![None; n],
-                widest: None,
-                steps: vec![None; n],
-            };
+            *slot = WidthSlot { key, px: vec![None; n], widest: None, steps: vec![None; n] };
         }
         self.recent = i;
         slot
@@ -490,11 +446,8 @@ impl Default for MultiEdit {
 impl MultiEdit {
     /// `text` split on line breaks (`\r\n` and `\n`), the caret at the start.
     pub fn new(text: &str) -> MultiEdit {
-        let lines: Vec<String> = text
-            .replace("\r\n", "\n")
-            .split('\n')
-            .map(str::to_string)
-            .collect();
+        let lines: Vec<String> =
+            text.replace("\r\n", "\n").split('\n').map(str::to_string).collect();
         MultiEdit {
             lines,
             caret: Pos::default(),
@@ -557,10 +510,7 @@ impl MultiEdit {
             let at = Pos { line, col: 0 };
             let old = std::mem::replace(&mut self.lines[line], new);
             self.undo.record(Op::Delete { at, text: old });
-            self.undo.record(Op::Insert {
-                at,
-                text: self.lines[line].clone(),
-            });
+            self.undo.record(Op::Insert { at, text: self.lines[line].clone() });
         }
         self.replaced_lines();
         self.caret = self.clamp(self.caret);
@@ -588,11 +538,8 @@ impl MultiEdit {
     /// caret's line, the anchor on it only when the selection starts and ends there.
     pub fn spot(&self, field: Rect, caret: Rect) -> TextSpot {
         let line = &self.lines[self.caret.line];
-        let anchor = if self.anchor.line == self.caret.line {
-            self.anchor.col
-        } else {
-            self.caret.col
-        };
+        let anchor =
+            if self.anchor.line == self.caret.line { self.anchor.col } else { self.caret.col };
         TextSpot {
             field,
             home: field,
@@ -632,13 +579,7 @@ impl MultiEdit {
         if kept.as_ref().map(|c| &c.of) != of.as_ref() {
             *kept = of.map(|of| {
                 let (edit, run, bar_on) = self.caret_line().compose(&of.2);
-                Box::new(Composed {
-                    of,
-                    edit,
-                    run,
-                    bar_on,
-                    seen: Cell::new(None),
-                })
+                Box::new(Composed { of, edit, run, bar_on, seen: Cell::new(None) })
             });
         }
         drop(kept);
@@ -744,10 +685,7 @@ impl MultiEdit {
 
     fn end(&self) -> Pos {
         let line = self.lines.len() - 1;
-        Pos {
-            line,
-            col: self.lines[line].len(),
-        }
+        Pos { line, col: self.lines[line].len() }
     }
 
     /// Every line may have changed: a change to report, and no width to trust.
@@ -781,10 +719,7 @@ impl MultiEdit {
                 *px = None;
             }
             if let Some(steps) = s.steps.get_mut(li) {
-                *steps = steps
-                    .take()
-                    .filter(|_| plain)
-                    .map(|s| s.edited(col, old, new));
+                *steps = steps.take().filter(|_| plain).map(|s| s.edited(col, old, new));
             }
             s.widest = None;
         }
@@ -836,10 +771,8 @@ impl MultiEdit {
         }
         let mut w = self.widths.borrow_mut();
         let slot = w.fit(text, m, self.lines.len());
-        let steps = slot.steps[li].get_or_insert_with(|| Steps {
-            bounds: bounds(rt, m, line).into(),
-            dirty: None,
-        });
+        let steps = slot.steps[li]
+            .get_or_insert_with(|| Steps { bounds: bounds(rt, m, line).into(), dirty: None });
         Some(steps.laid_out(rt, m, line))
     }
 
@@ -892,10 +825,7 @@ impl MultiEdit {
         if !s.contains('\n') {
             self.lines[line].insert_str(col, s);
             self.edited_line(line, col, 0, s.len(), plain(s));
-            return Pos {
-                line,
-                col: col + s.len(),
-            };
+            return Pos { line, col: col + s.len() };
         }
         let tail = self.lines[line].split_off(col);
         let mut parts: Vec<String> = s.split('\n').map(str::to_string).collect();
@@ -906,10 +836,7 @@ impl MultiEdit {
         // In one go: an insert per line moves every line below it once per line.
         self.lines.splice(line + 1..line + 1, parts.drain(1..));
         self.forget_widths(line, 1, last + 1);
-        Pos {
-            line: line + last,
-            col: end,
-        }
+        Pos { line: line + last, col: end }
     }
 
     fn delete_selection(&mut self) {
@@ -932,10 +859,7 @@ impl MultiEdit {
         let normalised = s.replace("\r\n", "\n");
         let at = self.caret;
         let end = self.put_at(at, &normalised);
-        self.undo.record(Op::Insert {
-            at,
-            text: normalised,
-        });
+        self.undo.record(Op::Insert { at, text: normalised });
         self.caret = end;
         self.anchor = end;
     }
@@ -944,11 +868,7 @@ impl MultiEdit {
     fn step_undo(&mut self, redo: bool) {
         self.picked = false;
         let mut undo = std::mem::take(&mut self.undo);
-        let to = if redo {
-            undo.redo(self).map(|c| (c, c))
-        } else {
-            undo.undo(self)
-        };
+        let to = if redo { undo.redo(self).map(|c| (c, c)) } else { undo.undo(self) };
         self.undo = undo;
         if let Some((caret, anchor)) = to {
             self.caret = self.clamp(caret);
@@ -979,10 +899,7 @@ impl MultiEdit {
             let col = step(&self.lines[p.line], p.col);
             Pos { line: p.line, col }
         } else if p.line > 0 {
-            Pos {
-                line: p.line - 1,
-                col: self.lines[p.line - 1].len(),
-            }
+            Pos { line: p.line - 1, col: self.lines[p.line - 1].len() }
         } else {
             p
         }
@@ -994,10 +911,7 @@ impl MultiEdit {
             let col = step(line, p.col);
             Pos { line: p.line, col }
         } else if p.line + 1 < self.lines.len() {
-            Pos {
-                line: p.line + 1,
-                col: 0,
-            }
+            Pos { line: p.line + 1, col: 0 }
         } else {
             p
         }
@@ -1007,10 +921,7 @@ impl MultiEdit {
         if p.col == 0 {
             return self.prev(p);
         }
-        Pos {
-            line: p.line,
-            col: words::word_left(&self.lines[p.line], p.col),
-        }
+        Pos { line: p.line, col: words::word_left(&self.lines[p.line], p.col) }
     }
 
     fn word_right(&self, p: Pos) -> Pos {
@@ -1018,10 +929,7 @@ impl MultiEdit {
         if p.col >= line.len() {
             return self.next(p);
         }
-        Pos {
-            line: p.line,
-            col: words::word_right(line, p.col),
-        }
+        Pos { line: p.line, col: words::word_right(line, p.col) }
     }
 
     fn move_to(&mut self, to: Pos, select: bool) {
@@ -1057,14 +965,8 @@ impl MultiEdit {
         }
         let p = self.clamp(p);
         let span = words::word_span_at(&self.lines[p.line], p.col);
-        self.anchor = Pos {
-            line: p.line,
-            col: span.start,
-        };
-        self.caret = Pos {
-            line: p.line,
-            col: span.end,
-        };
+        self.anchor = Pos { line: p.line, col: span.start };
+        self.caret = Pos { line: p.line, col: span.end };
         self.undo.last = Edit::None;
         self.picked = true;
     }
@@ -1130,11 +1032,7 @@ impl MultiEdit {
             if q == p {
                 break;
             }
-            let bytes = if q.line == p.line {
-                q.col.abs_diff(p.col)
-            } else {
-                1
-            };
+            let bytes = if q.line == p.line { q.col.abs_diff(p.col) } else { 1 };
             n = n.saturating_sub(bytes);
             p = q;
         }
@@ -1154,38 +1052,20 @@ impl MultiEdit {
         (self.anchor, self.caret) = (from, a);
         self.delete_selection();
         let end = if b.line == a.line {
-            Pos {
-                line: from.line,
-                col: from.col + b.col - a.col,
-            }
+            Pos { line: from.line, col: from.col + b.col - a.col }
         } else {
-            Pos {
-                line: b.line - (a.line - from.line),
-                col: b.col,
-            }
+            Pos { line: b.line - (a.line - from.line), col: b.col }
         };
-        (self.caret, self.anchor) = if caret_first {
-            (from, end)
-        } else {
-            (end, from)
-        };
+        (self.caret, self.anchor) = if caret_first { (from, end) } else { (end, from) };
     }
 
     /// Up or Down to row `to`, aiming for the goal x.
     fn vertical(&mut self, to: usize, select: bool, text: &TextRenderer, m: &Metrics) {
         let wrap = self.wrap_width(m);
-        let goal = self
-            .goal_x
-            .unwrap_or_else(|| row_x(text, m, self, wrap, self.caret));
+        let goal = self.goal_x.unwrap_or_else(|| row_x(text, m, self, wrap, self.caret));
         let row = self.row(text, m, wrap, to);
         let col = row_col(text, m, self, row, goal);
-        self.move_to(
-            Pos {
-                line: row.line,
-                col,
-            },
-            select,
-        );
+        self.move_to(Pos { line: row.line, col }, select);
         self.goal_x = Some(goal);
     }
 
@@ -1212,11 +1092,8 @@ impl MultiEdit {
                     self.delete_selection();
                 } else if self.caret != Pos::default() {
                     self.checkpoint(Edit::Deleting);
-                    let from = if word {
-                        self.word_left(self.caret)
-                    } else {
-                        self.prev(self.caret)
-                    };
+                    let from =
+                        if word { self.word_left(self.caret) } else { self.prev(self.caret) };
                     self.anchor = from;
                     self.delete_selection();
                 }
@@ -1257,17 +1134,11 @@ impl MultiEdit {
                 self.move_to(to, select);
             }
             EditKey::Home { select } => {
-                let to = Pos {
-                    line: self.caret.line,
-                    col: 0,
-                };
+                let to = Pos { line: self.caret.line, col: 0 };
                 self.move_to(to, select);
             }
             EditKey::End { select } => {
-                let to = Pos {
-                    line: self.caret.line,
-                    col: self.lines[self.caret.line].len(),
-                };
+                let to = Pos { line: self.caret.line, col: self.lines[self.caret.line].len() };
                 self.move_to(to, select);
             }
             EditKey::SelectAll => self.select_all(),
@@ -1301,14 +1172,9 @@ impl MultiEdit {
         } else {
             self.caret.line.saturating_sub(n)
         };
-        let chars = self.lines[self.caret.line][..self.caret.col]
-            .chars()
-            .count();
+        let chars = self.lines[self.caret.line][..self.caret.col].chars().count();
         let target = &self.lines[line];
-        let col = target
-            .char_indices()
-            .nth(chars)
-            .map_or(target.len(), |(i, _)| i);
+        let col = target.char_indices().nth(chars).map_or(target.len(), |(i, _)| i);
         let to = Pos { line, col };
         let changed = to != self.caret || self.has_selection();
         self.move_to(to, false);
@@ -1325,13 +1191,7 @@ impl MultiEdit {
         match key {
             MultiKey::Edit(EditKey::Home { select }) => {
                 let r = self.row(text, m, wrap, row);
-                self.move_to(
-                    Pos {
-                        line: r.line,
-                        col: r.start,
-                    },
-                    select,
-                );
+                self.move_to(Pos { line: r.line, col: r.start }, select);
             }
             MultiKey::Edit(EditKey::End { select }) => {
                 let r = self.row(text, m, wrap, row);
@@ -1440,14 +1300,8 @@ impl Default for Metrics {
 impl Metrics {
     /// The defaults with `font` at `px`, each line as tall as the font's line.
     pub fn for_font(font: &TextRenderer, px: u32) -> Metrics {
-        let line_h = font
-            .line(Rect::default(), false, px)
-            .map_or(px as i32, |(_, h)| h);
-        Metrics {
-            font_px: px,
-            line_h: line_h.max(px as i32),
-            ..Metrics::default()
-        }
+        let line_h = font.line(Rect::default(), false, px).map_or(px as i32, |(_, h)| h);
+        Metrics { font_px: px, line_h: line_h.max(px as i32), ..Metrics::default() }
     }
 
     /// Take the look's scrollbar thickness and shortest thumb from `cm`.
@@ -1498,18 +1352,10 @@ fn raw_col(line: &str, ecol: usize, tab_cols: usize) -> usize {
         if e >= ecol {
             return i;
         }
-        let n = if ch == '\t' {
-            tab_cols - vcol % tab_cols
-        } else {
-            1
-        };
+        let n = if ch == '\t' { tab_cols - vcol % tab_cols } else { 1 };
         let width = if ch == '\t' { n } else { ch.len_utf8() };
         if ecol < e + width {
-            return if ecol - e < e + width - ecol {
-                i
-            } else {
-                i + ch.len_utf8()
-            };
+            return if ecol - e < e + width - ecol { i } else { i + ch.len_utf8() };
         }
         e += width;
         vcol += n;
@@ -1589,10 +1435,7 @@ pub fn caret_point(
     let row = edit.row_of(text, m, lay.wrap, edit.caret);
     let below = row.saturating_sub(view.top) as i32 + 1;
     let i = lay.inner;
-    (
-        (i.x + 1 + x).min(i.right()).max(i.x),
-        (i.y + 1 + below * m.line_h).min(i.bottom()).max(i.y),
-    )
+    ((i.x + 1 + x).min(i.right()).max(i.x), (i.y + 1 + below * m.line_h).min(i.bottom()).max(i.y))
 }
 
 /// Line `li`'s width in px at `m.font_px`, kept until the line changes.
@@ -1608,14 +1451,8 @@ pub fn widest_px(text: &TextRenderer, m: &Metrics, edit: &MultiEdit) -> i32 {
             return widest;
         }
     }
-    let widest = (0..edit.lines.len())
-        .map(|li| edit.line_px(text, m, li))
-        .max()
-        .unwrap_or(0);
-    edit.widths
-        .borrow_mut()
-        .fit(text, m, edit.lines.len())
-        .widest = Some(widest);
+    let widest = (0..edit.lines.len()).map(|li| edit.line_px(text, m, li)).max().unwrap_or(0);
+    edit.widths.borrow_mut().fit(text, m, edit.lines.len()).widest = Some(widest);
     widest
 }
 
@@ -1759,39 +1596,19 @@ pub fn bar_parts(
     match bar {
         ScrollBar::Vertical => {
             let (visible, total) = vextent(text, m, edit.into(), lay);
-            Some(scrollbar_parts(
-                lay.vscroll?,
-                1,
-                view.top,
-                visible,
-                total,
-                false,
-                m.thumb_min,
-            ))
+            Some(scrollbar_parts(lay.vscroll?, 1, view.top, visible, total, false, m.thumb_min))
         }
         ScrollBar::Horizontal => {
             let (visible, total) = hextent(text, m, edit.into(), lay, 1);
             let pos = view.left.max(0) as usize;
-            Some(scrollbar_parts(
-                lay.hscroll?,
-                1,
-                pos,
-                visible,
-                total,
-                true,
-                m.thumb_min,
-            ))
+            Some(scrollbar_parts(lay.hscroll?, 1, pos, visible, total, true, m.thumb_min))
         }
     }
 }
 
 /// The pointer at `(x, y)`: the I-beam over the text box.
 pub fn shape(lay: &Layout, x: i32, y: i32) -> Shape {
-    if lay.inner.contains(x, y) {
-        Shape::Text
-    } else {
-        Shape::Default
-    }
+    if lay.inner.contains(x, y) { Shape::Text } else { Shape::Default }
 }
 
 /// The scrollbar part under (`x`, `y`) and which bar; `None` off the bars and on the bare track of
@@ -1864,12 +1681,7 @@ pub fn bar_span(
         ScrollBar::Vertical => vextent(text, m, edit.into(), lay),
         ScrollBar::Horizontal => hextent(text, m, edit.into(), lay, 1),
     };
-    Some(BarSpan {
-        bar,
-        parts,
-        visible,
-        total,
-    })
+    Some(BarSpan { bar, parts, visible, total })
 }
 
 impl BarSpan {
@@ -1986,18 +1798,11 @@ impl View {
 
 /// The box the text draws in: 1 px (at scale `s`) inside the white box, unclamped.
 fn text_clip(inner: Rect, s: i32) -> Rect {
-    Rect::new(
-        inner.x + s,
-        inner.y + s,
-        inner.width - 2 * s,
-        inner.height - 2 * s,
-    )
+    Rect::new(inner.x + s, inner.y + s, inner.width - 2 * s, inner.height - 2 * s)
 }
 
 fn printable(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
-        .collect()
+    text.chars().filter(|c| !c.is_control() || *c == '\n' || *c == '\t').collect()
 }
 
 /// Rows of whole lines longer than this many bytes draw and read only the steps in view.
@@ -2058,21 +1863,10 @@ struct Dirty {
 impl Steps {
     /// These steps once bytes `at..at + old` of their line are replaced by `new` bytes.
     fn edited(self, at: usize, old: usize, new: usize) -> Steps {
-        let d = self.dirty.unwrap_or(Dirty {
-            lo: at,
-            hi: at,
-            old_hi: at,
-        });
+        let d = self.dirty.unwrap_or(Dirty { lo: at, hi: at, old_hi: at });
         let end = d.hi.max(at + old);
-        let dirty = Dirty {
-            lo: d.lo.min(at),
-            hi: end - old + new,
-            old_hi: end - d.hi + d.old_hi,
-        };
-        Steps {
-            dirty: Some(dirty),
-            ..self
-        }
+        let dirty = Dirty { lo: d.lo.min(at), hi: end - old + new, old_hi: end - d.hi + d.old_hi };
+        Steps { dirty: Some(dirty), ..self }
     }
 
     /// The bounds of `line`, laid out by `rt`, with the edits patched in.
@@ -2126,11 +1920,7 @@ fn lay_steps(
             && let Ok(k) = old.binary_search_by_key(&(end - d.hi + d.old_hi), |&(b, _)| b)
         {
             let px = pen - old[k].1;
-            out.extend(
-                old[k + 1..]
-                    .iter()
-                    .map(|&(b, p)| (b - d.old_hi + d.hi, p + px)),
-            );
+            out.extend(old[k + 1..].iter().map(|&(b, p)| (b - d.old_hi + d.hi, p + px)));
             break;
         }
     }
@@ -2142,23 +1932,13 @@ fn part_in(bounds: &[(usize, i32)], from: i32, to: i32) -> Part {
     let n = bounds.len() - 1;
     let a = bounds[1..].partition_point(|&(_, end)| end <= from);
     let b = bounds[..n].partition_point(|&(_, pen)| pen < to).max(a);
-    Part {
-        bytes: bounds[a].0..bounds[b].0,
-        pen: bounds[a].1,
-        end: bounds[b].1,
-    }
+    Part { bytes: bounds[a].0..bounds[b].0, pen: bounds[a].1, end: bounds[b].1 }
 }
 
 /// The step of `bounds` holding the caret before byte `at`.
 fn part_at(bounds: &[(usize, i32)], at: usize) -> Part {
-    let k = bounds[1..]
-        .partition_point(|&(end, _)| end <= at)
-        .min(bounds.len() - 2);
-    Part {
-        bytes: bounds[k].0..bounds[k + 1].0,
-        pen: bounds[k].1,
-        end: bounds[k + 1].1,
-    }
+    let k = bounds[1..].partition_point(|&(end, _)| end <= at).min(bounds.len() - 2);
+    Part { bytes: bounds[k].0..bounds[k + 1].0, pen: bounds[k].1, end: bounds[k + 1].1 }
 }
 
 /// `parts` in byte order, those that overlap or touch joined.
@@ -2201,19 +1981,13 @@ pub fn pos_at(
     if composed.is_some() && bars.iter().flatten().any(|r| r.contains(x, y)) {
         return edit.caret;
     }
-    let body = Body {
-        own: edit,
-        composed: composed.as_deref(),
-    };
+    let body = Body { own: edit, composed: composed.as_deref() };
     let row = ((y - lay.inner.y - s) / (m.line_h.max(1) * s)).max(0) as usize;
     let (of, row) = body.row(text, m, lay.wrap, view.top + row);
     let shown = of.map_or(edit, |c| &c.edit);
     let row = shown.row(text, m, lay.wrap, row);
     let tx = x - lay.inner.x - s + view.left;
-    let at = Pos {
-        line: row.line,
-        col: row_col(text, m, shown, row, tx),
-    };
+    let at = Pos { line: row.line, col: row_col(text, m, shown, row, tx) };
     of.map_or(at, |c| c.own_pos(at))
 }
 
@@ -2281,10 +2055,7 @@ pub fn select_drag(
     }
     let i = lay.inner;
     let full = i.y + s + lay.rows.max(1) as i32 * m.line_h.max(1) * s - 1;
-    let (x, y) = (
-        x.min(i.right() - 1).max(i.x),
-        y.min(full).min(i.bottom() - 1).max(i.y),
-    );
+    let (x, y) = (x.min(i.right() - 1).max(i.x), y.min(full).min(i.bottom() - 1).max(i.y));
     let before = *view;
     if tick && let Some(v) = drag_scroll(text, m, edit, lay, *view, x, y, s) {
         *view = v;
@@ -2340,21 +2111,13 @@ pub fn draw(
         Some(composed) => {
             let seen = composed.seen.get().filter(|seen| seen.lay == *lay);
             let (laid, shown) = composed.placed(text, m, edit, (lay, view), s, seen);
-            composed.seen.set(Some(Seen {
-                lay: *lay,
-                view,
-                shown,
-                s,
-            }));
+            composed.seen.set(Some(Seen { lay: *lay, view, shown, s }));
             (laid, shown)
         }
         None => (*lay, view),
     };
     let lay = &lay;
-    let body = Body {
-        own: edit,
-        composed: composed.as_deref(),
-    };
+    let body = Body { own: edit, composed: composed.as_deref() };
     if !m.flat {
         for r in lay.frame.around(&lay.inner) {
             c.fill_rect(r, cs.button_face);
@@ -2511,18 +2274,13 @@ pub fn draw(
         if let Some(composed) = of
             && let Some((run, _)) = shown::selected_in(&row, off, line.len(), composed.run)
         {
-            let base = text
-                .baseline(r, m.bold, m.font_px)
-                .unwrap_or(y + line_h - 3 * s);
+            let base = text.baseline(r, m.bold, m.font_px).unwrap_or(y + line_h - 3 * s);
             let x = |i: usize| col_x(off - row.start + i);
             let ul = Preedit::underline(x(run.start), x(run.end), base, s);
             c.fill_rect(ul.intersect(&glyph_clip), cs.button_text);
         }
         if let Some((bar, placed)) = row_caret {
-            let spot = Rect {
-                x: bar.x.min(clip.right() - s).max(clip.x),
-                ..bar
-            };
+            let spot = Rect { x: bar.x.min(clip.right() - s).max(clip.x), ..bar };
             caret_bar = Some((spot, placed.as_ref().map(CaretBar::reach)));
             if let Some(placed) = &placed
                 && caret.shown()
@@ -2538,11 +2296,7 @@ pub fn draw(
     if caret.focused() {
         // A caret scrolled out of the box reports the nearest row, so the candidates stay by it.
         let bar = caret_bar.map(|(spot, _)| spot).unwrap_or_else(|| {
-            let y = if caret_row < view.top {
-                clip.y
-            } else {
-                clip.bottom() - line_h
-            };
+            let y = if caret_row < view.top { clip.y } else { clip.bottom() - line_h };
             let cx = x0 + x_of(text, m, caret_edit, lay, caret_edit.caret);
             Rect::new(cx.min(clip.right() - s).max(clip.x), y, s, line_h)
         });
@@ -2619,9 +2373,7 @@ pub fn access(
     wanted.sort_unstable();
     wanted.dedup();
     let end = edit.caret.line.max(edit.anchor.line) + 1;
-    let end = wanted
-        .last()
-        .map_or(end, |&r| end.max(edit.row(text, m, lay.wrap, r).line + 1));
+    let end = wanted.last().map_or(end, |&r| end.max(edit.row(text, m, lay.wrap, r).line + 1));
     let mut starts = Vec::with_capacity(end.min(count));
     let mut at = 0;
     for line in edit.lines.iter().take(end) {
@@ -2642,10 +2394,7 @@ pub fn access(
                     let margin = 4 * m.line_h;
                     let to = view.left + lay.inner.width + margin;
                     let mut parts = vec![part_in(&b, view.left - margin, to)];
-                    for p in [edit.caret, edit.anchor]
-                        .iter()
-                        .filter(|p| p.line == row.line)
-                    {
+                    for p in [edit.caret, edit.anchor].iter().filter(|p| p.line == row.line) {
                         parts.push(part_at(&b, p.col));
                     }
                     join(parts)

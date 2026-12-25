@@ -54,10 +54,7 @@ struct Settle {
 impl Settle {
     fn new() -> Settle {
         let now = Instant::now();
-        Settle {
-            first: now,
-            at: now + SETTLE,
-        }
+        Settle { first: now, at: now + SETTLE }
     }
 
     fn pushed(self) -> Settle {
@@ -356,10 +353,8 @@ mod tests {
     fn connection_with(screens: usize, open: Open, regranted: Regranted) -> Connection {
         let ending = Ending::default();
         let links = links().0;
-        let told = Told::new(Arc::new(Mutex::new(DesktopSize {
-            width: 4 * screens as u16,
-            height: 2,
-        })));
+        let told =
+            Told::new(Arc::new(Mutex::new(DesktopSize { width: 4 * screens as u16, height: 2 })));
         let senders = Senders::default();
         let mut start = start(&told, &links, &senders, regranted);
         let (session, lives) = start(grant(screens)).unwrap();
@@ -376,9 +371,8 @@ mod tests {
             ending.clone(),
             grants,
         );
-        let lives = (lives.into_iter().enumerate())
-            .map(|(screen, live)| live.on(&joint, screen))
-            .collect();
+        let lives =
+            (lives.into_iter().enumerate()).map(|(screen, live)| live.on(&joint, screen)).collect();
         Connection {
             lives: Lives::new(lives, None).keeping(session).again(again),
             senders,
@@ -440,45 +434,18 @@ mod tests {
         let mut c = connection(2, vec![Ok(1), Ok(2)]);
         let first = c.grants.borrow_and_update().clone();
         c.unplugged([0]);
-        assert_eq!(
-            resized_to(c.next().await),
-            (4, 2),
-            "the client is resized to the screen left"
-        );
-        assert_eq!(
-            c.ending.end(),
-            End::Left,
-            "a regrant does not end as its screens gone"
-        );
+        assert_eq!(resized_to(c.next().await), (4, 2), "the client is resized to the screen left");
+        assert_eq!(c.ending.end(), End::Left, "a regrant does not end as its screens gone");
         assert_eq!(c.desktop(), (4, 2));
-        assert_eq!(
-            *c.told.lock().unwrap(),
-            DesktopSize {
-                width: 4,
-                height: 2
-            }
-        );
-        assert_eq!(
-            c.links.lives.load(Ordering::Relaxed),
-            1,
-            "one screen's Live"
-        );
-        assert!(
-            c.grants.has_changed().unwrap(),
-            "input moves to the new grant"
-        );
+        assert_eq!(*c.told.lock().unwrap(), DesktopSize { width: 4, height: 2 });
+        assert_eq!(c.links.lives.load(Ordering::Relaxed), 1, "one screen's Live");
+        assert!(c.grants.has_changed().unwrap(), "input moves to the new grant");
         assert!(!Arc::ptr_eq(&c.grants.borrow_and_update(), &first));
 
         c.outputs([0, 1]);
         assert_eq!(resized_to(c.next().await), (8, 2), "both screens again");
         assert_eq!(c.desktop(), (8, 2));
-        assert_eq!(
-            *c.told.lock().unwrap(),
-            DesktopSize {
-                width: 8,
-                height: 2
-            }
-        );
+        assert_eq!(*c.told.lock().unwrap(), DesktopSize { width: 8, height: 2 });
         assert_eq!(c.links.lives.load(Ordering::Relaxed), 2);
         assert!(matches!(c.next().await, Some(DisplayUpdate::Bitmap(_))));
         assert_eq!(c.ending.end(), End::Left);
@@ -494,11 +461,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn screens_whose_new_streams_do_not_start_end_the_connection_as_gone() {
-        let mut c = connection_with(
-            1,
-            Box::new(|| Box::pin(async { Ok(grant(2)) })),
-            Regranted::Fail,
-        );
+        let mut c =
+            connection_with(1, Box::new(|| Box::pin(async { Ok(grant(2)) })), Regranted::Fail);
         c.unplugged([7]);
         assert!(c.next().await.is_none());
         assert_eq!(c.ending.end(), End::ScreenGone);
@@ -594,10 +558,7 @@ mod tests {
         c.quiet().await;
         drop(c);
         let released = tokio::time::timeout(Duration::from_secs(1), released).await;
-        assert!(
-            released.expect("the opening ends").is_err(),
-            "dropped, never answered"
-        );
+        assert!(released.expect("the opening ends").is_err(), "dropped, never answered");
     }
 
     #[test]
@@ -605,12 +566,8 @@ mod tests {
         let ending = Ending::default();
         let armed = Arc::new(Mutex::new(true));
         let gone = super::super::screens::gone_with_all(ending.clone(), 1, armed.clone());
-        let session = Session {
-            grant: Arc::new(grant(1)),
-            _streams: Vec::new(),
-            silence: None,
-            armed,
-        };
+        let session =
+            Session { grant: Arc::new(grant(1)), _streams: Vec::new(), silence: None, armed };
         drop(session);
         gone();
         assert_eq!(ending.end(), End::Left);

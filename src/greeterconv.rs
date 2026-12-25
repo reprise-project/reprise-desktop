@@ -105,10 +105,7 @@ impl Conversation {
             Purpose::Unlock { .. } => unreachable!("the greeter's screen is never a lock"),
             Purpose::Admin(action) => {
                 self.admin = true;
-                GreeterRequest::PowerAs {
-                    action: wire(action),
-                    user,
-                }
+                GreeterRequest::PowerAs { action: wire(action), user }
             }
         }
     }
@@ -141,9 +138,7 @@ impl Conversation {
         self.asked = true;
         self.responded = true;
         self.recent.clear();
-        Some(GreeterRequest::PostAuthResponse {
-            response: Some(text),
-        })
+        Some(GreeterRequest::PostAuthResponse { response: Some(text) })
     }
 
     /// None while no login can be cancelled, or a reply is in flight (the cancel then goes out
@@ -203,22 +198,16 @@ impl Conversation {
             }
             (Phase::Authenticating, GreeterReply::AuthMessage { kind, text }) => match kind {
                 AuthKind::Secret | AuthKind::Visible => {
-                    let password = (kind == AuthKind::Secret)
-                        .then(|| self.password.take())
-                        .flatten();
+                    let password =
+                        (kind == AuthKind::Secret).then(|| self.password.take()).flatten();
                     match password {
                         Some(p) => {
                             self.asked = true;
                             self.responded = true;
                             self.recent.clear();
-                            vec![Step::Send(GreeterRequest::PostAuthResponse {
-                                response: Some(p),
-                            })]
+                            vec![Step::Send(GreeterRequest::PostAuthResponse { response: Some(p) })]
                         }
-                        None => vec![Step::Ask(Prompt {
-                            text,
-                            echo: kind == AuthKind::Visible,
-                        })],
+                        None => vec![Step::Ask(Prompt { text, echo: kind == AuthKind::Visible })],
                     }
                 }
                 AuthKind::Info | AuthKind::Error => {
@@ -248,13 +237,9 @@ impl Conversation {
                 vec![Step::Started]
             }
             // The daemon's time limit, most often after an Enter that only woke the screen.
-            (
-                Phase::Authenticating,
-                GreeterReply::Error {
-                    kind: ErrorKind::Failed,
-                    ..
-                },
-            ) if !answered && !self.responded => {
+            (Phase::Authenticating, GreeterReply::Error { kind: ErrorKind::Failed, .. })
+                if !answered && !self.responded =>
+            {
                 self.phase = Phase::Idle;
                 vec![Step::Reset]
             }
@@ -294,9 +279,7 @@ impl Conversation {
     /// PAM's notes when it sent any, as the lock screen shows them. Those since the last answer say
     /// why it failed; earlier ones only led up to it.
     fn failure(&self, kind: ErrorKind, text: &str) -> Failure {
-        let said = [&self.recent, &self.notes]
-            .into_iter()
-            .find(|n| !n.is_empty());
+        let said = [&self.recent, &self.notes].into_iter().find(|n| !n.is_empty());
         let notes = said.map(|n| n.join("\n"));
         match kind {
             ErrorKind::Refused if self.admin => Failure::PowerRefused,
@@ -356,41 +339,24 @@ mod tests {
     use reprisekit::logon::{self, LogonAction, LogonKey};
 
     fn prompt(kind: AuthKind, text: &str) -> GreeterReply {
-        GreeterReply::AuthMessage {
-            kind,
-            text: text.into(),
-        }
+        GreeterReply::AuthMessage { kind, text: text.into() }
     }
 
     fn submitted() -> Conversation {
         let mut c = Conversation::default();
-        let req = c.submit(
-            Purpose::Login,
-            "anna".into(),
-            Zeroizing::new("hunter2".into()),
-        );
-        assert_eq!(
-            req,
-            GreeterRequest::CreateSession {
-                user: "anna".into()
-            }
-        );
+        let req = c.submit(Purpose::Login, "anna".into(), Zeroizing::new("hunter2".into()));
+        assert_eq!(req, GreeterRequest::CreateSession { user: "anna".into() });
         c
     }
 
     fn answer(text: &str) -> Step {
-        Step::Send(GreeterRequest::PostAuthResponse {
-            response: Some(Zeroizing::new(text.into())),
-        })
+        Step::Send(GreeterRequest::PostAuthResponse { response: Some(Zeroizing::new(text.into())) })
     }
 
     #[test]
     fn the_first_secret_prompt_is_answered_with_the_typed_password() {
         let mut c = submitted();
-        assert_eq!(
-            c.on_reply(prompt(AuthKind::Secret, "Password:")),
-            vec![answer("hunter2")]
-        );
+        assert_eq!(c.on_reply(prompt(AuthKind::Secret, "Password:")), vec![answer("hunter2")]);
     }
 
     #[test]
@@ -399,23 +365,15 @@ mod tests {
         c.on_reply(prompt(AuthKind::Secret, "Password:"));
         assert_eq!(
             c.on_reply(prompt(AuthKind::Secret, "Token:")),
-            vec![Step::Ask(Prompt {
-                text: "Token:".into(),
-                echo: false
-            })]
+            vec![Step::Ask(Prompt { text: "Token:".into(), echo: false })]
         );
         assert_eq!(
             c.on_reply(prompt(AuthKind::Visible, "Code:")),
-            vec![Step::Ask(Prompt {
-                text: "Code:".into(),
-                echo: true
-            })]
+            vec![Step::Ask(Prompt { text: "Code:".into(), echo: true })]
         );
         assert_eq!(
             c.answer(Zeroizing::new("123".into())),
-            Some(GreeterRequest::PostAuthResponse {
-                response: Some(Zeroizing::new("123".into()))
-            })
+            Some(GreeterRequest::PostAuthResponse { response: Some(Zeroizing::new("123".into())) })
         );
     }
 
@@ -454,11 +412,7 @@ mod tests {
             note(&format!("{WHY}\n{WHOSE}")),
             "the reason stays"
         );
-        for asked in [
-            "Current password: ",
-            "New password: ",
-            "Retype new password: ",
-        ] {
+        for asked in ["Current password: ", "New password: ", "Retype new password: "] {
             let step = c.on_reply(prompt(AuthKind::Secret, asked));
             assert!(matches!(step[..], [Step::Ask(_)]), "{asked}");
             c.answer(Zeroizing::new("typo".into())).unwrap();
@@ -466,10 +420,7 @@ mod tests {
         let sorry = "Sorry, passwords do not match.";
         assert_eq!(c.on_reply(prompt(AuthKind::Error, sorry)), note(sorry));
         assert_eq!(
-            c.on_reply(error(
-                ErrorKind::Account,
-                "Authentication token manipulation error"
-            )),
+            c.on_reply(error(ErrorKind::Account, "Authentication token manipulation error")),
             vec![Step::Fail(Failure::Pam(sorry.into()))]
         );
     }
@@ -486,10 +437,7 @@ mod tests {
     }
 
     fn error(kind: ErrorKind, text: &str) -> GreeterReply {
-        GreeterReply::Error {
-            kind,
-            text: text.into(),
-        }
+        GreeterReply::Error { kind, text: text.into() }
     }
 
     #[test]
@@ -522,9 +470,7 @@ mod tests {
             c.power(PowerAction::PowerOff),
             vec![
                 GreeterRequest::CancelSession,
-                GreeterRequest::Power {
-                    action: PowerAction::PowerOff
-                }
+                GreeterRequest::Power { action: PowerAction::PowerOff }
             ]
         );
         assert_eq!(
@@ -587,9 +533,7 @@ mod tests {
             c.on_reply(prompt(AuthKind::Secret, "Password:")),
             vec![
                 Step::Send(GreeterRequest::CancelSession),
-                Step::Send(GreeterRequest::Power {
-                    action: PowerAction::Reboot
-                })
+                Step::Send(GreeterRequest::Power { action: PowerAction::Reboot })
             ],
             "the prompt goes unanswered"
         );
@@ -635,10 +579,9 @@ mod tests {
 
     #[test]
     fn a_backoff_or_a_held_check_has_its_own_failure() {
-        for (kind, want) in [
-            (ErrorKind::Backoff, Failure::Backoff),
-            (ErrorKind::Checking, Failure::Checking),
-        ] {
+        for (kind, want) in
+            [(ErrorKind::Backoff, Failure::Backoff), (ErrorKind::Checking, Failure::Checking)]
+        {
             let mut c = submitted();
             assert_eq!(
                 c.on_reply(error(kind, "the account backs off")),
@@ -747,16 +690,9 @@ mod tests {
         let mut s = Screen::new();
         assert_eq!(
             s.c.power(PowerAction::PowerOff),
-            vec![GreeterRequest::Power {
-                action: PowerAction::PowerOff
-            }]
+            vec![GreeterRequest::Power { action: PowerAction::PowerOff }]
         );
-        assert_eq!(
-            s.reply(GreeterReply::AdminNeeded {
-                action: PowerAction::PowerOff
-            }),
-            vec![]
-        );
+        assert_eq!(s.reply(GreeterReply::AdminNeeded { action: PowerAction::PowerOff }), vec![]);
         s
     }
 
@@ -771,10 +707,7 @@ mod tests {
         s.typed("hunter2");
         assert_eq!(
             s.key(LogonKey::Enter),
-            Some(GreeterRequest::PowerAs {
-                action: PowerAction::PowerOff,
-                user: "anna".into()
-            })
+            Some(GreeterRequest::PowerAs { action: PowerAction::PowerOff, user: "anna".into() })
         );
         assert_eq!(
             s.reply(prompt(AuthKind::Secret, "Password:")),
@@ -817,10 +750,7 @@ mod tests {
     fn a_power_off_failing_after_the_administrators_success_gives_the_form_back() {
         let mut s = admin_answered();
         s.reply(GreeterReply::Success);
-        assert_eq!(
-            s.reply(error(ErrorKind::Failed, "org.freedesktop.login1 failed")),
-            vec![]
-        );
+        assert_eq!(s.reply(error(ErrorKind::Failed, "org.freedesktop.login1 failed")), vec![]);
         assert!(s.c.idle(), "the conversation is over");
         assert!(!s.m.busy, "the form takes input again");
         assert_eq!(s.m.message, Some(logon::text::power_failed()));
@@ -829,10 +759,7 @@ mod tests {
         s.typed("hunter2");
         assert_eq!(
             s.key(LogonKey::Enter),
-            Some(GreeterRequest::PowerAs {
-                action: PowerAction::PowerOff,
-                user: "anna".into()
-            }),
+            Some(GreeterRequest::PowerAs { action: PowerAction::PowerOff, user: "anna".into() }),
             "the administrator may try again"
         );
         assert_eq!(s.m.busy_text(), logon::text::verifying());
@@ -856,10 +783,7 @@ mod tests {
         s.typed("hunter2");
         assert_eq!(
             s.key(LogonKey::Enter),
-            Some(GreeterRequest::PowerAs {
-                action: PowerAction::PowerOff,
-                user: "anna".into()
-            }),
+            Some(GreeterRequest::PowerAs { action: PowerAction::PowerOff, user: "anna".into() }),
             "the administrator may try again"
         );
     }
@@ -872,19 +796,13 @@ mod tests {
         s.typed("wrong");
         s.key(LogonKey::Enter);
         s.reply(prompt(AuthKind::Secret, "Password:"));
-        assert_eq!(
-            s.reply(error(ErrorKind::Auth, "Authentication failure")),
-            vec![]
-        );
+        assert_eq!(s.reply(error(ErrorKind::Auth, "Authentication failure")), vec![]);
         assert_eq!(s.m.purpose, Purpose::Admin(logon::PowerAction::PowerOff));
         assert_eq!(s.m.message, Some(logon::text::incorrect()));
         s.typed("hunter2");
         assert_eq!(
             s.key(LogonKey::Enter),
-            Some(GreeterRequest::PowerAs {
-                action: PowerAction::PowerOff,
-                user: "anna".into()
-            }),
+            Some(GreeterRequest::PowerAs { action: PowerAction::PowerOff, user: "anna".into() }),
             "the next try asks again"
         );
         let mut s = admin_form();
@@ -916,11 +834,7 @@ mod tests {
         );
 
         let mut s = admin_form();
-        assert_eq!(
-            s.key(LogonKey::Escape),
-            None,
-            "an empty form has no conversation to cancel"
-        );
+        assert_eq!(s.key(LogonKey::Escape), None, "an empty form has no conversation to cancel");
         assert_eq!(s.m.purpose, Purpose::Login);
     }
 
@@ -948,10 +862,7 @@ mod tests {
     fn an_empty_enter_logs_an_account_without_a_password_on() {
         let mut s = Screen::new();
         s.key(LogonKey::Enter);
-        assert_eq!(
-            s.reply(GreeterReply::Success),
-            vec![GreeterRequest::StartSession]
-        );
+        assert_eq!(s.reply(GreeterReply::Success), vec![GreeterRequest::StartSession]);
     }
 
     #[test]
@@ -1010,10 +921,6 @@ mod tests {
 
         s.key(LogonKey::Enter);
         s.reply(error(ErrorKind::Failed, "no worker"));
-        assert_eq!(
-            s.m.message,
-            Some(logon::text::failed()),
-            "so does one that could not start"
-        );
+        assert_eq!(s.m.message, Some(logon::text::failed()), "so does one that could not start");
     }
 }

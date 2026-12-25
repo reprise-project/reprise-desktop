@@ -37,10 +37,8 @@ impl Plain {
         let err = |e: ::ffmpeg::Error| EncodeError(format!("{name}: {e}"));
         let codec = ::ffmpeg::encoder::find_by_name(name)
             .ok_or_else(|| EncodeError(format!("FFmpeg has no {name}")))?;
-        let mut ctx = ::ffmpeg::codec::Context::new_with_codec(codec)
-            .encoder()
-            .video()
-            .map_err(err)?;
+        let mut ctx =
+            ::ffmpeg::codec::Context::new_with_codec(codec).encoder().video().map_err(err)?;
         ctx.set_width(coded.0);
         ctx.set_height(coded.1);
         ctx.set_format(pixel);
@@ -101,10 +99,9 @@ impl Plain {
             let mut packet = Packet::empty();
             match self.encoder.receive_packet(&mut packet) {
                 Ok(()) => out.push(packet),
-                Err(::ffmpeg::Error::Other {
-                    errno: libc::EAGAIN,
-                })
-                | Err(::ffmpeg::Error::Eof) => return Ok(()),
+                Err(::ffmpeg::Error::Other { errno: libc::EAGAIN }) | Err(::ffmpeg::Error::Eof) => {
+                    return Ok(());
+                }
                 Err(e) => return Err(self.error(e)),
             }
         }

@@ -11,10 +11,7 @@ use std::time::{Duration, Instant};
 use reprise_encode::confine::{self, Plan};
 use reprise_encode::{Channels, Format, Jxl, Limits, Reply, Request};
 
-const LIMITS: Limits = Limits {
-    budget: 512 << 20,
-    deadline: Duration::from_secs(120),
-};
+const LIMITS: Limits = Limits { budget: 512 << 20, deadline: Duration::from_secs(120) };
 
 /// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
 /// unit reused from another checkout names that checkout.
@@ -31,9 +28,7 @@ fn bin_path() -> std::path::PathBuf {
 fn helper() -> Command {
     let bin = std::env::var_os("REPRISE_ENCODE_BIN").unwrap_or_else(|| bin_path().into());
     let mut c = Command::new(bin);
-    c.args(LIMITS.to_args())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped());
+    c.args(LIMITS.to_args()).stdin(Stdio::piped()).stdout(Stdio::piped());
     c
 }
 
@@ -60,24 +55,14 @@ fn encode_px(w: u32, h: u32, channels: Channels, profile: &[u8], px: &[u8], jxl:
 fn reply_px(w: u32, h: u32, channels: Channels, profile: &[u8], px: &[u8], jxl: Jxl) -> Reply {
     let mut child = helper().spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
-    let request = Request {
-        w,
-        h,
-        channels,
-        format: Format::Jxl(jxl),
-        profile: profile.len() as u32,
-    };
+    let request =
+        Request { w, h, channels, format: Format::Jxl(jxl), profile: profile.len() as u32 };
     stdin.write_all(&request.to_bytes()).unwrap();
     stdin.write_all(profile).unwrap();
     stdin.write_all(px).unwrap();
     drop(stdin);
     let mut reply = Vec::new();
-    child
-        .stdout
-        .take()
-        .unwrap()
-        .read_to_end(&mut reply)
-        .unwrap();
+    child.stdout.take().unwrap().read_to_end(&mut reply).unwrap();
     let status = child.wait().unwrap();
     assert!(status.success(), "{status}");
     Reply::parse(reply).unwrap()
@@ -89,10 +74,7 @@ fn decode(file: &[u8]) -> (u32, u32, Vec<u8>) {
 
 fn decode_px(file: &[u8], num_channels: u32) -> (u32, u32, Vec<u8>) {
     let dec = jpegxl_rs::decoder_builder()
-        .pixel_format(jpegxl_rs::decode::PixelFormat {
-            num_channels,
-            ..Default::default()
-        })
+        .pixel_format(jpegxl_rs::decode::PixelFormat { num_channels, ..Default::default() })
         .build()
         .unwrap();
     let (meta, px) = dec.decode_with::<u8>(file).unwrap();
@@ -103,15 +85,7 @@ fn decode_px(file: &[u8], num_channels: u32) -> (u32, u32, Vec<u8>) {
 fn spawned_a_lossless_encode_through_the_confined_helper_keeps_every_pixel() {
     let (w, h) = (300, 200);
     for effort in [1, 7, 9] {
-        let file = encode(
-            w,
-            h,
-            Jxl {
-                lossless: true,
-                quality: 90,
-                effort,
-            },
-        );
+        let file = encode(w, h, Jxl { lossless: true, quality: 90, effort });
         assert_eq!(decode(&file), (w, h, picture(w, h)), "effort {effort}");
     }
 }
@@ -122,11 +96,7 @@ fn spawned_a_lossless_rgba_encode_through_the_confined_helper_keeps_its_alpha() 
     let px: Vec<u8> = (picture(w, h).chunks(3).enumerate())
         .flat_map(|(i, p)| [p[0], p[1], p[2], (i * 3) as u8])
         .collect();
-    let jxl = Jxl {
-        lossless: true,
-        quality: 90,
-        effort: 3,
-    };
+    let jxl = Jxl { lossless: true, quality: 90, effort: 3 };
     let file = encode_px(w, h, Channels::Rgba, &[], &px, jxl);
     assert_eq!(decode_px(&file, 4), (w, h, px));
 }
@@ -135,11 +105,7 @@ fn spawned_a_lossless_rgba_encode_through_the_confined_helper_keeps_its_alpha() 
 fn spawned_a_profile_goes_through_the_confined_helper() {
     let (w, h) = (120, 80);
     let px = picture(w, h);
-    let jxl = |lossless| Jxl {
-        lossless,
-        quality: 90,
-        effort: 3,
-    };
+    let jxl = |lossless| Jxl { lossless, quality: 90, effort: 3 };
     let profile_of = |file: &[u8]| {
         let dec = jpegxl_rs::decoder_builder().icc_profile(true).build();
         let (meta, _) = dec.unwrap().decode_with::<u8>(file).unwrap();
@@ -164,20 +130,10 @@ fn spawned_a_lossy_encode_through_the_confined_helper_stays_close() {
     let (w, h) = (300, 200);
     let want = picture(w, h);
     for effort in [1, 7, 9] {
-        let file = encode(
-            w,
-            h,
-            Jxl {
-                lossless: false,
-                quality: 90,
-                effort,
-            },
-        );
+        let file = encode(w, h, Jxl { lossless: false, quality: 90, effort });
         let (dw, dh, px) = decode(&file);
         assert_eq!((dw, dh), (w, h));
-        let off: u64 = (px.iter().zip(&want))
-            .map(|(a, b)| u64::from(a.abs_diff(*b)))
-            .sum();
+        let off: u64 = (px.iter().zip(&want)).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
         let mean = off as f64 / want.len() as f64;
         assert!(mean < 3.0, "effort {effort}: off by {mean} on average");
     }
@@ -193,11 +149,7 @@ fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_firs
     let reading = |status: &str| status.contains("NoNewPrivs:\t1") && status.contains("State:\tS");
     let start = Instant::now();
     while !reading(&read("status")) {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "{}",
-            read("status")
-        );
+        assert!(start.elapsed() < Duration::from_secs(10), "{}", read("status"));
         std::thread::sleep(Duration::from_millis(20));
     }
     let status = read("status");
@@ -280,9 +232,7 @@ fn spawned_the_confined_helper_cannot_open_a_file() {
             r.err().and_then(|e| e.raw_os_error()) == Some(libc::EACCES)
         };
         refused(std::fs::File::open("/etc/passwd"))
-            && refused(std::fs::File::create(
-                std::env::temp_dir().join("reprise-encode-probe"),
-            ))
+            && refused(std::fs::File::create(std::env::temp_dir().join("reprise-encode-probe")))
     });
     assert!(status.success(), "{status}");
 }

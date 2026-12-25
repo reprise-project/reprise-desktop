@@ -128,17 +128,15 @@ fn arm(state: &mut State) {
         return;
     }
     let timer =
-        state
-            .handle
-            .insert_source(Timer::from_duration(to_next_minute()), |_, _, state| {
-                update(state);
-                if ticks(&state.night) {
-                    TimeoutAction::ToDuration(to_next_minute())
-                } else {
-                    state.night.timer = None;
-                    TimeoutAction::Drop
-                }
-            });
+        state.handle.insert_source(Timer::from_duration(to_next_minute()), |_, _, state| {
+            update(state);
+            if ticks(&state.night) {
+                TimeoutAction::ToDuration(to_next_minute())
+            } else {
+                state.night.timer = None;
+                TimeoutAction::Drop
+            }
+        });
     match timer {
         Ok(t) => state.night.timer = Some(t),
         Err(e) => log::warn!("night light: no minute timer: {}", e.error),
@@ -174,10 +172,7 @@ impl Zone {
 
 /// Sunset without a place falls back to the fixed times; `told`: the log has said so.
 pub fn plan_of(cfg: &NightLightConfig, zone: &mut Zone, told: &mut bool) -> Plan {
-    let fixed = Plan::Fixed {
-        from: cfg.from,
-        to: cfg.to,
-    };
+    let fixed = Plan::Fixed { from: cfg.from, to: cfg.to };
     if cfg.schedule == NightSchedule::Fixed {
         return fixed;
     }
@@ -219,11 +214,7 @@ pub fn update(state: &mut State) {
     if nl.cfg.enabled {
         let plan = plan(nl);
         let nights = schedule::nights(plan, now, &Local);
-        let level = if nl.paused_until.is_some() {
-            0.0
-        } else {
-            schedule::level(now, &nights)
-        };
+        let level = if nl.paused_until.is_some() { 0.0 } else { schedule::level(now, &nights) };
         let k = schedule::kelvin(level, nl.cfg.temperature);
         nl.kelvin = (k < NEUTRAL).then_some(k);
         nl.warm_until = warming(nl).then(|| schedule::pause_until(now, &nights, &Local));
@@ -356,9 +347,7 @@ fn apply_now(state: &mut State, output: &Output) {
 
 /// The calibration curves under the warmth now; None for a straight table.
 fn ramp_for(nl: &NightLight, output: &Output, size: usize) -> Option<Vec<u16>> {
-    let curves = (nl.outputs.iter())
-        .find(|o| &o.output == output)
-        .and_then(|o| o.curves.as_ref());
+    let curves = (nl.outputs.iter()).find(|o| &o.output == output).and_then(|o| o.curves.as_ref());
     color::ramp(size, nl.kelvin, curves)
 }
 
@@ -403,10 +392,7 @@ fn curves_of(name: &str, path: &Path) -> Option<reprisefs::icc::Vcgt> {
             p.vcgt
         }
         Ok(_) => {
-            log::info!(
-                "{name}: colour profile {} has no calibration curves",
-                path.display()
-            );
+            log::info!("{name}: colour profile {} has no calibration curves", path.display());
             None
         }
         Err(e) => {
@@ -420,10 +406,7 @@ fn curves_of(name: &str, path: &Path) -> Option<reprisefs::icc::Vcgt> {
 /// go, and night light puts its own ramp back on its next try.
 pub fn gamma_failed(state: &mut State, output: &Output) {
     if state.night.control.fail(output) {
-        log::info!(
-            "night light: {}'s gamma client was refused; ours goes back on",
-            output.name()
-        );
+        log::info!("night light: {}'s gamma client was refused; ours goes back on", output.name());
     }
     if let Some(o) = state.night.outputs.iter_mut().find(|o| &o.output == output) {
         o.dirty = true;
@@ -471,10 +454,7 @@ pub fn pause(state: &mut State, pause: Pause) {
     let plan = plan(nl);
     let until = pause_end(pause, now, &schedule::nights(plan, now, &Local), &Local);
     nl.paused_until = Some(until);
-    log::info!(
-        "night light: paused until {}",
-        crate::taskbar::time_text(until)
-    );
+    log::info!("night light: paused until {}", crate::taskbar::time_text(until));
     update(state);
 }
 
@@ -512,12 +492,7 @@ pub fn panel_night(nl: &NightLight) -> reprisekit::controls::displaypanel::Night
     reprisekit::controls::displaypanel::Night {
         enabled: nl.cfg.enabled,
         on: nl.cfg.enabled && nl.paused_until.is_none(),
-        state: panel_text(
-            nl.cfg.enabled,
-            nl.paused_until,
-            nl.warm_until,
-            nl.next_start,
-        ),
+        state: panel_text(nl.cfg.enabled, nl.paused_until, nl.warm_until, nl.next_start),
     }
 }
 
@@ -570,16 +545,10 @@ fn menu(enabled: bool, paused_until: Option<i64>) -> (Vec<MenuItem>, Vec<Option<
                 MenuItem::item(&tr!("night-light-menu-disable-hour")),
                 MenuItem::item(&tr!("night-light-menu-disable-tomorrow")),
             ],
-            vec![
-                Some(Row::Pause(Pause::Hour)),
-                Some(Row::Pause(Pause::Tomorrow)),
-            ],
+            vec![Some(Row::Pause(Pause::Hour)), Some(Row::Pause(Pause::Tomorrow))],
         ),
     };
-    items.extend([
-        MenuItem::Separator,
-        MenuItem::item(&tr!("night-light-menu-settings")),
-    ]);
+    items.extend([MenuItem::Separator, MenuItem::item(&tr!("night-light-menu-settings"))]);
     rows.extend([None, Some(Row::Settings)]);
     (items, rows)
 }
@@ -630,17 +599,11 @@ pub fn tip(nl: &NightLight) -> String {
 
 fn tip_text(paused_until: Option<i64>, kelvin: Option<u32>, next_start: Option<i64>) -> String {
     if let Some(t) = paused_until {
-        return tr!(
-            "night-light-tip-paused",
-            time = crate::taskbar::time_text(t)
-        );
+        return tr!("night-light-tip-paused", time = crate::taskbar::time_text(t));
     }
     match (kelvin, next_start) {
         (Some(k), _) => tr!("night-light-tip-kelvin", kelvin = k.to_string()),
-        (None, Some(t)) => tr!(
-            "night-light-tip-starts",
-            time = crate::taskbar::time_text(t)
-        ),
+        (None, Some(t)) => tr!("night-light-tip-starts", time = crate::taskbar::time_text(t)),
         (None, None) => tr!("night-light-tip"),
     }
 }
@@ -718,10 +681,7 @@ mod tests {
         assert_eq!(shown[0], ("Resume Night Light".into(), true));
         assert_eq!(
             shown[1],
-            (
-                format!("Resumes at {}", crate::taskbar::time_text(0)),
-                false
-            ),
+            (format!("Resumes at {}", crate::taskbar::time_text(0)), false),
             "the resume time is a greyed row"
         );
         assert_eq!(rows[..2], [Some(Row::Resume), None]);
@@ -730,9 +690,7 @@ mod tests {
             (items.iter()).any(|i| matches!(i, MenuItem::Entry { bold: true, .. }))
         };
         assert!(
-            ![menu(true, None), menu(true, Some(0)), menu(false, None)]
-                .into_iter()
-                .any(bold),
+            ![menu(true, None), menu(true, Some(0)), menu(false, None)].into_iter().any(bold),
             "a click on the cell opens the displays box, which is not a row, so no row is bold"
         );
     }
@@ -779,10 +737,7 @@ mod tests {
         assert!(h.state.night.timer.is_some(), "on: a tick");
         h.state.config.night_light.enabled = false;
         update(&mut h.state);
-        assert!(
-            !ticks(&h.state.night),
-            "off again: the next tick is the last"
-        );
+        assert!(!ticks(&h.state.night), "off again: the next tick is the last");
     }
 
     fn calibrated() -> Vec<u8> {
@@ -839,10 +794,7 @@ mod tests {
             .unwrap()
         );
         assert_eq!(warm[2], 52428, "red keeps its calibrated end");
-        assert!(
-            warm[8] < 20_000,
-            "blue is cut well below its calibrated 32767"
-        );
+        assert!(warm[8] < 20_000, "blue is cut well below its calibrated 32767");
         let mut flat = calibrated();
         let end = flat.len() - 2;
         flat[end..].copy_from_slice(&65535u16.to_be_bytes());
@@ -850,8 +802,7 @@ mod tests {
         let was = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::fs::write(&path, &flat).unwrap();
         let file = std::fs::File::options().write(true).open(&path).unwrap();
-        file.set_modified(was + std::time::Duration::from_secs(1))
-            .unwrap();
+        file.set_modified(was + std::time::Duration::from_secs(1)).unwrap();
         recheck_profiles(&mut h.state);
         update(&mut h.state);
         h.state.night.kelvin = None;
@@ -864,11 +815,7 @@ mod tests {
         h.state.config.outputs.clear();
         update(&mut h.state);
         h.state.night.kelvin = None;
-        assert_eq!(
-            ramp_for(&h.state.night, &output, 3),
-            None,
-            "unset: a straight table"
-        );
+        assert_eq!(ramp_for(&h.state.night, &output, 3), None, "unset: a straight table");
     }
 
     #[test]
@@ -892,10 +839,7 @@ mod tests {
         h.dispatch();
         h.state.night.kelvin = Some(3000);
         outputs_changed(&mut h.state);
-        assert!(
-            tint::element(&monitor, (0, 0).into()).is_some(),
-            "the monitor is warmed"
-        );
+        assert!(tint::element(&monitor, (0, 0).into()).is_some(), "the monitor is warmed");
         for o in &virtuals {
             assert!(
                 tint::element(o, (0, 0).into()).is_none(),

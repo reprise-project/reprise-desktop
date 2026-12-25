@@ -89,10 +89,7 @@ fn page(icon: Canvas) -> Form {
 
 impl PropsSheet {
     pub fn new(d: &Device, icon: Canvas) -> PropsSheet {
-        let s = Settings {
-            alias: d.alias.clone(),
-            trusted: d.trusted,
-        };
+        let s = Settings { alias: d.alias.clone(), trusted: d.trusted };
         let mut p = PropsSheet {
             path: d.path.clone(),
             sheet: PropSheet::new(&[&tr!("props-tab-general")], vec![page(icon)], CLIENT),
@@ -141,10 +138,7 @@ impl PropsSheet {
         let name_dirty = self.name_dirty();
         let trusted_dirty = self.trusted_dirty();
         let base = self.base_alias().to_string();
-        self.device = Settings {
-            alias: d.alias.clone(),
-            trusted: d.trusted,
-        };
+        self.device = Settings { alias: d.alias.clone(), trusted: d.trusted };
         if !self.busy && answered >= self.answered {
             self.sent = Change::default();
         }
@@ -158,20 +152,11 @@ impl PropsSheet {
         let page = &mut self.sheet.pages[0];
         page.set_text(TYPE, &d.kind.name());
         page.set_text(ADDRESS, &d.address);
-        page.set_text(
-            STATUS,
-            &bz::status_line(&Device {
-                battery: None,
-                ..d.clone()
-            }),
-        );
+        page.set_text(STATUS, &bz::status_line(&Device { battery: None, ..d.clone() }));
         match d.battery {
             Some(b) => {
                 page.set_text(BATTERY_LABEL, &tr!("props-battery"));
-                page.set_text(
-                    BATTERY,
-                    &tr!("props-battery-value", percent = b.to_string()),
-                );
+                page.set_text(BATTERY, &tr!("props-battery-value", percent = b.to_string()));
             }
             None => {
                 page.set_text(BATTERY_LABEL, "");
@@ -179,16 +164,8 @@ impl PropsSheet {
             }
         }
         page.set_check(AUTO, self.pending.trusted);
-        if let Some(Item {
-            control: Control::Button { label, .. },
-            ..
-        }) = page.item_mut(CONNECT)
-        {
-            *label = if d.connected {
-                tr!("devices-disconnect")
-            } else {
-                tr!("devices-connect")
-            };
+        if let Some(Item { control: Control::Button { label, .. }, .. }) = page.item_mut(CONNECT) {
+            *label = if d.connected { tr!("devices-disconnect") } else { tr!("devices-connect") };
         }
         self.sync();
     }
@@ -221,9 +198,7 @@ impl PropsSheet {
 
     fn change(&self) -> Change {
         Change {
-            alias: self
-                .name_dirty()
-                .then(|| self.pending.alias.trim().to_string()),
+            alias: self.name_dirty().then(|| self.pending.alias.trim().to_string()),
             trusted: self.trusted_dirty().then_some(self.pending.trusted),
         }
     }
@@ -336,13 +311,7 @@ mod tests {
     #[test]
     fn a_missing_battery_hides_its_row() {
         let mut p = sheet();
-        p.refresh(
-            &Device {
-                battery: None,
-                ..cans()
-            },
-            0,
-        );
+        p.refresh(&Device { battery: None, ..cans() }, 0);
         assert_eq!(label(&p, BATTERY_LABEL), "");
         assert_eq!(label(&p, BATTERY), "");
     }
@@ -351,18 +320,12 @@ mod tests {
     fn a_new_name_and_the_check_apply_together() {
         let mut p = sheet();
         set_edit(&mut p.sheet.pages[0], NAME, "Buds");
-        assert_eq!(
-            p.event(propsheet::Event::Page(0, form::Event::Changed(NAME))),
-            Outcome::Redraw
-        );
+        assert_eq!(p.event(propsheet::Event::Page(0, form::Event::Changed(NAME))), Outcome::Redraw);
         p.sheet.pages[0].set_check(AUTO, false);
         p.event(propsheet::Event::Page(0, form::Event::Changed(AUTO)));
         assert_eq!(
             p.event(propsheet::Event::Ok),
-            Outcome::ApplyAndClose(Change {
-                alias: Some("Buds".into()),
-                trusted: Some(false)
-            })
+            Outcome::ApplyAndClose(Change { alias: Some("Buds".into()), trusted: Some(false) })
         );
     }
 
@@ -373,13 +336,7 @@ mod tests {
             p.event(propsheet::Event::Page(0, form::Event::Pressed(CONNECT))),
             Outcome::Toggle
         );
-        p.refresh(
-            &Device {
-                connected: false,
-                ..cans()
-            },
-            0,
-        );
+        p.refresh(&Device { connected: false, ..cans() }, 0);
         assert_eq!(label(&p, CONNECT), "&Connect");
         assert_eq!(label(&p, STATUS), "Not connected");
     }
@@ -398,19 +355,10 @@ mod tests {
         let mut p = sheet();
         p.sheet.pages[0].set_check(AUTO, false);
         p.event(propsheet::Event::Page(0, form::Event::Changed(AUTO)));
-        p.refresh(
-            &Device {
-                alias: "Buds".into(),
-                ..cans()
-            },
-            0,
-        );
+        p.refresh(&Device { alias: "Buds".into(), ..cans() }, 0);
         assert_eq!(
             p.event(propsheet::Event::Ok),
-            Outcome::ApplyAndClose(Change {
-                alias: None,
-                trusted: Some(false)
-            })
+            Outcome::ApplyAndClose(Change { alias: None, trusted: Some(false) })
         );
         assert_eq!(p.sheet.pages[0].edit_text(NAME), "Buds");
     }
@@ -420,13 +368,7 @@ mod tests {
         let mut p = sheet();
         set_edit(&mut p.sheet.pages[0], NAME, "Cans ");
         p.event(propsheet::Event::Page(0, form::Event::Changed(NAME)));
-        p.refresh(
-            &Device {
-                battery: Some(70),
-                ..cans()
-            },
-            0,
-        );
+        p.refresh(&Device { battery: Some(70), ..cans() }, 0);
         assert_eq!(p.sheet.pages[0].edit_text(NAME), "Cans ");
     }
 
@@ -436,10 +378,7 @@ mod tests {
         set_edit(&mut p.sheet.pages[0], NAME, "Buds");
         p.event(propsheet::Event::Page(0, form::Event::Changed(NAME)));
         let before = p.sheet.pages[0].checked(AUTO);
-        assert_eq!(
-            p.sheet.key(form::Key::Access('a'), None),
-            propsheet::Event::Apply
-        );
+        assert_eq!(p.sheet.key(form::Key::Access('a'), None), propsheet::Event::Apply);
         assert_eq!(p.sheet.pages[0].checked(AUTO), before);
     }
 

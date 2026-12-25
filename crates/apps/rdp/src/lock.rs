@@ -53,13 +53,7 @@ pub async fn lock_session(
         return Err(zbus::Error::Failure("given up on".into()));
     }
     let locked = conn
-        .call_method(
-            Some(LOGIN1),
-            &session,
-            Some("org.freedesktop.login1.Session"),
-            "Lock",
-            &(),
-        )
+        .call_method(Some(LOGIN1), &session, Some("org.freedesktop.login1.Session"), "Lock", &())
         .await;
     if locked.is_ok() && given_up.load(Ordering::SeqCst) {
         log::warn!(
@@ -120,9 +114,7 @@ async fn display_session(conn: &Connection) -> zbus::Result<OwnedObjectPath> {
         .deserialize()?;
     let (id, session) = <(String, OwnedObjectPath)>::try_from(display)?;
     if id.is_empty() {
-        return Err(zbus::Error::Failure(
-            "the user has no display session".into(),
-        ));
+        return Err(zbus::Error::Failure("the user has no display session".into()));
     }
     Ok(session)
 }
@@ -210,10 +202,8 @@ pub fn marker_path() -> Option<PathBuf> {
 }
 
 fn mark(marker: &Path) {
-    let written = marker
-        .parent()
-        .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(marker, b""));
+    let written =
+        marker.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(marker, b""));
     if let Err(e) = written {
         log::warn!("{}: {e}", marker.display());
     }
@@ -264,10 +254,7 @@ impl LockOnLeave<()> {
         marker: Option<PathBuf>,
         config: watch::Receiver<RemoteDesktop>,
     ) -> LockOnLeave<impl AsyncFn() -> Result<(), String> + Clone + 'static> {
-        LockOnLeave {
-            config,
-            ..LockOnLeave::with_lock(marker, lock)
-        }
+        LockOnLeave { config, ..LockOnLeave::with_lock(marker, lock) }
     }
 }
 
@@ -316,10 +303,7 @@ impl<F: AsyncFn() -> Result<(), String> + Clone + 'static> LockOnLeave<F> {
     fn relock(&self, mut pending: bool) {
         let turn = self.relocks.get() + 1;
         self.relocks.set(turn);
-        log::warn!(
-            "trying the lock again every {} s until it takes",
-            RELOCK.as_secs()
-        );
+        log::warn!("trying the lock again every {} s until it takes", RELOCK.as_secs());
         let relocks = self.relocks.clone();
         let present = self.present.clone();
         let marker = self.marker.clone();
@@ -389,11 +373,7 @@ impl<F: AsyncFn() -> Result<(), String> + Clone + 'static> Leave for LockOnLeave
             }
             return;
         }
-        let RemoteDesktop {
-            lock_on_leave,
-            lock_grace_s,
-            ..
-        } = *self.config.borrow();
+        let RemoteDesktop { lock_on_leave, lock_grace_s, .. } = *self.config.borrow();
         if lock_on_leave && why == End::ScreenGone && lock_grace_s > 0 {
             log::info!(
                 "the last client's screen went; locking in {lock_grace_s} s unless a client is shown the session"
@@ -485,14 +465,8 @@ pub async fn after_close(then: impl Future<Output = ()>) {
 
 /// Until every portal session is closed or [`CLOSE_WAIT`] has passed.
 async fn close_wait() {
-    if tokio::time::timeout(CLOSE_WAIT, crate::portal::closed())
-        .await
-        .is_err()
-    {
-        log::warn!(
-            "the screen share did not close in {} s; locking anyway",
-            CLOSE_WAIT.as_secs()
-        );
+    if tokio::time::timeout(CLOSE_WAIT, crate::portal::closed()).await.is_err() {
+        log::warn!("the screen share did not close in {} s; locking anyway", CLOSE_WAIT.as_secs());
     }
 }
 
@@ -574,10 +548,7 @@ pub(crate) mod fakelogind {
 
     pub fn serve(address: &str) -> Served {
         let locked = Arc::<Mutex<Vec<_>>>::default();
-        let session = |id| Session {
-            id,
-            locked: locked.clone(),
-        };
+        let session = |id| Session { id, locked: locked.clone() };
         let conn = zbus::block_on(async {
             Builder::address(address)
                 .name(super::LOGIN1)
@@ -589,10 +560,7 @@ pub(crate) mod fakelogind {
                 .await
         })
         .unwrap();
-        Served {
-            locked,
-            _conn: conn,
-        }
+        Served { locked, _conn: conn }
     }
 }
 
@@ -622,13 +590,8 @@ mod tests {
         mark(&marker);
         let failing = LockOnLeave::with_lock(Some(marker.clone()), scripted(&[false], &locks));
         failing.lock_if_marked(false).await;
-        assert!(
-            marker.exists(),
-            "a failed lock keeps the marker for next time"
-        );
-        LockOnLeave::with_lock(None, counted(&locks))
-            .lock_if_marked(true)
-            .await;
+        assert!(marker.exists(), "a failed lock keeps the marker for next time");
+        LockOnLeave::with_lock(None, counted(&locks)).lock_if_marked(true).await;
         assert_eq!(locks.get(), 2, "no runtime dir, no lock");
     }
 
@@ -644,11 +607,7 @@ mod tests {
                     LockOnLeave::with_lock(Some(marker.clone()), scripted(&[false, true], &locks));
                 let started = tokio::time::Instant::now();
                 leave.lock_if_marked(true).await;
-                assert_eq!(
-                    started.elapsed(),
-                    Duration::ZERO,
-                    "serving starts after one try"
-                );
+                assert_eq!(started.elapsed(), Duration::ZERO, "serving starts after one try");
                 assert_eq!(locks.get(), 1);
                 assert!(marker.exists());
                 tokio::time::sleep(RELOCK + Duration::from_millis(1)).await;
@@ -718,10 +677,7 @@ mod tests {
         leave.arrived();
         leave.left(End::Left).await;
         assert_eq!(locks.get(), 0, "one viewer is still logged in");
-        assert!(
-            marker.exists(),
-            "the marker stays while a viewer is logged in"
-        );
+        assert!(marker.exists(), "the marker stays while a viewer is logged in");
     }
 
     #[tokio::test]
@@ -785,20 +741,10 @@ mod tests {
         zbus::block_on(async {
             let conn = reprisebus::testbus::connect(bus.1.as_str()).await;
             let going = AtomicBool::new(false);
-            lock_session(&conn, Some(fakelogind::SERVED), &going)
-                .await
-                .unwrap();
+            lock_session(&conn, Some(fakelogind::SERVED), &going).await.unwrap();
             assert_eq!(logind.locked(), [fakelogind::SERVED]);
-            assert!(
-                !hint_unlocked(&conn, Some(fakelogind::SERVED))
-                    .await
-                    .unwrap()
-            );
-            assert!(
-                hint_unlocked(&conn, Some(fakelogind::ELECTED))
-                    .await
-                    .unwrap()
-            );
+            assert!(!hint_unlocked(&conn, Some(fakelogind::SERVED)).await.unwrap());
+            assert!(hint_unlocked(&conn, Some(fakelogind::ELECTED)).await.unwrap());
             assert!(
                 lock_session(&conn, Some("gone"), &going).await.is_err(),
                 "a session logind lacks locks no other"
@@ -850,10 +796,7 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), left)
             .await
             .expect("the leave ends once the lock call returns");
-        assert!(
-            marker.exists(),
-            "the viewer logged in during the lock keeps the marker"
-        );
+        assert!(marker.exists(), "the viewer logged in during the lock keeps the marker");
     }
 
     #[tokio::test]
@@ -873,17 +816,11 @@ mod tests {
         leave.arrived();
         let ended = (&mut left).now_or_never().is_some();
         drop(held);
-        assert!(
-            ended,
-            "the login ends the wait with the portal session open"
-        );
+        assert!(ended, "the login ends the wait with the portal session open");
         assert_eq!(locks.get(), 0, "a viewer logged in during the wait");
         assert!(marker.exists(), "the new viewer keeps the marker");
         let timed_out = "the screen share did not close in 5 s; locking anyway";
-        assert!(
-            !crate::listen::tests::logged(timed_out),
-            "no timeout is logged"
-        );
+        assert!(!crate::listen::tests::logged(timed_out), "no timeout is logged");
     }
 
     /// `leave.left(why)` on a task of its own, in the LocalSet the test runs in.
@@ -978,21 +915,13 @@ mod tests {
         leave.arrived();
         let mut left = std::pin::pin!(leave.left(End::ScreenGone));
         assert!(
-            tokio::time::timeout(Duration::from_millis(4900), &mut left)
-                .await
-                .is_err(),
+            tokio::time::timeout(Duration::from_millis(4900), &mut left).await.is_err(),
             "the lock waits the 5 s grace"
         );
         assert_eq!(locks.get(), 0, "no lock in the grace");
         assert!(marker.exists(), "the marker stays through the grace");
-        tokio::time::timeout(Duration::from_secs(60), left)
-            .await
-            .expect("the grace ends");
-        assert_eq!(
-            locks.get(),
-            1,
-            "no client was shown the session in the grace"
-        );
+        tokio::time::timeout(Duration::from_secs(60), left).await.expect("the grace ends");
+        assert_eq!(locks.get(), 1, "no client was shown the session in the grace");
         assert!(!marker.exists(), "the lock clears the marker");
     }
 
@@ -1099,11 +1028,7 @@ mod tests {
                 assert_eq!(locks.get(), 1, "the other client's leave locks at once");
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 assert!(gone.is_finished());
-                assert_eq!(
-                    locks.get(),
-                    1,
-                    "the grace leaves the lock to the later leave"
-                );
+                assert_eq!(locks.get(), 1, "the grace leaves the lock to the later leave");
             })
             .await;
     }
@@ -1122,11 +1047,7 @@ mod tests {
                 let started = tokio::time::Instant::now();
                 leave.stopping().await;
                 assert_eq!(locks.get(), 1, "the stop locks");
-                assert_eq!(
-                    started.elapsed(),
-                    Duration::ZERO,
-                    "without waiting the grace out"
-                );
+                assert_eq!(started.elapsed(), Duration::ZERO, "without waiting the grace out");
                 assert!(!marker.exists());
             })
             .await;
@@ -1160,11 +1081,7 @@ mod tests {
         async move || {
             let n = locks.get();
             locks.set(n + 1);
-            if answers[n.min(answers.len() - 1)] {
-                Ok(())
-            } else {
-                Err("refused".into())
-            }
+            if answers[n.min(answers.len() - 1)] { Ok(()) } else { Err("refused".into()) }
         }
     }
 

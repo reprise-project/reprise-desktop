@@ -10,28 +10,15 @@ fn question_up(tag: &str, press: displayhost::Press) -> (SettingsApp, Ctx) {
 }
 
 fn raise_question(app: &mut SettingsApp, ctx: &mut Ctx, press: displayhost::Press) {
-    app.event(
-        MAIN,
-        Event::Heads(vec![displaypage::test_head("DP-1")]),
-        ctx,
-    );
+    app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), ctx);
     app.display.model.pick_resolution(1);
     app.start_display(press, &mut ctx.heads);
     let asked = ctx.heads.take();
     assert_eq!(asked.len(), 1, "the mode is asked for");
-    let r = app.event(
-        MAIN,
-        Event::HeadsApplied {
-            serial: asked[0].0,
-            ok: true,
-        },
-        ctx,
-    );
+    let r = app.event(MAIN, Event::HeadsApplied { serial: asked[0].0, ok: true }, ctx);
     assert!(r.tick, "the countdown runs on the main window's ticks");
     assert!(
-        app.children()
-            .iter()
-            .any(|c| c.id == displayhost::MONITOR_WIN),
+        app.children().iter().any(|c| c.id == displayhost::MONITOR_WIN),
         "Display Settings is up"
     );
 }
@@ -69,25 +56,15 @@ fn rereading_the_display_files_takes_their_layouts_and_profiles() {
     std::fs::write(&app.display.layouts, "").unwrap();
     app.reread_display_files();
     assert!(app.display.model.layouts_saved);
-    assert_eq!(
-        app.display.model.profile_of("DP-1"),
-        Some(&std::path::PathBuf::from("/p/a.icc"))
-    );
+    assert_eq!(app.display.model.profile_of("DP-1"), Some(&std::path::PathBuf::from("/p/a.icc")));
 }
 
 #[test]
 fn apply_greys_once_a_profile_pick_is_written() {
     let mut app = app("profile-apply");
     let mut ctx = test_ctx();
-    app.event(
-        MAIN,
-        Event::Heads(vec![displaypage::test_head("DP-1")]),
-        &mut ctx,
-    );
-    let srgb = reprisefs::icc::Listed {
-        path: "/p/srgb.icc".into(),
-        name: "sRGB".into(),
-    };
+    app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), &mut ctx);
+    let srgb = reprisefs::icc::Listed { path: "/p/srgb.icc".into(), name: "sRGB".into() };
     app.display.model.set_profiles(vec![srgb], Vec::new());
     app.display.model.pick_profile(1);
     app.sync_apply();
@@ -151,19 +128,8 @@ fn yes_after_ok_writes_the_output_and_quits() {
     let r = yes.placed(&ctx.forms().controls());
     let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
     let mods = Mods::default();
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods,
-    };
-    let release = PointerInput::Release {
-        x,
-        y,
-        button: BTN_LEFT,
-        mods,
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods };
+    let release = PointerInput::Release { x, y, button: BTN_LEFT, mods };
     let win = displayhost::MONITOR_WIN;
     assert!(!app.event(win, Event::Pointer(press), &mut ctx).quit);
     assert!(!app.event(win, Event::Pointer(release), &mut ctx).quit);
@@ -172,10 +138,7 @@ fn yes_after_ok_writes_the_output_and_quits() {
         !(app.children().iter()).any(|c| c.id == displayhost::MONITOR_WIN),
         "the question closes at Yes"
     );
-    assert!(
-        !app.path.exists(),
-        "written once the compositor kept the trial"
-    );
+    assert!(!app.path.exists(), "written once the compositor kept the trial");
     let r = app.event(MAIN, Event::TrialEnded(TrialEnd::Kept), &mut ctx);
     assert!(r.quit);
     let text = std::fs::read_to_string(&app.path).expect("config written");
@@ -191,11 +154,7 @@ fn a_kept_arrangement_writes_every_place_and_the_primary() {
     let mut ctx = test_ctx();
     let mut b = displaypage::test_head("HDMI-A-1");
     b.position = (1920, 0);
-    app.event(
-        MAIN,
-        Event::Heads(vec![displaypage::test_head("DP-1"), b]),
-        &mut ctx,
-    );
+    app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1"), b]), &mut ctx);
     let mut well = reprisekit::controls::arrange::Arrange::new(app.display.model.tiles(), 1);
     well.tiles[1].pos = (0, 1080);
     app.display.model.set_arrangement(&well);
@@ -204,35 +163,14 @@ fn a_kept_arrangement_writes_every_place_and_the_primary() {
     assert_eq!(app.display.sent_primary.as_deref(), Some("HDMI-A-1"));
     let asked = ctx.heads.take();
     assert_eq!(asked.len(), 1, "one request");
-    let places: Vec<_> = asked[0]
-        .1
-        .iter()
-        .map(|(n, c)| (n.as_str(), c.position))
-        .collect();
-    assert_eq!(
-        places,
-        vec![("DP-1", Some((0, 0))), ("HDMI-A-1", Some((0, 1080)))]
-    );
-    app.event(
-        MAIN,
-        Event::HeadsApplied {
-            serial: asked[0].0,
-            ok: true,
-        },
-        &mut ctx,
-    );
+    let places: Vec<_> = asked[0].1.iter().map(|(n, c)| (n.as_str(), c.position)).collect();
+    assert_eq!(places, vec![("DP-1", Some((0, 0))), ("HDMI-A-1", Some((0, 1080)))]);
+    app.event(MAIN, Event::HeadsApplied { serial: asked[0].0, ok: true }, &mut ctx);
     app.display.flow.answer(true, &mut ctx.heads);
     app.event(MAIN, Event::TrialEnded(TrialEnd::Kept), &mut ctx);
     let text = std::fs::read_to_string(&app.path).unwrap();
-    assert_eq!(
-        outputwrite::read_primary(&text),
-        None,
-        "the primary lives in the saved layout"
-    );
-    assert!(
-        text.contains("position = [0, 0]") && text.contains("position = [0, 1080]"),
-        "{text}"
-    );
+    assert_eq!(outputwrite::read_primary(&text), None, "the primary lives in the saved layout");
+    assert!(text.contains("position = [0, 0]") && text.contains("position = [0, 1080]"), "{text}");
 }
 
 fn apply_lit(app: &SettingsApp) -> bool {
@@ -247,10 +185,7 @@ fn apply_lit(app: &SettingsApp) -> bool {
 fn ok_waits_for_the_primary_call_and_a_failed_one_keeps_the_sheet_with_a_box() {
     let mut app = app("primary-pending");
     let mut ctx = test_ctx();
-    let heads = vec![
-        displaypage::test_head("DP-1"),
-        displaypage::test_head("HDMI-A-1"),
-    ];
+    let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
     app.event(MAIN, Event::Heads(heads), &mut ctx);
     let mut well = reprisekit::controls::arrange::Arrange::new(app.display.model.tiles(), 1);
     well.tiles[1].pos = (0, 1080);
@@ -260,14 +195,7 @@ fn ok_waits_for_the_primary_call_and_a_failed_one_keeps_the_sheet_with_a_box() {
     assert!(!r.quit);
     assert_eq!(app.display.sent_primary.as_deref(), Some("HDMI-A-1"));
     let asked = ctx.heads.take();
-    let r = app.event(
-        MAIN,
-        Event::HeadsApplied {
-            serial: asked[0].0,
-            ok: true,
-        },
-        &mut ctx,
-    );
+    let r = app.event(MAIN, Event::HeadsApplied { serial: asked[0].0, ok: true }, &mut ctx);
     assert!(!r.quit);
     app.display.flow.answer(true, &mut ctx.heads);
     let r = app.event(MAIN, Event::TrialEnded(TrialEnd::Kept), &mut ctx);
@@ -297,19 +225,14 @@ fn ok_waits_for_the_primary_call_and_a_failed_one_keeps_the_sheet_with_a_box() {
 fn primary_check(app: &SettingsApp) -> (bool, bool) {
     let page = &app.sheet.pages[Page::Display.index()];
     match page.item(displaypage::PRIMARY).map(|i| &i.control) {
-        Some(form::Control::Check {
-            checked, enabled, ..
-        }) => (*checked, *enabled),
+        Some(form::Control::Check { checked, enabled, .. }) => (*checked, *enabled),
         _ => panic!("the primary control is a check box"),
     }
 }
 
 fn drop_orientation(app: &mut SettingsApp) {
     let page = &mut app.sheet.pages[Page::Display.index()];
-    match page
-        .item_mut(displaypage::ORIENTATION)
-        .map(|i| &mut i.control)
-    {
+    match page.item_mut(displaypage::ORIENTATION).map(|i| &mut i.control) {
         Some(form::Control::Combo(c)) => assert!(c.toggle()),
         _ => panic!("orientation is a combo box"),
     }
@@ -321,11 +244,7 @@ fn an_error_box_closes_the_open_combo_list_under_it() {
     let mut app = app("error-closes-list");
     let mut ctx = test_ctx();
     app.sheet.tabs.open = Page::Display.index();
-    app.event(
-        MAIN,
-        Event::Heads(vec![displaypage::test_head("DP-1")]),
-        &mut ctx,
-    );
+    app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), &mut ctx);
     drop_orientation(&mut app);
     fail_under_box(&mut app, &ctx, "refused");
     assert!(!app.sheet.open().popup_open());
@@ -351,36 +270,21 @@ fn an_error_box_closes_the_combo_list_open_on_the_add_layout_dialog() {
 fn a_refused_primary_puts_the_check_back_on_the_running_display() {
     let mut app = app("primary-refused");
     let mut ctx = test_ctx();
-    let heads = vec![
-        displaypage::test_head("DP-1"),
-        displaypage::test_head("HDMI-A-1"),
-    ];
+    let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
     app.event(MAIN, Event::Heads(heads), &mut ctx);
     app.display.model.pick_monitor(1);
     app.display.model.make_primary();
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
     assert_eq!(app.display.sent_primary.as_deref(), Some("HDMI-A-1"));
     app.display_changed();
-    assert_eq!(
-        primary_check(&app),
-        (true, false),
-        "HDMI-A-1 ticked while it runs"
-    );
+    assert_eq!(primary_check(&app), (true, false), "HDMI-A-1 ticked while it runs");
 
     let answer = app.display.primary_answer.take().unwrap();
     answer.send(Err("refused".into())).unwrap();
     assert_eq!(app.primary_done(), Some(false));
     assert!(app.error.is_shown(), "the error box is up");
-    assert_eq!(
-        app.display.model.primary_index(),
-        Some(0),
-        "DP-1 is the primary again"
-    );
-    assert_eq!(
-        primary_check(&app),
-        (false, true),
-        "HDMI-A-1 can be made primary again"
-    );
+    assert_eq!(app.display.model.primary_index(), Some(0), "DP-1 is the primary again");
+    assert_eq!(primary_check(&app), (false, true), "HDMI-A-1 can be made primary again");
     assert!(!app.dirty(), "nothing is left to apply");
 }
 
@@ -389,36 +293,20 @@ fn a_refused_vrr_on_ok_says_so_and_keeps_the_sheet() {
     let mut app = app("vrr-refused");
     let mut ctx = test_ctx();
     // The test output supports VRR and runs without it.
-    app.event(
-        MAIN,
-        Event::Heads(vec![displaypage::test_head("DP-1")]),
-        &mut ctx,
-    );
-    app.display
-        .model
-        .set_vrr(repriseconf::config::VrrPolicy::On);
+    app.event(MAIN, Event::Heads(vec![displaypage::test_head("DP-1")]), &mut ctx);
+    app.display.model.set_vrr(repriseconf::config::VrrPolicy::On);
     let r = app.start_display(displayhost::Press::Ok, &mut ctx.heads);
     assert!(!r.quit, "waits for the answer");
     let asked = ctx.heads.take();
     assert_eq!(asked.len(), 1, "only VRR is asked for");
-    let r = app.event(
-        MAIN,
-        Event::HeadsApplied {
-            serial: asked[0].0,
-            ok: false,
-        },
-        &mut ctx,
-    );
+    let r = app.event(MAIN, Event::HeadsApplied { serial: asked[0].0, ok: false }, &mut ctx);
     assert!(!r.quit, "the sheet stays open");
     let text = app.error.shown().map(|b| b.fields.text.clone());
     assert_eq!(
         text.as_deref(),
         Some(tr!("displayflow-this-monitor-did-not-accept-variable").as_str())
     );
-    assert!(
-        app.children().iter().any(|c| app.error.owns(c.id)),
-        "the error box is up"
-    );
+    assert!(app.children().iter().any(|c| app.error.owns(c.id)), "the error box is up");
     assert_eq!(
         app.display.model.pick().unwrap().vrr,
         repriseconf::config::VrrPolicy::Off,
@@ -435,12 +323,7 @@ fn saved_layout(
 ) -> String {
     use repriseconf::displays::{Layout, Layouts, Monitor, MonitorLayout, monitor_ids};
     let monitors: Vec<Monitor> = (heads.iter())
-        .map(|h| Monitor {
-            connector: &h.name,
-            make: &h.make,
-            model: &h.model,
-            serial: &h.serial,
-        })
+        .map(|h| Monitor { connector: &h.name, make: &h.make, model: &h.model, serial: &h.serial })
         .collect();
     let ids = monitor_ids(&monitors);
     let (parsed, _) = repriseconf::config::Config::parse_lenient(config).unwrap();
@@ -482,15 +365,11 @@ fn the_page_takes_the_primary_from_the_saved_layout_over_config() {
     let d = &mut app.display.model;
     assert_eq!(d.heads()[d.primary_index().unwrap()].name, "HDMI-A-1");
     d.pick_projection(0);
-    let places: Vec<_> = (d.changes().unwrap().set.iter())
-        .map(|(n, c)| (n.clone(), c.position))
-        .collect();
+    let places: Vec<_> =
+        (d.changes().unwrap().set.iter()).map(|(n, c)| (n.clone(), c.position)).collect();
     assert_eq!(
         places,
-        [
-            ("DP-1".to_string(), Some((1920, 0))),
-            ("HDMI-A-1".to_string(), Some((0, 0)))
-        ]
+        [("DP-1".to_string(), Some((1920, 0))), ("HDMI-A-1".to_string(), Some((0, 0)))]
     );
 }
 
@@ -506,33 +385,18 @@ fn keep_an_arrangement(app: &mut SettingsApp, ctx: &mut Ctx) -> Vec<repriseapp::
     app.event(MAIN, Event::Heads(heads.clone()), ctx);
     app.display.model.pick_monitor(1);
     app.display_changed();
-    assert_eq!(
-        primary_check(app),
-        (true, false),
-        "HDMI-A-1 runs as the primary"
-    );
+    assert_eq!(primary_check(app), (true, false), "HDMI-A-1 runs as the primary");
 
     let mut well = reprisekit::controls::arrange::Arrange::new(app.display.model.tiles(), 1);
     well.tiles[1].pos = (0, 1080);
     app.display.model.set_arrangement(&well);
     app.start_display(displayhost::Press::Apply, &mut ctx.heads);
     let asked = ctx.heads.take();
-    app.event(
-        MAIN,
-        Event::HeadsApplied {
-            serial: asked[0].0,
-            ok: true,
-        },
-        ctx,
-    );
+    app.event(MAIN, Event::HeadsApplied { serial: asked[0].0, ok: true }, ctx);
     app.display.flow.answer(true, &mut ctx.heads);
     app.event(MAIN, Event::TrialEnded(TrialEnd::Kept), ctx);
     app.config_changed();
-    assert_eq!(
-        primary_check(app),
-        (true, false),
-        "HDMI-A-1 stays ticked after Yes"
-    );
+    assert_eq!(primary_check(app), (true, false), "HDMI-A-1 stays ticked after Yes");
     heads
 }
 
@@ -543,19 +407,14 @@ fn a_kept_arrangement_keeps_the_running_primary_until_the_layout_is_saved_again(
     let heads = keep_an_arrangement(&mut app, &mut ctx);
     app.display.model.pick_monitor(0);
     app.display_changed();
-    assert_eq!(
-        primary_check(&app),
-        (false, true),
-        "DP-1 can be made primary"
-    );
+    assert_eq!(primary_check(&app), (false, true), "DP-1 can be made primary");
 
     let config = std::fs::read_to_string(&app.path).unwrap();
     let mut moved = heads;
     moved[1].position = (0, 1080);
     let text = saved_layout(&moved, &config, &[true, true], 0);
     std::fs::write(&app.display.layouts, text).unwrap();
-    app.layouts_touched
-        .store(true, std::sync::atomic::Ordering::Release);
+    app.layouts_touched.store(true, std::sync::atomic::Ordering::Release);
     app.wake();
     assert_eq!(
         primary_check(&app),
@@ -577,18 +436,10 @@ fn a_refused_primary_after_a_kept_arrangement_goes_back_to_the_running_one() {
     answer.send(Err("refused".into())).unwrap();
     assert_eq!(app.primary_done(), Some(false));
     app.display_changed();
-    assert_eq!(
-        primary_check(&app),
-        (false, true),
-        "DP-1 can be made primary again"
-    );
+    assert_eq!(primary_check(&app), (false, true), "DP-1 can be made primary again");
     let d = &mut app.display.model;
     assert_eq!(d.heads()[d.primary_index().unwrap()].name, "HDMI-A-1");
-    assert_eq!(
-        d.changes().and_then(|c| c.primary),
-        None,
-        "no primary is left to apply"
-    );
+    assert_eq!(d.changes().and_then(|c| c.primary), None, "no primary is left to apply");
 }
 
 /// Apply still offers it.
@@ -625,10 +476,7 @@ fn a_primary_picked_while_a_refused_one_runs_stays_picked() {
 fn the_page_opens_with_config_primary_while_the_layout_is_behind() {
     let mut app = app("behind-on-open");
     let mut ctx = test_ctx();
-    let heads = vec![
-        displaypage::test_head("DP-1"),
-        displaypage::test_head("HDMI-A-1"),
-    ];
+    let heads = vec![displaypage::test_head("DP-1"), displaypage::test_head("HDMI-A-1")];
     app.display.layouts = app.path.with_file_name("displays.toml");
     let text = saved_layout(&heads, "", &[true, true], 0);
     std::fs::write(&app.display.layouts, text).unwrap();
@@ -681,10 +529,7 @@ fn the_display_notes_show_whole_at_the_default_size_in_every_look() {
         app.follow_text(&ctx);
         ctx.size = app.min_window();
         app.event(MAIN, Event::Resized, &mut ctx);
-        let heads = vec![
-            displaypage::test_head("eDP-1"),
-            displaypage::test_head("DP-1"),
-        ];
+        let heads = vec![displaypage::test_head("eDP-1"), displaypage::test_head("DP-1")];
         app.event(MAIN, Event::Heads(heads), &mut ctx);
         app.open_page(Page::Display, None);
         app.display.model.sensor = Some(false);

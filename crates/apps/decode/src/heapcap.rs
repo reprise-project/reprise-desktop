@@ -42,10 +42,7 @@ pub fn within_refusing<R>(
     let outer = ARM.with(|a| a.get());
     let (room, outer_nth) = if outer.armed {
         let nth = outer.refuse_at.checked_sub(outer.large);
-        (
-            outer.limit.saturating_sub(outer.live),
-            nth.unwrap_or(usize::MAX),
-        )
+        (outer.limit.saturating_sub(outer.live), nth.unwrap_or(usize::MAX))
     } else {
         (usize::MAX, usize::MAX)
     };
@@ -77,11 +74,7 @@ pub fn within_refusing<R>(
             a.set(o);
         });
     }
-    let spent = Spent {
-        peak: inner.peak,
-        refused: inner.refused,
-        large: inner.large,
-    };
+    let spent = Spent { peak: inner.peak, refused: inner.refused, large: inner.large };
     Ok((out, spent))
 }
 

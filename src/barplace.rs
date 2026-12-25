@@ -25,11 +25,7 @@ impl BarPlacement {
     }
 
     pub fn anchor_point(&self, r: Rect) -> (i32, i32) {
-        if self.edge.is_side() {
-            (self.screen_side(), r.y)
-        } else {
-            (r.x, self.screen_side())
-        }
+        if self.edge.is_side() { (self.screen_side(), r.y) } else { (r.x, self.screen_side()) }
     }
 
     pub fn click_point(&self, cell: Rect) -> (i32, i32) {
@@ -51,38 +47,21 @@ impl BarPlacement {
     }
 
     pub fn start_dock(&self, dock: StartMenuDock) -> (StartMenuDock, Rect) {
-        if self.is_hidden() {
-            (StartMenuDock::OnTop, self.reserved)
-        } else {
-            (dock, self.shown)
-        }
+        if self.is_hidden() { (StartMenuDock::OnTop, self.reserved) } else { (dock, self.shown) }
     }
 }
 
 /// Never larger than `output`; an empty one gives empty strips.
 pub fn place(output: Rect, edge: Edge, thickness: i32) -> BarPlacement {
-    let across = if edge.is_side() {
-        output.width
-    } else {
-        output.height
-    };
-    let t = if output.is_empty() {
-        0
-    } else {
-        thickness.clamp(0, across)
-    };
+    let across = if edge.is_side() { output.width } else { output.height };
+    let t = if output.is_empty() { 0 } else { thickness.clamp(0, across) };
     let strip = match edge {
         Edge::Bottom => Rect::new(output.x, output.bottom() - t, output.width.max(0), t),
         Edge::Top => Rect::new(output.x, output.y, output.width.max(0), t),
         Edge::Left => Rect::new(output.x, output.y, t, output.height.max(0)),
         Edge::Right => Rect::new(output.right() - t, output.y, t, output.height.max(0)),
     };
-    BarPlacement {
-        edge,
-        thickness,
-        shown: strip,
-        reserved: strip,
-    }
+    BarPlacement { edge, thickness, shown: strip, reserved: strip }
 }
 
 /// The pair is `[taskbar] side_width` and `rows`; `clock` the widest one-line clock in px.
@@ -172,24 +151,16 @@ pub fn place_hiding(output: Rect, edge: Edge, thickness: i32, hide: Option<f32>)
             Rect::new(s.x, s.y + slid, s.width, t),
             Rect::new(s.x, s.bottom() - line, s.width, line),
         ),
-        Edge::Top => (
-            Rect::new(s.x, s.y - slid, s.width, t),
-            Rect::new(s.x, s.y, s.width, line),
-        ),
-        Edge::Left => (
-            Rect::new(s.x - slid, s.y, t, s.height),
-            Rect::new(s.x, s.y, line, s.height),
-        ),
+        Edge::Top => (Rect::new(s.x, s.y - slid, s.width, t), Rect::new(s.x, s.y, s.width, line)),
+        Edge::Left => {
+            (Rect::new(s.x - slid, s.y, t, s.height), Rect::new(s.x, s.y, line, s.height))
+        }
         Edge::Right => (
             Rect::new(s.x + slid, s.y, t, s.height),
             Rect::new(s.right() - line, s.y, line, s.height),
         ),
     };
-    BarPlacement {
-        shown,
-        reserved,
-        ..p
-    }
+    BarPlacement { shown, reserved, ..p }
 }
 
 pub fn place_resizing(
@@ -272,10 +243,7 @@ pub fn bar_popup(p: &BarPlacement, anchor: Rect, size: (i32, i32), bounds: Rect)
         Edge::Left => (side, anchor.y),
         Edge::Right => (side - w, anchor.y),
     };
-    (
-        x.min(bounds.right() - w).max(bounds.x),
-        y.min(bounds.bottom() - h).max(bounds.y),
-    )
+    (x.min(bounds.right() - w).max(bounds.x), y.min(bounds.bottom() - h).max(bounds.y))
 }
 
 #[cfg(test)]
@@ -291,28 +259,12 @@ mod tests {
         assert_eq!(edge_for(out, 500.0, 60.0), Edge::Top);
         assert_eq!(edge_for(out, 110.0, 350.0), Edge::Left);
         assert_eq!(edge_for(out, 890.0, 350.0), Edge::Right);
-        assert_eq!(
-            edge_for(out, 500.0, 400.0),
-            Edge::Bottom,
-            "deep in its triangle"
-        );
+        assert_eq!(edge_for(out, 500.0, 400.0), Edge::Bottom, "deep in its triangle");
         assert_eq!(edge_for(out, 181.0, 110.0), Edge::Top);
         assert_eq!(edge_for(out, 179.0, 110.0), Edge::Left);
-        assert_eq!(
-            edge_for(out, 180.0, 110.0),
-            Edge::Top,
-            "on a diagonal the row edge"
-        );
-        assert_eq!(
-            edge_for(out, 820.0, 590.0),
-            Edge::Bottom,
-            "on the bottom-right one too"
-        );
-        assert_eq!(
-            edge_for(out, 500.0, 350.0),
-            Edge::Bottom,
-            "the centre: Bottom"
-        );
+        assert_eq!(edge_for(out, 180.0, 110.0), Edge::Top, "on a diagonal the row edge");
+        assert_eq!(edge_for(out, 820.0, 590.0), Edge::Bottom, "on the bottom-right one too");
+        assert_eq!(edge_for(out, 500.0, 350.0), Edge::Bottom, "the centre: Bottom");
     }
 
     #[test]
@@ -325,16 +277,9 @@ mod tests {
         assert_eq!(depth(Edge::Bottom, out, 500, 1052), 28);
         assert_eq!(depth(Edge::Top, out, 500, 28), 28);
         let grab = 60 - depth(Edge::Left, out, 159, 500);
-        assert_eq!(
-            dragged_width(Edge::Left, &m, &c, out, (249, 500), grab),
-            150
-        );
+        assert_eq!(dragged_width(Edge::Left, &m, &c, out, (249, 500), grab), 150);
         assert_eq!(dragged_width(Edge::Right, &m, &c, out, (1870, 500), 0), 150);
-        assert_eq!(
-            dragged_width(Edge::Left, &m, &c, out, (101, 500), 0),
-            28,
-            "never under a slot"
-        );
+        assert_eq!(dragged_width(Edge::Left, &m, &c, out, (101, 500), 0), 28, "never under a slot");
         assert_eq!(
             dragged_width(Edge::Left, &m, &c, out, (100, 500), 0),
             28,
@@ -357,23 +302,14 @@ mod tests {
         assert_eq!(r.thickness, 150, "laid out at the live width");
         assert_eq!(usable(out, &r), usable(out, &place(out, Edge::Right, 60)));
         let l = place_resizing(out, Edge::Left, 60, 150, None);
-        assert_eq!(
-            (l.shown, l.reserved),
-            (Rect::new(0, 0, 150, 1080), Rect::new(0, 0, 60, 1080))
-        );
+        assert_eq!((l.shown, l.reserved), (Rect::new(0, 0, 150, 1080), Rect::new(0, 0, 60, 1080)));
         let h = place_resizing(out, Edge::Left, 60, 150, Some(0.0));
         assert_eq!(
             (h.shown, h.reserved),
-            (
-                Rect::new(0, 0, 150, 1080),
-                Rect::new(0, 0, REVEAL_LINE, 1080)
-            ),
+            (Rect::new(0, 0, 150, 1080), Rect::new(0, 0, REVEAL_LINE, 1080)),
             "auto-hidden: the reveal line whatever the width"
         );
-        assert_eq!(
-            place_resizing(out, Edge::Left, 60, 60, None),
-            place(out, Edge::Left, 60)
-        );
+        assert_eq!(place_resizing(out, Edge::Left, 60, 60, None), place(out, Edge::Left, 60));
     }
 
     #[test]
@@ -384,22 +320,10 @@ mod tests {
         let out = Rect::new(0, 0, 1920, 200);
         assert_eq!(thickness(Edge::Bottom, &m, &c, (0, 3), 39, out), 84);
         assert_eq!(max_rows(&m, out), 3, "three 28 px rows in 100 px");
-        assert_eq!(
-            thickness(Edge::Top, &m, &c, (0, 9), 39, out),
-            84,
-            "no more than fit"
-        );
-        assert_eq!(
-            thickness(Edge::Left, &m, &c, (0, 3), 39, out),
-            60,
-            "a side ignores rows"
-        );
+        assert_eq!(thickness(Edge::Top, &m, &c, (0, 9), 39, out), 84, "no more than fit");
+        assert_eq!(thickness(Edge::Left, &m, &c, (0, 3), 39, out), 60, "a side ignores rows");
         let tiny = Rect::new(0, 0, 400, 40);
-        assert_eq!(
-            thickness(Edge::Bottom, &m, &c, (0, 2), 39, tiny),
-            28,
-            "always one row"
-        );
+        assert_eq!(thickness(Edge::Bottom, &m, &c, (0, 2), 39, tiny), 28, "always one row");
     }
 
     #[test]
@@ -423,33 +347,13 @@ mod tests {
         let m = crate::theme::Metrics::default();
         let c = TaskbarShape::CLASSIC;
         let out = Rect::new(0, 0, 1920, 1080);
-        assert_eq!(
-            thickness(Edge::Bottom, &m, &c, (300, 1), 39, out),
-            28,
-            "the bar's height"
-        );
+        assert_eq!(thickness(Edge::Bottom, &m, &c, (300, 1), 39, out), 28, "the bar's height");
         assert_eq!(thickness(Edge::Top, &m, &c, (0, 1), 39, out), 28);
-        assert_eq!(
-            thickness(Edge::Left, &m, &c, (0, 1), 39, out),
-            60,
-            "Classic's own width"
-        );
+        assert_eq!(thickness(Edge::Left, &m, &c, (0, 1), 39, out), 60, "Classic's own width");
         assert_eq!(thickness(Edge::Right, &m, &c, (120, 1), 39, out), 120);
-        assert_eq!(
-            thickness(Edge::Left, &m, &c, (5, 1), 39, out),
-            28,
-            "never under a slot"
-        );
-        assert_eq!(
-            thickness(Edge::Left, &m, &c, (900, 1), 39, out),
-            640,
-            "never past a third"
-        );
-        let p = place(
-            out,
-            Edge::Left,
-            thickness(Edge::Left, &m, &c, (0, 1), 39, out),
-        );
+        assert_eq!(thickness(Edge::Left, &m, &c, (5, 1), 39, out), 28, "never under a slot");
+        assert_eq!(thickness(Edge::Left, &m, &c, (900, 1), 39, out), 640, "never past a third");
+        let p = place(out, Edge::Left, thickness(Edge::Left, &m, &c, (0, 1), 39, out));
         assert_eq!(p.shown, Rect::new(0, 0, 60, 1080));
         assert_eq!(
             thickness(Edge::Left, &m, &c, (0, 1), 82, out),
@@ -461,11 +365,7 @@ mod tests {
     #[test]
     fn with_auto_hide_off_the_bar_is_placed_as_before() {
         for edge in Edge::ALL {
-            assert_eq!(
-                place_hiding(SCREEN, edge, 30, None),
-                place(SCREEN, edge, 30),
-                "{edge:?}"
-            );
+            assert_eq!(place_hiding(SCREEN, edge, 30, None), place(SCREEN, edge, 30), "{edge:?}");
         }
     }
 
@@ -474,18 +374,10 @@ mod tests {
         for hide in [0.0, 0.25, 0.5, 1.0] {
             let b = place_hiding(SCREEN, Edge::Bottom, 30, Some(hide));
             assert_eq!(b.reserved, Rect::new(0, 598, 800, 2), "bottom at {hide}");
-            assert_eq!(
-                usable(SCREEN, &b),
-                Rect::new(0, 0, 800, 598),
-                "bottom at {hide}"
-            );
+            assert_eq!(usable(SCREEN, &b), Rect::new(0, 0, 800, 598), "bottom at {hide}");
             let t = place_hiding(SCREEN, Edge::Top, 30, Some(hide));
             assert_eq!(t.reserved, Rect::new(0, 0, 800, 2), "top at {hide}");
-            assert_eq!(
-                usable(SCREEN, &t),
-                Rect::new(0, 2, 800, 598),
-                "top at {hide}"
-            );
+            assert_eq!(usable(SCREEN, &t), Rect::new(0, 2, 800, 598), "top at {hide}");
         }
     }
 
@@ -498,11 +390,7 @@ mod tests {
             "shown, where it always sits"
         );
         assert_eq!(at(Edge::Bottom, 0.5), Rect::new(0, 584, 800, 30));
-        assert_eq!(
-            at(Edge::Bottom, 1.0),
-            Rect::new(0, 598, 800, 30),
-            "hidden, 2 rows stay on"
-        );
+        assert_eq!(at(Edge::Bottom, 1.0), Rect::new(0, 598, 800, 30), "hidden, 2 rows stay on");
         assert_eq!(at(Edge::Top, 0.0), Rect::new(0, 0, 800, 30));
         assert_eq!(at(Edge::Top, 0.5), Rect::new(0, -14, 800, 30));
         assert_eq!(at(Edge::Top, 1.0), Rect::new(0, -28, 800, 30));
@@ -511,10 +399,7 @@ mod tests {
     #[test]
     fn only_the_bars_rows_on_its_output_show() {
         use reprisekit::taskbar::{TaskbarCounts, TaskbarLayout, TaskbarShape};
-        let m = crate::theme::Metrics {
-            taskbar_height: 30,
-            ..Default::default()
-        };
+        let m = crate::theme::Metrics { taskbar_height: 30, ..Default::default() };
         for edge in [Edge::Bottom, Edge::Top] {
             let whole = Rect::new(0, 0, 800, 30);
             assert_eq!(
@@ -523,11 +408,7 @@ mod tests {
                 "{edge:?}: auto-hide off"
             );
             let shown = place_hiding(SCREEN, edge, 30, Some(0.0));
-            assert_eq!(
-                on_output(&shown, SCREEN),
-                whole,
-                "{edge:?}: shown, all of it"
-            );
+            assert_eq!(on_output(&shown, SCREEN), whole, "{edge:?}: shown, all of it");
             let l = TaskbarLayout::compute(
                 &m,
                 &TaskbarShape::CLASSIC,
@@ -566,27 +447,14 @@ mod tests {
                 "{edge:?}: a bar reserving its strip changes nothing"
             );
             let panel = Rect::new(0, 40, 800, 500);
-            assert_eq!(
-                clear_of(panel, &p),
-                panel,
-                "{edge:?}: nor with a panel between"
-            );
+            assert_eq!(clear_of(panel, &p), panel, "{edge:?}: nor with a panel between");
         }
         let shown = place_hiding(SCREEN, Edge::Bottom, 30, Some(0.0));
-        assert_eq!(
-            clear_of(usable(SCREEN, &shown), &shown),
-            Rect::new(0, 0, 800, 570)
-        );
+        assert_eq!(clear_of(usable(SCREEN, &shown), &shown), Rect::new(0, 0, 800, 570));
         let hidden = place_hiding(SCREEN, Edge::Bottom, 30, Some(1.0));
-        assert_eq!(
-            clear_of(usable(SCREEN, &hidden), &hidden),
-            Rect::new(0, 0, 800, 598)
-        );
+        assert_eq!(clear_of(usable(SCREEN, &hidden), &hidden), Rect::new(0, 0, 800, 598));
         let shown = place_hiding(SCREEN, Edge::Top, 30, Some(0.0));
-        assert_eq!(
-            clear_of(usable(SCREEN, &shown), &shown),
-            Rect::new(0, 30, 800, 570)
-        );
+        assert_eq!(clear_of(usable(SCREEN, &shown), &shown), Rect::new(0, 30, 800, 570));
     }
 
     #[test]
@@ -608,10 +476,7 @@ mod tests {
         assert_eq!(p.reserved, p.shown);
         assert_eq!(p.screen_side(), 30, "a top bar's bottom edge");
         let b = Rect::new(800, 40, 1280, 720);
-        assert_eq!(
-            place(b, Edge::Bottom, 30).shown,
-            Rect::new(800, 730, 1280, 30)
-        );
+        assert_eq!(place(b, Edge::Bottom, 30).shown, Rect::new(800, 730, 1280, 30));
         assert_eq!(place(b, Edge::Top, 30).shown, Rect::new(800, 40, 1280, 30));
     }
 
@@ -628,23 +493,11 @@ mod tests {
     #[test]
     fn the_usable_area_is_what_the_bar_leaves() {
         let b = Rect::new(1280, 40, 800, 600);
-        assert_eq!(
-            usable(b, &place(b, Edge::Bottom, 30)),
-            Rect::new(1280, 40, 800, 570)
-        );
-        assert_eq!(
-            usable(b, &place(b, Edge::Top, 30)),
-            Rect::new(1280, 70, 800, 570)
-        );
+        assert_eq!(usable(b, &place(b, Edge::Bottom, 30)), Rect::new(1280, 40, 800, 570));
+        assert_eq!(usable(b, &place(b, Edge::Top, 30)), Rect::new(1280, 70, 800, 570));
         let short = Rect::new(0, 0, 640, 20);
-        assert_eq!(
-            usable(short, &place(short, Edge::Bottom, 30)),
-            Rect::new(0, 0, 640, 0)
-        );
-        assert_eq!(
-            usable(short, &place(short, Edge::Top, 30)),
-            Rect::new(0, 20, 640, 0)
-        );
+        assert_eq!(usable(short, &place(short, Edge::Bottom, 30)), Rect::new(0, 0, 640, 0));
+        assert_eq!(usable(short, &place(short, Edge::Top, 30)), Rect::new(0, 20, 640, 0));
     }
 
     #[test]
@@ -675,11 +528,7 @@ mod tests {
         for (edge, y) in [(Edge::Bottom, 470), (Edge::Top, 30)] {
             let p = place(b, edge, 30);
             let anchor = Rect::new(790, p.shown.y + 7, 16, 16);
-            assert_eq!(
-                bar_popup(&p, anchor, (180, 100), usable(b, &p)),
-                (800, y),
-                "{edge:?}"
-            );
+            assert_eq!(bar_popup(&p, anchor, (180, 100), usable(b, &p)), (800, y), "{edge:?}");
         }
     }
 
@@ -715,16 +564,10 @@ mod tests {
     fn a_bar_hears_clicks_on_its_screen_side_edge_level_with_the_cell() {
         let b = place(SCREEN, Edge::Bottom, 30);
         let cell = Rect::new(700, 577, 16, 16);
-        assert_eq!(
-            (b.click_point(cell), b.anchor_point(cell)),
-            ((708, 570), (700, 570))
-        );
+        assert_eq!((b.click_point(cell), b.anchor_point(cell)), ((708, 570), (700, 570)));
         let t = place(SCREEN, Edge::Top, 30);
         let cell = Rect::new(700, 7, 16, 16);
-        assert_eq!(
-            (t.click_point(cell), t.anchor_point(cell)),
-            ((708, 30), (700, 30))
-        );
+        assert_eq!((t.click_point(cell), t.anchor_point(cell)), ((708, 30), (700, 30)));
     }
 
     #[test]
@@ -740,15 +583,9 @@ mod tests {
         assert_eq!(usable(SCREEN, &r), Rect::new(0, 0, 740, 600));
         let b = Rect::new(800, 40, 1280, 720);
         assert_eq!(place(b, Edge::Left, 60).shown, Rect::new(800, 40, 60, 720));
-        assert_eq!(
-            place(b, Edge::Right, 60).shown,
-            Rect::new(2020, 40, 60, 720)
-        );
+        assert_eq!(place(b, Edge::Right, 60).shown, Rect::new(2020, 40, 60, 720));
         let thin = Rect::new(0, 0, 40, 600);
-        assert_eq!(
-            usable(thin, &place(thin, Edge::Left, 60)),
-            Rect::new(40, 0, 0, 600)
-        );
+        assert_eq!(usable(thin, &place(thin, Edge::Left, 60)), Rect::new(40, 0, 0, 600));
     }
 
     #[test]
@@ -756,18 +593,10 @@ mod tests {
         for hide in [0.0, 0.5, 1.0] {
             let l = place_hiding(SCREEN, Edge::Left, 60, Some(hide));
             assert_eq!(l.reserved, Rect::new(0, 0, 2, 600), "left at {hide}");
-            assert_eq!(
-                usable(SCREEN, &l),
-                Rect::new(2, 0, 798, 600),
-                "left at {hide}"
-            );
+            assert_eq!(usable(SCREEN, &l), Rect::new(2, 0, 798, 600), "left at {hide}");
             let r = place_hiding(SCREEN, Edge::Right, 60, Some(hide));
             assert_eq!(r.reserved, Rect::new(798, 0, 2, 600), "right at {hide}");
-            assert_eq!(
-                usable(SCREEN, &r),
-                Rect::new(0, 0, 798, 600),
-                "right at {hide}"
-            );
+            assert_eq!(usable(SCREEN, &r), Rect::new(0, 0, 798, 600), "right at {hide}");
         }
         let at = |edge, hide| place_hiding(SCREEN, edge, 60, Some(hide));
         assert_eq!(at(Edge::Left, 0.5).shown, Rect::new(-29, 0, 60, 600));
@@ -780,10 +609,7 @@ mod tests {
             Rect::new(58, 0, 2, 600),
             "hidden, its two inner columns"
         );
-        assert_eq!(
-            on_output(&at(Edge::Right, 1.0), SCREEN),
-            Rect::new(0, 0, 2, 600)
-        );
+        assert_eq!(on_output(&at(Edge::Right, 1.0), SCREEN), Rect::new(0, 0, 2, 600));
         let hidden = at(Edge::Left, 1.0);
         assert_eq!(
             hidden.start_dock(StartMenuDock::Into(4)),
@@ -811,11 +637,7 @@ mod tests {
         let r = place(SCREEN, Edge::Right, 60);
         let area = usable(SCREEN, &r);
         let icon = Rect::new(762, 500, 16, 16);
-        assert_eq!(
-            bar_popup(&r, icon, (180, 60), area),
-            (560, 500),
-            "left of the bar"
-        );
+        assert_eq!(bar_popup(&r, icon, (180, 60), area), (560, 500), "left of the bar");
     }
 
     #[test]
@@ -825,25 +647,16 @@ mod tests {
         let r = place_hiding(SCREEN, Edge::Right, 60, Some(0.0));
         assert_eq!(clear_of(usable(SCREEN, &r), &r), Rect::new(0, 0, 740, 600));
         let hidden = place_hiding(SCREEN, Edge::Left, 60, Some(1.0));
-        assert_eq!(
-            clear_of(usable(SCREEN, &hidden), &hidden),
-            Rect::new(2, 0, 798, 600)
-        );
+        assert_eq!(clear_of(usable(SCREEN, &hidden), &hidden), Rect::new(2, 0, 798, 600));
     }
 
     #[test]
     fn a_side_bar_hears_clicks_on_its_screen_side_edge_level_with_the_cell() {
         let l = place(SCREEN, Edge::Left, 60);
         let cell = Rect::new(22, 530, 16, 16);
-        assert_eq!(
-            (l.click_point(cell), l.anchor_point(cell)),
-            ((60, 538), (60, 530))
-        );
+        assert_eq!((l.click_point(cell), l.anchor_point(cell)), ((60, 538), (60, 530)));
         let r = place(SCREEN, Edge::Right, 60);
         let cell = Rect::new(762, 530, 16, 16);
-        assert_eq!(
-            (r.click_point(cell), r.anchor_point(cell)),
-            ((740, 538), (740, 530))
-        );
+        assert_eq!((r.click_point(cell), r.anchor_point(cell)), ((740, 538), (740, 530)));
     }
 }

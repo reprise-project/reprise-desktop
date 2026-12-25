@@ -125,11 +125,7 @@ impl PropSheet {
     /// Widens the sheet by its page's scrollbar while a client `h` tall at 100% cuts it short, so
     /// the page scrolls down only. True when the width changed.
     pub fn fit_bar_room(&mut self, h: i32) -> bool {
-        let want = if h < self.size.1 {
-            self.page_bar_len()
-        } else {
-            0
-        };
+        let want = if h < self.size.1 { self.page_bar_len() } else { 0 };
         let dx = want - self.bar_room;
         if dx == 0 {
             return false;
@@ -194,10 +190,7 @@ impl PropSheet {
 
     /// The 100% rects that show through the page: inside its bevel and off its scrollbars.
     pub(super) fn view(&self) -> form::View {
-        form::View {
-            rect: self.view_frame().clip(),
-            keep: BUTTON_IDS,
-        }
+        form::View { rect: self.view_frame().clip(), keep: BUTTON_IDS }
     }
 
     /// At 100%. A bar measures the page with its bevel, hence `edge`.
@@ -227,9 +220,7 @@ impl PropSheet {
 
     /// At 100% for the look and text size of the last draw, as the layout reserves it.
     pub fn page_bar_len(&self) -> i32 {
-        self.pages
-            .get(self.tabs.open)
-            .map_or(0, |p| p.units().design(p.controls().scroll))
+        self.pages.get(self.tabs.open).map_or(0, |p| p.units().design(p.controls().scroll))
     }
 
     /// How far right and down the open page's controls reach unscrolled, at 100%, held to the page
@@ -345,10 +336,8 @@ impl PropSheet {
             return false;
         }
         let page = self.open();
-        let Some(r) = page
-            .focus()
-            .filter(|&i| !is_button(&page.items[i]))
-            .map(|i| page.flowed_with_label(i))
+        let Some(r) =
+            page.focus().filter(|&i| !is_button(&page.items[i])).map(|i| page.flowed_with_label(i))
         else {
             return false;
         };
@@ -363,9 +352,7 @@ impl PropSheet {
         }
         let page = self.open();
         let (ox, oy) = page.origin;
-        let r = page
-            .units()
-            .covering(Rect::new(r.x - ox, r.y - oy, r.width, r.height));
+        let r = page.units().covering(Rect::new(r.x - ox, r.y - oy, r.width, r.height));
         let by = self.scroll.reveal(&self.view_frame(), r);
         self.moved(by)
     }
@@ -457,10 +444,7 @@ impl PropSheet {
 
     fn strip(&self) -> (i32, i32) {
         let u = self.units();
-        (
-            self.origin.0 + u.len(STRIP.0),
-            self.origin.1 + u.len(STRIP.1),
-        )
+        (self.origin.0 + u.len(STRIP.0), self.origin.1 + u.len(STRIP.1))
     }
 
     /// The part of [`PropSheet::layout`] that needs no text: the strip's top-left and the page.
@@ -533,11 +517,7 @@ impl PropSheet {
 
     /// `across` is the sideways scrollbar.
     pub(super) fn page_bar_press(&mut self, hit: BarHit, across: bool) {
-        let hit = if across {
-            Hit::Across(hit)
-        } else {
-            Hit::Down(hit)
-        };
+        let hit = if across { Hit::Across(hit) } else { Hit::Down(hit) };
         let by = self.scroll.press(&self.view_frame(), hit);
         self.moved(by);
     }
@@ -546,9 +526,7 @@ impl PropSheet {
     pub(super) fn page_bar_drag(&mut self, x: i32, y: i32) -> Option<bool> {
         let lay = self.page_view(self.page(self.page_dy / tabstrip::ROW_H + 1));
         let thumb_min = self.open().controls().thumb_min;
-        let by = self
-            .scroll
-            .drag(&self.view_frame(), &lay, thumb_min, x, y)?;
+        let by = self.scroll.drag(&self.view_frame(), &lay, thumb_min, x, y)?;
         Some(self.moved(by))
     }
 
@@ -571,9 +549,7 @@ impl PropSheet {
     pub fn on_page(&self, r: Rect) -> Rect {
         let (dx, dy) = self.page_offset();
         let page = self.open();
-        let r = page
-            .units()
-            .rect(Rect::new(r.x + dx, r.y + dy, r.width, r.height));
+        let r = page.units().rect(Rect::new(r.x + dx, r.y + dy, r.width, r.height));
         Rect::new(r.x + page.origin.0, r.y + page.origin.1, r.width, r.height)
     }
 

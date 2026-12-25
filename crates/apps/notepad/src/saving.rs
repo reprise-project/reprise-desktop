@@ -18,11 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 /// Before the save's box comes up. Tests wait as long as it takes.
-const SAVE_WAIT: Duration = if cfg!(test) {
-    Duration::from_secs(60)
-} else {
-    SHOW_AFTER
-};
+const SAVE_WAIT: Duration = if cfg!(test) { Duration::from_secs(60) } else { SHOW_AFTER };
 
 /// The last file a save wrote and the stamp the write left, taken as unchanged by a later look: a
 /// save cancelled while it wrote lands after its window stopped waiting. None once the window took
@@ -172,11 +168,7 @@ impl Notepad {
         #[cfg(test)]
         let gate = self.save_gate.take();
         #[cfg(test)]
-        let wait = if gate.is_some() {
-            Duration::ZERO
-        } else {
-            SAVE_WAIT
-        };
+        let wait = if gate.is_some() { Duration::ZERO } else { SAVE_WAIT };
         #[cfg(not(test))]
         let wait = SAVE_WAIT;
         let answer = self.saves().send(move || {
@@ -196,20 +188,12 @@ impl Notepad {
             Err(TryRecvError::Disconnected) => return Some(stopped()),
             Err(TryRecvError::Empty) => {}
         }
-        let name = (path.file_name()).map_or_else(
-            || path.display().to_string(),
-            |n| n.to_string_lossy().into_owned(),
-        );
+        let name = (path.file_name())
+            .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
         let mut b = ok_box(tr!("saving", name = name), self.info_icon.clone());
         b.fields.buttons = vec![reprisekit::kit_tr!("cancel")];
         self.asks.ask_over(over, b, Ask::Saving);
-        self.saving = Some(Saving {
-            path,
-            kind,
-            over,
-            answer,
-            step,
-        });
+        self.saving = Some(Saving { path, kind, over, answer, step });
         None
     }
 
@@ -238,8 +222,7 @@ impl Notepad {
     pub(crate) fn saving_cancelled(&mut self) {
         if let Some(s) = self.saving.take() {
             let stopped =
-                s.step
-                    .compare_exchange(WAITING, CANCELLED, Ordering::AcqRel, Ordering::Acquire);
+                s.step.compare_exchange(WAITING, CANCELLED, Ordering::AcqRel, Ordering::Acquire);
             if stopped == Err(WRITING) {
                 self.unstopped = Some((s.step, s.path));
             }

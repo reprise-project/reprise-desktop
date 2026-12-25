@@ -313,11 +313,7 @@ impl Owner {
         held.next += 1;
         let (alive, ended) = async_channel::bounded(1);
         held.watches.insert(id, (key, alive));
-        Some(Watch {
-            id,
-            ended,
-            owner: self.clone(),
-        })
+        Some(Watch { id, ended, owner: self.clone() })
     }
 
     /// None when NetworkManager withdrew it, sent a newer one for its key, or restarted.
@@ -350,14 +346,10 @@ pub fn lock(e: &Shared) -> MutexGuard<'_, Expected> {
 
 fn typed_args(uuid: &str, digests: &[String]) -> zbus::fdo::Result<()> {
     let digests_ok = digests.len() <= model::TYPED_KEYS_MAX
-        && digests
-            .iter()
-            .all(|d| reprisebus::netagent::is_typed_digest(d));
+        && digests.iter().all(|d| reprisebus::netagent::is_typed_digest(d));
     match !uuid.is_empty() && uuid.len() <= model::UUID_MAX && digests_ok {
         true => Ok(()),
-        false => Err(zbus::fdo::Error::InvalidArgs(
-            "not a connection's typed values".into(),
-        )),
+        false => Err(zbus::fdo::Error::InvalidArgs("not a connection's typed values".into())),
     }
 }
 
@@ -387,9 +379,7 @@ impl Expectations {
     ) -> zbus::fdo::Result<bool> {
         self.host_only.check(conn, &hdr).await?;
         if uuid.is_empty() || uuid.len() > model::UUID_MAX {
-            return Err(zbus::fdo::Error::InvalidArgs(
-                "not a connection uuid".into(),
-            ));
+            return Err(zbus::fdo::Error::InvalidArgs("not a connection uuid".into()));
         }
         Ok(expect(&self.expected, &self.kick, &uuid))
     }
@@ -405,10 +395,7 @@ impl Expectations {
     ) -> zbus::fdo::Result<()> {
         self.host_only.check(conn, &hdr).await?;
         typed_args(&uuid, &digests)?;
-        log::info!(
-            "{uuid}: {} values typed in Network Connections",
-            digests.len()
-        );
+        log::info!("{uuid}: {} values typed in Network Connections", digests.len());
         lock(&self.expected).typed(&uuid, digests, Instant::now());
         Ok(())
     }
@@ -499,9 +486,7 @@ where
     B: serde::Serialize + zbus::zvariant::DynamicType,
     R: for<'d> zbus::zvariant::DynamicDeserialize<'d>,
 {
-    let reply = conn
-        .call_method(Some(dest), path, Some(iface), method, body)
-        .await;
+    let reply = conn.call_method(Some(dest), path, Some(iface), method, body).await;
     match reply.and_then(|m| m.body().deserialize::<R>()) {
         Ok(r) => Some(r),
         Err(e) => {
@@ -529,12 +514,7 @@ async fn facts(
 ) -> Option<Facts> {
     let (locked, active, in_front) = logind_state(conn, session, path).await?;
     let view = view(shell).await?;
-    Some(Facts {
-        locked,
-        active,
-        in_front,
-        view,
-    })
+    Some(Facts { locked, active, in_front, view })
 }
 
 /// `(locked, active, in_front)`, read again after the seat until both reads agree, as a switch
@@ -550,14 +530,8 @@ async fn logind_state(
         let Some(seat) = seat else {
             return Some((*locked, *active, false));
         };
-        let front: OwnedVariant = login(
-            conn,
-            seat.as_str(),
-            PROPERTIES,
-            "Get",
-            &(SEAT_IFACE, "ActiveSession"),
-        )
-        .await?;
+        let front: OwnedVariant =
+            login(conn, seat.as_str(), PROPERTIES, "Get", &(SEAT_IFACE, "ActiveSession")).await?;
         let (front, _) = <(String, OwnedObjectPath)>::try_from(front).ok()?;
         let again = session_props(conn, path).await?;
         if again == first {
@@ -666,9 +640,7 @@ fn view_rules(name: &str) -> zbus::Result<[zbus::MatchRule<'_>; 2]> {
 /// Every one of the view's signals on `bus`, or None: a change unheard would leave a box up.
 async fn subscribe_view(bus: &zbus::Connection, session: &str) -> Option<Vec<zbus::MessageStream>> {
     let name = reprisebus::view::name(session)?;
-    let rules = view_rules(&name)
-        .inspect_err(|e| log::warn!("cannot follow {name}: {e}"))
-        .ok()?;
+    let rules = view_rules(&name).inspect_err(|e| log::warn!("cannot follow {name}: {e}")).ok()?;
     let mut streams = Vec::new();
     for rule in rules {
         let shown = rule.to_string();
@@ -750,11 +722,8 @@ async fn follow_session(
         }
     };
     let (manager, body) = ("org.freedesktop.login1.Manager", (session,));
-    let path: OwnedObjectPath = retried(
-        || login(conn, LOGIN_PATH, manager, "GetSession", &body),
-        &mut post,
-    )
-    .await;
+    let path: OwnedObjectPath =
+        retried(|| login(conn, LOGIN_PATH, manager, "GetSession", &body), &mut post).await;
     // Subscribed before the first read, so a change in between is seen.
     let (logind, view) = retried(
         || async {
@@ -778,12 +747,7 @@ async fn follow_session(
     let streams =
         std::iter::once(logind.boxed_local()).chain(view.into_iter().map(|s| s.boxed_local()));
     let drain = futures_util::future::select_all(streams.map(watch));
-    let shell = Shell {
-        bus,
-        session,
-        pid: compositor,
-        published: Cell::new(false),
-    };
+    let shell = Shell { bus, session, pid: compositor, published: Cell::new(false) };
     let read = async {
         loop {
             let now = retried(|| facts(conn, session, path.as_str(), &shell), &mut post).await;
@@ -818,9 +782,8 @@ pub(crate) async fn active_uuids(
     }
     let reads = all.iter().map(|path| async move {
         let path = path.as_str();
-        let reply = conn
-            .call_method(Some(NM), path, Some(PROPERTIES), "GetAll", &(ACTIVE_IFACE,))
-            .await;
+        let reply =
+            conn.call_method(Some(NM), path, Some(PROPERTIES), "GetAll", &(ACTIVE_IFACE,)).await;
         match reply.and_then(|m| m.body().deserialize::<reprisebus::Props>()) {
             Ok(props) => {
                 let state = reprisebus::prop::<u32>(&props, "State");
@@ -835,10 +798,8 @@ pub(crate) async fn active_uuids(
             }
         }
     });
-    let read: Option<Vec<Option<String>>> = futures_util::future::join_all(reads)
-        .await
-        .into_iter()
-        .collect();
+    let read: Option<Vec<Option<String>>> =
+        futures_util::future::join_all(reads).await.into_iter().collect();
     Some(read?.into_iter().flatten().collect())
 }
 
@@ -854,22 +815,15 @@ fn gone(e: &zbus::Error) -> bool {
 }
 
 fn active_rules() -> zbus::Result<Vec<zbus::MatchRule<'static>>> {
-    let from_nm = || {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NM)
-    };
+    let from_nm = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NM);
     let manager = from_nm()
         .path(NM_PATH)
         .interface(PROPERTIES)
         .member("PropertiesChanged")
         .arg(0, "org.freedesktop.NetworkManager")
         .build()?;
-    let states = from_nm()
-        .path_namespace(ACTIVES)
-        .interface(ACTIVE_IFACE)
-        .member("StateChanged")
-        .build()?;
+    let states =
+        from_nm().path_namespace(ACTIVES).interface(ACTIVE_IFACE).member("StateChanged").build()?;
     Ok(vec![manager, states])
 }
 
@@ -1025,15 +979,8 @@ async fn scan_shared(
     (expected, marks): Marks<'_>,
     me: &str,
 ) -> Option<async_channel::Receiver<()>> {
-    let listed: Option<Vec<OwnedObjectPath>> = call(
-        conn,
-        NM,
-        SETTINGS_PATH,
-        SETTINGS_MANAGER,
-        "ListConnections",
-        &(),
-    )
-    .await;
+    let listed: Option<Vec<OwnedObjectPath>> =
+        call(conn, NM, SETTINGS_PATH, SETTINGS_MANAGER, "ListConnections", &()).await;
     let mut marked = Vec::new();
     for path in listed.unwrap_or_default() {
         marked.extend(mark_shared(conn, expected, me, path.as_str()).await);
@@ -1084,20 +1031,14 @@ async fn follow_shared(
     me: &str,
     scanned: async_channel::Sender<()>,
 ) {
-    let from_nm = || {
-        zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Signal)
-            .sender(NM)
-    };
+    let from_nm = || zbus::MatchRule::builder().msg_type(zbus::message::Type::Signal).sender(NM);
     let rules = (|| {
         let manager = || from_nm().path(SETTINGS_PATH).interface(SETTINGS_MANAGER);
         let added = manager().member("NewConnection").build()?;
         let removed = manager().member("ConnectionRemoved").build()?;
-        let updated = (from_nm()
-            .path_namespace(SETTINGS_PATH)
-            .interface(SETTINGS_IFACE))
-        .member("Updated")
-        .build()?;
+        let updated = (from_nm().path_namespace(SETTINGS_PATH).interface(SETTINGS_IFACE))
+            .member("Updated")
+            .build()?;
         zbus::Result::Ok(vec![added, removed, updated])
     })();
     let changes = match rules {
@@ -1182,11 +1123,7 @@ fn reply(
     let values = (names.iter().zip(found))
         .filter_map(|(name, value)| Some((name.clone(), value?)))
         .collect();
-    Secrets {
-        setting,
-        values,
-        carried,
-    }
+    Secrets { setting, values, carried }
 }
 
 /// Characters of a profile's name or an account, which may come from an access point or a shared
@@ -1259,9 +1196,8 @@ impl Agent {
         let (profile, network) = (profile_id(&settings).to_owned(), network_name(&settings));
         let identity = identity(&settings, &asked);
         let names = asked.keys();
-        let slots: Vec<Slot> = (names.iter())
-            .map(|n| Slot::of(&settings, &key.setting, n))
-            .collect();
+        let slots: Vec<Slot> =
+            (names.iter()).map(|n| Slot::of(&settings, &key.setting, n)).collect();
         let pin = asked == need::Asked::One(need::Secret::SimPin);
         let tries = asked.spends_tries();
         let pins = asked.pins();
@@ -1292,10 +1228,7 @@ impl Agent {
         drop(settings);
         let start = Instant::now();
         let end = start + DEADLINE;
-        let watch = self
-            .owner
-            .watch(hdr, Some(key.clone()))
-            .ok_or_else(withdrawn)?;
+        let watch = self.owner.watch(hdr, Some(key.clone())).ok_or_else(withdrawn)?;
         // REQUEST_NEW refuses a key password too: one NetworkManager doesn't check on the key
         // reaches the supplicant, and its failure comes back as REQUEST_NEW.
         let refused = flags & rules::REQUEST_NEW != 0;
@@ -1325,10 +1258,8 @@ impl Agent {
                 }
             }
         }
-        let kept_slots: Vec<Slot> = (slots.iter().zip(&kept))
-            .filter(|(_, k)| **k)
-            .map(|(s, _)| s.clone())
-            .collect();
+        let kept_slots: Vec<Slot> =
+            (slots.iter().zip(&kept)).filter(|(_, k)| **k).map(|(s, _)| s.clone()).collect();
         let kept_pins: Vec<Slot> = (slots.iter().zip(kept.iter().zip(&pins)))
             .filter(|(_, (k, p))| **k && **p)
             .map(|(s, _)| s.clone())
@@ -1419,11 +1350,7 @@ impl Agent {
         let boxed = asked.only(&missing);
         // A box asked again within an activation starts from a flip still waiting on it.
         let pending: Vec<Option<u32>> = (missing.iter())
-            .map(|&i| {
-                (!uuid.is_empty())
-                    .then(|| self.flips.pending(&uuid, &slots[i]))
-                    .flatten()
-            })
+            .map(|&i| (!uuid.is_empty()).then(|| self.flips.pending(&uuid, &slots[i])).flatten())
             .collect();
         let shown_flags: Vec<u32> = (missing.iter().zip(&pending))
             .map(|(&i, p)| p.unwrap_or(own_flags[i]))
@@ -1444,10 +1371,7 @@ impl Agent {
         let no_sim = pin && !slots[0].keepable();
         let probe = async || {
             if no_sim {
-                return remember::Row {
-                    checked: false,
-                    greyed: Some(remember::Greyed::NoSim),
-                };
+                return remember::Row { checked: false, greyed: Some(remember::Greyed::NoSim) };
             }
             let keyring = remember::in_keyring(row_flags)
                 && !uuid.is_empty()
@@ -1538,13 +1462,7 @@ impl Agent {
             unproven,
         };
         self.remember_later(hdr, &watch, keys, stores, flip).await;
-        Ok(reply(
-            setting,
-            &names,
-            found,
-            missing.into_iter().zip(typed).collect(),
-            carried,
-        ))
+        Ok(reply(setting, &names, found, missing.into_iter().zip(typed).collect(), carried))
     }
 
     /// At `end` the box closes and the balloon names `network`.
@@ -1586,9 +1504,8 @@ impl Agent {
     ) {
         let uuid = typed.uuid;
         // Taken whatever this answer does, so an earlier box's store or flip never runs after it.
-        let generations: Vec<u64> = (typed.slots.iter())
-            .map(|slot| self.flips.start(uuid, slot, flip))
-            .collect();
+        let generations: Vec<u64> =
+            (typed.slots.iter()).map(|slot| self.flips.start(uuid, slot, flip)).collect();
         // A cancel that comes after this can't be told from one after the reply.
         let busy = (!stores.is_empty() || flip.is_some()) && request.live();
         let Some(watch) = busy.then(|| self.owner.watch(hdr, None)).flatten() else {
@@ -1597,10 +1514,7 @@ impl Agent {
             }
             return;
         };
-        let pin_setting = typed
-            .slots
-            .first()
-            .map_or(String::new(), |s| s.setting.clone());
+        let pin_setting = typed.slots.first().map_or(String::new(), |s| s.setting.clone());
         // NetworkManager saves only the card PINs the profile keeps itself.
         let pin_keys: Vec<String> = (typed.asked.pins().into_iter())
             .zip(typed.slots.iter().zip(&typed.flags))
@@ -1613,21 +1527,13 @@ impl Agent {
         // unread, with several pending, or without /proc's view of NetworkManager, none is.
         let proving = (pinned.clone())
             .filter(|p| typed.unproven && p.actives.len() == 1 && matches!(p.run, Run::Proc(_)));
-        if typed.unproven
-            && pinned
-                .as_ref()
-                .is_some_and(|p| matches!(p.run, Run::Bus(_)))
-        {
+        if typed.unproven && pinned.as_ref().is_some_and(|p| matches!(p.run, Run::Bus(_))) {
             log::info!(
                 "{uuid} {pin_setting}: NetworkManager's process can't be read; the PIN is never saved"
             );
         }
         let mut note = unproven::Pending::new(uuid, &pin_setting, pin_keys.clone());
-        if let Some(Pinned {
-            actives,
-            run: Run::Proc(run),
-        }) = &proving
-        {
+        if let Some(Pinned { actives, run: Run::Proc(run) }) = &proving {
             let active = actives[0].to_string();
             let run = run.clone();
             note = note.proven_by(unproven::Proof { run, active });
@@ -1635,10 +1541,7 @@ impl Agent {
         // Noted before the reply goes back, as NetworkManager saves the PIN when it gets it; off
         // the bus's thread, as the write syncs and waits for the notes' lock. A note still being
         // written after HOME_WAIT counts as not noted; if it lands, the next start tries it.
-        let noted = match (typed.unproven)
-            .then(|| self.unproven.get().cloned())
-            .flatten()
-        {
+        let noted = match (typed.unproven).then(|| self.unproven.get().cloned()).flatten() {
             Some(at) => {
                 let (to, p) = (at.clone(), note.clone());
                 let done = off_thread(HOME_WAIT, move || unproven::note(&to, &p)).await;
@@ -1829,11 +1732,8 @@ impl Agent {
     /// An activation drops the slots' repeat marks; a failure, whatever failed, deletes the `pins`.
     fn follow_pins(&self, uuid: String, path: String, slots: Vec<Slot>, pins: Vec<Slot>) {
         let system = self.system.clone();
-        let (conn, turns, answered) = (
-            self.session.clone(),
-            self.turns.clone(),
-            self.answered.clone(),
-        );
+        let (conn, turns, answered) =
+            (self.session.clone(), self.turns.clone(), self.answered.clone());
         let task = async move {
             match settled(&system, &path).await {
                 Settled::Activated => (slots.iter()).for_each(|slot| answered.clear(&uuid, slot)),
@@ -1909,8 +1809,7 @@ impl Flips {
         let mut f = self.lock();
         f.last += 1;
         let generation = f.last;
-        f.flips
-            .insert((uuid.to_owned(), slot.clone()), (flags, generation));
+        f.flips.insert((uuid.to_owned(), slot.clone()), (flags, generation));
         generation
     }
 
@@ -2100,15 +1999,8 @@ async fn active_props(
     system: &zbus::Connection,
     active: &str,
 ) -> Result<Option<reprisebus::Props>, ()> {
-    let reply = system
-        .call_method(
-            Some(NM),
-            active,
-            Some(PROPERTIES),
-            "GetAll",
-            &(ACTIVE_IFACE,),
-        )
-        .await;
+    let reply =
+        system.call_method(Some(NM), active, Some(PROPERTIES), "GetAll", &(ACTIVE_IFACE,)).await;
     match reply.and_then(|m| m.body().deserialize::<reprisebus::Props>()) {
         Ok(props) => Ok(Some(props)),
         Err(e) if gone(&e) => Ok(None),
@@ -2137,10 +2029,7 @@ async fn activations(
     let all = all.ok_or(Unread::Failed)?;
     // Read whole or not at all: a pending activation past a cut would go unseen.
     if all.len() > ACTIVES_MAX {
-        log::info!(
-            "{} active connections; the activations of {path} are unread",
-            all.len()
-        );
+        log::info!("{} active connections; the activations of {path} are unread", all.len());
         return Err(Unread::Crowded);
     }
     let mut found = Vec::new();
@@ -2186,9 +2075,9 @@ async fn flags_of(
     let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
     let profile: remember::Profile = get.await.ok()?.body().deserialize().ok()?;
     Some(match asked {
-        need::Asked::Vpn(_) => (slots.iter())
-            .map(|s| remember::vpn_flags(&profile, &s.key))
-            .collect(),
+        need::Asked::Vpn(_) => {
+            (slots.iter()).map(|s| remember::vpn_flags(&profile, &s.key)).collect()
+        }
         _ => remember::flags(&profile, setting, asked),
     })
 }
@@ -2235,9 +2124,7 @@ async fn reflag_once(
     let get = system.call_method(Some(NM), path, Some(SETTINGS_IFACE), "GetSettings", &());
     let profile: remember::Profile = get.await?.body().deserialize()?;
     let Some(profile) = edit(profile) else {
-        return Err(zbus::Error::Failure(
-            "the profile's peers can't be read".into(),
-        ));
+        return Err(zbus::Error::Failure("the profile's peers can't be read".into()));
     };
     let args = HashMap::from([("version-id", Variant::from(version))]);
     let body = (profile, UPDATE_NO_REAPPLY, args);
@@ -2343,15 +2230,7 @@ async fn nm_run(system: &zbus::Connection) -> Option<String> {
     let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
     let nm = reprisebus::name_owner(system, NM).await?;
     let body = (nm.as_str(),);
-    let pid: u32 = call(
-        system,
-        DBUS,
-        DBUS_PATH,
-        DBUS,
-        "GetConnectionUnixProcessID",
-        &body,
-    )
-    .await?;
+    let pid: u32 = call(system, DBUS, DBUS_PATH, DBUS, "GetConnectionUnixProcessID", &body).await?;
     let stat = proc_stat(system, pid)?;
     let started = start_time(&stat)?;
     Some(format!("{},{nm},{pid},{started}", boot.trim()))
@@ -2387,16 +2266,11 @@ struct State {
 }
 
 impl State {
-    const UNKNOWN: State = State {
-        marks: None,
-        notes: None,
-    };
+    const UNKNOWN: State = State { marks: None, notes: None };
 
     fn files(&self) -> Vec<StateFile> {
         let marks = self.marks.iter().map(|(f, _)| f.clone());
-        marks
-            .chain(self.notes.iter().map(|(f, _)| f.clone()))
-            .collect()
+        marks.chain(self.notes.iter().map(|(f, _)| f.clone())).collect()
     }
 }
 
@@ -2462,11 +2336,7 @@ struct Kept {
 impl Kept {
     fn new(expected: Shared) -> Kept {
         lock(&expected).marks_unknown = true;
-        Kept {
-            expected,
-            marks: seen_shared::Writer::pending(),
-            notes: Arc::default(),
-        }
+        Kept { expected, marks: seen_shared::Writer::pending(), notes: Arc::default() }
     }
 
     /// Unknown marks leave [`Expected::marks_unknown`] set and write none. Returns the notes to
@@ -2513,10 +2383,7 @@ impl Kept {
             async_io::Timer::after(wait).await;
             None
         };
-        match reprisebus::wait(futures_lite::future::or(
-            async { rx.recv().await.ok() },
-            late,
-        )) {
+        match reprisebus::wait(futures_lite::future::or(async { rx.recv().await.ok() }, late)) {
             Some(state) => Ok(self.apply(state)),
             None => Err(rx),
         }
@@ -2565,13 +2432,8 @@ async fn resume_unproven(
                 continue;
             }
         };
-        let get = system.call_method(
-            Some(NM),
-            path.as_str(),
-            Some(SETTINGS_IFACE),
-            "GetSettings",
-            &(),
-        );
+        let get =
+            system.call_method(Some(NM), path.as_str(), Some(SETTINGS_IFACE), "GetSettings", &());
         let settings = match get.await.and_then(|m| m.body().deserialize::<Decoded>()) {
             Ok(Decoded(read)) => read.ok(),
             Err(e) => {
@@ -2595,10 +2457,7 @@ async fn resume_unproven(
         let answered = p.proof.as_ref().and_then(|proof| {
             let active = OwnedObjectPath::try_from(proof.active.as_str()).ok()?;
             let run = Run::Proc(proof.run.clone());
-            Some(Pinned {
-                actives: vec![active],
-                run,
-            })
+            Some(Pinned { actives: vec![active], run })
         });
         let hold = || unproven::hold(at, &p);
         let waits = waits.iter().copied();
@@ -2637,10 +2496,7 @@ fn resume_at_start(
         async_io::Timer::after(RESUME_FIRST).await;
         log::info!("the noted PINs are tried again after registering");
     };
-    reprisebus::wait(futures_lite::future::or(
-        async { _ = first.recv().await },
-        late,
-    ));
+    reprisebus::wait(futures_lite::future::or(async { _ = first.recv().await }, late));
 }
 
 impl Agent {
@@ -2719,10 +2575,7 @@ impl Agent {
             }
             yes.unwrap_or(false)
         });
-        futures_util::future::join_all(asks)
-            .await
-            .into_iter()
-            .any(|y| y)
+        futures_util::future::join_all(asks).await.into_iter().any(|y| y)
     }
 
     /// Only when the refusal gets one ([`balloon::wanted`]).
@@ -2768,24 +2621,15 @@ impl Agent {
         #[zbus(header)] hdr: Header<'_>,
     ) -> Result<Reply, Error> {
         self.owner.check(&hdr)?;
-        let settings = connection
-            .0
-            .map_err(|e| Error::InvalidConnection(e.to_string()))?;
-        let hints = hints
-            .0
-            .map_err(|e| Error::InvalidConnection(e.to_string()))?;
+        let settings = connection.0.map_err(|e| Error::InvalidConnection(e.to_string()))?;
+        let hints = hints.0.map_err(|e| Error::InvalidConnection(e.to_string()))?;
         if setting_name.len() > dict::STR_MAX {
-            return Err(Error::InvalidConnection(
-                "the setting name is too long".into(),
-            ));
+            return Err(Error::InvalidConnection("the setting name is too long".into()));
         }
         let uuid = settings.text("connection", "uuid").to_owned();
         let shared = self.shared_now(&settings, &hdr, &connection_path);
         mark(&self.expected, self.seen_shared.as_ref(), &uuid, shared).await;
-        let key = Key {
-            path: connection_path.to_string(),
-            setting: setting_name,
-        };
+        let key = Key { path: connection_path.to_string(), setting: setting_name };
         let setting = key.setting.clone();
         let out = match setting.as_str() {
             vpn::SETTING => (self.vpn(&hdr, settings, key, flags, &hints).await).map(Reply::Vpn),
@@ -2795,10 +2639,7 @@ impl Agent {
             Ok(_) => "answered".to_owned(),
             Err(e) => format!("{e:?}"),
         };
-        log::info!(
-            "{uuid} {setting} flags {flags:#x}, {} hints: {outcome}",
-            hints.len()
-        );
+        log::info!("{uuid} {setting} flags {flags:#x}, {} hints: {outcome}", hints.len());
         out
     }
 
@@ -2808,10 +2649,7 @@ impl Agent {
         setting_name: String,
         #[zbus(header)] hdr: Header<'_>,
     ) -> Result<(), Error> {
-        let key = Key {
-            path: connection_path.to_string(),
-            setting: setting_name,
-        };
+        let key = Key { path: connection_path.to_string(), setting: setting_name };
         self.owner.post(&hdr, &self.poster, None, Msg::Cancel(key))
     }
 
@@ -2888,9 +2726,7 @@ impl Agent {
 
 /// Fails when the profile names no uuid.
 fn profile(connection: Decoded) -> Result<dict::Settings, Error> {
-    let settings = connection
-        .0
-        .map_err(|e| Error::InvalidConnection(e.to_string()))?;
+    let settings = connection.0.map_err(|e| Error::InvalidConnection(e.to_string()))?;
     match settings.text("connection", "uuid") {
         "" => Err(Error::InvalidConnection("the profile has no uuid".into())),
         _ => Ok(settings),
@@ -3177,9 +3013,8 @@ pub fn start(waker: repriseapp::Waker) -> Option<(Receiver<Msg>, Shared)> {
                     resume_at_start(&system, at, noted, user);
                 }
             };
-            let spawned = (std::thread::Builder::new())
-                .name("reprise-netagent-state".into())
-                .spawn(apply);
+            let spawned =
+                (std::thread::Builder::new()).name("reprise-netagent-state".into()).spawn(apply);
             if let Err(e) = spawned {
                 log::warn!(
                     "cannot wait for the state folder ({e}); every profile counts as shared"

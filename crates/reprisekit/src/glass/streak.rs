@@ -64,11 +64,7 @@ struct Along<'a> {
 
 impl<'a> Along<'a> {
     fn new(stops: &'a [(f64, f64)]) -> Along<'a> {
-        Along {
-            stops,
-            i: 0,
-            last: f64::NEG_INFINITY,
-        }
+        Along { stops, i: 0, last: f64::NEG_INFINITY }
     }
 
     fn at(&mut self, u: f64) -> f64 {
@@ -88,11 +84,7 @@ impl<'a> Along<'a> {
             return 0.0;
         }
         let ((u0, v0), (u1, v1)) = (s[self.i], s[self.i + 1]);
-        if u1 > u0 {
-            v0 + (v1 - v0) * (u - u0) / (u1 - u0)
-        } else {
-            v0.max(v1)
-        }
+        if u1 > u0 { v0 + (v1 - v0) * (u - u0) / (u1 - u0) } else { v0.max(v1) }
     }
 }
 
@@ -103,9 +95,7 @@ pub fn at(u: f64) -> u32 {
 }
 
 fn layer(light: f64, shade: f64, steps: f64) -> u32 {
-    let a = ((LIGHT_ALPHA * light + shade) * steps)
-        .round()
-        .clamp(0.0, 255.0) as u32;
+    let a = ((LIGHT_ALPHA * light + shade) * steps).round().clamp(0.0, 255.0) as u32;
     let c = (light * steps).round().clamp(0.0, 255.0) as u32;
     a << 24 | c << 16 | c << 8 | c
 }
@@ -166,10 +156,7 @@ pub fn row(style: Style, px: (i32, i32), scale: f32) -> Row {
     let start = (slope(style) * h as f64).ceil() as usize + ROW_MARGIN;
     let step = 1.0 / f64::from(scale);
     let us = (0..start + w + ROW_MARGIN).map(|i| (i as f64 + 0.5 - start as f64) * step);
-    Row {
-        pixels: us.map(|u| layer_at(style, u, ROW_STEPS)).collect(),
-        start,
-    }
+    Row { pixels: us.map(|u| layer_at(style, u, ROW_STEPS)).collect(), start }
 }
 
 /// Each channel times `steps`.
@@ -261,30 +248,21 @@ mod tests {
         assert_eq!(peak, ONYX_PEAK);
         let (glass, onyx) = (LIGHT, ONYX_LIGHT);
         let mean = |stops: &[(f64, f64)]| {
-            (-800..1900)
-                .map(|u| along(stops, f64::from(u)))
-                .sum::<f64>()
-                / 2700.0
+            (-800..1900).map(|u| along(stops, f64::from(u))).sum::<f64>() / 2700.0
         };
         assert!(mean(onyx) > 2.0 * mean(glass), "stronger than Glass's");
     }
 
     #[test]
     fn onyx_lays_its_streaks_over_the_glass_and_glass_under_it() {
-        let onyx = Settings {
-            style: Style::Onyx,
-            ..Settings::default()
-        };
+        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
         assert!(over(&onyx) && shown(&onyx));
         assert!(!over(&Settings::default()));
     }
 
     #[test]
     fn an_onyx_screen_keeps_its_streaks_along_its_own_slope() {
-        let onyx = Settings {
-            style: Style::Onyx,
-            ..Settings::default()
-        };
+        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
         for (scale, px) in [(0.5, (960, 540)), (2.0, (640, 90))] {
             let p = pixels(&onyx, px, scale).expect("translucent glass");
             let step = 1.0 / f64::from(scale);
@@ -295,10 +273,8 @@ mod tests {
             }
         }
         let p = pixels(&onyx, (960, 540), 0.5).unwrap();
-        let hash = p
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
-            .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        let hash =
+            p.iter().flat_map(|v| v.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
                 (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
             });
         crate::pins::check("glass/onyx_streaks_1080p", &[("1920x1080".into(), hash)]);
@@ -316,17 +292,12 @@ mod tests {
     fn a_1920x1080_screen_keeps_its_streaks() {
         let p = pixels(&Settings::default(), (960, 540), 0.5).expect("translucent glass");
         assert_eq!(p.len(), 960 * 540);
-        let hash = p
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
-            .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        let hash =
+            p.iter().flat_map(|v| v.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
                 (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
             });
         crate::pins::check("glass/streaks_1080p", &[("1920x1080".into(), hash)]);
-        assert!(
-            p.iter().any(|&v| channels(v)[1] >= 20),
-            "a bright band crosses it"
-        );
+        assert!(p.iter().any(|&v| channels(v)[1] >= 20), "a bright band crosses it");
         assert!(p.contains(&0), "with clear glass between");
     }
 
@@ -398,29 +369,20 @@ mod tests {
     #[test]
     fn smoked_and_molten_glass_build_no_streaks() {
         for material in [Material::Smoked, Material::Molten] {
-            let s = Settings {
-                material,
-                ..Settings::default()
-            };
+            let s = Settings { material, ..Settings::default() };
             assert_eq!(pixels(&s, (960, 540), 0.5), None, "{material:?}");
         }
     }
 
     #[test]
     fn opaque_glass_builds_no_streaks() {
-        let opaque = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
+        let opaque = Settings { transparency: false, ..Settings::default() };
         assert_eq!(pixels(&opaque, (960, 540), 0.5), None);
     }
 
     #[test]
     fn streaks_off_builds_no_streaks() {
-        let off = Settings {
-            streaks: false,
-            ..Settings::default()
-        };
+        let off = Settings { streaks: false, ..Settings::default() };
         assert_eq!(pixels(&off, (960, 540), 0.5), None);
     }
 }

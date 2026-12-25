@@ -3,20 +3,14 @@ use super::*;
 #[test]
 fn the_chevron_leads_the_tray_one_cell_left_of_its_icons() {
     let m = Metrics::default();
-    let shape = TaskbarShape {
-        tray_arrow: None,
-        ..TaskbarShape::CLASSIC
-    };
+    let shape = TaskbarShape { tray_arrow: None, ..TaskbarShape::CLASSIC };
     let bare = TaskbarLayout::compute(&m, &shape, 800, true, counts(0, 1, 2), 30);
     let with = TaskbarLayout::compute(
         &m,
         &shape,
         800,
         true,
-        TaskbarCounts {
-            chevron: true,
-            ..counts(0, 1, 2)
-        },
+        TaskbarCounts { chevron: true, ..counts(0, 1, 2) },
         30,
     );
     assert_eq!(bare.chevron, None);
@@ -33,10 +27,7 @@ fn the_chevron_leads_the_tray_one_cell_left_of_its_icons() {
 #[test]
 fn with_every_item_hidden_the_chevron_sits_before_the_clock() {
     let m = Metrics::default();
-    let counts = TaskbarCounts {
-        chevron: true,
-        ..counts(0, 1, 0)
-    };
+    let counts = TaskbarCounts { chevron: true, ..counts(0, 1, 0) };
     let l = TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, counts, 30);
     let c = l.chevron.unwrap();
     assert!(l.tray.is_empty());
@@ -49,11 +40,7 @@ fn the_chevron_is_a_centred_up_triangle() {
     let mut c = Canvas::new(16, 16);
     let ink = Color::rgb(255, 255, 255);
     draw_chevron(&mut c, Rect::new(0, 0, 16, 16), ink, 1);
-    let row = |y: i32| {
-        (0..16)
-            .filter(|&x| c.get(x, y) == ink.argb())
-            .collect::<Vec<_>>()
-    };
+    let row = |y: i32| (0..16).filter(|&x| c.get(x, y) == ink.argb()).collect::<Vec<_>>();
     assert!(row(5).is_empty());
     assert_eq!(row(6), vec![8]);
     assert_eq!(row(7), vec![7, 8, 9]);
@@ -65,19 +52,10 @@ fn the_chevron_is_a_centred_up_triangle() {
 #[test]
 fn the_chevron_is_a_button_only_when_laid_out() {
     let m = Metrics::default();
-    let names = TaskbarNames {
-        hidden_open: true,
-        ..TaskbarNames::default()
-    };
+    let names = TaskbarNames { hidden_open: true, ..TaskbarNames::default() };
     let tree = |chevron| {
-        let counts = TaskbarCounts {
-            chevron,
-            ..counts(0, 0, 0)
-        };
-        let shape = TaskbarShape {
-            tray_arrow: None,
-            ..TaskbarShape::CLASSIC
-        };
+        let counts = TaskbarCounts { chevron, ..counts(0, 0, 0) };
+        let shape = TaskbarShape { tray_arrow: None, ..TaskbarShape::CLASSIC };
         let l = TaskbarLayout::compute(&m, &shape, 800, true, counts, 30);
         let mut t = Tree::window("Taskbar", (l.width, l.height));
         access(&l, &names, &mut t, access::ROOT);
@@ -87,11 +65,7 @@ fn the_chevron_is_a_button_only_when_laid_out() {
     let n = t.find(Role::Button, "Show hidden icons").unwrap();
     assert_eq!(t.get(n).unwrap().is_expanded(), Some(true));
     assert_eq!(t.get(n).unwrap().has_popup(), Some(HasPopup::Dialog));
-    assert!(
-        tree(false)
-            .find(Role::Button, "Show hidden icons")
-            .is_none()
-    );
+    assert!(tree(false).find(Role::Button, "Show hidden icons").is_none());
 }
 
 #[test]
@@ -112,50 +86,23 @@ fn an_open_run_lays_the_hidden_cells_between_the_arrow_and_the_icons() {
     assert_eq!((shut.tray.len(), shut.tray_hidden), (2, 0));
     assert_eq!(reveal_width(&TaskbarShape::CLASSIC, 3), 60);
     let open = lay(60);
-    assert_eq!(
-        open.chevron.unwrap().x,
-        arrow.x - 60,
-        "the arrow leads the run"
-    );
+    assert_eq!(open.chevron.unwrap().x, arrow.x - 60, "the arrow leads the run");
     assert_eq!(open.tray_hidden, 3);
     let first = arrow.right() + 1;
     assert_eq!(first, shut.tray[0].x);
     let xs: Vec<i32> = open.tray.iter().map(|r| r.x).collect();
-    assert_eq!(
-        xs,
-        vec![first - 60, first - 40, first - 20, first, first + 20]
-    );
-    assert_eq!(
-        open.notification.x,
-        shut.notification.x - 60,
-        "the well widens"
-    );
-    assert_eq!(
-        open.tasks_end,
-        shut.tasks_end - 60,
-        "the task row gives way"
-    );
+    assert_eq!(xs, vec![first - 60, first - 40, first - 20, first, first + 20]);
+    assert_eq!(open.notification.x, shut.notification.x - 60, "the well widens");
+    assert_eq!(open.tasks_end, shut.tasks_end - 60, "the task row gives way");
 }
 
 #[test]
 fn a_part_open_run_shows_only_whole_cells_and_moves_the_arrow_by_the_pixel() {
     let m = Metrics::default();
-    let shut = TaskbarLayout::compute(
-        &m,
-        &TaskbarShape::CLASSIC,
-        800,
-        true,
-        arrow_counts(2, 3, 0),
-        30,
-    );
-    let half = TaskbarLayout::compute(
-        &m,
-        &TaskbarShape::CLASSIC,
-        800,
-        true,
-        arrow_counts(2, 3, 30),
-        30,
-    );
+    let shut =
+        TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, arrow_counts(2, 3, 0), 30);
+    let half =
+        TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, arrow_counts(2, 3, 30), 30);
     let arrow = shut.chevron.unwrap().x;
     assert_eq!(half.chevron.unwrap().x, arrow - 30);
     assert_eq!(half.tray_hidden, 1, "one whole cell in 30 px");
@@ -182,11 +129,7 @@ fn an_open_run_never_reaches_the_clock_on_a_narrow_bar() {
     let l = lay(160);
     assert!(l.chevron.unwrap().x >= l.band_x);
     for r in &l.tray {
-        assert!(
-            r.right() <= l.clock.x - 6,
-            "cell at {} ends 6 px before the clock",
-            r.x
-        );
+        assert!(r.right() <= l.clock.x - 6, "cell at {} ends 6 px before the clock", r.x);
     }
     // Six shown cells already fill the row: the run of eight opens
     // none, and the row stays as it is shut.
@@ -200,18 +143,8 @@ fn only_classic_and_blue_have_a_tray_arrow() {
     use crate::interface::Interface;
     use crate::interfaces::theme_for;
     assert!(TaskbarShape::CLASSIC.tray_arrow.is_some());
-    assert!(
-        theme_for(Interface::Blue)
-            .taskbar_shape()
-            .tray_arrow
-            .is_some()
-    );
-    assert!(
-        theme_for(Interface::Glass)
-            .taskbar_shape()
-            .tray_arrow
-            .is_none()
-    );
+    assert!(theme_for(Interface::Blue).taskbar_shape().tray_arrow.is_some());
+    assert!(theme_for(Interface::Glass).taskbar_shape().tray_arrow.is_none());
 }
 
 #[test]
@@ -221,10 +154,7 @@ fn a_shape_without_an_arrow_ignores_the_reveal() {
     shape.tray_arrow = None;
     let a = TaskbarLayout::compute(&m, &shape, 800, true, arrow_counts(2, 3, 0), 30);
     let b = TaskbarLayout::compute(&m, &shape, 800, true, arrow_counts(2, 3, 60), 30);
-    assert_eq!(
-        (a.chevron, a.tray.clone(), b.tray_hidden),
-        (b.chevron, b.tray.clone(), 0)
-    );
+    assert_eq!((a.chevron, a.tray.clone(), b.tray_hidden), (b.chevron, b.tray.clone(), 0));
 }
 
 #[test]
@@ -252,11 +182,7 @@ fn a_classic_tray_arrow_is_a_cell_flush_in_the_well_1_px_before_the_first_icon()
     assert_eq!(shut.notification.bottom(), a.bottom() + 2, "and below");
     let b = open.chevron.unwrap();
     assert_eq!(b, Rect::new(a.x - 60, a.y, 16, 18), "out by the whole run");
-    assert_eq!(
-        b.right() + 1,
-        open.tray[0].x,
-        "the first hidden icon 1 px after it"
-    );
+    assert_eq!(b.right() + 1, open.tray[0].x, "the first hidden icon 1 px after it");
     assert_eq!(open.tray[3..], shut.tray[..], "the shown icons stay");
     assert_eq!(open.notification.x, b.x - 1);
 }
@@ -268,24 +194,13 @@ fn a_blue_tray_arrow_is_a_19_px_button_across_the_wells_left_edge() {
     let shape = blue.taskbar_shape();
     assert_eq!(reveal_width(&shape, 3), 54, "18 px a cell");
     let lay = |reveal| {
-        TaskbarLayout::compute(
-            &blue.metrics,
-            &shape,
-            800,
-            true,
-            arrow_counts(2, 3, reveal),
-            30,
-        )
+        TaskbarLayout::compute(&blue.metrics, &shape, 800, true, arrow_counts(2, 3, reveal), 30)
     };
     let (shut, open) = (lay(0), lay(54));
     let icon = shut.tray[0];
     let a = shut.chevron.unwrap();
     assert_eq!(a, Rect::new(icon.x - 20, icon.y - 2, 19, 19));
-    assert_eq!(
-        shut.notification.x,
-        a.x + 9,
-        "the well's left edge on the button's middle column"
-    );
+    assert_eq!(shut.notification.x, a.x + 9, "the well's left edge on the button's middle column");
     assert_eq!(shut.notification.x, icon.x - 11, "11 px before the icon");
     let b = open.chevron.unwrap();
     assert_eq!(b, Rect::new(a.x - 54, a.y, 19, 19));
@@ -308,10 +223,7 @@ fn a_classic_side_tray_arrow_spans_the_wells_top() {
         assert_eq!(l.tray[0].y, a.y + 17, "the first icon row 1 px under it");
     }
     assert_eq!(open.tray_hidden, 3);
-    assert_eq!(
-        open.tray[0].x, shut.tray[0].x,
-        "the hidden cells lead the grid"
-    );
+    assert_eq!(open.tray[0].x, shut.tray[0].x, "the hidden cells lead the grid");
 }
 
 #[test]
@@ -319,11 +231,7 @@ fn a_blue_side_tray_arrow_is_centred_on_the_wells_top_edge() {
     use crate::interface::Interface;
     let blue = crate::interfaces::theme_for(Interface::Blue);
     let lay = |edge, thickness| {
-        let span = BarSpan {
-            edge,
-            length: 700,
-            thickness,
-        };
+        let span = BarSpan { edge, length: 700, thickness };
         TaskbarLayout::compute_on(
             &blue.metrics,
             &blue.taskbar_shape(),
@@ -334,23 +242,11 @@ fn a_blue_side_tray_arrow_is_centred_on_the_wells_top_edge() {
             Bands::default(),
         )
     };
-    for (edge, t, x) in [
-        (Edge::Left, 104, 41),
-        (Edge::Left, 80, 29),
-        (Edge::Right, 104, 44),
-    ] {
+    for (edge, t, x) in [(Edge::Left, 104, 41), (Edge::Left, 80, 29), (Edge::Right, 104, 44)] {
         let l = lay(edge, t);
         let a = l.chevron.unwrap();
-        assert_eq!(
-            (a.x, a.width, a.height),
-            (x, 19, 19),
-            "{edge:?} at {t} px: centred across"
-        );
-        assert_eq!(
-            l.notification.y,
-            a.y + 8,
-            "its middle row 1 px under the well's top edge"
-        );
+        assert_eq!((a.x, a.width, a.height), (x, 19, 19), "{edge:?} at {t} px: centred across");
+        assert_eq!(l.notification.y, a.y + 8, "its middle row 1 px under the well's top edge");
         assert_eq!(l.tray[0].y, a.y + 21, "the first icon row 2 px under it");
     }
 }
@@ -374,10 +270,7 @@ fn blue_row_tray_icons_sit_8_px_down_a_30_px_bar_and_the_arrow_6() {
 
 #[test]
 fn classic_side_tray_icons_start_4_px_inside_the_wells_frame() {
-    let c = |hidden, reveal| TaskbarCounts {
-        tray: 6,
-        ..arrow_counts(6, hidden, reveal)
-    };
+    let c = |hidden, reveal| TaskbarCounts { tray: 6, ..arrow_counts(6, hidden, reveal) };
     for (edge, frame) in [(Edge::Left, 2), (Edge::Right, 4)] {
         for counts in [c(0, 0), c(3, 1)] {
             let l = classic_column(edge, 104, counts, true);
@@ -396,20 +289,11 @@ fn classic_side_tray_icons_start_4_px_inside_the_wells_frame() {
 fn with_no_shown_icon_an_open_run_ends_where_a_shown_icon_would() {
     use crate::interface::Interface;
     let blue = crate::interfaces::theme_for(Interface::Blue);
-    let looks = [
-        (Metrics::default(), TaskbarShape::CLASSIC),
-        (blue.metrics.clone(), blue.taskbar_shape()),
-    ];
+    let looks =
+        [(Metrics::default(), TaskbarShape::CLASSIC), (blue.metrics.clone(), blue.taskbar_shape())];
     for (m, shape) in looks {
         let lay = |tray, hidden, reveal| {
-            TaskbarLayout::compute(
-                &m,
-                &shape,
-                800,
-                true,
-                arrow_counts(tray, hidden, reveal),
-                30,
-            )
+            TaskbarLayout::compute(&m, &shape, 800, true, arrow_counts(tray, hidden, reveal), 30)
         };
         let full = reveal_width(&shape, 2);
         let (shut, open) = (lay(0, 2, 0), lay(0, 2, full));
@@ -432,9 +316,7 @@ fn with_no_shown_icon_an_open_run_ends_where_a_shown_icon_would() {
 fn ink_rows(c: &Canvas, r: Rect, ink: Color) -> Vec<String> {
     (r.y..r.bottom())
         .map(|y| {
-            (r.x..r.right())
-                .map(|x| if c.get(x, y) == ink.argb() { '#' } else { '.' })
-                .collect()
+            (r.x..r.right()).map(|x| if c.get(x, y) == ink.argb() { '#' } else { '.' }).collect()
         })
         .collect()
 }
@@ -458,14 +340,8 @@ fn the_tray_arrow_points_back_while_shut_and_on_while_open() {
     let ink = Color::rgb(0, 0, 0);
     let r = Rect::new(0, 0, 16, 18);
     for (open, rows) in [
-        (
-            false,
-            ["..##..##", ".##..##.", "##..##..", ".##..##.", "..##..##"],
-        ),
-        (
-            true,
-            ["##..##..", ".##..##.", "..##..##", ".##..##.", "##..##.."],
-        ),
+        (false, ["..##..##", ".##..##.", "##..##..", ".##..##.", "..##..##"]),
+        (true, ["##..##..", ".##..##.", "..##..##", ".##..##.", "##..##.."]),
     ] {
         let mut c = Canvas::new(16, 18);
         draw_tray_arrow(&mut c, r, ink, 1, open);
@@ -518,14 +394,7 @@ fn the_tray_arrows_double_at_scale_two() {
 #[test]
 fn a_grown_tray_arrow_grows_its_mark_by_whole_px() {
     let ink = Color::rgb(0, 0, 0);
-    for (g, s, q) in [
-        (3, 1, 1),
-        (7, 1, 2),
-        (10, 1, 2),
-        (14, 1, 2),
-        (7, 2, 3),
-        (14, 2, 4),
-    ] {
+    for (g, s, q) in [(3, 1, 1), (7, 1, 2), (10, 1, 2), (14, 1, 2), (7, 2, 3), (14, 2, 4)] {
         assert_eq!(mark_px((16 + g) * s, s), q, "{g} px at scale {s}");
         for (w, h, side) in [(16 + g, 18 + g, false), (95, 16 + g, true)] {
             let r = Rect::new(0, 0, w * s, h * s);
@@ -543,15 +412,9 @@ fn a_grown_tray_arrow_grows_its_mark_by_whole_px() {
             let (x0, x1, y0, y1) = (x0.unwrap(), x1.unwrap() + 1, y0.unwrap(), y1.unwrap() + 1);
             let size = if side { (5 * q, 8 * q) } else { (8 * q, 5 * q) };
             assert_eq!((x1 - x0, y1 - y0), size, "side {side}: {g} px at scale {s}");
-            assert!(
-                (x0 + x1 - r.width).abs() <= 2 * s,
-                "side {side}: {g} px at {s}"
-            );
+            assert!((x0 + x1 - r.width).abs() <= 2 * s, "side {side}: {g} px at {s}");
             let up = if side { 4 * s } else { 0 };
-            assert!(
-                (y0 + y1 + up - r.height).abs() <= 2 * s,
-                "side {side}: {g} px at {s}"
-            );
+            assert!((y0 + y1 + up - r.height).abs() <= 2 * s, "side {side}: {g} px at {s}");
         }
     }
 }
@@ -568,11 +431,7 @@ fn the_tray_arrow_grows_as_the_tray_icons_do_in_every_look() {
                     true => shape.side_default(&t.metrics),
                     false => t.metrics.taskbar_height,
                 };
-                let span = BarSpan {
-                    edge,
-                    length: 1000,
-                    thickness,
-                };
+                let span = BarSpan { edge, length: 1000, thickness };
                 let counts = arrow_counts(2, 3, 0);
                 let (clock, bands) = (ClockText::default(), Bands::default());
                 let l =
@@ -595,10 +454,7 @@ fn the_tray_arrow_grows_as_the_tray_icons_do_in_every_look() {
                     assert_eq!(r.width, a.width + g, "{at}");
                     assert_eq!(icon.x - r.right(), one.tray[0].x - a.right(), "{at}");
                 }
-                assert!(
-                    r.x >= 0 && r.y >= 0 && r.bottom() <= l.height,
-                    "{at}: {r:?}"
-                );
+                assert!(r.x >= 0 && r.y >= 0 && r.bottom() <= l.height, "{at}: {r:?}");
                 for (x, y) in [(r.x, r.y), (r.right() - 1, r.bottom() - 1)] {
                     assert_eq!(l.hit(x, y), TaskbarHit::Chevron, "{at}: ({x}, {y})");
                 }
@@ -613,19 +469,10 @@ fn the_tray_arrow_grows_as_the_tray_icons_do_in_every_look() {
 #[test]
 fn the_tray_arrow_is_a_button_reading_expanded_while_open() {
     let m = Metrics::default();
-    let l = TaskbarLayout::compute(
-        &m,
-        &TaskbarShape::CLASSIC,
-        800,
-        true,
-        arrow_counts(1, 2, 0),
-        30,
-    );
+    let l =
+        TaskbarLayout::compute(&m, &TaskbarShape::CLASSIC, 800, true, arrow_counts(1, 2, 0), 30);
     for (open, name) in [(false, "Show hidden icons"), (true, "Hide inactive icons")] {
-        let names = TaskbarNames {
-            hidden_open: open,
-            ..TaskbarNames::default()
-        };
+        let names = TaskbarNames { hidden_open: open, ..TaskbarNames::default() };
         let mut t = Tree::window("Taskbar", (l.width, l.height));
         access(&l, &names, &mut t, access::ROOT);
         let n = t.find(Role::Button, name).expect(name);
@@ -680,26 +527,11 @@ fn an_open_run_never_pushes_the_shown_cells_off_a_row() {
     let lay = |reveal| TaskbarLayout::compute(&m, &s, 400, true, arrow_counts(4, 30, reveal), 30);
     let l = lay(reveal_width(&s, 30));
     let shut = lay(0);
-    assert_eq!(
-        l.tray.len() - l.tray_hidden,
-        4,
-        "every shown cell stays on the bar"
-    );
-    assert_eq!(
-        l.tray[l.tray_hidden..],
-        shut.tray[..],
-        "the shown cells stay put"
-    );
+    assert_eq!(l.tray.len() - l.tray_hidden, 4, "every shown cell stays on the bar");
+    assert_eq!(l.tray[l.tray_hidden..], shut.tray[..], "the shown cells stay put");
     let arrow = l.chevron.unwrap();
-    assert!(
-        arrow.x >= l.band_x,
-        "the arrow {arrow:?} stops at the bands' start {}",
-        l.band_x
-    );
-    assert!(
-        arrow.x < l.band_x + 20,
-        "the run fills the room up to the bands' start: {arrow:?}"
-    );
+    assert!(arrow.x >= l.band_x, "the arrow {arrow:?} stops at the bands' start {}", l.band_x);
+    assert!(arrow.x < l.band_x + 20, "the run fills the room up to the bands' start: {arrow:?}");
     assert!(l.tray_hidden < 30);
 }
 
@@ -719,22 +551,12 @@ fn a_capped_run_opens_fully_at_its_run_width() {
 }
 
 fn tools_and_arrow(hidden: usize, reveal: i32) -> TaskbarCounts {
-    TaskbarCounts {
-        quick: 3,
-        pager: 4,
-        tasks: 2,
-        ..arrow_counts(4, hidden, reveal)
-    }
+    TaskbarCounts { quick: 3, pager: 4, tasks: 2, ..arrow_counts(4, hidden, reveal) }
 }
 
 fn clear_of_tools(l: &TaskbarLayout, arrow: Rect, side: bool) -> bool {
-    (l.quick.iter().chain(&l.pager)).all(|r| {
-        if side {
-            r.bottom() <= arrow.y
-        } else {
-            r.right() <= arrow.x
-        }
-    })
+    (l.quick.iter().chain(&l.pager))
+        .all(|r| if side { r.bottom() <= arrow.y } else { r.right() <= arrow.x })
 }
 
 #[test]
@@ -743,16 +565,9 @@ fn a_capped_run_leaves_its_arrow_clear_of_the_tools_band() {
     let s = TaskbarShape::CLASSIC;
     for locked in [true, false] {
         for tasks_first in [false, true] {
-            let bands = Bands {
-                tasks_first,
-                first_width: None,
-            };
+            let bands = Bands { tasks_first, first_width: None };
             let lay = |reveal| {
-                let span = BarSpan {
-                    edge: Edge::Bottom,
-                    length: 800,
-                    thickness: m.taskbar_height,
-                };
+                let span = BarSpan { edge: Edge::Bottom, length: 800, thickness: m.taskbar_height };
                 let clock = ClockText { time: 30, date: 30 };
                 TaskbarLayout::compute_on(
                     &m,
@@ -796,10 +611,7 @@ fn a_shut_columns_run_width_is_what_its_open_run_shows() {
     let shut = classic_column(Edge::Left, 60, arrow_counts(4, 60, 0), true);
     let open = classic_column(Edge::Left, 60, arrow_counts(4, 60, 1), true);
     assert_eq!(shut.tray_hidden, 0);
-    assert_eq!(
-        shut.run_width,
-        reveal_width(&TaskbarShape::CLASSIC, open.tray_hidden)
-    );
+    assert_eq!(shut.run_width, reveal_width(&TaskbarShape::CLASSIC, open.tray_hidden));
     assert!(open.tray_hidden > 0 && open.tray_hidden < 60);
 }
 
@@ -808,11 +620,7 @@ fn an_open_run_never_pushes_the_shown_cells_off_a_column() {
     let l = classic_column(Edge::Left, 60, arrow_counts(4, 60, 1), true);
     let shut = classic_column(Edge::Left, 60, arrow_counts(4, 60, 0), true);
     assert!(l.tray_hidden > 0 && l.tray_hidden < 60);
-    assert_eq!(
-        l.tray.len() - l.tray_hidden,
-        4,
-        "every shown cell stays on the bar"
-    );
+    assert_eq!(l.tray.len() - l.tray_hidden, 4, "every shown cell stays on the bar");
     let last = |l: &TaskbarLayout| *l.tray.last().unwrap();
     assert!(last(&l).bottom() <= l.clock.y - 6);
     assert_eq!(last(&l).y, last(&shut).y, "the grid still ends at the foot");
@@ -842,32 +650,18 @@ fn a_one_grey_tray_icon_at_any_coverage_takes_the_ink_and_a_coloured_one_keeps_i
     let half = |argb: u32| crate::icon::premultiply(0x8000_0000 | argb);
     let drawn = |icon: &Canvas| {
         let mut c = Canvas::new(icon.width, 1);
-        c.fill_rect(
-            Rect::new(0, 0, icon.width as i32, 1),
-            Color::rgb(0x80, 0x80, 0x80),
-        );
+        c.fill_rect(Rect::new(0, 0, icon.width as i32, 1), Color::rgb(0x80, 0x80, 0x80));
         draw_bar_icon(&mut c, 0, 0, icon, ink);
         c.pixels
     };
     let white = tray_icon(&[0xFFFF_FFFF, half(0xFF_FFFF), 0x1000_0000, 0]);
     let got = drawn(&white);
     assert_eq!(got[0], ink.argb(), "a covered pixel is the ink");
-    assert_eq!(
-        got[1], 0xFF47_4F57,
-        "a half-covered one is the ink half over the bar"
-    );
+    assert_eq!(got[1], 0xFF47_4F57, "a half-covered one is the ink half over the bar");
     let coloured = tray_icon(&[0xFFFF_FFFF, 0xFFC8_2828]);
-    assert_eq!(
-        drawn(&coloured),
-        coloured.pixels,
-        "a colour icon is drawn as it is"
-    );
+    assert_eq!(drawn(&coloured), coloured.pixels, "a colour icon is drawn as it is");
     let two_greys = tray_icon(&[0xFFFF_FFFF, 0xFF00_0000]);
-    assert_eq!(
-        drawn(&two_greys),
-        two_greys.pixels,
-        "two greys are a picture"
-    );
+    assert_eq!(drawn(&two_greys), two_greys.pixels, "two greys are a picture");
 }
 
 #[test]
@@ -895,10 +689,7 @@ fn tray_quick_launch_and_pager_cells_grow_with_the_bar_icons() {
     let shape = theme.taskbar_shape();
     let (icon, grow) = (theme.icon_size(), theme.metrics.icon_grow);
     assert_eq!((icon, grow), (29, 13));
-    let c = TaskbarCounts {
-        pager: 2,
-        ..counts(3, 1, 2)
-    };
+    let c = TaskbarCounts { pager: 2, ..counts(3, 1, 2) };
     let l = TaskbarLayout::compute(&theme.metrics, &shape, 1200, true, c, 60);
     let (top, h) = l.row;
     for r in &l.tray {
@@ -910,11 +701,7 @@ fn tray_quick_launch_and_pager_cells_grow_with_the_bar_icons() {
         assert_eq!(r.width, QUICK_W + grow);
     }
 
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 800,
-        thickness: 120,
-    };
+    let span = BarSpan { edge: Edge::Left, length: 800, thickness: 120 };
     let side = TaskbarLayout::compute_on(
         &theme.metrics,
         &shape,
@@ -938,11 +725,7 @@ fn a_clock_turned_off_leaves_the_tray_at_the_bars_end() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(i);
         let (m, shape) = (&theme.metrics, theme.taskbar_shape());
-        let span = BarSpan {
-            edge: Edge::Bottom,
-            length: 800,
-            thickness: m.taskbar_height,
-        };
+        let span = BarSpan { edge: Edge::Bottom, length: 800, thickness: m.taskbar_height };
         let lay = |c: TaskbarCounts, off: bool| {
             let clock = (!off).then_some(ClockText { time: 30, date: 0 });
             TaskbarLayout::compute_on(m, &shape, span, true, c, clock, Bands::default())
@@ -968,10 +751,7 @@ fn a_clock_turned_off_leaves_the_tray_at_the_bars_end() {
             TaskbarHit::Nothing,
             "{i:?}: past the last cell"
         );
-        assert!(
-            !crate::taskbarfocus::items(&off).contains(&TaskbarHit::Clock),
-            "{i:?}"
-        );
+        assert!(!crate::taskbarfocus::items(&off).contains(&TaskbarHit::Clock), "{i:?}");
         let bare = lay(counts(0, 1, 0), true);
         assert!(bare.notification.is_empty(), "{i:?}: no well round nothing");
     }
@@ -983,11 +763,7 @@ fn a_side_bar_without_its_clock_lays_the_tray_grid_down_to_its_foot() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = crate::interfaces::theme_for(i);
         let (m, shape) = (&theme.metrics, theme.taskbar_shape());
-        let span = BarSpan {
-            edge: Edge::Left,
-            length: 600,
-            thickness: 60,
-        };
+        let span = BarSpan { edge: Edge::Left, length: 600, thickness: 60 };
         let lay = |off: bool| {
             let clock = (!off).then_some(ClockText { time: 30, date: 0 });
             let c = counts(0, 1, 2);
@@ -1016,19 +792,10 @@ fn a_bar_without_its_clock_draws_its_well_round_the_tray_alone() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let base = crate::interfaces::theme_for(i);
         let shape = base.taskbar_shape();
-        let span = BarSpan {
-            edge: Edge::Bottom,
-            length: 400,
-            thickness: base.metrics.taskbar_height,
-        };
-        let counts = TaskbarCounts {
-            tray: 2,
-            ..TaskbarCounts::default()
-        };
-        let state = TaskbarState {
-            tray_icons: vec![None, None],
-            ..TaskbarState::default()
-        };
+        let span =
+            BarSpan { edge: Edge::Bottom, length: 400, thickness: base.metrics.taskbar_height };
+        let counts = TaskbarCounts { tray: 2, ..TaskbarCounts::default() };
+        let state = TaskbarState { tray_icons: vec![None, None], ..TaskbarState::default() };
         for sc in [1, 2] {
             let draw = |clock: Option<ClockText>| {
                 let l = TaskbarLayout::compute_on(
@@ -1056,11 +823,7 @@ fn a_bar_without_its_clock_draws_its_well_round_the_tray_alone() {
                 "{i:?} s{sc}: the well ends where the clock was"
             );
             got.push((format!("{i:?} s{sc}"), crate::pins::fnv(&off)));
-            let side = BarSpan {
-                edge: Edge::Left,
-                length: 400,
-                thickness: 60,
-            };
+            let side = BarSpan { edge: Edge::Left, length: 400, thickness: 60 };
             let l = TaskbarLayout::compute_on(
                 &base.metrics,
                 &shape,
@@ -1102,31 +865,16 @@ fn a_dragged_tray_icon_drops_into_the_gap_nearest_the_pointer_on_its_row() {
     let (first, last) = (l.tray[1], l.tray[3]);
     let half = last.width / 2;
     assert_eq!(l.tray_gap(first.x - half, 0, items.clone()), Some(1));
-    assert_eq!(
-        l.tray_gap(first.x - half - 1, 0, items.clone()),
-        None,
-        "cell 0 is no item"
-    );
-    assert_eq!(
-        l.tray_gap(last.right() + half - 1, 0, items.clone()),
-        Some(4)
-    );
+    assert_eq!(l.tray_gap(first.x - half - 1, 0, items.clone()), None, "cell 0 is no item");
+    assert_eq!(l.tray_gap(last.right() + half - 1, 0, items.clone()), Some(4));
     assert_eq!(l.tray_gap(last.right() + half, 0, items.clone()), None);
-    assert_eq!(
-        l.tray_gap(first.x, l.height, items.clone()),
-        None,
-        "below the bar"
-    );
+    assert_eq!(l.tray_gap(first.x, l.height, items.clone()), None, "below the bar");
     assert_eq!(l.tray_gap(first.x, 0, 4..4), None, "no item");
 }
 
 #[test]
 fn a_side_bars_tray_grid_drops_into_the_row_under_the_pointer() {
-    let span = BarSpan {
-        edge: Edge::Left,
-        length: 800,
-        thickness: 60,
-    };
+    let span = BarSpan { edge: Edge::Left, length: 800, thickness: 60 };
     let l = TaskbarLayout::compute_on(
         &Metrics::default(),
         &TaskbarShape::CLASSIC,
@@ -1136,9 +884,7 @@ fn a_side_bars_tray_grid_drops_into_the_row_under_the_pointer() {
         ClockText::default(),
         Bands::default(),
     );
-    let second = (1..5)
-        .find(|&i| l.tray[i].y > l.tray[0].y)
-        .expect("two rows");
+    let second = (1..5).find(|&i| l.tray[i].y > l.tray[0].y).expect("two rows");
     let r = l.tray[second];
     assert_eq!(l.tray_gap(r.x + 1, r.y + 1, 0..5), Some(second));
     let above = l.tray[second - 1];
@@ -1180,20 +926,14 @@ fn tray_drag_bar(i: crate::interface::Interface, sc: i32, drag: bool) -> (Canvas
                 Some(Arc::new(TrayIcon::from(c)))
             })
             .collect(),
-        tray_drag: drag.then_some(TrayDrag {
-            cell: Some(0),
-            gap: Some(3),
-        }),
+        tray_drag: drag.then_some(TrayDrag { cell: Some(0), gap: Some(3) }),
         ..TaskbarState::default()
     };
     let mut c = Canvas::new(l.width as u32, l.height as u32);
     crate::look::draw_taskbar(&mut c, &theme, &text, &start, &l, &st);
     let first = l.tray[0];
     let row = l.tray.iter().fold(first, |u, r| u.union(r));
-    (
-        c,
-        Rect::new(row.x - 4 * sc, 0, row.width + 8 * sc, l.height),
-    )
+    (c, Rect::new(row.x - 4 * sc, 0, row.width + 8 * sc, l.height))
 }
 
 #[test]
@@ -1230,18 +970,11 @@ fn a_dragged_tray_icon_dims_and_a_line_in_the_bar_ink_marks_its_gap_in_every_int
                     assert_eq!(c.get(x, y), ink.argb(), "{i:?} s{sc} ({x}, {y})");
                 }
             }
-            let mid = (
-                l.tray[0].x + l.tray[0].width / 2,
-                l.tray[0].y + l.tray[0].height / 2,
-            );
+            let mid = (l.tray[0].x + l.tray[0].width / 2, l.tray[0].y + l.tray[0].height / 2);
             let (dim, whole) = (c.get(mid.0, mid.1), bare.get(mid.0, mid.1));
             assert_ne!(dim, whole, "{i:?} s{sc}: the dragged icon dims");
             let m = (l.tray[1].x + l.tray[1].width / 2, mid.1);
-            assert_eq!(
-                c.get(m.0, m.1),
-                bare.get(m.0, m.1),
-                "{i:?} s{sc}: the others stay"
-            );
+            assert_eq!(c.get(m.0, m.1), bare.get(m.0, m.1), "{i:?} s{sc}: the others stay");
             got.push((format!("{i:?} s{sc}"), crate::pins::fnv_in(&c, row)));
         }
     }
@@ -1259,16 +992,10 @@ fn a_drag_offers_its_chevron_or_arrow_held_before_the_row_and_moves_nothing_else
         let shape = base.taskbar_shape();
         for edge in [Edge::Bottom, Edge::Left] {
             let span = match edge {
-                Edge::Bottom => BarSpan {
-                    edge,
-                    length: 500,
-                    thickness: base.metrics.taskbar_height,
-                },
-                _ => BarSpan {
-                    edge,
-                    length: 400,
-                    thickness: 60,
-                },
+                Edge::Bottom => {
+                    BarSpan { edge, length: 500, thickness: base.metrics.taskbar_height }
+                }
+                _ => BarSpan { edge, length: 400, thickness: 60 },
             };
             let lay = |tasks, chevron, hide_offer| {
                 let counts = TaskbarCounts {
@@ -1292,10 +1019,7 @@ fn a_drag_offers_its_chevron_or_arrow_held_before_the_row_and_moves_nothing_else
             let (rest, offered) = (lay(3, false, false), lay(3, false, true));
             let cell = offered.chevron.expect("the ^ cell or arrow");
             assert_eq!(
-                TaskbarLayout {
-                    chevron: None,
-                    ..offered.clone()
-                },
+                TaskbarLayout { chevron: None, ..offered.clone() },
                 rest,
                 "{i:?} {edge:?}: the icons, the task band, the well and the clock stay put"
             );
@@ -1331,14 +1055,8 @@ fn a_drag_offers_its_chevron_or_arrow_held_before_the_row_and_moves_nothing_else
 
             let state = TaskbarState {
                 tray_icons: vec![None, None, None],
-                tray_drag: Some(TrayDrag {
-                    cell: Some(0),
-                    gap: None,
-                }),
-                chevron: PopupCell {
-                    held: true,
-                    ..PopupCell::default()
-                },
+                tray_drag: Some(TrayDrag { cell: Some(0), gap: None }),
+                chevron: PopupCell { held: true, ..PopupCell::default() },
                 ..TaskbarState::default()
             };
             let drawn = lay(0, false, true);
@@ -1359,10 +1077,7 @@ fn a_drag_offers_its_chevron_or_arrow_held_before_the_row_and_moves_nothing_else
                 let full = lay(12, false, true);
                 let cell = full.chevron.expect("the ^ cell or arrow");
                 let last = *full.tasks.last().expect("a task button");
-                assert!(
-                    cell.x < full.tasks_limit(),
-                    "{i:?}: over the full task band's end"
-                );
+                assert!(cell.x < full.tasks_limit(), "{i:?}: over the full task band's end");
                 let state = TaskbarState {
                     tasks: (0..12)
                         .map(|k| TaskEntry {
@@ -1403,16 +1118,8 @@ fn an_empty_rows_drop_line_stands_past_its_chevron_or_arrow() {
             Edge::Bottom => base.metrics.taskbar_height,
             _ => 60,
         };
-        let span = BarSpan {
-            edge,
-            length: 400,
-            thickness,
-        };
-        let counts = TaskbarCounts {
-            chevron: true,
-            hidden: 1,
-            ..TaskbarCounts::default()
-        };
+        let span = BarSpan { edge, length: 400, thickness };
+        let counts = TaskbarCounts { chevron: true, hidden: 1, ..TaskbarCounts::default() };
         let clock = ClockText { time: 30, date: 0 };
         let l = TaskbarLayout::compute_on(
             &base.metrics,
@@ -1426,10 +1133,7 @@ fn an_empty_rows_drop_line_stands_past_its_chevron_or_arrow() {
         assert!(l.tray.is_empty(), "{i:?} {edge:?}");
         let chevron = l.chevron.expect("the ^ cell or arrow");
         let state = TaskbarState {
-            tray_drag: Some(TrayDrag {
-                cell: None,
-                gap: Some(0),
-            }),
+            tray_drag: Some(TrayDrag { cell: None, gap: Some(0) }),
             ..TaskbarState::default()
         };
         let theme = base.scaled(1);

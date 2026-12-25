@@ -58,22 +58,10 @@ impl Builtin {
 pub fn shown(state: &State) -> Vec<Builtin> {
     let off = |icon| state.config.taskbar.icons_off.contains(&icon);
     [
-        (
-            Builtin::StickyKeys,
-            crate::keyfilter::shown(&state.key_input.aids),
-        ),
-        (
-            Builtin::KeyDelay,
-            crate::keyfilter::delay_shown(&state.key_input.aids),
-        ),
-        (
-            Builtin::MouseKeys,
-            crate::mousekeys::shown(&state.key_input.mouse_keys),
-        ),
-        (
-            Builtin::Layout,
-            state.key_input.layouts.switchable() && !off(SystemIcon::Layout),
-        ),
+        (Builtin::StickyKeys, crate::keyfilter::shown(&state.key_input.aids)),
+        (Builtin::KeyDelay, crate::keyfilter::delay_shown(&state.key_input.aids)),
+        (Builtin::MouseKeys, crate::mousekeys::shown(&state.key_input.mouse_keys)),
+        (Builtin::Layout, state.key_input.layouts.switchable() && !off(SystemIcon::Layout)),
         (Builtin::Displays, crate::displays::cell_shown(state)),
         (
             Builtin::Notifications,
@@ -116,10 +104,7 @@ fn art(state: &State, b: Builtin) -> Option<TrayArt> {
     Some(match b {
         Builtin::StickyKeys => {
             let f = &state.key_input.aids.filter;
-            TrayArt::StickyKeys {
-                held: f.latched() | f.locked(),
-                locked: f.locked() != 0,
-            }
+            TrayArt::StickyKeys { held: f.latched() | f.locked(), locked: f.locked() != 0 }
         }
         Builtin::KeyDelay => TrayArt::KeyDelay,
         Builtin::MouseKeys => {
@@ -135,15 +120,10 @@ fn art(state: &State, b: Builtin) -> Option<TrayArt> {
                 paused: m.paused(crate::mousekeys::num_lock(state)),
             }
         }
-        Builtin::Displays => TrayArt::Displays {
-            warm: crate::nightlight::warming(&state.night),
-        },
+        Builtin::Displays => TrayArt::Displays { warm: crate::nightlight::warming(&state.night) },
         Builtin::Notifications => {
             let log = &state.notify.log;
-            TrayArt::Bell {
-                unseen: log.unseen,
-                dnd: log.dnd || state.notify.quiet.automatic(),
-            }
+            TrayArt::Bell { unseen: log.unseen, dnd: log.dnd || state.notify.quiet.automatic() }
         }
         Builtin::Recording => TrayArt::Recording,
         Builtin::Sharing => TrayArt::Sharing,
@@ -173,10 +153,7 @@ pub fn label(state: &State, b: Builtin) -> Option<String> {
         Builtin::Displays => Some(crate::displays::tip(state)),
         Builtin::Notifications => {
             let log = &state.notify.log;
-            let quiet = Suppress {
-                manual: log.dnd,
-                ..state.notify.quiet
-            };
+            let quiet = Suppress { manual: log.dnd, ..state.notify.quiet };
             let until = log.dnd_until.map(crate::taskbar::time_text);
             Some(bell_tip(log.unseen, quiet, until.as_deref()))
         }
@@ -199,9 +176,7 @@ fn bell_tip(unseen: usize, quiet: Suppress, until: Option<&str>) -> String {
         n => tr!("bar-bell-unseen", count = n),
     };
     let why = if quiet.manual {
-        until
-            .map(|t| tr!("bar-bell-until", time = t))
-            .unwrap_or_default()
+        until.map(|t| tr!("bar-bell-until", time = t)).unwrap_or_default()
     } else if quiet.fullscreen {
         tr!("bar-bell-fullscreen")
     } else if quiet.sharing {
@@ -235,9 +210,8 @@ pub fn click(state: &mut State, output: &Output, b: Builtin, cell: Rect, button:
         Builtin::StickyKeys if button == BTN_LEFT => {
             state.spawn_argv_activated(&crate::keyfilter::Aid::StickyKeys.settings_argv())
         }
-        Builtin::KeyDelay if button == BTN_LEFT => state.spawn_argv_activated(
-            &crate::keyfilter::delay_settings_argv(&state.key_input.aids),
-        ),
+        Builtin::KeyDelay if button == BTN_LEFT => state
+            .spawn_argv_activated(&crate::keyfilter::delay_settings_argv(&state.key_input.aids)),
         Builtin::MouseKeys if button == BTN_LEFT => {
             state.spawn_argv_activated(&crate::keyfilter::Aid::MouseKeys.settings_argv())
         }
@@ -350,15 +324,8 @@ mod tests {
         let none = Suppress::default();
         assert_eq!(bell_tip(0, none, None), "Notifications");
         assert_eq!(bell_tip(1, none, None), "1 new notification");
-        let manual = Suppress {
-            manual: true,
-            sharing: true,
-            ..none
-        };
-        assert_eq!(
-            bell_tip(4, manual, None),
-            "4 new notifications\nDo not disturb is on"
-        );
+        let manual = Suppress { manual: true, sharing: true, ..none };
+        assert_eq!(bell_tip(4, manual, None), "4 new notifications\nDo not disturb is on");
         assert_eq!(
             bell_tip(0, manual, Some("09:00")),
             "Notifications\nDo not disturb is on until 09:00"
@@ -368,34 +335,12 @@ mod tests {
     #[test]
     fn the_bell_tip_says_why_do_not_disturb_turned_itself_on() {
         let none = Suppress::default();
-        let tip = |s| {
-            bell_tip(0, s, None)
-                .lines()
-                .nth(1)
-                .unwrap_or_default()
-                .to_string()
-        };
-        let full = Suppress {
-            fullscreen: true,
-            sharing: true,
-            ..none
-        };
-        assert_eq!(
-            tip(full),
-            "Do not disturb is on while a window is full screen"
-        );
-        let shared = Suppress {
-            sharing: true,
-            ..none
-        };
-        assert_eq!(
-            tip(shared),
-            "Do not disturb is on while the screen is shared"
-        );
-        let quiet = Suppress {
-            scheduled: true,
-            ..none
-        };
+        let tip = |s| bell_tip(0, s, None).lines().nth(1).unwrap_or_default().to_string();
+        let full = Suppress { fullscreen: true, sharing: true, ..none };
+        assert_eq!(tip(full), "Do not disturb is on while a window is full screen");
+        let shared = Suppress { sharing: true, ..none };
+        assert_eq!(tip(shared), "Do not disturb is on while the screen is shared");
+        let quiet = Suppress { scheduled: true, ..none };
         assert_eq!(tip(quiet), "Do not disturb is on during quiet hours");
     }
 }

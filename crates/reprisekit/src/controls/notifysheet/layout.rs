@@ -163,11 +163,7 @@ pub fn sheet_layout(
 }
 
 fn app_line(c: &SheetContent) -> String {
-    if c.when.is_empty() {
-        c.app.to_string()
-    } else {
-        format!("{} \u{b7} {}", c.app, c.when)
-    }
+    if c.when.is_empty() { c.app.to_string() } else { format!("{} \u{b7} {}", c.app, c.when) }
 }
 
 /// The pills right-aligned in the row, wrapping onto rows under it, or with `reply` the field and
@@ -226,10 +222,8 @@ fn action_row(
         row.buttons.push(pill);
         let room = (f.width - 2 * PILL_PAD) * s;
         let iconic = icons.get(i).copied().unwrap_or(false);
-        row.labels.push((!iconic).then(|| {
-            text.ellipsize(actions[i], room, true, pills.px)
-                .into_owned()
-        }));
+        row.labels
+            .push((!iconic).then(|| text.ellipsize(actions[i], room, true, pills.px).into_owned()));
     }
     row
 }
@@ -270,22 +264,14 @@ fn column_layout(
     let dw = g.widen(f.width - f.pad - f.text.0);
     let w = f.width + dw;
     let text_y = f.text.1 + g.app_h - APP_H;
-    let picture = f
-        .picture
-        .filter(|_| c.has_picture)
-        .map(|side| Rect::new(f.text.0, text_y, side, side));
+    let picture =
+        f.picture.filter(|_| c.has_picture).map(|side| Rect::new(f.text.0, text_y, side, side));
     let text_x = picture.map_or(f.text.0, |p| p.right() + PICTURE_GAP);
     let text_w = w - f.pad - text_x;
     let close_x = f.close.0 + dw;
     let head_w = close_x - CLOSE_GAP - f.app.0;
-    let title_w = if f.title_by_close {
-        close_x - CLOSE_GAP - text_x
-    } else {
-        text_w
-    };
-    let app_shown = text
-        .ellipsize(&app_line(c), head_w * s, false, app_px)
-        .into_owned();
+    let title_w = if f.title_by_close { close_x - CLOSE_GAP - text_x } else { text_w };
+    let app_shown = text.ellipsize(&app_line(c), head_w * s, false, app_px).into_owned();
     let title = if c.title.is_empty() {
         Vec::new()
     } else {
@@ -299,14 +285,7 @@ fn column_layout(
 
     let reply = c.reply.filter(|_| expanded);
     let row_y = text_bottom + ROW_GAP;
-    let ActionRow {
-        buttons,
-        labels,
-        more,
-        field,
-        send,
-        bottom: row_bottom,
-    } = action_row(
+    let ActionRow { buttons, labels, more, field, send, bottom: row_bottom } = action_row(
         text,
         c.actions,
         c.action_icons,
@@ -332,12 +311,7 @@ fn column_layout(
     let parts = NotifyParts {
         bubble: at(sheet),
         title: at(Rect::new(text_x, title_y, title_w, title_h)),
-        body: at(Rect::new(
-            text_x,
-            body_y,
-            text_w,
-            lines.len().max(1) as i32 * g.line_h,
-        )),
+        body: at(Rect::new(text_x, body_y, text_w, lines.len().max(1) as i32 * g.line_h)),
         close: at(Rect::new(close_x, f.close.1, CLOSE, CLOSE)),
         buttons: buttons.into_iter().map(at).collect(),
         more: more.map(at),
@@ -356,11 +330,7 @@ fn column_layout(
         icon,
         well: f.well,
         badge,
-        picture: if f.picture.is_some() {
-            picture.map(at)
-        } else {
-            c.has_picture.then_some(icon)
-        },
+        picture: if f.picture.is_some() { picture.map(at) } else { c.has_picture.then_some(icon) },
         parts,
         lines,
         app_px,
@@ -409,11 +379,8 @@ fn droplet_layout(
     let w = DROPLET_W + g.widen(DROPLET_W - DROPLET_END - text_x);
 
     let picture_x = w - DROPLET_PICTURE_END - DROPLET_SLOT;
-    let close_x = if c.has_picture {
-        picture_x - CLOSE_GAP - CLOSE
-    } else {
-        w - DROPLET_END - CLOSE
-    };
+    let close_x =
+        if c.has_picture { picture_x - CLOSE_GAP - CLOSE } else { w - DROPLET_END - CLOSE };
     let head_right = close_x - CLOSE_GAP;
     let head_w = head_right - text_x;
     let app = app_line(c);
@@ -422,18 +389,11 @@ fn droplet_layout(
         (head_w * s - gap - text.measure(&app, false, app_px)).max(head_w * s * TITLE_SHARE / 5);
     let beside = text.measure(c.title, true, title_px) <= room;
     let title = if beside {
-        vec![Cut {
-            text: c.title.to_string().into(),
-            lang: text.lang_for(c.title),
-        }]
+        vec![Cut { text: c.title.to_string().into(), lang: text.lang_for(c.title) }]
     } else {
         title_lines(text, c.title, head_w * s, true, title_px)
     };
-    let head_h = if beside {
-        g.title_h
-    } else {
-        g.app_h + title.len() as i32 * g.title_h
-    };
+    let head_h = if beside { g.title_h } else { g.app_h + title.len() as i32 * g.title_h };
 
     let has_body = c.body.split_whitespace().next().is_some();
     let block = head_h + if has_body { g.line_h } else { 0 };
@@ -460,10 +420,7 @@ fn droplet_layout(
         (true, true) => wrap_capped(text, c.body, text_w * s, body_px, false, NOTIFY_BODY_LINES),
         (true, false) => {
             let one = c.body.split_whitespace().collect::<Vec<_>>().join(" ");
-            vec![
-                text.ellipsize(&one, text_w * s, false, body_px)
-                    .into_owned(),
-            ]
+            vec![text.ellipsize(&one, text_w * s, false, body_px).into_owned()]
         }
     };
 
@@ -482,14 +439,9 @@ fn droplet_layout(
         (head, app_box)
     } else {
         let lines_h = title.len() as i32 * g.title_h;
-        (
-            at(text_x, head_y + g.app_h, head_w, lines_h),
-            at(text_x, head_y, head_w, g.app_h),
-        )
+        (at(text_x, head_y + g.app_h, head_w, lines_h), at(text_x, head_y, head_w, g.app_h))
     };
-    let app_shown = text
-        .ellipsize(&app, app_box.width, false, app_px)
-        .into_owned();
+    let app_shown = text.ellipsize(&app, app_box.width, false, app_px).into_owned();
 
     let reply = c.reply.filter(|_| expanded);
     let actions = if expanded { c.actions } else { &[][..] };
@@ -537,9 +489,7 @@ fn droplet_layout(
         icon: at(DROPLET_IN, slot_y, DROPLET_SLOT, DROPLET_SLOT),
         well: Well::Round,
         badge: None,
-        picture: c
-            .has_picture
-            .then(|| at(picture_x, slot_y, DROPLET_SLOT, DROPLET_SLOT)),
+        picture: c.has_picture.then(|| at(picture_x, slot_y, DROPLET_SLOT, DROPLET_SLOT)),
         parts,
         lines,
         app_px,
@@ -567,12 +517,8 @@ pub fn open_layout(collapsed: &SheetLayout, expanded: &SheetLayout, t: f64) -> S
     let fits = |r: &Rect| r.bottom() <= bottom;
     let p = &mut lay.parts;
     p.bubble = lay.sheet;
-    let kept: Vec<(Rect, Option<Cut>)> = p
-        .buttons
-        .drain(..)
-        .zip(lay.labels.drain(..))
-        .filter(|(r, _)| fits(r))
-        .collect();
+    let kept: Vec<(Rect, Option<Cut>)> =
+        p.buttons.drain(..).zip(lay.labels.drain(..)).filter(|(r, _)| fits(r)).collect();
     (p.buttons, lay.labels) = kept.into_iter().unzip();
     p.more = p.more.filter(fits);
     p.send = p.send.filter(fits);

@@ -89,11 +89,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         show_desktop_hot: false,
         more: Default::default(),
         chevron: Default::default(),
-        tasks: vec![
-            entry("Notes", false),
-            entry("p3", true),
-            entry("Calculator", false),
-        ],
+        tasks: vec![entry("Notes", false), entry("p3", true), entry("Calculator", false)],
         tray_icons: vec![Some(
             reprisekit::interfaces::tray_art(
                 reprisekit::interfaces::interface_of(theme),

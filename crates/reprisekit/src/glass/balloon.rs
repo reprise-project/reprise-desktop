@@ -39,11 +39,7 @@ const LOOK: BalloonLook = BalloonLook {
 };
 
 /// The menus' shadow, cast by the balloon's own shape.
-const SHADOW: BalloonShadow = BalloonShadow {
-    opacity: 0.5,
-    blur: 1.2,
-    offset: 2.0,
-};
+const SHADOW: BalloonShadow = BalloonShadow { opacity: 0.5, blur: 1.2, offset: 2.0 };
 
 pub fn look(mode: Mode) -> BalloonLook {
     let light = LOOK;
@@ -118,38 +114,21 @@ mod tests {
     fn the_notification_balloon_is_a_shaded_bubble_with_stepped_corners() {
         let theme = theme_for(Interface::Glass);
         let t = text(&theme);
-        let lay = notify_layout(
-            &theme,
-            &t,
-            "Update",
-            "Ready to install.",
-            &[],
-            &[],
-            None,
-            false,
-        );
-        assert_eq!(
-            (lay.bubble_w, lay.bubble_h),
-            (200, 55),
-            "the least width, one body line"
-        );
+        let lay = notify_layout(&theme, &t, "Update", "Ready to install.", &[], &[], None, false);
+        assert_eq!((lay.bubble_w, lay.bubble_h), (200, 55), "the least width, one body line");
         assert_eq!((lay.width, lay.height), (205, 55 + 19 + 5));
         let w = lay.bubble_w;
         let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
         let corner: Vec<String> = (0..7).map(|y| frame_row(&c, y, 0..7)).collect();
         assert_eq!(
             corner,
-            [
-                "     ##", "   ###.", "  ##...", " ##....", " #.....", "##.....", "#......"
-            ],
+            ["     ##", "   ###.", "  ##...", " ##....", " #.....", "##.....", "#......"],
             "the top-left corner"
         );
         let foot: Vec<String> = (48..55).rev().map(|y| frame_row(&c, y, w - 7..w)).collect();
         assert_eq!(
             foot,
-            [
-                "##     ", ".###   ", "...##  ", "....## ", ".....# ", ".....##", "......#"
-            ],
+            ["##     ", ".###   ", "...##  ", "....## ", ".....# ", ".....##", "......#"],
             "the bottom-right corner, turned"
         );
         assert_eq!(c.get(w / 2, 1), rgb(0xFFFFFF), "the fill's first row");
@@ -160,11 +139,7 @@ mod tests {
         assert_eq!(frame_row(&c, 70, v - 4..v + 1), " ##.#");
         assert_eq!(frame_row(&c, 71, v - 2..v + 1), "###");
         assert_eq!(frame_row(&c, 72, v - 2..v + 1), " ##");
-        assert_eq!(
-            frame_row(&c, 73, v - 2..v + 1),
-            "  #",
-            "the tail's last row"
-        );
+        assert_eq!(frame_row(&c, 73, v - 2..v + 1), "  #", "the tail's last row");
         assert_eq!(c.get(v - 3, 56), rgb(0xE9EAF4), "the tail's fill");
     }
 
@@ -172,37 +147,16 @@ mod tests {
     fn the_shadow_follows_the_rounded_bubble_and_the_tail() {
         let theme = theme_for(Interface::Glass);
         let t = text(&theme);
-        let lay = notify_layout(
-            &theme,
-            &t,
-            "Update",
-            "Ready to install.",
-            &[],
-            &[],
-            None,
-            false,
-        );
+        let lay = notify_layout(&theme, &t, "Update", "Ready to install.", &[], &[], None, false);
         let c = draw_notify_balloon(&theme, &t, &lay, None, &[], None, None, None);
         let (w, h) = (lay.bubble_w, lay.bubble_h);
         let right: Vec<u32> = (w..w + 5).map(|x| alpha(&c, x, h / 2)).collect();
-        assert!(
-            right.windows(2).all(|p| p[0] > p[1]),
-            "fades out: {right:?}"
-        );
-        assert!(
-            right[0] > 80 && right[4] < 8,
-            "from dark to nothing: {right:?}"
-        );
+        assert!(right.windows(2).all(|p| p[0] > p[1]), "fades out: {right:?}");
+        assert!(right[0] > 80 && right[4] < 8, "from dark to nothing: {right:?}");
         let below: Vec<u32> = (h..h + 5).map(|y| alpha(&c, 40, y)).collect();
         assert_eq!(right, below, "below as beside");
-        assert!(
-            alpha(&c, w, 1) < right[0] / 2,
-            "lighter where the top corner turns"
-        );
-        assert!(
-            alpha(&c, w + 1, h + 1) < alpha(&c, w + 1, h / 2),
-            "the bottom corner rounds"
-        );
+        assert!(alpha(&c, w, 1) < right[0] / 2, "lighter where the top corner turns");
+        assert!(alpha(&c, w + 1, h + 1) < alpha(&c, w + 1, h / 2), "the bottom corner rounds");
         for (x, y) in [(0, 0), (lay.width - 1, 0), (0, lay.height - 1)] {
             assert_eq!(c.get(x, y), 0, "a clear corner at ({x}, {y})");
         }
@@ -230,10 +184,7 @@ mod tests {
             .flat_map(|x| (h - 12..h + 10).map(move |y| (x, y)))
             .filter(|&(x, y)| (1..255).contains(&alpha(&c, x, y)))
             .count();
-        assert!(
-            partial > 150,
-            "the curved edge is partly covered: {partial}"
-        );
+        assert!(partial > 150, "the curved edge is partly covered: {partial}");
         let mut fresh = 0;
         for x in (w..w + 10).step_by(2) {
             for y in (h - 12..h + 10).step_by(2) {
@@ -291,16 +242,7 @@ mod tests {
     fn icon_text_and_close_cross_sit_where_glass_puts_them() {
         let theme = theme_for(Interface::Glass);
         let t = text(&theme);
-        let lay = notify_layout(
-            &theme,
-            &t,
-            "Update",
-            "Ready to install.",
-            &[],
-            &[],
-            None,
-            false,
-        );
+        let lay = notify_layout(&theme, &t, "Update", "Ready to install.", &[], &[], None, false);
         assert_eq!(lay.icon_px, 32);
         let mut icon = Canvas::new(32, 32);
         icon.fill_rect(icon.bounds(), Color::rgb(0xFA, 12, 0));
@@ -329,10 +271,7 @@ mod tests {
             tx.is_some_and(|x| (53..=55).contains(&x)),
             "the title from 53 px in, its first glyph's ink past its side bearing: {tx:?}"
         );
-        assert!(
-            bx.is_some_and(|x| (53..=54).contains(&x)),
-            "the body: {bx:?}"
-        );
+        assert!(bx.is_some_and(|x| (53..=54).contains(&x)), "the body: {bx:?}");
         if t.has_face("Segoe UI") {
             assert_eq!(
                 by.zip(ty).map(|(b, t)| b - t),
@@ -397,22 +336,11 @@ mod tests {
     fn hits_follow_the_glass_layout_on_either_edge() {
         let theme = theme_for(Interface::Glass);
         let t = text(&theme);
-        let lay = notify_layout(
-            &theme,
-            &t,
-            "Mail",
-            "New message",
-            &["Open", "Reply"],
-            &[],
-            None,
-            false,
-        );
+        let lay =
+            notify_layout(&theme, &t, "Mail", "New message", &["Open", "Reply"], &[], None, false);
         let close = lay.close;
         assert_eq!(notify_hit(&lay, close.x, close.y), NotifyHit::Close);
-        assert_eq!(
-            notify_hit(&lay, close.right() - 1, close.bottom() - 1),
-            NotifyHit::Close
-        );
+        assert_eq!(notify_hit(&lay, close.right() - 1, close.bottom() - 1), NotifyHit::Close);
         assert_eq!(notify_hit(&lay, close.x - 1, close.y + 4), NotifyHit::Body);
         let [open, reply] = lay.buttons[..] else {
             panic!("two buttons: {:?}", lay.buttons);
@@ -440,11 +368,7 @@ mod tests {
         );
         assert_ne!(rest.get(b.x + 5, b.y + 3), lit.get(b.x + 5, b.y + 3), "lit");
         assert_eq!(frame_row(&rest, 0, w - 20..w - 15), "   # ");
-        assert_eq!(
-            frame_row(&rest, 19, w - 40..w - 33),
-            "######.",
-            "the frame opens"
-        );
+        assert_eq!(frame_row(&rest, 19, w - 40..w - 33), "######.", "the frame opens");
     }
 
     #[test]
@@ -470,10 +394,7 @@ mod tests {
             .filter(|&(x, y)| crate::pins::inks(c.get(x, y), Color::rgb(0, 0, 0)))
             .map(|(x, _)| x)
             .min();
-        assert!(
-            left.is_some_and(|x| (13..=14).contains(&x)),
-            "the body: {left:?}"
-        );
+        assert!(left.is_some_and(|x| (13..=14).contains(&x)), "the body: {left:?}");
     }
 
     #[test]
@@ -482,10 +403,7 @@ mod tests {
             Interface::Glass,
             crate::blue::Variant::default(),
             false,
-            &super::super::Settings {
-                mode: Mode::Dark,
-                ..super::super::Settings::default()
-            },
+            &super::super::Settings { mode: Mode::Dark, ..super::super::Settings::default() },
         );
         let t = text(&dark);
         let lay = notify_layout(&dark, &t, "Update", "Ready.", &[], &[], None, false);
@@ -529,20 +447,12 @@ mod tests {
                     let draw =
                         |hot| draw_notify_balloon(&theme, &t, &lay, None, &[], None, hot, None);
                     let (rest, lit) = (draw(None), draw(Some(NotifyHit::Close)));
-                    assert_eq!(
-                        rest.get(lay.bubble_w / 2, 2 * s),
-                        cs.window.argb(),
-                        "{what}: fill"
-                    );
+                    assert_eq!(rest.get(lay.bubble_w / 2, 2 * s), cs.window.argb(), "{what}: fill");
                     assert_eq!(rest.get(5 * s, 0), cs.window_text.argb(), "{what}: outline");
                     for (y, &step) in LOOK.corner.iter().enumerate() {
                         let y = y as i32 * s;
                         let first = (0..10 * s).find(|&x| alpha(&rest, x, y) == 255);
-                        assert_eq!(
-                            first,
-                            Some(step * s),
-                            "{what}: the stepped corner at row {y}"
-                        );
+                        assert_eq!(first, Some(step * s), "{what}: the stepped corner at row {y}");
                     }
                     let lit_px = |c: &Canvas| {
                         let r = lay.close;

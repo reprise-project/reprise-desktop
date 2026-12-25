@@ -10,10 +10,7 @@ use crate::text::TextRenderer;
 use crate::theme::{FontConfig, Theme};
 
 fn value(text: &str) -> TermValue {
-    TermValue {
-        label: text.to_uppercase(),
-        text: text.into(),
-    }
+    TermValue { label: text.to_uppercase(), text: text.into() }
 }
 
 fn terms() -> SearchTerms {
@@ -58,11 +55,7 @@ fn picking_a_key_types_it_and_lists_its_values_and_a_value_types_it_and_a_space(
     assert_eq!(t.list.rows(), ["FOLDER", "PICTURE", "PROGRAM"]);
     t.take(&mut edit, 1);
     assert_eq!(edit.text(), "beach kind:picture ");
-    assert_eq!(
-        t.list.rows(),
-        ["Kind:", "Size:"],
-        "the keys again, for the next term"
-    );
+    assert_eq!(t.list.rows(), ["Kind:", "Size:"], "the keys again, for the next term");
 }
 
 #[test]
@@ -105,10 +98,7 @@ fn down_walks_enter_takes_and_escape_closes_until_down() {
     assert!(t.key(&mut edit, &form::Key::Down), "Down opens it");
     assert_eq!((t.list.rows().len(), t.list.hot()), (2, Some(0)));
     assert!(t.key(&mut edit, &form::Key::Escape) && !t.list.is_open());
-    assert!(
-        !t.key(&mut edit, &form::Key::Escape),
-        "Escape with the list closed goes on"
-    );
+    assert!(!t.key(&mut edit, &form::Key::Escape), "Escape with the list closed goes on");
 }
 
 #[test]
@@ -142,21 +132,13 @@ fn enter_with_nothing_lit_closes_the_list_and_goes_on() {
     assert!(!t.list.is_open());
     assert_eq!(edit.text(), "beach ");
     let (mut t, mut edit) = typed("beach");
-    assert!(
-        !t.key(&mut edit, &form::Key::Down),
-        "nothing to list: Down goes on"
-    );
+    assert!(!t.key(&mut edit, &form::Key::Down), "nothing to list: Down goes on");
 }
 
 #[test]
 fn the_list_reads_as_a_list_box_under_the_box() {
     let (t, _) = typed("");
-    let lay = layout(
-        &t.list,
-        Rect::new(0, 0, 160, 21),
-        None,
-        &Theme::default().controls(),
-    );
+    let lay = layout(&t.list, Rect::new(0, 0, 160, 21), None, &Theme::default().controls());
     let mut tree = Tree::window("", (200, 300));
     droplist::access(&t.list, &lay, &mut tree, crate::access::ROOT);
     let list = Tree::id_of(crate::access::ROOT, "completions");
@@ -180,20 +162,8 @@ fn the_keys_list_pins_in_each_interface_at_scale_1_and_2() {
             let h = (lay.list.bottom() + 8) as u32;
             let mut c = Canvas::with_scale(w * s as u32, h * s as u32, s);
             let p = Paint { s, ..theme.paint() };
-            droplist::draw(
-                &t.list,
-                &mut c,
-                &text,
-                &p,
-                &lay,
-                theme.fonts.size_px * s as u32,
-            );
-            let lit = Rect::new(
-                lay.list.x + 1,
-                lay.list.y + 1,
-                lay.list.width - 2,
-                lay.row_h,
-            );
+            droplist::draw(&t.list, &mut c, &text, &p, &lay, theme.fonts.size_px * s as u32);
+            let lit = Rect::new(lay.list.x + 1, lay.list.y + 1, lay.list.width - 2, lay.row_h);
             assert_eq!(
                 c.get((lit.right() - 2) * s, (lit.y + lit.height / 2) * s),
                 theme.colors.hilight.argb(),
@@ -214,12 +184,7 @@ fn a_list_wider_than_its_field_ends_at_the_fields_right_edge() {
     t.list.min_width = 90;
     let lay = layout(&t.list, field, None, &cm);
     assert_eq!((lay.list.x, lay.list.right()), (70, 160));
-    let popped = droplist::Popped {
-        owner: &mut t,
-        field,
-        cm,
-        px: 11,
-    };
+    let popped = droplist::Popped { owner: &mut t, field, cm, px: 11 };
     assert!(popped.under_typing(), "its popup leaves the box the keys");
     let spots = popped.spots();
     assert!(

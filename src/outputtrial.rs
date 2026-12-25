@@ -41,13 +41,7 @@ use smithay::reexports::wayland_protocols_wlr::output_management::v1::server::zw
 use proto::reprise_output_trial_manager_v1::{self, RepriseOutputTrialManagerV1};
 use proto::reprise_output_trial_v1::{self, Reason, RepriseOutputTrialV1};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros open the XML with File::open, which leaves cargo no
     // dependency edge; this keeps an edit to the protocol rebuilding us.
@@ -146,10 +140,7 @@ fn begin(state: &mut State, trial: RepriseOutputTrialV1, seconds: u32) {
     // A panel the closed lid holds out follows the lid, which may open on trial.
     let noted = (state.outputs_mgmt.heads().iter())
         .filter(|h| h.enabled || !crate::power::lid_took(state, &h.name))
-        .map(|h| Noted {
-            vrr: state.vrr_policy.get(&h.name).copied(),
-            head: h.clone(),
-        })
+        .map(|h| Noted { vrr: state.vrr_policy.get(&h.name).copied(), head: h.clone() })
         .collect();
     let out = Timer::from_duration(held_for(seconds));
     let timer = state.handle.insert_source(out, |_, _, state| {
@@ -168,11 +159,7 @@ fn begin(state: &mut State, trial: RepriseOutputTrialV1, seconds: u32) {
         }
     };
     trial.started();
-    state.outputs_mgmt.trial.held = Some(Held {
-        trial,
-        noted,
-        timer,
-    });
+    state.outputs_mgmt.trial.held = Some(Held { trial, noted, timer });
 }
 
 /// Seconds, so no client holds the one trial for hours.
@@ -194,16 +181,10 @@ fn end(state: &mut State, keep: bool, tell: bool) {
     if keep {
         h.trial.ended(Reason::Kept);
         let refused = state.pin_refused();
-        state
-            .handle
-            .insert_idle(move |state| state.save_layout_after_trial(refused));
+        state.handle.insert_idle(move |state| state.save_layout_after_trial(refused));
         return;
     }
-    let p = PutBack {
-        noted: h.noted,
-        tell: tell.then_some(h.trial),
-        tries: 2,
-    };
+    let p = PutBack { noted: h.noted, tell: tell.then_some(h.trial), tries: 2 };
     put_back(state, p);
 }
 
@@ -223,9 +204,7 @@ fn put_back(state: &mut State, mut p: PutBack) {
         return put_back(state, p);
     }
     if ok {
-        state
-            .handle
-            .insert_idle(move |state| state.save_layout_after_trial(refused));
+        state.handle.insert_idle(move |state| state.save_layout_after_trial(refused));
     } else {
         log::warn!("output trial: the outputs could not be put back");
     }
@@ -245,10 +224,9 @@ fn put_back_once(state: &mut State, noted: &[Noted]) -> bool {
     };
     let mut config_vrr = Vec::new();
     for (name, req) in &mut reqs {
-        let (Some(n), Some(h)) = (
-            noted.iter().find(|n| n.head.name == *name),
-            heads.iter().find(|h| h.name == *name),
-        ) else {
+        let (Some(n), Some(h)) =
+            (noted.iter().find(|n| n.head.name == *name), heads.iter().find(|h| h.name == *name))
+        else {
             continue;
         };
         match vrr_back(n.vrr, state.vrr_policy.get(name).copied(), h.vrr_capable) {
@@ -418,10 +396,7 @@ mod tests {
         let mut h = Harness::new();
         let heads = ["DP-1", "DP-2"].map(|name| {
             let o = h.head(name, 1920, 1080);
-            o.add_mode(Mode {
-                size: (1280, 720).into(),
-                refresh: 60_000,
-            });
+            o.add_mode(Mode { size: (1280, 720).into(), refresh: 60_000 });
             o
         });
         h.state.test_modes = crate::backend::fake::Modes::Taken;
@@ -482,18 +457,12 @@ mod tests {
     fn a_kept_trial_stays_applied_and_is_saved() {
         let (mut h, a, _, mut c) = two_heads();
         let t = on_trial(&mut h, &mut c, &a);
-        assert!(
-            !saved(&mut h).contains("1280x720"),
-            "nothing saved on trial"
-        );
+        assert!(!saved(&mut h).contains("1280x720"), "nothing saved on trial");
         t.object.keep();
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "kept"]);
         assert_eq!(width(&a), 1280);
-        assert!(
-            saved(&mut h).contains("1280x720"),
-            "the kept mode is saved as an apply's is"
-        );
+        assert!(saved(&mut h).contains("1280x720"), "the kept mode is saved as an apply's is");
     }
 
     #[test]
@@ -508,10 +477,7 @@ mod tests {
         t.object.keep();
         h.roundtrip(&mut c);
         assert!(saved(&mut h).contains("1280x720"), "the kept mode is saved");
-        assert!(
-            !h.state.saved_layouts.owed,
-            "the save settles the owed layout"
-        );
+        assert!(!h.state.saved_layouts.owed, "the save settles the owed layout");
         assert_eq!(width(&a), 1280);
     }
 
@@ -617,11 +583,7 @@ mod tests {
         h.roundtrip(&mut other);
         let meanwhile = other.apply_mode("DP-2", 1280, 720);
         h.roundtrip(&mut other);
-        assert_eq!(
-            answered(&meanwhile),
-            Some("cancelled"),
-            "the put back goes first"
-        );
+        assert_eq!(answered(&meanwhile), Some("cancelled"), "the put back goes first");
         let next = other.begin_trial(15);
         h.roundtrip(&mut other);
         assert_eq!(next.heard(), ["busy"], "while the put back waits");
@@ -641,11 +603,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(t.heard(), ["started", "failed"]);
         assert_eq!(width(&a), 1280);
-        assert_eq!(
-            h.state.outputs_mgmt.trial.put_backs - before,
-            2,
-            "tried twice"
-        );
+        assert_eq!(h.state.outputs_mgmt.trial.put_backs - before, 2, "tried twice");
         let next = c.begin_trial(15);
         h.roundtrip(&mut c);
         assert_eq!(next.heard(), ["started"], "a failed trial holds nothing");
@@ -660,11 +618,7 @@ mod tests {
         h.state.test_modes = crate::backend::fake::Modes::TakenOnce;
         t.object.revert();
         h.roundtrip(&mut c);
-        assert_eq!(
-            (width(&a), width(&b)),
-            (1920, 1280),
-            "DP-1's modeset holds DP-2's"
-        );
+        assert_eq!((width(&a), width(&b)), (1920, 1280), "DP-1's modeset holds DP-2's");
         assert_eq!(t.heard(), ["started"], "the second try waits");
         crate::backend::fake::idle(&mut h.state);
         h.roundtrip(&mut c);
@@ -706,10 +660,8 @@ mod tests {
             });
             h.state.apply_output_config(&old);
         };
-        let switcher = |h: &mut Harness| {
-            h.state
-                .project(repriseconf::projection::Projection::Duplicate)
-        };
+        let switcher =
+            |h: &mut Harness| h.state.project(repriseconf::projection::Projection::Duplicate);
         let primary = |h: &mut Harness| assert!(h.state.set_primary("DP-2"));
         let paths = [
             ("an [[outputs]] reload", reload as fn(&mut Harness)),
@@ -739,14 +691,8 @@ mod tests {
         let t = on_trial(&mut h, &mut c, &a);
         c.apply_mode("DP-2", 1280, 720);
         h.roundtrip(&mut c);
-        a.delete_mode(Mode {
-            size: (1920, 1080).into(),
-            refresh: 60_000,
-        });
-        a.add_mode(Mode {
-            size: (2560, 1440).into(),
-            refresh: 60_000,
-        });
+        a.delete_mode(Mode { size: (1920, 1080).into(), refresh: 60_000 });
+        a.add_mode(Mode { size: (2560, 1440).into(), refresh: 60_000 });
         crate::outputmgmt::publish(&mut h.state);
         t.object.revert();
         h.roundtrip(&mut c);
@@ -759,10 +705,7 @@ mod tests {
         let mut h = Harness::new();
         let a = h.head("DP-1", 1920, 1080);
         for (w, ht, refresh) in [(1920, 1080, 60_001), (1280, 720, 60_000)] {
-            a.add_mode(Mode {
-                size: (w, ht).into(),
-                refresh,
-            });
+            a.add_mode(Mode { size: (w, ht).into(), refresh });
         }
         h.state.test_modes = crate::backend::fake::Modes::Taken;
         crate::outputmgmt::publish(&mut h.state);
@@ -780,33 +723,21 @@ mod tests {
         use crate::config::VrrPolicy::{Fullscreen, Off, On};
         // The policy output management set before the trial (None: the config's), and the one
         // set on trial (None: left alone). VRR runs at the begin and stops on trial each time.
-        let cases = [
-            (Some(Fullscreen), None),
-            (None, Some(On)),
-            (Some(On), Some(Off)),
-        ];
+        let cases = [(Some(Fullscreen), None), (None, Some(On)), (Some(On), Some(Off))];
         for (noted, set) in cases {
             let (mut h, a, _, mut c) = two_heads();
             h.state.test_vrr.capable = true;
-            h.state
-                .vrr_policy
-                .extend(noted.map(|p| ("DP-1".to_string(), p)));
+            h.state.vrr_policy.extend(noted.map(|p| ("DP-1".to_string(), p)));
             h.state.test_vrr.on = vec!["DP-1".into()];
             crate::outputmgmt::publish(&mut h.state);
             let t = on_trial(&mut h, &mut c, &a);
             h.state.test_vrr.on.clear();
-            h.state
-                .vrr_policy
-                .extend(set.map(|p| ("DP-1".to_string(), p)));
+            h.state.vrr_policy.extend(set.map(|p| ("DP-1".to_string(), p)));
             crate::outputmgmt::publish(&mut h.state);
             t.object.revert();
             h.roundtrip(&mut c);
             assert_eq!(t.heard(), ["started", "reverted"], "{noted:?}");
-            assert_eq!(
-                h.state.vrr_policy.get("DP-1").copied(),
-                noted,
-                "{noted:?} {set:?}"
-            );
+            assert_eq!(h.state.vrr_policy.get("DP-1").copied(), noted, "{noted:?} {set:?}");
             assert_eq!(width(&a), 1920);
         }
     }
@@ -815,14 +746,10 @@ mod tests {
     fn a_head_that_lost_adaptive_sync_on_trial_has_the_rest_put_back() {
         let (mut h, a, _, mut c) = two_heads();
         h.state.test_vrr.capable = true;
-        h.state
-            .vrr_policy
-            .insert("DP-1".into(), crate::config::VrrPolicy::On);
+        h.state.vrr_policy.insert("DP-1".into(), crate::config::VrrPolicy::On);
         h.state.sync_vrr();
         let t = on_trial(&mut h, &mut c, &a);
-        h.state
-            .vrr_policy
-            .insert("DP-1".into(), crate::config::VrrPolicy::Off);
+        h.state.vrr_policy.insert("DP-1".into(), crate::config::VrrPolicy::Off);
         h.state.test_vrr.capable = false;
         h.state.sync_vrr();
         crate::outputmgmt::publish(&mut h.state);
@@ -1044,8 +971,7 @@ mod tests {
     fn a_lid_shut_on_trial_leaves_the_panel_that_was_off_before_it_off() {
         use smithay::backend::input::SwitchState;
         let (mut h, panel, dp, mut c) = laptop();
-        h.state
-            .project(repriseconf::projection::Projection::Only(0));
+        h.state.project(repriseconf::projection::Projection::Only(0));
         h.roundtrip(&mut c);
         assert_eq!(h.state.scene.outputs(), std::slice::from_ref(&dp));
         let t = c.begin_trial(15);
@@ -1091,21 +1017,15 @@ mod tests {
     #[test]
     fn the_trial_global_is_offered_exactly_where_output_management_is() {
         let mut h = Harness::new();
-        let mut clients = [
-            h.connect(),
-            h.connect_sandboxed(),
-            h.connect_in_flatpak("org.example.App"),
-        ];
+        let mut clients =
+            [h.connect(), h.connect_sandboxed(), h.connect_in_flatpak("org.example.App")];
         for c in &mut clients {
             h.roundtrip(c);
         }
         let offered = clients
             .iter()
             .map(|c| {
-                (
-                    c.offered("zwlr_output_manager_v1"),
-                    c.offered("reprise_output_trial_manager_v1"),
-                )
+                (c.offered("zwlr_output_manager_v1"), c.offered("reprise_output_trial_manager_v1"))
             })
             .collect::<Vec<_>>();
         assert_eq!(offered, [(true, true), (false, false), (false, false)]);

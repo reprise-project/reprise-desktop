@@ -24,16 +24,8 @@ const BUTTONS: [Option<Button>; 14] = [
     Some(("fit", (title::VIEW, row::FIT), &["zoom-fit-best"])),
     Some(("actual", (title::VIEW, row::ACTUAL), &["zoom-original"])),
     None,
-    Some((
-        "rotateccw",
-        (title::IMAGE, row::ROTATE_CCW),
-        &["object-rotate-left"],
-    )),
-    Some((
-        "rotatecw",
-        (title::IMAGE, row::ROTATE_CW),
-        &["object-rotate-right"],
-    )),
+    Some(("rotateccw", (title::IMAGE, row::ROTATE_CCW), &["object-rotate-left"])),
+    Some(("rotatecw", (title::IMAGE, row::ROTATE_CW), &["object-rotate-right"])),
     None,
     Some((
         "slideshow",
@@ -41,11 +33,7 @@ const BUTTONS: [Option<Button>; 14] = [
         &["view-presentation", "media-playback-start"],
     )),
     None,
-    Some((
-        "delete",
-        (title::EDIT, row::DELETE),
-        &["edit-delete", "user-trash"],
-    )),
+    Some(("delete", (title::EDIT, row::DELETE), &["edit-delete", "user-trash"])),
 ];
 
 pub(crate) struct Chrome {
@@ -80,10 +68,8 @@ impl Viewer {
     }
 
     pub(crate) fn sync_toolbar(&mut self) {
-        let live: Vec<bool> = BUTTONS
-            .iter()
-            .map(|b| b.is_some_and(|(_, (t, r), _)| self.row_live(t, r)))
-            .collect();
+        let live: Vec<bool> =
+            BUTTONS.iter().map(|b| b.is_some_and(|(_, (t, r), _)| self.row_live(t, r))).collect();
         for (item, on) in self.tools.bar.items.iter_mut().zip(live) {
             if let Item::Button { enabled, .. } = item {
                 *enabled = on;
@@ -115,17 +101,7 @@ impl Viewer {
     pub(crate) fn draw_toolbar(&self, c: &mut Canvas, ctx: &Ctx, ch: &Chrome, paint: &Paint) {
         let (bar, px, band) = (&self.tools.bar, ctx.theme.fonts.size_px, ch.band);
         rebar::draw(c, paint, &rebar_of(&ctx.theme.controls()), ch.rebar);
-        toolbar::draw_fit(
-            c,
-            &ctx.text,
-            paint,
-            bar,
-            band,
-            &ch.fit,
-            bar.more_held,
-            None,
-            px,
-        );
+        toolbar::draw_fit(c, &ctx.text, paint, bar, band, &ch.fit, bar.more_held, None, px);
         rebar::draw_closing_line(c, paint, 0, ctx.size.0, ch.etch_y);
     }
 
@@ -133,9 +109,7 @@ impl Viewer {
     pub(crate) fn row_of(&self, i: usize) -> Option<(&str, Option<&str>)> {
         let (_, (t, r), _) = BUTTONS.get(i).copied().flatten()?;
         match &self.bar.menus[t][r] {
-            MenuItem::Entry {
-                label, shortcut, ..
-            } => Some((label, shortcut.as_deref())),
+            MenuItem::Entry { label, shortcut, .. } => Some((label, shortcut.as_deref())),
             _ => None,
         }
     }
@@ -146,9 +120,7 @@ impl Viewer {
     }
 
     pub(crate) fn button_index(id: &str) -> Option<usize> {
-        BUTTONS
-            .iter()
-            .position(|b| b.is_some_and(|(b, ..)| b == id))
+        BUTTONS.iter().position(|b| b.is_some_and(|(b, ..)| b == id))
     }
 
     pub(crate) fn button_row(i: usize) -> Option<(usize, usize)> {
@@ -164,10 +136,7 @@ impl Viewer {
             return;
         };
         let names: Vec<String> = (0..BUTTONS.len())
-            .map(|i| {
-                self.row_of(i)
-                    .map_or_else(String::new, |(name, _)| name.to_string())
-            })
+            .map(|i| self.row_of(i).map_or_else(String::new, |(name, _)| name.to_string()))
             .collect();
         let bar = &self.tools.bar;
         toolbar::access_fit(
@@ -222,12 +191,7 @@ impl Viewer {
             return Some(l.strip);
         }
         let ch = self.chrome(ctx)?;
-        Some(Rect::new(
-            0,
-            ch.rebar.y,
-            ch.rebar.width,
-            ch.bottom - ch.rebar.y,
-        ))
+        Some(Rect::new(0, ch.rebar.y, ch.rebar.width, ch.bottom - ch.rebar.y))
     }
 
     fn tool_at(&self, x: i32, y: i32, ctx: &Ctx) -> Option<usize> {
@@ -241,10 +205,7 @@ impl Viewer {
         let held = self.tools.release()?;
         let on = self.tool_at(x, y, ctx);
         match (on == Some(held), Viewer::button_row(held)) {
-            (true, Some((t, r))) => Some(Reply {
-                redraw: true,
-                ..self.command(t, r, ctx)
-            }),
+            (true, Some((t, r))) => Some(Reply { redraw: true, ..self.command(t, r, ctx) }),
             _ => Some(Reply::redraw()),
         }
     }

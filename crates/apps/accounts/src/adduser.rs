@@ -64,11 +64,7 @@ fn field(id: &'static str, y: i32, secret: bool) -> Item {
         id,
         Rect::new(FIELD_X, y, FIELD_W, FIELD_H),
         Control::Edit {
-            edit: if secret {
-                TextEdit::secret()
-            } else {
-                TextEdit::new("", false)
-            },
+            edit: if secret { TextEdit::secret() } else { TextEdit::new("", false) },
             first: Cell::new(0),
             enabled: true,
         },
@@ -111,12 +107,9 @@ pub fn suggest(full: &str) -> String {
 
 pub fn login_problem(login: &str, taken: &[String]) -> Option<String> {
     let mut chars = login.chars();
-    let first_ok = chars
-        .next()
-        .is_some_and(|c| c.is_ascii_lowercase() || c == '_');
-    let rest_ok = login
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+    let first_ok = chars.next().is_some_and(|c| c.is_ascii_lowercase() || c == '_');
+    let rest_ok =
+        login.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
     if login.is_empty() {
         Some(tr!("add-account-type-name"))
     } else if login.len() > LOGIN_MAX {
@@ -137,30 +130,14 @@ impl AddUser {
         let by = CLIENT.1 - X - BUTTON_H;
         let intro = tr!("add-account-intro");
         let items = vec![
-            Item::lines_at(
-                "intro",
-                X,
-                12,
-                CLIENT.0 - 2 * X,
-                &intro.lines().collect::<Vec<_>>(),
-            ),
+            Item::lines_at("intro", X, 12, CLIENT.0 - 2 * X, &intro.lines().collect::<Vec<_>>()),
             Item::label_at("full_l", X, 52, 100, &tr!("add-account-full-name")),
             field(FULL, 48, false),
             Item::label_at("login_l", X, 80, 100, &tr!("add-account-user-name")),
             field(LOGIN, 76, false),
-            Item::group(
-                "kind_g",
-                Rect::new(X, gy, CLIENT.0 - 2 * X, 94),
-                &tr!("add-account-type"),
-            ),
-            Item::radio(
-                "standard",
-                X + 12,
-                gy + 18,
-                &tr!("add-account-standard"),
-                "kind",
-            )
-            .checked(true),
+            Item::group("kind_g", Rect::new(X, gy, CLIENT.0 - 2 * X, 94), &tr!("add-account-type")),
+            Item::radio("standard", X + 12, gy + 18, &tr!("add-account-standard"), "kind")
+                .checked(true),
             desc(STANDARD_D, gy + 36, &tr!("props-standard-desc")),
             Item::radio(ADMIN, X + 12, gy + 54, &tr!("add-account-admin"), "kind"),
             desc(ADMIN_D, gy + 72, &tr!("props-admin-desc")),
@@ -169,37 +146,17 @@ impl AddUser {
                 Rect::new(X, py, CLIENT.0 - 2 * X, 92),
                 &tr!("add-account-password-group"),
             ),
-            Item::label_at(
-                "password_l",
-                X + 12,
-                py + 22,
-                96,
-                &tr!("add-account-password"),
-            ),
+            Item::label_at("password_l", X + 12, py + 22, 96, &tr!("add-account-password")),
             Item::new(
                 PASSWORD,
                 Rect::new(FIELD_X, py + 18, FIELD_W - 12, FIELD_H),
-                Control::Edit {
-                    edit: TextEdit::secret(),
-                    first: Cell::new(0),
-                    enabled: true,
-                },
+                Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
             ),
-            Item::label_at(
-                "confirm_l",
-                X + 12,
-                py + 48,
-                96,
-                &tr!("add-account-confirm"),
-            ),
+            Item::label_at("confirm_l", X + 12, py + 48, 96, &tr!("add-account-confirm")),
             Item::new(
                 CONFIRM,
                 Rect::new(FIELD_X, py + 44, FIELD_W - 12, FIELD_H),
-                Control::Edit {
-                    edit: TextEdit::secret(),
-                    first: Cell::new(0),
-                    enabled: true,
-                },
+                Control::Edit { edit: TextEdit::secret(), first: Cell::new(0), enabled: true },
             ),
             Item::check(AT_LOGIN, X + 12, py + 72, &tr!("add-account-at-login")),
             Item::label(HINT, Rect::new(X, HINT_Y, CLIENT.0 - 2 * X, HINT_H), ""),
@@ -251,16 +208,8 @@ impl AddUser {
     fn sync(&mut self) {
         let problem = self.problem();
         let typed = !self.text(FULL).is_empty() || !self.text(LOGIN).is_empty();
-        self.form.set_text(
-            HINT,
-            if typed {
-                problem.as_deref().unwrap_or("")
-            } else {
-                ""
-            },
-        );
-        self.form
-            .set_enabled(CREATE, problem.is_none() && !self.busy);
+        self.form.set_text(HINT, if typed { problem.as_deref().unwrap_or("") } else { "" });
+        self.form.set_enabled(CREATE, problem.is_none() && !self.busy);
     }
 
     /// Unless the user is an `admin`: Create's helper asks for an administrator's password.
@@ -375,10 +324,7 @@ mod tests {
         use reprisekit::raster::Canvas;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::FontConfig;
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let mut d = AddUser::new(vec!["jo".into()]);
         type_into(&mut d, FULL, "Jo Doe");
@@ -408,18 +354,12 @@ mod tests {
         let text = TextRenderer::load(&theme.fonts);
         let (u, px) = (theme.text, theme.fonts.size_px);
         let mut d = AddUser::new(Vec::new());
-        d.form.drawn_with(&Paint {
-            s: 1,
-            ..theme.paint()
-        });
+        d.form.drawn_with(&Paint { s: 1, ..theme.paint() });
         let (w, full) = u.size(CLIENT);
         d.fit.fit(&mut d.form, (w, full), &text, px);
         assert!(!d.fit.scrolls(&d.form), "the full client holds the form");
         type_into(&mut d, FULL, "Jo Doe");
-        assert_eq!(
-            d.problem().as_deref(),
-            Some("Type a password for the account.")
-        );
+        assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         d.fit.fit(&mut d.form, (w, full), &text, px);
         assert!(
             !d.fit.scrolls(&d.form),
@@ -430,10 +370,7 @@ mod tests {
         let bar = d.fit.bar(&d.form).expect("a bar down the fields");
         for id in [CREATE, CANCEL] {
             let r = u.rect(d.form.item(id).unwrap().rect);
-            assert!(
-                r.bottom() <= 464 && r.y > bar.bottom(),
-                "{id} {r:?} under {bar:?}"
-            );
+            assert!(r.bottom() <= 464 && r.y > bar.bottom(), "{id} {r:?} under {bar:?}");
         }
     }
 
@@ -449,17 +386,11 @@ mod tests {
         };
         let text = TextRenderer::load(&theme.fonts);
         let mut d = AddUser::new(Vec::new());
-        d.form.drawn_with(&Paint {
-            s: 1,
-            ..theme.paint()
-        });
+        d.form.drawn_with(&Paint { s: 1, ..theme.paint() });
         let client = theme.text.size(CLIENT);
         d.fit.fit(&mut d.form, client, &text, theme.fonts.size_px);
         type_into(&mut d, FULL, "Bob");
-        assert_eq!(
-            d.problem().as_deref(),
-            Some("Type a password for the account.")
-        );
+        assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         (d, theme, text)
     }
 
@@ -472,11 +403,7 @@ mod tests {
                 let (mut d, theme, text) = fitted_with_hint(look, size);
                 let hint = d.form.index_of(HINT).unwrap();
                 d.form.lay_out_notes(&text, 1, theme.fonts.size_px);
-                assert_eq!(
-                    d.form.ink_below(hint),
-                    0,
-                    "{case}: the hint's line holds it"
-                );
+                assert_eq!(d.form.ink_below(hint), 0, "{case}: the hint's line holds it");
                 assert!(!d.fit.scrolls(&d.form), "{case}: shown, nothing scrolls");
                 assert_eq!(d.fit.offset(), (0, 0), "{case}");
                 type_into(&mut d, PASSWORD, "pw12345!");
@@ -522,18 +449,11 @@ mod tests {
                 let theme = reprisekit::interfaces::theme_for(look).with_form_text(size);
                 let text = TextRenderer::load(&theme.fonts);
                 let mut d = AddUser::new(Vec::new());
-                d.form.drawn_with(&Paint {
-                    s: 1,
-                    ..theme.paint()
-                });
+                d.form.drawn_with(&Paint { s: 1, ..theme.paint() });
                 let (w, full) = theme.text.size(CLIENT);
-                d.fit
-                    .fit(&mut d.form, (w, full * 3 / 4), &text, theme.fonts.size_px);
+                d.fit.fit(&mut d.form, (w, full * 3 / 4), &text, theme.fonts.size_px);
                 let case = format!("{look:?} at {size}%");
-                assert!(
-                    d.fit.bar(&d.form).is_some(),
-                    "{case}: the fields scroll down"
-                );
+                assert!(d.fit.bar(&d.form).is_some(), "{case}: the fields scroll down");
                 assert_eq!(d.fit.hbar(&d.form), None, "{case}: and not across");
             }
         }
@@ -551,17 +471,11 @@ mod tests {
     fn user_names_follow_the_login_rules() {
         let taken = vec!["jo".to_string()];
         assert_eq!(login_problem("sam_2-b", &taken), None);
-        assert_eq!(
-            login_problem("jo", &taken).as_deref(),
-            Some("That user name is taken.")
-        );
+        assert_eq!(login_problem("jo", &taken).as_deref(), Some("That user name is taken."));
         assert!(login_problem("Sam", &taken).is_some());
         assert!(login_problem("2sam", &taken).is_some());
         assert!(login_problem(&"a".repeat(33), &taken).is_some());
-        assert_eq!(
-            login_problem("", &taken),
-            Some(tr!("add-account-type-name"))
-        );
+        assert_eq!(login_problem("", &taken), Some(tr!("add-account-type-name")));
     }
 
     #[test]
@@ -570,10 +484,7 @@ mod tests {
         assert!(!create_live(&d));
         type_into(&mut d, FULL, "Sam Lee");
         assert_eq!(d.text(LOGIN), "sam", "filled in from the full name");
-        assert_eq!(
-            d.problem().as_deref(),
-            Some("Type a password for the account.")
-        );
+        assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         type_into(&mut d, PASSWORD, "pw12345!");
         type_into(&mut d, CONFIRM, "pw12345?");
         assert_eq!(d.problem().as_deref(), Some("The passwords do not match."));
@@ -628,11 +539,7 @@ mod tests {
         d.set_busy(true);
         d.set_busy(false);
         d.set_taken(vec![d.text(LOGIN).to_string()]);
-        assert_eq!(
-            d.form.focus(),
-            None,
-            "a login the failed job made greys Create again"
-        );
+        assert_eq!(d.form.focus(), None, "a login the failed job made greys Create again");
         let ev = d.form.key(form::Key::Enter);
         assert_eq!(d.event(ev), Outcome::None, "and Enter cancels nothing");
     }
@@ -651,10 +558,7 @@ mod tests {
         assert_eq!(d.text(LOGIN), "lee", "a typed user name stays");
         tick(&mut d, AT_LOGIN);
         tick(&mut d, ADMIN);
-        assert_eq!(
-            d.problem().as_deref(),
-            Some("Type a password for the account.")
-        );
+        assert_eq!(d.problem().as_deref(), Some("Type a password for the account."));
         assert!(!create_live(&d));
         assert_eq!(d.event(form::Event::Default), Outcome::None);
         type_into(&mut d, PASSWORD, "first-pw1");

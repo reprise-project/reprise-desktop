@@ -16,16 +16,12 @@ fn delete_badge_pins_at_scale_1_and_2() {
 #[test]
 fn a_message_box_focuses_its_default_button_and_reads_its_text() {
     use reprisekit::access::accesskit::Role;
-    let (t, focus) = tree_of(&Dialog::key_aid_prompt(
-        crate::keyfilter::Aid::StickyKeys,
-        true,
-    ));
+    let (t, focus) = tree_of(&Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, true));
     let yes = t.get(focus).unwrap();
     assert_eq!(yes.role(), Role::DefaultButton);
     assert_eq!(yes.label(), Some("Yes"));
     assert!(
-        t.nodes()
-            .any(|(_, n)| n.value().is_some_and(|v| v.contains("Turn on StickyKeys?"))),
+        t.nodes().any(|(_, n)| n.value().is_some_and(|v| v.contains("Turn on StickyKeys?"))),
         "the text is there"
     );
     let (t, focus) = tree_of(&turn_off());
@@ -39,22 +35,11 @@ fn wrap_breaks_on_words_and_inside_words_too_long_for_a_line() {
     let text = TextRenderer::load(&FontConfig::default());
     let px = 11;
     let one = text.measure("aaaa", false, px);
-    assert_eq!(
-        wrap(&text, "aaaa bbbb cccc", one, px),
-        vec!["aaaa", "bbbb", "cccc"]
-    );
+    assert_eq!(wrap(&text, "aaaa bbbb cccc", one, px), vec!["aaaa", "bbbb", "cccc"]);
     let all = text.measure("aaaa bbbb cccc", false, px);
+    assert_eq!(wrap(&text, "aaaa bbbb cccc", all, px), vec!["aaaa bbbb cccc"]);
     assert_eq!(
-        wrap(&text, "aaaa bbbb cccc", all, px),
-        vec!["aaaa bbbb cccc"]
-    );
-    assert_eq!(
-        wrap(
-            &text,
-            "toolongtofit",
-            text.measure("toolong", false, px),
-            px
-        ),
+        wrap(&text, "toolongtofit", text.measure("toolong", false, px), px),
         vec!["toolong", "tofit"]
     );
     assert!(wrap(&text, "   ", 100, px).is_empty());
@@ -84,10 +69,7 @@ fn layout_stacks_text_field_and_buttons() {
         matches!(hit, Some(DialogHit::Control(h)) if d.form().unwrap().form.items[h.item].id == "btn1"),
         "Cancel: {hit:?}"
     );
-    assert_eq!(
-        l.hit(&d, b.x - 1, b.y + 1, &text, theme.fonts.size_px),
-        None
-    );
+    assert_eq!(l.hit(&d, b.x - 1, b.y + 1, &text, theme.fonts.size_px), None);
     assert!(l.help.is_some() && l.drop.is_some());
     let mut c = yes_no("New Text Document");
     let l = laid(&theme, &text, &mut c);
@@ -105,34 +87,24 @@ fn confirm_delete_icons_asks_about_the_places_then_the_files() {
     let theme = Theme::default();
     let text = tahoma();
     let hide = vec!["home".to_string()];
-    let files = vec![
-        std::path::PathBuf::from("/d/a.txt"),
-        std::path::PathBuf::from("/d/b.txt"),
-    ];
+    let files = vec![std::path::PathBuf::from("/d/a.txt"), std::path::PathBuf::from("/d/b.txt")];
     let mut d = Dialog::confirm_delete_icons(hide.clone(), files.clone());
     assert_eq!(d.title, "Confirm Delete");
     let l = laid(&theme, &text, &mut d);
     let gaps: Vec<i32> = l.lines.windows(2).map(|w| w[1].0.y - w[0].0.y).collect();
     assert!(gaps.iter().all(|&g| g == LINE_H), "{gaps:?}");
-    let blanks: Vec<usize> = (l.lines.iter().enumerate())
-        .filter_map(|(i, (_, s))| s.is_empty().then_some(i))
-        .collect();
+    let blanks: Vec<usize> =
+        (l.lines.iter().enumerate()).filter_map(|(i, (_, s))| s.is_empty().then_some(i)).collect();
     assert!(
         blanks.len() == 1 && blanks[0] > 0 && blanks[0] < l.lines.len() - 1,
         "one blank line under the question: {blanks:?}"
     );
     assert_eq!(l.buttons[0].y, l.lines.last().unwrap().0.bottom() + 17);
-    let yes = Outcome::DeleteIcons {
-        hide,
-        files: files.clone(),
-    };
+    let yes = Outcome::DeleteIcons { hide, files: files.clone() };
     assert_eq!(d.key(Key::Enter), yes);
     assert_eq!(
         d.key(Key::Edit(EditKey::Insert("n".into()))),
-        Outcome::DeleteIcons {
-            hide: Vec::new(),
-            files
-        }
+        Outcome::DeleteIcons { hide: Vec::new(), files }
     );
     assert_eq!(d.key(Key::Escape), Outcome::Close);
 
@@ -151,18 +123,9 @@ fn confirm_delete_icons_asks_about_the_places_then_the_files() {
 fn confirm_deletes() -> Vec<(&'static str, Dialog)> {
     use crate::desktop::Place;
     vec![
-        (
-            "computer",
-            Dialog::confirm_hide(Place::Computer, "Computer"),
-        ),
-        (
-            "documents",
-            Dialog::confirm_hide(Place::Documents, "Documents"),
-        ),
-        (
-            "icons",
-            Dialog::confirm_delete_icons(vec!["computer".into()], Vec::new()),
-        ),
+        ("computer", Dialog::confirm_hide(Place::Computer, "Computer")),
+        ("documents", Dialog::confirm_hide(Place::Documents, "Documents")),
+        ("icons", Dialog::confirm_delete_icons(vec!["computer".into()], Vec::new())),
         (
             "icons and files",
             Dialog::confirm_delete_icons(vec!["computer".into()], vec!["/d/a".into()]),
@@ -177,30 +140,18 @@ fn confirm_delete_wraps_at_the_message_box_cap() {
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for pct in [100, 150, 200] {
             let theme = reprisekit::interfaces::theme_for(i).with_text_size(pct);
-            let (px, cap) = (
-                theme.fonts.size_px,
-                theme.text.len(reprisekit::controls::msgbox::WRAP_W),
-            );
+            let (px, cap) =
+                (theme.fonts.size_px, theme.text.len(reprisekit::controls::msgbox::WRAP_W));
             for (name, mut d) in confirm_deletes() {
                 let at = format!("{}, {pct}%, {name}", i.as_str());
                 let l = laid(&theme, &text, &mut d);
                 let client = l.frame.expect("a framed dialog").client;
-                assert!(
-                    client.width <= cap,
-                    "{at}: {} px within {cap}",
-                    client.width
-                );
+                assert!(client.width <= cap, "{at}: {} px within {cap}", client.width);
                 for (r, line) in &l.lines {
-                    assert!(
-                        text.measure(line, false, px) <= r.width,
-                        "{at}: {line:?} fits"
-                    );
+                    assert!(text.measure(line, false, px) <= r.width, "{at}: {line:?} fits");
                 }
                 let (first, last) = (l.buttons[0], l.buttons[l.buttons.len() - 1]);
-                assert!(
-                    first.x > client.x && last.right() < client.right(),
-                    "{at}: buttons"
-                );
+                assert!(first.x > client.x && last.right() < client.right(), "{at}: buttons");
             }
         }
     }
@@ -260,10 +211,7 @@ fn confirm_hide_fits_its_text() {
     let yes = Outcome::HideSystemIcon("computer".into());
     assert_eq!(d.key(Key::Enter), yes);
     assert_eq!(d.key(Key::Edit(EditKey::Insert("y".into()))), yes);
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("n".into()))),
-        Outcome::Close
-    );
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("n".into()))), Outcome::Close);
     assert_eq!(d.key(Key::Escape), Outcome::Close);
     let folder_restore = Some(
         "The contents of the folder will not be deleted. You can restore this icon \
@@ -274,19 +222,7 @@ fn confirm_hide_fits_its_text() {
     let mut docs = Dialog::confirm_hide(Place::Documents, "Documents");
     assert_eq!(docs.text.split("\n\n").nth(1), folder_restore);
     let l = laid(&theme, &text, &mut docs);
-    let c = draw_at(
-        &theme,
-        &text,
-        &l,
-        None,
-        None,
-        &docs,
-        None,
-        Cues::ALL,
-        true,
-        None,
-        None,
-    );
+    let c = draw_at(&theme, &text, &l, None, None, &docs, None, Cues::ALL, true, None, None);
     let red = Color::rgb(255, 0, 0).argb();
     assert_eq!(c.get(14 + 3, 33 + 25), red);
     assert_eq!(c.get(14 + 8, 33 + 22), Color::rgb(255, 255, 255).argb());
@@ -298,10 +234,7 @@ fn disabled_button_is_inert() {
     let mut d = log_off();
     assert!(!d.buttons[0].enabled);
     assert_eq!(d.press(0), Outcome::Nothing);
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("s".into()))),
-        Outcome::Nothing
-    );
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("s".into()))), Outcome::Nothing);
     assert_eq!(d.press(1), Outcome::Act(Action::Lock));
     assert_eq!(d.press(2), Outcome::Act(Action::Exit));
     assert_eq!(d.press(3), Outcome::Close);
@@ -329,16 +262,10 @@ fn keys_move_the_focus_along_a_message_boxs_buttons() {
     d.key(Key::Up);
     assert_eq!(focused(&d), Some("btn0"), "Up stops at End Now");
     // The view sends Left and Right as editing keys.
-    let right = EditKey::Right {
-        select: false,
-        word: false,
-    };
+    let right = EditKey::Right { select: false, word: false };
     d.key(Key::Edit(right));
     assert_eq!(focused(&d), Some("btn1"), "Right moves on to Cancel");
-    let left = EditKey::Left {
-        select: false,
-        word: false,
-    };
+    let left = EditKey::Left { select: false, word: false };
     d.key(Key::Edit(left));
     assert_eq!(focused(&d), Some("btn0"), "Left moves back to End Now");
     let (t, focus) = tree_of(&d);
@@ -357,11 +284,7 @@ fn keys_move_the_focus_along_a_message_boxs_buttons() {
     let mut aid = Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false);
     aid.fit(&theme, &text, 1);
     aid.key(Key::Tab { back: true });
-    assert_eq!(
-        focused(&aid),
-        Some("btn1"),
-        "Shift+Tab skips the greyed Settings..."
-    );
+    assert_eq!(focused(&aid), Some("btn1"), "Shift+Tab skips the greyed Settings...");
 }
 
 #[test]
@@ -376,16 +299,10 @@ fn space_presses_a_message_boxs_focused_button() {
     assert_eq!(box_().key(space()), Outcome::Close, "Space presses Cancel");
     let mut d = box_();
     d.key(Key::Tab { back: false });
-    assert_eq!(
-        d.key(space()),
-        Outcome::EndProgram(crate::hang::Proc::bare(4321))
-    );
+    assert_eq!(d.key(space()), Outcome::EndProgram(crate::hang::Proc::bare(4321)));
     let mut d = box_();
     d.key(Key::Tab { back: false });
-    assert_eq!(
-        d.key(Key::Space),
-        Outcome::EndProgram(crate::hang::Proc::bare(4321))
-    );
+    assert_eq!(d.key(Key::Space), Outcome::EndProgram(crate::hang::Proc::bare(4321)));
 
     let mut run = Dialog::run(&[]);
     run.fit(&Theme::default(), &tahoma(), 1);
@@ -407,10 +324,7 @@ fn end_program_lays_out_its_template() {
     assert_eq!(tops, vec![35, 74, 87, 120, 133]);
     assert!(l.lines.iter().all(|(r, _)| r.x == 58 && r.right() == 336));
     assert_eq!(l.lines[0].1, "This program has stopped responding.");
-    assert_eq!(
-        l.buttons,
-        vec![Rect::new(188, 204, 69, 23), Rect::new(266, 204, 69, 23),]
-    );
+    assert_eq!(l.buttons, vec![Rect::new(188, 204, 69, 23), Rect::new(266, 204, 69, 23),]);
     assert_eq!(d.key(Key::Enter), Outcome::Close);
     assert_eq!(d.key(Key::Escape), Outcome::Close);
     assert_eq!(
@@ -453,32 +367,13 @@ fn end_program_sets_its_text_and_buttons_in_the_second_dialog_font() {
     let got: Vec<&str> = l.lines.iter().map(|(_, s)| s.as_str()).collect();
     assert_eq!(
         got,
-        want.iter()
-            .filter(|s| !s.text.is_empty())
-            .map(|s| &*s.text)
-            .collect::<Vec<_>>()
+        want.iter().filter(|s| !s.text.is_empty()).map(|s| &*s.text).collect::<Vec<_>>()
     );
     assert!(l.lines.iter().all(|(r, _)| r.x == 57), "{:?}", l.lines);
-    let ui = laid(
-        &theme,
-        &TextRenderer::load(&FontConfig::default()),
-        &mut d.clone(),
-    );
+    let ui = laid(&theme, &TextRenderer::load(&FontConfig::default()), &mut d.clone());
     assert!(ui.lines.iter().all(|(r, _)| r.x == 58), "{:?}", ui.lines);
     assert_eq!(l.buttons[0], Rect::new(188, 204, 69, 23));
-    let c = draw_at(
-        &theme,
-        &text,
-        &l,
-        None,
-        None,
-        &d,
-        None,
-        Cues::NONE,
-        true,
-        None,
-        None,
-    );
+    let c = draw_at(&theme, &text, &l, None, None, &d, None, Cues::NONE, true, None, None);
     let b = l.buttons[0].inset(3);
     let pens: Vec<i32> = (b.x..b.right())
         .filter(|&x| (b.y..b.bottom()).any(|y| c.get(x, y) == 0xFF00_0000))
@@ -492,11 +387,7 @@ fn a_key_aid_prompt_asks_on_its_fixed_template() {
     use crate::keyfilter::Aid;
     let theme = Theme::default();
     let text = tahoma();
-    for (aid, lines) in [
-        (Aid::StickyKeys, 6),
-        (Aid::SlowKeys, 7),
-        (Aid::MouseKeys, 6),
-    ] {
+    for (aid, lines) in [(Aid::StickyKeys, 6), (Aid::SlowKeys, 7), (Aid::MouseKeys, 6)] {
         let mut d = Dialog::key_aid_prompt(aid, true);
         assert_eq!(d.title, aid.name());
         assert_eq!(d.placement, Placement::CenterAs(180));
@@ -510,11 +401,7 @@ fn a_key_aid_prompt_asks_on_its_fixed_template() {
         let y = h - 34;
         assert_eq!(
             l.buttons,
-            vec![
-                Rect::new(78, y, 75, 23),
-                Rect::new(165, y, 75, 23),
-                Rect::new(252, y, 75, 23),
-            ]
+            vec![Rect::new(78, y, 75, 23), Rect::new(165, y, 75, 23), Rect::new(252, y, 75, 23),]
         );
         assert_eq!(d.key(Key::Enter), Outcome::TurnOn(aid));
         assert_eq!(d.key(Key::Escape), Outcome::Close);
@@ -570,16 +457,10 @@ fn the_login_screens_key_aid_prompts_leave_out_the_shortcut_setting() {
             "no line points at the greyed Settings..., got {:?}",
             d.text
         );
-        assert!(
-            d.text.contains("To leave it off, click No."),
-            "{:?}",
-            d.text
-        );
+        assert!(d.text.contains("To leave it off, click No."), "{:?}", d.text);
         let session = Dialog::key_aid_prompt(aid, true);
         assert!(
-            session
-                .text
-                .ends_with("To turn off this shortcut, click Settings..."),
+            session.text.ends_with("To turn off this shortcut, click Settings..."),
             "{:?}",
             session.text
         );
@@ -619,10 +500,7 @@ fn a_key_aid_prompt_without_settings_greys_settings_and_leaves_s_inert() {
     assert_eq!(label, "&Settings...");
     assert!(!live, "Settings... is greyed");
     assert_eq!(click_button(&mut d, &l, 2, &text), Outcome::Nothing);
-    assert_eq!(
-        d.key(Key::Edit(EditKey::Insert("s".into()))),
-        Outcome::Nothing
-    );
+    assert_eq!(d.key(Key::Edit(EditKey::Insert("s".into()))), Outcome::Nothing);
     assert_eq!(d.key(Key::Enter), Outcome::TurnOn(Aid::StickyKeys));
 }
 
@@ -636,10 +514,7 @@ fn the_script_question_cancels_on_enter_and_offers_both_ways_to_run_and_notepad(
     let l = laid(&theme, &text, &mut d);
     let buttons = d.message_buttons();
     let labels: Vec<&str> = buttons.iter().map(|b| b.0.as_str()).collect();
-    assert_eq!(
-        labels,
-        ["Run in &Terminal", "&Run", "Open in &Notepad", "Cancel"]
-    );
+    assert_eq!(labels, ["Run in &Terminal", "&Run", "Open in &Notepad", "Cancel"]);
     assert_eq!(d.key(Key::Enter), Outcome::Close, "Cancel is the default");
     let runs = [Some(ScriptOpen::Terminal), Some(ScriptOpen::Run), None];
     for (i, run) in runs.into_iter().enumerate() {
@@ -712,10 +587,7 @@ fn a_press_moves_the_focus_and_default_to_the_pressed_button() {
     let mount = t.get(focus).unwrap();
     assert_eq!(mount.label(), Some("Mount"));
     assert_eq!(mount.role(), Role::DefaultButton);
-    let cancel = t
-        .nodes()
-        .find(|(_, n)| n.label() == Some("Cancel"))
-        .unwrap();
+    let cancel = t.nodes().find(|(_, n)| n.label() == Some("Cancel")).unwrap();
     assert_eq!(cancel.1.role(), Role::Button);
     assert_eq!(d.key(Key::Enter), Outcome::MountImage(path));
 }
@@ -750,10 +622,7 @@ fn a_press_on_runs_button_takes_the_focus_from_the_field() {
     let mut d = Dialog::run(&history());
     let l = laid(&theme, &text, &mut d);
     let r = l.buttons[1];
-    d.click(
-        l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px),
-        false,
-    );
+    d.click(l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px), false);
     assert_eq!(focused(&d), Some("btn1"));
     d.hover(None, (0, 0), true);
     assert_eq!(d.release(None), Outcome::Redraw);
@@ -767,10 +636,7 @@ fn a_press_on_a_greyed_button_keeps_the_focus() {
     let mut d = Dialog::key_aid_prompt(crate::keyfilter::Aid::StickyKeys, false);
     let l = laid(&theme, &text, &mut d);
     let r = l.buttons[2];
-    d.click(
-        l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px),
-        false,
-    );
+    d.click(l.hit(&d, r.x + 2, r.y + 2, &text, theme.fonts.size_px), false);
     assert_eq!(focused(&d), Some("btn0"));
 }
 

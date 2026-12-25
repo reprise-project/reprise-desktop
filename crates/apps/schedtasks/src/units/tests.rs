@@ -11,11 +11,7 @@ fn task() -> NewTask {
 }
 
 fn own(dir: &Path) -> Folders {
-    Folders {
-        own: dir.into(),
-        search: vec![],
-        runs: None,
-    }
+    Folders { own: dir.into(), search: vec![], runs: None }
 }
 
 fn args(v: &[&str]) -> Vec<String> {
@@ -71,11 +67,7 @@ fn arguments_split_as_a_shell_splits_them() {
     assert_eq!(split_args(r#"a"b"'c'"#), Ok(args(&["abc"])));
     assert_eq!(split_args("\"open"), Err(Problem::Quote));
     assert_eq!(split_args("'open"), Err(Problem::Quote));
-    assert_eq!(
-        split_args(r"a\"),
-        Err(Problem::Quote),
-        "a lone \\ at the end"
-    );
+    assert_eq!(split_args(r"a\"), Err(Problem::Quote), "a lone \\ at the end");
     assert_eq!(
         split_args("Rapport\u{a0}final\tx\ny"),
         Ok(args(&["Rapport\u{a0}final", "x", "y"])),
@@ -91,25 +83,14 @@ fn every_exec_start_word_is_quoted_and_escaped() {
         Ok(r#":"/opt/My App/run" "a b" "-x""#.into())
     );
     assert_eq!(
-        exec(
-            "/bin/echo",
-            &[r#"say "hi""#, r"a\b", "%h", "$HOME", "${X}", ";", ""]
-        ),
+        exec("/bin/echo", &[r#"say "hi""#, r"a\b", "%h", "$HOME", "${X}", ";", ""]),
         Ok(r#":"/bin/echo" "say \"hi\"" "a\\b" "%%h" "$HOME" "${X}" ";" """#.into()),
         "quotes, backslashes, specifiers, variables and a lone ; stay literal"
     );
-    assert_eq!(
-        exec("/home/u/bin/cost$calc", &[]),
-        Ok(r#":"/home/u/bin/cost$calc""#.into())
-    );
+    assert_eq!(exec("/home/u/bin/cost$calc", &[]), Ok(r#":"/home/u/bin/cost$calc""#.into()));
     assert_eq!(exec("echo", &[]), Err(Problem::Program), "not absolute");
     assert_eq!(exec("-/bin/echo", &[]), Err(Problem::Program), "a prefix");
-    for odd in [
-        "/usr//bin/echo",
-        "/opt/./tool",
-        "/usr/bin/../bin/echo",
-        "/bin/echo/",
-    ] {
+    for odd in ["/usr//bin/echo", "/opt/./tool", "/usr/bin/../bin/echo", "/bin/echo/"] {
         assert_eq!(exec(odd, &[]), Err(Problem::Program), "{odd}");
     }
     for odd in [
@@ -134,42 +115,19 @@ fn every_exec_start_word_is_quoted_and_escaped() {
 #[test]
 fn each_schedule_maps_to_one_timer_setting() {
     let at = (9, 5);
-    assert_eq!(
-        Schedule::Daily { at }.setting(),
-        "OnCalendar=*-*-* 09:05:00"
-    );
-    assert_eq!(
-        Schedule::Weekdays { at }.setting(),
-        "OnCalendar=Mon..Fri *-*-* 09:05:00"
-    );
-    assert_eq!(
-        Schedule::Weekly { day: 4, at }.setting(),
-        "OnCalendar=Fri *-*-* 09:05:00"
-    );
-    assert_eq!(
-        Schedule::Monthly {
-            day: 3,
-            at: (23, 0)
-        }
-        .setting(),
-        "OnCalendar=*-*-03 23:00:00"
-    );
+    assert_eq!(Schedule::Daily { at }.setting(), "OnCalendar=*-*-* 09:05:00");
+    assert_eq!(Schedule::Weekdays { at }.setting(), "OnCalendar=Mon..Fri *-*-* 09:05:00");
+    assert_eq!(Schedule::Weekly { day: 4, at }.setting(), "OnCalendar=Fri *-*-* 09:05:00");
+    assert_eq!(Schedule::Monthly { day: 3, at: (23, 0) }.setting(), "OnCalendar=*-*-03 23:00:00");
     let month_end = Schedule::MonthEnd { at };
     assert_eq!(month_end.setting(), "OnCalendar=*-*~01 09:05:00");
     assert_eq!(Schedule::parse(&month_end.setting()), Some(month_end));
     assert_eq!(
-        Schedule::Once {
-            date: (2027, 1, 31),
-            at: (0, 30)
-        }
-        .setting(),
+        Schedule::Once { date: (2027, 1, 31), at: (0, 30) }.setting(),
         "OnCalendar=2027-01-31 00:30:00"
     );
     assert_eq!(Schedule::Hourly.setting(), "OnCalendar=*-*-* *:00:00");
-    assert_eq!(
-        Schedule::Minutes { every: 15 }.setting(),
-        "OnCalendar=*-*-* *:00/15:00"
-    );
+    assert_eq!(Schedule::Minutes { every: 15 }.setting(), "OnCalendar=*-*-* *:00/15:00");
     assert_eq!(Schedule::AtLogOn.setting(), "OnStartupSec=30s");
     assert_eq!(Schedule::AtStartup.setting(), "OnStartupSec=30s");
 }
@@ -178,10 +136,7 @@ const NOTIFIER: &str = "/usr/bin/reprise-schedtasks";
 
 #[test]
 fn an_at_startup_task_is_skipped_by_its_stamp_and_stamped_before_each_run() {
-    let t = NewTask {
-        schedule: Schedule::AtStartup,
-        ..task()
-    };
+    let t = NewTask { schedule: Schedule::AtStartup, ..task() };
     let (service, timer) = texts(&t, Some(Path::new(NOTIFIER))).unwrap();
     assert_eq!(
         service,
@@ -199,10 +154,7 @@ fn an_at_startup_task_is_skipped_by_its_stamp_and_stamped_before_each_run() {
 
 #[test]
 fn a_task_that_makes_up_missed_runs_has_its_timer_and_not_its_run_wait_for_the_desktop() {
-    let t = NewTask {
-        run_missed: true,
-        ..task()
-    };
+    let t = NewTask { run_missed: true, ..task() };
     let (service, timer) = texts(&t, Some(Path::new(NOTIFIER))).unwrap();
     let wait = "reprise-tasks-wait.service";
     let want = format!(
@@ -220,11 +172,8 @@ fn a_task_that_makes_up_missed_runs_has_its_timer_and_not_its_run_wait_for_the_d
         assert!(shipped.lines().any(|l| l == line), "{line}: {shipped}");
     }
     for schedule in [Schedule::AtLogOn, Schedule::AtStartup] {
-        let [plain, ticked] = [false, true].map(|run_missed| NewTask {
-            schedule,
-            run_missed,
-            ..task()
-        });
+        let [plain, ticked] =
+            [false, true].map(|run_missed| NewTask { schedule, run_missed, ..task() });
         let texts = |t| texts(t, Some(Path::new(NOTIFIER)));
         assert_eq!(texts(&ticked), texts(&plain), "{schedule:?}");
     }
@@ -243,10 +192,7 @@ fn a_managers_age_is_read_past_an_odd_command_name() {
 
 #[test]
 fn an_at_startup_task_needs_a_helper_it_can_run() {
-    let t = NewTask {
-        schedule: Schedule::AtStartup,
-        ..task()
-    };
+    let t = NewTask { schedule: Schedule::AtStartup, ..task() };
     for helper in [None, Some(Path::new("/opt/x[1]/reprise-schedtasks"))] {
         assert_eq!(texts(&t, helper), Err(Problem::Helper), "{helper:?}");
         assert_eq!(check(&t, helper), Err(Problem::Helper), "{helper:?}");
@@ -257,28 +203,13 @@ fn an_at_startup_task_needs_a_helper_it_can_run() {
 
 #[test]
 fn an_awkward_name_never_reaches_the_stamp_lines_and_reads_back() {
-    for name in [
-        "Back up \"my\" files",
-        "100% done",
-        "$HOME and ${x}",
-        "it's %N %b",
-    ] {
-        let t = NewTask {
-            name: name.into(),
-            schedule: Schedule::AtStartup,
-            ..task()
-        };
+    for name in ["Back up \"my\" files", "100% done", "$HOME and ${x}", "it's %N %b"] {
+        let t = NewTask { name: name.into(), schedule: Schedule::AtStartup, ..task() };
         let (service, timer) = texts(&t, Some(Path::new(NOTIFIER))).unwrap();
         for key in ["ConditionPathExists=", "ExecStartPre="] {
             let line = service.lines().find(|l| l.starts_with(key)).unwrap();
-            assert!(
-                line.ends_with("%N.%b") || line.ends_with("\"%N\" \"%b\""),
-                "{line}"
-            );
-            assert!(
-                !line.contains("Back") && !line.contains("HOME"),
-                "{name}: {line}"
-            );
+            assert!(line.ends_with("%N.%b") || line.ends_with("\"%N\" \"%b\""), "{line}");
+            assert!(!line.contains("Back") && !line.contains("HOME"), "{name}: {line}");
         }
         assert_eq!(parse(&service, &timer).as_ref(), Some(&t), "{name}");
     }
@@ -287,24 +218,15 @@ fn an_awkward_name_never_reaches_the_stamp_lines_and_reads_back() {
 #[test]
 fn a_log_on_pair_with_a_stamp_step_reads_as_at_startup_and_one_without_as_at_log_on() {
     let notifier = Some(Path::new(NOTIFIER));
-    let logon = NewTask {
-        schedule: Schedule::AtLogOn,
-        ..task()
-    };
+    let logon = NewTask { schedule: Schedule::AtLogOn, ..task() };
     let (service, timer) = texts(&logon, notifier).unwrap();
     assert_eq!(parse(&service, &timer), Some(logon.clone()));
-    let startup = NewTask {
-        schedule: Schedule::AtStartup,
-        ..logon
-    };
+    let startup = NewTask { schedule: Schedule::AtStartup, ..logon };
     let (service, timer) = texts(&startup, notifier).unwrap();
     assert_eq!(parse(&service, &timer), Some(startup));
     for changed in [
         service.replace("\"%N\"", "\"reprise-task-x\""),
-        service.replace(
-            &format!("ExecStartPre=:\"{NOTIFIER}"),
-            "ExecStartPre=:\"/bin/true",
-        ),
+        service.replace(&format!("ExecStartPre=:\"{NOTIFIER}"), "ExecStartPre=:\"/bin/true"),
         service.replace("--once-per-boot", "--failed"),
         service.replace("ConditionPathExists=!", "ConditionPathExists="),
     ] {
@@ -321,29 +243,20 @@ fn a_run_stamps_its_boot_and_drops_its_other_stamps_only() {
     let dir = tmp.path().join("state dir/reprise/schedtasks");
     let stem = "reprise-task-x";
     std::fs::create_dir_all(&dir).unwrap();
-    for name in [
-        format!("{stem}.{EARLIER}"),
-        format!("{stem}-2.{EARLIER}"),
-        format!("{stem}.notes"),
-    ] {
+    for name in
+        [format!("{stem}.{EARLIER}"), format!("{stem}-2.{EARLIER}"), format!("{stem}.notes")]
+    {
         std::fs::write(dir.join(name), "").unwrap();
     }
     stamp_run(&dir, stem, BOOT).unwrap();
     assert_eq!(
         names(&dir),
-        [
-            format!("{stem}-2.{EARLIER}"),
-            format!("{stem}.{BOOT}"),
-            format!("{stem}.notes"),
-        ],
+        [format!("{stem}-2.{EARLIER}"), format!("{stem}.{BOOT}"), format!("{stem}.notes"),],
         "this boot's stamp; another task's and a file of another form stay"
     );
     stamp_run(&dir, stem, BOOT).unwrap();
     forget_runs(&dir, stem, None).unwrap();
-    assert_eq!(
-        names(&dir),
-        [format!("{stem}-2.{EARLIER}"), format!("{stem}.notes")]
-    );
+    assert_eq!(names(&dir), [format!("{stem}-2.{EARLIER}"), format!("{stem}.notes")]);
     forget_runs(&tmp.path().join("gone"), stem, None).unwrap();
 }
 
@@ -369,11 +282,7 @@ fn a_stamp_run_refuses_arguments_its_unit_never_passes() {
         (Path::new("relative"), "reprise-task-x", BOOT),
         (dir, "../reprise-task-x", BOOT),
         (dir, "backup", BOOT),
-        (
-            dir,
-            "reprise-task-x",
-            "9841c257-7301-4c34-b3a2-e3d1cf4cbbdd",
-        ),
+        (dir, "reprise-task-x", "9841c257-7301-4c34-b3a2-e3d1cf4cbbdd"),
         (dir, "reprise-task-x", "%b"),
     ] {
         assert!(stamp_run(dir, stem, boot).is_err(), "{dir:?} {stem} {boot}");
@@ -385,10 +294,7 @@ fn a_stamp_run_refuses_arguments_its_unit_never_passes() {
 fn the_stamp_folder_comes_from_the_path_the_manager_resolved() {
     let stem = "reprise-task-x";
     let resolved = format!("/home/u/.state %/reprise/schedtasks/{stem}.{BOOT}");
-    assert_eq!(
-        stamps_dir(&resolved, stem),
-        Some(Path::new("/home/u/.state %/reprise/schedtasks"))
-    );
+    assert_eq!(stamps_dir(&resolved, stem), Some(Path::new("/home/u/.state %/reprise/schedtasks")));
     for other in [
         format!("relative/{stem}.{BOOT}"),
         format!("/s/{stem}-2.{BOOT}"),
@@ -423,20 +329,9 @@ fn the_files_carry_the_marker_name_command_and_schedule() {
         service.clone()
             + "ExecStopPost=-:\"/usr/bin/reprise-schedtasks\" \"--failed\" \"Back up photos\"\n"
     );
-    let odd = NewTask {
-        name: " 100% done \\".into(),
-        ..task()
-    };
-    assert!(
-        texts(&odd, None)
-            .unwrap()
-            .0
-            .contains("\nDescription=100%% done\n")
-    );
-    let broken = NewTask {
-        name: "a\nExecStart=/bin/rm".into(),
-        ..task()
-    };
+    let odd = NewTask { name: " 100% done \\".into(), ..task() };
+    assert!(texts(&odd, None).unwrap().0.contains("\nDescription=100%% done\n"));
+    let broken = NewTask { name: "a\nExecStart=/bin/rm".into(), ..task() };
     assert_eq!(texts(&broken, None), Err(Problem::Control));
 }
 
@@ -489,11 +384,7 @@ fn a_drop_in_folder_in_any_searched_folder_takes_its_units_name() {
     std::fs::create_dir(dir.join("reprise-task-x.service.d")).unwrap();
     std::fs::create_dir(control.join("reprise-task-x-2.service.d")).unwrap();
     std::fs::create_dir(runtime.join("reprise-task-x-3.timer.d")).unwrap();
-    let folders = Folders {
-        own: dir.clone(),
-        search: vec![control, dir, runtime],
-        runs: None,
-    };
+    let folders = Folders { own: dir.clone(), search: vec![control, dir, runtime], runs: None };
     assert_eq!(free_stem(&folders, "x", &[]), "reprise-task-x-4");
 }
 
@@ -508,21 +399,14 @@ fn a_unit_file_in_any_searched_folder_takes_its_name() {
     }
     std::fs::write(control.join("reprise-task-x.service"), "").unwrap();
     std::fs::write(system.join("reprise-task-x-2.timer"), "").unwrap();
-    let folders = Folders {
-        own: dir.clone(),
-        search: vec![control, dir, system],
-        runs: None,
-    };
+    let folders = Folders { own: dir.clone(), search: vec![control, dir, system], runs: None };
     assert_eq!(free_stem(&folders, "x", &[]), "reprise-task-x-3");
 }
 
 #[test]
 fn the_folders_are_the_absolute_ones_of_the_search_path() {
-    let search = args(&[
-        "/home/u/.config/systemd/user.control",
-        "relative",
-        "/home/u/.config/systemd/user",
-    ]);
+    let search =
+        args(&["/home/u/.config/systemd/user.control", "relative", "/home/u/.config/systemd/user"]);
     let folders = Folders::of(&search).unwrap();
     assert_eq!(folders.own, PathBuf::from("/home/u/.config/systemd/user"));
     assert_eq!(
@@ -558,10 +442,7 @@ fn remove_takes_the_pair_and_its_enable_link_and_skips_what_is_gone() {
     assert_eq!(names(dir), ["timers.target.wants"]);
     assert!(names(&wants).is_empty());
     remove(dir, &timer).unwrap();
-    assert!(
-        remove(dir, "backup.timer").is_err(),
-        "a name New Task never makes"
-    );
+    assert!(remove(dir, "backup.timer").is_err(), "a name New Task never makes");
 }
 
 #[test]
@@ -581,10 +462,7 @@ fn the_folder_is_the_config_one_in_the_managers_search_path() {
     ];
     assert_eq!(search(&user), Some("/home/u/.config/systemd/user".into()));
     assert_eq!(search(&user[1..]), None, "the runtime pair alone");
-    assert_eq!(
-        search(&["/etc/systemd/user", "/usr/lib/systemd/user"]),
-        None
-    );
+    assert_eq!(search(&["/etc/systemd/user", "/usr/lib/systemd/user"]), None);
 }
 
 #[test]
@@ -605,25 +483,16 @@ fn only_a_marked_pair_loaded_from_the_folder_is_ours() {
     let timer = write(&own(dir), &task(), &[], None).unwrap();
     let fragment = dir.join(&timer).to_string_lossy().into_owned();
     assert!(ours(dir, &timer, &fragment), "a pair New Task wrote");
-    assert!(
-        !ours(dir, &timer, "/etc/systemd/user/x.timer"),
-        "the manager loaded another file"
-    );
+    assert!(!ours(dir, &timer, "/etc/systemd/user/x.timer"), "the manager loaded another file");
     std::fs::write(dir.join("backup.timer"), format!("{MARKER}\n")).unwrap();
     std::fs::write(dir.join("backup.service"), format!("{MARKER}\n")).unwrap();
     let theirs = dir.join("backup.timer").to_string_lossy().into_owned();
-    assert!(
-        !ours(dir, "backup.timer", &theirs),
-        "a name New Task never makes"
-    );
+    assert!(!ours(dir, "backup.timer", &theirs), "a name New Task never makes");
     let service = dir.join("reprise-task-back-up-photos.service");
     std::fs::write(&service, "[Service]\nExecStart=/bin/true\n").unwrap();
     assert!(!ours(dir, &timer, &fragment), "an unmarked service");
     std::fs::remove_file(&service).unwrap();
-    assert!(
-        ours(dir, &timer, &fragment),
-        "a Delete that removed only the service is done again"
-    );
+    assert!(ours(dir, &timer, &fragment), "a Delete that removed only the service is done again");
     std::os::unix::fs::symlink(dir.join(&timer), &service).unwrap();
     assert!(!ours(dir, &timer, &fragment), "a link");
 }
@@ -654,11 +523,7 @@ fn a_program_is_an_executable_path_or_a_name_on_path() {
     assert_eq!(odd("BIN/./tool"), Some(tool.clone()), "a . dropped");
     assert_eq!(odd("BIN/../bin/tool"), None, "a .. refused");
     assert_eq!(find_program("tool", None), None);
-    assert_ne!(
-        find_program("~//bin/sh", None),
-        Some("/bin/sh".into()),
-        "~// stays under home"
-    );
+    assert_ne!(find_program("~//bin/sh", None), Some("/bin/sh".into()), "~// stays under home");
 }
 
 #[test]
@@ -685,14 +550,8 @@ fn a_pair_new_task_wrote_reads_back_as_its_task() {
         Schedule::Daily { at: (23, 59) },
         Schedule::Weekdays { at: (9, 5) },
         Schedule::Weekly { day: 6, at: (9, 5) },
-        Schedule::Monthly {
-            day: 31,
-            at: (12, 0),
-        },
-        Schedule::Once {
-            date: (2027, 1, 2),
-            at: (8, 30),
-        },
+        Schedule::Monthly { day: 31, at: (12, 0) },
+        Schedule::Once { date: (2027, 1, 2), at: (8, 30) },
         Schedule::AtLogOn,
     ];
     for (schedule, run_missed) in schedules.into_iter().flat_map(|s| [(s, false), (s, true)]) {
@@ -714,29 +573,14 @@ fn a_pair_new_task_wrote_reads_back_as_its_task() {
 fn a_pair_changed_by_hand_does_not_read_as_a_task() {
     let (service, timer) = texts(&task(), None).unwrap();
     for (service, timer) in [
-        (
-            service.replace("Type=oneshot", "Type=simple"),
-            timer.clone(),
-        ),
-        (
-            service.clone() + "ExecStart=:\"/bin/true\"\n",
-            timer.clone(),
-        ),
+        (service.replace("Type=oneshot", "Type=simple"), timer.clone()),
+        (service.clone() + "ExecStart=:\"/bin/true\"\n", timer.clone()),
         (service.replace("ExecStart=:", "ExecStart="), timer.clone()),
         (service.clone(), timer.replace("09:05:00", "09:05:30")),
         (service.clone(), timer.replace("*-*-* 09", "*-*-1 09")),
-        (
-            service.clone(),
-            timer.replace("OnCalendar=*-*-* 09:05:00", "OnCalendar=*-*-* *:00/7:00"),
-        ),
-        (
-            service.clone(),
-            timer.replace("OnCalendar=*-*-* 09:05:00", "OnStartupSec=1min"),
-        ),
-        (
-            service.clone(),
-            timer.replace("\nOnCalendar", "\nPersistent=true\nOnCalendar"),
-        ),
+        (service.clone(), timer.replace("OnCalendar=*-*-* 09:05:00", "OnCalendar=*-*-* *:00/7:00")),
+        (service.clone(), timer.replace("OnCalendar=*-*-* 09:05:00", "OnStartupSec=1min")),
+        (service.clone(), timer.replace("\nOnCalendar", "\nPersistent=true\nOnCalendar")),
         (
             service.clone(),
             timer.replace("*-*-* 09:05:00\n", "2027-01-02 09:05:00\nPersistent=true\n"),
@@ -748,20 +592,9 @@ fn a_pair_changed_by_hand_does_not_read_as_a_task() {
 
 #[test]
 fn the_arguments_field_reads_back_the_words_it_shows() {
-    let words = args(&[
-        "-a",
-        "My Photos",
-        "",
-        "it's",
-        "say \"hi\"",
-        "back\\slash",
-        "%h",
-    ]);
+    let words = args(&["-a", "My Photos", "", "it's", "say \"hi\"", "back\\slash", "%h"]);
     let shown = join_args(&words);
-    assert_eq!(
-        shown,
-        r#"-a 'My Photos' '' "it's" 'say "hi"' 'back\slash' %h"#
-    );
+    assert_eq!(shown, r#"-a 'My Photos' '' "it's" 'say "hi"' 'back\slash' %h"#);
     assert_eq!(split_args(&shown), Ok(words));
     let both = args(&["it's \"x\" \\"]);
     assert_eq!(split_args(&join_args(&both)), Ok(both));
@@ -771,25 +604,12 @@ fn the_arguments_field_reads_back_the_words_it_shows() {
 fn rewrite_replaces_the_pair_in_place() {
     let tmp = tempfile::tempdir().unwrap();
     let timer = write(&own(tmp.path()), &task(), &[], None).unwrap();
-    let changed = NewTask {
-        name: "Back up all".into(),
-        schedule: Schedule::Hourly,
-        ..task()
-    };
-    rewrite(
-        tmp.path(),
-        &timer,
-        &changed,
-        Some(Path::new("/usr/bin/reprise-schedtasks")),
-    )
-    .unwrap();
+    let changed = NewTask { name: "Back up all".into(), schedule: Schedule::Hourly, ..task() };
+    rewrite(tmp.path(), &timer, &changed, Some(Path::new("/usr/bin/reprise-schedtasks"))).unwrap();
     assert_eq!(read(tmp.path(), &timer), Some(changed));
     assert_eq!(
         names(tmp.path()),
-        [
-            "reprise-task-back-up-photos.service",
-            "reprise-task-back-up-photos.timer"
-        ],
+        ["reprise-task-back-up-photos.service", "reprise-task-back-up-photos.timer"],
         "the unit names stay, and no temporary file is left"
     );
     assert!(rewrite(tmp.path(), "backup.timer", &task(), None).is_err());
@@ -798,10 +618,7 @@ fn rewrite_replaces_the_pair_in_place() {
 #[test]
 fn a_name_ending_in_a_backslash_is_kept_without_it_and_reads_back() {
     assert_eq!(kept_name(" a \\ \\ "), "a");
-    let t = NewTask {
-        name: "Back up \\".into(),
-        ..task()
-    };
+    let t = NewTask { name: "Back up \\".into(), ..task() };
     let notifier = Some(Path::new("/usr/bin/reprise-schedtasks"));
     let (service, timer) = texts(&t, notifier).unwrap();
     assert!(service.contains("\nDescription=Back up\n"), "{service}");
@@ -819,10 +636,7 @@ fn a_timer_that_cannot_be_rewritten_puts_the_service_back() {
     let before = std::fs::read_to_string(&service).unwrap();
     std::fs::remove_file(tmp.path().join(&timer)).unwrap();
     std::fs::create_dir(tmp.path().join(&timer)).unwrap();
-    let changed = NewTask {
-        name: "Back up all".into(),
-        ..task()
-    };
+    let changed = NewTask { name: "Back up all".into(), ..task() };
     assert!(rewrite(tmp.path(), &timer, &changed, None).is_err());
     assert_eq!(std::fs::read_to_string(&service).unwrap(), before);
 }

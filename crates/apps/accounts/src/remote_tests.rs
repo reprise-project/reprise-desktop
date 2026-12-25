@@ -75,10 +75,7 @@ fn page(a: &AccountsApp) -> &Form {
 }
 
 fn lit(a: &AccountsApp, id: &str) -> bool {
-    matches!(
-        page(a).item(id).map(|i| &i.control),
-        Some(Control::Button { enabled: true, .. })
-    )
+    matches!(page(a).item(id).map(|i| &i.control), Some(Control::Button { enabled: true, .. }))
 }
 
 fn status(a: &AccountsApp) -> Vec<String> {
@@ -117,11 +114,8 @@ fn cancel(a: &mut AccountsApp) {
     a.rd_password_outcome(out);
 }
 
-const SET_NEW: [(&str, &str); 3] = [
-    (LOGIN, "hunter2"),
-    (NEW, "swordfish-12"),
-    (CONFIRM, "swordfish-12"),
-];
+const SET_NEW: [(&str, &str); 3] =
+    [(LOGIN, "hunter2"), (NEW, "swordfish-12"), (CONFIRM, "swordfish-12")];
 
 fn status_is(has: bool) -> AccountReply {
     answering(has, RemoteAccess::Allowed)
@@ -129,11 +123,7 @@ fn status_is(has: bool) -> AccountReply {
 
 fn answering(has: bool, access: RemoteAccess) -> AccountReply {
     AccountReply::Status {
-        remote_password: if has {
-            RemotePassword::Set
-        } else {
-            RemotePassword::Unset
-        },
+        remote_password: if has { RemotePassword::Set } else { RemotePassword::Unset },
         access,
     }
 }
@@ -146,10 +136,7 @@ fn create_sends_the_login_and_remote_passwords_and_shows_done() {
     assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
     assert_eq!(status(&a), [remotepassword::has_none()]);
     assert!(lit(&a, remotepassword::CREATE));
-    assert!(
-        page(&a).item(remotepassword::REMOVE).is_none(),
-        "nothing to remove"
-    );
+    assert!(page(&a).item(remotepassword::REMOVE).is_none(), "nothing to remove");
 
     press(&mut a, remotepassword::CREATE);
     assert_eq!(
@@ -174,12 +161,7 @@ fn a_wrong_login_password_is_said_in_the_dialog() {
     let dir = tmp("rd-wrong");
     let (socket, seen) = account_daemon(
         &dir,
-        vec![
-            status_is(true),
-            AccountReply::Refused {
-                reason: AccountRefusal::WrongPassword,
-            },
-        ],
+        vec![status_is(true), AccountReply::Refused { reason: AccountRefusal::WrongPassword }],
     );
     let mut a = app_with(running(socket), true);
     assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
@@ -203,9 +185,7 @@ fn a_change_that_failed_reads_the_password_again() {
     let dir = tmp("rd-failed");
     let replies = vec![
         status_is(false),
-        AccountReply::Refused {
-            reason: AccountRefusal::Failed,
-        },
+        AccountReply::Refused { reason: AccountRefusal::Failed },
         status_is(true),
     ];
     let (socket, seen) = account_daemon(&dir, replies);
@@ -213,49 +193,28 @@ fn a_change_that_failed_reads_the_password_again() {
     assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
     press(&mut a, remotepassword::CREATE);
     send(&mut a, &SET_NEW);
-    assert!(matches!(
-        seen.recv_timeout(ANSWERED),
-        Ok(AccountRequest::SetRemotePassword { .. })
-    ));
+    assert!(matches!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::SetRemotePassword { .. })));
     assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
     a.wake();
-    assert_eq!(
-        status(&a),
-        [remotepassword::has_one()],
-        "the password the daemon stored after all"
-    );
+    assert_eq!(status(&a), [remotepassword::has_one()], "the password the daemon stored after all");
 }
 
 #[test]
 fn a_stopped_login_manager_is_not_asked_and_says_it_is_not_running() {
     let dir = tmp("rd-stopped");
     let (socket, seen) = account_daemon(&dir, vec![AccountReply::Done]);
-    let a = app_with(
-        Sources {
-            manager: || login::Manager::Stopped,
-            ..running(socket)
-        },
-        true,
-    );
+    let a = app_with(Sources { manager: || login::Manager::Stopped, ..running(socket) }, true);
     assert!(seen.try_recv().is_err());
     assert!(!lit(&a, remotepassword::CREATE));
-    let note = page(&a)
-        .item(remotepassword::NOTE)
-        .map(|i| i.control.clone());
-    assert_eq!(
-        note,
-        Some(Control::Lines(vec![remotepassword::no_manager()]))
-    );
+    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    assert_eq!(note, Some(Control::Lines(vec![remotepassword::no_manager()])));
 }
 
 #[test]
 fn without_the_login_manager_the_password_page_has_no_section() {
     let dir = tmp("rd-missing");
     let a = app_with(
-        Sources {
-            manager: || login::Manager::Missing,
-            ..running(dir.join("none.sock"))
-        },
+        Sources { manager: || login::Manager::Missing, ..running(dir.join("none.sock")) },
         true,
     );
     assert!(a.remote.found.is_some(), "read");
@@ -272,13 +231,8 @@ fn a_password_set_under_a_lower_minimum_warns_and_offers_change() {
     };
     let (socket, _seen) = account_daemon(&dir, vec![short]);
     let a = app_with(running(socket), true);
-    let note = page(&a)
-        .item(remotepassword::NOTE)
-        .map(|i| i.control.clone());
-    assert_eq!(
-        note,
-        Some(Control::Lines(vec![remotepassword::too_short()]))
-    );
+    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    assert_eq!(note, Some(Control::Lines(vec![remotepassword::too_short()])));
     assert!(lit(&a, remotepassword::CHANGE));
 }
 
@@ -287,18 +241,9 @@ fn another_accounts_page_says_only_that_each_user_sets_their_own() {
     let dir = tmp("rd-another");
     let (socket, _seen) = account_daemon(&dir, vec![status_is(true)]);
     let a = app_with(running(socket), false);
-    let note = page(&a)
-        .item(remotepassword::NOTE)
-        .map(|i| i.control.clone());
-    assert_eq!(
-        note,
-        Some(Control::GreyedLines(vec![remotepassword::not_yours()]))
-    );
-    for id in [
-        remotepassword::CREATE,
-        remotepassword::CHANGE,
-        remotepassword::REMOVE,
-    ] {
+    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
+    assert_eq!(note, Some(Control::GreyedLines(vec![remotepassword::not_yours()])));
+    for id in [remotepassword::CREATE, remotepassword::CHANGE, remotepassword::REMOVE] {
         assert!(page(&a).item(id).is_none(), "{id}");
     }
 }
@@ -321,16 +266,12 @@ fn a_silent_login_manager_is_asked_again_while_the_sheet_is_open() {
 #[test]
 fn a_failed_status_says_the_login_manager_is_not_answering_and_asks_again() {
     let dir = tmp("rd-status-failed");
-    let failed = AccountReply::Refused {
-        reason: AccountRefusal::Failed,
-    };
+    let failed = AccountReply::Refused { reason: AccountRefusal::Failed };
     let (socket, seen) = account_daemon(&dir, vec![failed, status_is(false)]);
     let mut a = app_with(running(socket), true);
     assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
     assert!(!lit(&a, remotepassword::CREATE));
-    let note = page(&a)
-        .item(remotepassword::NOTE)
-        .map(|i| i.control.clone());
+    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
     assert_eq!(note, Some(Control::Lines(vec![remotepassword::silent()])));
     assert!(a.remote.reading.is_some(), "asked again");
     a.wake();
@@ -349,16 +290,12 @@ fn a_silent_login_manager_is_not_asked_again_for_another_accounts_page() {
 #[test]
 fn outside_the_group_change_greys_and_remove_stays_lit() {
     let dir = tmp("rd-outside");
-    let outside = RemoteAccess::NotInGroup {
-        group: "staff".into(),
-    };
+    let outside = RemoteAccess::NotInGroup { group: "staff".into() };
     let (socket, _seen) = account_daemon(&dir, vec![answering(true, outside)]);
     let a = app_with(running(socket), true);
     assert!(!lit(&a, remotepassword::CHANGE));
     assert!(lit(&a, remotepassword::REMOVE));
-    let note = page(&a)
-        .item(remotepassword::NOTE)
-        .map(|i| i.control.clone());
+    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
     let Some(Control::Lines(l)) = note else {
         panic!("a note says why: {note:?}");
     };
@@ -372,9 +309,7 @@ fn roots_own_page_greys_create_and_says_root_never_logs_on_remotely() {
     let (socket, _seen) = account_daemon(&dir, vec![answering(false, RemoteAccess::Root)]);
     let a = app_with(running(socket), true);
     assert!(!lit(&a, remotepassword::CREATE));
-    let note = page(&a)
-        .item(remotepassword::NOTE)
-        .map(|i| i.control.clone());
+    let note = page(&a).item(remotepassword::NOTE).map(|i| i.control.clone());
     assert_eq!(note, Some(Control::Lines(vec![remotepassword::root()])));
 }
 
@@ -408,10 +343,7 @@ fn a_late_done_leaves_a_dialog_that_never_sent_it_open() {
     let d = a.rd_password.as_mut().unwrap();
     rdpassword::type_into(d, LOGIN, "hunter3");
     a.wake();
-    let d = a
-        .rd_password
-        .as_ref()
-        .expect("the Remove dialog stays open");
+    let d = a.rd_password.as_ref().expect("the Remove dialog stays open");
     assert_eq!(d.why(), "");
     assert_eq!(d.form.edit_text(LOGIN), "hunter3");
     assert_eq!(status(&a), [remotepassword::has_one()]);
@@ -422,12 +354,7 @@ fn a_late_refusal_is_not_said_in_a_dialog_that_never_sent_it() {
     let dir = tmp("rd-late-refusal");
     let (socket, seen) = account_daemon(
         &dir,
-        vec![
-            status_is(true),
-            AccountReply::Refused {
-                reason: AccountRefusal::WrongPassword,
-            },
-        ],
+        vec![status_is(true), AccountReply::Refused { reason: AccountRefusal::WrongPassword }],
     );
     let mut a = app_with(running(socket), true);
     assert_eq!(seen.recv_timeout(ANSWERED), Ok(AccountRequest::Status));
@@ -438,10 +365,7 @@ fn a_late_refusal_is_not_said_in_a_dialog_that_never_sent_it() {
     let d = a.rd_password.as_mut().unwrap();
     rdpassword::type_into(d, LOGIN, "hunter3");
     a.wake();
-    let d = a
-        .rd_password
-        .as_ref()
-        .expect("the Remove dialog stays open");
+    let d = a.rd_password.as_ref().expect("the Remove dialog stays open");
     assert_eq!(d.why(), "");
     assert_eq!(d.form.edit_text(LOGIN), "hunter3");
     assert!(lit(&a, remotepassword::REMOVE), "lit once answered");
@@ -472,10 +396,7 @@ fn typing_on_the_page_survives_the_section_changing() {
     let page = &mut p.sheet.pages[TAB_PASSWORD];
     page.focus_id("current");
     let ev = page.key(form::Key::Char('x'));
-    p.event(
-        reprisekit::controls::propsheet::Event::Page(TAB_PASSWORD, ev),
-        |_| Err(String::new()),
-    );
+    p.event(reprisekit::controls::propsheet::Event::Page(TAB_PASSWORD, ev), |_| Err(String::new()));
     press(&mut a, remotepassword::CREATE);
     send(&mut a, &SET_NEW);
     assert_eq!(status(&a), [remotepassword::has_one()]);
@@ -491,12 +412,7 @@ fn log_on(manager: fn() -> login::Manager, has_group: fn() -> bool, config: &str
     let dir = tmp("rd-log-on");
     let path = dir.join("login.toml");
     std::fs::write(&path, config).expect("write");
-    let src = Sources {
-        manager,
-        has_group,
-        config: path,
-        ..running(dir.join("none.sock"))
-    };
+    let src = Sources { manager, has_group, config: path, ..running(dir.join("none.sock")) };
     read(&src, log::Level::Debug).log_on
 }
 
@@ -506,34 +422,20 @@ fn who_may_log_on_remotely_can_be_set_only_for_the_group_the_login_manager_asks(
     let on = "[remote_desktop]\nenabled = true\n";
     assert_eq!(log_on(running, || true, on), LogOn::Ready);
     assert_eq!(log_on(running, || true, ""), LogOn::Off);
-    assert_eq!(
-        log_on(|| login::Manager::Stopped, || true, on),
-        LogOn::Stopped
-    );
-    assert_eq!(
-        log_on(|| login::Manager::Missing, || true, on),
-        LogOn::Missing
-    );
+    assert_eq!(log_on(|| login::Manager::Stopped, || true, on), LogOn::Stopped);
+    assert_eq!(log_on(|| login::Manager::Missing, || true, on), LogOn::Missing);
     assert_eq!(log_on(running, || false, on), LogOn::Missing);
     let other = "[remote_desktop]\nenabled = true\ngroup = \"wheel\"\n";
-    assert_eq!(
-        log_on(running, || true, other),
-        LogOn::OtherGroup("wheel".into())
-    );
+    assert_eq!(log_on(running, || true, other), LogOn::OtherGroup("wheel".into()));
 }
 
 #[test]
 fn generals_check_box_lights_once_the_login_manager_was_found() {
-    let managers: [(fn() -> login::Manager, bool); 2] = [
-        (|| login::Manager::Stopped, true),
-        (|| login::Manager::Missing, false),
-    ];
+    let managers: [(fn() -> login::Manager, bool); 2] =
+        [(|| login::Manager::Stopped, true), (|| login::Manager::Missing, false)];
     for (manager, lit) in managers {
         let dir = tmp("rd-general");
-        let src = Sources {
-            manager,
-            ..running(dir.join("none.sock"))
-        };
+        let src = Sources { manager, ..running(dir.join("none.sock")) };
         let a = app_with(src, false);
         let p = a.props.as_ref().expect("the sheet");
         assert_eq!(p.sheet.pages[TAB_GENERAL].can_focus("remote"), lit);

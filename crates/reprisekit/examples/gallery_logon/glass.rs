@@ -7,21 +7,17 @@ use reprisekit::logon::{Logon, LogonKey, LogonUser, Part, UserNote, text};
 use reprisekit::pointer::Interaction;
 
 fn users() -> Vec<LogonUser> {
-    [
-        ("alice", "Alice Liddell"),
-        ("bob", ""),
-        ("carol", "Carol Shaw"),
-    ]
-    .into_iter()
-    .enumerate()
-    .map(|(i, (name, real))| LogonUser {
-        name: name.into(),
-        real_name: real.into(),
-        picture: (i != 1).then(|| userpic::draw(userpic::ALL[i * 3], 256)),
-        note: [Some(UserNote::Remote), Some(UserNote::LoggedOn), None][i],
-        stock: i,
-    })
-    .collect()
+    [("alice", "Alice Liddell"), ("bob", ""), ("carol", "Carol Shaw")]
+        .into_iter()
+        .enumerate()
+        .map(|(i, (name, real))| LogonUser {
+            name: name.into(),
+            real_name: real.into(),
+            picture: (i != 1).then(|| userpic::draw(userpic::ALL[i * 3], 256)),
+            note: [Some(UserNote::Remote), Some(UserNote::LoggedOn), None][i],
+            stock: i,
+        })
+        .collect()
 }
 
 pub fn screens() -> Vec<Logon> {
@@ -50,9 +46,7 @@ pub fn screens() -> Vec<Logon> {
     power.caps_lock = true;
     power.layout = Some("EN".into());
     power.lit = Some((Part::Power, Interaction::Hot));
-    vec![
-        rest, frame_hot, typed, other, tiles, message, after_ok, busy, power,
-    ]
+    vec![rest, frame_hot, typed, other, tiles, message, after_ok, busy, power]
 }
 
 pub fn contrast_screens() -> Vec<(Logon, Contrast)> {

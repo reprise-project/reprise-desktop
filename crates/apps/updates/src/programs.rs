@@ -98,10 +98,7 @@ const HELPERS: [&str; 4] = ["fsck.", "mkfs.", "mount.", "umount."];
 /// Below the root, with a merged `/usr`'s folders under their names there.
 fn placed(path: &str) -> String {
     let path = path.trim_start_matches('/');
-    match ["bin/", "sbin/", "lib/"]
-        .iter()
-        .any(|d| path.starts_with(d))
-    {
+    match ["bin/", "sbin/", "lib/"].iter().any(|d| path.starts_with(d)) {
         true => format!("usr/{path}"),
         false => path.into(),
     }
@@ -148,10 +145,7 @@ pub fn command(file: &str) -> Option<&str> {
 }
 
 pub fn commands(files: &[String]) -> Vec<String> {
-    (files.iter())
-        .filter_map(|f| command(f))
-        .map(String::from)
-        .collect()
+    (files.iter()).filter_map(|f| command(f)).map(String::from).collect()
 }
 
 pub fn login_shells() -> BTreeSet<String> {
@@ -173,10 +167,7 @@ fn bare(relation: &str) -> &str {
 }
 
 fn relations(field: &str) -> Vec<String> {
-    (field.split([',', '|']).map(bare))
-        .filter(|n| !n.is_empty())
-        .map(String::from)
-        .collect()
+    (field.split([',', '|']).map(bare)).filter(|n| !n.is_empty()).map(String::from).collect()
 }
 
 const DPKG_FORMAT: &str = "${db:Status-Status}\t${Package}\t${Architecture}\t${Installed-Size}\t\
@@ -230,9 +221,8 @@ pub fn listed_files(list: &str) -> Vec<String> {
         Some((_, files)) => files.split("\n\n").next().unwrap_or_default(),
         None => list,
     };
-    let folders: HashSet<&str> = (lines.lines())
-        .filter_map(|l| Some(l.rsplit_once('/')?.0))
-        .collect();
+    let folders: HashSet<&str> =
+        (lines.lines()).filter_map(|l| Some(l.rsplit_once('/')?.0)).collect();
     (lines.lines())
         .filter(|l| !l.is_empty() && *l != "/." && !l.ends_with('/') && !folders.contains(l))
         .map(placed)
@@ -321,9 +311,8 @@ fn offered<'a>(
     };
     let mut out: Vec<(&Package, Offer)> = all.iter().filter_map(offer).collect();
     let names: Vec<&str> = out.iter().map(|(p, _)| p.name.as_str()).collect();
-    let held: BTreeSet<String> = (guard::blocks(&names, &essential(&names)).into_iter())
-        .map(|(_, name)| name)
-        .collect();
+    let held: BTreeSet<String> =
+        (guard::blocks(&names, &essential(&names)).into_iter()).map(|(_, name)| name).collect();
     out.retain(|(p, _)| !held.contains(&p.name));
     out
 }
@@ -451,9 +440,8 @@ fn packages(shown: &HashMap<PathBuf, AppEntry>) -> (Vec<Program>, bool) {
         }),
     };
     let called = Called::read(Path::new("/"));
-    let programs = (offered_here(&all, &in_start, &called).into_iter())
-        .filter_map(program)
-        .collect();
+    let programs =
+        (offered_here(&all, &in_start, &called).into_iter()).filter_map(program).collect();
     (programs, whole)
 }
 
@@ -517,11 +505,7 @@ fn appimages(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
 fn wine(shown: &HashMap<PathBuf, AppEntry>) -> Vec<Program> {
     let found = wineprograms::prefixes(shown.values(), std::env::home_dir().as_deref());
     (found.iter())
-        .flat_map(|prefix| {
-            wineprograms::installed(prefix)
-                .into_iter()
-                .map(move |p| (prefix, p))
-        })
+        .flat_map(|prefix| wineprograms::installed(prefix).into_iter().map(move |p| (prefix, p)))
         .filter_map(|(prefix, p)| {
             Some(Program {
                 name: p.name,
@@ -578,10 +562,7 @@ pub fn read() -> Listed {
     all.extend(appimages(&shown));
     all.extend(wine(&shown));
     all.sort_by_cached_key(|p| (p.name.to_lowercase(), p.target.clone()));
-    Listed {
-        programs: all,
-        unread,
-    }
+    Listed { programs: all, unread }
 }
 
 #[cfg(test)]
@@ -664,41 +645,23 @@ mod tests {
     fn parts_of_the_system_are_not_offered() {
         let tool = "/usr/bin/tool";
         let parts: &[(&str, &[&str])] = &[
-            (
-                "coreutils",
-                &[tool, "/usr/share/applications/editor.desktop"],
-            ),
+            ("coreutils", &[tool, "/usr/share/applications/editor.desktop"]),
             ("reprise", &[tool, "/usr/share/applications/editor.desktop"]),
-            (
-                "fish",
-                &["/usr/bin/fish", "/usr/share/applications/editor.desktop"],
-            ),
+            ("fish", &["/usr/bin/fish", "/usr/share/applications/editor.desktop"]),
             ("bash", &["/bin/bash"]),
             ("openssh", &[tool, "/usr/lib/systemd/system/sshd.service"]),
             ("cron", &[tool, "/lib/systemd/system/cron.service"]),
             ("sudo", &[tool, "/etc/sudoers"]),
             ("login", &[tool, "/etc/pam.d/login"]),
-            (
-                "limine",
-                &["/usr/bin/limine", "/usr/share/limine/BOOTX64.EFI"],
-            ),
+            ("limine", &["/usr/bin/limine", "/usr/share/limine/BOOTX64.EFI"]),
             ("cifs-utils", &["/usr/bin/mount.cifs"]),
             ("libthing", &[tool, "/usr/lib/libthing.so.1"]),
             ("grub", &[tool, "/etc/grub.d/00_header"]),
             ("linux", &["/usr/lib/modules/7.4/vmlinuz"]),
-            (
-                "mkinitcpio",
-                &["/etc/mkinitcpio.conf", tool, "/usr/lib/initcpio/functions"],
-            ),
+            ("mkinitcpio", &["/etc/mkinitcpio.conf", tool, "/usr/lib/initcpio/functions"]),
             ("adduser", &["/usr/sbin/adduser", tool]),
-            (
-                "btrfs-progs",
-                &[tool, "/usr/lib/udev/rules.d/64-btrfs.rules"],
-            ),
-            (
-                "wireplumber",
-                &[tool, "/usr/lib/systemd/user/wireplumber.service"],
-            ),
+            ("btrfs-progs", &[tool, "/usr/lib/udev/rules.d/64-btrfs.rules"]),
+            ("wireplumber", &[tool, "/usr/lib/systemd/user/wireplumber.service"]),
             ("fonts", &["/usr/share/fonts/a.ttf"]),
         ];
         let all: Vec<Package> = parts.iter().map(|(n, _)| package(n, &[])).collect();
@@ -706,11 +669,7 @@ mod tests {
         let mut standard = package("wget", &[]);
         standard.part = true;
         assert_eq!(names(&[standard], &[("wget", &[tool])]), [""; 0]);
-        assert_eq!(
-            names(&[package("unread", &[])], &[]),
-            [""; 0],
-            "no list of its files"
-        );
+        assert_eq!(names(&[package("unread", &[])], &[]), [""; 0], "no list of its files");
     }
 
     #[test]
@@ -775,22 +734,13 @@ mod tests {
             "boot",
             &[
                 ("etc/fstab", "/src /dst fuse.bindfs defaults 0 0\n"),
-                (
-                    "etc/initcpio/post/sign",
-                    "#!/usr/bin/env bash\nsbsign --key db.key \"$1\"\n",
-                ),
+                ("etc/initcpio/post/sign", "#!/usr/bin/env bash\nsbsign --key db.key \"$1\"\n"),
                 (
                     "usr/lib/udev/rules.d/80-udisks2.rules",
                     "KERNEL==\"fd*\", ENV{ID_DRIVE_FLOPPY}=\"1\"\n",
                 ),
-                (
-                    "usr/lib/udev/rules.d/69-disk.rules",
-                    "RUN+=\"/usr/bin/hdparm\"\n",
-                ),
-                (
-                    "etc/greetd/config.toml",
-                    "command = \"cage -s -- gtkgreet\"\n",
-                ),
+                ("usr/lib/udev/rules.d/69-disk.rules", "RUN+=\"/usr/bin/hdparm\"\n"),
+                ("etc/greetd/config.toml", "command = \"cage -s -- gtkgreet\"\n"),
                 (
                     "etc/systemd/system/mine.service",
                     "ExecStart=/usr/bin/hexyl /x\nExecStop=/opt/tool/tool\nExecReload=/lib/pv/run\n",
@@ -818,10 +768,7 @@ mod tests {
 
     #[test]
     fn a_program_in_start_that_sign_in_calls_is_offered_but_not_a_login_shell() {
-        let root = root(
-            "browser",
-            &[("etc/profile.d/browser.sh", "BROWSER=firefox\n")],
-        );
+        let root = root("browser", &[("etc/profile.d/browser.sh", "BROWSER=firefox\n")]);
         let called = Called::read(&root);
         std::fs::remove_dir_all(&root).unwrap();
         let entry = "/usr/share/applications/editor.desktop";
@@ -934,11 +881,7 @@ mod tests {
         let seen: Vec<_> = got.iter().map(|p| (&*p.name, p.asked, p.part)).collect();
         assert_eq!(
             seen,
-            [
-                ("hexyl", true, false),
-                ("wget", false, true),
-                ("steam:i386", true, false)
-            ]
+            [("hexyl", true, false), ("wget", false, true), ("steam:i386", true, false)]
         );
         assert_eq!(got[0].wants, ["libc6", "a", "b", "git"]);
         assert_eq!(
@@ -951,15 +894,9 @@ mod tests {
         let dependency = "%NAME%\nlib\n\n%VERSION%\n1-1\n\n%REASON%\n1\n";
         let got = pacman_packages([desc, dependency].map(String::from).into_iter());
         assert_eq!(got[0].wants, ["glibc", "git"]);
-        assert_eq!(
-            (got[0].size, got[0].asked, got[1].asked),
-            (Some(1 << 20), true, false)
-        );
+        assert_eq!((got[0].size, got[0].asked, got[1].asked), (Some(1 << 20), true, false));
         assert_eq!(got[0].provides, ["xd"]);
-        assert_eq!(
-            got[0].lists,
-            [Path::new("/var/lib/pacman/local/hexyl-0.17-1/files")]
-        );
+        assert_eq!(got[0].lists, [Path::new("/var/lib/pacman/local/hexyl-0.17-1/files")]);
     }
 
     #[test]

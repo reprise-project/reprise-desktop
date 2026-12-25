@@ -343,9 +343,8 @@ fn letter_regex(c: char) -> String {
     }
     // An ASCII mark (`^`, `]`, `\`, `-`) means something inside a bracket.
     if c.is_ascii() && !c.is_ascii_alphanumeric() {
-        let all: Vec<String> = (std::iter::once(escaped))
-            .chain(others.chars().map(String::from))
-            .collect();
+        let all: Vec<String> =
+            (std::iter::once(escaped)).chain(others.chars().map(String::from)).collect();
         return format!("({}){DECOMPOSED_ACCENTS}", all.join("|"));
     }
     format!("[{c}{others}]{DECOMPOSED_ACCENTS}")
@@ -353,12 +352,10 @@ fn letter_regex(c: char) -> String {
 
 pub(crate) fn which(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
-        .find(|p| {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+    std::env::split_paths(&path).map(|dir| dir.join(name)).find(|p| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
 }
 
 /// The folders a `PRUNEPATHS` line in `updatedb.conf` names; plocate knows nothing under them.
@@ -477,11 +474,7 @@ fn home_below(q: &Query, mounts: &[u8]) -> Option<(PathBuf, PathBuf)> {
 /// fd's arguments; `mounts` is [`mounts`]'s table. Ignore files are not read, so a search inside a
 /// git checkout still finds its ignored files.
 fn fd_argv(bin: &Path, q: &Query, mounts: &[u8]) -> Vec<OsString> {
-    let case = if q.filter.case_sensitive {
-        "--case-sensitive"
-    } else {
-        "--ignore-case"
-    };
+    let case = if q.filter.case_sensitive { "--case-sensitive" } else { "--ignore-case" };
     // fd takes regexes by default.
     let (how, words) = match pattern(q) {
         Pattern::Glob(glob) => (Some("--glob"), vec![glob]),
@@ -563,9 +556,7 @@ fn listed_below(
     };
     let mut dir = root.to_path_buf();
     for c in rel.components() {
-        let listed = lists
-            .entry(dir.clone())
-            .or_insert_with(|| crate::hidden::Listed::read(&dir));
+        let listed = lists.entry(dir.clone()).or_insert_with(|| crate::hidden::Listed::read(&dir));
         if listed.contains(c.as_os_str()) {
             return true;
         }
@@ -581,9 +572,7 @@ fn snap_data(q: &Query) -> Option<PathBuf> {
 }
 
 fn pseudo_below(root: &Path) -> impl Iterator<Item = &'static Path> {
-    (PSEUDO_DIRS.iter())
-        .map(Path::new)
-        .filter(move |d| d.starts_with(root) && *d != root)
+    (PSEUDO_DIRS.iter()).map(Path::new).filter(move |d| d.starts_with(root) && *d != root)
 }
 
 /// fd takes an exclude as UTF-8: any other byte becomes a `?`, which matches one byte.
@@ -663,11 +652,8 @@ fn keep_meta(f: &Filter, path: &Path) -> bool {
         return false;
     };
     let secs = |t: std::io::Result<_>| t.ok().map(crate::listing::unix_secs);
-    f.admits(
-        m.is_dir(),
-        m.len(),
-        [secs(m.modified()), secs(m.created()), secs(m.accessed())],
-    ) && f.kind.as_ref().is_none_or(|k| k.admits(path, &m))
+    f.admits(m.is_dir(), m.len(), [secs(m.modified()), secs(m.created()), secs(m.accessed())])
+        && f.kind.as_ref().is_none_or(|k| k.admits(path, &m))
 }
 
 /// O_NONBLOCK and O_NOCTTY keep a FIFO or a terminal from hanging the open.
@@ -698,11 +684,7 @@ pub fn holds(
     cancel: &AtomicBool,
 ) -> bool {
     let fold = |s: &str| {
-        if case_sensitive {
-            s.to_string()
-        } else {
-            s.to_lowercase()
-        }
+        if case_sensitive { s.to_string() } else { s.to_lowercase() }
     };
     let needle = fold(phrase);
     if needle.is_empty() {
@@ -765,13 +747,7 @@ pub fn try_run(q: &Query, cancel: &AtomicBool) -> Option<Vec<PathBuf>> {
     if engines.is_empty() {
         return None;
     }
-    Some(run_engines(
-        &engines,
-        q,
-        cancel,
-        Arc::new(|_: &Path| true),
-        &mounts(),
-    ))
+    Some(run_engines(&engines, q, cancel, Arc::new(|_: &Path| true), &mounts()))
 }
 
 pub fn no_tool() -> String {
@@ -812,11 +788,7 @@ fn run_engines(
             }
             let mut cmd = Command::new(&argv[0]);
             cmd.args(&argv[1..]);
-            let part = Query {
-                budget,
-                limit: q.limit - found.len(),
-                ..q.clone()
-            };
+            let part = Query { budget, limit: q.limit - found.len(), ..q.clone() };
             // A later pass repeats earlier hits; they must not count against its limit.
             let fresh: Admit = match seen.is_empty() {
                 true => admit.clone(),
@@ -906,11 +878,7 @@ fn collect_with(
     // Only a live search reaps and kills the tool; a dialog process that exits mid-search takes
     // fd with it. plocate is setgid, which drops the signal, and ends at its next write.
     crate::subprocess::die_with_thread(&mut cmd);
-    let child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
+    let child = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
     let mut child = match child {
         Ok(c) => c,
         Err(e) => {
@@ -926,19 +894,17 @@ fn collect_with(
     let (to_check, checking) = mpsc::channel::<PathBuf>();
     let (verdict, verdicts) = mpsc::channel::<(PathBuf, bool)>();
     let stop = over.clone();
-    let spawned = std::thread::Builder::new()
-        .name("search-check".into())
-        .spawn(move || {
-            for path in checking {
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
-                let ok = check(&path, &stop);
-                if verdict.send((path, ok)).is_err() {
-                    return;
-                }
+    let spawned = std::thread::Builder::new().name("search-check".into()).spawn(move || {
+        for path in checking {
+            if stop.load(Ordering::Relaxed) {
+                return;
             }
-        });
+            let ok = check(&path, &stop);
+            if verdict.send((path, ok)).is_err() {
+                return;
+            }
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("search: cannot start a thread: {e}");
         let _ = child.kill();
@@ -986,11 +952,7 @@ fn collect_with(
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
-        let mut pfd = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
+        let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
         let wait = (left.as_millis() as i32).clamp(1, SLICE_MS);
         // SAFETY: `pfd` is one valid pollfd for the duration of the call.
         let ready = unsafe { libc::poll(&mut pfd, 1, wait) };
@@ -1044,9 +1006,8 @@ fn abandon(mut child: std::process::Child) {
     if let Ok(Some(_)) = child.try_wait() {
         return;
     }
-    let spawned = std::thread::Builder::new()
-        .name("search-reap".into())
-        .spawn(move || child.wait());
+    let spawned =
+        std::thread::Builder::new().name("search-reap".into()).spawn(move || child.wait());
     if let Err(e) = spawned {
         log::warn!("search: cannot start a thread to reap the tool: {e}");
     }
@@ -1077,10 +1038,7 @@ mod tests {
 
     #[test]
     fn fd_walks_the_root_with_a_literal_case_blind_name_match() {
-        let hangul = Query {
-            text: "한국".into(),
-            ..q("/home/u", Some(6))
-        };
+        let hangul = Query { text: "한국".into(), ..q("/home/u", Some(6)) };
         let v = fd_argv(Path::new("/usr/bin/fd"), &hangul, b"");
         assert_eq!(
             v,
@@ -1127,23 +1085,12 @@ mod tests {
         std::fs::write(&hit, "x").unwrap();
         let args = root.join("args");
         let engines = [
-            Engine::Plocate(tool(
-                root,
-                "plocate",
-                &format!("printf '%s\\0' {}", hit.display()),
-            )),
-            Engine::Fd(tool(
-                root,
-                "fd",
-                &format!("printf '%s\\n' \"$@\" > {}", args.display()),
-            )),
+            Engine::Plocate(tool(root, "plocate", &format!("printf '%s\\0' {}", hit.display()))),
+            Engine::Fd(tool(root, "fd", &format!("printf '%s\\n' \"$@\" > {}", args.display()))),
         ];
         for query in [Query::folder("note", root), Query::launcher("note", root)] {
             // The launcher's own budget is short for a tool this test starts as a shell.
-            let query = Query {
-                budget: Duration::from_secs(5),
-                ..query
-            };
+            let query = Query { budget: Duration::from_secs(5), ..query };
             let none = AtomicBool::new(false);
             let found = run_engines(&engines, &query, &none, Arc::new(|_| true), b"");
             assert_eq!(found, [hit.as_path()]);
@@ -1173,26 +1120,17 @@ mod tests {
             "removable drives stay searchable: {all:?}"
         );
         if Path::new("/run/user").is_dir() {
-            assert!(
-                all.iter().any(|e| e == "/run/user"),
-                "gvfs's mounts stay out"
-            );
+            assert!(all.iter().any(|e| e == "/run/user"), "gvfs's mounts stay out");
         }
         assert!(excluded("/home/u").is_empty());
         assert!(excluded("/run").is_empty(), "a search inside one walks it");
         assert!(excluded("/run/media/u").is_empty());
         let root = q("/", None);
-        assert!(
-            !keep(&root, Path::new("/proc/1/note")),
-            "plocate's hits too"
-        );
+        assert!(!keep(&root, Path::new("/proc/1/note")), "plocate's hits too");
         assert!(keep(&root, Path::new("/home/u/proc/note")));
         assert!(keep(&root, stick));
         assert!(!keep(&root, Path::new("/run/user/1000/gvfs/x")));
-        assert!(keep(
-            &q("/run/media/u", None),
-            Path::new("/run/media/u/note")
-        ));
+        assert!(keep(&q("/run/media/u", None), Path::new("/run/media/u/note")));
     }
 
     #[test]
@@ -1214,11 +1152,7 @@ u@h:/ /home/u nfs rw 0 0
                 .collect()
         };
         assert_eq!(excluded("/home/u"), ["/a \\[b\\]", "/nas"]);
-        assert_eq!(
-            excluded("/home/u/nas"),
-            Vec::<String>::new(),
-            "a search inside one walks it"
-        );
+        assert_eq!(excluded("/home/u/nas"), Vec::<String>::new(), "a search inside one walks it");
         assert!(excluded("/").contains(&"/mnt/nfs".to_string()));
         assert!(excluded("/").contains(&"/home/u".to_string()));
     }
@@ -1245,10 +1179,7 @@ u@h:/ /home/u nfs rw 0 0
             excluded(b"u@h:/ /home/u/data/\xff/n[a]s fuse.sshfs rw 0 0\n"),
             ["/data/?/n\\[a\\]s"]
         );
-        assert_eq!(
-            excluded(b"u@h:/ /home/u/Caf\xe9 fuse.sshfs rw 0 0\n"),
-            ["/Caf?"]
-        );
+        assert_eq!(excluded(b"u@h:/ /home/u/Caf\xe9 fuse.sshfs rw 0 0\n"), ["/Caf?"]);
     }
 
     #[test]
@@ -1257,11 +1188,7 @@ u@h:/ /home/u nfs rw 0 0
         let root = std::fs::canonicalize(t.path()).unwrap();
         let local = root.join("note-local");
         std::fs::write(&local, "x").unwrap();
-        let fd = Engine::Fd(tool(
-            &root,
-            "fd",
-            &format!("printf '%s\\0' {}", local.display()),
-        ));
+        let fd = Engine::Fd(tool(&root, "fd", &format!("printf '%s\\0' {}", local.display())));
         let mounts = format!(
             "u@h:/ {0}/Notes-nas fuse.sshfs rw 0 0\nu@h:/ {0}/other fuse.sshfs rw 0 0\n",
             root.display()
@@ -1277,13 +1204,7 @@ u@h:/ /home/u nfs rw 0 0
         };
         let query = q(&root.to_string_lossy(), None);
         assert_eq!(run(&query), [local.clone(), root.join("Notes-nas")]);
-        let sized = Query {
-            filter: Filter {
-                size: Some((0, 10)),
-                ..Filter::default()
-            },
-            ..query
-        };
+        let sized = Query { filter: Filter { size: Some((0, 10)), ..Filter::default() }, ..query };
         assert_eq!(run(&sized), [local], "a size asks the mount");
     }
 
@@ -1317,11 +1238,7 @@ u@h:/ /home/u nfs rw 0 0
         let link = t.path().join("home");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let mounts = format!("u@h:/ {}/nas fuse.sshfs rw 0 0\n", real.display());
-        let v = fd_argv(
-            Path::new("fd"),
-            &q(&link.to_string_lossy(), None),
-            mounts.as_bytes(),
-        );
+        let v = fd_argv(Path::new("fd"), &q(&link.to_string_lossy(), None), mounts.as_bytes());
         let excluded: Vec<_> = (v.windows(2).filter(|w| w[0] == "--exclude"))
             .map(|w| w[1].to_string_lossy().into_owned())
             .collect();
@@ -1336,11 +1253,7 @@ u@h:/ /home/u nfs rw 0 0
         let (remote, local) = (root.join("nas/note-remote"), root.join("note-local"));
         std::fs::write(&remote, "x").unwrap();
         std::fs::write(&local, "x").unwrap();
-        let body = format!(
-            "printf '%s\\0%s\\0' {} {}",
-            remote.display(),
-            local.display()
-        );
+        let body = format!("printf '%s\\0%s\\0' {} {}", remote.display(), local.display());
         let plocate = Engine::Plocate(tool(&root, "plocate", &body));
         let mounts = format!("u@h:/ {}/nas fuse.sshfs rw 0 0\n", root.display());
         let found = run_engines(
@@ -1365,13 +1278,8 @@ u@h:/ /home/u nfs rw 0 0
         );
         let plocate = Engine::Plocate(tool(root, "plocate", &body));
         let query = q(&root.to_string_lossy(), None);
-        let found = run_engines(
-            &[plocate],
-            &query,
-            &AtomicBool::new(false),
-            Arc::new(|_| true),
-            b"",
-        );
+        let found =
+            run_engines(&[plocate], &query, &AtomicBool::new(false), Arc::new(|_| true), b"");
         assert_eq!(found, [root.join("note-kept")]);
     }
 
@@ -1381,9 +1289,7 @@ u@h:/ /home/u nfs rw 0 0
         let root = t.path();
         let (indexed, old) = (root.join("note-indexed"), root.join("note-old"));
         std::fs::write(&indexed, "x").unwrap();
-        std::fs::File::create(&old)
-            .and_then(|f| f.set_modified(std::time::UNIX_EPOCH))
-            .unwrap();
+        std::fs::File::create(&old).and_then(|f| f.set_modified(std::time::UNIX_EPOCH)).unwrap();
         // fd as it answers a time filter: the old file fails it.
         let fd = format!(
             r#"case " $* " in *" --changed-within "*) ;; *) printf '%s\0%s\0' {} {};; esac"#,
@@ -1391,18 +1297,10 @@ u@h:/ /home/u nfs rw 0 0
             indexed.display(),
         );
         let plocate = format!("printf '%s\\0' {}", indexed.display());
-        let engines = [
-            Engine::Plocate(tool(root, "plocate", &plocate)),
-            Engine::Fd(tool(root, "fd", &fd)),
-        ];
+        let engines =
+            [Engine::Plocate(tool(root, "plocate", &plocate)), Engine::Fd(tool(root, "fd", &fd))];
         let query = q(&root.to_string_lossy(), None);
-        let found = run_engines(
-            &engines,
-            &query,
-            &AtomicBool::new(false),
-            Arc::new(|_| true),
-            b"",
-        );
+        let found = run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"");
         assert_eq!(found, [indexed, old], "each once");
     }
 
@@ -1425,15 +1323,9 @@ u@h:/ /home/u nfs rw 0 0
             home.display(),
             own.display(),
         );
-        let engines = [
-            Engine::Plocate(tool(&root, "plocate", &system)),
-            Engine::Fd(tool(&root, "fd", &fd)),
-        ];
-        let query = Query {
-            limit: 10,
-            home: Some(home),
-            ..q(&root.to_string_lossy(), None)
-        };
+        let engines =
+            [Engine::Plocate(tool(&root, "plocate", &system)), Engine::Fd(tool(&root, "fd", &fd))];
+        let query = Query { limit: 10, home: Some(home), ..q(&root.to_string_lossy(), None) };
         let run = |engines: &[Engine]| {
             let cancel = AtomicBool::new(false);
             run_engines(engines, &query, &cancel, Arc::new(|_| true), b"")
@@ -1455,10 +1347,8 @@ u@h:/ /home/u nfs rw 0 0
         std::fs::create_dir_all(&home).unwrap();
         std::os::unix::fs::symlink(&home, root.join("link")).unwrap();
         let passes = |home: &Path, mounts: &str| {
-            let query = Query {
-                home: Some(home.to_path_buf()),
-                ..q(&root.to_string_lossy(), Some(6))
-            };
+            let query =
+                Query { home: Some(home.to_path_buf()), ..q(&root.to_string_lossy(), Some(6)) };
             fd_passes(Path::new("fd"), &query, mounts.as_bytes())
         };
         let two = passes(&home, "");
@@ -1483,45 +1373,26 @@ u@h:/ /home/u nfs rw 0 0
         let one = |argv: Vec<OsString>, flag: &str| argv.iter().any(|a| a == flag);
         let query = q("/r", None);
         assert!(one(fd_argv(Path::new("fd"), &query, b""), "--print0"));
-        assert!(one(
-            plocate_argv(Path::new("plocate"), &query, true),
-            "--null"
-        ));
+        assert!(one(plocate_argv(Path::new("plocate"), &query, true), "--null"));
     }
 
     #[test]
     fn plocate_asks_for_the_folder_and_the_text_in_one_path() {
-        let digits = Query {
-            text: "2024".into(),
-            ..q("/home/u", None)
-        };
+        let digits = Query { text: "2024".into(), ..q("/home/u", None) };
         let v = plocate_argv(Path::new("/usr/bin/plocate"), &digits, false);
         assert_eq!(
             v,
-            [
-                "/usr/bin/plocate",
-                "--null",
-                "--ignore-case",
-                "--",
-                "/home/u/",
-                "2024"
-            ]
-            .map(OsString::from)
+            ["/usr/bin/plocate", "--null", "--ignore-case", "--", "/home/u/", "2024"]
+                .map(OsString::from)
         );
-        let root = Query {
-            root: "/".into(),
-            ..digits
-        };
+        let root = Query { root: "/".into(), ..digits };
         let v = plocate_argv(Path::new("plocate"), &root, false);
         assert_eq!(v[4], "/", "the root keeps its one slash");
     }
 
     #[test]
     fn a_glob_reaches_fd_and_plocate_with_only_its_wildcards_unescaped() {
-        let glob = Query {
-            text: "a[1]{x}\\*.t?t".into(),
-            ..q("/home/u", None)
-        };
+        let glob = Query { text: "a[1]{x}\\*.t?t".into(), ..q("/home/u", None) };
         let fd = fd_argv(Path::new("fd"), &glob, b"");
         assert_eq!(fd[1], "--glob");
         assert_eq!(fd[fd.len() - 2], "a\\[1\\]\\{x\\}\\\\*.t?t");
@@ -1533,16 +1404,10 @@ u@h:/ /home/u nfs rw 0 0
 
     /// The name pattern fd and plocate get for `text`, and plocate's folder pattern.
     fn patterns(text: &str) -> (String, String, String) {
-        let query = Query {
-            text: text.into(),
-            ..q("/home/u (1)", None)
-        };
+        let query = Query { text: text.into(), ..q("/home/u (1)", None) };
         let fd = fd_argv(Path::new("fd"), &query, b"");
         let plocate = plocate_argv(Path::new("plocate"), &query, true);
-        assert!(
-            !fd.iter().any(|a| a == "--fixed-strings"),
-            "fd reads a regex"
-        );
+        assert!(!fd.iter().any(|a| a == "--fixed-strings"), "fd reads a regex");
         assert_eq!(plocate[1..5], ["--null", "--ignore-case", "--regex", "--"]);
         let s = |a: &OsString| a.to_str().unwrap().to_string();
         (s(&fd[fd.len() - 2]), s(&plocate[6]), s(&plocate[5]))
@@ -1552,10 +1417,7 @@ u@h:/ /home/u nfs rw 0 0
     fn a_decomposed_cyrillic_letter_is_found_by_either_spelling_and_not_by_its_base() {
         let regex = |re: &str, name: &str| regex::Regex::new(re).unwrap().is_match(name);
         let found = |text: &str, name: &str| {
-            let query = Query {
-                text: text.into(),
-                ..q("/home/u (1)", None)
-            };
+            let query = Query { text: text.into(), ..q("/home/u (1)", None) };
             let path = Path::new("/home/u (1)").join(name);
             regex(&patterns(text).0, name) && keep(&query, &path)
         };
@@ -1577,20 +1439,13 @@ u@h:/ /home/u nfs rw 0 0
     #[test]
     fn kana_with_a_voicing_mark_is_found_written_half_width_or_whole() {
         let found = |text: &str, name: &str| {
-            let query = Query {
-                text: text.into(),
-                ..q("/home/u", None)
-            };
+            let query = Query { text: text.into(), ..q("/home/u", None) };
             let (fd, plocate, _) = patterns(text);
             let matches = |re: &str| regex::Regex::new(re).unwrap().is_match(name);
             matches(&fd) && matches(&plocate) && keep(&query, &Path::new("/home/u").join(name))
         };
-        let names = [
-            "ガイド.txt",
-            "ｶﾞｲﾄﾞ.txt",
-            "カ\u{3099}イト\u{3099}.txt",
-            "ｶ\u{3099}ｲﾄ\u{3099}.txt",
-        ];
+        let names =
+            ["ガイド.txt", "ｶﾞｲﾄﾞ.txt", "カ\u{3099}イト\u{3099}.txt", "ｶ\u{3099}ｲﾄ\u{3099}.txt"];
         for text in ["ガイド", "ｶﾞｲﾄﾞ", "カ\u{3099}イト\u{3099}"] {
             for name in names {
                 assert!(found(text, name), "{text:?} finds {name:?}");
@@ -1608,32 +1463,18 @@ u@h:/ /home/u nfs rw 0 0
     #[test]
     fn a_name_search_finds_letters_folded_to_two_ligatures_and_fullwidth_letters() {
         let found = |text: &str, name: &str| {
-            let query = Query {
-                text: text.into(),
-                ..q("/home/u", None)
-            };
+            let query = Query { text: text.into(), ..q("/home/u", None) };
             let re = regex::Regex::new(&format!("(?i){}", patterns(text).0)).unwrap();
             re.is_match(name) && keep(&query, &Path::new("/home/u").join(name))
         };
         for (texts, names) in [
             (
                 &["strasse", "Straße", "STRASSE"][..],
-                &[
-                    "Straße.txt",
-                    "STRAẞE.txt",
-                    "Strasse.txt",
-                    "Hauptstraße 5.odt",
-                ][..],
+                &["Straße.txt", "STRAẞE.txt", "Strasse.txt", "Hauptstraße 5.odt"][..],
             ),
-            (
-                &["aeble", "æble"],
-                &["Æbleskiver.txt", "aeble.txt", "Ǽble.txt"],
-            ),
+            (&["aeble", "æble"], &["Æbleskiver.txt", "aeble.txt", "Ǽble.txt"]),
             (&["file", "ﬁle"], &["ﬁle.txt", "File.txt", "proﬁle.txt"]),
-            (
-                &["readme"],
-                &["ＲＥＡＤＭＥ.txt", "ｒｅａｄｍｅ", "Readme.md"],
-            ),
+            (&["readme"], &["ＲＥＡＤＭＥ.txt", "ｒｅａｄｍｅ", "Readme.md"]),
             (&["sss", "sß", "ßs"], &["sss", "sß", "ßs", "ẞS"]),
         ] {
             for text in texts {
@@ -1688,15 +1529,9 @@ u@h:/ /home/u nfs rw 0 0
         let (fd, ..) = patterns("ödegärd(2).TXT");
         assert!(matches(&fd, "Ødegard(2).txt"));
         assert!(!matches(&fd, "odegard2.txt"), "brackets are literal");
-        let accented = Query {
-            text: "odegaard".into(),
-            ..q("/home/u", None)
-        };
+        let accented = Query { text: "odegaard".into(), ..q("/home/u", None) };
         assert!(keep(&accented, Path::new("/home/u/Ödegaard.txt")));
-        let mut query = Query {
-            text: "Ödegaard".into(),
-            ..q("/home/u", None)
-        };
+        let mut query = Query { text: "Ödegaard".into(), ..q("/home/u", None) };
         query.filter.case_sensitive = true;
         let fd = fd_argv(Path::new("fd"), &query, b"");
         assert_eq!(fd[1], "--fixed-strings");
@@ -1706,52 +1541,25 @@ u@h:/ /home/u nfs rw 0 0
 
     #[test]
     fn each_word_of_a_search_reaches_the_tools_as_its_own_pattern() {
-        let words = Query {
-            text: " odegaard  2 ".into(),
-            ..q("/home/u", None)
-        };
+        let words = Query { text: " odegaard  2 ".into(), ..q("/home/u", None) };
         let fd = fd_argv(Path::new("fd"), &words, b"");
         let end = fd.len();
         assert_eq!(fd[end - 4], format!("--and={}", word_regex("2")).as_str());
         assert_eq!(fd[end - 2], word_regex("odegaard").as_str());
         let plocate = plocate_argv(Path::new("plocate"), &words, true);
-        assert_eq!(
-            plocate[6..],
-            [word_regex("odegaard"), word_regex("2")].map(OsString::from)
-        );
-        let mut exact = Query {
-            text: "Mrs 2".into(),
-            ..q("/home/u", None)
-        };
+        assert_eq!(plocate[6..], [word_regex("odegaard"), word_regex("2")].map(OsString::from));
+        let mut exact = Query { text: "Mrs 2".into(), ..q("/home/u", None) };
         exact.filter.case_sensitive = true;
         let fd = fd_argv(Path::new("fd"), &exact, b"");
         assert_eq!(fd[1], "--fixed-strings");
         assert_eq!(fd[fd.len() - 4..fd.len() - 1], ["--and=2", "--", "Mrs"]);
         let plocate = plocate_argv(Path::new("plocate"), &exact, false);
-        assert_eq!(
-            plocate[1..],
-            ["--null", "--", "/home/u/", "Mrs", "2"].map(OsString::from)
-        );
-        let gaard = Query {
-            text: "gaard 2".into(),
-            ..q("/home/u", None)
-        };
-        assert!(keep(
-            &gaard,
-            Path::new("/home/u/Letter to Mrs. Ödegaard number 2.txt")
-        ));
-        assert!(keep(
-            &gaard,
-            Path::new("/home/u/Letter to Mrs. Ödegaard number 12.txt")
-        ));
-        assert!(!keep(
-            &gaard,
-            Path::new("/home/u/Letter to Mrs. Ödegaard number 3.txt")
-        ));
-        let blank = Query {
-            text: "   ".into(),
-            ..q("/home/u", None)
-        };
+        assert_eq!(plocate[1..], ["--null", "--", "/home/u/", "Mrs", "2"].map(OsString::from));
+        let gaard = Query { text: "gaard 2".into(), ..q("/home/u", None) };
+        assert!(keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 2.txt")));
+        assert!(keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 12.txt")));
+        assert!(!keep(&gaard, Path::new("/home/u/Letter to Mrs. Ödegaard number 3.txt")));
+        let blank = Query { text: "   ".into(), ..q("/home/u", None) };
         assert_eq!(try_run(&blank, &AtomicBool::new(false)), Some(Vec::new()));
     }
 
@@ -1759,14 +1567,7 @@ u@h:/ /home/u nfs rw 0 0
     fn a_launcher_search_asks_only_plocate_s_index_with_literal_words() {
         let launcher = Query::launcher("odegaard", Path::new("/home/u"));
         let passes = plocate_passes(Path::new("plocate"), &launcher);
-        let literal = [
-            "plocate",
-            "--null",
-            "--ignore-case",
-            "--",
-            "/home/u/",
-            "odegaard",
-        ];
+        let literal = ["plocate", "--null", "--ignore-case", "--", "/home/u/", "odegaard"];
         assert_eq!(passes, [literal.map(OsString::from).to_vec()]);
     }
 
@@ -1784,19 +1585,12 @@ u@h:/ /home/u nfs rw 0 0
             plain.display()
         );
         let engines = [Engine::Plocate(tool(root, "plocate", &script))];
-        let mut query = Query {
-            text: "odegaard".into(),
-            ..q(&root.to_string_lossy(), None)
-        };
+        let mut query = Query { text: "odegaard".into(), ..q(&root.to_string_lossy(), None) };
         let run = |query: &Query| {
             let cancel = AtomicBool::new(false);
             run_engines(&engines, query, &cancel, Arc::new(|_| true), b"")
         };
-        assert_eq!(
-            run(&query),
-            [plain.clone(), accented],
-            "the index's hits first, once"
-        );
+        assert_eq!(run(&query), [plain.clone(), accented], "the index's hits first, once");
         query.scan = false;
         assert_eq!(run(&query), [plain], "without a scan, the index alone");
     }
@@ -1814,18 +1608,8 @@ u@h:/ /home/u nfs rw 0 0
             accented.display(),
         );
         let engines = [Engine::Plocate(tool(root, "plocate", &script))];
-        let query = Query {
-            text: "odegaard".into(),
-            limit: 2,
-            ..q(&root.to_string_lossy(), None)
-        };
-        let found = run_engines(
-            &engines,
-            &query,
-            &AtomicBool::new(false),
-            Arc::new(|_| true),
-            b"",
-        );
+        let query = Query { text: "odegaard".into(), limit: 2, ..q(&root.to_string_lossy(), None) };
+        let found = run_engines(&engines, &query, &AtomicBool::new(false), Arc::new(|_| true), b"");
         assert_eq!(found, [plain, accented]);
     }
 
@@ -1871,58 +1655,31 @@ u@h:/ /home/u nfs rw 0 0
         assert!(keep(&query, Path::new("/home/u/notes.txt")));
         assert!(keep(&query, Path::new("/home/u/Docs/notes.txt")));
         assert!(!keep(&query, Path::new("/home/u/a/b/notes.txt")), "depth 3");
-        assert!(
-            !keep(&query, Path::new("/home/u/.cache/notes")),
-            "hidden folder"
-        );
+        assert!(!keep(&query, Path::new("/home/u/.cache/notes")), "hidden folder");
         assert!(!keep(&query, Path::new("/home/u/.notes")), "hidden file");
         assert!(!keep(&query, Path::new("/home/user2/notes")), "a sibling");
         assert!(!keep(&query, Path::new("/home/u")), "the root itself");
-        assert!(
-            !keep(&query, Path::new("/home/u/notes/a.txt")),
-            "only the folder holds the text"
-        );
-        assert!(
-            keep(&query, Path::new("/home/u/NOTES")),
-            "case does not matter"
-        );
-        assert!(keep(
-            &q("/home/u/.local", None),
-            Path::new("/home/u/.local/note")
-        ));
+        assert!(!keep(&query, Path::new("/home/u/notes/a.txt")), "only the folder holds the text");
+        assert!(keep(&query, Path::new("/home/u/NOTES")), "case does not matter");
+        assert!(keep(&q("/home/u/.local", None), Path::new("/home/u/.local/note")));
     }
 
     #[test]
     fn snap_data_in_home_is_left_out_like_a_hidden_folder() {
-        let home = Query {
-            home: Some("/home/u".into()),
-            ..q("/home/u", None)
-        };
+        let home = Query { home: Some("/home/u".into()), ..q("/home/u", None) };
         let chromium = Path::new("/home/u/snap/chromium/common/chromium/notes");
         assert!(!keep(&home, chromium));
         assert!(keep(&home, Path::new("/home/u/Docs/snap/notes")));
         let fd = fd_argv(Path::new("fd"), &home, b"");
         assert!(fd.windows(2).any(|w| w == ["--exclude", "/snap"]));
-        let from_root = Query {
-            root: "/".into(),
-            ..home.clone()
-        };
+        let from_root = Query { root: "/".into(), ..home.clone() };
         assert!(!keep(&from_root, chromium));
         let fd = fd_argv(Path::new("fd"), &from_root, b"");
         assert!(fd.windows(2).any(|w| w == ["--exclude", "/home/u/snap"]));
-        let hidden = Query {
-            filter: Filter {
-                hidden: true,
-                ..Filter::default()
-            },
-            ..home.clone()
-        };
+        let hidden = Query { filter: Filter { hidden: true, ..Filter::default() }, ..home.clone() };
         assert!(keep(&hidden, chromium), "hidden entries asked for");
         for root in ["/home/u/snap", "/home/u/snap/chromium"] {
-            let inside = Query {
-                root: root.into(),
-                ..home.clone()
-            };
+            let inside = Query { root: root.into(), ..home.clone() };
             assert!(keep(&inside, chromium), "a search from {root}");
             let fd = fd_argv(Path::new("fd"), &inside, b"");
             assert!(!fd.iter().any(|a| a == "--exclude"), "a search from {root}");
@@ -1936,10 +1693,7 @@ u@h:/ /home/u nfs rw 0 0
         assert_eq!(p, ["/afs", "/media", "/mnt", "/tmp"].map(PathBuf::from));
         assert!(!covered(Path::new("/media/usb"), &p));
         assert!(covered(Path::new("/home/u"), &p));
-        assert!(
-            covered(Path::new("/mediakit"), &p),
-            "a prefix of a name is not its parent"
-        );
+        assert!(covered(Path::new("/mediakit"), &p), "a prefix of a name is not its parent");
     }
 
     #[test]
@@ -1987,10 +1741,7 @@ u@h:/ /home/u nfs rw 0 0
             &AtomicBool::new(false),
         );
         assert_eq!(found, [PathBuf::from("/r/note-a")]);
-        assert!(
-            t.elapsed() < Duration::from_secs(10),
-            "the tool is killed, not waited for"
-        );
+        assert!(t.elapsed() < Duration::from_secs(10), "the tool is killed, not waited for");
     }
 
     #[test]
@@ -2037,10 +1788,7 @@ u@h:/ /home/u nfs rw 0 0
         // Empty text drops the pattern, so the folder alone lists everything.
         query.text.clear();
         let v = plocate_argv(Path::new("plocate"), &query, false);
-        assert_eq!(
-            v,
-            ["plocate", "--null", "--", "/home/u/"].map(OsString::from)
-        );
+        assert_eq!(v, ["plocate", "--null", "--", "/home/u/"].map(OsString::from));
     }
 
     #[test]
@@ -2063,16 +1811,10 @@ u@h:/ /home/u nfs rw 0 0
 
     #[test]
     fn admits_reads_the_chosen_time_and_the_size() {
-        let mut f = Filter {
-            time: Some((Stamp::Created, 100, 200)),
-            ..Filter::default()
-        };
+        let mut f = Filter { time: Some((Stamp::Created, 100, 200)), ..Filter::default() };
         assert!(f.admits(false, 0, [Some(500), Some(150), None]));
         assert!(!f.admits(false, 0, [Some(150), Some(500), None]));
-        assert!(
-            !f.admits(false, 0, [Some(150), None, None]),
-            "no birth time"
-        );
+        assert!(!f.admits(false, 0, [Some(150), None, None]), "no birth time");
         f.time = None;
         f.size = Some((0, 100 * 1024 - 1));
         assert!(f.admits(false, 4096, [None; 3]));
@@ -2107,10 +1849,7 @@ u@h:/ /home/u nfs rw 0 0
         let no = AtomicBool::new(false);
         let mut text = vec![b'x'; BLOCK - 3];
         text.extend_from_slice("Grüße, world".as_bytes());
-        assert!(
-            holds(&text[..], "GRÜßE, W", false, &no),
-            "across the block's end"
-        );
+        assert!(holds(&text[..], "GRÜßE, W", false, &no), "across the block's end");
         assert!(holds(&text[..], "Grüße", true, &no));
         assert!(!holds(&text[..], "grüße", true, &no));
         assert!(!holds(&text[..], "worlds", false, &no));
@@ -2137,10 +1876,7 @@ u@h:/ /home/u nfs rw 0 0
         let f = std::fs::File::create(&path).expect("create");
         f.set_len(CONTENT_CAP).expect("grow");
         drop(f);
-        let mut f = std::fs::OpenOptions::new()
-            .append(true)
-            .open(&path)
-            .expect("open");
+        let mut f = std::fs::OpenOptions::new().append(true).open(&path).expect("open");
         std::io::Write::write_all(&mut f, b"noon").expect("write");
         // The sparse start is NULs; make the first block text.
         std::fs::OpenOptions::new()
@@ -2148,15 +1884,9 @@ u@h:/ /home/u nfs rw 0 0
             .open(&path)
             .and_then(|mut f| std::io::Write::write_all(&mut f, &vec![b'x'; BLOCK]))
             .expect("write");
-        let filter = Filter {
-            content: "noon".into(),
-            ..Filter::default()
-        };
+        let filter = Filter { content: "noon".into(), ..Filter::default() };
         assert!(!keep_content(&filter, &path, &AtomicBool::new(false)));
-        let filter = Filter {
-            content: "xxx".into(),
-            ..filter
-        };
+        let filter = Filter { content: "xxx".into(), ..filter };
         assert!(keep_content(&filter, &path, &AtomicBool::new(false)));
     }
 
@@ -2181,10 +1911,7 @@ u@h:/ /home/u nfs rw 0 0
             }
         }
         let cancel = AtomicBool::new(false);
-        let mut slow = Slow {
-            reads: 0,
-            cancel: &cancel,
-        };
+        let mut slow = Slow { reads: 0, cancel: &cancel };
         assert!(!holds(&mut slow, "noon", false, &cancel));
         assert_eq!(slow.reads, 2, "nothing is read after the cancel");
 

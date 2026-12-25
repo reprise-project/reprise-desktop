@@ -339,10 +339,9 @@ fn windows_of<'a>(
 /// A program showing no window is done: End Task spares a tray program that closed them.
 fn waits_on(starts: &HashMap<i32, u64>, snap: &Snapshot, entries: &[AppEntry], t: &Target) -> bool {
     let shows = |unit: &String| {
-        let (Some(windows), Some(sc)) = (
-            snap.windows.as_deref(),
-            snap.scopes.iter().find(|s| &s.unit == unit),
-        ) else {
+        let (Some(windows), Some(sc)) =
+            (snap.windows.as_deref(), snap.scopes.iter().find(|s| &s.unit == unit))
+        else {
             return true;
         };
         has_window(sc, &snap.scopes, entries, windows, &snap.sandboxed)
@@ -666,11 +665,7 @@ impl TaskMgr {
         options.push(MenuItem::item(&tr!("menu-always-on-top")).checked(self.on_top));
         let mut speed = MenuTree::new();
         for s in Speed::ALL {
-            speed.push(
-                MenuItem::item(&s.label())
-                    .radio(true)
-                    .checked(self.speed == s),
-            );
+            speed.push(MenuItem::item(&s.label()).radio(true).checked(self.speed == s));
         }
         let mut history = MenuTree::new();
         for (item, _) in self.history_items() {
@@ -699,24 +694,19 @@ impl TaskMgr {
     fn history_items(&self) -> [(MenuItem, Act); 2] {
         [
             (
-                MenuItem::item(&tr!("history-one-graph"))
-                    .radio(true)
-                    .checked(!self.per_core),
+                MenuItem::item(&tr!("history-one-graph")).radio(true).checked(!self.per_core),
                 Act::PerCore(false),
             ),
             (
-                MenuItem::item(&tr!("history-per-cpu"))
-                    .radio(true)
-                    .checked(self.per_core),
+                MenuItem::item(&tr!("history-per-cpu")).radio(true).checked(self.per_core),
                 Act::PerCore(true),
             ),
         ]
     }
 
     fn open_history_menu(&mut self, x: i32, y: i32, ctx: &Ctx, by_keyboard: bool) -> Reply {
-        let rows = (self.history_items().into_iter())
-            .map(|(item, act)| (item, Some(act)))
-            .collect();
+        let rows =
+            (self.history_items().into_iter()).map(|(item, act)| (item, Some(act))).collect();
         self.popup = Popup::open(rows, x, y, ctx, by_keyboard);
         Reply::redraw()
     }
@@ -762,16 +752,8 @@ impl TaskMgr {
             row(tr!("menu-maximize"), window, Act::Maximize),
             (MenuItem::Separator, None),
             row(tr!("end-task"), r.may_end_task(), Act::EndTask),
-            row(
-                tr!("menu-go-to-process"),
-                self.process_of(r).is_some(),
-                Act::GoToProcess,
-            ),
-            row(
-                tr!("menu-details"),
-                self.process_of(r).is_some(),
-                Act::Details,
-            ),
+            row(tr!("menu-go-to-process"), self.process_of(r).is_some(), Act::GoToProcess),
+            row(tr!("menu-details"), self.process_of(r).is_some(), Act::Details),
         ])
     }
 
@@ -801,10 +783,7 @@ impl TaskMgr {
         let Some(pid) = pid else {
             return Reply::none();
         };
-        self.tabs.open = Page::ALL
-            .iter()
-            .position(|p| *p == Page::Processes)
-            .unwrap_or(1);
+        self.tabs.open = Page::ALL.iter().position(|p| *p == Page::Processes).unwrap_or(1);
         self.page_shown();
         let at = self.proc_rows.iter().position(|p| p.pid == pid);
         if let Some(r) = pages::layout(self, ctx).list {
@@ -826,19 +805,14 @@ impl TaskMgr {
 
     fn proc_file(&self, argv: fn(&std::path::Path) -> Vec<std::ffi::OsString>) -> Reply {
         match self.selected_proc().and_then(|p| self.file_of(p)) {
-            Some(exe) => Reply {
-                spawn: vec![argv(&exe)],
-                ..Reply::none()
-            },
+            Some(exe) => Reply { spawn: vec![argv(&exe)], ..Reply::none() },
             None => Reply::none(),
         }
     }
 
     fn raise_asked(&mut self) -> Option<(WinId, instance::Handoff)> {
         let requests = self.requests.as_ref()?;
-        std::iter::from_fn(|| requests.next())
-            .last()
-            .map(|r| (repriseapp::MAIN, r.handoff))
+        std::iter::from_fn(|| requests.next()).last().map(|r| (repriseapp::MAIN, r.handoff))
     }
 
     fn popup_event(&mut self, ev: &Event, ctx: &mut Ctx) -> Option<Reply> {
@@ -861,18 +835,12 @@ impl TaskMgr {
                     Some(Act::SwitchTo) => self.on_app_window(WindowAct::Activate),
                     Some(Act::Minimize) => self.on_app_window(WindowAct::Minimize),
                     Some(Act::Maximize) => self.on_app_window(WindowAct::Maximize),
-                    Some(Act::EndTask) => Reply {
-                        redraw: true,
-                        ..self.end_task()
-                    },
+                    Some(Act::EndTask) => Reply { redraw: true, ..self.end_task() },
                     Some(Act::GoToProcess) => self.go_to_process(ctx),
                     Some(Act::Service(verb)) => self.service_verb(verb, ctx),
                     Some(Act::OpenLog) => self.open_log(ctx),
                     Some(Act::Header(h)) => self.header_act(h, ctx),
-                    Some(a) => Reply {
-                        redraw: true,
-                        ..self.act(a)
-                    },
+                    Some(a) => Reply { redraw: true, ..self.act(a) },
                     None => Reply::redraw(),
                 }
             }
@@ -1019,9 +987,7 @@ impl TaskMgr {
                 .then(|| self.app_cols.iter().map(|c| c.key().to_string()).collect()),
             svc_columns: (self.svc.cols != SvcCol::ALL)
                 .then(|| self.svc.cols.iter().map(|c| c.key().to_string()).collect()),
-            svc_widths: (self.svc.widths.iter())
-                .map(|(c, &w)| (c.key().to_string(), w))
-                .collect(),
+            svc_widths: (self.svc.widths.iter()).map(|(c, &w)| (c.key().to_string(), w)).collect(),
             system_services: self.svc.system,
             net_columns: (self.net.cols != netpage::Col::defaults())
                 .then(|| self.net.cols.iter().map(|c| c.key().to_string()).collect()),
@@ -1055,10 +1021,7 @@ impl TaskMgr {
                 let s = columns::spec(c);
                 Column {
                     right: s.right,
-                    ..Column::new(
-                        &(s.title)(),
-                        self.widths.get(&c).copied().unwrap_or(s.width),
-                    )
+                    ..Column::new(&(s.title)(), self.widths.get(&c).copied().unwrap_or(s.width))
                 }
             })
             .collect();
@@ -1256,11 +1219,7 @@ impl TaskMgr {
     }
 
     fn follow_visibility(&self) {
-        let every = if self.suspended {
-            None
-        } else {
-            self.speed.interval()
-        };
+        let every = if self.suspended { None } else { self.speed.interval() };
         self.send(worker::Cmd::Every(every));
     }
 
@@ -1319,18 +1278,13 @@ impl TaskMgr {
             }
         }
         let frac = |used: u64, total: u64| {
-            if total == 0 {
-                0.0
-            } else {
-                used as f64 / total as f64
-            }
+            if total == 0 { 0.0 } else { used as f64 / total as f64 }
         };
         self.mem.push(frac(s.mem.used(), s.mem.total));
         self.swap.push(frac(s.mem.swap_used(), s.mem.swap_total));
         self.starts = s.procs.iter().map(|p| (p.pid, p.start)).collect();
         if let Some(windows) = &s.windows {
-            self.clients
-                .retain(|id, _| windows.iter().any(|w| w.id == *id));
+            self.clients.retain(|id, _| windows.iter().any(|w| w.id == *id));
             for w in windows {
                 let pid = i32::try_from(w.pid).unwrap_or(0);
                 let start = self.starts.get(&pid).filter(|_| pid > 0);
@@ -1386,37 +1340,22 @@ impl TaskMgr {
             .map(|i| {
                 let icon = self.lines[i].icon.clone();
                 let l = &self.lines[i];
-                let branch = Branch {
-                    depth: l.depth,
-                    open: l.open,
-                };
+                let branch = Branch { depth: l.depth, open: l.open };
                 let cells = self.app_cols.iter().map(|&c| l.cell(c)).collect();
-                let row = listview::Row {
-                    icon: icon.and_then(|n| self.icon(&n, ctx)),
-                    cells,
-                };
+                let row = listview::Row { icon: icon.and_then(|n| self.icon(&n, ctx)), cells };
                 (row, branch)
             })
             .collect();
         let v = &mut self.apps.view;
         v.rows.rows = TreeRows(rows);
         v.groups = [
-            (at.background > 0).then(|| Group {
-                title: tr!("section-applications"),
-                first: 0,
-            }),
-            (at.background < at.reprise).then(|| Group {
-                title: tr!("section-background"),
-                first: at.background,
-            }),
-            (at.reprise < at.others).then(|| Group {
-                title: tr!("section-reprise"),
-                first: at.reprise,
-            }),
-            (at.others < self.lines.len()).then(|| Group {
-                title: tr!("section-processes"),
-                first: at.others,
-            }),
+            (at.background > 0).then(|| Group { title: tr!("section-applications"), first: 0 }),
+            (at.background < at.reprise)
+                .then(|| Group { title: tr!("section-background"), first: at.background }),
+            (at.reprise < at.others)
+                .then(|| Group { title: tr!("section-reprise"), first: at.reprise }),
+            (at.others < self.lines.len())
+                .then(|| Group { title: tr!("section-processes"), first: at.others }),
         ]
         .into_iter()
         .flatten()
@@ -1444,24 +1383,16 @@ impl TaskMgr {
             TreeCol::Cpu => s.cpu,
             TreeCol::Memory => pct(s.mem.used(), s.mem.total),
             TreeCol::Swap => pct(s.mem.swap_used(), s.mem.swap_total),
-            TreeCol::Disk => busiest(
-                &mut s
-                    .devices
-                    .disks
-                    .iter()
-                    .filter_map(|d| d.rates.map(|r| r.active)),
-            ),
+            TreeCol::Disk => {
+                busiest(&mut s.devices.disks.iter().filter_map(|d| d.rates.map(|r| r.active)))
+            }
             TreeCol::Gpu => busiest(&mut s.devices.gpus.iter().filter_map(|g| g.busy)),
             TreeCol::GpuMemory => pct(vram_used, vram_total),
         };
         for (col, &c) in self.apps.view.columns.iter_mut().zip(&self.app_cols) {
             col.title = tree_title(c);
-            col.figure = total(c).map(|f| {
-                tr!(
-                    "column-total",
-                    percent = ((f * 100.0).round() as u64).to_string()
-                )
-            });
+            col.figure = total(c)
+                .map(|f| tr!("column-total", percent = ((f * 100.0).round() as u64).to_string()));
         }
         let before: Vec<i32> = self.apps.view.columns.iter().map(|c| c.width).collect();
         let (p, px) = (ctx.theme.paint(), ctx.theme.fonts.size_px);
@@ -1592,10 +1523,7 @@ impl TaskMgr {
         });
         for (unit, name) in self.unheard.1.try_iter() {
             let target = Some(Target::Scope(unit.clone()));
-            let waited = self
-                .ending
-                .iter()
-                .any(|e| Some(&e.target) == target.as_ref());
+            let waited = self.ending.iter().any(|e| Some(&e.target) == target.as_ref());
             let up = self.asks.iter().any(|(_, a)| a.target() == target);
             if runs(&unit) && !waited && !up {
                 let b = end_now_box(&name, true, self.warn_icon.clone());
@@ -1620,10 +1548,8 @@ impl TaskMgr {
                     .map(|w| w.id)
                     .collect();
                 if !boxes.is_empty() {
-                    e.shown = (shows.iter())
-                        .map(|w| w.id)
-                        .filter(|id| !boxes.contains(id))
-                        .collect();
+                    e.shown =
+                        (shows.iter()).map(|w| w.id).filter(|id| !boxes.contains(id)).collect();
                     e.settling = None;
                 } else if e.answered {
                     if (e.shown.iter()).all(|id| shows.iter().any(|w| w.id == *id)) {
@@ -1680,10 +1606,7 @@ impl TaskMgr {
             return Reply::none();
         };
         let at = self.selected_line().and_then(|l| l.program);
-        let task = at.map_or_else(
-            || prog.name.clone(),
-            |i| apptree::program_name(&self.forest, i),
-        );
+        let task = at.map_or_else(|| prog.name.clone(), |i| apptree::program_name(&self.forest, i));
         let Some(unit) = prog.unit else {
             return self.end_lone(prog.windows, task, prog.hung);
         };
@@ -1774,13 +1697,8 @@ impl TaskMgr {
     fn client_of(&self, w: &AppWindow) -> Option<Target> {
         let &(pid, start) = self.clients.get(&w.id)?.as_ref()?;
         let p = (self.snap.procs.iter()).find(|p| p.pid == pid && p.start == start)?;
-        (i32::try_from(w.pid) == Ok(pid) && p.uid == self.uid && !(self.in_service)(pid)).then_some(
-            Target::Client {
-                window: w.id,
-                pid,
-                start,
-            },
-        )
+        (i32::try_from(w.pid) == Ok(pid) && p.uid == self.uid && !(self.in_service)(pid))
+            .then_some(Target::Client { window: w.id, pid, start })
     }
 
     /// Callers send the close or signal after this, so the window read predates it.
@@ -1810,8 +1728,7 @@ impl TaskMgr {
         }
         // Asked again while its box is up, it is still answering the first time; once the box
         // went, it is asked afresh.
-        self.ending
-            .retain(|e| e.target != target || e.settling.is_none());
+        self.ending.retain(|e| e.target != target || e.settling.is_none());
         let e = match self.ending.iter().position(|e| e.target == target) {
             Some(i) => self.ending.remove(i),
             None => Ending {
@@ -1828,11 +1745,7 @@ impl TaskMgr {
                 look_again: None,
             },
         };
-        self.ending.push(Ending {
-            since: Instant::now(),
-            asked: false,
-            ..e
-        });
+        self.ending.push(Ending { since: Instant::now(), asked: false, ..e });
     }
 
     fn activate(&mut self, row: usize, ctx: &mut Ctx) -> Reply {
@@ -1880,31 +1793,17 @@ impl TaskMgr {
             return Reply::none();
         }
         let held = match (self.open_process)(p.pid, p.start) {
-            Ok(fd) => Held {
-                pid: p.pid,
-                start: p.start,
-                fd: Rc::new(fd),
-            },
+            Ok(fd) => Held { pid: p.pid, start: p.start, fd: Rc::new(fd) },
             Err(e) => {
                 log::info!("end process {}: {e}", p.pid);
                 return Reply::none();
             }
         };
         let b = end_process_box(
-            tr!(
-                "end-process-text",
-                name = p.name.as_str(),
-                pid = p.pid.to_string()
-            ),
+            tr!("end-process-text", name = p.name.as_str(), pid = p.pid.to_string()),
             ctx,
         );
-        self.asks.ask(
-            b,
-            Ask::EndProcess {
-                name: p.name,
-                procs: vec![held],
-            },
-        );
+        self.asks.ask(b, Ask::EndProcess { name: p.name, procs: vec![held] });
         Reply::redraw()
     }
 
@@ -1918,21 +1817,15 @@ impl TaskMgr {
         };
         let mut all = Vec::new();
         apptree::subtree(node, &mut all);
-        let procs: Vec<&ProcRow> = (all.iter())
-            .map(|&i| &self.snap.procs[i])
-            .filter(|q| q.uid == self.uid)
-            .collect();
+        let procs: Vec<&ProcRow> =
+            (all.iter()).map(|&i| &self.snap.procs[i]).filter(|q| q.uid == self.uid).collect();
         if procs.first().is_none_or(|q| q.pid != p.pid) {
             return Reply::none();
         }
         let mut held = Vec::new();
         for q in procs {
             match (self.open_process)(q.pid, q.start) {
-                Ok(fd) => held.push(Held {
-                    pid: q.pid,
-                    start: q.start,
-                    fd: Rc::new(fd),
-                }),
+                Ok(fd) => held.push(Held { pid: q.pid, start: q.start, fd: Rc::new(fd) }),
                 Err(e) if q.pid == p.pid => {
                     log::info!("end process tree {}: {e}", p.pid);
                     return Reply::none();
@@ -1949,13 +1842,7 @@ impl TaskMgr {
             ),
             ctx,
         );
-        self.asks.ask(
-            b,
-            Ask::EndProcess {
-                name: p.name,
-                procs: held,
-            },
-        );
+        self.asks.ask(b, Ask::EndProcess { name: p.name, procs: held });
         Reply::redraw()
     }
 
@@ -2061,10 +1948,8 @@ impl TaskMgr {
 
     /// Joins its own processes' wait while that has offered nothing yet, the time starting over.
     fn wait_elevated(&mut self, end: EndingElevated) {
-        let hit: Vec<Held> = (end.others.into_iter())
-            .filter(|(_, s)| *s == Some(true))
-            .map(|(h, _)| h)
-            .collect();
+        let hit: Vec<Held> =
+            (end.others.into_iter()).filter(|(_, s)| *s == Some(true)).map(|(h, _)| h).collect();
         if hit.is_empty() {
             return;
         }
@@ -2175,10 +2060,7 @@ impl TaskMgr {
                 }
                 Action::Redraw => return Reply::redraw(),
                 Action::Passed => {
-                    return Reply {
-                        redraw: true,
-                        ..self.press(at, button, shift, ctx)
-                    };
+                    return Reply { redraw: true, ..self.press(at, button, shift, ctx) };
                 }
                 Action::Ignored => {}
             }
@@ -2256,9 +2138,8 @@ impl TaskMgr {
         let hot = reprisekit::controls::tabstrip::hit(&lay.tabs, x, y);
         let tab = self.tabs.hover(hot) && ctx.styled();
         let mut tick = false;
-        let list = lay
-            .list
-            .is_some_and(|r| on_list!(self, |l| l.motion(x, y, r, ctx)) == Some(true));
+        let list =
+            lay.list.is_some_and(|r| on_list!(self, |l| l.motion(x, y, r, ctx)) == Some(true));
         let perf = match &lay.perf {
             Some(pl) => self.perf_motion(x, y, pl, ctx),
             None => false,
@@ -2284,11 +2165,7 @@ impl TaskMgr {
         let hit = self.form.hit(x, y, &ctx.text, px);
         let form = !matches!(self.form.motion(x, y, hit), form::Event::None);
         let redraw = title || tab || list || form || tip_was || perf;
-        Reply {
-            redraw,
-            tick,
-            ..Reply::none()
-        }
+        Reply { redraw, tick, ..Reply::none() }
     }
 
     fn key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
@@ -2388,10 +2265,7 @@ impl TaskMgr {
         }
         if let Some(r) = lay.list
             && self.page() == Page::Applications
-            && matches!(
-                k.sym,
-                keysym::LEFT | keysym::KP_LEFT | keysym::RIGHT | keysym::KP_RIGHT
-            )
+            && matches!(k.sym, keysym::LEFT | keysym::KP_LEFT | keysym::RIGHT | keysym::KP_RIGHT)
         {
             return self.tree_key(matches!(k.sym, keysym::RIGHT | keysym::KP_RIGHT), r, ctx);
         }
@@ -2444,10 +2318,7 @@ impl TaskMgr {
     }
 
     fn filter_key(&mut self, k: &KeyInput, ctx: &mut Ctx) -> Reply {
-        if matches!(
-            k.sym,
-            keysym::DOWN | keysym::RETURN | keysym::KP_ENTER | keysym::ESCAPE
-        ) {
+        if matches!(k.sym, keysym::DOWN | keysym::RETURN | keysym::KP_ENTER | keysym::ESCAPE) {
             self.focus(focus::Stop::List);
             if k.sym == keysym::DOWN
                 && let Some(r) = pages::layout(self, ctx).list
@@ -2492,8 +2363,7 @@ impl TaskMgr {
         }
         let lay = pages::layout(self, ctx);
         let px = ctx.theme.fonts.size_px;
-        self.bar
-            .key(Key::Activate, &lay.bar, &ctx.text, &ctx.theme, px);
+        self.bar.key(Key::Activate, &lay.bar, &ctx.text, &ctx.theme, px);
         Reply::redraw()
     }
 
@@ -2508,10 +2378,7 @@ impl TaskMgr {
             t.shown = true;
             return Reply::redraw();
         }
-        Reply {
-            tick: true,
-            ..Reply::none()
-        }
+        Reply { tick: true, ..Reply::none() }
     }
 
     fn main_event(&mut self, ev: Event, ctx: &mut Ctx) -> Reply {
@@ -2556,10 +2423,7 @@ impl TaskMgr {
                     self.set_hung(h, ctx);
                 }
                 pages::follow_form(self, ctx);
-                Reply {
-                    activate: self.raise_asked(),
-                    ..Reply::redraw_all()
-                }
+                Reply { activate: self.raise_asked(), ..Reply::redraw_all() }
             }
             Event::Suspended(on) => {
                 self.suspended = on;
@@ -2592,13 +2456,7 @@ impl TaskMgr {
             }
             Event::Key(k) => self.key(&k, ctx),
             Event::KeyUp(k) => self.key_up(&k, ctx),
-            Event::Pointer(PointerInput::Press {
-                x,
-                y,
-                button,
-                time,
-                mods,
-            }) => {
+            Event::Pointer(PointerInput::Press { x, y, button, time, mods }) => {
                 let at = ctx.theme.metrics.click(x, y, time);
                 self.press(at, button, mods.shift, ctx)
             }
@@ -2643,10 +2501,7 @@ impl TaskMgr {
                 let ev = self.form.release();
                 repriseapp::keys::note_pick(self.form.settle_pick());
                 let r = self.form_event(ev, ctx);
-                Reply {
-                    redraw: r.redraw || list,
-                    ..r
-                }
+                Reply { redraw: r.redraw || list, ..r }
             }
             Event::Pointer(PointerInput::Leave) => {
                 let tip = self.tip.take().is_some_and(|t| t.shown);
@@ -2800,11 +2655,8 @@ fn tree_title(c: TreeCol) -> String {
 }
 
 fn end_now_box(name: &str, asked: bool, icon: Option<Canvas>) -> MsgBox {
-    let text = if asked {
-        tr!("end-now-asked", name = name)
-    } else {
-        tr!("end-now-hung", name = name)
-    };
+    let text =
+        if asked { tr!("end-now-asked", name = name) } else { tr!("end-now-hung", name = name) };
     MsgBox::new(
         tr!("end-now-title", name = name),
         Fields {
@@ -2825,18 +2677,11 @@ pub(crate) fn own_session() -> Option<String> {
 }
 
 fn quit() -> Reply {
-    Reply {
-        quit: true,
-        ..Reply::none()
-    }
+    Reply { quit: true, ..Reply::none() }
 }
 
 fn redraw(changed: bool) -> Reply {
-    if changed {
-        Reply::redraw()
-    } else {
-        Reply::none()
-    }
+    if changed { Reply::redraw() } else { Reply::none() }
 }
 
 impl App for TaskMgr {
@@ -2888,16 +2733,10 @@ impl App for TaskMgr {
             r.wake_with(move || w.wake());
             waker.wake();
         }
-        let post = services::Post {
-            tx: self.svc.tx.clone(),
-            wake: waker.clone(),
-        };
+        let post = services::Post { tx: self.svc.tx.clone(), wake: waker.clone() };
         self.svc.reader = Some(services::spawn(post.clone()));
         self.svc.post = Some(post);
-        let post = users::Post {
-            tx: self.users.tx.clone(),
-            wake: waker.clone(),
-        };
+        let post = users::Post { tx: self.users.tx.clone(), wake: waker.clone() };
         self.users.own = own_session();
         self.users.reader = Some(users::spawn(post.clone(), self.users.own.clone()));
         self.users.post = Some(post);
@@ -2972,10 +2811,7 @@ impl App for TaskMgr {
             let forms = ctx.forms();
             c.fill_rect(c.bounds(), forms.colors.button_face);
             if let Some(l) = &self.svc.log {
-                let p = reprisekit::look::Paint {
-                    s: 1,
-                    ..forms.paint()
-                };
+                let p = reprisekit::look::Paint { s: 1, ..forms.paint() };
                 form::draw(c, &ctx.text, &p, &l.form, true, forms.fonts.size_px);
             }
             return;
@@ -2983,10 +2819,7 @@ impl App for TaskMgr {
         if win == PICK {
             if let Some(pick) = &self.pick {
                 c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
-                let p = reprisekit::look::Paint {
-                    s: 1,
-                    ..ctx.theme.paint()
-                };
+                let p = reprisekit::look::Paint { s: 1, ..ctx.theme.paint() };
                 form::draw(c, &ctx.text, &p, &pick.form, true, ctx.theme.fonts.size_px);
             }
             return;
@@ -2997,11 +2830,7 @@ impl App for TaskMgr {
 
 impl repriseapp::Extended for TaskMgr {
     fn min_size(&self, _win: WinId) -> Option<(i32, i32)> {
-        Some(
-            self.forms
-                .as_ref()
-                .map_or(pages::MIN, |t| t.text.size(pages::MIN)),
-        )
+        Some(self.forms.as_ref().map_or(pages::MIN, |t| t.text.size(pages::MIN)))
     }
 
     fn on_top(&self) -> Option<bool> {

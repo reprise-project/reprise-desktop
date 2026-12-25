@@ -80,9 +80,7 @@ pub struct IconTheme {
 
 impl std::fmt::Debug for IconTheme {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        (f.debug_struct("IconTheme"))
-            .field("chain", &self.chain)
-            .finish_non_exhaustive()
+        (f.debug_struct("IconTheme")).field("chain", &self.chain).finish_non_exhaustive()
     }
 }
 
@@ -194,10 +192,7 @@ impl Home {
     /// Empty without a probe when a directory above `dir` lacks the next step.
     fn listed(&self, entries: &Mutex<HashMap<PathBuf, HashSet<OsString>>>, dir: &Path) -> Listing {
         let rel = dir.strip_prefix(&self.path).unwrap_or(dir);
-        if !rel
-            .components()
-            .all(|c| matches!(c, std::path::Component::Normal(_)))
-        {
+        if !rel.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
             return Listing::Names(list_files(dir));
         }
         let mut entries = lock(entries);
@@ -237,11 +232,7 @@ impl Home {
             return Some(Listing::Cached(i));
         }
         let mut unchanged = lock(unchanged);
-        for parent in rel
-            .ancestors()
-            .skip(1)
-            .filter(|p| !p.as_os_str().is_empty())
-        {
+        for parent in rel.ancestors().skip(1).filter(|p| !p.as_os_str().is_empty()) {
             let fresh = *unchanged.entry(parent.to_path_buf()).or_insert_with(|| {
                 std::fs::metadata(self.path.join(parent))
                     .and_then(|m| m.modified())
@@ -259,25 +250,14 @@ impl Home {
 pub const STAND_INS: &[(&str, &[&str])] = &[
     (
         "preferences-system-power-management",
-        &[
-            "gnome-power-manager",
-            "xfce4-power-manager-settings",
-            "battery",
-        ],
+        &["gnome-power-manager", "xfce4-power-manager-settings", "battery"],
     ),
     (
         "preferences-system-time",
-        &[
-            "time-admin",
-            "preferences-system-date-and-time",
-            "x-office-calendar",
-        ],
+        &["time-admin", "preferences-system-date-and-time", "x-office-calendar"],
     ),
     ("utilities-system-monitor", &["system-run"]),
-    (
-        "polkit-gnome-authorization",
-        &["dialog-password", "system-lock-screen"],
-    ),
+    ("polkit-gnome-authorization", &["dialog-password", "system-lock-screen"]),
     // Breeze's applications-graphics is a bare disc, so a paint program's palette comes first.
     ("reprise-paint", &["kolourpaint", "applications-graphics"]),
 ];
@@ -355,10 +335,7 @@ impl IconTheme {
         read: Arc<HomeRead>,
     ) -> IconTheme {
         let mut theme = IconTheme::read(name, away);
-        theme.without_home = Some(WithoutHome {
-            roots: roots.to_vec(),
-            read,
-        });
+        theme.without_home = Some(WithoutHome { roots: roots.to_vec(), read });
         theme
     }
 
@@ -384,9 +361,7 @@ impl IconTheme {
             .collect();
         // So that standard names (`system-run`, ...) resolve with a bare `hicolor`.
         for fallback in ["hicolor", "Adwaita", "breeze"] {
-            let installed = roots
-                .iter()
-                .any(|r| r.join(fallback).join("index.theme").is_file());
+            let installed = roots.iter().any(|r| r.join(fallback).join("index.theme").is_file());
             if fallback == "hicolor" || installed {
                 theme.walk(fallback);
             }
@@ -394,23 +369,13 @@ impl IconTheme {
                 theme.own = theme.dirs.len();
             }
         }
-        theme.listings = (0..theme.dirs.len() + roots.len())
-            .map(|_| OnceLock::new())
-            .collect();
+        theme.listings = (0..theme.dirs.len() + roots.len()).map(|_| OnceLock::new()).collect();
         theme
     }
 
     /// Appends `name` and its `Inherits` chain, depth first, skipping known themes.
     fn walk(&mut self, name: &str) {
-        let IconTheme {
-            chain,
-            dirs,
-            groups,
-            roots,
-            homes,
-            dir_home,
-            ..
-        } = self;
+        let IconTheme { chain, dirs, groups, roots, homes, dir_home, .. } = self;
         let mut pending: Vec<String> = vec![name.to_string()];
         while let Some(theme) = pending.pop() {
             if chain.contains(&theme) {
@@ -423,11 +388,8 @@ impl IconTheme {
             let mut subdirs: Vec<DirEntry> = Vec::new();
             let mut seen: HashSet<PathBuf> = HashSet::new();
             // Leaving out a root without the theme keeps lookups and size orders from walking it.
-            let bases: Vec<PathBuf> = roots
-                .iter()
-                .map(|root| root.join(&theme))
-                .filter(|base| base.is_dir())
-                .collect();
+            let bases: Vec<PathBuf> =
+                roots.iter().map(|root| root.join(&theme)).filter(|base| base.is_dir()).collect();
             for base in &bases {
                 let (inherits, d) = parse_index(base);
                 for e in d {
@@ -448,10 +410,7 @@ impl IconTheme {
                     threshold: e.threshold,
                 }));
                 dir_home.resize(dirs.len(), homes.len());
-                homes.push(Home {
-                    path: base,
-                    state: OnceLock::new(),
-                });
+                homes.push(Home { path: base, state: OnceLock::new() });
             }
             groups.push(start..dirs.len());
             // Reversed so the first `Inherits` entry pops first.
@@ -539,9 +498,7 @@ impl IconTheme {
         if configured != "hicolor" && installed(configured) {
             return configured;
         }
-        (["Adwaita", "breeze"].into_iter())
-            .find(|t| installed(t))
-            .unwrap_or(configured)
+        (["Adwaita", "breeze"].into_iter()).find(|t| installed(t)).unwrap_or(configured)
     }
 
     pub fn lookup(&self, name: &str, size: i32, scale: i32) -> Option<PathBuf> {
@@ -605,16 +562,11 @@ impl IconTheme {
 
     fn mine_carries(&self, name: &str) -> bool {
         let stand_ins = (STAND_INS.iter().find(|(n, _)| *n == name)).map_or(&[][..], |(_, s)| s);
-        std::iter::once(name)
-            .chain(stand_ins.iter().copied())
-            .any(|n| {
-                let files = EXTENSIONS.map(|ext| OsString::from(format!("{n}.{ext}")));
-                (self.mine.iter().flat_map(Clone::clone)).any(|i| {
-                    !self
-                        .files_listed(i, &self.dirs[i].path, n, &files)
-                        .is_empty()
-                })
-            })
+        std::iter::once(name).chain(stand_ins.iter().copied()).any(|n| {
+            let files = EXTENSIONS.map(|ext| OsString::from(format!("{n}.{ext}")));
+            (self.mine.iter().flat_map(Clone::clone))
+                .any(|i| !self.files_listed(i, &self.dirs[i].path, n, &files).is_empty())
+        })
     }
 
     #[expect(clippy::too_many_arguments)]
@@ -694,9 +646,8 @@ impl IconTheme {
         let order = orders.entry((size, scale)).or_insert_with(|| {
             let mut all = Vec::with_capacity(self.dirs.len());
             for group in &self.groups {
-                let (order, mut rest): (Vec<usize>, Vec<usize>) = group
-                    .clone()
-                    .partition(|&i| self.dirs[i].matches(size, scale));
+                let (order, mut rest): (Vec<usize>, Vec<usize>) =
+                    group.clone().partition(|&i| self.dirs[i].matches(size, scale));
                 rest.sort_by_key(|&i| {
                     let d = &self.dirs[i];
                     (d.upscales(size, scale), d.distance(size, scale))
@@ -720,11 +671,9 @@ impl IconTheme {
     /// Those of `files` (`name` with each of [`EXTENSIONS`]) directly in `dir`.
     fn files_listed(&self, i: usize, dir: &Path, name: &str, files: &[OsString]) -> Vec<PathBuf> {
         match self.listing(i, dir) {
-            Listing::Names(names) => files
-                .iter()
-                .filter(|f| names.contains(*f))
-                .map(|f| dir.join(f))
-                .collect(),
+            Listing::Names(names) => {
+                files.iter().filter(|f| names.contains(*f)).map(|f| dir.join(f)).collect()
+            }
             Listing::Cached(d) => {
                 let HomeState::Cached(cache, _) = self.homes[self.dir_home[i]].state() else {
                     unreachable!("a cached listing comes from a cached home");
@@ -749,9 +698,7 @@ fn closest_made<'a>(dir: &'a Path, home: &Path) -> Option<&'a Path> {
     // components.
     let rel = d.strip_prefix(h).and_then(|r| r.strip_prefix(b"/"));
     let plain = rel.is_some_and(|r| {
-        !h.ends_with(b"/")
-            && r.split(|&b| b == b'/')
-                .all(|c| !matches!(c, b"" | b"." | b".."))
+        !h.ends_with(b"/") && r.split(|&b| b == b'/').all(|c| !matches!(c, b"" | b"." | b".."))
     });
     if !plain {
         return dir
@@ -790,11 +737,6 @@ fn list_entries(dir: &Path) -> HashSet<OsString> {
 /// Empty if unreadable.
 pub fn list_at_most(dir: &Path, max: usize) -> HashSet<OsString> {
     std::fs::read_dir(dir)
-        .map(|rd| {
-            rd.filter_map(Result::ok)
-                .map(|e| e.file_name())
-                .take(max)
-                .collect()
-        })
+        .map(|rd| rd.filter_map(Result::ok).map(|e| e.file_name()).take(max).collect())
         .unwrap_or_default()
 }

@@ -47,12 +47,7 @@ impl wc::Dispatch<RepriseAreaPickV1, Log> for ClientSide {
     ) {
         use reprise_area_pick_v1::Event;
         heard.lock().unwrap().push(match ev {
-            Event::Picked {
-                x,
-                y,
-                width,
-                height,
-            } => Heard::Picked(x, y, width, height),
+            Event::Picked { x, y, width, height } => Heard::Picked(x, y, width, height),
             Event::Cancelled => Heard::Cancelled,
         });
     }

@@ -18,24 +18,12 @@ use accesskit::{NodeId, Role};
 use std::time::{Duration, Instant};
 
 fn app(key: &str, pos: usize) -> AppLevel {
-    AppLevel {
-        key: key.into(),
-        label: key.into(),
-        icon: None,
-        pos,
-        mute: false,
-        output: None,
-    }
+    AppLevel { key: key.into(), label: key.into(), icon: None, pos, mute: false, output: None }
 }
 
 fn mix(apps: &[AppLevel]) -> Mix {
     Mix {
-        master: Level {
-            pos: 10,
-            mute: false,
-            live: true,
-            icon: None,
-        },
+        master: Level { pos: 10, mute: false, live: true, icon: None },
         outputs: vec!["Speakers".into(), "Headphones".into()],
         output: Some(0),
         inputs: vec!["Microphone".into()],
@@ -48,27 +36,12 @@ fn mix(apps: &[AppLevel]) -> Mix {
 }
 
 fn master(pos: usize, mute: bool, live: bool) -> Mix {
-    Mix {
-        master: Level {
-            pos,
-            mute,
-            live,
-            icon: None,
-        },
-        ..Default::default()
-    }
+    Mix { master: Level { pos, mute, live, icon: None }, ..Default::default() }
 }
 
 fn lay_with(vp: &VolumePopup, theme: &Theme, anchor: (i32, i32)) -> Layout {
     let text = TextRenderer::load(&theme.fonts);
-    layout(
-        vp,
-        theme,
-        &text,
-        anchor,
-        Edge::Bottom,
-        Rect::new(0, 0, 1920, 1080),
-    )
+    layout(vp, theme, &text, anchor, Edge::Bottom, Rect::new(0, 0, 1920, 1080))
 }
 
 fn lay(vp: &VolumePopup) -> Layout {
@@ -271,11 +244,7 @@ fn the_combos_take_their_widest_device_name_between_150_and_360() {
     let want = dialog.measure(mid, false, theme.fonts.size_px) + 12 + theme.controls().combo_drop;
     assert!(want > 150 && want < 360, "{want}");
     assert_eq!(field(mid), want);
-    assert_eq!(
-        field(&"Long ".repeat(30)),
-        360,
-        "a longer one ends in an ellipsis"
-    );
+    assert_eq!(field(&"Long ".repeat(30)), 360, "a longer one ends in an ellipsis");
 }
 
 #[test]
@@ -283,10 +252,7 @@ fn master_alone_centres_under_the_combos() {
     let l = lay(&VolumePopup::new(&mix(&[])));
     let c = col(&l, 0).rect;
     let (left, right) = (c.x - l.panel.x, l.panel.right() - c.right());
-    assert!(
-        (left - right).abs() <= 1,
-        "{left} and {right} px either side"
-    );
+    assert!((left - right).abs() <= 1, "{left} and {right} px either side");
 }
 
 #[test]
@@ -296,14 +262,8 @@ fn the_combos_sit_right_of_the_widest_label() {
     let text = TextRenderer::load(&theme.fonts);
     let l = lay(&vp);
     let px = theme.fonts.size_px;
-    let label_w = text
-        .measure(&output(), false, px)
-        .max(text.measure(&input(), false, px))
-        .max(52);
-    assert_eq!(
-        l.output.field,
-        Rect::new(843 + 12 + label_w + 8, 702, 150, 21)
-    );
+    let label_w = text.measure(&output(), false, px).max(text.measure(&input(), false, px)).max(52);
+    assert_eq!(l.output.field, Rect::new(843 + 12 + label_w + 8, 702, 150, 21));
     assert_eq!(l.input.field.y, 729);
     assert_eq!(l.separator, Rect::new(855, 760, 210, 2));
 }
@@ -326,11 +286,7 @@ fn sync_keeps_a_program_by_key_and_drops_one_that_left() {
     assert_eq!(vp.columns.len(), 3);
     assert_eq!(vp.columns[1].key.as_deref(), Some("mpv"));
     assert_eq!(vp.columns[1].volume.pos, 9);
-    assert_eq!(
-        vp.focus,
-        Focus::Mute(1),
-        "focus follows mpv to its new place"
-    );
+    assert_eq!(vp.focus, Focus::Mute(1), "focus follows mpv to its new place");
     vp.focus = Focus::Thumb(2);
     let l = lay(&vp);
     vp.sync(&l, &mix(&[app("mpv", 9)]));
@@ -394,10 +350,7 @@ fn hits_find_the_column_parts_and_the_combos() {
     let (x, y) = mid(col(&l, 1).label);
     assert_eq!(hit(&vp, &l, x, y), Hit::Column(1));
     let (x, y) = mid(l.output.drop);
-    assert_eq!(
-        hit(&vp, &l, x, y),
-        Hit::Combo(Pick::Device(Dir::Output), combo::Hit::Drop)
-    );
+    assert_eq!(hit(&vp, &l, x, y), Hit::Combo(Pick::Device(Dir::Output), combo::Hit::Drop));
     assert_eq!(hit(&vp, &l, 10, 10), Hit::Outside);
 }
 
@@ -410,10 +363,7 @@ fn an_open_list_lies_over_the_columns() {
     let l = lay(&vp);
     let (x, y) = (l.output.list.x + 4, l.output.list.bottom() - 3);
     assert!(y > col(&l, 0).rect.y, "the list reaches the columns");
-    assert_eq!(
-        hit(&vp, &l, x, y),
-        Hit::Combo(Pick::Device(Dir::Output), combo::Hit::Row(5))
-    );
+    assert_eq!(hit(&vp, &l, x, y), Hit::Combo(Pick::Device(Dir::Output), combo::Hit::Row(5)));
 }
 
 #[test]
@@ -443,10 +393,7 @@ fn hits_land_on_the_track_the_box_and_outside() {
         Hit::Track(0, trackbar::Hit::Right),
         "above the thumb is louder"
     );
-    assert_eq!(
-        hit(&vp, &l, x, t.thumb.bottom() + 5),
-        Hit::Track(0, trackbar::Hit::Left)
-    );
+    assert_eq!(hit(&vp, &l, x, t.thumb.bottom() + 5), Hit::Track(0, trackbar::Hit::Left));
     let (x, y) = mid(col(&l, 0).mute);
     assert_eq!(hit(&vp, &l, x, y), Hit::Mute(0));
     let (x, y) = mid(col(&l, 0).label);
@@ -462,21 +409,14 @@ fn a_thumb_drag_follows_the_pointer_up_and_down() {
     let (x, y) = mid(t.thumb);
     assert_eq!(vp.press(&l, x, y), Event::Redraw);
     assert!(vp.dragging());
-    assert_eq!(
-        vp.motion(&l, x, t.ticks[14]),
-        Event::Volume(Channel::Master, 14)
-    );
+    assert_eq!(vp.motion(&l, x, t.ticks[14]), Event::Volume(Channel::Master, 14));
     assert_eq!(
         vp.motion(&l, x + 80, l.panel.y - 50),
         Event::Volume(Channel::Master, STEPS - 1),
         "held off the panel, the thumb still follows"
     );
     vp.sync(&l, &master(3, false, true));
-    assert_eq!(
-        vp.columns[0].volume.pos,
-        STEPS - 1,
-        "the held thumb stays put"
-    );
+    assert_eq!(vp.columns[0].volume.pos, STEPS - 1, "the held thumb stays put");
     vp.release();
     assert!(!vp.dragging());
     vp.sync(&l, &master(3, false, true));
@@ -495,11 +435,7 @@ fn a_thumb_released_after_a_drag_is_hot_under_the_pointer() {
     assert_eq!(vp.motion(&l, x, to), Event::Volume(Channel::Master, 14));
     assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Pressed);
     vp.release();
-    assert_eq!(
-        vp.ptr.of(Part::Thumb(0)),
-        Interaction::Hot,
-        "the thumb under the pointer is hot"
-    );
+    assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Hot, "the thumb under the pointer is hot");
     // Moved off the thumb where it is now: it goes cold.
     vp.motion(&l, x, y);
     assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Idle);
@@ -514,29 +450,16 @@ fn a_thumb_moved_by_keys_goes_cold_once_it_leaves_the_pointer() {
     assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Hot);
     // One position is 6 or 7 px: the 15 px thumb is still under it
     // after one.
-    assert_eq!(
-        vp.key(&l, form::Key::Up),
-        Event::Volume(Channel::Master, 11)
-    );
+    assert_eq!(vp.key(&l, form::Key::Up), Event::Volume(Channel::Master, 11));
     assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Hot);
-    assert_eq!(
-        vp.key(&l, form::Key::Up),
-        Event::Volume(Channel::Master, 12)
-    );
+    assert_eq!(vp.key(&l, form::Key::Up), Event::Volume(Channel::Master, 12));
     assert_eq!(
         vp.ptr.of(Part::Thumb(0)),
         Interaction::Idle,
         "the thumb moved 12 px up, off the pointer"
     );
-    assert_eq!(
-        vp.key(&l, form::Key::Down),
-        Event::Volume(Channel::Master, 11)
-    );
-    assert_eq!(
-        vp.ptr.of(Part::Thumb(0)),
-        Interaction::Hot,
-        "back under the pointer"
-    );
+    assert_eq!(vp.key(&l, form::Key::Down), Event::Volume(Channel::Master, 11));
+    assert_eq!(vp.ptr.of(Part::Thumb(0)), Interaction::Hot, "back under the pointer");
 }
 
 #[test]
@@ -546,14 +469,7 @@ fn a_thumb_moved_by_the_device_turns_hot_or_cold_under_the_pointer() {
     let mut vp = VolumePopup::new(&master(10, false, true));
     let l = lay_with(&vp, &theme, (960, 1052));
     let mut c = Canvas::new(1920, 1080);
-    draw(
-        &mut c,
-        &theme,
-        &text,
-        &vp,
-        &l,
-        crate::flyout::Backdrop::None,
-    );
+    draw(&mut c, &theme, &text, &vp, &l, crate::flyout::Backdrop::None);
     let (x, y) = mid(col(&l, 0).track.thumb);
     assert_eq!(vp.motion(&l, x, y), Event::Redraw);
     assert_eq!(vp.sync(&l, &master(14, false, true)), Event::Redraw);
@@ -600,15 +516,9 @@ fn a_click_on_the_channel_steps_toward_it() {
     let l = lay(&vp);
     let t = col(&l, 0).track.clone();
     let x = t.thumb.x + 3;
-    assert_eq!(
-        vp.press(&l, x, t.thumb.y - 10),
-        Event::Volume(Channel::Master, 11)
-    );
+    assert_eq!(vp.press(&l, x, t.thumb.y - 10), Event::Volume(Channel::Master, 11));
     vp.release();
-    assert_eq!(
-        vp.press(&l, x, t.bounds.bottom() - 2),
-        Event::Volume(Channel::Master, 10)
-    );
+    assert_eq!(vp.press(&l, x, t.bounds.bottom() - 2), Event::Volume(Channel::Master, 10));
 }
 
 #[test]
@@ -647,10 +557,7 @@ fn keys_move_the_volume_tab_to_mute_and_escape_closes() {
     assert_eq!(vp.key(&l, form::Key::Space), Event::None);
     assert_eq!(vp.key(&l, form::Key::Tab { back: false }), Event::Redraw);
     assert_eq!(vp.focus, Focus::Mute(0));
-    assert_eq!(
-        vp.key(&l, form::Key::Space),
-        Event::Mute(Channel::Master, true)
-    );
+    assert_eq!(vp.key(&l, form::Key::Space), Event::Mute(Channel::Master, true));
     assert_eq!(vp.key(&l, form::Key::Up), Event::None, "Mute has the keys");
     assert_eq!(vp.key(&l, form::Key::Escape), Event::Close);
 }
@@ -668,11 +575,7 @@ fn the_first_key_shows_the_focus_ring() {
         c.get(t.bounds.x, t.bounds.bottom() - 1)
     };
     assert_eq!(ring_px(&vp), theme.colors.button_face.argb());
-    assert_eq!(
-        vp.key(&l, form::Key::Up),
-        Event::Redraw,
-        "at the top already, but the ring shows"
-    );
+    assert_eq!(vp.key(&l, form::Key::Up), Event::Redraw, "at the top already, but the ring shows");
     assert_eq!(ring_px(&vp), theme.colors.button_text.argb());
 }
 
@@ -695,11 +598,7 @@ fn sync_leaves_a_held_thumb_where_the_drag_put_it() {
     let (x, y) = mid(col(&l, 1).track.thumb);
     vp.press(&l, x, y);
     vp.sync(&l, &mix(&[app("vlc", 1), app("mpv", 3)]));
-    assert_eq!(
-        vp.ptr.held(),
-        Some(Part::Thumb(2)),
-        "the drag moves with mpv"
-    );
+    assert_eq!(vp.ptr.held(), Some(Part::Thumb(2)), "the drag moves with mpv");
     assert_eq!(vp.columns[2].volume.pos, 8);
 }
 
@@ -710,10 +609,7 @@ fn a_program_thumb_drag_writes_its_channel() {
     let c = col(&l, 1).clone();
     let (x, y) = mid(c.track.thumb);
     assert_eq!(vp.press(&l, x, y), Event::Redraw);
-    assert_eq!(
-        vp.motion(&l, x, c.track.ticks[14]),
-        Event::Volume(Channel::App("mpv".into()), 14)
-    );
+    assert_eq!(vp.motion(&l, x, c.track.ticks[14]), Event::Volume(Channel::App("mpv".into()), 14));
     assert_eq!(vp.focus, Focus::Thumb(1));
 }
 
@@ -750,10 +646,7 @@ fn the_wheel_over_a_column_steps_that_column() {
         Event::Volume(Channel::App("mpv".into()), 9),
         "one notch up is one position louder"
     );
-    assert_eq!(
-        vp.scroll(&l, x, y, -2 * WHEEL_ROWS),
-        Event::Volume(Channel::App("mpv".into()), 11)
-    );
+    assert_eq!(vp.scroll(&l, x, y, -2 * WHEEL_ROWS), Event::Volume(Channel::App("mpv".into()), 11));
     assert_eq!(vp.columns[0].volume.pos, 10, "master unchanged");
     assert_eq!(vp.focus, Focus::Thumb(0), "the focus stays");
 }
@@ -763,10 +656,7 @@ fn the_wheel_elsewhere_steps_master() {
     let mut vp = VolumePopup::new(&mix(&[app("mpv", 8)]));
     let l = lay(&vp);
     let (x, y) = mid(l.separator);
-    assert_eq!(
-        vp.scroll(&l, x, y, WHEEL_ROWS),
-        Event::Volume(Channel::Master, 9)
-    );
+    assert_eq!(vp.scroll(&l, x, y, WHEEL_ROWS), Event::Volume(Channel::Master, 9));
     assert_eq!(
         vp.scroll(&l, 5, 5, -3 * WHEEL_ROWS),
         Event::Volume(Channel::Master, 12),
@@ -779,10 +669,7 @@ fn the_wheel_over_masters_column_steps_master() {
     let mut vp = VolumePopup::new(&mix(&[app("mpv", 8)]));
     let l = lay(&vp);
     let (x, y) = mid(col(&l, 0).track.bounds);
-    assert_eq!(
-        vp.scroll(&l, x, y, -WHEEL_ROWS),
-        Event::Volume(Channel::Master, 11)
-    );
+    assert_eq!(vp.scroll(&l, x, y, -WHEEL_ROWS), Event::Volume(Channel::Master, 11));
 }
 
 #[test]
@@ -790,16 +677,10 @@ fn the_wheel_over_a_closed_device_combo_steps_master_and_keeps_the_device() {
     let mut vp = VolumePopup::new(&mix(&[]));
     let l = lay(&vp);
     let (x, y) = mid(l.output.field);
-    assert_eq!(
-        vp.scroll(&l, x, y, -WHEEL_ROWS),
-        Event::Volume(Channel::Master, 11)
-    );
+    assert_eq!(vp.scroll(&l, x, y, -WHEEL_ROWS), Event::Volume(Channel::Master, 11));
     assert_eq!(vp.output.selected, 0, "the default output stays");
     let (x, y) = mid(l.input.field);
-    assert_eq!(
-        vp.scroll(&l, x, y, WHEEL_ROWS),
-        Event::Volume(Channel::Master, 10)
-    );
+    assert_eq!(vp.scroll(&l, x, y, WHEEL_ROWS), Event::Volume(Channel::Master, 10));
     assert_eq!(vp.input.selected, 0, "the default input stays");
 }
 
@@ -837,10 +718,7 @@ fn a_wheel_burst_clamps_at_either_end() {
         "11 notches from 10 clamp at 20"
     );
     assert_eq!(vp.scroll(&l, 5, 5, -WHEEL_ROWS), Event::None);
-    assert_eq!(
-        vp.scroll(&l, 5, 5, 99 * WHEEL_ROWS),
-        Event::Volume(Channel::Master, 0)
-    );
+    assert_eq!(vp.scroll(&l, 5, 5, 99 * WHEEL_ROWS), Event::Volume(Channel::Master, 0));
 }
 
 #[test]
@@ -921,10 +799,7 @@ fn focusing_a_hidden_program_scrolls_it_into_view() {
     assert_eq!(vp.focus, Focus::Thumb(1));
     assert_eq!(vp.first, 0, "back to the first program");
     vp.first = 2;
-    assert_eq!(
-        vp.key(&l, form::Key::Up),
-        Event::Volume(Channel::App("p0".into()), 11)
-    );
+    assert_eq!(vp.key(&l, form::Key::Up), Event::Volume(Channel::App("p0".into()), 11));
     assert_eq!(vp.first, 0, "a key on a hidden program shows it");
 }
 
@@ -1001,10 +876,7 @@ fn picking_a_listed_output_sets_the_default() {
     vp.release();
     let l = lay(&vp);
     let row = l.output.list.y + 1 + l.output.row_h + 2;
-    assert_eq!(
-        vp.press(&l, l.output.list.x + 10, row),
-        Event::Default(Dir::Output, 1)
-    );
+    assert_eq!(vp.press(&l, l.output.list.x + 10, row), Event::Default(Dir::Output, 1));
     assert!(vp.output.open.is_none());
 }
 
@@ -1021,11 +893,7 @@ fn a_press_off_an_open_list_only_closes_it() {
     assert!(!matches!(vp.release(), Event::Mute(..)));
     assert!(vp.input.open.is_none());
     assert!(!vp.columns[1].mute, "the Mute under it was not flipped");
-    assert_eq!(
-        vp.press(&l, 5, 5),
-        Event::Close,
-        "a second press outside closes"
-    );
+    assert_eq!(vp.press(&l, 5, 5), Event::Close, "a second press outside closes");
 }
 
 #[test]
@@ -1181,8 +1049,7 @@ fn sync_ends_a_press_on_a_rebuilt_combo_or_a_bar_that_went() {
     );
     vp.sync(&l, &mix(&apps[..6]));
     assert_eq!(vp.ptr.lit(), None, "six programs: the bar went");
-    vp.ptr
-        .press(Some(Part::Combo(Pick::Device(Dir::Output))), false);
+    vp.ptr.press(Some(Part::Combo(Pick::Device(Dir::Output))), false);
     vp.sync(&l, &mix(&apps[..5]));
     assert_eq!(
         vp.ptr.held(),
@@ -1217,24 +1084,10 @@ fn the_text_is_set_in_the_second_dialog_font() {
     let px = theme.fonts.size_px;
     let text = TextRenderer::load(&theme.fonts).with_shell_dlg(TextRenderer::stub(px, |_| 9));
     let vp = VolumePopup::new(&mix(&[]));
-    let l = layout(
-        &vp,
-        &theme,
-        &text,
-        (960, 1052),
-        Edge::Bottom,
-        Rect::new(0, 0, 1920, 1080),
-    );
+    let l = layout(&vp, &theme, &text, (960, 1052), Edge::Bottom, Rect::new(0, 0, 1920, 1080));
     assert_eq!(l.output_label.width, 63, "Output: in the second font");
     let mut c = Canvas::new(1920, 1080);
-    draw(
-        &mut c,
-        &theme,
-        &text,
-        &vp,
-        &l,
-        crate::flyout::Backdrop::None,
-    );
+    draw(&mut c, &theme, &text, &vp, &l, crate::flyout::Backdrop::None);
     let name = col(&l, 0).label;
     let ink = theme.colors.button_text.argb();
     let pens: Vec<i32> = (name.x..name.right())
@@ -1255,10 +1108,7 @@ fn a_program_icon_draws_centred_over_its_name() {
     let (c, l) = drawn(&theme, &vp);
     let r = col(&l, 1).icon.expect("the program has an icon");
     assert_eq!(c.get(r.x, r.y), theme.colors.hilight.argb());
-    assert_eq!(
-        c.get(r.right() - 1, r.bottom() - 1),
-        theme.colors.hilight.argb()
-    );
+    assert_eq!(c.get(r.right() - 1, r.bottom() - 1), theme.colors.hilight.argb());
     assert_eq!(c.get(r.x - 1, r.y), theme.colors.button_face.argb());
 }
 
@@ -1272,9 +1122,7 @@ fn a_long_program_name_is_cut_to_its_column() {
     let (c, l) = drawn(&theme, &vp);
     let next = col(&l, 2).rect;
     let label = col(&l, 1).label;
-    let spill = (label.y..label.bottom())
-        .filter(|&y| c.get(next.x + 1, y) == ink)
-        .count();
+    let spill = (label.y..label.bottom()).filter(|&y| c.get(next.x + 1, y) == ink).count();
     assert_eq!(spill, 0, "no text spills into the next column");
     let gutter = NAME_PAD;
     let left = Rect::new(label.x, label.y, gutter, label.height);
@@ -1295,24 +1143,13 @@ fn only_a_programs_cut_name_reads_out_for_its_tip() {
     let name = |vp: &VolumePopup, (x, y)| cut_name(vp, &theme, &text, &l, x, y);
     assert_eq!(
         name(&vp, mid(col(&l, 1).label)),
-        Some((
-            1,
-            "Firefox: A song title far too long for its column".into()
-        ))
+        Some((1, "Firefox: A song title far too long for its column".into()))
     );
     assert_eq!(name(&vp, mid(col(&l, 2).label)), None, "mpv is drawn whole");
     assert_eq!(name(&vp, mid(col(&l, 0).label)), None, "master has no tip");
-    assert_eq!(
-        name(&vp, mid(col(&l, 1).level)),
-        None,
-        "nor has the level row"
-    );
+    assert_eq!(name(&vp, mid(col(&l, 1).level)), None, "nor has the level row");
     vp.output.open = Some(0);
-    assert_eq!(
-        name(&vp, mid(col(&l, 1).label)),
-        None,
-        "an open list covers the names"
-    );
+    assert_eq!(name(&vp, mid(col(&l, 1).label)), None, "an open list covers the names");
 }
 
 /// Names that share a start past the column's width.
@@ -1339,18 +1176,15 @@ fn names_that_would_cut_the_same_are_cut_in_the_middle() {
 
 fn name_pixels(c: &Canvas, l: &Layout, i: usize) -> Vec<u32> {
     let r = col(l, i).label;
-    (r.y..r.bottom())
-        .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
-        .collect()
+    (r.y..r.bottom()).flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y))).collect()
 }
 
 #[test]
 fn a_name_keeps_its_cut_as_its_twin_scrolls_out_of_view() {
     let mut apps: Vec<_> = (0..5).map(|i| app(&format!("p{i}"), 10)).collect();
-    for (key, name) in [
-        ("sd-dummy", "speech-dispatcher-dummy"),
-        ("sd-espeak", "speech-dispatcher-espeak-ng"),
-    ] {
+    for (key, name) in
+        [("sd-dummy", "speech-dispatcher-dummy"), ("sd-espeak", "speech-dispatcher-espeak-ng")]
+    {
         let mut a = app(key, 8);
         a.label = name.into();
         apps.push(a);
@@ -1380,10 +1214,7 @@ fn pin_cut_name_and_tip(vp: &VolumePopup, pin: &str) {
         let base = theme_for(look);
         let text = TextRenderer::load(&base.fonts);
         for s in [1, 2] {
-            let theme = Theme {
-                look: base.look.at_scale(s),
-                ..base.clone()
-            };
+            let theme = Theme { look: base.look.at_scale(s), ..base.clone() };
             let bounds = Rect::new(0, 0, 480, 380);
             let l = layout(vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
             let mut c = Canvas::with_scale(480, 380, s);
@@ -1425,10 +1256,7 @@ fn seven_programs_scrolled_by_one_draw_the_scrollbar_under_them() {
     // The left arrow button's raised face.
     assert_eq!(c.get(bar.x + 1, bar.y + 1), cs.button_hilight.argb());
     let thumb = bar_parts(&vp, &l, bar).thumb.expect("the bar has a thumb");
-    assert!(
-        thumb.x > bar.x + 16,
-        "scrolled by one, the thumb moved right"
-    );
+    assert!(thumb.x > bar.x + 16, "scrolled by one, the thumb moved right");
     assert_eq!(
         c.get(thumb.right() - 1, thumb.bottom() - 1),
         cs.button_dk_shadow.argb(),
@@ -1476,15 +1304,8 @@ fn an_open_list_draws_over_the_columns() {
     assert!(vp.output.open.is_some(), "the press opened the list");
     let (c, l) = drawn(&theme, &vp);
     let list = l.output.list;
-    assert!(
-        list.bottom() > l.separator.y,
-        "the list covers the separator"
-    );
-    assert_eq!(
-        c.get(list.x, list.y + 5),
-        theme.colors.button_text.argb(),
-        "the list's 1 px frame"
-    );
+    assert!(list.bottom() > l.separator.y, "the list covers the separator");
+    assert_eq!(c.get(list.x, list.y + 5), theme.colors.button_text.argb(), "the list's 1 px frame");
     assert_eq!(
         c.get(list.right() - 4, l.separator.y),
         theme.colors.window.argb(),
@@ -1510,11 +1331,7 @@ fn greyed_master_and_empty_input_draw_greyed() {
     let ink = theme.colors.button_text.argb();
     assert_eq!(inked(&c, l.input_label, ink), 0, "Input: greys");
     assert!(inked(&c, l.output_label, ink) > 0, "Output: stays black");
-    assert_eq!(
-        inked(&c, col(&l, 0).label, ink),
-        0,
-        "a greyed Volume has no black ink"
-    );
+    assert_eq!(inked(&c, col(&l, 0).label, ink), 0, "a greyed Volume has no black ink");
 }
 
 #[test]
@@ -1529,10 +1346,9 @@ fn no_devices_draws_both_rows_greyed_saying_so() {
     let vp = VolumePopup::new(&m);
     let (c, l) = drawn(&theme, &vp);
     let ink = theme.colors.button_text.argb();
-    for (name, label, f) in [
-        ("Output", l.output_label, &l.output),
-        ("Input", l.input_label, &l.input),
-    ] {
+    for (name, label, f) in
+        [("Output", l.output_label, &l.output), ("Input", l.input_label, &l.input)]
+    {
         assert_eq!(inked(&c, label, ink), 0, "{name}: its label greys");
         assert_eq!(inked(&c, f.text, ink), 0, "{name}: no black text");
         assert!(
@@ -1545,10 +1361,7 @@ fn no_devices_draws_both_rows_greyed_saying_so() {
     let (tree, _) = accessed(&vp, &l);
     for name in ["Output", "Input"] {
         let id = tree.find(Role::ComboBox, name).expect("the combo");
-        assert!(
-            tree.get(id).is_some_and(|n| n.is_disabled()),
-            "{name}: disabled"
-        );
+        assert!(tree.get(id).is_some_and(|n| n.is_disabled()), "{name}: disabled");
     }
     assert!(
         tree.find(Role::ListBoxOption, &no_device()).is_some(),
@@ -1595,26 +1408,12 @@ fn blue_and_glass_draw_the_same_parts_in_their_own_art() {
         };
         for i in 0..3 {
             let own = thumb(&c, i);
-            assert!(
-                own.iter().any(|&p| p != face),
-                "{look:?}: column {i}'s thumb draws"
-            );
-            assert_ne!(
-                own,
-                thumb(&cc, i),
-                "{look:?}: column {i}'s thumb wears its own art"
-            );
+            assert!(own.iter().any(|&p| p != face), "{look:?}: column {i}'s thumb draws");
+            assert_ne!(own, thumb(&cc, i), "{look:?}: column {i}'s thumb wears its own art");
         }
         let f = l.output.field;
-        let row = |c: &Canvas| {
-            (f.x..f.right())
-                .map(|x| c.get(x, f.y + 1))
-                .collect::<Vec<_>>()
-        };
-        assert!(
-            row(&c).iter().any(|&p| p != face),
-            "{look:?}: the combo draws"
-        );
+        let row = |c: &Canvas| (f.x..f.right()).map(|x| c.get(x, f.y + 1)).collect::<Vec<_>>();
+        assert!(row(&c).iter().any(|&p| p != face), "{look:?}: the combo draws");
         assert_ne!(row(&c), row(&cc), "{look:?}: the combo wears its own art");
     }
 }
@@ -1632,9 +1431,7 @@ fn an_open_device_list_has_its_rows_and_the_focus_on_the_highlighted_one() {
     let mut vp = VolumePopup::new(&mix(&[]));
     let l = lay(&vp);
     let (tree, _) = accessed(&vp, &l);
-    let output = tree
-        .find(Role::ComboBox, "Output")
-        .expect("the Output combo");
+    let output = tree.find(Role::ComboBox, "Output").expect("the Output combo");
     let rows = |tree: &Tree| {
         tree.nodes()
             .filter(|(_, n)| n.role() == Role::ListBoxOption)
@@ -1655,14 +1452,8 @@ fn an_open_device_list_has_its_rows_and_the_focus_on_the_highlighted_one() {
     let (tree, focus) = accessed(&vp, &l);
     let row = tree.get(focus).expect("the focused node");
     assert_eq!(row.role(), Role::ListBoxOption);
-    assert_eq!(
-        row.label(),
-        Some("Headphones"),
-        "the highlighted row has the focus"
-    );
-    let output = tree
-        .find(Role::ComboBox, "Output")
-        .expect("the Output combo");
+    assert_eq!(row.label(), Some("Headphones"), "the highlighted row has the focus");
+    let output = tree.find(Role::ComboBox, "Output").expect("the Output combo");
     assert_eq!(tree.get(output).and_then(|n| n.is_expanded()), Some(true));
 }
 
@@ -1679,10 +1470,7 @@ fn access_lists_the_choosers_and_each_column() {
     assert!(tree.find(Role::ComboBox, "Input").is_some());
     for name in [&volume(), "mpv", "Tom & Jerry"] {
         let g = tree.find(Role::Group, name).expect("a group per column");
-        let kids = tree
-            .get(g)
-            .map(|n| n.children().to_vec())
-            .unwrap_or_default();
+        let kids = tree.get(g).map(|n| n.children().to_vec()).unwrap_or_default();
         let roles: Vec<_> = kids.iter().map(|&k| role(&tree, k)).collect();
         assert!(roles.contains(&Some(Role::Slider)), "{name}: a slider");
         assert!(roles.contains(&Some(Role::Button)), "{name}: Mute");
@@ -1724,19 +1512,13 @@ fn render_volumepopup() {
     greyed.master.live = false;
     greyed.outputs.clear();
     greyed.inputs.clear();
-    let apps: Vec<_> = (0..7)
-        .map(|i| app(&format!("Program {i}"), 3 * i))
-        .collect();
+    let apps: Vec<_> = (0..7).map(|i| app(&format!("Program {i}"), 3 * i)).collect();
     let mut seven = VolumePopup::new(&mix(&apps));
     seven.first = 1;
     let cases: [(&Theme, VolumePopup, Rect); 6] = [
         (&classic, focused, Rect::new(0, 0, w, h)),
         (&classic, open, Rect::new(w, 0, w, h)),
-        (
-            &classic,
-            VolumePopup::new(&greyed),
-            Rect::new(2 * w, 0, w, h),
-        ),
+        (&classic, VolumePopup::new(&greyed), Rect::new(2 * w, 0, w, h)),
         (&classic, seven, Rect::new(0, h, 2 * w, h)),
         (&blue, VolumePopup::new(&two()), Rect::new(2 * w, h, w, h)),
         (&glass, VolumePopup::new(&two()), Rect::new(3 * w, h, w, h)),
@@ -1763,26 +1545,17 @@ fn track(playing: bool) -> NowPlaying {
 }
 
 fn with_track(apps: &[AppLevel], np: NowPlaying) -> Mix {
-    Mix {
-        playing: Some(np),
-        ..mix(apps)
-    }
+    Mix { playing: Some(np), ..mix(apps) }
 }
 
 #[test]
 fn the_middle_button_pauses_a_playing_track_and_plays_a_paused_one() {
     let mut np = track(true);
     np.can_play = false;
-    assert_eq!(
-        np.glyph(Transport::PlayPause),
-        (MediaGlyph::Pause, "Pause".to_string())
-    );
+    assert_eq!(np.glyph(Transport::PlayPause), (MediaGlyph::Pause, "Pause".to_string()));
     assert!(np.can(Transport::PlayPause), "Pause follows CanPause");
     np.playing = false;
-    assert_eq!(
-        np.glyph(Transport::PlayPause),
-        (MediaGlyph::Play, "Play".to_string())
-    );
+    assert_eq!(np.glyph(Transport::PlayPause), (MediaGlyph::Play, "Play".to_string()));
     assert!(!np.can(Transport::PlayPause), "Play follows CanPlay");
     np.can_previous = false;
     assert!(!np.can(Transport::Previous) && np.can(Transport::Next));
@@ -1792,11 +1565,7 @@ fn the_middle_button_pauses_a_playing_track_and_plays_a_paused_one() {
 fn a_player_adds_the_strip_under_the_columns() {
     let vp = VolumePopup::new(&with_track(&[], track(true)));
     let l = lay(&vp);
-    assert_eq!(
-        l.panel,
-        Rect::new(798, 634, 324, 418),
-        "56 px taller, 300 inside for the title"
-    );
+    assert_eq!(l.panel, Rect::new(798, 634, 324, 418), "56 px taller, 300 inside for the title");
     let st = l.strip.as_ref().expect("a strip");
     let foot = col(&l, 0).rect.bottom();
     assert_eq!(col(&l, 0).rect.x, 912, "master centred");
@@ -1812,10 +1581,7 @@ fn a_player_adds_the_strip_under_the_columns() {
     );
     assert_eq!(st.title, Rect::new(810, foot + 26, 188, 13));
     assert_eq!(st.artist, Some(Rect::new(810, foot + 39, 188, 13)));
-    assert_eq!(
-        st.rect.bottom() + LINK_GAP + ROW_H + MARGIN,
-        l.panel.bottom()
-    );
+    assert_eq!(st.rect.bottom() + LINK_GAP + ROW_H + MARGIN, l.panel.bottom());
     let mut np = track(true);
     np.artist.clear();
     let vp = VolumePopup::new(&with_track(&[], np));
@@ -1832,10 +1598,7 @@ fn under_a_scrollbar_the_strip_follows_it() {
     let bar = l.bar.expect("a scrollbar");
     let st = l.strip.expect("a strip");
     assert_eq!(st.separator.y, bar.bottom() + 10);
-    assert_eq!(
-        st.rect.bottom() + LINK_GAP + ROW_H + MARGIN,
-        l.panel.bottom()
-    );
+    assert_eq!(st.rect.bottom() + LINK_GAP + ROW_H + MARGIN, l.panel.bottom());
 }
 
 #[test]
@@ -1872,11 +1635,7 @@ fn the_settings_link_ends_the_panel_and_acts_on_release_enter_and_a_reader() {
     let mut tree = Tree::new(access::node(Role::Window, l.panel));
     vp.access(&l, &text, theme.fonts.size_px, &mut tree, access::ROOT);
     let link = tree.find(Role::Link, &settings()).expect("the link's node");
-    assert!(
-        tree.get(link)
-            .unwrap()
-            .supports_action(accesskit::Action::Click)
-    );
+    assert!(tree.get(link).unwrap().supports_action(accesskit::Action::Click));
 }
 
 #[test]
@@ -1930,14 +1689,8 @@ fn tab_reaches_the_live_transport_buttons_and_enter_clicks() {
         "Next is greyed and no stop"
     );
     vp.focus = Focus::Media(Transport::PlayPause);
-    assert_eq!(
-        vp.key(&l, form::Key::Enter),
-        Event::Media(Transport::PlayPause)
-    );
-    assert_eq!(
-        vp.key(&l, form::Key::Space),
-        Event::Media(Transport::PlayPause)
-    );
+    assert_eq!(vp.key(&l, form::Key::Enter), Event::Media(Transport::PlayPause));
+    assert_eq!(vp.key(&l, form::Key::Space), Event::Media(Transport::PlayPause));
 }
 
 #[test]
@@ -1971,19 +1724,10 @@ fn the_strip_draws_its_text_and_glyph_buttons_in_classic() {
     let vp = VolumePopup::new(&with_track(&[], np));
     let (c, l) = drawn(&theme, &vp);
     let st = l.strip.as_ref().unwrap();
-    assert_eq!(
-        c.get(st.separator.x + 5, st.separator.y),
-        cs.button_shadow.argb()
-    );
-    assert_eq!(
-        c.get(st.separator.x + 5, st.separator.y + 1),
-        cs.button_hilight.argb()
-    );
+    assert_eq!(c.get(st.separator.x + 5, st.separator.y), cs.button_shadow.argb());
+    assert_eq!(c.get(st.separator.x + 5, st.separator.y + 1), cs.button_hilight.argb());
     assert!(inked(&c, st.title, cs.button_text.argb()) > 0, "the title");
-    assert!(
-        inked(&c, st.artist.unwrap(), cs.button_text.argb()) > 0,
-        "the artist"
-    );
+    assert!(inked(&c, st.artist.unwrap(), cs.button_text.argb()) > 0, "the artist");
     let ink = cs.button_text.argb();
     let face = cs.button_face.argb();
     let play = st.button(Transport::PlayPause);
@@ -2032,17 +1776,9 @@ fn a_held_classic_transport_button_draws_pushed() {
     let play = l.strip.as_ref().unwrap().button(Transport::PlayPause);
     vp.press(&l, play.x + 5, play.y + 5);
     let (c, _) = drawn(&theme, &vp);
-    assert_eq!(
-        c.get(play.x, play.y),
-        cs.window_frame.argb(),
-        "pushed frame"
-    );
+    assert_eq!(c.get(play.x, play.y), cs.window_frame.argb(), "pushed frame");
     let ink = cs.button_text.argb();
-    assert_eq!(
-        c.get(play.x + 15, play.y + 11),
-        ink,
-        "the glyph moved a pixel"
-    );
+    assert_eq!(c.get(play.x + 15, play.y + 11), ink, "the glyph moved a pixel");
     assert_eq!(c.get(play.x + 15, play.y + 17), ink);
     assert_ne!(c.get(play.x + 14, play.y + 10), ink);
 }
@@ -2067,8 +1803,7 @@ fn blue_and_glass_draw_the_strip_buttons_in_their_own_art() {
         let up = if look == Interface::Glass { 6 } else { 0 };
         assert_eq!(
             st.buttons,
-            cst.buttons
-                .map(|b| Rect::new(b.x, b.y - up, b.width, b.height)),
+            cst.buttons.map(|b| Rect::new(b.x, b.y - up, b.width, b.height)),
             "{look:?}: the same geometry, 6 px higher under Glass"
         );
         let ink = theme.colors.button_text.argb();
@@ -2105,23 +1840,12 @@ fn access_has_the_track_and_its_buttons() {
     let mut vp = VolumePopup::new(&with_track(&[], np));
     let l = lay(&vp);
     let (tree, _) = accessed(&vp, &l);
-    let g = tree
-        .find(Role::Group, &now_playing())
-        .expect("a Now Playing group");
-    let kids = tree
-        .get(g)
-        .map(|n| n.children().to_vec())
-        .unwrap_or_default();
+    let g = tree.find(Role::Group, &now_playing()).expect("a Now Playing group");
+    let kids = tree.get(g).map(|n| n.children().to_vec()).unwrap_or_default();
     let got: Vec<_> = kids
         .iter()
         .filter_map(|&k| tree.get(k))
-        .map(|n| {
-            (
-                n.role(),
-                n.label().or(n.value()).unwrap_or("").to_string(),
-                n.is_disabled(),
-            )
-        })
+        .map(|n| (n.role(), n.label().or(n.value()).unwrap_or("").to_string(), n.is_disabled()))
         .collect();
     assert_eq!(
         got,
@@ -2160,15 +1884,8 @@ fn a_muted_column_greys_its_level_and_thumb_and_crosses_its_speaker() {
             .map(|(x, y)| c.get(x, y))
             .collect::<Vec<_>>()
     };
-    assert_ne!(
-        glyph(on),
-        glyph(off),
-        "the speaker and the crossed one differ"
-    );
-    assert!(
-        inked(&c, off.mute, ink) > 0,
-        "a muted speaker is still black"
-    );
+    assert_ne!(glyph(on), glyph(off), "the speaker and the crossed one differ");
+    assert!(inked(&c, off.mute, ink) > 0, "a muted speaker is still black");
 }
 
 #[test]
@@ -2197,13 +1914,7 @@ fn the_speaker_button_is_a_toggle_named_mute() {
         .filter(|(_, n)| n.role() == Role::Button && n.label() == Some(&mute()))
         .map(|(_, n)| n.toggled())
         .collect();
-    assert_eq!(
-        toggled,
-        [
-            Some(accesskit::Toggled::False),
-            Some(accesskit::Toggled::True)
-        ]
-    );
+    assert_eq!(toggled, [Some(accesskit::Toggled::False), Some(accesskit::Toggled::True)]);
 }
 
 #[test]
@@ -2244,10 +1955,7 @@ fn at_200_percent_the_mute_buttons_speaker_grows_with_the_button() {
             let mute = col(&l, 0).mute;
             dark_box(&c, mute.inset(4)).expect("the speaker is inked")
         };
-        let (one, two) = (
-            glyph(&theme_for(i)),
-            glyph(&theme_for(i).with_form_text(200)),
-        );
+        let (one, two) = (glyph(&theme_for(i)), glyph(&theme_for(i).with_form_text(200)));
         assert!(
             two.width >= 2 * one.width - 2 && two.height >= 2 * one.height - 2,
             "{i:?}: the speaker at 200% is {two:?}, twice its 100% {one:?}"
@@ -2262,33 +1970,12 @@ fn at_200_percent_on_a_720_line_screen_the_trackbars_give_up_height_and_the_pane
     let text = TextRenderer::load(&theme.fonts);
     let vp = VolumePopup::new(&one_output(&[app("mpv", 8)]));
     let (screen, taskbar_top) = (Rect::new(0, 0, 1280, 720), 676);
-    let tall = layout(
-        &vp,
-        &theme,
-        &text,
-        (1100, 1036),
-        Edge::Bottom,
-        Rect::new(0, 0, 1280, 1080),
-    );
-    let l = layout(
-        &vp,
-        &theme,
-        &text,
-        (1100, taskbar_top),
-        Edge::Bottom,
-        screen,
-    );
-    assert_eq!(
-        l.panel.bottom(),
-        taskbar_top,
-        "the panel ends on the taskbar"
-    );
+    let tall = layout(&vp, &theme, &text, (1100, 1036), Edge::Bottom, Rect::new(0, 0, 1280, 1080));
+    let l = layout(&vp, &theme, &text, (1100, taskbar_top), Edge::Bottom, screen);
+    assert_eq!(l.panel.bottom(), taskbar_top, "the panel ends on the taskbar");
     assert!(l.panel.y >= 0, "and starts on the screen: {:?}", l.panel);
     let (short, whole) = (col(&l, 0).track.bounds, col(&tall, 0).track.bounds);
-    assert_eq!(
-        short.height,
-        whole.height - (tall.panel.height - l.panel.height)
-    );
+    assert_eq!(short.height, whole.height - (tall.panel.height - l.panel.height));
     assert!(col(&l, 0).mute.bottom() <= col(&l, 0).rect.bottom());
     assert!(l.settings.bottom() <= l.panel.bottom());
     let from_top = layout(&vp, &theme, &text, (1100, 44), Edge::Top, screen);
@@ -2311,21 +1998,11 @@ fn the_popup_is_pinned_in_each_look_at_scale_1_and_2() {
         let base = theme_for(look);
         let text = TextRenderer::load(&base.fonts);
         for s in [1, 2] {
-            let theme = Theme {
-                look: base.look.at_scale(s),
-                ..base.clone()
-            };
+            let theme = Theme { look: base.look.at_scale(s), ..base.clone() };
             let bounds = Rect::new(0, 0, 480, 380);
             let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
             let mut c = Canvas::with_scale(480, 380, s);
-            draw(
-                &mut c,
-                &theme,
-                &text,
-                &vp,
-                &l,
-                crate::flyout::Backdrop::None,
-            );
+            draw(&mut c, &theme, &text, &vp, &l, crate::flyout::Backdrop::None);
             got.push((format!("{look:?} @{s}"), fnv(&c)));
         }
     }
@@ -2349,10 +2026,7 @@ fn the_popup_over_glass_is_pinned_light_and_dark_at_scale_1_and_2() {
         );
         let text = TextRenderer::load(&base.fonts);
         for s in [1, 2] {
-            let theme = Theme {
-                look: base.look.at_scale(s),
-                ..base.clone()
-            };
+            let theme = Theme { look: base.look.at_scale(s), ..base.clone() };
             let bounds = Rect::new(0, 0, 360, 380);
             let l = layout(&vp, &theme, &text, (180, 376), Edge::Bottom, bounds);
             let alpha = |under| {
@@ -2392,10 +2066,7 @@ fn beside_a_side_bar_the_panel_stands_off_its_edge_level_with_the_icon() {
 }
 
 fn one_output(apps: &[AppLevel]) -> Mix {
-    Mix {
-        outputs: vec!["Speakers".into()],
-        ..mix(apps)
-    }
+    Mix { outputs: vec!["Speakers".into()], ..mix(apps) }
 }
 
 #[test]
@@ -2414,20 +2085,13 @@ fn with_two_outputs_a_program_column_ends_in_its_output_combo() {
     assert_eq!(rows(2).1, 2, "mpv plays to Headphones");
     let cl = col(&l, 1);
     let field = cl.output.as_ref().expect("laid out").field;
-    assert_eq!(
-        field,
-        Rect::new(cl.rect.x + 4, cl.mute.bottom() + 8, COL_W - 8, COMBO_H)
-    );
+    assert_eq!(field, Rect::new(cl.rect.x + 4, cl.mute.bottom() + 8, COL_W - 8, COMBO_H));
     assert_eq!(cl.rect.bottom(), field.bottom(), "the column ends with it");
 
     let single = VolumePopup::new(&one_output(&[app("firefox", 16)]));
     assert!(single.columns[1].output.is_none(), "one output, no combo");
     let ls = lay(&single);
-    assert_eq!(
-        l.panel.height - ls.panel.height,
-        8 + COMBO_H,
-        "the combo's row adds its height"
-    );
+    assert_eq!(l.panel.height - ls.panel.height, 8 + COMBO_H, "the combo's row adds its height");
 }
 
 #[test]
@@ -2446,15 +2110,9 @@ fn a_device_list_runs_past_its_combo_as_wide_as_its_longest_name() {
     let text = TextRenderer::load(&theme.fonts);
     let dialog = text.dialog(crate::text::DialogFont::ShellDlg);
     let need = 1 + 2 + dialog.measure(long, false, theme.fonts.size_px) + 3;
-    assert!(
-        l.output.field.width < need,
-        "the field ends the name in an ellipsis"
-    );
+    assert!(l.output.field.width < need, "the field ends the name in an ellipsis");
     assert_eq!(l.output.list.width, need, "the list shows it whole");
-    assert!(
-        l.output.list.x >= 0 && l.output.list.right() <= 1920,
-        "inside the screen"
-    );
+    assert!(l.output.list.x >= 0 && l.output.list.right() <= 1920, "inside the screen");
     let row = l.output.list.y + 1 + l.output.row_h + 2;
     assert_eq!(
         vp.press(&l, l.output.list.right() - 4, row),
@@ -2466,10 +2124,7 @@ fn a_device_list_runs_past_its_combo_as_wide_as_its_longest_name() {
 #[test]
 fn a_program_output_list_opens_above_its_combo_inside_the_screen() {
     let mut m = mix(&[app("firefox", 16), app("mpv", 8)]);
-    m.outputs = vec![
-        "Speakers".into(),
-        "Built-in Audio Analog Stereo Headphones".into(),
-    ];
+    m.outputs = vec!["Speakers".into(), "Built-in Audio Analog Stereo Headphones".into()];
     let mut vp = VolumePopup::new(&m);
     let l = lay(&vp);
     let (x, y) = mid(col(&l, 2).output.as_ref().unwrap().drop);
@@ -2482,10 +2137,7 @@ fn a_program_output_list_opens_above_its_combo_inside_the_screen() {
     assert!(ol.list.width > ol.field.width, "widened to its rows");
     assert!(ol.list.x >= 0 && ol.list.right() <= 1920);
     let row = ol.list.y + 1 + 2 * ol.row_h + 2;
-    assert_eq!(
-        vp.press(&l, ol.list.x + 10, row),
-        Event::AppOutput("mpv".into(), Some(1))
-    );
+    assert_eq!(vp.press(&l, ol.list.x + 10, row), Event::AppOutput("mpv".into(), Some(1)));
     assert!(vp.columns[2].output.as_ref().unwrap().open.is_none());
 }
 
@@ -2520,21 +2172,12 @@ fn keys_on_a_program_output_pick_at_once_and_default_follows_the_default() {
     let mut vp = VolumePopup::new(&mix(&[a]));
     let l = lay(&vp);
     vp.focus = Focus::Device(1);
-    assert_eq!(
-        vp.key(&l, form::Key::Down),
-        Event::AppOutput("mpv".into(), Some(1))
-    );
-    assert_eq!(
-        vp.key(&l, form::Key::Home),
-        Event::AppOutput("mpv".into(), None)
-    );
+    assert_eq!(vp.key(&l, form::Key::Down), Event::AppOutput("mpv".into(), Some(1)));
+    assert_eq!(vp.key(&l, form::Key::Home), Event::AppOutput("mpv".into(), None));
     vp.key(&l, form::Key::Drop);
     assert_eq!(vp.open_list(), Some(Pick::App(1)));
     vp.key(&l, form::Key::Down);
-    assert_eq!(
-        vp.key(&l, form::Key::Enter),
-        Event::AppOutput("mpv".into(), Some(0))
-    );
+    assert_eq!(vp.key(&l, form::Key::Enter), Event::AppOutput("mpv".into(), Some(0)));
 }
 
 #[test]
@@ -2575,22 +2218,12 @@ fn a_face_taller_than_its_row_keeps_its_descenders_at_scale_2() {
     let cuts = crate::pins::without_tahoma(|| {
         let ((), cuts) = crate::pins::clipped_ink(|| {
             let theme = Theme::default();
-            let theme = Theme {
-                look: theme.look.at_scale(2),
-                ..theme
-            };
+            let theme = Theme { look: theme.look.at_scale(2), ..theme };
             let text = TextRenderer::load(&theme.fonts);
             let vp = VolumePopup::new(&with_track(&[app("mpv", 4)], track(true)));
             let mut c = Canvas::with_scale(950, 880, 2);
             let lay = layout(&vp, &theme, &text, (475, 870), Edge::Bottom, c.bounds());
-            draw(
-                &mut c,
-                &theme,
-                &text,
-                &vp,
-                &lay,
-                crate::flyout::Backdrop::None,
-            );
+            draw(&mut c, &theme, &text, &vp, &lay, crate::flyout::Backdrop::None);
         });
         cuts
     });
@@ -2606,10 +2239,7 @@ fn a_volume_slider_reads_its_level_in_percent() {
     let text = TextRenderer::load(&theme.fonts);
     let mut tree = Tree::new(access::node(Role::Window, l.panel));
     vp.access(&l, &text, theme.fonts.size_px, &mut tree, access::ROOT);
-    let (_, slider) = tree
-        .nodes()
-        .find(|(_, n)| n.role() == Role::Slider)
-        .expect("the slider");
+    let (_, slider) = tree.nodes().find(|(_, n)| n.role() == Role::Slider).expect("the slider");
     assert_eq!(slider.value(), Some("55%"));
     assert_eq!(slider.numeric_value(), Some(55.0));
     assert_eq!(slider.min_numeric_value(), Some(0.0));
@@ -2619,29 +2249,20 @@ fn a_volume_slider_reads_its_level_in_percent() {
 
 #[test]
 fn a_boosted_volume_slider_runs_to_150_percent() {
-    let vp = VolumePopup::new(&Mix {
-        boost: true,
-        ..master(30, false, true)
-    });
+    let vp = VolumePopup::new(&Mix { boost: true, ..master(30, false, true) });
     let l = lay(&vp);
     let theme = Theme::default();
     let text = TextRenderer::load(&theme.fonts);
     let mut tree = Tree::new(access::node(Role::Window, l.panel));
     vp.access(&l, &text, theme.fonts.size_px, &mut tree, access::ROOT);
-    let (_, slider) = tree
-        .nodes()
-        .find(|(_, n)| n.role() == Role::Slider)
-        .expect("the slider");
+    let (_, slider) = tree.nodes().find(|(_, n)| n.role() == Role::Slider).expect("the slider");
     assert_eq!(slider.value(), Some("150%"));
     assert_eq!(slider.numeric_value(), Some(150.0));
     assert_eq!(slider.max_numeric_value(), Some(150.0));
 }
 
 fn metered(apps: &[AppLevel]) -> Mix {
-    Mix {
-        metered: true,
-        ..mix(apps)
-    }
+    Mix { metered: true, ..mix(apps) }
 }
 
 #[test]
@@ -2656,20 +2277,10 @@ fn a_metered_column_centres_its_trackbar_and_a_meter_as_tall_as_the_channel() {
         let ch = b.track.channel;
         assert_eq!((r.y, r.height), (ch.y, ch.height), "as tall as the channel");
         assert_eq!(r.width, peakmeter::WIDTH);
-        assert_eq!(
-            r.x,
-            b.track.bounds.right() + METER_GAP,
-            "right of the trackbar"
-        );
+        assert_eq!(r.x, b.track.bounds.right() + METER_GAP, "right of the trackbar");
         let (left, right) = (b.track.bounds.x - b.rect.x, b.rect.right() - r.right());
-        assert!(
-            (left - right).abs() <= 1,
-            "the pair centred: {left} {right}"
-        );
-        assert_eq!(
-            b.track.bounds.x,
-            a.track.bounds.x - (METER_GAP + peakmeter::WIDTH) / 2
-        );
+        assert!((left - right).abs() <= 1, "the pair centred: {left} {right}");
+        assert_eq!(b.track.bounds.x, a.track.bounds.x - (METER_GAP + peakmeter::WIDTH) / 2);
     }
 }
 
@@ -2698,10 +2309,7 @@ fn feeding_moves_the_shown_meters_and_they_rest_on_a_steady_level() {
     assert!(vp.metering(), "falling toward a quieter level");
     vp.feed(t + Duration::from_secs(5), |_| Some(0.1));
     assert!(!vp.metering());
-    assert!(
-        !vp.feed(t + Duration::from_secs(6), |_| Some(0.1)),
-        "unchanged"
-    );
+    assert!(!vp.feed(t + Duration::from_secs(6), |_| Some(0.1)), "unchanged");
 }
 
 #[test]
@@ -2713,10 +2321,7 @@ fn sync_keeps_a_programs_meter_and_a_new_one_starts_silent() {
     let level = |i: usize| vp.columns[i].meter.unwrap().meter(true).level;
     assert_eq!((level(0), level(1), level(2)), (0.7, 0.0, 0.7));
     vp.sync(&lay(&vp), &mix(&[app("mpv", 8)]));
-    assert!(
-        vp.columns.iter().all(|c| c.meter.is_none()),
-        "metering stopped"
-    );
+    assert!(vp.columns.iter().all(|c| c.meter.is_none()), "metering stopped");
 }
 
 #[test]
@@ -2747,11 +2352,7 @@ fn access_reads_each_columns_level_and_a_muted_one_is_greyed() {
     vp.feed(Instant::now(), |_| Some(0.42));
     let l = lay(&vp);
     let (tree, _) = accessed(&vp, &l);
-    for (name, greyed) in [
-        (volume(), false),
-        ("firefox".into(), false),
-        ("mpv".into(), true),
-    ] {
+    for (name, greyed) in [(volume(), false), ("firefox".into(), false), ("mpv".into(), true)] {
         let g = tree.find(Role::Group, &name).expect("a group per column");
         let meter = (tree.get(g).unwrap().children().iter())
             .find(|&&k| tree.get(k).map(|n| n.role()) == Some(Role::Meter))
@@ -2776,21 +2377,11 @@ fn the_metered_popup_is_pinned_in_each_look_at_scale_1_and_2() {
         let base = theme_for(look);
         let text = TextRenderer::load(&base.fonts);
         for s in [1, 2] {
-            let theme = Theme {
-                look: base.look.at_scale(s),
-                ..base.clone()
-            };
+            let theme = Theme { look: base.look.at_scale(s), ..base.clone() };
             let bounds = Rect::new(0, 0, 480, 380);
             let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
             let mut c = Canvas::with_scale(480, 380, s);
-            draw(
-                &mut c,
-                &theme,
-                &text,
-                &vp,
-                &l,
-                crate::flyout::Backdrop::None,
-            );
+            draw(&mut c, &theme, &text, &vp, &l, crate::flyout::Backdrop::None);
             got.push((format!("{look:?} @{s}"), fnv(&c)));
         }
     }
@@ -2830,17 +2421,11 @@ fn a_meters_only_redraw_refuses_while_a_list_lies_over_the_columns() {
     let (mut c, l) = drawn(&theme, &vp);
     let list = l.columns[1].as_ref().unwrap().output.as_ref().unwrap().list;
     let meter = col(&l, 1).meter.unwrap();
-    assert!(
-        list.intersects(meter),
-        "the program's list covers its meter's foot"
-    );
+    assert!(list.intersects(meter), "the program's list covers its meter's foot");
     let before = c.pixels.clone();
     vp.feed(t + Duration::from_millis(300), |_| Some(0.2));
     assert!(!draw_meters(&mut c, &theme, &vp, &l), "refused");
-    assert!(
-        c.take_damage().is_none() && c.pixels == before,
-        "nothing drawn"
-    );
+    assert!(c.take_damage().is_none() && c.pixels == before, "nothing drawn");
 }
 
 #[test]
@@ -2864,10 +2449,7 @@ fn a_dark_speaker_glyph_reads_on_every_blue_twin() {
         let base = crate::interfaces::blue_theme_in(v, true);
         let text = TextRenderer::stub(base.fonts.size_px, |_| 6);
         for s in [1, 2] {
-            let theme = Theme {
-                look: base.look.at_scale(s),
-                ..base.clone()
-            };
+            let theme = Theme { look: base.look.at_scale(s), ..base.clone() };
             let paint = |icon: Option<Canvas>| {
                 let mut m = mix(&[]);
                 m.master.icon = icon;
@@ -2875,14 +2457,7 @@ fn a_dark_speaker_glyph_reads_on_every_blue_twin() {
                 let bounds = Rect::new(0, 0, 480, 380);
                 let l = layout(&vp, &theme, &text, (240, 376), Edge::Bottom, bounds);
                 let mut c = Canvas::with_scale(480, 380, s);
-                draw(
-                    &mut c,
-                    &theme,
-                    &text,
-                    &vp,
-                    &l,
-                    crate::flyout::Backdrop::None,
-                );
+                draw(&mut c, &theme, &text, &vp, &l, crate::flyout::Backdrop::None);
                 c
             };
             let (before, after) = (paint(None), paint(Some(dark_glyph(32 * s, s))));
@@ -2900,11 +2475,7 @@ fn accented_capitals_keep_their_ink_in_names_the_master_label_and_the_track() {
     a.label = "Ünnepi Őr".into();
     let mut b = app("mpv", 8);
     b.label = "Őszi Éva".into();
-    let np = NowPlaying {
-        title: "Őszi Ária".into(),
-        artist: "Éva".into(),
-        ..track(true)
-    };
+    let np = NowPlaying { title: "Őszi Ária".into(), artist: "Éva".into(), ..track(true) };
     let mut m = with_track(&[a, b], np);
     m.outputs = vec!["Ünnepi Őr".into()];
     let mut vp = VolumePopup::new(&m);
@@ -2913,21 +2484,11 @@ fn accented_capitals_keep_their_ink_in_names_the_master_label_and_the_track() {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass].map(|i| (i, theme_for(i)));
     let got = crate::pins::keeps_tall_ink(&looks, |base, s| {
         let text = TextRenderer::load(&base.fonts);
-        let theme = Theme {
-            look: base.look.at_scale(s),
-            ..base.clone()
-        };
+        let theme = Theme { look: base.look.at_scale(s), ..base.clone() };
         let bounds = Rect::new(0, 0, 960, 760);
         let l = layout(&vp, &theme, &text, (480, 756), Edge::Bottom, bounds);
         let mut c = Canvas::with_scale(960, 760, s);
-        draw(
-            &mut c,
-            &theme,
-            &text,
-            &vp,
-            &l,
-            crate::flyout::Backdrop::None,
-        );
+        draw(&mut c, &theme, &text, &vp, &l, crate::flyout::Backdrop::None);
         c
     });
     crate::pins::check("controls/volume_popup_accents", &got);

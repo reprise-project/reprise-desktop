@@ -147,9 +147,7 @@ pub fn from_records(records: &[NameRecord]) -> FaceNames {
 /// Trimmed, each run of line breaks or other control characters one space.
 fn one_line(s: &str) -> String {
     let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
-    (s.split(breaks).map(str::trim).filter(|l| !l.is_empty()))
-        .collect::<Vec<_>>()
-        .join(" ")
+    (s.split(breaks).map(str::trim).filter(|l| !l.is_empty())).collect::<Vec<_>>().join(" ")
 }
 
 /// UTF-16BE on platforms 0 and 3, Mac Roman read as Latin-1 on platform 1; `None` for any other
@@ -157,13 +155,8 @@ fn one_line(s: &str) -> String {
 fn decode(r: &NameRecord) -> Option<String> {
     match r.platform {
         UNICODE | WINDOWS => {
-            let units: Vec<u16> = r
-                .bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&b| u16::from_be_bytes(b))
-                .collect();
+            let units: Vec<u16> =
+                r.bytes.as_chunks::<2>().0.iter().map(|&b| u16::from_be_bytes(b)).collect();
             Some(String::from_utf16_lossy(&units))
         }
         MAC if r.encoding == 0 => Some(r.bytes.iter().map(|&b| b as char).collect()),
@@ -224,10 +217,7 @@ mod tests {
         assert_eq!(n.style, "Light");
         assert_eq!(n.version, "Version 2.001");
         assert_eq!(n.postscript, "SampleSans-Light");
-        assert_eq!(
-            n.copyright, "\u{a9} Mac",
-            "Mac Roman when no other record has it"
-        );
+        assert_eq!(n.copyright, "\u{a9} Mac", "Mac Roman when no other record has it");
         assert_eq!(n.full_name, "");
         assert_eq!(n.title(), "Sample Sans Light");
     }

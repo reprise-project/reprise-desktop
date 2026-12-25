@@ -66,12 +66,7 @@ pub struct MenuStyle {
 impl MenuStyle {
     /// A Start submenu; under a look whose menus have a gutter, that look's context menu with icons.
     pub fn submenu(theme: &Theme) -> MenuStyle {
-        if theme
-            .look
-            .style()
-            .and_then(|st| st.menu)
-            .is_some_and(|ml| ml.gutter > 0)
-        {
+        if theme.look.style().and_then(|st| st.menu).is_some_and(|ml| ml.gutter > 0) {
             return Self::context(theme, ContextBitmaps::Icons);
         }
         let sm = theme.look.controls_at_100().start_menu;
@@ -217,14 +212,9 @@ impl MenuStyle {
         MenuStyle {
             icon,
             text_x: self.text_x + more,
-            gutter: if self.gutter > 0 {
-                self.gutter + more
-            } else {
-                0
-            },
+            gutter: if self.gutter > 0 { self.gutter + more } else { 0 },
             right_pad: if k > 1 {
-                self.right_pad
-                    .max(k * (arrow + ARROW_SPACE - ARROW_RIGHT_INSET))
+                self.right_pad.max(k * (arrow + ARROW_SPACE - ARROW_RIGHT_INSET))
             } else {
                 self.right_pad
             },
@@ -241,10 +231,7 @@ impl MenuStyle {
             .map(|(part, bold)| text.measure(&part, bold, super::draw::banner_px(theme)))
             .sum();
         let long = (device + s - 1) / s;
-        MenuStyle {
-            min_height: self.inset.top + pad + long + pad + self.inset.bottom,
-            ..self
-        }
+        MenuStyle { min_height: self.inset.top + pad + long + pad + self.inset.bottom, ..self }
     }
 
     /// The icon edge that fits the rows, logical px; hosts load the rows' icons at it.
@@ -253,10 +240,7 @@ impl MenuStyle {
     }
 
     pub fn at_scale(self, scale: i32) -> MenuStyle {
-        MenuStyle {
-            scale: scale.max(1),
-            ..self
-        }
+        MenuStyle { scale: scale.max(1), ..self }
     }
 
     /// Widens to fit the longest label in `items` up to `max_width` (longer ones are ellipsized); `width` is a minimum.
@@ -267,19 +251,10 @@ impl MenuStyle {
         size_px: u32,
         max_width: i32,
     ) -> MenuStyle {
-        let longest = longest_row(
-            text,
-            items,
-            size_px,
-            self.scale,
-            self.right_pad,
-            self.shortcut_pad,
-        );
+        let longest =
+            longest_row(text, items, size_px, self.scale, self.right_pad, self.shortcut_pad);
         let needed = self.band + self.inset.left + self.text_x + longest + self.inset.right;
-        MenuStyle {
-            width: needed.min(max_width).max(self.width),
-            ..self
-        }
+        MenuStyle { width: needed.min(max_width).max(self.width), ..self }
     }
 
     /// [`MenuStyle::layout_within`] `usable` at the theme's text size.
@@ -340,14 +315,7 @@ fn longest_row(
     items
         .iter()
         .map(|it| match it {
-            MenuItem::Entry {
-                label,
-                bold,
-                shortcut,
-                detail,
-                detail_unseen,
-                ..
-            } => {
+            MenuItem::Entry { label, bold, shortcut, detail, detail_unseen, .. } => {
                 let detail = (detail.as_deref())
                     .filter(|_| !detail_unseen)
                     .map_or(0, |d| DETAIL_GAP + measure(d, false));
@@ -458,13 +426,7 @@ impl MenuLayout {
         }
         let inner_w = (b.width - EDIT_PAD_L - EDIT_INSET).max(0);
         let first = edit_first_visible(text, edit, inner_w, px, 0);
-        Some(field_index_at(
-            text,
-            edit.text(),
-            first,
-            x - b.x - EDIT_PAD_L,
-            px,
-        ))
+        Some(field_index_at(text, edit.text(), first, x - b.x - EDIT_PAD_L, px))
     }
 
     #[cfg(test)]
@@ -567,9 +529,7 @@ impl MenuLayout {
         let Some(end) = self.rows.last().map(Rect::bottom) else {
             return 0;
         };
-        (0..self.rows.len())
-            .find(|&i| end - self.rows[i].y <= bottom - top)
-            .unwrap_or(0)
+        (0..self.rows.len()).find(|&i| end - self.rows[i].y <= bottom - top).unwrap_or(0)
     }
 
     /// Scrolls so row `first` (held to the rows that can) stands at the top; true when it moved.
@@ -607,9 +567,7 @@ impl MenuLayout {
             return self.scroll_to(row);
         }
         let end = self.rows[row].bottom();
-        let first = (sc.first..=row)
-            .find(|&i| end - self.rows[i].y <= bottom - top)
-            .unwrap_or(row);
+        let first = (sc.first..=row).find(|&i| end - self.rows[i].y <= bottom - top).unwrap_or(row);
         self.scroll_to(first)
     }
 
@@ -675,9 +633,7 @@ impl MenuLayout {
     }
 
     pub fn column_of(&self, row: usize) -> usize {
-        self.rows.get(row).map_or(0, |r| {
-            ((r.x - self.band) / self.column_width.max(1)) as usize
-        })
+        self.rows.get(row).map_or(0, |r| ((r.x - self.band) / self.column_width.max(1)) as usize)
     }
 
     /// The row in `column` nearest level with `row` that a `stop` can land on, for Left and Right.
@@ -746,10 +702,7 @@ impl MenuLayout {
             shortcut_pad: self.shortcut_pad * n,
             min_height: self.min_height * n,
             scale: self.scale,
-            scroll: self.scroll.map(|sc| MenuScroll {
-                arrow: sc.arrow * n,
-                ..sc
-            }),
+            scroll: self.scroll.map(|sc| MenuScroll { arrow: sc.arrow * n, ..sc }),
         }
     }
 }
@@ -771,11 +724,7 @@ pub fn relist<K: PartialEq>(
         .iter()
         .zip(new_items)
         .map(|(k, new)| {
-            old_keys
-                .iter()
-                .position(|o| o == k)
-                .and_then(|i| old.get_mut(i)?.take())
-                .unwrap_or(new)
+            old_keys.iter().position(|o| o == k).and_then(|i| old.get_mut(i)?.take()).unwrap_or(new)
         })
         .collect();
     *hovered = hovered
@@ -792,10 +741,7 @@ pub fn place_popup(at: (i32, i32), size: (i32, i32), usable: Rect) -> (i32, i32)
     if y + h > usable.bottom() {
         y = at.1 - h;
     }
-    (
-        x.min(usable.right() - w).max(usable.x),
-        y.min(usable.bottom() - h).max(usable.y),
-    )
+    (x.min(usable.right() - w).max(usable.x), y.min(usable.bottom() - h).max(usable.y))
 }
 
 pub fn place_submenu(parent: Rect, row: Rect, size: (i32, i32), usable: Rect) -> (i32, i32) {

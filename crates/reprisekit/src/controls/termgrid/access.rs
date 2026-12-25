@@ -106,11 +106,7 @@ impl Transcript {
         let mut rows = now.rows;
         rows.drain(..start);
         self.0.clone_from(&rows);
-        Rows {
-            rows,
-            top: now.top - start,
-            caret: now.caret.map(|(r, c)| (r - start, c)),
-        }
+        Rows { rows, top: now.top - start, caret: now.caret.map(|(r, c)| (r - start, c)) }
     }
 }
 
@@ -221,18 +217,11 @@ mod tests {
         let mut follow = |all: &[&str], history| {
             let r = t.follow(rows(all, history));
             assert_eq!(r.caret, Some((r.rows.len() - 1, 0)));
-            (
-                r.rows.iter().map(|r| r.text.clone()).collect::<Vec<_>>(),
-                r.top,
-            )
+            (r.rows.iter().map(|r| r.text.clone()).collect::<Vec<_>>(), r.top)
         };
         let all = ["old", "$ ls", "a", "b", "$ x"];
         assert_eq!(follow(&all[..3], 1), (vec!["$ ls".into(), "a".into()], 0));
-        assert_eq!(
-            follow(&all, 3).0,
-            ["$ ls", "a", "b", "$ x"],
-            "the rows that scrolled off stay"
-        );
+        assert_eq!(follow(&all, 3).0, ["$ ls", "a", "b", "$ x"], "the rows that scrolled off stay");
         assert_eq!(follow(&["old", "$ ls", "a", "b", "$ xy"], 3).1, 2);
         let blanks = ["", "p", "", "q", "", "r", "s"];
         assert_eq!(follow(&blanks, 5).0, ["r", "s"], "another screen");
@@ -249,11 +238,7 @@ mod tests {
     fn read(now: &Rows) -> (String, Option<usize>) {
         let mut t = Tree::window("T", (200, 100));
         let c = Color::rgb(0, 0, 0);
-        let m = Metrics {
-            cell_w: 16,
-            cell_h: 32,
-            baseline: 24,
-        };
+        let m = Metrics { cell_w: 16, cell_h: 32, baseline: 24 };
         let areas = (Rect::new(10, 20, 100, 48), Rect::new(110, 20, 16, 48));
         let mut snap = Snapshot::new(10, 3, c, c);
         (snap.scrollback.history, snap.scrollback.offset) = (30, 10);

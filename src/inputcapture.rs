@@ -146,9 +146,7 @@ impl CaptureState {
 
     pub fn count_for_client(&self, resource: &impl Resource) -> usize {
         let id = resource.id();
-        (self.captures.iter())
-            .filter(|c| c.resource.id().same_client_as(&id))
-            .count()
+        (self.captures.iter()).filter(|c| c.resource.id().same_client_as(&id)).count()
     }
 
     fn is_active(&self, cap: CaptureId) -> bool {
@@ -233,11 +231,7 @@ impl State {
         if self.inputproto.capture.is_active(cap) {
             self.capture_release(cap, None, None);
         }
-        let receiver = self
-            .inputproto
-            .capture
-            .get_mut(cap)
-            .and_then(|c| c.receiver.take());
+        let receiver = self.inputproto.capture.get_mut(cap).and_then(|c| c.receiver.take());
         if let Some(r) = receiver {
             if let Some(c) = self.inputproto.eis.get_mut(r) {
                 c.capture = None;
@@ -294,10 +288,7 @@ impl State {
             // Activating for a receiver with no pointer device would hide the cursor with no way
             // back.
             .filter(|c| {
-                c.enabled
-                    && self
-                        .capture_devices(c.id)
-                        .is_some_and(|d| d.pointer.is_some())
+                c.enabled && self.capture_devices(c.id).is_some_and(|d| d.pointer.is_some())
             })
             .find_map(|c| {
                 (c.barriers.iter()).find_map(|b| crossing(from, to, b).map(|at| (c.id, b.id, at)))
@@ -342,10 +333,7 @@ impl State {
         // Step by 16 and skip 0, which a release request reads as "whatever is active".
         st.next_activation = st.next_activation.wrapping_add(16).max(1);
         let id = st.next_activation;
-        st.active = Some(Active {
-            capture: cap,
-            activation_id: id,
-        });
+        st.active = Some(Active { capture: cap, activation_id: id });
         if let Some(c) = st.get_mut(cap) {
             c.resource.activated(id, barrier_id, target.0, target.1);
             c.stall = Stall::default();
@@ -376,10 +364,9 @@ impl State {
         };
         // A key left down on the receiver would stay down after the capture ends.
         let (keys, buttons) = match self.inputproto.capture.get_mut(cap) {
-            Some(c) => (
-                std::mem::take(&mut c.forwarded_keys),
-                std::mem::take(&mut c.forwarded_buttons),
-            ),
+            Some(c) => {
+                (std::mem::take(&mut c.forwarded_keys), std::mem::take(&mut c.forwarded_buttons))
+            }
             None => Default::default(),
         };
         let time_us = self.monotonic_us();
@@ -591,9 +578,7 @@ mod tests {
         let peer = h.ei_peer(receiver, false, Some(id), DEVICE_POINTER, "");
         h.state.inputproto.capture.captures[0].receiver = Some(peer.id);
         h.pointer_to(790.0, 100.0);
-        assert!(h.from(InputSource::Physical, |s| {
-            s.capture_motion((20.0, 0.0).into())
-        }));
+        assert!(h.from(InputSource::Physical, |s| { s.capture_motion((20.0, 0.0).into()) }));
         advance(CONSENT_ARM);
         capture.release(0, 1, on.x, on.y);
         h.roundtrip(&mut portal.c);
@@ -612,21 +597,12 @@ mod tests {
         let mut barriers = Vec::new();
         for i in 0..MAX_BARRIERS as u32 {
             let b = vertical(i as i32 * 10, 0, 100);
-            assert_eq!(
-                add_barrier(&mut barriers, Barrier { id: i, ..b }),
-                Added::Ok
-            );
+            assert_eq!(add_barrier(&mut barriers, Barrier { id: i, ..b }), Added::Ok);
         }
         assert_eq!(barriers.len(), MAX_BARRIERS);
         let more = vertical(5000, 0, 100);
         assert_eq!(add_barrier(&mut barriers, more), Added::TooMany);
-        let bad = Barrier {
-            id: 1,
-            x1: 0,
-            y1: 0,
-            x2: 10,
-            y2: 10,
-        };
+        let bad = Barrier { id: 1, x1: 0, y1: 0, x2: 10, y2: 10 };
         assert_eq!(add_barrier(&mut barriers, bad), Added::Invalid);
         assert_eq!(barriers.len(), MAX_BARRIERS, "neither was kept");
     }
@@ -643,31 +619,16 @@ mod tests {
     }
 
     fn vertical(x: i32, y1: i32, y2: i32) -> Barrier {
-        Barrier {
-            id: 1,
-            x1: x,
-            y1,
-            x2: x,
-            y2,
-        }
+        Barrier { id: 1, x1: x, y1, x2: x, y2 }
     }
     fn horizontal(y: i32, x1: i32, x2: i32) -> Barrier {
-        Barrier {
-            id: 2,
-            x1,
-            y1: y,
-            x2,
-            y2: y,
-        }
+        Barrier { id: 2, x1, y1: y, x2, y2: y }
     }
 
     #[test]
     fn a_rightward_move_across_the_right_edge_clamps_on_it() {
         let b = vertical(1920, 0, 1079);
-        assert_eq!(
-            crossing((1910.0, 500.0), (1930.0, 500.0), &b),
-            Some((1919.0, 500.0))
-        );
+        assert_eq!(crossing((1910.0, 500.0), (1930.0, 500.0), &b), Some((1919.0, 500.0)));
     }
 
     #[test]
@@ -680,10 +641,7 @@ mod tests {
     #[test]
     fn a_diagonal_move_hits_where_it_meets_the_line() {
         let b = vertical(1920, 0, 1079);
-        assert_eq!(
-            crossing((1910.0, 100.0), (1930.0, 140.0), &b),
-            Some((1919.0, 120.0))
-        );
+        assert_eq!(crossing((1910.0, 100.0), (1930.0, 140.0), &b), Some((1919.0, 120.0)));
     }
 
     #[test]
@@ -695,20 +653,14 @@ mod tests {
     #[test]
     fn a_top_edge_barrier_catches_an_upward_move() {
         let b = horizontal(0, 0, 1919);
-        assert_eq!(
-            crossing((100.0, 5.0), (100.0, -10.0), &b),
-            Some((100.0, 0.0))
-        );
+        assert_eq!(crossing((100.0, 5.0), (100.0, -10.0), &b), Some((100.0, 0.0)));
         assert_eq!(crossing((100.0, 5.0), (100.0, 2.0), &b), None);
     }
 
     #[test]
     fn a_bottom_edge_barrier_catches_a_downward_move() {
         let b = horizontal(1080, 0, 1919);
-        assert_eq!(
-            crossing((100.0, 1075.0), (100.0, 1090.0), &b),
-            Some((100.0, 1079.0))
-        );
+        assert_eq!(crossing((100.0, 1075.0), (100.0, 1090.0), &b), Some((100.0, 1079.0)));
     }
 
     #[test]
@@ -719,16 +671,7 @@ mod tests {
 
     #[test]
     fn a_diagonal_is_rejected_and_a_single_pixel_is_not() {
-        assert!(
-            !Barrier {
-                id: 3,
-                x1: 0,
-                y1: 0,
-                x2: 10,
-                y2: 10
-            }
-            .is_valid()
-        );
+        assert!(!Barrier { id: 3, x1: 0, y1: 0, x2: 10, y2: 10 }.is_valid());
         assert!(vertical(0, 0, 0).is_valid());
     }
 
@@ -748,39 +691,19 @@ mod tests {
 
     #[test]
     fn a_release_with_a_stale_activation_id_is_ignored() {
-        assert!(!release_applies(
-            Some((CaptureId(1), 32)),
-            CaptureId(1),
-            Some(16)
-        ));
-        assert!(release_applies(
-            Some((CaptureId(1), 32)),
-            CaptureId(1),
-            Some(32)
-        ));
+        assert!(!release_applies(Some((CaptureId(1), 32)), CaptureId(1), Some(16)));
+        assert!(release_applies(Some((CaptureId(1), 32)), CaptureId(1), Some(32)));
     }
 
     #[test]
     fn a_release_without_an_id_forces_it() {
-        assert!(release_applies(
-            Some((CaptureId(1), 32)),
-            CaptureId(1),
-            None
-        ));
+        assert!(release_applies(Some((CaptureId(1), 32)), CaptureId(1), None));
         assert!(!release_applies(None, CaptureId(1), None));
     }
 
     #[test]
     fn a_release_for_another_capture_is_ignored() {
-        assert!(!release_applies(
-            Some((CaptureId(1), 32)),
-            CaptureId(2),
-            None
-        ));
-        assert!(!release_applies(
-            Some((CaptureId(1), 32)),
-            CaptureId(2),
-            Some(32)
-        ));
+        assert!(!release_applies(Some((CaptureId(1), 32)), CaptureId(2), None));
+        assert!(!release_applies(Some((CaptureId(1), 32)), CaptureId(2), Some(32)));
     }
 }

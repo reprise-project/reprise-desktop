@@ -94,16 +94,8 @@ impl WgBox {
             y += LINE_H + LABEL_GAP;
             let mut edit = TextEdit::secret();
             edit.set_limit(Limit::Bytes(KEY_MAX));
-            let edit = Control::Edit {
-                edit,
-                first: Cell::new(0),
-                enabled: true,
-            };
-            items.push(Item::new(
-                FIELD_IDS[i],
-                Rect::new(TEXT_X, y, INTRO_W, FIELD_H),
-                edit,
-            ));
+            let edit = Control::Edit { edit, first: Cell::new(0), enabled: true };
+            items.push(Item::new(FIELD_IDS[i], Rect::new(TEXT_X, y, INTRO_W, FIELD_H), edit));
             y += FIELD_H + FIELD_GAP;
         }
         let check_y = y - FIELD_GAP + CHECK_GAP;
@@ -126,12 +118,8 @@ impl WgBox {
             .checked(remember.checked)
             .enabled(remember.greyed.is_none()),
             Item::lines("note", Rect::new(TEXT_X, note_y, INTRO_W, note_h), &note),
-            Item::lines(
-                "status",
-                Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H),
-                &[],
-            )
-            .live(),
+            Item::lines("status", Rect::new(TEXT_X, status_y, INTRO_W, STATUS_LINES * LINE_H), &[])
+                .live(),
             Item::button(
                 "connect",
                 Rect::new(CONNECT_X, btn_y, BUTTON_W, BUTTON_H),
@@ -276,10 +264,7 @@ mod tests {
         vec![Field::Private, psk(PEER_A), psk(PEER_B)]
     }
 
-    const REMEMBERED: Row = Row {
-        checked: true,
-        greyed: None,
-    };
+    const REMEMBERED: Row = Row { checked: true, greyed: None };
 
     fn wg_box(fields: &[Field]) -> WgBox {
         remembering(fields, REMEMBERED)
@@ -290,14 +275,7 @@ mod tests {
         let note = (row.greyed)
             .map(|g| reprisekit::text::wrap_chars(&note(g, keys(fields.len())), INTRO_COLS))
             .unwrap_or_default();
-        WgBox::new(
-            crate::wifi::title("Office"),
-            &lines,
-            None,
-            fields,
-            row,
-            &note,
-        )
+        WgBox::new(crate::wifi::title("Office"), &lines, None, fields, row, &note)
     }
 
     fn type_into(b: &mut WgBox, id: &'static str, s: &str) -> Outcome {
@@ -380,17 +358,11 @@ mod tests {
         let b = wg_box(&all());
         let (w, h) = b.size;
         let mut above = rect(&b, "intro").bottom();
-        assert!(
-            rect(&b, "key0_l").y >= ICON.bottom(),
-            "the rows clear the icon"
-        );
+        assert!(rect(&b, "key0_l").y >= ICON.bottom(), "the rows clear the icon");
         for (label, field) in [("key0_l", "key0"), ("key1_l", "key1"), ("key2_l", "key2")] {
             let (l, f) = (rect(&b, label), rect(&b, field));
             assert!(l.y >= above, "{label} sits below the row above");
-            assert!(
-                f.y > l.bottom() - 1 && f.x == l.x,
-                "{field} sits under its label"
-            );
+            assert!(f.y > l.bottom() - 1 && f.x == l.x, "{field} sits under its label");
             assert_eq!(f.right(), w - MARGIN);
             above = f.bottom();
         }
@@ -428,22 +400,12 @@ mod tests {
         let ev = b.form.key(form::Key::Space);
         b.event(ev);
         type_into(&mut b, "key0", KEY);
-        assert!(matches!(
-            b.event(form::Event::Default),
-            Outcome::Connect(_, false)
-        ));
-        let shared = Row {
-            checked: true,
-            greyed: Some(Greyed::Shared),
-        };
+        assert!(matches!(b.event(form::Event::Default), Outcome::Connect(_, false)));
+        let shared = Row { checked: true, greyed: Some(Greyed::Shared) };
         let b = remembering(&[Field::Private], shared);
         assert!(matches!(
             &b.form.item("remember").unwrap().control,
-            Control::Check {
-                checked: true,
-                enabled: false,
-                ..
-            }
+            Control::Check { checked: true, enabled: false, .. }
         ));
         let note = rect(&b, "note");
         assert!(note.y > rect(&b, "remember").bottom() && note.height > 0);
@@ -481,10 +443,7 @@ mod tests {
     fn cancel_passes_through() {
         let mut b = wg_box(&[Field::Private]);
         assert!(matches!(b.event(form::Event::Cancel), Outcome::Cancel));
-        assert!(matches!(
-            b.event(form::Event::Pressed("cancel")),
-            Outcome::Cancel
-        ));
+        assert!(matches!(b.event(form::Event::Pressed("cancel")), Outcome::Cancel));
     }
 
     #[test]
@@ -500,10 +459,7 @@ mod tests {
             };
             let lines = wrap(&intro("Office", &all(), true));
             let note = wrap(&note(Greyed::NoKeyring, "keys"));
-            let row = Row {
-                checked: false,
-                greyed: Some(Greyed::NoKeyring),
-            };
+            let row = Row { checked: false, greyed: Some(Greyed::NoKeyring) };
             let title = crate::wifi::title("Office");
             let mut b = WgBox::new(title, &lines, None, &all(), row, &note);
             type_into(&mut b, "key0", "short");
@@ -517,29 +473,11 @@ mod tests {
         /// What is typed into the first field, Show and Caps Lock.
         struct Typed(&'static str, bool, bool);
         let mut out = Vec::new();
-        let shared = Row {
-            checked: true,
-            greyed: Some(Greyed::Shared),
-        };
+        let shared = Row { checked: true, greyed: Some(Greyed::Shared) };
         let states = [
-            (
-                "private",
-                vec![Field::Private],
-                Typed("", false, false),
-                REMEMBERED,
-            ),
-            (
-                "typed",
-                vec![Field::Private],
-                Typed(KEY, false, false),
-                REMEMBERED,
-            ),
-            (
-                "shown",
-                vec![Field::Private],
-                Typed(KEY, true, false),
-                REMEMBERED,
-            ),
+            ("private", vec![Field::Private], Typed("", false, false), REMEMBERED),
+            ("typed", vec![Field::Private], Typed(KEY, false, false), REMEMBERED),
+            ("shown", vec![Field::Private], Typed(KEY, true, false), REMEMBERED),
             ("peers", all(), Typed("short", false, true), shared),
         ];
         for (name, fields, Typed(typed, show, caps), row) in states {
@@ -548,10 +486,7 @@ mod tests {
                 ("Blue", Interface::Blue),
                 ("Glass", Interface::Glass),
             ] {
-                let theme = Theme {
-                    access_keys: true,
-                    ..reprisekit::interfaces::theme_for(i)
-                };
+                let theme = Theme { access_keys: true, ..reprisekit::interfaces::theme_for(i) };
                 let text = TextRenderer::load(&theme.fonts);
                 let px = theme.fonts.size_px;
                 let wrap = |s: &str| {
@@ -561,10 +496,8 @@ mod tests {
                         .collect::<Vec<_>>()
                 };
                 let lines = wrap(&intro("Office", &fields, false));
-                let note = row
-                    .greyed
-                    .map(|g| wrap(&note(g, keys(fields.len()))))
-                    .unwrap_or_default();
+                let note =
+                    row.greyed.map(|g| wrap(&note(g, keys(fields.len())))).unwrap_or_default();
                 let title = crate::wifi::title("Office");
                 let mut b = WgBox::new(title, &lines, None, &fields, row, &note);
                 type_into(&mut b, "key0", typed);
@@ -590,9 +523,8 @@ mod tests {
     #[test]
     fn the_box_pins_its_pixels_in_every_look() {
         reprisekit::pins::fonts();
-        let got: Vec<(String, u64)> = (drawn().iter())
-            .map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c)))
-            .collect();
+        let got: Vec<(String, u64)> =
+            (drawn().iter()).map(|(k, c)| (k.clone(), reprisekit::pins::fnv(c))).collect();
         let file = reprisekit::crate_dir!().join("tests/pins/wg.txt");
         reprisekit::pins::check_file(&file, &got);
     }

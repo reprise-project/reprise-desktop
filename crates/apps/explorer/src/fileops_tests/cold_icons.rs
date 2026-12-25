@@ -33,10 +33,7 @@ fn explorer_in(dir: &Path, ctx: &mut repriseapp::Ctx) -> Explorer {
 }
 
 fn app_with_icon(name: &str, id: &str, icon: &str) -> AppEntry {
-    AppEntry {
-        icon: Some(icon.into()),
-        ..app(name, id, &["text/plain"])
-    }
+    AppEntry { icon: Some(icon.into()), ..app(name, id, &["text/plain"]) }
 }
 
 #[test]
@@ -44,11 +41,8 @@ fn a_boxs_cold_icon_lands_and_a_broken_name_gives_way() {
     let (art, dir) = (tempfile::tempdir(), tempfile::tempdir());
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
     let mut ctx = test_ctx();
-    let drawn = [
-        ("dialog-warning", DRAWN),
-        ("system-file-manager", OTHER),
-        ("document-properties", THIRD),
-    ];
+    let drawn =
+        [("dialog-warning", DRAWN), ("system-file-manager", OTHER), ("document-properties", THIRD)];
     ctx.icons = svg_theme(art.path(), &drawn, &["dialog-error"]);
     let mut ex = explorer_in(dir.path(), &mut ctx);
 
@@ -81,11 +75,7 @@ fn a_boxs_cold_icon_lands_and_a_broken_name_gives_way() {
 #[test]
 fn the_delete_prompt_wears_a_stand_in_and_a_broken_entry_icon_gives_way() {
     let _guard = lock(&TRASH_ENV);
-    let (listed, art, dir) = (
-        tempfile::tempdir(),
-        tempfile::tempdir(),
-        tempfile::tempdir(),
-    );
+    let (listed, art, dir) = (tempfile::tempdir(), tempfile::tempdir(), tempfile::tempdir());
     let (listed, art) = (listed.expect("a temp dir"), art.expect("a temp dir"));
     let dir = dir.expect("a temp dir");
     // No glob knows the name, so the file wears text-x-generic and no parent type's icon.
@@ -94,18 +84,10 @@ fn the_delete_prompt_wears_a_stand_in_and_a_broken_entry_icon_gives_way() {
     ctx.icons = svg_theme(listed.path(), &[("text-x-generic", OTHER)], &[]);
     let mut ex = explorer_in(dir.path(), &mut ctx);
     land_until(&mut ex, &mut ctx, |ex| {
-        let icon = ex
-            .sv
-            .entries
-            .first()
-            .and_then(|e| e.icon48.as_deref().cloned());
+        let icon = ex.sv.entries.first().and_then(|e| e.icon48.as_deref().cloned());
         mid(&icon) == Some(OTHER)
     });
-    ctx.icons = svg_theme(
-        art.path(),
-        &[("user-trash-full", DRAWN)],
-        &["text-x-generic"],
-    );
+    ctx.icons = svg_theme(art.path(), &[("user-trash-full", DRAWN)], &["text-x-generic"]);
 
     ex.sv.selection.set_only(Some(0));
     ex.run(Command::Delete { erase: true }, &mut ctx);
@@ -130,19 +112,15 @@ fn the_replace_prompt_wears_its_cold_icons_once_they_land() {
     let drawn = [("folder", DRAWN), ("gnome-mime-application-pdf", OTHER)];
     ctx.icons = svg_theme(art.path(), &drawn, &["application-pdf"]);
     let mut ex = explorer_in(&dest, &mut ctx);
-    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
-        "50:application/pdf:*.pdf\n",
-    ]));
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:application/pdf:*.pdf\n"]));
     let copy = |_: &Path| Some(DropOp::Copy);
     ex.put_all(&[src.join("a.pdf")], &dest, &copy, false, &mut ctx);
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     let worn = |ex: &Explorer| match ex.dialog() {
         Some(Dialog::Replace(r)) => match &r.fields.subject {
-            replacebox::Subject::File { existing, incoming } => [
-                mid(&r.fields.icon),
-                mid(&existing.icon),
-                mid(&incoming.icon),
-            ],
+            replacebox::Subject::File { existing, incoming } => {
+                [mid(&r.fields.icon), mid(&existing.icon), mid(&incoming.icon)]
+            }
             replacebox::Subject::Folder(_) => panic!("a file clash shows both files"),
         },
         _ => [None; 3],
@@ -184,10 +162,7 @@ fn the_chooser_wears_its_cold_icons_once_they_land() {
         _ => (None, Vec::new()),
     };
     let named = |editor, viewer| {
-        vec![
-            ("editor-icon".to_string(), editor),
-            ("viewer-icon".to_string(), viewer),
-        ]
+        vec![("editor-icon".to_string(), editor), ("viewer-icon".to_string(), viewer)]
     };
     assert_eq!(worn(&ex), (Some(0), named(Some(0), Some(0))), "stand-ins");
     let want = (Some(DRAWN), named(Some(OTHER), None));
@@ -254,18 +229,14 @@ fn at_200_percent_text_the_item_menus_row_icons_are_32_px() {
         let t = ex.popup.as_ref().expect("the menu is up").tree();
         let subs = (0..t.items().len()).filter_map(|r| t.child(r));
         (subs.flat_map(|sub| sub.items().iter())).find_map(|i| match i {
-            MenuItem::Entry {
-                label,
-                icon: Some(ic),
-                ..
-            } if label == "Editor" => Some((ic.width, ic.height, mid(&Some(ic.clone())))),
+            MenuItem::Entry { label, icon: Some(ic), .. } if label == "Editor" => {
+                Some((ic.width, ic.height, mid(&Some(ic.clone()))))
+            }
             _ => None,
         })
     };
     assert_eq!(editor(&ex), Some((32, 32, Some(0))), "a 32 px stand-in");
-    land_until(&mut ex, &mut ctx, |ex| {
-        editor(ex).is_some_and(|e| e.2 == Some(DRAWN))
-    });
+    land_until(&mut ex, &mut ctx, |ex| editor(ex).is_some_and(|e| e.2 == Some(DRAWN)));
     assert_eq!(editor(&ex), Some((32, 32, Some(DRAWN))));
 }
 
@@ -312,12 +283,7 @@ fn the_mail_rows_wear_the_first_mail_icon_the_theme_carries() {
 
 /// The Open With and Send To rows [`the_item_menus_rows_wear_their_cold_icons_once_they_land`]
 /// looks at, in the menu's order.
-const ROWS: [&str; 4] = [
-    "Editor",
-    "Viewer",
-    "Compressed (zipped) Folder",
-    "Mail Recipient",
-];
+const ROWS: [&str; 4] = ["Editor", "Viewer", "Compressed (zipped) Folder", "Mail Recipient"];
 
 #[test]
 fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_way() {
@@ -364,17 +330,11 @@ fn a_sheets_picks_wear_their_cold_icons_once_they_land_and_a_broken_one_gives_wa
     let sheet = ex.props.as_ref().expect("the sheet").id();
     ex.props_set_opens_with(sheet, "Viewer".into(), Some("viewer-icon".into()), &mut ctx);
     assert_eq!(worn(&ex, "opens_icon"), Some(Some(0)), "a stand-in");
-    land_until(&mut ex, &mut ctx, |ex| {
-        worn(ex, "opens_icon") == Some(Some(THIRD))
-    });
+    land_until(&mut ex, &mut ctx, |ex| worn(ex, "opens_icon") == Some(Some(THIRD)));
     assert_eq!(worn(&ex, "opens_icon"), Some(Some(THIRD)));
     ex.props_set_opens_with(sheet, "Player".into(), Some("player-icon".into()), &mut ctx);
     land_until(&mut ex, &mut ctx, |ex| worn(ex, "opens_icon") == Some(None));
-    assert_eq!(
-        worn(&ex, "opens_icon"),
-        Some(None),
-        "a broken icon leaves none"
-    );
+    assert_eq!(worn(&ex, "opens_icon"), Some(None), "a broken icon leaves none");
 }
 
 /// The preview of an entry its view drew no 48 px icon for wears a stand-in, then the file's
@@ -385,27 +345,16 @@ fn the_preview_card_wears_its_cold_icon_once_it_lands() {
     let (art, dir) = (art.expect("a temp dir"), dir.expect("a temp dir"));
     std::fs::write(dir.path().join("a.pdf"), "x").expect("write");
     let mut ctx = test_ctx();
-    ctx.icons = svg_theme(
-        art.path(),
-        &[("gnome-mime-application-pdf", DRAWN)],
-        &["application-pdf"],
-    );
+    ctx.icons =
+        svg_theme(art.path(), &[("gnome-mime-application-pdf", DRAWN)], &["application-pdf"]);
     let mut ex = explorer_in(dir.path(), &mut ctx);
-    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse([
-        "50:application/pdf:*.pdf\n",
-    ]));
+    ex.globs = std::sync::Arc::new(reprisefs::apps::MimeDb::parse(["50:application/pdf:*.pdf\n"]));
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| !ex.sv.entries.is_empty());
     ex.sv.entries[0].icon48 = None;
     ex.sv.selection.set_only(Some(0));
     ex.toggle_preview(&mut ctx);
     let worn = |ex: &Explorer| {
-        let icon = ex
-            .preview
-            .as_ref()
-            .expect("the preview is up")
-            .qv
-            .icon
-            .clone();
+        let icon = ex.preview.as_ref().expect("the preview is up").qv.icon.clone();
         mid(&icon.map(|c| (*c).clone()))
     };
     assert_eq!(worn(&ex), Some(0), "a stand-in");

@@ -77,11 +77,7 @@ impl WindowRule {
             size: Some((side(at.width), side(at.height))),
             position: Some((coord(at.x), coord(at.y))),
             output: Some(monitor),
-            state: Some(if at.maximized {
-                WindowState::Maximized
-            } else {
-                WindowState::Normal
-            }),
+            state: Some(if at.maximized { WindowState::Maximized } else { WindowState::Normal }),
             always_on_top: on_top.then_some(true),
             sticky: sticky.then_some(true),
             from_menu: true,
@@ -165,10 +161,7 @@ impl Want {
         let s = shadow;
         let grow = |(w, h): (i32, i32)| (w + s.left + s.right, h + s.top + s.bottom);
         self.size = self.size.map(grow);
-        self.rescaled = (self.rescaled).map(|r| Rescaled {
-            to: grow(r.to),
-            kept: grow(r.kept),
-        });
+        self.rescaled = (self.rescaled).map(|r| Rescaled { to: grow(r.to), kept: grow(r.kept) });
         if let Some(Position::At(x, y)) = self.position {
             self.position = Some(Position::At(x - s.left, y - s.top));
         }
@@ -189,10 +182,7 @@ impl Rescaled {
     /// The frame size of a window that opened at frame size `opening`.
     pub fn size(self, opening: (i32, i32)) -> (i32, i32) {
         let side = |to: i32, kept: i32, opening: i32| opening.clamp(to.min(kept), to.max(kept));
-        (
-            side(self.to.0, self.kept.0, opening.0),
-            side(self.to.1, self.kept.1, opening.1),
-        )
+        (side(self.to.0, self.kept.0, opening.0), side(self.to.1, self.kept.1, opening.1))
     }
 }
 
@@ -265,10 +255,7 @@ impl Remembered {
         };
         let rescaled = (!self.picked && kept_at != text_size).then(|| {
             let scale = |v: i32| (i64::from(v) * i64::from(text_size) / i64::from(kept_at)) as i32;
-            Rescaled {
-                to: (scale(kept.0), scale(kept.1)),
-                kept,
-            }
+            Rescaled { to: (scale(kept.0), scale(kept.1)), kept }
         });
         let maximized = first && self.maximized;
         Want {
@@ -278,11 +265,7 @@ impl Remembered {
                 None => (!self.picked).then_some(kept),
             },
             rescaled: rescaled.filter(|_| !maximized),
-            position: Some(if first {
-                Position::At(self.x, self.y)
-            } else {
-                Position::Cascade
-            }),
+            position: Some(if first { Position::At(self.x, self.y) } else { Position::Cascade }),
             output: first.then(|| self.output.0.clone()),
             state: (first && self.maximized).then_some(WindowState::Maximized),
             ..Want::default()
@@ -306,32 +289,25 @@ fn built_in() -> impl Iterator<Item = WindowRule> {
 
 pub fn want(rules: &[WindowRule], app_id: &str, title: &str, base: Want) -> Want {
     let built_in: Vec<WindowRule> = built_in().collect();
-    built_in
-        .iter()
-        .chain(rules)
-        .filter(|r| r.matches(app_id, title))
-        .fold(base, |mut w, r| {
-            fn over<T: Clone>(slot: &mut Option<T>, v: &Option<T>) {
-                if v.is_some() {
-                    slot.clone_from(v);
-                }
+    built_in.iter().chain(rules).filter(|r| r.matches(app_id, title)).fold(base, |mut w, r| {
+        fn over<T: Clone>(slot: &mut Option<T>, v: &Option<T>) {
+            if v.is_some() {
+                slot.clone_from(v);
             }
-            over(&mut w.size, &r.size);
-            if r.size.is_some() {
-                w.rescaled = None;
-            }
-            over(
-                &mut w.position,
-                &r.position.map(|(x, y)| Position::At(x, y)),
-            );
-            over(&mut w.output, &r.output);
-            over(&mut w.state, &r.state);
-            over(&mut w.desktop, &r.desktop);
-            over(&mut w.always_on_top, &r.always_on_top);
-            over(&mut w.sticky, &r.sticky);
-            over(&mut w.tab_group, &r.tab_group);
-            w
-        })
+        }
+        over(&mut w.size, &r.size);
+        if r.size.is_some() {
+            w.rescaled = None;
+        }
+        over(&mut w.position, &r.position.map(|(x, y)| Position::At(x, y)));
+        over(&mut w.output, &r.output);
+        over(&mut w.state, &r.state);
+        over(&mut w.desktop, &r.desktop);
+        over(&mut w.always_on_top, &r.always_on_top);
+        over(&mut w.sticky, &r.sticky);
+        over(&mut w.tab_group, &r.tab_group);
+        w
+    })
 }
 
 #[cfg(test)]
@@ -339,10 +315,7 @@ mod tests {
     use super::*;
 
     fn rule(app_id: &str) -> WindowRule {
-        WindowRule {
-            app_id: app_id.into(),
-            ..WindowRule::default()
-        }
+        WindowRule { app_id: app_id.into(), ..WindowRule::default() }
     }
 
     #[test]
@@ -351,10 +324,7 @@ mod tests {
         assert_eq!((pip.always_on_top, pip.sticky), (Some(true), Some(true)));
         let chromium = want(&[], "chromium", "Picture in picture", Want::default());
         assert_eq!(chromium.always_on_top, Some(true));
-        assert_eq!(
-            want(&[], "firefox", "Mozilla Firefox", Want::default()),
-            Want::default()
-        );
+        assert_eq!(want(&[], "firefox", "Mozilla Firefox", Want::default()), Want::default());
         let off = WindowRule {
             title: Some("Picture-in-Picture".into()),
             always_on_top: Some(false),
@@ -367,10 +337,7 @@ mod tests {
     #[test]
     fn a_translated_picture_in_picture_title_needs_its_own_rule() {
         for title in ["Bild-im-Bild", "Bild im Bild"] {
-            assert_eq!(
-                want(&[], "firefox", title, Want::default()),
-                Want::default()
-            );
+            assert_eq!(want(&[], "firefox", title, Want::default()), Want::default());
         }
         let german = WindowRule {
             title: Some("Bild-im-Bild".into()),
@@ -384,10 +351,7 @@ mod tests {
 
     #[test]
     fn a_rule_with_a_title_needs_both_to_match() {
-        let r = WindowRule {
-            title: Some("*Mail*".into()),
-            ..rule("firefox")
-        };
+        let r = WindowRule { title: Some("*Mail*".into()), ..rule("firefox") };
         assert!(r.matches("firefox", "Inbox - Mail - Firefox"));
         assert!(!r.matches("firefox", "News"));
         assert!(!r.matches("chromium", "Mail"));
@@ -420,11 +384,7 @@ mod tests {
         );
         assert_eq!(
             m.want(false, 100),
-            Want {
-                size: Some((640, 480)),
-                position: Some(Position::Cascade),
-                ..Want::default()
-            }
+            Want { size: Some((640, 480)), position: Some(Position::Cascade), ..Want::default() }
         );
     }
 
@@ -449,70 +409,29 @@ mod tests {
         assert_eq!(opened(100, (500, 400)), Some((544, 488)));
         assert_eq!(opened(150, (500, 400)), Some((816, 732)));
         assert_eq!(opened(200, (500, 400)), Some((1088, 976)), "the same size");
-        let zero = Remembered {
-            text_size: 0,
-            ..m.clone()
-        };
-        assert_eq!(
-            zero.want(true, 100).size,
-            Some((1088, 976)),
-            "a text size of 0 reads as 100"
-        );
+        let zero = Remembered { text_size: 0, ..m.clone() };
+        assert_eq!(zero.want(true, 100).size, Some((1088, 976)), "a text size of 0 reads as 100");
         assert_eq!(
             opened(100, (766, 709)),
             Some((766, 709)),
             "no smaller than the program opens at"
         );
-        assert_eq!(
-            opened(100, (1200, 709)),
-            Some((1088, 709)),
-            "nor larger than it was kept"
-        );
-        assert_eq!(
-            m.want(true, 100).size,
-            None,
-            "the program picks its size first"
-        );
-        let maximized = Remembered {
-            maximized: true,
-            ..m.clone()
-        };
+        assert_eq!(opened(100, (1200, 709)), Some((1088, 709)), "nor larger than it was kept");
+        assert_eq!(m.want(true, 100).size, None, "the program picks its size first");
+        let maximized = Remembered { maximized: true, ..m.clone() };
         assert_eq!(maximized.want(true, 100).size, Some((544, 488)));
         assert_eq!(maximized.want(true, 100).rescaled, None);
-        let rule = WindowRule {
-            size: Some((800, 600)),
-            ..rule("app")
-        };
+        let rule = WindowRule { size: Some((800, 600)), ..rule("app") };
         let ruled = want(&[rule], "app", "", m.want(true, 100));
-        assert_eq!(
-            (ruled.size, ruled.rescaled),
-            (Some((800, 600)), None),
-            "a rule's size wins"
-        );
-        let small = Remembered {
-            text_size: 100,
-            client: false,
-            ..m.clone()
-        };
+        assert_eq!((ruled.size, ruled.rescaled), (Some((800, 600)), None), "a rule's size wins");
+        let small = Remembered { text_size: 100, client: false, ..m.clone() };
         let grown = |opening: (i32, i32)| {
             let want = small.want(true, 200);
             want.size.or(want.rescaled.map(|s| s.size(opening)))
         };
-        assert_eq!(
-            grown((1520, 1100)),
-            Some((1520, 1100)),
-            "kept smaller: grows"
-        );
-        assert_eq!(
-            grown((500, 400)),
-            Some((1088, 976)),
-            "no smaller than it was kept"
-        );
-        assert_eq!(
-            grown((3000, 900)),
-            Some((2176, 976)),
-            "nor larger than twice that"
-        );
+        assert_eq!(grown((1520, 1100)), Some((1520, 1100)), "kept smaller: grows");
+        assert_eq!(grown((500, 400)), Some((1088, 976)), "no smaller than it was kept");
+        assert_eq!(grown((3000, 900)), Some((2176, 976)), "nor larger than twice that");
         let old: Remembered =
             toml::from_str("output = \"DP-1\"\nx = 0\ny = 0\nwidth = 900\nheight = 700\n").unwrap();
         assert_eq!(old.text_size, 100, "a frame kept before the text size was");
@@ -534,20 +453,13 @@ mod tests {
         }
         .want(true, 100);
         let rules = [
-            WindowRule {
-                size: Some((800, 600)),
-                desktop: Some(1),
-                ..rule("foot")
-            },
+            WindowRule { size: Some((800, 600)), desktop: Some(1), ..rule("foot") },
             WindowRule {
                 state: Some(WindowState::Normal),
                 always_on_top: Some(true),
                 ..rule("f*")
             },
-            WindowRule {
-                size: Some((1, 1)),
-                ..rule("kitty")
-            },
+            WindowRule { size: Some((1, 1)), ..rule("kitty") },
             WindowRule {
                 desktop: Some(2),
                 title: Some("build".into()),
@@ -602,10 +514,7 @@ mod tests {
                 ..rule("foot")
             }
         );
-        let max = Remembered {
-            maximized: true,
-            ..at
-        };
+        let max = Remembered { maximized: true, ..at };
         let r = WindowRule::open_here("foot", "eDP-1".into(), &max, true, true);
         assert_eq!(r.state, Some(WindowState::Maximized));
         assert_eq!(r.size, Some((700, 500)), "the restored size");
@@ -616,19 +525,9 @@ mod tests {
 
     #[test]
     fn open_here_replaces_its_own_rule_last_and_keeps_hand_written_ones() {
-        let hand = WindowRule {
-            size: Some((300, 200)),
-            ..rule("foot")
-        };
-        let mine = |x: i32| WindowRule {
-            position: Some((x, 0)),
-            from_menu: true,
-            ..rule("foot")
-        };
-        let other = WindowRule {
-            from_menu: true,
-            ..rule("kitty")
-        };
+        let hand = WindowRule { size: Some((300, 200)), ..rule("foot") };
+        let mine = |x: i32| WindowRule { position: Some((x, 0)), from_menu: true, ..rule("foot") };
+        let other = WindowRule { from_menu: true, ..rule("kitty") };
         let mut rules = vec![mine(1), hand.clone(), other.clone()];
         assert!(has_open_here(&rules, "foot"));
         assert!(!has_open_here(std::slice::from_ref(&hand), "foot"));

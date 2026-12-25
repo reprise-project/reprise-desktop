@@ -12,19 +12,10 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), interfaces::classic()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(reprisekit::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])),
     ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -35,15 +26,9 @@ pub fn render(s: i32) -> Canvas {
     let file = std::env::var_os("REPRISE_TEST_FONTS")
         .map(|d| std::path::PathBuf::from(d).join("tahoma.ttf"));
     let sample = file.as_deref().and_then(|f| TextRenderer::from_file(f, 0));
-    let mut faces: Vec<FaceNames> = file
-        .as_deref()
-        .and_then(fontfile::faces)
-        .unwrap_or_default();
+    let mut faces: Vec<FaceNames> = file.as_deref().and_then(fontfile::faces).unwrap_or_default();
     if faces.is_empty() {
-        faces.push(FaceNames {
-            family: "Sample".into(),
-            ..Default::default()
-        });
+        faces.push(FaceNames { family: "Sample".into(), ..Default::default() });
     }
     let mut collection = faces.clone();
     collection.push(FaceNames {
@@ -52,17 +37,12 @@ pub fn render(s: i32) -> Canvas {
         full_name: format!("{} Bold", faces[0].family),
         ..faces[0].clone()
     });
-    let forms = [
-        fontview::form(&faces, 0, &Install::No),
-        fontview::form(&collection, 1, &Install::System),
-    ];
+    let forms =
+        [fontview::form(&faces, 0, &Install::No), fontview::form(&collection, 1, &Install::System)];
     let (cw, ch) = fontview::CLIENT;
     let looks = looks();
     let label_w = 90;
-    let (w, h) = (
-        label_w + forms.len() as i32 * (cw + 10),
-        looks.len() as i32 * (ch + 10),
-    );
+    let (w, h) = (label_w + forms.len() as i32 * (cw + 10), looks.len() as i32 * (ch + 10));
     let mut c = super::blurred_stripes(w * s, h * s);
     let head = TextRenderer::load(&FontConfig::default());
     for (i, (name, base)) in looks.iter().enumerate() {
@@ -80,14 +60,7 @@ pub fn render(s: i32) -> Canvas {
         let text = TextRenderer::load(&theme.fonts);
         for (j, f) in forms.iter().enumerate() {
             let mut d = Canvas::new((cw * s) as u32, (ch * s) as u32);
-            fontview::draw(
-                &mut d,
-                &theme.paint(),
-                &text,
-                theme.fonts.size_px,
-                f,
-                sample.as_ref(),
-            );
+            fontview::draw(&mut d, &theme.paint(), &text, theme.fonts.size_px, f, sample.as_ref());
             c.blit_canvas((label_w + j as i32 * (cw + 10)) * s, y * s, &d);
         }
     }

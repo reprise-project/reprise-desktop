@@ -133,9 +133,7 @@ impl Tree {
                 };
             }
             let list = if is_list(n) { b } else { list };
-            n.children()
-                .iter()
-                .find_map(|&c| down(t, c, want, at, list))
+            n.children().iter().find_map(|&c| down(t, c, want, at, list))
         }
         down(self, ROOT, self.focus, accesskit::Affine::IDENTITY, None)
     }
@@ -161,9 +159,7 @@ impl Tree {
                 _ => n.label(),
             }
         }
-        self.nodes()
-            .find(|(_, n)| n.role() == role && own(n) == Some(name))
-            .map(|(id, _)| id)
+        self.nodes().find(|(_, n)| n.role() == role && own(n) == Some(name)).map(|(id, _)| id)
     }
 
     /// The innermost group box under `parent` whose bounds hold `r`, else `parent`: where a host
@@ -214,14 +210,7 @@ impl Tree {
     pub fn unnamed(&self) -> Vec<String> {
         let at = |n: &Node| {
             let b = n.bounds().unwrap_or_default();
-            format!(
-                "{:?} at {},{} {}x{}",
-                n.role(),
-                b.x0,
-                b.y0,
-                b.width(),
-                b.height()
-            )
+            format!("{:?} at {},{} {}x{}", n.role(), b.x0, b.y0, b.width(), b.height())
         };
         let mut found: Vec<String> = (self.nodes())
             .filter(|(_, n)| {
@@ -298,10 +287,7 @@ fn without_nul(n: &mut Node) {
         (Node::state_description, |n, v| n.set_state_description(v)),
     ];
     for (get, set) in PROPS {
-        if let Some(clean) = get(n)
-            .filter(|s| s.contains('\0'))
-            .map(|s| s.replace('\0', " "))
-        {
+        if let Some(clean) = get(n).filter(|s| s.contains('\0')).map(|s| s.replace('\0', " ")) {
             set(n, clean);
         }
     }
@@ -365,10 +351,7 @@ impl Published {
             Role::Menu if n.has_popup() == Some(accesskit::HasPopup::Menu) => Role::MenuItem,
             r => r,
         };
-        Some(Target {
-            role,
-            at: self.place(list.map_or(b, |f| in_view(b, f))),
-        })
+        Some(Target { role, at: self.place(list.map_or(b, |f| in_view(b, f))) })
     }
 
     /// What a reader's ScrollIntoView on node `id` scrolls: a row out of its list's bounds
@@ -435,10 +418,7 @@ impl Published {
     /// disclosure triangle.
     pub fn route(&self, req: Request) -> Route {
         if let Some(reveal) = self.reveal(req.node) {
-            return Route::Reveal {
-                reveal,
-                then: req.act != Act::ScrollIntoView,
-            };
+            return Route::Reveal { reveal, then: req.act != Act::ScrollIntoView };
         }
         let node = match self.nodes.get(&req.node) {
             // The window and a scroll view are no control: what lies at their middle is another
@@ -674,13 +654,7 @@ impl<K: Copy, P: Fn(Msg<K>)> accesskit::DeactivationHandler for Handler<K, P> {
 impl<K: Copy, P: Fn(Msg<K>)> accesskit::ActionHandler for Handler<K, P> {
     fn do_action(&mut self, req: accesskit::ActionRequest) {
         if let Some(act) = Act::of(req.action) {
-            (self.post)(Msg::Act(
-                self.key,
-                Request {
-                    node: req.target_node,
-                    act,
-                },
-            ));
+            (self.post)(Msg::Act(self.key, Request { node: req.target_node, act }));
         }
     }
 }
@@ -720,20 +694,11 @@ fn out_of(b: accesskit::Rect, f: accesskit::Rect) -> bool {
 /// The part of a row with bounds `b` inside its list's bounds `f`, or `f` when none of it is.
 fn in_view(b: accesskit::Rect, f: accesskit::Rect) -> accesskit::Rect {
     let v = b.intersect(f);
-    if v.width() > 0.0 && v.height() > 0.0 {
-        v
-    } else {
-        f
-    }
+    if v.width() > 0.0 && v.height() > 0.0 { v } else { f }
 }
 
 pub fn bounds(r: Rect) -> accesskit::Rect {
-    accesskit::Rect {
-        x0: r.x.into(),
-        y0: r.y.into(),
-        x1: r.right().into(),
-        y1: r.bottom().into(),
-    }
+    accesskit::Rect { x0: r.x.into(), y0: r.y.into(), x1: r.right().into(), y1: r.bottom().into() }
 }
 
 /// The row itself while any of it shows, else a row of its size just past the edge it went out by.
@@ -810,11 +775,7 @@ fn pickable(n: &mut Node) {
 }
 
 pub fn button(r: Rect, label: &str, enabled: bool, default: bool) -> Node {
-    let role = if default {
-        Role::DefaultButton
-    } else {
-        Role::Button
-    };
+    let role = if default { Role::DefaultButton } else { Role::Button };
     let mut n = named(role, r, label);
     focusable(&mut n, enabled);
     n
@@ -1003,10 +964,7 @@ pub fn placed_runs(tree: &mut Tree, root: NodeId, lines: &[Placed], anchor: usiz
     }
     let lines: Vec<Line> = lines.iter().map(|p| p.line).collect();
     let at = |b: usize| position(&lines, &ids, b);
-    let selection = TextSelection {
-        anchor: at(anchor),
-        focus: at(caret),
-    };
+    let selection = TextSelection { anchor: at(anchor), focus: at(caret) };
     if let Some(p) = tree.get_mut(root) {
         p.set_text_selection(selection);
     }
@@ -1027,9 +985,7 @@ fn run_bounds(line: &Placed, starts: &[usize]) -> Vec<usize> {
     let text = line.line.text;
     let n = starts.len().min(line.places.len());
     let space = |i: usize| {
-        characters(&text[starts[i]..])
-            .next()
-            .is_some_and(|c| c.chars().all(char::is_whitespace))
+        characters(&text[starts[i]..]).next().is_some_and(|c| c.chars().all(char::is_whitespace))
     };
     let mut bounds = vec![0];
     let turned = match line.down {
@@ -1039,10 +995,7 @@ fn run_bounds(line: &Placed, starts: &[usize]) -> Vec<usize> {
     for end in turned.into_iter().chain([n]) {
         let mut a = bounds[bounds.len() - 1];
         while end - a > RUN_CHARS {
-            a = (a..a + RUN_CHARS)
-                .rev()
-                .find(|&i| space(i))
-                .map_or(a + RUN_CHARS, |i| i + 1);
+            a = (a..a + RUN_CHARS).rev().find(|&i| space(i)).map_or(a + RUN_CHARS, |i| i + 1);
             bounds.push(a);
         }
         bounds.push(end);
@@ -1067,10 +1020,9 @@ fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
         false => (r.x, r.width),
     };
     let ends = |p: &[(f32, f32)]| {
-        p.iter()
-            .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &(x, w)| {
-                (lo.min(x), hi.max(x + w))
-            })
+        p.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &(x, w)| {
+            (lo.min(x), hi.max(x + w))
+        })
     };
     let (first, last) = ends(&line.places[..n]);
     let byte = |i: usize| starts.get(i).copied().unwrap_or(text.len());
@@ -1083,23 +1035,11 @@ fn split_run<'a>(line: &Placed<'a>, out: &mut Vec<Placed<'a>>) {
             false => ends(piece),
         };
         let lo = if lo <= first { 0.0 } else { lo.round() };
-        let hi = if hi >= last {
-            hi.round().max(length as f32)
-        } else {
-            hi.round()
-        };
+        let hi = if hi >= last { hi.round().max(length as f32) } else { hi.round() };
         let (from, size) = (origin + lo as i32, (hi - lo).max(0.0) as i32);
         let rect = match down {
-            true => Rect {
-                y: from,
-                height: size,
-                ..r
-            },
-            false => Rect {
-                x: from,
-                width: size,
-                ..r
-            },
+            true => Rect { y: from, height: size, ..r },
+            false => Rect { x: from, width: size, ..r },
         };
         let to = if tail { text.len() } else { byte(b) };
         out.push(Placed {
@@ -1160,12 +1100,7 @@ pub fn value_run(
     text: &TextRenderer,
     px: u32,
 ) {
-    let line = Line {
-        text: value,
-        start: 0,
-        rect: r,
-        hard_break: false,
-    };
+    let line = Line { text: value, start: 0, rect: r, hard_break: false };
     text_runs(tree, id, &[line], text, px, selected.start, selected.end);
 }
 
@@ -1175,10 +1110,7 @@ pub fn value_run(
 fn position(lines: &[Line], ids: &[NodeId], b: usize) -> TextPosition {
     for (k, line) in lines.iter().enumerate() {
         if b < line.start {
-            return TextPosition {
-                node: ids[k],
-                character_index: 0,
-            };
+            return TextPosition { node: ids[k], character_index: 0 };
         }
         let end = line.start + line.text.len();
         let last = k + 1 == lines.len();
@@ -1252,10 +1184,7 @@ mod tests {
     #[test]
     fn a_character_s_place_takes_its_line_s_language() {
         let r = TextRenderer::cjk_stub(9, 12);
-        assert_eq!(
-            places(&r, "漢字の", false, 11),
-            [(0.0, 12.0), (12.0, 12.0), (24.0, 12.0)]
-        );
+        assert_eq!(places(&r, "漢字の", false, 11), [(0.0, 12.0), (12.0, 12.0), (24.0, 12.0)]);
     }
 
     #[test]
@@ -1266,17 +1195,9 @@ mod tests {
         let mut pane = node(Role::Pane, Rect::new(10, 10, 200, 100));
         pane.set_transform(accesskit::Affine::translate((10.0, 10.0)));
         let pane = t.push(ROOT, "pane", pane);
-        let field = t.push(
-            pane,
-            "field",
-            node(Role::TextInput, Rect::new(5, 6, 80, 20)),
-        );
+        let field = t.push(pane, "field", node(Role::TextInput, Rect::new(5, 6, 80, 20)));
         let b = t.focus_bounds().unwrap();
-        assert_eq!(
-            (b.x0, b.y0, b.x1, b.y1),
-            (100.0, 50.0, 500.0, 350.0),
-            "the root"
-        );
+        assert_eq!((b.x0, b.y0, b.x1, b.y1), (100.0, 50.0, 500.0, 350.0), "the root");
         t.set_focus(field);
         let b = t.focus_bounds().unwrap();
         assert_eq!((b.x0, b.y0, b.x1, b.y1), (115.0, 66.0, 195.0, 86.0));
@@ -1289,51 +1210,23 @@ mod tests {
         let mut root = node(Role::Window, Rect::new(0, 0, 400, 300));
         root.set_transform(accesskit::Affine::translate((100.0, 50.0)));
         let mut t = Tree::new(root);
-        let list = t.push(
-            ROOT,
-            "list",
-            node(Role::ListBox, Rect::new(10, 10, 100, 40)),
-        );
-        let shown = t.push(
-            list,
-            0,
-            node(Role::ListBoxOption, Rect::new(10, 10, 100, 10)),
-        );
-        let gone = t.push(
-            list,
-            1,
-            node(Role::ListBoxOption, Rect::new(10, 50, 100, 10)),
-        );
+        let list = t.push(ROOT, "list", node(Role::ListBox, Rect::new(10, 10, 100, 40)));
+        let shown = t.push(list, 0, node(Role::ListBoxOption, Rect::new(10, 10, 100, 10)));
+        let gone = t.push(list, 1, node(Role::ListBoxOption, Rect::new(10, 50, 100, 10)));
         t.set_focus(shown);
         let b = t.focus_bounds().unwrap();
         assert_eq!((b.x0, b.y0, b.x1, b.y1), (110.0, 60.0, 210.0, 70.0));
         t.set_focus(gone);
         let b = t.focus_bounds().unwrap();
-        assert_eq!(
-            (b.x0, b.y0, b.x1, b.y1),
-            (110.0, 60.0, 210.0, 100.0),
-            "the list"
-        );
+        assert_eq!((b.x0, b.y0, b.x1, b.y1), (110.0, 60.0, 210.0, 100.0), "the list");
     }
 
     #[test]
     fn a_focused_row_cut_by_its_list_edge_shows_as_its_part_in_the_list() {
         let mut t = Tree::new(node(Role::Window, Rect::new(0, 0, 400, 300)));
-        let list = t.push(
-            ROOT,
-            "list",
-            node(Role::ListBox, Rect::new(10, 10, 100, 40)),
-        );
-        let cut = t.push(
-            list,
-            0,
-            node(Role::ListBoxOption, Rect::new(10, 44, 100, 10)),
-        );
-        let above = t.push(
-            list,
-            1,
-            node(Role::ListBoxOption, Rect::new(10, 4, 100, 10)),
-        );
+        let list = t.push(ROOT, "list", node(Role::ListBox, Rect::new(10, 10, 100, 40)));
+        let cut = t.push(list, 0, node(Role::ListBoxOption, Rect::new(10, 44, 100, 10)));
+        let above = t.push(list, 1, node(Role::ListBoxOption, Rect::new(10, 4, 100, 10)));
         t.set_focus(cut);
         let b = t.focus_bounds().unwrap();
         assert_eq!((b.x0, b.y0, b.x1, b.y1), (10.0, 44.0, 110.0, 50.0));
@@ -1352,10 +1245,7 @@ mod tests {
             "the tree is built on the host's loop, not the adapter's thread"
         );
         h.deactivate_accessibility();
-        assert_eq!(
-            rx.try_iter().collect::<Vec<_>>(),
-            [Msg::Activate(7), Msg::Deactivate(7)]
-        );
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [Msg::Activate(7), Msg::Deactivate(7)]);
     }
 
     #[test]
@@ -1373,15 +1263,7 @@ mod tests {
         h.do_action(req(Action::ShowContextMenu));
         h.do_action(req(Action::Expand));
         h.do_action(req(Action::Increment));
-        let on = |act| {
-            Msg::Act(
-                7,
-                Request {
-                    node: NodeId(42),
-                    act,
-                },
-            )
-        };
+        let on = |act| Msg::Act(7, Request { node: NodeId(42), act });
         assert_eq!(
             rx.try_iter().collect::<Vec<_>>(),
             [on(Act::Click), on(Act::ContextMenu), on(Act::Expand)],
@@ -1394,20 +1276,10 @@ mod tests {
         let mut root = node(Role::Window, Rect::new(0, 0, 800, 30));
         root.set_transform(accesskit::Affine::translate((0.0, 570.0)));
         let mut t = Tree::new(root);
-        let ok = t.push(
-            ROOT,
-            "ok",
-            button(Rect::new(10, 4, 20, 22), "OK", true, false),
-        );
+        let ok = t.push(ROOT, "ok", button(Rect::new(10, 4, 20, 22), "OK", true, false));
         let mut p = Published::default();
         p.update(t);
-        assert_eq!(
-            p.target(ok),
-            Some(Target {
-                role: Role::Button,
-                at: (20.0, 585.0)
-            })
-        );
+        assert_eq!(p.target(ok), Some(Target { role: Role::Button, at: (20.0, 585.0) }));
         assert_eq!(p.target(NodeId(9)), None, "a node not published");
     }
 
@@ -1432,34 +1304,17 @@ mod tests {
         let mut row = node(Role::ListBoxOption, Rect::new(0, 0, 200, 16));
         row.add_action(Action::Expand);
         let row = t.push(list, 0, row);
-        t.push(
-            row,
-            "expander",
-            node(Role::DisclosureTriangle, Rect::new(4, 2, 12, 12)),
-        );
+        t.push(row, "expander", node(Role::DisclosureTriangle, Rect::new(4, 2, 12, 12)));
         let mut p = Published::default();
         p.update(t);
         let route = |act| p.route(Request { node: row, act });
         assert_eq!(
             route(Act::Expand),
-            Route::Act(Target {
-                role: Role::DisclosureTriangle,
-                at: (10.0, 8.0)
-            })
+            Route::Act(Target { role: Role::DisclosureTriangle, at: (10.0, 8.0) })
         );
+        assert_eq!(route(Act::Collapse), Route::None, "a closed row offers no Collapse");
         assert_eq!(
-            route(Act::Collapse),
-            Route::None,
-            "a closed row offers no Collapse"
-        );
-        assert_eq!(
-            gesture(
-                Act::Expand,
-                Target {
-                    role: Role::DisclosureTriangle,
-                    at: (10.0, 8.0)
-                }
-            ),
+            gesture(Act::Expand, Target { role: Role::DisclosureTriangle, at: (10.0, 8.0) }),
             Some(Gesture::Click((10.0, 8.0)))
         );
     }
@@ -1506,21 +1361,9 @@ mod tests {
         let mut root = node(Role::Window, Rect::new(0, 0, 200, 100));
         root.set_transform(accesskit::Affine::translate((100.0, 50.0)));
         let mut t = Tree::new(root);
-        let list = t.push(
-            ROOT,
-            "list",
-            node(Role::ListBox, Rect::new(10, 10, 100, 40)),
-        );
-        let row = t.push(
-            list,
-            "row",
-            node(Role::ListBoxOption, Rect::new(12, 12, 96, 10)),
-        );
-        let cut = t.push(
-            row,
-            "cut",
-            node(Role::ListBoxOption, Rect::new(90, 12, 60, 10)),
-        );
+        let list = t.push(ROOT, "list", node(Role::ListBox, Rect::new(10, 10, 100, 40)));
+        let row = t.push(list, "row", node(Role::ListBoxOption, Rect::new(12, 12, 96, 10)));
+        let cut = t.push(row, "cut", node(Role::ListBoxOption, Rect::new(90, 12, 60, 10)));
         let mut p = Published::default();
         p.update(t);
         assert_eq!(
@@ -1564,21 +1407,9 @@ mod tests {
     #[test]
     fn focus_or_click_on_a_row_out_of_view_scrolls_it_in_then_acts_on_it() {
         let mut t = Tree::new(node(Role::Window, Rect::new(0, 0, 200, 100)));
-        let list = t.push(
-            ROOT,
-            "list",
-            node(Role::ListBox, Rect::new(10, 10, 100, 40)),
-        );
-        let shown = t.push(
-            list,
-            0,
-            node(Role::ListBoxOption, Rect::new(10, 10, 100, 10)),
-        );
-        let below = t.push(
-            list,
-            1,
-            node(Role::ListBoxOption, Rect::new(10, 50, 100, 10)),
-        );
+        let list = t.push(ROOT, "list", node(Role::ListBox, Rect::new(10, 10, 100, 40)));
+        let shown = t.push(list, 0, node(Role::ListBoxOption, Rect::new(10, 10, 100, 10)));
+        let below = t.push(list, 1, node(Role::ListBoxOption, Rect::new(10, 50, 100, 10)));
         let mut p = Published::default();
         p.update(t);
         let req = |node, act| Request { node, act };
@@ -1588,21 +1419,10 @@ mod tests {
             node: accesskit::Rect::new(10.0, 50.0, 110.0, 60.0),
             view: false,
         };
-        for (act, then) in [
-            (Act::Focus, true),
-            (Act::Click, true),
-            (Act::ScrollIntoView, false),
-        ] {
-            assert_eq!(
-                p.route(req(below, act)),
-                Route::Reveal { reveal, then },
-                "{act:?}"
-            );
+        for (act, then) in [(Act::Focus, true), (Act::Click, true), (Act::ScrollIntoView, false)] {
+            assert_eq!(p.route(req(below, act)), Route::Reveal { reveal, then }, "{act:?}");
         }
-        let at = Target {
-            role: Role::ListBoxOption,
-            at: (60.0, 15.0),
-        };
+        let at = Target { role: Role::ListBoxOption, at: (60.0, 15.0) };
         assert_eq!(p.route(req(shown, Act::Focus)), Route::Act(at));
         assert_eq!(p.route(req(shown, Act::ScrollIntoView)), Route::None);
         assert_eq!(p.route(req(NodeId(99), Act::Click)), Route::None);
@@ -1621,14 +1441,8 @@ mod tests {
         let mut p = Published::default();
         p.update(t);
         let req = |act| Request { node: row, act };
-        let on_combo = Target {
-            role: Role::ComboBox,
-            at: (80.0, 10.0),
-        };
-        let on_row = Target {
-            role: Role::ListBoxOption,
-            at: (50.0, 10.0),
-        };
+        let on_combo = Target { role: Role::ComboBox, at: (80.0, 10.0) };
+        let on_row = Target { role: Role::ListBoxOption, at: (50.0, 10.0) };
         assert_eq!(p.route(req(Act::Focus)), Route::Act(on_combo));
         assert_eq!(
             p.route(req(Act::Click)),
@@ -1640,11 +1454,7 @@ mod tests {
     #[test]
     fn a_node_out_of_a_scroll_view_is_revealed_by_the_child_holding_it() {
         let mut t = Tree::new(node(Role::Window, Rect::new(0, 0, 200, 100)));
-        let view = t.push(
-            ROOT,
-            "view",
-            node(Role::ScrollView, Rect::new(0, 0, 100, 80)),
-        );
+        let view = t.push(ROOT, "view", node(Role::ScrollView, Rect::new(0, 0, 100, 80)));
         let group = |x| node(Role::Group, Rect::new(x, 0, 50, 80));
         let slider = |x| node(Role::Slider, Rect::new(x + 10, 10, 20, 60));
         let a = t.push(view, "a", group(0));
@@ -1673,11 +1483,7 @@ mod tests {
     #[test]
     fn a_row_of_a_list_out_of_a_scroll_view_brings_the_list_in_first() {
         let mut t = Tree::new(node(Role::Window, Rect::new(0, 0, 200, 200)));
-        let view = t.push(
-            ROOT,
-            "view",
-            node(Role::ScrollView, Rect::new(0, 0, 100, 80)),
-        );
+        let view = t.push(ROOT, "view", node(Role::ScrollView, Rect::new(0, 0, 100, 80)));
         let tree = t.push(view, "tree", node(Role::Tree, Rect::new(0, 100, 100, 40)));
         let row = t.push(tree, 0, node(Role::TreeItem, Rect::new(2, 102, 96, 10)));
         let mut p = Published::default();
@@ -1686,26 +1492,15 @@ mod tests {
         assert!(reveal.view, "the view scrolls first");
         assert_eq!(reveal.node, accesskit::Rect::new(0.0, 100.0, 100.0, 140.0));
         assert_eq!(p.target(row), None, "never acted on where it lies hidden");
-        let click = Request {
-            node: row,
-            act: Act::Click,
-        };
+        let click = Request { node: row, act: Act::Click };
         assert!(matches!(p.route(click), Route::Reveal { then: true, .. }));
     }
 
     #[test]
     fn the_window_and_a_scroll_view_take_no_action() {
         let mut t = Tree::window("T", (100, 100));
-        let view = t.push(
-            ROOT,
-            "view",
-            node(Role::ScrollView, Rect::new(0, 0, 100, 80)),
-        );
-        t.push(
-            view,
-            "ok",
-            button(Rect::new(30, 30, 40, 20), "OK", true, false),
-        );
+        let view = t.push(ROOT, "view", node(Role::ScrollView, Rect::new(0, 0, 100, 80)));
+        t.push(view, "ok", button(Rect::new(30, 30, 40, 20), "OK", true, false));
         let mut p = Published::default();
         p.update(t);
         for node in [ROOT, view] {
@@ -1737,11 +1532,8 @@ mod tests {
     fn a_clip_leaves_a_group_box_whole_around_its_controls() {
         let mut t = Tree::window("T", (100, 200));
         let from = t.pushed();
-        let group = t.push(
-            ROOT,
-            "group",
-            named(Role::Group, Rect::new(0, 70, 100, 100), "Shortcuts"),
-        );
+        let group =
+            t.push(ROOT, "group", named(Role::Group, Rect::new(0, 70, 100, 100), "Shortcuts"));
         let list = t.push(group, "list", node(Role::ListBox, Rect::new(5, 90, 90, 70)));
         t.clip(from, Rect::new(0, 0, 100, 76));
         let b = |id| t.get(id).and_then(|n| n.bounds());
@@ -1752,41 +1544,21 @@ mod tests {
     #[test]
     fn the_name_check_reports_unnamed_controls_greyed_or_not_and_names_siblings_share() {
         let mut t = Tree::window("T", (300, 300));
-        let group = t.push(
-            ROOT,
-            "group",
-            titled(Role::Group, Rect::new(0, 0, 300, 300), "Date"),
-        );
+        let group = t.push(ROOT, "group", titled(Role::Group, Rect::new(0, 0, 300, 300), "Date"));
         let mut month = node(Role::ComboBox, Rect::new(10, 20, 100, 20));
         focusable(&mut month, true);
         t.push(group, "month", month);
         let mut zone = node(Role::ComboBox, Rect::new(10, 50, 100, 20));
         focusable(&mut zone, false);
         t.push(group, "zone", zone);
-        let label = t.push(
-            group,
-            "label",
-            static_text(Rect::new(10, 80, 40, 13), "Volume:", true),
-        );
+        let label = t.push(group, "label", static_text(Rect::new(10, 80, 40, 13), "Volume:", true));
         let mut slider = node(Role::Slider, Rect::new(60, 80, 100, 20));
         focusable(&mut slider, true);
         slider.push_labelled_by(label);
         t.push(group, "slider", slider);
-        t.push(
-            group,
-            "a",
-            button(Rect::new(10, 110, 75, 23), "Browse...", true, false),
-        );
-        t.push(
-            group,
-            "b",
-            button(Rect::new(10, 140, 75, 23), "Browse...", false, false),
-        );
-        t.push(
-            ROOT,
-            "c",
-            button(Rect::new(10, 400, 75, 23), "Browse...", true, false),
-        );
+        t.push(group, "a", button(Rect::new(10, 110, 75, 23), "Browse...", true, false));
+        t.push(group, "b", button(Rect::new(10, 140, 75, 23), "Browse...", false, false));
+        t.push(ROOT, "c", button(Rect::new(10, 400, 75, 23), "Browse...", true, false));
         assert_eq!(
             t.unnamed(),
             vec![
@@ -1804,37 +1576,19 @@ mod tests {
         let mut valued = label(Rect::new(10, 10, 200, 13), "Choose a network", true);
         valued.set_role(Role::Heading);
         t.push(ROOT, "valued", valued);
-        t.push(
-            ROOT,
-            "named",
-            heading(Rect::new(10, 30, 200, 13), "Choose a network"),
-        );
-        t.push(
-            ROOT,
-            "titled",
-            titled(Role::Label, Rect::new(10, 50, 100, 13), "Volume:"),
-        );
+        t.push(ROOT, "named", heading(Rect::new(10, 30, 200, 13), "Choose a network"));
+        t.push(ROOT, "titled", titled(Role::Label, Rect::new(10, 50, 100, 13), "Volume:"));
         assert_eq!(
             t.unnamed(),
-            vec![
-                "Heading at 10,10 200x13".to_string(),
-                "Label at 10,50 100x13".to_string(),
-            ]
+            vec!["Heading at 10,10 200x13".to_string(), "Label at 10,50 100x13".to_string(),]
         );
     }
 
     #[test]
     fn a_heading_reads_its_ampersand_as_drawn() {
         let mut t = Tree::window("T", (300, 300));
-        let h = t.push(
-            ROOT,
-            "h",
-            heading(Rect::new(10, 10, 200, 13), "Sales & Marketing"),
-        );
-        assert_eq!(
-            t.get(h).and_then(|n| t.name_of(n)).as_deref(),
-            Some("Sales & Marketing")
-        );
+        let h = t.push(ROOT, "h", heading(Rect::new(10, 10, 200, 13), "Sales & Marketing"));
+        assert_eq!(t.get(h).and_then(|n| t.name_of(n)).as_deref(), Some("Sales & Marketing"));
     }
 
     #[test]
@@ -1843,11 +1597,8 @@ mod tests {
         let mut titled_label = node(Role::Label, Rect::new(10, 10, 100, 13));
         titled_label.set_label("Volume:");
         let titled_label = t.push(ROOT, "titled", titled_label);
-        let valued = t.push(
-            ROOT,
-            "valued",
-            static_text(Rect::new(10, 30, 100, 13), "Balance:", true),
-        );
+        let valued =
+            t.push(ROOT, "valued", static_text(Rect::new(10, 30, 100, 13), "Balance:", true));
         let name = |id| t.get(id).and_then(|n| t.name_of(n));
         assert_eq!(name(titled_label), None);
         assert_eq!(name(valued).as_deref(), Some("Balance:"));
@@ -1856,37 +1607,16 @@ mod tests {
     #[test]
     fn a_group_box_taller_than_its_scroll_view_is_a_target_while_any_of_it_shows() {
         let mut t = Tree::window("T", (200, 200));
-        let view = t.push(
-            ROOT,
-            "view",
-            node(Role::ScrollView, Rect::new(0, 0, 200, 100)),
-        );
+        let view = t.push(ROOT, "view", node(Role::ScrollView, Rect::new(0, 0, 200, 100)));
         let from = t.pushed();
-        let tall = t.push(
-            view,
-            "tall",
-            named(Role::Group, Rect::new(0, 60, 200, 300), "Tall"),
-        );
-        let below = t.push(
-            view,
-            "below",
-            named(Role::Group, Rect::new(0, 400, 200, 50), "Low"),
-        );
+        let tall = t.push(view, "tall", named(Role::Group, Rect::new(0, 60, 200, 300), "Tall"));
+        let below = t.push(view, "below", named(Role::Group, Rect::new(0, 400, 200, 50), "Low"));
         t.clip(from, Rect::new(0, 0, 200, 100));
         let mut p = Published::default();
         p.update(t);
-        let click = |node| {
-            p.route(Request {
-                node,
-                act: Act::Click,
-            })
-        };
+        let click = |node| p.route(Request { node, act: Act::Click });
         assert!(matches!(click(tall), Route::Act(_)), "{:?}", click(tall));
-        assert!(
-            matches!(click(below), Route::Reveal { .. }),
-            "{:?}",
-            click(below)
-        );
+        assert!(matches!(click(below), Route::Reveal { .. }), "{:?}", click(below));
     }
 
     #[test]
@@ -1894,11 +1624,7 @@ mod tests {
         let mut t = Tree::window("T", (300, 300));
         let outer = t.push(ROOT, "outer", node(Role::Group, Rect::new(0, 0, 300, 300)));
         t.push(outer, "other", node(Role::Group, Rect::new(0, 0, 100, 100)));
-        let inner = t.push(
-            outer,
-            "inner",
-            node(Role::Group, Rect::new(0, 150, 300, 150)),
-        );
+        let inner = t.push(outer, "inner", node(Role::Group, Rect::new(0, 150, 300, 150)));
         assert_eq!(t.group_holding(ROOT, Rect::new(10, 160, 50, 50)), inner);
         assert_eq!(t.group_holding(ROOT, Rect::new(150, 10, 50, 50)), outer);
         assert_eq!(t.group_holding(inner, Rect::new(10, 10, 50, 50)), inner);
@@ -1907,34 +1633,18 @@ mod tests {
     #[test]
     fn a_cell_wholly_beside_a_list_or_cut_by_its_bottom_is_revealed() {
         let mut t = Tree::new(node(Role::Window, Rect::new(0, 0, 200, 100)));
-        let list = t.push(
-            ROOT,
-            "list",
-            node(Role::ListBox, Rect::new(10, 10, 100, 40)),
-        );
+        let list = t.push(ROOT, "list", node(Role::ListBox, Rect::new(10, 10, 100, 40)));
         let cell = |x| node(Role::ListBoxOption, Rect::new(x, 12, 40, 10));
         let shown = t.push(list, 0, cell(12));
         let cut = t.push(list, 1, cell(90));
         let left = t.push(list, 2, cell(-40));
-        let low = t.push(
-            list,
-            3,
-            node(Role::ListBoxOption, Rect::new(12, 45, 40, 10)),
-        );
+        let low = t.push(list, 3, node(Role::ListBoxOption, Rect::new(12, 45, 40, 10)));
         let mut p = Published::default();
         p.update(t);
         assert_eq!(p.reveal(shown), None);
         assert_eq!(p.reveal(cut), None, "a cell cut by a side edge");
-        assert_eq!(
-            p.reveal(left).map(|r| r.row),
-            Some(2),
-            "a cell left of the list"
-        );
-        assert_eq!(
-            p.reveal(low).map(|r| r.row),
-            Some(3),
-            "a row cut by the bottom edge"
-        );
+        assert_eq!(p.reveal(left).map(|r| r.row), Some(2), "a cell left of the list");
+        assert_eq!(p.reveal(low).map(|r| r.row), Some(3), "a row cut by the bottom edge");
     }
 
     #[test]
@@ -1943,11 +1653,7 @@ mod tests {
         let at = |x, y| row_bounds(view, Rect::new(x, y, 50, 10));
         assert_eq!(at(10, -100), at(10, 0), "every row above shares one place");
         assert_eq!(at(10, 0), bounds(Rect::new(10, 0, 50, 10)));
-        assert_eq!(
-            at(10, 5),
-            bounds(Rect::new(10, 5, 50, 10)),
-            "a cut row keeps its own"
-        );
+        assert_eq!(at(10, 5), bounds(Rect::new(10, 5, 50, 10)), "a cut row keeps its own");
         assert_eq!(at(10, 300), bounds(Rect::new(10, 50, 50, 10)));
         assert_eq!(at(-300, 20), bounds(Rect::new(-40, 20, 50, 10)));
         assert_eq!(at(300, 20), bounds(Rect::new(110, 20, 50, 10)));
@@ -1957,30 +1663,12 @@ mod tests {
     fn a_readers_focus_clicks_only_what_a_click_just_picks() {
         let at = (5.0, 6.0);
         let on = |role| Target { role, at };
-        assert_eq!(
-            gesture(Act::Click, on(Role::Button)),
-            Some(Gesture::Click(at))
-        );
-        assert_eq!(
-            gesture(Act::ContextMenu, on(Role::Button)),
-            Some(Gesture::RightClick(at))
-        );
-        assert_eq!(
-            gesture(Act::Focus, on(Role::Button)),
-            Some(Gesture::Focus(at))
-        );
-        assert_eq!(
-            gesture(Act::Focus, on(Role::CheckBox)),
-            Some(Gesture::Focus(at))
-        );
-        assert_eq!(
-            gesture(Act::Focus, on(Role::TextInput)),
-            Some(Gesture::Click(at))
-        );
-        assert_eq!(
-            gesture(Act::Focus, on(Role::MenuItem)),
-            Some(Gesture::Hover(at))
-        );
+        assert_eq!(gesture(Act::Click, on(Role::Button)), Some(Gesture::Click(at)));
+        assert_eq!(gesture(Act::ContextMenu, on(Role::Button)), Some(Gesture::RightClick(at)));
+        assert_eq!(gesture(Act::Focus, on(Role::Button)), Some(Gesture::Focus(at)));
+        assert_eq!(gesture(Act::Focus, on(Role::CheckBox)), Some(Gesture::Focus(at)));
+        assert_eq!(gesture(Act::Focus, on(Role::TextInput)), Some(Gesture::Click(at)));
+        assert_eq!(gesture(Act::Focus, on(Role::MenuItem)), Some(Gesture::Hover(at)));
         assert_eq!(gesture(Act::ScrollIntoView, on(Role::ListItem)), None);
     }
 
@@ -2027,11 +1715,7 @@ mod tests {
         let label = t.push(ROOT, 5, item(Role::Label, Some(false), false));
         for id in [tab, row, tree_row] {
             let n = t.get(id).unwrap();
-            assert!(
-                n.supports_action(Action::Click),
-                "{:?} picks by click",
-                n.role()
-            );
+            assert!(n.supports_action(Action::Click), "{:?} picks by click", n.role());
             assert!(n.supports_action(Action::Focus));
         }
         for id in [greyed, plain, label] {
@@ -2101,18 +1785,8 @@ mod tests {
     fn a_caret_maps_onto_its_run_and_the_line_break() {
         let value = "ab\ncd";
         let lines = [
-            Line {
-                text: "ab",
-                start: 0,
-                rect: Rect::new(0, 0, 20, 13),
-                hard_break: true,
-            },
-            Line {
-                text: "cd",
-                start: 3,
-                rect: Rect::new(0, 13, 20, 13),
-                hard_break: false,
-            },
+            Line { text: "ab", start: 0, rect: Rect::new(0, 0, 20, 13), hard_break: true },
+            Line { text: "cd", start: 3, rect: Rect::new(0, 13, 20, 13), hard_break: false },
         ];
         assert_eq!(value.len(), 5);
         let ids = [NodeId(10), NodeId(11)];
@@ -2125,12 +1799,8 @@ mod tests {
 
     #[test]
     fn an_offset_in_lines_left_out_is_the_start_of_the_run_after_them() {
-        let line = |text, start| Line {
-            text,
-            start,
-            rect: Rect::new(0, 0, 20, 13),
-            hard_break: true,
-        };
+        let line =
+            |text, start| Line { text, start, rect: Rect::new(0, 0, 20, 13), hard_break: true };
         // "ab\n", then bytes 3..9 in rows with no run, then "cd\n".
         let lines = [line("ab", 0), line("cd", 9)];
         let ids = [NodeId(10), NodeId(11)];
@@ -2149,24 +1819,10 @@ mod tests {
     fn runs_carry_their_characters_and_the_selection() {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut t = Tree::window("T", (100, 100));
-        let edit = t.push(
-            ROOT,
-            "e",
-            node(Role::MultilineTextInput, Rect::new(0, 0, 100, 100)),
-        );
+        let edit = t.push(ROOT, "e", node(Role::MultilineTextInput, Rect::new(0, 0, 100, 100)));
         let lines = [
-            Line {
-                text: "hi",
-                start: 0,
-                rect: Rect::new(2, 2, 90, 13),
-                hard_break: true,
-            },
-            Line {
-                text: "",
-                start: 3,
-                rect: Rect::new(2, 15, 90, 13),
-                hard_break: false,
-            },
+            Line { text: "hi", start: 0, rect: Rect::new(2, 2, 90, 13), hard_break: true },
+            Line { text: "", start: 3, rect: Rect::new(2, 15, 90, 13), hard_break: false },
         ];
         text_runs(&mut t, edit, &lines, &text, 11, 0, 3);
         let e = t.get(edit).unwrap();
@@ -2192,28 +1848,16 @@ mod tests {
         assert_eq!(sin.0 + sin.1, m("ab سل"), "س at the line's right end");
         assert_eq!(lam.0 + lam.1, sin.0, "ل left of it");
         assert_eq!(lam.0, m("ab "));
-        assert_eq!(
-            places(&text, "ab", false, 11),
-            [(0.0, m("a")), (m("a"), m("b"))]
-        );
+        assert_eq!(places(&text, "ab", false, 11), [(0.0, m("a")), (m("a"), m("b"))]);
     }
 
     #[test]
     fn a_readers_adapter_gets_each_characters_box_and_hits_it() {
         let mut t = Tree::window("T", (200, 100));
-        let edit = t.push(
-            ROOT,
-            "e",
-            node(Role::MultilineTextInput, Rect::new(0, 0, 200, 100)),
-        );
+        let edit = t.push(ROOT, "e", node(Role::MultilineTextInput, Rect::new(0, 0, 200, 100)));
         let line = |text, start, y, places| Placed {
             parent: edit,
-            line: Line {
-                text,
-                start,
-                rect: Rect::new(10, y, 100, 12),
-                hard_break: true,
-            },
+            line: Line { text, start, rect: Rect::new(10, y, 100, 12), hard_break: true },
             places,
             down: false,
         };
@@ -2226,9 +1870,7 @@ mod tests {
         ];
         placed_runs(&mut t, edit, &lines, 0, 0);
         let reader = accesskit_consumer::Tree::new(Published::default().update(t), true);
-        let edit = (reader.state().root().children())
-            .find(|n| n.locate().0 == edit)
-            .unwrap();
+        let edit = (reader.state().root().children()).find(|n| n.locate().0 == edit).unwrap();
         let range_box = |from: usize, to: usize| {
             let at = |i| edit.text_position_from_global_usv_index(i).unwrap();
             let mut range = at(from).to_degenerate_range();
@@ -2264,32 +1906,18 @@ mod tests {
         crate::pins::fonts();
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut t = Tree::window("T", (100, 100));
-        let edit = t.push(
-            ROOT,
-            "e",
-            node(Role::MultilineTextInput, Rect::new(0, 0, 100, 100)),
-        );
+        let edit = t.push(ROOT, "e", node(Role::MultilineTextInput, Rect::new(0, 0, 100, 100)));
         let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
         let value = format!("a{family}b");
-        let lines = [Line {
-            text: &value,
-            start: 0,
-            rect: Rect::new(2, 2, 90, 13),
-            hard_break: false,
-        }];
+        let lines =
+            [Line { text: &value, start: 0, rect: Rect::new(2, 2, 90, 13), hard_break: false }];
         let after = 1 + family.len();
         text_runs(&mut t, edit, &lines, &text, 11, after, after);
         let e = t.get(edit).unwrap();
         let run = t.get(e.children()[0]).unwrap();
         assert_eq!(run.character_lengths(), &[1, family.len() as u8, 1]);
-        let (a, fam) = (
-            text.measure("a", false, 11),
-            text.measure(family, false, 11),
-        );
-        assert_eq!(
-            run.character_positions(),
-            Some(&[0.0, a as f32, (a + fam) as f32][..])
-        );
+        let (a, fam) = (text.measure("a", false, 11), text.measure(family, false, 11));
+        assert_eq!(run.character_positions(), Some(&[0.0, a as f32, (a + fam) as f32][..]));
         assert_eq!(
             run.character_widths(),
             Some(&[a as f32, fam as f32, text.measure("b", false, 11) as f32][..])
@@ -2301,33 +1929,17 @@ mod tests {
     fn a_long_line_splits_into_linked_runs_that_keep_word_starts() {
         let text = TextRenderer::load(&crate::theme::FontConfig::default());
         let mut t = Tree::window("T", (100, 100));
-        let edit = t.push(
-            ROOT,
-            "e",
-            node(Role::MultilineTextInput, Rect::new(0, 0, 100, 100)),
-        );
+        let edit = t.push(ROOT, "e", node(Role::MultilineTextInput, Rect::new(0, 0, 100, 100)));
         let value = "word ".repeat(120);
-        let lines = [Line {
-            text: &value,
-            start: 0,
-            rect: Rect::new(2, 2, 5000, 13),
-            hard_break: true,
-        }];
+        let lines =
+            [Line { text: &value, start: 0, rect: Rect::new(2, 2, 5000, 13), hard_break: true }];
         text_runs(&mut t, edit, &lines, &text, 11, 300, 300);
         let runs = t.get(edit).unwrap().children().to_vec();
         assert_eq!(runs.len(), 3, "600 characters make three runs");
         let nodes: Vec<_> = runs.iter().map(|&r| t.get(r).unwrap()).collect();
         let joined: String = nodes.iter().map(|n| n.value().unwrap()).collect();
-        assert_eq!(
-            joined,
-            format!("{value}\n"),
-            "the runs hold the line in order"
-        );
-        assert_eq!(
-            nodes[0].value().unwrap().len(),
-            255,
-            "a run ends after a space"
-        );
+        assert_eq!(joined, format!("{value}\n"), "the runs hold the line in order");
+        assert_eq!(nodes[0].value().unwrap().len(), 255, "a run ends after a space");
         for (k, n) in nodes.iter().enumerate() {
             assert!(n.value().unwrap().chars().count() <= 256);
             assert_eq!(n.word_starts().first(), Some(&0), "run {k} starts a word");
@@ -2349,20 +1961,13 @@ mod tests {
             let doc = t.push(ROOT, "d", node(Role::Document, rect));
             let line = Placed {
                 parent: doc,
-                line: Line {
-                    text: &value,
-                    start: 0,
-                    rect,
-                    hard_break: false,
-                },
+                line: Line { text: &value, start: 0, rect, hard_break: false },
                 places,
                 down,
             };
             placed_runs(&mut t, doc, &[line], 0, 0);
             let ids = t.get(doc).unwrap().children().to_vec();
-            (ids.iter())
-                .map(|&id| t.get(id).unwrap().clone())
-                .collect::<Vec<_>>()
+            (ids.iter()).map(|&id| t.get(id).unwrap().clone()).collect::<Vec<_>>()
         };
         let leftwards = (0..300).map(|i| ((299 - i) as f32 * 2.0, 2.0)).collect();
         let rtl = runs(leftwards, Rect::new(10, 0, 600, 12), false);
@@ -2372,11 +1977,7 @@ mod tests {
             (100.0, 610.0),
             "the first 255 characters at the right"
         );
-        assert_eq!(
-            (bounds[1].x0, bounds[1].x1),
-            (10.0, 100.0),
-            "the rest left of them"
-        );
+        assert_eq!((bounds[1].x0, bounds[1].x1), (10.0, 100.0), "the rest left of them");
         assert_eq!(
             rtl[0].character_positions().unwrap()[0],
             0.0,

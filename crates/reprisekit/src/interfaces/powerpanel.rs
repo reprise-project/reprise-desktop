@@ -130,12 +130,7 @@ const RING_EXTRA_H: i32 = 3;
 fn ring_round(label: Rect, w: i32, px: u32, s: i32) -> Rect {
     let h = px as i32 + RING_EXTRA_H * s;
     let w = (w + 2 * RING_PAD_X * s).min(label.width);
-    Rect::new(
-        label.x + (label.width - w) / 2,
-        label.y + (label.height - h) / 2,
-        w,
-        h,
-    )
+    Rect::new(label.x + (label.width - w) / 2, label.y + (label.height - h) / 2, w, h)
 }
 
 #[cfg(test)]
@@ -192,14 +187,8 @@ mod tests {
 
     #[test]
     fn the_panel_takes_blues_scheme_under_blue_and_navy_elsewhere() {
-        assert_eq!(
-            power_panel_variant(&Theme::default().look),
-            Variant::Blue.into()
-        );
-        assert_eq!(
-            power_panel_variant(&theme_for(Interface::Glass).look),
-            Variant::Blue.into()
-        );
+        assert_eq!(power_panel_variant(&Theme::default().look), Variant::Blue.into());
+        assert_eq!(power_panel_variant(&theme_for(Interface::Glass).look), Variant::Blue.into());
         let silver = crate::interfaces::blue_theme(Variant::Silver);
         assert_eq!(power_panel_variant(&silver.look), Variant::Silver.into());
     }
@@ -207,22 +196,14 @@ mod tests {
     #[test]
     fn the_panels_pin_per_state_scheme_and_scale() {
         crate::pins::fonts();
-        let all = Cues {
-            focus: true,
-            keys: true,
-        };
+        let all = Cues { focus: true, keys: true };
         // The title is left out: its face is whatever the system has.
-        let untitled = |p: Panel| Panel {
-            title: String::new(),
-            ..p
-        };
+        let untitled = |p: Panel| Panel { title: String::new(), ..p };
         let mut got = Vec::new();
         for v in [Variant::Blue, Variant::Silver] {
             for s in [1, 2] {
-                let mut t = untitled(Panel::turn_off(First::StandBy {
-                    live: false,
-                    hibernate: true,
-                }));
+                let mut t =
+                    untitled(Panel::turn_off(First::StandBy { live: false, hibernate: true }));
                 let mut add = |name: &str, c: Canvas| {
                     got.push((format!("{v:?} {s} {name}"), fnv(&c)));
                 };
@@ -235,10 +216,7 @@ mod tests {
                     "turn off pressed",
                     drawn(v, &t, Some((Part::Big(1), Interaction::Pressed)), all, s),
                 );
-                let dots = Cues {
-                    focus: true,
-                    keys: false,
-                };
+                let dots = Cues { focus: true, keys: false };
                 add("turn off focused", drawn(v, &t, None, dots, s));
                 t.focus = Part::Big(2);
                 add("restart focused", drawn(v, &t, None, dots, s));
@@ -254,41 +232,24 @@ mod tests {
                 let l = untitled(Panel::log_off(Leave::SwitchUser { live: false }));
                 add("log off", drawn(v, &l, None, Cues::NONE, s));
                 add("log off focused", drawn(v, &l, None, dots, s));
-                add(
-                    "log off hot",
-                    drawn(v, &l, Some((Part::Big(1), Interaction::Hot)), all, s),
-                );
+                add("log off hot", drawn(v, &l, Some((Part::Big(1), Interaction::Hot)), all, s));
                 let d = untitled(Panel::log_off(Leave::Disconnect));
                 add("disconnect log off", drawn(v, &d, None, all, s));
                 let d = untitled(Panel::turn_off(First::Disconnect));
                 add("disconnect turn off", drawn(v, &d, None, Cues::NONE, s));
-                let mut r = untitled(Panel::turn_off(First::StandBy {
-                    live: true,
-                    hibernate: false,
-                }));
+                let mut r =
+                    untitled(Panel::turn_off(First::StandBy { live: true, hibernate: false }));
                 r.restart_into = true;
                 add("restart into", drawn(v, &r, None, Cues::NONE, s));
                 add(
                     "restart into hot",
-                    drawn(
-                        v,
-                        &r,
-                        Some((Part::RestartInto, Interaction::Hot)),
-                        Cues::NONE,
-                        s,
-                    ),
+                    drawn(v, &r, Some((Part::RestartInto, Interaction::Hot)), Cues::NONE, s),
                 );
                 r.focus = Part::RestartInto;
                 add("restart into focused", drawn(v, &r, None, all, s));
                 add(
                     "restart into pressed",
-                    drawn(
-                        v,
-                        &r,
-                        Some((Part::RestartInto, Interaction::Pressed)),
-                        all,
-                        s,
-                    ),
+                    drawn(v, &r, Some((Part::RestartInto, Interaction::Pressed)), all, s),
                 );
             }
         }
@@ -302,10 +263,7 @@ mod tests {
         let mut got = Vec::new();
         for s in [1, 2] {
             let theme = classic.scaled(s);
-            let mut t = Panel::turn_off(First::StandBy {
-                live: false,
-                hibernate: true,
-            });
+            let mut t = Panel::turn_off(First::StandBy { live: false, hibernate: true });
             t.title = String::new();
             let mut add = |name: &str, p: &Panel, lit: Lit<Part>, cues: Cues| {
                 let c = drawn_with(Variant::Blue, Some(&theme), p, lit, cues, s);
@@ -313,20 +271,10 @@ mod tests {
             };
             add("turn off", &t, None, Cues::NONE);
             add("turn off focused", &t, None, Cues::ALL);
-            add(
-                "cancel hot",
-                &t,
-                Some((Part::Cancel, Interaction::Hot)),
-                Cues::NONE,
-            );
+            add("cancel hot", &t, Some((Part::Cancel, Interaction::Hot)), Cues::NONE);
             t.focus = Part::Cancel;
             add("cancel focused", &t, None, Cues::ALL);
-            add(
-                "cancel pressed",
-                &t,
-                Some((Part::Cancel, Interaction::Pressed)),
-                Cues::ALL,
-            );
+            add("cancel pressed", &t, Some((Part::Cancel, Interaction::Pressed)), Cues::ALL);
             t.restart_into = true;
             add("restart into", &t, None, Cues::NONE);
             t.focus = Part::RestartInto;
@@ -343,10 +291,7 @@ mod tests {
         for s in [1, 2] {
             let theme = classic.scaled(s);
             for (look, cancel) in [("Blue", None), ("Classic", Some(&theme))] {
-                let mut t = Panel::turn_off(First::StandBy {
-                    live: true,
-                    hibernate: false,
-                });
+                let mut t = Panel::turn_off(First::StandBy { live: true, hibernate: false });
                 t.title = String::new();
                 t.offer_updates(true, true);
                 let mut add = |name: &str, p: &Panel, lit: Lit<Part>, cues: Cues| {
@@ -354,18 +299,8 @@ mod tests {
                     got.push((format!("{look} {s} {name}"), fnv(&c)));
                 };
                 add("checked", &t, None, Cues::NONE);
-                add(
-                    "hot",
-                    &t,
-                    Some((Part::Updates, Interaction::Hot)),
-                    Cues::NONE,
-                );
-                add(
-                    "pressed",
-                    &t,
-                    Some((Part::Updates, Interaction::Pressed)),
-                    Cues::NONE,
-                );
+                add("hot", &t, Some((Part::Updates, Interaction::Hot)), Cues::NONE);
+                add("pressed", &t, Some((Part::Updates, Interaction::Pressed)), Cues::NONE);
                 t.toggle_updates();
                 add("unchecked focused", &t, None, Cues::ALL);
                 t.toggle_updates();
@@ -394,14 +329,8 @@ mod tests {
 
     #[test]
     fn the_focused_choice_wears_a_white_dotted_rectangle_while_cues_show_it() {
-        let dots = Cues {
-            focus: true,
-            keys: false,
-        };
-        let mut p = Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        });
+        let dots = Cues { focus: true, keys: false };
+        let mut p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         let lay = layout(&p, TextUnits::ONE);
         let label = |i: usize| lay.cell_parts(lay.cells[i]).1;
         let white_in = |c: &Canvas, r: Rect| {
@@ -431,20 +360,13 @@ mod tests {
         );
         for i in 0..3 {
             let r = label(i);
-            assert_eq!(
-                white_in(&shown, r),
-                white_in(&hidden, r),
-                "{i}: Cancel has the focus"
-            );
+            assert_eq!(white_in(&shown, r), white_in(&hidden, r), "{i}: Cancel has the focus");
         }
     }
 
     #[test]
     fn the_install_updates_box_shows_only_while_offered_and_writes_white_on_the_band() {
-        let mut p = Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        });
+        let mut p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         let plain = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
         p.offer_updates(true, true);
         let lay = layout(&p, TextUnits::ONE);
@@ -465,18 +387,12 @@ mod tests {
             "Cancel stays where it was"
         );
         p.offer_updates(false, false);
-        assert_eq!(
-            drawn(Variant::Blue, &p, None, Cues::NONE, 1).pixels,
-            plain.pixels
-        );
+        assert_eq!(drawn(Variant::Blue, &p, None, Cues::NONE, 1).pixels, plain.pixels);
     }
 
     #[test]
     fn cancel_takes_the_classic_face_under_classic_and_blues_otherwise() {
-        let p = Panel::turn_off(First::StandBy {
-            live: false,
-            hibernate: true,
-        });
+        let p = Panel::turn_off(First::StandBy { live: false, hibernate: true });
         let lay = layout(&p, TextUnits::ONE);
         let classic = Theme::default();
         let r = lay.cancel;
@@ -489,11 +405,7 @@ mod tests {
             "Classic's Cancel is the button face"
         );
         let blue = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
-        assert_ne!(
-            blue.get(at.0, at.1) & 0xFF_FFFF,
-            face,
-            "Blue's Cancel is its own push button"
-        );
+        assert_ne!(blue.get(at.0, at.1) & 0xFF_FFFF, face, "Blue's Cancel is its own push button");
         let outside = (r.x - 6, r.y + r.height / 2);
         assert_eq!(
             under_classic.get(outside.0, outside.1),
@@ -504,10 +416,7 @@ mod tests {
 
     #[test]
     fn restart_into_inks_its_label_in_its_button_and_leaves_the_band_otherwise() {
-        let mut p = Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        });
+        let mut p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         let bare = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
         p.restart_into = true;
         let lay = layout(&p, TextUnits::ONE);
@@ -523,11 +432,7 @@ mod tests {
             differs(r.x + 4, r.right() - 4, r.y + 4, r.bottom() - 4) > 40,
             "a face and a label"
         );
-        assert_eq!(
-            differs(0, lay.size.0, 0, r.y - 2),
-            0,
-            "nothing above it moves"
-        );
+        assert_eq!(differs(0, lay.size.0, 0, r.y - 2), 0, "nothing above it moves");
         assert_eq!(
             differs(r.right() + 2, lay.size.0, r.y, r.bottom()),
             0,
@@ -537,10 +442,7 @@ mod tests {
 
     #[test]
     fn the_title_inks_white_in_the_title_band_left_of_the_logo() {
-        let p = Panel::turn_off(First::StandBy {
-            live: true,
-            hibernate: false,
-        });
+        let p = Panel::turn_off(First::StandBy { live: true, hibernate: false });
         let lay = layout(&p, TextUnits::ONE);
         let c = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
         let t = lay.title;
@@ -556,37 +458,24 @@ mod tests {
 
     #[test]
     fn the_tiles_sit_in_their_cells_and_a_greyed_one_lets_the_band_through() {
-        let p = Panel::turn_off(First::StandBy {
-            live: false,
-            hibernate: false,
-        });
+        let p = Panel::turn_off(First::StandBy { live: false, hibernate: false });
         let lay = layout(&p, TextUnits::ONE);
         let c = drawn(Variant::Blue, &p, None, Cues::NONE, 1);
         let (at, _) = lay.cell_parts(lay.cells[1]);
         let focused = icon(Choice::TurnOff, TileState::Focus, ICON, 1);
-        assert_eq!(
-            c.get(at.x + 16, at.y + 2),
-            focused.get(16, 2),
-            "Turn Off has the focus"
-        );
+        assert_eq!(c.get(at.x + 16, at.y + 2), focused.get(16, 2), "Turn Off has the focus");
         let (dead, _) = lay.cell_parts(lay.cells[0]);
         let band = c.get(dead.x - 4, dead.y + 16);
         let in_tile = c.get(dead.x + 3, dead.y + 26);
         let lum = |p: u32| ((p >> 16) & 0xFF) + ((p >> 8) & 0xFF) + (p & 0xFF);
-        assert!(
-            lum(in_tile).abs_diff(lum(band)) < 120,
-            "the greyed Stand By is mostly band"
-        );
+        assert!(lum(in_tile).abs_diff(lum(band)) < 120, "the greyed Stand By is mostly band");
     }
 
     #[test]
     #[ignore = "preview for scripts/pixels-unchanged.sh"]
     fn render_power_panels() {
         for s in [1, 2] {
-            let mut t = Panel::turn_off(First::StandBy {
-                live: false,
-                hibernate: true,
-            });
+            let mut t = Panel::turn_off(First::StandBy { live: false, hibernate: true });
             crate::raster::write_preview(
                 &drawn(Variant::Blue, &t, None, Cues::NONE, s),
                 &format!("power-turn-off@{s}.png"),

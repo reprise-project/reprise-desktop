@@ -61,35 +61,18 @@ fn a_readers_focus_moves_to_a_trackbar_or_box_without_moving_it() {
     assert_eq!(m.focus, Focus::Check(2));
     assert!(!m.columns[2].checked, "the box is not flipped");
     let (x, y) = mid(col(&l, 2).balance.bounds);
-    assert_eq!(
-        m.focus_at(&l, x, y),
-        Event::None,
-        "a mono line's balance is greyed"
-    );
+    assert_eq!(m.focus_at(&l, x, y), Event::None, "a mono line's balance is greyed");
 }
 
 #[test]
 fn the_body_fits_its_columns() {
-    assert_eq!(
-        Mixer::new(&lines(), false).size(&Theme::default()),
-        (135 + 2 * 105, 225)
-    );
-    assert_eq!(
-        Mixer::new(&lines(), true).size(&Theme::default()),
-        (345, 252)
-    );
+    assert_eq!(Mixer::new(&lines(), false).size(&Theme::default()), (135 + 2 * 105, 225));
+    assert_eq!(Mixer::new(&lines(), true).size(&Theme::default()), (345, 252));
     let rec = [line("mic", 10, None, Check::Select)];
-    assert_eq!(
-        Mixer::new(&rec, false).size(&Theme::default()),
-        (106, 225),
-        "never under 106"
-    );
+    assert_eq!(Mixer::new(&rec, false).size(&Theme::default()), (106, 225), "never under 106");
     let rec2 = [rec[0].clone(), line("mix", 10, None, Check::Select)];
     assert_eq!(Mixer::new(&rec2, false).size(&Theme::default()).0, 210);
-    assert_eq!(
-        Mixer::new(&lines()[..1], false).size(&Theme::default()).0,
-        135
-    );
+    assert_eq!(Mixer::new(&lines()[..1], false).size(&Theme::default()).0, 135);
     assert_eq!(Mixer::new(&[], false).size(&Theme::default()).0, MIN_W);
 }
 
@@ -105,10 +88,7 @@ fn the_device_column_stacks_title_balance_volume_and_check() {
     assert_eq!(c.balance.bounds.y, 79);
     assert_eq!(c.balance.channel, Rect::new(46, 86, 44, 4));
     assert_eq!(c.balance.ticks[BALANCE_CENTRE], 68, "centred under 67.5");
-    assert_eq!(
-        c.speakers,
-        [Rect::new(22, 80, 16, 16), Rect::new(98, 80, 16, 16)]
-    );
+    assert_eq!(c.speakers, [Rect::new(22, 80, 16, 16), Rect::new(98, 80, 16, 16)]);
     assert_eq!(c.volume_label.y, 114);
     assert_eq!(c.volume.bounds, Rect::new(53, 137, 31, 75));
     assert_eq!(c.volume.channel.x, 66);
@@ -139,10 +119,7 @@ fn the_other_columns_follow_in_slots_and_share_a_title_line() {
     assert_eq!(col(&l, 2).separator, Some(Rect::new(242, 61, 2, 184)));
     assert_eq!(l.title_line, Some(Rect::new(146, 51, 345 - 146, 2)));
 
-    let rec = [
-        line("mix", 10, Some(10), Check::Select),
-        line("mic", 10, Some(10), Check::Select),
-    ];
+    let rec = [line("mix", 10, Some(10), Check::Select), line("mic", 10, Some(10), Check::Select)];
     let m = Mixer::new(&rec, false);
     let l = lay(&m);
     assert_eq!(col(&l, 0).rect.x, 5, "a slot with no line opens the body");
@@ -184,11 +161,7 @@ fn the_volume_channel_takes_the_height_the_body_leaves() {
     let m = Mixer::new(&lines(), false);
     let (w, h) = Mixer::new(&lines(), true).size(&Theme::default());
     let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, w, h));
-    assert_eq!(
-        col(&l, 0).volume.bounds.height,
-        75 + 27,
-        "no Advanced row: 27 px more"
-    );
+    assert_eq!(col(&l, 0).volume.bounds.height, 75 + 27, "no Advanced row: 27 px more");
     let mut adv = Mixer::new(&lines(), true);
     let l = lay_in(&adv, &Theme::default(), Rect::new(0, 0, w, h));
     assert_eq!(col(&l, 0).volume.bounds.height, 75);
@@ -257,9 +230,8 @@ fn a_column_scrolled_out_publishes_beyond_the_view_and_a_reveal_scrolls_it_in() 
 
 #[test]
 fn a_body_that_grew_scrolls_back_on_the_first_press() {
-    let five: Vec<Line> = (0..5)
-        .map(|i| line(&format!("l{i}"), 10, Some(10), Check::Mute))
-        .collect();
+    let five: Vec<Line> =
+        (0..5).map(|i| line(&format!("l{i}"), 10, Some(10), Check::Mute)).collect();
     let mut m = Mixer::new(&five, false);
     m.first = 3;
     let l = lay_in(&m, &Theme::default(), Rect::new(0, 0, 4 * COL_W, 300));
@@ -277,21 +249,13 @@ fn the_advanced_button_takes_no_key_once_its_column_greys() {
     let mut gone = lines();
     gone[0].live = false;
     m.sync(&l, &gone);
-    assert_ne!(
-        m.focus,
-        Focus::Advanced,
-        "the focus leaves the greyed button"
-    );
+    assert_ne!(m.focus, Focus::Advanced, "the focus leaves the greyed button");
     m.focus = Focus::Advanced;
     assert_ne!(m.key(&l, form::Key::Space), Event::Advanced);
     m.set_advanced(false);
     m.sync(&l, &lines());
     m.focus = Focus::Advanced;
-    assert_ne!(
-        m.key(&l, form::Key::Enter),
-        Event::Advanced,
-        "no button shows"
-    );
+    assert_ne!(m.key(&l, form::Key::Enter), Event::Advanced, "no button shows");
 }
 
 #[test]
@@ -309,10 +273,7 @@ fn dragging_the_balance_thumb_moves_it() {
     let thumb = mid(col(&l, 1).balance.thumb);
     assert_eq!(m.press(&l, thumb.0, thumb.1), Event::Redraw);
     let right = *col(&l, 1).balance.ticks.last().unwrap();
-    assert_eq!(
-        m.motion(&l, right, thumb.1),
-        Event::Balance("firefox".into(), 20)
-    );
+    assert_eq!(m.motion(&l, right, thumb.1), Event::Balance("firefox".into(), 20));
     assert!(m.dragging());
     let _ = m.release();
     assert!(!m.dragging());
@@ -324,10 +285,7 @@ fn a_press_on_the_volume_channel_steps_it() {
     let l = lay(&m);
     let t = &col(&l, 0).volume;
     let above = (t.thumb.x + 5, t.thumb.y - 5);
-    assert_eq!(
-        m.press(&l, above.0, above.1),
-        Event::Volume("master".into(), 15)
-    );
+    assert_eq!(m.press(&l, above.0, above.1), Event::Volume("master".into(), 15));
     assert_eq!(m.focus, Focus::Volume(0));
 }
 
@@ -343,10 +301,7 @@ fn the_check_flips_on_release() {
 #[test]
 fn select_is_one_of_many() {
     let rec = vec![
-        Line {
-            checked: true,
-            ..line("mic", 10, Some(10), Check::Select)
-        },
+        Line { checked: true, ..line("mic", 10, Some(10), Check::Select) },
         line("line-in", 10, Some(10), Check::Select),
     ];
     let mut m = Mixer::new(&rec, false);
@@ -354,10 +309,7 @@ fn select_is_one_of_many() {
     let l = lay(&m);
     assert_eq!(m.key(&l, form::Key::Space), Event::Redraw, "a pick stays");
     m.focus = Focus::Check(1);
-    assert_eq!(
-        m.key(&l, form::Key::Space),
-        Event::Check("line-in".into(), true)
-    );
+    assert_eq!(m.key(&l, form::Key::Space), Event::Check("line-in".into(), true));
     assert!(!m.columns[0].checked && m.columns[1].checked);
 }
 
@@ -366,24 +318,15 @@ fn keys_move_the_focused_trackbars() {
     let mut m = Mixer::new(&lines(), false);
     let l = lay(&m);
     assert_eq!(m.key(&l, form::Key::Up), Event::Volume("master".into(), 15));
-    assert_eq!(
-        m.key(&l, form::Key::Home),
-        Event::Volume("master".into(), 60)
-    );
+    assert_eq!(m.key(&l, form::Key::Home), Event::Volume("master".into(), 60));
     assert_eq!(
         m.key(&l, form::Key::PageDown),
         Event::Volume("master".into(), 48),
         "a page is a fifth"
     );
     m.focus = Focus::Balance(1);
-    assert_eq!(
-        m.key(&l, form::Key::Left),
-        Event::Balance("firefox".into(), 4)
-    );
-    assert_eq!(
-        m.key(&l, form::Key::End),
-        Event::Balance("firefox".into(), 20)
-    );
+    assert_eq!(m.key(&l, form::Key::Left), Event::Balance("firefox".into(), 4));
+    assert_eq!(m.key(&l, form::Key::End), Event::Balance("firefox".into(), 20));
 }
 
 #[test]
@@ -427,16 +370,9 @@ fn the_wheel_steps_the_column_under_it() {
     let mut m = Mixer::new(&lines(), false);
     let l = lay(&m);
     let (x, y) = mid(col(&l, 1).rect);
-    assert_eq!(
-        m.scroll(&l, x, y, WHEEL_ROWS),
-        Event::Volume("firefox".into(), 15)
-    );
+    assert_eq!(m.scroll(&l, x, y, WHEEL_ROWS), Event::Volume("firefox".into(), 15));
     assert_eq!(m.scroll(&l, x, y, 1), Event::None);
-    assert_eq!(
-        m.scroll(&l, x, y, 2),
-        Event::Volume("firefox".into(), 14),
-        "a notch in two parts"
-    );
+    assert_eq!(m.scroll(&l, x, y, 2), Event::Volume("firefox".into(), 14), "a notch in two parts");
 }
 
 #[test]
@@ -481,11 +417,7 @@ fn sync_keeps_the_focus_and_a_held_thumb_by_key() {
     assert_eq!(m.columns[2].volume.pos, 20, "the held thumb stays put");
     assert!(m.dragging());
     m.sync(&l2, &moved[..2]);
-    assert_eq!(
-        m.focus,
-        Focus::Volume(0),
-        "a line that left gives up the focus"
-    );
+    assert_eq!(m.focus, Focus::Volume(0), "a line that left gives up the focus");
     assert!(!m.dragging());
 }
 
@@ -536,18 +468,11 @@ fn an_empty_mixer_takes_every_key_and_the_pointer() {
     assert_eq!(m.scroll(&l, x, y, WHEEL_ROWS), Event::None);
     let mut tree = Tree::window("Volume Control", (l.body.width, l.body.height));
     let text = TextRenderer::load(&Theme::default().fonts);
-    assert_eq!(
-        m.access(&l, &text, 11, &mut tree, access::ROOT),
-        access::ROOT
-    );
+    assert_eq!(m.access(&l, &text, 11, &mut tree, access::ROOT), access::ROOT);
     let mut full = Mixer::new(&lines(), true);
     full.focus = Focus::Advanced;
     full.sync(&l, &[]);
-    assert_eq!(
-        full.focus,
-        Focus::Volume(0),
-        "the button left with its column"
-    );
+    assert_eq!(full.focus, Focus::Volume(0), "the button left with its column");
 }
 
 #[test]
@@ -596,12 +521,7 @@ fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
         let d = col(&l, 0);
         assert_eq!(
             d.title,
-            Rect::new(
-                u.len(PAD),
-                u.len(TITLE_Y),
-                u.len(DEVICE_W) - 2 * u.len(PAD),
-                u.len(ROW_H)
-            ),
+            Rect::new(u.len(PAD), u.len(TITLE_Y), u.len(DEVICE_W) - 2 * u.len(PAD), u.len(ROW_H)),
             "{pct}%"
         );
         assert_eq!(d.volume.bounds.height, u.len(TRACK_H), "{pct}%");
@@ -620,23 +540,10 @@ fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
         );
         assert_eq!(col(&l, 1).rect.x, u.len(DEVICE_W) + SLOT, "{pct}%");
         let adv = l.advanced.expect("Advanced on");
+        assert_eq!((adv.width, adv.height), (u.len(ADVANCED_W), u.len(ADVANCED_H)), "{pct}%");
+        assert_eq!(hit(&m, &l, adv.x + 2, adv.bottom() - 2), Hit::Advanced, "{pct}%");
         assert_eq!(
-            (adv.width, adv.height),
-            (u.len(ADVANCED_W), u.len(ADVANCED_H)),
-            "{pct}%"
-        );
-        assert_eq!(
-            hit(&m, &l, adv.x + 2, adv.bottom() - 2),
-            Hit::Advanced,
-            "{pct}%"
-        );
-        assert_eq!(
-            hit(
-                &m,
-                &l,
-                d.check_label.right() - 1,
-                d.check_label.bottom() - 1
-            ),
+            hit(&m, &l, d.check_label.right() - 1, d.check_label.bottom() - 1),
             Hit::Check(0),
             "{pct}%"
         );
@@ -644,11 +551,7 @@ fn a_grown_text_size_grows_the_columns_and_keeps_the_glyphs() {
         for r in [d.title, d.balance_label, d.volume_label, d.check_label] {
             let around = Rect::new(r.x, r.y - 4, r.width, r.height + 8);
             assert!(inked(&c, r, ink) > 0, "{pct}%: {r:?} holds its label");
-            assert_eq!(
-                inked(&c, around, ink),
-                inked(&c, r, ink),
-                "{pct}%: {r:?} holds all of it"
-            );
+            assert_eq!(inked(&c, around, ink), inked(&c, r, ink), "{pct}%: {r:?} holds all of it");
         }
     }
 }
@@ -665,11 +568,7 @@ fn draws_the_labels_trackbars_checks_and_separators() {
     assert_eq!(etched(1, 0), line, "the line along the top");
     let u = col(&l, 0).underline.unwrap();
     assert_eq!(etched(u.x, u.y), line, "the device's title line");
-    assert_eq!(
-        c.get(u.right() - 1, u.y),
-        cs.button_hilight.argb(),
-        "turning up at its end"
-    );
+    assert_eq!(c.get(u.right() - 1, u.y), cs.button_hilight.argb(), "turning up at its end");
     let t = l.title_line.unwrap();
     assert_eq!(etched(t.x, t.y), line, "the programs' title line");
     assert_eq!(etched(t.right() - 1, t.y), line);
@@ -678,10 +577,7 @@ fn draws_the_labels_trackbars_checks_and_separators() {
         let text = cs.button_text.argb();
         assert!(inked(&c, cl.title, text) > 0, "column {i} title");
         assert!(inked(&c, cl.volume_label, text) > 0, "column {i} Volume:");
-        assert!(
-            inked(&c, cl.check_label, text) > 0,
-            "column {i} check label"
-        );
+        assert!(inked(&c, cl.check_label, text) > 0, "column {i} check label");
         assert_eq!(
             c.get(cl.volume.channel.x, cl.volume.channel.y + 2),
             cs.button_shadow.argb(),
@@ -733,11 +629,7 @@ fn the_focus_ring_shows_once_keys_are_used() {
     let (c, l) = drawn(&theme, &m);
     let ring = check_ring(col(&l, 1).check_label);
     let ink = theme.colors.button_text.argb();
-    let top = |c: &Canvas| {
-        (ring.x..ring.right())
-            .filter(|&x| c.get(x, ring.y) == ink)
-            .count()
-    };
+    let top = |c: &Canvas| (ring.x..ring.right()).filter(|&x| c.get(x, ring.y) == ink).count();
     assert_eq!(top(&c), 0);
     m.cues = true;
     let (c, _) = drawn(&theme, &m);
@@ -777,10 +669,7 @@ fn speakers_face_out_from_the_balance_ends_and_fade_with_it() {
             (light, dark),
             "the left one mirrored"
         );
-        assert_eq!(
-            (c.get(right.x, right.y), c.get(right.x + 15, right.y)),
-            (dark, light)
-        );
+        assert_eq!((c.get(right.x, right.y), c.get(right.x + 15, right.y)), (dark, light));
     }
     let [left, right] = col(&l, 2).speakers;
     for (x, y) in [(left.x, left.y), (right.x + 15, right.y)] {
@@ -806,10 +695,7 @@ fn render_mixer() {
     focused.cues = true;
     focused.speaker = Some(speaker());
     let mut rec = vec![
-        Line {
-            checked: true,
-            ..line("Microphone", 12, Some(10), Check::Select)
-        },
+        Line { checked: true, ..line("Microphone", 12, Some(10), Check::Select) },
         line("Line In", 6, Some(14), Check::Select),
         line("Monitor", 0, None, Check::Select),
     ];
@@ -851,10 +737,7 @@ fn render_mixer() {
 }
 
 fn routed(picked: Option<usize>) -> Option<Route> {
-    Some(Route {
-        outputs: vec!["Speakers".into(), "Headphones".into()],
-        picked,
-    })
+    Some(Route { outputs: vec!["Speakers".into(), "Headphones".into()], picked })
 }
 
 /// [`lines`] with output combos, mpv on the headphones.
@@ -868,11 +751,7 @@ fn routed_lines() -> Vec<Line> {
 #[test]
 fn with_two_outputs_a_program_column_ends_in_its_output_combo() {
     let m = Mixer::new(&routed_lines(), false);
-    assert_eq!(
-        m.size(&Theme::default()),
-        (345, 225 + 25),
-        "the combos' row"
-    );
+    assert_eq!(m.size(&Theme::default()), (345, 225 + 25), "the combos' row");
     assert_eq!(
         Mixer::new(&routed_lines(), true).size(&Theme::default()),
         (345, 225 + 25 + 27),
@@ -895,10 +774,7 @@ fn with_two_outputs_a_program_column_ends_in_its_output_combo() {
     assert_eq!(advanced.map(|r| r.y), Some(c.check_label.bottom() + 8 + 25));
 
     let mut one = lines();
-    one[1].output = Some(Route {
-        outputs: vec!["Speakers".into()],
-        picked: None,
-    });
+    one[1].output = Some(Route { outputs: vec!["Speakers".into()], picked: None });
     let m = Mixer::new(&one, false);
     assert!(m.columns[1].output.is_none(), "one output, nothing to pick");
     assert_eq!(m.size(&Theme::default()).1, 225);
@@ -920,11 +796,7 @@ fn an_output_list_opens_above_its_combo_and_a_row_moves_the_program() {
     let (x, y) = row(2);
     assert_eq!(hit(&m, &l, x, y), Hit::Output(1, combo::Hit::Row(2)));
     assert_eq!(m.press(&l, x, y), Event::Output("firefox".into(), Some(1)));
-    assert_eq!(
-        m.columns[1].output.as_ref().unwrap().open,
-        None,
-        "picked, closed"
-    );
+    assert_eq!(m.columns[1].output.as_ref().unwrap().open, None, "picked, closed");
 
     // Off the list a press only closes it.
     m.press(&l, field.x + 10, field.y + 10);
@@ -941,17 +813,10 @@ fn keys_pick_on_a_focused_output_combo_and_tab_stops_on_it() {
     m.focus = Focus::Check(1);
     m.key(&l, form::Key::Tab { back: false });
     assert_eq!(m.focus, Focus::Output(1), "after the check box");
-    assert_eq!(
-        m.key(&l, form::Key::Down),
-        Event::Output("firefox".into(), Some(0))
-    );
+    assert_eq!(m.key(&l, form::Key::Down), Event::Output("firefox".into(), Some(0)));
     assert_eq!(m.key(&l, form::Key::Drop), Event::Redraw, "the list opens");
     assert_eq!(m.key(&l, form::Key::Up), Event::Redraw);
-    assert_eq!(
-        m.key(&l, form::Key::Enter),
-        Event::Output("firefox".into(), None),
-        "Default"
-    );
+    assert_eq!(m.key(&l, form::Key::Enter), Event::Output("firefox".into(), None), "Default");
     m.focus = Focus::Output(2);
     m.key(&l, form::Key::Drop);
     assert_eq!(m.key(&l, form::Key::Escape), Event::Redraw);
@@ -976,11 +841,7 @@ fn sync_keeps_an_open_output_list_while_its_rows_stay() {
         picked: Some(2),
     });
     m.sync(&l, &more);
-    assert_eq!(
-        m.columns[2].output.as_ref().unwrap().open,
-        None,
-        "new rows close it"
-    );
+    assert_eq!(m.columns[2].output.as_ref().unwrap().open, None, "new rows close it");
     assert_eq!(m.focus, Focus::Output(2));
     m.sync(&l, &lines());
     assert_eq!(m.focus, Focus::Volume(2), "no combo left to focus");
@@ -1050,9 +911,8 @@ fn ink_box(c: &Canvas, r: Rect, face: u32) -> Option<Rect> {
 fn at_200_percent_the_check_boxes_draw_where_they_are_laid_out_and_hit() {
     crate::pins::fonts();
     let mut got = Vec::new();
-    let recording: Vec<Line> = ["mic", "line-in", "aux"]
-        .map(|k| line(k, 20, Some(10), Check::Select))
-        .into();
+    let recording: Vec<Line> =
+        ["mic", "line-in", "aux"].map(|k| line(k, 20, Some(10), Check::Select)).into();
     for look in [Interface::Classic, Interface::Blue, Interface::Glass] {
         for s in [1, 2] {
             let theme = theme_for(look).with_text_size(200);
@@ -1108,11 +968,7 @@ fn the_titles_keep_their_descenders_at_every_text_size() {
         let ((), cuts) = crate::pins::clipped_ink(|| {
             drawn(&theme, &m);
         });
-        cut.extend(
-            cuts.into_iter()
-                .filter(|c| c.rows > 0)
-                .map(|c| (pct, c.text, c.rows)),
-        );
+        cut.extend(cuts.into_iter().filter(|c| c.rows > 0).map(|c| (pct, c.text, c.rows)));
     }
     assert_eq!(cut, Vec::new(), "(text size, line, ink rows cut)");
 }
@@ -1139,10 +995,7 @@ fn a_readers_click_picks_each_row_of_an_open_output_combo() {
         let mut p = access::Published::default();
         p.update(tree);
         let (id, b) = options[row];
-        let Route::Act(t) = p.route(Request {
-            node: id,
-            act: Act::Click,
-        }) else {
+        let Route::Act(t) = p.route(Request { node: id, act: Act::Click }) else {
             panic!("row {row}: acted on");
         };
         assert_eq!(t.at, ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0));
@@ -1154,16 +1007,10 @@ fn a_readers_click_picks_each_row_of_an_open_output_combo() {
 }
 
 fn glass_themes() -> [(&'static str, Theme); 2] {
-    let dark = crate::glass::Settings {
-        mode: crate::glass::Mode::Dark,
-        ..Default::default()
-    };
+    let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
     [
         ("light", theme_for(Interface::Glass)),
-        (
-            "dark",
-            crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark),
-        ),
+        ("dark", crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &dark)),
     ]
 }
 
@@ -1186,30 +1033,18 @@ fn dressed() -> Mixer {
 #[test]
 fn glass_playback_and_recording_are_pinned_light_and_dark_at_1_and_2() {
     crate::pins::fonts();
-    let rec = [
-        line("mic", 20, Some(10), Check::Select),
-        line("line-in", 40, None, Check::Select),
-    ];
+    let rec = [line("mic", 20, Some(10), Check::Select), line("line-in", 40, None, Check::Select)];
     let mut got = Vec::new();
     for (name, theme) in glass_themes() {
         for s in [1, 2] {
             let mut m = dressed();
-            got.push((
-                format!("{name} {s} playback"),
-                fnv(&drawn_at(&theme, &m, s).0),
-            ));
+            got.push((format!("{name} {s} playback"), fnv(&drawn_at(&theme, &m, s).0)));
             m.focus = Focus::Check(1);
             m.cues = true;
             m.ptr.motion(Some(Part::Check(2)));
-            got.push((
-                format!("{name} {s} focused"),
-                fnv(&drawn_at(&theme, &m, s).0),
-            ));
+            got.push((format!("{name} {s} focused"), fnv(&drawn_at(&theme, &m, s).0)));
             let r = Mixer::new(&rec, true);
-            got.push((
-                format!("{name} {s} recording"),
-                fnv(&drawn_at(&theme, &r, s).0),
-            ));
+            got.push((format!("{name} {s} recording"), fnv(&drawn_at(&theme, &r, s).0)));
         }
     }
     crate::pins::check("controls/mixer_glass", &got);
@@ -1228,40 +1063,22 @@ fn glass_groups_the_device_apart_from_the_programs() {
             g.frame.x < r.x && r.right() < g.frame.right()
         };
         assert!(holds(&l.groups[0], 0), "{name}: the device's group");
-        assert!(
-            holds(&l.groups[1], 1) && holds(&l.groups[1], 2),
-            "{name}: the programs'"
-        );
-        assert!(
-            l.groups[0].frame.right() < l.groups[1].frame.x,
-            "{name}: apart"
-        );
+        assert!(holds(&l.groups[1], 1) && holds(&l.groups[1], 2), "{name}: the programs'");
+        assert!(l.groups[0].frame.right() < l.groups[1].frame.x, "{name}: apart");
         assert!(
             l.title_line.is_none() && l.columns.iter().flatten().all(|c| c.separator.is_none())
         );
         for i in 0..3 {
             let c = col(&l, i);
             let (meter, track) = (c.meter.expect("a meter"), c.volume.bounds);
-            assert!(
-                meter.x >= track.right(),
-                "{name} {i}: the meter is right of the trackbar"
-            );
-            assert_eq!(
-                meter.height, c.volume.channel.height,
-                "{name} {i}: as tall as the channel"
-            );
+            assert!(meter.x >= track.right(), "{name} {i}: the meter is right of the trackbar");
+            assert_eq!(meter.height, c.volume.channel.height, "{name} {i}: as tall as the channel");
             assert!(c.button, "{name} {i}: mute is a button");
-            assert!(
-                c.icon.unwrap().bottom() <= c.title.y,
-                "{name} {i}: icon over the title"
-            );
+            assert!(c.icon.unwrap().bottom() <= c.title.y, "{name} {i}: icon over the title");
         }
     }
     let l = lay(&Mixer::new(&lines(), false));
-    assert!(
-        l.groups.is_empty() && col(&l, 0).meter.is_none(),
-        "Classic keeps its columns"
-    );
+    assert!(l.groups.is_empty() && col(&l, 0).meter.is_none(), "Classic keeps its columns");
     assert!(!col(&l, 0).button);
 }
 
@@ -1328,16 +1145,8 @@ fn at_200_percent_the_balance_speakers_double_with_the_thumb() {
             let edge = k * SPEAKER;
             assert_eq!((left.width, left.height), (edge, edge), "{i:?} {pct}%");
             assert_eq!((right.width, right.height), (edge, edge), "{i:?} {pct}%");
-            assert_eq!(
-                c.balance.channel.x - left.right(),
-                k * SPEAKER_GAP,
-                "{i:?} {pct}%"
-            );
-            assert_eq!(
-                right.x - c.balance.channel.right(),
-                k * SPEAKER_GAP,
-                "{i:?} {pct}%"
-            );
+            assert_eq!(c.balance.channel.x - left.right(), k * SPEAKER_GAP, "{i:?} {pct}%");
+            assert_eq!(right.x - c.balance.channel.right(), k * SPEAKER_GAP, "{i:?} {pct}%");
         }
     }
 }
@@ -1358,11 +1167,7 @@ fn glass_wraps_a_long_title_on_two_rows_and_tips_it_whole_once_cut() {
     let tip = cut_title(&m, &theme, &text, &l, x, y);
     assert_eq!(tip, Some((2, m.columns[2].title.clone())));
     let (x, y) = at(0);
-    assert_eq!(
-        cut_title(&m, &theme, &text, &l, x, y),
-        None,
-        "a short title is whole"
-    );
+    assert_eq!(cut_title(&m, &theme, &text, &l, x, y), None, "a short title is whole");
 }
 
 /// Two programs whose names share a start past the column's width.
@@ -1376,9 +1181,7 @@ fn twins() -> Mixer {
 /// The title row as drawn.
 fn title_pixels(c: &Canvas, l: &Layout, i: usize) -> Vec<u32> {
     let r = col(l, i).title;
-    (r.y..r.bottom())
-        .flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y)))
-        .collect()
+    (r.y..r.bottom()).flat_map(|y| (r.x..r.right()).map(move |x| c.get(x, y))).collect()
 }
 
 #[test]
@@ -1426,10 +1229,7 @@ fn a_title_keeps_its_cut_as_its_twin_scrolls_out_of_view() {
         m.first = 0;
         let (alone, l) = title(&m);
         assert!(l.columns[2].is_none(), "{look:?}: espeak-ng scrolled out");
-        assert_eq!(
-            alone, both,
-            "{look:?}: dummy is cut as it is beside espeak-ng"
-        );
+        assert_eq!(alone, both, "{look:?}: dummy is cut as it is beside espeak-ng");
     }
 }
 
@@ -1465,17 +1265,12 @@ fn glass_access_names_the_sliders_reads_the_meters_and_mute_is_a_toggle_button()
     let view = Tree::id_of(access::ROOT, "columns");
     let node = |key: &str, part: &str| {
         let g = Tree::id_of(view, ("column", key));
-        tree.get(Tree::id_of(g, part))
-            .unwrap_or_else(|| panic!("{key} {part}"))
+        tree.get(Tree::id_of(g, part)).unwrap_or_else(|| panic!("{key} {part}"))
     };
     for (key, slider) in [("firefox", "balance"), ("firefox", "volume")] {
         let n = node(key, slider);
         assert_eq!(n.role(), Role::Slider);
-        let name = if slider == "balance" {
-            "Balance:"
-        } else {
-            "Volume:"
-        };
+        let name = if slider == "balance" { "Balance:" } else { "Volume:" };
         assert_eq!(n.label(), Some(name), "named without a drawn label");
     }
     let g = Tree::id_of(view, ("column", "firefox"));
@@ -1487,18 +1282,12 @@ fn glass_access_names_the_sliders_reads_the_meters_and_mute_is_a_toggle_button()
         (meter.role(), meter.numeric_value(), meter.is_disabled()),
         (Role::Meter, Some(50.0), false)
     );
-    assert!(
-        node("mpv", "peak").is_disabled(),
-        "a muted line's meter greys"
-    );
+    assert!(node("mpv", "peak").is_disabled(), "a muted line's meter greys");
     let mute = node("mpv", "check");
     assert_eq!(mute.role(), Role::Button);
     assert_eq!(mute.label(), Some("Mute"));
     assert_eq!(mute.toggled(), Some(accesskit::Toggled::True));
-    assert_eq!(
-        node("firefox", "check").toggled(),
-        Some(accesskit::Toggled::False)
-    );
+    assert_eq!(node("firefox", "check").toggled(), Some(accesskit::Toggled::False));
 }
 
 #[test]

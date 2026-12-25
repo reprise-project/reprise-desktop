@@ -78,10 +78,9 @@ fn run(link: GreeterLink, greeting: Greeting, socket: bool) -> Result<bool, Box<
         },
     )?;
     match socket {
-        true => log::info!(
-            "greeter: running on WAYLAND_DISPLAY={}",
-            state.socket().to_string_lossy()
-        ),
+        true => {
+            log::info!("greeter: running on WAYLAND_DISPLAY={}", state.socket().to_string_lossy())
+        }
         false => log::info!("greeter: running with no Wayland socket"),
     }
     let ran = event_loop.run(None, &mut state, State::turn_end);
@@ -100,14 +99,9 @@ fn display(
     let (handle, signal) = (event_loop.handle(), event_loop.get_signal());
     match socket {
         true => State::new(config, PathBuf::new(), handle, signal, Host::Greeter),
-        false => State::on_display(
-            config,
-            PathBuf::new(),
-            handle,
-            signal,
-            String::new(),
-            Host::Greeter,
-        ),
+        false => {
+            State::on_display(config, PathBuf::new(), handle, signal, String::new(), Host::Greeter)
+        }
     }
 }
 
@@ -115,34 +109,32 @@ fn display(
 /// the machine unasked.
 fn hold_power_keys() {
     static HELD: OnceLock<OwnedFd> = OnceLock::new();
-    let spawned = std::thread::Builder::new()
-        .name("greeter-keys".into())
-        .spawn(|| {
-            let taken = zbus::block_on(async {
-                let conn = zbus::Connection::system().await?;
-                let reply = conn
-                    .call_method(
-                        Some("org.freedesktop.login1"),
-                        "/org/freedesktop/login1",
-                        Some("org.freedesktop.login1.Manager"),
-                        "Inhibit",
-                        &(
-                            "handle-power-key:handle-suspend-key:handle-hibernate-key",
-                            "reprise",
-                            "the login screen asks before turning off",
-                            "block",
-                        ),
-                    )
-                    .await?;
-                reply.body().deserialize::<zbus::OwnedFd>()
-            });
-            match taken {
-                Ok(fd) => {
-                    let _ = HELD.set(fd.into());
-                }
-                Err(e) => log::info!("greeter: logind keeps the power keys: {e}"),
-            }
+    let spawned = std::thread::Builder::new().name("greeter-keys".into()).spawn(|| {
+        let taken = zbus::block_on(async {
+            let conn = zbus::Connection::system().await?;
+            let reply = conn
+                .call_method(
+                    Some("org.freedesktop.login1"),
+                    "/org/freedesktop/login1",
+                    Some("org.freedesktop.login1.Manager"),
+                    "Inhibit",
+                    &(
+                        "handle-power-key:handle-suspend-key:handle-hibernate-key",
+                        "reprise",
+                        "the login screen asks before turning off",
+                        "block",
+                    ),
+                )
+                .await?;
+            reply.body().deserialize::<zbus::OwnedFd>()
         });
+        match taken {
+            Ok(fd) => {
+                let _ = HELD.set(fd.into());
+            }
+            Err(e) => log::info!("greeter: logind keeps the power keys: {e}"),
+        }
+    });
     if let Err(e) = spawned {
         log::warn!("greeter: no thread for the power keys: {e}");
     }
@@ -171,11 +163,7 @@ pub fn config_from(g: &Greeting) -> Config {
             options: g.keyboard.options.clone(),
             ..Default::default()
         },
-        idle: crate::config::IdleConfig {
-            lock_after: 0,
-            lock_fade: 0,
-            ..Default::default()
-        },
+        idle: crate::config::IdleConfig { lock_after: 0, lock_fade: 0, ..Default::default() },
         outputs: g.outputs.iter().map(output).collect(),
         ..Default::default()
     };
@@ -188,10 +176,7 @@ pub fn config_from(g: &Greeting) -> Config {
             interface.as_str()
         );
     }
-    Config {
-        base,
-        ..Config::default()
-    }
+    Config { base, ..Config::default() }
 }
 
 /// As the session's `[appearance] color_scheme` would. False, leaving `base` as it was, when its
@@ -233,10 +218,9 @@ pub fn worn(g: &Greeting) -> (reprisekit::interface::Interface, Option<&str>) {
     let i = interface(g.worn_interface());
     match g.high_contrast {
         Some(true) => (i, Some(SWITCHED_ON.name())),
-        Some(false) => (
-            i,
-            (g.color_scheme.as_deref()).filter(|&n| !wears_high_contrast(i, Some(n))),
-        ),
+        Some(false) => {
+            (i, (g.color_scheme.as_deref()).filter(|&n| !wears_high_contrast(i, Some(n))))
+        }
         None => (i, g.color_scheme.as_deref()),
     }
 }
@@ -396,18 +380,9 @@ mod tests {
         let glass = config_from(&greeting());
         let want = reprisekit::interfaces::default_wallpaper(Kit::Glass)
             .map(|b| reprisekit::interfaces::resolve_wallpaper(b, &Default::default()).uri());
-        assert_eq!(
-            glass.wallpaper.image.as_deref().and_then(|p| p.to_str()),
-            want.as_deref()
-        );
-        for i in [
-            repriselogin::Interface::Classic,
-            repriselogin::Interface::Blue,
-        ] {
-            let g = Greeting {
-                interface: i,
-                ..greeting()
-            };
+        assert_eq!(glass.wallpaper.image.as_deref().and_then(|p| p.to_str()), want.as_deref());
+        for i in [repriselogin::Interface::Classic, repriselogin::Interface::Blue] {
+            let g = Greeting { interface: i, ..greeting() };
             assert_eq!(config_from(&g).wallpaper.image, None, "{i:?}");
         }
     }
@@ -419,11 +394,7 @@ mod tests {
             outputs: vec![
                 LoginOutput {
                     name: "DP-1".into(),
-                    mode: Some(LoginMode {
-                        width: 2560,
-                        height: 1440,
-                        refresh_mhz: Some(59_951),
-                    }),
+                    mode: Some(LoginMode { width: 2560, height: 1440, refresh_mhz: Some(59_951) }),
                     quarters: 5,
                     transform: Transform::Rotate90,
                     position: Some((-1440, 0)),
@@ -466,10 +437,7 @@ mod tests {
     fn every_greeting_transform_is_the_sessions_of_that_name() {
         for t in repriselogin::machine::Transform::ALL {
             let g = Greeting {
-                outputs: vec![LoginOutput {
-                    transform: t,
-                    ..LoginOutput::named("DP-1")
-                }],
+                outputs: vec![LoginOutput { transform: t, ..LoginOutput::named("DP-1") }],
                 ..greeting()
             };
             assert_eq!(config_from(&g).outputs[0].transform.name(), t.name());
@@ -496,11 +464,7 @@ mod tests {
         h.dispatch();
         assert_eq!(dp.current_scale().fractional_scale(), 1.5);
         assert_eq!(dp.current_transform(), smithay::utils::Transform::_180);
-        assert_eq!(
-            other.current_scale().fractional_scale(),
-            1.0,
-            "unlisted: scale 1"
-        );
+        assert_eq!(other.current_scale().fractional_scale(), 1.0, "unlisted: scale 1");
         assert_eq!(other.current_transform(), smithay::utils::Transform::Normal);
     }
 
@@ -510,22 +474,12 @@ mod tests {
         let g = Greeting {
             outputs: vec![
                 LoginOutput {
-                    mode: Some(LoginMode {
-                        width: 3840,
-                        height: 2160,
-                        refresh_mhz: None,
-                    }),
+                    mode: Some(LoginMode { width: 3840, height: 2160, refresh_mhz: None }),
                     quarters: 8,
                     ..LoginOutput::named("DP-1")
                 },
-                LoginOutput {
-                    quarters: 16,
-                    ..LoginOutput::named("HDMI-A-1")
-                },
-                LoginOutput {
-                    quarters: 6,
-                    ..LoginOutput::named("eDP-1")
-                },
+                LoginOutput { quarters: 16, ..LoginOutput::named("HDMI-A-1") },
+                LoginOutput { quarters: 6, ..LoginOutput::named("eDP-1") },
             ],
             ..greeting()
         };
@@ -539,11 +493,7 @@ mod tests {
         }
         h.dispatch();
         let scale = |o: &smithay::output::Output| o.current_scale().fractional_scale();
-        assert_eq!(
-            scale(&dp),
-            1.0,
-            "3840x2160 is missing: the preferred mode at 1"
-        );
+        assert_eq!(scale(&dp), 1.0, "3840x2160 is missing: the preferred mode at 1");
         assert_eq!(scale(&hdmi), 1.0, "640x480 at 4 is 160x120");
         assert_eq!(scale(&edp), 1.5, "1920x1200 is room enough");
     }
@@ -556,11 +506,7 @@ mod tests {
             repriselogin::Interface::Glass,
         ] {
             let image = |background| {
-                let g = Greeting {
-                    interface: i,
-                    background: Some(background),
-                    ..greeting()
-                };
+                let g = Greeting { interface: i, background: Some(background), ..greeting() };
                 config_from(&g).wallpaper.image.clone()
             };
             assert_eq!(
@@ -585,24 +531,12 @@ mod tests {
     #[test]
     fn a_background_leaves_classic_and_blue_clear_around_their_parts() {
         for (i, background, over) in [
-            (
-                repriselogin::Interface::Classic,
-                Some(Background::Picture),
-                true,
-            ),
-            (
-                repriselogin::Interface::Blue,
-                Some(Background::Picture),
-                true,
-            ),
+            (repriselogin::Interface::Classic, Some(Background::Picture), true),
+            (repriselogin::Interface::Blue, Some(Background::Picture), true),
             (repriselogin::Interface::Classic, None, false),
             (repriselogin::Interface::Blue, None, false),
         ] {
-            let g = Greeting {
-                interface: i,
-                background,
-                ..greeting()
-            };
+            let g = Greeting { interface: i, background, ..greeting() };
             let mut h = Harness::with_host(config_from(&g), Host::Greeter);
             h.output("TEST-1", 1024, 768);
             crate::greeterview::setup(&mut h.state, g);
@@ -633,30 +567,19 @@ mod tests {
             users.iter().find(|u| u.name == "user").unwrap().stock
         };
         let alone = stock_of_user(&["user"]);
-        assert_eq!(
-            stock_of_user(&["anna", "user"]),
-            alone,
-            "an account added before it"
-        );
+        assert_eq!(stock_of_user(&["anna", "user"]), alone, "an account added before it");
         assert_eq!(stock_of_user(&["anna", "bob", "user"]), alone);
     }
 
     #[test]
     fn the_login_screen_animates_as_login_toml_says() {
         assert!(config_from(&greeting()).effects.logon_animation);
-        let g = Greeting {
-            animation: false,
-            ..greeting()
-        };
+        let g = Greeting { animation: false, ..greeting() };
         assert!(!config_from(&g).effects.logon_animation);
     }
 
     fn in_scheme(i: repriselogin::Interface, name: &str) -> Greeting {
-        Greeting {
-            interface: i,
-            color_scheme: Some(name.into()),
-            ..greeting()
-        }
+        Greeting { interface: i, color_scheme: Some(name.into()), ..greeting() }
     }
 
     #[test]
@@ -719,10 +642,8 @@ mod tests {
             assert!(!login.view.model.over_picture, "{i:?}");
             assert!(!crate::logonview::over_wallpaper(&h.state), "{i:?}");
         }
-        let g = Greeting {
-            background: Some(Background::Picture),
-            ..in_scheme(I::Classic, "Brick")
-        };
+        let g =
+            Greeting { background: Some(Background::Picture), ..in_scheme(I::Classic, "Brick") };
         assert_eq!(background(&g), Some(PathBuf::from(BACKGROUND_PICTURE)));
     }
 
@@ -749,10 +670,7 @@ mod tests {
         let glass = config_from(&switched(I::Glass, Some("High Contrast White"), true));
         assert_eq!(glass.glass.contrast, Some(Contrast::Black));
         assert_eq!(glass.wallpaper.image, None);
-        let g = Greeting {
-            background: Some(Background::Picture),
-            ..switched(I::Blue, None, true)
-        };
+        let g = Greeting { background: Some(Background::Picture), ..switched(I::Blue, None, true) };
         assert_eq!(background(&g), None, "the picture is left out");
     }
 
@@ -761,10 +679,7 @@ mod tests {
         use repriselogin::Interface as I;
         let off = config_from(&switched(I::Classic, Some("High Contrast #1"), false));
         assert_eq!(off.color_scheme, None);
-        assert_eq!(
-            off.theme,
-            reprisekit::interfaces::theme_for(interface(I::Classic))
-        );
+        assert_eq!(off.theme, reprisekit::interfaces::theme_for(interface(I::Classic)));
         let kept = config_from(&switched(I::Classic, Some("Brick"), false));
         assert_eq!(kept.color_scheme.as_deref(), Some("Brick"));
         let glass = config_from(&switched(I::Glass, Some("High Contrast White"), false));
@@ -789,10 +704,6 @@ mod tests {
             !h.state.console_locked(),
             "no lock cover, so no locker or fingerprint conversation"
         );
-        assert_eq!(
-            crate::state::QUEUED.with(|n| n.get()),
-            queued,
-            "no saved-state write"
-        );
+        assert_eq!(crate::state::QUEUED.with(|n| n.get()), queued, "no saved-state write");
     }
 }

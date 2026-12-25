@@ -16,11 +16,7 @@ fn users(n: usize) -> Vec<LogonUser> {
     (0..n)
         .map(|i| LogonUser {
             name: format!("user{i}"),
-            real_name: if i == 0 {
-                "Alice Liddell".into()
-            } else {
-                String::new()
-            },
+            real_name: if i == 0 { "Alice Liddell".into() } else { String::new() },
             picture: (i == 0).then(|| userpic::draw(userpic::ALL[3], 128)),
             note: (i == 1).then_some(UserNote::LoggedOn),
             stock: i,
@@ -66,22 +62,9 @@ fn play(mut m: Logon, v: Variant, s: i32, act: impl FnOnce(&mut Logon)) -> Playe
     let theme = theme(&m, v).scaled(s);
     let text = TextRenderer::load(&theme.fonts);
     let l = logon_layout(&m, &theme, &text, OUTPUT);
-    let d = Drawn {
-        m: &m,
-        l: &l,
-        theme: &theme,
-        text: &text,
-        s,
-    };
+    let d = Drawn { m: &m, l: &l, theme: &theme, text: &text, s };
     let t = Transition::begin(&motion, &d).expect("the change plays");
-    Played {
-        m,
-        theme,
-        text,
-        s,
-        motion,
-        t,
-    }
+    Played { m, theme, text, s, motion, t }
 }
 
 impl Played {
@@ -213,36 +196,15 @@ fn check(name: &str, p: &Played) {
         Change::Enter => p.chrome(),
         _ => p.before(),
     };
-    assert!(
-        p.at(0).pixels == start.pixels,
-        "{name} @{s}: starts on the screen before"
-    );
-    assert!(
-        p.at(ms).pixels == after.pixels,
-        "{name} @{s}: ends on the static screen"
-    );
+    assert!(p.at(0).pixels == start.pixels, "{name} @{s}: starts on the screen before");
+    assert!(p.at(ms).pixels == after.pixels, "{name} @{s}: ends on the static screen");
     let mut mid = p.at(ms / 2);
-    assert!(
-        mid.pixels != start.pixels && mid.pixels != after.pixels,
-        "{name} @{s}: moves"
-    );
+    assert!(mid.pixels != start.pixels && mid.pixels != after.pixels, "{name} @{s}: moves");
     p.t.settle(&mut mid, &p.m);
-    assert!(
-        mid.pixels == after.pixels,
-        "{name} @{s}: settles from midway on the static screen"
-    );
-    assert!(
-        p.t.rest(&p.m).pixels == after.pixels,
-        "{name} @{s}: rests on the static screen"
-    );
+    assert!(mid.pixels == after.pixels, "{name} @{s}: settles from midway on the static screen");
+    assert!(p.t.rest(&p.m).pixels == after.pixels, "{name} @{s}: rests on the static screen");
     let l = p.layout();
-    let d = Drawn {
-        m: &p.m,
-        l: &l,
-        theme: &p.theme,
-        text: &p.text,
-        s,
-    };
+    let d = Drawn { m: &p.m, l: &l, theme: &p.theme, text: &p.text, s };
     let over = Transition::begin_over(&p.motion, &d, Some(p.before())).expect("it plays");
     let mut c = after.clone();
     over.frame(&mut c, &p.m, ms / 2);
@@ -291,13 +253,7 @@ fn blue_busy_and_status_show_at_once() {
     let theme = blue_theme(Variant::Blue);
     let text = TextRenderer::load(&theme.fonts);
     let l = logon_layout(&m, &theme, &text, OUTPUT);
-    let d = Drawn {
-        m: &m,
-        l: &l,
-        theme: &theme,
-        text: &text,
-        s: 1,
-    };
+    let d = Drawn { m: &m, l: &l, theme: &theme, text: &text, s: 1 };
     assert!(Transition::begin(&motion, &d).is_none());
 }
 
@@ -314,21 +270,13 @@ fn a_picked_frame_flies_between_its_slot_and_its_place() {
         );
         assert!(a.width < mid.width && mid.width < b.width, "@{s}: it grows");
         let between = |v: i32, x: i32, y: i32| (x.min(y)..=x.max(y)).contains(&v);
-        assert!(
-            between(mid.x, a.x, b.x) && between(mid.y, a.y, b.y),
-            "@{s}: {mid:?} between"
-        );
+        assert!(between(mid.x, a.x, b.x) && between(mid.y, a.y, b.y), "@{s}: {mid:?} between");
     }
 }
 
 #[test]
 fn entering_tiles_rise_one_after_another() {
-    let p = play(
-        screen(Interface::Glass, Screen::Tiles),
-        Variant::Blue,
-        1,
-        Logon::enter,
-    );
+    let p = play(screen(Interface::Glass, Screen::Tiles), Variant::Blue, 1, Logon::enter);
     let l = p.layout();
     let early = p.at(p.t.plan.into.last().unwrap().window.from);
     let first = l.rect(Part::Tile(0)).unwrap();
@@ -345,14 +293,9 @@ fn entering_tiles_rise_one_after_another() {
 
 #[test]
 fn escape_mid_pick_flies_back_from_where_the_frame_is() {
-    let p = play(
-        screen(Interface::Glass, Screen::Tiles),
-        Variant::Blue,
-        1,
-        |m| {
-            m.click(Part::Tile(0));
-        },
-    );
+    let p = play(screen(Interface::Glass, Screen::Tiles), Variant::Blue, 1, |m| {
+        m.click(Part::Tile(0));
+    });
     let mid = p.t.ms() / 2;
     let shown = p.at(mid);
     let mut m = p.m.clone();
@@ -360,21 +303,12 @@ fn escape_mid_pick_flies_back_from_where_the_frame_is() {
     let motion = m.take_motion().unwrap();
     assert_eq!(motion.change, Change::Back(Part::Tile(0)));
     let l = logon_layout(&m, &p.theme, &p.text, OUTPUT);
-    let d = Drawn {
-        m: &m,
-        l: &l,
-        theme: &p.theme,
-        text: &p.text,
-        s: 1,
-    };
+    let d = Drawn { m: &m, l: &l, theme: &p.theme, text: &p.text, s: 1 };
     let back = Transition::then(&p.t, mid, &motion, &d, p.still(&p.m)).expect("the way back plays");
     assert_eq!(back.carried_at(0), p.t.carried_at(mid), "from where it is");
     let mut c = p.still(&m);
     back.frame(&mut c, &m, 0);
-    assert!(
-        c.pixels == shown.pixels,
-        "the first frame back is the frame it left"
-    );
+    assert!(c.pixels == shown.pixels, "the first frame back is the frame it left");
     let mut end = p.still(&m);
     back.frame(&mut end, &m, back.ms());
     assert!(end.pixels == p.still(&m).pixels, "it ends on the tiles");
@@ -382,35 +316,18 @@ fn escape_mid_pick_flies_back_from_where_the_frame_is() {
 
 #[test]
 fn keys_typed_while_the_block_fades_in_show_at_the_end() {
-    let mut p = play(
-        screen(Interface::Glass, Screen::Tiles),
-        Variant::Blue,
-        1,
-        |m| {
-            m.click(Part::Tile(0));
-        },
-    );
+    let mut p = play(screen(Interface::Glass, Screen::Tiles), Variant::Blue, 1, |m| {
+        m.click(Part::Tile(0));
+    });
     p.m.key(LogonKey::Text("abc"));
     let l = p.layout();
-    let d = Drawn {
-        m: &p.m,
-        l: &l,
-        theme: &p.theme,
-        text: &p.text,
-        s: 1,
-    };
+    let d = Drawn { m: &p.m, l: &l, theme: &p.theme, text: &p.text, s: 1 };
     p.t.refresh_now(&d, &p.still(&p.m));
     assert_eq!(p.m.password.text(), "abc");
-    assert!(
-        p.at(p.t.ms()).pixels == p.still(&p.m).pixels,
-        "the end shows three bullets"
-    );
+    assert!(p.at(p.t.ms()).pixels == p.still(&p.m).pixels, "the end shows three bullets");
     let mut mid = p.at(p.t.ms() / 2);
     p.t.settle(&mut mid, &p.m);
-    assert!(
-        mid.pixels == p.still(&p.m).pixels,
-        "settled, the box shows three bullets"
-    );
+    assert!(mid.pixels == p.still(&p.m).pixels, "settled, the box shows three bullets");
 }
 
 #[test]
@@ -422,13 +339,7 @@ fn a_line_that_comes_up_under_an_entering_block_ends_in_place() {
         let mut p = play(lock, Variant::Blue, s, Logon::enter);
         p.m.caps_lock = true;
         let l = p.layout();
-        let d = Drawn {
-            m: &p.m,
-            l: &l,
-            theme: &p.theme,
-            text: &p.text,
-            s,
-        };
+        let d = Drawn { m: &p.m, l: &l, theme: &p.theme, text: &p.text, s };
         p.t.refresh_now(&d, &p.still(&p.m));
         assert!(
             p.at(p.t.ms()).pixels == p.still(&p.m).pixels,
@@ -439,10 +350,7 @@ fn a_line_that_comes_up_under_an_entering_block_ends_in_place() {
 
 /// CPU time of this thread: a busy machine inflates it less than the wall clock.
 fn cpu_ms() -> f64 {
-    let mut t = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `t` is a valid timespec for the call to fill.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
     t.tv_sec as f64 * 1000.0 + t.tv_nsec as f64 / 1e6
@@ -456,10 +364,7 @@ fn transition_frame_cost() {
     const FULL_HD: Rect = Rect::new(0, 0, 1920, 1080);
     let only = std::env::var("FRAME_COST").ok();
     let frames: u32 = if only.is_some() { 600 } else { 60 };
-    for (changes, v) in [
-        (glass_changes(), Variant::Blue),
-        (blue_changes(), Variant::Blue),
-    ] {
+    for (changes, v) in [(glass_changes(), Variant::Blue), (blue_changes(), Variant::Blue)] {
         for (name, m0, act) in changes {
             for s in [1, 2] {
                 if only.as_ref().is_some_and(|o| *o != format!("{name}:{s}")) {
@@ -473,13 +378,7 @@ fn transition_frame_cost() {
                 let theme = theme(&m, v).scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let l = logon_layout(&m, &theme, &text, FULL_HD);
-                let d = Drawn {
-                    m: &m,
-                    l: &l,
-                    theme: &theme,
-                    text: &text,
-                    s,
-                };
+                let d = Drawn { m: &m, l: &l, theme: &theme, text: &text, s };
                 let Some(t) = Transition::begin(&motion, &d) else {
                     continue;
                 };
@@ -540,10 +439,7 @@ fn click_and_settle_cost() {
                 .collect(),
         )
     };
-    for (changes, v) in [
-        (glass_changes(), Variant::Blue),
-        (blue_changes(), Variant::Blue),
-    ] {
+    for (changes, v) in [(glass_changes(), Variant::Blue), (blue_changes(), Variant::Blue)] {
         for (name, m0, act) in changes {
             for s in [1, 2] {
                 let mut m = m0.clone();
@@ -554,13 +450,7 @@ fn click_and_settle_cost() {
                 let theme = theme(&m, v).scaled(s);
                 let text = TextRenderer::load(&theme.fonts);
                 let l = logon_layout(&m, &theme, &text, FULL_HD);
-                let d = Drawn {
-                    m: &m,
-                    l: &l,
-                    theme: &theme,
-                    text: &text,
-                    s,
-                };
+                let d = Drawn { m: &m, l: &l, theme: &theme, text: &text, s };
                 let (w, h) = ((FULL_HD.width * s) as u32, (FULL_HD.height * s) as u32);
                 let mut shown = Canvas::new(w, h);
                 let whole = |shown: &mut Canvas| {

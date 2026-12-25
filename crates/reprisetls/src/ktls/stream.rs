@@ -70,10 +70,7 @@ impl KtlsStream {
         let fd = self.stream.as_raw_fd();
         loop {
             ready!(self.stream.poll_write_ready(cx))?;
-            match self
-                .stream
-                .try_io(Interest::WRITABLE, || send_record(fd, record_type, body))
-            {
+            match self.stream.try_io(Interest::WRITABLE, || send_record(fd, record_type, body)) {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
                 Ok(n) if n == body.len() => return Poll::Ready(Ok(())),
                 Ok(n) => {
@@ -133,23 +130,13 @@ impl AsyncRead for KtlsStream {
             ready!(this.stream.poll_read_ready(cx))?;
             let mut small = [0; MIN_RECV];
             let direct = buf.remaining() >= MIN_RECV;
-            let dst = if direct {
-                buf.initialize_unfilled()
-            } else {
-                &mut small[..]
-            };
-            let (n, record_type) = match this
-                .stream
-                .try_io(Interest::READABLE, || recv_record(fd, dst))
-            {
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
-                received => received?,
-            };
-            let got = if direct {
-                &buf.initialize_unfilled()[..n]
-            } else {
-                &small[..n]
-            };
+            let dst = if direct { buf.initialize_unfilled() } else { &mut small[..] };
+            let (n, record_type) =
+                match this.stream.try_io(Interest::READABLE, || recv_record(fd, dst)) {
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                    received => received?,
+                };
+            let got = if direct { &buf.initialize_unfilled()[..n] } else { &small[..n] };
             return Poll::Ready(match record_type {
                 DATA if direct => {
                     buf.advance(n);
@@ -261,10 +248,7 @@ type Control = [u64; 4];
 
 /// One `recvmsg`: data, or one whole non-data record, and its TLS content type.
 fn recv_record(fd: RawFd, buf: &mut [u8]) -> io::Result<(usize, u8)> {
-    let mut iov = libc::iovec {
-        iov_base: buf.as_mut_ptr().cast(),
-        iov_len: buf.len(),
-    };
+    let mut iov = libc::iovec { iov_base: buf.as_mut_ptr().cast(), iov_len: buf.len() };
     let mut control: Control = [0; 4];
     // SAFETY: an all-zero `msghdr` is a valid empty one.
     let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
@@ -292,10 +276,7 @@ fn recv_record(fd: RawFd, buf: &mut [u8]) -> io::Result<(usize, u8)> {
 }
 
 fn send_record(fd: RawFd, record_type: u8, data: &[u8]) -> io::Result<usize> {
-    let mut iov = libc::iovec {
-        iov_base: data.as_ptr().cast_mut().cast(),
-        iov_len: data.len(),
-    };
+    let mut iov = libc::iovec { iov_base: data.as_ptr().cast_mut().cast(), iov_len: data.len() };
     let mut control: Control = [0; 4];
     // SAFETY: an all-zero `msghdr` is a valid empty one.
     let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
@@ -316,11 +297,7 @@ fn send_record(fd: RawFd, record_type: u8, data: &[u8]) -> io::Result<usize> {
     // SAFETY: `msg` points at `iov` (over `data`) and `control`, which outlive the call; the
     // kernel only reads `data`.
     let n = unsafe { libc::sendmsg(fd, &msg, libc::MSG_DONTWAIT | libc::MSG_NOSIGNAL) };
-    if n < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(n as usize)
-    }
+    if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n as usize) }
 }
 
 #[cfg(test)]
@@ -335,9 +312,7 @@ mod tests {
     /// A stream over a plain loopback socket, with TLS 1.3 keys and no traffic secrets.
     async fn plain_stream() -> (KtlsStream, TcpStream) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let tcp = TcpStream::connect(listener.local_addr().unwrap())
-            .await
-            .unwrap();
+        let tcp = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
         let (peer, _) = listener.accept().await.unwrap();
         let keys = || DirectionKeys {
             seq: 0,
@@ -367,10 +342,7 @@ mod tests {
     async fn a_write_after_a_failed_send_key_update_is_refused() {
         let (mut stream, _peer) = plain_stream().await;
         stream.update_tx = true;
-        stream
-            .write(b"first")
-            .await
-            .expect_err("a key update without the traffic secret fails");
+        stream.write(b"first").await.expect_err("a key update without the traffic secret fails");
         let err = stream.write(b"late").await.unwrap_err();
         assert_eq!(
             err.kind(),

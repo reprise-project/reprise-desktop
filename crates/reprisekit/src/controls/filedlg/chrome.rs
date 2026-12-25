@@ -204,12 +204,7 @@ pub(super) struct Layout {
 }
 
 fn pane_bar(width: i32) -> ExplorerBar {
-    ExplorerBar {
-        title: String::new(),
-        width,
-        hot_close: false,
-        greyed: false,
-    }
+    ExplorerBar { title: String::new(), width, hot_close: false, greyed: false }
 }
 
 /// `crumbs`' chain down to row `at`, each one level deeper than the last.
@@ -253,14 +248,8 @@ pub(super) fn edit_key(key: form::Key) -> Option<EditKey> {
         form::Key::Backspace => EditKey::Backspace { word: false },
         form::Key::Space => EditKey::Insert(" ".into()),
         form::Key::Char(c) => EditKey::Insert(c.to_string()),
-        form::Key::Left => EditKey::Left {
-            select: false,
-            word: false,
-        },
-        form::Key::Right => EditKey::Right {
-            select: false,
-            word: false,
-        },
+        form::Key::Left => EditKey::Left { select: false, word: false },
+        form::Key::Right => EditKey::Right { select: false, word: false },
         form::Key::Home => EditKey::Home { select: false },
         form::Key::End => EditKey::End { select: false },
         _ => return None,
@@ -350,12 +339,7 @@ impl FileDlg {
 
     pub(super) fn chrome_frame(&self, r: Rect, cm: &ControlMetrics) -> Frame {
         let nav = Rect::new(r.x, r.y, r.width, navrow::height(cm));
-        let bar = Rect::new(
-            r.x,
-            nav.bottom() + cm.rebar.closing,
-            r.width,
-            commandbar::height(cm),
-        );
+        let bar = Rect::new(r.x, nav.bottom() + cm.rebar.closing, r.width, commandbar::height(cm));
         let band_y = (r.bottom() - self.band_h(cm)).max(bar.bottom());
         let content = Rect::new(r.x, bar.bottom(), r.width, band_y - bar.bottom());
         let pane = self.chrome.pane.then(|| {
@@ -369,14 +353,7 @@ impl FileDlg {
             (content.right() - view_x + 2 * FIELD_PAD).max(0),
             content.height + 2 * FIELD_PAD,
         );
-        Frame {
-            nav,
-            bar,
-            content,
-            pane,
-            view,
-            band_y,
-        }
+        Frame { nav, bar, content, pane, view, band_y }
     }
 
     /// Keeps the layout for the keys.
@@ -390,17 +367,10 @@ impl FileDlg {
         let frame = self.chrome_frame(r, cm);
         let nav = navrow::layout(frame.nav, cm);
         let bar = commandbar::layout(&self.chrome.bar, frame.bar, text, px, cm);
-        let pane = frame
-            .pane
-            .map(|p| explorerbar::nav_layout(&pane_bar(p.width - NAV_DIVIDER_W), p));
+        let pane =
+            frame.pane.map(|p| explorerbar::nav_layout(&pane_bar(p.width - NAV_DIVIDER_W), p));
         let tree = pane.map(|bl| treeview::layout(&self.chrome.tree, text, px, bl.body, cm));
-        let lay = Layout {
-            frame,
-            nav,
-            bar,
-            pane,
-            tree,
-        };
+        let lay = Layout { frame, nav, bar, pane, tree };
         self.drawn.5.replace(Some(lay.clone()));
         lay
     }
@@ -412,9 +382,8 @@ impl FileDlg {
         }
         let cm = self.drawn.0.get();
         let frame = self.chrome_frame(r, &cm);
-        let pane = frame
-            .pane
-            .map(|p| explorerbar::nav_layout(&pane_bar(p.width - NAV_DIVIDER_W), p));
+        let pane =
+            frame.pane.map(|p| explorerbar::nav_layout(&pane_bar(p.width - NAV_DIVIDER_W), p));
         Layout {
             frame,
             nav: navrow::layout(frame.nav, &cm),
@@ -457,11 +426,7 @@ impl FileDlg {
             false => right,
         };
         let filename = Rect::new(field_x, row_y, (name_right - field_x).max(0), u(FILENAME_H));
-        let label_w = text.measure(
-            &split_mnemonic(&filename_label(self.fields.mode)).0,
-            false,
-            px,
-        );
+        let label_w = text.measure(&split_mnemonic(&filename_label(self.fields.mode)).0, false, px);
         let filename_label = Rect::new(r.x + u(FOOT_X), row_y + label_dy, label_w, label_h);
         let type_field = Rect::new(right - type_w, row_y, type_w, u(FILETYPE_H));
         let filetype = self.filetype_layout(type_field, r, text, px, cm);
@@ -472,12 +437,7 @@ impl FileDlg {
         let button_h = u(BUTTON_H);
         let buttons_y = r.bottom() - u(FOOT_BOTTOM) - button_h;
         let cancel = Rect::new(right - button_w, buttons_y, button_w, button_h);
-        let accept = Rect::new(
-            cancel.x - u(BUTTON_GAP) - button_w,
-            buttons_y,
-            button_w,
-            button_h,
-        );
+        let accept = Rect::new(cancel.x - u(BUTTON_GAP) - button_w, buttons_y, button_w, button_h);
         let none = Rect::default();
         DlgLayout {
             lookin_label: none,
@@ -516,11 +476,7 @@ impl FileDlg {
     }
 
     pub(super) fn menu_theme(&self, u: crate::theme::TextUnits) -> Theme {
-        let mut theme = Theme {
-            look: self.drawn.3.borrow().clone(),
-            text: u,
-            ..Theme::default()
-        };
+        let mut theme = Theme { look: self.drawn.3.borrow().clone(), text: u, ..Theme::default() };
         theme.fonts.size_px = u.px(theme.fonts.size_px);
         theme
     }
@@ -582,9 +538,7 @@ impl FileDlg {
             Menu::Views => views_items()
                 .into_iter()
                 .map(|(label, mode)| {
-                    let item = MenuItem::entry(label)
-                        .radio(true)
-                        .checked(mode == self.shell.mode);
+                    let item = MenuItem::entry(label).radio(true).checked(mode == self.shell.mode);
                     Row::Cmd(worn(item, mode_glyph(mode)), Cmd::View(mode))
                 })
                 .collect(),
@@ -631,14 +585,10 @@ impl FileDlg {
             rows.push(Row::Cmd(item, Cmd::Jump(0)));
         }
         let behind = self.history.len();
-        rows.extend(
-            (self.history.iter().enumerate().rev())
-                .take(RECENT_ROWS)
-                .map(|(k, &id)| {
-                    let item = self.folder_row(&name(id), id, false);
-                    Row::Cmd(item, Cmd::Jump(-((behind - k) as i32)))
-                }),
-        );
+        rows.extend((self.history.iter().enumerate().rev()).take(RECENT_ROWS).map(|(k, &id)| {
+            let item = self.folder_row(&name(id), id, false);
+            Row::Cmd(item, Cmd::Jump(-((behind - k) as i32)))
+        }));
         rows
     }
 
@@ -684,9 +634,7 @@ impl FileDlg {
             None => (String::new(), None),
         };
         let icon = icon.or_else(|| self.folder_icon.clone());
-        self.chrome
-            .seen
-            .insert(folder, (label.clone(), icon.clone()));
+        self.chrome.seen.insert(folder, (label.clone(), icon.clone()));
         if !same {
             let rows = chain(&self.crumbs, at);
             self.chrome.trail = rows.iter().map(|&i| self.crumbs[i].id).collect();
@@ -807,9 +755,7 @@ impl FileDlg {
             .map(|(i, p)| place(i, p))
             .collect();
         let was = |id: u64| {
-            (self.chrome.tree.roots.iter())
-                .find(|n| n.id == id)
-                .is_none_or(|n| n.expanded)
+            (self.chrome.tree.roots.iter()).find(|n| n.id == id).is_none_or(|n| n.expanded)
         };
         let mut roots = vec![Node {
             label: tr!("filedlg-favorites"),
@@ -884,9 +830,7 @@ impl FileDlg {
             return false;
         }
         let all = std::mem::take(&mut self.shell.entries);
-        let hits = all
-            .iter()
-            .filter(|e| glob::name_matches(&text, &e.name, false));
+        let hits = all.iter().filter(|e| glob::name_matches(&text, &e.name, false));
         self.shell.set_entries(hits.cloned().collect());
         self.chrome.unsearched = Some(all);
         true
@@ -894,10 +838,8 @@ impl FileDlg {
 
     pub(super) fn note_misses(&mut self) {
         let missed = self.chrome.unsearched.is_some() && self.shell.entries.is_empty();
-        self.shell.note = missed.then(|| shellview::Note {
-            text: shellview::no_match(),
-            ..Default::default()
-        });
+        self.shell.note =
+            missed.then(|| shellview::Note { text: shellview::no_match(), ..Default::default() });
     }
 
     /// The search's text changed. A search emptied, or one whose results took the listing's place,
@@ -905,9 +847,8 @@ impl FileDlg {
     pub(super) fn searched(&mut self) -> Event {
         let ended = self.end_found();
         if let Some(mut all) = self.chrome.unsearched.take() {
-            let mut seen: HashMap<String, shellview::Entry> = (self.shell.entries.drain(..))
-                .map(|e| (e.name.clone(), e))
-                .collect();
+            let mut seen: HashMap<String, shellview::Entry> =
+                (self.shell.entries.drain(..)).map(|e| (e.name.clone(), e)).collect();
             for e in &mut all {
                 if let Some(s) = seen.remove(&e.name) {
                     *e = s;
@@ -942,9 +883,7 @@ impl FileDlg {
                 target: self.folder.unwrap_or_default().to_string(),
             }],
             false => {
-                let at = self
-                    .folder
-                    .and_then(|f| self.crumbs.iter().rposition(|c| c.id == f));
+                let at = self.folder.and_then(|f| self.crumbs.iter().rposition(|c| c.id == f));
                 let rows = at.map_or_else(Vec::new, |at| chain(&self.crumbs, at));
                 (rows.iter())
                     .map(|&i| breadcrumb::Crumb {
@@ -960,9 +899,7 @@ impl FileDlg {
             self.chrome.trail.clear();
             self.chrome.trail.extend(self.folder);
         } else {
-            let at = self
-                .folder
-                .and_then(|f| self.crumbs.iter().rposition(|c| c.id == f));
+            let at = self.folder.and_then(|f| self.crumbs.iter().rposition(|c| c.id == f));
             let rows = at.map_or_else(Vec::new, |at| chain(&self.crumbs, at));
             self.chrome.trail = rows.iter().map(|&i| self.crumbs[i].id).collect();
         }
@@ -1335,12 +1272,7 @@ impl FileDlg {
 
     fn open_pane_row(&mut self) -> Event {
         let tree = &self.chrome.tree;
-        let Some(id) = tree
-            .selected
-            .as_deref()
-            .and_then(|p| tree.node(p))
-            .map(|n| n.id)
-        else {
+        let Some(id) = tree.selected.as_deref().and_then(|p| tree.node(p)).map(|n| n.id) else {
             return Event::Redraw;
         };
         match pane_row(id) {
@@ -1365,10 +1297,7 @@ impl FileDlg {
             return Event::None;
         };
         let rows = self.chrome.tree.visible();
-        let id = rows
-            .get(i)
-            .and_then(|r| self.chrome.tree.node(&r.path))
-            .map(|n| n.id);
+        let id = rows.get(i).and_then(|r| self.chrome.tree.node(&r.path)).map(|n| n.id);
         match id.map(pane_row) {
             Some(PaneRow::Place(p)) if self.places.places.get(p).is_some_and(|p| p.pinned) => {
                 self.focus = Focus::NavPane;
@@ -1581,11 +1510,7 @@ impl FileDlg {
             commandbar::Hit::Item(i)
                 if self.chrome.bar.left.get(i).map(|it| it.command) == Some(ORGANIZE) =>
             {
-                self.open_menu(
-                    Menu::Organize,
-                    under(lay.bar.items.get(i).map(|s| s.main)),
-                    true,
-                );
+                self.open_menu(Menu::Organize, under(lay.bar.items.get(i).map(|s| s.main)), true);
                 Event::Redraw
             }
             commandbar::Hit::ViewsDrop => {
@@ -1746,16 +1671,7 @@ impl FileDlg {
         let bar = commandbar::access(&self.chrome.bar, &ch.bar, tree, parent, "commands");
         let pane = ch.tree.map(|tl| {
             let name = tr!("filedlg-navigation");
-            treeview::access(
-                &self.chrome.tree,
-                &tl,
-                text,
-                px,
-                tree,
-                parent,
-                "navpane",
-                &name,
-            )
+            treeview::access(&self.chrome.tree, &tl, text, px, tree, parent, "navpane", &name)
         });
         match self.focus {
             Focus::Address => Some(nodes.address),

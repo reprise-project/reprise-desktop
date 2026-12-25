@@ -18,11 +18,7 @@ pub fn draw_edit_frame(st: &Style, c: &mut Canvas, p: &Paint, r: Rect, fill: Col
 }
 
 fn list_part(st: &Style) -> Part {
-    if st.part(Part::ListBorder).is_some() {
-        Part::ListBorder
-    } else {
-        Part::EditBorder
-    }
+    if st.part(Part::ListBorder).is_some() { Part::ListBorder } else { Part::EditBorder }
 }
 
 /// Greyed, the Disabled border goes round `r` and again round the text part left of `drop`, so its
@@ -36,12 +32,7 @@ pub fn draw_combo_frame(
     fill: Color,
     look: ComboLook,
 ) -> bool {
-    let ComboLook {
-        enabled,
-        focused,
-        ptr,
-        editable,
-    } = look;
+    let ComboLook { enabled, focused, ptr, editable } = look;
     if !editable && st.part(Part::ComboList).is_some() {
         p.fill_back(c, r);
         // The list is one button carrying its chevron, so all of it grows as a drop button does.
@@ -54,22 +45,10 @@ pub fn draw_combo_frame(
     if st.part(Part::EditBorder).is_none() {
         return false;
     }
-    let part = if editable && st.combo_edit_border {
-        Part::EditBorder
-    } else {
-        list_part(st)
-    };
+    let part = if editable && st.combo_edit_border { Part::EditBorder } else { list_part(st) };
     if enabled {
         draw_well(c, p, drop);
-        draw_frame(
-            st,
-            c,
-            p,
-            r,
-            fill,
-            part,
-            super::field_state(true, focused, ptr),
-        );
+        draw_frame(st, c, p, r, fill, part, super::field_state(true, focused, ptr));
         return true;
     }
     draw_frame(st, c, p, r, fill, part, State::Disabled);
@@ -109,19 +88,10 @@ pub fn draw_spin_field(
     if enabled || greyed_frame {
         c.fill_rect(r, p.cs.window);
     }
-    let state = if greyed_frame {
-        State::Disabled
-    } else {
-        State::Normal
-    };
+    let state = if greyed_frame { State::Disabled } else { State::Normal };
     st.draw(c, r, Part::EditBorder, state, p.s);
     draw_well(c, p, up.union(&down));
-    let gap = Rect::new(
-        up.x - p.s,
-        up.bottom(),
-        up.width + 2 * p.s,
-        down.y - up.bottom(),
-    );
+    let gap = Rect::new(up.x - p.s, up.bottom(), up.width + 2 * p.s, down.y - up.bottom());
     p.fill_back(c, gap);
     true
 }
@@ -155,13 +125,7 @@ pub fn draw_sunken_field(
 ) -> Option<Rect> {
     st.part(Part::EditBorder)?;
     c.fill_rect(r, fill);
-    st.draw(
-        c,
-        r,
-        Part::EditBorder,
-        super::field_state(true, focused, ptr),
-        p.s,
-    );
+    st.draw(c, r, Part::EditBorder, super::field_state(true, focused, ptr), p.s);
     Some(r.inset(FIELD_PAD * p.s))
 }
 
@@ -190,12 +154,7 @@ mod tests {
     use crate::theme::Color;
 
     fn line() -> u32 {
-        crate::blue::Variant::Blue
-            .scheme()
-            .edit_border
-            .normal
-            .rim
-            .argb()
+        crate::blue::Variant::Blue.scheme().edit_border.normal.rim.argb()
     }
 
     #[test]
@@ -210,10 +169,7 @@ mod tests {
         let (mut a, mut b) = (Canvas::new(46, 26), Canvas::new(46, 26));
         let ia = draw_sunken_field(&mut a, &p, r, p.cs.button_face);
         let ib = classic::widgets::draw_sunken_field(&mut b, &p, r, p.cs.button_face);
-        assert!(
-            a == b && ia == ib,
-            "a Classic look draws Classic's sunken field"
-        );
+        assert!(a == b && ia == ib, "a Classic look draws Classic's sunken field");
     }
 
     fn blue_frame(under: Color, fill: Color) -> (Canvas, Rect) {
@@ -250,12 +206,7 @@ mod tests {
         let cs = &theme.colors;
         let (c, r) = blue_frame(cs.button_face, cs.window);
         let (x0, y0, x1, y1) = (r.x, r.y, r.right() - 1, r.bottom() - 1);
-        for (x, y) in [
-            (x0 + 1, y0 + 1),
-            (x1 - 1, y1 - 1),
-            (20, y0 + 1),
-            (x0 + 1, 12),
-        ] {
+        for (x, y) in [(x0 + 1, y0 + 1), (x1 - 1, y1 - 1), (20, y0 + 1), (x0 + 1, 12)] {
             assert_eq!(c.get(x, y), cs.window.argb(), "band ({x}, {y}) is window");
         }
         assert_eq!(
@@ -272,11 +223,7 @@ mod tests {
         let (c, r) = blue_frame(cs.window, cs.button_face);
         assert_eq!(c.get(r.x, r.y), line(), "the corner stays the line");
         assert_eq!(c.get(20, r.y), line(), "the top edge stays the line");
-        assert_eq!(
-            c.get(r.x + 1, r.y + 1),
-            cs.button_face.argb(),
-            "the band is button_face"
-        );
+        assert_eq!(c.get(r.x + 1, r.y + 1), cs.button_face.argb(), "the band is button_face");
     }
 
     #[test]
@@ -289,11 +236,7 @@ mod tests {
             let inner = draw_sunken_field(&mut c, &p, r, fill);
             assert_eq!(inner, r.inset(FIELD_PAD), "the text goes 3 px inside");
             assert_eq!(c.get(r.x, r.y), line(), "the corner is the line");
-            assert_eq!(
-                c.get(r.right() - 1, 12),
-                line(),
-                "the right edge is the line"
-            );
+            assert_eq!(c.get(r.right() - 1, 12), line(), "the right edge is the line");
             for (x, y) in [(r.x + 1, r.y + 1), (20, 12)] {
                 assert_eq!(c.get(x, y), fill.argb(), "({x}, {y}) is the fill");
             }
@@ -321,12 +264,7 @@ mod tests {
             {
                 let r = Rect::new(2, y, 80, 21).scaled(s);
                 let drop = Rect::new(64, y + 2, 16, 17).scaled(s);
-                let look = ComboLook {
-                    enabled,
-                    focused: false,
-                    ptr: Interaction::Idle,
-                    editable,
-                };
+                let look = ComboLook { enabled, focused: false, ptr: Interaction::Idle, editable };
                 crate::look::widgets::draw_combo_frame(c, p, r, drop, white, look);
             }
             let r = Rect::new(66, 2, 40, 21).scaled(s);

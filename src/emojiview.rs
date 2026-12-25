@@ -223,11 +223,7 @@ impl State {
                 if v.model.tick(now) {
                     state.redraw_emoji();
                 }
-                state
-                    .panels
-                    .emojiview
-                    .as_ref()
-                    .is_some_and(|v| v.model.holding())
+                state.panels.emojiview.as_ref().is_some_and(|v| v.model.holding())
             });
         }
         self.restart_caret();
@@ -240,10 +236,7 @@ impl State {
         let Some(v) = self.panels.emojiview.as_mut() else {
             return;
         };
-        let (x, y) = (
-            lx.floor() as i32 - v.origin.0,
-            ly.floor() as i32 - v.origin.1,
-        );
+        let (x, y) = (lx.floor() as i32 - v.origin.0, ly.floor() as i32 - v.origin.1);
         if v.model.drag(x, y, &cm) {
             self.redraw_emoji();
         }
@@ -329,15 +322,7 @@ impl State {
             return;
         };
         let preedit = self.ime_field_preedit(crate::caret::Editor::EmojiView);
-        let State {
-            panels,
-            config,
-            scene,
-            text,
-            caret,
-            glass: glass_ctx,
-            ..
-        } = self;
+        let State { panels, config, scene, text, caret, glass: glass_ctx, .. } = self;
         let Some(v) = panels.emojiview.as_mut() else {
             return;
         };
@@ -448,11 +433,7 @@ mod tests {
         h.roundtrip(&mut c);
         assert_eq!(c.side.keys, [(1, true), (1, false)]);
         assert_eq!(c.side.keymap_text(), seat);
-        assert_eq!(
-            h.layout_heard(&mut c),
-            (1, 1, 1),
-            "de, and the client hears it"
-        );
+        assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
     #[test]
@@ -462,11 +443,8 @@ mod tests {
         e.used("👍");
         e.used("😀");
         assert_eq!(e.recent, ["😀", "👍"]);
-        let many: Vec<&'static str> = reprisekit::emoji::catalog(None)
-            .iter()
-            .take(RECENT + 5)
-            .map(|e| e.emoji)
-            .collect();
+        let many: Vec<&'static str> =
+            reprisekit::emoji::catalog(None).iter().take(RECENT + 5).map(|e| e.emoji).collect();
         for m in &many {
             e.used(m);
         }
@@ -486,9 +464,6 @@ mod tests {
         assert_eq!(key_of(&press(keys::KEY_KP_Page_Down)), Some(Key::PageDown));
         assert_eq!(key_of(&press(keys::KEY_Tab)), Some(Key::Tab));
         assert_eq!(key_of(&press(keys::KEY_ISO_Left_Tab)), Some(Key::BackTab));
-        assert_eq!(
-            key_of(&press(keys::KEY_x)),
-            Some(Key::Char(EditKey::Insert("x".into())))
-        );
+        assert_eq!(key_of(&press(keys::KEY_x)), Some(Key::Char(EditKey::Insert("x".into()))));
     }
 }

@@ -28,10 +28,8 @@ pub fn told_no_owner(address: &str) -> std::sync::mpsc::Receiver<()> {
     let (conn, mut seen) = zbus::block_on(async {
         let conn = connect(address).await;
         let seen = zbus::MessageStream::from(&conn);
-        let errors = zbus::MatchRule::builder()
-            .msg_type(zbus::message::Type::Error)
-            .build()
-            .unwrap();
+        let errors =
+            zbus::MatchRule::builder().msg_type(zbus::message::Type::Error).build().unwrap();
         let monitoring = zbus::fdo::MonitoringProxy::new(&conn).await.unwrap();
         monitoring.become_monitor(&[errors], 0).await.unwrap();
         (conn, seen)
@@ -76,10 +74,7 @@ pub fn logged() -> Vec<String> {
 pub const REPLY: Duration = Duration::from_secs(10);
 
 pub async fn connect(address: &str) -> zbus::Connection {
-    (zbus::connection::Builder::address(address).method_timeout(REPLY))
-        .build()
-        .await
-        .unwrap()
+    (zbus::connection::Builder::address(address).method_timeout(REPLY)).build().await.unwrap()
 }
 
 /// Serves `iface` at `path` and returns once `conn` answers calls to it: zbus drops a call that
@@ -208,10 +203,8 @@ fn spawn(services: Services) -> Option<Bus> {
         Services::Session => command.arg("--session"),
         Services::None => command.arg("--config-file").arg(no_services()?),
         Services::In(services) => {
-            let dir_line = format!(
-                "  <servicedir>{}</servicedir>\n</busconfig>",
-                services.display()
-            );
+            let dir_line =
+                format!("  <servicedir>{}</servicedir>\n</busconfig>", services.display());
             let config = dir.join("bus.conf");
             std::fs::write(&config, NO_SERVICES.replace("</busconfig>", &dir_line)).ok()?;
             command.arg("--config-file").arg(config)
@@ -226,9 +219,7 @@ fn spawn(services: Services) -> Option<Bus> {
         .ok()?;
     let mut bus = Bus(child, String::new(), dir);
     let mut line = String::new();
-    BufReader::new(bus.0.stdout.take()?)
-        .read_line(&mut line)
-        .ok()?;
+    BufReader::new(bus.0.stdout.take()?).read_line(&mut line).ok()?;
     bus.1 = line.trim().to_string();
     Some(bus)
 }
@@ -237,18 +228,12 @@ fn spawn(services: Services) -> Option<Bus> {
 /// prints `reason`. `reprisekit::pins::skipped` is the same for crates that don't link this one.
 #[track_caller]
 pub fn skipped(reason: &str) {
-    skip(
-        std::env::var_os("REPRISE_TEST_STRICT").is_some_and(|v| v != "0"),
-        reason,
-    );
+    skip(std::env::var_os("REPRISE_TEST_STRICT").is_some_and(|v| v != "0"), reason);
 }
 
 #[track_caller]
 fn skip(strict: bool, reason: &str) {
-    assert!(
-        !strict,
-        "REPRISE_TEST_STRICT is set, so this test may not skip: {reason}"
-    );
+    assert!(!strict, "REPRISE_TEST_STRICT is set, so this test may not skip: {reason}");
     eprintln!("skipped: {reason}");
 }
 

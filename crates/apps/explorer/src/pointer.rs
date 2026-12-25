@@ -113,13 +113,7 @@ impl Explorer {
             self.alt_arm.interrupt();
         }
         match p {
-            PointerInput::Press {
-                x,
-                y,
-                button,
-                time,
-                mods,
-            } => match button {
+            PointerInput::Press { x, y, button, time, mods } => match button {
                 BTN_LEFT => {
                     // The scrollbar part or column title under the press stays held until the
                     // release; every look draws a held title, only a styled one a lit bar part.
@@ -129,10 +123,7 @@ impl Explorer {
                     let bars = self.tree.bars.press_bar(tree) | self.sv.bars.press_bar(view);
                     let lit = (bars && ctx.styled()) | self.sv.header.press(column, false);
                     let reply = self.press(x, y, time, mods, ctx);
-                    Reply {
-                        redraw: reply.redraw || lit,
-                        ..reply
-                    }
+                    Reply { redraw: reply.redraw || lit, ..reply }
                 }
                 BTN_RIGHT => self.right_press(x, y, ctx),
                 crate::tabs::BTN_MIDDLE => self.middle_press(x, y, ctx),
@@ -192,13 +183,9 @@ impl Explorer {
                 self.drop_menu_back();
                 self.motion(x, y, ctx)
             }
-            PointerInput::Wheel {
-                x,
-                y,
-                v120,
-                lines,
-                mods,
-            } => self.wheel((x, y), v120.1, lines, mods.ctrl, ctx),
+            PointerInput::Wheel { x, y, v120, lines, mods } => {
+                self.wheel((x, y), v120.1, lines, mods.ctrl, ctx)
+            }
             PointerInput::Scroll { .. } if std::mem::take(&mut self.wheel_eats.1) => Reply::none(),
             PointerInput::ScrollAcross { .. } if std::mem::take(&mut self.wheel_eats.0) => {
                 Reply::none()
@@ -227,10 +214,7 @@ impl Explorer {
                 if let Some(n) = &mut self.sv.note {
                     n.button.leave();
                 }
-                Reply {
-                    tick: waits,
-                    ..Reply::redraw()
-                }
+                Reply { tick: waits, ..Reply::redraw() }
             }
         }
     }
@@ -270,10 +254,7 @@ impl Explorer {
                         return Reply::redraw();
                     }
                     let landed = self.press(x, y, time, mods, ctx);
-                    return Reply {
-                        redraw: true,
-                        ..landed
-                    };
+                    return Reply { redraw: true, ..landed };
                 }
                 _ => return Reply::redraw(),
             }
@@ -319,10 +300,7 @@ impl Explorer {
             }
             Action::Redraw => return Reply::redraw(),
             Action::Passed => {
-                return Reply {
-                    redraw: true,
-                    ..self.press(x, y, time, mods, ctx)
-                };
+                return Reply { redraw: true, ..self.press(x, y, time, mods, ctx) };
             }
             Action::Ignored => {}
         }
@@ -474,12 +452,8 @@ impl Explorer {
                         self.sv.selection.set.clear();
                         self.sv.selection.anchor = None;
                     }
-                    self.marquee_from = Some(shellview::MarqueeDrag::press(
-                        &self.sv,
-                        &sl,
-                        (x, y),
-                        mods.ctrl,
-                    ));
+                    self.marquee_from =
+                        Some(shellview::MarqueeDrag::press(&self.sv, &sl, (x, y), mods.ctrl));
                     self.clicks.reset();
                 }
                 shellview::Hit::Header(i) => {
@@ -487,10 +461,7 @@ impl Explorer {
                     return Reply::redraw();
                 }
                 shellview::Hit::Divider(i) => {
-                    if self
-                        .divider_clicks
-                        .press(i, ctx.theme.metrics.click(x, y, time))
-                    {
+                    if self.divider_clicks.press(i, ctx.theme.metrics.click(x, y, time)) {
                         return match self.fit_column(i, ctx) {
                             true => Reply::redraw(),
                             false => Reply::none(),
@@ -731,9 +702,7 @@ impl Explorer {
         shift: bool,
         ctx: &Ctx,
     ) -> Reply {
-        let double = self
-            .rename_clicks
-            .press((), ctx.theme.metrics.click(x, y, time));
+        let double = self.rename_clicks.press((), ctx.theme.metrics.click(x, y, time));
         if let Some(ed) = self.rename_edit_mut() {
             if double {
                 ed.select_word_at(at);
@@ -759,32 +728,21 @@ impl Explorer {
             (Some(at), Some(ed)) => ed.place(at, true),
             _ => false,
         };
-        if moved {
-            Reply::redraw()
-        } else {
-            Reply::none()
-        }
+        if moved { Reply::redraw() } else { Reply::none() }
     }
 
     fn motion(&mut self, x: i32, y: i32, ctx: &mut Ctx) -> Reply {
         let pointer = self.shape_at(x, y, ctx);
         // A title held for a move follows the pointer over the tab strip too.
         if self.sv.moving.is_some_and(|m| m.live) {
-            return Reply {
-                pointer,
-                ..self.motion_off_strip(x, y, ctx)
-            };
+            return Reply { pointer, ..self.motion_off_strip(x, y, ctx) };
         }
         let lit = match self.tab_strip_motion(x, y, ctx) {
             Ok(reply) => return Reply { pointer, ..reply },
             Err(lit) => lit,
         };
         let reply = self.motion_off_strip(x, y, ctx);
-        Reply {
-            redraw: reply.redraw || lit,
-            pointer,
-            ..reply
-        }
+        Reply { redraw: reply.redraw || lit, pointer, ..reply }
     }
 
     /// A held splitter or column edge keeps its arrow through the drag.
@@ -925,9 +883,7 @@ impl Explorer {
             let px = ctx.theme.fonts.size_px;
             let cm = ctx.theme.controls();
             let tl = treeview::layout(&self.tree, &ctx.text, px, frame, &cm);
-            (on(tl.scrollbar) || on(tl.hscroll))
-                .then(|| self.tree.hit(&tl, x, y).bar())
-                .flatten()
+            (on(tl.scrollbar) || on(tl.hscroll)).then(|| self.tree.hit(&tl, x, y).bar()).flatten()
         });
         let view = lay.view.contains(x, y).then(|| {
             let sl = self.view_layout(lay.view, ctx);
@@ -960,10 +916,7 @@ impl Explorer {
             let frame = self.layout(ctx).view;
             let sl = self.view_layout(frame, ctx);
             let was = self.sv.place(&sl);
-            match (
-                self.thumb.grab(Axis::Vertical),
-                self.thumb.grab(Axis::Horizontal),
-            ) {
+            match (self.thumb.grab(Axis::Vertical), self.thumb.grab(Axis::Horizontal)) {
                 (Some(grab), _) => _ = shellview::drag_thumb(&mut self.sv, y, grab, &sl),
                 (_, Some(grab)) => _ = shellview::drag_hthumb(&mut self.sv, x, grab, &sl),
                 _ => {}
@@ -1002,33 +955,19 @@ impl Explorer {
             let sl = self.view_layout(frame, ctx);
             let drawn = shellview::drag_header(&mut self.sv, &sl, x);
             if self.sv.moving.is_some_and(|m| m.live) {
-                return if drawn {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                };
+                return if drawn { Reply::redraw() } else { Reply::none() };
             }
         }
         if let Some(mut m) = self.marquee_from.take() {
             let frame = self.layout(ctx).view;
             let sl = self.view_layout(frame, ctx);
             let before = self.sv.selection.set.clone();
-            let changed = m.motion(
-                &mut self.sv,
-                &sl,
-                (x, y),
-                &ctx.text,
-                ctx.theme.fonts.size_px,
-            );
+            let changed = m.motion(&mut self.sv, &sl, (x, y), &ctx.text, ctx.theme.fonts.size_px);
             self.marquee_from = Some(m);
             if self.sv.selection.set != before {
                 self.refresh_chrome(ctx);
             }
-            return if changed {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+            return if changed { Reply::redraw() } else { Reply::none() };
         }
         if let Some(reply) = self.pane_drag_to(x, ctx) {
             return reply;
@@ -1050,9 +989,8 @@ impl Explorer {
                 }
                 false => u.within(crate::window::bar_max_w(ctx.size.0, u)),
             };
-            let width = u
-                .within(x - grab)
-                .clamp(explorerbar::MIN_W, widest.max(explorerbar::MIN_W));
+            let width =
+                u.within(x - grab).clamp(explorerbar::MIN_W, widest.max(explorerbar::MIN_W));
             let held = match self.shell_on {
                 true => &mut self.settings.nav_width,
                 false => &mut self.explorer_bar.width,
@@ -1067,11 +1005,7 @@ impl Explorer {
             let Some(p) = self.popup.as_mut() else {
                 return Reply::none();
             };
-            return if p.motion(x, y, ctx) {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+            return if p.motion(x, y, ctx) { Reply::redraw() } else { Reply::none() };
         }
         let lay = self.layout(ctx);
         let (m, px) = (ctx.theme.clone(), ctx.theme.fonts.size_px);
@@ -1083,11 +1017,7 @@ impl Explorer {
         // The terms list lights the row under the pointer, and nothing under the list lights.
         let (on_terms, terms_lit) = self.terms_hover(x, y, ctx);
         if on_terms {
-            return if terms_lit {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+            return if terms_lit { Reply::redraw() } else { Reply::none() };
         }
         // The open list lights the row under the pointer, and nothing else lights under it.
         if self.address.combo.open.is_some() {
@@ -1105,11 +1035,7 @@ impl Explorer {
             let hit = addressbar::hit(&self.address, &al, x, y);
             dirty = self.address.hover(hit);
             if let addressbar::Hit::Completion(_) = hit {
-                return if dirty {
-                    Reply::redraw()
-                } else {
-                    Reply::none()
-                };
+                return if dirty { Reply::redraw() } else { Reply::none() };
             }
         }
         dirty |= self.nav_row_hover(x, y, ctx);
@@ -1118,10 +1044,7 @@ impl Explorer {
         dirty |= self.hover_view(x, y, &lay, ctx);
         if let Some(r) = lay.toolbar {
             let on = crate::window::toolbar_fit(self, r, ctx).hit(&self.toolbar, x, y);
-            let hot = (
-                on.and_then(toolbar::Hit::item),
-                on == Some(toolbar::Hit::More),
-            );
+            let hot = (on.and_then(toolbar::Hit::item), on == Some(toolbar::Hit::More));
             if (self.toolbar.hot, self.toolbar.more_hot) != hot {
                 (self.toolbar.hot, self.toolbar.more_hot) = hot;
                 dirty = true;
@@ -1129,10 +1052,7 @@ impl Explorer {
         }
         if let Some(r) = lay.address {
             let al = addressbar::layout(&self.address, &ctx.text, px, r, &ctx.theme.controls());
-            let go = matches!(
-                addressbar::hit(&self.address, &al, x, y),
-                addressbar::Hit::Go
-            );
+            let go = matches!(addressbar::hit(&self.address, &al, x, y), addressbar::Hit::Go);
             if self.address.go_hot != go {
                 self.address.go_hot = go;
                 dirty = true;
@@ -1146,11 +1066,7 @@ impl Explorer {
                 dirty = true;
             }
         }
-        if dirty {
-            Reply::redraw()
-        } else {
-            Reply::none()
-        }
+        if dirty { Reply::redraw() } else { Reply::none() }
     }
 
     /// The address field's completion list when it shows under (`x`, `y`): the wheel there
@@ -1169,17 +1085,12 @@ impl Explorer {
             return None;
         }
         let Some(al) = self.address_layout(ctx) else {
-            return self
-                .address
-                .press_outside(addressbar::Hit::Nothing)
-                .then(Reply::redraw);
+            return self.address.press_outside(addressbar::Hit::Nothing).then(Reply::redraw);
         };
         let hit = addressbar::hit(&self.address, &al, x, y);
         if let addressbar::Hit::Completion(_) = hit {
             self.focus = Focus::Address;
-            let ev = self
-                .address
-                .click(hit, x, false, &al, &ctx.text, ctx.theme.fonts.size_px, 1);
+            let ev = self.address.click(hit, x, false, &al, &ctx.text, ctx.theme.fonts.size_px, 1);
             return Some(self.address_event(ev, ctx));
         }
         self.address.press_outside(hit).then(Reply::redraw)
@@ -1242,11 +1153,7 @@ impl Explorer {
         // The open list lies over the view. It shows every place, so it
         // has nothing to scroll, and nothing beneath it moves either.
         if self.address.combo.open.is_some() {
-            return if self.address.combo.scroll(rows) {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+            return if self.address.combo.scroll(rows) { Reply::redraw() } else { Reply::none() };
         }
         if let Some(l) = self.completion_under(x, y, ctx) {
             return if self.address.combo.wheel_completion(l.rows, rows) {

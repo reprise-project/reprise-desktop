@@ -80,13 +80,7 @@ const SWITCH_POLLS: u32 = 500;
 pub fn activate_and_wait(vt: u16, stop: &dyn Fn() -> bool) -> io::Result<()> {
     let tty = tty0()?;
     vt_ioctl(&tty, VT_ACTIVATE, vt)?;
-    wait_active(
-        vt,
-        || Ok(state(&tty)?.v_active),
-        stop,
-        SWITCH_POLLS,
-        SWITCH_POLL,
-    )
+    wait_active(vt, || Ok(state(&tty)?.v_active), stop, SWITCH_POLLS, SWITCH_POLL)
 }
 
 /// Polls, as `VT_WAITACTIVE` has no timeout and can miss a stop that lands before it blocks.
@@ -316,11 +310,7 @@ mod tests {
         retrying(
             |again| {
                 runs.push(again);
-                if runs.len() < 3 {
-                    Err(io::Error::from_raw_os_error(libc::EIO))
-                } else {
-                    Ok(())
-                }
+                if runs.len() < 3 { Err(io::Error::from_raw_os_error(libc::EIO)) } else { Ok(()) }
             },
             |_| failures += 1,
         );
@@ -368,13 +358,7 @@ mod tests {
     #[test]
     fn activation_returns_once_the_vt_is_active() {
         let mut polls = [1, 1, 7].into_iter();
-        let r = wait_active(
-            7,
-            || Ok(polls.next().unwrap()),
-            &|| false,
-            10,
-            Duration::ZERO,
-        );
+        let r = wait_active(7, || Ok(polls.next().unwrap()), &|| false, 10, Duration::ZERO);
         assert!(r.is_ok(), "{r:?}");
         assert_eq!(polls.next(), None);
     }

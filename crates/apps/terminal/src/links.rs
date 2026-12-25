@@ -91,11 +91,7 @@ pub fn opening(path: &Path, globs: &MimeDb, apps: &[AppEntry], terminal: &str) -
 pub fn sweep<T>(term: &mut Term<T>, opened: &AtomicUsize) {
     let counted = opened.load(Ordering::Relaxed);
     let grid = term.grid_mut();
-    let (top, bottom, cols) = (
-        grid.topmost_line().0,
-        grid.bottommost_line().0,
-        grid.columns(),
-    );
+    let (top, bottom, cols) = (grid.topmost_line().0, grid.bottommost_line().0, grid.columns());
     let mut kept = HashSet::new();
     for line in (top..=bottom).rev() {
         let row = &mut grid[Line(line)];
@@ -137,15 +133,10 @@ mod tests {
         rows: usize,
         opened: &Arc<AtomicUsize>,
     ) -> Term<VoidListener> {
-        let config = Config {
-            scrolling_history: 100,
-            ..Config::default()
-        };
+        let config = Config { scrolling_history: 100, ..Config::default() };
         let mut t = Term::new(config, &TermSize::new(cols, rows), VoidListener);
         let mut filter = Filter::default();
-        filter
-            .opened()
-            .store(opened.load(Ordering::Relaxed), Ordering::Relaxed);
+        filter.opened().store(opened.load(Ordering::Relaxed), Ordering::Relaxed);
         let mut out = Vec::new();
         filter.feed(bytes, &mut out);
         Processor::<StdSyncHandler>::new().advance(&mut t, &out);
@@ -202,11 +193,7 @@ mod tests {
         assert_eq!(link(&t, 0, 0), link(&t, 0, 4), "one id, one URI: one link");
         assert_eq!(uri(&t, 0, 3), None, "the gap between its parts");
         assert_eq!(uri(&t, 0, 7).as_deref(), Some("https://y"), "no nesting");
-        assert_ne!(
-            link(&t, 0, 7),
-            link(&t, 0, 12),
-            "two opens without an id are two links"
-        );
+        assert_ne!(link(&t, 0, 7), link(&t, 0, 12), "two opens without an id are two links");
     }
 
     #[test]
@@ -224,11 +211,8 @@ mod tests {
         use alacritty_terminal::index::Side;
         use alacritty_terminal::selection::{Selection, SelectionType};
         let mut t = term(b"see \x1b]8;;https://x\x1b\\here\x1b]8;;\x1b\\ now");
-        let mut sel = Selection::new(
-            SelectionType::Simple,
-            Point::new(Line(0), Column(0)),
-            Side::Left,
-        );
+        let mut sel =
+            Selection::new(SelectionType::Simple, Point::new(Line(0), Column(0)), Side::Left);
         sel.update(Point::new(Line(0), Column(11)), Side::Right);
         t.selection = Some(sel);
         assert_eq!(t.selection_to_string().as_deref(), Some("see here now"));
@@ -248,11 +232,7 @@ mod tests {
         let first = line_of(&t, '0');
         assert!(first < 0, "scrolled into the history");
         assert_eq!(uri(&t, first, 19).as_deref(), Some("https://x"));
-        assert_eq!(
-            uri(&t, first + 1, 3).as_deref(),
-            Some("https://x"),
-            "its wrapped part"
-        );
+        assert_eq!(uri(&t, first + 1, 3).as_deref(), Some("https://x"), "its wrapped part");
         assert_eq!(uri(&t, first + 1, 4), None);
         t.resize(TermSize::new(30, 4));
         let first = line_of(&t, '0');
@@ -315,14 +295,7 @@ mod tests {
         assert_eq!(open("file:///tmp/a"), file("/tmp/a"));
         assert_eq!(open("file://localhost/tmp"), file("/tmp"));
         assert_eq!(open("file://other/tmp/a"), None, "a file on another host");
-        for refused in [
-            "ssh://box",
-            "ftp://x/y",
-            "javascript:x",
-            "https:",
-            "mailto:",
-            "x",
-        ] {
+        for refused in ["ssh://box", "ftp://x/y", "javascript:x", "https:", "mailto:", "x"] {
             assert_eq!(open(refused), None, "{refused}");
         }
     }
@@ -358,16 +331,10 @@ mod tests {
         .unwrap();
         let open = |p: &Path| opening(p, &globs, std::slice::from_ref(&pad), "foot").argv;
         let argv = |a: &[&std::ffi::OsStr]| a.iter().map(|s| s.to_os_string()).collect::<Vec<_>>();
-        for runs in [
-            &jar, &script, &marked, &exe, &launcher, &shortcut, &registry, &link,
-        ] {
+        for runs in [&jar, &script, &marked, &exe, &launcher, &shortcut, &registry, &link] {
             assert_eq!(
                 open(runs),
-                argv(&[
-                    "reprise-explorer".as_ref(),
-                    "--select".as_ref(),
-                    runs.as_os_str()
-                ]),
+                argv(&["reprise-explorer".as_ref(), "--select".as_ref(), runs.as_os_str()]),
                 "{} shows in its folder",
                 runs.display()
             );

@@ -47,10 +47,8 @@ pub fn without_compose(layouts: &str, variants: &str, options: &str) -> Vec<usiz
                 (keymap.key_get_syms_by_level(key, layout % n, level)).contains(&Keysym::Multi_key)
             })
     };
-    let keys: Vec<xkb::Keycode> = (low..=high)
-        .map(xkb::Keycode::new)
-        .filter(|&key| composes(key, 0))
-        .collect();
+    let keys: Vec<xkb::Keycode> =
+        (low..=high).map(xkb::Keycode::new).filter(|&key| composes(key, 0)).collect();
     if keys.is_empty() {
         return Vec::new();
     }
@@ -102,11 +100,9 @@ impl Compose {
             return;
         }
         let (tx, rx) = mpsc::sync_channel(1);
-        let spawned = std::thread::Builder::new()
-            .name("compose".into())
-            .spawn(move || {
-                let _ = tx.send(Loaded(load()));
-            });
+        let spawned = std::thread::Builder::new().name("compose".into()).spawn(move || {
+            let _ = tx.send(Loaded(load()));
+        });
         *self = match spawned {
             Ok(_) => Compose::Loading(rx),
             Err(e) => {
@@ -234,12 +230,7 @@ impl Xkb {
         let state = self.state.as_ref()?;
         let keysym = state.key_get_one_sym(xkb::Keycode::new(code + 8));
         let utf8 = pressed.then(|| state.key_get_utf8(xkb::Keycode::new(code + 8)));
-        Some(KeyEvent {
-            time,
-            raw_code: code,
-            keysym,
-            utf8,
-        })
+        Some(KeyEvent { time, raw_code: code, keysym, utf8 })
     }
 
     fn layouts(&self) -> Option<Layouts<impl Fn(u32, u32, u32) -> Option<u32>>> {
@@ -266,9 +257,7 @@ impl Xkb {
     }
 
     fn repeats(&self, code: u32) -> bool {
-        self.state
-            .as_ref()
-            .is_some_and(|s| s.get_keymap().key_repeats(xkb::Keycode::new(code + 8)))
+        self.state.as_ref().is_some_and(|s| s.get_keymap().key_repeats(xkb::Keycode::new(code + 8)))
     }
 }
 
@@ -295,10 +284,7 @@ fn compose_table() -> Option<xkb::compose::State> {
     let table =
         xkb::compose::Table::new_from_locale(&context, &locale, xkb::compose::COMPILE_NO_FLAGS)
             .ok()?;
-    Some(xkb::compose::State::new(
-        &table,
-        xkb::compose::STATE_NO_FLAGS,
-    ))
+    Some(xkb::compose::State::new(&table, xkb::compose::STATE_NO_FLAGS))
 }
 
 /// Whether the caret of window `focus` is in a password field, by the `spots` the windows drew last.
@@ -325,18 +311,12 @@ impl Host {
             return;
         };
         let timer = Timer::from_duration(Duration::from_millis(delay.into()));
-        let Ok(token) = self
-            .loop_handle
-            .insert_source(timer, |_, _, host: &mut Host| host.repeat_tick())
+        let Ok(token) =
+            self.loop_handle.insert_source(timer, |_, _, host: &mut Host| host.repeat_tick())
         else {
             return;
         };
-        self.xkb.repeating = Some(Repeating {
-            key,
-            surface,
-            token,
-            first: true,
-        });
+        self.xkb.repeating = Some(Repeating { key, surface, token, first: true });
     }
 
     fn repeat_tick(&mut self) -> TimeoutAction {
@@ -348,11 +328,7 @@ impl Host {
             self.xkb.repeating = None;
             return TimeoutAction::Drop;
         }
-        r.key.time += if std::mem::take(&mut r.first) {
-            delay
-        } else {
-            gap.as_millis() as u32
-        };
+        r.key.time += if std::mem::take(&mut r.first) { delay } else { gap.as_millis() as u32 };
         let key = r.key.clone();
         self.key(key, true);
         TimeoutAction::ToDuration(gap)
@@ -370,23 +346,13 @@ impl Dispatch2<wl_keyboard::WlKeyboard, Host> for KeyboardData {
     ) {
         use wl_keyboard::{Event, KeyState, KeymapFormat};
         match event {
-            Event::Keymap {
-                format: WEnum::Value(KeymapFormat::XkbV1),
-                fd,
-                size,
-            } => host.xkb.take_keymap(fd, size as usize),
+            Event::Keymap { format: WEnum::Value(KeymapFormat::XkbV1), fd, size } => {
+                host.xkb.take_keymap(fd, size as usize)
+            }
             Event::Keymap { .. } => log::warn!("the compositor sent a keymap that is not xkb"),
-            Event::Enter {
-                serial,
-                surface,
-                keys,
-            } => {
-                let raw: Vec<u32> = keys
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|c| u32::from_le_bytes(*c))
-                    .collect();
+            Event::Enter { serial, surface, keys } => {
+                let raw: Vec<u32> =
+                    keys.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
                 host.xkb.focus = Some(surface.clone());
                 host.xkb.compose.start();
                 host.enter(conn, qh, keyboard, &surface, serial, &raw, &[]);
@@ -397,12 +363,7 @@ impl Dispatch2<wl_keyboard::WlKeyboard, Host> for KeyboardData {
                 host.xkb.end_sequence();
                 host.leave(conn, qh, keyboard, &surface, serial);
             }
-            Event::Key {
-                serial,
-                time,
-                key,
-                state: WEnum::Value(state),
-            } => {
+            Event::Key { serial, time, key, state: WEnum::Value(state) } => {
                 let mut press = match state {
                     KeyState::Pressed => {
                         let spots = host.slots.iter().map(|s| (s.id, s.spot.as_ref()));
@@ -444,16 +405,8 @@ impl Dispatch2<wl_keyboard::WlKeyboard, Host> for KeyboardData {
                     }
                 }
             }
-            Event::Modifiers {
-                serial,
-                mods_depressed,
-                mods_latched,
-                mods_locked,
-                group,
-            } => {
-                let mods = host
-                    .xkb
-                    .modifiers(mods_depressed, mods_latched, mods_locked, group);
+            Event::Modifiers { serial, mods_depressed, mods_latched, mods_locked, group } => {
+                let mods = host.xkb.modifiers(mods_depressed, mods_latched, mods_locked, group);
                 let raw = RawModifiers {
                     depressed: mods_depressed,
                     latched: mods_latched,
@@ -590,10 +543,7 @@ mod tests {
         let (fd, size) = keymap_fd();
         xkb.take_keymap(fd, size);
         let mods = xkb.modifiers(1 << 2, 0, 0, 0);
-        assert!(
-            mods.ctrl && !mods.shift,
-            "Control is real modifier 2: {mods:?}"
-        );
+        assert!(mods.ctrl && !mods.shift, "Control is real modifier 2: {mods:?}");
         assert!(xkb.state.is_some());
     }
 
@@ -627,10 +577,8 @@ mod tests {
             xkb::compose::COMPILE_NO_FLAGS,
         )
         .expect("the table compiles");
-        xkb.compose = Compose::Ready(Some(xkb::compose::State::new(
-            &table,
-            xkb::compose::STATE_NO_FLAGS,
-        )));
+        xkb.compose =
+            Compose::Ready(Some(xkb::compose::State::new(&table, xkb::compose::STATE_NO_FLAGS)));
         xkb
     }
 
@@ -747,10 +695,7 @@ mod tests {
         let a = xkb.key(1, 30, true).expect("a keymap");
         xkb.repeating = Some(repeating(a));
         xkb.modifiers(1, 0, 0, 0);
-        assert_eq!(
-            xkb.repeating.as_ref().unwrap().key.utf8.as_deref(),
-            Some("A")
-        );
+        assert_eq!(xkb.repeating.as_ref().unwrap().key.utf8.as_deref(), Some("A"));
     }
 
     #[test]

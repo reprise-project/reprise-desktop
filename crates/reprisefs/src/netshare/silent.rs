@@ -7,16 +7,7 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
 /// The gvfs backends of servers. A phone or camera has none.
-const BACKENDS: &[&str] = &[
-    "smb-share",
-    "sftp",
-    "ftp",
-    "ftps",
-    "dav",
-    "davs",
-    "nfs",
-    "afp-volume",
-];
+const BACKENDS: &[&str] = &["smb-share", "sftp", "ftp", "ftps", "dav", "davs", "nfs", "afp-volume"];
 
 /// The payload of [`met`]'s error.
 #[derive(Debug)]
@@ -70,10 +61,7 @@ pub fn silent(path: &Path) -> Option<io::Error> {
         Err(e) if e.kind() != ErrorKind::PermissionDenied => {
             let gone = e.kind() == ErrorKind::NotFound;
             let lost = gone.then(|| super::address_of(&share)).flatten();
-            Some(io::Error::new(
-                ErrorKind::NotConnected,
-                Silent { server, lost },
-            ))
+            Some(io::Error::new(ErrorKind::NotConnected, Silent { server, lost }))
         }
         _ => None,
     }
@@ -93,21 +81,12 @@ fn share_at(path: &Path) -> Option<(PathBuf, String)> {
 fn share_in(path: &Path, root: &Path) -> Option<(PathBuf, String)> {
     let share = path.strip_prefix(root).ok()?.iter().next()?;
     let (backend, spec) = share.to_str()?.split_once(':')?;
-    let host = |kv: &str| {
-        Some(
-            kv.strip_prefix("host=")
-                .or(kv.strip_prefix("server="))?
-                .to_owned(),
-        )
-    };
+    let host = |kv: &str| Some(kv.strip_prefix("host=").or(kv.strip_prefix("server="))?.to_owned());
     let host = spec.split(',').find_map(host)?;
     let host = crate::trash::percent_decode(&host);
-    BACKENDS.contains(&backend).then(|| {
-        (
-            root.join(share),
-            String::from_utf8_lossy(&host).into_owned(),
-        )
-    })
+    BACKENDS
+        .contains(&backend)
+        .then(|| (root.join(share), String::from_utf8_lossy(&host).into_owned()))
 }
 
 #[cfg(test)]
@@ -144,15 +123,9 @@ mod tests {
         );
         assert_eq!(said(gone, libc::ENOENT), said(gone, libc::EINVAL));
         assert_eq!(said(gone, libc::ENOSPC), "The drive is full");
-        let e = met(
-            &t.path().join(gone),
-            io::Error::from_raw_os_error(libc::EIO),
-        );
+        let e = met(&t.path().join(gone), io::Error::from_raw_os_error(libc::EIO));
         let named = crate::ops::in_tree(Path::new("Many/a.txt"), e);
-        assert_eq!(
-            reprisekit::ioerr::why(&named),
-            format!("Many/a.txt: {lost}")
-        );
+        assert_eq!(reprisekit::ioerr::why(&named), format!("Many/a.txt: {lost}"));
         assert_eq!(
             said(&format!("{there}/a.txt"), libc::ENOENT),
             "The file or folder no longer exists",

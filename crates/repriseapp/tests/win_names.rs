@@ -35,9 +35,5 @@ fn every_named_window_in_the_workspace_has_its_own_id() {
             }
         }
     }
-    assert!(
-        ids.len() > 50,
-        "the scan finds the programs' windows: {}",
-        ids.len()
-    );
+    assert!(ids.len() > 50, "the scan finds the programs' windows: {}", ids.len());
 }

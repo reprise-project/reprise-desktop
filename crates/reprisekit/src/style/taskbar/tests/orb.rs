@@ -37,10 +37,7 @@ fn the_mark_stands_20_px_on_the_orb_centred_and_a_theme_logo_keeps_its_size() {
         (v.clone().min().unwrap(), v.max().unwrap())
     };
     let ((x0, x1), (y0, y1)) = (span(|p| p.0), span(|p| p.1));
-    assert!(
-        x0 >= cx - 10 && x1 < cx + 10,
-        "across {x0}..={x1} round {cx}"
-    );
+    assert!(x0 >= cx - 10 && x1 < cx + 10, "across {x0}..={x1} round {cx}");
     assert!(y0 >= cy - 10 && y1 < cy + 10, "down {y0}..={y1} round {cy}");
     assert!(x1 - x0 >= 15 && y1 - y0 >= 15, "{x0}..={x1}, {y0}..={y1}");
     for d in [1, 2] {
@@ -73,11 +70,9 @@ fn a_lit_orb_glows_onto_the_bar_from_a_glow_built_once_per_state() {
     st.orb_glow = 0;
     assert_eq!(draw_glass(&s, 40, &st).0.pixels, plain.pixels, "orb_glow 0");
     st.orb_glow = 100;
-    for (hot, pressed, look) in [
-        (false, false, State::Normal),
-        (true, false, State::Hot),
-        (true, true, State::Pressed),
-    ] {
+    for (hot, pressed, look) in
+        [(false, false, State::Normal), (true, false, State::Hot), (true, true, State::Pressed)]
+    {
         st.start_hot = hot;
         st.start_pressed = pressed;
         draw_glass(&s, 40, &st);
@@ -86,9 +81,7 @@ fn a_lit_orb_glows_onto_the_bar_from_a_glow_built_once_per_state() {
         draw_start_above(&mut orb, &s, &layout, &st, 1);
         let kept = s.start_bloom.as_ref().unwrap();
         let px = start_icon_box(&s, &layout, &st, 1).width;
-        kept.get(IconKey::Mark(px), 1, look, 100, || {
-            panic!("{look:?} built again")
-        });
+        kept.get(IconKey::Mark(px), 1, look, 100, || panic!("{look:?} built again"));
     }
 }
 
@@ -129,14 +122,8 @@ fn the_small_orb_centres_its_icon_on_the_disc_and_draws_its_rows_above() {
         taskbar_height: crate::glass::SMALL_TASKBAR_HEIGHT,
         ..theme.metrics.clone()
     };
-    let layout = TaskbarLayout::compute(
-        &metrics,
-        &s.taskbar,
-        1920,
-        true,
-        TaskbarCounts::default(),
-        60,
-    );
+    let layout =
+        TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, TaskbarCounts::default(), 60);
     let magenta = crate::theme::Color::rgb(0xFF, 0, 0xFF);
     let mut icon = Canvas::new(24, 24);
     icon.fill_rect(Rect::new(0, 0, 24, 24), magenta);
@@ -144,20 +131,12 @@ fn the_small_orb_centres_its_icon_on_the_disc_and_draws_its_rows_above() {
     let start = TextRenderer::load(&s.start_text.font());
     let bare = {
         let mut c = Canvas::new(1920, 30);
-        s.draw(
-            &mut c,
-            Rect::new(0, 0, 1920, 30),
-            Part::Taskbar,
-            State::Normal,
-            1,
-        );
+        s.draw(&mut c, Rect::new(0, 0, 1920, 30), Part::Taskbar, State::Normal, 1);
         c
     };
-    for (hot, pressed, state) in [
-        (false, false, State::Normal),
-        (true, false, State::Hot),
-        (false, true, State::Pressed),
-    ] {
+    for (hot, pressed, state) in
+        [(false, false, State::Normal), (true, false, State::Hot), (false, true, State::Pressed)]
+    {
         let mut st = state_with_tasks(&[]);
         st.start_icon = Some(icon.clone().into());
         st.start_hot = hot;
@@ -170,11 +149,7 @@ fn the_small_orb_centres_its_icon_on_the_disc_and_draws_its_rows_above() {
             "{state:?}: the bar draws the orb unless held"
         );
         let r = layout.start_orb(pressed).unwrap();
-        let want = if pressed {
-            (0, -13, 54, 43)
-        } else {
-            (0, -13, 54, 13)
-        };
+        let want = if pressed { (0, -13, 54, 43) } else { (0, -13, 54, 13) };
         assert_eq!((r.x, r.y, r.width, r.height), want, "{state:?}: its buffer");
         let mut orb = Canvas::new(r.width as u32, r.height as u32);
         draw_start_above(&mut orb, &s, &layout, &st, 1);
@@ -183,26 +158,10 @@ fn the_small_orb_centres_its_icon_on_the_disc_and_draws_its_rows_above() {
         c.blit_over(r.x, r.y + 13, &orb);
         let ink = magenta.argb();
         let at = |x, y| c.get(x, y + 13);
-        assert_eq!(
-            at(15, 1),
-            ink,
-            "{state:?}: the icon's top-left is at (15, 1)"
-        );
-        assert_eq!(
-            at(38, 24),
-            ink,
-            "{state:?}: its bottom-right is at (38, 24)"
-        );
-        assert_ne!(
-            at(15, 25),
-            ink,
-            "{state:?}: (15, 25), under the icon, is not its ink"
-        );
-        assert_ne!(
-            at(15, 0),
-            ink,
-            "{state:?}: (15, 0), over the icon, is not its ink"
-        );
+        assert_eq!(at(15, 1), ink, "{state:?}: the icon's top-left is at (15, 1)");
+        assert_eq!(at(38, 24), ink, "{state:?}: its bottom-right is at (38, 24)");
+        assert_ne!(at(15, 25), ink, "{state:?}: (15, 25), under the icon, is not its ink");
+        assert_ne!(at(15, 0), ink, "{state:?}: (15, 0), over the icon, is not its ink");
 
         let p = s.part(Part::StartAbove).unwrap();
         let f = p.frame(state);
@@ -224,16 +183,8 @@ fn the_small_orb_centres_its_icon_on_the_disc_and_draws_its_rows_above() {
         TaskbarCounts::default(),
         60,
     );
-    assert_eq!(
-        l.start_above,
-        Some(Rect::new(0, -6, 54, 6)),
-        "54x6 above the 40 px bar"
-    );
-    for (hot, pressed, lit) in [
-        (false, false, false),
-        (true, false, true),
-        (false, true, true),
-    ] {
+    assert_eq!(l.start_above, Some(Rect::new(0, -6, 54, 6)), "54x6 above the 40 px bar");
+    for (hot, pressed, lit) in [(false, false, false), (true, false, true), (false, true, true)] {
         let mut st = state_with_tasks(&[]);
         st.start_hot = hot;
         st.start_pressed = pressed;
@@ -257,26 +208,18 @@ fn under_a_top_bar_the_small_orb_hangs_upright_with_its_glow_below() {
         taskbar_height: crate::glass::SMALL_TASKBAR_HEIGHT,
         ..theme.metrics.clone()
     };
-    let layout = TaskbarLayout::compute(
-        &metrics,
-        &s.taskbar,
-        1920,
-        true,
-        TaskbarCounts::default(),
-        60,
-    )
-    .on_edge(Edge::Top);
+    let layout =
+        TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, TaskbarCounts::default(), 60)
+            .on_edge(Edge::Top);
     let magenta = crate::theme::Color::rgb(0xFF, 0, 0xFF);
     let icon = solid_icon(magenta, 24);
     let text = TextRenderer::load(&FontConfig::default());
     let start = TextRenderer::load(&s.start_text.font());
     let button = s.part(Part::StartButton).unwrap();
     let above = s.part(Part::StartAbove).unwrap();
-    for (hot, pressed, state) in [
-        (false, false, State::Normal),
-        (true, false, State::Hot),
-        (false, true, State::Pressed),
-    ] {
+    for (hot, pressed, state) in
+        [(false, false, State::Normal), (true, false, State::Hot), (false, true, State::Pressed)]
+    {
         let mut st = state_with_tasks(&[]);
         st.start_icon = Some(icon.clone().into());
         st.start_hot = hot;
@@ -295,20 +238,8 @@ fn under_a_top_bar_the_small_orb_hangs_upright_with_its_glow_below() {
         want.with_rows_flipped(full, |w| s.draw(w, full, Part::Taskbar, State::Normal, 1));
         // The edge lines under the disc are the edge test's; this one checks where the orb goes.
         clear_edge_under_disc(&mut want, &layout, 1);
-        s.draw(
-            &mut want,
-            Rect::new(0, -8, 54, 13),
-            Part::StartAbove,
-            state,
-            1,
-        );
-        s.draw(
-            &mut want,
-            Rect::new(0, 5, 54, 30),
-            Part::StartButton,
-            state,
-            1,
-        );
+        s.draw(&mut want, Rect::new(0, -8, 54, 13), Part::StartAbove, state, 1);
+        s.draw(&mut want, Rect::new(0, 5, 54, 30), Part::StartButton, state, 1);
         want.blit_canvas(15, 6, &icon);
         let (bf, af) = (button.frame(state), above.frame(state));
         for x in 0..54 {
@@ -337,16 +268,8 @@ fn under_a_top_bar_the_small_orb_hangs_upright_with_its_glow_below() {
             }
         }
         let ink = magenta.argb();
-        assert_eq!(
-            c.get(15, 6),
-            ink,
-            "{state:?}: the icon's top-left at (15, 6)"
-        );
-        assert_eq!(
-            c.get(38, 29),
-            ink,
-            "{state:?}: its bottom-right at (38, 29)"
-        );
+        assert_eq!(c.get(15, 6), ink, "{state:?}: the icon's top-left at (15, 6)");
+        assert_eq!(c.get(38, 29), ink, "{state:?}: its bottom-right at (38, 29)");
         assert_ne!(c.get(15, 5), ink, "{state:?}: (15, 5) is over the icon");
         assert_ne!(c.get(15, 30), ink, "{state:?}: (15, 30) is under the icon");
     }
@@ -363,11 +286,9 @@ fn under_a_top_bar_the_small_orb_hangs_upright_with_its_glow_below() {
     )
     .on_edge(Edge::Top);
     let above = full.part(Part::StartAbove).unwrap();
-    for (hot, pressed, state) in [
-        (false, false, State::Normal),
-        (true, false, State::Hot),
-        (false, true, State::Pressed),
-    ] {
+    for (hot, pressed, state) in
+        [(false, false, State::Normal), (true, false, State::Hot), (false, true, State::Pressed)]
+    {
         let mut st = state_with_tasks(&[]);
         st.start_hot = hot;
         st.start_pressed = pressed;
@@ -424,15 +345,8 @@ fn orb_on_bar(s: &Style, layout: &TaskbarLayout, st: &TaskbarState, sc: i32) -> 
     let mut orb = Canvas::new(r.width as u32, r.height as u32);
     draw_start_above(&mut orb, s, layout, st, sc);
     let top = (-r.y).max(0);
-    let mut c = Canvas::new(
-        r.right() as u32,
-        (top + layout.height.max(r.bottom())) as u32,
-    );
-    c.blit_over(
-        0,
-        top,
-        &bar.copy_rect(Rect::new(0, 0, r.right(), layout.height)),
-    );
+    let mut c = Canvas::new(r.right() as u32, (top + layout.height.max(r.bottom())) as u32);
+    c.blit_over(0, top, &bar.copy_rect(Rect::new(0, 0, r.right(), layout.height)));
     c.blit_over(r.x, r.y + top, &orb);
     (c, top)
 }
@@ -456,16 +370,9 @@ fn small_glass_layout(s: &Style, edge: Edge, sc: i32) -> TaskbarLayout {
         taskbar_height: crate::glass::SMALL_TASKBAR_HEIGHT,
         ..theme_for(Interface::Glass).metrics.clone()
     };
-    TaskbarLayout::compute(
-        &metrics,
-        &s.taskbar,
-        1920,
-        true,
-        TaskbarCounts::default(),
-        60,
-    )
-    .on_edge(edge)
-    .scaled(sc)
+    TaskbarLayout::compute(&metrics, &s.taskbar, 1920, true, TaskbarCounts::default(), 60)
+        .on_edge(edge)
+        .scaled(sc)
 }
 
 /// Device px from the bar's top.
@@ -485,11 +392,8 @@ fn disc_cover(layout: &TaskbarLayout, x: i32, y: i32) -> f64 {
     crate::shape::ellipse(f64::from(x), f64::from(y), cx, cy, r, r)
 }
 
-const ORB_STATES: [(bool, bool, State); 3] = [
-    (false, false, State::Normal),
-    (true, false, State::Hot),
-    (false, true, State::Pressed),
-];
+const ORB_STATES: [(bool, bool, State); 3] =
+    [(false, false, State::Normal), (true, false, State::Hot), (false, true, State::Pressed)];
 
 #[test]
 fn the_glass_orb_covers_the_bars_edge_lines_where_its_disc_stands_past_the_bar() {
@@ -561,23 +465,14 @@ fn the_cut_edge_blends_between_line_and_glass_on_the_discs_rim_at_scale_2() {
                     .any(|&sh| between(line >> sh & 0xFF, glass >> sh & 0xFF, got >> sh & 0xFF))
         })
     });
-    assert!(
-        blended,
-        "a rim pixel on the edge rows lies between the line and the glass"
-    );
+    assert!(blended, "a rim pixel on the edge rows lies between the line and the glass");
 }
 
 #[test]
 fn the_orb_over_the_bars_edge_pins_for_glass_and_onyx_at_scale_1_and_2() {
-    let onyx = crate::glass::Settings {
-        style: crate::glass::Style::Onyx,
-        ..Default::default()
-    };
+    let onyx = crate::glass::Settings { style: crate::glass::Style::Onyx, ..Default::default() };
     let looks = [
-        (
-            "glass small",
-            crate::glass::small_bar_style(&Default::default()),
-        ),
+        ("glass small", crate::glass::small_bar_style(&Default::default())),
         ("onyx small", crate::glass::small_bar_style(&onyx)),
     ];
     let mut got = Vec::new();
@@ -591,10 +486,7 @@ fn the_orb_over_the_bars_edge_pins_for_glass_and_onyx_at_scale_1_and_2() {
                     st.start_hot = hot;
                     st.start_pressed = pressed;
                     let (c, _) = orb_on_bar(&s, &layout, &st, sc);
-                    got.push((
-                        format!("{name} {edge:?} s{sc} {state:?}"),
-                        crate::pins::fnv(&c),
-                    ));
+                    got.push((format!("{name} {edge:?} s{sc} {state:?}"), crate::pins::fnv(&c)));
                 }
             }
         }

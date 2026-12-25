@@ -163,10 +163,7 @@ pub fn strip_field_codes(exec: &str) -> String {
 /// plain characters. Field codes are dropped and `%%` is a percent.
 pub fn exec_argv(exec: &str) -> Vec<String> {
     // Every byte comes from `exec`, so the lossy step never replaces one.
-    split_exec(exec, |_| Vec::new())
-        .into_iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect()
+    split_exec(exec, |_| Vec::new()).into_iter().map(|a| a.to_string_lossy().into_owned()).collect()
 }
 
 /// The first argument is unquoted, the rest is as written.
@@ -350,20 +347,14 @@ fn refuse_quoted_codes(entry: &AppEntry) -> Result<(), ExecRefused> {
 pub fn refuse_asking(entry: &AppEntry) -> Result<(), ExecRefused> {
     match crate::appimage::of_entry(entry) {
         None => Ok(()),
-        Some(_) => Err(ExecRefused {
-            name: entry.name.clone(),
-            why: Box::new(Refusal::AsksFirst),
-        }),
+        Some(_) => Err(ExecRefused { name: entry.name.clone(), why: Box::new(Refusal::AsksFirst) }),
     }
 }
 
 fn refuse_quoted(exec: &str, id: &DesktopId, name: &str) -> Result<(), ExecRefused> {
     if quotes_a_field_code(exec) {
         log::warn!("{id}: Exec has a field code inside quotes; not run");
-        return Err(ExecRefused {
-            name: name.to_string(),
-            why: Box::new(Refusal::Quoted),
-        });
+        return Err(ExecRefused { name: name.to_string(), why: Box::new(Refusal::Quoted) });
     }
     Ok(())
 }
@@ -384,15 +375,10 @@ pub fn subtitle(text: &str) -> Option<String> {
 
 fn subtitle_in(text: &str, locales: &[String]) -> Option<String> {
     let kv = desktop_entry_kv(text);
-    let get = |k: &str| {
-        localized(&kv, k, locales)
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-    };
+    let get = |k: &str| localized(&kv, k, locales).map(str::trim).filter(|v| !v.is_empty());
     let name = get("Name");
-    let line = ["GenericName", "Comment"]
-        .into_iter()
-        .find_map(|k| get(k).filter(|&l| Some(l) != name))?;
+    let line =
+        ["GenericName", "Comment"].into_iter().find_map(|k| get(k).filter(|&l| Some(l) != name))?;
     Some(line.to_string())
 }
 
@@ -414,9 +400,7 @@ pub fn parse_desktop_any(text: &str, id: &DesktopId) -> Option<AppEntry> {
 fn parse_desktop_any_in(text: &str, id: &DesktopId, locales: &[String]) -> Option<AppEntry> {
     let desktops =
         crate::autostart::desktop_names(std::env::var("XDG_CURRENT_DESKTOP").ok().as_deref());
-    parse_desktop_on(text, id, &desktops, locales, |p| {
-        crate::autostart::find_program(p).is_some()
-    })
+    parse_desktop_on(text, id, &desktops, locales, |p| crate::autostart::find_program(p).is_some())
 }
 
 /// The keys `key` is looked up under in `locale` (`lang_COUNTRY.ENCODING@MODIFIER`, each part but
@@ -499,12 +483,7 @@ fn desktop_actions(text: &str, list: Option<&str>, locales: &[String]) -> Vec<De
                 return None;
             }
             let icon = kv.get("Icon").map(|v| v.trim()).filter(|v| !v.is_empty());
-            Some(DesktopAction {
-                id,
-                name,
-                icon: icon.map(str::to_string),
-                exec_line,
-            })
+            Some(DesktopAction { id, name, icon: icon.map(str::to_string), exec_line })
         })
         .collect()
 }
@@ -536,10 +515,7 @@ fn parse_desktop_on(
     if !crate::autostart::shown_on(&only, &not, desktops) {
         return None;
     }
-    if get("TryExec")
-        .map(str::trim)
-        .is_some_and(|t| !t.is_empty() && !installed(t))
-    {
+    if get("TryExec").map(str::trim).is_some_and(|t| !t.is_empty() && !installed(t)) {
         return None;
     }
     let plain_name = get("Name")?;
@@ -555,9 +531,7 @@ fn parse_desktop_on(
         terminal: get("Terminal") == Some("true"),
         id: id.clone(),
         icon: own_icon(get(OWN_ICON_KEY), get("Icon")).map(str::to_string),
-        startup_wm_class: get("StartupWMClass")
-            .filter(|s| !s.is_empty())
-            .map(str::to_string),
+        startup_wm_class: get("StartupWMClass").filter(|s| !s.is_empty()).map(str::to_string),
         categories: split_list(get("Categories")),
         mime_types: split_list(get("MimeType")),
         shown: get("NoDisplay") != Some("true"),
@@ -579,10 +553,7 @@ fn origin(id: &DesktopId, kv: &HashMap<&str, Cow<'_, str>>) -> Option<Origin> {
     if id.stem().starts_with(crate::startentry::ID_PREFIX) {
         return None;
     }
-    match (
-        kv.contains_key("X-SnapInstanceName"),
-        kv.contains_key("X-Flatpak"),
-    ) {
+    match (kv.contains_key("X-SnapInstanceName"), kv.contains_key("X-Flatpak")) {
         (true, _) => Some(Origin::Snap),
         (false, true) => Some(Origin::Flatpak),
         (false, false) => None,
@@ -697,10 +668,7 @@ pub fn launcher_text(label: &str, icon: Option<&str>, launch: Launch) -> Option<
 }
 
 fn launcher_head(label: &str, icon: Option<&str>) -> String {
-    let mut s = format!(
-        "[Desktop Entry]\nType=Application\nName={}\n",
-        label_value(label)
-    );
+    let mut s = format!("[Desktop Entry]\nType=Application\nName={}\n", label_value(label));
     if let Some(icon) = icon {
         s.push_str(&format!("Icon={}\n", label_value(icon)));
     }
@@ -758,11 +726,7 @@ pub fn app_launcher_text(label: &str, app: &AppEntry) -> Option<String> {
     if let Some(dir) = &app.path {
         match path_value(dir) {
             Some(dir) => text.push_str(&format!("Path={dir}\n")),
-            None => log::info!(
-                "{}: Path= {} left out of its shortcut",
-                app.id,
-                dir.display()
-            ),
+            None => log::info!("{}: Path= {} left out of its shortcut", app.id, dir.display()),
         }
     }
     Some(text)
@@ -970,14 +934,10 @@ pub(crate) fn shortcut_text(path: &Path, meta: &std::fs::Metadata) -> Option<(Sh
 pub fn write_launcher(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o755)
-        .open(path)?;
-    let written = file
-        .write_all(text.as_bytes())
-        .and_then(|()| mark_written(&file, text.as_bytes()));
+    let mut file =
+        std::fs::OpenOptions::new().write(true).create_new(true).mode(0o755).open(path)?;
+    let written =
+        file.write_all(text.as_bytes()).and_then(|()| mark_written(&file, text.as_bytes()));
     if written.is_err() {
         let _ = std::fs::remove_file(path);
     }
@@ -1038,10 +998,7 @@ pub fn program_entry_in(
     let exec = exec_value(&format!("{opener}{}", exec_arg(prog)))
         .map(|exec| format!("{exec}{code}"))
         .ok_or_else(|| refuse("a character Exec cannot hold"))?;
-    let name = program
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let name = program.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let entry_text = |mimes: &[String]| {
         let mut text = format!(
             "[Desktop Entry]\nType=Application\nName={}\nIcon=application-x-executable\n\
@@ -1053,9 +1010,8 @@ pub fn program_entry_in(
         }
         text
     };
-    let mime = mime
-        .filter(|m| m.chars().all(|c| c.is_ascii_graphic() && c != ';'))
-        .map(str::to_string);
+    let mime =
+        mime.filter(|m| m.chars().all(|c| c.is_ascii_graphic() && c != ';')).map(str::to_string);
     let text = entry_text(mime.as_slice());
     let stem: String = name
         .chars()
@@ -1097,9 +1053,7 @@ pub fn program_entry_in(
             Err(e) => return Err(e),
         }
     }
-    Err(std::io::Error::other(
-        "every entry name for the program is taken",
-    ))
+    Err(std::io::Error::other("every entry name for the program is taken"))
 }
 
 pub(crate) fn label_value(v: &str) -> String {
@@ -1210,11 +1164,7 @@ pub(crate) fn rewrite_launcher(
 }
 
 fn opener(is_dir: bool) -> &'static str {
-    if is_dir {
-        "reprise-explorer"
-    } else {
-        "xdg-open"
-    }
+    if is_dir { "reprise-explorer" } else { "xdg-open" }
 }
 
 pub const DEFAULT_TERMINAL: &str = "reprise-terminal";
@@ -1246,11 +1196,7 @@ pub fn open_location_argv(path: &Path) -> Vec<OsString> {
 }
 
 pub fn properties_argv(path: &Path) -> Vec<OsString> {
-    vec![
-        "reprise-explorer".into(),
-        "--properties".into(),
-        path.into(),
-    ]
+    vec!["reprise-explorer".into(), "--properties".into(), path.into()]
 }
 
 /// A desktop entry list value's items: split on `;`, where `\;` is a `;` inside an item.
@@ -1273,12 +1219,7 @@ pub fn split_list(v: Option<&str>) -> Vec<String> {
         }
     }
     items.push(item);
-    items
-        .iter()
-        .map(|i| i.trim())
-        .filter(|i| !i.is_empty())
-        .map(str::to_string)
-        .collect()
+    items.iter().map(|i| i.trim()).filter(|i| !i.is_empty()).map(str::to_string).collect()
 }
 
 /// `inode/directory` for a folder; None when no glob matches the name.
@@ -1328,11 +1269,7 @@ pub(crate) fn mime_dirs_home_last() -> Vec<PathBuf> {
 
 fn mime_dirs_split() -> (Vec<PathBuf>, Vec<PathBuf>) {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    split_home(
-        reprisexdg::data_home(),
-        reprisexdg::data_dirs(),
-        home.as_deref(),
-    )
+    split_home(reprisexdg::data_home(), reprisexdg::data_dirs(), home.as_deref())
 }
 
 /// The mime folders of `data_dirs` outside home, then the data home's and those of `data_dirs`
@@ -1343,15 +1280,11 @@ fn split_home(
     home: Option<&Path>,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let homes: Vec<&Path> = home.into_iter().chain(data_home.as_deref()).collect();
-    let (under, outside): (Vec<PathBuf>, Vec<PathBuf>) = data_dirs
-        .into_iter()
-        .partition(|d| homes.iter().any(|h| d.starts_with(h)));
+    let (under, outside): (Vec<PathBuf>, Vec<PathBuf>) =
+        data_dirs.into_iter().partition(|d| homes.iter().any(|h| d.starts_with(h)));
     let under = data_home.iter().cloned().chain(under);
     let mime = |d: PathBuf| d.join("mime");
-    (
-        outside.into_iter().map(mime).collect(),
-        under.map(mime).collect(),
-    )
+    (outside.into_iter().map(mime).collect(), under.map(mime).collect())
 }
 
 fn globs2_paths() -> Vec<PathBuf> {
@@ -1386,11 +1319,7 @@ impl MimeGlobs {
     }
 
     pub fn at(paths: Vec<PathBuf>) -> MimeGlobs {
-        MimeGlobs {
-            paths,
-            stamps: None,
-            db: MimeDb::empty(),
-        }
+        MimeGlobs { paths, stamps: None, db: MimeDb::empty() }
     }
 
     pub fn current(&mut self) -> &MimeDb {
@@ -1424,11 +1353,7 @@ struct Span {
 
 impl GlobRule {
     fn matches(&self, pattern: &str, subject: &str) -> bool {
-        if self.suffix {
-            subject.ends_with(pattern)
-        } else {
-            subject == pattern
-        }
+        if self.suffix { subject.ends_with(pattern) } else { subject == pattern }
     }
 }
 
@@ -1468,10 +1393,7 @@ fn key_hash(key: &str) -> u64 {
 fn rules_under(index: &[(u64, u32)], key: &str) -> impl Iterator<Item = u32> {
     let h = key_hash(key);
     let from = index.partition_point(|e| e.0 < h);
-    index[from..]
-        .iter()
-        .take_while(move |e| e.0 == h)
-        .map(|e| e.1)
+    index[from..].iter().take_while(move |e| e.0 == h).map(|e| e.1)
 }
 
 impl GlobTable {
@@ -1494,9 +1416,7 @@ impl GlobTable {
             let Ok(weight) = w.parse::<u32>() else {
                 continue;
             };
-            let case_sensitive = parts
-                .next()
-                .is_some_and(|f| f.split(',').any(|f| f == "cs"));
+            let case_sensitive = parts.next().is_some_and(|f| f.split(',').any(|f| f == "cs"));
             let (suffix, body) = match glob.strip_prefix('*') {
                 Some(s) => (true, s),
                 None => (false, glob),
@@ -1515,10 +1435,7 @@ impl GlobTable {
             } else {
                 let start = text.len() + lowered.len();
                 lowered.push_str(&body.to_lowercase());
-                Span {
-                    start: start as u32,
-                    len: (text.len() + lowered.len() - start) as u32,
-                }
+                Span { start: start as u32, len: (text.len() + lowered.len() - start) as u32 }
             };
             rules.push(GlobRule {
                 weight,
@@ -1530,11 +1447,7 @@ impl GlobTable {
                 case_sensitive,
             });
         }
-        let mut t = GlobTable {
-            text,
-            rules,
-            ..GlobTable::default()
-        };
+        let mut t = GlobTable { text, rules, ..GlobTable::default() };
         t.text.push_str(&lowered);
         for (i, r) in t.rules.iter().enumerate() {
             let i = i as u32;
@@ -1566,10 +1479,7 @@ impl GlobTable {
     fn candidates(&self, subject: &str) -> impl Iterator<Item = &GlobRule> {
         let ext = subject.rsplit_once('.').map(|(_, e)| e);
         let names = rules_under(&self.names, subject);
-        let by_ext = ext
-            .map(|e| rules_under(&self.by_ext, e))
-            .into_iter()
-            .flatten();
+        let by_ext = ext.map(|e| rules_under(&self.by_ext, e)).into_iter().flatten();
         names.chain(by_ext).map(|i| &self.rules[i as usize])
     }
 }
@@ -1679,9 +1589,7 @@ impl MimeDb {
                 }
             }
         }
-        best.into_iter()
-            .map(|(m, b)| (m.to_string(), b.3.to_string()))
-            .collect()
+        best.into_iter().map(|(m, b)| (m.to_string(), b.3.to_string())).collect()
     }
 }
 
@@ -1737,10 +1645,7 @@ const HOSTS: [&str; 8] = [
 pub fn maker(id: &DesktopId) -> Option<String> {
     let stem = id.stem();
     let own = crate::startentry::ID_PREFIX;
-    if [BROWSED_PREFIX, crate::appimage::ID_PREFIX, own]
-        .iter()
-        .any(|p| stem.starts_with(p))
-    {
+    if [BROWSED_PREFIX, crate::appimage::ID_PREFIX, own].iter().any(|p| stem.starts_with(p)) {
         return None;
     }
     if stem.starts_with("reprise-") {
@@ -1757,12 +1662,7 @@ pub fn maker(id: &DesktopId) -> Option<String> {
         Some((_, name)) => (*name).into(),
         None => {
             let mut chars = second.chars();
-            chars
-                .next()
-                .into_iter()
-                .flat_map(char::to_uppercase)
-                .chain(chars)
-                .collect()
+            chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect()
         }
     })
 }
@@ -1783,11 +1683,7 @@ fn tell_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) -> 
         |a| maker(&a.id),
         |a| a.origin.map(Origin::tell),
         appimage_file,
-        |a| {
-            Some(crate::netshare::shown_path(
-                a.added_from.as_deref()?.parent()?,
-            ))
-        },
+        |a| Some(crate::netshare::shown_path(a.added_from.as_deref()?.parent()?)),
         |a| Some(crate::netshare::shown_path(a.added_from.as_deref()?)),
     ];
     if (peers.iter().chain([&app])).any(|a| maker(&a.id).is_none()) {
@@ -1815,10 +1711,7 @@ fn named_among<'a>(app: &AppEntry, peers: impl Iterator<Item = &'a AppEntry>) ->
 /// The tag [`shown_name`] adds, which a launcher copied from `app` wears too ([`with_tell`]).
 pub fn shown_tell(apps: &[AppEntry], app: &AppEntry) -> Option<String> {
     match listable(app) {
-        true => tell_among(
-            app,
-            apps.iter().filter(|a| listable(a) && a.name == app.name),
-        ),
+        true => tell_among(app, apps.iter().filter(|a| listable(a) && a.name == app.name)),
         false => None,
     }
 }
@@ -1863,10 +1756,8 @@ impl StandIn {
     /// `apps[row]` standing for `apps[program]`, when they differ.
     pub fn new(apps: &[AppEntry], program: Option<usize>, row: Option<usize>) -> Option<StandIn> {
         let (program, row) = (program?, row?);
-        (program != row).then(|| StandIn {
-            row: apps[row].id.clone(),
-            program: apps[program].id.clone(),
-        })
+        (program != row)
+            .then(|| StandIn { row: apps[row].id.clone(), program: apps[program].id.clone() })
     }
 
     /// The program a pick of `id` means, when `id` is this row.
@@ -1960,9 +1851,7 @@ pub fn chooser_groups_in(
     for v in [&mut recommended, &mut related, &mut shown] {
         by_name(v);
     }
-    let listed: Vec<usize> = (recommended.iter().chain(&related).chain(&shown))
-        .copied()
-        .collect();
+    let listed: Vec<usize> = (recommended.iter().chain(&related).chain(&shown)).copied().collect();
     let default = default.map(|d| listed_as(apps, &listed, d, removed));
     if let Some(d) =
         default.filter(|d| mime.is_some() && !recommended.contains(d) && !related.contains(d))
@@ -2113,10 +2002,7 @@ pub struct Document {
 
 impl From<PathBuf> for Document {
     fn from(file: PathBuf) -> Document {
-        Document {
-            file,
-            part: String::new(),
-        }
+        Document { file, part: String::new() }
     }
 }
 
@@ -2155,11 +2041,7 @@ pub fn document_file(argv: &[OsString], dir: Option<&Path>) -> Result<Option<Doc
 }
 
 /// Where a system keeps `xdg-open`.
-const OPENERS: [&str; 3] = [
-    "/usr/bin/xdg-open",
-    "/bin/xdg-open",
-    "/usr/local/bin/xdg-open",
-];
+const OPENERS: [&str; 3] = ["/usr/bin/xdg-open", "/bin/xdg-open", "/usr/local/bin/xdg-open"];
 
 /// The bare name, or a path of that name that leads to one of `system`, through whatever links.
 fn is_opener(program: &Path, system: &[&str]) -> bool {
@@ -2233,10 +2115,7 @@ fn wrap_as(
     });
     argv.map_err(|why| {
         log::warn!("{}: {why:?} (terminal {terminal:?}); not run", entry.id);
-        ExecRefused {
-            name: entry.name.clone(),
-            why: Box::new(why),
-        }
+        ExecRefused { name: entry.name.clone(), why: Box::new(why) }
     })
 }
 
@@ -2250,11 +2129,7 @@ pub fn terminal_app(terminal: &str, apps: &[AppEntry]) -> Option<AppId> {
 
 pub fn default_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = user_applications_dir().into_iter().collect();
-    dirs.extend(
-        reprisexdg::data_dirs()
-            .iter()
-            .map(|d| d.join("applications")),
-    );
+    dirs.extend(reprisexdg::data_dirs().iter().map(|d| d.join("applications")));
     dirs
 }
 
@@ -2265,12 +2140,7 @@ pub fn user_applications_dir() -> Option<PathBuf> {
 /// Links and `..` are resolved. Blocks on a dead mount, so a host calls it off its event loop.
 pub fn under_apps_dirs(apps_dirs: &[PathBuf], folder: &Path) -> bool {
     let real = |d: &Path| std::fs::canonicalize(d).ok();
-    real(folder).is_some_and(|f| {
-        apps_dirs
-            .iter()
-            .filter_map(|d| real(d))
-            .any(|d| f.starts_with(d))
-    })
+    real(folder).is_some_and(|f| apps_dirs.iter().filter_map(|d| real(d)).any(|d| f.starts_with(d)))
 }
 
 /// `src` with its folder resolved, so a link swapped after this check cannot change what is copied.
@@ -2310,15 +2180,8 @@ pub fn find_file_in(dirs: &[PathBuf], id: &DesktopId) -> Option<PathBuf> {
     let mounts = crate::ops::mount_points();
     let walking = Walking::Find(id.as_str());
     dirs.iter().find_map(|d| {
-        let folders = walk_from(
-            d,
-            String::new(),
-            0,
-            &mut Seen::new(),
-            &mut Vec::new(),
-            walking,
-            &mounts,
-        );
+        let folders =
+            walk_from(d, String::new(), 0, &mut Seen::new(), &mut Vec::new(), walking, &mounts);
         folders.iter().find_map(|f| f.found(id.as_str()))
     })
 }
@@ -2326,10 +2189,8 @@ pub fn find_file_in(dirs: &[PathBuf], id: &DesktopId) -> Option<PathBuf> {
 /// The folders the app index watches, the upper ones first. None below a link, as adding a watch
 /// through a mount that stopped answering blocks: [`linked`] lists those again instead.
 pub fn entry_folders(dir: &Path) -> Vec<PathBuf> {
-    let mut folders: Vec<PathBuf> = (walk(dir).into_iter())
-        .filter(|f| !f.linked)
-        .map(|f| f.path)
-        .collect();
+    let mut folders: Vec<PathBuf> =
+        (walk(dir).into_iter()).filter(|f| !f.linked).map(|f| f.path).collect();
     folders.sort_by_key(|f| f.components().count());
     folders.truncate(MAX_WATCHED);
     folders
@@ -2392,10 +2253,7 @@ fn listing(path: &Path) -> Option<Listing> {
         })
         .collect();
     entries.sort();
-    Some(Listing {
-        id: (meta.dev(), meta.ino()),
-        entries,
-    })
+    Some(Listing { id: (meta.dev(), meta.ino()), entries })
 }
 
 type Seen = std::collections::HashSet<(u64, u64)>;
@@ -2408,15 +2266,8 @@ type NamedText = (String, Option<String>);
 fn walk(dir: &Path) -> Vec<Folder> {
     let mut reached = Vec::new();
     let mounts = crate::ops::mount_points();
-    let out = walk_from(
-        dir,
-        String::new(),
-        0,
-        &mut Seen::new(),
-        &mut reached,
-        Walking::Top,
-        &mounts,
-    );
+    let out =
+        walk_from(dir, String::new(), 0, &mut Seen::new(), &mut reached, Walking::Top, &mounts);
     linked::keep_reached(dir, &reached);
     out
 }
@@ -2498,11 +2349,7 @@ fn walk_from(
         // Popped last-first: reversed, the folders are read in name order.
         subs.reverse();
         todo.extend(subs);
-        out.push(Folder {
-            path,
-            files,
-            linked: below_link,
-        });
+        out.push(Folder { path, files, linked: below_link });
     }
     out
 }
@@ -2528,21 +2375,12 @@ impl Linked {
     fn read(link: &Path, prefix: String, depth: usize, mut seen: Seen) -> Linked {
         let mut reached = Vec::new();
         let mounts = crate::ops::mount_points();
-        let folders = walk_from(
-            link,
-            prefix,
-            depth,
-            &mut seen,
-            &mut reached,
-            Walking::BelowLink,
-            &mounts,
-        );
+        let folders =
+            walk_from(link, prefix, depth, &mut seen, &mut reached, Walking::BelowLink, &mounts);
         let folders = (folders.into_iter())
             .map(|f| {
                 let below = f.path.strip_prefix(link).unwrap_or(Path::new(""));
-                let rel = (below.iter())
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .collect();
+                let rel = (below.iter()).map(|n| n.to_string_lossy().into_owned()).collect();
                 let files = (f.files.into_iter())
                     .filter_map(|(_, path, text)| {
                         let Text::Read(text) = text else {
@@ -2554,11 +2392,7 @@ impl Linked {
                 (rel, files)
             })
             .collect();
-        Linked {
-            folders,
-            seen,
-            reached,
-        }
+        Linked { folders, seen, reached }
     }
 }
 
@@ -2600,20 +2434,14 @@ fn linked_folders(
     (found.folders.into_iter())
         .map(|(rel, files)| {
             let path = rel.iter().fold(link.to_path_buf(), |p, n| p.join(n));
-            let prefix = rel
-                .iter()
-                .fold(prefix.to_string(), |p, n| format!("{p}{n}-"));
+            let prefix = rel.iter().fold(prefix.to_string(), |p, n| format!("{p}{n}-"));
             let files = (files.into_iter())
                 .filter_map(|(name, text)| {
                     let id = DesktopId::from_file_name(&format!("{prefix}{name}"))?;
                     Some((id, path.join(&name), Text::Read(text)))
                 })
                 .collect();
-            Folder {
-                path,
-                files,
-                linked: true,
-            }
+            Folder { path, files, linked: true }
         })
         .collect()
 }
@@ -2647,10 +2475,7 @@ pub struct EntryFile {
 fn generic_names_in(kv: &HashMap<&str, Cow<'_, str>>, locales: &[String]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     let written = kv.get("GenericName").map(|v| v.as_ref());
-    for n in [localized(kv, "GenericName", locales), written]
-        .into_iter()
-        .flatten()
-    {
+    for n in [localized(kv, "GenericName", locales), written].into_iter().flatten() {
         let n = n.trim();
         if !n.is_empty() && !names.iter().any(|m| m == n) {
             names.push(n.to_string());
@@ -2722,9 +2547,7 @@ pub fn merge_dirs<'a>(
     let mut seen: HashMap<&DesktopId, (&Read, bool)> = HashMap::new();
     for (id, app) in dirs.into_iter().flat_map(|d| &d.0) {
         let shown = app.as_ref().is_some_and(|(a, _)| a.shown);
-        (seen.entry(id))
-            .and_modify(|(_, covers)| *covers |= shown)
-            .or_insert((app, false));
+        (seen.entry(id)).and_modify(|(_, covers)| *covers |= shown).or_insert((app, false));
     }
     let (mut list, files): (Vec<AppEntry>, HashMap<DesktopId, EntryFile>) = seen
         .into_values()
@@ -2782,9 +2605,7 @@ pub fn one_per_name(apps: &[AppEntry]) -> Vec<bool> {
             *k = i;
         }
     }
-    (0..apps.len())
-        .map(|i| first.get(apps[i].name.as_str()) == Some(&i))
-        .collect()
+    (0..apps.len()).map(|i| first.get(apps[i].name.as_str()) == Some(&i)).collect()
 }
 
 /// The listed entry ([`one_per_name`]) Run starts for the whole name `typed`. A name in the
@@ -2811,18 +2632,8 @@ fn listing_rank(a: &AppEntry) -> (bool, bool, DesktopId) {
 }
 
 /// Additional categories that say what a program is built with, not what it does.
-const TOOLKITS: &[&str] = &[
-    "GTK",
-    "Qt",
-    "KDE",
-    "GNOME",
-    "XFCE",
-    "DDE",
-    "Motif",
-    "Java",
-    "GNUstep",
-    "ConsoleOnly",
-];
+const TOOLKITS: &[&str] =
+    &["GTK", "Qt", "KDE", "GNOME", "XFCE", "DDE", "Motif", "Java", "GNUstep", "ConsoleOnly"];
 
 /// They file a program, but name no job of their own.
 const BROAD: &[&str] = &["HardwareSettings", "DesktopSettings"];
@@ -2841,38 +2652,26 @@ fn jobs(a: &AppEntry) -> Vec<&str> {
 /// program listed there has. Volume Control (`Mixer`) stands in for another mixer; a program that
 /// does more (`Mixer;HardwareSettings`) stays.
 pub fn control_panel(apps: &[AppEntry]) -> Vec<usize> {
-    let rows: Vec<usize> = (0..apps.len())
-        .filter(|&i| apps[i].shown && apps[i].in_category("Settings"))
-        .collect();
-    let own_jobs: Vec<Vec<&str>> = (rows.iter().map(|&i| &apps[i]))
-        .filter(|a| is_own(a))
-        .map(jobs)
-        .collect();
+    let rows: Vec<usize> =
+        (0..apps.len()).filter(|&i| apps[i].shown && apps[i].in_category("Settings")).collect();
+    let own_jobs: Vec<Vec<&str>> =
+        (rows.iter().map(|&i| &apps[i])).filter(|a| is_own(a)).map(jobs).collect();
     let covered = |a: &AppEntry| {
         let theirs = jobs(a);
         theirs.iter().any(|c| !BROAD.contains(c))
             && (own_jobs.iter()).any(|own| theirs.iter().all(|c| own.contains(c)))
     };
-    rows.into_iter()
-        .filter(|&i| is_own(&apps[i]) || !covered(&apps[i]))
-        .collect()
+    rows.into_iter().filter(|&i| is_own(&apps[i]) || !covered(&apps[i])).collect()
 }
 
 /// The first of [`GROUPS`] in `Categories`; Reprise's own programs go by the order of theirs.
 fn folder_of(app: &AppEntry) -> &'static str {
     let by_priority = || GROUPS.iter().find(|(cat, _)| app.in_category(cat));
     let own_first = || {
-        let cat = app
-            .categories
-            .iter()
-            .find(|c| GROUPS.iter().any(|(m, _)| m == c))?;
+        let cat = app.categories.iter().find(|c| GROUPS.iter().any(|(m, _)| m == c))?;
         GROUPS.iter().find(|(m, _)| m == cat)
     };
-    let found = if is_own(app) {
-        own_first().or_else(by_priority)
-    } else {
-        by_priority()
-    };
+    let found = if is_own(app) { own_first().or_else(by_priority) } else { by_priority() };
     found.map(|(_, name)| *name).unwrap_or(OTHER)
 }
 
@@ -2892,11 +2691,7 @@ pub fn group(apps: &[AppEntry]) -> Vec<Group> {
                 g.apps.push(i);
                 g.names.push(name);
             }
-            None => folders.push(Group {
-                name: folder.into(),
-                apps: vec![i],
-                names: vec![name],
-            }),
+            None => folders.push(Group { name: folder.into(), apps: vec![i], names: vec![name] }),
         }
     }
     folders.sort_by_key(|g| (g.name == OTHER, g.name.clone()));

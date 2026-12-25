@@ -14,35 +14,20 @@ fn refresh_new_folder_and_the_alt_arrows_work_from_any_focus() {
     for focus in [Focus::FileName, Focus::Shell, Focus::Places] {
         let mut d = multi(DlgMode::Open, false);
         d.focus = focus;
-        assert!(matches!(
-            press(&mut d, keysym::F5, false, false, false),
-            Some(Event::Refresh)
-        ));
+        assert!(matches!(press(&mut d, keysym::F5, false, false, false), Some(Event::Refresh)));
         let r = 'r' as u32;
-        assert!(matches!(
-            press(&mut d, r, true, false, false),
-            Some(Event::Refresh)
-        ));
+        assert!(matches!(press(&mut d, r, true, false, false), Some(Event::Refresh)));
         let n = 'N' as u32;
         assert!(matches!(
             press(&mut d, n, true, true, false),
             Some(Event::CreateFolder(name)) if name == "New Folder"
         ));
-        assert!(matches!(
-            press(&mut d, keysym::UP, false, false, true),
-            Some(Event::None)
-        ));
+        assert!(matches!(press(&mut d, keysym::UP, false, false, true), Some(Event::None)));
     }
     let mut d = multi(DlgMode::Open, false);
     d.set_listing(folder(2, Some(1), vec![file("x.txt")]));
-    assert!(matches!(
-        press(&mut d, keysym::UP, false, false, true),
-        Some(Event::NeedListing(1))
-    ));
-    assert!(matches!(
-        press(&mut d, keysym::LEFT, false, false, true),
-        Some(Event::NeedListing(1))
-    ));
+    assert!(matches!(press(&mut d, keysym::UP, false, false, true), Some(Event::NeedListing(1))));
+    assert!(matches!(press(&mut d, keysym::LEFT, false, false, true), Some(Event::NeedListing(1))));
     d.set_listing(folder(1, None, vec![file("a.txt")]));
     assert!(matches!(
         press(&mut d, keysym::RIGHT, false, false, true),
@@ -55,30 +40,12 @@ fn the_list_keys_leave_file_name_its_editing_keys() {
     let mut d = multi(DlgMode::Open, true);
     d.focus = Focus::FileName;
     d.set_file_name("draft.txt");
-    for (sym, ctrl) in [
-        ('a' as u32, true),
-        (keysym::F2, false),
-        (keysym::DELETE, false),
-    ] {
+    for (sym, ctrl) in [('a' as u32, true), (keysym::F2, false), (keysym::DELETE, false)] {
         assert!(press(&mut d, sym, ctrl, false, false).is_none(), "{sym:#x}");
     }
-    d.key(
-        R,
-        form::Key::Edit(EditKey::SelectAll),
-        None,
-        Mods::default(),
-    );
-    assert_eq!(
-        d.filename.selected_text(),
-        "draft.txt",
-        "Ctrl+A selects the field's text"
-    );
-    d.key(
-        R,
-        form::Key::Edit(EditKey::Delete { word: false }),
-        None,
-        Mods::default(),
-    );
+    d.key(R, form::Key::Edit(EditKey::SelectAll), None, Mods::default());
+    assert_eq!(d.filename.selected_text(), "draft.txt", "Ctrl+A selects the field's text");
+    d.key(R, form::Key::Edit(EditKey::Delete { word: false }), None, Mods::default());
     assert_eq!(d.file_name(), "");
 }
 
@@ -86,19 +53,13 @@ fn the_list_keys_leave_file_name_its_editing_keys() {
 fn ctrl_a_selects_every_entry_only_when_the_dialog_picks_several() {
     let mut d = multi(DlgMode::Open, true);
     d.focus = Focus::Shell;
-    assert!(matches!(
-        press(&mut d, 'a' as u32, true, false, false),
-        Some(Event::Redraw)
-    ));
+    assert!(matches!(press(&mut d, 'a' as u32, true, false, false), Some(Event::Redraw)));
     assert_eq!(picked(&d), ["sub", "a.txt", "b.txt", "c.txt"]);
     assert_eq!(d.file_name(), "\"a.txt\" \"b.txt\" \"c.txt\"");
 
     let mut d = multi(DlgMode::Open, false);
     d.focus = Focus::Shell;
-    assert!(matches!(
-        press(&mut d, 'a' as u32, true, false, false),
-        Some(Event::None)
-    ));
+    assert!(matches!(press(&mut d, 'a' as u32, true, false, false), Some(Event::None)));
     assert_eq!(picked(&d), ["sub"]);
 }
 
@@ -123,19 +84,13 @@ fn delete_hands_the_selection_to_the_host() {
         "Shift+Delete deletes for good"
     );
     d.shell.selection.clear();
-    assert!(matches!(
-        press(&mut d, keysym::KP_DELETE, false, false, false),
-        Some(Event::None)
-    ));
+    assert!(matches!(press(&mut d, keysym::KP_DELETE, false, false, false), Some(Event::None)));
 }
 
 #[test]
 fn the_menus_delete_clicked_with_shift_held_deletes_for_good() {
     const DELETE_ROW: usize = 2;
-    let delete_row = Some(Hit::Menu {
-        level: 0,
-        row: Some(DELETE_ROW),
-    });
+    let delete_row = Some(Hit::Menu { level: 0, row: Some(DELETE_ROW) });
     for (mods, erase) in [(Mods::default(), false), (SHIFT, true)] {
         let mut d = multi(DlgMode::Open, false);
         d.click(R, entry_hit(1), Mods::default());
@@ -154,21 +109,11 @@ fn the_menus_delete_clicked_with_shift_held_deletes_for_good() {
 fn f2_renames_the_selected_entry_in_place() {
     let mut d = multi(DlgMode::Open, false);
     d.click(R, entry_hit(1), Mods::default());
-    assert!(matches!(
-        press(&mut d, keysym::F2, false, false, false),
-        Some(Event::Redraw)
-    ));
+    assert!(matches!(press(&mut d, keysym::F2, false, false, false), Some(Event::Redraw)));
     let (i, ed) = d.shell.edit.as_ref().expect("the box is open");
-    assert_eq!(
-        (*i, ed.selected_text()),
-        (1, "a"),
-        "the name but its extension is selected"
-    );
+    assert_eq!((*i, ed.selected_text()), (1, "a"), "the name but its extension is selected");
     assert!(d.focused_edit().is_some_and(|e| e.text() == "a.txt"));
-    assert!(
-        press(&mut d, keysym::F5, false, false, false).is_none(),
-        "the box takes F5"
-    );
+    assert!(press(&mut d, keysym::F5, false, false, false).is_none(), "the box takes F5");
     let typed = |d: &mut FileDlg, k| d.key(R, k, None, Mods::default());
     typed(&mut d, form::Key::Edit(EditKey::Insert("n".into())));
     d.ask_paste();
@@ -194,10 +139,7 @@ fn f2_renames_the_selected_entry_in_place() {
     d.click(R, entry_hit(2), CTRL);
     d.shell.selection.set = [1, 2].into();
     assert!(
-        matches!(
-            press(&mut d, keysym::F2, false, false, false),
-            Some(Event::None)
-        ),
+        matches!(press(&mut d, keysym::F2, false, false, false), Some(Event::None)),
         "one entry at a time"
     );
 }
@@ -230,11 +172,7 @@ fn a_new_folder_opens_in_the_rename_box_once_listed() {
     let mut d = multi(DlgMode::Open, false);
     d.expect("New Folder", true);
     assert!(d.shell.edit.is_none(), "not listed yet");
-    d.set_listing(folder(
-        1,
-        None,
-        vec![dir("New Folder"), dir("sub"), file("a.txt")],
-    ));
+    d.set_listing(folder(1, None, vec![dir("New Folder"), dir("sub"), file("a.txt")]));
     assert_eq!(picked(&d), ["New Folder"]);
     assert_eq!(d.focus, Focus::Shell);
     let (_, ed) = d.shell.edit.as_ref().expect("the box is open");
@@ -272,14 +210,8 @@ fn a_rename_pick_settles_and_a_middle_press_pastes_at_the_press_without_a_slash(
         ed.select_all();
         ed.key(EditKey::Insert("b2.txt".into()));
         ed.key(EditKey::Home { select: false });
-        ed.key(EditKey::Right {
-            select: true,
-            word: false,
-        });
-        ed.key(EditKey::Right {
-            select: true,
-            word: false,
-        });
+        ed.key(EditKey::Right { select: true, word: false });
+        ed.key(EditKey::Right { select: true, word: false });
     }
     assert_eq!(d.settle_pick().as_deref(), Some("b2"));
     assert!(!d.middle_press(&text, 11, R, Some(Hit::Places(0)), at.0));

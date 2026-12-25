@@ -19,10 +19,7 @@ fn view(n: usize) -> ListView {
     ListView {
         columns: vec![Column::new("Name", 120), Column::new("Size", 60)],
         rows: (0..n)
-            .map(|i| Row {
-                icon: None,
-                cells: vec![format!("file{i}.txt"), format!("{i} KB")],
-            })
+            .map(|i| Row { icon: None, cells: vec![format!("file{i}.txt"), format!("{i} KB")] })
             .collect(),
         ..Default::default()
     }
@@ -34,12 +31,7 @@ fn a_second_press_on_a_row_in_time_and_place_activates_it() {
     let lay = layout(&lv, Rect::new(0, 0, 200, 100), &ControlMetrics::CLASSIC);
     let (x, y) = (lay.body.x + 10, lay.body.y + 3);
     let press = |lv: &mut ListView, x: i32, y: i32, time: u32| {
-        let at = Click {
-            x,
-            y,
-            time,
-            double_ms: 500,
-        };
+        let at = Click { x, y, time, double_ms: 500 };
         lv.activated(lv.hit(&lay, x, y), at)
     };
     assert_eq!(press(&mut lv, x, y, 1000), None, "a first press");
@@ -63,16 +55,9 @@ fn the_track_pages_and_the_thumb_drags() {
     let r = Rect::new(0, 0, 200, 100);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     let sb = lay.scrollbar.expect("a vertical bar");
+    assert_eq!(lv.hit(&lay, sb.x + 2, sb.bottom() - 3), Hit::VBar(BarHit::Forward));
     assert_eq!(
-        lv.hit(&lay, sb.x + 2, sb.bottom() - 3),
-        Hit::VBar(BarHit::Forward)
-    );
-    assert_eq!(
-        lv.hit(
-            &lay,
-            sb.x + 2,
-            sb.bottom() - ControlMetrics::CLASSIC.scroll - 2
-        ),
+        lv.hit(&lay, sb.x + 2, sb.bottom() - ControlMetrics::CLASSIC.scroll - 2),
         Hit::VBar(BarHit::PageForward)
     );
     let p = scrollbar_parts(sb, 1, lv.top, lay.rows, lv.slots(), false, lay.thumb_min);
@@ -96,16 +81,7 @@ fn the_track_pages_and_the_thumb_drags() {
 #[test]
 fn a_grouped_thumb_drags_to_rows_within_max_top() {
     let mut lv = view(20);
-    lv.groups = vec![
-        Group {
-            title: "A".into(),
-            first: 0,
-        },
-        Group {
-            title: "B".into(),
-            first: 10,
-        },
-    ];
+    lv.groups = vec![Group { title: "A".into(), first: 0 }, Group { title: "B".into(), first: 10 }];
     let r = Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     let sb = lay.scrollbar.expect("a vertical bar");
@@ -113,15 +89,7 @@ fn a_grouped_thumb_drags_to_rows_within_max_top() {
     assert_eq!(bottom, lv.max_top(&lay), "dragged past the end clamps");
     lv.top = 12;
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
-    let p = scrollbar_parts(
-        sb,
-        1,
-        lv.top_slot(&lay),
-        lay.rows,
-        lv.slots(),
-        false,
-        lay.thumb_min,
-    );
+    let p = scrollbar_parts(sb, 1, lv.top_slot(&lay), lay.rows, lv.slots(), false, lay.thumb_min);
     let thumb = p.thumb.expect("a thumb");
     assert_eq!(lv.top_at(&lay, thumb.y, 0), 12, "the thumb stays put");
 }
@@ -129,16 +97,7 @@ fn a_grouped_thumb_drags_to_rows_within_max_top() {
 #[test]
 fn follow_brings_a_grouped_row_just_into_view() {
     let mut lv = view(20);
-    lv.groups = vec![
-        Group {
-            title: "A".into(),
-            first: 0,
-        },
-        Group {
-            title: "B".into(),
-            first: 10,
-        },
-    ];
+    lv.groups = vec![Group { title: "A".into(), first: 0 }, Group { title: "B".into(), first: 10 }];
     let r = Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     lv.select(Some(12), &lay);
@@ -147,11 +106,8 @@ fn follow_brings_a_grouped_row_just_into_view() {
     assert_eq!(lv.top, 14, "the last six rows");
     lv.select(Some(11), &lay);
     assert_eq!(lv.top, 11, "up to the row itself");
-    let short = layout(
-        &lv,
-        Rect::new(0, 0, 200, 4 + HEADER_H + ROW_H - 1),
-        &ControlMetrics::CLASSIC,
-    );
+    let short =
+        layout(&lv, Rect::new(0, 0, 200, 4 + HEADER_H + ROW_H - 1), &ControlMetrics::CLASSIC);
     lv.top = 0;
     lv.select(Some(10), &short);
     assert_eq!(lv.top, 10);
@@ -160,12 +116,7 @@ fn follow_brings_a_grouped_row_just_into_view() {
 #[test]
 fn slot_rects_place_each_row_where_row_rect_does() {
     let heads = |firsts: &[usize]| -> Vec<Group> {
-        (firsts.iter())
-            .map(|&first| Group {
-                title: "G".into(),
-                first,
-            })
-            .collect()
+        (firsts.iter()).map(|&first| Group { title: "G".into(), first }).collect()
     };
     let r = Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H);
     for groups in [heads(&[]), heads(&[0, 5, 10, 11]), heads(&[3, 10])] {
@@ -192,22 +143,9 @@ fn slot_rects_place_each_row_where_row_rect_does() {
 #[test]
 fn a_row_above_a_group_starting_at_top_sits_right_above_its_header() {
     let mut lv = view(20);
-    lv.groups = vec![
-        Group {
-            title: "A".into(),
-            first: 0,
-        },
-        Group {
-            title: "B".into(),
-            first: 10,
-        },
-    ];
+    lv.groups = vec![Group { title: "A".into(), first: 0 }, Group { title: "B".into(), first: 10 }];
     lv.top = 10;
-    let lay = layout(
-        &lv,
-        Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H),
-        &ControlMetrics::CLASSIC,
-    );
+    let lay = layout(&lv, Rect::new(0, 0, 200, 4 + HEADER_H + 6 * ROW_H), &ControlMetrics::CLASSIC);
     assert_eq!(lv.top_in(&lay), 10);
     assert_eq!(lv.row_rect(&lay, 10).y, lay.body.y + GROUP_H);
     assert_eq!(lv.row_rect(&lay, 9).y, lay.body.y - ROW_H);
@@ -223,24 +161,13 @@ fn a_reader_scrolls_a_row_out_of_view_in_without_picking_it() {
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     let mut tree = Tree::window("", (200, 200));
     lv.access(&lay, &mut tree, ROOT, "list", "List");
-    let row = |i| {
-        tree.find(Role::ListBoxOption, &format!("file{i}.txt"))
-            .unwrap()
-    };
+    let row = |i| tree.find(Role::ListBoxOption, &format!("file{i}.txt")).unwrap();
     let (above, shown, below) = (row(0), row(4), row(10));
     let mut p = Published::default();
     p.update(tree);
     assert_eq!(p.reveal(shown), None, "the top row shows");
-    assert_eq!(
-        p.reveal(above).map(|r| r.row),
-        Some(0),
-        "the focused row above the view"
-    );
-    assert_eq!(
-        p.target(above),
-        None,
-        "a click there would land on the header"
-    );
+    assert_eq!(p.reveal(above).map(|r| r.row), Some(0), "the focused row above the view");
+    assert_eq!(p.target(above), None, "a click there would land on the header");
     assert_eq!(p.reveal(below).map(|r| r.row), Some(10));
     assert!(lv.reveal(15, &lay));
     assert_eq!(lv.top, 10, "row 15 is the last row shown");
@@ -263,23 +190,11 @@ fn a_long_list_publishes_the_rows_in_view_and_the_focused_row() {
     let mut tree = Tree::window("", (200, r.height));
     lv.access(&lay, &mut tree, ROOT, "list", "List");
     let list = tree.get(ROOT).unwrap().children()[1];
-    assert_eq!(
-        tree.get(list).unwrap().role(),
-        Role::ListBox,
-        "after the header"
-    );
-    assert_eq!(
-        tree.find(Role::ListBox, "List"),
-        Some(list),
-        "the list's name"
-    );
+    assert_eq!(tree.get(list).unwrap().role(), Role::ListBox, "after the header");
+    assert_eq!(tree.find(Role::ListBox, "List"), Some(list), "the list's name");
     let node = tree.get(list).unwrap();
     let rows = node.children();
-    assert_eq!(
-        rows.len(),
-        n + 2,
-        "the rows in view, the one cut by the edge and the focused row"
-    );
+    assert_eq!(rows.len(), n + 2, "the rows in view, the one cut by the edge and the focused row");
     let first = tree.get(rows[0]).unwrap();
     assert_eq!(first.label(), Some("file100.txt"));
     assert_eq!(
@@ -317,15 +232,7 @@ fn render(lv: &ListView, r: Rect) -> (Canvas, Layout, Theme) {
     let theme = Theme::default();
     let lay = layout(lv, r, &ControlMetrics::CLASSIC);
     let mut c = Canvas::new(r.width as u32, r.height as u32);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        lv,
-        &lay,
-        None,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), lv, &lay, None, theme.fonts.size_px);
     (c, lay, theme)
 }
 
@@ -340,10 +247,9 @@ fn the_sort_band_tints_the_schemes_window() {
     let mut dark = Theme::default().colors;
     dark.window = Color::rgb(32, 32, 32);
     dark.window_text = Color::rgb(255, 255, 255);
-    for (cs, band) in [
-        (Theme::default().colors, Color::rgb(247, 247, 247)),
-        (dark, Color::rgb(39, 39, 39)),
-    ] {
+    for (cs, band) in
+        [(Theme::default().colors, Color::rgb(247, 247, 247)), (dark, Color::rgb(39, 39, 39))]
+    {
         let mut c = Canvas::new(300, 100);
         draw(&mut c, &text, &classic_paint(&cs, 1), &lv, &lay, None, 11);
         let y = lay.body.bottom() - 2;
@@ -356,10 +262,7 @@ fn the_sort_band_tints_the_schemes_window() {
 fn the_group_rule_fades_into_a_dark_window() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut lv = view(2);
-    lv.groups = vec![Group {
-        title: "A".into(),
-        first: 0,
-    }];
+    lv.groups = vec![Group { title: "A".into(), first: 0 }];
     let r = Rect::new(0, 0, 400, 100);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     let mut cs = Theme::default().colors;
@@ -368,11 +271,7 @@ fn the_group_rule_fades_into_a_dark_window() {
     let mut c = Canvas::new(400, 100);
     draw(&mut c, &text, &classic_paint(&cs, 1), &lv, &lay, None, 11);
     let (x, y) = (lay.body.x + GROUP_LINE_W - 1, lay.body.y + GROUP_RULE_Y);
-    assert_eq!(
-        c.get(x, y),
-        Color::rgb(33, 33, 33).argb(),
-        "the rule's last px"
-    );
+    assert_eq!(c.get(x, y), Color::rgb(33, 33, 33).argb(), "the rule's last px");
 }
 
 #[test]
@@ -380,21 +279,14 @@ fn under_high_contrast_the_group_rule_fades_from_the_window_text() {
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     let mut lv = view(2);
-    lv.groups = vec![Group {
-        title: "A".into(),
-        first: 0,
-    }];
+    lv.groups = vec![Group { title: "A".into(), first: 0 }];
     let lay = layout(&lv, Rect::new(0, 0, 400, 100), &ControlMetrics::CLASSIC);
     for (name, theme) in crate::schemes::high_contrast_themes() {
         let p = theme.paint();
         let mut c = Canvas::new(400, 100);
         draw(&mut c, &text, &p, &lv, &lay, None, 11);
         let y = lay.body.y + GROUP_RULE_Y;
-        assert_eq!(
-            c.get(lay.body.x, y),
-            p.cs.window_text.argb(),
-            "{name}: the left end"
-        );
+        assert_eq!(c.get(lay.body.x, y), p.cs.window_text.argb(), "{name}: the left end");
         let odd = (lay.body.x..lay.body.right())
             .map(|x| c.get(x, y))
             .find(|&v| !crate::schemes::in_scheme(p.cs, v));
@@ -415,10 +307,7 @@ fn layout_hits_and_scrolls() {
     assert_eq!(lv.hit(&lay, 10, 5), Hit::Header(0));
     assert_eq!(lv.hit(&lay, 130, 5), Hit::Header(1));
     assert_eq!(lv.hit(&lay, 10, lay.body.y + ROW_H + 3), Hit::Row(1));
-    assert_eq!(
-        lv.hit(&lay, 10, lay.body.y + 3 * ROW_H + 3),
-        Hit::Background
-    );
+    assert_eq!(lv.hit(&lay, 10, lay.body.y + 3 * ROW_H + 3), Hit::Background);
     assert_eq!(lv.hit(&lay, 1, 1), Hit::Nothing);
     let mut many = view(20);
     let lay = layout(&many, r, &ControlMetrics::CLASSIC);
@@ -432,10 +321,7 @@ fn layout_hits_and_scrolls() {
     many.step(-100, &lay, Mods::default());
     assert_eq!((many.selection.focus, many.top), (Some(0), 0));
     assert!(many.scroll(2, &lay));
-    assert_eq!(
-        lv.hit(&lay, lay.scrollbar.unwrap().x + 3, lay.body.y + 3),
-        Hit::VBar(BarHit::Back)
-    );
+    assert_eq!(lv.hit(&lay, lay.scrollbar.unwrap().x + 3, lay.body.y + 3), Hit::VBar(BarHit::Back));
 }
 
 #[test]
@@ -445,10 +331,7 @@ fn scrolled_contents_stay_inside_the_body_and_header() {
     let mut lv = view(20);
     lv.resize_column(0, 400);
     lv.checks = Some(vec![true; 20]);
-    lv.select(
-        Some(3),
-        &layout(&lv, Rect::new(0, 0, 1, 1), &ControlMetrics::CLASSIC),
-    );
+    lv.select(Some(3), &layout(&lv, Rect::new(0, 0, 1, 1), &ControlMetrics::CLASSIC));
     lv.edit = Some((4, TextEdit::new("a long name that runs on", true)));
     let r = Rect::new(20, 30, 200, 100);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
@@ -457,23 +340,9 @@ fn scrolled_contents_stay_inside_the_body_and_header() {
     let mut c = Canvas::new(260, 160);
     c.pixels.fill(sentinel);
     let mut bare = c.clone();
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        &lv,
-        &lay,
-        None,
-        theme.fonts.size_px,
-    );
-    let empty = ListView {
-        columns: Vec::new(),
-        ..view(0)
-    };
-    let bare_lay = Layout {
-        total_w: lay.total_w,
-        ..layout(&empty, r, &ControlMetrics::CLASSIC)
-    };
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &lv, &lay, None, theme.fonts.size_px);
+    let empty = ListView { columns: Vec::new(), ..view(0) };
+    let bare_lay = Layout { total_w: lay.total_w, ..layout(&empty, r, &ControlMetrics::CLASSIC) };
     draw(
         &mut bare,
         &text,
@@ -508,15 +377,9 @@ fn shift_arrow_extends_the_selection() {
     let mut lv = view(6);
     let lay = layout(&lv, Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
     lv.select(Some(1), &lay);
-    let shift = Mods {
-        ctrl: false,
-        shift: true,
-    };
+    let shift = Mods { ctrl: false, shift: true };
     lv.step(2, &lay, shift);
-    assert_eq!(
-        lv.selection.set.iter().copied().collect::<Vec<_>>(),
-        [1, 2, 3]
-    );
+    assert_eq!(lv.selection.set.iter().copied().collect::<Vec<_>>(), [1, 2, 3]);
     assert_eq!(lv.selection.focus, Some(3));
 }
 
@@ -531,10 +394,7 @@ fn the_divider_wins_either_side_of_a_column_edge() {
     assert_eq!(lv.hit(&lay, edge - DIVIDER_GRAB - 1, 5), Hit::Header(0));
     assert_eq!(lv.hit(&lay, edge + DIVIDER_GRAB + 1, 5), Hit::Header(1));
     assert_eq!(lv.hit(&lay, edge, 5).shape(), Shape::ColResize);
-    assert_eq!(
-        lv.hit(&lay, edge + DIVIDER_GRAB + 1, 5).shape(),
-        Shape::Default
-    );
+    assert_eq!(lv.hit(&lay, edge + DIVIDER_GRAB + 1, 5).shape(), Shape::Default);
 }
 
 #[test]
@@ -619,22 +479,13 @@ fn a_filled_column_takes_what_the_grown_columns_leave() {
 fn a_column_filled_beside_the_bar_leaves_a_scrolled_list_one_bar() {
     let r = Rect::new(0, 0, 304, 100);
     for (pct, scroll) in [(100, 16), (100, 17), (150, 16), (200, 17)] {
-        let cm = ControlMetrics {
-            scroll,
-            ..Theme::default().with_text_size(pct).controls()
-        };
+        let cm = ControlMetrics { scroll, ..Theme::default().with_text_size(pct).controls() };
         let mut lv = view(40);
         lv.fill_beside_bar(1, r, &cm);
         let lay = layout(&lv, r, &cm);
         assert!(lay.scrollbar.is_some(), "{pct}% {scroll}");
-        assert!(
-            lay.hscroll.is_none(),
-            "no horizontal bar at {pct}% {scroll}"
-        );
-        assert!(
-            lay.body.width - lay.total_w <= 2,
-            "filled to the bar at {pct}% {scroll}"
-        );
+        assert!(lay.hscroll.is_none(), "no horizontal bar at {pct}% {scroll}");
+        assert!(lay.body.width - lay.total_w <= 2, "filled to the bar at {pct}% {scroll}");
     }
     let mut lv = view(1);
     lv.fill_beside_bar(1, r, &ControlMetrics::CLASSIC);
@@ -646,10 +497,7 @@ fn a_17_px_scrollbar_takes_17_px_off_the_body_each_way() {
     let mut lv = view(20);
     lv.resize_column(0, 300);
     let r = Rect::new(0, 0, 300, 100);
-    let cm = ControlMetrics {
-        scroll: 17,
-        ..ControlMetrics::CLASSIC
-    };
+    let cm = ControlMetrics { scroll: 17, ..ControlMetrics::CLASSIC };
     let lay = layout(&lv, r, &cm);
     let vb = lay.scrollbar.expect("20 rows overflow the body");
     let hb = lay.hscroll.expect("the columns overflow the body");
@@ -675,35 +523,19 @@ fn a_blue_bar_is_drawn_where_it_is_hit() {
     assert_eq!(thumb.height, 10, "never shorter than 10 px");
     let x = sb.x + sb.width / 2;
     assert_eq!(lv.hit(&lay, x, thumb.y), Hit::VBar(BarHit::Thumb(0)));
-    assert_eq!(
-        lv.hit(&lay, x, thumb.bottom() - 1),
-        Hit::VBar(BarHit::Thumb(9))
-    );
+    assert_eq!(lv.hit(&lay, x, thumb.bottom() - 1), Hit::VBar(BarHit::Thumb(9)));
     assert_eq!(lv.hit(&lay, x, thumb.y - 1), Hit::VBar(BarHit::PageBack));
-    assert_eq!(
-        lv.hit(&lay, x, thumb.bottom()),
-        Hit::VBar(BarHit::PageForward)
-    );
+    assert_eq!(lv.hit(&lay, x, thumb.bottom()), Hit::VBar(BarHit::PageForward));
     let mut c = Canvas::new(r.width as u32, r.height as u32);
     draw(&mut c, &text, &theme.paint(), &lv, &lay, None, 11);
     let track = c.get(x, p.track.y);
-    let drawn: Vec<i32> = (p.track.y..p.track.bottom())
-        .filter(|&y| c.get(x, y) != track)
-        .collect();
+    let drawn: Vec<i32> = (p.track.y..p.track.bottom()).filter(|&y| c.get(x, y) != track).collect();
     assert_eq!(drawn.first(), Some(&thumb.y));
     assert_eq!(drawn.last(), Some(&(thumb.bottom() - 1)));
 
     let classic = layout(&lv, r, &ControlMetrics::CLASSIC);
     let sb = classic.scrollbar.expect("500 rows overflow the body");
-    let p = scrollbar_parts(
-        sb,
-        1,
-        lv.top_slot(&classic),
-        classic.rows,
-        lv.slots(),
-        false,
-        8,
-    );
+    let p = scrollbar_parts(sb, 1, lv.top_slot(&classic), classic.rows, lv.slots(), false, 8);
     assert_eq!(p.thumb.map(|t| t.height), Some(8));
     assert_eq!(classic.thumb_min, 8);
 }
@@ -730,14 +562,8 @@ fn a_wider_list_holds_its_sideways_scroll_to_the_columns() {
     let end = wider.total_w - wider.body.width;
     assert!((1..far).contains(&end), "still overflowing, by less");
     assert_eq!(scrolled.left_in(&wider), end);
-    let held = ListView {
-        left: end,
-        ..scrolled.clone()
-    };
-    assert!(
-        shot(&scrolled, &wider) == shot(&held, &wider),
-        "drawn at the new far end"
-    );
+    let held = ListView { left: end, ..scrolled.clone() };
+    assert!(shot(&scrolled, &wider) == shot(&held, &wider), "drawn at the new far end");
     let (x, y) = (wider.header.x + 5, wider.header.y + 5);
     assert_eq!(scrolled.hit(&wider, x, y), held.hit(&wider, x, y));
     assert!(!scrolled.hscroll(1, &wider), "already at the far end");
@@ -776,11 +602,7 @@ fn a_divider_dragged_through_the_pointer_resizes_its_column_at_the_text_size() {
     lv.pointer(Input::Press(edge + 40, y), &lay, r, false);
     lv.pointer(Input::Motion(edge - 400, y), &lay, r, false);
     assert_eq!(lv.columns[0].width, MIN_COL_W);
-    assert_eq!(
-        lv.shape(&lay, edge, y + 50),
-        Shape::ColResize,
-        "through the drag"
-    );
+    assert_eq!(lv.shape(&lay, edge, y + 50), Shape::ColResize, "through the drag");
     lv.cancel_pointer();
     assert_eq!(lv.shape(&lay, edge, y + 50), Shape::Default);
 }
@@ -798,19 +620,11 @@ fn resizing_a_column_grows_the_total_and_brings_the_hscroll() {
     assert_eq!(hb.height, HSCROLL.1 - HSCROLL.0 + 1);
     assert_eq!(
         hb,
-        Rect::new(
-            lay.body.x,
-            lay.body.bottom(),
-            lay.body.width,
-            ControlMetrics::CLASSIC.scroll
-        )
+        Rect::new(lay.body.x, lay.body.bottom(), lay.body.width, ControlMetrics::CLASSIC.scroll)
     );
     assert_eq!(hb.bottom(), lay.frame.bottom() - 2);
     assert_eq!(lv.hit(&lay, hb.x + 3, hb.y + 3), Hit::HBar(BarHit::Back));
-    assert_eq!(
-        lv.hit(&lay, hb.right() - 3, hb.y + 3),
-        Hit::HBar(BarHit::Forward)
-    );
+    assert_eq!(lv.hit(&lay, hb.right() - 3, hb.y + 3), Hit::HBar(BarHit::Forward));
     let p = scrollbar_parts(
         hb,
         1,
@@ -821,18 +635,9 @@ fn resizing_a_column_grows_the_total_and_brings_the_hscroll() {
         lay.thumb_min,
     );
     let thumb = p.thumb.expect("a thumb");
-    assert_eq!(
-        lv.hit(&lay, thumb.x + 2, hb.y + 3),
-        Hit::HBar(BarHit::Thumb(2))
-    );
-    assert_eq!(
-        lv.hit(&lay, thumb.right() + 2, hb.y + 3),
-        Hit::HBar(BarHit::PageForward)
-    );
-    assert_eq!(
-        lv.left_at(&lay, p.track.right() + 2, 2),
-        lay.total_w - lay.body.width
-    );
+    assert_eq!(lv.hit(&lay, thumb.x + 2, hb.y + 3), Hit::HBar(BarHit::Thumb(2)));
+    assert_eq!(lv.hit(&lay, thumb.right() + 2, hb.y + 3), Hit::HBar(BarHit::PageForward));
+    assert_eq!(lv.left_at(&lay, p.track.right() + 2, 2), lay.total_w - lay.body.width);
     assert_eq!(lv.left_at(&lay, p.track.x, 2), 0);
     assert!(lv.hscroll(1000, &lay));
     assert_eq!(lv.left, lay.total_w - lay.body.width);
@@ -883,17 +688,10 @@ fn a_blue_header_lights_the_column_the_pointer_is_on() {
     let (left, lit, _) = band(&lv);
     assert_eq!(left, rest, "the other column stays at rest");
     assert_ne!(lit, rest, "the lit column's band");
-    assert!(
-        (lit >> 16 & 0xFF) > (lit & 0xFF) + 0x40,
-        "the lit column's band is orange"
-    );
+    assert!((lit >> 16 & 0xFF) > (lit & 0xFF) + 0x40, "the lit column's band is orange");
     lv.header.press(Some(1), false);
     let (_, _, top) = band(&lv);
-    assert_eq!(
-        top,
-        faces.pressed.down[0].1.argb(),
-        "the held column's shadow along its top"
-    );
+    assert_eq!(top, faces.pressed.down[0].1.argb(), "the held column's shadow along its top");
 }
 
 #[test]
@@ -907,16 +705,10 @@ fn the_sort_arrow_sits_after_the_title() {
     let cs = &theme.colors;
     let dx = lay.header.x - COL0_X;
     let dy = lay.header.y - HEADER_Y;
-    assert_eq!(
-        lay.header.x + HEADER_TEXT_X,
-        TITLE_X + dx,
-        "the title starts at the expected x"
-    );
+    assert_eq!(lay.header.x + HEADER_TEXT_X, TITLE_X + dx, "the title starts at the expected x");
     let title_w = text.measure("Name", false, theme.fonts.size_px);
-    let (ax, ay) = (
-        lay.header.x + HEADER_TEXT_X + title_w + ARROW_GAP,
-        lay.header.y + ARROW_BOX.1 - HEADER_Y,
-    );
+    let (ax, ay) =
+        (lay.header.x + HEADER_TEXT_X + title_w + ARROW_GAP, lay.header.y + ARROW_BOX.1 - HEADER_Y);
     assert_eq!((ax, ay), (ARROW_BOX.0 + dx, ARROW_BOX.1 + dy));
     let (arrow_w, arrow_h) = (ARROW_BOX.2, ARROW_BOX.3);
     for row in 0..arrow_h {
@@ -946,13 +738,7 @@ fn the_sort_arrow_sits_after_the_title() {
 fn a_right_aligned_sorted_column_puts_its_arrow_after_the_title() {
     crate::pins::fonts();
     let mut lv = view(0);
-    lv.columns = vec![
-        Column::new("Name", 180),
-        Column {
-            right: true,
-            ..Column::new("Size", 96)
-        },
-    ];
+    lv.columns = vec![Column::new("Name", 180), Column { right: true, ..Column::new("Size", 96) }];
     let r = Rect::new(0, 0, 400, 100);
     let inks = |lv: &ListView| {
         let (c, lay, theme) = render(lv, r);
@@ -968,18 +754,10 @@ fn a_right_aligned_sorted_column_puts_its_arrow_after_the_title() {
         (cols(cs.button_text), cols(cs.button_shadow))
     };
     let (title, _) = inks(&lv);
-    assert_eq!(
-        title.last(),
-        Some(&88),
-        "the unsorted title's last ink column"
-    );
+    assert_eq!(title.last(), Some(&88), "the unsorted title's last ink column");
     lv.sort = Some((1, true));
     let (title, arrow) = inks(&lv);
-    assert_eq!(
-        title.last(),
-        Some(&71),
-        "the sorted title's last ink column"
-    );
+    assert_eq!(title.last(), Some(&71), "the sorted title's last ink column");
     let arrow: Vec<i32> = arrow.into_iter().filter(|&x| x < 90).collect();
     assert_eq!(arrow, (82..89).collect::<Vec<_>>(), "the arrow's columns");
 }
@@ -992,25 +770,14 @@ fn blue_header_inks(sort: Option<(usize, bool)>) -> Vec<(Vec<i32>, Vec<i32>)> {
     let mut lv = view(0);
     lv.columns = vec![
         Column::new("Name", 180),
-        Column {
-            right: true,
-            ..Column::new("Size", 96)
-        },
+        Column { right: true, ..Column::new("Size", 96) },
         Column::new("Type", 120),
     ];
     lv.sort = sort;
     let r = Rect::new(0, 0, 500, 100);
     let lay = layout(&lv, r, &theme.look.controls_at_100());
     let mut c = Canvas::new(r.width as u32, r.height as u32);
-    draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &lv,
-        &lay,
-        None,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
     let y = lay.header.y;
     let ink = |x0: i32, w: i32, ink: u32| -> Vec<i32> {
         (x0..x0 + w)
@@ -1064,13 +831,7 @@ fn every_selected_row_gets_the_highlight() {
     let r = Rect::new(0, 0, 300, 200);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     lv.select(Some(1), &lay);
-    lv.selection.click(
-        3,
-        Mods {
-            ctrl: true,
-            shift: false,
-        },
-    );
+    lv.selection.click(3, Mods { ctrl: true, shift: false });
     let (c, lay, theme) = render(&lv, r);
     let cs = &theme.colors;
     let at = |c: &Canvas, k: i32| c.get(lay.body.x + NAME_X - 1, lay.body.y + k * ROW_H + 8);
@@ -1091,10 +852,7 @@ fn a_full_row_selection_highlights_every_column_in_highlight_text() {
     let r = Rect::new(0, 0, 300, 100);
     let mut pins = Vec::new();
     for full_row in [false, true] {
-        let mut lv = ListView {
-            full_row,
-            ..view(3)
-        };
+        let mut lv = ListView { full_row, ..view(3) };
         let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
         lv.select(Some(1), &lay);
         let (c, lay, theme) = render(&lv, r);
@@ -1107,10 +865,7 @@ fn a_full_row_selection_highlights_every_column_in_highlight_text() {
         let mut size =
             (lay.body.x + 120..end).flat_map(|x| (mid - 6..mid + 6).map(move |y| (x, y)));
         let black_ink = size.any(|(x, y)| c.get(x, y) == cs.button_text.argb());
-        assert_eq!(
-            black_ink, !full_row,
-            "the Size text leaves black for highlight text"
-        );
+        assert_eq!(black_ink, !full_row, "the Size text leaves black for highlight text");
         let row_0 = (lay.body.x + 120..end).all(|x| c.get(x, mid - ROW_H) != cs.hilight.argb());
         assert!(row_0, "an unselected row stays unlit");
         pins.push((format!("full_row {full_row}"), crate::pins::fnv(&c)));
@@ -1123,11 +878,7 @@ fn a_classic_list_without_the_keyboard_fills_its_selection_with_the_face_colour(
     crate::pins::fonts();
     let r = Rect::new(0, 0, 300, 100);
     for full_row in [false, true] {
-        let mut lv = ListView {
-            full_row,
-            inactive: true,
-            ..view(3)
-        };
+        let mut lv = ListView { full_row, inactive: true, ..view(3) };
         let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
         lv.select(Some(1), &lay);
         let (c, lay, theme) = render(&lv, r);
@@ -1137,25 +888,15 @@ fn a_classic_list_without_the_keyboard_fills_its_selection_with_the_face_colour(
         let name = c.get(lay.body.x + NAME_X - 1, mid);
         assert_eq!(name, cs.button_face.argb(), "full_row {full_row}: the name");
         let size = if full_row { cs.button_face } else { cs.window };
-        assert_eq!(
-            c.get(end - 1, mid),
-            size.argb(),
-            "full_row {full_row}: Size"
-        );
+        assert_eq!(c.get(end - 1, mid), size.argb(), "full_row {full_row}: Size");
         let row = (lay.body.x..end).flat_map(|x| (mid - 8..mid + 8).map(move |y| (x, y)));
-        let lit = row
-            .filter(|&(x, y)| c.get(x, y) == cs.hilight.argb())
-            .count();
+        let lit = row.filter(|&(x, y)| c.get(x, y) == cs.hilight.argb()).count();
         assert_eq!(lit, 0, "full_row {full_row}: no highlight left");
         let ink = (lay.body.x + 120..end)
             .any(|x| (mid - 6..mid + 6).any(|y| c.get(x, y) == cs.button_text.argb()));
         assert!(ink, "full_row {full_row}: the Size text is button text");
     }
-    let lv = ListView {
-        drop_row: Some(2),
-        inactive: true,
-        ..view(4)
-    };
+    let lv = ListView { drop_row: Some(2), inactive: true, ..view(4) };
     let (c, lay, theme) = render(&lv, r);
     let at = c.get(lay.body.x + NAME_X - 1, lay.body.y + 2 * ROW_H + 8);
     assert_eq!(at, theme.colors.hilight.argb(), "a drop target stays lit");
@@ -1173,20 +914,14 @@ fn scrolling_left_shifts_the_header_and_the_cells() {
     let theme = Theme::default();
     let black = theme.colors.button_text.argb();
     let ink = |c: &Canvas, y: i32| {
-        (lay.header.x..lay.header.right())
-            .find(|&x| c.get(x, y) == black)
-            .expect("the title's ink")
+        (lay.header.x..lay.header.right()).find(|&x| c.get(x, y) == black).expect("the title's ink")
     };
     let hy = lay.header.y + 8;
     assert_eq!(ink(&after, hy), ink(&before, hy) - 4);
     let ry = lay.body.y + 8;
     assert_eq!(ink(&after, ry), ink(&before, ry) - 4);
     for y in lay.header.y..lay.body.bottom() {
-        assert_eq!(
-            after.get(0, y),
-            theme.colors.button_shadow.argb(),
-            "frame at y {y}"
-        );
+        assert_eq!(after.get(0, y), theme.colors.button_shadow.argb(), "frame at y {y}");
     }
 }
 
@@ -1237,10 +972,7 @@ fn the_rename_box_hides_its_selection_while_its_window_is_inactive() {
     let b = lv.edit_rect(&lay, 1, &text, px);
     let lit = |active: bool| {
         let mut c = Canvas::new(r.width as u32, r.height as u32);
-        let p = Paint {
-            active,
-            ..classic_paint(&theme.colors, 1)
-        };
+        let p = Paint { active, ..classic_paint(&theme.colors, 1) };
         draw(&mut c, &text, &p, &lv, &lay, None, px);
         (b.x..b.right())
             .any(|x| (b.y..b.bottom()).any(|y| c.get(x, y) == theme.colors.hilight.argb()))
@@ -1256,10 +988,7 @@ fn check_rect_sits_8_px_in_and_3_px_down() {
     let r = Rect::new(0, 0, 300, 100);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     assert_eq!(lv.check_rect(&lay, 0), Rect::new(8, lay.body.y + 3, 13, 13));
-    assert_eq!(
-        lv.check_rect(&lay, 1),
-        Rect::new(8, lay.body.y + ROW_H + 3, 13, 13)
-    );
+    assert_eq!(lv.check_rect(&lay, 1), Rect::new(8, lay.body.y + ROW_H + 3, 13, 13));
 }
 
 #[test]
@@ -1291,16 +1020,9 @@ fn grown_text_grows_rows_and_group_headers() {
             "{pct}%: centred down the row as at 100%"
         );
         let mut c = Canvas::new(400, 200);
-        let p = Paint {
-            text: u,
-            ..classic_paint(cs, 1)
-        };
+        let p = Paint { text: u, ..classic_paint(cs, 1) };
         draw(&mut c, &text, &p, &lv, &lay, None, px);
-        assert_eq!(
-            c.get(b.x, b.y),
-            cs.button_shadow.argb(),
-            "{pct}%: the box's edge"
-        );
+        assert_eq!(c.get(b.x, b.y), cs.button_shadow.argb(), "{pct}%: the box's edge");
         let hx = b.right() + u.len(CHECK_TEXT_GAP);
         let top = lay.body.y + row_h;
         assert_eq!(c.get(hx, top), cs.hilight.argb(), "{pct}%");
@@ -1313,18 +1035,11 @@ fn grown_text_grows_rows_and_group_headers() {
 fn a_check_box_takes_the_looks_side() {
     let mut lv = view(3);
     lv.checks = Some(vec![false; 3]);
-    let cm = ControlMetrics {
-        check: 11,
-        ..ControlMetrics::CLASSIC
-    };
+    let cm = ControlMetrics { check: 11, ..ControlMetrics::CLASSIC };
     let lay = layout(&lv, Rect::new(0, 0, 300, 100), &cm);
     assert_eq!(lv.check_rect(&lay, 0), Rect::new(8, lay.body.y + 3, 11, 11));
     let y = lay.body.y + 3 + 10;
-    assert_eq!(
-        lv.hit(&lay, 8 + 10, y),
-        Hit::Check(0),
-        "the box's last column"
-    );
+    assert_eq!(lv.hit(&lay, 8 + 10, y), Hit::Check(0), "the box's last column");
     assert_eq!(lv.hit(&lay, 8 + 11, y), Hit::Row(0), "the row past it");
 }
 
@@ -1350,15 +1065,7 @@ fn a_layout_taken_at_another_top_still_draws_every_check_box() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
     let mut c = Canvas::new(r.width as u32, r.height as u32);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        &lv,
-        &lay,
-        None,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &lv, &lay, None, theme.fonts.size_px);
     let cr = lv.check_rect(&lay, 7);
     assert_eq!(cr, Rect::new(8, lay.body.y + 7 * ROW_H + 3, 13, 13));
     assert_eq!(c.get(cr.x + 6, cr.y + 6), theme.colors.window.argb());
@@ -1441,11 +1148,7 @@ fn a_held_blue_row_box_draws_pressed_and_ticks_on_the_release() {
     );
     lv.release_check(Hit::Check(0));
     assert_eq!(px(&lv, 1, 1), px(&ticked, 1, 1), "a ticked box at rest");
-    assert_eq!(
-        px(&lv, 6, 7),
-        0xFF00_0000 | faces.normal_checked.mark.unwrap().argb(),
-        "the tick"
-    );
+    assert_eq!(px(&lv, 6, 7), 0xFF00_0000 | faces.normal_checked.mark.unwrap().argb(), "the tick");
 }
 
 #[test]
@@ -1475,14 +1178,8 @@ fn draws_the_selected_name_on_the_highlight() {
 fn grouped() -> ListView {
     let mut lv = view(4);
     lv.groups = vec![
-        Group {
-            title: "LAN or High-Speed Internet".into(),
-            first: 0,
-        },
-        Group {
-            title: "Wizard".into(),
-            first: 2,
-        },
+        Group { title: "LAN or High-Speed Internet".into(), first: 0 },
+        Group { title: "Wizard".into(), first: 2 },
     ];
     lv
 }
@@ -1496,36 +1193,16 @@ fn group_headers_take_a_taller_row() {
     assert_eq!(at(0), Hit::Background, "the first group's header");
     assert_eq!(at(GROUP_H), Hit::Row(0));
     assert_eq!(at(GROUP_H + ROW_H), Hit::Row(1));
-    assert_eq!(
-        at(GROUP_H + 2 * ROW_H),
-        Hit::Background,
-        "the second header"
-    );
+    assert_eq!(at(GROUP_H + 2 * ROW_H), Hit::Background, "the second header");
     assert_eq!(at(2 * GROUP_H + 2 * ROW_H), Hit::Row(2));
     assert_eq!(at(2 * GROUP_H + 3 * ROW_H), Hit::Row(3));
-    assert_eq!(
-        at(2 * GROUP_H + 4 * ROW_H),
-        Hit::Background,
-        "past the last"
-    );
-    assert_eq!(
-        lv.hit(&lay, 10, lay.body.y + GROUP_H + 2 * ROW_H - 1),
-        Hit::Row(1)
-    );
+    assert_eq!(at(2 * GROUP_H + 4 * ROW_H), Hit::Background, "past the last");
+    assert_eq!(lv.hit(&lay, 10, lay.body.y + GROUP_H + 2 * ROW_H - 1), Hit::Row(1));
     assert_eq!(view(4).slots(), 4);
-    let plain = layout(
-        &view(4),
-        Rect::new(0, 0, 300, 200),
-        &ControlMetrics::CLASSIC,
-    );
+    let plain = layout(&view(4), Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC);
     assert_eq!(
         plain.rows,
-        layout(
-            &view(99),
-            Rect::new(0, 0, 300, 200),
-            &ControlMetrics::CLASSIC
-        )
-        .rows
+        layout(&view(99), Rect::new(0, 0, 300, 200), &ControlMetrics::CLASSIC).rows
     );
 }
 
@@ -1546,11 +1223,7 @@ fn a_borderless_list_lays_out_on_the_rect() {
     crate::pins::fonts();
     lv.frame = false;
     let (c, _, theme) = render(&lv, Rect::new(0, 0, 300, 200));
-    assert_ne!(
-        c.get(0, 0),
-        theme.colors.button_shadow.argb(),
-        "no sunken edge"
-    );
+    assert_ne!(c.get(0, 0), theme.colors.button_shadow.argb(), "no sunken edge");
 }
 
 #[test]
@@ -1575,10 +1248,7 @@ fn a_group_header_is_bold_over_the_gradient_rule() {
     );
     assert_eq!(c.get(lay.body.x, ly - 1), cs.window.argb());
     assert_eq!(c.get(lay.body.x, ly + 1), cs.window.argb());
-    assert_eq!(
-        c.get(lay.body.x + 1, lay.body.y + ROW_H + 8),
-        cs.window.argb()
-    );
+    assert_eq!(c.get(lay.body.x + 1, lay.body.y + ROW_H + 8), cs.window.argb());
 }
 
 #[test]
@@ -1589,11 +1259,7 @@ fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
     let mut got = Vec::new();
     for style in crate::glass::Style::ALL {
         for mode in crate::glass::Mode::ALL {
-            let g = crate::glass::Settings {
-                mode,
-                style,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, style, ..Default::default() };
             let theme = crate::interfaces::theme_with(
                 crate::interface::Interface::Glass,
                 Default::default(),
@@ -1602,12 +1268,7 @@ fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
             );
             let text = TextRenderer::load(&theme.fonts);
             let p = theme.paint();
-            let heading = p
-                .look
-                .style()
-                .and_then(|st| st.panes)
-                .expect("pane faces")
-                .heading;
+            let heading = p.look.style().and_then(|st| st.panes).expect("pane faces").heading;
             let lay = layout(&lv, r, &p.look.controls_at_100());
             for s in [1, 2] {
                 let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
@@ -1622,10 +1283,7 @@ fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
                 (title.y..title.bottom())
                     .any(|y| (title.x..title.right()).any(|x| c.get(x, y) == col.argb()))
             };
-            assert!(
-                inks(heading),
-                "{style:?} {mode:?}: the title is in the heading ink"
-            );
+            assert!(inks(heading), "{style:?} {mode:?}: the title is in the heading ink");
             assert!(
                 !inks(theme.colors.window_text),
                 "{style:?} {mode:?}: no stem of the title is in the text ink"
@@ -1642,25 +1300,16 @@ fn a_look_with_pane_faces_heads_a_group_as_the_grid_does() {
 #[test]
 fn a_header_at_the_top_pushes_its_own_rows_down() {
     let mut lv = view(10);
-    lv.groups = vec![Group {
-        title: "LAN or High-Speed Internet".into(),
-        first: 0,
-    }];
+    lv.groups = vec![Group { title: "LAN or High-Speed Internet".into(), first: 0 }];
     let r = Rect::new(0, 0, 300, 4 + HEADER_H + 5 * ROW_H);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     // The 31 px header slot against 17 px rows: four slots fill what held five rows.
     assert_eq!(lay.rows, 4);
-    assert_eq!(
-        lv.hit(&lay, 10, lay.body.y + GROUP_H + 2 * ROW_H + 3),
-        Hit::Row(2)
-    );
+    assert_eq!(lv.hit(&lay, 10, lay.body.y + GROUP_H + 2 * ROW_H + 3), Hit::Row(2));
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
     assert_eq!(lv.edit_rect(&lay, 0, &text, px).y, lay.body.y + GROUP_H);
-    assert_eq!(
-        lv.edit_rect(&lay, 1, &text, px).y,
-        lay.body.y + GROUP_H + ROW_H
-    );
+    assert_eq!(lv.edit_rect(&lay, 1, &text, px).y, lay.body.y + GROUP_H + ROW_H);
     lv.select(Some(4), &lay);
     assert_eq!(lv.top, 1, "row 4 sits below the header at top 0");
     // Past the group's start its header is gone.
@@ -1785,10 +1434,7 @@ fn a_bar_cell_fills_its_share_in_every_look_and_scale() {
                     .map_or(0, |x| x + 1 - cell_x - CELL_X * s)
             };
             let full = filled(0);
-            assert!(
-                full > 96 * s && full <= 108 * s,
-                "{i:?} x{s}: the full bar {full}"
-            );
+            assert!(full > 96 * s && full <= 108 * s, "{i:?} x{s}: the full bar {full}");
             assert!(
                 (filled(1) - full / 2).abs() <= 8 * s,
                 "{i:?} x{s}: half the bar, {} of {full}",
@@ -1802,10 +1448,7 @@ fn a_bar_cell_fills_its_share_in_every_look_and_scale() {
             );
             let clear = |y: i32| (cell_x..cell_x + 120 * s).all(|x| c.get(x, y) == window);
             assert!(clear(body.y + 2 * s), "{i:?} x{s}: clear above the bar");
-            assert!(
-                clear(body.y + row_h - 3 * s),
-                "{i:?} x{s}: clear below the bar"
-            );
+            assert!(clear(body.y + row_h - 3 * s), "{i:?} x{s}: clear below the bar");
             pins.push((format!("{i:?} @{s}"), fnv(&c)));
         }
     }
@@ -1851,11 +1494,7 @@ fn icon_rows_grow_their_icons_with_the_text_and_names_clear_them() {
                         })
                         .collect()
                 };
-                assert_eq!(
-                    rows(true).icon_slot(cm.text),
-                    ICON_PX,
-                    "{at}: a plain Vec<Row>"
-                );
+                assert_eq!(rows(true).icon_slot(cm.text), ICON_PX, "{at}: a plain Vec<Row>");
                 let lv = |label| ListView {
                     columns: vec![Column::new("Program", 200)],
                     rows: IconRows::from(rows(label)),
@@ -1902,11 +1541,7 @@ fn icon_rows_grow_their_icons_with_the_text_and_names_clear_them() {
                     let iy = band.y + (band.height - icon * s) / 2;
                     assert_eq!(inked[0], (ix, iy), "{at} row {k}: the icon's corner");
                     let tx = (lay.body.x + name_x(icon)) * s;
-                    assert_eq!(
-                        tx - (ix + icon * s),
-                        2 * s,
-                        "{at} row {k}: 2 px past the icon"
-                    );
+                    assert_eq!(tx - (ix + icon * s), 2 * s, "{at} row {k}: 2 px past the icon");
                     let name_ink = (band.y..band.bottom())
                         .flat_map(|y| (band.x..tx).map(move |x| (x, y)))
                         .filter(|&(x, y)| c.get(x, y) != bare.get(x, y))
@@ -1935,15 +1570,7 @@ fn a_classic_header_draws_its_held_and_sorted_titles_at_both_scales() {
     for s in [1, 2] {
         let draw_at = |lv: &ListView| {
             let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
-            draw(
-                &mut c,
-                &text,
-                &classic_paint(cs, s),
-                lv,
-                &lay,
-                None,
-                theme.fonts.size_px,
-            );
+            draw(&mut c, &text, &classic_paint(cs, s), lv, &lay, None, theme.fonts.size_px);
             c
         };
         let head = lay.header.scaled(s);
@@ -1963,11 +1590,7 @@ fn a_classic_header_draws_its_held_and_sorted_titles_at_both_scales() {
         for c in [&held, &held_sorted] {
             assert_eq!(c.get(head.x, head.y), cs.button_shadow.argb(), "x{s}");
             let bottom = head.bottom() - 1;
-            assert_eq!(
-                c.get(head.x + 4 * s, bottom),
-                cs.button_shadow.argb(),
-                "x{s}"
-            );
+            assert_eq!(c.get(head.x + 4 * s, bottom), cs.button_shadow.argb(), "x{s}");
         }
         assert_eq!(
             ink(&held).unwrap(),
@@ -1984,12 +1607,9 @@ fn a_classic_header_draws_its_held_and_sorted_titles_at_both_scales() {
             arrow(&sorted).unwrap() + s,
             "x{s}: the arrow follows the held title"
         );
-        for (name, c) in [
-            ("rest", &rest),
-            ("sorted", &sorted),
-            ("held", &held),
-            ("held sorted", &held_sorted),
-        ] {
+        for (name, c) in
+            [("rest", &rest), ("sorted", &sorted), ("held", &held), ("held sorted", &held_sorted)]
+        {
             pins.push((format!("{name} @{s}"), fnv(c)));
         }
     }
@@ -2011,22 +1631,10 @@ fn icon_rows_given_no_icons_set_their_names_past_no_icon_column() {
     bare.select(Some(0), &lay);
     let mut c = Canvas::new(r.width as u32, r.height as u32);
     let paint = classic_paint(&theme.colors, 1);
-    draw(
-        &mut c,
-        &text,
-        &paint,
-        &bare,
-        &lay,
-        None,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &paint, &bare, &lay, None, theme.fonts.size_px);
     let at = |x: i32| c.get(lay.body.x + x, lay.body.y + 8);
     assert_eq!(at(ICON_X - 1), theme.colors.window.argb());
-    assert_eq!(
-        at(ICON_X),
-        theme.colors.hilight.argb(),
-        "the highlight starts 2 px in"
-    );
+    assert_eq!(at(ICON_X), theme.colors.hilight.argb(), "the highlight starts 2 px in");
     let name = bare.name_rect(&lay, 0, &text, theme.fonts.size_px);
     assert_eq!(name.x, lay.body.x + ICON_X, "the name box 2 px in");
 }
@@ -2072,23 +1680,11 @@ fn a_black_outlined_icon_gets_a_light_halo_on_a_dark_list_only() {
                     }]),
                     ..ListView::default()
                 };
-                let frame = Rect::new(
-                    0,
-                    0,
-                    base.text.len(220),
-                    cm.list_header + cm.text.len(ROW_H) + 4,
-                );
+                let frame =
+                    Rect::new(0, 0, base.text.len(220), cm.list_header + cm.text.len(ROW_H) + 4);
                 let lay = layout(&lv, frame, &cm);
                 let mut c = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
-                draw(
-                    &mut c,
-                    text,
-                    &theme.paint(),
-                    &lv,
-                    &lay,
-                    None,
-                    theme.fonts.size_px,
-                );
+                draw(&mut c, text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
                 let ix = (lay.body.x + ICON_X) * s;
                 let iy = lay.body.y * s + (lay.row_h() * s - n) / 2;
                 let ring = c.get(ix, iy + n / 2);
@@ -2097,11 +1693,7 @@ fn a_black_outlined_icon_gets_a_light_halo_on_a_dark_list_only() {
                     dark,
                     "{at}: a halo only on the dark list"
                 );
-                assert_eq!(
-                    c.get(ix + s, iy + n / 2),
-                    0xFF00_0000,
-                    "{at}: the outline stays black"
-                );
+                assert_eq!(c.get(ix + s, iy + n / 2), 0xFF00_0000, "{at}: the outline stays black");
                 hashes.push((at, crate::pins::fnv(&c)));
             }
         }
@@ -2118,10 +1710,7 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
     let r = Rect::new(0, 0, 300, 120);
     let mut got = Vec::new();
     for mode in crate::glass::Mode::ALL {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let theme = crate::interfaces::theme_with(
             crate::interface::Interface::Glass,
             Default::default(),
@@ -2145,33 +1734,19 @@ fn a_list_without_rows_draws_its_note_atop_the_body_and_rows_hide_it() {
     let inked = (band.y..band.bottom()).any(|y| (band.x..band.right()).any(|x| c.get(x, y) == ink));
     assert!(inked, "the note is drawn in its band");
     let (bare, ..) = render(&view(0), r);
-    let below = Rect::new(
-        lay.body.x,
-        band.bottom(),
-        lay.body.width,
-        lay.body.bottom() - band.bottom(),
-    );
+    let below =
+        Rect::new(lay.body.x, band.bottom(), lay.body.width, lay.body.bottom() - band.bottom());
     for y in below.y..below.bottom() {
         for x in below.x..below.right() {
-            assert_eq!(
-                c.get(x, y),
-                bare.get(x, y),
-                "nothing under the note's band at ({x}, {y})"
-            );
+            assert_eq!(c.get(x, y), bare.get(x, y), "nothing under the note's band at ({x}, {y})");
         }
     }
     let mut full = view(1);
     full.note = Some(msg.into());
-    assert_eq!(
-        render(&full, r).0.pixels,
-        render(&view(1), r).0.pixels,
-        "a row hides the note"
-    );
+    assert_eq!(render(&full, r).0.pixels, render(&view(1), r).0.pixels, "a row hides the note");
     let mut tree = Tree::window("Network Connections", (300, 120));
     lv.access(&lay, &mut tree, access::ROOT, "list", "List");
-    let said = tree
-        .nodes()
-        .any(|(_, n)| n.role() == Role::Label && n.value() == Some(msg));
+    let said = tree.nodes().any(|(_, n)| n.role() == Role::Label && n.value() == Some(msg));
     assert!(said, "a reader hears the note");
 }
 
@@ -2180,34 +1755,14 @@ fn tree_step_opens_closes_and_walks_the_tree() {
     let mut lv = tree_sample();
     let step = |lv: &ListView<TreeRows>, row, open| lv.tree_step(row, open);
     assert_eq!(step(&lv, 5, true), Some(TreeStep::Toggle(5)), "Right opens");
-    assert_eq!(
-        step(&lv, 0, true),
-        Some(TreeStep::Select(1)),
-        "Right enters"
-    );
+    assert_eq!(step(&lv, 0, true), Some(TreeStep::Select(1)), "Right enters");
     assert_eq!(step(&lv, 2, true), None, "Right on a leaf");
-    assert_eq!(
-        step(&lv, 1, false),
-        Some(TreeStep::Toggle(1)),
-        "Left closes"
-    );
-    assert_eq!(
-        step(&lv, 3, false),
-        Some(TreeStep::Select(1)),
-        "Left to the parent"
-    );
-    assert_eq!(
-        step(&lv, 4, false),
-        Some(TreeStep::Select(0)),
-        "past the siblings' children"
-    );
+    assert_eq!(step(&lv, 1, false), Some(TreeStep::Toggle(1)), "Left closes");
+    assert_eq!(step(&lv, 3, false), Some(TreeStep::Select(1)), "Left to the parent");
+    assert_eq!(step(&lv, 4, false), Some(TreeStep::Select(0)), "past the siblings' children");
     assert_eq!(step(&lv, 5, false), None, "a closed root has no parent");
     lv.rows[3].1.open = Some(true);
-    assert_eq!(
-        step(&lv, 3, true),
-        None,
-        "an open branch with no children shown"
-    );
+    assert_eq!(step(&lv, 3, true), None, "an open branch with no children shown");
     assert_eq!(view(3).tree_step(0, true), None, "a flat list");
 }
 
@@ -2218,29 +1773,13 @@ fn expander_at_hits_a_branchs_cell_and_misses_its_name() {
     let mid = |row: i32| lay.body.y + row * ROW_H + ROW_H / 2;
     let x = lay.body.x;
     assert_eq!(lv.expander_at(&lay, x + 9, mid(0)), Some(0));
-    assert_eq!(
-        lv.expander_at(&lay, x + 2 + 16 + 7, mid(1)),
-        Some(1),
-        "one level in"
-    );
-    assert_eq!(
-        lv.expander_at(&lay, x + 9, mid(1)),
-        None,
-        "the parent's cell"
-    );
+    assert_eq!(lv.expander_at(&lay, x + 2 + 16 + 7, mid(1)), Some(1), "one level in");
+    assert_eq!(lv.expander_at(&lay, x + 9, mid(1)), None, "the parent's cell");
     assert_eq!(lv.expander_at(&lay, x + 2 + 32 + 7, mid(2)), None, "a leaf");
     let name = lv.name_rect(&lay, 1, &TextRenderer::load(&FontConfig::default()), 11);
-    assert_eq!(
-        name.x + 2,
-        x + name_x(ICON_PX) + 32,
-        "the name past indent and cell"
-    );
+    assert_eq!(name.x + 2, x + name_x(ICON_PX) + 32, "the name past indent and cell");
     assert_eq!(lv.expander_at(&lay, name.x + 4, mid(1)), None, "the name");
-    assert_eq!(
-        lv.hit(&lay, x + 9, mid(0)),
-        Hit::Row(0),
-        "the cell is still the row"
-    );
+    assert_eq!(lv.hit(&lay, x + 9, mid(0)), Hit::Row(0), "the cell is still the row");
 }
 
 #[test]
@@ -2278,19 +1817,13 @@ fn a_branch_row_offers_the_toggle_a_reader_clicks_on_its_expander() {
     let (terminal, open) = row("Terminal");
     let (files, closed) = row("Files");
     let (top, leaf) = row("top");
-    let box_name = |row| {
-        tree.get(Tree::id_of(row, "expander"))
-            .and_then(|n| n.label())
-    };
+    let box_name = |row| tree.get(Tree::id_of(row, "expander")).and_then(|n| n.label());
     assert_eq!(box_name(terminal), Some("Collapse Terminal"));
     assert_eq!(box_name(files), Some("Expand Files"));
     assert!(open.supports_action(accesskit::Action::Collapse));
     assert!(!open.supports_action(accesskit::Action::Expand));
     assert!(closed.supports_action(accesskit::Action::Expand));
-    assert!(
-        !leaf.supports_action(accesskit::Action::Expand),
-        "a leaf has nothing to open"
-    );
+    assert!(!leaf.supports_action(accesskit::Action::Expand), "a leaf has nothing to open");
     let mut p = Published::default();
     p.update(tree);
     let at = |node, act| match p.route(Request { node, act }) {
@@ -2301,11 +1834,7 @@ fn a_branch_row_offers_the_toggle_a_reader_clicks_on_its_expander() {
         let (x, y) = at(node, act).expect("the toggle lands on the row's expander");
         assert_eq!(lv.expander_at(&lay, x as i32, y as i32), Some(i));
     }
-    assert_eq!(
-        at(files, Act::Collapse),
-        None,
-        "a closed row does not collapse"
-    );
+    assert_eq!(at(files, Act::Collapse), None, "a closed row does not collapse");
     assert_eq!(at(top, Act::Expand), None);
     let triangle = Tree::id_of(files, "expander");
     let (x, y) = at(triangle, Act::Click).expect("a click on the triangle lands");
@@ -2348,21 +1877,14 @@ fn collapse_scrolls_an_expander_scrolled_out_sideways_back_in_and_lands_on_it() 
         let terminal = tree.find(Role::ListBoxOption, "Terminal").unwrap();
         let mut p = Published::default();
         p.update(tree);
-        p.route(Request {
-            node: terminal,
-            act: Act::Collapse,
-        })
+        p.route(Request { node: terminal, act: Act::Collapse })
     };
     let Route::Reveal { reveal, then: true } = route(&lv) else {
         panic!("the row shows and its expander doesn't: {:?}", route(&lv));
     };
     assert_eq!(reveal.row, 0);
     assert!(lv.reveal(reveal.row, &lay), "the list scrolls sideways");
-    assert_eq!(
-        lv.left_in(&lay),
-        2,
-        "the expander's left edge meets the body's"
-    );
+    assert_eq!(lv.left_in(&lay), 2, "the expander's left edge meets the body's");
     let Route::Act(t) = route(&lv) else {
         panic!("the expander shows: {:?}", route(&lv));
     };
@@ -2395,15 +1917,7 @@ fn a_tree_draws_expanders_and_indents_down_the_first_column() {
             let lay = layout(&lv, frame, &cm);
             assert_eq!(lay.rows, 6, "{at}: every row shows");
             let mut c = Canvas::new((frame.width * s) as u32, (frame.height * s) as u32);
-            draw(
-                &mut c,
-                text,
-                &theme.paint(),
-                &lv,
-                &lay,
-                None,
-                theme.fonts.size_px,
-            );
+            draw(&mut c, text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
             let window = theme.colors.window.argb();
             let cell = |row: i32, depth: i32| {
                 let x = (lay.body.x + ICON_X + 16 * depth) * s;
@@ -2421,11 +1935,7 @@ fn a_tree_draws_expanders_and_indents_down_the_first_column() {
                 let y = (lay.body.y + row * ROW_H + ROW_H / 2) * s;
                 (0..c.width as i32).find(|&x| c.get(x, y) == INK)
             };
-            assert_eq!(
-                icon_x(4),
-                icon_x(1),
-                "{at}: a leaf's icon under its sibling's"
-            );
+            assert_eq!(icon_x(4), icon_x(1), "{at}: a leaf's icon under its sibling's");
             assert_eq!(
                 icon_x(1),
                 Some((lay.body.x + ICON_X + 32) * s),
@@ -2435,19 +1945,13 @@ fn a_tree_draws_expanders_and_indents_down_the_first_column() {
                 let shadow = theme.colors.button_shadow.argb();
                 let ink = theme.colors.button_text.argb();
                 for (row, depth, open) in [(0, 0, true), (5, 0, false)] {
-                    let (cx, mid) = (
-                        cell(row, depth).x + 7 * s,
-                        cell(row, depth).y + ROW_H * s / 2,
-                    );
+                    let (cx, mid) =
+                        (cell(row, depth).x + 7 * s, cell(row, depth).y + ROW_H * s / 2);
                     assert_eq!(c.get(cx - 4 * s, mid), shadow, "{at}: row {row}'s ring");
                     assert_eq!(c.get(cx + 4 * s, mid), shadow, "{at}: row {row}'s ring");
                     assert_eq!(c.get(cx - 2 * s, mid), ink, "{at}: row {row}'s minus");
                     let plus = c.get(cx, mid - 2 * s);
-                    assert_eq!(
-                        plus == ink,
-                        !open,
-                        "{at}: row {row}'s plus only while closed"
-                    );
+                    assert_eq!(plus == ink, !open, "{at}: row {row}'s plus only while closed");
                 }
             }
             hashes.push((at, crate::pins::fnv(&c)));
@@ -2473,10 +1977,7 @@ fn a_list_with_check_boxes_draws_no_tree() {
     assert_eq!(lv.tree_step(0, true), None);
     assert_eq!(lv.tree_step(2, false), None);
     let text = TextRenderer::load(&FontConfig::default());
-    assert_eq!(
-        lv.name_rect(&lay, 2, &text, 11),
-        flat.name_rect(&lay, 2, &text, 11)
-    );
+    assert_eq!(lv.name_rect(&lay, 2, &text, 11), flat.name_rect(&lay, 2, &text, 11));
     let theme = Theme::default();
     let drawn = |draw_one: &dyn Fn(&mut Canvas)| {
         let mut c = Canvas::new(300, 200);
@@ -2503,12 +2004,7 @@ fn movable() -> ListView {
         rows: (0..3)
             .map(|i| Row {
                 icon: None,
-                cells: vec![
-                    format!("file{i}"),
-                    "1 KB".into(),
-                    "Text".into(),
-                    "Today".into(),
-                ],
+                cells: vec![format!("file{i}"), "1 KB".into(), "Text".into(), "Today".into()],
             })
             .collect(),
         reorder: true,
@@ -2538,10 +2034,7 @@ fn a_title_wiggled_less_than_the_move_distance_is_still_a_click() {
     let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
     lv.header.press(Some(1), false);
     lv.press_header(1, 80);
-    assert!(
-        !lv.drag_header(&lay, 80 + MOVE_PX - 1),
-        "a wiggle draws nothing new"
-    );
+    assert!(!lv.drag_header(&lay, 80 + MOVE_PX - 1), "a wiggle draws nothing new");
     assert_eq!(lv.header.release(), Some(1), "the release on it clicks");
     assert_eq!(lv.drop_header(), None);
     assert_eq!(lv.moving, None);
@@ -2553,10 +2046,7 @@ fn a_title_dragged_past_the_move_distance_follows_and_its_release_sorts_nothing(
     let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
     lv.header.press(Some(1), false);
     lv.press_header(1, 80);
-    assert!(
-        lv.drag_header(&lay, 80 + MOVE_PX + 1),
-        "the title goes live"
-    );
+    assert!(lv.drag_header(&lay, 80 + MOVE_PX + 1), "the title goes live");
     assert!(lv.moving.is_some_and(|m| m.live));
     assert!(lv.drag_header(&lay, 90), "the ghost follows");
     assert!(!lv.drag_header(&lay, 90), "the same spot draws nothing new");
@@ -2622,10 +2112,7 @@ fn esc_and_a_lost_pointer_drop_a_held_title_where_it_was() {
 
 #[test]
 fn a_scrolled_list_at_twice_the_text_drops_at_its_drawn_edges() {
-    let cm = ControlMetrics {
-        text: TextUnits::new(22, 11),
-        ..ControlMetrics::CLASSIC
-    };
+    let cm = ControlMetrics { text: TextUnits::new(22, 11), ..ControlMetrics::CLASSIC };
     let mut lv = movable();
     lv.left = 50;
     let lay = layout(&lv, MOVE_R, &cm);
@@ -2646,10 +2133,7 @@ fn a_drop_edge_scrolled_just_out_of_the_header_marks_the_header_end() {
     crate::pins::fonts();
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let cm = ControlMetrics {
-        text: TextUnits::new(22, 11),
-        ..ControlMetrics::CLASSIC
-    };
+    let cm = ControlMetrics { text: TextUnits::new(22, 11), ..ControlMetrics::CLASSIC };
     let mut lv = movable();
     lv.left = 125;
     let lay = layout(&lv, MOVE_R, &cm);
@@ -2659,25 +2143,13 @@ fn a_drop_edge_scrolled_just_out_of_the_header_marks_the_header_end() {
     lv.drag_header(&lay, lay.header.x + 10);
     assert_eq!(lv.move_gap(&lay), Some(1), "after Name");
     let mut c = Canvas::new(MOVE_R.width as u32, MOVE_R.height as u32);
-    draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &lv,
-        &lay,
-        None,
-        theme.fonts.size_px,
-    );
+    draw(&mut c, &text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
     let ink = theme.colors.window_text.argb();
     let head = lay.header;
     let marked: Vec<i32> = (head.x..head.right())
         .filter(|&x| (head.y..head.bottom()).all(|y| c.get(x, y) == ink))
         .collect();
-    assert_eq!(
-        marked,
-        [head.x, head.x + 1],
-        "the mark at the header's left end"
-    );
+    assert_eq!(marked, [head.x, head.x + 1], "the mark at the header's left end");
 }
 
 #[test]
@@ -2693,15 +2165,7 @@ fn a_held_title_in_a_header_squeezed_narrower_than_the_mark_drops_nowhere_and_dr
     let mut c = Canvas::new(MOVE_R.width as u32, MOVE_R.height as u32);
     for w in [1, 0] {
         lay.header.width = w;
-        draw(
-            &mut c,
-            &text,
-            &theme.paint(),
-            &lv,
-            &lay,
-            None,
-            theme.fonts.size_px,
-        );
+        draw(&mut c, &text, &theme.paint(), &lv, &lay, None, theme.fonts.size_px);
         lv.drag_header(&lay, lay.header.x + 100);
         assert_eq!(lv.move_gap(&lay), None, "{w} px wide");
     }
@@ -2749,18 +2213,13 @@ fn a_columns_figure_shows_after_its_title_and_reads_as_the_headers_description()
     let lay = layout(&lv, MOVE_R, &ControlMetrics::CLASSIC);
     let mut t = Tree::window("list", (220, 80));
     lv.access(&lay, &mut t, crate::access::ROOT, "list", "List");
-    let size = t
-        .find(Role::ColumnHeader, "Size")
-        .expect("named by its title");
+    let size = t.find(Role::ColumnHeader, "Size").expect("named by its title");
     assert_eq!(t.get(size).unwrap().description(), Some("34%"));
     let row = (t.nodes())
         .find(|(_, n)| n.role() == Role::ListBoxOption)
         .map(|(_, n)| n.description().unwrap_or_default().to_string())
         .unwrap();
-    assert!(
-        row.starts_with("Size: 4 KB"),
-        "a row names the column alone: {row}"
-    );
+    assert!(row.starts_with("Size: 4 KB"), "a row names the column alone: {row}");
 }
 
 #[test]
@@ -2784,11 +2243,7 @@ fn the_header_is_a_group_of_column_headers_in_their_order() {
                 let n = t.get(k).unwrap();
                 assert_eq!(n.role(), Role::ColumnHeader);
                 assert_eq!(n.supports_action(Action::Click), lv.sorts);
-                (
-                    n.label().unwrap_or_default().to_string(),
-                    n.sort_direction(),
-                    k,
-                )
+                (n.label().unwrap_or_default().to_string(), n.sort_direction(), k)
             })
             .collect::<Vec<_>>()
     };
@@ -2948,25 +2403,15 @@ fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
     let mut got = Vec::new();
     for (mode, on_box) in [
         (crate::glass::Mode::Light, None),
-        (
-            crate::glass::Mode::Dark,
-            Some(crate::glass::DARK_DIMMED_ON_SELECTION),
-        ),
+        (crate::glass::Mode::Dark, Some(crate::glass::DARK_DIMMED_ON_SELECTION)),
     ] {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let theme = crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         let lay = layout(&lv, r, &theme.look.controls_at_100());
         lv.select(Some(0), &lay);
         for (active, s) in [true, false].into_iter().flat_map(|a| [(a, 1), (a, 2)]) {
             lv.inactive = !active;
-            let p = Paint {
-                s,
-                active,
-                ..theme.paint()
-            };
+            let p = Paint { s, active, ..theme.paint() };
             let px = theme.fonts.size_px * s as u32;
             let mut c = Canvas::new((r.width * s) as u32, (r.height * s) as u32);
             draw(&mut c, &text, &p, &lv, &lay, None, px);
@@ -2998,10 +2443,7 @@ fn dark_glass_lightens_a_greyed_row_on_its_selection_box() {
                 None => {
                     let keeps_grey =
                         |r: Rect| pixels(r).any(|(x, y)| c.get(x, y) == p.cs.gray_text.argb());
-                    assert!(
-                        keeps_grey(detail(0)),
-                        "{at}: the selected row keeps gray_text"
-                    );
+                    assert!(keeps_grey(detail(0)), "{at}: the selected row keeps gray_text");
                 }
             }
         }
@@ -3017,11 +2459,9 @@ fn an_inactive_pick_keeps_the_highlight_where_the_face_is_the_window() {
     let r = Rect::new(0, 0, 300, 100);
     let lay = layout(&lv, r, &ControlMetrics::CLASSIC);
     lv.select(Some(0), &lay);
-    for (name, lit) in [
-        ("High Contrast Black", true),
-        ("High Contrast White", true),
-        ("Reprise Standard", false),
-    ] {
+    for (name, lit) in
+        [("High Contrast Black", true), ("High Contrast White", true), ("Reprise Standard", false)]
+    {
         let cs = crate::schemes::scheme(name).expect("a scheme");
         let mut c = Canvas::new(300, 100);
         draw(&mut c, &text, &classic_paint(&cs, 1), &lv, &lay, None, 11);
@@ -3056,27 +2496,16 @@ fn a_list_scrolled_to_its_end_draws_from_the_row_that_fills_the_body_after_it_gr
     let tall = layout(&lv, r, &cm);
     assert_eq!(tall.scrollbar, None, "every row fits");
     let (x, y) = (tall.body.x + 10, tall.body.y + 3);
-    assert_eq!(
-        lv.hit(&tall, x, y),
-        Hit::Row(0),
-        "the first row tops the body"
-    );
+    assert_eq!(lv.hit(&tall, x, y), Hit::Row(0), "the first row tops the body");
     let drawn = |lv: &ListView| {
         let mut c = Canvas::new(r.width as u32, r.height as u32);
         draw(&mut c, &text, &paint, lv, &layout(lv, r, &cm), None, 11);
         c
     };
-    assert!(
-        drawn(&lv) == drawn(&view(30)),
-        "drawn as a list never scrolled"
-    );
+    assert!(drawn(&lv) == drawn(&view(30)), "drawn as a list never scrolled");
 
     let mid = layout(&lv, Rect::new(0, 0, 200, 300), &cm);
-    assert_eq!(
-        lv.top_in(&mid),
-        30 - mid.rows,
-        "the last row still ends the body"
-    );
+    assert_eq!(lv.top_in(&mid), 30 - mid.rows, "the last row still ends the body");
     assert!(lv.scroll(-1, &mid), "the wheel moves up from there");
     assert_eq!(lv.top, 30 - mid.rows - 1);
 }
@@ -3101,15 +2530,9 @@ fn a_cut_cell_tips_its_whole_text_and_an_uncut_one_none() {
     assert_eq!(tip(size_x, short.y + 2), None, "1 KB fits");
 
     assert!(lv.rest_at(&lay, size_x, cut.y + 2, &text, px));
-    assert!(
-        !lv.rest_at(&lay, size_x + 3, cut.y + 4, &text, px),
-        "the same cell keeps its rest"
-    );
+    assert!(!lv.rest_at(&lay, size_x + 3, cut.y + 4, &text, px), "the same cell keeps its rest");
     let offered = |lv: &ListView| render(lv, r).0.take_offer();
-    let whole = ReportedTip {
-        text: VERSION.into(),
-        at: (size_x, cut.y + 2),
-    };
+    let whole = ReportedTip { text: VERSION.into(), at: (size_x, cut.y + 2) };
     assert_eq!(offered(&lv), Some(whole));
     assert!(lv.rest_at(&lay, size_x, short.y + 2, &text, px));
     assert_eq!(offered(&lv), None);
@@ -3120,10 +2543,7 @@ fn a_cut_name_keeps_its_rows_mark_whole() {
     const MARK: &str = " (not found)";
     let text = TextRenderer::load(&FontConfig::default());
     let px = Theme::default().fonts.size_px;
-    let row = |name: &str| Row {
-        icon: None,
-        cells: vec![name.into()],
-    };
+    let row = |name: &str| Row { icon: None, cells: vec![name.into()] };
     let marked = format!("Nextcloud Desktop Client{MARK}");
     let lv = ListView {
         columns: vec![Column::new("Startup Item", 160)],
@@ -3136,20 +2556,12 @@ fn a_cut_name_keeps_its_rows_mark_whole() {
     let lay = layout(&lv, Rect::new(0, 0, 220, 100), &ControlMetrics::CLASSIC);
     let shown = |i: usize| {
         let name = lv.rows.cell(i, 0).into_owned();
-        lv.cut_name(&name, i, lv.name_room(&lay, i).1, &text, px)
-            .text
-            .into_owned()
+        lv.cut_name(&name, i, lv.name_room(&lay, i).1, &text, px).text.into_owned()
     };
     let cut = shown(0);
-    assert!(
-        cut.starts_with("Nextcloud") && cut.ends_with(&format!("...{MARK}")),
-        "{cut}"
-    );
+    assert!(cut.starts_with("Nextcloud") && cut.ends_with(&format!("...{MARK}")), "{cut}");
     let plain = shown(1);
-    assert!(
-        plain.starts_with("A long") && plain.ends_with("..."),
-        "{plain}"
-    );
+    assert!(plain.starts_with("A long") && plain.ends_with("..."), "{plain}");
 }
 
 #[test]

@@ -163,13 +163,11 @@ impl Helper {
                 },
             )?
         };
-        std::thread::Builder::new()
-            .name("x11-helper".into())
-            .spawn(move || {
-                if let Err(e) = run(display, cookie, (&rx, recount), &back, &census_base) {
-                    log::warn!("X11 focus connection: {e}");
-                }
-            })?;
+        std::thread::Builder::new().name("x11-helper".into()).spawn(move || {
+            if let Err(e) = run(display, cookie, (&rx, recount), &back, &census_base) {
+                log::warn!("X11 focus connection: {e}");
+            }
+        })?;
         Ok(Helper { tx, census })
     }
 
@@ -185,10 +183,7 @@ impl Helper {
 
 /// The pid X-Resource records for the client that created `window`.
 pub(super) fn client_pid(conn: &RustConnection, window: u32) -> Option<u32> {
-    let spec = res::ClientIdSpec {
-        client: window,
-        mask: res::ClientIdMask::LOCAL_CLIENT_PID,
-    };
+    let spec = res::ClientIdSpec { client: window, mask: res::ClientIdMask::LOCAL_CLIENT_PID };
     let reply = conn.res_query_client_ids(&[spec]).ok()?.reply().ok()?;
     local_pid(reply.ids.iter())
 }
@@ -224,9 +219,7 @@ fn run(
     let conn = Arc::new(connect(display, cookie)?);
     let root = conn.setup().roots[0].root;
     listen_for_bells(&conn);
-    let can_count = conn
-        .extension_information(res::X11_EXTENSION_NAME)?
-        .is_some();
+    let can_count = conn.extension_information(res::X11_EXTENSION_NAME)?.is_some();
     if !can_count {
         log::warn!("Xwayland has no X-Resource; it keeps running once started");
     }
@@ -247,10 +240,7 @@ fn run(
         vert: atom(b"_NET_WM_STATE_MAXIMIZED_VERT")?,
         horz: atom(b"_NET_WM_STATE_MAXIMIZED_HORZ")?,
     };
-    let started = [
-        atom(b"_NET_STARTUP_INFO_BEGIN")?,
-        atom(b"_NET_STARTUP_INFO")?,
-    ];
+    let started = [atom(b"_NET_STARTUP_INFO_BEGIN")?, atom(b"_NET_STARTUP_INFO")?];
     {
         let (conn, back) = (conn.clone(), back.clone());
         std::thread::Builder::new()
@@ -280,14 +270,7 @@ fn run(
     // The `Xft.dpi` value the resources had before the first `Req::Dpi(Some)` wrote one.
     let mut user_dpi: Option<Option<String>> = None;
     let wm_window = conn
-        .get_property(
-            false,
-            root,
-            atom(b"_NET_SUPPORTING_WM_CHECK")?,
-            AtomEnum::WINDOW,
-            0,
-            1,
-        )?
+        .get_property(false, root, atom(b"_NET_SUPPORTING_WM_CHECK")?, AtomEnum::WINDOW, 0, 1)?
         .reply()?
         .value32()
         .and_then(|mut v| v.next());
@@ -350,16 +333,9 @@ fn run(
             counted = Instant::now();
             let clients = conn.res_query_clients()?.reply()?.clients;
             let clients = clients.iter().map(|c| (c.resource_base, c.resource_mask));
-            let own = [
-                conn.setup().resource_id_base,
-                census_base.load(Ordering::Relaxed),
-            ];
+            let own = [conn.setup().resource_id_base, census_base.load(Ordering::Relaxed)];
             let n = programs(clients, &own, wm_window);
-            every = if n == 0 {
-                COUNT_EVERY
-            } else {
-                COUNT_IDLE_EVERY
-            };
+            every = if n == 0 { COUNT_EVERY } else { COUNT_IDLE_EVERY };
             if idle.note(n, counted) && back.send(Back::Idle).is_err() {
                 return Ok(());
             }
@@ -504,14 +480,7 @@ fn run(
             Req::Property(_, a) if a != net_wm_icon => {}
             Req::Icon(window) | Req::Property(window, _) => {
                 let reply = conn
-                    .get_property(
-                        false,
-                        window,
-                        net_wm_icon,
-                        AtomEnum::CARDINAL,
-                        0,
-                        MAX_ICON_LEN,
-                    )?
+                    .get_property(false, window, net_wm_icon, AtomEnum::CARDINAL, 0, MAX_ICON_LEN)?
                     .reply();
                 // A window gone by now answers with an error: no icon.
                 let icon = reply
@@ -583,9 +552,7 @@ impl FocusKeeper<'_> {
     /// One gone by now answers with an error event nothing waits for, as in [`Self::give`].
     fn watch(&self, window: u32) -> Result<(), ConnectionError> {
         let events = ChangeWindowAttributesAux::new().event_mask(EventMask::FOCUS_CHANGE);
-        self.conn
-            .change_window_attributes(window, &events)
-            .map(drop)
+        self.conn.change_window_attributes(window, &events).map(drop)
     }
 
     /// EWMH's record of the active window, which Smithay only clears on a focus change it sees as
@@ -613,8 +580,7 @@ impl FocusKeeper<'_> {
             at.filter(|&at| self.is_another(f, at)).map(|_| NONE)
         };
         if let Some(to) = to {
-            self.conn
-                .set_input_focus(InputFocus::NONE, to, CURRENT_TIME)?;
+            self.conn.set_input_focus(InputFocus::NONE, to, CURRENT_TIME)?;
         }
         if f.take {
             let event = ClientMessageEvent::new(
@@ -623,8 +589,7 @@ impl FocusKeeper<'_> {
                 self.wm_protocols,
                 [self.wm_take_focus, CURRENT_TIME, 0, 0, 0],
             );
-            self.conn
-                .send_event(false, f.window, EventMask::NO_EVENT, event)?;
+            self.conn.send_event(false, f.window, EventMask::NO_EVENT, event)?;
         }
         self.set_active(f.window)
     }
@@ -718,9 +683,7 @@ fn set_primary(conn: &RustConnection, root: u32, name: &str, randr: bool) {
         let res = conn.randr_get_screen_resources_current(root)?.reply()?;
         let current = conn.randr_get_output_primary(root)?.reply()?.output;
         for &o in &res.outputs {
-            let info = conn
-                .randr_get_output_info(o, res.config_timestamp)?
-                .reply()?;
+            let info = conn.randr_get_output_info(o, res.config_timestamp)?.reply()?;
             if info.name == name.as_bytes() {
                 if o != current {
                     conn.randr_set_output_primary(root, o)?.check()?;
@@ -780,9 +743,7 @@ fn set_xft_dpi(
 /// Ask XKB for a `BellNotify` on every bell; without XKB, X11 bells go unheard.
 fn listen_for_bells(conn: &RustConnection) {
     let selected = (|| -> Result<bool, Box<dyn std::error::Error>> {
-        if conn
-            .extension_information(xkb::X11_EXTENSION_NAME)?
-            .is_none()
+        if conn.extension_information(xkb::X11_EXTENSION_NAME)?.is_none()
             || !conn.xkb_use_extension(1, 0)?.reply()?.supported
         {
             return Ok(false);
@@ -1062,11 +1023,7 @@ mod tests {
 
     #[test]
     fn a_maximize_request_naming_one_axis_is_passed_on_once_per_pair() {
-        let axes = MaxAtoms {
-            state: 10,
-            vert: 11,
-            horz: 12,
-        };
+        let axes = MaxAtoms { state: 10, vert: 11, horz: 12 };
         let (w, other, fullscreen) = (0x40_0001, 0x40_0002, 13);
         let t = Instant::now();
         let mut last = None;
@@ -1098,51 +1055,29 @@ mod tests {
 
     #[test]
     fn a_one_axis_request_with_another_state_is_the_window_managers() {
-        let axes = MaxAtoms {
-            state: 10,
-            vert: 11,
-            horz: 12,
-        };
+        let axes = MaxAtoms { state: 10, vert: 11, horz: 12 };
         let (w, fullscreen) = (0x40_0001, 13);
         let mut last = None;
         let t = Instant::now();
-        assert_eq!(
-            one_axis(axes, w, [1, fullscreen, 12, 1, 0], t, &mut last),
-            None
-        );
-        assert_eq!(
-            one_axis(axes, w, [1, 11, fullscreen, 1, 0], t, &mut last),
-            None
-        );
+        assert_eq!(one_axis(axes, w, [1, fullscreen, 12, 1, 0], t, &mut last), None);
+        assert_eq!(one_axis(axes, w, [1, 11, fullscreen, 1, 0], t, &mut last), None);
     }
 
     #[test]
     fn another_state_request_between_the_axes_leaves_them_one_request() {
-        let axes = MaxAtoms {
-            state: 10,
-            vert: 11,
-            horz: 12,
-        };
+        let axes = MaxAtoms { state: 10, vert: 11, horz: 12 };
         let (w, other, above) = (0x40_0001, 0x40_0002, 14);
         let t = Instant::now();
         let mut last = None;
         let mut ask = |window, data| one_axis(axes, window, data, t, &mut last);
         assert_eq!(ask(w, [2, 11, 0, 1, 0]), Some((w, StateChange::Toggle)));
         assert_eq!(ask(other, [1, above, 0, 1, 0]), None);
-        assert_eq!(
-            ask(w, [2, 12, 0, 1, 0]),
-            None,
-            "the other axis is still the same request"
-        );
+        assert_eq!(ask(w, [2, 12, 0, 1, 0]), None, "the other axis is still the same request");
     }
 
     #[test]
     fn a_one_axis_request_long_after_the_other_axis_is_a_new_request() {
-        let axes = MaxAtoms {
-            state: 10,
-            vert: 11,
-            horz: 12,
-        };
+        let axes = MaxAtoms { state: 10, vert: 11, horz: 12 };
         let w = 0x40_0001;
         let t = Instant::now();
         let mut last = None;
@@ -1153,10 +1088,7 @@ mod tests {
             None,
             "inside the gap: the same request"
         );
-        assert_eq!(
-            ask([2, 11, 0, 1, 0], t + AXIS_PAIR_GAP),
-            Some((w, StateChange::Toggle))
-        );
+        assert_eq!(ask([2, 11, 0, 1, 0], t + AXIS_PAIR_GAP), Some((w, StateChange::Toggle)));
         assert_eq!(
             ask([2, 12, 0, 1, 0], t + 3 * AXIS_PAIR_GAP),
             Some((w, StateChange::Toggle)),

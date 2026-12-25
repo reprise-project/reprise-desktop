@@ -46,10 +46,7 @@ pub fn copy_newer(
     name: &OsStr,
     tell: &mut dyn FnMut(&Path, CopyNote),
 ) -> (u64, io::Result<()>) {
-    let into = Folder {
-        fd: into.as_fd(),
-        shown,
-    };
+    let into = Folder { fd: into.as_fd(), shown };
     let mut walk = Walk {
         into: None,
         gadget: fileio::gadget_umask(from),
@@ -119,22 +116,14 @@ impl Walk<'_> {
         if !unfinished {
             narrow(&dst, mode)?;
         }
-        let mut names: Vec<_> = (entries_at(src.as_fd())?.into_iter())
-            .map(|(name, _)| name)
-            .collect();
+        let mut names: Vec<_> =
+            (entries_at(src.as_fd())?.into_iter()).map(|(name, _)| name).collect();
         names.sort();
-        let mut there: HashSet<_> = (entries_at(dst.as_fd())?.into_iter())
-            .map(|(name, _)| name)
-            .collect();
+        let mut there: HashSet<_> =
+            (entries_at(dst.as_fd())?.into_iter()).map(|(name, _)| name).collect();
         there.retain(|name| !parts::clear_old(dst.as_fd(), name, SystemTime::now()));
-        let from = Folder {
-            fd: src.as_fd(),
-            shown,
-        };
-        let into = Folder {
-            fd: dst.as_fd(),
-            shown: &shown_there,
-        };
+        let from = Folder { fd: src.as_fd(), shown };
+        let into = Folder { fd: dst.as_fd(), shown: &shown_there };
         for name in &names {
             self.entry(from, into, name, (&names, &there), depth);
         }
@@ -406,15 +395,11 @@ mod tests {
             let disk = self.to.parent().unwrap();
             let into = File::open(disk).unwrap();
             let mut notes = Vec::new();
-            let (copied, done) = copy_newer(
-                &self.from,
-                (&into, disk),
-                OsStr::new("Letters"),
-                &mut |path, note| {
+            let (copied, done) =
+                copy_newer(&self.from, (&into, disk), OsStr::new("Letters"), &mut |path, note| {
                     let name = path.strip_prefix(&self.from).unwrap();
                     notes.push((name.display().to_string(), note));
-                },
-            );
+                });
             done.expect("a whole run");
             (copied, notes)
         }
@@ -424,8 +409,7 @@ mod tests {
         fs::write(path, text).unwrap();
         let f = File::options().write(true).open(path).unwrap();
         let day = Duration::from_secs(86_400);
-        f.set_modified(SystemTime::now() - day * days as u32)
-            .unwrap();
+        f.set_modified(SystemTime::now() - day * days as u32).unwrap();
     }
 
     fn text(path: PathBuf) -> String {
@@ -484,10 +468,7 @@ mod tests {
         }
         assert_eq!(c.run(), (3, vec![]));
         let there = |name: &str| mode(&c.to.join(name));
-        assert_eq!(
-            [there("Private"), there("Shut"), there("Shared")],
-            [0o700, 0o755, 0o755]
-        );
+        assert_eq!([there("Private"), there("Shut"), there("Shared")], [0o700, 0o755, 0o755]);
         chmod(&c.from.join("Shut"), 0o755);
         put(&c.from.join("Shut/b.txt"), "two", 1);
         chmod(&c.from.join("Shared"), 0o700);
@@ -542,10 +523,7 @@ mod tests {
         chmod(&c.from.join("run.sh"), 0o640);
         assert_eq!(c.run(), (0, vec![]));
         let there = |name: &str| mode(&c.to.join(name));
-        assert_eq!(
-            [there("a.txt"), there("own.txt"), there("run.sh")],
-            [0o600, 0o600, 0o740]
-        );
+        assert_eq!([there("a.txt"), there("own.txt"), there("run.sh")], [0o600, 0o600, 0o740]);
         for name in ["own.txt", "run.sh"] {
             put(&c.from.join(name), "two", 0);
             chmod(&c.from.join(name), 0o755);

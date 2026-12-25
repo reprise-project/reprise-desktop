@@ -45,10 +45,7 @@ pub(super) fn selected_in(
     len: usize,
     (a, b): (Pos, Pos),
 ) -> Option<(std::ops::Range<usize>, bool)> {
-    let at = |col| Pos {
-        line: row.line,
-        col,
-    };
+    let at = |col| Pos { line: row.line, col };
     if a == b || a > at(row.end) || b < at(row.start) {
         return None;
     }
@@ -100,9 +97,7 @@ pub fn shown(
         lit: view.bars.lit(),
         down,
         across: hextent(text, m, edit.into(), lay, s),
-        rows: (view.top..down.1.min(view.top + lay.rows))
-            .map(row)
-            .collect(),
+        rows: (view.top..down.1.min(view.top + lay.rows)).map(row).collect(),
         caret: (edit.row_of(text, m, lay.wrap, edit.caret))
             .checked_sub(view.top)
             .filter(|&i| i < lay.rows && caret.focused()),
@@ -139,23 +134,13 @@ impl Shown {
             (self.lay.hscroll, was.across != self.across),
         ];
         rects.extend(bars.iter().filter(|b| b.1).filter_map(|b| b.0));
-        rects.extend(relit_bars(
-            was.lit,
-            self.lit,
-            self.lay.vscroll,
-            self.lay.hscroll,
-        ));
+        rects.extend(relit_bars(was.lit, self.lit, self.lay.vscroll, self.lay.hscroll));
         rects
     }
 
     fn row_rect(&self, i: usize) -> Rect {
         let (inner, line_h) = (self.lay.inner, self.m.line_h * self.s);
-        Rect::new(
-            inner.x,
-            inner.y + self.s + i as i32 * line_h,
-            inner.width,
-            line_h,
-        )
+        Rect::new(inner.x, inner.y + self.s + i as i32 * line_h, inner.width, line_h)
     }
 }
 

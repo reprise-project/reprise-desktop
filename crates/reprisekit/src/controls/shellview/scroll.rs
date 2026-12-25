@@ -88,11 +88,7 @@ pub fn wheel(sv: &mut ShellView, rows: i32, lay: &Layout) -> bool {
         Mode::Details => scroll(sv, rows, lay),
         _ => {
             let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text).cell.1;
-            icons_by(
-                sv,
-                i64::from(rows) * i64::from(pitch) / i64::from(WHEEL_ROWS),
-                lay,
-            )
+            icons_by(sv, i64::from(rows) * i64::from(pitch) / i64::from(WHEEL_ROWS), lay)
         }
     }
 }
@@ -118,10 +114,7 @@ pub fn page(sv: &mut ShellView, by: i32, lay: &Layout) -> bool {
         }
         Mode::List => false,
         _ => {
-            let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text)
-                .cell
-                .1
-                .max(1);
+            let pitch = shellgrid::Grid::of(sv.mode, lay.controls.text).cell.1.max(1);
             scroll(sv, by * (lay.body.height / pitch).max(1), lay)
         }
     }

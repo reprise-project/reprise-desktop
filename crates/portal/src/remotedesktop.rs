@@ -109,10 +109,7 @@ impl RemoteDesktop {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         }
         self.grants.ready().await;
-        log::info!(
-            "RemoteDesktop.CreateSession {} for {app_id:?}",
-            session_handle.as_str()
-        );
+        log::info!("RemoteDesktop.CreateSession {} for {app_id:?}", session_handle.as_str());
         crate::replace_session(
             &self.sessions,
             session_handle.to_string(),
@@ -154,27 +151,19 @@ impl RemoteDesktop {
         if live(&self.link).is_none() {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         }
-        let restored = match options
-            .get("restore_data")
-            .and_then(|v| our_grant(v, &app_id))
-        {
+        let restored = match options.get("restore_data").and_then(|v| our_grant(v, &app_id)) {
             Some(g) if self.grants.claim(Kind::Control, &app_id, &g.id).await => Some(g),
             _ => None,
         };
         let mut sessions = self.sessions.lock().unwrap();
-        let Some(s) = sessions
-            .get_mut(session_handle.as_str())
-            .and_then(SessionData::remote_mut)
+        let Some(s) = sessions.get_mut(session_handle.as_str()).and_then(SessionData::remote_mut)
         else {
             return Ok((RESPONSE_OTHER, HashMap::new()));
         };
         if let Some(t) = options.get("types").and_then(|v| u32::try_from(v).ok()) {
             s.devices = t & (DEVICE_KEYBOARD | DEVICE_POINTER);
         }
-        if let Some(p) = options
-            .get("persist_mode")
-            .and_then(|v| u32::try_from(v).ok())
-        {
+        if let Some(p) = options.get("persist_mode").and_then(|v| u32::try_from(v).ok()) {
             s.persist = p;
         }
         s.restored = restored.as_ref().map(|g| g.id.clone());
@@ -210,16 +199,8 @@ impl RemoteDesktop {
     ) -> zbus::fdo::Result<(u32, StartResults)> {
         let asker = self.frontend.check(&hdr).await?;
         let request = crate::Served::new(server, &handle, &asker, &app_id).await?;
-        let out = self
-            .begin(
-                &request,
-                conn,
-                &session_handle,
-                app_id,
-                parent_window,
-                &options,
-            )
-            .await;
+        let out =
+            self.begin(&request, conn, &session_handle, app_id, parent_window, &options).await;
         request.end().await;
         Ok(out)
     }
@@ -320,9 +301,7 @@ impl RemoteDesktop {
         state: u32,
     ) -> zbus::fdo::Result<()> {
         self.frontend.check(&hdr).await?;
-        self.with_keys(&session_handle, DEVICE_KEYBOARD, |k| {
-            k.key(keycode as u32, state != 0)
-        })
+        self.with_keys(&session_handle, DEVICE_KEYBOARD, |k| k.key(keycode as u32, state != 0))
     }
     async fn notify_keyboard_keysym(
         &self,
@@ -333,9 +312,7 @@ impl RemoteDesktop {
         state: u32,
     ) -> zbus::fdo::Result<()> {
         self.frontend.check(&hdr).await?;
-        self.with_keys(&session_handle, DEVICE_KEYBOARD, |k| {
-            k.keysym(keysym as u32, state != 0)
-        })
+        self.with_keys(&session_handle, DEVICE_KEYBOARD, |k| k.keysym(keysym as u32, state != 0))
     }
     async fn notify_touch_down(
         &self,
@@ -438,10 +415,7 @@ impl RemoteDesktop {
         // An app without an id can't be told from the one a prompt asks for.
         let offer_prompts =
             !app_id.is_empty() && !trusted && live(&self.link).is_some_and(Link::has_prompts);
-        if let Some(p) = options
-            .get("persist_mode")
-            .and_then(|v| u32::try_from(v).ok())
-        {
+        if let Some(p) = options.get("persist_mode").and_then(|v| u32::try_from(v).ok()) {
             requested = p;
         }
         if trusted {
@@ -468,11 +442,7 @@ impl RemoteDesktop {
             _ => false,
         };
         let restored = restored && !asked_again;
-        let shared = if restored_clipboard {
-            GRANT_CLIPBOARD
-        } else {
-            0
-        };
+        let shared = if restored_clipboard { GRANT_CLIPBOARD } else { 0 };
         let whole = grant(devices | shared, target.as_ref());
         // The frontend dropped the token as this start used it, so a Stop on the way leaves the
         // permission here, without the leave to answer prompts: the next start asks for it anew.
@@ -569,11 +539,8 @@ impl RemoteDesktop {
                         Err(crate::lockmode::NotBegun) => return (RESPONSE_OTHER, empty()),
                     }
                 }
-                let pick = if trusted {
-                    crate::lockmode::pick(locked.as_ref())
-                } else {
-                    crate::Pick::Ask
-                };
+                let pick =
+                    if trusted { crate::lockmode::pick(locked.as_ref()) } else { crate::Pick::Ask };
                 let parent = async {
                     if owner.is_none() {
                         owner = Some(resolve().await);
@@ -793,9 +760,8 @@ impl RemoteDesktop {
             return Err(zbus::fdo::Error::Failed("no input link".into()));
         };
         let mut sessions = self.sessions.lock().unwrap();
-        let Some(s) = (sessions.get_mut(session))
-            .and_then(SessionData::remote_mut)
-            .filter(|s| s.granted)
+        let Some(s) =
+            (sessions.get_mut(session)).and_then(SessionData::remote_mut).filter(|s| s.granted)
         else {
             return Err(zbus::fdo::Error::Failed("no such session".into()));
         };
@@ -836,10 +802,7 @@ impl RemoteDesktop {
         }
         self.with_session(session_handle, DEVICE_POINTER, |s| {
             let input = input(s)?;
-            s.keys
-                .as_ref()
-                .expect("with_session checked the keys")
-                .pointer(input);
+            s.keys.as_ref().expect("with_session checked the keys").pointer(input);
             Ok(())
         })
     }
@@ -858,16 +821,10 @@ impl RemoteDesktop {
             .get_mut(session_handle.as_str())
             .and_then(SessionData::remote_mut)
             .filter(|s| s.devices & device != 0 && s.keys.is_some());
-        let name = if device == DEVICE_POINTER {
-            "pointer"
-        } else {
-            "keyboard"
-        };
+        let name = if device == DEVICE_POINTER { "pointer" } else { "keyboard" };
         match session {
             Some(s) => f(s),
-            None => Err(zbus::fdo::Error::Failed(format!(
-                "no session granted the {name}"
-            ))),
+            None => Err(zbus::fdo::Error::Failed(format!("no session granted the {name}"))),
         }
     }
 }
@@ -1002,10 +959,7 @@ mod tests {
         let sessions = Sessions::default();
         let both = DEVICE_KEYBOARD | DEVICE_POINTER;
         for (key, lock) in [("/ended", Some(lock)), ("/shown", None)] {
-            let mut session = RemoteSession {
-                devices: both,
-                ..RemoteSession::default()
-            };
+            let mut session = RemoteSession { devices: both, ..RemoteSession::default() };
             session.grant(Some(&link), lock);
             let data =
                 SessionData::new(":1.7".into(), SessionKind::RemoteDesktop(Box::new(session)));
@@ -1033,11 +987,7 @@ mod tests {
 
     /// The permit box's `answer`, the clipboard left unticked.
     fn answered(answer: crate::permit::Answer) -> crate::permit::RemoteAnswer {
-        crate::permit::RemoteAnswer {
-            answer,
-            clipboard: false,
-            prompts: false,
-        }
+        crate::permit::RemoteAnswer { answer, clipboard: false, prompts: false }
     }
 
     fn never_asked(
@@ -1210,10 +1160,7 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            fakes
-                .request_name("org.freedesktop.impl.portal.PermissionStore")
-                .await
-                .unwrap();
+            fakes.request_name("org.freedesktop.impl.portal.PermissionStore").await.unwrap();
             reprisebus::testbus::serve(
                 &fakes,
                 "/org/freedesktop/impl/portal/PermissionStore",
@@ -1313,11 +1260,7 @@ mod tests {
             B: serde::Serialize + zbus::zvariant::DynamicType,
             R: serde::de::DeserializeOwned + zbus::zvariant::Type,
         {
-            (self.try_call(iface, method, body).await)
-                .unwrap()
-                .body()
-                .deserialize()
-                .unwrap()
+            (self.try_call(iface, method, body).await).unwrap().body().deserialize().unwrap()
         }
 
         async fn try_call<B>(
@@ -1332,9 +1275,7 @@ mod tests {
             let dest = self.portal.unique_name().unwrap().to_string();
             let iface = format!("org.freedesktop.impl.portal.{iface}");
             let iface = Some(iface.as_str());
-            (self.client)
-                .call_method(Some(dest.as_str()), crate::PATH, iface, method, body)
-                .await
+            (self.client).call_method(Some(dest.as_str()), crate::PATH, iface, method, body).await
         }
 
         /// The keys object's requests, once `n` have come or after 5 s.
@@ -1354,9 +1295,8 @@ mod tests {
             let grant = restore.then(|| grant(3, None));
             let (handle, path) = self.select(n, app_id, grant.as_deref()).await;
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            let (code, _): (u32, HashMap<String, OwnedVariant>) = self
-                .call("Start", &(&handle, &path, app_id, "", &none))
-                .await;
+            let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                self.call("Start", &(&handle, &path, app_id, "", &none)).await;
             code
         }
 
@@ -1373,9 +1313,8 @@ mod tests {
             let handle = ObjectPath::try_from(request).unwrap();
             let path = ObjectPath::try_from(session).unwrap();
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            let (code, _): (u32, HashMap<String, OwnedVariant>) = self
-                .call("CreateSession", &(&handle, &path, app_id, &none))
-                .await;
+            let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                self.call("CreateSession", &(&handle, &path, app_id, &none)).await;
             assert_eq!(code, RESPONSE_OK);
             let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
             options.insert("types", Variant::U32(DEVICE_KEYBOARD | DEVICE_POINTER));
@@ -1386,9 +1325,8 @@ mod tests {
                 }
                 options.insert("restore_data", token(app_id, grant));
             }
-            let (code, _): (u32, HashMap<String, OwnedVariant>) = self
-                .call("SelectDevices", &(&handle, &path, app_id, &options))
-                .await;
+            let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                self.call("SelectDevices", &(&handle, &path, app_id, &options)).await;
             assert_eq!(code, RESPONSE_OK);
             (handle, path)
         }
@@ -1445,9 +1383,7 @@ mod tests {
         fn session(&self, n: u32) -> Option<bool> {
             let key = format!("/org/freedesktop/portal/desktop/session/1_99/s{n}");
             let mut map = self.sessions.lock().unwrap();
-            map.get_mut(&key)
-                .and_then(SessionData::remote_mut)
-                .map(|s| s.restored.is_some())
+            map.get_mut(&key).and_then(SessionData::remote_mut).map(|s| s.restored.is_some())
         }
 
         /// The balloons so far, once `n` have come or after 5 s.
@@ -1523,23 +1459,12 @@ mod tests {
             assert!(desk.noticed(1).await);
             assert_eq!(desk.start(2, APP, true).await, RESPONSE_OK);
             assert!(desk.noticed(2).await);
-            let second = Note {
-                replaces_id: 41,
-                ..controlled(APP)
-            };
-            assert_eq!(
-                desk.balloons(2).await[1],
-                second,
-                "the restart reuses the balloon"
-            );
+            let second = Note { replaces_id: 41, ..controlled(APP) };
+            assert_eq!(desk.balloons(2).await[1], second, "the restart reuses the balloon");
             desk.close(1).await;
             async_io::Timer::after(Duration::from_millis(200)).await;
             let none: [u32; 0] = [];
-            assert_eq!(
-                *desk.closed.lock().unwrap(),
-                none,
-                "the second session still has it"
-            );
+            assert_eq!(*desk.closed.lock().unwrap(), none, "the second session still has it");
             desk.close(2).await;
             assert_eq!(desk.closes(1).await, [41]);
         });
@@ -1601,12 +1526,8 @@ mod tests {
                 // What the server sends for a button: the click, then the balloon closing.
                 let server = "org.freedesktop.Notifications";
                 let click = (41u32, "forget");
-                (emitter.emit(server, "ActionInvoked", &click))
-                    .await
-                    .unwrap();
-                (emitter.emit(server, "NotificationClosed", &(41u32, 2u32)))
-                    .await
-                    .unwrap();
+                (emitter.emit(server, "ActionInvoked", &click)).await.unwrap();
+                (emitter.emit(server, "NotificationClosed", &(41u32, 2u32))).await.unwrap();
                 async_io::Timer::after(Duration::from_millis(10)).await;
             }
             assert_eq!(desk.session(1), None, "the session ended");
@@ -1617,9 +1538,8 @@ mod tests {
                 }
                 async_io::Timer::after(Duration::from_millis(10)).await;
             }
-            let left: Vec<String> = (desk.table.lock().unwrap().keys())
-                .map(|(_, id)| id.clone())
-                .collect();
+            let left: Vec<String> =
+                (desk.table.lock().unwrap().keys()).map(|(_, id)| id.clone()).collect();
             assert_eq!(left, ["token-b"], "only the app's own grant is deleted");
             assert_eq!(desk.start(2, APP, true).await, RESPONSE_CANCELLED);
             assert_eq!(
@@ -1643,13 +1563,8 @@ mod tests {
             assert_eq!(desk.cast_state(1).0, Some(screen.clone()));
             let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
             options.insert("types", Variant::U32(crate::SOURCE_MONITOR));
-            let (code, _): (u32, HashMap<String, OwnedVariant>) = desk
-                .call_on(
-                    "ScreenCast",
-                    "SelectSources",
-                    &(&handle, &path, APP, &options),
-                )
-                .await;
+            let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                desk.call_on("ScreenCast", "SelectSources", &(&handle, &path, APP, &options)).await;
             assert_eq!(code, RESPONSE_OK);
             assert_eq!(
                 desk.cast_state(1).0,
@@ -1657,15 +1572,10 @@ mod tests {
                 "SelectSources without a token keeps the screen"
             );
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            let (code, _): (u32, HashMap<String, OwnedVariant>) = desk
-                .call("SelectDevices", &(&handle, &path, APP, &none))
-                .await;
+            let (code, _): (u32, HashMap<String, OwnedVariant>) =
+                desk.call("SelectDevices", &(&handle, &path, APP, &none)).await;
             assert_eq!(code, RESPONSE_OK);
-            assert_eq!(
-                desk.cast_state(1).0,
-                None,
-                "SelectDevices without one asks for all anew"
-            );
+            assert_eq!(desk.cast_state(1).0, None, "SelectDevices without one asks for all anew");
         });
     }
 
@@ -1877,10 +1787,7 @@ mod tests {
 
     #[test]
     fn a_forget_on_the_way_of_a_remembered_start_refuses_it_and_keeps_nothing() {
-        for (iface, kind) in [
-            ("ScreenCast", Kind::Screen),
-            ("RemoteDesktop", Kind::Control),
-        ] {
+        for (iface, kind) in [("ScreenCast", Kind::Screen), ("RemoteDesktop", Kind::Control)] {
             let forget = |kind| match kind {
                 Kind::Screen => |_: &_, g: &crate::grants::Grants| {
                     zbus::block_on(g.revoke(Kind::Screen, APP));
@@ -1965,14 +1872,10 @@ mod tests {
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
             let rd = "RemoteDesktop";
             let calls = [
-                desk.try_call(rd, "NotifyPointerMotion", &(&s, &none, 1.5f64, -2.0f64))
-                    .await,
-                desk.try_call(rd, "NotifyPointerButton", &(&s, &none, 0x110i32, 1u32))
-                    .await,
-                desk.try_call(rd, "NotifyPointerAxis", &(&s, &none, 0.0f64, 10.0f64))
-                    .await,
-                desk.try_call(rd, "NotifyPointerAxisDiscrete", &(&s, &none, 1u32, -1i32))
-                    .await,
+                desk.try_call(rd, "NotifyPointerMotion", &(&s, &none, 1.5f64, -2.0f64)).await,
+                desk.try_call(rd, "NotifyPointerButton", &(&s, &none, 0x110i32, 1u32)).await,
+                desk.try_call(rd, "NotifyPointerAxis", &(&s, &none, 0.0f64, 10.0f64)).await,
+                desk.try_call(rd, "NotifyPointerAxisDiscrete", &(&s, &none, 1u32, -1i32)).await,
             ];
             assert!(calls.iter().all(Result::is_ok), "{calls:?}");
             let words = |ws: &[i32]| ws.iter().flat_map(|w| w.to_ne_bytes()).collect::<Vec<u8>>();
@@ -1987,27 +1890,15 @@ mod tests {
                 "motion, button, axis and wheel on the keys object"
             );
             let absolute = (&s, &none, 77u32, 10.0f64, 10.0f64);
-            let r = desk
-                .try_call(rd, "NotifyPointerMotionAbsolute", &absolute)
-                .await;
-            assert_eq!(
-                error_name(r),
-                "org.freedesktop.DBus.Error.InvalidArgs",
-                "no such stream"
-            );
+            let r = desk.try_call(rd, "NotifyPointerMotionAbsolute", &absolute).await;
+            assert_eq!(error_name(r), "org.freedesktop.DBus.Error.InvalidArgs", "no such stream");
             let key = s.to_string();
             (desk.sessions.lock().unwrap().get_mut(&key))
                 .and_then(SessionData::remote_mut)
                 .unwrap()
                 .devices = DEVICE_KEYBOARD;
-            let r = desk
-                .try_call(rd, "NotifyPointerMotion", &(&s, &none, 1.0f64, 1.0f64))
-                .await;
-            assert_eq!(
-                error_name(r),
-                "org.freedesktop.DBus.Error.Failed",
-                "keyboard only"
-            );
+            let r = desk.try_call(rd, "NotifyPointerMotion", &(&s, &none, 1.0f64, 1.0f64)).await;
+            assert_eq!(error_name(r), "org.freedesktop.DBus.Error.Failed", "keyboard only");
         });
     }
 
@@ -2023,9 +1914,7 @@ mod tests {
                 ObjectPath::try_from("/org/freedesktop/portal/desktop/session/1_99/s1").unwrap();
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
             let motion = (&s, &none, 1.0f64, 1.0f64);
-            let r = desk
-                .try_call("RemoteDesktop", "NotifyPointerMotion", &motion)
-                .await;
+            let r = desk.try_call("RemoteDesktop", "NotifyPointerMotion", &motion).await;
             assert_eq!(error_name(r), "org.freedesktop.DBus.Error.NotSupported");
         });
     }
@@ -2045,9 +1934,7 @@ mod tests {
         let unasked = Variant::from((
             RESTORE_VENDOR.to_string(),
             2u32,
-            Variant::from(format!("{RESTORE_TAG}:{DEVICE_POINTER}"))
-                .try_to_owned()
-                .unwrap(),
+            Variant::from(format!("{RESTORE_TAG}:{DEVICE_POINTER}")).try_to_owned().unwrap(),
         ));
         assert_eq!(our_mask(&unasked, APP), None);
         let theirs = Variant::from((
@@ -2071,33 +1958,17 @@ mod tests {
     #[test]
     fn a_grant_carries_the_clipboard_only_when_it_was_shared() {
         let shared = grant(DEVICE_POINTER | GRANT_CLIPBOARD, None);
-        assert_eq!(
-            parse_grant(&shared),
-            Some((DEVICE_POINTER | GRANT_CLIPBOARD, None))
-        );
-        assert_eq!(
-            parse_grant(&grant(DEVICE_POINTER, None)),
-            Some((DEVICE_POINTER, None))
-        );
-        assert_eq!(
-            parse_grant("remote-desktop:1027"),
-            Some((3, None)),
-            "unknown bits drop"
-        );
+        assert_eq!(parse_grant(&shared), Some((DEVICE_POINTER | GRANT_CLIPBOARD, None)));
+        assert_eq!(parse_grant(&grant(DEVICE_POINTER, None)), Some((DEVICE_POINTER, None)));
+        assert_eq!(parse_grant("remote-desktop:1027"), Some((3, None)), "unknown bits drop");
     }
 
     #[test]
     fn a_grant_carries_the_leave_to_answer_prompts_only_when_it_was_given() {
         for (mask, kept) in [
             (DEVICE_POINTER, DEVICE_POINTER),
-            (
-                DEVICE_POINTER | GRANT_CLIPBOARD,
-                DEVICE_POINTER | GRANT_CLIPBOARD,
-            ),
-            (
-                DEVICE_POINTER | GRANT_PROMPTS,
-                DEVICE_POINTER | GRANT_PROMPTS,
-            ),
+            (DEVICE_POINTER | GRANT_CLIPBOARD, DEVICE_POINTER | GRANT_CLIPBOARD),
+            (DEVICE_POINTER | GRANT_PROMPTS, DEVICE_POINTER | GRANT_PROMPTS),
             (DEVICE_POINTER | 1 << 10, DEVICE_POINTER),
         ] {
             let token = token(APP, &grant(mask, None));
@@ -2235,9 +2106,7 @@ mod tests {
                 let body = (table, "token", deleted, data, apps);
                 let store = "org.freedesktop.impl.portal.PermissionStore";
                 let path = "/org/freedesktop/impl/portal/PermissionStore";
-                let sent = desk
-                    .fakes
-                    .emit_signal(None::<&str>, path, store, "Changed", &body);
+                let sent = desk.fakes.emit_signal(None::<&str>, path, store, "Changed", &body);
                 sent.await.unwrap();
             };
             changed("remote-desktop", "org.example.Other", true, false).await;
@@ -2249,10 +2118,7 @@ mod tests {
             let heard = desk.keys_heard(2).await;
             assert_eq!(heard, [answer_prompts(1), answer_prompts(0)]);
             let mut sessions = desk.sessions.lock().unwrap();
-            let s = sessions
-                .values_mut()
-                .next()
-                .and_then(SessionData::remote_mut);
+            let s = sessions.values_mut().next().and_then(SessionData::remote_mut);
             let s = s.expect("the session goes on");
             assert!(s.started() && !s.prompts, "a later ConnectToEIS gets none");
         });
@@ -2279,14 +2145,8 @@ mod tests {
     fn a_grant_carries_the_picture_it_was_remembered_with() {
         let screen = Target::Output("DP-1".into());
         let both = grant(DEVICE_KEYBOARD | DEVICE_POINTER, Some(&screen));
-        assert_eq!(
-            parse_grant(&both),
-            Some((DEVICE_KEYBOARD | DEVICE_POINTER, Some(screen)))
-        );
-        assert_eq!(
-            parse_grant(&grant(DEVICE_POINTER, None)),
-            Some((DEVICE_POINTER, None))
-        );
+        assert_eq!(parse_grant(&both), Some((DEVICE_KEYBOARD | DEVICE_POINTER, Some(screen))));
+        assert_eq!(parse_grant(&grant(DEVICE_POINTER, None)), Some((DEVICE_POINTER, None)));
         assert_eq!(parse_grant("output:DP-1"), None);
         assert_eq!(parse_grant("remote-desktop:3;junk"), None);
     }
@@ -2325,18 +2185,16 @@ mod tests {
             ObjectPath::try_from(handle.as_str()).unwrap(),
         );
         let none: HashMap<&str, Variant<'_>> = HashMap::new();
-        let (code, _): (u32, HashMap<String, OwnedVariant>) = desk
-            .call("CreateSession", &(&request, &path, APP, &none))
-            .await;
+        let (code, _): (u32, HashMap<String, OwnedVariant>) =
+            desk.call("CreateSession", &(&request, &path, APP, &none)).await;
         assert_eq!(code, RESPONSE_OK);
         let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
         options.insert("types", Variant::U32(DEVICE_KEYBOARD | DEVICE_POINTER));
         if restore {
             options.insert("restore_data", token(APP, &grant(3, None)));
         }
-        let (code, _): (u32, HashMap<String, OwnedVariant>) = desk
-            .call("SelectDevices", &(&request, &path, APP, &options))
-            .await;
+        let (code, _): (u32, HashMap<String, OwnedVariant>) =
+            desk.call("SelectDevices", &(&request, &path, APP, &options)).await;
         assert_eq!(code, RESPONSE_OK);
         let body = (&request, &path, APP, "", &none);
         let start = desk.call::<_, (u32, HashMap<String, OwnedVariant>)>("Start", &body);
@@ -2376,10 +2234,7 @@ mod tests {
             let desk = Desk::on(bus, noted_allowed, &[]).await;
             let (code, _, served) = start_closed_during_the_units(&desk, &UNITS, false).await;
             assert_eq!(code, RESPONSE_CANCELLED);
-            assert!(
-                !ASKED_AFTER_UNITS.load(std::sync::atomic::Ordering::SeqCst),
-                "no box"
-            );
+            assert!(!ASKED_AFTER_UNITS.load(std::sync::atomic::Ordering::SeqCst), "no box");
             assert!(!served, "no Request object stays behind");
         });
     }
@@ -2454,11 +2309,8 @@ mod tests {
             desk.stops.stop(STOPPED);
             assert_eq!(start(2, true).await, (RESPONSE_CANCELLED, None));
             assert_eq!(start(3, false).await, (RESPONSE_OK, unshared));
-            let offers = crate::permit::Offers {
-                remember: Some(true),
-                clipboard: None,
-                prompts: false,
-            };
+            let offers =
+                crate::permit::Offers { remember: Some(true), clipboard: None, prompts: false };
             assert_eq!(*STOPPED_OFFERS.lock().unwrap(), [offers; 2]);
             assert_eq!(start(4, true).await, (RESPONSE_OK, whole));
             assert_eq!(asked(), 2, "remembered as before");
@@ -2518,10 +2370,7 @@ mod tests {
             let token = Some(remembered.as_str());
             assert_eq!(offered(1, token).await, (Some(true), Some(true)));
             assert_eq!(offered(2, None).await, (Some(true), Some(false)));
-            assert_eq!(
-                desk.stops.held(Kind::Control, APP),
-                Some(remembered.clone())
-            );
+            assert_eq!(desk.stops.held(Kind::Control, APP), Some(remembered.clone()));
             let forgot = desk.forget.forget(&desk.portal, Kind::Control, APP).await;
             forgot.unwrap();
             assert_eq!(offered(3, token).await, (Some(false), Some(false)));
@@ -2554,11 +2403,7 @@ mod tests {
             let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
             options.insert("types", Variant::U32(crate::SOURCE_MONITOR));
             let (code, _): (u32, HashMap<String, OwnedVariant>) = desk
-                .call_on(
-                    "ScreenCast",
-                    "SelectSources",
-                    &(&request, &path, APP, &options),
-                )
+                .call_on("ScreenCast", "SelectSources", &(&request, &path, APP, &options))
                 .await;
             assert_eq!(code, RESPONSE_OK);
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
@@ -2620,15 +2465,13 @@ mod tests {
 
         async fn request_clipboard(&self, n: u32) -> zbus::Result<zbus::Message> {
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            self.clipboard("RequestClipboard", &(session_path(n), &none))
-                .await
+            self.clipboard("RequestClipboard", &(session_path(n), &none)).await
         }
 
         async fn set_selection(&self, n: u32, mimes: &[&str]) -> zbus::Result<zbus::Message> {
             let mut options: HashMap<&str, Variant<'_>> = HashMap::new();
             options.insert("mime_types", Variant::from(mimes.to_vec()));
-            self.clipboard("SetSelection", &(session_path(n), &options))
-                .await
+            self.clipboard("SetSelection", &(session_path(n), &options)).await
         }
 
         /// SelectDevices, RequestClipboard when `ask`, and Start for `app_id` as session `n`;
@@ -2639,9 +2482,8 @@ mod tests {
                 self.request_clipboard(n).await.unwrap();
             }
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            let (code, results): (u32, HashMap<String, OwnedVariant>) = self
-                .call("Start", &(&handle, &path, app_id, "", &none))
-                .await;
+            let (code, results): (u32, HashMap<String, OwnedVariant>) =
+                self.call("Start", &(&handle, &path, app_id, "", &none)).await;
             let enabled = results.get("clipboard_enabled");
             (code, enabled.is_some_and(|v| bool::try_from(v).unwrap()))
         }
@@ -2707,14 +2549,11 @@ mod tests {
                 "no clipboard before Start"
             );
             let none: HashMap<&str, Variant<'_>> = HashMap::new();
-            let (code, results): (u32, HashMap<String, OwnedVariant>) = desk
-                .call("Start", &(&handle, &path, SHARING, "", &none))
-                .await;
+            let (code, results): (u32, HashMap<String, OwnedVariant>) =
+                desk.call("Start", &(&handle, &path, SHARING, "", &none)).await;
             assert_eq!(code, RESPONSE_OK);
             assert_eq!(
-                results
-                    .get("clipboard_enabled")
-                    .map(|v| bool::try_from(v).unwrap()),
+                results.get("clipboard_enabled").map(|v| bool::try_from(v).unwrap()),
                 Some(true)
             );
             assert!(desk.set_selection(1, &["text/plain"]).await.is_ok());
@@ -2769,20 +2608,13 @@ mod tests {
                 .member("SelectionOwnerChanged")
                 .build()
                 .unwrap();
-            let mut stream = zbus::MessageStream::for_match_rule(rule, &desk.client, None)
-                .await
-                .unwrap();
-            assert_eq!(
-                desk.start_asking(1, SHARING_TOO, true).await,
-                (RESPONSE_OK, true)
-            );
+            let mut stream =
+                zbus::MessageStream::for_match_rule(rule, &desk.client, None).await.unwrap();
+            assert_eq!(desk.start_asking(1, SHARING_TOO, true).await, (RESPONSE_OK, true));
             desk.clipboard_heard(1, 1).await;
             let me = session_path(1).to_string();
 
-            desk.copied(
-                0xff00_0000,
-                &["text/plain", "application/x-reprise-sandboxed"],
-            );
+            desk.copied(0xff00_0000, &["text/plain", "application/x-reprise-sandboxed"]);
             assert_eq!(
                 owner_changed(&mut stream).await,
                 (me.clone(), vec!["text/plain".to_string()], false),
@@ -2801,10 +2633,7 @@ mod tests {
             };
             desk.lock.set_desktop_locked(true);
             assert!(denied(read("text/plain").await), "no read while locked");
-            assert!(
-                denied(desk.set_selection(1, &["text/plain"]).await),
-                "no copy while locked"
-            );
+            assert!(denied(desk.set_selection(1, &["text/plain"]).await), "no copy while locked");
             desk.lock.set_desktop_locked(false);
             assert!(read("text/plain").await.is_ok(), "a read once unlocked");
 
@@ -2816,16 +2645,9 @@ mod tests {
             );
             assert!(read("text/plain").await.is_err());
 
-            desk.set_selection(
-                1,
-                &[
-                    "text/plain",
-                    "text/uri-list",
-                    "application/x-reprise-staged",
-                ],
-            )
-            .await
-            .unwrap();
+            desk.set_selection(1, &["text/plain", "text/uri-list", "application/x-reprise-staged"])
+                .await
+                .unwrap();
             let heard = desk.clipboard_heard(0, 3).await;
             let offered: Vec<String> = (heard.iter())
                 .filter(|(o, op, body)| *op == 0 && body.len() > 4 && *o != heard[0].0)
@@ -2834,20 +2656,13 @@ mod tests {
                     String::from_utf8(body[4..4 + len - 1].to_vec()).ok()
                 })
                 .collect();
-            assert_eq!(
-                offered,
-                ["text/plain"],
-                "the session's copy offers no file list or mark"
-            );
+            assert_eq!(offered, ["text/plain"], "the session's copy offers no file list or mark");
             desk.copied(0xff00_0002, &["text/plain;charset=utf-8", "text/plain"]);
             assert_eq!(
                 owner_changed(&mut stream).await,
                 (
                     me.clone(),
-                    vec![
-                        "text/plain;charset=utf-8".to_string(),
-                        "text/plain".to_string()
-                    ],
+                    vec!["text/plain;charset=utf-8".to_string(), "text/plain".to_string()],
                     false
                 ),
                 "a copy the compositor took before the session's is another program's"
@@ -2858,10 +2673,7 @@ mod tests {
                 (me, vec!["text/plain".to_string()], true),
                 "the session's own copy comes back as its own"
             );
-            assert!(
-                read("text/plain").await.is_err(),
-                "nothing to read of its own copy"
-            );
+            assert!(read("text/plain").await.is_err(), "nothing to read of its own copy");
         });
     }
 }

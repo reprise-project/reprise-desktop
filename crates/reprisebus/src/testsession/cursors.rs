@@ -56,18 +56,10 @@ fn double_arrow(a: (f32, f32), b: (f32, f32)) -> Vec<Shape> {
     let (ux, uy) = ((b.0 - a.0) / len, (b.1 - a.1) / len);
     let head = |(tx, ty): (f32, f32), s: f32| {
         let (bx, by) = (tx + s * ux * 6.0, ty + s * uy * 6.0);
-        Shape::Poly(vec![
-            (tx, ty),
-            (bx - uy * 5.0, by + ux * 5.0),
-            (bx + uy * 5.0, by - ux * 5.0),
-        ])
+        Shape::Poly(vec![(tx, ty), (bx - uy * 5.0, by + ux * 5.0), (bx + uy * 5.0, by - ux * 5.0)])
     };
     let shaft = |(x, y): (f32, f32), s: f32| (x + s * ux * 5.0, y + s * uy * 5.0);
-    vec![
-        bar(shaft(a, 1.0), shaft(b, -1.0), 1.5),
-        head(a, 1.0),
-        head(b, -1.0),
-    ]
+    vec![bar(shaft(a, 1.0), shaft(b, -1.0), 1.5), head(a, 1.0), head(b, -1.0)]
 }
 
 fn hourglass(x: f32, y: f32, w: f32, h: f32) -> Vec<Shape> {
@@ -81,15 +73,7 @@ fn hourglass(x: f32, y: f32, w: f32, h: f32) -> Vec<Shape> {
 }
 
 fn arrow() -> Shape {
-    let points = [
-        (2, 1),
-        (2, 24),
-        (7, 19),
-        (11, 28),
-        (14, 27),
-        (10, 18),
-        (17, 18),
-    ];
+    let points = [(2, 1), (2, 24), (7, 19), (11, 28), (14, 27), (10, 18), (17, 18)];
     Shape::Poly(points.map(|(x, y)| (x as f32, y as f32)).to_vec())
 }
 
@@ -99,26 +83,14 @@ fn roles() -> Vec<(&'static str, (u32, u32), Vec<Shape>)> {
     let tip = (2, 1);
     vec![
         ("default", tip, vec![arrow()]),
-        (
-            "help",
-            tip,
-            vec![
-                arrow(),
-                Shape::Ring(23.0, 8.0, 6.0, 3.0),
-                rect(21.5, 16.0, 3.0, 3.0),
-            ],
-        ),
+        ("help", tip, vec![arrow(), Shape::Ring(23.0, 8.0, 6.0, 3.0), rect(21.5, 16.0, 3.0, 3.0)]),
         ("progress", tip, {
             let mut s = vec![arrow()];
             s.extend(hourglass(19.0, 17.0, 10.0, 12.0));
             s
         }),
         ("wait", centre, hourglass(9.0, 5.0, 14.0, 22.0)),
-        (
-            "crosshair",
-            centre,
-            vec![rect(15.0, 3.0, 2.0, 26.0), rect(3.0, 15.0, 26.0, 2.0)],
-        ),
+        ("crosshair", centre, vec![rect(15.0, 3.0, 2.0, 26.0), rect(3.0, 15.0, 26.0, 2.0)]),
         (
             "text",
             centre,
@@ -144,10 +116,7 @@ fn roles() -> Vec<(&'static str, (u32, u32), Vec<Shape>)> {
         (
             "not-allowed",
             centre,
-            vec![
-                Shape::Ring(16.0, 16.0, 12.0, 8.0),
-                bar((8.0, 8.0), (24.0, 24.0), 2.0),
-            ],
+            vec![Shape::Ring(16.0, 16.0, 12.0, 8.0), bar((8.0, 8.0), (24.0, 24.0), 2.0)],
         ),
         ("fleur", centre, {
             let mut s = double_arrow((16.0, 2.0), (16.0, 30.0));
@@ -156,16 +125,8 @@ fn roles() -> Vec<(&'static str, (u32, u32), Vec<Shape>)> {
         }),
         ("ns-resize", centre, double_arrow((16.0, 3.0), (16.0, 29.0))),
         ("ew-resize", centre, double_arrow((3.0, 16.0), (29.0, 16.0))),
-        (
-            "nwse-resize",
-            centre,
-            double_arrow((6.0, 6.0), (26.0, 26.0)),
-        ),
-        (
-            "nesw-resize",
-            centre,
-            double_arrow((26.0, 6.0), (6.0, 26.0)),
-        ),
+        ("nwse-resize", centre, double_arrow((6.0, 6.0), (26.0, 26.0))),
+        ("nesw-resize", centre, double_arrow((26.0, 6.0), (6.0, 26.0))),
     ]
 }
 
@@ -215,9 +176,7 @@ fn xcursor((xhot, yhot): (u32, u32), shapes: &[Shape]) -> Vec<u8> {
         yhot,
         0,
     ];
-    (words.into_iter().chain(pixels(shapes)))
-        .flat_map(u32::to_le_bytes)
-        .collect()
+    (words.into_iter().chain(pixels(shapes))).flat_map(u32::to_le_bytes).collect()
 }
 
 pub(super) fn write(dir: &Path) {

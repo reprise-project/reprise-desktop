@@ -102,9 +102,6 @@ mod tests {
     fn jump_files_put_the_pins_first_and_list_no_file_twice() {
         let path = |s: &str| PathBuf::from(s);
         let recent = vec![path("/r1"), path("/p"), path("/r2"), path("/r3")];
-        assert_eq!(
-            jump_files(&[path("/p")], recent, 2),
-            [path("/p"), path("/r1"), path("/r2")]
-        );
+        assert_eq!(jump_files(&[path("/p")], recent, 2), [path("/p"), path("/r1"), path("/r2")]);
     }
 }

@@ -15,9 +15,7 @@ pub struct DimFx {
 
 impl DimFx {
     pub fn new(renderer: &mut GlesRenderer) -> Result<DimFx, GlesError> {
-        Ok(DimFx {
-            program: shaders::compile_dim(renderer)?,
-        })
+        Ok(DimFx { program: shaders::compile_dim(renderer)? })
     }
 
     /// Runs `draw`, whose textures drawn with the default program come out opaque under `over`
@@ -83,12 +81,9 @@ mod tests {
             Err(e) => return reprisekit::pins::skipped(&e),
         };
         let fx = DimFx::new(&mut r).unwrap();
-        let bytes: Vec<u8> = (0..=255u8)
-            .flat_map(|v| [v, 255 - v, v.wrapping_mul(7), 255])
-            .collect();
-        let tex = r
-            .import_memory(&bytes, Fourcc::Abgr8888, SIZE.into(), false)
-            .unwrap();
+        let bytes: Vec<u8> =
+            (0..=255u8).flat_map(|v| [v, 255 - v, v.wrapping_mul(7), 255]).collect();
+        let tex = r.import_memory(&bytes, Fourcc::Abgr8888, SIZE.into(), false).unwrap();
         for k in 0..=100 {
             let a = k as f32 / 100.0;
             for over in [[0.0, 0.0, 0.0, a], [0.5 * a, 0.25 * a, a, a]] {

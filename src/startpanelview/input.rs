@@ -35,10 +35,7 @@ pub(super) fn key_of(k: &DialogKey) -> Option<Key> {
         keys::KEY_F10 if mods == keys::MOD_SHIFT => Some(Key::Menu),
         _ => None,
     });
-    let tab = k
-        .syms
-        .iter()
-        .any(|&s| s == keys::KEY_Tab || s == keys::KEY_ISO_Left_Tab);
+    let tab = k.syms.iter().any(|&s| s == keys::KEY_Tab || s == keys::KEY_ISO_Left_Tab);
     special.or_else(|| k.edit.clone().filter(|_| !tab).map(Key::Char))
 }
 
@@ -47,16 +44,8 @@ const SEE_MORE_CHARS: usize = 1024;
 
 /// Control characters are dropped, as a NUL fails the exec.
 pub(super) fn see_more_argv(query: &str) -> [String; 4] {
-    let text = query
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(SEE_MORE_CHARS);
-    [
-        "reprise-explorer".into(),
-        "--search".into(),
-        "--for".into(),
-        text.collect(),
-    ]
+    let text = query.chars().filter(|c| !c.is_control()).take(SEE_MORE_CHARS);
+    ["reprise-explorer".into(), "--search".into(), "--for".into(), text.collect()]
 }
 
 pub(super) fn spot_app(
@@ -188,10 +177,7 @@ impl State {
             v.pressed = Some(spot);
         }
         let p = self.pointer_location();
-        if let Some(i) = (b == Button::Left)
-            .then(|| self.start_panel_arrow(p.x, p.y))
-            .flatten()
-        {
+        if let Some(i) = (b == Button::Left).then(|| self.start_panel_arrow(p.x, p.y)).flatten() {
             self.start_panel_event(|m| m.press_arrow(i));
             return;
         }
@@ -212,11 +198,7 @@ impl State {
     }
 
     pub fn start_panel_release(&mut self) {
-        if self
-            .start_panel
-            .as_mut()
-            .is_some_and(|v| v.pressed.take().is_some())
-        {
+        if self.start_panel.as_mut().is_some_and(|v| v.pressed.take().is_some()) {
             self.redraw_start_panel();
         }
     }
@@ -300,11 +282,7 @@ impl State {
         };
         match s {
             Spot::Program(i) => {
-                let entry = v
-                    .programs
-                    .get(i)
-                    .and_then(|&a| self.app_index.get(a))
-                    .cloned();
+                let entry = v.programs.get(i).and_then(|&a| self.app_index.get(a)).cloned();
                 self.close_start_panel();
                 if let Some(e) = entry {
                     self.launch_app(&e);
@@ -323,11 +301,7 @@ impl State {
                 let Mode::Jump(i) = v.model.mode() else {
                     return;
                 };
-                let entry = v
-                    .programs
-                    .get(i)
-                    .and_then(|&a| self.app_index.get(a))
-                    .cloned();
+                let entry = v.programs.get(i).and_then(|&a| self.app_index.get(a)).cloned();
                 let path = jump_file(&v.jumps, v.model.mode(), k).map(Path::to_path_buf);
                 let task = jump_task(&v.jumps, v.model.mode(), k);
                 let Some(e) = entry else {

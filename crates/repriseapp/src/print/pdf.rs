@@ -98,15 +98,11 @@ impl Copied {
         let ascending = self.offsets.windows(2).all(|w| w[0] < w[1]);
         let headed = self.offsets.iter().enumerate().all(|(k, &at)| {
             let head = format!("{} 0 obj", first + k);
-            self.bytes
-                .get(at..)
-                .is_some_and(|b| b.starts_with(head.as_bytes()))
+            self.bytes.get(at..).is_some_and(|b| b.starts_with(head.as_bytes()))
         });
         let forms = self.forms.iter().flatten().all(|f| {
             objects.contains(&f.id)
-                && [f.size.0, f.size.1]
-                    .iter()
-                    .all(|v| v.is_finite() && *v > 0.0)
+                && [f.size.0, f.size.1].iter().all(|v| v.is_finite() && *v > 0.0)
         });
         ascending && headed && forms && self.bytes.last().is_none_or(|&b| b == b'\n')
     }
@@ -245,8 +241,7 @@ impl<W: Write> Writer<W> {
         let at = self.at;
         self.offsets.extend(copied.offsets.iter().map(|o| at + o));
         self.put(&copied.bytes);
-        self.forms
-            .extend(copied.forms.iter().flatten().map(|f| f.id));
+        self.forms.extend(copied.forms.iter().flatten().map(|f| f.id));
         copied.forms
     }
 
@@ -273,10 +268,7 @@ impl<W: Write> Writer<W> {
                 );
                 let shape = (image.width, image.height, image.gray);
                 let im = self.image(shape, "/FlateDecode", &image.deflated);
-                (
-                    format!("/XObject << /Im0 {im} 0 R >>"),
-                    stream("", draw.as_bytes()),
-                )
+                (format!("/XObject << /Im0 {im} 0 R >>"), stream("", draw.as_bytes()))
             }
             Content::Jpeg { jpeg, at, turns } => {
                 let [x, y, aw, ah] = *at;
@@ -285,10 +277,7 @@ impl<W: Write> Writer<W> {
                 let draw = format!("q {} cm /Im0 Do Q", m.join(" "));
                 let shape = (jpeg.width, jpeg.height, jpeg.gray);
                 let im = self.image(shape, "/DCTDecode", &jpeg.data);
-                (
-                    format!("/XObject << /Im0 {im} 0 R >>"),
-                    stream("", draw.as_bytes()),
-                )
+                (format!("/XObject << /Im0 {im} 0 R >>"), stream("", draw.as_bytes()))
             }
             Content::Text(runs) => {
                 let (draw, used) = self.text(runs, h);
@@ -357,10 +346,7 @@ impl<W: Write> Writer<W> {
         let mut subsets = Vec::with_capacity(wanted.len());
         for (f, gids) in wanted {
             let Ok(grown) = self.fonts[f].with(&gids) else {
-                log::warn!(
-                    "print: cannot embed glyphs of {}",
-                    self.fonts[f].face.0.display()
-                );
+                log::warn!("print: cannot embed glyphs of {}", self.fonts[f].face.0.display());
                 return false;
             };
             subsets.push((f, grown));
@@ -377,14 +363,8 @@ impl<W: Write> Writer<W> {
         let mut out = String::new();
         for run in runs.iter().filter(|r| !r.glyphs.is_empty()) {
             let [x, y, cw, ch] = run.clip;
-            let _ = writeln!(
-                out,
-                "q {} {} {} {} re W n BT",
-                num(x),
-                num(h - y - ch),
-                num(cw),
-                num(ch)
-            );
+            let _ =
+                writeln!(out, "q {} {} {} {} re W n BT", num(x), num(h - y - ch), num(cw), num(ch));
             let (size, base) = (run.size.max(0.01), h - run.baseline);
             let (mut font, mut pen, mut tj) = (None, 0.0, String::new());
             for g in &run.glyphs {
@@ -484,11 +464,8 @@ impl<W: Write> Writer<W> {
             }
         }
         let kids: Vec<String> = self.pages.iter().map(|id| format!("{id} 0 R")).collect();
-        let tree = format!(
-            "<< /Type /Pages /Kids [{}] /Count {} >>",
-            kids.join(" "),
-            self.pages.len()
-        );
+        let tree =
+            format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.join(" "), self.pages.len());
         self.object(PAGE_TREE, tree.as_bytes());
         let xref = self.at;
         let size = self.offsets.len() + 1;
@@ -496,10 +473,8 @@ impl<W: Write> Writer<W> {
         for o in &self.offsets {
             let _ = writeln!(table, "{o:010} 00000 n ");
         }
-        let _ = write!(
-            table,
-            "trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
-        );
+        let _ =
+            write!(table, "trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
         self.put(table.as_bytes());
         match self.failed.take() {
             Some(e) => Err(e),
@@ -545,14 +520,8 @@ impl<W: Write> Writer<W> {
         self.object(cid_font, cid.as_bytes());
         let file = program.map_or(String::new(), |program| {
             let (key, dict) = match is_cff {
-                true => (
-                    "FontFile3",
-                    "/Subtype /CIDFontType0C /Filter /FlateDecode ".to_string(),
-                ),
-                false => (
-                    "FontFile2",
-                    format!("/Length1 {} /Filter /FlateDecode ", program.len()),
-                ),
+                true => ("FontFile3", "/Subtype /CIDFontType0C /Filter /FlateDecode ".to_string()),
+                false => ("FontFile2", format!("/Length1 {} /Filter /FlateDecode ", program.len())),
             };
             let file_id = self.reserve();
             self.object(file_id, &stream(&dict, &deflate(program)));
@@ -571,10 +540,7 @@ impl<W: Write> Writer<W> {
         );
         self.object(descriptor, desc.as_bytes());
         let cmap_data = to_unicode(&f.cids, 2);
-        self.object(
-            cmap,
-            &stream("/Filter /FlateDecode ", &deflate(cmap_data.as_bytes())),
-        );
+        self.object(cmap, &stream("/Filter /FlateDecode ", &deflate(cmap_data.as_bytes())));
     }
 
     /// Type 3 fonts, one per object number `f` took. Glyphs are in thousandths of an em.
@@ -588,17 +554,9 @@ impl<W: Write> Writer<W> {
             let mut bbox = [0.0f64; 4];
             for (code, (proc, b)) in procs.iter().enumerate() {
                 let p = self.reserve();
-                self.object(
-                    p,
-                    &stream("/Filter /FlateDecode ", &deflate(proc.as_bytes())),
-                );
+                self.object(p, &stream("/Filter /FlateDecode ", &deflate(proc.as_bytes())));
                 let _ = write!(charprocs, "/g{code} {p} 0 R ");
-                bbox = [
-                    bbox[0].min(b[0]),
-                    bbox[1].min(b[1]),
-                    bbox[2].max(b[2]),
-                    bbox[3].max(b[3]),
-                ];
+                bbox = [bbox[0].min(b[0]), bbox[1].min(b[1]), bbox[2].max(b[2]), bbox[3].max(b[3])];
             }
             let names: String = (0..procs.len()).map(|c| format!("/g{c}")).collect();
             let widths: Vec<String> = cids.iter().map(|(_, w)| num(*w)).collect();
@@ -614,10 +572,7 @@ impl<W: Write> Writer<W> {
             );
             self.object(id, font.as_bytes());
             let cmap_data = to_unicode(cids, 1);
-            self.object(
-                cmap,
-                &stream("/Filter /FlateDecode ", &deflate(cmap_data.as_bytes())),
-            );
+            self.object(cmap, &stream("/Filter /FlateDecode ", &deflate(cmap_data.as_bytes())));
         }
     }
 }
@@ -654,10 +609,7 @@ fn to_unicode(cids: &[(String, f64)], bytes: usize) -> String {
          /CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n",
     );
     let (lo, hi) = (format!("{:0w$X}", 0, w = 2 * bytes), "F".repeat(2 * bytes));
-    let _ = writeln!(
-        out,
-        "1 begincodespacerange\n<{lo}> <{hi}>\nendcodespacerange"
-    );
+    let _ = writeln!(out, "1 begincodespacerange\n<{lo}> <{hi}>\nendcodespacerange");
     for block in mapped.chunks(100) {
         let _ = writeln!(out, "{} beginbfchar", block.len());
         for (cid, text) in block {

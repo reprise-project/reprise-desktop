@@ -95,8 +95,7 @@ fn u32_of(b: &[u8]) -> Option<u32> {
 
 /// The errno of an `NLMSG_ERROR` body; 0 is an acknowledgement.
 fn error_of(body: &[u8]) -> i32 {
-    body.get(..4)
-        .map_or(0, |b| i32::from_ne_bytes(b.try_into().unwrap_or_default()))
+    body.get(..4).map_or(0, |b| i32::from_ne_bytes(b.try_into().unwrap_or_default()))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -152,11 +151,7 @@ fn tally(buf: &[u8], family: u16) -> io::Result<(usize, bool)> {
 fn socket() -> io::Result<OwnedFd> {
     // SAFETY: plain socket(2); the descriptor is owned from here.
     let fd = unsafe {
-        libc::socket(
-            libc::AF_NETLINK,
-            libc::SOCK_RAW | libc::SOCK_CLOEXEC,
-            libc::NETLINK_GENERIC,
-        )
+        libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | libc::SOCK_CLOEXEC, libc::NETLINK_GENERIC)
     };
     if fd < 0 {
         return Err(io::Error::last_os_error());
@@ -247,17 +242,13 @@ fn dump(iface: &str) -> io::Result<usize> {
 
 /// The stations joined to the access point on `iface`; None when nl80211 will not say.
 pub fn count(iface: &str) -> Option<usize> {
-    dump(iface)
-        .inspect_err(|e| log::debug!("no station dump for {iface}: {e}"))
-        .ok()
+    dump(iface).inspect_err(|e| log::debug!("no station dump for {iface}: {e}")).ok()
 }
 
 fn listen(wake: impl Fn() + Send + 'static) -> io::Result<()> {
     let fd = socket()?;
     let fam = family(&fd)?;
-    let group = fam
-        .mlme
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no mlme group"))?;
+    let group = fam.mlme.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no mlme group"))?;
     // SAFETY: group is a live u32 and its size is passed with it.
     let r = unsafe {
         libc::setsockopt(
@@ -271,36 +262,31 @@ fn listen(wake: impl Fn() + Send + 'static) -> io::Result<()> {
     if r < 0 {
         return Err(io::Error::last_os_error());
     }
-    std::thread::Builder::new()
-        .name("stations".into())
-        .spawn(move || {
-            let mut buf = vec![0u8; 16384];
-            loop {
-                let got = match recv(&fd, &mut buf) {
-                    Ok(got) => got,
-                    // A burst overran the socket; whatever it held, recount.
-                    Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => {
-                        wake();
-                        continue;
-                    }
-                    Err(e) => {
-                        log::warn!("station events: {e}");
-                        return;
-                    }
-                };
-                if messages(got).any(|(k, body)| k == fam.id && joins_or_leaves(body)) {
+    std::thread::Builder::new().name("stations".into()).spawn(move || {
+        let mut buf = vec![0u8; 16384];
+        loop {
+            let got = match recv(&fd, &mut buf) {
+                Ok(got) => got,
+                // A burst overran the socket; whatever it held, recount.
+                Err(e) if e.raw_os_error() == Some(libc::ENOBUFS) => {
                     wake();
+                    continue;
                 }
+                Err(e) => {
+                    log::warn!("station events: {e}");
+                    return;
+                }
+            };
+            if messages(got).any(|(k, body)| k == fam.id && joins_or_leaves(body)) {
+                wake();
             }
-        })?;
+        }
+    })?;
     Ok(())
 }
 
 fn joins_or_leaves(genl: &[u8]) -> bool {
-    matches!(
-        genl.first(),
-        Some(&NL80211_CMD_NEW_STATION | &NL80211_CMD_DEL_STATION)
-    )
+    matches!(genl.first(), Some(&NL80211_CMD_NEW_STATION | &NL80211_CMD_DEL_STATION))
 }
 
 /// Calls `wake` when a station joins or leaves any access point. Without the events the count
@@ -350,13 +336,7 @@ mod tests {
         );
         let (kind, body) = messages(&reply).next().unwrap();
         assert_eq!(kind, GENL_ID_CTRL);
-        assert_eq!(
-            parse_family(body),
-            Some(Family {
-                id: 0x1c,
-                mlme: Some(8)
-            })
-        );
+        assert_eq!(parse_family(body), Some(Family { id: 0x1c, mlme: Some(8) }));
     }
 
     #[test]

@@ -60,11 +60,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn connected_names(&self) -> Vec<String> {
-        self.display
-            .connected
-            .iter()
-            .map(|h| h.name.clone())
-            .collect()
+        self.display.connected.iter().map(|h| h.name.clone()).collect()
     }
 
     /// For all, every connected monitor gives up a picture of its own.
@@ -193,10 +189,7 @@ impl SettingsApp {
         let built = self.list_rows.builtins();
         self.thumbs_for = Some((glass.mode, built.clone()));
         self.thumbing = Some(self.spawn(move || {
-            built
-                .into_iter()
-                .map(|b| (b, backgroundpage::thumb(b, &glass, px, scale)))
-                .collect()
+            built.into_iter().map(|b| (b, backgroundpage::thumb(b, &glass, px, scale))).collect()
         }));
     }
 
@@ -308,10 +301,7 @@ impl SettingsApp {
             w.follow(&folder);
         }
         let dir = folder.clone();
-        self.listing = Some((
-            folder,
-            self.spawn(move || reprisefs::pictures::in_folder(&dir)),
-        ));
+        self.listing = Some((folder, self.spawn(move || reprisefs::pictures::in_folder(&dir))));
     }
 
     /// The Picture / Slideshow combo moved: a slideshow starts on [`backgroundpage::slideshow_start`] (else Pictures), and Picture keeps the folder it leaves for the next switch.
@@ -365,11 +355,7 @@ impl SettingsApp {
         if picked.is_some() && picked == wallpapers::expand(&self.bg().wallpaper) {
             return self.pick_shown();
         }
-        self.set_wallpaper(
-            picked
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-        );
+        self.set_wallpaper(picked.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default());
     }
 
     /// For a pick of the file already shown, which keeps the config's spelling: every monitor takes
@@ -430,12 +416,7 @@ impl SettingsApp {
             Some(b) => self.spawn(move || {
                 let (w, h) = backgroundpage::DECODE_MAX;
                 let canvas = backgroundpage::draw_builtin(b, &Default::default(), w, h);
-                Some(Decoded {
-                    canvas,
-                    width: w,
-                    height: h,
-                    profile: Default::default(),
-                })
+                Some(Decoded { canvas, width: w, height: h, profile: Default::default() })
             }),
             None => self.spawn(move || {
                 let kept = repriseconf::backgrounds_path();

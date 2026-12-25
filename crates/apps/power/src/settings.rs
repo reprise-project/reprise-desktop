@@ -43,8 +43,7 @@ impl Default for Settings {
 
 impl Settings {
     pub fn battery_screen_off(&self) -> i64 {
-        self.battery_screen_off_after
-            .unwrap_or(self.screen_off_after)
+        self.battery_screen_off_after.unwrap_or(self.screen_off_after)
     }
 
     pub fn battery_suspend(&self) -> i64 {
@@ -157,8 +156,7 @@ pub fn read_in_part(text: &str) -> (Settings, Commands) {
 }
 
 fn parse(text: &str) -> Result<DocumentMut, String> {
-    text.parse::<DocumentMut>()
-        .map_err(|e| e.message().to_string())
+    text.parse::<DocumentMut>().map_err(|e| e.message().to_string())
 }
 
 fn commands(doc: &DocumentMut) -> Commands {
@@ -181,14 +179,8 @@ fn fields() -> Vec<Field> {
     vec![
         Field::Int(k("idle", "screen_off_after"), lens!(screen_off_after)),
         Field::Int(k("idle", "suspend_after"), lens!(suspend_after)),
-        Field::OptInt(
-            k("idle.battery", "screen_off_after"),
-            lens!(battery_screen_off_after),
-        ),
-        Field::OptInt(
-            k("idle.battery", "suspend_after"),
-            lens!(battery_suspend_after),
-        ),
+        Field::OptInt(k("idle.battery", "screen_off_after"), lens!(battery_screen_off_after)),
+        Field::OptInt(k("idle.battery", "suspend_after"), lens!(battery_suspend_after)),
         Field::Int(k("power", "battery_low"), lens!(battery_low)),
         Field::Int(k("power", "battery_critical"), lens!(battery_critical)),
         Field::Text(k("power", "critical_action"), lens!(critical_action)),
@@ -348,10 +340,7 @@ mod tests {
             ("[power]\ncritical_action = \"stan\n".into(), "nothing"),
             ("[power\ncritical_action = \"standby\"\n".into(), "nothing"),
             ("= \n".repeat(30) + kept, "nothing"),
-            (
-                "[power\n# critical_action = \"nothing\"\n".into(),
-                "hibernate",
-            ),
+            ("[power\n# critical_action = \"nothing\"\n".into(), "hibernate"),
         ] {
             assert!(read(&text).is_err(), "{text}");
             assert_eq!(read_in_part(&text).0.critical_action, action, "{text}");

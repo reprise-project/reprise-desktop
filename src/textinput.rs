@@ -322,9 +322,8 @@ impl VirtualKeyboardHandler for State {
                 if echoed {
                     let pressed = key_state == KeyState::Pressed;
                     let route = crate::keyroute::KeyRoute::Client;
-                    let refused = self.as_app_if(as_app, |s| {
-                        s.consent_refuses_key(&route, code.raw(), pressed)
-                    });
+                    let refused = self
+                        .as_app_if(as_app, |s| s.consent_refuses_key(&route, code.raw(), pressed));
                     let refused = match pressed {
                         true if refused => {
                             self.ime.vk.refused.insert(echo);
@@ -377,13 +376,7 @@ impl VirtualKeyboardHandler for State {
                 group,
             }) => {
                 self.vk_keymap(&device);
-                let before = self
-                    .ime
-                    .vk
-                    .active
-                    .is_none()
-                    .then(|| self.xkb_mask())
-                    .flatten();
+                let before = self.ime.vk.active.is_none().then(|| self.xkb_mask()).flatten();
                 let mods_before = keyboard.modifier_state();
                 let from_im = (self.ime.im.as_ref())
                     .is_some_and(|im| im.client().is_some_and(|c| Some(c) == device.client()));
@@ -614,11 +607,7 @@ impl ObjectData<State> for VkMaker {
         if made.is::<ResourceData<ZwpVirtualKeyboardV1, VkRefused>>() {
             return Some(made);
         }
-        Some(Arc::new(VkGuard {
-            inner: made,
-            passes: vk_passes,
-            divert: vk_divert,
-        }))
+        Some(Arc::new(VkGuard { inner: made, passes: vk_passes, divert: vk_divert }))
     }
 
     fn destroyed(
@@ -628,9 +617,7 @@ impl ObjectData<State> for VkMaker {
         client_id: ClientId,
         object_id: ObjectId,
     ) {
-        self.inner
-            .clone()
-            .destroyed(handle, data, client_id, object_id);
+        self.inner.clone().destroyed(handle, data, client_id, object_id);
     }
 }
 
@@ -682,9 +669,7 @@ impl<D: 'static> ObjectData<D> for VkGuard<D> {
         client_id: ClientId,
         object_id: ObjectId,
     ) {
-        self.inner
-            .clone()
-            .destroyed(handle, data, client_id, object_id);
+        self.inner.clone().destroyed(handle, data, client_id, object_id);
     }
 }
 
@@ -835,12 +820,7 @@ impl ObjectData<State> for TiPeek {
             })
             .collect();
         let sender = msg.sender_id.clone();
-        let turned = data
-            .ime
-            .cursors
-            .entry(sender.clone())
-            .or_default()
-            .take(msg.opcode, &ints);
+        let turned = data.ime.cursors.entry(sender.clone()).or_default().take(msg.opcode, &ints);
         if turned {
             // A sequence begun in one field ends with it. A window that lost the keyboard turns
             // its field off late.
@@ -867,9 +847,7 @@ impl ObjectData<State> for TiPeek {
         object_id: ObjectId,
     ) {
         data.ime.cursors.remove(&object_id);
-        self.inner
-            .clone()
-            .destroyed(handle, data, client_id, object_id);
+        self.inner.clone().destroyed(handle, data, client_id, object_id);
     }
 }
 
@@ -914,9 +892,7 @@ impl ObjectData<State> for TiMaker {
         client_id: ClientId,
         object_id: ObjectId,
     ) {
-        self.inner
-            .clone()
-            .destroyed(handle, data, client_id, object_id);
+        self.inner.clone().destroyed(handle, data, client_id, object_id);
     }
 }
 
@@ -926,12 +902,9 @@ pub fn has_text_input(state: &State, surface: &WlSurface) -> bool {
         return false;
     };
     let mut found = false;
-    let _ = state
-        .dh
-        .backend_handle()
-        .with_all_objects_for(client.id(), |o| {
-            found |= o.interface().name == ZwpTextInputV3::interface().name;
-        });
+    let _ = state.dh.backend_handle().with_all_objects_for(client.id(), |o| {
+        found |= o.interface().name == ZwpTextInputV3::interface().name;
+    });
     found
 }
 
@@ -973,10 +946,7 @@ const PARK_WAIT: Duration = Duration::from_millis(200);
 /// The keys from the one that opened Reprise's field until the input method held the keyboard.
 enum Parked {
     /// Waiting since `at`: each key's evdev code, time and whether it went down, in order.
-    Waiting {
-        at: Instant,
-        keys: Vec<(u32, u32, bool)>,
-    },
+    Waiting { at: Instant, keys: Vec<(u32, u32, bool)> },
     /// Sent into the grab: the parked keys' releases follow them there.
     Sent,
     /// Typed into the field: their releases go nowhere.
@@ -1009,11 +979,7 @@ pub fn popup_origin(caret: Rect, size: (i32, i32), area: Rect) -> (i32, i32) {
     let bottom = caret.bottom().max(area.y).min(area.bottom());
     let below = area.bottom() - bottom;
     let above = top - area.y;
-    let y = if below < h && above > below {
-        top - h
-    } else {
-        bottom
-    };
+    let y = if below < h && above > below { top - h } else { bottom };
     let x = caret.x.min(area.right() - w).max(area.x);
     (x, y)
 }
@@ -1056,10 +1022,7 @@ impl KeyboardGrab<State> for SplitGrab {
                 let last = data.ime.vk.app_keys.get(&keycode);
                 let session = (data.inputproto.session)
                     .filter(|s| last.is_none_or(|k| k.session == Some(*s)));
-                let key = AppKey {
-                    session,
-                    held: true,
-                };
+                let key = AppKey { session, held: true };
                 data.ime.vk.app_keys.insert(keycode, key);
             } else if pressed {
                 data.ime.vk.app_keys.remove(&keycode);
@@ -1071,8 +1034,7 @@ impl KeyboardGrab<State> for SplitGrab {
                 vk.app_turn = app;
                 data.ime.vk.app_answered = false;
             }
-            self.im
-                .input(data, handle, keycode, key_state, modifiers, serial, time);
+            self.im.input(data, handle, keycode, key_state, modifiers, serial, time);
             if let Some(m) = modifiers {
                 data.ime.heard.heard(m.serialized);
             }
@@ -1126,8 +1088,7 @@ fn popup_grab_returns(popups_open: bool, holder: &KeyboardHolder) -> bool {
 }
 
 pub fn ime_holds_keyboard(kb: &smithay::input::keyboard::KeyboardHandle<State>) -> bool {
-    kb.with_grab(|_, g| g.downcast_ref::<SplitGrab>().is_some())
-        .unwrap_or(false)
+    kb.with_grab(|_, g| g.downcast_ref::<SplitGrab>().is_some()).unwrap_or(false)
 }
 
 impl State {
@@ -1247,9 +1208,8 @@ impl State {
         let Some(kb) = self.seat.get_keyboard() else {
             return;
         };
-        let fresh = kb
-            .with_grab(|_, g| g.downcast_ref::<InputMethodKeyboardGrab>().cloned())
-            .flatten();
+        let fresh =
+            kb.with_grab(|_, g| g.downcast_ref::<InputMethodKeyboardGrab>().cloned()).flatten();
         // Smithay tells a new grab the modifiers as it starts; a grab coming back from a menu's
         // hears what changed while the menu held the keyboard.
         let regained = fresh.is_none();
@@ -1448,12 +1408,7 @@ impl State {
     }
 
     pub fn ime_commit(&mut self, surface: &WlSurface) {
-        if self
-            .ime
-            .popup
-            .as_ref()
-            .is_some_and(|p| &p.surface == surface)
-        {
+        if self.ime.popup.as_ref().is_some_and(|p| &p.surface == surface) {
             self.place_ime_popup();
         }
     }
@@ -1504,11 +1459,7 @@ impl State {
         // there too, over the balloon's tail.
         let reply =
             self.editor() == Some(crate::caret::Editor::NotifyReply) && self.ime.field.active();
-        let layer = if reply {
-            self.layers.overlay
-        } else {
-            self.layers.menu
-        };
+        let layer = if reply { self.layers.overlay } else { self.layers.menu };
         self.scene.reparent(node, layer);
         self.scene.set_position(node, x, y);
         self.scene.raise_to_top(node);
@@ -1518,8 +1469,7 @@ impl State {
             && p.sent != Some(local)
         {
             p.sent = Some(local);
-            p.role
-                .text_input_rectangle(local.x, local.y, local.width, local.height);
+            p.role.text_input_rectangle(local.x, local.y, local.width, local.height);
         }
     }
 
@@ -1534,12 +1484,7 @@ impl State {
         let node = self.scene.surface_node(surface)?;
         let (origin, shown) = self.scene.coords(node)?;
         shown.then(|| {
-            Rect::new(
-                origin.x + rect.loc.x,
-                origin.y + rect.loc.y,
-                rect.size.w,
-                rect.size.h,
-            )
+            Rect::new(origin.x + rect.loc.x, origin.y + rect.loc.y, rect.size.w, rect.size.h)
         })
     }
 
@@ -1553,23 +1498,15 @@ impl State {
             }
         }
         let mut found = None;
-        self.seat
-            .text_input()
-            .with_active_text_input(|ti, surface| {
-                if let Some(TiState {
-                    enabled: true,
-                    cursor: Some(c),
-                    ..
-                }) = self.ime.cursors.get(&ti.id())
-                {
-                    found = Some((surface.clone(), *c));
-                }
-            });
+        self.seat.text_input().with_active_text_input(|ti, surface| {
+            if let Some(TiState { enabled: true, cursor: Some(c), .. }) =
+                self.ime.cursors.get(&ti.id())
+            {
+                found = Some((surface.clone(), *c));
+            }
+        });
         let (surface, c) = found?;
-        self.surface_rect(
-            &surface,
-            Rectangle::new((c.x, c.y).into(), (c.width, c.height).into()),
-        )
+        self.surface_rect(&surface, Rectangle::new((c.x, c.y).into(), (c.width, c.height).into()))
     }
 
     pub fn ime_adopt_popup(&mut self, role: ZwpInputPopupSurfaceV2, surface: WlSurface) {
@@ -1589,13 +1526,7 @@ impl State {
                 let node = self.scene.surface_create(self.layers.menu, surface.clone());
                 self.scene.set_enabled(node, false);
                 add_destruction_hook::<State, _>(&surface, |state, s| state.ime_popup_gone(s));
-                self.ime.popup = Some(ImePopup {
-                    surface,
-                    role,
-                    popup: None,
-                    node,
-                    sent: None,
-                });
+                self.ime.popup = Some(ImePopup { surface, role, popup: None, node, sent: None });
             }
         }
         self.place_ime_popup();
@@ -1635,10 +1566,7 @@ impl InputMethodHandler for State {
     }
 
     fn parent_geometry(&self, parent: &WlSurface) -> Rectangle<i32, Logical> {
-        self.scene
-            .surface_node(parent)
-            .and_then(|n| self.scene.extents(n))
-            .unwrap_or_default()
+        self.scene.surface_node(parent).and_then(|n| self.scene.extents(n)).unwrap_or_default()
     }
 }
 
@@ -1718,9 +1646,7 @@ mod guard_tests {
             _: &Connection,
             _: &wc::QueueHandle<Self>,
         ) {
-            if let wl_registry::Event::Global {
-                name, interface, ..
-            } = ev
+            if let wl_registry::Event::Global { name, interface, .. } = ev
                 && interface == "wl_compositor"
             {
                 st.compositor = Some(name);
@@ -1752,9 +1678,7 @@ mod guard_tests {
         let dh = display.handle();
         dh.create_global::<Server, WlCompositor, ()>(4, ());
         let (a, b) = std::os::unix::net::UnixStream::pair().expect("pair");
-        dh.clone()
-            .insert_client(a, Arc::new(NoData))
-            .expect("client");
+        dh.clone().insert_client(a, Arc::new(NoData)).expect("client");
         let conn = Connection::from_socket(b).expect("connection");
         let mut q = conn.new_event_queue::<ClientSide>();
         let qh = q.handle();
@@ -1769,24 +1693,15 @@ mod guard_tests {
         let id = srv.region.as_ref().expect("the region").id();
         let handle = dh.backend_handle();
         let inner = handle.get_object_data::<Server>(id.clone()).expect("data");
-        let guard = VkGuard::<Server> {
-            inner,
-            passes: |_, _| true,
-            divert: |_, _| false,
-        };
-        handle
-            .set_object_data::<Server>(id.clone(), Arc::new(guard))
-            .expect("set");
+        let guard = VkGuard::<Server> { inner, passes: |_, _| true, divert: |_, _| false };
+        handle.set_object_data::<Server>(id.clone(), Arc::new(guard)).expect("set");
         region.add(0, 0, 1, 1);
         turn(&mut display, &mut srv, &mut q, &mut cs);
         region.add(0, 0, 2, 2);
         turn(&mut display, &mut srv, &mut q, &mut cs);
         assert_eq!(srv.adds, 2, "both requests went through the guard");
         let back = handle.get_object_data::<Server>(id).expect("data");
-        assert!(
-            back.is::<VkGuard<Server>>(),
-            "the guard is back on the object"
-        );
+        assert!(back.is::<VkGuard<Server>>(), "the guard is back on the object");
         assert!(region.is_alive());
     }
 
@@ -1801,22 +1716,13 @@ mod tests {
     #[test]
     fn open_popups_take_their_keyboard_grab_back_once_the_input_method_releases_it() {
         use KeyboardHolder::*;
-        assert!(
-            popup_grab_returns(true, &Nothing),
-            "unset by the grab object's end"
-        );
+        assert!(popup_grab_returns(true, &Nothing), "unset by the grab object's end");
         assert!(
             !popup_grab_returns(true, &InputMethod),
             "the input method serves a field inside the popups"
         );
-        assert!(
-            !popup_grab_returns(true, &Other),
-            "the popups' own grab stays"
-        );
-        assert!(
-            !popup_grab_returns(false, &Nothing),
-            "closed popups take nothing"
-        );
+        assert!(!popup_grab_returns(true, &Other), "the popups' own grab stays");
+        assert!(!popup_grab_returns(false, &Nothing), "closed popups take nothing");
         assert!(!popup_grab_returns(false, &InputMethod));
     }
 
@@ -1829,39 +1735,20 @@ mod tests {
         let mut ti = TiState::default();
         ti.take(ENABLE, &[]);
         ti.take(CURSOR, &[10, 20, 2, 16]);
-        assert_eq!(
-            (ti.enabled, ti.cursor),
-            (false, None),
-            "nothing before the commit"
-        );
+        assert_eq!((ti.enabled, ti.cursor), (false, None), "nothing before the commit");
         ti.take(COMMIT, &[]);
-        assert_eq!(
-            (ti.enabled, ti.cursor),
-            (true, Some(Rect::new(10, 20, 2, 16)))
-        );
+        assert_eq!((ti.enabled, ti.cursor), (true, Some(Rect::new(10, 20, 2, 16))));
         ti.take(CURSOR, &[30, 20, 2, 16]);
         ti.take(COMMIT, &[]);
-        assert_eq!(
-            ti.cursor,
-            Some(Rect::new(30, 20, 2, 16)),
-            "a later commit moves it"
-        );
+        assert_eq!(ti.cursor, Some(Rect::new(30, 20, 2, 16)), "a later commit moves it");
         ti.take(COMMIT, &[]);
-        assert_eq!(
-            ti.cursor,
-            Some(Rect::new(30, 20, 2, 16)),
-            "a bare commit keeps it"
-        );
+        assert_eq!(ti.cursor, Some(Rect::new(30, 20, 2, 16)), "a bare commit keeps it");
         ti.take(DISABLE, &[]);
         ti.take(COMMIT, &[]);
         assert_eq!((ti.enabled, ti.cursor), (false, None), "disabled: no caret");
         ti.take(ENABLE, &[]);
         ti.take(COMMIT, &[]);
-        assert_eq!(
-            (ti.enabled, ti.cursor),
-            (true, None),
-            "enabled again from clean"
-        );
+        assert_eq!((ti.enabled, ti.cursor), (true, None), "enabled again from clean");
     }
 
     #[test]
@@ -1900,37 +1787,17 @@ mod tests {
 
     #[test]
     fn the_grab_hears_each_modifier_state_once() {
-        let shift = SerializedMods {
-            depressed: 1,
-            ..Default::default()
-        };
+        let shift = SerializedMods { depressed: 1, ..Default::default() };
         let none = SerializedMods::default();
         let mut heard = HeardMods::default();
-        assert_eq!(
-            heard.unheard(none),
-            Some(none),
-            "a grab that heard nothing hears the state"
-        );
+        assert_eq!(heard.unheard(none), Some(none), "a grab that heard nothing hears the state");
         heard.heard(shift);
-        assert_eq!(
-            heard.unheard(shift),
-            None,
-            "Shift came with its key: no duplicate"
-        );
-        assert_eq!(
-            heard.unheard(none),
-            Some(none),
-            "Shift released past the grab"
-        );
+        assert_eq!(heard.unheard(shift), None, "Shift came with its key: no duplicate");
+        assert_eq!(heard.unheard(none), Some(none), "Shift released past the grab");
         assert_eq!(heard.unheard(none), None, "the release is sent once");
     }
 
-    const OUT: Rect = Rect {
-        x: 0,
-        y: 0,
-        width: 1920,
-        height: 1080,
-    };
+    const OUT: Rect = Rect { x: 0, y: 0, width: 1920, height: 1080 };
 
     #[test]
     fn a_virtual_keyboard_types_nothing_while_the_keys_are_shut() {
@@ -1950,9 +1817,7 @@ mod tests {
         Message {
             sender_id: ObjectId::null(),
             opcode: zwp_virtual_keyboard_v1::REQ_KEYMAP_OPCODE,
-            args: [Argument::Uint(1), Argument::Fd(fd), Argument::Uint(size)]
-                .into_iter()
-                .collect(),
+            args: [Argument::Uint(1), Argument::Fd(fd), Argument::Uint(size)].into_iter().collect(),
         }
     }
 
@@ -1967,9 +1832,7 @@ mod tests {
         };
         assert_eq!(*size as usize, text.len(), "the size is the file's");
         let mut back = vec![0; text.len()];
-        std::fs::File::from(copy.try_clone().unwrap())
-            .read_exact_at(&mut back, 0)
-            .unwrap();
+        std::fs::File::from(copy.try_clone().unwrap()).read_exact_at(&mut back, 0).unwrap();
         assert_eq!(back, text);
     }
 
@@ -1978,10 +1841,7 @@ mod tests {
         let (read, _write) = std::io::pipe().unwrap();
         assert!(copy_keymap(keymap_msg(read.into(), 16)).is_none(), "a pipe");
         let fd = crate::eis::sealed_memfd(b"x").unwrap();
-        assert!(
-            copy_keymap(keymap_msg(fd, MAX_VK_KEYMAP + 1)).is_none(),
-            "past the cap"
-        );
+        assert!(copy_keymap(keymap_msg(fd, MAX_VK_KEYMAP + 1)).is_none(), "past the cap");
     }
 
     #[test]
@@ -2079,17 +1939,13 @@ mod harness_tests {
     fn open_menu(h: &mut Harness, c: &mut TestClient, t: Toplevel) -> Popup {
         let p = h.map_popup(c, t, 100, 80);
         let pointer = h.state.seat.get_pointer().unwrap();
-        assert!(
-            crate::popupgrab::holding(&pointer).is_some(),
-            "the menu grabs"
-        );
+        assert!(crate::popupgrab::holding(&pointer).is_some(), "the menu grabs");
         p
     }
 
     fn popup_holds_keyboard(h: &Harness) -> bool {
         let kb = h.state.seat.get_keyboard().unwrap();
-        kb.with_grab(|_, g| g.downcast_ref::<PopupKeyboardGrab<State>>().is_some())
-            .unwrap_or(false)
+        kb.with_grab(|_, g| g.downcast_ref::<PopupKeyboardGrab<State>>().is_some()).unwrap_or(false)
     }
 
     fn tap(h: &mut Harness, code: u32) {
@@ -2163,10 +2019,7 @@ mod harness_tests {
         tap(&mut h, KEY_A);
         h.roundtrip(&mut m);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.keyboard_focus, toplevel,
-            "a click on it moves no keys"
-        );
+        assert_eq!(c.side.keyboard_focus, toplevel, "a click on it moves no keys");
         assert!(c.side.text_input_entered[ti]);
         assert_eq!(m.side.ims[0].events, [], "nothing ends the composing");
         assert_eq!(m.side.ims[0].grab_keys, [(KEY_A, true), (KEY_A, false)]);
@@ -2249,23 +2102,13 @@ mod harness_tests {
         take_asked_outputs();
         let popup = m.input_popup(0, 120, 60);
         h.roundtrip(&mut m);
-        let node = h
-            .state
-            .ime
-            .popup
-            .as_ref()
-            .expect("the candidate popup")
-            .node;
+        let node = h.state.ime.popup.as_ref().expect("the candidate popup").node;
         assert!(h.state.scene.enabled(node), "the popup shows");
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it opens on TEST-1");
         let w = h.state.win(t.id).unwrap();
         let (x, y) = (w.x, w.y);
         h.state.move_to(t.id, x + 60, y + 40);
-        assert_eq!(
-            take_asked_outputs(),
-            ["TEST-1"],
-            "it follows the window on TEST-1"
-        );
+        assert_eq!(take_asked_outputs(), ["TEST-1"], "it follows the window on TEST-1");
         popup.destroy();
         h.roundtrip(&mut m);
         assert!(h.state.ime.popup.is_none(), "the popup is gone");
@@ -2287,16 +2130,8 @@ mod harness_tests {
         h.roundtrip(&mut m);
         h.roundtrip(&mut l);
         assert_eq!(l.side.keyboard_focus.as_ref(), Some(&surface));
-        assert_eq!(
-            l.side.keys,
-            [(KEY_A, true), (KEY_A, false)],
-            "the locker hears the key"
-        );
-        assert!(
-            m.side.ims[0].grab_keys.is_empty(),
-            "the grab heard {:?}",
-            m.side.ims[0].grab_keys
-        );
+        assert_eq!(l.side.keys, [(KEY_A, true), (KEY_A, false)], "the locker hears the key");
+        assert!(m.side.ims[0].grab_keys.is_empty(), "the grab heard {:?}", m.side.ims[0].grab_keys);
     }
 
     #[test]
@@ -2319,11 +2154,7 @@ mod harness_tests {
                 "the grab heard {:?}",
                 m.side.ims[0].grab_keys
             );
-            assert_eq!(
-                l.side.keys,
-                [(KEY_A, true), (KEY_A, false)],
-                "the locker hears the key"
-            );
+            assert_eq!(l.side.keys, [(KEY_A, true), (KEY_A, false)], "the locker hears the key");
             crate::lockview::unlock(&mut h.state);
             tap(&mut h, KEY_B);
             h.roundtrip(&mut m);
@@ -2418,9 +2249,8 @@ mod harness_tests {
             h.roundtrip(&mut c);
             assert_eq!(last_mods(&c), Some(0), "round {round}: Shift up");
         }
-        let releases = (m.side.ims[0].grab_keys.iter())
-            .filter(|&&k| k == (KEY_LEFTSHIFT, false))
-            .count();
+        let releases =
+            (m.side.ims[0].grab_keys.iter()).filter(|&&k| k == (KEY_LEFTSHIFT, false)).count();
         assert_eq!(releases, 2, "the grab hears both Shift releases");
         let kb = h.state.seat.get_keyboard().unwrap();
         assert!(!kb.modifier_state().shift, "the seat has no Shift");
@@ -2431,11 +2261,7 @@ mod harness_tests {
         h.roundtrip(&mut m);
         tap(&mut h, KEY_B);
         h.roundtrip(&mut c);
-        assert_eq!(
-            last_mods(&c),
-            Some(0),
-            "no Shift after the input method goes"
-        );
+        assert_eq!(last_mods(&c), Some(0), "no Shift after the input method goes");
     }
 
     #[test]
@@ -2452,22 +2278,14 @@ mod harness_tests {
         m.vk_key(vk, KEY_A, false);
         h.roundtrip(&mut m);
         h.roundtrip(&mut c);
-        assert_eq!(
-            last_mods(&c),
-            Some(SHIFT_MASK),
-            "Shift came with the echoed key"
-        );
+        assert_eq!(last_mods(&c), Some(SHIFT_MASK), "Shift came with the echoed key");
         h.key(KEY_LEFTSHIFT, false);
         m.side.vks[vk].destroy();
         m.release_grab(0);
         m.destroy_input_method(0);
         h.roundtrip(&mut m);
         h.roundtrip(&mut c);
-        assert_eq!(
-            last_mods(&c),
-            Some(0),
-            "Shift up once the input method is gone"
-        );
+        assert_eq!(last_mods(&c), Some(0), "Shift up once the input method is gone");
     }
 
     #[test]
@@ -2483,19 +2301,11 @@ mod harness_tests {
         let vk = v.virtual_keyboard();
         v.vk_modifiers(vk, ctrl, ctrl, num | ctrl);
         h.roundtrip(&mut v);
-        assert_eq!(
-            locked(&mut h),
-            num | ctrl,
-            "the virtual keyboard locked Ctrl"
-        );
+        assert_eq!(locked(&mut h), num | ctrl, "the virtual keyboard locked Ctrl");
         v.side.vks[vk].destroy();
         h.roundtrip(&mut v);
         let (mask, _) = h.state.xkb_mask().unwrap();
-        assert_eq!(
-            (mask.depressed, mask.latched, mask.locked),
-            (0, 0, num),
-            "only Num Lock stays"
-        );
+        assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, num), "only Num Lock stays");
         let mods = h.state.seat.get_keyboard().unwrap().modifier_state();
         assert!(!mods.ctrl && mods.num_lock);
     }
@@ -2523,11 +2333,7 @@ mod harness_tests {
 
         tap(&mut h, KEY_A);
         h.roundtrip(&mut c);
-        assert_eq!(
-            h.state.keymap_text().as_deref(),
-            Some(&*seat),
-            "the seat's keymap is back"
-        );
+        assert_eq!(h.state.keymap_text().as_deref(), Some(&*seat), "the seat's keymap is back");
         assert_eq!(c.side.keymap_text(), seat, "the window got it back");
         assert_eq!(
             c.side.keys[2..],
@@ -2551,11 +2357,7 @@ mod harness_tests {
         v.vk_key(vk, KEY_B, false);
         h.roundtrip(&mut v);
         tap(&mut h, KEY_A);
-        assert_eq!(
-            h.layout_heard(&mut c),
-            (1, 1, 1),
-            "de, and the client hears it"
-        );
+        assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
     /// `[keyboard]` `keys` with a focused window and a grabbing input method that has a virtual
@@ -2637,11 +2439,7 @@ mod harness_tests {
         v.side.vks[vk].destroy();
         h.roundtrip(&mut v);
         assert_eq!(h.state.xkb_mask().unwrap().0.depressed, 0, "Ctrl is let go");
-        assert_eq!(
-            h.layout_heard(&mut c),
-            (1, 1, 1),
-            "de, and the client hears it"
-        );
+        assert_eq!(h.layout_heard(&mut c), (1, 1, 1), "de, and the client hears it");
     }
 
     #[test]
@@ -2660,19 +2458,11 @@ mod harness_tests {
         h.roundtrip(&mut v);
         let kb = h.state.seat.get_keyboard().expect("keyboard");
         assert!(kb.modifier_state().logo, "Super is down");
-        assert_eq!(
-            h.state.xkb_mask().unwrap().0.latched,
-            shift,
-            "Shift is latched"
-        );
+        assert_eq!(h.state.xkb_mask().unwrap().0.latched, shift, "Shift is latched");
         crate::lockview::lock(&mut h.state);
         assert!(kb.pressed_keys().is_empty(), "no key is held");
         let (mask, _) = h.state.xkb_mask().unwrap();
-        assert_eq!(
-            (mask.depressed, mask.latched, mask.locked),
-            (0, 0, 0),
-            "no modifier is set"
-        );
+        assert_eq!((mask.depressed, mask.latched, mask.locked), (0, 0, 0), "no modifier is set");
     }
 }
 
@@ -3010,11 +2800,7 @@ mod compose_tests {
         assert!(c.side.text_input_entered[0], "entered for it");
         enable(&mut h, &mut c);
         h.roundtrip(&mut m);
-        assert!(
-            (m.side.ims[0].events).contains(&ImHeard::Activate),
-            "{:?}",
-            m.side.ims[0].events
-        );
+        assert!((m.side.ims[0].events).contains(&ImHeard::Activate), "{:?}", m.side.ims[0].events);
 
         m.destroy_input_method(0);
         h.roundtrip(&mut m);

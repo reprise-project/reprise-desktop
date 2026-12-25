@@ -338,11 +338,7 @@ impl State {
         // A release goes where its press went. A held-back key's reaches
         // no client; a global shortcut's program hears deactivated,
         // whatever the modifiers are by now, and no client hears the key.
-        let released = if pressed {
-            None
-        } else {
-            self.key_input.held.release(keycode)
-        };
+        let released = if pressed { None } else { self.key_input.held.release(keycode) };
         match &released {
             Some(Owner::Drag) => routed.route = KeyRoute::Swallow,
             Some(Owner::Parked) => {
@@ -437,11 +433,7 @@ impl State {
             self.key_input.held.press(keycode, owner);
         }
         let serial = SERIAL_COUNTER.next_serial();
-        let state = if pressed {
-            KeyState::Pressed
-        } else {
-            KeyState::Released
-        };
+        let state = if pressed { KeyState::Pressed } else { KeyState::Released };
         // The lock, the dialogs and the launcher read the key through the
         // seat's own handle, as it stands after the key. A field the input
         // method serves has its keys go to the input method's grab first;
@@ -496,11 +488,7 @@ impl State {
                     }
                     _ => forward,
                 };
-                if forward {
-                    FilterResult::Forward
-                } else {
-                    FilterResult::Intercept(())
-                }
+                if forward { FilterResult::Forward } else { FilterResult::Intercept(()) }
             },
         );
         let forward = intercepted.is_none();
@@ -682,22 +670,10 @@ impl State {
         let shot = actions.iter().all(crate::keyroute::reads_screen);
         let past = [
             (modes.menus_open, Popup::Menu, Some(Action::StartMenu)),
-            (
-                modes.start_panel_open,
-                Popup::StartPanel,
-                Some(Action::StartMenu),
-            ),
+            (modes.start_panel_open, Popup::StartPanel, Some(Action::StartMenu)),
             (modes.launcher_open, Popup::Launcher, Some(Action::Launcher)),
-            (
-                modes.clipview_open,
-                Popup::ClipView,
-                Some(Action::ClipboardHistory),
-            ),
-            (
-                modes.emojiview_open,
-                Popup::EmojiView,
-                Some(Action::EmojiPicker),
-            ),
+            (modes.clipview_open, Popup::ClipView, Some(Action::ClipboardHistory)),
+            (modes.emojiview_open, Popup::EmojiView, Some(Action::EmojiPicker)),
             (modes.calendar_open, Popup::Calendar, None),
             (modes.tray_flyout_keys, Popup::TrayFlyout, None),
         ];
@@ -805,9 +781,7 @@ impl State {
         let delay = Duration::from_millis(self.config.keyboard.repeat_delay.max(1) as u64);
         let armed = self
             .handle
-            .insert_source(Timer::from_duration(delay), |_, _, st| {
-                st.field_repeat_tick()
-            });
+            .insert_source(Timer::from_duration(delay), |_, _, st| st.field_repeat_tick());
         let Ok(timer) = armed else {
             return;
         };
@@ -936,9 +910,7 @@ impl State {
     /// The `[[global_shortcuts]]` chords whose program holds a shortcuts
     /// object; the route matches them after the binds.
     pub fn global_binds(&self) -> Vec<GlobalBind> {
-        self.inputproto
-            .shortcuts
-            .live(&self.config.global_shortcuts)
+        self.inputproto.shortcuts.live(&self.config.global_shortcuts)
     }
 
     /// Tell `hit`'s program its shortcut went active (`active`) or
@@ -1356,16 +1328,8 @@ pub fn arrow_for(sym: u32) -> Option<(Edges, (i32, i32))> {
 pub fn pick_edge(current: Edges, picked: Edges) -> Edges {
     let horizontal = Edges::LEFT | Edges::RIGHT;
     let vertical = Edges::TOP | Edges::BOTTOM;
-    let axis = if picked.intersects(horizontal) {
-        horizontal
-    } else {
-        vertical
-    };
-    if current.intersects(axis) {
-        current
-    } else {
-        current | picked
-    }
+    let axis = if picked.intersects(horizontal) { horizontal } else { vertical };
+    if current.intersects(axis) { current } else { current | picked }
 }
 
 /// The edges a pointer move of (dx, dy) picks for a keyboard size that has
@@ -1417,10 +1381,7 @@ impl State {
         let r = win.frame_rect();
         let cap = win.geom.caption;
         let m = &self.config.theme.metrics;
-        self.warp_cursor(
-            r.x + cap.x + cap.width / 2,
-            r.y + cap.y + m.caption_height / 2,
-        );
+        self.warp_cursor(r.x + cap.x + cap.width / 2, r.y + cap.y + m.caption_height / 2);
         self.begin_move(w, false);
         // The click that picked Move may still be held; the grab is the
         // caption point the cursor jumped to.
@@ -1469,9 +1430,7 @@ impl State {
         let p = self.pointer_location();
         let (cx, cy) = (p.x as i32, p.y as i32);
         match self.interaction {
-            Interaction::Move {
-                origin: Some(_), ..
-            } => match sym {
+            Interaction::Move { origin: Some(_), .. } => match sym {
                 KEY_Escape => self.cancel_interaction(),
                 KEY_Return | KEY_KP_Enter => self.commit_key_interaction(),
                 _ => {
@@ -1480,12 +1439,7 @@ impl State {
                     }
                 }
             },
-            Interaction::Resize {
-                window,
-                edges,
-                keyboard: Some(_),
-                ..
-            } => match sym {
+            Interaction::Resize { window, edges, keyboard: Some(_), .. } => match sym {
                 KEY_Escape => self.cancel_interaction(),
                 KEY_Return | KEY_KP_Enter => self.commit_key_interaction(),
                 _ => {
@@ -1530,10 +1484,7 @@ impl State {
     /// the cursor's current position and the window's current rect.
     pub fn set_resize_edges(&mut self, new: Edges) {
         let p = self.pointer_location();
-        let Interaction::Resize {
-            window, keyboard, ..
-        } = self.interaction
-        else {
+        let Interaction::Resize { window, keyboard, .. } = self.interaction else {
             return;
         };
         let Some(rect) = self.win(window).map(|w| w.frame_rect()) else {
@@ -1542,14 +1493,7 @@ impl State {
         if let Some(origin) = keyboard {
             self.widen_group_resize(window, new, origin);
         }
-        if let Interaction::Resize {
-            edges,
-            start,
-            cx,
-            cy,
-            ..
-        } = &mut self.interaction
-        {
+        if let Interaction::Resize { edges, start, cx, cy, .. } = &mut self.interaction {
             *edges = new;
             *start = rect;
             *cx = p.x;
@@ -1572,22 +1516,13 @@ impl State {
     /// alone.
     pub fn restore_keyboard(&mut self, was: Interaction) {
         let (window, rect, snap) = match was {
-            Interaction::Move {
-                window,
-                origin: Some(origin),
-                was_snapped,
-                ..
-            } => {
+            Interaction::Move { window, origin: Some(origin), was_snapped, .. } => {
                 self.wm.snap.cancel_move(window);
                 // A snap still in place needs nothing but the position.
                 let snapped = self.win(window).is_some_and(|w| w.snapped.is_some());
                 (window, origin, was_snapped.filter(|_| !snapped))
             }
-            Interaction::Resize {
-                window,
-                keyboard: Some(origin),
-                ..
-            } => (window, origin, None),
+            Interaction::Resize { window, keyboard: Some(origin), .. } => (window, origin, None),
             _ => return,
         };
         let Some(chrome) = self.win(window).map(|w| w.chrome()) else {
@@ -1637,10 +1572,9 @@ mod tests {
         crate::spawn::record();
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
-        for (action, program) in [
-            (Action::Explorer, "reprise-explorer"),
-            (Action::Settings, "reprise-settings"),
-        ] {
+        for (action, program) in
+            [(Action::Explorer, "reprise-explorer"), (Action::Settings, "reprise-settings")]
+        {
             h.state.run_action(&action, keys::MOD_LOGO);
             assert_eq!(action.program_command(""), Some(program));
             assert_eq!(crate::spawn::recorded().last().unwrap(), program);
@@ -1657,20 +1591,14 @@ mod tests {
             route_on(&state, l, keys::MOD_LOGO, &modes),
             KeyRoute::Binds(vec![Action::Lock])
         );
-        assert_eq!(
-            route_on(&state, r, keys::MOD_LOGO, &modes),
-            KeyRoute::Binds(vec![Action::Run])
-        );
+        assert_eq!(route_on(&state, r, keys::MOD_LOGO, &modes), KeyRoute::Binds(vec![Action::Run]));
         let desktop = crate::keyroute::Modes {
             desktop_has_keyboard: true,
             has_icons: true,
             selected_icon: Some(0),
             ..Default::default()
         };
-        assert_eq!(
-            route_on(&state, c, keys::MOD_CTRL, &desktop),
-            KeyRoute::IconCopy(0)
-        );
+        assert_eq!(route_on(&state, c, keys::MOD_CTRL, &desktop), KeyRoute::IconCopy(0));
     }
 
     #[test]
@@ -1731,10 +1659,7 @@ mod tests {
         // The Hebrew W key types an apostrophe.
         let state = on_layout("us,il", 1);
         let k = decode(&state, Keycode::new(17 + 8), keys::MOD_LOGO, true);
-        assert_eq!(
-            (k.lower, k.place),
-            (vec![keys::KEY_apostrophe], Some(keys::KEY_w))
-        );
+        assert_eq!((k.lower, k.place), (vec![keys::KEY_apostrophe], Some(keys::KEY_w)));
     }
 
     #[test]
@@ -1784,11 +1709,7 @@ mod tests {
         let run = |state: &xkb::State, evdev| route_on(state, evdev, keys::MOD_LOGO, &modes);
         for layout in ["us", "fr", "be", "cz", "de"] {
             let state = on_layout(layout, 0);
-            assert_eq!(
-                run(&state, 2),
-                KeyRoute::Binds(vec![Action::TaskItem(0)]),
-                "{layout}"
-            );
+            assert_eq!(run(&state, 2), KeyRoute::Binds(vec![Action::TaskItem(0)]), "{layout}");
             assert_eq!(
                 run(&state, 11),
                 KeyRoute::Binds(vec![Action::Zoom(ZoomStep::Reset)]),
@@ -1811,39 +1732,18 @@ mod tests {
     #[test]
     fn the_area_picker_and_the_security_page_read_latin_letters_on_the_russian_layout() {
         let state = crate::editkeys::tests::russian();
-        let region = crate::keyroute::Modes {
-            region_open: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            route_on(&state, 47, 0, &region),
-            KeyRoute::Region(keys::KEY_v)
-        );
-        assert_eq!(
-            route_on(&state, 31, 0, &region),
-            KeyRoute::Region(keys::KEY_s)
-        );
-        assert_eq!(
-            route_on(&state, KEY_LEFT, 0, &region),
-            KeyRoute::Region(keys::KEY_Left)
-        );
-        let security = crate::keyroute::Modes {
-            security_open: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            route_on(&state, 38, 0, &security),
-            KeyRoute::Security(keys::KEY_l)
-        );
+        let region = crate::keyroute::Modes { region_open: true, ..Default::default() };
+        assert_eq!(route_on(&state, 47, 0, &region), KeyRoute::Region(keys::KEY_v));
+        assert_eq!(route_on(&state, 31, 0, &region), KeyRoute::Region(keys::KEY_s));
+        assert_eq!(route_on(&state, KEY_LEFT, 0, &region), KeyRoute::Region(keys::KEY_Left));
+        let security = crate::keyroute::Modes { security_open: true, ..Default::default() };
+        assert_eq!(route_on(&state, 38, 0, &security), KeyRoute::Security(keys::KEY_l));
     }
 
     #[test]
     fn a_key_press_masks_caps_and_num_lock_and_lowercases() {
-        let k = key_press(
-            vec![keys::KEY_A],
-            keys::MOD_SHIFT | keys::MOD_CAPS | keys::MOD_MOD2,
-            true,
-        );
+        let k =
+            key_press(vec![keys::KEY_A], keys::MOD_SHIFT | keys::MOD_CAPS | keys::MOD_MOD2, true);
         assert_eq!(k.syms, vec![keys::KEY_A]);
         assert_eq!(k.lower, vec![keys::KEY_a]);
         assert_eq!(k.mods, keys::MOD_SHIFT);
@@ -1857,10 +1757,7 @@ mod tests {
         // The horizontal side is taken: Left now moves the right edge.
         assert_eq!(pick_edge(Edges::RIGHT, Edges::LEFT), Edges::RIGHT);
         // The other axis is still free and adds a corner.
-        assert_eq!(
-            pick_edge(Edges::RIGHT, Edges::TOP),
-            Edges::RIGHT | Edges::TOP
-        );
+        assert_eq!(pick_edge(Edges::RIGHT, Edges::TOP), Edges::RIGHT | Edges::TOP);
         assert_eq!(edge_for_motion(0.0, 0.0), None);
         assert_eq!(edge_for_motion(-5.0, 2.0), Some(Edges::LEFT));
         assert_eq!(edge_for_motion(1.0, 4.0), Some(Edges::BOTTOM));
@@ -1912,11 +1809,8 @@ mod tests {
     const KEY_LEFTMETA: u32 = 125;
 
     /// A harness with one output and a focused toplevel, and its client.
-    fn focused_client() -> (
-        crate::harness::Harness,
-        crate::harness::TestClient,
-        crate::harness::Toplevel,
-    ) {
+    fn focused_client()
+    -> (crate::harness::Harness, crate::harness::TestClient, crate::harness::Toplevel) {
         let mut h = crate::harness::Harness::new();
         h.output("TEST-1", 1024, 768);
         let mut c = h.connect();
@@ -2012,14 +1906,9 @@ mod tests {
         const KEY_CAPSLOCK: u32 = 58;
         let mut h = german_run_box();
         tap(&mut h, DEAD_CIRCUMFLEX);
-        for modifier in [
-            KEY_LEFTCTRL,
-            KEY_LEFTALT,
-            KEY_LEFTSHIFT,
-            KEY_RIGHTALT,
-            KEY_CAPSLOCK,
-            KEY_CAPSLOCK,
-        ] {
+        for modifier in
+            [KEY_LEFTCTRL, KEY_LEFTALT, KEY_LEFTSHIFT, KEY_RIGHTALT, KEY_CAPSLOCK, KEY_CAPSLOCK]
+        {
             tap(&mut h, modifier);
         }
         h.key(KEY_LEFTCTRL, true);
@@ -2046,10 +1935,7 @@ mod tests {
         let drawn = h.state.ime.drawn.clone().expect("the Run field");
         let (x, y) = drawn.origin;
         let field = drawn.spot.field;
-        h.click(
-            f64::from(x + field.x + 3),
-            f64::from(y + field.y + field.height / 2),
-        );
+        h.click(f64::from(x + field.x + 3), f64::from(y + field.y + field.height / 2));
         tap(&mut h, KEY_E);
         assert_eq!(run_box_text(&h.state), "êe", "a click moves the caret");
     }
@@ -2072,11 +1958,7 @@ mod tests {
         h.run_for(20);
         h.state.open_dialog(crate::dialog::Dialog::run(&[]));
         tap(&mut h, KEY_E);
-        assert_eq!(
-            run_box_text(&h.state),
-            "e",
-            "the sequence went with its box"
-        );
+        assert_eq!(run_box_text(&h.state), "e", "the sequence went with its box");
     }
 
     /// Hold `code` until `done` holds, then release it. A turn fires the repeat timer at most
@@ -2099,15 +1981,8 @@ mod tests {
         }
         assert_eq!(run_box_text(&h.state), "aaaaaa");
         hold(&mut h, KEY_BACKSPACE, |s| run_box_text(s).len() <= 2);
-        assert_eq!(
-            run_box_text(&h.state),
-            "aa",
-            "the press and three repeats take four"
-        );
-        assert!(
-            h.state.key_input.field_repeat.is_none(),
-            "the release ends it"
-        );
+        assert_eq!(run_box_text(&h.state), "aa", "the press and three repeats take four");
+        assert!(h.state.key_input.field_repeat.is_none(), "the release ends it");
         h.run_for(200);
         assert_eq!(run_box_text(&h.state), "aa");
     }
@@ -2225,10 +2100,7 @@ mod tests {
         crate::backend::pause_session(&mut h.state);
         assert_eq!(heard(&mut h, &mut c), [(KEY_A, false)]);
         h.key(KEY_A, false);
-        assert!(
-            heard(&mut h, &mut c).is_empty(),
-            "the late release reaches no one"
-        );
+        assert!(heard(&mut h, &mut c).is_empty(), "the late release reaches no one");
     }
 
     #[test]
@@ -2240,18 +2112,11 @@ mod tests {
         assert!(h.state.key_input.field_repeat.is_some());
         h.key(KEY_A, true);
         assert!(
-            h.state
-                .key_input
-                .field_repeat
-                .as_ref()
-                .is_some_and(|r| r.code.raw() == KEY_A + 8),
+            h.state.key_input.field_repeat.as_ref().is_some_and(|r| r.code.raw() == KEY_A + 8),
             "the new key repeats instead"
         );
         h.key(KEY_BACKSPACE, false);
-        assert!(
-            h.state.key_input.field_repeat.is_some(),
-            "the old key's release leaves it"
-        );
+        assert!(h.state.key_input.field_repeat.is_some(), "the old key's release leaves it");
         h.key(KEY_A, false);
         assert!(h.state.key_input.field_repeat.is_none());
     }
@@ -2269,10 +2134,7 @@ mod tests {
         hold(&mut h, KEY_BACKSPACE, |s| field(s).is_empty());
         assert!(h.state.console_locked());
         h.key(KEY_A, true);
-        assert!(
-            h.state.key_input.field_repeat.is_none(),
-            "a password character does not repeat"
-        );
+        assert!(h.state.key_input.field_repeat.is_none(), "a password character does not repeat");
         h.key(KEY_A, false);
     }
 
@@ -2289,20 +2151,14 @@ mod tests {
         let (mut h, mut c, t) = focused_client();
         let mut v = h.connect();
         let vk = v.virtual_keyboard();
-        for (code, down) in [
-            (KEY_LEFTMETA, true),
-            (KEY_LEFT, true),
-            (KEY_LEFT, false),
-            (KEY_LEFTMETA, false),
-        ] {
+        for (code, down) in
+            [(KEY_LEFTMETA, true), (KEY_LEFT, true), (KEY_LEFT, false), (KEY_LEFTMETA, false)]
+        {
             v.vk_key(vk, code, down);
         }
         h.roundtrip(&mut v);
         let keys = heard(&mut h, &mut c);
-        assert!(
-            !keys.iter().any(|&(k, _)| k == KEY_LEFT),
-            "Super+Left is the snap bind: {keys:?}"
-        );
+        assert!(!keys.iter().any(|&(k, _)| k == KEY_LEFT), "Super+Left is the snap bind: {keys:?}");
         assert!(
             h.state.win(t.id).is_some_and(|w| w.snapped.is_some()),
             "the bind snapped the window"
@@ -2317,10 +2173,7 @@ mod tests {
         h.key(KEY_LEFT, false);
         h.key(KEY_LEFTMETA, false);
         let keys = heard(&mut h, &mut c);
-        assert!(
-            !keys.iter().any(|&(k, _)| k == KEY_LEFT),
-            "Super+Left is the snap bind: {keys:?}"
-        );
+        assert!(!keys.iter().any(|&(k, _)| k == KEY_LEFT), "Super+Left is the snap bind: {keys:?}");
         assert!(
             h.state.win(t.id).is_some_and(|w| w.snapped.is_some()),
             "the bind snapped the window"
@@ -2359,10 +2212,7 @@ mod tests {
         h.key(KEY_LEFTMETA, false);
         assert!(h.state.menus.is_empty());
         let keys = heard(&mut h, &mut c);
-        assert!(
-            !keys.iter().any(|&(k, _)| k == KEY_A),
-            "nothing typed: {keys:?}"
-        );
+        assert!(!keys.iter().any(|&(k, _)| k == KEY_A), "nothing typed: {keys:?}");
     }
 
     #[test]

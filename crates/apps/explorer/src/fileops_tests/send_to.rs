@@ -25,15 +25,10 @@ fn send_to_zip_packs_the_set_into_one_zip_named_after_the_folder() {
     assert!(reply.spawn.is_empty(), "the zip is made on a job");
     ex.finish_extracts(reprisefs::progress::Decision::Abort, &mut ctx);
     let zip = d.join("Photos (2).zip");
-    let listed = std::process::Command::new("bsdtar")
-        .arg("-tf")
-        .arg(&zip)
-        .output()
-        .expect("bsdtar runs");
-    let mut names: Vec<String> = String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .map(String::from)
-        .collect();
+    let listed =
+        std::process::Command::new("bsdtar").arg("-tf").arg(&zip).output().expect("bsdtar runs");
+    let mut names: Vec<String> =
+        String::from_utf8_lossy(&listed.stdout).lines().map(String::from).collect();
     names.sort();
     assert_eq!(names, ["a.txt", "b.txt"]);
     assert_eq!(ex.selected_paths(), [zip], "the new zip is selected");
@@ -60,10 +55,7 @@ fn send_to_a_folder_copies_on_a_job() {
     }];
 
     ex.send_to(0, &mut ctx);
-    assert!(
-        ex.put.is_some(),
-        "the copy runs on a job, not in the handler"
-    );
+    assert!(ex.put.is_some(), "the copy runs on a job, not in the handler");
     ex.finish_puts(&mut ctx);
 
     assert!(dest.path().join("a.txt").exists());
@@ -95,10 +87,7 @@ fn send_drive(t: &Path) -> (reprisefs::sendto::Drives, PathBuf) {
 
 fn send_row(ex: &mut Explorer, ctx: &mut Ctx) -> (usize, bool) {
     let rows = ex.build_send_to(&mut Default::default(), ctx);
-    let i = rows
-        .iter()
-        .position(|(l, ..)| l == "STICK")
-        .expect("the drive's row");
+    let i = rows.iter().position(|(l, ..)| l == "STICK").expect("the drive's row");
     (i, rows[i].1)
 }
 
@@ -131,10 +120,9 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
     assert!(ex.busy(), "the send waits on STICK's stat");
     crate::tests::wake_until(&mut ex, &mut ctx, |ex| ex.dialog().is_some());
     match ex.dialog() {
-        Some(Dialog::Message { title, text, .. }) => assert_eq!(
-            (title.as_str(), &**text),
-            ("Send To", "The location is not responding.")
-        ),
+        Some(Dialog::Message { title, text, .. }) => {
+            assert_eq!((title.as_str(), &**text), ("Send To", "The location is not responding."))
+        }
         _ => panic!("the give-up box is up"),
     }
     assert!(!ex.busy());
@@ -151,10 +139,7 @@ fn a_send_to_drive_whose_stat_is_out_greys_its_row_and_a_send_past_the_deadline_
     ex.action_deadline = crate::acting::ACTION_DEADLINE;
     ex.send_to(i, &mut ctx);
     ex.finish_puts(&mut ctx);
-    assert!(
-        stick.join("a.txt").exists(),
-        "a send to STICK answering copies"
-    );
+    assert!(stick.join("a.txt").exists(), "a send to STICK answering copies");
 }
 
 #[test]
@@ -167,24 +152,15 @@ fn a_selected_folder_greys_mail_recipient_and_sends_no_mail() {
     let mut ex = crate::tests::test_explorer(Place::Folder(d.to_path_buf()), &mut ctx);
     let mail = |ex: &mut crate::Explorer, ctx: &mut Ctx| {
         let rows = ex.send_rows(ctx);
-        rows.iter()
-            .find(|r| r.dest == SendTo::Mail)
-            .unwrap()
-            .enabled
+        rows.iter().find(|r| r.dest == SendTo::Mail).unwrap().enabled
     };
     ex.sv.selection.set_only(ex.index_of(&d.join("a.txt")));
     assert!(mail(&mut ex, &mut ctx), "a file sends");
     ex.sv.selection.set.extend(ex.index_of(&d.join("Sub")));
-    assert!(
-        !mail(&mut ex, &mut ctx),
-        "a folder among them greys the row"
-    );
+    assert!(!mail(&mut ex, &mut ctx), "a folder among them greys the row");
     let paths = ex.selected_paths();
     let reply = ex.mail(paths, &mut ctx);
-    assert!(
-        reply.spawn.is_empty() && ex.dialog().is_none(),
-        "nothing sent"
-    );
+    assert!(reply.spawn.is_empty() && ex.dialog().is_none(), "nothing sent");
 }
 
 #[test]
@@ -249,29 +225,16 @@ fn a_put_of_shortcuts_runs_as_making_shortcuts() {
     let _data_home = DataHome::set(home.path());
     let dir = tempfile::tempdir().expect("a temp dir");
     let dest = tempfile::tempdir().expect("a temp dir");
-    let paths: Vec<PathBuf> = ["a.txt", "b.txt"]
-        .iter()
-        .map(|n| dir.path().join(n))
-        .collect();
+    let paths: Vec<PathBuf> = ["a.txt", "b.txt"].iter().map(|n| dir.path().join(n)).collect();
     for p in &paths {
         std::fs::write(p, "1").expect("write");
     }
     let mut ctx = test_ctx();
     let mut ex = crate::tests::test_explorer(Place::Folder(dir.path().to_path_buf()), &mut ctx);
 
-    ex.put_all(
-        &paths,
-        dest.path(),
-        &|_| Some(DropOp::Shortcut),
-        false,
-        &mut ctx,
-    );
+    ex.put_all(&paths, dest.path(), &|_| Some(DropOp::Shortcut), false, &mut ctx);
     let kind = ex.put.as_ref().expect("the shortcuts' job").progress.kind;
     assert_eq!(kind, reprisekit::controls::copyprogress::Kind::Shortcut);
     ex.finish_puts(&mut ctx);
-    assert_eq!(
-        std::fs::read_dir(dest.path()).expect("list").count(),
-        2,
-        "one shortcut each"
-    );
+    assert_eq!(std::fs::read_dir(dest.path()).expect("list").count(), 2, "one shortcut each");
 }

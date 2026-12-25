@@ -28,11 +28,7 @@ pub const PROPS: WinId = WinId::named("props");
 pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
     let walking = info.is_dir && info.contains.is_none();
     let total = |v: String| {
-        if walking {
-            calculating().to_string()
-        } else {
-            size_text(v, info.partial, info.denied)
-        }
+        if walking { calculating().to_string() } else { size_text(v, info.partial, info.denied) }
     };
     Facts {
         is_dir: info.is_dir,
@@ -47,12 +43,8 @@ pub fn facts(info: &FileInfo, is_12h: bool) -> Facts {
             None => walking.then(|| calculating().to_string()),
         },
         created: info.created.map(|t| format_time(t, is_12h)),
-        modified: (info.modified)
-            .map(|t| format_time(t, is_12h))
-            .unwrap_or_default(),
-        accessed: (info.accessed)
-            .map(|t| format_time(t, is_12h))
-            .unwrap_or_default(),
+        modified: (info.modified).map(|t| format_time(t, is_12h)).unwrap_or_default(),
+        accessed: (info.accessed).map(|t| format_time(t, is_12h)).unwrap_or_default(),
         read_only: info.read_only,
         executable: info.executable,
         can_set_executable: info.can_set_executable,
@@ -87,9 +79,7 @@ pub fn over(info: &FileInfo) -> filesheet::Over {
             Kind::Symlink => filesheet::Over::Symlink { runs: l.runs },
             Kind::Web => filesheet::Over::WebLink,
         },
-        None => filesheet::Over::File {
-            shortcut: info.is_shortcut,
-        },
+        None => filesheet::Over::File { shortcut: info.is_shortcut },
     }
 }
 
@@ -112,10 +102,7 @@ fn choice_facts(
 ) -> filesheet::ChoiceFacts {
     let (shown, live) = (choices.shown(read_only), choices.enabled());
     let offered = choices.offered();
-    let change = Change {
-        group: picked[0],
-        others: picked[1],
-    };
+    let change = Change { group: picked[0], others: picked[1] };
     let [group, others] = [0, 1].map(|k| {
         // What none of the rows offered stands for is a row of its own above them, which changes
         // nothing.
@@ -127,10 +114,7 @@ fn choice_facts(
         let at = |a: Access| offered.iter().position(|b| *b == a).unwrap_or(0);
         filesheet::Choice {
             selected: (picked[k].or(is)).map_or(0, |a| at(a) + usize::from(own.is_some())),
-            rows: own
-                .into_iter()
-                .chain(offered.iter().map(|a| a.text()))
-                .collect(),
+            rows: own.into_iter().chain(offered.iter().map(|a| a.text())).collect(),
             enabled: live[k],
         }
     });
@@ -143,10 +127,8 @@ fn choice_facts(
                 lines,
                 rows: if choices.home_may_pass() { 6 } else { 4 },
             }),
-            None => (choices.new_items(change, read_only)).map(|text| filesheet::FolderNote {
-                lines: vec![text],
-                rows: 3,
-            }),
+            None => (choices.new_items(change, read_only))
+                .map(|text| filesheet::FolderNote { lines: vec![text], rows: 3 }),
         },
         notes: choices.notes(),
     }
@@ -170,11 +152,7 @@ pub fn rows(info: &FileInfo, is_12h: bool) -> Vec<Row> {
 
 pub fn set_facts(set: &SetInfo) -> filesheet::SetFacts {
     let total = |v: String| {
-        if set.walking {
-            calculating().to_string()
-        } else {
-            v
-        }
+        if set.walking { calculating().to_string() } else { v }
     };
     filesheet::SetFacts {
         has_dir: set.has_dir,
@@ -251,10 +229,7 @@ pub struct Props {
 pub fn bin_facts(info: &FileInfo, t: Option<&Trashed>, is_12h: bool) -> filesheet::BinFacts {
     filesheet::BinFacts {
         type_name: info.type_name.clone(),
-        origin: t
-            .and_then(|t| t.original.parent())
-            .map(crate::place::shown)
-            .unwrap_or_default(),
+        origin: t.and_then(|t| t.original.parent()).map(crate::place::shown).unwrap_or_default(),
         size: bin_size(info),
         deleted: t.and_then(|t| t.deleted).map(|s| format_time(s, is_12h)),
         created: info.created.map(|s| format_time(s, is_12h)),
@@ -288,20 +263,13 @@ fn bin_size(info: &FileInfo) -> String {
     if info.is_dir && info.contains.is_none() {
         calculating().to_string()
     } else {
-        size_text(
-            crate::window::short_size(info.size),
-            info.partial,
-            info.denied,
-        )
+        size_text(crate::window::short_size(info.size), info.partial, info.denied)
     }
 }
 
 impl Props {
     pub(crate) fn id(&self) -> crate::dialogs::SheetId {
-        crate::dialogs::SheetId {
-            win: PROPS,
-            opened: self.opened,
-        }
+        crate::dialogs::SheetId { win: PROPS, opened: self.opened }
     }
 
     pub fn general(&self) -> &Form {
@@ -415,10 +383,7 @@ impl Props {
                     || choices.renews(k, *a)
             })
         };
-        let change = Change {
-            group: moved(0),
-            others: moved(1),
-        };
+        let change = Change { group: moved(0), others: moved(1) };
         (!change.is_empty()).then(|| choices.picked(change, self.inside()))
     }
 
@@ -494,10 +459,7 @@ impl Props {
         match &self.set {
             Some(set) => filesheet::set_moves(
                 self.general(),
-                (
-                    filesheet::shared_state(set.read_only),
-                    filesheet::shared_state(set.hidden),
-                ),
+                (filesheet::shared_state(set.read_only), filesheet::shared_state(set.hidden)),
             ),
             None => (None, None),
         }
@@ -542,14 +504,10 @@ impl Props {
     }
 
     pub fn launcher_edits(&self) -> Vec<(reprisefs::launcher::Key, String)> {
-        match (
-            &self.info.launcher,
-            filesheet::shortcut_of(&self.sheet.pages),
-        ) {
-            (Some(l), Some(page)) => l.edits(
-                &filesheet::shortcut_moves(page, &l.fields()),
-                self.icon_move(),
-            ),
+        match (&self.info.launcher, filesheet::shortcut_of(&self.sheet.pages)) {
+            (Some(l), Some(page)) => {
+                l.edits(&filesheet::shortcut_moves(page, &l.fields()), self.icon_move())
+            }
             _ => Vec::new(),
         }
     }
@@ -599,11 +557,9 @@ impl Props {
             set.add_totals(t);
             let facts = set_facts(set);
             let page = self.general_mut();
-            for (id, value) in [
-                (filesheet::COUNT, facts.count),
-                ("v_size", facts.size),
-                ("v_disk", facts.on_disk),
-            ] {
+            for (id, value) in
+                [(filesheet::COUNT, facts.count), ("v_size", facts.size), ("v_disk", facts.on_disk)]
+            {
                 if let Some(it) = page.item_mut(id)
                     && let Control::Label { text, .. } = &mut it.control
                 {
@@ -621,14 +577,8 @@ impl Props {
         let page = self.general_mut();
         for (id, value) in [
             ("v_size", size),
-            (
-                "v_disk",
-                size_text(format_size(t.on_disk), t.partial, t.denied),
-            ),
-            (
-                "v_has",
-                contains_text(t.files, t.folders, t.partial, t.denied),
-            ),
+            ("v_disk", size_text(format_size(t.on_disk), t.partial, t.denied)),
+            ("v_has", contains_text(t.files, t.folders, t.partial, t.denied)),
         ] {
             if let Some(it) = page.item_mut(id)
                 && let Control::Label { text, .. } = &mut it.control

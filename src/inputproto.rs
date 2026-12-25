@@ -31,13 +31,7 @@ use proto::reprise_sandboxed_v1::{self, RepriseSandboxedV1};
 use proto::reprise_shortcuts_v1::{self, RepriseShortcutsV1};
 use proto::reprise_x11_export_v1::{self, RepriseX11ExportV1};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros give cargo no dependency edge to the XML; this adds it.
     const _: &[u8] = include_bytes!("../protocols/reprise-input-v1.xml");
@@ -262,13 +256,7 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
     ) {
         use reprise_input_v1::{Error, Kind, PromptKind, Request};
         match request {
-            Request::ConnectEis {
-                id,
-                fd,
-                kind,
-                capture,
-                devices,
-            } => {
+            Request::ConnectEis { id, fd, kind, capture, devices } => {
                 let (kind, present) = match kind {
                     WEnum::Value(Kind::Sender) => (crate::eis::Kind::Sender, false),
                     WEnum::Value(Kind::RemoteSession) => (crate::eis::Kind::Sender, true),
@@ -278,26 +266,12 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
                         return;
                     }
                 };
-                let ask = EisAsk {
-                    kind,
-                    present,
-                    devices,
-                    app: String::new(),
-                };
+                let ask = EisAsk { kind, present, devices, app: String::new() };
                 connect_eis(state, resource, data_init, id, fd, capture, ask);
             }
-            Request::ConnectAppSender {
-                id,
-                fd,
-                devices,
-                app_id,
-            } => {
-                let ask = EisAsk {
-                    kind: crate::eis::Kind::Sender,
-                    present: false,
-                    devices,
-                    app: app_id,
-                };
+            Request::ConnectAppSender { id, fd, devices, app_id } => {
+                let ask =
+                    EisAsk { kind: crate::eis::Kind::Sender, present: false, devices, app: app_id };
                 connect_eis(state, resource, data_init, id, fd, None, ask);
             }
             Request::CreateCapture { id } => {
@@ -373,12 +347,7 @@ impl Dispatch2<RepriseInputV1, State> for InputData {
                     send_ended(&r, reason);
                 }
             }
-            Request::DescribePrompt {
-                id,
-                pid,
-                kind,
-                app_id,
-            } => {
+            Request::DescribePrompt { id, pid, kind, app_id } => {
                 let data = PromptData {
                     pid,
                     permission: kind == WEnum::Value(PromptKind::Permission),
@@ -409,12 +378,7 @@ fn connect_eis(
     ask: EisAsk,
 ) {
     use reprise_input_v1::Error;
-    let EisAsk {
-        kind,
-        present,
-        devices,
-        app,
-    } = ask;
+    let EisAsk { kind, present, devices, app } = ask;
     let cap = capture
         .as_ref()
         .and_then(|c| c.data::<CaptureData>())
@@ -578,12 +542,7 @@ impl Dispatch2<RepriseInputCaptureV1, State> for CaptureData {
                 }
             }
             Request::Disable => state.capture_disable(cap),
-            Request::Release {
-                activation_id,
-                has_position,
-                x,
-                y,
-            } => {
+            Request::Release { activation_id, has_position, x, y } => {
                 let pos = (has_position != 0).then_some((x, y));
                 // 0 is not a real activation id: it means "whatever is active".
                 let activation = (activation_id != 0).then_some(activation_id);

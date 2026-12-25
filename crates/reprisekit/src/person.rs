@@ -21,11 +21,7 @@ pub fn printable(s: &str, max: usize) -> String {
             out.push_str("...");
             break;
         }
-        out.push(if c.is_control() || invisible(c) {
-            '?'
-        } else {
-            c
-        });
+        out.push(if c.is_control() || invisible(c) { '?' } else { c });
         count += 1;
     }
     out
@@ -87,10 +83,7 @@ pub struct Named {
 pub fn named(full: &str, login: &str) -> Named {
     let full = printable(full.trim(), NAME_MAX);
     if full.is_empty() || full == login {
-        return Named {
-            text: login.into(),
-            keep: 0,
-        };
+        return Named { text: login.into(), keep: 0 };
     }
     let text = kit_tr!("person-named", name = full.as_str(), account = login);
     let keep = text.strip_prefix(&full).map_or(0, str::len);

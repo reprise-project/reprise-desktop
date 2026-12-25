@@ -134,14 +134,8 @@ fn walk_segments(jpeg: &[u8], mut take: impl FnMut(Segment) -> bool) -> Option<u
             _ => {}
         }
         let len = usize::from(u16::from_be_bytes([*jpeg.get(at)?, *jpeg.get(at + 1)?]));
-        let end = at
-            .checked_add(len)
-            .filter(|&e| len >= 2 && e <= jpeg.len())?;
-        if take(Segment {
-            marker,
-            start,
-            body: at + 2..end,
-        }) {
+        let end = at.checked_add(len).filter(|&e| len >= 2 && e <= jpeg.len())?;
+        if take(Segment { marker, start, body: at + 2..end }) {
             return Some(start);
         }
         at = end;
@@ -164,12 +158,7 @@ impl Tiff<'_> {
             b"MM\0*" => true,
             _ => return None,
         };
-        let mut t = Tiff {
-            bytes,
-            big,
-            ifd: 0,
-            count: 0,
-        };
+        let mut t = Tiff { bytes, big, ifd: 0, count: 0 };
         t.ifd = usize::try_from(t.u32_at(4)?).ok()?;
         t.count = t.count_at(t.ifd)?;
         Some(t)
@@ -184,9 +173,7 @@ impl Tiff<'_> {
 
     /// The offset of the entry tagged `tag` in the IFD at `ifd` of `count` entries.
     fn find(&self, ifd: usize, count: usize, tag: u16) -> Option<usize> {
-        (0..count)
-            .map(|i| ifd + 2 + 12 * i)
-            .find(|&at| self.u16_at(at) == Some(tag))
+        (0..count).map(|i| ifd + 2 + 12 * i).find(|&at| self.u16_at(at) == Some(tag))
     }
 
     /// The ASCII (2) value of `tag`, stored in its entry when it is 4 bytes or fewer.
@@ -211,20 +198,12 @@ impl Tiff<'_> {
 
     fn u16_at(&self, at: usize) -> Option<u16> {
         let b = [*self.bytes.get(at)?, *self.bytes.get(at + 1)?];
-        Some(if self.big {
-            u16::from_be_bytes(b)
-        } else {
-            u16::from_le_bytes(b)
-        })
+        Some(if self.big { u16::from_be_bytes(b) } else { u16::from_le_bytes(b) })
     }
 
     fn u32_at(&self, at: usize) -> Option<u32> {
         let b: [u8; 4] = self.bytes.get(at..at + 4)?.try_into().ok()?;
-        Some(if self.big {
-            u32::from_be_bytes(b)
-        } else {
-            u32::from_le_bytes(b)
-        })
+        Some(if self.big { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) })
     }
 
     fn entry(&self, i: usize) -> usize {
@@ -342,11 +321,7 @@ impl Tiff<'_> {
             }
         }
         let n = n as u16;
-        let b = if self.big {
-            n.to_be_bytes()
-        } else {
-            n.to_le_bytes()
-        };
+        let b = if self.big { n.to_be_bytes() } else { n.to_le_bytes() };
         out[ifd..ifd + 2].copy_from_slice(&b);
     }
 
@@ -367,20 +342,12 @@ impl Tiff<'_> {
     /// A copy of IFD0 with an Orientation entry of `v` in tag order, for the end of the TIFF.
     fn ifd_with_orientation(&self, v: u16) -> Vec<u8> {
         let short = |n: u16| {
-            if self.big {
-                n.to_be_bytes()
-            } else {
-                n.to_le_bytes()
-            }
+            if self.big { n.to_be_bytes() } else { n.to_le_bytes() }
         };
         let mut entry = Vec::with_capacity(12);
         entry.extend_from_slice(&short(0x112));
         entry.extend_from_slice(&short(3));
-        entry.extend_from_slice(&if self.big {
-            1u32.to_be_bytes()
-        } else {
-            1u32.to_le_bytes()
-        });
+        entry.extend_from_slice(&if self.big { 1u32.to_be_bytes() } else { 1u32.to_le_bytes() });
         entry.extend_from_slice(&short(v));
         entry.extend_from_slice(&[0, 0]);
         let mut out = short(self.count as u16 + 1).to_vec();
@@ -509,10 +476,7 @@ pub enum Stuck {
 /// The facing an Exif segment's TIFF states, upright without an Orientation entry.
 fn facing(t: &Tiff) -> Result<Orient, Stuck> {
     Ok(match t.orientation().map_err(|()| Stuck::Unreadable)? {
-        Some(at) => t
-            .u16_at(at)
-            .and_then(Orient::from_exif)
-            .unwrap_or(Orient::UPRIGHT),
+        Some(at) => t.u16_at(at).and_then(Orient::from_exif).unwrap_or(Orient::UPRIGHT),
         None => Orient::UPRIGHT,
     })
 }
@@ -523,12 +487,7 @@ fn plan(jpeg: &[u8]) -> Result<Plan, Stuck> {
     let app1 = |prefix: &'static [u8]| {
         (segs.iter()).filter(move |s| s.marker == 0xe1 && jpeg[s.body.clone()].starts_with(prefix))
     };
-    let mut plan = Plan {
-        was: Orient::UPRIGHT,
-        tags: Vec::new(),
-        xmp: None,
-        grow: Grow::None,
-    };
+    let mut plan = Plan { was: Orient::UPRIGHT, tags: Vec::new(), xmp: None, grow: Grow::None };
     let mut exif = app1(EXIF);
     match exif.next() {
         Some(first) => {
@@ -542,11 +501,8 @@ fn plan(jpeg: &[u8]) -> Result<Plan, Stuck> {
                     if grown > usize::from(u16::MAX) {
                         return Err(Stuck::Full);
                     }
-                    plan.grow = Grow::Ifd {
-                        len_at: first.body.start - 2,
-                        tiff,
-                        end: first.body.end,
-                    };
+                    plan.grow =
+                        Grow::Ifd { len_at: first.body.start - 2, tiff, end: first.body.end };
                 }
             }
         }
@@ -570,9 +526,8 @@ fn plan(jpeg: &[u8]) -> Result<Plan, Stuck> {
             return Err(Stuck::Conflict);
         }
     }
-    plan.xmp = app1(XMP)
-        .next()
-        .and_then(|s| xmp_digit(&jpeg[s.body.clone()]).map(|at| s.body.start + at));
+    plan.xmp =
+        app1(XMP).next().and_then(|s| xmp_digit(&jpeg[s.body.clone()]).map(|at| s.body.start + at));
     Ok(plan)
 }
 
@@ -608,11 +563,7 @@ pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Result<Vec<u8>, Stuck> {
     let v = plan.was.then(by).exif();
     let mut out = jpeg.to_vec();
     for (at, big) in plan.tags {
-        let b = if big {
-            v.to_be_bytes()
-        } else {
-            v.to_le_bytes()
-        };
+        let b = if big { v.to_be_bytes() } else { v.to_le_bytes() };
         out[at..at + 2].copy_from_slice(&b);
     }
     if let Some(at) = plan.xmp {
@@ -635,11 +586,7 @@ pub fn turned_jpeg(jpeg: &[u8], by: Orient) -> Result<Vec<u8>, Stuck> {
                 .and_then(|n| len.checked_add(n))
                 .ok_or(Stuck::Full)?;
             out[len_at..len_at + 2].copy_from_slice(&len.to_be_bytes());
-            let b = if t.big {
-                ifd.to_be_bytes()
-            } else {
-                ifd.to_le_bytes()
-            };
+            let b = if t.big { ifd.to_be_bytes() } else { ifd.to_le_bytes() };
             out[tiff + 4..tiff + 8].copy_from_slice(&b);
             out.splice(end..end, added);
         }
@@ -685,14 +632,7 @@ impl Taken {
             && (0..24).contains(&hour)
             && (0..60).contains(&minute)
             && (0..=60).contains(&second);
-        real.then_some(Taken {
-            year,
-            month,
-            day,
-            hour,
-            minute,
-            second,
-        })
+        real.then_some(Taken { year, month, day, hour, minute, second })
     }
 
     /// Seconds from the epoch to this time in UTC.
@@ -707,9 +647,7 @@ impl Taken {
     }
 
     pub fn now() -> Option<Taken> {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?;
         Taken::local(now.as_secs() as i64)
     }
 
@@ -728,10 +666,7 @@ pub fn exif_taken_at(tiff: &[u8]) -> Option<Taken> {
     let text = std::str::from_utf8(t.ascii(ifd, count, 0x9003)?.get(..19)?).ok()?;
     let (date, time) = text.split_once(' ')?;
     let three = |s: &str| -> Option<[i32; 3]> {
-        let n: Vec<i32> = s
-            .split(':')
-            .map(|n| n.parse().ok())
-            .collect::<Option<_>>()?;
+        let n: Vec<i32> = s.split(':').map(|n| n.parse().ok()).collect::<Option<_>>()?;
         n.try_into().ok()
     };
     Taken::real(three(date)?, three(time)?)
@@ -753,12 +688,7 @@ pub fn exif_camera(tiff: &[u8]) -> Option<String> {
         let shown = crate::names::shown_line(&String::from_utf8_lossy(value), CAMERA_MAX);
         Some(shown.trim().to_string()).filter(|s| !s.is_empty())
     };
-    let word = |s: &str| {
-        s.split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_lowercase()
-    };
+    let word = |s: &str| s.split_whitespace().next().unwrap_or_default().to_lowercase();
     Some(match (text(0x10f), text(0x110)) {
         (Some(make), Some(model)) if word(&make) != word(&model) => format!("{make} {model}"),
         (_, Some(model)) => model,
@@ -833,10 +763,7 @@ pub fn upright_exif(tiff: &[u8], (w, h): (u32, u32)) -> Option<Vec<u8>> {
         Err(()) => drops.push((t.ifd, 0x112)),
     }
     let sizes = [(t.ifd, t.count, IFD0_SIZE)];
-    for (ifd, count, tags) in sizes
-        .into_iter()
-        .chain(exif.map(|(o, n)| (o, n, EXIF_SIZE)))
-    {
+    for (ifd, count, tags) in sizes.into_iter().chain(exif.map(|(o, n)| (o, n, EXIF_SIZE))) {
         for (tag, v) in tags.into_iter().zip([w, h]) {
             let Some(at) = t.find(ifd, count, tag) else {
                 continue;
@@ -948,8 +875,7 @@ mod tests {
         if let Some(exif) = exif {
             enc.set_exif_metadata(exif).unwrap();
         }
-        enc.write_image(img.as_raw(), 5, 3, image::ExtendedColorType::Rgb8)
-            .unwrap();
+        enc.write_image(img.as_raw(), 5, 3, image::ExtendedColorType::Rgb8).unwrap();
         bytes
     }
 
@@ -957,25 +883,13 @@ mod tests {
     /// Software entry pointing at `"Reprise\0"` after the IFD.
     fn tiff(big: bool, v: Option<u16>) -> Vec<u8> {
         let short = |n: u16| {
-            if big {
-                n.to_be_bytes()
-            } else {
-                n.to_le_bytes()
-            }
+            if big { n.to_be_bytes() } else { n.to_le_bytes() }
         };
         let long = |n: u32| {
-            if big {
-                n.to_be_bytes()
-            } else {
-                n.to_le_bytes()
-            }
+            if big { n.to_be_bytes() } else { n.to_le_bytes() }
         };
         let count = 2 + u16::from(v.is_some());
-        let mut t = if big {
-            b"MM\0*".to_vec()
-        } else {
-            b"II*\0".to_vec()
-        };
+        let mut t = if big { b"MM\0*".to_vec() } else { b"II*\0".to_vec() };
         t.extend_from_slice(&long(8));
         t.extend_from_slice(&short(count));
         let mut entry = |tag: u16, kind: u16, n: u32, value: [u8; 4]| {
@@ -1000,10 +914,7 @@ mod tests {
     /// IFD0's entries in `jpeg`'s first Exif segment: tag and value bytes.
     fn ifd0(jpeg: &[u8]) -> Vec<(u16, Vec<u8>)> {
         let (segs, _) = segments(jpeg).unwrap();
-        let s = segs
-            .iter()
-            .find(|s| jpeg[s.body.clone()].starts_with(EXIF))
-            .unwrap();
+        let s = segs.iter().find(|s| jpeg[s.body.clone()].starts_with(EXIF)).unwrap();
         let t = Tiff::of(&jpeg[s.body.start + EXIF.len()..s.body.end]).unwrap();
         (0..t.count)
             .map(|i| {
@@ -1047,9 +958,7 @@ mod tests {
     }
 
     fn app1_at(bytes: &[u8]) -> usize {
-        (2..bytes.len())
-            .find(|&i| bytes[i] == 0xff && bytes[i + 1] == 0xe1)
-            .expect("an APP1")
+        (2..bytes.len()).find(|&i| bytes[i] == 0xff && bytes[i + 1] == 0xe1).expect("an APP1")
     }
 
     #[test]
@@ -1080,19 +989,15 @@ mod tests {
 
     #[test]
     fn a_tagged_jpeg_turns_by_its_tag_alone_from_each_of_the_eight_facings_in_either_byte_order() {
-        for (big, v) in [false, true]
-            .into_iter()
-            .flat_map(|b| (1..=8).map(move |v| (b, v)))
-        {
+        for (big, v) in [false, true].into_iter().flat_map(|b| (1..=8).map(move |v| (b, v))) {
             let before = jpeg(Some(tiff(big, Some(v))));
             let shown = decoded(&before);
             let app1 = segment_at(&before, app1_at(&before));
             for by in ALL {
                 let after = turned_jpeg(&before, by).expect("a tag to rewrite");
                 assert_eq!(after.len(), before.len());
-                let changed: Vec<usize> = (0..before.len())
-                    .filter(|&i| before[i] != after[i])
-                    .collect();
+                let changed: Vec<usize> =
+                    (0..before.len()).filter(|&i| before[i] != after[i]).collect();
                 assert!(
                     changed.iter().all(|i| app1.contains(i)),
                     "{big} {v} {by:?}: only the Exif segment changes, at {changed:?}"
@@ -1104,10 +1009,7 @@ mod tests {
                     by.size((shown.width, shown.height)),
                     "{v} {by:?}"
                 );
-                assert!(
-                    got.pixels == want,
-                    "{v} {by:?}: the decoder shows the picture turned"
-                );
+                assert!(got.pixels == want, "{v} {by:?}: the decoder shows the picture turned");
             }
         }
     }
@@ -1126,11 +1028,7 @@ mod tests {
         let got = decoded(&after);
         assert!(got.pixels == Orient::CW.apply(&shown.pixels, (5, 3)));
         let again = turned_jpeg(&after, Orient::CW).unwrap();
-        assert_eq!(
-            again.len(),
-            after.len(),
-            "the second turn rewrites the new tag"
-        );
+        assert_eq!(again.len(), after.len(), "the second turn rewrites the new tag");
         assert!(
             decoded(&again).pixels == Orient::from_exif(3).unwrap().apply(&shown.pixels, (5, 3))
         );
@@ -1145,11 +1043,7 @@ mod tests {
             for by in ALL {
                 let after = turned_jpeg(&before, by).expect("room for a tag");
                 let grown = segment_at(&after, app1.start);
-                assert_eq!(
-                    after[..app1.start + 2],
-                    before[..app1.start + 2],
-                    "{big} {by:?}"
-                );
+                assert_eq!(after[..app1.start + 2], before[..app1.start + 2], "{big} {by:?}");
                 assert_eq!(after[grown.end..], before[app1.end..], "{big} {by:?}");
                 let entries = ifd0(&after);
                 let tags: Vec<u16> = entries.iter().map(|e| e.0).collect();
@@ -1177,10 +1071,7 @@ mod tests {
 
     #[test]
     fn an_exif_segment_after_fill_bytes_gets_an_orientation_and_its_length_grows() {
-        for (big, fill) in [false, true]
-            .into_iter()
-            .flat_map(|b| (1..=2).map(move |n| (b, n)))
-        {
+        for (big, fill) in [false, true].into_iter().flat_map(|b| (1..=2).map(move |n| (b, n))) {
             let plain = jpeg(Some(tiff(big, None)));
             let at = app1_at(&plain);
             let mut before = plain[..at].to_vec();
@@ -1213,11 +1104,8 @@ mod tests {
     #[test]
     fn every_exif_segment_and_the_xmp_orientation_say_the_first_segments_facing_turned() {
         let base = jpeg(Some(tiff(false, Some(6))));
-        let xmp = [
-            XMP,
-            b"<x:xmpmeta><rdf:Description tiff:Orientation=\"1\"/></x:xmpmeta>",
-        ]
-        .concat();
+        let xmp =
+            [XMP, b"<x:xmpmeta><rdf:Description tiff:Orientation=\"1\"/></x:xmpmeta>"].concat();
         let first = segment_at(&base, app1_at(&base)).end;
         let second = with_app1(&base, first, &exif_body(&tiff(true, Some(6))));
         let before = with_app1(&second, segment_at(&second, first).end, &xmp);
@@ -1234,10 +1122,7 @@ mod tests {
         assert_eq!(values, [3, 3], "6 turned clockwise, in both segments");
         let text = String::from_utf8_lossy(&after);
         assert!(text.contains("tiff:Orientation=\"3\""), "the XMP agrees");
-        assert_eq!(
-            xmp_digit(b"<tiff:Orientation>8</tiff:Orientation>"),
-            Some(18)
-        );
+        assert_eq!(xmp_digit(b"<tiff:Orientation>8</tiff:Orientation>"), Some(18));
         assert_eq!(xmp_digit(b"tiff:Orientation=\"10\""), None);
     }
 
@@ -1248,11 +1133,7 @@ mod tests {
         assert_eq!(turned_jpeg(&bad_ifd, Orient::CW), Err(Stuck::Unreadable));
         let mut long = tiff(true, Some(1));
         long[26..30].copy_from_slice(&[0, 0, 0, 2]);
-        assert_eq!(
-            jpeg_turn(&jpeg(Some(long))),
-            Err(Stuck::Unreadable),
-            "an Orientation of two"
-        );
+        assert_eq!(jpeg_turn(&jpeg(Some(long))), Err(Stuck::Unreadable), "an Orientation of two");
         let full = vec![0; 65440];
         let mut crowded = tiff(true, None);
         crowded.extend_from_slice(&full);
@@ -1261,11 +1142,7 @@ mod tests {
             Err(Stuck::Full),
             "no room left in the segment"
         );
-        assert_eq!(
-            jpeg_turn(b"\xff\xd8\xff\xe0\x00"),
-            Err(Stuck::Unreadable),
-            "cut short"
-        );
+        assert_eq!(jpeg_turn(b"\xff\xd8\xff\xe0\x00"), Err(Stuck::Unreadable), "cut short");
     }
 
     /// `jpeg(first)` with a second Exif segment of `last` after the first.
@@ -1280,11 +1157,7 @@ mod tests {
         for (first, last, want) in [
             (Some(1), six.clone(), Err(Stuck::Conflict)),
             (None, six.clone(), Err(Stuck::Conflict)),
-            (
-                Some(6),
-                exif_body(b"MM\0*\0\0\x01\0"),
-                Err(Stuck::Unreadable),
-            ),
+            (Some(6), exif_body(b"MM\0*\0\0\x01\0"), Err(Stuck::Unreadable)),
             (Some(6), six.clone(), Ok(())),
             (Some(1), exif_body(&tiff(true, None)), Err(Stuck::Conflict)),
             (None, exif_body(&tiff(true, None)), Err(Stuck::Conflict)),
@@ -1327,28 +1200,16 @@ mod tests {
     /// `date_last`, else before IFD1 at 136.
     fn photo_tiff(big: bool, (kind, v): (u16, u32), date_last: bool) -> Vec<u8> {
         let short = |n: u16| {
-            if big {
-                n.to_be_bytes()
-            } else {
-                n.to_le_bytes()
-            }
+            if big { n.to_be_bytes() } else { n.to_le_bytes() }
         };
         let long = |n: u32| {
-            if big {
-                n.to_be_bytes()
-            } else {
-                n.to_le_bytes()
-            }
+            if big { n.to_be_bytes() } else { n.to_le_bytes() }
         };
         let inline = |a: u16, b: u16| {
             let ([w, x], [y, z]) = (short(a), short(b));
             [w, x, y, z]
         };
-        let mut t = if big {
-            b"MM\0*".to_vec()
-        } else {
-            b"II*\0".to_vec()
-        };
+        let mut t = if big { b"MM\0*".to_vec() } else { b"II*\0".to_vec() };
         t.extend_from_slice(&long(8));
         let ifd = |t: &mut Vec<u8>, entries: &[(u16, u16, u32, [u8; 4])], next: u32| {
             t.extend_from_slice(&short(entries.len() as u16));
@@ -1386,11 +1247,7 @@ mod tests {
             t.extend_from_slice(taken);
         }
         let thumbnail = [(0x103, 3, 1, inline(6, 0)), (0x201, 4, 1, long(ifd1 + 42))];
-        ifd(
-            &mut t,
-            &[thumbnail[0], thumbnail[1], (0x202, 4, 1, long(16))],
-            0,
-        );
+        ifd(&mut t, &[thumbnail[0], thumbnail[1], (0x202, 4, 1, long(16))], 0);
         t.extend_from_slice(&[0xab; 16]);
         if date_last {
             t.extend_from_slice(taken);
@@ -1436,11 +1293,7 @@ mod tests {
             let copy = with_segment(&jpeg(None), &exif_app1(&tiff).unwrap()).expect("a JPEG");
             assert_eq!(jpeg_exif(&copy), Some(&tiff[..]), "{big}");
             let got = decoded(&copy);
-            assert_eq!(
-                (got.width, got.height),
-                (5, 3),
-                "{big}: the decoder keeps it as coded"
-            );
+            assert_eq!((got.width, got.height), (5, 3), "{big}: the decoder keeps it as coded");
         }
         assert_eq!(jpeg_exif(&jpeg(None)), None);
     }
@@ -1463,11 +1316,7 @@ mod tests {
             let mut tiff = photo_tiff(big, (3, 1), false);
             let taken = crate::locale::mktime(2024, 7, 15, 20, 5, 0);
             assert_eq!(exif_taken(&tiff), Some(taken), "{big}");
-            for date in [
-                "    :  :     :  :  ",
-                "0000:00:00 00:00:00",
-                "2024:13:15 20:05:00",
-            ] {
+            for date in ["    :  :     :  :  ", "0000:00:00 00:00:00", "2024:13:15 20:05:00"] {
                 tiff[136..155].copy_from_slice(date.as_bytes());
                 assert_eq!(exif_taken(&tiff), None, "{date:?}");
             }
@@ -1482,11 +1331,7 @@ mod tests {
         let tiff = photo_tiff(false, (3, 1), false);
         let coded = |how: &Still| encode(Pixels::Rgb(&[0; 12]), 2, 2, how).unwrap();
         let (jpg, png) = (Still::Jpg(90), Still::Png(PngLevel::Fast));
-        let jxl = Still::Jxl(Jxl {
-            lossless: false,
-            quality: 90,
-            effort: 7,
-        });
+        let jxl = Still::Jxl(Jxl { lossless: false, quality: 90, effort: 7 });
         let codestream = vec![0xff, 0x0a, 0x08, 0x10, 0xb0, 0x12];
         for (bytes, how) in [(coded(&jpg), jpg), (coded(&png), png), (codestream, jxl)] {
             let file = tempfile::NamedTempFile::new().unwrap();
@@ -1521,11 +1366,7 @@ mod tests {
             t
         };
         for (make, model, camera) in [
-            (
-                &b"Canon\0"[..],
-                &b"Canon EOS 5D\0"[..],
-                Some("Canon EOS 5D"),
-            ),
+            (&b"Canon\0"[..], &b"Canon EOS 5D\0"[..], Some("Canon EOS 5D")),
             (b"NIKON CORPORATION\0", b"Nikon D70\0", Some("Nikon D70")),
             (b"SONY\0", b"ILCE-7M3 \0junk", Some("SONY ILCE-7M3")),
             (b"HP\0", b"C5\0", Some("HP C5")),
@@ -1537,11 +1378,7 @@ mod tests {
         }
         let mut cut = named(b"Canon\0", b"Canon EOS 5D\0");
         cut.truncate(cut.len() - 4);
-        assert_eq!(
-            exif_camera(&cut).as_deref(),
-            Some("Canon"),
-            "the model is cut short"
-        );
+        assert_eq!(exif_camera(&cut).as_deref(), Some("Canon"), "the model is cut short");
         let long = exif_camera(&named(b"\0", &[b'a'; 4000])).expect("a model");
         assert!(long.chars().count() <= CAMERA_MAX, "{}", long.len());
     }
@@ -1688,16 +1525,8 @@ mod tests {
             let tiff = upright_exif(&photo_tiff(big, (4, 6), false), (70_000, 30)).unwrap();
             let t = Tiff::of(&tiff).unwrap();
             assert_eq!(t.orientation(), Ok(None), "{big}: no Orientation");
-            assert_eq!(
-                entries(&t, 8),
-                [(0x100, 70_000), (0x101, 30), (0x8769, 62)],
-                "{big}"
-            );
-            assert_eq!(
-                entries(&t, 62),
-                [(0x9003, 136), (0xa002, 70_000), (0xa003, 30)],
-                "{big}"
-            );
+            assert_eq!(entries(&t, 8), [(0x100, 70_000), (0x101, 30), (0x8769, 62)], "{big}");
+            assert_eq!(entries(&t, 62), [(0x9003, 136), (0xa002, 70_000), (0xa003, 30)], "{big}");
             for at in [8 + 2, 62 + 2 + 12] {
                 assert_eq!(t.u16_at(at + 2), Some(4), "{big}: a LONG at {at}");
             }

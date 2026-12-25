@@ -57,17 +57,10 @@ fn a_save_past_the_wait_shows_its_box_holds_input_and_lands_on_a_wake() {
     let path = tmp.path().join("a.txt");
     let (mut np, go, woke) = held_save(&path);
     assert!(!np.save(), "still out");
-    assert_eq!(
-        box_text(&np),
-        Some(("Saving a.txt...".into(), vec!["Cancel".into()]))
-    );
+    assert_eq!(box_text(&np), Some(("Saving a.txt...".into(), vec!["Cancel".into()])));
     let mut ctx = test_ctx();
     np.event(MAIN, letter("x"), &mut ctx);
-    assert_eq!(
-        np.edit.text(),
-        "new",
-        "the document takes no keys meanwhile"
-    );
+    assert_eq!(np.edit.text(), "new", "the document takes no keys meanwhile");
     assert!(np.dirty(), "unsaved until the write lands");
     assert!(np.take_saving().is_none());
 
@@ -211,14 +204,8 @@ fn save_as_past_the_wait_adopts_the_name_once_it_lands() {
     let copy = tmp.path().join("b.txt");
     np.saveas_dialog();
     np.saveas_write(copy.clone());
-    assert!(
-        np.saveas.is_some(),
-        "Save As stays up while the write is out"
-    );
-    assert_eq!(
-        np.asks.win().and_then(|w| np.parent(w)),
-        Some(crate::SAVEAS)
-    );
+    assert!(np.saveas.is_some(), "Save As stays up while the write is out");
+    assert_eq!(np.asks.win().and_then(|w| np.parent(w)), Some(crate::SAVEAS));
     go.send(()).expect("release");
     landed(&mut np, &woke);
     assert_eq!(std::fs::read_to_string(&copy).expect("read"), "new");

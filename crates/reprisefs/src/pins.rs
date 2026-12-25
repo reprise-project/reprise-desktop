@@ -24,9 +24,7 @@ pub const MAX_LABEL: usize = 256;
 const MAX_BYTES: u64 = 1 << 20;
 
 pub fn bookmarks_file() -> PathBuf {
-    reprisexdg::config_home()
-        .unwrap_or_default()
-        .join("gtk-3.0/bookmarks")
+    reprisexdg::config_home().unwrap_or_default().join("gtk-3.0/bookmarks")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -217,11 +215,7 @@ impl Bookmarks {
                 None => (line, false),
             };
             let line = mended(line);
-            lines.push(Line {
-                entry: parse_line(&line),
-                raw: Some(line.into_owned()),
-                crlf,
-            });
+            lines.push(Line { entry: parse_line(&line), raw: Some(line.into_owned()), crlf });
             rest = next;
         }
         Bookmarks { lines }
@@ -248,27 +242,17 @@ impl Bookmarks {
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (&Target, Option<&str>)> {
-        self.lines
-            .iter()
-            .filter_map(|l| l.entry.as_ref())
-            .map(|e| (&e.target, e.label.as_deref()))
+        self.lines.iter().filter_map(|l| l.entry.as_ref()).map(|e| (&e.target, e.label.as_deref()))
     }
 
     fn keyed(&self) -> impl Iterator<Item = (LineKey, &Entry)> {
         let mut seen = std::collections::HashMap::<(&str, Option<&str>), usize>::new();
-        self.lines
-            .iter()
-            .filter_map(|l| l.entry.as_ref())
-            .map(move |e| {
-                let nth = seen.entry((&e.uri, e.label.as_deref())).or_default();
-                let key = LineKey {
-                    uri: e.uri.clone(),
-                    label: e.label.clone(),
-                    nth: *nth,
-                };
-                *nth += 1;
-                (key, e)
-            })
+        self.lines.iter().filter_map(|l| l.entry.as_ref()).map(move |e| {
+            let nth = seen.entry((&e.uri, e.label.as_deref())).or_default();
+            let key = LineKey { uri: e.uri.clone(), label: e.label.clone(), nth: *nth };
+            *nth += 1;
+            (key, e)
+        })
     }
 
     fn find(&self, key: &LineKey) -> Option<usize> {
@@ -284,11 +268,7 @@ impl Bookmarks {
     fn push(&mut self, target: Target, label: Option<String>) {
         let crlf = self.lines.last().is_some_and(|l| l.crlf);
         self.lines.push(Line {
-            entry: Some(Entry {
-                uri: target.uri(),
-                target,
-                label,
-            }),
+            entry: Some(Entry { uri: target.uri(), target, label }),
             raw: None,
             crlf,
         });
@@ -407,10 +387,7 @@ impl Bookmarks {
 /// None for a blank name or the target's own, so GTK goes on showing a renamed folder's new name. A
 /// control character, which would end or garble the line, becomes a space.
 pub fn label_for(target: &Target, name: &str) -> Option<String> {
-    let clean: String = name
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
+    let clean: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let clean = clean.trim();
     (!clean.is_empty() && clean != target.default_name()).then(|| clean.to_string())
 }
@@ -458,16 +435,12 @@ fn parse_line(line: &[u8]) -> Option<Entry> {
         .map(|rest| rest.strip_prefix("localhost").unwrap_or(rest))
         .filter(|rest| rest.starts_with('/'));
     let target = match local {
-        Some(rest) => Target::of(PathBuf::from(OsString::from_vec(
-            crate::trash::percent_decode(rest),
-        ))),
+        Some(rest) => {
+            Target::of(PathBuf::from(OsString::from_vec(crate::trash::percent_decode(rest))))
+        }
         None => Target::Uri(uri.to_string()),
     };
-    Some(Entry {
-        target,
-        uri: uri.to_string(),
-        label,
-    })
+    Some(Entry { target, uri: uri.to_string(), label })
 }
 
 /// Empty when it is missing; any other failure is an error, and a FIFO is never opened.
@@ -475,10 +448,7 @@ fn read(file: &Path) -> io::Result<Bookmarks> {
     match crate::ops::read_regular(file, MAX_BYTES) {
         Ok(bytes) => Ok(Bookmarks::parse(bytes)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Bookmarks::default()),
-        Err(e) => Err(io::Error::new(
-            e.kind(),
-            format!("cannot read {}: {e}", file.display()),
-        )),
+        Err(e) => Err(io::Error::new(e.kind(), format!("cannot read {}: {e}", file.display()))),
     }
 }
 
@@ -594,10 +564,7 @@ fn nearest_watch(file: &Path) -> Option<(PathBuf, Option<OsString>)> {
     let mut child = file;
     while let Some(dir) = child.parent() {
         if dir.is_dir() {
-            return Some((
-                dir.to_path_buf(),
-                child.file_name().map(OsStr::to_os_string),
-            ));
+            return Some((dir.to_path_buf(), child.file_name().map(OsStr::to_os_string)));
         }
         child = dir;
     }
@@ -649,74 +616,62 @@ impl Pins {
         let (out, gone) = (shared.clone(), Arc::downgrade(&alive));
         let from_watch = poke.clone();
         let read = file.clone();
-        let spawned = std::thread::Builder::new()
-            .name("pins".to_string())
-            .spawn(move || {
-                let watch = crate::folderwatch::Watch::new(move || {
-                    let _ = from_watch.send(Job::Read);
-                });
-                let mut watch = watch
-                    .map_err(|e| log::warn!("bookmarks: no watch: {e}"))
-                    .ok();
-                while let Ok(first) = pokes.recv() {
-                    let edits: Vec<Edit> = std::iter::once(first)
-                        .chain(pokes.try_iter())
-                        .filter_map(|job| match job {
-                            Job::Edit(f) => Some(f),
-                            Job::Read => None,
-                        })
-                        .collect();
-                    let edited = !edits.is_empty();
-                    for f in edits {
-                        let written =
-                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                edit_at(&read, f)
-                            }))
-                            .unwrap_or_else(|_| Err(io::Error::other("the edit stopped short")));
-                        let mut s = lock(&out);
-                        s.pending -= 1;
-                        if let Err(e) = written {
-                            log::warn!("bookmarks: cannot write {}: {e}", read.display());
-                            s.failed = Some(e);
-                        }
-                    }
-                    if gone.strong_count() == 0 {
-                        return;
-                    }
-                    // Re-armed on every read: a folder on the way renamed and made again keeps
-                    // its path but not its inode.
-                    if let Some(w) = &mut watch {
-                        w.watch_all(&watches(&read));
-                    }
-                    let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
-                    let network = crate::places::network_mounts(mounts);
-                    let b = load(&read);
-                    let (pins, favorites) = (shown(&b, &network), favorites(&b, &network));
+        let spawned = std::thread::Builder::new().name("pins".to_string()).spawn(move || {
+            let watch = crate::folderwatch::Watch::new(move || {
+                let _ = from_watch.send(Job::Read);
+            });
+            let mut watch = watch.map_err(|e| log::warn!("bookmarks: no watch: {e}")).ok();
+            while let Ok(first) = pokes.recv() {
+                let edits: Vec<Edit> = std::iter::once(first)
+                    .chain(pokes.try_iter())
+                    .filter_map(|job| match job {
+                        Job::Edit(f) => Some(f),
+                        Job::Read => None,
+                    })
+                    .collect();
+                let edited = !edits.is_empty();
+                for f in edits {
+                    let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        edit_at(&read, f)
+                    }))
+                    .unwrap_or_else(|_| Err(io::Error::other("the edit stopped short")));
                     let mut s = lock(&out);
-                    let changed = *s.pins != pins || *s.favorites != favorites || s.generation == 0;
-                    if changed {
-                        s.pins = Arc::new(pins);
-                        s.favorites = Arc::new(favorites);
-                        s.generation += 1;
-                    }
-                    drop(s);
-                    if changed || edited {
-                        on_thread();
+                    s.pending -= 1;
+                    if let Err(e) = written {
+                        log::warn!("bookmarks: cannot write {}: {e}", read.display());
+                        s.failed = Some(e);
                     }
                 }
-            });
+                if gone.strong_count() == 0 {
+                    return;
+                }
+                // Re-armed on every read: a folder on the way renamed and made again keeps
+                // its path but not its inode.
+                if let Some(w) = &mut watch {
+                    w.watch_all(&watches(&read));
+                }
+                let mounts = std::fs::read("/proc/self/mounts").unwrap_or_default();
+                let network = crate::places::network_mounts(mounts);
+                let b = load(&read);
+                let (pins, favorites) = (shown(&b, &network), favorites(&b, &network));
+                let mut s = lock(&out);
+                let changed = *s.pins != pins || *s.favorites != favorites || s.generation == 0;
+                if changed {
+                    s.pins = Arc::new(pins);
+                    s.favorites = Arc::new(favorites);
+                    s.generation += 1;
+                }
+                drop(s);
+                if changed || edited {
+                    on_thread();
+                }
+            }
+        });
         if let Err(e) = spawned {
             log::warn!("bookmarks: no reader thread: {e}");
         }
         let _ = poke.send(Job::Read);
-        Pins {
-            shared,
-            file,
-            seen: 0,
-            poke,
-            alive: Some(alive),
-            wake,
-        }
+        Pins { shared, file, seen: 0, poke, alive: Some(alive), wake }
     }
 
     /// Another handle on the same thread, with its own [`Pins::take_changed`], so every reader in
@@ -843,10 +798,8 @@ file:///home/u/caf%C3%A9 \n";
     #[test]
     fn parse_reads_file_lines_and_their_labels() {
         let b = Bookmarks::parse(FILE);
-        let got: Vec<(PathBuf, Option<String>)> = b
-            .folders()
-            .map(|(p, l)| (p.to_path_buf(), l.map(str::to_string)))
-            .collect();
+        let got: Vec<(PathBuf, Option<String>)> =
+            b.folders().map(|(p, l)| (p.to_path_buf(), l.map(str::to_string))).collect();
         assert_eq!(
             got,
             vec![
@@ -920,19 +873,10 @@ file:///home/u/caf%C3%A9 \n";
             ),
             "past the folder on a server and then the address of no kind Places lists"
         );
-        assert!(
-            !b.shift(Path::new("/home/u/My Music"), false),
-            "already last"
-        );
-        assert!(
-            !b.shift(Path::new("/home/u/Projects"), true),
-            "already first"
-        );
+        assert!(!b.shift(Path::new("/home/u/My Music"), false), "already last");
+        assert!(!b.shift(Path::new("/home/u/Projects"), true), "already first");
         assert!(b.shift(Path::new("/home/u/Projects"), false));
-        assert!(
-            b.text()
-                .starts_with("sftp://h/srv/share Server\nfile:///home/u/Projects\n")
-        );
+        assert!(b.text().starts_with("sftp://h/srv/share Server\nfile:///home/u/Projects\n"));
     }
 
     #[test]
@@ -940,10 +884,7 @@ file:///home/u/caf%C3%A9 \n";
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("gtk-3.0/bookmarks");
         edit_at(&file, |b| b.pin(Path::new("/home/u/Work"))).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&file).unwrap(),
-            "file:///home/u/Work\n"
-        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "file:///home/u/Work\n");
         edit_at(&file, |_| false).unwrap();
         edit_at(&file, |b| b.unpin(Path::new("/home/u/Work"))).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "");
@@ -981,10 +922,7 @@ smb://nas/My%20Files\n";
     #[test]
     fn a_file_uri_on_another_host_is_a_uri_not_a_folder() {
         let b = Bookmarks::parse("file://otherhost/srv/x\n");
-        assert_eq!(
-            b.entries().next().unwrap().0,
-            &Target::Uri("file://otherhost/srv/x".into())
-        );
+        assert_eq!(b.entries().next().unwrap().0, &Target::Uri("file://otherhost/srv/x".into()));
         assert_eq!(b.folders().count(), 0);
     }
 
@@ -1013,15 +951,8 @@ smb://nas/My%20Files\n";
         let mut b = Bookmarks::parse(NOTED);
         let share = key(&b, 1);
         assert!(b.rename(&share, "Line\none"));
-        assert!(
-            b.text().contains("\nsftp://h/srv/share Line one\n"),
-            "{}",
-            b.text()
-        );
-        assert!(
-            !b.rename(&share, "Again"),
-            "a key names the line as it was listed"
-        );
+        assert!(b.text().contains("\nsftp://h/srv/share Line one\n"), "{}", b.text());
+        assert!(!b.rename(&share, "Again"), "a key names the line as it was listed");
         assert!(b.rename(&key(&b, 1), "  "));
         assert!(b.text().contains("\nsftp://h/srv/share\n"));
         let nas = key(&b, 2);
@@ -1077,10 +1008,8 @@ smb://nas/My%20Files\n";
         let mut b = Bookmarks::parse("smb://nas/My%20Files\nsftp://h/srv Server\n");
         b.add(&here, "Mine");
         b.add(Path::new("/nonexistent-pin/Gone"), "");
-        let got: Vec<(String, bool)> = favorites(&b, &HashSet::new())
-            .into_iter()
-            .map(|f| (f.label, f.present))
-            .collect();
+        let got: Vec<(String, bool)> =
+            favorites(&b, &HashSet::new()).into_iter().map(|f| (f.label, f.present)).collect();
         assert_eq!(
             got,
             [
@@ -1121,10 +1050,7 @@ smb://nas/My%20Files\n";
     fn a_server_or_share_in_network_is_pinned_by_its_address() {
         let mut b = Bookmarks::default();
         assert!(b.pin(Path::new("smb://nas/")) && b.pin(Path::new("smb://nas/My%20Letters")));
-        assert!(
-            !b.pin(Path::new("smb://nas/My%20Letters")),
-            "pinned already"
-        );
+        assert!(!b.pin(Path::new("smb://nas/My%20Letters")), "pinned already");
         assert_eq!(b.text(), "smb://nas/\nsmb://nas/My%20Letters\n");
         let pins = shown(&b, &HashSet::new());
         let names: Vec<&str> = pins.iter().map(|p| p.label.as_str()).collect();
@@ -1166,10 +1092,7 @@ smb://nas/My%20Files\n";
         assert_eq!(named, format!("{a}{any}smb://bob@nas/public Bob's\n"));
 
         let mut b = Bookmarks::parse(any);
-        assert!(
-            b.unpin(target(bob)),
-            "with no pin of its own, the one it opens from"
-        );
+        assert!(b.unpin(target(bob)), "with no pin of its own, the one it opens from");
     }
 
     #[test]
@@ -1213,17 +1136,11 @@ smb://nas/My%20Files\n";
     fn watches_name_the_file_or_the_nearest_folder_on_its_way() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("gtk-3.0/bookmarks");
-        assert_eq!(
-            watches(&file),
-            [(dir.path().to_path_buf(), Some(OsString::from("gtk-3.0")))]
-        );
+        assert_eq!(watches(&file), [(dir.path().to_path_buf(), Some(OsString::from("gtk-3.0")))]);
         std::fs::create_dir(dir.path().join("gtk-3.0")).unwrap();
         assert_eq!(
             watches(&file),
-            [(
-                dir.path().join("gtk-3.0"),
-                Some(OsString::from("bookmarks"))
-            )]
+            [(dir.path().join("gtk-3.0"), Some(OsString::from("bookmarks")))]
         );
     }
 
@@ -1247,10 +1164,7 @@ smb://nas/My%20Files\n";
             let _ = rx.recv_timeout(std::time::Duration::from_millis(200));
         }
         assert!(pins.take_changed());
-        assert_eq!(
-            pins.current()[0].target,
-            folder(dir.path().to_str().unwrap())
-        );
+        assert_eq!(pins.current()[0].target, folder(dir.path().to_str().unwrap()));
         assert!(pins.current()[0].present);
     }
 
@@ -1262,27 +1176,14 @@ smb://nas/My%20Files\n";
         std::fs::write(&big, &text).unwrap();
         let e = edit_at(&big, |b| b.pin(Path::new("/srv/b"))).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::FileTooLarge);
-        assert_eq!(
-            std::fs::read_to_string(&big).unwrap(),
-            text,
-            "left as it was"
-        );
+        assert_eq!(std::fs::read_to_string(&big).unwrap(), text, "left as it was");
 
         let fifo = dir.path().join("fifo");
         crate::testfs::mkfifo(&fifo);
         let e = edit_at(&fifo, |b| b.pin(Path::new("/srv/b"))).unwrap_err();
-        assert_eq!(
-            e.kind(),
-            io::ErrorKind::InvalidInput,
-            "never opened to read"
-        );
+        assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "never opened to read");
         use std::os::unix::fs::FileTypeExt;
-        assert!(
-            std::fs::symlink_metadata(&fifo)
-                .unwrap()
-                .file_type()
-                .is_fifo()
-        );
+        assert!(std::fs::symlink_metadata(&fifo).unwrap().file_type().is_fifo());
 
         let folder = dir.path().join("folder");
         std::fs::create_dir(&folder).unwrap();
@@ -1297,10 +1198,7 @@ smb://nas/My%20Files\n";
         assert_eq!(b.entries().next().unwrap().1, Some("A\u{FFFD}"));
         assert!(b.remove(&key(&b, 1)));
         assert!(b.pin(Path::new("/srv/b")));
-        assert_eq!(
-            b.bytes(),
-            b"# caf\xe9\nfile:///srv/a A\xff\nfile:///srv/b\n"
-        );
+        assert_eq!(b.bytes(), b"# caf\xe9\nfile:///srv/a A\xff\nfile:///srv/b\n");
     }
 
     #[test]
@@ -1321,10 +1219,7 @@ smb://nas/My%20Files\n";
     fn an_address_shows_without_its_password() {
         let name = |uri: &str| Target::Uri(uri.into()).default_name();
         assert_eq!(name("sftp://user:secret@host/srv"), "sftp://user@host/srv");
-        assert_eq!(
-            name("smb://u:p%40ss@nas/My%20Files"),
-            "smb://u@nas/My Files"
-        );
+        assert_eq!(name("smb://u:p%40ss@nas/My%20Files"), "smb://u@nas/My Files");
         assert_eq!(name("webdav://u:secret@host/x"), "webdav://u@host/x");
         assert_eq!(name("recent:///"), "recent:///");
         let b = Bookmarks::parse("sftp://user:secret@host/srv\n");
@@ -1337,10 +1232,7 @@ smb://nas/My%20Files\n";
         let long = "é".repeat(MAX_LABEL + 50);
         let mut b = Bookmarks::default();
         b.add(Path::new("/srv/a"), &long);
-        assert_eq!(
-            favorites(&b, &HashSet::new())[0].label,
-            "é".repeat(MAX_LABEL)
-        );
+        assert_eq!(favorites(&b, &HashSet::new())[0].label, "é".repeat(MAX_LABEL));
         assert_eq!(shown(&b, &HashSet::new())[0].label, "é".repeat(MAX_LABEL));
         assert!(b.text().ends_with(&format!(" {long}\n")));
     }
@@ -1425,10 +1317,7 @@ smb://nas/My%20Files\n";
         std::fs::create_dir(&file).unwrap();
         pins.edit(|b| b.add(Path::new("/srv/b"), "B"));
         wait_until(&pins, &woke, |p| !p.busy());
-        assert_eq!(
-            pins.take_failed().map(|e| e.kind()),
-            Some(io::ErrorKind::InvalidInput)
-        );
+        assert_eq!(pins.take_failed().map(|e| e.kind()), Some(io::ErrorKind::InvalidInput));
         assert!(pins.take_failed().is_none(), "taken once");
     }
 
@@ -1466,10 +1355,7 @@ smb://nas/My%20Files\n";
         assert!(old.exists(), "a read alone clears nothing");
         edit_at(&file, |b| b.pin(Path::new("/srv/a"))).unwrap();
         assert!(!old.exists(), "an hour-old temp file is gone");
-        assert!(
-            fresh.exists(),
-            "a new one may be another writer's, mid-write"
-        );
+        assert!(fresh.exists(), "a new one may be another writer's, mid-write");
         assert!(other.exists(), "a name no write gives its temp file stays");
     }
 

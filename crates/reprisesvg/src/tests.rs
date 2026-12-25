@@ -62,28 +62,19 @@ const USE: &str = r##"<use xlink:href="#i"/>"##;
 fn a_host_svg_embedding_a_png_or_a_jpeg_draws_its_pixels() {
     let red_png = png_bytes(2, 2, &[255, 0, 0, 255].repeat(4));
     let png = embedding("image/png", &red_png, USE);
-    assert_eq!(
-        drawn(png.as_bytes(), 16, true).unwrap().get(8, 8),
-        0xFFFF_0000
-    );
+    assert_eq!(drawn(png.as_bytes(), 16, true).unwrap().get(8, 8), 0xFFFF_0000);
 
     let jpeg = embedding("image/jpeg", &base64(RED_JPEG), USE);
     let px = drawn(jpeg.as_bytes(), 16, true).unwrap().get(8, 8);
     let [a, r, g, b] = px.to_be_bytes();
-    assert!(
-        a == 0xFF && r > 0xF0 && g < 0x10 && b < 0x10,
-        "opaque red, not {px:08x}"
-    );
+    assert!(a == 0xFF && r > 0xF0 && g < 0x10 && b < 0x10, "opaque red, not {px:08x}");
 }
 
 #[test]
 fn an_svg_drawn_at_no_size_or_past_the_largest_side_is_refused() {
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16"/></svg>"#;
     assert!(drawn(svg, 0, true).is_none(), "0 px is refused");
-    assert!(
-        drawn(svg, MAX_SIDE + 1, true).is_none(),
-        "1025 px is refused"
-    );
+    assert!(drawn(svg, MAX_SIDE + 1, true).is_none(), "1025 px is refused");
     assert!(drawn(svg, MAX_SIDE, true).is_some(), "1024 px draws");
 }
 
@@ -111,10 +102,7 @@ fn an_svg_embedding_an_image_past_the_limits_is_refused() {
     let dot = png_bytes(1, 1, &[255, 0, 0, 255]);
     let mut bad_crc = dot.clone();
     bad_crc[29] ^= 0xFF;
-    assert_eq!(
-        over(embedding("image/png", &bad_crc, USE)),
-        Some("an unreadable embedded image")
-    );
+    assert_eq!(over(embedding("image/png", &bad_crc, USE)), Some("an unreadable embedded image"));
 
     let uses = |n: usize| over(embedding("image/png", &dot, &USE.repeat(n)));
     assert_eq!(uses(SVG_MAX_IMAGES), None);
@@ -127,13 +115,7 @@ fn an_svg_embedding_an_image_past_the_limits_is_refused() {
     assert_eq!(squares(2), Some("embedded pictures past the pixel budget"));
 
     let nested = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>"#;
-    let svgs = |n: usize| {
-        over(embedding(
-            "image/svg+xml",
-            nested.as_bytes(),
-            &USE.repeat(n),
-        ))
-    };
+    let svgs = |n: usize| over(embedding("image/svg+xml", nested.as_bytes(), &USE.repeat(n)));
     assert_eq!(svgs(SVG_MAX_IMAGES), None);
     assert_eq!(svgs(SVG_MAX_IMAGES + 1), Some("too many embedded images"));
 }
@@ -158,11 +140,7 @@ fn fan_out(kib: usize, levels: u32) -> String {
     }
     let image = embedding("image/png", &payload, "");
     let image = image.replacen(r#"id="i""#, r#"id="l0""#, 1);
-    image.replacen(
-        "</defs>",
-        &format!(r##"{groups}</defs><use xlink:href="#l{levels}"/>"##),
-        1,
-    )
+    image.replacen("</defs>", &format!(r##"{groups}</defs><use xlink:href="#l{levels}"/>"##), 1)
 }
 
 #[test]
@@ -190,12 +168,7 @@ fn an_svg_decodes_only_the_pictures_it_draws() {
         data_url("image/svg+xml", svg.as_bytes())
     };
     let mut defs: String = (0..50)
-        .map(|i| {
-            format!(
-                r#"<image id="i{i}" width="16" height="16" href="{}"/>"#,
-                nested(i)
-            )
-        })
+        .map(|i| format!(r#"<image id="i{i}" width="16" height="16" href="{}"/>"#, nested(i)))
         .collect();
     defs += &format!(r#"<foo href="{}"/>"#, nested(50));
     let svg = |body: &str| {
@@ -205,10 +178,7 @@ fn an_svg_decodes_only_the_pictures_it_draws() {
         )
     };
     let (none, decoded, _) = spent(|| drawn(svg("").as_bytes(), 16, true));
-    assert_eq!(
-        none.map(|c| (c.get(4, 8), c.get(12, 8))),
-        Some((0xFF00_00FF, 0))
-    );
+    assert_eq!(none.map(|c| (c.get(4, 8), c.get(12, 8))), Some((0xFF00_00FF, 0)));
     assert_eq!(decoded, 0, "no picture is drawn");
     let one = svg(r##"<use xlink:href="#i7" x="8"/>"##);
     let (one, decoded, _) = spent(|| drawn(one.as_bytes(), 16, true));
@@ -296,10 +266,7 @@ fn an_svg_whose_entities_expand_past_the_file_cap_is_refused() {
             r#"<!DOCTYPE svg [{decls}]><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/>{body}</svg>"#
         )
     };
-    let elements = doc(
-        &format!(r#"<!ENTITY e "{}">"#, "<g/>".repeat(1000)),
-        &"&e;".repeat(100),
-    );
+    let elements = doc(&format!(r#"<!ENTITY e "{}">"#, "<g/>".repeat(1000)), &"&e;".repeat(100));
     let text = doc(
         &format!(r#"<!ENTITY t "{}">"#, "A".repeat(1000)),
         &format!("<desc>{}</desc>", "&t;".repeat(2000)),
@@ -310,10 +277,7 @@ fn an_svg_whose_entities_expand_past_the_file_cap_is_refused() {
         }
     }
     let uri = r#"<!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg">]><svg xmlns="&ns;" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>"#;
-    assert_eq!(
-        drawn(uri.as_bytes(), 16, false).map(|c| c.get(8, 8)),
-        Some(0xFFFF_0000)
-    );
+    assert_eq!(drawn(uri.as_bytes(), 16, false).map(|c| c.get(8, 8)), Some(0xFFFF_0000));
 }
 
 #[test]
@@ -325,19 +289,12 @@ fn an_svg_draws_a_picture_named_through_an_entity_or_both_href_attributes() {
     );
     let (c, decoded, _) = spent(|| drawn(entity.as_bytes(), 16, true));
     let c = c.expect("the icon draws");
-    assert_eq!(
-        [2, 8, 14].map(|x| c.get(x, 8)),
-        [0xFFFF_0000; 3],
-        "each expansion draws"
-    );
+    assert_eq!([2, 8, 14].map(|x| c.get(x, 8)), [0xFFFF_0000; 3], "each expansion draws");
     assert_eq!(decoded, 1, "the entity's one picture");
 
     let both =
         format!(r#"{head}<image width="16" height="16" xlink:href="{red}" href="{red}"/></svg>"#);
-    assert_eq!(
-        drawn(both.as_bytes(), 16, true).map(|c| c.get(8, 8)),
-        Some(0xFFFF_0000)
-    );
+    assert_eq!(drawn(both.as_bytes(), 16, true).map(|c| c.get(8, 8)), Some(0xFFFF_0000));
 }
 
 #[test]
@@ -422,10 +379,7 @@ fn an_svg_whose_pixels_cost_past_the_budget_draws_smaller_and_is_scaled_up() {
     ));
     assert_eq!(svg_side(&blurs, true, 16, SVG_MAX_WORK), Ok(16));
     let side = svg_side(&blurs, true, 128, SVG_MAX_WORK).unwrap();
-    assert!(
-        (32..128).contains(&side),
-        "drawn between 32 and 127 px, not {side}"
-    );
+    assert!((32..128).contains(&side), "drawn between 32 and 127 px, not {side}");
     assert!(svg_side(&blurs, true, 512, SVG_MAX_WORK).is_err());
 
     let layers = budget_tree(&format!(r##"<g opacity=".5">{SHAPE}</g>"##).repeat(300));
@@ -502,27 +456,18 @@ fn an_svg_whose_cost_does_not_shrink_with_its_size_is_refused() {
     // The rasterizer sorts a path's crossing edges against each other.
     let zigzag = format!("M0 0{}", "L16 16L0 16L16 0L0 0".repeat(10_000));
     let crossing = budget_tree(&format!(r##"<path d="{zigzag}"/>"##));
-    assert_eq!(
-        svg_side(&crossing, true, 16, SVG_MAX_WORK),
-        Err("past the render budget")
-    );
+    assert_eq!(svg_side(&crossing, true, 16, SVG_MAX_WORK), Err("past the render budget"));
     // 0.0005 units of dash and gap on 61 units of path: about 120 000 dashes.
     let dashes = budget_tree(
         r##"<path d="M0 0L16 16L0 16L16 0" stroke="#000" stroke-dasharray="0.00025 0.00025"/>"##,
     );
-    assert_eq!(
-        svg_side(&dashes, true, 16, SVG_MAX_WORK),
-        Err("past the render budget")
-    );
+    assert_eq!(svg_side(&dashes, true, 16, SVG_MAX_WORK), Err("past the render budget"));
     // resvg draws a pattern tile at the device scale: 4000 px a side even at 16 px, a quarter
     // of 64.
     let tile = budget_tree(&format!(
         r##"<pattern id="p" width="4000" height="4000" patternUnits="userSpaceOnUse">{SHAPE}</pattern><rect width="16" height="16" fill="url(#p)"/>"##
     ));
-    assert_eq!(
-        svg_side(&tile, true, 64, SVG_MAX_WORK),
-        Err("past the render budget")
-    );
+    assert_eq!(svg_side(&tile, true, 64, SVG_MAX_WORK), Err("past the render budget"));
 }
 
 /// A shadow over a region four times the icon's size each way, as a flag theme draws one.
@@ -540,10 +485,7 @@ fn a_shadow_over_a_wide_region_draws_at_its_size_up_to_256_px() {
         assert_eq!(svg_side(&shadowed, true, px, SVG_MAX_WORK), Ok(px));
     }
     let side = svg_side(&shadowed, true, 320, SVG_MAX_WORK).unwrap();
-    assert!(
-        (192..320).contains(&side),
-        "drawn between 192 and 319 px, not {side}"
-    );
+    assert!((192..320).contains(&side), "drawn between 192 and 319 px, not {side}");
 }
 
 #[test]
@@ -567,23 +509,16 @@ fn every_filter_primitive_is_priced_by_its_attributes() {
     }
     // Turbulence draws 24 octaves at most.
     let octaves = |n: u32| {
-        let tree = filtered(&format!(
-            r#"<feTurbulence baseFrequency=".1" numOctaves="{n}"/>"#
-        ));
+        let tree = filtered(&format!(r#"<feTurbulence baseFrequency=".1" numOctaves="{n}"/>"#));
         least_budget(&tree, 48)
     };
     assert!(octaves(2) < octaves(24));
     assert_eq!(octaves(1_000_000), octaves(24));
     let kernel = vec!["1"; 99 * 99].join(" ");
-    let order = filtered(&format!(
-        r#"<feConvolveMatrix order="99" kernelMatrix="{kernel}"/>"#
-    ));
+    let order = filtered(&format!(r#"<feConvolveMatrix order="99" kernelMatrix="{kernel}"/>"#));
     assert_eq!(svg_side(&order, true, 48, SVG_MAX_WORK), Ok(48));
     let side = svg_side(&order, true, 192, SVG_MAX_WORK).unwrap();
-    assert!(
-        (48..192).contains(&side),
-        "drawn between 48 and 191 px, not {side}"
-    );
+    assert!((48..192).contains(&side), "drawn between 48 and 191 px, not {side}");
     let radius = |r: u32| {
         let tree = filtered(&format!(r#"<feMorphology radius="{r}"/>"#));
         least_budget(&tree, 256)
@@ -604,20 +539,12 @@ fn column_blur_tree(transform: &str, deviation: &str) -> resvg::usvg::Tree {
 fn a_one_axis_blur_over_a_narrow_column_is_priced_per_row_and_level() {
     let blur = |deviation: &str| least_budget(&column_blur_tree("skewX(0)", deviation), 48);
     let (unhalved, halved) = (blur("2 0"), blur("1e11 0"));
-    assert!(
-        halved > 5.0 * unhalved,
-        "36 halvings priced at {halved}, none at {unhalved}"
-    );
+    assert!(halved > 5.0 * unhalved, "36 halvings priced at {halved}, none at {unhalved}");
     let upright = column_blur_tree("skewX(0)", "1e11 0");
     assert_eq!(svg_side(&upright, true, 16, SVG_MAX_WORK), Ok(16));
     // About 150 000 rows: drawn whole unblurred, and one halving pads them past the cap.
     let skewed = |deviation: &str| {
-        svg_side(
-            &column_blur_tree("skewX(89.97)", deviation),
-            true,
-            16,
-            SVG_MAX_WORK,
-        )
+        svg_side(&column_blur_tree("skewX(89.97)", deviation), true, 16, SVG_MAX_WORK)
     };
     assert_eq!(skewed("0"), Ok(16));
     for deviation in ["1e11 0", "2.1 0"] {
@@ -668,10 +595,7 @@ fn a_linear_rgb_mask_is_priced_per_pixel_over_an_srgb_one() {
         least_budget(&tree, 48)
     };
     let (linear, srgb) = (mask("linearRGB"), mask("sRGB"));
-    assert!(
-        linear - srgb > 48.0 * 48.0 * 10.0,
-        "{linear} against {srgb}"
-    );
+    assert!(linear - srgb > 48.0 * 48.0 * 10.0, "{linear} against {srgb}");
 }
 
 #[test]
@@ -689,10 +613,7 @@ fn a_linear_rgb_gradient_is_priced_per_path_it_paints() {
         hundred > 100.0 * 4.0 * 1_000.0,
         "four pairs of stops on 100 paths priced at {hundred}"
     );
-    assert!(
-        two_hundred > 1.9 * hundred,
-        "{two_hundred} for 200 paths against {hundred} for 100"
-    );
+    assert!(two_hundred > 1.9 * hundred, "{two_hundred} for 200 paths against {hundred} for 100");
 }
 
 /// The least budget `tree` draws within at `px`, to a thousandth; 1e13 when no budget does.
@@ -710,10 +631,7 @@ fn least_budget(tree: &resvg::usvg::Tree, px: u32) -> f64 {
 
 /// This thread's CPU time in ns.
 fn thread_time() -> f64 {
-    let mut t = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `t` is a valid timespec for the call to write.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) };
     t.tv_sec as f64 * 1e9 + t.tv_nsec as f64
@@ -722,10 +640,8 @@ fn thread_time() -> f64 {
 /// resvg's CPU time to draw `tree` at `px` square, in ns: the median of `runs` after one warm-up.
 fn draw_time(tree: &resvg::usvg::Tree, px: u32, runs: usize) -> f64 {
     use resvg::tiny_skia::{Pixmap, Transform};
-    let ts = Transform::from_scale(
-        px as f32 / tree.size().width(),
-        px as f32 / tree.size().height(),
-    );
+    let ts =
+        Transform::from_scale(px as f32 / tree.size().width(), px as f32 / tree.size().height());
     let mut times: Vec<f64> = (0..=runs)
         .map(|_| {
             let mut pixmap = Pixmap::new(px, px).unwrap();
@@ -803,22 +719,12 @@ fn svg_price_timings() {
                 prefix(w),
                 (0..k)
                     .map(|i| {
-                        let p = if i == 0 {
-                            "SourceGraphic".into()
-                        } else {
-                            format!("r{}", i - 1)
-                        };
-                        primitive
-                            .replace("{i}", &format!("r{i}"))
-                            .replace("{p}", &p)
+                        let p = if i == 0 { "SourceGraphic".into() } else { format!("r{}", i - 1) };
+                        primitive.replace("{i}", &format!("r{i}")).replace("{p}", &p)
                     })
                     .collect::<String>()
             );
-            svg(
-                w,
-                &defs,
-                &format!(r#"<g filter="url(#f)">{}</g>"#, content(w)),
-            )
+            svg(w, &defs, &format!(r#"<g filter="url(#f)">{}</g>"#, content(w)))
         })
     };
     let none = |_: u32| String::new();
@@ -836,23 +742,14 @@ fn svg_price_timings() {
             r#"<feFlood flood-color="red" flood-opacity=".5"/><feComposite in2="{p}" result="{i}" operator="arithmetic" k2=".5" k3=".5"/>"#,
         ),
         ("offset", r#"<feOffset dx="1" dy="1"/>"#),
-        (
-            "composite",
-            r#"<feComposite in2="SourceGraphic" operator="in"/>"#,
-        ),
+        ("composite", r#"<feComposite in2="SourceGraphic" operator="in"/>"#),
         (
             "composite arithmetic",
             r#"<feComposite in2="SourceGraphic" operator="arithmetic" k1=".1" k2=".5" k3=".5"/>"#,
         ),
         ("blend", r#"<feBlend in2="SourceGraphic" mode="multiply"/>"#),
-        (
-            "merge of 2",
-            r#"<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>"#,
-        ),
-        (
-            "color matrix",
-            r#"<feColorMatrix type="saturate" values=".5"/>"#,
-        ),
+        ("merge of 2", r#"<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>"#),
+        ("color matrix", r#"<feColorMatrix type="saturate" values=".5"/>"#),
         (
             "component transfer table",
             r#"<feComponentTransfer><feFuncR type="table" tableValues="0 .5 1"/><feFuncA type="table" tableValues="0 1 .5"/></feComponentTransfer>"#,
@@ -861,26 +758,11 @@ fn svg_price_timings() {
             "component transfer gamma",
             r#"<feComponentTransfer><feFuncR type="gamma" exponent="2"/><feFuncG type="gamma" exponent="2"/><feFuncB type="gamma" exponent="2"/><feFuncA type="gamma" exponent="2"/></feComponentTransfer>"#,
         ),
-        (
-            "tile",
-            r#"<feOffset dx="0" width="7" height="5"/><feTile/>"#,
-        ),
-        (
-            "morphology r1",
-            r#"<feMorphology operator="dilate" radius="1"/>"#,
-        ),
-        (
-            "morphology r8",
-            r#"<feMorphology operator="dilate" radius="8"/>"#,
-        ),
-        (
-            "morphology r100",
-            r#"<feMorphology operator="erode" radius="100"/>"#,
-        ),
-        (
-            "convolve 3x3",
-            r#"<feConvolveMatrix order="3" kernelMatrix="1 2 1 2 4 2 1 2 1"/>"#,
-        ),
+        ("tile", r#"<feOffset dx="0" width="7" height="5"/><feTile/>"#),
+        ("morphology r1", r#"<feMorphology operator="dilate" radius="1"/>"#),
+        ("morphology r8", r#"<feMorphology operator="dilate" radius="8"/>"#),
+        ("morphology r100", r#"<feMorphology operator="erode" radius="100"/>"#),
+        ("convolve 3x3", r#"<feConvolveMatrix order="3" kernelMatrix="1 2 1 2 4 2 1 2 1"/>"#),
         (
             "convolve 9x9",
             r#"<feConvolveMatrix order="9" kernelMatrix="1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"/>"#,
@@ -920,18 +802,9 @@ fn svg_price_timings() {
         ("blur 30", r#"<feGaussianBlur stdDeviation="30"/>"#),
         ("blur 1e6", r#"<feGaussianBlur stdDeviation="1000000"/>"#),
         ("blur 4 x only", r#"<feGaussianBlur stdDeviation="4 0"/>"#),
-        (
-            "blur 0.5 x 30",
-            r#"<feGaussianBlur stdDeviation="0.5 30"/>"#,
-        ),
-        (
-            "drop shadow 2",
-            r#"<feDropShadow stdDeviation="2" dx="2" dy="2"/>"#,
-        ),
-        (
-            "drop shadow 0.5",
-            r#"<feDropShadow stdDeviation="0.5" dx="2" dy="2"/>"#,
-        ),
+        ("blur 0.5 x 30", r#"<feGaussianBlur stdDeviation="0.5 30"/>"#),
+        ("drop shadow 2", r#"<feDropShadow stdDeviation="2" dx="2" dy="2"/>"#),
+        ("drop shadow 0.5", r#"<feDropShadow stdDeviation="0.5" dx="2" dy="2"/>"#),
         (
             "image",
             r##"<feImage xlink:href="#r"/><feComposite in2="{p}" result="{i}" operator="arithmetic" k2=".5" k3=".5"/>"##,
@@ -946,11 +819,7 @@ fn svg_price_timings() {
     }
     let blur = |name: &str, region: Region, deviation: &str| -> Case {
         let primitive = format!(r#"<feGaussianBlur stdDeviation="{deviation}"/>"#);
-        (
-            name.into(),
-            Some(region),
-            filtered("sRGB", region, none, primitive),
-        )
+        (name.into(), Some(region), filtered("sRGB", region, none, primitive))
     };
     cases.extend([
         blur("blur 1e11 0", Region::Canvas, "1e11 0"),
@@ -978,9 +847,7 @@ fn svg_price_timings() {
                 },
                 format!(
                     r#"<feMerge result="{{i}}"><feMergeNode in="{{p}}"/>{}</feMerge>"#,
-                    (0..32)
-                        .map(|j| format!(r#"<feMergeNode in="s{j}"/>"#))
-                        .collect::<String>()
+                    (0..32).map(|j| format!(r#"<feMergeNode in="s{j}"/>"#)).collect::<String>()
                 ),
             ),
         ),
@@ -1084,10 +951,7 @@ fn svg_price_timings() {
         "case", "px", "ns/unit", "work/unit", "ratio", "1x ns/u", "1x w/u", "ratio"
     );
     let only = std::env::var("REPRISE_PRICE_CASE").unwrap_or_default();
-    for (name, unit, make) in cases
-        .iter()
-        .filter(|(name, ..)| name.contains(only.as_str()))
-    {
+    for (name, unit, make) in cases.iter().filter(|(name, ..)| name.contains(only.as_str())) {
         for w in [64, 256] {
             let runs = 15;
             let copies = match unit {
@@ -1207,10 +1071,7 @@ fn wide_region() -> (resvg::tiny_skia::IntRect, resvg::tiny_skia::Rect) {
 /// degrees a 16 px icon asks for a layer 9000 px a side.
 #[test]
 fn a_steeply_skewed_filter_region_draws_smaller_or_is_refused() {
-    assert_eq!(
-        svg_side(&wide_filter_tree("skewX(0)"), true, 16, SVG_MAX_WORK),
-        Ok(16)
-    );
+    assert_eq!(svg_side(&wide_filter_tree("skewX(0)"), true, 16, SVG_MAX_WORK), Ok(16));
     for angle in [88.0, 89.0, 89.5, 89.99, 89.9999] {
         let tree = wide_filter_tree(&format!("skewX({angle})"));
         assert!(
@@ -1234,10 +1095,7 @@ fn a_skewed_or_rotated_filter_region_is_priced_at_least_at_the_layer_resvg_draws
     let covers = |transform: &str, ts: Transform| {
         let price = least_budget(&wide_filter_tree(transform), 16);
         if let Some((_, pixels, _)) = resvg_filter_layer(ts, region, bound) {
-            assert!(
-                price >= pixels * WIDE_FILTER_WORK,
-                "{transform}: {price} covers {pixels} px"
-            );
+            assert!(price >= pixels * WIDE_FILTER_WORK, "{transform}: {price} covers {pixels} px");
         }
         price
     };
@@ -1297,10 +1155,7 @@ fn a_pattern_tile_rounded_up_prices_its_content_at_the_scale_resvg_draws_it() {
     ));
     let pixels = 40.0 * 40.0;
     let price = least_budget(&tree, 16);
-    assert!(
-        price >= pixels * WIDE_FILTER_WORK,
-        "{price} covers a {pixels} px layer"
-    );
+    assert!(price >= pixels * WIDE_FILTER_WORK, "{price} covers a {pixels} px layer");
 }
 
 /// resvg bounds the picture's layers by five times the pixmap it lands in: in a filter's layer, 25
@@ -1319,22 +1174,16 @@ fn an_svg_picture_in_a_wide_layer_is_priced_with_the_layers_it_draws() {
         r#"<filter id="o" filterUnits="userSpaceOnUse" x="-32" y="-32" width="80" height="80"><feOffset/></filter><g filter="url(#o)"><image x="-32" y="-32" width="80" height="80" href="{href}"/></g>"#
     ));
     let side = svg_side(&in_layer, true, 16, SVG_MAX_WORK).unwrap();
-    assert!(
-        (4..16).contains(&side),
-        "drawn between 4 and 15 px, not {side}"
-    );
+    assert!((4..16).contains(&side), "drawn between 4 and 15 px, not {side}");
 }
 
 /// A merge keeps each flood it stacks: 300 floods over a region five times a 48 px canvas take
 /// about 66 MiB of pixmaps.
 #[test]
 fn an_svg_whose_pixmaps_pass_the_size_limit_draws_smaller() {
-    let floods: String = (0..300)
-        .map(|i| format!(r#"<feFlood flood-color="red" result="f{i}"/>"#))
-        .collect();
-    let nodes: String = (0..300)
-        .map(|i| format!(r#"<feMergeNode in="f{i}"/>"#))
-        .collect();
+    let floods: String =
+        (0..300).map(|i| format!(r#"<feFlood flood-color="red" result="f{i}"/>"#)).collect();
+    let nodes: String = (0..300).map(|i| format!(r#"<feMergeNode in="f{i}"/>"#)).collect();
     let floods = budget_tree(&format!(
         r##"<filter id="f" filterUnits="userSpaceOnUse" x="-32" y="-32" width="80" height="80">{floods}<feMerge>{nodes}</feMerge></filter><g filter="url(#f)">{SHAPE}</g>"##
     ));
@@ -1344,10 +1193,7 @@ fn an_svg_whose_pixmaps_pass_the_size_limit_draws_smaller() {
         Some("pixmaps past the size limit")
     );
     let side = svg_side(&floods, true, 48, SVG_MAX_WORK).unwrap();
-    assert!(
-        (12..48).contains(&side),
-        "drawn between 12 and 47 px, not {side}"
-    );
+    assert!((12..48).contains(&side), "drawn between 12 and 47 px, not {side}");
 }
 
 #[test]
@@ -1357,11 +1203,7 @@ fn an_svg_whose_build_and_draw_together_pass_the_budget_is_refused() {
     let many = rects(8_000);
     let tree =
         resvg::usvg::Tree::from_str(&many, &Default::default(), &Default::default()).unwrap();
-    assert_eq!(
-        svg_side(&tree, true, 16, SVG_MAX_WORK),
-        Ok(16),
-        "its draw alone fits"
-    );
+    assert_eq!(svg_side(&tree, true, 16, SVG_MAX_WORK), Ok(16), "its draw alone fits");
     let (_, built) = parse_xml(&many, SVG_MAX_WORK).unwrap();
     assert!(built < SVG_MAX_WORK, "its build alone fits");
     assert!(drawn(many.as_bytes(), 16, true).is_none());
@@ -1399,19 +1241,14 @@ fn an_svg_usvg_would_build_too_much_from_is_refused_before_it_does() {
 
     let mut patterns = format!(r##"<pattern id="p0" width="16" height="16">{SHAPE}</pattern>"##);
     for i in 1..=5 {
-        let fills = format!(
-            r##"<rect width="16" height="16" fill="url(#p{})"/>"##,
-            i - 1
-        );
+        let fills = format!(r##"<rect width="16" height="16" fill="url(#p{})"/>"##, i - 1);
         patterns += &format!(
             r##"<pattern id="p{i}" width="16" height="16">{}</pattern>"##,
             fills.repeat(10)
         );
     }
     assert_eq!(
-        refused(&format!(
-            r##"{patterns}<rect width="16" height="16" fill="url(#p5)"/>"##
-        )),
+        refused(&format!(r##"{patterns}<rect width="16" height="16" fill="url(#p5)"/>"##)),
         why
     );
 
@@ -1454,11 +1291,7 @@ fn a_chain_of_markers_is_refused_however_its_names_are_written() {
     assert_eq!(refused(&chain(&plain, &attribute)), why);
 
     let namespaced = |k: usize| format!(r#"<marker xmlns:a="urn:a" a:id="z{k}" id="m{k}">"#);
-    assert_eq!(
-        refused(&chain(&namespaced, &attribute)),
-        why,
-        "namespaced id first"
-    );
+    assert_eq!(refused(&chain(&namespaced, &attribute)), why, "namespaced id first");
     for style in ["/**/marker-mid", "*marker-mid", " /* ; */ marker-mid /**/"] {
         let declared = |k: usize| format!(r##"style="{style}:url(#m{k})""##);
         assert_eq!(refused(&chain(&plain, &declared)), why, "{style}");
@@ -1477,9 +1310,7 @@ fn an_svg_whose_pictures_name_nested_groups_is_refused_before_usvg_builds_it() {
         format!("{open}{inside}{}", "</g>".repeat(n))
     };
     let pictures = |n: usize| {
-        let named: String = (0..n)
-            .map(|i| format!(r##"<feImage xlink:href="#g{i}"/>"##))
-            .collect();
+        let named: String = (0..n).map(|i| format!(r##"<feImage xlink:href="#g{i}"/>"##)).collect();
         format!(r#"<filter id="f">{named}</filter>"#)
     };
     let unused = |n: usize| format!("<defs>{}</defs>{}", pictures(n), groups(60, &rects));
@@ -1508,9 +1339,7 @@ fn an_svg_nested_deeper_than_icons_nest_is_refused() {
 fn parse_xml_refuses_references_nested_too_deep() {
     fn chain(defs: &str, levels: usize) -> String {
         let last = levels - 1;
-        budget_svg(&format!(
-            r##"{defs}<rect width="16" height="16" fill="url(#p{last})"/>"##
-        ))
+        budget_svg(&format!(r##"{defs}<rect width="16" height="16" fill="url(#p{last})"/>"##))
     }
     fn pattern_defs(levels: usize, nest: usize) -> String {
         let mut s = format!(r##"<pattern id="p0" width="1" height="1">{SHAPE}</pattern>"##);
@@ -1528,9 +1357,7 @@ fn parse_xml_refuses_references_nested_too_deep() {
         chain(&pattern_defs(levels, nest), levels)
     }
     fn shared_ids(levels: usize) -> String {
-        let empty: String = (0..levels)
-            .map(|k| format!(r##"<pattern id="p{k}"/>"##))
-            .collect();
+        let empty: String = (0..levels).map(|k| format!(r##"<pattern id="p{k}"/>"##)).collect();
         chain(&(empty + &pattern_defs(levels, 0)), levels)
     }
     fn spaced_hrefs(levels: usize) -> String {
@@ -1553,17 +1380,12 @@ fn parse_xml_refuses_references_nested_too_deep() {
             );
         }
         let last = levels - 1;
-        budget_svg(&format!(
-            r##"{s}<path d="M1 1L9 9" {attr}="url(#d{last})"/>"##
-        ))
+        budget_svg(&format!(r##"{s}<path d="M1 1L9 9" {attr}="url(#d{last})"/>"##))
     }
     fn masks(levels: usize) -> String {
         let mut s = format!(r##"<mask id="m0">{SHAPE}</mask>"##);
         for k in 1..levels {
-            s += &format!(
-                r##"<mask id="m{k}"><g mask="url(#m{})">{SHAPE}</g></mask>"##,
-                k - 1
-            );
+            s += &format!(r##"<mask id="m{k}"><g mask="url(#m{})">{SHAPE}</g></mask>"##, k - 1);
         }
         let last = levels - 1;
         budget_svg(&format!(r##"{s}<g mask="url(#m{last})">{SHAPE}</g>"##))
@@ -1577,9 +1399,7 @@ fn parse_xml_refuses_references_nested_too_deep() {
             );
         }
         let last = levels - 1;
-        budget_svg(&format!(
-            r##"<defs>{s}</defs><g filter="url(#f{last})">{SHAPE}</g>"##
-        ))
+        budget_svg(&format!(r##"<defs>{s}</defs><g filter="url(#f{last})">{SHAPE}</g>"##))
     }
     fn used_patterns(levels: usize) -> String {
         let mut s = format!(r##"<pattern id="p0" width="1" height="1">{SHAPE}</pattern>"##);
@@ -1642,14 +1462,8 @@ fn parse_xml_refuses_references_nested_too_deep() {
     let accepted = |svg: &str| parse_xml(svg, SVG_MAX_WORK).is_ok();
     assert!(!accepted(&patterns(600, 0)), "600 patterns are refused");
     assert!(!accepted(&clips(2_500)), "2500 clip paths are refused");
-    assert!(
-        !accepted(&patterns(32, 58)),
-        "32 patterns nested 58 deep are refused"
-    );
-    assert!(
-        !accepted(&styled(60, "", "")),
-        "60 patterns a style chains are refused"
-    );
+    assert!(!accepted(&patterns(32, 58)), "32 patterns nested 58 deep are refused");
+    assert!(!accepted(&styled(60, "", "")), "60 patterns a style chains are refused");
     assert!(
         !accepted(&styled(60, "<!---->", "")),
         "60 patterns a style chains after a comment are refused"
@@ -1687,18 +1501,9 @@ fn parse_xml_refuses_references_nested_too_deep() {
     );
     assert!(accepted(&patterns(10, 0)), "10 patterns are accepted");
     assert!(accepted(&clips(10)), "10 clip paths are accepted");
-    assert!(
-        accepted(&patterns(2, 58)),
-        "2 patterns nested 58 deep are accepted"
-    );
-    assert!(
-        accepted(&styled(6, "", "")),
-        "6 patterns a style chains are accepted"
-    );
-    assert!(
-        accepted(&gradients(30)),
-        "30 gradients a style names are accepted"
-    );
+    assert!(accepted(&patterns(2, 58)), "2 patterns nested 58 deep are accepted");
+    assert!(accepted(&styled(6, "", "")), "6 patterns a style chains are accepted");
+    assert!(accepted(&gradients(30)), "30 gradients a style names are accepted");
     assert!(
         accepted(&clipped_gradients(30)),
         "30 clip paths beside 30 gradients a style names are accepted"
@@ -1732,10 +1537,7 @@ fn parse_xml_refuses_references_nested_too_deep() {
             .unwrap()
             .join()
             .unwrap();
-        assert!(
-            drew,
-            "the deepest references accepted draw on a 512 KiB stack"
-        );
+        assert!(drew, "the deepest references accepted draw on a 512 KiB stack");
     }
 }
 
@@ -1771,19 +1573,13 @@ fn parse_xml_refuses_a_link_back_into_an_element_being_priced() {
     let mask = format!(
         r##"<g data-x="url(#c)"/><mask id="m"><g id="c" data-y="url(#m)">{rects}</g></mask>{masked}"##
     );
-    assert!(
-        refused(&mask),
-        "a mask whose group names it back is refused"
-    );
+    assert!(refused(&mask), "a mask whose group names it back is refused");
 }
 
 #[test]
 fn parse_xml_refuses_a_text_reference() {
     let body = r##"<text id="t">text</text><text><tref href="#t"/></text>"##;
-    assert_eq!(
-        parse_xml(&budget_svg(body), SVG_MAX_WORK).err(),
-        Some("a text reference")
-    );
+    assert_eq!(parse_xml(&budget_svg(body), SVG_MAX_WORK).err(), Some("a text reference"));
 }
 
 #[test]
@@ -1816,10 +1612,7 @@ fn an_svg_does_not_read_the_files_it_names() {
     );
     let c = drawn(svg.as_bytes(), 4, true).unwrap();
     fs::remove_file(&png).unwrap();
-    assert!(
-        c.pixels.iter().all(|&px| px == 0),
-        "the file's pixels leaked in"
-    );
+    assert!(c.pixels.iter().all(|&px| px == 0), "the file's pixels leaked in");
 }
 
 /// Adwaita's user-trash-full builds and draws at 96 px, the 48 px desktop at scale 2, for about

@@ -144,10 +144,7 @@ fn sweep<L: Lit>(what: &str, control: &mut L, theme: &Theme, text: &TextRenderer
                 frames += 1;
             }
         }
-        assert!(
-            frames > 0 || !item::boxed(&theme.paint()),
-            "{what}: nothing lit"
-        );
+        assert!(frames > 0 || !item::boxed(&theme.paint()), "{what}: nothing lit");
     }
 }
 
@@ -192,10 +189,7 @@ fn sweep_lists(look: Interface, settings: &Settings) {
 }
 
 pub(crate) fn onyx() -> Settings {
-    Settings {
-        style: glass::Style::Onyx,
-        ..Settings::default()
-    }
+    Settings { style: glass::Style::Onyx, ..Settings::default() }
 }
 
 #[test]

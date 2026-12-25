@@ -42,10 +42,8 @@ mod sizes;
 mod text_fit;
 
 fn tmp(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!(
-        "reprise-settings-main-{tag}-{}",
-        std::process::id()
-    ));
+    let p =
+        std::env::temp_dir().join(format!("reprise-settings-main-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).expect("temp dir");
     p
@@ -110,15 +108,10 @@ fn fail_under_box(a: &mut SettingsApp, ctx: &Ctx, reason: &str) {
     let kids = a.children();
     let free: Vec<WinId> = match kids.iter().rev().find(|c| c.modal) {
         Some(m) => vec![m.id],
-        None => std::iter::once(MAIN)
-            .chain(kids.iter().map(|c| c.id))
-            .collect(),
+        None => std::iter::once(MAIN).chain(kids.iter().map(|c| c.id)).collect(),
     };
     a.fail(reason);
-    assert!(
-        a.children().iter().any(|c| a.error.owns(c.id) && c.modal),
-        "the error box is modal"
-    );
+    assert!(a.children().iter().any(|c| a.error.owns(c.id) && c.modal), "the error box is modal");
     for win in free {
         repriseapp::cover(a, win, ctx);
     }
@@ -146,13 +139,7 @@ fn press_side_row(a: &mut SettingsApp, ctx: &mut Ctx, row: usize, time: u32) {
     let y = (lay.body.y..lay.body.bottom())
         .find(|&y| list.hit(&lay, x, y) == listview::Hit::Row(row))
         .expect("the row is on screen");
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(press), ctx);
 }
 
@@ -166,19 +153,12 @@ fn key_input(sym: u32, mods: Mods, text: Option<&str>) -> KeyInput {
 }
 
 fn ctrl(ch: u8) -> KeyInput {
-    let mods = Mods {
-        ctrl: true,
-        ..Mods::default()
-    };
+    let mods = Mods { ctrl: true, ..Mods::default() };
     key_input(u32::from(ch), mods, None)
 }
 
 fn typed(a: &mut SettingsApp, ctx: &mut Ctx, text: &str) {
-    a.event(
-        MAIN,
-        Event::Key(key_input(0, Mods::default(), Some(text))),
-        ctx,
-    );
+    a.event(MAIN, Event::Key(key_input(0, Mods::default(), Some(text))), ctx);
 }
 
 fn press_key(a: &mut SettingsApp, ctx: &Ctx, sym: u32, mods: Mods) {
@@ -190,10 +170,7 @@ fn plain_key(a: &mut SettingsApp, ctx: &Ctx, sym: u32) {
 }
 
 fn tab(a: &mut SettingsApp, ctx: &Ctx, back: bool) {
-    let mods = Mods {
-        shift: back,
-        ..Mods::default()
-    };
+    let mods = Mods { shift: back, ..Mods::default() };
     press_key(a, ctx, keysym::TAB, mods);
 }
 
@@ -226,23 +203,12 @@ fn press_page_row(a: &mut SettingsApp, ctx: &mut Ctx, page: Page) {
     ctx.size = (1920, 1080);
     a.event(MAIN, Event::Resized, ctx);
     let px = a.sheet.open().units().px(ctx.theme.fonts.size_px);
-    let inner = a
-        .sheet
-        .layout(&ctx.text, px)
-        .list
-        .expect("a page list")
-        .inner;
+    let inner = a.sheet.layout(&ctx.text, px).list.expect("a page list").inner;
     let x = inner.x + 20;
     let y = (inner.y..inner.bottom())
         .find(|&y| a.sheet.hit(x, y, &ctx.text, px) == Some(propsheet::Hit::Tab(page.index())))
         .expect("the page's row shows");
-    let press = PointerInput::Press {
-        x,
-        y,
-        button: BTN_LEFT,
-        time: 0,
-        mods: Mods::default(),
-    };
+    let press = PointerInput::Press { x, y, button: BTN_LEFT, time: 0, mods: Mods::default() };
     a.event(MAIN, Event::Pointer(press), ctx);
 }
 
@@ -270,17 +236,11 @@ fn icon_themes_list_by_name_only_those_holding_icons() {
     index(&system, "hicolor", &theme("Hicolor"));
     index(&system, "Adwaita", &theme("Adwaita"));
     index(&system, "default", "[Icon Theme]\nInherits=Adwaita\n");
-    index(
-        &system,
-        "nameless",
-        "[Icon Theme]\nDirectories=16x16/apps\n",
-    );
+    index(&system, "nameless", "[Icon Theme]\nDirectories=16x16/apps\n");
     index(&system, "glacier-mine", &theme("Glacier"));
     std::fs::create_dir_all(system.join("no-index")).expect("mkdir");
-    let rows: Vec<(String, String)> = icon_themes_in(&[user, system])
-        .into_iter()
-        .map(|t| (t.id, t.name))
-        .collect();
+    let rows: Vec<(String, String)> =
+        icon_themes_in(&[user, system]).into_iter().map(|t| (t.id, t.name)).collect();
     let want = [
         ("Adwaita", "Adwaita"),
         ("glacier", "Glacier (glacier)"),
@@ -318,9 +278,7 @@ fn text_and_keys_hangs_each_control_in_its_group_and_names_sliders_by_caption() 
     a.describe(MAIN, &mut tree, &ctx);
     let shown = |text: String| reprisekit::text::split_mnemonic(&text).0;
     let children = |group: &str, role: Role| -> Vec<String> {
-        let g = tree
-            .find(Role::Group, group)
-            .unwrap_or_else(|| panic!("{group}"));
+        let g = tree.find(Role::Group, group).unwrap_or_else(|| panic!("{group}"));
         (tree.get(g).unwrap().children().iter())
             .filter_map(|&c| tree.get(c))
             .filter(|n| n.role() == role)
@@ -328,11 +286,7 @@ fn text_and_keys_hangs_each_control_in_its_group_and_names_sliders_by_caption() 
             .collect()
     };
     for (group, check, caption) in [
-        (
-            tr!("pages-input-stickykeys"),
-            tr!("pages-input-use-stickykeys"),
-            None,
-        ),
+        (tr!("pages-input-stickykeys"), tr!("pages-input-use-stickykeys"), None),
         (
             tr!("pages-input-slowkeys"),
             tr!("pages-input-use-slowkeys"),
@@ -345,10 +299,7 @@ fn text_and_keys_hangs_each_control_in_its_group_and_names_sliders_by_caption() 
         ),
     ] {
         let check = shown(check);
-        assert!(
-            children(&group, Role::CheckBox).contains(&check),
-            "{check} in {group}"
-        );
+        assert!(children(&group, Role::CheckBox).contains(&check), "{check} in {group}");
         if let Some(caption) = caption {
             assert_eq!(children(&group, Role::Slider), [shown(caption)], "{group}");
         }
@@ -364,17 +315,12 @@ fn the_shortcut_list_hangs_in_its_group_box_under_its_title() {
     let mut tree = reprisekit::access::Tree::window("Settings", ctx.size);
     a.describe(MAIN, &mut tree, &ctx);
     let shortcuts = tr!("pages-input-shortcuts");
-    let group = tree
-        .find(Role::Group, &shortcuts)
-        .expect("the Shortcuts group");
+    let group = tree.find(Role::Group, &shortcuts).expect("the Shortcuts group");
     let g = tree.get(group).unwrap();
     let list = (g.children().iter())
         .find(|&&c| tree.get(c).is_some_and(|n| n.role() == Role::ListBox))
         .expect("the list in the group");
     assert_eq!(tree.get(*list).unwrap().label(), Some(shortcuts.as_str()));
-    let (gb, lb) = (
-        g.bounds().unwrap(),
-        tree.get(*list).unwrap().bounds().unwrap(),
-    );
+    let (gb, lb) = (g.bounds().unwrap(), tree.get(*list).unwrap().bounds().unwrap());
     assert!(gb.y0 <= lb.y0 && lb.y1 <= gb.y1, "{gb:?} holds {lb:?}");
 }

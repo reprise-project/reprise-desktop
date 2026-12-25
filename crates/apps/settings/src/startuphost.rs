@@ -45,9 +45,8 @@ pub(crate) fn startable(
 /// `games/foo.desktop` is `games-foo.desktop`.
 pub(crate) fn id_under(dirs: &[PathBuf], path: &Path) -> Option<DesktopId> {
     dirs.iter().find_map(|d| {
-        let parts: Option<Vec<&str>> = (path.strip_prefix(d).ok()?.components())
-            .map(|c| c.as_os_str().to_str())
-            .collect();
+        let parts: Option<Vec<&str>> =
+            (path.strip_prefix(d).ok()?.components()).map(|c| c.as_os_str().to_str()).collect();
         DesktopId::from_file_name(&parts?.join("-"))
     })
 }
@@ -78,9 +77,7 @@ impl SettingsApp {
     }
 
     pub(crate) fn offer_startup(&mut self, programs: Vec<(Program, PathBuf)>) {
-        let files = (programs.iter())
-            .map(|(p, path)| (p.id.clone(), path.clone()))
-            .collect();
+        let files = (programs.iter()).map(|(p, path)| (p.id.clone(), path.clone())).collect();
         let list = programs.into_iter().map(|(p, _)| p).collect();
         let mut ow = OpenWith::new("", Vec::new(), list);
         ow.target = Target::Startup;

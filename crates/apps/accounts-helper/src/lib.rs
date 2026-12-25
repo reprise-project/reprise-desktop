@@ -138,9 +138,7 @@ impl Order {
             HAND_OVER.into(),
             self.uid.to_string().into(),
             id(self.gid),
-            self.home
-                .as_ref()
-                .map_or_else(|| "-".into(), |h| h.as_os_str().to_owned()),
+            self.home.as_ref().map_or_else(|| "-".into(), |h| h.as_os_str().to_owned()),
             self.login.as_deref().unwrap_or("-").into(),
         ]
     }
@@ -158,11 +156,7 @@ impl Order {
             if IDS.contains(&n) {
                 Ok(n)
             } else {
-                Err(format!(
-                    "{what} {n} is outside {}-{}",
-                    IDS.start(),
-                    IDS.end()
-                ))
+                Err(format!("{what} {n} is outside {}-{}", IDS.start(), IDS.end()))
             }
         };
         let uid = id(uid, "uid")?;
@@ -182,12 +176,7 @@ impl Order {
             Some(l) if plain_login(l) => Some(l.to_string()),
             _ => return Err(format!("login {login:?} is not a plain user name")),
         };
-        Ok(Order {
-            uid,
-            gid,
-            home,
-            login,
-        })
+        Ok(Order { uid, gid, home, login })
     }
 }
 
@@ -216,10 +205,7 @@ impl Give {
             return Err("there is no home to give".into());
         }
         match to.to_str() {
-            Some(to) if plain_login(to) => Ok(Give {
-                order,
-                to: to.into(),
-            }),
+            Some(to) if plain_login(to) => Ok(Give { order, to: to.into() }),
             _ => Err(format!("login {to:?} is not a plain user name")),
         }
     }
@@ -232,9 +218,7 @@ pub fn plain_login(name: &str) -> bool {
         && !name.starts_with('-')
         && name != "."
         && name != ".."
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
 pub fn name_free(name: &str) -> io::Result<bool> {
@@ -253,10 +237,7 @@ pub fn remove_crontabs(spool: &Path, login: &str) -> Vec<String> {
         return left;
     };
     let sub = open_at(top.as_raw_fd(), c"crontabs", flags).ok();
-    for (dir, path) in [
-        (Some(top), spool.to_path_buf()),
-        (sub, spool.join("crontabs")),
-    ] {
+    for (dir, path) in [(Some(top), spool.to_path_buf()), (sub, spool.join("crontabs"))] {
         let Some(dir) = dir else { continue };
         // SAFETY: `name` is NUL-terminated and `dir` open.
         match cvt(unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) }) {
@@ -290,9 +271,7 @@ pub fn remove_prints(prints: &Path, login: &str) -> Result<(), String> {
         return Ok(());
     };
     let dev = statx(&top, 0, 0).map_err(told)?.dev;
-    empty(&own, dev, 0)
-        .and_then(|()| unlink_at(&top, &name, libc::AT_REMOVEDIR))
-        .map_err(told)
+    empty(&own, dev, 0).and_then(|()| unlink_at(&top, &name, libc::AT_REMOVEDIR)).map_err(told)
 }
 
 const FOLDER: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW;
@@ -303,9 +282,7 @@ fn empty(dir: &OwnedFd, dev: (u32, u32), depth: usize) -> io::Result<()> {
         return Err(io::Error::other("another file system is mounted there"));
     }
     if depth >= MAX_DEPTH {
-        return Err(io::Error::other(format!(
-            "more than {MAX_DEPTH} folders deep"
-        )));
+        return Err(io::Error::other(format!("more than {MAX_DEPTH} folders deep")));
     }
     let mut entries = Entries::new(dir)?;
     while let Some(name) = entries.next()? {
@@ -429,11 +406,7 @@ fn why(e: &io::Error) -> String {
 }
 
 fn cvt(rc: libc::c_int) -> io::Result<libc::c_int> {
-    if rc < 0 {
-        Err(io::Error::last_os_error())
-    } else {
-        Ok(rc)
-    }
+    if rc < 0 { Err(io::Error::last_os_error()) } else { Ok(rc) }
 }
 
 fn open_at(dir: RawFd, name: &CStr, flags: libc::c_int) -> io::Result<OwnedFd> {
@@ -520,33 +493,17 @@ impl Walk {
         to: (u32, u32),
         still_free: Box<dyn FnMut() -> Result<(), Taken>>,
     ) -> Walk {
-        Walk {
-            uid,
-            gid,
-            to,
-            still_free,
-            checked: None,
-            handed: 0,
-            removed: 0,
-            left: Vec::new(),
-        }
+        Walk { uid, gid, to, still_free, checked: None, handed: 0, removed: 0, left: Vec::new() }
     }
 
     /// A folder that is missing, a link or no folder is skipped.
     pub fn folder(&mut self, folder: &Path, rule: Rule, limit: Duration) -> Result<(), Taken> {
         let fd = match c_name(folder.as_os_str()).and_then(|p| {
-            open_at(
-                libc::AT_FDCWD,
-                &p,
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW,
-            )
+            open_at(libc::AT_FDCWD, &p, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW)
         }) {
             Ok(fd) => fd,
             Err(e)
-                if matches!(
-                    e.raw_os_error(),
-                    Some(libc::ENOENT | libc::ELOOP | libc::ENOTDIR)
-                ) =>
+                if matches!(e.raw_os_error(), Some(libc::ENOENT | libc::ELOOP | libc::ENOTDIR)) =>
             {
                 return Ok(());
             }
@@ -565,8 +522,7 @@ impl Walk {
         let mut path = folder.to_path_buf();
         let deadline = Instant::now() + limit;
         if let Flow::OutOfTime = self.dir(fd, dev, rule, &mut path, 0, deadline)? {
-            self.left
-                .push(format!("{folder:?}: stopped after {} s", limit.as_secs()));
+            self.left.push(format!("{folder:?}: stopped after {} s", limit.as_secs()));
         }
         Ok(())
     }
@@ -631,8 +587,7 @@ impl Walk {
             Ok(false) => {}
             Ok(true) => {
                 if rule == Rule::Give {
-                    self.left
-                        .push(format!("{path:?}: another file system is mounted there"));
+                    self.left.push(format!("{path:?}: another file system is mounted there"));
                 }
                 return Ok(Flow::On);
             }
@@ -667,8 +622,7 @@ impl Walk {
             return Ok(Flow::On);
         }
         if depth + 1 >= MAX_DEPTH {
-            self.left
-                .push(format!("{path:?}: more than {MAX_DEPTH} folders deep"));
+            self.left.push(format!("{path:?}: more than {MAX_DEPTH} folders deep"));
             return Ok(Flow::On);
         }
         match open_at(fd.as_raw_fd(), c".", libc::O_RDONLY | libc::O_DIRECTORY) {
@@ -725,13 +679,7 @@ impl Walk {
         let to_gid = if group { self.to.1 } else { u32::MAX };
         // SAFETY: the path is an empty NUL-terminated literal; `fd` is open.
         cvt(unsafe {
-            libc::fchownat(
-                fd.as_raw_fd(),
-                c"".as_ptr(),
-                to_uid,
-                to_gid,
-                libc::AT_EMPTY_PATH,
-            )
+            libc::fchownat(fd.as_raw_fd(), c"".as_ptr(), to_uid, to_gid, libc::AT_EMPTY_PATH)
         })?;
         Ok(Done::Handed)
     }
@@ -750,13 +698,7 @@ impl Walk {
 fn chmod(fd: &OwnedFd, mode: u32) -> io::Result<()> {
     // SAFETY: the path is an empty NUL-terminated literal; `fd` is open.
     let rc = unsafe {
-        libc::syscall(
-            libc::SYS_fchmodat2,
-            fd.as_raw_fd(),
-            c"".as_ptr(),
-            mode,
-            libc::AT_EMPTY_PATH,
-        )
+        libc::syscall(libc::SYS_fchmodat2, fd.as_raw_fd(), c"".as_ptr(), mode, libc::AT_EMPTY_PATH)
     };
     if rc == 0 {
         return Ok(());
@@ -773,11 +715,7 @@ fn chmod(fd: &OwnedFd, mode: u32) -> io::Result<()> {
 fn chmod_reopened(fd: &OwnedFd, mode: u32) -> io::Result<()> {
     let link = std::ffi::CString::new(format!("/proc/self/fd/{}", fd.as_raw_fd()))
         .map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))?;
-    let open = open_at(
-        libc::AT_FDCWD,
-        &link,
-        libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOCTTY,
-    )?;
+    let open = open_at(libc::AT_FDCWD, &link, libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOCTTY)?;
     // SAFETY: `open` is open.
     cvt(unsafe { libc::fchmod(open.as_raw_fd(), mode) }).map(drop)
 }
@@ -848,10 +786,7 @@ fn owned_by(home: &Path, st: &Stat, uid: u32) -> Result<(), String> {
     if st.uid == uid {
         return Ok(());
     }
-    Err(format!(
-        "{home:?}: owned by uid {}, not the account's",
-        st.uid
-    ))
+    Err(format!("{home:?}: owned by uid {}, not the account's", st.uid))
 }
 
 /// Gives `home`, which must be `walk`'s uid's, and what the uid and gid own in it to the account
@@ -859,10 +794,8 @@ fn owned_by(home: &Path, st: &Stat, uid: u32) -> Result<(), String> {
 /// is in it before. A walk cut short gives it to `root` instead. Returns why it stopped, then a
 /// line for each thing left.
 pub fn give_home(home: &Path, walk: &mut Walk, root: (u32, u32), limit: Duration) -> Vec<String> {
-    let mut told = home_at(home).map_or_else(
-        |why| vec![why],
-        |(fd, st)| give_open(home, fd, &st, walk, root, limit),
-    );
+    let mut told = home_at(home)
+        .map_or_else(|why| vec![why], |(fd, st)| give_open(home, fd, &st, walk, root, limit));
     told.append(&mut walk.left);
     told
 }
@@ -885,14 +818,7 @@ fn give_open(
     }
     let walked = fd.try_clone().map_err(told).and_then(|dir| {
         let deadline = Instant::now() + limit;
-        match walk.dir(
-            dir,
-            st.dev,
-            Rule::Give,
-            &mut home.to_path_buf(),
-            0,
-            deadline,
-        ) {
+        match walk.dir(dir, st.dev, Rule::Give, &mut home.to_path_buf(), 0, deadline) {
             Ok(Flow::On) => Ok(()),
             Ok(Flow::OutOfTime) => Err(format!("{home:?}: stopped after {} s", limit.as_secs())),
             Err(t) => Err(t.0),
@@ -928,21 +854,13 @@ fn home_at(home: &Path) -> Result<(OwnedFd, Stat), String> {
     for name in above {
         root_held(&dir).map_err(|e| format!("{home:?}: {e}"))?;
         let name = c_name(name).map_err(told)?;
-        dir = open_at(
-            dir.as_raw_fd(),
-            &name,
-            libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW,
-        )
-        .map_err(told)?;
+        dir = open_at(dir.as_raw_fd(), &name, libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .map_err(told)?;
     }
     root_held(&dir).map_err(|e| format!("{home:?}: {e}"))?;
     let name = c_name(last).map_err(told)?;
-    let fd = open_at(
-        dir.as_raw_fd(),
-        &name,
-        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW,
-    )
-    .map_err(told)?;
+    let fd = open_at(dir.as_raw_fd(), &name, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .map_err(told)?;
     let st = stat(&fd, libc::STATX_UID | libc::STATX_GID | libc::STATX_MODE).map_err(told)?;
     Ok((fd, st))
 }

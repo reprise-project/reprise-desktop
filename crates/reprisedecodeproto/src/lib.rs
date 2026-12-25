@@ -70,10 +70,7 @@ impl Request {
         let format = Format::of(b[1]).ok_or(Unknown::Format(b[1]))?;
         let mut len = [0; 8];
         len.copy_from_slice(&b[2..]);
-        Ok(Request {
-            format,
-            len: u64::from_le_bytes(len),
-        })
+        Ok(Request { format, len: u64::from_le_bytes(len) })
     }
 }
 
@@ -108,15 +105,7 @@ impl Limits {
     }
 
     pub fn from_args(args: &[String]) -> Option<Limits> {
-        let [
-            file_flag,
-            file,
-            pixels_flag,
-            pixels,
-            deadline_flag,
-            deadline,
-        ] = args
-        else {
+        let [file_flag, file, pixels_flag, pixels, deadline_flag, deadline] = args else {
             return None;
         };
         if file_flag != "--file" || pixels_flag != "--pixels" || deadline_flag != "--deadline" {
@@ -135,11 +124,7 @@ impl Limits {
         let max = usize::try_from(self.pixels)
             .unwrap_or(usize::MAX)
             .saturating_add(PICTURE_HEAD + PROFILE_MAX);
-        ReplyCap {
-            max,
-            head: PICTURE_HEAD,
-            len_of: picture_len,
-        }
+        ReplyCap { max, head: PICTURE_HEAD, len_of: picture_len }
     }
 }
 
@@ -169,9 +154,7 @@ fn picture_len(head: &[u8]) -> Option<usize> {
     };
     let (w, h) = (word(head, 1)?, word(head, 5)?);
     let rgba = u64::from(w) * u64::from(h) * 4;
-    usize::try_from(rgba)
-        .ok()?
-        .checked_add(PICTURE_HEAD + profile)
+    usize::try_from(rgba).ok()?.checked_add(PICTURE_HEAD + profile)
 }
 
 fn word(b: &[u8], at: usize) -> Option<u32> {
@@ -227,12 +210,7 @@ impl Picture {
             REPLY_PICTURE if rest == 0 => None,
             _ => return None,
         };
-        Some(Picture {
-            width,
-            height,
-            profile,
-            reply,
-        })
+        Some(Picture { width, height, profile, reply })
     }
 
     pub fn rgba(&self) -> &[u8] {
@@ -285,9 +263,9 @@ impl Reply {
         };
         let text = |b: &[u8]| printable(&b[..b.len().min(TEXT_MAX)]);
         match tag {
-            REPLY_PICTURE | REPLY_PROFILED => Picture::of_reply(bytes, limits.pixels)
-                .map(Reply::Picture)
-                .ok_or(BadReply::Size),
+            REPLY_PICTURE | REPLY_PROFILED => {
+                Picture::of_reply(bytes, limits.pixels).map(Reply::Picture).ok_or(BadReply::Size)
+            }
             REPLY_TOO_LARGE => Ok(Reply::TooLarge),
             REPLY_NO_DECODER => Ok(Reply::NoDecoder),
             REPLY_UNREADABLE => Ok(Reply::Unreadable(text(&bytes[1..]))),
@@ -318,42 +296,27 @@ mod tests {
         }
     }
 
-    const LIMITS: Limits = Limits {
-        file: 1 << 20,
-        pixels: 1 << 20,
-        deadline: Duration::from_secs(60),
-    };
+    const LIMITS: Limits =
+        Limits { file: 1 << 20, pixels: 1 << 20, deadline: Duration::from_secs(60) };
 
     #[test]
     fn a_request_reads_back_as_written() {
-        let r = Request {
-            format: Format::Jxl,
-            len: 0x0102_0304_0506,
-        };
+        let r = Request { format: Format::Jxl, len: 0x0102_0304_0506 };
         let b = r.to_bytes();
         assert_eq!(b[..2], [PROTOCOL, 1], "the version, then the format");
         assert_eq!(Request::from_bytes(&b), Ok(r));
         let mut avif = b;
         avif[1] = 2;
-        assert_eq!(
-            Request::from_bytes(&avif).map(|r| r.format),
-            Ok(Format::Avif)
-        );
+        assert_eq!(Request::from_bytes(&avif).map(|r| r.format), Ok(Format::Avif));
         let mut heic = b;
         heic[1] = 4;
-        assert_eq!(
-            Request::from_bytes(&heic).map(|r| r.format),
-            Ok(Format::Heic)
-        );
+        assert_eq!(Request::from_bytes(&heic).map(|r| r.format), Ok(Format::Heic));
         let mut other = b;
         other[1] = 3;
         assert_eq!(Request::from_bytes(&other), Err(Unknown::Format(3)));
         let mut newer = b;
         newer[0] = PROTOCOL + 1;
-        assert_eq!(
-            Request::from_bytes(&newer),
-            Err(Unknown::Protocol(PROTOCOL + 1))
-        );
+        assert_eq!(Request::from_bytes(&newer), Err(Unknown::Protocol(PROTOCOL + 1)));
     }
 
     #[test]
@@ -382,20 +345,13 @@ mod tests {
     #[test]
     fn a_picture_reply_is_its_stated_size_within_the_limits() {
         let mut short = Vec::new();
-        Reply::Picture(Picture::new(2, 1, &[0; 8]).unwrap())
-            .write_to(&mut short)
-            .unwrap();
+        Reply::Picture(Picture::new(2, 1, &[0; 8]).unwrap()).write_to(&mut short).unwrap();
         short.pop();
         assert_eq!(Reply::parse(short, LIMITS), Err(BadReply::Size));
         assert_eq!(Reply::parse(vec![0, 1, 0], LIMITS), Err(BadReply::Size));
-        let tight = Limits {
-            pixels: 7,
-            ..LIMITS
-        };
+        let tight = Limits { pixels: 7, ..LIMITS };
         let mut bytes = Vec::new();
-        Reply::Picture(Picture::new(2, 1, &[0; 8]).unwrap())
-            .write_to(&mut bytes)
-            .unwrap();
+        Reply::Picture(Picture::new(2, 1, &[0; 8]).unwrap()).write_to(&mut bytes).unwrap();
         assert_eq!(Reply::parse(bytes, tight), Err(BadReply::Size));
         let most = PICTURE_HEAD + (1 << 20) + PROFILE_MAX;
         assert_eq!(LIMITS.reply_cap().max, most);
@@ -444,9 +400,7 @@ mod tests {
         );
         let mut long = vec![REPLY_FAILED];
         long.resize(5000, b'x');
-        let Ok(Reply::Failed(why)) = Reply::parse(long, LIMITS) else {
-            panic!("a failed reply")
-        };
+        let Ok(Reply::Failed(why)) = Reply::parse(long, LIMITS) else { panic!("a failed reply") };
         assert_eq!(why.len(), TEXT_MAX);
     }
 

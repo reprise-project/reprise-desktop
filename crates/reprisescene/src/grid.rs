@@ -139,11 +139,7 @@ fn scannable(states: &SurfaceData) -> bool {
         .buffer()
         .and_then(|b| get_dmabuf(b).ok())
         .is_some_and(|d| plane_format(d.format().code));
-    !faded
-        && rgb
-        && data
-            .surface_size()
-            .is_some_and(|size| covers(data.opaque_regions(), size))
+    !faded && rgb && data.surface_size().is_some_and(|size| covers(data.opaque_regions(), size))
 }
 
 /// RGB formats only: a YUV buffer is converted with one colour encoding when drawn and another on a
@@ -170,10 +166,7 @@ fn taken(
     origin: Point<i32, Physical>,
     view: &View,
 ) -> Rectangle<i32, Physical> {
-    let drawn = Rectangle::new(
-        origin,
-        v.dst.to_f64().to_physical(view.scale).to_i32_round(),
-    );
+    let drawn = Rectangle::new(origin, v.dst.to_f64().to_physical(view.scale).to_i32_round());
     match root {
         Some(root) if !v.dst.is_empty() => drawn.merge(view.pixels(Rectangle::new(root, v.dst))),
         _ => drawn,
@@ -204,30 +197,25 @@ pub(crate) fn surface_under(
     let at = (point - view.area.loc.to_f64()).to_physical(view.scale);
     let pixel = view.pixel(point);
     let mut found = None;
-    walk_tree(
-        surface,
-        view.snap(root),
-        view.scale,
-        |s, states, v, origin| {
-            let own = (s == surface).then_some(root);
-            if !taken(own, v, origin, view).contains(pixel) {
-                return true;
-            }
-            // The root's layout box can reach a pixel past what it draws; that pixel tests the
-            // input region at the surface's last cell.
-            let local = (at - origin.to_f64()).to_logical(view.scale);
-            let inside = |p: f64, len: i32| (p.floor() as i32).clamp(0, (len - 1).max(0));
-            let cell = Point::from((inside(local.x, v.dst.w), inside(local.y, v.dst.h)));
-            let mut attrs = states.cached_state.get::<SurfaceAttributes>();
-            let region = attrs.current().input_region.as_ref();
-            let takes = region.is_none_or(|r| r.contains(cell));
-            if takes {
-                let origin = view.area.loc.to_f64() + origin.to_f64().to_logical(view.scale);
-                found = Some((s.clone(), origin));
-            }
-            !takes
-        },
-    );
+    walk_tree(surface, view.snap(root), view.scale, |s, states, v, origin| {
+        let own = (s == surface).then_some(root);
+        if !taken(own, v, origin, view).contains(pixel) {
+            return true;
+        }
+        // The root's layout box can reach a pixel past what it draws; that pixel tests the
+        // input region at the surface's last cell.
+        let local = (at - origin.to_f64()).to_logical(view.scale);
+        let inside = |p: f64, len: i32| (p.floor() as i32).clamp(0, (len - 1).max(0));
+        let cell = Point::from((inside(local.x, v.dst.w), inside(local.y, v.dst.h)));
+        let mut attrs = states.cached_state.get::<SurfaceAttributes>();
+        let region = attrs.current().input_region.as_ref();
+        let takes = region.is_none_or(|r| r.contains(cell));
+        if takes {
+            let origin = view.area.loc.to_f64() + origin.to_f64().to_logical(view.scale);
+            found = Some((s.clone(), origin));
+        }
+        !takes
+    });
     found
 }
 
@@ -240,16 +228,11 @@ pub(crate) fn surface_pixels(
     view: &View,
 ) -> Option<Rectangle<i32, Physical>> {
     let mut found = None;
-    walk_tree(
-        root_surface,
-        view.snap(root),
-        view.scale,
-        |s, _, v, origin| {
-            if s == surface {
-                found = Some(taken((s == root_surface).then_some(root), v, origin, view));
-            }
-            found.is_none()
-        },
-    );
+    walk_tree(root_surface, view.snap(root), view.scale, |s, _, v, origin| {
+        if s == surface {
+            found = Some(taken((s == root_surface).then_some(root), v, origin, view));
+        }
+        found.is_none()
+    });
     found
 }

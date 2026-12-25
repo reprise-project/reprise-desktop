@@ -54,14 +54,8 @@ impl State {
         let shown_h = if win.shaded { 0 } else { ch };
         win.geom = FrameGeometry::layout(&m, cw, shown_h, win.maximized, win.chrome())
             .with_glass_top(glass_top);
-        let (tree, content, surface, dim, frame, on) = (
-            win.tree,
-            win.content,
-            win.surface,
-            win.dim,
-            win.frame,
-            win.has_frame(),
-        );
+        let (tree, content, surface, dim, frame, on) =
+            (win.tree, win.content, win.surface, win.dim, win.frame, win.has_frame());
         let (x, y, client) = (win.x, win.y, win.geom.client);
         let (gx, gy) = win.geometry_origin();
         self.scene.set_position(tree, x, y);
@@ -69,8 +63,7 @@ impl State {
             self.scene.set_enabled(sb, on);
         }
         self.scene.set_position(content, client.x, client.y);
-        self.scene
-            .rect_set_size(dim, (client.width.max(1), client.height.max(1)));
+        self.scene.rect_set_size(dim, (client.width.max(1), client.height.max(1)));
         self.scene.set_position(surface, -gx, -gy);
         if let Some(input) = self.win(w).map(|x| x.surface_input(tiled)) {
             self.scene.set_input(surface, input);
@@ -167,12 +160,8 @@ impl State {
             }
             _ => None,
         };
-        let pending: Vec<WindowId> = self
-            .windows
-            .iter()
-            .filter(|w| w.move_pending)
-            .map(|w| w.id)
-            .collect();
+        let pending: Vec<WindowId> =
+            self.windows.iter().filter(|w| w.move_pending).map(|w| w.id).collect();
         for w in pending {
             self.settle_move(w);
         }
@@ -268,9 +257,8 @@ impl State {
                     s.bounds = Some(m.into());
                 }
             });
-            let sent = (t.is_initial_configure_sent())
-                .then(|| t.send_pending_configure())
-                .flatten();
+            let sent =
+                (t.is_initial_configure_sent()).then(|| t.send_pending_configure()).flatten();
             if let Some(serial) = sent
                 && let Some(win) = self.win_mut(w)
             {
@@ -315,10 +303,7 @@ impl SizeLimits {
         let cap = |v: i32, m: i32| v.min(m);
         SizeLimits {
             min: (cap(self.min.0, most.0), cap(self.min.1, most.1)),
-            max: (
-                self.max.0.map(|v| cap(v, most.0)),
-                self.max.1.map(|v| cap(v, most.1)),
-            ),
+            max: (self.max.0.map(|v| cap(v, most.0)), self.max.1.map(|v| cap(v, most.1))),
         }
     }
 }
@@ -327,8 +312,5 @@ impl SizeLimits {
 pub(crate) fn client_limits(limits: (i32, i32, i32, i32)) -> SizeLimits {
     let (min_w, min_h, max_w, max_h) = limits;
     let max = |v: i32| (v > 0).then(|| v.min(i16::MAX as i32));
-    SizeLimits {
-        min: client_extent(min_w, min_h),
-        max: (max(max_w), max(max_h)),
-    }
+    SizeLimits { min: client_extent(min_w, min_h), max: (max(max_w), max(max_h)) }
 }

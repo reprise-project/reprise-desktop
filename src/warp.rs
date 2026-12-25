@@ -71,9 +71,7 @@ impl State {
         let pointer = self.seat.get_pointer().ok_or(Refused::Unfocused)?;
         let busy = !self.shell_leaves_pointer()
             || !self.menus.is_empty()
-            || pointer
-                .with_grab(|_, g| !g.is::<ClickGrab<State>>())
-                .unwrap_or(false);
+            || pointer.with_grab(|_, g| !g.is::<ClickGrab<State>>()).unwrap_or(false);
         let seat_focus = pointer.current_focus().and_then(|f| f.surface().cloned());
         let origin = self
             .pointers
@@ -82,11 +80,7 @@ impl State {
             .filter(|(f, _)| Some(f) == seat_focus.as_ref() && root_of(f) == root_of(surface))
             .and_then(|_| {
                 // The target's own output decides the origin: one surface has one per output.
-                let near = self
-                    .scene
-                    .surface_box(surface, pointer.current_location())?
-                    .loc
-                    + at;
+                let near = self.scene.surface_box(surface, pointer.current_location())?.loc + at;
                 Some(self.scene.surface_box(surface, near)?.loc)
             });
         let target = judge(Ask {
@@ -180,79 +174,45 @@ mod tests {
 
     #[test]
     fn a_warp_while_the_shell_holds_the_pointer_is_refused() {
-        let a = Ask {
-            busy: true,
-            ..ask()
-        };
+        let a = Ask { busy: true, ..ask() };
         assert_eq!(judge(a), Err(Refused::Busy));
     }
 
     #[test]
     fn a_surface_outside_the_focused_tree_is_refused() {
-        let a = Ask {
-            origin: None,
-            ..ask()
-        };
+        let a = Ask { origin: None, ..ask() };
         assert_eq!(judge(a), Err(Refused::Unfocused));
     }
 
     #[test]
     fn only_the_latest_enter_serial_is_accepted() {
-        let a = Ask {
-            serial: Serial::from(6),
-            ..ask()
-        };
+        let a = Ask { serial: Serial::from(6), ..ask() };
         assert_eq!(judge(a), Err(Refused::Serial));
-        let a = Ask {
-            last_enter: None,
-            ..ask()
-        };
+        let a = Ask { last_enter: None, ..ask() };
         assert_eq!(judge(a), Err(Refused::Serial), "no enter since the leave");
     }
 
     #[test]
     fn a_point_off_the_surface_is_refused() {
         for at in [(200.0, 10.0), (-0.5, 10.0), (10.0, 100.0)] {
-            let a = Ask {
-                at: at.into(),
-                ..ask()
-            };
+            let a = Ask { at: at.into(), ..ask() };
             assert_eq!(judge(a), Err(Refused::Outside), "{at:?}");
         }
-        let a = Ask {
-            size: None,
-            ..ask()
-        };
+        let a = Ask { size: None, ..ask() };
         assert_eq!(judge(a), Err(Refused::Outside), "an unmapped surface");
-        let a = Ask {
-            at: (199.5, 99.5).into(),
-            ..ask()
-        };
+        let a = Ask { at: (199.5, 99.5).into(), ..ask() };
         assert_eq!(judge(a), Ok((299.5, 149.5).into()), "the last pixel");
     }
 
     #[test]
     fn a_point_outside_the_input_region_is_refused() {
         let region = vec![
-            (
-                RectangleKind::Add,
-                Rectangle::new((0, 0).into(), (200, 100).into()),
-            ),
-            (
-                RectangleKind::Subtract,
-                Rectangle::new((0, 0).into(), (50, 50).into()),
-            ),
+            (RectangleKind::Add, Rectangle::new((0, 0).into(), (200, 100).into())),
+            (RectangleKind::Subtract, Rectangle::new((0, 0).into(), (50, 50).into())),
         ];
-        let a = Ask {
-            region: Some(region.clone()),
-            ..ask()
-        };
+        let a = Ask { region: Some(region.clone()), ..ask() };
         assert_eq!(judge(a), Err(Refused::Outside));
-        let a = Ask {
-            region: Some(region),
-            at: (60.0, 30.0).into(),
-            ..ask()
-        };
+        let a = Ask { region: Some(region), at: (60.0, 30.0).into(), ..ask() };
         assert_eq!(judge(a), Ok((160.0, 80.0).into()));
     }
 
@@ -267,14 +227,9 @@ mod tests {
         let (surface, (sx, sy)) = (w.wl_surface().clone(), w.surface_origin());
         let other = (h.state.win(behind.id).expect("the window").wl_surface()).clone();
         h.pointer_to(f64::from(sx + 150), f64::from(sy + 100));
-        let enter = (h.state.seat.get_pointer())
-            .and_then(|p| p.last_enter())
-            .expect("an enter");
+        let enter = (h.state.seat.get_pointer()).and_then(|p| p.last_enter()).expect("an enter");
 
-        assert_eq!(
-            h.state.warp(&other, (10.0, 10.0).into(), enter),
-            Err(Refused::Unfocused)
-        );
+        assert_eq!(h.state.warp(&other, (10.0, 10.0).into(), enter), Err(Refused::Unfocused));
         h.button(crate::harness::LEFT, true);
         assert_eq!(
             h.state.warp(&surface, (10.0, 20.0).into(), enter),
@@ -305,26 +260,12 @@ mod tests {
         let (surface, (sx, sy)) = (w.wl_surface().clone(), w.surface_origin());
         assert_eq!(sx % 2, 1, "an odd x lands between device pixels");
         h.pointer_to(f64::from(sx + 150), f64::from(sy + 100));
-        let enter = (h.state.seat.get_pointer())
-            .and_then(|p| p.last_enter())
-            .expect("an enter");
+        let enter = (h.state.seat.get_pointer()).and_then(|p| p.last_enter()).expect("an enter");
         assert_eq!(h.state.warp(&surface, (10.0, 20.0).into(), enter), Ok(()));
-        let (to, origin) = h
-            .state
-            .pointers
-            .focus
-            .clone()
-            .expect("the client has the pointer");
+        let (to, origin) = h.state.pointers.focus.clone().expect("the client has the pointer");
         assert_eq!(to, surface);
         let local = h.state.pointer_location() - origin;
-        assert!(
-            (local.x - 10.0).abs() < 1e-9 && (local.y - 20.0).abs() < 1e-9,
-            "sent {local:?}"
-        );
-        assert_eq!(
-            (origin.x * 1.5).fract(),
-            0.0,
-            "{origin:?} is a whole device pixel"
-        );
+        assert!((local.x - 10.0).abs() < 1e-9 && (local.y - 20.0).abs() < 1e-9, "sent {local:?}");
+        assert_eq!((origin.x * 1.5).fract(), 0.0, "{origin:?} is a whole device pixel");
     }
 }

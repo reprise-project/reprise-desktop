@@ -80,10 +80,8 @@ pub enum Transform {
 pub const MAX_EXTENTS: u16 = 16;
 
 /// An `auxC` type naming an alpha plane.
-const ALPHA: [&[u8]; 2] = [
-    b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha",
-    b"urn:mpeg:hevc:2015:auxid:1",
-];
+const ALPHA: [&[u8]; 2] =
+    [b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha", b"urn:mpeg:hevc:2015:auxid:1"];
 
 /// None for a file this cannot read: not ISOBMFF, cut short, of another codec, or with extents
 /// outside the file.
@@ -164,11 +162,7 @@ impl<'a> Bytes<'a> {
 
     /// A u16 for `version` 0, else a u32.
     fn id(&mut self, version: u8) -> Option<u32> {
-        if version == 0 {
-            self.u16().map(u32::from)
-        } else {
-            self.u32()
-        }
+        if version == 0 { self.u16().map(u32::from) } else { self.u32() }
     }
 
     /// A full box's version, its flags skipped.
@@ -199,10 +193,7 @@ fn still<'a>(file: &'a [u8], meta: &'a [u8], codec: Codec) -> Option<Option<Avif
     let boxes = children(r.rest())?;
     let found = |kind: &[u8; 4]| boxes.iter().find(|b| b.0 == *kind).map(|b| b.1);
     let primary = {
-        let mut r = Bytes {
-            b: found(b"pitm")?,
-            at: 0,
-        };
+        let mut r = Bytes { b: found(b"pitm")?, at: 0 };
         let v = r.version()?;
         r.id(v)?
     };
@@ -224,25 +215,18 @@ fn item_picture<'a>(
     let type_of = |id: u32| types.get(&id).copied();
     let props_of = |id: u32| -> Vec<([u8; 4], &'a [u8])> {
         let indices = assoc.get(&id).into_iter().flatten();
-        indices
-            .filter_map(|&i| props.get(usize::from(i).checked_sub(1)?).copied())
-            .collect()
+        indices.filter_map(|&i| props.get(usize::from(i).checked_sub(1)?).copied()).collect()
     };
     let data = |id: u32| {
         let hvcc = props_of(id).into_iter().find(|p| p.0 == *b"hvcC");
-        Some(Coded {
-            data: locations.get(&id)?.clone(),
-            hvcc: hvcc.map(|p| p.1),
-        })
+        Some(Coded { data: locations.get(&id)?.clone(), hvcc: hvcc.map(|p| p.1) })
     };
     let image = |id: u32| -> Option<(Image<'a>, Option<(u32, u32)>)> {
         match &type_of(id)? {
             b"grid" => {
                 let extents = data(id)?.data;
                 let mut bytes = Vec::new();
-                bytes
-                    .try_reserve_exact(extents.iter().map(|e| e.len()).sum())
-                    .ok()?;
+                bytes.try_reserve_exact(extents.iter().map(|e| e.len()).sum()).ok()?;
                 extents.iter().for_each(|e| bytes.extend_from_slice(e));
                 let mut r = Bytes { b: &bytes, at: 0 };
                 let _version = r.u8()?;
@@ -250,11 +234,7 @@ fn item_picture<'a>(
                 let rows = u32::from(r.u8()?) + 1;
                 let cols = u32::from(r.u8()?) + 1;
                 let mut side = || {
-                    if wide {
-                        r.u32()
-                    } else {
-                        r.u16().map(u32::from)
-                    }
+                    if wide { r.u32() } else { r.u16().map(u32::from) }
                 };
                 let size = (side()?, side()?);
                 let tiles = refs
@@ -267,12 +247,7 @@ fn item_picture<'a>(
                 if tiles.len() as u64 != u64::from(rows) * u64::from(cols) {
                     return None;
                 }
-                let grid = Image::Grid {
-                    cols,
-                    rows,
-                    size,
-                    tiles,
-                };
+                let grid = Image::Grid { cols, rows, size, tiles };
                 Some((grid, Some(size)))
             }
             kind if kind == codec.kind() => Some((Image::Coded(data(id)?), None)),
@@ -377,11 +352,7 @@ fn item_types(iinf: &[u8]) -> Option<BTreeMap<u32, [u8; 4]>> {
         if v < 2 {
             continue;
         }
-        let id = if v == 2 {
-            u32::from(r.u16()?)
-        } else {
-            r.u32()?
-        };
+        let id = if v == 2 { u32::from(r.u16()?) } else { r.u32()? };
         r.u16()?;
         out.entry(id).or_insert(r.take(4)?.try_into().ok()?);
     }
@@ -427,11 +398,7 @@ fn locations<'a>(
                 return None;
             }
             if let Some(within) = within {
-                let end = if len == 0 {
-                    within.len()
-                } else {
-                    offset.checked_add(len)?
-                };
+                let end = if len == 0 { within.len() } else { offset.checked_add(len)? };
                 found.push(within.get(offset..end)?);
             }
         }
@@ -491,9 +458,8 @@ fn sequence<'a>(file: &'a [u8], moov: &'a [u8], codec: Codec) -> Option<Avif<'a>
         .filter(|b| b.0 == *b"trak")
         .map(|b| track(file, b.1, codec))
         .collect::<Option<Vec<_>>>()?;
-    let colour = tracks
-        .iter()
-        .find(|t| matches!(&t.handler, b"pict" | b"vide") && t.sample.is_some())?;
+    let colour =
+        tracks.iter().find(|t| matches!(&t.handler, b"pict" | b"vide") && t.sample.is_some())?;
     let alpha = tracks
         .iter()
         .find(|t| t.handler == *b"auxv" && t.sample.is_some() && t.aux_of.contains(&colour.id));
@@ -537,10 +503,7 @@ struct Track<'a> {
 impl<'a> Track<'a> {
     fn coded(&self) -> Option<Coded<'a>> {
         let hvcc = self.entry_boxes.iter().find(|b| b.0 == *b"hvcC");
-        Some(Coded {
-            data: vec![self.sample?],
-            hvcc: hvcc.map(|b| b.1),
-        })
+        Some(Coded { data: vec![self.sample?], hvcc: hvcc.map(|b| b.1) })
     }
 }
 
@@ -550,10 +513,7 @@ fn track<'a>(file: &'a [u8], trak: &'a [u8], codec: Codec) -> Option<Track<'a>> 
         within.iter().find(|b| b.0 == *kind).map(|b| b.1)
     };
     let id = {
-        let mut r = Bytes {
-            b: found(&boxes, b"tkhd")?,
-            at: 0,
-        };
+        let mut r = Bytes { b: found(&boxes, b"tkhd")?, at: 0 };
         let v = r.version()?;
         r.take(if v == 1 { 16 } else { 8 })?;
         r.u32()?
@@ -573,18 +533,9 @@ fn track<'a>(file: &'a [u8], trak: &'a [u8], codec: Codec) -> Option<Track<'a>> 
     let handler = found(&mdia, b"hdlr")?.get(8..12)?.try_into().ok()?;
     let minf = children(found(&mdia, b"minf")?)?;
     let stbl = children(found(&minf, b"stbl")?)?;
-    let mut track = Track {
-        id,
-        handler,
-        aux_of,
-        sample: None,
-        size: (0, 0),
-        entry_boxes: Vec::new(),
-    };
-    let mut r = Bytes {
-        b: found(&stbl, b"stsd")?,
-        at: 0,
-    };
+    let mut track =
+        Track { id, handler, aux_of, sample: None, size: (0, 0), entry_boxes: Vec::new() };
+    let mut r = Bytes { b: found(&stbl, b"stsd")?, at: 0 };
     r.version()?;
     r.u32()?;
     let Some(&(kind, entry)) = children(r.rest())?.first() else {
@@ -597,10 +548,7 @@ fn track<'a>(file: &'a [u8], trak: &'a [u8], codec: Codec) -> Option<Track<'a>> 
     track.size = (u32::from(r.u16()?), u32::from(r.u16()?));
     track.entry_boxes = children(entry.get(78..)?)?;
     let size = {
-        let mut r = Bytes {
-            b: found(&stbl, b"stsz")?,
-            at: 0,
-        };
+        let mut r = Bytes { b: found(&stbl, b"stsz")?, at: 0 };
         r.version()?;
         match r.u32()? {
             0 => {
@@ -616,10 +564,7 @@ fn track<'a>(file: &'a [u8], trak: &'a [u8], codec: Codec) -> Option<Track<'a>> 
         (r.u32()? > 0).then_some(())?;
         u64::from(r.u32()?)
     } else {
-        let mut r = Bytes {
-            b: found(&stbl, b"co64")?,
-            at: 0,
-        };
+        let mut r = Bytes { b: found(&stbl, b"co64")?, at: 0 };
         r.version()?;
         (r.u32()? > 0).then_some(())?;
         r.u64()?
@@ -664,11 +609,7 @@ mod tests {
         assert_eq!(item(&with(4, MAX_EXTENTS)), Some(16));
         assert_eq!(item(&with(4, MAX_EXTENTS + 1)), None);
         assert_eq!(item(&with(0, 1)), Some(1), "one extent, the whole file");
-        assert_eq!(
-            item(&with(0, 2)),
-            None,
-            "two whole-file extents in zero-width fields"
-        );
+        assert_eq!(item(&with(0, 2)), None, "two whole-file extents in zero-width fields");
         assert_eq!(
             item(&with(0, u16::MAX)),
             None,
@@ -679,10 +620,8 @@ mod tests {
     #[test]
     fn a_grid_of_many_tiles_parses_in_time_linear_in_its_items() {
         let tiles: Vec<u32> = (2..2 + 255 * 255).collect();
-        let mut items: Vec<Item> = tiles
-            .iter()
-            .map(|&id| Item::av01(id, vec![0], vec![]))
-            .collect();
+        let mut items: Vec<Item> =
+            tiles.iter().map(|&id| Item::av01(id, vec![0], vec![])).collect();
         items.push(Item {
             id: 1,
             kind: *b"grid",

@@ -93,20 +93,11 @@ pub(crate) fn dark_face(cs: &ColorScheme) -> bool {
 /// The first of the scheme's inks reaching 4.5:1 on the calendar's `button_shadow` band, else the
 /// one that contrasts most.
 pub fn calendar_letters(cs: &ColorScheme) -> Color {
-    let inks = [
-        cs.button_face,
-        cs.button_hilight,
-        cs.button_text,
-        cs.hilight_text,
-    ];
+    let inks = [cs.button_face, cs.button_hilight, cs.button_text, cs.hilight_text];
     let on_band = |ink: &Color| ink.contrast(cs.button_shadow);
-    inks.into_iter()
-        .find(|ink| on_band(ink) >= 4.5)
-        .unwrap_or_else(|| {
-            inks.into_iter()
-                .max_by(|a, b| on_band(a).total_cmp(&on_band(b)))
-                .unwrap_or(cs.button_face)
-        })
+    inks.into_iter().find(|ink| on_band(ink) >= 4.5).unwrap_or_else(|| {
+        inks.into_iter().max_by(|a, b| on_band(a).total_cmp(&on_band(b))).unwrap_or(cs.button_face)
+    })
 }
 
 /// The last ink of [`greyed_passes`].
@@ -211,9 +202,7 @@ pub fn draw_button(
     focus: bool,
     px: u32,
 ) {
-    draw_button_with_shield(
-        c, text, p, r, label, false, default, pushed, enabled, focus, px,
-    );
+    draw_button_with_shield(c, text, p, r, label, false, default, pushed, enabled, focus, px);
 }
 
 /// With `shield`, the administrator shield goes before the label.
@@ -242,10 +231,7 @@ pub fn draw_button_with_shield(
     // The pushed frame goes on the button's own edge, so the default ring and its outer ring are
     // the same pixel.
     let content = if pushed {
-        let (frame, shadow) = (
-            cs.line_on_face(cs.window_frame),
-            cs.line_on_face(cs.button_shadow),
-        );
+        let (frame, shadow) = (cs.line_on_face(cs.window_frame), cs.line_on_face(cs.button_shadow));
         c.ring_t(r, frame, frame, s);
         c.ring_t(r.inset(s), shadow, shadow, s);
         Rect::new(r.x + s, r.y + s, r.width, r.height)
@@ -256,13 +242,7 @@ pub fn draw_button_with_shield(
     let ink = enabled.then_some(cs.button_text);
     draw_button_label(c, text, p, content, label, ink, shield, enabled, px);
     if focus && enabled {
-        draw_focus_ring_screen(
-            c,
-            r.inset(4 * s),
-            s,
-            cs.button_text,
-            (-(r.x / s), -(r.y / s)),
-        );
+        draw_focus_ring_screen(c, r.inset(4 * s), s, cs.button_text, (-(r.x / s), -(r.y / s)));
     }
 }
 
@@ -293,12 +273,7 @@ pub fn draw_button_label(
         let x = Align::Center.pen(content, lead + text.measure(&plain, false, px));
         let y = content.y + (content.height - shield::H * s) / 2;
         c.blit_over(x, y, &shield::draw(enabled, s));
-        at = Rect::new(
-            x + lead,
-            content.y,
-            content.right() - x - lead,
-            content.height,
-        );
+        at = Rect::new(x + lead, content.y, content.right() - x - lead, content.height);
         align = Align::Left;
     }
     match ink {
@@ -461,11 +436,7 @@ impl CheckState {
 }
 
 pub fn draw_checkbox(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
-    let state = if checked {
-        CheckState::On
-    } else {
-        CheckState::Off
-    };
+    let state = if checked { CheckState::On } else { CheckState::Off };
     draw_checkbox_state(c, p, b, state);
 }
 
@@ -514,22 +485,14 @@ pub fn caption_gradient(
 ) {
     c.fill_rect(caption, right);
     let ramp = caption_ramp(caption.width, buttons, s);
-    c.hgradient_stepped(
-        Rect::new(caption.x, caption.y, ramp, caption.height),
-        left,
-        right,
-    );
+    c.hgradient_stepped(Rect::new(caption.x, caption.y, ramp, caption.height), left, right);
 }
 
 pub fn caption_colors(cs: &ColorScheme, active: bool) -> (Color, Color, Color) {
     if active {
         (cs.active_title, cs.gradient_active_title, cs.title_text)
     } else {
-        (
-            cs.inactive_title,
-            cs.gradient_inactive_title,
-            cs.inactive_title_text,
-        )
+        (cs.inactive_title, cs.gradient_inactive_title, cs.inactive_title_text)
     }
 }
 
@@ -570,8 +533,7 @@ pub fn draw_caption_tab(
     let bold = tab.selected || tab.ghost;
     let room = Rect::new(x, r.y, (end - x).max(0), r.height);
     let title = text.ellipsize(tab.title, room.width, bold, px);
-    text.pinned(title.lang)
-        .draw(c, room, &title.text, bold, ink, Align::Left, px);
+    text.pinned(title.lang).draw(c, room, &title.text, bold, ink, Align::Left, px);
     if let Some((b, ptr)) = tab.close {
         draw_caption_button(c, cs, b, Glyph::Close, ptr == Interaction::Pressed, s);
     }
@@ -586,11 +548,7 @@ pub fn draw_caption_button(
     s: i32,
 ) {
     c.fill_rect(r, cs.button_face);
-    let edge = if pressed {
-        EdgeStyle::ButtonSunken
-    } else {
-        EdgeStyle::ButtonRaised
-    };
+    let edge = if pressed { EdgeStyle::ButtonSunken } else { EdgeStyle::ButtonRaised };
     c.edge_t(r, edge, cs, s);
     let o = if pressed { s } else { 0 };
     let at = Rect::new(r.x + o, r.y + o, r.width, r.height);
@@ -605,12 +563,7 @@ pub const CAPTION_RAMP_START: i32 = 18;
 
 pub fn window_caption_ramp(caption: Rect, first_button_x: i32, s: i32) -> Rect {
     let x = caption.x + CAPTION_RAMP_START * s;
-    Rect::new(
-        x,
-        caption.y,
-        (first_button_x - 2 * s - x).max(1),
-        caption.height,
-    )
+    Rect::new(x, caption.y, (first_button_x - 2 * s - x).max(1), caption.height)
 }
 
 pub fn draw_radio(c: &mut Canvas, p: &Paint, b: Rect, checked: bool) {
@@ -625,11 +578,7 @@ pub const RADIO: i32 = 12;
 fn radio(c: &mut Canvas, cs: &ColorScheme, b: Rect, checked: bool, s: i32, enabled: bool) {
     let s = s.max(1);
     let n = b.width.min(b.height) / s;
-    let dot = if enabled {
-        cs.button_text
-    } else {
-        greyed_mark(cs)
-    };
+    let dot = if enabled { cs.button_text } else { greyed_mark(cs) };
     let well = if enabled { cs.window } else { cs.button_face };
     for row in 0..n {
         for col in 0..n {
@@ -643,17 +592,9 @@ fn radio(c: &mut Canvas, cs: &ColorScheme, b: Rect, checked: bool, s: i32, enabl
             let ink = if checked && 9 * d2 < n * n {
                 dot
             } else if d2 >= (n - 2) * (n - 2) {
-                if dark {
-                    cs.button_shadow
-                } else {
-                    cs.lit_edge()
-                }
+                if dark { cs.button_shadow } else { cs.lit_edge() }
             } else if d2 >= (n - 4) * (n - 4) {
-                if dark {
-                    cs.button_dk_shadow
-                } else {
-                    cs.button_face
-                }
+                if dark { cs.button_dk_shadow } else { cs.button_face }
             } else {
                 well
             };
@@ -711,11 +652,7 @@ pub fn scrollbar_parts(
     horizontal: bool,
     thumb_min: i32,
 ) -> ScrollParts {
-    let arrow = if horizontal {
-        sb.height.min(sb.width / 2)
-    } else {
-        sb.width.min(sb.height / 2)
-    };
+    let arrow = if horizontal { sb.height.min(sb.width / 2) } else { sb.width.min(sb.height / 2) };
     let (back, forward, track) = if horizontal {
         (
             Rect::new(sb.x, sb.y, arrow, sb.height),
@@ -729,11 +666,7 @@ pub fn scrollbar_parts(
             Rect::new(sb.x, sb.y + arrow, sb.width, (sb.height - 2 * arrow).max(0)),
         )
     };
-    let len = if horizontal {
-        track.width
-    } else {
-        track.height
-    };
+    let len = if horizontal { track.width } else { track.height };
     let thumb = (total > visible && len > 0).then(|| {
         // Sized in logical px then scaled, so a draw at `s` is the `s = 1` one magnified.
         let s = s.max(1);
@@ -750,12 +683,7 @@ pub fn scrollbar_parts(
             Rect::new(sb.x, track.y + at, sb.width, th)
         }
     });
-    ScrollParts {
-        back,
-        forward,
-        track,
-        thumb,
-    }
+    ScrollParts { back, forward, track, thumb }
 }
 
 pub fn axis_lit(bars: Lit<(Axis, ScrollHit)>, axis: Axis) -> Lit<ScrollHit> {
@@ -776,16 +704,8 @@ pub fn scrollbar_hit(p: &ScrollParts, x: i32, y: i32, horizontal: bool) -> Optio
     if thumb.contains(x, y) {
         return Some(ScrollHit::Thumb);
     }
-    let (at, start) = if horizontal {
-        (x, thumb.x)
-    } else {
-        (y, thumb.y)
-    };
-    Some(if at < start {
-        ScrollHit::PageBack
-    } else {
-        ScrollHit::PageForward
-    })
+    let (at, start) = if horizontal { (x, thumb.x) } else { (y, thumb.y) };
+    Some(if at < start { ScrollHit::PageBack } else { ScrollHit::PageForward })
 }
 
 /// The part [`scrollbar_hit`] names, the thumb with its grab offset, or the track of a bar with no
@@ -869,11 +789,8 @@ fn scrollbar(
     let Paint { cs, s, .. } = *p;
     let enabled = total > visible;
     c.dither_rect_t(sb, cs.button_face, cs.lit_edge(), s);
-    let (back, forward) = if horizontal {
-        (Arrow::Left, Arrow::Right)
-    } else {
-        (Arrow::Up, Arrow::Down)
-    };
+    let (back, forward) =
+        if horizontal { (Arrow::Left, Arrow::Right) } else { (Arrow::Up, Arrow::Down) };
     draw_arrow_button(c, p, parts.back, back, enabled);
     draw_arrow_button(c, p, parts.forward, forward, enabled);
     if let Some(thumb) = parts.thumb {
@@ -955,8 +872,7 @@ pub fn draw_caption(
     caption_gradient(c, caption, n, left, right, s);
     let room = caption_title_rect(caption, n, s);
     let title = text.ellipsize(title, room.width, true, px);
-    text.pinned(title.lang)
-        .draw(c, room, &title.text, true, ink, Align::Left, px);
+    text.pinned(title.lang).draw(c, room, &title.text, true, ink, Align::Left, px);
     for &(r, glyph) in buttons {
         draw_caption_button(c, cs, r, glyph, false, s);
     }
@@ -967,22 +883,13 @@ pub fn draw_page(c: &mut Canvas, p: &Paint, page: Rect) {
     c.fill_rect(page, cs.button_face);
     c.fill_rect(Rect::new(page.x, page.y, page.width, s), cs.lit_edge());
     c.fill_rect(Rect::new(page.x, page.y, s, page.height), cs.lit_edge());
-    c.fill_rect(
-        Rect::new(page.right() - 2 * s, page.y + s, s, page.height - s),
-        cs.button_shadow,
-    );
-    c.fill_rect(
-        Rect::new(page.right() - s, page.y, s, page.height),
-        cs.button_dk_shadow,
-    );
+    c.fill_rect(Rect::new(page.right() - 2 * s, page.y + s, s, page.height - s), cs.button_shadow);
+    c.fill_rect(Rect::new(page.right() - s, page.y, s, page.height), cs.button_dk_shadow);
     c.fill_rect(
         Rect::new(page.x + s, page.bottom() - 2 * s, page.width - 2 * s, s),
         cs.button_shadow,
     );
-    c.fill_rect(
-        Rect::new(page.x, page.bottom() - s, page.width, s),
-        cs.button_dk_shadow,
-    );
+    c.fill_rect(Rect::new(page.x, page.bottom() - s, page.width, s), cs.button_dk_shadow);
 }
 
 /// A greyed tab etches its label.
@@ -1000,32 +907,14 @@ pub fn draw_tab(
 ) {
     let Paint { cs, s, .. } = *p;
     c.fill_rect(r, cs.button_face);
-    c.fill_rect(
-        Rect::new(r.x, r.y + 2 * s, s, r.height - 2 * s),
-        cs.lit_edge(),
-    );
-    c.fill_rect(
-        Rect::new(r.x + 2 * s, r.y, r.width - 4 * s, s),
-        cs.lit_edge(),
-    );
+    c.fill_rect(Rect::new(r.x, r.y + 2 * s, s, r.height - 2 * s), cs.lit_edge());
+    c.fill_rect(Rect::new(r.x + 2 * s, r.y, r.width - 4 * s, s), cs.lit_edge());
     c.fill_rect(Rect::new(r.x + s, r.y + s, s, s), cs.lit_edge());
-    c.fill_rect(
-        Rect::new(r.right() - 2 * s, r.y + s, s, s),
-        cs.button_dk_shadow,
-    );
-    c.fill_rect(
-        Rect::new(r.right() - 2 * s, r.y + 2 * s, s, r.height - 2 * s),
-        cs.button_shadow,
-    );
-    c.fill_rect(
-        Rect::new(r.right() - s, r.y + 2 * s, s, r.height - 2 * s),
-        cs.button_dk_shadow,
-    );
+    c.fill_rect(Rect::new(r.right() - 2 * s, r.y + s, s, s), cs.button_dk_shadow);
+    c.fill_rect(Rect::new(r.right() - 2 * s, r.y + 2 * s, s, r.height - 2 * s), cs.button_shadow);
+    c.fill_rect(Rect::new(r.right() - s, r.y + 2 * s, s, r.height - 2 * s), cs.button_dk_shadow);
     if open {
-        c.fill_rect(
-            Rect::new(r.x + s, page.y, r.width - 3 * s, s),
-            cs.button_face,
-        );
+        c.fill_rect(Rect::new(r.x + s, page.y, r.width - 3 * s, s), cs.button_face);
     }
     let lr = tab_label_rect(r, open, s);
     if enabled {
@@ -1060,11 +949,7 @@ pub fn draw_doc_plus(c: &mut Canvas, b: Rect, s: i32, ink: Color) {
 /// px per box px.
 pub fn draw_tree_box(c: &mut Canvas, cs: &ColorScheme, (cx, mid): (i32, i32), g: i32, open: bool) {
     let b = Rect::new(cx - 4 * g, mid - 4 * g, 9 * g, 9 * g);
-    let ring = if crate::schemes::is_high_contrast(cs) {
-        cs.window_text
-    } else {
-        cs.button_shadow
-    };
+    let ring = if crate::schemes::is_high_contrast(cs) { cs.window_text } else { cs.button_shadow };
     c.fill_rect(b, cs.window);
     c.ring_t(b, ring, ring, g);
     c.fill_rect(Rect::new(b.x + 2 * g, mid, 5 * g, g), cs.button_text);
@@ -1117,11 +1002,7 @@ pub fn access_edit(
     parent: NodeId,
     key: impl std::hash::Hash,
 ) -> NodeId {
-    let role = if secret {
-        Role::PasswordInput
-    } else {
-        Role::TextInput
-    };
+    let role = if secret { Role::PasswordInput } else { Role::TextInput };
     let mut n = access::node(role, r);
     access::focusable(&mut n, enabled);
     if edit.is_read_only() {
@@ -1139,12 +1020,7 @@ pub fn access_edit(
     };
     let x = match text.bidi(edit.text()) {
         true => inner.x + crate::textedit::field_pen(text, edit.text(), first, px),
-        false => {
-            inner.x
-                - text
-                    .lang_of(edit.text())
-                    .measure(&edit.text()[..first], false, px)
-        }
+        false => inner.x - text.lang_of(edit.text()).measure(&edit.text()[..first], false, px),
     };
     let w = text.measure(edit.text(), false, px);
     let line = access::Line {

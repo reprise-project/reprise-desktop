@@ -11,19 +11,10 @@ use reprisekit::theme::{Color, FontConfig, Theme};
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![
         ("Classic".to_string(), interfaces::classic()),
-        (
-            "Blue".to_string(),
-            interfaces::blue_theme(reprisekit::blue::Variant::ALL[0]),
-        ),
+        ("Blue".to_string(), interfaces::blue_theme(reprisekit::blue::Variant::ALL[0])),
     ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -59,13 +50,7 @@ fn forms() -> Vec<(form::Form, (i32, i32))> {
     retry.set_text(netconnect::STATUS, &netconnect::wrong());
     let ssh = lines("Enter password for \u{201c}bob\u{201d} on \u{201c}box\u{201d}:");
     let sftp = netconnect::login_form(
-        &Login {
-            lines: &ssh,
-            user: "bob",
-            asks_user: false,
-            domain: None,
-            can_remember: false,
-        },
+        &Login { lines: &ssh, user: "bob", asks_user: false, domain: None, can_remember: false },
         None,
     );
     vec![

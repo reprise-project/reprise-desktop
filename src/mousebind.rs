@@ -54,10 +54,7 @@ pub fn mouse_route(modes: &Modes, mods: u32, m: Mouse, binds: &[Keybind]) -> Vec
         .map(|b| b.action.clone())
         .collect();
     if modes.shortcuts_inhibited || modes.dialog_has_keyboard {
-        return actions
-            .into_iter()
-            .filter(crate::keyroute::passes_dialog)
-            .collect();
+        return actions.into_iter().filter(crate::keyroute::passes_dialog).collect();
     }
     crate::keyroute::desktop_close(actions, modes)
 }
@@ -153,10 +150,7 @@ impl State {
             }
             let from = Some((device.clone(), mods, trigger));
             if carry.from != from || now.wrapping_sub(carry.at_ms) > CARRY_IDLE_MS {
-                *carry = Carry {
-                    from,
-                    ..Carry::default()
-                };
+                *carry = Carry { from, ..Carry::default() };
             }
             carry.at_ms = now;
             taken[axis] = true;

@@ -125,9 +125,7 @@ pub struct Roots {
 impl Roots {
     pub fn current() -> Roots {
         Roots {
-            config: reprisexdg::config_home()
-                .unwrap_or_default()
-                .join("reprise"),
+            config: reprisexdg::config_home().unwrap_or_default().join("reprise"),
             state: reprisexdg::state_home().unwrap_or_default().join("reprise"),
         }
     }
@@ -271,10 +269,7 @@ impl Bundle {
                 }
             }
         }
-        Ok(Bundle {
-            files,
-            absent: BTreeSet::new(),
-        })
+        Ok(Bundle { files, absent: BTreeSet::new() })
     }
 
     pub fn render(&self) -> String {
@@ -295,9 +290,8 @@ impl Bundle {
     }
 
     pub fn parse(text: &str) -> Result<Bundle, Refused> {
-        let doc = text
-            .parse::<DocumentMut>()
-            .map_err(|e| Refused::NotToml(e.message().to_string()))?;
+        let doc =
+            text.parse::<DocumentMut>().map_err(|e| Refused::NotToml(e.message().to_string()))?;
         let version = doc
             .get(HEADER)
             .and_then(|h| h.get("version"))
@@ -306,10 +300,7 @@ impl Bundle {
         if version > VERSION {
             return Err(Refused::NewerVersion(version));
         }
-        let table = doc
-            .get(FILES)
-            .and_then(Item::as_table)
-            .ok_or(Refused::NotABundle)?;
+        let table = doc.get(FILES).and_then(Item::as_table).ok_or(Refused::NotABundle)?;
         let mut files = BTreeMap::new();
         for (k, item) in table.iter() {
             let text = item
@@ -324,12 +315,7 @@ impl Bundle {
                 .map_err(|e| Refused::BadConfig(e.message().to_string()))?;
         }
         let mut absent = BTreeSet::new();
-        for item in doc
-            .get(ABSENT)
-            .and_then(Item::as_array)
-            .into_iter()
-            .flatten()
-        {
+        for item in doc.get(ABSENT).and_then(Item::as_array).into_iter().flatten() {
             let k = item.as_str().unwrap_or_default();
             if !ENTRIES.iter().any(|e| absent_key(e) == k) {
                 return Err(Refused::UnknownFile(k.to_string()));
@@ -359,15 +345,10 @@ impl Bundle {
     /// not hold. A file that cannot be kept stops it before anything is written. Returns where the
     /// old files went.
     pub fn import(&self, roots: &Roots) -> Result<PathBuf, Stopped> {
-        let kept = self
-            .keep(roots)
-            .map_err(|why| Stopped { why, kept: None })?;
+        let kept = self.keep(roots).map_err(|why| Stopped { why, kept: None })?;
         match self.put(roots) {
             Ok(()) => Ok(kept),
-            Err(why) => Err(Stopped {
-                why,
-                kept: Some(kept),
-            }),
+            Err(why) => Err(Stopped { why, kept: Some(kept) }),
         }
     }
 
@@ -521,21 +502,13 @@ pub fn export_to(path: &Path, roots: &Roots) -> Result<(), String> {
     let bundle = Bundle::gather(roots)
         .map_err(|e| tr!("backup-cannot-read-settings", why = e.to_string()))?;
     reprisefs::ops::write_document_making_folders(path, bundle.render().as_bytes()).map_err(|e| {
-        tr!(
-            "backup-cannot-write",
-            path = path.display().to_string(),
-            why = e.to_string()
-        )
+        tr!("backup-cannot-write", path = path.display().to_string(), why = e.to_string())
     })
 }
 
 pub fn read(path: &Path) -> Result<Bundle, String> {
     let text = std::fs::read_to_string(path).map_err(|e| {
-        tr!(
-            "backup-cannot-read",
-            path = path.display().to_string(),
-            why = e.to_string()
-        )
+        tr!("backup-cannot-read", path = path.display().to_string(), why = e.to_string())
     })?;
     Bundle::parse(&text).map_err(|e| e.to_string())
 }
@@ -544,11 +517,9 @@ pub fn read(path: &Path) -> Result<Bundle, String> {
 /// Returns where the replaced files went.
 pub fn import(bundle: &Bundle, roots: &Roots) -> Result<PathBuf, String> {
     let backup = bundle.import(roots).map_err(|e| match e.kept {
-        Some(kept) => tr!(
-            "backup-import-stopped",
-            why = e.why.to_string(),
-            kept = kept.display().to_string()
-        ),
+        Some(kept) => {
+            tr!("backup-import-stopped", why = e.why.to_string(), kept = kept.display().to_string())
+        }
         None => tr!("backup-cannot-import", why = e.why.to_string()),
     })?;
     if let Err(e) = reprisebus::tray::reload_remembered() {
@@ -562,10 +533,7 @@ mod tests {
     use super::*;
 
     fn roots(dir: &Path) -> Roots {
-        Roots {
-            config: dir.join("config/reprise"),
-            state: dir.join("state/reprise"),
-        }
+        Roots { config: dir.join("config/reprise"), state: dir.join("state/reprise") }
     }
 
     fn put(path: &Path, text: &str) {
@@ -621,20 +589,11 @@ mod tests {
     fn a_bundle_round_trips_every_file_it_gathered() {
         let a = tempfile::tempdir().unwrap();
         let from = roots(a.path());
-        put(
-            &from.config.join("config.toml"),
-            "# mine\n[taskbar]\nauto_hide = true\n",
-        );
-        put(
-            &from.config.join("quicklaunch/a.desktop"),
-            "[Desktop Entry]\nName=A\n",
-        );
+        put(&from.config.join("config.toml"), "# mine\n[taskbar]\nauto_hide = true\n");
+        put(&from.config.join("quicklaunch/a.desktop"), "[Desktop Entry]\nName=A\n");
         put(&from.config.join("quicklaunch/.order"), "a.desktop\n");
         put(&from.state.join("windows.toml"), "[\"set\".app]\nx = 1\n");
-        put(
-            &from.state.join("state.toml"),
-            "run_history = [\"secret\"]\n",
-        );
+        put(&from.state.join("state.toml"), "run_history = [\"secret\"]\n");
         put(&from.config.join("other.toml"), "x = 1\n");
         let bundle = Bundle::gather(&from).unwrap();
         let text = bundle.render();
@@ -649,14 +608,8 @@ mod tests {
             read_to(&to.config.join("config.toml")),
             "# mine\n[taskbar]\nauto_hide = true\n"
         );
-        assert_eq!(
-            read_to(&to.config.join("quicklaunch/.order")),
-            "a.desktop\n"
-        );
-        assert_eq!(
-            read_to(&to.state.join("windows.toml")),
-            "[\"set\".app]\nx = 1\n"
-        );
+        assert_eq!(read_to(&to.config.join("quicklaunch/.order")), "a.desktop\n");
+        assert_eq!(read_to(&to.state.join("windows.toml")), "[\"set\".app]\nx = 1\n");
         assert!(!to.state.join("state.toml").exists());
         let names: Vec<&str> = back.replaces().iter().map(|e| e.name).collect();
         assert_eq!(names, ["config.toml", "quicklaunch", "windows.toml"]);
@@ -666,30 +619,16 @@ mod tests {
     fn import_keeps_the_files_it_replaces_as_a_bundle() {
         let a = tempfile::tempdir().unwrap();
         let r = roots(a.path());
-        put(
-            &r.config.join("config.toml"),
-            "[taskbar]\nauto_hide = false\n",
-        );
+        put(&r.config.join("config.toml"), "[taskbar]\nauto_hide = false\n");
         put(&r.config.join("quicklaunch/old.desktop"), "old\n");
         put(&r.state.join("explorer.toml"), "view = \"list\"\n");
         let mut incoming = Bundle::default();
-        incoming.files.insert(
-            "config/config.toml".into(),
-            "[taskbar]\nauto_hide = true\n".into(),
-        );
-        incoming
-            .files
-            .insert("config/quicklaunch/new.desktop".into(), "new\n".into());
+        incoming.files.insert("config/config.toml".into(), "[taskbar]\nauto_hide = true\n".into());
+        incoming.files.insert("config/quicklaunch/new.desktop".into(), "new\n".into());
         let backup = incoming.import(&r).unwrap();
         assert_eq!(backup, r.config.join("reprise-settings-before-import.toml"));
-        assert_eq!(
-            read_to(&r.config.join("config.toml")),
-            "[taskbar]\nauto_hide = true\n"
-        );
-        assert!(
-            !r.config.join("quicklaunch/old.desktop").exists(),
-            "the folder is replaced"
-        );
+        assert_eq!(read_to(&r.config.join("config.toml")), "[taskbar]\nauto_hide = true\n");
+        assert!(!r.config.join("quicklaunch/old.desktop").exists(), "the folder is replaced");
         assert_eq!(read_to(&r.config.join("quicklaunch/new.desktop")), "new\n");
         assert_eq!(read_to(&r.state.join("explorer.toml")), "view = \"list\"\n");
         let kept = Bundle::parse(&read_to(&backup)).unwrap();
@@ -699,10 +638,7 @@ mod tests {
             "only what was replaced, not explorer.toml"
         );
         kept.import(&r).unwrap();
-        assert_eq!(
-            read_to(&r.config.join("config.toml")),
-            "[taskbar]\nauto_hide = false\n"
-        );
+        assert_eq!(read_to(&r.config.join("config.toml")), "[taskbar]\nauto_hide = false\n");
         assert!(r.config.join("quicklaunch/old.desktop").exists());
         assert!(!r.config.join("quicklaunch/new.desktop").exists());
     }
@@ -726,10 +662,7 @@ mod tests {
         let kept = Bundle::parse(&read_to(&backup)).unwrap();
         let names = |l: Vec<&Entry>| l.iter().map(|e| e.name).collect::<Vec<_>>();
         assert_eq!(names(kept.replaces()), ["explorer.toml"]);
-        assert_eq!(
-            names(kept.removes()),
-            ["config.toml", "quicklaunch", "displays.toml"]
-        );
+        assert_eq!(names(kept.removes()), ["config.toml", "quicklaunch", "displays.toml"]);
 
         let kept_again = kept.import(&r).unwrap();
         assert!(!r.config.join("config.toml").exists());
@@ -739,12 +672,7 @@ mod tests {
         let again = Bundle::parse(&read_to(&kept_again)).unwrap();
         assert_eq!(
             names(again.replaces()),
-            [
-                "config.toml",
-                "quicklaunch",
-                "displays.toml",
-                "explorer.toml"
-            ],
+            ["config.toml", "quicklaunch", "displays.toml", "explorer.toml"],
             "undoing the undo brings the import back"
         );
     }
@@ -798,16 +726,12 @@ mod tests {
     fn a_linked_button_an_import_writes_through_is_in_the_kept_copy() {
         let a = tempfile::tempdir().unwrap();
         let r = roots(a.path());
-        let (real, link) = (
-            a.path().join("dotfiles/b.desktop"),
-            r.config.join("quicklaunch/b.desktop"),
-        );
+        let (real, link) =
+            (a.path().join("dotfiles/b.desktop"), r.config.join("quicklaunch/b.desktop"));
         put(&real, "mine\n");
         std::fs::create_dir_all(link.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let kept = one("config/quicklaunch/b.desktop", "b\n")
-            .import(&r)
-            .unwrap();
+        let kept = one("config/quicklaunch/b.desktop", "b\n").import(&r).unwrap();
         assert_eq!(read_to(&real), "b\n");
         let kept = Bundle::parse(&read_to(&kept)).unwrap();
         kept.import(&r).unwrap();
@@ -884,29 +808,16 @@ mod tests {
     fn a_bundle_naming_an_absent_file_no_entry_gives_is_refused() {
         let with =
             |k: &str| format!("absent = [{k:?}]\n[reprise_settings]\nversion = 1\n[files]\n");
-        assert_eq!(
-            Bundle::parse(&with("state/displays.toml")).map(|b| b.removes().len()),
-            Ok(1)
-        );
+        assert_eq!(Bundle::parse(&with("state/displays.toml")).map(|b| b.removes().len()), Ok(1));
         for k in ["config/quicklaunch", "state/state.toml", "config/../x"] {
-            assert_eq!(
-                Bundle::parse(&with(k)),
-                Err(Refused::UnknownFile(k.into())),
-                "{k}"
-            );
+            assert_eq!(Bundle::parse(&with(k)), Err(Refused::UnknownFile(k.into())), "{k}");
         }
     }
 
     #[test]
     fn a_corrupt_or_foreign_file_is_refused() {
-        assert!(matches!(
-            Bundle::parse("not = [toml"),
-            Err(Refused::NotToml(_))
-        ));
-        assert_eq!(
-            Bundle::parse("[taskbar]\nauto_hide = true\n"),
-            Err(Refused::NotABundle)
-        );
+        assert!(matches!(Bundle::parse("not = [toml"), Err(Refused::NotToml(_))));
+        assert_eq!(Bundle::parse("[taskbar]\nauto_hide = true\n"), Err(Refused::NotABundle));
         assert_eq!(
             Bundle::parse("[reprise_settings]\nversion = 2\n[files]\n"),
             Err(Refused::NewerVersion(2))
@@ -920,11 +831,7 @@ mod tests {
             "config/config.toml/x",
         ] {
             let text = format!("[reprise_settings]\nversion = 1\n[files]\n{k:?} = \"x\"\n");
-            assert_eq!(
-                Bundle::parse(&text),
-                Err(Refused::UnknownFile(k.into())),
-                "{k}"
-            );
+            assert_eq!(Bundle::parse(&text), Err(Refused::UnknownFile(k.into())), "{k}");
         }
         let bad = "[reprise_settings]\nversion = 1\n[files]\n\"config/config.toml\" = \"[x\"\n";
         assert!(matches!(Bundle::parse(bad), Err(Refused::BadConfig(_))));
@@ -932,9 +839,6 @@ mod tests {
 
     #[test]
     fn export_suggests_a_dated_name() {
-        assert_eq!(
-            suggested_name((2026, 3, 7)),
-            "reprise-settings-2026-03-07.toml"
-        );
+        assert_eq!(suggested_name((2026, 3, 7)), "reprise-settings-2026-03-07.toml");
     }
 }

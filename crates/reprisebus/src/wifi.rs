@@ -40,9 +40,7 @@ where
         .await?;
     let call = proxy.call_with_flags(method, MethodFlags::NO_AUTO_START, body);
     // call_with_flags skips the connection's method timeout.
-    crate::within(crate::METHOD_TIMEOUT, call)
-        .await?
-        .ok_or(zbus::Error::InvalidReply)
+    crate::within(crate::METHOD_TIMEOUT, call).await?.ok_or(zbus::Error::InvalidReply)
 }
 
 #[cfg(test)]
@@ -94,10 +92,8 @@ mod tests {
     fn reading_a_bitrate_never_starts_network_manager() {
         let services = tempfile::tempdir().unwrap();
         let started = services.path().join("started");
-        let service = format!(
-            "[D-BUS Service]\nName={NM}\nExec=/bin/sh -c 'touch {}'\n",
-            started.display()
-        );
+        let service =
+            format!("[D-BUS Service]\nName={NM}\nExec=/bin/sh -c 'touch {}'\n", started.display());
         std::fs::write(services.path().join("nm.service"), service).unwrap();
         let Some(bus) = crate::testbus::bus_with_services_in(services.path()) else {
             return;

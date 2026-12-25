@@ -109,10 +109,7 @@ fn buttons(client: (i32, i32), side: bool) -> [Item; 2] {
     let (ok, cancel) = if side {
         ((w - BUTTON_W - 8, 8), (w - BUTTON_W - 8, 8 + BUTTON_H + 6))
     } else {
-        (
-            (w - 2 * BUTTON_W - 14, h - BUTTON_H - 8),
-            (w - BUTTON_W - 8, h - BUTTON_H - 8),
-        )
+        ((w - 2 * BUTTON_W - 14, h - BUTTON_H - 8), (w - BUTTON_W - 8, h - BUTTON_H - 8))
     };
     [
         Item::button(
@@ -145,11 +142,7 @@ pub fn attributes_form(w: i32, h: i32) -> Form {
 
 pub fn stretch_form() -> Form {
     let mut items = resizeform::items();
-    items.push(Item::group(
-        "skew",
-        Rect::new(8, 166, 254, 80),
-        &tr!("stretch-skew"),
-    ));
+    items.push(Item::group("skew", Rect::new(8, 166, 254, 80), &tr!("stretch-skew")));
     items.extend(resizeform::rows(
         186,
         [SKEW_H, SKEW_V, "skew-h-label", "skew-v-label", "", ""],
@@ -169,11 +162,7 @@ pub fn flip_form() -> Form {
         tr!("rotate-180"),
         tr!("rotate-270"),
     ];
-    let mut items = vec![Item::group(
-        "flips",
-        Rect::new(8, 6, 254, 124),
-        &tr!("flip-group"),
-    )];
+    let mut items = vec![Item::group("flips", Rect::new(8, 6, 254, 124), &tr!("flip-group"))];
     for (i, (id, label)) in FLIPS.iter().zip(labels).enumerate() {
         items.push(Item::radio(id, 22, 26 + 20 * i as i32, &label, "flip").checked(i == 0));
     }
@@ -247,10 +236,7 @@ fn whole(
     (lo, hi): (i32, i32),
     text: impl FnOnce() -> String,
 ) -> Result<i32, Refused> {
-    number(f, id, lo, hi).ok_or_else(|| Refused {
-        text: text(),
-        field: Some(id),
-    })
+    number(f, id, lo, hi).ok_or_else(|| Refused { text: text(), field: Some(id) })
 }
 
 fn ranged(f: &Form, id: &'static str, (lo, hi): (i32, i32)) -> Result<i32, Refused> {
@@ -263,16 +249,12 @@ fn effect(fx: Fx, f: &Form) -> Result<Effect, Refused> {
             brightness: ranged(f, BRIGHTNESS, PERCENT)?,
             contrast: ranged(f, CONTRAST, PERCENT)?,
         },
-        Fx::Blur => Effect::Blur {
-            radius: ranged(f, RADIUS, RADIUS_RANGE)? as u32,
-        },
+        Fx::Blur => Effect::Blur { radius: ranged(f, RADIUS, RADIUS_RANGE)? as u32 },
         Fx::Sharpen => Effect::Sharpen {
             radius: ranged(f, RADIUS, RADIUS_RANGE)? as u32,
             amount: ranged(f, AMOUNT, AMOUNT_RANGE)? as u32,
         },
-        Fx::Hue => Effect::HueShift {
-            degrees: ranged(f, HUE, DEGREES)?,
-        },
+        Fx::Hue => Effect::HueShift { degrees: ranged(f, HUE, DEGREES)? },
     })
 }
 
@@ -281,10 +263,7 @@ pub fn fonts_form(families: &[String], font: &textbox::Font) -> Form {
     let at = families.iter().position(|f| *f == font.family).unwrap_or(0);
     let sizes: Vec<String> = textbox::SIZES.iter().map(u32::to_string).collect();
     let sizes: Vec<&str> = sizes.iter().map(String::as_str).collect();
-    let size_at = textbox::SIZES
-        .iter()
-        .position(|&s| s == font.px)
-        .unwrap_or(0);
+    let size_at = textbox::SIZES.iter().position(|&s| s == font.px).unwrap_or(0);
     let mut size = Combo::new(&sizes, size_at, 12);
     size.edit = Some(TextEdit::new(font.px.to_string(), true));
     let mut family = Combo::new(&names, at, 12);
@@ -441,10 +420,7 @@ impl Paint {
         }
         if ev == Event::Tick {
             let e = self.dialog_effect();
-            return Reply {
-                tick: self.effect_tick(e, Instant::now()),
-                ..Reply::none()
-            };
+            return Reply { tick: self.effect_tick(e, Instant::now()), ..Reply::none() };
         }
         match repriseapp::keys::form_input(f, &ev, ctx) {
             Some(form::Event::Cancel | form::Event::Pressed(CANCEL)) => {
@@ -465,10 +441,7 @@ impl Paint {
             }
             Some(form::Event::Changed(_)) if matches!(kind, Kind::Effect(_)) => {
                 let e = self.dialog_effect();
-                Reply {
-                    tick: self.effect_changed(e, Instant::now()),
-                    ..Reply::redraw_all()
-                }
+                Reply { tick: self.effect_changed(e, Instant::now()), ..Reply::redraw_all() }
             }
             Some(_) => Reply::redraw(),
         }
@@ -637,12 +610,7 @@ impl Paint {
         // A press that closes a list is done with the bar, unless it is on Size's number. The form
         // only closes another field's list on the press, so there it takes the press once more.
         let mut closes = false;
-        if let Event::Pointer(PointerInput::Press {
-            x,
-            y,
-            button: BTN_LEFT,
-            ..
-        }) = ev
+        if let Event::Pointer(PointerInput::Press { x, y, button: BTN_LEFT, .. }) = ev
             && f.popup_open()
         {
             let hit = f.hit(x, y, &ctx.text, f.units().px(ctx.base_px()));

@@ -106,11 +106,7 @@ enum Request {
 
 fn install_files_flags(simulate: bool, replace: bool) -> u64 {
     let simulate = if simulate { SIMULATE } else { 0 };
-    let replace = if replace {
-        ALLOW_REINSTALL | ALLOW_DOWNGRADE
-    } else {
-        0
-    };
+    let replace = if replace { ALLOW_REINSTALL | ALLOW_DOWNGRADE } else { 0 };
     simulate | replace
 }
 
@@ -148,10 +144,7 @@ fn step(status: u32, package_id: &str) -> Option<String> {
 
 /// Its percentage then measures work on the packages, not the dependency resolve before it.
 fn stepping(status: u32) -> bool {
-    matches!(
-        status,
-        STATUS_REMOVE | STATUS_DOWNLOAD | STATUS_INSTALL | STATUS_UPDATE
-    )
+    matches!(status, STATUS_REMOVE | STATUS_DOWNLOAD | STATUS_INSTALL | STATUS_UPDATE)
 }
 
 /// Installed packages only.
@@ -160,10 +153,8 @@ fn search_files(file: &str) -> (u64, Vec<&str>) {
 }
 
 fn hints(interactive: bool) -> Vec<String> {
-    let mut out = vec![
-        format!("interactive={interactive}"),
-        format!("background={}", !interactive),
-    ];
+    let mut out =
+        vec![format!("interactive={interactive}"), format!("background={}", !interactive)];
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .iter()
         .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()));
@@ -226,27 +217,15 @@ async fn transaction_within(
     let mut signals = reprisebus::signals(conn, NAME, vec![rule]).await;
     // Old daemons lack some hints; none is worth failing over.
     if let Err(e) = conn
-        .call_method(
-            Some(NAME),
-            tid.as_str(),
-            Some(TX_IFACE),
-            "SetHints",
-            &(hints(interactive),),
-        )
+        .call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), "SetHints", &(hints(interactive),))
         .await
     {
         log::debug!("SetHints: {e}");
     }
     let sent = match &request {
         Request::Refresh => {
-            conn.call_method(
-                Some(NAME),
-                tid.as_str(),
-                Some(TX_IFACE),
-                "RefreshCache",
-                &(false,),
-            )
-            .await
+            conn.call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), "RefreshCache", &(false,))
+                .await
         }
         Request::GetUpdates => {
             conn.call_method(
@@ -273,24 +252,11 @@ async fn transaction_within(
                 Request::Resolve(_) => "Resolve",
                 _ => "SearchFiles",
             };
-            conn.call_method(
-                Some(NAME),
-                tid.as_str(),
-                Some(TX_IFACE),
-                method,
-                &search_files(text),
-            )
-            .await
+            conn.call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), method, &search_files(text))
+                .await
         }
         Request::GetDetails(ids) => {
-            conn.call_method(
-                Some(NAME),
-                tid.as_str(),
-                Some(TX_IFACE),
-                "GetDetails",
-                &(ids,),
-            )
-            .await
+            conn.call_method(Some(NAME), tid.as_str(), Some(TX_IFACE), "GetDetails", &(ids,)).await
         }
         Request::Remove { ids, simulate } => {
             let flags = if *simulate { SIMULATE } else { 0 };
@@ -305,11 +271,7 @@ async fn transaction_within(
         }
         // Not ONLY_TRUSTED: a downloaded package carries no repository signature, so polkit
         // asks for an administrator's password for it.
-        Request::InstallFiles {
-            files,
-            simulate,
-            replace,
-        } => {
+        Request::InstallFiles { files, simulate, replace } => {
             let flags = install_files_flags(*simulate, *replace);
             conn.call_method(
                 Some(NAME),
@@ -400,17 +362,13 @@ async fn transaction_within(
                 {
                     stepped = true;
                 }
-                if let Some(pct) = changed
-                    .get("Percentage")
-                    .and_then(|v| u32::try_from(v).ok())
+                if let Some(pct) = changed.get("Percentage").and_then(|v| u32::try_from(v).ok())
                     && stepped
                     && pct < PERCENT_UNKNOWN
                 {
                     progress(Some(f64::from(pct) / 100.0), None);
                 }
-                if let Some(can) = changed
-                    .get("AllowCancel")
-                    .and_then(|v| bool::try_from(v).ok())
+                if let Some(can) = changed.get("AllowCancel").and_then(|v| bool::try_from(v).ok())
                     && let Some(w) = watch.as_mut()
                 {
                     w(Tx::Cancellable(can));
@@ -425,9 +383,7 @@ async fn transaction_within(
 /// Leaves the lists alone while an offline update is prepared, which PackageKit discards once they
 /// change. Only [`Error::Unavailable`] comes back: after another failure the old lists still read.
 pub async fn refresh(conn: &Connection) -> Result<(), Error> {
-    let prepared = reprisebus::offline::status(conn)
-        .await
-        .is_some_and(|s| s.prepared);
+    let prepared = reprisebus::offline::status(conn).await.is_some_and(|s| s.prepared);
     if prepared {
         log::info!("an offline update is prepared; the package lists stay as they are");
         return Ok(());
@@ -494,14 +450,8 @@ fn cancelled(request: &Request) -> String {
 
 /// By package id; None when no package owns `file`.
 pub async fn owner(conn: &Connection, file: &str) -> Result<Option<String>, Error> {
-    let said = transaction(
-        conn,
-        Request::SearchFile(file.into()),
-        false,
-        &mut |_, _| {},
-        None,
-    )
-    .await?;
+    let said =
+        transaction(conn, Request::SearchFile(file.into()), false, &mut |_, _| {}, None).await?;
     Ok(said.packages.into_iter().next().map(|(_, id, _)| id))
 }
 
@@ -534,14 +484,8 @@ fn only_named(mut ids: Vec<String>, name: &str, native: &str) -> Option<String> 
 
 /// Installed, in bytes, when PackageKit says.
 pub async fn size(conn: &Connection, id: &str) -> Result<Option<u64>, Error> {
-    let said = transaction(
-        conn,
-        Request::GetDetails(vec![id.into()]),
-        false,
-        &mut |_, _| {},
-        None,
-    )
-    .await?;
+    let said = transaction(conn, Request::GetDetails(vec![id.into()]), false, &mut |_, _| {}, None)
+        .await?;
     Ok(said.sizes.into_iter().next().filter(|&s| s > 0))
 }
 
@@ -592,10 +536,7 @@ pub async fn remove(
     if !simulate && !is_installed(conn, &name, native).await? {
         return Err(Error::Failed(tr!("installer-note-not-there")));
     }
-    let request = Request::Remove {
-        ids: vec![id.into()],
-        simulate,
-    };
+    let request = Request::Remove { ids: vec![id.into()], simulate };
     let said = transaction(conn, request, !simulate, progress, Some(watch)).await?;
     let t = touched(said, |o| guard::package_name(o, native) == name);
     Ok(t.removed.into_iter().chain(t.added).collect())
@@ -612,11 +553,7 @@ pub async fn install_file(
     progress: Progress<'_>,
     watch: Watch<'_>,
 ) -> Result<Touched, Error> {
-    let request = Request::InstallFiles {
-        files: vec![file.into()],
-        simulate,
-        replace,
-    };
+    let request = Request::InstallFiles { files: vec![file.into()], simulate, replace };
     let said = transaction(conn, request, !simulate, progress, Some(watch)).await?;
     let native = guard::native_arch();
     Ok(touched(said, |o| guard::package_name(o, native) == name))
@@ -625,27 +562,16 @@ pub async fn install_file(
 /// From the `MimeTypes` property.
 pub async fn file_types(conn: &Connection) -> Result<Vec<String>, Error> {
     let reply = conn
-        .call_method(
-            Some(NAME),
-            PATH,
-            Some(PROPERTIES),
-            "Get",
-            &(IFACE, "MimeTypes"),
-        )
+        .call_method(Some(NAME), PATH, Some(PROPERTIES), "Get", &(IFACE, "MimeTypes"))
         .await
         .map_err(failed)?;
-    let v: OwnedVariant = reply
-        .body()
-        .deserialize()
-        .map_err(|e| Error::Failed(e.to_string()))?;
+    let v: OwnedVariant = reply.body().deserialize().map_err(|e| Error::Failed(e.to_string()))?;
     Vec::<String>::try_from(v).map_err(|e| Error::Failed(e.to_string()))
 }
 
 /// It then finishes as cancelled.
 pub async fn cancel(conn: &Connection, tid: &str) -> zbus::Result<()> {
-    conn.call_method(Some(NAME), tid, Some(TX_IFACE), "Cancel", &())
-        .await
-        .map(drop)
+    conn.call_method(Some(NAME), tid, Some(TX_IFACE), "Cancel", &()).await.map(drop)
 }
 
 #[cfg(test)]
@@ -657,10 +583,7 @@ mod tests {
         assert_eq!(install_files_flags(false, false), 0);
         assert_eq!(install_files_flags(true, false), 1 << 2);
         assert_eq!(install_files_flags(false, true), (1 << 4) | (1 << 6));
-        assert_eq!(
-            install_files_flags(true, true),
-            (1 << 2) | (1 << 4) | (1 << 6)
-        );
+        assert_eq!(install_files_flags(true, true), (1 << 2) | (1 << 4) | (1 << 6));
     }
 
     #[test]
@@ -676,12 +599,7 @@ mod tests {
 
     #[test]
     fn not_authorized_is_a_dismissal_or_a_refusal() {
-        let denied = || {
-            Some((
-                ERROR_NOT_AUTHORIZED,
-                "Failed to obtain authentication.".into(),
-            ))
-        };
+        let denied = || Some((ERROR_NOT_AUTHORIZED, "Failed to obtain authentication.".into()));
         assert_eq!(refusal(denied(), || true), Error::Dismissed);
         assert_eq!(
             refusal(denied(), || false),
@@ -707,11 +625,7 @@ mod tests {
         let rows = vec![
             (8, "openssl;3.3.2-1;x86_64;core".into(), "TLS".into()),
             // Info in the low bits, a severity above them.
-            (
-                (3 << 16) | 6,
-                "bash;5.2-1;x86_64;core".into(),
-                String::new(),
-            ),
+            ((3 << 16) | 6, "bash;5.2-1;x86_64;core".into(), String::new()),
             (9, "kernel;6.11-1;x86_64;core".into(), String::new()),
         ];
         let u = fold(rows);
@@ -752,10 +666,7 @@ mod tests {
         let foreign = "hexyl;0.17;i386;installed";
         let named = |all: &[&str], name| only_named(ids(all), name, "amd64");
         assert_eq!(named(&[hexyl, foreign], "hexyl").as_deref(), Some(hexyl));
-        assert_eq!(
-            named(&[hexyl, foreign], "hexyl:i386").as_deref(),
-            Some(foreign)
-        );
+        assert_eq!(named(&[hexyl, foreign], "hexyl:i386").as_deref(), Some(foreign));
         assert_eq!(named(&["hexyl-doc;1;all;installed"], "hexyl"), None);
         assert_eq!(named(&[hexyl, "hexyl;0.18;amd64;installed"], "hexyl"), None);
         assert_eq!(named(&[], "hexyl"), None);
@@ -785,10 +696,7 @@ mod tests {
         assert_eq!(
             touched(said, own),
             Touched {
-                added: vec![
-                    "libfoo;2-1;amd64;local".into(),
-                    "libbar;3-1;amd64;local".into()
-                ],
+                added: vec!["libfoo;2-1;amd64;local".into(), "libbar;3-1;amd64;local".into()],
                 removed: vec![
                     "foot-terminfo;1.28.0-2;x86_64;installed".into(),
                     "oldbar;1-1;amd64;installed".into(),
@@ -810,10 +718,7 @@ mod tests {
         let own = |id: &str| guard::package_name(id, "amd64") == "bash:i386";
         assert_eq!(
             touched(said, own),
-            Touched {
-                added: vec![],
-                removed: vec!["bash;5.3-1;amd64;installed".into()],
-            }
+            Touched { added: vec![], removed: vec!["bash;5.3-1;amd64;installed".into()] }
         );
     }
 
@@ -893,9 +798,7 @@ mod tests {
             async fn cancel(&self, #[zbus(connection)] conn: &zbus::Connection) {
                 self.cancelled.store(true, Ordering::SeqCst);
                 let body = (EXIT_CANCELLED, 0u32);
-                conn.emit_signal(None::<&str>, TID, TX_IFACE, "Finished", &body)
-                    .await
-                    .unwrap();
+                conn.emit_signal(None::<&str>, TID, TX_IFACE, "Finished", &body).await.unwrap();
             }
         }
 
@@ -920,9 +823,7 @@ mod tests {
             async fn finish(&self, conn: &zbus::Connection, asked: &'static str) {
                 self.asked.lock().unwrap().push(asked);
                 let body = (EXIT_SUCCESS, 0u32);
-                conn.emit_signal(None::<&str>, TID, TX_IFACE, "Finished", &body)
-                    .await
-                    .unwrap();
+                conn.emit_signal(None::<&str>, TID, TX_IFACE, "Finished", &body).await.unwrap();
             }
         }
 
@@ -978,9 +879,7 @@ mod tests {
             ) {
                 if self.there {
                     let row = (1u32, "x;1;any;installed", "");
-                    conn.emit_signal(None::<&str>, TID, TX_IFACE, "Package", &row)
-                        .await
-                        .unwrap();
+                    conn.emit_signal(None::<&str>, TID, TX_IFACE, "Package", &row).await.unwrap();
                 }
                 self.finish(conn).await;
             }
@@ -1001,9 +900,7 @@ mod tests {
         impl Removes {
             async fn finish(&self, conn: &zbus::Connection) {
                 let body = (EXIT_SUCCESS, 0u32);
-                conn.emit_signal(None::<&str>, TID, TX_IFACE, "Finished", &body)
-                    .await
-                    .unwrap();
+                conn.emit_signal(None::<&str>, TID, TX_IFACE, "Finished", &body).await.unwrap();
             }
         }
 
@@ -1016,10 +913,7 @@ mod tests {
                 zbus::block_on(async {
                     let services = connect(&bus.1).await;
                     let asked = Arc::<AtomicBool>::default();
-                    let tx = Removes {
-                        there,
-                        asked: asked.clone(),
-                    };
+                    let tx = Removes { there, asked: asked.clone() };
                     reprisebus::testbus::serve(&services, PATH, Daemon).await;
                     reprisebus::testbus::serve(&services, TID, tx).await;
                     services.request_name(NAME).await.unwrap();
@@ -1069,10 +963,7 @@ mod tests {
                 let asked = asked.expect("Cancel was offered").join().unwrap();
                 assert!(asked.is_ok(), "{asked:?}");
                 assert_eq!(shown, [Some(0.1)], "the download's progress showed");
-                assert_eq!(
-                    ended,
-                    Err(Error::Failed("The install was cancelled.".into()))
-                );
+                assert_eq!(ended, Err(Error::Failed("The install was cancelled.".into())));
             });
         }
 

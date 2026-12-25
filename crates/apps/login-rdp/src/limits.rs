@@ -59,17 +59,10 @@ impl fmt::Display for Refusal {
                 write!(f, "{PREAUTH_PER_IP} connections from here are logging in")
             }
             Refusal::SiteLoggingIn => {
-                write!(
-                    f,
-                    "{PREAUTH_PER_SITE} connections from this /48 are logging in"
-                )
+                write!(f, "{PREAUTH_PER_SITE} connections from this /48 are logging in")
             }
             Refusal::BackedOff(left) => {
-                write!(
-                    f,
-                    "a failed logon from here waits {} s more",
-                    left.as_secs_f32().ceil()
-                )
+                write!(f, "a failed logon from here waits {} s more", left.as_secs_f32().ceil())
             }
             Refusal::Paused => f.write_str(
                 "Network Level Authentication is paused after repeated failed passwords",
@@ -123,12 +116,7 @@ impl Drop for Permit {
 
 impl Limits {
     pub fn new(total: usize, per_ip: usize) -> Limits {
-        Limits {
-            total,
-            per_ip,
-            counts: Rc::default(),
-            backed_off: HashMap::new(),
-        }
+        Limits { total, per_ip, counts: Rc::default(), backed_off: HashMap::new() }
     }
 
     pub fn admit(&mut self, ip: IpAddr, now: Instant) -> Result<Permit, Refusal> {
@@ -153,11 +141,7 @@ impl Limits {
         if let Some(site) = site {
             *counts.by_site.entry(site).or_default() += 1;
         }
-        Ok(Permit {
-            counts: self.counts.clone(),
-            ip,
-            site,
-        })
+        Ok(Permit { counts: self.counts.clone(), ip, site })
     }
 
     /// Refuses `ip` until `for_` from `now`, or longer when it is already backed off longer.
@@ -218,9 +202,7 @@ fn now() -> std::time::Instant {
 /// The /48 an IPv6 place belongs to; none for IPv4.
 fn site(place: IpAddr) -> Option<IpAddr> {
     match place {
-        IpAddr::V6(v6) => Some(IpAddr::V6(Ipv6Addr::from_bits(
-            v6.to_bits() & (u128::MAX << 80),
-        ))),
+        IpAddr::V6(v6) => Some(IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 80)))),
         IpAddr::V4(_) => None,
     }
 }
@@ -237,24 +219,16 @@ mod tests {
     fn a_third_connection_from_one_address_while_two_log_in_is_refused() {
         let mut limits = Limits::new(MAX_PREAUTH, PREAUTH_PER_IP);
         let now = Instant::now();
-        let first = limits
-            .admit(ip("192.0.2.1"), now)
-            .expect("the first is admitted");
-        let _second = limits
-            .admit(ip("192.0.2.1"), now)
-            .expect("the second is admitted");
+        let first = limits.admit(ip("192.0.2.1"), now).expect("the first is admitted");
+        let _second = limits.admit(ip("192.0.2.1"), now).expect("the second is admitted");
         assert_eq!(
             limits.admit(ip("::ffff:192.0.2.1"), now).err(),
             Some(Refusal::LoggingIn),
             "an IPv4-mapped address is the same address"
         );
-        limits
-            .admit(ip("192.0.2.2"), now)
-            .expect("another address is admitted");
+        limits.admit(ip("192.0.2.2"), now).expect("another address is admitted");
         drop(first);
-        limits
-            .admit(ip("192.0.2.1"), now)
-            .expect("the third is admitted once the first ends");
+        limits.admit(ip("192.0.2.1"), now).expect("the third is admitted once the first ends");
     }
 
     #[test]
@@ -283,19 +257,13 @@ mod tests {
         let now = Instant::now();
         limits.back_off(ip("192.0.2.1"), Duration::from_secs(4), now);
         assert_eq!(
-            limits
-                .admit(ip("192.0.2.1"), now + Duration::from_secs(1))
-                .err(),
+            limits.admit(ip("192.0.2.1"), now + Duration::from_secs(1)).err(),
             Some(Refusal::BackedOff(Duration::from_secs(3)))
         );
-        limits
-            .admit(ip("192.0.2.2"), now)
-            .expect("another address is admitted");
+        limits.admit(ip("192.0.2.2"), now).expect("another address is admitted");
         limits.back_off(ip("192.0.2.1"), Duration::from_secs(1), now);
         assert!(
-            limits
-                .admit(ip("192.0.2.1"), now + Duration::from_secs(2))
-                .is_err(),
+            limits.admit(ip("192.0.2.1"), now + Duration::from_secs(2)).is_err(),
             "a shorter back-off keeps the longer one"
         );
         limits
@@ -314,9 +282,7 @@ mod tests {
             Some(Refusal::LoggingIn),
             "a third address in the /64 is the same place"
         );
-        limits
-            .admit(ip("2001:db8:0:1::1"), now)
-            .expect("the next /64 is admitted");
+        limits.admit(ip("2001:db8:0:1::1"), now).expect("the next /64 is admitted");
         limits.back_off(ip("2001:db8:0:2::1"), Duration::from_secs(4), now);
         assert_eq!(
             limits.admit(ip("2001:db8:0:2::9"), now).err(),
@@ -332,9 +298,7 @@ mod tests {
         let held: Vec<Permit> = (0..PREAUTH_PER_SITE)
             .map(|i| {
                 let v6 = format!("2001:db8:0:{:x}::1", i / PREAUTH_PER_IP);
-                limits
-                    .admit(ip(&v6), now)
-                    .expect("admitted below the /48's cap")
+                limits.admit(ip(&v6), now).expect("admitted below the /48's cap")
             })
             .collect();
         assert_eq!(
@@ -342,12 +306,8 @@ mod tests {
             Some(Refusal::SiteLoggingIn),
             "another /64 of the same /48 is refused"
         );
-        limits
-            .admit(ip("2001:db8:1::1"), now)
-            .expect("the next /48 is admitted");
-        limits
-            .admit(ip("192.0.2.1"), now)
-            .expect("IPv4 has no /48 cap");
+        limits.admit(ip("2001:db8:1::1"), now).expect("the next /48 is admitted");
+        limits.admit(ip("192.0.2.1"), now).expect("IPv4 has no /48 cap");
         let mapped: Vec<Permit> = (0..=PREAUTH_PER_SITE)
             .map(|i| {
                 limits
@@ -356,8 +316,6 @@ mod tests {
             })
             .collect();
         drop((held, mapped));
-        limits
-            .admit(ip("2001:db8:0:ff::1"), now)
-            .expect("admitted once the /48's connections end");
+        limits.admit(ip("2001:db8:0:ff::1"), now).expect("admitted once the /48's connections end");
     }
 }

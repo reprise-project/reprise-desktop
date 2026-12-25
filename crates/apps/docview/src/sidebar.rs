@@ -80,11 +80,7 @@ impl Viewer {
         let w = self.side_bar.width.min(side_most(self.client(ctx).width));
         let w = (w + explorerbar::SPLITTER_W).min(r.width);
         let frame = Rect::new(r.x, r.y, w, r.height);
-        Some(explorerbar::layout(
-            &self.side_bar,
-            frame,
-            &ctx.theme.controls(),
-        ))
+        Some(explorerbar::layout(&self.side_bar, frame, &ctx.theme.controls()))
     }
 
     pub(crate) fn toggle_side(&mut self, side: Side, ctx: &Ctx) {
@@ -110,10 +106,7 @@ impl Viewer {
         let sizes = &self.doc.as_ref()?.shown;
         let s = self.scale;
         let cm = ctx.theme.controls();
-        let reach = pagecolumn::reach(&Paint {
-            s,
-            ..ctx.theme.paint()
-        });
+        let reach = pagecolumn::reach(&Paint { s, ..ctx.theme.paint() });
         let label = pagecolumn::label_height(ctx.theme.fonts.size_px * s as u32, s);
         let gap = THUMB_GAP * s + reach.top + reach.bottom + SELECTION_PAD * s;
         let lay = |w: i32| pagecolumn::thumbs(sizes, w * s, THUMB * s, label, gap);
@@ -127,12 +120,7 @@ impl Viewer {
         let lay = imageview::layout(&self.thumbs, body, s, &cm);
         self.thumbs.pan(0, 0, &lay);
         let origin = self.thumbs.origin(&lay);
-        Some(Thumbs {
-            lay,
-            col,
-            origin,
-            label,
-        })
+        Some(Thumbs { lay, col, origin, label })
     }
 
     pub(crate) fn reveal_thumb(&mut self, ctx: &Ctx) {
@@ -159,13 +147,7 @@ impl Viewer {
         }
         let body = self.side_layout(ctx)?.body;
         let px = ctx.theme.fonts.size_px;
-        Some(treeview::layout(
-            &self.outline,
-            &ctx.text,
-            px,
-            body,
-            &ctx.theme.controls(),
-        ))
+        Some(treeview::layout(&self.outline, &ctx.text, px, body, &ctx.theme.controls()))
     }
 
     /// Adds an ask to `wants` for each thumbnail in view that is not drawn yet.
@@ -174,10 +156,7 @@ impl Viewer {
             return;
         };
         let px = ctx.theme.fonts.size_px;
-        let flat = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let flat = Paint { s: 1, ..ctx.theme.paint() };
         explorerbar::draw(c, &ctx.text, &flat, &self.side_bar, &bl, px);
         if let Some(tl) = self.outline_layout(ctx) {
             let lit = self.outline.bars.lit();
@@ -188,10 +167,7 @@ impl Viewer {
             return;
         };
         let s = self.scale;
-        let paint = Paint {
-            s,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s, ..ctx.theme.paint() };
         c.fill_rect(t.lay.view, ctx.theme.colors.window);
         let doc = self.doc.as_ref().expect("a document");
         let (sizes, turn) = (&doc.shown, doc.turn);
@@ -206,12 +182,7 @@ impl Viewer {
                 let need = [0, 0, w, h];
                 let picture = self.cache.find(i as u32, scale, need);
                 if picture.is_none() && !self.failed.contains(&(i as u32)) {
-                    wants.push(Ask {
-                        page: i as u32,
-                        scale,
-                        rect: need,
-                        turn,
-                    });
+                    wants.push(Ask { page: i as u32, scale, rect: need, turn });
                 }
                 let picture = picture.map(|p| (&p.canvas, Rect::new(r.x, r.y, w as i32, h as i32)));
                 let current = i == self.current;
@@ -385,22 +356,12 @@ impl Viewer {
         let s = self.scale;
         let logical = |r: Rect| Rect::new(r.x / s, r.y / s, r.width / s, r.height / s);
         let shown: Vec<(usize, Rect)> = (t.shown())
-            .map(|i| {
-                (
-                    i,
-                    logical(moved(t.col.rects[i], t.origin)).intersect(&t.lay.view),
-                )
-            })
+            .map(|i| (i, logical(moved(t.col.rects[i], t.origin)).intersect(&t.lay.view)))
             .collect();
         let title = self.side_bar.title.clone();
-        Some(pagecolumn::access(
-            tree,
-            pane,
-            t.lay.view,
-            &title,
-            &shown,
-            |i| tr!("page-name", number = (i + 1).to_string()),
-        ))
+        Some(pagecolumn::access(tree, pane, t.lay.view, &title, &shown, |i| {
+            tr!("page-name", number = (i + 1).to_string())
+        }))
     }
 }
 
@@ -409,11 +370,7 @@ mod tests {
     use super::*;
 
     fn entry(depth: u8, title: &str, page: Option<u32>) -> Entry {
-        Entry {
-            depth,
-            title: title.into(),
-            page,
-        }
+        Entry { depth, title: title.into(), page }
     }
 
     #[test]
@@ -428,10 +385,7 @@ mod tests {
         assert!(one.has_children && !one.expanded);
         assert_eq!(tv.node(&[0, 0]).unwrap().label, "One.a");
         let deep = tv.node(&[0, 0, 0]).unwrap();
-        assert_eq!(
-            (deep.label.as_str(), deep.id, deep.greyed),
-            ("One.a.i", 2, true)
-        );
+        assert_eq!((deep.label.as_str(), deep.id, deep.greyed), ("One.a.i", 2, true));
         let two = tv.node(&[1]).unwrap();
         assert_eq!((two.id, two.has_children), (3, false));
     }

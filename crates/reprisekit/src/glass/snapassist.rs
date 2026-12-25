@@ -28,12 +28,7 @@ pub fn draw(
     style.draw(canvas, panel, Part::SnapFrame, State::Normal, s);
     let faded = |canvas: &mut Canvas, r: Rect, (color, alpha): (Color, u32)| {
         let mut t = Canvas::new(r.width.max(1) as u32, r.height.max(1) as u32);
-        rounded_fill(
-            &mut t,
-            Rect::new(0, 0, r.width, r.height),
-            RADIUS * s,
-            color,
-        );
+        rounded_fill(&mut t, Rect::new(0, 0, r.width, r.height), RADIUS * s, color);
         canvas.blit_over_faded(r.x, r.y, &t, alpha, 255);
     };
     let bold = style.caption_text.bold;
@@ -85,20 +80,11 @@ mod tests {
         let red = Color::rgb(0xFF, 0, 0);
         let mut icon = Canvas::new(48, 48);
         icon.fill_rect(icon.bounds(), red);
-        let cells = [Cell {
-            title: "Notepad",
-            icon: None,
-            picture: None,
-            stand_in: Some(&icon),
-        }];
+        let cells = [Cell { title: "Notepad", icon: None, picture: None, stand_in: Some(&icon) }];
         let mut c = Canvas::new(480, 400);
         draw(&mut c, &s, &text, 12, &l, &cells, None, None);
         let p = l.pictures[0];
-        assert_eq!(
-            c.get(p.x + p.width / 2, p.y + p.height / 2),
-            red.argb(),
-            "the stand-in"
-        );
+        assert_eq!(c.get(p.x + p.width / 2, p.y + p.height / 2), red.argb(), "the stand-in");
     }
 
     #[test]
@@ -138,12 +124,7 @@ mod tests {
         let l = OverviewLayout::compute_assist(2, Rect::new(0, 0, 480, 400), (960, 800));
         let cells: Vec<Cell> = ["Notepad", "Terminal"]
             .iter()
-            .map(|&title| Cell {
-                title,
-                icon: None,
-                picture: None,
-                stand_in: None,
-            })
+            .map(|&title| Cell { title, icon: None, picture: None, stand_in: None })
             .collect();
         let mut c = Canvas::new(480, 400);
         draw(&mut c, &s, &text, 12, &l, &cells, None, Some(0));

@@ -55,10 +55,7 @@ pub(crate) fn refuses_locks(e: &io::Error) -> bool {
     /// The kernel's own ENOTSUPP, which a share of another share lets through.
     const NOT_SUPPORTED: i32 = 524;
     let errno = e.raw_os_error();
-    matches!(
-        errno,
-        Some(libc::ENOLCK | libc::EOPNOTSUPP | libc::EBADF | NOT_SUPPORTED)
-    )
+    matches!(errno, Some(libc::ENOLCK | libc::EOPNOTSUPP | libc::EBADF | NOT_SUPPORTED))
 }
 
 fn flock_now(file: &File, how: libc::c_int) -> io::Result<()> {

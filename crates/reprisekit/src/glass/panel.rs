@@ -107,11 +107,7 @@ impl Ends {
 
 fn on_cut(rows: &[i32], bottom: bool, x: i32, y: i32, w: i32, h: i32) -> bool {
     let cut = |row: i32| rows.get(row as usize).copied().unwrap_or(0);
-    let cut = if bottom {
-        cut(y).max(cut(h - 1 - y))
-    } else {
-        cut(y)
-    };
+    let cut = if bottom { cut(y).max(cut(h - 1 - y)) } else { cut(y) };
     (0..h).contains(&y) && x >= cut && x < w - cut
 }
 
@@ -167,10 +163,7 @@ pub(super) fn rings_at(corners: Corners, x: i32, y: i32, w: i32, h: i32, d: i32)
     [0, 1, 2].map(|i| {
         let inset = f64::from(i) * k;
         let (x, y) = (f64::from(x) - inset, f64::from(y) - inset);
-        let (w, h) = (
-            f64::from(w) * k - 2.0 * inset,
-            f64::from(h) * k - 2.0 * inset,
-        );
+        let (w, h) = (f64::from(w) * k - 2.0 * inset, f64::from(h) * k - 2.0 * inset);
         let r = (r - f64::from(i)) * k;
         if !square_bottom {
             rounded(x, y, w, h, r)
@@ -215,9 +208,7 @@ pub(crate) fn clip((a, p): (f64, [f64; 3])) -> f64 {
 /// `adds` and `sky_adds` are the colours the sheen adds over the plain glass, from rounded pixels.
 #[cfg(test)]
 pub(crate) fn sheen_share(what: &str, sky_adds: [f64; 3], adds: [f64; 3]) -> f64 {
-    let j = (0..3)
-        .max_by(|&a, &b| sky_adds[a].total_cmp(&sky_adds[b]))
-        .unwrap();
+    let j = (0..3).max_by(|&a, &b| sky_adds[a].total_cmp(&sky_adds[b])).unwrap();
     if sky_adds[j] < 8.0 {
         for i in 0..3 {
             assert!(
@@ -230,10 +221,7 @@ pub(crate) fn sheen_share(what: &str, sky_adds: [f64; 3], adds: [f64; 3]) -> f64
         return 1.0;
     }
     let k = adds[j] / sky_adds[j];
-    assert!(
-        (-0.02..=1.02).contains(&k),
-        "{what}: the sheen's colour at {k:.2} of Sky's"
-    );
+    assert!((-0.02..=1.02).contains(&k), "{what}: the sheen's colour at {k:.2} of Sky's");
     for i in 0..3 {
         assert!(
             (adds[i] - k * sky_adds[i]).abs() <= 2.0,
@@ -298,9 +286,7 @@ impl Panel {
             0.0
         };
         let far = f64::from(w - 1) - x;
-        let ends = self
-            .ends
-            .map_or(0.0, |e| e.at_point(x, y).max(e.at_point(far, y)));
+        let ends = self.ends.map_or(0.0, |e| e.at_point(x, y).max(e.at_point(far, y)));
         down.max(ends)
     }
 
@@ -323,13 +309,7 @@ pub fn draw(p: &Panel, s: &Settings, w: i32, h: i32, d: i32) -> Canvas {
     };
     let re = Recolour::new(s, Surface::Active);
     let glass = Glass::new(s, Surface::Active, p.density);
-    let translucent = Recolour::new(
-        &Settings {
-            transparency: true,
-            ..*s
-        },
-        Surface::Active,
-    );
+    let translucent = Recolour::new(&Settings { transparency: true, ..*s }, Surface::Active);
     let line = |px: u32, k: f64| {
         let (la, lp) = tint::split(translucent.px(px));
         let (pa, pp) = glass.plain;
@@ -341,10 +321,7 @@ pub fn draw(p: &Panel, s: &Settings, w: i32, h: i32, d: i32) -> Canvas {
                 | mix(lp[2], pp[2]),
         )
     };
-    let (outline, light) = (
-        line(art::LINES[0][0], p.lines.0),
-        line(art::LINES[0][1], p.lines.1),
-    );
+    let (outline, light) = (line(art::LINES[0][0], p.lines.0), line(art::LINES[0][1], p.lines.1));
     for y in 0..h * d {
         let fy = centre(y, d);
         let deepen = p.deepen(fy, h);
@@ -356,17 +333,11 @@ pub fn draw(p: &Panel, s: &Settings, w: i32, h: i32, d: i32) -> Canvas {
             let px = match (o, l, g) {
                 _ if o == 0.0 => continue,
                 _ if !(whole(o) && whole(l) && whole(g)) => {
-                    let layers = [
-                        (c.get(cx, cy), 1.0 - o),
-                        (outline, o - l),
-                        (light, l - g),
-                        (glass(), g),
-                    ];
+                    let layers =
+                        [(c.get(cx, cy), 1.0 - o), (outline, o - l), (light, l - g), (glass(), g)];
                     let ch = |sh: u32| {
-                        let v: f64 = layers
-                            .iter()
-                            .map(|&(px, k)| f64::from((px >> sh) & 0xFF) * k)
-                            .sum();
+                        let v: f64 =
+                            layers.iter().map(|&(px, k)| f64::from((px >> sh) & 0xFF) * k).sum();
                         (v.round() as u32).min(255) << sh
                     };
                     ch(24) | ch(16) | ch(8) | ch(0)
@@ -432,27 +403,15 @@ fn rounded_shadow(sh: &Shadow, w: i32, h: i32) -> Canvas {
     let m = sh.margin;
     let (cw, ch) = (w + m.left + m.right, h + m.top + m.bottom);
     let (dx, dy) = sh.offset;
-    let (x0, y0) = (
-        f64::from(m.left) - sh.grow + dx,
-        f64::from(m.top) - sh.grow + dy,
-    );
+    let (x0, y0) = (f64::from(m.left) - sh.grow + dx, f64::from(m.top) - sh.grow + dy);
     let (rw, rh) = (f64::from(w) + 2.0 * sh.grow, f64::from(h) + 2.0 * sh.grow);
     let cov: Vec<f64> = (0..ch)
         .flat_map(|y| (0..cw).map(move |x| (x, y)))
-        .map(|(x, y)| {
-            rounded(
-                f64::from(x) - x0,
-                f64::from(y) - y0,
-                rw,
-                rh,
-                sh.radius + sh.grow,
-            )
-        })
+        .map(|(x, y)| rounded(f64::from(x) - x0, f64::from(y) - y0, rw, rh, sh.radius + sh.grow))
         .collect();
     let reach = (3.0 * sh.sigma).ceil() as i32;
-    let kernel: Vec<f64> = (-reach..=reach)
-        .map(|d| (-f64::from(d * d) / (2.0 * sh.sigma * sh.sigma)).exp())
-        .collect();
+    let kernel: Vec<f64> =
+        (-reach..=reach).map(|d| (-f64::from(d * d) / (2.0 * sh.sigma * sh.sigma)).exp()).collect();
     let total: f64 = kernel.iter().sum();
     let blur = |src: &[f64], step: (i32, i32)| -> Vec<f64> {
         (0..ch)
@@ -490,10 +449,7 @@ impl LightBox {
         };
         let t = ((y - f64::from(inset)) / f64::from((h - 1 - 2 * inset).max(1))).clamp(0.0, 1.0);
         let ((a, p), (b, q)) = (premul(pair.0.0, pair.0.1), premul(pair.1.0, pair.1.1));
-        (
-            a + (b - a) * t,
-            std::array::from_fn(|i| p[i] + (q[i] - p[i]) * t),
-        )
+        (a + (b - a) * t, std::array::from_fn(|i| p[i] + (q[i] - p[i]) * t))
     }
 
     pub(super) fn line_at(&self, y: f64, h: i32) -> Option<Px> {
@@ -532,11 +488,7 @@ pub(crate) fn assert_twice_over(
     skip: impl Fn(i32, i32) -> bool,
 ) {
     let (w, h) = (one.width as i32, one.height as i32);
-    assert_eq!(
-        (two.width as i32, two.height as i32),
-        (2 * w, 2 * h),
-        "{what}: twice the size"
-    );
+    assert_eq!((two.width as i32, two.height as i32), (2 * w, 2 * h), "{what}: twice the size");
     let near = |v: i32, len: i32| {
         let c = centre(v, 2);
         [c.floor() as i32, c.ceil() as i32].map(|n| n.clamp(0, len - 1))
@@ -612,10 +564,7 @@ pub(crate) fn assert_round_corner(
             if dist >= r + 0.71 {
                 assert_eq!(px, 0, "{what} ({x}, {y}): {px:08X} outside the curve");
             } else if dist <= r - 0.71 {
-                assert!(
-                    px >> 24 >= whole,
-                    "{what} ({x}, {y}): {px:08X} inside the curve"
-                );
+                assert!(px >> 24 >= whole, "{what} ({x}, {y}): {px:08X} inside the curve");
             } else {
                 partial.insert(px >> 24);
             }
@@ -671,12 +620,8 @@ mod tests {
         Part::PreviewClose,
         Part::Tooltip,
     ];
-    const KEPT: [Part; 4] = [
-        Part::StartRuleLeft,
-        Part::StartRuleRight,
-        Part::StartJumpRule,
-        Part::StartSearchRule,
-    ];
+    const KEPT: [Part; 4] =
+        [Part::StartRuleLeft, Part::StartRuleRight, Part::StartJumpRule, Part::StartSearchRule];
 
     #[test]
     fn the_style_at_scale_2_paints_start_and_the_popups_at_2_and_their_rules_at_1() {
@@ -720,11 +665,7 @@ mod tests {
             for y in 0..n {
                 for x in 0..n {
                     let px = c.get(x, y);
-                    assert_eq!(
-                        c.get(cw - 1 - x, y),
-                        px,
-                        "{name} ({x}, {y}): left and right"
-                    );
+                    assert_eq!(c.get(cw - 1 - x, y), px, "{name} ({x}, {y}): left and right");
                     let (bl, br) = (c.get(x, ch - 1 - y), c.get(cw - 1 - x, ch - 1 - y));
                     assert_eq!(bl, br, "{name} ({x}, {y}): the bottom corners alike");
                     if name == "Start" {
@@ -751,30 +692,18 @@ mod tests {
         ] {
             let m = p.shadow.map_or(Insets::ZERO, |sh| sh.margin);
             let panel = Rect::new(2 * m.left, 2 * m.top, 2 * w, 2 * h);
-            assert_twice_over(
-                name,
-                &draw(&p, &s, w, h, 1),
-                &draw(&p, &s, w, h, 2),
-                |x, y| in_corner(panel, r, x, y) || beside(panel, x, y),
-            );
+            assert_twice_over(name, &draw(&p, &s, w, h, 1), &draw(&p, &s, w, h, 2), |x, y| {
+                in_corner(panel, r, x, y) || beside(panel, x, y)
+            });
         }
     }
 
     #[test]
     fn with_transparency_off_a_panel_at_scale_2_is_opaque_but_its_corners_edge() {
-        let opaque = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
-        for (name, p, w, h) in popups()
-            .into_iter()
-            .chain([("Start", startpanel::PANEL, 60, 80)])
-        {
+        let opaque = Settings { transparency: false, ..Settings::default() };
+        for (name, p, w, h) in popups().into_iter().chain([("Start", startpanel::PANEL, 60, 80)]) {
             let m = p.shadow.map_or(Insets::ZERO, |sh| sh.margin).scaled(2);
-            let (c, glass) = (
-                draw(&p, &opaque, w, h, 2),
-                draw(&p, &Settings::default(), w, h, 2),
-            );
+            let (c, glass) = (draw(&p, &opaque, w, h, 2), draw(&p, &Settings::default(), w, h, 2));
             for y in 0..c.height as i32 {
                 for x in 0..c.width as i32 {
                     let (px, py) = (x - m.left, y - m.top);
@@ -813,10 +742,7 @@ mod tests {
     }
 
     fn popups() -> [(&'static str, Panel, i32, i32); 2] {
-        [
-            ("Alt+Tab", switcher::PANEL, 448, 138),
-            ("preview", preview::PANEL, 235, 166),
-        ]
+        [("Alt+Tab", switcher::PANEL, 448, 138), ("preview", preview::PANEL, 235, 166)]
     }
 
     fn rubies() -> Vec<Settings> {
@@ -845,14 +771,8 @@ mod tests {
         for (name, p, w, h) in popups() {
             let m = p.shadow.unwrap().margin;
             let from = draw(&p, &sky, w, h, 1);
-            let points = [
-                (w / 2, 3),
-                (4, 6),
-                (w - 5, 6),
-                (w / 2, h / 2),
-                (4, h - 8),
-                (w - 5, h - 8),
-            ];
+            let points =
+                [(w / 2, 3), (4, 6), (w - 5, 6), (w / 2, h / 2), (4, h - 8), (w - 5, h - 8)];
             for s in rubies() {
                 let to = draw(&p, &s, w, h, 1);
                 let what = format!("{name}, {:?} at {}", s.material, s.intensity);
@@ -863,10 +783,7 @@ mod tests {
                     let px = |c: &Canvas| tint::split(c.get(m.left + x, m.top + y));
                     let ((a0, c0), (a1, c1)) = (px(&from), px(&to));
                     let added = a0 - a_sky;
-                    assert!(
-                        a_sky + added < DENSE_CEILING,
-                        "{name} ({x}, {y}): Sky is not capped"
-                    );
+                    assert!(a_sky + added < DENSE_CEILING, "{name} ({x}, {y}): Sky is not capped");
                     if a_s + added > DENSE_CEILING {
                         // The sheen's colour is Sky's, scaled down alike on every channel where one
                         // would pass the alpha.
@@ -899,19 +816,12 @@ mod tests {
     #[test]
     fn no_setting_clips_a_panels_colour() {
         // Before rounding, so `pack` has nothing to clamp.
-        let panels = [("Start", startpanel::PANEL, 411, 480)]
-            .into_iter()
-            .chain(popups());
+        let panels = [("Start", startpanel::PANEL, 411, 480)].into_iter().chain(popups());
         for (name, p, w, h) in panels {
             let mut inputs: Vec<(f64, f64)> = (0..h)
                 .flat_map(|y| (0..w).map(move |x| (x, y)))
                 .filter(|&(x, y)| on_glass(&p, x, y, w, h))
-                .map(|(x, y)| {
-                    (
-                        p.sheen(f64::from(x), f64::from(y), w),
-                        p.deepen(f64::from(y), h),
-                    )
-                })
+                .map(|(x, y)| (p.sheen(f64::from(x), f64::from(y), w), p.deepen(f64::from(y), h)))
                 .collect();
             inputs.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
             inputs.dedup();
@@ -941,12 +851,7 @@ mod tests {
             for color in [Settings::default().color, ruby] {
                 for material in Material::ALL {
                     for intensity in (0..=100).step_by(5) {
-                        let s = Settings {
-                            color,
-                            material,
-                            intensity,
-                            ..Settings::default()
-                        };
+                        let s = Settings { color, material, intensity, ..Settings::default() };
                         let c = draw(&p, &s, w, h, 1);
                         let densest = (0..h)
                             .flat_map(|y| (0..w).map(move |x| (x, y)))
@@ -966,16 +871,10 @@ mod tests {
 
     #[test]
     fn with_transparency_off_the_panel_is_opaque_and_its_shadow_is_not() {
-        let opaque = Settings {
-            transparency: false,
-            ..Settings::default()
-        };
+        let opaque = Settings { transparency: false, ..Settings::default() };
         for (name, p, w, h) in popups() {
             let m = p.shadow.unwrap().margin;
-            let (c, glass) = (
-                draw(&p, &opaque, w, h, 1),
-                draw(&p, &Settings::default(), w, h, 1),
-            );
+            let (c, glass) = (draw(&p, &opaque, w, h, 1), draw(&p, &Settings::default(), w, h, 1));
             for y in 0..c.height as i32 {
                 for x in 0..c.width as i32 {
                     let (px, py) = (x - m.left, y - m.top);
@@ -983,11 +882,7 @@ mod tests {
                     if on == 1.0 {
                         assert_eq!(c.get(x, y) >> 24, 0xFF, "{name}: ({px}, {py}) is opaque");
                     } else if on == 0.0 {
-                        assert_eq!(
-                            c.get(x, y),
-                            glass.get(x, y),
-                            "{name}: ({px}, {py}) the shadow"
-                        );
+                        assert_eq!(c.get(x, y), glass.get(x, y), "{name}: ({px}, {py}) the shadow");
                         assert!(c.get(x, y) >> 24 < 0xFF, "{name}: ({px}, {py}) the shadow");
                     }
                 }
@@ -1032,10 +927,7 @@ mod tests {
         let c = draw(&p, &s, w, h, 1);
         for y in 8..h - 8 {
             let row: Vec<u32> = (2..w - 2).map(|x| c.get(m.left + x, m.top + y)).collect();
-            assert!(
-                row.iter().all(|&px| px == row[0]),
-                "the popup's row {y} is flat"
-            );
+            assert!(row.iter().all(|&px| px == row[0]), "the popup's row {y} is flat");
         }
     }
 }

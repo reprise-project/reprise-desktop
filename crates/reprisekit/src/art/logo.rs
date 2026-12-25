@@ -24,12 +24,7 @@ fn drawn(i: usize) -> &'static [u8] {
         let mut buf = vec![0u8; reader.output_buffer_size().expect("logo mask: size")];
         let info = reader.next_frame(&mut buf).expect("logo mask: png data");
         assert_eq!(
-            (
-                info.color_type,
-                info.bit_depth,
-                info.width as usize,
-                info.height as usize
-            ),
+            (info.color_type, info.bit_depth, info.width as usize, info.height as usize),
             (png::ColorType::Grayscale, png::BitDepth::Eight, size, size),
             "logo mask r{size}.png is not {size}x{size} 8-bit grey",
         );
@@ -43,9 +38,7 @@ pub fn coverage(px: usize) -> Vec<u8> {
         Some(i) => (drawn(i), SIZES[i]),
         None => (drawn(SIZES.len() - 1), SIZES[SIZES.len() - 1]),
     };
-    (0..px * px)
-        .map(|i| src[(i / px) * n / px * n + (i % px) * n / px])
-        .collect()
+    (0..px * px).map(|i| src[(i / px) * n / px * n + (i % px) * n / px]).collect()
 }
 
 pub fn draw(c: &mut Canvas, x: i32, y: i32, px: i32, color: Color) {
@@ -59,11 +52,7 @@ pub fn draw(c: &mut Canvas, x: i32, y: i32, px: i32, color: Color) {
 /// The mask laid out for exactly `px` when there is one, else the ribbon at `px`: a size between
 /// the drawn ones stays smooth instead of sampling a larger mask.
 pub fn coverage_any(px: usize) -> Vec<u8> {
-    if SIZES.contains(&px) {
-        coverage(px)
-    } else {
-        path_coverage(px)
-    }
+    if SIZES.contains(&px) { coverage(px) } else { path_coverage(px) }
 }
 
 /// [`draw`] through [`coverage_any`].
@@ -145,11 +134,8 @@ const RIBBONS: [Ribbon; 4] = [
 fn to_segment((x, y): (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len = dx * dx + dy * dy;
-    let t = if len == 0.0 {
-        0.0
-    } else {
-        (((x - a.0) * dx + (y - a.1) * dy) / len).clamp(0.0, 1.0)
-    };
+    let t =
+        if len == 0.0 { 0.0 } else { (((x - a.0) * dx + (y - a.1) * dy) / len).clamp(0.0, 1.0) };
     (x - a.0 - t * dx).hypot(y - a.1 - t * dy)
 }
 
@@ -196,10 +182,11 @@ pub fn path_coverage(px: usize) -> Vec<u8> {
 const PATHS_KEPT: usize = 8;
 
 fn paint_path(px: usize) -> Vec<u8> {
-    let r = RIBBONS
-        .iter()
-        .find(|r| r.size == px as f64)
-        .unwrap_or(if px < 24 { &RIBBONS[0] } else { &RIBBONS[3] });
+    let r = RIBBONS.iter().find(|r| r.size == px as f64).unwrap_or(if px < 24 {
+        &RIBBONS[0]
+    } else {
+        &RIBBONS[3]
+    });
     let k = r.size / px as f64;
     const N: usize = 8;
     (0..px * px)
@@ -298,10 +285,7 @@ mod tests {
             assert_eq!(m.len(), n * n);
             assert_eq!(m[0], 0, "{n}: top-left clear");
             assert_eq!(m[n * n - 1], 0, "{n}: bottom-right clear");
-            assert!(
-                m.iter().filter(|&&a| a == 255).count() > n * n / 4,
-                "{n}: solid ink"
-            );
+            assert!(m.iter().filter(|&&a| a == 255).count() > n * n / 4, "{n}: solid ink");
         }
     }
 
@@ -309,11 +293,8 @@ mod tests {
     fn the_ribbon_draws_the_same_mark_as_the_masks() {
         for n in [24, 32, 48] {
             let (path, mask) = (path_coverage(n), coverage(n));
-            let off: usize = path
-                .iter()
-                .zip(&mask)
-                .map(|(&a, &b)| usize::from(a.abs_diff(b)))
-                .sum();
+            let off: usize =
+                path.iter().zip(&mask).map(|(&a, &b)| usize::from(a.abs_diff(b))).sum();
             assert!(off < n * n * 26, "{n}: {off} levels off in all");
             assert!(path.iter().filter(|&&a| a == 255).count() > n * n / 4);
             assert_eq!(path[0], 0, "{n}: top-left clear");

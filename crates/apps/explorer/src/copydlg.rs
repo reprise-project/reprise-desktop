@@ -44,15 +44,7 @@ fn accent() -> Color {
 
 impl Progress {
     pub fn new(meter: Arc<Meter>, kind: Kind, from: String, to: String) -> Progress {
-        Progress {
-            meter,
-            kind,
-            from,
-            to,
-            started: Instant::now(),
-            shown: None,
-            parked: false,
-        }
+        Progress { meter, kind, from, to, started: Instant::now(), shown: None, parked: false }
     }
 
     /// A job held on a failure box waits for the answer, so the dialog never maps over the box.
@@ -151,9 +143,7 @@ impl Explorer {
 
     /// What Log Off waits for while a job runs: the first running job's work.
     pub(crate) fn logout_reason(&self) -> Option<String> {
-        let running = [COPY, REMOVE, EXTRACT]
-            .into_iter()
-            .find_map(|w| self.progress(w));
+        let running = [COPY, REMOVE, EXTRACT].into_iter().find_map(|w| self.progress(w));
         running.map(|p| holds_off(p.kind))
     }
 
@@ -233,10 +223,7 @@ impl Explorer {
         let shown = match win {
             COPY => self.put.as_mut().and_then(|p| p.progress.shown.as_mut()),
             EXTRACT => (self.extracting.as_mut()).and_then(|e| e.progress.shown.as_mut()),
-            _ => self
-                .removing
-                .as_mut()
-                .and_then(|r| r.progress.shown.as_mut()),
+            _ => self.removing.as_mut().and_then(|r| r.progress.shown.as_mut()),
         };
         let Some(shown) = shown else {
             return Reply::none();
@@ -257,10 +244,7 @@ impl Explorer {
             }
             Event::CloseRequest => Outcome::Cancel,
             Event::Key(k)
-                if k.mods.alt
-                    && k.utf8
-                        .as_deref()
-                        .is_some_and(|s| s.eq_ignore_ascii_case("d")) =>
+                if k.mods.alt && k.utf8.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("d")) =>
             {
                 shown.cp.toggle_details()
             }
@@ -286,10 +270,7 @@ impl Explorer {
                     p.meter.set_paused(on);
                 }
                 self.progress_tick(win);
-                Reply {
-                    tick: self.progress(win).is_some_and(Progress::ticks),
-                    ..Reply::redraw()
-                }
+                Reply { tick: self.progress(win).is_some_and(Progress::ticks), ..Reply::redraw() }
             }
             Outcome::Cancel => {
                 match win {
@@ -323,19 +304,13 @@ impl Explorer {
     }
 
     pub(crate) fn draw_progress(&mut self, win: WinId, c: &mut reprisekit::raster::Canvas) {
-        let p = Paint {
-            s: 1,
-            ..self.forms.paint()
-        };
+        let p = Paint { s: 1, ..self.forms.paint() };
         let px = self.forms.fonts.size_px;
         let text = &self.dialog_text;
         let shown = match win {
             COPY => self.put.as_mut().and_then(|p| p.progress.shown.as_mut()),
             EXTRACT => (self.extracting.as_mut()).and_then(|e| e.progress.shown.as_mut()),
-            _ => self
-                .removing
-                .as_mut()
-                .and_then(|r| r.progress.shown.as_mut()),
+            _ => self.removing.as_mut().and_then(|r| r.progress.shown.as_mut()),
         };
         if let Some(shown) = shown {
             shown.cp.follow(&p);
@@ -346,9 +321,7 @@ impl Explorer {
     pub(crate) fn access_progress(&self, win: WinId, tree: &mut reprisekit::access::Tree) {
         let p = self.forms.paint();
         if let Some(shown) = self.progress(win).and_then(|p| p.shown.as_ref()) {
-            shown
-                .cp
-                .access(tree, &self.dialog_text, &p, self.forms.fonts.size_px);
+            shown.cp.access(tree, &self.dialog_text, &p, self.forms.fonts.size_px);
         }
     }
 }
@@ -407,10 +380,7 @@ mod tests {
         let mut ex = crate::tests::test_explorer(Place::Folder(dir.clone()), &mut ctx);
         ex.run(Command::Paste, &mut ctx);
         ex.pasted(
-            FileClip {
-                cut: false,
-                paths: vec![reports, home.path().join("b.txt")],
-            },
+            FileClip { cut: false, paths: vec![reports, home.path().join("b.txt")] },
             &mut ctx,
         );
         ex.finish_puts(&mut ctx);
@@ -432,15 +402,9 @@ mod tests {
         p.shown = Some(Shown { cp, focused: false });
         assert_eq!(p.end_note("", 0, None), None, "nothing was copied");
         let failed = ("Can't copy".to_string(), "Sub".to_string());
-        assert_eq!(
-            p.end_note("", 0, Some((&failed.0, &failed.1))),
-            Some(failed.clone())
-        );
+        assert_eq!(p.end_note("", 0, Some((&failed.0, &failed.1))), Some(failed.clone()));
         let note = p.end_note("a.txt", 2, None).expect("a balloon");
-        assert_eq!(
-            note,
-            ("Copied 2 items".into(), "'a.txt' and 1 more to Sub".into())
-        );
+        assert_eq!(note, ("Copied 2 items".into(), "'a.txt' and 1 more to Sub".into()));
     }
 
     fn shown(ex: &crate::Explorer) -> &Status {
@@ -460,12 +424,7 @@ mod tests {
     }
 
     fn press(sym: u32) -> Event {
-        Event::Key(KeyInput {
-            sym,
-            utf8: None,
-            mods: Mods::default(),
-            edit: None,
-        })
+        Event::Key(KeyInput { sym, utf8: None, mods: Mods::default(), edit: None })
     }
 
     /// Alt with `c`: the access key of the button whose label underlines it.
@@ -473,10 +432,7 @@ mod tests {
         Event::Key(KeyInput {
             sym: c as u32,
             utf8: Some(c.into()),
-            mods: Mods {
-                alt: true,
-                ..Mods::default()
-            },
+            mods: Mods { alt: true, ..Mods::default() },
             edit: Some(EditKey::Insert(c.into())),
         })
     }
@@ -493,17 +449,9 @@ mod tests {
             "a job held on its box stays on it when paused"
         );
         let skipped = ex.event(ex.dialog_win(), press(keysym::RETURN), &mut ctx);
-        assert_eq!(
-            skipped.tick_wins,
-            [COPY],
-            "Skip lets the window read the job"
-        );
+        assert_eq!(skipped.tick_wins, [COPY], "Skip lets the window read the job");
         tick_till_still(&mut ex, &mut ctx, true);
-        assert_eq!(
-            shown(&ex).bytes,
-            SKIPPED,
-            "the window counts the skipped file's bytes"
-        );
+        assert_eq!(shown(&ex).bytes, SKIPPED, "the window counts the skipped file's bytes");
         let p = &ex.put.as_ref().expect("the paste").progress;
         assert_eq!(
             *shown(&ex),
@@ -520,26 +468,17 @@ mod tests {
         let resumed = ex.event(COPY, alt('r'), &mut ctx);
         assert!(resumed.tick, "Resume sets the window ticking");
         ex.finish_puts(&mut ctx);
-        assert!(
-            home.path().join("inbox/b.txt").exists(),
-            "the paste went on"
-        );
+        assert!(home.path().join("inbox/b.txt").exists(), "the paste went on");
     }
 
     #[test]
     fn cancel_on_a_paused_jobs_window_sets_it_ticking_and_ends_the_job() {
         let (home, mut ctx, mut ex) = paused_past_its_box();
         let cancelled = ex.event(COPY, press(keysym::ESCAPE), &mut ctx);
-        assert!(
-            cancelled.tick || cancelled.tick_wins == [COPY],
-            "Cancel sets the window ticking"
-        );
+        assert!(cancelled.tick || cancelled.tick_wins == [COPY], "Cancel sets the window ticking");
         ex.finish_puts(&mut ctx);
         assert!(ex.put.is_none(), "the paste ended");
-        assert!(
-            !home.path().join("inbox/b.txt").exists(),
-            "nothing more was pasted"
-        );
+        assert!(!home.path().join("inbox/b.txt").exists(), "nothing more was pasted");
     }
 
     #[test]

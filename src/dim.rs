@@ -36,8 +36,7 @@ impl Shade {
     }
 
     pub fn fading(&self, now: Instant, fade: Duration) -> bool {
-        self.since
-            .is_some_and(|t| !fade.is_zero() && now.saturating_duration_since(t) < fade)
+        self.since.is_some_and(|t| !fade.is_zero() && now.saturating_duration_since(t) < fade)
     }
 
     /// Head for `to` in `tint` from wherever the shade is now; whether anything is new. A shade
@@ -84,10 +83,7 @@ fn root(state: &State, w: WindowId) -> WindowId {
     at
 }
 
-const BLACK: Tint = Tint {
-    rgb: [0.0; 3],
-    veil: false,
-};
+const BLACK: Tint = Tint { rgb: [0.0; 3], veil: false };
 
 /// The tint and alpha `w`'s shade heads for, the focused window's family having root `bright`.
 fn target(state: &State, w: WindowId, bright: Option<WindowId>) -> (Tint, f32) {
@@ -115,11 +111,7 @@ fn target(state: &State, w: WindowId, bright: Option<WindowId>) -> (Tint, f32) {
 /// pictures while it is the veil. Fades with `[effects] window_animation`, else snaps.
 pub fn frame(state: &mut State) {
     let now = Instant::now();
-    let fade = if state.config.effects.window_animation {
-        FADE
-    } else {
-        Duration::ZERO
-    };
+    let fade = if state.config.effects.window_animation { FADE } else { Duration::ZERO };
     let off = |w: &crate::window::Window| {
         w.dim_shade.to == 0.0 && !state.scene.enabled(w.dim) && !w.not_responding
     };
@@ -127,9 +119,8 @@ pub fn frame(state: &mut State) {
         return;
     }
     let bright = state.focused.map(|f| root(state, f));
-    let targets: Vec<(WindowId, (Tint, f32))> = (state.windows.iter())
-        .map(|w| (w.id, target(state, w.id, bright)))
-        .collect();
+    let targets: Vec<(WindowId, (Tint, f32))> =
+        (state.windows.iter()).map(|w| (w.id, target(state, w.id, bright))).collect();
     let mut redraw = Vec::new();
     let mut pictures = Vec::new();
     for (w, (tint, to)) in targets {
@@ -208,20 +199,12 @@ mod tests {
         assert_eq!(shade(&h, a.id), None, "the focused window is untouched");
         assert_eq!(shade(&h, b.id), Some(0.2));
         assert_eq!(shade(&h, d.id), Some(0.2));
-        let size = h
-            .state
-            .scene
-            .rect_size(h.state.win(b.id).unwrap().dim)
-            .unwrap();
+        let size = h.state.scene.rect_size(h.state.win(b.id).unwrap().dim).unwrap();
         assert_eq!((size.w, size.h), (300, 150), "the client area");
         h.state.focus_window(d.id);
         frame(&mut h.state);
         assert_eq!(shade(&h, a.id), Some(0.2));
-        assert_eq!(
-            shade(&h, b.id),
-            None,
-            "a focused dialog keeps its parent bright"
-        );
+        assert_eq!(shade(&h, b.id), None, "a focused dialog keeps its parent bright");
         assert_eq!(shade(&h, d.id), None);
         h.state.set_fullscreen(a.id, true);
         frame(&mut h.state);
@@ -262,10 +245,8 @@ mod tests {
                     icon: None,
                     tabbed: false,
                 };
-                let (text, caption) = (
-                    text.for_output(s),
-                    caption.as_deref().unwrap_or(&text).for_output(s),
-                );
+                let (text, caption) =
+                    (text.for_output(s), caption.as_deref().unwrap_or(&text).for_output(s));
                 reprisekit::look::draw_frame(&mut frame, &theme, text, caption, &g, &state);
                 c.blit_over(0, 0, &frame);
                 let client = g.client;
@@ -287,10 +268,7 @@ mod tests {
     #[test]
     fn a_new_colour_waits_for_the_old_to_fade_out_and_a_fade_out_keeps_its_colour() {
         let t0 = Instant::now();
-        let white = Tint {
-            rgb: [1.0; 3],
-            veil: true,
-        };
+        let white = Tint { rgb: [1.0; 3], veil: true };
         let mut s = Shade::default();
         s.aim(BLACK, 0.2, t0, FADE);
         let t1 = t0 + FADE;

@@ -43,9 +43,7 @@ impl ShortcutsState {
 
     pub fn count_for_client(&self, resource: &impl Resource) -> usize {
         let id = resource.id();
-        (self.objects.iter())
-            .filter(|o| o.resource.id().same_client_as(&id))
-            .count()
+        (self.objects.iter()).filter(|o| o.resource.id().same_client_as(&id)).count()
     }
 
     pub fn live(&self, entries: &[GlobalShortcut]) -> Vec<GlobalBind> {
@@ -79,12 +77,7 @@ fn live_binds(entries: &[GlobalShortcut], held: impl Fn(&str) -> bool) -> Vec<Gl
         .filter(|e| held(&e.app))
         .filter_map(|e| {
             let (mods, keysym) = e.chord?;
-            Some(GlobalBind {
-                mods,
-                keysym,
-                app: e.app.clone(),
-                id: e.id.clone(),
-            })
+            Some(GlobalBind { mods, keysym, app: e.app.clone(), id: e.id.clone() })
         })
         .collect()
 }
@@ -124,20 +117,13 @@ mod tests {
         let old = [g("a", "x", "F9"), g("b", "y", "F10")];
         let new = [g("a", "x", "F9"), g("b", "y", "F11"), g("c", "z", "")];
         assert_eq!(changed_apps(&old, &new), ["b", "c"]);
-        assert_eq!(
-            changed_apps(&new, &old),
-            ["b", "c"],
-            "an app whose entries went counts too"
-        );
+        assert_eq!(changed_apps(&new, &old), ["b", "c"], "an app whose entries went counts too");
         assert!(changed_apps(&old, &old).is_empty());
     }
 
     #[test]
     fn only_held_apps_with_a_chord_bind_keys() {
-        let chord = |e: GlobalShortcut, c| GlobalShortcut {
-            chord: Some(c),
-            ..e
-        };
+        let chord = |e: GlobalShortcut, c| GlobalShortcut { chord: Some(c), ..e };
         let entries = [
             chord(g("talk", "ptt", "Pause"), (0, 0xff13)),
             g("talk", "mute", ""),
@@ -146,12 +132,7 @@ mod tests {
         let binds = live_binds(&entries, |app| app == "talk");
         assert_eq!(
             binds,
-            [GlobalBind {
-                mods: 0,
-                keysym: 0xff13,
-                app: "talk".into(),
-                id: "ptt".into(),
-            }]
+            [GlobalBind { mods: 0, keysym: 0xff13, app: "talk".into(), id: "ptt".into() }]
         );
         assert!(live_binds(&entries, |_| false).is_empty());
     }

@@ -16,10 +16,7 @@ pub fn decode_picture(bytes: &[u8]) -> Result<(DynamicImage, Orientation), Strin
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| NOT_A_PICTURE.to_string())?;
-    if !matches!(
-        reader.format(),
-        Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp)
-    ) {
+    if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Bmp)) {
         return Err(NOT_A_PICTURE.into());
     }
     let mut limits = image::Limits::default();

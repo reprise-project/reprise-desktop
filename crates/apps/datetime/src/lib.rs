@@ -67,9 +67,7 @@ struct DateTimeApp {
 }
 
 fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 fn now() -> Local {
@@ -149,9 +147,7 @@ fn work_out_offsets(
 fn start_ticker(waker: repriseapp::Waker) {
     std::thread::spawn(move || {
         loop {
-            let into = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.subsec_nanos());
+            let into = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
             std::thread::sleep(Duration::from_nanos(u64::from(1_000_000_000 - into)));
             waker.wake();
         }
@@ -162,10 +158,8 @@ impl DateTimeApp {
     fn ensure(&mut self) -> &mut Sheet {
         if self.sheet.is_none() {
             let now = now();
-            let regional = regional_line(
-                &reprisefs::locale::time_locale(),
-                (now.year, now.month, now.day),
-            );
+            let regional =
+                regional_line(&reprisefs::locale::time_locale(), (now.year, now.month, now.day));
             let mut s = Sheet::new(
                 &self.system,
                 &self.zones,
@@ -212,10 +206,7 @@ impl DateTimeApp {
                 a.then = Then::Leave;
                 Reply::none()
             }
-            None => Reply {
-                quit: true,
-                ..Reply::none()
-            },
+            None => Reply { quit: true, ..Reply::none() },
         }
     }
 
@@ -260,10 +251,7 @@ impl DateTimeApp {
                 }
             }
         }
-        if let Some(zone) = self
-            .zones_moved
-            .as_ref()
-            .and_then(|rx| rx.try_iter().last())
+        if let Some(zone) = self.zones_moved.as_ref().and_then(|rx| rx.try_iter().last())
             && zone != self.system.zone
         {
             self.system.zone = zone;
@@ -275,11 +263,7 @@ impl DateTimeApp {
             s.tick(now());
             write_lines(s);
         }
-        Reply {
-            redraw: true,
-            quit: self.quit,
-            ..Reply::none()
-        }
+        Reply { redraw: true, quit: self.quit, ..Reply::none() }
     }
 }
 
@@ -341,10 +325,7 @@ impl App for DateTimeApp {
         }
         let mut reply = self.dispatch(win, ev, ctx);
         let wide = self.sheet.as_ref().map_or(0, |s| s.sheet.bar_room());
-        let size = self
-            .forms
-            .text
-            .size((sheet::CLIENT.0 + wide, sheet::CLIENT.1));
+        let size = self.forms.text.size((sheet::CLIENT.0 + wide, sheet::CLIENT.1));
         reply.ask_size(&mut self.asked, size);
         reply
     }
@@ -362,10 +343,7 @@ impl App for DateTimeApp {
         propsheet::draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
+            &Paint { s: 1, ..forms.paint() },
             &s.sheet,
             true,
             forms.fonts.size_px,
@@ -473,10 +451,7 @@ mod tests {
     ) -> (DateTimeApp, Sender<Applied>) {
         pick(app.ensure());
         let (tx, rx) = channel();
-        app.applying = Some(Applying {
-            result: rx,
-            then: Then::Stay,
-        });
+        app.applying = Some(Applying { result: rx, then: Then::Stay });
         (app, tx)
     }
 
@@ -487,11 +462,7 @@ mod tests {
             "Regional format: xx_NOPE.UTF-8, 9/24/2026"
         );
         for c in ["C", "C.UTF-8", "C.utf8", "POSIX"] {
-            assert_eq!(
-                regional_format(c, "09/24/26"),
-                "Regional format: C, 09/24/26",
-                "{c}"
-            );
+            assert_eq!(regional_format(c, "09/24/26"), "Regional format: C, 09/24/26", "{c}");
         }
         if reprisefs::region::loads("hu_HU.UTF-8") {
             assert_eq!(
@@ -512,14 +483,8 @@ mod tests {
         let mut feb1 = reprisefs::locale::localtime(0);
         (feb1.tm_year, feb1.tm_mon, feb1.tm_mday) = (127, 1, 1);
         let written = reprisefs::locale::short_date(&feb1);
-        assert_eq!(
-            regional_line("C", (2027, 2, 1)),
-            format!("Regional format: C, {written}")
-        );
-        assert_ne!(
-            regional_line("C", (2027, 2, 2)),
-            regional_line("C", (2027, 2, 1))
-        );
+        assert_eq!(regional_line("C", (2027, 2, 1)), format!("Regional format: C, {written}"));
+        assert_ne!(regional_line("C", (2027, 2, 2)), regional_line("C", (2027, 2, 1)));
     }
 
     #[test]
@@ -536,10 +501,7 @@ mod tests {
     }
 
     fn ok() -> Outcome {
-        Outcome::ApplyAndClose(sheet::Change {
-            ntp: Some(true),
-            ..Default::default()
-        })
+        Outcome::ApplyAndClose(sheet::Change { ntp: Some(true), ..Default::default() })
     }
 
     #[test]
@@ -554,8 +516,7 @@ mod tests {
     fn ok_pressed_while_an_apply_waits_stays_with_the_error_when_it_fails() {
         let (mut app, tx) = applying();
         let _ = app.answer(ok());
-        tx.send(Err((timedate::Failure::Text("no timedated".into()), None)))
-            .unwrap();
+        tx.send(Err((timedate::Failure::Text("no timedated".into()), None))).unwrap();
         assert!(!app.wake().quit);
         assert!(app.error.is_shown());
     }
@@ -563,20 +524,11 @@ mod tests {
     const ZONES: [&str; 3] = ["Asia/Tokyo", "Europe/Budapest", "Europe/London"];
 
     fn budapest(ntp: bool) -> System {
-        System {
-            zone: "Europe/Budapest".into(),
-            ntp,
-            can_ntp: true,
-            ..System::default()
-        }
+        System { zone: "Europe/Budapest".into(), ntp, can_ntp: true, ..System::default() }
     }
 
     fn on(system: System) -> DateTimeApp {
-        DateTimeApp {
-            system,
-            zones: ZONES.map(String::from).to_vec(),
-            ..DateTimeApp::default()
-        }
+        DateTimeApp { system, zones: ZONES.map(String::from).to_vec(), ..DateTimeApp::default() }
     }
 
     fn changed(s: &mut Sheet, tab: usize, id: &'static str) {
@@ -608,16 +560,12 @@ mod tests {
         assert_eq!(picked.ntp, Some(false));
         assert!(picked.time.is_some());
         let _ = app.answer(Outcome::Apply(picked.clone()));
-        tx.send(Err((timedate::Failure::Dismissed, Some(budapest(true)))))
-            .unwrap();
+        tx.send(Err((timedate::Failure::Dismissed, Some(budapest(true))))).unwrap();
         assert!(!app.wake().quit);
         assert!(!app.error.is_shown(), "a dismissal tells nothing");
         let s = app.ensure();
         assert_eq!(s.change(), picked, "the zone, the box and the time stay");
-        assert_eq!(
-            s.event(propsheet::Event::Ok),
-            Outcome::ApplyAndClose(picked)
-        );
+        assert_eq!(s.event(propsheet::Event::Ok), Outcome::ApplyAndClose(picked));
     }
 
     #[test]
@@ -636,33 +584,19 @@ mod tests {
             assert_eq!(s.sheet.pages[TAB_DATE].checked("ntp"), Some(false));
             assert_eq!(
                 s.change(),
-                sheet::Change {
-                    zone: Some("Asia/Tokyo".into()),
-                    ..Default::default()
-                },
+                sheet::Change { zone: Some("Asia/Tokyo".into()), ..Default::default() },
                 "network time turned off elsewhere is no pick"
             );
         }
 
         let (mut app, tx) = applying_on(on(budapest(true)), untick_ntp);
-        let outside = System {
-            zone: "Europe/London".into(),
-            auto_zone: true,
-            ..budapest(true)
-        };
-        tx.send(Err((timedate::Failure::Dismissed, Some(outside))))
-            .unwrap();
+        let outside = System { zone: "Europe/London".into(), auto_zone: true, ..budapest(true) };
+        tx.send(Err((timedate::Failure::Dismissed, Some(outside)))).unwrap();
         let _ = app.wake();
         let s = app.ensure();
         assert_eq!(s.pending_zone(), "Europe/London");
         assert_eq!(s.sheet.pages[TAB_ZONE].checked("auto"), Some(true));
-        assert_eq!(
-            s.change(),
-            sheet::Change {
-                ntp: Some(false),
-                ..Default::default()
-            }
-        );
+        assert_eq!(s.change(), sheet::Change { ntp: Some(false), ..Default::default() });
     }
 
     #[test]
@@ -670,13 +604,9 @@ mod tests {
         let (mut app, tx) = applying();
         app.event(MAIN, Event::Focus(true), &mut test_ctx());
         let error = reprisekit::art::standin::draw(&["dialog-error"], 32, 1);
-        tx.send(Err((timedate::Failure::Text("no timedated".into()), None)))
-            .unwrap();
+        tx.send(Err((timedate::Failure::Text("no timedated".into()), None))).unwrap();
         let _ = app.wake();
-        assert_eq!(
-            app.error.shown().and_then(|b| b.fields.icon.clone()),
-            Some(error)
-        );
+        assert_eq!(app.error.shown().and_then(|b| b.fields.icon.clone()), Some(error));
     }
 
     #[test]
@@ -685,8 +615,7 @@ mod tests {
         let (mut app, tx) = applying();
         assert!(!app.event(MAIN, Event::CloseRequest, &mut ctx).quit);
         assert!(!app.wake().quit, "nothing landed yet");
-        tx.send(Err((timedate::Failure::Text("no timedated".into()), None)))
-            .unwrap();
+        tx.send(Err((timedate::Failure::Text("no timedated".into()), None))).unwrap();
         assert!(!app.wake().quit, "a failure is told");
         assert!(app.error.is_shown());
 

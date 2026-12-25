@@ -81,18 +81,10 @@ impl Reader {
     fn turn(&self, on: bool) {
         zbus::block_on(async {
             let server = self.conn.object_server();
-            let status = server
-                .interface::<_, Status>("/org/a11y/bus")
-                .await
-                .unwrap();
+            let status = server.interface::<_, Status>("/org/a11y/bus").await.unwrap();
             status.get_mut().await.0 = on;
             let emitter = status.signal_emitter();
-            status
-                .get()
-                .await
-                .is_enabled_changed(emitter)
-                .await
-                .unwrap();
+            status.get().await.is_enabled_changed(emitter).await.unwrap();
         });
     }
 
@@ -117,13 +109,7 @@ fn event(m: &zbus::Message) -> Option<String> {
     if header.interface()? == "org.a11y.atspi.Event.Window" {
         return (member != "Create").then_some(member);
     }
-    type Body = (
-        String,
-        i32,
-        i32,
-        OwnedVariant,
-        HashMap<String, OwnedVariant>,
-    );
+    type Body = (String, i32, i32, OwnedVariant, HashMap<String, OwnedVariant>);
     let (state, on, ..) = m.body().deserialize::<Body>().ok()?;
     (member == "StateChanged" && state == "focused" && on == 1).then_some(state)
 }
@@ -153,10 +139,7 @@ fn in_child(name: &str, bus: &Bus) {
         .unwrap();
     let said = String::from_utf8_lossy(&out.stdout);
     let failed = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        out.status.success() && said.contains("1 passed"),
-        "{said}{failed}"
-    );
+    assert!(out.status.success() && said.contains("1 passed"), "{said}{failed}");
 }
 
 /// The test session leaves its bus at the runtime folder's empty `bus`.

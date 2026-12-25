@@ -54,11 +54,7 @@ impl State {
             }
             return None;
         }
-        let same = self
-            .dialogs
-            .views
-            .iter()
-            .position(|v| v.dialog.identity() == d.identity());
+        let same = self.dialogs.views.iter().position(|v| v.dialog.identity() == d.identity());
         match same {
             Some(i) => {
                 let v = &mut self.dialogs.views[i];
@@ -158,26 +154,19 @@ impl State {
                 ),
             },
             Placement::CenterAs(h) => crate::window::keep_inside(
-                (
-                    area.x + (area.width - layout.size.0) / 2,
-                    area.y + (area.height - h) / 2,
-                ),
+                (area.x + (area.width - layout.size.0) / 2, area.y + (area.height - h) / 2),
                 layout.size,
                 area,
             ),
             Placement::UpperThird => {
                 let b = self.layout_box(Some(&out));
-                (
-                    b.x + (b.width - layout.size.0) / 2,
-                    b.y + (b.height - layout.size.1) / 3,
-                )
+                (b.x + (b.width - layout.size.0) / 2, b.y + (b.height - layout.size.1) / 3)
             }
         };
         let welcome = matches!(d.style, Style::Welcome(_));
         let sound = (d.icon.as_deref()).and_then(repriseaudio::sounds::Event::of_box_icon);
         let tree = self.scene.tree_create(self.layers.menu);
-        self.scene
-            .set_data(tree, Some(SceneOwner::Dialog(self.dialogs.views.len())));
+        self.scene.set_data(tree, Some(SceneOwner::Dialog(self.dialogs.views.len())));
         // Only `content` shows in the backdrop.
         let content = self.scene.buffer_create(tree);
         let glass_tree = self.scene.tree_create(tree);
@@ -241,10 +230,7 @@ impl State {
         self.flip_join();
         // A still pointer gets no motion, so what lay under it (a desktop icon's tip) keeps the hover.
         if self.pointer_free() {
-            self.owe_repoint(
-                smithay::backend::input::InputTime::now(),
-                std::time::Duration::ZERO,
-            );
+            self.owe_repoint(smithay::backend::input::InputTime::now(), std::time::Duration::ZERO);
         }
         Some(id)
     }
@@ -252,12 +238,7 @@ impl State {
     /// Every output's box and scale, which a Welcome panel's stills were taken at.
     fn screen_layout(&self) -> Vec<(Rect, f64)> {
         (self.scene.outputs().iter())
-            .map(|o| {
-                (
-                    self.layout_box(Some(o)),
-                    o.current_scale().fractional_scale(),
-                )
-            })
+            .map(|o| (self.layout_box(Some(o)), o.current_scale().fractional_scale()))
             .collect()
     }
 
@@ -289,8 +270,7 @@ impl State {
                     s.scene.lower_to_bottom(node);
                     crate::glass::leave_out(&mut s.scene, node);
                     s.scene.set_position(node, b.x - x, b.y - y);
-                    s.scene
-                        .buffer_set_dest_size(node, Some((b.width, b.height).into()));
+                    s.scene.buffer_set_dest_size(node, Some((b.width, b.height).into()));
                     Some(node)
                 })
                 .collect()
@@ -372,19 +352,13 @@ impl State {
 
     /// Puts dialog `index` with its family (`raise_order`) on top; whether that moved any.
     fn raise_family(&mut self, index: usize) -> bool {
-        let links: Vec<(u64, Option<u64>)> = self
-            .dialogs
-            .views
-            .iter()
-            .map(|v| (v.id, v.parent))
-            .collect();
+        let links: Vec<(u64, Option<u64>)> =
+            self.dialogs.views.iter().map(|v| (v.id, v.parent)).collect();
         let order = raise_order(&links, index);
         let first_moved = order.iter().enumerate().position(|(k, &i)| k != i);
         if let Some(first) = first_moved {
-            let mut old: Vec<Option<DialogView>> = std::mem::take(&mut self.dialogs.views)
-                .into_iter()
-                .map(Some)
-                .collect();
+            let mut old: Vec<Option<DialogView>> =
+                std::mem::take(&mut self.dialogs.views).into_iter().map(Some).collect();
             self.dialogs.views = order.iter().filter_map(|&i| old[i].take()).collect();
             self.renumber_dialogs();
             for i in first..self.dialogs.views.len() {
@@ -421,19 +395,12 @@ impl State {
 
     /// The active dialog: the top one while it has the keyboard. Its task button draws pushed in.
     pub fn active_dialog_id(&self) -> Option<u64> {
-        self.dialogs
-            .views
-            .last()
-            .filter(|_| self.dialog_has_keyboard())
-            .map(|v| v.id)
+        self.dialogs.views.last().filter(|_| self.dialog_has_keyboard()).map(|v| v.id)
     }
 
     /// Whether the top dialog is a Welcome panel, which keeps the keyboard even from Alt+Tab.
     pub fn dialog_is_modal(&self) -> bool {
-        self.dialogs
-            .views
-            .last()
-            .is_some_and(|v| matches!(v.dialog.style, Style::Welcome(_)))
+        self.dialogs.views.last().is_some_and(|v| matches!(v.dialog.style, Style::Welcome(_)))
     }
 
     /// After the stack or keyboard changed: a dialog that took the keyboard closes the clock's
@@ -482,9 +449,7 @@ impl State {
 
     /// Keep the underlines on the dialog with the keyboard only; whether any others hid.
     fn blur_dialogs_without_keyboard(&mut self) -> bool {
-        let keyboard = self
-            .dialog_has_keyboard()
-            .then(|| self.dialogs.views.len() - 1);
+        let keyboard = self.dialog_has_keyboard().then(|| self.dialogs.views.len() - 1);
         blur_cues_without_keyboard(self.dialogs.views.iter_mut().map(|v| &mut v.cues), keyboard)
     }
 
@@ -625,8 +590,7 @@ impl State {
         ) {
             self.interaction = Interaction::Idle;
         }
-        v.backdrop
-            .set(&mut self.scene, &self.glass, v.glass_tree, None);
+        v.backdrop.set(&mut self.scene, &self.glass, v.glass_tree, None);
         let was = self.scene.outputs_of(v.tree);
         self.scene.destroy(v.tree);
         self.redraw_nodes(was, &[]);
@@ -689,11 +653,7 @@ impl State {
         let v = &self.dialogs.views[index];
         let area = self.usable_area(Some(&v.output));
         let (w, h) = v.layout.size;
-        self.move_dialog(
-            index,
-            area.x + (area.width - w) / 2,
-            area.y + (area.height - h) / 2,
-        );
+        self.move_dialog(index, area.x + (area.width - w) / 2, area.y + (area.height - h) / 2);
         self.redraw_dialog(index);
     }
 

@@ -102,11 +102,7 @@ fn ime() -> String {
 }
 
 fn other(what: &str, value: &str, why: String) -> Setting {
-    Setting::Other {
-        what: what.into(),
-        value: value.into(),
-        why,
-    }
+    Setting::Other { what: what.into(), value: value.into(), why }
 }
 
 /// -1..1 as tenths.
@@ -122,17 +118,11 @@ fn percent(p: f64) -> u32 {
 }
 
 fn on(b: bool) -> String {
-    if b {
-        tr!("import-on")
-    } else {
-        tr!("import-off")
-    }
+    if b { tr!("import-on") } else { tr!("import-off") }
 }
 
 fn label(choices: &Choices, v: &str) -> String {
-    (choices.iter())
-        .find(|(name, _)| *name == v)
-        .map_or_else(|| v.to_string(), |(_, l)| l())
+    (choices.iter()).find(|(name, _)| *name == v).map_or_else(|| v.to_string(), |(_, l)| l())
 }
 
 /// "us,de" with ",nodeadkeys" as "us, de (nodeadkeys)".
@@ -171,11 +161,9 @@ impl Setting {
             RepeatRate(_) => tr!("import-key-repeat-rate"),
             RepeatDelay(_) => tr!("import-key-repeat-delay"),
             Speed(d, _) => device(*d, tr!("import-mouse-speed"), tr!("import-touchpad-speed")),
-            Accel(d, _) => device(
-                *d,
-                tr!("import-mouse-acceleration"),
-                tr!("import-touchpad-acceleration"),
-            ),
+            Accel(d, _) => {
+                device(*d, tr!("import-mouse-acceleration"), tr!("import-touchpad-acceleration"))
+            }
             Natural(d, _) => device(
                 *d,
                 tr!("import-mouse-natural-scrolling"),
@@ -274,11 +262,9 @@ impl Setting {
             Wallpaper { .. } if s.wallpaper.is_empty() => tr!("import-none"),
             // A built-in picture always fills the screen.
             Wallpaper { .. } if s.wallpaper.starts_with("reprise:") => s.wallpaper.clone(),
-            Wallpaper { .. } => format!(
-                "{} ({})",
-                s.wallpaper,
-                label(POSITIONS, &s.wallpaper_position)
-            ),
+            Wallpaper { .. } => {
+                format!("{} ({})", s.wallpaper, label(POSITIONS, &s.wallpaper_position))
+            }
             Dark(_) => on(welcome::dark(s)),
             Layouts { .. } => layouts_text(&s.kb_layout, &s.kb_variant),
             KbModel(_) if s.kb_model.is_empty() => tr!("pages-input-model-default"),
@@ -307,11 +293,9 @@ impl Setting {
             NightLight(_) => on(s.nl_enabled),
             NightTemperature(_) => tr!("import-kelvin", n = s.nl_temperature.to_string()),
             NightSchedule(_) if s.nl_schedule == "sun" => tr!("import-sunset-to-sunrise"),
-            NightSchedule(_) => tr!(
-                "import-night-range",
-                from = s.nl_from.to_string(),
-                to = s.nl_to.to_string()
-            ),
+            NightSchedule(_) => {
+                tr!("import-night-range", from = s.nl_from.to_string(), to = s.nl_to.to_string())
+            }
             CursorTheme(_) if s.cursor_theme.is_empty() => tr!("import-the-sessions"),
             CursorTheme(_) => s.cursor_theme.clone(),
             CursorSize(_) if s.cursor_size == 0 => tr!("import-the-sessions"),
@@ -344,11 +328,7 @@ pub struct Live {
 impl Live {
     pub fn new() -> Live {
         let (apps, files) = reprisefs::apps::scan_files(&reprisefs::apps::default_dirs());
-        Live {
-            apps,
-            files,
-            quick: ql::dir(),
-        }
+        Live { apps, files, quick: ql::dir() }
     }
 }
 
@@ -393,10 +373,7 @@ pub struct Plan {
 
 impl Plan {
     pub fn source(&self) -> Source {
-        Source {
-            name: self.name.into(),
-            lines: self.lines.clone(),
-        }
+        Source { name: self.name.into(), lines: self.lines.clone() }
     }
 }
 
@@ -431,12 +408,9 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
     let quick = sys.quick_launch();
     let mut favourites = 0;
     let pinned = Setting::Pinned(true);
-    let found = found.iter().chain(
-        found
-            .iter()
-            .any(|f| matches!(f, Setting::Favourite(_)))
-            .then_some(&pinned),
-    );
+    let found = found
+        .iter()
+        .chain(found.iter().any(|f| matches!(f, Setting::Favourite(_))).then_some(&pinned));
     for f in found {
         let what = f.what();
         match f {
@@ -511,11 +485,7 @@ pub fn plan(name: &'static str, found: &[Setting], config: &str, sys: &dyn Syste
     let (mut lines, writes): (Vec<Line>, Vec<Write>) = changes.into_iter().unzip();
     lines.extend(shortcuts);
     lines.extend(greyed);
-    Plan {
-        name,
-        lines,
-        writes,
-    }
+    Plan { name, lines, writes }
 }
 
 /// Settings go through Settings' model, as Apply would, programs into `quick` after its own. Every
@@ -586,9 +556,7 @@ fn dconf_dump() -> Result<String, Unread> {
 
 fn dumped(dump: &mut Command, wait: Duration) -> Result<String, Unread> {
     use reprisefs::subprocess::{self, Error};
-    dump.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    dump.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     match subprocess::run(dump, wait) {
         Ok(ran) if ran.status.success() => Ok(ran.stdout),
         Ok(ran) => {
@@ -611,9 +579,7 @@ fn dconf_package() -> &'static str {
 }
 
 fn modified(path: &Path) -> SystemTime {
-    std::fs::metadata(path)
-        .and_then(|m| m.modified())
-        .unwrap_or(SystemTime::UNIX_EPOCH)
+    std::fs::metadata(path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH)
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -630,12 +596,7 @@ pub fn find() -> Found {
         return Found::default();
     };
     let config = reprisexdg::config_home().unwrap_or_else(|| home.join(".config"));
-    read(
-        &config,
-        &home.to_string_lossy(),
-        dconf_dump(),
-        dconf_package(),
-    )
+    read(&config, &home.to_string_lossy(), dconf_dump(), dconf_package())
 }
 
 fn read(config: &Path, home: &str, dump: Result<String, Unread>, package: &'static str) -> Found {
@@ -649,10 +610,7 @@ fn read(config: &Path, home: &str, dump: Result<String, Unread>, package: &'stat
     found.push((modified(&config.join("kdeglobals")), "Plasma", s));
     found.retain(|(_, _, s)| !s.is_empty());
     found.sort_by_key(|(when, ..)| std::cmp::Reverse(*when));
-    Found {
-        desktops: found.into_iter().map(|(_, n, s)| (n, s)).collect(),
-        dconf_missing,
-    }
+    Found { desktops: found.into_iter().map(|(_, n, s)| (n, s)).collect(), dconf_missing }
 }
 
 #[cfg(test)]

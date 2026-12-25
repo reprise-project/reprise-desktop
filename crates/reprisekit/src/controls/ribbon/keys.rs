@@ -33,8 +33,7 @@ impl Key {
             keysym::RETURN | keysym::KP_ENTER => Key::Enter,
             keysym::ESCAPE => Key::Escape,
             _ => Key::Char(
-                utf8.and_then(|s| s.chars().next())
-                    .filter(|c| c.is_alphanumeric() || *c == ' ')?,
+                utf8.and_then(|s| s.chars().next()).filter(|c| c.is_alphanumeric() || *c == ' ')?,
             ),
         })
     }
@@ -70,12 +69,7 @@ impl Ribbon {
                 let Some(tab) = tab else { return out };
                 let shown: Vec<(usize, bool)> = match (&self.drawer, self.tips) {
                     (Some(d), Tips::Drawer) => d.groups.iter().map(|(g, _)| (*g, false)).collect(),
-                    _ => l
-                        .groups
-                        .iter()
-                        .enumerate()
-                        .map(|(g, gl)| (g, gl.folded))
-                        .collect(),
+                    _ => l.groups.iter().enumerate().map(|(g, gl)| (g, gl.folded)).collect(),
                 };
                 for (g, folded) in shown {
                     let group = &tab.groups[g];
@@ -177,10 +171,7 @@ impl Ribbon {
         self.typed.extend(c.to_uppercase());
         let typed = self.typed.clone();
         let badges = self.badges(l);
-        let hit = badges
-            .iter()
-            .find(|(_, t)| t.to_uppercase() == typed)
-            .map(|b| b.0);
+        let hit = badges.iter().find(|(_, t)| t.to_uppercase() == typed).map(|b| b.0);
         let any = badges.iter().any(|(_, t)| self.badge_shown(t));
         let Some(t) = hit else {
             if !any {
@@ -236,18 +227,12 @@ impl Ribbon {
                     continue;
                 }
                 match &c.kind {
-                    Kind::Swatches { colors, .. } => {
-                        out.extend((0..colors.len()).map(|k| Target::Command {
-                            group: g,
-                            command: i,
-                            piece: Piece::Swatch(k),
-                        }))
+                    Kind::Swatches { colors, .. } => out.extend((0..colors.len()).map(|k| {
+                        Target::Command { group: g, command: i, piece: Piece::Swatch(k) }
+                    })),
+                    Kind::Split(_) if !c.main => {
+                        out.push(Target::Command { group: g, command: i, piece: Piece::Drop })
                     }
-                    Kind::Split(_) if !c.main => out.push(Target::Command {
-                        group: g,
-                        command: i,
-                        piece: Piece::Drop,
-                    }),
                     _ => out.push(Target::command(g, i)),
                 }
             }
@@ -259,11 +244,7 @@ impl Ribbon {
             return out;
         }
         out.push(Target::App);
-        out.extend(
-            (0..self.quick.len())
-                .filter(|&i| self.quick[i].enabled)
-                .map(Target::Quick),
-        );
+        out.extend((0..self.quick.len()).filter(|&i| self.quick[i].enabled).map(Target::Quick));
         out.extend((0..self.tabs.len()).map(Target::Tab));
         for (g, gl) in l.groups.iter().enumerate() {
             group_stops(g, gl.folded, &mut out);
@@ -282,8 +263,7 @@ impl Ribbon {
             (n > 0).then(|| stops[(at.map_or(-1, |i| i as isize) + d).rem_euclid(n) as usize])
         };
         let opens = |t: Target| {
-            self.target_command(t)
-                .is_some_and(|c| matches!(c.kind, Kind::Menu(_) | Kind::Split(_)))
+            self.target_command(t).is_some_and(|c| matches!(c.kind, Kind::Menu(_) | Kind::Split(_)))
         };
         let to = match k {
             Key::Right | Key::Next => step(1),
@@ -297,20 +277,14 @@ impl Ribbon {
                     self.current = i;
                     return self.enter(l, cx);
                 }
-                stops
-                    .iter()
-                    .copied()
-                    .find(|t| !self.top_row(*t))
-                    .or(Some(f))
+                stops.iter().copied().find(|t| !self.top_row(*t)).or(Some(f))
             }
             Key::Down if opens(f) => {
                 let t = match self.target_command(f).map(|c| &c.kind) {
                     Some(Kind::Split(_)) => match f {
-                        Target::Command { group, command, .. } => Target::Command {
-                            group,
-                            command,
-                            piece: Piece::Drop,
-                        },
+                        Target::Command { group, command, .. } => {
+                            Target::Command { group, command, piece: Piece::Drop }
+                        }
                         t => t,
                     },
                     _ => f,

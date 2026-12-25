@@ -63,11 +63,7 @@ const CROSS_ARM: i32 = 5;
 const CROSS_INK: Color = Color::rgb(0, 0, 0);
 
 pub fn client(dlg: &ColorDlg) -> (i32, i32) {
-    if dlg.expanded() {
-        CLIENT_WIDE
-    } else {
-        CLIENT_NARROW
-    }
+    if dlg.expanded() { CLIENT_WIDE } else { CLIENT_NARROW }
 }
 
 fn blank(id: &'static str, r: Rect) -> Item {
@@ -87,21 +83,9 @@ pub fn form(dlg: &ColorDlg) -> Form {
     let wide = dlg.expanded();
     let mut items = vec![
         Item::label_at(BASIC_LABEL, M, M, WELLS_W, &tr!("colordlg-basic")),
-        blank(
-            BASIC_WELLS,
-            Rect::new(M, BASIC_Y, WELLS_W, CELL_H * BASIC_ROWS as i32),
-        ),
-        Item::label_at(
-            CUSTOM_LABEL,
-            M,
-            CUSTOM_LABEL_Y,
-            WELLS_W,
-            &tr!("colordlg-custom"),
-        ),
-        blank(
-            CUSTOM_WELLS,
-            Rect::new(M, CUSTOM_Y, WELLS_W, CELL_H * CUSTOM_ROWS as i32),
-        ),
+        blank(BASIC_WELLS, Rect::new(M, BASIC_Y, WELLS_W, CELL_H * BASIC_ROWS as i32)),
+        Item::label_at(CUSTOM_LABEL, M, CUSTOM_LABEL_Y, WELLS_W, &tr!("colordlg-custom")),
+        blank(CUSTOM_WELLS, Rect::new(M, CUSTOM_Y, WELLS_W, CELL_H * CUSTOM_ROWS as i32)),
         Item::button(
             DEFINE,
             Rect::new(M, DEFINE_Y, WELLS_W, BUTTON_H),
@@ -109,13 +93,7 @@ pub fn form(dlg: &ColorDlg) -> Form {
             !wide,
             false,
         ),
-        Item::button(
-            OK,
-            Rect::new(M, BUTTONS_Y, BUTTON_W, BUTTON_H),
-            &tr!("ok"),
-            true,
-            true,
-        ),
+        Item::button(OK, Rect::new(M, BUTTONS_Y, BUTTON_W, BUTTON_H), &tr!("ok"), true, true),
         Item::button(
             CANCEL,
             Rect::new(M + BUTTON_W + 6, BUTTONS_Y, BUTTON_W, BUTTON_H),
@@ -129,14 +107,8 @@ pub fn form(dlg: &ColorDlg) -> Form {
         let c = dlg.color();
         items.extend([
             blank(FIELD, Rect::new(RIGHT_X, M, FIELD_W, FIELD_H)),
-            blank(
-                LUM_BAR,
-                Rect::new(LUM_X, M, BAR_W + ARROW_GAP + ARROW.0 + 1, FIELD_H),
-            ),
-            blank(
-                PREVIEW,
-                Rect::new(RIGHT_X, PREVIEW_Y, PREVIEW_SIZE.0, PREVIEW_SIZE.1),
-            ),
+            blank(LUM_BAR, Rect::new(LUM_X, M, BAR_W + ARROW_GAP + ARROW.0 + 1, FIELD_H)),
+            blank(PREVIEW, Rect::new(RIGHT_X, PREVIEW_Y, PREVIEW_SIZE.0, PREVIEW_SIZE.1)),
             Item::label_at(
                 "previewlabel",
                 RIGHT_X,
@@ -152,13 +124,7 @@ pub fn form(dlg: &ColorDlg) -> Form {
             ],
             [
                 (SAT, "satlabel", tr!("colordlg-sat"), hsl.s, HLS_MAX),
-                (
-                    GREEN,
-                    "greenlabel",
-                    tr!("colordlg-green"),
-                    i32::from(c.g),
-                    255,
-                ),
+                (GREEN, "greenlabel", tr!("colordlg-green"), i32::from(c.g), 255),
             ],
             [
                 (LUM, "lumlabel", tr!("colordlg-lum"), hsl.l, HLS_MAX),
@@ -337,10 +303,7 @@ pub fn hit(lay: &Layout, x: i32, y: i32) -> Option<Hit> {
         let (h, s) = lay.hue_sat_at(x, y)?;
         return Some(Hit::Field { h, s });
     }
-    let on_lum = [lay.bar, lay.arrow]
-        .into_iter()
-        .flatten()
-        .any(|r| r.contains(x, y));
+    let on_lum = [lay.bar, lay.arrow].into_iter().flatten().any(|r| r.contains(x, y));
     if on_lum {
         return lay.lum_at(y).map(Hit::Lum);
     }
@@ -400,10 +363,7 @@ pub fn draw_window(
     px: u32,
 ) {
     form::draw(c, text, p, f, true, px);
-    let dev = Paint {
-        s: p.s * c.scale(),
-        ..*p
-    };
+    let dev = Paint { s: p.s * c.scale(), ..*p };
     c.in_device_px(|d| draw_parts(d, &dev, &layout(f), dlg));
 }
 
@@ -506,11 +466,7 @@ fn draw_arrow(c: &mut Canvas, p: &Paint, x: i32, y: i32) {
     let (w, h) = ARROW;
     let k = f64::from(s);
     let mid = f64::from(h) / 2.0 * k;
-    let pts = [
-        (0.0, mid),
-        (f64::from(w) * k, 0.0),
-        (f64::from(w) * k, f64::from(h) * k),
-    ];
+    let pts = [(0.0, mid), (f64::from(w) * k, 0.0), (f64::from(w) * k, f64::from(h) * k)];
     let white = Color::rgb(0xFF, 0xFF, 0xFF);
     let mask = shape::draw(w, h, s, |px, py| {
         let cover = shape::polygon(px, py, &pts);
@@ -530,19 +486,14 @@ pub fn access_window(
 ) -> Option<NodeId> {
     let mut focus = f.access(tree, parent, text, px);
     let lay = layout(f);
-    for (grid, label, key) in [
-        (Grid::Basic, BASIC_LABEL, "basicwells"),
-        (Grid::Custom, CUSTOM_LABEL, "customwells"),
-    ] {
+    for (grid, label, key) in
+        [(Grid::Basic, BASIC_LABEL, "basicwells"), (Grid::Custom, CUSTOM_LABEL, "customwells")]
+    {
         let name = match f.item(label).map(|i| &i.control) {
             Some(Control::Label { text, .. }) => text.clone(),
             _ => String::new(),
         };
-        let g = tree.push(
-            parent,
-            key,
-            access::named(Role::Group, lay.grid(grid), &name),
-        );
+        let g = tree.push(parent, key, access::named(Role::Group, lay.grid(grid), &name));
         for i in 0..COLS * grid.rows() {
             let w = Well { grid, i };
             // The place tells wells of one colour apart.

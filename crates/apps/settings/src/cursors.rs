@@ -53,13 +53,8 @@ fn pick(images: &[xcursor::parser::Image], size: u32, scale: i32) -> Option<Canv
     let sizes = || images.iter().map(|i| i.size);
     let best = (sizes().filter(|&s| s >= size).min()).or_else(|| sizes().max())?;
     let img = images.iter().find(|i| i.size == best)?;
-    let pixels = img
-        .pixels_rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|p| u32::from_le_bytes(*p))
-        .collect();
+    let pixels =
+        img.pixels_rgba.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes(*p)).collect();
     let mut c = Canvas::from_pixels(img.width, img.height, pixels);
     if best != size && best > 0 {
         let fit = |v: u32| ((v * size + best / 2) / best).max(1);
@@ -94,10 +89,7 @@ fn ground(pointers: &[Canvas], (window, text): (Color, Color)) -> Color {
 /// The largest square cell of which a grid of every role fits `w` x `h`.
 fn largest_cell((w, h): (u32, u32)) -> u32 {
     let n = ROLES.len() as u32;
-    (1..=n)
-        .map(|cols| (w / cols).min(h / n.div_ceil(cols)))
-        .max()
-        .unwrap_or(0)
+    (1..=n).map(|cols| (w / cols).min(h / n.div_ceil(cols))).max().unwrap_or(0)
 }
 
 /// `size`, or the largest at which every role fits with an eighth of it between them.
@@ -121,20 +113,14 @@ impl Pointers {
             s if s > 0 => s.min(i64::from(u16::MAX)) as u32,
             _ => 24,
         };
-        Pointers {
-            theme: theme.to_string(),
-            size: shown_size(size, (w, h)),
-            scale,
-        }
+        Pointers { theme: theme.to_string(), size: shown_size(size, (w, h)), scale }
     }
 
     /// One per role, None for a missing one. The theme's folders may lie under home.
     pub fn load(&self) -> Vec<Option<Canvas>> {
         let theme = xcursor::CursorTheme::load(&self.theme);
         let px = self.size * self.scale.max(1) as u32;
-        (ROLES.iter())
-            .map(|names| load(&theme, names, px, self.scale))
-            .collect()
+        (ROLES.iter()).map(|names| load(&theme, names, px, self.scale)).collect()
     }
 
     /// On `window`, or `text` where they read better on it. A missing pointer leaves its cell
@@ -220,11 +206,7 @@ mod tests {
     fn the_rows_height_holds_every_cell_with_half_a_cell_to_spare() {
         let at = (330, 204);
         let rows = |size| Pointers::of("", size, at, 1).rows_height(at);
-        assert_eq!(
-            rows(0),
-            2 * 36 + 18,
-            "24 px pointers in 36 px cells, nine a row"
-        );
+        assert_eq!(rows(0), 2 * 36 + 18, "24 px pointers in 36 px cells, nine a row");
         assert_eq!(rows(96), 204, "never past the preview");
         let cut = (330, rows(0));
         assert_eq!(grid(24, cut), grid(24, at), "the same cells once cut");
@@ -245,9 +227,7 @@ mod tests {
             0 => [0xFF; 4],
             _ => [0, 0, 0, 0xFF],
         };
-        let pixels_rgba = (0..size * size)
-            .flat_map(|i| px(i % size, i / size))
-            .collect();
+        let pixels_rgba = (0..size * size).flat_map(|i| px(i % size, i / size)).collect();
         xcursor::parser::Image {
             size,
             width: size,
@@ -271,11 +251,7 @@ mod tests {
         assert_eq!(at(&only_1x, 24, 1), (24, 24, 1));
         assert_eq!(at(&only_1x, 32, 2), (16, 16, 2), "32 as it is");
         assert_eq!(at(&[image(32), image(64)], 48, 1), (48, 48, 1), "64 shrunk");
-        assert_eq!(
-            at(&[image(24), image(48)], 48, 2),
-            (24, 24, 2),
-            "48 as it is"
-        );
+        assert_eq!(at(&[image(24), image(48)], 48, 2), (24, 24, 2), "48 as it is");
     }
 
     #[test]
@@ -311,17 +287,10 @@ mod tests {
     fn pointers_keep_their_size_until_the_preview_is_full() {
         let [small, large] = BOXES;
         assert_eq!(shown_size(48, small), 48);
-        assert_eq!(
-            shown_size(96, small),
-            shown_size(64, small),
-            "both as large as fits"
-        );
+        assert_eq!(shown_size(96, small), shown_size(64, small), "both as large as fits");
         assert_eq!(shown_size(48, large), 48);
         assert_eq!(shown_size(64, large), 64);
-        assert!(
-            shown_size(96, large) > 64,
-            "96 px larger than 64 px at 150%"
-        );
+        assert!(shown_size(96, large) > 64, "96 px larger than 64 px at 150%");
     }
 
     #[test]
@@ -332,10 +301,7 @@ mod tests {
             (0..ROLES.len()).map(|_| pick(&theme, size, 1)).collect();
         let ground = (Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0, 0, 0));
         let c = cells(&pointers, size, BOXES[1], ground, 1);
-        let got = [(
-            "Black on white 96 at 150%".to_string(),
-            reprisekit::pins::fnv(&c),
-        )];
+        let got = [("Black on white 96 at 150%".to_string(), reprisekit::pins::fnv(&c))];
         let file = reprisekit::crate_dir!().join("tests/pins/cursor_preview_large.txt");
         reprisekit::pins::check_file(&file, &got);
     }

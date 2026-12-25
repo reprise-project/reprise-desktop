@@ -26,11 +26,8 @@ use repriseconfine::helper;
 #[global_allocator]
 static HEAP: Capped = Capped;
 
-const LIMITS: Limits = Limits {
-    file: 64 << 20,
-    pixels: 96 << 20,
-    deadline: Duration::from_secs(60),
-};
+const LIMITS: Limits =
+    Limits { file: 64 << 20, pixels: 96 << 20, deadline: Duration::from_secs(60) };
 
 /// Cargo's run-time value, else beside the test binary's `deps`: the compile-time path of a test
 /// unit reused from another checkout names that checkout.
@@ -56,10 +53,7 @@ fn decode(file: &[u8]) -> (Reply, helper::Ran) {
 }
 
 fn decode_as(format: Format, file: &[u8]) -> (Reply, helper::Ran) {
-    let request = Request {
-        format,
-        len: file.len() as u64,
-    };
+    let request = Request { format, len: file.len() as u64 };
     let mut program = helper();
     if format == Format::Heic {
         program.arg(reprise_decode_protocol::HEVC_ARG);
@@ -84,45 +78,18 @@ fn spawned_each_picture_decodes_through_the_confined_helper_as_in_process() {
         ("lossless", encode(64, 48, &[&px], false)),
         ("premultiplied", encode(64, 48, &[&px], true)),
         ("animation", encode(64, 48, &[&px, &grey.repeat(4)], false)),
-        (
-            "lossy P3",
-            Picture {
-                colour: Colour::P3,
-                ..Picture::new(64, 48, &[(&px, 1)])
-            }
-            .encode(),
-        ),
+        ("lossy P3", Picture { colour: Colour::P3, ..Picture::new(64, 48, &[(&px, 1)]) }.encode()),
         (
             "lossy ICC",
-            Picture {
-                colour: Colour::Icc(&icc),
-                ..Picture::new(64, 48, &[(&px, 1)])
-            }
-            .encode(),
+            Picture { colour: Colour::Icc(&icc), ..Picture::new(64, 48, &[(&px, 1)]) }.encode(),
         ),
-        (
-            "grey",
-            Picture {
-                channels: 1,
-                ..Picture::new(64, 48, &[(&grey, 1)])
-            }
-            .encode(),
-        ),
-        (
-            "extra channels",
-            Picture {
-                extra: 2,
-                ..Picture::new(64, 48, &[(&px, 1)])
-            }
-            .encode(),
-        ),
+        ("grey", Picture { channels: 1, ..Picture::new(64, 48, &[(&grey, 1)]) }.encode()),
+        ("extra channels", Picture { extra: 2, ..Picture::new(64, 48, &[(&px, 1)]) }.encode()),
     ];
     for (name, file) in files {
         let want = first_frame(&file, LIMITS.pixels, LIMITS.deadline).unwrap();
         let (reply, ran) = decode(&file);
-        let Reply::Picture(p) = reply else {
-            panic!("{name}: {reply:?}, said {}", ran.said)
-        };
+        let Reply::Picture(p) = reply else { panic!("{name}: {reply:?}, said {}", ran.said) };
         assert_eq!((p.width, p.height), (want.width, want.height), "{name}");
         assert!(p.rgba() == want.px, "{name}: the pixels differ");
         assert!(ran.status.unwrap().success(), "{name}");
@@ -143,37 +110,26 @@ fn spawned_each_avif_decodes_through_the_confined_helper_as_in_process() {
         grain: false,
     };
     let alpha: Vec<u8> = (0..w * h).map(|i| (i * 5 % 256) as u8).collect();
-    let rgba: Vec<u8> = (0..w * h)
-        .flat_map(|i| [(i % w * 4) as u8, 90, 200, alpha[i]])
-        .collect();
+    let rgba: Vec<u8> = (0..w * h).flat_map(|i| [(i % w * 4) as u8, 90, 200, alpha[i]]).collect();
     let picture = |c: Coding| av1_rgb(w, h, &noise_rgb(w, h, c.bits), c);
     let size = ispe(w as u32, h as u32);
     let files = [
         ("8-bit", single(picture(Coding::EXACT), vec![size.clone()])),
         (
             "10-bit PQ 4:2:0, turned",
-            single(
-                picture(deep),
-                vec![size.clone(), nclx(9, 16, 9, false), irot(1)],
-            ),
+            single(picture(deep), vec![size.clone(), nclx(9, 16, 9, false), irot(1)]),
         ),
         ("ravif with alpha", ravif(w, h, &rgba, false)),
         (
             "sequence",
-            sequence(
-                w as u16,
-                h as u16,
-                &[picture(Coding::EXACT), picture(Coding::EXACT)],
-            ),
+            sequence(w as u16, h as u16, &[picture(Coding::EXACT), picture(Coding::EXACT)]),
         ),
     ];
     for (name, file) in files {
         let want =
             reprise_decode::avif::first_frame(&file, LIMITS.pixels, LIMITS.deadline).unwrap();
         let (reply, ran) = decode_as(Format::Avif, &file);
-        let Reply::Picture(p) = reply else {
-            panic!("{name}: {reply:?}, said {}", ran.said)
-        };
+        let Reply::Picture(p) = reply else { panic!("{name}: {reply:?}, said {}", ran.said) };
         assert_eq!((p.width, p.height), (want.width, want.height), "{name}");
         assert!(p.rgba() == want.px, "{name}: the pixels differ");
         assert!(ran.status.unwrap().success(), "{name}");
@@ -197,9 +153,7 @@ fn spawned_a_heic_decodes_through_the_confined_helper_or_its_library_is_named_mi
         return;
     }
     let want = reprise_decode::hevc::first_frame(HEIC, LIMITS.pixels, LIMITS.deadline).unwrap();
-    let Reply::Picture(p) = reply else {
-        panic!("{reply:?}, said {}", ran.said)
-    };
+    let Reply::Picture(p) = reply else { panic!("{reply:?}, said {}", ran.said) };
     assert_eq!((p.width, p.height), (64, 48));
     assert!(p.rgba() == want.px, "the pixels differ");
     assert!(ran.status.unwrap().success());
@@ -216,14 +170,9 @@ fn spawned_a_tiff_webp_and_gif_decode_through_the_confined_helper() {
         picture.write_to(&mut file, format).unwrap();
         let file = file.into_inner();
         let (reply, ran) = decode_as(Format::Photo, &file);
-        let Reply::Picture(p) = reply else {
-            panic!("{format:?}: {reply:?}, said {}", ran.said)
-        };
+        let Reply::Picture(p) = reply else { panic!("{format:?}: {reply:?}, said {}", ran.said) };
         assert_eq!((p.width, p.height), (w, h), "{format:?}");
-        assert!(
-            p.rgba() == picture.as_raw(),
-            "{format:?}: the pixels differ"
-        );
+        assert!(p.rgba() == picture.as_raw(), "{format:?}: the pixels differ");
         let (cut, _) = decode_as(Format::Photo, &file[..file.len() / 2]);
         assert!(matches!(cut, Reply::Unreadable(_)), "{format:?}: {cut:?}");
     }
@@ -232,21 +181,12 @@ fn spawned_a_tiff_webp_and_gif_decode_through_the_confined_helper() {
 #[test]
 fn spawned_a_broken_file_or_one_past_the_limits_says_so() {
     let file = encode(64, 48, &[&noise(64, 48)], false);
-    assert!(matches!(
-        decode(&file[..file.len() / 2]).0,
-        Reply::Unreadable(_)
-    ));
+    assert!(matches!(decode(&file[..file.len() / 2]).0, Reply::Unreadable(_)));
     let big = encode(4096, 8, &[&noise(4096, 8)], false);
-    let tight = Limits {
-        pixels: 4096 * 8 * 4 - 1,
-        ..LIMITS
-    };
+    let tight = Limits { pixels: 4096 * 8 * 4 - 1, ..LIMITS };
     let mut c = helper::command(helper().get_program().as_ref());
     c.args(tight.to_args());
-    let request = Request {
-        format: Format::Jxl,
-        len: big.len() as u64,
-    };
+    let request = Request { format: Format::Jxl, len: big.len() as u64 };
     let ran = helper::run(
         c,
         std::io::Cursor::new(request.to_bytes()).chain(&big[..]),
@@ -260,19 +200,14 @@ fn spawned_a_broken_file_or_one_past_the_limits_says_so() {
 #[test]
 fn spawned_the_helper_confines_itself_before_reading_and_is_the_oom_killers_first_pick() {
     let mut c = helper();
-    c.stdin(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null());
+    c.stdin(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     let mut child = c.spawn().unwrap();
     let pid = child.id();
     let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).unwrap();
     let reading = |status: &str| status.contains("NoNewPrivs:\t1") && status.contains("State:\tS");
     let start = Instant::now();
     while !reading(&read("status")) {
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "{}",
-            read("status")
-        );
+        assert!(start.elapsed() < Duration::from_secs(10), "{}", read("status"));
         std::thread::sleep(Duration::from_millis(20));
     }
     let status = read("status");
@@ -335,9 +270,7 @@ fn spawned_the_confined_decoder_cannot_open_a_file() {
             r.err().and_then(|e| e.raw_os_error()) == Some(libc::EACCES)
         };
         refused(std::fs::File::open("/etc/passwd"))
-            && refused(std::fs::File::create(
-                std::env::temp_dir().join("reprise-decode-probe"),
-            ))
+            && refused(std::fs::File::create(std::env::temp_dir().join("reprise-decode-probe")))
     });
     assert!(status.success(), "{status}");
 }
@@ -389,10 +322,7 @@ impl Served {
     fn start() -> Served {
         let bin = std::env::var_os("REPRISE_DECODE_BIN").unwrap_or_else(|| bin_path().into());
         let mut c = helper::command(bin.as_ref());
-        c.arg("--serve")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+        c.arg("--serve").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
         let mut child = c.spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let mut stdout = child.stdout.take().unwrap();
@@ -409,21 +339,12 @@ impl Served {
                 }
             }
         });
-        Served {
-            child,
-            stdin,
-            sizes,
-            replies,
-        }
+        Served { child, stdin, sizes, replies }
     }
 
     fn ask(&mut self, file: &[u8], sizes: &[u32], images: bool) -> io::Result<()> {
         self.sizes.send(sizes.to_vec()).unwrap();
-        let request = SvgRequest {
-            len: file.len() as u64,
-            images,
-            sizes: sizes.to_vec(),
-        };
+        let request = SvgRequest { len: file.len() as u64, images, sizes: sizes.to_vec() };
         self.stdin.write_all(&request.to_bytes())?;
         self.stdin.write_all(file)
     }
@@ -438,11 +359,7 @@ impl Served {
 
     fn draw_as(&mut self, file: &[u8], sizes: &[u32], images: bool) -> Vec<Drawn> {
         self.ask(file, sizes, images).unwrap();
-        let reply = || {
-            self.reply(Duration::from_secs(10))
-                .expect("a reply")
-                .unwrap()
-        };
+        let reply = || self.reply(Duration::from_secs(10)).expect("a reply").unwrap();
         sizes.iter().map(|_| reply()).collect()
     }
 
@@ -457,20 +374,14 @@ fn icon(px: u32) -> Drawn {
 
 fn drawn(svg: &[u8], px: u32, images: bool) -> Drawn {
     let want = reprisesvg::draw(svg, px, images).unwrap();
-    Drawn::Picture {
-        side: px,
-        pixels: want.pixels,
-    }
+    Drawn::Picture { side: px, pixels: want.pixels }
 }
 
 /// 300 floods merged over a region five times the icon's size: pixmaps near the decoder's cap.
 fn floods() -> String {
-    let floods: String = (0..300)
-        .map(|i| format!(r#"<feFlood flood-color="red" result="f{i}"/>"#))
-        .collect();
-    let nodes: String = (0..300)
-        .map(|i| format!(r#"<feMergeNode in="f{i}"/>"#))
-        .collect();
+    let floods: String =
+        (0..300).map(|i| format!(r#"<feFlood flood-color="red" result="f{i}"/>"#)).collect();
+    let nodes: String = (0..300).map(|i| format!(r#"<feMergeNode in="f{i}"/>"#)).collect();
     format!(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><filter id="f" filterUnits="userSpaceOnUse" x="-32" y="-32" width="80" height="80">{floods}<feMerge>{nodes}</feMerge></filter><g filter="url(#f)"><rect width="14" height="14" fill="#f00"/></g></svg>"##
     )
@@ -479,15 +390,9 @@ fn floods() -> String {
 #[test]
 fn spawned_a_serving_helper_draws_each_icon_at_each_size_as_in_process() {
     let mut served = Served::start();
-    assert_eq!(
-        served.draw(ICON.as_bytes(), &[48, 1024]),
-        [icon(48), icon(1024)]
-    );
+    assert_eq!(served.draw(ICON.as_bytes(), &[48, 1024]), [icon(48), icon(1024)]);
     assert_eq!(served.draw(ICON.as_bytes(), &[16]), [icon(16)]);
-    assert_eq!(
-        served.draw(ICON.as_bytes(), &[1024; 4]),
-        [(); 4].map(|_| icon(1024))
-    );
+    assert_eq!(served.draw(ICON.as_bytes(), &[1024; 4]), [(); 4].map(|_| icon(1024)));
     let floods = floods();
     let want = drawn(floods.as_bytes(), 48, false);
     let replies = served.draw(floods.as_bytes(), &[48; 4]);
@@ -510,9 +415,7 @@ fn spawned_a_serving_helper_draws_each_icon_at_each_size_as_in_process() {
     };
     assert_eq!(row("Max address space"), set.address_space.to_string());
     assert_eq!(row("Max cpu time"), set.cpu_seconds.to_string());
-    let Served {
-        mut child, stdin, ..
-    } = served;
+    let Served { mut child, stdin, .. } = served;
     drop(stdin);
     assert!(child.wait().unwrap().success(), "a closed stdin ends it");
 }
@@ -538,15 +441,10 @@ fn spawned_a_serving_helper_draws_embedded_pictures_as_in_process() {
     let mut served = Served::start();
     let want = [48, 96].map(|px| drawn(svg.as_bytes(), px, true));
     assert_eq!(served.draw_as(svg.as_bytes(), &[48, 96], true), want);
-    let Drawn::Picture { pixels, .. } = &want[0] else {
-        unreachable!()
-    };
+    let Drawn::Picture { pixels, .. } = &want[0] else { unreachable!() };
     let [png, jpeg, nested] = [8, 24, 40].map(|x| pixels[24 * 48 + x].to_be_bytes());
     assert_eq!(png, [0xff, 0, 0, 0xff], "the PNG draws blue");
-    assert!(
-        jpeg[1] > 0xf0 && jpeg[2] < 0x10,
-        "the JPEG draws red: {jpeg:x?}"
-    );
+    assert!(jpeg[1] > 0xf0 && jpeg[2] < 0x10, "the JPEG draws red: {jpeg:x?}");
     assert_eq!(nested, [0xff, 0, 0xff, 0], "the nested SVG draws green");
     assert_eq!(served.draw(ICON.as_bytes(), &[32]), [icon(32)]);
 }
@@ -559,10 +457,7 @@ fn spawned_a_serving_helper_refuses_an_icon_past_its_limits_and_draws_the_next()
     };
     assert!(why.contains("past the render budget"), "{why}");
     let big = vec![b' '; FILE_MAX as usize + 1];
-    assert_eq!(
-        served.draw(&big, &[16, 32]),
-        [Drawn::TooLarge, Drawn::TooLarge]
-    );
+    assert_eq!(served.draw(&big, &[16, 32]), [Drawn::TooLarge, Drawn::TooLarge]);
     assert_eq!(served.draw(ICON.as_bytes(), &[32]), [icon(32)]);
 }
 
@@ -573,9 +468,7 @@ fn spawned_a_crashed_serving_helper_ends_its_replies_and_a_new_one_draws() {
     // SAFETY: signals the child this test started and has not reaped.
     assert_eq!(unsafe { libc::kill(served.pid(), libc::SIGABRT) }, 0);
     let asked = served.ask(ICON.as_bytes(), &[24], false);
-    let reply = served
-        .reply(Duration::from_secs(10))
-        .expect("the end of its replies");
+    let reply = served.reply(Duration::from_secs(10)).expect("the end of its replies");
     assert!(asked.is_err() || reply.is_err(), "{reply:?}");
     let status = served.child.wait().unwrap();
     assert_eq!(status.signal(), Some(libc::SIGABRT), "{status}");
@@ -589,17 +482,12 @@ fn spawned_a_serving_helper_past_its_deadline_is_killed_and_a_new_one_draws() {
     assert_eq!(unsafe { libc::kill(served.pid(), libc::SIGSTOP) }, 0);
     served.ask(ICON.as_bytes(), &[24], false).unwrap();
     let start = Instant::now();
-    assert!(
-        served.reply(Duration::from_millis(500)).is_none(),
-        "no reply while stopped"
-    );
+    assert!(served.reply(Duration::from_millis(500)).is_none(), "no reply while stopped");
     served.child.kill().unwrap();
     let status = served.child.wait().unwrap();
     assert_eq!(status.signal(), Some(libc::SIGKILL), "{status}");
     assert!(start.elapsed() < Duration::from_secs(5));
-    let lost = served
-        .reply(Duration::from_secs(10))
-        .expect("the end of its replies");
+    let lost = served.reply(Duration::from_secs(10)).expect("the end of its replies");
     assert_eq!(lost.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
     assert_eq!(Served::start().draw(ICON.as_bytes(), &[24]), [icon(24)]);
 }
@@ -607,9 +495,7 @@ fn spawned_a_serving_helper_past_its_deadline_is_killed_and_a_new_one_draws() {
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 #[test]
 fn spawned_a_serving_helper_is_killed_by_a_file_call() {
-    let status = confined_by(confine::confine_serve, || {
-        std::fs::metadata("/etc/hostname").is_ok()
-    });
+    let status = confined_by(confine::confine_serve, || std::fs::metadata("/etc/hostname").is_ok());
     assert_eq!(status.signal(), Some(libc::SIGSYS), "{status}");
     let status = confined_by(confine::confine_serve, || {
         std::fs::remove_file(std::env::temp_dir().join("reprise-decode-probe")).is_ok()
@@ -638,15 +524,9 @@ fn reaped(pid: u32) -> bool {
 fn spawned_the_svg_client_draws_every_size_of_an_icon_from_one_helper() {
     let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
     let sizes = [16, 24, 32, 48, 64];
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &sizes, false),
-        Ok(sizes.map(icon).into())
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &sizes, false), Ok(sizes.map(icon).into()));
     let pid = client.pid().expect("a running helper");
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &[96], false),
-        Ok(vec![icon(96)])
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &[96], false), Ok(vec![icon(96)]));
     assert_eq!(client.pid(), Some(pid), "one helper for every icon");
 }
 
@@ -655,26 +535,18 @@ fn spawned_the_svg_client_answers_a_refused_icon_and_draws_the_next_in_the_same_
     let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
     let drawn = client.draw(DASHES.as_bytes(), &[48, 16], false).unwrap();
     for refused in &drawn {
-        let Drawn::Refused(why) = refused else {
-            panic!("{drawn:?}")
-        };
+        let Drawn::Refused(why) = refused else { panic!("{drawn:?}") };
         assert!(why.contains("past the render budget"), "{why}");
     }
     let pid = client.pid().expect("the helper still runs");
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &[32], false),
-        Ok(vec![icon(32)])
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &[32], false), Ok(vec![icon(32)]));
     assert_eq!(client.pid(), Some(pid));
 }
 
 #[test]
 fn spawned_the_svg_client_replaces_a_helper_that_crashed() {
     let client = svg_client(svgclient::DEADLINE, svgclient::IDLE);
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &[24], false),
-        Ok(vec![icon(24)])
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
     let crashed = client.pid().unwrap();
     // SAFETY: signals the helper this test's client started and has not reaped.
     assert_eq!(unsafe { libc::kill(crashed as i32, libc::SIGABRT) }, 0);
@@ -685,10 +557,7 @@ fn spawned_the_svg_client_replaces_a_helper_that_crashed() {
         libc::waitid(libc::P_PID, crashed, &mut info, flags)
     };
     assert_eq!(waited, 0);
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &[24], false),
-        Ok(vec![icon(24)])
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
     assert_ne!(client.pid(), Some(crashed));
     assert!(reaped(crashed));
 }
@@ -696,10 +565,7 @@ fn spawned_the_svg_client_replaces_a_helper_that_crashed() {
 #[test]
 fn spawned_the_svg_client_kills_a_helper_past_its_deadline_and_starts_another() {
     let client = svg_client(Duration::from_secs(1), svgclient::IDLE);
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &[24], false),
-        Ok(vec![icon(24)])
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
     let stuck = client.pid().unwrap();
     // SAFETY: signals the helper this test's client started and has not reaped.
     assert_eq!(unsafe { libc::kill(stuck as i32, libc::SIGSTOP) }, 0);
@@ -710,26 +576,17 @@ fn spawned_the_svg_client_kills_a_helper_past_its_deadline_and_starts_another() 
     assert!(why.contains("past its deadline"), "{why}");
     assert!(start.elapsed() < Duration::from_secs(10));
     assert!(reaped(stuck));
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &[24], false),
-        Ok(vec![icon(24)])
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
     assert_ne!(client.pid(), Some(stuck));
 }
 
 #[test]
 fn spawned_an_idle_svg_client_stops_its_helper_and_starts_one_for_the_next_icon() {
     let client = svg_client(svgclient::DEADLINE, Duration::from_secs(2));
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &[24], false),
-        Ok(vec![icon(24)])
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
     let idle = client.pid().unwrap();
     assert!(reaped(idle));
     assert_eq!(client.pid(), None);
-    assert_eq!(
-        client.draw(ICON.as_bytes(), &[24], false),
-        Ok(vec![icon(24)])
-    );
+    assert_eq!(client.draw(ICON.as_bytes(), &[24], false), Ok(vec![icon(24)]));
     assert_ne!(client.pid(), Some(idle));
 }

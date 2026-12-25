@@ -42,10 +42,7 @@ impl Notepad {
             let argv = show
                 .and_then(|p| std::path::absolute(p).ok())
                 .map(|p| vec!["reprise-notepad".into(), p.into()]);
-            return Reply {
-                spawn: argv.into_iter().collect(),
-                ..Reply::redraw_all()
-            };
+            return Reply { spawn: argv.into_iter().collect(), ..Reply::redraw_all() };
         }
         let ok = self.save_in(self.format, Some(seen.map(Stamp::from)));
         self.after_save(ok)
@@ -159,18 +156,12 @@ impl Notepad {
         self.saving()
             || self.zip_save.running()
             || (self.asks.iter()).any(|(_, ask)| {
-                matches!(
-                    ask,
-                    Ask::Changed(_) | Ask::ReadOnly | Ask::Update | Ask::Unheld(None)
-                )
+                matches!(ask, Ask::Changed(_) | Ask::ReadOnly | Ask::Update | Ask::Unheld(None))
             })
     }
 
     fn update_box(&self, path: &Path) -> MsgBox {
-        let zip = self
-            .zip_entry
-            .as_ref()
-            .map_or_else(String::new, |(z, _, _)| file_label(z));
+        let zip = self.zip_entry.as_ref().map_or_else(String::new, |(z, _, _)| file_label(z));
         MsgBox::new(
             tr!("name"),
             msgbox::Fields {
@@ -284,21 +275,13 @@ impl Notepad {
 
     /// `zip` is password-protected.
     fn locked_box(&self, path: &Path, zip: &Path) -> MsgBox {
-        let text = tr!(
-            "locked-archive",
-            name = file_label(path),
-            archive = file_label(zip)
-        );
+        let text = tr!("locked-archive", name = file_label(path), archive = file_label(zip));
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
     /// Save's box while [`crate::read_origin`] still reads the zip the copy came out of.
     fn still_reading_box(&self, path: &Path, zip: &Path) -> MsgBox {
-        let text = tr!(
-            "archive-still-reading",
-            name = file_label(path),
-            archive = file_label(zip)
-        );
+        let text = tr!("archive-still-reading", name = file_label(path), archive = file_label(zip));
         ok_box(text, self.warn_icon.clone()).sounding(repriseapp::sound::Event::Warning)
     }
 
@@ -367,11 +350,7 @@ impl Notepad {
             | std::io::ErrorKind::ReadOnlyFilesystem
             | std::io::ErrorKind::StorageFull
             | std::io::ErrorKind::QuotaExceeded => {
-                tr!(
-                    "save-failed-why",
-                    name = file_label(path),
-                    why = reprisekit::ioerr::why(e)
-                )
+                tr!("save-failed-why", name = file_label(path), why = reprisekit::ioerr::why(e))
             }
             _ => tr!("save-failed", path = path.display().to_string()),
         });
@@ -381,19 +360,13 @@ impl Notepad {
     /// carry it on.
     pub(crate) fn open_failed(&mut self, path: &Path, e: &std::io::Error, no: Option<Discard>) {
         log::warn!("open {}: {e}", path.display());
-        if let Some(bad) = e
-            .get_ref()
-            .and_then(|inner| inner.downcast_ref::<Undecodable>())
-        {
+        if let Some(bad) = e.get_ref().and_then(|inner| inner.downcast_ref::<Undecodable>()) {
             let text = tr!(
                 "undecodable",
                 path = path.display().to_string(),
                 encoding = encoding_name(bad.encoding)
             );
-            self.ask(
-                self.lossy_box(text),
-                Ask::Lossy(bad.lossy.clone(), None, no),
-            );
+            self.ask(self.lossy_box(text), Ask::Lossy(bad.lossy.clone(), None, no));
             return;
         }
         self.keep_discarding(no);
@@ -418,10 +391,7 @@ impl Notepad {
     /// Shown as Untitled, so a save cannot write the replaced characters over the file.
     pub(crate) fn show_lossy(&mut self, text: &str) {
         let line_end = document::LineEnd::of(text);
-        let format = Format {
-            line_end,
-            ..Format::default()
-        };
+        let format = Format { line_end, ..Format::default() };
         self.show_document(text, format, None, None);
     }
 
@@ -588,10 +558,7 @@ impl Notepad {
         name: String,
         answer: Option<usize>,
     ) -> Reply {
-        self.typing = Typing {
-            answered: true,
-            keys: Keys::New,
-        };
+        self.typing = Typing { answered: true, keys: Keys::New };
         match answer {
             Some(0) => {
                 let file = claim.path().to_path_buf();
@@ -747,15 +714,9 @@ impl Notepad {
         log::warn!("recover {}: {e}", claim.path().display());
         let name = unread_name(claim.path());
         if let Some(bad) = e.get_ref().and_then(|e| e.downcast_ref::<Undecodable>()) {
-            let text = tr!(
-                "recovered-undecodable",
-                name = name,
-                encoding = encoding_name(bad.encoding)
-            );
-            let (b, k) = (
-                self.lossy_box(text),
-                Ask::Lossy(bad.lossy.clone(), Some(claim), None),
-            );
+            let text =
+                tr!("recovered-undecodable", name = name, encoding = encoding_name(bad.encoding));
+            let (b, k) = (self.lossy_box(text), Ask::Lossy(bad.lossy.clone(), Some(claim), None));
             match at_once {
                 true => self.asks.ask_first_over(self.event_win, b, k),
                 false => self.ask(b, k),
@@ -776,9 +737,7 @@ impl Notepad {
     /// asks nothing more. A zip read only after the box went up gets its own question.
     fn savechanges_box(&self) -> MsgBox {
         let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
-        let doc = (self.path.as_deref())
-            .and_then(name)
-            .unwrap_or_else(|| tr!("untitled"));
+        let doc = (self.path.as_deref()).and_then(name).unwrap_or_else(|| tr!("untitled"));
         let text = match self.zip_entry.as_ref().and_then(|(zip, _, _)| name(zip)) {
             Some(zip) => reprisekit::kit_tr!(
                 "save-changes-archive",
@@ -841,10 +800,7 @@ impl Notepad {
                 }
                 Reply::redraw_all()
             }
-            PendingAction::Quit => Reply {
-                quit: true,
-                ..Default::default()
-            },
+            PendingAction::Quit => Reply { quit: true, ..Default::default() },
             PendingAction::New => {
                 self.edit = MultiEdit::new("");
                 self.paged = None;
@@ -970,9 +926,7 @@ pub(crate) fn first_words(
 /// [`recovered_name`] without a read.
 fn unread_name(file: &Path) -> String {
     let untitled = tr!("untitled");
-    reprisefs::recovery::stem(file)
-        .unwrap_or(&untitled)
-        .to_string()
+    reprisefs::recovery::stem(file).unwrap_or(&untitled).to_string()
 }
 
 fn recycle_failed(name: &str, e: &std::io::Error) -> String {
@@ -1003,27 +957,21 @@ pub(crate) enum Recovered {
 fn read_or_page_recovered(file: &Path) -> std::io::Result<Recovered> {
     match read_recovered(file, MAX_RECOVERED_BYTES) {
         Ok((text, format)) => Ok(Recovered::Whole(text, format, document::Origin::of(file))),
-        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => Ok(Recovered::Paged(Box::new(
-            crate::paged::page_recovered(file),
-        ))),
+        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+            Ok(Recovered::Paged(Box::new(crate::paged::page_recovered(file))))
+        }
         Err(e) => Err(e),
     }
 }
 
 /// Before the start goes on without the settings file and the recovery offers. Tests wait as long
 /// as it takes.
-const START_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    reprisexdg::worker::WAIT
-};
+const START_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { reprisexdg::worker::WAIT };
 
 /// How long the loop waits for a job on the recovery dir. Tests wait as long as it takes.
-pub(crate) const RECOVERY_WAIT: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    repriseapp::listjob::WAIT
-};
+pub(crate) const RECOVERY_WAIT: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { repriseapp::listjob::WAIT };
 
 /// Where the keys go while a recovery box is up.
 #[derive(Clone, Copy, Debug, Default)]
@@ -1054,11 +1002,8 @@ pub(crate) enum MeantFor {
 
 /// How long after a recovery box came up a key is still not an answer. Tests type as slowly as
 /// they run.
-pub(crate) const TYPING_REST: std::time::Duration = if cfg!(test) {
-    std::time::Duration::from_secs(60)
-} else {
-    form::CONSENT_ARM
-};
+pub(crate) const TYPING_REST: std::time::Duration =
+    if cfg!(test) { std::time::Duration::from_secs(60) } else { form::CONSENT_ARM };
 
 /// Whether `k` types in the text or moves the caret there; a copy or cut does not.
 fn types(k: &KeyInput) -> bool {
@@ -1085,7 +1030,5 @@ fn recycled_name(file: &Path) -> String {
 
 /// Empty for a path with no file name.
 fn file_label(p: &Path) -> String {
-    (p.file_name())
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    (p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }

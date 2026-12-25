@@ -65,13 +65,7 @@ pub fn scheme(name: &str, interface: Interface) -> Scheme {
         ("light", _) => build(0x1E1E1E, 0xFFFFFF, LIGHT, 0x1E1E1E, (0xFFFFFF, 0x3875D7)),
         ("dark", _) => build(0xD3D7CF, 0x1E1E1E, DARK, 0xD3D7CF, (0xFFFFFF, 0x3465A4)),
         (_, Interface::Glass) => build(0xD8DCE2, 0x161B22, TINTED, 0xC8D8F0, (0xFFFFFF, 0x2F5A8C)),
-        _ => build(
-            0xC0C0C0,
-            0x000000,
-            GREY_ON_BLACK,
-            0xC0C0C0,
-            (0xFFFFFF, 0x30509A),
-        ),
+        _ => build(0xC0C0C0, 0x000000, GREY_ON_BLACK, 0xC0C0C0, (0xFFFFFF, 0x30509A)),
     }
 }
 
@@ -82,18 +76,11 @@ mod tests {
     #[test]
     fn reprise_scheme_follows_interface() {
         let classic = scheme("reprise", Interface::Classic);
-        assert_eq!(
-            (classic.fg, classic.bg),
-            (rgb(0xC0C0C0), rgb(0x000000)),
-            "grey on black"
-        );
+        assert_eq!((classic.fg, classic.bg), (rgb(0xC0C0C0), rgb(0x000000)), "grey on black");
         assert_eq!(scheme("reprise", Interface::Blue), classic);
         let glass = scheme("reprise", Interface::Glass);
         assert_ne!(glass, classic);
-        assert!(
-            glass.bg != rgb(0) && glass.bg.b > glass.bg.r,
-            "Glass is tinted blue, not black"
-        );
+        assert!(glass.bg != rgb(0) && glass.bg.b > glass.bg.r, "Glass is tinted blue, not black");
         assert_eq!(scheme("no such scheme", Interface::Classic), classic);
     }
 
@@ -152,11 +139,7 @@ mod tests {
         );
         assert_eq!(scheme("dark", Interface::Blue), dark);
         for (name, _) in NAMES {
-            assert_eq!(
-                scheme(name, Interface::Classic) == reprise,
-                name == "reprise",
-                "{name}"
-            );
+            assert_eq!(scheme(name, Interface::Classic) == reprise, name == "reprise", "{name}");
         }
     }
 }

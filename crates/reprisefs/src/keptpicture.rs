@@ -11,10 +11,7 @@ use std::path::{Path, PathBuf};
 const MAX_BYTES: u64 = 512 << 20;
 
 fn copy_of(dir: &Path, picture: &Path) -> PathBuf {
-    dir.join(format!(
-        "{:x}",
-        md5::compute(picture.as_os_str().as_bytes())
-    ))
+    dir.join(format!("{:x}", md5::compute(picture.as_os_str().as_bytes())))
 }
 
 /// The file to read for the background `picture`: itself, or its copy in `dir` once no file is at
@@ -111,11 +108,7 @@ mod tests {
         let photo = home.path().join("beach.jpg");
         std::fs::write(&photo, b"beach").unwrap();
         keep(&dir, std::slice::from_ref(&photo));
-        assert_eq!(
-            standing(&dir, &photo),
-            photo,
-            "the file itself while it is there"
-        );
+        assert_eq!(standing(&dir, &photo), photo, "the file itself while it is there");
         std::fs::rename(&photo, home.path().join("2026 beach.jpg")).unwrap();
         assert_eq!(read(&dir, &photo).as_deref(), Some(&b"beach"[..]));
         keep(&dir, std::slice::from_ref(&photo));
@@ -125,11 +118,7 @@ mod tests {
             "the next log on keeps it too"
         );
         std::fs::create_dir(&photo).unwrap();
-        assert_eq!(
-            read(&dir, &photo).as_deref(),
-            Some(&b"beach"[..]),
-            "a folder took its name"
-        );
+        assert_eq!(read(&dir, &photo).as_deref(), Some(&b"beach"[..]), "a folder took its name");
     }
 
     #[test]

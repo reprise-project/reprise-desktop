@@ -49,9 +49,7 @@ pub fn trash_empty(files: &Path) -> bool {
 
 /// `$XDG_CONFIG_HOME/user-dirs.dirs`, which names the user's folders.
 pub fn user_dirs_file() -> PathBuf {
-    reprisexdg::config_home()
-        .unwrap_or_default()
-        .join("user-dirs.dirs")
+    reprisexdg::config_home().unwrap_or_default().join("user-dirs.dirs")
 }
 
 /// `XDG_<key>_DIR` from `$XDG_CONFIG_HOME/user-dirs.dirs`, else `$HOME/<fallback>`; `None` without a home.
@@ -74,10 +72,7 @@ impl UserDirs {
         let text = std::fs::read_to_string(&file)
             .inspect_err(|e| log::debug!("{}: {e}", file.display()))
             .unwrap_or_default();
-        UserDirs {
-            text,
-            ..UserDirs::default()
-        }
+        UserDirs { text, ..UserDirs::default() }
     }
 
     /// [`user_dir`] in this read.
@@ -127,36 +122,25 @@ impl UserDirs {
         ];
         let shared = (shared.into_iter())
             .filter_map(|(key, fallback, icon)| Some((self.dir(key, fallback)?, icon)));
-        (home.into_iter().chain(desktop))
-            .chain(self.document_dirs())
-            .chain(shared)
-            .collect()
+        (home.into_iter().chain(desktop)).chain(self.document_dirs()).chain(shared).collect()
     }
 }
 
 impl Default for UserDirs {
     fn default() -> UserDirs {
-        UserDirs {
-            home: std::env::var_os("HOME").map(PathBuf::from),
-            text: String::new(),
-        }
+        UserDirs { home: std::env::var_os("HOME").map(PathBuf::from), text: String::new() }
     }
 }
 
 /// Where a program's file dialog opens with no folder of its own to start in: [`user_dir`]
 /// `key` while it is a folder, else home, else `/`.
 pub fn dialog_start(key: &str, fallback: &str) -> PathBuf {
-    start_in(
-        user_dir(key, fallback),
-        std::env::var_os("HOME").map(PathBuf::from),
-    )
+    start_in(user_dir(key, fallback), std::env::var_os("HOME").map(PathBuf::from))
 }
 
 /// [`dialog_start`] for a user folder `dir` and a home `home`.
 pub fn start_in(dir: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
-    (dir.filter(|d| d.is_dir()))
-        .or(home)
-        .unwrap_or_else(|| PathBuf::from("/"))
+    (dir.filter(|d| d.is_dir())).or(home).unwrap_or_else(|| PathBuf::from("/"))
 }
 
 /// Where screenshots are saved: `Screenshots` in the Pictures folder when there is one, else in
@@ -296,10 +280,7 @@ pub fn dialog_chain(dir: &Path, home: Option<&Path>, drives: &[Drive]) -> Vec<Ch
         rows.extend(below(root, 1));
     }
     let fixed = |d: &&Drive| d.kind().fixed();
-    let ordered = drives
-        .iter()
-        .filter(fixed)
-        .chain(drives.iter().filter(|d| !fixed(d)));
+    let ordered = drives.iter().filter(fixed).chain(drives.iter().filter(|d| !fixed(d)));
     for d in ordered {
         rows.push(link(&d.mount, d.name(), 1, LinkKind::Drive(d.kind())));
         rows.extend(below(&d.mount, 2));
@@ -356,12 +337,7 @@ pub fn dialog_places_in(recent: bool, dirs: &UserDirs) -> Vec<DialogPlace> {
         (computer_label(), Some(PathBuf::from("/"))),
     ];
     (tiles.into_iter().zip(DIALOG_PLACE_ICONS))
-        .map(|((label, dir), icon)| DialogPlace {
-            label,
-            icon,
-            dir,
-            pin: None,
-        })
+        .map(|((label, dir), icon)| DialogPlace { label, icon, dir, pin: None })
         .collect()
 }
 
@@ -424,13 +400,7 @@ impl MountedDrives {
     }
 
     pub fn at(mounts_file: PathBuf, roots: Vec<PathBuf>) -> MountedDrives {
-        MountedDrives {
-            mounts_file,
-            roots,
-            mounts: None,
-            listed: Vec::new(),
-            drives: None,
-        }
+        MountedDrives { mounts_file, roots, mounts: None, listed: Vec::new(), drives: None }
     }
 
     /// The local mount points under the roots, sorted, before [`usable_drive`] looks at them:
@@ -518,9 +488,7 @@ pub fn is_share_root(mounts: impl AsRef<[u8]>, path: &Path) -> bool {
 
 /// Each mount point in `mounts` with its file system type, in table order, unescaped.
 pub fn mount_table(mounts: &[u8]) -> Vec<(PathBuf, String)> {
-    mount_lines(mounts)
-        .map(|(_, mount, fs)| (mount_path(mount), fs))
-        .collect()
+    mount_lines(mounts).map(|(_, mount, fs)| (mount_path(mount), fs)).collect()
 }
 
 /// A kernel file system type as people know the format: `vfat` is FAT; others keep their name.
@@ -596,9 +564,7 @@ pub fn unlisted_fs(fs: &str) -> bool {
 /// escaped. The table is bytes: a mount point is any path the kernel accepts.
 fn mount_lines(mounts: &[u8]) -> impl Iterator<Item = (&[u8], &[u8], String)> {
     mounts.split(|&b| b == b'\n').filter_map(|line| {
-        let mut fields = line
-            .split(u8::is_ascii_whitespace)
-            .filter(|f| !f.is_empty());
+        let mut fields = line.split(u8::is_ascii_whitespace).filter(|f| !f.is_empty());
         let (device, mount, fs) = (fields.next()?, fields.next()?, fields.next()?);
         Some((device, mount, String::from_utf8_lossy(fs).into_owned()))
     })
@@ -695,9 +661,7 @@ pub fn drive_root(dir: &Path) -> Option<PathBuf> {
 /// The folders at and above `dir` that udisks may have mounted a drive on, innermost first.
 fn drive_folders(dir: &Path) -> Vec<&Path> {
     let media = |d: &Path| d == Path::new("/run/media") || d == Path::new("/media");
-    (dir.ancestors())
-        .filter(|d| d.ancestors().skip(1).take(2).any(media))
-        .collect()
+    (dir.ancestors()).filter(|d| d.ancestors().skip(1).take(2).any(media)).collect()
 }
 
 /// Whether `mount_point` is under `/run/media` or `/media`, where udisks mounts the drives a user
@@ -924,11 +888,7 @@ impl Drive {
             (false, _) if self.fs == GVFS_FS => return label,
             (false, _) => self.mount.to_string_lossy(),
         };
-        tr!(
-            "places-drive-name",
-            label = label,
-            mount = mount.into_owned()
-        )
+        tr!("places-drive-name", label = label, mount = mount.into_owned())
     }
 
     fn short_name(&self) -> String {
@@ -948,9 +908,8 @@ fn in_media(mount: &Path) -> bool {
 /// Sets [`Drive::twin`] on each plugged-in drive of `drives` whose label or kind another one
 /// shares, so the two names tell them apart.
 pub fn mark_twins(drives: &mut [Drive]) {
-    let names: Vec<Option<String>> = (drives.iter())
-        .map(|d| d.plugged().then(|| d.short_name()))
-        .collect();
+    let names: Vec<Option<String>> =
+        (drives.iter()).map(|d| d.plugged().then(|| d.short_name())).collect();
     for (i, d) in drives.iter_mut().enumerate() {
         d.twin =
             names[i].is_some() && (names.iter().enumerate()).any(|(j, n)| j != i && *n == names[i]);
@@ -963,9 +922,7 @@ pub fn mark_twins(drives: &mut [Drive]) {
 pub fn drive_at(mount: &Path) -> Option<Drive> {
     let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
     // Only this drive is asked for its space: another may be asleep or not answering.
-    let mut d = drive_at_in(&mounts, mount, &sys_removable, &disk_label, &|_| {
-        Space::default()
-    })?;
+    let mut d = drive_at_in(&mounts, mount, &sys_removable, &disk_label, &|_| Space::default())?;
     let space = statvfs_space(mount).unwrap_or_default();
     (d.total, d.free, d.used) = (space.total, space.free, space.used);
     Some(d)
@@ -1043,9 +1000,7 @@ pub(crate) fn loop_file(sys: &Path, name: &str) -> Option<PathBuf> {
 
 pub fn drives() -> Vec<Drive> {
     let mounts = std::fs::read("/proc/mounts").unwrap_or_default();
-    drives_from(&mounts, &sys_removable, &disk_label, &|m| {
-        statvfs_space(m).unwrap_or_default()
-    })
+    drives_from(&mounts, &sys_removable, &disk_label, &|m| statvfs_space(m).unwrap_or_default())
 }
 
 fn sys_removable(basename: &str) -> bool {
@@ -1057,16 +1012,10 @@ fn sys_removable(basename: &str) -> bool {
 /// link target, `block` itself for a whole disk. Without `/sys`, [`disk_name`].
 fn resolve_disk(basename: &str) -> String {
     match std::fs::read_link(format!("/sys/class/block/{basename}")) {
-        Ok(target) => {
-            match target
-                .parent()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-            {
-                Some(name) if name != "block" => name.to_string(),
-                _ => basename.to_string(),
-            }
-        }
+        Ok(target) => match target.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
+            Some(name) if name != "block" => name.to_string(),
+            _ => basename.to_string(),
+        },
         Err(_) => disk_name(basename),
     }
 }
@@ -1167,9 +1116,7 @@ fn disk_name(basename: &str) -> String {
             return head.to_string();
         }
     }
-    basename
-        .trim_end_matches(|c: char| c.is_ascii_digit())
-        .to_string()
+    basename.trim_end_matches(|c: char| c.is_ascii_digit()).to_string()
 }
 
 /// True for a device or file system Computer does not show: loopback,
@@ -1319,11 +1266,7 @@ mod tests {
         assert!(!went(&format!("{share}/a"), share, false));
         assert!(went("/run/media/ann/STICK/a", "/run/media/ann", false));
         assert!(went("/run/media/ann/STICK/a", "/run", true));
-        assert!(!went(
-            "/run/media/ann/STICK/a",
-            "/run/media/ann/STICK",
-            true
-        ));
+        assert!(!went("/run/media/ann/STICK/a", "/run/media/ann/STICK", true));
         assert!(went("/media/nas/Photos", "/media/nas", false));
         assert!(
             !went("/media/nas/Photos", "/media/nas", true),
@@ -1367,10 +1310,7 @@ mod tests {
     #[test]
     fn a_pin_of_a_folder_a_tile_shows_is_listed_once() {
         let home = PathBuf::from("/home/u");
-        let dirs = UserDirs {
-            home: Some(home.clone()),
-            text: String::new(),
-        };
+        let dirs = UserDirs { home: Some(home.clone()), text: String::new() };
         let pin = |dir: &str, label: &str| crate::pins::Pin {
             target: (&home.join(dir)).into(),
             label: label.into(),
@@ -1378,11 +1318,8 @@ mod tests {
         };
         let pins = [pin("Documents", "Documents"), pin("Music", "Music")];
         let places = dialog_places_with(true, &dirs, &pins, &[]);
-        let pinned: Vec<&str> = places
-            .iter()
-            .filter(|p| p.pin.is_some())
-            .map(|p| p.label.as_str())
-            .collect();
+        let pinned: Vec<&str> =
+            places.iter().filter(|p| p.pin.is_some()).map(|p| p.label.as_str()).collect();
         assert_eq!(pinned, ["Music"]);
         assert_eq!(places.len(), DIALOG_PLACE_ICONS.len() + 1);
     }
@@ -1409,10 +1346,7 @@ mod tests {
             screenshots_in(pics, home.clone()),
             Some(PathBuf::from("/h/Pictures/Screenshots"))
         );
-        assert_eq!(
-            screenshots_in(None, home),
-            Some(PathBuf::from("/h/Screenshots"))
-        );
+        assert_eq!(screenshots_in(None, home), Some(PathBuf::from("/h/Screenshots")));
         assert_eq!(screenshots_in(None, None), None);
     }
 
@@ -1439,11 +1373,7 @@ mod tests {
         assert_eq!(point(36), Some(PathBuf::from("/")));
         assert_eq!(point(40), Some(PathBuf::from("/home")));
         assert_eq!(point(95), Some(PathBuf::from("/run/media/u/My SSD")));
-        assert_eq!(
-            point(3),
-            None,
-            "an id is matched whole, not as a prefix of 36"
-        );
+        assert_eq!(point(3), None, "an id is matched whole, not as a prefix of 36");
         assert_eq!(point(1), None, "the parent id is not the mount's");
         let dev = |id| mount_by_id(info, id).map(|(dev, _)| dev);
         assert_eq!(dev(36), Some(libc::makedev(0, 35)));
@@ -1475,10 +1405,7 @@ mod tests {
             30 245 0:3 / /run/user/1000/doc rw shared:417 - fuse.portal portal rw\n\
             350 245 0:72 / /run/user/1000/gvfs rw,nosuid shared:430 - fuse.gvfsd-fuse gvfsd-fuse rw\n\
             351 36 0:73 / /mnt/fuse.gvfsd-fuse rw - fuse.sshfs h:/ rw\n";
-        assert_eq!(
-            gvfs_root(info, 350),
-            Some(PathBuf::from("/run/user/1000/gvfs"))
-        );
+        assert_eq!(gvfs_root(info, 350), Some(PathBuf::from("/run/user/1000/gvfs")));
         for id in [36, 30, 351, 99, 72] {
             assert_eq!(gvfs_root(info, id), None, "mount {id}");
         }
@@ -1512,11 +1439,7 @@ mod tests {
         std::fs::create_dir(&files).unwrap();
         assert_eq!(
             trash_watches(&root),
-            [
-                at(&files, None),
-                at(&root, Some("files")),
-                at(&data, Some("Trash"))
-            ],
+            [at(&files, None), at(&root, Some("files")), at(&data, Some("Trash"))],
         );
     }
 
@@ -1590,15 +1513,8 @@ u@h:/ /home/u/My\\040Box fuse.sshfs rw 0 0
         let points: Vec<PathBuf> = mount_table(mounts).into_iter().map(|(m, _)| m).collect();
         let on = |p: &str| mount_point_of(&points, Path::new(p));
         assert_eq!(on("/home/u/My Box/a.png"), Path::new("/home/u/My Box"));
-        assert_eq!(
-            on("/home/u/My Box/usb/b/a.png"),
-            Path::new("/home/u/My Box/usb")
-        );
-        assert_eq!(
-            on("/home/u/My Boxes/a.png"),
-            Path::new("/"),
-            "whole names only"
-        );
+        assert_eq!(on("/home/u/My Box/usb/b/a.png"), Path::new("/home/u/My Box/usb"));
+        assert_eq!(on("/home/u/My Boxes/a.png"), Path::new("/"), "whole names only");
         assert_eq!(on("/home/u/My Box/../a.png"), Path::new("/"), "`..` folded");
         assert_eq!(mount_point_of(&[], Path::new("/a")), Path::new("/"));
     }
@@ -1616,10 +1532,7 @@ https://dav.example.org/files /media/dav fuse rw 0 0
 ";
         let remote = network_mounts(mounts);
         assert_eq!(remote.len(), 4);
-        assert!(
-            remote.contains(Path::new("/media/dav")),
-            "davfs2 by its URL"
-        );
+        assert!(remote.contains(Path::new("/media/dav")), "davfs2 by its URL");
         assert!(remote.contains(Path::new("/media/nas")));
         assert!(remote.contains(Path::new("/run/media/u/My Share")));
         assert!(remote.contains(Path::new("/media/ssh")));
@@ -1635,13 +1548,9 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
 ";
         let root = |p: &str| is_share_root(mounts, Path::new(p));
         assert!(root("/media/nas"));
-        assert!(root(
-            "/run/user/1000/gvfs/smb-share:server=nas,share=public"
-        ));
+        assert!(root("/run/user/1000/gvfs/smb-share:server=nas,share=public"));
         assert!(!root("/media/nas/photos"), "a folder in a share");
-        assert!(!root(
-            "/run/user/1000/gvfs/smb-share:server=nas,share=public/photos"
-        ));
+        assert!(!root("/run/user/1000/gvfs/smb-share:server=nas,share=public/photos"));
         assert!(root("/run/user/1000/gvfs"), "every share at once");
         assert!(!root("/home/u/nas"));
     }
@@ -1796,10 +1705,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
             })
         };
         let img = at("/run/media/u/IMG").expect("the image");
-        assert_eq!(
-            (img.device.as_str(), img.fs.as_str()),
-            ("/dev/loop0", "vfat")
-        );
+        assert_eq!((img.device.as_str(), img.fs.as_str()), ("/dev/loop0", "vfat"));
         assert!(img.removable && (img.total, img.free) == (64, 16));
         assert_eq!(at("/").map(|d| d.device), Some("/dev/sda1".into()));
         assert_eq!(at("/snap/core/1"), None);
@@ -1813,17 +1719,8 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
              /dev/sdc1 /mnt/share fuse.sshfs rw 0 0\n\
              /dev/sdd1 /mnt/raw fuse rw 0 0\n";
         let ds = drives_from(mounts, &|d| d == "sdb1", &|_| None, &|_| Space::default());
-        let listed: Vec<_> = ds
-            .iter()
-            .map(|d| (d.mount.as_path(), d.removable))
-            .collect();
-        assert_eq!(
-            listed,
-            [
-                (Path::new("/"), false),
-                (Path::new("/run/media/u/WIN"), true)
-            ]
-        );
+        let listed: Vec<_> = ds.iter().map(|d| (d.mount.as_path(), d.removable)).collect();
+        assert_eq!(listed, [(Path::new("/"), false), (Path::new("/run/media/u/WIN"), true)]);
     }
 
     /// A root that is not a block device (a ZFS pool, an NFS server, a
@@ -1845,9 +1742,8 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         assert!(!ds[0].removable && !ds[0].optical);
         assert_eq!((ds[0].total, ds[0].free, ds[0].used), (100, 40, 50));
 
-        let ds = drives_from("srv:/root / nfs4 rw 0 0\n", &|_| false, &|_| None, &|_| {
-            Space::default()
-        });
+        let ds =
+            drives_from("srv:/root / nfs4 rw 0 0\n", &|_| false, &|_| None, &|_| Space::default());
         assert_eq!(ds[0].kind(), DriveKind::Network, "an NFS root");
         assert_eq!(ds[0].name(), "Network Drive (/)");
     }
@@ -1938,26 +1834,11 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         let labels: Vec<&str> = places.iter().map(|p| p.label.as_str()).collect();
         assert_eq!(labels[0], "Recent Items");
         assert!(labels[1].ends_with("Home"), "the home tile is second");
-        assert_eq!(
-            labels[2..],
-            ["Desktop", "Documents", "Downloads", "Computer"]
-        );
+        assert_eq!(labels[2..], ["Desktop", "Documents", "Downloads", "Computer"]);
         assert!(is_recent(places[0].dir.as_deref().unwrap()));
-        assert_eq!(
-            dialog_places(false)[0].dir,
-            None,
-            "recent_files = false greys it"
-        );
-        assert_eq!(
-            dialog_parent(Path::new(RECENT)),
-            None,
-            "Up is greyed in Recent"
-        );
-        assert_eq!(
-            places[5].dir.as_deref(),
-            Some(Path::new("/")),
-            "Computer is /"
-        );
+        assert_eq!(dialog_places(false)[0].dir, None, "recent_files = false greys it");
+        assert_eq!(dialog_parent(Path::new(RECENT)), None, "Up is greyed in Recent");
+        assert_eq!(places[5].dir.as_deref(), Some(Path::new("/")), "Computer is /");
     }
 
     #[test]
@@ -2015,23 +1896,14 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
             ]
         );
         assert_eq!(rows("/"), rows("/home/u"), "Home and / add no folders");
-        assert_eq!(
-            rows(RECENT)[..2],
-            [row(RECENT, 0, Recent), row("/home/u", 0, Home)]
-        );
+        assert_eq!(rows(RECENT)[..2], [row(RECENT, 0, Recent), row("/home/u", 0, Home)]);
         let labels: Vec<String> = dialog_chain(Path::new("/home/u/x"), home, &drives)
             .into_iter()
             .map(|l| l.label)
             .collect();
         assert_eq!(
             labels[1..],
-            [
-                "x",
-                "Computer",
-                "Local Disk (/)",
-                "Local Disk (/boot)",
-                "STICK"
-            ],
+            ["x", "Computer", "Local Disk (/)", "Local Disk (/boot)", "STICK"],
             "named as Computer names them"
         );
         assert!(labels[0].ends_with("Home"), "got {}", labels[0]);
@@ -2039,11 +1911,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
             (dialog_chain(Path::new("/usr"), home, &[]).into_iter())
                 .map(|l| (l.dir.display().to_string(), l.depth))
                 .collect::<Vec<_>>(),
-            [
-                ("/home/u".to_string(), 0),
-                ("/".to_string(), 0),
-                ("/usr".to_string(), 1)
-            ],
+            [("/home/u".to_string(), 0), ("/".to_string(), 0), ("/usr".to_string(), 1)],
             "with no drive read, the folders hang off Computer"
         );
     }
@@ -2055,11 +1923,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
             text: "XDG_DESKTOP_DIR=\"$HOME/Asztal\"\n".into(),
         };
         let specials = dirs.special_folders();
-        let icon = |p: &str| {
-            (specials.iter())
-                .find(|(d, _)| *d == Path::new(p))
-                .map(|(_, i)| *i)
-        };
+        let icon = |p: &str| (specials.iter()).find(|(d, _)| *d == Path::new(p)).map(|(_, i)| *i);
         assert_eq!(specials[0], (PathBuf::from("/home/u"), "user-home"));
         assert_eq!(icon("/home/u/Asztal"), Some("user-desktop"));
         assert_eq!(icon("/home/u/Documents"), Some("folder-documents"));
@@ -2073,10 +1937,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
         let home = Path::new("/home/u");
         let text =
             "# comment\nXDG_DOWNLOAD_DIR=\"$HOME/Downloads\"\nXDG_DESKTOP_DIR=\"$HOME/Asztal\"\n";
-        assert_eq!(
-            parse_user_dir(text, home, "DESKTOP"),
-            Some(PathBuf::from("/home/u/Asztal"))
-        );
+        assert_eq!(parse_user_dir(text, home, "DESKTOP"), Some(PathBuf::from("/home/u/Asztal")));
         assert_eq!(
             parse_user_dir(text, home, "DOWNLOAD"),
             Some(PathBuf::from("/home/u/Downloads"))
@@ -2085,13 +1946,7 @@ gvfsd-fuse /run/user/1000/gvfs fuse.gvfsd-fuse rw 0 0
             parse_user_dir("XDG_DESKTOP_DIR=\"/srv/desk\"\n", home, "DESKTOP"),
             Some(PathBuf::from("/srv/desk"))
         );
-        assert_eq!(
-            parse_user_dir("XDG_DOWNLOAD_DIR=\"$HOME/x\"\n", home, "DESKTOP"),
-            None
-        );
-        assert_eq!(
-            parse_user_dir("XDG_DESKTOP_DIR=\"desk\"\n", home, "DESKTOP"),
-            None
-        );
+        assert_eq!(parse_user_dir("XDG_DOWNLOAD_DIR=\"$HOME/x\"\n", home, "DESKTOP"), None);
+        assert_eq!(parse_user_dir("XDG_DESKTOP_DIR=\"desk\"\n", home, "DESKTOP"), None);
     }
 }

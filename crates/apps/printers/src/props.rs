@@ -167,36 +167,21 @@ fn general(icon: Option<Canvas>) -> Form {
         Item::picture("icon", Rect::new(LABEL_X, 44, 32, 32), icon),
         Item::edit(NAME, Rect::new(70, 50, CLIENT.0 - 70 - 26, 21), "", true)
             .named(tr!("props-name")),
-        Item::new(
-            "sep1",
-            Rect::new(LABEL_X, 90, FULL_W, 2),
-            Control::Separator,
-        ),
+        Item::new("sep1", Rect::new(LABEL_X, 90, FULL_W, 2), Control::Separator),
         Item::label_at("location_label", LABEL_X, 106, 80, &tr!("props-location")),
         Item::edit(LOCATION, Rect::new(VALUE_X, 102, VALUE_W, 21), "", true),
         Item::label_at("comment_label", LABEL_X, 134, 80, &tr!("props-comment")),
         Item::edit(COMMENT, Rect::new(VALUE_X, 130, VALUE_W, 21), "", true),
         Item::label_at("model_label", LABEL_X, 164, 80, &tr!("props-model")),
         Item::label_at(MODEL, VALUE_X, 164, VALUE_W, ""),
-        Item::group(
-            "features_group",
-            Rect::new(LABEL_X, 190, FULL_W, 100),
-            &tr!("props-features"),
-        ),
+        Item::group("features_group", Rect::new(LABEL_X, 190, FULL_W, 100), &tr!("props-features")),
     ];
     items.push(Item::new(
         FEATURES,
         Rect::new(LABEL_X + 12, 210, FULL_W - 24, LINE_H * 4),
         Control::Lines(Vec::new()),
     ));
-    items.push(Item::button_at(
-        TEST,
-        CLIENT.0 - 26 - 110,
-        304,
-        110,
-        &tr!("props-test-page"),
-        true,
-    ));
+    items.push(Item::button_at(TEST, CLIENT.0 - 26 - 110, 304, 110, &tr!("props-test-page"), true));
     Form::new(items)
 }
 
@@ -246,13 +231,7 @@ fn device(o: Option<&Options>) -> Form {
             &tr!("props-reading-settings"),
         )]);
     };
-    let mut items = vec![paragraph(
-        "about",
-        LABEL_X,
-        44,
-        FULL_W,
-        &tr!("props-device-about"),
-    )];
+    let mut items = vec![paragraph("about", LABEL_X, 44, FULL_W, &tr!("props-device-about"))];
     let label_ids = ["media_label", "sides_label", "color_label", "quality_label"];
     for (i, (k, lid)) in Kind::ALL.into_iter().zip(label_ids).enumerate() {
         let (y, id) = (92 + i as i32 * 34, k.id());
@@ -336,14 +315,7 @@ impl PropsSheet {
         let now = &self.applied;
         let pend = &mut self.pending;
         let pages = &mut self.sheet.pages;
-        sync(
-            first,
-            &was.name,
-            &now.name,
-            &mut pend.name,
-            &mut pages[GENERAL],
-            NAME,
-        );
+        sync(first, &was.name, &now.name, &mut pend.name, &mut pages[GENERAL], NAME);
         sync(
             first,
             &was.location,
@@ -352,22 +324,8 @@ impl PropsSheet {
             &mut pages[GENERAL],
             LOCATION,
         );
-        sync(
-            first,
-            &was.comment,
-            &now.comment,
-            &mut pend.comment,
-            &mut pages[GENERAL],
-            COMMENT,
-        );
-        sync(
-            first,
-            &was.uri,
-            &now.uri,
-            &mut pend.uri,
-            &mut pages[PORTS],
-            URI,
-        );
+        sync(first, &was.comment, &now.comment, &mut pend.comment, &mut pages[GENERAL], COMMENT);
+        sync(first, &was.uri, &now.uri, &mut pend.uri, &mut pages[PORTS], URI);
         if first || self.pending.shared == was.shared {
             self.pending.shared = p.shared;
         }
@@ -419,10 +377,7 @@ impl PropsSheet {
 
     pub fn options_failed(&mut self, why: &str) {
         let mut form = device(None);
-        form.set_text(
-            READING,
-            &escape_mnemonic(&tr!("props-settings-unreadable", why = why)),
-        );
+        form.set_text(READING, &escape_mnemonic(&tr!("props-settings-unreadable", why = why)));
         self.sheet.set_page(DEVICE, form);
     }
 
@@ -451,11 +406,8 @@ impl PropsSheet {
             if (was != now || preset && preset_moved)
                 && let Some(v) = now
             {
-                let value = if is_enum {
-                    Value::Enum(v.parse().unwrap_or(4))
-                } else {
-                    Value::keyword(v)
-                };
+                let value =
+                    if is_enum { Value::Enum(v.parse().unwrap_or(4)) } else { Value::keyword(v) };
                 defaults.push((name.to_string(), value));
             }
         }
@@ -466,10 +418,8 @@ impl PropsSheet {
             shared: (a.shared != p.shared).then_some(p.shared),
             defaults,
         };
-        let rename = check_name(&a.name, &p.name, s).map_err(|why| Refusal {
-            title: tr!("balloon-rename-title"),
-            why,
-        })?;
+        let rename = check_name(&a.name, &p.name, s)
+            .map_err(|why| Refusal { title: tr!("balloon-rename-title"), why })?;
         Ok((change, rename))
     }
 
@@ -478,10 +428,8 @@ impl PropsSheet {
         if self.pending.uri == self.applied.uri {
             return Ok(());
         }
-        let uri = cups::address_uri(&self.pending.uri).ok_or_else(|| Refusal {
-            title: tr!("fail-modify"),
-            why: tr!("props-uri-needed"),
-        })?;
+        let uri = cups::address_uri(&self.pending.uri)
+            .ok_or_else(|| Refusal { title: tr!("fail-modify"), why: tr!("props-uri-needed") })?;
         set_edit(&mut self.sheet.pages[PORTS], URI, &uri);
         self.pending.uri = uri;
         Ok(())
@@ -495,11 +443,7 @@ impl PropsSheet {
         // A rename shows once cupsd has the new queue.
         self.applied.name = before.name.clone();
         if !c.0.is_empty() {
-            self.sent.push(Sent {
-                change: c.0.clone(),
-                before,
-                after: self.applied.clone(),
-            });
+            self.sent.push(Sent { change: c.0.clone(), before, after: self.applied.clone() });
         }
         Ok(c)
     }
@@ -571,21 +515,13 @@ impl PropsSheet {
             propsheet::Event::Apply if self.dirty() => match self.commit(s) {
                 Ok((change, rename)) => {
                     self.sheet.set_apply_enabled(false);
-                    Outcome::Apply {
-                        change,
-                        rename,
-                        close: false,
-                    }
+                    Outcome::Apply { change, rename, close: false }
                 }
                 Err(why) => Outcome::Refused(why),
             },
             propsheet::Event::Apply => Outcome::Redraw,
             propsheet::Event::Ok if self.dirty() => match self.commit(s) {
-                Ok((change, rename)) => Outcome::Apply {
-                    change,
-                    rename,
-                    close: true,
-                },
+                Ok((change, rename)) => Outcome::Apply { change, rename, close: true },
                 Err(why) => Outcome::Refused(why),
             },
             propsheet::Event::Ok | propsheet::Event::Cancel => Outcome::Close,
@@ -615,15 +551,8 @@ mod tests {
     }
 
     fn snap() -> Snapshot {
-        let inkjet = Printer {
-            name: "Inkjet".into(),
-            ..Default::default()
-        };
-        Snapshot {
-            running: true,
-            printers: vec![laser(), inkjet],
-            ..Default::default()
-        }
+        let inkjet = Printer { name: "Inkjet".into(), ..Default::default() };
+        Snapshot { running: true, printers: vec![laser(), inkjet], ..Default::default() }
     }
 
     fn options() -> Options {
@@ -698,20 +627,13 @@ mod tests {
         let mut failed = PropsSheet::new(&laser(), None);
         failed.options_failed("The printer did not answer.");
         let mut found = Vec::new();
-        for (state, p) in [
-            ("reading", &mut reading),
-            ("filled", &mut filled),
-            ("failed", &mut failed),
-        ] {
+        for (state, p) in
+            [("reading", &mut reading), ("filled", &mut filled), ("failed", &mut failed)]
+        {
             for page in &p.sheet.pages {
                 page.drawn_with(&theme.paint());
             }
-            found.extend(
-                p.sheet
-                    .unnamed(&text, px)
-                    .into_iter()
-                    .map(|n| format!("{state} {n}")),
-            );
+            found.extend(p.sheet.unnamed(&text, px).into_iter().map(|n| format!("{state} {n}")));
         }
         assert_eq!(found, Vec::<String>::new());
     }
@@ -721,10 +643,7 @@ mod tests {
         let p = PropsSheet::new(&laser(), None);
         assert_eq!(p.sheet.pages[GENERAL].edit_text(NAME), "Laser");
         assert_eq!(p.sheet.pages[GENERAL].edit_text(COMMENT), "Hall");
-        assert_eq!(
-            p.sheet.pages[PORTS].edit_text(URI),
-            "socket://10.0.0.9:9100"
-        );
+        assert_eq!(p.sheet.pages[PORTS].edit_text(URI), "socket://10.0.0.9:9100");
         assert_eq!(p.sheet.pages[SHARING].checked(NOSHARE), Some(true));
         assert!(!p.dirty());
         assert_eq!(p.window_title(), "Laser Properties");
@@ -740,11 +659,7 @@ mod tests {
         type_into(&mut p, GENERAL, NAME, "Hall Laser");
         assert!(p.dirty());
         match p.event(propsheet::Event::Apply, &snap()) {
-            Outcome::Apply {
-                change,
-                rename,
-                close,
-            } => {
+            Outcome::Apply { change, rename, close } => {
                 assert_eq!(change.info.as_deref(), Some("Front hall"));
                 assert_eq!(change.location, None);
                 assert_eq!(change.shared, Some(true));
@@ -816,10 +731,7 @@ mod tests {
         assert_eq!(page.combo_selected(MEDIA), Some(0));
         assert_eq!(page.combo_selected(QUALITY), Some(1));
         assert!(
-            matches!(
-                page.item(COLOR).map(|i| &i.control),
-                Some(Control::Label { .. })
-            ),
+            matches!(page.item(COLOR).map(|i| &i.control), Some(Control::Label { .. })),
             "no colour choices: a greyed line"
         );
         assert!(!p.dirty());
@@ -833,10 +745,7 @@ mod tests {
                 assert_eq!(
                     change.defaults,
                     [
-                        (
-                            "sides-default".to_string(),
-                            Value::keyword("two-sided-long-edge")
-                        ),
+                        ("sides-default".to_string(), Value::keyword("two-sided-long-edge")),
                         ("print-quality-default".to_string(), Value::Enum(5)),
                     ]
                 );
@@ -864,10 +773,7 @@ mod tests {
             Outcome::Apply { change, .. } => assert_eq!(
                 change.defaults,
                 [
-                    (
-                        "print-color-mode-default".to_string(),
-                        Value::keyword("monochrome")
-                    ),
+                    ("print-color-mode-default".to_string(), Value::keyword("monochrome")),
                     ("print-quality-default".to_string(), Value::Enum(4)),
                 ]
             ),
@@ -900,20 +806,14 @@ mod tests {
         else {
             panic!("General lists the features");
         };
-        assert!(
-            lines.iter().any(|l| l.starts_with("Paper: Letter")),
-            "{lines:?}"
-        );
+        assert!(lines.iter().any(|l| l.starts_with("Paper: Letter")), "{lines:?}");
         assert_eq!(shown(&p, MEDIA), Some(1));
         assert_eq!(shown(&p, QUALITY), Some(1), "Normal, which it settled on");
         assert_eq!(shown(&p, SIDES), Some(1), "picked since");
         let sides = applied(&mut p);
         assert_eq!(
             sides.defaults,
-            [(
-                "sides-default".to_string(),
-                Value::keyword("two-sided-long-edge")
-            )]
+            [("sides-default".to_string(), Value::keyword("two-sided-long-edge"))]
         );
         p.modified(&sides, true);
 
@@ -965,10 +865,7 @@ mod tests {
     fn a_failed_rename_puts_the_name_back_and_keeps_another_edit() {
         let mut p = PropsSheet::new(&laser(), None);
         type_into(&mut p, GENERAL, NAME, "Hall Laser");
-        assert!(matches!(
-            p.event(propsheet::Event::Apply, &snap()),
-            Outcome::Apply { .. }
-        ));
+        assert!(matches!(p.event(propsheet::Event::Apply, &snap()), Outcome::Apply { .. }));
         p.rename_failed("Hall_Laser");
         assert_eq!(p.sheet.pages[GENERAL].edit_text(NAME), "Laser");
         assert!(!p.dirty(), "Apply greys again");
@@ -1006,10 +903,7 @@ mod tests {
         assert_eq!(again, first, "a second Apply sends the same change");
         assert_eq!(
             again.defaults,
-            [(
-                "media-default".to_string(),
-                Value::keyword("na_letter_8.5x11in")
-            )]
+            [("media-default".to_string(), Value::keyword("na_letter_8.5x11in"))]
         );
         p.modified(&again, true);
         assert!(!p.sheet.apply_lit(), "Apply stays grey once cupsd took it");
@@ -1030,11 +924,8 @@ mod tests {
             let change = applied(p);
 
             let (tx, rx) = std::sync::mpsc::channel();
-            let modified = Msg::Modified {
-                printer: "Laser".into(),
-                change: change.clone(),
-                ok: false,
-            };
+            let modified =
+                Msg::Modified { printer: "Laser".into(), change: change.clone(), ok: false };
             tx.send(modified).unwrap();
             if refused {
                 tx.send(Msg::Failed {
@@ -1073,10 +964,7 @@ mod tests {
     fn the_test_page_button_says_so() {
         let mut p = PropsSheet::new(&laser(), None);
         assert_eq!(
-            p.event(
-                propsheet::Event::Page(GENERAL, form::Event::Pressed(TEST)),
-                &snap()
-            ),
+            p.event(propsheet::Event::Page(GENERAL, form::Event::Pressed(TEST)), &snap()),
             Outcome::TestPage
         );
         assert_eq!(p.event(propsheet::Event::Cancel, &snap()), Outcome::Close);
@@ -1088,10 +976,7 @@ mod tests {
         use reprisekit::look::Paint;
         use reprisekit::text::TextRenderer;
         use reprisekit::theme::{FontConfig, Theme};
-        let theme = Theme {
-            access_keys: true,
-            ..Theme::default()
-        };
+        let theme = Theme { access_keys: true, ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let mut p = PropsSheet::new(&laser(), None);
         p.set_options(options(), &laser());
@@ -1099,10 +984,7 @@ mod tests {
             p.open_tab(tab);
             let mut c = Canvas::new(CLIENT.0 as u32, CLIENT.1 as u32);
             c.fill_rect(c.bounds(), theme.colors.button_face);
-            let paint = Paint {
-                s: 1,
-                ..theme.paint()
-            };
+            let paint = Paint { s: 1, ..theme.paint() };
             propsheet::draw(&mut c, &text, &paint, &p.sheet, true, theme.fonts.size_px);
             reprisekit::raster::write_preview(&c, &format!("printers-props-{tab}.png"));
         }

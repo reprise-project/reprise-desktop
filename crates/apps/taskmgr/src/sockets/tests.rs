@@ -32,11 +32,7 @@ fn a_tcp_dump_gives_each_socket_with_its_addresses_state_inode_and_byte_counts()
     let client = &got[2];
     assert_eq!(
         (client.local, client.remote, client.state),
-        (
-            addr("127.0.0.1:60804"),
-            addr("127.0.0.1:8080"),
-            State::Established
-        )
+        (addr("127.0.0.1:60804"), addr("127.0.0.1:8080"), State::Established)
     );
     assert_eq!(client.inode, 3_611_890);
     assert_eq!(client.uid, 0);
@@ -62,10 +58,7 @@ fn an_ipv6_dump_gives_v6_addresses() {
 fn udp_sockets_carry_no_byte_counts_and_an_unconnected_one_counts_as_listening() {
     let got = parsed(include_bytes!("udp4.bin"), Proto::Udp);
     assert_eq!(got.len(), 2);
-    assert_eq!(
-        (got[0].local, got[0].state),
-        (addr("127.0.0.1:5353"), State::Close)
-    );
+    assert_eq!((got[0].local, got[0].state), (addr("127.0.0.1:5353"), State::Close));
     assert!(got[0].listening());
     assert_eq!(got[1].remote, addr("127.0.0.1:5353"));
     assert_eq!(got[1].state, State::Established);
@@ -73,10 +66,7 @@ fn udp_sockets_carry_no_byte_counts_and_an_unconnected_one_counts_as_listening()
     assert!(got.iter().all(|s| s.tcp.is_none()));
     let v6 = parsed(include_bytes!("udp6.bin"), Proto::Udp);
     assert_eq!(v6[0].local, addr("[::]:5355"));
-    assert!(
-        !v6[0].loopback(),
-        "a socket on every address is not loopback only"
-    );
+    assert!(!v6[0].loopback(), "a socket on every address is not loopback only");
 }
 
 #[test]
@@ -84,10 +74,7 @@ fn a_dump_split_across_datagrams_asks_for_more_and_an_error_gives_its_errno() {
     let buf = include_bytes!("tcp4.bin");
     let done = buf.len() - 20;
     let mut out = Vec::new();
-    assert_eq!(
-        parse(&buf[..done], Proto::Tcp, SEQ, &mut out).unwrap(),
-        Parsed::More
-    );
+    assert_eq!(parse(&buf[..done], Proto::Tcp, SEQ, &mut out).unwrap(), Parsed::More);
     assert_eq!(out.len(), 3);
     let mut err = Vec::new();
     err.extend_from_slice(&36u32.to_ne_bytes());
@@ -169,17 +156,9 @@ fn a_process_is_read_again_only_when_a_socket_is_new() {
     set_fds(&root.path().join("12"), &[300]);
     std::fs::remove_dir_all(root.path().join("10").join("fd")).unwrap();
     let got = o.read(&procs, &own(&[100]), &HashMap::new());
-    assert_eq!(
-        got.get(&100),
-        Some(&(10, 5)),
-        "no new socket: nothing is read again"
-    );
+    assert_eq!(got.get(&100), Some(&(10, 5)), "no new socket: nothing is read again");
     let got = o.read(&procs, &own(&[100, 300]), &HashMap::new());
-    assert_eq!(
-        got.get(&300),
-        Some(&(12, 7)),
-        "a new socket reads the processes again"
-    );
+    assert_eq!(got.get(&300), Some(&(12, 7)), "a new socket reads the processes again");
 }
 
 #[test]
@@ -203,11 +182,7 @@ fn tcp(inode: u64, sent: u64, received: u64) -> Socket {
         uid: UID,
         recv_queue: 0,
         send_queue: 0,
-        tcp: Some(TcpInfo {
-            bytes_sent: sent,
-            bytes_received: received,
-            ..TcpInfo::default()
-        }),
+        tcp: Some(TcpInfo { bytes_sent: sent, bytes_received: received, ..TcpInfo::default() }),
     }
 }
 
@@ -215,42 +190,26 @@ fn tcp(inode: u64, sent: u64, received: u64) -> Socket {
 fn rates_come_from_the_byte_counts_between_readings_and_sum_per_process() {
     let root = proc_root(&[(10, Some(&[100, 101, 102]))]);
     let mut r = Reader::new(root.path(), Some(UID));
-    let udp = Socket {
-        proto: Proto::Udp,
-        tcp: None,
-        ..tcp(102, 0, 0)
-    };
+    let udp = Socket { proto: Proto::Udp, tcp: None, ..tcp(102, 0, 0) };
     let listed = vec![tcp(100, 1000, 5000), tcp(101, 0, 0), udp.clone()];
     let t0 = Instant::now();
     let first = r.read(t0, &listed, &[(10, 1)], |_| HashMap::new());
     assert_eq!(first.conns[0].sent_rate, None, "no rate on a first reading");
     assert_eq!(first.procs[&(10, 1)].sockets, 3);
     let listed = vec![tcp(100, 3000, 9000), tcp(101, 200, 0), udp];
-    let second = r.read(t0 + Duration::from_secs(2), &listed, &[(10, 1)], |_| {
-        HashMap::new()
-    });
+    let second = r.read(t0 + Duration::from_secs(2), &listed, &[(10, 1)], |_| HashMap::new());
     let c = &second.conns[0];
     assert_eq!((c.sent_rate, c.recv_rate), (Some(1000), Some(2000)));
     assert_eq!(c.owner, Some((10, 1)));
     assert_eq!(second.conns[2].sent_rate, None, "UDP keeps no counts");
-    assert_eq!(
-        second.procs[&(10, 1)],
-        ProcNet {
-            sockets: 3,
-            tcp_in: 2000,
-            tcp_out: 1100
-        }
-    );
+    assert_eq!(second.procs[&(10, 1)], ProcNet { sockets: 3, tcp_in: 2000, tcp_out: 1100 });
 }
 
 #[test]
 fn sockets_no_readable_process_holds_are_named_by_the_helper() {
     let root = proc_root(&[(10, Some(&[100]))]);
     let mut r = Reader::new(root.path(), Some(UID));
-    let roots = Socket {
-        uid: 0,
-        ..tcp(200, 0, 0)
-    };
+    let roots = Socket { uid: 0, ..tcp(200, 0, 0) };
     let listed = vec![tcp(100, 0, 0), roots, tcp(0, 0, 0)];
     let mut asked = Vec::new();
     let net = r.read(Instant::now(), &listed, &[(10, 1), (20, 2)], |unnamed| {
@@ -284,11 +243,7 @@ fn an_ipv6_link_local_address_keeps_its_interface() {
     m[40..44].copy_from_slice(&3u32.to_ne_bytes());
     let s = diag_msg(&m, Proto::Tcp).unwrap();
     assert_eq!(s.local.to_string(), "[fe80::1%3]:8443");
-    assert_eq!(
-        s.remote.to_string(),
-        "[::]:0",
-        "an address off the link has no interface"
-    );
+    assert_eq!(s.remote.to_string(), "[::]:0", "an address off the link has no interface");
 }
 
 #[test]
@@ -337,13 +292,8 @@ fn a_round_reads_its_share_of_the_budget_per_reading_and_resumes_there() {
     let root = tempfile::tempdir().unwrap();
     let (mut o, procs) = ten(&root);
     set_fds(&root.path().join("5"), &[500]);
-    let found: Vec<Option<Key>> = (0..2)
-        .map(|_| {
-            o.read(&procs, &own(&[500]), &HashMap::new())
-                .get(&500)
-                .copied()
-        })
-        .collect();
+    let found: Vec<Option<Key>> =
+        (0..2).map(|_| o.read(&procs, &own(&[500]), &HashMap::new()).get(&500).copied()).collect();
     assert_eq!(found, [None, Some((5, 5))], "1 to 3, then 4 and 5");
 }
 
@@ -355,11 +305,7 @@ fn a_known_process_s_new_socket_is_found_at_once_mid_round() {
     assert!(!o.round.is_empty(), "a round is under way");
     set_fds(&root.path().join("10"), &[500]);
     let got = o.read(&procs, &own(&[900, 500]), &HashMap::new());
-    assert_eq!(
-        got.get(&500),
-        Some(&(10, 10)),
-        "the newest process is read first"
-    );
+    assert_eq!(got.get(&500), Some(&(10, 10)), "the newest process is read first");
 }
 
 #[test]
@@ -374,17 +320,9 @@ fn a_process_s_first_socket_is_found_at_once_beside_busier_ones() {
     }
     let mut o = Owners::new(root.path(), Some(UID));
     o.budget = 8;
-    o.read(
-        &procs,
-        &own(&[101, 102, 103, 104, 105, 106]),
-        &HashMap::new(),
-    );
+    o.read(&procs, &own(&[101, 102, 103, 104, 105, 106]), &HashMap::new());
     set_fds(&root.path().join("8"), &[500]);
-    let got = o.read(
-        &procs,
-        &own(&[101, 102, 103, 104, 105, 106, 500]),
-        &HashMap::new(),
-    );
+    let got = o.read(&procs, &own(&[101, 102, 103, 104, 105, 106, 500]), &HashMap::new());
     assert_eq!(
         got.get(&500),
         Some(&(8, 8)),
@@ -400,10 +338,7 @@ fn a_connection_s_listener_is_found_by_its_local_address_or_port() {
         state: State::Listen,
         ..tcp(inode, 0, 0)
     };
-    let conn = |inode, local: &str| Socket {
-        local: addr(local),
-        ..tcp(inode, 0, 0)
-    };
+    let conn = |inode, local: &str| Socket { local: addr(local), ..tcp(inode, 0, 0) };
     let got = accepted(&[
         listener(1, "0.0.0.0:8765"),
         listener(2, "127.0.0.1:631"),
@@ -454,8 +389,7 @@ fn a_socket_is_given_up_only_once_a_whole_round_has_read_every_process() {
     o.read(&procs, &own(&[801, 802, 803, 900]), &HashMap::new());
     set_fds(&root.path().join("11"), &[500]);
     let found = (0..8).find(|_| {
-        o.read(&procs, &own(&[801, 802, 803, 900, 500]), &HashMap::new())
-            .contains_key(&500)
+        o.read(&procs, &own(&[801, 802, 803, 900, 500]), &HashMap::new()).contains_key(&500)
     });
     assert!(found.is_some(), "never given up before process 11 was read");
 }
@@ -478,11 +412,7 @@ fn a_socket_no_readable_process_holds_is_looked_for_less_and_less_often() {
             }
             v
         });
-    assert_eq!(
-        waits,
-        [2, 4, 8, 16, 32],
-        "doubling up to 16 times the first wait"
-    );
+    assert_eq!(waits, [2, 4, 8, 16, 32], "doubling up to 16 times the first wait");
 }
 
 #[test]
@@ -492,18 +422,10 @@ fn an_unfound_socket_and_an_unreadable_process_are_tried_again_later() {
     o.retry = 3;
     let procs = [(10, 5), (11, 6)];
     o.read(&procs, &[], &HashMap::new());
-    assert_eq!(
-        o.read(&procs, &own(&[600]), &HashMap::new()).get(&600),
-        None
-    );
+    assert_eq!(o.read(&procs, &own(&[600]), &HashMap::new()).get(&600), None);
     set_fds(&root.path().join("11"), &[600]);
-    let found: Vec<Option<Key>> = (0..3)
-        .map(|_| {
-            o.read(&procs, &own(&[600]), &HashMap::new())
-                .get(&600)
-                .copied()
-        })
-        .collect();
+    let found: Vec<Option<Key>> =
+        (0..3).map(|_| o.read(&procs, &own(&[600]), &HashMap::new()).get(&600).copied()).collect();
     assert_eq!(found, [None, None, Some((11, 6))]);
     assert!(o.readable((11, 6)));
 }
@@ -525,8 +447,6 @@ fn a_reading_turned_back_on_starts_without_rates() {
     r.read(t0, &listed, &[], |_| HashMap::new());
     r.forget_rates();
     let listed = vec![tcp(100, 6000, 6000)];
-    let later = r.read(t0 + Duration::from_secs(600), &listed, &[], |_| {
-        HashMap::new()
-    });
+    let later = r.read(t0 + Duration::from_secs(600), &listed, &[], |_| HashMap::new());
     assert_eq!(later.conns[0].sent_rate, None);
 }

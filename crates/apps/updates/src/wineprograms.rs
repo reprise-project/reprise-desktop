@@ -264,19 +264,12 @@ mod tests {
         assert_eq!(
             seen,
             [
-                (
-                    "{AB-1}",
-                    "PuTTY release 0.85 \u{2013} 64\"bit",
-                    Some(4 << 20)
-                ),
+                ("{AB-1}", "PuTTY release 0.85 \u{2013} 64\"bit", Some(4 << 20)),
                 ("Notes", "Notes", None),
             ]
         );
         assert_eq!(got[0].version, "0.85.0.0");
-        assert_eq!(
-            got[1].places,
-            [r"HKLM\Software\Node\Maker\CurrentVersion\Uninstall\Notes"]
-        );
+        assert_eq!(got[1].places, [r"HKLM\Software\Node\Maker\CurrentVersion\Uninstall\Notes"]);
     }
 
     #[test]
@@ -336,17 +329,11 @@ esac
                 name: key.into(),
                 version: String::new(),
                 size: None,
-                places: vec![
-                    format!(r"HKLM\Uninstall\{key}"),
-                    format!(r"HKCU\Uninstall\{key}"),
-                ],
+                places: vec![format!(r"HKLM\Uninstall\{key}"), format!(r"HKCU\Uninstall\{key}")],
             };
             let mut told = 0;
             let wait = Duration::from_millis(1);
-            let handoff = Handoff {
-                token: Some("tok".into()),
-                by_key: false,
-            };
+            let handoff = Handoff { token: Some("tok".into()), by_key: false };
             let ended = uninstall_with(sh, &program, &handoff, (wait, wait), || told += 1);
             (ended, told)
         };

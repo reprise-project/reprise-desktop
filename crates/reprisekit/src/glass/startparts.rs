@@ -93,9 +93,7 @@ pub(super) fn canvas(w: i32, pixels: &[Px]) -> Canvas {
 }
 
 pub(super) fn one(c: Canvas, ins: Insets, d: i32) -> PartImage {
-    PartImage::new(c, &[State::Normal], Layout::Vertical)
-        .sizing(ins)
-        .at_scale(d)
+    PartImage::new(c, &[State::Normal], Layout::Vertical).sizing(ins).at_scale(d)
 }
 
 const PANE: (i32, i32) = (14, 55);
@@ -111,11 +109,7 @@ fn pane(d: i32) -> Canvas {
     let (w, h) = PANE;
     let rule = h - BAND_ROWS;
     let fill = |y: f64| {
-        let k = if cell(y) == rule {
-            0.0
-        } else {
-            y - f64::from(rule)
-        };
+        let k = if cell(y) == rule { 0.0 } else { y - f64::from(rule) };
         if k < 0.0 {
             return opaque(0xFFFFFF);
         }
@@ -155,11 +149,7 @@ fn jump_pane(d: i32) -> Canvas {
     let mut pixels = Vec::with_capacity((w * h * d * d) as usize);
     for y in 0..h * d {
         let off = centre(y, d) - f64::from(JUMP_PEAK_ROW);
-        let reach = if off < 0.0 {
-            JUMP_PEAK_ROW
-        } else {
-            h - 1 - JUMP_PEAK_ROW
-        };
+        let reach = if off < 0.0 { JUMP_PEAK_ROW } else { h - 1 - JUMP_PEAK_ROW };
         let pale = 1.0 - (off.abs() / f64::from(reach)).powf(JUMP_POWER);
         for x in 0..w * d {
             let col = x / d;
@@ -213,10 +203,7 @@ pub(super) fn row_part(b: &LightBox, h: i32, d: i32) -> PartImage {
 
 fn hot_split(b: &LightBox, d: i32) -> Canvas {
     let (w, h) = (3, 36);
-    let outline = (
-        255.0,
-        [b.outline.0.r, b.outline.0.g, b.outline.0.b].map(f64::from),
-    );
+    let outline = (255.0, [b.outline.0.r, b.outline.0.g, b.outline.0.b].map(f64::from));
     let mut pixels = Vec::new();
     for y in 0..h * d {
         for x in 0..w * d {
@@ -389,11 +376,7 @@ const GLASS_PRESSED: Face = Face {
 const LIGHT: Face = Face {
     outline: [(255.0, 0xA2A3A8), (255.0, 0x525456)],
     top: (255.0, 0xFBFCFE),
-    side: &[
-        (2, (255.0, 0xF9FBFD)),
-        (11, (255.0, 0xF4F6FC)),
-        (19, (255.0, 0xF6F7FC)),
-    ],
+    side: &[(2, (255.0, 0xF9FBFD)), (11, (255.0, 0xF4F6FC)), (19, (255.0, 0xF6F7FC))],
     bottom: (255.0, 0xF7F8FD),
     face: &[
         (2, (255.0, 0xF2F4F8)),
@@ -502,9 +485,7 @@ fn shutdown(frames: &[Vec<u32>], states: &[State], d: i32) -> (PartImage, PartIm
         }
     }
     (
-        PartImage::new(main, states, Layout::Vertical)
-            .sizing(SHUT_GRID)
-            .at_scale(d),
+        PartImage::new(main, states, Layout::Vertical).sizing(SHUT_GRID).at_scale(d),
         PartImage::new(arrow, states, Layout::Vertical).at_scale(d),
     )
 }
@@ -660,17 +641,10 @@ fn framed(s: &Settings, d: i32, pack: &mut dyn FnMut(Px) -> u32) -> Canvas {
                 let sheen = level(&FRAME_SHEEN, my);
                 finish(glass.at(sheen, level(&FRAME_DEEPEN, my)))
             };
-            let layers = [
-                (c.get(x, y), 1.0 - c0),
-                (outline, c0 - c1),
-                (rim, c1 - c2),
-                (inside, c2),
-            ];
+            let layers =
+                [(c.get(x, y), 1.0 - c0), (outline, c0 - c1), (rim, c1 - c2), (inside, c2)];
             let ch = |sh: u32| {
-                let v: f64 = layers
-                    .iter()
-                    .map(|&(p, k)| f64::from((p >> sh) & 0xFF) * k)
-                    .sum();
+                let v: f64 = layers.iter().map(|&(p, k)| f64::from((p >> sh) & 0xFF) * k).sum();
                 (v.round() as u32).min(255) << sh
             };
             c.put_raw(x, y, ch(24) | ch(16) | ch(8) | ch(0));
@@ -700,26 +674,17 @@ fn triangle_level(x: f64, deep_at: f64) -> f64 {
     TRIANGLE_LIGHT + (TRIANGLE_DEEP - TRIANGLE_LIGHT) * t
 }
 
-const MAGNIFIER_INK: [(i32, Ink); 3] = [
-    (1, (255.0, 0x0082C3)),
-    (7, (255.0, 0x00399B)),
-    (11, (255.0, 0x00174E)),
-];
-const CLEAR_INK: [(i32, Ink); 3] = [
-    (0, (255.0, 0x005DAA)),
-    (3, (255.0, 0x004083)),
-    (6, (255.0, 0x002155)),
-];
+const MAGNIFIER_INK: [(i32, Ink); 3] =
+    [(1, (255.0, 0x0082C3)), (7, (255.0, 0x00399B)), (11, (255.0, 0x00174E))];
+const CLEAR_INK: [(i32, Ink); 3] =
+    [(0, (255.0, 0x005DAA)), (3, (255.0, 0x004083)), (6, (255.0, 0x002155))];
 const BLACK: [(i32, Ink); 1] = [(0, (255.0, 0x000000))];
 
 /// For a High Contrast style to recolour: the light button's solid art, its lit face held too.
 pub(super) fn contrast_shutdown(d: i32) -> Vec<(Part, PartImage)> {
     let faces = [&LIGHT, &LIGHT_HOT, &LIGHT_HOT].map(|f| button(f, Some(ARROW_DARK), d));
     let (main, arrow) = shutdown(&faces, &[State::Normal, State::Hot, State::Pressed], d);
-    vec![
-        (Part::StartShutdown, main),
-        (Part::StartShutdownArrow, arrow),
-    ]
+    vec![(Part::StartShutdown, main), (Part::StartShutdownArrow, arrow)]
 }
 
 /// What [`contrast_marks`] paints.
@@ -775,10 +740,7 @@ pub(super) fn parts(s: &Settings, d: i32) -> Vec<(Part, PartImage)> {
             p
         }
     };
-    parts.push((
-        Part::StartPictureFrame,
-        one(picture_frame(s, d), Insets::ZERO, d),
-    ));
+    parts.push((Part::StartPictureFrame, one(picture_frame(s, d), Insets::ZERO, d)));
     parts
 }
 
@@ -789,60 +751,34 @@ fn fixed_parts(d: i32, mode: Mode) -> Vec<(Part, PartImage)> {
     let none = Insets::ZERO;
     let pane_part = |img: PartImage| if dark { remap_part(img) } else { img };
     let ink_of = |c: u32| {
-        if dark {
-            remap_px(0xFF00_0000 | c) & 0xFF_FFFF
-        } else {
-            c
-        }
+        if dark { remap_px(0xFF00_0000 | c) & 0xFF_FFFF } else { c }
     };
     let inks = |stops: &[(i32, Ink)]| -> Vec<(i32, Ink)> {
-        stops
-            .iter()
-            .map(|&(y, (a, c))| (y, (a, ink_of(c))))
-            .collect()
+        stops.iter().map(|&(y, (a, c))| (y, (a, ink_of(c)))).collect()
     };
     let glyph_part = |m: &glyph::Mark, stops: &[(i32, Ink)], level: &dyn Fn(f64) -> f64| {
         one(glyph_canvas(m, &inks(stops), level, d), none, d)
     };
     let glass_faces = [&GLASS_NORMAL, &GLASS_HOT, &GLASS_PRESSED].map(|f| button(f, None, d));
-    let (glass, glass_arrow) = shutdown(
-        &glass_faces,
-        &[State::Normal, State::Hot, State::Pressed],
-        d,
-    );
+    let (glass, glass_arrow) =
+        shutdown(&glass_faces, &[State::Normal, State::Hot, State::Pressed], d);
     let light_faces = if dark {
         let rest = button(&LIGHT, Some(ARROW_DARK), d);
         let arrow = ink_of(ARROW_DARK);
-        [
-            rest.into_iter().map(remap_px).collect(),
-            button(&DARK_LIGHT_HOT, Some(arrow), d),
-        ]
+        [rest.into_iter().map(remap_px).collect(), button(&DARK_LIGHT_HOT, Some(arrow), d)]
     } else {
         [&LIGHT, &LIGHT_HOT].map(|f| button(f, Some(ARROW_DARK), d))
     };
     let (light, light_arrow) = shutdown(&light_faces, &[State::Normal, State::Hot], d);
-    let hot_right = if d == 1 {
-        hot_right().clone()
-    } else {
-        draw_hot_right(d)
-    };
+    let hot_right = if d == 1 { hot_right().clone() } else { draw_hot_right(d) };
     let [hot_left, hot_all, hot_jump, lit_result, new_pin] = if dark {
-        [
-            &DARK_SELECTED_HOT,
-            &DARK_SELECTED_HOT,
-            &DARK_SELECTED_HOT,
-            &DARK_SELECTED,
-            &DARK_NEW_PIN,
-        ]
+        [&DARK_SELECTED_HOT, &DARK_SELECTED_HOT, &DARK_SELECTED_HOT, &DARK_SELECTED, &DARK_NEW_PIN]
     } else {
         [&HOT_LEFT, &HOT_ALL, &HOT_JUMP, &LIT_RESULT, &NEW_PIN]
     };
     vec![
         (Part::StartPane, pane_part(one(pane(d), PANE_GRID, d))),
-        (
-            Part::StartJumpPane,
-            pane_part(one(jump_pane(d), JUMP_GRID, d)),
-        ),
+        (Part::StartJumpPane, pane_part(one(jump_pane(d), JUMP_GRID, d))),
         (Part::StartHotLeft, row_part(hot_left, 36, d)),
         (Part::StartNewPin, row_part(new_pin, 36, d)),
         (Part::StartHotAll, row_part(hot_all, 23, d)),
@@ -850,35 +786,17 @@ fn fixed_parts(d: i32, mode: Mode) -> Vec<(Part, PartImage)> {
         (Part::StartHotJump, row_part(hot_jump, 20, d)),
         (Part::StartLitResult, row_part(lit_result, 22, d)),
         (Part::StartHotRight, one(hot_right, HOT_RIGHT_GRID, d)),
-        (
-            Part::StartRuleLeft,
-            pane_part(one(rule(&[(255.0, RULE_LEFT)]), none, 1)),
-        ),
+        (Part::StartRuleLeft, pane_part(one(rule(&[(255.0, RULE_LEFT)]), none, 1))),
         (Part::StartRuleRight, one(rule(&RULE_RIGHT), none, 1)),
-        (
-            Part::StartJumpRule,
-            pane_part(one(rule(&[(255.0, RULE_JUMP)]), none, 1)),
-        ),
-        (
-            Part::StartSearchRule,
-            pane_part(one(rule(&[(255.0, RULE_SEARCH)]), none, 1)),
-        ),
+        (Part::StartJumpRule, pane_part(one(rule(&[(255.0, RULE_JUMP)]), none, 1))),
+        (Part::StartSearchRule, pane_part(one(rule(&[(255.0, RULE_SEARCH)]), none, 1))),
         (Part::StartShutdown, glass),
         (Part::StartShutdownArrow, glass_arrow),
         (Part::StartShutdownLight, light),
         (Part::StartShutdownArrowLight, light_arrow),
-        (
-            Part::StartSearchField,
-            pane_part(one(field(d), FIELD_GRID, d)),
-        ),
-        (
-            Part::StartMagnifier,
-            glyph_part(&glyph::MAGNIFIER, &MAGNIFIER_INK, &|_| MAGNIFIER_LEVEL),
-        ),
-        (
-            Part::StartClear,
-            glyph_part(&glyph::CLEAR, &CLEAR_INK, &|_| CLEAR_LEVEL),
-        ),
+        (Part::StartSearchField, pane_part(one(field(d), FIELD_GRID, d))),
+        (Part::StartMagnifier, glyph_part(&glyph::MAGNIFIER, &MAGNIFIER_INK, &|_| MAGNIFIER_LEVEL)),
+        (Part::StartClear, glyph_part(&glyph::CLEAR, &CLEAR_INK, &|_| CLEAR_LEVEL)),
         (
             Part::StartTriangleRight,
             glyph_part(&glyph::TRIANGLE_RIGHT, &BLACK, &|x| {
@@ -891,10 +809,7 @@ fn fixed_parts(d: i32, mode: Mode) -> Vec<(Part, PartImage)> {
                 triangle_level(x, TRIANGLE_LEFT_DEEP_AT)
             }),
         ),
-        (
-            Part::StartRowArrow,
-            glyph_part(&glyph::ARROW, &BLACK, &|_| 1.0),
-        ),
+        (Part::StartRowArrow, glyph_part(&glyph::ARROW, &BLACK, &|_| 1.0)),
     ]
 }
 
@@ -940,10 +855,7 @@ mod tests {
     #[test]
     fn sky_keeps_its_pieces() {
         let all = parts(&Settings::default(), 1);
-        let got: Vec<_> = all
-            .iter()
-            .map(|(p, img)| (format!("{p:?}"), fnv(&img.atlas)))
-            .collect();
+        let got: Vec<_> = all.iter().map(|(p, img)| (format!("{p:?}"), fnv(&img.atlas))).collect();
         crate::pins::check("glass/start_parts", &got);
         for (p, x, y, want, what) in [
             (Part::StartPane, 7, 5, 0xFFFF_FFFFu32, "the pane's white"),
@@ -952,53 +864,17 @@ mod tests {
             (Part::StartPane, 0, 20, 0x3D3D_3D3D, "the pane's light line"),
             (Part::StartHotLeft, 1, 1, 0xFF9F_B8DD, "a lit row's corner"),
             (Part::StartHotLeft, 0, 18, 0xFF7A_9BCD, "its outline"),
-            (
-                Part::StartHotLeft,
-                5,
-                2,
-                0xFFDC_EAFD,
-                "its fill's first row",
-            ),
-            (
-                Part::StartHotRight,
-                69,
-                1,
-                0xFF00_0000,
-                "a lit place's outline",
-            ),
+            (Part::StartHotLeft, 5, 2, 0xFFDC_EAFD, "its fill's first row"),
+            (Part::StartHotRight, 69, 1, 0xFF00_0000, "a lit place's outline"),
             (Part::StartHotRight, 69, 3, 0x5252_5252, "its face's top"),
-            (
-                Part::StartShutdown,
-                36,
-                1,
-                0xB5B5_B5B5,
-                "Shut down's light line",
-            ),
+            (Part::StartShutdown, 36, 1, 0xB5B5_B5B5, "Shut down's light line"),
             (Part::StartShutdown, 36, 2, 0x847E_7F7F, "its upper band"),
             (Part::StartShutdown, 36, 11, 0x2C00_0000, "its lower band"),
-            (
-                Part::StartPictureFrame,
-                20,
-                4,
-                0xDCCA_D3D7,
-                "the frame's upper body",
-            ),
-            (
-                Part::StartPictureFrame,
-                6,
-                40,
-                0x934D_5B69,
-                "its lower body",
-            ),
+            (Part::StartPictureFrame, 20, 4, 0xDCCA_D3D7, "the frame's upper body"),
+            (Part::StartPictureFrame, 6, 40, 0x934D_5B69, "its lower body"),
             (Part::StartPictureFrame, 59, 30, 0xF413_AACD, "its cyan rim"),
             (Part::StartPictureFrame, 30, 30, 0, "the picture's hole"),
-            (
-                Part::StartMagnifier,
-                4,
-                4,
-                0xD900_4F95,
-                "the magnifier's stroke",
-            ),
+            (Part::StartMagnifier, 4, 4, 0xD900_4F95, "the magnifier's stroke"),
         ] {
             let img = find(&all, p);
             let f = img.frame(State::Normal);
@@ -1022,35 +898,23 @@ mod tests {
                 let (a0, c0) = tint::split(from.get(x, y));
                 let (a1, c1) = tint::split(frame.get(x, y));
                 let added = a0 - a_sky;
-                assert!(
-                    a_sky + added < DENSE_CEILING,
-                    "Sky is not capped at ({x}, {y})"
-                );
+                assert!(a_sky + added < DENSE_CEILING, "Sky is not capped at ({x}, {y})");
                 let alpha = if a_s + added > DENSE_CEILING {
                     capped += 1;
                     a_s.max(DENSE_CEILING)
                 } else {
                     a_s + added
                 };
-                assert!(
-                    (a1 - alpha).abs() <= 1.0,
-                    "{what} ({x}, {y}): alpha {a1}, want {alpha}"
-                );
+                assert!((a1 - alpha).abs() <= 1.0, "{what} ({x}, {y}): alpha {a1}, want {alpha}");
                 let sky_adds: [f64; 3] = std::array::from_fn(|i| c0[i] - p_sky[i]);
-                assert!(
-                    sky_adds.iter().any(|&v| v > 20.0),
-                    "Sky's sheen whitens ({x}, {y})"
-                );
+                assert!(sky_adds.iter().any(|&v| v > 20.0), "Sky's sheen whitens ({x}, {y})");
                 let adds = std::array::from_fn(|i| c1[i] - p_s[i]);
                 if panel::sheen_share(&format!("{what} ({x}, {y})"), sky_adds, adds) < 0.98 {
                     scaled += 1;
                 }
             }
         }
-        assert!(
-            capped > 0,
-            "intensity 100 takes the frame's sheen to the ceiling"
-        );
+        assert!(capped > 0, "intensity 100 takes the frame's sheen to the ceiling");
         assert!(scaled > 0, "some setting keeps the sheen's colour down");
     }
 
@@ -1064,10 +928,7 @@ mod tests {
                 pack(p)
             });
             if worst > 1e-9 {
-                clipped.push(format!(
-                    "{:?} {:?} {}: {worst:.1}",
-                    s.color, s.material, s.intensity
-                ));
+                clipped.push(format!("{:?} {:?} {}: {worst:.1}", s.color, s.material, s.intensity));
             }
         }
         assert!(clipped.is_empty(), "{clipped:#?}");
@@ -1081,30 +942,17 @@ mod tests {
             p.map(|v| v * 255.0 / a)
         };
         let [r, g, b] = rim(&Settings::default());
-        assert!(
-            g > r + 60.0 && b > r + 60.0,
-            "Sky's rim is cyan: ({r}, {g}, {b})"
-        );
-        let red = Settings {
-            color: ruby.color,
-            intensity: ruby.intensity,
-            ..Settings::default()
-        };
+        assert!(g > r + 60.0 && b > r + 60.0, "Sky's rim is cyan: ({r}, {g}, {b})");
+        let red = Settings { color: ruby.color, intensity: ruby.intensity, ..Settings::default() };
         let [r, g, b] = rim(&red);
-        assert!(
-            r > g + 60.0 && r > b + 60.0,
-            "Ruby's is red: ({r}, {g}, {b})"
-        );
+        assert!(r > g + 60.0 && r > b + 60.0, "Ruby's is red: ({r}, {g}, {b})");
     }
 
     #[test]
     fn with_transparency_off_the_frame_is_opaque_and_its_shadow_is_not() {
         let (fx, fy, side) = FRAME_RECT;
         for s in settings() {
-            let opaque_s = Settings {
-                transparency: false,
-                ..s
-            };
+            let opaque_s = Settings { transparency: false, ..s };
             let (c, glass) = (picture_frame(&opaque_s, 1), picture_frame(&s, 1));
             for y in 0..FRAME.1 {
                 for x in 0..FRAME.0 {
@@ -1117,10 +965,8 @@ mod tests {
                     );
                     let (hx, hy, hole) = HOLE;
                     let in_hole = (hx..hx + hole).contains(&x) && (hy..hy + hole).contains(&y);
-                    let what = format!(
-                        "{:?} {:?} at {} ({x}, {y})",
-                        s.color, s.material, s.intensity
-                    );
+                    let what =
+                        format!("{:?} {:?} at {} ({x}, {y})", s.color, s.material, s.intensity);
                     if in_hole {
                         assert_eq!(c.get(x, y), 0, "{what}: the hole is clear");
                     } else if on == 1.0 {
@@ -1229,32 +1075,18 @@ mod tests {
         let one = crate::glass::startpanel::parts(&s, 1);
         let two = crate::glass::startpanel::parts(&s, 2);
         let find = |parts: &[(Part, PartImage)], p: Part| {
-            parts
-                .iter()
-                .find(|q| q.0 == p)
-                .map(|q| q.1.clone())
-                .unwrap()
+            parts.iter().find(|q| q.0 == p).map(|q| q.1.clone()).unwrap()
         };
         for p in glyphs {
             let (a, b) = (find(&one, p), find(&two, p));
             let (fa, fb) = (a.frame(State::Normal), b.frame(State::Normal));
-            assert_eq!(
-                (b.scale, fb.width, fb.height),
-                (2, 2 * fa.width, 2 * fa.height),
-                "{p:?}"
-            );
+            assert_eq!((b.scale, fb.width, fb.height), (2, 2 * fa.width, 2 * fa.height), "{p:?}");
             let alphas: Vec<u32> = (0..fb.height)
                 .flat_map(|y| (0..fb.width).map(move |x| (x, y)))
                 .map(|(x, y)| b.atlas.get(fb.x + x, fb.y + y) >> 24)
                 .collect();
-            assert!(
-                alphas.iter().any(|&a| a > 0 && a < 0xD0),
-                "{p:?}: soft edges at 2"
-            );
-            assert!(
-                alphas.iter().any(|&a| a >= 0xB0),
-                "{p:?}: a solid stroke at 2"
-            );
+            assert!(alphas.iter().any(|&a| a > 0 && a < 0xD0), "{p:?}: soft edges at 2");
+            assert!(alphas.iter().any(|&a| a >= 0xB0), "{p:?}: a solid stroke at 2");
         }
     }
 
@@ -1286,10 +1118,7 @@ mod tests {
     }
 
     fn dark() -> Settings {
-        Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        }
+        Settings { mode: Mode::Dark, ..Settings::default() }
     }
 
     #[test]
@@ -1362,16 +1191,10 @@ mod tests {
         ];
         let reads = |what: &str, ink: Color, on: Color, floor: f64| {
             let c = ink.contrast(on);
-            assert!(
-                c >= floor,
-                "{what}: {ink:?} on {on:?} is {c:.2}:1, under {floor}"
-            );
+            assert!(c >= floor, "{what}: {ink:?} on {on:?} is {c:.2}:1, under {floor}");
         };
-        for (name, ink) in [
-            ("strong", inks.strong),
-            ("program", inks.program),
-            ("jump", inks.jump),
-        ] {
+        for (name, ink) in [("strong", inks.strong), ("program", inks.program), ("jump", inks.jump)]
+        {
             reads(name, ink, pane, 4.5);
             reads(name, ink, jump, 4.5);
             for (what, on) in lit {
@@ -1399,14 +1222,8 @@ mod tests {
             let img = find(&all, p);
             let outline = unpremultiplied(img.atlas.get(0, h / 2));
             let fill = unpremultiplied(img.atlas.get(5, h / 2));
-            assert!(
-                outline.contrast(pane) >= 2.0,
-                "{p:?}: outline {outline:?} on {pane:?}"
-            );
-            assert!(
-                fill.b >= fill.r + 0x30 && fill != pane,
-                "{p:?}: a blue fill {fill:?}"
-            );
+            assert!(outline.contrast(pane) >= 2.0, "{p:?}: outline {outline:?} on {pane:?}");
+            assert!(fill.b >= fill.r + 0x30 && fill != pane, "{p:?}: a blue fill {fill:?}");
         }
     }
 
@@ -1420,10 +1237,8 @@ mod tests {
             let f = img.frame(st);
             unpremultiplied(img.atlas.get(f.x + x, f.y + y))
         };
-        let (rest, keyed) = (
-            at(button, State::Normal, SHUT_W / 2, 15),
-            at(button, State::Hot, SHUT_W / 2, 15),
-        );
+        let (rest, keyed) =
+            (at(button, State::Normal, SHUT_W / 2, 15), at(button, State::Hot, SHUT_W / 2, 15));
         assert!(
             rest.contrast(Color::rgb(0, 0, 0)) < 2.0,
             "at rest the button is dark, got {rest:?}"
@@ -1436,10 +1251,7 @@ mod tests {
         let (gx, gy) = ARROW_AT[1];
         for st in [State::Normal, State::Hot] {
             let ink = at(arrow, st, gx + 1, gy + 3);
-            assert!(
-                ink.r > 0x90 && ink.g > 0x90,
-                "{st:?}: the arrow is light, got {ink:?}"
-            );
+            assert!(ink.r > 0x90 && ink.g > 0x90, "{st:?}: the arrow is light, got {ink:?}");
         }
     }
 
@@ -1448,11 +1260,7 @@ mod tests {
     fn dark_glyphs_are_light_to_their_edges() {
         for d in [1, 2] {
             let all = parts(&dark(), d);
-            for p in [
-                Part::StartTriangleRight,
-                Part::StartTriangleLeft,
-                Part::StartRowArrow,
-            ] {
+            for p in [Part::StartTriangleRight, Part::StartTriangleLeft, Part::StartRowArrow] {
                 let img = find(&all, p);
                 let dark_px = img
                     .atlas
@@ -1486,13 +1294,9 @@ mod tests {
 
     #[test]
     fn a_lit_row_box_is_opaque_inside_its_rounded_corners() {
-        for (b, h) in [
-            (HOT_LEFT, 36),
-            (HOT_ALL, 23),
-            (HOT_JUMP, 20),
-            (LIT_RESULT, 22),
-            (NEW_PIN, 36),
-        ] {
+        for (b, h) in
+            [(HOT_LEFT, 36), (HOT_ALL, 23), (HOT_JUMP, 20), (LIT_RESULT, 22), (NEW_PIN, 36)]
+        {
             let c = panel::light_box(&b, BOX_W, h, 1);
             for y in 0..h {
                 for x in 0..10 {

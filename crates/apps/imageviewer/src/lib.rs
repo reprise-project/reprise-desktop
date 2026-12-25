@@ -365,16 +365,8 @@ impl Viewer {
         self.blank = Blank::Loading { refused: false };
         self.arm();
         let generation = self.generation;
-        match self
-            .walk
-            .as_ref()
-            .and_then(|w| Some((w.zip.clone(), w.entry(&path)?.clone())))
-        {
-            Some((zip, entry)) => self.send(Job::OpenEntry {
-                generation,
-                zip,
-                entry,
-            }),
+        match self.walk.as_ref().and_then(|w| Some((w.zip.clone(), w.entry(&path)?.clone()))) {
+            Some((zip, entry)) => self.send(Job::OpenEntry { generation, zip, entry }),
             None => self.send(Job::Open { generation, path }),
         }
         if self.found {
@@ -385,11 +377,7 @@ impl Viewer {
     fn step_through(&mut self, pictures: Vec<PathBuf>) {
         let at = (pictures.iter()).position(|p| Some(p.as_path()) == self.folder.current());
         if let Some(at) = at {
-            self.folder = Folder {
-                pictures,
-                at,
-                ..Folder::default()
-            };
+            self.folder = Folder { pictures, at, ..Folder::default() };
             self.found = true;
         }
     }
@@ -444,11 +432,7 @@ impl Viewer {
         }
         self.stale = false;
         if let Some(path) = self.folder.current().map(Path::to_path_buf) {
-            self.send(Job::Reread {
-                generation: self.generation,
-                path,
-                was: self.read,
-            });
+            self.send(Job::Reread { generation: self.generation, path, was: self.read });
         }
     }
 
@@ -460,10 +444,7 @@ impl Viewer {
     /// what was read of it for that.
     fn on_screen(&self) -> Option<(&Path, load::Source)> {
         let path = self.folder.current()?;
-        let failed = load::Source {
-            stamp: self.read,
-            fingerprint: None,
-        };
+        let failed = load::Source { stamp: self.read, fingerprint: None };
         let (of, source) = match (&self.picture, &self.lingering) {
             (Some(p), _) => (p.path.as_path(), p.source()),
             (None, Some(before)) => (before.path.as_path(), before.source),
@@ -527,11 +508,7 @@ impl Viewer {
 
     fn handle(&mut self, msg: Msg) -> bool {
         match msg {
-            Msg::Opened {
-                generation,
-                picture,
-                copied,
-            } => {
+            Msg::Opened { generation, picture, copied } => {
                 if generation != self.generation {
                     return false;
                 }
@@ -574,10 +551,7 @@ impl Viewer {
                 }
                 self.arm();
             }
-            Msg::Reread {
-                generation,
-                picture,
-            } => {
+            Msg::Reread { generation, picture } => {
                 if generation != self.generation {
                     return false;
                 }
@@ -608,12 +582,7 @@ impl Viewer {
                 self.blank = Blank::Failed(file.why);
             }
             Msg::Unchanged => return false,
-            Msg::Listed {
-                dir,
-                order,
-                early,
-                pictures,
-            } => {
+            Msg::Listed { dir, order, early, pictures } => {
                 // A folder listed already keeps its order until the new listing is in it too.
                 let listed = self.folder.pictures.len() > 1;
                 if self.walk.is_some()
@@ -625,15 +594,9 @@ impl Viewer {
                 }
                 self.folder.listed(pictures);
             }
-            Msg::ListedArchive {
-                zip,
-                inner_dir,
-                pictures,
-            } => {
-                let Some(w) = self
-                    .walk
-                    .as_mut()
-                    .filter(|w| (&w.zip, &w.inner_dir) == (&zip, &inner_dir))
+            Msg::ListedArchive { zip, inner_dir, pictures } => {
+                let Some(w) =
+                    self.walk.as_mut().filter(|w| (&w.zip, &w.inner_dir) == (&zip, &inner_dir))
                 else {
                     return false;
                 };
@@ -646,12 +609,7 @@ impl Viewer {
                 }
                 self.rendered = Some((key, canvas));
             }
-            Msg::Fate {
-                path,
-                mode,
-                others,
-                seen,
-            } => self.fated(path, mode, &others, seen),
+            Msg::Fate { path, mode, others, seen } => self.fated(path, mode, &others, seen),
             Msg::Another(path) => self.another(&path),
             Msg::Deleted { path, result } => self.deleted(&path, result),
             Msg::Due => self.due(),
@@ -667,10 +625,7 @@ impl Viewer {
         if self.slide_due.is_some_and(|at| at <= now) {
             self.slide_due = Some(now + self.slides.kept.pace.every());
             if !self.blank_loading() && !self.asking() && !self.turn_unsaved() {
-                if self
-                    .slides
-                    .advance(&mut self.folder, self.walk.as_ref(), false)
-                {
+                if self.slides.advance(&mut self.folder, self.walk.as_ref(), false) {
                     self.load_current();
                 } else if !self.slides.kept.looping {
                     self.slide_due = None;
@@ -730,10 +685,7 @@ impl Viewer {
             self.arm();
         }
         self.bar.close();
-        Reply {
-            fullscreen: Some(on),
-            ..Reply::redraw()
-        }
+        Reply { fullscreen: Some(on), ..Reply::redraw() }
     }
 
     /// The window went in or out of full screen without the viewer asking. A slideshow goes on
@@ -749,10 +701,7 @@ impl Viewer {
             self.slide_due = plays.then(|| self.now() + self.slides.kept.pace.every());
             self.arm();
         }
-        Reply {
-            fullscreen: None,
-            ..reply
-        }
+        Reply { fullscreen: None, ..reply }
     }
 
     fn slideshow(&mut self, on: bool) -> Reply {
@@ -760,11 +709,7 @@ impl Viewer {
         self.slides.restart();
         self.slide_due = on.then(|| self.now() + self.slides.kept.pace.every());
         self.arm();
-        if on {
-            self.full_screen(true)
-        } else {
-            Reply::redraw()
-        }
+        if on { self.full_screen(true) } else { Reply::redraw() }
     }
 
     /// The file on screen; None for a compressed folder's picture until it is copied out.
@@ -788,10 +733,7 @@ impl Viewer {
             return self.too_early();
         };
         Reply {
-            copy_files: Some(reprisefs::fileclip::FileClip {
-                paths: vec![path],
-                cut: false,
-            }),
+            copy_files: Some(reprisefs::fileclip::FileClip { paths: vec![path], cut: false }),
             ..Reply::none()
         }
     }
@@ -896,20 +838,10 @@ impl App for Viewer {
         kids.extend(self.printing.children());
         for (id, dlg, title) in [
             (OPEN, self.open.as_ref(), tr!("title-open")),
-            (
-                save::SAVE_AS,
-                self.file_dlg(save::SAVE_AS),
-                tr!("title-save-as"),
-            ),
+            (save::SAVE_AS, self.file_dlg(save::SAVE_AS), tr!("title-save-as")),
         ] {
             if let Some(d) = dlg {
-                kids.push(Child {
-                    id,
-                    title,
-                    size: d.client(),
-                    fixed: false,
-                    modal: true,
-                });
+                kids.push(Child { id, title, size: d.client(), fixed: false, modal: true });
             }
         }
         if self.resize.is_some() {
@@ -957,10 +889,7 @@ impl App for Viewer {
             resize::RESIZE => self.resize_event(ev, ctx),
             _ => {
                 let reply = self.main_event(ev, ctx);
-                Reply {
-                    size: reply.size.or_else(|| self.grown(ctx)),
-                    ..reply
-                }
+                Reply { size: reply.size.or_else(|| self.grown(ctx)), ..reply }
             }
         };
         if woke && self.watch.as_mut().is_some_and(|w| w.take_changed()) {
@@ -983,10 +912,7 @@ impl App for Viewer {
             true => reply.and(self.slideshow(true)),
             false => reply,
         };
-        Reply {
-            redraw_all: reply.redraw_all || printed,
-            ..reply
-        }
+        Reply { redraw_all: reply.redraw_all || printed, ..reply }
     }
 
     fn draw(&mut self, win: WinId, c: &mut Canvas, ctx: &Ctx) {
@@ -1000,10 +926,7 @@ impl App for Viewer {
             OPEN | save::SAVE_AS => {
                 if let Some(d) = self.file_dlg(win) {
                     let (w, h) = d.client();
-                    let paint = Paint {
-                        s: 1,
-                        ..self.forms.paint()
-                    };
+                    let paint = Paint { s: 1, ..self.forms.paint() };
                     d.draw(
                         c,
                         &self.dialog_text,
@@ -1016,10 +939,7 @@ impl App for Viewer {
             resize::RESIZE => {
                 c.fill_rect(c.bounds(), ctx.theme.colors.button_face);
                 if let Some(f) = self.resize.as_ref().map(|d| &d.form) {
-                    let paint = Paint {
-                        s: 1,
-                        ..self.forms.paint()
-                    };
+                    let paint = Paint { s: 1, ..self.forms.paint() };
                     let px = self.forms.fonts.size_px;
                     reprisekit::controls::form::draw(c, &self.dialog_text, &paint, f, true, px);
                 }
@@ -1032,10 +952,7 @@ impl App for Viewer {
 impl Extended for Viewer {
     /// None for a copy out of a compressed folder, which is cleared away.
     fn reopen(&self, win: WinId) -> Option<String> {
-        let path = self
-            .folder
-            .current()
-            .filter(|_| win == MAIN && self.walk.is_none())?;
+        let path = self.folder.current().filter(|_| win == MAIN && self.walk.is_none())?;
         path.to_str().map(String::from)
     }
 
@@ -1067,10 +984,7 @@ impl Extended for Viewer {
     fn follow_scale(&mut self, win: WinId, scale: i32, ctx: &mut Ctx) {
         if win == MAIN {
             self.scale = scale.max(1);
-            let at = (
-                self.scale,
-                reprisekit::controls::toolbar::big_icon(ctx.theme.text),
-            );
+            let at = (self.scale, reprisekit::controls::toolbar::big_icon(ctx.theme.text));
             if self.icons_at != at {
                 self.icons_at = at;
                 self.build_toolbar(ctx);
@@ -1082,18 +996,13 @@ impl Extended for Viewer {
         if self.printing.owns(win) {
             return self.printing.parent(win);
         }
-        (self.questions.parent(win))
-            .or_else(|| self.error.parent(win))
-            .or(Some(MAIN))
+        (self.questions.parent(win)).or_else(|| self.error.parent(win)).or(Some(MAIN))
     }
 
     fn drop_form(&mut self, win: WinId) -> Option<DropForm<'_>> {
         if win == resize::RESIZE {
             let px = Some(self.forms.fonts.size_px);
-            return Some(DropForm {
-                form: &mut self.resize.as_mut()?.form,
-                px,
-            });
+            return Some(DropForm { form: &mut self.resize.as_mut()?.form, px });
         }
         self.printing.drop_form(win)
     }
@@ -1123,10 +1032,7 @@ impl Extended for Viewer {
             save::SAVE_AS => &mut self.saveas.as_mut()?.dlg,
             _ => return None,
         };
-        Some(FileDrop {
-            dlg,
-            host: &mut self.host,
-        })
+        Some(FileDrop { dlg, host: &mut self.host })
     }
 
     fn access(&mut self, win: WinId, tree: &mut Tree, ctx: &Ctx) {
@@ -1172,24 +1078,14 @@ struct Launch {
 
 fn launch(mut args: Vec<std::ffi::OsString>) -> Launch {
     let found = match args.iter().position(|a| a == FOUND) {
-        Some(at) => args
-            .split_off(at)
-            .into_iter()
-            .skip(1)
-            .map(PathBuf::from)
-            .collect(),
+        Some(at) => args.split_off(at).into_iter().skip(1).map(PathBuf::from).collect(),
         None => Vec::new(),
     };
     let sort = |a: &std::ffi::OsString| a.to_str().and_then(Field::from_sort_arg);
     let order = args.iter().find_map(sort).unwrap_or(folder::BY_NAME);
     let slideshow = args.iter().any(|a| a == SLIDESHOW);
     let path = (args.into_iter()).find(|a| sort(a).is_none() && a != SLIDESHOW);
-    Launch {
-        path: path.map(PathBuf::from),
-        order,
-        slideshow,
-        found,
-    }
+    Launch { path: path.map(PathBuf::from), order, slideshow, found }
 }
 
 pub fn main(args: Vec<std::ffi::OsString>) {

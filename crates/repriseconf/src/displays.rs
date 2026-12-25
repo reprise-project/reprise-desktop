@@ -12,16 +12,11 @@ use serde::{Deserialize, Serialize};
 use crate::config::{OutputConfig, OutputMode, Transform, VrrPolicy};
 
 pub fn path() -> PathBuf {
-    reprisexdg::state_home()
-        .unwrap_or_default()
-        .join("reprise")
-        .join("displays.toml")
+    reprisexdg::state_home().unwrap_or_default().join("reprise").join("displays.toml")
 }
 
 pub fn is_built_in(connector: &str) -> bool {
-    ["eDP-", "LVDS-", "DSI-"]
-        .iter()
-        .any(|p| connector.starts_with(p))
+    ["eDP-", "LVDS-", "DSI-"].iter().any(|p| connector.starts_with(p))
 }
 
 /// Dots per inch from which a monitor starts at scale 2.
@@ -29,14 +24,8 @@ const DENSE_DPI: f64 = 190.0;
 /// The smallest desktop scale 2 may leave, in logical pixels: long side, short side.
 const ROOMY: (i32, i32) = (1280, 720);
 /// Sizes in mm that are an EDID's aspect ratio, not a measure.
-const ASPECT_SIZES: [(i32, i32); 6] = [
-    (16, 9),
-    (16, 10),
-    (160, 90),
-    (160, 100),
-    (1600, 900),
-    (1600, 1000),
-];
+const ASPECT_SIZES: [(i32, i32); 6] =
+    [(16, 9), (16, 10), (160, 90), (160, 100), (1600, 900), (1600, 1000)];
 
 /// The scale a monitor `mm` large starts `mode` at while neither a saved layout nor
 /// [`OutputConfig::set_scale`] gives one: 2 on a dense one
@@ -75,11 +64,7 @@ pub fn names(monitors: &[Monitor]) -> Vec<String> {
     base.iter()
         .zip(monitors)
         .map(|(n, m)| match base.iter().filter(|b| *b == n).count() > 1 {
-            true => tr!(
-                "display-name-connector",
-                name = n.as_str(),
-                connector = m.connector
-            ),
+            true => tr!("display-name-connector", name = n.as_str(), connector = m.connector),
             false => n.clone(),
         })
         .collect()
@@ -117,11 +102,7 @@ pub fn monitor_ids(monitors: &[Monitor]) -> Vec<String> {
         .map(|m| {
             if [m.make, m.model, m.serial].iter().any(|f| known(f)) {
                 let f = |s: &str| {
-                    if known(s) {
-                        s.trim().to_string()
-                    } else {
-                        String::new()
-                    }
+                    if known(s) { s.trim().to_string() } else { String::new() }
                 };
                 format!("{}|{}|{}", f(m.make), f(m.model), f(m.serial))
             } else {
@@ -198,10 +179,7 @@ pub struct Layout {
 impl Layout {
     pub fn new(mut monitors: Vec<(String, MonitorLayout)>) -> Layout {
         monitors.sort_by(|a, b| a.0.cmp(&b.0));
-        Layout {
-            monitors,
-            extended: Vec::new(),
-        }
+        Layout { monitors, extended: Vec::new() }
     }
 
     fn ids(&self) -> Vec<&str> {
@@ -314,10 +292,7 @@ impl Layouts {
                 Some(layout)
             })
             .collect();
-        Layouts {
-            outputs_seen: file.outputs_seen,
-            list,
-        }
+        Layouts { outputs_seen: file.outputs_seen, list }
     }
 
     pub fn render(&self) -> String {
@@ -358,9 +333,9 @@ impl Layouts {
         let old = old.map(|i| self.list.remove(i));
         layout.extended = match layout.side_by_side() {
             true => Vec::new(),
-            false => (old.as_ref().and_then(Layout::extended))
-                .map(<[_]>::to_vec)
-                .unwrap_or_default(),
+            false => {
+                (old.as_ref().and_then(Layout::extended)).map(<[_]>::to_vec).unwrap_or_default()
+            }
         };
         self.list.push(layout);
         self.outputs_seen = outputs_seen.to_string();
@@ -394,9 +369,9 @@ pub fn outputs_fingerprint(outputs: &[OutputConfig]) -> String {
         );
     }
     // FNV-1a: stable across Rust releases, unlike `DefaultHasher`.
-    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    });
+    let hash = text
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
     format!("{hash:016x}")
 }
 
@@ -438,12 +413,7 @@ mod tests {
     }
 
     fn mon<'a>(connector: &'a str, make: &'a str, model: &'a str, serial: &'a str) -> Monitor<'a> {
-        Monitor {
-            connector,
-            make,
-            model,
-            serial,
-        }
+        Monitor { connector, make, model, serial }
     }
 
     #[test]
@@ -461,10 +431,7 @@ mod tests {
     fn the_telling_end_of_a_name_is_its_connector_part() {
         let twin = mon("Virtual-1", "Red Hat, Inc.", "QEMU Monitor", "");
         let bare = mon("DP-3", "Unknown", "", "");
-        assert_eq!(
-            telling_end(&twin, "QEMU Monitor (Virtual-1)"),
-            " (Virtual-1)".len()
-        );
+        assert_eq!(telling_end(&twin, "QEMU Monitor (Virtual-1)"), " (Virtual-1)".len());
         assert_eq!(telling_end(&twin, "QEMU Monitor"), 0);
         assert_eq!(telling_end(&bare, "DP-3"), "DP-3".len());
     }
@@ -478,11 +445,7 @@ mod tests {
         ]);
         assert_eq!(
             names,
-            [
-                "QEMU Monitor (Virtual-1)",
-                "QEMU Monitor (Virtual-2)",
-                "Built-in display"
-            ]
+            ["QEMU Monitor (Virtual-1)", "QEMU Monitor (Virtual-2)", "Built-in display"]
         );
     }
 
@@ -509,15 +472,7 @@ mod tests {
             mon("HDMI-A-1", "Unknown", "Unknown", "Unknown"),
             mon("DP-4", "", "", ""),
         ]);
-        assert_eq!(
-            got,
-            [
-                "BOE|0x0BCA|",
-                "Dell Inc.|DELL U2720Q|ABC123",
-                "HDMI-A-1",
-                "DP-4"
-            ]
-        );
+        assert_eq!(got, ["BOE|0x0BCA|", "Dell Inc.|DELL U2720Q|ABC123", "HDMI-A-1", "DP-4"]);
     }
 
     #[test]
@@ -557,11 +512,8 @@ mod tests {
             None,
             "plugging the second in leaves an id without a connector to neither"
         );
-        let plus_other = [
-            ("Acme|X1||DP-1", "DP-1"),
-            ("Acme|X1||DP-2", "DP-2"),
-            ("Acme|X2|", "DP-3"),
-        ];
+        let plus_other =
+            [("Acme|X1||DP-1", "DP-1"), ("Acme|X1||DP-2", "DP-2"), ("Acme|X2|", "DP-3")];
         assert_eq!(find_saved("Acme|X1||DP-2", &plus_other), Some(1));
         assert_eq!(find_saved("Acme|X2|", &plus_other), Some(2));
         assert_eq!(find_saved("Acme|X3|", &plus_other), None);
@@ -598,18 +550,12 @@ mod tests {
     #[test]
     fn a_layout_is_found_for_exactly_its_set_in_any_order() {
         let mut l = Layouts::default();
-        let both = Layout::new(vec![
-            ("b".into(), on(0, true)),
-            ("a".into(), on(1920, false)),
-        ]);
+        let both = Layout::new(vec![("b".into(), on(0, true)), ("a".into(), on(1920, false))]);
         l.put(both.clone(), "", "f");
         l.put(Layout::new(vec![("a".into(), on(0, true))]), "f", "f");
         assert_eq!(l.find(&ids(&["a", "b"]), "f"), Some(&both));
         assert_eq!(l.find(&ids(&["b", "a"]), "f"), Some(&both));
-        assert_eq!(
-            l.find(&ids(&["a"]), "f").unwrap().monitors[0].1.position,
-            (0, 0)
-        );
+        assert_eq!(l.find(&ids(&["a"]), "f").unwrap().monitors[0].1.position, (0, 0));
         assert_eq!(l.find(&ids(&["b"]), "f"), None);
         assert_eq!(l.find(&ids(&["a", "b", "c"]), "f"), None);
     }
@@ -625,11 +571,7 @@ mod tests {
     #[test]
     fn a_layout_with_every_monitor_off_is_not_found() {
         let mut l = Layouts::default();
-        let off = MonitorLayout {
-            enabled: false,
-            mode: None,
-            ..on(0, false)
-        };
+        let off = MonitorLayout { enabled: false, mode: None, ..on(0, false) };
         l.put(Layout::new(vec![("a".into(), off)]), "", "f");
         assert_eq!(l.find(&ids(&["a"]), "f"), None);
     }
@@ -639,19 +581,13 @@ mod tests {
         let mut l = Layouts::default();
         l.put(Layout::new(vec![("a".into(), on(0, true))]), "", "f");
         l.put(
-            Layout::new(vec![
-                ("a".into(), on(0, true)),
-                ("b".into(), on(1920, false)),
-            ]),
+            Layout::new(vec![("a".into(), on(0, true)), ("b".into(), on(1920, false))]),
             "f",
             "f",
         );
         l.put(Layout::new(vec![("a".into(), on(500, true))]), "f", "g");
         assert_eq!(l.list.len(), 2);
-        assert_eq!(
-            l.find(&ids(&["a"]), "g").unwrap().monitors[0].1.position,
-            (500, 0)
-        );
+        assert_eq!(l.find(&ids(&["a"]), "g").unwrap().monitors[0].1.position, (500, 0));
         assert!(l.find(&ids(&["a", "b"]), "g").is_some());
     }
 
@@ -659,10 +595,7 @@ mod tests {
     fn saving_over_a_file_from_other_outputs_entries_drops_its_layouts() {
         let mut l = Layouts::default();
         l.put(
-            Layout::new(vec![
-                ("a".into(), on(0, true)),
-                ("b".into(), on(1920, false)),
-            ]),
+            Layout::new(vec![("a".into(), on(0, true)), ("b".into(), on(1920, false))]),
             "",
             "old",
         );
@@ -674,39 +607,19 @@ mod tests {
     #[test]
     fn a_copy_saved_over_a_side_by_side_layout_keeps_it_to_extend_back_to() {
         let mut l = Layouts::default();
-        let apart = Layout::new(vec![
-            ("a".into(), on(0, true)),
-            ("b".into(), on(1920, false)),
-        ]);
+        let apart = Layout::new(vec![("a".into(), on(0, true)), ("b".into(), on(1920, false))]);
         l.put(apart.clone(), "", "f");
-        let copy = |m: &str| MonitorLayout {
-            mode: Some(OutputMode::parse(m).unwrap()),
-            ..on(0, false)
-        };
-        let copied = vec![
-            ("a".into(), copy("1280x720")),
-            ("b".into(), copy("1280x720")),
-        ];
+        let copy =
+            |m: &str| MonitorLayout { mode: Some(OutputMode::parse(m).unwrap()), ..on(0, false) };
+        let copied = vec![("a".into(), copy("1280x720")), ("b".into(), copy("1280x720"))];
         l.put(Layout::new(copied.clone()), "f", "f");
         let saved = l.find(&ids(&["a", "b"]), "f").unwrap();
         assert_eq!(saved.monitors, copied);
         assert_eq!(saved.extended(), Some(&apart.monitors[..]));
-        let alone = MonitorLayout {
-            enabled: false,
-            mode: None,
-            ..on(0, false)
-        };
-        l.put(
-            Layout::new(vec![("a".into(), on(0, true)), ("b".into(), alone)]),
-            "f",
-            "f",
-        );
+        let alone = MonitorLayout { enabled: false, mode: None, ..on(0, false) };
+        l.put(Layout::new(vec![("a".into(), on(0, true)), ("b".into(), alone)]), "f", "f");
         let saved = l.find(&ids(&["a", "b"]), "f").unwrap();
-        assert_eq!(
-            saved.extended(),
-            Some(&apart.monitors[..]),
-            "kept through Only"
-        );
+        assert_eq!(saved.extended(), Some(&apart.monitors[..]), "kept through Only");
         assert_eq!(Layouts::parse(&l.render()), l);
         l.put(apart.clone(), "f", "f");
         assert!(l.find(&ids(&["a", "b"]), "f").unwrap().extended.is_empty());
@@ -721,17 +634,9 @@ mod tests {
             position: (-1080, 200),
             ..on(0, false)
         };
-        let off = MonitorLayout {
-            enabled: false,
-            mode: None,
-            ..on(0, false)
-        };
+        let off = MonitorLayout { enabled: false, mode: None, ..on(0, false) };
         l.put(
-            Layout::new(vec![
-                ("a".into(), on(0, true)),
-                ("b".into(), rotated),
-                ("c".into(), off),
-            ]),
+            Layout::new(vec![("a".into(), on(0, true)), ("b".into(), rotated), ("c".into(), off)]),
             "",
             "f",
         );
@@ -779,10 +684,7 @@ transform = "normal"
         };
         let f = outputs_fingerprint(std::slice::from_ref(&base));
         assert_eq!(f, outputs_fingerprint(std::slice::from_ref(&base.clone())));
-        let moved = OutputConfig {
-            position: Some((1920, 0)),
-            ..base.clone()
-        };
+        let moved = OutputConfig { position: Some((1920, 0)), ..base.clone() };
         assert_ne!(f, outputs_fingerprint(&[moved]));
         assert_ne!(f, outputs_fingerprint(&[]));
     }
@@ -804,13 +706,8 @@ transform = "normal"
             "3ae9c146d83c6377",
             "the hash of DP-1|1||Some(true)|normal|None|false"
         );
-        let all = [
-            None,
-            Some(VrrPolicy::Off),
-            Some(VrrPolicy::On),
-            Some(VrrPolicy::Fullscreen),
-        ]
-        .map(|v| outputs_fingerprint(&[vrr(v)]));
+        let all = [None, Some(VrrPolicy::Off), Some(VrrPolicy::On), Some(VrrPolicy::Fullscreen)]
+            .map(|v| outputs_fingerprint(&[vrr(v)]));
         for (i, a) in all.iter().enumerate() {
             assert!(!all[..i].contains(a), "{i} differs from the ones before");
         }

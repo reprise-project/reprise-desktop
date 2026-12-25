@@ -139,11 +139,7 @@ fn group(glyphs: &[Glyph]) -> Vec<Drawn> {
             })
         });
         if joined.is_none() {
-            lines.push(Drawn {
-                glyphs: vec![(i, false)],
-                rect: r,
-                down: g.vertical,
-            });
+            lines.push(Drawn { glyphs: vec![(i, false)], rect: r, down: g.vertical });
         }
     }
     let mut start = 0;
@@ -205,12 +201,8 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
         let t = text_of(item);
         !t.is_empty() && t.chars().all(number_sign)
     };
-    let separator = |item: &Item| {
-        matches!(
-            text_of(item),
-            "+" | "-" | "\u{2212}" | "." | "," | "/" | ":"
-        )
-    };
+    let separator =
+        |item: &Item| matches!(text_of(item), "+" | "-" | "\u{2212}" | "." | "," | "/" | ":");
     let mut steps = 0i32;
     for w in line.glyphs.windows(2) {
         let (a, b) = (&glyphs[w[0].0], &glyphs[w[1].0]);
@@ -266,10 +258,7 @@ fn reading_order(glyphs: &[Glyph], line: &Drawn) -> Vec<(usize, bool)> {
         }
         let numbers =
             [k.checked_sub(1), Some(e + 1)].map(|j| j.and_then(|j| items.get(j)).filter(|n| n.2));
-        let european = numbers
-            .iter()
-            .flatten()
-            .all(|n| !text_of(&n.0).chars().any(arabic_digit));
+        let european = numbers.iter().flatten().all(|n| !text_of(&n.0).chars().any(arabic_digit));
         if numbers.iter().any(Option::is_some) && european && !letter.is_some_and(arabic) {
             for item in &mut items[k..=e] {
                 (item.1, item.2) = (Dir::Ltr, true);
@@ -400,11 +389,7 @@ impl PageText {
                 t.text.push_str(&g.text);
                 t.boxes.push(g.rect);
             }
-            t.lines.push(Line {
-                glyphs: first..t.boxes.len(),
-                rect: line.rect,
-                down: line.down,
-            });
+            t.lines.push(Line { glyphs: first..t.boxes.len(), rect: line.rect, down: line.down });
         }
         t.at.push(t.text.len());
         t.boxes.shrink_to_fit();
@@ -425,10 +410,7 @@ impl PageText {
     }
 
     pub fn unread() -> PageText {
-        PageText {
-            lost: true,
-            ..PageText::default()
-        }
+        PageText { lost: true, ..PageText::default() }
     }
 
     pub fn len(&self) -> usize {
@@ -460,11 +442,9 @@ impl PageText {
                 false => (across, along),
             }
         };
-        self.lines.iter().min_by(|a, b| {
-            key(a)
-                .partial_cmp(&key(b))
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
+        self.lines
+            .iter()
+            .min_by(|a, b| key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal))
     }
 
     /// The glyph of `line` under point `(x, y)`, else the nearest along the line.
@@ -499,8 +479,7 @@ impl PageText {
 
     /// The caret nearest point `(x, y)` (points).
     pub fn caret_at(&self, x: f32, y: f32) -> usize {
-        self.line_near(x, y)
-            .map_or(0, |line| self.caret_on(line, x, y))
+        self.line_near(x, y).map_or(0, |line| self.caret_on(line, x, y))
     }
 
     /// The glyphs of the word under point `(x, y)` on the nearest line, with the white space
@@ -515,8 +494,7 @@ impl PageText {
     }
 
     pub fn line_at(&self, x: f32, y: f32) -> Range<usize> {
-        self.line_near(x, y)
-            .map_or(0..0, |line| line.glyphs.clone())
+        self.line_near(x, y).map_or(0..0, |line| line.glyphs.clone())
     }
 
     /// The line holding caret `c`: the one whose first glyph it is before, or the last.
@@ -608,16 +586,11 @@ impl PageText {
             if line.glyphs.start >= range.end {
                 break;
             }
-            let (a, b) = (
-                line.glyphs.start.max(range.start),
-                line.glyphs.end.min(range.end),
-            );
+            let (a, b) = (line.glyphs.start.max(range.start), line.glyphs.end.min(range.end));
             if a >= b {
                 continue;
             }
-            let span = self.boxes[a..b]
-                .iter()
-                .fold(self.boxes[a], |s, &g| union(s, g));
+            let span = self.boxes[a..b].iter().fold(self.boxes[a], |s, &g| union(s, g));
             let r = line.rect;
             out.push(match line.down {
                 true => [r[0], span[1], r[2], span[3]],
@@ -648,17 +621,12 @@ impl PageText {
     /// The box byte `b` of the text is drawn in, points: its glyph's, or for an inserted space
     /// the gap between the glyphs either side of it, as wide as the line is across it.
     pub fn byte_box(&self, b: usize, down: bool) -> [f32; 4] {
-        let Some(g) = self.at[..self.len()]
-            .partition_point(|&o| o <= b)
-            .checked_sub(1)
-        else {
+        let Some(g) = self.at[..self.len()].partition_point(|&o| o <= b).checked_sub(1) else {
             return self.boxes.first().copied().unwrap_or_default();
         };
         let p = self.boxes[g];
-        let Some(&n) = self
-            .boxes
-            .get(g + 1)
-            .filter(|_| b >= self.at[g] + usize::from(self.lens[g]))
+        let Some(&n) =
+            self.boxes.get(g + 1).filter(|_| b >= self.at[g] + usize::from(self.lens[g]))
         else {
             return p;
         };
@@ -666,9 +634,7 @@ impl PageText {
             true => (1, 3),
             false => (0, 2),
         };
-        let line = self
-            .line_of(g)
-            .map_or(0..0, |k| self.lines[k].glyphs.clone());
+        let line = self.line_of(g).map_or(0..0, |k| self.lines[k].glyphs.clone());
         // A space beside glyphs reading against its way (a number in a right-to-left line) sits
         // beside them all: edge `end` of the glyphs from `k`, on or back, each `left` of the last.
         let edge = |k: usize, forward: bool, left: bool, end: usize| {
@@ -717,9 +683,7 @@ impl PageText {
     /// In order. Text and query are compared as [`folded`] leaves them; a match that a mark follows
     /// is none, so with `match_case` a bare letter does not match its accented one.
     pub fn hits(&self, query: &str, match_case: bool) -> Vec<Range<usize>> {
-        let needle: Vec<char> = (folded(query, match_case).into_iter())
-            .map(|(_, c)| c)
-            .collect();
+        let needle: Vec<char> = (folded(query, match_case).into_iter()).map(|(_, c)| c).collect();
         let n = needle.len();
         if n == 0 {
             return Vec::new();
@@ -729,11 +693,7 @@ impl PageText {
         let marked = |at: usize| hay.get(at).is_some_and(|(_, c)| marks.get_u8(*c) != 0);
         (0..hay.len().saturating_sub(n - 1))
             .filter(|&s| {
-                hay[s..s + n]
-                    .iter()
-                    .map(|(_, c)| *c)
-                    .eq(needle.iter().copied())
-                    && !marked(s + n)
+                hay[s..s + n].iter().map(|(_, c)| *c).eq(needle.iter().copied()) && !marked(s + n)
             })
             .map(|s| self.glyphs(hay[s].0.start..hay[s + n - 1].0.end))
             .filter(|g| !g.is_empty())
@@ -788,12 +748,7 @@ pub struct Texts {
 
 impl Texts {
     pub fn new(cap: usize) -> Texts {
-        Texts {
-            pages: HashMap::new(),
-            bytes: 0,
-            cap,
-            clock: 0,
-        }
+        Texts { pages: HashMap::new(), bytes: 0, cap, clock: 0 }
     }
 
     pub fn get(&self, page: u32) -> Option<&PageText> {
@@ -823,10 +778,7 @@ impl Texts {
     }
 
     pub fn lost(&self) -> Vec<u32> {
-        (self.pages.iter())
-            .filter(|(_, (t, _))| t.lost)
-            .map(|(&p, _)| p)
-            .collect()
+        (self.pages.iter()).filter(|(_, (t, _))| t.lost).map(|(&p, _)| p).collect()
     }
 
     pub fn remove(&mut self, page: u32) {
@@ -859,12 +811,7 @@ impl Texts {
 }
 
 fn union(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
-    [
-        a[0].min(b[0]),
-        a[1].min(b[1]),
-        a[2].max(b[2]),
-        a[3].max(b[3]),
-    ]
+    [a[0].min(b[0]), a[1].min(b[1]), a[2].max(b[2]), a[3].max(b[3])]
 }
 
 #[cfg(test)]
@@ -896,16 +843,8 @@ mod tests {
     fn lines_and_words_are_read_from_where_the_glyphs_sit() {
         let t = page(&["one two", "three"]);
         assert_eq!(t.text(0..t.len()), "one two\nthree");
-        assert_eq!(
-            t.text(3..6),
-            "two\n",
-            "a range takes the break before the glyph after it"
-        );
-        assert_eq!(
-            t.text(Range { start: 4, end: 2 }),
-            "",
-            "a reversed range is empty"
-        );
+        assert_eq!(t.text(3..6), "two\n", "a range takes the break before the glyph after it");
+        assert_eq!(t.text(Range { start: 4, end: 2 }), "", "a reversed range is empty");
     }
 
     #[test]
@@ -934,10 +873,7 @@ mod tests {
     #[test]
     fn a_range_fills_a_box_per_line() {
         let t = page(&["one two", "three"]);
-        assert_eq!(
-            t.boxes(4..8),
-            [[40.0, 10.0, 52.0, 20.0], [10.0, 30.0, 22.0, 40.0]]
-        );
+        assert_eq!(t.boxes(4..8), [[40.0, 10.0, 52.0, 20.0], [10.0, 30.0, 22.0, 40.0]]);
     }
 
     #[test]
@@ -948,11 +884,7 @@ mod tests {
         assert_eq!(t.find("One", true, 1, true), None);
         assert_eq!(t.find("one", false, 9, false), Some(6..9));
         assert_eq!(t.find("one", false, 8, false), Some(0..3));
-        assert_eq!(
-            t.find("one two", false, 1, true),
-            Some(6..12),
-            "the break is a space"
-        );
+        assert_eq!(t.find("one two", false, 1, true), Some(6..12), "the break is a space");
         assert_eq!(t.find("", false, 0, true), None);
     }
 
@@ -972,11 +904,7 @@ mod tests {
     fn find_starts_a_match_on_an_inserted_space_at_the_glyph_after_it() {
         let t = page(&["one two", "three"]);
         assert_eq!(t.find(" two", false, 0, true), Some(3..6));
-        assert_eq!(
-            t.find(" three", false, 0, true),
-            Some(6..11),
-            "a line break"
-        );
+        assert_eq!(t.find(" three", false, 0, true), Some(6..11), "a line break");
     }
 
     #[test]
@@ -1007,17 +935,9 @@ mod tests {
         ]);
         assert_eq!(t.find("fi", false, 0, true), Some(0..1), "a ligature");
         assert_eq!(t.find("f", false, 0, true), Some(0..1), "half a ligature");
-        assert_eq!(
-            t.find("\u{e9}", true, 0, true),
-            Some(1..3),
-            "a composed accent"
-        );
+        assert_eq!(t.find("\u{e9}", true, 0, true), Some(1..3), "a composed accent");
         assert_eq!(t.find("\u{e9}", false, 0, true), Some(1..2), "its letter");
-        assert_eq!(
-            t.find("\u{e9} x", false, 0, true),
-            Some(1..5),
-            "a no-break space"
-        );
+        assert_eq!(t.find("\u{e9} x", false, 0, true), Some(1..5), "a no-break space");
         assert_eq!(t.find("\u{fb01}", true, 0, true), Some(0..1));
         assert_eq!(t.find(" x", true, 0, true), None, "the case kept");
     }
@@ -1070,14 +990,8 @@ mod tests {
             let t = PageText::new(drawn(visual, false));
             t.text(0..t.len()).to_string()
         };
-        let (peace, world) = (
-            "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
-            "\u{5e2}\u{5d5}\u{5dc}\u{5dd}",
-        );
-        assert_eq!(
-            read(&reversed(&format!("{peace} {world}"))),
-            format!("{peace} {world}")
-        );
+        let (peace, world) = ("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", "\u{5e2}\u{5d5}\u{5dc}\u{5dd}");
+        assert_eq!(read(&reversed(&format!("{peace} {world}"))), format!("{peace} {world}"));
         assert_eq!(
             read(&format!("123 {}", reversed(peace))),
             format!("{peace} 123"),
@@ -1113,12 +1027,7 @@ mod tests {
             .enumerate()
             .map(|(k, c)| g(c, 194.0 - 6.0 * k as f32))
             .collect();
-        glyphs.extend(
-            "123"
-                .chars()
-                .enumerate()
-                .map(|(k, c)| g(c, 152.0 + 6.0 * k as f32)),
-        );
+        glyphs.extend("123".chars().enumerate().map(|(k, c)| g(c, 152.0 + 6.0 * k as f32)));
         let t = PageText::new(glyphs);
         assert_eq!(t.text(0..t.len()), "\u{5e9}\u{5dc}\u{5d5}\u{5dd} 123");
         assert_eq!(t.line_texts().count(), 1, "one line");
@@ -1132,15 +1041,10 @@ mod tests {
             vertical: false,
         };
         let leftwards = |s: &str, from: f32| {
-            (s.chars().enumerate())
-                .map(|(k, c)| g(c, from - 6.0 * k as f32))
-                .collect::<Vec<_>>()
+            (s.chars().enumerate()).map(|(k, c)| g(c, from - 6.0 * k as f32)).collect::<Vec<_>>()
         };
-        let (peace, world, phone) = (
-            "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
-            "\u{5e2}\u{5d5}\u{5dc}\u{5dd}",
-            "0501234567",
-        );
+        let (peace, world, phone) =
+            ("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", "\u{5e2}\u{5d5}\u{5dc}\u{5dd}", "0501234567");
         // A word, the 60 pt number left of it drawn left to right, a word left of that.
         let mut glyphs = leftwards(peace, 194.0);
         glyphs.extend((phone.chars().enumerate()).map(|(k, c)| g(c, 110.0 + 6.0 * k as f32)));
@@ -1148,11 +1052,7 @@ mod tests {
         let t = PageText::new(glyphs);
         assert_eq!(t.line_texts().count(), 1, "one line");
         assert_eq!(t.text(0..t.len()), format!("{peace} {phone} {world}"));
-        assert_eq!(
-            t.byte_box(9, false),
-            [110.0, 0.0, 116.0, 10.0],
-            "the first digit"
-        );
+        assert_eq!(t.byte_box(9, false), [110.0, 0.0, 116.0, 10.0], "the first digit");
         assert_eq!(
             t.byte_box(8, false),
             [170.0, 0.0, 176.0, 10.0],
@@ -1173,14 +1073,9 @@ mod tests {
             vertical: false,
         };
         let leftwards = |s: &str, from: f32| {
-            (s.chars().enumerate())
-                .map(|(k, c)| g(c, from - 6.0 * k as f32))
-                .collect::<Vec<_>>()
+            (s.chars().enumerate()).map(|(k, c)| g(c, from - 6.0 * k as f32)).collect::<Vec<_>>()
         };
-        let (peace, world) = (
-            "\u{5e9}\u{5dc}\u{5d5}\u{5dd}",
-            "\u{5e2}\u{5d5}\u{5dc}\u{5dd}",
-        );
+        let (peace, world) = ("\u{5e9}\u{5dc}\u{5d5}\u{5dd}", "\u{5e2}\u{5d5}\u{5dc}\u{5dd}");
         // A word, "12" ending 20 pt left of it, a word left of that.
         let mut glyphs = leftwards(peace, 194.0);
         glyphs.extend([g('1', 144.0), g('2', 150.0)]);
@@ -1199,9 +1094,8 @@ mod tests {
         };
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
         // "hello" at 10..40, the word drawn leftwards from x 70 to 52, "world" from x 82.
-        let mut glyphs: Vec<Glyph> = ("hello".chars().enumerate())
-            .map(|(k, c)| g(c, 10.0 + 6.0 * k as f32))
-            .collect();
+        let mut glyphs: Vec<Glyph> =
+            ("hello".chars().enumerate()).map(|(k, c)| g(c, 10.0 + 6.0 * k as f32)).collect();
         glyphs.extend((peace.chars().enumerate()).map(|(k, c)| g(c, 70.0 - 6.0 * k as f32)));
         glyphs.extend(("world".chars().enumerate()).map(|(k, c)| g(c, 82.0 + 6.0 * k as f32)));
         let t = PageText::new(glyphs);
@@ -1228,9 +1122,8 @@ mod tests {
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
         // The right column's line drawn leftwards from x 118, then the left column's line
         // ending at x 82, an 18 pt gutter left of it.
-        let mut glyphs: Vec<Glyph> = (peace.chars().enumerate())
-            .map(|(k, c)| g(c, 118.0 - 6.0 * k as f32))
-            .collect();
+        let mut glyphs: Vec<Glyph> =
+            (peace.chars().enumerate()).map(|(k, c)| g(c, 118.0 - 6.0 * k as f32)).collect();
         glyphs.extend(("Hello".chars().enumerate()).map(|(k, c)| g(c, 52.0 + 6.0 * k as f32)));
         let t = PageText::new(glyphs);
         assert_eq!(t.line_texts().count(), 2, "{:?}", t.all());
@@ -1244,10 +1137,7 @@ mod tests {
         };
         let peace = "\u{5e9}\u{5dc}\u{5d5}\u{5dd}";
         for number in ["50%", "$5", "20\u{b0}", "\u{20ac}1,000", "#3"] {
-            assert_eq!(
-                read(&format!("{number} {}", reversed(peace))),
-                format!("{peace} {number}")
-            );
+            assert_eq!(read(&format!("{number} {}", reversed(peace))), format!("{peace} {number}"));
         }
         assert_eq!(
             read(&format!("% 50 {}", reversed(peace))),
@@ -1294,11 +1184,7 @@ mod tests {
         assert_eq!(t.caret_at(33.0, 5.0), 0, "right half of the first letter");
         assert_eq!(t.caret_at(29.0, 5.0), 1, "its left half");
         assert_eq!(t.caret_at(0.0, 5.0), 4, "left of the line, its end");
-        assert_eq!(
-            t.x_of(1),
-            28.0,
-            "a caret stands at the right of the glyph after it"
-        );
+        assert_eq!(t.x_of(1), 28.0, "a caret stands at the right of the glyph after it");
         assert_eq!(t.boxes(0..2), [[22.0, 0.0, 34.0, 10.0]]);
     }
 
@@ -1317,21 +1203,10 @@ mod tests {
             g('\u{4e8c}', 100.0, 20.0),
         ]);
         assert_eq!(t.text(0..4), "\u{4e00}\u{4e8c}\n\u{4e09}\u{56db}");
-        assert_eq!(
-            t.caret_at(105.0, 17.0),
-            1,
-            "the lower half of the first glyph"
-        );
+        assert_eq!(t.caret_at(105.0, 17.0), 1, "the lower half of the first glyph");
         assert_eq!(t.caret_at(85.0, 12.0), 2, "the left column");
-        assert_eq!(
-            t.line_step(1, true),
-            Some(3),
-            "the next column, as far down"
-        );
-        assert_eq!(
-            t.boxes(1..3),
-            [[100.0, 20.0, 110.0, 30.0], [80.0, 10.0, 90.0, 20.0]]
-        );
+        assert_eq!(t.line_step(1, true), Some(3), "the next column, as far down");
+        assert_eq!(t.boxes(1..3), [[100.0, 20.0, 110.0, 30.0], [80.0, 10.0, 90.0, 20.0]]);
     }
 
     #[test]
@@ -1343,11 +1218,7 @@ mod tests {
         }
         assert_eq!(t.bytes(), 3 * one);
         let held: Vec<bool> = (0..5).map(|p| t.contains(p)).collect();
-        assert_eq!(
-            held,
-            [true, false, false, true, true],
-            "the kept page stays"
-        );
+        assert_eq!(held, [true, false, false, true, true], "the kept page stays");
         t.insert(9, page(&["a long line of text"; 4]), &[]);
         assert!(t.contains(9), "the page read last stays past the cap");
         assert!(!t.contains(0), "and drops the pages kept before");
@@ -1373,10 +1244,6 @@ mod tests {
         };
         let t = PageText::new(vec![g(10.0), g(30.0)]);
         assert_eq!(t.all(), "\u{4e00} \u{4e00}");
-        assert_eq!(
-            t.byte_box(3, true),
-            [100.0, 20.0, 110.0, 30.0],
-            "down a column"
-        );
+        assert_eq!(t.byte_box(3, true), [100.0, 20.0, 110.0, 30.0], "down a column");
     }
 }

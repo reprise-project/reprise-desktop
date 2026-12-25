@@ -64,23 +64,14 @@ mod tests {
 
     #[test]
     fn common_write_failures_say_why_without_the_errno() {
-        assert_eq!(
-            os(libc::EACCES),
-            "you do not have permission to save in /srv/pics/ro."
-        );
+        assert_eq!(os(libc::EACCES), "you do not have permission to save in /srv/pics/ro.");
         assert_eq!(os(libc::EPERM), os(libc::EACCES));
         assert_eq!(os(libc::EROFS), "/srv/pics/ro is on a read-only drive.");
         assert_eq!(os(libc::ENOSPC), "the drive is full.");
-        assert_eq!(
-            os(libc::EDQUOT),
-            "you have used all the space you are allowed on this drive."
-        );
+        assert_eq!(os(libc::EDQUOT), "you have used all the space you are allowed on this drive.");
         assert_eq!(os(libc::ENOENT), "/srv/pics/ro no longer exists.");
         assert_eq!(os(libc::ENOTDIR), os(libc::ENOENT));
-        assert_eq!(
-            os(libc::EAGAIN),
-            "the file changed while it was being saved. Try again."
-        );
+        assert_eq!(os(libc::EAGAIN), "the file changed while it was being saved. Try again.");
     }
 
     #[test]
@@ -95,10 +86,7 @@ mod tests {
     fn a_failed_save_never_shows_its_errno() {
         for errno in 1..134 {
             let said = os(errno);
-            assert!(
-                !said.is_empty() && !said.contains("os error"),
-                "{errno}: {said}"
-            );
+            assert!(!said.is_empty() && !said.contains("os error"), "{errno}: {said}");
         }
         assert_eq!(os(libc::EIO), "the drive cannot be read or written.");
         assert_eq!(os(libc::EFBIG), "the file is too large for the drive.");
@@ -120,15 +108,9 @@ mod tests {
         assert_eq!(os(libc::ELOOP), "Too many levels of symbolic links");
         for errno in 1..134 {
             let said = os(errno);
-            assert!(
-                !said.is_empty() && !said.contains("os error"),
-                "{errno}: {said}"
-            );
+            assert!(!said.is_empty() && !said.contains("os error"), "{errno}: {said}");
         }
-        assert_eq!(
-            why(&io::Error::other("the copy stopped")),
-            "the copy stopped"
-        );
+        assert_eq!(why(&io::Error::other("the copy stopped")), "the copy stopped");
         let gone = io::Error::other(io::Error::from_raw_os_error(libc::ENOENT));
         assert_eq!(why(&gone), "The file or folder no longer exists");
     }
@@ -136,10 +118,7 @@ mod tests {
     #[test]
     fn a_read_only_file_is_blamed_instead_of_its_folder() {
         let e = io::Error::from_raw_os_error(libc::EACCES);
-        assert_eq!(
-            write_why(&e, "/srv/pics", Some("b.png")),
-            "b.png is read-only."
-        );
+        assert_eq!(write_why(&e, "/srv/pics", Some("b.png")), "b.png is read-only.");
         let full = io::Error::from_raw_os_error(libc::ENOSPC);
         assert_eq!(
             write_why(&full, "/srv/pics", Some("b.png")),

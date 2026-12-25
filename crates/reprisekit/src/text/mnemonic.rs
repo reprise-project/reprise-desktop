@@ -27,6 +27,5 @@ pub fn escape_mnemonic(s: &str) -> String {
 
 pub fn access_key(label: &str) -> Option<char> {
     let (plain, m) = split_mnemonic(label);
-    m.and_then(|m| plain.chars().nth(m))
-        .and_then(|c| c.to_lowercase().next())
+    m.and_then(|m| plain.chars().nth(m)).and_then(|c| c.to_lowercase().next())
 }

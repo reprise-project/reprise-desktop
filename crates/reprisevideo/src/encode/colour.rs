@@ -15,11 +15,8 @@ const CHROMA_GAIN: f64 = if FULL_RANGE { 1.0 } else { 224.0 / 255.0 };
 
 /// Rows of the RGB to YUV matrix in 16.16 fixed point. G's chroma weight is minus the other
 /// two, so a grey has U and V of exactly 128.
-pub const Y: [i32; 3] = [
-    fixed(0.2126 * LUMA_GAIN),
-    fixed(0.7152 * LUMA_GAIN),
-    fixed(0.0722 * LUMA_GAIN),
-];
+pub const Y: [i32; 3] =
+    [fixed(0.2126 * LUMA_GAIN), fixed(0.7152 * LUMA_GAIN), fixed(0.0722 * LUMA_GAIN)];
 pub const U: [i32; 3] = chroma(-0.2126 / 1.8556, 0.5);
 pub const V: [i32; 3] = chroma(0.5, -0.0722 / 1.5748);
 

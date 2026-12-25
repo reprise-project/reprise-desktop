@@ -16,10 +16,7 @@ pub struct Scale {
 
 impl Scale {
     pub fn new(per_full: usize, boost: bool) -> Scale {
-        Scale {
-            per_full: per_full.max(1),
-            boost,
-        }
+        Scale { per_full: per_full.max(1), boost }
     }
 
     /// The last position's index.

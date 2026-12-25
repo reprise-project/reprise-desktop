@@ -70,9 +70,8 @@ fn blank(c: char) -> char {
 /// Helper `name` beside the running program's executable, else in /usr/bin; the error names each
 /// path tried and why it was not there.
 pub fn find(name: &str) -> Result<PathBuf, String> {
-    let beside = std::fs::read_link("/proc/self/exe")
-        .ok()
-        .and_then(|exe| Some(exe.parent()?.join(name)));
+    let beside =
+        std::fs::read_link("/proc/self/exe").ok().and_then(|exe| Some(exe.parent()?.join(name)));
     let mut tried = Vec::new();
     for path in beside.into_iter().chain([Path::new("/usr/bin").join(name)]) {
         match std::fs::metadata(&path) {
@@ -109,11 +108,7 @@ pub struct ReplyCap {
 impl ReplyCap {
     /// At most `max` bytes, read into a buffer that grows as they come.
     pub fn growing(max: usize) -> ReplyCap {
-        ReplyCap {
-            max,
-            head: 0,
-            len_of: |_| None,
-        }
+        ReplyCap { max, head: 0, len_of: |_| None }
     }
 }
 
@@ -154,11 +149,7 @@ pub fn spawn(mut c: Command) -> io::Result<Child> {
             libc::signal(libc::SIGINT, libc::SIG_DFL);
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             // Close-on-exec rather than closed: std reports a failed exec on a descriptor above 2.
-            libc::close_range(
-                3,
-                libc::c_uint::MAX,
-                libc::CLOSE_RANGE_CLOEXEC as libc::c_int,
-            );
+            libc::close_range(3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC as libc::c_int);
             Ok(())
         });
     }
@@ -175,18 +166,16 @@ pub fn run_until(
     deadline: Duration,
     stop: &(dyn Fn() -> bool + Sync),
 ) -> io::Result<Ran> {
-    c.stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = spawn(c)?;
     let pid = child.id() as libc::pid_t;
     let (stdin, mut stdout, stderr) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let (done, finished) = mpsc::channel::<()>();
     let (reply, past_cap, said, (late, stopped)) = std::thread::scope(|scope| {
-        let watch = std::thread::Builder::new()
-            .name("helper-watch".into())
-            .spawn_scoped(scope, move || {
+        let watch = std::thread::Builder::new().name("helper-watch".into()).spawn_scoped(
+            scope,
+            move || {
                 let end = Instant::now() + deadline;
                 let ended = loop {
                     let left = end.saturating_duration_since(Instant::now());
@@ -206,7 +195,8 @@ pub fn run_until(
                     unsafe { libc::kill(pid, libc::SIGKILL) };
                 }
                 ended
-            });
+            },
+        );
         if watch.is_err() {
             // SAFETY: as above, the child is not reaped yet.
             unsafe { libc::kill(pid, libc::SIGKILL) };
@@ -221,9 +211,7 @@ pub fn run_until(
         if let Some(mut stdin) = stdin {
             let _ = io::copy(&mut input, &mut stdin);
         }
-        let reply = stdout
-            .as_mut()
-            .map_or_else(Vec::new, |out| read_reply(out, cap));
+        let reply = stdout.as_mut().map_or_else(Vec::new, |out| read_reply(out, cap));
         let past_cap = reply.len() > cap.max;
         if past_cap {
             // SAFETY: as above, the child is not reaped yet.
@@ -237,14 +225,7 @@ pub fn run_until(
         let said = said.and_then(|t| t.join().ok()).unwrap_or_default();
         (reply, past_cap, said, ended)
     });
-    Ok(Ran {
-        status: child.wait(),
-        reply,
-        past_cap,
-        late,
-        stopped,
-        said,
-    })
+    Ok(Ran { status: child.wait(), reply, past_cap, late, stopped, said })
 }
 
 /// At most `cap.max` bytes of `out` and one more.
@@ -266,12 +247,7 @@ fn exited(pid: libc::pid_t) {
         // SAFETY: info is a live siginfo_t; WNOWAIT leaves the child unreaped.
         let waited = unsafe {
             let mut info: libc::siginfo_t = std::mem::zeroed();
-            libc::waitid(
-                libc::P_PID,
-                pid as libc::id_t,
-                &mut info,
-                libc::WEXITED | libc::WNOWAIT,
-            )
+            libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT)
         };
         if waited == 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
             return;
@@ -438,10 +414,7 @@ impl Resident {
                 if fresh {
                     self.failed_start(&mut self.starts());
                 }
-                Err(Lost::Ended {
-                    error,
-                    ended: live.retire(),
-                })
+                Err(Lost::Ended { error, ended: live.retire() })
             }
         }
     }
@@ -508,9 +481,7 @@ impl Resident {
 
     fn spawn(&self) -> io::Result<Live> {
         let mut c = (self.start)();
-        c.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let (started, ready) = mpsc::sync_channel(1);
         let (watch, watched) = mpsc::channel();
         let slot = Arc::downgrade(&self.slot);
@@ -518,28 +489,15 @@ impl Resident {
         let keeper = std::thread::Builder::new()
             .name("helper-keeper".into())
             .spawn(move || keep(c, idle, &slot, &started, &watched))?;
-        let (stdin, stdout, pid) = ready
-            .recv()
-            .unwrap_or_else(|_| Err(io::Error::other("the helper's keeper ended")))?;
-        Ok(Live {
-            stdin,
-            stdout,
-            pid,
-            watch,
-            keeper,
-        })
+        let (stdin, stdout, pid) =
+            ready.recv().unwrap_or_else(|_| Err(io::Error::other("the helper's keeper ended")))?;
+        Ok(Live { stdin, stdout, pid, watch, keeper })
     }
 }
 
 impl Live {
     fn retire(self) -> Ended {
-        let Live {
-            stdin,
-            stdout,
-            watch,
-            keeper,
-            pid,
-        } = self;
+        let Live { stdin, stdout, watch, keeper, pid } = self;
         // Killed before its stdin closes, so a failed request never reads as a clean exit.
         // SAFETY: a plain signal; the keeper reaps the helper only once `watch` is dropped.
         unsafe { libc::kill(pid, libc::SIGKILL) };
@@ -618,11 +576,7 @@ fn idle_live(slot: &Weak<Mutex<Option<Live>>>, pid: libc::pid_t) -> Option<Live>
         Err(TryLockError::Poisoned(held)) => held.into_inner(),
         Err(TryLockError::WouldBlock) => return None,
     };
-    if held.as_ref()?.pid == pid {
-        held.take()
-    } else {
-        None
-    }
+    if held.as_ref()?.pid == pid { held.take() } else { None }
 }
 
 /// The last `keep` bytes `r` gives before it ends, [`printable`] from the end.
@@ -688,12 +642,7 @@ mod tests {
     #[test]
     fn a_helper_past_its_deadline_is_killed() {
         let start = Instant::now();
-        let ran = run(
-            sh("exec sleep 30"),
-            io::empty(),
-            cap(16),
-            Duration::from_millis(200),
-        );
+        let ran = run(sh("exec sleep 30"), io::empty(), cap(16), Duration::from_millis(200));
         let ran = ran.unwrap();
         assert!(ran.late);
         assert_eq!(ran.status.unwrap().signal(), Some(libc::SIGKILL));
@@ -742,26 +691,12 @@ mod tests {
             head: 2,
             len_of: |head| Some(2 + usize::from(u16::from_le_bytes(head.try_into().ok()?))),
         };
-        let ran = run(
-            sh(r"printf '\020\047'; head -c 10000 /dev/zero"),
-            io::empty(),
-            sized,
-            LONG,
-        );
+        let ran = run(sh(r"printf '\020\047'; head -c 10000 /dev/zero"), io::empty(), sized, LONG);
         let reply = ran.unwrap().reply;
         assert_eq!(reply.len(), 10002);
         assert_eq!(reply.capacity(), 10002, "no growth past the stated length");
-        let liar = run(
-            sh(r"printf '\002\000'; head -c 100 /dev/zero"),
-            io::empty(),
-            sized,
-            LONG,
-        );
-        assert_eq!(
-            liar.unwrap().reply.len(),
-            102,
-            "a longer reply is still read to the cap"
-        );
+        let liar = run(sh(r"printf '\002\000'; head -c 100 /dev/zero"), io::empty(), sized, LONG);
+        assert_eq!(liar.unwrap().reply.len(), 102, "a longer reply is still read to the cap");
     }
 
     #[test]
@@ -798,33 +733,19 @@ mod tests {
         let tail = tail_of(said.as_slice(), TEXT_MAX);
         assert_eq!(tail.as_bytes(), &said[said.len() - TEXT_MAX..]);
         let lines = &b"thread panicked\nmemory allocation failed\n"[..];
-        assert_eq!(
-            tail_of(lines, TEXT_MAX),
-            "thread panicked memory allocation failed "
-        );
+        assert_eq!(tail_of(lines, TEXT_MAX), "thread panicked memory allocation failed ");
         let tail = tail_of(&[0xff; 2000][..], TEXT_MAX);
-        assert_eq!(
-            tail,
-            "\u{fffd}".repeat(TEXT_MAX / 3),
-            "cut after the replacement"
-        );
+        assert_eq!(tail, "\u{fffd}".repeat(TEXT_MAX / 3), "cut after the replacement");
     }
 
     #[test]
     fn printable_text_is_one_line_of_at_most_1_kib() {
-        assert_eq!(
-            printable(b"bad\nline\x1b[31m\0\xff"),
-            "bad line [31m \u{fffd}"
-        );
+        assert_eq!(printable(b"bad\nline\x1b[31m\0\xff"), "bad line [31m \u{fffd}");
         let tricks = "a\u{202e}b\u{2028}c\u{2029}d\u{200b}e\u{feff}f\u{2066}g";
         assert_eq!(printable(tricks.as_bytes()), "a b c d e f g");
         let invalid = [0xff; 2000];
         let line = printable(&invalid);
-        assert_eq!(
-            line,
-            "\u{fffd}".repeat(TEXT_MAX / 3),
-            "cut after the replacement"
-        );
+        assert_eq!(line, "\u{fffd}".repeat(TEXT_MAX / 3), "cut after the replacement");
         assert_eq!(printable(&[b'x'; 5000]).len(), TEXT_MAX);
     }
 
@@ -892,11 +813,7 @@ mod tests {
 
     #[test]
     fn a_resident_helper_that_cannot_start_says_so() {
-        let r = Resident::new(
-            || command(Path::new("/nonexistent/reprise-helper")),
-            LONG,
-            LONG,
-        );
+        let r = Resident::new(|| command(Path::new("/nonexistent/reprise-helper")), LONG, LONG);
         let lost = say(&r, "a", LONG);
         assert!(matches!(lost, Err(Lost::Start(_))), "{lost:?}");
     }
@@ -911,12 +828,9 @@ mod tests {
         let (line, second) = say(&r, "b", LONG).unwrap();
         assert_eq!(line, "b");
         assert_ne!(second, first);
-        let failed = r.request(LONG, |_, _| -> io::Result<()> {
-            Err(io::ErrorKind::InvalidData.into())
-        });
-        let Err(Lost::Ended { error, ended }) = failed else {
-            panic!("{failed:?}")
-        };
+        let failed =
+            r.request(LONG, |_, _| -> io::Result<()> { Err(io::ErrorKind::InvalidData.into()) });
+        let Err(Lost::Ended { error, ended }) = failed else { panic!("{failed:?}") };
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(ended.status.unwrap().signal(), Some(libc::SIGKILL));
         assert!(reaped(second), "a request that fails kills its helper");
@@ -972,15 +886,9 @@ mod tests {
             ended(say(&r, "quit", LONG));
         }
         let held = say(&r, "a", LONG);
-        assert!(
-            matches!(held, Err(Lost::Held(left)) if left <= HOLD),
-            "{held:?}"
-        );
+        assert!(matches!(held, Err(Lost::Held(left)) if left <= HOLD), "{held:?}");
         assert_eq!(r.pid(), None, "no helper started while held");
-        assert!(
-            until(|| say(&r, "a", LONG).is_ok()),
-            "started after the hold"
-        );
+        assert!(until(|| say(&r, "a", LONG).is_ok()), "started after the hold");
         for _ in 1..FAILED_STARTS {
             ended(say(&r, "quit", LONG));
         }

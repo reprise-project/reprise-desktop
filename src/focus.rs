@@ -56,10 +56,7 @@ impl State {
     /// Whether the keyboard may fall back to `w`: shown here, and not a sticky note the user never
     /// gave it to.
     pub(crate) fn falls_to(&self, w: WindowId) -> bool {
-        self.shown_here(w)
-            && self
-                .win(w)
-                .is_some_and(|x| x.keyboard_seq.is_some() || !x.is_note())
+        self.shown_here(w) && self.win(w).is_some_and(|x| x.keyboard_seq.is_some() || !x.is_note())
     }
 
     pub(crate) fn shown_here(&self, w: WindowId) -> bool {
@@ -171,12 +168,10 @@ impl State {
             .filter(|x| x.id != w && x.mapped)
             .filter_map(|x| Some((self.program_key(x.id)?, x.answered_close?)))
             .collect();
-        (self.owner_chain(w).into_iter())
-            .filter_map(|p| self.win(p)?.close_asked)
-            .any(|a| {
-                !a.lapsed(now)
-                    || (boxes.iter()).any(|&(client, since)| client == a.client && !a.lapsed(since))
-            })
+        (self.owner_chain(w).into_iter()).filter_map(|p| self.win(p)?.close_asked).any(|a| {
+            !a.lapsed(now)
+                || (boxes.iter()).any(|&(client, since)| client == a.client && !a.lapsed(since))
+        })
     }
 
     /// Box `w` answered the marks up its owner chain: they go, so its owners' later boxes neither
@@ -227,10 +222,9 @@ impl State {
         let win = self.win(w)?;
         match win.wl_client() {
             Some(c) => Some(mapfocus::Drawer::Wayland(client_key(&c))),
-            None => (win.x11()).map(|x| mapfocus::Drawer::X11 {
-                xid: x.window_id(),
-                pid: win.x11_pid,
-            }),
+            None => {
+                (win.x11()).map(|x| mapfocus::Drawer::X11 { xid: x.window_id(), pid: win.x11_pid })
+            }
         }
     }
 
@@ -323,9 +317,7 @@ impl State {
     /// The windows that took their screen from fullscreen `k`, in `focus_order`'s order.
     fn screen_takers(&self, k: WindowId) -> Vec<WindowId> {
         let after = (self.focus_order.iter().position(|&w| w == k)).map_or(0, |i| i + 1);
-        (self.focus_order[after..].iter().copied())
-            .filter(|&w| self.takes_screen(w, k))
-            .collect()
+        (self.focus_order[after..].iter().copied()).filter(|&w| self.takes_screen(w, k)).collect()
     }
 
     /// Whether `w`, given the keyboard after fullscreen `k`, takes their screen from it.
@@ -463,11 +455,7 @@ impl State {
     pub fn restack(&mut self) {
         let keepers = self.screen_keepers();
         let mut came_up = Vec::new();
-        let lifts = [
-            self.focused_modal(),
-            self.focused_answer(),
-            self.front_prompt(),
-        ];
+        let lifts = [self.focused_modal(), self.focused_answer(), self.front_prompt()];
         let queued = self.prompts_queue();
         let all: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         for w in all {
@@ -731,10 +719,7 @@ impl State {
         let boxed = crate::sessionend::box_has_keys(self);
         let answers =
             |h: &mapfocus::Handover| hands(h) || boxed && h.hands_to(key, h.heir, &self.turns, now);
-        (
-            self.focus_handover.as_ref().is_some_and(hands),
-            self.close_answers.iter().any(answers),
-        )
+        (self.focus_handover.as_ref().is_some_and(hands), self.close_answers.iter().any(answers))
     }
 
     /// Whether `w`, mapping, takes the keyboard (`mapfocus::takes_focus`);
@@ -797,9 +782,7 @@ impl State {
         let listed = !reprise && self.listed_prompt(w, now);
         let takes = mapfocus::takes_focus(&new, holder)
             || listed
-            || holder
-                .and_then(|h| h.pid)
-                .is_some_and(|f| mapfocus::serves(&lineage, f));
+            || holder.and_then(|h| h.pid).is_some_and(|f| mapfocus::serves(&lineage, f));
         if listed {
             log::info!("window {w:?} is a [focus] prompts program's box and takes the keyboard");
             let was = self.prompt_window(w);
@@ -841,12 +824,13 @@ impl State {
 
     /// Who holds the keyboard over `w` with `front` in front.
     fn holder_in(&self, front: Option<WindowId>, w: WindowId) -> Option<mapfocus::Holder> {
-        let window = front
-            .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
-            .map(|f| mapfocus::Holder {
-                client: self.connection_key(f),
-                pid: self.client_pid(f),
-                owns: self.is_owner_of(f, w),
+        let window =
+            front.filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden())).map(|f| {
+                mapfocus::Holder {
+                    client: self.connection_key(f),
+                    pid: self.client_pid(f),
+                    owns: self.is_owner_of(f, w),
+                }
             });
         mapfocus::holder(self.reprise_types() || self.desktop_holds(), window)
     }
@@ -1039,9 +1023,8 @@ impl State {
     /// Whether `w`, mapping at `now`, is a modal xdg-dialog box of a `[focus] prompts` program
     /// within [`mapfocus::PROMPT_INPUT`] of the user's press or key into a program.
     pub(crate) fn listed_prompt(&self, w: WindowId, now: std::time::Instant) -> bool {
-        let modal = self
-            .win(w)
-            .is_some_and(|x| matches!(x.kind, crate::window::Kind::Xdg(_)) && x.modal);
+        let modal =
+            self.win(w).is_some_and(|x| matches!(x.kind, crate::window::Kind::Xdg(_)) && x.modal);
         modal
             && self.turns.client_input_within(mapfocus::PROMPT_INPUT, now)
             && (self.prompt_pid(w))
@@ -1143,13 +1126,11 @@ impl State {
         if let Some(t) = self.keyring_grant.lapse.take() {
             self.handle.remove(t);
         }
-        let token = self
-            .handle
-            .insert_source(Timer::from_deadline(at), |_, _, state| {
-                state.keyring_grant.lapse = None;
-                state.keyring_slot_ended(std::time::Instant::now());
-                TimeoutAction::Drop
-            });
+        let token = self.handle.insert_source(Timer::from_deadline(at), |_, _, state| {
+            state.keyring_grant.lapse = None;
+            state.keyring_slot_ended(std::time::Instant::now());
+            TimeoutAction::Drop
+        });
         match token {
             Ok(t) => self.keyring_grant.lapse = Some(t),
             Err(e) => log::warn!("keyring lapse timer: {}", e.error),
@@ -1196,10 +1177,7 @@ impl State {
         let reprise = self.dialogs.active || self.bar_shared.keys.is_some();
         let window = (self.focused)
             .filter(|&f| self.win(f).is_some_and(|f| f.mapped && !f.hidden()))
-            .map(|f| crate::mapfocus::Holder {
-                pid: self.client_pid(f),
-                ..Default::default()
-            });
+            .map(|f| crate::mapfocus::Holder { pid: self.client_pid(f), ..Default::default() });
         let holder = crate::mapfocus::holder(reprise, window);
         !self.desktop_locked()
             && (crate::mapfocus::holds_focus(lineage, session, holder)
@@ -1210,10 +1188,7 @@ impl State {
     /// [`State::holds_keyboard`], or the asker itself (first in `lineage`, not an ancestor such as
     /// a dock) heard the last press or key, as when its box closed as it asked.
     pub fn kept_keyboard(&self, lineage: &[i32], session: Option<i32>) -> bool {
-        let heard = self
-            .turns
-            .last_pid()
-            .is_some_and(|p| lineage.first() == Some(&p));
+        let heard = self.turns.last_pid().is_some_and(|p| lineage.first() == Some(&p));
         self.holds_keyboard(lineage, session) || !self.desktop_locked() && heard
     }
 
@@ -1350,12 +1325,7 @@ fn next_focus<T: Copy>(
     } else if layer {
         Next::Layer
     } else {
-        order
-            .iter()
-            .rev()
-            .copied()
-            .find(|&w| shown(w))
-            .map_or(Next::Nobody, Next::Window)
+        order.iter().rev().copied().find(|&w| shown(w)).map_or(Next::Nobody, Next::Window)
     }
 }
 
@@ -1388,10 +1358,7 @@ mod tests {
     #[test]
     fn the_top_shown_window_takes_the_keyboard() {
         assert_eq!(next_focus(false, true, &[1, 2], |_| true), Next::Layer);
-        assert_eq!(
-            next_focus(false, false, &[1, 2], |w| w == 1),
-            Next::Window(1)
-        );
+        assert_eq!(next_focus(false, false, &[1, 2], |w| w == 1), Next::Window(1));
         assert_eq!(next_focus(false, false, &[1, 2], |_| false), Next::Nobody);
     }
 
@@ -1408,11 +1375,7 @@ mod tests {
         assert_eq!(h.state.focused, Some(browser.id));
         let ask = |h: &mut crate::harness::Harness, lineage: Vec<i32>| {
             let (reply, answer) = async_channel::bounded(1);
-            let ev = TrayEvent::ActivationFor {
-                lineage,
-                session: None,
-                reply,
-            };
+            let ev = TrayEvent::ActivationFor { lineage, session: None, reply };
             tx.send(ev).expect("send");
             // SAFETY: `wake` is an open eventfd and the buffer a live 8-byte local.
             let wrote = unsafe { libc::write(wake.as_raw_fd(), (&1u64 as *const u64).cast(), 8) };
@@ -1420,11 +1383,7 @@ mod tests {
             h.dispatch();
             answer.try_recv().expect("answered")
         };
-        assert_eq!(
-            ask(&mut h, vec![i32::MAX - 637]),
-            "",
-            "a stranger gets none"
-        );
+        assert_eq!(ask(&mut h, vec![i32::MAX - 637]), "", "a stranger gets none");
         let own = i32::try_from(std::process::id()).unwrap();
         let token = ask(&mut h, vec![own]);
         assert!(!token.is_empty(), "the focused program's process gets one");
@@ -1441,11 +1400,7 @@ mod tests {
         let (x, y) = (w.x + r.x + r.width - 8, w.y + r.y + r.height - 8);
         h.click(f64::from(x), f64::from(y));
         h.roundtrip(&mut d);
-        assert_eq!(
-            h.state.focused,
-            Some(notes.id),
-            "the user clicks into notes"
-        );
+        assert_eq!(h.state.focused, Some(notes.id), "the user clicks into notes");
         c.activate(&token, browser);
         h.roundtrip(&mut c);
         assert_eq!(
@@ -1504,13 +1459,7 @@ mod tests {
             h.state.move_to_output(show.id, &outputs[0]);
             h.state.set_fullscreen(show.id, true);
             h.roundtrip(&mut c);
-            let mut two = TwoScreens {
-                h,
-                c,
-                show,
-                work: show,
-                outputs,
-            };
+            let mut two = TwoScreens { h, c, show, work: show, outputs };
             two.work = two.open_on(1);
             assert_eq!(two.h.state.focused, Some(two.work.id));
             two
@@ -1522,10 +1471,7 @@ mod tests {
             self.h.state.move_to_output(t.id, &self.outputs[i]);
             self.h.state.focus_window(t.id);
             self.h.roundtrip(&mut self.c);
-            assert_eq!(
-                self.h.state.fit_output(t.id).as_ref(),
-                Some(&self.outputs[i])
-            );
+            assert_eq!(self.h.state.fit_output(t.id).as_ref(), Some(&self.outputs[i]));
             t
         }
 
@@ -1568,16 +1514,10 @@ mod tests {
     fn a_fullscreen_window_keeps_its_screen_while_another_screen_has_the_keyboard() {
         let mut two = TwoScreens::new();
         assert_eq!(two.bars_reached(), [false, true], "a window there has it");
-        let at = reprisescene::output_rect(&two.outputs[1])
-            .expect("its place")
-            .loc;
+        let at = reprisescene::output_rect(&two.outputs[1]).expect("its place").loc;
         two.h.click(f64::from(at.x + 900), f64::from(at.y + 600));
         assert_eq!(two.h.state.focused, None, "the desktop took it");
-        assert_eq!(
-            two.bars_reached(),
-            [false, true],
-            "the desktop there has it"
-        );
+        assert_eq!(two.bars_reached(), [false, true], "the desktop there has it");
         two.h.state.focus_window(two.show.id);
         assert_eq!(two.bars_reached(), [false, true], "it has it itself");
         two.h.state.run_action(&crate::config::Action::Run, 0);
@@ -1605,11 +1545,7 @@ mod tests {
         let over = two.open_on(0);
         assert_eq!(two.bars_reached(), [true, true]);
         two.h.state.focus_window(two.work.id);
-        assert_eq!(
-            two.bars_reached(),
-            [true, true],
-            "it still covers the other"
-        );
+        assert_eq!(two.bars_reached(), [true, true], "it still covers the other");
         two.h.state.set_minimized(over.id, true);
         two.h.roundtrip(&mut two.c);
         assert_eq!(two.h.state.focused, Some(two.work.id));
@@ -1659,18 +1595,12 @@ mod tests {
                 two.h.state.focus_window(w.id);
             }
             if elsewhere {
-                two.h
-                    .state
-                    .move_to_desktop(&[two.show.id, editor.id, find.id], 1);
+                two.h.state.move_to_desktop(&[two.show.id, editor.id, find.id], 1);
             } else {
                 assert_eq!(two.hit_at(editor.id), Some(two.show.id), "it lies under");
             }
             two.h.state.activate_listed(editor.id);
-            assert_eq!(
-                two.h.state.focused,
-                Some(editor.id),
-                "from another desktop: {elsewhere}"
-            );
+            assert_eq!(two.h.state.focused, Some(editor.id), "from another desktop: {elsewhere}");
             assert_eq!(two.hit_at(editor.id), Some(editor.id), "it comes up");
         }
     }
@@ -1804,9 +1734,7 @@ mod tests {
         h.state.set_fullscreen(show, true);
         let menu = h.map_x11_override(&x, 120, 80, Some("_NET_WM_WINDOW_TYPE_POPUP_MENU"));
         let v = h.state.win(menu).unwrap().frame_rect();
-        let hit = h
-            .state
-            .scene_hit((f64::from(v.x + 60), f64::from(v.y + 40)).into());
+        let hit = h.state.scene_hit((f64::from(v.x + 60), f64::from(v.y + 40)).into());
         assert!(
             matches!(hit, crate::input::Hit::Surface { window: Some(w), .. } if w == menu),
             "{hit:?}"
@@ -1834,10 +1762,7 @@ mod tests {
         let mut two = TwoScreens::new();
         two.h.state.focus_window(two.show.id);
         two.h.state.focus_taskbar(false);
-        assert!(
-            two.h.state.bar_shared.keys.is_some(),
-            "the bar holds the keyboard"
-        );
+        assert!(two.h.state.bar_shared.keys.is_some(), "the bar holds the keyboard");
         assert_eq!(two.bars_reached(), [false, true]);
     }
 
@@ -1856,19 +1781,11 @@ mod tests {
         let terminal = h.map_toplevel(&mut term, "foot", 400, 300);
         let mut job = h.connect_as(JOB);
         let first = h.map_dialog(&mut job, "explorer", None, FIXED_DIALOG_TAG, (200, 100));
-        assert_eq!(
-            h.state.focused,
-            Some(terminal.id),
-            "a background box maps behind"
-        );
+        assert_eq!(h.state.focused, Some(terminal.id), "a background box maps behind");
         h.state.focus_window(first.id);
         job.destroy(first);
         h.roundtrip(&mut job);
-        assert_eq!(
-            h.state.focused,
-            Some(terminal.id),
-            "the terminal has it back"
-        );
+        assert_eq!(h.state.focused, Some(terminal.id), "the terminal has it back");
         let next = h.map_dialog(&mut job, "explorer", None, FIXED_DIALOG_TAG, (200, 100));
         assert_eq!(
             h.state.focused,
@@ -1889,10 +1806,7 @@ mod tests {
             h.state.win(note.id).is_some_and(|x| x.attention.is_none()),
             "its button does not flash"
         );
-        assert!(
-            h.state.switchable_windows().contains(&note.id),
-            "Alt+Tab lists it"
-        );
+        assert!(h.state.switchable_windows().contains(&note.id), "Alt+Tab lists it");
         let mut term = h.connect_as(TERMINAL);
         let terminal = h.map_toplevel(&mut term, "foot", 400, 300);
         assert_eq!(h.state.focused, Some(terminal.id), "a tokenless window");
@@ -1909,11 +1823,7 @@ mod tests {
         h.state.focus_window(editor.id);
         other.destroy(editor);
         h.roundtrip(&mut other);
-        assert_eq!(
-            h.state.focused,
-            Some(second.id),
-            "the keyboard goes back to it"
-        );
+        assert_eq!(h.state.focused, Some(second.id), "the keyboard goes back to it");
     }
 
     #[test]
@@ -1933,15 +1843,8 @@ mod tests {
         let click = notes.side.button_serial;
 
         let late = h.map_toplevel(&mut notes, NOTE_APP_ID, 200, 180);
-        assert_eq!(
-            h.state.focused,
-            Some(typing.id),
-            "the note being typed keeps it"
-        );
-        assert!(
-            h.state.win(late.id).is_some_and(|x| !x.minimized),
-            "the late note shows"
-        );
+        assert_eq!(h.state.focused, Some(typing.id), "the note being typed keeps it");
+        assert!(h.state.win(late.id).is_some_and(|x| !x.minimized), "the late note shows");
         let order = h.state.scene.children(h.state.layers.windows);
         let at = |id| {
             let tree = h.state.win(id).map(|w| w.tree.node());
@@ -1956,11 +1859,7 @@ mod tests {
         let token = notes.side.tokens.last().expect("a token").clone();
         notes.activate(&token, raised);
         h.roundtrip(&mut notes);
-        assert_eq!(
-            h.state.focused,
-            Some(raised.id),
-            "a + whose token comes after its map"
-        );
+        assert_eq!(h.state.focused, Some(raised.id), "a + whose token comes after its map");
 
         let plus = h.map_toplevel_after(&mut notes, NOTE_APP_ID, 200, 180, |h, c, t| {
             c.token_on(click, typing);
@@ -1990,10 +1889,7 @@ mod tests {
         h.dispatch();
         let mut other = h.connect_as(OTHER);
         let late = h.map_toplevel(&mut other, "other", 400, 300);
-        assert!(
-            h.state.switchable_windows().contains(&late.id),
-            "Alt+Tab lists it"
-        );
+        assert!(h.state.switchable_windows().contains(&late.id), "Alt+Tab lists it");
         crate::lockview::unlock(&mut h.state);
         h.dispatch();
         assert_eq!(h.state.focused, Some(terminal.id), "the terminal keeps it");
@@ -2025,22 +1921,14 @@ mod tests {
 
         answered(&mut h, &mut job);
         let editor = h.map_toplevel(&mut term, "foot", 400, 300);
-        assert_eq!(
-            h.state.focused,
-            Some(editor.id),
-            "the user turned to another window"
-        );
+        assert_eq!(h.state.focused, Some(editor.id), "the user turned to another window");
         h.map_dialog(&mut job, "explorer", None, FIXED_DIALOG_TAG, (200, 100));
         assert_eq!(h.state.focused, Some(editor.id), "which keeps the keyboard");
 
         answered(&mut h, &mut job);
         let mut other = h.connect_as(OTHER);
         h.map_dialog(&mut other, "other", None, FIXED_DIALOG_TAG, (200, 100));
-        assert_eq!(
-            h.state.focused,
-            Some(editor.id),
-            "another program's box maps behind"
-        );
+        assert_eq!(h.state.focused, Some(editor.id), "another program's box maps behind");
     }
 
     /// The user clicks in a box of `x`'s program and it closes, the keyboard back on `heir`.
@@ -2425,12 +2313,8 @@ mod tests {
 
     /// A desk with an X11 program's window in front and one it shows unfocused, which never had
     /// the keyboard. The terminal is another program's.
-    fn shown_unfocused() -> Option<(
-        crate::harness::Harness,
-        X11Client,
-        crate::harness::TestClient,
-        [WindowId; 3],
-    )> {
+    fn shown_unfocused()
+    -> Option<(crate::harness::Harness, X11Client, crate::harness::TestClient, [WindowId; 3])> {
         let (mut h, x, term, terminal) = beside_x11(false)?;
         let editor = h.map_x11(&x, "editor", 400, 300);
         h.state.focus_window(editor);
@@ -2452,9 +2336,7 @@ mod tests {
         x.conn().map_window(xid).expect("map_window");
         send_ask(&x, xid);
         let dialog = h.reshow_x11(&x, xid);
-        h.until("it has it asked before it shows", |s| {
-            s.focused == Some(dialog)
-        });
+        h.until("it has it asked before it shows", |s| s.focused == Some(dialog));
     }
 
     #[test]
@@ -2507,11 +2389,7 @@ mod tests {
                 crate::lockview::unlock(&mut h.state);
                 h.dispatch();
             }
-            assert_eq!(
-                h.state.focused,
-                Some(editor),
-                "afterwards, locked: {locked}"
-            );
+            assert_eq!(h.state.focused, Some(editor), "afterwards, locked: {locked}");
             assert_eq!(h.state.desktops.current, on);
         }
     }
@@ -2800,22 +2678,14 @@ mod tests {
                 click_x11_box_away(&mut h, &x, heir, pid);
                 between(&mut h, heir);
                 let next = h.map_x11(&x, "setup.exe", 300, 200);
-                assert_eq!(
-                    h.state.focused,
-                    Some(heir),
-                    "{why}, over an X11 one: {x11_heir}"
-                );
+                assert_eq!(h.state.focused, Some(heir), "{why}, over an X11 one: {x11_heir}");
                 h.hide_x11(&x, next);
             }
             let first = h.map_x11(&x, "splash", 200, 100);
             assert_eq!(h.state.focused, Some(heir), "it opens behind");
             h.hide_x11(&x, first);
             h.map_x11(&x, "setup.exe", 300, 200);
-            assert_eq!(
-                h.state.focused,
-                Some(heir),
-                "the one that closed had no keyboard"
-            );
+            assert_eq!(h.state.focused, Some(heir), "the one that closed had no keyboard");
         }
     }
 
@@ -2825,10 +2695,7 @@ mod tests {
         let source = h.state.focused;
         let mut other = h.connect_as(OTHER);
         h.map_toplevel(&mut other, "other.app", 300, 200);
-        assert_eq!(
-            h.state.focused, source,
-            "another program's window maps behind"
-        );
+        assert_eq!(h.state.focused, source, "another program's window maps behind");
         let warning = h.map_modal(&mut b, "target.app", target, (200, 100));
         assert_eq!(h.state.focused, Some(warning.id));
         assert!(
@@ -2862,9 +2729,7 @@ mod tests {
         );
         behind(
             &|h, a| {
-                let w = (h.state.focused)
-                    .and_then(|id| h.state.win(id))
-                    .expect("the source");
+                let w = (h.state.focused).and_then(|id| h.state.win(id)).expect("the source");
                 let c = w.geom.client;
                 let (x, y) = (w.x + c.x + c.width / 2, w.y + c.y + c.height / 2);
                 h.click(f64::from(x), f64::from(y));
@@ -2885,18 +2750,12 @@ mod tests {
     #[test]
     fn an_unanswered_drop_or_a_note_takes_no_keyboard() {
         let untaken = [
-            (
-                "never answered",
-                crate::harness::drop_from_a_onto_b_taking(false),
-            ),
+            ("never answered", crate::harness::drop_from_a_onto_b_taking(false)),
             ("declined", crate::harness::drop_from_a_onto_b_declined()),
         ];
         for (how, (mut h, _a, mut b, target)) in untaken {
             let source = h.state.focused;
-            assert!(
-                h.state.drop_handover.is_none(),
-                "a drop the target {how} arms nothing"
-            );
+            assert!(h.state.drop_handover.is_none(), "a drop the target {how} arms nothing");
             h.map_modal(&mut b, "target.app", target, (200, 100));
             assert_eq!(h.state.focused, source, "{how}");
         }

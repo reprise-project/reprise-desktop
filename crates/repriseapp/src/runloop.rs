@@ -92,12 +92,10 @@ impl Host {
     fn blink(&mut self) -> TimeoutAction {
         let slot = |win| self.slots.iter().find(|s| s.id == win);
         let blinks = |win| slot(win).is_some_and(|s| self.blinks(s));
-        let target = blink_target(self.focus, self.pointer_in, blinks)
-            .and_then(slot)
-            .map(|s| {
-                let clean = !s.owes_frame() && !s.frame_pending && s.configured;
-                (s.id, s.blink.area().filter(|_| clean))
-            });
+        let target = blink_target(self.focus, self.pointer_in, blinks).and_then(slot).map(|s| {
+            let clean = !s.owes_frame() && !s.frame_pending && s.configured;
+            (s.id, s.blink.area().filter(|_| clean))
+        });
         // Turned after the target is picked: the last turn still goes to its window, to light it.
         self.ctx.caret_on = self.caret_blink.turn(self.ctx.caret_on);
         if let Some((win, caret)) = target {
@@ -174,9 +172,7 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let activation = ActivationState::bind(&globals, &qh).ok();
     let shm = Shm::bind(&globals, &qh).map_err(failed("wl_shm"))?;
     let data_device_manager = DataDeviceManagerState::bind(&globals, &qh).ok();
-    let viewporter = globals
-        .bind::<wp_viewporter::WpViewporter, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
+    let viewporter = globals.bind::<wp_viewporter::WpViewporter, _, _>(&qh, 1..=1, NoEvents).ok();
     let subcompositor =
         SubcompositorState::bind(compositor.wl_compositor().clone(), &globals, &qh).ok();
     let fractional = globals
@@ -189,18 +185,14 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let text_input_manager = globals
         .bind::<zwp_text_input_manager_v3::ZwpTextInputManagerV3, _, _>(&qh, 1..=1, NoEvents)
         .ok();
-    let importer_v2 = globals
-        .bind::<zxdg_importer_v2::ZxdgImporterV2, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
-    let importer_v1 = globals
-        .bind::<zxdg_importer_v1::ZxdgImporterV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
-    let exporter_v2 = globals
-        .bind::<zxdg_exporter_v2::ZxdgExporterV2, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
-    let wm_dialog = globals
-        .bind::<xdg_wm_dialog_v1::XdgWmDialogV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
+    let importer_v2 =
+        globals.bind::<zxdg_importer_v2::ZxdgImporterV2, _, _>(&qh, 1..=1, NoEvents).ok();
+    let importer_v1 =
+        globals.bind::<zxdg_importer_v1::ZxdgImporterV1, _, _>(&qh, 1..=1, NoEvents).ok();
+    let exporter_v2 =
+        globals.bind::<zxdg_exporter_v2::ZxdgExporterV2, _, _>(&qh, 1..=1, NoEvents).ok();
+    let wm_dialog =
+        globals.bind::<xdg_wm_dialog_v1::XdgWmDialogV1, _, _>(&qh, 1..=1, NoEvents).ok();
     let inhibit_manager = globals
         .bind::<zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1, _, _>(
             &qh,
@@ -217,9 +209,8 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
     let icon_manager = globals
         .bind::<xdg_toplevel_icon_manager_v1::XdgToplevelIconManagerV1, _, _>(&qh, 1..=1, NoEvents)
         .ok();
-    let system_bell = globals
-        .bind::<xdg_system_bell_v1::XdgSystemBellV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
+    let system_bell =
+        globals.bind::<xdg_system_bell_v1::XdgSystemBellV1, _, _>(&qh, 1..=1, NoEvents).ok();
     let effects = globals
         .bind::<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, _, _>(
             &qh,
@@ -227,19 +218,16 @@ pub fn run(app: Box<dyn App>) -> Result<(), RunError> {
             BlurOffer,
         )
         .ok();
-    let tab_groups = globals
-        .bind::<reprise_tabs_v1::RepriseTabsV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
+    let tab_groups =
+        globals.bind::<reprise_tabs_v1::RepriseTabsV1, _, _>(&qh, 1..=1, NoEvents).ok();
     TAB_GROUPS.store(tab_groups.is_some(), std::sync::atomic::Ordering::Relaxed);
     let on_top_manager = globals
         .bind::<crate::ontop::reprise_on_top_v1::RepriseOnTopV1, _, _>(&qh, 1..=1, OnTopOf)
         .ok();
-    let reopen_manager = globals
-        .bind::<reprise_reopen_v1::RepriseReopenV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
-    let caption_manager = globals
-        .bind::<reprise_caption_v1::RepriseCaptionV1, _, _>(&qh, 1..=1, NoEvents)
-        .ok();
+    let reopen_manager =
+        globals.bind::<reprise_reopen_v1::RepriseReopenV1, _, _>(&qh, 1..=1, NoEvents).ok();
+    let caption_manager =
+        globals.bind::<reprise_caption_v1::RepriseCaptionV1, _, _>(&qh, 1..=1, NoEvents).ok();
     // Only Reprise offers reprise_caption_v1.
     BY_REPRISE.store(
         app.starts_by_reprise() && caption_manager.is_some(),
@@ -569,9 +557,7 @@ pub(crate) fn rescued<D, T>(
 
 /// A lost connection or a protocol error ends the loop.
 pub(crate) fn turn<D>(event_loop: &mut EventLoop<'_, D>, data: &mut D) -> Result<(), String> {
-    event_loop
-        .dispatch(None, data)
-        .map_err(|e| format!("wayland connection lost: {e}"))
+    event_loop.dispatch(None, data).map_err(|e| format!("wayland connection lost: {e}"))
 }
 
 pub(crate) struct NoEvents;
@@ -598,11 +584,7 @@ impl Dispatch2<ext_background_effect_manager_v1::ExtBackgroundEffectManagerV1, H
             return;
         }
         host.ctx.blur_offered = offered;
-        for s in host
-            .slots
-            .iter_mut()
-            .filter(|s| s.window.toplevel().is_none())
-        {
+        for s in host.slots.iter_mut().filter(|s| s.window.toplevel().is_none()) {
             s.dirty = true;
         }
     }
@@ -669,19 +651,10 @@ impl Dispatch2<crate::toolwin::reprise_tool_window_v1::RepriseToolWindowV1, Host
         _: &Connection,
         _: &QueueHandle<Host>,
     ) {
-        let crate::toolwin::reprise_tool_window_v1::Event::Frame {
-            toplevel,
-            x,
-            y,
-            width,
-            height,
-        } = event;
+        let crate::toolwin::reprise_tool_window_v1::Event::Frame { toplevel, x, y, width, height } =
+            event;
         let Some(id) = (host.slots.iter())
-            .find(|s| {
-                s.window
-                    .toplevel()
-                    .is_some_and(|w| *w.xdg_toplevel() == toplevel)
-            })
+            .find(|s| s.window.toplevel().is_some_and(|w| *w.xdg_toplevel() == toplevel))
             .map(|s| s.id)
         else {
             return;
@@ -718,9 +691,7 @@ impl Dispatch2<crate::ontop::reprise_on_top_v1::RepriseOnTopV1, Host> for OnTopO
         _: &QueueHandle<Host>,
     ) {
         let crate::ontop::reprise_on_top_v1::Event::Changed { toplevel, on_top } = event;
-        let main = (host.slots.iter())
-            .find(|s| s.id == MAIN)
-            .and_then(|s| s.window.toplevel());
+        let main = (host.slots.iter()).find(|s| s.id == MAIN).and_then(|s| s.window.toplevel());
         if main.is_some_and(|w| *w.xdg_toplevel() == toplevel) && host.on_top != (on_top != 0) {
             host.on_top = on_top != 0;
             if host.app.on_top().is_some() {

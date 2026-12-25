@@ -63,9 +63,7 @@ impl Look {
         self.style().is_some_and(|st| {
             LIT.iter().any(|&part| {
                 st.part(part).is_some_and(|p| {
-                    p.states
-                        .iter()
-                        .any(|s| matches!(s, State::Hot | State::Pressed))
+                    p.states.iter().any(|s| matches!(s, State::Hot | State::Pressed))
                 })
             })
         })
@@ -122,25 +120,15 @@ pub struct Paint<'a> {
 impl<'a> Paint<'a> {
     /// Without the access key's marker while the underlines hide.
     pub fn label<'l>(&self, label: &'l str) -> std::borrow::Cow<'l, str> {
-        crate::cues::Cues {
-            focus: false,
-            keys: self.access_keys,
-        }
-        .label(label)
+        crate::cues::Cues { focus: false, keys: self.access_keys }.label(label)
     }
 
     pub fn on_page(&self, page: Rect) -> Paint<'a> {
-        Paint {
-            back: Backdrop::Page(page),
-            ..*self
-        }
+        Paint { back: Backdrop::Page(page), ..*self }
     }
 
     pub fn on_content(&self, content: Rect) -> Paint<'a> {
-        Paint {
-            back: Backdrop::Content(content),
-            ..*self
-        }
+        Paint { back: Backdrop::Content(content), ..*self }
     }
 
     /// [`crate::theme::TextUnits::small`].
@@ -182,12 +170,7 @@ impl<'a> Paint<'a> {
     where
         'a: 'b,
     {
-        Paint {
-            s: self.s * self.small_k(),
-            look,
-            text: crate::theme::TextUnits::ONE,
-            ..*self
-        }
+        Paint { s: self.s * self.small_k(), look, text: crate::theme::TextUnits::ONE, ..*self }
     }
 
     /// Fills `r` with what [`Paint::back`] says sits behind a control there.
@@ -274,10 +257,7 @@ fn edit_field(
         &*unfocused
     };
     // A preedit is spliced into the text and the selection is gone (text-input-v3 removes it).
-    let preedit = c
-        .preedit()
-        .filter(|_| caret.focused() && !own.is_secret())
-        .cloned();
+    let preedit = c.preedit().filter(|_| caret.focused() && !own.is_secret()).cloned();
     let composed;
     let (edit, first, run, bar_on) = match &preedit {
         Some(p) => {
@@ -301,17 +281,13 @@ fn edit_field(
         .intersect(&inner);
     let sel = edit.selection();
     let sel = sel.start.max(from) - from..sel.end.max(from) - from;
-    let boxes = if sel.is_empty() {
-        Vec::new()
-    } else {
-        text.selection_boxes(shown, sel, false, px)
-    };
+    let boxes =
+        if sel.is_empty() { Vec::new() } else { text.selection_boxes(shown, sel, false, px) };
     let hls: Vec<_> = (boxes.into_iter())
         .map(|(part, x0, x1)| {
             let (x0, x1) = ((pen + x0).max(inner.x), (pen + x1).min(inner.right()));
             let run = Rect::new(x0, line.y, x1 - x0, line.height);
-            text.highlight(run, shown, part, pen, room, false, px, c.scale())
-                .clear_of_ink(room)
+            text.highlight(run, shown, part, pen, room, false, px, c.scale()).clear_of_ink(room)
         })
         .collect();
     // Filled past the run too, so a neighbour's ink there stays the text colour.
@@ -322,11 +298,7 @@ fn edit_field(
     let scale = c.scale();
     let x_at = |i: usize| {
         let x = text.caret_x(shown, i.max(from) - from, pen, false, px, scale);
-        let x = if pen < inner.x {
-            x.max(scale * inner.x)
-        } else {
-            x
-        };
+        let x = if pen < inner.x { x.max(scale * inner.x) } else { x };
         x.min(scale * (inner.right() - s))
     };
     let bar = bar_at(edit.caret());
@@ -345,22 +317,11 @@ fn edit_field(
     }
     for hl in &hls {
         c.fill_rect(hl.rect, cs.hilight);
-        text.draw_in(
-            c,
-            from_pen,
-            room,
-            hl.rect,
-            shown,
-            false,
-            cs.hilight_text,
-            px,
-        );
+        text.draw_in(c, from_pen, room, hl.rect, shown, false, cs.hilight_text, px);
         text.draw_overhang(c, hl, room, cs.hilight_text);
     }
     if let Some(run) = run {
-        let base = text
-            .baseline(inner, false, px)
-            .unwrap_or(inner.bottom() - 3 * s);
+        let base = text.baseline(inner, false, px).unwrap_or(inner.bottom() - 3 * s);
         let ul = Preedit::underline(at(run.start), at(run.end), base, s);
         c.fill_rect(ul.intersect(&inner), cs.button_text);
     }
@@ -409,36 +370,24 @@ pub(crate) fn inverted_bar(off: &Canvas, on: &Canvas, paper: u32) -> (Rect, bool
     let y0 = changed.iter().map(|p| p.1).min().unwrap();
     let y1 = changed.iter().map(|p| p.1).max().unwrap() + 1;
     let bar = Rect::new(x0, y0, x1 - x0, y1 - y0);
-    assert_eq!(
-        changed.len() as i32,
-        bar.width * bar.height,
-        "{bar:?} is whole"
-    );
+    assert_eq!(changed.len() as i32, bar.width * bar.height, "{bar:?} is whole");
     (bar, changed.iter().any(|&(x, y)| off.get(x, y) != paper))
 }
 
 impl Theme {
     /// At this theme's text size.
     pub fn taskbar_shape(&self) -> TaskbarShape {
-        let shape = self
-            .look
-            .style()
-            .map_or(TaskbarShape::CLASSIC, |s| s.taskbar);
-        TaskbarShape {
-            line_growth: self.line_growth(),
-            text: self.text,
-            ..shape
-        }
-        .with_icon_grow(self.metrics.icon_grow / self.scale.max(1))
+        let shape = self.look.style().map_or(TaskbarShape::CLASSIC, |s| s.taskbar);
+        TaskbarShape { line_growth: self.line_growth(), text: self.text, ..shape }
+            .with_icon_grow(self.metrics.icon_grow / self.scale.max(1))
     }
 
     /// For a bar at the look's own height: one that holds two clock lines at 100% text grows to
     /// hold both. A `[metrics] taskbar_height` takes [`Theme::with_text_size`].
     pub fn with_text_size_own_bar(&self, pct: u32) -> Theme {
         let mut t = self.with_text_size(pct);
-        let two_lines = (self.taskbar_shape())
-            .clock_baselines(self.metrics.taskbar_height)
-            .is_some();
+        let two_lines =
+            (self.taskbar_shape()).clock_baselines(self.metrics.taskbar_height).is_some();
         let shape = t.taskbar_shape();
         if two_lines && let Some(b) = shape.two_line_clock {
             let need = shape.grown_lines(b).height;
@@ -485,10 +434,7 @@ pub(crate) fn selection_faults(
         let (pen, line, rows) = geom(&t);
         let mask = |s: i32, at: usize| glyph_mask(text, px, (w, h), &t, at, pen, line, s);
         let rows2 = rows.start * 2..rows.end * 2;
-        for (k, (a, b, run)) in one_char_runs(text, px, &t, pen, &rows)
-            .into_iter()
-            .enumerate()
-        {
+        for (k, (a, b, run)) in one_char_runs(text, px, &t, pen, &rows).into_iter().enumerate() {
             let other = if k == 0 { b } else { 0 };
             let run = run.scaled(2);
             let plain = draw(2, &t, a..a);
@@ -501,9 +447,7 @@ pub(crate) fn selection_faults(
             let (l, r) = (0..own.len())
                 .filter(|&i| own[i])
                 .map(|i| at(i, 2).0)
-                .fold((run.x, run.right()), |(l, r), x| {
-                    (l.min(x - 2), r.max(x + 3))
-                });
+                .fold((run.x, run.right()), |(l, r), x| (l.min(x - 2), r.max(x + 3)));
             let l = if a == 0 { l.min(2 * (pen - 1)) } else { l };
             let filled = (0..lit2.len())
                 .filter(|&i| lit2[i] != plain[i] && rows2.contains(&at(i, 2).1))
@@ -548,10 +492,7 @@ pub(crate) fn caret_faults(
     for t in pairs {
         let (pen, line, rows) = geom(&t);
         let ink = ink_mask(text, px, (w, h), &t, pen, line, 2);
-        for (k, (a, b, run)) in one_char_runs(text, px, &t, pen, &rows)
-            .into_iter()
-            .enumerate()
-        {
+        for (k, (a, b, run)) in one_char_runs(text, px, &t, pen, &rows).into_iter().enumerate() {
             let (off, on) = (draw(&t, a..b, false), draw(&t, a..b, true));
             let filled = |x: i32| {
                 (rows.start * 2..rows.end * 2).any(|y| off[(y * w2 + x) as usize] == hilight.argb())
@@ -614,10 +555,7 @@ fn glyph_mask(
 ) -> Vec<bool> {
     let ink = crate::theme::Color::rgb(0x12, 0x34, 0x56);
     let base = text.baseline(line, false, px).unwrap();
-    let end = t[at..]
-        .chars()
-        .next()
-        .map_or(t.len(), |c| at + c.len_utf8());
+    let end = t[at..].chars().next().map_or(t.len(), |c| at + c.len_utf8());
     let mut c = Canvas::with_scale(w as u32, h as u32, s);
     text.draw_part(&mut c, pen, base, line, line, t, at..end, false, ink, px);
     c.pixels.iter().map(|&p| p == ink.argb()).collect()
@@ -641,10 +579,7 @@ pub(crate) fn off_highlight(
     let ws = w * s;
     let at = |i: usize| (i as i32 % ws, i as i32 / ws);
     let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-    for (x, y) in (0..selected.len())
-        .filter(|&i| selected[i] == hilight.argb())
-        .map(at)
-    {
+    for (x, y) in (0..selected.len()).filter(|&i| selected[i] == hilight.argb()).map(at) {
         (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x + 1), y1.max(y + 1));
     }
     let off = (0..selected.len())
@@ -659,9 +594,7 @@ pub(crate) fn off_highlight(
         let mask = glyph_mask(text, px, (w, h), t, sel.start + i, pen, line, s);
         own.iter_mut().zip(mask).for_each(|(o, m)| *o |= m);
     }
-    let unlit = (0..own.len())
-        .filter(|&i| own[i] && selected[i] != lit.argb())
-        .count();
+    let unlit = (0..own.len()).filter(|&i| own[i] && selected[i] != lit.argb()).count();
     let mut neighbour = vec![false; ws as usize];
     for i in (0..own.len()).filter(|&i| !own[i] && plain[i] != lit.argb()) {
         let (x, y) = at(i);
@@ -796,11 +729,7 @@ pub(crate) const CARET_CASES: [&str; 4] = ["8605", "gjpqy", "o|g@", "1j9"];
 pub(crate) fn descender_cases() -> Vec<(&'static str, std::ops::Range<usize>)> {
     ["gypqj", "ajo", "o|g@", "1j9", "8605"]
         .into_iter()
-        .flat_map(|t| {
-            (0..t.len())
-                .map(move |i| (t, i..i + 1))
-                .chain([(t, 0..t.len())])
-        })
+        .flat_map(|t| (0..t.len()).map(move |i| (t, i..i + 1)).chain([(t, 0..t.len())]))
         .collect()
 }
 

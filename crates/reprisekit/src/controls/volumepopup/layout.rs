@@ -121,12 +121,8 @@ pub(super) fn column_layout(
     let (mw, mh) = (l(MUTE_W), l(MUTE_H));
     let output = col.output.as_ref().map(|c| {
         let inset = l(DEVICE_INSET);
-        let field = Rect::new(
-            x + inset,
-            y + mute_y + mh + l(DEVICE_GAP),
-            w - 2 * inset,
-            l(COMBO_H),
-        );
+        let field =
+            Rect::new(x + inset, y + mute_y + mh + l(DEVICE_GAP), w - 2 * inset, l(COMBO_H));
         let mut cl = combo::layout_rows(c, field, cm, cm.list_row);
         combo::list_above(c, &mut cl, bounds, text, px);
         cl
@@ -190,19 +186,12 @@ pub fn layout(
     let field_w = (field_w.min(avail - label_w - l(LABEL_GAP))).max(field_least);
     let rows_w = label_w + l(LABEL_GAP) + field_w;
     let strip_w = col_w + divider_w + programs_w;
-    let player_w = if vp.playing.is_some() {
-        l(STRIP_MIN_W).min(avail)
-    } else {
-        0
-    };
+    let player_w = if vp.playing.is_some() { l(STRIP_MIN_W).min(avail) } else { 0 };
     let inner_w = strip_w.max(rows_w).max(player_w);
     let w = 2 * margin + inner_w;
     let bar_h = if scrolls { l(BAR_GAP) + cm.scroll } else { 0 };
-    let strip_h = if vp.playing.is_some() {
-        l(SEP_GAP) + SEP_H + l(SEP_GAP) + l(STRIP_H)
-    } else {
-        0
-    };
+    let strip_h =
+        if vp.playing.is_some() { l(SEP_GAP) + SEP_H + l(SEP_GAP) + l(STRIP_H) } else { 0 };
     let link_h = l(LINK_GAP) + l(ROW_H);
     let rest = margin
         + l(COMBO_H)
@@ -220,11 +209,7 @@ pub fn layout(
         Edge::Top => bounds.bottom() - anchor.1,
         Edge::Left | Edge::Right => bounds.height,
     };
-    let given = room::give(
-        rest + column_h(vp, u, 0) - space,
-        l(TRACK_H),
-        l(TRACK_LEAST),
-    );
+    let given = room::give(rest + column_h(vp, u, 0) - space, l(TRACK_H), l(TRACK_LEAST));
     let col_h = column_h(vp, u, given);
     let h = rest + col_h;
     // The near edge is on the anchor; along the bar the panel is centred on it, inside `bounds`.
@@ -307,10 +292,7 @@ pub(super) fn strip_layout(np: &NowPlaying, u: TextUnits, x: i32, sy: i32, w: i3
         (Rect::new(x, y + (strip_h - row_h) / 2, tw, row_h), None)
     } else {
         let ty = y + (strip_h - 2 * row_h) / 2;
-        (
-            Rect::new(x, ty, tw, row_h),
-            Some(Rect::new(x, ty + row_h, tw, row_h)),
-        )
+        (Rect::new(x, ty, tw, row_h), Some(Rect::new(x, ty + row_h, tw, row_h)))
     };
     StripLayout {
         separator: Rect::new(x, sy, w, SEP_H),
@@ -349,9 +331,7 @@ pub fn hit(vp: &VolumePopup, lay: &Layout, x: i32, y: i32) -> Hit {
         return Hit::Bar(h);
     }
     if let Some(st) = &lay.strip
-        && let Some(t) = Transport::ALL
-            .into_iter()
-            .find(|&t| st.button(t).contains(x, y))
+        && let Some(t) = Transport::ALL.into_iter().find(|&t| st.button(t).contains(x, y))
     {
         return Hit::Media(t);
     }

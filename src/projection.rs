@@ -109,9 +109,8 @@ impl State {
         }
         let heads = crate::backend::heads(self);
         let homes = self.display_homes(&heads);
-        let screens: Vec<Screen> = (heads.iter().zip(homes))
-            .map(|(h, home)| screen(h, home))
-            .collect();
+        let screens: Vec<Screen> =
+            (heads.iter().zip(homes)).map(|(h, home)| screen(h, home)).collect();
         let primary = self.primary_name();
         let Some(plan) = projection::plan(&screens, primary, p) else {
             log::info!("display switcher: {p:?} needs more monitors");
@@ -174,9 +173,7 @@ mod tests {
     fn saved_places(h: &Harness) -> Vec<(i32, i32)> {
         let text = std::fs::read_to_string(&h.state.saved_layouts.path).unwrap_or_default();
         let layouts = repriseconf::displays::Layouts::parse(&text);
-        (layouts.list.iter())
-            .flat_map(|l| l.monitors.iter().map(|(_, m)| m.position))
-            .collect()
+        (layouts.list.iter()).flat_map(|l| l.monitors.iter().map(|(_, m)| m.position)).collect()
     }
 
     #[test]
@@ -214,11 +211,7 @@ mod tests {
         assert!(h.state.apply_head(&b, &head((0, 540), 1.0)));
         h.state.update_layout();
         project(&mut h, Projection::Duplicate);
-        assert_eq!(
-            b.current_scale().fractional_scale(),
-            2.0,
-            "the primary's scale"
-        );
+        assert_eq!(b.current_scale().fractional_scale(), 2.0, "the primary's scale");
         project(&mut h, Projection::Extend);
         assert_eq!(h.state.projection().0, Projection::Extend);
         assert_eq!((b.current_location().x, b.current_location().y), (0, 540));
@@ -251,11 +244,7 @@ mod tests {
         project(&mut h, Projection::Duplicate);
         assert_eq!(h.state.projection().0, Projection::Duplicate);
         assert_eq!(b.current_location().x, 960, "DP-2 copied at its place");
-        assert_eq!(
-            b.current_scale().fractional_scale(),
-            1.0,
-            "DP-2's scale, not DP-1's"
-        );
+        assert_eq!(b.current_scale().fractional_scale(), 1.0, "DP-2's scale, not DP-1's");
     }
 
     #[test]
@@ -306,20 +295,13 @@ mod tests {
         reload(&mut h, false);
         assert_eq!(h.state.saved_primary(), Some("DP-2"), "a place edit");
         reload(&mut h, true);
-        assert_eq!(
-            h.state.saved_primary(),
-            Some("DP-1"),
-            "primary = true moved"
-        );
+        assert_eq!(h.state.saved_primary(), Some("DP-1"), "primary = true moved");
     }
 
     #[test]
     fn primary_moved_with_a_refused_mode_pin_drops_the_saved_primary() {
         let (mut h, a, _) = pair((1920, 1080));
-        a.add_mode(smithay::output::Mode {
-            size: (2560, 1440).into(),
-            refresh: 60_000,
-        });
+        a.add_mode(smithay::output::Mode { size: (2560, 1440).into(), refresh: 60_000 });
         assert!(h.state.set_primary("DP-2"));
         h.dispatch();
         crate::state::flush();
@@ -337,10 +319,7 @@ mod tests {
         h.state.apply_output_config(&old);
         h.dispatch();
         crate::state::flush();
-        assert!(
-            h.state.mode_refused("DP-1"),
-            "the harness refuses every mode"
-        );
+        assert!(h.state.mode_refused("DP-1"), "the harness refuses every mode");
         assert_eq!(h.state.saved_primary(), None);
         assert_eq!(h.state.console_primary(), Some(a));
     }

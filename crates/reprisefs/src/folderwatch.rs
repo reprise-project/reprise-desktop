@@ -99,9 +99,7 @@ struct Shown {
 impl Shown {
     /// Take in an event on `levels[k]`; true when it counts as a change.
     fn note(&mut self, k: usize, e: &inotify::Event<&std::ffi::OsStr>) -> bool {
-        if e.mask
-            .intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF)
-        {
+        if e.mask.intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF) {
             self.gone.get_or_insert_with(|| self.dir.clone());
             return true;
         }
@@ -182,10 +180,7 @@ impl Renames {
     }
 
     fn lose_track(&mut self) {
-        *self = Renames {
-            lost_track: true,
-            ..Renames::default()
-        };
+        *self = Renames { lost_track: true, ..Renames::default() };
     }
 
     /// `now`, which starts over; `None` once track was lost. An entry whose rename is half read
@@ -231,9 +226,7 @@ impl Shared {
             return s.note(k, e);
         }
         // A watched folder moved or deleted names no entry; its watcher re-arms on the path.
-        if e.mask
-            .intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF)
-        {
+        if e.mask.intersects(EventMask::MOVE_SELF | EventMask::DELETE_SELF) {
             return self.wds.contains(&e.wd);
         }
         let mut named = self.only.iter().filter(|(wd, _)| *wd == e.wd).peekable();
@@ -265,61 +258,54 @@ impl Watch {
         let shared: Arc<Mutex<Shared>> = Arc::default();
         let seen = shared.clone();
         let waker = wake.clone();
-        std::thread::Builder::new()
-            .name("watch".to_string())
-            .spawn(move || {
-                let mut buf = [0u8; 4096];
-                let mut last_wake: Option<Instant> = None;
-                let note = |events: inotify::Events| {
+        std::thread::Builder::new().name("watch".to_string()).spawn(move || {
+            let mut buf = [0u8; 4096];
+            let mut last_wake: Option<Instant> = None;
+            let note = |events: inotify::Events| {
+                let mut seen = lock(&seen);
+                events.fold(false, |any, e| seen.note(&e) | any)
+            };
+            loop {
+                #[cfg(test)]
+                {
                     let mut seen = lock(&seen);
-                    events.fold(false, |any, e| seen.note(&e) | any)
-                };
-                loop {
-                    #[cfg(test)]
-                    {
-                        let mut seen = lock(&seen);
-                        let fence = &mut seen.fence;
-                        fence.passed |= std::mem::take(&mut fence.read);
-                    }
-                    match inotify.read_events_blocking(&mut buf) {
-                        Ok(events) => {
-                            if flag.strong_count() == 0 {
-                                return;
-                            }
-                            if !note(events) {
-                                continue;
-                            }
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                        Err(e) => {
-                            log::warn!("folder watch stopped: {e}");
+                    let fence = &mut seen.fence;
+                    fence.passed |= std::mem::take(&mut fence.read);
+                }
+                match inotify.read_events_blocking(&mut buf) {
+                    Ok(events) => {
+                        if flag.strong_count() == 0 {
                             return;
                         }
-                    }
-                    std::thread::sleep(settle(last_wake.map(|t| t.elapsed())));
-                    // The rest of the burst is one change; the fd is non-blocking. A view that lists
-                    // the folder again drops what is still queued.
-                    let until = Instant::now() + COALESCE;
-                    while let Ok(events) = inotify.read_events(&mut buf) {
-                        note(events);
-                        if Instant::now() >= until {
-                            break;
+                        if !note(events) {
+                            continue;
                         }
                     }
-                    let Some(flag) = flag.upgrade() else {
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                    Err(e) => {
+                        log::warn!("folder watch stopped: {e}");
                         return;
-                    };
-                    flag.store(true, Ordering::SeqCst);
-                    waker();
-                    last_wake = Some(Instant::now());
+                    }
                 }
-            })?;
-        Ok(Watch {
-            watches,
-            shared,
-            changed,
-            wake,
-        })
+                std::thread::sleep(settle(last_wake.map(|t| t.elapsed())));
+                // The rest of the burst is one change; the fd is non-blocking. A view that lists
+                // the folder again drops what is still queued.
+                let until = Instant::now() + COALESCE;
+                while let Ok(events) = inotify.read_events(&mut buf) {
+                    note(events);
+                    if Instant::now() >= until {
+                        break;
+                    }
+                }
+                let Some(flag) = flag.upgrade() else {
+                    return;
+                };
+                flag.store(true, Ordering::SeqCst);
+                waker();
+                last_wake = Some(Instant::now());
+            }
+        })?;
+        Ok(Watch { watches, shared, changed, wake })
     }
 
     fn shared(&self) -> std::sync::MutexGuard<'_, Shared> {
@@ -377,13 +363,7 @@ impl Watch {
     pub fn clear(&mut self) {
         let mut shared = self.shared();
         let generation = shared.generation + 1;
-        let old = std::mem::replace(
-            &mut *shared,
-            Shared {
-                generation,
-                ..Shared::default()
-            },
-        );
+        let old = std::mem::replace(&mut *shared, Shared { generation, ..Shared::default() });
         drop(shared);
         for wd in old.wds.into_iter().chain(old.stale) {
             let _ = self.watches.remove(wd);
@@ -445,17 +425,11 @@ fn fence(watches: &Watches, shared: &Mutex<Shared>) {
     let mut watches = watches.clone();
     let dir = tempfile::tempdir().expect("tempdir");
     let wd = (watches.add(dir.path(), WatchMask::CREATE)).expect("fence watch");
-    lock(shared).fence = Fence {
-        wd: Some(wd.clone()),
-        ..Fence::default()
-    };
+    lock(shared).fence = Fence { wd: Some(wd.clone()), ..Fence::default() };
     std::fs::write(dir.path().join("fence"), "").expect("fence");
     let until = Instant::now() + Duration::from_secs(30);
     while !lock(shared).fence.passed {
-        assert!(
-            Instant::now() < until,
-            "the watch thread never passed the fence"
-        );
+        assert!(Instant::now() < until, "the watch thread never passed the fence");
         std::thread::sleep(Duration::from_millis(1));
     }
     lock(shared).fence = Fence::default();
@@ -658,10 +632,7 @@ mod tests {
         watch.clear();
         watch.watch(dir.path()).run();
         watch.sync();
-        assert!(
-            !watch.take_changed(),
-            "our own rm_watch was taken for a change"
-        );
+        assert!(!watch.take_changed(), "our own rm_watch was taken for a change");
 
         std::fs::write(dir.path().join("new.txt"), "x").expect("write");
         watch.sync();
@@ -774,10 +745,7 @@ mod tests {
         drop(watch);
         let until = Instant::now() + Duration::from_secs(30);
         while watched(dir.path()) {
-            assert!(
-                Instant::now() < until,
-                "the dropped watch's instance is still open"
-            );
+            assert!(Instant::now() < until, "the dropped watch's instance is still open");
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -787,10 +755,8 @@ mod tests {
     #[test]
     fn an_add_the_view_moved_on_from_watches_nothing() {
         let mut watch = Watch::new(|| {}).expect("inotify");
-        let (left, shown) = (
-            tempfile::tempdir().expect("tempdir"),
-            tempfile::tempdir().expect("tempdir"),
-        );
+        let (left, shown) =
+            (tempfile::tempdir().expect("tempdir"), tempfile::tempdir().expect("tempdir"));
         let late = watch.watch(left.path());
         watch.watch(shown.path()).run();
         late.run();
@@ -811,10 +777,8 @@ mod tests {
     #[test]
     fn a_bin_add_the_view_moved_on_from_watches_nothing() {
         let mut watch = Watch::new(|| {}).expect("inotify");
-        let (bin, shown) = (
-            tempfile::tempdir().expect("tempdir"),
-            tempfile::tempdir().expect("tempdir"),
-        );
+        let (bin, shown) =
+            (tempfile::tempdir().expect("tempdir"), tempfile::tempdir().expect("tempdir"));
         let late = watch.watch_all_later();
         watch.watch(shown.path()).run();
         late.run(&[(bin.path().to_path_buf(), None)]);
@@ -823,9 +787,7 @@ mod tests {
         watch.sync();
         assert!(!watch.take_changed(), "the bin left is not a change");
 
-        watch
-            .watch_all_later()
-            .run(&[(bin.path().to_path_buf(), None)]);
+        watch.watch_all_later().run(&[(bin.path().to_path_buf(), None)]);
         std::fs::write(bin.path().join("b.txt"), "x").expect("write");
         watch.sync();
         assert!(watch.take_changed(), "the bin shown is");
@@ -857,15 +819,8 @@ mod tests {
         std::fs::write(top.path().join("other.txt"), "x").expect("write");
         std::fs::rename(top.path().join("other.txt"), top.path().join("moved.txt")).expect("mv");
         watch.sync();
-        assert_eq!(
-            watch.take_gone(),
-            None,
-            "another entry moving in the parent"
-        );
-        assert!(
-            !watch.take_changed(),
-            "the parent's events are not a change"
-        );
+        assert_eq!(watch.take_gone(), None, "another entry moving in the parent");
+        assert!(!watch.take_changed(), "the parent's events are not a change");
 
         std::fs::rename(&old, &new).expect("rename");
         watch.sync();
@@ -891,18 +846,8 @@ mod tests {
                 name: name.map(std::ffi::OsStr::new),
             });
         };
-        note(
-            &watch,
-            1,
-            EventMask::MOVED_FROM | EventMask::ISDIR,
-            Some("old"),
-        );
-        note(
-            &watch,
-            1,
-            EventMask::MOVED_TO | EventMask::ISDIR,
-            Some("new"),
-        );
+        note(&watch, 1, EventMask::MOVED_FROM | EventMask::ISDIR, Some("old"));
+        note(&watch, 1, EventMask::MOVED_TO | EventMask::ISDIR, Some("new"));
         assert_eq!(watch.take_gone(), Some(top.path().join("new")));
         note(&watch, 0, EventMask::MOVE_SELF, None);
         assert_eq!(watch.take_gone(), None, "the rename's own MOVE_SELF");
@@ -989,18 +934,10 @@ mod tests {
     fn a_folder_with_too_many_changes_to_follow_leads_nowhere_until_taken() {
         let mut r = Renames::default();
         let watches = Inotify::init().expect("inotify").watches();
-        let wd = watches
-            .clone()
-            .add("/", WatchMask::DELETE_SELF)
-            .expect("wd");
+        let wd = watches.clone().add("/", WatchMask::DELETE_SELF).expect("wd");
         let mut note = |mask, cookie, name: &str| {
             let name = Some(OsStr::new(name));
-            r.note(&inotify::Event {
-                wd: wd.clone(),
-                mask,
-                cookie,
-                name,
-            });
+            r.note(&inotify::Event { wd: wd.clone(), mask, cookie, name });
         };
         note(EventMask::MOVED_FROM, 1, "a");
         note(EventMask::MOVED_TO, 1, "b");
@@ -1023,11 +960,7 @@ mod tests {
         watch.watch(&shown).run();
         std::fs::rename(&shown, top.path().join("b").join("shown")).expect("mv");
         watch.sync();
-        assert_eq!(
-            watch.take_gone(),
-            Some(shown.clone()),
-            "moved to another folder"
-        );
+        assert_eq!(watch.take_gone(), Some(shown.clone()), "moved to another folder");
 
         std::fs::create_dir(&shown).expect("mkdir");
         watch.watch(&shown).run();
@@ -1086,10 +1019,7 @@ mod tests {
 
         std::fs::rename(&a, top.path().join("z")).expect("rename");
         watch.sync();
-        assert_eq!(
-            watch.take_gone(),
-            Some(top.path().join("z").join("b").join("shown"))
-        );
+        assert_eq!(watch.take_gone(), Some(top.path().join("z").join("b").join("shown")));
     }
 
     #[test]

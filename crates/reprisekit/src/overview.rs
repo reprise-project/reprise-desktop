@@ -116,14 +116,8 @@ impl OverviewLayout {
         );
         let (aw, ah) = (i64::from(shape.0.max(1)), i64::from(shape.1.max(1)));
         let chrome = (2 * PAD, PAD + title_h + BOTTOM);
-        let (cols, bw, bh) = best_box(
-            count,
-            inner,
-            GAP,
-            chrome,
-            (aw, ah),
-            inner.width * fifths / 5,
-        );
+        let (cols, bw, bh) =
+            best_box(count, inner, GAP, chrome, (aw, ah), inner.width * fifths / 5);
         let (cw, ch) = (bw + 2 * PAD, PAD + bh + title_h + BOTTOM);
         let nrows = count.div_ceil(cols);
         let block_h = nrows as i32 * ch + (nrows as i32 - 1).max(0) * GAP;
@@ -141,22 +135,10 @@ impl OverviewLayout {
                 cells.push(Rect::new(left + c * (cw + GAP), y, cw, ch));
             }
         }
-        let pictures = cells
-            .iter()
-            .map(|c| Rect::new(c.x + PAD, c.y + PAD, bw, bh))
-            .collect();
-        let titles = cells
-            .iter()
-            .map(|c| Rect::new(c.x + PAD, c.y + PAD + bh, bw, title_h))
-            .collect();
-        OverviewLayout {
-            area,
-            cells,
-            pictures,
-            titles,
-            rows,
-            scale: 1,
-        }
+        let pictures = cells.iter().map(|c| Rect::new(c.x + PAD, c.y + PAD, bw, bh)).collect();
+        let titles =
+            cells.iter().map(|c| Rect::new(c.x + PAD, c.y + PAD + bh, bw, title_h)).collect();
+        OverviewLayout { area, cells, pictures, titles, rows, scale: 1 }
     }
 
     /// Snap assist's cards for `count` windows in zone `area` of a screen `screen` big; `titles`
@@ -192,17 +174,8 @@ impl OverviewLayout {
         let pictures = (cells.iter())
             .map(|c| Rect::new(c.x + ASSIST_FRAME, c.y + ASSIST_HEADER, bw, bh))
             .collect();
-        let titles = (cells.iter())
-            .map(|c| Rect::new(c.x, c.y, c.width, ASSIST_HEADER))
-            .collect();
-        OverviewLayout {
-            area,
-            cells,
-            pictures,
-            titles,
-            rows,
-            scale: 1,
-        }
+        let titles = (cells.iter()).map(|c| Rect::new(c.x, c.y, c.width, ASSIST_HEADER)).collect();
+        OverviewLayout { area, cells, pictures, titles, rows, scale: 1 }
     }
 
     /// How many of `count` cards [`compute_assist`](Self::compute_assist) keeps inside zone
@@ -223,12 +196,7 @@ impl OverviewLayout {
         let s = self.scale.max(1);
         let t = *self.titles.get(i)?;
         let side = ASSIST_CLOSE * s;
-        Some(Rect::new(
-            t.right() - 5 * s - side,
-            t.y + (t.height - side) / 2,
-            side,
-            side,
-        ))
+        Some(Rect::new(t.right() - 5 * s - side, t.y + (t.height - side) / 2, side, side))
     }
 
     /// In device px, for drawing at scale `n`.
@@ -286,11 +254,7 @@ impl OverviewLayout {
 /// Across `area`'s top, each picture of the area's shape and grown with the title row; narrower
 /// when `count` overflows, empty for one desktop.
 pub fn desktops_row(count: usize, area: Rect, grow: i32) -> OverviewLayout {
-    let mut l = OverviewLayout {
-        area,
-        scale: 1,
-        ..OverviewLayout::default()
-    };
+    let mut l = OverviewLayout { area, scale: 1, ..OverviewLayout::default() };
     if count < 2 || area.width <= 0 || area.height <= 0 {
         return l;
     }
@@ -310,10 +274,8 @@ pub fn desktops_row(count: usize, area: Rect, grow: i32) -> OverviewLayout {
     for i in 0..n {
         let cell = Rect::new(left + i * (cw + DESK_GAP), DESK_TOP, cw, ch);
         l.cells.push(cell);
-        l.pictures
-            .push(Rect::new(cell.x + PAD, cell.y + PAD, bw, bh));
-        l.titles
-            .push(Rect::new(cell.x + PAD, cell.y + PAD + bh, bw, title_h));
+        l.pictures.push(Rect::new(cell.x + PAD, cell.y + PAD, bw, bh));
+        l.titles.push(Rect::new(cell.x + PAD, cell.y + PAD + bh, bw, title_h));
     }
     l.rows.push(0);
     l
@@ -321,10 +283,7 @@ pub fn desktops_row(count: usize, area: Rect, grow: i32) -> OverviewLayout {
 
 /// `rows` holds a desktops row per grid; `x` and `y` are in the coordinates their areas are in.
 pub fn spot(grids: &[OverviewLayout], rows: &[OverviewLayout], x: i32, y: i32) -> Option<Spot> {
-    let desk = rows
-        .iter()
-        .find_map(|r| hit(r, x - r.area.x, y - r.area.y))
-        .map(Spot::Desktop);
+    let desk = rows.iter().find_map(|r| hit(r, x - r.area.x, y - r.area.y)).map(Spot::Desktop);
     desk.or_else(|| hit_grids(grids, x, y).map(Spot::Window))
 }
 
@@ -350,20 +309,12 @@ pub fn wallpaper_box(r: Rect, s: i32) -> Rect {
 /// Window frame `w`'s box in desktop picture `r` of `screen`, at least [`MAP_LEAST`] a side and not
 /// clipped to `r`.
 pub fn map_box(r: Rect, screen: Rect, w: Rect, s: i32) -> Rect {
-    let (sw, sh) = (
-        i64::from(screen.width.max(1)),
-        i64::from(screen.height.max(1)),
-    );
+    let (sw, sh) = (i64::from(screen.width.max(1)), i64::from(screen.height.max(1)));
     let x = |v: i32| r.x + (i64::from(v - screen.x) * i64::from(r.width) / sw) as i32;
     let y = |v: i32| r.y + (i64::from(v - screen.y) * i64::from(r.height) / sh) as i32;
     let least = MAP_LEAST * s;
     let (x0, y0) = (x(w.x), y(w.y));
-    Rect::new(
-        x0,
-        y0,
-        (x(w.right()) - x0).max(least),
-        (y(w.bottom()) - y0).max(least),
-    )
+    Rect::new(x0, y0, (x(w.right()) - x0).max(least), (y(w.bottom()) - y0).max(least))
 }
 
 /// `screen` shrunk into `r`, drawn at scale `s`: the wallpaper, then an outline per window that is
@@ -405,11 +356,7 @@ pub fn draw_outline(
     icon: Option<&Canvas>,
     s: i32,
 ) {
-    let title = if active {
-        colors.active_title
-    } else {
-        colors.inactive_title
-    };
+    let title = if active { colors.active_title } else { colors.inactive_title };
     canvas.fill_rect(b, colors.window_frame);
     let inner = b.inset(s);
     canvas.fill_rect(inner, colors.button_face);
@@ -419,10 +366,7 @@ pub fn draw_outline(
     if let Some(icon) = icon.filter(|_| b.width >= least && b.height >= least) {
         let (w, h) = (icon.width as i32, icon.height as i32);
         let face = Rect::new(inner.x, inner.y + strip, inner.width, inner.height - strip);
-        let (x, y) = (
-            face.x + (face.width - w) / 2,
-            face.y + (face.height - h) / 2,
-        );
+        let (x, y) = (face.x + (face.width - w) / 2, face.y + (face.height - h) / 2);
         canvas.with_clip(face, |c| c.blit_canvas(x, y, icon));
     }
 }
@@ -449,9 +393,7 @@ fn best_box(
         by_w.min(by_h)
     };
     let n = count.max(1);
-    let cols = (1..=n)
-        .max_by_key(|&c| (box_w(c), std::cmp::Reverse(c)))
-        .unwrap_or(1);
+    let cols = (1..=n).max_by_key(|&c| (box_w(c), std::cmp::Reverse(c))).unwrap_or(1);
     let bw = box_w(cols).min(max_w).max(1);
     let bh = ((i64::from(bw) * ah / aw) as i32).max(1);
     (cols, bw, bh)
@@ -516,9 +458,7 @@ pub fn assign(windows: &[Rect], outputs: &[Rect]) -> Vec<usize> {
                         let dy = (o.y - cy).max(cy - o.bottom() + 1).max(0);
                         i64::from(dx) * i64::from(dx) + i64::from(dy) * i64::from(dy)
                     };
-                    (0..outputs.len())
-                        .min_by_key(|&i| dist(&outputs[i]))
-                        .unwrap_or(0)
+                    (0..outputs.len()).min_by_key(|&i| dist(&outputs[i])).unwrap_or(0)
                 }
             }
         })
@@ -605,14 +545,7 @@ pub struct Overview {
 
 impl Overview {
     pub fn new(len: usize) -> Overview {
-        Overview {
-            len,
-            selected: 0,
-            desk_focus: None,
-            hot: None,
-            hot_desk: None,
-            drag: None,
-        }
+        Overview { len, selected: 0, desk_focus: None, hot: None, hot_desk: None, drag: None }
     }
 
     /// `held` is the new index of the pressed window; without one the press goes too.
@@ -627,11 +560,7 @@ impl Overview {
     /// Both hold a row per output in the same order. The keys stay in their row, on the nearest
     /// desktop still there, and leave it once it is empty.
     pub fn set_rows(&mut self, old: &[OverviewLayout], rows: &[OverviewLayout]) {
-        debug_assert_eq!(
-            old.len(),
-            rows.len(),
-            "a row per output the overview opened on"
-        );
+        debug_assert_eq!(old.len(), rows.len(), "a row per output the overview opened on");
         self.desk_focus = self.desk_focus.and_then(|(r, d)| {
             let row = rows.get(r).filter(|l| !l.cells.is_empty())?;
             Some((r, d.min(row.cells.len() - 1)))
@@ -740,10 +669,7 @@ impl Overview {
         let row = &rows[r];
         let last = row.cells.len() - 1;
         let c = row.cells[d];
-        let mid = (
-            row.area.x + c.x + c.width / 2,
-            row.area.y + c.y + c.height / 2,
-        );
+        let mid = (row.area.x + c.x + c.width / 2, row.area.y + c.y + c.height / 2);
         let to = match key {
             Key::Enter => return Event::Switch(d),
             Key::Left => d.saturating_sub(1),
@@ -822,12 +748,7 @@ impl Overview {
         match spot {
             Some(Spot::Window(i)) if i < self.len => {
                 self.selected = i;
-                self.drag = Some(Drag {
-                    cell: i,
-                    from: at,
-                    moving: false,
-                    strayed: false,
-                });
+                self.drag = Some(Drag { cell: i, from: at, moving: false, strayed: false });
                 Event::Redraw
             }
             Some(Spot::Desktop(n)) => Event::Switch(n),
@@ -870,11 +791,7 @@ impl Overview {
 /// last row.
 fn vertical(layout: &OverviewLayout, at: usize, down: bool) -> Option<usize> {
     let r = layout.row_of(at);
-    let r = if down {
-        Some(r + 1).filter(|&r| r < layout.rows.len())?
-    } else {
-        r.checked_sub(1)?
-    };
+    let r = if down { Some(r + 1).filter(|&r| r < layout.rows.len())? } else { r.checked_sub(1)? };
     let mid = |i: usize| layout.cells[i].x + layout.cells[i].width / 2;
     let x = mid(at);
     layout.row(r).min_by_key(|&i| (mid(i) - x).abs())
@@ -916,11 +833,7 @@ fn cross(grids: &[OverviewLayout], g: usize, (cx, cy): (i32, i32), key: Key) -> 
         Key::Left | Key::Right => {
             let r = (0..l.rows.len()).min_by_key(|&r| (mid_y(l.rows[r]) - cy).abs())?;
             let row = l.row(r);
-            if key == Key::Left {
-                row.end - 1
-            } else {
-                row.start
-            }
+            if key == Key::Left { row.end - 1 } else { row.start }
         }
         _ => {
             let r = if key == Key::Up { l.rows.len() - 1 } else { 0 };
@@ -986,12 +899,7 @@ pub fn access<S: AsRef<str>>(
         let place = locate(grids, i).map(|(g, j)| {
             let a = grids[g].area;
             let at = move |c: Rect| {
-                Rect::new(
-                    c.x + a.x - origin.x,
-                    c.y + a.y - origin.y,
-                    c.width,
-                    c.height,
-                )
+                Rect::new(c.x + a.x - origin.x, c.y + a.y - origin.y, c.width, c.height)
             };
             (at, g, j)
         });
@@ -1000,9 +908,8 @@ pub fn access<S: AsRef<str>>(
         }
         o.set_selected(i == selected);
         let id = tree.push(list, i, o);
-        let button = place
-            .filter(|_| close)
-            .and_then(|(at, g, j)| Some(at(grids[g].assist_close(j)?)));
+        let button =
+            place.filter(|_| close).and_then(|(at, g, j)| Some(at(grids[g].assist_close(j)?)));
         if let Some(r) = button {
             let name = tr!("overview-close", title = title.as_ref());
             tree.push(id, "close", access::button(r, &name, true, false));
@@ -1029,20 +936,11 @@ pub fn access_desktops<S: AsRef<str>>(
         return None;
     }
     let at = |c: Rect| {
-        Rect::new(
-            c.x + row.area.x - origin.x,
-            c.y + row.area.y - origin.y,
-            c.width,
-            c.height,
-        )
+        Rect::new(c.x + row.area.x - origin.x, c.y + row.area.y - origin.y, c.width, c.height)
     };
     let all = row.cells.iter().fold(row.cells[0], |a, c| a.union(c));
     let name = tr!("overview-desktops");
-    let bar = tree.push(
-        parent,
-        "desktops",
-        access::titled(Role::Toolbar, at(all), &name),
-    );
+    let bar = tree.push(parent, "desktops", access::titled(Role::Toolbar, at(all), &name));
     let mut focus = None;
     for (i, (c, name)) in row.cells.iter().zip(names).enumerate() {
         let mut n = access::titled(Role::Button, at(*c), name.as_ref());
@@ -1068,23 +966,12 @@ mod tests {
     fn assist_cards_sit_in_a_panel_inset_13_px_26_apart() {
         let zone = Rect::new(960, 0, 960, 1032);
         let l = OverviewLayout::compute_assist(3, zone, (1920, 1032));
-        assert_eq!(
-            assist_panel((zone.width, zone.height), 1),
-            Rect::new(13, 13, 934, 1006)
-        );
+        assert_eq!(assist_panel((zone.width, zone.height), 1), Rect::new(13, 13, 934, 1006));
         assert_eq!(l.cells.len(), 3);
         let (a, b) = (l.cells[0], l.cells[1]);
-        let apart = if a.y == b.y {
-            b.x - a.right()
-        } else {
-            b.y - a.bottom()
-        };
+        let apart = if a.y == b.y { b.x - a.right() } else { b.y - a.bottom() };
         assert_eq!(apart, ASSIST_GAP);
-        assert_eq!(
-            l.titles[0],
-            Rect::new(a.x, a.y, a.width, ASSIST_HEADER),
-            "the header on top"
-        );
+        assert_eq!(l.titles[0], Rect::new(a.x, a.y, a.width, ASSIST_HEADER), "the header on top");
         assert_eq!(l.pictures[0].y, a.y + ASSIST_HEADER);
         assert_eq!(l.pictures[0].x, a.x + ASSIST_FRAME);
         let p = l.pictures[0];
@@ -1100,17 +987,12 @@ mod tests {
         let screen = (1366, 738);
         let panel = assist_panel((quarter.width, quarter.height), 1);
         let inside = |l: &OverviewLayout| l.cells.iter().all(|c| c.intersect(&panel) == *c);
-        assert!(!inside(&OverviewLayout::compute_assist(
-            200, quarter, screen
-        )));
+        assert!(!inside(&OverviewLayout::compute_assist(200, quarter, screen)));
         let n = OverviewLayout::assist_fits(200, quarter, screen);
         assert_eq!(n, 105);
         assert!(inside(&OverviewLayout::compute_assist(n, quarter, screen)));
         assert_eq!(OverviewLayout::assist_fits(6, quarter, screen), 6);
-        assert_eq!(
-            OverviewLayout::assist_fits(3, Rect::new(0, 0, 60, 60), screen),
-            0
-        );
+        assert_eq!(OverviewLayout::assist_fits(3, Rect::new(0, 0, 60, 60), screen), 0);
     }
 
     #[test]
@@ -1149,15 +1031,7 @@ mod tests {
         let zone = Rect::new(960, 0, 960, 1032);
         let l = OverviewLayout::compute_assist(2, zone, (1920, 1032));
         let mut t = Tree::window("", (zone.width, zone.height));
-        access(
-            &["Notes", "Mail"],
-            0,
-            true,
-            std::slice::from_ref(&l),
-            zone,
-            &mut t,
-            access::ROOT,
-        );
+        access(&["Notes", "Mail"], 0, true, std::slice::from_ref(&l), zone, &mut t, access::ROOT);
         for (i, name) in [(0, "Close Notes"), (1, "Close Mail")] {
             let id = t.find(Role::Button, name).expect(name);
             assert_eq!(
@@ -1166,19 +1040,12 @@ mod tests {
                 "{name} at its place on its card, hovered or not"
             );
             let n = t.get(id).unwrap();
-            assert!(
-                n.supports_action(accesskit::Action::Click),
-                "a reader can press it"
-            );
+            assert!(n.supports_action(accesskit::Action::Click), "a reader can press it");
         }
         let mut t = Tree::window("", (1920, 1032));
         let all = Rect::new(0, 0, 1920, 1032);
         access(&["Notes"], 0, false, &[l], all, &mut t, access::ROOT);
-        assert_eq!(
-            t.find(Role::Button, "Close Notes"),
-            None,
-            "the overview has none"
-        );
+        assert_eq!(t.find(Role::Button, "Close Notes"), None, "the overview has none");
     }
 
     #[test]
@@ -1190,10 +1057,7 @@ mod tests {
         // 640 - 2 * 48 - 2 * 8 = 528 wide, 288 tall.
         assert_eq!((p.width, p.height), (528, 288));
         let tall = OverviewLayout::compute(2, zone, 0);
-        assert!(
-            tall.pictures[0].height > tall.pictures[0].width,
-            "the zone's shape"
-        );
+        assert!(tall.pictures[0].height > tall.pictures[0].width, "the zone's shape");
     }
 
     #[test]
@@ -1307,28 +1171,17 @@ mod tests {
         let l = OverviewLayout::compute(5, SCREEN, 0);
         let mut o = Overview::new(5);
         o.selected = 1;
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Down),
-            Event::Redraw
-        );
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Down), Event::Redraw);
         // Cells 3 and 4 are equally near cell 1.
         assert!(o.selected == 3 || o.selected == 4);
         let below = o.selected;
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Down),
-            Event::None,
-            "no row below"
-        );
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Down), Event::None, "no row below");
         assert_eq!(o.selected, below);
         o.selected = 4;
         o.key(std::slice::from_ref(&l), &[], Key::Up);
         // Cells 1 and 2 are as near; a tie goes left.
         assert_eq!(o.selected, 1);
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Up),
-            Event::None,
-            "no row above"
-        );
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Up), Event::None, "no row above");
     }
 
     #[test]
@@ -1339,10 +1192,7 @@ mod tests {
         o.key(std::slice::from_ref(&l), &[], Key::Right);
         o.key(std::slice::from_ref(&l), &[], Key::Right);
         assert_eq!(o.selected, 2);
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Right),
-            Event::None
-        );
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Right), Event::None);
         o.key(std::slice::from_ref(&l), &[], Key::Tab);
         assert_eq!(o.selected, 0);
         o.key(std::slice::from_ref(&l), &[], Key::BackTab);
@@ -1351,14 +1201,8 @@ mod tests {
         assert_eq!(o.selected, 0);
         o.key(std::slice::from_ref(&l), &[], Key::End);
         assert_eq!(o.selected, 2);
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Enter),
-            Event::Activate(2)
-        );
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Escape),
-            Event::Close
-        );
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Enter), Event::Activate(2));
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Escape), Event::Close);
     }
 
     #[test]
@@ -1387,11 +1231,7 @@ mod tests {
         let mut o = Overview::new(3);
         o.hover(Some(Spot::Window(0)));
         assert_eq!(o.select(2), Event::Redraw);
-        assert_eq!(
-            (o.selected, o.hot),
-            (2, None),
-            "the hover goes, as with a key"
-        );
+        assert_eq!((o.selected, o.hot), (2, None), "the hover goes, as with a key");
         assert_eq!(o.select(2), Event::None);
         assert_eq!(o.select(3), Event::None, "past the list");
         assert_eq!(o.selected, 2);
@@ -1402,14 +1242,8 @@ mod tests {
         let l = OverviewLayout::compute(0, SCREEN, 0);
         assert!(l.cells.is_empty());
         let mut o = Overview::new(0);
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Right),
-            Event::None
-        );
-        assert_eq!(
-            o.key(std::slice::from_ref(&l), &[], Key::Enter),
-            Event::Close
-        );
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Right), Event::None);
+        assert_eq!(o.key(std::slice::from_ref(&l), &[], Key::Enter), Event::Close);
     }
 
     #[test]
@@ -1430,10 +1264,7 @@ mod tests {
             1,
             true,
             |s| 10 * s.text.len() as i32,
-            |s, _| crate::text::Cut {
-                text: s.into(),
-                lang: None,
-            },
+            |s, _| crate::text::Cut { text: s.into(), lang: None },
         );
         // 16 + 4 + 40 = 60 wide, centred in 200: from 170.
         assert_eq!((ix, tx, t.text.as_ref()), (170, 190, "abcd"));
@@ -1443,10 +1274,7 @@ mod tests {
             1,
             false,
             |s| 10 * s.text.len() as i32,
-            |s, _| crate::text::Cut {
-                text: s.into(),
-                lang: None,
-            },
+            |s, _| crate::text::Cut { text: s.into(), lang: None },
         );
         assert_eq!((ix, tx), (180, 180));
     }
@@ -1467,15 +1295,8 @@ mod tests {
         let l = OverviewLayout::compute(3, SCREEN, 0);
         let mut t = Tree::window("", (1920, 1050));
         let titles = ["a", "b", "c"];
-        let focus = access(
-            &titles,
-            1,
-            false,
-            std::slice::from_ref(&l),
-            SCREEN,
-            &mut t,
-            access::ROOT,
-        );
+        let focus =
+            access(&titles, 1, false, std::slice::from_ref(&l), SCREEN, &mut t, access::ROOT);
         let n = t.get(focus).unwrap();
         assert_eq!(n.label(), Some("b"));
         assert_eq!(n.is_selected(), Some(true));
@@ -1504,10 +1325,7 @@ mod tests {
 
     /// Three windows left, two right.
     fn two_grids() -> [OverviewLayout; 2] {
-        [
-            OverviewLayout::compute(3, SCREEN, 0),
-            OverviewLayout::compute(2, RIGHT, 0),
-        ]
+        [OverviewLayout::compute(3, SCREEN, 0), OverviewLayout::compute(2, RIGHT, 0)]
     }
 
     #[test]
@@ -1531,11 +1349,7 @@ mod tests {
         assert_eq!(o.selected, 3, "the right output's nearest cell");
         o.key(&g, &[], Key::Right);
         assert_eq!(o.selected, 4);
-        assert_eq!(
-            o.key(&g, &[], Key::Right),
-            Event::None,
-            "nothing further right"
-        );
+        assert_eq!(o.key(&g, &[], Key::Right), Event::None, "nothing further right");
         o.selected = 3;
         o.key(&g, &[], Key::Left);
         assert_eq!(o.selected, 1, "back to the left grid's nearest cell");
@@ -1583,11 +1397,7 @@ mod tests {
         assert_eq!(o.selected, 0, "then across to the output above");
         assert_eq!(o.key(&g, &[], Key::Up), Event::None);
         o.selected = 3;
-        assert_eq!(
-            o.key(&g, &[], Key::Right),
-            Event::None,
-            "no output to the right below"
-        );
+        assert_eq!(o.key(&g, &[], Key::Right), Event::None, "no output to the right below");
     }
 
     #[test]
@@ -1595,15 +1405,7 @@ mod tests {
         let g = two_grids();
         let whole = Rect::new(0, 0, 3200, 1050);
         let mut t = Tree::window("", (3200, 1050));
-        let focus = access(
-            &["a", "b", "c", "d", "e"],
-            4,
-            false,
-            &g,
-            whole,
-            &mut t,
-            access::ROOT,
-        );
+        let focus = access(&["a", "b", "c", "d", "e"], 4, false, &g, whole, &mut t, access::ROOT);
         let c = g[1].cells[1];
         let r = Rect::new(c.x + RIGHT.x, c.y, c.width, c.height);
         assert_eq!(t.get(focus).unwrap().bounds(), Some(access::bounds(r)));
@@ -1647,10 +1449,7 @@ mod tests {
         assert!(row.cells[0].x >= MARGIN && row.cells[15].right() <= SCREEN.width - MARGIN);
         let p = row.pictures[0];
         assert!(p.height < DESK_H);
-        assert!(
-            (p.width * 1050 - p.height * 1920).abs() <= 1920,
-            "keeps the screen's shape"
-        );
+        assert!((p.width * 1050 - p.height * 1920).abs() <= 1920, "keeps the screen's shape");
     }
 
     #[test]
@@ -1672,11 +1471,7 @@ mod tests {
         assert_eq!(o.press(Some(Spot::Desktop(2)), (0, 0)), Event::Switch(2));
         o.press(w(1), (10, 10));
         assert_eq!(o.selected, 1, "the press selects");
-        assert_eq!(
-            o.motion((12, 13), w(1), true),
-            Event::None,
-            "under the drag travel"
-        );
+        assert_eq!(o.motion((12, 13), w(1), true), Event::None, "under the drag travel");
         assert_eq!(o.release(w(1)), Event::Activate(1));
         o.press(w(1), (10, 10));
         assert_eq!(o.release(w(2)), Event::None, "released off its cell");
@@ -1726,11 +1521,7 @@ mod tests {
         o.press(w(2), (10, 10));
         o.motion((40, 10), w(1), true);
         assert_eq!(o.release(w(1)), Event::Redraw);
-        assert_eq!(
-            o.release(Some(Spot::Desktop(0))),
-            Event::None,
-            "no press held"
-        );
+        assert_eq!(o.release(Some(Spot::Desktop(0))), Event::None, "no press held");
     }
 
     #[test]
@@ -1776,9 +1567,7 @@ mod tests {
         o.selected = 0;
         assert_eq!(o.key(&g, &r, Key::Up), Event::Redraw);
         let mid = |c: Rect| c.x + c.width / 2;
-        let near = (0..3)
-            .min_by_key(|&d| (mid(r[0].cells[d]) - mid(g[0].cells[0])).abs())
-            .unwrap();
+        let near = (0..3).min_by_key(|&d| (mid(r[0].cells[d]) - mid(g[0].cells[0])).abs()).unwrap();
         assert_eq!(o.desk_focus, Some((0, near)));
         assert_eq!(o.hot, None, "the keys own the highlight");
         assert_eq!(o.selected, 0, "the window selection is kept");
@@ -1790,11 +1579,7 @@ mod tests {
         let (g, r) = grid_under_desks(1);
         let mut o = Overview::new(1);
         o.key(&g, &r, Key::Up);
-        assert_eq!(
-            o.desk_focus,
-            Some((0, 1)),
-            "the middle desktop, over the one window"
-        );
+        assert_eq!(o.desk_focus, Some((0, 1)), "the middle desktop, over the one window");
         o.key(&g, &r, Key::Left);
         assert_eq!(o.desk_focus, Some((0, 0)));
         assert_eq!(o.key(&g, &r, Key::Left), Event::None, "stops at the first");
@@ -1805,11 +1590,7 @@ mod tests {
         assert_eq!(o.desk_focus, Some((0, 0)));
         o.key(&g, &r, Key::Right);
         assert_eq!(o.key(&g, &r, Key::Enter), Event::Switch(1));
-        assert_eq!(
-            o.desk_focus,
-            Some((0, 1)),
-            "the keys stay on the desktop shown"
-        );
+        assert_eq!(o.desk_focus, Some((0, 1)), "the keys stay on the desktop shown");
         assert_eq!(o.key(&g, &r, Key::Escape), Event::Close);
     }
 
@@ -1823,18 +1604,12 @@ mod tests {
         assert_eq!(o.desk_focus, None);
         let mid = |c: Rect| c.x + c.width / 2;
         let top = g[0].row(0);
-        let near = top
-            .min_by_key(|&k| (mid(g[0].cells[k]) - mid(r[0].cells[0])).abs())
-            .unwrap();
+        let near = top.min_by_key(|&k| (mid(g[0].cells[k]) - mid(r[0].cells[0])).abs()).unwrap();
         assert_eq!(o.selected, near, "the top row's window nearest across");
         o.desk_focus = Some((0, 2));
         o.selected = 4;
         assert_eq!(o.key(&g, &r, Key::Tab), Event::Redraw);
-        assert_eq!(
-            (o.desk_focus, o.selected),
-            (None, 4),
-            "back to the selected window"
-        );
+        assert_eq!((o.desk_focus, o.selected), (None, 4), "back to the selected window");
         o.desk_focus = Some((0, 2));
         o.key(&g, &r, Key::BackTab);
         assert_eq!((o.desk_focus, o.selected), (None, 4));
@@ -1850,11 +1625,7 @@ mod tests {
         assert_eq!(o.key(&g, &r, Key::Tab), Event::None);
         assert_eq!(o.key(&g, &r, Key::Enter), Event::Switch(1));
         let mut o = Overview::new(0);
-        assert_eq!(
-            o.key(&g, &[], Key::Up),
-            Event::None,
-            "no row, nowhere to go"
-        );
+        assert_eq!(o.key(&g, &[], Key::Up), Event::None, "no row, nowhere to go");
         assert_eq!(o.key(&g, &[], Key::Enter), Event::Close);
     }
 
@@ -1882,11 +1653,7 @@ mod tests {
         o.key(&g, &r, Key::Left);
         assert_eq!(o.desk_focus, Some((0, 1)), "from the last desktop");
         assert_eq!(o.key(&g, &[], Key::Right), Event::Redraw);
-        assert_eq!(
-            (o.desk_focus, o.selected),
-            (None, 1),
-            "the grid's keys again"
-        );
+        assert_eq!((o.desk_focus, o.selected), (None, 1), "the grid's keys again");
     }
 
     #[test]
@@ -1900,10 +1667,7 @@ mod tests {
         assert_eq!(o.desk_focus, Some((1, 2)), "the last desktop left");
         o.key(&[], &three, Key::Left);
         assert_eq!(o.desk_focus, Some((1, 1)), "Left skips none");
-        let halved = [
-            three[0].clone(),
-            desktops_row(3, Rect::new(0, 1050, 960, 540), 0),
-        ];
+        let halved = [three[0].clone(), desktops_row(3, Rect::new(0, 1050, 960, 540), 0)];
         o.set_rows(&three, &halved);
         assert_eq!(o.desk_focus, Some((1, 1)), "its output at another scale");
         o.set_rows(&halved, &[three[0].clone(), desktops_row(1, below, 0)]);
@@ -1930,10 +1694,7 @@ mod tests {
         let focus = access_desktops(&names, 0, Some(1), &row, SCREEN, &mut t, access::ROOT);
         assert_eq!(focus, t.find(Role::Button, "Desktop 2"));
         let mut t = Tree::window("", (1920, 1050));
-        assert_eq!(
-            access_desktops(&names, 0, None, &row, SCREEN, &mut t, access::ROOT),
-            None
-        );
+        assert_eq!(access_desktops(&names, 0, None, &row, SCREEN, &mut t, access::ROOT), None);
     }
 
     #[test]
@@ -1941,15 +1702,7 @@ mod tests {
         let row = desktops_row(3, Rect::new(1280, 0, 1920, 1050), 0);
         let whole = Rect::new(0, 0, 3200, 1050);
         let mut t = Tree::window("", (3200, 1050));
-        access_desktops(
-            &["Mail", "Desktop 2", "Code"],
-            2,
-            None,
-            &row,
-            whole,
-            &mut t,
-            access::ROOT,
-        );
+        access_desktops(&["Mail", "Desktop 2", "Code"], 2, None, &row, whole, &mut t, access::ROOT);
         let bar = t.find(Role::Toolbar, "Desktops").expect("the row");
         let code = t.find(Role::Button, "Code").expect("a desktop");
         let n = t.get(code).unwrap();
@@ -1969,20 +1722,11 @@ mod tests {
         let r = Rect::new(10, 10, 160, 100);
         let screen = Rect::new(0, 0, 1600, 1000);
         let windows = [Rect::new(0, 0, 800, 500), Rect::new(800, 500, 800, 500)];
-        let d = Desk {
-            name: "Desktop 1",
-            windows: &windows,
-            live: &[],
-            icons: &[],
-            wallpaper: None,
-        };
+        let d =
+            Desk { name: "Desktop 1", windows: &windows, live: &[], icons: &[], wallpaper: None };
         draw_map(&mut c, &colors, r, screen, &d, 1);
         assert_eq!(c.get(0, 0), 0, "nothing outside the box");
-        assert_eq!(
-            c.get(130, 30),
-            colors.background.argb(),
-            "the desktop between"
-        );
+        assert_eq!(c.get(130, 30), colors.background.argb(), "the desktop between");
         assert_eq!(c.get(10, 10), colors.window_frame.argb());
         assert_eq!(c.get(15, 11), colors.inactive_title.argb());
         assert_eq!(c.get(95, 61), colors.active_title.argb(), "the top window");
@@ -2006,16 +1750,8 @@ mod tests {
         draw_map(&mut c, &colors, r, screen, &d, 1);
         assert_eq!(map_box(r, screen, windows[1], 1), Rect::new(90, 60, 80, 50));
         assert_eq!(c.get(120, 90), colors.background.argb(), "the live one");
-        assert_eq!(
-            c.get(15, 11),
-            colors.inactive_title.argb(),
-            "the outlined one"
-        );
+        assert_eq!(c.get(15, 11), colors.inactive_title.argb(), "the outlined one");
         let tiny = map_box(r, screen, Rect::new(1600, 0, 2, 2), 2);
-        assert_eq!(
-            (tiny.x, tiny.width, tiny.height),
-            (170, 8, 8),
-            "unclipped, 4 px a side"
-        );
+        assert_eq!((tiny.x, tiny.width, tiny.height), (170, 8, 8), "unclipped, 4 px a side");
     }
 }

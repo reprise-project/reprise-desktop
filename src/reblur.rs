@@ -66,10 +66,8 @@ impl State {
             output,
             wait,
             |state, owed| {
-                let owed: Vec<Output> = owed
-                    .into_iter()
-                    .filter(|o| state.glass.take_owed(o))
-                    .collect();
+                let owed: Vec<Output> =
+                    owed.into_iter().filter(|o| state.glass.take_owed(o)).collect();
                 crate::backend::schedule_on(state, &owed, Ask::CatchUp);
             },
         );
@@ -88,13 +86,11 @@ impl State {
             }
             return;
         }
-        let token = self
-            .handle
-            .insert_source(Timer::from_duration(wait), move |_, _, state| {
-                let outputs = slot(state).take().map(|(_, o)| o);
-                fire(state, outputs.unwrap_or_default());
-                TimeoutAction::Drop
-            });
+        let token = self.handle.insert_source(Timer::from_duration(wait), move |_, _, state| {
+            let outputs = slot(state).take().map(|(_, o)| o);
+            fire(state, outputs.unwrap_or_default());
+            TimeoutAction::Drop
+        });
         match token {
             Ok(t) => *slot(self) = Some((t, vec![output.clone()])),
             Err(e) => log::warn!("glass: reblur timer: {}", e.error),
@@ -124,10 +120,7 @@ mod tests {
     fn a_frame_two_refreshes_on_blurs_at_30_even_a_little_early() {
         let early = Some(Duration::from_micros(33_100));
         assert_eq!(when(true, early, cap(30, HZ60)), Reblur::Now);
-        assert!(matches!(
-            when(true, Some(HZ60), cap(30, HZ60)),
-            Reblur::Wait(_)
-        ));
+        assert!(matches!(when(true, Some(HZ60), cap(30, HZ60)), Reblur::Wait(_)));
     }
 
     #[test]
@@ -138,14 +131,8 @@ mod tests {
     #[test]
     fn content_within_the_cap_waits_for_the_rest_of_it() {
         assert_eq!(when(true, ms(0), CAP), Reblur::Wait(CAP.unwrap()));
-        assert_eq!(
-            when(true, ms(10), CAP),
-            Reblur::Wait(Duration::from_millis(23))
-        );
-        assert_eq!(
-            when(true, ms(32), CAP),
-            Reblur::Wait(Duration::from_millis(1))
-        );
+        assert_eq!(when(true, ms(10), CAP), Reblur::Wait(Duration::from_millis(23)));
+        assert_eq!(when(true, ms(32), CAP), Reblur::Wait(Duration::from_millis(1)));
     }
 
     #[test]

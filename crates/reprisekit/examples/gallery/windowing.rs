@@ -21,14 +21,9 @@ pub fn render_snap_layouts() -> Canvas {
     let mut c = Canvas::new(3 * w as u32, h as u32);
     let text = TextRenderer::load(&FontConfig::default());
     let cols = |cuts: &[i32]| -> Vec<Rect> {
-        cuts.windows(2)
-            .map(|p| Rect::new(p[0], 0, p[1] - p[0], 1050))
-            .collect()
+        cuts.windows(2).map(|p| Rect::new(p[0], 0, p[1] - p[0], 1050)).collect()
     };
-    let spec = |zones| CellSpec {
-        zones,
-        ..CellSpec::default()
-    };
+    let spec = |zones| CellSpec { zones, ..CellSpec::default() };
     let fixed = vec![
         spec(cols(&[0, 960, 1920])),
         spec(cols(&[0, 1280, 1920])),
@@ -56,19 +51,15 @@ pub fn render_snap_layouts() -> Canvas {
     let bar_cells: Vec<CellSpec> = [vec![suggestion], bar_order.to_vec()].concat();
     let mut app = Canvas::new(16, 16);
     app.fill_rect(app.bounds(), Color::rgb(0x31, 0x6A, 0xC5));
-    for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass]
-        .into_iter()
-        .enumerate()
-    {
+    for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate() {
         let theme = cued(interfaces::theme_for(i));
         let x0 = k as i32 * w;
         c.fill_rect(Rect::new(x0, 0, w, h), theme.colors.background);
         let grid = PickerLayout::compute(Shape::Grid, (1920, 1050), &cells);
         let row = PickerLayout::compute(Shape::Row, (1920, 1050), &bar_cells);
         let row_top = 12 + grid.height + 12;
-        let own: Vec<ZoneLayout> = ["1|1:2", "1-1", "2|1|1"]
-            .map(|s| ZoneLayout::parse(s).unwrap())
-            .to_vec();
+        let own: Vec<ZoneLayout> =
+            ["1|1:2", "1-1", "2|1|1"].map(|s| ZoneLayout::parse(s).unwrap()).to_vec();
         let preview = PickerLayout::preview(&own);
         let preview_top = row_top + row.height + 12;
         let switcher = ProjectorLayout::compute(theme.text);
@@ -94,19 +85,15 @@ pub fn render_snap_layouts() -> Canvas {
         let desk = Rect::new(x0, top, w, h - top);
         let left = Rect::new(desk.x, desk.y, w / 2, desk.height);
         c.fill_rect(left, theme.colors.window);
-        c.fill_rect(
-            Rect::new(left.x, left.y, left.width, 18),
-            theme.colors.active_title,
-        );
+        c.fill_rect(Rect::new(left.x, left.y, left.width, 18), theme.colors.active_title);
         let zone = Rect::new(desk.x + w / 2, desk.y, w / 2, desk.height);
         let ol =
             OverviewLayout::compute_assist(2, Rect::new(0, 0, zone.width, zone.height), screen);
         let mut icon = Canvas::new(16, 16);
         icon.fill_rect(icon.bounds(), Color::rgb(0x31, 0x6A, 0xC5));
         let titles = ["Untitled - Notepad", "Terminal"];
-        let pictures: Vec<Option<Rect>> = (0..2)
-            .map(|n| Some(taskpreview::fit(800, 600, ol.well(n).unwrap(), 1)))
-            .collect();
+        let pictures: Vec<Option<Rect>> =
+            (0..2).map(|n| Some(taskpreview::fit(800, 600, ol.well(n).unwrap(), 1))).collect();
         let cells: Vec<overview::Cell> = (0..2)
             .map(|n| overview::Cell {
                 title: titles[n],
@@ -132,10 +119,7 @@ pub fn render_overview() -> Canvas {
     let (w, h) = (960, 540);
     let mut c = Canvas::new(3 * w as u32, h as u32);
     let text = TextRenderer::load(&FontConfig::default());
-    for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass]
-        .into_iter()
-        .enumerate()
-    {
+    for (k, i) in [Interface::Classic, Interface::Blue, Interface::Glass].into_iter().enumerate() {
         let theme = cued(interfaces::theme_for(i));
         let x0 = k as i32 * w;
         c.fill_rect(Rect::new(x0, 0, w, h), theme.colors.background);
@@ -147,13 +131,7 @@ pub fn render_overview() -> Canvas {
         let l = OverviewLayout::compute_under(5, area, theme.line_growth(), &row);
         let mut icon = Canvas::new(16, 16);
         icon.fill_rect(icon.bounds(), Color::rgb(0x31, 0x6A, 0xC5));
-        let titles = [
-            "Terminal",
-            "Untitled - Notepad",
-            "My Documents",
-            "Calculator",
-            "Run",
-        ];
+        let titles = ["Terminal", "Untitled - Notepad", "My Documents", "Calculator", "Run"];
         let pictures: Vec<Option<Rect>> = (0..5)
             .map(|n| (n != 2).then(|| taskpreview::fit(800, 600, l.well(n).unwrap(), 1)))
             .collect();
@@ -216,17 +194,11 @@ pub fn render_overview() -> Canvas {
         interfaces::draw_overview(&mut layer, &theme, &text, &l, &cells, 1, Some(3));
         for r in pictures.iter().flatten() {
             layer.fill_rect(*r, Color::rgb(0xFF, 0xFF, 0xFF));
-            layer.fill_rect(
-                Rect::new(r.x, r.y, r.width, 8),
-                Color::rgb(0xDD, 0xE6, 0xF2),
-            );
+            layer.fill_rect(Rect::new(r.x, r.y, r.width, 8), Color::rgb(0xDD, 0xE6, 0xF2));
         }
         for r in &live_boxes {
             layer.fill_rect(*r, Color::rgb(0xFF, 0xFF, 0xFF));
-            layer.fill_rect(
-                Rect::new(r.x, r.y, r.width, 2),
-                Color::rgb(0x31, 0x6A, 0xC5),
-            );
+            layer.fill_rect(Rect::new(r.x, r.y, r.width, 2), Color::rgb(0x31, 0x6A, 0xC5));
         }
         c.blit_over(x0, 0, &layer);
     }
@@ -236,17 +208,12 @@ pub fn render_overview() -> Canvas {
 /// In each look over the stripes; the last row is Classic at scale 2.
 pub fn render_caption_tabs(pct: u32) -> Canvas {
     use reprisekit::controls::captiontabs::{self, CaptionTabs, TabEntry, TabHit};
-    let dark = reprisekit::glass::Settings {
-        mode: reprisekit::glass::Mode::Dark,
-        ..Default::default()
-    };
+    let dark =
+        reprisekit::glass::Settings { mode: reprisekit::glass::Mode::Dark, ..Default::default() };
     let themes = [
         (cued(interfaces::classic()), 1),
         (cued(interfaces::theme_for(Interface::Blue)), 1),
-        (
-            cued(interfaces::blue_theme(reprisekit::blue::Variant::Silver)),
-            1,
-        ),
+        (cued(interfaces::blue_theme(reprisekit::blue::Variant::Silver)), 1),
         (cued(interfaces::theme_for(Interface::Glass)), 1),
         (
             cued(interfaces::theme_with(
@@ -270,10 +237,7 @@ pub fn render_caption_tabs(pct: u32) -> Canvas {
             None => TextRenderer::load(&FontConfig::default()),
         };
         let icon = reprisekit::icon::fallback(&theme, theme.icon_size());
-        let entry = |title| TabEntry {
-            title,
-            icon: Some(&icon),
-        };
+        let entry = |title| TabEntry { title, icon: Some(&icon) };
         let four = CaptionTabs {
             tabs: vec![
                 entry("notes.txt - Notepad"),
@@ -282,35 +246,20 @@ pub fn render_caption_tabs(pct: u32) -> Canvas {
                 entry("report.odt"),
             ],
             selected: 1,
-            hot: Some(TabHit {
-                tab: 2,
-                close: true,
-            }),
+            hot: Some(TabHit { tab: 2, close: true }),
             held: None,
             ghost: None,
         };
         let ghost = CaptionTabs {
-            tabs: vec![
-                entry("Calculator"),
-                entry("Untitled - Paint"),
-                entry("Notes"),
-            ],
+            tabs: vec![entry("Calculator"), entry("Untitled - Paint"), entry("Notes")],
             selected: 0,
             hot: None,
             held: None,
             ghost: Some(2),
         };
-        let narrow = CaptionTabs {
-            selected: 0,
-            hot: None,
-            ..four.clone()
-        };
+        let narrow = CaptionTabs { selected: 0, hot: None, ..four.clone() };
         let rows: Vec<(i32, i32, bool, &CaptionTabs)> = if *s == 1 {
-            vec![
-                (10, 520, true, &four),
-                (560, 250, false, &ghost),
-                (840, 90, true, &narrow),
-            ]
+            vec![(10, 520, true, &four), (560, 250, false, &ghost), (840, 90, true, &narrow)]
         } else {
             vec![(10, 450, true, &four)]
         };

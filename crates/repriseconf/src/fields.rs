@@ -115,19 +115,15 @@ impl<S> Field<S> {
             }
             Field::Tenths(_, at, (lo, hi)) => {
                 // `speed = 1` is a valid float to the compositor too.
-                let v = item
-                    .as_float()
-                    .or_else(|| item.as_integer().map(|i| i as f64));
+                let v = item.as_float().or_else(|| item.as_integer().map(|i| i as f64));
                 if let Some(v) = v {
                     *at.get_mut(s) = ((v * 10.0).round() as i64).clamp(*lo, *hi);
                 }
             }
             Field::Strings(_, at) => {
                 if let Some(arr) = item.as_array() {
-                    *at.get_mut(s) = arr
-                        .iter()
-                        .map(|v| v.as_str().unwrap_or_default().to_string())
-                        .collect();
+                    *at.get_mut(s) =
+                        arr.iter().map(|v| v.as_str().unwrap_or_default().to_string()).collect();
                 }
             }
             Field::Names(_, at) => {
@@ -197,12 +193,7 @@ pub fn save_text<S: Clone>(
 
 pub fn list_to_text(item: &Item) -> Option<String> {
     let arr = item.as_array()?;
-    Some(
-        arr.iter()
-            .filter_map(|v| v.as_str())
-            .collect::<Vec<_>>()
-            .join(", "),
-    )
+    Some(arr.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", "))
 }
 
 pub fn words(text: &str) -> impl Iterator<Item = &str> {
@@ -210,9 +201,5 @@ pub fn words(text: &str) -> impl Iterator<Item = &str> {
 }
 
 pub fn text_to_list(text: &str) -> Vec<String> {
-    text.split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect()
+    text.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }

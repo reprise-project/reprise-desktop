@@ -156,13 +156,8 @@ pub fn output_change(old: &Config, new: &Config, name: &str) -> OutputChange {
 fn wants(path: &Path) -> Vec<Want> {
     let mask = WatchMask::CLOSE_WRITE | WatchMask::MOVED_TO;
     let targets = repriseconf::watch_targets(path);
-    let missing: Vec<Want> = (targets.iter())
-        .filter_map(|(dir, _)| coming(dir))
-        .collect();
-    (targets.into_iter())
-        .map(|(dir, only)| Want { dir, mask, only })
-        .chain(missing)
-        .collect()
+    let missing: Vec<Want> = (targets.iter()).filter_map(|(dir, _)| coming(dir)).collect();
+    (targets.into_iter()).map(|(dir, only)| Want { dir, mask, only }).chain(missing).collect()
 }
 
 /// `startup` was taken before the startup read.
@@ -290,11 +285,7 @@ pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
             log::info!("config {} changed; reloading", path.display());
             crate::config::warn_stray_rows(&table);
             for d in &dropped {
-                let kept = if d.kept {
-                    "keeping its previous value"
-                } else {
-                    "using its default"
-                };
+                let kept = if d.kept { "keeping its previous value" } else { "using its default" };
                 log::warn!("config {}: {}: {}; {kept}", path.display(), d.key, d.error);
             }
             let notice = crate::config::read_notice(&cfg, &dropped);
@@ -303,11 +294,7 @@ pub(crate) fn read(path: &Path, base: &toml::Table) -> Read {
         Err(e) => {
             log::error!("config {}: {e}; keeping the old one", path.display());
             let e = crate::config::parse_error(&text, &e);
-            Read::Kept(Some(crate::config::broken_notice(
-                path,
-                &e,
-                &keeps_settings(),
-            )))
+            Read::Kept(Some(crate::config::broken_notice(path, &e, &keeps_settings())))
         }
     }
 }
@@ -340,12 +327,7 @@ pub fn announce(state: &mut State, notice: Option<Notice>) {
             ),
         }
     } else {
-        crate::notifyview::notice(
-            state,
-            Own::Config,
-            &tr!("misc-config-notice-title"),
-            &n.body,
-        );
+        crate::notifyview::notice(state, Own::Config, &tr!("misc-config-notice-title"), &n.body);
     }
 }
 
@@ -391,9 +373,8 @@ pub fn wake_on_landing(state: &mut State) {
 }
 
 fn landing_ping(state: &mut State) -> Option<Ping> {
-    let (ping, source) = make_ping()
-        .map_err(|e| log::warn!("fonts: no wake for late reads: {e}"))
-        .ok()?;
+    let (ping, source) =
+        make_ping().map_err(|e| log::warn!("fonts: no wake for late reads: {e}")).ok()?;
     match (state.handle).insert_source(source, |_, _, state| fonts_landed(state)) {
         Ok(_) => Some(ping),
         Err(e) => {
@@ -412,10 +393,7 @@ pub fn fonts_landed(state: &mut State) {
     log::info!("fonts: a read under home landed; the fonts are loaded again");
     load_fonts(state);
     crate::tray::invalidate_icons(state);
-    let windows: Vec<_> = (state.windows.iter())
-        .filter(|w| w.mapped)
-        .map(|w| w.id)
-        .collect();
+    let windows: Vec<_> = (state.windows.iter()).filter(|w| w.mapped).map(|w| w.id).collect();
     for w in windows {
         state.redraw_frame(w);
     }
@@ -431,13 +409,9 @@ pub fn reload(state: &mut State, cfg: Config) {
     }
     let changes = diff(&state.config, &cfg);
     // An open Start menu shows the old rows; it opens again on the new ones at the end.
-    let start = (state.config.startmenu != cfg.startmenu)
-        .then(|| state.open_start_folders())
-        .flatten();
-    state
-        .inputproto
-        .shortcuts
-        .configured(&state.config.global_shortcuts, &cfg.global_shortcuts);
+    let start =
+        (state.config.startmenu != cfg.startmenu).then(|| state.open_start_folders()).flatten();
+    state.inputproto.shortcuts.configured(&state.config.global_shortcuts, &cfg.global_shortcuts);
     // The open Start menu is the old style's.
     if closes_start(state.config.startmenu_style, cfg.startmenu_style) {
         state.close_start();
@@ -582,11 +556,7 @@ pub fn reload(state: &mut State, cfg: Config) {
     if (was.color_filter, was.color_filter_intensity)
         != (now.color_filter, now.color_filter_intensity)
     {
-        log::info!(
-            "color filter: {} at {}%",
-            now.color_filter.name(),
-            now.color_filter_intensity
-        );
+        log::info!("color filter: {} at {}%", now.color_filter.name(), now.color_filter_intensity);
     }
     state.sync_focus_reports();
     state.mousekeys_configured();
@@ -663,12 +633,7 @@ pub fn retheme(state: &mut State) {
     publish_look(state);
     // Where windows are, before their frames take the new metrics.
     state.note_ways();
-    let windows: Vec<_> = state
-        .windows
-        .iter()
-        .filter(|w| w.mapped)
-        .map(|w| w.id)
-        .collect();
+    let windows: Vec<_> = state.windows.iter().filter(|w| w.mapped).map(|w| w.id).collect();
     for w in windows {
         state.relayout(w);
     }
@@ -721,12 +686,7 @@ fn publish_look(state: &mut State) {
         c.theme.colors.to_env(),
         c.interface,
         c.blue_variant,
-        (
-            c.look_mode(),
-            c.glass.material,
-            c.glass.style,
-            c.glass.opaque_when_maximized,
-        ),
+        (c.look_mode(), c.glass.material, c.glass.style, c.glass.opaque_when_maximized),
         &c.icons.theme,
         c.cursor.effective(),
     );
@@ -738,10 +698,7 @@ fn publish_look(state: &mut State) {
     let appearance = crate::tray::settings::Appearance::live(state);
     crate::spawn::theme_portal_gtk(&state.env, appearance.gtk_theme());
     state.sync_x11_look(&appearance);
-    crate::tray::send(
-        state,
-        crate::tray::TrayCommand::Appearance(Box::new(appearance)),
-    );
+    crate::tray::send(state, crate::tray::TrayCommand::Appearance(Box::new(appearance)));
 }
 
 /// What `retheme` draws that `update_layout` leaves at the old draw scale.
@@ -780,19 +737,11 @@ mod tests {
         let mut h = Harness::new();
         let started = Instant::now();
         let missed = reprisekit::text::TextRenderer::from_file(&font, 0);
-        assert!(
-            missed.is_none(),
-            "the font is passed over while home does not answer"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "within the wait"
-        );
+        assert!(missed.is_none(), "the font is passed over while home does not answer");
+        assert!(started.elapsed() < Duration::from_secs(5), "within the wait");
         let loaded = h.state.text.face_stamp();
         drop(stopped);
-        h.until("the fonts are loaded again", |s| {
-            s.text.face_stamp() != loaded
-        });
+        h.until("the fonts are loaded again", |s| s.text.face_stamp() != loaded);
         let opens = |_: &State| reprisekit::text::TextRenderer::from_file(&font, 0).is_some();
         h.until("the font opens", opens);
     }
@@ -804,9 +753,7 @@ mod tests {
         let ping = landing_ping(&mut h.state).expect("a ping");
         h.state.fonts_landed = h.state.fonts_landed.wrapping_sub(1);
         let turn = |h: &mut crate::harness::Harness| {
-            (h.event_loop)
-                .dispatch(Some(Duration::ZERO), &mut h.state)
-                .expect("dispatch")
+            (h.event_loop).dispatch(Some(Duration::ZERO), &mut h.state).expect("dispatch")
         };
         turn(&mut h);
         assert_ne!(
@@ -852,10 +799,7 @@ mod tests {
             started.elapsed() < Duration::from_secs(2),
             "the loop turned while the lookups hung"
         );
-        assert_ne!(
-            h.state.config.window_snapping.distance, 15,
-            "not reloaded yet"
-        );
+        assert_ne!(h.state.config.window_snapping.distance, 15, "not reloaded yet");
 
         answer.send(()).unwrap();
         let end = Instant::now() + Duration::from_secs(5);
@@ -885,9 +829,7 @@ mod tests {
         });
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(&path, snap(15)).unwrap();
-        h.until("the new folder's config", |s| {
-            s.config.window_snapping.distance == 15
-        });
+        h.until("the new folder's config", |s| s.config.window_snapping.distance == 15);
 
         let other = folder.with_file_name("backup");
         std::fs::create_dir(&other).unwrap();
@@ -899,9 +841,7 @@ mod tests {
             s.config.window_snapping.distance == 16
         });
         std::fs::write(&path, snap(17)).unwrap();
-        h.until("a later write there", |s| {
-            s.config.window_snapping.distance == 17
-        });
+        h.until("a later write there", |s| s.config.window_snapping.distance == 17);
     }
 
     #[test]
@@ -937,11 +877,7 @@ mod tests {
             h.state.config.window_snapping.distance
         };
         assert_eq!(first(true), 15, "written before the watch: reloaded");
-        assert_ne!(
-            first(false),
-            15,
-            "unchanged since the startup read: not reread"
-        );
+        assert_ne!(first(false), 15, "unchanged since the startup read: not reread");
     }
 
     /// Goes through the watch, as an event naming the file does.
@@ -966,29 +902,19 @@ mod tests {
 
         save(&mut h, "[window_snapping]\ndistance = 15\n");
         assert_eq!(h.state.config.window_snapping.distance, 15);
-        save(
-            &mut h,
-            "[window_snapping]\ndistance = 20\nterminal = \"foot\n",
-        );
+        save(&mut h, "[window_snapping]\ndistance = 20\nterminal = \"foot\n");
         assert_eq!(
             h.state.config.window_snapping.distance, 15,
             "a file that does not parse keeps the running config"
         );
-        let notice = h
-            .state
-            .config_notice
-            .clone()
-            .expect("the broken file is up");
+        let notice = h.state.config_notice.clone().expect("the broken file is up");
         assert_eq!(
             notice.body,
             "config.toml line 3, column 17: invalid basic string, expected `\"`.\n\
              Reprise keeps the settings from before. Click here to open the file."
         );
         save(&mut h, "[window_snapping]\ndistance = 20\n");
-        assert_eq!(
-            h.state.config.window_snapping.distance, 20,
-            "the fix applies"
-        );
+        assert_eq!(h.state.config.window_snapping.distance, 20, "the fix applies");
         assert_eq!(h.state.config_notice, None, "a good save clears the notice");
     }
 
@@ -997,20 +923,9 @@ mod tests {
         let broken = Notice::plain("config.toml line 3, column 2: duplicate key.".into());
         let other = Notice::plain("config.toml line 4, column 1: duplicate key.".into());
         let mut shown = None;
-        assert_eq!(
-            fresh(&mut shown, Some(broken.clone())),
-            Some(broken.clone())
-        );
-        assert_eq!(
-            fresh(&mut shown, Some(broken.clone())),
-            None,
-            "the same error"
-        );
-        assert_eq!(
-            fresh(&mut shown, Some(other.clone())),
-            Some(other),
-            "a new error"
-        );
+        assert_eq!(fresh(&mut shown, Some(broken.clone())), Some(broken.clone()));
+        assert_eq!(fresh(&mut shown, Some(broken.clone())), None, "the same error");
+        assert_eq!(fresh(&mut shown, Some(other.clone())), Some(other), "a new error");
         assert_eq!(fresh(&mut shown, None), None, "a good read");
         assert_eq!(shown, None);
         assert_eq!(
@@ -1082,11 +997,7 @@ mod tests {
         assert_eq!(redraw(&old, &vrr), Redraw::Layout, "adaptive sync");
         let mut both = scaled.clone();
         both.taskbar.auto_hide = !old.taskbar.auto_hide;
-        assert_eq!(
-            redraw(&old, &both),
-            Redraw::All,
-            "a scale change with a taskbar key"
-        );
+        assert_eq!(redraw(&old, &both), Redraw::All, "a scale change with a taskbar key");
     }
 
     #[test]
@@ -1094,10 +1005,7 @@ mod tests {
         let bottom = Config::default();
         let mut taller = bottom.clone();
         taller.taskbar.rows = 2;
-        let moved = Changes {
-            bar_moved: true,
-            ..Changes::default()
-        };
+        let moved = Changes { bar_moved: true, ..Changes::default() };
         assert_eq!(diff(&bottom, &taller), moved);
         let mut left = bottom.clone();
         left.taskbar.position = reprisekit::taskbar::Edge::Left;
@@ -1116,13 +1024,7 @@ mod tests {
         left.taskbar.position = reprisekit::taskbar::Edge::Left;
         let mut left_wider = left.clone();
         left_wider.taskbar.side_width = 120;
-        assert_eq!(
-            diff(&left, &left_wider),
-            Changes {
-                bar_moved: true,
-                ..Changes::default()
-            }
-        );
+        assert_eq!(diff(&left, &left_wider), Changes { bar_moved: true, ..Changes::default() });
     }
 
     #[test]
@@ -1139,13 +1041,7 @@ mod tests {
         let old = Config::default();
         let mut new = old.clone();
         new.taskbar.position = reprisekit::taskbar::Edge::Top;
-        assert_eq!(
-            diff(&old, &new),
-            Changes {
-                bar_moved: true,
-                ..Changes::default()
-            }
-        );
+        assert_eq!(diff(&old, &new), Changes { bar_moved: true, ..Changes::default() });
         assert!(!diff(&new, &new.clone()).bar_moved);
         assert!(diff(&old, &new).closes_bar_popups());
         assert!(!diff(&new, &new.clone()).closes_bar_popups());
@@ -1156,22 +1052,13 @@ mod tests {
         let old = Config::default();
         let mut new = old.clone();
         new.taskbar.auto_hide = true;
-        assert_eq!(
-            diff(&old, &new),
-            Changes {
-                bar_hide: true,
-                ..Changes::default()
-            }
-        );
+        assert_eq!(diff(&old, &new), Changes { bar_hide: true, ..Changes::default() });
         assert!(diff(&new, &old).bar_hide, "and off again");
         assert!(
             diff(&new, &old).closes_bar_popups(),
             "turning auto-hide off closes the bars' popups"
         );
-        assert!(
-            diff(&old, &new).closes_bar_popups(),
-            "and so does turning it on"
-        );
+        assert!(diff(&old, &new).closes_bar_popups(), "and so does turning it on");
         let mut quick = new.clone();
         quick.effects.taskbar_hide_ms = 0;
         quick.taskbar.reveal_on_keys = false;
@@ -1251,9 +1138,7 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         let on = |keys: &str| {
             let (mods, keysym) = crate::config::parse_keybind(keys).unwrap();
-            (cfg.keybinds.iter())
-                .find(|b| b.on_key(mods, keysym))
-                .map(|b| b.action.clone())
+            (cfg.keybinds.iter()).find(|b| b.on_key(mods, keysym)).map(|b| b.action.clone())
         };
         assert_eq!(on("Super+Tab"), Some(crate::config::Action::Flip));
         assert_eq!(on("Super+q"), None);
@@ -1292,10 +1177,7 @@ mod tests {
         std::os::unix::fs::symlink("real.toml", &link).unwrap();
         w.sync(&wants(&link));
         repriseconf::write_atomic(&link, "").unwrap();
-        assert!(
-            w.drain(),
-            "a save through a link to a file beside it: reload"
-        );
+        assert!(w.drain(), "a save through a link to a file beside it: reload");
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -1418,10 +1300,7 @@ mod tests {
     #[test]
     fn the_desktop_count_is_applied_at_once() {
         let new = Config {
-            base: repriseconf::config::Config {
-                workspaces: 1,
-                ..Default::default()
-            },
+            base: repriseconf::config::Config { workspaces: 1, ..Default::default() },
             ..Config::default()
         };
         assert!(diff(&Config::default(), &new).workspaces);
@@ -1431,13 +1310,7 @@ mod tests {
     #[test]
     fn a_retired_key_only_warns() {
         let new = Config::parse("renderer = \"gles2\"\n").unwrap();
-        assert_eq!(
-            diff(&Config::default(), &new),
-            Changes {
-                retired: true,
-                ..Changes::default()
-            }
-        );
+        assert_eq!(diff(&Config::default(), &new), Changes { retired: true, ..Changes::default() });
         assert!(!diff(&new, &new.clone()).retired, "no second warning");
     }
 
@@ -1485,10 +1358,7 @@ mod tests {
             parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\nadaptive_sync = true\n");
         assert_eq!(
             output_change(&old, &vrr, "DP-1"),
-            OutputChange {
-                adaptive_sync: true,
-                ..OutputChange::default()
-            }
+            OutputChange { adaptive_sync: true, ..OutputChange::default() }
         );
         let top =
             parse("adaptive_sync = true\n[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\n");
@@ -1508,22 +1378,13 @@ mod tests {
         assert!(output_change(&old, &other, "DP-2").scale);
         let mode = parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1280x720@60\"\n");
         let change = output_change(&old, &mode, "DP-1");
-        assert_eq!(
-            change,
-            OutputChange {
-                mode: true,
-                ..OutputChange::default()
-            }
-        );
+        assert_eq!(change, OutputChange { mode: true, ..OutputChange::default() });
         assert!(change.any() && !OutputChange::default().any());
         let placed =
             parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@60\"\nposition = [0, 1080]\n");
         assert_eq!(
             output_change(&old, &placed, "DP-1"),
-            OutputChange {
-                position: true,
-                ..OutputChange::default()
-            }
+            OutputChange { position: true, ..OutputChange::default() }
         );
     }
 
@@ -1548,9 +1409,6 @@ mod tests {
             .iter()
             .find(|a| a[0] == "dbus-update-activation-environment")
             .unwrap_or_else(|| panic!("the look is published: {held:?}"));
-        assert!(
-            export.contains(&"WAYLAND_DISPLAY=wayland-test".to_string()),
-            "{export:?}"
-        );
+        assert!(export.contains(&"WAYLAND_DISPLAY=wayland-test".to_string()), "{export:?}");
     }
 }

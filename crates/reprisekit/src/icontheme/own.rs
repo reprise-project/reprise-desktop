@@ -43,35 +43,23 @@ pub(super) struct Own {
 impl Own {
     pub(super) fn of(name: &str) -> Option<Own> {
         let (aliases, generic, draw): (_, _, fn(i32) -> Canvas) = match name {
-            "text-plain" => (
-                &["gnome-mime-text-plain"][..],
-                Some("text-x-generic"),
-                icons::page,
-            ),
-            "application-pdf" => (
-                &["gnome-mime-application-pdf"][..],
-                Some("x-office-document"),
-                icons::pdf_page,
-            ),
-            "printer" => (&["gnome-dev-printer"][..], None, |dpx| {
-                icons::sized(&PRINTER, dpx)
-            }),
+            "text-plain" => (&["gnome-mime-text-plain"][..], Some("text-x-generic"), icons::page),
+            "application-pdf" => {
+                (&["gnome-mime-application-pdf"][..], Some("x-office-document"), icons::pdf_page)
+            }
+            "printer" => (&["gnome-dev-printer"][..], None, |dpx| icons::sized(&PRINTER, dpx)),
             // No theme carries it.
             SHOW_DESKTOP => (&[][..], None, |dpx| icons::sized(icons::SHOW_DESKTOP, dpx)),
             MAGNIFIER => (&[][..], None, |dpx| icons::sized(icons::MAGNIFIER, dpx)),
             RUN => (&[][..], None, |dpx| icons::filled(icons::RUN, dpx)),
-            GLASS_PRINTER => (&["printer", "gnome-dev-printer"][..], None, |dpx| {
-                icons::GLASS_PRINTER.at(dpx)
-            }),
+            GLASS_PRINTER => {
+                (&["printer", "gnome-dev-printer"][..], None, |dpx| icons::GLASS_PRINTER.at(dpx))
+            }
             // Breeze's "other" is a placeholder-like circle of dots.
             "preferences-other" => (&["preferences-system"][..], None, programicon::draw),
             _ => return None,
         };
-        Some(Own {
-            aliases,
-            generic,
-            draw,
-        })
+        Some(Own { aliases, generic, draw })
     }
 
     /// Whether theme file `path` is the generic icon in its directory ([`same_file`]).
@@ -114,11 +102,7 @@ impl Badged {
             "printer-error" => ("printer", Badge::Error),
             _ => return None,
         };
-        Some(Badged {
-            base,
-            own: Own::of(base)?,
-            badge,
-        })
+        Some(Badged { base, own: Own::of(base)?, badge })
     }
 
     pub(super) fn base_names(&self) -> impl Iterator<Item = &'static str> {
@@ -159,10 +143,7 @@ impl Sharp {
             "go-next" => (&["go-next"], |px| goarrow::draw(Arrow::Forward, px)),
             "go-up" => (&["go-up"], |px| goarrow::draw(Arrow::Up, px)),
             "application-x-executable" => (
-                &[
-                    "application-x-executable",
-                    "gnome-mime-application-x-executable",
-                ],
+                &["application-x-executable", "gnome-mime-application-x-executable"],
                 programicon::draw,
             ),
             _ => return None,
@@ -173,9 +154,7 @@ impl Sharp {
 
 /// Whether `path` is a PNG at most three quarters of `dpx` on its larger side, by its header.
 pub(super) fn too_small(path: &Path, dpx: i32) -> bool {
-    let png = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("png"));
+    let png = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
     let mut head = [0u8; 24];
     let read = png && open_icon_file(path).is_ok_and(|mut f| f.read_exact(&mut head).is_ok());
     if !read || head[..8] != *b"\x89PNG\r\n\x1a\n" || head[12..16] != *b"IHDR" {
@@ -209,9 +188,7 @@ mod tests {
             .flat_map(|n| {
                 let own = Own::of(n).map_or(&[][..], |o| o.aliases);
                 let sharp = Sharp::of(n).map_or(&[][..], |s| s.names);
-                std::iter::once(n)
-                    .chain(own.iter().copied())
-                    .chain(sharp.iter().copied())
+                std::iter::once(n).chain(own.iter().copied()).chain(sharp.iter().copied())
             })
             .collect();
         for n in names {
@@ -221,10 +198,7 @@ mod tests {
                 Badged::of(n).is_some(),
                 last(n).is_some(),
             ];
-            assert!(
-                rules.iter().filter(|&&r| r).count() <= 1,
-                "\"{n}\" has one rule"
-            );
+            assert!(rules.iter().filter(|&&r| r).count() <= 1, "\"{n}\" has one rule");
         }
     }
 }

@@ -75,24 +75,9 @@ pub fn build_warm(job: WarmJob, text: &TextRenderer) -> WarmLayers {
     let WarmJob { theme, key, lit } = job;
     let look = notify_look(&theme).expect("a job is only made under a look with sheets");
     let (app, picture, actions) = (key.app.clone(), key.picture.clone(), key.actions.clone());
-    let icons = SheetIcons {
-        app: app.as_ref(),
-        picture: picture.as_ref(),
-        actions: &actions,
-    };
-    let layers = Layers::parts(
-        key,
-        &theme,
-        text.for_output(theme.scale),
-        &look,
-        icons,
-        None,
-    );
-    let glass = layers
-        .key
-        .ends(lit)
-        .map(|k| (k, (look.sheet)(&look, &k.spec, k.scale)))
-        .into();
+    let icons = SheetIcons { app: app.as_ref(), picture: picture.as_ref(), actions: &actions };
+    let layers = Layers::parts(key, &theme, text.for_output(theme.scale), &look, icons, None);
+    let glass = layers.key.ends(lit).map(|k| (k, (look.sheet)(&look, &k.spec, k.scale))).into();
     WarmLayers { layers, glass, lit }
 }
 
@@ -126,10 +111,7 @@ impl OpeningKey {
         tint: Option<Color>,
         reply: Option<(&TextEdit, Caret, Option<&Preedit>)>,
     ) -> OpeningKey {
-        let bare = |lay: &SheetLayout| SheetLayout {
-            app_line: Cut::default(),
-            ..lay.clone()
-        };
+        let bare = |lay: &SheetLayout| SheetLayout { app_line: Cut::default(), ..lay.clone() };
         OpeningKey {
             collapsed: bare(collapsed),
             expanded: bare(expanded),
@@ -153,12 +135,7 @@ impl OpeningKey {
 type Kept = (usize, bool, bool, bool);
 
 pub(super) fn kept(p: &NotifyParts) -> Kept {
-    (
-        p.buttons.len(),
-        p.more.is_some(),
-        p.send.is_some(),
-        p.field.is_some(),
-    )
+    (p.buttons.len(), p.more.is_some(), p.send.is_some(), p.field.is_some())
 }
 
 pub(super) struct Layers {
@@ -228,29 +205,18 @@ impl SheetOpening {
             && key.ends(lit).iter().all(|k| glass.find(k).is_some());
         if ready
             || self.failed.as_ref() == Some(&key)
-            || self
-                .asked
-                .as_ref()
-                .is_some_and(|(k, r)| *k == key && *r == lit)
+            || self.asked.as_ref().is_some_and(|(k, r)| *k == key && *r == lit)
         {
             return None;
         }
         self.asked = Some((key.clone(), lit));
-        Some(WarmJob {
-            theme: theme.clone(),
-            key,
-            lit,
-        })
+        Some(WarmJob { theme: theme.clone(), key, lit })
     }
 
     /// Takes what [`build_warm`] painted, unless the layers were since painted for other content;
     /// the other rim's glass goes, but for the glass at rest.
     pub fn install(&mut self, glass: &mut SheetGlass, built: WarmLayers) {
-        let WarmLayers {
-            layers,
-            glass: ends,
-            lit,
-        } = built;
+        let WarmLayers { layers, glass: ends, lit } = built;
         let asked = self.asked.as_ref().is_some_and(|(k, _)| *k == layers.key);
         if asked {
             self.asked = None;
@@ -320,11 +286,7 @@ impl SheetOpening {
         if t <= 0.0 || t >= 1.0 {
             // At rest the next move needs the lit rim while collapsed, the plain one while open.
             let shut = t <= 0.0;
-            let (lay, rest) = if shut {
-                (collapsed, ends[0])
-            } else {
-                (expanded, ends[1])
-            };
+            let (lay, rest) = if shut { (collapsed, ends[0]) } else { (expanded, ends[1]) };
             let mut c = glass.get(&look, rest);
             glass.rest = Some(rest);
             glass.keep_ends(ends, shut);
@@ -332,9 +294,7 @@ impl SheetOpening {
             draw_parts(&mut c, theme, text, &look, lay, icons, pushed, hot, reply);
             return c;
         }
-        self.warm(
-            glass, theme, text, collapsed, expanded, icons, tint, reply, lit,
-        );
+        self.warm(glass, theme, text, collapsed, expanded, icons, tint, reply, lit);
         glass.rest = None;
         glass.keep_ends(ends, lit);
         let Some(layers) = self.layers.as_mut() else {
@@ -347,10 +307,7 @@ impl SheetOpening {
             None => {
                 let mut c =
                     Canvas::new(expanded.width.max(1) as u32, expanded.height.max(1) as u32);
-                let bare = SheetLayout {
-                    app_line: Cut::default(),
-                    ..open.clone()
-                };
+                let bare = SheetLayout { app_line: Cut::default(), ..open.clone() };
                 draw_parts(&mut c, theme, text, &look, &bare, icons, None, None, reply);
                 layers.open_parts.push((want, c));
                 layers.open_parts.len() - 1
@@ -358,26 +315,10 @@ impl SheetOpening {
         };
         let mut open_parts = layers.open_parts[i].1.clone();
         let edit_empty = reply.is_none_or(|(e, ..)| e.text().trim().is_empty());
-        relight(
-            &mut open_parts,
-            text,
-            &look,
-            &open,
-            icons.actions,
-            edit_empty,
-            pushed,
-            hot,
-            s,
-        );
+        relight(&mut open_parts, text, &look, &open, icons.actions, edit_empty, pushed, hot, s);
         let r = f64::from(corner_radius((look.corner)(open.shape))) * f64::from(s);
-        let mut c = blend_opening(
-            under,
-            &layers.shut_parts,
-            &open_parts,
-            open.sheet,
-            r,
-            opening_fades(t),
-        );
+        let mut c =
+            blend_opening(under, &layers.shut_parts, &open_parts, open.sheet, r, opening_fades(t));
         text.pinned(open.app_line.lang).draw(
             &mut c,
             open.app_box,
@@ -412,34 +353,18 @@ impl Layers {
         let clear =
             |lay: &SheetLayout| Canvas::new(lay.width.max(1) as u32, lay.height.max(1) as u32);
         let mut shut_parts = clear(c);
-        draw_parts(
-            &mut shut_parts,
-            theme,
-            text,
-            look,
-            c,
-            icons,
-            None,
-            None,
-            None,
-        );
+        draw_parts(&mut shut_parts, theme, text, look, c, icons, None, None, None);
         let mut open_parts: Vec<(Kept, Canvas)> = Vec::new();
         for i in 1..=100 {
             let open = open_layout(c, e, f64::from(i) / 100.0);
             let want = kept(&open.parts);
             if open_parts.iter().all(|(k, _)| *k != want) {
                 let mut layer = clear(e);
-                draw_parts(
-                    &mut layer, theme, text, look, &open, icons, None, None, reply,
-                );
+                draw_parts(&mut layer, theme, text, look, &open, icons, None, None, reply);
                 open_parts.push((want, layer));
             }
         }
-        Layers {
-            open_parts,
-            shut_parts,
-            key,
-        }
+        Layers { open_parts, shut_parts, key }
     }
 }
 
@@ -457,17 +382,9 @@ pub(super) fn glass_at(
         unreachable!("warmed before a frame");
     };
     let body = |lay: &SheetLayout| lay.sheet.height / s * s;
-    let (hc, he, h) = (
-        body(&key.collapsed),
-        body(&key.expanded),
-        sheet.height / s * s,
-    );
+    let (hc, he, h) = (body(&key.collapsed), body(&key.expanded), sheet.height / s * s);
     let height = c.height as i32 + (h - hc);
-    let u = if he > hc {
-        ((h - hc) * 256 / (he - hc)).clamp(0, 256) as u32
-    } else {
-        256
-    };
+    let u = if he > hc { ((h - hc) * 256 / (he - hc)).clamp(0, 256) as u32 } else { 256 };
     let (cut_c, cut_e) = (sheet.y + hc / 2, sheet.y + h / 2);
     let w = e.width as usize;
     let mut out = Canvas::new(e.width, height.max(1) as u32);
@@ -515,11 +432,7 @@ fn blend_opening(
     let (w, h) = (f64::from(sh.width), f64::from(sh.height));
     let area = sh.intersect(&Rect::new(0, 0, out.width as i32, out.height as i32));
     let layer = |c: &Canvas, x: i32, y: i32| {
-        if x < c.width as i32 && y < c.height as i32 {
-            c.get(x, y)
-        } else {
-            0
-        }
+        if x < c.width as i32 && y < c.height as i32 { c.get(x, y) } else { 0 }
     };
     let k = 1.0 - gone - come;
     for y in area.y..area.bottom() {
@@ -530,11 +443,7 @@ fn blend_opening(
             }
             let g = out.get(x, y);
             let on = |p: u32| {
-                if p == 0 {
-                    g
-                } else {
-                    pack(over(unpack(p), unpack(g)))
-                }
+                if p == 0 { g } else { pack(over(unpack(p), unpack(g))) }
             };
             let (a, b) = (on(pa), on(pb));
             let inside = rounded(f64::from(x - sh.x), f64::from(y - sh.y), w, h, r);
@@ -548,10 +457,7 @@ fn blend_opening(
             } else {
                 let (a, b) = (unpack(a), unpack(b));
                 let ch = |g: f64, a: f64, b: f64| g * k + a * gone + b * come;
-                (
-                    ch(gp.0, a.0, b.0),
-                    std::array::from_fn(|i| ch(gp.1[i], a.1[i], b.1[i])),
-                )
+                (ch(gp.0, a.0, b.0), std::array::from_fn(|i| ch(gp.1[i], a.1[i], b.1[i])))
             };
             out.put_raw(x, y, pack(mix(gp, parts, inside)));
         }
@@ -569,8 +475,5 @@ pub fn opening_shows_close(t: f64) -> bool {
 
 /// How much of the collapsed and of the expanded parts show `t` (0..1) of the way open.
 pub(super) fn opening_fades(t: f64) -> (f64, f64) {
-    (
-        (1.0 - t / SHUT_BY).max(0.0),
-        ((t - OPEN_FROM) / (1.0 - OPEN_FROM)).clamp(0.0, 1.0),
-    )
+    ((1.0 - t / SHUT_BY).max(0.0), ((t - OPEN_FROM) / (1.0 - OPEN_FROM)).clamp(0.0, 1.0))
 }

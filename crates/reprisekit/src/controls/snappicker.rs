@@ -53,11 +53,7 @@ impl SnapPicker {
     pub fn key(&mut self, layout: &PickerLayout, key: Key) -> Event {
         let order = layout.order();
         if order.is_empty() {
-            return if key == Key::Escape {
-                Event::Close
-            } else {
-                Event::None
-            };
+            return if key == Key::Escape { Event::Close } else { Event::None };
         }
         let next = match (key, self.hot) {
             (Key::Escape, _) => return Event::Close,
@@ -65,11 +61,7 @@ impl SnapPicker {
             (_, None) => order[0],
             (Key::Right | Key::Left, Some(h)) => {
                 let i = order.iter().position(|&z| z == h).unwrap_or(0);
-                let step = if key == Key::Right {
-                    1
-                } else {
-                    order.len() - 1
-                };
+                let step = if key == Key::Right { 1 } else { order.len() - 1 };
                 order[(i + step) % order.len()]
             }
             (Key::Down | Key::Up, Some(h)) => match vertical(layout, &order, h, key == Key::Down) {
@@ -89,16 +81,14 @@ fn vertical(layout: &PickerLayout, order: &[Zone], hot: Zone, down: bool) -> Opt
     let at = *layout.tiles.get(hot.0)?.get(hot.1)?;
     let x = at.x + at.width / 2;
     let across = |v0: i32, v1: i32| (v0 - x).max(x - v1).max(0);
-    (order.iter().copied())
-        .filter(|&(l, _)| layout.cells[l].y != row)
-        .min_by_key(|&(l, z)| {
-            let (c, t) = (layout.cells[l], layout.tiles[l][z]);
-            let ahead = (c.y > row) == down;
-            let rank = if down { c.y } else { -c.y };
-            let side = if down { t.y } else { -t.bottom() };
-            let mid = t.x + t.width / 2;
-            (!ahead, rank, across(c.x, c.right()), (mid - x).abs(), side)
-        })
+    (order.iter().copied()).filter(|&(l, _)| layout.cells[l].y != row).min_by_key(|&(l, z)| {
+        let (c, t) = (layout.cells[l], layout.tiles[l][z]);
+        let ahead = (c.y > row) == down;
+        let rank = if down { c.y } else { -c.y };
+        let side = if down { t.y } else { -t.bottom() };
+        let mid = t.x + t.width / 2;
+        (!ahead, rank, across(c.x, c.right()), (mid - x).abs(), side)
+    })
 }
 
 /// `layout` is in device pixels at `theme.scale`.
@@ -158,17 +148,9 @@ pub fn access(
     let mut focus = parent;
     for (l, (cell, tiles)) in layout.cells.iter().zip(&layout.tiles).enumerate() {
         let name = if layout.suggestion[l] {
-            tr!(
-                "snappicker-layout-suggestion",
-                index = (l + 1) as i64,
-                count = n as i64
-            )
+            tr!("snappicker-layout-suggestion", index = (l + 1) as i64, count = n as i64)
         } else {
-            tr!(
-                "snappicker-layout",
-                index = (l + 1) as i64,
-                count = n as i64
-            )
+            tr!("snappicker-layout", index = (l + 1) as i64, count = n as i64)
         };
         let group = tree.push(parent, l, access::named(Role::Group, *cell, &name));
         for (z, r) in tiles.iter().enumerate() {
@@ -182,11 +164,7 @@ pub fn access(
                     count = tiles.len() as i64,
                     title = t
                 ),
-                None => tr!(
-                    "snappicker-zone",
-                    index = (z + 1) as i64,
-                    count = tiles.len() as i64
-                ),
+                None => tr!("snappicker-zone", index = (z + 1) as i64, count = tiles.len() as i64),
             };
             let mut node = access::titled(Role::Button, *r, &label);
             access::focusable(&mut node, title.is_none());
@@ -243,33 +221,17 @@ mod tests {
             assert_eq!(p.hot, Some(to), "{why}");
         };
         walk(Key::Down, (4, 0), "the tall left zone below the left half");
-        walk(
-            Key::Down,
-            (6, 2),
-            "the last row's one cell, its column nearest across",
-        );
+        walk(Key::Down, (6, 2), "the last row's one cell, its column nearest across");
         walk(Key::Down, (0, 1), "round to the top row's free zone");
         walk(Key::Right, (1, 0), "Right steps along the row");
         walk(Key::Right, (1, 1), "into the right half");
-        walk(
-            Key::Down,
-            (4, 1),
-            "the top right quarter below the right half",
-        );
+        walk(Key::Down, (4, 1), "the top right quarter below the right half");
         walk(Key::Up, (1, 1), "back up to the right half");
         walk(Key::Right, (2, 0), "on to the next cell in the row");
         walk(Key::Right, (2, 1), "its narrow right zone");
         walk(Key::Down, (5, 2), "the top right quarter below it");
-        walk(
-            Key::Down,
-            (6, 2),
-            "the last row's one cell, its right column",
-        );
-        walk(
-            Key::Up,
-            (3, 2),
-            "the cell above in its own column, its right third",
-        );
+        walk(Key::Down, (6, 2), "the last row's one cell, its right column");
+        walk(Key::Up, (3, 2), "the cell above in its own column, its right third");
         walk(Key::Up, (0, 1), "the free half above that");
         walk(Key::Up, (6, 2), "round to the bottom row");
     }
@@ -304,21 +266,13 @@ mod tests {
         assert_eq!((c.width as i32, c.height as i32), (344, 242));
         assert_eq!(c.get(1, 1), cs.button_hilight.argb(), "the raised edge");
         let free = l.tiles[1][0];
-        assert_eq!(
-            c.get(free.x, free.y),
-            cs.button_shadow.argb(),
-            "the tile's edge"
-        );
+        assert_eq!(c.get(free.x, free.y), cs.button_shadow.argb(), "the tile's edge");
         assert_eq!(c.get(free.x + 5, free.y + 5), cs.button_face.argb());
         let lit = l.tiles[0][1];
         assert_eq!(c.get(lit.x, lit.y), cs.hilight.argb());
         assert_eq!(c.get(lit.x + 5, lit.y + 5), cs.hilight.argb());
         let filled = l.tiles[0][0];
-        assert_eq!(
-            c.get(filled.x, filled.y),
-            cs.hilight.argb(),
-            "lit beside the hot tile"
-        );
+        assert_eq!(c.get(filled.x, filled.y), cs.hilight.argb(), "lit beside the hot tile");
         assert_eq!(c.get(filled.x + 2, filled.y + 2), cs.button_shadow.argb());
         let mid = (filled.x + filled.width / 2, filled.y + filled.height / 2);
         assert_eq!(c.get(mid.0, mid.1), i.get(8, 8), "the icon in the middle");
@@ -329,27 +283,16 @@ mod tests {
         let i = icon();
         let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells());
         for contrast in crate::glass::contrast::Contrast::ALL {
-            let t = Theme {
-                colors: contrast.colors(),
-                ..Theme::default()
-            };
+            let t = Theme { colors: contrast.colors(), ..Theme::default() };
             let cs = &t.colors;
             let c = draw(&t, &l, &[((0, 0), &i)], Some((1, 0)));
             for (z, r) in l.tiles.iter().flatten().enumerate() {
                 assert_eq!(c.get(r.x, r.y), cs.button_text.argb(), "{contrast:?} {z}");
             }
             let fill = |r: Rect| c.get(r.x + 2, r.y + 2);
-            assert_eq!(
-                fill(l.tiles[0][0]),
-                cs.gray_text.argb(),
-                "{contrast:?}: taken"
-            );
+            assert_eq!(fill(l.tiles[0][0]), cs.gray_text.argb(), "{contrast:?}: taken");
             assert_eq!(fill(l.tiles[1][0]), cs.hilight.argb(), "{contrast:?}: lit");
-            assert_eq!(
-                fill(l.tiles[2][0]),
-                cs.button_face.argb(),
-                "{contrast:?}: free"
-            );
+            assert_eq!(fill(l.tiles[2][0]), cs.button_face.argb(), "{contrast:?}: free");
         }
     }
 
@@ -375,10 +318,7 @@ mod tests {
         let c = draw(&t, &l, &[], Some((2, 1)));
         let lit = l.tiles[2][1];
         assert_eq!(c.get(lit.x + 3, lit.y + 3), cs.hilight.argb());
-        assert_eq!(
-            cs.hilight,
-            crate::blue::Variant::Blue.scheme().system.hilight
-        );
+        assert_eq!(cs.hilight, crate::blue::Variant::Blue.scheme().system.hilight);
         let free = l.tiles[3][0];
         assert_eq!(c.get(free.x + 3, free.y + 3), cs.button_face.argb());
     }
@@ -388,10 +328,7 @@ mod tests {
         let t = Theme::default();
         let l = PickerLayout::compute(Shape::Row, WORK, &sample_cells());
         let c = draw(&t, &l, &[], Some((6, 2)));
-        assert_eq!(
-            (c.width as i32, c.height as i32),
-            (13 * 2 + 7 * 98 + 6 * 12, 90)
-        );
+        assert_eq!((c.width as i32, c.height as i32), (13 * 2 + 7 * 98 + 6 * 12, 90));
         let lit = l.tiles[6][2];
         assert_eq!(c.get(lit.x + 3, lit.y + 3), t.colors.hilight.argb());
     }
@@ -401,10 +338,7 @@ mod tests {
         let l = PickerLayout::compute(Shape::Grid, WORK, &sample_cells());
         let mut tree = Tree::window("Snap layouts", (l.width, l.height));
         let focus = access(&l, &sample_cells(), Some((5, 3)), &mut tree, access::ROOT);
-        assert!(
-            tree.find(Role::Group, "Layout 1 of 7, suggestion")
-                .is_some()
-        );
+        assert!(tree.find(Role::Group, "Layout 1 of 7, suggestion").is_some());
         assert!(tree.find(Role::Group, "Layout 6 of 7").is_some());
         assert!(tree.find(Role::Button, "Zone 1 of 2, Notepad").is_some());
         assert_eq!(tree.get(focus).unwrap().label(), Some("Zone 4 of 4"));

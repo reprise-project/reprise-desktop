@@ -7,11 +7,7 @@ use crate::{Accept, Actions, DragAction, DropKind, Dropped, Event, Reply};
 fn accept() -> Accept {
     Accept {
         kind: DropKind::Files,
-        actions: Actions {
-            copy: true,
-            move_: false,
-            ask: true,
-        },
+        actions: Actions { copy: true, move_: false, ask: true },
         preferred: Some(DragAction::Copy),
         in_place: false,
     }
@@ -55,11 +51,7 @@ mod tests {
         Event::DragEnter {
             x: 10,
             y: 10,
-            offered: Offered {
-                files,
-                link,
-                text: true,
-            },
+            offered: Offered { files, link, text: true },
             source: Actions::ALL,
             action: None,
             own: false,
@@ -67,14 +59,7 @@ mod tests {
     }
 
     fn dropped(data: Dropped, action: DragAction) -> Event {
-        Event::DragDrop {
-            x: 10,
-            y: 10,
-            data,
-            action,
-            source: Actions::ALL,
-            drop: DropId(1),
-        }
+        Event::DragDrop { x: 10, y: 10, data, action, source: Actions::ALL, drop: DropId(1) }
     }
 
     fn answer(ev: &Event, modal: bool) -> Option<Option<Accept>> {

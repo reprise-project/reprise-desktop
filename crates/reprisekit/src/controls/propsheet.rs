@@ -310,27 +310,17 @@ impl PropSheet {
 
     /// The page list and the margin after it; 0 in tabs mode.
     pub fn list_advance(&self) -> i32 {
-        if self.is_list() {
-            self.list_w + pagelist::ADVANCE - pagelist::WIDTH
-        } else {
-            0
-        }
+        if self.is_list() { self.list_w + pagelist::ADVANCE - pagelist::WIDTH } else { 0 }
     }
 
     /// How far the pages' rects have moved from where they were built, at 100%.
     pub fn page_offset(&self) -> (i32, i32) {
-        (
-            self.list_advance() - self.scroll.across.top,
-            self.page_dy - self.scroll.down.top,
-        )
+        (self.list_advance() - self.scroll.across.top, self.page_dy - self.scroll.down.top)
     }
 
     /// The client size at 100%: [`PropSheet::size`] less what [`PropSheet::fit`] cut.
     pub fn shown(&self) -> (i32, i32) {
-        (
-            self.size.0 - self.scroll.across.short,
-            self.size.1 - self.scroll.down.short,
-        )
+        (self.size.0 - self.scroll.across.short, self.size.1 - self.scroll.down.short)
     }
 
     fn dress(&self, mut page: Form, apply: bool) -> Form {
@@ -448,9 +438,7 @@ impl PropSheet {
     /// Under the page's left edge, or further left when OK (at `ok_x`) comes closer than a gap.
     fn restore_x(&self, ok_x: i32) -> i32 {
         let gap = BUTTON_PITCH - BUTTON_W;
-        (MARGIN + self.list_advance())
-            .min(ok_x - gap - self.restore_w)
-            .max(MARGIN)
+        (MARGIN + self.list_advance()).min(ok_x - gap - self.restore_w).max(MARGIN)
     }
 
     pub fn apply_lit(&self) -> bool {
@@ -463,10 +451,8 @@ impl PropSheet {
     /// On every page, as they share one button row. The focus moves from a greyed Apply to OK.
     pub fn set_apply_enabled(&mut self, on: bool) {
         for page in &mut self.pages {
-            if let Some(Item {
-                control: Control::Button { enabled, .. },
-                ..
-            }) = page.item_mut(APPLY)
+            if let Some(Item { control: Control::Button { enabled, .. }, .. }) =
+                page.item_mut(APPLY)
             {
                 *enabled = on;
             }

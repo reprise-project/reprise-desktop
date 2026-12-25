@@ -19,11 +19,7 @@ const HEADING: (i32, i32) = (660, 140);
 const GAP: i32 = 12;
 
 fn theme(mode: glass::Mode, style: glass::Style) -> Theme {
-    let g = glass::Settings {
-        mode,
-        style,
-        ..Default::default()
-    };
+    let g = glass::Settings { mode, style, ..Default::default() };
     interfaces::theme_with(Interface::Glass, Default::default(), false, &g)
 }
 
@@ -55,11 +51,7 @@ fn nav_scenes() -> [Scene; 4] {
     [
         ("rest", |_| {}),
         ("hot, expanders shown", |tv| {
-            tv.over = Over {
-                inside: true,
-                row: Some(7),
-                expander: false,
-            };
+            tv.over = Over { inside: true, row: Some(7), expander: false };
             tv.show_expanders(true, Instant::now() - Duration::from_secs(1));
             tv.tick_expanders(Instant::now());
         }),
@@ -88,25 +80,14 @@ fn draw_nav(c: &mut Canvas, t: &Theme, s: i32, (x, y): (i32, i32), set: fn(&mut 
     let mut pane = Canvas::new((NAV.0 * s) as u32, (NAV.1 * s) as u32);
     let p = ts.paint();
     explorerbar::draw(&mut pane, &text, &p, &eb, &bl, ts.fonts.size_px);
-    treeview::draw(
-        &mut pane,
-        &text,
-        &p,
-        &tv,
-        &tl,
-        Default::default(),
-        ts.fonts.size_px,
-    );
+    treeview::draw(&mut pane, &text, &p, &tv, &tl, Default::default(), ts.fonts.size_px);
     c.blit_canvas(x, y, &pane);
 }
 
 fn icon(s: i32, rgb: (u8, u8, u8)) -> Canvas {
     let e = detailspane::ICON * s;
     let mut c = Canvas::new(e as u32, e as u32);
-    c.fill_rect(
-        Rect::new(6 * s, 10 * s, 36 * s, 30 * s),
-        Color::rgb(rgb.0, rgb.1, rgb.2),
-    );
+    c.fill_rect(Rect::new(6 * s, 10 * s, 36 * s, 30 * s), Color::rgb(rgb.0, rgb.1, rgb.2));
     c
 }
 
@@ -142,12 +123,7 @@ fn details_scenes(s: i32) -> [Facts; 3] {
 fn draw_details(c: &mut Canvas, t: &Theme, s: i32, (x, y): (i32, i32), facts: Facts) {
     let one = TextRenderer::load(&t.fonts);
     let r = Rect::new(0, 0, DETAILS.0, DETAILS.1);
-    let probe = DetailsPane {
-        facts: Facts {
-            icon: None,
-            ..facts.clone()
-        },
-    };
+    let probe = DetailsPane { facts: Facts { icon: None, ..facts.clone() } };
     let lay = detailspane::layout(&probe, &one, t.fonts.size_px, r, &t.controls());
     let ts = t.scaled(s);
     let text = TextRenderer::load(&ts.fonts);
@@ -160,29 +136,15 @@ fn draw_details(c: &mut Canvas, t: &Theme, s: i32, (x, y): (i32, i32), facts: Fa
 fn draw_heading(c: &mut Canvas, t: &Theme, s: i32, (x, y): (i32, i32)) {
     let mut sv = shellview::sample(Mode::Tiles, false);
     sv.groups = vec![
-        Group {
-            title: "Hard Disk Drives (2)".into(),
-            first: 0,
-        },
-        Group {
-            title: "Devices with Removable Storage (1)".into(),
-            first: 2,
-        },
+        Group { title: "Hard Disk Drives (2)".into(), first: 0 },
+        Group { title: "Devices with Removable Storage (1)".into(), first: 2 },
     ];
     let r = Rect::new(0, 0, HEADING.0, HEADING.1);
     let lay = shellview::layout(&sv, r, &t.controls());
     let ts = t.scaled(s);
     let text = TextRenderer::load(&ts.fonts);
     let mut view = Canvas::new((HEADING.0 * s) as u32, (HEADING.1 * s) as u32);
-    shellview::draw(
-        &mut view,
-        &text,
-        &ts.paint(),
-        &sv,
-        &lay,
-        None,
-        ts.fonts.size_px,
-    );
+    shellview::draw(&mut view, &text, &ts.paint(), &sv, &lay, None, ts.fonts.size_px);
     c.blit_canvas(x, y, &view);
 }
 
@@ -200,13 +162,7 @@ pub fn render_panes(style: glass::Style, s: i32) -> Canvas {
         let t = theme(mode, style);
         let x0 = m as i32 * col + GAP;
         for (i, (_, set)) in nav_scenes().into_iter().enumerate() {
-            draw_nav(
-                &mut c,
-                &t,
-                s,
-                ((x0 + i as i32 * (NAV.0 + GAP)) * s, GAP * s),
-                set,
-            );
+            draw_nav(&mut c, &t, s, ((x0 + i as i32 * (NAV.0 + GAP)) * s, GAP * s), set);
         }
         let mut y = GAP + NAV.1 + GAP;
         for facts in details_scenes(s) {

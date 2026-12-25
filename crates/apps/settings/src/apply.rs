@@ -51,13 +51,8 @@ pub(crate) fn restore_question(p: Page, r: &Restorable) -> Message {
     }
     names.extend((r.kinds.iter()).map(|id| p.control_label(id).unwrap_or(id).to_string()));
     let lines: Vec<String> = names.iter().map(|n| format!("    {n}")).collect();
-    Message::list(&lines, 0).within(|settings| {
-        tr!(
-            "apply-restore-question",
-            page = p.label(),
-            settings = settings
-        )
-    })
+    Message::list(&lines, 0)
+        .within(|settings| tr!("apply-restore-question", page = p.label(), settings = settings))
 }
 
 /// Leaves out one a unit of the session starts (`units` holds their programs): its check could not
@@ -95,17 +90,12 @@ impl SettingsApp {
 
     pub(crate) fn scanned(&mut self, entries: Vec<reprisefs::autostart::Entry>) {
         let pending = self.pending_checks();
-        let picked = (self.list.selection.picked())
-            .and_then(|i| self.entries.get(i))
-            .map(|e| e.id.clone());
+        let picked =
+            (self.list.selection.picked()).and_then(|i| self.entries.get(i)).map(|e| e.id.clone());
         self.entries = entries;
         // Checked means it starts here: a system entry fenced off by
         // `OnlyShowIn` is listed unchecked, the way the compositor skips it.
-        self.applied_checks = self
-            .entries
-            .iter()
-            .map(|e| e.runs_on(&self.desktops))
-            .collect();
+        self.applied_checks = self.entries.iter().map(|e| e.runs_on(&self.desktops)).collect();
         let row = |id: &String| self.entries.iter().position(|e| e.id == *id);
         if let Some(i) = self.startup_new.as_ref().and_then(row) {
             self.startup_new = None;
@@ -127,10 +117,7 @@ impl SettingsApp {
     fn find_gone(&mut self) {
         let entries = self.entries.clone();
         let look = move || -> HashSet<String> {
-            (entries.into_iter())
-                .filter(|e| e.gone())
-                .map(|e| e.id)
-                .collect()
+            (entries.into_iter()).filter(|e| e.gone()).map(|e| e.id).collect()
         };
         let slot = self.late.startup_gone.clone();
         let found = homeread::ask(self.programs(), "startup-gone", GONE_WAIT, &slot, look);
@@ -184,10 +171,7 @@ impl SettingsApp {
     /// Password Prompt going off flips back on until the question's OK.
     pub(crate) fn startup_toggled(&mut self, row: usize) {
         if registry::open(&self.sheet) != Page::Startup
-            || self
-                .entries
-                .get(row)
-                .is_none_or(|e| e.id != autostart::RUN_AS)
+            || self.entries.get(row).is_none_or(|e| e.id != autostart::RUN_AS)
             || self.list.checks.as_ref().and_then(|c| c.get(row)) != Some(&false)
         {
             return;
@@ -244,22 +228,16 @@ impl SettingsApp {
         let e = &self.entries[row];
         match autostart::remove(&self.user_autostart(), e) {
             Ok(()) => {
-                let next = if row + 1 < self.entries.len() {
-                    Some(row + 1)
-                } else {
-                    row.checked_sub(1)
-                };
+                let next =
+                    if row + 1 < self.entries.len() { Some(row + 1) } else { row.checked_sub(1) };
                 self.list.selection.set_only(next);
                 self.rescan();
                 self.focus_list(true);
             }
             Err(err) => {
                 log::warn!("remove {id}: {err}");
-                let text = tr!(
-                    "lib-cannot-remove",
-                    name = e.name.to_string(),
-                    why = err.to_string()
-                );
+                let text =
+                    tr!("lib-cannot-remove", name = e.name.to_string(), why = err.to_string());
                 self.fail(&text);
             }
         }
@@ -280,14 +258,8 @@ impl SettingsApp {
         self.sync_shortcut_buttons();
         self.follow_away();
         self.sync_forget();
-        menupage::sync(
-            &mut self.sheet.pages[Page::StartMenu.index()],
-            &self.want.startmenu,
-        );
-        quickpage::sync(
-            &mut self.sheet.pages[Page::StartMenu.index()],
-            self.quick.len(),
-        );
+        menupage::sync(&mut self.sheet.pages[Page::StartMenu.index()], &self.want.startmenu);
+        quickpage::sync(&mut self.sheet.pages[Page::StartMenu.index()], self.quick.len());
         if let Some(d) = &self.defaults {
             defaultspage::sync_buttons(
                 &mut self.sheet.pages[Page::DefaultPrograms.index()],
@@ -430,11 +402,7 @@ impl SettingsApp {
             return;
         }
         let mode = self.want.mode.clone();
-        let Restorable {
-            keys,
-            outputs,
-            kinds,
-        } = self.restorable(p);
+        let Restorable { keys, outputs, kinds } = self.restorable(p);
         let def = self.defaults_for(&keys);
         let mut next = self.loaded.clone();
         model::copy_keys(&keys, def, &mut next);
@@ -448,19 +416,14 @@ impl SettingsApp {
         let edit = move |text: &str| {
             model::save(text, &next, &loaded).and_then(|t| model::without_keys(&t, &taken))
         };
-        let writes = Writes {
-            config: Some((self.path.clone(), Box::new(edit))),
-            ..Writes::default()
-        };
+        let writes =
+            Writes { config: Some((self.path.clone(), Box::new(edit))), ..Writes::default() };
         if self.write_home(writes, Sent::default()) != Pressed::Done(true) {
             return;
         }
         model::copy_keys(&keys, def, &mut self.want);
         own(&mut self.want);
-        if keys
-            .iter()
-            .any(|k| [startmenu::STARTMENU, startmenu::CHANGES].contains(k))
-        {
+        if keys.iter().any(|k| [startmenu::STARTMENU, startmenu::CHANGES].contains(k)) {
             self.want.startmenu = startmenu::default_menu();
         }
         if keys.contains(&model::KEYBINDS) {
@@ -469,9 +432,8 @@ impl SettingsApp {
         if let Some(d) = &mut self.defaults
             && !kinds.is_empty()
         {
-            let kinds: Vec<_> = (defaultspage::KINDS.iter())
-                .filter(|k| kinds.contains(&k.id))
-                .collect();
+            let kinds: Vec<_> =
+                (defaultspage::KINDS.iter()).filter(|k| kinds.contains(&k.id)).collect();
             let edits = d.restore_kinds(&kinds);
             self.write_defaults(edits);
             self.refill_defaults();
@@ -578,11 +540,7 @@ impl SettingsApp {
     /// writes only those. False when nothing changed or the file does not parse.
     pub(crate) fn config_changed(&mut self) -> bool {
         let (path, writes) = (self.path.clone(), self.late.writes_sent);
-        match self.ask_home(
-            "config",
-            |l| &l.config,
-            move || (writes, config_text(&path)),
-        ) {
+        match self.ask_home("config", |l| &l.config, move || (writes, config_text(&path))) {
             Some((_, text)) => self.config_read(text),
             None => false,
         }

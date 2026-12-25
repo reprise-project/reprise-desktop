@@ -473,11 +473,7 @@ impl Store {
             .iter()
             .find(|r| number(&r["device"]) == Some(card_device))
             .and_then(|r| number(&r["index"]))?;
-        Some(Route {
-            device,
-            index,
-            card_device,
-        })
+        Some(Route { device, index, card_device })
     }
 }
 
@@ -497,9 +493,7 @@ fn serial(v: &Value) -> Option<u64> {
 }
 
 fn number(v: &Value) -> Option<u32> {
-    v.as_u64()
-        .or_else(|| v.as_str()?.parse().ok())
-        .map(|n| n as u32)
+    v.as_u64().or_else(|| v.as_str()?.parse().ok()).map(|n| n as u32)
 }
 
 impl Snapshot {
@@ -542,11 +536,7 @@ impl Snapshot {
         if let Some(d) = device {
             return Some((&d.channels, d.route));
         }
-        self.apps
-            .iter()
-            .flat_map(|a| &a.streams)
-            .find(|s| s.id == id)
-            .map(|s| (&s.channels, None))
+        self.apps.iter().flat_map(|a| &a.streams).find(|s| s.id == id).map(|s| (&s.channels, None))
     }
 
     /// One app per media name ([`App::by_media`]), so two things one program plays get a volume
@@ -606,12 +596,7 @@ fn merge_metadata(dst: &mut Value, src: &Value) {
         .and_then(Value::as_array_mut)
         .map(std::mem::take)
         .unwrap_or_default();
-    for e in src
-        .get("metadata")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
+    for e in src.get("metadata").and_then(Value::as_array).into_iter().flatten() {
         entries.retain(|d| (&d["subject"], &d["key"]) != (&e["subject"], &e["key"]));
         if !e["value"].is_null() {
             entries.push(e.clone());
@@ -667,24 +652,11 @@ fn channels_of(audio: &Value, key: &str) -> (Channels, Vec<f64>) {
     let levels: Vec<f64> = raw.iter().copied().map(f64::cbrt).collect();
     let map: Vec<String> = audio["channelMap"]
         .as_array()
-        .map(|m| {
-            m.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
+        .map(|m| m.iter().filter_map(Value::as_str).map(str::to_string).collect())
         .unwrap_or_default();
     // A map that does not name every channel names none of them.
-    let map = if map.len() == levels.len() {
-        map
-    } else {
-        Vec::new()
-    };
-    let channels = Channels {
-        map,
-        levels,
-        shares: Vec::new(),
-    };
+    let map = if map.len() == levels.len() { map } else { Vec::new() };
+    let channels = Channels { map, levels, shares: Vec::new() };
     (channels, raw)
 }
 
@@ -698,26 +670,17 @@ fn add_stream(
 ) {
     let props = &object["info"]["props"];
     let text = |key: &str| {
-        props[key]
-            .as_str()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_string)
+        props[key].as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
     };
     if props["stream.monitor"] == true || text("stream.monitor").as_deref() == Some("true") {
         return;
     }
     let binary = text("application.process.binary");
     let shown = |key: &str| {
-        text(key)
-            .map(|s| reprisefs::names::shown_line(&s, NAME_MAX))
-            .filter(|s| !s.is_empty())
+        text(key).map(|s| reprisefs::names::shown_line(&s, NAME_MAX)).filter(|s| !s.is_empty())
     };
     let name = shown("application.name");
-    let ids = [
-        text("pipewire.access.portal.app_id"),
-        text("application.id"),
-    ];
+    let ids = [text("pipewire.access.portal.app_id"), text("application.id")];
     // Without an app id the executable alone would fold together programs that share an interpreter
     // (python, electron, wine).
     let program = match (ids.iter().flatten().next(), &binary, &name) {
@@ -726,11 +689,9 @@ fn add_stream(
             Some(n) => n,
             None => return,
         },
-        (None, b, n) => format!(
-            "{}/{}",
-            b.as_deref().unwrap_or_default(),
-            n.as_deref().unwrap_or_default()
-        ),
+        (None, b, n) => {
+            format!("{}/{}", b.as_deref().unwrap_or_default(), n.as_deref().unwrap_or_default())
+        }
     }
     .to_lowercase();
     let mut v = device(id, object);
@@ -740,9 +701,8 @@ fn add_stream(
     );
     let media = shown("media.name").filter(|m| !m.eq_ignore_ascii_case(&label));
     let pids = stream_pids(props, client.map(|c| &c["info"]["props"]));
-    let named_target = ["target.object", "node.target"]
-        .iter()
-        .any(|k| text(k).is_some_and(|t| t != "-1"));
+    let named_target =
+        ["target.object", "node.target"].iter().any(|k| text(k).is_some_and(|t| t != "-1"));
     v.channels.shares = shares;
     let stream = Stream {
         id,
@@ -806,13 +766,7 @@ fn stream_pids(props: &Value, client: Option<&Value>) -> Vec<u32> {
     let reported = number(&props["application.process.id"])
         .or_else(|| client.and_then(|c| number(&c["application.process.id"])));
     let mut pids = Vec::new();
-    for p in [
-        client.and_then(|c| number(&c["pipewire.sec.pid"])),
-        reported,
-    ]
-    .into_iter()
-    .flatten()
-    {
+    for p in [client.and_then(|c| number(&c["pipewire.sec.pid"])), reported].into_iter().flatten() {
         if p > 0 && !pids.contains(&p) {
             pids.push(p);
         }
@@ -832,11 +786,9 @@ fn card(id: u32, object: &Value) -> Card {
     let index = |p: &Value| p["index"].as_u64().map(|i| i as u32);
     let is_off = |p: &Value| p["name"] == "off";
     let carries = |class: &str| {
-        profiles.iter().any(|p| {
-            p["classes"]
-                .as_array()
-                .is_some_and(|cs| cs.iter().any(|c| c[0] == class))
-        })
+        profiles
+            .iter()
+            .any(|p| p["classes"].as_array().is_some_and(|cs| cs.iter().any(|c| c[0] == class)))
     };
     let ranked = |usable: bool| {
         profiles
@@ -858,11 +810,7 @@ fn card(id: u32, object: &Value) -> Card {
 }
 
 fn default_name(object: &Value, key: &str) -> Option<String> {
-    object
-        .get("metadata")?
-        .as_array()?
-        .iter()
-        .find(|entry| entry["key"] == key)?["value"]["name"]
+    object.get("metadata")?.as_array()?.iter().find(|entry| entry["key"] == key)?["value"]["name"]
         .as_str()
         .map(str::to_string)
 }
@@ -962,10 +910,7 @@ fn watch_program(
     waker: impl Fn() + Send + 'static,
 ) -> Watch {
     let (tx, rx) = mpsc::channel();
-    let pump_state = Arc::new(Pump {
-        resync_after,
-        ..Pump::default()
-    });
+    let pump_state = Arc::new(Pump { resync_after, ..Pump::default() });
     let shared = pump_state.clone();
     follow::follow("reprise-pw-dump", tx, waker, move |feed| {
         match shared.stopped.load(Ordering::SeqCst) {
@@ -973,10 +918,7 @@ fn watch_program(
             false => pump(program, feed, &shared),
         }
     });
-    Watch {
-        rx,
-        pump: pump_state,
-    }
+    Watch { rx, pump: pump_state }
 }
 
 /// What is not UTF-8 is replaced, line by line: `pw-dump` prints a client's bytes as they are, and
@@ -1071,11 +1013,7 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
                 return;
             }
         });
-        let text = Lossy {
-            from: std::io::BufReader::new(stdout),
-            line: Vec::new(),
-            at: 0,
-        };
+        let text = Lossy { from: std::io::BufReader::new(stdout), line: Vec::new(), at: 0 };
         for array in serde_json::Deserializer::from_reader(text).into_iter::<Value>() {
             match array {
                 Ok(array) => {
@@ -1118,9 +1056,7 @@ fn pump(program: &str, feed: &mut Feed<Snapshot>, shared: &Pump) -> Run {
 /// `None` when the run fails.
 fn read_object(program: &str, id: u32) -> Option<Value> {
     let mut cmd = Command::new(program);
-    cmd.arg(id.to_string())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    cmd.arg(id.to_string()).stdout(Stdio::piped()).stderr(Stdio::null());
     match subprocess::run(&mut cmd, CHILD_DEADLINE) {
         Ok(ran) => serde_json::from_str(&ran.stdout).ok(),
         Err(e) => {
@@ -1158,9 +1094,7 @@ pub fn set_default_then(
 /// From `pw-metadata 0 KEY`.
 fn configured(key: &str) -> Option<String> {
     let mut cmd = Command::new(PW_METADATA);
-    cmd.args(["0", key])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+    cmd.args(["0", key]).stdout(Stdio::piped()).stderr(Stdio::null());
     let ran = subprocess::run(&mut cmd, CHILD_DEADLINE).ok()?;
     listed_name(&ran.stdout, key)
 }
@@ -1220,8 +1154,7 @@ fn set_flat(snap: &Snapshot, id: u32, v: f64) -> bool {
 
 /// Empty when `snap` lists no channels for the sink.
 fn monitor_flat_levels(snap: &Snapshot, sink: u32, v: f64) -> Vec<f64> {
-    snap.node(sink)
-        .map_or_else(Vec::new, |(ch, _)| vec![v; ch.levels.len()])
+    snap.node(sink).map_or_else(Vec::new, |(ch, _)| vec![v; ch.levels.len()])
 }
 
 fn wpctl_volume(id: u32, v: f64) -> bool {
@@ -1248,10 +1181,7 @@ fn write_levels_with(pw_cli: bool, id: u32, route: Option<Route>, levels: &[f64]
 
 /// PipeWire's channel volumes are cubes of the linear levels.
 fn levels_args(id: u32, route: Option<Route>, levels: &[f64]) -> Vec<String> {
-    let cubes: Vec<String> = levels
-        .iter()
-        .map(|l| format!("{:.6}", l.max(0.0).powi(3)))
-        .collect();
+    let cubes: Vec<String> = levels.iter().map(|l| format!("{:.6}", l.max(0.0).powi(3))).collect();
     if let Some(sink) = monitored_sink(id) {
         let props = format!("{{ \"monitorVolumes\": [ {} ] }}", cubes.join(", "));
         return vec!["set-param".into(), sink.to_string(), "Props".into(), props];
@@ -1325,10 +1255,7 @@ pub fn dumped_monitor_mute(dump: &str, sink: u32) -> Option<bool> {
 pub fn mute_command(id: u32, on: bool) -> (&'static str, Vec<String>) {
     if let Some(sink) = monitored_sink(id) {
         let props = format!("{{ \"monitorMute\": {on} }}");
-        return (
-            PW_CLI,
-            vec!["set-param".into(), sink.to_string(), "Props".into(), props],
-        );
+        return (PW_CLI, vec!["set-param".into(), sink.to_string(), "Props".into(), props]);
     }
     let flag = if on { "1" } else { "0" };
     (WPCTL, vec!["set-mute".into(), id.to_string(), flag.into()])
@@ -1378,13 +1305,7 @@ impl Writer {
         let shared = queue.clone();
         std::thread::spawn(move || {
             loop {
-                let Job {
-                    program,
-                    args,
-                    check,
-                    done,
-                    ..
-                } = {
+                let Job { program, args, check, done, .. } = {
                     let mut pending = shared.pending.lock().unwrap();
                     while pending.is_empty() {
                         pending = shared.ready.wait(pending).unwrap();
@@ -1415,23 +1336,11 @@ impl Writer {
 
     /// Drops a pending write with the same key. Returns whether `program` is installed.
     fn send(&self, key: Key, program: &'static str, args: Vec<String>) -> bool {
-        self.queue(Job {
-            key,
-            program,
-            args,
-            check: None,
-            done: None,
-        })
+        self.queue(Job { key, program, args, check: None, done: None })
     }
 
     fn send_then(&self, key: Key, program: &'static str, args: Vec<String>, done: Done) -> bool {
-        self.queue(Job {
-            key,
-            program,
-            args,
-            check: None,
-            done: Some(done),
-        })
+        self.queue(Job { key, program, args, check: None, done: Some(done) })
     }
 
     /// For a write `program` can exit 0 without making: it took once `check` holds within
@@ -1443,22 +1352,12 @@ impl Writer {
         check: Check,
         done: Done,
     ) -> bool {
-        self.queue(Job {
-            key,
-            program,
-            args,
-            check: Some(check),
-            done: Some(done),
-        })
+        self.queue(Job { key, program, args, check: Some(check), done: Some(done) })
     }
 
     fn queue(&self, job: Job) -> bool {
         if !installed(job.program) {
-            warn!(
-                "{} is not installed; {} not written",
-                job.program,
-                job.args.join(" ")
-            );
+            warn!("{} is not installed; {} not written", job.program, job.args.join(" "));
             return false;
         }
         let mut pending = self.queue.pending.lock().unwrap();
@@ -1545,21 +1444,12 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let mut feed = Feed::new(tx, || {});
         let shared = Pump::default();
-        assert_eq!(
-            pump("reprise-no-such-pw-dump", &mut feed, &shared),
-            Run::Closed
-        );
+        assert_eq!(pump("reprise-no-such-pw-dump", &mut feed, &shared), Run::Closed);
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), [Snapshot::default()]);
-        assert_eq!(
-            pump("true", &mut feed, &shared),
-            Run::Ended { delivered: false }
-        );
+        assert_eq!(pump("true", &mut feed, &shared), Run::Ended { delivered: false });
         let (tx, rx) = mpsc::channel();
         let mut feed = Feed::new(tx, || {});
-        assert_eq!(
-            pump("true", &mut feed, &shared),
-            Run::Ended { delivered: false }
-        );
+        assert_eq!(pump("true", &mut feed, &shared), Run::Ended { delivered: false });
         assert_eq!(
             rx.try_iter().collect::<Vec<_>>(),
             [Snapshot::default()],
@@ -1602,19 +1492,15 @@ mod tests {
     #[test]
     fn a_name_that_is_not_utf_8_leaves_the_rest_of_the_graph_in_the_list() {
         let name = "\"application.name\": \"";
-        let mut odd = DUMP
-            .replacen(name, &format!("{name}caf\u{1}"), 1)
-            .into_bytes();
+        let mut odd = DUMP.replacen(name, &format!("{name}caf\u{1}"), 1).into_bytes();
         let at = odd.iter().position(|b| *b == 1).expect("a client's name");
         odd[at] = 0xe9;
         let file =
             std::env::temp_dir().join(format!("repriseaudio-odd-{}.json", std::process::id()));
         std::fs::write(&file, &odd).unwrap();
         let shown = file.display();
-        let script = script(
-            "odd",
-            &format!(r#"cat {shown}; if [ "$1" = -m ]; then exec sleep 30; fi"#),
-        );
+        let script =
+            script("odd", &format!(r#"cat {shown}; if [ "$1" = -m ]; then exec sleep 30; fi"#));
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = watch_program(path, RESYNC_AFTER, || {});
         let streamed = w.rx.recv_timeout(LONG).expect("the stream's dump");
@@ -1672,9 +1558,8 @@ mod tests {
         let mut store = Store::new();
         store.apply(&json(DUMP));
         let base = store.moved;
-        store.apply(&json(
-            r#"[{"id":999,"type":"PipeWire:Interface:Client","info":{"props":{}}}]"#,
-        ));
+        store
+            .apply(&json(r#"[{"id":999,"type":"PipeWire:Interface:Client","info":{"props":{}}}]"#));
         store.apply(&json(r#"[{"id":999,"info":{"props":{"a":"b"}}}]"#));
         store.apply(&json(r#"[{"id":999,"info":null}]"#));
         assert_eq!(store.moved, base, "client churn moves nothing");
@@ -1684,19 +1569,13 @@ mod tests {
         store.apply(&json(r#"[{"id":998,"info":null}]"#));
         assert_eq!(store.moved, base + 2, "its removal moves the store");
         store.apply(&json(r#"[{"id":997,"info":null}]"#));
-        assert_eq!(
-            store.moved,
-            base + 3,
-            "an unknown id's removal moves the store"
-        );
+        assert_eq!(store.moved, base + 3, "an unknown id's removal moves the store");
     }
 
     #[test]
     fn a_resync_whose_read_a_stream_change_overtook_reads_again() {
         let renamed = |v: &mut Value| {
-            let sink = (v.as_array_mut().unwrap().iter_mut())
-                .find(|o| o["id"] == 51)
-                .unwrap();
+            let sink = (v.as_array_mut().unwrap().iter_mut()).find(|o| o["id"] == 51).unwrap();
             sink["info"]["props"]["node.description"] = "Renamed Output".into();
         };
         let mut fresh = json(DUMP);
@@ -1766,12 +1645,8 @@ mod tests {
                 Box::new(move |took| tx.send((id, took)).unwrap()),
             ));
         }
-        let heard: Vec<_> = (0..2)
-            .map(|_| {
-                rx.recv_timeout(Duration::from_secs(5))
-                    .expect("a write ran")
-            })
-            .collect();
+        let heard: Vec<_> =
+            (0..2).map(|_| rx.recv_timeout(Duration::from_secs(5)).expect("a write ran")).collect();
         assert_eq!(heard, [(1, false), (2, true)], "a refused write says so");
     }
 
@@ -1792,11 +1667,7 @@ mod tests {
         let path: &'static str = Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let w = Writer::new(CHILD_DEADLINE);
         let lines = || -> Vec<String> {
-            std::fs::read_to_string(&log)
-                .unwrap_or_default()
-                .lines()
-                .map(str::to_string)
-                .collect()
+            std::fs::read_to_string(&log).unwrap_or_default().lines().map(str::to_string).collect()
         };
         let wait_for = |n: usize| {
             let started = std::time::Instant::now();
@@ -1814,19 +1685,12 @@ mod tests {
         assert!(w.send(Key::Volume(51), path, volume("0.55")));
         wait_for(1);
         assert!(w.send(Key::Volume(51), path, volume("0.60")));
-        assert!(w.send(
-            Key::Mute(51),
-            path,
-            vec!["set-mute".into(), "51".into(), "1".into()]
-        ));
+        assert!(w.send(Key::Mute(51), path, vec!["set-mute".into(), "51".into(), "1".into()]));
         assert!(w.send(Key::Volume(51), path, volume("0.65")));
         std::fs::write(&gate, "").unwrap();
         wait_for(3);
         std::thread::sleep(Duration::from_millis(400));
-        assert_eq!(
-            lines(),
-            ["set-volume 51 0.55", "set-mute 51 1", "set-volume 51 0.65"]
-        );
+        assert_eq!(lines(), ["set-volume 51 0.55", "set-mute 51 1", "set-volume 51 0.65"]);
         let _ = std::fs::remove_file(&script);
         let _ = std::fs::remove_file(&log);
         let _ = std::fs::remove_file(&gate);
@@ -1839,10 +1703,7 @@ mod tests {
         let within = Duration::from_millis(200);
         let started = std::time::Instant::now();
         assert_eq!(snapshot_of(path, within), Snapshot::default());
-        assert!(
-            started.elapsed() < Duration::from_secs(3),
-            "the dump was cut off"
-        );
+        assert!(started.elapsed() < Duration::from_secs(3), "the dump was cut off");
 
         let w = Writer::new(within);
         let (tx, rx) = mpsc::channel();
@@ -1856,10 +1717,7 @@ mod tests {
             ));
         }
         let heard: Vec<_> = (0..2)
-            .map(|_| {
-                rx.recv_timeout(Duration::from_secs(3))
-                    .expect("a write ended")
-            })
+            .map(|_| rx.recv_timeout(Duration::from_secs(3)).expect("a write ended"))
             .collect();
         assert_eq!(heard, [(1, false), (2, false)], "each write was cut off");
         let _ = std::fs::remove_file(&script);
@@ -1868,14 +1726,10 @@ mod tests {
     /// As PipeWire 1.6 reports `pw-metadata -d 0 default.configured.audio.sink`.
     #[test]
     fn a_deleted_metadata_key_goes_once_the_object_is_read_again() {
-        let monitor = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/pw-dump-m-deleted-key.json"
-        );
-        let fresh = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/fixtures/pw-dump-39-after-deletion.json"
-        );
+        let monitor =
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pw-dump-m-deleted-key.json");
+        let fresh =
+            concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pw-dump-39-after-deletion.json");
         let script = script(
             "deleted",
             &format!(
@@ -1922,16 +1776,9 @@ mod tests {
             assert!(w.send_checked(Key::Volume(n), ("true", Vec::new()), check, done));
         }
         let heard: Vec<_> = (0..2)
-            .map(|_| {
-                rx.recv_timeout(Duration::from_secs(5))
-                    .expect("a write ended")
-            })
+            .map(|_| rx.recv_timeout(Duration::from_secs(5)).expect("a write ended"))
             .collect();
-        assert_eq!(
-            heard,
-            [(1, true), (2, false)],
-            "a write that never shows counts as refused"
-        );
+        assert_eq!(heard, [(1, true), (2, false)], "a write that never shows counts as refused");
         assert_eq!(polls.load(Ordering::SeqCst), 3, "asked until it showed");
     }
 
@@ -1942,11 +1789,7 @@ mod tests {
             update: id:0 key:'default.configured.audio.sink' value:'{ \"name\": \"it's\" }' type:'Spa:String:JSON'\n";
         assert_eq!(listed_name(out, key).as_deref(), Some("it's"));
         assert_eq!(listed_name(out, "default.configured.audio.source"), None);
-        assert_eq!(
-            listed_name("", key),
-            None,
-            "no default metadata lists nothing"
-        );
+        assert_eq!(listed_name("", key), None, "no default metadata lists nothing");
     }
 
     #[test]
@@ -1959,10 +1802,7 @@ mod tests {
             if let Some(c) = w.pump.child.lock().unwrap().as_ref() {
                 break c.id();
             }
-            assert!(
-                started.elapsed() < Duration::from_secs(5),
-                "the child never started"
-            );
+            assert!(started.elapsed() < Duration::from_secs(5), "the child never started");
             std::thread::sleep(Duration::from_millis(10));
         };
         drop(w);
@@ -2004,15 +1844,9 @@ mod tests {
     #[test]
     fn only_nodes_devices_metadata_and_clients_are_stored() {
         let store = loaded();
-        assert_eq!(
-            store.objects.len(),
-            5 + 4 + 5,
-            "the fixture's nodes, metadata and clients"
-        );
+        assert_eq!(store.objects.len(), 5 + 4 + 5, "the fixture's nodes, metadata and clients");
         let mut store = loaded();
-        store.apply(&json(
-            r#"[{"id": 900, "type": "PipeWire:Interface:Port", "info": {}}]"#,
-        ));
+        store.apply(&json(r#"[{"id": 900, "type": "PipeWire:Interface:Port", "info": {}}]"#));
         assert_eq!(store.objects.len(), 14, "a port arriving is not kept");
     }
 
@@ -2163,10 +1997,7 @@ mod tests {
         store.apply(&blank);
         let snap = store.snapshot();
         let blank = snap.sinks.iter().find(|d| d.id == 8).unwrap();
-        assert_eq!(
-            blank.label, "blank",
-            "an invisible description falls back to the name"
-        );
+        assert_eq!(blank.label, "blank", "an invisible description falls back to the name");
     }
 
     #[test]
@@ -2214,10 +2045,7 @@ mod tests {
         let snap = store.snapshot();
         let names: Vec<&str> = snap.sources.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["mic", "denoised"]);
-        assert_eq!(
-            snap.default_input().map(|d| d.label.as_str()),
-            Some("Noise Canceling")
-        );
+        assert_eq!(snap.default_input().map(|d| d.label.as_str()), Some("Noise Canceling"));
     }
 
     #[test]
@@ -2297,11 +2125,7 @@ mod tests {
         assert!(input.is_monitor() && !snap.sinks[0].is_monitor());
         assert_eq!(monitored_sink(input.id), Some(6));
         assert_eq!((input.label.as_str(), input.serial), ("Speakers", Some(60)));
-        assert!(
-            (input.volume - 0.5).abs() < 1e-9,
-            "the monitor's volume, {}",
-            input.volume
-        );
+        assert!((input.volume - 0.5).abs() < 1e-9, "the monitor's volume, {}", input.volume);
         assert!(input.mute, "the monitor's mute");
         assert!((input.channels.levels[1] - 0.25).abs() < 1e-9);
         assert_eq!((input.card, input.route), (None, None));
@@ -2310,11 +2134,7 @@ mod tests {
         assert_eq!(snap.node(monitor_id(6)).unwrap().0, &input.channels);
 
         let snap = monitored("mic");
-        assert_eq!(
-            snap.sources.len(),
-            1,
-            "a monitor is listed only as the default"
-        );
+        assert_eq!(snap.sources.len(), 1, "a monitor is listed only as the default");
         assert_eq!(snap.monitored_default(), None);
     }
 
@@ -2322,19 +2142,11 @@ mod tests {
     fn a_monitors_volume_and_mute_go_to_its_sinks_monitor_props() {
         assert_eq!(
             levels_args(monitor_id(6), None, &[0.5, 0.25]),
-            [
-                "set-param",
-                "6",
-                "Props",
-                r#"{ "monitorVolumes": [ 0.125000, 0.015625 ] }"#
-            ]
+            ["set-param", "6", "Props", r#"{ "monitorVolumes": [ 0.125000, 0.015625 ] }"#]
         );
         let (program, args) = mute_command(monitor_id(6), true);
         assert_eq!(program, PW_CLI);
-        assert_eq!(
-            args,
-            ["set-param", "6", "Props", r#"{ "monitorMute": true }"#]
-        );
+        assert_eq!(args, ["set-param", "6", "Props", r#"{ "monitorMute": true }"#]);
         assert_eq!(
             mute_command(6, false),
             (WPCTL, vec!["set-mute".into(), "6".into(), "0".into()])
@@ -2368,14 +2180,8 @@ mod tests {
                        "info": {{ "params": {{ "Props": [{props}] }} }} }}]"#
             )
         };
-        assert_eq!(
-            dumped_monitor_mute(&dump(r#"{ "monitorMute": true }"#), 6),
-            Some(true)
-        );
-        assert_eq!(
-            dumped_monitor_mute(&dump(r#"{ "mute": true }"#), 6),
-            Some(false)
-        );
+        assert_eq!(dumped_monitor_mute(&dump(r#"{ "monitorMute": true }"#), 6), Some(true));
+        assert_eq!(dumped_monitor_mute(&dump(r#"{ "mute": true }"#), 6), Some(false));
         assert_eq!(dumped_monitor_mute(&dump("{}"), 7), None, "another node");
         assert_eq!(dumped_monitor_mute("", 6), None, "pw-dump printed nothing");
     }
@@ -2425,14 +2231,8 @@ mod tests {
         let out = &snap.sinks[0].channels;
         assert_eq!(out.map, ["FL", "FR"]);
         assert!((out.levels[0] - 0.8).abs() < 1e-9 && (out.levels[1] - 0.4).abs() < 1e-9);
-        assert!(
-            (out.balance() + 0.5).abs() < 1e-9,
-            "the right is half the left"
-        );
-        assert!(
-            snap.sinks[1].channels.map.is_empty(),
-            "a map short of the channels is dropped"
-        );
+        assert!((out.balance() + 0.5).abs() < 1e-9, "the right is half the left");
+        assert!(snap.sinks[1].channels.map.is_empty(), "a map short of the channels is dropped");
         assert_eq!(snap.sinks[0].route, None, "a virtual sink has no route");
     }
 
@@ -2476,12 +2276,7 @@ mod tests {
         };
         assert_eq!(
             levels_args(51, None, &ch.with_volume(0.5)),
-            [
-                "set-param",
-                "51",
-                "Props",
-                r#"{ "channelVolumes": [ 0.125000, 0.015625 ] }"#
-            ]
+            ["set-param", "51", "Props", r#"{ "channelVolumes": [ 0.125000, 0.015625 ] }"#]
         );
     }
 
@@ -2514,14 +2309,7 @@ mod tests {
         ));
         let snap = store.snapshot();
         let route = snap.sinks[0].route;
-        assert_eq!(
-            route,
-            Some(Route {
-                device: 54,
-                index: 5,
-                card_device: 1
-            })
-        );
+        assert_eq!(route, Some(Route { device: 54, index: 5, card_device: 1 }));
         assert_eq!(
             levels_args(65, route, &[0.5, 1.0]),
             [
@@ -2637,12 +2425,7 @@ mod tests {
                 "[1.0]",
                 true
             ),
-            stream(
-                93,
-                r#""application.name": "Peak", "stream.monitor": true"#,
-                "[1.0]",
-                false
-            ),
+            stream(93, r#""application.name": "Peak", "stream.monitor": true"#, "[1.0]", false),
         )));
         let apps = store.snapshot().apps;
         assert_eq!(apps.len(), 2, "the peak meter is left out: {apps:?}");
@@ -2681,31 +2464,14 @@ mod tests {
         assert_eq!(snap.apps[0].ids(), [90, 91, 92, 93]);
         let apps = snap.by_media().apps;
         let rows: Vec<(&str, Option<&str>, &str, Vec<u32>)> = (apps.iter())
-            .map(|a| {
-                (
-                    a.key.as_str(),
-                    a.media.as_deref(),
-                    a.program.as_str(),
-                    a.ids(),
-                )
-            })
+            .map(|a| (a.key.as_str(), a.media.as_deref(), a.program.as_str(), a.ids()))
             .collect();
         assert_eq!(
             rows,
             [
                 ("pw-play/pw-play", None, "pw-play/pw-play", vec![93]),
-                (
-                    "pw-play/pw-play\u{1f}alarm",
-                    Some("Alarm"),
-                    "pw-play/pw-play",
-                    vec![91]
-                ),
-                (
-                    "pw-play/pw-play\u{1f}i23tone",
-                    Some("I23tone"),
-                    "pw-play/pw-play",
-                    vec![90, 92]
-                ),
+                ("pw-play/pw-play\u{1f}alarm", Some("Alarm"), "pw-play/pw-play", vec![91]),
+                ("pw-play/pw-play\u{1f}i23tone", Some("I23tone"), "pw-play/pw-play", vec![90, 92]),
             ],
             "one name in any case is one app; the program's own name adds nothing"
         );
@@ -2783,12 +2549,8 @@ mod tests {
             ),
             stream(92, r#""application.name": "Bare""#, "[1.0]", false),
         )));
-        let pids: Vec<(String, Vec<u32>)> = store
-            .snapshot()
-            .apps
-            .into_iter()
-            .map(|a| (a.label, a.pids))
-            .collect();
+        let pids: Vec<(String, Vec<u32>)> =
+            store.snapshot().apps.into_iter().map(|a| (a.label, a.pids)).collect();
         assert_eq!(
             pids,
             [
@@ -2835,9 +2597,7 @@ mod tests {
     #[test]
     fn a_removed_streams_target_does_not_pass_to_the_next_stream_with_its_id() {
         let mut store = loaded();
-        let serial = store.snapshot().sinks[0]
-            .serial
-            .expect("the sink has a serial");
+        let serial = store.snapshot().sinks[0].serial.expect("the sink has a serial");
         store.apply(&json(&format!(
             "[{}]",
             stream(90, r#""application.name": "Game""#, "[1.0]", false)
@@ -2847,10 +2607,7 @@ mod tests {
                 {{ "subject": 90, "key": "target.object", "type": "Spa:Id", "value": {serial} }}
             ] }}]"#
         )));
-        assert_eq!(
-            store.snapshot().apps[0].streams[0].target_serial,
-            Some(serial)
-        );
+        assert_eq!(store.snapshot().apps[0].streams[0].target_serial, Some(serial));
         store.apply(&json(r#"[{"id": 90, "info": null}]"#));
         store.apply(&json(
             r#"[{ "id": 39, "type": "PipeWire:Interface:Metadata", "metadata": [] }]"#,
@@ -2869,23 +2626,12 @@ mod tests {
         let mut store = loaded();
         store.apply(&json(&format!(
             "[{}, {}, {}]",
-            stream(
-                90,
-                r#""application.name": "a", "target.object": "speakers""#,
-                "[1.0]",
-                false
-            ),
-            stream(
-                91,
-                r#""application.name": "b", "node.target": "-1""#,
-                "[1.0]",
-                false
-            ),
+            stream(90, r#""application.name": "a", "target.object": "speakers""#, "[1.0]", false),
+            stream(91, r#""application.name": "b", "node.target": "-1""#, "[1.0]", false),
             stream(92, r#""application.name": "c""#, "[1.0]", false)
         )));
-        let named: Vec<bool> = (store.snapshot().apps.iter())
-            .map(|a| a.streams[0].named_target)
-            .collect();
+        let named: Vec<bool> =
+            (store.snapshot().apps.iter()).map(|a| a.streams[0].named_target).collect();
         assert_eq!(named, [true, false, false]);
     }
 
@@ -2912,9 +2658,7 @@ mod tests {
             stream(91, r#""application.name": "Music""#, "[1.0]", false),
             stream(92, r#""application.name": "Call""#, "[1.0]", false)
         )));
-        let serial = store.snapshot().sinks[0]
-            .serial
-            .expect("the sink has a serial");
+        let serial = store.snapshot().sinks[0].serial.expect("the sink has a serial");
         store.apply(&json(&format!(
             r#"[{{
                 "id": 39,
@@ -2942,21 +2686,13 @@ mod tests {
         };
         assert_eq!(target_serial("Game"), Some(serial));
         assert_eq!(target_serial("Music"), None);
-        assert_eq!(
-            target_serial("Call"),
-            Some(9999),
-            "kept with no sink to name"
-        );
+        assert_eq!(target_serial("Call"), Some(9999), "kept with no sink to name");
 
         store.apply(&json(
             r#"[{ "id": 39, "type": "PipeWire:Interface:Metadata",
                   "metadata": [ { "subject": 90, "key": "target.object", "value": null } ] }]"#,
         ));
-        assert_eq!(
-            store.snapshot().apps[1].output(),
-            None,
-            "a removed target follows the default"
-        );
+        assert_eq!(store.snapshot().apps[1].output(), None, "a removed target follows the default");
     }
 
     #[test]
@@ -2993,10 +2729,7 @@ mod tests {
 
     #[test]
     fn a_target_is_set_by_serial_and_removed_for_the_default() {
-        assert_eq!(
-            target_args(90, Some(57)),
-            ["90", "target.object", "57", "Spa:Id"]
-        );
+        assert_eq!(target_args(90, Some(57)), ["90", "target.object", "57", "Spa:Id"]);
         assert_eq!(target_args(90, None), ["-d", "90", "target.object"]);
     }
 
@@ -3004,19 +2737,11 @@ mod tests {
     fn a_default_is_configured_by_name_for_its_direction() {
         assert_eq!(
             default_args(Direction::Output, "duplex"),
-            [
-                "0",
-                "default.configured.audio.sink",
-                r#"{"name":"duplex"}"#,
-                "Spa:String:JSON"
-            ]
+            ["0", "default.configured.audio.sink", r#"{"name":"duplex"}"#, "Spa:String:JSON"]
         );
         assert_eq!(
             default_args(Direction::Input, r#"odd "name""#)[1..3],
-            [
-                "default.configured.audio.source",
-                r#"{"name":"odd \"name\""}"#
-            ]
+            ["default.configured.audio.source", r#"{"name":"odd \"name\""}"#]
         );
     }
 

@@ -41,10 +41,7 @@ impl Still {
             let d = i64::from(v) * i64::from(device) / i64::from(logical.max(1));
             d.clamp(0, i64::from(device) - 1) as i32
         };
-        (
-            along(x, self.logical.0, self.width),
-            along(y, self.logical.1, self.height),
-        )
+        (along(x, self.logical.0, self.width), along(y, self.logical.1, self.height))
     }
 
     /// Clamped to the nearest edge.
@@ -132,44 +129,20 @@ pub struct Layout {
 /// Beside `point` on an output of logical `size`.
 pub fn layout(point: (i32, i32), size: (i32, i32)) -> Layout {
     let place = |p: i32, len: i32, room: i32| {
-        if p + GAP + len <= room {
-            p + GAP
-        } else {
-            (p - GAP - len).max(0)
-        }
+        if p + GAP + len <= room { p + GAP } else { (p - GAP - len).max(0) }
     };
-    parts(Rect::new(
-        place(point.0, W, size.0),
-        place(point.1, H, size.1),
-        W,
-        H,
-    ))
+    parts(Rect::new(place(point.0, W, size.0), place(point.1, H, size.1), W, H))
 }
 
 fn parts(loupe: Rect) -> Layout {
     let grid = Rect::new(loupe.x + 1, loupe.y + 1, CELL, CELL);
     let half = CELLS / 2;
     let center = Rect::new(grid.x + half * CELL, grid.y + half * CELL, CELL, CELL);
-    let strip = Rect::new(
-        loupe.x + 1,
-        loupe.bottom() - READOUT_H,
-        W - 2,
-        READOUT_H - 1,
-    );
+    let strip = Rect::new(loupe.x + 1, loupe.bottom() - READOUT_H, W - 2, READOUT_H - 1);
     let swatch = Rect::new(strip.x + 3, strip.y + 3, strip.height - 6, strip.height - 6);
-    let label = Rect::new(
-        swatch.right() + 6,
-        strip.y,
-        strip.right() - swatch.right() - 6,
-        strip.height,
-    );
-    Layout {
-        loupe,
-        grid,
-        center,
-        swatch,
-        label,
-    }
+    let label =
+        Rect::new(swatch.right() + 6, strip.y, strip.right() - swatch.right() - 6, strip.height);
+    Layout { loupe, grid, center, swatch, label }
 }
 
 pub fn hex(argb: u32) -> String {
@@ -229,15 +202,8 @@ mod tests {
 
     /// Pixel (x, y) is 0xff_00_yy_xx.
     fn ramp(logical: (i32, i32), w: u32, h: u32) -> Still {
-        let pixels = (0..h)
-            .flat_map(|y| (0..w).map(move |x| 0xff00_0000 | (y << 8) | x))
-            .collect();
-        Still {
-            logical,
-            width: w,
-            height: h,
-            pixels,
-        }
+        let pixels = (0..h).flat_map(|y| (0..w).map(move |x| 0xff00_0000 | (y << 8) | x)).collect();
+        Still { logical, width: w, height: h, pixels }
     }
 
     #[test]
@@ -261,10 +227,7 @@ mod tests {
         let l = layout((1915, 1075), (1920, 1080));
         assert_eq!(l.loupe, Rect::new(1785, 923, 110, 132));
         // No room either side: pinned to the top-left.
-        assert_eq!(
-            layout((50, 50), (120, 140)).loupe,
-            Rect::new(0, 0, 110, 132)
-        );
+        assert_eq!(layout((50, 50), (120, 140)).loupe, Rect::new(0, 0, 110, 132));
     }
 
     fn lit(c: &Canvas, r: Rect) -> usize {
@@ -317,10 +280,7 @@ mod tests {
         assert_eq!(at(99, 99), 0xffff_ffff);
         assert_eq!(at(100, 100), 0xff00_1e28);
         assert_eq!(at(10, 228), 0xff00_1e28, "the swatch");
-        assert!(
-            lit(&c, Rect::new(50, 220, 168, 42)) > 80,
-            "the label at scale 2"
-        );
+        assert!(lit(&c, Rect::new(50, 220, 168, 42)) > 80, "the label at scale 2");
     }
 
     #[test]

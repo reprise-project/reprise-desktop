@@ -102,12 +102,7 @@ fn table(page: Page) -> Vec<PickCol> {
 fn rows(page: Page, shown: &[PickCol]) -> Vec<Row<PickCol>> {
     (shown.iter().copied())
         .chain(table(page).into_iter().filter(|c| !shown.contains(c)))
-        .map(|c| Row {
-            id: c,
-            label: c.label(),
-            shown: shown.contains(&c),
-            width: None,
-        })
+        .map(|c| Row { id: c, label: c.label(), shown: shown.contains(&c), width: None })
         .collect()
 }
 
@@ -158,10 +153,7 @@ mod tests {
         );
         assert_eq!(rows.len(), SPECS.len());
         assert_eq!(
-            p.picked()
-                .into_iter()
-                .filter_map(PickCol::proc)
-                .collect::<Vec<_>>(),
+            p.picked().into_iter().filter_map(PickCol::proc).collect::<Vec<_>>(),
             [Column::Name, Column::Memory, Column::Pid]
         );
     }

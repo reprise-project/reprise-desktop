@@ -62,10 +62,7 @@ impl Grid {
         Grid {
             title_px,
             title_baseline: self.title_baseline + more,
-            pad: Insets {
-                top: self.pad.top + more,
-                ..self.pad
-            },
+            pad: Insets { top: self.pad.top + more, ..self.pad },
             ..self
         }
     }
@@ -131,11 +128,7 @@ pub fn step(selected: usize, len: usize, backwards: bool) -> usize {
     if len == 0 {
         return 0;
     }
-    if backwards {
-        (selected + len - 1) % len
-    } else {
-        (selected + 1) % len
-    }
+    if backwards { (selected + len - 1) % len } else { (selected + 1) % len }
 }
 
 /// For the selection box to the next entry, and the title's cross-fade.
@@ -224,11 +217,7 @@ impl SwitcherLayout {
         let rows = shown.div_ceil(COLS).max(1) as i32;
         let (width, well, top) = if preview {
             let well = Rect::new(SIDE, SIDE, PREVIEW_W, PREVIEW_H);
-            (
-                PREVIEW_W + 2 * SIDE,
-                Some(well),
-                well.bottom() + PREVIEW_GAP,
-            )
+            (PREVIEW_W + 2 * SIDE, Some(well), well.bottom() + PREVIEW_GAP)
         } else {
             (WIDTH, None, TOP)
         };
@@ -313,12 +302,7 @@ impl SwitcherLayout {
         if !well_fits(area, grid) {
             return Self::thumbnails(count, selected, area, grid);
         }
-        let rest = Rect::new(
-            area.x,
-            area.y,
-            area.width,
-            area.height - PREVIEW_H - grid.row_gap,
-        );
+        let rest = Rect::new(area.x, area.y, area.width, area.height - PREVIEW_H - grid.row_gap);
         let l = Self::thumbnails(count, selected, rest, grid);
         let p = grid.pad;
         let width = l.rect.width.max(p.left + PREVIEW_W + p.right);
@@ -335,12 +319,7 @@ impl SwitcherLayout {
             cells: l.cells.iter().map(shift).collect(),
             wells: l.wells.iter().map(shift).collect(),
             field: Rect::new(p.left, 0, width - p.left - p.right, p.top),
-            preview: Some(Rect::new(
-                (width - PREVIEW_W) / 2,
-                p.top,
-                PREVIEW_W,
-                PREVIEW_H,
-            )),
+            preview: Some(Rect::new((width - PREVIEW_W) / 2, p.top, PREVIEW_W, PREVIEW_H)),
             ..l
         }
     }
@@ -390,21 +369,14 @@ pub fn well_fits(area: Rect, grid: Grid) -> bool {
 
 /// The entry whose shown cell holds `(x, y)`, from the panel's top-left in the layout's pixels.
 pub fn hit(layout: &SwitcherLayout, x: i32, y: i32) -> Option<usize> {
-    layout
-        .cells
-        .iter()
-        .position(|c| c.contains(x, y))
-        .map(|k| layout.first + k)
+    layout.cells.iter().position(|c| c.contains(x, y)).map(|k| layout.first + k)
 }
 
 /// An `icon_px` square's bottom-right goes `grid.badge` past `picture`'s (device pixels at
 /// `scale`).
 pub fn badge(grid: &Grid, picture: Rect, icon_px: i32, scale: i32) -> (i32, i32) {
     let s = scale.max(1);
-    (
-        picture.right() + grid.badge.0 * s - icon_px,
-        picture.bottom() + grid.badge.1 * s - icon_px,
-    )
+    (picture.right() + grid.badge.0 * s - icon_px, picture.bottom() + grid.badge.1 * s - icon_px)
 }
 
 #[cfg(test)]
@@ -420,33 +392,17 @@ mod tests {
             let plain = SwitcherLayout::thumbnails(n, 0, area, grid);
             let l = SwitcherLayout::thumbnails_with_well(n, 0, area, grid);
             let well = l.preview.expect("the well fits");
-            assert_eq!(
-                well,
-                Rect::new(8, 45, 400, 250),
-                "{n}: under the title band"
-            );
+            assert_eq!(well, Rect::new(8, 45, 400, 250), "{n}: under the title band");
             assert_eq!(l.rect.width, 416, "{n}: as wide as the well and its edges");
-            assert_eq!(
-                l.rect.height,
-                plain.rect.height + 258,
-                "{n}: taller by the well and a gap"
-            );
+            assert_eq!(l.rect.height, plain.rect.height + 258, "{n}: taller by the well and a gap");
             assert!(
                 l.rect.y >= area.y && l.rect.bottom() <= area.bottom(),
                 "{n}: {:?} on the screen",
                 l.rect
             );
-            assert_eq!(
-                l.cells[0].y,
-                well.bottom() + 8,
-                "{n}: the icons a row gap below"
-            );
+            assert_eq!(l.cells[0].y, well.bottom() + 8, "{n}: the icons a row gap below");
             let row = n.min(7) - 1;
-            assert_eq!(
-                l.cells[0].x,
-                l.rect.width - l.cells[row].right(),
-                "{n}: the row centred"
-            );
+            assert_eq!(l.cells[0].x, l.rect.width - l.cells[row].right(), "{n}: the row centred");
             let moved = |a: Rect, b: Rect| (a.x - b.x, a.y - b.y);
             assert_eq!(
                 moved(l.wells[0], plain.wells[0]),
@@ -472,45 +428,21 @@ mod tests {
             };
             for (n, selected) in [(21, 0), (21, 20), (14, 0), (15, 0), (15, 14), (1, 0)] {
                 let l = at(n, selected);
-                assert!(
-                    l.preview.is_some(),
-                    "{h} px, {n} entries on {selected}: a well"
-                );
-                assert!(
-                    l.rect.bottom() <= h,
-                    "{h} px, {n} on {selected}: {:?}",
-                    l.rect
-                );
+                assert!(l.preview.is_some(), "{h} px, {n} entries on {selected}: a well");
+                assert!(l.rect.bottom() <= h, "{h} px, {n} on {selected}: {:?}", l.rect);
             }
-            assert_eq!(
-                at(14, 0).rect,
-                at(15, 0).rect,
-                "{h} px: a full first page alike"
-            );
-            assert_eq!(
-                at(21, 0).rect,
-                at(21, 7).rect,
-                "{h} px: pages of one count alike"
-            );
+            assert_eq!(at(14, 0).rect, at(15, 0).rect, "{h} px: a full first page alike");
+            assert_eq!(at(21, 0).rect, at(21, 7).rect, "{h} px: pages of one count alike");
         }
-        assert!(
-            well_fits(Rect::new(0, 0, 1366, 367), grid),
-            "one row under it"
-        );
-        assert!(
-            !well_fits(Rect::new(0, 0, 1366, 366), grid),
-            "no room for a row under it"
-        );
+        assert!(well_fits(Rect::new(0, 0, 1366, 367), grid), "one row under it");
+        assert!(!well_fits(Rect::new(0, 0, 1366, 366), grid), "no room for a row under it");
     }
 
     #[test]
     fn order_puts_the_desktop_last() {
         let w = ["foot", "notepad"];
         let d = ["Run"];
-        assert_eq!(
-            order(&w, &d, false, Some("Desktop")),
-            ["foot", "Run", "notepad", "Desktop"]
-        );
+        assert_eq!(order(&w, &d, false, Some("Desktop")), ["foot", "Run", "notepad", "Desktop"]);
         assert_eq!(order(&w, &d, true, None), ["Run", "foot", "notepad"]);
     }
 
@@ -551,9 +483,7 @@ mod tests {
         for n in [2, 7, 16, 30] {
             let l = SwitcherLayout::thumbnails(n, n - 1, area, G);
             assert!(
-                l.wells
-                    .iter()
-                    .all(|w| (w.width, w.height) == (lone.width, lone.height)),
+                l.wells.iter().all(|w| (w.width, w.height) == (lone.width, lone.height)),
                 "{n} entries: every well {}x{}",
                 lone.width,
                 lone.height
@@ -585,10 +515,7 @@ mod tests {
         let l = G.sized(Size::Large);
         assert_eq!(l.picture, Rect::new(11, 8, 244, 138));
         assert_eq!(l.cell, (266, 154));
-        assert_eq!(
-            (l.row_gap, l.pad, l.max_cols),
-            (G.row_gap, G.pad, G.max_cols)
-        );
+        assert_eq!((l.row_gap, l.pad, l.max_cols), (G.row_gap, G.pad, G.max_cols));
         let p = SwitcherLayout::thumbnails(21, 1, Rect::new(0, 0, 3440, 1400), l);
         assert_eq!(p.rect.width, 16 + 7 * 266);
         assert_eq!(p.rect.height, 45 + 3 * 154 + 2 * 8 + 8);
@@ -624,11 +551,7 @@ mod tests {
         assert_eq!(hit(&l, 10, 20), None, "title band");
         assert_eq!(hit(&l, 10, 45 + 85 + 2), None, "row gap");
         assert_eq!(hit(&l, 8 + 144 + 1, 138 + 10), Some(8));
-        assert_eq!(
-            hit(&l, 8 + 2 * 144 + 1, 138 + 10),
-            None,
-            "past the last cell"
-        );
+        assert_eq!(hit(&l, 8 + 2 * 144 + 1, 138 + 10), None, "past the last cell");
     }
 
     #[test]
@@ -642,10 +565,7 @@ mod tests {
         assert_eq!(hit(&l, -5, 50), None);
         assert_eq!(hit(&l, 10, 50), Some(0));
         assert_eq!((l.canvas().x, l.canvas().y), (-13, -12));
-        assert_eq!(
-            l.input_area(),
-            Rect::new(13, 12, l.rect.width, l.rect.height)
-        );
+        assert_eq!(l.input_area(), Rect::new(13, 12, l.rect.width, l.rect.height));
         let c = SwitcherLayout::compute(3, 0, Rect::new(0, 0, 1920, 1040), false, TextUnits::ONE);
         assert_eq!(c.input_area(), Rect::new(0, 0, c.rect.width, c.rect.height));
     }
@@ -739,28 +659,16 @@ mod tests {
         let drawn = first.rect(B, 1, ms(t, 40));
         let g = Glide::start(Some(first), B, 'b', ms(t, 40));
         assert_eq!(g.rect(C, 1, ms(t, 40)), drawn, "no jump");
-        assert_eq!(
-            g.rect(C, 1, ms(t, 120)),
-            C,
-            "a whole glide on to the new cell"
-        );
+        assert_eq!(g.rect(C, 1, ms(t, 120)), C, "a whole glide on to the new cell");
         let settled = Glide::start(Some(first), B, 'b', ms(t, 200));
-        assert_eq!(
-            settled.rect(C, 1, ms(t, 200)),
-            B,
-            "a settled glide starts afresh"
-        );
+        assert_eq!(settled.rect(C, 1, ms(t, 200)), B, "a settled glide starts afresh");
     }
 
     #[test]
     fn the_title_cross_fades_and_a_step_keeps_the_title_showing_more() {
         let t = Instant::now();
         let g = Glide::start(None, A, 'a', t);
-        assert_eq!(
-            (g.was(), g.title_level(t)),
-            ('a', 0.0),
-            "the old title alone"
-        );
+        assert_eq!((g.was(), g.title_level(t)), ('a', 0.0), "the old title alone");
         assert_eq!(g.title_level(ms(t, 40)), 0.75);
         assert_eq!(g.title_level(ms(t, 80)), 1.0, "the new title alone");
         // Mostly the new title: it stays as the outgoing one, at the level it showed.

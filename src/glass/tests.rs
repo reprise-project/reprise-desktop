@@ -24,10 +24,7 @@ fn a_square_topped_shape_cuts_only_its_bottom_corners() {
 }
 
 fn fast(on: bool) -> Settings {
-    Settings {
-        fast_drag: on,
-        ..Settings::default()
-    }
+    Settings { fast_drag: on, ..Settings::default() }
 }
 
 fn drag() -> Interaction {
@@ -290,32 +287,17 @@ fn glass_shows_past_a_cover_that_misses_part_of_it() {
 fn a_frames_glass_reads_its_ring_and_not_its_client() {
     let m = reprisekit::theme::Theme::default().metrics;
     let g = FrameGeometry::layout(&m, 400, 300, false, Chrome::WINDOW);
-    let pass = Pass {
-        settings: Settings::default(),
-        ..Pass::default()
-    };
+    let pass = Pass { settings: Settings::default(), ..Pass::default() };
     let at = Point::from((100.0, 50.0));
-    let reads = Reads::of(
-        &frame_pane(&g, CORNER, false),
-        at,
-        (1000, 800).into(),
-        1.0,
-        &pass,
-    );
+    let reads = Reads::of(&frame_pane(&g, CORNER, false), at, (1000, 800).into(), 1.0, &pass);
     let has = |rects: &[Rectangle<i32, Physical>], x: i32, y: i32| {
         rects.iter().any(|r| r.contains((x, y)))
     };
     let c = g.client;
     let (cx, cy) = (100 + c.x + c.width / 2, 50 + c.y + c.height / 2);
     assert!(!has(&reads.needed, cx, cy), "the client's middle");
-    assert!(
-        !has(&reads.reach, cx, cy),
-        "a change there shows in no glass"
-    );
-    assert!(
-        !has(&reads.feeds, cx, cy),
-        "the output's backdrop is not drawn there"
-    );
+    assert!(!has(&reads.reach, cx, cy), "a change there shows in no glass");
+    assert!(!has(&reads.feeds, cx, cy), "the output's backdrop is not drawn there");
     assert!(has(&reads.needed, 100 + g.total.0 / 2, 52), "the caption");
 }
 
@@ -325,10 +307,7 @@ fn a_frames_glass_says_it_reads_beneath_its_ring_as_far_as_its_feed_and_not_its_
     let g = FrameGeometry::layout(&m, 400, 300, false, Chrome::WINDOW);
     let pane = frame_pane(&g, CORNER, false);
     let c = g.client;
-    let middle = Rectangle::new(
-        (c.x + c.width / 2, c.y + c.height / 2).into(),
-        (1, 1).into(),
-    );
+    let middle = Rectangle::new((c.x + c.width / 2, c.y + c.height / 2).into(), (1, 1).into());
     for material in [Material::Frosted, Material::Smoked, Material::Molten] {
         for (quality, scale) in [
             (Quality::Full, 1.0),
@@ -337,10 +316,7 @@ fn a_frames_glass_says_it_reads_beneath_its_ring_as_far_as_its_feed_and_not_its_
             (Quality::Full, 2.0),
         ] {
             let pass = Pass {
-                settings: Settings {
-                    material,
-                    ..Settings::default()
-                },
+                settings: Settings { material, ..Settings::default() },
                 quality,
                 output: (1600, 1200).into(),
                 lead: lead(quality, scale),
@@ -382,10 +358,7 @@ fn a_frames_glass_is_fed_from_past_what_its_blur_reads() {
     for material in [Material::Frosted, Material::Smoked, Material::Molten] {
         for quality in [Quality::Full, Quality::Coarse] {
             let pass = Pass {
-                settings: Settings {
-                    material,
-                    ..Settings::default()
-                },
+                settings: Settings { material, ..Settings::default() },
                 quality,
                 ..Pass::default()
             };
@@ -400,10 +373,7 @@ fn a_frames_glass_is_fed_from_past_what_its_blur_reads() {
                 )
                 .intersection(Rectangle::from_size((1000, 800).into()))
                 .unwrap();
-                assert!(
-                    feed.contains_rect(read),
-                    "{material:?} {quality:?}: {read:?}"
-                );
+                assert!(feed.contains_rect(read), "{material:?} {quality:?}: {read:?}");
             }
         }
     }
@@ -420,10 +390,7 @@ fn test_output() -> Output {
             serial_number: String::new(),
         },
     );
-    let mode = smithay::output::Mode {
-        size: (200, 120).into(),
-        refresh: 60_000,
-    };
+    let mode = smithay::output::Mode { size: (200, 120).into(), refresh: 60_000 };
     o.change_current_state(
         Some(mode),
         Some(Transform::Normal),
@@ -482,10 +449,7 @@ fn glass_over_another_windows_caption_shows_it_blurred_unless_blur_frames_is_off
     };
     assert!(on < 80, "the black caption shows through the glass: {on}");
     let off = red_over_a_caption(false).unwrap();
-    assert!(
-        off > 230,
-        "off, glass shows the white under the caption: {off}"
-    );
+    assert!(off > 230, "off, glass shows the white under the caption: {off}");
 }
 
 #[test]
@@ -508,10 +472,7 @@ fn closed_glass_leaves_the_placed_list_with_blur_frames_off() {
         scene.destroy(chrome);
     }
     let output = test_output();
-    let settings = Settings {
-        blur_frames: false,
-        ..Settings::default()
-    };
+    let settings = Settings { blur_frames: false, ..Settings::default() };
     ctx.begin(&output, settings, Quality::Full, Hold::No);
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     ctx.update_backdrop(&mut renderer, &scene, &output, clear, true);
@@ -625,9 +586,7 @@ impl CustomNode<GlesRenderer> for CaptureNode {
         scale: Scale<f64>,
         _alpha: f32,
     ) -> Vec<CustomElement<GlesRenderer>> {
-        let size = Size::<i32, Logical>::from((20, 20))
-            .to_f64()
-            .to_physical(scale);
+        let size = Size::<i32, Logical>::from((20, 20)).to_f64().to_physical(scale);
         let geometry = Rectangle::new(location, size).to_i32_round();
         let solid = smithay::backend::renderer::element::solid::SolidColorRenderElement::new(
             self.0.clone(),
@@ -656,10 +615,7 @@ fn a_capturing_element_crops_the_outputs_backdrop_only_under_glass() {
     let windows = scene.tree_create(root);
     let _glass = glass_window(&mut scene, &ctx, windows, (10, 10), (80, 50), None);
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        blur_frames: false,
-        ..Settings::default()
-    };
+    let settings = Settings { blur_frames: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let whole = |renderer: &mut GlesRenderer, scene: &DeskScene| {
         ctx.begin(&output, settings, Quality::Full, Hold::No);
@@ -673,19 +629,12 @@ fn a_capturing_element_crops_the_outputs_backdrop_only_under_glass() {
         "one away from the glass leaves the backdrop drawn whole"
     );
     scene.set_position(capture, 30, 20);
-    assert_eq!(
-        whole(&mut renderer, &scene),
-        Some(false),
-        "one under the glass crops it"
-    );
+    assert_eq!(whole(&mut renderer, &scene), Some(false), "one under the glass crops it");
 }
 
 fn test_output_of(w: i32, h: i32) -> Output {
     let o = test_output();
-    let mode = smithay::output::Mode {
-        size: (w, h).into(),
-        refresh: 60_000,
-    };
+    let mode = smithay::output::Mode { size: (w, h).into(), refresh: 60_000 };
     o.change_current_state(Some(mode), None, None, None);
     o
 }
@@ -745,10 +694,7 @@ fn red_at_quality(
     let mut target = crate::offscreen::Target::new(renderer, (320, 200).into(), 1.0).unwrap();
     target.render(renderer, &elements).unwrap();
     let canvas = target.read(renderer).unwrap();
-    points
-        .iter()
-        .map(|&(x, y)| (canvas.pixels[(y * 320 + x) as usize] >> 16) & 0xFF)
-        .collect()
+    points.iter().map(|&(x, y)| (canvas.pixels[(y * 320 + x) as usize] >> 16) & 0xFF).collect()
 }
 
 #[test]
@@ -767,13 +713,9 @@ fn glass_over_other_glass_shows_that_glass_and_not_what_it_covers() {
         let lower = Some((200, 120));
         let _lower = glass_window(&mut scene, &ctx, windows, (20, 20), (200, 120), lower);
         let _upper = glass_window(&mut scene, &ctx, windows, (120, 80), (180, 100), None);
-        let [lower_alone, both] = red_at(
-            &mut renderer,
-            &ctx,
-            &scene,
-            material,
-            &[(60, 50), (170, 110)],
-        )[..] else {
+        let [lower_alone, both] =
+            red_at(&mut renderer, &ctx, &scene, material, &[(60, 50), (170, 110)])[..]
+        else {
             unreachable!()
         };
         // The lift under a frame's glass takes up to 20 levels of red off white.
@@ -805,19 +747,11 @@ fn own_beside_a_bar(maximized: bool) -> usize {
     let chrome = scene.tree_create(window);
     leave_out(&mut scene, chrome);
     let mut frame = Backdrop::new(&ctx);
-    frame.set(
-        &mut scene,
-        &ctx,
-        chrome,
-        Some(frame_pane(&g, CORNER, maximized)),
-    );
+    frame.set(&mut scene, &ctx, chrome, Some(frame_pane(&g, CORNER, maximized)));
     let (_bar, _glass) = glass_window(&mut scene, &ctx, windows, (0, 170), (320, 30), None);
     let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
     ctx.pass.set(Pass {
-        settings: Settings {
-            blur_frames: true,
-            ..Settings::default()
-        },
+        settings: Settings { blur_frames: true, ..Settings::default() },
         ..Pass::default()
     });
     ctx.drawn_beneath(&scene, area, seen, 1.0).len()
@@ -848,10 +782,7 @@ fn the_outputs_blur_reads_only_for_glass_drawn_from_it() {
     let _lower = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     let (area, seen) = (Rectangle::from_size((320, 200).into()), (320, 200).into());
     ctx.pass.set(Pass {
-        settings: Settings {
-            blur_frames: true,
-            ..Settings::default()
-        },
+        settings: Settings { blur_frames: true, ..Settings::default() },
         ..Pass::default()
     });
     let own = ctx.drawn_beneath(&scene, area, seen, 1.0);
@@ -860,11 +791,7 @@ fn the_outputs_blur_reads_only_for_glass_drawn_from_it() {
     assert!(!alone.is_empty());
     let (upper, _upper) = glass_window(&mut scene, &ctx, windows, (100, 60), (120, 80), None);
     let own = ctx.drawn_beneath(&scene, area, seen, 1.0);
-    assert_eq!(
-        own.len(),
-        2,
-        "overlapping glass draws from backdrops of its own"
-    );
+    assert_eq!(own.len(), 2, "overlapping glass draws from backdrops of its own");
     assert_eq!(ctx.reads_on(&scene, area, seen, 1.0, &own), Vec::new());
     scene.destroy(upper);
     let own = ctx.drawn_beneath(&scene, area, seen, 1.0);
@@ -906,11 +833,7 @@ fn a_private_backdrop_of_moving_glass_draws_only_the_texels_it_newly_reads() {
         "moved back: what changed outside its cut meanwhile is drawn"
     );
     let draw = keep_within(&mut kept, &[r(10, 10, 40, 30)], &[], false);
-    assert_eq!(
-        draw,
-        vec![r(10, 10, 40, 30)],
-        "a backdrop not current draws its cut whole"
-    );
+    assert_eq!(draw, vec![r(10, 10, 40, 30)], "a backdrop not current draws its cut whole");
 }
 
 #[test]
@@ -919,10 +842,7 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
     let ago = |s| now.checked_sub(Duration::from_secs(s));
     assert!(!output_sized(None, now, 0), "glass that never moved");
     assert!(output_sized(ago(1), now, 1), "moved a second ago");
-    assert!(
-        !output_sized(ago(3), now, 0),
-        "stopped over two seconds ago"
-    );
+    assert!(!output_sized(ago(3), now, 0), "stopped over two seconds ago");
     assert!(!output_sized(ago(1), now, 2), "two others hold one");
 
     let Ok(mut renderer) = reprisefx::headless::renderer() else {
@@ -963,10 +883,7 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
         still.iter().filter(|s| s.is_some()).count() >= 3,
         "glass beneath other glass draws from a private backdrop: {still:?}"
     );
-    assert!(
-        still.iter().all(|s| *s != Some(true)),
-        "still glass: feed-sized"
-    );
+    assert!(still.iter().all(|s| *s != Some(true)), "still glass: feed-sized");
     for quality in [Quality::Coarse, Quality::Full] {
         red_at_quality(&mut renderer, &ctx, &scene, Material::Frosted, quality, &[]);
         assert_eq!(sized(&ctx), still, "a drag's quality alone moves no glass");
@@ -985,11 +902,7 @@ fn only_moving_glass_draws_from_an_output_sized_backdrop_and_two_at_most() {
     assert_eq!(sized(&ctx), moving, "two still hold one within two seconds");
     ctx.clock.set(Some(now + Duration::from_secs(3)));
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert_eq!(
-        sized(&ctx),
-        still,
-        "stopped for three seconds: feed-sized again"
-    );
+    assert_eq!(sized(&ctx), still, "stopped for three seconds: feed-sized again");
     shift(&mut scene, &[2], 12);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
     let mut one = still.clone();
@@ -1013,10 +926,7 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
     let (upper, _upper) = glass_window(&mut scene, &ctx, windows, (100, 60), (120, 80), None);
     let lower = Rc::as_ptr(&lower.glass);
     let own = |ctx: &GlassCtx| {
-        ctx.beneath
-            .borrow()
-            .get(&("test".into(), lower))
-            .is_some_and(|b| b.reuse.in_use())
+        ctx.beneath.borrow().get(&("test".into(), lower)).is_some_and(|b| b.reuse.in_use())
     };
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
     assert!(own(&ctx), "under the upper glass");
@@ -1046,10 +956,7 @@ fn glass_beneath_other_glass_blurs_a_backdrop_without_the_windows_above_it() {
     );
     scene.set_position(upper, 200, 120);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(
-        !own(&ctx),
-        "past the upper glass's reach the output's backdrop does"
-    );
+    assert!(!own(&ctx), "past the upper glass's reach the output's backdrop does");
 }
 
 #[test]
@@ -1112,21 +1019,9 @@ fn a_change_away_from_glass_is_blurred_once_glass_reads_it() {
     let (mut fresh, spot, window, _glass) = scene_with(&fresh_ctx);
     fresh.set_enabled(spot, true);
     fresh.set_position(window, 210, 0);
-    let fresh = red_at(
-        &mut renderer,
-        &fresh_ctx,
-        &fresh,
-        Material::Frosted,
-        &points,
-    );
-    assert!(
-        moved.iter().any(|&r| r < 200),
-        "the spot shows blurred: {moved:?}"
-    );
-    assert_eq!(
-        moved, fresh,
-        "as blurred as a first frame of the same scene"
-    );
+    let fresh = red_at(&mut renderer, &fresh_ctx, &fresh, Material::Frosted, &points);
+    assert!(moved.iter().any(|&r| r < 200), "the spot shows blurred: {moved:?}");
+    assert_eq!(moved, fresh, "as blurred as a first frame of the same scene");
 }
 
 /// At output pixel `at`.
@@ -1135,9 +1030,8 @@ fn backdrop_red(renderer: &mut GlesRenderer, ctx: &GlassCtx, at: (i32, i32)) -> 
     let mut t = ctx.backdrops.borrow()["test"].texture.clone();
     let size = t.size();
     let fb = renderer.bind(&mut t).unwrap();
-    let mapping = renderer
-        .copy_framebuffer(&fb, Rectangle::from_size(size), Fourcc::Abgr8888)
-        .unwrap();
+    let mapping =
+        renderer.copy_framebuffer(&fb, Rectangle::from_size(size), Fourcc::Abgr8888).unwrap();
     drop(fb);
     let bytes = renderer.map_texture(&mapping).unwrap();
     let (x, y) = (at.0 / 2, at.1 / 2);
@@ -1175,24 +1069,15 @@ fn glass_far_apart_leaves_the_backdrop_between_undrawn() {
     let (window, _glass) = glass_window(&mut scene, &ctx, windows, (0, 0), (320, 20), None);
     let _bar = glass_window(&mut scene, &ctx, windows, (0, 180), (320, 20), None);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (160, 10)) > 230,
-        "under the top glass"
-    );
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (160, 190)) > 230,
-        "under the bottom glass"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (160, 10)) > 230, "under the top glass");
+    assert!(backdrop_red(&mut renderer, &ctx, (160, 190)) > 230, "under the bottom glass");
     assert!(
         backdrop_red(&mut renderer, &ctx, (160, 100)) < 20,
         "between them the backdrop is left clear"
     );
     scene.set_position(window, 0, 90);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (160, 100)) > 230,
-        "glass moved there draws it"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (160, 100)) > 230, "glass moved there draws it");
 }
 
 #[test]
@@ -1209,20 +1094,14 @@ fn the_outputs_backdrop_draws_only_what_its_glass_reads() {
     let windows = scene.tree_create(root);
     let (window, _glass) = glass_window(&mut scene, &ctx, windows, (10, 10), (80, 50), None);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (50, 30)) > 230,
-        "under the glass"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (50, 30)) > 230, "under the glass");
     assert!(
         backdrop_red(&mut renderer, &ctx, (300, 180)) < 20,
         "far from the glass the backdrop is left clear"
     );
     scene.set_position(window, 220, 130);
     red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[]);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (300, 180)) > 230,
-        "glass moved there draws it"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (300, 180)) > 230, "glass moved there draws it");
 }
 
 /// Paints the texel at output pixel `at` black, which no draw of a white scene would: it stays
@@ -1232,13 +1111,9 @@ fn mark_backdrop(renderer: &mut GlesRenderer, ctx: &GlassCtx, at: (i32, i32)) {
     let mut t = ctx.backdrops.borrow()["test"].texture.clone();
     let size = t.size();
     let mut fb = renderer.bind(&mut t).unwrap();
-    let mut frame = renderer
-        .render(&mut fb, (size.w, size.h).into(), Transform::Normal)
-        .unwrap();
+    let mut frame = renderer.render(&mut fb, (size.w, size.h).into(), Transform::Normal).unwrap();
     let texel = Rectangle::new((at.0 / 2, at.1 / 2).into(), (1, 1).into());
-    frame
-        .clear(Color32F::from([0.0, 0.0, 0.0, 1.0]), &[texel])
-        .unwrap();
+    frame.clear(Color32F::from([0.0, 0.0, 0.0, 1.0]), &[texel]).unwrap();
     let _ = frame.finish().unwrap();
 }
 
@@ -1262,10 +1137,7 @@ fn glass_moved_over_a_still_scene_draws_only_the_backdrop_it_newly_reads() {
     let (still, changed) = ((40, 30), (60, 30));
     for at in [still, changed] {
         mark_backdrop(&mut renderer, &ctx, at);
-        assert!(
-            backdrop_red(&mut renderer, &ctx, at) < 20,
-            "marked at {at:?}"
-        );
+        assert!(backdrop_red(&mut renderer, &ctx, at) < 20, "marked at {at:?}");
     }
     scene.set_position(window, 14, 10);
     scene.rect_set_color(spot, [1.0; 4]);
@@ -1296,12 +1168,7 @@ fn a_backdrop_drawn_within_pieces_keeps_each_and_draws_what_they_newly_read() {
     );
     let changes = [r(0, 95, 10, 10), r(100, 20, 10, 10)];
     assert_eq!(
-        sorted(keep_within(
-            &mut kept,
-            &[r(14, 10, 40, 30), bar],
-            &changes,
-            true
-        )),
+        sorted(keep_within(&mut kept, &[r(14, 10, 40, 30), bar], &changes, true)),
         vec![r(50, 10, 4, 30), r(0, 95, 10, 5)],
         "the strip the moved glass uncovers and the change inside the still bar"
     );
@@ -1330,10 +1197,7 @@ fn a_held_frame_leaves_the_backdrop_undrawn_until_the_next_blur() {
     let windows = scene.tree_create(root);
     let _glass = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, scene: &DeskScene, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
@@ -1349,10 +1213,7 @@ fn a_held_frame_leaves_the_backdrop_undrawn_until_the_next_blur() {
     assert!(ctx.any_stale(), "the skipped change waits for a blur");
     assert!(ctx.refresh_stale());
     frame(&mut renderer, &scene, Hold::No);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (70, 60)) < 20,
-        "the next free frame draws the spot"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the next free frame draws the spot");
     assert!(!ctx.any_stale());
 }
 
@@ -1374,10 +1235,7 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
     let windows = scene.tree_create(root);
     let _glass = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, scene: &DeskScene, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
@@ -1397,10 +1255,7 @@ fn a_capture_after_a_held_frame_keeps_the_blur_the_screen_shows() {
     assert!(ctx.refresh_stale());
     assert_eq!(ctx.capture_hold(&output), Hold::No, "the blur is due");
     frame(&mut renderer, &scene, Hold::No);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (70, 60)) < 20,
-        "the capture draws the spot"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the capture draws the spot");
 }
 
 #[test]
@@ -1417,23 +1272,13 @@ fn a_frame_held_for_the_cursor_alone_leaves_nothing_to_blur_later() {
     let windows = scene.tree_create(root);
     let _glass = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
-    for hold in [
-        Hold::No,
-        Hold::Keep(Under::Nothing),
-        Hold::Keep(Under::Nothing),
-    ] {
+    for hold in [Hold::No, Hold::Keep(Under::Nothing), Hold::Keep(Under::Nothing)] {
         ctx.begin(&output, settings, Quality::Full, hold);
         ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, Under::Anywhere);
     }
-    assert!(
-        !ctx.any_stale(),
-        "no reblur frame is owed for a change drawn over the glass"
-    );
+    assert!(!ctx.any_stale(), "no reblur frame is owed for a change drawn over the glass");
 }
 
 #[test]
@@ -1450,29 +1295,17 @@ fn a_frame_held_for_a_commit_away_from_glass_leaves_nothing_to_blur_later() {
     let windows = scene.tree_create(root);
     let _glass = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
         ctx.update_screen_backdrop(renderer, &scene, &output, clear, true, Under::Anywhere);
     };
     frame(&mut renderer, Hold::No);
-    let away = Drawn {
-        r: Rectangle::new((250, 150).into(), (60, 40).into()),
-        window: None,
-    };
+    let away = Drawn { r: Rectangle::new((250, 150).into(), (60, 40).into()), window: None };
     frame(&mut renderer, Hold::Keep(Under::Within(away)));
-    assert!(
-        !ctx.any_stale(),
-        "no reblur frame is owed for a commit outside every glass's reach"
-    );
-    let over = Drawn {
-        r: Rectangle::new((60, 60).into(), (20, 20).into()),
-        window: None,
-    };
+    assert!(!ctx.any_stale(), "no reblur frame is owed for a commit outside every glass's reach");
+    let over = Drawn { r: Rectangle::new((60, 60).into(), (20, 20).into()), window: None };
     frame(&mut renderer, Hold::Keep(Under::Within(over)));
     assert!(ctx.any_stale(), "a commit under the glass waits for a blur");
 }
@@ -1491,33 +1324,22 @@ fn a_frame_held_for_a_commit_in_a_glass_window_owes_a_blur_only_to_other_glass()
     let windows = scene.tree_create(root);
     let (video, _glass) = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, scene: &DeskScene, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
         ctx.update_screen_backdrop(renderer, scene, &output, clear, true, Under::Anywhere);
     };
-    let inside = Drawn {
-        r: Rectangle::new((40, 40).into(), (80, 40).into()),
-        window: Some(video.into()),
-    };
+    let inside =
+        Drawn { r: Rectangle::new((40, 40).into(), (80, 40).into()), window: Some(video.into()) };
     frame(&mut renderer, &scene, Hold::No);
     frame(&mut renderer, &scene, Hold::Keep(Under::Within(inside)));
-    assert!(
-        !ctx.any_stale(),
-        "the window's own glass shows its program at the next blur"
-    );
+    assert!(!ctx.any_stale(), "the window's own glass shows its program at the next blur");
     let (_above, _glass_above) =
         glass_window(&mut scene, &ctx, windows, (100, 30), (120, 80), None);
     frame(&mut renderer, &scene, Hold::No);
     frame(&mut renderer, &scene, Hold::Keep(Under::Within(inside)));
-    assert!(
-        ctx.any_stale(),
-        "glass of another window over the commit waits for a blur"
-    );
+    assert!(ctx.any_stale(), "glass of another window over the commit waits for a blur");
 }
 
 #[test]
@@ -1534,10 +1356,7 @@ fn a_frame_held_for_a_commit_in_its_own_glass_owes_that_glass_a_catch_up() {
     let windows = scene.tree_create(root);
     let (video, _glass) = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     let frame = |renderer: &mut GlesRenderer, hold: Hold| {
         ctx.begin(&output, settings, Quality::Full, hold);
@@ -1576,31 +1395,20 @@ fn a_capture_of_a_screen_that_owes_a_catch_up_leaves_it_owed() {
     let windows = scene.tree_create(root);
     let (video, _glass) = glass_window(&mut scene, &ctx, windows, (20, 20), (120, 80), None);
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
-    let inside = Drawn {
-        r: Rectangle::new((40, 40).into(), (80, 40).into()),
-        window: Some(video.into()),
-    };
+    let inside =
+        Drawn { r: Rectangle::new((40, 40).into(), (80, 40).into()), window: Some(video.into()) };
     for hold in [Hold::No, Hold::Keep(Under::Within(inside))] {
         ctx.begin(&output, settings, Quality::Full, hold);
         ctx.update_screen_backdrop(&mut renderer, &scene, &output, clear, true, Under::Anywhere);
     }
-    assert!(
-        ctx.owes(&output),
-        "the held frame owes its window's glass a catch-up"
-    );
+    assert!(ctx.owes(&output), "the held frame owes its window's glass a catch-up");
     let hold = ctx.capture_hold(&output);
     assert_eq!(hold, Hold::No, "the capture draws the program as it is");
     ctx.begin(&output, settings, Quality::Full, hold);
     ctx.update_copy_backdrop(&mut renderer, &scene, &output, clear, true);
-    assert!(
-        ctx.take_owed(&output),
-        "the screen still owes it after the capture"
-    );
+    assert!(ctx.take_owed(&output), "the screen still owes it after the capture");
 }
 
 #[test]
@@ -1609,10 +1417,7 @@ fn glass_missing_from_the_elements_counts_as_shown() {
     let glass = solid(10, 10, 100, 40, 0.5);
     let made = [glass.id().clone()];
     assert!(shows_glass(&made, &[solid(0, 0, 200, 200, 1.0)], s));
-    assert!(
-        !shows_glass(&[], &[solid(0, 0, 200, 200, 1.0)], s),
-        "no glass at all"
-    );
+    assert!(!shows_glass(&[], &[solid(0, 0, 200, 200, 1.0)], s), "no glass at all");
 }
 
 #[test]
@@ -1631,10 +1436,7 @@ fn a_private_backdrop_outlives_its_use_for_a_while_without_being_drawn_from() {
     );
     let later = start + 2 * KEEP_IDLE;
     reuse.drawn(later);
-    assert!(
-        reuse.in_use() && reuse.kept(later + KEEP_IDLE),
-        "a use starts the time again"
-    );
+    assert!(reuse.in_use() && reuse.kept(later + KEEP_IDLE), "a use starts the time again");
 }
 
 #[derive(Clone, Copy)]
@@ -1691,26 +1493,15 @@ fn lay(l: &Layout) -> Laid {
     if l.lower_on_top {
         scene.raise_to_top(lower.0);
     }
-    Laid {
-        scene,
-        ctx,
-        stripe,
-        patch,
-        lower,
-        upper,
-    }
+    Laid { scene, ctx, stripe, patch, lower, upper }
 }
 
 fn frame(renderer: &mut GlesRenderer, laid: &Laid, material: Material) -> Vec<u32> {
     let output = test_output_of(640, 200);
-    let settings = Settings {
-        material,
-        ..Settings::default()
-    };
+    let settings = Settings { material, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     laid.ctx.begin(&output, settings, Quality::Full, Hold::No);
-    laid.ctx
-        .update_backdrop(renderer, &laid.scene, &output, clear, true);
+    laid.ctx.update_backdrop(renderer, &laid.scene, &output, clear, true);
     let elements = laid.scene.render_elements_for(renderer, &output);
     let mut target = crate::offscreen::Target::new(renderer, (640, 200).into(), 1.0).unwrap();
     target.render(renderer, &elements).unwrap();
@@ -1739,22 +1530,17 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
         ("the upper dragged", |l| l.upper = (110, 56)),
         ("dragged on", |l| l.upper = (124, 64)),
         ("off the lower glass", |l| l.upper = (460, 60)),
-        ("the stripe beneath changed while apart", |l| {
-            l.stripe = [0.1, 0.7, 0.1, 1.0]
-        }),
+        ("the stripe beneath changed while apart", |l| l.stripe = [0.1, 0.7, 0.1, 1.0]),
         ("back over it", |l| l.upper = (110, 56)),
         ("the lower raised", |l| l.lower_on_top = true),
         ("the upper resized", |l| l.upper_size = (120, 90)),
         ("Molten", |l| l.material = Material::Molten),
         ("the lower moved", |l| l.lower = (60, 30)),
         ("Frosted again", |l| l.material = Material::Frosted),
-        (
-            "both still for 3 s, the patch moved just below the lower",
-            |l| {
-                l.idle = 3;
-                l.patch = (20, 145);
-            },
-        ),
+        ("both still for 3 s, the patch moved just below the lower", |l| {
+            l.idle = 3;
+            l.patch = (20, 145);
+        }),
         ("a patch far from both moved", |l| l.patch = (540, 10)),
         ("both moved where the patch was", |l| {
             l.lower = (470, 100);
@@ -1770,11 +1556,7 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
         s.set_position(live.patch, l.patch.0, l.patch.1);
         s.set_position(live.lower.0, l.lower.0, l.lower.1);
         s.set_position(live.upper.0, l.upper.0, l.upper.1);
-        let top = if l.lower_on_top {
-            live.lower.0
-        } else {
-            live.upper.0
-        };
+        let top = if l.lower_on_top { live.lower.0 } else { live.upper.0 };
         s.raise_to_top(top);
         let pane = Some(sheet_pane(l.upper_size, &[]));
         live.upper.1.set(s, &live.ctx, live.upper.2, pane);
@@ -1792,10 +1574,7 @@ fn glass_over_glass_draws_each_frame_as_a_fresh_start_would() {
             .filter(|(_, (a, b))| a != b)
             .map(|(i, (a, b))| (i % 640, i / 640, format!("{a:08x} {b:08x}")))
             .collect();
-        assert!(
-            differ.is_empty(),
-            "{what}: pixels unlike a fresh start's: {differ:?}"
-        );
+        assert!(differ.is_empty(), "{what}: pixels unlike a fresh start's: {differ:?}");
     }
 }
 
@@ -1818,10 +1597,7 @@ fn an_output_that_stops_rendering_drops_the_private_backdrops_not_drawn_from() {
     let mut live = lay(&l);
     frame(&mut renderer, &live, l.material);
     let covered = live.ctx.beneath.borrow().len();
-    assert!(
-        covered > 0,
-        "glass over glass draws from a private backdrop"
-    );
+    assert!(covered > 0, "glass over glass draws from a private backdrop");
     let output = test_output_of(640, 200);
     live.ctx.output_stopped(&output);
     assert_eq!(
@@ -1832,16 +1608,9 @@ fn an_output_that_stops_rendering_drops_the_private_backdrops_not_drawn_from() {
     l.upper = (460, 60);
     live.scene.set_position(live.upper.0, l.upper.0, l.upper.1);
     frame(&mut renderer, &live, l.material);
-    assert_eq!(
-        live.ctx.beneath.borrow().len(),
-        covered,
-        "kept unused while rendering"
-    );
+    assert_eq!(live.ctx.beneath.borrow().len(), covered, "kept unused while rendering");
     live.ctx.output_stopped(&output);
-    assert!(
-        live.ctx.beneath.borrow().is_empty(),
-        "dropped once its output stops"
-    );
+    assert!(live.ctx.beneath.borrow().is_empty(), "dropped once its output stops");
 }
 
 #[test]
@@ -1889,26 +1658,16 @@ fn glass_kept_while_hidden_resumes_its_private_backdrop_in_a_new_tree() {
     let glass = Rc::as_ptr(&live.upper.1.glass);
     let texture = |live: &Laid| {
         let kept = live.ctx.beneath.borrow();
-        kept.iter()
-            .find(|((_, g), _)| *g == glass)
-            .map(|(_, b)| b.backdrop.texture.tex_id())
+        kept.iter().find(|((_, g), _)| *g == glass).map(|(_, b)| b.backdrop.texture.tex_id())
     };
-    let listed = |live: &Laid| {
-        live.ctx
-            .glasses
-            .borrow()
-            .iter()
-            .filter(|g| g.as_ptr() == glass)
-            .count()
-    };
+    let listed =
+        |live: &Laid| live.ctx.glasses.borrow().iter().filter(|g| g.as_ptr() == glass).count();
     frame(&mut renderer, &live, l.material);
     let first = texture(&live).expect("the upper glass draws from a private backdrop");
     assert_eq!(listed(&live), 1);
 
     let pane = Some(sheet_pane(l.upper_size, &[]));
-    live.upper
-        .1
-        .set(&mut live.scene, &live.ctx, live.upper.2, None);
+    live.upper.1.set(&mut live.scene, &live.ctx, live.upper.2, None);
     live.scene.destroy(live.upper.0);
     frame(&mut renderer, &live, l.material);
     assert_eq!(listed(&live), 0, "hidden glass is not listed");
@@ -1946,18 +1705,10 @@ fn what_lies_in_the_overlay_layer_does_not_blur_into_glass_beneath_it() {
     glass.set(&mut scene, &ctx, bar, Some(sheet_pane((280, 120), &[])));
     let ghost = scene.rect_create(layers.overlay, (40, 40), [0.0, 0.0, 0.0, 1.0]);
     scene.set_position(ghost, 140, 60);
-    let red = red_at(
-        &mut renderer,
-        &ctx,
-        &scene,
-        Material::Frosted,
-        &[(160, 80), (134, 80), (40, 80)],
-    );
+    let red =
+        red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[(160, 80), (134, 80), (40, 80)]);
     assert_eq!(red[0], 0, "the drag image shows");
-    assert_eq!(
-        red[1], red[2],
-        "no halo: the glass beside it reads as the glass far from it"
-    );
+    assert_eq!(red[1], red[2], "no halo: the glass beside it reads as the glass far from it");
 }
 
 /// The red channel just left of a black|white edge under glass at `opacity`, and how much glass the
@@ -1995,15 +1746,9 @@ fn glass_in_a_faded_tree_blurs_in_proportion_to_the_trees_opacity() {
             let (half, _) = faded_edge(material, 0.5, over_glass).unwrap();
             let (bare, _) = faded_edge(material, 0.0, over_glass).unwrap();
             let what = format!("{material:?}, over glass {over_glass}");
-            assert!(
-                blurred > bare,
-                "{what}: the glass blurs white into the black"
-            );
+            assert!(blurred > bare, "{what}: the glass blurs white into the black");
             let mid = (blurred + bare) / 2;
-            assert!(
-                half.abs_diff(mid) <= 2,
-                "{what}: at 0.5 the edge is halfway, {mid}: {half}"
-            );
+            assert!(half.abs_diff(mid) <= 2, "{what}: at 0.5 the edge is halfway, {mid}: {half}");
         }
     }
 }
@@ -2021,10 +1766,7 @@ fn glass_in_a_tree_at_opacity_0_makes_no_element() {
 #[test]
 fn only_a_coarse_frame_that_holds_nothing_trails() {
     assert!(trails(Quality::Coarse, Hold::No));
-    assert!(
-        !trails(Quality::Full, Hold::No),
-        "no drag, or fast_drag off"
-    );
+    assert!(!trails(Quality::Full, Hold::No), "no drag, or fast_drag off");
     assert!(
         !trails(Quality::Coarse, Hold::Keep(Under::Anywhere)),
         "a held frame keeps its blur as before"
@@ -2054,10 +1796,7 @@ struct Screen {
 }
 
 fn trail_settings() -> Settings {
-    Settings {
-        streaks: false,
-        ..Settings::default()
-    }
+    Settings { streaks: false, ..Settings::default() }
 }
 
 fn screen_frame(
@@ -2121,10 +1860,7 @@ fn a_trailing_frame_shows_the_last_picture_and_blurs_the_change_after_it() {
     let output = test_output_of(320, 200);
     let at = [(70, 60)];
     let first = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &at);
-    assert!(
-        !first.late,
-        "a drag's frame with no picture yet draws its glass first"
-    );
+    assert!(!first.late, "a drag's frame with no picture yet draws its glass first");
     let texture = ctx.backdrops.borrow()["test"].texture.tex_id();
     let picture = shown_picture(&ctx);
     scene.set_enabled(spot, true);
@@ -2132,16 +1868,9 @@ fn a_trailing_frame_shows_the_last_picture_and_blurs_the_change_after_it() {
     assert!(late.late, "a drag's frame trails");
     assert_eq!(late.red, first.red, "it shows the picture as it was");
     assert!(late.changed, "the update after it blurred the spot");
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (70, 60)) < 20,
-        "the spot is in the backdrop"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the spot is in the backdrop");
     let next = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &at);
-    assert!(
-        next.red[0] < first.red[0],
-        "the next frame shows it: {:?}",
-        next.red
-    );
+    assert!(next.red[0] < first.red[0], "the next frame shows it: {:?}", next.red);
     assert!(!next.changed, "nothing changed since: no frame is asked");
     assert_eq!(
         ctx.backdrops.borrow()["test"].texture.tex_id(),
@@ -2168,10 +1897,7 @@ fn a_late_update_that_fails_to_draw_asks_one_fresh_frame() {
     );
     // What redraw leaves behind on a GL error.
     ctx.backdrops.borrow_mut().get_mut("test").unwrap().drawn = false;
-    assert!(
-        ctx.reads_changed(&scene, &output, &before),
-        "an undrawn backdrop asks a retry frame"
-    );
+    assert!(ctx.reads_changed(&scene, &output, &before), "an undrawn backdrop asks a retry frame");
     let retry = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
     assert!(
         !retry.late && !retry.changed,
@@ -2192,47 +1918,26 @@ fn the_frame_after_a_drag_draws_fresh_glass() {
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
     scene.set_position(window, 30, 24);
     let started = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(
-        !started.late,
-        "the drag's first frame draws its glass first: the full blur read less"
-    );
+    assert!(!started.late, "the drag's first frame draws its glass first: the full blur read less");
     scene.set_position(window, 40, 28);
     scene.set_enabled(spot, true);
-    let last = screen_frame(
-        &mut renderer,
-        &ctx,
-        &scene,
-        &output,
-        Quality::Coarse,
-        &points,
-    );
+    let last = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &points);
     assert!(last.late, "the drag's next frame trails");
     let ended = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &points);
-    assert!(
-        !ended.late,
-        "the frame after the drag draws its glass first"
-    );
+    assert!(!ended.late, "the frame after the drag draws its glass first");
     let fresh_ctx = GlassCtx::new();
     let (mut fresh, spot, window, _glass) = spot_under_glass(&fresh_ctx);
     fresh.set_position(window, 40, 28);
     fresh.set_enabled(spot, true);
-    let fresh = screen_frame(
-        &mut renderer,
-        &fresh_ctx,
-        &fresh,
-        &output,
-        Quality::Full,
-        &points,
-    );
+    let fresh = screen_frame(&mut renderer, &fresh_ctx, &fresh, &output, Quality::Full, &points);
     assert_ne!(last.red, fresh.red, "the drag's last frame trailed");
     assert_eq!(ended.red, fresh.red, "as a first frame of the same scene");
 }
 
 fn private_textures(ctx: &GlassCtx) -> Vec<(u32, Size<i32, Physical>)> {
     let beneath = ctx.beneath.borrow();
-    let mut out: Vec<_> = (beneath.values())
-        .map(|b| (b.backdrop.texture.tex_id(), b.backdrop.key.0))
-        .collect();
+    let mut out: Vec<_> =
+        (beneath.values()).map(|b| (b.backdrop.texture.tex_id(), b.backdrop.key.0)).collect();
     out.sort_by_key(|t| t.0);
     out
 }
@@ -2257,24 +1962,12 @@ fn a_drag_starting_and_ending_keeps_the_private_backdrops_of_still_glass() {
         );
         screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
         let still = private_textures(&ctx);
-        assert_eq!(
-            still.len(),
-            2,
-            "scale {scale}: each glass draws from its own backdrop"
-        );
+        assert_eq!(still.len(), 2, "scale {scale}: each glass draws from its own backdrop");
         screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
         screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-        assert_eq!(
-            private_textures(&ctx),
-            still,
-            "scale {scale}: the drag's start makes none"
-        );
+        assert_eq!(private_textures(&ctx), still, "scale {scale}: the drag's start makes none");
         screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
-        assert_eq!(
-            private_textures(&ctx),
-            still,
-            "scale {scale}: nor does its end"
-        );
+        assert_eq!(private_textures(&ctx), still, "scale {scale}: nor does its end");
     }
 }
 
@@ -2294,19 +1987,10 @@ fn a_new_size_scale_or_look_updates_the_picture_before_the_frame() {
     };
     assert!(!shows_last(&output, settings), "no picture yet");
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(
-        shows_last(&output, settings),
-        "the same output and settings show the last picture"
-    );
-    let scheme = Settings {
-        color: reprisekit::theme::Color::rgb(200, 40, 40),
-        ..settings
-    };
+    assert!(shows_last(&output, settings), "the same output and settings show the last picture");
+    let scheme = Settings { color: reprisekit::theme::Color::rgb(200, 40, 40), ..settings };
     assert!(!shows_last(&output, scheme), "another colour");
-    let blur = Settings {
-        blur: settings.blur % 5 + 1,
-        ..settings
-    };
+    let blur = Settings { blur: settings.blur % 5 + 1, ..settings };
     assert!(!shows_last(&output, blur), "another blur");
     let wider = test_output_of(400, 200);
     assert!(!shows_last(&wider, settings), "another size");
@@ -2330,26 +2014,14 @@ fn a_coarse_pass_draws_the_backdrop_a_lead_past_what_its_glass_reads() {
         quality: Quality::Coarse,
         ..Pass::default()
     };
-    let feed = Reads::of(
-        &sheet_pane((120, 80), &[]),
-        (20.0, 20.0).into(),
-        pass.output,
-        1.0,
-        &pass,
-    )
-    .feed
-    .unwrap();
+    let feed = Reads::of(&sheet_pane((120, 80), &[]), (20.0, 20.0).into(), pass.output, 1.0, &pass)
+        .feed
+        .unwrap();
     let past = (feed.loc.x + feed.size.w + LATE_LEAD / 2, 60);
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Full, &[]);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, past) < 20,
-        "a full pass leaves {past:?} clear"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, past) < 20, "a full pass leaves {past:?} clear");
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(
-        backdrop_red(&mut renderer, &ctx, past) > 230,
-        "a coarse pass draws it"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, past) > 230, "a coarse pass draws it");
 }
 
 /// During a drag, as `capture::render_scene_into` makes it.
@@ -2375,23 +2047,13 @@ fn a_capture_between_trailing_frames_of_a_still_drag_changes_no_picture() {
     let private = |ctx: &GlassCtx| ctx.beneath.borrow()[&lower].backdrop.texture.tex_id();
     screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
     let first = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(
-        first.late && !first.changed,
-        "a still drag trails and changes nothing"
-    );
+    assert!(first.late && !first.changed, "a still drag trails and changes nothing");
     let texture = private(&ctx);
     capture_update(&mut renderer, &ctx, &scene, &output);
     let next = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
     assert!(next.late, "the frame after the capture trails");
-    assert!(
-        !next.changed,
-        "the capture read what the screen reads: no frame is asked"
-    );
-    assert_eq!(
-        private(&ctx),
-        texture,
-        "the lower glass keeps its private backdrop"
-    );
+    assert!(!next.changed, "the capture read what the screen reads: no frame is asked");
+    assert_eq!(private(&ctx), texture, "the lower glass keeps its private backdrop");
 }
 
 /// 320x200, with its left edge at `x`.
@@ -2406,10 +2068,7 @@ fn test_output_at(name: &str, x: i32) -> Output {
             serial_number: String::new(),
         },
     );
-    let mode = smithay::output::Mode {
-        size: (320, 200).into(),
-        refresh: 60_000,
-    };
+    let mode = smithay::output::Mode { size: (320, 200).into(), refresh: 60_000 };
     o.change_current_state(
         Some(mode),
         Some(Transform::Normal),
@@ -2533,28 +2192,15 @@ fn hidden_glass_neither_trails_nor_draws_its_backdrop() {
     assert!(hiding.late, "the frame that covers the glass trails");
     scene.set_enabled(spot, true);
     let hidden = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[]);
-    assert!(
-        !hidden.late && !hidden.changed,
-        "covered glass does not trail"
-    );
+    assert!(!hidden.late && !hidden.changed, "covered glass does not trail");
     assert!(
         backdrop_red(&mut renderer, &ctx, (70, 60)) > 230,
         "the spot under covered glass is not drawn"
     );
     scene.set_enabled(cover, false);
-    let shown = screen_frame(
-        &mut renderer,
-        &ctx,
-        &scene,
-        &output,
-        Quality::Coarse,
-        &[(70, 60)],
-    );
+    let shown = screen_frame(&mut renderer, &ctx, &scene, &output, Quality::Coarse, &[(70, 60)]);
     assert!(!shown.late, "glass shown again draws first");
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (70, 60)) < 20,
-        "the spot is drawn once glass shows"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (70, 60)) < 20, "the spot is drawn once glass shows");
 }
 
 #[test]
@@ -2572,19 +2218,10 @@ fn glass_past_what_the_last_update_drew_draws_first() {
     };
     frame(&scene, &mut renderer);
     scene.set_position(window, 20 + LATE_LEAD / 2, 20);
-    assert!(
-        frame(&scene, &mut renderer),
-        "a move inside the lead trails"
-    );
+    assert!(frame(&scene, &mut renderer), "a move inside the lead trails");
     scene.set_position(window, 20 + LATE_LEAD / 2 + LATE_LEAD + 8, 20);
-    assert!(
-        !frame(&scene, &mut renderer),
-        "a move past the lead draws first"
-    );
-    assert!(
-        frame(&scene, &mut renderer),
-        "and the next frame trails again"
-    );
+    assert!(!frame(&scene, &mut renderer), "a move past the lead draws first");
+    assert!(frame(&scene, &mut renderer), "and the next frame trails again");
     let _new = glass_window(&mut scene, &ctx, windows, (10, 140), (60, 40), None);
     assert!(!frame(&scene, &mut renderer), "new glass draws first");
 }
@@ -2603,19 +2240,9 @@ fn a_late_change_past_the_glass_but_inside_the_lead_asks_no_frame() {
         quality: Quality::Coarse,
         ..Pass::default()
     };
-    let reads = Reads::of(
-        &sheet_pane((120, 80), &[]),
-        (20.0, 20.0).into(),
-        pass.output,
-        1.0,
-        &pass,
-    );
-    let reach = reads
-        .reach
-        .iter()
-        .map(|r| r.loc.x + r.size.w)
-        .max()
-        .unwrap();
+    let reads =
+        Reads::of(&sheet_pane((120, 80), &[]), (20.0, 20.0).into(), pass.output, 1.0, &pass);
+    let reach = reads.reach.iter().map(|r| r.loc.x + r.size.w).max().unwrap();
     // Moved inside the cut: one shown, hidden or moved into it damages all those behind it.
     let beside = scene.tree_create(scene.root());
     scene.set_position(beside, reach + 4, 20);
@@ -2631,11 +2258,7 @@ fn a_late_change_past_the_glass_but_inside_the_lead_asks_no_frame() {
         backdrop_red(&mut renderer, &ctx, (reach + 8, 64)) < 20,
         "the late update draws the change past the glass's reach"
     );
-    assert_ne!(
-        ctx.source.borrow().as_ref().map(Source::version),
-        version,
-        "and blurs it"
-    );
+    assert_ne!(ctx.source.borrow().as_ref().map(Source::version), version, "and blurs it");
     assert!(!late.changed, "no glass reads it: no frame is asked");
 }
 
@@ -2673,29 +2296,19 @@ fn a_layer_surfaces_ring_of_glass_shows_the_backdrop_and_its_hole_shows_the_surf
     );
     let mut glass = Backdrop::new(&ctx);
     glass.set(&mut scene, &ctx, glass_tree, pane);
-    let [ring, hole] = red_at(
-        &mut renderer,
-        &ctx,
-        &scene,
-        Material::Frosted,
-        &[(64, 100), (160, 100)],
-    )[..] else {
+    let [ring, hole] =
+        red_at(&mut renderer, &ctx, &scene, Material::Frosted, &[(64, 100), (160, 100)])[..]
+    else {
         unreachable!()
     };
-    assert!(
-        ring > 200,
-        "the ring shows the white desktop, not the surface: {ring}"
-    );
+    assert!(ring > 200, "the ring shows the white desktop, not the surface: {ring}");
     assert!(hole < 30, "the hole shows the black surface: {hole}");
 }
 
 /// With the blur unheld, asked for by `under` alone.
 fn asked_frame(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene, under: Under) {
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     ctx.begin(&output, settings, Quality::Full, Hold::No);
     ctx.update_screen_backdrop(renderer, scene, &output, clear, true, under);
@@ -2739,10 +2352,7 @@ fn a_commit_no_glass_reads_leaves_the_backdrop_and_one_in_a_glass_or_its_margin_
     );
     scene.set_enabled(spot, false);
     asked_frame(&mut renderer, &ctx, &scene, drew(60, 40, 20, 20, None));
-    assert!(
-        backdrop_red(&mut renderer, &ctx, (70, 50)) > 230,
-        "a commit under the glass draws it"
-    );
+    assert!(backdrop_red(&mut renderer, &ctx, (70, 50)) > 230, "a commit under the glass draws it");
 }
 
 /// Window-local, in the glass of [`holed_window`].
@@ -2786,12 +2396,7 @@ fn a_windows_own_glass_reads_what_the_window_draws_only_outside_its_client() {
     let (window, _glass) = holed_window(&mut scene, &ctx, windows, (10, 10), CLIENT);
     asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
     scene.set_enabled(spot, true);
-    asked_frame(
-        &mut renderer,
-        &ctx,
-        &scene,
-        drew(20, 40, 160, 100, Some(window)),
-    );
+    asked_frame(&mut renderer, &ctx, &scene, drew(20, 40, 160, 100, Some(window)));
     assert!(
         backdrop_red(&mut renderer, &ctx, (30, 30)) > 230,
         "the window drawing in its client leaves its own glass's backdrop as it was"
@@ -2802,12 +2407,7 @@ fn a_windows_own_glass_reads_what_the_window_draws_only_outside_its_client() {
         "another window drawing there draws it"
     );
     scene.set_enabled(spot, false);
-    asked_frame(
-        &mut renderer,
-        &ctx,
-        &scene,
-        drew(20, 30, 160, 110, Some(window)),
-    );
+    asked_frame(&mut renderer, &ctx, &scene, drew(20, 30, 160, 110, Some(window)));
     assert!(
         backdrop_red(&mut renderer, &ctx, (30, 30)) > 230,
         "the window drawing past its client onto its glass draws it"
@@ -2896,29 +2496,16 @@ fn a_held_frame_owes_a_windows_own_glass_only_what_it_draws_outside_its_client()
     let (window, _glass) = holed_window(&mut scene, &ctx, windows, (10, 10), CLIENT);
     let output = test_output_of(320, 200);
     asked_frame(&mut renderer, &ctx, &scene, Under::Anywhere);
-    held_frame(
-        &mut renderer,
-        &ctx,
-        &scene,
-        drew(20, 40, 160, 100, Some(window)),
-    );
+    held_frame(&mut renderer, &ctx, &scene, drew(20, 40, 160, 100, Some(window)));
     assert!(!ctx.owes(&output), "drawing in its client owes nothing");
-    held_frame(
-        &mut renderer,
-        &ctx,
-        &scene,
-        drew(20, 30, 160, 110, Some(window)),
-    );
+    held_frame(&mut renderer, &ctx, &scene, drew(20, 30, 160, 110, Some(window)));
     assert!(ctx.owes(&output), "drawing past its client owes its glass");
 }
 
 /// Asked for by `under` alone.
 fn held_frame(renderer: &mut GlesRenderer, ctx: &GlassCtx, scene: &DeskScene, under: Under) {
     let output = test_output_of(320, 200);
-    let settings = Settings {
-        streaks: false,
-        ..Settings::default()
-    };
+    let settings = Settings { streaks: false, ..Settings::default() };
     let clear = Color32F::from([0.0, 0.0, 0.0, 1.0]);
     ctx.begin(&output, settings, Quality::Full, Hold::Keep(under));
     ctx.update_screen_backdrop(renderer, scene, &output, clear, true, under);
@@ -2968,12 +2555,7 @@ fn commit_frame_after(left: Left) -> Option<bool> {
         backdrop_red(&mut renderer, &ctx, (70, 50)) > 230,
         "the held frame leaves the change undrawn"
     );
-    asked_frame(
-        &mut renderer,
-        &ctx,
-        &scene,
-        drew(250, 150, 60, 40, Some(window)),
-    );
+    asked_frame(&mut renderer, &ctx, &scene, drew(250, 150, 60, 40, Some(window)));
     Some(backdrop_red(&mut renderer, &ctx, (70, 50)) < 20)
 }
 
@@ -3038,17 +2620,12 @@ fn a_drag_that_stops_leaves_no_glass_waiting_for_a_blur() {
             stale.push(i);
         }
     }
-    assert!(
-        stale.is_empty(),
-        "the blur after frames {stale:?} left glass behind"
-    );
+    assert!(stale.is_empty(), "the blur after frames {stale:?} left glass behind");
 }
 
 /// Each is three textures of its size at the full blur.
 fn private_bytes(ctx: &GlassCtx) -> i64 {
-    (private_textures(ctx).iter())
-        .map(|(_, s)| 3 * 4 * i64::from(s.w) * i64::from(s.h))
-        .sum()
+    (private_textures(ctx).iter()).map(|(_, s)| 3 * 4 * i64::from(s.w) * i64::from(s.h)).sum()
 }
 
 /// `asked`: the frame's hold, and what asked for it.
@@ -3131,21 +2708,8 @@ fn heap(cover_shown: bool, cover_at: (i32, i32)) -> Heap {
     scene.set_position(cover, cover_at.0, cover_at.1);
     scene.set_enabled(cover, cover_shown);
     let bars = scene.tree_create(root);
-    glass.push(glass_window(
-        &mut scene,
-        &ctx,
-        bars,
-        (0, 510),
-        (960, 30),
-        None,
-    ));
-    Heap {
-        ctx,
-        scene,
-        output,
-        cover,
-        _glass: glass,
-    }
+    glass.push(glass_window(&mut scene, &ctx, bars, (0, 510), (960, 30), None));
+    Heap { ctx, scene, output, cover, _glass: glass }
 }
 
 #[test]
@@ -3185,10 +2749,8 @@ fn a_window_moved_off_glass_shows_that_glass_as_a_first_frame_does() {
     let mut h = heap(true, (0, 0));
     screen_pixels(r, &h.ctx, &h.scene, &h.output, NOW);
     // A step may uncover a strip of every window, of some or of none.
-    let commit = Under::Within(Drawn {
-        r: Rectangle::new((900, 0).into(), (4, 4).into()),
-        window: None,
-    });
+    let commit =
+        Under::Within(Drawn { r: Rectangle::new((900, 0).into(), (4, 4).into()), window: None });
     for (x, how) in [
         (130, NOW),
         (0, NOW),
@@ -3324,10 +2886,7 @@ fn a_commit_over_glass_it_hides_blurs_nothing() {
     };
     let mut h = heap(true, (0, 0));
     screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, NOW);
-    let over = Drawn {
-        r: Rectangle::new((200, 150).into(), (100, 60).into()),
-        window: None,
-    };
+    let over = Drawn { r: Rectangle::new((200, 150).into(), (100, 60).into()), window: None };
     let readers = |h: &Heap| h.ctx.readers(&h.scene, &h.output, over);
     assert_eq!(readers(&h), Readers::Nobody);
     h.scene.set_enabled(h.cover, false);
@@ -3352,16 +2911,8 @@ fn hidden_glass_drops_its_backdrop_while_only_commits_ask_for_frames() {
         r: Rectangle::new((200, 150).into(), (100, 60).into()),
         window: None,
     });
-    h.ctx
-        .clock
-        .set(Some(start + KEEP_IDLE + Duration::from_millis(1)));
-    screen_pixels(
-        &mut renderer,
-        &h.ctx,
-        &h.scene,
-        &h.output,
-        (Hold::No, video),
-    );
+    h.ctx.clock.set(Some(start + KEEP_IDLE + Duration::from_millis(1)));
+    screen_pixels(&mut renderer, &h.ctx, &h.scene, &h.output, (Hold::No, video));
     assert_eq!(private_bytes(&h.ctx), 0);
 }
 
@@ -3374,26 +2925,12 @@ fn a_strip_is_the_feeds_bounds_on_a_grid_and_only_where_it_halves_a_large_output
     let bar = r(0, 984, 1920, 96);
     assert_eq!(of(&[bar], (1920, 1080), 2), Some(r(0, 936, 1920, 144)));
     let menu = r(0, 700, 430, 380);
-    assert_eq!(
-        of(&[bar, menu], (1920, 1080), 2),
-        Some(r(0, 648, 1920, 432))
-    );
+    assert_eq!(of(&[bar, menu], (1920, 1080), 2), Some(r(0, 648, 1920, 432)));
     let side = r(1800, 0, 120, 1080);
     assert_eq!(of(&[side], (1920, 1080), 2), Some(r(1800, 0, 120, 1080)));
-    assert_eq!(
-        of(&[r(500, 300, 100, 100)], (1920, 1080), 2),
-        Some(r(480, 288, 120, 144))
-    );
-    assert_eq!(
-        of(&[bar, r(0, 539, 9, 9)], (1920, 1080), 2),
-        None,
-        "over half"
-    );
-    assert_eq!(
-        of(&[r(0, 1000, 1920, 80)], (1920, 1080), 4),
-        None,
-        "a small backdrop"
-    );
+    assert_eq!(of(&[r(500, 300, 100, 100)], (1920, 1080), 2), Some(r(480, 288, 120, 144)));
+    assert_eq!(of(&[bar, r(0, 539, 9, 9)], (1920, 1080), 2), None, "over half");
+    assert_eq!(of(&[r(0, 1000, 1920, 80)], (1920, 1080), 4), None, "a small backdrop");
     assert_eq!(of(&[], (1920, 1080), 2), None, "no glass");
 }
 
@@ -3430,15 +2967,7 @@ fn desk((w, h): (i32, i32), scale: i32) -> Desk {
     let bar = glass_window(&mut scene, &ctx, windows, (0, h - 40), (w, 40), None);
     let window = glass_window(&mut scene, &ctx, windows, (200, 60), (411, 303), None);
     scene.set_enabled(window.0, false);
-    Desk {
-        stripe: first,
-        window: window.0,
-        bar: bar.0,
-        _glass: [bar, window],
-        ctx,
-        scene,
-        output,
-    }
+    Desk { stripe: first, window: window.0, bar: bar.0, _glass: [bar, window], ctx, scene, output }
 }
 
 impl Desk {
@@ -3455,14 +2984,7 @@ impl Desk {
         let now = self.ctx.clock.get().unwrap() + Duration::from_secs(secs);
         self.ctx.clock.set(Some(now));
         let settings = trail_settings();
-        screen_elements(
-            renderer,
-            &self.ctx,
-            &self.scene,
-            &self.output,
-            settings,
-            NOW,
-        );
+        screen_elements(renderer, &self.ctx, &self.scene, &self.output, settings, NOW);
         self.area()
     }
 }
@@ -3485,33 +3007,18 @@ fn the_backdrop_holds_the_bars_strip_grows_for_a_window_and_shrinks_later_with_n
         ("a change under the bar", 1, true, |d| {
             d.scene.rect_set_color(d.stripe, [1.0, 0.0, 0.0, 1.0])
         }),
-        ("a window opens", 2, false, |d| {
-            d.scene.set_enabled(d.window, true)
-        }),
-        ("it moves", 3, false, |d| {
-            d.scene.set_position(d.window, 321, 97)
-        }),
-        ("it closes", 4, false, |d| {
-            d.scene.set_enabled(d.window, false)
-        }),
+        ("a window opens", 2, false, |d| d.scene.set_enabled(d.window, true)),
+        ("it moves", 3, false, |d| d.scene.set_position(d.window, 321, 97)),
+        ("it closes", 4, false, |d| d.scene.set_enabled(d.window, false)),
         ("five minutes on", 305, true, |_| {}),
-        ("another change under the bar", 306, true, |d| {
-            d.scene.set_position(d.stripe, 77, 1)
-        }),
+        ("another change under the bar", 306, true, |d| d.scene.set_position(d.stripe, 77, 1)),
     ];
     for (size, scale) in [((1920, 1080), 1), ((1440, 810), 2)] {
         for settings in [Settings::default(), onyx] {
             let [mut fitted, mut whole] = [desk(size, scale), desk(size, scale)];
             // Made whole, and never settles.
             whole.scene.set_enabled(whole.window, true);
-            screen_pixels_in(
-                &mut renderer,
-                &whole.ctx,
-                &whole.scene,
-                &whole.output,
-                settings,
-                NOW,
-            );
+            screen_pixels_in(&mut renderer, &whole.ctx, &whole.scene, &whole.output, settings, NOW);
             whole.scene.set_enabled(whole.window, false);
             let t0 = fitted.ctx.clock.get().expect("desk sets the clock");
             for (what, at, small, step) in steps {
@@ -3565,17 +3072,9 @@ fn a_popup_that_closed_leaves_the_bars_strip_again() {
     let bar = d.area_after(r, 0);
     d.scene.set_position(d.window, 200, 737);
     d.scene.set_enabled(d.window, true);
-    assert_eq!(
-        d.area_after(r, 1),
-        bar,
-        "on the bar's edge both draw from their own"
-    );
+    assert_eq!(d.area_after(r, 1), bar, "on the bar's edge both draw from their own");
     d.scene.set_position(d.window, 200, 704);
-    assert_eq!(
-        d.area_after(r, 1),
-        d.whole(),
-        "clear of it the popup reads this one"
-    );
+    assert_eq!(d.area_after(r, 1), d.whole(), "clear of it the popup reads this one");
     let popup = d.area_after(r, 301);
     assert!(popup.contains_rect(bar) && popup != bar && popup != d.whole());
     d.scene.set_enabled(d.window, false);
@@ -3675,10 +3174,7 @@ fn another_mode_with_as_many_texels_makes_the_backdrop_anew() {
     let want = desk((1920, 1080), 1).area_after(r, 0);
     let d = desk((1920, 1080), 2);
     assert_ne!(d.area_after(r, 0), want);
-    let mode = smithay::output::Mode {
-        size: (1920, 1080).into(),
-        refresh: 60_000,
-    };
+    let mode = smithay::output::Mode { size: (1920, 1080).into(), refresh: 60_000 };
     let scale = smithay::output::Scale::Integer(1);
     (d.output).change_current_state(Some(mode), None, Some(scale), None);
     assert_eq!(d.area_after(r, 1), want);

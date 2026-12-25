@@ -20,12 +20,7 @@ fn find_face(
     if generic {
         fams.push(Family::SansSerif);
     }
-    let id = db.query(&Query {
-        families: &fams,
-        weight,
-        style,
-        ..Query::default()
-    })?;
+    let id = db.query(&Query { families: &fams, weight, style, ..Query::default() })?;
     let (source, index) = db.face_source(id)?;
     let path = match source {
         fontdb::Source::File(path) => path,
@@ -33,11 +28,7 @@ fn find_face(
         fontdb::Source::Binary(_) => return None,
     };
     let info = db.face(id)?;
-    let family = info
-        .families
-        .first()
-        .map(|(name, _)| name.clone())
-        .unwrap_or_default();
+    let family = info.families.first().map(|(name, _)| name.clone()).unwrap_or_default();
     Some((id, path, index, family, info.style))
 }
 
@@ -52,13 +43,8 @@ fn load_face(
 ) -> Option<LoadedFace> {
     let mut left: Option<Database> = None;
     loop {
-        let (id, path, index, family, matched_style) = find_face(
-            left.as_ref().unwrap_or(db),
-            families,
-            generic,
-            weight,
-            style,
-        )?;
+        let (id, path, index, family, matched_style) =
+            find_face(left.as_ref().unwrap_or(db), families, generic, weight, style)?;
         let Ok(mut face) = open_face(lib, &path, index) else {
             left.get_or_insert_with(|| db.clone()).remove_face(id);
             continue;
@@ -111,18 +97,13 @@ fn set_named_instance(
         let axes: Vec<Axis> = (0..v.num_axis as usize)
             .map(|i| {
                 let a = &*v.axis.add(i);
-                Axis {
-                    tag: a.tag as u32,
-                    default: a.def as f64 / 65536.0,
-                }
+                Axis { tag: a.tag as u32, default: a.def as f64 / 65536.0 }
             })
             .collect();
         let instances: Vec<Vec<f64>> = (0..v.num_namedstyles as usize)
             .map(|i| {
                 let coords = (*v.namedstyle.add(i)).coords;
-                (0..axes.len())
-                    .map(|a| *coords.add(a) as f64 / 65536.0)
-                    .collect()
+                (0..axes.len()).map(|a| *coords.add(a) as f64 / 65536.0).collect()
             })
             .collect();
         nearest_instance(&axes, &instances, weight, style)
@@ -177,10 +158,7 @@ fn nearest_instance(
             (slant, off_default(c), (w - f64::from(weight.0)).abs(), w)
         };
         let (ka, kb) = (key(a), key(b));
-        (ka.0, ka.1)
-            .cmp(&(kb.0, kb.1))
-            .then(ka.2.total_cmp(&kb.2))
-            .then(ka.3.total_cmp(&kb.3))
+        (ka.0, ka.1).cmp(&(kb.0, kb.1)).then(ka.2.total_cmp(&kb.2)).then(ka.3.total_cmp(&kb.3))
     })?;
     let default = axes.iter().zip(coords).all(|(a, v)| *v == a.default);
     (!default).then(|| (n, italic(coords)))
@@ -357,18 +335,14 @@ fn listed(keep: impl Fn(&fontdb::FaceInfo) -> bool) -> Vec<String> {
 /// Filled by `scripts/test-fonts.sh`; its faces replace the system's of the same family, so pixel
 /// tests render alike on every machine.
 pub(super) fn test_fonts_dir() -> Option<PathBuf> {
-    std::env::var_os("REPRISE_TEST_FONTS")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
+    std::env::var_os("REPRISE_TEST_FONTS").filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
 fn load_test_fonts(db: &mut Database, dir: &std::path::Path) {
     let mut test = Database::new();
     test.load_fonts_dir(dir);
-    let families: Vec<String> = test
-        .faces()
-        .flat_map(|f| f.families.iter().map(|(name, _)| name.clone()))
-        .collect();
+    let families: Vec<String> =
+        test.faces().flat_map(|f| f.families.iter().map(|(name, _)| name.clone())).collect();
     let shadowed: Vec<fontdb::ID> = db
         .faces()
         .filter(|f| f.families.iter().any(|(name, _)| families.contains(name)))
@@ -381,10 +355,9 @@ fn load_test_fonts(db: &mut Database, dir: &std::path::Path) {
 }
 
 pub(super) fn needs_scan(db: &Database, families: &[String]) -> bool {
-    families.first().is_some_and(|want| {
-        !db.faces()
-            .any(|f| f.families.iter().any(|(name, _)| name == want))
-    })
+    families
+        .first()
+        .is_some_and(|want| !db.faces().any(|f| f.families.iter().any(|(name, _)| name == want)))
 }
 
 /// The `REPRISE_TEST_FONTS` directory when the default UI face is its Tahoma, as the pixel pins
@@ -507,10 +480,7 @@ mod tests {
     fn a_face_under_home_is_opened_from_its_bytes() {
         let path = tahoma_under_home("tahoma-bytes.ttf");
         let t = super::super::TextRenderer::from_file(&path, 0).expect("the face opens");
-        assert!(
-            crate::fontcache::held(&path),
-            "the face holds the file's bytes"
-        );
+        assert!(crate::fontcache::held(&path), "the face holds the file's bytes");
         assert!(t.measure("Ag", false, 11) > 0);
     }
 
@@ -527,10 +497,7 @@ mod tests {
         std::fs::copy(fonts.join("NotoSans-Regular.ttf"), &next).expect("copy");
         std::fs::rename(&next, &path).expect("the upgrade's rename");
         let tahoma = std::fs::read(fonts.join("tahoma.ttf")).expect("Tahoma");
-        assert!(
-            *face.bytes == *tahoma,
-            "runs shape with the Tahoma the face draws"
-        );
+        assert!(*face.bytes == *tahoma, "runs shape with the Tahoma the face draws");
         let noto = std::fs::read(fonts.join("NotoSans-Regular.ttf")).expect("Noto Sans");
         assert!(
             *font_bytes(&path).expect("read") == *noto,
@@ -545,10 +512,7 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("mkdir");
         let file = dir.join("font.ttf");
         std::fs::write(&file, b"font").expect("write");
-        assert!(
-            !mapped(&file),
-            "a file that may be rewritten in place is read"
-        );
+        assert!(!mapped(&file), "a file that may be rewritten in place is read");
         let mut roots = crate::fontcache::PACKAGE_ROOTS.iter().map(Path::new);
         if let Some(root) = roots.find(|r| r.is_dir()) {
             assert!(mapped(root));
@@ -569,14 +533,7 @@ mod tests {
         std::fs::remove_file(&path).expect("unlink");
         let lib = Library::init().expect("FreeType");
         let families = ["Tahoma".to_string(), "Noto Sans".to_string()];
-        let face = load_face(
-            &lib,
-            &db,
-            &families,
-            false,
-            Weight::NORMAL,
-            fontdb::Style::Normal,
-        );
+        let face = load_face(&lib, &db, &families, false, Weight::NORMAL, fontdb::Style::Normal);
         assert_eq!(face.expect("the next family").family, "Noto Sans");
     }
 
@@ -611,66 +568,26 @@ mod tests {
     #[test]
     fn a_condensed_instance_gives_way_to_the_normal_width_at_the_same_weight() {
         let axes = [
-            Axis {
-                tag: u32::from_be_bytes(*b"wdth"),
-                default: 100.0,
-            },
-            Axis {
-                tag: WGHT,
-                default: 400.0,
-            },
+            Axis { tag: u32::from_be_bytes(*b"wdth"), default: 100.0 },
+            Axis { tag: WGHT, default: 400.0 },
         ];
-        let instances = [
-            vec![62.5, 400.0],
-            vec![62.5, 700.0],
-            vec![100.0, 400.0],
-            vec![100.0, 700.0],
-        ];
+        let instances =
+            [vec![62.5, 400.0], vec![62.5, 700.0], vec![100.0, 400.0], vec![100.0, 700.0]];
         let pick = |w| nearest_instance(&axes, &instances, w, fontdb::Style::Normal);
-        assert_eq!(
-            pick(Weight::BOLD),
-            Some((3, false)),
-            "Bold, not Condensed Bold"
-        );
+        assert_eq!(pick(Weight::BOLD), Some((3, false)), "Bold, not Condensed Bold");
         assert_eq!(pick(Weight::NORMAL), None, "Regular, the default");
-        assert_eq!(
-            pick(Weight::BLACK),
-            Some((3, false)),
-            "the heaviest normal width"
-        );
+        assert_eq!(pick(Weight::BLACK), Some((3, false)), "the heaviest normal width");
     }
 
     #[test]
     fn an_italic_instance_is_picked_only_for_italic_text() {
-        let axes = [
-            Axis {
-                tag: WGHT,
-                default: 400.0,
-            },
-            Axis {
-                tag: ITAL,
-                default: 0.0,
-            },
-        ];
-        let instances = [
-            vec![400.0, 0.0],
-            vec![700.0, 0.0],
-            vec![400.0, 1.0],
-            vec![700.0, 1.0],
-        ];
+        let axes = [Axis { tag: WGHT, default: 400.0 }, Axis { tag: ITAL, default: 0.0 }];
+        let instances = [vec![400.0, 0.0], vec![700.0, 0.0], vec![400.0, 1.0], vec![700.0, 1.0]];
         let pick = |w, s| nearest_instance(&axes, &instances, w, s);
-        assert_eq!(
-            pick(Weight::NORMAL, fontdb::Style::Normal),
-            None,
-            "the default"
-        );
+        assert_eq!(pick(Weight::NORMAL, fontdb::Style::Normal), None, "the default");
         assert_eq!(pick(Weight::BOLD, fontdb::Style::Normal), Some((1, false)));
         assert_eq!(pick(Weight::NORMAL, fontdb::Style::Italic), Some((2, true)));
         assert_eq!(pick(Weight::BOLD, fontdb::Style::Oblique), Some((3, true)));
-        assert_eq!(
-            pick(Weight(550), fontdb::Style::Normal),
-            None,
-            "a tie goes to the lighter"
-        );
+        assert_eq!(pick(Weight(550), fontdb::Style::Normal), None, "a tie goes to the lighter");
     }
 }

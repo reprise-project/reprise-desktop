@@ -38,36 +38,16 @@ impl Form {
     pub(super) fn clip_of(&self, it: &Item) -> Option<Rect> {
         let v = self.view.filter(|v| !v.keep.contains(&it.id))?;
         let r = self.units().rect(v.rect);
-        Some(Rect::new(
-            r.x + self.origin.0,
-            r.y + self.origin.1,
-            r.width,
-            r.height,
-        ))
+        Some(Rect::new(r.x + self.origin.0, r.y + self.origin.1, r.width, r.height))
     }
 
     /// Where `it` draws and takes the pointer at the last draw's text size.
     pub(super) fn at(&self, it: &Item) -> Rect {
-        let r = place(
-            it,
-            self.flowed(it),
-            &self.controls(),
-            self.units(),
-            self.origin,
-        );
+        let r = place(it, self.flowed(it), &self.controls(), self.units(), self.origin);
         let fit = self.rendered.fit.borrow();
         // A copy of an item (a host's one-item form) is not one of `self.items` and keeps its rect.
-        match self
-            .items
-            .iter()
-            .position(|x| std::ptr::eq(x, it))
-            .and_then(|i| fit.get(i))
-        {
-            Some(&(dx, dw)) => Rect {
-                x: r.x + dx,
-                width: r.width + dw,
-                ..r
-            },
+        match self.items.iter().position(|x| std::ptr::eq(x, it)).and_then(|i| fit.get(i)) {
+            Some(&(dx, dw)) => Rect { x: r.x + dx, width: r.width + dw, ..r },
             _ => r,
         }
     }
@@ -122,10 +102,7 @@ impl Form {
     pub fn note_line(&self, it: &Item, k: usize, u: TextUnits) -> (i32, i32) {
         let y0 = self.flowed(it).y;
         match it.tops.as_ref().and_then(|t| t.get(k)) {
-            Some(&t) => (
-                u.len(y0 + t) - u.len(y0),
-                u.len(y0 + t + LINE_H) - u.len(y0),
-            ),
+            Some(&t) => (u.len(y0 + t) - u.len(y0), u.len(y0 + t + LINE_H) - u.len(y0)),
             None => (u.len(k as i32 * LINE_H), u.len((k as i32 + 1) * LINE_H)),
         }
     }
@@ -214,9 +191,7 @@ impl Form {
     /// [`View`](super::View).
     pub fn ink_below(&self, i: usize) -> i32 {
         let ink = self.rendered.ink.borrow();
-        ink.iter()
-            .find(|&&(k, _)| k == i)
-            .map_or(0, |&(_, below)| below)
+        ink.iter().find(|&&(k, _)| k == i).map_or(0, |&(_, below)| below)
     }
 
     /// How many logical px a label's line or ink, or a check box's or radio's label and focus ring,
@@ -297,39 +272,27 @@ impl Form {
             .map(|it| {
                 let r = place(it, it.rect, &cm, u, self.origin);
                 let kind = match &it.control {
-                    Control::Label {
-                        text,
-                        align: Align::Left,
-                        ..
-                    } => fit::Kind::Text {
-                        need: measure_label(it, text) + lead(it, text),
-                    },
-                    Control::Link { label, .. } => fit::Kind::Text {
-                        need: ink(label) + i32::from(it.shield) * SHIELD_LEAD,
-                    },
-                    Control::Label {
-                        text,
-                        align: Align::Right,
-                        ..
-                    } => fit::Kind::TextRight {
-                        need: measure_label(it, text),
-                    },
+                    Control::Label { text, align: Align::Left, .. } => {
+                        fit::Kind::Text { need: measure_label(it, text) + lead(it, text) }
+                    }
+                    Control::Link { label, .. } => {
+                        fit::Kind::Text { need: ink(label) + i32::from(it.shield) * SHIELD_LEAD }
+                    }
+                    Control::Label { text, align: Align::Right, .. } => {
+                        fit::Kind::TextRight { need: measure_label(it, text) }
+                    }
                     Control::Combo(c) if c.edit.is_some() => {
                         let inset = r.width - combo::layout(c, r, &cm).text.width;
                         // An edit scrolls by its text's advances, which end past the ink.
                         let advance = |px| text.measure(EDITABLE_LEAST, false, px);
                         let digits = advance(px / s as u32).max((advance(px) + s - 1) / s);
-                        fit::Kind::Stretch {
-                            need: digits + 1 + inset,
-                        }
+                        fit::Kind::Stretch { need: digits + 1 + inset }
                     }
                     Control::Combo(c) if c.elide => fit::Kind::Stretch { need: 0 },
                     Control::Combo(c) => {
                         let inset = r.width - combo::layout(c, r, &cm).text.width;
                         let widest = c.items.iter().map(|i| measure(&i.text)).max();
-                        fit::Kind::Stretch {
-                            need: widest.map_or(0, |w| w + inset),
-                        }
+                        fit::Kind::Stretch { need: widest.map_or(0, |w| w + inset) }
                     }
                     Control::UpDown(ud) if ud.buddy => {
                         let edit = updown::layout_for(ud, r, &cm, u).edit;
@@ -371,20 +334,12 @@ impl Form {
         deltas.clear();
         let u = self.units();
         let (kept, view_right) = self.kept();
-        let scroll = fit::Scroll {
-            kept: &kept,
-            view_right,
-        };
+        let scroll = fit::Scroll { kept: &kept, view_right };
         let out = fit::fit(&rects, &kinds, scroll, u.len(fit::GAP), u.len(fit::PAD));
         if out == rects {
             return;
         }
-        deltas.extend(
-            rects
-                .iter()
-                .zip(&out)
-                .map(|(a, b)| (b.x - a.x, b.width - a.width)),
-        );
+        deltas.extend(rects.iter().zip(&out).map(|(a, b)| (b.x - a.x, b.width - a.width)));
     }
 
     /// Keeps each combo's open-list width for [`Form::combo_layout`]. `draw` runs it, closed combos
@@ -408,23 +363,15 @@ impl Form {
         }
         let b = c.bounds();
         let s = s.max(1);
-        self.rendered
-            .bounds
-            .set(Rect::new(0, 0, b.width / s, b.height / s));
+        self.rendered.bounds.set(Rect::new(0, 0, b.width / s, b.height / s));
     }
 
     /// The one layout for draw, hit, access and a hosted list: the open list widens to its longest
     /// row as far as the last draw's canvas allows.
     pub(super) fn combo_layout(&self, i: usize, cb: &combo::Combo, field: Rect) -> combo::Layout {
         let mut lay = combo::layout(cb, field, &self.controls());
-        let need = self
-            .rendered
-            .list_need
-            .borrow()
-            .get(i)
-            .copied()
-            .flatten()
-            .map_or(0, |(_, need)| need);
+        let need =
+            self.rendered.list_need.borrow().get(i).copied().flatten().map_or(0, |(_, need)| need);
         let mut bounds = self.rendered.bounds.get();
         if bounds.is_empty() {
             return lay;
@@ -532,12 +479,7 @@ impl Form {
     ) -> ChoiceText<'a> {
         let s = self.rendered.scale.get().max(1);
         let px = px * s as u32;
-        ChoiceText {
-            text,
-            px,
-            s,
-            room: Some(room.get_or_init(|| self.choice_room(text, px))),
-        }
+        ChoiceText { text, px, s, room: Some(room.get_or_init(|| self.choice_room(text, px))) }
     }
 
     /// The surface rect item `id` was last drawn in, for a host that draws over it.
@@ -560,12 +502,7 @@ impl Form {
         let Control::IconList(l) = &it.control else {
             return None;
         };
-        Some(icon_list_layout(
-            l.flow,
-            it.grows,
-            self.at(it),
-            &self.controls(),
-        ))
+        Some(icon_list_layout(l.flow, it.grows, self.at(it), &self.controls()))
     }
 }
 
@@ -615,29 +552,16 @@ pub(super) fn place(
                 height: iconlist::grown_height(rect.height, u, cm.scroll_growth()),
                 ..u.rect(rect)
             },
-            iconlist::Flow::Columns => Rect {
-                height: rect.height + cm.scroll_growth(),
-                ..u.rect(rect)
-            },
+            iconlist::Flow::Columns => {
+                Rect { height: rect.height + cm.scroll_growth(), ..u.rect(rect) }
+            }
         },
-        Control::Separator => Rect {
-            height: rect.height,
-            ..u.rect(rect)
-        },
-        Control::Rule if rect.width <= rect.height => Rect {
-            width: rect.width,
-            ..u.rect(rect)
-        },
-        Control::Rule => Rect {
-            height: rect.height,
-            ..u.rect(rect)
-        },
+        Control::Separator => Rect { height: rect.height, ..u.rect(rect) },
+        Control::Rule if rect.width <= rect.height => Rect { width: rect.width, ..u.rect(rect) },
+        Control::Rule => Rect { height: rect.height, ..u.rect(rect) },
         Control::Link { .. } if it.shield => {
             let r = u.rect(rect);
-            Rect {
-                height: r.height.max(shield::H),
-                ..r
-            }
+            Rect { height: r.height.max(shield::H), ..r }
         }
         _ => u.rect(rect),
     };
@@ -721,11 +645,7 @@ pub(super) fn check_label_rect(
     w: i32,
 ) -> Rect {
     let dy = if lines > 1 { cm.check_wrap_dy } else { 0 };
-    let x = if line == 0 {
-        cm.check_label
-    } else {
-        cm.check_wrap
-    };
+    let x = if line == 0 { cm.check_label } else { cm.check_wrap };
     let y = r.y + dy + line as i32 * cm.text.len(LINE_H);
     Rect::new(r.x + x, y, w, r.height)
 }
@@ -743,9 +663,7 @@ pub(super) fn check_label_area(
         Rect::new(lr.x, lr.y, w(lr.x, l), lr.height)
     };
     let mut lines = label.split('\n').enumerate();
-    let start = lines
-        .next()
-        .map_or(check_label_rect(r, 0, n, cm, 0), |(k, l)| line(k, l));
+    let start = lines.next().map_or(check_label_rect(r, 0, n, cm, 0), |(k, l)| line(k, l));
     lines.fold(start, |area, (k, l)| area.union(&line(k, l)))
 }
 
@@ -757,17 +675,8 @@ pub(super) fn radio_box(r: Rect, cm: &ControlMetrics, dy: i32) -> Rect {
 /// As tall as the item rect or the circle, whichever is taller, so that the label sits on the same
 /// row as a check box's.
 pub(super) fn radio_label_rect(r: Rect, cm: &ControlMetrics, w: i32) -> Rect {
-    let line = if cm.text.is_one() {
-        0
-    } else {
-        cm.text.len(LINE_H)
-    };
-    Rect::new(
-        r.x + cm.radio_label,
-        r.y,
-        w,
-        r.height.max(cm.radio).max(line),
-    )
+    let line = if cm.text.is_one() { 0 } else { cm.text.len(LINE_H) };
+    Rect::new(r.x + cm.radio_label, r.y, w, r.height.max(cm.radio).max(line))
 }
 
 /// Measures check box and radio labels for the pointer, the reader and the label tip as drawing
@@ -816,10 +725,7 @@ pub(super) fn radio_parts(
     m: &ChoiceText,
 ) -> [Rect; 2] {
     let lr = radio_label_rect(r, cm, 0);
-    [
-        radio_box(r, cm, glyph_dy(it, r)),
-        Rect::new(lr.x, lr.y, m.width(i, lr.x, label), lr.height),
-    ]
+    [radio_box(r, cm, glyph_dy(it, r)), Rect::new(lr.x, lr.y, m.width(i, lr.x, label), lr.height)]
 }
 
 /// The mark, the label and the gap between them, nothing past the label's end.
@@ -842,10 +748,7 @@ pub(super) struct ChoiceRoom {
 
 impl ChoiceRoom {
     fn scroll(&self) -> fit::Scroll<'_> {
-        fit::Scroll {
-            kept: &self.kept,
-            view_right: self.view_right,
-        }
+        fit::Scroll { kept: &self.kept, view_right: self.view_right }
     }
 
     /// The nearest of [`ChoiceRoom::cut`], the view `clip` and the form's right edge.
@@ -875,9 +778,7 @@ pub(super) fn choice_label_room(
     s: i32,
 ) -> i32 {
     let shown = clip.map_or(c.bounds(), |v| v.scaled(s).intersect(&c.bounds()));
-    let cut = room
-        .and_then(|r| r.cut(i, from))
-        .map_or(i32::MAX, |x| x * s);
+    let cut = room.and_then(|r| r.cut(i, from)).map_or(i32::MAX, |x| x * s);
     cut.min(shown.right()) - from * s
 }
 

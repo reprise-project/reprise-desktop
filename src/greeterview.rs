@@ -203,11 +203,7 @@ fn rewear(state: &mut State, fresh: &Greeting) -> bool {
     let afresh = g.view.model.interface != worn.0;
     let cancel = if afresh {
         g.view.model = screen(fresh, worn.0);
-        g.users = if fresh.show_users {
-            fresh.users.clone()
-        } else {
-            Vec::new()
-        };
+        g.users = if fresh.show_users { fresh.users.clone() } else { Vec::new() };
         g.conv.cancel()
     } else {
         g.view.model.over_picture = crate::greeter::background(fresh).is_some();
@@ -228,26 +224,16 @@ fn rewear(state: &mut State, fresh: &Greeting) -> bool {
 /// A later Greeting: the list, the tiles' notes and the notice follow it in place, and Switch
 /// User's opens on the tiles or an empty name.
 fn catch_up(g: &mut Greeter, fresh: &Greeting) -> Option<LogonAction> {
-    g.users = if fresh.show_users {
-        fresh.users.clone()
-    } else {
-        Vec::new()
-    };
+    g.users = if fresh.show_users { fresh.users.clone() } else { Vec::new() };
     let cancel = follow_users(g);
     for u in &mut g.view.model.users {
-        let note = fresh
-            .users
-            .iter()
-            .find(|f| f.name == u.name)
-            .and_then(|f| f.note);
+        let note = fresh.users.iter().find(|f| f.name == u.name).and_then(|f| f.note);
         u.note = note.map(user_note);
     }
     match fresh.notice {
         Some(Notice::SessionEndedEarly) => g.view.model.info(logon::text::session_ended_early()),
         Some(Notice::SwitchUser) => {
-            return (g.view.model)
-                .pick_user(fresh.recent_user.as_deref())
-                .or(cancel);
+            return (g.view.model).pick_user(fresh.recent_user.as_deref()).or(cancel);
         }
         _ => {}
     }
@@ -289,9 +275,7 @@ pub fn lost(state: &mut State) {
 /// Inside the keyboard's filter.
 pub fn decode(state: &mut State, h: &KeysymHandle<'_>) -> Vec<Typed> {
     #[cfg(test)]
-    state.greeter.heard.push(Heard::Key(
-        h.modified_syms().iter().map(|s| s.raw()).collect(),
-    ));
+    state.greeter.heard.push(Heard::Key(h.modified_syms().iter().map(|s| s.raw()).collect()));
     logonview::decode(state, &HOST, h)
 }
 
@@ -369,10 +353,8 @@ fn act(state: &mut State, action: LogonAction) {
 
 /// Over the screen's power arrow.
 fn open_power_menu(state: &mut State) {
-    let items = vec![
-        MenuItem::item(&logon::text::restart()),
-        MenuItem::item(&logon::text::power_off()),
-    ];
+    let items =
+        vec![MenuItem::item(&logon::text::restart()), MenuItem::item(&logon::text::power_off())];
     let kind = MenuKind::GreeterPower(vec![PowerAction::Reboot, PowerAction::PowerOff]);
     logonview::open_power_menu(state, &HOST, items, kind);
 }
@@ -386,16 +368,13 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
 pub fn refit(state: &mut State) {
     let outputs = logonview::shown_outputs(state);
     let primary = state.config.primary_output_name();
-    let screen_on = (outputs.iter())
-        .find(|o| Some(o.name().as_str()) == primary)
-        .or(outputs.first());
+    let screen_on =
+        (outputs.iter()).find(|o| Some(o.name().as_str()) == primary).or(outputs.first());
     let over_picture = (state.greeter.login.as_ref()).is_some_and(|g| g.view.model.over_picture);
     let fit = logonview::Fit {
         layer: state.layers.background,
         screen_on,
-        color: (!over_picture)
-            .then(|| logonview::backdrop(state))
-            .flatten(),
+        color: (!over_picture).then(|| logonview::backdrop(state)).flatten(),
         wall: false,
         outputs: outputs.clone(),
     };

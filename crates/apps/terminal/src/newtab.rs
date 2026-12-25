@@ -82,21 +82,16 @@ pub fn menu(s: &Settings, hosts: &[String]) -> (Vec<MenuItem>, Vec<Option<Choice
     if !hosts.is_empty() {
         rows.push((MenuItem::Separator, None));
     }
-    rows.extend(hosts.iter().map(|h| {
-        (
-            MenuItem::entry(format!("ssh {h}")),
-            Some(Choice::Ssh(h.clone())),
-        )
-    }));
+    rows.extend(
+        hosts.iter().map(|h| (MenuItem::entry(format!("ssh {h}")), Some(Choice::Ssh(h.clone())))),
+    );
     rows.into_iter().unzip()
 }
 
 pub fn launch(choice: &Choice, s: &Settings) -> Launch {
     match choice {
         Choice::Shell => Launch {
-            argv: Some(&s.shell)
-                .filter(|sh| !sh.is_empty())
-                .map(|sh| vec![sh.into()]),
+            argv: Some(&s.shell).filter(|sh| !sh.is_empty()).map(|sh| vec![sh.into()]),
             ..Launch::default()
         },
         Choice::Profile(i) => match s.profiles.get(*i) {
@@ -116,11 +111,7 @@ pub fn launch(choice: &Choice, s: &Settings) -> Launch {
         Choice::Ssh(h) => {
             let name = format!("ssh {h}");
             let argv = vec!["ssh".into(), "--".into(), h.into()];
-            Launch {
-                argv: Some(held(&name, Held::Ssh, argv)),
-                name: Some(name),
-                runs: Runs::Shell,
-            }
+            Launch { argv: Some(held(&name, Held::Ssh, argv)), name: Some(name), runs: Runs::Shell }
         }
     }
 }
@@ -148,10 +139,7 @@ mod tests {
 
     fn settings() -> Settings {
         Settings {
-            profiles: vec![Profile {
-                name: "Top".into(),
-                command: "htop -d 5".into(),
-            }],
+            profiles: vec![Profile { name: "Top".into(), command: "htop -d 5".into() }],
             ..Settings::default()
         }
     }
@@ -162,12 +150,7 @@ mod tests {
         assert_eq!(labels(&items), ["Login Shell", "Top", "-", "ssh box"]);
         assert_eq!(
             choices,
-            [
-                Some(Choice::Shell),
-                Some(Choice::Profile(0)),
-                None,
-                Some(Choice::Ssh("box".into()))
-            ]
+            [Some(Choice::Shell), Some(Choice::Profile(0)), None, Some(Choice::Ssh("box".into()))]
         );
     }
 
@@ -179,19 +162,10 @@ mod tests {
 
     #[test]
     fn a_set_shell_names_its_row_and_runs() {
-        let s = Settings {
-            shell: "/usr/bin/zsh".into(),
-            ..Settings::default()
-        };
+        let s = Settings { shell: "/usr/bin/zsh".into(), ..Settings::default() };
         assert_eq!(labels(&menu(&s, &[]).0), ["zsh"]);
-        assert_eq!(
-            launch(&Choice::Shell, &s).argv,
-            Some(vec!["/usr/bin/zsh".into()])
-        );
-        assert_eq!(
-            launch(&Choice::Shell, &Settings::default()),
-            Launch::default()
-        );
+        assert_eq!(launch(&Choice::Shell, &s).argv, Some(vec!["/usr/bin/zsh".into()]));
+        assert_eq!(launch(&Choice::Shell, &Settings::default()), Launch::default());
     }
 
     fn ends_with(l: &Launch, words: &[&str]) -> bool {
@@ -209,10 +183,7 @@ mod tests {
     #[test]
     fn a_host_runs_ssh() {
         let l = launch(&Choice::Ssh("box".into()), &Settings::default());
-        assert!(
-            ends_with(&l, &["ssh", "--", "box"]),
-            "the host is never read as an option: {l:?}"
-        );
+        assert!(ends_with(&l, &["ssh", "--", "box"]), "the host is never read as an option: {l:?}");
         assert_eq!(l.name.as_deref(), Some("ssh box"));
     }
 }

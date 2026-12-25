@@ -12,9 +12,7 @@ const PROFILE: &str = "org.freedesktop.ColorManager.Profile";
 const MAX_PROFILES: usize = 512;
 
 async fn files(conn: &Connection) -> zbus::Result<Vec<PathBuf>> {
-    let reply = conn
-        .call_method(Some(NAME), PATH, Some(NAME), "GetProfiles", &())
-        .await?;
+    let reply = conn.call_method(Some(NAME), PATH, Some(NAME), "GetProfiles", &()).await?;
     let paths: Vec<OwnedObjectPath> = reply.body().deserialize()?;
     let mut out = Vec::new();
     for path in paths.into_iter().take(MAX_PROFILES) {
@@ -41,10 +39,7 @@ pub fn profile_files() -> Vec<PathBuf> {
     };
     crate::wait(async {
         crate::name_owner(&conn, NAME).await?;
-        files(&conn)
-            .await
-            .inspect_err(|e| log::info!("colord: {e}"))
-            .ok()
+        files(&conn).await.inspect_err(|e| log::info!("colord: {e}")).ok()
     })
     .unwrap_or_default()
 }

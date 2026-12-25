@@ -82,11 +82,7 @@ mod tests {
 
     #[test]
     fn the_address_space_holds_the_file_the_heap_and_the_stack() {
-        let l = Limits {
-            file: 64 << 20,
-            pixels: 96 << 20,
-            deadline: Duration::from_secs(60),
-        };
+        let l = Limits { file: 64 << 20, pixels: 96 << 20, deadline: Duration::from_secs(60) };
         let set = limits(l, 8 << 20);
         assert_eq!(
             set.address_space,
@@ -126,10 +122,7 @@ mod tests {
         assert_eq!(call(libc::SYS_tgkill, [1, 1, abrt, 0, 0, 0]), kill);
         assert_eq!(call(libc::SYS_clock_gettime, [1, 0, 0, 0, 0, 0]), allow);
         assert_eq!(call(libc::SYS_getrandom, [0; 6]), allow);
-        assert_eq!(
-            call(libc::SYS_openat, [0; 6]),
-            libc::SECCOMP_RET_ERRNO | libc::EACCES as u32
-        );
+        assert_eq!(call(libc::SYS_openat, [0; 6]), libc::SECCOMP_RET_ERRNO | libc::EACCES as u32);
         let thread = libc::CLONE_THREAD as u64;
         assert_eq!(call(libc::SYS_clone, [thread, 0, 0, 0, 0, 0]), kill);
         assert_eq!(call(libc::SYS_clone3, [0; 6]), kill);

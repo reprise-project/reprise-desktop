@@ -85,12 +85,7 @@ impl DialogTag {
 /// `r` grown by `shadow` on each side.
 pub fn with_shadow(r: Rect, shadow: crate::raster::Insets) -> Rect {
     let s = shadow;
-    Rect::new(
-        r.x - s.left,
-        r.y - s.top,
-        r.width + s.left + s.right,
-        r.height + s.top + s.bottom,
-    )
+    Rect::new(r.x - s.left, r.y - s.top, r.width + s.left + s.right, r.height + s.top + s.bottom)
 }
 
 /// Owned or fixed-dialog windows get the close box beside the icon; prompt and help dialogs get a
@@ -105,11 +100,7 @@ pub fn chrome_for(owned: bool, resizable: bool, decorated: bool, tag: DialogTag)
         DialogTag::None if !resizable => Chrome::WINDOWED_DIALOG,
         DialogTag::None => Chrome::WINDOW,
     };
-    Chrome {
-        resizable,
-        decorated,
-        ..base
-    }
+    Chrome { resizable, decorated, ..base }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -686,11 +677,7 @@ impl Window {
             .unwrap_or_default(),
             Kind::X11(x) => {
                 let class = x.class();
-                if class.is_empty() {
-                    x.instance()
-                } else {
-                    class
-                }
+                if class.is_empty() { x.instance() } else { class }
             }
         })
     }
@@ -739,10 +726,7 @@ impl Window {
 
     fn geometry(&self) -> Rectangle<i32, Logical> {
         let set = with_states(self.wl_surface(), |s| {
-            s.cached_state
-                .get::<SurfaceCachedState>()
-                .current()
-                .geometry
+            s.cached_state.get::<SurfaceCachedState>().current().geometry
         });
         set.filter(|g| g.size.w > 0 && g.size.h > 0)
             .unwrap_or_else(|| bbox_from_surface_tree(self.wl_surface(), (0, 0)))
@@ -761,23 +745,16 @@ impl Window {
             return reprisescene::Input::All;
         }
         let set = with_states(self.wl_surface(), |s| {
-            s.cached_state
-                .get::<SurfaceCachedState>()
-                .current()
-                .geometry
+            s.cached_state.get::<SurfaceCachedState>().current().geometry
         });
         let Some(g) = set.filter(|g| g.size.w > 0 && g.size.h > 0) else {
             return reprisescene::Input::All;
         };
         let cut = |side: Edges, at: i32, open: i32| if tiled.contains(side) { at } else { open };
-        let (x0, x1) = (
-            cut(Edges::LEFT, g.loc.x, -FAR),
-            cut(Edges::RIGHT, g.loc.x + g.size.w, FAR),
-        );
-        let (y0, y1) = (
-            cut(Edges::TOP, g.loc.y, -FAR),
-            cut(Edges::BOTTOM, g.loc.y + g.size.h, FAR),
-        );
+        let (x0, x1) =
+            (cut(Edges::LEFT, g.loc.x, -FAR), cut(Edges::RIGHT, g.loc.x + g.size.w, FAR));
+        let (y0, y1) =
+            (cut(Edges::TOP, g.loc.y, -FAR), cut(Edges::BOTTOM, g.loc.y + g.size.h, FAR));
         reprisescene::Input::Rect(Rectangle::new((x0, y0).into(), (x1 - x0, y1 - y0).into()))
     }
 
@@ -802,10 +779,7 @@ impl Window {
     /// found drawing its own.
     pub fn opening_chrome(&self, maximized: bool) -> Chrome {
         let own = !self.csd && self.would_draw_own_frame(maximized);
-        Chrome {
-            decorated: self.chrome().decorated && !own,
-            ..self.chrome()
-        }
+        Chrome { decorated: self.chrome().decorated && !own, ..self.chrome() }
     }
 
     fn geometry_origin(&self) -> (i32, i32) {
@@ -928,9 +902,7 @@ impl Window {
     /// The sheets drawn for a peek, glass first.
     pub fn sheeted(&self) -> impl Iterator<Item = reprisekit::look::Sheet> + '_ {
         use reprisekit::look::Sheet;
-        [Sheet::Glass, Sheet::Outline]
-            .into_iter()
-            .filter(|&s| self.sheets[SheetNodes::of(s)].drawn)
+        [Sheet::Glass, Sheet::Outline].into_iter().filter(|&s| self.sheets[SheetNodes::of(s)].drawn)
     }
 
     pub fn has_frame(&self) -> bool {
@@ -958,28 +930,18 @@ impl Window {
     }
 
     pub fn chrome(&self) -> Chrome {
-        chrome_for(
-            self.is_owned(),
-            self.is_resizable(),
-            self.has_frame(),
-            self.dialog_tag,
-        )
+        chrome_for(self.is_owned(), self.is_resizable(), self.has_frame(), self.dialog_tag)
     }
 
     /// [`Window::chrome`] as it is out of full screen, around [`Window::normal_frame`].
     pub fn normal_chrome(&self) -> Chrome {
-        Chrome {
-            decorated: self.framed_normally(),
-            ..self.chrome()
-        }
+        Chrome { decorated: self.framed_normally(), ..self.chrome() }
     }
 }
 
 /// The parent X11 window `x` names in WM_TRANSIENT_FOR, whether or not Reprise manages it.
 pub(crate) fn x11_parent(x: &X11Surface) -> Option<Handle> {
-    x.is_transient_for()
-        .filter(|&p| p != x11rb::NONE && p != x.window_id())
-        .map(Handle::X11)
+    x.is_transient_for().filter(|&p| p != x11rb::NONE && p != x.window_id()).map(Handle::X11)
 }
 
 impl State {
@@ -1054,10 +1016,7 @@ impl State {
     }
 
     pub fn window_for_surface(&self, root: &WlSurface) -> Option<WindowId> {
-        self.windows
-            .iter()
-            .find(|w| w.wl_surface() == root)
-            .map(|w| w.id)
+        self.windows.iter().find(|w| w.wl_surface() == root).map(|w| w.id)
     }
 
     pub fn set_tag(&mut self, w: WindowId, tag: &str) {

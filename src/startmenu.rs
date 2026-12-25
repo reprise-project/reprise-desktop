@@ -84,13 +84,9 @@ pub fn places(
     ];
     let has = |p| shown.contains(&p);
     v.extend(
-        [
-            StartPlace::Documents,
-            StartPlace::Pictures,
-            StartPlace::Music,
-        ]
-        .into_iter()
-        .filter_map(|p| document_place(dirs, shown, p)),
+        [StartPlace::Documents, StartPlace::Pictures, StartPlace::Music]
+            .into_iter()
+            .filter_map(|p| document_place(dirs, shown, p)),
     );
     v.push(MenuEntry::Separator);
     if recent {
@@ -112,9 +108,8 @@ pub fn blue_places(
     shown: &[StartPlace],
 ) -> Vec<MenuEntry> {
     let has = |p| shown.contains(&p);
-    let mut v: Vec<MenuEntry> = document_place(dirs, shown, StartPlace::Documents)
-        .into_iter()
-        .collect();
+    let mut v: Vec<MenuEntry> =
+        document_place(dirs, shown, StartPlace::Documents).into_iter().collect();
     if recent {
         v.push(recent_row());
     }
@@ -163,31 +158,19 @@ fn document_row(dirs: &[(std::path::PathBuf, &str)], icon: &str) -> Option<MenuE
 
 fn recent_row() -> MenuEntry {
     use crate::config::MenuTarget;
-    MenuEntry::item(
-        &tr!("start-recent-items"),
-        "document-open-recent",
-        MenuTarget::Documents,
-    )
-    .tipped(&tr!("start-tip-recent"))
+    MenuEntry::item(&tr!("start-recent-items"), "document-open-recent", MenuTarget::Documents)
+        .tipped(&tr!("start-tip-recent"))
 }
 
 fn computer_row() -> MenuEntry {
-    MenuEntry::spawn(
-        &tr!("start-computer"),
-        "computer",
-        "reprise-explorer Computer",
-    )
-    .tipped(&reprisefs::places::ShellPlace::Computer.tip())
+    MenuEntry::spawn(&tr!("start-computer"), "computer", "reprise-explorer Computer")
+        .tipped(&reprisefs::places::ShellPlace::Computer.tip())
 }
 
 /// Control Panel opens Settings on the page it was last left on.
 fn control_panel_row() -> MenuEntry {
-    MenuEntry::spawn(
-        &tr!("start-control-panel"),
-        "preferences-system",
-        "reprise-settings",
-    )
-    .tipped(crate::config::CONTROL_PANEL_TIP)
+    MenuEntry::spawn(&tr!("start-control-panel"), "preferences-system", "reprise-settings")
+        .tipped(crate::config::CONTROL_PANEL_TIP)
 }
 
 fn printers_row(icon: &str) -> MenuEntry {
@@ -197,21 +180,13 @@ fn printers_row(icon: &str) -> MenuEntry {
 
 fn run_row() -> MenuEntry {
     use crate::config::MenuTarget;
-    MenuEntry::item(
-        &tr!("start-run"),
-        RUN_ICON,
-        MenuTarget::Action(crate::config::Action::Run),
-    )
-    .tipped(&tr!("start-tip-run"))
+    MenuEntry::item(&tr!("start-run"), RUN_ICON, MenuTarget::Action(crate::config::Action::Run))
+        .tipped(&tr!("start-tip-run"))
 }
 
 fn help_row() -> MenuEntry {
-    MenuEntry::spawn(
-        &tr!("start-help-support"),
-        "help-browser",
-        crate::config::HELP,
-    )
-    .tipped(&tr!("start-tip-help"))
+    MenuEntry::spawn(&tr!("start-help-support"), "help-browser", crate::config::HELP)
+        .tipped(&tr!("start-tip-help"))
 }
 
 /// A row of a Glass Start menu popup. Programs go by desktop entry id, so a rescan while the menu
@@ -249,12 +224,7 @@ pub enum StartRow {
     Hibernate,
     /// Install the prepared offline update, then turn off or restart.
     InstallUpdates(reprisekit::controls::endsession::Goal),
-    JumpFile(
-        JumpFileRow,
-        String,
-        std::path::PathBuf,
-        Option<crate::menuview::JumpListAt>,
-    ),
+    JumpFile(JumpFileRow, String, std::path::PathBuf, Option<crate::menuview::JumpListAt>),
     RecentFile(RecentFileRow, std::path::PathBuf),
     /// Rename on row `.1` of the Start menu's level `.0`: the row turns into a rename box.
     RenameRow(usize, usize),
@@ -293,10 +263,7 @@ pub fn recent_file_menu(path: &std::path::Path) -> (Vec<MenuItem>, Vec<Option<St
     let open = MenuItem::item(&tr!("start-open")).bold(true);
     [
         (open, row(Open)),
-        (
-            MenuItem::item(&tr!("start-open-location")),
-            row(OpenLocation),
-        ),
+        (MenuItem::item(&tr!("start-open-location")), row(OpenLocation)),
         (MenuItem::Separator, None),
         (MenuItem::item(&tr!("start-remove-from-list")), row(Remove)),
     ]
@@ -324,10 +291,7 @@ pub fn jump_file_menu(
     let row = |r: JumpFileRow| Some(StartRow::JumpFile(r, app.into(), path.into(), list));
     let mut v = vec![
         (MenuItem::item(&tr!("start-open")).bold(true), row(Open)),
-        (
-            MenuItem::item(&tr!("start-open-location")),
-            row(OpenLocation),
-        ),
+        (MenuItem::item(&tr!("start-open-location")), row(OpenLocation)),
         (MenuItem::Separator, None),
     ];
     if pinned {
@@ -349,28 +313,20 @@ pub enum PlaceMenu {
 impl PlaceMenu {
     /// Told by its icon, as the row carries no other mark.
     pub fn of(entry: &MenuEntry, dirs: &[(std::path::PathBuf, &str)]) -> Option<PlaceMenu> {
-        let MenuEntry::Item {
-            icon: Some(icon), ..
-        } = entry
-        else {
+        let MenuEntry::Item { icon: Some(icon), .. } = entry else {
             return None;
         };
         match icon.as_str() {
             "computer" => Some(PlaceMenu::Computer),
             "user-home" => std::env::var_os("HOME").map(|h| PlaceMenu::Folder(h.into())),
-            _ => (dirs.iter())
-                .find(|(_, i)| i == icon)
-                .map(|(d, _)| PlaceMenu::Folder(d.clone())),
+            _ => (dirs.iter()).find(|(_, i)| i == icon).map(|(d, _)| PlaceMenu::Folder(d.clone())),
         }
     }
 }
 
 pub fn place_menu(entry: &MenuEntry, kind: &PlaceMenu) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
     let open = StartRow::OpenPlace(entry.clone());
-    let mut v = vec![(
-        MenuItem::item(&tr!("start-place-open")).bold(true),
-        Some(open.clone()),
-    )];
+    let mut v = vec![(MenuItem::item(&tr!("start-place-open")).bold(true), Some(open.clone()))];
     let properties = match kind {
         PlaceMenu::Folder(dir) => {
             v.push((MenuItem::item(&tr!("start-place-explore")), Some(open)));
@@ -379,10 +335,7 @@ pub fn place_menu(entry: &MenuEntry, kind: &PlaceMenu) -> (Vec<MenuItem>, Vec<Op
         PlaceMenu::Computer => StartRow::ComputerProperties,
     };
     v.push((MenuItem::Separator, None));
-    v.push((
-        MenuItem::item(&tr!("start-place-properties")),
-        Some(properties),
-    ));
+    v.push((MenuItem::item(&tr!("start-place-properties")), Some(properties)));
     v.into_iter().unzip()
 }
 
@@ -463,47 +416,23 @@ pub fn program_menu(
     uninstall: Uninstall,
 ) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
     let mut v = vec![
-        (
-            MenuItem::item(&tr!("start-open")).bold(true),
-            Some(StartRow::Open(app.into())),
-        ),
-        (
-            MenuItem::item(&tr!("start-open-location")),
-            Some(StartRow::OpenFileLocation(app.into())),
-        ),
+        (MenuItem::item(&tr!("start-open")).bold(true), Some(StartRow::Open(app.into()))),
+        (MenuItem::item(&tr!("start-open-location")), Some(StartRow::OpenFileLocation(app.into()))),
         (MenuItem::Separator, None),
         if pinned_taskbar {
-            (
-                MenuItem::item(&tr!("start-unpin-taskbar")),
-                Some(StartRow::UnpinTaskbar(app.into())),
-            )
+            (MenuItem::item(&tr!("start-unpin-taskbar")), Some(StartRow::UnpinTaskbar(app.into())))
         } else {
-            (
-                MenuItem::item(&tr!("start-pin-taskbar")),
-                Some(StartRow::PinTaskbar(app.into())),
-            )
+            (MenuItem::item(&tr!("start-pin-taskbar")), Some(StartRow::PinTaskbar(app.into())))
         },
         if pinned_start {
-            (
-                MenuItem::item(&tr!("start-unpin-start")),
-                Some(StartRow::UnpinStart(app.into())),
-            )
+            (MenuItem::item(&tr!("start-unpin-start")), Some(StartRow::UnpinStart(app.into())))
         } else {
-            (
-                MenuItem::item(&tr!("start-pin-start")),
-                Some(StartRow::PinStart(app.into())),
-            )
+            (MenuItem::item(&tr!("start-pin-start")), Some(StartRow::PinStart(app.into())))
         },
         if on_desktop {
-            (
-                MenuItem::item(&tr!("start-add-to-desktop")).enabled(false),
-                Some(StartRow::OnDesktop),
-            )
+            (MenuItem::item(&tr!("start-add-to-desktop")).enabled(false), Some(StartRow::OnDesktop))
         } else {
-            (
-                MenuItem::item(&tr!("start-add-to-desktop")),
-                Some(StartRow::AddToDesktop(app.into())),
-            )
+            (MenuItem::item(&tr!("start-add-to-desktop")), Some(StartRow::AddToDesktop(app.into())))
         },
     ];
     if in_frequent {
@@ -515,10 +444,9 @@ pub fn program_menu(
     }
     v.push((MenuItem::Separator, None));
     match uninstall {
-        Uninstall::Offered => v.push((
-            MenuItem::item(&tr!("start-uninstall")),
-            Some(StartRow::Uninstall(app.into())),
-        )),
+        Uninstall::Offered => {
+            v.push((MenuItem::item(&tr!("start-uninstall")), Some(StartRow::Uninstall(app.into()))))
+        }
         Uninstall::Greyed => v.push((
             MenuItem::item(&tr!("start-uninstall")).enabled(false),
             Some(StartRow::CannotUninstall),
@@ -529,10 +457,7 @@ pub fn program_menu(
         )),
         Uninstall::Absent => {}
     }
-    v.push((
-        MenuItem::item(&tr!("start-properties")),
-        Some(StartRow::Properties(app.into())),
-    ));
+    v.push((MenuItem::item(&tr!("start-properties")), Some(StartRow::Properties(app.into()))));
     v.into_iter().unzip()
 }
 
@@ -547,9 +472,7 @@ pub fn start_row_menu(
         vec![rename, delete],
         vec![
             Some(StartRow::RenameRow(depth, row)),
-            Some(StartRow::DeleteRow(
-                repriseconf::startmenu::RowEdit::Delete { at },
-            )),
+            Some(StartRow::DeleteRow(repriseconf::startmenu::RowEdit::Delete { at })),
         ],
     )
 }
@@ -557,10 +480,7 @@ pub fn start_row_menu(
 pub fn start_page_row_menu(
     hide: repriseconf::startmenu::RowEdit,
 ) -> (Vec<MenuItem>, Vec<Option<StartRow>>) {
-    (
-        vec![MenuItem::item(&tr!("start-row-delete"))],
-        vec![Some(StartRow::DeleteRow(hide))],
-    )
+    (vec![MenuItem::item(&tr!("start-row-delete"))], vec![Some(StartRow::DeleteRow(hide))])
 }
 
 /// For a power button that does something else than shut down.
@@ -611,27 +531,19 @@ pub fn shutdown_menu(
         ]);
     }
     match leave {
-        Leave::Disconnect => v.push((
-            MenuItem::item(&Choice::Disconnect.label()),
-            Some(StartRow::Disconnect),
-        )),
-        Leave::SwitchUser { live: true } => v.push((
-            MenuItem::item(&tr!("start-switch-user")),
-            Some(StartRow::SwitchUser),
-        )),
+        Leave::Disconnect => {
+            v.push((MenuItem::item(&Choice::Disconnect.label()), Some(StartRow::Disconnect)))
+        }
+        Leave::SwitchUser { live: true } => {
+            v.push((MenuItem::item(&tr!("start-switch-user")), Some(StartRow::SwitchUser)))
+        }
         Leave::SwitchUser { live: false } => {}
     }
     v.extend([
-        (
-            MenuItem::item(&tr!("start-log-off")),
-            Some(StartRow::LogOff),
-        ),
+        (MenuItem::item(&tr!("start-log-off")), Some(StartRow::LogOff)),
         (MenuItem::item(&tr!("start-lock")), Some(StartRow::Lock)),
         (MenuItem::Separator, None),
-        (
-            MenuItem::item(&tr!("start-restart")),
-            Some(StartRow::Restart),
-        ),
+        (MenuItem::item(&tr!("start-restart")), Some(StartRow::Restart)),
     ]);
     if restart_into {
         v.push((
@@ -645,10 +557,7 @@ pub fn shutdown_menu(
             (MenuItem::item(&tr!("start-sleep")), Some(StartRow::Sleep)),
         ]);
         if hibernate {
-            v.push((
-                MenuItem::item(&tr!("start-hibernate")),
-                Some(StartRow::Hibernate),
-            ));
+            v.push((MenuItem::item(&tr!("start-hibernate")), Some(StartRow::Hibernate)));
         }
     }
     v.into_iter().unzip()
@@ -656,11 +565,7 @@ pub fn shutdown_menu(
 
 impl State {
     pub fn activate_entry(&mut self, entry: &MenuEntry) {
-        if let MenuEntry::Item {
-            target: crate::config::MenuTarget::Action(a),
-            ..
-        } = entry
-        {
+        if let MenuEntry::Item { target: crate::config::MenuTarget::Action(a), .. } = entry {
             self.run_action(&a.clone(), 0);
         }
     }
@@ -727,10 +632,8 @@ mod preview {
         let root = MenuLayout::compute_styled(&root_style, &root_items, usize::MAX);
 
         let settings_row = 2;
-        let MenuEntry::Item {
-            target: MenuTarget::Submenu(children),
-            ..
-        } = &cfg.startmenu[settings_row]
+        let MenuEntry::Item { target: MenuTarget::Submenu(children), .. } =
+            &cfg.startmenu[settings_row]
         else {
             panic!("row 2 should be Settings");
         };
@@ -817,9 +720,7 @@ mod tests {
         items
             .iter()
             .map(|i| match i {
-                MenuItem::Entry {
-                    label, mnemonic, ..
-                } => {
+                MenuItem::Entry { label, mnemonic, .. } => {
                     let mut s: Vec<char> = label.chars().collect();
                     if let Some(at) = *mnemonic {
                         s.insert(at, '&');
@@ -841,23 +742,14 @@ mod tests {
             Uninstall::Absent,
             "a Flatpak app without the flatpak program"
         );
-        assert_eq!(
-            Uninstall::of(Remover::Launcher, false, false),
-            Uninstall::Offered
-        );
+        assert_eq!(Uninstall::of(Remover::Launcher, false, false), Uninstall::Offered);
         assert_eq!(
             Uninstall::of(Remover::Snap, false, false),
             Uninstall::Offered,
             "snapd wrote the entry, so it is there to remove it"
         );
-        assert_eq!(
-            Uninstall::of(Remover::Package, true, false),
-            Uninstall::Offered
-        );
-        assert_eq!(
-            Uninstall::of(Remover::Package, false, true),
-            Uninstall::Greyed
-        );
+        assert_eq!(Uninstall::of(Remover::Package, true, false), Uninstall::Offered);
+        assert_eq!(Uninstall::of(Remover::Package, false, true), Uninstall::Greyed);
         assert_eq!(Uninstall::of(Remover::None, true, true), Uninstall::Absent);
     }
 
@@ -880,18 +772,8 @@ mod tests {
             ]
         );
         let (_, rows2) = program_menu("a", true, false, false, false, Uninstall::Absent);
-        assert!(
-            rows2
-                .iter()
-                .flatten()
-                .any(|r| matches!(r, StartRow::UnpinStart(_)))
-        );
-        assert!(
-            !rows2
-                .iter()
-                .flatten()
-                .any(|r| matches!(r, StartRow::Forget(_)))
-        );
+        assert!(rows2.iter().flatten().any(|r| matches!(r, StartRow::UnpinStart(_))));
+        assert!(!rows2.iter().flatten().any(|r| matches!(r, StartRow::Forget(_))));
     }
 
     #[test]
@@ -900,29 +782,13 @@ mod tests {
         let (items, rows) = jump_file_menu("mail.desktop", path, false, None);
         assert_eq!(
             labels(&items),
-            [
-                "&Open",
-                "Open f&ile location",
-                "",
-                "Pi&n to this list",
-                "Remove from this &list"
-            ]
+            ["&Open", "Open f&ile location", "", "Pi&n to this list", "Remove from this &list"]
         );
-        let row = |r| {
-            Some(StartRow::JumpFile(
-                r,
-                "mail.desktop".into(),
-                path.into(),
-                None,
-            ))
-        };
+        let row = |r| Some(StartRow::JumpFile(r, "mail.desktop".into(), path.into(), None));
         assert_eq!(rows[3], row(JumpFileRow::Pin));
         assert_eq!(rows[4], row(JumpFileRow::Remove));
         let (items, rows) = jump_file_menu("mail.desktop", path, true, None);
-        assert_eq!(
-            labels(&items),
-            ["&Open", "Open f&ile location", "", "Unpi&n from this list"]
-        );
+        assert_eq!(labels(&items), ["&Open", "Open f&ile location", "", "Unpi&n from this list"]);
         assert_eq!(rows[3], row(JumpFileRow::Unpin));
     }
 
@@ -934,20 +800,14 @@ mod tests {
         let (items, rows) =
             program_menu("c.desktop", false, false, false, false, Uninstall::Absent);
         let at = row(&items, "Open f&ile location");
-        assert_eq!(
-            rows[at],
-            Some(StartRow::OpenFileLocation("c.desktop".into()))
-        );
+        assert_eq!(rows[at], Some(StartRow::OpenFileLocation("c.desktop".into())));
         let at = row(&items, "Add to &Desktop");
         assert_eq!(rows[at], Some(StartRow::AddToDesktop("c.desktop".into())));
         assert!(items[at].selectable());
 
         let (items, rows) = program_menu("c.desktop", false, false, false, true, Uninstall::Absent);
         let at = row(&items, "Add to &Desktop");
-        assert!(
-            !items[at].selectable(),
-            "greyed while the desktop holds a copy"
-        );
+        assert!(!items[at].selectable(), "greyed while the desktop holds a copy");
         assert_eq!(rows[at], Some(StartRow::OnDesktop));
         let kind = crate::menuview::MenuKind::StartPanel { rows };
         assert_eq!(kind.tip(at).as_deref(), Some(on_desktop_tip().as_str()));
@@ -1002,10 +862,7 @@ mod tests {
     #[test]
     fn a_program_from_a_subfolder_is_copied_under_its_file_name() {
         let file = std::path::Path::new("/apps/kde/foo.desktop");
-        assert_eq!(
-            copied_name(&"kde-foo.desktop".parse().unwrap(), Some(file)),
-            "foo.desktop"
-        );
+        assert_eq!(copied_name(&"kde-foo.desktop".parse().unwrap(), Some(file)), "foo.desktop");
         assert_eq!(
             copied_name(&"gone.desktop".parse().unwrap(), None),
             "gone.desktop",
@@ -1081,17 +938,10 @@ mod tests {
             }
         }
         let mut p = StartPanel::new();
-        p.tree = std::iter::once(TreeRow::Folder {
-            name: "Accessories".into(),
-            open: true,
-            icon: None,
-        })
-        .chain(names.iter().map(|n| TreeRow::App {
-            name: n.clone(),
-            icon: None,
-            depth: 1,
-        }))
-        .collect();
+        p.tree =
+            std::iter::once(TreeRow::Folder { name: "Accessories".into(), open: true, icon: None })
+                .chain(names.iter().map(|n| TreeRow::App { name: n.clone(), icon: None, depth: 1 }))
+                .collect();
         p.set_mode(Mode::Programs);
         let base = reprisekit::interfaces::theme_for(Interface::Glass);
         let text = reprisekit::interfaces::start_panel_text(&base);
@@ -1108,12 +958,8 @@ mod tests {
             let rows = (0..3).filter_map(|i| l.rect(Spot::Tree(i)));
             let rows = rows.reduce(|a, b| a.union(&b)).expect("the tree's rows");
             let at = (rows.x - l.canvas.x, rows.y - l.canvas.y);
-            let rows = c.copy_rect(reprisekit::raster::Rect::new(
-                at.0,
-                at.1,
-                rows.width,
-                rows.height,
-            ));
+            let rows =
+                c.copy_rect(reprisekit::raster::Rect::new(at.0, at.1, rows.width, rows.height));
             got.push((format!("Glass {s}"), reprisekit::pins::fnv(&rows)));
         }
         let pins = reprisekit::crate_dir!().join("tests/pins/accessories_tools.txt");
@@ -1151,10 +997,7 @@ mod tests {
 
         let (items, rows) = program_menu("c", false, false, false, false, Uninstall::Entry);
         assert_eq!(labels(&items)[items.len() - 2], "Re&move from Start Menu");
-        assert_eq!(
-            rows[items.len() - 2],
-            Some(StartRow::RemoveEntry("c".into()))
-        );
+        assert_eq!(rows[items.len() - 2], Some(StartRow::RemoveEntry("c".into())));
     }
 
     #[test]
@@ -1171,23 +1014,11 @@ mod tests {
 
     #[test]
     fn a_power_button_doing_something_else_puts_shut_down_before_restart() {
-        let (items, rows) = with_shut_down(shutdown_menu(
-            false,
-            Leave::SwitchUser { live: false },
-            false,
-            false,
-        ));
+        let (items, rows) =
+            with_shut_down(shutdown_menu(false, Leave::SwitchUser { live: false }, false, false));
         assert_eq!(
             labels(&items),
-            [
-                "&Log off",
-                "L&ock",
-                "",
-                "Shu&t down",
-                "&Restart",
-                "",
-                "&Sleep"
-            ]
+            ["&Log off", "L&ock", "", "Shu&t down", "&Restart", "", "&Sleep"]
         );
         assert_eq!(rows[3], Some(StartRow::ShutDown));
     }
@@ -1232,11 +1063,7 @@ mod tests {
         assert_eq!(labels(&items)[..2], ["&Disconnect", "&Log off"]);
         assert_eq!(
             rows[..3],
-            [
-                Some(StartRow::Disconnect),
-                Some(StartRow::LogOff),
-                Some(StartRow::Lock)
-            ]
+            [Some(StartRow::Disconnect), Some(StartRow::LogOff), Some(StartRow::Lock)]
         );
         assert!(!rows.contains(&Some(StartRow::SwitchUser)));
     }
@@ -1247,12 +1074,7 @@ mod tests {
         let (items, rows) = shutdown_menu(false, Leave::SwitchUser { live: false }, false, true);
         assert_eq!(
             labels(&items)[..4],
-            [
-                "Install &updates and shut down",
-                "Install updates and r&estart",
-                "",
-                "&Log off"
-            ]
+            ["Install &updates and shut down", "Install updates and r&estart", "", "&Log off"]
         );
         assert_eq!(
             rows[..2],
@@ -1266,25 +1088,17 @@ mod tests {
     #[test]
     fn the_shutdown_menu_offers_no_sleep_or_hibernate_on_the_remote_side() {
         let (items, rows) = shutdown_menu(true, Leave::Disconnect, false, false);
-        assert_eq!(
-            labels(&items),
-            ["&Disconnect", "&Log off", "L&ock", "", "&Restart"]
-        );
+        assert_eq!(labels(&items), ["&Disconnect", "&Log off", "L&ock", "", "&Restart"]);
         assert!(!rows.contains(&Some(StartRow::Sleep)));
         assert!(!rows.contains(&Some(StartRow::Hibernate)));
     }
 
     #[test]
     fn every_place_has_a_tip_and_a_picture() {
-        for e in places(
-            true,
-            &reprisefs::places::UserDirs::default().document_dirs(),
-            &StartPlace::ALL,
-        ) {
-            if let MenuEntry::Item {
-                label, tip, icon, ..
-            } = e
-            {
+        for e in
+            places(true, &reprisefs::places::UserDirs::default().document_dirs(), &StartPlace::ALL)
+        {
+            if let MenuEntry::Item { label, tip, icon, .. } = e {
                 assert!(tip.is_some(), "{label}");
                 assert!(icon.is_some_and(|i| !i.is_empty()), "{label}");
             }
@@ -1301,10 +1115,7 @@ mod tests {
         };
         let glass = places(true, &[], &StartPlace::ALL);
         let blue = blue_places(true, &[], &StartPlace::ALL);
-        assert_eq!(
-            icon(&glass, "Printers").as_deref(),
-            Some(GLASS_PRINTER_ICON)
-        );
+        assert_eq!(icon(&glass, "Printers").as_deref(), Some(GLASS_PRINTER_ICON));
         assert_eq!(icon(&blue, "Printers").as_deref(), Some("printer"));
         assert_eq!(icon(&glass, "Run...").as_deref(), Some(RUN_ICON));
         assert_eq!(icon(&blue, "Run...").as_deref(), Some(RUN_ICON));
@@ -1374,14 +1185,13 @@ mod tests {
     #[test]
     fn control_panel_opens_settings_where_it_was_left() {
         let rows = blue_places(false, &[], &StartPlace::ALL);
-        let command = rows.iter().find_map(|e| match e {
-            MenuEntry::Item {
-                label,
-                target: MenuTarget::Action(Action::Spawn(cmd)),
-                ..
-            } if label == "Control Panel" => Some(cmd.as_str()),
-            _ => None,
-        });
+        let command =
+            rows.iter().find_map(|e| match e {
+                MenuEntry::Item {
+                    label, target: MenuTarget::Action(Action::Spawn(cmd)), ..
+                } if label == "Control Panel" => Some(cmd.as_str()),
+                _ => None,
+            });
         assert_eq!(command, Some("reprise-settings"));
     }
 
@@ -1402,15 +1212,7 @@ mod tests {
         };
         assert_eq!(
             labels(places(true, &dirs, &shown)),
-            [
-                "{user}",
-                "Music",
-                "-",
-                "Recent Items",
-                "-",
-                "Run...",
-                "Help and Support"
-            ]
+            ["{user}", "Music", "-", "Recent Items", "-", "Run...", "Help and Support"]
         );
         assert_eq!(
             labels(blue_places(false, &dirs, &shown)),

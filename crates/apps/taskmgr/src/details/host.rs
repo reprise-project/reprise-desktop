@@ -36,10 +36,7 @@ impl TaskMgr {
     fn open_details_of(&mut self, row: &ProcRow) -> Reply {
         let key = (row.pid, row.start);
         if let Some(s) = self.details.iter().find(|s| s.key == key && !s.ended) {
-            return Reply {
-                raise: Some(s.win),
-                ..Reply::none()
-            };
+            return Reply { raise: Some(s.win), ..Reply::none() };
         }
         self.windows_opened += 1;
         let mut sheet = Sheet::new(repriseapp::window_id(self.windows_opened), row);
@@ -54,10 +51,7 @@ impl TaskMgr {
     fn watch_details(&self) {
         let watch = (self.details.iter())
             .filter(|s| !s.ended)
-            .map(|s| Watch {
-                key: s.key,
-                sockets: s.list_tab() == Some(Tab::Files),
-            })
+            .map(|s| Watch { key: s.key, sockets: s.list_tab() == Some(Tab::Files) })
             .collect();
         self.send(worker::Cmd::Watch(watch));
         self.want_readings();
@@ -161,10 +155,7 @@ impl TaskMgr {
         };
         let forms = ctx.forms();
         c.fill_rect(c.bounds(), forms.colors.button_face);
-        let p = reprisekit::look::Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let p = reprisekit::look::Paint { s: 1, ..forms.paint() };
         propsheet::draw(c, &ctx.text, &p, &s.sheet, true, forms.fonts.size_px);
         s.draw_list(c, ctx, &p, forms.fonts.size_px);
         true

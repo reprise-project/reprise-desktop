@@ -44,10 +44,7 @@ fn title(v: Tone) -> Insets {
 /// Whether `v` draws the 2 px divider and the rounded hot band rather than the 1 px divider and
 /// flat band.
 fn lined(v: Tone) -> bool {
-    matches!(
-        v.variant,
-        Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel
-    )
+    matches!(v.variant, Variant::Blue | Variant::Olive | Variant::Silver | Variant::Steel)
 }
 
 pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
@@ -55,11 +52,7 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
     let faces = &s.header_item;
 
     let states = [State::Normal, State::Hot, State::Pressed];
-    let frames = [
-        normal(v, &faces.normal, d),
-        hot(v, &faces.hot, d),
-        pressed(&faces.pressed, d),
-    ];
+    let frames = [normal(v, &faces.normal, d), hot(v, &faces.hot, d), pressed(&faces.pressed, d)];
     let mut a = Canvas::new((ITEM_W * d) as u32, (ITEM_H * d * 3) as u32);
     for (i, f) in frames.iter().enumerate() {
         a.blit_over(0, i as i32 * ITEM_H * d, f);
@@ -82,25 +75,17 @@ pub(super) fn parts(v: Tone, d: i32) -> Vec<(Part, PartImage)> {
         PartImage::new(a, &[State::Normal, State::Checked], Layout::Vertical).at_scale(d);
     arrow.true_size = true;
 
-    vec![
-        (Part::HeaderItem, item),
-        (Part::HeaderFiller, filler),
-        (Part::HeaderSortArrow, arrow),
-    ]
+    vec![(Part::HeaderItem, item), (Part::HeaderFiller, filler), (Part::HeaderSortArrow, arrow)]
 }
 
 fn at(g: Grad, t: f64) -> Px {
-    let stops: Vec<(f64, Px)> = g
-        .iter()
-        .map(|&(p, c)| (f64::from(p), shape::premul(c, 255)))
-        .collect();
+    let stops: Vec<(f64, Px)> =
+        g.iter().map(|&(p, c)| (f64::from(p), shape::premul(c, 255))).collect();
     Stops(&stops).at(t)
 }
 
 fn rows(g: Grad) -> Vec<Px> {
-    (0..ITEM_H)
-        .map(|r| at(g, (f64::from(r) + 0.5) / f64::from(ITEM_H)))
-        .collect()
+    (0..ITEM_H).map(|r| at(g, (f64::from(r) + 0.5) / f64::from(ITEM_H))).collect()
 }
 
 fn column(g: Grad, c: i32) -> Px {
@@ -110,11 +95,7 @@ fn column(g: Grad, c: i32) -> Px {
 /// The share shown at `y`, with the lower fade only when `tail`.
 fn fade(y: f64, tail: bool) -> f64 {
     let head = ((y - FADE_IN) / 2.0).clamp(0.0, 1.0);
-    if tail {
-        head * ((FADE_OUT - y) / 2.0).clamp(0.0, 1.0)
-    } else {
-        head
-    }
+    if tail { head * ((FADE_OUT - y) / 2.0).clamp(0.0, 1.0) } else { head }
 }
 
 fn normal(v: Tone, f: &Face, d: i32) -> Canvas {
@@ -189,27 +170,17 @@ fn pressed(f: &Face, d: i32) -> Canvas {
 
 fn arrow(ink: Color, falling: bool, d: i32) -> Canvas {
     let k = f64::from(d);
-    let (tip, base) = if falling {
-        (ARROW_ROWS.1, ARROW_ROWS.0)
-    } else {
-        ARROW_ROWS
-    };
+    let (tip, base) = if falling { (ARROW_ROWS.1, ARROW_ROWS.0) } else { ARROW_ROWS };
     // At 45 degrees from a 1 px tip each row holds two more whole pixels than the one above. Both
     // sides sit a hair inside their pixel corners so the arrow stays symmetric.
     let mid = f64::from(ARROW_W) / 2.0;
     let tip_half = 0.5 - EDGE_IN;
     let half = (base - tip).abs() + tip_half;
-    let pts = [
-        (mid - tip_half, tip),
-        (mid + tip_half, tip),
-        (mid + half, base),
-        (mid - half, base),
-    ]
-    .map(|(x, y)| (x * k, y * k));
+    let pts =
+        [(mid - tip_half, tip), (mid + tip_half, tip), (mid + half, base), (mid - half, base)]
+            .map(|(x, y)| (x * k, y * k));
     let ink = shape::premul(ink, 255);
-    shape::draw(ARROW_W, ITEM_H, d, |x, y| {
-        shape::scale(ink, shape::polygon(x, y, &pts))
-    })
+    shape::draw(ARROW_W, ITEM_H, d, |x, y| shape::scale(ink, shape::polygon(x, y, &pts)))
 }
 
 #[cfg(test)]
@@ -277,10 +248,7 @@ mod tests {
                 let f: Vec<_> = (0..3).map(|i| frame(&item, i, ITEM_H, d)).collect();
                 assert!(f[0] != f[1] && f[1] != f[2] && f[0] != f[2], "{v:?} at {d}");
                 let arrow = part(v, d, Part::HeaderSortArrow);
-                assert!(
-                    frame(&arrow, 0, ITEM_H, d) != frame(&arrow, 1, ITEM_H, d),
-                    "{v:?} at {d}"
-                );
+                assert!(frame(&arrow, 0, ITEM_H, d) != frame(&arrow, 1, ITEM_H, d), "{v:?} at {d}");
             }
         }
     }
@@ -307,24 +275,15 @@ mod tests {
             for i in 0..2 {
                 let at = |x: i32, y: i32| one.atlas.get(x, i * ITEM_H + y);
                 for y in 7..=11 {
-                    assert!(
-                        (0..ARROW_W).any(|x| at(x, y) >> 24 == 0xFF),
-                        "{v:?} row {y}"
-                    );
+                    assert!((0..ARROW_W).any(|x| at(x, y) >> 24 == 0xFF), "{v:?} row {y}");
                 }
                 for y in (0..7).chain(12..ITEM_H) {
                     assert!((0..ARROW_W).all(|x| at(x, y) == 0), "{v:?} row {y}");
                 }
                 let (tip, base) = if i == 0 { (7, 11) } else { (11, 7) };
                 assert_eq!(at(4, tip) >> 24, 0xFF, "{v:?} {i}: the tip");
-                assert!(
-                    at(2, tip) == 0 && at(6, tip) == 0,
-                    "{v:?} {i}: beside the tip"
-                );
-                assert!(
-                    (0..ARROW_W).all(|x| at(x, base) >> 24 == 0xFF),
-                    "{v:?} {i}: the base"
-                );
+                assert!(at(2, tip) == 0 && at(6, tip) == 0, "{v:?} {i}: beside the tip");
+                assert!((0..ARROW_W).all(|x| at(x, base) >> 24 == 0xFF), "{v:?} {i}: the base");
             }
             let two = part(v, 2, Part::HeaderSortArrow);
             assert!(
@@ -338,12 +297,7 @@ mod tests {
 
     #[test]
     fn the_lit_bands_corner_is_smooth_without_a_dark_fringe() {
-        for v in [
-            Variant::Blue,
-            Variant::Olive,
-            Variant::Silver,
-            Variant::Steel,
-        ] {
+        for v in [Variant::Blue, Variant::Olive, Variant::Silver, Variant::Steel] {
             let d = 2;
             let item = part(v.into(), d, Part::HeaderItem);
             let hot = |x: i32, y: i32| item.atlas.get(x, ITEM_H * d + y);
@@ -353,10 +307,7 @@ mod tests {
             let corner = hot(0, bottom);
             assert!(corner != face && corner != band, "{v:?}: the corner blends");
             let luma = |p: u32| (p >> 16 & 0xFF) + (p >> 8 & 0xFF) + (p & 0xFF);
-            assert!(
-                luma(corner) >= luma(band).min(luma(face)),
-                "{v:?}: no fringe"
-            );
+            assert!(luma(corner) >= luma(band).min(luma(face)), "{v:?}: no fringe");
         }
     }
 }

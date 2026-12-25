@@ -85,26 +85,23 @@ fn spawn_on(
         Server::HandOver => (true, None),
     };
     let (claimed, claim) = std::sync::mpsc::sync_channel(1);
-    let spawned = std::thread::Builder::new()
-        .name("reprise-rdp-control".into())
-        .spawn(move || {
-            let served = zbus::block_on(async {
-                let iface = RemoteDesktop {
-                    status: status.clone(),
-                    disconnect,
-                    regenerate,
-                    compositor,
-                    host_only: HostOnly::default(),
-                };
-                let builder = (builder.name(NAME))
-                    .allow_name_replacements(false)
-                    .replace_existing_names(!alone);
-                serve(builder, iface, status, claimed).await
-            });
-            if let Err(e) = served {
-                log::error!("{NAME} is not on the session bus: {e}");
-            }
+    let spawned = std::thread::Builder::new().name("reprise-rdp-control".into()).spawn(move || {
+        let served = zbus::block_on(async {
+            let iface = RemoteDesktop {
+                status: status.clone(),
+                disconnect,
+                regenerate,
+                compositor,
+                host_only: HostOnly::default(),
+            };
+            let builder =
+                (builder.name(NAME)).allow_name_replacements(false).replace_existing_names(!alone);
+            serve(builder, iface, status, claimed).await
         });
+        if let Err(e) = served {
+            log::error!("{NAME} is not on the session bus: {e}");
+        }
+    });
     if let Err(e) = spawned {
         log::error!("no control thread: {e}");
     }
@@ -120,10 +117,7 @@ async fn serve(
     let built = builder.serve_at(PATH, iface).build().await;
     let _ = claimed.send(built.as_ref().map(|_| ()).map_err(Clone::clone));
     let conn = built?;
-    let iface = conn
-        .object_server()
-        .interface::<_, RemoteDesktop>(PATH)
-        .await?;
+    let iface = conn.object_server().interface::<_, RemoteDesktop>(PATH).await?;
     let mut sent = status.borrow_and_update().clone();
     while status.changed().await.is_ok() {
         let now = status.borrow_and_update().clone();
@@ -317,9 +311,7 @@ impl RemoteDesktop {
             return Err(zbus::fdo::Error::Failed(owned.into()));
         };
         regenerate.send(tx).map_err(|_| gone())?;
-        rx.await
-            .map_err(|_| gone())?
-            .map_err(zbus::fdo::Error::Failed)
+        rx.await.map_err(|_| gone())?.map_err(zbus::fdo::Error::Failed)
     }
 }
 
@@ -346,9 +338,7 @@ async fn from_compositor(
                 "not the compositor of this server's session".into(),
             ))
         }
-        Err(e) => Err(zbus::fdo::Error::Failed(format!(
-            "the process behind {sender}: {e}"
-        ))),
+        Err(e) => Err(zbus::fdo::Error::Failed(format!("the process behind {sender}: {e}"))),
     }
 }
 
@@ -364,11 +354,7 @@ pub(crate) mod tests {
     pub(crate) use reprisebus::testbus::{Bus, bus};
 
     fn client() -> Client {
-        Client {
-            address: "192.0.2.7:50123".into(),
-            user: "user".into(),
-            since: 1_762_000_000,
-        }
+        Client { address: "192.0.2.7:50123".into(), user: "user".into(), since: 1_762_000_000 }
     }
 
     #[test]
@@ -403,12 +389,8 @@ pub(crate) mod tests {
         });
         zbus::block_on(async move {
             let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
-            let props = PropertiesProxy::builder(&conn)
-                .destination(NAME)
-                .path(PATH)
-                .build()
-                .await
-                .unwrap();
+            let props =
+                PropertiesProxy::builder(&conn).destination(NAME).path(PATH).build().await.unwrap();
             let iface = InterfaceName::try_from(NAME).unwrap();
             let all = loop {
                 match props.get_all(iface.clone()).await {
@@ -440,10 +422,7 @@ pub(crate) mod tests {
             status.send_modify(|s| s.clients = vec![client()]);
             let change = next_change().await;
             let args = change.args().unwrap();
-            assert!(
-                args.changed_properties().is_empty(),
-                "no addresses broadcast"
-            );
+            assert!(args.changed_properties().is_empty(), "no addresses broadcast");
             assert_eq!(
                 args.invalidated_properties()[..],
                 ["Clients"],
@@ -455,21 +434,14 @@ pub(crate) mod tests {
             .unwrap();
             assert_eq!(
                 clients,
-                [(
-                    "192.0.2.7:50123".to_string(),
-                    "user".to_string(),
-                    1_762_000_000
-                )]
+                [("192.0.2.7:50123".to_string(), "user".to_string(), 1_762_000_000)]
             );
 
             status.send_modify(|s| s.listening = "error: Address already in use".into());
             let change = next_change().await;
             let args = change.args().unwrap();
             assert_eq!(
-                args.changed_properties()
-                    .keys()
-                    .copied()
-                    .collect::<Vec<_>>(),
+                args.changed_properties().keys().copied().collect::<Vec<_>>(),
                 ["Listening"]
             );
 
@@ -478,10 +450,7 @@ pub(crate) mod tests {
             let change = next_change().await;
             let args = change.args().unwrap();
             let changed = args.changed_properties();
-            assert_eq!(
-                changed.keys().copied().collect::<Vec<_>>(),
-                ["ConsoleLayout"]
-            );
+            assert_eq!(changed.keys().copied().collect::<Vec<_>>(), ["ConsoleLayout"]);
             let published = <Vec<(i32, i32, i32, i32, u32)>>::try_from(
                 changed["ConsoleLayout"].try_to_owned().unwrap(),
             )
@@ -509,9 +478,7 @@ pub(crate) mod tests {
             assert_eq!(all["LastRefused"].value_signature(), "(sts)");
             assert_eq!(remote::from_props(&all).last_refused, Some(refused));
 
-            conn.call_method(Some(NAME), PATH, Some(NAME), "Disconnect", &())
-                .await
-                .unwrap();
+            conn.call_method(Some(NAME), PATH, Some(NAME), "Disconnect", &()).await.unwrap();
             assert!(matches!(disconnected.recv().await, Some(Request::All)));
 
             let answer = std::thread::spawn(move || {
@@ -519,14 +486,7 @@ pub(crate) mod tests {
                     let Some(Request::Client(address, reply)) = disconnected.blocking_recv() else {
                         panic!("a DisconnectClient request");
                     };
-                    assert_eq!(
-                        address,
-                        if found {
-                            "192.0.2.7:50123"
-                        } else {
-                            "192.0.2.8:1"
-                        }
-                    );
+                    assert_eq!(address, if found { "192.0.2.7:50123" } else { "192.0.2.8:1" });
                     reply.send(found).unwrap();
                 }
             });
@@ -538,22 +498,15 @@ pub(crate) mod tests {
                 (conn.call_method(Some(NAME), PATH, Some(NAME), method, &"192.0.2.8:1")).await;
             answer.join().unwrap();
             let missed = missed.unwrap_err();
-            assert_eq!(
-                reprisebus::error::name(&missed).as_deref(),
-                Some(remote::NO_CLIENT)
-            );
-            assert_eq!(
-                reprisebus::error::message(&missed),
-                Some("no client at 192.0.2.8:1")
-            );
+            assert_eq!(reprisebus::error::name(&missed).as_deref(), Some(remote::NO_CLIENT));
+            assert_eq!(reprisebus::error::message(&missed), Some("no client at 192.0.2.8:1"));
 
             let answer = std::thread::spawn(move || {
                 let reply = regenerations.blocking_recv().unwrap();
                 reply.send(Err("no room".into())).unwrap();
             });
-            let refused = conn
-                .call_method(Some(NAME), PATH, Some(NAME), "RegenerateCertificate", &())
-                .await;
+            let refused =
+                conn.call_method(Some(NAME), PATH, Some(NAME), "RegenerateCertificate", &()).await;
             answer.join().unwrap();
             assert!(
                 matches!(&refused, Err(zbus::Error::FDO(e))
@@ -577,14 +530,9 @@ pub(crate) mod tests {
         claim.recv().expect("the claim is told").unwrap();
         zbus::block_on(async {
             let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
-            conn.call_method(Some(NAME), PATH, Some(NAME), "SessionEnding", &())
-                .await
-                .unwrap();
+            conn.call_method(Some(NAME), PATH, Some(NAME), "SessionEnding", &()).await.unwrap();
         });
-        assert!(matches!(
-            disconnected.blocking_recv(),
-            Some(Request::SessionEnding)
-        ));
+        assert!(matches!(disconnected.blocking_recv(), Some(Request::SessionEnding)));
         drop(status);
     }
 
@@ -601,8 +549,7 @@ pub(crate) mod tests {
         claim.recv().expect("the claim is told").unwrap();
         let refused = zbus::block_on(async {
             let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
-            conn.call_method(Some(NAME), PATH, Some(NAME), "SessionEnding", &())
-                .await
+            conn.call_method(Some(NAME), PATH, Some(NAME), "SessionEnding", &()).await
         });
         assert!(
             matches!(&refused, Err(zbus::Error::FDO(e))
@@ -612,9 +559,7 @@ pub(crate) mod tests {
         assert!(disconnected.try_recv().is_err(), "no client is ended");
         zbus::block_on(async {
             let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
-            conn.call_method(Some(NAME), PATH, Some(NAME), "PowerEnding", &())
-                .await
-                .unwrap();
+            conn.call_method(Some(NAME), PATH, Some(NAME), "PowerEnding", &()).await.unwrap();
         });
         assert!(
             matches!(disconnected.blocking_recv(), Some(Request::SessionEnding)),
@@ -630,9 +575,7 @@ pub(crate) mod tests {
         };
         // The bus reports this process as the caller; its root under `proc` says Flatpak.
         let proc = tempfile::tempdir().unwrap();
-        let root = (proc.path())
-            .join(std::process::id().to_string())
-            .join("root");
+        let root = (proc.path()).join(std::process::id().to_string()).join("root");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join(".flatpak-info"), "[Application]\nname=x\n").unwrap();
         let (status, rx) = watch::channel(Status {
@@ -662,19 +605,12 @@ pub(crate) mod tests {
         claim.recv().expect("the claim is told").unwrap();
         zbus::block_on(async {
             let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
-            let props = PropertiesProxy::builder(&conn)
-                .destination(NAME)
-                .path(PATH)
-                .build()
-                .await
-                .unwrap();
+            let props =
+                PropertiesProxy::builder(&conn).destination(NAME).path(PATH).build().await.unwrap();
             let iface = InterfaceName::try_from(NAME).unwrap();
             for name in ["Clients", "LastRefused"] {
                 let got = props.get(iface.clone(), name).await;
-                assert!(
-                    matches!(got, Err(zbus::fdo::Error::AccessDenied(_))),
-                    "{name}: {got:?}"
-                );
+                assert!(matches!(got, Err(zbus::fdo::Error::AccessDenied(_))), "{name}: {got:?}");
             }
             let all = props.get_all(iface).await.unwrap();
             assert!(all.contains_key("Listening"));
@@ -683,9 +619,7 @@ pub(crate) mod tests {
                 "GetAll leaves the addresses out: {:?}",
                 all.keys().collect::<Vec<_>>()
             );
-            let refused = conn
-                .call_method(Some(NAME), PATH, Some(NAME), "Disconnect", &())
-                .await;
+            let refused = conn.call_method(Some(NAME), PATH, Some(NAME), "Disconnect", &()).await;
             assert!(
                 matches!(&refused, Err(zbus::Error::FDO(e))
                     if matches!(&**e, zbus::fdo::Error::AccessDenied(_))),
@@ -743,15 +677,9 @@ pub(crate) mod tests {
         let (status, claimed) = spawned(&bus, Server::Own(regenerate));
         claimed.unwrap();
         let replaced = zbus::block_on(
-            Builder::address(bus.1.as_str())
-                .name(NAME)
-                .replace_existing_names(true)
-                .build(),
+            Builder::address(bus.1.as_str()).name(NAME).replace_existing_names(true).build(),
         );
-        assert!(
-            matches!(replaced, Err(zbus::Error::NameTaken)),
-            "{replaced:?}"
-        );
+        assert!(matches!(replaced, Err(zbus::Error::NameTaken)), "{replaced:?}");
         drop(status);
     }
 
@@ -765,8 +693,7 @@ pub(crate) mod tests {
         let refused = zbus::block_on(async {
             let conn = Builder::address(bus.1.as_str()).build().await.unwrap();
             let method = "RegenerateCertificate";
-            conn.call_method(Some(NAME), PATH, Some(NAME), method, &())
-                .await
+            conn.call_method(Some(NAME), PATH, Some(NAME), method, &()).await
         });
         assert!(
             matches!(&refused, Err(zbus::Error::FDO(e))

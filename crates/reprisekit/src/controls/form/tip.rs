@@ -189,10 +189,7 @@ impl Form {
     /// When the host builds the same form again; the label is matched by id.
     pub fn carry_tip(&mut self, old: &Form) {
         self.point = old.point;
-        let id = old
-            .tip
-            .item
-            .and_then(|(i, row)| Some((old.items.get(i)?.id, row)));
+        let id = old.tip.item.and_then(|(i, row)| Some((old.items.get(i)?.id, row)));
         self.tip = LabelTip {
             item: id.and_then(|(id, row)| Some((self.index_of(id)?, row))),
             ticks: old.tip.ticks,

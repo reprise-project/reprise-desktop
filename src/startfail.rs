@@ -115,9 +115,9 @@ fn failed(watched: &mut Vec<Watched>, ended: &[Ended], now: Instant) -> Vec<Watc
 /// As the dynamic loader or an AppImage words it.
 fn missing_library(line: &str) -> Option<&str> {
     let name = match line.split_once("error while loading shared libraries: ") {
-        Some((_, rest)) => rest
-            .split_once(": cannot open shared object file")
-            .map(|(name, _)| name),
+        Some((_, rest)) => {
+            rest.split_once(": cannot open shared object file").map(|(name, _)| name)
+        }
         None => line
             .strip_prefix("dlopen(): error loading ")
             .and_then(|rest| rest.split_whitespace().next()),
@@ -140,11 +140,7 @@ fn panic_message(output: &str) -> Option<&str> {
 fn text(name: &str, output: &str) -> String {
     let shown = |line: &str| reprisefs::names::shown_line(line, LINE_MAX);
     if let Some(library) = output.lines().find_map(missing_library) {
-        return tr!(
-            "start-failed-library",
-            name = name,
-            library = shown(library)
-        );
+        return tr!("start-failed-library", name = name, library = shown(library));
     }
     let last = || output.lines().map(str::trim).rfind(|l| !l.is_empty());
     match panic_message(output).or_else(last) {
@@ -231,10 +227,7 @@ impl State {
     /// `left` are the processes it left running.
     fn shows(&self, w: &Watched, left: &[u32]) -> bool {
         let mut layers = (self.layers_shell.surfaces.iter()).filter(|l| l.mapped);
-        if layers.any(|l| {
-            self.surface_pid(l.wl())
-                .is_some_and(|p| left.contains(&(p as u32)))
-        }) {
+        if layers.any(|l| self.surface_pid(l.wl()).is_some_and(|p| left.contains(&(p as u32)))) {
             return true;
         }
         let app = w.logs.as_deref().and_then(|l| self.desktop_id_of(l));
@@ -281,12 +274,7 @@ mod tests {
     }
 
     fn exited(pid: u32, code: i32) -> Ended {
-        Ended {
-            pid,
-            clean: code == 0,
-            code: Some(code),
-            signal: None,
-        }
+        Ended { pid, clean: code == 0, code: Some(code), signal: None }
     }
 
     fn start(pid: u32, name: &str, turns: u64) {
@@ -310,12 +298,7 @@ mod tests {
             watched(7, now),
             watched(8, late),
         ];
-        let killed = |pid, signal| Ended {
-            pid,
-            clean: false,
-            code: None,
-            signal: Some(signal),
-        };
+        let killed = |pid, signal| Ended { pid, clean: false, code: None, signal: Some(signal) };
         let ended = [
             exited(1, 127),
             killed(2, libc::SIGTERM),
@@ -354,10 +337,7 @@ mod tests {
         std::fs::create_dir_all(&scope).unwrap();
         let procs = scope.join("cgroup.procs");
         std::fs::write(&procs, "172000099\n").unwrap();
-        let w = Watched {
-            scope: Some(scope),
-            ..watched(172_000_021, Instant::now())
-        };
+        let w = Watched { scope: Some(scope), ..watched(172_000_021, Instant::now()) };
         h.state.start_failed(w.clone());
         assert!(h.state.dialogs.views.is_empty(), "Wine's loader hands over");
         std::fs::write(&procs, "").unwrap();
@@ -461,10 +441,7 @@ mod tests {
                 "Tool ended with an error right after it started:\n\nno display"
             );
         }
-        assert_eq!(
-            text("Tool", ""),
-            "Tool ended with an error right after it started."
-        );
+        assert_eq!(text("Tool", ""), "Tool ended with an error right after it started.");
     }
 
     #[test]

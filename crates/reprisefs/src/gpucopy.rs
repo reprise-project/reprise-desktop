@@ -39,9 +39,7 @@ pub fn integrated_intel(driver: &str, slot: &str) -> bool {
 
 /// Whether kernel `release` (`6.13.2-arch1-1`) is `min` or later.
 pub fn kernel_at_least(release: &str, min: (u32, u32)) -> bool {
-    let mut parts = release
-        .split(|c: char| !c.is_ascii_digit())
-        .map(|p| p.parse::<u32>().ok());
+    let mut parts = release.split(|c: char| !c.is_ascii_digit()).map(|p| p.parse::<u32>().ok());
     match (parts.next().flatten(), parts.next().flatten()) {
         (Some(major), Some(minor)) => (major, minor) >= min,
         _ => false,
@@ -56,14 +54,9 @@ pub fn gpu_of(node: &Path) -> (String, String) {
     };
     let sys = Path::new("/sys/class/drm").join(name).join("device");
     let last = |p: std::io::Result<PathBuf>| {
-        p.ok()
-            .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()))
-            .unwrap_or_default()
+        p.ok().and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned())).unwrap_or_default()
     };
-    (
-        last(std::fs::read_link(sys.join("driver"))),
-        last(std::fs::canonicalize(&sys)),
-    )
+    (last(std::fs::read_link(sys.join("driver"))), last(std::fs::canonicalize(&sys)))
 }
 
 /// `configured` (`[display] gpu`), else the card the firmware booted on, else the first card.
@@ -104,20 +97,14 @@ pub fn device_usable() -> bool {
     let path = c"/dev/udmabuf";
     // SAFETY: `path` is a NUL-terminated string that outlives the call.
     unsafe {
-        libc::faccessat(
-            libc::AT_FDCWD,
-            path.as_ptr(),
-            libc::R_OK | libc::W_OK,
-            libc::AT_EACCESS,
-        ) == 0
+        libc::faccessat(libc::AT_FDCWD, path.as_ptr(), libc::R_OK | libc::W_OK, libc::AT_EACCESS)
+            == 0
     }
 }
 
 /// The answer for this machine, drawing on `configured` (`[display] gpu`).
 pub fn here(configured: Option<&Path>) -> Result<(), Blocker> {
-    let (driver, slot) = drawing_gpu(configured)
-        .map(|g| gpu_of(&g))
-        .unwrap_or_default();
+    let (driver, slot) = drawing_gpu(configured).map(|g| gpu_of(&g)).unwrap_or_default();
     check(&driver, &slot, &kernel_release(), device_usable())
 }
 
@@ -131,10 +118,7 @@ mod tests {
         assert!(integrated_intel("xe", "0000:00:02.0"));
         assert!(!integrated_intel("i915", "0000:03:00.0"), "an Arc card");
         assert!(!integrated_intel("amdgpu", "0000:00:02.0"));
-        assert!(
-            !integrated_intel("virtio-pci", "0000:00:02.0"),
-            "a VM's GPU"
-        );
+        assert!(!integrated_intel("virtio-pci", "0000:00:02.0"), "a VM's GPU");
         assert!(!integrated_intel("", ""));
     }
 
@@ -152,26 +136,14 @@ mod tests {
     fn each_missing_fact_names_its_blocker() {
         let intel = ("i915", "0000:00:02.0");
         assert_eq!(check(intel.0, intel.1, "6.13.0", true), Ok(()));
-        assert_eq!(
-            check("amdgpu", "0000:03:00.0", "6.13.0", true),
-            Err(Blocker::NotIntel)
-        );
-        assert_eq!(
-            check(intel.0, intel.1, "6.12.9", true),
-            Err(Blocker::OldKernel)
-        );
-        assert_eq!(
-            check(intel.0, intel.1, "6.13.0", false),
-            Err(Blocker::NoDevice)
-        );
+        assert_eq!(check("amdgpu", "0000:03:00.0", "6.13.0", true), Err(Blocker::NotIntel));
+        assert_eq!(check(intel.0, intel.1, "6.12.9", true), Err(Blocker::OldKernel));
+        assert_eq!(check(intel.0, intel.1, "6.13.0", false), Err(Blocker::NoDevice));
     }
 
     #[test]
     fn this_kernel_release_parses() {
         let release = kernel_release();
-        assert!(
-            kernel_at_least(&release, (2, 6)),
-            "uname -r {release:?} reads as a version"
-        );
+        assert!(kernel_at_least(&release, (2, 6)), "uname -r {release:?} reads as a version");
     }
 }

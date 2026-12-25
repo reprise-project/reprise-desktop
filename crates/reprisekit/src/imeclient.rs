@@ -50,10 +50,7 @@ pub fn plan(sent: Option<&TextSpot>, want: Option<&TextSpot>, from_ime: bool) ->
             if let Some(sur) = &want.surrounding {
                 out.push(Request::Surrounding(sur.clone()));
             }
-            out.push(Request::ContentType {
-                secret: want.secret,
-                multiline: want.multiline,
-            });
+            out.push(Request::ContentType { secret: want.secret, multiline: want.multiline });
             out.push(Request::Cursor(want.caret));
         }
     }
@@ -70,10 +67,7 @@ fn done_keys(p: &Pending, composing: bool, selected: bool) -> Vec<EditKey> {
         keys.push(EditKey::Insert(String::new()));
     }
     if p.delete != (0, 0) {
-        keys.push(EditKey::DeleteSurrounding {
-            before: p.delete.0,
-            after: p.delete.1,
-        });
+        keys.push(EditKey::DeleteSurrounding { before: p.delete.0, after: p.delete.1 });
     }
     if let Some(text) = p.commit.as_ref().filter(|t| !t.is_empty()) {
         keys.push(EditKey::Insert(text.clone()));
@@ -158,11 +152,7 @@ mod tests {
             field: Rect::new(field_x, 10, 100, 15),
             home: Rect::new(field_x, 10, 100, 15),
             caret: Rect::new(caret_x, 11, 1, 13),
-            surrounding: Some(Surrounding {
-                text: text.into(),
-                cursor,
-                anchor: cursor,
-            }),
+            surrounding: Some(Surrounding { text: text.into(), cursor, anchor: cursor }),
             secret: false,
             multiline: false,
             can_undo: false,
@@ -181,28 +171,19 @@ mod tests {
             [
                 Request::Enable,
                 Request::Surrounding(a.surrounding.clone().unwrap()),
-                Request::ContentType {
-                    secret: false,
-                    multiline: false
-                },
+                Request::ContentType { secret: false, multiline: false },
                 Request::Cursor(a.caret),
                 Request::Commit,
             ]
         );
         assert_eq!(plan(Some(&a), Some(&a), false), [], "a blink sends nothing");
-        assert_eq!(
-            plan(Some(&a), None, false),
-            [Request::Disable, Request::Commit]
-        );
+        assert_eq!(plan(Some(&a), None, false), [Request::Disable, Request::Commit]);
         assert_eq!(plan(None, None, false), []);
     }
 
     #[test]
     fn a_digits_field_turns_no_input_method_on() {
-        let digits = TextSpot {
-            digits: true,
-            ..spot(0, 5, "10", 2)
-        };
+        let digits = TextSpot { digits: true, ..spot(0, 5, "10", 2) };
         let mut c = ImeClient::default();
         assert_eq!(c.sync(Some(digits.clone())), []);
         assert_eq!(c.sent(), None);
@@ -216,10 +197,7 @@ mod tests {
 
     #[test]
     fn a_read_only_field_turns_no_input_method_on() {
-        let shown = TextSpot {
-            read_only: true,
-            ..spot(0, 5, "3F:9A", 2)
-        };
+        let shown = TextSpot { read_only: true, ..spot(0, 5, "3F:9A", 2) };
         let mut c = ImeClient::default();
         assert_eq!(c.sync(Some(shown)), []);
         assert_eq!(c.sent(), None);
@@ -241,11 +219,7 @@ mod tests {
         );
         assert_eq!(
             plan(Some(&a), Some(&b), true),
-            [
-                Request::Surrounding(sur),
-                Request::Cursor(b.caret),
-                Request::Commit,
-            ],
+            [Request::Surrounding(sur), Request::Cursor(b.caret), Request::Commit,],
             "a commit's own change is the input method's"
         );
     }
@@ -270,10 +244,7 @@ mod tests {
             done_keys(&p, false, true),
             [
                 EditKey::Insert(String::new()),
-                EditKey::DeleteSurrounding {
-                    before: 1,
-                    after: 0
-                },
+                EditKey::DeleteSurrounding { before: 1, after: 0 },
                 EditKey::Insert("你好".into()),
             ]
         );
@@ -283,19 +254,12 @@ mod tests {
 
     #[test]
     fn a_password_field_sends_its_purpose_and_no_text() {
-        let pw = TextSpot {
-            surrounding: None,
-            secret: true,
-            ..spot(0, 5, "", 0)
-        };
+        let pw = TextSpot { surrounding: None, secret: true, ..spot(0, 5, "", 0) };
         assert_eq!(
             plan(None, Some(&pw), false),
             [
                 Request::Enable,
-                Request::ContentType {
-                    secret: true,
-                    multiline: false
-                },
+                Request::ContentType { secret: true, multiline: false },
                 Request::Cursor(pw.caret),
                 Request::Commit,
             ]
@@ -304,10 +268,7 @@ mod tests {
 
     #[test]
     fn a_preedit_lasts_as_long_as_its_field() {
-        let digits = TextSpot {
-            digits: true,
-            ..spot(0, 5, "10", 2)
-        };
+        let digits = TextSpot { digits: true, ..spot(0, 5, "10", 2) };
         for next in [None, Some(spot(200, 205, "", 0)), Some(digits)] {
             let mut c = ImeClient::default();
             c.sync(Some(spot(0, 5, "ab", 1)));

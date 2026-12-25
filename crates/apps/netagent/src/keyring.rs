@@ -122,10 +122,7 @@ pub fn binding(s: &Settings, owned: bool) -> Vec<Attribute> {
             .filter(|(k, _)| !k.ends_with("-flags"))
             .collect();
         data.sort_by_key(|(k, _)| *k);
-        parts.extend(
-            data.iter()
-                .flat_map(|(k, v)| [k.as_bytes(), b"\0", v.as_bytes(), b"\0"]),
-        );
+        parts.extend(data.iter().flat_map(|(k, v)| [k.as_bytes(), b"\0", v.as_bytes(), b"\0"]));
         out.push((VPN_SETTINGS, digest(parts)));
     }
     out
@@ -151,14 +148,8 @@ fn dial_digest(s: &Settings, g: &Group, setting: &str) -> String {
         ppp.as_deref().unwrap_or_default().as_bytes(),
     ];
     if card.is_some() || rules.is_some() {
-        parts.extend([
-            b"\0e".as_slice(),
-            card.as_deref().unwrap_or_default().as_bytes(),
-        ]);
-        parts.extend([
-            b"\0m".as_slice(),
-            rules.as_deref().unwrap_or_default().as_bytes(),
-        ]);
+        parts.extend([b"\0e".as_slice(), card.as_deref().unwrap_or_default().as_bytes()]);
+        parts.extend([b"\0m".as_slice(), rules.as_deref().unwrap_or_default().as_bytes()]);
     }
     digest(parts)
 }
@@ -214,21 +205,14 @@ pub struct Slot {
 
 impl Slot {
     pub fn new(setting: &str, key: &str) -> Slot {
-        Slot {
-            setting: setting.to_owned(),
-            key: key.to_owned(),
-            sim: None,
-        }
+        Slot { setting: setting.to_owned(), key: key.to_owned(), sim: None }
     }
 
     pub fn of(s: &Settings, setting: &str, key: &str) -> Slot {
         let sim = (setting == GSM && key == "pin")
             .then(|| s.text(GSM, "sim-id"))
             .filter(|sim| !sim.is_empty());
-        Slot {
-            sim: sim.map(str::to_owned),
-            ..Slot::new(setting, key)
-        }
+        Slot { sim: sim.map(str::to_owned), ..Slot::new(setting, key) }
     }
 
     pub fn is_sim_pin(&self) -> bool {
@@ -350,10 +334,7 @@ fn held(s: &Settings) -> Vec<Held<'_>> {
                     .into_iter()
                     .flat_map(|d| d.keys())
                     .filter_map(|k| k.strip_suffix("-flags"));
-                let valued = secrets
-                    .into_iter()
-                    .flat_map(|s| s.keys())
-                    .map(String::as_str);
+                let valued = secrets.into_iter().flat_map(|s| s.keys()).map(String::as_str);
                 let keys: BTreeSet<&str> = flagged.chain(valued).collect();
                 for key in keys {
                     let flags = data
@@ -361,11 +342,7 @@ fn held(s: &Settings) -> Vec<Held<'_>> {
                         .and_then(|f| f.trim().parse().ok())
                         .unwrap_or(0);
                     let value = secrets.and_then(|s| s.get(key)).map(|v| v.as_str());
-                    out.push(Held {
-                        slot: Slot::new(name, key),
-                        flags,
-                        value: nonempty(value),
-                    });
+                    out.push(Held { slot: Slot::new(name, key), flags, value: nonempty(value) });
                 }
             }
             _ => {}
@@ -382,9 +359,7 @@ fn modeled(slot: &Slot) -> bool {
         EAP => EAP_KEYS.contains(&key),
         WIREGUARD => {
             key == "private-key"
-                || key
-                    .strip_prefix("peers.")
-                    .is_some_and(|k| k.ends_with(".preshared-key"))
+                || key.strip_prefix("peers.").is_some_and(|k| k.ends_with(".preshared-key"))
         }
         VPN => true,
         PPPOE | ADSL | GSM | CDMA | MACSEC => need::secret_keys(&slot.setting).contains(&key),
@@ -395,10 +370,7 @@ fn modeled(slot: &Slot) -> bool {
 /// `stored` is what the keyring holds for the profile's uuid.
 pub fn diff<'a>(s: &'a Settings, stored: &BTreeSet<Slot>) -> Vec<Change<'a>> {
     let held = held(s);
-    let owned = |slot: &Slot| {
-        held.iter()
-            .any(|h| h.slot == *slot && h.flags == AGENT_OWNED)
-    };
+    let owned = |slot: &Slot| held.iter().any(|h| h.slot == *slot && h.flags == AGENT_OWNED);
     let mut out: Vec<Change<'_>> = stored
         .iter()
         .filter(|slot| modeled(slot) && !owned(slot))
@@ -418,13 +390,7 @@ pub fn diff<'a>(s: &'a Settings, stored: &BTreeSet<Slot>) -> Vec<Change<'a>> {
 pub fn label(id: &str, service: &str, slot: &Slot) -> String {
     let key = slot.key.as_str();
     match slot.setting.as_str() {
-        VPN => tr!(
-            "netagent-vpn-item",
-            key = key,
-            id = id,
-            service = service,
-            setting = VPN
-        ),
+        VPN => tr!("netagent-vpn-item", key = key, id = id, service = service, setting = VPN),
         setting => tr!("netagent-item", id = id, setting = setting, key = key),
     }
 }
@@ -460,10 +426,7 @@ fn query<'a>(
 
 fn slot_of(item: &secrets::Item) -> Option<Slot> {
     let a = &item.attributes;
-    Some(Slot {
-        sim: a.get(SIM).cloned(),
-        ..Slot::new(a.get(SETTING)?, a.get(KEY)?)
-    })
+    Some(Slot { sim: a.get(SIM).cloned(), ..Slot::new(a.get(SETTING)?, a.get(KEY)?) })
 }
 
 pub async fn available(conn: &zbus::Connection) -> bool {
@@ -526,16 +489,10 @@ pub async fn lookup(
 ) -> Lookup {
     let none = || slots.iter().map(|_| None).collect();
     let (Some(setting), Some(s)) = (slots.first(), open(conn).await) else {
-        return Lookup {
-            service: false,
-            values: none(),
-        };
+        return Lookup { service: false, values: none() };
     };
     let values = read(s, (uuid, bound), &setting.setting, slots, unlock, due).await;
-    Lookup {
-        service: true,
-        values: values.unwrap_or_else(none),
-    }
+    Lookup { service: true, values: values.unwrap_or_else(none) }
 }
 
 async fn read(
@@ -551,9 +508,7 @@ async fn read(
         let items = s.search(&query, unlock).await?;
         let mut out = Vec::with_capacity(slots.len());
         for slot in slots {
-            let item = items
-                .iter()
-                .find(|i| !i.locked && slot_of(i).as_ref() == Some(slot));
+            let item = items.iter().find(|i| !i.locked && slot_of(i).as_ref() == Some(slot));
             out.push(match item {
                 Some(item) => Some(s.secret(item).await?),
                 None => None,
@@ -571,9 +526,7 @@ async fn read(
         return None;
     };
     s.close().await;
-    found
-        .inspect_err(|e| log::warn!("{uuid} {setting}: cannot read the keyring: {e}"))
-        .ok()
+    found.inspect_err(|e| log::warn!("{uuid} {setting}: cannot read the keyring: {e}")).ok()
 }
 
 /// A locked or missing keyring shows its prompt only with `prompt`, which ends it early.
@@ -601,9 +554,7 @@ async fn put(
     value: &str,
     prompt: Option<Until<'_>>,
 ) -> Result<(), secrets::Error> {
-    let Some(written) = sec
-        .write(label, &attributes(uuid, slot, bound), value, prompt)
-        .await?
+    let Some(written) = sec.write(label, &attributes(uuid, slot, bound), value, prompt).await?
     else {
         return Ok(());
     };
@@ -611,11 +562,7 @@ async fn put(
     let items = match sec.search(&query, None).await {
         Ok(items) => items,
         Err(e) => {
-            log::info!(
-                "{uuid} {}/{}: no search for older items: {e}",
-                slot.setting,
-                slot.key
-            );
+            log::info!("{uuid} {}/{}: no search for older items: {e}", slot.setting, slot.key);
             return Ok(());
         }
     };
@@ -628,16 +575,8 @@ async fn put(
         .filter(|i| !i.locked && i.path != written && slot_of(i).as_ref() == Some(slot));
     for item in older {
         match sec.delete(item).await {
-            Ok(()) => log::info!(
-                "{uuid} {}/{}: an older item deleted",
-                slot.setting,
-                slot.key
-            ),
-            Err(e) => log::info!(
-                "{uuid} {}/{}: an older item stays: {e}",
-                slot.setting,
-                slot.key
-            ),
+            Ok(()) => log::info!("{uuid} {}/{}: an older item deleted", slot.setting, slot.key),
+            Err(e) => log::info!("{uuid} {}/{}: an older item stays: {e}", slot.setting, slot.key),
         }
     }
     Ok(())
@@ -794,13 +733,7 @@ impl Turns {
         let line = lines.entry(uuid.to_owned()).or_default();
         let before = line.clone();
         line.push(mine.clone());
-        Turn {
-            before,
-            mine,
-            _held: held,
-            uuid: uuid.to_owned(),
-            turns: self.clone(),
-        }
+        Turn { before, mine, _held: held, uuid: uuid.to_owned(), turns: self.clone() }
     }
 }
 

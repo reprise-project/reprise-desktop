@@ -105,21 +105,9 @@ fn wide(printed: &str, home: &Path) -> Option<BTreeSet<Access>> {
         }
     }
     for (group, service, access) in [
-        (
-            "Session Bus Policy",
-            "org.freedesktop.Flatpak",
-            Access::Outside,
-        ),
-        (
-            "Session Bus Policy",
-            "org.freedesktop.systemd1",
-            Access::Outside,
-        ),
-        (
-            "System Bus Policy",
-            "org.freedesktop.systemd1",
-            Access::SystemBus,
-        ),
+        ("Session Bus Policy", "org.freedesktop.Flatpak", Access::Outside),
+        ("Session Bus Policy", "org.freedesktop.systemd1", Access::Outside),
+        ("System Bus Policy", "org.freedesktop.systemd1", Access::SystemBus),
     ] {
         for (name, policy) in groups.get(group).unwrap_or(&empty) {
             match string(policy)?.as_str() {
@@ -311,11 +299,7 @@ fn path_and_mode(word: &str) -> (String, bool) {
 }
 
 fn files(read: bool) -> Option<Access> {
-    Some(if read {
-        Access::FilesRead
-    } else {
-        Access::Files
-    })
+    Some(if read { Access::FilesRead } else { Access::Files })
 }
 
 fn absolute(place: &[&str], home: &Path, read: bool) -> Option<Access> {
@@ -473,39 +457,18 @@ mod tests {
             ("[Context]\ndevices=if:all:has-usb-device;", &[Devices]),
             ("[Context]\ndevices=if:all:true;!all;", &[Devices]),
             ("[Context]\nsockets=if:session-bus:true;", &[SessionBus]),
-            (
-                "[Context]\nsockets=wayland;fallback-x11;if:x11:true;",
-                &[Windows],
-            ),
-            (
-                "[Context]\nsockets=session-bus;system-bus;",
-                &[SessionBus, SystemBus],
-            ),
+            ("[Context]\nsockets=wayland;fallback-x11;if:x11:true;", &[Windows]),
+            ("[Context]\nsockets=session-bus;system-bus;", &[SessionBus, SystemBus]),
             ("[Context]\nsockets=x11;wayland;", &[Windows]),
             ("[Context]\nsockets=x11;wayland;fallback-x11;", &[]),
-            (
-                "[Context]\nsockets=wayland;fallback-x11;!wayland;",
-                &[Windows],
-            ),
+            ("[Context]\nsockets=wayland;fallback-x11;!wayland;", &[Windows]),
             ("[Context]\nshared=network;ipc;\nfeatures=devel;", &[]),
-            (
-                "[Session Bus Policy]\norg.freedesktop.Flatpak=talk",
-                &[Outside],
-            ),
-            (
-                "[Session Bus Policy]\norg.freedesktop.Flatpak=own",
-                &[Outside],
-            ),
-            (
-                "[Session Bus Policy]\norg.freedesktop.systemd1=talk",
-                &[Outside],
-            ),
+            ("[Session Bus Policy]\norg.freedesktop.Flatpak=talk", &[Outside]),
+            ("[Session Bus Policy]\norg.freedesktop.Flatpak=own", &[Outside]),
+            ("[Session Bus Policy]\norg.freedesktop.systemd1=talk", &[Outside]),
             ("[Session Bus Policy]\norg.freedesktop.*=talk", &[Outside]),
             ("[Session Bus Policy]\norg.freedesktop.Flatpak=see", &[]),
-            (
-                "[Session Bus Policy]\norg.freedesktop.FlatpakX=own\norg.gnome.*=talk",
-                &[],
-            ),
+            ("[Session Bus Policy]\norg.freedesktop.FlatpakX=own\norg.gnome.*=talk", &[]),
             ("[System Bus Policy]\norg.freedesktop.systemd1=talk", &[]),
             ("[System Bus Policy]\norg.freedesktop.*=talk", &[SystemBus]),
         ] {
@@ -520,27 +483,15 @@ mod tests {
                 "home host host-root ~ home/. host/. ~/. ~// h\\\\\\\\ome /home /home/ann",
                 &[Files][..],
             ),
-            (
-                "/home/ /home/./ann/ /var/home/ann /var ~:rw home:create home:odd",
-                &[Files],
-            ),
+            ("/home/ /home/./ann/ /var/home/ann /var ~:rw home:create home:odd", &[Files]),
             ("home:ro host:ro ~/.:ro /home/ann:ro", &[FilesRead]),
             (
                 "~/.bashrc ~/.bash_aliases ~/.config xdg-config xdg-config/autostart ~/.local xdg-data",
                 &[Outside],
             ),
-            (
-                "xdg-data/flatpak/overrides:create xdg-data/applications/x ~/.var/app",
-                &[Outside],
-            ),
-            (
-                "/home/ann/.config/./systemd/user /home/bob/.ssh /var/lib/flatpak",
-                &[Outside],
-            ),
-            (
-                "xdg-run/docker.sock:ro /run/docker.sock /var/run/podman /run/user/1000",
-                &[Outside],
-            ),
+            ("xdg-data/flatpak/overrides:create xdg-data/applications/x ~/.var/app", &[Outside]),
+            ("/home/ann/.config/./systemd/user /home/bob/.ssh /var/lib/flatpak", &[Outside]),
+            ("xdg-run/docker.sock:ro /run/docker.sock /var/run/podman /run/user/1000", &[Outside]),
             ("xdg-run/systemd/private:ro xdg-run", &[Outside]),
             (
                 "/run/libvirt xdg-run/libvirt:ro /var/run/libvirt/libvirt-sock /run/screens",
@@ -549,18 +500,9 @@ mod tests {
             ("/tmp /tmp/ /tmp:ro /tmp/tmux-1000/default", &[Outside]),
             ("/run/dbus:ro", &[SystemBus]),
             ("~/../ann / /a/.. odd xdg-odd/x ./home host/x", &[Unread]),
-            (
-                "xdg-download xdg-desktop/x:ro host-os:ro host-etc !home !host:reset",
-                &[],
-            ),
-            (
-                "~/Games ~/.config/kdeglobals ~/.config:ro xdg-config/gtk-3.0 ~/.bashrc:ro",
-                &[],
-            ),
-            (
-                "/media /run/media /mnt /opt /tmp/.X11-unix xdg-run/pipewire-0 xdg-cache",
-                &[],
-            ),
+            ("xdg-download xdg-desktop/x:ro host-os:ro host-etc !home !host:reset", &[]),
+            ("~/Games ~/.config/kdeglobals ~/.config:ro xdg-config/gtk-3.0 ~/.bashrc:ro", &[]),
+            ("/media /run/media /mnt /opt /tmp/.X11-unix xdg-run/pipewire-0 xdg-cache", &[]),
         ] {
             for place in places.split(' ') {
                 let metadata = format!("[Context]\nfilesystems={place};");
@@ -573,10 +515,7 @@ mod tests {
     fn nothing_in_the_file_hides_access() {
         for (metadata, want) in [
             ("[Context]\nshared=a\\\\nb;\nfilesystems=host;", Files),
-            (
-                "[Context]\nfilesystems=xdg-music;\n[X]\na=b\n[Context]\nfilesystems=host;",
-                Files,
-            ),
+            ("[Context]\nfilesystems=xdg-music;\n[X]\na=b\n[Context]\nfilesystems=host;", Files),
             ("[Context]\ndevices=all;\ndevices=odd\\\\sword;", Unread),
             ("  [Context]  \n  devices = all", Devices),
             ("[Context]\nsockets=x11\\\\qy;", Unread),
@@ -628,9 +567,6 @@ mod tests {
             runtime=org.test.Platform/x86_64/master\nsdk=org.test.Platform/x86_64/master\n\
             [Environment]\nA=x\\x09y\n[Extension org.test.Hello.Locale]\n\
             directory=share/runtime/locale\nautodelete=true\nlocale-subset=true\n";
-        assert_eq!(
-            gained(None, Some(hello), Path::new("/home/ann")),
-            BTreeSet::new()
-        );
+        assert_eq!(gained(None, Some(hello), Path::new("/home/ann")), BTreeSet::new());
     }
 }

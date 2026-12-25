@@ -30,9 +30,7 @@ fn set(login: &str, remote: &str) -> AccountRequest {
 }
 
 fn clear(login: &str) -> AccountRequest {
-    AccountRequest::ClearRemotePassword {
-        login_password: Zeroizing::new(login.into()),
-    }
+    AccountRequest::ClearRemotePassword { login_password: Zeroizing::new(login.into()) }
 }
 
 fn stored(user: &str, uid: u32, password: &str) -> StoredPassword {
@@ -47,12 +45,7 @@ fn stored(user: &str, uid: u32, password: &str) -> StoredPassword {
 impl Run {
     /// Account link `link`'s request from `user`, its logs dropped.
     fn account(&mut self, link: u64, user: &str, uid: u32, request: AccountRequest) -> Vec<Effect> {
-        let input = Input::Account {
-            link,
-            uid,
-            user: user.into(),
-            request,
-        };
+        let input = Input::Account { link, uid, user: user.into(), request };
         acts(self.on(input))
     }
 
@@ -62,9 +55,7 @@ impl Run {
 }
 
 fn acts(effects: Vec<Effect>) -> Vec<Effect> {
-    (effects.into_iter())
-        .filter(|e| !matches!(e, Effect::Log(..)))
-        .collect()
+    (effects.into_iter()).filter(|e| !matches!(e, Effect::Log(..))).collect()
 }
 
 fn answered(link: u64, reply: AccountReply) -> Vec<Effect> {
@@ -84,20 +75,12 @@ fn looked_up(link: u64, user: &str) -> Vec<Effect> {
 }
 
 fn member(link: u64, uid: Option<u32>, member: bool) -> Input {
-    Input::Member {
-        key: LookUpKey::Account(link),
-        uid,
-        member,
-        failed: false,
-    }
+    Input::Member { key: LookUpKey::Account(link), uid, member, failed: false }
 }
 
 fn check_spawn(w: u32, user: &str) -> Vec<Effect> {
     let mut effects = spawn(w, Mode::Check, user);
-    effects.push(Effect::Arm {
-        timer: Timer::Account(WorkerId(w)),
-        after: ACCOUNT_WAIT,
-    });
+    effects.push(Effect::Arm { timer: Timer::Account(WorkerId(w)), after: ACCOUNT_WAIT });
     effects
 }
 
@@ -123,15 +106,9 @@ fn checking(run: &mut Run, link: u64, user: &str, uid: u32, request: AccountRequ
         assert_eq!(run.account(link, user, uid, request), check_spawn(w, user));
     } else {
         assert_eq!(run.account(link, user, uid, request), looked_up(link, user));
-        assert_eq!(
-            run.quiet(member(link, Some(uid), true)),
-            check_spawn(w, user)
-        );
+        assert_eq!(run.quiet(member(link, Some(uid), true)), check_spawn(w, user));
     }
-    assert_eq!(
-        run.quiet(Input::Worker(WorkerId(w), secret("Password: "))),
-        answer(w, &login)
-    );
+    assert_eq!(run.quiet(Input::Worker(WorkerId(w), secret("Password: "))), answer(w, &login));
 }
 
 #[test]
@@ -147,24 +124,12 @@ fn setting_a_remote_password_checks_the_login_password_first() {
             }
         )
     );
-    assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
-        looked_up(1, "anna")
-    );
-    assert_eq!(
-        run.quiet(member(1, Some(ANNA), true)),
-        check_spawn(2, "anna")
-    );
-    let info = FromWorker::Prompt {
-        kind: AuthKind::Info,
-        text: "Hello".into(),
-    };
+    assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
+    assert_eq!(run.quiet(member(1, Some(ANNA), true)), check_spawn(2, "anna"));
+    let info = FromWorker::Prompt { kind: AuthKind::Info, text: "Hello".into() };
     assert_eq!(
         run.worker(2, info),
-        vec![Effect::ToWorker {
-            worker: WorkerId(2),
-            msg: ToWorker::Answer(None),
-        }]
+        vec![Effect::ToWorker { worker: WorkerId(2), msg: ToWorker::Answer(None) }]
     );
     assert_eq!(run.worker(2, secret("Password: ")), answer(2, LOGIN_PW));
     let want = stored("anna", ANNA, "new-remote-pw");
@@ -215,10 +180,7 @@ fn a_remote_password_under_twelve_characters_is_refused() {
         refused(2, AccountRefusal::TooShort),
         "eleven characters in 22 bytes"
     );
-    assert_eq!(
-        run.account(3, "anna", ANNA, set(LOGIN_PW, "twelve121212")),
-        looked_up(3, "anna")
-    );
+    assert_eq!(run.account(3, "anna", ANNA, set(LOGIN_PW, "twelve121212")), looked_up(3, "anna"));
 }
 
 #[test]
@@ -239,10 +201,7 @@ fn a_common_remote_password_is_refused_before_the_login_password_check() {
 fn a_wrong_login_password_stores_nothing() {
     let mut run = run();
     checking(&mut run, 1, "anna", ANNA, set("wrong", "new-remote-pw"), 2);
-    let failed = FromWorker::Failed {
-        kind: ErrorKind::Auth,
-        text: AUTH_FAILED.into(),
-    };
+    let failed = FromWorker::Failed { kind: ErrorKind::Auth, text: AUTH_FAILED.into() };
     assert_eq!(
         run.quiet(Input::Worker(WorkerId(2), failed)),
         refused(1, AccountRefusal::WrongPassword)
@@ -263,23 +222,14 @@ fn a_wrong_login_password_stores_nothing() {
 #[test]
 fn a_second_request_while_one_runs_is_busy() {
     let mut run = run();
-    assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
-        looked_up(1, "anna")
-    );
-    assert_eq!(
-        run.account(2, "anna", ANNA, clear(LOGIN_PW)),
-        refused(2, AccountRefusal::Busy)
-    );
+    assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
+    assert_eq!(run.account(2, "anna", ANNA, clear(LOGIN_PW)), refused(2, AccountRefusal::Busy));
     assert_eq!(
         run.account(3, "bert", BERT, clear(LOGIN_PW)),
         check_spawn(2, "bert"),
         "another uid is not held up"
     );
-    assert_eq!(
-        run.quiet(member(1, Some(ANNA), false)),
-        refused(1, AccountRefusal::NotRemoteUser)
-    );
+    assert_eq!(run.quiet(member(1, Some(ANNA), false)), refused(1, AccountRefusal::NotRemoteUser));
     assert_eq!(
         run.account(4, "anna", ANNA, clear(LOGIN_PW)),
         check_spawn(3, "anna"),
@@ -305,26 +255,16 @@ fn only_a_remote_user_other_than_root_gets_a_remote_password() {
 #[test]
 fn a_set_whose_group_look_up_failed_is_refused_as_failed() {
     let mut run = run();
-    assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
-        looked_up(1, "anna")
-    );
-    let failed = Input::Member {
-        key: LookUpKey::Account(1),
-        uid: None,
-        member: false,
-        failed: true,
-    };
+    assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
+    let failed =
+        Input::Member { key: LookUpKey::Account(1), uid: None, member: false, failed: true };
     assert_eq!(run.quiet(failed), refused(1, AccountRefusal::Failed));
 }
 
 #[test]
 fn a_clear_checks_the_login_password_without_a_group_look_up() {
     let mut run = run();
-    assert_eq!(
-        run.account(1, "anna", ANNA, clear(LOGIN_PW)),
-        check_spawn(2, "anna")
-    );
+    assert_eq!(run.account(1, "anna", ANNA, clear(LOGIN_PW)), check_spawn(2, "anna"));
 }
 
 #[test]
@@ -341,22 +281,10 @@ fn a_user_outside_the_remote_group_can_clear_their_remote_password() {
     let mut run = run();
     let bert = stored("bert", BERT, "bert-remote");
     let anna = stored("anna", ANNA, "anna-remote");
-    assert_eq!(
-        run.d.set_remote_passwords(vec![anna, bert.clone()]).len(),
-        1
-    );
-    assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
-        looked_up(1, "anna")
-    );
-    assert_eq!(
-        run.quiet(member(1, Some(ANNA), false)),
-        refused(1, AccountRefusal::NotRemoteUser)
-    );
-    assert_eq!(
-        run.account(2, "anna", ANNA, clear(LOGIN_PW)),
-        check_spawn(2, "anna")
-    );
+    assert_eq!(run.d.set_remote_passwords(vec![anna, bert.clone()]).len(), 1);
+    assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
+    assert_eq!(run.quiet(member(1, Some(ANNA), false)), refused(1, AccountRefusal::NotRemoteUser));
+    assert_eq!(run.account(2, "anna", ANNA, clear(LOGIN_PW)), check_spawn(2, "anna"));
     assert_eq!(run.worker(2, secret("Password: ")), answer(2, LOGIN_PW));
     assert_eq!(
         run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))),
@@ -381,19 +309,13 @@ fn a_set_password_reaches_the_front_once_a_look_up_after_its_check_finds_the_use
     let mut done = answered(1, AccountReply::Done);
     done.push(Effect::ToFront(FrontEvent::Passwords { users: vec![] }));
     done.push(Effect::LookUp {
-        key: LookUpKey::Listed {
-            uid: ANNA,
-            generation: 2,
-        },
+        key: LookUpKey::Listed { uid: ANNA, generation: 2 },
         user: "anna".into(),
         groups: vec!["reprise-remote".into()],
     });
     assert_eq!(run.quiet(Input::Stored { ok: true }), done);
     let found = Input::Member {
-        key: LookUpKey::Listed {
-            uid: ANNA,
-            generation: 2,
-        },
+        key: LookUpKey::Listed { uid: ANNA, generation: 2 },
         uid: Some(ANNA),
         member: true,
         failed: false,
@@ -401,10 +323,7 @@ fn a_set_password_reaches_the_front_once_a_look_up_after_its_check_finds_the_use
     assert_eq!(
         run.quiet(found),
         [Effect::ToFront(FrontEvent::Passwords {
-            users: vec![NlaUser {
-                user: "anna".into(),
-                nt_hash: want.nt_hash.clone(),
-            }],
+            users: vec![NlaUser { user: "anna".into(), nt_hash: want.nt_hash.clone() }],
         })]
     );
 }
@@ -412,43 +331,25 @@ fn a_set_password_reaches_the_front_once_a_look_up_after_its_check_finds_the_use
 #[test]
 fn a_group_look_up_naming_another_uid_fails() {
     let mut run = run();
-    assert_eq!(
-        run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
-        looked_up(1, "anna")
-    );
-    assert_eq!(
-        run.quiet(member(1, Some(BERT), true)),
-        refused(1, AccountRefusal::Failed)
-    );
+    assert_eq!(run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")), looked_up(1, "anna"));
+    assert_eq!(run.quiet(member(1, Some(BERT), true)), refused(1, AccountRefusal::Failed));
 }
 
 #[test]
 fn a_check_that_never_asks_or_names_another_uid_fails() {
     let mut run = run();
-    assert_eq!(
-        run.account(1, "anna", ANNA, clear(LOGIN_PW)),
-        check_spawn(2, "anna")
-    );
+    assert_eq!(run.account(1, "anna", ANNA, clear(LOGIN_PW)), check_spawn(2, "anna"));
     let mut killed = vec![Effect::Kill(WorkerId(2))];
     killed.extend(refused(1, AccountRefusal::Failed));
-    assert_eq!(
-        run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))),
-        killed
-    );
+    assert_eq!(run.quiet(Input::Worker(WorkerId(2), authed("anna", ANNA))), killed);
 
     checking(&mut run, 3, "anna", ANNA, clear(LOGIN_PW), 3);
     let mut killed = vec![Effect::Kill(WorkerId(3))];
     killed.extend(refused(3, AccountRefusal::Failed));
-    assert_eq!(
-        run.quiet(Input::Worker(WorkerId(3), authed("bert", BERT))),
-        killed
-    );
+    assert_eq!(run.quiet(Input::Worker(WorkerId(3), authed("bert", BERT))), killed);
 
     checking(&mut run, 4, "anna", ANNA, clear(LOGIN_PW), 4);
-    assert_eq!(
-        run.quiet(Input::WorkerExited(WorkerId(4))),
-        refused(4, AccountRefusal::Failed)
-    );
+    assert_eq!(run.quiet(Input::WorkerExited(WorkerId(4))), refused(4, AccountRefusal::Failed));
 }
 
 #[test]
@@ -456,14 +357,7 @@ fn stores_go_one_at_a_time_and_each_builds_on_the_last() {
     let mut run = run();
     let bert_old = stored("bert", BERT, "bert-old-pw");
     assert_eq!(run.d.set_remote_passwords(vec![bert_old.clone()]).len(), 1);
-    checking(
-        &mut run,
-        1,
-        "anna",
-        ANNA,
-        set(LOGIN_PW, "anna-remote-pw"),
-        2,
-    );
+    checking(&mut run, 1, "anna", ANNA, set(LOGIN_PW, "anna-remote-pw"), 2);
     checking(&mut run, 2, "bert", BERT, clear(LOGIN_PW), 3);
     let anna = stored("anna", ANNA, "anna-remote-pw");
     assert_eq!(
@@ -476,22 +370,9 @@ fn stores_go_one_at_a_time_and_each_builds_on_the_last() {
         "a second store waits for the first"
     );
     let ok = run.quiet(Input::Stored { ok: true });
-    assert_eq!(
-        ok[0],
-        Effect::AccountReply {
-            link: 1,
-            reply: AccountReply::Done
-        }
-    );
-    assert_eq!(
-        ok.last(),
-        Some(&Effect::StorePasswords(vec![anna.clone()])),
-        "{ok:?}"
-    );
-    assert_eq!(
-        run.quiet(Input::Stored { ok: false }),
-        refused(2, AccountRefusal::Failed)
-    );
+    assert_eq!(ok[0], Effect::AccountReply { link: 1, reply: AccountReply::Done });
+    assert_eq!(ok.last(), Some(&Effect::StorePasswords(vec![anna.clone()])), "{ok:?}");
+    assert_eq!(run.quiet(Input::Stored { ok: false }), refused(2, AccountRefusal::Failed));
     assert_eq!(
         run.account(3, "bert", BERT, AccountRequest::Status),
         answered(
@@ -530,8 +411,7 @@ fn an_account_check_that_never_answers_fails_at_its_deadline() {
 #[test]
 fn a_status_counts_only_a_password_stored_under_the_account_name() {
     let mut run = run();
-    run.d
-        .set_remote_passwords(vec![stored("alice", ANNA, "alice-remote")]);
+    run.d.set_remote_passwords(vec![stored("alice", ANNA, "alice-remote")]);
     assert_eq!(
         status(&mut run, ANNA),
         answered(
@@ -547,15 +427,9 @@ fn a_status_counts_only_a_password_stored_under_the_account_name() {
 #[test]
 fn a_status_calls_a_password_set_under_a_lower_minimum_too_short() {
     let mut run = run();
-    let old = StoredPassword {
-        min_len: 8,
-        ..stored("anna", ANNA, "eight888")
-    };
+    let old = StoredPassword { min_len: 8, ..stored("anna", ANNA, "eight888") };
     run.d.set_remote_passwords(vec![old]);
-    assert_eq!(
-        status(&mut run, ANNA),
-        status_of(RemotePassword::TooShort, RemoteAccess::Off)
-    );
+    assert_eq!(status(&mut run, ANNA), status_of(RemotePassword::TooShort, RemoteAccess::Off));
 }
 
 /// Remote logins on for group `reprise-remote`, nothing recovered and the greeter up.
@@ -569,20 +443,13 @@ fn remote_on() -> Run {
 }
 
 fn status_of(remote_password: RemotePassword, access: RemoteAccess) -> Vec<Effect> {
-    answered(
-        99,
-        AccountReply::Status {
-            remote_password,
-            access,
-        },
-    )
+    answered(99, AccountReply::Status { remote_password, access })
 }
 
 #[test]
 fn a_status_with_remote_logins_on_asks_the_group_first() {
     let mut run = remote_on();
-    run.d
-        .set_remote_passwords(vec![stored("anna", ANNA, "anna-remote")]);
+    run.d.set_remote_passwords(vec![stored("anna", ANNA, "anna-remote")]);
     assert_eq!(status(&mut run, ANNA), looked_up(99, "anna"));
     assert_eq!(
         run.quiet(member(99, Some(ANNA), true)),
@@ -592,9 +459,7 @@ fn a_status_with_remote_logins_on_asks_the_group_first() {
 
 #[test]
 fn a_status_outside_the_group_names_the_group() {
-    let not_in = || RemoteAccess::NotInGroup {
-        group: "reprise-remote".into(),
-    };
+    let not_in = || RemoteAccess::NotInGroup { group: "reprise-remote".into() };
     for (uid, member_) in [(Some(ANNA), false), (Some(BERT), true), (None, false)] {
         let mut run = remote_on();
         assert_eq!(status(&mut run, ANNA), looked_up(99, "anna"));
@@ -610,22 +475,15 @@ fn a_status_outside_the_group_names_the_group() {
 fn a_status_whose_group_look_up_fails_is_refused_as_failed() {
     let mut run = remote_on();
     assert_eq!(status(&mut run, ANNA), looked_up(99, "anna"));
-    let failed = Input::Member {
-        key: LookUpKey::Account(99),
-        uid: None,
-        member: false,
-        failed: true,
-    };
+    let failed =
+        Input::Member { key: LookUpKey::Account(99), uid: None, member: false, failed: true };
     assert_eq!(run.quiet(failed), refused(99, AccountRefusal::Failed));
 }
 
 #[test]
 fn a_status_with_remote_logins_off_answers_without_a_look_up() {
     let mut run = run();
-    assert_eq!(
-        status(&mut run, ANNA),
-        status_of(RemotePassword::Unset, RemoteAccess::Off)
-    );
+    assert_eq!(status(&mut run, ANNA), status_of(RemotePassword::Unset, RemoteAccess::Off));
 }
 
 #[test]
@@ -645,10 +503,7 @@ fn an_unreadable_store_refuses_every_change_and_rewrite() {
         run.account(1, "anna", ANNA, set(LOGIN_PW, "new-remote-pw")),
         refused(1, AccountRefusal::Failed)
     );
-    assert_eq!(
-        run.account(2, "anna", ANNA, clear(LOGIN_PW)),
-        refused(2, AccountRefusal::Failed)
-    );
+    assert_eq!(run.account(2, "anna", ANNA, clear(LOGIN_PW)), refused(2, AccountRefusal::Failed));
     assert_eq!(
         run.d.rewrite_passwords(),
         vec![],

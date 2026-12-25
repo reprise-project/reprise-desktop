@@ -38,11 +38,7 @@ impl Row {
         // In lock mode the console keeps its lock, so logind reads the session locked for as long
         // as the client works in it; the server tells the client's side apart.
         if let Some(viewer) = &self.viewer {
-            return if viewer.locked {
-                Status::Locked
-            } else {
-                Status::Active
-            };
+            return if viewer.locked { Status::Locked } else { Status::Active };
         }
         match (self.session.active, self.session.locked) {
             (false, _) => Status::Disconnected,
@@ -55,12 +51,7 @@ impl Row {
     pub fn client(&self) -> String {
         let s = &self.session;
         if let Some(viewer) = &self.viewer {
-            return tr!(
-                "user-session",
-                kind = "rdp-from",
-                vt = "",
-                host = viewer.host.as_str()
-            );
+            return tr!("user-session", kind = "rdp-from", vt = "", host = viewer.host.as_str());
         }
         let rdp = s.service.starts_with("reprise-login-remote");
         let kind = match (s.remote, rdp, s.remote_host.is_empty(), s.vt) {
@@ -71,12 +62,7 @@ impl Row {
             (false, _, _, 0) => "console",
             (false, ..) => "vt",
         };
-        tr!(
-            "user-session",
-            kind = kind,
-            vt = s.vt.to_string(),
-            host = s.remote_host.as_str()
-        )
+        tr!("user-session", kind = kind, vt = s.vt.to_string(), host = s.remote_host.as_str())
     }
 
     pub fn cells(&self) -> Vec<String> {
@@ -104,10 +90,7 @@ pub fn rows(
     remote: Option<&RemoteStatus>,
 ) -> Vec<Row> {
     let viewer = remote.and_then(|r| {
-        r.clients.first().map(|c| Viewer {
-            host: client_host(&c.address),
-            locked: r.locked,
-        })
+        r.clients.first().map(|c| Viewer { host: client_host(&c.address), locked: r.locked })
     });
     (sessions.into_iter())
         .filter(Session::is_person)
@@ -151,10 +134,7 @@ pub struct May {
 }
 
 impl May {
-    pub const ALL: May = May {
-        log_off: true,
-        lock: true,
-    };
+    pub const ALL: May = May { log_off: true, lock: true };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -199,10 +179,7 @@ pub fn allowed(row: &Row, own: Option<&str>, uid: u32, may: May) -> Allowed {
         Route::Logind => !s.locked && (mine || may.lock),
         Route::Refused => false,
     };
-    Allowed {
-        log_off,
-        disconnect,
-    }
+    Allowed { log_off, disconnect }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -258,12 +235,7 @@ fn reader(rx: &Receiver<()>, post: &Post, own: Option<&str>) {
             Vec::new()
         });
         let remote = own.and_then(|_| reprisebus::remote::status());
-        let rows = rows(
-            sessions,
-            reprisefs::sysinfo::full_name,
-            own,
-            remote.as_ref(),
-        );
+        let rows = rows(sessions, reprisefs::sysinfo::full_name, own, remote.as_ref());
         let may = May {
             log_off: reprisebus::sessions::may(reprisebus::sessions::MANAGE),
             lock: reprisebus::sessions::may(reprisebus::sessions::LOCK),

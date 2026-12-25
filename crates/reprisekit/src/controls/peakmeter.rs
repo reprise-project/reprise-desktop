@@ -43,9 +43,9 @@ impl Ballistics {
     pub fn feed(&mut self, level: f64, now: Instant) -> bool {
         let was = self.meter(true);
         let level = level.clamp(0.0, 1.0);
-        let fall = self.at.map_or(f64::INFINITY, |at| {
-            RELEASE * now.saturating_duration_since(at).as_secs_f64()
-        });
+        let fall = self
+            .at
+            .map_or(f64::INFINITY, |at| RELEASE * now.saturating_duration_since(at).as_secs_f64());
         self.shown = level.max(self.shown - fall);
         if self.shown >= self.hold {
             self.hold = self.shown;
@@ -157,18 +157,12 @@ mod tests {
     const H: i32 = 60;
 
     fn themes() -> [(&'static str, Theme); 4] {
-        let dark = crate::glass::Settings {
-            mode: crate::glass::Mode::Dark,
-            ..Default::default()
-        };
+        let dark = crate::glass::Settings { mode: crate::glass::Mode::Dark, ..Default::default() };
         [
             ("classic", Theme::default()),
             ("blue", theme_for(Interface::Blue)),
             ("glass", theme_for(Interface::Glass)),
-            (
-                "glass dark",
-                theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
         ]
     }
 
@@ -176,12 +170,7 @@ mod tests {
         let s = theme.scale.max(1);
         let mut c = Canvas::new((WIDTH * s) as u32, (H * s) as u32);
         c.fill_rect(c.bounds(), crate::theme::Color::rgb(1, 2, 3));
-        draw(
-            &mut c,
-            &theme.paint(),
-            m,
-            &layout(Rect::new(0, 0, WIDTH, H)),
-        );
+        draw(&mut c, &theme.paint(), m, &layout(Rect::new(0, 0, WIDTH, H)));
         c
     }
 
@@ -192,22 +181,14 @@ mod tests {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
                 for (level, enabled) in [(0.0, true), (0.4, true), (1.0, true), (0.4, false)] {
-                    let m = PeakMeter {
-                        level,
-                        hold: None,
-                        enabled,
-                    };
+                    let m = PeakMeter { level, hold: None, enabled };
                     let key = format!("{name} {s} {level} {enabled}");
                     got.push((key, fnv(&drawn(&theme, &m))));
                 }
                 for (level, hold, enabled) in
                     [(0.3, 0.8, true), (0.0, 0.5, true), (0.3, 0.8, false)]
                 {
-                    let m = PeakMeter {
-                        level,
-                        hold: Some(hold),
-                        enabled,
-                    };
+                    let m = PeakMeter { level, hold: Some(hold), enabled };
                     let key = format!("{name} {s} {level} held {hold} {enabled}");
                     got.push((key, fnv(&drawn(&theme, &m))));
                 }
@@ -223,32 +204,13 @@ mod tests {
                 let theme = theme.scaled(s);
                 let at = |m: PeakMeter, y: i32| drawn(&theme, &m).get(WIDTH / 2 * s, y * s);
                 let (silent, half) = (
-                    PeakMeter {
-                        level: 0.0,
-                        hold: None,
-                        enabled: true,
-                    },
-                    PeakMeter {
-                        level: 0.5,
-                        hold: None,
-                        enabled: true,
-                    },
+                    PeakMeter { level: 0.0, hold: None, enabled: true },
+                    PeakMeter { level: 0.5, hold: None, enabled: true },
                 );
                 let foot = H - 4;
-                assert_ne!(
-                    at(half, foot),
-                    at(silent, foot),
-                    "{name} {s}: lit at the foot"
-                );
-                assert_eq!(
-                    at(half, 4),
-                    at(silent, 4),
-                    "{name} {s}: dark above the level"
-                );
-                let off = PeakMeter {
-                    enabled: false,
-                    ..half
-                };
+                assert_ne!(at(half, foot), at(silent, foot), "{name} {s}: lit at the foot");
+                assert_eq!(at(half, 4), at(silent, 4), "{name} {s}: dark above the level");
+                let off = PeakMeter { enabled: false, ..half };
                 assert_ne!(at(off, foot), at(half, foot), "{name} {s}: greyed when off");
             }
         }
@@ -259,15 +221,8 @@ mod tests {
         for (name, theme) in themes() {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
-                let low = PeakMeter {
-                    level: 0.2,
-                    hold: None,
-                    enabled: true,
-                };
-                let held = PeakMeter {
-                    hold: Some(0.75),
-                    ..low
-                };
+                let low = PeakMeter { level: 0.2, hold: None, enabled: true };
+                let held = PeakMeter { hold: Some(0.75), ..low };
                 let (a, b) = (drawn(&theme, &low), drawn(&theme, &held));
                 let rows: Vec<i32> = (0..H * s)
                     .filter(|&y| a.get(WIDTH / 2 * s, y) != b.get(WIDTH / 2 * s, y))
@@ -277,10 +232,7 @@ mod tests {
                 let (first, last) = (rows[0], rows[rows.len() - 1]);
                 assert_eq!(rows.len() as i32, last - first + 1, "{name} {s}: one run");
                 assert!(rows.len() as i32 <= 2 * s, "{name} {s}: {rows:?}");
-                assert!(
-                    (first - top).abs() <= 2 * s,
-                    "{name} {s}: {rows:?} at {top}"
-                );
+                assert!((first - top).abs() <= 2 * s, "{name} {s}: {rows:?} at {top}");
             }
         }
     }
@@ -290,11 +242,7 @@ mod tests {
         for (name, theme) in themes() {
             for s in [1, 2] {
                 let theme = theme.scaled(s);
-                let at = |level, hold| PeakMeter {
-                    level,
-                    hold,
-                    enabled: true,
-                };
+                let at = |level, hold| PeakMeter { level, hold, enabled: true };
                 let lay = layout(Rect::new(0, 0, WIDTH, H));
                 let mut c = drawn(&theme, &at(0.9, None));
                 let r = draw_light(&mut c, &theme.paint(), &at(0.3, Some(0.6)), &lay);
@@ -369,21 +317,14 @@ mod tests {
     fn access_reads_the_level_in_five_percent_steps() {
         let lay = layout(Rect::new(0, 0, WIDTH, H));
         let mut tree = Tree::new(access::node(Role::Window, lay.bounds));
-        let m = PeakMeter {
-            level: 0.426,
-            hold: None,
-            enabled: true,
-        };
+        let m = PeakMeter { level: 0.426, hold: None, enabled: true };
         let id = access(&m, &lay, &mut tree, access::ROOT);
         let n = tree.get(id).unwrap();
         assert_eq!(n.role(), Role::Meter);
         assert_eq!(n.numeric_value(), Some(45.0), "in 5 % steps");
         assert_eq!(n.label(), Some("Level"));
         assert!(!n.is_disabled() && !n.supports_action(accesskit::Action::Focus));
-        let off = PeakMeter {
-            enabled: false,
-            ..m
-        };
+        let off = PeakMeter { enabled: false, ..m };
         let id = access(&off, &lay, &mut tree, access::ROOT);
         assert!(tree.get(id).unwrap().is_disabled(), "greyed");
         assert!(!hit(&lay, WIDTH, 0), "right of the meter");

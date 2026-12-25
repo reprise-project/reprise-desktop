@@ -38,10 +38,7 @@ pub fn render_task_progress(scale: i32) -> Canvas {
                 Some(s) => TextRenderer::load(&s.start_text.font()),
                 None => TextRenderer::load(&FontConfig::default()),
             };
-            let counts = TaskbarCounts {
-                tasks: 3,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tasks: 3, ..TaskbarCounts::default() };
             let layout = TaskbarLayout::compute(
                 &theme.metrics,
                 &theme.taskbar_shape(),
@@ -61,14 +58,8 @@ pub fn render_task_progress(scale: i32) -> Canvas {
             let state = TaskbarState {
                 tasks: vec![task("Copying..."), task("Moving..."), task("Notepad")],
                 task_progress: vec![
-                    Some(TaskProgress {
-                        fraction: 0.6,
-                        paused: false,
-                    }),
-                    Some(TaskProgress {
-                        fraction: 0.35,
-                        paused: true,
-                    }),
+                    Some(TaskProgress { fraction: 0.6, paused: false }),
+                    Some(TaskProgress { fraction: 0.35, paused: true }),
                     None,
                 ],
                 task_badge: vec![None, Some(7), Some(128)],
@@ -88,11 +79,7 @@ pub fn render_task_progress(scale: i32) -> Canvas {
             bar
         })
         .collect();
-    let height = rows
-        .iter()
-        .map(|r| r.height as i32 + gap * scale)
-        .sum::<i32>()
-        + gap * scale;
+    let height = rows.iter().map(|r| r.height as i32 + gap * scale).sum::<i32>() + gap * scale;
     let mut c = Canvas::new(((w + 2 * gap) * scale) as u32, height as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     let mut y = gap * scale;
@@ -122,10 +109,7 @@ pub fn render_task_fade(scale: i32) -> Canvas {
         };
         let scaled = theme.scaled(scale);
         let lay = |tasks: usize| {
-            let counts = TaskbarCounts {
-                tasks,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tasks, ..TaskbarCounts::default() };
             TaskbarLayout::compute(
                 &theme.metrics,
                 &theme.taskbar_shape(),
@@ -179,11 +163,7 @@ pub fn render_task_fade(scale: i32) -> Canvas {
             },
         ));
     }
-    let height = rows
-        .iter()
-        .map(|r| r.height as i32 + gap * scale)
-        .sum::<i32>()
-        + gap * scale;
+    let height = rows.iter().map(|r| r.height as i32 + gap * scale).sum::<i32>() + gap * scale;
     let mut c = Canvas::new(((w + 2 * gap) * scale) as u32, height as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     let mut y = gap * scale;
@@ -211,9 +191,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
     };
     let mut themes: Vec<_> = vec![cued(interfaces::theme_for(Interface::Classic))];
     themes.extend(
-        reprisekit::blue::Variant::ALL
-            .into_iter()
-            .map(|v| cued(interfaces::blue_theme(v))),
+        reprisekit::blue::Variant::ALL.into_iter().map(|v| cued(interfaces::blue_theme(v))),
     );
     themes.extend([
         glass_with(Default::default()),
@@ -239,10 +217,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
         };
         let glass = theme.look.style().is_some_and(|s| s.glass.is_some());
         for icons in [false, true].into_iter().filter(|&i| !i || glass) {
-            let counts = TaskbarCounts {
-                tasks: 4,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tasks: 4, ..TaskbarCounts::default() };
             let shape = theme.taskbar_shape();
             let mut layout = TaskbarLayout::compute(
                 &theme.metrics,
@@ -288,11 +263,7 @@ pub fn render_task_attention(scale: i32) -> Canvas {
             rows.push(bar);
         }
     }
-    let height = rows
-        .iter()
-        .map(|r| r.height as i32 + gap * scale)
-        .sum::<i32>()
-        + gap * scale;
+    let height = rows.iter().map(|r| r.height as i32 + gap * scale).sum::<i32>() + gap * scale;
     let mut c = Canvas::new(((w + 2 * gap) * scale) as u32, height as u32);
     c.fill_rect(c.bounds(), Color::rgb(58, 110, 165));
     let mut y = gap * scale;
@@ -319,20 +290,11 @@ pub fn render_onyx_taskbar(scale: i32) -> Canvas {
         interfaces::small_bar(&mut t, &s);
         t
     };
-    let base = Settings {
-        style: Style::Onyx,
-        ..Settings::default()
-    };
+    let base = Settings { style: Style::Onyx, ..Settings::default() };
     let themes = [
         onyx(base),
-        onyx(Settings {
-            mode: Mode::Dark,
-            ..base
-        }),
-        onyx(Settings {
-            transparency: false,
-            ..base
-        }),
+        onyx(Settings { mode: Mode::Dark, ..base }),
+        onyx(Settings { transparency: false, ..base }),
     ];
     let (w, gap) = (640, 10);
     let task = |title: &str, active: bool, attention, theme: &Theme| TaskEntry {
@@ -374,11 +336,8 @@ pub fn render_onyx_taskbar(scale: i32) -> Canvas {
             },
         ];
         for state in bars {
-            let counts = TaskbarCounts {
-                tasks: state.tasks.len(),
-                tray: 1,
-                ..TaskbarCounts::default()
-            };
+            let counts =
+                TaskbarCounts { tasks: state.tasks.len(), tray: 1, ..TaskbarCounts::default() };
             let layout = TaskbarLayout::compute(
                 &theme.metrics,
                 &theme.taskbar_shape(),
@@ -400,11 +359,7 @@ pub fn render_onyx_taskbar(scale: i32) -> Canvas {
             rows.push(bar);
         }
     }
-    let height = rows
-        .iter()
-        .map(|r| r.height as i32 + gap * scale)
-        .sum::<i32>()
-        + gap * scale;
+    let height = rows.iter().map(|r| r.height as i32 + gap * scale).sum::<i32>() + gap * scale;
     let mut c = blurred_stripes((w + 2 * gap) * scale, height);
     let mut y = gap * scale;
     for r in &rows {
@@ -482,15 +437,8 @@ pub fn render_taskbar_top() -> Canvas {
             tray_drag: None,
             quick_more: Default::default(),
             pager: vec![
-                PagerButton {
-                    occupied: true,
-                    ..PagerButton::default()
-                },
-                PagerButton {
-                    current: true,
-                    attention: false,
-                    occupied: true,
-                },
+                PagerButton { occupied: true, ..PagerButton::default() },
+                PagerButton { current: true, attention: false, occupied: true },
             ],
             pager_hot: None,
             pager_drop: None,
@@ -580,11 +528,7 @@ pub fn render_taskbar_edges() -> Canvas {
         quick_more: Default::default(),
         pager: vec![
             PagerButton::default(),
-            PagerButton {
-                current: true,
-                attention: false,
-                occupied: true,
-            },
+            PagerButton { current: true, attention: false, occupied: true },
         ],
         pager_hot: None,
         pager_drop: None,
@@ -618,11 +562,7 @@ pub fn render_taskbar_edges() -> Canvas {
             crate::interfaces::tray_art(Interface::Classic, TrayArt::Sharing, 16).into(),
         )],
         meter: None,
-        clock: if two_lines {
-            format!("{time}\n{date}")
-        } else {
-            time.into()
-        },
+        clock: if two_lines { format!("{time}\n{date}") } else { time.into() },
     };
     // Draws `l` in `theme` at `at` of `c` with the orb's buffer over it; returns the bar's canvas.
     let draw =
@@ -658,11 +598,7 @@ pub fn render_taskbar_edges() -> Canvas {
             ..TaskbarCounts::default()
         };
         for edge in [Edge::Bottom, Edge::Top] {
-            let span = BarSpan {
-                edge,
-                length: 640,
-                thickness: theme.metrics.taskbar_height,
-            };
+            let span = BarSpan { edge, length: 640, thickness: theme.metrics.taskbar_height };
             let l = TaskbarLayout::compute_on(
                 &theme.metrics,
                 &shape,
@@ -672,13 +608,7 @@ pub fn render_taskbar_edges() -> Canvas {
                 clock_of(theme),
                 Bands::default(),
             );
-            draw(
-                &mut c,
-                theme,
-                &l,
-                &state(0, l.clock_lines.is_some(), shape.task_icon),
-                (10, y),
-            );
+            draw(&mut c, theme, &l, &state(0, l.clock_lines.is_some(), shape.task_icon), (10, y));
             y += l.height + 22;
         }
     }
@@ -698,11 +628,7 @@ pub fn render_taskbar_edges() -> Canvas {
             ..TaskbarCounts::default()
         };
         for edge in [Edge::Left, Edge::Right] {
-            let span = BarSpan {
-                edge,
-                length: 360,
-                thickness: t,
-            };
+            let span = BarSpan { edge, length: 360, thickness: t };
             let l = TaskbarLayout::compute_on(
                 &theme.metrics,
                 &shape,
@@ -745,18 +671,8 @@ pub fn render_taskbar_cells() -> Canvas {
     ];
     let cells = [
         PopupCell::default(),
-        PopupCell {
-            hot: true,
-            open: false,
-            held: false,
-            ..PopupCell::default()
-        },
-        PopupCell {
-            hot: false,
-            open: true,
-            held: false,
-            ..PopupCell::default()
-        },
+        PopupCell { hot: true, open: false, held: false, ..PopupCell::default() },
+        PopupCell { hot: false, open: true, held: false, ..PopupCell::default() },
     ];
     let state = |tasks: usize, icon_px: i32, cell: PopupCell| TaskbarState {
         start_pressed: false,
@@ -824,23 +740,15 @@ pub fn render_taskbar_cells() -> Canvas {
             }
         };
     let lay = |theme: &Theme, span: BarSpan, tasks: usize| {
-        let counts = TaskbarCounts {
-            quick: 2,
-            tasks,
-            tray: 1,
-            chevron: true,
-            ..TaskbarCounts::default()
-        };
+        let counts =
+            TaskbarCounts { quick: 2, tasks, tray: 1, chevron: true, ..TaskbarCounts::default() };
         TaskbarLayout::compute_on(
             &theme.metrics,
             &theme.taskbar_shape(),
             span,
             false,
             counts,
-            ClockText {
-                time: text.measure("3:45 PM", false, theme.fonts.size_px),
-                date: 0,
-            },
+            ClockText { time: text.measure("3:45 PM", false, theme.fonts.size_px), date: 0 },
             Bands::default(),
         )
     };
@@ -864,19 +772,11 @@ pub fn render_taskbar_cells() -> Canvas {
     for theme in &themes {
         let icon_px = theme.taskbar_shape().task_icon;
         let clock = text.measure("3:45 PM", false, theme.fonts.size_px);
-        let t = theme
-            .taskbar_shape()
-            .side_width(&theme.metrics, 0, 1920, clock);
-        let asks = PopupCell {
-            attention: reprisekit::taskbar::Attention::Steady,
-            ..PopupCell::default()
-        };
+        let t = theme.taskbar_shape().side_width(&theme.metrics, 0, 1920, clock);
+        let asks =
+            PopupCell { attention: reprisekit::taskbar::Attention::Steady, ..PopupCell::default() };
         for cell in cells.into_iter().chain([asks]) {
-            let span = BarSpan {
-                edge: Edge::Left,
-                length: 360,
-                thickness: t,
-            };
+            let span = BarSpan { edge: Edge::Left, length: 360, thickness: t };
             let l = lay(theme, span, 12);
             draw(&mut c, theme, &l, &state(12, icon_px, cell), (x, top));
             x += t + 10;
@@ -896,14 +796,8 @@ pub fn render_quick_more() -> Canvas {
     let looks = [Interface::Classic, Interface::Blue, Interface::Glass];
     let cells = [
         PopupCell::default(),
-        PopupCell {
-            hot: true,
-            ..PopupCell::default()
-        },
-        PopupCell {
-            open: true,
-            ..PopupCell::default()
-        },
+        PopupCell { hot: true, ..PopupCell::default() },
+        PopupCell { open: true, ..PopupCell::default() },
     ];
     let state = |cell: PopupCell| TaskbarState {
         start_pressed: false,
@@ -946,10 +840,7 @@ pub fn render_quick_more() -> Canvas {
         clock: "3:45 PM".into(),
     };
     let lay = |theme: &Theme, span: BarSpan| {
-        let counts = TaskbarCounts {
-            quick: 5,
-            ..TaskbarCounts::default()
-        };
+        let counts = TaskbarCounts { quick: 5, ..TaskbarCounts::default() };
         let first_width = if span.edge.is_side() { 30 } else { 2 * 23 + 14 };
         TaskbarLayout::compute_on(
             &theme.metrics,
@@ -957,14 +848,8 @@ pub fn render_quick_more() -> Canvas {
             span,
             false,
             counts,
-            ClockText {
-                time: text.measure("3:45 PM", false, theme.fonts.size_px),
-                date: 0,
-            },
-            Bands {
-                tasks_first: false,
-                first_width: Some(first_width),
-            },
+            ClockText { time: text.measure("3:45 PM", false, theme.fonts.size_px), date: 0 },
+            Bands { tasks_first: false, first_width: Some(first_width) },
         )
     };
     let draw = |c: &mut Canvas, theme: &Theme, l: &TaskbarLayout, cell, at: (i32, i32)| {
@@ -984,11 +869,7 @@ pub fn render_quick_more() -> Canvas {
         for edge in [Edge::Bottom, Edge::Top] {
             let mut x = 10;
             for cell in cells {
-                let span = BarSpan {
-                    edge,
-                    length: 340,
-                    thickness: h,
-                };
+                let span = BarSpan { edge, length: 340, thickness: h };
                 draw(&mut c, &theme, &lay(&theme, span), cell, (x, y));
                 x += 350;
             }
@@ -996,11 +877,7 @@ pub fn render_quick_more() -> Canvas {
         }
         let scaled = theme.scaled(2);
         for cell in cells {
-            let span = BarSpan {
-                edge: Edge::Bottom,
-                length: 340,
-                thickness: h,
-            };
+            let span = BarSpan { edge: Edge::Bottom, length: 340, thickness: h };
             let l = lay(&theme, span).scaled(2);
             draw(&mut c, &scaled, &l, cell, (10, y));
             y += l.height + 8;
@@ -1010,17 +887,11 @@ pub fn render_quick_more() -> Canvas {
     for interface in looks {
         let theme = cued(interfaces::theme_for(interface));
         let clock = text.measure("3:45 PM", false, theme.fonts.size_px);
-        let t = theme
-            .taskbar_shape()
-            .side_width(&theme.metrics, 0, 1920, clock);
+        let t = theme.taskbar_shape().side_width(&theme.metrics, 0, 1920, clock);
         let mut x = 10;
         for edge in [Edge::Left, Edge::Right] {
             for cell in cells {
-                let span = BarSpan {
-                    edge,
-                    length: 200,
-                    thickness: t,
-                };
+                let span = BarSpan { edge, length: 200, thickness: t };
                 draw(&mut c, &theme, &lay(&theme, span), cell, (x, y));
                 x += t + 6;
             }
@@ -1079,12 +950,7 @@ pub fn render_tray_arrow() -> Canvas {
         meter: None,
         clock: "3:45 PM".into(),
     };
-    let cell = |hot, open, held| PopupCell {
-        hot,
-        open,
-        held,
-        ..PopupCell::default()
-    };
+    let cell = |hot, open, held| PopupCell { hot, open, held, ..PopupCell::default() };
     let themes = [Interface::Classic, Interface::Blue].map(|i| cued(interfaces::theme_for(i)));
     let side = themes[0].text.len(60);
     let step = 370 + 2 * (side + 10) + 30;
@@ -1108,10 +974,7 @@ pub fn render_tray_arrow() -> Canvas {
                 span,
                 true,
                 counts,
-                ClockText {
-                    time: text.measure("3:45 PM", false, theme.fonts.size_px),
-                    date: 0,
-                },
+                ClockText { time: text.measure("3:45 PM", false, theme.fonts.size_px), date: 0 },
                 Bands::default(),
             )
         };
@@ -1140,15 +1003,8 @@ pub fn render_tray_arrow() -> Canvas {
             y += l.height + 10;
         }
         let mut x = x0 + 370;
-        for (reveal, cell) in [
-            (0, cell(false, false, false)),
-            (1, cell(false, true, false)),
-        ] {
-            let span = BarSpan {
-                edge: Edge::Left,
-                length: 200,
-                thickness: side,
-            };
+        for (reveal, cell) in [(0, cell(false, false, false)), (1, cell(false, true, false))] {
+            let span = BarSpan { edge: Edge::Left, length: 200, thickness: side };
             let l = lay(span, reveal);
             let st = state(cell, l.tray.len());
             draw(&mut c, &l, &st, (x, 16));
@@ -1167,30 +1023,11 @@ pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let cells = [
         PopupCell::default(),
-        PopupCell {
-            hot: true,
-            ..PopupCell::default()
-        },
-        PopupCell {
-            hot: true,
-            held: true,
-            ..PopupCell::default()
-        },
-        PopupCell {
-            open: true,
-            ..PopupCell::default()
-        },
-        PopupCell {
-            open: true,
-            hot: true,
-            ..PopupCell::default()
-        },
-        PopupCell {
-            open: true,
-            hot: true,
-            held: true,
-            ..PopupCell::default()
-        },
+        PopupCell { hot: true, ..PopupCell::default() },
+        PopupCell { hot: true, held: true, ..PopupCell::default() },
+        PopupCell { open: true, ..PopupCell::default() },
+        PopupCell { open: true, hot: true, ..PopupCell::default() },
+        PopupCell { open: true, hot: true, held: true, ..PopupCell::default() },
     ];
     let (w, gap) = (200, 10);
     let cols = cells.len() as i32;
@@ -1203,11 +1040,7 @@ pub fn render_tray_arrow_schemes(n: i32) -> Canvas {
             let counts = TaskbarCounts {
                 tray: 1,
                 hidden: 2,
-                reveal: if cell.open {
-                    reveal_width(&shape, 2)
-                } else {
-                    0
-                },
+                reveal: if cell.open { reveal_width(&shape, 2) } else { 0 },
                 chevron: true,
                 ..TaskbarCounts::default()
             };
@@ -1274,10 +1107,7 @@ pub fn render_orb_glow(n: i32) -> Canvas {
     // Rows are 80 px apart so a lit glow's rows above the bar land on the stripes.
     let (w, gap, row_h) = (120, 10, 80);
     let quads = four_colour_icon(24 * n);
-    let looks = [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ];
+    let looks = [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark];
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes((3 * (w + gap) + gap) * n, 4 * row_h * n);
     for (li, mode) in looks.into_iter().enumerate() {
@@ -1285,27 +1115,15 @@ pub fn render_orb_glow(n: i32) -> Canvas {
             Interface::Glass,
             reprisekit::blue::Variant::default(),
             false,
-            &reprisekit::glass::Settings {
-                mode,
-                ..reprisekit::glass::Settings::default()
-            },
+            &reprisekit::glass::Settings { mode, ..reprisekit::glass::Settings::default() },
         ));
         for (ii, icon) in [None, Some(quads.clone())].into_iter().enumerate() {
-            for (col, (hot, held)) in [(false, false), (true, false), (true, true)]
-                .into_iter()
-                .enumerate()
+            for (col, (hot, held)) in
+                [(false, false), (true, false), (true, true)].into_iter().enumerate()
             {
                 let x = (gap + col as i32 * (w + gap)) * n;
                 let y = (40 + (2 * li + ii) as i32 * row_h) * n;
-                draw_orb_cell(
-                    &mut c,
-                    &text,
-                    &one,
-                    n,
-                    (x, y, w),
-                    icon.clone(),
-                    (hot, held, 100),
-                );
+                draw_orb_cell(&mut c, &text, &one, n, (x, y, w), icon.clone(), (hot, held, 100));
             }
         }
     }
@@ -1331,21 +1149,12 @@ pub fn render_onyx_orb(n: i32) -> Canvas {
     let text = TextRenderer::load(&FontConfig::default());
     let mut c = blurred_stripes((3 * (w + gap) + gap) * n, (20 + 3 * row_h) * n);
     for (ri, (icon, glow)) in rows.into_iter().enumerate() {
-        for (col, (hot, held)) in [(false, false), (true, false), (true, true)]
-            .into_iter()
-            .enumerate()
+        for (col, (hot, held)) in
+            [(false, false), (true, false), (true, true)].into_iter().enumerate()
         {
             let x = (gap + col as i32 * (w + gap)) * n;
             let y = (30 + ri as i32 * row_h) * n;
-            draw_orb_cell(
-                &mut c,
-                &text,
-                &one,
-                n,
-                (x, y, w),
-                icon.clone(),
-                (hot, held, glow),
-            );
+            draw_orb_cell(&mut c, &text, &one, n, (x, y, w), icon.clone(), (hot, held, glow));
         }
     }
     c
@@ -1563,10 +1372,7 @@ pub fn render_taskbar_hidden() -> Canvas {
             None => TextRenderer::load(&FontConfig::default()),
         };
         for edge in [Edge::Bottom, Edge::Top] {
-            let counts = TaskbarCounts {
-                tray: 1,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tray: 1, ..TaskbarCounts::default() };
             let clock = "3:45 PM";
             let shape = theme.taskbar_shape();
             let layout = TaskbarLayout::compute(
@@ -1618,11 +1424,7 @@ pub fn render_taskbar_hidden() -> Canvas {
             let mut bar = Canvas::new(640, layout.height as u32);
             look::draw_taskbar(&mut bar, theme, &text, &start_text, &layout, &state);
             let line = bar.copy_rect(layout.reveal_line());
-            let at = if edge == Edge::Bottom {
-                y + BAND - line.height as i32
-            } else {
-                y
-            };
+            let at = if edge == Edge::Bottom { y + BAND - line.height as i32 } else { y };
             c.blit_over(10, at, &line);
             y += BAND + 6;
         }
@@ -1635,10 +1437,7 @@ pub fn render_taskbar_drag() -> Canvas {
     use reprisekit::taskbar::Edge;
     let (w, h, gap) = (200, 130, 10);
     let mut c = Canvas::new((gap + 4 * (w + gap)) as u32, (h + 2 * gap) as u32);
-    c.fill_rect(
-        Rect::new(0, 0, c.width as i32, c.height as i32),
-        Color::rgb(255, 255, 255),
-    );
+    c.fill_rect(Rect::new(0, 0, c.width as i32, c.height as i32), Color::rgb(255, 255, 255));
     for (i, edge) in Edge::ALL.into_iter().enumerate() {
         let (x, y) = (gap + i as i32 * (w + gap), gap);
         c.fill_rect(Rect::new(x, y, w, h), Color::rgb(58, 110, 165));
@@ -1665,15 +1464,9 @@ pub fn render_taskbar_clock_off() -> Canvas {
     let mut y = 10;
     for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
         let theme = cued(interfaces::theme_for(i));
-        let span = BarSpan {
-            edge: Edge::Bottom,
-            length: 400,
-            thickness: theme.metrics.taskbar_height,
-        };
-        let counts = TaskbarCounts {
-            tray: 2,
-            ..TaskbarCounts::default()
-        };
+        let span =
+            BarSpan { edge: Edge::Bottom, length: 400, thickness: theme.metrics.taskbar_height };
+        let counts = TaskbarCounts { tray: 2, ..TaskbarCounts::default() };
         let l = TaskbarLayout::compute_on(
             &theme.metrics,
             &theme.taskbar_shape(),
@@ -1713,11 +1506,7 @@ pub fn render_tray_drag(n: i32) -> Canvas {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             let one = cued(interfaces::theme_for(i));
             let theme = one.scaled(n);
-            let counts = TaskbarCounts {
-                tray: 3,
-                hide_offer: hide,
-                ..TaskbarCounts::default()
-            };
+            let counts = TaskbarCounts { tray: 3, hide_offer: hide, ..TaskbarCounts::default() };
             let clock = text.measure("3:45 PM", false, one.fonts.size_px);
             let l = TaskbarLayout::compute(
                 &one.metrics,
@@ -1734,14 +1523,8 @@ pub fn render_tray_drag(n: i32) -> Canvas {
                     Some(crate::interfaces::tray_cell(&theme, TrayArt::Microphone, 16 * n).into()),
                     Some(crate::interfaces::tray_cell(&theme, TrayArt::Sharing, 16 * n).into()),
                 ],
-                tray_drag: Some(TrayDrag {
-                    cell: Some(0),
-                    gap: (!hide).then_some(3),
-                }),
-                chevron: PopupCell {
-                    held: hide,
-                    ..PopupCell::default()
-                },
+                tray_drag: Some(TrayDrag { cell: Some(0), gap: (!hide).then_some(3) }),
+                chevron: PopupCell { held: hide, ..PopupCell::default() },
                 clock: "3:45 PM".into(),
                 ..TaskbarState::default()
             };
@@ -1766,10 +1549,7 @@ pub fn render_taskbar_rows(n: i32) -> Canvas {
         Attention, Bands, BarSpan, ClockText, Edge, TaskEntry, TaskbarCounts, TaskbarLayout,
         TaskbarState,
     };
-    let onyx = glass::Settings {
-        style: glass::Style::Onyx,
-        ..glass::Settings::default()
-    };
+    let onyx = glass::Settings { style: glass::Style::Onyx, ..glass::Settings::default() };
     let mut small = interfaces::theme_for(Interface::Glass);
     interfaces::small_bar(&mut small, &glass::Settings::default());
     let bars = [
@@ -1780,10 +1560,7 @@ pub fn render_taskbar_rows(n: i32) -> Canvas {
         interfaces::theme_with(Interface::Glass, Default::default(), false, &onyx),
     ];
     let (w, gap) = (640, 10);
-    let height: i32 = bars
-        .iter()
-        .map(|t| 6 * t.metrics.taskbar_height + 3 * gap)
-        .sum();
+    let height: i32 = bars.iter().map(|t| 6 * t.metrics.taskbar_height + 3 * gap).sum();
     let mut c = blurred_stripes((w + 2 * gap) * n, (height + gap) * n);
     let mut y = gap;
     for base in bars {

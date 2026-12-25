@@ -13,18 +13,12 @@ fn power(action: PowerAction) -> GreeterRequest {
 }
 
 fn power_as(action: PowerAction, user: &str) -> GreeterRequest {
-    GreeterRequest::PowerAs {
-        action,
-        user: user.into(),
-    }
+    GreeterRequest::PowerAs { action, user: user.into() }
 }
 
 fn check_spawn(user: &str) -> Vec<Effect> {
     let mut effects = spawn(CHECK.0, Mode::Check, user);
-    effects.push(Effect::Arm {
-        timer: Timer::Auth(CHECK),
-        after: AUTH_WAIT,
-    });
+    effects.push(Effect::Arm { timer: Timer::Auth(CHECK), after: AUTH_WAIT });
     effects
 }
 
@@ -37,19 +31,11 @@ fn admin_groups(user: &str) -> Vec<Effect> {
 }
 
 fn member(uid: Option<u32>, member: bool) -> Input {
-    Input::Member {
-        key: LookUpKey::Admin(CHECK),
-        uid,
-        member,
-        failed: false,
-    }
+    Input::Member { key: LookUpKey::Admin(CHECK), uid, member, failed: false }
 }
 
 fn auth_failed() -> Effect {
-    Effect::Reply(GreeterReply::Error {
-        kind: ErrorKind::Auth,
-        text: AUTH_FAILED.into(),
-    })
+    Effect::Reply(GreeterReply::Error { kind: ErrorKind::Auth, text: AUTH_FAILED.into() })
 }
 
 /// anna's session runs and the greeter is up; `user` asks for `action` as an administrator.
@@ -64,18 +50,14 @@ fn power_with_other_sessions_asks_for_an_administrator() {
     let mut run = Run::anna_switched(Remembered::default());
     assert_eq!(
         run.greeter(power(PowerAction::PowerOff)),
-        reply(GreeterReply::AdminNeeded {
-            action: PowerAction::PowerOff
-        })
+        reply(GreeterReply::AdminNeeded { action: PowerAction::PowerOff })
     );
 
     let mut run = Run::booted();
     run.world.user_sessions = 1;
     assert_eq!(
         run.greeter(power(PowerAction::Reboot)),
-        reply(GreeterReply::AdminNeeded {
-            action: PowerAction::Reboot
-        })
+        reply(GreeterReply::AdminNeeded { action: PowerAction::Reboot })
     );
 }
 
@@ -84,10 +66,7 @@ fn an_administrators_password_shuts_down() {
     let mut run = asked_as("anna", PowerAction::PowerOff);
     assert_eq!(
         run.worker(2, secret("Password: ")),
-        reply(GreeterReply::AuthMessage {
-            kind: AuthKind::Secret,
-            text: "Password: ".into(),
-        })
+        reply(GreeterReply::AuthMessage { kind: AuthKind::Secret, text: "Password: ".into() })
     );
     assert_eq!(
         run.greeter(answer("pw")),
@@ -101,19 +80,13 @@ fn an_administrators_password_shuts_down() {
     assert_eq!(
         run.on(member(Some(1000), true)),
         vec![
-            Effect::Log(
-                Level::Info,
-                "anna turns the computer off as an administrator".into()
-            ),
+            Effect::Log(Level::Info, "anna turns the computer off as an administrator".into()),
             Effect::Reply(GreeterReply::Success),
             Effect::Power(PowerAction::PowerOff),
         ],
         "Success goes out before the power action"
     );
-    assert_eq!(
-        run.on(Input::PowerDone(Ok(()))),
-        reply(GreeterReply::Success)
-    );
+    assert_eq!(run.on(Input::PowerDone(Ok(()))), reply(GreeterReply::Success));
     assert!(run.d.conversation.is_none());
     assert_eq!(run.greeter(create("bert")), spawn(3, Mode::Login, "bert"));
 }
@@ -132,10 +105,7 @@ fn after(run: &mut Run, wait: Duration) -> &mut Run {
 }
 
 fn refuse_timer(after: Duration) -> Effect {
-    Effect::Arm {
-        timer: Timer::AdminRefuse(CHECK),
-        after,
-    }
+    Effect::Arm { timer: Timer::AdminRefuse(CHECK), after }
 }
 
 fn fire(run: &mut Run) -> Vec<Effect> {
@@ -145,15 +115,10 @@ fn fire(run: &mut Run) -> Vec<Effect> {
 /// The refusal the effects of a correct password hold back: the worker ends, no reply goes
 /// out, and the error waits for `ADMIN_REFUSE_DELAY` after the answer, 0.1 s ago.
 fn assert_held(effects: &[Effect]) {
-    let rest: Vec<_> = (effects.iter())
-        .filter(|e| !matches!(e, Effect::Log(..)))
-        .collect();
+    let rest: Vec<_> = (effects.iter()).filter(|e| !matches!(e, Effect::Log(..))).collect();
     assert_eq!(
         rest,
-        [
-            &Effect::Kill(CHECK),
-            &refuse_timer(ADMIN_REFUSE_DELAY - Duration::from_millis(100))
-        ]
+        [&Effect::Kill(CHECK), &refuse_timer(ADMIN_REFUSE_DELAY - Duration::from_millis(100))]
     );
 }
 
@@ -199,29 +164,20 @@ fn root_cannot_be_the_administrator() {
 #[test]
 fn a_quick_wrong_password_is_answered_at_the_refuse_delay() {
     let mut run = answered_as("anna");
-    let wrong = FromWorker::Failed {
-        kind: ErrorKind::Auth,
-        text: AUTH_FAILED.into(),
-    };
+    let wrong = FromWorker::Failed { kind: ErrorKind::Auth, text: AUTH_FAILED.into() };
     assert_eq!(
         after(&mut run, Duration::from_millis(500)).worker(2, wrong),
         [refuse_timer(Duration::from_millis(2500))]
     );
     assert_eq!(run.exited(2), [], "the check worker ends by itself");
-    assert_eq!(
-        fire(after(&mut run, Duration::from_millis(2500))),
-        [auth_failed()]
-    );
+    assert_eq!(fire(after(&mut run, Duration::from_millis(2500))), [auth_failed()]);
     assert!(run.d.conversation.is_none());
 }
 
 #[test]
 fn a_slow_wrong_password_is_answered_when_it_comes() {
     let mut run = answered_as("anna");
-    let wrong = FromWorker::Failed {
-        kind: ErrorKind::Auth,
-        text: AUTH_FAILED.into(),
-    };
+    let wrong = FromWorker::Failed { kind: ErrorKind::Auth, text: AUTH_FAILED.into() };
     let effects = after(&mut run, Duration::from_secs(4)).worker(2, wrong);
     assert!(
         matches!(effects.as_slice(), [Effect::Log(Level::Debug, _), e] if *e == auth_failed()),
@@ -239,10 +195,7 @@ fn a_refusal_cancelled_in_its_delay_is_never_sent() {
         [refused(BUSY)],
         "the held refusal still holds the conversation"
     );
-    assert_eq!(
-        run.greeter(GreeterRequest::CancelSession),
-        [Effect::Reply(GreeterReply::Success)]
-    );
+    assert_eq!(run.greeter(GreeterRequest::CancelSession), [Effect::Reply(GreeterReply::Success)]);
     assert_eq!(fire(after(&mut run, ADMIN_REFUSE_DELAY)), []);
 }
 
@@ -250,10 +203,7 @@ fn a_refusal_cancelled_in_its_delay_is_never_sent() {
 fn power_with_no_other_session_needs_no_administrator() {
     let mut run = Run::anna_switched(Remembered::default());
     run.removed("c1", None);
-    assert_eq!(
-        run.greeter(power(PowerAction::Reboot)),
-        vec![Effect::Power(PowerAction::Reboot)]
-    );
+    assert_eq!(run.greeter(power(PowerAction::Reboot)), vec![Effect::Power(PowerAction::Reboot)]);
 }
 
 #[test]
@@ -275,10 +225,7 @@ fn an_administrator_check_never_starts_a_session() {
     assert!(
         matches!(
             effects.as_slice(),
-            [Effect::Reply(GreeterReply::Error {
-                kind: ErrorKind::Refused,
-                ..
-            })]
+            [Effect::Reply(GreeterReply::Error { kind: ErrorKind::Refused, .. })]
         ),
         "{effects:?}"
     );
@@ -287,10 +234,7 @@ fn an_administrator_check_never_starts_a_session() {
 #[test]
 fn a_check_takes_no_second_request() {
     let mut run = asked_as("anna", PowerAction::PowerOff);
-    assert_eq!(
-        run.greeter(power_as(PowerAction::Reboot, "bert")),
-        [refused(BUSY)]
-    );
+    assert_eq!(run.greeter(power_as(PowerAction::Reboot, "bert")), [refused(BUSY)]);
     assert_eq!(run.greeter(create("bert")), [refused(BUSY)]);
     assert_eq!(run.worker(2, authed("anna", 1000)), admin_groups("anna"));
     assert_eq!(run.greeter(create("bert")), [refused(BUSY)]);

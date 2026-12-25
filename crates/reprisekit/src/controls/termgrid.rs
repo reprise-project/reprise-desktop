@@ -72,13 +72,7 @@ pub struct Cell {
 
 impl Cell {
     pub fn blank(fg: Rgb, bg: Rgb) -> Cell {
-        Cell {
-            ch: ' ',
-            extra: None,
-            fg,
-            bg,
-            flags: Flags::default(),
-        }
+        Cell { ch: ' ', extra: None, fg, bg, flags: Flags::default() }
     }
 }
 
@@ -165,10 +159,7 @@ impl Snapshot {
             bg,
             alpha: 255,
             accents: Accents::default(),
-            scrollback: Scrollback {
-                rows,
-                ..Scrollback::default()
-            },
+            scrollback: Scrollback { rows, ..Scrollback::default() },
         }
     }
 
@@ -217,18 +208,10 @@ pub enum Side {
 pub fn metrics(text: &TextRenderer, px: u32, scale: i32) -> Metrics {
     let size = px * scale.max(1) as u32;
     let cell_w = text.advance('M', false, size).max(1);
-    let cell_h = text
-        .line(Rect::default(), false, size)
-        .map_or(size as i32, |l| l.1)
-        .max(1);
-    let baseline = text
-        .baseline(Rect::new(0, 0, cell_w, cell_h), false, size)
-        .unwrap_or(cell_h * 4 / 5);
-    Metrics {
-        cell_w,
-        cell_h,
-        baseline,
-    }
+    let cell_h = text.line(Rect::default(), false, size).map_or(size as i32, |l| l.1).max(1);
+    let baseline =
+        text.baseline(Rect::new(0, 0, cell_w, cell_h), false, size).unwrap_or(cell_h * 4 / 5);
+    Metrics { cell_w, cell_h, baseline }
 }
 
 pub fn grid_size(m: &Metrics, area: Rect, scale: i32) -> (usize, usize) {
@@ -275,31 +258,18 @@ pub fn draw(
 ) -> Vec<Rect> {
     let s = c.scale();
     let (dw, dh) = c.device_size();
-    let bound = area
-        .scaled(s)
-        .intersect(&Rect::new(0, 0, dw as i32, dh as i32));
+    let bound = area.scaled(s).intersect(&Rect::new(0, 0, dw as i32, dh as i32));
     let size = px * s as u32;
     let (ox, oy) = (area.x * s, area.y * s);
     let mut drawn = Vec::new();
     c.in_device_px(|c| {
-        let g = Grid {
-            text,
-            m,
-            snap,
-            size,
-            scale: s,
-            bound,
-        };
+        let g = Grid { text, m, snap, size, scale: s, bound };
         for r in 0..snap.rows {
             if !redraws(snap, r) {
                 continue;
             }
             let y = oy + r as i32 * m.cell_h;
-            let bottom = if r + 1 == snap.rows {
-                bound.bottom()
-            } else {
-                y + m.cell_h
-            };
+            let bottom = if r + 1 == snap.rows { bound.bottom() } else { y + m.cell_h };
             let band = Rect::new(bound.x, y, bound.width, bottom - y).intersect(&bound);
             if band.is_empty() {
                 continue;
@@ -316,11 +286,7 @@ pub fn draw(
 }
 
 fn wraps(snap: &Snapshot, r: usize) -> bool {
-    r + 1 < snap.rows
-        && snap
-            .row(r)
-            .last()
-            .is_some_and(|c| c.flags.contains(Flags::WRAP))
+    r + 1 < snap.rows && snap.row(r).last().is_some_and(|c| c.flags.contains(Flags::WRAP))
 }
 
 /// The chars on both sides of the wrap may draw in colour: a sequence's parts are each such a char
@@ -330,10 +296,7 @@ fn crosses(snap: &Snapshot, r: usize) -> bool {
         return false;
     }
     let cells = snap.row(r);
-    let before = cells
-        .iter()
-        .rev()
-        .find(|c| !c.flags.contains(Flags::WIDE_SPACER));
+    let before = cells.iter().rev().find(|c| !c.flags.contains(Flags::WIDE_SPACER));
     let after = snap.row(r + 1).first();
     before.zip(after).is_some_and(|(b, a)| {
         crate::emoji::may_draw_in_colour(b.ch) && crate::emoji::may_draw_in_colour(a.ch)
@@ -345,17 +308,14 @@ fn redraws(snap: &Snapshot, r: usize) -> bool {
     let dirty = |r: usize| snap.dirty.get(r).copied().unwrap_or(false);
     dirty(r)
         || (wraps(snap, r) && dirty(r + 1))
-        || r.checked_sub(1)
-            .is_some_and(|up| wraps(snap, up) && dirty(up))
+        || r.checked_sub(1).is_some_and(|up| wraps(snap, up) && dirty(up))
 }
 
 /// `area` is in logical px, as is the damage it returns.
 pub fn draw_background(c: &mut Canvas, area: Rect, snap: &Snapshot) -> Rect {
     let s = c.scale();
     let (dw, dh) = c.device_size();
-    let r = area
-        .scaled(s)
-        .intersect(&Rect::new(0, 0, dw as i32, dh as i32));
+    let r = area.scaled(s).intersect(&Rect::new(0, 0, dw as i32, dh as i32));
     c.in_device_px(|c| fill(c, r, r, premul(snap.bg, snap.alpha)));
     logical(r, s)
 }
@@ -444,12 +404,7 @@ impl Grid<'_> {
         );
         fill(
             c,
-            Rect::new(
-                band.x,
-                y + m.cell_h,
-                band.width,
-                band.bottom() - y - m.cell_h,
-            ),
+            Rect::new(band.x, y + m.cell_h, band.width, band.bottom() - y - m.cell_h),
             self.bound,
             default,
         );
@@ -505,12 +460,7 @@ impl Grid<'_> {
                 while x < run_end {
                     let (from, to) = (x.max(x0), (x + lt).min(run_end));
                     if to > from {
-                        fill(
-                            c,
-                            Rect::new(from, uy, to - from, lt),
-                            self.bound,
-                            premul(fg, 255),
-                        );
+                        fill(c, Rect::new(from, uy, to - from, lt), self.bound, premul(fg, 255));
                     }
                     x += 2 * lt;
                 }
@@ -532,11 +482,7 @@ impl Grid<'_> {
         if clip.is_empty() || blank(cell) {
             return;
         }
-        let cells = if cell.flags.contains(Flags::WIDE) {
-            2
-        } else {
-            1
-        };
+        let cells = if cell.flags.contains(Flags::WIDE) { 2 } else { 1 };
         let w = self.m.cell_w * cells;
         if let Some(mask) = crate::boxdraw::mask(cell.ch, w, self.m.cell_h, self.scale) {
             let (w, h) = (w as usize, self.m.cell_h as usize);
@@ -554,10 +500,7 @@ impl Grid<'_> {
         };
         let bold = cell.flags.contains(Flags::BOLD);
         let to = match spill && cells == 1 && self.face(cell.flags).has_colour(s, bold, self.size) {
-            true => Rect {
-                width: 2 * self.m.cell_w,
-                ..cell_rect
-            },
+            true => Rect { width: 2 * self.m.cell_w, ..cell_rect },
             false => cell_rect,
         };
         self.ink(c, s, cell.flags, to, to, color);
@@ -629,11 +572,7 @@ impl Grid<'_> {
             return;
         };
         let (x, y) = (ox + col as i32 * m.cell_w, oy + r as i32 * m.cell_h);
-        let w = if cell.flags.contains(Flags::WIDE) {
-            m.cell_w * 2
-        } else {
-            m.cell_w
-        };
+        let w = if cell.flags.contains(Flags::WIDE) { m.cell_w * 2 } else { m.cell_w };
         let ink = premul(self.snap.accents.cursor, 255);
         let lt = self.light();
         let thick = (m.cell_w / 4).max(2 * lt);
@@ -655,12 +594,9 @@ impl Grid<'_> {
                 }
             }
             CursorShape::Bar => fill(c, Rect::new(x, y, thick, m.cell_h), self.bound, ink),
-            CursorShape::Underline => fill(
-                c,
-                Rect::new(x, y + m.cell_h - thick, w, thick),
-                self.bound,
-                ink,
-            ),
+            CursorShape::Underline => {
+                fill(c, Rect::new(x, y + m.cell_h - thick, w, thick), self.bound, ink)
+            }
             CursorShape::HollowBlock => {
                 for r in [
                     Rect::new(x, y, w, lt),
@@ -690,12 +626,7 @@ struct Joined {
 impl Joined {
     fn span(&self, len: usize, ox: i32, y: i32, m: &Metrics) -> Rect {
         let cells = self.end.min(len) - self.start;
-        Rect::new(
-            ox + self.start as i32 * m.cell_w,
-            y,
-            cells as i32 * m.cell_w,
-            m.cell_h,
-        )
+        Rect::new(ox + self.start as i32 * m.cell_w, y, cells as i32 * m.cell_w, m.cell_h)
     }
 }
 
@@ -736,11 +667,7 @@ fn joined(text: &TextRenderer, cells: &[&Cell], from: usize, size: u32) -> Vec<J
             #[cfg(test)]
             SHAPED.with_borrow_mut(|s| s.push(parts));
             if parts > 1 && text.one_colour_glyph(&s, bold, size) {
-                out.push(Joined {
-                    start: i,
-                    end,
-                    text: s,
-                });
+                out.push(Joined { start: i, end, text: s });
             } else {
                 end = next(i);
             }
@@ -761,11 +688,7 @@ fn glyph_clip(m: &Metrics, x: i32, y: i32, cell: &Cell) -> Option<Rect> {
     if cell.flags.contains(Flags::WIDE_SPACER) {
         return None;
     }
-    let cells = if cell.flags.contains(Flags::WIDE) {
-        2
-    } else {
-        1
-    };
+    let cells = if cell.flags.contains(Flags::WIDE) { 2 } else { 1 };
     Some(Rect::new(x, y, m.cell_w * cells, m.cell_h))
 }
 
@@ -781,11 +704,7 @@ pub fn hit(m: &Metrics, area: Rect, scale: i32, x: i32, y: i32) -> Option<Hit> {
     if col >= cols || row >= rows {
         return None;
     }
-    let side = if (dx % m.cell_w) * 2 < m.cell_w {
-        Side::Left
-    } else {
-        Side::Right
-    };
+    let side = if (dx % m.cell_w) * 2 < m.cell_w { Side::Left } else { Side::Right };
     Some(Hit { col, row, side })
 }
 
@@ -797,11 +716,7 @@ mod tests {
 
     const FG: Rgb = Color::rgb(0xC0, 0xC0, 0xC0);
     const BG: Rgb = Color::rgb(0x00, 0x00, 0x00);
-    const M: Metrics = Metrics {
-        cell_w: 8,
-        cell_h: 16,
-        baseline: 12,
-    };
+    const M: Metrics = Metrics { cell_w: 8, cell_h: 16, baseline: 12 };
 
     use crate::pins::fnv;
 
@@ -827,11 +742,7 @@ mod tests {
         let t = tahoma();
         for px in [11, 13] {
             let m = metrics(&t, px, 2);
-            assert_eq!(
-                m.cell_w,
-                t.advance('M', false, px * 2),
-                "{px} px cell width"
-            );
+            assert_eq!(m.cell_w, t.advance('M', false, px * 2), "{px} px cell width");
             let line = t.line(Rect::new(0, 0, 0, 0), false, px * 2).unwrap().1;
             assert_eq!(m.cell_h, line, "{px} px cell height");
         }
@@ -845,11 +756,7 @@ mod tests {
 
     #[test]
     fn grid_size_floors() {
-        let m = Metrics {
-            cell_w: 8,
-            cell_h: 16,
-            baseline: 12,
-        };
+        let m = Metrics { cell_w: 8, cell_h: 16, baseline: 12 };
         assert_eq!(grid_size(&m, Rect::new(0, 0, 800, 600), 1), (100, 37));
         assert_eq!(grid_size(&m, Rect::new(0, 0, 800, 600), 2), (200, 75));
     }
@@ -860,34 +767,18 @@ mod tests {
         wide.flags = Flags::WIDE;
         let mut spacer = Cell::blank(FG, BG);
         spacer.flags = Flags::WIDE_SPACER;
-        assert_eq!(
-            glyph_clip(&M, 10, 20, &wide),
-            Some(Rect::new(10, 20, 16, 16))
-        );
+        assert_eq!(glyph_clip(&M, 10, 20, &wide), Some(Rect::new(10, 20, 16, 16)));
         assert_eq!(glyph_clip(&M, 10, 20, &spacer), None);
         let plain = Cell::blank(FG, BG);
-        assert_eq!(
-            glyph_clip(&M, 10, 20, &plain),
-            Some(Rect::new(10, 20, 8, 16))
-        );
+        assert_eq!(glyph_clip(&M, 10, 20, &plain), Some(Rect::new(10, 20, 8, 16)));
 
         let mut snap = Snapshot::new(2, 1, FG, BG);
         snap.cells[0] = Cell { ch: '█', ..wide };
         snap.cells[1] = spacer;
         snap.cursor.2 = CursorShape::Hidden;
         let mut c = Canvas::new(16, 16);
-        draw(
-            &mut c,
-            &TextRenderer::fontless(),
-            &M,
-            Rect::new(0, 0, 16, 16),
-            &snap,
-            13,
-        );
-        assert!(
-            (0..16).all(|x| px(&c, x, 8) == FG.argb()),
-            "the block fills both cells"
-        );
+        draw(&mut c, &TextRenderer::fontless(), &M, Rect::new(0, 0, 16, 16), &snap, 13);
+        assert!((0..16).all(|x| px(&c, x, 8) == FG.argb()), "the block fills both cells");
     }
 
     #[test]
@@ -901,10 +792,7 @@ mod tests {
         let drawn = draw(&mut c, &TextRenderer::fontless(), &M, area, &snap, 13);
         assert_eq!(drawn, vec![Rect::new(0, 16, 32, 16)]);
         for y in (0..16).chain(32..48) {
-            assert!(
-                (0..32).all(|x| px(&c, x, y) == pre.argb()),
-                "row {y} untouched"
-            );
+            assert!((0..32).all(|x| px(&c, x, y) == pre.argb()), "row {y} untouched");
         }
         assert_eq!(px(&c, 4, 20), Color::rgb(0, 0, 0x80).argb(), "row 1 drawn");
     }
@@ -913,18 +801,8 @@ mod tests {
     fn last_row_rect_reaches_the_area_bottom() {
         let snap = Snapshot::new(4, 2, FG, BG);
         let mut c = Canvas::new(40, 40);
-        let drawn = draw(
-            &mut c,
-            &TextRenderer::fontless(),
-            &M,
-            Rect::new(0, 0, 40, 40),
-            &snap,
-            13,
-        );
-        assert_eq!(
-            drawn,
-            vec![Rect::new(0, 0, 40, 16), Rect::new(0, 16, 40, 24)]
-        );
+        let drawn = draw(&mut c, &TextRenderer::fontless(), &M, Rect::new(0, 0, 40, 40), &snap, 13);
+        assert_eq!(drawn, vec![Rect::new(0, 0, 40, 16), Rect::new(0, 16, 40, 24)]);
     }
 
     #[test]
@@ -944,25 +822,16 @@ mod tests {
     #[test]
     fn box_lines_join() {
         for s in [1, 2] {
-            let m = Metrics {
-                cell_w: 7 * s,
-                cell_h: 15 * s,
-                baseline: 12 * s,
-            };
+            let m = Metrics { cell_w: 7 * s, cell_h: 15 * s, baseline: 12 * s };
             let mut snap = Snapshot::new(3, 1, FG, BG);
             write(&mut snap, 0, 0, "───", Flags::default());
             snap.cursor.2 = CursorShape::Hidden;
             let area = Rect::new(0, 0, 21, 15);
             let mut c = Canvas::with_scale(21, 15, s);
             draw(&mut c, &TextRenderer::fontless(), &m, area, &snap, 13);
-            let ink: Vec<i32> = (0..15 * s)
-                .filter(|&y| (0..21 * s).any(|x| px(&c, x, y) == FG.argb()))
-                .collect();
-            assert_eq!(
-                ink.len() as i32,
-                s,
-                "scale {s}: the line is {s} device px thick"
-            );
+            let ink: Vec<i32> =
+                (0..15 * s).filter(|&y| (0..21 * s).any(|x| px(&c, x, y) == FG.argb())).collect();
+            assert_eq!(ink.len() as i32, s, "scale {s}: the line is {s} device px thick");
             for y in ink {
                 assert!(
                     (0..21 * s).all(|x| px(&c, x, y) == FG.argb()),
@@ -978,14 +847,7 @@ mod tests {
         snap.cells[1].flags = Flags::INVERSE;
         snap.cursor.2 = CursorShape::Hidden;
         let mut c = Canvas::new(16, 16);
-        draw(
-            &mut c,
-            &TextRenderer::fontless(),
-            &M,
-            Rect::new(0, 0, 16, 16),
-            &snap,
-            13,
-        );
+        draw(&mut c, &TextRenderer::fontless(), &M, Rect::new(0, 0, 16, 16), &snap, 13);
         assert_eq!(px(&c, 2, 2), BG.argb(), "plain cell on its bg");
         assert_eq!(px(&c, 10, 2), FG.argb(), "inverse cell on its fg");
     }
@@ -998,11 +860,8 @@ mod tests {
             snap.cells[1].flags = Flags::LINK;
             snap.cells[2].flags = Flags::LINK | Flags::UNDERLINE;
             snap.cursor.2 = CursorShape::Hidden;
-            let m = Metrics {
-                cell_w: M.cell_w * s,
-                cell_h: M.cell_h * s,
-                baseline: M.baseline * s,
-            };
+            let m =
+                Metrics { cell_w: M.cell_w * s, cell_h: M.cell_h * s, baseline: M.baseline * s };
             let mut c = Canvas::with_scale(24, 16, s);
             let area = Rect::new(0, 0, 24, 16);
             draw(&mut c, &TextRenderer::fontless(), &m, area, &snap, 13);
@@ -1012,10 +871,7 @@ mod tests {
             let dots: Vec<bool> = (0..16 * s).map(|x| (x / lt) % 2 == 0).collect();
             let split = 16 * s as usize;
             assert_eq!(on[..split], dots, "the two link cells dot at scale {s}");
-            assert!(
-                on[split..].iter().all(|&o| o),
-                "underlined: solid at scale {s}"
-            );
+            assert!(on[split..].iter().all(|&o| o), "underlined: solid at scale {s}");
             assert!(
                 (0..24 * s).all(|x| px(&c, x, uy - 1) == BG.argb()),
                 "a line deep at scale {s}"
@@ -1031,14 +887,7 @@ mod tests {
         snap.cells[2].flags = Flags::MATCH | Flags::MATCH_CURRENT;
         snap.cursor.2 = CursorShape::Hidden;
         let mut c = Canvas::new(24, 16);
-        draw(
-            &mut c,
-            &TextRenderer::fontless(),
-            &M,
-            Rect::new(0, 0, 24, 16),
-            &snap,
-            13,
-        );
+        draw(&mut c, &TextRenderer::fontless(), &M, Rect::new(0, 0, 24, 16), &snap, 13);
         let a = snap.accents;
         assert_eq!(px(&c, 2, 2), a.selection.1.argb());
         assert_eq!(px(&c, 10, 2), a.found.1.argb());
@@ -1079,11 +928,7 @@ mod tests {
             })
             .collect();
         for (i, h) in hashes.iter().enumerate() {
-            assert!(
-                hashes[..i].iter().all(|o| o != h),
-                "{:?} draws like another shape",
-                SHAPES[i]
-            );
+            assert!(hashes[..i].iter().all(|o| o != h), "{:?} draws like another shape", SHAPES[i]);
         }
     }
 
@@ -1092,57 +937,27 @@ mod tests {
         let area = Rect::new(10, 20, 80, 48);
         assert_eq!(
             hit(&M, area, 1, 10 + 3 * 8 + 1, 20 + 17),
-            Some(Hit {
-                col: 3,
-                row: 1,
-                side: Side::Left
-            })
+            Some(Hit { col: 3, row: 1, side: Side::Left })
         );
         assert_eq!(
             hit(&M, area, 1, 10 + 3 * 8 + 5, 20 + 17),
-            Some(Hit {
-                col: 3,
-                row: 1,
-                side: Side::Right
-            })
+            Some(Hit { col: 3, row: 1, side: Side::Right })
         );
         assert_eq!(hit(&M, area, 1, 9, 21), None, "left of the grid");
         assert_eq!(hit(&M, area, 1, 10 + 80, 21), None, "right of the grid");
-        let m2 = Metrics {
-            cell_w: 15,
-            cell_h: 30,
-            baseline: 24,
-        };
+        let m2 = Metrics { cell_w: 15, cell_h: 30, baseline: 24 };
         assert_eq!(
             hit(&m2, area, 2, 10 + 8, 20),
-            Some(Hit {
-                col: 1,
-                row: 0,
-                side: Side::Left
-            }),
+            Some(Hit { col: 1, row: 0, side: Side::Left }),
             "device 16 of 15"
         );
     }
 
     #[test]
     fn the_bar_stands_at_the_views_first_row_oldest_first() {
-        let newest = Scrollback {
-            history: 14,
-            offset: 0,
-            rows: 6,
-        };
-        assert_eq!(
-            newest.at(),
-            RowScroll {
-                top: 14,
-                visible: 6,
-                total: 20
-            }
-        );
-        let oldest = Scrollback {
-            offset: 14,
-            ..newest
-        };
+        let newest = Scrollback { history: 14, offset: 0, rows: 6 };
+        assert_eq!(newest.at(), RowScroll { top: 14, visible: 6, total: 20 });
+        let oldest = Scrollback { offset: 14, ..newest };
         assert_eq!(oldest.at().top, 0);
         assert_eq!(newest.offset_at(0), 14);
         assert_eq!(newest.offset_at(14), 0);
@@ -1165,24 +980,14 @@ mod tests {
     #[test]
     fn the_bars_thumb_drags_from_the_oldest_row_to_the_newest() {
         let bar = Rect::new(100, 0, 16, 109);
-        let sb = Scrollback {
-            history: 14,
-            offset: 0,
-            rows: 6,
-        };
+        let sb = Scrollback { history: 14, offset: 0, rows: 6 };
         let thumb = sb.at().parts(bar, 8).thumb.unwrap();
         assert_eq!(thumb.bottom(), bar.bottom() - 16, "at the newest rows");
-        assert_eq!(
-            bar_hit(sb, bar, 8, 108, thumb.y + 5),
-            Some(BarHit::Thumb(5))
-        );
+        assert_eq!(bar_hit(sb, bar, 8, 108, thumb.y + 5), Some(BarHit::Thumb(5)));
         assert_eq!(bar_drag(sb, bar, 8, -500, 5), 14, "the top: the oldest");
         assert_eq!(bar_drag(sb, bar, 8, 500, 5), 0, "the bottom: the newest");
         assert_eq!(bar_hit(sb, bar, 8, 108, 3), Some(BarHit::Back));
-        assert_eq!(
-            bar_hit(sb, bar, 8, 108, thumb.y - 2),
-            Some(BarHit::PageBack)
-        );
+        assert_eq!(bar_hit(sb, bar, 8, 108, thumb.y - 2), Some(BarHit::PageBack));
         assert_eq!(bar_hit(sb, bar, 8, 99, 50), None, "left of the bar");
     }
 
@@ -1191,10 +996,7 @@ mod tests {
         let m = metrics(&t, 11, s);
         let mut theme = crate::interfaces::theme_for(look);
         theme.look = theme.look.at_scale(s);
-        let p = Paint {
-            s: 1,
-            ..theme.paint()
-        };
+        let p = Paint { s: 1, ..theme.paint() };
         let bar_w = theme.controls().scroll;
         let mut snap = Snapshot::new(10, 6, FG, BG);
         snap.scrollback = sb;
@@ -1215,19 +1017,10 @@ mod tests {
     #[test]
     fn the_bar_greys_without_scrollback() {
         crate::pins::fonts();
-        let empty = Scrollback {
-            rows: 6,
-            ..Scrollback::default()
-        };
-        let kept = Scrollback {
-            history: 40,
-            ..empty
-        };
+        let empty = Scrollback { rows: 6, ..Scrollback::default() };
+        let kept = Scrollback { history: 40, ..empty };
         assert_eq!(empty.at().parts(Rect::new(0, 0, 16, 90), 8).thumb, None);
-        let ink = crate::interfaces::theme_for(Interface::Classic)
-            .colors
-            .button_text
-            .argb();
+        let ink = crate::interfaces::theme_for(Interface::Classic).colors.button_text.argb();
         let arrows = |sb| {
             let c = grid_with_bar(Interface::Classic, 1, sb, None);
             let x0 = c.width as i32 - 16;
@@ -1249,17 +1042,10 @@ mod tests {
     #[test]
     fn termgrid_bar_pins_per_look_at_scale_1_and_2() {
         crate::pins::fonts();
-        let at = |history, offset| Scrollback {
-            history,
-            offset,
-            rows: 6,
-        };
+        let at = |history, offset| Scrollback { history, offset, rows: 6 };
         let held = Some((ScrollHit::Thumb, crate::pointer::Interaction::Pressed));
-        let states = [
-            ("empty", at(0, 0), None),
-            ("newest", at(40, 0), None),
-            ("back", at(40, 20), held),
-        ];
+        let states =
+            [("empty", at(0, 0), None), ("newest", at(40, 0), None), ("back", at(40, 20), held)];
         let mut got = Vec::new();
         for look in LOOKS {
             for s in [1, 2] {
@@ -1293,26 +1079,15 @@ mod tests {
                 draw(&mut c, &t, &m, Rect::new(0, 0, w, h), &snap, 13);
                 (m.cell_w..2 * m.cell_w).any(|x| (0..m.cell_h).any(|y| hued(px(&c, x, y))))
             };
-            assert!(
-                second_cell_hued(' '),
-                "scale {s}: the heart reaches a blank cell"
-            );
-            assert!(
-                !second_cell_hued('x'),
-                "scale {s}: and stays out of a filled one"
-            );
+            assert!(second_cell_hued(' '), "scale {s}: the heart reaches a blank cell");
+            assert!(!second_cell_hued('x'), "scale {s}: and stays out of a filled one");
         }
     }
 
     /// (name, sequence, cells, the chars the emulator stores in each cell).
     const SEQUENCES: [(&str, &str, usize, &[&str]); 4] = [
         ("flag", "\u{1F1EF}\u{1F1F5}", 2, &["\u{1F1EF}", "\u{1F1F5}"]),
-        (
-            "skin tone",
-            "\u{1F44B}\u{1F3FD}",
-            4,
-            &["\u{1F44B}", "\u{1F3FD}"],
-        ),
+        ("skin tone", "\u{1F44B}\u{1F3FD}", 4, &["\u{1F44B}", "\u{1F3FD}"]),
         (
             "family",
             "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
@@ -1412,15 +1187,10 @@ mod tests {
             let block = |col: usize| {
                 let c = draw_row(&t, &m, s, &sequence_row(parts, (col, CursorShape::Block)));
                 let x = col as i32 * m.cell_w;
-                columns(&c, x..x + 2 * m.cell_w, m.cell_h)
-                    .into_iter()
-                    .any(hued)
+                columns(&c, x..x + 2 * m.cell_w, m.cell_h).into_iter().any(hued)
             };
             assert!(block(0), "scale {s}: the hand under a block on its cell");
-            assert!(
-                !block(2),
-                "scale {s}: a block on the skin tone's cell shows no lone swatch"
-            );
+            assert!(!block(2), "scale {s}: a block on the skin tone's cell shows no lone swatch");
         }
     }
 
@@ -1435,9 +1205,7 @@ mod tests {
                 let lead = parts[parts.len() - 1].chars().next().unwrap();
                 let last = n - if narrow(lead) { 1 } else { 2 };
                 let states = [("", 0), (" cursor", 0), (" cursor last", last)];
-                for (cursor, col) in states
-                    .into_iter()
-                    .filter(|s| s.1 > 0 || s.0 != " cursor last")
+                for (cursor, col) in states.into_iter().filter(|s| s.1 > 0 || s.0 != " cursor last")
                 {
                     let shape = match cursor {
                         "" => CursorShape::Hidden,
@@ -1564,11 +1332,7 @@ mod tests {
         assert_eq!(draw_rows(&t, &m, 1, &snap).1.len(), 2, "the lower row too");
         snap.cells[9].flags = Flags::WIDE_SPACER;
         snap.dirty = vec![false, true];
-        assert_eq!(
-            draw_rows(&t, &m, 1, &snap).1.len(),
-            1,
-            "a hard line end keeps to its row"
-        );
+        assert_eq!(draw_rows(&t, &m, 1, &snap).1.len(), 1, "a hard line end keeps to its row");
     }
 
     #[test]
@@ -1582,10 +1346,7 @@ mod tests {
                 let mut snap = wrapped_rows(parts, col);
                 got.push((format!("{name} {s}"), fnv(&draw_rows(&t, &m, s, &snap).0)));
                 snap.cursor = (0, col, CursorShape::Block);
-                got.push((
-                    format!("{name} cursor {s}"),
-                    fnv(&draw_rows(&t, &m, s, &snap).0),
-                ));
+                got.push((format!("{name} cursor {s}"), fnv(&draw_rows(&t, &m, s, &snap).0)));
                 snap.cursor = (1, 0, CursorShape::Block);
                 let c = draw_rows(&t, &m, s, &snap).0;
                 got.push((format!("{name} cursor below {s}"), fnv(&c)));

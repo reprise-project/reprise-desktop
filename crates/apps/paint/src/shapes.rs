@@ -24,10 +24,7 @@ pub struct Brush {
 
 impl Brush {
     pub const fn square(size: i32) -> Brush {
-        Brush {
-            tip: Tip::Square,
-            size,
-        }
+        Brush { tip: Tip::Square, size }
     }
 
     /// Around `(0, 0)`.
@@ -36,9 +33,7 @@ impl Brush {
         let lo = -(n - 1) / 2;
         let hi = lo + n;
         match self.tip {
-            Tip::Square => (lo..hi)
-                .flat_map(|y| (lo..hi).map(move |x| (x, y)))
-                .collect(),
+            Tip::Square => (lo..hi).flat_map(|y| (lo..hi).map(move |x| (x, y))).collect(),
             Tip::Round => {
                 let c = (lo + hi) as f64 / 2.0 - 0.5;
                 let r2 = (n as f64 / 2.0).powi(2);
@@ -91,10 +86,8 @@ pub fn polyline(pts: &[(i32, i32)]) -> Pts {
 /// `path` with the brush's tip stamped on each pixel, duplicates removed.
 pub fn stamp(path: &[(i32, i32)], brush: Brush) -> Pts {
     let tip = brush.offsets();
-    let mut out: Pts = path
-        .iter()
-        .flat_map(|&(x, y)| tip.iter().map(move |&(dx, dy)| (x + dx, y + dy)))
-        .collect();
+    let mut out: Pts =
+        path.iter().flat_map(|&(x, y)| tip.iter().map(move |&(dx, dy)| (x + dx, y + dy))).collect();
     out.sort_unstable();
     out.dedup();
     out
@@ -136,10 +129,7 @@ pub fn snapped(a: (i32, i32), b: (i32, i32)) -> (i32, i32) {
 }
 
 fn in_ellipse(r: Rect, t: f64) -> impl Fn(f64, f64) -> bool {
-    let (cx, cy) = (
-        r.x as f64 + r.width as f64 / 2.0,
-        r.y as f64 + r.height as f64 / 2.0,
-    );
+    let (cx, cy) = (r.x as f64 + r.width as f64 / 2.0, r.y as f64 + r.height as f64 / 2.0);
     let (a, b) = (r.width as f64 / 2.0 - t, r.height as f64 / 2.0 - t);
     move |x, y| a > 0.0 && b > 0.0 && ((x - cx) / a).powi(2) + ((y - cy) / b).powi(2) <= 1.0
 }
@@ -214,10 +204,8 @@ pub fn polygon_fill(pts: &[(i32, i32)]) -> Pts {
     if pts.len() < 3 {
         return Vec::new();
     }
-    let (y0, y1) = (
-        pts.iter().map(|p| p.1).min().unwrap_or(0),
-        pts.iter().map(|p| p.1).max().unwrap_or(0),
-    );
+    let (y0, y1) =
+        (pts.iter().map(|p| p.1).min().unwrap_or(0), pts.iter().map(|p| p.1).max().unwrap_or(0));
     let c = |p: (i32, i32)| (p.0 as f64 + 0.5, p.1 as f64 + 0.5);
     let mut out = Vec::new();
     for y in y0..=y1 {
@@ -250,10 +238,8 @@ pub fn polygon_outline(pts: &[(i32, i32)], width: i32) -> Pts {
 pub fn curve(a: (i32, i32), c1: (i32, i32), c2: (i32, i32), b: (i32, i32)) -> Pts {
     let f = |p: (i32, i32)| (p.0 as f64, p.1 as f64);
     let (p0, p1, p2, p3) = (f(a), f(c1), f(c2), f(b));
-    let len = [p0, p1, p2, p3]
-        .windows(2)
-        .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
-        .sum::<f64>();
+    let len =
+        [p0, p1, p2, p3].windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum::<f64>();
     let steps = (len / 4.0).ceil().clamp(1.0, 512.0) as usize;
     let pts: Vec<(i32, i32)> = (0..=steps)
         .map(|i| {
@@ -303,20 +289,13 @@ mod tests {
 
     fn grid(pts: &[(i32, i32)], w: i32, h: i32) -> Vec<String> {
         (0..h)
-            .map(|y| {
-                (0..w)
-                    .map(|x| if pts.contains(&(x, y)) { '#' } else { '.' })
-                    .collect()
-            })
+            .map(|y| (0..w).map(|x| if pts.contains(&(x, y)) { '#' } else { '.' }).collect())
             .collect()
     }
 
     #[test]
     fn a_line_covers_both_ends_without_gaps() {
-        assert_eq!(
-            grid(&line((0, 0), (4, 2)), 5, 3),
-            ["#....", ".##..", "...##"]
-        );
+        assert_eq!(grid(&line((0, 0), (4, 2)), 5, 3), ["#....", ".##..", "...##"]);
         assert_eq!(line((2, 2), (2, 2)), [(2, 2)]);
         assert_eq!(line((3, 0), (0, 0)).len(), 4);
     }
@@ -325,27 +304,13 @@ mod tests {
     fn brush_tips_cover_their_size() {
         assert_eq!(Brush::square(1).offsets(), [(0, 0)]);
         assert_eq!(Brush::square(3).offsets().len(), 9);
-        let round = Brush {
-            tip: Tip::Round,
-            size: 5,
-        };
+        let round = Brush { tip: Tip::Round, size: 5 };
         assert_eq!(
-            grid(
-                &round
-                    .offsets()
-                    .iter()
-                    .map(|(x, y)| (x + 2, y + 2))
-                    .collect::<Vec<_>>(),
-                5,
-                5
-            ),
+            grid(&round.offsets().iter().map(|(x, y)| (x + 2, y + 2)).collect::<Vec<_>>(), 5, 5),
             [".###.", "#####", "#####", "#####", ".###."],
             "a round tip drops the corners"
         );
-        let slash = Brush {
-            tip: Tip::Slash,
-            size: 3,
-        };
+        let slash = Brush { tip: Tip::Slash, size: 3 };
         assert_eq!(slash.offsets(), [(-1, 1), (0, 0), (1, -1)]);
     }
 
@@ -388,10 +353,7 @@ mod tests {
     #[test]
     fn polygon_fills_by_pixel_centre() {
         let tri = polygon_fill(&[(0, 0), (4, 0), (0, 4)]);
-        assert_eq!(
-            grid(&tri, 5, 5),
-            ["#####", "####.", "###..", "##...", "....."]
-        );
+        assert_eq!(grid(&tri, 5, 5), ["#####", "####.", "###..", "##...", "....."]);
         let ring = polygon_outline(&[(0, 0), (3, 0), (3, 2), (0, 2)], 1);
         assert_eq!(grid(&ring, 4, 3), ["####", "#..#", "####"]);
     }
@@ -417,14 +379,7 @@ mod tests {
         let mut s = Spray(7);
         let pts = s.burst((10, 10), 3, 40);
         assert_eq!(pts.len(), 40);
-        assert!(
-            pts.iter()
-                .all(|(x, y)| (x - 10).pow(2) + (y - 10).pow(2) <= 9)
-        );
-        assert_eq!(
-            Spray(7).burst((10, 10), 3, 40),
-            pts,
-            "a seed sprays the same"
-        );
+        assert!(pts.iter().all(|(x, y)| (x - 10).pow(2) + (y - 10).pow(2) <= 9));
+        assert_eq!(Spray(7).burst((10, 10), 3, 40), pts, "a seed sprays the same");
     }
 }

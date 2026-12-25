@@ -51,8 +51,7 @@ pub(super) struct Wrote(HashMap<PathBuf, Option<Stamp>>);
 fn stamp(m: &Metadata) -> Option<Stamp> {
     let [ino, size] = [m.ino(), m.size()].map(|n| n as i64);
     let dates = [m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec()];
-    m.is_file()
-        .then_some([ino, size, dates[0], dates[1], dates[2], dates[3]])
+    m.is_file().then_some([ino, size, dates[0], dates[1], dates[2], dates[3]])
 }
 
 pub(super) fn record_of(dir: &Path) -> PathBuf {
@@ -682,11 +681,7 @@ mod tests {
     /// Where the text of the item `at` lies, and the text.
     fn text(root: &Path, at: &Path) -> Option<String> {
         let path = root.join(at);
-        let file = if path.is_dir() {
-            path.join("in.txt")
-        } else {
-            path
-        };
+        let file = if path.is_dir() { path.join("in.txt") } else { path };
         fs::read_to_string(file).ok()
     }
 
@@ -714,11 +709,7 @@ mod tests {
         let held =
             |d: &Path| open_dir(d).is_some_and(|d| Locked::try_new(d, libc::LOCK_EX).is_err());
         while held(dir) || gone.exists() {
-            assert!(
-                std::time::Instant::now() < end,
-                "{} is let go",
-                dir.display()
-            );
+            assert!(std::time::Instant::now() < end, "{} is let go", dir.display());
             std::thread::sleep(Duration::from_millis(5));
         }
     }
@@ -795,18 +786,10 @@ mod tests {
                         }
                         None => sweep_at(&base, DAY, later(HOUR)).unwrap(),
                     }
-                    let first = if prefix.is_empty() {
-                        &Stays
-                    } else {
-                        &let_go_of
-                    };
+                    let first = if prefix.is_empty() { &Stays } else { &let_go_of };
                     assert_eq!(&fate(t.path(), &dir, at, was), first, "{row}");
                     sweep_at(&base, DAY, later(2 * DAY)).unwrap();
-                    assert_eq!(
-                        fate(t.path(), &dir, at, was),
-                        two_days_on,
-                        "{row}, two days on"
-                    );
+                    assert_eq!(fate(t.path(), &dir, at, was), two_days_on, "{row}, two days on");
                     if let Some(mut program) = program {
                         assert_eq!(program.saves(), holds != Holds::Read, "{row}");
                         let says = if holds == Holds::Read { "copy" } else { "mine" };
@@ -830,9 +813,8 @@ mod tests {
         let before = SystemTime::now();
         settled_clock();
         while_leased(meanwhile, || settle(&dir, before, Instant::now() + CLOSING));
-        let names: Vec<_> = (fs::read_dir(&dir).unwrap().flatten())
-            .map(|e| e.file_name())
-            .collect();
+        let names: Vec<_> =
+            (fs::read_dir(&dir).unwrap().flatten()).map(|e| e.file_name()).collect();
         assert_eq!(names, ["a.txt"], "under its own name");
         assert!(!t.join("Trash").exists(), "nor is it binned");
         dir
@@ -935,10 +917,7 @@ mod tests {
                 .collect();
             assert_eq!(found, left, "{since}");
             assert_eq!(dir.exists(), !left.is_empty(), "{since}: the folder");
-            assert!(
-                !t.path().join("Trash").exists(),
-                "{since}: nothing is binned"
-            );
+            assert!(!t.path().join("Trash").exists(), "{since}: nothing is binned");
         }
     }
 
@@ -965,10 +944,7 @@ mod tests {
         }
         let again = io::Error::from_raw_os_error(libc::EAGAIN);
         assert!(no_leases(&again, Some(0x6969)), "NFS says it of any file");
-        assert!(
-            !no_leases(&again, Some(0x9123_683e)),
-            "btrfs of an open one"
-        );
+        assert!(!no_leases(&again, Some(0x9123_683e)), "btrfs of an open one");
     }
 
     #[test]

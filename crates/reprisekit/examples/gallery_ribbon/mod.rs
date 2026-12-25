@@ -24,10 +24,7 @@ fn glyph(g: CmdGlyph, px: i32, s: i32) -> Icon {
 
 fn mark(side: i32, s: i32) -> Icon {
     let mut c = Canvas::with_scale(side as u32, side as u32, s);
-    c.fill_rect(
-        Rect::new(2, 2, side - 4, side - 4),
-        Color::rgb(0xFF, 0xFF, 0xFF),
-    );
+    c.fill_rect(Rect::new(2, 2, side - 4, side - 4), Color::rgb(0xFF, 0xFF, 0xFF));
     c.fill_rect(Rect::new(4, 4, side - 8, side - 8), Color::rgb(0, 0, 0));
     Icon::Mask(c)
 }
@@ -35,10 +32,7 @@ fn mark(side: i32, s: i32) -> Icon {
 fn sample(s: i32) -> Ribbon {
     let b = |id: u32, label: &str, kind: Kind| Command::new(id, label, kind);
     let tool = |id, label: &str, on, tip: &str| {
-        b(id, label, Kind::Toggle(on))
-            .size(Size::Bare)
-            .icon(mark(16, s))
-            .tip(tip)
+        b(id, label, Kind::Toggle(on)).size(Size::Bare).icon(mark(16, s)).tip(tip)
     };
     let palette = [
         (0x00, 0x00, 0x00),
@@ -75,12 +69,8 @@ fn sample(s: i32) -> Ribbon {
                         .size(Size::Large)
                         .icon(glyph(CmdGlyph::Paste, 32, s))
                         .tip("V"),
-                    b(2, "Cut", Kind::Button)
-                        .icon(glyph(CmdGlyph::Cut, 16, s))
-                        .tip("X"),
-                    b(3, "Copy", Kind::Button)
-                        .icon(glyph(CmdGlyph::Copy, 16, s))
-                        .tip("C"),
+                    b(2, "Cut", Kind::Button).icon(glyph(CmdGlyph::Cut, 16, s)).tip("X"),
+                    b(3, "Copy", Kind::Button).icon(glyph(CmdGlyph::Copy, 16, s)).tip("C"),
                 ],
             ),
             group(
@@ -109,14 +99,7 @@ fn sample(s: i32) -> Ribbon {
                         .size(Size::Large)
                         .icon(Icon::Swatch(Color::rgb(0xFF, 0xFF, 0xFF)))
                         .tip("2"),
-                    b(
-                        12,
-                        "Colors",
-                        Kind::Swatches {
-                            colors: palette,
-                            cols: 6,
-                        },
-                    ),
+                    b(12, "Colors", Kind::Swatches { colors: palette, cols: 6 }),
                 ],
             ),
         ],
@@ -130,14 +113,8 @@ fn sample(s: i32) -> Ribbon {
                 "ZZ",
                 mark(32, s),
                 vec![
-                    b(13, "Zoom in", Kind::Button)
-                        .size(Size::Large)
-                        .icon(mark(32, s))
-                        .tip("I"),
-                    b(14, "Zoom out", Kind::Button)
-                        .size(Size::Large)
-                        .icon(mark(32, s))
-                        .tip("O"),
+                    b(13, "Zoom in", Kind::Button).size(Size::Large).icon(mark(32, s)).tip("I"),
+                    b(14, "Zoom out", Kind::Button).size(Size::Large).icon(mark(32, s)).tip("O"),
                 ],
             ),
             group(
@@ -147,9 +124,7 @@ fn sample(s: i32) -> Ribbon {
                 vec![
                     b(15, "Status bar", Kind::Check(true)).tip("S"),
                     b(16, "Gridlines", Kind::Check(false)).tip("G"),
-                    b(17, "Text toolbar", Kind::Check(false))
-                        .enabled(false)
-                        .tip("T"),
+                    b(17, "Text toolbar", Kind::Check(false)).enabled(false).tip("T"),
                 ],
             ),
         ],
@@ -166,10 +141,7 @@ fn sample(s: i32) -> Ribbon {
 fn looks() -> Vec<(String, Theme)> {
     let mut out = vec![("Classic".to_string(), Theme::default())];
     for mode in reprisekit::glass::Mode::ALL {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
         let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         out.push((format!("Glass {mode:?}"), t));
     }
@@ -184,20 +156,10 @@ fn lay(rb: &Ribbon, w: i32, theme: &Theme, text: &TextRenderer) -> Layout {
 
 /// The states shown, each with its width; `s` draws the icons.
 fn states(theme: &Theme, text: &TextRenderer, s: i32) -> Vec<(&'static str, Ribbon, i32)> {
-    let cx = MenuCtx {
-        text,
-        theme,
-        px: theme.fonts.size_px,
-        within: Rect::new(0, 0, 4000, 4000),
-    };
+    let cx = MenuCtx { text, theme, px: theme.fonts.size_px, within: Rect::new(0, 0, 4000, 4000) };
     let press = |rb: &mut Ribbon, l: &Layout, r: Rect| {
         let (x, y) = (r.x + r.width / 2, r.y + r.height / 2);
-        let at = Click {
-            x,
-            y,
-            time: 0,
-            double_ms: 0,
-        };
+        let at = Click { x, y, time: 0, double_ms: 0 };
         rb.press(l, x, y, false, at, &cx);
     };
     let with = |name, w: i32, f: &dyn Fn(&mut Ribbon, &Layout)| {
@@ -209,11 +171,7 @@ fn states(theme: &Theme, text: &TextRenderer, s: i32) -> Vec<(&'static str, Ribb
     vec![
         with("rest", WIDE, &|_, _| {}),
         with("Cut hot", WIDE, &|rb, _| {
-            rb.hot = Some(Target::Command {
-                group: 0,
-                command: 1,
-                piece: ribbon::Piece::Main,
-            })
+            rb.hot = Some(Target::Command { group: 0, command: 1, piece: ribbon::Piece::Main })
         }),
         with("View tab", WIDE, &|rb, _| rb.current = 1),
         with("key tips", WIDE, &|rb, _| {
@@ -261,14 +219,7 @@ pub fn render(s: i32) -> Canvas {
             head.draw(&mut c, r, label, true, white, Align::Left, 11 * s as u32);
             let l = lay(&rb, rw, base, &one);
             let mut tile = Canvas::new((WIDE * s) as u32, ((l.bounds.height + BELOW) * s) as u32);
-            ribbon::draw(
-                &mut tile,
-                &text,
-                &theme.paint(),
-                &rb,
-                &l,
-                theme.fonts.size_px,
-            );
+            ribbon::draw(&mut tile, &text, &theme.paint(), &rb, &l, theme.fonts.size_px);
             rb.draw_popups(&mut tile, &theme, &text);
             c.blit_over((x0 + LABEL_W) * s, y * s, &tile);
         }

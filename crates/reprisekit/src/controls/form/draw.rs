@@ -44,16 +44,10 @@ pub(crate) fn greyed_field_scheme(p: &Paint, enabled: bool) -> Option<ColorSchem
         return None;
     }
     let ink = match p.look.style() {
-        Some(st) => st.text_color(
-            crate::style::Part::EditBorder,
-            crate::style::State::Disabled,
-        )?,
+        Some(st) => st.text_color(crate::style::Part::EditBorder, crate::style::State::Disabled)?,
         None => p.cs.gray_text,
     };
-    Some(ColorScheme {
-        button_text: ink,
-        ..p.cs.clone()
-    })
+    Some(ColorScheme { button_text: ink, ..p.cs.clone() })
 }
 
 impl Form {
@@ -69,9 +63,7 @@ impl Form {
     /// Takes over what `drawn`, a [`Form::placed_at`] copy, noted when it drew.
     pub(crate) fn note_draw(&self, drawn: &Form) {
         let r = &drawn.rendered;
-        self.rendered
-            .ellipsized
-            .replace(r.ellipsized.borrow().clone());
+        self.rendered.ellipsized.replace(r.ellipsized.borrow().clone());
         self.rendered.fit.replace(r.fit.borrow().clone());
         (self.rendered.choice_labels).replace(r.choice_labels.borrow().clone());
         self.rendered.px.set(r.px.get());
@@ -97,17 +89,7 @@ fn draw_choice_label(
     let r = Rect::new(lr.x, lr.y, lw + 2 * s, lr.height);
     let ink = text.ink_box(r, &plain, false, px, c.scale());
     if enabled {
-        draw_label(
-            c,
-            text,
-            ink,
-            &p.label(label),
-            false,
-            cs.button_text,
-            Align::Left,
-            px,
-            s,
-        );
+        draw_label(c, text, ink, &p.label(label), false, cs.button_text, Align::Left, px, s);
     } else {
         draw_disabled_label(c, text, p, ink, label, Align::Left, px, Some(part));
     }
@@ -147,21 +129,13 @@ pub(super) fn left_out(
                 Some(_) => lines.len(),
                 None => shown_note(item_text(text, it), it, lines, placed.width * s, px).len(),
             };
-            rows.checked_sub(1)
-                .map_or(0, |k| form.note_line(it, k, u).1)
+            rows.checked_sub(1).map_or(0, |k| form.note_line(it, k, u).1)
         }
         Control::Check { label, .. } => u.len(label.split('\n').count() as i32 * LINE_H),
-        Control::Picture {
-            canvas: Some(pic),
-            frame,
-            ..
-        } => pic.height as i32 + 2 * frame,
+        Control::Picture { canvas: Some(pic), frame, .. } => pic.height as i32 + 2 * frame,
         _ => 0,
     };
-    let r = Rect {
-        height: placed.height.max(height),
-        ..placed
-    };
+    let r = Rect { height: placed.height.max(height), ..placed };
     !c.reaches_rows(r.scaled(s), u.len(DRAWS_PAST) * s)
 }
 
@@ -186,9 +160,8 @@ pub fn draw_only(
     let cm = form.controls();
     let grow = p.text;
     let text = text.dialog(form.font);
-    let left_out: Vec<bool> = (0..form.items.len())
-        .map(|i| left_out(c, text, form, i, s, px))
-        .collect();
+    let left_out: Vec<bool> =
+        (0..form.items.len()).map(|i| left_out(c, text, form, i, s, px)).collect();
     // What the last draw noted of a skipped item still holds.
     let noted = |i: usize| left_out.get(i) == Some(&true);
     (form.rendered.ellipsized.borrow_mut()).retain(|&(i, _)| noted(i));
@@ -198,12 +171,7 @@ pub fn draw_only(
         .iter()
         .any(|it| matches!(it.control, Control::Check { .. } | Control::Radio { .. }));
     let room = choices.then(|| form.choice_room(text, px));
-    let choice = ChoiceText {
-        text,
-        px,
-        s,
-        room: room.as_ref(),
-    };
+    let choice = ChoiceText { text, px, s, room: room.as_ref() };
     let note_label = |i: usize, placed: Rect, parts: [Rect; 2]| {
         let u = choice_area(parts);
         let at = Rect::new(u.x - placed.x, u.y - placed.y, u.width, u.height);
@@ -233,16 +201,10 @@ pub fn draw_only(
             continue;
         }
         let draw_item = |c: &mut Canvas| match &it.control {
-            Control::Label {
-                text: label,
-                enabled,
-                align,
-            } => {
+            Control::Label { text: label, enabled, align } => {
                 let r = if *align == Align::Left { at_ink(r) } else { r };
                 // The fit may widen a label past the page or window that shows it.
-                let shown = clip
-                    .map_or(c.bounds(), |v| v.scaled(s).intersect(&c.bounds()))
-                    .right();
+                let shown = clip.map_or(c.bounds(), |v| v.scaled(s).intersect(&c.bounds())).right();
                 let text = item_text(text, it);
                 let label = &*ellipsized(form, i, text, label, r.right().min(shown) - r.x, px);
                 let r = text.ink_box(r, label, false, px, c.scale());
@@ -284,10 +246,7 @@ pub fn draw_only(
                 let ink = group_label_ink(p);
                 draw_label(c, text, r, &p.label(title), false, ink, Align::Left, px, s);
             }
-            Control::Group {
-                title: label,
-                enabled,
-            } => {
+            Control::Group { title: label, enabled } => {
                 // The label is laid out at its ink, 10 px in; the line's break opens 2 px before
                 // the pen.
                 let lw = text.measure(&crate::text::split_mnemonic(label).0, false, px);
@@ -303,12 +262,7 @@ pub fn draw_only(
             Control::Separator => c.etched_divider_t(r.x, r.right() - s, r.y, cs, s),
             Control::Rule => c.fill_rect(r, crate::schemes::line(cs)),
             Control::Blank => p.fill_back(c, r),
-            Control::Check {
-                label,
-                checked,
-                enabled,
-                mixed,
-            } => {
+            Control::Check { label, checked, enabled, mixed } => {
                 let parts = check_parts(it, i, placed, label, &cm, &choice);
                 note_label(i, placed, parts);
                 let b = parts[0].scaled(s);
@@ -338,12 +292,7 @@ pub fn draw_only(
                     draw_focus_ring(c, r, s, cs.button_text);
                 }
             }
-            Control::Radio {
-                label,
-                checked,
-                enabled,
-                ..
-            } => {
+            Control::Radio { label, checked, enabled, .. } => {
                 let parts = radio_parts(it, i, placed, label, &cm, &choice);
                 note_label(i, placed, parts);
                 let b = parts[0].scaled(s);
@@ -363,11 +312,7 @@ pub fn draw_only(
                     draw_focus_ring(c, ring, s, cs.button_text);
                 }
             }
-            Control::Edit {
-                edit,
-                first,
-                enabled,
-            } => {
+            Control::Edit { edit, first, enabled } => {
                 let enabled = &(*enabled && !waiting);
                 let inner = if *enabled {
                     let ptr = form.pointer.of((i, Light::Body));
@@ -442,9 +387,7 @@ pub fn draw_only(
             }
             Control::Tree(tv) => {
                 let lay = treeview::layout_without_text(tv, placed, &cm);
-                let bars = form
-                    .bar_lit(i)
-                    .map(|(hit, how)| ((Axis::Vertical, hit), how));
+                let bars = form.bar_lit(i).map(|(hit, how)| ((Axis::Vertical, hit), how));
                 let p = &item::pane(p, focused);
                 treeview::draw_focused(c, text, p, tv, &lay, bars, cue, px);
             }
@@ -455,14 +398,7 @@ pub fn draw_only(
             Control::TrackBar(t) => {
                 let at = placed;
                 let lay = form.track_layout(t, at);
-                draw_trackbar(
-                    c,
-                    p,
-                    &lay,
-                    t.enabled,
-                    focused,
-                    form.pointer.of((i, Light::Thumb)),
-                );
+                draw_trackbar(c, p, &lay, t.enabled, focused, form.pointer.of((i, Light::Thumb)));
                 if cue {
                     draw_focus_ring(
                         c,
@@ -497,11 +433,7 @@ pub fn draw_only(
                     ),
                 }
             }
-            Control::Link {
-                label,
-                enabled,
-                task,
-            } => {
+            Control::Link { label, enabled, task } => {
                 let r = match it.shield {
                     // The text stays on an unshielded link's line.
                     true => Rect {
@@ -534,11 +466,7 @@ pub fn draw_only(
                     draw_focus_ring(c, ring, s, ring_ink);
                 }
             }
-            Control::Picture {
-                canvas,
-                frame,
-                sharp,
-            } => {
+            Control::Picture { canvas, frame, sharp } => {
                 let at = (r.x + frame * s, r.y + frame * s);
                 match frame {
                     2 => draw_well(c, p, r, EdgeStyle::ButtonSunken),
@@ -548,11 +476,10 @@ pub fn draw_only(
                 if it.on_window {
                     c.fill_rect(r.inset(frame * s), cs.window);
                 }
-                let sharp = sharp
-                    .as_ref()
-                    .zip(canvas.as_ref())
-                    .filter(|_| s * c.scale() >= 2)
-                    .map(|(p, base)| sized_like(p, base.width * s as u32, base.height * s as u32));
+                let sharp =
+                    sharp.as_ref().zip(canvas.as_ref()).filter(|_| s * c.scale() >= 2).map(
+                        |(p, base)| sized_like(p, base.width * s as u32, base.height * s as u32),
+                    );
                 let (ground, ink) = match it.on_window {
                     true => (cs.window, cs.window_text),
                     false => (cs.button_face, cs.button_text),
@@ -567,11 +494,7 @@ pub fn draw_only(
                 }
             }
             Control::Progress { done, of, running } => {
-                let f = if *of == 0 {
-                    0.0
-                } else {
-                    (f64::from(*done) / f64::from(*of)).min(1.0)
-                };
+                let f = if *of == 0 { 0.0 } else { (f64::from(*done) / f64::from(*of)).min(1.0) };
                 match running {
                     true => draw_running_progress(c, p, placed, f),
                     false => draw_progress(c, p, placed, f, true),
@@ -580,10 +503,9 @@ pub fn draw_only(
             Control::Spectrum => {
                 draw_well(c, p, r, EdgeStyle::ThinSunken);
                 let bar =
-                    form.rendered
-                        .get(i, s, (it.rect.width, it.rect.height), &it.control, || {
-                            vec![crate::classic::assets::spectrum(s)]
-                        });
+                    form.rendered.get(i, s, (it.rect.width, it.rect.height), &it.control, || {
+                        vec![crate::classic::assets::spectrum(s)]
+                    });
                 c.blit_canvas(r.x + s, r.y + s, &bar[0]);
             }
             Control::Pie { used } => {
@@ -596,15 +518,14 @@ pub fn draw_only(
                 let (sx, sy, sw, sh) = crate::classic::assets::MONITOR_SCREEN;
                 let area = Rect::new(r.x + sx * s, r.y + sy * s, sw * s, sh * s);
                 let pics =
-                    form.rendered
-                        .get(i, s, (it.rect.width, it.rect.height), &it.control, || {
-                            vec![match screen {
-                                Screen::Picture(pic) => {
-                                    pic.resample_box(area.width as u32, area.height as u32)
-                                }
-                                _ => Canvas::new(0, 0),
-                            }]
-                        });
+                    form.rendered.get(i, s, (it.rect.width, it.rect.height), &it.control, || {
+                        vec![match screen {
+                            Screen::Picture(pic) => {
+                                pic.resample_box(area.width as u32, area.height as u32)
+                            }
+                            _ => Canvas::new(0, 0),
+                        }]
+                    });
                 match screen {
                     Screen::Black => c.fill_rect(area, Color::rgb(0, 0, 0)),
                     Screen::Color(col) => c.fill_rect(area, *col),
@@ -612,12 +533,7 @@ pub fn draw_only(
                 }
                 crate::classic::assets::with_monitor(cs, s, |m| c.blit_over(r.x, r.y, m));
             }
-            Control::Sample {
-                themes,
-                theme,
-                icon,
-                desktop,
-            } => {
+            Control::Sample { themes, theme, icon, desktop } => {
                 let size = (placed.width - 4, placed.height - 4);
                 let pic = form.rendered.get(i, s, size, &it.control, || {
                     vec![crate::look::draw_sample_at(
@@ -631,9 +547,7 @@ pub fn draw_only(
                     )]
                 });
                 draw_well(c, p, r, EdgeStyle::ButtonSunken);
-                c.with_clip(r.inset(2 * s), |c| {
-                    c.blit_canvas(r.x + 2 * s, r.y + 2 * s, &pic[0])
-                });
+                c.with_clip(r.inset(2 * s), |c| c.blit_canvas(r.x + 2 * s, r.y + 2 * s, &pic[0]));
             }
             Control::Color(b) => colorbutton::draw(c, p, placed, b),
             Control::Calendar(cal) => {
@@ -663,27 +577,14 @@ pub fn draw_only(
                 let lay = memo.lay_out(text, &m, r, s);
                 let greyed = (!memo.enabled).then(|| {
                     let base = greyed_field_scheme(p, false).unwrap_or_else(|| cs.clone());
-                    ColorScheme {
-                        window: cs.button_face,
-                        ..base
-                    }
+                    ColorScheme { window: cs.button_face, ..base }
                 });
                 let mp = match &greyed {
                     Some(gcs) => Paint { cs: gcs, ..*p },
                     None => *p,
                 };
                 let caret = Caret::new(keyed && memo.enabled, form.caret);
-                multiedit::draw(
-                    c,
-                    text,
-                    &mp,
-                    &m,
-                    &memo.edit,
-                    memo.view.get(),
-                    &lay,
-                    caret,
-                    None,
-                );
+                multiedit::draw(c, text, &mp, &m, &memo.edit, memo.view.get(), &lay, caret, None);
             }
         };
         match clip {
@@ -752,19 +653,13 @@ fn sized_like(sharp: &Canvas, w: u32, h: u32) -> Canvas {
 /// Draws the tip reported to `c` ([`Canvas::report_tip`]), kept inside `c`, and returns the rect it
 /// covers, shadow included. Hosts call it after the window's draw, so it lands over everything.
 pub fn draw_tip(c: &mut Canvas, text: &TextRenderer, theme: &Theme) -> Option<Rect> {
-    let crate::raster::ReportedTip {
-        text: full,
-        at: (x, y),
-    } = c.take_tip()?;
+    let crate::raster::ReportedTip { text: full, at: (x, y) } = c.take_tip()?;
     let s = theme.scale.max(1);
     let room = tooltip::shadow_room(theme, c.bounds());
     let frame = tooltip::tip_size(text, theme, "").0;
     let text = text.lang_of(&full);
     let lines = crate::text::wrap(text, &full, room.width - 2 - frame, theme.fonts.size_px);
-    let label = (lines.iter())
-        .map(|l| &*l.text)
-        .collect::<Vec<_>>()
-        .join("\n");
+    let label = (lines.iter()).map(|l| &*l.text).collect::<Vec<_>>().join("\n");
     let size = tooltip::tip_size(text, theme, &label);
     let at = tooltip::place((x * s, y * s), size, room, true);
     let tip = tooltip::draw_tip_at(theme, text, &label, c.scale());

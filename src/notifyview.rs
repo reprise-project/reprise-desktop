@@ -158,10 +158,7 @@ struct Bead {
 impl Balloon {
     /// Where the pointer finds it at `now`: `at` moved by the slide still running, logical.
     fn hit_at(&self, now: Instant) -> (i32, i32) {
-        (
-            self.at.0,
-            self.at.1 + self.motion.offset(now).round() as i32,
-        )
+        (self.at.0, self.at.1 + self.motion.offset(now).round() as i32)
     }
 }
 
@@ -614,14 +611,7 @@ pub fn notice(state: &mut State, kind: Own, summary: &str, body: &str) {
 }
 
 pub fn notice_with_image(state: &mut State, kind: Own, summary: &str, body: &str, image: Canvas) {
-    show_own(
-        state,
-        kind,
-        summary,
-        body,
-        Vec::new(),
-        vec![image.into()].into(),
-    );
+    show_own(state, kind, summary, body, Vec::new(), vec![image.into()].into());
 }
 
 /// `notice`, and a click on the balloon runs `argv`.
@@ -632,11 +622,7 @@ pub fn notice_opening(
     body: &str,
     argv: Vec<OsString>,
 ) {
-    let click = (
-        DEFAULT_ACTION.to_string(),
-        String::new(),
-        OwnAction::Run(argv),
-    );
+    let click = (DEFAULT_ACTION.to_string(), String::new(), OwnAction::Run(argv));
     notice_with_actions(state, kind, summary, body, vec![click]);
 }
 
@@ -698,8 +684,7 @@ fn show_own(
     let v = &mut state.notify;
     v.own_last = id;
     let log = &v.log;
-    v.own_actions
-        .retain(|(i, ..)| *i != id && log.get(*i).is_some());
+    v.own_actions.retain(|(i, ..)| *i != id && log.get(*i).is_some());
     let mut buttons = Vec::new();
     for (key, label, act) in actions {
         buttons.push((key.clone(), label));
@@ -720,11 +705,7 @@ fn show_own(
 pub fn close(state: &mut State, id: u32, reason: u32) {
     let mut open = drop_balloon(state, id);
     let log = &mut state.notify.log;
-    open |= if reason == REASON_CLOSED {
-        log.remove(id)
-    } else {
-        log.close(id)
-    };
+    open |= if reason == REASON_CLOSED { log.remove(id) } else { log.close(id) };
     if open {
         crate::tray::notification_closed(state, id, reason);
     }
@@ -805,11 +786,8 @@ pub fn invoke(state: &mut State, id: u32, key: &str) {
         return;
     }
     let v = &state.notify;
-    let on_screen = v
-        .stack
-        .iter()
-        .filter_map(|b| b.item.note())
-        .find(|n| n.id == id && n.has_action(key));
+    let on_screen =
+        v.stack.iter().filter_map(|b| b.item.note()).find(|n| n.id == id && n.has_action(key));
     let logged = v.log.get(id).filter(|e| e.can_invoke(key)).map(|e| &e.n);
     let Some(n) = on_screen.or(logged) else {
         return;
@@ -905,18 +883,14 @@ pub fn set_dnd_until(state: &mut State, on: bool, until: Option<i64>) {
     if on {
         let v = &mut state.notify;
         v.log.held.clear();
-        let manual = Suppress {
-            manual: true,
-            ..Suppress::default()
-        };
+        let manual = Suppress { manual: true, ..Suppress::default() };
         let held = |item: &Item| match item {
             Item::Burst(_) => true,
             Item::Note(n) => !shows_balloon(n, manual, true) && !n.transient,
         };
         v.queue.retain(|q| !held(q));
-        let (gone, kept): (Vec<Balloon>, Vec<Balloon>) = std::mem::take(&mut v.stack)
-            .into_iter()
-            .partition(|b| held(&b.item));
+        let (gone, kept): (Vec<Balloon>, Vec<Balloon>) =
+            std::mem::take(&mut v.stack).into_iter().partition(|b| held(&b.item));
         v.stack = kept;
         for b in gone {
             destroy(state, b);
@@ -942,18 +916,16 @@ fn arm_dnd_timer(state: &mut State) {
     };
     let wait = |until: i64| Duration::from_secs((until - now()).clamp(0, 60) as u64);
     let timer =
-        state
-            .handle
-            .insert_source(Timer::from_duration(wait(until)), move |_, _, state| {
-                if now() < until {
-                    return TimeoutAction::ToDuration(wait(until));
-                }
-                state.notify.dnd_timer = None;
-                if state.notify.log.dnd_until == Some(until) {
-                    set_dnd(state, false);
-                }
-                TimeoutAction::Drop
-            });
+        state.handle.insert_source(Timer::from_duration(wait(until)), move |_, _, state| {
+            if now() < until {
+                return TimeoutAction::ToDuration(wait(until));
+            }
+            state.notify.dnd_timer = None;
+            if state.notify.log.dnd_until == Some(until) {
+                set_dnd(state, false);
+            }
+            TimeoutAction::Drop
+        });
     match timer {
         Ok(t) => state.notify.dnd_timer = Some(t),
         Err(e) => log::warn!("notifications: no do not disturb timer: {}", e.error),
@@ -1019,9 +991,7 @@ fn timeout_ms(n: &Notification) -> Option<i32> {
 }
 
 fn button_labels(n: &Notification) -> Vec<Cow<'_, str>> {
-    n.button_actions()
-        .map(|(k, l)| action_label(k, l))
-        .collect()
+    n.button_actions().map(|(k, l)| action_label(k, l)).collect()
 }
 
 pub fn action_label<'a>(key: &'a str, label: &'a str) -> Cow<'a, str> {
@@ -1034,7 +1004,5 @@ pub fn action_label<'a>(key: &'a str, label: &'a str) -> Cow<'a, str> {
 }
 
 pub fn action_items(actions: &[(String, String)]) -> Vec<MenuItem> {
-    (actions.iter())
-        .map(|(k, l)| MenuItem::entry(action_label(k, l).into_owned()))
-        .collect()
+    (actions.iter()).map(|(k, l)| MenuItem::entry(action_label(k, l).into_owned())).collect()
 }

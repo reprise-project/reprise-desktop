@@ -50,12 +50,7 @@ pub struct Rect {
 
 impl Rect {
     pub fn full((width, height): (u32, u32)) -> Rect {
-        Rect {
-            x: 0,
-            y: 0,
-            width,
-            height,
-        }
+        Rect { x: 0, y: 0, width, height }
     }
 }
 
@@ -72,13 +67,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn unleased(buffer: FrameBuffer, size: (u32, u32)) -> Frame {
-        Frame {
-            buffer,
-            size,
-            damage: vec![Rect::full(size)],
-            cursor: None,
-            _lease: None,
-        }
+        Frame { buffer, size, damage: vec![Rect::full(size)], cursor: None, _lease: None }
     }
 }
 
@@ -104,11 +93,11 @@ impl FrameBuffer {
     /// For a log line: the modifier, with a LINEAR one's pitch.
     pub fn describe(&self) -> String {
         match self {
-            FrameBuffer::Dmabuf {
-                modifier: DRM_FORMAT_MOD_LINEAR,
-                planes,
-                ..
-            } if !planes.is_empty() => format!("LINEAR, pitch {}", planes[0].stride),
+            FrameBuffer::Dmabuf { modifier: DRM_FORMAT_MOD_LINEAR, planes, .. }
+                if !planes.is_empty() =>
+            {
+                format!("LINEAR, pitch {}", planes[0].stride)
+            }
             FrameBuffer::Dmabuf { modifier, .. } => format!("modifier {modifier:#x}"),
             FrameBuffer::Shm { .. } => "shared memory".to_string(),
         }
@@ -153,10 +142,7 @@ pub struct Stream {
 
 impl Stream {
     pub fn offer(&self) -> Offer {
-        Offer {
-            control: self.control.clone(),
-            rate: self.rate.clone(),
-        }
+        Offer { control: self.control.clone(), rate: self.rate.clone() }
     }
 }
 
@@ -170,18 +156,14 @@ pub struct Offer {
 
 impl Offer {
     pub fn modifiers(&self, modifiers: &[u64]) {
-        let _ = self.control.send(Control::Modifiers {
-            modifiers: modifiers.to_vec(),
-            again: false,
-        });
+        let _ =
+            self.control.send(Control::Modifiers { modifiers: modifiers.to_vec(), again: false });
     }
 
     /// Even if they are already offered, so the producer negotiates again.
     pub fn again(&self, modifiers: &[u64]) {
-        let _ = self.control.send(Control::Modifiers {
-            modifiers: modifiers.to_vec(),
-            again: true,
-        });
+        let _ =
+            self.control.send(Control::Modifiers { modifiers: modifiers.to_vec(), again: true });
     }
 
     /// Clamped to 1..=[`MAX_RATE`].
@@ -218,10 +200,7 @@ struct Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        let _ = self.control.send(Control::Release {
-            buf: self.buf,
-            generation: self.generation,
-        });
+        let _ = self.control.send(Control::Release { buf: self.buf, generation: self.generation });
     }
 }
 
@@ -234,18 +213,8 @@ pub fn spawn(
     max_rate: u32,
     app: &'static str,
     gone: impl Fn() + Send + 'static,
-) -> Result<
-    (
-        Stream,
-        UnboundedReceiver<Frame>,
-        UnboundedReceiver<SizeChange>,
-    ),
-    String,
-> {
-    let offered = Offered {
-        modifiers: modifiers.to_vec(),
-        rate: max_rate.clamp(1, MAX_RATE),
-    };
+) -> Result<(Stream, UnboundedReceiver<Frame>, UnboundedReceiver<SizeChange>), String> {
+    let offered = Offered { modifiers: modifiers.to_vec(), rate: max_rate.clamp(1, MAX_RATE) };
     let rate = Arc::new(AtomicU32::new(offered.rate));
     let (frames_tx, frames) = unbounded_channel();
     let (sizes_tx, sizes) = unbounded_channel();
@@ -254,11 +223,7 @@ pub fn spawn(
     std::thread::Builder::new()
         .name("reprise-video-stream".into())
         .spawn(move || {
-            let out = Out {
-                frames: frames_tx,
-                sizes: sizes_tx,
-                control: back,
-            };
+            let out = Out { frames: frames_tx, sizes: sizes_tx, control: back };
             if let Err(e) = run(fd, node, offered, app, out, control_rx, gone) {
                 log::warn!("screen stream: {e}");
             }
@@ -316,10 +281,7 @@ struct Held {
 
 /// True when the frame was the buffer's last, so that it goes back to the stream.
 fn release(held: &mut [Held], buf: usize, generation: u64) -> bool {
-    match held
-        .iter_mut()
-        .find(|h| h.buf == buf && h.generation == generation)
-    {
+    match held.iter_mut().find(|h| h.buf == buf && h.generation == generation) {
         Some(h) => {
             h.frames -= 1;
             h.frames == 0
@@ -452,12 +414,7 @@ fn run(
         .map_err(|e| e.to_string())?;
     let mut refs: Vec<&Pod> = params.iter().map(|p| p.pod()).collect();
     stream
-        .connect(
-            spa::utils::Direction::Input,
-            Some(node),
-            StreamFlags::AUTOCONNECT,
-            &mut refs,
-        )
+        .connect(spa::utils::Direction::Input, Some(node), StreamFlags::AUTOCONNECT, &mut refs)
         .map_err(|e| e.to_string())?;
     let returned = stream.clone();
     let weak = main_loop.downgrade();
@@ -538,11 +495,7 @@ fn on_param(stream: &pipewire::stream::Stream, d: &mut Data, id: u32, pod: Optio
             None => "memfd".into(),
         }
     );
-    d.format = Some(Negotiated {
-        size,
-        fourcc,
-        modifier,
-    });
+    d.format = Some(Negotiated { size, fourcc, modifier });
     d.fresh = true;
     if d.sent_size != Some(size) {
         d.sent_size = Some(size);
@@ -594,10 +547,7 @@ fn on_process(stream: &pipewire::stream::Stream, d: &mut Data) {
             // dequeue takes it again.
             unsafe {
                 let res = pw_sys::pw_stream_return_buffer(stream.as_raw_ptr(), buf);
-                assert!(
-                    res >= 0,
-                    "pw_stream_return_buffer takes a dequeued buffer back"
-                );
+                assert!(res >= 0, "pw_stream_return_buffer takes a dequeued buffer back");
                 let again = stream.dequeue_raw_buffer();
                 assert_eq!(again, buf, "a returned buffer is dequeued first");
             }
@@ -644,10 +594,7 @@ fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
         )
     };
     let stride = chunk.stride.max(0) as u32;
-    let (start, len) = (
-        chunk.offset as usize,
-        stride as usize * format.size.1 as usize,
-    );
+    let (start, len) = (chunk.offset as usize, stride as usize * format.size.1 as usize);
     if let Memory::Shm(map) = &d.held[i].memory
         && start + len > map.len
     {
@@ -655,10 +602,7 @@ fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
     }
     let missed = std::mem::take(&mut d.fresh) || seq_gap(d.seq, seq);
     if missed {
-        log::debug!(
-            "screen stream: whole frame after seq {:?}, now {seq:?}",
-            d.seq
-        );
+        log::debug!("screen stream: whole frame after seq {:?}, now {seq:?}", d.seq);
     }
     if logs(d.processed) {
         log::debug!("screen stream: process #{} took seq {seq:?}", d.processed);
@@ -681,10 +625,7 @@ fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
             fourcc: format.fourcc,
             stride,
         },
-        Memory::Dmabuf {
-            objects,
-            plane_objects,
-        } => FrameBuffer::Dmabuf {
+        Memory::Dmabuf { objects, plane_objects } => FrameBuffer::Dmabuf {
             objects: objects.clone(),
             fourcc: format.fourcc,
             modifier: format.modifier.unwrap_or(DRM_FORMAT_MOD_LINEAR),
@@ -695,11 +636,7 @@ fn hand_on(d: &mut Data, buf: *mut pw_sys::pw_buffer) -> bool {
                 .map(|(data, &object)| {
                     // SAFETY: as above.
                     let chunk = unsafe { &*data.chunk };
-                    Plane {
-                        object,
-                        offset: chunk.offset,
-                        stride: chunk.stride.max(0) as u32,
-                    }
+                    Plane { object, offset: chunk.offset, stride: chunk.stride.max(0) as u32 }
                 })
                 .collect(),
         },
@@ -753,10 +690,7 @@ fn held_index(
                     objects.push(Arc::new(fd(data).try_clone_to_owned().ok()?));
                 }
             }
-            Memory::Dmabuf {
-                objects,
-                plane_objects,
-            }
+            Memory::Dmabuf { objects, plane_objects }
         }
         other => {
             log::warn!("screen stream: unexpected buffer type {other}");
@@ -764,12 +698,7 @@ fn held_index(
         }
     };
     d.generations += 1;
-    d.held.push(Held {
-        buf: buf as usize,
-        generation: d.generations,
-        memory,
-        frames: 0,
-    });
+    d.held.push(Held { buf: buf as usize, generation: d.generations, memory, frames: 0 });
     Some(d.held.len() - 1)
 }
 
@@ -829,20 +758,12 @@ fn frame_damage(meta: Option<&[u8]>, size: (u32, u32), missed: bool) -> Vec<Rect
         .map(|c| unsafe { std::ptr::read_unaligned(c.as_ptr() as *const spa_sys::spa_meta_region) })
         .take_while(|r| r.region.size.width > 0 && r.region.size.height > 0)
         .filter_map(|r| {
-            let (x, y) = (
-                r.region.position.x.max(0) as u32,
-                r.region.position.y.max(0) as u32,
-            );
+            let (x, y) = (r.region.position.x.max(0) as u32, r.region.position.y.max(0) as u32);
             let right = (i64::from(r.region.position.x) + i64::from(r.region.size.width))
                 .clamp(0, i64::from(size.0)) as u32;
             let bottom = (i64::from(r.region.position.y) + i64::from(r.region.size.height))
                 .clamp(0, i64::from(size.1)) as u32;
-            (right > x && bottom > y).then(|| Rect {
-                x,
-                y,
-                width: right - x,
-                height: bottom - y,
-            })
+            (right > x && bottom > y).then(|| Rect { x, y, width: right - x, height: bottom - y })
         })
         .collect()
 }
@@ -901,10 +822,7 @@ fn read_cursor(meta: &[u8]) -> Option<Cursor> {
             })
         })
         .flatten();
-    Some(Cursor {
-        position: (cur.position.x, cur.position.y),
-        image,
-    })
+    Some(Cursor { position: (cur.position.x, cur.position.y), image })
 }
 
 /// A memfd mapped read-only for as long as frames point into it.
@@ -989,20 +907,13 @@ impl OwnedPod {
 }
 
 fn prop(key: u32, value: pod::Value) -> pod::Property {
-    pod::Property {
-        key,
-        flags: pod::PropertyFlags::empty(),
-        value,
-    }
+    pod::Property { key, flags: pod::PropertyFlags::empty(), value }
 }
 
 /// Each format as a dma-buf with `modifiers` (the producer fixates one), then each as shared
 /// memory.
 fn format_params(modifiers: &[u64], max_rate: u32) -> Vec<OwnedPod> {
-    let max_rate = Fraction {
-        num: max_rate.clamp(1, MAX_RATE),
-        denom: 1,
-    };
+    let max_rate = Fraction { num: max_rate.clamp(1, MAX_RATE), denom: 1 };
     let dmabuf = modifiers.split_first().map(|(first, _)| pod::Property {
         key: spa_sys::SPA_FORMAT_VIDEO_modifier,
         flags: pod::PropertyFlags::MANDATORY | pod::PropertyFlags::DONT_FIXATE,
@@ -1035,18 +946,9 @@ fn format_params(modifiers: &[u64], max_rate: u32) -> Vec<OwnedPod> {
                     pod::Value::Choice(pod::ChoiceValue::Rectangle(Choice(
                         ChoiceFlags::empty(),
                         ChoiceEnum::Range {
-                            default: Rectangle {
-                                width: 1920,
-                                height: 1080,
-                            },
-                            min: Rectangle {
-                                width: 1,
-                                height: 1,
-                            },
-                            max: Rectangle {
-                                width: 16384,
-                                height: 16384,
-                            },
+                            default: Rectangle { width: 1920, height: 1080 },
+                            min: Rectangle { width: 1, height: 1 },
+                            max: Rectangle { width: 16384, height: 16384 },
                         },
                     ))),
                 ),
@@ -1082,12 +984,7 @@ fn format_params(modifiers: &[u64], max_rate: u32) -> Vec<OwnedPod> {
 /// At least three buffers, so a held frame never starves the producer, and the header, damage and
 /// cursor metas.
 fn buffer_params(dmabuf: bool) -> Vec<OwnedPod> {
-    let data_type = 1
-        << if dmabuf {
-            spa_sys::SPA_DATA_DmaBuf
-        } else {
-            spa_sys::SPA_DATA_MemFd
-        };
+    let data_type = 1 << if dmabuf { spa_sys::SPA_DATA_DmaBuf } else { spa_sys::SPA_DATA_MemFd };
     let buffers = OwnedPod::serialize(&pod::Value::Object(pod::Object {
         type_: spa_sys::SPA_TYPE_OBJECT_ParamBuffers,
         id: spa_sys::SPA_PARAM_Buffers,
@@ -1096,21 +993,14 @@ fn buffer_params(dmabuf: bool) -> Vec<OwnedPod> {
                 spa_sys::SPA_PARAM_BUFFERS_buffers,
                 pod::Value::Choice(pod::ChoiceValue::Int(Choice(
                     ChoiceFlags::empty(),
-                    ChoiceEnum::Range {
-                        default: 4,
-                        min: 3,
-                        max: 8,
-                    },
+                    ChoiceEnum::Range { default: 4, min: 3, max: 8 },
                 ))),
             ),
             prop(
                 spa_sys::SPA_PARAM_BUFFERS_dataType,
                 pod::Value::Choice(pod::ChoiceValue::Int(Choice(
                     ChoiceFlags::empty(),
-                    ChoiceEnum::Flags {
-                        default: data_type,
-                        flags: vec![data_type],
-                    },
+                    ChoiceEnum::Flags { default: data_type, flags: vec![data_type] },
                 ))),
             ),
         ],
@@ -1128,11 +1018,7 @@ fn buffer_params(dmabuf: bool) -> Vec<OwnedPod> {
     let range = |min: i32, max: i32| {
         pod::Value::Choice(pod::ChoiceValue::Int(Choice(
             ChoiceFlags::empty(),
-            ChoiceEnum::Range {
-                default: max,
-                min,
-                max,
-            },
+            ChoiceEnum::Range { default: max, min, max },
         )))
     };
     let region = size_of::<spa_sys::spa_meta_region>() as i32;
@@ -1145,34 +1031,21 @@ fn buffer_params(dmabuf: bool) -> Vec<OwnedPod> {
             spa_sys::SPA_META_Header,
             pod::Value::Int(size_of::<spa_sys::spa_meta_header>() as i32),
         ),
-        meta(
-            spa_sys::SPA_META_VideoDamage,
-            range(region, region * MAX_DAMAGE_RECTS),
-        ),
+        meta(spa_sys::SPA_META_VideoDamage, range(region, region * MAX_DAMAGE_RECTS)),
         meta(spa_sys::SPA_META_Cursor, range(cursor, cursor + pixels)),
     ]
 }
 
 impl Offer {
     pub fn detached() -> Offer {
-        Offer {
-            control: pipewire::channel::channel().0,
-            rate: Arc::new(AtomicU32::new(MAX_RATE)),
-        }
+        Offer { control: pipewire::channel::channel().0, rate: Arc::new(AtomicU32::new(MAX_RATE)) }
     }
 }
 
 impl Frame {
     pub fn detached(data: Vec<u8>, size: (u32, u32), damage: Vec<Rect>) -> Frame {
-        let buffer = FrameBuffer::Shm {
-            data: data.into(),
-            fourcc: XRGB8888,
-            stride: size.0 * 4,
-        };
-        Frame {
-            damage,
-            ..Frame::unleased(buffer, size)
-        }
+        let buffer = FrameBuffer::Shm { data: data.into(), fourcc: XRGB8888, stride: size.0 * 4 };
+        Frame { damage, ..Frame::unleased(buffer, size) }
     }
 }
 
@@ -1243,32 +1116,20 @@ mod tests {
         let offer = Offer::detached();
         offer.max_rate(30);
         assert_eq!(offer.asked_rate(), 30);
-        let mut offered = Offered {
-            modifiers: vec![0, 1],
-            rate: MAX_RATE,
-        };
+        let mut offered = Offered { modifiers: vec![0, 1], rate: MAX_RATE };
         assert!(offered.set_rate(30));
-        assert!(
-            !offered.set_rate(30),
-            "an unchanged rate negotiates nothing"
-        );
+        assert!(!offered.set_rate(30), "an unchanged rate negotiates nothing");
         assert!(offered.set_modifiers(vec![0], false));
         assert!(!offered.set_modifiers(vec![0], false));
         assert!(offered.set_modifiers(vec![0], true));
-        assert_eq!(
-            offered_rates(&offered.params()),
-            vec![(30, 30); 2 * FORMATS.len()]
-        );
+        assert_eq!(offered_rates(&offered.params()), vec![(30, 30); 2 * FORMATS.len()]);
     }
 
     fn held(buf: usize, generation: u64) -> Held {
         Held {
             buf,
             generation,
-            memory: Memory::Dmabuf {
-                objects: Vec::new(),
-                plane_objects: Vec::new(),
-            },
+            memory: Memory::Dmabuf { objects: Vec::new(), plane_objects: Vec::new() },
             frames: 0,
         }
     }
@@ -1277,10 +1138,7 @@ mod tests {
     fn a_buffer_given_twice_goes_back_once_after_both_frames_drop() {
         let mut bufs = vec![held(0x10, 1)];
         bufs[0].frames = 2;
-        assert!(
-            !release(&mut bufs, 0x10, 1),
-            "the second frame still reads the buffer"
-        );
+        assert!(!release(&mut bufs, 0x10, 1), "the second frame still reads the buffer");
         assert!(out(&bufs, 0x10));
         assert!(release(&mut bufs, 0x10, 1), "the last frame gives it back");
         assert!(!out(&bufs, 0x10));
@@ -1336,18 +1194,8 @@ mod tests {
         assert_eq!(
             frame_damage(Some(&meta), SIZE, false),
             vec![
-                Rect {
-                    x: 10,
-                    y: 20,
-                    width: 30,
-                    height: 40
-                },
-                Rect {
-                    x: 1900,
-                    y: 1070,
-                    width: 20,
-                    height: 10
-                },
+                Rect { x: 10, y: 20, width: 30, height: 40 },
+                Rect { x: 1900, y: 1070, width: 20, height: 10 },
             ],
             "the list ends at the empty region; rects clamp to the frame"
         );
@@ -1367,10 +1215,7 @@ mod tests {
     #[test]
     fn a_missed_frame_means_full_frame() {
         let meta = bytes(&[region(10, 20, 30, 40)]);
-        assert_eq!(
-            frame_damage(Some(&meta), SIZE, true),
-            vec![Rect::full(SIZE)]
-        );
+        assert_eq!(frame_damage(Some(&meta), SIZE, true), vec![Rect::full(SIZE)]);
         assert!(seq_gap(Some(7), Some(9)), "7 then 9 skipped 8");
         assert!(!seq_gap(Some(7), Some(8)));
         assert!(!seq_gap(Some(u64::MAX), Some(0)), "the counter wraps");
@@ -1389,10 +1234,7 @@ mod tests {
         }]);
         meta.extend(bytes(&[spa_sys::spa_meta_bitmap {
             format: spa_sys::SPA_VIDEO_FORMAT_RGBA,
-            size: spa_sys::spa_rectangle {
-                width: 2,
-                height: 1,
-            },
+            size: spa_sys::spa_rectangle { width: 2, height: 1 },
             stride: 12,
             offset: size_of::<spa_sys::spa_meta_bitmap>() as u32,
         }]));
@@ -1412,10 +1254,7 @@ mod tests {
         meta[cur_len - 4..cur_len].fill(0);
         assert_eq!(
             read_cursor(&meta),
-            Some(Cursor {
-                position: (400, 300),
-                image: None
-            }),
+            Some(Cursor { position: (400, 300), image: None }),
             "bitmap offset 0: no image, the pointer is off the output"
         );
         meta[..4].fill(0);

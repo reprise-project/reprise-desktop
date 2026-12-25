@@ -25,11 +25,7 @@ fn tablets_parse_in_order_and_the_first_match_maps() {
                 output: Some("DP-2".into()),
                 keep_aspect: true,
             },
-            TabletConfig {
-                name: "*".into(),
-                output: None,
-                keep_aspect: false,
-            },
+            TabletConfig { name: "*".into(), output: None, keep_aspect: false },
         ]
     );
     let entry = |name| find_tablet(&c.tablets, name).map(|t| t.output.as_deref());
@@ -44,11 +40,7 @@ fn an_entry_that_arranges_its_output_means_100_percent_without_a_scale() {
         let text = format!("[[outputs]]\nname = \"eDP-1\"\n{keys}\n");
         Config::parse(&text).unwrap().scale_for_output_name("eDP-1")
     };
-    for keys in [
-        "position = [0, 0]",
-        "mode = \"2880x1800\"",
-        "transform = \"90\"",
-    ] {
+    for keys in ["position = [0, 0]", "mode = \"2880x1800\"", "transform = \"90\""] {
         assert_eq!(at(keys), Some(1.0), "{keys}");
         assert_eq!(at(&format!("{keys}\nscale = 2")), Some(2.0), "{keys}");
     }
@@ -104,30 +96,19 @@ fn adaptive_sync_is_global_with_a_per_output_override() {
     assert_eq!(c.adaptive_sync, VrrPolicy::On);
     assert_eq!(c.adaptive_sync_for_output_name("DP-1"), VrrPolicy::Off);
     assert_eq!(c.adaptive_sync_for_output_name("DP-2"), VrrPolicy::On);
-    assert_eq!(
-        c.adaptive_sync_for_output_name("DP-3"),
-        VrrPolicy::Fullscreen
-    );
+    assert_eq!(c.adaptive_sync_for_output_name("DP-3"), VrrPolicy::Fullscreen);
     assert_eq!(c.adaptive_sync_for_output_name("HDMI-A-1"), VrrPolicy::On);
     let c = Config::parse("adaptive_sync = \"fullscreen\"\n").unwrap();
-    assert_eq!(
-        c.adaptive_sync_for_output_name("DP-1"),
-        VrrPolicy::Fullscreen
-    );
+    assert_eq!(c.adaptive_sync_for_output_name("DP-1"), VrrPolicy::Fullscreen);
 }
 
 #[test]
 fn adaptive_sync_takes_a_bool_or_fullscreen_and_nothing_else() {
     for bad in ["\"on\"", "\"auto\"", "1"] {
+        assert!(Config::parse(&format!("adaptive_sync = {bad}\n")).is_err(), "{bad} at the top");
         assert!(
-            Config::parse(&format!("adaptive_sync = {bad}\n")).is_err(),
-            "{bad} at the top"
-        );
-        assert!(
-            Config::parse(&format!(
-                "[[outputs]]\nname = \"DP-1\"\nadaptive_sync = {bad}\n"
-            ))
-            .is_err(),
+            Config::parse(&format!("[[outputs]]\nname = \"DP-1\"\nadaptive_sync = {bad}\n"))
+                .is_err(),
             "{bad} on an output"
         );
     }
@@ -171,11 +152,7 @@ fn output_transform_parses_by_wlr_randr_name() {
 
 #[test]
 fn an_output_mode_prints_the_spelling_it_parses_from() {
-    let mode = |width, height, refresh_mhz| OutputMode {
-        width,
-        height,
-        refresh_mhz,
-    };
+    let mode = |width, height, refresh_mhz| OutputMode { width, height, refresh_mhz };
     for (mode, text) in [
         (mode(1920, 1080, Some(60_000)), "1920x1080@60"),
         (mode(1920, 1080, Some(59_940)), "1920x1080@59.94"),
@@ -191,21 +168,12 @@ fn an_output_mode_prints_the_spelling_it_parses_from() {
 fn output_mode_parses_and_picks() {
     let c = Config::parse("[[outputs]]\nname = \"DP-1\"\nmode = \"1920x1080@59.94\"\n").unwrap();
     let m = c.mode_for_output_name("DP-1").unwrap();
-    assert_eq!(
-        (m.width, m.height, m.refresh_mhz),
-        (1920, 1080, Some(59940))
-    );
+    assert_eq!((m.width, m.height, m.refresh_mhz), (1920, 1080, Some(59940)));
     assert_eq!(c.mode_for_output_name("DP-2"), None);
     assert_eq!(c.outputs[0].scale, None);
-    for bad in [
-        "1920",
-        "0x1080",
-        "1920x1080@0",
-        "axb",
-        "1920x1080@fast",
-        "1920x1080@inf",
-        "1920x1080@1e9",
-    ] {
+    for bad in
+        ["1920", "0x1080", "1920x1080@0", "axb", "1920x1080@fast", "1920x1080@inf", "1920x1080@1e9"]
+    {
         let text = format!("[[outputs]]\nname = \"DP-1\"\nmode = \"{bad}\"\n");
         assert!(Config::parse(&text).is_err(), "{bad}");
     }
@@ -223,21 +191,11 @@ fn output_mode_parses_and_picks() {
         offered(1920, 1080, 59_940, false),
     ];
     let any = OutputMode::parse("1920x1080").unwrap();
-    assert_eq!(
-        any.pick(&modes),
-        Some(2),
-        "highest refresh without a request"
-    );
+    assert_eq!(any.pick(&modes), Some(2), "highest refresh without a request");
     assert_eq!(m.pick(&modes), Some(3), "closest refresh to the request");
-    assert_eq!(
-        OutputMode::parse("1920x1080@75").unwrap().pick(&modes),
-        Some(1)
-    );
+    assert_eq!(OutputMode::parse("1920x1080@75").unwrap().pick(&modes), Some(1));
     assert_eq!(OutputMode::parse("1280x720").unwrap().pick(&modes), None);
-    let pref = [
-        offered(1920, 1080, 120_000, false),
-        offered(1920, 1080, 60_000, true),
-    ];
+    let pref = [offered(1920, 1080, 120_000, false), offered(1920, 1080, 60_000, true)];
     assert_eq!(any.pick(&pref), Some(1));
 }
 

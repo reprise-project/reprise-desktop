@@ -218,10 +218,7 @@ pub fn form(calc: &Calc, history: bool) -> Form {
         items.push(Item::new(
             HISTORY_LIST,
             Rect::new(x, MARGIN, HISTORY_W, list_h),
-            Control::ListBox {
-                list: ListBox::new(Vec::new(), None),
-                icons: Vec::new(),
-            },
+            Control::ListBox { list: ListBox::new(Vec::new(), None), icons: Vec::new() },
         ));
         let bw = crate::classic::widgets::BUTTON_W;
         items.push(Item::button(
@@ -241,19 +238,15 @@ pub fn form(calc: &Calc, history: bool) -> Form {
 
 /// Brings the form's history rows, newest first, and angle units to `calc`'s.
 pub fn follow(f: &mut Form, calc: &Calc) {
-    for (id, angle) in [
-        (DEGREES, Angle::Degrees),
-        (RADIANS, Angle::Radians),
-        (GRADS, Angle::Grads),
-    ] {
+    for (id, angle) in [(DEGREES, Angle::Degrees), (RADIANS, Angle::Radians), (GRADS, Angle::Grads)]
+    {
         if f.item(id).is_some() {
             f.set_check(id, calc.angle == angle);
         }
     }
     let seps = separators();
-    let rows: Vec<String> = (calc.history.iter().rev())
-        .map(|l| with_decimal(&l.text(), seps))
-        .collect();
+    let rows: Vec<String> =
+        (calc.history.iter().rev()).map(|l| with_decimal(&l.text(), seps)).collect();
     if let Some(Control::ListBox { list, .. }) = f.item_mut(HISTORY_LIST).map(|i| &mut i.control)
         && list.items != rows
     {
@@ -283,10 +276,7 @@ pub fn error_text(e: Error) -> String {
 pub(super) fn shown(calc: &Calc, seps: &Separators) -> (String, String) {
     match calc.error {
         Some(e) => (error_text(e), String::new()),
-        None => (
-            with_decimal(&calc.display(), seps),
-            with_decimal(&calc.expression(), seps),
-        ),
+        None => (with_decimal(&calc.display(), seps), with_decimal(&calc.expression(), seps)),
     }
 }
 
@@ -307,12 +297,7 @@ pub fn draw(c: &mut Canvas, text: &TextRenderer, p: &Paint, f: &Form, calc: &Cal
     let (number, expr) = shown(calc, separators());
     let small = Rect::new(inner.x, inner.y, inner.width, p.text.len(EXPR_H) * s);
     text.draw(c, small, &expr, false, p.cs.gray_text, Align::Right, px);
-    let line = Rect::new(
-        inner.x,
-        small.bottom(),
-        inner.width,
-        inner.bottom() - small.bottom(),
-    );
+    let line = Rect::new(inner.x, small.bottom(), inner.width, inner.bottom() - small.bottom());
     let mark_w = text.measure("M", true, px) + 4 * s;
     let room = inner.width - mark_w;
     let mut big = px * 2;

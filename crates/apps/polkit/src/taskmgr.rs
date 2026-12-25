@@ -68,9 +68,8 @@ fn parse_end(cmdline: &[u8]) -> Option<End> {
     }
     let targets: Vec<(u32, u64)> = (pairs.iter())
         .map(|[pid, start]| {
-            let pid = u32::try_from(decimal(pid)?)
-                .ok()
-                .filter(|&p| p > 1 && i32::try_from(p).is_ok())?;
+            let pid =
+                u32::try_from(decimal(pid)?).ok().filter(|&p| p > 1 && i32::try_from(p).is_ok())?;
             Some((pid, decimal(start)?))
         })
         .collect::<Option<_>>()?;
@@ -134,10 +133,7 @@ fn seen(proc: &Path, pid: u32, start: u64, clock: Clock, sees_all: bool) -> Opti
     if flags & KERNEL_THREAD != 0 || status_field(&status, "Tgid:", 0)? != pid {
         return Some(Found::Refused(name));
     }
-    Some(Found::Running(Seen {
-        name,
-        euid: effective_uid(&status)?,
-    }))
+    Some(Found::Running(Seen { name, euid: effective_uid(&status)? }))
 }
 
 /// CLOCK_BOOTTIME as `now` in the clock ticks `/proc/<pid>/stat` counts start times in, `hz` of
@@ -151,25 +147,15 @@ struct Clock {
 /// The [`Clock`] now; `now` 0 when unread, so no start counts as past.
 fn boot_clock() -> Clock {
     let unread = Clock { now: 0, hz: 0 };
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
     // SAFETY: `ts` is a timespec the call writes.
     if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut ts) } != 0 {
         return unread;
     }
     // SAFETY: sysconf has no preconditions.
     let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-    match (
-        u64::try_from(ts.tv_sec),
-        u64::try_from(ts.tv_nsec),
-        u64::try_from(hz),
-    ) {
-        (Ok(secs), Ok(nanos), Ok(hz)) => Clock {
-            now: secs * hz + nanos * hz / 1_000_000_000,
-            hz,
-        },
+    match (u64::try_from(ts.tv_sec), u64::try_from(ts.tv_nsec), u64::try_from(hz)) {
+        (Ok(secs), Ok(nanos), Ok(hz)) => Clock { now: secs * hz + nanos * hz / 1_000_000_000, hz },
         _ => unread,
     }
 }
@@ -185,9 +171,7 @@ fn hides_nothing(mountinfo: &str, at: &str) -> bool {
     };
     let fs: Vec<&str> = fs.split(' ').collect();
     fs.first() == Some(&"proc")
-        && fs
-            .get(2)
-            .is_some_and(|opts| !opts.split(',').any(|o| o.starts_with("hidepid=")))
+        && fs.get(2).is_some_and(|opts| !opts.split(',').any(|o| o.starts_with("hidepid=")))
 }
 
 /// The command line of process `pid` under `proc` while it runs with euid 0.
@@ -267,13 +251,7 @@ pub fn message(
             let clock = boot_clock();
             let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
             let sees_all = hides_nothing(&mountinfo, "/proc");
-            Some(end_message(
-                Path::new("/proc"),
-                message,
-                caller,
-                clock,
-                sees_all,
-            ))
+            Some(end_message(Path::new("/proc"), message, caller, clock, sees_all))
         }
         INSPECT_ACTION => {
             let program = program_name(subject?)?;
@@ -291,16 +269,14 @@ fn end_message(
     clock: Clock,
     sees_all: bool,
 ) -> String {
-    let end = caller
-        .and_then(|pid| root_cmdline(proc, pid))
-        .and_then(|cmdline| parse_end(&cmdline));
+    let end =
+        caller.and_then(|pid| root_cmdline(proc, pid)).and_then(|cmdline| parse_end(&cmdline));
     let Some(end) = end else {
         let note = crate::tr!("polkit-process-unchecked", count = 0);
         return format!("{}\n{note}", person::printable(message, MESSAGE_MAX));
     };
-    let found: Vec<Option<Found>> = (end.targets.iter())
-        .map(|&(pid, start)| seen(proc, pid, start, clock, sees_all))
-        .collect();
+    let found: Vec<Option<Found>> =
+        (end.targets.iter()).map(|&(pid, start)| seen(proc, pid, start, clock, sees_all)).collect();
     named(&end, &found)
 }
 
@@ -327,11 +303,7 @@ fn named(end: &End, found: &[Option<Found>]) -> String {
     if found.iter().any(Option::is_none) {
         lines.push(crate::tr!("polkit-process-unchecked", count = count));
     }
-    lines.push(crate::tr!(
-        "polkit-end-processes",
-        signal = signal,
-        count = count
-    ));
+    lines.push(crate::tr!("polkit-end-processes", signal = signal, count = count));
     for (&(pid, _), found) in end.targets.iter().zip(found) {
         lines.push(match found {
             Some(Found::Running(seen)) => crate::tr!(
@@ -376,9 +348,7 @@ fn entry_name(program: &str) -> Option<String> {
 #[cfg(test)]
 fn policy_end_message(args: &[&str]) -> String {
     let policy = include_str!("../../../../data/polkit-1/actions/org.reprise.taskmgr.policy");
-    let action = &policy[policy
-        .find(&format!("<action id=\"{END_ACTION}\">"))
-        .unwrap()..];
+    let action = &policy[policy.find(&format!("<action id=\"{END_ACTION}\">")).unwrap()..];
     let template = action.split_once("<message>").unwrap().1;
     let template = template.split_once("</message>").unwrap().0;
     let command_line = format!("{HELPER} --end-process {}", args.join(" "));
@@ -471,16 +441,10 @@ mod tests {
         };
         vec![
             ("--keep-cwd", with(&["--keep-cwd"], HELPER)),
-            (
-                "--disable-internal-agent",
-                with(&["--disable-internal-agent"], HELPER),
-            ),
+            ("--disable-internal-agent", with(&["--disable-internal-agent"], HELPER)),
             ("--user root", with(&["--user", "root"], HELPER)),
             ("on PATH", with(&[], "reprise-taskmgr-helper")),
-            (
-                "another spelling",
-                with(&[], "/usr/lib/reprise//reprise-taskmgr-helper"),
-            ),
+            ("another spelling", with(&[], "/usr/lib/reprise//reprise-taskmgr-helper")),
         ]
     }
 
@@ -488,18 +452,8 @@ mod tests {
     fn any_other_end_command_line_is_refused() {
         let mut refused: Vec<(&str, Vec<u8>)> = vec![
             ("inspect", cmdline(&["pkexec", HELPER, "--inspect"])),
-            (
-                "no final NUL",
-                end(&["TERM", "812", "4567"])
-                    .split_last()
-                    .unwrap()
-                    .1
-                    .to_vec(),
-            ),
-            (
-                "not UTF-8",
-                [end(&["TERM", "812", "4567"]), b"\xff\0".to_vec()].concat(),
-            ),
+            ("no final NUL", end(&["TERM", "812", "4567"]).split_last().unwrap().1.to_vec()),
+            ("not UTF-8", [end(&["TERM", "812", "4567"]), b"\xff\0".to_vec()].concat()),
             ("empty", Vec::new()),
         ];
         refused.extend(pkexec_forms());
@@ -511,10 +465,7 @@ mod tests {
     #[test]
     fn stat_names_read_past_parentheses_and_spaces() {
         let tail = "S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 777 19";
-        assert_eq!(
-            parse_stat(&format!("42 (a) (b c)) {tail}")),
-            Some(("a) (b c)", 6, 777))
-        );
+        assert_eq!(parse_stat(&format!("42 (a) (b c)) {tail}")), Some(("a) (b c)", 6, 777)));
     }
 
     #[test]
@@ -524,14 +475,8 @@ mod tests {
             printable("a\u{3164}b\u{2800}c\u{FE0F}d\u{1BCA0}e\u{13430}f\u{E0100}"),
             "a?b?c?d?e?f?"
         );
-        assert_eq!(
-            printable("e\u{301}\u{302}\u{303}\u{304}x"),
-            "e\u{301}\u{302}x"
-        );
-        assert_eq!(
-            printable("Gestionnaire des tâches"),
-            "Gestionnaire des tâches"
-        );
+        assert_eq!(printable("e\u{301}\u{302}\u{303}\u{304}x"), "e\u{301}\u{302}x");
+        assert_eq!(printable("Gestionnaire des tâches"), "Gestionnaire des tâches");
         let long = "a".repeat(NAME_MAX + 5);
         assert_eq!(printable(&long), format!("{}...", "a".repeat(NAME_MAX)));
         assert_eq!(printable(&"b".repeat(NAME_MAX)), "b".repeat(NAME_MAX));
@@ -544,10 +489,7 @@ mod tests {
     /// The pid of the fixture's caller, pkexec.
     const CALLER: u32 = 900;
     /// The clock when the fixture's requests are read, a second and more past every start it lists.
-    const CLOCK: Clock = Clock {
-        now: 10_000,
-        hz: 100,
-    };
+    const CLOCK: Clock = Clock { now: 10_000, hz: 100 };
 
     /// The second target, 813, a process of a uid with no name.
     const STAT_813: &str = "813 (worker) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 5000 19";
@@ -600,39 +542,17 @@ mod tests {
             let clock = Clock { now, ..CLOCK };
             seen(&root, pid, start, clock, sees_all)
         };
-        let running = Found::Running(Seen {
-            name: "ssh?d".into(),
-            euid: 0,
-        });
+        let running = Found::Running(Seen { name: "ssh?d".into(), euid: 0 });
         assert_eq!(seen(812, 4567, NOW, true), Some(running));
-        assert_eq!(
-            seen(812, 4566, NOW, true),
-            Some(Found::Gone),
-            "started later"
-        );
-        assert_eq!(
-            seen(812, 4568, NOW, true),
-            Some(Found::Gone),
-            "a past start"
-        );
+        assert_eq!(seen(812, 4566, NOW, true), Some(Found::Gone), "started later");
+        assert_eq!(seen(812, 4568, NOW, true), Some(Found::Gone), "a past start");
         assert_eq!(seen(812, 4568, 4568, true), None, "a start still to come");
         assert_eq!(seen(814, 4567, NOW, true), Some(Found::Gone), "no such pid");
         assert_eq!(seen(814, 4567, 4567, true), None, "no pid, a start to come");
-        assert_eq!(
-            seen(814, 4567, 4667, true),
-            None,
-            "no pid, a start within a second"
-        );
+        assert_eq!(seen(814, 4567, 4667, true), None, "no pid, a start within a second");
         assert_eq!(seen(814, 4567, 4668, true), Some(Found::Gone));
-        assert_eq!(
-            seen(814, 4567, NOW, false),
-            None,
-            "no pid where some are hidden"
-        );
-        assert_eq!(
-            seen(2, 3, NOW, true),
-            Some(Found::Refused("kthreadd".into()))
-        );
+        assert_eq!(seen(814, 4567, NOW, false), None, "no pid where some are hidden");
+        assert_eq!(seen(2, 3, NOW, true), Some(Found::Refused("kthreadd".into())));
         assert_eq!(
             seen(815, 4600, NOW, true),
             Some(Found::Refused("ssh-worker".into())),
@@ -702,10 +622,7 @@ mod tests {
         );
         let line = end(&["KILL", "812", "4567", "813", "5000"]);
         let kill = end_box("killlist", ROOT_STATUS, &line, "m");
-        assert!(
-            kill.starts_with("Kill these 2 processes?\nssh?d (PID 812"),
-            "{kill}"
-        );
+        assert!(kill.starts_with("Kill these 2 processes?\nssh?d (PID 812"), "{kill}");
     }
 
     #[test]
@@ -713,9 +630,7 @@ mod tests {
         let line = end(&["TERM", "812", "4566"]);
         let gone = end_box("earlier", ROOT_STATUS, &line, "Generic.");
         assert_eq!(gone, "End this process?\nPID 812 (no longer running)");
-        let line = end(&[
-            "KILL", "812", "4567", "814", "5000", "2", "3", "815", "4600",
-        ]);
+        let line = end(&["KILL", "812", "4567", "814", "5000", "2", "3", "815", "4600"]);
         let mixed = end_box("mixed", ROOT_STATUS, &line, "Generic.");
         assert_eq!(
             mixed,
@@ -771,10 +686,7 @@ mod tests {
         let plain = line("/proc", "proc", "rw");
         let hidden = line("/proc", "proc", "rw,hidepid=invisible,gid=10");
         let other = line("/sys", "sysfs", "rw");
-        assert!(hides_nothing(
-            &[other.clone(), plain.clone()].join("\n"),
-            "/proc"
-        ));
+        assert!(hides_nothing(&[other.clone(), plain.clone()].join("\n"), "/proc"));
         assert!(!hides_nothing(&hidden, "/proc"));
         assert!(
             !hides_nothing(&[plain.clone(), hidden.clone()].join("\n"), "/proc"),
@@ -789,9 +701,8 @@ mod tests {
     fn every_pid_of_a_capped_list_shows_whole_however_long_its_command_line() {
         let fakes = (0..MAX_TARGETS as u32 - 2).map(|i| (2147483647 - i, u64::MAX));
         let pairs: Vec<(u32, u64)> = fakes.chain([(813, 5000), (812, 4567)]).collect();
-        let numbers: Vec<String> = (pairs.iter())
-            .flat_map(|(pid, start)| [pid.to_string(), start.to_string()])
-            .collect();
+        let numbers: Vec<String> =
+            (pairs.iter()).flat_map(|(pid, start)| [pid.to_string(), start.to_string()]).collect();
         let mut args = vec!["KILL"];
         args.extend(numbers.iter().map(String::as_str));
         let message = policy_end_message(&args);
@@ -817,11 +728,7 @@ mod tests {
         }
         let line = end(&["TERM", "812", "4567"]);
         let user = end_box("user", USER_STATUS, &line, "Generic.");
-        assert_eq!(
-            user,
-            format!("Generic.\n{UNCHECKED}"),
-            "caller without euid 0"
-        );
+        assert_eq!(user, format!("Generic.\n{UNCHECKED}"), "caller without euid 0");
         let root = fixture("hidden", ROOT_STATUS, &line);
         for (why, caller) in [("hidden caller", Some(CALLER + 1)), ("no caller", None)] {
             let shown = end_message(&root, "Generic.", caller, CLOCK, true);
@@ -854,10 +761,7 @@ mod tests {
 
     #[test]
     fn other_actions_keep_polkits_message() {
-        assert_eq!(
-            message("org.freedesktop.policykit.exec", "m", Some(1), Some(1)),
-            None
-        );
+        assert_eq!(message("org.freedesktop.policykit.exec", "m", Some(1), Some(1)), None);
         assert_eq!(message(INSPECT_ACTION, "m", None, None), None);
     }
 
@@ -868,10 +772,7 @@ mod tests {
         let shown = message(INSPECT_ACTION, "m", None, Some(std::process::id())).unwrap();
         assert_eq!(
             shown,
-            format!(
-                "{} wants to show details for every user's processes.",
-                printable(&file)
-            )
+            format!("{} wants to show details for every user's processes.", printable(&file))
         );
     }
 }

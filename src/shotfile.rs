@@ -40,16 +40,12 @@ static ENCODING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 pub fn encode(still: &Canvas, s: &ScreenshotConfig) -> Result<Vec<u8>, Failed> {
     let _one = ENCODING.lock().unwrap_or_else(|e| e.into_inner());
     std::thread::scope(|scope| {
-        let low = std::thread::Builder::new()
-            .name("shotfile".into())
-            .spawn_scoped(scope, || {
-                lower_priority();
-                encode_at(still, s)
-            });
+        let low = std::thread::Builder::new().name("shotfile".into()).spawn_scoped(scope, || {
+            lower_priority();
+            encode_at(still, s)
+        });
         match low {
-            Ok(t) => t
-                .join()
-                .unwrap_or_else(|_| Err(Failed::Codec("the encoder panicked".into()))),
+            Ok(t) => t.join().unwrap_or_else(|_| Err(Failed::Codec("the encoder panicked".into()))),
             Err(_) => encode_at(still, s),
         }
     })
@@ -60,10 +56,7 @@ fn lower_priority() {
     // SAFETY: takes no pointers.
     let set = unsafe { libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 10) };
     if set != 0 {
-        log::debug!(
-            "screenshot: encoding at normal priority: {}",
-            std::io::Error::last_os_error()
-        );
+        log::debug!("screenshot: encoding at normal priority: {}", std::io::Error::last_os_error());
     }
 }
 fn encode_at(still: &Canvas, s: &ScreenshotConfig) -> Result<Vec<u8>, Failed> {
@@ -91,22 +84,16 @@ mod tests {
     }
 
     fn rgb_of(c: &Canvas) -> Vec<u8> {
-        (c.pixels.iter())
-            .flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8])
-            .collect()
+        (c.pixels.iter()).flat_map(|p| [(p >> 16) as u8, (p >> 8) as u8, *p as u8]).collect()
     }
 
     #[test]
     fn png_and_jpg_write_their_own_files() {
         let still = test_canvas(64, 48);
-        for (format, magic) in [
-            (ShotFormat::Png, &b"\x89PNG"[..]),
-            (ShotFormat::Jpg, &[0xff, 0xd8][..]),
-        ] {
-            let s = ScreenshotConfig {
-                format,
-                ..Default::default()
-            };
+        for (format, magic) in
+            [(ShotFormat::Png, &b"\x89PNG"[..]), (ShotFormat::Jpg, &[0xff, 0xd8][..])]
+        {
+            let s = ScreenshotConfig { format, ..Default::default() };
             assert!(encode(&still, &s).unwrap().starts_with(magic), "{format:?}");
         }
     }
@@ -116,10 +103,7 @@ mod tests {
         let still = test_canvas(64, 48);
         let want = rgb_of(&still);
         for png_compression in PngCompression::ALL {
-            let s = ScreenshotConfig {
-                png_compression,
-                ..Default::default()
-            };
+            let s = ScreenshotConfig { png_compression, ..Default::default() };
             let back = image::load_from_memory(&encode(&still, &s).unwrap()).unwrap();
             assert_eq!(back.color(), image::ColorType::Rgb8, "no alpha channel");
             assert_eq!(back.to_rgb8().into_raw(), want, "{png_compression:?}");
@@ -140,42 +124,23 @@ mod tests {
             "the clipboard PNG"
         );
         for png_compression in PngCompression::ALL {
-            let s = ScreenshotConfig {
-                png_compression,
-                ..Default::default()
-            };
+            let s = ScreenshotConfig { png_compression, ..Default::default() };
             let file = encode(&still, &s).unwrap();
             assert_eq!(clear(&file), ([0, 0, 0, 0], 0xFF), "{png_compression:?}");
         }
-        let jpg = ScreenshotConfig {
-            format: ShotFormat::Jpg,
-            ..Default::default()
-        };
+        let jpg = ScreenshotConfig { format: ShotFormat::Jpg, ..Default::default() };
         let back = image::load_from_memory(&encode(&still, &jpg).unwrap()).unwrap();
         assert_eq!(back.color(), image::ColorType::Rgb8);
-        assert!(
-            back.to_rgb8().get_pixel(0, 0).0.iter().all(|&c| c < 24),
-            "black"
-        );
+        assert!(back.to_rgb8().get_pixel(0, 0).0.iter().all(|&c| c < 24), "black");
     }
 
     #[test]
     fn a_third_screenshot_under_way_keeps_its_clipboard_png() {
-        let jxl = ScreenshotConfig {
-            format: ShotFormat::Jxl,
-            ..Default::default()
-        };
+        let jxl = ScreenshotConfig { format: ShotFormat::Jxl, ..Default::default() };
         assert_eq!(plan(&jxl, 0), Plan::Encode);
-        assert_eq!(
-            plan(&jxl, 1),
-            Plan::Encode,
-            "the second waits for the first"
-        );
+        assert_eq!(plan(&jxl, 1), Plan::Encode, "the second waits for the first");
         assert_eq!(plan(&jxl, 2), Plan::Busy);
-        let fast = ScreenshotConfig {
-            png_compression: PngCompression::Fast,
-            ..Default::default()
-        };
+        let fast = ScreenshotConfig { png_compression: PngCompression::Fast, ..Default::default() };
         assert_eq!(plan(&fast, 2), Plan::Clipboard);
         assert_eq!(
             plan(&ScreenshotConfig::default(), 0),

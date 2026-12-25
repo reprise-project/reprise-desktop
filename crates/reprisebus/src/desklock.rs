@@ -127,9 +127,7 @@ async fn read(
             return Err(Unread { why, again: true });
         }
     }
-    let reply = conn
-        .call_method(Some(owner.as_str()), PATH, Some(NAME), "GetActive", &())
-        .await;
+    let reply = conn.call_method(Some(owner.as_str()), PATH, Some(NAME), "GetActive", &()).await;
     match reply.and_then(|m| m.body().deserialize::<bool>()) {
         Ok(active) => Ok((owner, active)),
         Err(e) => Err(Unread {
@@ -174,13 +172,7 @@ mod tests {
 
     fn owner(bus: &str, active: bool) -> Connection {
         let saver = Saver(Arc::new(AtomicBool::new(active)));
-        zbus::block_on(
-            Builder::address(bus)
-                .serve_at(PATH, saver)
-                .name(NAME)
-                .build(),
-        )
-        .unwrap()
+        zbus::block_on(Builder::address(bus).serve_at(PATH, saver).name(NAME).build()).unwrap()
     }
 
     fn signal(conn: &Connection, active: bool) {
@@ -244,10 +236,7 @@ mod tests {
         let _later = owner(&bus.1, false);
         assert!(reads(&rx, |l| *l == Lock::Unlocked), "a later owner");
         let reports = rx.lock().unwrap().clone();
-        assert!(
-            reports.windows(2).all(|w| w[0] != w[1]),
-            "only changes are reported: {reports:?}"
-        );
+        assert!(reports.windows(2).all(|w| w[0] != w[1]), "only changes are reported: {reports:?}");
     }
 
     #[test]
@@ -265,10 +254,7 @@ mod tests {
         assert!(reads(&rx, unknown), "an owner of another process");
         compositor.store(std::process::id(), Ordering::SeqCst);
         let _back = owner(&bus.1, true);
-        assert!(
-            reads(&rx, |l| *l == Lock::Locked),
-            "read again once the name changes hands"
-        );
+        assert!(reads(&rx, |l| *l == Lock::Locked), "read again once the name changes hands");
     }
 
     struct OldSaver;
@@ -286,10 +272,7 @@ mod tests {
             return;
         };
         let _old = zbus::block_on(
-            Builder::address(bus.1.as_str())
-                .serve_at(PATH, OldSaver)
-                .name(NAME)
-                .build(),
+            Builder::address(bus.1.as_str()).serve_at(PATH, OldSaver).name(NAME).build(),
         )
         .unwrap();
         let reads_done = Arc::new(AtomicUsize::new(0));
@@ -313,11 +296,9 @@ mod tests {
         let _owner = owner(&bus.1, false);
         let calls = Arc::new(AtomicUsize::new(0));
         let counted = calls.clone();
-        let rx = follow_on(&bus.1, move || {
-            match counted.fetch_add(1, Ordering::SeqCst) {
-                0 => Err("not up yet".into()),
-                _ => Ok(std::process::id()),
-            }
+        let rx = follow_on(&bus.1, move || match counted.fetch_add(1, Ordering::SeqCst) {
+            0 => Err("not up yet".into()),
+            _ => Ok(std::process::id()),
         });
         assert!(reads(&rx, |l| *l == Lock::Unlocked), "checked again");
         assert!(unknown(&rx.lock().unwrap()[0]), "unknown before");

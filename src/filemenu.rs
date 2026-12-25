@@ -17,10 +17,8 @@ use crate::dragview::{DragSource, DropOp, DropTarget};
 
 pub fn file_menu(m: IconMenu) -> (Vec<MenuItem>, Vec<Option<DesktopCommand>>) {
     let (mut items, mut commands) = icon_menu(m);
-    let after_open = items
-        .iter()
-        .position(|i| matches!(i, MenuItem::Separator))
-        .unwrap_or(items.len());
+    let after_open =
+        items.iter().position(|i| matches!(i, MenuItem::Separator)).unwrap_or(items.len());
     items.insert(after_open, entry(&tr!("dlg-menu-open-file-location")));
     commands.insert(after_open, Some(DesktopCommand::OpenFileLocation));
     for (item, command) in items.iter_mut().zip(&commands) {
@@ -40,11 +38,7 @@ fn found_menu(
 ) -> IconMenu {
     let compress = (facts.compress.clone()).filter(|_| mime != Some("application/zip"));
     if facts.is_dir {
-        return IconMenu {
-            is_dir: true,
-            compress,
-            ..IconMenu::default()
-        };
+        return IconMenu { is_dir: true, compress, ..IconMenu::default() };
     }
     IconMenu {
         print: reprisefs::props::prints(mime, has_lp),
@@ -76,13 +70,7 @@ impl State {
         let m = IconMenu {
             paste: self.clip_pastable(),
             no_bsdtar: !tools.bsdtar,
-            ..found_menu(
-                path,
-                facts,
-                self.config.script_open,
-                mime.as_deref(),
-                tools.lp,
-            )
+            ..found_menu(path, facts, self.config.script_open, mime.as_deref(), tools.lp)
         };
         file_menu(m)
     }
@@ -97,11 +85,7 @@ impl State {
         let facts = search.facts_of(&path);
         let (items, commands) = self.file_menu_rows(&path, &facts);
         let facts = Box::new(facts);
-        let kind = crate::menuview::MenuKind::File {
-            commands,
-            path,
-            facts,
-        };
+        let kind = crate::menuview::MenuKind::File { commands, path, facts };
         Some((items, kind))
     }
 
@@ -109,11 +93,9 @@ impl State {
     /// through [`State::launch_launcher`].
     fn found_opening(&self, facts: &desktop::FileFacts) -> Result<Opening, apps::ExecRefused> {
         Ok(match &facts.target {
-            Target::Open(dir) if facts.is_dir => Opening {
-                argv: apps::open_folder_argv(dir),
-                app: None,
-                dir: None,
-            },
+            Target::Open(dir) if facts.is_dir => {
+                Opening { argv: apps::open_folder_argv(dir), app: None, dir: None }
+            }
             target => self.with_mime(|db| {
                 desktop::opening(target, db, &self.app_index, &self.config.terminal)
             })?,
@@ -187,10 +169,7 @@ impl State {
                 if self.desktop_locked() {
                     return;
                 }
-                let clip = crate::clipboard::FileClip {
-                    paths: vec![path],
-                    cut: cmd == Dc::Cut,
-                };
+                let clip = crate::clipboard::FileClip { paths: vec![path], cut: cmd == Dc::Cut };
                 if let Some(offers) = crate::clipboard::file_offers(&clip) {
                     self.clip_offer_each(offers, Mark::Host);
                 }
@@ -247,15 +226,10 @@ mod tests {
         let rows = |facts: &desktop::FileFacts| {
             file_menu(found_menu(gone, facts, ScriptOpen::Run, None, true)).1
         };
-        let folder = desktop::FileFacts {
-            is_dir: true,
-            ..desktop::FileFacts::plain(gone)
-        };
+        let folder = desktop::FileFacts { is_dir: true, ..desktop::FileFacts::plain(gone) };
         assert!(rows(&folder).contains(&Some(DesktopCommand::Explore)));
-        let untrusted = desktop::FileFacts {
-            allow_launching: true,
-            ..desktop::FileFacts::plain(gone)
-        };
+        let untrusted =
+            desktop::FileFacts { allow_launching: true, ..desktop::FileFacts::plain(gone) };
         assert!(rows(&untrusted).contains(&Some(DesktopCommand::AllowLaunching)));
         assert!(
             !rows(&desktop::FileFacts::plain(gone)).contains(&Some(DesktopCommand::AllowLaunching))
@@ -271,10 +245,7 @@ mod tests {
                 Some(DesktopCommand::Run(ScriptOpen::Terminal))
             ]
         );
-        assert_eq!(
-            rows(&script(Program::Binary))[0],
-            Some(DesktopCommand::Open)
-        );
+        assert_eq!(rows(&script(Program::Binary))[0], Some(DesktopCommand::Open));
     }
 
     #[test]
@@ -299,11 +270,8 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(without_location, icon_commands, "the icon menu's rows");
-        let greyed: Vec<String> = labels(&items)
-            .into_iter()
-            .filter(|(_, on)| !on)
-            .map(|(l, _)| l)
-            .collect();
+        let greyed: Vec<String> =
+            labels(&items).into_iter().filter(|(_, on)| !on).map(|(l, _)| l).collect();
         assert_eq!(greyed, ["Rename"]);
         assert_eq!(labels(&icon).len() + 1, labels(&items).len());
         assert!(commands.contains(&Some(DesktopCommand::OpenWith)));
@@ -312,10 +280,7 @@ mod tests {
     #[test]
     fn open_file_location_follows_the_open_group_of_a_found_file_or_folder() {
         let at = |is_dir| {
-            let (items, commands) = file_menu(IconMenu {
-                is_dir,
-                ..IconMenu::default()
-            });
+            let (items, commands) = file_menu(IconMenu { is_dir, ..IconMenu::default() });
             let i = commands
                 .iter()
                 .position(|c| *c == Some(DesktopCommand::OpenFileLocation))
@@ -337,22 +302,13 @@ mod tests {
 
     #[test]
     fn a_found_folder_gets_explore_and_paste() {
-        let (items, commands) = file_menu(IconMenu {
-            is_dir: true,
-            ..IconMenu::default()
-        });
+        let (items, commands) = file_menu(IconMenu { is_dir: true, ..IconMenu::default() });
         assert!(commands.contains(&Some(DesktopCommand::Explore)));
         assert!(commands.contains(&Some(DesktopCommand::OpenTerminal)));
         assert!(commands.contains(&Some(DesktopCommand::PasteInto)));
         assert!(!commands.contains(&Some(DesktopCommand::OpenWith)));
-        let rename = commands
-            .iter()
-            .position(|c| *c == Some(DesktopCommand::Rename))
-            .unwrap();
-        assert!(matches!(
-            items[rename],
-            MenuItem::Entry { enabled: false, .. }
-        ));
+        let rename = commands.iter().position(|c| *c == Some(DesktopCommand::Rename)).unwrap();
+        assert!(matches!(items[rename], MenuItem::Entry { enabled: false, .. }));
     }
 
     #[test]
@@ -378,10 +334,7 @@ mod tests {
         assert!(commands.contains(&Some(DesktopCommand::Mount)));
         assert!(commands.contains(&Some(DesktopCommand::OpenInProgram)));
         let (_, commands) = menu(Some("application/zip"));
-        assert!(
-            !commands.contains(&Some(DesktopCommand::Compress)),
-            "a zip already"
-        );
+        assert!(!commands.contains(&Some(DesktopCommand::Compress)), "a zip already");
         assert!(!commands.contains(&Some(DesktopCommand::Mount)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -392,11 +345,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("tool.desktop");
-        std::fs::write(
-            &path,
-            "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n",
-        )
-        .unwrap();
+        std::fs::write(&path, "[Desktop Entry]\nType=Application\nName=Tool\nExec=true\n").unwrap();
         let rows = |path: &Path| {
             let (items, commands) = file_menu(found_menu(
                 path,
@@ -418,29 +367,15 @@ mod tests {
         crate::harness::trust_launcher(&path);
         let (items, commands) = rows(&path);
         assert!(!commands.contains(&Some(DesktopCommand::AllowLaunching)));
-        assert!(
-            items.contains(&("Run as...".to_string(), false)),
-            "a greyed Run as..."
-        );
+        assert!(items.contains(&("Run as...".to_string(), false)), "a greyed Run as...");
 
         let text = dir.join("notes.txt");
         std::fs::write(&text, "x").unwrap();
-        assert!(
-            !rows(&text)
-                .1
-                .contains(&Some(DesktopCommand::AllowLaunching))
-        );
+        assert!(!rows(&text).1.contains(&Some(DesktopCommand::AllowLaunching)));
         let link = dir.join("link.desktop");
-        std::fs::write(
-            &link,
-            "[Desktop Entry]\nType=Link\nName=L\nURL=https://example.org\n",
-        )
-        .unwrap();
-        assert!(
-            !rows(&link)
-                .1
-                .contains(&Some(DesktopCommand::AllowLaunching))
-        );
+        std::fs::write(&link, "[Desktop Entry]\nType=Link\nName=L\nURL=https://example.org\n")
+            .unwrap();
+        assert!(!rows(&link).1.contains(&Some(DesktopCommand::AllowLaunching)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

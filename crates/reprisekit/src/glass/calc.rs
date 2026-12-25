@@ -85,13 +85,8 @@ pub fn key_ink(mode: super::Mode) -> Color {
 
 const KEY_STATES: [State; 4] = [State::Normal, State::Hot, State::Pressed, State::Disabled];
 
-pub const PARTS: [Part; 5] = [
-    Part::CalcFace,
-    Part::CalcDisplay,
-    Part::CalcDigit,
-    Part::CalcOperator,
-    Part::CalcMemory,
-];
+pub const PARTS: [Part; 5] =
+    [Part::CalcFace, Part::CalcDisplay, Part::CalcDigit, Part::CalcOperator, Part::CalcMemory];
 
 pub fn parts(d: i32) -> [(Part, PartImage); 5] {
     let face = PartImage::new(face(d), &[State::Normal], Layout::Vertical)
@@ -101,12 +96,7 @@ pub fn parts(d: i32) -> [(Part, PartImage); 5] {
         .sizing(Insets::new(DISPLAY_SIDE, 3, DISPLAY_SIDE, 3))
         .at_scale(d);
     let key = |rest: &Inks| {
-        let frames = [
-            rest,
-            &super::sheet::HOT,
-            &super::sheet::PRESSED,
-            &super::sheet::DISABLED,
-        ];
+        let frames = [rest, &super::sheet::HOT, &super::sheet::PRESSED, &super::sheet::DISABLED];
         let mut atlas = Canvas::new((KEY_W * d) as u32, (KEY_H * d * 4) as u32);
         for (i, inks) in frames.into_iter().enumerate() {
             atlas.blit_over(0, i as i32 * KEY_H * d, &key(inks, d));
@@ -135,30 +125,21 @@ fn shade(s: Shade, t: f64) -> Px {
 
 fn face(d: i32) -> Canvas {
     let stops = [(0.0, solid(FACE_TOP)), (f64::from(FACE_RAMP), solid(FACE))];
-    draw(1, FACE_RAMP + 1, d, |_, y| {
-        Stops(&stops).at(crate::shape::centre(y as i32, d))
-    })
+    draw(1, FACE_RAMP + 1, d, |_, y| Stops(&stops).at(crate::shape::centre(y as i32, d)))
 }
 
 fn display(d: i32) -> Canvas {
     let fill = DISPLAY_FILL.map(|(at, c)| (at, solid(c)));
     let w = f64::from(DISPLAY_W);
-    let px = ringed(
-        DISPLAY_W,
-        DISPLAY_H,
-        DISPLAY_RADIUS,
-        2,
-        d,
-        |x, y, ring| match ring {
-            0 => solid(DISPLAY_BORDER),
-            1 => solid(WHITE),
-            _ => {
-                let from_side = (x - 1.5).min(w - 2.5 - x).max(0.0);
-                let k = (1.0 - from_side / f64::from(DISPLAY_SIDE)).max(0.0);
-                mix(Stops(&fill).at(y), solid(WHITE), DISPLAY_SHEEN * k * k)
-            }
-        },
-    );
+    let px = ringed(DISPLAY_W, DISPLAY_H, DISPLAY_RADIUS, 2, d, |x, y, ring| match ring {
+        0 => solid(DISPLAY_BORDER),
+        1 => solid(WHITE),
+        _ => {
+            let from_side = (x - 1.5).min(w - 2.5 - x).max(0.0);
+            let k = (1.0 - from_side / f64::from(DISPLAY_SIDE)).max(0.0);
+            mix(Stops(&fill).at(y), solid(WHITE), DISPLAY_SHEEN * k * k)
+        }
+    });
     canvas(DISPLAY_W, DISPLAY_H, d, &px)
 }
 
@@ -197,11 +178,7 @@ mod tests {
     const KEYS: [Part; 3] = [Part::CalcDigit, Part::CalcOperator, Part::CalcMemory];
 
     fn frame(mode: Mode, part: Part, state: State, d: i32) -> Canvas {
-        let st = style(&Settings {
-            mode,
-            ..Settings::default()
-        })
-        .at_scale(d);
+        let st = style(&Settings { mode, ..Settings::default() }).at_scale(d);
         let img = st.part(part).expect("the part is built");
         let r = img.frame(state);
         let mut c = Canvas::new(r.width as u32, r.height as u32);
@@ -215,10 +192,7 @@ mod tests {
 
     fn fnv(c: &Canvas) -> u64 {
         let mut h = 0xcbf2_9ce4_8422_2325u64;
-        for v in [c.width, c.height]
-            .into_iter()
-            .chain(c.pixels.iter().copied())
-        {
+        for v in [c.width, c.height].into_iter().chain(c.pixels.iter().copied()) {
             for b in v.to_le_bytes() {
                 h = (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
             }
@@ -256,10 +230,7 @@ mod tests {
                     for state in KEY_STATES {
                         let c = frame(mode, part, state, d);
                         for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
-                            assert!(
-                                c.get(x, y) >> 24 < 0x80,
-                                "{part:?} {state:?} at {d}: corner"
-                            );
+                            assert!(c.get(x, y) >> 24 < 0x80, "{part:?} {state:?} at {d}: corner");
                         }
                         assert_eq!(
                             c.get(w / 2, h / 2) >> 24,
@@ -271,11 +242,7 @@ mod tests {
                 }
                 let n = seen.len();
                 seen.dedup();
-                assert_eq!(
-                    seen.len(),
-                    n,
-                    "{mode:?} at {d}: every tint and state differs"
-                );
+                assert_eq!(seen.len(), n, "{mode:?} at {d}: every tint and state differs");
             }
         }
     }
@@ -304,10 +271,7 @@ mod tests {
                 .flat_map(|y| (0..4).map(move |x| (x, y)))
                 .filter(|&(x, y)| (1..0xFF).contains(&(c.get(x, y) >> 24)))
                 .count();
-            assert!(
-                partial >= 2,
-                "{part:?}: {partial} partial-alpha corner pixels"
-            );
+            assert!(partial >= 2, "{part:?}: {partial} partial-alpha corner pixels");
         }
     }
 
@@ -332,13 +296,7 @@ mod tests {
     fn the_face_fades_down_its_band_and_holds_below() {
         let st = style(&Settings::default());
         let mut c = Canvas::new(4, 200);
-        st.draw(
-            &mut c,
-            Rect::new(0, 0, 4, 200),
-            Part::CalcFace,
-            State::Normal,
-            1,
-        );
+        st.draw(&mut c, Rect::new(0, 0, 4, 200), Part::CalcFace, State::Normal, 1);
         assert_eq!(c.get(1, 0), FACE_TOP.argb(), "the top is EDF4FC");
         assert_eq!(c.get(1, FACE_RAMP), FACE.argb(), "the band ends on D9E4F1");
         assert_eq!(c.get(3, 199), FACE.argb(), "below the band stays D9E4F1");

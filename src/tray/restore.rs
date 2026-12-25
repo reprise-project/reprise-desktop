@@ -74,24 +74,18 @@ pub struct Pending {
 }
 
 pub(super) fn owner(state: &State, item: &TrayItem) -> Option<Owner> {
-    let app = (item.app_id.as_deref())
-        .filter(|_| item.sandboxed)
-        .and_then(|a| state.desktop_id_of(a));
-    let owner = Owner {
-        pid: item.pid.filter(|_| !item.sandboxed),
-        app,
-    };
+    let app =
+        (item.app_id.as_deref()).filter(|_| item.sandboxed).and_then(|a| state.desktop_id_of(a));
+    let owner = Owner { pid: item.pid.filter(|_| !item.sandboxed), app };
     (owner.pid.is_some() || owner.app.is_some()).then_some(owner)
 }
 
 pub(super) fn clicked(state: &mut State, owner: Owner) {
     let before = seen(state, &owner);
-    let timer = state
-        .handle
-        .insert_source(Timer::from_duration(GRACE), |_, _, state| {
-            due(state);
-            TimeoutAction::Drop
-        });
+    let timer = state.handle.insert_source(Timer::from_duration(GRACE), |_, _, state| {
+        due(state);
+        TimeoutAction::Drop
+    });
     let timer = match timer {
         Ok(t) => t,
         Err(e) => {
@@ -104,13 +98,7 @@ pub(super) fn clicked(state: &mut State, owner: Owner) {
         return;
     };
     let input = state.turns.mark();
-    let old = tray.restore.replace(Pending {
-        owner,
-        before,
-        input,
-        asked: false,
-        timer,
-    });
+    let old = tray.restore.replace(Pending { owner, before, input, asked: false, timer });
     if let Some(old) = old {
         state.handle.remove(old.timer);
     }
@@ -118,9 +106,8 @@ pub(super) fn clicked(state: &mut State, owner: Owner) {
 
 /// A client asked to activate window `w`: if it is the clicked program's, that program answered.
 pub(crate) fn asked(state: &mut State, w: WindowId) {
-    let Some(owner) = (state.tray.as_ref())
-        .and_then(|t| t.restore.as_ref())
-        .map(|p| p.owner.clone())
+    let Some(owner) =
+        (state.tray.as_ref()).and_then(|t| t.restore.as_ref()).map(|p| p.owner.clone())
     else {
         return;
     };
@@ -150,10 +137,7 @@ fn due(state: &mut State) {
     let after = seen(state, &p.owner);
     let restore = to_restore(&p.before, &after, p.asked);
     if let Some(w) = restore.filter(|&w| state.keyboard_prompt(w).is_none()) {
-        log::info!(
-            "tray click: pid {:?} showed no window; restoring {w:?}",
-            p.owner.pid
-        );
+        log::info!("tray click: pid {:?} showed no window; restoring {w:?}", p.owner.pid);
         state.bring_up(w);
     }
 }
@@ -178,10 +162,7 @@ fn seen(state: &State, owner: &Owner) -> Seen {
         })
         .collect();
     windows.sort_by_key(|s| s.id.raw());
-    Seen {
-        windows,
-        focused: state.focused,
-    }
+    Seen { windows, focused: state.focused }
 }
 
 #[cfg(test)]
@@ -189,19 +170,11 @@ mod tests {
     use super::*;
 
     fn shown(minimized: bool, minimized_seq: u64) -> Shown {
-        Shown {
-            id: WindowId::next(),
-            minimized,
-            minimized_seq,
-            listed: true,
-        }
+        Shown { id: WindowId::next(), minimized, minimized_seq, listed: true }
     }
 
     fn seen(windows: &[Shown]) -> Seen {
-        Seen {
-            windows: windows.to_vec(),
-            focused: None,
-        }
+        Seen { windows: windows.to_vec(), focused: None }
     }
 
     #[test]
@@ -228,10 +201,7 @@ mod tests {
     fn a_program_that_restored_mapped_or_hid_a_window_is_left_alone() {
         let w = shown(true, 3);
         let before = seen(&[w]);
-        let restored = seen(&[Shown {
-            minimized: false,
-            ..w
-        }]);
+        let restored = seen(&[Shown { minimized: false, ..w }]);
         let mapped = seen(&[w, shown(false, 0)]);
         let hidden = seen(&[]);
         for after in [restored, mapped, hidden] {
@@ -244,10 +214,7 @@ mod tests {
         let (w, open) = (shown(true, 3), shown(false, 0));
         let before = seen(&[w, open]);
         for focused in [Some(open.id), Some(WindowId::next())] {
-            let after = Seen {
-                focused,
-                ..before.clone()
-            };
+            let after = Seen { focused, ..before.clone() };
             assert_eq!(to_restore(&before, &after, false), None, "{focused:?}");
         }
     }
@@ -256,10 +223,7 @@ mod tests {
     fn nothing_comes_back_without_a_minimized_window_with_a_task_button() {
         let open = seen(&[shown(false, 0)]);
         assert_eq!(to_restore(&open, &open, false), None);
-        let elsewhere = seen(&[Shown {
-            listed: false,
-            ..shown(true, 3)
-        }]);
+        let elsewhere = seen(&[Shown { listed: false, ..shown(true, 3) }]);
         assert_eq!(to_restore(&elsewhere, &elsewhere, false), None);
     }
 
@@ -267,10 +231,7 @@ mod tests {
     fn an_item_claims_only_its_own_process_or_sandboxed_app() {
         let app = DesktopId::from_file_name("test.chat.desktop");
         let other = DesktopId::from_file_name("test.other.desktop");
-        let by_pid = Owner {
-            pid: Some(10),
-            app: None,
-        };
+        let by_pid = Owner { pid: Some(10), app: None };
         assert!(by_pid.claims(Some(10), None));
         assert!(!by_pid.claims(Some(11), None));
         assert!(!by_pid.claims(None, other.as_ref()));
@@ -336,12 +297,7 @@ mod tests {
         }
 
         fn item(pid: i32) -> TrayItem {
-            TrayItem {
-                id: "chat".into(),
-                key: "chat".into(),
-                pid: Some(pid),
-                ..Default::default()
-            }
+            TrayItem { id: "chat".into(), key: "chat".into(), pid: Some(pid), ..Default::default() }
         }
 
         fn click(h: &mut Harness, pid: i32) -> String {
@@ -423,11 +379,7 @@ mod tests {
             let (mut h, _app, chat, (_other, busy)) = minimized_behind();
             h.state.win_mut(busy.id).expect("busy").prompt = true;
             click(&mut h, PID);
-            assert_eq!(
-                h.state.focused,
-                Some(busy.id),
-                "the prompt has the keyboard"
-            );
+            assert_eq!(h.state.focused, Some(busy.id), "the prompt has the keyboard");
             wait_out(&mut h);
             assert!(minimized(&h, chat));
             assert_eq!(h.state.focused, Some(busy.id));

@@ -44,12 +44,8 @@ const SIZE_X: i32 = STYLE_X + STYLE_W + GAP;
 const SIZE_W: i32 = 64;
 const BUTTON_X: i32 = SIZE_X + SIZE_W + GAP;
 const GROUP_Y: i32 = LIST_Y + LIST_H + 10;
-const GROUP: Rect = Rect::new(
-    MARGIN,
-    GROUP_Y,
-    SIZE_X + SIZE_W - MARGIN,
-    CLIENT.1 - MARGIN - GROUP_Y,
-);
+const GROUP: Rect =
+    Rect::new(MARGIN, GROUP_Y, SIZE_X + SIZE_W - MARGIN, CLIENT.1 - MARGIN - GROUP_Y);
 const SAMPLE_INSET: (i32, i32, i32, i32) = (8, 16, 8, 8);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,12 +58,7 @@ pub enum Style {
 }
 
 impl Style {
-    pub const ALL: [Style; 4] = [
-        Style::Regular,
-        Style::Italic,
-        Style::Bold,
-        Style::BoldItalic,
-    ];
+    pub const ALL: [Style; 4] = [Style::Regular, Style::Italic, Style::Bold, Style::BoldItalic];
 
     pub fn bold(self) -> bool {
         matches!(self, Style::Bold | Style::BoldItalic)
@@ -104,10 +95,7 @@ fn list(id: &'static str, x: i32, w: i32, items: Vec<String>, at: Option<usize>)
     Item::new(
         id,
         Rect::new(x, LIST_Y, w, LIST_H),
-        Control::ListBox {
-            list: ListBox::new(items, at),
-            icons: Vec::new(),
-        },
+        Control::ListBox { list: ListBox::new(items, at), icons: Vec::new() },
     )
 }
 
@@ -119,21 +107,13 @@ pub fn form(families: &[String], pick: &Pick) -> Form {
 
 /// The family alone, read back with [`family`].
 pub fn family_form(families: &[String], family: &str) -> Form {
-    let pick = Pick {
-        family: family.to_string(),
-        style: Style::Regular,
-        size: SIZES[0],
-    };
+    let pick = Pick { family: family.to_string(), style: Style::Regular, size: SIZES[0] };
     build(families, &pick, Fields::Family)
 }
 
 /// Without a style, which [`pick`] then reads as Regular.
 pub fn size_form(families: &[String], family: &str, size: u32) -> Form {
-    let pick = Pick {
-        family: family.to_string(),
-        style: Style::Regular,
-        size,
-    };
+    let pick = Pick { family: family.to_string(), style: Style::Regular, size };
     build(families, &pick, Fields::FamilySize)
 }
 
@@ -180,13 +160,7 @@ fn build(families: &[String], pick: &Pick, fields: Fields) -> Form {
         ]);
     }
     items.extend([
-        Item::button(
-            OK,
-            Rect::new(BUTTON_X, EDIT_Y, BUTTON_W, BUTTON_H),
-            &tr!("ok"),
-            true,
-            true,
-        ),
+        Item::button(OK, Rect::new(BUTTON_X, EDIT_Y, BUTTON_W, BUTTON_H), &tr!("ok"), true, true),
         Item::button(
             CANCEL,
             Rect::new(BUTTON_X, EDIT_Y + BUTTON_H + 6, BUTTON_W, BUTTON_H),
@@ -240,9 +214,7 @@ fn row_for(f: &Form, id: &str, typed: &str) -> Option<usize> {
         return None;
     }
     let names = || list.items.iter().map(|n| n.to_lowercase());
-    names()
-        .position(|n| n == typed)
-        .or_else(|| names().position(|n| n.starts_with(&typed)))
+    names().position(|n| n == typed).or_else(|| names().position(|n| n.starts_with(&typed)))
 }
 
 /// Keeps a field and its list agreeing after `ev`: a row picked fills the field, typed text picks
@@ -286,11 +258,7 @@ pub fn pick(f: &Form) -> Option<Pick> {
     let family = row_text(f, FAMILY_LIST)?;
     let style = selected(f, STYLE_LIST).map_or(Style::Regular, |i| Style::ALL[i]);
     let size = size(f)?;
-    Some(Pick {
-        family,
-        style,
-        size,
-    })
+    Some(Pick { family, style, size })
 }
 
 /// None when the field holds no whole number in `1..=MAX_PT`.
@@ -315,12 +283,7 @@ pub struct Sample<'a> {
 fn sample_rect(f: &Form) -> Option<Rect> {
     let g = f.rect(SAMPLE)?;
     let (l, t, r, b) = SAMPLE_INSET;
-    Some(Rect::new(
-        g.x + l,
-        g.y + t,
-        g.width - l - r,
-        g.height - t - b,
-    ))
+    Some(Rect::new(g.x + l, g.y + t, g.width - l - r, g.height - t - b))
 }
 
 /// The form, then [`SAMPLE_TEXT`] in `sample`, cut to the Sample group.
@@ -351,11 +314,7 @@ pub fn access(
 ) -> Option<NodeId> {
     let focus = f.access(tree, parent, text, px);
     if let Some(r) = sample_rect(f) {
-        tree.push(
-            parent,
-            SAMPLE_TEXT,
-            access::titled(Role::Image, r, SAMPLE_TEXT),
-        );
+        tree.push(parent, SAMPLE_TEXT, access::titled(Role::Image, r, SAMPLE_TEXT));
     }
     focus
 }
@@ -383,11 +342,7 @@ mod tests {
     }
 
     fn tahoma(style: Style, size: u32) -> Pick {
-        Pick {
-            family: "Tahoma".into(),
-            style,
-            size,
-        }
+        Pick { family: "Tahoma".into(), style, size }
     }
 
     #[test]
@@ -421,11 +376,7 @@ mod tests {
 
         f.show_edit_text(SIZE, "13");
         follow(&mut f, &form::Event::Changed(SIZE));
-        assert_eq!(
-            super::pick(&f).map(|p| p.size),
-            Some(13),
-            "a size not listed"
-        );
+        assert_eq!(super::pick(&f).map(|p| p.size), Some(13), "a size not listed");
         assert_eq!(selected(&f, SIZE_LIST), None);
         f.show_edit_text(SIZE, "0");
         follow(&mut f, &form::Event::Changed(SIZE));
@@ -484,21 +435,13 @@ mod tests {
         for id in [STYLE, STYLE_LIST] {
             assert!(f.item(id).is_none(), "{id} is not there");
         }
-        let lucida = Pick {
-            family: "Lucida Console".into(),
-            style: Style::Regular,
-            size: 12,
-        };
+        let lucida = Pick { family: "Lucida Console".into(), style: Style::Regular, size: 12 };
         assert_eq!(pick(&f), Some(lucida));
         f.show_edit_text(SIZE, "14");
         follow(&mut f, &form::Event::Changed(SIZE));
         assert_eq!(pick(&f).map(|p| p.size), Some(14));
         let wide = f.item(FAMILY_LIST).unwrap().rect.width;
-        assert_eq!(
-            wide,
-            STYLE_X + STYLE_W - MARGIN,
-            "the list takes the style's room"
-        );
+        assert_eq!(wide, STYLE_X + STYLE_W - MARGIN, "the list takes the style's room");
     }
 
     #[test]
@@ -527,10 +470,7 @@ mod tests {
     #[test]
     fn the_dialog_fits_its_text_under_every_interface() {
         let over = interfaces::form_overflows(|_, _, _| {
-            vec![(
-                "Font".into(),
-                form(&families(), &tahoma(Style::BoldItalic, 10)),
-            )]
+            vec![("Font".into(), form(&families(), &tahoma(Style::BoldItalic, 10)))]
         });
         assert!(over.is_empty(), "{}", over.join("\n"));
     }
@@ -539,15 +479,9 @@ mod tests {
 
     fn looks() -> Vec<(String, Theme)> {
         let mut out = vec![("Classic".to_string(), Theme::default())];
-        out.push((
-            "Blue".to_string(),
-            interfaces::blue_theme(crate::blue::Variant::ALL[0]),
-        ));
+        out.push(("Blue".to_string(), interfaces::blue_theme(crate::blue::Variant::ALL[0])));
         for mode in [crate::glass::Mode::Light, crate::glass::Mode::Dark] {
-            let g = crate::glass::Settings {
-                mode,
-                ..Default::default()
-            };
+            let g = crate::glass::Settings { mode, ..Default::default() };
             let t = interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
             out.push((format!("Glass {mode:?}"), t));
         }
@@ -565,11 +499,8 @@ mod tests {
         let f = form(&families(), pick);
         let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
         c.fill_rect(c.bounds(), p.cs.button_face);
-        let sample = Sample {
-            text: sample_text,
-            bold: pick.style.bold(),
-            px: px(pick.size) * s as u32,
-        };
+        let sample =
+            Sample { text: sample_text, bold: pick.style.bold(), px: px(pick.size) * s as u32 };
         draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
         c
     }
@@ -580,21 +511,14 @@ mod tests {
         let classic = Theme::default();
         let face = classic.paint().cs.button_face.argb();
         let (l, t, r, b) = SAMPLE_INSET;
-        let room = Rect::new(
-            GROUP.x + l,
-            GROUP.y + t,
-            GROUP.width - l - r,
-            GROUP.height - t - b,
-        );
+        let room = Rect::new(GROUP.x + l, GROUP.y + t, GROUP.width - l - r, GROUP.height - t - b);
         // The leftmost and rightmost columns holding ink in the sample's room.
         let span = |c: &Canvas| {
             let inked = |x: i32| {
                 (room.y..room.y + room.height)
                     .any(|y| c.pixels[(y * c.width as i32 + x) as usize] != face)
             };
-            let cols: Vec<i32> = (room.x..room.x + room.width)
-                .filter(|&x| inked(x))
-                .collect();
+            let cols: Vec<i32> = (room.x..room.x + room.width).filter(|&x| inked(x)).collect();
             cols.last().copied().unwrap_or(0) - cols.first().copied().unwrap_or(0)
         };
         let regular = span(&drawn(&classic, &tahoma(Style::Regular, 24), 1));
@@ -640,11 +564,7 @@ mod tests {
                 let f = family_form(&families(), "Tahoma");
                 let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
                 c.fill_rect(c.bounds(), p.cs.button_face);
-                let sample = Sample {
-                    text: &text,
-                    bold: false,
-                    px: px(10) * s as u32,
-                };
+                let sample = Sample { text: &text, bold: false, px: px(10) * s as u32 };
                 draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
                 got.push((format!("{name} {s}"), fnv(&c)));
             }
@@ -664,11 +584,7 @@ mod tests {
                 let f = size_form(&families(), "Tahoma", 12);
                 let mut c = Canvas::new((CLIENT.0 * s) as u32, (CLIENT.1 * s) as u32);
                 c.fill_rect(c.bounds(), p.cs.button_face);
-                let sample = Sample {
-                    text: &text,
-                    bold: false,
-                    px: px(12) * s as u32,
-                };
+                let sample = Sample { text: &text, bold: false, px: px(12) * s as u32 };
                 draw(&mut c, &text, &p, &f, theme.fonts.size_px, &sample);
                 got.push((format!("{name} {s}"), fnv(&c)));
             }

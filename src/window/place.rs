@@ -60,18 +60,11 @@ pub fn top_right_cascade(
     area: Rect,
     m: &Metrics,
 ) -> (i32, i32) {
-    let first = (
-        area.right() - m.cascade_origin - size.0,
-        area.y + m.cascade_origin,
-    );
+    let first = (area.right() - m.cascade_origin - size.0, area.y + m.cascade_origin);
     let Some((x, y)) = prev.map(|(x, y)| (x - m.cascade_step, y + m.cascade_step)) else {
         return keep_inside(first, size, area);
     };
-    if x < area.x || y + size.1 > area.bottom() {
-        keep_inside(first, size, area)
-    } else {
-        (x, y)
-    }
+    if x < area.x || y + size.1 > area.bottom() { keep_inside(first, size, area) } else { (x, y) }
 }
 
 pub fn keep_inside(origin: (i32, i32), size: (i32, i32), area: Rect) -> (i32, i32) {
@@ -83,9 +76,7 @@ pub fn keep_inside(origin: (i32, i32), size: (i32, i32), area: Rect) -> (i32, i3
 /// The first of `outputs` (each a layout box and what else the caller pairs with it) that a
 /// kept frame's title bar `bar` lands on.
 pub fn landing<T>(bar: Rect, outputs: &[(Rect, T)]) -> Option<&(Rect, T)> {
-    outputs
-        .iter()
-        .find(|(b, _)| b.width > 0 && bar.intersects(*b))
+    outputs.iter().find(|(b, _)| b.width > 0 && bar.intersects(*b))
 }
 
 pub fn below_top_bar(y: i32, p: &crate::barplace::BarPlacement) -> i32 {
@@ -100,10 +91,7 @@ pub fn rect_below_top_bar(r: Rect, p: &crate::barplace::BarPlacement) -> Rect {
 }
 
 pub fn fit_size(size: (i32, i32), area: Rect) -> (i32, i32) {
-    (
-        size.0.min(area.width).max(1),
-        size.1.min(area.height).max(1),
-    )
+    (size.0.min(area.width).max(1), size.1.min(area.height).max(1))
 }
 
 /// The largest client a normal window of `chrome` has in `area`: the xdg-toplevel bounds.
@@ -140,13 +128,9 @@ pub fn first_configure_size(
     let maximizable = chrome.buttons.has(CaptionButton::Maximize);
     match want.state {
         Some(WindowState::Fullscreen) => Some((screen.width, screen.height)),
-        Some(WindowState::Maximized) if maximizable => Some(FrameGeometry::client_size_for_total(
-            m,
-            area.width,
-            area.height,
-            true,
-            chrome,
-        )),
+        Some(WindowState::Maximized) if maximizable => {
+            Some(FrameGeometry::client_size_for_total(m, area.width, area.height, true, chrome))
+        }
         Some(WindowState::Maximized) if !resizable => {
             let most = area_client(m, area, chrome);
             Some((limits.min.0.min(most.0), limits.min.1.min(most.1)))

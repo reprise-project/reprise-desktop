@@ -17,9 +17,7 @@ const BUTTON_IDS: [&str; 3] = ["btn0", "btn1", "btn2"];
 
 /// Panics past the third: a box has at most three (Yes / No / Cancel).
 pub fn button_id(i: usize) -> &'static str {
-    BUTTON_IDS
-        .get(i)
-        .unwrap_or_else(|| panic!("a box has at most three buttons, not {}", i + 1))
+    BUTTON_IDS.get(i).unwrap_or_else(|| panic!("a box has at most three buttons, not {}", i + 1))
 }
 
 /// Right margin after the text, and the left one without an icon.
@@ -147,11 +145,7 @@ fn extra_h(f: &Fields, n: usize) -> i32 {
 /// The text column's left edge at 100%, and how many px past it the text starts at any text size:
 /// the icon and its gap keep their size.
 fn text_x(f: &Fields) -> (i32, i32) {
-    if f.icon.is_some() {
-        (ICON_XY.0, ICON + ICON_GAP)
-    } else {
-        (MARGIN_X, 0)
-    }
+    if f.icon.is_some() { (ICON_XY.0, ICON + ICON_GAP) } else { (MARGIN_X, 0) }
 }
 
 /// At 100%, level with the first line's centre.
@@ -194,18 +188,11 @@ pub fn alert(tree: &mut crate::access::Tree) {
 pub fn client(f: &Fields, text: &TextRenderer, px: u32, u: TextUnits) -> (i32, i32) {
     let lines = lines(f, text, px, u);
     let body = text.lang_of(&f.text);
-    let widest = lines
-        .iter()
-        .map(|l| body.ink_reach(l, false, px))
-        .max()
-        .unwrap_or(0);
+    let widest = lines.iter().map(|l| body.ink_reach(l, false, px)).max().unwrap_or(0);
     let (tx, step) = text_x(f);
     let msg = u.design(u.len(tx) + step + widest) + MARGIN_X;
     let row = MARGIN_X * 2 + button_row_w(&button_ws(f, text, px, u));
-    (
-        msg.max(row).max(MIN_W).max(u.design(f.min_w)),
-        CLIENT_H + extra_h(f, lines.len()),
-    )
+    (msg.max(row).max(MIN_W).max(u.design(f.min_w)), CLIENT_H + extra_h(f, lines.len()))
 }
 
 /// Panics on a fourth button, through [`button_id`].
@@ -298,10 +285,7 @@ mod tests {
         };
         assert_eq!(
             crate::text::split_mnemonic(label),
-            (
-                "Are you sure you want to delete 'R&D notes.txt'?".to_string(),
-                None
-            )
+            ("Are you sure you want to delete 'R&D notes.txt'?".to_string(), None)
         );
     }
 
@@ -312,17 +296,11 @@ mod tests {
         let mut tall = notfound();
         tall.min_text_h = Some(FOLDER_TEXT_H);
         let plain_h = client(&notfound(), &text, px, TextUnits::ONE).1;
-        assert_eq!(
-            client(&tall, &text, px, TextUnits::ONE).1,
-            plain_h + FOLDER_TEXT_H - LINE_H
-        );
+        assert_eq!(client(&tall, &text, px, TextUnits::ONE).1, plain_h + FOLDER_TEXT_H - LINE_H);
         let f = form(&tall, &text, px, TextUnits::ONE);
         let row = f.item("text").expect("the text row exists");
         assert_eq!(row.rect.height, FOLDER_TEXT_H);
-        assert!(
-            matches!(row.control, Control::Lines(_)),
-            "a reserved height top-aligns its rows"
-        );
+        assert!(matches!(row.control, Control::Lines(_)), "a reserved height top-aligns its rows");
         assert_eq!(
             f.item(OK).expect("the OK button exists").rect.y,
             BUTTON_Y + FOLDER_TEXT_H - LINE_H
@@ -357,10 +335,7 @@ mod tests {
                     let theme = crate::interfaces::theme_for(i).with_text_size(pct);
                     let (u, px) = (theme.text, theme.fonts.size_px);
                     for t in texts {
-                        let f = Fields {
-                            text: t.into(),
-                            ..notfound()
-                        };
+                        let f = Fields { text: t.into(), ..notfound() };
                         let (w, h) = u.size(client(&f, &text, px, u));
                         let box_ = form(&f, &text, px, u);
                         for s in [1, 2] {
@@ -455,10 +430,7 @@ mod tests {
         assert_eq!(r(1).y, r(2).y);
         assert_eq!(r(1).x - r(0).right(), crate::classic::widgets::BUTTON_GAP);
         assert_eq!(r(2).x - r(1).right(), crate::classic::widgets::BUTTON_GAP);
-        assert_eq!(
-            f.default_button().map(|i| f.items[i].id),
-            Some(button_id(0))
-        );
+        assert_eq!(f.default_button().map(|i| f.items[i].id), Some(button_id(0)));
     }
 
     #[test]
@@ -515,11 +487,7 @@ mod tests {
         two.text =
             "The text in the Untitled file has changed.\nDo you want to save the changes?".into();
         let (_, two_h) = client(&two, &text, px, TextUnits::ONE);
-        assert_eq!(
-            two_h,
-            one_h + SECOND_LINE_DELTA,
-            "one extra line, one extra row of height"
-        );
+        assert_eq!(two_h, one_h + SECOND_LINE_DELTA, "one extra line, one extra row of height");
         let f = form(&two, &text, px, TextUnits::ONE);
         match &f.item("text").expect("the text row exists").control {
             Control::Lines(lines) => assert_eq!(
@@ -561,10 +529,7 @@ mod tests {
         assert!(with.item("icon").is_some());
         assert!(without.item("icon").is_none());
         let tx = |f: &Form| f.rect("text").expect("the text row exists").x;
-        assert!(
-            tx(&without) < tx(&with),
-            "the text moves left without an icon"
-        );
+        assert!(tx(&without) < tx(&with), "the text moves left without an icon");
     }
 
     #[test]
@@ -585,10 +550,7 @@ mod tests {
                 "{pct}%: the line ends a margin inside {w}"
             );
             let ok = form.rect(OK).unwrap();
-            assert!(
-                ok.right() <= w && ok.bottom() <= h,
-                "{pct}%: OK inside {w}x{h}"
-            );
+            assert!(ok.right() <= w && ok.bottom() <= h, "{pct}%: OK inside {w}x{h}");
             assert_eq!(ok.height, u.len(64 + BUTTON_H) - u.len(64));
         }
     }
@@ -615,10 +577,7 @@ mod tests {
             assert_eq!(h, one_h + (lines.len() as i32 - 1) * LINE_H);
             let row = form.rect("text").unwrap();
             for l in lines {
-                assert!(
-                    text.measure(l, false, px) <= row.width,
-                    "{pct}%: {l:?} fits"
-                );
+                assert!(text.measure(l, false, px) <= row.width, "{pct}%: {l:?} fits");
             }
             let ok = form.item(OK).unwrap().rect;
             assert_eq!(ok.x, (w - ok.width) / 2, "{pct}%: OK centres in the box");
@@ -651,16 +610,9 @@ mod tests {
                             .collect();
                         let said = Message::list(&names, 0)
                             .within(|items| format!("These items were not copied:\n\n{items}"));
-                        let whole = Fields {
-                            text: said.text,
-                            lists: said.lists,
-                            max_w,
-                            ..notfound()
-                        };
-                        let f = Fields {
-                            max_h,
-                            ..whole.clone()
-                        };
+                        let whole =
+                            Fields { text: said.text, lists: said.lists, max_w, ..notfound() };
+                        let f = Fields { max_h, ..whole.clone() };
                         let (w, h) = u.size(client(&f, &text, px, u));
                         assert!(w <= max_w && h <= max_h, "{at}: {w}x{h} in {max_w}x{max_h}");
                         let built = form(&f, &text, px, u);
@@ -731,10 +683,7 @@ mod tests {
         let (text, px) = rend();
         let u = TextUnits::ONE;
         for screen in [0, 1920] {
-            let short = Fields {
-                max_w: screen,
-                ..notfound()
-            };
+            let short = Fields { max_w: screen, ..notfound() };
             let (tx, step) = text_x(&short);
             let natural = tx + step + text.measure(&short.text, false, px) + MARGIN_X;
             assert_eq!(client(&short, &text, px, u).0, natural.max(MIN_W));
@@ -742,11 +691,7 @@ mod tests {
                 form(&short, &text, px, u).item("text").unwrap().control,
                 Control::Label { .. }
             ));
-            let long = Fields {
-                text: needles(),
-                max_w: screen,
-                ..notfound()
-            };
+            let long = Fields { text: needles(), max_w: screen, ..notfound() };
             let w = client(&long, &text, px, u).0;
             assert!(w <= WRAP_W, "screen {screen}: {w} wraps at {WRAP_W}");
             let laid = form(&long, &text, px, u);
@@ -764,21 +709,14 @@ mod tests {
             let theme = Theme::default().with_form_text(pct);
             let (u, px) = (theme.text, theme.fonts.size_px);
             let cap = u.len(WRAP_W);
-            let mut f = Fields {
-                text: needles(),
-                ..notfound()
-            };
+            let mut f = Fields { text: needles(), ..notfound() };
             let drawn = |f: &Fields| u.size(client(f, &text, px, u)).0;
             let w = drawn(&f);
             assert!(w <= cap, "{pct}%: {w} wraps at {cap}");
             assert!(w > cap * 3 / 4, "{pct}%: {w} fills most of {cap}");
             f.max_w = cap / 2;
             let w = drawn(&f);
-            assert!(
-                w <= cap / 2,
-                "{pct}%: {w} wraps at the screen's {}",
-                cap / 2
-            );
+            assert!(w <= cap / 2, "{pct}%: {w} wraps at the screen's {}", cap / 2);
         }
     }
 
@@ -793,11 +731,7 @@ mod tests {
             let icon = form.rect("icon").unwrap();
             let line = form.rect("text").unwrap();
             assert_eq!((icon.x, icon.y), expected_icon, "{pct}%: the icon's place");
-            assert_eq!(
-                (icon.width, icon.height),
-                (32, 32),
-                "{pct}%: the icon's size"
-            );
+            assert_eq!((icon.width, icon.height), (32, 32), "{pct}%: the icon's size");
             assert_eq!(line.x - icon.right(), 19, "{pct}%: the icon-to-text gap");
             let (icon_mid, line_mid) = (icon.y + icon.height / 2, line.y + line.height / 2);
             assert!(
@@ -809,11 +743,7 @@ mod tests {
 
     fn delete_account() -> Fields {
         Fields {
-            buttons: vec![
-                "&Delete Files".into(),
-                "&Keep Files".into(),
-                "Cancel".into(),
-            ],
+            buttons: vec!["&Delete Files".into(), "&Keep Files".into(), "Cancel".into()],
             default: 2,
             shield: [true, true, false],
             ..notfound()
@@ -829,19 +759,12 @@ mod tests {
             let it = f.item(button_id(i)).expect("the button");
             assert!(it.shield, "{label} wears the shield");
             let need = text.measure(label, false, px) + 2 * BUTTON_PAD + SHIELD_LEAD;
-            assert!(
-                it.rect.width >= need,
-                "{label}: {} holds {need}",
-                it.rect.width
-            );
+            assert!(it.rect.width >= need, "{label}: {} holds {need}", it.rect.width);
         }
         let cancel = f.item(button_id(2)).expect("Cancel");
         assert!(!cancel.shield);
         assert_eq!(cancel.rect.width, BUTTON_W);
-        let plain = Fields {
-            shield: [false; 3],
-            ..delete_account()
-        };
+        let plain = Fields { shield: [false; 3], ..delete_account() };
         assert!(client(&delete_account(), &text, px, u).0 > client(&plain, &text, px, u).0);
     }
 
@@ -870,16 +793,10 @@ mod tests {
         use crate::glass::{Mode, Settings};
         use crate::interface::Interface;
         use crate::interfaces::{theme_for, theme_with};
-        let dark = Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        };
+        let dark = Settings { mode: Mode::Dark, ..Settings::default() };
         vec![
             ("glass", theme_for(Interface::Glass)),
-            (
-                "glass dark",
-                theme_with(Interface::Glass, Default::default(), false, &dark),
-            ),
+            ("glass dark", theme_with(Interface::Glass, Default::default(), false, &dark)),
             ("classic", theme_for(Interface::Classic)),
             ("blue", theme_for(Interface::Blue)),
         ]

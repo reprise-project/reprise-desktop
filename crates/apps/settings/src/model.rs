@@ -523,18 +523,12 @@ impl Settings {
                 reprisefs::program::ScriptEnd::parse,
                 &c.script_terminal,
             ),
-            script_open: named(
-                SCRIPT_OPENS,
-                reprisefs::program::ScriptOpen::parse,
-                &c.script_open,
-            ),
+            script_open: named(SCRIPT_OPENS, reprisefs::program::ScriptOpen::parse, &c.script_open),
             confirm_scripts: c.confirm_scripts,
             task_manager: c.task_manager.clone().unwrap_or_default(),
             startmenu_banner: c.startmenu_banner.clone(),
             startmenu_style: named(STARTMENU_STYLES, StartMenuStyle::parse, &c.startmenu_style),
-            startmenu_places: (c.startmenu_places.iter())
-                .map(|p| p.name().into())
-                .collect(),
+            startmenu_places: (c.startmenu_places.iter()).map(|p| p.name().into()).collect(),
             startmenu_power: named(
                 STARTMENU_POWERS,
                 reprisekit::startpanel::PowerButton::from_name,

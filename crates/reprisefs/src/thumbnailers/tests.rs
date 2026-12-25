@@ -10,8 +10,7 @@ fn png(w: u32, h: u32) -> Vec<u8> {
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut wr = enc.write_header().unwrap();
-    wr.write_image_data(&vec![0x80; (w * h * 4) as usize])
-        .unwrap();
+    wr.write_image_data(&vec![0x80; (w * h * 4) as usize]).unwrap();
     wr.finish().unwrap();
     out
 }
@@ -33,18 +32,11 @@ fn runner(dir: &Path, deadline: Duration) -> Runner {
 #[test]
 fn exec_splits_without_a_shell_and_substitutes_the_field_codes() {
     let t = Thumbnailer::parse(
-        &entry(
-            r#"thumb -s %s --uri=%u "%i" %o 100%% %f "a \"b\" $HOME;`x`""#,
-            "application/pdf;",
-        ),
+        &entry(r#"thumb -s %s --uri=%u "%i" %o 100%% %f "a \"b\" $HOME;`x`""#, "application/pdf;"),
         "t",
     )
     .unwrap();
-    let argv = t.argv(
-        Path::new("/home/u/My Docs/a#1.pdf"),
-        Path::new("/run/out.png"),
-        256,
-    );
+    let argv = t.argv(Path::new("/home/u/My Docs/a#1.pdf"), Path::new("/run/out.png"), 256);
     assert_eq!(
         argv,
         [
@@ -75,55 +67,25 @@ fn an_exact_type_beats_a_wildcard_and_an_earlier_folder_wins() {
     let home = tempfile::tempdir().unwrap();
     let sys = tempfile::tempdir().unwrap();
     let w = |dir: &Path, name: &str, text: String| std::fs::write(dir.join(name), text).unwrap();
-    w(
-        sys.path(),
-        "evince.thumbnailer",
-        entry("evince %i %o", "application/pdf;"),
-    );
-    w(
-        sys.path(),
-        "anyvideo.thumbnailer",
-        entry("vid %i %o", "video/*;"),
-    );
-    w(
-        sys.path(),
-        "mp4.thumbnailer",
-        entry("mp4 %i %o", "video/mp4;"),
-    );
-    w(
-        sys.path(),
-        "fonts.thumbnailer",
-        entry("sysfont %i %o", "font/ttf;"),
-    );
-    w(
-        home.path(),
-        "fonts.thumbnailer",
-        entry("myfont %i %o", "font/otf;"),
-    );
-    w(
-        home.path(),
-        "b.thumbnailer",
-        entry("mine %i %o", "application/pdf;"),
-    );
+    w(sys.path(), "evince.thumbnailer", entry("evince %i %o", "application/pdf;"));
+    w(sys.path(), "anyvideo.thumbnailer", entry("vid %i %o", "video/*;"));
+    w(sys.path(), "mp4.thumbnailer", entry("mp4 %i %o", "video/mp4;"));
+    w(sys.path(), "fonts.thumbnailer", entry("sysfont %i %o", "font/ttf;"));
+    w(home.path(), "fonts.thumbnailer", entry("myfont %i %o", "font/otf;"));
+    w(home.path(), "b.thumbnailer", entry("mine %i %o", "application/pdf;"));
     w(
         sys.path(),
         "reprise-docview.thumbnailer",
         entry("ours %i %o", "application/pdf;application/x-ours;"),
     );
-    w(
-        sys.path(),
-        "papers.thumbnailer",
-        entry("papers %i %o", "application/x-ours;"),
-    );
+    w(sys.path(), "papers.thumbnailer", entry("papers %i %o", "application/x-ours;"));
     w(home.path(), "gone.thumbnailer", {
         "[Thumbnailer Entry]\nTryExec=/nonexistent/x\nExec=x %i\nMimeType=image/x-xcf;\n".into()
     });
     w(home.path(), "notes.txt", entry("no %i", "text/plain;"));
     let all = Thumbnailers::load(&[home.path().into(), sys.path().into()]);
-    let program = |mime: &str| {
-        all.for_mime(mime)
-            .map(|t| crate::apps::exec_argv(&t.exec)[0].clone())
-    };
+    let program =
+        |mime: &str| all.for_mime(mime).map(|t| crate::apps::exec_argv(&t.exec)[0].clone());
     assert_eq!(program("application/pdf").as_deref(), Some("mine"));
     assert_eq!(
         program("application/x-ours").as_deref(),
@@ -133,11 +95,7 @@ fn an_exact_type_beats_a_wildcard_and_an_earlier_folder_wins() {
     assert_eq!(program("video/mp4").as_deref(), Some("mp4"));
     assert_eq!(program("VIDEO/WEBM").as_deref(), Some("vid"));
     assert_eq!(program("font/otf").as_deref(), Some("myfont"));
-    assert_eq!(
-        program("font/ttf"),
-        None,
-        "the user's fonts.thumbnailer hides it"
-    );
+    assert_eq!(program("font/ttf"), None, "the user's fonts.thumbnailer hides it");
     assert_eq!(program("image/x-xcf"), None, "its TryExec is not installed");
     assert_eq!(program("text/plain"), None);
 }
@@ -191,10 +149,7 @@ fn no_png_a_bad_png_or_a_failing_exit_is_a_failure() {
         let fake = script(dir.path(), name, &body);
         let t =
             Thumbnailer::parse(&entry(&format!("{} %i %o", fake.display()), "a/b"), name).unwrap();
-        assert!(
-            matches!(r.run(&t, &input, 128), Err(RunError::Failed(_))),
-            "{name}"
-        );
+        assert!(matches!(r.run(&t, &input, 128), Err(RunError::Failed(_))), "{name}");
     }
 }
 
@@ -216,15 +171,8 @@ fn past_the_deadline_the_whole_process_group_is_killed() {
         assert!(deadline < DEADLINE, "the script never started its sleep");
         let r = runner(dir.path(), deadline);
         let asked = Instant::now();
-        assert_eq!(
-            r.run(&t, Path::new("/home/u/a.mp4"), 128),
-            Err(RunError::TimedOut)
-        );
-        assert!(
-            asked.elapsed() < deadline + Duration::from_secs(3),
-            "{:?}",
-            asked.elapsed()
-        );
+        assert_eq!(r.run(&t, Path::new("/home/u/a.mp4"), 128), Err(RunError::TimedOut));
+        assert!(asked.elapsed() < deadline + Duration::from_secs(3), "{:?}", asked.elapsed());
         let written = std::fs::read_to_string(&pid_file).ok();
         if let Some(pid) = written.and_then(|p| p.trim().parse().ok()) {
             break pid;
@@ -243,10 +191,7 @@ fn past_the_deadline_the_whole_process_group_is_killed() {
         }
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert!(
-        gone,
-        "the backgrounded sleep {pid} is killed with its group"
-    );
+    assert!(gone, "the backgrounded sleep {pid} is killed with its group");
 }
 
 #[test]
@@ -263,17 +208,11 @@ fn with_every_slot_taken_nothing_runs() {
         })
         .collect();
     let r = runner(dir.path(), Duration::from_millis(200));
-    assert_eq!(
-        r.run(&t, Path::new("/home/u/a.pdf"), 128),
-        Err(RunError::Busy)
-    );
+    assert_eq!(r.run(&t, Path::new("/home/u/a.pdf"), 128), Err(RunError::Busy));
     assert!(!ran.exists());
     drop(held);
     let r = runner(dir.path(), PLENTY);
-    assert!(matches!(
-        r.run(&t, Path::new("/home/u/a.pdf"), 128),
-        Err(RunError::Failed(_))
-    ));
+    assert!(matches!(r.run(&t, Path::new("/home/u/a.pdf"), 128), Err(RunError::Failed(_))));
     assert!(ran.exists(), "it runs once a slot frees");
 }
 
@@ -291,24 +230,10 @@ fn jailed(dir: &Path, deadline: Duration) -> Option<Runner> {
             .status()
             .is_ok_and(|s| s.success())
     };
-    let bw = [
-        bwrap.as_os_str(),
-        "--ro-bind".as_ref(),
-        "/".as_ref(),
-        "/".as_ref(),
-    ];
-    let scope = [
-        systemd_run.as_os_str(),
-        "--user".as_ref(),
-        "--scope".as_ref(),
-    ];
-    let ok = runs(
-        &[
-            &bw[..],
-            &["--unshare-all".as_ref(), "/usr/bin/true".as_ref()],
-        ]
-        .concat(),
-    ) && runs(&[&scope[..], &["--quiet".as_ref(), "/usr/bin/true".as_ref()]].concat());
+    let bw = [bwrap.as_os_str(), "--ro-bind".as_ref(), "/".as_ref(), "/".as_ref()];
+    let scope = [systemd_run.as_os_str(), "--user".as_ref(), "--scope".as_ref()];
+    let ok = runs(&[&bw[..], &["--unshare-all".as_ref(), "/usr/bin/true".as_ref()]].concat())
+        && runs(&[&scope[..], &["--quiet".as_ref(), "/usr/bin/true".as_ref()]].concat());
     ok.then(|| Runner::new(dir, deadline, jail))
 }
 
@@ -390,10 +315,7 @@ fn a_jail_probe_that_times_out_is_tried_again_at_the_next_run() {
     assert!(!ran.exists());
     r.deadline = PLENTY;
     assert!(matches!(r.run(&t, &input, 128), Err(RunError::Failed(_))));
-    assert!(
-        ran.exists(),
-        "the second run probes again and runs the thumbnailer"
-    );
+    assert!(ran.exists(), "the second run probes again and runs the thumbnailer");
 }
 
 #[test]
@@ -420,59 +342,35 @@ fn a_file_the_jail_cannot_bind_is_not_marked_failed_and_a_failing_thumbnailer_is
     for p in [&unbindable, &plain] {
         std::fs::write(p, b"%PDF").unwrap();
     }
-    assert!(matches!(
-        r.run(&t, &unbindable, 128),
-        Err(RunError::NoJail(_))
-    ));
+    assert!(matches!(r.run(&t, &unbindable, 128), Err(RunError::NoJail(_))));
     assert!(matches!(r.run(&t, &plain, 128), Err(RunError::Failed(_))));
 }
 
 #[test]
 fn the_jail_shares_only_the_system_the_input_and_the_scratch_folder() {
-    let jail = Jail::Bwrap {
-        bwrap: "/usr/bin/bwrap".into(),
-        systemd_run: "/usr/bin/systemd-run".into(),
-    };
+    let jail =
+        Jail::Bwrap { bwrap: "/usr/bin/bwrap".into(), systemd_run: "/usr/bin/systemd-run".into() };
     let (input, scratch) = ("/home/u/Videos/a.mp4", "/run/user/1000/reprise-thumb-1");
     let helper = "/home/u/build/reprise-decode";
     let helpers = [helper.into(), "/usr/bin/reprise-decode".into()];
-    let argv = jail
-        .wrap(
-            vec!["true".into()],
-            &helpers,
-            Path::new(input),
-            Path::new(scratch),
-        )
-        .unwrap();
+    let argv =
+        jail.wrap(vec!["true".into()], &helpers, Path::new(input), Path::new(scratch)).unwrap();
     let args: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
-    for flag in [
-        "--unshare-all",
-        "--die-with-parent",
-        "--new-session",
-        "--clearenv",
-    ] {
+    for flag in ["--unshare-all", "--die-with-parent", "--new-session", "--clearenv"] {
         assert!(args.contains(&flag), "{flag}");
     }
     let after = |flag: &str| -> Vec<&str> {
-        (args.windows(2).filter(|w| w[0] == flag))
-            .map(|w| w[1])
-            .collect()
+        (args.windows(2).filter(|w| w[0] == flag)).map(|w| w[1]).collect()
     };
     assert_eq!(after("--bind"), [scratch], "the one writable bind");
     let system = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/lib32"];
     let bound = after("--ro-bind");
     assert!(bound.contains(&helper), "a helper outside /usr: {bound:?}");
     for from in bound {
-        assert!(
-            from == input || from == helper || system.contains(&from),
-            "{from}"
-        );
+        assert!(from == input || from == helper || system.contains(&from), "{from}");
     }
     let tried = after("--ro-bind-try");
-    assert!(
-        tried.contains(&"/opt"),
-        "programs installed in /opt: {tried:?}"
-    );
+    assert!(tried.contains(&"/opt"), "programs installed in /opt: {tried:?}");
     for from in tried {
         assert!(
             from.starts_with("/etc/") || ["/opt", "/var/cache/fontconfig"].contains(&from),
@@ -480,14 +378,8 @@ fn the_jail_shares_only_the_system_the_input_and_the_scratch_folder() {
         );
     }
     let set = after("--setenv");
-    assert!(
-        set.iter()
-            .all(|v| ["PATH", "HOME", "LANG", "LC_ALL"].contains(v)),
-        "{set:?}"
-    );
-    let home = args
-        .windows(3)
-        .find(|w| w[0] == "--setenv" && w[1] == "HOME");
+    assert!(set.iter().all(|v| ["PATH", "HOME", "LANG", "LC_ALL"].contains(v)), "{set:?}");
+    let home = args.windows(3).find(|w| w[0] == "--setenv" && w[1] == "HOME");
     assert_eq!(home.map(|w| w[2]), Some(scratch));
 }
 
@@ -520,10 +412,7 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
         return;
     };
     let list = crate::testfs::within(installed);
-    assert!(
-        list.for_mime("image/x-system").is_some(),
-        "the system's thumbnailer"
-    );
+    assert!(list.for_mime("image/x-system").is_some(), "the system's thumbnailer");
     let read = home_read().expect("the read of home's folder is out");
     let (told, ended) = std::sync::mpsc::channel::<()>();
     read.on_end(told);
@@ -539,17 +428,10 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
     );
     assert!(read.ended());
     assert!(home_read().is_none());
-    std::fs::write(
-        mine.join("mine.thumbnailer"),
-        entry("/bin/sh", "image/x-mine"),
-    )
-    .unwrap();
+    std::fs::write(mine.join("mine.thumbnailer"), entry("/bin/sh", "image/x-mine")).unwrap();
     let until = Instant::now() + Duration::from_secs(10);
     while installed().for_mime("image/x-mine").is_none() {
-        assert!(
-            Instant::now() < until,
-            "the user's thumbnailer once home answers"
-        );
+        assert!(Instant::now() < until, "the user's thumbnailer once home answers");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -557,8 +439,7 @@ fn a_stopped_home_leaves_the_system_thumbnailers_until_it_answers() {
 fn each(r: &Runner, argv: &[&Path], inputs: &[&str]) -> Vec<Option<Result<String, RunError>>> {
     let argv = argv.iter().map(|a| a.into()).collect();
     let inputs: Vec<&Path> = inputs.iter().map(Path::new).collect();
-    r.stdout_each(argv, &inputs, &AtomicBool::new(false))
-        .unwrap()
+    r.stdout_each(argv, &inputs, &AtomicBool::new(false)).unwrap()
 }
 
 fn failed(answer: &Option<Result<String, RunError>>) -> bool {
@@ -577,14 +458,7 @@ fn a_failing_or_flooding_run_answers_for_its_own_input_and_a_hanging_one_ends_th
     let mut r = runner(dir.path(), PLENTY);
     r.short = Some(("hang", Duration::from_millis(500)));
     let started = Instant::now();
-    let inputs = [
-        "/m/a.ogg",
-        "/m/fail",
-        "/m/flood",
-        "/m/it's b",
-        "/m/hang",
-        "/m/c",
-    ];
+    let inputs = ["/m/a.ogg", "/m/fail", "/m/flood", "/m/it's b", "/m/hang", "/m/c"];
     let got = each(&r, &[&p], &inputs);
     assert_eq!(got[0], Some(Ok("read /m/a.ogg\n".into())));
     assert!(failed(&got[1]) && failed(&got[2]), "{got:?}");
@@ -609,9 +483,7 @@ fn lanes_run_side_by_side_and_each_answer_stands_at_its_inputs_place() {
     let mut r = runner(dir.path(), PLENTY);
     r.lanes = 3;
     let inputs = ["0", "1", "2", "3", "4", "5", "6"];
-    let want: Vec<_> = (inputs.iter())
-        .map(|i| Some(Ok(format!("read {i}\n"))))
-        .collect();
+    let want: Vec<_> = (inputs.iter()).map(|i| Some(Ok(format!("read {i}\n")))).collect();
     assert_eq!(each(&r, &[&p], &inputs), want);
 }
 
@@ -680,9 +552,7 @@ fn a_batch_hands_each_name_to_its_program_as_one_word_however_odd_or_long() {
     let mut inputs = vec!["/m/new\nline", "/m/$(touch made)", "/m/*", "-n"];
     inputs.extend(std::iter::repeat_n(deep.as_str(), 12));
     let got = each(&r, &[&p], &inputs);
-    let want: Vec<_> = (inputs.iter())
-        .map(|i| Some(Ok(format!("read {i}|"))))
-        .collect();
+    let want: Vec<_> = (inputs.iter()).map(|i| Some(Ok(format!("read {i}|")))).collect();
     assert_eq!(got, want);
     assert!(!dir.path().join("made").exists());
 }
@@ -697,13 +567,7 @@ fn a_run_that_writes_the_line_of_an_answer_cannot_answer_for_the_next_input() {
     );
     let r = runner(dir.path(), PLENTY);
     let got = each(&r, &[&p], &["a", "b"]);
-    assert_eq!(
-        got,
-        [
-            Some(Ok("0 0\n1 0\nforged".into())),
-            Some(Ok("read b\n".into()))
-        ]
-    );
+    assert_eq!(got, [Some(Ok("0 0\n1 0\nforged".into())), Some(Ok("read b\n".into()))]);
 }
 
 #[test]
@@ -788,12 +652,8 @@ fn each_jail_of_a_batch_sees_only_its_own_input_and_a_fresh_scratch_folder() {
     };
     let music = dir.path().join("music");
     std::fs::create_dir(&music).unwrap();
-    let (a, b, key, notes) = (
-        music.join("a.mp3"),
-        music.join("b.mp3"),
-        dir.path().join("key"),
-        music.join("notes.mp3"),
-    );
+    let (a, b, key, notes) =
+        (music.join("a.mp3"), music.join("b.mp3"), dir.path().join("key"), music.join("notes.mp3"));
     std::fs::write(&a, "A").unwrap();
     std::fs::write(&b, "B").unwrap();
     std::fs::write(&key, "K").unwrap();
@@ -829,11 +689,8 @@ fn a_file_the_jail_cannot_bind_answers_for_itself_alone() {
         eprintln!("SKIPPED: bubblewrap does not run here");
         return;
     };
-    let (a, looped, b) = (
-        dir.path().join("a.mp3"),
-        dir.path().join("loop.mp3"),
-        dir.path().join("b.mp3"),
-    );
+    let (a, looped, b) =
+        (dir.path().join("a.mp3"), dir.path().join("loop.mp3"), dir.path().join("b.mp3"));
     std::fs::write(&a, "A").unwrap();
     std::fs::write(&b, "B").unwrap();
     std::os::unix::fs::symlink(&looped, &looped).unwrap();
@@ -848,10 +705,8 @@ fn a_file_the_jail_cannot_bind_answers_for_itself_alone() {
 
 #[test]
 fn the_jails_scope_is_described_by_its_program_alone() {
-    let jail = Jail::Bwrap {
-        bwrap: "/usr/bin/bwrap".into(),
-        systemd_run: "/usr/bin/systemd-run".into(),
-    };
+    let jail =
+        Jail::Bwrap { bwrap: "/usr/bin/bwrap".into(), systemd_run: "/usr/bin/systemd-run".into() };
     let argv = jail
         .wrap(
             vec!["true".into(), "--some-long-argument".into()],
@@ -863,18 +718,12 @@ fn the_jails_scope_is_described_by_its_program_alone() {
     let args: Vec<&str> = argv.iter().map(|a| a.to_str().unwrap()).collect();
     let at = args.iter().position(|a| *a == "--description").unwrap();
     assert_eq!(args[at + 1], "Reprise thumbnailer true");
-    assert!(
-        at < args.iter().position(|a| *a == "--").unwrap(),
-        "{args:?}"
-    );
+    assert!(at < args.iter().position(|a| *a == "--").unwrap(), "{args:?}");
 }
 
 #[test]
 fn a_thumbnailer_in_its_scope_gets_its_arguments_as_written() {
-    let jail = Jail::Bwrap {
-        bwrap: "bwrap".into(),
-        systemd_run: "systemd-run".into(),
-    };
+    let jail = Jail::Bwrap { bwrap: "bwrap".into(), systemd_run: "systemd-run".into() };
     let name = "a ${HOME} $HOME $$ %h b.pdf";
     if let Some(got) = crate::testfs::printed_in_scope(&jail.scope("printf"), name) {
         assert_eq!(got, name);
@@ -1036,9 +885,7 @@ fn a_removal_never_follows_a_link_even_one_swapped_in_for_an_open_folder() {
         outside.join("keep").exists() && mode & 0o777 == 0o750
     };
 
-    let named = dir
-        .path()
-        .join(format!("{SCRATCH_PREFIX}{}-0", u32::MAX - 1));
+    let named = dir.path().join(format!("{SCRATCH_PREFIX}{}-0", u32::MAX - 1));
     link(&named);
     let holds = dead_scratch(dir.path(), 1);
     link(&holds.join("inside"));
@@ -1057,8 +904,5 @@ fn a_removal_never_follows_a_link_even_one_swapped_in_for_an_open_folder() {
     assert!(!remove(&swapped, me()));
     crate::ops::LISTED.set(None);
     assert!(untouched() && swapped.is_symlink());
-    assert!(
-        !moved.join("batch.sh").exists(),
-        "the open folder is emptied"
-    );
+    assert!(!moved.join("batch.sh").exists(), "the open folder is emptied");
 }

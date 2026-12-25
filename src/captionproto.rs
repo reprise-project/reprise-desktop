@@ -8,13 +8,7 @@ use crate::compositor::State;
 
 use proto::reprise_caption_v1::{self, RepriseCaptionV1, Style};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros open the XML with File::open, which leaves cargo no
     // dependency edge; this keeps an edit to the protocol rebuilding us.
@@ -113,15 +107,9 @@ mod tests {
         let top = c.side.shells[t.shell].toplevel.clone();
         let bar = |h: &Harness| {
             let frame = h.state.win(t.id).expect("the window").frame;
-            h.state
-                .scene
-                .buffer_canvas(frame[0])
-                .expect("a drawn caption")
+            h.state.scene.buffer_canvas(frame[0]).expect("a drawn caption")
         };
-        assert!(
-            h.state.win(t.id).unwrap().bare_caption,
-            "asked before the map"
-        );
+        assert!(h.state.win(t.id).unwrap().bare_caption, "asked before the map");
         let bare = bar(&h);
         top.set_title("A much longer title".into());
         h.roundtrip(&mut c);

@@ -13,13 +13,7 @@ fn k(edit: &mut MultiEdit, key: MultiKey) -> Took {
 #[test]
 fn the_pointer_is_an_i_beam_in_the_text_box_and_an_arrow_on_its_edge() {
     let text = TextRenderer::load(&FontConfig::default());
-    let lay = layout(
-        &text,
-        &Metrics::default(),
-        &e("a"),
-        Rect::new(0, 0, 200, 60),
-        1,
-    );
+    let lay = layout(&text, &Metrics::default(), &e("a"), Rect::new(0, 0, 200, 60), 1);
     let r = lay.inner;
     assert_eq!(shape(&lay, r.x, r.y), Shape::Text);
     assert_eq!(shape(&lay, r.x - 1, r.y), Shape::Default, "the sunken edge");
@@ -31,63 +25,31 @@ fn changes_are_counted_and_the_widest_line_follows_them() {
     let m = Metrics::default();
     let mut t = e("ab\nc");
     assert_eq!(
-        k(
-            &mut t,
-            MultiKey::Edit(EditKey::Left {
-                select: false,
-                word: false
-            })
-        ),
+        k(&mut t, MultiKey::Edit(EditKey::Left { select: false, word: false })),
         Took::Same,
         "at the start already"
     );
     let w0 = widest_px(&text, &m, &t);
-    assert_eq!(
-        w0,
-        widest_px(&text, &m, &t),
-        "the same document measures the same"
-    );
+    assert_eq!(w0, widest_px(&text, &m, &t), "the same document measures the same");
     assert!(k(&mut t, MultiKey::Edit(EditKey::Insert("wider line".into()))).edited());
     let w1 = widest_px(&text, &m, &t);
     assert!(w1 > w0);
     assert!(k(&mut t, MultiKey::Edit(EditKey::Undo)).edited());
     assert_eq!(widest_px(&text, &m, &t), w0);
-    assert_eq!(
-        t.replace_all(
-            "c",
-            "cccccccccccccc",
-            &FindOpts {
-                match_case: true,
-                down: true
-            }
-        ),
-        1
-    );
+    assert_eq!(t.replace_all("c", "cccccccccccccc", &FindOpts { match_case: true, down: true }), 1);
     assert!(widest_px(&text, &m, &t) > w0);
 }
 #[test]
 fn moves_and_selections_are_told_from_edits() {
     let mut t = e("ab\ncd");
-    let right = |select| {
-        MultiKey::Edit(EditKey::Right {
-            select,
-            word: false,
-        })
-    };
+    let right = |select| MultiKey::Edit(EditKey::Right { select, word: false });
     assert_eq!(k(&mut t, right(false)), Took::Moved);
     assert_eq!(k(&mut t, MultiKey::Down { select: false }), Took::Moved);
     assert_eq!(k(&mut t, MultiKey::DocHome { select: false }), Took::Moved);
     assert_eq!(k(&mut t, MultiKey::DocHome { select: false }), Took::Same);
-    assert_eq!(
-        k(&mut t, MultiKey::Edit(EditKey::End { select: true })),
-        Took::Moved
-    );
+    assert_eq!(k(&mut t, MultiKey::Edit(EditKey::End { select: true })), Took::Moved);
     assert_eq!(k(&mut t, MultiKey::Edit(EditKey::Copy)), Took::Same);
-    assert_eq!(
-        k(&mut t, MultiKey::Edit(EditKey::Undo)),
-        Took::Same,
-        "nothing to undo"
-    );
+    assert_eq!(k(&mut t, MultiKey::Edit(EditKey::Undo)), Took::Same, "nothing to undo");
     assert_eq!(t.text(), "ab\ncd");
     assert_eq!(t.edit_key(EditKey::Home { select: false }), Took::Moved);
     assert_eq!(k(&mut t, MultiKey::Enter), Took::Edited);
@@ -133,10 +95,7 @@ fn undo_and_redo_back_to_the_saved_text_leave_it_unmodified() {
     typed(&mut t, "c");
     t.edit_key(EditKey::Undo);
     assert_eq!(t.text(), "note");
-    assert!(
-        t.modified(),
-        "an edit after undoing past the save drops the way back to it"
-    );
+    assert!(t.modified(), "an edit after undoing past the save drops the way back to it");
 }
 
 #[test]
@@ -171,27 +130,12 @@ fn delete_surrounding_crosses_lines_and_keeps_the_selection() {
     let mut t = e("ab\ncd\nef");
     t.place(p(1, 1), false);
     t.place(p(2, 1), true);
-    assert!(
-        k(
-            &mut t,
-            MultiKey::Edit(EditKey::DeleteSurrounding {
-                before: 2,
-                after: 1
-            })
-        )
-        .edited()
-    );
+    assert!(k(&mut t, MultiKey::Edit(EditKey::DeleteSurrounding { before: 2, after: 1 })).edited());
     assert_eq!(t.lines, ["abd", "e"]);
     assert_eq!(t.selected_text(), "d\ne");
     assert_eq!(t.caret(), p(1, 1), "the caret stays at the selection's end");
     assert_eq!(
-        k(
-            &mut t,
-            MultiKey::Edit(EditKey::DeleteSurrounding {
-                before: 0,
-                after: 0
-            })
-        ),
+        k(&mut t, MultiKey::Edit(EditKey::DeleteSurrounding { before: 0, after: 0 })),
         Took::Same
     );
 }
@@ -200,10 +144,7 @@ fn delete_surrounding_crosses_lines_and_keeps_the_selection() {
 fn a_preedit_draws_in_the_caret_line_and_the_spot_is_that_line() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let m = Metrics {
-        bars_always: false,
-        ..Default::default()
-    };
+    let m = Metrics { bars_always: false, ..Default::default() };
     let mut t = e("top\nab");
     t.place(p(1, 1), false);
     let lay = layout(&text, &m, &t, Rect::new(0, 0, 200, 60), 1);
@@ -247,10 +188,7 @@ fn a_preedit_put_in_at_the_caret_leaves_the_edit_alone_and_wraps_with_it() {
     assert_eq!((t.lines(), t.caret()), (&e("top\nab").lines[..], p(1, 1)));
 
     let text = TextRenderer::load(&FontConfig::default());
-    let m = Metrics {
-        wrap: true,
-        ..Default::default()
-    };
+    let m = Metrics { wrap: true, ..Default::default() };
     let r = Rect::new(0, 0, 60, 400);
     let own = layout(&text, &m, &t, r, 1).total;
     let (shown, ..) = t.compose(&pre(" some words of a longer run", 3));
@@ -264,10 +202,7 @@ fn a_preedit_put_in_at_the_caret_leaves_the_edit_alone_and_wraps_with_it() {
 fn a_preedit_range_draws_as_a_caret_at_its_end_over_no_selection() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let m = Metrics {
-        bars_always: false,
-        ..Default::default()
-    };
+    let m = Metrics { bars_always: false, ..Default::default() };
     let mut t = e("top\nab");
     t.place(p(0, 1), false);
     t.place(p(1, 1), true);
@@ -319,9 +254,7 @@ fn underlined(text: &TextRenderer, m: &Metrics, t: &MultiEdit, r: Rect, pre: &st
     typed.edit_key(EditKey::Insert(pre.into()));
     let ((composed, spot), (want, typed)) = (shot(t, Some(pre)), shot(&typed, None));
     assert_eq!(spot, t.spot(r, typed.caret), "the text without it");
-    (0..r.height)
-        .filter(|&y| (0..r.width).any(|x| composed.get(x, y) != want.get(x, y)))
-        .collect()
+    (0..r.height).filter(|&y| (0..r.width).any(|x| composed.get(x, y) != want.get(x, y))).collect()
 }
 
 #[test]
@@ -329,11 +262,7 @@ fn composed_text_wraps_and_scrolls_as_typed_text_does() {
     let text = TextRenderer::load(&FontConfig::default());
     let (row, pre) = ("aa ".repeat(6), "bb bb bb bb bb bb bb");
     for (wrap, rows, lines) in [(true, 5, 2), (true, 1, 1), (false, 5, 1)] {
-        let m = Metrics {
-            wrap,
-            bars_always: false,
-            ..Default::default()
-        };
+        let m = Metrics { wrap, bars_always: false, ..Default::default() };
         let room = text.measure(&format!("{row}bb bb bb"), m.bold, m.font_px);
         let r = Rect::new(0, 0, room + 8, rows * m.line_h + 6);
         let mut t = e(&row);
@@ -354,11 +283,7 @@ fn clicks_drops_and_the_wheel_go_by_the_frame_that_shows_composed_text() {
     let paint = classic_paint(&theme.colors, 1);
     let pre = "bb bb bb bb bb bb bb";
     for (wrap, line) in [(true, 2), (true, 5), (true, 8), (false, 2), (false, 5)] {
-        let m = Metrics {
-            wrap,
-            bars_always: false,
-            ..Default::default()
-        };
+        let m = Metrics { wrap, bars_always: false, ..Default::default() };
         let room = text.measure("aa aa aa aa bb bb", m.bold, m.font_px);
         let r = Rect::new(0, 0, room + 8 + m.bar, 5 * m.line_h + 6);
         let mut t = e(&["aa aa aa aa"; 9].join("\n"));
@@ -368,10 +293,7 @@ fn clicks_drops_and_the_wheel_go_by_the_frame_that_shows_composed_text() {
         typed.edit_key(EditKey::Insert(pre.into()));
         // What `typed` has at a place, in `t`.
         let own = |p: Pos| match p.line == line && p.col > 8 {
-            true => Pos {
-                col: p.col.saturating_sub(pre.len()).max(8),
-                ..p
-            },
+            true => Pos { col: p.col.saturating_sub(pre.len()).max(8), ..p },
             false => p,
         };
         let (lay, full) = (layout(&text, &m, &t, r, 1), layout(&text, &m, &typed, r, 1));
@@ -383,9 +305,7 @@ fn clicks_drops_and_the_wheel_go_by_the_frame_that_shows_composed_text() {
             c
         };
         let shows = |view: View, shown: View, step: &str| {
-            for (x, y) in (0..r.width)
-                .step_by(5)
-                .flat_map(|x| [(x, 9), (x, 22), (x, 35), (x, 48)])
+            for (x, y) in (0..r.width).step_by(5).flat_map(|x| [(x, 9), (x, 22), (x, 35), (x, 48)])
             {
                 if full.inner.contains(x, y) {
                     let at = pos_at(&text, &m, &t, &lay, view, x, y, 1);
@@ -437,11 +357,7 @@ fn clicks_drops_and_the_wheel_go_by_the_frame_that_shows_composed_text() {
             extended.place(p(0, 1), true);
             [dragged, clicked, extended].map(|t| t.has_selection())
         };
-        assert_eq!(
-            picks(&t),
-            [false; 3],
-            "the composed text would replace it unseen"
-        );
+        assert_eq!(picks(&t), [false; 3], "the composed text would replace it unseen");
         shot(&t, &lay, view, None, None);
         assert_eq!(picks(&t), [true; 3]);
     }
@@ -457,17 +373,7 @@ fn the_drop_point_draws_a_bar_at_its_position() {
     let paint = classic_paint(&theme.colors, 1);
     let draw_with = |view, drop| {
         let mut c = Canvas::new(200, 60);
-        draw(
-            &mut c,
-            &text,
-            &paint,
-            &m,
-            &t,
-            view,
-            &lay,
-            Caret::Hidden,
-            drop,
-        );
+        draw(&mut c, &text, &paint, &m, &t, view, &lay, Caret::Hidden, drop);
         c
     };
     let before = draw_with(View::default(), None);
@@ -476,17 +382,10 @@ fn the_drop_point_draws_a_bar_at_its_position() {
     let y = lay.inner.y + 1 + m.line_h;
     let paper = theme.colors.window.argb();
     let (bar, _) = crate::paint::inverted_bar(&before, &c, paper);
-    assert_eq!(
-        (bar.y, bar.width, bar.height),
-        (y, 1, m.line_h),
-        "1 px wide, one line tall"
-    );
+    assert_eq!((bar.y, bar.width, bar.height), (y, 1, m.line_h), "1 px wide, one line tall");
     assert!([x - 1, x].contains(&bar.x), "at the point: {bar:?}");
 
-    let scrolled = View {
-        top: 1,
-        ..View::default()
-    };
+    let scrolled = View { top: 1, ..View::default() };
     let before = draw_with(scrolled, None);
     let c = draw_with(scrolled, Some(p(0, 1)));
     assert!(c == before, "line 0 is above the box");
@@ -509,24 +408,15 @@ fn an_edit_remeasures_only_the_lines_it_touched() {
     assert_eq!(unmeasured(&t), 1, "typing touches its own line");
     k(&mut t, MultiKey::Enter);
     assert_eq!(unmeasured(&t), 2, "Enter splits it in two");
-    assert_eq!(
-        widest_px(&text, &m, &t),
-        widest_px(&text, &m, &e(&t.text()))
-    );
+    assert_eq!(widest_px(&text, &m, &t), widest_px(&text, &m, &e(&t.text())));
     t.place(p(0, 1), false);
     t.place(p(3, 2), true);
     k(&mut t, MultiKey::Edit(EditKey::Delete { word: false }));
     assert_eq!(t.lines, ["oree", "four"]);
     assert_eq!(unmeasured(&t), 1, "a deletion across lines leaves one");
-    assert_eq!(
-        widest_px(&text, &m, &t),
-        widest_px(&text, &m, &e(&t.text()))
-    );
+    assert_eq!(widest_px(&text, &m, &t), widest_px(&text, &m, &e(&t.text())));
     t.paste("a much longer pasted line\nb");
-    assert_eq!(
-        widest_px(&text, &m, &t),
-        widest_px(&text, &m, &e(&t.text()))
-    );
+    assert_eq!(widest_px(&text, &m, &t), widest_px(&text, &m, &e(&t.text())));
 }
 
 #[test]
@@ -534,13 +424,7 @@ fn splits_joins_and_edits_lines() {
     let mut t = e("ab\ncd");
     assert_eq!(t.lines, ["ab", "cd"]);
     assert_eq!(t.text(), "ab\ncd");
-    k(
-        &mut t,
-        MultiKey::Edit(EditKey::Right {
-            select: false,
-            word: false,
-        }),
-    );
+    k(&mut t, MultiKey::Edit(EditKey::Right { select: false, word: false }));
     k(&mut t, MultiKey::Enter);
     assert_eq!(t.lines, ["a", "b", "cd"]);
     assert_eq!(t.caret, p(1, 0));
@@ -595,33 +479,11 @@ fn vertical_moves_keep_the_goal_column() {
 fn words_wrap_across_lines_and_double_click_selects_them() {
     let mut t = e("ab cd\nef");
     k(&mut t, MultiKey::DocEnd { select: false });
-    k(
-        &mut t,
-        MultiKey::Edit(EditKey::Left {
-            select: false,
-            word: true,
-        }),
-    );
+    k(&mut t, MultiKey::Edit(EditKey::Left { select: false, word: true }));
     assert_eq!(t.caret, p(1, 0));
-    k(
-        &mut t,
-        MultiKey::Edit(EditKey::Left {
-            select: false,
-            word: true,
-        }),
-    );
-    assert_eq!(
-        t.caret,
-        p(0, 5),
-        "at a line start, up to the previous line's end"
-    );
-    k(
-        &mut t,
-        MultiKey::Edit(EditKey::Left {
-            select: false,
-            word: true,
-        }),
-    );
+    k(&mut t, MultiKey::Edit(EditKey::Left { select: false, word: true }));
+    assert_eq!(t.caret, p(0, 5), "at a line start, up to the previous line's end");
+    k(&mut t, MultiKey::Edit(EditKey::Left { select: false, word: true }));
     assert_eq!(t.caret, p(0, 3));
     t.select_word_at(p(0, 1));
     assert_eq!(t.selected_text(), "ab ");
@@ -646,50 +508,31 @@ fn tabs_expand_for_measuring_and_map_back() {
 #[test]
 fn zero_metrics_do_not_divide_by_zero() {
     let text = TextRenderer::load(&FontConfig::default());
-    let m = Metrics {
-        line_h: 0,
-        tab_cols: 0,
-        ..Metrics::default()
-    };
+    let m = Metrics { line_h: 0, tab_cols: 0, ..Metrics::default() };
     let t = e("a\tb\nc");
     assert_eq!(expand("a\tb", 0), "a b");
     assert_eq!(raw_col("a\tb", 2, 0), 2);
     let lay = layout(&text, &m, &t, Rect::new(0, 0, 200, 60), 1);
-    assert_eq!(
-        pos_at(&text, &m, &t, &lay, View::default(), 3, 4, 1).line,
-        1
-    );
+    assert_eq!(pos_at(&text, &m, &t, &lay, View::default(), 3, 4, 1).line, 1);
 }
 
 #[test]
 fn a_17_px_bar_takes_17_px_off_the_text_box_each_way() {
     let text = TextRenderer::load(&FontConfig::default());
-    let m = Metrics {
-        bar: 17,
-        ..Metrics::default()
-    };
+    let m = Metrics { bar: 17, ..Metrics::default() };
     let l = layout(&text, &m, &e("a"), Rect::new(0, 0, 200, 60), 1);
     assert_eq!(l.inner, Rect::new(2, 2, 196 - 17, 56 - 17));
     assert_eq!(l.vscroll, Some(Rect::new(2 + 196 - 17, 2, 17, 56 - 17)));
     assert_eq!(l.hscroll, Some(Rect::new(2, 2 + 56 - 17, 196 - 17, 17)));
-    assert_eq!(
-        l.corner(),
-        Some(Rect::new(2 + 196 - 17, 2 + 56 - 17, 17, 17))
-    );
+    assert_eq!(l.corner(), Some(Rect::new(2 + 196 - 17, 2 + 56 - 17, 17, 17)));
     let l = layout(&text, &m, &e("a"), Rect::new(0, 0, 400, 120), 2);
-    assert_eq!(
-        l.corner(),
-        Some(Rect::new(4 + 392 - 34, 4 + 112 - 34, 34, 34))
-    );
+    assert_eq!(l.corner(), Some(Rect::new(4 + 392 - 34, 4 + 112 - 34, 34, 34)));
 }
 
 #[test]
 fn layout_adds_scrollbars_when_the_text_outgrows_the_box() {
     let text = TextRenderer::load(&FontConfig::default());
-    let m = Metrics {
-        bars_always: false,
-        ..Metrics::default()
-    };
+    let m = Metrics { bars_always: false, ..Metrics::default() };
     let r = Rect::new(0, 0, 200, 60);
     let short = e("a\nb");
     let l = layout(&text, &m, &short, r, 1);
@@ -699,10 +542,7 @@ fn layout_adds_scrollbars_when_the_text_outgrows_the_box() {
     let l = layout(&text, &Metrics::default(), &short, r, 1);
     assert_eq!(l.vscroll, Some(Rect::new(2 + 196 - 16, 2, 16, 56 - 16)));
     assert_eq!(l.hscroll, Some(Rect::new(2, 2 + 56 - 16, 196 - 16, 16)));
-    assert_eq!(
-        l.corner(),
-        Some(Rect::new(2 + 196 - 16, 2 + 56 - 16, 16, 16))
-    );
+    assert_eq!(l.corner(), Some(Rect::new(2 + 196 - 16, 2 + 56 - 16, 16, 16)));
     assert_eq!(l.rows, 3);
     let tall = e("a\nb\nc\nd\ne\nf");
     let l = layout(&text, &m, &tall, r, 1);
@@ -729,14 +569,8 @@ fn scrollbar_presses_map_to_parts_and_a_thumb_drag_scrolls() {
     let hb = l.hscroll.unwrap();
     let view = View::default();
     let hit = |x, y| bar_hit(&text, &m, &t, &l, view, x, y).and_then(|(b, h)| Some((b, h.part()?)));
-    assert_eq!(
-        hit(vb.x + 8, vb.y + 8),
-        Some((ScrollBar::Vertical, ScrollHit::Back))
-    );
-    assert_eq!(
-        hit(vb.x + 8, vb.bottom() - 8),
-        Some((ScrollBar::Vertical, ScrollHit::Forward))
-    );
+    assert_eq!(hit(vb.x + 8, vb.y + 8), Some((ScrollBar::Vertical, ScrollHit::Back)));
+    assert_eq!(hit(vb.x + 8, vb.bottom() - 8), Some((ScrollBar::Vertical, ScrollHit::Forward)));
     let vp = bar_parts(&text, &m, &t, &l, view, ScrollBar::Vertical).unwrap();
     let thumb = vp.thumb.unwrap();
     assert_eq!(thumb.y, vp.track.y, "at the top the thumb leads the track");
@@ -744,14 +578,8 @@ fn scrollbar_presses_map_to_parts_and_a_thumb_drag_scrolls() {
         hit(vb.x + 8, thumb.bottom() + 1),
         Some((ScrollBar::Vertical, ScrollHit::PageForward))
     );
-    assert_eq!(
-        hit(hb.x + 8, hb.y + 8),
-        Some((ScrollBar::Horizontal, ScrollHit::Back))
-    );
-    assert_eq!(
-        hit(hb.right() - 8, hb.y + 8),
-        Some((ScrollBar::Horizontal, ScrollHit::Forward))
-    );
+    assert_eq!(hit(hb.x + 8, hb.y + 8), Some((ScrollBar::Horizontal, ScrollHit::Back)));
+    assert_eq!(hit(hb.right() - 8, hb.y + 8), Some((ScrollBar::Horizontal, ScrollHit::Forward)));
     assert_eq!(hit(100, 30), None);
     let (bar, h) = bar_hit(&text, &m, &t, &l, view, vb.x + 8, thumb.y + 2).unwrap();
     assert_eq!((bar, h), (ScrollBar::Vertical, BarHit::Thumb(2)));
@@ -785,17 +613,7 @@ fn view_follows_the_caret_and_clicks_land() {
     assert_eq!(q, p(v.top + 1, 0));
     // Caret on the last row.
     let mut c = Canvas::new(200, 60);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        &m,
-        &t,
-        v,
-        &lay,
-        Caret::Shown,
-        None,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &m, &t, v, &lay, Caret::Shown, None);
     assert_eq!(c.get(0, 0), theme.colors.button_shadow.argb());
     assert_eq!(c.get(3, 3), theme.colors.window.argb());
 }
@@ -804,15 +622,9 @@ fn view_follows_the_caret_and_clicks_land() {
 fn a_tiny_multiedit_survives_caret_draw_and_drag() {
     let text = TextRenderer::load(&FontConfig::default());
     let theme = Theme::default();
-    let wrapped = Metrics {
-        wrap: true,
-        ..Metrics::default()
-    };
+    let wrapped = Metrics { wrap: true, ..Metrics::default() };
     let rects = [Rect::new(0, 0, 120, 18), Rect::new(0, 0, 10, 40)];
-    for (m, r) in [Metrics::default(), wrapped]
-        .into_iter()
-        .flat_map(|m| rects.map(|r| (m, r)))
-    {
+    for (m, r) in [Metrics::default(), wrapped].into_iter().flat_map(|m| rects.map(|r| (m, r))) {
         let mut t = e("one\ntwo\nthree");
         let lay = layout(&text, &m, &t, r, 1);
         assert!(
@@ -843,11 +655,7 @@ fn a_drag_resting_in_an_edge_row_or_band_scrolls_one_step() {
     let (mid_x, mid_y) = (i.x + i.width / 2, i.y + 1 + 13 + 6);
     let last_row = i.y + 1 + (lay.rows as i32 - 1) * 13;
     let step = |v: View, x, y| drag_scroll(&text, &m, &t, &lay, v, x, y, 1);
-    let at = |top, left| View {
-        top,
-        left,
-        ..View::default()
-    };
+    let at = |top, left| View { top, left, ..View::default() };
     assert_eq!(step(at(5, 0), mid_x, mid_y), None);
     let bar = lay.vscroll.unwrap();
     assert_eq!(step(at(5, 0), bar.x + 2, last_row + 2), None);
@@ -856,10 +664,7 @@ fn a_drag_resting_in_an_edge_row_or_band_scrolls_one_step() {
     assert_eq!(step(at(5, 0), mid_x, last_row), Some(at(6, 0)));
     assert_eq!(step(at(5, 0), mid_x, i.bottom() - 1), Some(at(6, 0)));
     assert_eq!(step(at(0, 0), mid_x, i.y), None);
-    assert_eq!(
-        step(at(t.lines().len() - lay.rows, 0), mid_x, last_row),
-        None
-    );
+    assert_eq!(step(at(t.lines().len() - lay.rows, 0), mid_x, last_row), None);
     assert_eq!(step(at(5, 0), i.right() - 1, mid_y), Some(at(5, 13)));
     assert_eq!(step(at(5, 13), i.x, mid_y), Some(at(5, 0)));
     assert_eq!(step(at(5, 5), i.x + 12, mid_y), Some(at(5, 0)));
@@ -887,11 +692,7 @@ fn a_selection_drag_past_an_edge_scrolls_on_ticks_and_extends_to_the_edge_row() 
     let r = drag(&mut t, &mut v, i.x + 20, below, false);
     assert!(r.changed && r.scrolling);
     assert_eq!(v.top, 0, "motion past the edge does not scroll");
-    assert_eq!(
-        t.caret().line,
-        rows - 1,
-        "the caret goes to the last full row"
-    );
+    assert_eq!(t.caret().line, rows - 1, "the caret goes to the last full row");
     for n in 1..=3 {
         let r = drag(&mut t, &mut v, i.x + 20, below, true);
         assert!(r.changed && r.scrolling);
@@ -909,16 +710,10 @@ fn a_selection_drag_past_an_edge_scrolls_on_ticks_and_extends_to_the_edge_row() 
     let mut t = e(&format!("{}\nb", "x".repeat(80)));
     let mut v = View::default();
     let r = drag(&mut t, &mut v, i.right() + 50, i.y + 2, true);
-    assert!(
-        r.scrolling && v.left > 0,
-        "past the right side scrolls right"
-    );
+    assert!(r.scrolling && v.left > 0, "past the right side scrolls right");
     let left = v.left;
     let r = drag(&mut t, &mut v, i.x - 50, i.y + 2, true);
-    assert!(
-        r.changed && v.left < left,
-        "past the left side scrolls back"
-    );
+    assert!(r.changed && v.left < left, "past the left side scrolls back");
 }
 
 #[test]
@@ -942,22 +737,9 @@ fn a_scrolled_view_shifts_every_line_left() {
         Caret::Unfocused,
         None,
     );
-    let v = View {
-        left: 40,
-        ..View::default()
-    };
+    let v = View { left: 40, ..View::default() };
     let mut c = Canvas::new(120, 60);
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(&theme.colors, 1),
-        &m,
-        &t,
-        v,
-        &lay,
-        Caret::Unfocused,
-        None,
-    );
+    draw(&mut c, &text, &classic_paint(&theme.colors, 1), &m, &t, v, &lay, Caret::Unfocused, None);
     let x0 = lay.inner.x + 1;
     for y in lay.inner.y + 1..lay.inner.y + 2 * m.line_h {
         for x in x0..lay.inner.right() - 1 {
@@ -969,20 +751,14 @@ fn a_scrolled_view_shifts_every_line_left() {
 #[test]
 fn find_returns_none_for_an_empty_query() {
     let lines = vec!["anything".to_string()];
-    let o = FindOpts {
-        match_case: false,
-        down: true,
-    };
+    let o = FindOpts { match_case: false, down: true };
     assert_eq!(find(&lines, "", Pos::default(), &o), None);
 }
 
 #[test]
 fn find_walks_down_from_the_caret() {
     let lines = vec!["hello world".to_string(), "hello again".to_string()];
-    let o = FindOpts {
-        match_case: true,
-        down: true,
-    };
+    let o = FindOpts { match_case: true, down: true };
     assert_eq!(
         find(&lines, "hello", Pos::default(), &o),
         Some((Pos { line: 0, col: 0 }, Pos { line: 0, col: 5 }))
@@ -996,10 +772,7 @@ fn find_walks_down_from_the_caret() {
 #[test]
 fn find_up_finds_the_match_before_the_caret() {
     let lines = vec!["hello hello".to_string()];
-    let o = FindOpts {
-        match_case: true,
-        down: false,
-    };
+    let o = FindOpts { match_case: true, down: false };
     assert_eq!(
         find(&lines, "hello", Pos { line: 0, col: 11 }, &o),
         Some((Pos { line: 0, col: 6 }, Pos { line: 0, col: 11 }))
@@ -1013,29 +786,17 @@ fn find_up_finds_the_match_before_the_caret() {
 #[test]
 fn find_does_not_wrap() {
     let lines = vec!["alpha".to_string(), "beta".to_string()];
-    let down = FindOpts {
-        match_case: true,
-        down: true,
-    };
+    let down = FindOpts { match_case: true, down: true };
     assert_eq!(find(&lines, "alpha", Pos { line: 1, col: 4 }, &down), None);
-    let up = FindOpts {
-        match_case: true,
-        down: false,
-    };
+    let up = FindOpts { match_case: true, down: false };
     assert_eq!(find(&lines, "beta", Pos { line: 0, col: 0 }, &up), None);
 }
 
 #[test]
 fn find_ignores_case_only_when_asked() {
     let lines = vec!["Hello".to_string()];
-    let sensitive = FindOpts {
-        match_case: true,
-        down: true,
-    };
-    let insensitive = FindOpts {
-        match_case: false,
-        down: true,
-    };
+    let sensitive = FindOpts { match_case: true, down: true };
+    let insensitive = FindOpts { match_case: false, down: true };
     assert_eq!(find(&lines, "hello", Pos::default(), &sensitive), None);
     assert_eq!(
         find(&lines, "hello", Pos::default(), &insensitive),
@@ -1046,10 +807,7 @@ fn find_ignores_case_only_when_asked() {
 #[test]
 fn find_returns_byte_offsets_on_a_multibyte_line() {
     let lines = vec!["héllo wörld".to_string()];
-    let o = FindOpts {
-        match_case: false,
-        down: true,
-    };
+    let o = FindOpts { match_case: false, down: true };
     let (s, e) = find(&lines, "WÖRLD", Pos::default(), &o).expect("the match is there");
     assert_eq!(&lines[0][s.col..e.col], "wörld");
 }
@@ -1059,10 +817,7 @@ fn find_and_replace_all_skip_a_match_inside_a_cluster() {
     let thumb = "\u{1F44D}";
     let toned = format!("{thumb}\u{1F3FD}");
     let mut lines = vec![format!("{toned} {thumb}")];
-    let o = FindOpts {
-        match_case: true,
-        down: true,
-    };
+    let o = FindOpts { match_case: true, down: true };
     assert_eq!(
         find(&lines, thumb, Pos::default(), &o),
         Some((Pos { line: 0, col: 9 }, Pos { line: 0, col: 13 })),
@@ -1083,10 +838,7 @@ fn place_inside_a_zwj_sequence_snaps_to_its_start() {
 #[test]
 fn replace_all_does_not_rerun_over_its_own_output() {
     let mut lines = vec!["a b a".to_string(), "a".to_string()];
-    let o = FindOpts {
-        match_case: true,
-        down: true,
-    };
+    let o = FindOpts { match_case: true, down: true };
     assert_eq!(replace_all(&mut lines, "a", "aa", &o), 3);
     assert_eq!(lines, vec!["aa b aa".to_string(), "aa".to_string()]);
 }
@@ -1095,10 +847,7 @@ fn replace_all_does_not_rerun_over_its_own_output() {
 fn a_read_only_edit_replaces_nothing() {
     let mut t = e("cat cat");
     t.set_read_only(true);
-    let o = FindOpts {
-        match_case: true,
-        down: true,
-    };
+    let o = FindOpts { match_case: true, down: true };
     assert_eq!(t.replace_all("cat", "c", &o), 0);
     assert_eq!(t.text(), "cat cat");
     assert!(!t.modified() && !t.can_undo());
@@ -1111,28 +860,17 @@ fn replace_all_leaves_a_valid_caret_and_one_undo_step() {
     t.place(p(0, 5), false);
     t.place(p(0, 8), true);
     assert_eq!(t.selected_text(), "cat");
-    let o = FindOpts {
-        match_case: true,
-        down: true,
-    };
+    let o = FindOpts { match_case: true, down: true };
     assert_eq!(t.replace_all("cat", "c", &o), 3);
     assert_eq!(t.text(), "xc c c");
     assert_eq!(t.caret, p(0, 6));
     assert!(!t.has_selection());
     assert_eq!(t.selected_text(), "");
     k(&mut t, MultiKey::Edit(EditKey::Undo));
-    assert_eq!(
-        t.text(),
-        "xcat cat cat",
-        "Ctrl+Z undoes the Replace All alone"
-    );
+    assert_eq!(t.text(), "xcat cat cat", "Ctrl+Z undoes the Replace All alone");
     assert_eq!(t.replace_all("zzz", "y", &o), 0);
     k(&mut t, MultiKey::Edit(EditKey::Undo));
-    assert_eq!(
-        t.text(),
-        "cat cat cat",
-        "a Replace All that matched nothing adds no step"
-    );
+    assert_eq!(t.text(), "cat cat cat", "a Replace All that matched nothing adds no step");
     k(&mut t, MultiKey::Edit(EditKey::Redo));
     k(&mut t, MultiKey::Edit(EditKey::Redo));
     assert_eq!(t.text(), "xc c c", "Ctrl+Y makes the Replace All again");
@@ -1180,10 +918,7 @@ fn undo_takes_a_paste_back_to_the_exact_text_and_caret() {
     assert_eq!(t.text(), "one two\nthree");
     assert_eq!((t.anchor, t.caret), (p(0, 4), p(1, 2)));
     assert!(k(&mut t, MultiKey::Edit(EditKey::Redo)).edited());
-    assert_eq!(
-        (t.text().as_str(), t.caret),
-        ("one big\nred\nfat ree", p(2, 4))
-    );
+    assert_eq!((t.text().as_str(), t.caret), ("one big\nred\nfat ree", p(2, 4)));
 }
 
 #[test]
@@ -1207,11 +942,7 @@ fn the_undo_log_holds_what_changed_never_the_document() {
         k(&mut t, MultiKey::Enter);
         typed(&mut t, "xy");
     }
-    assert_eq!(
-        t.undo.held(),
-        (100, 150),
-        "an Enter and two chars per round"
-    );
+    assert_eq!(t.undo.held(), (100, 150), "an Enter and two chars per round");
     for _ in 0..100 {
         k(&mut t, MultiKey::Edit(EditKey::Undo));
     }
@@ -1237,16 +968,7 @@ fn lines_are_runs_and_the_caret_lands_on_its_line() {
     edit.place(Pos { line: 1, col: 2 }, false);
     let lay = layout(&text, &m, &edit, Rect::new(0, 20, 300, 200), 1);
     let mut tree = Tree::window("T", (300, 220));
-    let id = access(
-        &edit,
-        View::default(),
-        &lay,
-        &m,
-        &text,
-        &mut tree,
-        ROOT,
-        "edit",
-    );
+    let id = access(&edit, View::default(), &lay, &m, &text, &mut tree, ROOT, "edit");
     let node = tree.get(id).unwrap();
     assert_eq!(node.role(), Role::MultilineTextInput);
     let runs = node.children().to_vec();
@@ -1264,30 +986,17 @@ fn a_long_document_publishes_runs_for_the_rows_in_view_and_the_caret_line() {
     let text = TextRenderer::load(&crate::theme::FontConfig::default());
     let m = Metrics::default();
     let mut edit = MultiEdit::new(&"line\n".repeat(10_000));
-    edit.place(
-        Pos {
-            line: 9_000,
-            col: 2,
-        },
-        false,
-    );
+    edit.place(Pos { line: 9_000, col: 2 }, false);
     let r = Rect::new(0, 0, 300, 30 * m.line_h + 4);
     let lay = layout(&text, &m, &edit, r, 1);
     let rows = lay.rows;
     assert!((28..=30).contains(&rows));
-    let view = View {
-        top: 100,
-        ..View::default()
-    };
+    let view = View { top: 100, ..View::default() };
     let mut tree = Tree::window("T", (300, r.height));
     let id = access(&edit, view, &lay, &m, &text, &mut tree, ROOT, "edit");
     let node = tree.get(id).unwrap();
     let runs = node.children().to_vec();
-    assert_eq!(
-        runs.len(),
-        rows + 1,
-        "the rows in view and the caret's line"
-    );
+    assert_eq!(runs.len(), rows + 1, "the rows in view and the caret's line");
     assert_eq!(tree.get(runs[0]).unwrap().value(), Some("line\n"));
     let sel = node.text_selection().unwrap();
     assert_eq!((sel.focus.node, sel.focus.character_index), (runs[rows], 2));
@@ -1299,16 +1008,7 @@ fn a_long_document_publishes_runs_for_the_rows_in_view_and_the_caret_line() {
     let big = MultiEdit::new(&format!("{}\n", "x".repeat(99)).repeat(20_000));
     let lay = layout(&text, &m, &big, r, 1);
     let mut tree = Tree::window("T", (300, r.height));
-    let id = access(
-        &big,
-        View::default(),
-        &lay,
-        &m,
-        &text,
-        &mut tree,
-        ROOT,
-        "edit",
-    );
+    let id = access(&big, View::default(), &lay, &m, &text, &mut tree, ROOT, "edit");
     assert_eq!(
         tree.get(id).unwrap().value().map(str::len),
         Some(lay.rows * 100 - 1),
@@ -1333,17 +1033,7 @@ fn a_blue_text_boxs_lit_bar_part_draws_hot() {
     assert_eq!(up, Some((Axis::Vertical, ScrollHit::Back)));
     view.bars.motion(up);
     let mut c = Canvas::new(200, 120);
-    draw(
-        &mut c,
-        &text,
-        &theme.paint(),
-        &m,
-        &t,
-        view,
-        &lay,
-        Caret::Unfocused,
-        None,
-    );
+    draw(&mut c, &text, &theme.paint(), &m, &t, view, &lay, Caret::Unfocused, None);
     assert_eq!(
         c.get(sb.x + 8, sb.y + 2),
         crate::look::styled::fixture::blue_pixel(
@@ -1361,13 +1051,7 @@ fn right_and_delete_step_over_a_zwj_family_whole() {
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
     let mut t = e(&format!("{family}\nx"));
     t.place(p(0, 0), false);
-    k(
-        &mut t,
-        MultiKey::Edit(EditKey::Right {
-            select: false,
-            word: false,
-        }),
-    );
+    k(&mut t, MultiKey::Edit(EditKey::Right { select: false, word: false }));
     assert_eq!(t.caret, p(0, family.len()));
     t.place(p(0, 0), false);
     k(&mut t, MultiKey::Edit(EditKey::Delete { word: false }));
@@ -1383,10 +1067,7 @@ fn a_caret_scrolled_out_of_view_blinks_in_one_pixel() {
     t.place(p(0, 2), false);
     let lay = layout(&text, &m, &t, Rect::new(0, 0, 200, 60), 1);
     let blinks = |top, caret| {
-        let view = View {
-            top,
-            ..View::default()
-        };
+        let view = View { top, ..View::default() };
         let mut c = Canvas::new(200, 60);
         let paint = classic_paint(&theme.colors, 1);
         draw(&mut c, &text, &paint, &m, &t, view, &lay, caret, None);
@@ -1413,17 +1094,7 @@ fn the_caret_and_the_drop_point_stand_off_a_stem_on_their_pen() {
     let paint = classic_paint(&theme.colors, 1);
     let draw_with = |caret, drop| {
         let mut c = Canvas::new(200, 60);
-        draw(
-            &mut c,
-            &text,
-            &paint,
-            &m,
-            &t,
-            View::default(),
-            &lay,
-            caret,
-            drop,
-        );
+        draw(&mut c, &text, &paint, &m, &t, View::default(), &lay, caret, drop);
         c
     };
     let off = draw_with(Caret::Hidden, None);
@@ -1432,28 +1103,12 @@ fn the_caret_and_the_drop_point_stand_off_a_stem_on_their_pen() {
     let on = draw_with(Caret::Shown, None);
     assert_eq!(
         crate::paint::inverted_bar(&off, &on, paper),
-        (
-            Rect {
-                x: pen.x - 1,
-                ..pen
-            },
-            false
-        ),
+        (Rect { x: pen.x - 1, ..pen }, false),
         "caret"
     );
     let drop = draw_with(Caret::Hidden, Some(p(0, 0)));
     let bar = crate::paint::inverted_bar(&off, &drop, paper);
-    assert_eq!(
-        bar,
-        (
-            Rect {
-                x: pen.x - 1,
-                ..pen
-            },
-            false
-        ),
-        "drop point"
-    );
+    assert_eq!(bar, (Rect { x: pen.x - 1, ..pen }, false), "drop point");
 }
 
 #[test]
@@ -1468,17 +1123,7 @@ fn a_drop_point_at_the_caret_hides_the_caret() {
     let paint = classic_paint(&theme.colors, 1);
     let draw_with = |caret, drop| {
         let mut c = Canvas::new(200, 60);
-        draw(
-            &mut c,
-            &text,
-            &paint,
-            &m,
-            &t,
-            View::default(),
-            &lay,
-            caret,
-            drop,
-        );
+        draw(&mut c, &text, &paint, &m, &t, View::default(), &lay, caret, drop);
         c
     };
     let off = draw_with(Caret::Hidden, None);
@@ -1504,18 +1149,11 @@ fn a_sideways_scroll_steps_character_cells_to_the_text_end() {
     assert!(v.scroll_across(-5, &text, &m, &t, &l));
     assert_eq!(v.left, 0, "held at the start");
     v.scroll_across(1000, &text, &m, &t, &l);
-    assert_eq!(
-        v.left,
-        widest_px(&text, &m, &t) + 2 - l.inner.width,
-        "held at the end"
-    );
+    assert_eq!(v.left, widest_px(&text, &m, &t) + 2 - l.inner.width, "held at the end");
     let wrapped = Metrics { wrap: true, ..m };
     let wl = layout(&text, &wrapped, &t, Rect::new(0, 0, 200, 150), 1);
     let mut w = View::default();
-    assert!(
-        !w.scroll_across(2, &text, &wrapped, &t, &wl),
-        "a wrapping box stays put"
-    );
+    assert!(!w.scroll_across(2, &text, &wrapped, &t, &wl), "a wrapping box stays put");
 }
 
 #[test]
@@ -1523,9 +1161,8 @@ fn a_selection_at_scale_2_shows_no_line_ink_inside_its_highlight() {
     crate::pins::fonts();
     let cs = &Theme::default().colors;
     let mut ghosts = Vec::new();
-    for (family, antialias) in ["Tahoma", "DejaVu Sans"]
-        .into_iter()
-        .flat_map(|f| [(f, false), (f, true)])
+    for (family, antialias) in
+        ["Tahoma", "DejaVu Sans"].into_iter().flat_map(|f| [(f, false), (f, true)])
     {
         let text = TextRenderer::load(&FontConfig {
             family: vec![family.into()],
@@ -1533,10 +1170,7 @@ fn a_selection_at_scale_2_shows_no_line_ink_inside_its_highlight() {
             ..FontConfig::default()
         });
         for px in [11, 13] {
-            let m = Metrics {
-                font_px: px,
-                ..Metrics::for_font(&text, px)
-            };
+            let m = Metrics { font_px: px, ..Metrics::for_font(&text, px) };
             for ch in ('!'..='~').filter(char::is_ascii_graphic) {
                 let mut t = e(&format!("o{ch}o"));
                 t.place(p(0, 0), false);
@@ -1557,9 +1191,7 @@ fn a_selection_at_scale_2_shows_no_line_ink_inside_its_highlight() {
                     })
                     .count();
                 if dark > 0 {
-                    ghosts.push(format!(
-                        "{family} aa {antialias} {px} px: \"o{ch}\"|o {dark} px"
-                    ));
+                    ghosts.push(format!("{family} aa {antialias} {px} px: \"o{ch}\"|o {dark} px"));
                 }
             }
         }
@@ -1575,9 +1207,8 @@ fn each_row_end(
     mut f: impl FnMut(char, &dyn Fn(&str, Option<(usize, usize)>) -> Vec<u32>, usize, &str),
 ) {
     let cs = &Theme::default().colors;
-    for (family, antialias) in ["Tahoma", "DejaVu Sans"]
-        .into_iter()
-        .flat_map(|f| [(f, false), (f, true)])
+    for (family, antialias) in
+        ["Tahoma", "DejaVu Sans"].into_iter().flat_map(|f| [(f, false), (f, true)])
     {
         let text = TextRenderer::load(&FontConfig {
             family: vec![family.into()],
@@ -1585,10 +1216,7 @@ fn each_row_end(
             ..FontConfig::default()
         });
         for px in [11, 13] {
-            let m = Metrics {
-                font_px: px,
-                ..Metrics::for_font(&text, px)
-            };
+            let m = Metrics { font_px: px, ..Metrics::for_font(&text, px) };
             let lay = |t: &MultiEdit| layout(&text, &m, t, Rect::new(0, 0, 200, 60), 1);
             let run = |s: &str, sel: Option<(usize, usize)>| {
                 let mut t = e(s);
@@ -1598,17 +1226,7 @@ fn each_row_end(
                 }
                 let mut c = Canvas::with_scale(200, 60, 2);
                 let (v, caret) = (View::default(), Caret::Hidden);
-                draw(
-                    &mut c,
-                    &text,
-                    &classic_paint(cs, 1),
-                    &m,
-                    &t,
-                    v,
-                    &lay(&t),
-                    caret,
-                    None,
-                );
+                draw(&mut c, &text, &classic_paint(cs, 1), &m, &t, v, &lay(&t), caret, None);
                 c.pixels
             };
             let xa = 2 * (lay(&e("o")).inner.x + 1 + text.measure("o", false, px));
@@ -1652,9 +1270,8 @@ fn a_selected_last_glyph_at_scale_2_keeps_its_ink_inside_its_highlight() {
 /// (480 a row), and the width of a space.
 fn each_row_start(mut f: impl FnMut(char, &dyn Fn(&str, Rect, i32) -> Vec<u32>, i32, &str)) {
     let cs = &Theme::default().colors;
-    for (family, antialias) in ["Tahoma", "DejaVu Sans"]
-        .into_iter()
-        .flat_map(|f| [(f, false), (f, true)])
+    for (family, antialias) in
+        ["Tahoma", "DejaVu Sans"].into_iter().flat_map(|f| [(f, false), (f, true)])
     {
         let text = TextRenderer::load(&FontConfig {
             family: vec![family.into()],
@@ -1672,23 +1289,10 @@ fn each_row_start(mut f: impl FnMut(char, &dyn Fn(&str, Rect, i32) -> Vec<u32>, 
                 let t = e(s);
                 let mut c = Canvas::with_scale(240, 60, 2);
                 c.fill_rect(c.bounds(), cs.window);
-                let v = View {
-                    left,
-                    ..View::default()
-                };
+                let v = View { left, ..View::default() };
                 let lay = layout(&text, &m, &t, r, 1);
                 let paint = classic_paint(cs, 1);
-                draw(
-                    &mut c,
-                    &text,
-                    &paint,
-                    &m,
-                    &t,
-                    v,
-                    &lay,
-                    Caret::Unfocused,
-                    None,
-                );
+                draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Unfocused, None);
                 c.pixels
             };
             let space = text.measure(" ", false, px);
@@ -1767,10 +1371,7 @@ fn a_selected_glyph_at_scale_2_lights_whole_and_leaves_its_neighbour() {
             ..FontConfig::default()
         });
         for px in [11, 13] {
-            let m = Metrics {
-                bars_always: false,
-                ..Metrics::for_font(&text, px)
-            };
+            let m = Metrics { bars_always: false, ..Metrics::for_font(&text, px) };
             let lay = |t: &MultiEdit| layout(&text, &m, t, Rect::new(0, 0, w, h), 1);
             let inner = lay(&e("")).inner;
             let (x0, y) = (inner.x + 1, inner.y + 1);
@@ -1797,12 +1398,7 @@ fn a_selected_glyph_at_scale_2_lights_whole_and_leaves_its_neighbour() {
             faults.extend(found.map(|f| format!("{family} {px} px: {f}")));
         }
     }
-    assert!(
-        faults.is_empty(),
-        "{} faults\n{}",
-        faults.len(),
-        faults.join("\n")
-    );
+    assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
 }
 
 #[test]
@@ -1814,10 +1410,7 @@ fn a_caret_past_a_widened_highlight_at_scale_2_blinks_in_its_damage_and_clip() {
         antialias: false,
         ..FontConfig::default()
     });
-    let m = Metrics {
-        wrap: true,
-        ..Metrics::for_font(&text, 11)
-    };
+    let m = Metrics { wrap: true, ..Metrics::for_font(&text, 11) };
     let mut t = e("m");
     t.place(p(0, 0), false);
     t.place(p(0, 1), true);
@@ -1826,39 +1419,19 @@ fn a_caret_past_a_widened_highlight_at_scale_2_blinks_in_its_damage_and_clip() {
         let draw_with = |caret| {
             let mut c = Canvas::with_scale(w as u32, 60, 2);
             let paint = classic_paint(cs, 1);
-            draw(
-                &mut c,
-                &text,
-                &paint,
-                &m,
-                &t,
-                View::default(),
-                &lay,
-                caret,
-                None,
-            );
+            draw(&mut c, &text, &paint, &m, &t, View::default(), &lay, caret, None);
             c
         };
         let (mut on, off) = (draw_with(Caret::Shown), draw_with(Caret::Hidden));
         let blinks = on.take_caret().expect("a focused edit reports its caret");
         let clip = text_clip(lay.inner, 1).scaled(2);
         let at = |i: usize| (i as i32 % (2 * w), i as i32 / (2 * w));
-        let changed: Vec<_> = (0..on.pixels.len())
-            .filter(|&i| on.pixels[i] != off.pixels[i])
-            .map(at)
-            .collect();
+        let changed: Vec<_> =
+            (0..on.pixels.len()).filter(|&i| on.pixels[i] != off.pixels[i]).map(at).collect();
         assert!(!changed.is_empty(), "{w} px: the caret blinks");
         let outside = |r: Rect| changed.iter().filter(|&&(x, y)| !r.contains(x, y)).count();
-        assert_eq!(
-            outside(blinks.scaled(2)),
-            0,
-            "{w} px: every blinking px lies in {blinks:?}"
-        );
-        assert_eq!(
-            outside(clip),
-            0,
-            "{w} px: every blinking px lies in the text clip {clip:?}"
-        );
+        assert_eq!(outside(blinks.scaled(2)), 0, "{w} px: every blinking px lies in {blinks:?}");
+        assert_eq!(outside(clip), 0, "{w} px: every blinking px lies in the text clip {clip:?}");
     }
 }
 
@@ -1887,10 +1460,7 @@ fn a_selection_over_rows_keeps_its_glyphs_edges_on_the_highlight() {
             ..FontConfig::default()
         });
         for px in [11, 13] {
-            let m = Metrics {
-                bars_always: false,
-                ..Metrics::for_font(&text, px)
-            };
+            let m = Metrics { bars_always: false, ..Metrics::for_font(&text, px) };
             let lay = layout(&text, &m, &e(EDGE_ROWS), Rect::new(0, 0, w, h), 1);
             let inner = lay.inner;
             let x0 = inner.x + 1;
@@ -1914,11 +1484,7 @@ fn a_selection_over_rows_keeps_its_glyphs_edges_on_the_highlight() {
                     let rows: Vec<crate::paint::SelectedRow> = (lines.iter().enumerate())
                         .map(|(li, line)| {
                             let a = if li == al { ac } else { 0 };
-                            let b = if li == bl {
-                                bc.min(line.len())
-                            } else {
-                                line.len()
-                            };
+                            let b = if li == bl { bc.min(line.len()) } else { line.len() };
                             let sel = if (al..=bl).contains(&li) { a..b } else { 0..0 };
                             let y = inner.y + 1 + li as i32 * m.line_h;
                             let width = text.measure(line, false, px).max(inner.right() - x0);
@@ -1946,12 +1512,7 @@ fn a_selection_over_rows_keeps_its_glyphs_edges_on_the_highlight() {
             }
         }
     }
-    assert!(
-        faults.is_empty(),
-        "{} faults\n{}",
-        faults.len(),
-        faults.join("\n")
-    );
+    assert!(faults.is_empty(), "{} faults\n{}", faults.len(), faults.join("\n"));
 }
 
 #[test]
@@ -1966,30 +1527,12 @@ fn rows_selected_from_their_start_share_one_left_edge() {
     let lay = layout(&text, &m, &t, Rect::new(0, 0, 120, 60), 1);
     let mut c = Canvas::new(120, 60);
     let v = View::default();
-    draw(
-        &mut c,
-        &text,
-        &classic_paint(cs, 1),
-        &m,
-        &t,
-        v,
-        &lay,
-        Caret::Hidden,
-        None,
-    );
+    draw(&mut c, &text, &classic_paint(cs, 1), &m, &t, v, &lay, Caret::Hidden, None);
     let x0 = lay.inner.x + 1;
     for row in 0..3 {
         let y = lay.inner.y + 1 + row * m.line_h + m.line_h / 2;
-        assert_eq!(
-            c.get(x0 - 1, y),
-            cs.hilight.argb(),
-            "row {row} starts in the inset"
-        );
-        assert_ne!(
-            c.get(x0 - 2, y),
-            cs.hilight.argb(),
-            "row {row}: the frame stays"
-        );
+        assert_eq!(c.get(x0 - 1, y), cs.hilight.argb(), "row {row} starts in the inset");
+        assert_ne!(c.get(x0 - 2, y), cs.hilight.argb(), "row {row}: the frame stays");
     }
 }
 
@@ -2006,33 +1549,17 @@ fn an_unfocused_box_hides_its_selection() {
     let paint = classic_paint(&theme.colors, 1);
     let draw_as = |t: &MultiEdit, caret| {
         let mut c = Canvas::new(120, 60);
-        draw(
-            &mut c,
-            &text,
-            &paint,
-            &m,
-            t,
-            View::default(),
-            &lay,
-            caret,
-            None,
-        );
+        draw(&mut c, &text, &paint, &m, t, View::default(), &lay, caret, None);
         c
     };
     let hl = theme.colors.hilight.argb();
     let lit = |c: &Canvas| (0..60).any(|y| (0..120).any(|x| c.get(x, y) == hl));
-    assert!(
-        lit(&draw_as(&t, Caret::Hidden)),
-        "focused, the selection shows"
-    );
+    assert!(lit(&draw_as(&t, Caret::Hidden)), "focused, the selection shows");
     let away = draw_as(&t, Caret::Unfocused);
     assert!(!lit(&away), "unfocused, it is hidden");
     let mut collapsed = t.clone();
     collapsed.place(t.caret, false);
-    assert!(
-        away == draw_as(&collapsed, Caret::Unfocused),
-        "drawn as the caret alone"
-    );
+    assert!(away == draw_as(&collapsed, Caret::Unfocused), "drawn as the caret alone");
 }
 
 #[test]
@@ -2040,11 +1567,7 @@ fn accents_over_capitals_ink_above_a_row_shorter_than_them() {
     crate::pins::fonts();
     let cs = &Theme::default().colors;
     let text = TextRenderer::monospace(13);
-    let m = Metrics {
-        font_px: 13,
-        line_h: 13,
-        ..Metrics::default()
-    };
+    let m = Metrics { font_px: 13, line_h: 13, ..Metrics::default() };
     let t = e("ŐÉÁőűé\nŐÉÁőűé");
     let lay = layout(&text, &m, &t, Rect::new(0, 0, 120, 50), 1);
     let (paint, paper) = (classic_paint(cs, 1), cs.window.argb());
@@ -2057,14 +1580,9 @@ fn accents_over_capitals_ink_above_a_row_shorter_than_them() {
         let caps = (x0 * s)..(x0 + text.measure("ŐÉÁ", false, 13)) * s;
         for row in 0..2 {
             let above = (lay.inner.y + 1 + row * m.line_h) * s - 1;
-            let ink = caps
-                .clone()
-                .filter(|&x| c.pixels[(above * 120 * s + x) as usize] != paper)
-                .count();
-            assert!(
-                ink > 0,
-                "scale {s}, row {row}: the accents ink the row above"
-            );
+            let ink =
+                caps.clone().filter(|&x| c.pixels[(above * 120 * s + x) as usize] != paper).count();
+            assert!(ink > 0, "scale {s}, row {row}: the accents ink the row above");
         }
         got.push((format!("scale {s}"), crate::pins::fnv(&c)));
     }
@@ -2085,18 +1603,8 @@ fn a_pick_across_lines_is_offered_once_it_settles_and_a_middle_press_pastes_at_i
     t.set_read_only(true);
     assert!(!t.press_middle(p(0, 0)), "a read-only edit takes no paste");
     t.select(p(0, 0), p(1, 3));
-    assert_eq!(
-        t.settle_pick(),
-        None,
-        "a selection the program made is no pick"
-    );
-    k(
-        &mut t,
-        MultiKey::Edit(EditKey::Left {
-            select: true,
-            word: false,
-        }),
-    );
+    assert_eq!(t.settle_pick(), None, "a selection the program made is no pick");
+    k(&mut t, MultiKey::Edit(EditKey::Left { select: true, word: false }));
     t.select_all();
     assert_eq!(t.settle_pick(), None, "Select All ends a pick");
 }
@@ -2112,11 +1620,7 @@ fn a_wrapped_right_to_left_line_lays_out_each_row_right_to_left() {
     let row = t.row(&text, &m, wrap, 1);
     assert!(t.lines[0][row.start..].starts_with("world"), "{row:?}");
     let x = row_x(&text, &m, &t, wrap, p(0, row.start + 1));
-    assert_eq!(
-        x,
-        width("سلام w"),
-        "the row runs right to left, as its line does"
-    );
+    assert_eq!(x, width("سلام w"), "the row runs right to left, as its line does");
 }
 
 #[test]
@@ -2141,37 +1645,22 @@ fn a_one_mib_line_measures_a_bounded_slice() {
     let paint = classic_paint(cs, 1);
     let width = widest_px(&text, &m, &t);
     for left in [0, 5000, width / 2, width - 300] {
-        let v = View {
-            left,
-            ..View::default()
-        };
+        let v = View { left, ..View::default() };
         let mut c = Canvas::new(400, 120);
         draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Hidden, None);
         crate::text::take_scanned();
         draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Hidden, None);
         let drawn = crate::text::take_scanned();
-        assert!(
-            drawn < 1 << 16,
-            "scrolled {left} px: a frame lays out {drawn} bytes"
-        );
+        assert!(drawn < 1 << 16, "scrolled {left} px: a frame lays out {drawn} bytes");
         let mut tree = Tree::window("T", (400, 120));
         let id = access(&t, v, &lay, &m, &text, &mut tree, ROOT, "edit");
         let read = crate::text::take_scanned();
-        assert!(
-            read < 1 << 16,
-            "scrolled {left} px: the tree lays out {read} bytes"
-        );
+        assert!(read < 1 << 16, "scrolled {left} px: the tree lays out {read} bytes");
         let node = tree.get(id).unwrap();
         let sel = node.text_selection().unwrap();
         let value = |n| tree.get(n).unwrap().value().unwrap().to_string();
-        assert!(
-            line.starts_with(&value(sel.anchor.node)),
-            "the anchor's run is read"
-        );
-        assert!(
-            line.ends_with(&value(sel.focus.node)),
-            "the caret's run is read"
-        );
+        assert!(line.starts_with(&value(sel.anchor.node)), "the anchor's run is read");
+        assert!(line.ends_with(&value(sel.focus.node)), "the caret's run is read");
     }
 }
 
@@ -2190,16 +1679,10 @@ fn a_long_row_draws_its_part_in_view_as_a_short_row_does() {
         let mut t = e(line);
         t.select(p(0, 600), p(0, 1500));
         let lay = layout(&text, &m, &t, r, 1);
-        let v = View {
-            left,
-            ..View::default()
-        };
+        let v = View { left, ..View::default() };
         let mut c = Canvas::with_scale(300, 60, s);
         draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Shown, None);
-        for bar in [lay.hscroll, lay.vscroll, lay.corner()]
-            .into_iter()
-            .flatten()
-        {
+        for bar in [lay.hscroll, lay.vscroll, lay.corner()].into_iter().flatten() {
             c.fill_rect(bar, cs.window);
         }
         c
@@ -2228,10 +1711,7 @@ fn an_edit_to_a_long_line_lays_its_steps_out_again() {
     let draw_now = |t: &MultiEdit| {
         let lay = layout(&text, &m, t, r, 1);
         let mut c = Canvas::new(300, 60);
-        let v = View {
-            left: 5000,
-            ..View::default()
-        };
+        let v = View { left: 5000, ..View::default() };
         draw(&mut c, &text, &paint, &m, t, v, &lay, Caret::Hidden, None);
         c.pixels
     };
@@ -2240,10 +1720,7 @@ fn an_edit_to_a_long_line_lays_its_steps_out_again() {
     k(&mut t, MultiKey::Edit(EditKey::Insert("WWWW".into())));
     let mut fresh = e(&format!("WWWW{long}"));
     fresh.place(p(0, 4), false);
-    assert!(
-        draw_now(&t) == draw_now(&fresh),
-        "the edited line draws as typed"
-    );
+    assert!(draw_now(&t) == draw_now(&fresh), "the edited line draws as typed");
 }
 
 #[test]
@@ -2259,10 +1736,7 @@ fn the_caret_on_a_one_mib_line_follows_and_clicks_through_a_bounded_slice() {
     let mut v = View::default();
     v.follow(&text, &m, &t, &lay, 1);
     let caret = x_of(&text, &m, &t, &lay, t.caret());
-    assert!(
-        v.left > 0 && v.left <= caret,
-        "the view follows to {caret} px"
-    );
+    assert!(v.left > 0 && v.left <= caret, "the view follows to {caret} px");
     crate::text::take_scanned();
     v.follow(&text, &m, &t, &lay, 1);
     let followed = crate::text::take_scanned();
@@ -2279,10 +1753,7 @@ fn the_caret_on_a_one_mib_line_follows_and_clicks_through_a_bounded_slice() {
     crate::text::take_scanned();
     draw(&mut c, &text, &paint, &m, &t, v, &lay, Caret::Hidden, None);
     let drawn = crate::text::take_scanned();
-    assert!(
-        drawn < 1 << 16,
-        "with the caret's row scrolled off, a frame lays out {drawn} bytes"
-    );
+    assert!(drawn < 1 << 16, "with the caret's row scrolled off, a frame lays out {drawn} bytes");
     t.place(p(1, 3), false);
     crate::text::take_scanned();
     t.key(MultiKey::Up { select: false }, &text, &m);
@@ -2332,16 +1803,8 @@ fn edits_to_a_long_line_patch_its_steps_as_a_fresh_layout_has_them() {
     let check = |t: &MultiEdit, what: &str| {
         let line = &t.lines[0];
         let fresh = bounds(line_text(&text, line), &m, line);
-        assert_eq!(
-            t.line_steps(&text, &m, 0).as_deref(),
-            Some(&fresh[..]),
-            "after {what}"
-        );
-        assert_eq!(
-            widest_px(&text, &m, t),
-            fresh[fresh.len() - 1].1,
-            "after {what}"
-        );
+        assert_eq!(t.line_steps(&text, &m, 0).as_deref(), Some(&fresh[..]), "after {what}");
+        assert_eq!(widest_px(&text, &m, t), fresh[fresh.len() - 1].1, "after {what}");
     };
     check(&t, "the first layout");
     let paste = "pasted text ".repeat(300);
@@ -2376,10 +1839,7 @@ fn passes_at_two_font_sizes_keep_each_one_s_widths() {
     let text = TextRenderer::load(&FontConfig::default());
     let cs = &Theme::default().colors;
     let m1 = Metrics::default();
-    let m2 = Metrics {
-        font_px: 2 * m1.font_px,
-        ..m1
-    };
+    let m2 = Metrics { font_px: 2 * m1.font_px, ..m1 };
     let line = "lorem ipsum\tdolor sit amet, ".repeat((1 << 20) / 28);
     let mut t = e(&format!("{line}{}", "\nshort".repeat(200)));
     t.place(p(3, 2), false);
@@ -2388,30 +1848,11 @@ fn passes_at_two_font_sizes_keep_each_one_s_widths() {
     let pass = |t: &MultiEdit| {
         let lay = layout(&text, &m2, t, Rect::new(0, 0, 800, 240), 2);
         let mut c = Canvas::new(800, 240);
-        draw(
-            &mut c,
-            &text,
-            &paint,
-            &m2,
-            t,
-            View::default(),
-            &lay,
-            Caret::Shown,
-            None,
-        );
+        draw(&mut c, &text, &paint, &m2, t, View::default(), &lay, Caret::Shown, None);
         let drawn = crate::text::take_scanned();
         let lay = layout(&text, &m1, t, r, 1);
         let mut tree = Tree::window("T", (400, 120));
-        access(
-            t,
-            View::default(),
-            &lay,
-            &m1,
-            &text,
-            &mut tree,
-            ROOT,
-            "edit",
-        );
+        access(t, View::default(), &lay, &m1, &text, &mut tree, ROOT, "edit");
         pos_at(&text, &m1, t, &lay, View::default(), 100, 10, 1);
         (drawn, crate::text::take_scanned())
     };
@@ -2428,11 +1869,7 @@ fn passes_at_two_font_sizes_keep_each_one_s_widths() {
         crate::text::take_scanned();
         let steps = t.line_steps(&text, &m, 0);
         let laid = crate::text::take_scanned();
-        assert!(
-            laid < 1 << 16,
-            "{} px: the edit lays out {laid} bytes",
-            m.font_px
-        );
+        assert!(laid < 1 << 16, "{} px: the edit lays out {laid} bytes", m.font_px);
         assert_eq!(
             steps.as_deref(),
             Some(&bounds(rt, &m, edited)[..]),

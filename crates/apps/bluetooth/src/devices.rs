@@ -94,14 +94,7 @@ pub fn entries(rows: &[Device]) -> Vec<Entry> {
 fn devices_page() -> Form {
     Form::new(vec![
         Item::button_at(ADD, 14, BTN_Y, BUTTON_W, &tr!("devices-add"), false),
-        Item::button_at(
-            REMOVE,
-            14 + BUTTON_W + 6,
-            BTN_Y,
-            BUTTON_W,
-            &tr!("devices-remove"),
-            false,
-        ),
+        Item::button_at(REMOVE, 14 + BUTTON_W + 6, BTN_Y, BUTTON_W, &tr!("devices-remove"), false),
         Item::button_at(
             CONNECT,
             14 + 2 * (BUTTON_W + 6),
@@ -123,17 +116,9 @@ fn devices_page() -> Form {
 
 fn options_page() -> Form {
     Form::new(vec![
-        Item::group(
-            "radio_group",
-            Rect::new(14, 36, 370, 50),
-            &tr!("options-radio-group"),
-        ),
+        Item::group("radio_group", Rect::new(14, 36, 370, 50), &tr!("options-radio-group")),
         Item::check(POWER, 26, 58, &tr!("options-power")),
-        Item::group(
-            "discovery_group",
-            Rect::new(14, 96, 370, 70),
-            &tr!("options-discovery-group"),
-        ),
+        Item::group("discovery_group", Rect::new(14, 96, 370, 70), &tr!("options-discovery-group")),
         Item::check(DISCOVERABLE, 26, 118, &tr!("options-discoverable")),
         Item::lines_at(
             "discovery_note",
@@ -142,11 +127,7 @@ fn options_page() -> Form {
             330,
             &crate::lines(&tr!("options-discovery-note")),
         ),
-        Item::group(
-            "battery_group",
-            Rect::new(14, 176, 370, 70),
-            &tr!("options-battery-group"),
-        ),
+        Item::group("battery_group", Rect::new(14, 176, 370, 70), &tr!("options-battery-group")),
         Item::label_at("battery_label", 26, 202, 210, &tr!("options-battery-label")),
         Item::new(
             BATTERY,
@@ -165,29 +146,15 @@ fn options_page() -> Form {
             &tr!("options-battery-units"),
         ),
         Item::label_at("battery_note", 26, 224, 340, &tr!("options-battery-note")),
-        Item::group(
-            "files_group",
-            Rect::new(14, 256, 370, 70),
-            &tr!("options-files-group"),
-        ),
+        Item::group("files_group", Rect::new(14, 256, 370, 70), &tr!("options-files-group")),
         Item::check(RECEIVE, 26, 278, &tr!("options-receive")),
-        Item::lines_at(
-            RECEIVE_NOTE,
-            44,
-            298,
-            330,
-            &crate::lines(&tr!("options-receive-note-on")),
-        ),
+        Item::lines_at(RECEIVE_NOTE, 44, 298, 330, &crate::lines(&tr!("options-receive-note-on"))),
     ])
 }
 
 impl Devices {
     pub fn new(battery_warning: u8, receive: bool) -> Devices {
-        let options = Options {
-            battery_warning,
-            receive,
-            ..Options::default()
-        };
+        let options = Options { battery_warning, receive, ..Options::default() };
         let mut d = Devices {
             sheet: PropSheet::new(
                 &[&tr!("devices-tab-devices"), &tr!("devices-tab-options")],
@@ -286,8 +253,7 @@ impl Devices {
         self.rows = bz::by_group(s.devices.iter().filter(|d| d.paired));
         self.list.entries = entries(&self.rows);
         self.list.labels = self.rows.iter().map(|d| d.alias.clone()).collect();
-        self.list
-            .select_row(keep.and_then(|p| self.rows.iter().position(|d| d.path == p)));
+        self.list.select_row(keep.and_then(|p| self.rows.iter().position(|d| d.path == p)));
         self.list.clamp(self.list_rect(), self.sheet.open().units());
         self.adapter = s.adapter.is_some();
         self.no_bluez = s.no_bluez;
@@ -315,10 +281,8 @@ impl Devices {
             page.set_enabled(REMOVE, live && picked.is_some());
             page.set_enabled(PROPS, live && picked.is_some());
             page.set_enabled(CONNECT, live && picked.is_some());
-            if let Some(Item {
-                control: Control::Button { label, .. },
-                ..
-            }) = page.item_mut(CONNECT)
+            if let Some(Item { control: Control::Button { label, .. }, .. }) =
+                page.item_mut(CONNECT)
             {
                 *label = if picked == Some(true) {
                     tr!("devices-disconnect")
@@ -361,9 +325,8 @@ impl Devices {
                 Outcome::Redraw
             }
             propsheet::Event::Page(_, form::Event::Changed(BATTERY)) => {
-                if let Some(Control::UpDown(u)) = self.sheet.pages[TAB_OPTIONS]
-                    .item(BATTERY)
-                    .map(|i| &i.control)
+                if let Some(Control::UpDown(u)) =
+                    self.sheet.pages[TAB_OPTIONS].item(BATTERY).map(|i| &i.control)
                 {
                     self.pending.battery_warning = u.value().clamp(0, 255) as u8;
                 }
@@ -414,9 +377,7 @@ impl Devices {
         match self.list.press(self.list_rect(), at, cm) {
             Press::None => Outcome::None,
             Press::Redraw => Outcome::Redraw,
-            Press::Row {
-                changed, activate, ..
-            } => {
+            Press::Row { changed, activate, .. } => {
                 self.write();
                 match (activate, self.selected_path()) {
                     (true, Some(p)) => Outcome::Toggle(p),
@@ -490,10 +451,7 @@ impl Devices {
         propsheet::draw(
             c,
             &ctx.text,
-            &Paint {
-                s: 1,
-                ..forms.paint()
-            },
+            &Paint { s: 1, ..forms.paint() },
             &self.sheet,
             true,
             forms.fonts.size_px,
@@ -502,46 +460,33 @@ impl Devices {
             return;
         }
         let clip = self.sheet.page_clip(&ctx.text, forms.fonts.size_px);
-        c.with_clip(clip.unwrap_or(c.bounds()), |c| {
-            self.draw_list(c, ctx, icons)
-        });
+        c.with_clip(clip.unwrap_or(c.bounds()), |c| self.draw_list(c, ctx, icons));
     }
 
     fn draw_list(&self, c: &mut Canvas, ctx: &Ctx, icons: &Icons) {
         let px = ctx.theme.fonts.size_px;
         let list = self.list_rect();
         let cm = ctx.theme.controls();
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
         if let Some(line) = self.blank_text() {
             tilelist::draw_blank(c, &ctx.text, &paint, list, &cm, &line, px);
             return;
         }
         let lay = tilelist::layout(&self.list, list, &cm);
-        tilelist::draw(
-            c,
-            &ctx.text,
-            &paint,
-            &self.list,
-            &lay,
-            px,
-            |c, r, i, sel| {
-                let d = &self.rows[i];
-                let caption = bz::status_line(d);
-                let icon = icons.tile(d.kind, lay.text);
-                let tile = Tile {
-                    icon: Some(&icon),
-                    title: &d.alias,
-                    tag: "",
-                    detail: "",
-                    caption: &caption,
-                    greyed: false,
-                };
-                tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
-            },
-        );
+        tilelist::draw(c, &ctx.text, &paint, &self.list, &lay, px, |c, r, i, sel| {
+            let d = &self.rows[i];
+            let caption = bz::status_line(d);
+            let icon = icons.tile(d.kind, lay.text);
+            let tile = Tile {
+                icon: Some(&icon),
+                title: &d.alias,
+                tag: "",
+                detail: "",
+                caption: &caption,
+                greyed: false,
+            };
+            tilelist::draw_tile(c, &ctx.text, &paint, r, &tile, sel, px, lay.text);
+        });
     }
 }
 
@@ -586,10 +531,7 @@ mod tests {
                 dev("/d/2", "Mouse", Kind::Mouse, false),
                 dev("/d/3", "Pad", Kind::Gamepad, false),
                 dev("/d/4", "Phone", Kind::Phone, false),
-                Device {
-                    paired: false,
-                    ..dev("/d/5", "Stranger", Kind::Other, false)
-                },
+                Device { paired: false, ..dev("/d/5", "Stranger", Kind::Other, false) },
             ],
         )
     }
@@ -646,11 +588,7 @@ mod tests {
             ]
         );
         let names: Vec<&str> = d.rows.iter().map(|r| r.alias.as_str()).collect();
-        assert_eq!(
-            names,
-            ["Cans", "Mouse", "Pad", "Phone"],
-            "the unpaired one is left out"
-        );
+        assert_eq!(names, ["Cans", "Mouse", "Pad", "Phone"], "the unpaired one is left out");
     }
 
     #[test]
@@ -673,16 +611,10 @@ mod tests {
         d.refresh(&four());
         let cm = ControlMetrics::CLASSIC;
         let picked = |d: &Devices| d.list.selected_row().map(|i| d.rows[i].alias.clone());
-        d.list_key(
-            &form::Key::Edit(reprisekit::textedit::EditKey::Insert("p".into())),
-            &cm,
-        );
+        d.list_key(&form::Key::Edit(reprisekit::textedit::EditKey::Insert("p".into())), &cm);
         assert_eq!(picked(&d).as_deref(), Some("Pad"));
         assert_eq!(
-            d.list_key(
-                &form::Key::Edit(reprisekit::textedit::EditKey::Insert("a".into())),
-                &cm
-            ),
+            d.list_key(&form::Key::Edit(reprisekit::textedit::EditKey::Insert("a".into())), &cm),
             Some(Outcome::Redraw),
             "the list takes it, so Add... is not pressed"
         );
@@ -696,14 +628,8 @@ mod tests {
         let (x, y) = entry_point(&d, 1);
         d.list_press(at(x, y, 0), &ControlMetrics::CLASSIC);
         let page = &mut d.sheet.pages[TAB_DEVICES];
-        assert_eq!(
-            page.key(form::Key::Access('p')),
-            form::Event::Pressed(PROPS)
-        );
-        assert_eq!(
-            page.key(form::Key::Access('r')),
-            form::Event::Pressed(REMOVE)
-        );
+        assert_eq!(page.key(form::Key::Access('p')), form::Event::Pressed(PROPS));
+        assert_eq!(page.key(form::Key::Access('r')), form::Event::Pressed(REMOVE));
     }
 
     #[test]
@@ -738,25 +664,16 @@ mod tests {
         d.refresh(&snap(false, four().devices));
         assert!(!enabled(&d, ADD));
         let (x, y) = (LIST.x + 40, LIST.y + 40);
-        assert_eq!(
-            d.list_press(at(x, y, 0), &ControlMetrics::CLASSIC),
-            Outcome::None
-        );
+        assert_eq!(d.list_press(at(x, y, 0), &ControlMetrics::CLASSIC), Outcome::None);
         d.refresh(&Snapshot::default());
         assert!(!enabled(&d, ADD));
-        assert_eq!(
-            d.blank_text(),
-            Some("No Bluetooth adapter was found.".to_string())
-        );
+        assert_eq!(d.blank_text(), Some("No Bluetooth adapter was found.".to_string()));
     }
 
     #[test]
     fn without_bluez_the_page_names_its_package_not_a_missing_adapter() {
         let mut d = Devices::new(15, true);
-        d.refresh(&Snapshot {
-            no_bluez: true,
-            ..Snapshot::default()
-        });
+        d.refresh(&Snapshot { no_bluez: true, ..Snapshot::default() });
         assert!(!enabled(&d, ADD));
         assert_eq!(
             d.blank_text().as_deref(),
@@ -792,10 +709,7 @@ mod tests {
         d.list_press(at(x, y, 0), &ControlMetrics::CLASSIC);
         d.sheet.tabs.open = TAB_OPTIONS;
         d.sheet.pages[TAB_OPTIONS].set_check("power", false);
-        d.event(propsheet::Event::Page(
-            TAB_OPTIONS,
-            form::Event::Changed("power"),
-        ));
+        d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed("power")));
         assert_eq!(
             d.event(propsheet::Event::Apply),
             Outcome::Apply(Options {
@@ -808,10 +722,7 @@ mod tests {
         d.sheet.tabs.open = TAB_DEVICES;
         assert!(!enabled(&d, REMOVE) && !enabled(&d, CONNECT) && !enabled(&d, PROPS));
         assert_eq!(d.delete_key(), Outcome::None);
-        assert_eq!(
-            d.list_key(&form::Key::Enter, &ControlMetrics::CLASSIC),
-            None
-        );
+        assert_eq!(d.list_key(&form::Key::Enter, &ControlMetrics::CLASSIC), None);
     }
 
     #[test]
@@ -820,25 +731,17 @@ mod tests {
         d.refresh(&four());
         d.sheet.tabs.open = TAB_OPTIONS;
         let set = |d: &mut Devices, v: i32| {
-            if let Some(Control::UpDown(u)) = d.sheet.pages[TAB_OPTIONS]
-                .item_mut(BATTERY)
-                .map(|i| &mut i.control)
+            if let Some(Control::UpDown(u)) =
+                d.sheet.pages[TAB_OPTIONS].item_mut(BATTERY).map(|i| &mut i.control)
             {
                 u.set(v);
             }
-            d.event(propsheet::Event::Page(
-                TAB_OPTIONS,
-                form::Event::Changed(BATTERY),
-            ))
+            d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(BATTERY)))
         };
         assert_eq!(set(&mut d, 0), Outcome::Redraw);
         d.refresh(&four());
-        let want = Options {
-            powered: true,
-            discoverable: false,
-            battery_warning: 0,
-            receive: true,
-        };
+        let want =
+            Options { powered: true, discoverable: false, battery_warning: 0, receive: true };
         assert_eq!(d.event(propsheet::Event::Apply), Outcome::Apply(want));
         d.refresh(&four());
         assert_eq!(d.pending, want, "the applied level outlives a snapshot");
@@ -852,10 +755,7 @@ mod tests {
         let page = &mut d.sheet.pages[TAB_OPTIONS];
         assert_eq!(page.checked(RECEIVE), Some(false));
         page.set_check(RECEIVE, true);
-        d.event(propsheet::Event::Page(
-            TAB_OPTIONS,
-            form::Event::Changed(RECEIVE),
-        ));
+        d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(RECEIVE)));
         assert_eq!(
             d.event(propsheet::Event::Apply),
             Outcome::Apply(Options {
@@ -884,10 +784,7 @@ mod tests {
         assert_eq!(page(&d).checked(RECEIVE), Some(true));
         assert!(live(&d));
         d.sheet.pages[TAB_OPTIONS].set_check(RECEIVE, false);
-        d.event(propsheet::Event::Page(
-            TAB_OPTIONS,
-            form::Event::Changed(RECEIVE),
-        ));
+        d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed(RECEIVE)));
         assert_eq!(
             d.event(propsheet::Event::Apply),
             Outcome::Apply(Options {
@@ -920,10 +817,7 @@ mod tests {
         d.sheet.tabs.open = TAB_OPTIONS;
         d.sheet.pages[TAB_OPTIONS].set_check("discoverable", true);
         assert_eq!(
-            d.event(propsheet::Event::Page(
-                TAB_OPTIONS,
-                form::Event::Changed("discoverable")
-            )),
+            d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed("discoverable"))),
             Outcome::Redraw
         );
         assert_eq!(
@@ -935,11 +829,7 @@ mod tests {
                 receive: true,
             })
         );
-        assert_eq!(
-            d.event(propsheet::Event::Ok),
-            Outcome::Close,
-            "nothing left to apply"
-        );
+        assert_eq!(d.event(propsheet::Event::Ok), Outcome::Close, "nothing left to apply");
     }
 
     #[test]
@@ -947,17 +837,10 @@ mod tests {
         let mut d = Devices::new(15, true);
         d.refresh(&four());
         d.sheet.pages[TAB_OPTIONS].set_check("power", false);
-        d.event(propsheet::Event::Page(
-            TAB_OPTIONS,
-            form::Event::Changed("power"),
-        ));
+        d.event(propsheet::Event::Page(TAB_OPTIONS, form::Event::Changed("power")));
         d.refresh(&four());
         assert_eq!(d.sheet.pages[TAB_OPTIONS].checked("power"), Some(false));
         assert_eq!(d.event(propsheet::Event::Cancel), Outcome::Close);
-        assert_eq!(
-            d.sheet.pages[TAB_OPTIONS].checked("power"),
-            Some(true),
-            "Cancel reverts"
-        );
+        assert_eq!(d.sheet.pages[TAB_OPTIONS].checked("power"), Some(true), "Cancel reverts");
     }
 }

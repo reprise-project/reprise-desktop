@@ -51,10 +51,7 @@ pub fn old_system_keys() -> [(String, String); 4] {
         place(Place::Documents),
         place(Place::Computer),
         place(Place::Home),
-        (
-            "Recycle Bin".into(),
-            Kind::RecycleBin.system_key().unwrap_or_default(),
-        ),
+        ("Recycle Bin".into(), Kind::RecycleBin.system_key().unwrap_or_default()),
     ]
 }
 
@@ -238,12 +235,8 @@ pub enum ArrangeBy {
 }
 
 impl ArrangeBy {
-    pub const ALL: [ArrangeBy; 4] = [
-        ArrangeBy::Name,
-        ArrangeBy::Size,
-        ArrangeBy::Type,
-        ArrangeBy::Modified,
-    ];
+    pub const ALL: [ArrangeBy; 4] =
+        [ArrangeBy::Name, ArrangeBy::Size, ArrangeBy::Type, ArrangeBy::Modified];
 
     fn field(self) -> shellview::Field {
         match self {
@@ -308,11 +301,7 @@ impl FolderPicture {
             .then(|| std::fs::symlink_metadata(&path).ok())
             .flatten()
             .and_then(picture_stamp);
-        FolderPicture {
-            path,
-            stamp,
-            whole: false,
-        }
+        FolderPicture { path, stamp, whole: false }
     }
 }
 
@@ -324,11 +313,7 @@ impl DesktopEntry {
     }
 
     pub fn shortcut_base(&self) -> &str {
-        if self.label_is_name_key() {
-            &self.label
-        } else {
-            &self.name
-        }
+        if self.label_is_name_key() { &self.label } else { &self.name }
     }
 
     /// A launcher or a web link in the desktop folder: its label is the
@@ -397,11 +382,9 @@ pub fn place(name: &str) -> Option<DesktopEntry> {
             let docs = places::user_dir("DOCUMENTS", "Documents")?;
             Some(entry("folder-documents", Target::Open(docs.clone()), docs))
         }
-        Place::Computer => Some(entry(
-            "computer",
-            Target::Uri("computer:///".into()),
-            PathBuf::from("/"),
-        )),
+        Place::Computer => {
+            Some(entry("computer", Target::Uri("computer:///".into()), PathBuf::from("/")))
+        }
         Place::Home => {
             let home = PathBuf::from(std::env::var_os("HOME")?);
             Some(entry("user-home", Target::Open(home.clone()), home))
@@ -432,11 +415,7 @@ pub fn recycle_bin(files: PathBuf, empty: bool) -> DesktopEntry {
     DesktopEntry {
         name: "Recycle Bin".into(),
         label: tr!("desk-recycle-bin"),
-        icon: if empty {
-            "user-trash".into()
-        } else {
-            "user-trash-full".into()
-        },
+        icon: if empty { "user-trash".into() } else { "user-trash-full".into() },
         target: Target::Uri("trash:///".into()),
         path: files,
         shortcut: false,
@@ -534,12 +513,7 @@ pub fn file_facts(path: &Path) -> FileFacts {
         })
         .flatten()
         .and_then(|c| Some(c.zip.file_name()?.to_string_lossy().into_owned()));
-    FileFacts {
-        is_dir,
-        target,
-        allow_launching,
-        compress,
-    }
+    FileFacts { is_dir, target, allow_launching, compress }
 }
 
 /// What opening the file or folder at `path` does, as its icon would in the
@@ -577,19 +551,15 @@ pub fn opening(
     programs: &[AppEntry],
     terminal: &str,
 ) -> Result<reprisefs::props::Opening, apps::ExecRefused> {
-    let bare = |argv| reprisefs::props::Opening {
-        argv,
-        app: None,
-        dir: None,
-    };
+    let bare = |argv| reprisefs::props::Opening { argv, app: None, dir: None };
     Ok(match target {
         Target::Launch(app) => apps::launch_plan(app, terminal)?.opening(),
-        Target::Open(path) => bare(
-            match reprisefs::props::open_in(path, mime, programs, terminal)? {
+        Target::Open(path) => {
+            bare(match reprisefs::props::open_in(path, mime, programs, terminal)? {
                 Some(open) => open.argv,
                 None => apps::open_argv_for(path),
-            },
-        ),
+            })
+        }
         Target::Run(path, _) => bare(vec![path.into()]),
         Target::Uri(uri) => bare(vec!["xdg-open".into(), uri.into()]),
     })
@@ -603,13 +573,7 @@ pub fn scan(
     shown: names::Extensions,
     show_hidden: bool,
 ) -> Vec<DesktopEntry> {
-    scan_with(
-        dir,
-        globs,
-        (shown, show_hidden),
-        Followed::of,
-        reprisefs::listing::LINK_WAIT,
-    )
+    scan_with(dir, globs, (shown, show_hidden), Followed::of, reprisefs::listing::LINK_WAIT)
 }
 
 /// [`scan`] with `follow` reading the symlinks' targets as [`reprisefs::listing::follow_links`] does.
@@ -638,9 +602,8 @@ fn scan_with(
         .filter(|e| show_hidden || !listed.hides(&e.file_name()))
         .map(|e| (e.path(), e.file_type().is_ok_and(|t| t.is_symlink())))
         .partition(|(_, symlink)| *symlink);
-    let plain = plain
-        .into_iter()
-        .map(|(p, _)| entry_with(Followed::of(&p), p, false, globs, shown));
+    let plain =
+        plain.into_iter().map(|(p, _)| entry_with(Followed::of(&p), p, false, globs, shown));
     links.sort();
     let links: Vec<PathBuf> = links.into_iter().map(|(p, _)| p).collect();
     let mut followed =
@@ -683,18 +646,12 @@ struct Followed {
 impl Followed {
     fn of(path: &Path) -> Followed {
         if reprisefs::listing::is_mount_root(path) {
-            return Followed {
-                mount_root: true,
-                ..Followed::default()
-            };
+            return Followed { mount_root: true, ..Followed::default() };
         }
         let meta = match std::fs::metadata(path) {
             Ok(meta) => meta,
             Err(e) => {
-                return Followed {
-                    gone: reprisefs::listing::is_gone(&e),
-                    ..Followed::default()
-                };
+                return Followed { gone: reprisefs::listing::is_gone(&e), ..Followed::default() };
             }
         };
         if meta.is_dir() {
@@ -707,11 +664,7 @@ impl Followed {
             };
         }
         if let Some(sc) = apps::shortcut_at(path, &meta) {
-            return Followed {
-                shortcut: Some(sc),
-                meta: Some(meta),
-                ..Followed::default()
-            };
+            return Followed { shortcut: Some(sc), meta: Some(meta), ..Followed::default() };
         }
         let target = plain_target(path, &meta);
         Followed {
@@ -732,11 +685,7 @@ fn entry_with(
     globs: &reprisefs::apps::MimeDb,
     shown: names::Extensions,
 ) -> DesktopEntry {
-    let file_name = path
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
+    let file_name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let Followed {
         mount_root,
         gone,
@@ -804,10 +753,7 @@ fn entry_with(
     }
     let zip = (mime.as_deref() == Some("application/zip") && !symlink).then(|| {
         let writes = meta.as_ref().is_some_and(reprisefs::zipwrite::takes_writes);
-        Zip {
-            writes,
-            locked: writes && reprisefs::archive::zip_flags_encryption(&path),
-        }
+        Zip { writes, locked: writes && reprisefs::archive::zip_flags_encryption(&path) }
     });
     let picture = (mime.as_deref() == Some(reprisefs::appimage::MIME)).then(|| FolderPicture {
         path: path.clone(),
@@ -885,12 +831,9 @@ mod tests {
         reprisekit::pins::fonts();
         let theme = reprisekit::theme::Theme::default();
         let text = reprisekit::text::TextRenderer::load(&theme.fonts);
-        for p in [
-            ShellPlace::Documents,
-            ShellPlace::Computer,
-            ShellPlace::Home,
-            ShellPlace::RecycleBin,
-        ] {
+        for p in
+            [ShellPlace::Documents, ShellPlace::Computer, ShellPlace::Home, ShellPlace::RecycleBin]
+        {
             let lines = [p.tip().to_string()];
             let (w, h) = reprisekit::controls::infotip::size(&text, &theme, &lines);
             assert_eq!(h, 25, "{p:?}: one 13 px line in 5 px of padding");
@@ -922,18 +865,12 @@ mod tests {
 
     impl Gate {
         const fn new() -> Gate {
-            Gate {
-                open: std::sync::Mutex::new(false),
-                opened: std::sync::Condvar::new(),
-            }
+            Gate { open: std::sync::Mutex::new(false), opened: std::sync::Condvar::new() }
         }
 
         fn hold(&self) {
             let open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-            drop(
-                self.opened
-                    .wait_timeout_while(open, std::time::Duration::from_secs(60), |o| !*o),
-            );
+            drop(self.opened.wait_timeout_while(open, std::time::Duration::from_secs(60), |o| !*o));
         }
     }
 
@@ -1016,10 +953,7 @@ mod tests {
         let _c = Cleanup(dir.clone());
         std::fs::write(dir.join("notes.txt"), "a").unwrap();
         let entry = file_entry(dir.join("notes.txt"), "notes");
-        assert_eq!(
-            rename_file(&entry, "  notes ", entry.hidden_ext()),
-            Ok(None)
-        );
+        assert_eq!(rename_file(&entry, "  notes ", entry.hidden_ext()), Ok(None));
         assert_eq!(rename_file(&entry, "", entry.hidden_ext()), Ok(None));
         assert_eq!(
             rename_file(&entry, "report", entry.hidden_ext()),
@@ -1043,15 +977,8 @@ mod tests {
         assert_eq!(ends("a.png", file.hidden_ext()), Ending::Stays);
         assert_eq!(ends("a.png", ""), Ending::Changes(".txt".into()));
         assert_eq!(ends("no. 2", ""), Ending::PutOn("no. 2.txt".into()));
-        assert_eq!(
-            ends("sub/a.png", ""),
-            Ending::Stays,
-            "refused by the rename"
-        );
-        assert_eq!(
-            new_ending(entry("b.txt"), "b.png", "", &globs),
-            Ending::Stays
-        );
+        assert_eq!(ends("sub/a.png", ""), Ending::Stays, "refused by the rename");
+        assert_eq!(new_ending(entry("b.txt"), "b.png", "", &globs), Ending::Stays);
     }
 
     #[test]
@@ -1068,9 +995,7 @@ mod tests {
         for bad in [".", ".."] {
             assert_eq!(
                 rename_file(&entry, bad, entry.hidden_ext()),
-                Err(
-                    "Cannot rename a: The file name you specified is not valid or too long.".into()
-                ),
+                Err("Cannot rename a: The file name you specified is not valid or too long.".into()),
                 "{bad}"
             );
         }
@@ -1088,14 +1013,8 @@ mod tests {
         let entry = file_entry(dir.join("a.txt"), "a");
         let taken = "Cannot rename a.txt: A file with the name you specified already exists. \
                      Specify a different file name.";
-        assert_eq!(
-            rename_file(&entry, "b", entry.hidden_ext()),
-            Err(taken.into())
-        );
-        assert_eq!(
-            rename_file(&entry, "c", entry.hidden_ext()),
-            Err(taken.into())
-        );
+        assert_eq!(rename_file(&entry, "b", entry.hidden_ext()), Err(taken.into()));
+        assert_eq!(rename_file(&entry, "c", entry.hidden_ext()), Err(taken.into()));
         assert_eq!(std::fs::read(dir.join("b.txt")).unwrap(), b"b");
         assert!(dir.join("c.txt").is_symlink(), "the link is still there");
         assert!(dir.join("a.txt").is_file());
@@ -1106,10 +1025,7 @@ mod tests {
         use std::collections::BTreeMap;
         let mut names = BTreeMap::new();
         let pc = place_shown("computer", &names).unwrap();
-        assert_eq!(
-            (pc.name.as_str(), pc.label.as_str()),
-            ("Computer", "Computer")
-        );
+        assert_eq!((pc.name.as_str(), pc.label.as_str()), ("Computer", "Computer"));
         assert!(rename_place(&mut names, Place::Computer, "  Box  "));
         assert_eq!(names.get("computer").map(String::as_str), Some("Box"));
         let pc = place_shown("computer", &names).unwrap();
@@ -1139,15 +1055,11 @@ mod tests {
         assert_eq!(e.path, home);
         assert_eq!(
             place_argv(&e),
-            home.to_str()
-                .map(|h| vec!["reprise-explorer".to_string(), h.to_string()])
+            home.to_str().map(|h| vec!["reprise-explorer".to_string(), h.to_string()])
         );
         let docs = place("documents").unwrap();
         assert_eq!(docs.label, "Documents");
-        assert_eq!(
-            docs.target,
-            Target::Open(places::user_dir("DOCUMENTS", "Documents").unwrap())
-        );
+        assert_eq!(docs.target, Target::Open(places::user_dir("DOCUMENTS", "Documents").unwrap()));
     }
 
     #[test]
@@ -1170,11 +1082,7 @@ mod tests {
             names.sort();
             names
         };
-        let desk = kinds(
-            list.iter()
-                .map(|e| (e.name.clone(), kind_text(e)))
-                .collect(),
-        );
+        let desk = kinds(list.iter().map(|e| (e.name.clone(), kind_text(e))).collect());
         let explorer = kinds(listed.into_iter().map(|i| (i.name, i.kind)).collect());
         assert_eq!(desk, explorer);
         let want = [
@@ -1204,11 +1112,7 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName=Bare\nExec=bare\n",
         )
         .unwrap();
-        std::fs::write(
-            dir.join("broken.desktop"),
-            "[Desktop Entry]\nType=Link\nName=x\n",
-        )
-        .unwrap();
+        std::fs::write(dir.join("broken.desktop"), "[Desktop Entry]\nType=Link\nName=x\n").unwrap();
         std::fs::write(dir.join("notes.txt"), "hi").unwrap();
         std::fs::write(dir.join(".hidden"), "listed.txt\n").unwrap();
         std::fs::write(dir.join("listed.txt"), "hi").unwrap();
@@ -1219,13 +1123,7 @@ mod tests {
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
             names,
-            vec![
-                "Photos",
-                "noicon.desktop",
-                "broken.desktop",
-                "firefox.desktop",
-                "notes.txt"
-            ]
+            vec!["Photos", "noicon.desktop", "broken.desktop", "firefox.desktop", "notes.txt"]
         );
         assert_eq!(list[0].icon, "folder");
         assert_eq!(list[0].target, Target::Open(dir.join("Photos")));
@@ -1249,10 +1147,7 @@ mod tests {
         let globs = reprisefs::apps::MimeDb::parse(["50:text/plain:*.txt\n"]);
         let has = |n: &str| n == "gnome-mime-text-plain";
         let mut list = scan(&dir, &globs, names::Extensions::Hide, false);
-        assert_eq!(
-            list[1].icon, "text-x-generic",
-            "the generic icon until worn"
-        );
+        assert_eq!(list[1].icon, "text-x-generic", "the generic icon until worn");
         wear_file_icons(&mut list, &globs, &has);
         let by = |n: &str| list.iter().find(|e| e.name == n).unwrap();
         assert_eq!(by("notes.txt").label, "notes");
@@ -1298,31 +1193,16 @@ mod tests {
             files.insert(0, recycle_bin(dir.join("trash"), true));
             files
         };
-        let before = with_bin(scan(
-            &dir,
-            &apps::mime_globs(),
-            names::Extensions::Hide,
-            false,
-        ));
+        let before = with_bin(scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false));
         let aimed = before[1].id();
         let bin = before[0].id();
         assert_eq!(aimed, IconId::File(dir.join("b.txt")));
         std::fs::write(dir.join("a.txt"), "").unwrap();
-        let after = with_bin(scan(
-            &dir,
-            &apps::mime_globs(),
-            names::Extensions::Hide,
-            false,
-        ));
+        let after = with_bin(scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false));
         assert_eq!(find(&after, &aimed), Some(2), "b.txt is row 2");
         assert_eq!(find(&after, &bin), Some(0), "the Recycle Bin is row 0");
         std::fs::remove_file(dir.join("b.txt")).unwrap();
-        let gone = with_bin(scan(
-            &dir,
-            &apps::mime_globs(),
-            names::Extensions::Hide,
-            false,
-        ));
+        let gone = with_bin(scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false));
         assert_eq!(find(&gone, &aimed), None);
     }
 
@@ -1336,17 +1216,9 @@ mod tests {
             crate::harness::trust_launcher(&dir.join(f));
         }
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
-        let keys: Vec<(&str, &str)> = list
-            .iter()
-            .map(|e| (e.name.as_str(), e.label.as_str()))
-            .collect();
-        assert_eq!(
-            keys,
-            [
-                ("firefox (2).desktop", "Firefox"),
-                ("firefox.desktop", "Firefox")
-            ]
-        );
+        let keys: Vec<(&str, &str)> =
+            list.iter().map(|e| (e.name.as_str(), e.label.as_str())).collect();
+        assert_eq!(keys, [("firefox (2).desktop", "Firefox"), ("firefox.desktop", "Firefox")]);
     }
 
     #[test]
@@ -1386,13 +1258,7 @@ mod tests {
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
             names,
-            [
-                "Reports",
-                "app.desktop",
-                "link.txt",
-                "notes.txt",
-                "Reports link"
-            ],
+            ["Reports", "app.desktop", "link.txt", "notes.txt", "Reports link"],
             "a symlink to a folder sorts among the files"
         );
         let _ = std::fs::remove_dir_all(&dir);
@@ -1407,9 +1273,8 @@ mod tests {
             std::os::unix::fs::symlink(to, dir.join(link)).unwrap();
         }
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
-        let mut broken: Vec<&str> = (list.iter().filter(|e| e.broken))
-            .map(|e| e.name.as_str())
-            .collect();
+        let mut broken: Vec<&str> =
+            (list.iter().filter(|e| e.broken)).map(|e| e.name.as_str()).collect();
         broken.sort();
         assert_eq!(broken, ["dangling", "loop"]);
         let says = |n: &str| {
@@ -1423,20 +1288,14 @@ mod tests {
     #[test]
     fn a_link_wears_only_what_its_follow_read() {
         fn bare(p: &Path) -> Followed {
-            Followed {
-                meta: std::fs::metadata(p).ok(),
-                ..Followed::default()
-            }
+            Followed { meta: std::fs::metadata(p).ok(), ..Followed::default() }
         }
         let dir = std::env::temp_dir().join(format!("reprise-follow-read-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let _clean = Cleanup(dir.clone());
         std::fs::create_dir_all(dir.join("in/Music")).unwrap();
-        std::fs::write(
-            dir.join("in/Music/.directory"),
-            "[Desktop Entry]\nIcon=folder-music\n",
-        )
-        .unwrap();
+        std::fs::write(dir.join("in/Music/.directory"), "[Desktop Entry]\nIcon=folder-music\n")
+            .unwrap();
         std::fs::write(
             dir.join("in/app.desktop"),
             "[Desktop Entry]\nType=Application\nName=App\nExec=app\n",
@@ -1450,13 +1309,8 @@ mod tests {
         let wait = std::time::Duration::from_secs(5);
         let by =
             |list: &[DesktopEntry], n: &str| list.iter().find(|e| e.name == n).cloned().unwrap();
-        let bare = scan_with(
-            &dir.join("desk"),
-            &globs,
-            (names::Extensions::Hide, false),
-            bare,
-            wait,
-        );
+        let bare =
+            scan_with(&dir.join("desk"), &globs, (names::Extensions::Hide, false), bare, wait);
         assert_eq!(by(&bare, "Music").icon, "folder");
         assert!(!by(&bare, "app.desktop").allow_launching);
         let full = scan_with(
@@ -1496,10 +1350,7 @@ mod tests {
             reprisefs::listing::LINK_WAIT,
         );
         let by = |n: &str| list.iter().find(|e| e.name == n).unwrap();
-        assert!(
-            by("a live").is_dir,
-            "a link that answered opens as a folder"
-        );
+        assert!(by("a live").is_dir, "a link that answered opens as a folder");
         let dead = by("b dead.desktop");
         assert!(dead.shortcut && !dead.is_dir && !dead.allow_launching);
         assert_eq!(dead.target, Target::Open(dir.join("b dead.desktop")));
@@ -1569,9 +1420,8 @@ mod tests {
         let globs = apps::MimeDb::parse(["50:application/zip:*.zip\n50:text/plain:*.txt\n"]);
         let mut list = scan(&dir, &globs, names::Extensions::Show, false);
         list.sort_by(|a, b| a.name.cmp(&b.name));
-        let zips: Vec<(&str, Option<bool>)> = (list.iter())
-            .map(|e| (e.name.as_str(), e.zip.map(|z| z.writes)))
-            .collect();
+        let zips: Vec<(&str, Option<bool>)> =
+            (list.iter()).map(|e| (e.name.as_str(), e.zip.map(|z| z.writes))).collect();
         assert_eq!(
             zips,
             [
@@ -1602,12 +1452,7 @@ mod tests {
                 && !list[0].shortcut
         };
         assert!(
-            plain(&scan(
-                &dir,
-                &apps::mime_globs(),
-                names::Extensions::Hide,
-                false
-            )),
+            plain(&scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false)),
             "not executable: a file"
         );
         chmod_exec(&path);
@@ -1617,17 +1462,11 @@ mod tests {
         assert!(list[0].allow_launching);
         let mut worn = list.clone();
         wear_file_icons(&mut worn, &apps::mime_globs(), &|_| true);
-        assert_eq!(
-            worn[0].icon, "application-x-executable",
-            "untrusted: a program"
-        );
+        assert_eq!(worn[0].icon, "application-x-executable", "untrusted: a program");
         crate::harness::trust_launcher(&path);
         let list = scan(&dir, &apps::mime_globs(), names::Extensions::Hide, false);
         assert_eq!(list[0].label, "Document");
-        assert!(
-            matches!(list[0].target, Target::Launch(_)),
-            "trusted: a launcher"
-        );
+        assert!(matches!(list[0].target, Target::Launch(_)), "trusted: a launcher");
         assert!(!list[0].allow_launching, "already a launcher");
         // A .desktop that is no application never gets the row: trusting
         // it would not make it a launcher.
@@ -1662,10 +1501,7 @@ mod tests {
         let _cleanup = Cleanup(dir.clone());
         for (file, text) in [
             ("link.desktop", "[Desktop Entry]\nType=Link\nName=Web\n"),
-            (
-                "web.desktop",
-                "[Desktop Entry]\nType=Link\nName=Example\nURL=https://example.org\n",
-            ),
+            ("web.desktop", "[Desktop Entry]\nType=Link\nName=Example\nURL=https://example.org\n"),
             (
                 "hidden.desktop",
                 "[Desktop Entry]\nType=Application\nName=Hidden\nExec=true\nNoDisplay=true\n",
@@ -1678,9 +1514,7 @@ mod tests {
         let names: Vec<&str> = list.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["web.desktop", "hidden.desktop", "link.desktop"]);
         assert!(
-            list[1..]
-                .iter()
-                .all(|e| matches!(e.target, Target::Open(_)) && !e.shortcut),
+            list[1..].iter().all(|e| matches!(e.target, Target::Open(_)) && !e.shortcut),
             "both open with xdg-open, neither is a shortcut"
         );
         let web = &list[0];
@@ -1689,10 +1523,7 @@ mod tests {
         assert!(web.shortcut && web.label_is_name_key());
         assert_eq!(
             place_argv(web),
-            Some(vec![
-                "xdg-open".to_string(),
-                "https://example.org".to_string()
-            ])
+            Some(vec!["xdg-open".to_string(), "https://example.org".to_string()])
         );
     }
 
@@ -1701,21 +1532,13 @@ mod tests {
         use names::Extensions::{Hide, Show};
         let dir = fixture("extensions");
         let _cleanup = Cleanup(dir.clone());
-        for f in [
-            "report.pdf",
-            "archive.tar.gz",
-            ".profile.txt",
-            "notes.desktop",
-        ] {
+        for f in ["report.pdf", "archive.tar.gz", ".profile.txt", "notes.desktop"] {
             std::fs::write(dir.join(f), "").unwrap();
         }
         std::fs::create_dir(dir.join("Photos.d")).unwrap();
         let app = dir.join("app.desktop");
-        std::fs::write(
-            &app,
-            "[Desktop Entry]\nType=Application\nName=Editor\nExec=true\n",
-        )
-        .unwrap();
+        std::fs::write(&app, "[Desktop Entry]\nType=Application\nName=Editor\nExec=true\n")
+            .unwrap();
         crate::harness::trust_launcher(&app);
         let globs = apps::MimeDb::parse([concat!(
             "50:application/pdf:*.pdf\n50:application/gzip:*.gz\n",
@@ -1750,11 +1573,7 @@ mod tests {
             for (file, label, sel) in files {
                 let e = by(file);
                 assert_eq!(e.label, label, "{mode:?}: {file}");
-                assert_eq!(
-                    format!("{}{}", e.label, e.hidden_ext()),
-                    file,
-                    "{mode:?}: {file}"
-                );
+                assert_eq!(format!("{}{}", e.label, e.hidden_ext()), file, "{mode:?}: {file}");
                 let edit = rename_edit(e, mode);
                 assert_eq!(edit.text(), label, "{mode:?}: {file}'s rename box");
                 let sel = if mode == Hide { 0..label.len() } else { sel };
@@ -1764,10 +1583,7 @@ mod tests {
             assert_eq!(folder.label, "Photos.d", "{mode:?}");
             assert!(rename_edit(folder, mode).all_selected(), "{mode:?}");
             let launcher = by("app.desktop");
-            assert_eq!(
-                launcher.label, "Editor",
-                "{mode:?}: a launcher shows its Name="
-            );
+            assert_eq!(launcher.label, "Editor", "{mode:?}: a launcher shows its Name=");
             assert!(rename_edit(launcher, mode).all_selected(), "{mode:?}");
         }
         let shown = scan(&dir, &globs, Show, false);
@@ -1800,16 +1616,8 @@ mod tests {
         let drawn = |shown| {
             let e = scan(&dir, &globs, shown, false).remove(0);
             let edit = rename_edit(&e, shown);
-            let cell = draw_cell(
-                &theme,
-                &text,
-                &e.label,
-                None,
-                false,
-                CellMark::default(),
-                None,
-                None,
-            );
+            let cell =
+                draw_cell(&theme, &text, &e.label, None, false, CellMark::default(), None, None);
             let rename = draw_cell(
                 &theme,
                 &text,
@@ -1837,10 +1645,8 @@ mod tests {
         std::fs::create_dir(&trip).unwrap();
         std::os::unix::fs::symlink(&trip, dir.join("Trip link")).unwrap();
         let picture = trip.join("cover.png");
-        let look = reprisefs::meta::FolderLook {
-            picture: Some(Some(&picture)),
-            ..Default::default()
-        };
+        let look =
+            reprisefs::meta::FolderLook { picture: Some(Some(&picture)), ..Default::default() };
         reprisefs::meta::set_folder_look(&trip, look).unwrap();
         let list = scan(&dir, &apps::MimeDb::empty(), names::Extensions::Hide, false);
         let worn: Vec<(&str, &str, Option<&Path>)> = (list.iter())
@@ -1871,10 +1677,8 @@ mod tests {
         std::fs::write(&cover, "one").unwrap();
         std::fs::write(&elsewhere, "one").unwrap();
         for (folder, picture) in [(&trip, &cover), (&away, &elsewhere)] {
-            let look = reprisefs::meta::FolderLook {
-                picture: Some(Some(picture)),
-                ..Default::default()
-            };
+            let look =
+                reprisefs::meta::FolderLook { picture: Some(Some(picture)), ..Default::default() };
             reprisefs::meta::set_folder_look(folder, look).unwrap();
         }
         let stamps = || {
@@ -1958,19 +1762,13 @@ mod tests {
         let elf = put("tool", b"\x7fELF\x02\x01\x01\0", 0o755);
         let photo = put("photo.png", b"\x89PNG\r\n\x1a\n", 0o755);
         let plain = put("plain.sh", b"#!/bin/sh\n", 0o644);
-        let launcher = put(
-            "app.desktop",
-            b"[Desktop Entry]\nType=Application\nName=App\nExec=app\n",
-            0o644,
-        );
+        let launcher =
+            put("app.desktop", b"[Desktop Entry]\nType=Application\nName=App\nExec=app\n", 0o644);
         std::fs::create_dir(dir.join("Photos")).unwrap();
         let globs = reprisefs::apps::MimeDb::parse(["50:image/png:*.png\n"]);
         let list = scan(&dir, &globs, names::Extensions::Hide, false);
         let target = |n: &str| list.iter().find(|e| e.name == n).unwrap().target.clone();
-        assert_eq!(
-            target("hi.sh"),
-            Target::Run(script.clone(), Program::Script)
-        );
+        assert_eq!(target("hi.sh"), Target::Run(script.clone(), Program::Script));
         assert_eq!(target("tool"), Target::Run(elf.clone(), Program::Binary));
         assert_eq!(target("photo.png"), Target::Open(photo.clone()));
         assert_eq!(target("plain.sh"), Target::Open(plain.clone()));
@@ -1984,9 +1782,6 @@ mod tests {
         }
         let argv = |t: &Target| opening(t, &globs, &[], "foot").unwrap().argv;
         assert_eq!(argv(&target("hi.sh")), [script.into_os_string()]);
-        assert_eq!(
-            argv(&target("photo.png")),
-            ["xdg-open".into(), photo.into_os_string()]
-        );
+        assert_eq!(argv(&target("photo.png")), ["xdg-open".into(), photo.into_os_string()]);
     }
 }

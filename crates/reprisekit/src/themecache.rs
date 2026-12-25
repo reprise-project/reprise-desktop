@@ -53,13 +53,8 @@ impl ThemeCache {
         bytes: impl AsRef<[u8]> + Send + Sync + 'static,
         mtime: SystemTime,
     ) -> Option<ThemeCache> {
-        let mut cache = ThemeCache {
-            bytes: Box::new(bytes),
-            hash: 0,
-            buckets: 0,
-            dirs: HashMap::new(),
-            mtime,
-        };
+        let mut cache =
+            ThemeCache { bytes: Box::new(bytes), hash: 0, buckets: 0, dirs: HashMap::new(), mtime };
         if (cache.u16_at(0)?, cache.u16_at(2)?) != (1, 0) {
             return None;
         }
@@ -119,15 +114,11 @@ impl ThemeCache {
     }
 
     fn u16_at(&self, at: usize) -> Option<u16> {
-        Some(u16::from_be_bytes(
-            self.data().get(at..at.checked_add(2)?)?.try_into().ok()?,
-        ))
+        Some(u16::from_be_bytes(self.data().get(at..at.checked_add(2)?)?.try_into().ok()?))
     }
 
     fn u32_at(&self, at: usize) -> Option<u32> {
-        Some(u32::from_be_bytes(
-            self.data().get(at..at.checked_add(4)?)?.try_into().ok()?,
-        ))
+        Some(u32::from_be_bytes(self.data().get(at..at.checked_add(4)?)?.try_into().ok()?))
     }
 
     fn str_at(&self, at: usize) -> Option<&[u8]> {
@@ -186,14 +177,8 @@ mod tests {
         let c = ThemeCache::open(&dir).unwrap();
         std::fs::File::create(&file).unwrap();
         assert_eq!(c.flags("a", 0), PNG);
-        std::fs::File::create(&file)
-            .unwrap()
-            .set_len(MOST_READ + 1)
-            .unwrap();
-        assert!(
-            ThemeCache::open(&dir).is_none(),
-            "one too large is not read"
-        );
+        std::fs::File::create(&file).unwrap().set_len(MOST_READ + 1).unwrap();
+        assert!(ThemeCache::open(&dir).is_none(), "one too large is not read");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

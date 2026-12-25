@@ -6,9 +6,7 @@ use crate::window::WindowId;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 fn remote_names(h: &Harness) -> Vec<String> {
-    (crate::virtualout::remote_outputs(&h.state).iter())
-        .map(|o| o.name())
-        .collect()
+    (crate::virtualout::remote_outputs(&h.state).iter()).map(|o| o.name()).collect()
 }
 
 fn output_names(h: &Harness) -> Vec<String> {
@@ -23,10 +21,7 @@ fn unplug(h: &mut Harness, o: &Output) {
 
 fn size_and_scale(o: &Output) -> ((i32, i32), f64) {
     let mode = o.current_mode().expect("a mode");
-    (
-        (mode.size.w, mode.size.h),
-        o.current_scale().fractional_scale(),
-    )
+    ((mode.size.w, mode.size.h), o.current_scale().fractional_scale())
 }
 
 #[test]
@@ -84,11 +79,7 @@ fn a_later_objects_first_layout_applies_when_it_differs() {
     second.set_layout(&[(0, 0, 1280, 720, 100), (1280, 0, 1280, 720, 100)]);
     h.roundtrip(&mut portal);
     assert_eq!(second.take_screens(), ["REMOTE-1", "REMOTE-2"]);
-    assert_eq!(
-        first.take_screens(),
-        ["REMOTE-1", "REMOTE-2"],
-        "both hear the change"
-    );
+    assert_eq!(first.take_screens(), ["REMOTE-1", "REMOTE-2"], "both hear the change");
     let remote = &crate::virtualout::remote_outputs(&h.state)[0];
     assert_eq!(size_and_scale(remote), ((1280, 720), 1.0));
 
@@ -231,11 +222,7 @@ fn lock_mode_is_unavailable_while_a_locker_is_set() {
     let mut portal = h.connect_portal();
     let lock = portal.lock_screen();
     h.roundtrip(&mut portal);
-    assert_eq!(
-        lock.heard(),
-        [Heard::Ended(2)],
-        "ended(unavailable) at once"
-    );
+    assert_eq!(lock.heard(), [Heard::Ended(2)], "ended(unavailable) at once");
     lock.set_layout(&[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
     assert_eq!(lock.heard(), [Heard::Ended(2)]);
@@ -286,22 +273,13 @@ fn the_standby_comes_back_when_lock_mode_ends_with_no_monitor() {
 
 #[test]
 fn monitors_meeting_edge_to_edge_still_meet_in_layout_units() {
-    let m = |x, y, width, height, scale| RemoteMonitor {
-        x,
-        y,
-        width,
-        height,
-        scale,
-    };
+    let m = |x, y, width, height, scale| RemoteMonitor { x, y, width, height, scale };
     let specs = specs(&[
         m(0, 0, 3840, 2160, 200),
         m(3840, 0, 1920, 1080, 100),
         m(0, 2160, 1280, 1024, 130),
     ]);
-    let got: Vec<_> = specs
-        .iter()
-        .map(|s| (s.size, s.scale, s.position))
-        .collect();
+    let got: Vec<_> = specs.iter().map(|s| (s.size, s.scale, s.position)).collect();
     assert_eq!(
         got,
         [
@@ -315,36 +293,18 @@ fn monitors_meeting_edge_to_edge_still_meet_in_layout_units() {
 #[test]
 fn a_layout_of_no_whole_entry_or_no_area_is_ignored() {
     let entry = |w: i32, h: i32| -> Vec<u8> {
-        [0, 0, w, h]
-            .iter()
-            .flat_map(|v| v.to_ne_bytes())
-            .chain(100u32.to_ne_bytes())
-            .collect()
+        [0, 0, w, h].iter().flat_map(|v| v.to_ne_bytes()).chain(100u32.to_ne_bytes()).collect()
     };
     let one = parse_layout(&entry(1920, 1080)).expect("one monitor");
-    assert_eq!(
-        (one[0].width, one[0].height, one[0].scale),
-        (1920, 1080, 100)
-    );
+    assert_eq!((one[0].width, one[0].height, one[0].scale), (1920, 1080, 100));
     assert_eq!(parse_layout(&[]), None, "no monitor");
-    assert_eq!(
-        parse_layout(&entry(1920, 1080)[..19]),
-        None,
-        "a partial entry"
-    );
+    assert_eq!(parse_layout(&entry(1920, 1080)[..19]), None, "a partial entry");
     assert_eq!(parse_layout(&entry(0, 1080)), None, "no width");
     assert_eq!(parse_layout(&entry(199, 1080)), None, "too narrow");
     assert_eq!(parse_layout(&entry(1920, 8193)), None, "too tall");
     assert!(parse_layout(&entry(200, 8192)).is_some(), "the bounds pass");
-    assert_eq!(
-        parse_layout(&entry(200, 200).repeat(17)),
-        None,
-        "17 monitors"
-    );
-    assert_eq!(
-        parse_layout(&entry(200, 200).repeat(16)).map(|l| l.len()),
-        Some(16)
-    );
+    assert_eq!(parse_layout(&entry(200, 200).repeat(17)), None, "17 monitors");
+    assert_eq!(parse_layout(&entry(200, 200).repeat(16)).map(|l| l.len()), Some(16));
 }
 
 #[test]
@@ -356,18 +316,12 @@ fn screens_are_followed_by_done_and_a_smaller_layout_replaces_the_list() {
     first.set_layout(&[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
     let screen = |n: &str| Heard::Screen(n.into());
-    assert_eq!(
-        first.heard(),
-        [screen("REMOTE-1"), screen("REMOTE-2"), Heard::Done]
-    );
+    assert_eq!(first.heard(), [screen("REMOTE-1"), screen("REMOTE-2"), Heard::Done]);
     first.take_screens();
     let second = portal.lock_screen();
     second.set_layout(&[(0, 0, 1920, 1080, 100), (1920, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
-    assert_eq!(
-        second.heard(),
-        [screen("REMOTE-1"), screen("REMOTE-2"), Heard::Done]
-    );
+    assert_eq!(second.heard(), [screen("REMOTE-1"), screen("REMOTE-2"), Heard::Done]);
     second.take_screens();
     first.set_layout(&[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
@@ -394,11 +348,7 @@ fn a_layout_with_extreme_positions_is_refused_without_panicking() {
         (-131_072 + 8192, 131_072, 8192, 8192, 100),
     ]);
     h.roundtrip(&mut portal);
-    assert_eq!(
-        lock.take_screens(),
-        ["REMOTE-1", "REMOTE-2"],
-        "the bounds pass"
-    );
+    assert_eq!(lock.take_screens(), ["REMOTE-1", "REMOTE-2"], "the bounds pass");
 }
 
 #[test]
@@ -433,10 +383,7 @@ fn a_locker_that_died_holding_the_lock_does_not_refuse_lock_mode() {
     lock.set_layout(&[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
     assert!(remote_side(&h.state), "lock mode begins");
-    assert!(
-        !lock.heard().contains(&Heard::Ended(3)),
-        "not refused as replaced"
-    );
+    assert!(!lock.heard().contains(&Heard::Ended(3)), "not refused as replaced");
 }
 
 #[test]
@@ -458,17 +405,10 @@ fn a_locker_client_taking_the_lock_ends_lock_mode() {
     assert_eq!(second.heard(), [Heard::Ended(3)]);
     assert!(!remote_side(&h.state));
     assert_eq!(output_names(&h), ["eDP-1"], "the remote screens go");
-    assert!(
-        crate::sessionlock::holds_input(&h.state),
-        "the locker holds the lock"
-    );
+    assert!(crate::sessionlock::holds_input(&h.state), "the locker holds the lock");
     first.set_layout(&[(0, 0, 1920, 1080, 100)]);
     h.roundtrip(&mut portal);
-    assert_eq!(
-        first.heard(),
-        [Heard::Ended(3)],
-        "an ended object does nothing"
-    );
+    assert_eq!(first.heard(), [Heard::Ended(3)], "an ended object does nothing");
     assert!(remote_names(&h).is_empty());
 }
 
@@ -537,11 +477,7 @@ fn in_lock_mode_the_covers_are_on_the_physical_outputs_only() {
     h.roundtrip(&mut portal);
     assert_eq!(covered(&h), ["eDP-1"], "a relayout covers no Remote output");
     h.output("HDMI-A-1", 1280, 1024);
-    assert_eq!(
-        covered(&h),
-        ["eDP-1", "HDMI-A-1"],
-        "a new monitor is covered"
-    );
+    assert_eq!(covered(&h), ["eDP-1", "HDMI-A-1"], "a new monitor is covered");
 }
 
 #[test]
@@ -563,16 +499,10 @@ fn in_lock_mode_a_capture_of_a_remote_output_shows_the_desktop() {
     let remote = &crate::virtualout::remote_outputs(&h.state)[0];
     let area = reprisescene::output_rect(remote).expect("in the layout");
     let leaves = h.state.scene.leaves_in(area);
-    assert!(
-        !leaves.iter().any(|&n| under_lock_layer(&h, n)),
-        "no cover node meets {area:?}"
-    );
+    assert!(!leaves.iter().any(|&n| under_lock_layer(&h, n)), "no cover node meets {area:?}");
     let console = reprisescene::output_rect(&h.state.scene.outputs()[0]).unwrap();
     let leaves = h.state.scene.leaves_in(console);
-    assert!(
-        leaves.iter().any(|&n| under_lock_layer(&h, n)),
-        "eDP-1 shows the cover"
-    );
+    assert!(leaves.iter().any(|&n| under_lock_layer(&h, n)), "eDP-1 shows the cover");
 }
 
 #[test]
@@ -582,10 +512,7 @@ fn in_lock_mode_a_window_capture_is_not_blank() {
     let t = h.map_toplevel(&mut c, "test.app", 400, 300);
     h.state.move_to(t.id, 2100, 200);
     h.dispatch();
-    assert!(
-        !h.state.window_locked(t.id),
-        "a window on REMOTE-1 is shown"
-    );
+    assert!(!h.state.window_locked(t.id), "a window on REMOTE-1 is shown");
     h.state.move_to(t.id, 100, 100);
     h.dispatch();
     assert!(h.state.window_locked(t.id), "a window on eDP-1 is blank");
@@ -603,19 +530,14 @@ fn in_lock_mode_the_remote_focus_moves_while_the_console_stays_locked() {
     assert!(h.state.console_locked());
     assert_eq!(covered(&h), ["eDP-1"], "the cover stays up");
     h.key(30, true);
-    assert_eq!(
-        lock_input(&h),
-        "a",
-        "the computer's keys still go to the lock"
-    );
+    assert_eq!(lock_input(&h), "a", "the computer's keys still go to the lock");
 }
 
 #[test]
 fn the_lock_confirmation_waits_for_physical_outputs_only() {
     let (h, _portal, _lock) = in_lock_mode();
-    let names: Vec<String> = (crate::sessionlock::cover_outputs(&h.state).iter())
-        .map(|o| o.name())
-        .collect();
+    let names: Vec<String> =
+        (crate::sessionlock::cover_outputs(&h.state).iter()).map(|o| o.name()).collect();
     assert_eq!(names, ["eDP-1"]);
 }
 
@@ -629,21 +551,11 @@ fn outside_lock_mode_every_check_is_as_before() {
     type Probe = fn(&mut Harness, WindowId, &WlSurface) -> bool;
     let rows: [(&str, Probe); 6] = [
         ("a: every output is covered", |h, _, _| {
-            h.state
-                .lock
-                .console
-                .as_ref()
-                .is_some_and(|l| l.covered().len() == 1)
+            h.state.lock.console.as_ref().is_some_and(|l| l.covered().len() == 1)
         }),
-        ("b: no finger goes to a client", |h, _, _| {
-            !h.state.clients_may_have_touch()
-        }),
-        ("b/c: keys go to the lock", |h, _, _| {
-            h.state.key_modes().locked
-        }),
-        ("c: a window capture is blank", |h, w, _| {
-            h.state.window_locked(w)
-        }),
+        ("b: no finger goes to a client", |h, _, _| !h.state.clients_may_have_touch()),
+        ("b/c: keys go to the lock", |h, _, _| h.state.key_modes().locked),
+        ("c: a window capture is blank", |h, w, _| h.state.window_locked(w)),
         ("d-desk: no window takes the keyboard", |h, _, s| {
             h.state.enter_keyboard(None);
             h.state.enter_keyboard(Some(s.clone()));
@@ -675,22 +587,14 @@ fn in_lock_mode_the_turn_off_dialog_opens_for_the_desktop_only() {
 }
 
 pub(crate) fn lock_input(h: &Harness) -> String {
-    h.state
-        .lock
-        .console
-        .as_ref()
-        .expect("locked")
-        .input()
-        .to_owned()
+    h.state.lock.console.as_ref().expect("locked").input().to_owned()
 }
 
 /// Types into the lock screen, then clicks its Cancel button, which clears that.
 pub(crate) fn click_lock_cancel(h: &mut Harness) {
     let l = h.state.lock.console.as_mut().expect("locked");
     l.set_input("secret");
-    let at = l
-        .part(reprisekit::logon::Part::Cancel)
-        .expect("Cancel shows");
+    let at = l.part(reprisekit::logon::Part::Cancel).expect("Cancel shows");
     h.click(at.x, at.y);
 }
 
@@ -748,10 +652,7 @@ fn in_lock_mode_no_capture_border_draws_on_a_locked_output() {
     let mut s = cap.ext_session(&mut h);
     cap.ext_frame(&mut h, &mut s);
     cap.ext_frame(&mut h, &mut s);
-    assert!(
-        !crate::captureborder::ongoing(&h.state).is_empty(),
-        "eDP-1 is captured"
-    );
+    assert!(!crate::captureborder::ongoing(&h.state).is_empty(), "eDP-1 is captured");
     assert!(crate::captureborder::elements(&mut h.state, &edp).is_empty());
 }
 
@@ -764,10 +665,7 @@ fn disconnect_is_offered_on_the_remote_side_and_off_the_seat_with_a_client() {
     h.output("eDP-1", 1920, 1080);
     assert!(!disconnect_offered(&h.state), "a console session");
     let peer = h.ei_remote_session();
-    assert!(
-        !disconnect_offered(&h.state),
-        "a client showing the console's session"
-    );
+    assert!(!disconnect_offered(&h.state), "a client showing the console's session");
     crate::lockview::seat_away(&mut h.state, true);
     assert!(disconnect_offered(&h.state), "off the seat with a client");
     h.ei_close(peer);
@@ -803,10 +701,7 @@ fn disconnect_with_no_server_on_the_bus_still_locks_the_console() {
     press_disconnect(&mut h);
     assert!(h.state.console_locked());
     assert_eq!(h.state.ended_clients, [ClientsEnd::Disconnect]);
-    assert!(
-        h.state.dialogs.views.is_empty(),
-        "the failed call opens no message"
-    );
+    assert!(h.state.dialogs.views.is_empty(), "the failed call opens no message");
 }
 
 #[test]
@@ -842,10 +737,7 @@ fn in_lock_mode_a_remote_window_opening_and_closing_asks_no_frame_of_the_locked_
     );
     h.run_for(600);
     let console = |asks: Vec<(String, crate::backend::Ask)>| asks.iter().any(|(o, _)| o == "eDP-1");
-    assert!(
-        !console(crate::backend::take_asks()),
-        "nor while it settles"
-    );
+    assert!(!console(crate::backend::take_asks()), "nor while it settles");
     c.destroy(t);
     h.roundtrip(&mut c);
     assert_eq!(
@@ -875,8 +767,5 @@ fn lock_mode_wakes_the_windows_the_console_lock_suspended_until_it_ends() {
     lock.object.destroy();
     h.roundtrip(&mut portal);
     h.roundtrip(&mut c);
-    assert!(
-        c.heard_suspended(t),
-        "lock mode ended under the console's lock"
-    );
+    assert!(c.heard_suspended(t), "lock mode ended under the console's lock");
 }

@@ -24,14 +24,8 @@ fn the_folder_window_asks_for_a_bare_caption_under_glass_only() {
     let classic = reprisekit::interfaces::theme_for(Interface::Classic);
     assert!(app.bare_caption(MAIN, &ctx.theme), "Glass");
     assert!(!app.bare_caption(MAIN, &blue), "Glass to Blue");
-    assert!(
-        app.bare_caption(MAIN, &glass(true).theme),
-        "back to Glass, dark"
-    );
+    assert!(app.bare_caption(MAIN, &glass(true).theme), "back to Glass, dark");
     assert!(!app.bare_caption(MAIN, &classic), "Classic");
     let dialog = crate::dialogs::DIALOG;
-    assert!(
-        !app.bare_caption(dialog, &ctx.theme),
-        "a box keeps its caption"
-    );
+    assert!(!app.bare_caption(dialog, &ctx.theme), "a box keeps its caption");
 }

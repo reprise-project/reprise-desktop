@@ -78,15 +78,13 @@ impl<R: Renderer, D> Scene<R, D> {
     }
 
     fn covered_on(&self, output: &Output, committed: Option<&WlSurface>) -> Vec<ReadAt> {
-        self.cover_of(output, committed)
-            .map_or_else(Vec::new, |m| m.nodes.clone())
+        self.cover_of(output, committed).map_or_else(Vec::new, |m| m.nodes.clone())
     }
 
     /// The custom nodes `output` draws none of: opaque leaves hide them on the screen, and no
     /// custom node it draws reads them ([`CustomNode::reads_beneath`](crate::CustomNode::reads_beneath)).
     pub fn unseen_on(&self, output: &Output) -> Vec<NodeId> {
-        self.cover_of(output, None)
-            .map_or_else(Vec::new, |m| m.unseen.clone())
+        self.cover_of(output, None).map_or_else(Vec::new, |m| m.unseen.clone())
     }
 
     /// `output`'s cover walk: its last one while the nodes, its view and every [`Input`] are as
@@ -96,13 +94,11 @@ impl<R: Renderer, D> Scene<R, D> {
     fn cover_of(&self, output: &Output, committed: Option<&WlSurface>) -> Option<Ref<'_, Memo>> {
         let view = View::of(output)?;
         let scale = view.scale.x;
-        let current = (self.cover.borrow().iter())
-            .find(|m| m.output == *output)
-            .is_some_and(|m| {
-                m.view == view
-                    && m.changes == self.changes()
-                    && self.inputs_hold(&m.inputs, scale, committed)
-            });
+        let current = (self.cover.borrow().iter()).find(|m| m.output == *output).is_some_and(|m| {
+            m.view == view
+                && m.changes == self.changes()
+                && self.inputs_hold(&m.inputs, scale, committed)
+        });
         if !current {
             self.cover_walks.set(self.cover_walks.get() + 1);
             let (mut nodes, mut unseen) = (Vec::new(), Vec::new());
@@ -127,10 +123,7 @@ impl<R: Renderer, D> Scene<R, D> {
             memo.retain(|m| m.output != *output);
             memo.push(m);
         }
-        Ref::filter_map(self.cover.borrow(), |c| {
-            c.iter().find(|m| m.output == *output)
-        })
-        .ok()
+        Ref::filter_map(self.cover.borrow(), |c| c.iter().find(|m| m.output == *output)).ok()
     }
 
     #[doc(hidden)]
@@ -200,11 +193,7 @@ impl<R: Renderer, D> Scene<R, D> {
 
     /// The leaves not covered, the trees above them and, for a hoisted node, those it draws in.
     fn shows_of(&self, output: &Output, leaves: Vec<Leaf>) -> Shows {
-        let mut s = Shows {
-            output: output.clone(),
-            shown: HashSet::new(),
-            walked: HashSet::new(),
-        };
+        let mut s = Shows { output: output.clone(), shown: HashSet::new(), walked: HashSet::new() };
         let parent = |id: NodeId| self.node(id).and_then(|n| n.parent).map(|p| p.0);
         for l in leaves {
             s.walked.insert(l.id);
@@ -219,8 +208,7 @@ impl<R: Renderer, D> Scene<R, D> {
         if let Some((into, hoisted)) = &self.hoist
             && hoisted.iter().any(|h| s.shown.contains(h))
         {
-            s.shown
-                .extend(std::iter::successors(Some(*into), |&id| parent(id)));
+            s.shown.extend(std::iter::successors(Some(*into), |&id| parent(id)));
         }
         s
     }
@@ -235,11 +223,7 @@ impl<R: Renderer, D> Scene<R, D> {
             }
             hoisted |= self.hoist.as_ref().is_some_and(|(_, h)| h.contains(&n));
         }
-        hoisted
-            && self
-                .hoist
-                .as_ref()
-                .is_some_and(|(into, _)| up(*into).any(of))
+        hoisted && self.hoist.as_ref().is_some_and(|(into, _)| up(*into).any(of))
     }
 
     /// The leaves `output` shows part of. One is covered when it lies under opaque leaves at full
@@ -259,12 +243,7 @@ impl<R: Renderer, D> Scene<R, D> {
         // The opaque rects meeting the leaf: the others subtract nothing.
         let mut near: Vec<Rectangle<i32, Logical>> = Vec::new();
         let mut order = 0;
-        let pass = Pass {
-            view: &view,
-            mode: Mode::Screen,
-            hoist: true,
-            stop: Some(&stopped),
-        };
+        let pass = Pass { view: &view, mode: Mode::Screen, hoist: true, stop: Some(&stopped) };
         self.walk(
             self.root().node(),
             Point::default(),
@@ -274,9 +253,8 @@ impl<R: Renderer, D> Scene<R, D> {
             None,
             &mut |id, n, pos, alpha, left_out, clip| {
                 let cut = |r: Rectangle<i32, Logical>| clip.map_or(Some(r), |c| r.intersection(c));
-                let Some(rect) = (Self::leaf_rect(n, pos))
-                    .and_then(|r| r.intersection(view.area))
-                    .and_then(cut)
+                let Some(rect) =
+                    (Self::leaf_rect(n, pos)).and_then(|r| r.intersection(view.area)).and_then(cut)
                 else {
                     return;
                 };
@@ -304,9 +282,7 @@ impl<R: Renderer, D> Scene<R, D> {
                         order,
                         anchor: self.anchor(id),
                         reads: (c.reads_beneath(view.scale.x)).map(|rs| {
-                            (rs.into_iter())
-                                .map(|r| Rectangle::new(r.loc + pos, r.size))
-                                .collect()
+                            (rs.into_iter()).map(|r| Rectangle::new(r.loc + pos, r.size)).collect()
                         }),
                     });
                 }
@@ -338,9 +314,7 @@ impl<R: Renderer, D> Scene<R, D> {
                     surface: s.surface,
                     custom: s.custom,
                     read_at: (s.under && s.order < from).then(|| {
-                        (reads.iter())
-                            .flat_map(|r| r.seen(s.rect, s.order, &veils))
-                            .collect()
+                        (reads.iter()).flat_map(|r| r.seen(s.rect, s.order, &veils)).collect()
                     }),
                 })
                 .collect(),
@@ -561,11 +535,7 @@ fn surface_shape(
 /// Logical: elements round their edges to whole physical pixels, which at a fractional scale can
 /// move them by one.
 fn rounding_inset(scale: f64) -> i32 {
-    if scale.fract() == 0.0 {
-        0
-    } else {
-        (1.0 / scale).ceil() as i32
-    }
+    if scale.fract() == 0.0 { 0 } else { (1.0 / scale).ceil() as i32 }
 }
 
 /// `r` with each edge inside `area` moved `inset` in; None when nothing is left.

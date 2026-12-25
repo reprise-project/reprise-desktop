@@ -83,20 +83,9 @@ pub fn open(state: &mut State) {
         crate::output::keep_on(scene, tree, &o);
         scene.set_position(tree, b.x, b.y);
         let rect = scene.rect_create(tree, (b.width, b.height), [0.0; 4]);
-        covers.push(Cover {
-            output: o,
-            tree,
-            rect,
-            wall: None,
-            screen: None,
-        });
+        covers.push(Cover { output: o, tree, rect, wall: None, screen: None });
     }
-    state.security.shown = Some(Shown {
-        model,
-        output,
-        layout: SecurityLayout::default(),
-        covers,
-    });
+    state.security.shown = Some(Shown { model, output, layout: SecurityLayout::default(), covers });
     redraw(state);
 }
 
@@ -154,9 +143,7 @@ pub(crate) fn redraw(state: &mut State) {
             crate::lockview::fill_wall(state, &c.output, wall);
         }
         if c.output == page_on {
-            let screen = *c
-                .screen
-                .get_or_insert_with(|| state.scene.buffer_create(c.tree));
+            let screen = *c.screen.get_or_insert_with(|| state.scene.buffer_create(c.tree));
             draw_page(state, &c.output, screen);
         }
     }
@@ -275,16 +262,13 @@ fn open_power_menu(state: &mut State) {
     };
     let output = s.output.clone();
     let usable = state.layout_box(Some(&output));
-    let anchor = (s.layout.rect(Part::PowerMenu))
-        .or(s.layout.rect(Part::Power))
-        .unwrap_or(usable);
+    let anchor = (s.layout.rect(Part::PowerMenu)).or(s.layout.rect(Part::Power)).unwrap_or(usable);
     let standby = !state.config.power.standby.trim().is_empty();
     let rows: Vec<LockPower> = (standby.then_some(LockPower::StandBy).into_iter())
         .chain([LockPower::Restart, LockPower::TurnOff])
         .collect();
-    let items: Vec<MenuItem> = (rows.iter())
-        .map(|r| MenuItem::item(&crate::lockpower::label(*r)))
-        .collect();
+    let items: Vec<MenuItem> =
+        (rows.iter()).map(|r| MenuItem::item(&crate::lockpower::label(*r))).collect();
     let layout = MenuStyle::context_for(&state.config.theme, &items)
         .at_scale(state.draw_scale_at(Some(&output)))
         .layout_in(&state.config.theme, &state.text, &items, usable);
@@ -317,9 +301,7 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     let layout = SecurityLayout {
         output: local(r),
         dialog: s.layout.dialog.map(local),
-        parts: (s.layout.parts.iter())
-            .map(|&(p, at)| (p, local(at)))
-            .collect(),
+        parts: (s.layout.parts.iter()).map(|&(p, at)| (p, local(at))).collect(),
     };
     let mut tree = crate::access::root(Role::Window, &security::text::title(), r);
     if let Some(focus) = security::access(&s.model, &layout, &mut tree, ROOT) {

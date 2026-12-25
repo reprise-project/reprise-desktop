@@ -46,17 +46,14 @@ pub(crate) fn numbered_within(
 /// or a space follows it, or the `.tar` before a compressed tar's (`a.tar.gz`).
 pub(crate) fn ext_at(name: &[u8]) -> usize {
     const TAR: &[u8] = b".tar";
-    const PACKED: [&str; 10] = [
-        ".gz", ".bz2", ".xz", ".zst", ".lz", ".lz4", ".lzma", ".lzo", ".br", ".Z",
-    ];
+    const PACKED: [&str; 10] =
+        [".gz", ".bz2", ".xz", ".zst", ".lz", ".lz4", ".lzma", ".lzo", ".br", ".Z"];
     let dot = match name.iter().rposition(|&b| b == b'.') {
         Some(dot) if dot > 0 && !name[dot..].contains(&b' ') => dot,
         _ => return name.len(),
     };
     let (stem, ext) = name.split_at(dot);
-    let packed = PACKED
-        .iter()
-        .any(|p| ext.eq_ignore_ascii_case(p.as_bytes()));
+    let packed = PACKED.iter().any(|p| ext.eq_ignore_ascii_case(p.as_bytes()));
     match stem.len().checked_sub(TAR.len()) {
         Some(tar) if packed && tar > 0 && stem[tar..].eq_ignore_ascii_case(TAR) => tar,
         _ => dot,
@@ -115,24 +112,19 @@ pub fn paren(n: u64) -> String {
 /// Whether `mark` is a [`paren`] of 2 or more.
 pub(crate) fn is_paren(mark: &str) -> bool {
     let n = (mark.strip_prefix(" (")).and_then(|m| m.strip_suffix(')'));
-    n.and_then(|n| n.parse().ok())
-        .is_some_and(|n| n >= 2 && paren(n) == mark)
+    n.and_then(|n| n.parse().ok()).is_some_and(|n| n >= 2 && paren(n) == mark)
 }
 
 /// The first of `name`, `name (2)`... that is not `taken`.
 pub fn first_free(name: &OsStr, taken: impl Fn(&OsStr) -> bool) -> OsString {
-    numbered(name, paren)
-        .find(|c| !taken(c))
-        .unwrap_or_else(|| name.to_owned())
+    numbered(name, paren).find(|c| !taken(c)).unwrap_or_else(|| name.to_owned())
 }
 
 /// [`first_free`] past `existing`: `Copy of a.txt` -> `Copy of a (2).txt`.
 pub fn unique_name(base: &str, existing: &[String]) -> String {
-    first_free(OsStr::new(base), |c| {
-        existing.iter().any(|e| OsStr::new(e) == c)
-    })
-    .to_string_lossy()
-    .into_owned()
+    first_free(OsStr::new(base), |c| existing.iter().any(|e| OsStr::new(e) == c))
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// Without a number: [`numbered_as`] gives it one where it is taken.
@@ -161,11 +153,7 @@ pub enum Extensions {
 
 impl Extensions {
     pub fn hidden(hide: bool) -> Extensions {
-        if hide {
-            Extensions::Hide
-        } else {
-            Extensions::Show
-        }
+        if hide { Extensions::Hide } else { Extensions::Show }
     }
 }
 
@@ -191,10 +179,7 @@ pub fn label_for(file_name: &str, globs: &MimeDb, shown: Extensions) -> String {
 /// Outside `text` (a drive's label) as one UI line of at most `max` characters, without control
 /// or format characters (bidi marks, zero widths, tags) or line breaks.
 pub fn shown_line(text: &str, max: usize) -> String {
-    text.chars()
-        .filter(|&c| !c.is_control() && !invisible(c))
-        .take(max)
-        .collect()
+    text.chars().filter(|&c| !c.is_control() && !invisible(c)).take(max).collect()
 }
 
 pub use reprisekit::text::invisible;
@@ -202,11 +187,8 @@ pub use reprisekit::text::invisible;
 /// The vendor and name that `d` gives itself, else "Thunderbolt device".
 pub fn thunderbolt_label(d: &reprisebus::bolt::Device) -> String {
     let own = crate::udisks::own_name;
-    let shown = reprisebus::bolt::Device {
-        name: own(&d.name),
-        vendor: own(&d.vendor),
-        ..d.clone()
-    };
+    let shown =
+        reprisebus::bolt::Device { name: own(&d.name), vendor: own(&d.vendor), ..d.clone() };
     shown.label_or(&reprisekit::kit_tr!("thunderbolt-device"))
 }
 
@@ -281,9 +263,7 @@ pub fn ending(old: &str, typed: &str, globs: &MimeDb) -> Ending {
         return Ending::Stays;
     };
     let was_kind = kind(&was);
-    let behind_all = typed
-        .strip_prefix(old)
-        .is_some_and(|rest| rest.starts_with('.'));
+    let behind_all = typed.strip_prefix(old).is_some_and(|rest| rest.starts_with('.'));
     if was_kind.is_none() || behind_all {
         return Ending::Stays;
     }
@@ -321,11 +301,7 @@ pub fn failed_text(old: &str, e: &std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::AlreadyExists {
         taken_text(old)
     } else {
-        tr!(
-            "rename-failed",
-            old = old,
-            why = reprisekit::ioerr::why(e).as_str()
-        )
+        tr!("rename-failed", old = old, why = reprisekit::ioerr::why(e).as_str())
     }
 }
 
@@ -360,12 +336,11 @@ mod tests {
 
     #[test]
     fn a_dot_in_the_text_of_a_new_name_leaves_the_file_its_ending() {
-        let globs = MimeDb::parse([
-            "50:image/jpeg:*.jpg\n50:image/jpeg:*.jpeg\n50:image/png:*.png\n\
+        let globs =
+            MimeDb::parse(["50:image/jpeg:*.jpg\n50:image/jpeg:*.jpeg\n50:image/png:*.png\n\
              50:application/x-compressed-tar:*.tar.gz\n50:text/plain:*.txt\n50:text/troff:*.1\n\
              50:text/x-makefile:makefile\n50:text/x-dockerfile:dockerfile\n\
-             50:text/x-python:*.py\n50:application/x-trash:*%\n",
-        ]);
+             50:text/x-python:*.py\n50:application/x-trash:*%\n"]);
         let ends = |old: &str, typed: &str| ending(old, typed, &globs);
         let put_on = |name: &str| Ending::PutOn(name.to_string());
         let changes = |old: &str| Ending::Changes(old.to_string());
@@ -405,9 +380,7 @@ mod tests {
     #[test]
     fn a_compressed_tar_keeps_both_parts_of_its_extension() {
         let second = |name: &str| {
-            let name = numbered(OsStr::new(name), paren)
-                .nth(1)
-                .expect("a second name");
+            let name = numbered(OsStr::new(name), paren).nth(1).expect("a second name");
             name.into_string().expect("UTF-8")
         };
         assert_eq!(second("s1.tar.gz"), "s1 (2).tar.gz");
@@ -416,11 +389,7 @@ mod tests {
         assert_eq!(second("s1.tar"), "s1 (2).tar");
         assert_eq!(second("notes.tar.txt"), "notes.tar (2).txt");
         assert_eq!(second("star.gz"), "star (2).gz");
-        assert_eq!(
-            second(".tar.gz"),
-            ".tar (2).gz",
-            "a dot file has no stem to number"
-        );
+        assert_eq!(second(".tar.gz"), ".tar (2).gz", "a dot file has no stem to number");
     }
 
     #[test]
@@ -436,10 +405,7 @@ mod tests {
                 .collect();
             for (copy, end) in copies.iter().zip([ext.into(), format!(" (2){ext}")]) {
                 assert!(copy.len() <= 255, "{} bytes", copy.len());
-                assert!(
-                    copy.starts_with("Copy of ") && copy.ends_with(&end),
-                    "{copy}"
-                );
+                assert!(copy.starts_with("Copy of ") && copy.ends_with(&end), "{copy}");
             }
             let numbered: Vec<_> = numbered(OsStr::new(&name), paren).take(2).collect();
             assert_eq!(numbered[0], OsStr::new(&name));
@@ -462,10 +428,7 @@ mod tests {
     fn shortcut_names_number_past_existing_ones() {
         let none: Vec<String> = vec![];
         assert_eq!(shortcut_name("Firefox", &none), "Shortcut to Firefox");
-        assert_eq!(
-            shortcut_name("firefox.desktop", &none),
-            "Shortcut to firefox"
-        );
+        assert_eq!(shortcut_name("firefox.desktop", &none), "Shortcut to firefox");
         assert_eq!(
             shortcut_name("a.txt", &["Shortcut to a.txt.desktop".into()]),
             "Shortcut to a (2).txt"
@@ -486,10 +449,9 @@ mod tests {
 
     #[test]
     fn a_label_keeps_the_extension_when_what_is_left_ends_in_a_known_one() {
-        let globs = MimeDb::parse([
-            "50:application/pdf:*.pdf\n50:application/x-shellscript:*.sh\n\
-             50:application/x-desktop:*.desktop\n50:text/x-readme:README*\n50:text/plain:*.txt\n",
-        ]);
+        let globs =
+            MimeDb::parse(["50:application/pdf:*.pdf\n50:application/x-shellscript:*.sh\n\
+             50:application/x-desktop:*.desktop\n50:text/x-readme:README*\n50:text/plain:*.txt\n"]);
         for (name, shown, want) in [
             ("report.pdf.sh", Extensions::Hide, "report.pdf.sh"),
             ("report.pdf.desktop", Extensions::Hide, "report.pdf.desktop"),
@@ -497,11 +459,7 @@ mod tests {
             ("v1.2 notes.txt", Extensions::Hide, "v1.2 notes"),
             ("README.txt", Extensions::Hide, "README"),
         ] {
-            assert_eq!(
-                label_for(name, &globs, shown),
-                want,
-                "{name} under {shown:?}"
-            );
+            assert_eq!(label_for(name, &globs, shown), want, "{name} under {shown:?}");
         }
     }
 
@@ -539,15 +497,9 @@ mod tests {
     #[test]
     fn new_folder_name_numbers_duplicates() {
         assert_eq!(new_folder_name(&[]), "New Folder");
-        assert_eq!(
-            new_folder_name(&["New Folder".to_string()]),
-            "New Folder (2)"
-        );
-        let taken = vec![
-            "New Folder".to_string(),
-            "New Folder (2)".to_string(),
-            "Other".to_string(),
-        ];
+        assert_eq!(new_folder_name(&["New Folder".to_string()]), "New Folder (2)");
+        let taken =
+            vec!["New Folder".to_string(), "New Folder (2)".to_string(), "Other".to_string()];
         assert_eq!(new_folder_name(&taken), "New Folder (3)");
     }
 
@@ -598,14 +550,8 @@ mod tests {
                 "{bad}"
             );
         }
-        assert_eq!(
-            verdict("a.txt", ".hidden", &existing),
-            Verdict::Rename(".hidden".to_string())
-        );
-        assert_eq!(
-            verdict("a.txt", "...", &existing),
-            Verdict::Rename("...".to_string())
-        );
+        assert_eq!(verdict("a.txt", ".hidden", &existing), Verdict::Rename(".hidden".to_string()));
+        assert_eq!(verdict("a.txt", "...", &existing), Verdict::Rename("...".to_string()));
     }
 
     #[test]
@@ -619,9 +565,6 @@ mod tests {
                     .to_string()
             )
         );
-        assert_eq!(
-            verdict("a.txt", "c.txt", &existing),
-            Verdict::Rename("c.txt".to_string())
-        );
+        assert_eq!(verdict("a.txt", "c.txt", &existing), Verdict::Rename("c.txt".to_string()));
     }
 }

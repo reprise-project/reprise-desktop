@@ -23,13 +23,7 @@ impl Folder {
     fn at(dir: &Path, home: Option<&Path>) -> Option<Folder> {
         let real = std::fs::canonicalize(dir).ok()?;
         let unlinked = home
-            .and_then(|h| {
-                Some(
-                    std::fs::canonicalize(h)
-                        .ok()?
-                        .join(dir.strip_prefix(h).ok()?),
-                )
-            })
+            .and_then(|h| Some(std::fs::canonicalize(h).ok()?.join(dir.strip_prefix(h).ok()?)))
             .unwrap_or_else(|| dir.to_path_buf());
         let linked = real != unlinked;
         Some(Folder { real, linked })
@@ -39,9 +33,7 @@ impl Folder {
 pub fn user_folders() -> Vec<Folder> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let legacy = home.as_ref().map(|h| h.join(".fonts"));
-    (user_dir().into_iter().chain(legacy))
-        .filter_map(|d| Folder::at(&d, home.as_deref()))
-        .collect()
+    (user_dir().into_iter().chain(legacy)).filter_map(|d| Folder::at(&d, home.as_deref())).collect()
 }
 
 /// By PostScript name, a link by the file it leads to. `added` is one this window installed, which
@@ -59,9 +51,7 @@ pub fn files(face: &FaceNames, added: Option<&PathBuf>) -> Vec<PathBuf> {
 /// elsewhere. A file reached through a linked folder is another folder's and is left out.
 pub fn mine(files: &[PathBuf], folders: &[Folder]) -> Vec<PathBuf> {
     let own = |f: &PathBuf| {
-        let at = std::fs::canonicalize(f.parent()?)
-            .ok()?
-            .join(f.file_name()?);
+        let at = std::fs::canonicalize(f.parent()?).ok()?.join(f.file_name()?);
         let target = std::fs::canonicalize(f).ok();
         let mut own = folders.iter().filter(|d| !d.linked).map(|d| &d.real);
         match own.clone().any(|d| at.starts_with(d)) {
@@ -124,18 +114,9 @@ pub fn others(files: &[PathBuf], face: &FaceNames) -> Vec<String> {
 /// The path `file` is copied to in `dir` and its bytes: its own name, or "name (2).ext" and on
 /// while a different file holds the name. A file with the same bytes is reused.
 pub fn target(file: &Path, dir: &Path) -> std::io::Result<(PathBuf, Vec<u8>)> {
-    let name = file
-        .file_name()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| "font".into());
-    let stem = name
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let ext = name
-        .extension()
-        .map(|e| format!(".{}", e.to_string_lossy()))
-        .unwrap_or_default();
+    let name = file.file_name().map(PathBuf::from).unwrap_or_else(|| "font".into());
+    let stem = name.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = name.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     let bytes = std::fs::read(file)?;
     for n in 1.. {
         let at = match n {
@@ -219,10 +200,7 @@ mod tests {
         let sys = PathBuf::from("/usr/share/fonts/TTF/Sample.ttf");
         let own = home.join("fonts/more/own.ttf");
         assert_eq!(placed(&[], &folders), Install::No);
-        assert_eq!(
-            placed(std::slice::from_ref(&sys), &folders),
-            Install::System
-        );
+        assert_eq!(placed(std::slice::from_ref(&sys), &folders), Install::System);
         assert_eq!(placed(&[sys.clone(), own.clone()], &folders), Install::User);
         assert_eq!(mine(&[sys, own.clone()], &folders), [own]);
     }
@@ -255,10 +233,7 @@ mod tests {
         for f in ["kept/one.ttf", ".fonts/one.ttf"].map(|f| home.join(f)) {
             assert!(mine(std::slice::from_ref(&f), &linked).is_empty());
         }
-        assert_eq!(
-            placed(&[home.join("kept/one.ttf")], &linked),
-            Install::Linked
-        );
+        assert_eq!(placed(&[home.join("kept/one.ttf")], &linked), Install::Linked);
 
         let by = home.with_file_name("link");
         symlink(&home, &by).unwrap();
@@ -277,20 +252,12 @@ mod tests {
         let at = copy_in(&src, &dir).unwrap();
         assert_eq!(at, dir.join("Sample.ttf"));
         assert_eq!(std::fs::read(&at).unwrap(), b"font one");
-        assert_eq!(
-            copy_in(&src, &dir).unwrap(),
-            at,
-            "the same bytes again reuse the file"
-        );
+        assert_eq!(copy_in(&src, &dir).unwrap(), at, "the same bytes again reuse the file");
 
         std::fs::write(&src, b"font two").unwrap();
         let second = copy_in(&src, &dir).unwrap();
         assert_eq!(second, dir.join("Sample (2).ttf"));
-        assert_eq!(
-            std::fs::read(&at).unwrap(),
-            b"font one",
-            "the first copy stays"
-        );
+        assert_eq!(std::fs::read(&at).unwrap(), b"font one", "the first copy stays");
         assert_eq!(
             std::fs::read_dir(&dir).unwrap().count(),
             2,

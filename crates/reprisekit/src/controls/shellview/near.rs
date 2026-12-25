@@ -86,17 +86,10 @@ mod tests {
     use crate::raster::Canvas;
 
     fn view(n: usize) -> ShellView {
-        let mut sv = ShellView {
-            mode: Mode::Thumbnails,
-            ..Default::default()
-        };
+        let mut sv = ShellView { mode: Mode::Thumbnails, ..Default::default() };
         sv.set_entries(
             (0..n)
-                .map(|i| Entry {
-                    id: i as u64,
-                    name: format!("{i}.png"),
-                    ..Default::default()
-                })
+                .map(|i| Entry { id: i as u64, name: format!("{i}.png"), ..Default::default() })
                 .collect(),
         );
         sv
@@ -112,17 +105,11 @@ mod tests {
         sv.top = 4000;
         let l = lay(&sv);
         let near = near_view(&l);
-        let on: Vec<usize> = (0..sv.entries.len())
-            .filter(|&i| !l.cells[i].intersect(&l.body).is_empty())
-            .collect();
+        let on: Vec<usize> =
+            (0..sv.entries.len()).filter(|&i| !l.cells[i].intersect(&l.body).is_empty()).collect();
         assert!(!on.is_empty());
         assert_eq!(near[..on.len()], on[..], "the cells on the view lead");
-        assert!(
-            near.len() < 4 * on.len(),
-            "{} near for {} on",
-            near.len(),
-            on.len()
-        );
+        assert!(near.len() < 4 * on.len(), "{} near for {} on", near.len(), on.len());
         assert!(near.iter().all(|&i| {
             let c = l.cells[i];
             c.bottom() >= l.body.y - l.body.height && c.y <= l.body.bottom() + l.body.height
@@ -141,18 +128,9 @@ mod tests {
 
         assert!(trim_thumbs(&mut sv, &l));
         assert!(thumb_bytes(&sv) <= THUMB_BUDGET);
-        assert!(
-            sv.entries[1000].thumb.is_some(),
-            "the focused entry keeps its own"
-        );
+        assert!(sv.entries[1000].thumb.is_some(), "the focused entry keeps its own");
         assert!(near_view(&l).iter().all(|&i| sv.entries[i].thumb.is_some()));
-        assert!(
-            sv.entries[1999].thumb.is_none(),
-            "the last entry is the farthest"
-        );
-        assert!(
-            !trim_thumbs(&mut sv, &l),
-            "nothing more goes under the budget"
-        );
+        assert!(sv.entries[1999].thumb.is_none(), "the last entry is the farthest");
+        assert!(!trim_thumbs(&mut sv, &l), "nothing more goes under the budget");
     }
 }

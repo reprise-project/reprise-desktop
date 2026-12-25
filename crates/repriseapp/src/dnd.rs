@@ -96,11 +96,7 @@ pub struct Actions {
 }
 
 impl Actions {
-    pub const ALL: Actions = Actions {
-        copy: true,
-        move_: true,
-        ask: true,
-    };
+    pub const ALL: Actions = Actions { copy: true, move_: true, ask: true };
 
     pub fn to_wl(self) -> DndAction {
         let mut a = DndAction::empty();
@@ -127,10 +123,7 @@ impl Actions {
     /// These, less a move when `copy_only`: the files come through the portal, which lent them
     /// read-only, or from a sandboxed program.
     pub fn read_as(self, copy_only: bool) -> Actions {
-        Actions {
-            move_: self.move_ && !copy_only,
-            ..self
-        }
+        Actions { move_: self.move_ && !copy_only, ..self }
     }
 
     pub fn has(self, action: DragAction) -> bool {
@@ -358,10 +351,7 @@ const MAX_WAITING: usize = 16;
 impl Staged {
     /// `wake` runs when the drag ends.
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Staged {
-        Staged(Arc::new(StagedShared {
-            state: Mutex::default(),
-            wake: Box::new(wake),
-        }))
+        Staged(Arc::new(StagedShared { state: Mutex::default(), wake: Box::new(wake) }))
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, StagedState> {
@@ -454,11 +444,7 @@ mod tests {
     fn actions_map_to_their_wayland_bits() {
         assert_eq!(Actions::ALL.to_wl(), DndAction::all());
         assert_eq!(Actions::default().to_wl(), DndAction::empty());
-        let cm = Actions {
-            copy: true,
-            move_: true,
-            ask: false,
-        };
+        let cm = Actions { copy: true, move_: true, ask: false };
         assert_eq!(cm.to_wl(), DndAction::Copy | DndAction::Move);
         for a in [DragAction::Copy, DragAction::Move, DragAction::Ask] {
             assert_eq!(DragAction::from_wl(a.to_wl()), Some(a));
@@ -472,27 +458,14 @@ mod tests {
     fn accept_sends_its_preferred_action_only_when_it_is_taken() {
         let a = Accept {
             kind: DropKind::Files,
-            actions: Actions {
-                copy: true,
-                move_: false,
-                ask: true,
-            },
+            actions: Actions { copy: true, move_: false, ask: true },
             preferred: Some(DragAction::Copy),
             in_place: false,
         };
-        assert_eq!(
-            a.wl_actions(),
-            (DndAction::Copy | DndAction::Ask, DndAction::Copy)
-        );
-        let outside = Accept {
-            preferred: Some(DragAction::Move),
-            ..a
-        };
+        assert_eq!(a.wl_actions(), (DndAction::Copy | DndAction::Ask, DndAction::Copy));
+        let outside = Accept { preferred: Some(DragAction::Move), ..a };
         assert_eq!(outside.wl_actions().1, DndAction::empty());
-        let none = Accept {
-            preferred: None,
-            ..a
-        };
+        let none = Accept { preferred: None, ..a };
         assert_eq!(none.wl_actions().1, DndAction::empty());
     }
 
@@ -512,10 +485,7 @@ mod tests {
         assert_eq!(moves.answering(&files), moves);
         let qt = mimes(&[MOZ_URL, URI_LIST]);
         assert_eq!(moves.answering(&qt), moves, "a Qt file manager on X11");
-        let there = Accept {
-            in_place: true,
-            ..moves
-        };
+        let there = Accept { in_place: true, ..moves };
         assert_eq!(there.answering(&download), there, "a move leaves them");
         let mut bin = moves;
         bin.actions.copy = false;
@@ -524,13 +494,7 @@ mod tests {
 
     #[test]
     fn files_come_as_a_uri_list_and_text_as_utf8_first() {
-        let m = mimes(&[
-            "UTF8_STRING",
-            "text/plain",
-            TEXT_UTF8,
-            URI_LIST,
-            GNOME_FILES,
-        ]);
+        let m = mimes(&["UTF8_STRING", "text/plain", TEXT_UTF8, URI_LIST, GNOME_FILES]);
         assert_eq!(mime_for(&m, DropKind::Files), Some(URI_LIST));
         assert_eq!(mime_for(&m, DropKind::Text), Some(TEXT_UTF8));
         let plain = mimes(&["UTF8_STRING", "text/plain"]);
@@ -544,16 +508,9 @@ mod tests {
     fn offered_names_what_a_drag_carries() {
         assert_eq!(
             Offered::from_mimes(&mimes(&FILE_MIMES)),
-            Offered {
-                files: true,
-                link: false,
-                text: true
-            }
+            Offered { files: true, link: false, text: true }
         );
-        assert_eq!(
-            Offered::from_mimes(&mimes(&["image/png"])),
-            Offered::default()
-        );
+        assert_eq!(Offered::from_mimes(&mimes(&["image/png"])), Offered::default());
     }
 
     #[test]
@@ -567,10 +524,7 @@ mod tests {
         ];
         assert_eq!(encode_files(&paths, TEXT_UTF8).unwrap(), b"/tmp/ok");
         let uris = encode_files(&paths, URI_LIST).unwrap();
-        assert_eq!(
-            decode_drop(&uris, DropKind::Files, URI_LIST),
-            Dropped::Files(paths)
-        );
+        assert_eq!(decode_drop(&uris, DropKind::Files, URI_LIST), Dropped::Files(paths));
     }
 
     #[test]
@@ -579,10 +533,7 @@ mod tests {
             b"# a comment\r\nfile:///tmp/a%20b.txt\r\nhttps://example.org/\r\nfile:///home/c\r\n";
         assert_eq!(
             decode_drop(bytes, DropKind::Files, URI_LIST),
-            Dropped::Files(vec![
-                PathBuf::from("/tmp/a b.txt"),
-                PathBuf::from("/home/c")
-            ])
+            Dropped::Files(vec![PathBuf::from("/tmp/a b.txt"), PathBuf::from("/home/c")])
         );
         assert_eq!(
             decode_drop("h\u{e9}".as_bytes(), DropKind::Text, TEXT_UTF8),
@@ -594,10 +545,7 @@ mod tests {
     fn what_a_drag_sends_comes_back_as_the_same_paths() {
         let paths = vec![PathBuf::from("/tmp/100% sure/#1.txt")];
         let bytes = encode_files(&paths, URI_LIST).unwrap();
-        assert_eq!(
-            decode_drop(&bytes, DropKind::Files, URI_LIST),
-            Dropped::Files(paths)
-        );
+        assert_eq!(decode_drop(&bytes, DropKind::Files, URI_LIST), Dropped::Files(paths));
     }
 
     #[test]
@@ -607,10 +555,7 @@ mod tests {
         assert!(Offered::from_mimes(&m).link);
         assert_eq!(drop_mime(&m, DropKind::Uris, false, false), Some(MOZ_URL));
         assert_eq!(drop_mime(&m, DropKind::Uris, true, false), Some(URI_LIST));
-        assert_eq!(
-            drop_mime(&mimes(&[MOZ_URL]), DropKind::Uris, true, false),
-            Some(MOZ_URL)
-        );
+        assert_eq!(drop_mime(&mimes(&[MOZ_URL]), DropKind::Uris, true, false), Some(MOZ_URL));
         let list = mimes(&[URI_LIST]);
         assert_eq!(mime_for(&list, DropKind::Uris), Some(URI_LIST));
         assert!(!Offered::from_mimes(&list).link);
@@ -621,10 +566,7 @@ mod tests {
                 URI_LIST
             ),
             Dropped::Uris(vec![
-                Uri::Url {
-                    url: "https://a.org/".into(),
-                    title: None
-                },
+                Uri::Url { url: "https://a.org/".into(), title: None },
                 Uri::File(PathBuf::from("/tmp/x")),
             ])
         );
@@ -657,10 +599,7 @@ mod tests {
         }
         let paths = [PathBuf::from("/h/Trash/files/a")];
         let bytes = encode_files(&paths, BIN_FILES).unwrap();
-        assert_eq!(
-            decode_drop(&bytes, DropKind::Files, BIN_FILES),
-            Dropped::Files(paths.to_vec())
-        );
+        assert_eq!(decode_drop(&bytes, DropKind::Files, BIN_FILES), Dropped::Files(paths.to_vec()));
     }
 
     #[test]
@@ -683,39 +622,23 @@ mod tests {
         assert_eq!(drop_mime(&m, DropKind::Text, false, true), Some(TEXT_UTF8));
         let key = mimes(&[FILE_TRANSFER]);
         assert!(Offered::from_mimes(&key).files);
-        assert_eq!(
-            drop_mime(&key, DropKind::Files, true, true),
-            Some(FILE_TRANSFER)
-        );
+        assert_eq!(drop_mime(&key, DropKind::Files, true, true), Some(FILE_TRANSFER));
         // A browser's link still names its page.
         let link = mimes(&[MOZ_URL, FILE_TRANSFER, URI_LIST]);
         assert_eq!(drop_mime(&link, DropKind::Uris, false, true), Some(MOZ_URL));
-        assert_eq!(
-            drop_mime(&link, DropKind::Uris, true, true),
-            Some(FILE_TRANSFER)
-        );
+        assert_eq!(drop_mime(&link, DropKind::Uris, true, true), Some(FILE_TRANSFER));
     }
 
     #[test]
     fn files_through_the_portal_are_never_moved() {
-        assert_eq!(
-            Actions::ALL.read_as(true),
-            Actions {
-                copy: true,
-                move_: false,
-                ask: true
-            }
-        );
+        assert_eq!(Actions::ALL.read_as(true), Actions { copy: true, move_: false, ask: true });
         assert_eq!(Actions::ALL.read_as(false), Actions::ALL);
     }
 
     #[test]
     fn files_from_the_portal_drop_as_the_kind_asked_for() {
         let paths = vec![PathBuf::from("/run/user/1000/doc/1a2b/x.txt")];
-        assert_eq!(
-            portal_drop(paths.clone(), DropKind::Files),
-            Dropped::Files(paths.clone())
-        );
+        assert_eq!(portal_drop(paths.clone(), DropKind::Files), Dropped::Files(paths.clone()));
         assert_eq!(
             portal_drop(paths.clone(), DropKind::Uris),
             Dropped::Uris(vec![Uri::File(paths[0].clone())])
@@ -740,40 +663,23 @@ mod tests {
         let linked = dir.join("link/doc/abc/dir/x.png");
         let key = PathBuf::from("/home/u/.ssh/id_ed25519");
         let list = |paths: &[&PathBuf]| {
-            let uris: String = paths
-                .iter()
-                .map(|p| format!("file://{}\r\n", p.display()))
-                .collect();
+            let uris: String =
+                paths.iter().map(|p| format!("file://{}\r\n", p.display())).collect();
             uris.into_bytes()
         };
         for kind in [DropKind::Files, DropKind::Uris] {
             let held = |paths: &[&PathBuf], app| {
                 held_drop(&root, decode_drop(&list(paths), kind, URI_LIST), app)
             };
-            assert!(
-                held(&[&doc], app).is_some(),
-                "{kind:?}: a document lent to it"
-            );
-            assert_eq!(
-                held(&[&other], app),
-                None,
-                "{kind:?}: a document lent to another app"
-            );
+            assert!(held(&[&doc], app).is_some(), "{kind:?}: a document lent to it");
+            assert_eq!(held(&[&other], app), None, "{kind:?}: a document lent to another app");
             assert_eq!(held(&[&doc], None), None, "{kind:?}: no app");
-            assert_eq!(
-                held(&[&doc, &linked], app),
-                None,
-                "{kind:?}: one path through a link"
-            );
+            assert_eq!(held(&[&doc, &linked], app), None, "{kind:?}: one path through a link");
             assert_eq!(held(&[&key], app), None, "{kind:?}: a path in the sandbox");
             assert_eq!(held(&[&doc, &key], app), None, "{kind:?}: one path outside");
         }
         let text = Dropped::Text("file:///home/u/.ssh/id_ed25519".into());
-        assert_eq!(
-            held_drop(&root, text.clone(), app),
-            Some(text),
-            "text is text"
-        );
+        assert_eq!(held_drop(&root, text.clone(), app), Some(text), "text is text");
     }
 
     #[test]
@@ -796,10 +702,8 @@ mod tests {
 
     #[test]
     fn a_whole_picture_beside_a_link_is_the_drop_and_anything_else_leaves_the_link() {
-        let link = Dropped::Uris(vec![Uri::Url {
-            url: "https://example.org/a.gif".into(),
-            title: None,
-        }]);
+        let link =
+            Dropped::Uris(vec![Uri::Url { url: "https://example.org/a.gif".into(), title: None }]);
         let gif = b"GIF89a\x01\0\x01\0\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02D\x01\0;";
         let app = "org.example.App";
         let boxed = Mark::Sandboxed(Some(app.into()));
@@ -855,11 +759,7 @@ mod tests {
         assert_eq!(read(again), b"file:///a", "and so does a second");
         let (after, fd) = pipe();
         staged.send(fd, Arc::from(&b"file:///a"[..]), true);
-        assert_eq!(
-            read(after),
-            b"file:///a",
-            "one after they are out gets them at once"
-        );
+        assert_eq!(read(after), b"file:///a", "one after they are out gets them at once");
         assert_eq!(staged.ended(), None);
         staged.end(true);
         staged.end(false);
@@ -882,23 +782,13 @@ mod tests {
         let (list, fd) = pipe();
         busy.send(fd, Arc::from(&b"file:///a"[..]), true);
         busy.done(true);
-        assert_eq!(
-            read(list),
-            b"file:///a",
-            "text asked for crowds out no file list"
-        );
-        assert!(
-            read(texts.pop().unwrap()).is_empty(),
-            "past the most, text is refused"
-        );
+        assert_eq!(read(list), b"file:///a", "text asked for crowds out no file list");
+        assert!(read(texts.pop().unwrap()).is_empty(), "past the most, text is refused");
 
         let untaken = Staged::new(|| {});
         let (closed, fd) = pipe();
         untaken.send(fd, Arc::from(&b"file:///a"[..]), true);
         untaken.end(false);
-        assert!(
-            read(closed).is_empty(),
-            "a drag nobody took closes its pipes"
-        );
+        assert!(read(closed).is_empty(), "a drag nobody took closes its pipes");
     }
 }

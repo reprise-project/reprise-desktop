@@ -99,10 +99,7 @@ impl Alarm {
                 TimerfdClockId::Monotonic,
                 TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC,
             )?,
-            armed: Mutex::new(Armed {
-                after: Duration::ZERO,
-                at: Instant::now(),
-            }),
+            armed: Mutex::new(Armed { after: Duration::ZERO, at: Instant::now() }),
         })
     }
 
@@ -116,10 +113,7 @@ impl Alarm {
     }
 
     fn arm(&self, armed: &mut Armed, after: Duration) {
-        *armed = Armed {
-            after,
-            at: Instant::now() + after,
-        };
+        *armed = Armed { after, at: Instant::now() + after };
         let spec = Itimerspec {
             it_interval: Timespec::default(),
             it_value: Timespec {
@@ -173,19 +167,12 @@ impl Guard {
         let alarm = Arc::new(Alarm::new()?);
         let killed = Arc::new(AtomicBool::new(false));
         let (fires, kills) = (alarm.clone(), killed.clone());
-        std::thread::Builder::new()
-            .name("x11-guard".into())
-            .spawn(move || {
-                if let Err(e) = watch(&fires, &pidfd, &kills) {
-                    log::warn!("X11 guard: {e}");
-                }
-            })?;
-        Ok(Guard {
-            alarm,
-            waits: RefCell::default(),
-            killed,
-            limit: Cell::new(LIMIT),
-        })
+        std::thread::Builder::new().name("x11-guard".into()).spawn(move || {
+            if let Err(e) = watch(&fires, &pidfd, &kills) {
+                log::warn!("X11 guard: {e}");
+            }
+        })?;
+        Ok(Guard { alarm, waits: RefCell::default(), killed, limit: Cell::new(LIMIT) })
     }
 
     /// The server went. Whether the guard ended it.
@@ -214,10 +201,8 @@ impl Guard {
 /// Blocks until the server exits, or kills it once `alarm` fires.
 fn watch(alarm: &Alarm, server: &OwnedFd, killed: &AtomicBool) -> io::Result<()> {
     loop {
-        let mut fds = [
-            PollFd::new(server, PollFlags::IN),
-            PollFd::new(&alarm.timer, PollFlags::IN),
-        ];
+        let mut fds =
+            [PollFd::new(server, PollFlags::IN), PollFd::new(&alarm.timer, PollFlags::IN)];
         match poll(&mut fds, None) {
             Ok(_) => {}
             Err(Errno::INTR) => continue,
@@ -294,9 +279,7 @@ mod tests {
 
     /// A stand-in for the X server and its guard, at the shortest limit there is.
     fn guarded() -> (std::process::Child, Guard) {
-        let child = (std::process::Command::new("sleep").arg("60"))
-            .spawn()
-            .expect("sleep");
+        let child = (std::process::Command::new("sleep").arg("60")).spawn().expect("sleep");
         let pidfd = pidfd_open(Pid::from_child(&child), PidfdFlags::empty()).expect("pidfd");
         let guard = Guard::spawn(pidfd).expect("the guard");
         guard.limit.set(SHORT);

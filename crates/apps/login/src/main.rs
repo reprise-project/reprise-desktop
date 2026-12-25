@@ -204,9 +204,8 @@ async fn run() -> Result<(), String> {
     follow_signals(events.clone()).map_err(|e| format!("signals: {e}"))?;
     // Held for the daemon's life: with VT 1 busy, logind never starts autovt@tty1, which is
     // getty@tty1 and would stop this unit through its Conflicts=.
-    let _greeter_vt = (vt::hold(GREETER_VT))
-        .map_err(|e| log::warn!("/dev/tty{GREETER_VT}: {e}"))
-        .ok();
+    let _greeter_vt =
+        (vt::hold(GREETER_VT)).map_err(|e| log::warn!("/dev/tty{GREETER_VT}: {e}")).ok();
     follow_console(events.clone());
     follow_accounts(events.clone());
 
@@ -403,10 +402,7 @@ async fn read_unread(mut unread: Vec<Unread>, logind: Logind, events: Events) {
                 Ok(session) => {
                     log::info!("logind described session {} at last", u.id);
                     let seat_active = seat_read(&logind).await.unwrap_or_default();
-                    let read = Input::SessionRead {
-                        session,
-                        seat_active,
-                    };
+                    let read = Input::SessionRead { session, seat_active };
                     let _ = events.send(Event::Input(read));
                 }
                 Err(e) if logind::session_gone(&e) => {}
@@ -438,9 +434,7 @@ async fn follow_removals(mut removed: BoxStream<'static, String>, logind: Logind
         };
         let _ = events.send(Event::Input(Input::SessionRemoved { id, seat_active }));
     }
-    let _ = events.send(Event::Lost(
-        "logind's SessionRemoved signal stream ended".into(),
-    ));
+    let _ = events.send(Event::Lost("logind's SessionRemoved signal stream ended".into()));
 }
 
 fn queue_removal(later: &mut VecDeque<String>, id: &str) {
@@ -556,9 +550,7 @@ async fn follow_seat(logind: Logind, events: Events) {
                     });
                 }
                 if step != SeatStep::Leave
-                    && events
-                        .send(Event::Input(Input::SeatShows { id, vt }))
-                        .is_err()
+                    && events.send(Event::Input(Input::SeatShows { id, vt })).is_err()
                 {
                     return;
                 }
@@ -591,17 +583,15 @@ async fn follow_seat(logind: Logind, events: Events) {
 
 /// On a thread: tokio's reactor cannot wait for the `poll` wake of a sysfs attribute.
 fn follow_console(events: Events) {
-    let spawned = std::thread::Builder::new()
-        .name("console".into())
-        .spawn(move || {
-            vt::follow_active(|vt| {
-                let input = match vt {
-                    GREETER_VT => Input::ConsoleOnGreeterVt,
-                    vt => Input::ConsoleOnVt(vt),
-                };
-                events.send(Event::Input(input)).is_ok()
-            });
+    let spawned = std::thread::Builder::new().name("console".into()).spawn(move || {
+        vt::follow_active(|vt| {
+            let input = match vt {
+                GREETER_VT => Input::ConsoleOnGreeterVt,
+                vt => Input::ConsoleOnVt(vt),
+            };
+            events.send(Event::Input(input)).is_ok()
         });
+    });
     if let Err(e) = spawned {
         log::warn!("no thread to follow the console's VT: {e}");
     }
@@ -680,11 +670,9 @@ fn reads_world(input: &Input, daemon: &Daemon) -> bool {
         Input::SessionRemoved { id, .. } | Input::SessionClosed { id, .. } => {
             return daemon.acts_on_removal(id);
         }
-        Input::Session {
-            id,
-            request: SessionRequest::Outputs { .. },
-            seat_active,
-        } => return seat_active.as_deref() == Some(id.as_str()),
+        Input::Session { id, request: SessionRequest::Outputs { .. }, seat_active } => {
+            return seat_active.as_deref() == Some(id.as_str());
+        }
         _ => {}
     }
     matches!(
@@ -692,10 +680,8 @@ fn reads_world(input: &Input, daemon: &Daemon) -> bool {
         Input::GreeterRequest(
             _,
             GreeterRequest::Hello | GreeterRequest::StartSession | GreeterRequest::Power { .. }
-        ) | Input::Worker(
-            _,
-            FromWorker::Authenticated { .. } | FromWorker::Started { .. }
-        ) | Input::TerminateFailed { .. }
+        ) | Input::Worker(_, FromWorker::Authenticated { .. } | FromWorker::Started { .. })
+            | Input::TerminateFailed { .. }
             | Input::Forwarded { .. }
             | Input::Timer(Timer::Disconnected { .. })
             | Input::AccountsChanged
@@ -710,9 +696,7 @@ impl Runtime {
         };
         let (logind, users) = (&self.logind, &mut self.users);
         let world = (self.world)
-            .for_input(&input, &self.daemon, async || {
-                read_world(logind, users).await
-            })
+            .for_input(&input, &self.daemon, async || read_world(logind, users).await)
             .await;
         let effects = self.daemon.handle(Instant::now(), world, input);
         self.run_effects(effects);
@@ -774,9 +758,7 @@ impl Runtime {
     }
 
     fn sync_gate(&self) {
-        self.gate
-            .borrow_mut()
-            .set_sessions(self.daemon.session_uids());
+        self.gate.borrow_mut().set_sessions(self.daemon.session_uids());
     }
 
     fn run_effects(&mut self, effects: Vec<Effect>) {
@@ -789,16 +771,10 @@ impl Runtime {
         match effect {
             Effect::Reply(reply) => {
                 match &reply {
-                    GreeterReply::Error {
-                        kind: ErrorKind::Failed,
-                        text,
-                    } => {
+                    GreeterReply::Error { kind: ErrorKind::Failed, text } => {
                         log::warn!("login screen told: {text}");
                     }
-                    GreeterReply::Error {
-                        kind: ErrorKind::Refused,
-                        text,
-                    } => {
+                    GreeterReply::Error { kind: ErrorKind::Refused, text } => {
                         log::info!("login screen told: {text}");
                     }
                     _ => {}
@@ -900,12 +876,8 @@ impl Runtime {
                         Some(hold) => Some(hold),
                         None => {
                             log::warn!("{user}'s last group look-up still runs");
-                            let failed = Input::Member {
-                                key,
-                                uid: None,
-                                member: false,
-                                failed: true,
-                            };
+                            let failed =
+                                Input::Member { key, uid: None, member: false, failed: true };
                             let _ = events.send(Event::Input(failed));
                             return;
                         }
@@ -925,11 +897,7 @@ impl Runtime {
                 let events = self.events.clone();
                 let Some(hold) = self.name_job.hold() else {
                     log::warn!("the last login name look-up still runs; the name counts as typed");
-                    let failed = Input::Resolved {
-                        id,
-                        uid: None,
-                        failed: true,
-                    };
+                    let failed = Input::Resolved { id, uid: None, failed: true };
                     let _ = events.send(Event::Input(failed));
                     return;
                 };
@@ -1126,9 +1094,7 @@ struct OneJob(Arc<AtomicBool>);
 
 impl OneJob {
     fn hold(&self) -> Option<OneJobHold> {
-        let free = self
-            .0
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire);
+        let free = self.0.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire);
         free.is_ok().then(|| OneJobHold(self.clone()))
     }
 }
@@ -1148,22 +1114,14 @@ async fn resolve(
 ) -> Input {
     let why = match tokio::time::timeout(wait, tokio::task::spawn_blocking(job)).await {
         Ok(Ok(Ok(uid))) => {
-            return Input::Resolved {
-                id,
-                uid,
-                failed: false,
-            };
+            return Input::Resolved { id, uid, failed: false };
         }
         Ok(Ok(Err(e))) => e.to_string(),
         Ok(Err(e)) => e.to_string(),
         Err(_) => format!("it took over {wait:?}"),
     };
     log::warn!("looking up a login name: {why}");
-    Input::Resolved {
-        id,
-        uid: None,
-        failed: true,
-    }
+    Input::Resolved { id, uid: None, failed: true }
 }
 
 async fn look_up(
@@ -1174,12 +1132,7 @@ async fn look_up(
     let found = tokio::time::timeout(wait, tokio::task::spawn_blocking(job)).await;
     let failed = |why: &dyn std::fmt::Display| {
         log::warn!("looking up an account: {why}");
-        Input::Member {
-            key,
-            uid: None,
-            member: false,
-            failed: true,
-        }
+        Input::Member { key, uid: None, member: false, failed: true }
     };
     match found {
         Ok(Ok(Ok(found))) => Input::Member {
@@ -1249,12 +1202,7 @@ struct Saver {
 
 impl Saver {
     fn new(path: PathBuf, events: Events) -> Saver {
-        Saver {
-            path,
-            events,
-            pending: None,
-            armed: false,
-        }
+        Saver { path, events, pending: None, armed: false }
     }
 
     fn remember(&mut self, remembered: Remembered) {
@@ -1311,11 +1259,7 @@ struct Workers {
 
 impl Workers {
     fn new(program: PathBuf, events: Events) -> Workers {
-        Workers {
-            program,
-            events,
-            running: HashMap::new(),
-        }
+        Workers { program, events, running: HashMap::new() }
     }
 
     /// A worker that cannot start is reported as exited.
@@ -1328,11 +1272,7 @@ impl Workers {
             Ok(started) => started,
             Err(e) => {
                 log::error!("a {} worker did not start: {e}", job.mode.as_arg());
-                let exit = Exited {
-                    id,
-                    mode: job.mode,
-                    session: None,
-                };
+                let exit = Exited { id, mode: job.mode, session: None };
                 let _ = self.events.send(Event::Exited(exit));
                 return;
             }
@@ -1454,11 +1394,7 @@ impl Workers {
             return None;
         }
         let w = self.running.remove(&id)?;
-        Some(Exited {
-            id,
-            mode: w.mode,
-            session: w.session,
-        })
+        Some(Exited { id, mode: w.mode, session: w.session })
     }
 }
 
@@ -1568,10 +1504,7 @@ mod tests {
         assert_eq!(seat_step(None, false, "c3", true), SeatStep::Leave);
         assert_eq!(seat_step(Some("c3"), false, "c3", true), SeatStep::Leave);
         assert_eq!(seat_step(Some("c3"), false, "c3", false), SeatStep::Show);
-        assert_eq!(
-            seat_step(Some("c3"), false, "c4", false),
-            SeatStep::Follow { closed: false }
-        );
+        assert_eq!(seat_step(Some("c3"), false, "c4", false), SeatStep::Follow { closed: false });
     }
 
     #[test]
@@ -1632,15 +1565,8 @@ mod tests {
             .run_until(async {
                 let dir = tempfile::tempdir().unwrap();
                 let sent = [
-                    FromWorker::Authenticated {
-                        user: "anna".into(),
-                        uid: 1000,
-                        expired: false,
-                    },
-                    FromWorker::Failed {
-                        kind: ErrorKind::Failed,
-                        text: "no VT".into(),
-                    },
+                    FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false },
+                    FromWorker::Failed { kind: ErrorKind::Failed, text: "no VT".into() },
                 ];
                 let mut bytes = Vec::new();
                 for m in &sent {
@@ -1653,14 +1579,7 @@ mod tests {
                 w.spawn(WorkerId(4), &login("anna"));
                 let (heard, exit) = until_exited(&mut w, &mut rx, WorkerId(4)).await;
                 assert_eq!(heard, sent);
-                assert_eq!(
-                    exit,
-                    Exited {
-                        id: WorkerId(4),
-                        mode: Mode::Login,
-                        session: None
-                    }
-                );
+                assert_eq!(exit, Exited { id: WorkerId(4), mode: Mode::Login, session: None });
                 assert!(w.running.is_empty());
             })
             .await;
@@ -1680,11 +1599,7 @@ mod tests {
                     rhost: None,
                 })
                 .unwrap();
-                let start = ToWorker::Start {
-                    vt: 7,
-                    background: false,
-                    interface: None,
-                };
+                let start = ToWorker::Start { vt: 7, background: false, interface: None };
                 let start = frame::encode(&start).unwrap();
                 let body = format!(
                     "echo \"$@\" >{o}; head -c {n} <&3 >>{o}",
@@ -1694,14 +1609,7 @@ mod tests {
                 let (tx, mut rx) = mpsc::unbounded_channel();
                 let mut w = Workers::new(script(dir.path(), &body), tx);
                 w.spawn(WorkerId(2), &login("anna"));
-                w.send(
-                    WorkerId(2),
-                    &ToWorker::Start {
-                        vt: 7,
-                        background: false,
-                        interface: None,
-                    },
-                );
+                w.send(WorkerId(2), &ToWorker::Start { vt: 7, background: false, interface: None });
                 until_exited(&mut w, &mut rx, WorkerId(2)).await;
                 let got = std::fs::read(&out).unwrap();
                 let want = [&b"--worker login\n"[..], &begin, &start].concat();
@@ -1805,10 +1713,7 @@ mod tests {
                 let due = tokio::time::timeout(REMEMBER_DELAY * 4, rx.recv()).await;
                 assert!(matches!(due, Ok(Some(Event::Save))));
                 saver.save();
-                assert_eq!(
-                    Remembered::load(&path).last_interface,
-                    Some(Interface::Glass)
-                );
+                assert_eq!(Remembered::load(&path).last_interface, Some(Interface::Glass));
                 let again = tokio::time::timeout(REMEMBER_DELAY * 2, rx.recv()).await;
                 assert!(again.is_err(), "one write for the burst");
             })
@@ -1841,15 +1746,9 @@ mod tests {
         let effects = boot(&mut daemon, vec![orphan], None, &world);
         assert_eq!(
             effects,
-            [
-                Effect::TerminateSession("c1".into()),
-                Effect::Front(FrontUnit::Stop)
-            ]
+            [Effect::TerminateSession("c1".into()), Effect::Front(FrontUnit::Stop)]
         );
-        let removed = Input::SessionRemoved {
-            id: "c1".into(),
-            seat_active: Ok(None),
-        };
+        let removed = Input::SessionRemoved { id: "c1".into(), seat_active: Ok(None) };
         let effects = daemon.handle(Instant::now(), &world, removed);
         assert!(
             matches!(&effects[0], Effect::Spawn { job, .. } if job.mode == Mode::Greeter),
@@ -1864,10 +1763,8 @@ mod tests {
             .run_until(async {
                 let (events, mut rx) = mpsc::unbounded_channel();
                 let mut timers = Timers::default();
-                let disconnected = |id: &str, generation| Timer::Disconnected {
-                    id: id.into(),
-                    generation,
-                };
+                let disconnected =
+                    |id: &str, generation| Timer::Disconnected { id: id.into(), generation };
                 let short = Duration::from_millis(20);
                 timers.arm(disconnected("c2", 1), short, &events);
                 timers.arm(disconnected("c3", 2), short, &events);
@@ -1897,10 +1794,7 @@ mod tests {
     #[test]
     fn only_a_removal_the_daemon_acts_on_reads_the_world() {
         use repriselogin::machine::MachineConfig;
-        let removed = |id: &str| Input::SessionRemoved {
-            id: id.into(),
-            seat_active: Ok(None),
-        };
+        let removed = |id: &str| Input::SessionRemoved { id: id.into(), seat_active: Ok(None) };
         let anna = LogindSession {
             id: "c1".into(),
             user: "anna".into(),
@@ -1962,18 +1856,9 @@ mod tests {
     fn a_worker_exit_reports_its_session_orphaned_only_while_logind_keeps_it_open() {
         assert!(orphaned(Mode::Login, Ended::No));
         assert!(orphaned(Mode::Remote, Ended::No));
-        assert!(
-            orphaned(Mode::Login, Ended::Unknown),
-            "the orphan report reads logind again"
-        );
-        assert!(
-            !orphaned(Mode::Login, Ended::Yes),
-            "a logout closes the session first"
-        );
-        assert!(
-            !orphaned(Mode::Greeter, Ended::No),
-            "the login screen's own session"
-        );
+        assert!(orphaned(Mode::Login, Ended::Unknown), "the orphan report reads logind again");
+        assert!(!orphaned(Mode::Login, Ended::Yes), "a logout closes the session first");
+        assert!(!orphaned(Mode::Greeter, Ended::No), "the login screen's own session");
     }
 
     #[test]
@@ -1988,24 +1873,15 @@ mod tests {
             service: Mode::Login.service().into(),
             closing: false,
         };
-        let listing = |found| Listing {
-            found,
-            unread: vec![],
-        };
+        let listing = |found| Listing { found, unread: vec![] };
         let both = listing(vec![open("c3", 1001), open("c1", 1000)]);
-        assert_eq!(
-            orphan_report("c1", 1000, Some(&both)),
-            OrphanReport::Orphaned { uid: 1000 }
-        );
+        assert_eq!(orphan_report("c1", 1000, Some(&both)), OrphanReport::Orphaned { uid: 1000 });
         assert_eq!(
             orphan_report("c1", 1000, Some(&listing(vec![open("c3", 1001)]))),
             OrphanReport::Removed,
             "closed between the two reads"
         );
-        let closing = LogindSession {
-            closing: true,
-            ..open("c1", 1000)
-        };
+        let closing = LogindSession { closing: true, ..open("c1", 1000) };
         assert_eq!(
             orphan_report("c1", 1000, Some(&listing(vec![closing]))),
             OrphanReport::Removed,
@@ -2034,10 +1910,7 @@ mod tests {
                 seat: "seat0".into(),
             }],
         };
-        assert_eq!(
-            orphan_report("c1", 1000, Some(&listing)),
-            OrphanReport::Nothing
-        );
+        assert_eq!(orphan_report("c1", 1000, Some(&listing)), OrphanReport::Nothing);
     }
 
     #[tokio::test]
@@ -2052,11 +1925,7 @@ mod tests {
                         out.extend(drive(
                             d,
                             world,
-                            Input::Resolved {
-                                id,
-                                uid: None,
-                                failed: false,
-                            },
+                            Input::Resolved { id, uid: None, failed: false },
                         ));
                     }
                     e => out.push(e),
@@ -2104,9 +1973,7 @@ mod tests {
                         _ => None,
                     })
                     .unwrap_or_else(|| panic!("no login screen: {effects:?}"));
-                let create = GreeterRequest::CreateSession {
-                    user: "bert".into(),
-                };
+                let create = GreeterRequest::CreateSession { user: "bert".into() };
                 let effects = drive(&mut d, &world, Input::GreeterRequest(greeter, create));
                 let (worker, job) = (effects.iter())
                     .find_map(|e| match e {
@@ -2115,11 +1982,8 @@ mod tests {
                     })
                     .unwrap_or_else(|| panic!("no login worker: {effects:?}"));
                 assert_eq!(job.mode, Mode::Login);
-                let authed = FromWorker::Authenticated {
-                    user: "bert".into(),
-                    uid: 1001,
-                    expired: false,
-                };
+                let authed =
+                    FromWorker::Authenticated { user: "bert".into(), uid: 1001, expired: false };
                 drive(&mut d, &world, Input::Worker(worker, authed));
                 let effects = drive(
                     &mut d,
@@ -2127,30 +1991,20 @@ mod tests {
                     Input::GreeterRequest(greeter, GreeterRequest::StartSession),
                 );
                 assert!(
-                    (effects.iter()).any(|e| matches!(
-                        e,
-                        Effect::ToWorker {
-                            msg: ToWorker::Start { .. },
-                            ..
-                        }
-                    )),
+                    (effects.iter())
+                        .any(|e| matches!(e, Effect::ToWorker { msg: ToWorker::Start { .. }, .. })),
                     "bert's worker is told to start: {effects:?}"
                 );
 
                 // bert's PAM environment names anna's session; logind lists it as hers.
                 world.login_sessions = vec![anna.clone()];
                 let dir = tempfile::tempdir().unwrap();
-                let started = FromWorker::Started {
-                    session_id: "c1".into(),
-                    uid: 1001,
-                };
+                let started = FromWorker::Started { session_id: "c1".into(), uid: 1001 };
                 let mut bytes = Vec::new();
                 bytes.extend_from_slice(&frame::encode(&started).unwrap());
                 std::fs::write(dir.path().join("frames"), bytes).unwrap();
-                let program = script(
-                    dir.path(),
-                    "cat \"$(dirname \"$0\")/frames\" >&3\nexec sleep 30",
-                );
+                let program =
+                    script(dir.path(), "cat \"$(dirname \"$0\")/frames\" >&3\nexec sleep 30");
                 let (tx, mut rx) = mpsc::unbounded_channel();
                 let mut w = Workers::new(program, tx);
                 let mut gate = Gate::new(960);
@@ -2222,32 +2076,14 @@ mod tests {
         let fresh = [
             greeter(GreeterRequest::Hello),
             greeter(GreeterRequest::StartSession),
-            greeter(GreeterRequest::Power {
-                action: PowerAction::PowerOff,
-            }),
+            greeter(GreeterRequest::Power { action: PowerAction::PowerOff }),
             Input::Worker(
                 w,
-                FromWorker::Authenticated {
-                    user: "anna".into(),
-                    uid: 1000,
-                    expired: false,
-                },
+                FromWorker::Authenticated { user: "anna".into(), uid: 1000, expired: false },
             ),
-            Input::Worker(
-                w,
-                FromWorker::Started {
-                    session_id: id.clone(),
-                    uid: 1000,
-                },
-            ),
-            Input::SessionRemoved {
-                id: id.clone(),
-                seat_active: Ok(None),
-            },
-            Input::TerminateFailed {
-                id: id.clone(),
-                seat_active: None,
-            },
+            Input::Worker(w, FromWorker::Started { session_id: id.clone(), uid: 1000 }),
+            Input::SessionRemoved { id: id.clone(), seat_active: Ok(None) },
+            Input::TerminateFailed { id: id.clone(), seat_active: None },
             Input::Session {
                 id: id.clone(),
                 request: SessionRequest::Outputs { outputs: vec![] },
@@ -2260,10 +2096,7 @@ mod tests {
         }
         let cached = [
             greeter(GreeterRequest::CancelSession),
-            Input::Viewers {
-                uid: 1000,
-                count: 1,
-            },
+            Input::Viewers { uid: 1000, count: 1 },
             Input::FrontLinked,
             Input::Session {
                 id: id.clone(),
@@ -2282,28 +2115,19 @@ mod tests {
             },
         ];
         for input in &cached {
-            assert!(
-                !reads_world(input, &daemon),
-                "{input:?} uses the cached world"
-            );
+            assert!(!reads_world(input, &daemon), "{input:?} uses the cached world");
         }
     }
 
     #[test]
     fn a_forwarded_hand_over_reads_the_world_fresh() {
         let daemon = Daemon::new(Default::default(), Remembered::default());
-        assert!(reads_world(
-            &Input::Forwarded { conn: 1, ok: true },
-            &daemon
-        ));
+        assert!(reads_world(&Input::Forwarded { conn: 1, ok: true }, &daemon));
     }
 
     #[test]
     fn a_disconnect_time_running_out_reads_the_world_fresh() {
-        let disconnected = Timer::Disconnected {
-            id: "c2".into(),
-            generation: 1,
-        };
+        let disconnected = Timer::Disconnected { id: "c2".into(), generation: 1 };
         let daemon = Daemon::new(Default::default(), Remembered::default());
         assert!(reads_world(&Input::Timer(disconnected), &daemon));
     }
@@ -2315,10 +2139,7 @@ mod tests {
         use repriselogin::machine::{MachineConfig, MachineRemote};
 
         let config = MachineConfig {
-            remote: MachineRemote {
-                enabled: true,
-                ..MachineRemote::default()
-            },
+            remote: MachineRemote { enabled: true, ..MachineRemote::default() },
             ..MachineConfig::default()
         };
         let mut daemon = Daemon::new(config, Remembered::default());
@@ -2328,9 +2149,7 @@ mod tests {
         let mut cache = WorldCache(Some(world_on(1)));
         let on_screen = world_on(7);
         let mut handle = async |input: Input| {
-            let world = (cache)
-                .for_input(&input, &daemon, async || on_screen.clone())
-                .await;
+            let world = (cache).for_input(&input, &daemon, async || on_screen.clone()).await;
             daemon.handle(now, world, input)
         };
         handle(Input::Front(FrontRequest::Authenticate {
@@ -2341,10 +2160,7 @@ mod tests {
         }))
         .await;
         let member = Input::Member {
-            key: LookUpKey::Conn {
-                conn: 7,
-                generation: 0,
-            },
+            key: LookUpKey::Conn { conn: 7, generation: 0 },
             uid: Some(1001),
             member: true,
             failed: false,
@@ -2354,22 +2170,13 @@ mod tests {
             panic!("a check worker spawns: {spawned:?}");
         };
         let worker = *worker;
-        let prompt = FromWorker::Prompt {
-            kind: AuthKind::Secret,
-            text: "Password: ".into(),
-        };
+        let prompt = FromWorker::Prompt { kind: AuthKind::Secret, text: "Password: ".into() };
         handle(Input::Worker(worker, prompt)).await;
-        let authenticated = FromWorker::Authenticated {
-            user: "anna".into(),
-            uid: 1001,
-            expired: false,
-        };
+        let authenticated =
+            FromWorker::Authenticated { user: "anna".into(), uid: 1001, expired: false };
         let effects = handle(Input::Worker(worker, authenticated)).await;
         let start = effects.iter().find_map(|e| match e {
-            Effect::ToWorker {
-                msg: ToWorker::Start { vt, .. },
-                ..
-            } => Some(*vt),
+            Effect::ToWorker { msg: ToWorker::Start { vt, .. }, .. } => Some(*vt),
             _ => None,
         });
         assert_eq!(start, Some(8), "VT 7 is on screen now: {effects:?}");
@@ -2377,58 +2184,32 @@ mod tests {
 
     #[tokio::test]
     async fn an_account_look_up_past_its_wait_counts_as_a_failed_no_member() {
-        let key = LookUpKey::Conn {
-            conn: 3,
-            generation: 0,
-        };
+        let key = LookUpKey::Conn { conn: 3, generation: 0 };
         let slow = || {
             std::thread::sleep(Duration::from_millis(300));
             Ok(Some((1001, true)))
         };
         assert_eq!(
             look_up(key, Duration::from_millis(20), slow).await,
-            Input::Member {
-                key,
-                uid: None,
-                member: false,
-                failed: true,
-            }
+            Input::Member { key, uid: None, member: false, failed: true }
         );
         assert_eq!(
             look_up(key, Duration::from_secs(5), || Ok(Some((1001, true)))).await,
-            Input::Member {
-                key,
-                uid: Some(1001),
-                member: true,
-                failed: false,
-            }
+            Input::Member { key, uid: Some(1001), member: true, failed: false }
         );
     }
 
     #[tokio::test]
     async fn a_missing_account_is_no_member_and_an_erring_look_up_is_failed() {
-        let key = LookUpKey::Conn {
-            conn: 3,
-            generation: 0,
-        };
+        let key = LookUpKey::Conn { conn: 3, generation: 0 };
         assert_eq!(
             look_up(key, Duration::from_secs(5), || Ok(None)).await,
-            Input::Member {
-                key,
-                uid: None,
-                member: false,
-                failed: false,
-            }
+            Input::Member { key, uid: None, member: false, failed: false }
         );
         let erring = || Err(io::Error::other("sssd is down"));
         assert_eq!(
             look_up(key, Duration::from_secs(5), erring).await,
-            Input::Member {
-                key,
-                uid: None,
-                member: false,
-                failed: true,
-            }
+            Input::Member { key, uid: None, member: false, failed: true }
         );
     }
 
@@ -2455,51 +2236,29 @@ mod tests {
         };
         assert_eq!(
             resolve(7, Duration::from_millis(20), hung).await,
-            Input::Resolved {
-                id: 7,
-                uid: None,
-                failed: true
-            }
+            Input::Resolved { id: 7, uid: None, failed: true }
         );
-        assert!(
-            names.hold().is_none(),
-            "the hung look-up still holds its thread"
-        );
+        assert!(names.hold().is_none(), "the hung look-up still holds its thread");
         assert_eq!(
             resolve(8, Duration::from_secs(5), || Ok(Some(1001))).await,
-            Input::Resolved {
-                id: 8,
-                uid: Some(1001),
-                failed: false
-            }
+            Input::Resolved { id: 8, uid: Some(1001), failed: false }
         );
         drop(release);
     }
 
     fn entry(name: &str) -> UserEntry {
-        UserEntry {
-            name: name.into(),
-            real_name: String::new(),
-            picture: None,
-            note: None,
-        }
+        UserEntry { name: name.into(), real_name: String::new(), picture: None, note: None }
     }
 
     fn waiting(first: Duration, then: Duration) -> UserList {
-        UserList {
-            waits: [first, then],
-            ..UserList::default()
-        }
+        UserList { waits: [first, then], ..UserList::default() }
     }
 
     #[tokio::test]
     async fn the_first_account_read_waits_the_boot_wait_and_later_ones_the_loop_wait() {
         let mut users = UserList::default();
         assert_eq!(users.wait(), BOOT_USERS_WAIT);
-        assert_eq!(
-            users.read_with(|| vec![entry("anna")]).await,
-            [entry("anna")]
-        );
+        assert_eq!(users.read_with(|| vec![entry("anna")]).await, [entry("anna")]);
         assert_eq!(users.wait(), USERS_WAIT);
     }
 
@@ -2533,10 +2292,7 @@ mod tests {
             tokio::task::yield_now().await;
         }
         let fresh = || vec![entry("anna"), entry("bert")];
-        assert_eq!(
-            users.read_with(fresh).await,
-            vec![entry("anna"), entry("bert")]
-        );
+        assert_eq!(users.read_with(fresh).await, vec![entry("anna"), entry("bert")]);
     }
 
     #[test]
@@ -2583,18 +2339,13 @@ mod tests {
         let leak = unsafe { OwnedFd::from_raw_fd(leak) };
         let pipe = format!(
             "pipe:[{}]",
-            std::fs::metadata(format!("/proc/self/fd/{}", leak.as_raw_fd()))
-                .unwrap()
-                .ino()
+            std::fs::metadata(format!("/proc/self/fd/{}", leak.as_raw_fd())).unwrap().ino()
         );
         let program = script(dir.path(), "ls -l /proc/$$/fd/ > \"$(dirname \"$0\")/fds\"");
         let (mut child, _sock) = start(&program, &login("anna")).unwrap();
         assert!(child.wait().unwrap().success());
         let fds = std::fs::read_to_string(dir.path().join("fds")).unwrap();
-        assert!(
-            fds.contains("socket:["),
-            "the worker's socket is there: {fds}"
-        );
+        assert!(fds.contains("socket:["), "the worker's socket is there: {fds}");
         assert!(!fds.contains(&pipe), "{pipe} leaked into the worker: {fds}");
     }
 }

@@ -35,16 +35,9 @@ pub fn look(theme: &Theme) -> Look {
             let f = img.frame(StyleState::Normal);
             (f.width / img.scale, f.height / img.scale)
         })
-        .unwrap_or((
-            crate::classic::widgets::CLOSE_W,
-            crate::classic::widgets::CLOSE_H,
-        ));
+        .unwrap_or((crate::classic::widgets::CLOSE_W, crate::classic::widgets::CLOSE_H));
     let glass = panel::glass(theme).is_some();
-    Look {
-        border: if glass { 6 } else { 3 },
-        close,
-        margin: panel::margin(theme),
-    }
+    Look { border: if glass { 6 } else { 3 }, close, margin: panel::margin(theme) }
 }
 
 /// From the frame's top-left.
@@ -63,21 +56,13 @@ pub fn layout(look: Look, (w, h): (i32, i32)) -> Layout {
     Layout {
         size: (w, h),
         picture,
-        close: Rect::new(
-            picture.right() - CLOSE_INSET - cw,
-            picture.y + CLOSE_INSET,
-            cw,
-            ch,
-        ),
+        close: Rect::new(picture.right() - CLOSE_INSET - cw, picture.y + CLOSE_INSET, cw, ch),
         grip: Rect::new(w - GRIP, h - GRIP, GRIP, GRIP),
     }
 }
 
 pub fn room(work: Rect) -> (i32, i32) {
-    (
-        (work.width - 2 * EDGE).max(1),
-        (work.height - 2 * EDGE).max(1),
-    )
+    ((work.width - 2 * EDGE).max(1), (work.height - 2 * EDGE).max(1))
 }
 
 /// The frame `w` wide whose picture has the aspect of a `aspect` window, narrowed to fit inside
@@ -189,11 +174,7 @@ pub fn title(title: &str) -> String {
 /// The close button while it shows, under `parent`, a window named by [`title`].
 pub fn access(l: &Layout, hot: bool, tree: &mut Tree, parent: NodeId) {
     if hot {
-        tree.push(
-            parent,
-            "close",
-            access::named(Role::Button, l.close, &tr!("close")),
-        );
+        tree.push(parent, "close", access::named(Role::Button, l.close, &tr!("close")));
     }
 }
 
@@ -253,17 +234,10 @@ mod tests {
         let (w, h) = size_for(l, DEFAULT_W, (100, 1000), room(work));
         assert_eq!((w, h), (6 + 104, 1048), "narrowed past MIN_W, keeping 1:10");
         let (w, h) = size_for(l, 5000, (32767, 1), room(work));
-        assert_eq!(
-            (w, h),
-            (1920 - 2 * EDGE, 6 + 1),
-            "as wide as the area allows"
-        );
+        assert_eq!((w, h), (1920 - 2 * EDGE, 6 + 1), "as wide as the area allows");
         let start = Rect::new(100, 100, 320, 242);
         let r = resized(l, start, (800, 600), (0, 1_000_000), work);
-        assert!(
-            r.bottom() <= work.bottom(),
-            "{r:?} stays above the area's bottom"
-        );
+        assert!(r.bottom() <= work.bottom(), "{r:?} stays above the area's bottom");
         assert_eq!(r.height - 6, (r.width - 6) * 3 / 4, "still 4:3");
         let tall = Rect::new(100, 16, 7, 1048);
         let r = resized(l, tall, (1, 32767), (1_000_000, 1_000_000), work);
@@ -311,10 +285,7 @@ mod tests {
             (200 + m.left + m.right, 150 + m.top + m.bottom)
         );
         let edge = c.get(m.left + 2, m.top + 75) >> 24;
-        assert!(
-            edge > 0 && edge < 0xFF,
-            "translucent glass round the picture"
-        );
+        assert!(edge > 0 && edge < 0xFF, "translucent glass round the picture");
         let under = c.get(m.left + 100, m.top + 75);
         assert_ne!(under, LETTERBOX.argb());
         assert!(
@@ -346,10 +317,7 @@ mod tests {
                 let theme = theme_for(i).scaled(scale);
                 let l = layout(look(&theme), (240, 180));
                 got.push((format!("{i:?} {scale} frame"), fnv(&draw_frame(&theme, &l))));
-                got.push((
-                    format!("{i:?} {scale} controls"),
-                    fnv(&draw_controls(&theme, &l)),
-                ));
+                got.push((format!("{i:?} {scale} controls"), fnv(&draw_controls(&theme, &l))));
             }
         }
         crate::pins::check("controls/mini_view", &got);

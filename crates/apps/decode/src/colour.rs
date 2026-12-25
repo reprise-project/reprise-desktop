@@ -69,18 +69,11 @@ impl ToSrgb {
     pub fn from(enc: &JxlColorEncoding, intensity_target: f32) -> Result<Option<ToSrgb>, Refused> {
         match enc {
             JxlColorEncoding::RgbColorSpace {
-                white_point,
-                primaries,
-                transfer_function,
-                ..
-            } => ToSrgb::named(
-                transfer_function,
-                Some((primaries, white_point)),
-                intensity_target,
-            ),
-            JxlColorEncoding::GrayscaleColorSpace {
-                transfer_function, ..
-            } => ToSrgb::named(transfer_function, None, intensity_target),
+                white_point, primaries, transfer_function, ..
+            } => ToSrgb::named(transfer_function, Some((primaries, white_point)), intensity_target),
+            JxlColorEncoding::GrayscaleColorSpace { transfer_function, .. } => {
+                ToSrgb::named(transfer_function, None, intensity_target)
+            }
             JxlColorEncoding::XYB { .. } => Ok(None),
         }
     }
@@ -139,26 +132,13 @@ impl ToSrgb {
     ) -> Result<Option<ToSrgb>, Refused> {
         let linear = linear_table(&curve, u16::from(u8::MAX), intensity_target)?;
         let mut encode = Vec::new();
-        encode
-            .try_reserve_exact(1 << 16)
-            .map_err(|_| Refused::Memory)?;
+        encode.try_reserve_exact(1 << 16).map_err(|_| Refused::Memory)?;
         encode.extend((0..=u16::MAX).map(|v| {
             let l = f64::from(v) / 65535.0;
-            let s = if l <= 0.003_130_8 {
-                l * 12.92
-            } else {
-                1.055 * l.powf(1.0 / 2.4) - 0.055
-            };
+            let s = if l <= 0.003_130_8 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
             (s * 255.0).round() as u8
         }));
-        Ok(Some(ToSrgb {
-            curve,
-            max: u16::from(u8::MAX),
-            linear,
-            ootf,
-            matrix,
-            encode,
-        }))
+        Ok(Some(ToSrgb { curve, max: u16::from(u8::MAX), linear, ootf, matrix, encode }))
     }
 
     /// Whether 8-bit samples band once turned: PQ, HLG and linear ones.
@@ -168,11 +148,7 @@ impl ToSrgb {
     }
 
     pub fn at_max(self, max: u16, intensity_target: f32) -> Result<ToSrgb, Refused> {
-        Ok(ToSrgb {
-            max,
-            linear: linear_table(&self.curve, max, intensity_target)?,
-            ..self
-        })
+        Ok(ToSrgb { max, linear: linear_table(&self.curve, max, intensity_target)?, ..self })
     }
 
     pub fn pixel(&self, rgb: [u16; 3], a: u16) -> [u8; 4] {
@@ -227,11 +203,7 @@ fn to_linear(tf: &JxlTransferFunction, v: f32, intensity_target: f32) -> f32 {
         JxlTransferFunction::Gamma(g) => v.powf(1.0 / f64::from(*g)),
         JxlTransferFunction::PQ => {
             let (m1, m2) = (2610.0 / 16384.0, 2523.0 / 4096.0 * 128.0);
-            let (c1, c2, c3) = (
-                3424.0 / 4096.0,
-                2413.0 / 4096.0 * 32.0,
-                2392.0 / 4096.0 * 32.0,
-            );
+            let (c1, c2, c3) = (3424.0 / 4096.0, 2413.0 / 4096.0 * 32.0, 2392.0 / 4096.0 * 32.0);
             let p = v.powf(1.0 / m2);
             let nits = ((p - c1).max(0.0) / (c2 - c3 * p)).powf(1.0 / m1) * 10000.0;
             nits / f64::from(intensity_target)
@@ -269,11 +241,8 @@ fn to_srgb(to_xyz: &[[f64; 3]; 3], white: (f32, f32)) -> Option<[[f32; 3]; 3]> {
 
 /// Bradford's adaptation of XYZ under white `from` to white `to`.
 fn adapt(from: (f32, f32), to: (f32, f32)) -> Option<[[f64; 3]; 3]> {
-    const BRADFORD: [[f64; 3]; 3] = [
-        [0.8951, 0.2664, -0.1614],
-        [-0.7502, 1.7135, 0.0367],
-        [0.0389, -0.0685, 1.0296],
-    ];
+    const BRADFORD: [[f64; 3]; 3] =
+        [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]];
     let cone = |xy| mul_vec(&BRADFORD, xyz(xy));
     let (from, to) = (cone(from), cone(to));
     let scale =
@@ -292,9 +261,7 @@ pub fn rgb_to_xyz(rgb: [(f32, f32); 3], w: (f32, f32)) -> Option<[[f64; 3]; 3]> 
     let cols = rgb.map(xyz);
     let p = std::array::from_fn(|i| cols.map(|c| c[i]));
     let s = mul_vec(&invert(&p)?, xyz(w));
-    Some(std::array::from_fn(|i| {
-        std::array::from_fn(|j| p[i][j] * s[j])
-    }))
+    Some(std::array::from_fn(|i| std::array::from_fn(|j| p[i][j] * s[j])))
 }
 
 fn mul(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
@@ -350,9 +317,7 @@ fn icc_rgb(p: &[u8]) -> Option<([[f64; 3]; 3], IccCurve)> {
         b"curv" => {
             let n = be32(r, 8)? as usize;
             let entry = |i: usize| {
-                Some(u16::from_be_bytes(
-                    r.get(12 + 2 * i..14 + 2 * i)?.try_into().ok()?,
-                ))
+                Some(u16::from_be_bytes(r.get(12 + 2 * i..14 + 2 * i)?.try_into().ok()?))
             };
             match n {
                 0 => IccCurve::Gamma(1.0),
@@ -440,18 +405,10 @@ pub(crate) mod tests {
         let srgb = colorants_of(&JxlPrimaries::SRGB, &JxlWhitePoint::D65);
         assert!(ToSrgb::icc(&profile(srgb, &srgb_para())).unwrap().is_none());
         let gamma22 = b"curv\0\0\0\0\0\0\0\x01\x02\x33";
-        let t = ToSrgb::icc(&profile(srgb, gamma22))
-            .unwrap()
-            .expect("gamma 2.2 is turned");
-        assert!(
-            t.matrix
-                .as_ref()
-                .is_none_or(|m| (m[0][0] - 1.0).abs() < 0.01)
-        );
+        let t = ToSrgb::icc(&profile(srgb, gamma22)).unwrap().expect("gamma 2.2 is turned");
+        assert!(t.matrix.as_ref().is_none_or(|m| (m[0][0] - 1.0).abs() < 0.01));
         let p3 = colorants_of(&JxlPrimaries::P3, &JxlWhitePoint::D65);
-        let t = ToSrgb::icc(&profile(p3, &srgb_para()))
-            .unwrap()
-            .expect("P3 is turned");
+        let t = ToSrgb::icc(&profile(p3, &srgb_para())).unwrap().expect("P3 is turned");
         let red = t.pixel([234, 51, 36], 255);
         assert!(red[0] >= 247 && red[1] <= 8 && red[2] <= 8, "{red:?}");
     }

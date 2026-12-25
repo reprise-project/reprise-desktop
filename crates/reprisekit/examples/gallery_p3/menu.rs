@@ -40,10 +40,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     let lay = hot.layout(text, px, hot_client, &cm);
     let f = lay.frames[2];
     hot.hover(f.x + 3, f.y + 3, &lay);
-    let pointer = Theme {
-        access_keys: false,
-        ..theme.clone()
-    };
+    let pointer = Theme { access_keys: false, ..theme.clone() };
     hot.draw(c, text, &pointer, &lay);
 
     let mut open = bar();
@@ -63,17 +60,7 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
     ];
     let style = MenuStyle::context_for(theme, &items).fit(text, &items, px, 300);
     let l = MenuLayout::compute_styled(&style, &items, usize::MAX);
-    draw_menu_at(
-        c,
-        (r.x + 260, r.y + 10),
-        theme,
-        text,
-        &l,
-        &items,
-        Some(1),
-        "",
-        false,
-    );
+    draw_menu_at(c, (r.x + 260, r.y + 10), theme, text, &l, &items, Some(1), "", false);
     let start = vec![
         MenuItem::entry("Programs").submenu(true),
         MenuItem::entry("Documents").submenu(true),
@@ -82,19 +69,11 @@ pub fn draw(c: &mut Canvas, theme: &Theme, text: &TextRenderer, r: Rect) {
         MenuItem::Separator,
         MenuItem::entry("Shut Down..."),
     ];
-    let style = MenuStyle::root(theme)
-        .fit(text, &start, px, 180)
-        .hold_banner(theme, text, "Reprise Desktop");
-    let l = MenuLayout::compute_styled(&style, &start, usize::MAX);
-    draw_menu_at(
-        c,
-        (r.x + 440, r.y + 10),
+    let style = MenuStyle::root(theme).fit(text, &start, px, 180).hold_banner(
         theme,
         text,
-        &l,
-        &start,
-        None,
         "Reprise Desktop",
-        false,
     );
+    let l = MenuLayout::compute_styled(&style, &start, usize::MAX);
+    draw_menu_at(c, (r.x + 440, r.y + 10), theme, text, &l, &start, None, "Reprise Desktop", false);
 }

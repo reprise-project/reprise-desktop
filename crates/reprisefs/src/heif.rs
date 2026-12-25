@@ -81,9 +81,7 @@ pub(crate) fn item(
         let place = place(iloc, id)?;
         let mut out = Vec::new();
         for (at, len) in place.extents {
-            let len = usize::try_from(len)
-                .ok()
-                .filter(|&n| n > 0 && n <= most - out.len())?;
+            let len = usize::try_from(len).ok().filter(|&n| n > 0 && n <= most - out.len())?;
             out.extend(match place.in_meta {
                 true => bytes_at(idat?, at, len)?,
                 false => bytes_at(file, at, len)?,
@@ -157,24 +155,22 @@ fn item_id(mut iinf: Bytes, item: Item, about: &HashMap<u64, bool>) -> Option<u6
 }
 
 fn item_ids(entries: Bytes, item: Item) -> impl Iterator<Item = u64> {
-    boxes(entries.0)
-        .filter(|b| b.0 == *b"infe")
-        .filter_map(move |(_, body)| {
-            let mut entry = Bytes(body);
-            let version = entry.number(1).filter(|v| matches!(v, 2 | 3))?;
-            entry.take(3)?;
-            let id = entry.number(if version == 2 { 2 } else { 4 })?;
-            entry.take(2)?;
-            let is = match entry.take(4)? {
-                b"Exif" => item == Item::Exif,
-                b"mime" => {
-                    entry.string()?;
-                    item == Item::Xmp && entry.string()? == b"application/rdf+xml"
-                }
-                _ => false,
-            };
-            is.then_some(id)
-        })
+    boxes(entries.0).filter(|b| b.0 == *b"infe").filter_map(move |(_, body)| {
+        let mut entry = Bytes(body);
+        let version = entry.number(1).filter(|v| matches!(v, 2 | 3))?;
+        entry.take(3)?;
+        let id = entry.number(if version == 2 { 2 } else { 4 })?;
+        entry.take(2)?;
+        let is = match entry.take(4)? {
+            b"Exif" => item == Item::Exif,
+            b"mime" => {
+                entry.string()?;
+                item == Item::Xmp && entry.string()? == b"application/rdf+xml"
+            }
+            _ => false,
+        };
+        is.then_some(id)
+    })
 }
 
 struct Place {
@@ -195,11 +191,7 @@ fn place(mut iloc: Bytes, id: u64) -> Option<Place> {
     let wide = if version == 2 { 4 } else { 2 };
     for _ in 0..iloc.number(wide)? {
         let this = iloc.number(wide)?;
-        let method = if version == 0 {
-            0
-        } else {
-            iloc.number(2)? & 15
-        };
+        let method = if version == 0 { 0 } else { iloc.number(2)? & 15 };
         let other_file = iloc.number(2)?;
         let base = iloc.number(base)?;
         let count = iloc.number(2)? as usize;
@@ -216,10 +208,7 @@ fn place(mut iloc: Bytes, id: u64) -> Option<Place> {
             let at = base.checked_add(extents.number(offset)?)?;
             Some((at, extents.number(length)?))
         });
-        return Some(Place {
-            in_meta: method == 1,
-            extents: extents.collect::<Option<_>>()?,
-        });
+        return Some(Place { in_meta: method == 1, extents: extents.collect::<Option<_>>()? });
     }
     None
 }

@@ -51,10 +51,7 @@ impl LayerShell {
     }
 
     pub fn usable(&self, output: &Output, full: Rect) -> Option<Rect> {
-        self.usable
-            .iter()
-            .find(|(o, f, _)| o == output && *f == full)
-            .map(|(_, _, u)| *u)
+        self.usable.iter().find(|(o, f, _)| o == output && *f == full).map(|(_, _, u)| *u)
     }
 }
 
@@ -80,8 +77,7 @@ impl LayerSurface {
     }
 
     fn exclusive(&self) -> bool {
-        self.seen
-            .is_some_and(|w| w.keyboard == KeyboardInteractivity::Exclusive)
+        self.seen.is_some_and(|w| w.keyboard == KeyboardInteractivity::Exclusive)
     }
 }
 
@@ -151,13 +147,7 @@ impl Placement {
 
 impl Default for Placement {
     fn default() -> Placement {
-        Placement {
-            anchor: Anchor::empty(),
-            zone: 0,
-            edge: None,
-            margin: [0; 4],
-            size: (0, 0),
-        }
+        Placement { anchor: Anchor::empty(), zone: 0, edge: None, margin: [0; 4], size: (0, 0) }
     }
 }
 
@@ -234,18 +224,11 @@ pub fn reserve(p: &Placement, mut usable: Rect) -> Rect {
 }
 
 fn raise_desktop(state: &mut State) {
-    let ours: Vec<_> = (state
-        .scene
-        .children(state.layers.background)
-        .iter()
-        .copied())
-    .filter(|&n| {
-        matches!(
-            state.scene.data(n),
-            Some(SceneOwner::Desktop | SceneOwner::DeskWidget(_))
-        )
-    })
-    .collect();
+    let ours: Vec<_> = (state.scene.children(state.layers.background).iter().copied())
+        .filter(|&n| {
+            matches!(state.scene.data(n), Some(SceneOwner::Desktop | SceneOwner::DeskWidget(_)))
+        })
+        .collect();
     for n in ours {
         state.scene.raise_to_top(n);
     }
@@ -299,9 +282,7 @@ impl WlrLayerShellHandler for State {
         self.scene.set_data(tree, Some(SceneOwner::Layer));
         let glass_tree = self.scene.tree_create(tree);
         crate::glass::leave_out(&mut self.scene, glass_tree);
-        let node = self
-            .scene
-            .surface_create(tree, surface.wl_surface().clone());
+        let node = self.scene.surface_create(tree, surface.wl_surface().clone());
         // A wallpaper surface lands in the same tree as the desktop icons and
         // would stack above them.
         if layer == Layer::Background {
@@ -328,12 +309,7 @@ impl WlrLayerShellHandler for State {
     }
 
     fn layer_destroyed(&mut self, surface: WlrLayerSurface) {
-        let Some(i) = self
-            .layers_shell
-            .surfaces
-            .iter()
-            .position(|l| l.surface == surface)
-        else {
+        let Some(i) = self.layers_shell.surfaces.iter().position(|l| l.surface == surface) else {
             return;
         };
         let mut l = self.layers_shell.surfaces.remove(i);
@@ -364,10 +340,7 @@ impl State {
     }
 
     pub(crate) fn layer_of(&self, surface: &WlSurface) -> Option<&LayerSurface> {
-        self.layers_shell
-            .surfaces
-            .iter()
-            .find(|l| l.wl() == surface)
+        self.layers_shell.surfaces.iter().find(|l| l.wl() == surface)
     }
 
     fn focus_next_layer_or_top(&mut self) {
@@ -408,12 +381,7 @@ pub fn commit(state: &mut State, surface: &WlSurface) {
 }
 
 fn commit_layer(state: &mut State, surface: &WlSurface) {
-    let Some(i) = state
-        .layers_shell
-        .surfaces
-        .iter()
-        .position(|l| l.wl() == surface)
-    else {
+    let Some(i) = state.layers_shell.surfaces.iter().position(|l| l.wl() == surface) else {
         return;
     };
     let initial_sent = with_states(surface, |s| {
@@ -494,12 +462,7 @@ fn place_glass(state: &mut State, i: usize) {
     let full = state.layout_box(Some(&state.layers_shell.surfaces[i].output));
     let corner = state.config.theme.glass().map_or(&[][..], |g| g.corner);
     let wanted = crate::glass::wanted(&state.config);
-    let State {
-        scene,
-        glass,
-        layers_shell,
-        ..
-    } = state;
+    let State { scene, glass, layers_shell, .. } = state;
     let l = &mut layers_shell.surfaces[i];
     let at = scene.position(l.tree).unwrap_or_default();
     let size = with_renderer_surface_state(l.surface.wl_surface(), |s| s.surface_size())
@@ -564,12 +527,7 @@ fn popup_root(state: &State, surface: &WlSurface) -> Option<WlSurface> {
 }
 
 pub fn sync_popups(state: &mut State, root: &WlSurface) {
-    let Some(i) = state
-        .layers_shell
-        .surfaces
-        .iter()
-        .position(|l| l.wl() == root)
-    else {
+    let Some(i) = state.layers_shell.surfaces.iter().position(|l| l.wl() == root) else {
         return;
     };
     let tree = state.layers_shell.surfaces[i].tree;
@@ -645,8 +603,7 @@ fn configure(state: &mut State, output: &Output) -> bool {
         let placement = w.placement.clamped(full);
         let b = place(&placement, full, usable);
         state.scene.set_position(l.tree, b.x, b.y);
-        l.surface
-            .with_pending_state(|s| s.size = Some((b.width, b.height).into()));
+        l.surface.with_pending_state(|s| s.size = Some((b.width, b.height).into()));
         let initial_sent = with_states(l.wl(), |s| {
             s.data_map
                 .get::<LayerSurfaceData>()
@@ -697,10 +654,7 @@ pub fn outputs_changed(state: &mut State) {
         ls.send_close();
         state.layer_destroyed(ls);
     }
-    state
-        .layers_shell
-        .usable
-        .retain(|(o, _, _)| outputs.contains(o));
+    state.layers_shell.usable.retain(|(o, _, _)| outputs.contains(o));
     for o in &outputs {
         configure(state, o);
     }
@@ -787,9 +741,7 @@ pub fn close_flyout(state: &mut State, surface: &WlSurface) -> bool {
 }
 
 pub fn wants_keyboard_outright(state: &State, surface: &WlSurface) -> bool {
-    state
-        .layer_of(surface)
-        .is_some_and(|l| l.mapped && l.exclusive())
+    state.layer_of(surface).is_some_and(|l| l.mapped && l.exclusive())
 }
 
 pub fn is_mapped_layer(state: &State, surface: &WlSurface) -> bool {
@@ -815,12 +767,7 @@ mod tests {
     use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_shell_v1;
 
     fn bar(anchor: Anchor, zone: i32, size: (i32, i32)) -> Placement {
-        Placement {
-            anchor,
-            zone,
-            size,
-            ..Placement::default()
-        }
+        Placement { anchor, zone, size, ..Placement::default() }
     }
 
     const FULL: Rect = Rect::new(0, 0, 1920, 1080);
@@ -850,11 +797,7 @@ mod tests {
     fn panels_stack_inside_what_a_top_taskbar_leaves() {
         let usable = after_bar(Edge::Top);
         let p = bar(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, 30, (0, 30));
-        assert_eq!(
-            place(&p, FULL, usable),
-            Rect::new(0, 40, 1920, 30),
-            "under the bar"
-        );
+        assert_eq!(place(&p, FULL, usable), Rect::new(0, 40, 1920, 30), "under the bar");
         assert_eq!(reserve(&p, usable), Rect::new(0, 70, 1920, 1010));
         let p = bar(Anchor::BOTTOM | Anchor::LEFT | Anchor::RIGHT, 24, (0, 24));
         assert_eq!(place(&p, FULL, usable), Rect::new(0, 1056, 1920, 24));
@@ -888,11 +831,7 @@ mod tests {
 
     #[test]
     fn an_overflowing_margin_does_not_panic() {
-        let mut p = bar(
-            Anchor::TOP | Anchor::LEFT | Anchor::RIGHT,
-            i32::MAX,
-            (0, 30),
-        );
+        let mut p = bar(Anchor::TOP | Anchor::LEFT | Anchor::RIGHT, i32::MAX, (0, 30));
         p.margin = [1, 0, 0, 0];
         assert_eq!(reserve(&p, FULL).height, 0);
         let mut p = bar(Anchor::TOP | Anchor::LEFT, 0, (i32::MIN, i32::MAX));
@@ -900,10 +839,7 @@ mod tests {
         let p = p.clamped(FULL);
         assert_eq!(p.size, (0, 1080));
         let b = place(&p, FULL, FULL);
-        assert!(
-            b.width >= 0 && b.height >= 0,
-            "a rect of no negative size: {b:?}"
-        );
+        assert!(b.width >= 0 && b.height >= 0, "a rect of no negative size: {b:?}");
     }
 
     #[test]
@@ -962,12 +898,8 @@ mod tests {
     }
 
     /// 8 px wide round the panel at (724, 200) 300x400, flush with a 1024 px output's right edge.
-    const RING: [(i32, i32, i32, i32); 4] = [
-        (724, 200, 300, 8),
-        (724, 592, 300, 8),
-        (724, 208, 8, 384),
-        (1016, 208, 8, 384),
-    ];
+    const RING: [(i32, i32, i32, i32); 4] =
+        [(724, 200, 300, 8), (724, 592, 300, 8), (724, 208, 8, 384), (1016, 208, 8, 384)];
 
     /// The first layer surface's glass pane and whether the surface still lies in the backdrop.
     fn layer_glass(h: &crate::harness::Harness) -> (Option<crate::glass::Pane>, bool) {
@@ -988,12 +920,7 @@ mod tests {
         let shape = pane.shapes[0];
         assert_eq!(shape.rect, Rect::new(724, 200, 300, 400));
         assert!(!shape.corner.is_empty(), "the corners are rounded");
-        let square = [
-            shape.square_top,
-            shape.square_right,
-            shape.square_bottom,
-            shape.square_left,
-        ];
+        let square = [shape.square_top, shape.square_right, shape.square_bottom, shape.square_left];
         assert_eq!(square, [false; 4], "a full-output surface is on no edge");
         assert_eq!(pane.holes, vec![Rect::new(732, 208, 284, 384)]);
         assert_eq!(c.side.blur_offers, [true]);
@@ -1132,10 +1059,7 @@ mod tests {
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it maps on TEST-1");
         c.hang_up();
         h.dispatch();
-        assert!(
-            h.state.layers_shell.surfaces.is_empty(),
-            "the flyout is gone"
-        );
+        assert!(h.state.layers_shell.surfaces.is_empty(), "the flyout is gone");
         assert_eq!(take_asked_outputs(), ["TEST-1"], "it goes from TEST-1");
     }
 
@@ -1148,11 +1072,7 @@ mod tests {
         let menu = h.map_layer_popup(&mut c, 120, 90);
         let shown = h.state.layers_shell.surfaces.iter().map(|l| l.popups.len());
         assert_eq!(shown.sum::<usize>(), 1, "the menu shows");
-        assert_eq!(
-            take_asked_outputs(),
-            ["TEST-1"],
-            "the panel and menu map on TEST-1"
-        );
+        assert_eq!(take_asked_outputs(), ["TEST-1"], "the panel and menu map on TEST-1");
         c.hide_popup(&menu);
         h.roundtrip(&mut c);
         let shown = h.state.layers_shell.surfaces.iter().map(|l| l.popups.len());
@@ -1168,10 +1088,7 @@ mod tests {
         let t = h.map_toplevel(&mut c, "test.app", 300, 200);
         h.roundtrip(&mut c);
         h.state.focus_taskbar(true);
-        assert!(
-            h.state.bar_shared.keys.is_some(),
-            "the tray has the keyboard"
-        );
+        assert!(h.state.bar_shared.keys.is_some(), "the tray has the keyboard");
         let mut applet = h.connect();
         h.map_flyout(&mut applet);
         assert!(h.state.bar_shared.keys.is_none(), "the flyout took it");

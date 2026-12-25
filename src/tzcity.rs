@@ -66,24 +66,17 @@ fn towns(table: &str) -> impl Iterator<Item = (&str, (f64, f64))> {
 
 /// Each row's zone and its city's coordinates.
 fn entries(table: &str) -> impl Iterator<Item = (&str, (f64, f64))> {
-    table
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .filter_map(|l| {
-            let mut cols = l.split('\t').skip(1);
-            let at = iso6709(cols.next()?)?;
-            Some((cols.next()?, at))
-        })
+    table.lines().filter(|l| !l.starts_with('#')).filter_map(|l| {
+        let mut cols = l.split('\t').skip(1);
+        let at = iso6709(cols.next()?)?;
+        Some((cols.next()?, at))
+    })
 }
 
 /// The angle between two places seen from the earth's centre, in radians (haversine).
 fn distance(a: (f64, f64), b: (f64, f64)) -> f64 {
-    let (la1, lo1, la2, lo2) = (
-        a.0.to_radians(),
-        a.1.to_radians(),
-        b.0.to_radians(),
-        b.1.to_radians(),
-    );
+    let (la1, lo1, la2, lo2) =
+        (a.0.to_radians(), a.1.to_radians(), b.0.to_radians(), b.1.to_radians());
     let h = ((la2 - la1) / 2.0).sin().powi(2)
         + la1.cos() * la2.cos() * ((lo2 - lo1) / 2.0).sin().powi(2);
     2.0 * h.sqrt().min(1.0).asin()
@@ -109,11 +102,7 @@ fn angle(s: &str, deg: usize) -> Option<f64> {
     let num = |r: std::ops::Range<usize>| digits.get(r)?.parse::<f64>().ok();
     let d = num(0..deg)?;
     let m = num(deg..deg + 2)?;
-    let sec = if digits.len() >= deg + 4 {
-        num(deg + 2..deg + 4)?
-    } else {
-        0.0
-    };
+    let sec = if digits.len() >= deg + 4 { num(deg + 2..deg + 4)? } else { 0.0 };
     Some(sign * (d + m / 60.0 + sec / 3600.0))
 }
 
@@ -135,18 +124,9 @@ AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)
         let bp = lookup(TABLE, "Europe/Budapest").unwrap();
         assert!(near(bp, (47.5, 19.0 + 5.0 / 60.0)), "{bp:?}");
         let ny = lookup(TABLE, "America/New_York").unwrap();
-        assert!(
-            near(
-                ny,
-                (40.0 + 42.0 / 60.0 + 51.0 / 3600.0, -(74.0 + 23.0 / 3600.0))
-            ),
-            "{ny:?}"
-        );
+        assert!(near(ny, (40.0 + 42.0 / 60.0 + 51.0 / 3600.0, -(74.0 + 23.0 / 3600.0))), "{ny:?}");
         let syd = lookup(TABLE, "Australia/Sydney").unwrap();
-        assert!(
-            near(syd, (-(33.0 + 52.0 / 60.0), 151.0 + 13.0 / 60.0)),
-            "{syd:?}"
-        );
+        assert!(near(syd, (-(33.0 + 52.0 / 60.0), 151.0 + 13.0 / 60.0)), "{syd:?}");
         assert_eq!(lookup(TABLE, "Europe/Nowhere"), None);
         assert_eq!(lookup(TABLE, "Europe"), None);
     }
@@ -159,16 +139,8 @@ AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)
             Some("Europe/Budapest"),
             "Vienna is nearest Budapest"
         );
-        assert_eq!(
-            nearest((42.36, -71.06)).as_deref(),
-            Some("America/New_York"),
-            "Boston"
-        );
-        assert_eq!(
-            nearest((-37.81, 144.96)).as_deref(),
-            Some("Australia/Sydney"),
-            "Melbourne"
-        );
+        assert_eq!(nearest((42.36, -71.06)).as_deref(), Some("America/New_York"), "Boston");
+        assert_eq!(nearest((-37.81, 144.96)).as_deref(), Some("Australia/Sydney"), "Melbourne");
         assert_eq!(nearest_in(entries("# nothing\n"), (0.0, 0.0)), None);
     }
 
@@ -192,11 +164,7 @@ AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)
             ("Mumbai", (19.08, 72.88), "Asia/Kolkata"),
             ("Sao Paulo", (-23.55, -46.63), "America/Sao_Paulo"),
             ("Vincennes", (38.68, -87.53), "America/Indiana/Vincennes"),
-            (
-                "San Jose del Valle",
-                (20.76, -105.23),
-                "America/Bahia_Banderas",
-            ),
+            ("San Jose del Valle", (20.76, -105.23), "America/Bahia_Banderas"),
         ];
         assert_towns_in(&places);
     }
@@ -225,11 +193,7 @@ AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)
 
     fn assert_towns_in(places: &[(&str, (f64, f64), &str)]) {
         for &(town, at, zone) in places {
-            assert_eq!(
-                nearest_in(towns(TOWNS), at).as_deref(),
-                Some(zone),
-                "{town}"
-            );
+            assert_eq!(nearest_in(towns(TOWNS), at).as_deref(), Some(zone), "{town}");
         }
     }
 
@@ -247,10 +211,7 @@ AU\t-3352+15113\tAustralia/Sydney\tNew South Wales (most areas)
             zone_name("/usr/share/zoneinfo/Europe/Budapest").as_deref(),
             Some("Europe/Budapest")
         );
-        assert_eq!(
-            zone_name("../usr/share/zoneinfo/UTC").as_deref(),
-            Some("UTC")
-        );
+        assert_eq!(zone_name("../usr/share/zoneinfo/UTC").as_deref(), Some("UTC"));
         assert_eq!(zone_name("/etc/other"), None);
     }
 }

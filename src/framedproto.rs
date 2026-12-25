@@ -12,13 +12,7 @@ use crate::compositor::State;
 
 use proto::reprise_framed_source_manager_v1::{self, RepriseFramedSourceManagerV1};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod proto {
     // The scanner macros give cargo no dependency edge on the XML; this makes one.
     const _: &[u8] = include_bytes!("../protocols/reprise-framed-source-v1.xml");
@@ -82,10 +76,9 @@ impl Dispatch2<RepriseFramedSourceManagerV1, State> for FramedData {
         data_init: &mut DataInit<'_, State>,
     ) {
         match request {
-            reprise_framed_source_manager_v1::Request::CreateSource {
-                source,
-                toplevel_handle,
-            } => create_source(state, source, &toplevel_handle, data_init),
+            reprise_framed_source_manager_v1::Request::CreateSource { source, toplevel_handle } => {
+                create_source(state, source, &toplevel_handle, data_init)
+            }
             reprise_framed_source_manager_v1::Request::Destroy => {}
         }
     }
@@ -99,12 +92,7 @@ fn create_source(
     data_init: &mut DataInit<'_, State>,
 ) {
     let capture = ImageCaptureSource::new();
-    let resource = data_init.init(
-        source,
-        ImageCaptureSourceData {
-            source: capture.clone(),
-        },
-    );
+    let resource = data_init.init(source, ImageCaptureSourceData { source: capture.clone() });
     capture.add_instance(&resource);
     let w =
         ForeignToplevelHandle::from_resource(toplevel).and_then(|h| state.toplevels.window_of(&h));

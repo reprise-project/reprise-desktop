@@ -79,11 +79,7 @@ fn badges(p: &Printer, default: bool) -> Vec<Badge> {
         b.push(Badge::Default);
     }
     if p.state == PrinterState::Stopped {
-        b.push(if p.paused() {
-            Badge::Paused
-        } else {
-            Badge::Error
-        });
+        b.push(if p.paused() { Badge::Paused } else { Badge::Error });
     }
     b
 }
@@ -110,91 +106,35 @@ fn actions(p: &Printer, s: &Snapshot, menu: bool) -> Vec<(String, bool, Option<A
     if menu {
         rows.push((tr!("folder-open"), true, out(Outcome::Open(name.clone()))));
         rows.push((String::new(), false, None));
-        rows.push((
-            tr!("folder-set-default"),
-            !is_default,
-            out(Outcome::SetDefault(name.clone())),
-        ));
+        rows.push((tr!("folder-set-default"), !is_default, out(Outcome::SetDefault(name.clone()))));
         rows.push(if stopped {
-            (
-                tr!("folder-resume"),
-                true,
-                out(Outcome::Resume(name.clone())),
-            )
+            (tr!("folder-resume"), true, out(Outcome::Resume(name.clone())))
         } else {
             (tr!("folder-pause"), true, out(Outcome::Pause(name.clone())))
         });
-        rows.push((
-            tr!("folder-cancel-all"),
-            jobs,
-            out(Outcome::CancelAll(name.clone())),
-        ));
-        rows.push((
-            tr!("folder-sharing"),
-            true,
-            out(Outcome::Sharing(name.clone())),
-        ));
+        rows.push((tr!("folder-cancel-all"), jobs, out(Outcome::CancelAll(name.clone()))));
+        rows.push((tr!("folder-sharing"), true, out(Outcome::Sharing(name.clone()))));
         rows.push((String::new(), false, None));
-        rows.push((
-            tr!("folder-delete"),
-            true,
-            out(Outcome::Delete(name.clone())),
-        ));
+        rows.push((tr!("folder-delete"), true, out(Outcome::Delete(name.clone()))));
         rows.push((tr!("folder-rename"), true, Some(Act::Rename)));
         rows.push((String::new(), false, None));
-        rows.push((
-            tr!("folder-properties"),
-            true,
-            out(Outcome::Properties(name.clone())),
-        ));
+        rows.push((tr!("folder-properties"), true, out(Outcome::Properties(name.clone()))));
         return rows;
     }
-    rows.push((
-        tr!("folder-task-open"),
-        true,
-        out(Outcome::Open(name.clone())),
-    ));
+    rows.push((tr!("folder-task-open"), true, out(Outcome::Open(name.clone()))));
     if !is_default {
-        rows.push((
-            tr!("folder-task-set-default"),
-            true,
-            out(Outcome::SetDefault(name.clone())),
-        ));
+        rows.push((tr!("folder-task-set-default"), true, out(Outcome::SetDefault(name.clone()))));
     }
     rows.push(if stopped {
-        (
-            tr!("folder-task-resume"),
-            true,
-            out(Outcome::Resume(name.clone())),
-        )
+        (tr!("folder-task-resume"), true, out(Outcome::Resume(name.clone())))
     } else {
-        (
-            tr!("folder-task-pause"),
-            true,
-            out(Outcome::Pause(name.clone())),
-        )
+        (tr!("folder-task-pause"), true, out(Outcome::Pause(name.clone())))
     });
-    rows.push((
-        tr!("folder-task-cancel-all"),
-        jobs,
-        out(Outcome::CancelAll(name.clone())),
-    ));
-    rows.push((
-        tr!("folder-task-share"),
-        true,
-        out(Outcome::Sharing(name.clone())),
-    ));
+    rows.push((tr!("folder-task-cancel-all"), jobs, out(Outcome::CancelAll(name.clone()))));
+    rows.push((tr!("folder-task-share"), true, out(Outcome::Sharing(name.clone()))));
     rows.push((tr!("folder-task-rename"), true, Some(Act::Rename)));
-    rows.push((
-        tr!("folder-task-delete"),
-        true,
-        out(Outcome::Delete(name.clone())),
-    ));
-    rows.push((
-        tr!("folder-task-properties"),
-        true,
-        out(Outcome::Properties(name.clone())),
-    ));
+    rows.push((tr!("folder-task-delete"), true, out(Outcome::Delete(name.clone()))));
+    rows.push((tr!("folder-task-properties"), true, out(Outcome::Properties(name.clone()))));
     rows
 }
 
@@ -269,21 +209,12 @@ fn details(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool)> {
                 l.push((tr!("folder-default-printer"), false));
             }
             l.push((tr!("folder-detail-status", status = p.status_word()), false));
-            l.push((
-                tr!("folder-detail-documents", count = docs.to_string()),
-                false,
-            ));
+            l.push((tr!("folder-detail-documents", count = docs.to_string()), false));
             if !p.make_model.is_empty() {
-                l.push((
-                    tr!("folder-detail-model", model = p.make_model.as_str()),
-                    false,
-                ));
+                l.push((tr!("folder-detail-model", model = p.make_model.as_str()), false));
             }
             if !p.location.is_empty() {
-                l.push((
-                    tr!("folder-detail-location", location = p.location.as_str()),
-                    false,
-                ));
+                l.push((tr!("folder-detail-location", location = p.location.as_str()), false));
             }
             l
         }
@@ -292,10 +223,7 @@ fn details(p: Option<&Printer>, s: &Snapshot) -> Vec<(String, bool)> {
             (String::new(), false),
             (tr!("folder-no-printers"), false),
         ],
-        None => vec![
-            (tr!("folder-printers"), true),
-            (tr!("folder-system-folder"), false),
-        ],
+        None => vec![(tr!("folder-printers"), true), (tr!("folder-system-folder"), false)],
     }
 }
 
@@ -428,10 +356,7 @@ impl Folder {
     }
 
     pub fn selected_name(&self) -> Option<&str> {
-        self.list
-            .selected()
-            .and_then(|i| self.names.get(i))
-            .map(String::as_str)
+        self.list.selected().and_then(|i| self.names.get(i)).map(String::as_str)
     }
 
     fn selected<'a>(&self, s: &'a Snapshot) -> Option<&'a Printer> {
@@ -618,10 +543,7 @@ impl Folder {
         let (pane_r, list_r) = self.layout(ctx);
         if let Some((i, _)) = &self.list.view.edit {
             let lay = self.list.layout(list_r, ctx);
-            let r = self
-                .list
-                .view
-                .edit_box(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
+            let r = self.list.view.edit_box(&lay, *i, &ctx.text, ctx.theme.fonts.size_px);
             if r.contains(x, y) {
                 return match button {
                     BTN_MIDDLE => redraw(self.list.rename_middle_press(x, y, list_r, ctx)),
@@ -736,10 +658,7 @@ impl Folder {
                         item(&tr!("folder-add-printer"), s.running).shield(self.prompts.any),
                         s.running.then_some(Act::Out(Outcome::Add)),
                     ),
-                    (
-                        item(&tr!("folder-refresh"), true),
-                        Some(Act::Out(Outcome::Refresh)),
-                    ),
+                    (item(&tr!("folder-refresh"), true), Some(Act::Out(Outcome::Refresh))),
                 ],
             };
         self.popup_for = row.and_then(|i| self.names.get(i).cloned());
@@ -893,11 +812,7 @@ impl Folder {
     }
 
     pub fn drop_printer(&self) -> Option<&str> {
-        self.list
-            .view
-            .drop_row
-            .and_then(|i| self.names.get(i))
-            .map(String::as_str)
+        self.list.view.drop_row.and_then(|i| self.names.get(i)).map(String::as_str)
     }
 
     #[cfg(test)]
@@ -905,10 +820,7 @@ impl Folder {
         let i = self.names.iter().position(|n| n == name)?;
         let (_, r) = self.layout(ctx);
         let lay = self.list.layout(r, ctx);
-        Some((
-            lay.body.x + 20,
-            lay.body.y + lay.row_h() / 2 + i as i32 * lay.row_h(),
-        ))
+        Some((lay.body.x + 20, lay.body.y + lay.row_h() / 2 + i as i32 * lay.row_h()))
     }
 
     pub fn editing(&self) -> bool {
@@ -932,28 +844,13 @@ impl Folder {
         let (pane_r, list_r) = self.layout(ctx);
         c.fill_rect(c.bounds(), ctx.theme.colors.window);
         let pl = self.pane_layout(ctx);
-        let paint = Paint {
-            s: 1,
-            ..ctx.theme.paint()
-        };
-        taskpane::draw(
-            c,
-            &ctx.text,
-            &paint,
-            &self.pane,
-            &pl,
-            ctx.theme.fonts.size_px,
-        );
+        let paint = Paint { s: 1, ..ctx.theme.paint() };
+        taskpane::draw(c, &ctx.text, &paint, &self.pane, &pl, ctx.theme.fonts.size_px);
         taskpane::draw_gap(
             c,
             &paint,
             &pl,
-            Rect::new(
-                pane_r.right(),
-                pane_r.y,
-                list_r.x - pane_r.right(),
-                pane_r.height,
-            ),
+            Rect::new(pane_r.right(), pane_r.y, list_r.x - pane_r.right(), pane_r.height),
         );
         self.list.draw(c, list_r, ctx);
         if let Some(p) = &self.popup {
@@ -990,11 +887,7 @@ impl Folder {
 }
 
 fn redraw(changed: bool) -> Outcome {
-    if changed {
-        Outcome::Redraw
-    } else {
-        Outcome::None
-    }
+    if changed { Outcome::Redraw } else { Outcome::None }
 }
 
 #[cfg(test)]
@@ -1005,12 +898,7 @@ mod tests {
 
     /// A press that never completes a double click.
     fn one(x: i32, y: i32) -> Click {
-        Click {
-            x,
-            y,
-            time: 0,
-            double_ms: 0,
-        }
+        Click { x, y, time: 0, double_ms: 0 }
     }
 
     pub(crate) fn printer(name: &str) -> Printer {
@@ -1067,19 +955,11 @@ mod tests {
     fn row_point(f: &Folder, ctx: &Ctx, i: usize) -> (i32, i32) {
         let (_, r) = f.layout(ctx);
         let lay = f.list.layout(r, ctx);
-        (
-            lay.body.x + 20,
-            lay.body.y + lay.row_h() / 2 + i as i32 * lay.row_h(),
-        )
+        (lay.body.x + 20, lay.body.y + lay.row_h() / 2 + i as i32 * lay.row_h())
     }
 
     fn key(sym: u32) -> KeyInput {
-        KeyInput {
-            sym,
-            utf8: None,
-            mods: repriseapp::Mods::default(),
-            edit: None,
-        }
+        KeyInput { sym, utf8: None, mods: repriseapp::Mods::default(), edit: None }
     }
 
     fn task_texts(f: &Folder) -> Vec<(String, bool)> {
@@ -1095,14 +975,7 @@ mod tests {
         let cells: Vec<Vec<String>> = f.list.view.rows.iter().map(|r| r.cells.clone()).collect();
         assert_eq!(
             cells[1],
-            [
-                "Laser",
-                "1",
-                "Paused",
-                "Laser comment",
-                "Office",
-                "Generic IPP Everywhere"
-            ]
+            ["Laser", "1", "Paused", "Laser comment", "Office", "Generic IPP Everywhere"]
         );
         assert_eq!(cells[0][1], "0");
         assert_eq!(cells[0][2], "Ready");
@@ -1194,10 +1067,7 @@ mod tests {
         let (x, y) = row_point(&f, &ctx, 1);
         let at = |time| ctx.theme.metrics.click(x, y, time);
         assert_eq!(f.press(at(1000), BTN_LEFT, &s, &ctx), Outcome::Redraw);
-        assert_eq!(
-            f.press(at(1100), BTN_LEFT, &s, &ctx),
-            Outcome::Open("Laser".into())
-        );
+        assert_eq!(f.press(at(1100), BTN_LEFT, &s, &ctx), Outcome::Open("Laser".into()));
     }
 
     #[test]
@@ -1214,10 +1084,7 @@ mod tests {
             Outcome::Resume("Laser".into())
         );
         let r = lay.rows[TASKS][6];
-        assert_eq!(
-            f.press(one(r.x + 4, r.y + 4), BTN_LEFT, &s, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(f.press(one(r.x + 4, r.y + 4), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert!(f.editing(), "Rename this printer opened the box");
     }
 
@@ -1243,17 +1110,11 @@ mod tests {
         };
         assert_eq!(f.key(&shift_tab, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.pane.focus, Some(Stop::Header(DETAILS)));
-        assert!(
-            greyed(&mut f),
-            "the list greys while the pane holds the keyboard"
-        );
+        assert!(greyed(&mut f), "the list greys while the pane holds the keyboard");
         let title = f.pane.sections[DETAILS].title.clone();
         assert_eq!(focused(&f), (Role::Group, Some(title)));
         f.key(&key(keysym::TAB), &s, &ctx);
-        assert_eq!(
-            f.pane.focus, None,
-            "Tab past the last stop gives the list back"
-        );
+        assert_eq!(f.pane.focus, None, "Tab past the last stop gives the list back");
         assert!(!greyed(&mut f));
         f.key(&key(keysym::TAB), &s, &ctx);
         assert_eq!(f.pane.focus, Some(Stop::Header(TASKS)));
@@ -1285,10 +1146,7 @@ mod tests {
         assert!(f.popup.is_some());
         f.key(&key(keysym::DOWN), &s, &ctx);
         f.key(&key(keysym::DOWN), &s, &ctx);
-        assert_eq!(
-            f.key(&key(keysym::RETURN), &s, &ctx),
-            Outcome::Pause("Inkjet".into())
-        );
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Pause("Inkjet".into()));
         assert!(f.popup.is_none());
         let (_, r) = f.layout(&ctx);
         f.press(one(r.x + 40, r.bottom() - 20), BTN_RIGHT, &s, &ctx);
@@ -1302,14 +1160,7 @@ mod tests {
         let ctx = ctx();
         let s = snap();
         let mut f = folder(None);
-        f.shield(
-            cups::Prompts {
-                any: true,
-                set_default: true,
-                cancel_all: false,
-            },
-            &s,
-        );
+        f.shield(cups::Prompts { any: true, set_default: true, cancel_all: false }, &s);
         let shielded = |f: &Folder| -> Vec<String> {
             let mut tree = Tree::window("folder", CLIENT);
             f.access(&mut tree, &ctx);
@@ -1321,15 +1172,7 @@ mod tests {
         };
         let (x, y) = row_point(&f, &ctx, 1);
         f.press(one(x, y), BTN_RIGHT, &s, &ctx);
-        assert_eq!(
-            shielded(&f),
-            [
-                "Set as Default Printer",
-                "Resume Printing",
-                "Delete",
-                "Rename"
-            ]
-        );
+        assert_eq!(shielded(&f), ["Set as Default Printer", "Resume Printing", "Delete", "Rename"]);
         f.key(&key(keysym::ESCAPE), &s, &ctx);
         let (_, r) = f.layout(&ctx);
         f.press(one(r.x + 40, r.bottom() - 20), BTN_RIGHT, &s, &ctx);
@@ -1347,33 +1190,21 @@ mod tests {
         let ctrl = |edit| KeyInput {
             sym: 0,
             utf8: None,
-            mods: repriseapp::Mods {
-                ctrl: true,
-                ..Default::default()
-            },
+            mods: repriseapp::Mods { ctrl: true, ..Default::default() },
             edit: Some(edit),
         };
         fn edit(f: &mut Folder) -> &mut TextEdit {
             &mut f.list.view.edit.as_mut().unwrap().1
         }
         edit(&mut f).set_selection(0, 3);
-        assert_eq!(
-            f.clipboard(&ctrl(EditKey::Copy), &ctx).copy.as_deref(),
-            Some("Ink")
-        );
-        assert_eq!(
-            f.clipboard(&ctrl(EditKey::Cut), &ctx).copy.as_deref(),
-            Some("Ink")
-        );
+        assert_eq!(f.clipboard(&ctrl(EditKey::Copy), &ctx).copy.as_deref(), Some("Ink"));
+        assert_eq!(f.clipboard(&ctrl(EditKey::Cut), &ctx).copy.as_deref(), Some("Ink"));
         assert!(f.clipboard(&ctrl(EditKey::Paste), &ctx).paste);
         assert_eq!(f.paste("Laser\nmore", &s), Outcome::Redraw);
         assert_eq!(edit(&mut f).text(), "Laserjet");
 
         edit(&mut f).key(EditKey::Home { select: false });
-        edit(&mut f).key(EditKey::Right {
-            select: true,
-            word: false,
-        });
+        edit(&mut f).key(EditKey::Right { select: true, word: false });
         f.key_up(&key(keysym::SHIFT_L));
         let offered = repriseapp::keys::take_clipboard_for_tests().copy_primary;
         assert_eq!(offered.as_deref(), Some("L"));
@@ -1391,15 +1222,9 @@ mod tests {
 
         let (_, list_r) = f.layout(&ctx);
         let lay = f.list.layout(list_r, &ctx);
-        let box_r = f
-            .list
-            .view
-            .edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
+        let box_r = f.list.view.edit_rect(&lay, 0, &ctx.text, ctx.theme.fonts.size_px);
         let at = (box_r.x + 2, box_r.y + box_r.height / 2);
-        assert_eq!(
-            f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx),
-            Outcome::Redraw
-        );
+        assert_eq!(f.press(one(at.0, at.1), BTN_MIDDLE, &s, &ctx), Outcome::Redraw);
         assert!(repriseapp::keys::take_clipboard_for_tests().paste_primary);
         assert_eq!(f.paste("My ", &s), Outcome::Redraw);
         assert_eq!(edit(&mut f).text(), "My Laserjet");
@@ -1422,10 +1247,7 @@ mod tests {
                 assert_eq!(f.key(&k, &s, &ctx), Outcome::None, "{:?}", k.mods);
             }
         }
-        assert_eq!(
-            f.key(&key(keysym::DELETE), &s, &ctx),
-            Outcome::Delete("Inkjet".into())
-        );
+        assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::Delete("Inkjet".into()));
     }
 
     #[test]
@@ -1434,14 +1256,8 @@ mod tests {
         let s = snap();
         let mut f = folder(None);
         assert_eq!(f.key(&key(keysym::DOWN), &s, &ctx), Outcome::Redraw);
-        assert_eq!(
-            f.key(&key(keysym::RETURN), &s, &ctx),
-            Outcome::Open("Inkjet".into())
-        );
-        assert_eq!(
-            f.key(&key(keysym::DELETE), &s, &ctx),
-            Outcome::Delete("Inkjet".into())
-        );
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Open("Inkjet".into()));
+        assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::Delete("Inkjet".into()));
         let mut alt = key(keysym::RETURN);
         alt.mods.alt = true;
         assert_eq!(f.key(&alt, &s, &ctx), Outcome::Properties("Inkjet".into()));
@@ -1451,10 +1267,7 @@ mod tests {
         }
         assert_eq!(
             f.key(&key(keysym::RETURN), &s, &ctx),
-            Outcome::Rename {
-                old: "Inkjet".into(),
-                new: "Front_Desk".into()
-            }
+            Outcome::Rename { old: "Inkjet".into(), new: "Front_Desk".into() }
         );
         assert!(!f.editing());
         f.key(&key(keysym::F2), &s, &ctx);
@@ -1467,18 +1280,11 @@ mod tests {
         let s = snap();
         assert_eq!(check_name("Inkjet", "Inkjet", &s), Ok(None));
         assert_eq!(check_name("Inkjet", "  ", &s), Ok(None));
-        assert_eq!(
-            check_name("Inkjet", "Big Office", &s),
-            Ok(Some("Big_Office".into()))
-        );
-        for bad in [
-            "a/b", "a@b", "a\\b", "a?b", "a'b", "a\"b", "a#b", "a\u{7f}b", "a\nb",
-        ] {
+        assert_eq!(check_name("Inkjet", "Big Office", &s), Ok(Some("Big_Office".into())));
+        for bad in ["a/b", "a@b", "a\\b", "a?b", "a'b", "a\"b", "a#b", "a\u{7f}b", "a\nb"] {
             assert_eq!(
                 check_name("Inkjet", bad, &s),
-                Err(
-                    "A printer name cannot contain any of these characters: / \\ # ? ' \" @".into()
-                ),
+                Err("A printer name cannot contain any of these characters: / \\ # ? ' \" @".into()),
                 "{bad:?}"
             );
         }
@@ -1500,18 +1306,14 @@ mod tests {
         let mut f = folder(None);
         let shielded = |f: &Folder| -> Vec<String> {
             match &f.pane.sections[TASKS].body {
-                Body::Links(rows) => (rows.iter().filter(|r| r.shield))
-                    .map(|r| r.text.clone())
-                    .collect(),
+                Body::Links(rows) => {
+                    (rows.iter().filter(|r| r.shield)).map(|r| r.text.clone()).collect()
+                }
                 other => panic!("{other:?}"),
             }
         };
         assert!(shielded(&f).is_empty(), "no shield until asked");
-        let pkexec = cups::Prompts {
-            any: true,
-            set_default: false,
-            cancel_all: true,
-        };
+        let pkexec = cups::Prompts { any: true, set_default: false, cancel_all: true };
         f.shield(pkexec, &s);
         assert_eq!(shielded(&f), ["Add a printer"]);
         let (x, y) = row_point(&f, &ctx, 1);
@@ -1539,11 +1341,7 @@ mod tests {
                 "Delete this printer"
             ]
         );
-        let helper = cups::Prompts {
-            any: true,
-            set_default: true,
-            cancel_all: false,
-        };
+        let helper = cups::Prompts { any: true, set_default: true, cancel_all: false };
         f.shield(helper, &s);
         let (x, y) = row_point(&f, &ctx, 1);
         f.press(one(x, y), BTN_LEFT, &s, &ctx);
@@ -1597,9 +1395,8 @@ mod tests {
         let mut f = folder(None);
         assert!(f.list.view.groups.is_empty(), "no scanners, no groups");
         f.set_scanners(scanners(), &s);
-        let groups: Vec<(String, usize)> = (f.list.view.groups.iter())
-            .map(|g| (g.title.clone(), g.first))
-            .collect();
+        let groups: Vec<(String, usize)> =
+            (f.list.view.groups.iter()).map(|g| (g.title.clone(), g.first)).collect();
         assert_eq!(
             groups,
             [("Printers".into(), 0), ("Scanners".into(), 2)],
@@ -1607,68 +1404,40 @@ mod tests {
         );
         assert_eq!(
             f.list.view.rows[2].cells,
-            [
-                "frontend-tester",
-                "",
-                "",
-                "virtual device",
-                "",
-                "frontend-tester"
-            ]
+            ["frontend-tester", "", "", "virtual device", "", "frontend-tester"]
         );
         let (_, r) = f.layout(&ctx);
         let lay = f.list.layout(r, &ctx);
-        let (x, y) = (
-            lay.body.x + 20,
-            lay.body.y + 2 * lay.group_h() + 2 * lay.row_h() + lay.row_h() / 2,
-        );
+        let (x, y) =
+            (lay.body.x + 20, lay.body.y + 2 * lay.group_h() + 2 * lay.row_h() + lay.row_h() / 2);
         let at = |time| ctx.theme.metrics.click(x, y, time);
         assert_eq!(f.press(at(1000), BTN_LEFT, &s, &ctx), Outcome::Redraw);
         assert_eq!(f.selected_name(), None, "a scanner is no printer");
         assert_eq!(
             task_texts(&f),
-            [
-                ("Add a printer".into(), true),
-                ("View scanner properties".into(), true)
-            ]
+            [("Add a printer".into(), true), ("View scanner properties".into(), true)]
         );
         assert_eq!(
             f.press(at(1100), BTN_LEFT, &s, &ctx),
             Outcome::Scanner("test:0".into()),
             "a double click shows its properties"
         );
-        assert_eq!(
-            f.key(&key(keysym::RETURN), &s, &ctx),
-            Outcome::Scanner("test:0".into())
-        );
+        assert_eq!(f.key(&key(keysym::RETURN), &s, &ctx), Outcome::Scanner("test:0".into()));
         assert_eq!(f.key(&key(keysym::DELETE), &s, &ctx), Outcome::None);
         f.refresh(&s, None);
-        assert_eq!(
-            f.selected_scanner().map(|d| d.name.as_str()),
-            Some("test:0")
-        );
+        assert_eq!(f.selected_scanner().map(|d| d.name.as_str()), Some("test:0"));
     }
 
     #[test]
     fn two_scanners_of_one_model_are_listed_with_their_device_names() {
         let (s, mut f) = (snap(), folder(None));
         let mut two = scanners();
-        two.push(Device {
-            name: "test:1".into(),
-            ..two[0].clone()
-        });
+        two.push(Device { name: "test:1".into(), ..two[0].clone() });
         f.set_scanners(two, &s);
-        let names: Vec<&str> = (f.list.view.rows[2..].iter())
-            .map(|r| r.cells[0].as_str())
-            .collect();
-        assert_eq!(
-            names,
-            ["frontend-tester (test:0)", "frontend-tester (test:1)"]
-        );
-        assert_eq!(
-            f.scanner_label(f.scanner("test:1").unwrap()),
-            "frontend-tester (test:1)"
-        );
+        let names: Vec<&str> =
+            (f.list.view.rows[2..].iter()).map(|r| r.cells[0].as_str()).collect();
+        assert_eq!(names, ["frontend-tester (test:0)", "frontend-tester (test:1)"]);
+        assert_eq!(f.scanner_label(f.scanner("test:1").unwrap()), "frontend-tester (test:1)");
     }
 
     #[test]
@@ -1676,21 +1445,14 @@ mod tests {
         let mut d = scanners().remove(0);
         assert_eq!(
             scanner_details(&d),
-            [
-                "Model: frontend-tester",
-                "Type: virtual device",
-                "Device: test:0"
-            ],
+            ["Model: frontend-tester", "Type: virtual device", "Device: test:0"],
             "SANE's Noname is no manufacturer"
         );
         d.vendor = "Acme".into();
         assert_eq!(scanner_details(&d)[0], "Manufacturer: Acme");
         d.vendor.clear();
         d.kind = " ".into();
-        assert_eq!(
-            scanner_details(&d),
-            ["Model: frontend-tester", "Device: test:0"]
-        );
+        assert_eq!(scanner_details(&d), ["Model: frontend-tester", "Device: test:0"]);
     }
 
     #[test]

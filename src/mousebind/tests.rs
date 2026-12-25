@@ -11,28 +11,12 @@ const LEFT: u32 = 0x110;
 const BACK: u32 = 0x113;
 
 fn binds() -> Vec<Keybind> {
-    let bind = |mods, m, action| Keybind {
-        mods,
-        trigger: Trigger::Mouse(m),
-        action,
-    };
+    let bind = |mods, m, action| Keybind { mods, trigger: Trigger::Mouse(m), action };
     vec![
-        bind(
-            MOD_LOGO | MOD_CTRL,
-            Mouse::WheelUp,
-            Action::Desktop(Step::Prev),
-        ),
-        bind(
-            MOD_LOGO | MOD_CTRL,
-            Mouse::WheelDown,
-            Action::Desktop(Step::Next),
-        ),
+        bind(MOD_LOGO | MOD_CTRL, Mouse::WheelUp, Action::Desktop(Step::Prev)),
+        bind(MOD_LOGO | MOD_CTRL, Mouse::WheelDown, Action::Desktop(Step::Next)),
         bind(MOD_LOGO, Mouse::Button(BACK), Action::Run),
-        bind(
-            MOD_LOGO | MOD_SHIFT,
-            Mouse::Button(BACK),
-            Action::Screenshot,
-        ),
+        bind(MOD_LOGO | MOD_SHIFT, Mouse::Button(BACK), Action::Screenshot),
     ]
 }
 
@@ -40,15 +24,9 @@ fn binds() -> Vec<Keybind> {
 fn a_mouse_bind_matches_its_trigger_and_modifiers_exactly() {
     let m = Modes::default();
     let next = vec![Action::Desktop(Step::Next)];
-    assert_eq!(
-        mouse_route(&m, MOD_LOGO | MOD_CTRL, Mouse::WheelDown, &binds()),
-        next
-    );
+    assert_eq!(mouse_route(&m, MOD_LOGO | MOD_CTRL, Mouse::WheelDown, &binds()), next);
     assert_eq!(mouse_route(&m, MOD_LOGO, Mouse::WheelDown, &binds()), []);
-    assert_eq!(
-        mouse_route(&m, MOD_LOGO, Mouse::Button(BACK), &binds()),
-        [Action::Run]
-    );
+    assert_eq!(mouse_route(&m, MOD_LOGO, Mouse::Button(BACK), &binds()), [Action::Run]);
     assert_eq!(
         mouse_route(&m, MOD_LOGO, Mouse::Button(BACK + 1), &binds()),
         [],
@@ -59,50 +37,22 @@ fn a_mouse_bind_matches_its_trigger_and_modifiers_exactly() {
 #[test]
 fn no_mouse_bind_runs_at_the_lock_under_a_capture_or_mid_drag() {
     let modes = [
-        Modes {
-            locked: true,
-            ..Modes::default()
-        },
-        Modes {
-            greeter: true,
-            ..Modes::default()
-        },
-        Modes {
-            captured: true,
-            ..Modes::default()
-        },
-        Modes {
-            dragging: true,
-            ..Modes::default()
-        },
-        Modes {
-            pointer_move: true,
-            ..Modes::default()
-        },
-        Modes {
-            switcher_open: true,
-            ..Modes::default()
-        },
-        Modes {
-            menus_open: true,
-            ..Modes::default()
-        },
+        Modes { locked: true, ..Modes::default() },
+        Modes { greeter: true, ..Modes::default() },
+        Modes { captured: true, ..Modes::default() },
+        Modes { dragging: true, ..Modes::default() },
+        Modes { pointer_move: true, ..Modes::default() },
+        Modes { switcher_open: true, ..Modes::default() },
+        Modes { menus_open: true, ..Modes::default() },
     ];
     for m in modes {
-        assert_eq!(
-            mouse_route(&m, MOD_LOGO | MOD_CTRL, Mouse::WheelDown, &binds()),
-            [],
-            "{m:?}"
-        );
+        assert_eq!(mouse_route(&m, MOD_LOGO | MOD_CTRL, Mouse::WheelDown, &binds()), [], "{m:?}");
     }
 }
 
 #[test]
 fn a_shortcuts_inhibitor_keeps_the_mouse_binds_a_dialog_keeps() {
-    let m = Modes {
-        shortcuts_inhibited: true,
-        ..Modes::default()
-    };
+    let m = Modes { shortcuts_inhibited: true, ..Modes::default() };
     assert_eq!(mouse_route(&m, MOD_LOGO, Mouse::Button(BACK), &binds()), []);
     assert_eq!(
         mouse_route(&m, MOD_LOGO | MOD_SHIFT, Mouse::Button(BACK), &binds()),
@@ -142,10 +92,7 @@ fn super_ctrl_and_a_wheel_notch_switch_desktops_and_the_window_hears_no_scroll()
     let (mut h, mut c) = desktop_harness("");
     hold_super_ctrl(&mut h, true);
     turn(&mut h, AxisSource::Wheel, 120);
-    assert_eq!(
-        h.state.desktops.current, 1,
-        "one notch down, one desktop on"
-    );
+    assert_eq!(h.state.desktops.current, 1, "one notch down, one desktop on");
     turn(&mut h, AxisSource::Wheel, 240);
     assert_eq!(h.state.desktops.current, 3, "two notches, two desktops");
     turn(&mut h, AxisSource::Wheel, -120);
@@ -158,10 +105,7 @@ fn super_ctrl_and_a_wheel_notch_switch_desktops_and_the_window_hears_no_scroll()
     c.side.axes.clear();
     turn(&mut h, AxisSource::Wheel, 120);
     h.roundtrip(&mut c);
-    assert_eq!(
-        h.state.desktops.current, 0,
-        "a plain wheel switches nothing"
-    );
+    assert_eq!(h.state.desktops.current, 0, "a plain wheel switches nothing");
     assert!(c.side.axes.iter().any(|&(v, _)| v), "it scrolls the window");
 }
 
@@ -204,9 +148,7 @@ fn a_touchpad_scroll_never_fires_a_mouse_bind() {
     let (mut h, mut c) = desktop_harness("");
     hold_super_ctrl(&mut h, true);
     for source in [AxisSource::Finger, AxisSource::Continuous] {
-        let frame = AxisFrame::new(InputTime::now())
-            .source(source)
-            .value(Axis::Vertical, 40.0);
+        let frame = AxisFrame::new(InputTime::now()).source(source).value(Axis::Vertical, 40.0);
         h.state.handle_wheel(frame);
     }
     h.roundtrip(&mut c);
@@ -225,10 +167,7 @@ fn a_bound_button_takes_its_press_and_release_from_the_window() {
     h.button(BACK, false);
     h.roundtrip(&mut c);
     assert_eq!(c.side.buttons, [], "neither the press nor its release");
-    assert!(
-        !h.state.key_input.super_tap_armed,
-        "Super's release opens no Start menu"
-    );
+    assert!(!h.state.key_input.super_tap_armed, "Super's release opens no Start menu");
     h.state.switch_desktop(0);
     h.button(BACK, true);
     h.button(BACK, false);
@@ -249,20 +188,14 @@ fn no_mouse_bind_fires_while_a_button_holds_the_pointer() {
     h.key(KEY_LEFTMETA, false);
     h.button(LEFT, false);
     h.roundtrip(&mut c);
-    assert_eq!(
-        h.state.desktops.current, 0,
-        "the window's click grab holds the pointer"
-    );
+    assert_eq!(h.state.desktops.current, 0, "the window's click grab holds the pointer");
     assert!(c.side.buttons.contains(&(BACK, true)));
 }
 
 #[test]
 fn no_mouse_bind_fires_at_the_lock() {
     let (mut h, _c) = desktop_harness("");
-    h.state.lock.helpers = crate::lockview::Helpers {
-        finger: |_| None,
-        ..Default::default()
-    };
+    h.state.lock.helpers = crate::lockview::Helpers { finger: |_| None, ..Default::default() };
     crate::lockview::lock(&mut h.state);
     hold_super_ctrl(&mut h, true);
     turn(&mut h, AxisSource::Wheel, 120);
@@ -274,9 +207,7 @@ fn tick(h: &mut Harness, device: &str, ms: u32, v120: i32) {
         .source(AxisSource::Wheel)
         .value(Axis::Vertical, f64::from(v120) / 8.0)
         .v120(Axis::Vertical, v120);
-    let rest = h
-        .state
-        .wheel_binds(Some(device.into()), frame, [0.0, f64::from(v120)]);
+    let rest = h.state.wheel_binds(Some(device.into()), frame, [0.0, f64::from(v120)]);
     assert!(rest.is_none(), "a bound turn is used up");
 }
 

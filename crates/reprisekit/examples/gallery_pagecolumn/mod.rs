@@ -17,34 +17,17 @@ const THUMB_SIDE: i32 = 80;
 const OUTLINE_W: i32 = 150;
 
 fn looks() -> Vec<Theme> {
-    let mut out = vec![
-        interfaces::classic(),
-        interfaces::theme_for(Interface::Blue),
-    ];
-    for mode in [
-        reprisekit::glass::Mode::Light,
-        reprisekit::glass::Mode::Dark,
-    ] {
-        let g = reprisekit::glass::Settings {
-            mode,
-            ..Default::default()
-        };
-        out.push(interfaces::theme_with(
-            Interface::Glass,
-            Default::default(),
-            false,
-            &g,
-        ));
+    let mut out = vec![interfaces::classic(), interfaces::theme_for(Interface::Blue)];
+    for mode in [reprisekit::glass::Mode::Light, reprisekit::glass::Mode::Dark] {
+        let g = reprisekit::glass::Settings { mode, ..Default::default() };
+        out.push(interfaces::theme_with(Interface::Glass, Default::default(), false, &g));
     }
     out
 }
 
 fn picture(r: Rect, s: i32) -> Canvas {
     let mut c = Canvas::new(r.width.max(1) as u32, r.height.max(1) as u32);
-    c.fill_rect(
-        Rect::new(8 * s, 8 * s, r.width / 2, 4 * s),
-        Color::rgb(0x20, 0x40, 0x80),
-    );
+    c.fill_rect(Rect::new(8 * s, 8 * s, r.width / 2, 4 * s), Color::rgb(0x20, 0x40, 0x80));
     let mut y = 18 * s;
     while y + 2 * s < r.height - 8 * s {
         let w = (r.width - 16 * s) * (if (y / s) % 5 == 3 { 2 } else { 3 }) / 3;
@@ -57,13 +40,7 @@ fn picture(r: Rect, s: i32) -> Canvas {
 pub fn render(scale: i32) -> Canvas {
     let looks = looks();
     let s = scale;
-    let col = pagecolumn::pages(
-        &SIZES,
-        pagecolumn::Spread::One,
-        0.3 * f64::from(s),
-        40.0,
-        30.0,
-    );
+    let col = pagecolumn::pages(&SIZES, pagecolumn::Spread::One, 0.3 * f64::from(s), 40.0, 30.0);
     let band = PAGES_W + THUMBS_W + OUTLINE_W;
     let height = (col.size.1 / s).max(SIZES.len() as i32 * 140 + 20);
     let mut c = Canvas::new((band * looks.len() as i32 * s) as u32, (height * s) as u32);
@@ -73,10 +50,7 @@ pub fn render(scale: i32) -> Canvas {
         let text = TextRenderer::load(&theme.fonts);
         let px = theme.fonts.size_px;
         let x0 = i as i32 * band * s;
-        c.fill_rect(
-            Rect::new(x0, 0, band * s, height * s),
-            pagecolumn::ground(&p),
-        );
+        c.fill_rect(Rect::new(x0, 0, band * s, height * s), pagecolumn::ground(&p));
         let dx = x0 + (PAGES_W * s - col.size.0) / 2;
         for (k, r) in col.rects.iter().enumerate() {
             let r = Rect::new(r.x + dx, r.y, r.width, r.height);
@@ -105,10 +79,7 @@ pub fn render(scale: i32) -> Canvas {
         let label_h = pagecolumn::label_height(px, s);
         let thumbs = pagecolumn::thumbs(&SIZES, THUMBS_W * s, THUMB_SIDE * s, label_h, 8 * s);
         let tx = x0 + PAGES_W * s;
-        c.fill_rect(
-            Rect::new(tx, 0, THUMBS_W * s, height * s),
-            theme.colors.window,
-        );
+        c.fill_rect(Rect::new(tx, 0, THUMBS_W * s, height * s), theme.colors.window);
         for (k, r) in thumbs.rects.iter().enumerate() {
             let r = Rect::new(r.x + tx, r.y, r.width, r.height);
             let pic = picture(r, s);
@@ -145,10 +116,7 @@ fn outline() -> TreeView {
             chapter("Cover", &[], false),
             chapter("Getting started", &["Install", "First run"], false),
             chapter("Reference", &["Keys", "Settings"], true),
-            Node {
-                greyed: true,
-                ..Node::new("Index", false)
-            },
+            Node { greyed: true, ..Node::new("Index", false) },
         ],
         Style::Outline,
     );

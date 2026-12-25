@@ -10,11 +10,7 @@ use crate::text::TextRenderer;
 /// ([`cell_parts`]), and the rest of its cell is `Background`.
 pub fn hit(sv: &ShellView, lay: &Layout, x: i32, y: i32, text: &TextRenderer, px: u32) -> Hit {
     match cell_hit(sv, lay, x, y) {
-        Hit::Entry(i)
-            if !cell_parts(sv, lay, i, text, px)
-                .iter()
-                .any(|r| r.contains(x, y)) =>
-        {
+        Hit::Entry(i) if !cell_parts(sv, lay, i, text, px).iter().any(|r| r.contains(x, y)) => {
             Hit::Background
         }
         h => h,
@@ -47,11 +43,7 @@ pub fn cell_hit(sv: &ShellView, lay: &Layout, x: i32, y: i32) -> Hit {
         return Hit::HBar(bar_hit(&list_hparts(sv, lay, hb), x, y, true));
     }
     if lay.body.contains(x, y) {
-        return lay
-            .cells
-            .iter()
-            .position(|c| c.contains(x, y))
-            .map_or(Hit::Background, Hit::Entry);
+        return lay.cells.iter().position(|c| c.contains(x, y)).map_or(Hit::Background, Hit::Entry);
     }
     Hit::Nothing
 }

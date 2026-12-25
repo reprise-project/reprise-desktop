@@ -50,11 +50,7 @@ pub fn draw(
                 }
             };
             let (w, h) = (icon.width as i32, icon.height as i32);
-            canvas.blit_over(
-                pic.x + (pic.width - w) / 2,
-                pic.y + (pic.height - h) / 2,
-                icon,
-            );
+            canvas.blit_over(pic.x + (pic.width - w) / 2, pic.y + (pic.height - h) / 2, icon);
         }
         let (ix, tx, title) = title_run(
             row,
@@ -117,10 +113,7 @@ mod tests {
 
     fn sample(selected: usize, hot: Option<usize>) -> (Canvas, OverviewLayout, Theme) {
         let theme = crate::blue::style_for(crate::blue::Variant::Blue);
-        let theme = Theme {
-            colors: theme.colors.clone(),
-            ..Theme::default()
-        };
+        let theme = Theme { colors: theme.colors.clone(), ..Theme::default() };
         let text = TextRenderer::load(&FontConfig::default());
         let l = OverviewLayout::compute(3, Rect::new(0, 0, 1280, 720), 0);
         let mut icon = Canvas::new(ICON_PX as u32, ICON_PX as u32);
@@ -132,18 +125,8 @@ mod tests {
                 picture: Some(l.pictures[0]),
                 stand_in: None,
             },
-            Cell {
-                title: "Notepad",
-                icon: None,
-                picture: None,
-                stand_in: None,
-            },
-            Cell {
-                title: "Explorer",
-                icon: None,
-                picture: Some(l.pictures[2]),
-                stand_in: None,
-            },
+            Cell { title: "Notepad", icon: None, picture: None, stand_in: None },
+            Cell { title: "Explorer", icon: None, picture: Some(l.pictures[2]), stand_in: None },
         ];
         let mut c = Canvas::new(l.area.width as u32, l.area.height as u32);
         draw(&mut c, &theme, &text, &l, &cells, selected, hot);
@@ -186,10 +169,7 @@ mod tests {
         let (a, rgb) = split(c.get(cell.x + 4, cell.y + cell.height / 2));
         assert_eq!(a, 128);
         let near = |v: u32, w: u8| (v as i32 - i32::from(w)).abs() <= 2;
-        assert!(
-            near(rgb.0, hl.r) && near(rgb.1, hl.g) && near(rgb.2, hl.b),
-            "{rgb:?}"
-        );
+        assert!(near(rgb.0, hl.r) && near(rgb.1, hl.g) && near(rgb.2, hl.b), "{rgb:?}");
         let (_, rim) = split(c.get(cell.x, cell.y + cell.height / 2));
         assert!(rim.0 > rgb.0 && rim.2 > rgb.2, "{rim:?}");
         assert_eq!(c.get(cell.x, cell.y), 0, "the corner is rounded off");

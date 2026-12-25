@@ -14,10 +14,8 @@ use std::process::{ExitStatus, Output};
 use std::time::Duration;
 
 fn tmp(tag: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!(
-        "reprise-settings-login-{tag}-{}",
-        std::process::id()
-    ));
+    let p =
+        std::env::temp_dir().join(format!("reprise-settings-login-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).expect("temp dir");
     p
@@ -45,11 +43,7 @@ fn open_login(a: &mut SettingsApp) {
 }
 
 fn combo_text(f: &form::Form, id: &str) -> String {
-    match &f
-        .item(id)
-        .unwrap_or_else(|| panic!("{id} is on the page"))
-        .control
-    {
+    match &f.item(id).unwrap_or_else(|| panic!("{id} is on the page")).control {
         form::Control::Combo(c) => c.items[c.selected].text.clone(),
         c => panic!("{id} is a combo, not {c:?}"),
     }
@@ -70,11 +64,7 @@ fn updown(f: &form::Form, id: &str) -> i32 {
 }
 
 fn label(f: &form::Form, id: &str) -> String {
-    match &f
-        .item(id)
-        .unwrap_or_else(|| panic!("{id} is on the page"))
-        .control
-    {
+    match &f.item(id).unwrap_or_else(|| panic!("{id} is on the page")).control {
         form::Control::Label { text, .. } => text.clone(),
         c => panic!("{id} is a label, not {c:?}"),
     }
@@ -143,17 +133,11 @@ fn helper_finds_it_changed(input: &[u8], _: &Withdraw) -> io::Result<Output> {
     if let Some((path, text)) = MEANWHILE.with(|m| m.borrow_mut().take()) {
         std::fs::write(path, text)?;
     }
-    Ok(exited(
-        3,
-        "/etc/reprise/login.toml changed since the settings were read\n",
-    ))
+    Ok(exited(3, "/etc/reprise/login.toml changed since the settings were read\n"))
 }
 
 fn helper_refuses(_: &[u8], _: &Withdraw) -> io::Result<Output> {
-    Ok(exited(
-        2,
-        "remote_desktop.port: 0 is not between 1 and 65535\n",
-    ))
+    Ok(exited(2, "remote_desktop.port: 0 is not between 1 and 65535\n"))
 }
 
 #[test]
@@ -175,10 +159,7 @@ fn the_login_manager_page_reads_the_machine_settings() {
     assert_eq!(combo_text(page, "login_autologin"), "anna");
     assert_eq!(page.checked("login_remote"), Some(true));
     assert_eq!(updown(page, "login_port"), 3390);
-    assert_eq!(
-        lines(page, "login_group_note"),
-        ["Members of the group rdp can log on remotely."]
-    );
+    assert_eq!(lines(page, "login_group_note"), ["Members of the group rdp can log on remotely."]);
     assert_eq!(updown(page, "login_sessions"), 3);
     assert_eq!(combo_text(page, "login_end_after"), "4 hours");
     assert_eq!(pages::print_text(page, "login_fingerprint"), "3F:9A:01");
@@ -203,19 +184,10 @@ fn apply_on_the_login_page_carries_the_shield_only_for_a_standard_account() {
     a.sheet.pages[Page::LoginManager.index()].set_check("login_show_users", false);
     changed(&mut a, Page::LoginManager, "login_show_users");
     assert!(a.dirty() && lit(login(&a), propsheet::APPLY));
-    assert!(
-        shielded(&a, Page::LoginManager),
-        "a Standard account's Apply"
-    );
-    assert!(
-        !shielded(&a, Page::Appearance),
-        "only the Login Manager page's"
-    );
+    assert!(shielded(&a, Page::LoginManager), "a Standard account's Apply");
+    assert!(!shielded(&a, Page::Appearance), "only the Login Manager page's");
     a.shield_login_apply(true);
-    assert!(
-        !shielded(&a, Page::LoginManager),
-        "an administrator's Apply"
-    );
+    assert!(!shielded(&a, Page::LoginManager), "an administrator's Apply");
 }
 
 #[test]
@@ -292,11 +264,7 @@ fn moving_off_a_kept_color_scheme_keeps_rows_and_picks_in_step() {
     let mut a = saving_app_in(&dir, helper_saves);
     pick(&mut a, "login_scheme", 3);
     let rows = combo_rows(login(&a), "login_scheme");
-    assert_eq!(
-        rows.len(),
-        5,
-        "only the default and Glass's schemes: {rows:?}"
-    );
+    assert_eq!(rows.len(), 5, "only the default and Glass's schemes: {rows:?}");
     pick(&mut a, "login_scheme", 4);
     assert_eq!(combo_text(login(&a), "login_scheme"), "High Contrast White");
     a.sheet_event(propsheet::Event::Apply);
@@ -304,10 +272,7 @@ fn moving_off_a_kept_color_scheme_keeps_rows_and_picks_in_step() {
     let sent = SENT.with(|s| s.borrow().clone());
     assert_eq!(sent.len(), 1, "one save");
     let got = MachineConfig::parse(&sent[0]).0;
-    assert_eq!(
-        got.login.color_scheme.as_deref(),
-        Some("High Contrast White")
-    );
+    assert_eq!(got.login.color_scheme.as_deref(), Some("High Contrast White"));
 }
 
 #[test]
@@ -353,10 +318,7 @@ fn apply_sends_the_picked_color_scheme() {
     assert_eq!(sent.len(), 1, "one save");
     let (got, warnings) = MachineConfig::parse(&sent[0]);
     assert_eq!(warnings, Vec::<String>::new());
-    assert_eq!(
-        got.login.color_scheme.as_deref(),
-        Some("High Contrast Black")
-    );
+    assert_eq!(got.login.color_scheme.as_deref(), Some("High Contrast Black"));
 }
 
 #[test]
@@ -365,10 +327,7 @@ fn automatic_logon_offers_the_accounts_the_login_screen_lists() {
     let mut a = app(&dir);
     a.login_source = repriselogin::users::sample;
     open_login(&mut a);
-    assert_eq!(
-        combo_rows(login(&a), "login_autologin"),
-        ["Nobody", "anna", "old", "zoe"]
-    );
+    assert_eq!(combo_rows(login(&a), "login_autologin"), ["Nobody", "anna", "old", "zoe"]);
 }
 
 #[test]
@@ -391,12 +350,7 @@ fn automatic_logon_offers_full_names_and_saves_the_user_name() {
     assert_eq!(combo_rows(login(&a), "login_autologin"), rows);
     assert_eq!(combo_text(login(&a), "login_autologin"), "gone");
     let user = |a: &SettingsApp| a.login.as_ref().unwrap().want.login.autologin_user.clone();
-    for (row, login) in [
-        (1, Some("anna")),
-        (4, Some("gone")),
-        (0, None),
-        (3, Some("zoe")),
-    ] {
+    for (row, login) in [(1, Some("anna")), (4, Some("gone")), (0, None), (3, Some("zoe"))] {
         pick(&mut a, "login_autologin", row);
         assert_eq!(user(&a).as_deref(), login);
     }
@@ -423,9 +377,7 @@ fn a_long_or_odd_full_name_leaves_the_user_name_whole_in_automatic_logon() {
     };
     open_login(&mut a);
     let item = login(&a).item("login_autologin").unwrap();
-    let form::Control::Combo(c) = &item.control else {
-        panic!("a combo")
-    };
+    let form::Control::Combo(c) = &item.control else { panic!("a combo") };
     let row = &c.items[1];
     assert!(row.text.starts_with("Anna? Berg"), "{}", row.text);
     assert!(row.text.ends_with("... (anna)"), "{}", row.text);
@@ -505,9 +457,8 @@ fn apply_sends_the_edited_machine_settings_to_the_helper() {
     page.set_check("login_remote", true);
     changed(&mut a, Page::LoginManager, "login_remote");
     assert!(lit(login(&a), "login_port"), "the port lights with the box");
-    if let Some(form::Control::UpDown(u)) = a.sheet.pages[Page::LoginManager.index()]
-        .item_mut("login_port")
-        .map(|i| &mut i.control)
+    if let Some(form::Control::UpDown(u)) =
+        a.sheet.pages[Page::LoginManager.index()].item_mut("login_port").map(|i| &mut i.control)
     {
         u.set(3390);
     }
@@ -525,10 +476,7 @@ fn apply_sends_the_edited_machine_settings_to_the_helper() {
     assert_eq!(
         got,
         MachineConfig {
-            login: LoginConfig {
-                interface: Some(Interface::Glass),
-                ..LoginConfig::default()
-            },
+            login: LoginConfig { interface: Some(Interface::Glass), ..LoginConfig::default() },
             remote: MachineRemote {
                 enabled: true,
                 port: 3390,
@@ -549,10 +497,7 @@ fn helper_dismissed(input: &[u8], _: &Withdraw) -> io::Result<Output> {
 
 fn helper_refused(input: &[u8], _: &Withdraw) -> io::Result<Output> {
     record(input);
-    Ok(exited(
-        127,
-        "Error executing command as another user: Not authorized\n",
-    ))
+    Ok(exited(127, "Error executing command as another user: Not authorized\n"))
 }
 
 fn sent_interfaces() -> Vec<Option<Interface>> {
@@ -593,10 +538,7 @@ fn an_edit_made_during_a_save_stays_for_the_next_apply() {
     pick(&mut a, "login_interface", 0);
     a.wake();
     assert_eq!(combo_text(login(&a), "login_interface"), "Reprise Classic");
-    assert!(
-        a.login_job.is_none(),
-        "no second password prompt on its own"
-    );
+    assert!(a.login_job.is_none(), "no second password prompt on its own");
     assert_eq!(sent_interfaces(), [Some(Interface::Glass)]);
     assert!(a.dirty(), "Apply stays lit for the edit");
 }
@@ -628,10 +570,7 @@ fn ok_during_a_save_closes_once_the_edits_after_it_are_saved() {
     assert!(!settle(&mut a, &mut ctx).quit, "OK waits for the save");
     assert!(!a.wake().quit, "an edit is left to save");
     assert!(a.wake().quit, "nothing left: the sheet closes");
-    assert_eq!(
-        sent_interfaces(),
-        [Some(Interface::Glass), Some(Interface::Blue)]
-    );
+    assert_eq!(sent_interfaces(), [Some(Interface::Glass), Some(Interface::Blue)]);
 }
 
 #[test]
@@ -667,10 +606,7 @@ fn a_dismissed_prompt_tells_nothing_and_keeps_the_change_to_apply() {
 
 #[test]
 fn cancel_or_a_close_during_a_save_closes_when_it_ends_saved_or_not() {
-    let runs = [
-        ("saved", helper_saves as loginhost::Run),
-        ("dismissed", helper_dismissed),
-    ];
+    let runs = [("saved", helper_saves as loginhost::Run), ("dismissed", helper_dismissed)];
     for ((tag, run), cancel) in runs.into_iter().flat_map(|r| [(r, true), (r, false)]) {
         let mut a = saving_app(tag, run);
         let mut ctx = crate::tests::test_ctx();
@@ -687,20 +623,10 @@ fn cancel_or_a_close_during_a_save_closes_when_it_ends_saved_or_not() {
         } else {
             a.event(repriseapp::MAIN, Event::CloseRequest, &mut ctx)
         };
-        assert!(
-            !r.quit,
-            "{tag}, cancel {cancel}: the close waits for the save"
-        );
+        assert!(!r.quit, "{tag}, cancel {cancel}: the close waits for the save");
         assert!(a.wake().quit, "{tag}, cancel {cancel}: the sheet closes");
-        assert!(
-            !a.error.is_shown(),
-            "{tag}, cancel {cancel}: no box over a closing sheet"
-        );
-        assert_eq!(
-            sent_interfaces(),
-            [Some(Interface::Glass)],
-            "{tag}: one save"
-        );
+        assert!(!a.error.is_shown(), "{tag}, cancel {cancel}: no box over a closing sheet");
+        assert_eq!(sent_interfaces(), [Some(Interface::Glass)], "{tag}: one save");
     }
 }
 
@@ -709,24 +635,15 @@ fn the_open_page_reads_the_fingerprint_again_as_the_front_starts_and_stops() {
     let dir = tmp("fingerprint-poll");
     let mut a = app(&dir);
     open_login(&mut a);
-    assert_eq!(
-        pages::print_text(login(&a), "login_fingerprint"),
-        "Not running"
-    );
+    assert_eq!(pages::print_text(login(&a), "login_fingerprint"), "Not running");
     std::fs::write(dir.join("fingerprint"), "3F:9A:01\n").unwrap();
     a.wake();
     a.wake();
-    assert_eq!(
-        pages::print_text(login(&a), "login_fingerprint"),
-        "3F:9A:01"
-    );
+    assert_eq!(pages::print_text(login(&a), "login_fingerprint"), "3F:9A:01");
     std::fs::remove_file(dir.join("fingerprint")).unwrap();
     a.wake();
     a.wake();
-    assert_eq!(
-        pages::print_text(login(&a), "login_fingerprint"),
-        "Not running"
-    );
+    assert_eq!(pages::print_text(login(&a), "login_fingerprint"), "Not running");
 }
 
 #[test]
@@ -735,17 +652,11 @@ fn a_save_shows_the_fingerprint_the_front_wrote_since() {
     let mut a = app(&dir);
     a.login_run = helper_saves;
     open_login(&mut a);
-    assert_eq!(
-        pages::print_text(login(&a), "login_fingerprint"),
-        "Not running"
-    );
+    assert_eq!(pages::print_text(login(&a), "login_fingerprint"), "Not running");
     std::fs::write(dir.join("fingerprint"), "3F:9A:01\n").unwrap();
     apply_glass(&mut a);
     a.wake();
-    assert_eq!(
-        pages::print_text(login(&a), "login_fingerprint"),
-        "3F:9A:01"
-    );
+    assert_eq!(pages::print_text(login(&a), "login_fingerprint"), "3F:9A:01");
 }
 
 #[test]
@@ -763,10 +674,7 @@ fn a_close_after_a_save_remembers_the_window() {
     assert!(!settle(&mut a, &mut ctx).quit);
     let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while !a.wake().quit {
-        assert!(
-            std::time::Instant::now() < until,
-            "the close waits for the window's place"
-        );
+        assert!(std::time::Instant::now() < until, "the close waits for the window's place");
         std::thread::yield_now();
     }
     assert!(state.exists(), "the window's place is saved");
@@ -797,9 +705,7 @@ fn each_helper_exit_tells_its_own_message() {
     use loginhost::Unsaved;
     let cfg = MachineConfig::default();
     let exits = |code: i32, stderr: &'static str| {
-        loginhost::apply(&cfg, None, "none", &move |_: &[u8]| {
-            Ok(exited(code, stderr))
-        })
+        loginhost::apply(&cfg, None, "none", &move |_: &[u8]| Ok(exited(code, stderr)))
     };
     let told = |code: i32, stderr: &'static str| {
         exits(code, stderr).map_err(|e| match e {
@@ -809,10 +715,7 @@ fn each_helper_exit_tells_its_own_message() {
     };
     assert_eq!(told(0, ""), Ok(()));
     assert_eq!(
-        exits(
-            3,
-            "/etc/reprise/login.toml changed since the settings were read\n"
-        ),
+        exits(3, "/etc/reprise/login.toml changed since the settings were read\n"),
         Err(Unsaved::Changed)
     );
     assert_eq!(
@@ -822,19 +725,13 @@ fn each_helper_exit_tells_its_own_message() {
             .into())
     );
     assert_eq!(
-        told(
-            2,
-            "login.interface: \"aqua\" is not classic, blue or glass\n"
-        ),
+        told(2, "login.interface: \"aqua\" is not classic, blue or glass\n"),
         Err("The login manager refused the settings:\n\n\
              login.interface: \"aqua\" is not classic, blue or glass"
             .into())
     );
     assert_eq!(
-        exits(
-            126,
-            "Error executing command as another user: Request dismissed\n"
-        ),
+        exits(126, "Error executing command as another user: Request dismissed\n"),
         Err(Unsaved::Dismissed),
         "the prompt dismissed"
     );
@@ -848,10 +745,7 @@ fn each_helper_exit_tells_its_own_message() {
         "a polkit denial"
     );
     assert_eq!(
-        told(
-            127,
-            "No authentication agent found.\n\nThis incident has been reported.\n"
-        ),
+        told(127, "No authentication agent found.\n\nThis incident has been reported.\n"),
         Err("The change was not authorized.\n\nNo authentication agent found.".into())
     );
     let missing = loginhost::apply(&cfg, None, "none", &|_: &[u8]| {
@@ -867,16 +761,11 @@ fn each_helper_exit_tells_its_own_message() {
 
 #[test]
 fn a_missing_helper_is_named_and_pkexec_never_runs() {
-    let missing = loginhost::apply(
-        &MachineConfig::default(),
-        None,
-        "none",
-        &|input: &[u8]| {
-            let pkexec = Path::new("/usr/bin/pkexec");
-            let helper = Path::new("/nonexistent/reprise-login-settings");
-            loginhost::run_helper(pkexec, helper, input, &Withdraw::default())
-        },
-    );
+    let missing = loginhost::apply(&MachineConfig::default(), None, "none", &|input: &[u8]| {
+        let pkexec = Path::new("/usr/bin/pkexec");
+        let helper = Path::new("/nonexistent/reprise-login-settings");
+        loginhost::run_helper(pkexec, helper, input, &Withdraw::default())
+    });
     assert_eq!(
         missing,
         Err(loginhost::Unsaved::Failed(
@@ -895,10 +784,7 @@ fn error_text(a: &SettingsApp) -> Option<String> {
 fn an_unreadable_or_invalid_file_is_never_saved_over() {
     let files = [
         ("not-toml", Some("[login\nshow_users = false\n")),
-        (
-            "bad-value",
-            Some("[remote_desktop]\nenabled = true\nport = 0\n"),
-        ),
+        ("bad-value", Some("[remote_desktop]\nenabled = true\nport = 0\n")),
         ("a-directory", None),
     ];
     for (tag, text) in files {
@@ -952,28 +838,16 @@ fn an_unreadable_or_invalid_file_is_never_saved_over() {
         std::fs::write(&path, "[login]\ninterface = \"blue\"\n").unwrap();
         a.sheet_event(propsheet::Event::Apply);
         a.wake();
-        assert_eq!(
-            SENT.with(|s| s.borrow().len()),
-            0,
-            "{tag}: the fixed file reloads first"
-        );
+        assert_eq!(SENT.with(|s| s.borrow().len()), 0, "{tag}: the fixed file reloads first");
         assert_eq!(error_text(&a).as_deref(), Some(CHANGED), "{tag}");
-        assert_eq!(
-            combo_text(login(&a), "login_interface"),
-            "Reprise Blue",
-            "{tag}"
-        );
+        assert_eq!(combo_text(login(&a), "login_interface"), "Reprise Blue", "{tag}");
         assert!(!a.dirty(), "{tag}: the page holds the fixed file");
 
         a.error.close();
         pick(&mut a, "login_interface", 2);
         a.sheet_event(propsheet::Event::Apply);
         a.wake();
-        assert_eq!(
-            SENT.with(|s| s.borrow().len()),
-            1,
-            "{tag}: the next Apply saves"
-        );
+        assert_eq!(SENT.with(|s| s.borrow().len()), 1, "{tag}: the next Apply saves");
         assert_eq!(error_text(&a), None, "{tag}");
     }
 }
@@ -985,17 +859,11 @@ fn the_error_at_open_has_the_stop_icon_when_a_wake_is_the_first_event() {
     let mut ctx = crate::tests::test_ctx();
     let stop = Canvas::new(32, 32);
     let theme = ctx.icons.theme();
-    ctx.icons.put_icons(
-        &theme,
-        vec![("dialog-error".into(), 32, Some(stop.clone()))],
-    );
+    ctx.icons.put_icons(&theme, vec![("dialog-error".into(), 32, Some(stop.clone()))]);
     let mut a = app(&dir);
     assert!(a.open_page(Page::LoginManager, None));
     a.event(repriseapp::MAIN, Event::Wake, &mut ctx);
-    let icon = a
-        .error
-        .shown()
-        .map(|b| b.fields.icon.as_ref() == Some(&stop));
+    let icon = a.error.shown().map(|b| b.fields.icon.as_ref() == Some(&stop));
     assert_eq!(icon, Some(true), "the box at open has dialog-error");
 }
 
@@ -1013,11 +881,7 @@ fn a_file_changed_since_the_page_opened_is_not_overwritten() {
     open_login(&mut a);
     SENT.with(|s| s.borrow_mut().clear());
     pick(&mut a, "login_interface", 2);
-    std::fs::write(
-        &path,
-        "[login]\ninterface = \"blue\"\nautologin_user = \"zoe\"\n",
-    )
-    .unwrap();
+    std::fs::write(&path, "[login]\ninterface = \"blue\"\nautologin_user = \"zoe\"\n").unwrap();
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
     assert_eq!(SENT.with(|s| s.borrow().len()), 0, "nothing is sent");
@@ -1033,11 +897,7 @@ fn a_file_changed_since_the_page_opened_is_not_overwritten() {
     let sent = SENT.with(|s| s.borrow().clone());
     assert_eq!(sent.len(), 1, "an edit on the new file saves");
     assert_eq!(
-        MachineConfig::parse(&sent[0])
-            .0
-            .login
-            .autologin_user
-            .as_deref(),
+        MachineConfig::parse(&sent[0]).0.login.autologin_user.as_deref(),
         Some("zoe"),
         "the other change is kept"
     );
@@ -1081,11 +941,7 @@ fn the_login_manager_row_shows_only_where_reprise_login_is_installed() {
 
 fn remote_read(a: &mut SettingsApp, remote: remotehost::Remote) {
     let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(remotehost::Reading {
-        remote,
-        failed: None,
-    })
-    .unwrap();
+    tx.send(remotehost::Reading { remote, failed: None }).unwrap();
     a.remote_job = Some(rx);
     assert!(a.remote_done());
 }
@@ -1098,11 +954,7 @@ fn managed() -> remotehost::Remote {
             thumbprint: "abcd".into(),
         }),
         address: Some("192.0.2.7".into()),
-        logins: Some(pages::Logins {
-            enabled: true,
-            port: 3390,
-            running: true,
-        }),
+        logins: Some(pages::Logins { enabled: true, port: 3390, running: true }),
         ..remotehost::Remote::default()
     }
 }
@@ -1118,10 +970,7 @@ fn under_reprise_login_the_allow_box_is_a_note() {
     remote_read(&mut a, managed());
     let page = remote(&a);
     assert!(page.item(pages::REMOTE_ALLOW).is_none(), "no switch");
-    assert_eq!(
-        label(page, "managed_state"),
-        "Remote logins are on, at 192.0.2.7 port 3390."
-    );
+    assert_eq!(label(page, "managed_state"), "Remote logins are on, at 192.0.2.7 port 3390.");
     assert!(matches!(
         &page.item("managed_note").unwrap().control,
         form::Control::Link { label, .. }
@@ -1146,10 +995,7 @@ fn under_reprise_login_the_switch_asked_for_opens_on_the_login_manager_page() {
     let mut a = app(&dir);
     let open = |a: &SettingsApp| {
         let form = &a.sheet.pages[a.sheet.tabs.open];
-        (
-            registry::open(&a.sheet),
-            form.focus().map(|i| form.items[i].id),
-        )
+        (registry::open(&a.sheet), form.focus().map(|i| form.items[i].id))
     };
     a.open_page(Page::RemoteDesktop, Some(pages::REMOTE_ALLOW));
     assert_eq!(open(&a), (Page::RemoteDesktop, Some("allow")));
@@ -1165,30 +1011,16 @@ fn under_reprise_login_the_switch_asked_for_opens_on_the_login_manager_page() {
 #[test]
 fn a_managed_page_says_whether_remote_logins_are_on() {
     let mut page = pages::remote_desktop(pages::Area::MIN, None, false, Some(&Default::default()));
-    let logins = |enabled, running| {
-        Some(pages::Logins {
-            enabled,
-            port: 3389,
-            running,
-        })
-    };
+    let logins = |enabled, running| Some(pages::Logins { enabled, port: 3389, running });
     for (logins, at, want) in [
         (None, None, ""),
-        (
-            logins(false, false),
-            Some("192.0.2.7"),
-            "Remote logins are off.",
-        ),
+        (logins(false, false), Some("192.0.2.7"), "Remote logins are off."),
         (
             logins(true, false),
             Some("192.0.2.7"),
             "Remote logins are on, but their server is not running.",
         ),
-        (
-            logins(true, true),
-            None,
-            "Remote logins are on, at port 3389.",
-        ),
+        (logins(true, true), None, "Remote logins are on, at port 3389."),
     ] {
         pages::show_logins(&mut page, logins, at);
         assert_eq!(label(&page, "managed_state"), want);
@@ -1199,13 +1031,7 @@ fn a_managed_page_says_whether_remote_logins_are_on() {
 fn the_per_user_port_is_hidden_under_reprise_login() {
     let dir = tmp("managed-port");
     let mut a = app(&dir);
-    remote_read(
-        &mut a,
-        remotehost::Remote {
-            enabled: true,
-            ..remotehost::Remote::default()
-        },
-    );
+    remote_read(&mut a, remotehost::Remote { enabled: true, ..remotehost::Remote::default() });
     assert!(lit(remote(&a), "port"));
     remote_read(&mut a, managed());
     let page = remote(&a);
@@ -1219,15 +1045,8 @@ fn second_client_radio_writes_the_key() {
     let dir = tmp("second-client");
     let mut a = app(&dir);
     let page = remote(&a);
-    assert_eq!(
-        page.checked("second_client_join"),
-        Some(true),
-        "join unless set"
-    );
-    assert_eq!(
-        label(page, "second_client_label"),
-        "When another client connects:"
-    );
+    assert_eq!(page.checked("second_client_join"), Some(true), "join unless set");
+    assert_eq!(label(page, "second_client_label"), "When another client connects:");
     let page = &mut a.sheet.pages[Page::RemoteDesktop.index()];
     page.set_check("second_client_join", false);
     page.set_check("second_client_replace", true);
@@ -1276,10 +1095,7 @@ fn a_file_changed_while_the_prompt_was_up_is_shown_and_not_overwritten() {
     a.wake();
     assert_eq!(error_text(&a).as_deref(), Some(CHANGED));
     assert_eq!(login(&a).checked("login_remote"), Some(false));
-    assert_eq!(
-        combo_text(login(&a), "login_interface"),
-        "The last one used"
-    );
+    assert_eq!(combo_text(login(&a), "login_interface"), "The last one used");
     assert!(!a.dirty(), "the page holds the file as it is now");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), turned_off);
 }
@@ -1356,17 +1172,11 @@ fn with_screens(tag: &str) -> SettingsApp {
 }
 
 fn sent_primary(i: usize) -> Vec<String> {
-    (sent_config(i).outputs.into_iter())
-        .filter(|o| o.primary)
-        .map(|o| o.name)
-        .collect()
+    (sent_config(i).outputs.into_iter()).filter(|o| o.primary).map(|o| o.name).collect()
 }
 
 fn press(a: &mut SettingsApp, id: &'static str) {
-    a.sheet_event(propsheet::Event::Page(
-        Page::LoginManager.index(),
-        form::Event::Pressed(id),
-    ));
+    a.sheet_event(propsheet::Event::Page(Page::LoginManager.index(), form::Event::Pressed(id)));
 }
 
 fn sent_config(i: usize) -> MachineConfig {
@@ -1382,10 +1192,7 @@ fn use_my_display_settings_sends_each_screen_as_it_runs() {
     assert_eq!(label(login(&a), "login_screens"), "Screens: automatic");
     assert!(!lit(login(&a), "login_reset_displays"), "nothing to reset");
     press(&mut a, "login_use_displays");
-    assert_eq!(
-        label(login(&a), "login_screens"),
-        "Screens: 2, from your display settings"
-    );
+    assert_eq!(label(login(&a), "login_screens"), "Screens: 2, from your display settings");
     assert!(lit(login(&a), "login_reset_displays"));
     assert!(a.dirty(), "Apply saves them");
     a.sheet_event(propsheet::Event::Apply);
@@ -1395,11 +1202,7 @@ fn use_my_display_settings_sends_each_screen_as_it_runs() {
         [
             LoginOutput {
                 name: "DP-1".into(),
-                mode: Some(LoginMode {
-                    width: 2560,
-                    height: 1440,
-                    refresh_mhz: Some(143_912),
-                }),
+                mode: Some(LoginMode { width: 2560, height: 1440, refresh_mhz: Some(143_912) }),
                 quarters: 5,
                 transform: Transform::Rotate90,
                 position: Some((0, 0)),
@@ -1407,11 +1210,7 @@ fn use_my_display_settings_sends_each_screen_as_it_runs() {
             },
             LoginOutput {
                 name: "eDP-1".into(),
-                mode: Some(LoginMode {
-                    width: 2880,
-                    height: 1800,
-                    refresh_mhz: Some(60_000),
-                }),
+                mode: Some(LoginMode { width: 2880, height: 1800, refresh_mhz: Some(60_000) }),
                 quarters: 8,
                 transform: Transform::Normal,
                 position: Some((1440, 0)),
@@ -1426,16 +1225,9 @@ fn use_my_display_settings_sends_each_screen_as_it_runs() {
 #[test]
 fn reset_sends_no_screens_so_each_runs_its_preferred_mode() {
     let dir = tmp("reset-displays");
-    std::fs::write(
-        dir.join("login.toml"),
-        "[[outputs]]\nname = \"DP-1\"\nscale = 2\n",
-    )
-    .unwrap();
+    std::fs::write(dir.join("login.toml"), "[[outputs]]\nname = \"DP-1\"\nscale = 2\n").unwrap();
     let mut a = saving_app_in(&dir, helper_saves);
-    assert_eq!(
-        label(login(&a), "login_screens"),
-        "Screens: 1, from your display settings"
-    );
+    assert_eq!(label(login(&a), "login_screens"), "Screens: 1, from your display settings");
     press(&mut a, "login_reset_displays");
     assert_eq!(label(login(&a), "login_screens"), "Screens: automatic");
     assert!(!lit(login(&a), "login_reset_displays"));
@@ -1473,11 +1265,8 @@ fn the_background_offers_the_default_and_each_built_in() {
     );
 
     let dir = tmp("background-default");
-    std::fs::write(
-        dir.join("login.toml"),
-        "[login]\nbackground = \"reprise:tarn/dusk\"\n",
-    )
-    .unwrap();
+    std::fs::write(dir.join("login.toml"), "[login]\nbackground = \"reprise:tarn/dusk\"\n")
+        .unwrap();
     let mut a = saving_app_in(&dir, helper_saves);
     assert_eq!(combo_text(login(&a), "login_background"), "Tarn (dusk)");
     pick(&mut a, "login_background", 0);
@@ -1535,8 +1324,7 @@ fn a_picture_past_the_helpers_limit_is_refused_when_browsed() {
     let dir = tmp("background-huge");
     let photo = dir.join("huge.png");
     let f = std::fs::File::create(&photo).unwrap();
-    f.set_len(repriselogin::machine::MAX_PICTURE as u64 + 1)
-        .unwrap();
+    f.set_len(repriselogin::machine::MAX_PICTURE as u64 + 1).unwrap();
     let mut a = saving_app_in(&dir, helper_saves);
     a.login_picture(photo);
     assert_eq!(
@@ -1560,16 +1348,8 @@ fn a_picture_the_helper_would_refuse_is_named_before_the_password() {
     let mut wide = io::Cursor::new(Vec::new());
     (image::GrayImage::new(16385, 1).write_to(&mut wide, image::ImageFormat::Png)).unwrap();
     for (name, bytes, why) in [
-        (
-            "cut.png",
-            whole[..whole.len() - 20].to_vec(),
-            "the picture is damaged or cut short",
-        ),
-        (
-            "wide.png",
-            wide.into_inner(),
-            "the picture is wider or taller than 16384 pixels",
-        ),
+        ("cut.png", whole[..whole.len() - 20].to_vec(), "the picture is damaged or cut short"),
+        ("wide.png", wide.into_inner(), "the picture is wider or taller than 16384 pixels"),
     ] {
         let dir = tmp(&format!("background-refused-{name}"));
         let photo = dir.join(name);
@@ -1578,10 +1358,7 @@ fn a_picture_the_helper_would_refuse_is_named_before_the_password() {
         a.login_picture(photo.clone());
         a.sheet_event(propsheet::Event::Apply);
         a.wake();
-        assert!(
-            SENT.with(|s| s.borrow().is_empty()),
-            "{name}: no password asked"
-        );
+        assert!(SENT.with(|s| s.borrow().is_empty()), "{name}: no password asked");
         assert_eq!(
             error_text(&a),
             Some(format!(
@@ -1621,21 +1398,13 @@ fn use_my_display_settings_marks_the_primary_the_session_runs() {
     press(&mut a, "login_use_displays");
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
-    assert_eq!(
-        sent_primary(0),
-        ["DP-1"],
-        "the saved layout's over config.toml's"
-    );
+    assert_eq!(sent_primary(0), ["DP-1"], "the saved layout's over config.toml's");
 
     let mut a = with_screens_in(&tmp("primary-none"), "");
     press(&mut a, "login_use_displays");
     a.sheet_event(propsheet::Event::Apply);
     a.wake();
-    assert_eq!(
-        sent_primary(0),
-        Vec::<String>::new(),
-        "none picked, none sent"
-    );
+    assert_eq!(sent_primary(0), Vec::<String>::new(), "none picked, none sent");
 }
 
 #[test]
@@ -1685,10 +1454,7 @@ fn settings_the_helper_would_refuse_are_never_sent() {
     a.wake();
     assert!(SENT.with(|s| s.borrow().is_empty()), "no password asked");
     let why = error_text(&a).expect("why it was not saved");
-    assert!(
-        why.starts_with("The login manager's settings could not be saved.\n\n"),
-        "{why}"
-    );
+    assert!(why.starts_with("The login manager's settings could not be saved.\n\n"), "{why}");
     assert!(a.dirty(), "the edit stays");
 }
 
@@ -1727,11 +1493,7 @@ fn the_animate_box_reads_and_saves_the_login_screens_animation() {
     let sent = SENT.with(|s| s.borrow().clone());
     assert_eq!(sent.len(), 1, "one save");
     assert!(MachineConfig::parse(&sent[0]).0.login.animation);
-    assert!(
-        !sent[0].contains("animation"),
-        "on is the default: {}",
-        sent[0]
-    );
+    assert!(!sent[0].contains("animation"), "on is the default: {}", sent[0]);
 }
 
 fn display_manager(dir: &Path, target: &str) {
@@ -1758,11 +1520,7 @@ fn the_display_manager_is_read_off_the_alias_link() {
     assert_eq!(loginhost::other_manager(&units), None, "a masked alias");
     std::fs::remove_file(units.join("display-manager.service")).expect("unlink");
     display_manager(&dir, "/etc/systemd-mutable/display-manager.service");
-    assert_eq!(
-        loginhost::other_manager(&units),
-        None,
-        "a unit named as the alias"
-    );
+    assert_eq!(loginhost::other_manager(&units), None, "a unit named as the alias");
 }
 
 #[test]

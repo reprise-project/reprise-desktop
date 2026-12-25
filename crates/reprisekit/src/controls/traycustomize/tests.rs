@@ -21,20 +21,11 @@ fn text() -> TextRenderer {
 }
 
 fn glass_theme() -> Theme {
-    theme_with(
-        Interface::Glass,
-        crate::blue::Variant::Blue,
-        false,
-        &glass::Settings::default(),
-    )
+    theme_with(Interface::Glass, crate::blue::Variant::Blue, false, &glass::Settings::default())
 }
 
 fn entry(key: &str, name: &str, passive: bool, b: Behaviour) -> Entry {
-    let red = IconSource {
-        width: 16,
-        height: 16,
-        pixels: vec![0xFFFF_0000; 256],
-    };
+    let red = IconSource { width: 16, height: 16, pixels: vec![0xFFFF_0000; 256] };
     Entry {
         key: key.into(),
         name: name.into(),
@@ -46,10 +37,7 @@ fn entry(key: &str, name: &str, passive: bool, b: Behaviour) -> Entry {
 }
 
 fn items(wording: Wording) -> Words {
-    Words {
-        wording,
-        list: List::Items,
-    }
+    Words { wording, list: List::Items }
 }
 
 fn metrics(w: Wording) -> ControlMetrics {
@@ -93,10 +81,7 @@ fn a_readers_focus_on_a_page_row_focuses_its_combo_without_opening_or_picking() 
     let row = tree.find(Role::ListBoxOption, "Mail").unwrap();
     let mut p = Published::default();
     p.update(tree);
-    let Route::Act(target) = p.route(Request {
-        node: row,
-        act: Act::Focus,
-    }) else {
+    let Route::Act(target) = p.route(Request { node: row, act: Act::Focus }) else {
         panic!("Mail's row is in view");
     };
     assert_eq!(target.role, Role::ComboBox);
@@ -139,14 +124,12 @@ fn a_reader_hears_every_rows_behaviour_not_only_the_selected_ones() {
         ),
     ] {
         let mut t = sample(w);
-        t.entries
-            .push(entry("magnifier", "Magnifier", false, Behaviour::Mute));
+        t.entries.push(entry("magnifier", "Magnifier", false, Behaviour::Mute));
         let lay = t.layout(&text, px, (0, 0));
         let mut tree = Tree::window("", t.client());
         t.access(&mut tree, &lay, &text, px);
-        for (name, want) in ["Network", "Volume", "Mail", "Sticky Keys", "Magnifier"]
-            .iter()
-            .zip(want)
+        for (name, want) in
+            ["Network", "Volume", "Mail", "Sticky Keys", "Magnifier"].iter().zip(want)
         {
             let row = tree.find(Role::ListBoxOption, name).unwrap();
             let n = tree.get(row).unwrap();
@@ -156,9 +139,7 @@ fn a_reader_hears_every_rows_behaviour_not_only_the_selected_ones() {
                     !n.supports_action(Action::Click) && !n.supports_action(Action::Focus),
                     "{name} picks by its combo"
                 );
-                let combo = tree
-                    .find(Role::ComboBox, name)
-                    .expect("each row has a combo");
+                let combo = tree.find(Role::ComboBox, name).expect("each row has a combo");
                 let c = tree.get(combo).unwrap();
                 assert!(c.supports_action(Action::Click));
                 let picked = tree.nodes().find(|(id, o)| {
@@ -184,9 +165,7 @@ fn the_selected_page_rows_open_combo_keeps_its_name_and_its_rows_theirs() {
     let lay = t.layout(&text, px, (0, 0));
     let mut tree = Tree::window("", t.client());
     t.access(&mut tree, &lay, &text, px);
-    let combo = tree
-        .find(Role::ComboBox, "Mail")
-        .expect("the open combo is named");
+    let combo = tree.find(Role::ComboBox, "Mail").expect("the open combo is named");
     assert_eq!(tree.get(combo).unwrap().is_expanded(), Some(true));
     let w = items(Wording::Glass);
     for b in w.choices() {
@@ -199,14 +178,8 @@ fn the_selected_page_rows_open_combo_keeps_its_name_and_its_rows_theirs() {
 fn a_reader_scrolls_a_cut_page_combo_in_by_its_entry_once_the_list_is_scrolled() {
     use crate::access::{Published, Tree};
     let (text, px) = (TextRenderer::load(&crate::theme::FontConfig::default()), 11);
-    let current = (0..13).map(|i| {
-        entry(
-            &format!("c{i}"),
-            &format!("Item {i}"),
-            false,
-            Behaviour::Auto,
-        )
-    });
+    let current =
+        (0..13).map(|i| entry(&format!("c{i}"), &format!("Item {i}"), false, Behaviour::Auto));
     let w = Wording::Glass;
     let mut t = TrayCustomize::new(w, current.collect(), Vec::new(), Some(false), metrics(w));
     t.top = 3;
@@ -233,22 +206,10 @@ fn a_reader_scrolls_a_cut_page_combo_in_by_its_entry_once_the_list_is_scrolled()
 fn a_reader_scrolls_a_past_item_in_and_focuses_a_button_without_pressing_it() {
     use crate::access::{Published, Tree};
     let (text, px) = (TextRenderer::load(&crate::theme::FontConfig::default()), 11);
-    let current = (0..3).map(|i| {
-        entry(
-            &format!("c{i}"),
-            &format!("Current {i}"),
-            false,
-            Behaviour::Auto,
-        )
-    });
-    let past = (0..12).map(|i| {
-        entry(
-            &format!("p{i}"),
-            &format!("Past {i}"),
-            false,
-            Behaviour::Hide,
-        )
-    });
+    let current =
+        (0..3).map(|i| entry(&format!("c{i}"), &format!("Current {i}"), false, Behaviour::Auto));
+    let past =
+        (0..12).map(|i| entry(&format!("p{i}"), &format!("Past {i}"), false, Behaviour::Hide));
     let w = Wording::Classic;
     let mut t = TrayCustomize::new(w, current.collect(), past.collect(), None, metrics(w));
     let published = |t: &TrayCustomize| {
@@ -296,22 +257,13 @@ fn each_interface_names_the_behaviours_in_its_own_words() {
     let labels: Vec<_> = c.choices().iter().map(|&b| c.label(b)).collect();
     assert_eq!(
         labels,
-        [
-            "Hide when inactive",
-            "Always hide",
-            "Always show",
-            "Hide, no notification"
-        ]
+        ["Hide when inactive", "Always hide", "Always show", "Hide, no notification"]
     );
     let g = items(Wording::Glass);
     let labels: Vec<_> = g.choices().iter().map(|&b| g.label(b)).collect();
     assert_eq!(
         labels,
-        [
-            "Show icon and notifications",
-            "Hide icon and notifications",
-            "Only show notifications"
-        ]
+        ["Show icon and notifications", "Hide icon and notifications", "Only show notifications"]
     );
     assert_eq!(c.index(Behaviour::Mute, false), 3, "Hide, no notification");
     // Glass has no row for Auto and shows what the status does now.
@@ -368,20 +320,9 @@ fn a_wide_font_takes_the_behaviour_columns_room_from_the_names() {
 
 #[test]
 fn classic_open_behaviour_list_stays_inside_the_dialog() {
-    let rows = (0..12).map(|i| {
-        entry(
-            &format!("c{i}"),
-            &format!("Item {i}"),
-            false,
-            Behaviour::Auto,
-        )
-    });
-    for (px, room) in [
-        (11, None),
-        (22, None),
-        (11, Some((1000, 100))),
-        (22, Some((1000, 100))),
-    ] {
+    let rows =
+        (0..12).map(|i| entry(&format!("c{i}"), &format!("Item {i}"), false, Behaviour::Auto));
+    for (px, room) in [(11, None), (22, None), (11, Some((1000, 100))), (22, Some((1000, 100)))] {
         let text = TextRenderer::stub(px, |_| px as i32 / 2);
         let mut t = TrayCustomize::new(
             Wording::Classic,
@@ -417,14 +358,7 @@ fn the_list_groups_current_items_before_past_ones() {
     let t = sample(Wording::Classic);
     assert_eq!(
         t.slots(),
-        [
-            Slot::Header(0),
-            Slot::Row(0),
-            Slot::Row(1),
-            Slot::Row(2),
-            Slot::Header(1),
-            Slot::Row(3)
-        ]
+        [Slot::Header(0), Slot::Row(0), Slot::Row(1), Slot::Row(2), Slot::Header(1), Slot::Row(3)]
     );
     let none_past = TrayCustomize::new(
         Wording::Classic,
@@ -443,33 +377,16 @@ fn the_classic_layout_has_its_parts_where_the_dialog_puts_them() {
     let l = t.layout(&text, 11, (0, 0));
     assert_eq!(t.client(), (348, 391));
     assert_eq!(l.frame, Rect::new(9, 82, 330, 208));
-    assert_eq!(
-        l.header,
-        Rect::new(11, 83, 326, 17),
-        "a row under the frame"
-    );
+    assert_eq!(l.header, Rect::new(11, 83, 326, 17), "a row under the frame");
     assert_eq!(l.body, Rect::new(11, 100, 326, 188), "few rows: no bar");
     assert_eq!(l.columns[0], Rect::new(10, 83, 186, 17));
     assert_eq!(l.columns[1], Rect::new(196, 83, 124, 17));
     let ys: Vec<_> = l.slots.iter().map(|(_, r)| (r.y, r.height)).collect();
-    assert_eq!(
-        ys,
-        [
-            (100, 32),
-            (132, 18),
-            (150, 18),
-            (168, 18),
-            (186, 43),
-            (229, 18)
-        ]
-    );
+    assert_eq!(ys, [(100, 32), (132, 18), (150, 18), (168, 18), (186, 43), (229, 18)]);
     assert_eq!(l.restore, Rect::new(246, 307, 93, 23));
     assert_eq!(l.ok, Rect::new(183, 359, 75, 23));
     assert_eq!(l.cancel, Rect::new(264, 359, 75, 23));
-    assert!(
-        l.check.is_none(),
-        "Classic's switch is on the settings sheet"
-    );
+    assert!(l.check.is_none(), "Classic's switch is on the settings sheet");
 }
 
 #[test]
@@ -499,10 +416,7 @@ fn a_rows_icon_grows_with_the_text() {
     };
     let text = text();
     for (pct, ink) in [(100, red), (125, blue), (150, blue)] {
-        for (w, theme) in [
-            (Wording::Classic, Theme::default()),
-            (Wording::Glass, glass_theme()),
-        ] {
+        for (w, theme) in [(Wording::Classic, Theme::default()), (Wording::Glass, glass_theme())] {
             let theme = theme.with_text_size(pct);
             let px = theme.fonts.size_px;
             let want = list_icon_px(theme.controls().text);
@@ -530,11 +444,7 @@ fn a_rows_icon_grows_with_the_text() {
             if w == Wording::Classic {
                 let (right, y) = (*xs.iter().max().unwrap(), ys[0] + 2);
                 let hilight = theme.colors.hilight.argb();
-                assert_eq!(
-                    c.get(right + 1, y),
-                    hilight,
-                    "{pct}%: highlight after the icon"
-                );
+                assert_eq!(c.get(right + 1, y), hilight, "{pct}%: highlight after the icon");
             }
         }
     }
@@ -556,22 +466,9 @@ fn the_selected_rows_combo_is_its_behaviour_cell() {
 #[test]
 fn many_rows_bring_the_bar_beside_the_header() {
     let many: Vec<_> = (0..12)
-        .map(|i| {
-            entry(
-                &format!("k{i}"),
-                &format!("Item {i}"),
-                false,
-                Behaviour::Auto,
-            )
-        })
+        .map(|i| entry(&format!("k{i}"), &format!("Item {i}"), false, Behaviour::Auto))
         .collect();
-    let t = TrayCustomize::new(
-        Wording::Classic,
-        many,
-        vec![],
-        None,
-        metrics(Wording::Classic),
-    );
+    let t = TrayCustomize::new(Wording::Classic, many, vec![], None, metrics(Wording::Classic));
     let text = text();
     let l = t.layout(&text, 11, (0, 0));
     assert_eq!(l.vbar, Some(Rect::new(321, 84, 16, 204)));
@@ -633,11 +530,7 @@ fn the_keyboard_walks_the_rows_and_steps_the_combo() {
     t.key(form::Key::Tab { back: false });
     assert_eq!(t.focus, Focus::Combo);
     t.key(form::Key::Up);
-    assert_eq!(
-        t.entries[3].behaviour,
-        Behaviour::Auto,
-        "Always hide to Hide when inactive"
-    );
+    assert_eq!(t.entries[3].behaviour, Behaviour::Auto, "Always hide to Hide when inactive");
     t.key(form::Key::Tab { back: false });
     assert_eq!(t.focus, Focus::System, "Classic has no check box");
     t.key(form::Key::Tab { back: false });
@@ -701,20 +594,13 @@ fn classic_pixels_sit_where_the_dialog_draws_them() {
     let white = cs.window.argb();
     assert_eq!(c.get(100, 82), cs.button_shadow.argb());
     assert_eq!(c.get(100, 83), cs.button_dk_shadow.argb());
-    assert_eq!(
-        c.get(100, 84),
-        face,
-        "the header's top hides under the frame"
-    );
+    assert_eq!(c.get(100, 84), face, "the header's top hides under the frame");
     assert_eq!(c.get(100, 99), cs.button_shadow.argb());
     assert_eq!(c.get(100, 100), white);
     assert_eq!(c.get(195, 90), cs.button_shadow.argb());
     assert_eq!(c.get(196, 90), cs.button_hilight.argb());
     assert_eq!(c.get(11, 90), face, "no hilight on the first column");
-    assert_eq!(
-        c.get(11, 119),
-        crate::theme::Color::rgb(166, 202, 240).argb()
-    );
+    assert_eq!(c.get(11, 119), crate::theme::Color::rgb(166, 202, 240).argb());
     assert_eq!(c.get(11, 118), white);
     assert_eq!(c.get(31, 150), cs.hilight.argb());
     assert_eq!(c.get(31, 166), cs.hilight.argb());
@@ -725,11 +611,7 @@ fn classic_pixels_sit_where_the_dialog_draws_them() {
     assert_eq!(c.get(14, 140), white);
     assert_eq!(c.get(246, 307), cs.button_hilight.argb());
     assert_eq!(c.get(338, 329), cs.button_dk_shadow.argb());
-    assert_eq!(
-        c.get(9, 307),
-        cs.button_hilight.argb(),
-        "System Icons... bevel"
-    );
+    assert_eq!(c.get(9, 307), cs.button_hilight.argb(), "System Icons... bevel");
     assert_eq!(c.get(101, 329), cs.button_dk_shadow.argb());
     assert_eq!(c.get(183, 359), cs.window_frame.argb(), "default ring");
     crate::pins::fonts();
@@ -743,11 +625,7 @@ fn classic_pixels_sit_where_the_dialog_draws_them() {
     assert_eq!(name.1, 136, "a row's name ink top");
     assert_eq!(name.0, 11 + 22, "a row's name ink left");
     let system = ink(&c, Rect::new(11, 309, 89, 19), face);
-    assert_eq!(
-        system,
-        Some((17, 314, 90, 323)),
-        "System Icons... label ink inside its button"
-    );
+    assert_eq!(system, Some((17, 314, 90, 323)), "System Icons... label ink inside its button");
 }
 
 #[test]
@@ -774,11 +652,7 @@ fn the_glass_page_has_its_parts_where_the_page_puts_them() {
     assert_eq!(fields[0], (0, Rect::new(584, 140, 279, 23)));
     assert_eq!(fields[3], (3, Rect::new(584, 284, 279, 23)));
     assert_eq!(l.page, 4, "every row shows");
-    assert_eq!(
-        l.combo.as_ref().map(|c| c.0),
-        Some(0),
-        "the first is focused"
-    );
+    assert_eq!(l.combo.as_ref().map(|c| c.0), Some(0), "the first is focused");
     assert_eq!(l.ok, Rect::new(934, 569, 76, 23));
     assert_eq!(l.cancel, Rect::new(1016, 569, 76, 23));
     assert_eq!(l.band, Some(Rect::new(0, 559, 1184, 43)));
@@ -816,12 +690,7 @@ fn a_glass_tip_is_set_in_its_fonts_italic() {
     t.draw(&mut c, &text, &theme.paint(), &l, Cues::NONE, px);
     let inks = theme.look.style().and_then(|st| st.page).unwrap();
     let (_, row) = l.slots[0];
-    let tip = Rect::new(
-        l.frame.x + PAGE_TIP.x,
-        row.y + PAGE_TIP.y,
-        300,
-        PAGE_TIP.height,
-    );
+    let tip = Rect::new(l.frame.x + PAGE_TIP.x, row.y + PAGE_TIP.y, 300, PAGE_TIP.height);
     let alone = |face: &TextRenderer| {
         let mut a = Canvas::new(w as u32, h as u32);
         a.fill_rect(tip, theme.colors.window);
@@ -832,10 +701,7 @@ fn a_glass_tip_is_set_in_its_fonts_italic() {
     let same = |a: &Canvas| {
         (tip.y..tip.bottom()).all(|y| (tip.x..tip.right()).all(|x| a.get(x, y) == c.get(x, y)))
     };
-    assert!(
-        same(&alone(text.italic())),
-        "the tip in DejaVu Sans Oblique"
-    );
+    assert!(same(&alone(text.italic())), "the tip in DejaVu Sans Oblique");
     assert!(!same(&alone(&text)), "not upright");
 }
 
@@ -853,17 +719,11 @@ fn the_glass_page_pixels_sit_where_the_page_draws_them() {
     assert_eq!(c.get(1091, 472), inks.list_frame.argb());
     assert_eq!(c.get(93, 85), white);
     assert_eq!(at(Rect::new(100, 95, 100, 20), white), Some((127, 105)));
-    assert_eq!(
-        at(Rect::new(560, 95, 100, 20), white).map(|p| p.0),
-        Some(586)
-    );
+    assert_eq!(at(Rect::new(560, 95, 100, 20), white).map(|p| p.0), Some(586));
     assert_eq!(c.get(125, 118), inks.rule.argb());
     assert_eq!(c.get(1041, 118), inks.rule.argb());
     assert_eq!((c.get(124, 118), c.get(1042, 118)), (white, white));
-    assert_eq!(
-        (c.get(133, 137), c.get(148, 152)),
-        (0xFFFF_0000, 0xFFFF_0000)
-    );
+    assert_eq!((c.get(133, 137), c.get(148, 152)), (0xFFFF_0000, 0xFFFF_0000));
     assert_eq!(c.get(132, 137), white);
     assert_eq!(at(Rect::new(150, 135, 300, 12), white), Some((159, 139)));
     assert_eq!(at(Rect::new(150, 151, 300, 14), white), Some((159, 154)));
@@ -880,19 +740,10 @@ fn the_glass_page_pixels_sit_where_the_page_draws_them() {
     assert_eq!(at(Rect::new(105, 528, 300, 20), white), Some((111, 534)));
     assert_eq!(c.get(500, 558), white);
     assert_eq!(c.get(500, 559), inks.rule.argb());
-    assert_eq!(
-        (c.get(500, 560), c.get(500, 601)),
-        (cs.button_face.argb(), cs.button_face.argb())
-    );
+    assert_eq!((c.get(500, 560), c.get(500, 601)), (cs.button_face.argb(), cs.button_face.argb()));
     let face = cs.button_face.argb();
-    assert_eq!(
-        at(Rect::new(900, 562, 284, 40), face).map(|p| p.1),
-        Some(570)
-    );
-    assert_eq!(
-        ink(&c, Rect::new(900, 562, 284, 40), face).map(|b| (b.0, b.2)),
-        Some((935, 1090))
-    );
+    assert_eq!(at(Rect::new(900, 562, 284, 40), face).map(|p| p.1), Some(570));
+    assert_eq!(ink(&c, Rect::new(900, 562, 284, 40), face).map(|b| (b.0, b.2)), Some((935, 1090)));
 }
 
 fn any(c: &Canvas, r: Rect, argb: u32) -> bool {
@@ -911,18 +762,10 @@ fn the_glass_box_greys_the_combos_and_the_link_but_not_the_rows() {
     assert!(any(&c, Rect::new(584, 140, 200, 23), 0xFF6B_6B6B));
     assert!(any(&c, l.restore, inks.detail.argb()), "the link greys");
     assert!(!any(&c, l.restore, inks.link.argb()));
-    assert!(any(
-        &c,
-        Rect::new(150, 135, 300, 12),
-        theme.colors.window_text.argb()
-    ));
+    assert!(any(&c, Rect::new(150, 135, 300, 12), theme.colors.window_text.argb()));
     assert_eq!(c.get(133, 137), 0xFFFF_0000);
     assert_eq!(c.get(93, 85), white);
-    assert_eq!(
-        t.click(Some(Hit::Row(1))),
-        Event::None,
-        "the combos are greyed"
-    );
+    assert_eq!(t.click(Some(Hit::Row(1))), Event::None, "the combos are greyed");
     assert_eq!(t.click(Some(Hit::Restore)), Event::None, "so is the link");
 }
 
@@ -942,10 +785,7 @@ fn the_glass_pointer_lights_a_combo_and_the_link() {
     assert!(any(&c, l.restore, inks.link_hot.argb()));
     let r = l.restore;
     let row = r.y + 15;
-    assert!(
-        (r.x..r.right()).all(|x| c.get(x, row) == inks.link_hot.argb()),
-        "underline"
-    );
+    assert!((r.x..r.right()).all(|x| c.get(x, row) == inks.link_hot.argb()), "underline");
     assert_eq!(t.leave(), Event::Redraw);
 }
 
@@ -960,11 +800,7 @@ fn a_glass_combo_opens_under_a_click_and_tab_walks_the_combos() {
     assert_eq!(t.click(Some(Hit::Row(1))), Event::Redraw);
     assert_eq!((t.selected, t.combo.open), (Some(1), Some(2)));
     let (c, ..) = page_pixels(&t);
-    assert_eq!(
-        c.get(750, 188),
-        0xFF2B_5B87,
-        "pressed while its list is open"
-    );
+    assert_eq!(c.get(750, 188), 0xFF2B_5B87, "pressed while its list is open");
     let over = Some(Hit::Combo(combo::Hit::Row(0)));
     assert_eq!(t.motion(over), Event::Redraw);
     assert_eq!(t.combo.open, Some(0), "the highlight follows the pointer");
@@ -984,22 +820,10 @@ fn a_glass_combo_opens_under_a_click_and_tab_walks_the_combos() {
 #[test]
 fn the_glass_list_scrolls_a_row_at_a_time() {
     let many: Vec<_> = (0..9)
-        .map(|i| {
-            entry(
-                &format!("k{i}"),
-                &format!("Item {i}"),
-                false,
-                Behaviour::Auto,
-            )
-        })
+        .map(|i| entry(&format!("k{i}"), &format!("Item {i}"), false, Behaviour::Auto))
         .collect();
-    let mut t = TrayCustomize::new(
-        Wording::Glass,
-        many,
-        vec![],
-        Some(false),
-        metrics(Wording::Glass),
-    );
+    let mut t =
+        TrayCustomize::new(Wording::Glass, many, vec![], Some(false), metrics(Wording::Glass));
     assert!(t.scroll(1));
     assert!(t.scroll(5));
     assert_eq!(t.top, 2, "nine rows, seven to a page");
@@ -1021,10 +845,7 @@ fn classic_fits_its_intro_and_restore_label() {
     assert_eq!(t.client(), (443, 514));
     assert_eq!(l.intro.height, 66);
     assert_eq!(l.prompt.y, 101);
-    assert_eq!(
-        (l.restore.x, l.restore.right(), l.restore.y),
-        (279, 431, 407)
-    );
+    assert_eq!((l.restore.x, l.restore.right(), l.restore.y), (279, 431, 407));
     assert!(t.overflows(&text, 14).is_empty());
 }
 
@@ -1102,18 +923,10 @@ fn a_page_narrower_than_its_columns_stacks_its_rows() {
     let l = t.layout(&text, 22, (0, 0));
     assert_eq!(t.client(), (776, 540));
     assert_eq!(l.frame.x, 48);
-    let &(_, row) = l
-        .slots
-        .iter()
-        .find(|(s, _)| matches!(s, Slot::Row(0)))
-        .expect("the first row");
+    let &(_, row) = l.slots.iter().find(|(s, _)| matches!(s, Slot::Row(0))).expect("the first row");
     assert_eq!(row.height, 146, "73 px rows");
     let (_, combo) = l.fields[0];
-    assert_eq!(
-        combo,
-        Rect::new(48 + 134, row.y + 84, 400, 46),
-        "under the name"
-    );
+    assert_eq!(combo, Rect::new(48 + 134, row.y + 84, 400, 46), "under the name");
     assert_eq!(l.columns[1].width, 0, "no Behaviors column");
     assert!(t.heading.len() > 1, "the heading wraps");
     assert_eq!(l.intro.y, l.prompt.bottom() + 20);
@@ -1238,10 +1051,7 @@ fn a_scrolled_page_draws_its_parts_above_the_band() {
     let (mut t, text) = grown_page(Some((1900, 600)));
     t.wheel(None, 3);
     let l = t.layout(&text, 22, (0, 0));
-    assert!(
-        l.frame.bottom() > l.view.bottom(),
-        "the list runs under the band"
-    );
+    assert!(l.frame.bottom() > l.view.bottom(), "the list runs under the band");
     let mut c = Canvas::new(1900, 600);
     t.draw(&mut c, &text, &theme.paint(), &l, Cues::NONE, 22);
     let band = l.band.unwrap();
@@ -1254,10 +1064,9 @@ fn a_scrolled_page_draws_its_parts_above_the_band() {
 #[ignore = "preview for scripts/pixels-unchanged.sh"]
 fn preview() {
     let text = text();
-    for (name, theme, w) in [
-        ("classic", Theme::default(), Wording::Classic),
-        ("glass", glass_theme(), Wording::Glass),
-    ] {
+    for (name, theme, w) in
+        [("classic", Theme::default(), Wording::Classic), ("glass", glass_theme(), Wording::Glass)]
+    {
         let px = theme.fonts.size_px;
         let mut t = sample(w);
         t.select(1);
@@ -1334,10 +1143,7 @@ fn the_intro_and_the_check_label_keep_their_descenders_at_every_text_size() {
     let text = text();
     let mut cut = Vec::new();
     for pct in [100, 125, 150] {
-        for (w, theme) in [
-            (Wording::Classic, Theme::default()),
-            (Wording::Glass, glass_theme()),
-        ] {
+        for (w, theme) in [(Wording::Classic, Theme::default()), (Wording::Glass, glass_theme())] {
             let theme = theme.with_text_size(pct);
             let px = theme.fonts.size_px;
             let e = entry("mail", "Mail", false, Behaviour::Show);
@@ -1348,21 +1154,15 @@ fn the_intro_and_the_check_label_keep_their_descenders_at_every_text_size() {
             let ((), cuts) = crate::pins::clipped_ink(|| {
                 t.draw(&mut c, &text, &theme.paint(), &l, Cues::NONE, px)
             });
-            cut.extend(
-                cuts.into_iter()
-                    .filter(|c| c.rows > 0)
-                    .map(|c| (pct, c.text, c.rows)),
-            );
+            cut.extend(cuts.into_iter().filter(|c| c.rows > 0).map(|c| (pct, c.text, c.rows)));
         }
     }
     assert_eq!(cut, Vec::new(), "(text size, line, ink rows cut)");
 }
 
 fn system_list(w: Wording) -> TrayCustomize {
-    let row = |key: &str, name: &str, b| Entry {
-        detail: String::new(),
-        ..entry(key, name, false, b)
-    };
+    let row =
+        |key: &str, name: &str, b| Entry { detail: String::new(), ..entry(key, name, false, b) };
     TrayCustomize::system(
         w,
         vec![
@@ -1379,11 +1179,7 @@ fn system_list(w: Wording) -> TrayCustomize {
 fn the_system_list_turns_each_icon_on_or_off_and_ok_carries_them() {
     let mut t = system_list(Wording::Classic);
     assert_eq!(t.words().title(), "System Icons");
-    assert_eq!(
-        t.slots(),
-        (0..4).map(Slot::Row).collect::<Vec<_>>(),
-        "no groups"
-    );
+    assert_eq!(t.slots(), (0..4).map(Slot::Row).collect::<Vec<_>>(), "no groups");
     let w = t.words();
     let labels: Vec<_> = w.choices().iter().map(|&b| w.label(b)).collect();
     assert_eq!(labels, ["On", "Off"]);
@@ -1408,11 +1204,7 @@ fn the_system_list_turns_each_icon_on_or_off_and_ok_carries_them() {
         t.entries.iter().all(|e| e.behaviour == Behaviour::Show),
         "Restore Defaults turns every icon on"
     );
-    assert_eq!(
-        t.key(form::Key::Access('s')),
-        Event::None,
-        "no way on from here"
-    );
+    assert_eq!(t.key(form::Key::Access('s')), Event::None, "no way on from here");
 }
 
 #[test]
@@ -1445,18 +1237,11 @@ fn the_items_list_opens_the_system_icons_from_its_button_or_link() {
     assert_eq!(t.hit(&l, link.x + 2, link.y + 5), Some(Hit::System));
     let mut tree = crate::access::Tree::window("", t.client());
     t.access(&mut tree, &l, &text, 11);
-    assert!(
-        tree.find(Role::Link, "Turn system icons on or off")
-            .is_some()
-    );
+    assert!(tree.find(Role::Link, "Turn system icons on or off").is_some());
 
     let s = system_list(Wording::Glass);
     let l = s.layout(&text, 11, (0, 0));
-    assert_eq!(
-        (l.system, l.check),
-        (None, None),
-        "the system list has neither"
-    );
+    assert_eq!((l.system, l.check), (None, None), "the system list has neither");
 }
 
 #[test]
@@ -1464,20 +1249,11 @@ fn a_choice_made_outside_the_dialog_reaches_its_row_its_combo_and_the_ok() {
     let mut t = sample(Wording::Classic);
     t.select(1);
     assert!(t.set_behaviour("volume", Behaviour::Show));
-    assert!(
-        !t.set_behaviour("volume", Behaviour::Show),
-        "no change twice"
-    );
+    assert!(!t.set_behaviour("volume", Behaviour::Show), "no change twice");
     assert!(!t.set_behaviour("unknown", Behaviour::Hide), "no such row");
     let w = items(Wording::Classic);
     assert_eq!(t.combo.selected, w.index(Behaviour::Show, true));
     let picked = t.choices().behaviours;
-    assert!(
-        picked.contains(&("volume".into(), Behaviour::Show)),
-        "{picked:?}"
-    );
-    assert!(
-        picked.contains(&("nm-applet".into(), Behaviour::Auto)),
-        "{picked:?}"
-    );
+    assert!(picked.contains(&("volume".into(), Behaviour::Show)), "{picked:?}");
+    assert!(picked.contains(&("nm-applet".into(), Behaviour::Auto)), "{picked:?}");
 }

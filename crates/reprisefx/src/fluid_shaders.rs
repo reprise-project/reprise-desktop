@@ -493,10 +493,7 @@ pub(crate) fn compile(r: &mut GlesRenderer) -> Result<Programs, GlesError> {
             .replace("//_SAMPLERS_", samplers)
             .replace("//_BILERP_tex_", &BILERP.replace("NAME", "tex"))
             .replace("//_HASH_", HASH)
-            .replace(
-                "//_CAP_",
-                &format!("const float FASTEST = {FASTEST_CELLS_PER_S:.1};{CAP}"),
-            )
+            .replace("//_CAP_", &format!("const float FASTEST = {FASTEST_CELLS_PER_S:.1};{CAP}"))
     };
     let source = |body: &str| shader(body, "");
     let sim = |body: &str| shader(body, SIM_SAMPLERS);

@@ -51,10 +51,7 @@ impl Cause {
         fn errno(e: &std::io::Error) -> Option<i32> {
             e.raw_os_error().or_else(|| {
                 let inner = e.get_ref()?;
-                (inner
-                    .downcast_ref()
-                    .or_else(|| inner.source()?.downcast_ref()))
-                .and_then(errno)
+                (inner.downcast_ref().or_else(|| inner.source()?.downcast_ref())).and_then(errno)
             })
         }
         match errno(e) {
@@ -547,10 +544,7 @@ impl Meter {
     /// Keep `r`, a flush's result, when it is the job's first failed one ([`Meter::flush_error`]).
     pub(crate) fn flushed(&self, r: std::io::Result<()>) {
         if let Err(e) = r {
-            let mut first = self
-                .flush_error
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut first = self.flush_error.lock().unwrap_or_else(PoisonError::into_inner);
             if first.is_none() {
                 log::warn!("reprisefs: flushing a job's writes: {e}");
                 *first = Some(e);
@@ -569,11 +563,7 @@ impl Meter {
     /// [`Meter::join_flush`], then take the first error any of the job's flushes met.
     pub(crate) fn flush_error(&self) -> Option<std::io::Error> {
         self.join_flush();
-        (self
-            .flush_error
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner))
-        .take()
+        (self.flush_error.lock().unwrap_or_else(PoisonError::into_inner)).take()
     }
 }
 
@@ -638,9 +628,8 @@ pub(crate) fn watch(
     let (m, ended) = (meter.clone(), ended.clone());
     let every = (deadline / 4).min(Duration::from_secs(1));
     let flush_deadline = deadline * FLUSH_ALLOWANCE;
-    let spawned = std::thread::Builder::new()
-        .name(format!("reprisefs-{job}-watch"))
-        .spawn(move || {
+    let spawned =
+        std::thread::Builder::new().name(format!("reprisefs-{job}-watch")).spawn(move || {
             let mut headway = Headway::new(m.stirring().0, clock.now());
             while !ended.load(Ordering::Acquire) {
                 std::thread::sleep(every);
@@ -681,11 +670,7 @@ struct Headway {
 
 impl Headway {
     fn new(stir: u64, at: Instant) -> Self {
-        Headway {
-            stir,
-            at,
-            flush_from: None,
-        }
+        Headway { stir, at, flush_from: None }
     }
 
     /// Whether the job stood still for `deadline`, or one flush lasted `flush_deadline`.
@@ -723,10 +708,7 @@ pub struct Totals {
 impl std::ops::Add for Totals {
     type Output = Totals;
     fn add(self, o: Totals) -> Totals {
-        Totals {
-            bytes: self.bytes + o.bytes,
-            items: self.items + o.items,
-        }
+        Totals { bytes: self.bytes + o.bytes, items: self.items + o.items }
     }
 }
 
@@ -751,26 +733,16 @@ fn walk_in(
     mount: &mut bool,
 ) -> Option<Totals> {
     use std::os::unix::fs::MetadataExt;
-    let meta = if follow {
-        std::fs::metadata(src)
-    } else {
-        std::fs::symlink_metadata(src)
-    };
+    let meta = if follow { std::fs::metadata(src) } else { std::fs::symlink_metadata(src) };
     let Ok(meta) = meta else {
         return Some(Totals::default());
     };
     if meta.is_file() {
-        return Some(Totals {
-            bytes: meta.len(),
-            items: 1,
-        });
+        return Some(Totals { bytes: meta.len(), items: 1 });
     }
     if !meta.is_dir() {
         let link = meta.file_type().is_symlink();
-        return Some(Totals {
-            bytes: 0,
-            items: u64::from(link),
-        });
+        return Some(Totals { bytes: 0, items: u64::from(link) });
     }
     *mount |= parent_dev.is_some_and(|d| crate::ops::mount_root(meta.dev(), d));
     let mut sum = Totals::default();
@@ -1006,13 +978,7 @@ mod tests {
         assert!(!asked(&m, libc::ENOENT));
         Asked::new(m.clone()).skip_all();
         assert!(asked(&m, libc::EACCES) && asked(&m, libc::ENOENT));
-        for errno in [
-            libc::ENOSPC,
-            libc::EDQUOT,
-            libc::EROFS,
-            libc::EIO,
-            libc::ENODEV,
-        ] {
+        for errno in [libc::ENOSPC, libc::EDQUOT, libc::EROFS, libc::EIO, libc::ENODEV] {
             assert!(!asked(&m, errno), "{errno}");
         }
         asked(&m, libc::ENOSPC);
@@ -1039,13 +1005,7 @@ mod tests {
         std::fs::write(d.join("sub/b"), vec![0; 700]).unwrap();
         std::os::unix::fs::symlink("a", d.join("link")).unwrap();
         let got = walk(&d, true, &Meter::default()).unwrap();
-        assert_eq!(
-            got,
-            Totals {
-                bytes: 1000,
-                items: 3
-            }
-        );
+        assert_eq!(got, Totals { bytes: 1000, items: 3 });
         let cancelled = Meter::default();
         cancelled.cancel();
         assert_eq!(walk(&d, true, &cancelled), None);
@@ -1058,10 +1018,7 @@ mod tests {
         let flushes = |drive: bool| {
             let m = Meter::default();
             m.wrote_file_on(&file, KICK_EVERY - 1, false, |_| drive);
-            assert!(
-                m.flushing.lock().unwrap().is_none(),
-                "under {KICK_EVERY} bytes"
-            );
+            assert!(m.flushing.lock().unwrap().is_none(), "under {KICK_EVERY} bytes");
             m.wrote_file_on(&file, 1, false, |_| drive);
             let started = m.flushing.lock().unwrap().take().map(|h| h.join().unwrap());
             assert_eq!(m.unflushed.load(Ordering::Relaxed), 0);
@@ -1069,10 +1026,7 @@ mod tests {
             started.is_some()
         };
         assert!(flushes(true));
-        assert!(
-            !flushes(false),
-            "an internal disk is left to the kernel's writeback"
-        );
+        assert!(!flushes(false), "an internal disk is left to the kernel's writeback");
     }
 
     #[test]
@@ -1195,10 +1149,7 @@ mod tests {
         m.set_paused(true);
         let (task, done) = held(&m, |m| m.hold().is_ok());
         let n = switches_while_held(&task);
-        assert!(
-            n <= 1,
-            "a paused job's thread sleeps, not {n} switches in 500 ms"
-        );
+        assert!(n <= 1, "a paused job's thread sleeps, not {n} switches in 500 ms");
         assert!(m.parked(), "a paused job says it is parked");
         m.set_paused(false);
         assert_eq!(done.recv_timeout(soon), Ok(true), "Resume lets it go");
@@ -1208,17 +1159,10 @@ mod tests {
         m.ask(Cause::Item);
         let (task, done) = held(&m, Meter::decision);
         let n = switches_while_held(&task);
-        assert!(
-            n <= 1,
-            "a job waiting on its answer sleeps, not {n} switches in 500 ms"
-        );
+        assert!(n <= 1, "a job waiting on its answer sleeps, not {n} switches in 500 ms");
         assert!(m.parked(), "a job waiting on its answer says it is parked");
         m.decide(Decision::Skip);
-        assert_eq!(
-            done.recv_timeout(soon),
-            Ok(Decision::Skip),
-            "the answer lets it go"
-        );
+        assert_eq!(done.recv_timeout(soon), Ok(Decision::Skip), "the answer lets it go");
     }
 
     fn parks(m: &Meter) {
@@ -1241,10 +1185,7 @@ mod tests {
         let (_, done) = held(&m, Meter::decision);
         parks(&m);
         m.decide(Decision::Skip);
-        assert_eq!(
-            done.recv_timeout(Duration::from_secs(2)),
-            Ok(Decision::Skip)
-        );
+        assert_eq!(done.recv_timeout(Duration::from_secs(2)), Ok(Decision::Skip));
         let went_on = m.snapshot().resumed.expect("a mark");
         assert!(went_on.at > began.at, "marked again at the answer");
         assert_eq!(went_on.bytes, 5);
@@ -1261,10 +1202,7 @@ mod tests {
         parks(&m);
         m.decide(Decision::Skip);
         assert!(!m.parked(), "Skip wakes the job and it goes on");
-        assert_eq!(
-            done.recv_timeout(Duration::from_secs(2)),
-            Ok(Decision::Skip)
-        );
+        assert_eq!(done.recv_timeout(Duration::from_secs(2)), Ok(Decision::Skip));
 
         let (_, done) = held(&m, |m| m.hold().is_ok());
         parks(&m);
@@ -1277,10 +1215,7 @@ mod tests {
     fn a_wait_on_an_answer_ends_at_once_on_the_answer_a_dropped_question_or_a_cancel() {
         let answered = |m: &Arc<Meter>| Asked::new(m.clone()).answer(Decision::Retry);
         assert_eq!(wait_ended_by(answered), Ok(Decision::Retry));
-        assert_eq!(
-            wait_ended_by(|m| drop(Asked::new(m.clone()))),
-            Ok(Decision::Abort)
-        );
+        assert_eq!(wait_ended_by(|m| drop(Asked::new(m.clone()))), Ok(Decision::Abort));
         assert_eq!(wait_ended_by(|m| m.cancel()), Ok(Decision::Abort));
     }
 
@@ -1342,10 +1277,7 @@ mod tests {
 
     #[test]
     fn a_slow_step_that_keeps_stepping_or_flushes_outlives_the_deadline() {
-        assert!(
-            !stalls(|n| (u64::from(n * 25 / 40), Rest::No)),
-            "400 ms of steps 40 ms apart"
-        );
+        assert!(!stalls(|n| (u64::from(n * 25 / 40), Rest::No)), "400 ms of steps 40 ms apart");
         assert!(!stalls(|_| (0, Rest::Flushing)), "a 400 ms flush");
         assert!(!stalls(|_| (0, Rest::Paused)), "a 400 ms pause");
         assert!(stalls(|_| (0, Rest::No)), "400 ms without a step gives up");
@@ -1353,30 +1285,17 @@ mod tests {
 
     #[test]
     fn a_flush_past_its_own_bound_gives_up_and_a_pause_never_does() {
-        assert!(
-            stalls_by(300, |_| (0, Rest::Flushing)),
-            "a 400 ms flush with a 300 ms bound"
-        );
+        assert!(stalls_by(300, |_| (0, Rest::Flushing)), "a 400 ms flush with a 300 ms bound");
         assert!(
             !stalls_by(300, |n| (u64::from(n / 8), Rest::Flushing)),
             "two 200 ms flushes, each under the bound"
         );
         assert!(
-            !stalls_by(300, |n| (
-                0,
-                if n % 4 == 0 {
-                    Rest::Paused
-                } else {
-                    Rest::Flushing
-                }
-            )),
+            !stalls_by(300, |n| (0, if n % 4 == 0 { Rest::Paused } else { Rest::Flushing })),
             "a flush paused every 100 ms starts its bound again"
         );
         assert!(
-            stalls_by(300, |n| (
-                0,
-                if n <= 10 { Rest::Flushing } else { Rest::No }
-            )),
+            stalls_by(300, |n| (0, if n <= 10 { Rest::Flushing } else { Rest::No })),
             "a flush that ends without a step still owes the step deadline"
         );
     }
@@ -1414,14 +1333,9 @@ mod tests {
         let m = Arc::new(Meter::default());
         let ended = Arc::new(AtomicBool::new(false));
         let (gave_up, given) = std::sync::mpsc::channel();
-        watch(
-            &m,
-            &ended,
-            Duration::from_millis(20),
-            Clock::Real,
-            "test",
-            move |_| gave_up.send(()).expect("the test waits"),
-        );
+        watch(&m, &ended, Duration::from_millis(20), Clock::Real, "test", move |_| {
+            gave_up.send(()).expect("the test waits")
+        });
         assert_eq!(given.recv_timeout(Duration::from_secs(30)), Ok(()));
         assert!(m.cancelled());
         assert!(ended.load(Ordering::Acquire), "the watch ended the job");
@@ -1436,16 +1350,9 @@ mod tests {
     ) -> (PathBuf, Arc<AtomicBool>, std::sync::mpsc::Receiver<Instant>) {
         let ended = Arc::new(AtomicBool::new(false));
         let (gave_up, given) = std::sync::mpsc::channel();
-        watch(
-            m,
-            &ended,
-            Duration::from_millis(200),
-            clock,
-            job,
-            move |_| {
-                let _ = gave_up.send(Instant::now());
-            },
-        );
+        watch(m, &ended, Duration::from_millis(200), clock, job, move |_| {
+            let _ = gave_up.send(Instant::now());
+        });
         let comm: String = format!("reprisefs-{job}-watch").chars().take(15).collect();
         let named = |t: &std::fs::DirEntry| {
             std::fs::read_to_string(t.path().join("comm")).is_ok_and(|c| c.trim_end() == comm)
@@ -1473,10 +1380,7 @@ mod tests {
         let (watch_task, ended, _given) = watched(&m, "held", Clock::held());
         let (_, done) = held(&m, |m| m.hold().is_ok());
         let n = switches_while_held(&watch_task);
-        assert!(
-            n <= 1,
-            "a paused job's watch sleeps, not {n} switches in 500 ms"
-        );
+        assert!(n <= 1, "a paused job's watch sleeps, not {n} switches in 500 ms");
         m.set_paused(false);
         assert_eq!(done.recv_timeout(soon), Ok(true), "Resume lets it go");
 
@@ -1527,12 +1431,8 @@ mod tests {
         let d = t.path().join("d");
         std::fs::create_dir_all(d.join("sub")).unwrap();
         for i in 0..40 {
-            std::fs::write(
-                d.join(if i % 2 == 0 { "sub" } else { "." })
-                    .join(format!("f{i}")),
-                "x",
-            )
-            .unwrap();
+            std::fs::write(d.join(if i % 2 == 0 { "sub" } else { "." }).join(format!("f{i}")), "x")
+                .unwrap();
         }
         let m = Arc::new(Meter::default());
         let before = m.stirring().0;

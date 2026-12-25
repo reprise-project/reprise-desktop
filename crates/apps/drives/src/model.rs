@@ -58,14 +58,8 @@ pub enum Act {
 pub fn act(arrival: Arrival, mode: OnInsert) -> Act {
     match mode {
         OnInsert::Ask => Act::Ask(arrival),
-        OnInsert::Mount => Act::Go {
-            arrival,
-            open: false,
-        },
-        OnInsert::Open => Act::Go {
-            arrival,
-            open: true,
-        },
+        OnInsert::Mount => Act::Go { arrival, open: false },
+        OnInsert::Open => Act::Go { arrival, open: true },
         OnInsert::Nothing => Act::Nothing,
     }
 }
@@ -156,11 +150,8 @@ pub fn with_removing<'a>(
 ) -> Vec<Entry> {
     let mut unmounted = Vec::new();
     for (target, name) in removing {
-        let row = Entry {
-            target: target.clone(),
-            label: tr!("removing", device = name),
-            removing: true,
-        };
+        let row =
+            Entry { target: target.clone(), label: tr!("removing", device = name), removing: true };
         match entries.iter_mut().find(|e| e.target == *target) {
             Some(e) => *e = row,
             None => unmounted.push(row),
@@ -205,21 +196,13 @@ fn drive_entries(snap: &Snapshot, unsure: &dyn Fn(&str) -> bool) -> Vec<Entry> {
                 true if unsure(&d.path) => tr!("safely-remove", device = d.name()),
                 true => return None,
             };
-            Some(Entry {
-                target: Target::Disk(d.path.clone()),
-                label,
-                removing: false,
-            })
+            Some(Entry { target: Target::Disk(d.path.clone()), label, removing: false })
         })
         .collect()
 }
 
 fn with_volumes(drive: &str, names: &[String]) -> String {
-    tr!(
-        "safely-remove-drive",
-        drive = drive,
-        volumes = names.join(", ")
-    )
+    tr!("safely-remove-drive", drive = drive, volumes = names.join(", "))
 }
 
 pub fn mounted_in<'a>(snap: &'a Snapshot, loop_path: &str) -> Vec<&'a Volume> {
@@ -244,9 +227,8 @@ fn image_entries(snap: &Snapshot) -> Vec<Entry> {
             }
             let file = image.name();
             // A volume with no label goes by the file's name.
-            let names: Vec<String> = (mounted.iter().map(|v| v.name(None)))
-                .filter(|n| *n != file)
-                .collect();
+            let names: Vec<String> =
+                (mounted.iter().map(|v| v.name(None))).filter(|n| *n != file).collect();
             Some(Entry {
                 target: Target::Image(image.loop_path.clone()),
                 label: match names.is_empty() {
@@ -281,17 +263,11 @@ pub fn arrival_name(snap: &Snapshot, volume: &str) -> String {
     if let Some(l) = &v.label {
         return l.clone();
     }
-    let disk = snap
-        .disk_of(v)
-        .map_or_else(|| tr!("removable-disk"), Disk::name);
+    let disk = snap.disk_of(v).map_or_else(|| tr!("removable-disk"), Disk::name);
     if v.size == 0 {
         return disk;
     }
-    tr!(
-        "arrival-name",
-        size = reprisefs::props::short_size(v.size),
-        drive = disk
-    )
+    tr!("arrival-name", size = reprisefs::props::short_size(v.size), drive = disk)
 }
 
 /// Button 0 opens a window once the drive is mounted.
@@ -318,17 +294,11 @@ pub fn ask_balloon(name: &str, locked: bool) -> AskBalloon {
 }
 
 pub fn mounted_balloon(name: &str, at: &Path) -> (String, String) {
-    (
-        name.to_string(),
-        tr!("mounted-body", path = at.display().to_string()),
-    )
+    (name.to_string(), tr!("mounted-body", path = at.display().to_string()))
 }
 
 pub fn busy_balloon(disk: &str, volumes: &str) -> (String, String) {
-    (
-        tr!("eject-failed", disk = disk),
-        tr!("busy-body", volumes = volumes),
-    )
+    (tr!("eject-failed", disk = disk), tr!("busy-body", volumes = volumes))
 }
 
 /// The phones and cameras in `next` that `prev` did not list, by URI. With no `prev`, none: the
@@ -337,10 +307,7 @@ pub fn device_arrivals(prev: Option<&[Device]>, next: &[Device]) -> Vec<Device> 
     let Some(prev) = prev else {
         return Vec::new();
     };
-    (next.iter())
-        .filter(|d| !prev.iter().any(|p| p.uri == d.uri))
-        .cloned()
-        .collect()
+    (next.iter()).filter(|d| !prev.iter().any(|p| p.uri == d.uri)).cloned().collect()
 }
 
 pub fn device_balloon(name: &str) -> (String, String) {
@@ -349,18 +316,12 @@ pub fn device_balloon(name: &str) -> (String, String) {
 
 pub fn open_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
     let failed = || tr!("open-problem-failed", disk = disk);
-    (
-        tr!("open-device-failed", disk = disk),
-        problem_body(disk, problem, failed),
-    )
+    (tr!("open-device-failed", disk = disk), problem_body(disk, problem, failed))
 }
 
 pub fn eject_problem_balloon(disk: &str, problem: &Problem) -> (String, String) {
     let failed = || tr!("eject-problem-failed", disk = disk);
-    (
-        tr!("eject-failed", disk = disk),
-        problem_body(disk, problem, failed),
-    )
+    (tr!("eject-failed", disk = disk), problem_body(disk, problem, failed))
 }
 
 /// Why gio could not reach phone or camera `disk`; `failed` words a refusal.
@@ -398,22 +359,14 @@ mod tests {
             disk: Some(disk.into()),
             label: Some("KINGSTON".into()),
             filesystem: true,
-            mounts: if mounted {
-                vec![PathBuf::from("/run/media/u/KINGSTON")]
-            } else {
-                Vec::new()
-            },
+            mounts: if mounted { vec![PathBuf::from("/run/media/u/KINGSTON")] } else { Vec::new() },
             auto: true,
             ..Volume::default()
         }
     }
 
     fn snap(disks: Vec<Disk>, volumes: Vec<Volume>) -> Snapshot {
-        Snapshot {
-            disks,
-            volumes,
-            filesystems: Vec::new(),
-        }
+        Snapshot { disks, volumes, filesystems: Vec::new() }
     }
 
     #[test]
@@ -429,10 +382,7 @@ mod tests {
             vec![disk("d", true), disk("ssd", false)],
             vec![fat("sdb1", "d", false), fat("sda2", "ssd", false)],
         );
-        assert_eq!(
-            arrivals(Some(&before), &after),
-            [Arrival::Mount("sdb1".into())]
-        );
+        assert_eq!(arrivals(Some(&before), &after), [Arrival::Mount("sdb1".into())]);
     }
 
     #[test]
@@ -445,22 +395,11 @@ mod tests {
     #[test]
     fn a_drive_that_took_the_path_of_another_arrives_and_a_formatted_one_does_not() {
         let on = |drive: &str, size: u64, v: &Volume| {
-            let whole = Volume {
-                filesystem: false,
-                size,
-                ..fat("sdb", drive, false)
-            };
-            let v = Volume {
-                disk: Some(drive.into()),
-                ..v.clone()
-            };
+            let whole = Volume { filesystem: false, size, ..fat("sdb", drive, false) };
+            let v = Volume { disk: Some(drive.into()), ..v.clone() };
             snap(vec![disk(drive, true)], vec![whole, v])
         };
-        let container = Volume {
-            encrypted: true,
-            filesystem: false,
-            ..fat("sdb1", "d", false)
-        };
+        let container = Volume { encrypted: true, filesystem: false, ..fat("sdb1", "d", false) };
         for (was, arrival) in [
             (fat("sdb1", "d", true), Arrival::Mount("sdb1".into())),
             (container, Arrival::Unlock("sdb1".into())),
@@ -491,10 +430,7 @@ mod tests {
         bare.filesystem = false;
         let before = snap(vec![disk("d", true)], vec![bare]);
         let after = snap(vec![disk("d", true)], vec![fat("sdb1", "d", false)]);
-        assert_eq!(
-            arrivals(Some(&before), &after),
-            [Arrival::Mount("sdb1".into())]
-        );
+        assert_eq!(arrivals(Some(&before), &after), [Arrival::Mount("sdb1".into())]);
     }
 
     #[test]
@@ -533,11 +469,7 @@ mod tests {
         };
         let after = snap(
             vec![disk("d", true)],
-            vec![
-                stick("sdb1", "ext4"),
-                stick("sdb2", "xfs"),
-                stick("sdb3", "vfat"),
-            ],
+            vec![stick("sdb1", "ext4"), stick("sdb2", "xfs"), stick("sdb3", "vfat")],
         );
         assert_eq!(
             arrivals(Some(&before), &after),
@@ -560,10 +492,7 @@ mod tests {
         };
         let before = snap(vec![], vec![]);
         let locked = snap(vec![disk("v", true)], vec![luks.clone()]);
-        assert_eq!(
-            arrivals(Some(&before), &locked),
-            [Arrival::Unlock("sdc".into())]
-        );
+        assert_eq!(arrivals(Some(&before), &locked), [Arrival::Unlock("sdc".into())]);
         let clear = Volume {
             path: "dm0".into(),
             disk: Some("v".into()),
@@ -574,13 +503,7 @@ mod tests {
         };
         let unlocked = snap(
             vec![disk("v", true)],
-            vec![
-                Volume {
-                    cleartext: Some("dm0".into()),
-                    ..luks
-                },
-                clear,
-            ],
+            vec![Volume { cleartext: Some("dm0".into()), ..luks }, clear],
         );
         assert!(
             arrivals(Some(&locked), &unlocked).is_empty(),
@@ -606,18 +529,9 @@ mod tests {
             assert_eq!(act(a.clone(), OnInsert::Ask), Act::Ask(a.clone()));
             assert_eq!(
                 act(a.clone(), OnInsert::Mount),
-                Act::Go {
-                    arrival: a.clone(),
-                    open: false
-                }
+                Act::Go { arrival: a.clone(), open: false }
             );
-            assert_eq!(
-                act(a.clone(), OnInsert::Open),
-                Act::Go {
-                    arrival: a.clone(),
-                    open: true
-                }
-            );
+            assert_eq!(act(a.clone(), OnInsert::Open), Act::Go { arrival: a.clone(), open: true });
             assert_eq!(act(a, OnInsert::Nothing), Act::Nothing);
         }
     }
@@ -626,10 +540,7 @@ mod tests {
     fn a_device_that_will_not_eject_says_why_with_gios_words_last() {
         assert_eq!(
             eject_problem_balloon("Pixel 9", &Problem::NoAnswer),
-            (
-                "Problem Ejecting Pixel 9".into(),
-                "'Pixel 9' did not answer.".into()
-            )
+            ("Problem Ejecting Pixel 9".into(), "'Pixel 9' did not answer.".into())
         );
         let other = Problem::Other("Input/output error".into());
         assert_eq!(
@@ -654,10 +565,7 @@ mod tests {
         assert!(device_arrivals(Some(&both[..]), &[pixel]).is_empty());
         assert_eq!(
             device_balloon("Pixel 9"),
-            (
-                "New device: Pixel 9".into(),
-                "Click here to open it.".into()
-            )
+            ("New device: Pixel 9".into(), "Click here to open it.".into())
         );
     }
 
@@ -665,10 +573,7 @@ mod tests {
     fn a_device_that_will_not_open_says_so_and_not_eject() {
         assert_eq!(
             open_problem_balloon("Pixel 9", &Problem::NoFolder),
-            (
-                "Could not open Pixel 9".into(),
-                "Reprise could not open 'Pixel 9'.".into()
-            )
+            ("Could not open Pixel 9".into(), "Reprise could not open 'Pixel 9'.".into())
         );
     }
 
@@ -687,10 +592,7 @@ mod tests {
         let mut bare = fat("sdb1", "d", false);
         bare.label = None;
         bare.size = 8_000_000_000;
-        let s = snap(
-            vec![disk("d", true)],
-            vec![fat("sdc1", "d", false), bare.clone()],
-        );
+        let s = snap(vec![disk("d", true)], vec![fat("sdc1", "d", false), bare.clone()]);
         assert_eq!(arrival_name(&s, "sdc1"), "KINGSTON");
         assert_eq!(arrival_name(&s, "sdb1"), "7.46 GB Kingston DataTraveler");
         bare.size = 0;
@@ -705,12 +607,7 @@ mod tests {
         second.label = None;
         let s = snap(
             vec![disk("d", true), disk("e", true), disk("ssd", false)],
-            vec![
-                fat("sdb1", "d", true),
-                second,
-                fat("sdc1", "e", false),
-                fat("sda2", "ssd", true),
-            ],
+            vec![fat("sdb1", "d", true), second, fat("sdc1", "e", false), fat("sda2", "ssd", true)],
         );
         assert_eq!(
             entries(&s, &[], &|_| false),
@@ -745,20 +642,13 @@ mod tests {
                 fat("sdb1", "d", true),
             ],
         );
-        let rows: Vec<(Target, String)> = (entries(&s, &[], &|_| false).into_iter())
-            .map(|e| (e.target, e.label))
-            .collect();
+        let rows: Vec<(Target, String)> =
+            (entries(&s, &[], &|_| false).into_iter()).map(|e| (e.target, e.label)).collect();
         assert_eq!(
             rows[1..],
             [
-                (
-                    Target::Image("loop0".into()),
-                    "Safely remove loop0.img - BOOT, DATA".into()
-                ),
-                (
-                    Target::Image("loop1".into()),
-                    "Safely remove loop1.img".into()
-                ),
+                (Target::Image("loop0".into()), "Safely remove loop0.img - BOOT, DATA".into()),
+                (Target::Image("loop1".into()), "Safely remove loop1.img".into()),
             ],
             "after the drives, and none for an image with nothing mounted"
         );
@@ -775,11 +665,7 @@ mod tests {
             host: "h".into(),
         };
         let shares = [
-            share(
-                "public on nas",
-                "smb-share",
-                "/run/user/1000/gvfs/smb-share:server=nas",
-            ),
+            share("public on nas", "smb-share", "/run/user/1000/gvfs/smb-share:server=nas"),
             share("Pixel 7", "mtp", "/run/user/1000/gvfs/mtp:host=h"),
         ];
         let s = snap(vec![disk("d", true)], vec![fat("sdb1", "d", true)]);

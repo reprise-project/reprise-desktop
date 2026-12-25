@@ -55,25 +55,13 @@ pub fn layout(m: &Security, theme: &Theme, text: &TextRenderer, output: Rect) ->
         POWER,
     );
     let px = theme.fonts.size_px / theme.scale.max(1) as u32;
-    let ink = text.measure(
-        &split_mnemonic(&crate::security::text::cancel()).0,
-        false,
-        px,
-    );
+    let ink = text.measure(&split_mnemonic(&crate::security::text::cancel()).0, false, px);
     let cw = u.len(CANCEL.0).max(ink + u.len(2 * CANCEL_PAD));
     let ch = u.len(CANCEL.1);
-    let cancel = Rect::new(
-        output.right() - POWER_X - cw,
-        f.bottom.y + (f.bottom.height - ch) / 2,
-        cw,
-        ch,
-    );
+    let cancel =
+        Rect::new(output.right() - POWER_X - cw, f.bottom.y + (f.bottom.height - ch) / 2, cw, ch);
     parts.extend([(Part::Power, power), (Part::Cancel, cancel)]);
-    SecurityLayout {
-        output,
-        dialog: None,
-        parts,
-    }
+    SecurityLayout { output, dialog: None, parts }
 }
 
 fn state_of(m: &Security, part: Part) -> TileState {
@@ -108,16 +96,8 @@ pub fn draw(
     let o = l.output;
     let title = powerpanel::title_renderer();
     let px = design_px(theme) * s as u32;
-    let mut pen = Pen {
-        s,
-        u: theme.text,
-        o,
-        text,
-        title: &title,
-        px,
-        name_px: px,
-        ink: sc.welcome_text,
-    };
+    let mut pen =
+        Pen { s, u: theme.text, o, text, title: &title, px, name_px: px, ink: sc.welcome_text };
     c.blit_canvas(0, 0, &cached_backdrop(sc, o.width, o.height, s, true));
     draw_logo(c, &frame(o), lines(theme.text), &pen);
     for &(part, r) in &l.parts {
@@ -133,10 +113,8 @@ pub fn draw(
         let row = match part {
             Part::Item(_) => {
                 let at = pen.at(r);
-                let banded = matches!(
-                    state,
-                    TileState::Focus | TileState::Hot | TileState::Pressed
-                );
+                let banded =
+                    matches!(state, TileState::Focus | TileState::Hot | TileState::Pressed);
                 if banded && c.reaches(at) {
                     c.blit_over(at.x, at.y, &cached_band(sc, r.width, r.height, s));
                 }

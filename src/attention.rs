@@ -80,9 +80,7 @@ impl State {
         let asks: Vec<WindowId> = (self.windows.iter())
             .filter(|w| w.mapped && self.focused != Some(w.id))
             .filter(|w| {
-                crate::launcherentry::app_keys(&w.app_id(), None, index)
-                    .iter()
-                    .any(|k| k == app)
+                crate::launcherentry::app_keys(&w.app_id(), None, index).iter().any(|k| k == app)
             })
             .map(|w| w.id)
             .collect();
@@ -102,9 +100,7 @@ pub fn flash_for(state: &State) -> Duration {
 }
 
 pub fn phase(since: Option<Instant>, now: Instant, flash_for: Duration) -> Attention {
-    since.map_or(Attention::None, |t| {
-        Attention::after(now.saturating_duration_since(t), flash_for)
-    })
+    since.map_or(Attention::None, |t| Attention::after(now.saturating_duration_since(t), flash_for))
 }
 
 /// None once none flashes.
@@ -131,14 +127,12 @@ fn arm(state: &mut State, now: Instant) {
     let Some(at) = due else {
         return;
     };
-    let token = state
-        .handle
-        .insert_source(Timer::from_deadline(at), |_, _, state| {
-            state.attention_flash.timer = None;
-            state.redraw_taskbars();
-            arm(state, Instant::now());
-            TimeoutAction::Drop
-        });
+    let token = state.handle.insert_source(Timer::from_deadline(at), |_, _, state| {
+        state.attention_flash.timer = None;
+        state.redraw_taskbars();
+        arm(state, Instant::now());
+        TimeoutAction::Drop
+    });
     match token {
         Ok(t) => state.attention_flash.timer = Some((t, at)),
         Err(e) => log::warn!("attention flash timer: {}", e.error),
@@ -192,19 +186,13 @@ mod tests {
             phase(asked, Instant::now(), flash_for(&h.state))
         };
         assert_eq!(now(&h), Attention::FlashOn);
-        assert!(
-            h.state.attention_flash.timer.is_some(),
-            "a flash runs the timer"
-        );
+        assert!(h.state.attention_flash.timer.is_some(), "a flash runs the timer");
 
         let since = h.state.win(a.id).unwrap().attention.unwrap();
         h.state.win_mut(a.id).unwrap().attention = Some(since - FOR);
         arm(&mut h.state, Instant::now());
         assert_eq!(now(&h), Attention::Steady);
-        assert!(
-            h.state.attention_flash.timer.is_none(),
-            "nothing flashes, no timer"
-        );
+        assert!(h.state.attention_flash.timer.is_none(), "nothing flashes, no timer");
 
         h.state.ask_attention(a.id);
         assert_eq!(now(&h), Attention::FlashOn, "asking again flashes again");
@@ -222,22 +210,11 @@ mod tests {
         let asked = h.state.win(a.id).unwrap().attention;
         assert!(asked.is_some(), "urgency asks for attention");
         h.state.x11_urgency(a.id, true);
-        assert_eq!(
-            h.state.win(a.id).unwrap().attention,
-            asked,
-            "staying urgent asks no more"
-        );
+        assert_eq!(h.state.win(a.id).unwrap().attention, asked, "staying urgent asks no more");
         h.state.x11_urgency(a.id, false);
-        assert_eq!(
-            h.state.win(a.id).unwrap().attention,
-            asked,
-            "withdrawn, it stays lit"
-        );
+        assert_eq!(h.state.win(a.id).unwrap().attention, asked, "withdrawn, it stays lit");
         h.state.x11_urgency(b.id, true);
-        assert!(
-            h.state.win(b.id).unwrap().attention.is_none(),
-            "the focused window does not ask"
-        );
+        assert!(h.state.win(b.id).unwrap().attention.is_none(), "the focused window does not ask");
     }
 
     #[test]
@@ -246,19 +223,9 @@ mod tests {
         h.state.launcher_urgent("test.a");
         assert!(h.state.win(a.id).unwrap().attention.is_some());
         h.state.launcher_urgent("test.b");
-        assert!(
-            h.state.win(b.id).unwrap().attention.is_none(),
-            "the focused window does not ask"
-        );
+        assert!(h.state.win(b.id).unwrap().attention.is_none(), "the focused window does not ask");
         h.state.launcher_urgent("test.c");
-        assert!(
-            h.state
-                .windows
-                .iter()
-                .filter(|w| w.attention.is_some())
-                .count()
-                == 1
-        );
+        assert!(h.state.windows.iter().filter(|w| w.attention.is_some()).count() == 1);
     }
 
     #[test]
@@ -267,10 +234,7 @@ mod tests {
         h.state.config.taskbar.attention_flash = 0;
         h.state.ask_attention(a.id);
         let asked = h.state.win(a.id).unwrap().attention;
-        assert_eq!(
-            phase(asked, Instant::now(), flash_for(&h.state)),
-            Attention::Steady
-        );
+        assert_eq!(phase(asked, Instant::now(), flash_for(&h.state)), Attention::Steady);
         assert!(h.state.attention_flash.timer.is_none());
     }
 
@@ -309,11 +273,7 @@ mod tests {
             "the combined button is lit already"
         );
         h.state.launcher_urgent("test.b");
-        assert_eq!(
-            take_scene_outputs(),
-            Vec::<String>::new(),
-            "both test.b windows ask already"
-        );
+        assert_eq!(take_scene_outputs(), Vec::<String>::new(), "both test.b windows ask already");
         assert_eq!(h.state.focused, Some(a.id));
     }
 

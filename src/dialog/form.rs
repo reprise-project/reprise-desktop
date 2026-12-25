@@ -142,14 +142,12 @@ impl Measured {
                 let text = text.for_output(scale).dialog(DialogFont::ShellDlg);
                 super::layout::end_program(t, buttons, text, px, u, scale)
             }
-            Measured::EndSession(f) => (
-                endsession::client(f, text, px, u),
-                endsession::form(f, text, px, u),
-            ),
-            Measured::Location(f) => (
-                locationprompt::client(f, text, px, u),
-                locationprompt::form(f, text, px, u),
-            ),
+            Measured::EndSession(f) => {
+                (endsession::client(f, text, px, u), endsession::form(f, text, px, u))
+            }
+            Measured::Location(f) => {
+                (locationprompt::client(f, text, px, u), locationprompt::form(f, text, px, u))
+            }
             Measured::Consent(f) => {
                 let mut form = msgbox::form(f, text, px, u);
                 form.set_consent();
@@ -171,19 +169,13 @@ impl FormDialog {
         u: TextUnits,
     ) -> FormDialog {
         let (size, form) = m.build(text, px, u, 1);
-        FormDialog {
-            measured: Some(m),
-            ..FormDialog::from_client(size, form, kind)
-        }
+        FormDialog { measured: Some(m), ..FormDialog::from_client(size, form, kind) }
     }
 
     /// A form `m` builds once the dialog is fitted ([`Dialog::fit`]), for a constructor that has
     /// no text renderer.
     pub fn unbuilt(m: Measured, kind: FormKind) -> FormDialog {
-        FormDialog {
-            measured: Some(m),
-            ..FormDialog::plain((0, 0), Form::new(Vec::new()), kind)
-        }
+        FormDialog { measured: Some(m), ..FormDialog::plain((0, 0), Form::new(Vec::new()), kind) }
     }
 
     /// Builds a measured form again, keeping what its controls hold; the frame is fitted again
@@ -223,13 +215,7 @@ impl FormDialog {
         form: reprisekit::controls::form::Form,
         kind: FormKind,
     ) -> FormDialog {
-        FormDialog {
-            size,
-            form: Box::new(form),
-            kind,
-            frame_d: (0, 0),
-            measured: None,
-        }
+        FormDialog { size, form: Box::new(form), kind, frame_d: (0, 0), measured: None }
     }
 
     /// The outer size at the text size `u`: the client grows, the frame and caption keep theirs.
@@ -446,17 +432,13 @@ fn launcher_event(
     use reprisefs::program::LauncherButton;
     use reprisekit::controls::{form::Event, msgbox};
     let path = path.to_path_buf();
-    let pick = |id| {
-        (0..)
-            .zip(ask.buttons())
-            .find_map(|(i, &b)| (msgbox::button_id(i) == id).then_some(b))
-    };
+    let pick =
+        |id| (0..).zip(ask.buttons()).find_map(|(i, &b)| (msgbox::button_id(i) == id).then_some(b));
     match ev {
         Event::Pressed(id) => match pick(id) {
-            Some(LauncherButton::Allow) => Outcome::Launcher {
-                path,
-                allow: Some(Box::new(ask.clone())),
-            },
+            Some(LauncherButton::Allow) => {
+                Outcome::Launcher { path, allow: Some(Box::new(ask.clone())) }
+            }
             Some(LauncherButton::AsText) => Outcome::Launcher { path, allow: None },
             Some(LauncherButton::Cancel) | None => Outcome::Close,
         },

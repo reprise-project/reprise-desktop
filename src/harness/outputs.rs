@@ -13,13 +13,7 @@ use wayland_protocols_wlr::output_management::v1::client::{
 
 use super::{ClientSide, TestClient};
 
-#[allow(
-    dead_code,
-    non_camel_case_types,
-    non_upper_case_globals,
-    unused_imports,
-    clippy::all
-)]
+#[allow(dead_code, non_camel_case_types, non_upper_case_globals, unused_imports, clippy::all)]
 pub mod trial_client {
     pub mod __interfaces {
         use wayland_client::backend as wayland_backend;
@@ -150,11 +144,9 @@ impl wc::Dispatch<ZwlrOutputManagerV1, ()> for ClientSide {
         _: &QueueHandle<Self>,
     ) {
         match ev {
-            zwlr_output_manager_v1::Event::Head { head } => st.output_mgmt.heads.push(SeenHead {
-                head,
-                name: String::new(),
-                modes: Vec::new(),
-            }),
+            zwlr_output_manager_v1::Event::Head { head } => {
+                st.output_mgmt.heads.push(SeenHead { head, name: String::new(), modes: Vec::new() })
+            }
             zwlr_output_manager_v1::Event::Done { serial } => st.output_mgmt.serial = serial,
             _ => {}
         }

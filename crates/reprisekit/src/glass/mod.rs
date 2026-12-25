@@ -136,11 +136,8 @@ pub enum NotifyStyle {
 }
 
 impl NotifyStyle {
-    pub const ALL: [NotifyStyle; 3] = [
-        NotifyStyle::Lozenge,
-        NotifyStyle::Halo,
-        NotifyStyle::Droplet,
-    ];
+    pub const ALL: [NotifyStyle; 3] =
+        [NotifyStyle::Lozenge, NotifyStyle::Halo, NotifyStyle::Droplet];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -272,11 +269,7 @@ pub fn swatch(name: &str) -> Option<Color> {
 
 /// `[glass] color`'s colour: a swatch's name or "#RRGGBB".
 pub fn color_named(s: &str) -> Option<Color> {
-    if s.starts_with('#') {
-        Color::parse(s)
-    } else {
-        swatch(s)
-    }
+    if s.starts_with('#') { Color::parse(s) } else { swatch(s) }
 }
 
 pub fn swatch_names() -> impl Iterator<Item = &'static str> {
@@ -326,10 +319,7 @@ impl Settings {
 
 /// For the taskbar of an output showing a maximized window under `opaque_when_maximized`.
 pub fn opaque_bar(s: &Settings) -> Settings {
-    Settings {
-        transparency: false,
-        ..*s
-    }
+    Settings { transparency: false, ..*s }
 }
 
 /// The settings a Start menu of `style`'s shape is drawn with under `s`.
@@ -391,10 +381,7 @@ fn style_key(s: &Settings) -> Settings {
     };
     // A scheme discards the glass colour, mode and material.
     match key.contrast {
-        Some(_) => Settings {
-            contrast: key.contrast,
-            ..contrast::base(&key)
-        },
+        Some(_) => Settings { contrast: key.contrast, ..contrast::base(&key) },
         None => key,
     }
 }
@@ -410,25 +397,23 @@ fn cached(s: &Settings, small_bar: bool) -> Arc<crate::style::Style> {
 fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
     use std::hash::{Hash, Hasher};
     if let Some(c) = s.contrast {
-        let base = Settings {
-            contrast: None,
-            ..contrast::base(s)
-        };
-        let st = made(&base, small_bar, scale).with_painted_group(
-            &[Part::StartShutdown, Part::StartShutdownArrow],
-            move || startparts::contrast_shutdown(scale),
-        );
+        let base = Settings { contrast: None, ..contrast::base(s) };
+        let st = made(&base, small_bar, scale)
+            .with_painted_group(&[Part::StartShutdown, Part::StartShutdownArrow], move || {
+                startparts::contrast_shutdown(scale)
+            });
         let st = contrast::restyle(st, c);
         let st = match base.frame {
             Frame::Square => square::in_contrast(st, &c.colors(), scale),
             Frame::Rounded => buttons::in_contrast(st, &c.colors(), scale),
         };
-        let st = [(Part::NavBack, false), (Part::NavForward, true)]
-            .into_iter()
-            .fold(st, |st, (part, forward)| {
+        let st = [(Part::NavBack, false), (Part::NavForward, true)].into_iter().fold(
+            st,
+            |st, (part, forward)| {
                 let cs = c.colors();
                 st.with_painted(part, move || navrow::contrast_orbs(&cs, forward, scale))
-            });
+            },
+        );
         let cs = c.colors();
         let st = match base.style {
             Style::Glass => {
@@ -436,24 +421,18 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
             }
             Style::Onyx => st,
         };
-        let st = [Part::SearchField, Part::CrumbField]
-            .into_iter()
-            .fold(st, |st, part| {
-                let cs = c.colors();
-                st.with_painted(part, move || navrow::contrast_field(&cs, scale))
-            });
+        let st = [Part::SearchField, Part::CrumbField].into_iter().fold(st, |st, part| {
+            let cs = c.colors();
+            st.with_painted(part, move || navrow::contrast_field(&cs, scale))
+        });
         let cs = c.colors();
         let st = st.with_painted(Part::EditBorder, move || fields::contrast_field(&cs, scale));
-        let st = [Part::ListBorder, Part::WellFrame]
-            .into_iter()
-            .fold(st, |st, part| {
-                let cs = c.colors();
-                st.with_painted(part, move || header::contrast_list_border(&cs, scale))
-            });
-        let cs = c.colors();
-        let st = st.with_painted(Part::SearchClear, move || {
-            navrow::contrast_clear(&cs, scale)
+        let st = [Part::ListBorder, Part::WellFrame].into_iter().fold(st, |st, part| {
+            let cs = c.colors();
+            st.with_painted(part, move || header::contrast_list_border(&cs, scale))
         });
+        let cs = c.colors();
+        let st = st.with_painted(Part::SearchClear, move || navrow::contrast_clear(&cs, scale));
         let cs = c.colors();
         let st = st.with_painted_group(&startparts::CONTRAST_MARKS, move || {
             startparts::contrast_marks(&cs, scale)
@@ -461,11 +440,7 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
         let st = match base.style {
             Style::Onyx => onyx_orb(st, small_bar, scale, Some(c.colors())),
             Style::Glass => {
-                let bar = if small_bar {
-                    orb::Bar::Small
-                } else {
-                    orb::Bar::Full
-                };
+                let bar = if small_bar { orb::Bar::Small } else { orb::Bar::Full };
                 orb::in_contrast(st, &c.colors(), bar, scale)
             }
         }
@@ -477,38 +452,23 @@ fn made(s: &Settings, small_bar: bool, scale: i32) -> crate::style::Style {
     let mut key = std::hash::DefaultHasher::new();
     (s, small_bar).hash(&mut key);
     let full = build_at(s, scale).with_key(key.finish());
-    let full = if s.frame == Frame::Square {
-        square::frame(full, scale)
-    } else {
-        full
-    };
-    let st = if small_bar {
-        small(full, s, scale)
-    } else {
-        full
-    };
+    let full = if s.frame == Frame::Square { square::frame(full, scale) } else { full };
+    let st = if small_bar { small(full, s, scale) } else { full };
     match s.style {
-        Style::Onyx => onyx_orb(
-            onyx::restyle(st, s, small_bar, scale),
-            small_bar,
-            scale,
-            None,
-        ),
+        Style::Onyx => onyx_orb(onyx::restyle(st, s, small_bar, scale), small_bar, scale, None),
         Style::Glass => {
             let s = *s;
-            st.with_painted(Part::ClientTopEdge, move || {
-                frame::client_top_edge(&s, scale)
-            })
-            .with_painted_group(&[Part::DocStrip, Part::DocTab], move || {
-                docstrip::parts(&docstrip::GLASS, s.mode, scale).into()
-            })
-            .with_text_color(
-                Part::DocTab,
-                State::Normal,
-                docstrip::glyph_ink(&docstrip::GLASS, s.mode),
-            )
-            .with_painted_group(&ribbon::PARTS, move || ribbon::parts(s.mode, scale))
-            .with_text_colors(ribbon::inks(s.mode))
+            st.with_painted(Part::ClientTopEdge, move || frame::client_top_edge(&s, scale))
+                .with_painted_group(&[Part::DocStrip, Part::DocTab], move || {
+                    docstrip::parts(&docstrip::GLASS, s.mode, scale).into()
+                })
+                .with_text_color(
+                    Part::DocTab,
+                    State::Normal,
+                    docstrip::glyph_ink(&docstrip::GLASS, s.mode),
+                )
+                .with_painted_group(&ribbon::PARTS, move || ribbon::parts(s.mode, scale))
+                .with_text_colors(ribbon::inks(s.mode))
         }
     }
 }
@@ -520,21 +480,13 @@ fn onyx_orb(
     scale: i32,
     scheme: Option<ColorScheme>,
 ) -> crate::style::Style {
-    let bar = if small_bar {
-        SMALL_TASKBAR_HEIGHT
-    } else {
-        BAR_HEIGHT
-    };
+    let bar = if small_bar { SMALL_TASKBAR_HEIGHT } else { BAR_HEIGHT };
     st.metrics.start_button_width = onyxorb::WIDTH;
     st.taskbar.orb_rise = Some(onyxorb::ORB_RISE);
     let (a, b) = (scheme.clone(), scheme.clone());
-    st.with_painted(Part::StartButton, move || {
-        onyxorb::orb(a.as_ref(), bar, scale)
-    })
-    .with_painted(Part::StartAbove, move || onyxorb::above(b.as_ref(), scale))
-    .with_painted(Part::StartDisc, move || {
-        onyxorb::disc(scheme.as_ref(), scale)
-    })
+    st.with_painted(Part::StartButton, move || onyxorb::orb(a.as_ref(), bar, scale))
+        .with_painted(Part::StartAbove, move || onyxorb::above(b.as_ref(), scale))
+        .with_painted(Part::StartDisc, move || onyxorb::disc(scheme.as_ref(), scale))
 }
 
 struct Kept<K, V> {
@@ -544,10 +496,7 @@ struct Kept<K, V> {
 
 impl<K: PartialEq, V: Clone> Kept<K, V> {
     const fn new(cap: usize) -> Self {
-        Kept {
-            cap,
-            entries: Vec::new(),
-        }
+        Kept { cap, entries: Vec::new() }
     }
 
     fn get_or_insert_with(&mut self, key: K, make: impl FnOnce() -> V) -> V {
@@ -636,10 +585,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
             corner: preview::GRID.corner,
             glyph_ink: (s.style == Style::Onyx).then_some(onyxshell::COMMAND_GLYPH_INK),
         },
-        lift: [
-            tint::lift(s, tint::Surface::Active),
-            tint::lift(s, tint::Surface::Inactive),
-        ],
+        lift: [tint::lift(s, tint::Surface::Active), tint::lift(s, tint::Surface::Inactive)],
         accent: accent(s, tint),
         see_through: s.see_through(),
     })
@@ -651,40 +597,20 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_chrome_colors(colors(Mode::Light))
     .with_text_color(Part::CheckBox, State::Disabled, greyed_choice_text(s.mode))
     .with_text_color(Part::Radio, State::Disabled, greyed_choice_text(s.mode))
-    .with_text_color(
-        Part::PushButton,
-        State::Disabled,
-        greyed_button_text(s.mode),
-    )
-    .with_text_color(
-        Part::EditBorder,
-        State::Disabled,
-        greyed_choice_text(s.mode),
-    )
+    .with_text_color(Part::PushButton, State::Disabled, greyed_button_text(s.mode))
+    .with_text_color(Part::EditBorder, State::Disabled, greyed_choice_text(s.mode))
     .with_text_color(Part::Tooltip, State::Normal, tooltip_ink(s.mode))
     .with_text_color(Part::CalcDigit, State::Normal, calc::key_ink(s.mode))
     .with_text_color(Part::CalcOperator, State::Normal, calc::key_ink(s.mode))
     .with_text_color(Part::CalcMemory, State::Normal, calc::key_ink(s.mode))
-    .with_text_color(
-        Part::CommandButton,
-        State::Normal,
-        command_ink(s.mode, commandbar::INK),
-    )
+    .with_text_color(Part::CommandButton, State::Normal, command_ink(s.mode, commandbar::INK))
     .with_text_color(
         Part::CommandButton,
         State::Disabled,
         command_ink(s.mode, commandbar::GREYED_INK),
     )
-    .with_text_color(
-        Part::CalendarBand,
-        State::Normal,
-        colors(s.mode).window_text,
-    )
-    .with_text_color(
-        Part::CalendarBand,
-        State::Disabled,
-        colors(s.mode).gray_text,
-    )
+    .with_text_color(Part::CalendarBand, State::Normal, colors(s.mode).window_text)
+    .with_text_color(Part::CalendarBand, State::Disabled, colors(s.mode).gray_text)
     .with_painted(Part::Caption, lazy(frame::caption))
     .with_painted(Part::MaxCaption, lazy(frame::max_caption))
     .with_painted(Part::FrameLeft, lazy(frame::frame_left))
@@ -695,10 +621,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
     .with_painted(Part::ClientGlass, lazy(frame::client_glass))
     .with_painted(Part::MaxClientGlass, lazy(frame::max_client_glass))
     .with_client_glass_edges(Arc::new(frame::client_glass_edges(s)))
-    .with_painted(
-        Part::GlassSeparator,
-        lazy(|_, d| toolbar::glass_separator(d)),
-    )
+    .with_painted(Part::GlassSeparator, lazy(|_, d| toolbar::glass_separator(d)))
     .with_painted(Part::CaptionGroup, lazy(buttons::caption_group))
     .with_painted(Part::MaxCaptionGroup, lazy(buttons::max_caption_group))
     .with_painted(Part::CloseButton, lazy(buttons::dialog_close))
@@ -710,61 +633,26 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         let s = *s;
         move |side| buttons::sided(&s, scale, side)
     })
-    .with_choice_side(move |side| {
-        controls::sided(side, side, scale)
-            .into_iter()
-            .map(ink)
-            .collect()
-    })
+    .with_choice_side(move |side| controls::sided(side, side, scale).into_iter().map(ink).collect())
     .with_painted(Part::Taskbar, lazy(|s, d| bar::taskbar(s, BAR_HEIGHT, d)))
     .with_painted(Part::StartButton, lazy(paint::start_button))
     .with_painted(Part::StartAbove, lazy(paint::start_above))
     .with_painted(Part::StartDisc, lazy(paint::start_disc))
-    .with_painted(
-        Part::TaskButton,
-        lazy(|s, d| taskbutton::buttons_with_attention(s, BUTTON, d)),
-    )
-    .with_painted(
-        Part::TaskStack,
-        lazy(|s, d| taskbutton::stacks(s, BUTTON, true, d)),
-    )
-    .with_painted(
-        Part::LabelRow,
-        lazy(|s, d| bar::label_row(s, BAR_HEIGHT, d)),
-    )
-    .with_painted(
-        Part::TaskLabel,
-        lazy(|s, d| taskbutton::label_with_attention(s, BAR_HEIGHT, d)),
-    )
+    .with_painted(Part::TaskButton, lazy(|s, d| taskbutton::buttons_with_attention(s, BUTTON, d)))
+    .with_painted(Part::TaskStack, lazy(|s, d| taskbutton::stacks(s, BUTTON, true, d)))
+    .with_painted(Part::LabelRow, lazy(|s, d| bar::label_row(s, BAR_HEIGHT, d)))
+    .with_painted(Part::TaskLabel, lazy(|s, d| taskbutton::label_with_attention(s, BAR_HEIGHT, d)))
     .with_painted(
         Part::TaskLabelEdge,
         lazy(|s, d| taskbutton::label_edges_with_attention(s, BAR_HEIGHT, d)),
     )
-    .with_painted(
-        Part::SlotEdge,
-        lazy(|s, d| bar::slot_edge(s, BAR_HEIGHT, d)),
-    )
-    .with_painted(
-        Part::SlotLight,
-        lazy(|_, d| bar::slot_light(ICON_BUTTON.0, d)),
-    )
+    .with_painted(Part::SlotEdge, lazy(|s, d| bar::slot_edge(s, BAR_HEIGHT, d)))
+    .with_painted(Part::SlotLight, lazy(|_, d| bar::slot_light(ICON_BUTTON.0, d)))
     .with_painted(Part::PagerLight, lazy(|_, d| bar::pager_light(d)))
-    .with_painted(
-        Part::SlotBand,
-        lazy(|s, d| bar::slot_band(s, BAR_HEIGHT, d)),
-    )
-    .with_painted(
-        Part::PagerTile,
-        lazy(|s, d| taskbutton::pager_tiles(s, BUTTON, d)),
-    )
-    .with_painted(
-        Part::TrayArea,
-        lazy(|s, d| bar::tray_area(s, BAR_HEIGHT, d)),
-    )
-    .with_painted(
-        Part::ShowDesktop,
-        lazy(|s, d| bar::show_desktop(s, BAR_HEIGHT, d)),
-    )
+    .with_painted(Part::SlotBand, lazy(|s, d| bar::slot_band(s, BAR_HEIGHT, d)))
+    .with_painted(Part::PagerTile, lazy(|s, d| taskbutton::pager_tiles(s, BUTTON, d)))
+    .with_painted(Part::TrayArea, lazy(|s, d| bar::tray_area(s, BAR_HEIGHT, d)))
+    .with_painted(Part::ShowDesktop, lazy(|s, d| bar::show_desktop(s, BAR_HEIGHT, d)))
     .with_task_glow(paint::task_glow(s))
     .with_start_bloom(orb::bloom)
     .with_clock_face(clock::painter(s.mode))
@@ -803,9 +691,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         });
     let style = navrow::glass_painters()
         .into_iter()
-        .fold(style, |st, (part, paint)| {
-            st.with_painted(part, move || paint(tint, scale))
-        })
+        .fold(style, |st, (part, paint)| st.with_painted(part, move || paint(tint, scale)))
         .with_painted(Part::SlideShow, move || {
             picturebar::slide_show(|st| navrow::orb_inks(tint, st), scale)
         });
@@ -827,9 +713,7 @@ fn build_at(s: &Settings, scale: i32) -> crate::style::Style {
         });
     bars::parts()
         .into_iter()
-        .fold(style, |st, (part, paint)| {
-            st.with_painted(part, move || ink((part, paint(scale))).1)
-        })
+        .fold(style, |st, (part, paint)| st.with_painted(part, move || ink((part, paint(scale))).1))
         .with_combo_edit_border()
         .with_group_label(sheet::GROUP_LABEL)
         .with_smooth_progress()
@@ -865,18 +749,8 @@ type Group = (&'static [Part], fn(i32) -> Vec<(Part, PartImage)>);
 
 /// Each group is painted the first time one of its parts is drawn.
 const GROUPS: [Group; 14] = [
-    (&[Part::CheckBox, Part::Radio], |d| {
-        controls::parts(d).into()
-    }),
-    (
-        &[
-            Part::PushButton,
-            Part::GroupBox,
-            Part::TabItem,
-            Part::TabPane,
-        ],
-        |d| sheet::parts(d).into(),
-    ),
+    (&[Part::CheckBox, Part::Radio], |d| controls::parts(d).into()),
+    (&[Part::PushButton, Part::GroupBox, Part::TabItem, Part::TabPane], |d| sheet::parts(d).into()),
     (
         &[
             Part::ScrollArrowUp,
@@ -902,18 +776,10 @@ const GROUPS: [Group; 14] = [
         ],
         |d| header::parts(d).into(),
     ),
-    (&[Part::StatusBar, Part::StatusPane, Part::SizeBox], |d| {
-        statusbar::parts(d).into()
+    (&[Part::StatusBar, Part::StatusPane, Part::SizeBox], |d| statusbar::parts(d).into()),
+    (&[Part::Tooltip, Part::CalendarBand, Part::PlacesBar, Part::CalendarFrame], |d| {
+        popups::parts(d).into()
     }),
-    (
-        &[
-            Part::Tooltip,
-            Part::CalendarBand,
-            Part::PlacesBar,
-            Part::CalendarFrame,
-        ],
-        |d| popups::parts(d).into(),
-    ),
     (
         &[
             Part::ToolbarButton,
@@ -939,10 +805,7 @@ const GROUPS: [Group; 14] = [
     (&[Part::BalloonClose], |d| balloon::parts(d).into()),
     (&[Part::GlassTab], |d| doctab::parts(d).into()),
     (&calc::PARTS, |d| calc::parts(d).into()),
-    (
-        &[Part::CommandBar, Part::CommandButton, Part::CommandHelp],
-        |d| commandbar::parts(d).into(),
-    ),
+    (&[Part::CommandBar, Part::CommandButton, Part::CommandHelp], |d| commandbar::parts(d).into()),
     (
         &[
             Part::PictureStrip,
@@ -953,15 +816,9 @@ const GROUPS: [Group; 14] = [
         ],
         |d| picturebar::parts(d).into(),
     ),
-    (
-        &[
-            Part::CalendarToday,
-            Part::CalendarDay,
-            Part::CalendarPrev,
-            Part::CalendarNext,
-        ],
-        |d| flyouts::parts(d).into(),
-    ),
+    (&[Part::CalendarToday, Part::CalendarDay, Part::CalendarPrev, Part::CalendarNext], |d| {
+        flyouts::parts(d).into()
+    }),
 ];
 
 /// Washes over the glass, white under dark titles and black under light ones, so a title keeps its
@@ -971,11 +828,7 @@ fn caption_tabs(ink: [Color; 2]) -> crate::style::CaptionTabLook {
     let black = Color::rgb(0, 0, 0);
     let c = ink[0];
     let light = u32::from(c.r) + u32::from(c.g) + u32::from(c.b) > 3 * 0x80;
-    let (wash, line) = if light {
-        (black, white)
-    } else {
-        (white, black)
-    };
+    let (wash, line) = if light { (black, white) } else { (white, black) };
     crate::style::CaptionTabLook {
         radius: 3,
         selected: (wash, if light { 0x60 } else { 0x80 }),
@@ -1195,16 +1048,8 @@ fn metrics() -> Metrics {
 pub const CAPTION_GROUP: CaptionGroup = CaptionGroup {
     widths: [30, 28, 49],
     divider: 1,
-    restored: GroupPlace {
-        right: 6,
-        top: 1,
-        height: 20,
-    },
-    maximized: GroupPlace {
-        right: 2,
-        top: 0,
-        height: 19,
-    },
+    restored: GroupPlace { right: 6, top: 1, height: 20 },
+    maximized: GroupPlace { right: 2, top: 0, height: 19 },
 };
 
 /// Restored, then maximized, where the band loses the left border and 4 rows of the top.
@@ -1215,10 +1060,8 @@ pub const CAPTION_TITLE: CaptionTitle = CaptionTitle {
     glow: Some(paint::TITLE_GLOW),
 };
 
-pub const CAPTION_TITLE_DARK: CaptionTitle = CaptionTitle {
-    glow: Some(paint::TITLE_GLOW_DARK),
-    ..CAPTION_TITLE
-};
+pub const CAPTION_TITLE_DARK: CaptionTitle =
+    CaptionTitle { glow: Some(paint::TITLE_GLOW_DARK), ..CAPTION_TITLE };
 
 /// The caption title's ink, focused and not, and its placement and glow, by how bright the glass
 /// is. Unfocused white is greyed a little, so it still reads over that window's paler glass.
@@ -1226,10 +1069,7 @@ pub fn caption_ink(material: Material, mode: Mode) -> ([Color; 2], CaptionTitle)
     if light_glass(material, mode) {
         ([Color::rgb(0, 0, 0); 2], CAPTION_TITLE)
     } else {
-        (
-            [Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0xDE, 0xDF, 0xDF)],
-            CAPTION_TITLE_DARK,
-        )
+        ([Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0xDE, 0xDF, 0xDF)], CAPTION_TITLE_DARK)
     }
 }
 
@@ -1269,20 +1109,14 @@ pub const FACES: [&str; 3] = ["Segoe UI", "Selawik", "Noto Sans"];
 /// and x-height.
 pub fn text_font() -> FontConfig {
     FontConfig {
-        face_scale: ["Noto Sans", "DejaVu Sans"]
-            .map(|f| (f.to_string(), [11, 12]))
-            .to_vec(),
+        face_scale: ["Noto Sans", "DejaVu Sans"].map(|f| (f.to_string(), [11, 12])).to_vec(),
         ..caption_text([Color::rgb(0, 0, 0); 2]).font()
     }
 }
 
 fn caption_text([color, inactive]: [Color; 2]) -> TextSpec {
     TextSpec {
-        family: FACES
-            .iter()
-            .chain(&["DejaVu Sans"])
-            .map(|f| f.to_string())
-            .collect(),
+        family: FACES.iter().chain(&["DejaVu Sans"]).map(|f| f.to_string()).collect(),
         size_px: 12,
         family_sizes: Vec::new(),
         bold: false,
@@ -1330,12 +1164,8 @@ fn taskbar_shape() -> TaskbarShape {
 }
 
 /// The buttons abut, sharing the dark line between them.
-pub const LABELLED: LabelledButton = LabelledButton {
-    gap: 0,
-    icon_x: 10,
-    icon_box: 32,
-    text_x: 46,
-};
+pub const LABELLED: LabelledButton =
+    LabelledButton { gap: 0, icon_x: 10, icon_box: 32, text_x: 46 };
 
 /// Of the bar with large icons.
 pub const BAR_HEIGHT: i32 = 40;
@@ -1351,20 +1181,10 @@ pub const SMALL_TASKBAR_HEIGHT: i32 = 30;
 /// Width and pitch.
 pub const SMALL_ICON_BUTTON: (i32, i32) = (44, 46);
 /// The 40 px bar's orb: its disc stays inside the bar, only its lit glow reaches above.
-pub const ORB_RISE: OrbRise = OrbRise {
-    rise: 0,
-    diameter: 36,
-    reach: 6,
-    see_through: true,
-};
+pub const ORB_RISE: OrbRise = OrbRise { rise: 0, diameter: 36, reach: 6, see_through: true };
 
 /// The small bar's orb: the disc stands over the bar and its bottom row runs off the bar's foot.
-pub const SMALL_ORB_RISE: OrbRise = OrbRise {
-    rise: 5,
-    diameter: 36,
-    reach: 13,
-    see_through: true,
-};
+pub const SMALL_ORB_RISE: OrbRise = OrbRise { rise: 5, diameter: 36, reach: 13, see_through: true };
 
 #[cfg(test)]
 mod tests {
@@ -1423,20 +1243,11 @@ mod tests {
             crate::backdrop::Dim::NONE,
             "black labels keep the backdrop"
         );
-        assert_eq!(
-            tint::lift(&sun(30), bar).dim,
-            tint::LABEL_DIM,
-            "white ones dim it"
-        );
+        assert_eq!(tint::lift(&sun(30), bar).dim, tint::LABEL_DIM, "white ones dim it");
         for w in SWATCHES {
             for intensity in (0..=100).step_by(5) {
                 for material in Material::ALL {
-                    let s = Settings {
-                        color: w.color,
-                        intensity,
-                        material,
-                        ..Settings::default()
-                    };
+                    let s = Settings { color: w.color, intensity, material, ..Settings::default() };
                     let what = format!("{} at {intensity} {material:?}", w.name);
                     let px = tint::Recolour::new(&s, bar).px(bar.plain_px());
                     let over_black = Color::rgb((px >> 16) as u8, (px >> 8) as u8, px as u8);
@@ -1448,10 +1259,7 @@ mod tests {
     }
 
     fn dark_settings() -> Settings {
-        Settings {
-            mode: Mode::Dark,
-            ..Settings::default()
-        }
+        Settings { mode: Mode::Dark, ..Settings::default() }
     }
 
     #[test]
@@ -1480,10 +1288,7 @@ mod tests {
             let cs = colors(mode);
             assert_eq!(cs.hot_light, link, "{mode:?}");
             let (a, b) = (cs.hot_light, cs.button_face);
-            let d =
-                a.r.abs_diff(b.r)
-                    .max(a.g.abs_diff(b.g))
-                    .max(a.b.abs_diff(b.b));
+            let d = a.r.abs_diff(b.r).max(a.g.abs_diff(b.g)).max(a.b.abs_diff(b.b));
             assert!(d >= 96, "{mode:?}: the link stands {d} off the face");
         }
     }
@@ -1502,41 +1307,24 @@ mod tests {
             "the dark window is white remapped"
         );
         assert_eq!(cs.window_text, DARK_TEXT);
-        assert_eq!(
-            cs.hilight,
-            Color::rgb(0x1A, 0x6E, 0xE0),
-            "the selection stays 1A6EE0"
-        );
+        assert_eq!(cs.hilight, Color::rgb(0x1A, 0x6E, 0xE0), "the selection stays 1A6EE0");
     }
 
     #[test]
     fn dark_glass_has_its_face_window_and_button() {
         let st = style(&dark_settings());
-        assert_eq!(
-            st.colors.button_face,
-            Color::rgb(0x29, 0x29, 0x29),
-            "the dark face is 292929"
-        );
-        assert_eq!(
-            st.colors.window,
-            Color::rgb(0x35, 0x35, 0x35),
-            "the dark window is 353535"
-        );
+        assert_eq!(st.colors.button_face, Color::rgb(0x29, 0x29, 0x29), "the dark face is 292929");
+        assert_eq!(st.colors.window, Color::rgb(0x35, 0x35, 0x35), "the dark window is 353535");
         let button = st.part(Part::PushButton).unwrap();
         let f = button.frame(State::Normal);
         let centre = button.atlas.get(f.x + f.width / 2, f.y + f.height / 2);
-        assert_eq!(
-            centre, 0xFF1D_1C1D,
-            "a normal push button's centre is 1C1C1C, its lower gloss"
-        );
+        assert_eq!(centre, 0xFF1D_1C1D, "a normal push button's centre is 1C1C1C, its lower gloss");
     }
 
     #[test]
     fn each_group_paints_exactly_the_parts_it_names() {
         let start = |d| startpanel::parts(&Settings::default(), d);
-        let groups = GROUPS
-            .into_iter()
-            .chain([(&startpanel::PARTS[..], start as fn(i32) -> _)]);
+        let groups = GROUPS.into_iter().chain([(&startpanel::PARTS[..], start as fn(i32) -> _)]);
         for (names, paint) in groups {
             let painted: Vec<Part> = paint(1).into_iter().map(|(p, _)| p).collect();
             assert_eq!(painted.len(), names.len(), "{names:?}");
@@ -1568,14 +1356,8 @@ mod tests {
                 )
             });
         for part in controls {
-            let want: Vec<u32> = light
-                .part(part)
-                .unwrap()
-                .atlas
-                .pixels
-                .iter()
-                .map(|&p| dark::remap_px(p))
-                .collect();
+            let want: Vec<u32> =
+                light.part(part).unwrap().atlas.pixels.iter().map(|&p| dark::remap_px(p)).collect();
             assert_eq!(
                 dimmed.part(part).unwrap().atlas.pixels,
                 want,
@@ -1607,11 +1389,7 @@ mod tests {
         assert_eq!(st.caption_text.color, Color::rgb(0xFF, 0xFF, 0xFF));
         assert_eq!(st.caption_text.inactive, Color::rgb(0xDE, 0xDF, 0xDF));
         let glow = st.caption_title.glow.expect("and an edge");
-        assert_eq!(
-            glow.color,
-            Color::rgb(0, 0, 0),
-            "the dark title's edge is black"
-        );
+        assert_eq!(glow.color, Color::rgb(0, 0, 0), "the dark title's edge is black");
         assert_eq!((glow.reach)(1), 3, "and reaches 3 px past the text");
     }
 
@@ -1619,11 +1397,7 @@ mod tests {
     fn labels_on_dark_glass_get_a_black_halo_and_on_light_glass_a_white_glow() {
         let white = Color::rgb(0xFF, 0xFF, 0xFF);
         for material in [Material::Frosted, Material::Molten] {
-            assert_eq!(
-                label_glow(material, Mode::Light).color,
-                white,
-                "{material:?}"
-            );
+            assert_eq!(label_glow(material, Mode::Light).color, white, "{material:?}");
         }
         for (material, mode) in [
             (Material::Smoked, Mode::Light),
@@ -1643,10 +1417,7 @@ mod tests {
         use crate::frame::{Chrome, FrameGeometry, FrameState, Glow};
         use crate::raster::Canvas;
         use crate::text::TextRenderer;
-        let s = Settings {
-            material: Material::Smoked,
-            ..Settings::default()
-        };
+        let s = Settings { material: Material::Smoked, ..Settings::default() };
         let theme = crate::interfaces::theme_with(
             crate::interface::Interface::Glass,
             crate::blue::Variant::default(),
@@ -1687,11 +1458,7 @@ mod tests {
         let (dark, bright) = (mean(&l[..tenth]), mean(&l[l.len() - tenth..]));
         let lin = |v: f64| {
             let c = v / 255.0;
-            if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            }
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
         };
         ((lin(bright) + 0.05) / (lin(dark) + 0.05), bright)
     }
@@ -1700,10 +1467,7 @@ mod tests {
     fn an_unfocused_smoked_title_reads_over_a_white_backdrop() {
         let (focused, focused_ink) = smoked_title_over_white(true);
         let (unfocused, unfocused_ink) = smoked_title_over_white(false);
-        assert!(
-            focused > 10.0,
-            "the focused title stands 10:1 over its edge, got {focused:.2}"
-        );
+        assert!(focused > 10.0, "the focused title stands 10:1 over its edge, got {focused:.2}");
         assert!(
             unfocused > 8.5,
             "the unfocused title stands 8.5:1 over its edge, got {unfocused:.2}"
@@ -1717,10 +1481,8 @@ mod tests {
     #[test]
     fn the_caption_ink_follows_how_bright_the_glass_is() {
         let black = ([Color::rgb(0, 0, 0); 2], CAPTION_TITLE);
-        let white = (
-            [Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0xDE, 0xDF, 0xDF)],
-            CAPTION_TITLE_DARK,
-        );
+        let white =
+            ([Color::rgb(0xFF, 0xFF, 0xFF), Color::rgb(0xDE, 0xDF, 0xDF)], CAPTION_TITLE_DARK);
         for (material, mode, want, ink) in [
             (Material::Frosted, Mode::Light, &black, "black"),
             (Material::Frosted, Mode::Dark, &white, "white"),
@@ -1736,11 +1498,7 @@ mod tests {
                 want.1.glow.map(|g| g.color),
                 "{material:?} {mode:?}: the {ink} title's glow"
             );
-            let st = style(&Settings {
-                material,
-                mode,
-                ..Settings::default()
-            });
+            let st = style(&Settings { material, mode, ..Settings::default() });
             assert_eq!(
                 [st.caption_text.color, st.caption_text.inactive],
                 want.0,
@@ -1755,11 +1513,7 @@ mod tests {
             assert_eq!(Mode::parse(m.as_str()), Some(m), "{m:?} round-trips");
         }
         assert_eq!(Mode::default(), Mode::Light, "light is the default");
-        assert_eq!(
-            Settings::default().mode,
-            Mode::Light,
-            "the default glass is light"
-        );
+        assert_eq!(Settings::default().mode, Mode::Light, "the default glass is light");
         assert_eq!(Mode::parse("Dark"), None, "the spelling is lower case");
     }
 
@@ -1774,11 +1528,7 @@ mod tests {
         let d = Settings::default();
         assert_eq!(d.material, Material::Frosted, "Frosted is the default");
         assert_eq!(d.frame, Frame::Rounded, "Rounded is the default");
-        assert_eq!(
-            Material::parse("Smoked"),
-            None,
-            "the spelling is lower case"
-        );
+        assert_eq!(Material::parse("Smoked"), None, "the spelling is lower case");
     }
 
     #[test]
@@ -1788,32 +1538,17 @@ mod tests {
         for i in 0..8 {
             kept.get_or_insert_with(i, || i * 10);
         }
-        assert_eq!(
-            kept.get_or_insert_with(0, || 99),
-            0,
-            "a kept value is reused"
-        );
+        assert_eq!(kept.get_or_insert_with(0, || 99), 0, "a kept value is reused");
         kept.get_or_insert_with(8, || 80);
         assert_eq!(kept.entries.len(), 8, "the cache stays at its cap");
-        assert_eq!(
-            kept.get_or_insert_with(0, || 99),
-            0,
-            "the one just used stays"
-        );
-        assert_eq!(
-            kept.get_or_insert_with(1, || 11),
-            11,
-            "the least recently used went"
-        );
+        assert_eq!(kept.get_or_insert_with(0, || 99), 0, "the one just used stays");
+        assert_eq!(kept.get_or_insert_with(1, || 11), 11, "the least recently used went");
         assert_eq!(kept.entries.len(), 8, "the cache stays at its cap");
     }
 
     #[test]
     fn a_change_drops_the_styles_nothing_draws_with() {
-        let of = |n| Settings {
-            color: Color::rgb(n, 0, 0),
-            ..Settings::default()
-        };
+        let of = |n| Settings { color: Color::rgb(n, 0, 0), ..Settings::default() };
         let mut kept = Kept::new(STYLES_KEPT);
         let mut ask = |s: Settings, small| {
             kept.get_or_insert_with((style_key(&s), small), || Arc::new((s.color.r, small)))
@@ -1854,46 +1589,18 @@ mod tests {
     #[test]
     fn glass_dialogs_have_their_own_face_shadow_and_selection() {
         let cs = &style(&Settings::default()).colors;
-        assert_eq!(
-            cs.button_face,
-            Color::rgb(0xEF, 0xEE, 0xEF),
-            "the face is EFEEEF"
-        );
+        assert_eq!(cs.button_face, Color::rgb(0xEF, 0xEE, 0xEF), "the face is EFEEEF");
         assert_eq!(
             cs.button_light,
             Color::rgb(0xEF, 0xEE, 0xEF),
             "the 3D light line is the face, EFEEEF"
         );
-        assert_eq!(
-            cs.menu,
-            Color::rgb(0xEF, 0xEE, 0xEF),
-            "menus are the face, EFEEEF"
-        );
-        assert_eq!(
-            cs.button_shadow,
-            Color::rgb(0x9D, 0x9E, 0x9E),
-            "the shadow is 9D9E9E"
-        );
-        assert_eq!(
-            cs.button_hilight,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            "the highlight is FFFFFF"
-        );
-        assert_eq!(
-            cs.hilight,
-            Color::rgb(0x1A, 0x6E, 0xE0),
-            "the selection is 1A6EE0"
-        );
-        assert_eq!(
-            cs.window,
-            Color::rgb(0xFF, 0xFF, 0xFF),
-            "the window is FFFFFF"
-        );
-        assert_eq!(
-            cs.background,
-            ColorScheme::default().background,
-            "the rest stay Standard's"
-        );
+        assert_eq!(cs.menu, Color::rgb(0xEF, 0xEE, 0xEF), "menus are the face, EFEEEF");
+        assert_eq!(cs.button_shadow, Color::rgb(0x9D, 0x9E, 0x9E), "the shadow is 9D9E9E");
+        assert_eq!(cs.button_hilight, Color::rgb(0xFF, 0xFF, 0xFF), "the highlight is FFFFFF");
+        assert_eq!(cs.hilight, Color::rgb(0x1A, 0x6E, 0xE0), "the selection is 1A6EE0");
+        assert_eq!(cs.window, Color::rgb(0xFF, 0xFF, 0xFF), "the window is FFFFFF");
+        assert_eq!(cs.background, ColorScheme::default().background, "the rest stay Standard's");
     }
 
     #[test]
@@ -1959,10 +1666,7 @@ mod tests {
     #[test]
     fn glass_has_a_check_box_and_a_radio_part() {
         let s = style(&Settings::default());
-        assert!(
-            s.part(Part::CheckBox).is_some(),
-            "Glass has a check box part"
-        );
+        assert!(s.part(Part::CheckBox).is_some(), "Glass has a check box part");
         assert!(s.part(Part::Radio).is_some(), "Glass has a radio part");
         assert_eq!(
             s.text_color(Part::PushButton, State::Disabled),
@@ -2047,11 +1751,7 @@ mod tests {
         // Pixels, not pointers, as above.
         assert_eq!(
             small.part(Part::Caption).unwrap().atlas.pixels,
-            small_bar_style(&s)
-                .part(Part::Caption)
-                .unwrap()
-                .atlas
-                .pixels,
+            small_bar_style(&s).part(Part::Caption).unwrap().atlas.pixels,
             "the small bar's style is built once"
         );
         for part in [Part::Caption, Part::FrameLeft, Part::FrameBottom] {
@@ -2109,11 +1809,7 @@ mod tests {
         );
         assert_eq!(l.clock, Rect::new(1920 - 2 - 67, 0, 67, 40), "the clock");
         assert_eq!(l.notification.right(), 1920, "the tray runs to the edge");
-        assert_eq!(
-            s.taskbar.clock_baselines(40).map(|c| c.baselines),
-            Some([17, 34]),
-            "two lines"
-        );
+        assert_eq!(s.taskbar.clock_baselines(40).map(|c| c.baselines), Some([17, 34]), "two lines");
         assert_eq!(s.taskbar.clock_baselines(30), None, "one on a 30 px bar");
         assert!(s.taskbar.orb, "Start is an orb");
     }
@@ -2121,14 +1817,8 @@ mod tests {
     #[test]
     fn onyxs_orb_stands_4_px_over_either_bar_and_takes_the_screen_corner() {
         use crate::taskbar::{Edge, TaskbarCounts, TaskbarHit, TaskbarLayout};
-        let onyx = Settings {
-            style: Style::Onyx,
-            ..Settings::default()
-        };
-        let counts = TaskbarCounts {
-            tasks: 2,
-            ..TaskbarCounts::default()
-        };
+        let onyx = Settings { style: Style::Onyx, ..Settings::default() };
+        let counts = TaskbarCounts { tasks: 2, ..TaskbarCounts::default() };
         let layout = |s: &crate::style::Style, h| {
             let mut m = style(&onyx).metrics.clone();
             m.taskbar_height = h;
@@ -2155,11 +1845,7 @@ mod tests {
         let top = layout(&small_bar_style(&onyx), 30).on_edge(Edge::Top);
         assert_eq!(top.hit(0, 0), TaskbarHit::Start, "a top bar's corner");
         let glass = small_bar_style(&Settings::default());
-        assert_eq!(
-            glass.taskbar.orb_rise,
-            Some(SMALL_ORB_RISE),
-            "Glass keeps its orb"
-        );
+        assert_eq!(glass.taskbar.orb_rise, Some(SMALL_ORB_RISE), "Glass keeps its orb");
         assert_eq!(glass.metrics.start_button_width, 54);
     }
 

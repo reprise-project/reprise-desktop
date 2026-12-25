@@ -28,18 +28,12 @@ fn picture(scale: i32) -> Canvas {
 
 fn icon() -> Rc<Canvas> {
     let mut c = Canvas::new(ICON_PX as u32, ICON_PX as u32);
-    c.fill_rect(
-        Rect::new(8, 4, 32, 40),
-        crate::theme::Color::rgb(0x30, 0x60, 0xC0),
-    );
+    c.fill_rect(Rect::new(8, 4, 32, 40), crate::theme::Color::rgb(0x30, 0x60, 0xC0));
     Rc::new(c)
 }
 
 fn metrics(theme: &Theme) -> Metrics {
-    let mut m = Metrics {
-        bars_always: false,
-        ..Metrics::default()
-    };
+    let mut m = Metrics { bars_always: false, ..Metrics::default() };
     m.follow_look(&theme.look.controls_at_100());
     m
 }
@@ -48,11 +42,7 @@ fn metrics(theme: &Theme) -> Metrics {
 fn types_route_to_picture_text_font_or_a_sniff() {
     assert_eq!(route(Some("image/png")), Route::Picture);
     assert_eq!(route(Some("image/jpeg")), Route::Picture);
-    assert_eq!(
-        route(Some("image/svg+xml")),
-        Route::Text,
-        "SVG is text no decoder reads"
-    );
+    assert_eq!(route(Some("image/svg+xml")), Route::Text, "SVG is text no decoder reads");
     assert_eq!(route(Some("text/plain")), Route::Text);
     assert_eq!(route(Some("text/x-rust")), Route::Text);
     assert_eq!(route(Some("application/json")), Route::Text);
@@ -70,10 +60,7 @@ fn types_route_to_picture_text_font_or_a_sniff() {
 fn a_sniff_takes_utf8_without_nul_and_forgives_a_cut_last_character() {
     assert!(looks_text(b"fn main() {}\n"));
     assert!(looks_text("caf\u{e9}".as_bytes()));
-    assert!(
-        looks_text(&"caf\u{e9}".as_bytes()[..4]),
-        "the read cut the é in two"
-    );
+    assert!(looks_text(&"caf\u{e9}".as_bytes()[..4]), "the read cut the é in two");
     assert!(!looks_text(b"PK\x03\x04\0\0"));
     assert!(!looks_text(b"\xff\xfe a"));
     assert!(looks_text(b""));
@@ -97,11 +84,7 @@ fn space_and_escape_close_enter_opens_and_the_arrows_step() {
     assert_eq!(key(keysym::PAGE_UP, false, false), Action::Page(-1));
     assert_eq!(key(keysym::END, true, false), Action::Page(i64::MAX / 2));
     assert_eq!(key(keysym::LEFT, true, false), Action::None);
-    assert_eq!(
-        key(keysym::RETURN, false, true),
-        Action::None,
-        "Alt+Enter is not Open"
-    );
+    assert_eq!(key(keysym::RETURN, false, true), Action::None, "Alt+Enter is not Open");
     assert_eq!(key('a' as u32, false, false), Action::None);
     assert_eq!(key('c' as u32, true, false), Action::Copy);
     assert_eq!(key('a' as u32, true, false), Action::SelectAll);
@@ -127,32 +110,16 @@ fn pane_with_selection(c: &mut Canvas, preedit: Option<crate::textedit::Preedit>
     qv.set_body(Body::Text(MultiEdit::new("alpha beta\ngamma")));
     qv.select_all();
     c.set_preedit(preedit);
-    draw_pane(
-        c,
-        &theme.paint(),
-        &text,
-        11,
-        &text,
-        &m,
-        &qv,
-        Rect::new(0, 0, 200, 120),
-    );
+    draw_pane(c, &theme.paint(), &text, 11, &text, &m, &qv, Rect::new(0, 0, 200, 120));
 }
 
 #[test]
 fn the_preview_text_takes_no_preedit_and_reports_no_spot() {
     let mut plain = Canvas::new(200, 120);
     pane_with_selection(&mut plain, None);
-    assert_eq!(
-        plain.take_spot(),
-        None,
-        "the input method stays off the preview"
-    );
+    assert_eq!(plain.take_spot(), None, "the input method stays off the preview");
     let mut composing = Canvas::new(200, 120);
-    pane_with_selection(
-        &mut composing,
-        crate::textedit::Preedit::new("hao".into(), 3, 3),
-    );
+    pane_with_selection(&mut composing, crate::textedit::Preedit::new("hao".into(), 3, 3));
     assert_eq!(composing.take_spot(), None);
     assert!(
         composing.pixels == plain.pixels,
@@ -180,41 +147,22 @@ fn a_focused_field_keeps_its_spot_when_the_pane_draws_after_it() {
     let mut alone = c.clone();
     let want = alone.take_spot().expect("a focused field reports");
     pane_with_selection(&mut c, None);
-    assert_eq!(
-        c.take_spot(),
-        Some(want),
-        "the field's spot, not the pane's"
-    );
+    assert_eq!(c.take_spot(), Some(want), "the field's spot, not the pane's");
 }
 
 #[test]
 fn the_window_fits_its_body_inside_the_work_areas_share() {
     let text = TextRenderer::stub(13, |_| 8);
-    let m = Metrics {
-        line_h: 13,
-        bar: 16,
-        ..Metrics::default()
-    };
+    let m = Metrics { line_h: 13, bar: 16, ..Metrics::default() };
     let mut qv = FilePreview::new(facts(), None);
     assert_eq!(qv.size(&text, &m, (1344, 756)), CARD);
 
     qv.set_body(Body::Picture(picture(1)));
-    assert_eq!(
-        qv.size(&text, &m, (1344, 756)),
-        MIN_PICTURE,
-        "a small one held to the least"
-    );
+    assert_eq!(qv.size(&text, &m, (1344, 756)), MIN_PICTURE, "a small one held to the least");
     qv.set_body(Body::Picture(Canvas::new(400, 300)));
-    assert_eq!(
-        qv.size(&text, &m, (1344, 756)),
-        (400 + 2 * PAD, 300 + 2 * PAD)
-    );
+    assert_eq!(qv.size(&text, &m, (1344, 756)), (400 + 2 * PAD, 300 + 2 * PAD));
     qv.set_body(Body::Picture(Canvas::new(2000, 1500)));
-    assert_eq!(
-        qv.size(&text, &m, (1344, 756)),
-        (1344, 756),
-        "held to the share"
-    );
+    assert_eq!(qv.size(&text, &m, (1344, 756)), (1344, 756), "held to the share");
 
     qv.set_body(Body::Text(MultiEdit::new("a\nb")));
     let w = TEXT_COLS * 8 + 6 + 16 + 2 * PAD;
@@ -226,10 +174,7 @@ fn the_window_fits_its_body_inside_the_work_areas_share() {
 #[test]
 fn a_picture_centres_and_shrinks_into_a_smaller_window() {
     let pic = picture(1);
-    assert_eq!(
-        picture_rect(&pic, Rect::new(0, 0, 200, 120)),
-        Rect::new(40, 20, 120, 80)
-    );
+    assert_eq!(picture_rect(&pic, Rect::new(0, 0, 200, 120)), Rect::new(40, 20, 120, 80));
     assert_eq!(
         picture_rect(&pic, Rect::new(0, 0, 76, 200)),
         Rect::new(8, 80, 60, 40),
@@ -240,11 +185,7 @@ fn a_picture_centres_and_shrinks_into_a_smaller_window() {
 #[test]
 fn text_scrolls_by_wheel_page_and_end_but_a_picture_does_not() {
     let text = TextRenderer::stub(13, |_| 8);
-    let m = Metrics {
-        line_h: 13,
-        bars_always: false,
-        ..Metrics::default()
-    };
+    let m = Metrics { line_h: 13, bars_always: false, ..Metrics::default() };
     let r = Rect::new(0, 0, 400, 13 * 10 + 6 + 2 * PAD);
     let doc: Vec<String> = (0..100).map(|i| format!("line {i}")).collect();
     let mut qv = FilePreview::new(facts(), None);
@@ -268,11 +209,7 @@ fn text_scrolls_by_wheel_page_and_end_but_a_picture_does_not() {
 #[test]
 fn a_drag_over_the_text_selects_it_and_the_release_offers_it_once() {
     let text = TextRenderer::stub(13, |_| 8);
-    let m = Metrics {
-        line_h: 13,
-        bars_always: false,
-        ..Metrics::default()
-    };
+    let m = Metrics { line_h: 13, bars_always: false, ..Metrics::default() };
     let r = Rect::new(0, 0, 400, 13 * 10 + 6 + 2 * PAD);
     let mut qv = FilePreview::new(facts(), None);
     qv.set_body(Body::Text(MultiEdit::new("alpha beta\ngamma")));
@@ -284,10 +221,7 @@ fn a_drag_over_the_text_selects_it_and_the_release_offers_it_once() {
     assert!(qv.motion(at(3, 1), &text, &m, r));
     assert_eq!(qv.copy().as_deref(), Some("beta\ngam"));
     assert_eq!(qv.release().as_deref(), Some("beta\ngam"));
-    assert!(
-        !qv.motion(at(0, 0), &text, &m, r),
-        "the release ends the drag"
-    );
+    assert!(!qv.motion(at(0, 0), &text, &m, r), "the release ends the drag");
     assert_eq!(qv.release(), None, "offered once");
 
     assert!(qv.press(at(10, 0), true, &text, &m, r), "Shift extends");
@@ -300,11 +234,9 @@ fn the_preview_is_pinned_per_interface_body_and_scale() {
     let text = TextRenderer::load(&FontConfig::default());
     let doc = "fn main() {\n    println!(\"Reprise\");\n}\n\n// a second paragraph\tand a tab";
     let mut got = Vec::new();
-    for (name, i) in [
-        ("classic", Interface::Classic),
-        ("blue", Interface::Blue),
-        ("glass", Interface::Glass),
-    ] {
+    for (name, i) in
+        [("classic", Interface::Classic), ("blue", Interface::Blue), ("glass", Interface::Glass)]
+    {
         let mut theme = theme_for(i);
         let m = metrics(&theme);
         for s in [1, 2] {
@@ -348,23 +280,11 @@ fn the_picture_lands_centred_and_the_card_draws_its_icon() {
     let mut c = Canvas::new(200, 120);
     draw(&mut c, &p, &text, 11, &text, &m, &qv, r);
     assert_eq!(c.get(40, 20), picture(1).get(0, 0), "the picture's corner");
-    assert_eq!(
-        c.get(39, 20) | 0xFF00_0000,
-        p.cs.button_face.argb() | 0xFF00_0000
-    );
+    assert_eq!(c.get(39, 20) | 0xFF00_0000, p.cs.button_face.argb() | 0xFF00_0000);
 
     qv.set_body(Body::Card);
     let mut c = Canvas::new(CARD.0 as u32, CARD.1 as u32);
-    draw(
-        &mut c,
-        &p,
-        &text,
-        11,
-        &text,
-        &m,
-        &qv,
-        Rect::new(0, 0, CARD.0, CARD.1),
-    );
+    draw(&mut c, &p, &text, 11, &text, &m, &qv, Rect::new(0, 0, CARD.0, CARD.1));
     let (at, _) = card_layout(Rect::new(0, 0, CARD.0, CARD.1), 4);
     assert_eq!(c.get(at.x + 20, at.y + 20), icon().get(20, 20));
 }
@@ -389,12 +309,7 @@ fn the_card_names_the_file_and_each_fact_to_a_reader() {
         .collect();
     assert_eq!(
         values,
-        [
-            "Report & notes.dat",
-            "Type: DAT File",
-            "Size: 12.0 KB",
-            "Modified: 10/3/2026 4:05 PM"
-        ]
+        ["Report & notes.dat", "Type: DAT File", "Size: 12.0 KB", "Modified: 10/3/2026 4:05 PM"]
     );
 }
 
@@ -404,10 +319,7 @@ fn the_pane_is_pinned_per_body_mode_and_scale() {
     let text = TextRenderer::load(&FontConfig::default());
     let mut got = Vec::new();
     for mode in crate::glass::Mode::ALL {
-        let g = crate::glass::Settings {
-            mode,
-            ..Default::default()
-        };
+        let g = crate::glass::Settings { mode, ..Default::default() };
         let mut theme =
             crate::interfaces::theme_with(Interface::Glass, Default::default(), false, &g);
         let m = metrics(&theme);
@@ -446,14 +358,8 @@ fn a_pane_note_reads_as_a_label_and_leaves_the_focus() {
     qv.set_body(Body::Note("No preview available.".into()));
     let mut t = Tree::window("Explorer", (200, 200));
     let r = Rect::new(0, 0, 200, 200);
-    assert_eq!(
-        access_pane(&mut t, crate::access::ROOT, &qv, &text, &m, r),
-        None
-    );
-    let labels: Vec<_> = t
-        .nodes()
-        .filter_map(|(_, n)| n.value().map(str::to_string))
-        .collect();
+    assert_eq!(access_pane(&mut t, crate::access::ROOT, &qv, &text, &m, r), None);
+    let labels: Vec<_> = t.nodes().filter_map(|(_, n)| n.value().map(str::to_string)).collect();
     assert_eq!(labels, ["No preview available."]);
     qv.set_body(Body::Text(MultiEdit::new("text")));
     let mut t = Tree::window("Explorer", (200, 200));
@@ -475,22 +381,9 @@ fn a_shrunk_picture_is_made_once_per_size_and_scale() {
     let first = key(&qv).expect("shrunk once");
     let ptr = qv.fitted.borrow().as_ref().map(|(_, c)| c.pixels.as_ptr());
     draw_pane(&mut c, &p, &text, 11, &text, &m, &qv, small);
-    assert_eq!(
-        qv.fitted.borrow().as_ref().map(|(_, c)| c.pixels.as_ptr()),
-        ptr,
-        "reused"
-    );
+    assert_eq!(qv.fitted.borrow().as_ref().map(|(_, c)| c.pixels.as_ptr()), ptr, "reused");
     let mut big = Canvas::new(100, 80);
-    draw_pane(
-        &mut big,
-        &p,
-        &text,
-        11,
-        &text,
-        &m,
-        &qv,
-        Rect::new(0, 0, 100, 80),
-    );
+    draw_pane(&mut big, &p, &text, 11, &text, &m, &qv, Rect::new(0, 0, 100, 80));
     assert_ne!(key(&qv), Some(first), "made again for a new size");
     qv.set_body(Body::Note(String::new()));
     assert_eq!(key(&qv), None, "a new body drops it");

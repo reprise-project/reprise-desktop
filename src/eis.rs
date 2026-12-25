@@ -45,9 +45,7 @@ pub struct Devices {
 
 impl Devices {
     pub fn iter(&self) -> impl Iterator<Item = &Device> {
-        [&self.pointer, &self.pointer_abs, &self.keyboard]
-            .into_iter()
-            .flatten()
+        [&self.pointer, &self.pointer_abs, &self.keyboard].into_iter().flatten()
     }
 
     fn is_empty(&self) -> bool {
@@ -126,11 +124,7 @@ impl EisClient {
 
     /// Whose input this sender's is: the remote desktop server's when `present`, else an app's.
     fn source(&self) -> InputSource {
-        if self.present {
-            InputSource::Remote
-        } else {
-            InputSource::App
-        }
+        if self.present { InputSource::Remote } else { InputSource::App }
     }
 
     fn write_out(&mut self) -> std::io::Result<bool> {
@@ -217,11 +211,7 @@ fn refuse_fds(sock: &UnixStream) -> std::io::Result<()> {
             size_of::<c_int>() as libc::socklen_t,
         )
     };
-    if r == 0 {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
-    }
+    if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 const READ_CAP: usize = 16 * 1024;
@@ -241,12 +231,7 @@ impl Relay {
         let (inner, theirs) = UnixStream::pair()?;
         peer.set_nonblocking(true)?;
         inner.set_nonblocking(true)?;
-        let relay = Relay {
-            peer,
-            inner,
-            out: Vec::new(),
-            out_fds: Vec::new(),
-        };
+        let relay = Relay { peer, inner, out: Vec::new(), out_fds: Vec::new() };
         Ok((relay, theirs))
     }
 
@@ -404,11 +389,7 @@ fn connected(
     }
     client.phase = Phase::Connected(conv);
     client.seat = Some(handle.add_seat(Some("default"), client.allowed));
-    log::info!(
-        "eis: {:?} client {:?} connected",
-        client.kind,
-        handle.name()
-    );
+    log::info!("eis: {:?} client {:?} connected", client.kind, handle.name());
     Ok(())
 }
 
@@ -435,10 +416,8 @@ impl State {
         let stream = UnixStream::from(fd);
         refuse_fds(&stream).map_err(|e| format!("cannot refuse fds on the EIS socket: {e}"))?;
         let (relay, context, handshaker) = open(stream)?;
-        let watched = relay
-            .peer
-            .try_clone()
-            .map_err(|e| format!("cannot watch the EIS socket: {e}"))?;
+        let watched =
+            relay.peer.try_clone().map_err(|e| format!("cannot watch the EIS socket: {e}"))?;
         let st = &mut self.inputproto.eis;
         st.next_id += 1;
         let id = EisId(st.next_id);
@@ -499,15 +478,11 @@ impl State {
             return;
         };
         let mut c = clients.remove(i);
-        for t in [Some(c.source), c.writer, c.stall, c.retry]
-            .into_iter()
-            .flatten()
-        {
+        for t in [Some(c.source), c.writer, c.stall, c.retry].into_iter().flatten() {
             self.handle.remove(t);
         }
         if let Phase::Connected(conv) = &c.phase {
-            conv.handle()
-                .disconnected(eis::connection::DisconnectReason::Disconnected, None);
+            conv.handle().disconnected(eis::connection::DisconnectReason::Disconnected, None);
             let _ = c.relay.forward();
         }
         log::info!("eis: {:?} client gone", c.kind);
@@ -655,9 +630,9 @@ impl State {
                 }
             };
             let done = match &mut c.phase {
-                Phase::Handshake(hs) => hs
-                    .handle_request(req)
-                    .map_err(|e| format!("handshake: {e}"))?,
+                Phase::Handshake(hs) => {
+                    hs.handle_request(req).map_err(|e| format!("handshake: {e}"))?
+                }
                 Phase::Connected(conv) => {
                     if awaits_frame(&req) {
                         c.unframed += 1;
@@ -665,8 +640,7 @@ impl State {
                             return Err(format!("{MAX_UNFRAMED} requests never framed"));
                         }
                     }
-                    conv.handle_request(req)
-                        .map_err(|e| format!("request: {e}"))?;
+                    conv.handle_request(req).map_err(|e| format!("request: {e}"))?;
                     None
                 }
             };
@@ -793,8 +767,7 @@ impl State {
             return;
         }
         log::info!("eis: {why}");
-        self.handle
-            .insert_idle(move |state| state.eis_disconnect(id));
+        self.handle.insert_idle(move |state| state.eis_disconnect(id));
     }
 
     fn eis_handle(&mut self, id: EisId, r: EisRequest) {
@@ -869,11 +842,7 @@ impl State {
             EisRequest::PointerMotionAbsolute(m)
                 if !(m.dx_absolute.is_finite() && m.dy_absolute.is_finite()) =>
             {
-                log::debug!(
-                    "eis: ignoring a motion to {}, {}",
-                    m.dx_absolute,
-                    m.dy_absolute
-                );
+                log::debug!("eis: ignoring a motion to {}, {}", m.dx_absolute, m.dy_absolute);
             }
             EisRequest::ScrollDelta(s) if !(s.dx.is_finite() && s.dy.is_finite()) => {
                 log::debug!("eis: ignoring a scroll by {}, {}", s.dx, s.dy);
@@ -896,11 +865,7 @@ impl State {
                     log::debug!("eis: ignoring button {:#x}", b.button);
                     return;
                 }
-                let state = if pressed {
-                    ButtonState::Pressed
-                } else {
-                    ButtonState::Released
-                };
+                let state = if pressed { ButtonState::Pressed } else { ButtonState::Released };
                 self.handle_button(b.button, state, time);
             }
             EisRequest::ScrollDelta(s) => {
@@ -917,10 +882,9 @@ impl State {
                 // libei's discrete unit is 120 per notch, the same as
                 // Wayland's v120.
                 let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
-                for (axis, d) in [
-                    (Axis::Horizontal, s.discrete_dx),
-                    (Axis::Vertical, s.discrete_dy),
-                ] {
+                for (axis, d) in
+                    [(Axis::Horizontal, s.discrete_dx), (Axis::Vertical, s.discrete_dy)]
+                {
                     if d != 0 {
                         frame = frame.value(axis, d as f64 / 120.0 * 15.0).v120(axis, d);
                     }
@@ -983,9 +947,7 @@ impl State {
         let gives = keyboard.with_xkb_state(self, |ctx| {
             let xkb = ctx.xkb().lock().unwrap();
             // SAFETY: the state is only read here; no reference to it outlives the lock.
-            unsafe { xkb.state() }
-                .key_get_one_sym(evdev_key(code))
-                .raw()
+            unsafe { xkb.state() }.key_get_one_sym(evdev_key(code)).raw()
         });
         (gives == sym).then_some(code)
     }
@@ -1027,11 +989,7 @@ impl State {
     /// Tell sender `id`'s keyboard the seat's modifiers; a sender keeps its lock keys in step
     /// with them.
     fn eis_send_modifiers(&mut self, id: EisId) {
-        let Some(m) = self
-            .seat
-            .get_keyboard()
-            .map(|k| k.modifier_state().serialized)
-        else {
+        let Some(m) = self.seat.get_keyboard().map(|k| k.modifier_state().serialized) else {
             return;
         };
         let Some(c) = self.inputproto.eis.get(id) else {
@@ -1067,12 +1025,7 @@ impl State {
     fn eis_make_devices(&mut self, seat: &Seat, caps: BitFlags<DeviceCapability>) -> Devices {
         let plan = device_plan(caps);
         let pointer = plan.pointer.map(|rel| {
-            seat.add_device(
-                Some("Reprise pointer"),
-                eis::device::DeviceType::Virtual,
-                rel,
-                |_| {},
-            )
+            seat.add_device(Some("Reprise pointer"), eis::device::DeviceType::Virtual, rel, |_| {})
         });
         let pointer_abs = plan.pointer_abs.map(|abs| {
             let outputs = self.eis_regions();
@@ -1108,12 +1061,7 @@ impl State {
                 },
             )
         });
-        let devices = Devices {
-            pointer,
-            pointer_abs,
-            keyboard,
-            caps,
-        };
+        let devices = Devices { pointer, pointer_abs, keyboard, caps };
         for d in devices.iter() {
             d.resumed();
         }
@@ -1156,11 +1104,7 @@ impl State {
                 // libei regions are unsigned, and ScreenCast streams share these
                 // mapping ids: an output at a negative coordinate gets no region.
                 if r.loc.x < 0 || r.loc.y < 0 {
-                    log::warn!(
-                        "eis: output {name} at ({}, {}) has no region",
-                        r.loc.x,
-                        r.loc.y
-                    );
+                    log::warn!("eis: output {name} at ({}, {}) has no region", r.loc.x, r.loc.y);
                     return false;
                 }
                 r.size.w > 0 && r.size.h > 0
@@ -1285,9 +1229,7 @@ fn device_plan(caps: BitFlags<DeviceCapability>) -> DevicePlan {
         & (DeviceCapability::PointerAbsolute | DeviceCapability::Button | DeviceCapability::Scroll);
     DevicePlan {
         pointer: (!rel.is_empty()).then_some(rel),
-        pointer_abs: caps
-            .contains(DeviceCapability::PointerAbsolute)
-            .then_some(abs),
+        pointer_abs: caps.contains(DeviceCapability::PointerAbsolute).then_some(abs),
         keyboard: caps.contains(DeviceCapability::Keyboard),
     }
 }
@@ -1299,10 +1241,7 @@ mod tests {
 
     fn send_byte(sock: &UnixStream, fd: Option<c_int>) -> std::io::Result<()> {
         let mut byte = [0u8; 1];
-        let mut iov = libc::iovec {
-            iov_base: byte.as_mut_ptr() as *mut libc::c_void,
-            iov_len: 1,
-        };
+        let mut iov = libc::iovec { iov_base: byte.as_mut_ptr() as *mut libc::c_void, iov_len: 1 };
         let mut cmsg = [0u64; 4];
         // SAFETY: an all-zero msghdr is valid; every pointer set below outlives
         // the sendmsg call, and the cmsg buffer is large enough for one fd.
@@ -1321,11 +1260,7 @@ mod tests {
             }
             libc::sendmsg(sock.as_raw_fd(), &msg, libc::MSG_NOSIGNAL)
         };
-        if r < 0 {
-            Err(std::io::Error::last_os_error())
-        } else {
-            Ok(())
-        }
+        if r < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
     }
 
     /// Counted by link name, so fds other tests open meanwhile do not count.
@@ -1545,10 +1480,7 @@ mod tests {
             assert!(track(&mut held, KEYS, code, true));
         }
         assert!(!track(&mut held, KEYS, 100, true), "a 33rd key is dropped");
-        assert!(
-            track(&mut held, KEYS, 0, true),
-            "a repeat press of a held key passes"
-        );
+        assert!(track(&mut held, KEYS, 0, true), "a repeat press of a held key passes");
         assert_eq!(held.len(), MAX_HELD);
         assert!(track(&mut held, KEYS, 0, false));
         assert!(track(&mut held, KEYS, 100, true));
@@ -1582,19 +1514,11 @@ mod tests {
     fn a_sender_keyboard_is_told_the_lock_keys() {
         let mut h = crate::harness::Harness::new();
         let (mut peer, _) = sender_keyboard(&mut h);
-        assert_eq!(
-            locked_mods(&peer),
-            [0],
-            "told nothing is locked as it binds"
-        );
+        assert_eq!(locked_mods(&peer), [0], "told nothing is locked as it binds");
         h.key(58, true);
         h.key(58, false);
         h.ei_hear(&mut peer);
-        assert_eq!(
-            locked_mods(&peer).last(),
-            Some(&(1 << 1)),
-            "Caps Lock locks the Lock modifier"
-        );
+        assert_eq!(locked_mods(&peer).last(), Some(&(1 << 1)), "Caps Lock locks the Lock modifier");
     }
 
     fn send_keysym(
@@ -1603,14 +1527,9 @@ mod tests {
         device: &reis::event::Device,
         sym: u32,
     ) {
-        let text = device
-            .interface::<reis::ei::Text>()
-            .expect("the keyboard has text");
+        let text = device.interface::<reis::ei::Text>().expect("the keyboard has text");
         device.device().start_emulating(0, 0);
-        for state in [
-            reis::ei::keyboard::KeyState::Press,
-            reis::ei::keyboard::KeyState::Released,
-        ] {
+        for state in [reis::ei::keyboard::KeyState::Press, reis::ei::keyboard::KeyState::Released] {
             text.keysym(sym, state);
             device.device().frame(0, 0);
         }
@@ -1788,10 +1707,8 @@ mod tests {
         device: &reis::event::Device,
     ) {
         let button = device.interface::<reis::ei::Button>().unwrap();
-        for state in [
-            reis::ei::button::ButtonState::Press,
-            reis::ei::button::ButtonState::Released,
-        ] {
+        for state in [reis::ei::button::ButtonState::Press, reis::ei::button::ButtonState::Released]
+        {
             button.button(0x110, state);
             device.device().frame(0, 0);
         }
@@ -1864,11 +1781,7 @@ mod tests {
         let click = [ButtonState::Press, ButtonState::Released];
         press(&mut h, &peer, &device, 0x111, &click);
         h.roundtrip(&mut c);
-        assert_eq!(
-            c.side.buttons,
-            [(0x111, true), (0x111, false)],
-            "only the next sender's click"
-        );
+        assert_eq!(c.side.buttons, [(0x111, true), (0x111, false)], "only the next sender's click");
     }
 
     #[test]
@@ -1963,18 +1876,12 @@ mod tests {
             h.state.keys_key(keys, code, false);
             send_key(&mut h, &peer, &keyboard, code, true);
             send_key(&mut h, &peer, &keyboard, code, false);
-            assert!(
-                h.state.active_dialog_id().is_none(),
-                "key {code} asks nothing"
-            );
+            assert!(h.state.active_dialog_id().is_none(), "key {code} asks nothing");
         }
         let server = h.state.keys_create(None);
         h.state.keys_key(server, SLEEP, true);
         h.state.keys_key(server, SLEEP, false);
-        assert!(
-            h.state.active_dialog_id().is_some(),
-            "the remote desktop server's keys ask"
-        );
+        assert!(h.state.active_dialog_id().is_some(), "the remote desktop server's keys ask");
     }
 
     #[test]
@@ -2148,17 +2055,11 @@ mod tests {
     fn only_the_remote_desktop_servers_sender_is_remote_control() {
         let mut h = crate::harness::Harness::new();
         let plain = h.ei_keyboard(Kind::Sender);
-        assert!(
-            !h.state.remote_controlled(),
-            "a plain sender, as Deskflow's, does not count"
-        );
+        assert!(!h.state.remote_controlled(), "a plain sender, as Deskflow's, does not count");
         let remote = h.ei_remote_session();
         assert!(h.state.remote_controlled());
         h.ei_close(remote);
-        assert!(
-            !h.state.remote_controlled(),
-            "the plain sender still connected does not count"
-        );
+        assert!(!h.state.remote_controlled(), "the plain sender still connected does not count");
         h.ei_close(plain);
     }
 
@@ -2196,11 +2097,7 @@ mod tests {
         let seat = resumed::<reis::ei::Keyboard>(&peer).seat().clone();
         let keyboard = allowed_caps(crate::inputproto::DEVICE_KEYBOARD);
         for i in 0..2000 {
-            seat.bind_capabilities(if i % 2 == 0 {
-                BitFlags::empty()
-            } else {
-                keyboard
-            });
+            seat.bind_capabilities(if i % 2 == 0 { BitFlags::empty() } else { keyboard });
         }
         let keymap = std::fs::File::from(
             (h.state.inputproto.eis.keymap.as_ref())
@@ -2238,11 +2135,7 @@ mod tests {
         let seat = resumed::<reis::ei::Keyboard>(&peer).seat().clone();
         let keyboard = allowed_caps(crate::inputproto::DEVICE_KEYBOARD);
         for i in 0..200 {
-            seat.bind_capabilities(if i % 2 == 0 {
-                BitFlags::empty()
-            } else {
-                keyboard
-            });
+            seat.bind_capabilities(if i % 2 == 0 { BitFlags::empty() } else { keyboard });
         }
         peer.heard.clear();
         for _ in 0..40 {
@@ -2252,10 +2145,7 @@ mod tests {
         let added = (peer.heard.iter())
             .filter(|e| matches!(e, reis::event::EiEvent::DeviceAdded(_)))
             .count();
-        assert!(
-            (1..=10).contains(&added),
-            "a few keyboards in 200 ms, got {added}"
-        );
+        assert!((1..=10).contains(&added), "a few keyboards in 200 ms, got {added}");
     }
 
     #[test]

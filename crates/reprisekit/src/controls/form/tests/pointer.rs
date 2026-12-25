@@ -43,11 +43,8 @@ fn under_blue_a_motion_lights_the_control_under_it_and_a_leave_clears_it() {
 fn an_editable_blue_combo_lights_its_drop_only_from_the_drop() {
     let mut cb = Combo::new(&["a", "b"], 0, 4);
     cb.edit = Some(TextEdit::new("text", false));
-    let mut f = Form::new(vec![Item::new(
-        "c",
-        Rect::new(10, 10, 140, combo::COMBO_H),
-        Control::Combo(cb),
-    )]);
+    let mut f =
+        Form::new(vec![Item::new("c", Rect::new(10, 10, 140, combo::COMBO_H), Control::Combo(cb))]);
     let theme = blue();
     drawn(&f, &theme);
     let lay = combo::layout(
@@ -69,10 +66,7 @@ fn an_editable_blue_combo_lights_its_drop_only_from_the_drop() {
         (r.y..r.bottom()).all(|y| (r.x..r.right()).all(|x| a.get(x, y) == b.get(x, y)))
     };
     let (fx, fy) = (f.items[0].rect.x + 20, f.items[0].rect.y + 10);
-    assert!(matches!(
-        at(&f, fx, fy).map(|h| h.part),
-        Some(Part::Edit(_))
-    ));
+    assert!(matches!(at(&f, fx, fy).map(|h| h.part), Some(Part::Edit(_))));
     f.motion(fx, fy, at(&f, fx, fy));
     assert_eq!(f.lit(0, Light::Field), Interaction::Hot, "the field lights");
     assert!(
@@ -145,11 +139,7 @@ fn a_blue_check_box_draws_pressed_while_held_and_ticks_on_the_release() {
     let hot = drawn(&f, &theme);
     let lit = frame(Check::Unchecked, State::Hot, 1, 1);
     assert_eq!(box_px(&hot, 1, 1), lit, "the orange ring");
-    assert_eq!(
-        box_px(&hot, 6, 6),
-        frame(Check::Unchecked, State::Hot, 6, 6),
-        "no tick yet"
-    );
+    assert_eq!(box_px(&hot, 6, 6), frame(Check::Unchecked, State::Hot, 6, 6), "no tick yet");
     assert_eq!(f.click(at(&f, 60, 65)), Event::Redraw);
     let held = drawn(&f, &theme);
     assert_eq!(
@@ -165,16 +155,8 @@ fn a_blue_check_box_draws_pressed_while_held_and_ticks_on_the_release() {
     assert_eq!(f.release(), Event::Changed("check"));
     let after = drawn(&f, &theme);
     assert_eq!(box_px(&after, 1, 1), lit, "hot again");
-    let tick = crate::blue::Variant::Blue
-        .scheme()
-        .check_box
-        .normal_checked
-        .mark;
-    assert_eq!(
-        box_px(&after, 6, 7),
-        0xFF00_0000 | tick.unwrap().argb(),
-        "the tick"
-    );
+    let tick = crate::blue::Variant::Blue.scheme().check_box.normal_checked.mark;
+    assert_eq!(box_px(&after, 6, 7), 0xFF00_0000 | tick.unwrap().argb(), "the tick");
 }
 
 #[test]
@@ -218,11 +200,7 @@ fn a_check_box_and_a_radio_toggle_on_the_release_over_them_in_every_look() {
         assert_eq!(f.click(check), Event::None, "{look:?}: greyed");
         assert!(!f.holding(), "{look:?}: a greyed box is not held");
         assert_eq!(f.release(), Event::None, "{look:?}: greyed");
-        assert_eq!(
-            f.checked("check"),
-            Some(true),
-            "{look:?}: greyed, unchanged"
-        );
+        assert_eq!(f.checked("check"), Some(true), "{look:?}: greyed, unchanged");
     }
 }
 
@@ -237,10 +215,9 @@ fn the_gap_between_a_choice_mark_and_its_label_takes_the_click_in_every_look() {
         ]);
         drawn(&f, &theme);
         let cm = f.controls();
-        for (id, mark_right, label_x) in [
-            ("check", cm.check, cm.check_label),
-            ("radio", cm.radio_x + cm.radio, cm.radio_label),
-        ] {
+        for (id, mark_right, label_x) in
+            [("check", cm.check, cm.check_label), ("radio", cm.radio_x + cm.radio, cm.radio_label)]
+        {
             let r = f.rect(id).unwrap();
             if look == Interface::Classic {
                 assert!(label_x > mark_right, "{id}: Classic leaves a gap");
@@ -268,13 +245,7 @@ fn a_blue_spin_button_lights_hot_and_pressed() {
     assert_eq!(f.spin_lit(i), Some((Arrow::Up, Interaction::Hot)));
     let up = match &f.items[i].control {
         Control::UpDown(u) => {
-            updown::layout_for(
-                u,
-                f.items[i].rect,
-                &theme.look.controls_at_100(),
-                TextUnits::ONE,
-            )
-            .up
+            updown::layout_for(u, f.items[i].rect, &theme.look.controls_at_100(), TextUnits::ONE).up
         }
         _ => unreachable!("spin is an up-down"),
     };
@@ -285,11 +256,7 @@ fn a_blue_spin_button_lights_hot_and_pressed() {
         img.atlas.get(f.x, f.y + 3)
     };
     let hot = drawn(&f, &theme);
-    assert_eq!(
-        hot.get(up.x, up.y + 3),
-        edge(crate::style::State::Hot),
-        "the hot button's edge"
-    );
+    assert_eq!(hot.get(up.x, up.y + 3), edge(crate::style::State::Hot), "the hot button's edge");
     f.click(at(&f, x, y));
     assert_eq!(f.spin_lit(i), Some((Arrow::Up, Interaction::Pressed)));
     let held = drawn(&f, &theme);
@@ -313,11 +280,7 @@ fn a_held_thumb_stays_pressed_off_it_until_the_release() {
     f.click(at(&f, x, y));
     assert_eq!(f.lit(i, Light::Thumb), Interaction::Pressed);
     f.motion(x, 300, None);
-    assert_eq!(
-        f.lit(i, Light::Thumb),
-        Interaction::Pressed,
-        "off the thumb"
-    );
+    assert_eq!(f.lit(i, Light::Thumb), Interaction::Pressed, "off the thumb");
     f.release();
     assert_eq!(f.lit(i, Light::Thumb), Interaction::Idle, "released off it");
 }
@@ -397,15 +360,9 @@ fn carry_pointer_keeps_a_held_check_spin_and_thumb_pressed_and_dragging_across_a
     rebuilt.items[spin_i].control = f.items[spin_i].control.clone();
     rebuilt.carry_pointer(&f);
     drawn(&rebuilt, &theme);
-    assert_eq!(
-        rebuilt.spin_lit(spin_i),
-        Some((Arrow::Up, Interaction::Pressed))
-    );
+    assert_eq!(rebuilt.spin_lit(spin_i), Some((Arrow::Up, Interaction::Pressed)));
     assert_eq!(rebuilt.release(), Event::Redraw, "back to hot");
-    assert_eq!(
-        rebuilt.spin_lit(spin_i),
-        Some((Arrow::Up, Interaction::Hot))
-    );
+    assert_eq!(rebuilt.spin_lit(spin_i), Some((Arrow::Up, Interaction::Hot)));
     assert_eq!(spin(&rebuilt).value(), 11, "release did not step it again");
 
     let mut f = lit_form();
@@ -415,11 +372,7 @@ fn carry_pointer_keeps_a_held_check_spin_and_thumb_pressed_and_dragging_across_a
     f.motion(x, y, at(&f, x, y));
     f.click(at(&f, x, y));
     f.motion(x, 300, None);
-    assert_eq!(
-        f.lit(track, Light::Thumb),
-        Interaction::Pressed,
-        "off it, still sticky"
-    );
+    assert_eq!(f.lit(track, Light::Thumb), Interaction::Pressed, "off it, still sticky");
     let mut rebuilt = lit_form();
     rebuilt.carry_pointer(&f);
     drawn(&rebuilt, &theme);
@@ -435,11 +388,7 @@ fn carry_pointer_keeps_a_held_check_spin_and_thumb_pressed_and_dragging_across_a
     );
     assert_eq!(rebuilt.track_pos("track"), Some(9));
     rebuilt.release();
-    assert_eq!(
-        rebuilt.lit(track, Light::Thumb),
-        Interaction::Idle,
-        "released off it"
-    );
+    assert_eq!(rebuilt.lit(track, Light::Thumb), Interaction::Idle, "released off it");
 }
 
 #[test]
@@ -467,10 +416,7 @@ fn carry_pointer_drops_a_thumb_drag_whose_item_is_gone_or_no_longer_a_trackbar()
 fn carry_pointer_keeps_a_scrollbar_thumb_drag_only_while_its_item_stays_put() {
     let mut f = form();
     let combo = f.index_of("combo").unwrap();
-    let held = Drag::Bar {
-        item: combo,
-        thumb: crate::controls::scrollbar::ThumbDrag::default(),
-    };
+    let held = Drag::Bar { item: combo, thumb: crate::controls::scrollbar::ThumbDrag::default() };
     f.drag = Some(held);
 
     let mut same = form();
@@ -485,14 +431,7 @@ fn carry_pointer_keeps_a_scrollbar_thumb_drag_only_while_its_item_stays_put() {
 
 #[test]
 fn an_edit_sweep_survives_carry_but_not_carry_pointer() {
-    let built = || {
-        Form::new(vec![Item::edit(
-            "edit",
-            Rect::new(10, 10, 100, 21),
-            "x",
-            true,
-        )])
-    };
+    let built = || Form::new(vec![Item::edit("edit", Rect::new(10, 10, 100, 21), "x", true)]);
     let mut f = built();
     f.drag = Some(Drag::Edit(0));
 
@@ -512,18 +451,13 @@ fn carry_pointer_keeps_a_hot_edit_and_an_editable_combo_field_lit() {
         cb.edit = Some(TextEdit::new("text", false));
         Form::new(vec![
             Item::edit("edit", Rect::new(10, 10, 100, 21), "x", true),
-            Item::new(
-                "combo",
-                Rect::new(10, 40, 140, combo::COMBO_H),
-                Control::Combo(cb),
-            ),
+            Item::new("combo", Rect::new(10, 40, 140, combo::COMBO_H), Control::Combo(cb)),
         ])
     };
     let theme = blue();
-    for (id, part, light) in [
-        ("edit", Part::Edit(0), Light::Body),
-        ("combo", Part::Edit(0), Light::Field),
-    ] {
+    for (id, part, light) in
+        [("edit", Part::Edit(0), Light::Body), ("combo", Part::Edit(0), Light::Field)]
+    {
         let mut f = form();
         drawn(&f, &theme);
         let i = f.index_of(id).unwrap();
@@ -538,11 +472,7 @@ fn carry_pointer_keeps_a_hot_edit_and_an_editable_combo_field_lit() {
         assert_eq!(f.lit(i, light), Interaction::Hot, "{id} lights");
         let mut rebuilt = form();
         rebuilt.carry_pointer(&f);
-        assert_eq!(
-            rebuilt.lit(i, light),
-            Interaction::Hot,
-            "{id} stays hot across the rebuild"
-        );
+        assert_eq!(rebuilt.lit(i, light), Interaction::Hot, "{id} stays hot across the rebuild");
     }
 }
 
@@ -553,13 +483,7 @@ fn carry_pointer_drops_a_held_item_the_rebuild_no_longer_has() {
     assert_eq!(f.click(at(&f, 20, 120)), Event::Redraw, "ok held");
     assert_eq!(f.held_item(), f.index_of("ok"));
 
-    let mut rebuilt = Form::new(
-        lit_form()
-            .items
-            .into_iter()
-            .filter(|it| it.id != "ok")
-            .collect(),
-    );
+    let mut rebuilt = Form::new(lit_form().items.into_iter().filter(|it| it.id != "ok").collect());
     rebuilt.carry_pointer(&f);
     assert!(!rebuilt.holding(), "the held button no longer exists");
     assert_eq!(rebuilt.pointer.hot(), None);
@@ -569,19 +493,11 @@ fn carry_pointer_drops_a_held_item_the_rebuild_no_longer_has() {
 fn the_pointer_is_an_i_beam_on_live_text_fields_and_a_hand_on_a_live_link() {
     let mut editable = Combo::new(&["a"], 0, 4);
     editable.edit = Some(TextEdit::new("text", false));
-    let link = |enabled| Control::Link {
-        label: "More".into(),
-        enabled,
-        task: false,
-    };
+    let link = |enabled| Control::Link { label: "More".into(), enabled, task: false };
     let mut f = Form::new(vec![
         Item::edit("edit", Rect::new(10, 10, 100, 21), "x", true),
         Item::edit("greyed", Rect::new(10, 40, 100, 21), "x", false),
-        Item::new(
-            "combo",
-            Rect::new(10, 70, 140, combo::COMBO_H),
-            Control::Combo(editable),
-        ),
+        Item::new("combo", Rect::new(10, 70, 140, combo::COMBO_H), Control::Combo(editable)),
         Item::new(
             "list",
             Rect::new(10, 100, 140, combo::COMBO_H),
@@ -643,10 +559,7 @@ fn a_press_on_an_open_combo_lists_thumb_keeps_the_list_open_through_the_release(
         })
         .expect("the thumb");
     f.click(Some(thumb));
-    assert!(
-        matches!(f.drag, Some(Drag::Bar { item: 0, .. })),
-        "the thumb is held"
-    );
+    assert!(matches!(f.drag, Some(Drag::Bar { item: 0, .. })), "the thumb is held");
     let open = |f: &Form| matches!(&f.items[0].control, Control::Combo(c) if c.open.is_some());
     assert!(open(&f), "the press keeps the list open");
     f.release();
@@ -661,24 +574,14 @@ fn a_press_that_extends_keeps_the_selections_other_end() {
             Item::edit("name", Rect::new(10, 10, 150, 21), "hello", true),
             Part::Edit as fn(usize) -> Part,
         ),
-        (
-            Item::new("copies", Rect::new(10, 10, 50, 20), number),
-            |at| Part::UpDown(updown::Hit::Edit(at)),
-        ),
+        (Item::new("copies", Rect::new(10, 10, 50, 20), number), |at| {
+            Part::UpDown(updown::Hit::Edit(at))
+        }),
     ] {
         let mut f = Form::new(vec![item]);
         let mut press = |at, time, extend| {
-            let hit = Hit {
-                item: 0,
-                part: part(at),
-                x: 0,
-            };
-            let click = crate::pointer::Click {
-                x: 20,
-                y: 20,
-                time,
-                double_ms: 500,
-            };
+            let hit = Hit { item: 0, part: part(at), x: 0 };
+            let click = crate::pointer::Click { x: 20, y: 20, time, double_ms: 500 };
             f.press(Some(hit), click, extend);
             match f.focused_edit() {
                 Some(FocusedEdit::Line(e)) => e.selection(),

@@ -54,10 +54,7 @@ impl Tools {
         let resting = on.filter(|_| self.held.is_none());
         self.rest = Rest::moved(was, resting, at, up, Instant::now());
         self.tip_up = up && self.rest == was;
-        (
-            lit || (up && !self.tip_up),
-            self.rest.is_some() && !self.tip_up,
-        )
+        (lit || (up && !self.tip_up), self.rest.is_some() && !self.tip_up)
     }
 
     /// [`Tools::motion`] on a strip that may be folded: the » lights too.
@@ -71,11 +68,7 @@ impl Tools {
     /// Held until its release; `tip_was_up` is what [`Tools::hide_tip`] said first.
     pub fn press(&mut self, hit: Option<usize>, tip_was_up: bool) -> Reply {
         if hit.is_none() {
-            return if tip_was_up {
-                Reply::redraw()
-            } else {
-                Reply::none()
-            };
+            return if tip_was_up { Reply::redraw() } else { Reply::none() };
         }
         self.held = hit;
         self.bar.pressed = hit;
@@ -110,10 +103,7 @@ impl Tools {
             self.tip_up = true;
             return Reply::redraw();
         }
-        Reply {
-            tick: true,
-            ..Reply::none()
-        }
+        Reply { tick: true, ..Reply::none() }
     }
 
     /// `text` names the tip's button.
@@ -139,11 +129,7 @@ impl Tools {
 
 /// One band of big buttons.
 pub fn rebar_of(cm: &ControlMetrics) -> Rebar {
-    Rebar {
-        bands: vec![Band {
-            height: toolbar::height(true, cm),
-        }],
-    }
+    Rebar { bands: vec![Band { height: toolbar::height(true, cm) }] }
 }
 
 /// The row's name, and its key when it has one.

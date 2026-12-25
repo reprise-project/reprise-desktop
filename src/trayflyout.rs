@@ -82,11 +82,7 @@ pub fn key(state: &mut State, sym: u32, mods: u32) {
             }
         }
         Some(k @ (FlyoutKey::Activate | FlyoutKey::Menu)) => {
-            let button = if k == FlyoutKey::Activate {
-                BTN_LEFT
-            } else {
-                BTN_RIGHT
-            };
+            let button = if k == FlyoutKey::Activate { BTN_LEFT } else { BTN_RIGHT };
             let (output, link) = (v.output.clone(), at == v.ids.len());
             let menus_were = state.menus.len();
             crate::autohideview::tray_pressed(state, &output);
@@ -158,11 +154,7 @@ fn open(state: &mut State, output: Output) {
 }
 
 fn bar_on(state: &State, output: &Output) -> Option<TreeId> {
-    state
-        .bars
-        .iter()
-        .find(|b| b.output == *output)
-        .map(|b| b.tree)
+    state.bars.iter().find(|b| b.output == *output).map(|b| b.tree)
 }
 
 pub fn close(state: &mut State) {
@@ -192,14 +184,9 @@ fn refresh(state: &mut State) {
     let Some(output) = open_on(state) else {
         return;
     };
-    let chevron = state
-        .bars
-        .iter()
-        .find(|b| b.output == output)
-        .and_then(|b| b.layout.chevron);
-    let ids: Vec<String> = (crate::tray::behind(state, &output).into_iter())
-        .map(|i| i.id)
-        .collect();
+    let chevron = state.bars.iter().find(|b| b.output == output).and_then(|b| b.layout.chevron);
+    let ids: Vec<String> =
+        (crate::tray::behind(state, &output).into_iter()).map(|i| i.id).collect();
     let (false, Some(cell)) = (ids.is_empty(), chevron) else {
         close(state);
         return;
@@ -231,9 +218,8 @@ pub fn access(state: &State) -> Option<reprisekit::access::Tree> {
     let v = tray.flyout.as_ref()?;
     let rect = Rect::new(v.at.0, v.at.1, v.layout.width, v.layout.height);
     let mut tree = crate::access::root(Role::Window, &tr!("bar-flyout-name"), rect);
-    let names: Vec<String> = (crate::tray::behind(state, &v.output).iter())
-        .map(crate::tray::TrayItem::name)
-        .collect();
+    let names: Vec<String> =
+        (crate::tray::behind(state, &v.output).iter()).map(crate::tray::TrayItem::name).collect();
     trayflyout::access(&v.layout, &names, v.keys, &mut tree, ROOT);
     Some(tree)
 }
@@ -320,9 +306,7 @@ pub fn press(state: &mut State, cell: Option<usize>, button: u32) {
         return;
     }
     let output = v.output.clone();
-    let held = (button == BTN_LEFT)
-        .then(|| cell.and_then(|i| v.ids.get(i)).cloned())
-        .flatten();
+    let held = (button == BTN_LEFT).then(|| cell.and_then(|i| v.ids.get(i)).cloned()).flatten();
     match (held, bar_on(state, &output)) {
         (Some(id), Some(bar)) => {
             crate::notifycenter::close(state);
@@ -412,16 +396,8 @@ mod tests {
         let cell = Rect::new(1700, 990, 24, 24);
         assert_eq!(click_point(cell, Edge::Bottom), (1712, 990), "its top");
         assert_eq!(click_point(cell, Edge::Top), (1712, 1014), "its foot");
-        assert_eq!(
-            click_point(cell, Edge::Left),
-            (1724, 1002),
-            "its right side"
-        );
-        assert_eq!(
-            click_point(cell, Edge::Right),
-            (1700, 1002),
-            "its left side"
-        );
+        assert_eq!(click_point(cell, Edge::Left), (1724, 1002), "its right side");
+        assert_eq!(click_point(cell, Edge::Right), (1700, 1002), "its left side");
     }
 
     #[test]
@@ -501,11 +477,7 @@ mod tests {
         assert_eq!(h.state.popup_fades.leaving(), [tree]);
         open(&mut h.state, out);
         let again = view(&mut h.state).expect("the flyout is open again").tree;
-        assert_eq!(
-            h.state.scene.opacity(tree),
-            None,
-            "the fading flyout gave way"
-        );
+        assert_eq!(h.state.scene.opacity(tree), None, "the fading flyout gave way");
         let at = h.state.scene.opacity(again).unwrap();
         assert!((at - half).abs() < 0.02, "it goes on from {half}, got {at}");
         crate::animclock::step(&mut h.state, t + std::time::Duration::from_secs(1));
@@ -576,19 +548,13 @@ mod tests {
         let (tree, buffer) = (v.tree, v.buffer);
         let (pos, _) = h.state.scene.coords(buffer).expect("placed");
         let size = h.state.scene.buffer_size(buffer).expect("drawn");
-        assert!(
-            pos.y + size.h > 768,
-            "the flyout's shadow reaches past TEST-1's bottom edge"
-        );
+        assert!(pos.y + size.h > 768, "the flyout's shadow reaches past TEST-1's bottom edge");
         assert_eq!(
             h.state.scene.outputs_of(tree),
             vec![top],
             "the flyout's shadow stops at TEST-1's bottom edge"
         );
-        assert!(
-            asked.iter().all(|(o, _)| o != "TEST-2"),
-            "TEST-2 is not asked: {asked:?}"
-        );
+        assert!(asked.iter().all(|(o, _)| o != "TEST-2"), "TEST-2 is not asked: {asked:?}");
         let below = reprisescene::output_rect(&below).unwrap();
         assert!(
             (h.state.scene.leaves_in(below).iter()).all(|&n| h

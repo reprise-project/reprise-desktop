@@ -39,11 +39,7 @@ async fn actives(conn: &Connection) -> Result<Vec<(String, Props)>, Failure> {
         let props = get_all(conn, p.as_str(), ACTIVE_IFACE).await?;
         Some((p.as_str().to_string(), props))
     });
-    Ok(futures_util::future::join_all(reads)
-        .await
-        .into_iter()
-        .flatten()
-        .collect())
+    Ok(futures_util::future::join_all(reads).await.into_iter().flatten().collect())
 }
 
 async fn deactivate(conn: &Connection, active: &str) -> Result<(), Failure> {
@@ -86,10 +82,7 @@ pub(super) async fn command(
         Cmd::LoadVpn(conn_path) => load_vpn(conn, conn_path).await.map(|e| Some(NmMsg::Vpn(e))),
         Cmd::Connect { device, ssid, .. } => {
             let (active, asked, unsaved_key) = join_wifi(conn, cmd).await?;
-            let joining = Joining::Wifi {
-                ssid: ssid.clone(),
-                asked,
-            };
+            let joining = Joining::Wifi { ssid: ssid.clone(), asked };
             follow(conn, active, Some(device.clone()), joining, wakes.clone());
             unsaved_key.map_or(Ok(None), Err)
         }
@@ -99,9 +92,9 @@ pub(super) async fn command(
                 let wireguard =
                     (s.get("connection")).is_some_and(|c| text(c, "type") == "wireguard");
                 let asked = match wireguard {
-                    true if wireguard_agent_key(&s) => Asked::WireGuard {
-                        unsaved: wireguard_unsaved_keys(&s),
-                    },
+                    true if wireguard_agent_key(&s) => {
+                        Asked::WireGuard { unsaved: wireguard_unsaved_keys(&s) }
+                    }
                     false if vpn_agent_secret(&s) => Asked::Vpn,
                     _ => Asked::Nothing,
                 };
@@ -147,15 +140,7 @@ pub(super) async fn join_wifi(
     conn: &Connection,
     cmd: &Cmd,
 ) -> Result<(String, bool, Option<Failure>), Failure> {
-    let Cmd::Connect {
-        device,
-        ap,
-        ssid,
-        key,
-        hidden,
-        unsaved,
-    } = cmd
-    else {
+    let Cmd::Connect { device, ap, ssid, key, hidden, unsaved } = cmd else {
         unreachable!("`command` joins only a Connect");
     };
     let known = connection_for(conn, device, ssid).await;
@@ -436,14 +421,7 @@ pub(super) async fn once_more<T, F: std::future::Future<Output = Result<T, Write
 }
 
 async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, Write> {
-    let Cmd::SaveWifi {
-        conn_path,
-        autoconnect,
-        remember,
-        key,
-        ..
-    } = cmd
-    else {
+    let Cmd::SaveWifi { conn_path, autoconnect, remember, key, .. } = cmd else {
         unreachable!("save_wifi takes Cmd::SaveWifi");
     };
     let wep_keys = match (key, remember) {
@@ -494,20 +472,9 @@ async fn save_wifi_once(conn: &Connection, cmd: &Cmd) -> Result<Option<String>, 
         true => with_wep_keys(current, wep_keys),
         false => current,
     };
-    let settings = with_props(
-        current,
-        *autoconnect,
-        *remember,
-        key.as_ref(),
-        offered,
-        flags,
-    );
-    let told: Vec<_> = key
-        .as_ref()
-        .filter(|_| typed)
-        .map(|k| k.secret_slot(wep_index))
-        .into_iter()
-        .collect();
+    let settings = with_props(current, *autoconnect, *remember, key.as_ref(), offered, flags);
+    let told: Vec<_> =
+        key.as_ref().filter(|_| typed).map(|k| k.secret_slot(wep_index)).into_iter().collect();
     let since = now();
     typed_update(&uuid, &told, update_at(conn, conn_path, settings, version)).await?;
     let to_agent = typed && flags == crate::rules::AGENT_OWNED;
@@ -527,10 +494,7 @@ pub(super) async fn read_versioned(
 ) -> Result<(Option<u64>, HashMap<String, Props>), Failure> {
     let version = get_all(conn, conn_path, CONNECTION_IFACE)
         .await
-        .and_then(|p| {
-            p.get("VersionId")
-                .and_then(|v| u64::try_from(v.clone()).ok())
-        });
+        .and_then(|p| p.get("VersionId").and_then(|v| u64::try_from(v.clone()).ok()));
     Ok((version, settings_of(conn, conn_path).await?))
 }
 
@@ -542,10 +506,8 @@ pub(super) async fn update_at(
     version: Option<u64>,
 ) -> Result<(), Write> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    let args: HashMap<&str, Variant<'_>> = version
-        .map(|v| ("version-id", Variant::from(v)))
-        .into_iter()
-        .collect();
+    let args: HashMap<&str, Variant<'_>> =
+        version.map(|v| ("version-id", Variant::from(v))).into_iter().collect();
     let body = (settings, UPDATE_TO_DISK, args);
     match call_auth_raw::<_, HashMap<String, zbus::OwnedVariant>>(&p, "Update2", &body).await {
         Err(e)
@@ -586,10 +548,7 @@ pub(super) async fn save_ip4(
 /// OpenVPN's secrets are read without a prompt.
 async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure> {
     let settings = settings_of(conn, conn_path).await?;
-    let kind = settings
-        .get("connection")
-        .map(|c| text(c, "type"))
-        .unwrap_or_default();
+    let kind = settings.get("connection").map(|c| text(c, "type")).unwrap_or_default();
     if kind != "wireguard" {
         let mut edit = plugin_vpn(conn_path, &settings);
         if let VpnEdit::Plugin { kind, held, .. } = &mut edit
@@ -606,9 +565,8 @@ async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure
             .ok_or_else(|| Failure::from("no secrets in the reply"))
     }
     .await;
-    let secrets = secrets
-        .inspect_err(|e| log::warn!("the keys of {conn_path} are not readable: {e}"))
-        .ok();
+    let secrets =
+        secrets.inspect_err(|e| log::warn!("the keys of {conn_path} are not readable: {e}")).ok();
     Ok(VpnEdit::WireGuard {
         conn_path: conn_path.to_string(),
         cfg: Box::new(crate::wg::from_settings(&settings, secrets.as_ref())),
@@ -619,17 +577,13 @@ async fn load_vpn(conn: &Connection, conn_path: &str) -> Result<VpnEdit, Failure
 async fn held_secrets(conn: &Connection, conn_path: &str) -> Option<Vec<String>> {
     let all = async {
         let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-        p.call::<_, _, HashMap<String, Props>>("GetSecrets", &("vpn",))
-            .await
-            .map_err(clean)
+        p.call::<_, _, HashMap<String, Props>>("GetSecrets", &("vpn",)).await.map_err(clean)
     }
     .await
     .inspect_err(|e| log::info!("the secrets of {conn_path} are not readable: {e}"))
     .ok()?;
-    let mut names: Vec<String> = (vpn_secrets_of(&all).into_iter())
-        .filter(|(_, v)| !v.is_empty())
-        .map(|(k, _)| k)
-        .collect();
+    let mut names: Vec<String> =
+        (vpn_secrets_of(&all).into_iter()).filter(|(_, v)| !v.is_empty()).map(|(k, _)| k).collect();
     names.sort();
     Some(names)
 }
@@ -677,10 +631,7 @@ pub(super) fn hotspot_settings(
         ("autoconnect".to_string(), Variant::from(false)),
     ]);
     if let Some(owner) = owner {
-        connection.insert(
-            "permissions".to_string(),
-            Variant::from(vec![format!("user:{owner}")]),
-        );
+        connection.insert("permissions".to_string(), Variant::from(vec![format!("user:{owner}")]));
     }
     let mut wireless: HashMap<String, Variant<'static>> = HashMap::from([
         ("ssid".to_string(), Variant::from(ssid.as_bytes().to_vec())),
@@ -696,15 +647,9 @@ pub(super) fn hotspot_settings(
         }
     }
     let security: HashMap<String, Variant<'static>> = HashMap::from([
-        (
-            "key-mgmt".to_string(),
-            Variant::from(if wpa3 { "sae" } else { "wpa-psk" }),
-        ),
+        ("key-mgmt".to_string(), Variant::from(if wpa3 { "sae" } else { "wpa-psk" })),
         ("proto".to_string(), Variant::from(vec!["rsn".to_string()])),
-        (
-            "pairwise".to_string(),
-            Variant::from(vec!["ccmp".to_string()]),
-        ),
+        ("pairwise".to_string(), Variant::from(vec!["ccmp".to_string()])),
         ("group".to_string(), Variant::from(vec!["ccmp".to_string()])),
         ("psk".to_string(), Variant::from(psk.to_string())),
         ("psk-flags".to_string(), Variant::from(flags)),
@@ -713,14 +658,8 @@ pub(super) fn hotspot_settings(
         ("connection".to_string(), connection),
         ("802-11-wireless".to_string(), wireless),
         ("802-11-wireless-security".to_string(), security),
-        (
-            "ipv4".to_string(),
-            HashMap::from([("method".to_string(), Variant::from("shared"))]),
-        ),
-        (
-            "ipv6".to_string(),
-            HashMap::from([("method".to_string(), Variant::from("ignore"))]),
-        ),
+        ("ipv4".to_string(), HashMap::from([("method".to_string(), Variant::from("shared"))])),
+        ("ipv6".to_string(), HashMap::from([("method".to_string(), Variant::from("ignore"))])),
     ])
 }
 
@@ -764,9 +703,7 @@ pub(super) fn added_uuid(stdout: &str) -> Option<String> {
                 _ => c.is_ascii_hexdigit(),
             })
     };
-    (stdout.rsplit(|c: char| !c.is_ascii_hexdigit() && c != '-'))
-        .find(uuid)
-        .map(str::to_string)
+    (stdout.rsplit(|c: char| !c.is_ascii_hexdigit() && c != '-')).find(uuid).map(str::to_string)
 }
 
 /// NetworkManager never reuses a path, so a profile listed before an import can't be the one it
@@ -858,14 +795,7 @@ async fn hotspot(
     cmd: &Cmd,
     wakes: &async_channel::Sender<Wake>,
 ) -> Result<(), Failure> {
-    let Cmd::Hotspot {
-        device,
-        ssid,
-        psk,
-        wpa3,
-        band,
-    } = cmd
-    else {
+    let Cmd::Hotspot { device, ssid, psk, wpa3, band } = cmd else {
         unreachable!("`command` starts only a Hotspot");
     };
     let followed = |active: String| {
@@ -921,18 +851,16 @@ async fn own(
     owner: &str,
 ) -> Result<(), Failure> {
     let mut fresh = owned_to_values(current);
-    fresh.entry("connection".into()).or_default().insert(
-        "permissions".into(),
-        Variant::from(vec![format!("user:{owner}")]),
-    );
+    fresh
+        .entry("connection".into())
+        .or_default()
+        .insert("permissions".into(), Variant::from(vec![format!("user:{owner}")]));
     update(conn, path, fresh).await
 }
 
 /// Unix seconds, the unit of a keyring item's `Modified`.
 fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// How long the agent's SaveSecrets may take to land in the keyring after an update.
@@ -940,17 +868,11 @@ const KEPT_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 async fn keyring() -> Option<Secrets> {
     let session = reprisebus::session().ok()?;
-    (Secrets::connect(session).await)
-        .inspect_err(|e| log::info!("no Secret Service: {e}"))
-        .ok()
+    (Secrets::connect(session).await).inspect_err(|e| log::info!("no Secret Service: {e}")).ok()
 }
 
 fn item_of<'a>(uuid: &'a str, (setting, key, _): Sent<'a>) -> HashMap<&'a str, &'a str> {
-    HashMap::from([
-        (KEYRING_UUID, uuid),
-        (KEYRING_SETTING, setting),
-        (KEYRING_KEY, key),
-    ])
+    HashMap::from([(KEYRING_UUID, uuid), (KEYRING_SETTING, setting), (KEYRING_KEY, key)])
 }
 
 /// The keyring is searched as NetworkManager doesn't tell whether the agent stored the secret.
@@ -1005,9 +927,8 @@ async fn into_keyfile(
     unkept: &[Sent<'_>],
     fresh: impl Fn(HashMap<String, Props>) -> crate::wg::Settings,
 ) -> Kept {
-    let names: Vec<String> = (unkept.iter())
-        .map(|(setting, key, _)| format!("{setting}/{key}"))
-        .collect();
+    let names: Vec<String> =
+        (unkept.iter()).map(|(setting, key, _)| format!("{setting}/{key}")).collect();
     let what = names.join(", ");
     log::warn!("{what} isn't in the keyring; it goes back to the profile");
     let write = || {
@@ -1017,9 +938,7 @@ async fn into_keyfile(
                 log::warn!("{path} isn't this user's alone; it keeps {what} at flags 1");
                 return Ok(false);
             }
-            update_at(conn, path, fresh(current), version)
-                .await
-                .map(|()| true)
+            update_at(conn, path, fresh(current), version).await.map(|()| true)
         })
     };
     let written = match write().await {
@@ -1118,10 +1037,7 @@ async fn unkept<'a>(
     let sent: Vec<_> = sent.into_iter().filter(to_agent).collect();
     let kept = (sent.iter()).map(|s| kept_by_agent(uuid, *s, since));
     let kept = futures_util::future::join_all(kept).await;
-    (sent.into_iter().zip(kept))
-        .filter(|(_, kept)| !kept)
-        .map(|(s, _)| s)
-        .collect()
+    (sent.into_iter().zip(kept)).filter(|(_, kept)| !kept).map(|(s, _)| s).collect()
 }
 
 /// Whether the profile `current` is this user's alone.
@@ -1165,9 +1081,7 @@ pub(super) async fn save_wireguard(
         crate::wg::merge(current, crate::wg::settings(cfg, None))
     };
     let typed = crate::wg::typed_keys(&cfg);
-    let sent: Vec<Sent<'_>> = (typed.iter())
-        .map(|(s, k, v)| (*s, k.as_str(), *v))
-        .collect();
+    let sent: Vec<Sent<'_>> = (typed.iter()).map(|(s, k, v)| (*s, k.as_str(), *v)).collect();
     let since = now();
     typed_update(&uuid, &sent, update(conn, path, fresh(current, &cfg))).await?;
     let unkept = unkept(&uuid, sent, &crate::wg::agent_keys(&cfg), since).await;
@@ -1189,14 +1103,7 @@ pub(super) async fn save_plugin_vpn(
     conn: &Connection,
     cmd: &Cmd,
 ) -> Result<Option<String>, Failure> {
-    let Cmd::SavePluginVpn {
-        conn_path,
-        name,
-        data,
-        secrets,
-        ..
-    } = cmd
-    else {
+    let Cmd::SavePluginVpn { conn_path, name, data, secrets, .. } = cmd else {
         unreachable!("save_plugin_vpn takes Cmd::SavePluginVpn");
     };
     let current = settings_of(conn, conn_path).await?;
@@ -1210,9 +1117,7 @@ pub(super) async fn save_plugin_vpn(
         data = crate::nm::vpn_in_profile(data, &keys);
         note = Some(tr!("nm-key-in-keyfile"));
     }
-    let sent: Vec<Sent<'_>> = (secrets.iter())
-        .map(|(k, v)| ("vpn", k.as_str(), &**v))
-        .collect();
+    let sent: Vec<Sent<'_>> = (secrets.iter()).map(|(k, v)| ("vpn", k.as_str(), &**v)).collect();
     let all = if secrets.is_empty() {
         HashMap::new()
     } else {
@@ -1238,9 +1143,7 @@ pub(super) async fn save_plugin_vpn(
 
 async fn add_connection(conn: &Connection, settings: crate::wg::Settings) -> Result<(), Failure> {
     let p = proxy(conn, SETTINGS_PATH, SETTINGS_IFACE).await?;
-    call_auth::<_, zbus::OwnedObjectPath>(&p, "AddConnection", &(settings,))
-        .await
-        .map(|_| ())
+    call_auth::<_, zbus::OwnedObjectPath>(&p, "AddConnection", &(settings,)).await.map(|_| ())
 }
 
 pub(super) async fn update(
@@ -1249,9 +1152,7 @@ pub(super) async fn update(
     settings: crate::wg::Settings,
 ) -> Result<(), Failure> {
     let p = proxy(conn, conn_path, CONNECTION_IFACE).await?;
-    call_auth::<_, ()>(&p, "Update", &(settings,))
-        .await
-        .map(|_| ())
+    call_auth::<_, ()>(&p, "Update", &(settings,)).await.map(|_| ())
 }
 
 pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
@@ -1310,14 +1211,8 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
                 None => Err(tr!("nm-hotspot-not-running").into()),
             }
         }
-        Cmd::SaveIp4 {
-            device,
-            conn_path,
-            ip4,
-        } => save_ip4(conn, device, conn_path, ip4).await,
-        Cmd::RenameProfile {
-            conn_path, name, ..
-        } => {
+        Cmd::SaveIp4 { device, conn_path, ip4 } => save_ip4(conn, device, conn_path, ip4).await,
+        Cmd::RenameProfile { conn_path, name, .. } => {
             let current = settings_of(conn, conn_path).await?;
             update(conn, conn_path, renamed(current, name)).await
         }
@@ -1361,9 +1256,7 @@ pub(super) async fn act(conn: &Connection, cmd: &Cmd) -> Result<(), Failure> {
         | Cmd::RemoveKeys(_) => {
             unreachable!("`command` answers {} itself", cmd.name())
         }
-        Cmd::Airplane(on) => reprisebus::airplane::set(conn, *on)
-            .await
-            .map_err(Failure::from),
+        Cmd::Airplane(on) => reprisebus::airplane::set(conn, *on).await.map_err(Failure::from),
         Cmd::Quit | Cmd::Refresh => unreachable!("`commands` turns {} into a wake", cmd.name()),
     }
 }

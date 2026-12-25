@@ -77,10 +77,7 @@ pub fn add_prompt_lines(lines: &mut Vec<String>, raw: &str) {
         if lines.len() >= PROMPT_LINES {
             return;
         }
-        let line: String = line
-            .chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
-            .collect();
+        let line: String = line.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
         let line = line.trim();
         if !line.is_empty() {
             lines.push(line.chars().take(PROMPT_CHARS).collect());
@@ -104,11 +101,7 @@ pub fn account_name(typed: &str) -> &str {
 /// The login screen and the lock keep Restart and Turn Off back for such a session. Unknown classes
 /// count; closing ones are logged off.
 pub fn holds_work(class: &str, closing: bool) -> bool {
-    !closing
-        && !matches!(
-            class,
-            "greeter" | "lock-screen" | "manager" | "manager-early"
-        )
+    !closing && !matches!(class, "greeter" | "lock-screen" | "manager" | "manager-early")
 }
 
 pub fn clean_prompt(raw: &str) -> Vec<String> {
@@ -145,24 +138,14 @@ mod tests {
     fn interface_names_round_trip() {
         for i in [Interface::Classic, Interface::Blue, Interface::Glass] {
             assert_eq!(Interface::parse(i.as_str()), Some(i));
-            assert_eq!(
-                serde_json::to_string(&i).unwrap(),
-                format!("\"{}\"", i.as_str())
-            );
+            assert_eq!(serde_json::to_string(&i).unwrap(), format!("\"{}\"", i.as_str()));
         }
         assert_eq!(Interface::parse("Glass"), None);
     }
 
     #[test]
     fn a_typed_name_means_its_account_without_domain_or_host() {
-        for typed in [
-            "anna",
-            "DOM\\anna",
-            ".\\anna",
-            "anna@host",
-            "anna@",
-            "DOM\\anna@host",
-        ] {
+        for typed in ["anna", "DOM\\anna", ".\\anna", "anna@host", "anna@", "DOM\\anna@host"] {
             assert_eq!(account_name(typed), "anna", "{typed}");
         }
         assert_eq!(account_name("@host"), "");

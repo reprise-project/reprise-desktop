@@ -45,19 +45,11 @@ impl FirstPrompts {
         let (users, unread) = match reads.ask_or_leave("load", WAIT, read, late) {
             Some(users) => (users, None),
             None => {
-                log::warn!(
-                    "{} does not answer; boxes open on the password",
-                    path.display()
-                );
+                log::warn!("{} does not answer; boxes open on the password", path.display());
                 (Users::new(), Some(slot))
             }
         };
-        FirstPrompts {
-            path: Some(path),
-            users,
-            unread,
-            writing: None,
-        }
+        FirstPrompts { path: Some(path), users, unread, writing: None }
     }
 
     /// The prompt a box for `user` opens on.
@@ -123,17 +115,12 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     fn code() -> Prompt {
-        Prompt {
-            text: "Verification code:".into(),
-            echo: false,
-        }
+        Prompt { text: "Verification code:".into(), echo: false }
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "reprise-polkit-first-{}-{name}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir()
+            .join(format!("reprise-polkit-first-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -156,11 +143,7 @@ mod tests {
         assert_eq!(late.get("alice"), Prompt::password());
         late.learn("bob", &code());
         late.wait();
-        assert_eq!(
-            FirstPrompts::load(path.clone()).get("alice"),
-            code(),
-            "nothing written"
-        );
+        assert_eq!(FirstPrompts::load(path.clone()).get("alice"), code(), "nothing written");
 
         go.send(()).unwrap();
         let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -182,16 +165,10 @@ mod tests {
         let mut first = FirstPrompts::load(path.clone());
         assert_eq!(first.get("alice"), Prompt::password(), "nothing remembered");
         first.learn("alice", &code());
-        let shown = Prompt {
-            text: "Passcode:".into(),
-            echo: true,
-        };
+        let shown = Prompt { text: "Passcode:".into(), echo: true };
         first.learn("bob", &shown);
         first.wait();
-        assert_eq!(
-            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
         let again = FirstPrompts::load(path.clone());
         assert_eq!(again.get("alice"), code());
         assert_eq!(again.get("bob"), shown);
@@ -208,10 +185,7 @@ mod tests {
         first.learn("alice", &Prompt::password());
         assert_eq!(first.get("alice"), Prompt::password());
         first.wait();
-        assert_eq!(
-            FirstPrompts::load(path.clone()).get("alice"),
-            Prompt::password()
-        );
+        assert_eq!(FirstPrompts::load(path.clone()).get("alice"), Prompt::password());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -221,20 +195,11 @@ mod tests {
         let dir = scratch("broken");
         let path = dir.join("polkit.toml");
         std::fs::write(&path, "[alice\ntext = 3\n\u{0}").unwrap();
-        assert_eq!(
-            FirstPrompts::load(path.clone()).get("alice"),
-            Prompt::password()
-        );
+        assert_eq!(FirstPrompts::load(path.clone()).get("alice"), Prompt::password());
         std::fs::write(&path, "[alice]\ntext = 3\necho = \"no\"\n").unwrap();
-        assert_eq!(
-            FirstPrompts::load(path.clone()).get("alice"),
-            Prompt::password()
-        );
+        assert_eq!(FirstPrompts::load(path.clone()).get("alice"), Prompt::password());
         std::fs::write(&path, [0xff, 0xfe, b'\n']).unwrap();
-        assert_eq!(
-            FirstPrompts::load(path.clone()).get("alice"),
-            Prompt::password()
-        );
+        assert_eq!(FirstPrompts::load(path.clone()).get("alice"), Prompt::password());
         let _ = std::fs::remove_file(&path);
         std::fs::create_dir(&path).unwrap();
         let mut first = FirstPrompts::load(path.clone());

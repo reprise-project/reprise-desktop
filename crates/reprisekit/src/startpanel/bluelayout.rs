@@ -64,10 +64,7 @@ pub fn programs_shown(p: &StartPanel) -> usize {
         return all;
     };
     let tall = |rows: usize| BAND_H + left_height(p, rows).max(right_height(p)) + FOOT_H;
-    (0..=all)
-        .rev()
-        .find(|&rows| p.text.len(tall(rows)) <= room)
-        .unwrap_or(0)
+    (0..=all).rev().find(|&rows| p.text.len(tall(rows)) <= room).unwrap_or(0)
 }
 
 /// At 100% text with no program row: what the places column and All Programs need.
@@ -97,12 +94,7 @@ pub(super) fn layout_100(p: &StartPanel) -> Layout {
         y += PROGRAM_H;
     }
     let all = Rect::new(ROW_X, pane.bottom() - PAD - ALL_H, ROW_W, ALL_H);
-    rules.push(Rect::new(
-        LEFT_RULE_X,
-        all.y - RULE_ROOM + RULE_ROOM / 2,
-        RULE_W,
-        RULE_H,
-    ));
+    rules.push(Rect::new(LEFT_RULE_X, all.y - RULE_ROOM + RULE_ROOM / 2, RULE_W, RULE_H));
     spots.push((Spot::AllPrograms, all));
 
     let mut y = BAND_H + PAD;
@@ -213,11 +205,7 @@ mod tests {
             let stub = TextRenderer::stub(text.px(TEXT_PX), move |_| advance);
             p.foot_labels = foot_labels(&stub, Grow { s: 1, u: text });
             let l = layout(&p);
-            (
-                l.panel,
-                l.rect(Spot::LogOff).unwrap(),
-                l.rect(Spot::Shutdown).unwrap(),
-            )
+            (l.panel, l.rect(Spot::LogOff).unwrap(), l.rect(Spot::Shutdown).unwrap())
         };
         let (panel, log_off, turn_off) = button(6, TextUnits::ONE);
         assert_eq!(turn_off.right(), panel.right() - BUTTON_RIGHT);
@@ -225,11 +213,7 @@ mod tests {
         assert_eq!(log_off.right(), turn_off.x - BUTTON_GAP);
         assert_eq!(log_off.width, BUTTON_PEN + 7 * 6 + BUTTON_PAD);
         let (_, _, wider) = button(8, TextUnits::ONE);
-        assert_eq!(
-            wider.width - turn_off.width,
-            17 * 2,
-            "the width follows the label"
-        );
+        assert_eq!(wider.width - turn_off.width, 17 * 2, "the width follows the label");
         assert_eq!(wider.right(), panel.right() - BUTTON_RIGHT);
 
         let (panel, log_off, turn_off) = button(12, TextUnits::new(22, 11));
@@ -270,11 +254,7 @@ mod tests {
         p.fit(two, (1920, 1080));
         assert_eq!(p.text, two, "room enough");
         p.fit(two, (1920, 600));
-        assert!(
-            p.text.len(100) < two.len(100),
-            "the text steps down, got {:?}",
-            p.text
-        );
+        assert!(p.text.len(100) < two.len(100), "the text steps down, got {:?}", p.text);
         let l = layout(&p);
         assert!(l.panel.height <= 600, "{:?}", l.panel);
         let last = l.rect(Spot::Place(p.places.len() - 1)).unwrap();

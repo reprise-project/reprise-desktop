@@ -58,8 +58,5 @@ fn a_paste_buffer_leaves_no_copy_of_its_bytes_in_freed_memory() {
     let buf = filled(b"");
     assert!(buf.bytes().starts_with(NEEDLE));
     drop(buf);
-    assert!(
-        !LEAKED.load(Ordering::SeqCst),
-        "no freed block holds the pasted bytes"
-    );
+    assert!(!LEAKED.load(Ordering::SeqCst), "no freed block holds the pasted bytes");
 }

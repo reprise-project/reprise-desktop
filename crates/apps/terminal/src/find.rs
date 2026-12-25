@@ -90,16 +90,10 @@ impl Search {
     pub fn step<T: EventListener>(&mut self, term: &mut Term<T>, down: bool) -> bool {
         self.drop_stale(term);
         let (origin, direction, side) = match (&self.current, down) {
-            (Some(m), true) => (
-                m.end().add(term, Boundary::None, 1),
-                Direction::Right,
-                Side::Left,
-            ),
-            (Some(m), false) => (
-                m.start().sub(term, Boundary::None, 1),
-                Direction::Left,
-                Side::Right,
-            ),
+            (Some(m), true) => (m.end().add(term, Boundary::None, 1), Direction::Right, Side::Left),
+            (Some(m), false) => {
+                (m.start().sub(term, Boundary::None, 1), Direction::Left, Side::Right)
+            }
             (None, true) => (view_start(term), Direction::Right, Side::Left),
             (None, false) => (view_end(term), Direction::Left, Side::Right),
         };
@@ -168,10 +162,7 @@ fn view_start<T>(term: &Term<T>) -> Point {
 
 fn view_end<T>(term: &Term<T>) -> Point {
     let top = -(term.grid().display_offset() as i32);
-    Point::new(
-        Line(top + term.screen_lines() as i32 - 1),
-        term.last_column(),
-    )
+    Point::new(Line(top + term.screen_lines() as i32 - 1), term.last_column())
 }
 
 fn read(form: &Form) -> Query {
@@ -204,10 +195,7 @@ impl Terminal {
         self.find_on = asker;
         if let Some(f) = &mut self.find {
             finddlg::focus_query(f);
-            return Reply {
-                raise: Some(FIND),
-                ..Reply::redraw_all()
-            };
+            return Reply { raise: Some(FIND), ..Reply::redraw_all() };
         }
         let q = self.last_find.clone();
         self.find = Some(finddlg::find_form(&FindFields {
@@ -227,10 +215,7 @@ impl Terminal {
             t.end_find();
         }
         self.w.snap.dirty.fill(true);
-        Reply {
-            copy_primary: selected,
-            ..Reply::redraw_all()
-        }
+        Reply { copy_primary: selected, ..Reply::redraw_all() }
     }
 
     fn find_next(&mut self, ctx: &mut Ctx) -> Reply {
@@ -239,11 +224,7 @@ impl Terminal {
         };
         self.last_find = read(form);
         let q = self.last_find.clone();
-        let found = self
-            .w
-            .tabs
-            .current()
-            .is_some_and(|t| t.find(&q.text, q.match_case, !q.up));
+        let found = self.w.tabs.current().is_some_and(|t| t.find(&q.text, q.match_case, !q.up));
         if !found && !self.w.asks.iter().any(|(_, k)| *k == Asking::NotFound) {
             let fields = Fields {
                 text: reprisekit::kit_tr!("find-not-found", text = q.text.as_str()),
@@ -282,11 +263,7 @@ impl Terminal {
             form::Event::None => Reply::none(),
             _ => Reply::redraw(),
         };
-        Reply {
-            copy: clip.copy,
-            paste: clip.paste,
-            ..reply
-        }
+        Reply { copy: clip.copy, paste: clip.paste, ..reply }
     }
 
     pub(crate) fn draw_find(&self, c: &mut Canvas, ctx: &Ctx) {
@@ -294,10 +271,7 @@ impl Terminal {
             return;
         };
         let forms = ctx.forms();
-        let paint = Paint {
-            s: 1,
-            ..forms.paint()
-        };
+        let paint = Paint { s: 1, ..forms.paint() };
         c.fill_rect(c.bounds(), forms.colors.button_face);
         form::draw(c, &ctx.text, &paint, f, true, forms.fonts.size_px);
     }
@@ -336,11 +310,7 @@ mod tests {
             assert!(s.step(&mut t, true));
             seen.push(at(s.current.as_ref().unwrap()));
         }
-        assert_eq!(
-            seen,
-            [(0, 4), (2, 0), (0, 4)],
-            "the third step wraps to the first"
-        );
+        assert_eq!(seen, [(0, 4), (2, 0), (0, 4)], "the third step wraps to the first");
     }
 
     #[test]
@@ -349,19 +319,11 @@ mod tests {
         let mut loose = Search::new("FOO", false).unwrap();
         assert!(loose.step(&mut t, true));
         assert!(loose.step(&mut t, true));
-        assert_eq!(
-            at(loose.current.as_ref().unwrap()),
-            (0, 4),
-            "any case finds both"
-        );
+        assert_eq!(at(loose.current.as_ref().unwrap()), (0, 4), "any case finds both");
         let mut exact = Search::new("foo", true).unwrap();
         assert!(exact.step(&mut t, true));
         assert!(exact.step(&mut t, true));
-        assert_eq!(
-            at(exact.current.as_ref().unwrap()),
-            (0, 4),
-            "only the lower case one"
-        );
+        assert_eq!(at(exact.current.as_ref().unwrap()), (0, 4), "only the lower case one");
         assert_eq!(exact.marks(&t).all.len(), 1);
         assert!(!Search::new("FOo", true).unwrap().step(&mut t, true));
     }
@@ -384,11 +346,7 @@ mod tests {
             assert!(s.step(&mut t, false));
             seen.push(at(s.current.as_ref().unwrap()).0);
         }
-        assert_eq!(
-            seen,
-            [2, 1, 0, 2],
-            "last match first, then back, wrapping at the top"
-        );
+        assert_eq!(seen, [2, 1, 0, 2], "last match first, then back, wrapping at the top");
     }
 
     #[test]
@@ -404,10 +362,7 @@ mod tests {
         let line = s.current.as_ref().unwrap().start().line.0;
         let top = -(t.grid().display_offset() as i32);
         assert!(t.grid().display_offset() > 0);
-        assert!(
-            (top..top + 5).contains(&line),
-            "line {line} is in view from {top}"
-        );
+        assert!((top..top + 5).contains(&line), "line {line} is in view from {top}");
     }
 
     #[test]
@@ -424,10 +379,7 @@ mod tests {
         crate::snapshot::fill_marked(&t, &scheme, &marks, None, &mut snap);
         let row = snap.row(0);
         let flags = |c: usize| {
-            (
-                row[c].flags.contains(Flags::MATCH),
-                row[c].flags.contains(Flags::MATCH_CURRENT),
-            )
+            (row[c].flags.contains(Flags::MATCH), row[c].flags.contains(Flags::MATCH_CURRENT))
         };
         assert_eq!(flags(0), (false, false));
         assert_eq!(flags(3), (true, true), "the current match");
@@ -448,19 +400,12 @@ mod tests {
         let mut p = Processor::<StdSyncHandler>::new();
         p.advance(&mut t, b"\r\nyy\r\nzz");
         let marks = s.marks(&t);
-        assert!(
-            marks.current.is_none(),
-            "the old Point no longer holds a match"
-        );
+        assert!(marks.current.is_none(), "the old Point no longer holds a match");
         let scheme = crate::schemes::scheme("reprise", reprisekit::interface::Interface::Classic);
         let black = Color::rgb(0, 0, 0);
         let mut snap = Snapshot::new(0, 0, black, black);
         crate::snapshot::fill_marked(&t, &scheme, &marks, None, &mut snap);
-        assert!(
-            snap.cells
-                .iter()
-                .all(|c| !c.flags.contains(Flags::MATCH_CURRENT))
-        );
+        assert!(snap.cells.iter().all(|c| !c.flags.contains(Flags::MATCH_CURRENT)));
         assert!(s.step(&mut t, true));
         let m = s.current.as_ref().unwrap();
         assert_eq!(t.bounds_to_string(*m.start(), *m.end()), "foo");

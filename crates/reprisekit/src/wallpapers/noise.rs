@@ -341,14 +341,7 @@ pub mod form {
                     *o = f(x0 + i as f32 * step, y0 + j as f32 * step);
                 }
             });
-            Field {
-                nx,
-                ny,
-                x0,
-                y0,
-                step,
-                v,
-            }
+            Field { nx, ny, x0, y0, step, v }
         }
 
         pub fn at(&self, x: f32, y: f32) -> f32 {
